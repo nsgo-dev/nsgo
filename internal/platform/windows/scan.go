@@ -14,14 +14,10 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/codescan"
 	"github.com/nsgo-dev/nsgo/internal/platform/picked"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Scanning a code on Windows: WinRT's MediaCapture opens the default video capture device in CPU memory mode and streams BGRA8 frames through a MediaFrameReader; a modal card drawn in Direct2D shows the live preview with a Cancel button while codescan decodes frames off the UI thread. TakePhoto shows the same card with a button that takes the frame shown as the photo.
-
-var (
-	mf                  = syscall.NewLazyDLL("mf.dll")
-	mfEnumDeviceSources = mf.NewProc("MFEnumDeviceSources")
-)
 
 var (
 	mfDevSourceAttrSourceType = parseGUID("c60ac5fe-252a-478f-a0ef-bc8fa5f7cad3")
@@ -50,14 +46,6 @@ var (
 
 // Vtable slots, verified against Windows SDK / windows-rs definitions.
 const (
-	// IMFAttributes
-	attributesSetGUID = 24
-
-	// IMediaCapture / IMediaCapture5
-	mcInitWithSettings      = 7
-	mc5FrameSources         = 9
-	mc5CreateFrameReaderSub = 11
-
 	// IMediaCaptureInitializationSettings / 5
 	mcInitSetStreamingMode    = 10
 	mcInit5SetSharingMode     = 9
@@ -71,17 +59,6 @@ const (
 	frameSourceInfoKind  = 8
 	frameSourceKindColor = 1
 
-	// IMediaFrameReader
-	frameReaderAddArrived    = 6
-	frameReaderRemoveArrived = 7
-	frameReaderTryAcquire    = 8
-	frameReaderStartAsync    = 9
-	frameReaderStopAsync     = 10
-
-	// IMediaFrameReference / IVideoMediaFrame
-	frameRefVideoFrame   = 12
-	videoFrameSoftBitmap = 8
-
 	// ISoftwareBitmap / IBitmapBuffer / IMemoryBuffer / IMemoryBufferByteAccess / IClosable
 	softBitmapPixelFormat = 6
 	softBitmapPixelWidth  = 8
@@ -93,14 +70,6 @@ const (
 	closableClose         = 6
 	bitmapFormatBGRA8     = 87
 	bitmapAccessRead      = 0
-
-	// IIterable / IIterator / IKeyValuePair / IAsyncInfo
-	iterableFirst    = 6
-	iteratorCurrent  = 6
-	iteratorHasCur   = 7
-	iteratorMoveNext = 8
-	kvpValue         = 7
-	asyncInfoErrCode = 8
 
 	hrAccessDenied        = 0x80070005
 	hrNoCaptureDevices    = 0xC00DABE0
@@ -137,12 +106,12 @@ var (
 func cameraAvailable() bool {
 	var ok bool
 	withCOMProbe(func() {
-		if mfCreateAttributes.Find() != nil || mfEnumDeviceSources.Find() != nil {
+		if ffi.ProcMFCreateAttributes.Find() != nil || ffi.ProcMFEnumDeviceSources.Find() != nil {
 			return
 		}
 		mfScanStartupOnce.Do(func() {
-			if mfStartup.Find() == nil {
-				hr, _, _ := mfStartup.Call(mfVersion, mfStartupFull)
+			if ffi.ProcMFStartup.Find() == nil {
+				hr := ffi.MFStartup(mfVersion, mfStartupFull)
 				mfScanStartupOK = !failed(hr)
 			}
 		})
@@ -150,16 +119,16 @@ func cameraAvailable() bool {
 			return
 		}
 		var attrs *comObject
-		if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attrs)), 1); failed(hr) || attrs == nil {
+		if hr := ffi.MFCreateAttributes(unsafe.Pointer(&attrs), 1); failed(hr) || attrs == nil {
 			return
 		}
 		defer attrs.release()
-		if failed(attrs.call(attributesSetGUID, uintptr(unsafe.Pointer(&mfDevSourceAttrSourceType)), uintptr(unsafe.Pointer(&mfDevSourceAttrVidCapGUID)))) {
+		if failed(ffi.AttributesSetGUID(attrs.ptr(), unsafe.Pointer(&mfDevSourceAttrSourceType), unsafe.Pointer(&mfDevSourceAttrVidCapGUID))) {
 			return
 		}
 		var devices **comObject
 		var count uint32
-		hr, _, _ := mfEnumDeviceSources.Call(attrs.ptr(), uintptr(unsafe.Pointer(&devices)), uintptr(unsafe.Pointer(&count)))
+		hr := ffi.MFEnumDeviceSources(attrs.ptr(), unsafe.Pointer(&devices), &count)
 		if failed(hr) {
 			return
 		}
@@ -167,7 +136,7 @@ func cameraAvailable() bool {
 			for _, dev := range unsafe.Slice(devices, count) {
 				dev.release()
 			}
-			coTaskMemFree.Call(uintptr(unsafe.Pointer(devices)))
+			ffi.CoTaskMemFree(unsafe.Pointer(devices))
 		}
 		ok = count > 0
 	})
@@ -188,8 +157,8 @@ func scanHRESULTMessage(hr uint32) string {
 // scanCancelLabel returns Windows' localized Cancel label, falling back to desktop/locales.
 func scanCancelLabel(lang string) string {
 	// MB_GetString(1) is IDCANCEL in the user's language.
-	if mbGetString.Find() == nil {
-		if r, _, _ := mbGetString.Call(1); r != 0 {
+	if ffi.ProcMBGetString.Find() == nil {
+		if r := ffi.MBGetString(1); r != 0 {
 			p := *(**uint16)(unsafe.Pointer(&r))
 			if s := syscall.UTF16ToString(unsafe.Slice(p, wcslen(p))); s != "" {
 				return s
@@ -313,14 +282,14 @@ func (sc *shownScanner) startCapture() {
 		sc.w.finishScanner(sc, nil, "MediaCapture is unavailable")
 		return
 	}
-	settings.call(mcInitSetStreamingMode, streamingCaptureModeVideo)
+	ffi.MCInitSetStreamingMode(settings.ptr(), streamingCaptureModeVideo)
 	if s5 := settings.query(&iidMediaCaptureInit5); s5 != nil {
-		s5.call(mcInit5SetMemoryPref, memoryPreferenceCPU)
-		s5.call(mcInit5SetSharingMode, sharingModeSharedReadOnly)
+		ffi.MCInit5SetMemoryPref(s5.ptr(), memoryPreferenceCPU)
+		ffi.MCInit5SetSharingMode(s5.ptr(), sharingModeSharedReadOnly)
 		s5.release()
 	}
 	var op *comObject
-	hr := mc.call(mcInitWithSettings, settings.ptr(), uintptr(unsafe.Pointer(&op)))
+	hr := ffi.MCInitWithSettings(mc.ptr(), settings.ptr(), unsafe.Pointer(&op))
 	settings.release()
 	if failed(hr) || op == nil {
 		closeAndRelease(mc)
@@ -336,7 +305,7 @@ func (sc *shownScanner) startCapture() {
 		ok := uintptr(status) == asyncStatusCompleted
 		if !ok {
 			if info := op.query(&iidAsyncInfo); info != nil {
-				info.call(asyncInfoErrCode, uintptr(unsafe.Pointer(&errHR)))
+				ffi.AsyncInfoErrCode(info.ptr(), &errHR)
 				info.release()
 			}
 		}
@@ -353,7 +322,7 @@ func (sc *shownScanner) startCapture() {
 		})
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) {
 		op.release()
@@ -377,7 +346,7 @@ func (sc *shownScanner) openFrameReader() {
 	defer mc5.release()
 
 	var sources *comObject
-	if failed(mc5.call(mc5FrameSources, uintptr(unsafe.Pointer(&sources)))) || sources == nil {
+	if failed(ffi.MC5FrameSources(mc5.ptr(), unsafe.Pointer(&sources))) || sources == nil {
 		sc.w.finishScanner(sc, nil, "this device has no camera")
 		return
 	}
@@ -391,7 +360,7 @@ func (sc *shownScanner) openFrameReader() {
 
 	subtype := hstring("BGRA8")
 	var op *comObject
-	hr := mc5.call(mc5CreateFrameReaderSub, source.ptr(), subtype, uintptr(unsafe.Pointer(&op)))
+	hr := ffi.MC5CreateFrameReaderSub(mc5.ptr(), source.ptr(), subtype, unsafe.Pointer(&op))
 	deleteHString(subtype)
 	if failed(hr) || op == nil {
 		sc.w.finishScanner(sc, nil, "camera frame capture could not start")
@@ -399,7 +368,7 @@ func (sc *shownScanner) openFrameReader() {
 	}
 	completed := newHandler(&iidFrameReaderCompleted, func(_ uintptr, status unsafe.Pointer) {
 		var reader *comObject
-		ok := uintptr(status) == asyncStatusCompleted && !failed(op.call(asyncGetResults, uintptr(unsafe.Pointer(&reader)))) && reader != nil
+		ok := uintptr(status) == asyncStatusCompleted && !failed(ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&reader))) && reader != nil
 		op.release()
 		sc.w.post(func() {
 			if sc.done.Load() {
@@ -415,7 +384,7 @@ func (sc *shownScanner) openFrameReader() {
 		})
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) {
 		op.release()
@@ -431,7 +400,7 @@ func findColorFrameSource(sources *comObject) *comObject {
 	}
 	defer iterable.release()
 	var iter *comObject
-	if failed(iterable.call(iterableFirst, uintptr(unsafe.Pointer(&iter)))) || iter == nil {
+	if failed(ffi.IterableFirst(iterable.ptr(), unsafe.Pointer(&iter))) || iter == nil {
 		return nil
 	}
 	defer iter.release()
@@ -439,18 +408,18 @@ func findColorFrameSource(sources *comObject) *comObject {
 	var fallback *comObject
 	for {
 		var has byte
-		if failed(iter.call(iteratorHasCur, uintptr(unsafe.Pointer(&has)))) || has == 0 {
+		if failed(ffi.IteratorHasCur(iter.ptr(), &has)) || has == 0 {
 			break
 		}
 		var pair *comObject
-		if !failed(iter.call(iteratorCurrent, uintptr(unsafe.Pointer(&pair)))) && pair != nil {
+		if !failed(ffi.IteratorCurrent(iter.ptr(), unsafe.Pointer(&pair))) && pair != nil {
 			var src *comObject
-			if !failed(pair.call(kvpValue, uintptr(unsafe.Pointer(&src)))) && src != nil {
+			if !failed(ffi.KvpValue(pair.ptr(), unsafe.Pointer(&src))) && src != nil {
 				var info *comObject
 				isColor := false
-				if !failed(src.call(frameSourceInfo, uintptr(unsafe.Pointer(&info)))) && info != nil {
+				if !failed(ffi.FrameSourceInfo(src.ptr(), unsafe.Pointer(&info))) && info != nil {
 					var kind int32
-					if !failed(info.call(frameSourceInfoKind, uintptr(unsafe.Pointer(&kind)))) && kind == frameSourceKindColor {
+					if !failed(ffi.FrameSourceInfoKind(info.ptr(), &kind)) && kind == frameSourceKindColor {
 						isColor = true
 					}
 					info.release()
@@ -469,7 +438,7 @@ func findColorFrameSource(sources *comObject) *comObject {
 			pair.release()
 		}
 		var moved byte
-		if failed(iter.call(iteratorMoveNext, uintptr(unsafe.Pointer(&moved)))) || moved == 0 {
+		if failed(ffi.IteratorMoveNext(iter.ptr(), &moved)) || moved == 0 {
 			break
 		}
 	}
@@ -483,7 +452,7 @@ func (sc *shownScanner) startFrameReader(reader *comObject) {
 	})
 	handler.agile = true
 	var token eventToken
-	hr := reader.call(frameReaderAddArrived, handler.ptr(), uintptr(unsafe.Pointer(&token)))
+	hr := ffi.FrameReaderAddArrived(reader.ptr(), handler.ptr(), unsafe.Pointer(&token))
 	handler.release()
 	if failed(hr) {
 		closeAndRelease(reader)
@@ -496,13 +465,13 @@ func (sc *shownScanner) startFrameReader(reader *comObject) {
 	sc.capMu.Unlock()
 
 	var op *comObject
-	if failed(reader.call(frameReaderStartAsync, uintptr(unsafe.Pointer(&op)))) || op == nil {
+	if failed(ffi.FrameReaderStartAsync(reader.ptr(), unsafe.Pointer(&op))) || op == nil {
 		sc.w.finishScanner(sc, nil, "camera frame capture could not start")
 		return
 	}
 	completed := newHandler(&iidFrameStartCompleted, func(_ uintptr, status unsafe.Pointer) {
 		var startStatus int32 = -1
-		ok := uintptr(status) == asyncStatusCompleted && !failed(op.call(asyncGetResults, uintptr(unsafe.Pointer(&startStatus)))) && startStatus == 0
+		ok := uintptr(status) == asyncStatusCompleted && !failed(ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&startStatus))) && startStatus == 0
 		op.release()
 		if !ok {
 			sc.w.post(func() {
@@ -513,7 +482,7 @@ func (sc *shownScanner) startFrameReader(reader *comObject) {
 		}
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) {
 		op.release()
@@ -538,39 +507,39 @@ func (sc *shownScanner) onFrameArrived() {
 	defer reader.release()
 
 	var frameRef *comObject
-	if failed(reader.call(frameReaderTryAcquire, uintptr(unsafe.Pointer(&frameRef)))) || frameRef == nil {
+	if failed(ffi.FrameReaderTryAcquire(reader.ptr(), unsafe.Pointer(&frameRef))) || frameRef == nil {
 		return
 	}
 	defer closeAndRelease(frameRef)
 
 	var videoFrame *comObject
-	if failed(frameRef.call(frameRefVideoFrame, uintptr(unsafe.Pointer(&videoFrame)))) || videoFrame == nil {
+	if failed(ffi.FrameRefVideoFrame(frameRef.ptr(), unsafe.Pointer(&videoFrame))) || videoFrame == nil {
 		return
 	}
 	defer videoFrame.release()
 
 	var bmp *comObject
-	if failed(videoFrame.call(videoFrameSoftBitmap, uintptr(unsafe.Pointer(&bmp)))) || bmp == nil {
+	if failed(ffi.VideoFrameSoftBitmap(videoFrame.ptr(), unsafe.Pointer(&bmp))) || bmp == nil {
 		return
 	}
 	defer closeAndRelease(bmp)
 
 	var format, w, h int32
-	if failed(bmp.call(softBitmapPixelFormat, uintptr(unsafe.Pointer(&format)))) || format != bitmapFormatBGRA8 {
+	if failed(ffi.SoftBitmapPixelFormat(bmp.ptr(), &format)) || format != bitmapFormatBGRA8 {
 		return
 	}
-	if failed(bmp.call(softBitmapPixelWidth, uintptr(unsafe.Pointer(&w)))) || failed(bmp.call(softBitmapPixelHeight, uintptr(unsafe.Pointer(&h)))) || w <= 0 || h <= 0 {
+	if failed(ffi.SoftBitmapPixelWidth(bmp.ptr(), &w)) || failed(ffi.SoftBitmapPixelHeight(bmp.ptr(), &h)) || w <= 0 || h <= 0 {
 		return
 	}
 
 	var buf *comObject
-	if failed(bmp.call(softBitmapLockBuffer, bitmapAccessRead, uintptr(unsafe.Pointer(&buf)))) || buf == nil {
+	if failed(ffi.SoftBitmapLockBuffer(bmp.ptr(), bitmapAccessRead, unsafe.Pointer(&buf))) || buf == nil {
 		return
 	}
 	defer closeAndRelease(buf)
 
 	var plane bitmapPlaneDesc
-	if failed(buf.call(bitmapBufPlaneDesc, 0, uintptr(unsafe.Pointer(&plane)))) || plane.stride < w*4 {
+	if failed(ffi.BitmapBufPlaneDesc(buf.ptr(), 0, unsafe.Pointer(&plane))) || plane.stride < w*4 {
 		return
 	}
 	memBuf := buf.query(&iidMemoryBuffer)
@@ -580,7 +549,7 @@ func (sc *shownScanner) onFrameArrived() {
 	defer memBuf.release()
 
 	var memRef *comObject
-	if failed(memBuf.call(memBufCreateRef, uintptr(unsafe.Pointer(&memRef)))) || memRef == nil {
+	if failed(ffi.MemBufCreateRef(memBuf.ptr(), unsafe.Pointer(&memRef))) || memRef == nil {
 		return
 	}
 	defer closeAndRelease(memRef)
@@ -593,7 +562,7 @@ func (sc *shownScanner) onFrameArrived() {
 
 	var dataPtr *byte
 	var capacity uint32
-	if failed(byteAccess.call(memBufByteAccessGet, uintptr(unsafe.Pointer(&dataPtr)), uintptr(unsafe.Pointer(&capacity)))) || dataPtr == nil {
+	if failed(ffi.MemBufByteAccessGet(byteAccess.ptr(), unsafe.Pointer(&dataPtr), &capacity)) || dataPtr == nil {
 		return
 	}
 	start := int(plane.startIndex)
@@ -649,9 +618,9 @@ func (sc *shownScanner) stopCapture() {
 	sc.reader, sc.arrivedToken, sc.capture = nil, eventToken{}, nil
 	sc.capMu.Unlock()
 	if reader != nil {
-		reader.call(frameReaderRemoveArrived, uintptr(token.value))
+		ffi.FrameReaderRemoveArrived(reader.ptr(), uintptr(token.value))
 		var stopOp *comObject
-		if !failed(reader.call(frameReaderStopAsync, uintptr(unsafe.Pointer(&stopOp)))) && stopOp != nil {
+		if !failed(ffi.FrameReaderStopAsync(reader.ptr(), unsafe.Pointer(&stopOp))) && stopOp != nil {
 			stopOp.release()
 		}
 		closeAndRelease(reader)
@@ -664,7 +633,7 @@ func closeAndRelease(o *comObject) {
 		return
 	}
 	if c := o.query(&iidClosable); c != nil {
-		c.call(closableClose)
+		ffi.ClosableClose(c.ptr())
 		c.release()
 	}
 	o.release()
@@ -728,7 +697,7 @@ func (w *window) endScanner(sc *shownScanner) bool {
 		}
 	}
 	if sc.ownWindow && w.alert == nil {
-		showWindow.Call(w.hwnd, swHide)
+		ffi.ShowWindow(w.hwnd, swHide)
 	}
 	w.redrawAll()
 	return true
@@ -762,10 +731,10 @@ func (sc *shownScanner) layout(size driver.Size) {
 	label := func(text string) *comObject {
 		l, _ := alertText(text, driver.Font{Size: 14}, scanButtonW, sc.w.rtl)
 		if l != nil {
-			l.call(formatSetTextAlignment, dwAlignCenter)
-			l.call(formatSetParagraphAlignment, dwParagraphCenter)
-			l.callF(layoutSetMaxWidth, 1, f32(scanButtonW))
-			l.callF(layoutSetMaxHeight, 1, f32(scanButtonH))
+			ffi.FormatSetTextAlignment(l.ptr(), dwAlignCenter)
+			ffi.FormatSetParagraphAlignment(l.ptr(), dwParagraphCenter)
+			ffi.LayoutSetMaxWidth(l.ptr(), scanButtonW)
+			ffi.LayoutSetMaxHeight(l.ptr(), scanButtonH)
 		}
 		return l
 	}
@@ -797,7 +766,7 @@ func (p *painter) drawScanner(size driver.Size) {
 
 	if bmp := sc.previewBitmap(p.dc); bmp != nil {
 		dst := fitAspect(sc.preview, float32(sc.bitmapW), float32(sc.bitmapH))
-		p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+		ffi.RTDrawBitmap(p.dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 	}
 
 	p.fillRect(rectF{sc.card.left, sc.band.top, sc.card.right, sc.band.top + 1}, border)
@@ -812,7 +781,7 @@ func (p *painter) drawScanner(size driver.Size) {
 		p.fillRounded(rectF{r.left - 1, r.top - 1, r.right + 1, r.bottom + 1}, 5, border)
 		p.fillRounded(r, 4, fill)
 		if label != nil {
-			p.dc.callPoint(rtDrawTextLayout, r.left, r.top, label.ptr(), p.solid(text).ptr(), d2dDrawTextEnableColorFont)
+			ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: r.left, Y: r.top}, label.ptr(), p.solid(text).ptr(), d2dDrawTextEnableColorFont)
 		}
 	}
 	drawButton(sc.cancelBtn, sc.labelLayout, sc.hover, sc.pressed, text)
@@ -843,7 +812,7 @@ func (sc *shownScanner) previewBitmap(dc *comObject) *comObject {
 	}
 	if sc.bitmap != nil && sc.bitmapGen == gfxGeneration && sc.bitmapW == w && sc.bitmapH == h {
 		if sc.bitmapSeq != seq {
-			if !failed(sc.bitmap.call(bitmapCopyFromMemory, 0, uintptr(unsafe.Pointer(&pix[0])), uintptr(w*4))) {
+			if !failed(ffi.BitmapCopyFromMemory(sc.bitmap.ptr(), 0, &pix[0], uintptr(w*4))) {
 				sc.bitmapSeq = seq
 			}
 		}
@@ -851,8 +820,7 @@ func (sc *shownScanner) previewBitmap(dc *comObject) *comObject {
 	}
 	releaseAll(&sc.bitmap)
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaIgnore, dpiX: 96, dpiY: 96}
-	if failed(dc.callSize(dcCreateBitmap, uint32(w), uint32(h), uintptr(unsafe.Pointer(&pix[0])),
-		uintptr(w*4), uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&sc.bitmap)))) {
+	if failed(ffi.DCCreateBitmap(dc.ptr(), ffi.SizeU{Width: uint32(w), Height: uint32(h)}, &pix[0], uintptr(w*4), unsafe.Pointer(&props), unsafe.Pointer(&sc.bitmap))) {
 		sc.bitmap = nil
 		return nil
 	}
@@ -893,11 +861,11 @@ func (w *window) scannerMouse(message uint32, at driver.Point) bool {
 	switch message {
 	case wmLButtonDown:
 		sc.pressed, sc.shutterPressed = hover, shutterHover
-		setCapture.Call(w.hwnd)
+		ffi.SetCapture(w.hwnd)
 	case wmLButtonUp:
 		pressed, shutterPressed := sc.pressed, sc.shutterPressed
 		sc.pressed, sc.shutterPressed = false, false
-		releaseCapture.Call()
+		ffi.ReleaseCapture()
 		if pressed && hover {
 			w.finishScanner(sc, nil, "")
 			return true

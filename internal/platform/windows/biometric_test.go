@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func biometricTestWindow(t *testing.T, hwnd uintptr) (*window, func() []driver.Event) {
@@ -423,7 +424,7 @@ func TestWindowsBiometricAvailabilityAgainstTheSystem(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	oleInitialize.Call(0)
+	ffi.OleInitialize(0)
 
 	w, events := biometricTestWindow(t, 0)
 	w.biometricAvailability(1)

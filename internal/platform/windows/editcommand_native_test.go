@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestInputContextMenuGoesToTheApp has a field with OnContextMenu report the
@@ -57,7 +58,7 @@ func TestInputContextMenuGoesToTheApp(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	var own *textInput

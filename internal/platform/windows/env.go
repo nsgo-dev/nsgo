@@ -15,15 +15,16 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // withCOMProbe ensures the calling OS thread has a COM apartment for WinRT or
 // Media Foundation capability probes without disturbing the UI thread's
 // OleInitialize apartment.
 func withCOMProbe(fn func()) {
-	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 	if hr == 0 || hr == 1 {
-		defer coUninitialize.Call()
+		defer ffi.CoUninitialize()
 	}
 	fn()
 }
@@ -80,7 +81,7 @@ func (winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 		winProbed.Or(uint32(driver.EnvLazyDiscovery))
 	}
 	if group&driver.EnvLazyGPU != 0 {
-		env.GPU = d3dCompile.Find() == nil
+		env.GPU = ffi.ProcD3DCompile.Find() == nil
 		winProbed.Or(uint32(driver.EnvLazyGPU))
 	}
 	if group&driver.EnvLazyDevice != 0 {
@@ -99,23 +100,6 @@ type displayPlacement struct {
 	origin  driver.Point
 	display driver.DisplayInfo
 }
-
-var (
-	dwmapi = syscall.NewLazyDLL("dwmapi.dll")
-	shcore = syscall.NewLazyDLL("shcore.dll")
-
-	systemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
-	getUserDefaultLocaleName = kernel32.NewProc("GetUserDefaultLocaleName")
-	getLocaleInfoEx          = kernel32.NewProc("GetLocaleInfoEx")
-	globalMemoryStatusEx     = kernel32.NewProc("GlobalMemoryStatusEx")
-	dwmSetWindowAttribute    = dwmapi.NewProc("DwmSetWindowAttribute")
-	enumDisplayMonitors      = user32.NewProc("EnumDisplayMonitors")
-	getDpiForMonitor         = shcore.NewProc("GetDpiForMonitor")
-
-	isWindowVisible          = user32.NewProc("IsWindowVisible")
-	getForegroundWindow      = user32.NewProc("GetForegroundWindow")
-	getWindowThreadProcessID = user32.NewProc("GetWindowThreadProcessId")
-)
 
 const (
 	spiGetScreenReader        = 0x0046
@@ -216,7 +200,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	if lazy && mainGfx != nil && probed&driver.EnvLazyGPU == 0 {
 		lazyMask |= driver.EnvLazyGPU
 	} else if lazy && mainGfx != nil {
-		gpuOK = d3dCompile.Find() == nil
+		gpuOK = ffi.ProcD3DCompile.Find() == nil
 	} else {
 		gpuOK = gpuAvailable()
 	}
@@ -355,7 +339,7 @@ type memoryStatusEx struct {
 var physicalMemoryGB = sync.OnceValue(func() float32 {
 	var st memoryStatusEx
 	st.Length = uint32(unsafe.Sizeof(st))
-	if r, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&st))); r == 0 || st.TotalPhys == 0 {
+	if r := ffi.GlobalMemoryStatusEx(unsafe.Pointer(&st)); r == 0 || st.TotalPhys == 0 {
 		return 0
 	}
 	return float32(float64(st.TotalPhys) / (1024 * 1024 * 1024))
@@ -388,7 +372,7 @@ func firmwareModel(s string) string {
 
 func highContrastEnabled() bool {
 	hc := highContrast{Size: uint32(unsafe.Sizeof(highContrast{}))}
-	r, _, _ := systemParametersInfoW.Call(spiGetHighContrast, uintptr(hc.Size), uintptr(unsafe.Pointer(&hc)), 0)
+	r := ffi.SystemParametersInfoW(spiGetHighContrast, uintptr(hc.Size), unsafe.Pointer(&hc), 0)
 	return r != 0 && hc.Flags&hcfHighContrastOn != 0
 }
 
@@ -420,7 +404,7 @@ func (w *window) displays() ([]driver.DisplayInfo, string) {
 // currentMonitor follows the surface's top-level window, including a host's.
 func (w *window) currentMonitor() uintptr {
 	if hwnd := w.owner(); hwnd != 0 && !(w.primary && w.opts.Hidden) && w.kind != driver.SurfaceTrayIcon {
-		monitor, _, _ := monitorFromWindow.Call(hwnd, monitorDefaultNear)
+		monitor := ffi.MonitorFromWindow(hwnd, monitorDefaultNear)
 		return monitor
 	}
 	return 0
@@ -429,7 +413,7 @@ func (w *window) currentMonitor() uintptr {
 func (w *window) currentDisplayID() string {
 	info := monitorInfoEx{Size: uint32(unsafe.Sizeof(monitorInfoEx{}))}
 	if monitor := w.currentMonitor(); monitor != 0 {
-		if ok, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
+		if ok := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&info)); ok != 0 {
 			return monitorDisplayID(monitor, info.Device)
 		}
 	}
@@ -440,7 +424,7 @@ func (w *window) currentDisplayID() string {
 func monitorLayout() []displayPlacement {
 	monitorsFound.mu.Lock()
 	monitorsFound.all = nil
-	enumDisplayMonitors.Call(0, 0, monitorFound, 0)
+	ffi.EnumDisplayMonitors(0, 0, monitorFound, 0)
 	all := monitorsFound.all
 	monitorsFound.all = nil
 	monitorsFound.mu.Unlock()
@@ -448,7 +432,7 @@ func monitorLayout() []displayPlacement {
 	for i, item := range all {
 		scales[i] = 1
 		var dpi, dpiY uint32
-		if r, _, _ := getDpiForMonitor.Call(item.monitor, 0, uintptr(unsafe.Pointer(&dpi)), uintptr(unsafe.Pointer(&dpiY))); r == 0 && dpi > 0 {
+		if r := ffi.GetDpiForMonitor(item.monitor, 0, &dpi, &dpiY); r == 0 && dpi > 0 {
 			scales[i] = float64(dpi) / 96
 		}
 	}
@@ -516,10 +500,10 @@ type foundMonitor struct {
 	info    monitorInfoEx
 }
 
-var monitorFound = syscall.NewCallback(func(monitor, _, _, _ uintptr) uintptr {
+var monitorFound = ffi.MonitorFound(func(monitor, _, _, _ uintptr) uintptr {
 	var info monitorInfoEx
 	info.Size = uint32(unsafe.Sizeof(info))
-	if ok, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
+	if ok := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&info)); ok != 0 {
 		monitorsFound.all = append(monitorsFound.all, foundMonitor{monitor: monitor, info: info})
 	}
 	return 1
@@ -569,9 +553,9 @@ func appActive() *bool {
 	appActiveOnce.Do(func() {
 		appActiveVal = func() *bool {
 			active := false
-			if fg, _, _ := getForegroundWindow.Call(); fg != 0 {
+			if fg := ffi.GetForegroundWindow(); fg != 0 {
 				var pid uint32
-				getWindowThreadProcessID.Call(fg, uintptr(unsafe.Pointer(&pid)))
+				ffi.GetWindowThreadProcessId(fg, &pid)
 				active = pid == uint32(syscall.Getpid())
 			}
 			return &active
@@ -621,7 +605,7 @@ func (w *window) windowLifecycle() driver.Lifecycle {
 		return readEmbeddedRootState(w.embeddedAncestorRoot()).lifecycle()
 	}
 	root := w.owner()
-	if visible, _, _ := isWindowVisible.Call(root); visible == 0 || isIconicWindow(root) {
+	if visible := ffi.IsWindowVisible(root); visible == 0 || isIconicWindow(root) {
 		return driver.LifecycleBackground
 	}
 	if *appActive() {
@@ -668,7 +652,7 @@ func (w *window) reportFrameWindow() {
 	if w.engine == nil || w.hwnd == 0 {
 		return
 	}
-	foreground, _, _ := getForegroundWindow.Call()
+	foreground := ffi.GetForegroundWindow()
 	visible := w.kind != driver.SurfaceTrayIcon && w.windowLifecycle() != driver.LifecycleBackground
 	w.engine.SetFrameWindow(visible, visible && foreground == w.owner())
 }
@@ -681,17 +665,17 @@ func (w *window) blendsCaption() bool {
 
 // applyCaption has DWM draw the title bar as captionLookFor says: blending with the content in its color on Windows 11, and on Windows 10, which has no caption colors, in the dark mode that color reads in; else the system's in the window's appearance.
 func (w *window) applyCaption() {
-	if dwmSetWindowAttribute.Find() != nil {
+	if ffi.ProcDwmSetWindowAttribute.Find() != nil {
 		return
 	}
 	l := captionLookFor(w.blendsCaption(), w.chrome.background, w.shownDark())
 	on := int32(boolArg(l.dark))
-	if r, _, _ := dwmSetWindowAttribute.Call(w.hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&on)), 4); r != 0 {
-		dwmSetWindowAttribute.Call(w.hwnd, dwmwaUseImmersiveDarkModeOld, uintptr(unsafe.Pointer(&on)), 4)
+	if r := ffi.DwmSetWindowAttribute(w.hwnd, dwmwaUseImmersiveDarkMode, unsafe.Pointer(&on), 4); r != 0 {
+		ffi.DwmSetWindowAttribute(w.hwnd, dwmwaUseImmersiveDarkModeOld, unsafe.Pointer(&on), 4)
 	}
 	// Each fails quietly before Windows 11.
-	dwmSetWindowAttribute.Call(w.hwnd, dwmwaCaptionColor, uintptr(unsafe.Pointer(&l.caption)), 4)
-	dwmSetWindowAttribute.Call(w.hwnd, dwmwaTextColor, uintptr(unsafe.Pointer(&l.text)), 4)
+	ffi.DwmSetWindowAttribute(w.hwnd, dwmwaCaptionColor, unsafe.Pointer(&l.caption), 4)
+	ffi.DwmSetWindowAttribute(w.hwnd, dwmwaTextColor, unsafe.Pointer(&l.text), 4)
 }
 
 // systemAccentColor reads the user's Windows accent color from the registry,
@@ -743,7 +727,7 @@ func regDWORDIn(root syscall.Handle, path, name string, fallback uint32) uint32 
 // systemFlag reads a BOOL system parameter, or returns fallback.
 func systemFlag(action uintptr, fallback bool) bool {
 	var on int32
-	if r, _, _ := systemParametersInfoW.Call(action, 0, uintptr(unsafe.Pointer(&on)), 0); r == 0 {
+	if r := ffi.SystemParametersInfoW(action, 0, unsafe.Pointer(&on), 0); r == 0 {
 		return fallback
 	}
 	return on != 0
@@ -757,7 +741,7 @@ func readWheelSettings() {
 		to     *atomic.Uint32
 	}{{spiGetWheelScrollLines, &wheelLines}, {spiGetWheelScrollChars, &wheelChars}} {
 		var n uint32
-		if r, _, _ := systemParametersInfoW.Call(s.action, 0, uintptr(unsafe.Pointer(&n)), 0); r != 0 {
+		if r := ffi.SystemParametersInfoW(s.action, 0, unsafe.Pointer(&n), 0); r != 0 {
 			s.to.Store(n)
 		}
 	}
@@ -766,7 +750,7 @@ func readWheelSettings() {
 // userLocale returns the user's locale as a BCP 47 tag, such as "en-US".
 func userLocale() string {
 	var buf [localeNameMaxLength]uint16
-	if n, _, _ := getUserDefaultLocaleName.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); n == 0 {
+	if n := ffi.GetUserDefaultLocaleName(&buf[0], uintptr(len(buf))); n == 0 {
 		return ""
 	}
 	// An alternate sort order follows an underscore, as in "de-DE_phoneb".
@@ -779,17 +763,17 @@ func localeSettings() driver.LocaleSettings {
 	var s driver.LocaleSettings
 	number := func(kind uintptr) (uint32, bool) {
 		var v uint32
-		r, _, _ := getLocaleInfoEx.Call(0, kind|localeReturnNumber, uintptr(unsafe.Pointer(&v)), unsafe.Sizeof(v)/2)
+		r := ffi.GetLocaleInfoEx(nil, kind|localeReturnNumber, unsafe.Pointer(&v), unsafe.Sizeof(v)/2)
 		return v, r != 0
 	}
 	if first, ok := number(localeIFirstDayOfWeek); ok && first <= 6 {
 		s.FirstDayOfWeek = int(first) + 1
 	}
 	var buf [80]uint16
-	if r, _, _ := getLocaleInfoEx.Call(0, localeSShortDate, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r != 0 {
+	if r := ffi.GetLocaleInfoEx(nil, localeSShortDate, unsafe.Pointer(&buf[0]), uintptr(len(buf))); r != 0 {
 		s.ShortDatePattern = driver.WindowsShortDatePattern(syscall.UTF16ToString(buf[:]))
 	}
-	if r, _, _ := getLocaleInfoEx.Call(0, localeSTimeFormat, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))); r != 0 {
+	if r := ffi.GetLocaleInfoEx(nil, localeSTimeFormat, unsafe.Pointer(&buf[0]), uintptr(len(buf))); r != 0 {
 		// The hours' letter, outside quoted text.
 		quoted := false
 		for _, c := range syscall.UTF16ToString(buf[:]) {
@@ -815,9 +799,8 @@ func localeSettings() driver.LocaleSettings {
 
 // rightToLeft reports whether locale's script reads right to left.
 func rightToLeft(locale string) bool {
-	var layout uint32 // 0 left to right, 1 right to left, 2 and 3 vertical
-	r, _, _ := getLocaleInfoEx.Call(uintptr(unsafe.Pointer(wide(locale))), localeIReadingLayout|localeReturnNumber,
-		uintptr(unsafe.Pointer(&layout)), unsafe.Sizeof(layout)/2) // in UTF-16 units
+	var layout uint32                                                                                                                 // 0 left to right, 1 right to left, 2 and 3 vertical
+	r := ffi.GetLocaleInfoEx(wide(locale), localeIReadingLayout|localeReturnNumber, unsafe.Pointer(&layout), unsafe.Sizeof(layout)/2) // in UTF-16 units
 	return r != 0 && layout == 1
 }
 
@@ -847,7 +830,7 @@ func (w *window) windowCapabilities() driver.WindowCapabilities {
 // Env.Displays, WindowFrame and cursorPoint.
 func desktopPointForPixel(x, y int32) (driver.Point, bool) {
 	bounds := rect{Left: x, Right: x + 1, Top: y, Bottom: y + 1}
-	monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&bounds)), monitorDefaultNear)
+	monitor := ffi.MonitorFromRect(unsafe.Pointer(&bounds), monitorDefaultNear)
 	for _, p := range monitorLayout() {
 		if p.monitor == monitor {
 			return p.point(x, y), true
@@ -860,7 +843,7 @@ func desktopPointForPixel(x, y int32) (driver.Point, bool) {
 // contains them, rather than through the app window's current DPI.
 func cursorPoint() (driver.Point, bool) {
 	var at point
-	if ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&at))); ok == 0 {
+	if ok := ffi.GetCursorPos(unsafe.Pointer(&at)); ok == 0 {
 		return driver.Point{}, false
 	}
 	return desktopPointForPixel(at.X, at.Y)

@@ -21,6 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestWICIDs(t *testing.T) {
@@ -34,7 +35,7 @@ func TestWICIDs(t *testing.T) {
 		{"GUID_WICPixelFormat32bppPBGRA", &guidWICPixelFormat32bppPBGRA, "{6FDDC324-4E03-4BFE-B185-3D77768DC910}"},
 	} {
 		var want guid
-		if hr, _, _ := clsidFromString.Call(uintptr(unsafe.Pointer(wide(test.documented))), uintptr(unsafe.Pointer(&want))); failed(hr) {
+		if hr := ffi.CLSIDFromString(wide(test.documented), unsafe.Pointer(&want)); failed(hr) {
 			t.Fatalf("CLSIDFromString(%s): HRESULT %#x", test.documented, uint32(hr))
 		}
 		if *test.id != want {

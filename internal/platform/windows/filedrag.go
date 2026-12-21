@@ -10,13 +10,10 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
-	shParseDisplayName                = shell32.NewProc("SHParseDisplayName")
-	shCreateShellItemArrayFromIDLists = shell32.NewProc("SHCreateShellItemArrayFromIDLists")
-	shDoDragDrop                      = shell32.NewProc("SHDoDragDrop")
-
 	bhidDataObject = parseGUID("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4")
 	iidDataObject  = parseGUID("0000010e-0000-0000-c000-000000000046")
 )
@@ -26,8 +23,6 @@ const (
 	dropEffectLink = 4
 
 	dragdropSDrop = 0x00040100 // DRAGDROP_S_DROP
-
-	shellItemArrayBindToHandler = 3 // IShellItemArray::BindToHandler
 )
 
 // dragsFiles reports whether a drag on v carries files out of the app now.
@@ -55,7 +50,7 @@ func (w *window) dragFilesOut(v *view) {
 		allowed |= dropEffectMove
 	}
 	var effect uint32
-	hr, _, _ := shDoDragDrop.Call(w.hwnd, data.ptr(), 0, uintptr(allowed), uintptr(unsafe.Pointer(&effect)))
+	hr := ffi.SHDoDragDrop(w.hwnd, data.ptr(), 0, uintptr(allowed), &effect)
 	if hr != dragdropSDrop {
 		if failed(hr) {
 			logging.Errorf("%v", hresultError("nsgo: dragging files out failed", hr))
@@ -79,7 +74,7 @@ func shellDataObject(paths []string) *comObject {
 	var ids []uintptr
 	defer func() {
 		for _, id := range ids {
-			coTaskMemFree.Call(id)
+			ffi.CoTaskMemFree(cptr(id))
 		}
 	}()
 	for _, path := range paths {
@@ -88,7 +83,7 @@ func shellDataObject(paths []string) *comObject {
 			continue
 		}
 		var id uintptr
-		if hr, _, _ := shParseDisplayName.Call(uintptr(unsafe.Pointer(name)), 0, uintptr(unsafe.Pointer(&id)), 0, 0); failed(hr) || id == 0 {
+		if hr := ffi.SHParseDisplayName(name, 0, &id, 0, 0); failed(hr) || id == 0 {
 			logging.Errorf("%v", hresultError("nsgo: a dragged file cannot be found: "+path, hr))
 			continue
 		}
@@ -98,13 +93,13 @@ func shellDataObject(paths []string) *comObject {
 		return nil
 	}
 	var items *comObject
-	if hr, _, _ := shCreateShellItemArrayFromIDLists.Call(uintptr(len(ids)), uintptr(unsafe.Pointer(&ids[0])), uintptr(unsafe.Pointer(&items))); failed(hr) || items == nil {
+	if hr := ffi.SHCreateShellItemArrayFromIDLists(uintptr(len(ids)), &ids[0], unsafe.Pointer(&items)); failed(hr) || items == nil {
 		logging.Errorf("%v", hresultError("nsgo: the dragged files cannot be listed", hr))
 		return nil
 	}
 	defer items.release()
 	var data *comObject
-	if hr := items.call(shellItemArrayBindToHandler, 0, uintptr(unsafe.Pointer(&bhidDataObject)), uintptr(unsafe.Pointer(&iidDataObject)), uintptr(unsafe.Pointer(&data))); failed(hr) || data == nil {
+	if hr := ffi.ShellItemArrayBindToHandler(items.ptr(), 0, unsafe.Pointer(&bhidDataObject), unsafe.Pointer(&iidDataObject), unsafe.Pointer(&data)); failed(hr) || data == nil {
 		logging.Errorf("%v", hresultError("nsgo: the dragged files have no data object", hr))
 		return nil
 	}
@@ -119,19 +114,19 @@ func performedDropEffect(data *comObject) uint32 {
 	}
 	f := formatEtc{format: uint16(format), aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
 	var m stgMedium
-	if data.call(dataGetData, uintptr(unsafe.Pointer(&f)), uintptr(unsafe.Pointer(&m))) != sOK {
+	if ffi.DataGetData(data.ptr(), unsafe.Pointer(&f), unsafe.Pointer(&m)) != sOK {
 		return dropEffectNone
 	}
-	defer releaseStgMedium.Call(uintptr(unsafe.Pointer(&m)))
+	defer ffi.ReleaseStgMedium(unsafe.Pointer(&m))
 	if m.tymed != tymedHGlobal || m.handle == 0 {
 		return dropEffectNone
 	}
-	p, _, _ := globalLock.Call(m.handle)
+	p, _ := ffi.GlobalLock(m.handle)
 	if p == 0 {
 		return dropEffectNone
 	}
-	defer globalUnlock.Call(m.handle)
+	defer ffi.GlobalUnlock(m.handle)
 	var effect uint32
-	rtlMoveMemory.Call(uintptr(unsafe.Pointer(&effect)), p, unsafe.Sizeof(effect))
+	ffi.RtlMoveMemory(unsafe.Pointer(&effect), cptr(p), unsafe.Sizeof(effect))
 	return effect
 }

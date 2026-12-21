@@ -6,7 +6,8 @@ import (
 	"math"
 	"runtime"
 	"time"
-	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // mediaEngine is an IMFMediaEngine whose calls all run on an OS thread of its own in COM's multithreaded apartment, never on the window's thread (#4862).
@@ -50,11 +51,11 @@ func startMediaThread(wait time.Duration) (*mediaEngine, error) {
 func (e *mediaEngine) run(started chan<- error) {
 	runtime.LockOSThread()
 	const coinitMultithreaded = 0
-	if hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded); failed(hr) {
+	if hr := ffi.CoInitializeEx(0, coinitMultithreaded); failed(hr) {
 		started <- hresultError("cannot start the media engine's thread", hr)
 		return
 	}
-	defer coUninitialize.Call()
+	defer ffi.CoUninitialize()
 	started <- nil
 	for job := range e.jobs {
 		job()
@@ -116,34 +117,43 @@ func (e *mediaEngine) giveUp() {
 	}
 }
 
-// call calls method with plain values, never Go pointers, as the call may outlive the wait.
-func (e *mediaEngine) call(method int, args ...uintptr) uintptr {
+// call calls method, a declaration of IMFMediaEngine's in ffi, on the engine.
+func (e *mediaEngine) call(method func(engine uintptr) uintptr) uintptr {
 	r := mediaEngineHung
-	if !e.do(func(o *comObject) { r = o.call(method, args...) }) {
+	if !e.do(func(o *comObject) { r = method(o.ptr()) }) {
 		return mediaEngineHung
 	}
 	return r
 }
 
-func (e *mediaEngine) callDouble(method int, v float64) uintptr {
+// callWord calls method with a plain value, never a Go pointer, as the call may outlive the wait.
+func (e *mediaEngine) callWord(method func(engine, v uintptr) uintptr, v uintptr) uintptr {
 	r := mediaEngineHung
-	if !e.do(func(o *comObject) { r = o.callDouble(method, v) }) {
+	if !e.do(func(o *comObject) { r = method(o.ptr(), v) }) {
+		return mediaEngineHung
+	}
+	return r
+}
+
+func (e *mediaEngine) callDouble(method func(engine uintptr, v float64) uintptr, v float64) uintptr {
+	r := mediaEngineHung
+	if !e.do(func(o *comObject) { r = method(o.ptr(), v) }) {
 		return mediaEngineHung
 	}
 	return r
 }
 
 // getDouble returns NaN for a stuck engine, which finite reads as unknown.
-func (e *mediaEngine) getDouble(method int) float64 {
+func (e *mediaEngine) getDouble(method func(engine uintptr) float64) float64 {
 	var r float64
-	if !e.do(func(o *comObject) { r = o.getDouble(method) }) {
+	if !e.do(func(o *comObject) { r = method(o.ptr()) }) {
 		return math.NaN()
 	}
 	return r
 }
 
 // isTrue reports whether a BOOL getter returned TRUE; a stuck engine's is false.
-func (e *mediaEngine) isTrue(method int) bool {
+func (e *mediaEngine) isTrue(method func(engine uintptr) uintptr) bool {
 	r := e.call(method)
 	return r != mediaEngineHung && uint32(r) != 0
 }
@@ -152,7 +162,7 @@ func (e *mediaEngine) isTrue(method int) bool {
 func (e *mediaEngine) nativeSize() (width, height uint32) {
 	var w, h uint32
 	if !e.do(func(o *comObject) {
-		o.call(meGetNativeVideoSize, uintptr(unsafe.Pointer(&w)), uintptr(unsafe.Pointer(&h)))
+		ffi.MeGetNativeVideoSize(o.ptr(), &w, &h)
 	}) {
 		return 0, 0
 	}
@@ -164,7 +174,7 @@ func (e *mediaEngine) streamTick() bool {
 	var hr uintptr
 	if !e.do(func(o *comObject) {
 		var pts int64
-		hr = o.call(meOnVideoStreamTick, uintptr(unsafe.Pointer(&pts)))
+		hr = ffi.MeOnVideoStreamTick(o.ptr(), &pts)
 	}) {
 		return false
 	}
@@ -180,8 +190,8 @@ func (e *mediaEngine) close() {
 	e.obj = nil
 	last := func() {
 		if obj != nil {
-			obj.call(mePause)
-			obj.call(meShutdown)
+			ffi.MePause(obj.ptr())
+			ffi.MeShutdown(obj.ptr())
 			obj.release()
 		}
 	}

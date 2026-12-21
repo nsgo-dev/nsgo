@@ -9,19 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	versionDLL = syscall.NewLazyDLL("version.dll")
-
-	setWinEventHook            = user32.NewProc("SetWinEventHook")
-	unhookWinEvent             = user32.NewProc("UnhookWinEvent")
-	getClassNameW              = user32.NewProc("GetClassNameW")
-	openProcess                = kernel32.NewProc("OpenProcess")
-	queryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
-	getFileVersionInfoSizeW    = versionDLL.NewProc("GetFileVersionInfoSizeW")
-	getFileVersionInfoW        = versionDLL.NewProc("GetFileVersionInfoW")
-	verQueryValueW             = versionDLL.NewProc("VerQueryValueW")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -53,9 +41,9 @@ func frontmostApp() driver.FrontmostAppInfo {
 	if !frontmostWatching {
 		frontmostWatching = true
 		if frontmostEvent == 0 {
-			frontmostEvent = syscall.NewCallback(frontmostChanged)
+			frontmostEvent = ffi.FrontmostChanged(frontmostChanged)
 		}
-		frontmostFront, _, _ = setWinEventHook.Call(eventSystemForeground, eventSystemForeground, 0, frontmostEvent, 0, 0, winEventOutOfContext)
+		frontmostFront = ffi.SetWinEventHook(eventSystemForeground, eventSystemForeground, 0, frontmostEvent, 0, 0, winEventOutOfContext)
 		frontmost, frontmostHwnd = readFrontmost(driver.FrontmostAppInfo{})
 		hookFrontmostMoves(int(windowProcessID(frontmostHwnd)))
 	}
@@ -69,7 +57,7 @@ func unwatchFrontmost() {
 	}
 	hookFrontmostMoves(0)
 	if frontmostFront != 0 {
-		unhookWinEvent.Call(frontmostFront)
+		ffi.UnhookWinEvent(frontmostFront)
 		frontmostFront = 0
 	}
 	frontmost, frontmostHwnd, frontmostWatching = driver.FrontmostAppInfo{}, 0, false
@@ -106,17 +94,17 @@ func updateFrontmost() {
 func hookFrontmostMoves(pid int) {
 	frontmostMovesPID = pid
 	if frontmostMoves != 0 {
-		unhookWinEvent.Call(frontmostMoves)
+		ffi.UnhookWinEvent(frontmostMoves)
 		frontmostMoves = 0
 	}
 	if pid > 0 {
-		frontmostMoves, _, _ = setWinEventHook.Call(eventObjectLocationChange, eventObjectLocationChange, 0, frontmostEvent, uintptr(pid), 0, winEventOutOfContext)
+		frontmostMoves = ffi.SetWinEventHook(eventObjectLocationChange, eventObjectLocationChange, 0, frontmostEvent, uintptr(pid), 0, winEventOutOfContext)
 	}
 }
 
 // readFrontmost reads the active window and its application. A stable process/AUMID keeps the last name; a UWP frame always resolves its client.
 func readFrontmost(last driver.FrontmostAppInfo) (driver.FrontmostAppInfo, uintptr) {
-	hwnd, _, _ := getForegroundWindow.Call()
+	hwnd := ffi.GetForegroundWindow()
 	if hwnd == 0 {
 		return driver.FrontmostAppInfo{}, 0
 	}
@@ -166,14 +154,14 @@ func processPath(pid uint32) string {
 	if pid == 0 {
 		return ""
 	}
-	h, _, _ := openProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))
+	h, _ := ffi.OpenProcess(processQueryLimitedInformation, 0, uintptr(pid))
 	if h == 0 {
 		return ""
 	}
-	defer closeHandle.Call(h)
+	defer ffi.CloseHandle(h)
 	buf := make([]uint16, syscall.MAX_LONG_PATH)
 	size := uint32(len(buf))
-	if r, _, _ := queryFullProcessImageNameW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); r == 0 {
+	if r := ffi.QueryFullProcessImageNameW(h, 0, &buf[0], &size); r == 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(buf[:size])
@@ -195,24 +183,22 @@ func appName(path string) string {
 // fileDescription reads the FileDescription of the executable's version resource, in its first language, "" without one.
 func fileDescription(path string) string {
 	file := wide(path)
-	size, _, _ := getFileVersionInfoSizeW.Call(uintptr(unsafe.Pointer(file)), 0)
+	size := ffi.GetFileVersionInfoSizeW(file, 0)
 	if size == 0 {
 		return ""
 	}
 	data := make([]byte, size)
-	if r, _, _ := getFileVersionInfoW.Call(uintptr(unsafe.Pointer(file)), 0, size, uintptr(unsafe.Pointer(&data[0]))); r == 0 {
+	if r := ffi.GetFileVersionInfoW(file, 0, size, &data[0]); r == 0 {
 		return ""
 	}
 	var block unsafe.Pointer
 	var n uint32
-	if r, _, _ := verQueryValueW.Call(uintptr(unsafe.Pointer(&data[0])), uintptr(unsafe.Pointer(wide(`\VarFileInfo\Translation`))),
-		uintptr(unsafe.Pointer(&block)), uintptr(unsafe.Pointer(&n))); r == 0 || n < 4 {
+	if r := ffi.VerQueryValueW(&data[0], wide(`\VarFileInfo\Translation`), &block, &n); r == 0 || n < 4 {
 		return ""
 	}
 	lang, codepage := *(*uint16)(block), *(*uint16)(unsafe.Add(block, 2))
 	key := `\StringFileInfo\` + hex4(lang) + hex4(codepage) + `\FileDescription`
-	if r, _, _ := verQueryValueW.Call(uintptr(unsafe.Pointer(&data[0])), uintptr(unsafe.Pointer(wide(key))),
-		uintptr(unsafe.Pointer(&block)), uintptr(unsafe.Pointer(&n))); r == 0 || n == 0 {
+	if r := ffi.VerQueryValueW(&data[0], wide(key), &block, &n); r == 0 || n == 0 {
 		return ""
 	}
 	return strings.TrimSpace(syscall.UTF16ToString(unsafe.Slice((*uint16)(block), n)))
@@ -226,8 +212,8 @@ func hex4(v uint16) string {
 
 // coversMonitor reports whether hwnd covers its monitor whole as a full-screen window does: a maximized one leaves the taskbar, or with the taskbar hidden keeps its caption or sizing frame. A window an app takes to full screen from maximized by stripping its frame and sizing it to the monitor, as many do, stays IsZoomed, so only a maximized window with a caption or sizing frame is ruled out. The desktop's own windows, which cover it too, are not.
 func coversMonitor(hwnd uintptr) bool {
-	if zoomed, _, _ := isZoomed.Call(hwnd); zoomed != 0 {
-		if style, _, _ := getWindowLongPtrW.Call(hwnd, gwlStyle); style&(wsCaption|wsThickFrame) != 0 {
+	if zoomed := ffi.IsZoomed(hwnd); zoomed != 0 {
+		if style := ffi.GetWindowLongPtrW(hwnd, gwlStyle); style&(wsCaption|wsThickFrame) != 0 {
 			return false
 		}
 	}
@@ -236,13 +222,13 @@ func coversMonitor(hwnd uintptr) bool {
 		return false
 	}
 	var r rect
-	if ok, _, _ := getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+	if ok, _ := ffi.GetWindowRect(hwnd, unsafe.Pointer(&r)); ok == 0 {
 		return false
 	}
 	var mi monitorInfo
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	monitor, _, _ := monitorFromWindow.Call(hwnd, monitorDefaultNear)
-	if ok, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+	monitor := ffi.MonitorFromWindow(hwnd, monitorDefaultNear)
+	if ok := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&mi)); ok == 0 {
 		return false
 	}
 	return covers(r, mi.Monitor)

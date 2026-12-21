@@ -11,9 +11,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
-
-var mouseEvent = user32.NewProc("mouse_event")
 
 // TestEdgeDragShowsEachSizeLaidOut drags a window's right edge with the
 // system's own pointer, through its modal sizing loop, and reads the
@@ -51,7 +50,7 @@ func TestEdgeDragShowsEachSizeLaidOut(t *testing.T) {
 	var scale float64
 	onMain(t, hwnd, func(w *window) { scale = w.scale })
 	var r rect
-	getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	ffi.GetWindowRect(hwnd, unsafe.Pointer(&r))
 	x, y := r.Right-3, (r.Top+r.Bottom)/2
 	near := func(c, want uint32) bool {
 		for shift := 0; shift < 24; shift += 8 {
@@ -75,7 +74,7 @@ func TestEdgeDragShowsEachSizeLaidOut(t *testing.T) {
 		}
 		// A size that changed while the screen was read says nothing.
 		var after rect
-		getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&after)))
+		ffi.GetClientRect(hwnd, unsafe.Pointer(&after))
 		if after.Right != width || after.Bottom != height {
 			return 0, "", false
 		}
@@ -112,10 +111,10 @@ func TestEdgeDragShowsEachSizeLaidOut(t *testing.T) {
 		want := int32(strip*scale + 0.5)
 		return width, "", shown-greenFrom < want-2 || shown-greenFrom > want+1
 	}
-	setForegroundWindow.Call(hwnd)
-	setCursorPos.Call(uintptr(x), uintptr(y))
+	ffi.SetForegroundWindow(hwnd)
+	ffi.SetCursorPos(uintptr(x), uintptr(y))
 	time.Sleep(200 * time.Millisecond)
-	mouseEvent.Call(2, 0, 0, 0, 0) // MOUSEEVENTF_LEFTDOWN
+	ffi.MouseEvent(2, 0, 0, 0, 0) // MOUSEEVENTF_LEFTDOWN
 	time.Sleep(200 * time.Millisecond)
 	samples, others, sizes := 0, 0, map[int32]bool{}
 	var bad []string
@@ -127,7 +126,7 @@ func TestEdgeDragShowsEachSizeLaidOut(t *testing.T) {
 		if i > 40 {
 			dx = int32((80 - i) * 10)
 		}
-		setCursorPos.Call(uintptr(x+dx), uintptr(y))
+		ffi.SetCursorPos(uintptr(x+dx), uintptr(y))
 		for _, wait := range []time.Duration{4, 4, 4} {
 			time.Sleep(wait * time.Millisecond)
 			width, problem, other := check()
@@ -144,7 +143,7 @@ func TestEdgeDragShowsEachSizeLaidOut(t *testing.T) {
 			}
 		}
 	}
-	mouseEvent.Call(4, 0, 0, 0, 0) // MOUSEEVENTF_LEFTUP
+	ffi.MouseEvent(4, 0, 0, 0, 0) // MOUSEEVENTF_LEFTUP
 	t.Logf("%d samples at %d widths, scale %.2f: %d showed a stretched frame or background, %d a layout of another size", samples, len(sizes), scale, len(bad), others)
 	if len(sizes) < 20 {
 		t.Fatalf("the drag resized the window to only %d widths: the pointer did not hold its edge", len(sizes))

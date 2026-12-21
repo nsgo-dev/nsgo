@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Windows notification-area icons are owned by the shell. The shell sends
@@ -19,15 +20,9 @@ import (
 //
 // The icons use NOTIFYICON_VERSION_4: the callback's LOWORD(lParam) is the event and HIWORD(lParam) the icon's ID, and a click arrives both as its raw button message and as NIN_SELECT or WM_CONTEXTMENU, of which only the latter count; a middle click has only its button-up. When Explorer starts again it broadcasts TaskbarCreated, and the icons are added again.
 
-var (
-	shellNotifyIcon        = shell32.NewProc("Shell_NotifyIconW")
-	shellNotifyIconGetRect = shell32.NewProc("Shell_NotifyIconGetRect")
-	registerWindowMessageW = user32.NewProc("RegisterWindowMessageW")
-)
-
 // taskbarCreated is the message Explorer broadcasts as it creates the taskbar, after it started again.
 var taskbarCreated = func() uint32 {
-	m, _, _ := registerWindowMessageW.Call(uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
+	m := ffi.RegisterWindowMessageW(wide("TaskbarCreated"))
 	return uint32(m)
 }()
 
@@ -120,15 +115,15 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 	if !tr.added {
 		op = nimAdd
 	}
-	if ok, _, _ := shellNotifyIcon.Call(uintptr(op), uintptr(unsafe.Pointer(&data))); ok == 0 {
+	if ok := ffi.ShellNotifyIconW(uintptr(op), unsafe.Pointer(&data)); ok == 0 {
 		if tr.private && !reused {
-			destroyIcon.Call(tr.icon)
+			ffi.DestroyIcon(tr.icon)
 		}
 		if op == nimAdd {
 			// Kept, to add again with its next change or once the taskbar exists (TaskbarCreated): the shell has no notification area before Explorer starts.
 			if !reused {
 				if oldPrivate && oldIcon != 0 {
-					destroyIcon.Call(oldIcon)
+					ffi.DestroyIcon(oldIcon)
 				}
 				tr.icon, tr.private = 0, false
 			}
@@ -141,7 +136,7 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 		return
 	}
 	if oldPrivate && oldIcon != 0 && !reused {
-		destroyIcon.Call(oldIcon)
+		ffi.DestroyIcon(oldIcon)
 	}
 	if op == nimAdd {
 		tr.added = true
@@ -149,7 +144,7 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 		version := data
 		version.Version = notifyIconVersion
 		version.Size = uint32(unsafe.Sizeof(version))
-		shellNotifyIcon.Call(uintptr(nimSetVersion), uintptr(unsafe.Pointer(&version)))
+		ffi.ShellNotifyIconW(uintptr(nimSetVersion), unsafe.Pointer(&version))
 	}
 }
 
@@ -173,10 +168,10 @@ func (w *window) removeTray(tr *trayIcon) {
 	d := w.trayData(tr.cfg, tr.icon)
 	d.Size = uint32(unsafe.Sizeof(d))
 	if tr.added {
-		shellNotifyIcon.Call(uintptr(nimDelete), uintptr(unsafe.Pointer(&d)))
+		ffi.ShellNotifyIconW(uintptr(nimDelete), unsafe.Pointer(&d))
 	}
 	if tr.private && tr.icon != 0 {
-		destroyIcon.Call(tr.icon)
+		ffi.DestroyIcon(tr.icon)
 	}
 	tr.added = false
 	delete(w.trays, tr.cfg.ID)
@@ -187,7 +182,7 @@ func (w *window) removeTrays() {
 		w.removeTray(tr)
 	}
 	if w.menuOwner != 0 {
-		destroyWindow.Call(w.menuOwner)
+		ffi.DestroyWindow(w.menuOwner)
 		w.menuOwner = 0
 	}
 }
@@ -205,7 +200,7 @@ func (w *window) trayRect(id uint32) (rect, bool) {
 	}
 	identifier := notifyIconIdentifier{Size: uint32(unsafe.Sizeof(notifyIconIdentifier{})), Hwnd: root.hwnd, ID: id}
 	var bounds rect
-	if hr, _, _ := shellNotifyIconGetRect.Call(uintptr(unsafe.Pointer(&identifier)), uintptr(unsafe.Pointer(&bounds))); hr == 0 && !bounds.empty() {
+	if hr := ffi.ShellNotifyIconGetRect(unsafe.Pointer(&identifier), unsafe.Pointer(&bounds)); hr == 0 && !bounds.empty() {
 		return bounds, true
 	}
 	return rect{}, false
@@ -218,9 +213,8 @@ func (w *window) trayMenuOwner() uintptr {
 	}
 	if w.menuOwner == 0 {
 		// Of the class Run registered, as openSurface's windows; no window state, so its messages go to DefWindowProc.
-		instance, _, _ := getModuleHandleW.Call(0)
-		w.menuOwner, _, _ = createWindowExW.Call(wsExToolWindow, uintptr(unsafe.Pointer(wide("NsgoWindow"))), 0, wsPopup,
-			0, 0, 0, 0, 0, 0, instance, 0)
+		instance := ffi.GetModuleHandleW(0)
+		w.menuOwner, _ = ffi.CreateWindowExW(wsExToolWindow, wide("NsgoWindow"), nil, wsPopup, 0, 0, 0, 0, 0, 0, instance, 0)
 		if w.menuOwner == 0 {
 			return w.hwnd
 		}
@@ -244,7 +238,7 @@ func (w *window) panelBlurred(id uint32) {
 	}
 	if r, ok := w.trayRect(id); ok {
 		var at point
-		getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
+		ffi.GetCursorPos(unsafe.Pointer(&at))
 		if at.X < r.Left || at.X >= r.Right || at.Y < r.Top || at.Y >= r.Bottom {
 			return
 		}
@@ -283,7 +277,7 @@ func (w *window) trayMessage(lParam uintptr) {
 	}
 	var bounds any
 	if r, ok := w.trayRect(id); ok {
-		monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&r)), monitorDefaultNear)
+		monitor := ffi.MonitorFromRect(unsafe.Pointer(&r), monitorDefaultNear)
 		for _, p := range monitorLayout() {
 			if p.monitor == monitor {
 				bounds = driver.Bounds{Origin: p.point(r.Left, r.Top), Size: driver.Size{
@@ -301,9 +295,9 @@ func trayHICON(data []byte) (uintptr, bool) {
 			return icon, true
 		}
 	}
-	instance, _, _ := getModuleHandleW.Call(0)
+	instance := ffi.GetModuleHandleW(0)
 	const appIcon = 1
-	icon, _, _ := loadIconW.Call(instance, appIcon)
+	icon := ffi.LoadIconW(instance, appIcon)
 	return icon, false
 }
 
@@ -343,24 +337,24 @@ func iconFromPixels(pix []byte, width, height int) uintptr {
 	}
 	bi := bitmapInfo{Width: int32(width), Height: -int32(height), Planes: 1, BitCount: 32}
 	bi.Size = uint32(unsafe.Sizeof(bi)) - 4
-	dc, _, _ := createCompatibleDC.Call(0)
+	dc := ffi.CreateCompatibleDC(0)
 	if dc == 0 {
 		return 0
 	}
-	defer deleteDC.Call(dc)
+	defer ffi.DeleteDC(dc)
 	var bits unsafe.Pointer
-	dib, _, _ := createDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	dib := ffi.CreateDIBSection(dc, unsafe.Pointer(&bi), 0, &bits, 0, 0)
 	if dib == 0 || bits == nil {
 		return 0
 	}
-	defer deleteObject.Call(dib)
+	defer ffi.DeleteObject(dib)
 	copy(unsafe.Slice((*byte)(bits), len(pix)), pix)
-	mask, _, _ := createBitmap.Call(uintptr(width), uintptr(height), 1, 1, 0)
+	mask := ffi.CreateBitmap(uintptr(width), uintptr(height), 1, 1, 0)
 	if mask == 0 {
 		return 0
 	}
-	defer deleteObject.Call(mask)
+	defer ffi.DeleteObject(mask)
 	info := iconInfo{Icon: 1, Mask: mask, Color: dib}
-	icon, _, _ := createIconIndirect.Call(uintptr(unsafe.Pointer(&info)))
+	icon := ffi.CreateIconIndirect(unsafe.Pointer(&info))
 	return icon
 }

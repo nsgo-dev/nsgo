@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestWebEnvironmentOptionsRegisterSchemes(t *testing.T) {
@@ -45,7 +46,7 @@ func TestWebEnvironmentOptionsRegisterSchemes(t *testing.T) {
 		}
 		r.release()
 	}
-	coTaskMemFree.Call(uintptr(unsafe.Pointer(list)))
+	ffi.CoTaskMemFree(unsafe.Pointer(list))
 	opts4.release()
 	o.release()
 	webEnvironmentObjectsMu.Lock()

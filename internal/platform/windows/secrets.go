@@ -9,17 +9,11 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // credentials keeps an app's secrets as generic credentials of the Credential Manager, which encrypts them for the user (DPAPI): the target is "Service/Account" (percent-encoding '%' and '/' in each part so distinct pairs cannot collide), the user name the account and the blob the value's UTF-8 bytes, persisted as CRED_PERSIST_ENTERPRISE, roaming with the user's profile on a domain, as MyGo's App.Secrets and keytar keep them, so an app keeps reading what they wrote. Windows has no access groups or accessibility, which it ignores. Its functions may be called from any thread.
 type credentials struct{}
-
-var (
-	credWriteW  = advapi32.NewProc("CredWriteW")
-	credReadW   = advapi32.NewProc("CredReadW")
-	credDeleteW = advapi32.NewProc("CredDeleteW")
-	credFree    = advapi32.NewProc("CredFree")
-)
 
 const (
 	credTypeGeneric       = 1
@@ -57,13 +51,13 @@ func (credentials) ReadSecret(item driver.SecretItem) (string, bool, error) {
 	}
 	// The credential the system allocated, which CredFree frees.
 	var c *credential
-	if r, _, err := credReadW.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0, uintptr(unsafe.Pointer(&c))); r == 0 {
+	if r, err := lastError(ffi.CredReadW(target, credTypeGeneric, 0, unsafe.Pointer(&c))); r == 0 {
 		if errors.Is(err, errorNotFound) {
 			return "", false, nil
 		}
 		return "", false, fmt.Errorf("credential manager: read: %w", err)
 	}
-	defer credFree.Call(uintptr(unsafe.Pointer(c)))
+	defer ffi.CredFree(unsafe.Pointer(c))
 	if c.CredentialBlobSize == 0 || c.CredentialBlob == nil {
 		return "", true, nil
 	}
@@ -88,7 +82,7 @@ func (credentials) WriteSecret(item driver.SecretItem, value string) error {
 	if len(blob) > 0 {
 		c.CredentialBlob = &blob[0]
 	}
-	if r, _, err := credWriteW.Call(uintptr(unsafe.Pointer(&c)), 0); r == 0 {
+	if r, err := lastError(ffi.CredWriteW(unsafe.Pointer(&c), 0)); r == 0 {
 		return fmt.Errorf("credential manager: write: %w", err)
 	}
 	return nil
@@ -99,7 +93,7 @@ func (credentials) DeleteSecret(item driver.SecretItem) error {
 	if err != nil {
 		return err
 	}
-	if r, _, err := credDeleteW.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0); r == 0 && !errors.Is(err, errorNotFound) {
+	if r, err := lastError(ffi.CredDeleteW(target, credTypeGeneric, 0)); r == 0 && !errors.Is(err, errorNotFound) {
 		return fmt.Errorf("credential manager: delete: %w", err)
 	}
 	return nil

@@ -15,40 +15,41 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // This owned Win32 frame is a stand-in for the unresolved/suspended UWP case, not an actual packaged application. The real window property store must keep its app ID without attributing it to the frame host.
 func TestFrontmostFramePropertyDoesNotBecomeTheHost(t *testing.T) {
 	defer apartmentThread()()
-	instance, _, _ := getModuleHandleW.Call(0)
+	instance := ffi.GetModuleHandleW(0)
 	name := wide("ApplicationFrameWindow")
-	class := wndClassEx{WndProc: defWindowProcW.Addr(), Instance: instance, ClassName: name}
+	class := wndClassEx{WndProc: ffi.ProcDefWindowProcW.Addr(), Instance: instance, ClassName: name}
 	class.Size = uint32(unsafe.Sizeof(class))
-	atom, _, err := registerClassExW.Call(uintptr(unsafe.Pointer(&class)))
+	atom, err := lastError(ffi.RegisterClassExW(unsafe.Pointer(&class)))
 	if atom == 0 {
 		t.Fatalf("register the owned frame class: %v", err)
 	}
-	defer user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(name)), instance)
-	hwnd, _, err := createWindowExW.Call(0, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(wide("NSGo 1393 Metadata Fixture"))), wsOverlappedWindow, 40, 40, 240, 160, 0, 0, instance, 0)
+	defer ffi.UnregisterClassW(name, instance)
+	hwnd, err := lastError(ffi.CreateWindowExW(0, name, wide("NSGo 1393 Metadata Fixture"), wsOverlappedWindow, 40, 40, 240, 160, 0, 0, instance, 0))
 	if hwnd == 0 {
 		t.Fatalf("create the owned frame: %v", err)
 	}
-	defer destroyWindow.Call(hwnd)
+	defer ffi.DestroyWindow(hwnd)
 	var store *comObject
-	hr, _, _ := shGetPropertyStoreForWindow.Call(hwnd, uintptr(unsafe.Pointer(&iidPropertyStore)), uintptr(unsafe.Pointer(&store)))
+	hr := ffi.SHGetPropertyStoreForWindow(hwnd, unsafe.Pointer(&iidPropertyStore), unsafe.Pointer(&store))
 	if failed(hr) || store == nil {
 		t.Fatalf("the owned frame has no native property store: %#x", uint32(hr))
 	}
 	defer store.release()
 	defer func() {
 		var empty propVariant
-		store.call(propertyStoreSetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(&empty)))
+		ffi.PropertyStoreSetValue(store.ptr(), unsafe.Pointer(&pkeyAppUserModelID), unsafe.Pointer(&empty))
 	}()
 	last := driver.FrontmostAppInfo{PID: os.Getpid(), ID: "stale host", Name: "stale host"}
 	for _, id := range []string{"dev.nsgo.frontmost1393.First", "dev.nsgo.frontmost1393.Second"} {
 		words := syscall.StringToUTF16(id)
 		value := propVariant{vt: 31, value: unsafe.Pointer(&words[0])}
-		if hr := store.call(propertyStoreSetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(&value))); failed(hr) {
+		if hr := ffi.PropertyStoreSetValue(store.ptr(), unsafe.Pointer(&pkeyAppUserModelID), unsafe.Pointer(&value)); failed(hr) {
 			t.Fatalf("set native app ID: %#x", uint32(hr))
 		}
 		if got := windowApplicationID(hwnd); got != id {
@@ -123,7 +124,7 @@ func testFrontmostOwnedPlayer(t *testing.T, tracked bool) {
 			},
 		}
 	}, Options{ID: "dev.nsgo.frontmost1393", Title: title, Width: 480, Height: 300})
-	onMain(t, hwnd, func(*window) { showWindow.Call(hwnd, swShow); setForegroundWindow.Call(hwnd) })
+	onMain(t, hwnd, func(*window) { ffi.ShowWindow(hwnd, swShow); ffi.SetForegroundWindow(hwnd) })
 	wait := func(what string, condition func() bool) {
 		t.Helper()
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
@@ -136,8 +137,8 @@ func testFrontmostOwnedPlayer(t *testing.T, tracked bool) {
 				return
 			}
 		}
-		front, _, _ := getForegroundWindow.Call()
-		visible, _, _ := isWindowVisible.Call(hwnd)
+		front := ffi.GetForegroundWindow()
+		visible := ffi.IsWindowVisible(hwnd)
 		mu.Lock()
 		last := latest
 		mu.Unlock()
@@ -156,19 +157,19 @@ func testFrontmostOwnedPlayer(t *testing.T, tracked bool) {
 		return latest.PID == os.Getpid() && latest.ID != "" && latest.Name != "" && latest.FullScreen == full
 	}
 	wait("visible foreground", func() bool {
-		front, _, _ := getForegroundWindow.Call()
-		visible, _, _ := isWindowVisible.Call(hwnd)
+		front := ffi.GetForegroundWindow()
+		visible := ffi.IsWindowVisible(hwnd)
 		return visible != 0 && (!tracked || front == hwnd) && seen(false)
 	})
 	wait("real Media Foundation playback", played.Load)
 	onMain(t, hwnd, func(w *window) { w.toggleMaximize() })
-	wait("maximized without fullscreen", func() bool { zoomed, _, _ := isZoomed.Call(hwnd); return zoomed != 0 && seen(false) })
+	wait("maximized without fullscreen", func() bool { zoomed := ffi.IsZoomed(hwnd); return zoomed != 0 && seen(false) })
 	onMain(t, hwnd, func(w *window) { w.toggleFullScreen() })
 	wait("fullscreen from maximized", func() bool { return seen(true) })
 	onMain(t, hwnd, func(w *window) { w.toggleFullScreen() })
-	wait("restored maximized", func() bool { zoomed, _, _ := isZoomed.Call(hwnd); return zoomed != 0 && seen(false) })
+	wait("restored maximized", func() bool { zoomed := ffi.IsZoomed(hwnd); return zoomed != 0 && seen(false) })
 	onMain(t, hwnd, func(w *window) { w.toggleMaximize() })
-	wait("restored ordinary window", func() bool { zoomed, _, _ := isZoomed.Call(hwnd); return zoomed == 0 && seen(false) })
+	wait("restored ordinary window", func() bool { zoomed := ffi.IsZoomed(hwnd); return zoomed == 0 && seen(false) })
 	t.Logf("actual identity, playing video, maximized/fullscreen/restore transitions passed; public foreground tracking required=%v", tracked)
 }
 
@@ -193,7 +194,7 @@ func TestFrontmostReadsOwnedPackagedApplication(t *testing.T) {
 	var found driver.FrontmostAppInfo
 	var handle uintptr
 	callback := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
-		visible, _, _ := isWindowVisible.Call(hwnd)
+		visible := ffi.IsWindowVisible(hwnd)
 		if visible == 0 {
 			return 1
 		}
@@ -205,7 +206,7 @@ func TestFrontmostReadsOwnedPackagedApplication(t *testing.T) {
 		return 1
 	})
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		user32.NewProc("EnumWindows").Call(callback, 0)
+		ffi.EnumWindows(callback, 0)
 		if handle != 0 {
 			break
 		}

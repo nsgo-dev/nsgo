@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestNativeControllerForAndActiveDescendant(t *testing.T) {
@@ -38,7 +39,7 @@ func TestNativeControllerForAndActiveDescendant(t *testing.T) {
 	}
 	arr := uintptr(value.val)
 	var slotsPtr *uintptr
-	if ret, _, _ := safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&slotsPtr))); ret != 0 {
+	if ret := ffi.SafeArrayAccessData(arr, unsafe.Pointer(&slotsPtr)); ret != 0 {
 		t.Fatalf("SafeArrayAccessData failed: %x", ret)
 	}
 	slots := unsafe.Slice(slotsPtr, 2)
@@ -47,8 +48,8 @@ func TestNativeControllerForAndActiveDescendant(t *testing.T) {
 	if slots[0] != want0 || slots[1] != want1 {
 		t.Fatalf("ControllerFor slots = [%x %x], want [%x %x]", slots[0], slots[1], want0, want1)
 	}
-	safeArrayUnaccessData.Call(arr)
-	safeArrayDestroy.Call(arr)
+	ffi.SafeArrayUnaccessData(arr)
+	ffi.SafeArrayDestroy(arr)
 
 	// Active-descendant announcement speaks the active option without moving focus or selection.
 	var notified []struct {
@@ -100,14 +101,14 @@ func TestNativeControllerForAndActiveDescendant(t *testing.T) {
 		t.Fatalf("partial ControllerFor = %+v, code %x", value, code)
 	}
 	arr = uintptr(value.val)
-	if ret, _, _ := safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&slotsPtr))); ret != 0 {
+	if ret := ffi.SafeArrayAccessData(arr, unsafe.Pointer(&slotsPtr)); ret != 0 {
 		t.Fatalf("SafeArrayAccessData partial failed: %x", ret)
 	}
 	if unsafe.Slice(slotsPtr, 1)[0] != want0 {
 		t.Fatal("partial ControllerFor did not keep remaining live target")
 	}
-	safeArrayUnaccessData.Call(arr)
-	safeArrayDestroy.Call(arr)
+	ffi.SafeArrayUnaccessData(arr)
+	ffi.SafeArrayDestroy(arr)
 
 	field.ownProps().Controls = nil
 	field.ownProps().ActiveDescendant = 0

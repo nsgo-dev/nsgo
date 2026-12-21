@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Sharing through WinRT's DataTransferManager: IDataTransferManagerInterop::GetForWindow
@@ -43,20 +43,6 @@ var (
 // Vtable slots for the WinRT sharing interfaces. IDataTransferManagerInterop
 // inherits IUnknown (slots 0..2); the WinRT interfaces inherit IInspectable (0..5).
 const (
-	dtmInteropGetForWindow             = 3
-	dtmInteropShowShareUIForWindow     = 4
-	dtmAddDataRequested                = 6
-	dtmRemoveDataRequested             = 7
-	dataRequestedGetRequest            = 6
-	dataRequestGetData                 = 6
-	dataPackageGetProperties           = 7
-	dataPackageSetText                 = 16
-	dataPackageSetStorageItemsReadOnly = 22
-	dataPackage2SetWebLink             = 7
-	dataPackagePropsPutTitle           = 7
-	uriFactoryCreateUri                = 6
-	storageFileGetFileFromPathAsync    = 6
-
 	dataTransferManagerClass = "Windows.ApplicationModel.DataTransfer.DataTransferManager"
 	storageFileClass         = "Windows.Storage.StorageFile"
 	winRTUriClass            = "Windows.Foundation.Uri"
@@ -197,7 +183,7 @@ func (w *window) loadShareStorageItems(paths []string, done func([]*comObject, e
 		idx := i
 		hp := hstring(p)
 		var op *comObject
-		hr := statics.call(storageFileGetFileFromPathAsync, hp, uintptr(unsafe.Pointer(&op)))
+		hr := ffi.StorageFileGetFileFromPathAsync(statics.ptr(), hp, unsafe.Pointer(&op))
 		deleteHString(hp)
 		if failed(hr) || op == nil {
 			if !failed(hr) {
@@ -214,7 +200,7 @@ func (w *window) loadShareStorageItems(paths []string, done func([]*comObject, e
 				err = errors.New("nsgo: share: StorageFile load did not complete")
 			} else {
 				var file *comObject
-				if rhr := op.call(asyncGetResults, uintptr(unsafe.Pointer(&file))); failed(rhr) || file == nil {
+				if rhr := ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&file)); failed(rhr) || file == nil {
 					if !failed(rhr) {
 						err = errors.New("nsgo: share: StorageFile result was empty")
 					} else {
@@ -232,7 +218,7 @@ func (w *window) loadShareStorageItems(paths []string, done func([]*comObject, e
 			w.post(func() { finish(idx, item, err) })
 		})
 		completed.agile = true
-		hr = op.call(asyncPutCompleted, completed.ptr())
+		hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 		completed.release()
 		if failed(hr) {
 			op.release()
@@ -260,7 +246,7 @@ func (w *window) showSharePayload(owner uintptr, payload *sharePayload, id uint3
 	if w.sharing.manager == nil || w.sharing.owner != owner {
 		w.detachShareManager()
 		var manager *comObject
-		hr := interop.call(dtmInteropGetForWindow, owner, uintptr(unsafe.Pointer(&iidDataTransferManager)), uintptr(unsafe.Pointer(&manager)))
+		hr := ffi.DTMInteropGetForWindow(interop.ptr(), owner, unsafe.Pointer(&iidDataTransferManager), unsafe.Pointer(&manager))
 		if failed(hr) || manager == nil {
 			payload.release()
 			w.engine.Dispatch(windowsShareEvent(id, "GetForWindow", hr))
@@ -269,7 +255,7 @@ func (w *window) showSharePayload(owner uintptr, payload *sharePayload, id uint3
 		h := newHandler(&iidDataRequested, w.onDataRequested)
 		h.agile = true
 		var token eventToken
-		hr = manager.call(dtmAddDataRequested, h.ptr(), uintptr(unsafe.Pointer(&token)))
+		hr = ffi.DTMAddDataRequested(manager.ptr(), h.ptr(), unsafe.Pointer(&token))
 		h.release()
 		if failed(hr) {
 			manager.release()
@@ -289,7 +275,7 @@ func (w *window) showSharePayload(owner uintptr, payload *sharePayload, id uint3
 	w.sharing.mu.Unlock()
 	old.release()
 
-	hr := interop.call(dtmInteropShowShareUIForWindow, owner)
+	hr := ffi.DTMInteropShowShareUIForWindow(interop.ptr(), owner)
 	if failed(hr) {
 		w.engine.Dispatch(windowsShareEvent(id, "ShowShareUIForWindow", hr))
 		return
@@ -325,13 +311,13 @@ func (w *window) onDataRequested(_ uintptr, args unsafe.Pointer) {
 
 	reqArgs := (*comObject)(args)
 	var request *comObject
-	if failed(reqArgs.call(dataRequestedGetRequest, uintptr(unsafe.Pointer(&request)))) || request == nil {
+	if failed(ffi.DataRequestedGetRequest(reqArgs.ptr(), unsafe.Pointer(&request))) || request == nil {
 		return
 	}
 	defer request.release()
 
 	var pkg *comObject
-	if failed(request.call(dataRequestGetData, uintptr(unsafe.Pointer(&pkg)))) || pkg == nil {
+	if failed(ffi.DataRequestGetData(request.ptr(), unsafe.Pointer(&pkg))) || pkg == nil {
 		return
 	}
 	defer pkg.release()
@@ -341,15 +327,15 @@ func (w *window) onDataRequested(_ uintptr, args unsafe.Pointer) {
 
 func populateDataPackage(pkg *comObject, title, text, webLink string, items []*comObject) {
 	var props *comObject
-	if !failed(pkg.call(dataPackageGetProperties, uintptr(unsafe.Pointer(&props)))) && props != nil {
+	if !failed(ffi.DataPackageGetProperties(pkg.ptr(), unsafe.Pointer(&props))) && props != nil {
 		ht := hstring(title)
-		props.call(dataPackagePropsPutTitle, ht)
+		ffi.DataPackagePropsPutTitle(props.ptr(), ht)
 		deleteHString(ht)
 		props.release()
 	}
 	if text != "" {
 		ht := hstring(text)
-		pkg.call(dataPackageSetText, ht)
+		ffi.DataPackageSetText(pkg.ptr(), ht)
 		deleteHString(ht)
 	}
 	if webLink != "" {
@@ -357,8 +343,8 @@ func populateDataPackage(pkg *comObject, title, text, webLink string, items []*c
 			if uriFactory := activationFactory(winRTUriClass, &iidUriRuntimeClassFactory); uriFactory != nil {
 				hu := hstring(webLink)
 				var uri *comObject
-				if !failed(uriFactory.call(uriFactoryCreateUri, hu, uintptr(unsafe.Pointer(&uri)))) && uri != nil {
-					pkg2.call(dataPackage2SetWebLink, uri.ptr())
+				if !failed(ffi.UriFactoryCreateUri(uriFactory.ptr(), hu, unsafe.Pointer(&uri))) && uri != nil {
+					ffi.DataPackage2SetWebLink(pkg2.ptr(), uri.ptr())
 					uri.release()
 				}
 				deleteHString(hu)
@@ -369,7 +355,7 @@ func populateDataPackage(pkg *comObject, title, text, webLink string, items []*c
 	}
 	if len(items) > 0 {
 		iterable := newStorageItemIterable(items)
-		pkg.call(dataPackageSetStorageItemsReadOnly, iterable.ptr())
+		ffi.DataPackageSetStorageItemsReadOnly(pkg.ptr(), iterable.ptr())
 		iterable.release()
 	}
 }
@@ -379,7 +365,7 @@ func (w *window) detachShareManager() {
 		return
 	}
 	if w.sharing.registered {
-		w.sharing.manager.call(dtmRemoveDataRequested, u64Args(uint64(w.sharing.token.value))...)
+		ffi.DTMRemoveDataRequested(w.sharing.manager.ptr(), uint64(w.sharing.token.value))
 		w.sharing.registered = false
 	}
 	w.sharing.manager.release()
@@ -461,25 +447,39 @@ type storageItemIterator struct {
 
 var (
 	storageIterableVtbl = [7]uintptr{
-		syscall.NewCallback(storageIterableQueryInterface),
-		syscall.NewCallback(storageIterableAddRef),
-		syscall.NewCallback(storageIterableRelease),
-		syscall.NewCallback(inspectableGetIids),
-		syscall.NewCallback(inspectableGetRuntimeClassName),
-		syscall.NewCallback(inspectableGetTrustLevel),
-		syscall.NewCallback(storageIterableFirst),
+		ffi.StorageIterableQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return storageIterableQueryInterface((*storageItemIterable)(a0), (*guid)(a1), a2)
+		}),
+		ffi.StorageIterableAddRef(func(a0 unsafe.Pointer) uintptr { return storageIterableAddRef((*storageItemIterable)(a0)) }),
+		ffi.StorageIterableRelease(func(a0 unsafe.Pointer) uintptr { return storageIterableRelease((*storageItemIterable)(a0)) }),
+		ffi.InspectableGetIids(inspectableGetIids),
+		ffi.InspectableGetRuntimeClassName(inspectableGetRuntimeClassName),
+		ffi.InspectableGetTrustLevel(inspectableGetTrustLevel),
+		ffi.StorageIterableFirst(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr {
+			return storageIterableFirst((*storageItemIterable)(a0), a1)
+		}),
 	}
 	storageIteratorVtbl = [10]uintptr{
-		syscall.NewCallback(storageIteratorQueryInterface),
-		syscall.NewCallback(storageIteratorAddRef),
-		syscall.NewCallback(storageIteratorRelease),
-		syscall.NewCallback(inspectableGetIids),
-		syscall.NewCallback(inspectableGetRuntimeClassName),
-		syscall.NewCallback(inspectableGetTrustLevel),
-		syscall.NewCallback(storageIteratorCurrent),
-		syscall.NewCallback(storageIteratorHasCurrent),
-		syscall.NewCallback(storageIteratorMoveNext),
-		syscall.NewCallback(storageIteratorGetMany),
+		ffi.StorageIteratorQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return storageIteratorQueryInterface((*storageItemIterator)(a0), (*guid)(a1), a2)
+		}),
+		ffi.StorageIteratorAddRef(func(a0 unsafe.Pointer) uintptr { return storageIteratorAddRef((*storageItemIterator)(a0)) }),
+		ffi.StorageIteratorRelease(func(a0 unsafe.Pointer) uintptr { return storageIteratorRelease((*storageItemIterator)(a0)) }),
+		ffi.InspectableGetIids(inspectableGetIids),
+		ffi.InspectableGetRuntimeClassName(inspectableGetRuntimeClassName),
+		ffi.InspectableGetTrustLevel(inspectableGetTrustLevel),
+		ffi.StorageIteratorCurrent(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr {
+			return storageIteratorCurrent((*storageItemIterator)(a0), a1)
+		}),
+		ffi.StorageIteratorHasCurrent(func(a0 unsafe.Pointer, a1 *byte) uintptr {
+			return storageIteratorHasCurrent((*storageItemIterator)(a0), a1)
+		}),
+		ffi.StorageIteratorMoveNext(func(a0 unsafe.Pointer, a1 *byte) uintptr {
+			return storageIteratorMoveNext((*storageItemIterator)(a0), a1)
+		}),
+		ffi.StorageIteratorGetMany(func(a0 unsafe.Pointer, a1 uint32, a2 unsafe.Pointer, a3 *uint32) uintptr {
+			return storageIteratorGetMany((*storageItemIterator)(a0), a1, a2, a3)
+		}),
 	}
 	storageCollectionsMu sync.Mutex
 	storageIterables     = map[*storageItemIterable]struct{}{}

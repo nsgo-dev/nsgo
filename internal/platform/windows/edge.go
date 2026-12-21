@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A scroll view's edge effects draw over its children, each side's band
@@ -53,7 +54,7 @@ func (p *painter) drawEdges(v *view, world matrix) {
 			p.pushClipRect(rectF{0, 0, w, h})
 			masked := mask != nil && p.pushMask(mask, w, h)
 			p.setTransform(identity)
-			p.dc.call(dcDrawImage, image.ptr(), 0, 0, d2dInterpolationLinear, 0)
+			ffi.DCDrawImage(p.dc.ptr(), image.ptr(), nil, nil, d2dInterpolationLinear, 0)
 			if masked {
 				p.pop()
 			}
@@ -66,7 +67,7 @@ func (p *painter) drawEdges(v *view, world matrix) {
 			p.setTransform(at)
 			if brush := p.gradientBrush(&driver.GradientPaint{X0: x0, Y0: y0, X1: x1, Y1: y1, Stops: e.SoftTint(driver.EdgeTint)}, w, h); brush != nil {
 				rect := rectF{0, 0, w, h}
-				p.dc.call(rtFillRectangle, uintptr(unsafe.Pointer(&rect)), brush.ptr())
+				ffi.RTFillRectangle(p.dc.ptr(), unsafe.Pointer(&rect), brush.ptr())
 				brush.release()
 			}
 			continue
@@ -85,14 +86,14 @@ func (p *painter) drawEdges(v *view, world matrix) {
 // Gaussian blur, and what releases it.
 func (p *painter) blurBackdrop(copied *comObject, sigma float32) (*comObject, func()) {
 	var effect, out *comObject
-	if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidGaussianBlur)), uintptr(unsafe.Pointer(&effect)))) {
+	if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(&clsidGaussianBlur), unsafe.Pointer(&effect))) {
 		return nil, nil
 	}
-	effect.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
+	ffi.EffectSetValue(effect.ptr(), 0, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
 	border := uint32(1) // D2D1_BORDER_MODE_HARD
-	effect.call(effectSetValue, 2, d2dPropertyEnum, uintptr(unsafe.Pointer(&border)), 4)
-	effect.call(effectSetInput, 0, copied.ptr(), 1)
-	effect.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+	ffi.EffectSetValue(effect.ptr(), 2, d2dPropertyEnum, unsafe.Pointer(&border), 4)
+	ffi.EffectSetInput(effect.ptr(), 0, copied.ptr(), 1)
+	ffi.EffectGetOutput(effect.ptr(), unsafe.Pointer(&out))
 	if out == nil {
 		effect.release()
 		return nil, nil

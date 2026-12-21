@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
 )
@@ -150,10 +151,8 @@ func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
 	if !ok {
 		return nil
 	}
-	if failed(g.d3d.call(d3dCreateVertexShader, uintptr(unsafe.Pointer(&vs[0])), uintptr(len(vs)), 0,
-		uintptr(unsafe.Pointer(&p.vs)))) ||
-		failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
-			uintptr(unsafe.Pointer(&p.ps)))) {
+	if failed(ffi.D3DCreateVertexShader(g.d3d.ptr(), &vs[0], uintptr(len(vs)), 0, unsafe.Pointer(&p.vs))) ||
+		failed(ffi.D3DCreatePixelShader(g.d3d.ptr(), &ps[0], uintptr(len(ps)), 0, unsafe.Pointer(&p.ps))) {
 		logging.Errorf("nsgo: canvas shader: Direct3D cannot make the shaders")
 		return nil
 	}
@@ -163,8 +162,7 @@ func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
 		{semanticName: &d3dTexcoordSemantic[0], semanticIndex: 2, format: dxgiFormatRG32Float, alignedByteOffset: 16},
 		{semanticName: &d3dTexcoordSemantic[0], semanticIndex: 3, format: dxgiFormatRGBA32Float, alignedByteOffset: 24},
 	}
-	if failed(g.d3d.call(d3dCreateInputLayoutCanvas, uintptr(unsafe.Pointer(&elems[0])), uintptr(len(elems)),
-		uintptr(unsafe.Pointer(&vs[0])), uintptr(len(vs)), uintptr(unsafe.Pointer(&p.layout)))) {
+	if failed(ffi.D3DCreateInputLayoutCanvas(g.d3d.ptr(), unsafe.Pointer(&elems[0]), uintptr(len(elems)), &vs[0], uintptr(len(vs)), unsafe.Pointer(&p.layout))) {
 		logging.Errorf("nsgo: canvas shader: Direct3D cannot make the input layout")
 		return nil
 	}
@@ -173,7 +171,7 @@ func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
 	p.textures = ir.TextureCount
 	p.size = (max(p.size, 16) + 15) &^ 15
 	desc := struct{ size, usage, bind, cpu, misc, stride uint32 }{size: uint32(p.size), bind: d3dBindConstantBuffer}
-	if failed(g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&p.cb)))) {
+	if failed(ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&p.cb))) {
 		return nil
 	}
 	p.failed = false
@@ -194,8 +192,8 @@ func (g *gfx) canvasStates() bool {
 		renderTargetWriteMask: 0xf}
 	const fillSolid, cullNone = 3, 1
 	rd := d3d11RasterizerDesc{fillMode: fillSolid, cullMode: cullNone, depthClipEnable: 1}
-	if failed(g.d3d.call(d3dCreateBlendStateCanvas, uintptr(unsafe.Pointer(&bd)), uintptr(unsafe.Pointer(&cs.blend)))) ||
-		failed(g.d3d.call(d3dCreateRasterizerCanvas, uintptr(unsafe.Pointer(&rd)), uintptr(unsafe.Pointer(&cs.raster)))) {
+	if failed(ffi.D3DCreateBlendStateCanvas(g.d3d.ptr(), unsafe.Pointer(&bd), unsafe.Pointer(&cs.blend))) ||
+		failed(ffi.D3DCreateRasterizerCanvas(g.d3d.ptr(), unsafe.Pointer(&rd), unsafe.Pointer(&cs.raster))) {
 		releaseAll(&cs.blend, &cs.raster)
 		return false
 	}
@@ -273,7 +271,7 @@ func (c *canvasPlayer) shade(op *driver.DrawOp) bool {
 	toView := c.world.invert()
 	c.paint(func(dc *comObject, base matrix) {
 		c.setTransform(dc, toView.then(base))
-		dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(alpha), d2dInterpolationNearest, 0)
+		ffi.RTDrawBitmap(dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), alpha, d2dInterpolationNearest, nil)
 	})
 	return true
 }
@@ -306,11 +304,10 @@ func (s *imageSlot) shadeTexture(g *gfx) *d3dImage {
 		pitch, size uint32
 	}{uintptr(unsafe.Pointer(&pic.frames[0].Pix[0])), uint32(pic.width * 4), 0}
 	im := &d3dImage{w: float64(pic.width), h: float64(pic.height), generation: gfxGeneration}
-	if failed(g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&data)),
-		uintptr(unsafe.Pointer(&im.tex)))) {
+	if failed(ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), unsafe.Pointer(&data), unsafe.Pointer(&im.tex))) {
 		return nil
 	}
-	if failed(g.d3d.call(d3dCreateShaderResourceView, im.tex.ptr(), 0, uintptr(unsafe.Pointer(&im.srv)))) {
+	if failed(ffi.D3DCreateShaderResourceView(g.d3d.ptr(), im.tex.ptr(), nil, unsafe.Pointer(&im.srv))) {
 		im.tex.release()
 		return nil
 	}
@@ -345,10 +342,10 @@ func (t *passTarget) target(g *gfx, dc *comObject, w, h uint32, scale float32) *
 	releaseAll(&t.bmp, &t.rtv, &t.tex)
 	desc := texture2DDesc{width: w, height: h, mipLevels: 1, arraySize: 1, format: dxgiFormatBGRA,
 		sampleCount: 1, bindFlags: d3dBindRenderTarget | d3dBindShaderResource}
-	if failed(g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&t.tex)))) {
+	if failed(ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&t.tex))) {
 		return nil
 	}
-	if failed(g.d3d.call(d3dCreateRenderTargetView, t.tex.ptr(), 0, uintptr(unsafe.Pointer(&t.rtv)))) {
+	if failed(ffi.D3DCreateRenderTargetView(g.d3d.ptr(), t.tex.ptr(), nil, unsafe.Pointer(&t.rtv))) {
 		releaseAll(&t.tex)
 		return nil
 	}
@@ -359,8 +356,7 @@ func (t *passTarget) target(g *gfx, dc *comObject, w, h uint32, scale float32) *
 	}
 	defer surface.release()
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale, dpiY: 96 * scale}
-	if failed(dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&t.bmp)))) {
+	if failed(ffi.DCCreateBitmapFromDxgiSurface(dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&t.bmp))) {
 		releaseAll(&t.rtv, &t.tex)
 		return nil
 	}
@@ -385,54 +381,51 @@ func (c *canvasPlayer) renderPass(prog *d3dCanvasProgram, w, h uint32, vertices 
 		mem         uintptr
 		pitch, size uint32
 	}{uintptr(unsafe.Pointer(&vertices[0])), 0, 0}
-	if failed(g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&vdesc)), uintptr(unsafe.Pointer(&vdata)),
-		uintptr(unsafe.Pointer(&vb)))) {
+	if failed(ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&vdesc), unsafe.Pointer(&vdata), unsafe.Pointer(&vb))) {
 		return nil
 	}
 	var ctx *comObject
-	g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
+	ffi.D3DGetImmediateContext(g.d3d.ptr(), unsafe.Pointer(&ctx))
 	if ctx == nil {
 		return nil
 	}
 	defer ctx.release()
 	// What Direct2D recorded so far draws before Direct3D's.
-	dc.call(rtFlush, 0, 0)
+	ffi.RTFlush(dc.ptr(), 0, 0)
 	r := t.rtv.ptr()
-	ctx.call(ctxOMSetRenderTargets, 1, uintptr(unsafe.Pointer(&r)), 0)
+	ffi.CtxOMSetRenderTargets(ctx.ptr(), 1, &r, 0)
 	vp := d3dViewport{w: float32(w), h: float32(h), maxDepth: 1}
-	ctx.call(ctxRSSetViewports, 1, uintptr(unsafe.Pointer(&vp)))
+	ffi.CtxRSSetViewports(ctx.ptr(), 1, unsafe.Pointer(&vp))
 	var clear [4]float32
-	ctx.call(ctxClearRenderTargetView, r, uintptr(unsafe.Pointer(&clear[0])))
+	ffi.CtxClearRenderTargetView(ctx.ptr(), r, &clear[0])
 	var blendFactor [4]float32
-	ctx.call(ctxOMSetBlendStateCanvas, cs.blend.ptr(), uintptr(unsafe.Pointer(&blendFactor[0])), 0xffffffff)
-	ctx.call(ctxRSSetStateCanvas, cs.raster.ptr())
-	ctx.call(ctxIASetInputLayout, prog.layout.ptr())
-	ctx.call(ctxIASetPrimitiveTopology, d3dTriangleList)
+	ffi.CtxOMSetBlendStateCanvas(ctx.ptr(), cs.blend.ptr(), &blendFactor[0], 0xffffffff)
+	ffi.CtxRSSetStateCanvas(ctx.ptr(), cs.raster.ptr())
+	ffi.CtxIASetInputLayout(ctx.ptr(), prog.layout.ptr())
+	ffi.CtxIASetPrimitiveTopology(ctx.ptr(), d3dTriangleList)
 	vbp, stride, offset := vb.ptr(), uint32(canvasshade.Floats*4), uint32(0)
-	ctx.call(ctxIASetVertexBuffersCanvas, 0, 1, uintptr(unsafe.Pointer(&vbp)), uintptr(unsafe.Pointer(&stride)),
-		uintptr(unsafe.Pointer(&offset)))
-	ctx.call(ctxVSSetShader, prog.vs.ptr(), 0, 0)
-	ctx.call(ctxPSSetShader, prog.ps.ptr(), 0, 0)
-	ctx.call(ctxUpdateSubresource, prog.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&uniforms[0])), 0, 0)
+	ffi.CtxIASetVertexBuffersCanvas(ctx.ptr(), 0, 1, &vbp, &stride, &offset)
+	ffi.CtxVSSetShader(ctx.ptr(), prog.vs.ptr(), 0, 0)
+	ffi.CtxPSSetShader(ctx.ptr(), prog.ps.ptr(), 0, 0)
+	ffi.CtxUpdateSubresource(ctx.ptr(), prog.cb.ptr(), 0, nil, unsafe.Pointer(&uniforms[0]), 0, 0)
 	cb := prog.cb.ptr()
-	ctx.call(ctxPSSetConstantBuffers, 0, 1, uintptr(unsafe.Pointer(&cb)))
+	ffi.CtxPSSetConstantBuffers(ctx.ptr(), 0, 1, &cb)
 	if len(srvs) > 0 {
-		ctx.call(ctxPSSetShaderResources, 0, uintptr(len(srvs)), uintptr(unsafe.Pointer(&srvs[0])))
+		ffi.CtxPSSetShaderResources(ctx.ptr(), 0, uintptr(len(srvs)), &srvs[0])
 	}
-	ctx.call(ctxDraw, uintptr(count), 0)
+	ffi.CtxDraw(ctx.ptr(), uintptr(count), 0)
 	// Unbound, the texture is Direct2D's to read, and the states go back
 	// to the defaults shader views draw with.
-	ctx.call(ctxOMSetRenderTargets, 0, 0, 0)
+	ffi.CtxOMSetRenderTargets(ctx.ptr(), 0, nil, 0)
 	if len(srvs) > 0 {
 		none := make([]uintptr, len(srvs))
-		ctx.call(ctxPSSetShaderResources, 0, uintptr(len(none)), uintptr(unsafe.Pointer(&none[0])))
+		ffi.CtxPSSetShaderResources(ctx.ptr(), 0, uintptr(len(none)), &none[0])
 	}
 	var nullBuffer uintptr
-	ctx.call(ctxIASetVertexBuffersCanvas, 0, 1, uintptr(unsafe.Pointer(&nullBuffer)), uintptr(unsafe.Pointer(&stride)),
-		uintptr(unsafe.Pointer(&offset)))
-	ctx.call(ctxIASetInputLayout, 0)
-	ctx.call(ctxOMSetBlendStateCanvas, 0, 0, 0xffffffff)
-	ctx.call(ctxRSSetStateCanvas, 0)
+	ffi.CtxIASetVertexBuffersCanvas(ctx.ptr(), 0, 1, &nullBuffer, &stride, &offset)
+	ffi.CtxIASetInputLayout(ctx.ptr(), 0)
+	ffi.CtxOMSetBlendStateCanvas(ctx.ptr(), 0, nil, 0xffffffff)
+	ffi.CtxRSSetStateCanvas(ctx.ptr(), 0)
 	t.bmp.addRef()
 	return t.bmp
 }

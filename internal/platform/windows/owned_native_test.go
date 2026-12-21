@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestOwnedWindowsFollowVisibility exercises Win32 ownership, stacking and
@@ -49,7 +50,7 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 	}()
 	root := waitForWindow(t, "nsgo-owned-app", done)
 	t.Cleanup(func() {
-		postMessageW.Call(root, wmClose, 0, 0)
+		ffi.PostMessageW(root, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -64,7 +65,7 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 	initialParent := waitForWindow(t, "nsgo-owned-initial-parent", done)
 	initialChild := waitForWindow(t, "nsgo-owned-initial-child", done)
 	h := <-opened
-	shown := func(hwnd uintptr) bool { r, _, _ := isWindowVisible.Call(hwnd); return r != 0 }
+	shown := func(hwnd uintptr) bool { r := ffi.IsWindowVisible(hwnd); return r != 0 }
 	wait := func(what string, ready func() bool) {
 		t.Helper()
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -82,17 +83,17 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 		if shown(initialChild) {
 			t.Error("a child opened through its initially hidden owner")
 		}
-		showWindow.Call(initialParent, swShowNA)
+		ffi.ShowWindow(initialParent, swShowNA)
 	})
 	wait("initially suppressed child did not return", func() bool { return shown(initialChild) })
 	onMain(t, root, func(*window) {
 		const gwOwner = 4
 		for hwnd, want := range map[uintptr]uintptr{parent: 0, child: parent, grandchild: child, hidden: parent, other: 0} {
-			owner, _, _ := getWindowProc.Call(hwnd, gwOwner)
+			owner := ffi.GetWindow(hwnd, gwOwner)
 			if owner != want {
 				t.Errorf("owner of %x = %x, want %x", hwnd, owner, want)
 			}
-			style, _, _ := getWindowLongPtrW.Call(hwnd, gwlStyle)
+			style := ffi.GetWindowLongPtrW(hwnd, gwlStyle)
 			if style&wsChild != 0 {
 				t.Error("owned window became an embedded child")
 			}
@@ -106,7 +107,7 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 	onMain(t, root, func(*window) {
 		const gwHwndPrev = 3
 		found := false
-		for at, _, _ := getWindowProc.Call(parent, gwHwndPrev); at != 0; at, _, _ = getWindowProc.Call(at, gwHwndPrev) {
+		for at := ffi.GetWindow(parent, gwHwndPrev); at != 0; at = ffi.GetWindow(at, gwHwndPrev) {
 			if at == child {
 				found = true
 				break
@@ -124,7 +125,7 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 	wait("visible descendants did not return", func() bool { return shown(parent) && shown(child) && shown(grandchild) && !shown(hidden) })
 	onMain(t, parent, func(w *window) { w.minimize() })
 	wait("minimization did not hide descendants", func() bool { return isIconicWindow(parent) && !shown(child) && !shown(grandchild) && !shown(hidden) })
-	onMain(t, parent, func(*window) { showWindow.Call(parent, swRestore) })
+	onMain(t, parent, func(*window) { ffi.ShowWindow(parent, swRestore) })
 	wait("restore did not return descendants", func() bool { return !isIconicWindow(parent) && shown(child) && shown(grandchild) && !shown(hidden) })
 	h.cx.Post(func() { h.child.Hide(); h.parent.Hide() })
 	wait("explicit hides did not reach native windows", func() bool { return !shown(parent) && !shown(child) && !shown(grandchild) })
@@ -144,9 +145,9 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 	})
 	h.cx.Post(h.parent.Show)
 	wait("pending child shows did not follow restore", func() bool { return shown(parent) && shown(child) && shown(grandchild) && shown(hidden) })
-	onMain(t, parent, func(*window) { showWindow.Call(parent, swHide) })
+	onMain(t, parent, func(*window) { ffi.ShowWindow(parent, swHide) })
 	wait("native hide did not hide descendants", func() bool { return !shown(child) && !shown(grandchild) && !shown(hidden) && shown(other) })
-	onMain(t, parent, func(*window) { showWindow.Call(parent, swShowNA) })
+	onMain(t, parent, func(*window) { ffi.ShowWindow(parent, swShowNA) })
 	wait("native restore did not restore descendants", func() bool { return shown(child) && shown(grandchild) && shown(hidden) })
 	h.cx.Post(h.parent.Close)
 	wait("close left owned native windows", func() bool {

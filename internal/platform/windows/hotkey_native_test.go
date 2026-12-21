@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // heldBySomeone reports whether another hot key already holds key's combination: RegisterHotKey refuses a combination any window or thread on the desktop has registered.
@@ -20,8 +21,8 @@ func heldBySomeone(t *testing.T, key string) bool {
 		t.Fatalf("globalHotKey(%q) failed", key)
 	}
 	const probe = 0xBFFF // the last ID an application may use
-	if r, _, _ := registerHotKey.Call(0, probe, uintptr(mods|modNoRepeat), vk); r != 0 {
-		unregisterHotKey.Call(0, probe)
+	if r, _ := ffi.RegisterHotKey(0, probe, uintptr(mods|modNoRepeat), vk); r != 0 {
+		ffi.UnregisterHotKey(0, probe)
 		return false
 	}
 	return true
@@ -93,13 +94,13 @@ func TestGlobalHotKeysReachTheApp(t *testing.T) {
 	}()
 	hwnd := waitForWindow(t, title, done)
 	// The window has its title as it is created, before Run records it; a sent message returns only once its thread takes messages, by when it has.
-	sendMessage.Call(hwnd, 0, 0, 0)
+	ffi.SendMessageW(hwnd, 0, 0, 0)
 	closed := false
 	t.Cleanup(func() {
 		if closed {
 			return
 		}
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -120,12 +121,12 @@ func TestGlobalHotKeysReachTheApp(t *testing.T) {
 			return ""
 		}
 	}
-	postMessageW.Call(hwnd, wmHotKey, 2, 0)
+	ffi.PostMessageW(hwnd, wmHotKey, 2, 0)
 	if got := next(); got != dropped {
 		t.Fatalf("WM_HOTKEY 2 ran %q, want %q", got, dropped)
 	}
 	// The kept shortcut drops the other, which the backend unregisters.
-	postMessageW.Call(hwnd, wmHotKey, 1, 0)
+	ffi.PostMessageW(hwnd, wmHotKey, 1, 0)
 	if got := next(); got != kept {
 		t.Fatalf("WM_HOTKEY 1 ran %q, want %q", got, kept)
 	}
@@ -133,13 +134,13 @@ func TestGlobalHotKeysReachTheApp(t *testing.T) {
 	waitForHeld(t, dropped, false)
 	waitForHeld(t, kept, true)
 	// An ID no longer registered runs nothing; messages arrive in order, so the next shortcut to run is the kept one.
-	postMessageW.Call(hwnd, wmHotKey, 2, 0)
-	postMessageW.Call(hwnd, wmHotKey, 1, 0)
+	ffi.PostMessageW(hwnd, wmHotKey, 2, 0)
+	ffi.PostMessageW(hwnd, wmHotKey, 1, 0)
 	if got := next(); got != kept {
 		t.Fatalf("after the drop the next shortcut was %q, want %q", got, kept)
 	}
 
-	postMessageW.Call(hwnd, wmClose, 0, 0)
+	ffi.PostMessageW(hwnd, wmClose, 0, 0)
 	select {
 	case <-done:
 		closed = true
@@ -163,13 +164,13 @@ func TestGlobalHotKeyAnswers(t *testing.T) {
 	}
 	mods, vk, _ := globalHotKey(held)
 	const probe = 0xBFFE
-	if r, _, err := registerHotKey.Call(0, probe, uintptr(mods|modNoRepeat), vk); r == 0 {
+	if r, err := lastError(ffi.RegisterHotKey(0, probe, uintptr(mods|modNoRepeat), vk)); r == 0 {
 		t.Fatalf("the probe could not hold %s: %v", held, err)
 	}
 	released := false
 	release := func() {
 		if !released {
-			unregisterHotKey.Call(0, probe)
+			ffi.UnregisterHotKey(0, probe)
 			released = true
 		}
 	}
@@ -196,9 +197,9 @@ func TestGlobalHotKeyAnswers(t *testing.T) {
 		Run(app, Options{Title: title, Width: 360, Height: 240, Hidden: true})
 	}()
 	hwnd := waitForWindow(t, title, done)
-	sendMessage.Call(hwnd, 0, 0, 0)
+	ffi.SendMessageW(hwnd, 0, 0, 0)
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -230,7 +231,7 @@ func TestGlobalHotKeyAnswers(t *testing.T) {
 
 	release()
 	// Shortcut 3 is the free one: the core numbers shortcuts from 1 in the order they register.
-	postMessageW.Call(hwnd, wmHotKey, 3, 0)
+	ffi.PostMessageW(hwnd, wmHotKey, 3, 0)
 	waitFor(map[string]string{"held": "registered", "again": "taken", "free": "registered", "unknown": "unsupported"})
 	waitForHeld(t, held, true)
 }

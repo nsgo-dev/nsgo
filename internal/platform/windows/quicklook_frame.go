@@ -5,8 +5,9 @@ package windows
 import (
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // IPreviewHandlerFrame receives keys from the handler's separate process. Its callbacks only post to the host: unloading a handler during its own TranslateAccelerator RPC would reenter the handler while it uses its site.
@@ -34,13 +35,19 @@ var (
 	iidObjectWithSite = parseGUID("FC4801A3-2BA9-11CF-A229-00AA003D7352")
 	previewFrameID    atomic.Uintptr
 	previewFrames     sync.Map // Pins sites until their last native COM reference.
-	previewAccel      = user32.NewProc("CreateAcceleratorTableW")
+
 	previewFrameTable = [5]uintptr{
-		syscall.NewCallback(previewFrameQuery),
-		syscall.NewCallback(previewFrameAddRef),
-		syscall.NewCallback(previewFrameRelease),
-		syscall.NewCallback(previewFrameContext),
-		syscall.NewCallback(previewFrameTranslate),
+		ffi.PreviewFrameQuery(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return previewFrameQuery((*previewFrame)(a0), (*guid)(a1), a2)
+		}),
+		ffi.PreviewFrameAddRef(func(a0 unsafe.Pointer) uintptr { return previewFrameAddRef((*previewFrame)(a0)) }),
+		ffi.PreviewFrameRelease(func(a0 unsafe.Pointer) uintptr { return previewFrameRelease((*previewFrame)(a0)) }),
+		ffi.PreviewFrameContext(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return previewFrameContext((*previewFrame)(a0), (*previewFrameInfo)(a1))
+		}),
+		ffi.PreviewFrameTranslate(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return previewFrameTranslate((*previewFrame)(a0), (*msg)(a1))
+		}),
 	}
 )
 
@@ -91,7 +98,7 @@ func previewFrameContext(f *previewFrame, info *previewFrameInfo) uintptr {
 	for i, key := range keys {
 		table[i] = previewAccelerator{Flags: 1, Key: key}
 	}
-	h, _, _ := previewAccel.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(len(table)))
+	h := ffi.CreateAcceleratorTableW(unsafe.Pointer(&table[0]), uintptr(len(table)))
 	if h == 0 {
 		return eFail
 	}
@@ -117,16 +124,16 @@ func previewFrameTranslate(f *previewFrame, m *msg) uintptr {
 		return sFalse
 	}
 	// The site token rejects a queued key after another file has replaced the handler, even when the preview window itself is still the same.
-	if ok, _, _ := postMessageW.Call(hwnd, wmPreviewKey, m.WParam, f.token); ok == 0 {
+	if ok, _ := ffi.PostMessageW(hwnd, wmPreviewKey, m.WParam, f.token); ok == 0 {
 		return sFalse
 	}
 	return sOK
 }
 
 func releasePreviewHandler(handler *comObject) {
-	handler.call(previewUnload)
+	ffi.PreviewUnload(handler.ptr())
 	if site := handler.query(&iidObjectWithSite); site != nil {
-		site.call(3, 0) // IObjectWithSite.SetSite(nil).
+		ffi.ObjectWithSiteSetSite(site.ptr(), 0)
 		site.release()
 	}
 	handler.release()

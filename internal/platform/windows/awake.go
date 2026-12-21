@@ -9,12 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
-)
-
-var (
-	powerCreateRequest = kernel32.NewProc("PowerCreateRequest")
-	powerSetRequest    = kernel32.NewProc("PowerSetRequest")
-	powerClearRequest  = kernel32.NewProc("PowerClearRequest")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // POWER_REQUEST_TYPE's values and REASON_CONTEXT's version and simple-string flag, from winnt.h.
@@ -99,9 +94,9 @@ func releaseAwakeHold(key awakeKey) {
 	g.refs--
 	if g.refs == 0 && g.request != 0 {
 		for _, kind := range powerRequestKinds(display) {
-			powerClearRequest.Call(g.request, kind)
+			ffi.PowerClearRequest(g.request, kind)
 		}
-		closeHandle.Call(g.request)
+		ffi.CloseHandle(g.request)
 		g.request = 0
 	}
 }
@@ -124,13 +119,13 @@ func powerRequestKinds(display bool) []uintptr {
 // createPowerRequest creates a power request carrying req's reason and sets the types req asks for; it logs a failure and returns 0 when it created none.
 func createPowerRequest(req driver.KeepAwake) uintptr {
 	ctx := reasonContext{version: powerRequestContextVersion, flags: powerRequestContextSimpleString, reason: wide(req.Reason)}
-	h, _, err := powerCreateRequest.Call(uintptr(unsafe.Pointer(&ctx)))
+	h, err := lastError(ffi.PowerCreateRequest(unsafe.Pointer(&ctx)))
 	if h == 0 || h == uintptr(syscall.InvalidHandle) {
 		logging.Errorf("nsgo: keep awake: PowerCreateRequest: %v", err)
 		return 0
 	}
 	for _, kind := range powerRequestKinds(req.Display) {
-		if r, _, err := powerSetRequest.Call(h, kind); r == 0 {
+		if r, err := lastError(ffi.PowerSetRequest(h, kind)); r == 0 {
 			logging.Errorf("nsgo: keep awake: PowerSetRequest(%d): %v", kind, err)
 		}
 	}

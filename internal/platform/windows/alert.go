@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Alerts are drawn in the surface, as NSH's Windows backend draws them,
@@ -21,11 +22,6 @@ import (
 // loop of their own. While one shows, the pointer and the keys are its:
 // Tab and the arrows move between the buttons, Return and Space press
 // the focused one, and Escape cancels when the alert can be cancelled.
-
-var (
-	mbGetString    = user32.NewProc("MB_GetString")
-	getProcAddress = kernel32.NewProc("GetProcAddress")
-)
 
 const (
 	alertPad     = 24
@@ -81,7 +77,7 @@ func (w *window) showAlert() {
 		// The system's own OK, in the user's language, falling back to
 		// desktop/locales in the app's language.
 		ok := locales.In(w.language).Ok()
-		if r, _, _ := mbGetString.Call(0); r != 0 {
+		if r := ffi.MBGetString(0); r != 0 {
 			p := *(**uint16)(unsafe.Pointer(&r))
 			ok = syscall.UTF16ToString(unsafe.Slice(p, wcslen(p)))
 		}
@@ -139,10 +135,10 @@ func (w *window) answerAlert(index int) {
 	}
 	w.redrawAll()
 	if len(w.alerts) > 0 {
-		postMessageW.Call(w.hwnd, wmAlert, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmAlert, 0, 0)
 	} else if w.alertWindow {
 		w.alertWindow = false
-		showWindow.Call(w.hwnd, swHide)
+		ffi.ShowWindow(w.hwnd, swHide)
 	}
 }
 
@@ -169,16 +165,15 @@ func alertText(text string, font driver.Font, width float32, rtl bool) (*comObje
 		return nil, 0
 	}
 	var layout *comObject
-	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&units[0])), uintptr(len(units)),
-		format.ptr(), f32(width), f32(1e6), uintptr(unsafe.Pointer(&layout)))) {
+	if failed(ffi.DWCreateTextLayout(dwriteFactory().ptr(), &units[0], uintptr(len(units)), format.ptr(), width, 1e6, unsafe.Pointer(&layout))) {
 		return nil, 0
 	}
-	layout.call(formatSetWordWrapping, dwWrap)
+	ffi.FormatSetWordWrapping(layout.ptr(), dwWrap)
 	if rtl {
-		layout.call(formatSetReadingDirection, dwReadingRTL)
+		ffi.FormatSetReadingDirection(layout.ptr(), dwReadingRTL)
 	}
 	var m textMetrics
-	layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+	ffi.LayoutGetMetrics(layout.ptr(), unsafe.Pointer(&m))
 	return layout, m.height
 }
 
@@ -195,8 +190,8 @@ func (s *shownAlert) layout(size driver.Size, rtl bool) {
 		for _, l := range s.labels {
 			b, _ := alertText(l, messageFont, 1e4, rtl)
 			if b != nil {
-				b.call(formatSetTextAlignment, dwAlignCenter)
-				b.call(formatSetParagraphAlignment, dwParagraphCenter)
+				ffi.FormatSetTextAlignment(b.ptr(), dwAlignCenter)
+				ffi.FormatSetParagraphAlignment(b.ptr(), dwParagraphCenter)
 			}
 			s.buttonLayouts = append(s.buttonLayouts, b)
 		}
@@ -242,8 +237,8 @@ func (s *shownAlert) layout(size driver.Size, rtl bool) {
 	for i, l := range s.buttonLayouts {
 		if l != nil {
 			b := s.buttons[i]
-			l.callF(layoutSetMaxWidth, 1, f32(b.right-b.left))
-			l.callF(layoutSetMaxHeight, 1, f32(buttonH))
+			ffi.LayoutSetMaxWidth(l.ptr(), b.right-b.left)
+			ffi.LayoutSetMaxHeight(l.ptr(), buttonH)
 		}
 	}
 }
@@ -281,7 +276,7 @@ func (p *painter) drawAlert(size driver.Size) {
 	p.fillRect(rectF{s.card.left, s.band.top, s.card.right, s.band.top + 1}, border)
 	y := s.card.top + alertPad
 	if s.title != nil {
-		p.dc.callPoint(rtDrawTextLayout, s.card.left+alertPad, y, s.title.ptr(), p.solid(text).ptr(), d2dDrawTextEnableColorFont)
+		ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: s.card.left + alertPad, Y: y}, s.title.ptr(), p.solid(text).ptr(), d2dDrawTextEnableColorFont)
 		y += s.titleH + alertGap
 	}
 	if s.message != nil {
@@ -289,7 +284,7 @@ func (p *painter) drawAlert(size driver.Size) {
 		if clipped {
 			p.pushClipRect(rectF{s.card.left, y, s.card.right, y + s.messageShown})
 		}
-		p.dc.callPoint(rtDrawTextLayout, s.card.left+alertPad, y, s.message.ptr(), p.solid(text).ptr(), d2dDrawTextEnableColorFont)
+		ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: s.card.left + alertPad, Y: y}, s.message.ptr(), p.solid(text).ptr(), d2dDrawTextEnableColorFont)
 		if clipped {
 			p.pop()
 		}
@@ -325,7 +320,7 @@ func (p *painter) drawAlert(size driver.Size) {
 			p.strokeRounded(rectF{r.left - 3, r.top - 3, r.right + 3, r.bottom + 3}, 7, 2, focus)
 		}
 		if l := s.buttonLayouts[i]; l != nil {
-			p.dc.callPoint(rtDrawTextLayout, r.left, r.top, l.ptr(), p.solid(label).ptr(), d2dDrawTextEnableColorFont)
+			ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: r.left, Y: r.top}, l.ptr(), p.solid(label).ptr(), d2dDrawTextEnableColorFont)
 		}
 	}
 }
@@ -333,7 +328,7 @@ func (p *painter) drawAlert(size driver.Size) {
 // strokeRounded strokes r's rounded outline width wide.
 func (p *painter) strokeRounded(r rectF, radius, width float32, c driver.Color) {
 	rr := roundedRect{rect: r, radiusX: radius, radiusY: radius}
-	p.dc.callF(rtDrawRoundedRectangle, 0b100, uintptr(unsafe.Pointer(&rr)), p.solid(c).ptr(), f32(width), 0)
+	ffi.RTDrawRoundedRectangle(p.dc.ptr(), unsafe.Pointer(&rr), p.solid(c).ptr(), width, 0)
 }
 
 // buttonAt returns the button under p, -1 for none.
@@ -354,11 +349,11 @@ func (w *window) alertMouse(message uint32, at driver.Point) bool {
 	switch message {
 	case wmLButtonDown:
 		s.pressed = hover
-		setCapture.Call(w.hwnd)
+		ffi.SetCapture(w.hwnd)
 	case wmLButtonUp:
 		pressed := s.pressed
 		s.pressed = -1
-		releaseCapture.Call()
+		ffi.ReleaseCapture()
 		if pressed >= 0 && pressed == hover {
 			w.answerAlert(pressed)
 			return true

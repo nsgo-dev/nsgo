@@ -7,31 +7,16 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Shared-mode, event-driven WASAPI pull PCM output over syscall COM vtables.
 //
 // Each open stream owns one OS-thread-locked goroutine initialized in the multithreaded COM apartment (COINIT_MULTITHREADED). That goroutine owns all WASAPI COM interfaces (IMMDeviceEnumerator, IMMDevice, IAudioClient, IAudioRenderClient, IAudioClock), drives the WaitForMultipleObjects event loop, invokes the client's Render callback, samples IAudioClock + QPC for monotonic Position, and handles Start, Pause, Flush, Close and device-switch notifications without cross-thread COM calls or lock contention on the audio thread.
-
-var (
-	wasapiCoUninitialize            = ole32.NewProc("CoUninitialize")
-	wasapiPropVariantClear          = ole32.NewProc("PropVariantClear")
-	wasapiCreateEventW              = kernel32.NewProc("CreateEventW")
-	wasapiSetEvent                  = kernel32.NewProc("SetEvent")
-	wasapiResetEvent                = kernel32.NewProc("ResetEvent")
-	wasapiWaitForMultipleObjects    = kernel32.NewProc("WaitForMultipleObjects")
-	wasapiQueryPerformanceCounter   = kernel32.NewProc("QueryPerformanceCounter")
-	wasapiQueryPerformanceFrequency = kernel32.NewProc("QueryPerformanceFrequency")
-
-	avrtDLL                         = syscall.NewLazyDLL("avrt.dll")
-	avSetMmThreadCharacteristicsW   = avrtDLL.NewProc("AvSetMmThreadCharacteristicsW")
-	avRevertMmThreadCharacteristics = avrtDLL.NewProc("AvRevertMmThreadCharacteristics")
-)
 
 var (
 	clsidMMDeviceEnumerator = parseGUID("bcde0395-e52f-467c-8e3d-c4579291692e")
@@ -40,48 +25,6 @@ var (
 	iidAudioClient          = parseGUID("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2")
 	iidAudioRenderClient    = parseGUID("f294acfc-3146-4483-a7bf-addca7c260e2")
 	iidAudioClock           = parseGUID("cd63314f-3fba-4a1b-812c-ef96358728e7")
-)
-
-// WASAPI COM vtable indexes (mmdeviceapi.h and audioclient.h).
-const (
-	// IMMDeviceEnumerator
-	mmEnumEnumAudioEndpoints                     = 3
-	mmEnumGetDefaultAudioEndpoint                = 4
-	mmEnumGetDevice                              = 5
-	mmEnumRegisterEndpointNotificationCallback   = 6
-	mmEnumUnregisterEndpointNotificationCallback = 7
-
-	// IMMDeviceCollection
-	mmCollGetCount = 3
-	mmCollItem     = 4
-
-	// IMMDevice
-	mmDeviceActivate          = 3
-	mmDeviceOpenPropertyStore = 4
-	mmDeviceGetID             = 5
-	mmDeviceGetState          = 6
-
-	// IPropertyStore
-	mmPropStoreGetValue = 5
-
-	// IAudioClient
-	acInitialize        = 3
-	acGetBufferSize     = 4
-	acGetStreamLatency  = 5
-	acGetCurrentPadding = 6
-	acStart             = 10
-	acStop              = 11
-	acReset             = 12
-	acSetEventHandle    = 13
-	acGetService        = 14
-
-	// IAudioRenderClient
-	arcGetBuffer     = 3
-	arcReleaseBuffer = 4
-
-	// IAudioClock
-	clkGetFrequency = 3
-	clkGetPosition  = 4
 )
 
 const (
@@ -135,15 +78,15 @@ func wasapiDeviceFriendlyName(dev *comObject) string {
 		return ""
 	}
 	var store *comObject
-	if hr := dev.call(mmDeviceOpenPropertyStore, 0 /*STGM_READ*/, uintptr(unsafe.Pointer(&store))); failed(hr) || store == nil {
+	if hr := ffi.MMDeviceOpenPropertyStore(dev.ptr(), 0, unsafe.Pointer(&store)); failed(hr) || store == nil {
 		return ""
 	}
 	defer store.release()
 	var pv wasapiPropVariant
-	if hr := store.call(mmPropStoreGetValue, uintptr(unsafe.Pointer(&pkeyWASAPIFriendlyName)), uintptr(unsafe.Pointer(&pv))); failed(hr) {
+	if hr := ffi.MMPropStoreGetValue(store.ptr(), unsafe.Pointer(&pkeyWASAPIFriendlyName), unsafe.Pointer(&pv)); failed(hr) {
 		return ""
 	}
-	defer wasapiPropVariantClear.Call(uintptr(unsafe.Pointer(&pv)))
+	defer ffi.PropVariantClear(unsafe.Pointer(&pv))
 	if pv.vt != 31 /*VT_LPWSTR*/ || pv.val == nil {
 		return ""
 	}
@@ -157,24 +100,18 @@ func (*window) AudioOutputDevices() []driver.AudioOutputDevice {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
-		hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+		hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 		comInit := hr == sOK || hr == sFalse
 		if !comInit && uint32(hr) != rpcEChangedMode {
 			ch <- nil
 			return
 		}
 		if comInit {
-			defer wasapiCoUninitialize.Call()
+			defer ffi.CoUninitialize()
 		}
 
 		var enum *comObject
-		hr, _, _ = coCreateInstance.Call(
-			uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
-			0,
-			clsctxAll,
-			uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)),
-			uintptr(unsafe.Pointer(&enum)),
-		)
+		hr = ffi.CoCreateInstance(unsafe.Pointer(&clsidMMDeviceEnumerator), 0, clsctxAll, unsafe.Pointer(&iidMMDeviceEnumerator), unsafe.Pointer(&enum))
 		if failed(hr) || enum == nil {
 			ch <- nil
 			return
@@ -183,38 +120,38 @@ func (*window) AudioOutputDevices() []driver.AudioOutputDevice {
 
 		var defaultID string
 		var defDev *comObject
-		if hr := enum.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&defDev))); !failed(hr) && defDev != nil {
+		if hr := ffi.MMEnumGetDefaultAudioEndpoint(enum.ptr(), mmFlowRender, mmRoleConsole, unsafe.Pointer(&defDev)); !failed(hr) && defDev != nil {
 			var idPtr *uint16
-			if hr := defDev.call(mmDeviceGetID, uintptr(unsafe.Pointer(&idPtr))); !failed(hr) && idPtr != nil {
+			if hr := ffi.MMDeviceGetID(defDev.ptr(), &idPtr); !failed(hr) && idPtr != nil {
 				defaultID = wideString(idPtr)
-				coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+				ffi.CoTaskMemFree(unsafe.Pointer(idPtr))
 			}
 			defDev.release()
 		}
 
 		var coll *comObject
-		if hr := enum.call(mmEnumEnumAudioEndpoints, mmFlowRender, mmDeviceStateActive, uintptr(unsafe.Pointer(&coll))); failed(hr) || coll == nil {
+		if hr := ffi.MMEnumEnumAudioEndpoints(enum.ptr(), mmFlowRender, mmDeviceStateActive, unsafe.Pointer(&coll)); failed(hr) || coll == nil {
 			ch <- nil
 			return
 		}
 		defer coll.release()
 
 		var count uint32
-		if hr := coll.call(mmCollGetCount, uintptr(unsafe.Pointer(&count))); failed(hr) || count == 0 {
+		if hr := ffi.MMCollGetCount(coll.ptr(), &count); failed(hr) || count == 0 {
 			ch <- nil
 			return
 		}
 		devices := make([]driver.AudioOutputDevice, 0, count)
 		for i := range count {
 			var dev *comObject
-			if hr := coll.call(mmCollItem, uintptr(i), uintptr(unsafe.Pointer(&dev))); failed(hr) || dev == nil {
+			if hr := ffi.MMCollItem(coll.ptr(), uintptr(i), unsafe.Pointer(&dev)); failed(hr) || dev == nil {
 				continue
 			}
 			var id string
 			var idPtr *uint16
-			if hr := dev.call(mmDeviceGetID, uintptr(unsafe.Pointer(&idPtr))); !failed(hr) && idPtr != nil {
+			if hr := ffi.MMDeviceGetID(dev.ptr(), &idPtr); !failed(hr) && idPtr != nil {
 				id = wideString(idPtr)
-				coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+				ffi.CoTaskMemFree(unsafe.Pointer(idPtr))
 			}
 			name := wasapiDeviceFriendlyName(dev)
 			dev.release()
@@ -265,17 +202,17 @@ type wasapiOutput struct {
 }
 
 func openWASAPIOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, error) {
-	wakeEvent, _, err := wasapiCreateEventW.Call(0, 0, 0, 0)
+	wakeEvent, err := lastError(ffi.CreateEventW(0, 0, 0, 0))
 	if wakeEvent == 0 {
 		return nil, errors.New("nsgo: audio: CreateEventW(wake): " + err.Error())
 	}
-	bufferEvent, _, err := wasapiCreateEventW.Call(0, 0, 0, 0)
+	bufferEvent, err := lastError(ffi.CreateEventW(0, 0, 0, 0))
 	if bufferEvent == 0 {
-		closeHandle.Call(wakeEvent)
+		ffi.CloseHandle(wakeEvent)
 		return nil, errors.New("nsgo: audio: CreateEventW(buffer): " + err.Error())
 	}
 	var qpcFreq uint64
-	wasapiQueryPerformanceFrequency.Call(uintptr(unsafe.Pointer(&qpcFreq)))
+	ffi.QueryPerformanceFrequency(unsafe.Pointer(&qpcFreq))
 
 	o := &wasapiOutput{
 		conf:        conf,
@@ -301,10 +238,10 @@ func (o *wasapiOutput) worker(ready chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 	switch {
 	case hr == sOK || hr == sFalse:
-		defer wasapiCoUninitialize.Call()
+		defer ffi.CoUninitialize()
 	case uint32(hr) == rpcEChangedMode:
 		// Thread is already in a COM apartment; continue without calling CoUninitialize.
 	case failed(hr):
@@ -314,16 +251,13 @@ func (o *wasapiOutput) worker(ready chan<- error) {
 	}
 
 	var mmcssHandle uintptr
-	if avSetMmThreadCharacteristicsW.Find() == nil {
+	if ffi.ProcAvSetMmThreadCharacteristicsW.Find() == nil {
 		var taskIndex uint32
-		h, _, _ := avSetMmThreadCharacteristicsW.Call(
-			uintptr(unsafe.Pointer(wide("Audio"))),
-			uintptr(unsafe.Pointer(&taskIndex)),
-		)
+		h := ffi.AvSetMmThreadCharacteristicsW(wide("Audio"), &taskIndex)
 		mmcssHandle = h
 	}
-	if mmcssHandle != 0 && avRevertMmThreadCharacteristics.Find() == nil {
-		defer avRevertMmThreadCharacteristics.Call(mmcssHandle)
+	if mmcssHandle != 0 && ffi.ProcAvRevertMmThreadCharacteristics.Find() == nil {
+		defer ffi.AvRevertMmThreadCharacteristics(mmcssHandle)
 	}
 
 	if err := o.initCOM(); err != nil {
@@ -341,18 +275,12 @@ func (o *wasapiOutput) worker(ready chan<- error) {
 }
 
 func (o *wasapiOutput) initCOM() error {
-	hr, _, _ := coCreateInstance.Call(
-		uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
-		0,
-		clsctxAll,
-		uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)),
-		uintptr(unsafe.Pointer(&o.enumerator)),
-	)
+	hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidMMDeviceEnumerator), 0, clsctxAll, unsafe.Pointer(&iidMMDeviceEnumerator), unsafe.Pointer(&o.enumerator))
 	if failed(hr) {
 		return hresultError("nsgo: audio: CoCreateInstance(MMDeviceEnumerator)", hr)
 	}
 	o.notifier = newWASAPINotifier(o)
-	if hr := o.enumerator.call(mmEnumRegisterEndpointNotificationCallback, o.notifier.ptr()); failed(hr) {
+	if hr := ffi.MMEnumRegisterEndpointNotificationCallback(o.enumerator.ptr(), o.notifier.ptr()); failed(hr) {
 		o.notifier.closeAndRelease()
 		o.notifier = nil
 	}
@@ -364,18 +292,18 @@ func (o *wasapiOutput) openDevice() error {
 
 	var dev *comObject
 	if o.conf.Device == "" {
-		if hr := o.enumerator.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&dev))); failed(hr) {
+		if hr := ffi.MMEnumGetDefaultAudioEndpoint(o.enumerator.ptr(), mmFlowRender, mmRoleConsole, unsafe.Pointer(&dev)); failed(hr) {
 			return hresultError("nsgo: audio: GetDefaultAudioEndpoint", hr)
 		}
 	} else {
 		idWide := wide(o.conf.Device)
-		hr := o.enumerator.call(mmEnumGetDevice, uintptr(unsafe.Pointer(idWide)), uintptr(unsafe.Pointer(&dev)))
+		hr := ffi.MMEnumGetDevice(o.enumerator.ptr(), idWide, unsafe.Pointer(&dev))
 		runtime.KeepAlive(idWide)
 		if failed(hr) || dev == nil {
 			return driver.ErrAudioNoDevice
 		}
 		var state uint32
-		if hr := dev.call(mmDeviceGetState, uintptr(unsafe.Pointer(&state))); failed(hr) || state != mmDeviceStateActive {
+		if hr := ffi.MMDeviceGetState(dev.ptr(), &state); failed(hr) || state != mmDeviceStateActive {
 			dev.release()
 			return driver.ErrAudioNoDevice
 		}
@@ -384,20 +312,14 @@ func (o *wasapiOutput) openDevice() error {
 
 	if o.notifier != nil {
 		var idPtr *uint16
-		if hr := o.device.call(mmDeviceGetID, uintptr(unsafe.Pointer(&idPtr))); !failed(hr) && idPtr != nil {
+		if hr := ffi.MMDeviceGetID(o.device.ptr(), &idPtr); !failed(hr) && idPtr != nil {
 			o.notifier.setDeviceID(wideString(idPtr))
-			coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+			ffi.CoTaskMemFree(unsafe.Pointer(idPtr))
 		}
 	}
 
 	var client *comObject
-	if hr := o.device.call(
-		mmDeviceActivate,
-		uintptr(unsafe.Pointer(&iidAudioClient)),
-		clsctxAll,
-		0,
-		uintptr(unsafe.Pointer(&client)),
-	); failed(hr) {
+	if hr := ffi.MMDeviceActivate(o.device.ptr(), unsafe.Pointer(&iidAudioClient), clsctxAll, 0, unsafe.Pointer(&client)); failed(hr) {
 		o.closeDevice()
 		return hresultError("nsgo: audio: IMMDevice.Activate(IAudioClient)", hr)
 	}
@@ -405,18 +327,18 @@ func (o *wasapiOutput) openDevice() error {
 
 	format := wasapiWaveFormat(o.conf.SampleRate, o.conf.Channels)
 	hnsBuf := wasapiBufferDuration100ns(o.conf.Latency)
-	if hr := initializeAudioClient(o.client, audclntShareModeShared, audclntStreamFlagsPullPCM, hnsBuf, &format); failed(hr) {
+	if hr := initializeAudioClient(o.client, audclntShareModeShared, audclntStreamFlagsPullPCM, int64(hnsBuf), &format); failed(hr) {
 		o.closeDevice()
 		return hresultError("nsgo: audio: IAudioClient.Initialize", hr)
 	}
 
-	if hr := o.client.call(acSetEventHandle, o.bufferEvent); failed(hr) {
+	if hr := ffi.ACSetEventHandle(o.client.ptr(), o.bufferEvent); failed(hr) {
 		o.closeDevice()
 		return hresultError("nsgo: audio: IAudioClient.SetEventHandle", hr)
 	}
 
 	var bufferFrames uint32
-	if hr := o.client.call(acGetBufferSize, uintptr(unsafe.Pointer(&bufferFrames))); failed(hr) || bufferFrames == 0 {
+	if hr := ffi.ACGetBufferSize(o.client.ptr(), &bufferFrames); failed(hr) || bufferFrames == 0 {
 		o.closeDevice()
 		if failed(hr) {
 			return hresultError("nsgo: audio: IAudioClient.GetBufferSize", hr)
@@ -426,34 +348,26 @@ func (o *wasapiOutput) openDevice() error {
 	o.bufferFrames = bufferFrames
 
 	var streamLat int64
-	if hr := o.client.call(acGetStreamLatency, uintptr(unsafe.Pointer(&streamLat))); !failed(hr) {
+	if hr := ffi.ACGetStreamLatency(o.client.ptr(), &streamLat); !failed(hr) {
 		o.streamLatHns = streamLat
 	}
 
 	var renderClient *comObject
-	if hr := o.client.call(
-		acGetService,
-		uintptr(unsafe.Pointer(&iidAudioRenderClient)),
-		uintptr(unsafe.Pointer(&renderClient)),
-	); failed(hr) {
+	if hr := ffi.ACGetService(o.client.ptr(), unsafe.Pointer(&iidAudioRenderClient), unsafe.Pointer(&renderClient)); failed(hr) {
 		o.closeDevice()
 		return hresultError("nsgo: audio: IAudioClient.GetService(IAudioRenderClient)", hr)
 	}
 	o.renderClient = renderClient
 
 	var clock *comObject
-	if hr := o.client.call(
-		acGetService,
-		uintptr(unsafe.Pointer(&iidAudioClock)),
-		uintptr(unsafe.Pointer(&clock)),
-	); failed(hr) {
+	if hr := ffi.ACGetService(o.client.ptr(), unsafe.Pointer(&iidAudioClock), unsafe.Pointer(&clock)); failed(hr) {
 		o.closeDevice()
 		return hresultError("nsgo: audio: IAudioClient.GetService(IAudioClock)", hr)
 	}
 	o.clock = clock
 
 	var freq uint64
-	if hr := o.clock.call(clkGetFrequency, uintptr(unsafe.Pointer(&freq))); failed(hr) || freq == 0 {
+	if hr := ffi.ClkGetFrequency(o.clock.ptr(), &freq); failed(hr) || freq == 0 {
 		o.closeDevice()
 		if failed(hr) {
 			return hresultError("nsgo: audio: IAudioClock.GetFrequency", hr)
@@ -465,14 +379,8 @@ func (o *wasapiOutput) openDevice() error {
 	return nil
 }
 
-//go:uintptrescapes
-func initializeAudioClient(client *comObject, shareMode, flags uintptr, hnsBuffer uint64, format *waveFormatExtensible) uintptr {
-	buf := u64Args(hnsBuffer)
-	per := u64Args(0)
-	if len(buf) == 1 {
-		return client.call(acInitialize, shareMode, flags, buf[0], per[0], uintptr(unsafe.Pointer(format)), 0)
-	}
-	return client.call(acInitialize, shareMode, flags, buf[0], buf[1], per[0], per[1], uintptr(unsafe.Pointer(format)), 0)
+func initializeAudioClient(client *comObject, shareMode, flags uint32, hnsBuffer int64, format *waveFormatExtensible) uintptr {
+	return ffi.ACInitialize(client.ptr(), shareMode, flags, hnsBuffer, 0, unsafe.Pointer(format), nil)
 }
 
 func (o *wasapiOutput) closeDevice() {
@@ -492,7 +400,7 @@ func (o *wasapiOutput) cleanupCOM() {
 	if o.notifier != nil {
 		o.notifier.close()
 		if o.enumerator != nil {
-			o.enumerator.call(mmEnumUnregisterEndpointNotificationCallback, o.notifier.ptr())
+			ffi.MMEnumUnregisterEndpointNotificationCallback(o.enumerator.ptr(), o.notifier.ptr())
 		}
 		o.notifier.release()
 		o.notifier = nil
@@ -503,11 +411,11 @@ func (o *wasapiOutput) cleanupCOM() {
 
 func (o *wasapiOutput) closeEvents() {
 	if o.wakeEvent != 0 {
-		closeHandle.Call(o.wakeEvent)
+		ffi.CloseHandle(o.wakeEvent)
 		o.wakeEvent = 0
 	}
 	if o.bufferEvent != 0 {
-		closeHandle.Call(o.bufferEvent)
+		ffi.CloseHandle(o.bufferEvent)
 		o.bufferEvent = 0
 	}
 }
@@ -525,7 +433,7 @@ func (o *wasapiOutput) run() {
 				count = 2
 				timeout = 500
 			}
-			res, _, _ := wasapiWaitForMultipleObjects.Call(count, uintptr(unsafe.Pointer(&handles[0])), 0, timeout)
+			res := ffi.WaitForMultipleObjects(count, &handles[0], 0, timeout)
 			return res
 		},
 		handleCmd: o.handleCmd,
@@ -565,7 +473,7 @@ func (o *wasapiOutput) startWorker() error {
 			return err
 		}
 	}
-	wasapiResetEvent.Call(o.bufferEvent)
+	ffi.ResetEvent(o.bufferEvent)
 	if err := o.renderAvailable(); err != nil {
 		if isInvalidatedErr(err) {
 			o.closeDevice()
@@ -573,8 +481,8 @@ func (o *wasapiOutput) startWorker() error {
 		}
 		return err
 	}
-	if hr := o.client.call(acStart); failed(hr) {
-		o.client.call(acReset)
+	if hr := ffi.ACStart(o.client.ptr()); failed(hr) {
+		ffi.ACReset(o.client.ptr())
 		o.state.resetRun()
 		if wasapiIsDeviceError(hr) {
 			o.closeDevice()
@@ -583,7 +491,7 @@ func (o *wasapiOutput) startWorker() error {
 		return hresultError("nsgo: audio: IAudioClient.Start", hr)
 	}
 	var streamLat int64
-	if hr := o.client.call(acGetStreamLatency, uintptr(unsafe.Pointer(&streamLat))); !failed(hr) {
+	if hr := ffi.ACGetStreamLatency(o.client.ptr(), &streamLat); !failed(hr) {
 		o.streamLatHns = streamLat
 		o.latency.Store(int64(wasapiLatency(o.bufferFrames, o.conf.SampleRate, o.streamLatHns)))
 	}
@@ -597,9 +505,9 @@ func (o *wasapiOutput) stopAndReset() int {
 	}
 	o.sampleClock()
 	if o.client != nil {
-		o.client.call(acStop)
+		ffi.ACStop(o.client.ptr())
 		o.sampleClock()
-		o.client.call(acReset)
+		ffi.ACReset(o.client.ptr())
 	}
 	dropped := o.state.resetRun()
 	o.active.Store(false)
@@ -613,9 +521,9 @@ func (o *wasapiOutput) flushWorker() int {
 	o.sampleClock()
 	var resetHR uintptr
 	if o.client != nil {
-		o.client.call(acStop)
+		ffi.ACStop(o.client.ptr())
 		o.sampleClock()
-		resetHR = o.client.call(acReset)
+		resetHR = ffi.ACReset(o.client.ptr())
 	}
 	dropped := o.state.resetRun()
 	o.active.Store(false)
@@ -665,7 +573,7 @@ func (o *wasapiOutput) renderAvailable() error {
 		return errWASAPIDeviceChanged
 	}
 	var padding uint32
-	if hr := o.client.call(acGetCurrentPadding, uintptr(unsafe.Pointer(&padding))); failed(hr) {
+	if hr := ffi.ACGetCurrentPadding(o.client.ptr(), &padding); failed(hr) {
 		if wasapiIsDeviceError(hr) {
 			return wasapiDeviceError{hr: hr}
 		}
@@ -677,21 +585,21 @@ func (o *wasapiOutput) renderAvailable() error {
 	}
 	available := o.bufferFrames - padding
 	var dataPtr *float32
-	if hr := o.renderClient.call(arcGetBuffer, uintptr(available), uintptr(unsafe.Pointer(&dataPtr))); failed(hr) {
+	if hr := ffi.ArcGetBuffer(o.renderClient.ptr(), uintptr(available), unsafe.Pointer(&dataPtr)); failed(hr) {
 		if wasapiIsDeviceError(hr) {
 			return wasapiDeviceError{hr: hr}
 		}
 		return hresultError("nsgo: audio: IAudioRenderClient.GetBuffer", hr)
 	}
 	if dataPtr == nil {
-		o.renderClient.call(arcReleaseBuffer, 0, 0)
+		ffi.ArcReleaseBuffer(o.renderClient.ptr(), 0, 0)
 		return nil
 	}
 	buf := unsafe.Slice(dataPtr, int(available)*o.conf.Channels)
 	o.state.fillAndRecord(buf, o.conf.Render)
 	o.underruns.Store(o.state.underruns)
 
-	if hr := o.renderClient.call(arcReleaseBuffer, uintptr(available), 0); failed(hr) {
+	if hr := ffi.ArcReleaseBuffer(o.renderClient.ptr(), uintptr(available), 0); failed(hr) {
 		if wasapiIsDeviceError(hr) {
 			return wasapiDeviceError{hr: hr}
 		}
@@ -707,11 +615,11 @@ func (o *wasapiOutput) sampleClock() {
 		return
 	}
 	var devPos, qpcPos uint64
-	if hr := o.clock.call(clkGetPosition, uintptr(unsafe.Pointer(&devPos)), uintptr(unsafe.Pointer(&qpcPos))); failed(hr) {
+	if hr := ffi.ClkGetPosition(o.clock.ptr(), &devPos, &qpcPos); failed(hr) {
 		return
 	}
 	var qpcNow uint64
-	wasapiQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&qpcNow)))
+	ffi.QueryPerformanceCounter(unsafe.Pointer(&qpcNow))
 	wallNow := time.Now()
 	prevFrames, prevAt := o.state.position()
 	frames, at := o.state.sampleClock(devPos, o.clockFreq, qpcPos, qpcNow, o.qpcFreq, wallNow)
@@ -732,7 +640,7 @@ func (o *wasapiOutput) sendCmd(kind wasapiCmdKind) (wasapiReply, bool) {
 	case <-o.done:
 		return wasapiReply{}, false
 	}
-	wasapiSetEvent.Call(o.wakeEvent)
+	ffi.SetEvent(o.wakeEvent)
 	select {
 	case r := <-reply:
 		return r, true
@@ -782,7 +690,7 @@ func (o *wasapiOutput) Close() {
 	reply := make(chan wasapiReply, 1)
 	select {
 	case o.cmdCh <- wasapiCmd{kind: wasapiCmdClose, reply: reply}:
-		wasapiSetEvent.Call(o.wakeEvent)
+		ffi.SetEvent(o.wakeEvent)
 		select {
 		case <-reply:
 		case <-o.done:
@@ -819,14 +727,22 @@ var (
 func initWASAPINotifyVtbl() {
 	wasapiNotifyVtblOnce.Do(func() {
 		wasapiNotifyVtbl = [8]uintptr{
-			syscall.NewCallback(wasapiNotifyQueryInterface),
-			syscall.NewCallback(wasapiNotifyAddRef),
-			syscall.NewCallback(wasapiNotifyRelease),
-			syscall.NewCallback(wasapiNotifyDeviceStateChanged),
-			syscall.NewCallback(wasapiNotifyDeviceAdded),
-			syscall.NewCallback(wasapiNotifyDeviceRemoved),
-			syscall.NewCallback(wasapiNotifyDefaultDeviceChanged),
-			wasapiNotifyPropertyChangedSlot(),
+			ffi.WasapiNotifyQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+				return wasapiNotifyQueryInterface((*wasapiNotifier)(a0), (*guid)(a1), a2)
+			}),
+			ffi.WasapiNotifyAddRef(func(a0 unsafe.Pointer) uintptr { return wasapiNotifyAddRef((*wasapiNotifier)(a0)) }),
+			ffi.WasapiNotifyRelease(func(a0 unsafe.Pointer) uintptr { return wasapiNotifyRelease((*wasapiNotifier)(a0)) }),
+			ffi.WasapiNotifyDeviceStateChanged(func(a0 unsafe.Pointer, a1 *uint16, a2 uintptr) uintptr {
+				return wasapiNotifyDeviceStateChanged((*wasapiNotifier)(a0), a1, a2)
+			}),
+			ffi.WasapiNotifyDeviceAdded(func(a0 unsafe.Pointer, a1 *uint16) uintptr { return wasapiNotifyDeviceAdded((*wasapiNotifier)(a0), a1) }),
+			ffi.WasapiNotifyDeviceRemoved(func(a0 unsafe.Pointer, a1 *uint16) uintptr {
+				return wasapiNotifyDeviceRemoved((*wasapiNotifier)(a0), a1)
+			}),
+			ffi.WasapiNotifyDefaultDeviceChanged(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 *uint16) uintptr {
+				return wasapiNotifyDefaultDeviceChanged((*wasapiNotifier)(a0), a1, a2, a3)
+			}),
+			ffi.WasapiNotifyPropertyValueChanged(func(unsafe.Pointer, *uint16, unsafe.Pointer) uintptr { return sOK }),
 		}
 	})
 }
@@ -884,7 +800,7 @@ func (n *wasapiNotifier) signalSwitch() {
 		return
 	}
 	n.owner.deviceSwitched.Store(true)
-	wasapiSetEvent.Call(n.owner.wakeEvent)
+	ffi.SetEvent(n.owner.wakeEvent)
 }
 
 func wasapiNotifyQueryInterface(n *wasapiNotifier, iid *guid, out *unsafe.Pointer) uintptr {

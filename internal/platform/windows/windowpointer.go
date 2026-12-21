@@ -8,11 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	setLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
-	getAsyncKeyState           = user32.NewProc("GetAsyncKeyState")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -35,20 +31,20 @@ func (w *window) setPointerEvents(mode driver.WindowPointerEvents) {
 	w.pointerMode = mode
 	switch mode {
 	case driver.WindowPointerNone:
-		killTimer.Call(w.hwnd, passTimer)
+		ffi.KillTimer(w.hwnd, passTimer)
 		w.passPointer(true)
 	case driver.WindowPointerPainted:
-		setTimer.Call(w.hwnd, passTimer, passMillis, 0)
+		ffi.SetTimer(w.hwnd, passTimer, passMillis, 0)
 		w.passUnpainted()
 	default:
-		killTimer.Call(w.hwnd, passTimer)
+		ffi.KillTimer(w.hwnd, passTimer)
 		w.passPointer(false)
 	}
 }
 
 // passPointer lets the pointer through the window, or takes it again. The window is layered, at full opacity since a layered window draws nothing until it is given one, while its mode lets the pointer through anywhere, so a painted window does not leave and enter the layered redirection at each toggle; it leaves it as it takes the pointer everywhere again, as NSH's click-through windows do.
 func (w *window) passPointer(on bool) {
-	ex, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlExStyle)
+	ex := ffi.GetWindowLongPtrW(w.hwnd, gwlExStyle)
 	next := ex &^ (wsExLayered | wsExTransparent)
 	if w.pointerMode != driver.WindowPointerAuto {
 		next |= wsExLayered
@@ -59,11 +55,11 @@ func (w *window) passPointer(on bool) {
 	if next == ex {
 		return
 	}
-	setWindowLongPtrW.Call(w.hwnd, gwlExStyle, next)
+	ffi.SetWindowLongPtrW(w.hwnd, gwlExStyle, next)
 	if next&wsExLayered != 0 && ex&wsExLayered == 0 {
-		setLayeredWindowAttributes.Call(w.hwnd, 0, 255, lwaAlpha)
+		ffi.SetLayeredWindowAttributes(w.hwnd, 0, 255, lwaAlpha)
 	}
-	setWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged)
+	ffi.SetWindowPos(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged)
 }
 
 // passUnpainted lets the pointer through while it is over nothing painted, by the hit test of the views under it. A button held keeps what the window does, so a drag that began on a view goes on to its end and one from another app passes over the window.
@@ -71,14 +67,14 @@ func (w *window) passUnpainted() {
 	if !w.canPassUnpainted() {
 		return
 	}
-	if r, _, _ := isWindowVisible.Call(w.hwnd); r == 0 {
+	if r := ffi.IsWindowVisible(w.hwnd); r == 0 {
 		return
 	}
 	at, ok := w.pointerScreenPosition()
 	if !ok {
 		return
 	}
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	w.passPointer(!w.paintedAt(w.point(at.X, at.Y)))
 }
 
@@ -109,7 +105,7 @@ func (w *window) paintedAt(p driver.Point) bool {
 // mouseButtonDown reports whether a mouse button is held, wherever the pointer is.
 func mouseButtonDown() bool {
 	for _, vk := range []uintptr{vkLButton, vkRButton, vkMButton} {
-		if r, _, _ := getAsyncKeyState.Call(vk); r&0x8000 != 0 {
+		if r := ffi.GetAsyncKeyState(vk); r&0x8000 != 0 {
 			return true
 		}
 	}

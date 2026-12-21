@@ -7,18 +7,6 @@ package windows
 // d2d1_3.h, d2d1effects.h and dwrite.h; each interface's methods follow its base's),
 // and the structs they take.
 
-import "syscall"
-
-var (
-	d3d11  = syscall.NewLazyDLL("d3d11.dll")
-	d2d1   = syscall.NewLazyDLL("d2d1.dll")
-	dwrite = syscall.NewLazyDLL("dwrite.dll")
-
-	d3d11CreateDevice   = d3d11.NewProc("D3D11CreateDevice")
-	d2d1CreateFactory   = d2d1.NewProc("D2D1CreateFactory")
-	dwriteCreateFactory = dwrite.NewProc("DWriteCreateFactory")
-)
-
 var (
 	iidDXGIDevice         = parseGUID("54ec77fa-1377-44e6-8c32-88fd5f44c84c")
 	iidDXGIDevice1        = parseGUID("77db970f-6276-48ba-ba28-070143b4392c")
@@ -41,18 +29,6 @@ var (
 
 // Vtable indexes.
 const (
-	// ID3D11Multithread
-	multithreadSetProtected = 5
-
-	// IDXGIObject, IDXGIDevice, IDXGIDevice1
-	dxgiGetParent                = 6
-	dxgiDeviceGetAdapter         = 7
-	dxgiDeviceSetMaxFrameLatency = 12
-
-	// IDXGIFactory, IDXGIFactory2
-	dxgiFactoryMakeWindowAssociation  = 8
-	dxgiFactoryCreateSwapChainForHwnd = 15
-
 	// IDXGISwapChain
 	swapPresent       = 8
 	swapGetBuffer     = 9
@@ -61,139 +37,6 @@ const (
 	// IDXGISwapChain1
 	swapPresent1           = 22
 	swapSetBackgroundColor = 25
-
-	// ID2D1Factory, ID2D1Factory1
-	d2dFactoryCreateRoundedRectangleGeometry = 6
-	d2dFactoryCreateTransformedGeometry      = 9
-	d2dFactoryCreatePathGeometry             = 10
-	d2dFactoryCreateStrokeStyle              = 11
-	d2dFactoryCreateDevice                   = 17
-
-	// ID2D1Device
-	d2dDeviceCreateDeviceContext = 4
-
-	// ID2D1RenderTarget
-	rtCreateSolidColorBrush = 8
-	rtDrawRectangle         = 16
-	rtFillRectangle         = 17
-	rtDrawRoundedRectangle  = 18
-	rtFillRoundedRectangle  = 19
-	rtDrawGeometry          = 22
-	rtFillEllipse           = 21
-	rtFillGeometry          = 23
-	rtDrawBitmap            = 26
-	rtDrawText              = 27
-	rtDrawTextLayout        = 28
-	rtDrawGlyphRun          = 29
-	rtSetTransform          = 30
-	rtSetAntialiasMode      = 32
-	rtGetAntialiasMode      = 33
-	rtPopLayer              = 41
-	rtPushAxisAlignedClip   = 45
-	rtPopAxisAlignedClip    = 46
-	rtClear                 = 47
-	rtBeginDraw             = 48
-	rtEndDraw               = 49
-	rtSetDpi                = 51
-
-	// ID2D1DeviceContext
-	dcCreateBitmap                = 57
-	dcCreateColorContext          = 59
-	dcCreateBitmapFromDxgiSurface = 62
-	dcCreateEffect                = 63
-	dcCreateCommandList           = 67
-	dcSetTarget                   = 74
-	dcDrawImage                   = 83
-	dcPushLayer                   = 86
-
-	// ID2D1DeviceContext3, ID2D1SpriteBatch
-	dcCreateSpriteBatch = 106
-	dcDrawSpriteBatch   = 107
-	spriteBatchAdd      = 4
-
-	// ID2D1SolidColorBrush
-	brushSetColor = 8
-
-	// ID2D1PathGeometry, ID2D1GeometrySink
-	pathOpen        = 17
-	sinkSetFillMode = 3
-	sinkBeginFigure = 5
-	sinkAddLines    = 6
-	sinkAddBeziers  = 7
-	sinkEndFigure   = 8
-	sinkClose       = 9
-	sinkAddArc      = 14
-
-	// ID2D1CommandList
-	commandListClose = 5
-
-	// ID2D1Properties, ID2D1Effect
-	effectSetValue  = 9
-	effectSetInput  = 14
-	effectGetOutput = 18
-
-	// IDWriteFactory
-	dwGetSystemFontCollection    = 3
-	dwCreateTextFormat           = 15
-	dwCreateTypography           = 16
-	dwCreateTextLayout           = 18
-	dwCreateEllipsisTrimmingSign = 20
-
-	// IDWriteFactory2
-	dw2GetSystemFontFallback     = 26
-	dw2CreateFontFallbackBuilder = 27
-	dw2TranslateColorGlyphRun    = 28
-
-	// IDWriteColorGlyphRunEnumerator
-	colorEnumMoveNext      = 3
-	colorEnumGetCurrentRun = 4
-
-	// IDWriteTypography
-	typographyAddFontFeature = 3
-
-	// IDWriteFontFallbackBuilder
-	fallbackAddMapping         = 3
-	fallbackAddMappings        = 4
-	fallbackCreateFontFallback = 5
-
-	// IDWriteTextFormat1, IDWriteTextFormat3
-	formatSetFontFallback   = 34
-	formatSetFontAxisValues = 38
-
-	// IDWriteFontCollection, IDWriteFontFamily, IDWriteFont
-	collectionGetFontFamily    = 4
-	collectionFindFamilyName   = 5
-	familyGetFirstMatchingFont = 7
-	fontGetMetrics             = 11
-
-	// IDWriteTextFormat
-	formatSetTextAlignment      = 3
-	formatSetParagraphAlignment = 4
-	formatSetWordWrapping       = 5
-	formatSetReadingDirection   = 6
-	formatSetTrimming           = 9
-	formatSetLineSpacing        = 10
-
-	// IDWriteTextLayout, IDWriteTextLayout1
-	layoutSetMaxWidth         = 28
-	layoutSetMaxHeight        = 29
-	layoutSetFontFamilyName   = 31
-	layoutSetFontWeight       = 32
-	layoutSetFontStyle        = 33
-	layoutSetFontSize         = 35
-	layoutSetDrawingEffect    = 38
-	layoutSetInlineObject     = 39
-	layoutSetTypography       = 40
-	layoutSetLocaleName       = 41
-	layoutGetLineMetrics      = 59
-	layoutGetMetrics          = 60
-	layoutGetOverhangMetrics  = 61
-	layoutHitTestPoint        = 64
-	layoutHitTestTextPosition = 65
-	layoutHitTestTextRange    = 66
-	layoutSetCharacterSpacing = 69
-	// IDWriteTextLayout4 (after IDWriteTextLayout1..3)
-	layoutSetFontAxisValues = 84
 )
 
 // fontAxisValue is a DWRITE_FONT_AXIS_VALUE: a little-endian OpenType axis tag

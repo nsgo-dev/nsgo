@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Liquid Glass (ViewStyle.Glass) draws as MyGo's glass does
@@ -149,15 +150,13 @@ func (gp *glassProgram) program(g *gfx) *glassProgram {
 	if !ok {
 		return nil
 	}
-	if failed(g.d3d.call(d3dCreateVertexShader, uintptr(unsafe.Pointer(&vs[0])), uintptr(len(vs)), 0,
-		uintptr(unsafe.Pointer(&gp.vs)))) ||
-		failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
-			uintptr(unsafe.Pointer(&gp.ps)))) {
+	if failed(ffi.D3DCreateVertexShader(g.d3d.ptr(), &vs[0], uintptr(len(vs)), 0, unsafe.Pointer(&gp.vs))) ||
+		failed(ffi.D3DCreatePixelShader(g.d3d.ptr(), &ps[0], uintptr(len(ps)), 0, unsafe.Pointer(&gp.ps))) {
 		logging.Errorf("nsgo: glass: Direct3D cannot make the shaders")
 		return nil
 	}
 	desc := struct{ size, usage, bind, cpu, misc, stride uint32 }{size: uint32(unsafe.Sizeof(glassParams{})), bind: d3dBindConstantBuffer}
-	if failed(g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&gp.cb)))) {
+	if failed(ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&gp.cb))) {
 		return nil
 	}
 	gp.failed = false
@@ -189,14 +188,14 @@ func (t *glassTexture) make(p *painter, pw, ph uint32, target bool) bool {
 	g := p.g
 	desc := texture2DDesc{width: pw, height: ph, mipLevels: 1, arraySize: 1, format: dxgiFormatBGRA,
 		sampleCount: 1, bindFlags: d3dBindRenderTarget | d3dBindShaderResource}
-	if failed(g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&t.tex)))) {
+	if failed(ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&t.tex))) {
 		return false
 	}
-	method := d3dCreateRenderTargetView
+	create := ffi.D3DCreateRenderTargetView
 	if target {
-		method = d3dCreateShaderResourceView
+		create = ffi.D3DCreateShaderResourceView
 	}
-	if failed(g.d3d.call(method, t.tex.ptr(), 0, uintptr(unsafe.Pointer(&t.view)))) {
+	if failed(create(g.d3d.ptr(), t.tex.ptr(), nil, unsafe.Pointer(&t.view))) {
 		t.release()
 		return false
 	}
@@ -210,8 +209,7 @@ func (t *glassTexture) make(p *painter, pw, ph uint32, target bool) bool {
 	if target {
 		props.options = 1 // D2D1_BITMAP_OPTIONS_TARGET
 	}
-	if failed(p.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&t.bitmap)))) {
+	if failed(ffi.DCCreateBitmapFromDxgiSurface(p.dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&t.bitmap))) {
 		t.release()
 		return false
 	}
@@ -237,11 +235,11 @@ func (gv *glassView) release() {
 // blending with cleared transparency outside image's bounds.
 func (p *painter) clampBackdrop(image *comObject) (*comObject, func()) {
 	var effect, out *comObject
-	if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidBorder)), uintptr(unsafe.Pointer(&effect)))) {
+	if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(&clsidBorder), unsafe.Pointer(&effect))) {
 		return nil, nil
 	}
-	effect.call(effectSetInput, 0, image.ptr(), 1)
-	effect.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+	ffi.EffectSetInput(effect.ptr(), 0, image.ptr(), 1)
+	ffi.EffectGetOutput(effect.ptr(), unsafe.Pointer(&out))
 	if out == nil {
 		effect.release()
 		return nil, nil
@@ -323,8 +321,8 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 	// reads.
 	p.flatten(func() {
 		var target *comObject
-		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
-		p.dc.call(dcSetTarget, gv.backdrop.bitmap.ptr())
+		ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
+		ffi.DCSetTarget(p.dc.ptr(), gv.backdrop.bitmap.ptr())
 		m := p.m
 		toLocal := world.invert()
 		if gc.cropped {
@@ -332,42 +330,42 @@ func (p *painter) drawGlass(v *view, s *driver.ViewStyle, b *box, world matrix) 
 		}
 		p.setTransform(toLocal)
 		var clear colorF
-		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
-		p.dc.call(dcDrawImage, drawImg.ptr(), 0, 0, d2dInterpolationLinear, 0)
-		p.dc.call(dcSetTarget, target.ptr())
+		ffi.RTClear(p.dc.ptr(), unsafe.Pointer(&clear))
+		ffi.DCDrawImage(p.dc.ptr(), drawImg.ptr(), nil, nil, d2dInterpolationLinear, 0)
+		ffi.DCSetTarget(p.dc.ptr(), target.ptr())
 		target.release()
 		p.setTransform(m)
 		// What Direct2D drew so far comes before Direct3D reads it.
-		p.dc.call(rtFlush, 0, 0)
+		ffi.RTFlush(p.dc.ptr(), 0, 0)
 	})
 	var ctx *comObject
-	p.g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
+	ffi.D3DGetImmediateContext(p.g.d3d.ptr(), unsafe.Pointer(&ctx))
 	if ctx == nil {
 		return false
 	}
 	defer ctx.release()
 	rtv := gv.glass.view.ptr()
-	ctx.call(ctxOMSetRenderTargets, 1, uintptr(unsafe.Pointer(&rtv)), 0)
+	ffi.CtxOMSetRenderTargets(ctx.ptr(), 1, &rtv, 0)
 	vp := d3dViewport{w: float32(pw), h: float32(ph), maxDepth: 1}
-	ctx.call(ctxRSSetViewports, 1, uintptr(unsafe.Pointer(&vp)))
-	ctx.call(ctxIASetInputLayout, 0)
-	ctx.call(ctxIASetPrimitiveTopology, d3dTriangleList)
-	ctx.call(ctxVSSetShader, gp.vs.ptr(), 0, 0)
-	ctx.call(ctxPSSetShader, gp.ps.ptr(), 0, 0)
-	ctx.call(ctxUpdateSubresource, gp.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&params)), 0, 0)
+	ffi.CtxRSSetViewports(ctx.ptr(), 1, unsafe.Pointer(&vp))
+	ffi.CtxIASetInputLayout(ctx.ptr(), 0)
+	ffi.CtxIASetPrimitiveTopology(ctx.ptr(), d3dTriangleList)
+	ffi.CtxVSSetShader(ctx.ptr(), gp.vs.ptr(), 0, 0)
+	ffi.CtxPSSetShader(ctx.ptr(), gp.ps.ptr(), 0, 0)
+	ffi.CtxUpdateSubresource(ctx.ptr(), gp.cb.ptr(), 0, nil, unsafe.Pointer(&params), 0, 0)
 	cb := gp.cb.ptr()
-	ctx.call(ctxPSSetConstantBuffers, 0, 1, uintptr(unsafe.Pointer(&cb)))
+	ffi.CtxPSSetConstantBuffers(ctx.ptr(), 0, 1, &cb)
 	srv := gv.backdrop.view.ptr()
-	ctx.call(ctxPSSetShaderResources, 0, 1, uintptr(unsafe.Pointer(&srv)))
-	ctx.call(ctxDraw, 3, 0)
+	ffi.CtxPSSetShaderResources(ctx.ptr(), 0, 1, &srv)
+	ffi.CtxDraw(ctx.ptr(), 3, 0)
 	// Unbound, the textures are Direct2D's again.
-	ctx.call(ctxOMSetRenderTargets, 0, 0, 0)
+	ffi.CtxOMSetRenderTargets(ctx.ptr(), 0, nil, 0)
 	var none uintptr
-	ctx.call(ctxPSSetShaderResources, 0, 1, uintptr(unsafe.Pointer(&none)))
+	ffi.CtxPSSetShaderResources(ctx.ptr(), 0, 1, &none)
 	p.setTransform(world)
 	p.pushClipBox(b)
 	dst := rectF{0, 0, b.w, b.h}
-	p.dc.callF(rtDrawBitmap, 0b100, gv.glass.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+	ffi.RTDrawBitmap(p.dc.ptr(), gv.glass.bitmap.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 	p.pop()
 	return true
 }

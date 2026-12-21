@@ -11,19 +11,12 @@ package windows
 // goes on as before: presses and gestures for the engine.
 
 import (
-	"runtime"
 	"slices"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
-)
-
-var (
-	getMessageTime  = user32.NewProc("GetMessageTime")
-	getCursorPos    = user32.NewProc("GetCursorPos")
-	windowFromPoint = user32.NewProc("WindowFromPoint")
-	getCapture      = user32.NewProc("GetCapture")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -93,7 +86,7 @@ func (wv *webView) local(x, y int32) (int32, int32) {
 // frame's draws measure it.
 func (w *window) clientSize() driver.Size {
 	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	scale := w.scale
 	if scale <= 0 {
 		scale = 1
@@ -154,7 +147,7 @@ func (w *window) hostedMouse(message uint32, wParam, lParam uintptr) bool {
 		return false
 	}
 	x, y := int32(int16(lParam&0xffff)), int32(int16(lParam>>16&0xffff))
-	tm, _, _ := getMessageTime.Call()
+	tm := ffi.GetMessageTime()
 	if message == wmMouseMove {
 		if wh != nil && wh.rawMove(w, x, y, uint32(tm)) {
 			return true
@@ -200,19 +193,12 @@ func (w *window) pointerScreenPosition() (point, bool) {
 		return w.testPanelPointer, w.testPanelPointerSet
 	}
 	var at point
-	ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
+	ok := ffi.GetCursorPos(unsafe.Pointer(&at))
 	return at, ok != 0
 }
 
 func windowAtScreenPoint(at point) uintptr {
-	// WindowFromPoint takes POINT by value, in two stack slots on 386
-	// and one register on the 64-bit targets.
-	if runtime.GOARCH == "386" {
-		hwnd, _, _ := windowFromPoint.Call(uintptr(at.X), uintptr(at.Y))
-		return hwnd
-	}
-	hwnd, _, _ := windowFromPoint.Call(uintptr(uint64(uint32(at.X)) | uint64(uint32(at.Y))<<32))
-	return hwnd
+	return ffi.WindowFromPoint(ffiPoint(at))
 }
 
 // repickPanelHover tracks the view that moved under a still pointer.
@@ -259,10 +245,10 @@ func (w *window) panelHoverPoint() (point, uintptr) {
 	}
 	client := at
 	var bounds rect
-	if ok, _, _ := screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 {
+	if ok := ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&client)); ok == 0 {
 		return point{}, 0
 	}
-	if ok, _, _ := getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&bounds))); ok == 0 ||
+	if ok := ffi.GetClientRect(w.hwnd, unsafe.Pointer(&bounds)); ok == 0 ||
 		client.X < bounds.Left || client.X >= bounds.Right || client.Y < bounds.Top || client.Y >= bounds.Bottom {
 		return point{}, 0
 	}
@@ -270,12 +256,12 @@ func (w *window) panelHoverPoint() (point, uintptr) {
 		// The pass-through timer may still describe the previous frame.
 		w.passPointer(!w.paintedAt(w.point(client.X, client.Y)))
 	}
-	ex, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlExStyle)
+	ex := ffi.GetWindowLongPtrW(w.hwnd, gwlExStyle)
 	if ex&(wsExLayered|wsExTransparent) == wsExLayered|wsExTransparent {
 		return point{}, 0
 	}
 	if w.opts.test == nil {
-		capture, _, _ := getCapture.Call()
+		capture := ffi.GetCapture()
 		if capture != 0 && capture != w.hwnd || windowAtScreenPoint(at) != w.hwnd {
 			return point{}, 0
 		}
@@ -297,10 +283,10 @@ func screenParam(at point) uintptr {
 func (w *window) dragAreaAt(at point) (point, bool) {
 	client := at
 	var bounds rect
-	if ok, _, _ := screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 {
+	if ok := ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&client)); ok == 0 {
 		return point{}, false
 	}
-	if ok, _, _ := getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&bounds))); ok == 0 ||
+	if ok := ffi.GetClientRect(w.hwnd, unsafe.Pointer(&bounds)); ok == 0 ||
 		client.X < bounds.Left || client.X >= bounds.Right || client.Y < bounds.Top || client.Y >= bounds.Bottom {
 		return point{}, false
 	}
@@ -409,12 +395,12 @@ func (w *window) hostedPointer(message uint32, wParam, lParam uintptr) bool {
 func (w *window) webPointer(message uint32, wParam, lParam uintptr) bool {
 	id := uint32(wParam & 0xffff)
 	var kind uint32
-	if r, _, _ := getPointerType.Call(uintptr(id), uintptr(unsafe.Pointer(&kind))); r == 0 ||
+	if r := ffi.GetPointerType(uintptr(id), &kind); r == 0 ||
 		kind != ptTouch && kind != ptPen {
 		return false
 	}
 	at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	wv := w.touchWebs[id]
 	if wv == nil {
 		if message != wmPointerDown {
@@ -440,10 +426,10 @@ func (w *window) webPointer(message uint32, wParam, lParam uintptr) bool {
 // viewCursor shows the cursor the views name under the pointer (cursorAt), and reports whether they name one.
 func (w *window) viewCursor() bool {
 	var at point
-	if r, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&at))); r == 0 {
+	if r := ffi.GetCursorPos(unsafe.Pointer(&at)); r == 0 {
 		return false
 	}
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	c, custom, ok := w.cursorAt(w.point(at.X, at.Y))
 	if !ok {
 		if w.customCursors != nil {
@@ -457,7 +443,7 @@ func (w *window) viewCursor() bool {
 				if w.customCursors != nil {
 					w.customCursors.active = h
 				}
-				setCursor.Call(h)
+				ffi.SetCursor(h)
 				return true
 			}
 		}
@@ -469,7 +455,7 @@ func (w *window) viewCursor() bool {
 	if c == driver.CursorAuto {
 		return false
 	}
-	setCursor.Call(systemCursor(c))
+	ffi.SetCursor(systemCursor(c))
 	return true
 }
 
@@ -514,8 +500,8 @@ func (w *window) refreshCursor() {
 		return
 	}
 	if w.fullscreenVideo != nil || !w.hostedCursor() && !w.fieldCursor() && !w.viewCursor() {
-		arrow, _, _ := loadCursorW.Call(0, idcArrow)
-		setCursor.Call(arrow)
+		arrow := ffi.LoadCursorW(0, idcArrow)
+		ffi.SetCursor(arrow)
 	}
 }
 
@@ -524,7 +510,7 @@ func (w *window) refreshCursor() {
 var cursors systemCursorCache
 
 func loadSystemCursor(id uintptr) uintptr {
-	h, _, _ := loadCursorW.Call(0, id)
+	h := ffi.LoadCursorW(0, id)
 	return h
 }
 
@@ -539,8 +525,8 @@ func (w *window) hostedCursor() bool {
 		return false
 	}
 	var at point
-	getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.GetCursorPos(unsafe.Pointer(&at))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	return w.hostedCursorAt(at.X, at.Y)
 }
 
@@ -559,7 +545,7 @@ func (w *window) hostedCursorAt(x, y int32) bool {
 func (w *window) forget(wv *webView) {
 	if w.rawWeb == wv {
 		w.rawWeb = nil
-		releaseCapture.Call()
+		ffi.ReleaseCapture()
 	}
 	if w.hoverWeb == wv {
 		w.hoverWeb = nil

@@ -5,8 +5,9 @@ package windows
 import (
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A player's Media Engine has no mono output of its own, so each player
@@ -17,17 +18,15 @@ import (
 // takes effect on the next buffer without reloading the source.
 
 var (
-	iidMFTransform    = parseGUID("bf94c121-5b05-4e6f-8000-ba598961414d")
-	mfPCMFormat       = parseGUID("00000001-0000-0010-8000-00aa00389b71")
-	mfAudioBits       = parseGUID("f2deb57f-40fa-4764-aa33-ed4f2d1ff669")
-	monoTransformsMu  sync.Mutex
-	monoTransforms    = map[*monoTransform]struct{}{}
-	monoTransformVtbl [26]uintptr
+	iidMFTransform              = parseGUID("bf94c121-5b05-4e6f-8000-ba598961414d")
+	mfPCMFormat                 = parseGUID("00000001-0000-0010-8000-00aa00389b71")
+	mfAudioBits                 = parseGUID("f2deb57f-40fa-4764-aa33-ed4f2d1ff669")
+	monoTransformsMu            sync.Mutex
+	monoTransforms              = map[*monoTransform]struct{}{}
+	monoTransformQueryInterface [26]uintptr
 )
 
 const (
-	meInsertAudioEffect = 61 // IMFMediaEngineEx::InsertAudioEffect
-
 	mfGetGUID                    = 10
 	mftSetTypeTestOnly           = 1
 	mftMessageFlush              = 0
@@ -79,8 +78,11 @@ type mftOutputBuffer struct {
 }
 
 func init() {
-	monoTransformVtbl = [26]uintptr{
-		syscall.NewCallback(func(t *monoTransform, iid *guid, out *unsafe.Pointer) uintptr {
+	monoTransformQueryInterface = [26]uintptr{
+		ffi.MonoTransformQueryInterface(func(tArg unsafe.Pointer, iidArg unsafe.Pointer, out *unsafe.Pointer) uintptr {
+			t := (*monoTransform)(tArg)
+			iid := (*guid)(iidArg)
+
 			if *iid == iidUnknown || *iid == iidMFTransform {
 				*out = unsafe.Pointer(t)
 				t.addRef()
@@ -89,27 +91,37 @@ func init() {
 			*out = nil
 			return eNoInterface
 		}),
-		syscall.NewCallback(func(t *monoTransform) uintptr { return uintptr(t.addRef()) }),
-		syscall.NewCallback(func(t *monoTransform) uintptr { return uintptr(t.release()) }),
+		ffi.MonoTransformAddRef(func(tArg unsafe.Pointer) uintptr {
+			t := (*monoTransform)(tArg)
+			return uintptr(t.addRef())
+		}),
+		ffi.MonoTransformRelease(func(tArg unsafe.Pointer) uintptr {
+			t := (*monoTransform)(tArg)
+			return uintptr(t.release())
+		}),
 		// GetStreamLimits and GetStreamCount: one stream each way.
-		syscall.NewCallback(func(_ *monoTransform, inMin, inMax, outMin, outMax *uint32) uintptr {
+		ffi.MonoTransformGetStreamLimits(func(_ unsafe.Pointer, inMin, inMax, outMin, outMax *uint32) uintptr {
 			*inMin, *inMax, *outMin, *outMax = 1, 1, 1, 1
 			return sOK
 		}),
-		syscall.NewCallback(func(_ *monoTransform, in, out *uint32) uintptr {
+		ffi.MonoTransformGetStreamCount(func(_ unsafe.Pointer, in, out *uint32) uintptr {
 			*in, *out = 1, 1
 			return sOK
 		}),
 		// GetStreamIDs: the streams are numbered from zero.
-		syscall.NewCallback(func(_ *monoTransform, _, _, _, _ uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(_ *monoTransform, id uint32, info *mftInputInfo) uintptr {
+		ffi.MonoTransformGetStreamIDs(func(_ unsafe.Pointer, _, _, _, _ uintptr) uintptr { return eNotImpl }),
+		ffi.MonoTransformGetInputStreamInfo(func(_ unsafe.Pointer, id uint32, infoArg unsafe.Pointer) uintptr {
+			info := (*mftInputInfo)(infoArg)
+
 			if id != 0 {
 				return mfInvalidStreamNumber
 			}
 			*info = mftInputInfo{flags: mftStreamWholeSamples | mftStreamSingleSample}
 			return sOK
 		}),
-		syscall.NewCallback(func(_ *monoTransform, id uint32, info *mftOutputInfo) uintptr {
+		ffi.MonoTransformGetOutputStreamInfo(func(_ unsafe.Pointer, id uint32, infoArg unsafe.Pointer) uintptr {
+			info := (*mftOutputInfo)(infoArg)
+
 			if id != 0 {
 				return mfInvalidStreamNumber
 			}
@@ -117,26 +129,48 @@ func init() {
 			return sOK
 		}),
 		// GetAttributes, GetInputStreamAttributes, GetOutputStreamAttributes, DeleteInputStream and AddInputStreams.
-		syscall.NewCallback(func(_ *monoTransform, _ uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(_ *monoTransform, _, _ uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(_ *monoTransform, _, _ uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(_ *monoTransform, _ uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(_ *monoTransform, _, _ uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(t *monoTransform, id, index uint32, out **comObject) uintptr {
+		ffi.MonoTransformGetAttributes(func(_ unsafe.Pointer, _ uintptr) uintptr { return eNotImpl }),
+		ffi.MonoTransformGetInputStreamAttributes(func(_ unsafe.Pointer, _, _ uintptr) uintptr { return eNotImpl }),
+		ffi.MonoTransformGetOutputStreamAttributes(func(_ unsafe.Pointer, _, _ uintptr) uintptr { return eNotImpl }),
+		ffi.MonoTransformDeleteInputStream(func(_ unsafe.Pointer, _ uintptr) uintptr { return eNotImpl }),
+		ffi.MonoTransformAddInputStreams(func(_ unsafe.Pointer, _, _ uintptr) uintptr { return eNotImpl }),
+		ffi.MonoTransformGetInputAvailableType(func(tArg unsafe.Pointer, id, index uint32, outArg unsafe.Pointer) uintptr {
+			t := (*monoTransform)(tArg)
+			out := (**comObject)(outArg)
+
 			return t.availableType(id, index, out, false)
 		}),
-		syscall.NewCallback(func(t *monoTransform, id, index uint32, out **comObject) uintptr {
+		ffi.MonoTransformGetOutputAvailableType(func(tArg unsafe.Pointer, id, index uint32, outArg unsafe.Pointer) uintptr {
+			t := (*monoTransform)(tArg)
+			out := (**comObject)(outArg)
+
 			return t.availableType(id, index, out, true)
 		}),
-		syscall.NewCallback(func(t *monoTransform, id uint32, mt *comObject, flags uint32) uintptr {
+		ffi.MonoTransformSetInputType(func(tArg unsafe.Pointer, id uint32, mtArg unsafe.Pointer, flags uint32) uintptr {
+			t := (*monoTransform)(tArg)
+			mt := (*comObject)(mtArg)
+
 			return t.setType(id, mt, flags, false)
 		}),
-		syscall.NewCallback(func(t *monoTransform, id uint32, mt *comObject, flags uint32) uintptr {
+		ffi.MonoTransformSetOutputType(func(tArg unsafe.Pointer, id uint32, mtArg unsafe.Pointer, flags uint32) uintptr {
+			t := (*monoTransform)(tArg)
+			mt := (*comObject)(mtArg)
+
 			return t.setType(id, mt, flags, true)
 		}),
-		syscall.NewCallback(func(t *monoTransform, id uint32, out **comObject) uintptr { return t.currentType(id, out, false) }),
-		syscall.NewCallback(func(t *monoTransform, id uint32, out **comObject) uintptr { return t.currentType(id, out, true) }),
-		syscall.NewCallback(func(t *monoTransform, id uint32, status *uint32) uintptr {
+		ffi.MonoTransformGetInputCurrentType(func(tArg unsafe.Pointer, id uint32, outArg unsafe.Pointer) uintptr {
+			t := (*monoTransform)(tArg)
+			out := (**comObject)(outArg)
+			return t.currentType(id, out, false)
+		}),
+		ffi.MonoTransformGetOutputCurrentType(func(tArg unsafe.Pointer, id uint32, outArg unsafe.Pointer) uintptr {
+			t := (*monoTransform)(tArg)
+			out := (**comObject)(outArg)
+			return t.currentType(id, out, true)
+		}),
+		ffi.MonoTransformGetInputStatus(func(tArg unsafe.Pointer, id uint32, status *uint32) uintptr {
+			t := (*monoTransform)(tArg)
+
 			if id != 0 {
 				return mfInvalidStreamNumber
 			}
@@ -148,7 +182,9 @@ func init() {
 			}
 			return sOK
 		}),
-		syscall.NewCallback(func(t *monoTransform, status *uint32) uintptr {
+		ffi.MonoTransformGetOutputStatus(func(tArg unsafe.Pointer, status *uint32) uintptr {
+			t := (*monoTransform)(tArg)
+
 			t.mu.Lock()
 			defer t.mu.Unlock()
 			*status = 0
@@ -157,10 +193,13 @@ func init() {
 			}
 			return sOK
 		}),
-		monoTransformBoundsSlot(),
+		// SetOutputBounds.
+		ffi.MonoTransformSetOutputBounds(func(unsafe.Pointer, int64, int64) uintptr { return eNotImpl }),
 		// ProcessEvent.
-		syscall.NewCallback(func(_ *monoTransform, _, _ uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(t *monoTransform, message, _ uintptr) uintptr {
+		ffi.MonoTransformProcessEvent(func(_ unsafe.Pointer, _, _ uintptr) uintptr { return eNotImpl }),
+		ffi.MonoTransformProcessMessage(func(tArg unsafe.Pointer, message, _ uintptr) uintptr {
+			t := (*monoTransform)(tArg)
+
 			if message == mftMessageFlush {
 				t.mu.Lock()
 				t.dropPending()
@@ -168,10 +207,16 @@ func init() {
 			}
 			return sOK
 		}),
-		syscall.NewCallback(func(t *monoTransform, id uint32, sample *comObject, _ uint32) uintptr {
+		ffi.MonoTransformProcessInput(func(tArg unsafe.Pointer, id uint32, sampleArg unsafe.Pointer, _ uint32) uintptr {
+			t := (*monoTransform)(tArg)
+			sample := (*comObject)(sampleArg)
+
 			return t.processInput(id, sample)
 		}),
-		syscall.NewCallback(func(t *monoTransform, _, count uint32, buffers *mftOutputBuffer, status *uint32) uintptr {
+		ffi.MonoTransformProcessOutput(func(tArg unsafe.Pointer, _, count uint32, buffersArg unsafe.Pointer, status *uint32) uintptr {
+			t := (*monoTransform)(tArg)
+			buffers := (*mftOutputBuffer)(buffersArg)
+
 			return t.processOutput(count, buffers, status)
 		}),
 	}
@@ -179,7 +224,7 @@ func init() {
 
 // newMonoTransform returns a transform holding one reference, the caller's.
 func newMonoTransform(mono bool) *monoTransform {
-	t := &monoTransform{vtbl: &monoTransformVtbl, refs: 1}
+	t := &monoTransform{vtbl: &monoTransformQueryInterface, refs: 1}
 	t.mono.Store(mono)
 	monoTransformsMu.Lock()
 	monoTransforms[t] = struct{}{}
@@ -247,10 +292,10 @@ func (t *monoTransform) setOut(mt *comObject) {
 func pcmFormat(mt *comObject) (channels uint32, float, ok bool) {
 	var major, sub guid
 	var bits uint32
-	if failed(mt.call(mfGetGUID, uintptr(unsafe.Pointer(&mfMajorType)), uintptr(unsafe.Pointer(&major)))) || major != mfAudioType ||
-		failed(mt.call(mfGetGUID, uintptr(unsafe.Pointer(&mfSubtype)), uintptr(unsafe.Pointer(&sub)))) ||
-		failed(mt.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfAudioChannels)), uintptr(unsafe.Pointer(&channels)))) ||
-		failed(mt.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfAudioBits)), uintptr(unsafe.Pointer(&bits)))) || channels == 0 {
+	if failed(ffi.MFGetGUID(mt.ptr(), unsafe.Pointer(&mfMajorType), unsafe.Pointer(&major))) || major != mfAudioType ||
+		failed(ffi.MFGetGUID(mt.ptr(), unsafe.Pointer(&mfSubtype), unsafe.Pointer(&sub))) ||
+		failed(ffi.MFGetUINT32(mt.ptr(), unsafe.Pointer(&mfAudioChannels), &channels)) ||
+		failed(ffi.MFGetUINT32(mt.ptr(), unsafe.Pointer(&mfAudioBits), &bits)) || channels == 0 {
 		return 0, false, false
 	}
 	switch {
@@ -267,8 +312,8 @@ func sameFormat(a, b *comObject) bool {
 	ac, af, aok := pcmFormat(a)
 	bc, bf, bok := pcmFormat(b)
 	var ar, br uint32
-	a.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfAudioRate)), uintptr(unsafe.Pointer(&ar)))
-	b.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfAudioRate)), uintptr(unsafe.Pointer(&br)))
+	ffi.MFGetUINT32(a.ptr(), unsafe.Pointer(&mfAudioRate), &ar)
+	ffi.MFGetUINT32(b.ptr(), unsafe.Pointer(&mfAudioRate), &br)
 	return aok && bok && ac == bc && af == bf && ar == br
 }
 
@@ -404,16 +449,16 @@ func (t *monoTransform) processOutput(count uint32, buffers *mftOutputBuffer, st
 // mixSampleToMono gives every channel of each of sample's frames their average, in place.
 func mixSampleToMono(sample *comObject, channels uint32, float bool) {
 	var buffer *comObject
-	if failed(sample.call(mfSampleBuffer, uintptr(unsafe.Pointer(&buffer)))) || buffer == nil {
+	if failed(ffi.MFSampleBuffer(sample.ptr(), unsafe.Pointer(&buffer))) || buffer == nil {
 		return
 	}
 	defer buffer.release()
 	var data *byte
 	var size uint32
-	if failed(buffer.call(mfBufferLock, uintptr(unsafe.Pointer(&data)), 0, uintptr(unsafe.Pointer(&size)))) || data == nil {
+	if failed(ffi.MFBufferLock(buffer.ptr(), unsafe.Pointer(&data), 0, &size)) || data == nil {
 		return
 	}
-	defer buffer.call(mfBufferUnlock)
+	defer ffi.MFBufferUnlock(buffer.ptr())
 	if float {
 		mixToMono(unsafe.Slice((*float32)(unsafe.Pointer(data)), size/4), int(channels))
 	} else {

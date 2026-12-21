@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Partial frames, as NSH's: a frame draws only what changed since the
@@ -690,7 +691,7 @@ func (p *painter) drawAreas(areas []rect, clear colorF, draw func()) {
 		p.areas = one[:]
 		p.setTransform(identity)
 		p.pushClipRect(r)
-		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(p.dc.ptr(), unsafe.Pointer(&clear))
 		draw()
 		p.pop()
 	}

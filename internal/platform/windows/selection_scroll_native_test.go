@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestSelectionDragAutoScroll holds one native mouse move at an edge. The
@@ -82,7 +83,7 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 				}
 				pointer := func(message uint32, buttons uintptr, p driver.Point) {
 					packed := uintptr(uint16(w.px(p.X))) | uintptr(uint16(w.px(p.Y)))<<16
-					sendMessage.Call(hwnd, uintptr(message), buttons, packed)
+					ffi.SendMessageW(hwnd, uintptr(message), buttons, packed)
 				}
 				anchor := driver.Point{X: bounds.Origin.X + 180, Y: bounds.Origin.Y + bounds.Size.Height - 36}
 				edge := driver.Point{X: anchor.X, Y: bounds.Origin.Y + 1}
@@ -92,7 +93,7 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 				}
 				pointer(wmMouseMove, 0, anchor)
 				pointer(wmLButtonDown, mkLButton, anchor)
-				capture, _, _ := getCapture.Call()
+				capture := ffi.GetCapture()
 				if w.textSelection == nil || !w.textSelection.Dragging || capture != hwnd {
 					t.Error("native press did not capture a text selection")
 					close(done)
@@ -164,7 +165,7 @@ func TestSelectionDragAutoScroll(t *testing.T) {
 						}
 						switch tc.stop {
 						case "capture":
-							releaseCapture.Call()
+							ffi.ReleaseCapture()
 						case "clear":
 							w.selectKey(vkEscape)
 							pointer(wmLButtonUp, 0, edge)

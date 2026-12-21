@@ -3,9 +3,11 @@
 package windows
 
 import (
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"testing"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestUIATextDocumentAndSelection(t *testing.T) {
@@ -31,7 +33,7 @@ func TestUIATextDocumentAndSelection(t *testing.T) {
 			if hr := uiaTextRead(r, -1, &b); hr != sOK {
 				t.Fatalf("GetText HRESULT %x", hr)
 			}
-			defer sysFreeString.Call(b)
+			defer ffi.SysFreeString(cptr(b))
 			return wideString(*(**uint16)(unsafe.Pointer(&b)))
 		}
 		if got := read(r); got != want {
@@ -41,13 +43,13 @@ func TestUIATextDocumentAndSelection(t *testing.T) {
 		if hr := uiaTextSelection(p, &arr); hr != sOK {
 			t.Fatalf("GetSelection HRESULT %x", hr)
 		}
-		defer safeArrayDestroy.Call(arr)
+		defer ffi.SafeArrayDestroy(arr)
 		var data **uiaTextRange
-		if hr, _, _ := safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&data))); hr != 0 {
+		if hr := ffi.SafeArrayAccessData(arr, unsafe.Pointer(&data)); hr != 0 {
 			t.Fatal(hr)
 		}
 		selected := *data
-		safeArrayUnaccessData.Call(arr)
+		ffi.SafeArrayUnaccessData(arr)
 		if selected.span != selection {
 			t.Fatalf("range %+v, want %+v", selected.span, selection)
 		}
@@ -81,8 +83,6 @@ func TestUIATextDocumentAndSelection(t *testing.T) {
 		t.Fatal("an old range read the deleted field")
 	}
 }
-
-var safeArrayGetUBound = oleaut32.NewProc("SafeArrayGetUBound")
 
 // monoText lays a line out ten points a character, for range boxes.
 type monoText struct{}
@@ -118,12 +118,12 @@ func TestUIATextDocumentRangeBounds(t *testing.T) {
 		if hr := uiaTextBounds(tr, &arr); hr != sOK {
 			t.Fatalf("bounds %#x", hr)
 		}
-		defer safeArrayDestroy.Call(arr)
+		defer ffi.SafeArrayDestroy(arr)
 		var data *uiaRect
-		safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&data)))
-		defer safeArrayUnaccessData.Call(arr)
+		ffi.SafeArrayAccessData(arr, unsafe.Pointer(&data))
+		defer ffi.SafeArrayUnaccessData(arr)
 		var upper int32
-		safeArrayGetUBound.Call(arr, 1, uintptr(unsafe.Pointer(&upper)))
+		ffi.SafeArrayGetUBound(arr, 1, &upper)
 		out := make([]uiaRect, (int(upper)+1)/4)
 		copy(out, unsafe.Slice(data, len(out)))
 		for i := range out {

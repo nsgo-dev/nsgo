@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx opens a primary
@@ -72,7 +73,7 @@ func TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx(t *testing.T) {
 			return
 		default:
 		}
-		postMessageW.Call(primaryHWND, wmClose, 0, 0)
+		ffi.PostMessageW(primaryHWND, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -170,7 +171,7 @@ func TestPrimaryQuitTearsDownSecondaryWindowsPanelTrayAndMainGfx(t *testing.T) {
 				t.Errorf("%s still holds undestroyed view %d", name, v.id)
 			}
 		}
-		if ok, _, _ := isWindowProc.Call(tc.hwnd); ok != 0 {
+		if ok := ffi.IsWindow(tc.hwnd); ok != 0 {
 			t.Errorf("%s HWND %#x is still a live Win32 window", name, tc.hwnd)
 		}
 	}

@@ -11,9 +11,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
-
-var isWindow = user32.NewProc("IsWindow")
 
 // TestOverlayShowsPastItsWindow opens a menu below a trigger near the
 // bottom of a 300 by 200 window: it shows in a popup window of its own
@@ -42,7 +41,7 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 		}}
 	}
 	hwnd := startApp(t, "nsgo-overlay-past-window", app, 300, 200)
-	setForegroundWindow.Call(hwnd)
+	ffi.SetForegroundWindow(hwnd)
 
 	var popup uintptr
 	var r rect
@@ -54,13 +53,13 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 			if len(w.overlayPopups) == 1 && w.overlayPopups[0].shown {
 				p := w.overlayPopups[0]
 				popup, r, scale = p.hwnd, p.rect, w.scale
-				getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
-				clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+				ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
+				ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 			}
 		})
 		if time.Now().After(deadline) {
 			onMain(t, hwnd, func(w *window) {
-				visible, _, _ := isWindowVisible.Call(w.hwnd)
+				visible := ffi.IsWindowVisible(w.hwnd)
 				t.Fatalf("no popup showed: %d popups, area %v sent %v, window visible %d (an interactive session shows it)",
 					len(w.overlayPopups), w.overlayArea, w.overlayAreaSent, visible)
 			})
@@ -107,7 +106,7 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 			t.Fatal("the popup stayed after its overlay closed")
 		}
 	}
-	if r, _, _ := isWindow.Call(popup); r != 0 {
+	if r := ffi.IsWindow(popup); r != 0 {
 		t.Error("the popup window was not destroyed")
 	}
 }

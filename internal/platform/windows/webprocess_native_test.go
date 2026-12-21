@@ -17,13 +17,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
-
-// webGetBrowserProcessID is ICoreWebView2::get_BrowserProcessId.
-const webGetBrowserProcessID = 37
 
 func terminateProcess(t *testing.T, pid uint32) {
 	t.Helper()
@@ -69,7 +66,7 @@ func TestWebProcessGoneReloads(t *testing.T) {
 	}()
 	hwnd := waitForWindow(t, title, done)
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
@@ -125,7 +122,7 @@ func TestWebProcessGoneReloads(t *testing.T) {
 	var browser uint32
 	onMain(t, hwnd, func(w *window) {
 		for wv := range w.webs {
-			wv.web.call(webGetBrowserProcessID, uintptr(unsafe.Pointer(&browser)))
+			ffi.WebGetBrowserProcessID(wv.web.ptr(), &browser)
 		}
 	})
 	if browser == 0 {
@@ -284,7 +281,7 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	}()
 	hwnd := waitForWindow(t, title, done)
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
@@ -392,7 +389,7 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 		onMain(t, hwnd, func(w *window) {
 			for wv := range w.webs {
 				if wv.web != nil {
-					wv.web.call(webGetBrowserProcessID, uintptr(unsafe.Pointer(&browser)))
+					ffi.WebGetBrowserProcessID(wv.web.ptr(), &browser)
 				}
 			}
 		})

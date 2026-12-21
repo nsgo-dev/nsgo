@@ -8,9 +8,8 @@ import (
 	"image/png"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
-
-var sendMessageW = user32.NewProc("SendMessageW")
 
 const (
 	wmSetIcon = 0x0080
@@ -53,13 +52,13 @@ func setAppIcon(data []byte) bool {
 
 // showRunningIcon gives window hwnd the icon the app set, or none of its own, so its class's shows.
 func showRunningIcon(hwnd uintptr) {
-	sendMessageW.Call(hwnd, wmSetIcon, iconBig, runningIcon.big)
-	sendMessageW.Call(hwnd, wmSetIcon, iconSmall, runningIcon.small)
+	ffi.SendMessageW(hwnd, wmSetIcon, iconBig, runningIcon.big)
+	ffi.SendMessageW(hwnd, wmSetIcon, iconSmall, runningIcon.small)
 }
 
 // scaledIcon returns img as an HICON of the size system metric names, at least least pixels.
 func scaledIcon(img image.Image, metric uintptr, least int) uintptr {
-	side, _, _ := getSystemMetrics.Call(metric)
+	side := ffi.GetSystemMetrics(metric)
 	n := max(int(side), least)
 	return iconFromPixels(iconPixels(img, n), n, n)
 }
@@ -67,7 +66,7 @@ func scaledIcon(img image.Image, metric uintptr, least int) uintptr {
 func destroyIcons(icons ...uintptr) {
 	for _, icon := range icons {
 		if icon != 0 {
-			destroyIcon.Call(icon)
+			ffi.DestroyIcon(icon)
 		}
 	}
 }

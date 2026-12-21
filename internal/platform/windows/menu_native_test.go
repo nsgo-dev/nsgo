@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestHiddenTitleBarMenuPopsUp opens the application menu of a window with a hidden title bar, which has no menu bar: Alt alone and F10 open it as a popup whose items do what the bar's do, Alt with a top-level item's first letter opens its menu or chooses it, and Alt with any other key, or after a click, stays Windows'. With the system title bar the bar takes the keys as before.
@@ -41,7 +42,7 @@ func TestHiddenTitleBarMenuPopsUp(t *testing.T) {
 	}
 	menuBar := func() uintptr {
 		var m uintptr
-		onMain(t, hwnd, func(*window) { m, _, _ = getMenu.Call(hwnd) })
+		onMain(t, hwnd, func(*window) { m = ffi.GetMenu(hwnd) })
 		return m
 	}
 	// waitFor waits until cond holds on the main thread.
@@ -95,7 +96,7 @@ func TestHiddenTitleBarMenuPopsUp(t *testing.T) {
 			if id != 0 {
 				w.popupChoice = &id
 			}
-			endMenu.Call()
+			ffi.EndMenu()
 		})
 		waitFor("the menu did not close", func(w *window) bool { return !w.popupTracking && len(w.popups) == 0 })
 	}
@@ -112,8 +113,8 @@ func TestHiddenTitleBarMenuPopsUp(t *testing.T) {
 	}
 
 	shown := popup("Alt", func() {
-		postMessageW.Call(hwnd, wmSysKeyDown, vkMenu, 1<<29)
-		postMessageW.Call(hwnd, wmSysKeyUp, vkMenu, 1<<29|1<<30|1<<31)
+		ffi.PostMessageW(hwnd, wmSysKeyDown, vkMenu, 1<<29)
+		ffi.PostMessageW(hwnd, wmSysKeyUp, vkMenu, 1<<29|1<<30|1<<31)
 	})
 	if len(shown) != 2 || shown[0].Label != "File" || len(shown[0].Items) != 1 || shown[1].Label != "Sync" {
 		t.Fatalf("Alt opened %+v, want the application menu", shown)
@@ -121,19 +122,19 @@ func TestHiddenTitleBarMenuPopsUp(t *testing.T) {
 	end(shown[0].Items[0].ID)
 	wantChosen("Alt", "New")
 
-	if shown := popup("F10", func() { postMessageW.Call(hwnd, wmSysKeyDown, vkF10, 0) }); len(shown) != 2 {
+	if shown := popup("F10", func() { ffi.PostMessageW(hwnd, wmSysKeyDown, vkF10, 0) }); len(shown) != 2 {
 		t.Errorf("F10 opened %+v, want the application menu", shown)
 	}
 	end(0)
 
-	shown = popup("Alt+F", func() { postMessageW.Call(hwnd, wmSysChar, 'F', 1<<29) })
+	shown = popup("Alt+F", func() { ffi.PostMessageW(hwnd, wmSysChar, 'F', 1<<29) })
 	if len(shown) != 1 || shown[0].Label != "New" {
 		t.Fatalf("Alt+F opened %+v, want the File menu", shown)
 	}
 	end(shown[0].ID)
 	wantChosen("Alt+F", "New")
 
-	postMessageW.Call(hwnd, wmSysChar, 's', 1<<29)
+	ffi.PostMessageW(hwnd, wmSysChar, 's', 1<<29)
 	wantChosen("Alt+S", "Sync")
 
 	onMain(t, hwnd, func(w *window) {
@@ -157,7 +158,6 @@ func TestConsumedAltChordKeepsMenusClosed(t *testing.T) {
 		t.Skip("opens a window")
 	}
 	const altDown, altUp = 1<<29 | 1, 1<<31 | 1<<30 | 1<<29 | 1
-	getState, setState := user32.NewProc("GetKeyboardState"), user32.NewProc("SetKeyboardState")
 	for _, tc := range []struct {
 		name  string
 		title driver.TitleBarStyle
@@ -210,12 +210,12 @@ func TestConsumedAltChordKeepsMenusClosed(t *testing.T) {
 			}{{'A', "view"}, {'S', "shortcut"}} {
 				var saved [256]byte
 				onMain(t, hwnd, func(*window) {
-					getState.Call(uintptr(unsafe.Pointer(&saved)))
+					ffi.GetKeyboardState(unsafe.Pointer(&saved))
 					held := saved
 					held[vkMenu] |= 0x80
-					setState.Call(uintptr(unsafe.Pointer(&held)))
-					postMessageW.Call(hwnd, wmSysKeyDown, vkMenu, altDown)
-					postMessageW.Call(hwnd, wmSysKeyDown, key.vk, altDown)
+					ffi.SetKeyboardState(unsafe.Pointer(&held))
+					ffi.PostMessageW(hwnd, wmSysKeyDown, vkMenu, altDown)
+					ffi.PostMessageW(hwnd, wmSysKeyDown, key.vk, altDown)
 				})
 				select {
 				case got := <-handled:
@@ -226,7 +226,7 @@ func TestConsumedAltChordKeepsMenusClosed(t *testing.T) {
 					t.Errorf("Alt+%c did not reach the %s", key.vk, key.want)
 				}
 				onMain(t, hwnd, func(w *window) {
-					setState.Call(uintptr(unsafe.Pointer(&saved)))
+					ffi.SetKeyboardState(unsafe.Pointer(&saved))
 					if w.menuBarKey(wmSysKeyUp, vkMenu, altUp) || w.chrome.revealed || len(w.popups) != 0 {
 						t.Errorf("releasing Alt after Alt+%c opened the %s", key.vk, tc.name)
 						w.hideMenuBar()
@@ -247,9 +247,6 @@ func TestConsumedAltChordKeepsMenusClosed(t *testing.T) {
 
 // TestMenuLeavesOutMacRolesAndDrawsRadios builds a menu with the roles only macOS has, which leave no separator at either end of their group nor an empty submenu, the Speech items, which show only where Windows speaks, a Help holder with no items, which is left out, and radio items, which take MFT_RADIOCHECK.
 func TestMenuLeavesOutMacRolesAndDrawsRadios(t *testing.T) {
-	getItem := user32.NewProc("GetMenuItemInfoW")
-	getString := user32.NewProc("GetMenuStringW")
-	count := user32.NewProc("GetMenuItemCount")
 	type menuItemInfo struct {
 		cbSize, fMask, fType, fState, wID    uint32
 		hSubMenu, hbmpChecked, hbmpUnchecked uintptr
@@ -261,17 +258,17 @@ func TestMenuLeavesOutMacRolesAndDrawsRadios(t *testing.T) {
 	var items func(menu uintptr) []string
 	items = func(menu uintptr) []string {
 		var out []string
-		n, _, _ := count.Call(menu)
+		n := ffi.GetMenuItemCount(menu)
 		for i := range n {
 			mi := menuItemInfo{fMask: 0x100 | 0x1 | 0x4} // MIIM_FTYPE, MIIM_STATE, MIIM_SUBMENU
 			mi.cbSize = uint32(unsafe.Sizeof(mi))
-			getItem.Call(menu, i, 1, uintptr(unsafe.Pointer(&mi)))
+			ffi.GetMenuItemInfoW(menu, i, 1, unsafe.Pointer(&mi))
 			if mi.fType&mfSeparator != 0 {
 				out = append(out, "-")
 				continue
 			}
 			buf := make([]uint16, 128)
-			getString.Call(menu, i, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0x400)
+			ffi.GetMenuStringW(menu, i, &buf[0], uintptr(len(buf)), 0x400)
 			s := syscall.UTF16ToString(buf)
 			if mi.fType&mfRadioCheck != 0 {
 				s += "(o)"
@@ -303,14 +300,14 @@ func TestMenuLeavesOutMacRolesAndDrawsRadios(t *testing.T) {
 		{true, "App [Quit\tAlt+F4] Edit [Delete - Speech [Start Speaking Stop Speaking]] Library [Movies(o)* Courses(o)] Window [Minimize]"},
 	} {
 		speechAs(t, c.speech)
-		menu, _, _ := createPopupMenu.Call()
+		menu := ffi.CreatePopupMenu()
 		var refs []menuRef
 		var bitmaps []uintptr
 		(&window{}).appendMenuTo(menu, entries, &refs, &bitmaps)
 		if got := strings.Join(items(menu), " "); got != c.want {
 			t.Errorf("with speech %v, the menu is %q, want %q", c.speech, got, c.want)
 		}
-		destroyMenu.Call(menu)
+		ffi.DestroyMenu(menu)
 		freeBitmaps(bitmaps)
 	}
 }
@@ -369,16 +366,15 @@ func TestMenuYieldFollowsNativeFocus(t *testing.T) {
 	hwnd := startApp(t, title, app, 300, 220)
 	// The first start of the browser process can take a while.
 	waitForTitle(t, hwnd, title+"|0|0|true|", 30*time.Second)
-	getState, setState := user32.NewProc("GetKeyboardState"), user32.NewProc("SetKeyboardState")
 	press := func(want string) {
 		t.Helper()
 		onMain(t, hwnd, func(w *window) {
 			var saved [256]byte
-			getState.Call(uintptr(unsafe.Pointer(&saved)))
+			ffi.GetKeyboardState(unsafe.Pointer(&saved))
 			held := saved
 			held[vkControl] |= 0x80
-			setState.Call(uintptr(unsafe.Pointer(&held)))
-			defer setState.Call(uintptr(unsafe.Pointer(&saved)))
+			ffi.SetKeyboardState(unsafe.Pointer(&held))
+			defer ffi.SetKeyboardState(unsafe.Pointer(&saved))
 			// What WebView2's accelerator event does with Control+R while the page has the focus, else the message loop.
 			took := false
 			for wv := range w.webs {
@@ -464,21 +460,20 @@ func TestMenuYieldReachesTheBindingTheMenuLeaves(t *testing.T) {
 	}
 	hwnd := startApp(t, title, app, 300, 120)
 	waitForTitle(t, hwnd, title+"|000|00|", 10*time.Second)
-	getState, setState := user32.NewProc("GetKeyboardState"), user32.NewProc("SetKeyboardState")
 	const vkF5 = 0x74
 	press := func(vk uintptr, control bool, want string) {
 		t.Helper()
 		onMain(t, hwnd, func(w *window) {
 			var saved [256]byte
-			getState.Call(uintptr(unsafe.Pointer(&saved)))
+			ffi.GetKeyboardState(unsafe.Pointer(&saved))
 			held := saved
 			if control {
 				held[vkControl] |= 0x80
 			} else {
 				held[vkControl] &^= 0x80
 			}
-			setState.Call(uintptr(unsafe.Pointer(&held)))
-			defer setState.Call(uintptr(unsafe.Pointer(&saved)))
+			ffi.SetKeyboardState(unsafe.Pointer(&held))
+			defer ffi.SetKeyboardState(unsafe.Pointer(&saved))
 			if !w.shortcut(vk, 1) {
 				t.Errorf("nothing took key %#x", vk)
 			}
@@ -566,7 +561,7 @@ const ready = setInterval(() => {
 	deadline := time.Now().Add(10 * time.Second)
 	for !strings.Contains(got, "ready") {
 		if time.Now().After(deadline) {
-			fg, _, _ := getForegroundWindow.Call()
+			fg := ffi.GetForegroundWindow()
 			t.Fatalf("the page's field did not take the focus (in front: %v): %q", fg == hwnd, got)
 		}
 		onMain(t, hwnd, func(w *window) {
@@ -689,7 +684,7 @@ setInterval(() => {
 			if i < 0 {
 				t.Fatalf("the menu has no item of role %d", r)
 			}
-			postMessageW.Call(hwnd, wmCommand, uintptr(i+1), 0)
+			ffi.PostMessageW(hwnd, wmCommand, uintptr(i+1), 0)
 		})
 	}
 	clipboard := func(want string) {
@@ -846,49 +841,42 @@ setInterval(() => {
 	ticking()
 }
 
-var (
-	keybdEvent        = user32.NewProc("keybd_event")
-	attachThreadInput = user32.NewProc("AttachThreadInput")
-	windowThread      = user32.NewProc("GetWindowThreadProcessId")
-	currentThread     = kernel32.NewProc("GetCurrentThreadId")
-)
-
 // takeForeground makes hwnd the foreground window, joining the input of the window in front for the moment Windows' foreground lock asks it to, and reports whether it is.
 func takeForeground(hwnd uintptr) bool {
 	for range 20 {
-		if fg, _, _ := getForegroundWindow.Call(); fg == hwnd {
+		if fg := ffi.GetForegroundWindow(); fg == hwnd {
 			return true
 		}
-		fg, _, _ := getForegroundWindow.Call()
-		own, _, _ := currentThread.Call()
-		other, _, _ := windowThread.Call(fg, 0)
+		fg := ffi.GetForegroundWindow()
+		own := ffi.GetCurrentThreadId()
+		other := ffi.GetWindowThreadProcessId(fg, nil)
 		if other != 0 && other != own {
-			attachThreadInput.Call(own, other, 1)
+			ffi.AttachThreadInput(own, other, 1)
 		}
-		setForegroundWindow.Call(hwnd)
+		ffi.SetForegroundWindow(hwnd)
 		if other != 0 && other != own {
-			attachThreadInput.Call(own, other, 0)
+			ffi.AttachThreadInput(own, other, 0)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	fg, _, _ := getForegroundWindow.Call()
+	fg := ffi.GetForegroundWindow()
 	return fg == hwnd
 }
 
 // sendKeys presses keys in order and lets them go in reverse through the system's input queue, after checking hwnd is still in front so the keys go nowhere else.
 func sendKeys(t *testing.T, hwnd uintptr, keys ...byte) {
 	t.Helper()
-	if fg, _, _ := getForegroundWindow.Call(); fg != hwnd {
+	if fg := ffi.GetForegroundWindow(); fg != hwnd {
 		t.Fatal("the window left the front before the keys were sent")
 	}
 	const keyUp = 0x2
 	for _, k := range keys {
-		scan, _, _ := mapVirtualKeyW.Call(uintptr(k), 0)
-		keybdEvent.Call(uintptr(k), scan, 0, 0)
+		scan := ffi.MapVirtualKeyW(uintptr(k), 0)
+		ffi.KeybdEvent(uintptr(k), scan, 0, 0)
 	}
 	for _, key := range slices.Backward(keys) {
-		scan, _, _ := mapVirtualKeyW.Call(uintptr(key), 0)
-		keybdEvent.Call(uintptr(key), scan, keyUp, 0)
+		scan := ffi.MapVirtualKeyW(uintptr(key), 0)
+		ffi.KeybdEvent(uintptr(key), scan, keyUp, 0)
 	}
 	time.Sleep(150 * time.Millisecond)
 }
@@ -980,9 +968,6 @@ func TestMenuBarSyncsInPlace(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
-	getItem := user32.NewProc("GetMenuItemInfoW")
-	getCount := user32.NewProc("GetMenuItemCount")
-	getString := user32.NewProc("GetMenuStringW")
 	const title = "nsgo-menu-sync-in-place"
 	var toggle func()
 	chosen := make(chan string, 4)
@@ -1014,15 +999,15 @@ func TestMenuBarSyncsInPlace(t *testing.T) {
 	readItem := func(menu uintptr, pos uint32) (menuItemInfo, string) {
 		mi := menuItemInfo{fMask: miimFType | miimState | miimID | miimSubMenu}
 		mi.cbSize = uint32(unsafe.Sizeof(mi))
-		getItem.Call(menu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mi)))
+		ffi.GetMenuItemInfoW(menu, uintptr(pos), 1, unsafe.Pointer(&mi))
 		buf := make([]uint16, 128)
-		getString.Call(menu, uintptr(pos), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), mfByPosition)
+		ffi.GetMenuStringW(menu, uintptr(pos), &buf[0], uintptr(len(buf)), mfByPosition)
 		return mi, syscall.UTF16ToString(buf)
 	}
 
 	var bar1, viewSub1 uintptr
 	onMain(t, hwnd, func(w *window) {
-		bar1, _, _ = getMenu.Call(hwnd)
+		bar1 = ffi.GetMenu(hwnd)
 		if bar1 == 0 || bar1 != w.chrome.bar {
 			t.Fatalf("bar1 = %#x, w.chrome.bar = %#x", bar1, w.chrome.bar)
 		}
@@ -1042,11 +1027,11 @@ func TestMenuBarSyncsInPlace(t *testing.T) {
 
 	var docsCmd uint16
 	onMain(t, hwnd, func(w *window) {
-		bar2, _, _ := getMenu.Call(hwnd)
+		bar2 := ffi.GetMenu(hwnd)
 		if bar2 != bar1 || w.chrome.bar != bar1 {
 			t.Fatalf("menu bar HMENU changed from %#x to %#x", bar1, bar2)
 		}
-		if n, _, _ := getCount.Call(bar2); n != 2 {
+		if n := ffi.GetMenuItemCount(bar2); n != 2 {
 			t.Fatalf("top-level menu count = %d, want 2", n)
 		}
 		viewMI, _ := readItem(bar2, 0)
@@ -1117,7 +1102,7 @@ func TestWindowShowsWithFirstBatch(t *testing.T) {
 			t.Fatal("app function did not start")
 		}
 		onMain(t, hwnd, func(w *window) {
-			if visible, _, _ := isWindowVisible.Call(hwnd); visible != 0 {
+			if visible := ffi.IsWindowVisible(hwnd); visible != 0 {
 				t.Error("window showed before its first batch was applied")
 			}
 			if !w.showFirst.pending {
@@ -1130,7 +1115,7 @@ func TestWindowShowsWithFirstBatch(t *testing.T) {
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			var shown, pending bool
 			onMain(t, hwnd, func(w *window) {
-				visible, _, _ := isWindowVisible.Call(hwnd)
+				visible := ffi.IsWindowVisible(hwnd)
 				shown, pending = visible != 0, w.showFirst.pending
 			})
 			if shown && !pending {
@@ -1150,7 +1135,7 @@ func TestWindowShowsWithFirstBatch(t *testing.T) {
 		}, Options{Title: hiddenTitle, Width: 240, Height: 160, Hidden: true})
 		waitForTitle(t, hiddenHWND, hiddenTitle+"|mounted", 5*time.Second)
 		onMain(t, hiddenHWND, func(w *window) {
-			if visible, _, _ := isWindowVisible.Call(hiddenHWND); visible != 0 {
+			if visible := ffi.IsWindowVisible(hiddenHWND); visible != 0 {
 				t.Error("hidden window showed after its first batch")
 			}
 		})
@@ -1181,8 +1166,8 @@ func TestMenuBarKeepsContentSize(t *testing.T) {
 	waitForTitle(t, hwnd, title+"|false", 5*time.Second)
 	read := func() (client, outer rect, bar uintptr) {
 		onMain(t, hwnd, func(w *window) {
-			getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
-			getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&outer)))
+			ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
+			ffi.GetWindowRect(hwnd, unsafe.Pointer(&outer))
 			bar = w.chrome.bar
 		})
 		return

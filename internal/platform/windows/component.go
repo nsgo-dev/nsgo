@@ -23,17 +23,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
-)
-
-var (
-	gdi32 = syscall.NewLazyDLL("gdi32.dll")
-
-	createRectRgn      = gdi32.NewProc("CreateRectRgn")
-	createRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
-	combineRgn         = gdi32.NewProc("CombineRgn")
-	deleteObject       = gdi32.NewProc("DeleteObject")
-	setWindowRgn       = user32.NewProc("SetWindowRgn")
-	setParent          = user32.NewProc("SetParent")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -149,13 +139,13 @@ func windowHandle(view any) uintptr {
 // adopt makes hwnd a hidden child of the window; the next frame shows it
 // where its view is drawn.
 func (w *window) adopt(hwnd uintptr) {
-	style, _, _ := getWindowLongPtrW.Call(hwnd, gwlStyle)
+	style := ffi.GetWindowLongPtrW(hwnd, gwlStyle)
 	style = style&^wsPopup | wsChild | wsClipSiblings
-	setWindowLongPtrW.Call(hwnd, gwlStyle, style)
-	if r, _, err := setParent.Call(hwnd, w.hwnd); r == 0 {
+	ffi.SetWindowLongPtrW(hwnd, gwlStyle, style)
+	if r, err := lastError(ffi.SetParent(hwnd, w.hwnd)); r == 0 {
 		logging.Errorf("nsgo: cannot host a native component's window: %v", err)
 	}
-	showWindow.Call(hwnd, swHide)
+	ffi.ShowWindow(hwnd, swHide)
 }
 
 // closeComponent hides the component's window and closes the component,
@@ -166,7 +156,7 @@ func (w *window) closeComponent(c *component) {
 		w.blurComponent(v)
 	}
 	if c.hwnd != 0 {
-		showWindow.Call(c.hwnd, swHide)
+		ffi.ShowWindow(c.hwnd, swHide)
 		delete(w.hosts, c)
 	}
 	if c.c != nil {
@@ -215,7 +205,7 @@ func (w *window) placeComponents(placed []placedComponent) {
 func (c *component) place(at *componentPlacement) {
 	if at == nil {
 		if c.placed != nil {
-			showWindow.Call(c.hwnd, swHide)
+			ffi.ShowWindow(c.hwnd, swHide)
 			c.placed = nil
 		}
 		return
@@ -227,26 +217,23 @@ func (c *component) place(at *componentPlacement) {
 	c.placed = &pl
 	r := pl.r
 	width, height := r.Right-r.Left, r.Bottom-r.Top
-	setWindowPos.Call(c.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(width), uintptr(height),
-		swpShowWindow|swpNoActivate|swpNoZOrder)
+	ffi.SetWindowPos(c.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(width), uintptr(height), swpShowWindow|swpNoActivate|swpNoZOrder)
 	if pl.visible == r && pl.radius == 0 {
-		setWindowRgn.Call(c.hwnd, 0, 1)
+		ffi.SetWindowRgn(c.hwnd, 0, 1)
 		return
 	}
 	var region uintptr
 	if pl.radius > 0 {
-		region, _, _ = createRoundRectRgn.Call(0, 0, uintptr(width+1), uintptr(height+1),
-			uintptr(pl.radius*2), uintptr(pl.radius*2))
+		region = ffi.CreateRoundRectRgn(0, 0, uintptr(width+1), uintptr(height+1), uintptr(pl.radius*2), uintptr(pl.radius*2))
 	} else {
-		region, _, _ = createRectRgn.Call(0, 0, uintptr(width), uintptr(height))
+		region = ffi.CreateRectRgn(0, 0, uintptr(width), uintptr(height))
 	}
 	v := pl.visible
-	cut, _, _ := createRectRgn.Call(uintptr(v.Left-r.Left), uintptr(v.Top-r.Top), uintptr(v.Right-r.Left),
-		uintptr(v.Bottom-r.Top))
-	combineRgn.Call(region, region, cut, rgnAnd)
-	deleteObject.Call(cut)
+	cut := ffi.CreateRectRgn(uintptr(v.Left-r.Left), uintptr(v.Top-r.Top), uintptr(v.Right-r.Left), uintptr(v.Bottom-r.Top))
+	ffi.CombineRgn(region, region, cut, rgnAnd)
+	ffi.DeleteObject(cut)
 	// The window owns the region once it is set.
-	if ok, _, _ := setWindowRgn.Call(c.hwnd, region, 1); ok == 0 {
-		deleteObject.Call(region)
+	if ok := ffi.SetWindowRgn(c.hwnd, region, 1); ok == 0 {
+		ffi.DeleteObject(region)
 	}
 }

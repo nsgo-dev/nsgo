@@ -4,11 +4,13 @@ package windows
 
 import (
 	"cmp"
-	"github.com/nsgo-dev/nsgo/internal/driver"
 	"regexp"
 	"strings"
 	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func (r *uiaTextRange) sameOwner(other *uiaTextRange) bool {
@@ -92,7 +94,7 @@ func uiaTextRead(r *uiaTextRange, limit int32, out *uintptr) uintptr {
 	} else if limit > 0 {
 		text = driver.ClipUTF16(text, int(limit))
 	}
-	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(text))))
+	b := ffi.SysAllocString(wide(text))
 	*out = b
 	return sOK
 }

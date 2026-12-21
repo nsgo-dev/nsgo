@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // WindowControlsSystem's buttons draw the glyphs Windows 11's own caption
@@ -49,8 +50,7 @@ var captionSymbolFont = sync.OnceValue(func() string {
 	for _, name := range captionSymbolFonts {
 		var index uint32
 		var exists int32
-		c.call(collectionFindFamilyName, uintptr(unsafe.Pointer(wide(name))), uintptr(unsafe.Pointer(&index)),
-			uintptr(unsafe.Pointer(&exists)))
+		ffi.CollectionFindFamilyName(c.ptr(), wide(name), &index, &exists)
 		if exists != 0 {
 			return name
 		}
@@ -95,13 +95,12 @@ func symbolLayout(font, glyph string, size int32) *captionSymbol {
 	units := utf16.Encode([]rune(glyph))
 	box := float32(4 * size)
 	var layout *comObject
-	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&units[0])), uintptr(len(units)),
-		format.ptr(), f32(box), f32(box), uintptr(unsafe.Pointer(&layout)))) {
+	if failed(ffi.DWCreateTextLayout(dwriteFactory().ptr(), &units[0], uintptr(len(units)), format.ptr(), box, box, unsafe.Pointer(&layout))) {
 		return nil
 	}
 	// The ink is the layout's box grown by its overhangs.
 	var o overhangMetrics
-	if failed(layout.call(layoutGetOverhangMetrics, uintptr(unsafe.Pointer(&o)))) {
+	if failed(ffi.LayoutGetOverhangMetrics(layout.ptr(), unsafe.Pointer(&o))) {
 		layout.release()
 		return nil
 	}
@@ -124,6 +123,6 @@ func (p *painter) drawCaptionSymbol(r rect, glyph string, glyphSize int32, fg dr
 	}
 	x := float32(math.Round(float64(float32(r.Left) + (float32(r.Right-r.Left)-s.inkW)/2 - s.inkX)))
 	y := float32(math.Round(float64(float32(r.Top) + (float32(r.Bottom-r.Top)-s.inkH)/2 - s.inkY)))
-	p.dc.callPoint(rtDrawTextLayout, x, y, s.layout.ptr(), p.solid(fg).ptr(), 0)
+	ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: x, Y: y}, s.layout.ptr(), p.solid(fg).ptr(), 0)
 	return true
 }

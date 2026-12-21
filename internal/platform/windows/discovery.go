@@ -18,18 +18,7 @@ import (
 	win "golang.org/x/sys/windows"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	dnsAPI               = win.NewLazySystemDLL("dnsapi.dll")
-	dnsServiceConstruct  = dnsAPI.NewProc("DnsServiceConstructInstance")
-	dnsServiceFree       = dnsAPI.NewProc("DnsServiceFreeInstance")
-	dnsServiceRegister   = dnsAPI.NewProc("DnsServiceRegister")
-	dnsServiceDeregister = dnsAPI.NewProc("DnsServiceDeRegister")
-	dnsServiceBrowse     = dnsAPI.NewProc("DnsServiceBrowse")
-	dnsBrowseCancel      = dnsAPI.NewProc("DnsServiceBrowseCancel")
-	dnsServiceResolve    = dnsAPI.NewProc("DnsServiceResolve")
-	dnsResolveCancel     = dnsAPI.NewProc("DnsServiceResolveCancel")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -41,9 +30,15 @@ var (
 
 func initDNSCallbacks() {
 	dnsCallbacksOnce.Do(func() {
-		dnsBrowseCallback = syscall.NewCallback(dnsBrowseCompleted)
-		dnsResolveCallback = syscall.NewCallback(dnsResolveCompleted)
-		dnsRegisterCallback = syscall.NewCallback(dnsRegisterCompleted)
+		dnsBrowseCallback = ffi.DnsBrowseCompleted(func(a0 uint32, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return dnsBrowseCompleted(a0, a1, (*win.DNSRecord)(a2))
+		})
+		dnsResolveCallback = ffi.DnsResolveCompleted(func(a0 uint32, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return dnsResolveCompleted(a0, a1, (*dnsServiceInstance)(a2))
+		})
+		dnsRegisterCallback = ffi.DnsRegisterCompleted(func(a0 uint32, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return dnsRegisterCompleted(a0, a1, (*dnsServiceInstance)(a2))
+		})
 	})
 }
 
@@ -55,8 +50,8 @@ var (
 func dnsAvailable() bool {
 	dnsAvailableOnce.Do(func() {
 		dnsAvailableVal = func() bool {
-			for _, proc := range []*win.LazyProc{dnsServiceConstruct, dnsServiceFree, dnsServiceRegister,
-				dnsServiceDeregister, dnsServiceBrowse, dnsBrowseCancel, dnsServiceResolve, dnsResolveCancel} {
+			for _, proc := range []*win.LazyProc{ffi.ProcDnsServiceConstructInstance, ffi.ProcDnsServiceFreeInstance, ffi.ProcDnsServiceRegister,
+				ffi.ProcDnsServiceDeRegister, ffi.ProcDnsServiceBrowse, ffi.ProcDnsServiceBrowseCancel, ffi.ProcDnsServiceResolve, ffi.ProcDnsServiceResolveCancel} {
 				if proc.Find() != nil {
 					return false
 				}
@@ -102,13 +97,13 @@ var (
 )
 
 type dnsQuery struct {
-	request    dnsQueryRequest
-	cancel     uintptr // DNS_SERVICE_CANCEL
-	pin        runtime.Pinner
-	ended      atomic.Bool
-	cancelProc *win.LazyProc
-	browse     func(syscall.Errno, []dnsPTR)
-	resolve    func(driver.LocalService)
+	request  dnsQueryRequest
+	cancel   uintptr // DNS_SERVICE_CANCEL
+	pin      runtime.Pinner
+	ended    atomic.Bool
+	cancelFn func(cancel unsafe.Pointer) uintptr
+	browse   func(syscall.Errno, []dnsPTR)
+	resolve  func(driver.LocalService)
 }
 
 type dnsPTR struct {
@@ -116,16 +111,16 @@ type dnsPTR struct {
 	removed bool
 }
 
-func (q *dnsQuery) start(name string, proc *win.LazyProc, callback uintptr) error {
+func (q *dnsQuery) start(name, what string, proc func(request, cancel unsafe.Pointer) uintptr, callback uintptr) error {
 	q.request = dnsQueryRequest{version: dnsRequestVersion, name: wide(name), callback: callback, token: nextDNSToken.Add(1)}
 	// Keep DNSAPI's arguments pinned through completion or cancellation.
 	q.pin.Pin(&q.request)
 	q.pin.Pin(q.request.name)
 	dnsQueries.Store(q.request.token, q)
-	status, _, _ := proc.Call(uintptr(unsafe.Pointer(&q.request)), uintptr(unsafe.Pointer(&q.cancel)))
+	status := proc(unsafe.Pointer(&q.request), unsafe.Pointer(&q.cancel))
 	if status != uintptr(win.DNS_REQUEST_PENDING) {
 		q.finish()
-		return dnsDiscoveryError(proc.Name, syscall.Errno(status))
+		return dnsDiscoveryError(what, syscall.Errno(status))
 	}
 	return nil
 }
@@ -141,7 +136,7 @@ func (q *dnsQuery) stop() {
 	if q == nil || q.ended.Load() {
 		return
 	}
-	status, _, _ := q.cancelProc.Call(uintptr(unsafe.Pointer(&q.cancel)))
+	status := q.cancelFn(unsafe.Pointer(&q.cancel))
 	switch syscall.Errno(status) {
 	case 0, win.ERROR_CANCELLED, win.ERROR_INVALID_PARAMETER:
 		q.finish()
@@ -216,7 +211,7 @@ func dnsRegisterCompleted(status uint32, token uintptr, instance *dnsServiceInst
 
 func freeDNSInstance(instance *dnsServiceInstance) {
 	if instance != nil {
-		dnsServiceFree.Call(uintptr(unsafe.Pointer(instance)))
+		ffi.DnsServiceFreeInstance(unsafe.Pointer(instance))
 	}
 }
 
@@ -235,9 +230,7 @@ func newDNSInstance(s driver.LocalService) (*dnsServiceInstance, error) {
 	}
 	name := wide(s.Name + "." + s.Type + ".local")
 	hostname := wide(host + ".local")
-	p, _, err := dnsServiceConstruct.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(hostname)), 0, 0,
-		uintptr(s.Port), 0, 0, uintptr(len(keys)), uintptr(unsafe.Pointer(unsafe.SliceData(keys))),
-		uintptr(unsafe.Pointer(unsafe.SliceData(values))))
+	p, err := lastError(ffi.DnsServiceConstructInstance(name, hostname, 0, 0, uintptr(s.Port), 0, 0, uintptr(len(keys)), unsafe.SliceData(keys), unsafe.SliceData(values)))
 	if p == 0 {
 		return nil, fmt.Errorf("nsgo: construct Windows DNS-SD instance: %w", err)
 	}
@@ -265,16 +258,16 @@ func runDNSRegistration(service driver.LocalService, stopped <-chan struct{}) er
 	var pin runtime.Pinner
 	pin.Pin(&request)
 	defer pin.Unpin()
-	status, _, _ := dnsServiceRegister.Call(uintptr(unsafe.Pointer(&request)), 0)
+	status := ffi.DnsServiceRegister(unsafe.Pointer(&request), 0)
 	if status != uintptr(win.DNS_REQUEST_PENDING) {
-		return dnsDiscoveryError(dnsServiceRegister.Name, syscall.Errno(status))
+		return dnsDiscoveryError(ffi.ProcDnsServiceRegister.Name, syscall.Errno(status))
 	}
 	result := <-results
 	if result.instance != nil && result.instance != instance {
 		defer freeDNSInstance(result.instance)
 	}
 	if result.status != 0 {
-		return dnsDiscoveryError(dnsServiceRegister.Name, result.status)
+		return dnsDiscoveryError(ffi.ProcDnsServiceRegister.Name, result.status)
 	}
 	// A stop may arrive while registration is pending. Use the instance that
 	// Windows registered, including any name change due to a collision.
@@ -282,7 +275,7 @@ func runDNSRegistration(service driver.LocalService, stopped <-chan struct{}) er
 	if result.instance != nil {
 		request.instance = result.instance
 	}
-	status, _, _ = dnsServiceDeregister.Call(uintptr(unsafe.Pointer(&request)), 0)
+	status = ffi.DnsServiceDeRegister(unsafe.Pointer(&request), 0)
 	if status == uintptr(win.DNS_REQUEST_PENDING) {
 		result := <-results
 		if result.instance != instance && result.instance != request.instance {
@@ -347,14 +340,14 @@ func (w *window) handleDiscovery(item *driver.MountItem) {
 		return
 	}
 	op.instances = map[string]*dnsDiscoveredService{}
-	op.browser = &dnsQuery{cancelProc: dnsBrowseCancel, browse: func(status syscall.Errno, results []dnsPTR) {
+	op.browser = &dnsQuery{cancelFn: ffi.DnsServiceBrowseCancel, browse: func(status syscall.Errno, results []dnsPTR) {
 		if (status == 0 && len(results) == 0) || status == win.DNS_INFO_NO_RECORDS {
 			return
 		}
 		w.post(func() { op.browseResults(status, results) })
 	}}
 	initDNSCallbacks()
-	if err := op.browser.start(req.Service.Type+".local", dnsServiceBrowse, dnsBrowseCallback); err != nil {
+	if err := op.browser.start(req.Service.Type+".local", "DnsServiceBrowse", ffi.DnsServiceBrowse, dnsBrowseCallback); err != nil {
 		op.fail(err)
 	}
 }
@@ -397,7 +390,7 @@ func (op *dnsDiscoveryOperation) browseResults(status syscall.Errno, results []d
 		return
 	}
 	if status != 0 {
-		op.fail(dnsDiscoveryError(dnsServiceBrowse.Name, status))
+		op.fail(dnsDiscoveryError(ffi.ProcDnsServiceBrowse.Name, status))
 		return
 	}
 	suffix := "." + op.typeName + ".local"
@@ -427,7 +420,7 @@ func (op *dnsDiscoveryOperation) browseResults(status syscall.Errno, results []d
 func (op *dnsDiscoveryOperation) resolve(key, fullName, name string) {
 	entry := &dnsDiscoveredService{}
 	op.instances[key] = entry
-	entry.lookup = &dnsQuery{cancelProc: dnsResolveCancel, resolve: func(service driver.LocalService) {
+	entry.lookup = &dnsQuery{cancelFn: ffi.DnsServiceResolveCancel, resolve: func(service driver.LocalService) {
 		op.window.post(func() {
 			if !op.active() || op.instances[key] != entry {
 				return
@@ -443,7 +436,7 @@ func (op *dnsDiscoveryOperation) resolve(key, fullName, name string) {
 		})
 	}}
 	initDNSCallbacks()
-	if err := entry.lookup.start(fullName, dnsServiceResolve, dnsResolveCallback); err != nil {
+	if err := entry.lookup.start(fullName, "DnsServiceResolve", ffi.DnsServiceResolve, dnsResolveCallback); err != nil {
 		delete(op.instances, key)
 	}
 }

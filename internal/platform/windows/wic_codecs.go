@@ -6,6 +6,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var wicBitmapCodecInfo = parseGUID("e87a44c4-b76e-4c47-8b09-298eb12a2714")
@@ -36,15 +38,14 @@ func wicHasDecoder(factory *comObject, mime string) (bool, error) {
 		return false, err
 	}
 	var decoders *comObject
-	if hr := factory.call(wicCreateComponentEnumerator, wicDecoderComponent, wicEnumerateDefault,
-		uintptr(unsafe.Pointer(&decoders))); failed(hr) || decoders == nil {
+	if hr := ffi.WICCreateComponentEnumerator(factory.ptr(), wicDecoderComponent, wicEnumerateDefault, unsafe.Pointer(&decoders)); failed(hr) || decoders == nil {
 		return false, hresultError("windows: enumerate image decoders", hr)
 	}
 	defer decoders.release()
 	var probeError error
 	for {
 		var decoder *comObject
-		hr := decoders.call(enumUnknownNext, 1, uintptr(unsafe.Pointer(&decoder)), 0)
+		hr := ffi.EnumUnknownNext(decoders.ptr(), 1, unsafe.Pointer(&decoder), 0)
 		switch uint32(hr) {
 		case wicEnumerationEnd:
 			return false, probeError
@@ -56,14 +57,14 @@ func wicHasDecoder(factory *comObject, mime string) (bool, error) {
 			continue
 		}
 		var info *comObject
-		hr = decoder.call(comQueryInterface, uintptr(unsafe.Pointer(&wicBitmapCodecInfo)), uintptr(unsafe.Pointer(&info)))
+		hr = ffi.ComQueryInterface(decoder.ptr(), unsafe.Pointer(&wicBitmapCodecInfo), unsafe.Pointer(&info))
 		decoder.release()
 		if failed(hr) || info == nil {
 			probeError = hresultError("windows: read image codec info", hr)
 			continue
 		}
 		var matches int32
-		hr = info.call(wicCodecMatchesMimeType, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&matches)))
+		hr = ffi.WICCodecMatchesMimeType(info.ptr(), name, &matches)
 		info.release()
 		if failed(hr) {
 			probeError = hresultError("windows: match image codec MIME type", hr)

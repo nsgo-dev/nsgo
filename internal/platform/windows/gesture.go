@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Gestures. A drag with the mouse (or a finger, which Windows turns into
@@ -17,14 +18,6 @@ import (
 // rotations come from a touch screen's WM_GESTURE, and pinches also from
 // a precision touchpad, which sends them as wheel turns with Control
 // held.
-
-var (
-	setCapture             = user32.NewProc("SetCapture")
-	releaseCapture         = user32.NewProc("ReleaseCapture")
-	setGestureConfig       = user32.NewProc("SetGestureConfig")
-	getGestureInfo         = user32.NewProc("GetGestureInfo")
-	closeGestureInfoHandle = user32.NewProc("CloseGestureInfoHandle")
-)
 
 const (
 	wmMouseMove      = 0x0200
@@ -86,7 +79,7 @@ func (w *window) screenPoint(p driver.Point) driver.Point {
 	if w.hwnd == 0 {
 		return p
 	}
-	if pos, _, _ := getMessagePos.Call(); pos != 0 {
+	if pos := ffi.GetMessagePos(); pos != 0 {
 		x := int32(int16(uint16(pos)))
 		y := int32(int16(uint16(pos >> 16)))
 		if dp, ok := desktopPointForPixel(x, y); ok {
@@ -94,7 +87,7 @@ func (w *window) screenPoint(p driver.Point) driver.Point {
 		}
 	}
 	pt := point{X: w.px(p.X), Y: w.px(p.Y)}
-	if ok, _, _ := clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&pt))); ok == 0 {
+	if ok := ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&pt)); ok == 0 {
 		return p
 	}
 	if dp, ok := desktopPointForPixel(pt.X, pt.Y); ok {
@@ -123,8 +116,7 @@ func (w *window) configureGestures() {
 		{ID: gidRotate, Want: 1},
 		{ID: gidPan, Block: 1},
 	}
-	setGestureConfig.Call(w.hwnd, 0, uintptr(len(configs)), uintptr(unsafe.Pointer(&configs[0])),
-		unsafe.Sizeof(configs[0]))
+	ffi.SetGestureConfig(w.hwnd, 0, uintptr(len(configs)), unsafe.Pointer(&configs[0]), unsafe.Sizeof(configs[0]))
 }
 
 // gestureView returns the innermost view at p (client points) that
@@ -149,7 +141,7 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 		return
 	}
 	w.pan = &pan{v: v, start: p, pointer: pointer, lastTime: time.Now(), activation: v.viewProps().PanActivation}
-	setCapture.Call(w.hwnd)
+	ffi.SetCapture(w.hwnd)
 }
 
 // endPan stops following the drag; the window lets the mouse go.
@@ -158,7 +150,7 @@ func (w *window) endPan() {
 		return
 	}
 	w.pan = nil
-	releaseCapture.Call()
+	ffi.ReleaseCapture()
 }
 
 // panMove follows the drag to p: it decides whether the pan activates,
@@ -268,7 +260,7 @@ func (w *window) reportGesture(g *twoFinger, phase driver.GesturePhase, value fl
 func (w *window) gesture(lParam uintptr) bool {
 	gi := gestureInfo{}
 	gi.Size = uint32(unsafe.Sizeof(gi))
-	if r, _, _ := getGestureInfo.Call(lParam, uintptr(unsafe.Pointer(&gi))); r == 0 {
+	if r := ffi.GetGestureInfo(lParam, unsafe.Pointer(&gi)); r == 0 {
 		return false
 	}
 	var kind driver.EventKind
@@ -285,7 +277,7 @@ func (w *window) gesture(lParam uintptr) bool {
 		slot = &w.rotation
 	}
 	at := point{int32(gi.Location[0]), int32(gi.Location[1])}
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	if g := *slot; g != nil {
 		g.at = w.point(at.X, at.Y)
 	}
@@ -312,7 +304,7 @@ func (w *window) gesture(lParam uintptr) bool {
 			w.reportGesture(g, driver.GestureChanged, value)
 		}
 	}
-	closeGestureInfoHandle.Call(lParam)
+	ffi.CloseGestureInfoHandle(lParam)
 	return true
 }
 
@@ -344,13 +336,13 @@ func (w *window) wheelPinch(p driver.Point, delta int16) bool {
 	g.at = p
 	// A notch of a mouse wheel scales by about a fifth.
 	w.reportGesture(g, driver.GestureChanged, g.value*float32(math.Pow(2, float64(delta)/120/4)))
-	setTimer.Call(w.hwnd, pinchTimer, pinchIdleMillis, 0)
+	ffi.SetTimer(w.hwnd, pinchTimer, pinchIdleMillis, 0)
 	return true
 }
 
 // wheelPinchEnded ends the touchpad pinch once its turns stopped.
 func (w *window) wheelPinchEnded() {
-	killTimer.Call(w.hwnd, pinchTimer)
+	ffi.KillTimer(w.hwnd, pinchTimer)
 	if g := w.wheelPinching; g != nil {
 		w.wheelPinching = nil
 		if !g.v.deleted {

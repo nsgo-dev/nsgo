@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -39,20 +40,6 @@ func enableHTTP() {
 		}
 	})
 }
-
-var (
-	winhttp                = syscall.NewLazyDLL("winhttp.dll")
-	winHTTPOpen            = winhttp.NewProc("WinHttpOpen")
-	winHTTPSetTimeouts     = winhttp.NewProc("WinHttpSetTimeouts")
-	winHTTPSetOption       = winhttp.NewProc("WinHttpSetOption")
-	winHTTPConnect         = winhttp.NewProc("WinHttpConnect")
-	winHTTPOpenRequest     = winhttp.NewProc("WinHttpOpenRequest")
-	winHTTPSendRequest     = winhttp.NewProc("WinHttpSendRequest")
-	winHTTPReceiveResponse = winhttp.NewProc("WinHttpReceiveResponse")
-	winHTTPQueryHeaders    = winhttp.NewProc("WinHttpQueryHeaders")
-	winHTTPReadData        = winhttp.NewProc("WinHttpReadData")
-	winHTTPCloseHandle     = winhttp.NewProc("WinHttpCloseHandle")
-)
 
 const (
 	winHTTPAutomaticProxy      = 4          // WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
@@ -78,7 +65,7 @@ var winHTTPSession struct {
 // the system's proxies, timeouts, gzip and HTTP/2 where Windows has them.
 func session() (uintptr, error) {
 	winHTTPSession.Do(func() {
-		h, _, err := winHTTPOpen.Call(uintptr(unsafe.Pointer(wide("NSGo"))), winHTTPAutomaticProxy, 0, 0, 0)
+		h, err := lastError(ffi.WinHttpOpen(wide("NSGo"), winHTTPAutomaticProxy, 0, 0, 0))
 		if h == 0 {
 			winHTTPSession.err = fmt.Errorf("windows: WinHttpOpen: %w", err)
 			return
@@ -86,11 +73,11 @@ func session() (uintptr, error) {
 		const resolveTimeoutMS = 15_000
 		connectMS := uintptr(imageload.HTTPConnectTimeout.Milliseconds())
 		readMS := uintptr(imageload.HTTPReadTimeout.Milliseconds())
-		winHTTPSetTimeouts.Call(h, resolveTimeoutMS, connectMS, readMS, readMS)
+		ffi.WinHttpSetTimeouts(h, resolveTimeoutMS, connectMS, readMS, readMS)
 		all := uint32(3) // WINHTTP_DECOMPRESSION_FLAG_ALL
-		winHTTPSetOption.Call(h, winHTTPOptDecompression, uintptr(unsafe.Pointer(&all)), 4)
+		ffi.WinHttpSetOption(h, winHTTPOptDecompression, &all, 4)
 		http2 := uint32(1) // WINHTTP_PROTOCOL_FLAG_HTTP2
-		winHTTPSetOption.Call(h, winHTTPOptProtocols, uintptr(unsafe.Pointer(&http2)), 4)
+		ffi.WinHttpSetOption(h, winHTTPOptProtocols, &http2, 4)
 		winHTTPSession.h = h
 	})
 	return winHTTPSession.h, winHTTPSession.err
@@ -176,26 +163,25 @@ func httpRequest(ctx context.Context, rawURL string, header imageload.Header, no
 		return nil, err
 	}
 	port, _ := strconv.Atoi(u.Port()) // 0: the scheme's
-	conn, _, err := winHTTPConnect.Call(s, uintptr(unsafe.Pointer(wide(u.Hostname()))), uintptr(port), 0)
+	conn, err := lastError(ffi.WinHttpConnect(s, wide(u.Hostname()), uintptr(port), 0))
 	if conn == 0 {
 		return nil, fmt.Errorf("windows: WinHttpConnect: %w", err)
 	}
-	defer winHTTPCloseHandle.Call(conn)
+	defer ffi.WinHttpCloseHandle(conn)
 	var flags uintptr
 	if u.Scheme == "https" {
 		flags = winHTTPFlagSecure
 	}
-	req, _, err := winHTTPOpenRequest.Call(conn, uintptr(unsafe.Pointer(wide("GET"))),
-		uintptr(unsafe.Pointer(wide(u.RequestURI()))), 0, 0, 0, flags)
+	req, err := lastError(ffi.WinHttpOpenRequest(conn, wide("GET"), wide(u.RequestURI()), 0, 0, 0, flags))
 	if req == 0 {
 		return nil, fmt.Errorf("windows: WinHttpOpenRequest: %w", err)
 	}
 	if noRedirect {
 		never := uint32(winHTTPRedirectPolicyNever)
-		winHTTPSetOption.Call(req, winHTTPOptRedirectPolicy, uintptr(unsafe.Pointer(&never)), 4)
+		ffi.WinHttpSetOption(req, winHTTPOptRedirectPolicy, &never, 4)
 	}
 	var closeOnce sync.Once
-	closeReq := func() { closeOnce.Do(func() { winHTTPCloseHandle.Call(req) }) }
+	closeReq := func() { closeOnce.Do(func() { ffi.WinHttpCloseHandle(req) }) }
 	defer closeReq()
 	defer context.AfterFunc(reqCtx, closeReq)()
 	resp, err := receive(req, header, noRedirect, read)
@@ -216,15 +202,14 @@ func receive(req uintptr, header imageload.Header, noRedirect bool, read func(re
 	if lines.Len() > 0 {
 		headers, headersLen = uintptr(unsafe.Pointer(wide(lines.String()))), winHTTPAllHeaders
 	}
-	if r, _, err := winHTTPSendRequest.Call(req, headers, headersLen, 0, 0, 0, 0); r == 0 {
+	if r, err := lastError(ffi.WinHttpSendRequest(req, headers, headersLen, 0, 0, 0, 0)); r == 0 {
 		return nil, fmt.Errorf("windows: WinHttpSendRequest: %w", err)
 	}
-	if r, _, err := winHTTPReceiveResponse.Call(req, 0); r == 0 {
+	if r, err := lastError(ffi.WinHttpReceiveResponse(req, 0)); r == 0 {
 		return nil, fmt.Errorf("windows: WinHttpReceiveResponse: %w", err)
 	}
 	var status, size uint32 = 0, 4
-	if r, _, err := winHTTPQueryHeaders.Call(req, winHTTPStatusCode|winHTTPQueryFlagNumber, 0,
-		uintptr(unsafe.Pointer(&status)), uintptr(unsafe.Pointer(&size)), 0); r == 0 {
+	if r, err := lastError(ffi.WinHttpQueryHeaders(req, winHTTPStatusCode|winHTTPQueryFlagNumber, 0, unsafe.Pointer(&status), &size, 0)); r == 0 {
 		return nil, fmt.Errorf("windows: WinHttpQueryHeaders: %w", err)
 	}
 	resp := &imageload.Response{Status: int(status), Header: imageload.Header{}}
@@ -252,13 +237,12 @@ func receive(req uintptr, header imageload.Header, noRedirect bool, read func(re
 // a line each.
 func rawHeaders(req uintptr) (string, error) {
 	var size uint32
-	r, _, err := winHTTPQueryHeaders.Call(req, winHTTPRawHeaders, 0, 0, uintptr(unsafe.Pointer(&size)), 0)
+	r, err := lastError(ffi.WinHttpQueryHeaders(req, winHTTPRawHeaders, 0, nil, &size, 0))
 	if r == 0 && !errors.Is(err, errInsufficientBuffer) {
 		return "", fmt.Errorf("windows: WinHttpQueryHeaders: %w", err)
 	}
 	buf := make([]uint16, size/2+1)
-	if r, _, err := winHTTPQueryHeaders.Call(req, winHTTPRawHeaders, 0,
-		uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0); r == 0 {
+	if r, err := lastError(ffi.WinHttpQueryHeaders(req, winHTTPRawHeaders, 0, unsafe.Pointer(&buf[0]), &size, 0)); r == 0 {
 		return "", fmt.Errorf("windows: WinHttpQueryHeaders: %w", err)
 	}
 	return syscall.UTF16ToString(buf[:size/2]), nil
@@ -272,8 +256,7 @@ func (h httpBody) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	var n uint32
-	if r, _, err := winHTTPReadData.Call(uintptr(h), uintptr(unsafe.Pointer(&p[0])), uintptr(min(len(p), 1<<30)),
-		uintptr(unsafe.Pointer(&n))); r == 0 {
+	if r, err := lastError(ffi.WinHttpReadData(uintptr(h), &p[0], uintptr(min(len(p), 1<<30)), &n)); r == 0 {
 		return 0, fmt.Errorf("windows: WinHttpReadData: %w", err)
 	}
 	if n == 0 {

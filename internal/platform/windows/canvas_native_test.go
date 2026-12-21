@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestCanvasSamples plays the shared samples into a Direct2D bitmap at
@@ -266,34 +267,34 @@ func drawImage(t *testing.T, g *gfx, width, height int, draw func(p *painter), w
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * canvastest.Scale,
 		dpiY: 96 * canvastest.Scale, options: d2dBitmapTarget}
 	var target, readable *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 		t.Fatal("no target bitmap")
 	}
 	defer target.release()
 	props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 		t.Fatal("no readable bitmap")
 	}
 	defer readable.release()
-	g.dc.call(dcSetTarget, target.ptr())
-	g.dc.callF(rtSetDpi, 0b11, f32(96*canvastest.Scale), f32(96*canvastest.Scale))
-	g.dc.call(rtBeginDraw)
+	ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+	ffi.RTSetDpi(g.dc.ptr(), 96*canvastest.Scale, 96*canvastest.Scale)
+	ffi.RTBeginDraw(g.dc.ptr())
 	white := colorF{1, 1, 1, 1}
-	g.dc.call(rtClear, uintptr(unsafe.Pointer(&white)))
+	ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&white))
 	p := newPainter(w, g)
 	p.setTransform(identity)
 	draw(p)
 	p.release()
-	if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+	if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 		t.Fatal(hresultError("EndDraw", hr))
 	}
-	g.dc.call(dcSetTarget, 0)
-	readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+	ffi.DCSetTarget(g.dc.ptr(), 0)
+	ffi.BitmapCopyFromBitmap(readable.ptr(), 0, target.ptr(), nil)
 	var mapped struct {
 		pitch uint32
 		bits  *byte
 	}
-	if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+	if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 		t.Fatal("cannot map the pixels")
 	}
 	img := image.NewRGBA(image.Rect(0, 0, int(pw), int(ph)))
@@ -309,7 +310,7 @@ func drawImage(t *testing.T, g *gfx, width, height int, draw func(p *painter), w
 			img.Pix[y*img.Stride+x*4+3] = 255
 		}
 	}
-	readable.call(bitmapUnmap)
+	ffi.BitmapUnmap(readable.ptr())
 	return img
 }
 

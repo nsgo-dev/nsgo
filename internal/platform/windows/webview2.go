@@ -21,25 +21,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/logging"
-)
-
-var (
-	ole32             = syscall.NewLazyDLL("ole32.dll")
-	coInitializeEx    = ole32.NewProc("CoInitializeEx")
-	coUninitialize    = ole32.NewProc("CoUninitialize")
-	coTaskMemFree     = ole32.NewProc("CoTaskMemFree")
-	shlwapi           = syscall.NewLazyDLL("shlwapi.dll")
-	shCreateMemStream = shlwapi.NewProc("SHCreateMemStream")
-
-	setCursor             = user32.NewProc("SetCursor")
-	isChild               = user32.NewProc("IsChild")
-	getDoubleClickTime    = user32.NewProc("GetDoubleClickTime")
-	getSystemMetrics      = user32.NewProc("GetSystemMetrics")
-	getPointerType        = user32.NewProc("GetPointerType")
-	getPointerInfo        = user32.NewProc("GetPointerInfo")
-	getPointerTouchInfo   = user32.NewProc("GetPointerTouchInfo")
-	getPointerPenInfo     = user32.NewProc("GetPointerPenInfo")
-	getPointerDeviceRects = user32.NewProc("GetPointerDeviceRects")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -94,14 +76,6 @@ const (
 	comAddRef         = 1
 	comRelease        = 2
 
-	// ICoreWebView2Environment, then ICoreWebView2Environment2, 3 and 10
-	envCreateWebResourceResponse   = 4
-	env2CreateWebResourceRequest   = 8
-	envCreateCompositionController = 9
-	envCreatePointerInfo           = 10
-	env10CreateControllerOptions   = 20
-	env10CreateCompositionWithOpts = 22
-
 	// ICoreWebView2CompositionController
 	compPutRootVisualTarget = 4
 	compSendMouseInput      = 5
@@ -124,9 +98,6 @@ const (
 	controllerPutDefaultBackgroundColor          = 27
 	controllerPutRasterizationScale              = 29
 	controllerPutShouldDetectMonitorScaleChanges = 31
-
-	// ICoreWebView2ControllerOptions.
-	controllerOptionsPutIsInPrivateModeEnabled = 6
 
 	// ICoreWebView2
 	webGetSettings                   = 3
@@ -157,11 +128,6 @@ const (
 	// ICoreWebView2_2, then ICoreWebView2_4 (after ICoreWebView2_3).
 	web2NavigateWithWebResourceRequest = 63
 	webAddDownloadStarting             = 75
-	// ICoreWebView2_8, after ICoreWebView2_7's methods.
-	web8GetIsMuted = 83
-	web8PutIsMuted = 84
-	// ICoreWebView2_22, after ICoreWebView2_21's methods.
-	web22AddWebResourceRequestedFilterWithRequestSourceKinds = 123
 
 	// ICoreWebView2DownloadStartingEventArgs.
 	downloadArgsGetOperation  = 3
@@ -207,24 +173,10 @@ const (
 	processFailedGetExitCode    = 5
 	processFailedGetDescription = 6
 
-	// ICoreWebView2PermissionRequestedEventArgs, then 3 (after 2)
-	permissionGetKind           = 4
-	permissionPutState          = 7
-	permissionPutSavesInProfile = 12
-
 	// ICoreWebView2WebMessageReceivedEventArgs
 	messageGetSource    = 3
 	messageGetJSON      = 4
 	messageTryGetString = 5
-
-	// ICoreWebView2MoveFocusRequestedEventArgs
-	moveFocusPutHandled = 5
-
-	// ICoreWebView2AcceleratorKeyPressedEventArgs
-	acceleratorArgsGetKeyEventKind = 3
-	acceleratorArgsGetVirtualKey   = 4
-	acceleratorArgsGetLParam       = 5
-	acceleratorArgsPutHandled      = 8
 
 	// COREWEBVIEW2_KEY_EVENT_KIND
 	keyEventKindKeyDown       = 0
@@ -336,7 +288,7 @@ const (
 // getString calls a getter returning a string the caller frees.
 func (o *comObject) getString(method int) string {
 	var p *uint16
-	if failed(o.call(method, uintptr(unsafe.Pointer(&p)))) {
+	if failed(ffi.SlotOut(o.method(method), o.ptr(), unsafe.Pointer(&p))) {
 		return ""
 	}
 	return takeString(p)
@@ -344,7 +296,7 @@ func (o *comObject) getString(method int) string {
 
 func (o *comObject) getBool(method int) bool {
 	var b int32
-	o.call(method, uintptr(unsafe.Pointer(&b)))
+	ffi.SlotOut(o.method(method), o.ptr(), unsafe.Pointer(&b))
 	return b != 0
 }
 
@@ -354,7 +306,7 @@ func takeString(p *uint16) string {
 		return ""
 	}
 	s := wideString(p)
-	coTaskMemFree.Call(uintptr(unsafe.Pointer(p)))
+	ffi.CoTaskMemFree(unsafe.Pointer(p))
 	return s
 }
 
@@ -387,16 +339,22 @@ type comHandler struct {
 
 var (
 	handlerVtbl = [4]uintptr{
-		syscall.NewCallback(handlerQueryInterface),
-		syscall.NewCallback(handlerAddRef),
-		syscall.NewCallback(handlerRelease),
-		syscall.NewCallback(handlerInvoke),
+		ffi.HandlerQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return handlerQueryInterface((*comHandler)(a0), (*guid)(a1), a2)
+		}),
+		ffi.HandlerAddRef(func(a0 unsafe.Pointer) uintptr { return handlerAddRef((*comHandler)(a0)) }),
+		ffi.HandlerRelease(func(a0 unsafe.Pointer) uintptr { return handlerRelease((*comHandler)(a0)) }),
+		ffi.HandlerInvoke(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return handlerInvoke((*comHandler)(a0), a1, a2)
+		}),
 	}
 	// notifyVtbl is a callback object's whose method takes three words,
 	// such as IMFMediaEngineNotify's EventNotify.
 	notifyVtbl = [4]uintptr{
 		handlerVtbl[0], handlerVtbl[1], handlerVtbl[2],
-		syscall.NewCallback(handlerNotify),
+		ffi.HandlerNotify(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+			return handlerNotify((*comHandler)(a0), a1, a2, a3)
+		}),
 	}
 	handlersMu sync.Mutex
 	handlers   = map[*comHandler]struct{}{}
@@ -472,7 +430,7 @@ type eventToken struct{ value int64 }
 // reference: WebView2 keeps its own until the web view closes.
 func (o *comObject) subscribe(method int, h *comHandler) {
 	var token eventToken
-	o.call(method, h.ptr(), uintptr(unsafe.Pointer(&token)))
+	ffi.SlotWordOut(o.method(method), o.ptr(), h.ptr(), unsafe.Pointer(&token))
 	h.release()
 }
 
@@ -574,11 +532,9 @@ type webEnvironmentKey struct {
 	folder string
 }
 
-var getCurrentThreadID = kernel32.NewProc("GetCurrentThreadId")
-
 // withWebEnvironment calls fn on the calling UI thread once its environment of profile folder is made, or cannot be; w posts the failure to start. schemes are the app schemes the web view serves and args are optional AdditionalBrowserArguments.
 func withWebEnvironment(w *window, folder string, schemes []string, args string, fn func(*comObject, error)) {
-	thread, _, _ := getCurrentThreadID.Call()
+	thread := ffi.GetCurrentThreadId()
 	key := webEnvironmentKey{thread, folder}
 	webEnvironmentsMu.Lock()
 	e := webEnvironments[key]
@@ -607,7 +563,7 @@ func withWebEnvironment(w *window, folder string, schemes []string, args string,
 
 // hasWebEnvironment reports whether the calling UI thread has a cached environment for folder.
 func hasWebEnvironment(folder string) bool {
-	thread, _, _ := getCurrentThreadID.Call()
+	thread := ffi.GetCurrentThreadId()
 	webEnvironmentsMu.Lock()
 	_, ok := webEnvironments[webEnvironmentKey{thread, folder}]
 	webEnvironmentsMu.Unlock()
@@ -616,7 +572,7 @@ func hasWebEnvironment(folder string) bool {
 
 // forgetWebEnvironment evicts the calling UI thread's cached environment for folder when it is env, whose browser process exited, so the next web view of folder starts a new one; a web view that got there first may have started it already.
 func forgetWebEnvironment(folder string, env *comObject) {
-	thread, _, _ := getCurrentThreadID.Call()
+	thread := ffi.GetCurrentThreadId()
 	key := webEnvironmentKey{thread, folder}
 	webEnvironmentsMu.Lock()
 	e := webEnvironments[key]
@@ -634,7 +590,7 @@ func forgetWebEnvironment(folder string, env *comObject) {
 
 // releaseWebEnvironment evicts and releases the calling UI thread's cached environment for folder.
 func releaseWebEnvironment(folder string) {
-	thread, _, _ := getCurrentThreadID.Call()
+	thread := ffi.GetCurrentThreadId()
 	key := webEnvironmentKey{thread, folder}
 	webEnvironmentsMu.Lock()
 	e := webEnvironments[key]
@@ -649,7 +605,7 @@ func releaseWebEnvironment(folder string) {
 
 // startWebEnvironments starts the calling UI thread's environments that wait to, once a batch made their web views.
 func startWebEnvironments() {
-	thread, _, _ := getCurrentThreadID.Call()
+	thread := ffi.GetCurrentThreadId()
 	var start []*webEnvironment
 	webEnvironmentsMu.Lock()
 	for key, e := range webEnvironments {
@@ -700,7 +656,7 @@ func (e *webEnvironment) finish(env *comObject, err error) {
 // needs.
 func initCOM() error {
 	const coinitApartmentThreaded = 2
-	if hr, _, _ := coInitializeEx.Call(0, coinitApartmentThreaded); hr == rpcEChangedMode {
+	if hr := ffi.CoInitializeEx(0, coinitApartmentThreaded); hr == rpcEChangedMode {
 		return errors.New("WebView2 needs a single-threaded COM apartment on the UI thread")
 	}
 	return nil
@@ -750,7 +706,9 @@ func startWebEnvironment(e *webEnvironment, folder string, schemes []string, arg
 		e.finish(env, nil)
 	})
 	const checkRunningInstance, installedRuntime = 1, 0
-	hr, _, _ := create.Call(checkRunningInstance, installedRuntime, uintptr(unsafe.Pointer(wide(folder))), optionsPtr, h.ptr())
+	folderW := wide(folder)
+	hr := ffi.Call(create.Addr(), checkRunningInstance, installedRuntime, uintptr(unsafe.Pointer(folderW)), optionsPtr, h.ptr())
+	runtime.KeepAlive(folderW)
 	if failed(hr) {
 		h.release()
 		if options != nil {

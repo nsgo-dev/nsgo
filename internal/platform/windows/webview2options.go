@@ -7,22 +7,21 @@ package windows
 import (
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
-var coTaskMemAlloc = ole32.NewProc("CoTaskMemAlloc")
-
 var (
-	iidEnvironmentOptions       = parseGUID("2fde08a8-1e9a-4766-8c05-95a9ceb9d1c5")
-	iidEnvironmentOptions4      = parseGUID("ac52d13f-0d38-475a-9dca-876580d6793e")
-	iidCustomSchemeRegistration = parseGUID("d60ac92c-37a6-4b26-a39e-95cfe59047bb")
-	webEnvironmentObjectsMu     sync.Mutex
-	webEnvironmentObjects       = map[unsafe.Pointer]struct{}{} // what COM holds, kept from the collector until released
-	webEnvironmentOptionsVtbl   [11]uintptr
-	webEnvironmentOptions4Vtbl  [5]uintptr
-	webSchemeRegistrationVtbl   [10]uintptr
-	webOptionsVtblsOnce         sync.Once
+	iidEnvironmentOptions                           = parseGUID("2fde08a8-1e9a-4766-8c05-95a9ceb9d1c5")
+	iidEnvironmentOptions4                          = parseGUID("ac52d13f-0d38-475a-9dca-876580d6793e")
+	iidCustomSchemeRegistration                     = parseGUID("d60ac92c-37a6-4b26-a39e-95cfe59047bb")
+	webEnvironmentObjectsMu                         sync.Mutex
+	webEnvironmentObjects                           = map[unsafe.Pointer]struct{}{} // what COM holds, kept from the collector until released
+	webEnvironmentOptionsAdditionalBrowserArguments [11]uintptr
+	webEnvironmentOptions4QueryInterface            [5]uintptr
+	webSchemeRegistrationQueryInterface             [10]uintptr
+	webOptionsVtblsOnce                             sync.Once
 )
 
 // webEnvironmentOptions is an ICoreWebView2EnvironmentOptions whose ICoreWebView2EnvironmentOptions4 is its second vtable.
@@ -44,9 +43,9 @@ type webSchemeRegistration struct {
 // newWebEnvironmentOptions returns options registering schemes and additional browser arguments, holding the caller's reference.
 func newWebEnvironmentOptions(schemes []string, args string) *webEnvironmentOptions {
 	webOptionsVtblsOnce.Do(makeWebEnvironmentOptionsVtbls)
-	o := &webEnvironmentOptions{vtbl: &webEnvironmentOptionsVtbl, vtbl4: &webEnvironmentOptions4Vtbl, args: args}
+	o := &webEnvironmentOptions{vtbl: &webEnvironmentOptionsAdditionalBrowserArguments, vtbl4: &webEnvironmentOptions4QueryInterface, args: args}
 	for _, name := range schemes {
-		r := &webSchemeRegistration{vtbl: &webSchemeRegistrationVtbl, name: name}
+		r := &webSchemeRegistration{vtbl: &webSchemeRegistrationQueryInterface, name: name}
 		r.refs.Store(1)
 		keepWebEnvironmentObject(unsafe.Pointer(r))
 		o.schemes = append(o.schemes, r)
@@ -83,7 +82,7 @@ const (
 
 // coAlloc returns n bytes the caller frees with CoTaskMemFree, nil when there is no memory.
 func coAlloc(n uintptr) unsafe.Pointer {
-	p, _, _ := coTaskMemAlloc.Call(n)
+	p := ffi.CoTaskMemAlloc(n)
 	// Memory COM allocated, which the collector does not move.
 	return *(*unsafe.Pointer)(unsafe.Pointer(&p))
 }
@@ -166,8 +165,8 @@ func webSchemeRelease(r *webSchemeRegistration) uintptr {
 
 func makeWebEnvironmentOptionsVtbls() {
 	// A setter takes one word after this; the options are read only.
-	notImpl := syscall.NewCallback(func(this, value uintptr) uintptr { return eNotImpl })
-	nullString := syscall.NewCallback(func(o *webEnvironmentOptions, out *uintptr) uintptr {
+	notImpl := ffi.NotImpl(func(this, value uintptr) uintptr { return eNotImpl })
+	nullString := ffi.NullString(func(_ unsafe.Pointer, out *uintptr) uintptr {
 		if out == nil {
 			return ePointer
 		}
@@ -175,11 +174,15 @@ func makeWebEnvironmentOptionsVtbls() {
 		return sOK
 	})
 	// ICoreWebView2EnvironmentOptions
-	webEnvironmentOptionsVtbl = [11]uintptr{
-		syscall.NewCallback(webOptionsQueryInterface),
-		syscall.NewCallback(webOptionsAddRef),
-		syscall.NewCallback(webOptionsRelease),
-		syscall.NewCallback(func(o *webEnvironmentOptions, out *uintptr) uintptr { // get_AdditionalBrowserArguments
+	webEnvironmentOptionsAdditionalBrowserArguments = [11]uintptr{
+		ffi.WebOptionsQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return webOptionsQueryInterface((*webEnvironmentOptions)(a0), (*guid)(a1), a2)
+		}),
+		ffi.WebOptionsAddRef(func(a0 unsafe.Pointer) uintptr { return webOptionsAddRef((*webEnvironmentOptions)(a0)) }),
+		ffi.WebOptionsRelease(func(a0 unsafe.Pointer) uintptr { return webOptionsRelease((*webEnvironmentOptions)(a0)) }),
+		ffi.WebEnvironmentOptionsAdditionalBrowserArguments(func(oArg unsafe.Pointer, out *uintptr) uintptr {
+			o := (*webEnvironmentOptions)(oArg)
+			// get_AdditionalBrowserArguments
 			if out == nil {
 				return ePointer
 			}
@@ -192,23 +195,25 @@ func makeWebEnvironmentOptionsVtbls() {
 		notImpl,    // put_AdditionalBrowserArguments
 		nullString, // get_Language
 		notImpl,    // put_Language
-		syscall.NewCallback(func(o *webEnvironmentOptions, out *uintptr) uintptr { // get_TargetCompatibleBrowserVersion
+		ffi.WebEnvironmentOptionsTargetCompatibleBrowserVersion(func(_ unsafe.Pointer, out *uintptr) uintptr { // get_TargetCompatibleBrowserVersion
 			return putString(out, webTargetCompatibleVersion)
 		}),
 		notImpl, // put_TargetCompatibleBrowserVersion
-		syscall.NewCallback(func(o *webEnvironmentOptions, out *int32) uintptr { // get_AllowSingleSignOnUsingOSPrimaryAccount
+		ffi.WebEnvironmentOptionsAllowSingleSignOn(func(_ unsafe.Pointer, out *int32) uintptr { // get_AllowSingleSignOnUsingOSPrimaryAccount
 			return putBool(out, false)
 		}),
 		notImpl, // put_AllowSingleSignOnUsingOSPrimaryAccount
 	}
 	// ICoreWebView2EnvironmentOptions4
-	webEnvironmentOptions4Vtbl = [5]uintptr{
-		syscall.NewCallback(func(this unsafe.Pointer, iid *guid, out *unsafe.Pointer) uintptr {
+	webEnvironmentOptions4QueryInterface = [5]uintptr{
+		ffi.WebEnvironmentOptions4QueryInterface(func(this unsafe.Pointer, iidArg unsafe.Pointer, out *unsafe.Pointer) uintptr {
+			iid := (*guid)(iidArg)
+
 			return webOptionsQueryInterface(optionsOf(this), iid, out)
 		}),
-		syscall.NewCallback(func(this unsafe.Pointer) uintptr { return webOptionsAddRef(optionsOf(this)) }),
-		syscall.NewCallback(func(this unsafe.Pointer) uintptr { return webOptionsRelease(optionsOf(this)) }),
-		syscall.NewCallback(func(this unsafe.Pointer, count *uint32, out *uintptr) uintptr { // GetCustomSchemeRegistrations
+		ffi.WebEnvironmentOptions4AddRef(func(this unsafe.Pointer) uintptr { return webOptionsAddRef(optionsOf(this)) }),
+		ffi.WebEnvironmentOptions4Release(func(this unsafe.Pointer) uintptr { return webOptionsRelease(optionsOf(this)) }),
+		ffi.WebEnvironmentOptions4GetCustomSchemeRegistrations(func(this unsafe.Pointer, count *uint32, out *uintptr) uintptr { // GetCustomSchemeRegistrations
 			if count == nil || out == nil {
 				return ePointer
 			}
@@ -229,11 +234,14 @@ func makeWebEnvironmentOptionsVtbls() {
 			*count, *out = uint32(len(o.schemes)), uintptr(p)
 			return sOK
 		}),
-		syscall.NewCallback(func(this unsafe.Pointer, count, registrations uintptr) uintptr { return eNotImpl }), // SetCustomSchemeRegistrations
+		ffi.WebEnvironmentOptions4SetCustomSchemeRegistrations(func(this unsafe.Pointer, count, registrations uintptr) uintptr { return eNotImpl }), // SetCustomSchemeRegistrations
 	}
 	// ICoreWebView2CustomSchemeRegistration
-	webSchemeRegistrationVtbl = [10]uintptr{
-		syscall.NewCallback(func(r *webSchemeRegistration, iid *guid, out *unsafe.Pointer) uintptr {
+	webSchemeRegistrationQueryInterface = [10]uintptr{
+		ffi.WebSchemeRegistrationQueryInterface(func(rArg unsafe.Pointer, iidArg unsafe.Pointer, out *unsafe.Pointer) uintptr {
+			r := (*webSchemeRegistration)(rArg)
+			iid := (*guid)(iidArg)
+
 			if out == nil {
 				return ePointer
 			}
@@ -245,20 +253,26 @@ func makeWebEnvironmentOptionsVtbls() {
 			r.refs.Add(1)
 			return sOK
 		}),
-		syscall.NewCallback(func(r *webSchemeRegistration) uintptr { return uintptr(r.refs.Add(1)) }),
-		syscall.NewCallback(webSchemeRelease),
-		syscall.NewCallback(func(r *webSchemeRegistration, out *uintptr) uintptr { return putString(out, r.name) }), // get_SchemeName
-		syscall.NewCallback(func(r *webSchemeRegistration, out *int32) uintptr { return putBool(out, true) }),       // get_TreatAsSecure
+		ffi.WebSchemeRegistrationAddRef(func(rArg unsafe.Pointer) uintptr {
+			r := (*webSchemeRegistration)(rArg)
+			return uintptr(r.refs.Add(1))
+		}),
+		ffi.WebSchemeRelease(func(a0 unsafe.Pointer) uintptr { return webSchemeRelease((*webSchemeRegistration)(a0)) }),
+		ffi.WebSchemeRegistrationRelease(func(rArg unsafe.Pointer, out *uintptr) uintptr {
+			r := (*webSchemeRegistration)(rArg)
+			return putString(out, r.name)
+		}), // get_SchemeName
+		ffi.WebSchemeRegistrationSchemeName(func(_ unsafe.Pointer, out *int32) uintptr { return putBool(out, true) }), // get_TreatAsSecure
 		notImpl, // put_TreatAsSecure
-		syscall.NewCallback(func(r *webSchemeRegistration, count *uint32, out *uintptr) uintptr { // GetAllowedOrigins
+		ffi.WebSchemeRegistrationTreatAsSecure(func(_ unsafe.Pointer, count *uint32, out *uintptr) uintptr { // GetAllowedOrigins
 			if count == nil || out == nil {
 				return ePointer
 			}
 			*count, *out = 0, 0
 			return sOK
 		}),
-		syscall.NewCallback(func(r *webSchemeRegistration, count, origins uintptr) uintptr { return eNotImpl }), // SetAllowedOrigins
-		syscall.NewCallback(func(r *webSchemeRegistration, out *int32) uintptr { return putBool(out, true) }),   // get_HasAuthorityComponent
+		ffi.WebSchemeRegistrationGetAllowedOrigins(func(_ unsafe.Pointer, count, origins uintptr) uintptr { return eNotImpl }), // SetAllowedOrigins
+		ffi.WebSchemeRegistrationSetAllowedOrigins(func(_ unsafe.Pointer, out *int32) uintptr { return putBool(out, true) }),   // get_HasAuthorityComponent
 		notImpl, // put_HasAuthorityComponent
 	}
 }

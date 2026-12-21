@@ -12,12 +12,12 @@ import (
 	"os"
 	"runtime"
 	"sync/atomic"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Windows Imaging Component (WIC) decodes local raster image files directly
@@ -33,28 +33,6 @@ var (
 	iidWICImagingFactory         = parseGUID("EC5EC8A9-C395-4314-9C77-54D7A935FF70")
 	guidWICPixelFormat32bppPBGRA = parseGUID("6FDDC324-4E03-4BFE-B185-3D77768DC910")
 	errWICFallback               = errors.New("wic: fall back to imagedecode")
-	wicConvertBitmapSource       = syscall.NewLazyDLL("windowscodecs.dll").NewProc("WICConvertBitmapSource")
-)
-
-const (
-	// IWICImagingFactory vtable slots.
-	wicFactoryCreateDecoderFromFilename = 3
-	wicCreateDecoderFromStream          = 4
-	wicFactoryCreateFormatConverter     = 10
-	wicCreateScaler                     = 11
-	wicCreateStream                     = 14
-
-	// IWICStream vtable slots.
-	wicStreamFromMemory = 16
-
-	// IWICBitmapDecoder vtable slots.
-	wicDecoderGetFrameCount = 12
-	wicDecoderFrame         = 13
-
-	// IWICBitmapSource / IWICBitmapFrameDecode / IWICFormatConverter / IWICBitmapScaler vtable slots.
-	wicSourceSize       = 3
-	wicSourceCopyPixels = 7
-	wicScalerInitialize = 8
 )
 
 // nativePixels owns a CoTaskMemAlloc pixel buffer outside Go's heap. free
@@ -70,7 +48,7 @@ func (n *nativePixels) free() {
 		return
 	}
 	if n.ptr != 0 {
-		coTaskMemFree.Call(n.ptr)
+		ffi.CoTaskMemFree(cptr(n.ptr))
 	}
 }
 
@@ -120,14 +98,7 @@ func wicDecodeFileRequest(ctx context.Context, lf imageload.LocalFile, request i
 		wicDecodeMetadataCacheOnDemand = 0
 	)
 	var decoder *comObject
-	if hr := factory.call(
-		wicFactoryCreateDecoderFromFilename,
-		uintptr(unsafe.Pointer(wide(lf.Path))),
-		0,
-		genericRead,
-		wicDecodeMetadataCacheOnDemand,
-		uintptr(unsafe.Pointer(&decoder)),
-	); failed(hr) || decoder == nil {
+	if hr := ffi.WICFactoryCreateDecoderFromFilename(factory.ptr(), wide(lf.Path), 0, genericRead, wicDecodeMetadataCacheOnDemand, unsafe.Pointer(&decoder)); failed(hr) || decoder == nil {
 		return nil, hresultError("wic: CreateDecoderFromFilename", hr)
 	}
 	defer decoder.release()
@@ -147,14 +118,14 @@ func wicDecodeNetworkFile(ctx context.Context, lf imageload.LocalFile, request i
 		if uint64(size) > uint64(^uint32(0)) {
 			return nil
 		}
-		mem, _, _ = coTaskMemAlloc.Call(uintptr(size))
+		mem = ffi.CoTaskMemAlloc(uintptr(size))
 		if mem == 0 {
 			return nil
 		}
 		return unsafe.Slice(*(**byte)(unsafe.Pointer(&mem)), size)
 	}, progress)
 	if mem != 0 {
-		defer coTaskMemFree.Call(mem)
+		defer ffi.CoTaskMemFree(cptr(mem))
 	}
 	if err != nil {
 		return nil, err
@@ -171,7 +142,7 @@ func wicDecodeNetworkFile(ctx context.Context, lf imageload.LocalFile, request i
 // imagedecode.
 func decodeWICFile(ctx context.Context, factory, decoder *comObject, request imageDecodeRequest) (*picture, error) {
 	var count uint32
-	if hr := decoder.call(wicDecoderGetFrameCount, uintptr(unsafe.Pointer(&count))); failed(hr) {
+	if hr := ffi.WICDecoderGetFrameCount(decoder.ptr(), &count); failed(hr) {
 		return nil, hresultError("wic: GetFrameCount", hr)
 	}
 	if count == 0 {
@@ -199,14 +170,7 @@ func wicSizeFile(path string) (driver.Size, error) {
 		wicDecodeMetadataCacheOnDemand = 0
 	)
 	var decoder *comObject
-	if hr := factory.call(
-		wicFactoryCreateDecoderFromFilename,
-		uintptr(unsafe.Pointer(wide(path))),
-		0,
-		genericRead,
-		wicDecodeMetadataCacheOnDemand,
-		uintptr(unsafe.Pointer(&decoder)),
-	); failed(hr) || decoder == nil {
+	if hr := ffi.WICFactoryCreateDecoderFromFilename(factory.ptr(), wide(path), 0, genericRead, wicDecodeMetadataCacheOnDemand, unsafe.Pointer(&decoder)); failed(hr) || decoder == nil {
 		return driver.Size{}, hresultError("wic: CreateDecoderFromFilename", hr)
 	}
 	defer decoder.release()
@@ -292,7 +256,7 @@ func decodeWIC(ctx context.Context, data []byte, request imageDecodeRequest) (*p
 func openWICFactory() (*comObject, func(), error) {
 	runtime.LockOSThread()
 	// A RenderDrawing caller can already own an STA apartment.
-	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 	if failed(hr) && uint32(hr) != rpcEChangedMode {
 		runtime.UnlockOSThread()
 		return nil, nil, hresultError("windows: initialize image decoder", hr)
@@ -301,12 +265,11 @@ func openWICFactory() (*comObject, func(), error) {
 	closeFactory := func() {
 		factory.release()
 		if !failed(hr) {
-			coUninitialize.Call()
+			ffi.CoUninitialize()
 		}
 		runtime.UnlockOSThread()
 	}
-	if result, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidWICImagingFactory)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidWICImagingFactory)), uintptr(unsafe.Pointer(&factory))); failed(result) || factory == nil {
+	if result := ffi.CoCreateInstance(unsafe.Pointer(&clsidWICImagingFactory), 0, clsctxInprocServer, unsafe.Pointer(&iidWICImagingFactory), unsafe.Pointer(&factory)); failed(result) || factory == nil {
 		closeFactory()
 		return nil, nil, hresultError("windows: create image factory", result)
 	}
@@ -338,7 +301,7 @@ func openWICMemoryDecoder(factory *comObject, mem uintptr, n int) (*comObject, f
 		return nil, nil, imagedecode.ErrFormat
 	}
 	var stream *comObject
-	if hr := factory.call(wicCreateStream, uintptr(unsafe.Pointer(&stream))); failed(hr) || stream == nil {
+	if hr := ffi.WICCreateStream(factory.ptr(), unsafe.Pointer(&stream)); failed(hr) || stream == nil {
 		return nil, nil, hresultError("windows: create image stream", hr)
 	}
 	var decoder *comObject
@@ -346,11 +309,11 @@ func openWICMemoryDecoder(factory *comObject, mem uintptr, n int) (*comObject, f
 		decoder.release()
 		stream.release()
 	}
-	if hr := stream.call(wicStreamFromMemory, mem, uintptr(n)); failed(hr) {
+	if hr := ffi.WICStreamFromMemory(stream.ptr(), mem, uintptr(n)); failed(hr) {
 		closeDecoder()
 		return nil, nil, hresultError("windows: open image stream", hr)
 	}
-	if hr := factory.call(wicCreateDecoderFromStream, stream.ptr(), 0, 0, uintptr(unsafe.Pointer(&decoder))); failed(hr) || decoder == nil {
+	if hr := ffi.WICCreateDecoderFromStream(factory.ptr(), stream.ptr(), 0, 0, unsafe.Pointer(&decoder)); failed(hr) || decoder == nil {
 		closeDecoder()
 		return nil, nil, hresultError("windows: create image decoder", hr)
 	}
@@ -361,7 +324,7 @@ func openWICMemoryDecoder(factory *comObject, mem uintptr, n int) (*comObject, f
 // for both display and size queries, regardless of the view's size.
 func wicFirstFrame(decoder *comObject) (*comObject, error) {
 	var frame *comObject
-	if hr := decoder.call(wicDecoderFrame, 0, uintptr(unsafe.Pointer(&frame))); failed(hr) || frame == nil {
+	if hr := ffi.WICDecoderFrame(decoder.ptr(), 0, unsafe.Pointer(&frame)); failed(hr) || frame == nil {
 		return nil, hresultError("windows: read image frame", hr)
 	}
 	return frame, nil
@@ -369,7 +332,7 @@ func wicFirstFrame(decoder *comObject) (*comObject, error) {
 
 func wicFrameSize(frame *comObject) (uint32, uint32, error) {
 	var width, height uint32
-	if hr := frame.call(wicSourceSize, uintptr(unsafe.Pointer(&width)), uintptr(unsafe.Pointer(&height))); failed(hr) {
+	if hr := ffi.WICSourceSize(frame.ptr(), &width, &height); failed(hr) {
 		return 0, 0, hresultError("windows: read image size", hr)
 	}
 	if width == 0 || height == 0 {
@@ -427,20 +390,20 @@ func decodeWICStillFrame(ctx context.Context, factory, decoder *comObject, reque
 		return nil, fmt.Errorf("%w: %d×%d pixels", imagedecode.ErrTooLarge, width, height)
 	}
 	var source *comObject
-	if hr, _, _ := wicConvertBitmapSource.Call(uintptr(unsafe.Pointer(&guidWICPixelFormat32bppPBGRA)), frame.ptr(), uintptr(unsafe.Pointer(&source))); failed(hr) || source == nil {
+	if hr := ffi.WICConvertBitmapSource(unsafe.Pointer(&guidWICPixelFormat32bppPBGRA), frame.ptr(), unsafe.Pointer(&source)); failed(hr) || source == nil {
 		return nil, hresultError("windows: convert image pixels", hr)
 	}
 	defer source.release()
 	outputWidth, outputHeight := request.size(int(width), int(height))
 	if outputWidth != int(width) || outputHeight != int(height) {
 		var scaler *comObject
-		if hr := factory.call(wicCreateScaler, uintptr(unsafe.Pointer(&scaler))); failed(hr) || scaler == nil {
+		if hr := ffi.WICCreateScaler(factory.ptr(), unsafe.Pointer(&scaler)); failed(hr) || scaler == nil {
 			return nil, hresultError("windows: create image scaler", hr)
 		}
 		defer scaler.release()
 		const interpolationFant = 3
 		// Filter premultiplied colors so transparent RGB never bleeds into edges.
-		if hr := scaler.call(wicScalerInitialize, source.ptr(), uintptr(outputWidth), uintptr(outputHeight), interpolationFant); failed(hr) {
+		if hr := ffi.WICScalerInitialize(scaler.ptr(), source.ptr(), uintptr(outputWidth), uintptr(outputHeight), interpolationFant); failed(hr) {
 			return nil, hresultError("windows: scale image", hr)
 		}
 		source = scaler
@@ -453,7 +416,7 @@ func decodeWICStillFrame(ctx context.Context, factory, decoder *comObject, reque
 		return nil, err
 	}
 	defer runtime.KeepAlive(pic)
-	if hr := source.call(wicSourceCopyPixels, 0, uintptr(outputWidth)*4, uintptr(len(pic.frames[0].Pix)), pic.native.ptr); failed(hr) {
+	if hr := ffi.WICSourceCopyPixels(source.ptr(), 0, uintptr(outputWidth)*4, uintptr(len(pic.frames[0].Pix)), cptr(pic.native.ptr)); failed(hr) {
 		pic.free()
 		return nil, hresultError("windows: decode image pixels", hr)
 	}
@@ -468,7 +431,7 @@ func allocateWICPixels(n int) (uintptr, []byte, error) {
 	if n <= 0 {
 		return 0, nil, imagedecode.ErrFormat
 	}
-	mem, _, _ := coTaskMemAlloc.Call(uintptr(n))
+	mem := ffi.CoTaskMemAlloc(uintptr(n))
 	if mem == 0 {
 		return 0, nil, errors.New("windows: allocate image pixels")
 	}
@@ -497,5 +460,5 @@ func newWICPicture(width, height, count int, size driver.Size) (*picture, error)
 }
 
 func freeWICPixels(mem uintptr) {
-	coTaskMemFree.Call(mem)
+	ffi.CoTaskMemFree(cptr(mem))
 }

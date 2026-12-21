@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Accessibility is a UI Automation provider tree over the views, as
@@ -35,31 +36,18 @@ import (
 // Each element has a control type, its TestID as the automation id, its Hint as help text, and the patterns its role and state call for: Invoke (presses), Toggle (Checked), ExpandCollapse, SelectionItem, RangeValue (a range Value) and Value (fields). An element clients were given raises a property-changed event when its name, description, toggle state, range value, expanded state, selection or field text changes, so a screen reader hears the change on the element it is on. Live regions raise LiveRegionChanged; Announce is a notification.
 
 var (
-	uiaCore                                = syscall.NewLazyDLL("uiautomationcore.dll")
-	uiaReturnRawElementProvider            = uiaCore.NewProc("UiaReturnRawElementProvider")
-	uiaHostProviderFromHwnd                = uiaCore.NewProc("UiaHostProviderFromHwnd")
-	uiaRaiseAutomationEvent                = uiaCore.NewProc("UiaRaiseAutomationEvent")
-	uiaRaiseAutomationPropertyChangedEvent = uiaCore.NewProc("UiaRaiseAutomationPropertyChangedEvent")
-	uiaRaiseStructureChangedEvent          = uiaCore.NewProc("UiaRaiseStructureChangedEvent")
-	uiaRaiseNotificationEvent              = uiaCore.NewProc("UiaRaiseNotificationEvent")
-	uiaClientsAreListening                 = uiaCore.NewProc("UiaClientsAreListening")
-	uiaDisconnectProvider                  = uiaCore.NewProc("UiaDisconnectProvider")
-	safeArrayCreateVector                  = oleaut32.NewProc("SafeArrayCreateVector")
-	safeArrayAccessData                    = oleaut32.NewProc("SafeArrayAccessData")
-	safeArrayUnaccessData                  = oleaut32.NewProc("SafeArrayUnaccessData")
-	safeArrayDestroy                       = oleaut32.NewProc("SafeArrayDestroy")
-	iidRawElementProviderSimple            = parseGUID("d6dd68d1-86fd-4332-8666-9abedea2d24c")
-	iidRawElementProviderFragment          = parseGUID("f7063da8-8359-439c-9297-bbc5299a7d87")
-	iidRawElementProviderFragRoot          = parseGUID("620ce2a5-ab8f-40a9-86cb-de3c75599b58")
-	iidInvokeProvider                      = parseGUID("54fcb24b-e18e-47a2-b4d3-eccbe77599a2")
-	iidToggleProvider                      = parseGUID("56d00bd0-c4f4-433c-a836-1a52a57e0892")
-	iidRangeValueProvider                  = parseGUID("36dc7aef-33e6-4691-afe1-2be7274b3d33")
-	iidExpandCollapseProvider              = parseGUID("d847d3a5-cab0-4a98-8c32-ecb45c59ad24")
-	iidSelectionItemProvider               = parseGUID("2acad808-b2d4-452d-a407-91ff1ad167b2")
-	iidSelectionProvider                   = parseGUID("fb8b03af-3bdf-48d4-bd36-1a65793be168")
-	iidValueProvider                       = parseGUID("c7935180-6fb3-4201-b174-7df73adbf64a")
-	iidTextProvider                        = parseGUID("3589c92c-63f3-4367-99bb-ada653b77cf2")
-	iidTextRangeProvider                   = parseGUID("5347ad7b-c355-46f8-aff5-909033582f63")
+	iidRawElementProviderSimple   = parseGUID("d6dd68d1-86fd-4332-8666-9abedea2d24c")
+	iidRawElementProviderFragment = parseGUID("f7063da8-8359-439c-9297-bbc5299a7d87")
+	iidRawElementProviderFragRoot = parseGUID("620ce2a5-ab8f-40a9-86cb-de3c75599b58")
+	iidInvokeProvider             = parseGUID("54fcb24b-e18e-47a2-b4d3-eccbe77599a2")
+	iidToggleProvider             = parseGUID("56d00bd0-c4f4-433c-a836-1a52a57e0892")
+	iidRangeValueProvider         = parseGUID("36dc7aef-33e6-4691-afe1-2be7274b3d33")
+	iidExpandCollapseProvider     = parseGUID("d847d3a5-cab0-4a98-8c32-ecb45c59ad24")
+	iidSelectionItemProvider      = parseGUID("2acad808-b2d4-452d-a407-91ff1ad167b2")
+	iidSelectionProvider          = parseGUID("fb8b03af-3bdf-48d4-bd36-1a65793be168")
+	iidValueProvider              = parseGUID("c7935180-6fb3-4201-b174-7df73adbf64a")
+	iidTextProvider               = parseGUID("3589c92c-63f3-4367-99bb-ada653b77cf2")
+	iidTextRangeProvider          = parseGUID("5347ad7b-c355-46f8-aff5-909033582f63")
 )
 
 const (
@@ -176,7 +164,7 @@ func (v *variant) setString(s string) {
 	if s == "" {
 		return
 	}
-	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(s))))
+	b := ffi.SysAllocString(wide(s))
 	v.vt, v.val = vtBSTR, uint64(b)
 }
 func (v *variant) setDouble(d float64) {
@@ -209,8 +197,8 @@ var (
 	uiaElements   = map[*uiaElement]struct{}{}
 
 	disconnectUIAProvider = func(e *uiaElement) {
-		if uiaDisconnectProvider.Find() == nil {
-			uiaDisconnectProvider.Call(uintptr(unsafe.Pointer(&e.simple)))
+		if ffi.ProcUiaDisconnectProvider.Find() == nil {
+			ffi.UiaDisconnectProvider(unsafe.Pointer(&e.simple))
 		}
 		runtime.KeepAlive(e)
 	}
@@ -257,7 +245,7 @@ func (w *window) element(id driver.NodeID, part int) *uiaElement {
 		vtbl *[16]uintptr
 	}{{&e.simple, &uiaSimpleVtbl}, {&e.fragment, &uiaFragmentVtbl}, {&e.root, &uiaRootVtbl},
 		{&e.invoke, &uiaInvokeVtbl}, {&e.toggle, &uiaToggleVtbl}, {&e.rangeValue, &uiaRangeVtbl},
-		{&e.expand, &uiaExpandVtbl}, {&e.selection, &uiaSelectionVtbl}, {&e.selectionProvider, &uiaSelectionProviderVtbl}, {&e.value, &uiaValueVtbl}, {&e.text, &uiaTextVtbl}} {
+		{&e.expand, &uiaExpandVtbl}, {&e.selection, &uiaSelectionVtbl}, {&e.selectionProvider, &uiaSelectionProviderVtbl}, {&e.value, &uiaValueVtbl}, {&e.text, &uiaTextRangeFromChild}} {
 		f.i.vtbl, f.i.el = f.vtbl, e
 	}
 	w.uia[k] = e
@@ -266,11 +254,11 @@ func (w *window) element(id driver.NodeID, part int) *uiaElement {
 
 // getObject answers WM_GETOBJECT for UI Automation.
 func (w *window) getObject(wParam, lParam uintptr) (uintptr, bool) {
-	if int32(lParam) != uiaRootObjectID || uiaReturnRawElementProvider.Find() != nil {
+	if int32(lParam) != uiaRootObjectID || ffi.ProcUiaReturnRawElementProvider.Find() != nil {
 		return 0, false
 	}
 	root := w.element(0, 0)
-	r, _, _ := uiaReturnRawElementProvider.Call(w.hwnd, wParam, lParam, uintptr(unsafe.Pointer(&root.simple)))
+	r := ffi.UiaReturnRawElementProvider(w.hwnd, wParam, lParam, unsafe.Pointer(&root.simple))
 	runtime.KeepAlive(root)
 	return r, true
 }
@@ -713,7 +701,7 @@ func (e *uiaElement) screenBounds() uiaRect {
 		}
 	} else {
 		var r rect
-		getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+		ffi.GetClientRect(w.hwnd, unsafe.Pointer(&r))
 		size := w.point(r.Right-r.Left, r.Bottom-r.Top)
 		b.Size = driver.Size{Width: size.X, Height: size.Y}
 	}
@@ -723,7 +711,7 @@ func (e *uiaElement) screenBounds() uiaRect {
 // screenRect is b, in the surface's points, in screen pixels.
 func (w *window) screenRect(b driver.Bounds) uiaRect {
 	origin := point{}
-	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+	ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 	s := w.scale
 	return uiaRect{float64(origin.X) + float64(b.Origin.X)*s, float64(origin.Y) + float64(b.Origin.Y)*s,
 		float64(b.Size.Width) * s, float64(b.Size.Height) * s}
@@ -781,13 +769,13 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 				}
 			}
 			if len(targets) > 0 {
-				arr, _, _ := safeArrayCreateVector.Call(vtUnknown, 0, uintptr(len(targets)))
+				arr := ffi.SafeArrayCreateVector(vtUnknown, 0, uintptr(len(targets)))
 				if arr == 0 {
 					return 0x8007000E // E_OUTOFMEMORY
 				}
 				var slotsPtr *uintptr
-				if ret, _, _ := safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&slotsPtr))); ret != 0 {
-					safeArrayDestroy.Call(arr)
+				if ret := ffi.SafeArrayAccessData(arr, unsafe.Pointer(&slotsPtr)); ret != 0 {
+					ffi.SafeArrayDestroy(arr)
 					return 0x80004005 // E_FAIL
 				}
 				slots := unsafe.Slice(slotsPtr, len(targets))
@@ -795,7 +783,7 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 					target.addRef()
 					slots[n] = uintptr(unsafe.Pointer(&target.simple))
 				}
-				safeArrayUnaccessData.Call(arr)
+				ffi.SafeArrayUnaccessData(arr)
 				out.vt, out.val = vtUnknown|vtArray, uint64(arr)
 			}
 		}
@@ -863,7 +851,7 @@ func uiaHostProvider(i *uiaIface, out *uintptr) uintptr {
 	if i.el.id != 0 {
 		return sOK
 	}
-	r, _, _ := uiaHostProviderFromHwnd.Call(i.el.w.hwnd, uintptr(unsafe.Pointer(out)))
+	r := ffi.UiaHostProviderFromHwnd(i.el.w.hwnd, out)
 	return r
 }
 
@@ -923,14 +911,14 @@ func uiaRuntimeID(i *uiaIface, out *uintptr) uintptr {
 		return sOK // the host provider's
 	}
 	ids := []int32{uiaAppendRuntimeID, int32(e.id), int32(e.part)}
-	arr, _, _ := safeArrayCreateVector.Call(vtI4, 0, uintptr(len(ids)))
+	arr := ffi.SafeArrayCreateVector(vtI4, 0, uintptr(len(ids)))
 	if arr == 0 {
 		return 0x8007000E // E_OUTOFMEMORY
 	}
 	var data *[3]int32
-	safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&data)))
+	ffi.SafeArrayAccessData(arr, unsafe.Pointer(&data))
 	copy(data[:], ids)
-	safeArrayUnaccessData.Call(arr)
+	ffi.SafeArrayUnaccessData(arr)
 	*out = arr
 	return sOK
 }
@@ -970,7 +958,7 @@ func uiaSetFocus(i *uiaIface) uintptr {
 			i.el.w.axFocusPart = i.el.part
 			i.el.w.axFocusNodeID = nodes[i.el.part-1].NodeID()
 			if uiaListening() {
-				uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&i.el.simple)), eventFocusChanged)
+				ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&i.el.simple), eventFocusChanged)
 			}
 			return sOK
 		}
@@ -991,7 +979,7 @@ func uiaFragmentRoot(i *uiaIface, out *unsafe.Pointer) uintptr {
 // fromPoint returns the innermost element at a screen pixel.
 func (w *window) fromPoint(x, y float64) *uiaElement {
 	origin := point{}
-	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+	ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 	p := w.point(int32(x)-origin.X, int32(y)-origin.Y)
 	root := w.view(w.root)
 	if root == nil {
@@ -1249,12 +1237,12 @@ func uiaGetSelection(i *uiaIface, out *uintptr) uintptr {
 			selected = append(selected, child)
 		}
 	}
-	arr, _, _ := safeArrayCreateVector.Call(vtUnknown, 0, uintptr(len(selected)))
+	arr := ffi.SafeArrayCreateVector(vtUnknown, 0, uintptr(len(selected)))
 	if arr == 0 {
 		return 0x8007000E // E_OUTOFMEMORY
 	}
 	var slotsPtr *uintptr
-	if ret, _, _ := safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&slotsPtr))); ret != 0 {
+	if ret := ffi.SafeArrayAccessData(arr, unsafe.Pointer(&slotsPtr)); ret != 0 {
 		return 0x80004005 // E_FAIL
 	}
 	slots := unsafe.Slice(slotsPtr, len(selected))
@@ -1262,7 +1250,7 @@ func uiaGetSelection(i *uiaIface, out *uintptr) uintptr {
 		child.addRef()
 		slots[n] = uintptr(unsafe.Pointer(&child.simple))
 	}
-	safeArrayUnaccessData.Call(arr)
+	ffi.SafeArrayUnaccessData(arr)
 	*out = arr
 	return sOK
 }
@@ -1296,7 +1284,7 @@ func uiaFieldValue(i *uiaIface, out *uintptr) uintptr {
 	}
 	if i.el.part > 0 {
 		text := i.el.spec(v).valueText
-		b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(text))))
+		b := ffi.SysAllocString(wide(text))
 		*out = b
 		return sOK
 	}
@@ -1306,7 +1294,7 @@ func uiaFieldValue(i *uiaIface, out *uintptr) uintptr {
 	if v.field.masked() {
 		return sOK // assistive technology must not read it
 	}
-	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(v.field.uiaDocument().Text))))
+	b := ffi.SysAllocString(wide(v.field.uiaDocument().Text))
 	*out = b
 	return sOK
 }
@@ -1338,10 +1326,10 @@ func uiaNotImplemented(i *uiaIface) uintptr { return 0x80004001 }
 
 // uiaListening reports whether a UI Automation client listens.
 func uiaListening() bool {
-	if uiaClientsAreListening.Find() != nil {
+	if ffi.ProcUiaClientsAreListening.Find() != nil {
 		return false
 	}
-	r, _, _ := uiaClientsAreListening.Call()
+	r := ffi.UiaClientsAreListening()
 	return r != 0
 }
 
@@ -1355,7 +1343,7 @@ func (w *window) accessChanged(v *view, text bool) {
 		for p := v; p != nil; p = p.parent {
 			if p.viewProps().LiveRegion != driver.LiveRegionNone || p.viewProps().Role == driver.RoleAlert {
 				e := w.element(p.id, 0)
-				uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventLiveRegionChange)
+				ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventLiveRegionChange)
 				return
 			}
 		}
@@ -1492,7 +1480,7 @@ func (w *window) uiaValueChanged(in *textInput) {
 	}
 	if e := w.uia[uiaKey(in.v.id, 0)]; e != nil {
 		e.raiseString(propValueValue, "", in.model.text)
-		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventTextChanged)
+		ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventTextChanged)
 	}
 }
 
@@ -1511,11 +1499,11 @@ func (e *uiaElement) raise(property int32, was, now *variant) {
 
 // raiseString raises the change of a string property, both values strings, empty ones too.
 func (e *uiaElement) raiseString(property int32, was, now string) {
-	a, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(was))))
-	b, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(now))))
+	a := ffi.SysAllocString(wide(was))
+	b := ffi.SysAllocString(wide(now))
 	e.raise(property, &variant{vt: vtBSTR, val: uint64(a)}, &variant{vt: vtBSTR, val: uint64(b)})
-	sysFreeString.Call(a)
-	sysFreeString.Call(b)
+	ffi.SysFreeString(cptr(a))
+	ffi.SysFreeString(cptr(b))
 }
 
 // structureChanged tells clients the tree changed under the root.
@@ -1526,8 +1514,7 @@ func (w *window) structureChanged() {
 	root := w.element(0, 0)
 	// The runtime ID of the root is the host's: none of its own.
 	id := []int32{uiaAppendRuntimeID, 0}
-	uiaRaiseStructureChangedEvent.Call(uintptr(unsafe.Pointer(&root.simple)), structureInvalidated,
-		uintptr(unsafe.Pointer(&id[0])), uintptr(len(id)))
+	ffi.UiaRaiseStructureChangedEvent(unsafe.Pointer(&root.simple), structureInvalidated, &id[0], uintptr(len(id)))
 }
 
 func (w *window) clearCanvasFocus() {
@@ -1560,7 +1547,7 @@ func (w *window) focusCanvasNode(v *view, nodeID string) {
 	w.axFocusView, w.axFocusPart, w.axFocusNodeID = v.id, idx+1, nodes[idx].NodeID()
 	if uiaListening() {
 		e := w.element(v.id, idx+1)
-		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventFocusChanged)
+		ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventFocusChanged)
 	}
 }
 
@@ -1571,7 +1558,7 @@ func (w *window) canvasLiveChanged(v *view, prev []driver.CanvasNode) {
 	}
 	for _, a := range driver.CanvasLiveChanges(prev, v.canvasNodes()) {
 		e := w.element(v.id, a.Index+1)
-		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventLiveRegionChange)
+		ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventLiveRegionChange)
 	}
 }
 
@@ -1581,7 +1568,7 @@ func (w *window) uiaFocusChanged(v *view) {
 		return
 	}
 	e := w.element(v.id, 0)
-	uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventFocusChanged)
+	ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventFocusChanged)
 }
 
 // uiaNotifyHook, when set by tests, intercepts active-descendant UIA notification events.
@@ -1607,29 +1594,29 @@ func (w *window) uiaAnnounceActiveDescendant(v *view, batchAnnounced map[string]
 		uiaNotifyHook(el, text, "nsgo.activeDescendant")
 		return
 	}
-	if uiaRaiseNotificationEvent.Find() != nil || !uiaListening() {
+	if ffi.ProcUiaRaiseNotificationEvent.Find() != nil || !uiaListening() {
 		return
 	}
-	msg, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(text))))
-	activity, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide("nsgo.activeDescendant"))))
+	msg := ffi.SysAllocString(wide(text))
+	activity := ffi.SysAllocString(wide("nsgo.activeDescendant"))
 	const kindItemCompleted, processingMostRecent = 3, 3
-	uiaRaiseNotificationEvent.Call(uintptr(unsafe.Pointer(&el.simple)), kindItemCompleted, processingMostRecent, msg, activity)
-	sysFreeString.Call(msg)
-	sysFreeString.Call(activity)
+	ffi.UiaRaiseNotificationEvent(unsafe.Pointer(&el.simple), kindItemCompleted, processingMostRecent, msg, activity)
+	ffi.SysFreeString(cptr(msg))
+	ffi.SysFreeString(cptr(activity))
 }
 
 // uiaAnnounce has assistive technology read text, as a notification.
 func (w *window) uiaAnnounce(text string) {
-	if text == "" || uiaRaiseNotificationEvent.Find() != nil || !uiaListening() {
+	if text == "" || ffi.ProcUiaRaiseNotificationEvent.Find() != nil || !uiaListening() {
 		return
 	}
 	root := w.element(0, 0)
-	msg, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(text))))
-	activity, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide("nsgo.announce"))))
+	msg := ffi.SysAllocString(wide(text))
+	activity := ffi.SysAllocString(wide("nsgo.announce"))
 	const kindOther, processingAll = 4, 2
-	uiaRaiseNotificationEvent.Call(uintptr(unsafe.Pointer(&root.simple)), kindOther, processingAll, msg, activity)
-	sysFreeString.Call(msg)
-	sysFreeString.Call(activity)
+	ffi.UiaRaiseNotificationEvent(unsafe.Pointer(&root.simple), kindOther, processingAll, msg, activity)
+	ffi.SysFreeString(cptr(msg))
+	ffi.SysFreeString(cptr(activity))
 }
 
 // canvasNodes returns a canvas's named parts.

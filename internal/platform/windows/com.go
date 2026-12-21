@@ -2,31 +2,16 @@
 
 package windows
 
-// COM through syscall: an interface pointer points to its vtable, and a
-// method is the vtable's entry called with the pointer first.
-//
-// SyscallN passes words, so floats and small structs need care, and each
-// architecture differs (Go's internal/runtime/syscall/windows asm):
-//
-//   - amd64 also copies the first four words to XMM0-3 and pushes the
-//     rest, so a float32 passed as its bits lands where the callee reads
-//     it, and a struct of eight bytes or less goes in one word.
-//   - 386 pushes every word: a float32 is one, a struct of two 32-bit
-//     fields two.
-//   - arm64 loads only X0-X7, while floats go in the V registers, counted
-//     apart from the integers. callF goes through floatcall (com_arm64.s),
-//     which loads both; a struct of two floats is two float arguments, one
-//     of two 32-bit integers a word.
-//
-// Methods taking larger structs take pointers to them on every
-// architecture, which is what this backend prefers.
+// COM: an interface pointer points to its vtable, and a method is the
+// vtable's entry called with the pointer first. The backend calls methods
+// through the bindings of package ffi.
 
 import (
-	"math"
 	"strconv"
 	"strings"
-	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // guid is a COM interface or class ID.
@@ -65,45 +50,33 @@ func hresultError(what string, hr uintptr) error {
 // has the longest vtable used here.
 type comObject struct{ vtbl *[128]uintptr }
 
-// call calls method on o with integer and pointer arguments. They may be
-// Go pointers converted to uintptr, which the directive keeps on the heap
-// during the call.
-//
-//go:uintptrescapes
-func (o *comObject) call(method int, args ...uintptr) uintptr {
-	var buf [12]uintptr
-	all := append(buf[:0], uintptr(unsafe.Pointer(o)))
-	r, _, _ := syscall.SyscallN(o.vtbl[method], append(all, args...)...)
-	return r
-}
-
 func (o *comObject) release() {
 	if o != nil {
-		o.call(comRelease)
+		ffi.ComRelease(o.ptr())
 	}
 }
 
 func (o *comObject) addRef() {
 	if o != nil {
-		o.call(comAddRef)
+		ffi.ComAddRef(o.ptr())
 	}
 }
 
 // query returns o's interface iid, nil if it has none.
 func (o *comObject) query(iid *guid) *comObject {
 	var out *comObject
-	if failed(o.call(comQueryInterface, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&out)))) {
+	if failed(ffi.ComQueryInterface(o.ptr(), unsafe.Pointer(iid), unsafe.Pointer(&out))) {
 		return nil
 	}
 	return out
 }
 
+// method returns the address of o's method in slot, for the ffi.Slot
+// declarations.
+func (o *comObject) method(slot int) uintptr { return o.vtbl[slot] }
+
 // ptr returns o as an argument.
 func (o *comObject) ptr() uintptr { return uintptr(unsafe.Pointer(o)) }
-
-// f32 returns v as a float argument: the bits of a float32, which callF
-// is told about.
-func f32(v float32) uintptr { return uintptr(math.Float32bits(v)) }
 
 // releaseAll releases each object and sets it to nil.
 func releaseAll(objects ...**comObject) {

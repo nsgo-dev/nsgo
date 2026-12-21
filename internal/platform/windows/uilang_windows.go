@@ -2,11 +2,8 @@
 
 package windows
 
-import "unsafe"
-
-var (
-	setThreadPreferredUILanguages  = kernel32.NewProc("SetThreadPreferredUILanguages")
-	setProcessPreferredUILanguages = kernel32.NewProc("SetProcessPreferredUILanguages")
+import (
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const muiLanguageName = 0x00000008
@@ -32,8 +29,8 @@ func setForcedUILanguage(lang string) {
 	for _, cand := range cands {
 		buf := utf16MultiString(cand)
 		var count uint32
-		if r, _, _ := setThreadPreferredUILanguages.Call(muiLanguageName, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&count))); r != 0 {
-			setProcessPreferredUILanguages.Call(muiLanguageName, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&count)))
+		if r := ffi.SetThreadPreferredUILanguages(muiLanguageName, &buf[0], &count); r != 0 {
+			ffi.SetProcessPreferredUILanguages(muiLanguageName, &buf[0], &count)
 			forcedUILanguage = cands[0]
 			return
 		}
@@ -45,7 +42,7 @@ func clearForcedUILanguage() {
 	if forcedUILanguage == "" {
 		return
 	}
-	setThreadPreferredUILanguages.Call(0, 0, 0)
-	setProcessPreferredUILanguages.Call(0, 0, 0)
+	ffi.SetThreadPreferredUILanguages(0, nil, nil)
+	ffi.SetProcessPreferredUILanguages(0, nil, nil)
 	forcedUILanguage = ""
 }

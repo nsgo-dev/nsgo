@@ -12,9 +12,9 @@ import (
 	"runtime"
 	"testing"
 	"unicode/utf16"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A window station owns a separate clipboard. The child process changes
@@ -37,7 +37,7 @@ func TestNativeClipboardItems(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	w := &window{hwnd: privateClipboardWindow(t)}
-	defer destroyWindow.Call(w.hwnd)
+	defer ffi.DestroyWindow(w.hwnd)
 
 	file := filepath.Join(t.TempDir(), "clipboard probe.txt")
 	if err := os.WriteFile(file, []byte("clipboard fixture"), 0o600); err != nil {
@@ -109,11 +109,11 @@ func TestNativeClipboardItems(t *testing.T) {
 	if got := w.clipboard(); got != "bold" {
 		t.Errorf("restored text = %q", got)
 	}
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if ok, err := lastError(ffi.OpenClipboard(w.hwnd)); ok == 0 {
 		t.Fatal(err)
 	}
-	defer closeClipboard.Call()
-	h, _, _ := getClipboardData.Call(cfHDrop)
+	defer ffi.CloseClipboard()
+	h := ffi.GetClipboardData(cfHDrop)
 	if got := hdropFiles(h); len(got) != 1 || got[0] != fileURL(file) {
 		t.Errorf("restored file drop = %v", got)
 	}
@@ -138,7 +138,7 @@ func TestNativeClipboardFiles(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	w := &window{hwnd: privateClipboardWindow(t)}
-	defer destroyWindow.Call(w.hwnd)
+	defer ffi.DestroyWindow(w.hwnd)
 
 	dir := t.TempDir()
 	paths := []string{filepath.Join(dir, "clip probe.txt"), filepath.Join(dir, "ファイル#1.png")}
@@ -167,11 +167,11 @@ func TestNativeClipboardFiles(t *testing.T) {
 	if len(effect) < 4 || binary.LittleEndian.Uint32(effect) != 1 {
 		t.Errorf("Preferred DropEffect = %v, want DROPEFFECT_COPY", effect)
 	}
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if ok, err := lastError(ffi.OpenClipboard(w.hwnd)); ok == 0 {
 		t.Fatal(err)
 	}
-	defer closeClipboard.Call()
-	h, _, _ := getClipboardData.Call(cfHDrop)
+	defer ffi.CloseClipboard()
+	h := ffi.GetClipboardData(cfHDrop)
 	got := hdropFiles(h)
 	if len(got) != len(paths) {
 		t.Fatalf("files = %v, want %v", got, paths)
@@ -186,29 +186,24 @@ func TestNativeClipboardFiles(t *testing.T) {
 func privateClipboardWindow(t *testing.T) uintptr {
 	t.Helper()
 	const genericAll = 0x10000000
-	createStation := user32.NewProc("CreateWindowStationW")
-	setStation := user32.NewProc("SetProcessWindowStation")
-	createDesktop := user32.NewProc("CreateDesktopW")
-	setDesktop := user32.NewProc("SetThreadDesktop")
 
 	name := wide(fmt.Sprintf("NSGoTestClipboard%d", os.Getpid()))
-	station, _, err := createStation.Call(uintptr(unsafe.Pointer(name)), 0, genericAll, 0)
+	station, err := lastError(ffi.CreateWindowStationW(name, 0, genericAll, 0))
 	if station == 0 {
 		t.Skipf("cannot create a private window station: %v", err)
 	}
-	if ok, _, err := setStation.Call(station); ok == 0 {
+	if ok, err := lastError(ffi.SetProcessWindowStation(station)); ok == 0 {
 		t.Skipf("cannot select the private window station: %v", err)
 	}
-	desktop, _, err := createDesktop.Call(uintptr(unsafe.Pointer(wide("Clipboard"))), 0, 0, 0, genericAll, 0)
+	desktop, err := lastError(ffi.CreateDesktopW(wide("Clipboard"), 0, 0, 0, genericAll, 0))
 	if desktop == 0 {
 		t.Skipf("cannot create the private clipboard desktop: %v", err)
 	}
-	if ok, _, err := setDesktop.Call(desktop); ok == 0 {
+	if ok, err := lastError(ffi.SetThreadDesktop(desktop)); ok == 0 {
 		t.Skipf("cannot select the private clipboard desktop: %v", err)
 	}
 	// The station and desktop handles live only in this test child.
-	hwnd, _, err := createWindowExW.Call(0, uintptr(unsafe.Pointer(wide("STATIC"))), 0, 0,
-		0, 0, 0, 0, 0, 0, 0, 0)
+	hwnd, err := lastError(ffi.CreateWindowExW(0, wide("STATIC"), nil, 0, 0, 0, 0, 0, 0, 0, 0, 0))
 	if hwnd == 0 {
 		t.Skipf("cannot create a window on the private clipboard desktop: %v", err)
 	}
@@ -234,7 +229,7 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	w := &window{hwnd: privateClipboardWindow(t)}
-	defer destroyWindow.Call(w.hwnd)
+	defer ffi.DestroyWindow(w.hwnd)
 
 	if err := w.writeClipboardText("s3cret", true); err != nil {
 		t.Fatalf("the sensitive write failed: %v", err)
@@ -277,11 +272,11 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		ok, _, _ := openClipboard.Call(0)
+		ok, _ := ffi.OpenClipboard(0)
 		held <- ok != 0
 		<-release
 		if ok != 0 {
-			closeClipboard.Call()
+			ffi.CloseClipboard()
 		}
 		close(released)
 	}()

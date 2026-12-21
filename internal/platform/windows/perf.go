@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/perfhud"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // The performance monitor's panel (`nsgo dev` with fps on), as macOS's:
@@ -20,8 +21,6 @@ import (
 // the frame clock ticks at every composition and closes the frame
 // (Vsync) at the rate DWM composes; the main thread's work is the
 // batches applied, the ticks and the frames drawn and presented.
-
-var dwmGetCompositionTimingInfo = dwmapi.NewProc("DwmGetCompositionTimingInfo")
 
 // hud is a window's performance panel.
 type hud struct {
@@ -94,7 +93,7 @@ func (w *window) vsync() {
 	var info [292]byte
 	*(*uint32)(unsafe.Pointer(&info[0])) = uint32(len(info))
 	var interval time.Duration
-	if hr, _, _ := dwmGetCompositionTimingInfo.Call(0, uintptr(unsafe.Pointer(&info[0]))); int32(hr) >= 0 {
+	if hr := ffi.DwmGetCompositionTimingInfo(0, &info[0]); int32(hr) >= 0 {
 		num, den := *(*uint32)(unsafe.Pointer(&info[4])), *(*uint32)(unsafe.Pointer(&info[8]))
 		if num > 0 {
 			interval = time.Duration(float64(time.Second) * float64(den) / float64(num))
@@ -130,7 +129,7 @@ func (w *window) perfArea() rectF {
 		return rectF{}
 	}
 	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	width := float32(float64(client.Right) / w.scale)
 	const pw, m, pad, graph = engine.PerfWidth, engine.PerfMargin, engine.PerfPadding, engine.PerfGraphHeight
 	panelW := min(float32(pw), width-2*m)
@@ -157,6 +156,5 @@ func (p *painter) drawPerf() {
 		return
 	}
 	r := rectF{area.left + pad, area.top + 2*pad + graph, area.right - pad, area.bottom}
-	p.dc.call(rtDrawText, uintptr(unsafe.Pointer(&h.text[0])), uintptr(len(h.text)), h.format.ptr(),
-		uintptr(unsafe.Pointer(&r)), p.solid(engine.PerfTextColor).ptr(), 0, 0)
+	ffi.RTDrawText(p.dc.ptr(), &h.text[0], uintptr(len(h.text)), h.format.ptr(), unsafe.Pointer(&r), p.solid(engine.PerfTextColor).ptr(), 0, 0)
 }

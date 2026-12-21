@@ -17,15 +17,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Unpackaged desktop toasts are activated through a COM local server. The Start menu shortcut names the activator CLSID; the shell starts the app with LocalServer32 after it has exited and calls INotificationActivationCallback. The installer and LocalServer32 start the app with the --nsgo- launch flags, which leave os.Args before main (flags.go): --nsgo-register-toast and --nsgo-unregister-toast arrive as Options, and --nsgo-toast-activation only takes away the -Embedding COM appends.
 
 var (
-	coRegisterClassObject = ole32.NewProc("CoRegisterClassObject")
-	coRevokeClassObject   = ole32.NewProc("CoRevokeClassObject")
-	regDeleteTreeW        = advapi32.NewProc("RegDeleteTreeW")
-
 	iidClassFactory                = parseGUID("00000001-0000-0000-c000-000000000046")
 	iidNotificationActivation      = parseGUID("53e31837-6600-4a81-9395-75cffe746f94")
 	clsidShellLink                 = parseGUID("00021401-0000-0000-c000-000000000046")
@@ -138,8 +135,7 @@ func formatGUID(g guid) string {
 
 func setUserRegistryString(path, name, value string) error {
 	var key syscall.Handle
-	r, _, _ := regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(path))), 0, 0, 0,
-		syscall.KEY_WRITE, 0, uintptr(unsafe.Pointer(&key)), 0)
+	r := ffi.RegCreateKeyExW(uintptr(syscall.HKEY_CURRENT_USER), wide(path), 0, 0, 0, syscall.KEY_WRITE, 0, unsafe.Pointer(&key), 0)
 	if r != 0 {
 		return syscall.Errno(r)
 	}
@@ -149,8 +145,7 @@ func setUserRegistryString(path, name, value string) error {
 	if name != "" {
 		valueName = wide(name)
 	}
-	r, _, _ = regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(valueName)), 0, syscall.REG_SZ,
-		uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)*2))
+	r = ffi.RegSetValueExW(uintptr(key), valueName, 0, syscall.REG_SZ, unsafe.Pointer(&v[0]), uintptr(len(v)*2))
 	if r != 0 {
 		return syscall.Errno(r)
 	}
@@ -158,7 +153,7 @@ func setUserRegistryString(path, name, value string) error {
 }
 
 func deleteUserRegistryTree(path string) {
-	regDeleteTreeW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(path))))
+	ffi.RegDeleteTreeW(uintptr(syscall.HKEY_CURRENT_USER), wide(path))
 }
 
 func registerToastActivator(id string) {
@@ -182,8 +177,7 @@ func registerToastActivator(id string) {
 	}
 	factory := newToastClassFactory()
 	var cookie uint32
-	hr, _, _ := coRegisterClassObject.Call(uintptr(unsafe.Pointer(&clsid)), factory.ptr(), clsctxLocalServer, regclsMultipleUse,
-		uintptr(unsafe.Pointer(&cookie)))
+	hr := ffi.CoRegisterClassObject(unsafe.Pointer(&clsid), factory.ptr(), clsctxLocalServer, regclsMultipleUse, &cookie)
 	if failed(hr) {
 		logging.Errorf("%v", hresultError("nsgo: toast activator CoRegisterClassObject", hr))
 		factory.release()
@@ -200,7 +194,7 @@ func unregisterToastActivator() {
 	toastActivation.cookie, toastActivation.factory = 0, nil
 	toastActivation.Unlock()
 	if cookie != 0 {
-		coRevokeClassObject.Call(uintptr(cookie))
+		ffi.CoRevokeClassObject(uintptr(cookie))
 	}
 	if factory != nil {
 		factory.release()
@@ -213,11 +207,17 @@ type toastClassFactory struct {
 }
 
 var toastClassFactoryVtbl = [5]uintptr{
-	syscall.NewCallback(toastClassFactoryQueryInterface),
-	syscall.NewCallback(toastClassFactoryAddRef),
-	syscall.NewCallback(toastClassFactoryRelease),
-	syscall.NewCallback(toastClassFactoryCreate),
-	syscall.NewCallback(toastClassFactoryLock),
+	ffi.ToastClassFactoryQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+		return toastClassFactoryQueryInterface((*toastClassFactory)(a0), (*guid)(a1), a2)
+	}),
+	ffi.ToastClassFactoryAddRef(func(a0 unsafe.Pointer) uintptr { return toastClassFactoryAddRef((*toastClassFactory)(a0)) }),
+	ffi.ToastClassFactoryRelease(func(a0 unsafe.Pointer) uintptr { return toastClassFactoryRelease((*toastClassFactory)(a0)) }),
+	ffi.ToastClassFactoryCreate(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer, a3 *unsafe.Pointer) uintptr {
+		return toastClassFactoryCreate((*toastClassFactory)(a0), a1, (*guid)(a2), a3)
+	}),
+	ffi.ToastClassFactoryLock(func(a0 unsafe.Pointer, a1 uintptr) uintptr {
+		return toastClassFactoryLock((*toastClassFactory)(a0), a1)
+	}),
 }
 
 var toastFactories struct {
@@ -293,10 +293,14 @@ type toastActivationCallback struct {
 }
 
 var toastActivationCallbackVtbl = [4]uintptr{
-	syscall.NewCallback(toastActivationCallbackQueryInterface),
-	syscall.NewCallback(toastActivationCallbackAddRef),
-	syscall.NewCallback(toastActivationCallbackRelease),
-	syscall.NewCallback(toastActivationCallbackActivate),
+	ffi.ToastActivationCallbackQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+		return toastActivationCallbackQueryInterface((*toastActivationCallback)(a0), (*guid)(a1), a2)
+	}),
+	ffi.ToastActivationCallbackAddRef(func(a0 unsafe.Pointer) uintptr { return toastActivationCallbackAddRef((*toastActivationCallback)(a0)) }),
+	ffi.ToastActivationCallbackRelease(func(a0 unsafe.Pointer) uintptr { return toastActivationCallbackRelease((*toastActivationCallback)(a0)) }),
+	ffi.ToastActivationCallbackActivate(func(a0 unsafe.Pointer, a1 *uint16, a2 *uint16, a3 unsafe.Pointer, a4 uint32) uintptr {
+		return toastActivationCallbackActivate((*toastActivationCallback)(a0), a1, a2, (*toastInputData)(a3), a4)
+	}),
 }
 
 var toastCallbacks struct {
@@ -460,8 +464,7 @@ func setToastActivatorShortcut(path, id string) {
 	id = toastAppID(id)
 	clsid := toastActivatorCLSID(id)
 	var link *comObject
-	hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidShellLink)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidShellLink)), uintptr(unsafe.Pointer(&link)))
+	hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidShellLink), 0, clsctxInprocServer, unsafe.Pointer(&iidShellLink), unsafe.Pointer(&link))
 	if failed(hr) || link == nil {
 		logging.Errorf("nsgo: toast shortcut %s: CoCreateInstance(ShellLink): %#x", path, uint32(hr))
 		return
@@ -479,22 +482,22 @@ func setToastActivatorShortcut(path, id string) {
 	defer store.release()
 	file := wide(path)
 	// Loaded with STGM_READ, the link's property store refuses SetValue and Commit with STG_E_ACCESSDENIED, and Save then writes the shortcut back unchanged.
-	if hr := persist.call(persistFileLoad, uintptr(unsafe.Pointer(file)), stgmReadWrite); failed(hr) {
+	if hr := ffi.PersistFileLoad(persist.ptr(), file, stgmReadWrite); failed(hr) {
 		logging.Errorf("nsgo: toast shortcut %s: IPersistFile::Load: %#x", path, uint32(hr))
 		return
 	}
 	appID := utf16Terminated(id)
 	appIDVariant := propVariant{vt: 31, value: unsafe.Pointer(&appID[0])} // VT_LPWSTR
 	clsidVariant := propVariant{vt: 72, value: unsafe.Pointer(&clsid)}    // VT_CLSID
-	step, hr := "SetValue(AppUserModel.ID)", store.call(propertyStoreSetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelID)), uintptr(unsafe.Pointer(&appIDVariant)))
+	step, hr := "SetValue(AppUserModel.ID)", ffi.PropertyStoreSetValue(store.ptr(), unsafe.Pointer(&pkeyAppUserModelID), unsafe.Pointer(&appIDVariant))
 	if !failed(hr) {
-		step, hr = "SetValue(AppUserModel.ToastActivatorCLSID)", store.call(propertyStoreSetValue, uintptr(unsafe.Pointer(&pkeyAppUserModelToastActivator)), uintptr(unsafe.Pointer(&clsidVariant)))
+		step, hr = "SetValue(AppUserModel.ToastActivatorCLSID)", ffi.PropertyStoreSetValue(store.ptr(), unsafe.Pointer(&pkeyAppUserModelToastActivator), unsafe.Pointer(&clsidVariant))
 	}
 	if !failed(hr) {
-		step, hr = "Commit", store.call(propertyStoreCommit)
+		step, hr = "Commit", ffi.PropertyStoreCommit(store.ptr())
 	}
 	if !failed(hr) {
-		step, hr = "IPersistFile::Save", persist.call(persistFileSave, uintptr(unsafe.Pointer(file)), 1)
+		step, hr = "IPersistFile::Save", ffi.PersistFileSave(persist.ptr(), file, 1)
 	}
 	// The variants, and appID and clsid they point at, outlive the calls that read them.
 	runtime.KeepAlive(&appIDVariant)

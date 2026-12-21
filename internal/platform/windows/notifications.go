@@ -23,38 +23,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // System notifications as Windows' toasts through WinRT's ToastNotificationManager, and the badge as the taskbar button's overlay icon. An app outside an MSIX names itself with an AppUserModelID, its ID, which the current user's registry gives the app's name and icon, as toasts need; a press reaches the app while it runs, through the toast's Activated event, or starts the app through the COM activator. A notification's actions are the toast's buttons, activated in the background, with a text input for each reply action; their arguments carry the action's ID, and the activation the text typed. A scheduled toast is the notifier's, which shows it at its time whether the app runs or not.
 
 var (
-	combase                   = syscall.NewLazyDLL("combase.dll")
-	roGetActivationFactory    = combase.NewProc("RoGetActivationFactory")
-	roActivateInstance        = combase.NewProc("RoActivateInstance")
-	windowsCreateString       = combase.NewProc("WindowsCreateString")
-	windowsDeleteString       = combase.NewProc("WindowsDeleteString")
-	windowsGetStringRawBuffer = combase.NewProc("WindowsGetStringRawBuffer")
-	getCurrentPackageFullName = kernel32.NewProc("GetCurrentPackageFullName")
-	advapi32                  = syscall.NewLazyDLL("advapi32.dll")
-	regCreateKeyExW           = advapi32.NewProc("RegCreateKeyExW")
-	regSetValueExW            = advapi32.NewProc("RegSetValueExW")
-
-	createCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
-	deleteDC           = gdi32.NewProc("DeleteDC")
-	selectObject       = gdi32.NewProc("SelectObject")
-	getDIBits          = gdi32.NewProc("GetDIBits")
-	getObjectW         = gdi32.NewProc("GetObjectW")
-	createDIBSection   = gdi32.NewProc("CreateDIBSection")
-	createBitmap       = gdi32.NewProc("CreateBitmap")
-	createFontW        = gdi32.NewProc("CreateFontW")
-	setBkMode          = gdi32.NewProc("SetBkMode")
-	setTextColor       = gdi32.NewProc("SetTextColor")
-	drawTextW          = user32.NewProc("DrawTextW")
-	createIconIndirect = user32.NewProc("CreateIconIndirect")
-	destroyIcon        = user32.NewProc("DestroyIcon")
-	getIconInfo        = user32.NewProc("GetIconInfo")
-	loadImageW         = user32.NewProc("LoadImageW")
-
 	iidToastManagerStatics  = parseGUID("50ac103f-d235-4598-bbef-98fe4d1a3ad4")
 	iidToastManagerStatics2 = parseGUID("7ab93c52-0e48-4750-ba9d-1a4113981847")
 	iidToastFactory         = parseGUID("04124b20-82c6-4229-b109-fd9ed4662b53")
@@ -128,7 +102,7 @@ const (
 var comApartmentOnce sync.Once
 
 func comApartment() {
-	comApartmentOnce.Do(func() { oleInitialize.Call(0) })
+	comApartmentOnce.Do(func() { ffi.OleInitialize(0) })
 }
 
 // toasts is the toast notifier and the toasts showing, by the app's ID,
@@ -148,7 +122,7 @@ var toasts struct {
 func isPackagedApp() bool {
 	var n uint32
 	// APPMODEL_ERROR_NO_PACKAGE: the app is no package's.
-	r, _, _ := getCurrentPackageFullName.Call(uintptr(unsafe.Pointer(&n)), 0)
+	r := ffi.GetCurrentPackageFullName(&n, 0)
 	return r != 15700
 }
 
@@ -159,13 +133,13 @@ func hstring(s string) uintptr {
 	if len(u) == 0 {
 		return 0
 	}
-	windowsCreateString.Call(uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), uintptr(unsafe.Pointer(&h)))
+	ffi.WindowsCreateString(&u[0], uintptr(len(u)), &h)
 	return h
 }
 
 func deleteHString(h uintptr) {
 	if h != 0 {
-		windowsDeleteString.Call(h)
+		ffi.WindowsDeleteString(h)
 	}
 }
 
@@ -175,7 +149,7 @@ func activationFactory(name string, iid *guid) *comObject {
 	h := hstring(name)
 	defer deleteHString(h)
 	var f *comObject
-	if hr, _, _ := roGetActivationFactory.Call(h, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&f))); failed(hr) {
+	if hr := ffi.RoGetActivationFactory(h, unsafe.Pointer(iid), unsafe.Pointer(&f)); failed(hr) {
 		return nil
 	}
 	return f
@@ -199,7 +173,7 @@ func (w *window) toastNotifier() *comObject {
 	toasts.packaged = isPackagedApp()
 	h := hstring("Windows.UI.Notifications.ToastNotificationManager")
 	var statics *comObject
-	hr, _, _ := roGetActivationFactory.Call(h, uintptr(unsafe.Pointer(&iidToastManagerStatics)), uintptr(unsafe.Pointer(&statics)))
+	hr := ffi.RoGetActivationFactory(h, unsafe.Pointer(&iidToastManagerStatics), unsafe.Pointer(&statics))
 	deleteHString(h)
 	if failed(hr) || statics == nil {
 		logToastFailure("ToastNotificationManager activation factory", hr)
@@ -208,7 +182,7 @@ func (w *window) toastNotifier() *comObject {
 	defer statics.release()
 	var notifier *comObject
 	if toasts.packaged {
-		if hr := statics.call(toastStaticsCreateNotifier, uintptr(unsafe.Pointer(&notifier))); failed(hr) || notifier == nil {
+		if hr := ffi.ToastStaticsCreateNotifier(statics.ptr(), unsafe.Pointer(&notifier)); failed(hr) || notifier == nil {
 			logToastFailure("CreateToastNotifier", hr)
 			return nil
 		}
@@ -220,7 +194,7 @@ func (w *window) toastNotifier() *comObject {
 			}
 		}
 		id := hstring(toasts.aumid)
-		hr := statics.call(toastStaticsCreateNotifierWithID, id, uintptr(unsafe.Pointer(&notifier)))
+		hr := ffi.ToastStaticsCreateNotifierWithID(statics.ptr(), id, unsafe.Pointer(&notifier))
 		deleteHString(id)
 		if failed(hr) || notifier == nil {
 			logToastFailure("CreateToastNotifier("+toasts.aumid+")", hr)
@@ -242,12 +216,10 @@ func registerAUMID(id, name string) bool {
 		regOptionVolatile        = 1
 		errorChildMustBeVolatile = 1021
 	)
-	r, _, _ := regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(path))), 0, 0, 0,
-		syscall.KEY_WRITE, 0, uintptr(unsafe.Pointer(&key)), 0)
+	r := ffi.RegCreateKeyExW(uintptr(syscall.HKEY_CURRENT_USER), wide(path), 0, 0, 0, syscall.KEY_WRITE, 0, unsafe.Pointer(&key), 0)
 	if r == errorChildMustBeVolatile {
 		// Some Windows 11 builds leave AppUserModelId volatile; fall back so registration still succeeds.
-		r, _, _ = regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(path))), 0, 0, regOptionVolatile,
-			syscall.KEY_WRITE, 0, uintptr(unsafe.Pointer(&key)), 0)
+		r = ffi.RegCreateKeyExW(uintptr(syscall.HKEY_CURRENT_USER), wide(path), 0, 0, regOptionVolatile, syscall.KEY_WRITE, 0, unsafe.Pointer(&key), 0)
 	}
 	if r != 0 {
 		logging.Errorf("nsgo: register AppUserModelId %s: %v", id, syscall.Errno(r))
@@ -256,8 +228,7 @@ func registerAUMID(id, name string) bool {
 	defer syscall.RegCloseKey(key)
 	set := func(valName, value string) bool {
 		v := utf16Terminated(value)
-		if r, _, _ := regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(valName))), 0, syscall.REG_SZ,
-			uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)*2)); r != 0 {
+		if r := ffi.RegSetValueExW(uintptr(key), wide(valName), 0, syscall.REG_SZ, unsafe.Pointer(&v[0]), uintptr(len(v)*2)); r != 0 {
 			logging.Errorf("nsgo: register AppUserModelId %s %s: %v", id, valName, syscall.Errno(r))
 			return false
 		}
@@ -281,14 +252,14 @@ func appIconPNG(id string) string {
 	if dir == "" {
 		return ""
 	}
-	instance, _, _ := getModuleHandleW.Call(0)
+	instance := ffi.GetModuleHandleW(0)
 	// LR_DEFAULTCOLOR at 256 by 256: the largest icon nsgo links.
 	const imageIcon, appIcon = 1, 1
-	icon, _, _ := loadImageW.Call(instance, appIcon, imageIcon, 256, 256, 0)
+	icon := ffi.LoadImageW(instance, appIcon, imageIcon, 256, 256, 0)
 	if icon == 0 {
 		return ""
 	}
-	defer destroyIcon.Call(icon)
+	defer ffi.DestroyIcon(icon)
 	img := iconImage(icon)
 	if img == nil {
 		return ""
@@ -335,14 +306,14 @@ type gdiBitmap struct {
 // iconImage reads an icon's color bitmap, nil for one without alpha.
 func iconImage(icon uintptr) *image.NRGBA {
 	var info iconInfo
-	if r, _, _ := getIconInfo.Call(icon, uintptr(unsafe.Pointer(&info))); r == 0 {
+	if r := ffi.GetIconInfo(icon, unsafe.Pointer(&info)); r == 0 {
 		return nil
 	}
-	defer deleteObject.Call(info.Mask)
-	defer deleteObject.Call(info.Color)
+	defer ffi.DeleteObject(info.Mask)
+	defer ffi.DeleteObject(info.Color)
 	var bm gdiBitmap
 	if info.Color == 0 || func() bool {
-		r, _, _ := getObjectW.Call(info.Color, unsafe.Sizeof(bm), uintptr(unsafe.Pointer(&bm)))
+		r := ffi.GetObjectW(info.Color, unsafe.Sizeof(bm), unsafe.Pointer(&bm))
 		return r == 0
 	}() {
 		return nil
@@ -351,10 +322,9 @@ func iconImage(icon uintptr) *image.NRGBA {
 	pix := make([]byte, w*h*4)
 	bi := bitmapInfo{Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
 	bi.Size = uint32(unsafe.Sizeof(bi)) - 4
-	dc, _, _ := createCompatibleDC.Call(0)
-	defer deleteDC.Call(dc)
-	if n, _, _ := getDIBits.Call(dc, info.Color, 0, uintptr(h), uintptr(unsafe.Pointer(&pix[0])),
-		uintptr(unsafe.Pointer(&bi)), 0); n == 0 {
+	dc := ffi.CreateCompatibleDC(0)
+	defer ffi.DeleteDC(dc)
+	if n := ffi.GetDIBits(dc, info.Color, 0, uintptr(h), unsafe.Pointer(&pix[0]), unsafe.Pointer(&bi), 0); n == 0 {
 		return nil
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
@@ -375,7 +345,7 @@ func (w *window) notificationSetting() int {
 	if n := w.toastNotifier(); n != nil {
 		// NotificationSetting: Enabled, then the ways it is turned off.
 		var setting int32
-		hr := n.call(toastNotifierSetting, uintptr(unsafe.Pointer(&setting)))
+		hr := ffi.ToastNotifierSetting(n.ptr(), &setting)
 		status := notificationPermissionFromSetting(hr, setting)
 		if status == driver.NotificationsUnavailable {
 			logging.Errorf("%v", hresultError("nsgo: toast notifier setting", hr))
@@ -440,17 +410,15 @@ const (
 
 // taskbarButtonCreated is the message the taskbar sends a window once its button is in place, and again after Explorer starts again. ITaskbarList3 must not be called for a window before it, so the window keeps its overlay badge and progress, shows them once the message comes and shows them again with each one after it.
 var taskbarButtonCreated = func() uint32 {
-	m, _, _ := registerWindowMessageW.Call(uintptr(unsafe.Pointer(wide("TaskbarButtonCreated"))))
+	m := ffi.RegisterWindowMessageW(wide("TaskbarButtonCreated"))
 	return uint32(m)
 }()
-
-var changeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
 
 // hearTaskbarButton lets TaskbarButtonCreated reach hwnd from Explorer while the app runs elevated, where UIPI blocks it otherwise.
 func hearTaskbarButton(hwnd uintptr) {
 	const msgfltAllow = 1
 	if taskbarButtonCreated != 0 {
-		changeWindowMessageFilterEx.Call(hwnd, uintptr(taskbarButtonCreated), msgfltAllow, 0)
+		ffi.ChangeWindowMessageFilterEx(hwnd, uintptr(taskbarButtonCreated), msgfltAllow, 0)
 	}
 }
 
@@ -515,11 +483,9 @@ func (w *window) showTaskProgress() {
 		return
 	}
 	state, completed := taskbarProgress(w.shownProgress())
-	list.call(taskbarSetProgressState, w.hwnd, state)
+	ffi.TaskbarSetProgressState(list.ptr(), w.hwnd, state)
 	if completed >= 0 {
-		// Both counts are ULONGLONGs, two words each on 386.
-		args := append([]uintptr{w.hwnd}, u64Args(uint64(completed))...)
-		list.call(taskbarSetProgressValue, append(args, u64Args(taskbarProgressTotal)...)...)
+		ffi.TaskbarSetProgressValue(list.ptr(), w.hwnd, uint64(completed), taskbarProgressTotal)
 	}
 }
 
@@ -613,7 +579,7 @@ const toastPrimerXML = `<toast><visual><binding template="ToastGeneric"><text></
 func xmlDocumentFromString(xml string) *comObject {
 	var inspectable *comObject
 	class := hstring("Windows.Data.Xml.Dom.XmlDocument")
-	hr, _, _ := roActivateInstance.Call(class, uintptr(unsafe.Pointer(&inspectable)))
+	hr := ffi.RoActivateInstance(class, unsafe.Pointer(&inspectable))
 	deleteHString(class)
 	if failed(hr) {
 		return nil
@@ -624,7 +590,7 @@ func xmlDocumentFromString(xml string) *comObject {
 		return nil
 	}
 	content := hstring(xml)
-	hr = io.call(xmlDocumentIOLoadXML, content)
+	hr = ffi.XmlDocumentIOLoadXML(io.ptr(), content)
 	deleteHString(content)
 	io.release()
 	if failed(hr) {
@@ -656,15 +622,15 @@ func (s *shownToast) release() {
 		return
 	}
 	if s.hasActivated {
-		s.toast.call(toastRemoveActivated, u64Args(uint64(s.activatedTok.value))...)
+		ffi.ToastRemoveActivated(s.toast.ptr(), uint64(s.activatedTok.value))
 		s.hasActivated = false
 	}
 	if s.hasDismissed {
-		s.toast.call(toastRemoveDismissed, u64Args(uint64(s.dismissedTok.value))...)
+		ffi.ToastRemoveDismissed(s.toast.ptr(), uint64(s.dismissedTok.value))
 		s.hasDismissed = false
 	}
 	if s.hasFailed {
-		s.toast.call(toastRemoveFailed, u64Args(uint64(s.failedTok.value))...)
+		ffi.ToastRemoveFailed(s.toast.ptr(), uint64(s.failedTok.value))
 		s.hasFailed = false
 	}
 	s.toast.release()
@@ -716,7 +682,7 @@ func (w *window) attachToastHandlers(toast *comObject, appID, launch string, pos
 		})
 	})
 	pressed.agile = true
-	if hr := toast.call(toastAddActivated, pressed.ptr(), uintptr(unsafe.Pointer(&st.activatedTok))); !failed(hr) {
+	if hr := ffi.ToastAddActivated(toast.ptr(), pressed.ptr(), unsafe.Pointer(&st.activatedTok)); !failed(hr) {
 		st.hasActivated = true
 	}
 	pressed.release()
@@ -727,7 +693,7 @@ func (w *window) attachToastHandlers(toast *comObject, appID, launch string, pos
 		})
 	})
 	dismissed.agile = true
-	if hr := toast.call(toastAddDismissed, dismissed.ptr(), uintptr(unsafe.Pointer(&st.dismissedTok))); !failed(hr) {
+	if hr := ffi.ToastAddDismissed(toast.ptr(), dismissed.ptr(), unsafe.Pointer(&st.dismissedTok)); !failed(hr) {
 		st.hasDismissed = true
 	}
 	dismissed.release()
@@ -738,7 +704,7 @@ func (w *window) attachToastHandlers(toast *comObject, appID, launch string, pos
 		})
 	})
 	failedHandler.agile = true
-	if hr := toast.call(toastAddFailed, failedHandler.ptr(), uintptr(unsafe.Pointer(&st.failedTok))); !failed(hr) {
+	if hr := ffi.ToastAddFailed(toast.ptr(), failedHandler.ptr(), unsafe.Pointer(&st.failedTok)); !failed(hr) {
 		st.hasFailed = true
 	}
 	failedHandler.release()
@@ -769,7 +735,7 @@ func (w *window) showToast(n driver.Notification) bool {
 		return false
 	}
 	var toast *comObject
-	hr := factory.call(toastFactoryCreate, doc.ptr(), uintptr(unsafe.Pointer(&toast)))
+	hr := ffi.ToastFactoryCreate(factory.ptr(), doc.ptr(), unsafe.Pointer(&toast))
 	factory.release()
 	doc.release()
 	if failed(hr) {
@@ -782,7 +748,7 @@ func (w *window) showToast(n driver.Notification) bool {
 		return false
 	}
 	entry := w.attachToastHandlers(toast, n.ID, launch, nil)
-	if hr := notifier.call(toastNotifierShow, toast.ptr()); failed(hr) {
+	if hr := ffi.ToastNotifierShow(notifier.ptr(), toast.ptr()); failed(hr) {
 		logging.Errorf("%v", hresultError("nsgo: show toast", hr))
 		entry.release()
 		return false
@@ -883,7 +849,7 @@ func primeUnpackagedToastNotifier(notifier *comObject, aumid string) bool {
 		return false
 	}
 	var setting int32
-	hr := notifier.call(toastNotifierSetting, uintptr(unsafe.Pointer(&setting)))
+	hr := ffi.ToastNotifierSetting(notifier.ptr(), &setting)
 	if !needsToastHandlerPrime(hr) {
 		return false
 	}
@@ -899,7 +865,7 @@ func primeUnpackagedToastNotifier(notifier *comObject, aumid string) bool {
 		return false
 	}
 	var toast *comObject
-	hr = factory.call(toastFactoryCreate, doc.ptr(), uintptr(unsafe.Pointer(&toast)))
+	hr = ffi.ToastFactoryCreate(factory.ptr(), doc.ptr(), unsafe.Pointer(&toast))
 	factory.release()
 	doc.release()
 	if failed(hr) || toast == nil {
@@ -914,9 +880,9 @@ func primeUnpackagedToastNotifier(notifier *comObject, aumid string) bool {
 		return false
 	}
 	tag, group := hstring(toastPrimerTag), hstring(toastPrimerGroup)
-	hrTag := t2.call(toast2PutTag, tag)
-	hrGroup := t2.call(toast2PutGroup, group)
-	hrSuppress := t2.call(toast2PutSuppressPopup, 1)
+	hrTag := ffi.Toast2PutTag(t2.ptr(), tag)
+	hrGroup := ffi.Toast2PutGroup(t2.ptr(), group)
+	hrSuppress := ffi.Toast2PutSuppressPopup(t2.ptr(), 1)
 	deleteHString(tag)
 	deleteHString(group)
 	t2.release()
@@ -926,17 +892,17 @@ func primeUnpackagedToastNotifier(notifier *comObject, aumid string) bool {
 	}
 	if t3 := toast.query(&iidToastNotification3); t3 != nil {
 		const notificationMirroringDisabled = 1
-		t3.call(toast3PutNotificationMirroring, notificationMirroringDisabled)
+		ffi.Toast3PutNotificationMirroring(t3.ptr(), notificationMirroringDisabled)
 		t3.release()
 	}
-	if hr := notifier.call(toastNotifierShow, toast.ptr()); failed(hr) {
+	if hr := ffi.ToastNotifierShow(notifier.ptr(), toast.ptr()); failed(hr) {
 		toasts.primeFailed = aumid
 		return false
 	}
-	notifier.call(toastNotifierHide, toast.ptr())
+	ffi.ToastNotifierHide(notifier.ptr(), toast.ptr())
 	removeToastHistoryEntry(toastPrimerTag, toastPrimerGroup, aumid)
 	var after int32
-	if needsToastHandlerPrime(notifier.call(toastNotifierSetting, uintptr(unsafe.Pointer(&after)))) {
+	if needsToastHandlerPrime(ffi.ToastNotifierSetting(notifier.ptr(), &after)) {
 		toasts.primeFailed = aumid
 		return false
 	}
@@ -960,9 +926,9 @@ func scheduleToastOnce(notifier *comObject, n driver.Notification) (time.Time, b
 	if soon := time.Now().Add(time.Second); at.Before(soon) {
 		at = soon
 	}
-	ticks := uint64(at.UnixNano()/100 + 116444736000000000)
+	ticks := at.UnixNano()/100 + 116444736000000000
 	var toast *comObject
-	hr := factory.call(scheduledToastFactoryCreate, append(append([]uintptr{doc.ptr()}, u64Args(ticks)...), uintptr(unsafe.Pointer(&toast)))...)
+	hr := ffi.ScheduledToastFactoryCreate(factory.ptr(), doc.ptr(), ticks, unsafe.Pointer(&toast))
 	factory.release()
 	doc.release()
 	if failed(hr) {
@@ -972,7 +938,7 @@ func scheduleToastOnce(notifier *comObject, n driver.Notification) (time.Time, b
 	if !setToastIdentity(toast, &iidScheduledToast2, n.ID) {
 		return time.Time{}, false
 	}
-	if failed(notifier.call(toastNotifierAddToSchedule, toast.ptr())) {
+	if failed(ffi.ToastNotifierAddToSchedule(notifier.ptr(), toast.ptr())) {
 		return time.Time{}, false
 	}
 	removeToastHistory(n.ID, true)
@@ -990,31 +956,31 @@ func setToastIdentity(toast *comObject, iid *guid, id string) bool {
 	tag, group := hstring(tagText), hstring(groupText)
 	defer deleteHString(tag)
 	defer deleteHString(group)
-	return !failed(identity.call(toast2PutTag, tag)) && !failed(identity.call(toast2PutGroup, group))
+	return !failed(ffi.Toast2PutTag(identity.ptr(), tag)) && !failed(ffi.Toast2PutGroup(identity.ptr(), group))
 }
 
 // unscheduleToast takes the notifier's scheduled toasts tagged id off its schedule, and every one it holds, all the app's, when id is empty.
 func unscheduleToast(notifier *comObject, id string) {
 	var list *comObject
-	if failed(notifier.call(toastNotifierGetScheduled, uintptr(unsafe.Pointer(&list)))) || list == nil {
+	if failed(ffi.ToastNotifierGetScheduled(notifier.ptr(), unsafe.Pointer(&list))) || list == nil {
 		return
 	}
 	defer list.release()
 	var size uint32
-	if failed(list.call(vectorViewSize, uintptr(unsafe.Pointer(&size)))) {
+	if failed(ffi.VectorViewSize(list.ptr(), &size)) {
 		return
 	}
 	for i := range size {
 		var toast *comObject
-		if failed(list.call(vectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&toast)))) || toast == nil {
+		if failed(ffi.VectorViewGetAt(list.ptr(), uintptr(i), unsafe.Pointer(&toast))) || toast == nil {
 			continue
 		}
 		if t2 := toast.query(&iidScheduledToast2); t2 != nil {
 			var tag, group uintptr
-			tagHR := t2.call(scheduledToast2GetTag, uintptr(unsafe.Pointer(&tag)))
-			groupHR := t2.call(scheduledToast2GetGroup, uintptr(unsafe.Pointer(&group)))
+			tagHR := ffi.ScheduledToast2GetTag(t2.ptr(), &tag)
+			groupHR := ffi.ScheduledToast2GetGroup(t2.ptr(), &group)
 			if !failed(tagHR) && !failed(groupHR) && toastMatches(id, hstringText(tag), hstringText(group)) {
-				notifier.call(toastNotifierRemoveFromSchedule, toast.ptr())
+				ffi.ToastNotifierRemoveFromSchedule(notifier.ptr(), toast.ptr())
 			}
 			deleteHString(tag)
 			deleteHString(group)
@@ -1044,7 +1010,7 @@ func toastActivatedArguments(args unsafe.Pointer) string {
 	}
 	defer a.release()
 	var h uintptr
-	if failed(a.call(toastArgsArguments, uintptr(unsafe.Pointer(&h)))) {
+	if failed(ffi.ToastArgsArguments(a.ptr(), &h)) {
 		return ""
 	}
 	defer deleteHString(h)
@@ -1062,7 +1028,7 @@ func toastUserInput(args unsafe.Pointer, key string) string {
 	}
 	defer a.release()
 	var set *comObject
-	if failed(a.call(toastArgs2UserInput, uintptr(unsafe.Pointer(&set)))) || set == nil {
+	if failed(ffi.ToastArgs2UserInput(a.ptr(), unsafe.Pointer(&set))) || set == nil {
 		return ""
 	}
 	defer set.release()
@@ -1074,7 +1040,7 @@ func toastUserInput(args unsafe.Pointer, key string) string {
 	k := hstring(key)
 	defer deleteHString(k)
 	var v *comObject
-	if failed(m.call(mapLookup, k, uintptr(unsafe.Pointer(&v)))) || v == nil {
+	if failed(ffi.MapLookup(m.ptr(), k, unsafe.Pointer(&v))) || v == nil {
 		return ""
 	}
 	defer v.release()
@@ -1084,7 +1050,7 @@ func toastUserInput(args unsafe.Pointer, key string) string {
 	}
 	defer pv.release()
 	var h uintptr
-	if failed(pv.call(propertyValueGetString, uintptr(unsafe.Pointer(&h)))) {
+	if failed(ffi.PropertyValueGetString(pv.ptr(), &h)) {
 		return ""
 	}
 	defer deleteHString(h)
@@ -1097,7 +1063,7 @@ func hstringText(h uintptr) string {
 		return ""
 	}
 	var n uint32
-	p, _, _ := windowsGetStringRawBuffer.Call(h, uintptr(unsafe.Pointer(&n)))
+	p := ffi.WindowsGetStringRawBuffer(h, &n)
 	if p == 0 || n == 0 {
 		return ""
 	}
@@ -1127,7 +1093,7 @@ func removeToastHistoryEntry(tagText, groupText, aumidText string) {
 	}
 	defer statics.release()
 	var history *comObject
-	if failed(statics.call(toastStatics2History, uintptr(unsafe.Pointer(&history)))) || history == nil {
+	if failed(ffi.ToastStatics2History(statics.ptr(), unsafe.Pointer(&history))) || history == nil {
 		return
 	}
 	defer history.release()
@@ -1135,7 +1101,7 @@ func removeToastHistoryEntry(tagText, groupText, aumidText string) {
 	defer deleteHString(tag)
 	defer deleteHString(group)
 	defer deleteHString(aumid)
-	history.call(toastHistoryRemoveGroupedTagID, tag, group, aumid)
+	ffi.ToastHistoryRemoveGroupedTagID(history.ptr(), tag, group, aumid)
 }
 
 // removeToastHistory also retires raw long-ID tags written by older versions.
@@ -1149,7 +1115,7 @@ func removeToastHistory(id string, legacyOnly bool) {
 	}
 	defer statics.release()
 	var history *comObject
-	if failed(statics.call(toastStatics2History, uintptr(unsafe.Pointer(&history)))) {
+	if failed(ffi.ToastStatics2History(statics.ptr(), unsafe.Pointer(&history))) {
 		return
 	}
 	defer history.release()
@@ -1159,18 +1125,18 @@ func removeToastHistory(id string, legacyOnly bool) {
 		defer deleteHString(group)
 		if toasts.packaged {
 			if id == "" {
-				history.call(toastHistoryRemoveGroup, group)
+				ffi.ToastHistoryRemoveGroup(history.ptr(), group)
 			} else {
-				history.call(toastHistoryRemoveGroupedTag, tag, group)
+				ffi.ToastHistoryRemoveGroupedTag(history.ptr(), tag, group)
 			}
 			return
 		}
 		aumid := hstring(toasts.aumid)
 		defer deleteHString(aumid)
 		if id == "" {
-			history.call(toastHistoryRemoveGroupID, group, aumid)
+			ffi.ToastHistoryRemoveGroupID(history.ptr(), group, aumid)
 		} else {
-			history.call(toastHistoryRemoveGroupedTagID, tag, group, aumid)
+			ffi.ToastHistoryRemoveGroupedTagID(history.ptr(), tag, group, aumid)
 		}
 	}
 	if legacyOnly {
@@ -1204,10 +1170,9 @@ func taskbar() *comObject {
 	}
 	comApartment()
 	var list *comObject
-	hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTaskbarList)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTaskbarList3)), uintptr(unsafe.Pointer(&list)))
+	hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidTaskbarList), 0, clsctxInprocServer, unsafe.Pointer(&iidTaskbarList3), unsafe.Pointer(&list))
 	if !failed(hr) {
-		if hr = list.call(taskbarHrInit); !failed(hr) {
+		if hr = ffi.TaskbarHrInit(list.ptr()); !failed(hr) {
 			taskbarList = list
 			return list
 		}
@@ -1237,11 +1202,11 @@ func (w *window) showOverlayBadge() {
 		return
 	}
 	if count == 0 {
-		list.call(taskbarSetOverlayIcon, w.hwnd, 0, 0)
+		ffi.TaskbarSetOverlayIcon(list.ptr(), w.hwnd, 0, nil)
 		return
 	}
 	const smCxSmIcon = 49
-	size, _, _ := getSystemMetrics.Call(smCxSmIcon)
+	size := ffi.GetSystemMetrics(smCxSmIcon)
 	label := strconv.FormatUint(uint64(count), 10)
 	if count > 99 {
 		label = "99+"
@@ -1251,9 +1216,9 @@ func (w *window) showOverlayBadge() {
 		return
 	}
 	desc := wide(label)
-	list.call(taskbarSetOverlayIcon, w.hwnd, icon, uintptr(unsafe.Pointer(desc)))
+	ffi.TaskbarSetOverlayIcon(list.ptr(), w.hwnd, icon, desc)
 	// The taskbar keeps a copy.
-	destroyIcon.Call(icon)
+	ffi.DestroyIcon(icon)
 }
 
 // badgeIcon draws label in white on a red disc size pixels across, as an
@@ -1261,14 +1226,14 @@ func (w *window) showOverlayBadge() {
 func badgeIcon(size int, label string) uintptr {
 	bi := bitmapInfo{Width: int32(size), Height: -int32(size), Planes: 1, BitCount: 32}
 	bi.Size = uint32(unsafe.Sizeof(bi)) - 4
-	dc, _, _ := createCompatibleDC.Call(0)
-	defer deleteDC.Call(dc)
+	dc := ffi.CreateCompatibleDC(0)
+	defer ffi.DeleteDC(dc)
 	var bits unsafe.Pointer
-	dib, _, _ := createDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	dib := ffi.CreateDIBSection(dc, unsafe.Pointer(&bi), 0, &bits, 0, 0)
 	if dib == 0 {
 		return 0
 	}
-	defer deleteObject.Call(dib)
+	defer ffi.DeleteObject(dib)
 	pix := unsafe.Slice((*byte)(bits), size*size*4)
 	// The disc's coverage of each pixel, four samples a side.
 	cover := make([]byte, size*size)
@@ -1290,34 +1255,32 @@ func badgeIcon(size int, label string) uintptr {
 			pix[i], pix[i+1], pix[i+2] = 0x23, 0x11, 0xe8
 		}
 	}
-	old, _, _ := selectObject.Call(dc, dib)
+	old := ffi.SelectObject(dc, dib)
 	const fwBold, transparent, antialiased = 700, 1, 4
 	height := -size * 3 / 4
 	if len(label) > 1 {
 		height = -size * 3 / 5
 	}
-	font, _, _ := createFontW.Call(uintptr(height), 0, 0, 0, fwBold, 0, 0, 0, 1, 0, 0, antialiased, 0,
-		uintptr(unsafe.Pointer(wide("Segoe UI"))))
-	oldFont, _, _ := selectObject.Call(dc, font)
-	setBkMode.Call(dc, transparent)
-	setTextColor.Call(dc, 0xffffff)
+	font := ffi.CreateFontW(uintptr(height), 0, 0, 0, fwBold, 0, 0, 0, 1, 0, 0, antialiased, 0, wide("Segoe UI"))
+	oldFont := ffi.SelectObject(dc, font)
+	ffi.SetBkMode(dc, transparent)
+	ffi.SetTextColor(dc, 0xffffff)
 	text := utf16Terminated(label)
 	box := rect{Right: int32(size), Bottom: int32(size)}
 	const dtCenter, dtVCenter, dtSingleLine = 0x1, 0x4, 0x20
-	drawTextW.Call(dc, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)-1), uintptr(unsafe.Pointer(&box)),
-		dtCenter|dtVCenter|dtSingleLine)
-	selectObject.Call(dc, oldFont)
-	deleteObject.Call(font)
-	selectObject.Call(dc, old)
+	ffi.DrawTextW(dc, &text[0], uintptr(len(text)-1), unsafe.Pointer(&box), dtCenter|dtVCenter|dtSingleLine)
+	ffi.SelectObject(dc, oldFont)
+	ffi.DeleteObject(font)
+	ffi.SelectObject(dc, old)
 	// GDI leaves its text's alpha at 0: the disc's coverage is every
 	// pixel's, premultiplied.
 	for i, a := range cover {
 		p := pix[i*4 : i*4+4]
 		p[0], p[1], p[2], p[3] = byte(int(p[0])*int(a)/255), byte(int(p[1])*int(a)/255), byte(int(p[2])*int(a)/255), a
 	}
-	mask, _, _ := createBitmap.Call(uintptr(size), uintptr(size), 1, 1, 0)
-	defer deleteObject.Call(mask)
+	mask := ffi.CreateBitmap(uintptr(size), uintptr(size), 1, 1, 0)
+	defer ffi.DeleteObject(mask)
 	info := iconInfo{Icon: 1, Mask: mask, Color: dib}
-	icon, _, _ := createIconIndirect.Call(uintptr(unsafe.Pointer(&info)))
+	icon := ffi.CreateIconIndirect(unsafe.Pointer(&info))
 	return icon
 }

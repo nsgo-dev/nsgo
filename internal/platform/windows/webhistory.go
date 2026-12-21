@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // WebView2 exposes history's kinds in NavigationStarting, but not its entry identities. CDP supplies those identities without asking page JavaScript.
@@ -39,7 +40,7 @@ func (wv *webView) devTools(method, params, what string, done func(string, error
 		}
 		done(wideString((*uint16)(result)), nil)
 	})
-	if hr := web.call(webCallDevTools, uintptr(unsafe.Pointer(wide(method))), uintptr(unsafe.Pointer(wide(params))), h.ptr()); failed(hr) {
+	if hr := ffi.WebCallDevTools(web.ptr(), wide(method), wide(params), h.ptr()); failed(hr) {
 		h.release()
 		done("", hresultError("nsgo: the web view could not "+what, hr))
 	}
@@ -105,7 +106,7 @@ func (wv *webView) historyCommand(command driver.WebCommand) {
 				wv.serveHTML()
 			}
 			wv.historyKind = webNavigationReload
-			if hr := wv.web.call(webReload); failed(hr) {
+			if hr := ffi.WebReload(wv.web.ptr()); failed(hr) {
 				wv.historySource = nil
 				wv.navigate()
 			}

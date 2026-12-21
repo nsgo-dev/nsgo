@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Speech recognition through WinRT's Windows.Media.SpeechRecognition.SpeechRecognizer and its ContinuousRecognitionSession: one session in the process at a time, a new one aborting the one before. Its state is the UI thread's; WinRT completion and session callbacks run on worker threads and post extracted values back to the window.
@@ -126,7 +127,7 @@ func (w *window) speech(id uint32, r driver.SpeechRequest) {
 			return
 		}
 		var stopOp *comObject
-		hr := run.session.call(continuousStopAsync, uintptr(unsafe.Pointer(&stopOp)))
+		hr := ffi.ContinuousStopAsync(run.session.ptr(), unsafe.Pointer(&stopOp))
 		if failed(hr) || stopOp == nil {
 			run.complete(speechStatusUserCanceled)
 			return
@@ -134,7 +135,7 @@ func (w *window) speech(id uint32, r driver.SpeechRequest) {
 		// If StopAsync fails asynchronously (for instance if the session already stopped), ensure the session finishes rather than hanging.
 		stopDone := newHandler(&iidAsyncActionCompleted, func(_ uintptr, status unsafe.Pointer) {
 			ok := uintptr(status) == asyncStatusCompleted
-			if ok && failed(stopOp.call(asyncGetResults)) {
+			if ok && failed(ffi.AsyncActionGetResults(stopOp.ptr())) {
 				ok = false
 			}
 			stopOp.release()
@@ -147,7 +148,7 @@ func (w *window) speech(id uint32, r driver.SpeechRequest) {
 			}
 		})
 		stopDone.agile = true
-		if failed(stopOp.call(asyncPutCompleted, stopDone.ptr())) {
+		if failed(ffi.AsyncPutCompleted(stopOp.ptr(), stopDone.ptr())) {
 			stopOp.release()
 		}
 		stopDone.release()
@@ -180,7 +181,7 @@ func (run *speechRun) begin(lang string) {
 	}
 	run.rec2 = rec2
 	var session *comObject
-	if hr := rec2.call(speech2ContinuousSession, uintptr(unsafe.Pointer(&session))); failed(hr) || session == nil {
+	if hr := ffi.Speech2ContinuousSession(rec2.ptr(), unsafe.Pointer(&session)); failed(hr) || session == nil {
 		run.fail(speechHResultError(hr))
 		return
 	}
@@ -193,7 +194,7 @@ func (run *speechRun) begin(lang string) {
 			}
 			args := (*comObject)(rawArgs)
 			var hypothesis *comObject
-			if failed(args.call(hypothesisArgsHypothesisSlot, uintptr(unsafe.Pointer(&hypothesis)))) || hypothesis == nil {
+			if failed(ffi.HypothesisArgsHypothesisSlot(args.ptr(), unsafe.Pointer(&hypothesis))) || hypothesis == nil {
 				return
 			}
 			text := winrtStringProp(hypothesis, hypothesisTextSlot)
@@ -209,7 +210,7 @@ func (run *speechRun) begin(lang string) {
 		})
 		hyp.agile = true
 		var tok eventToken
-		hr := rec2.call(speech2AddHypothesis, hyp.ptr(), uintptr(unsafe.Pointer(&tok)))
+		hr := ffi.Speech2AddHypothesis(rec2.ptr(), hyp.ptr(), unsafe.Pointer(&tok))
 		hyp.release()
 		if !failed(hr) {
 			run.hasHypothesis = true
@@ -223,11 +224,11 @@ func (run *speechRun) begin(lang string) {
 		}
 		args := (*comObject)(rawArgs)
 		var result *comObject
-		if failed(args.call(continuousResultArgsSlot, uintptr(unsafe.Pointer(&result)))) || result == nil {
+		if failed(ffi.ContinuousResultArgsSlot(args.ptr(), unsafe.Pointer(&result))) || result == nil {
 			return
 		}
 		var status int32
-		if failed(result.call(resultStatusSlot, uintptr(unsafe.Pointer(&status)))) {
+		if failed(ffi.ResultStatusSlot(result.ptr(), &status)) {
 			status = speechStatusUnknown
 		}
 		text := winrtStringProp(result, resultTextSlot)
@@ -243,7 +244,7 @@ func (run *speechRun) begin(lang string) {
 	})
 	resHandler.agile = true
 	var resTok eventToken
-	hr := session.call(continuousAddResult, resHandler.ptr(), uintptr(unsafe.Pointer(&resTok)))
+	hr := ffi.ContinuousAddResult(session.ptr(), resHandler.ptr(), unsafe.Pointer(&resTok))
 	resHandler.release()
 	if failed(hr) {
 		run.fail(speechHResultError(hr))
@@ -257,7 +258,7 @@ func (run *speechRun) begin(lang string) {
 		if rawArgs != nil {
 			args := (*comObject)(rawArgs)
 			var s int32
-			if !failed(args.call(continuousCompletedStatusSlot, uintptr(unsafe.Pointer(&s)))) {
+			if !failed(ffi.ContinuousCompletedStatusSlot(args.ptr(), &s)) {
 				status = s
 			}
 		}
@@ -270,7 +271,7 @@ func (run *speechRun) begin(lang string) {
 	})
 	doneHandler.agile = true
 	var doneTok eventToken
-	hr = session.call(continuousAddCompleted, doneHandler.ptr(), uintptr(unsafe.Pointer(&doneTok)))
+	hr = ffi.ContinuousAddCompleted(session.ptr(), doneHandler.ptr(), unsafe.Pointer(&doneTok))
 	doneHandler.release()
 	if failed(hr) {
 		run.fail(speechHResultError(hr))
@@ -280,7 +281,7 @@ func (run *speechRun) begin(lang string) {
 	run.completedTok = doneTok
 
 	var compileOp *comObject
-	if hr := rec.call(speechCompileConstraintsAsync, uintptr(unsafe.Pointer(&compileOp))); failed(hr) || compileOp == nil {
+	if hr := ffi.SpeechCompileConstraintsAsync(rec.ptr(), unsafe.Pointer(&compileOp)); failed(hr) || compileOp == nil {
 		logging.Errorf("%v", hresultError("nsgo: speech: CompileConstraintsAsync", hr))
 		run.fail(speechHResultError(hr))
 		return
@@ -290,9 +291,9 @@ func (run *speechRun) begin(lang string) {
 		var errHR uintptr
 		if uintptr(status) == asyncStatusCompleted {
 			var comp *comObject
-			errHR = compileOp.call(asyncGetResults, uintptr(unsafe.Pointer(&comp)))
+			errHR = ffi.AsyncGetResults(compileOp.ptr(), unsafe.Pointer(&comp))
 			if !failed(errHR) && comp != nil {
-				if failed(comp.call(compilationStatusSlot, uintptr(unsafe.Pointer(&compStatus)))) {
+				if failed(ffi.CompilationStatusSlot(comp.ptr(), &compStatus)) {
 					compStatus = speechStatusUnknown
 				}
 				comp.release()
@@ -317,7 +318,7 @@ func (run *speechRun) begin(lang string) {
 		})
 	})
 	compileDone.agile = true
-	hr = compileOp.call(asyncPutCompleted, compileDone.ptr())
+	hr = ffi.AsyncPutCompleted(compileOp.ptr(), compileDone.ptr())
 	compileDone.release()
 	if failed(hr) {
 		compileOp.release()
@@ -330,7 +331,7 @@ func (run *speechRun) startListening() {
 		return
 	}
 	var startOp *comObject
-	hr := run.session.call(continuousStartAsync, uintptr(unsafe.Pointer(&startOp)))
+	hr := ffi.ContinuousStartAsync(run.session.ptr(), unsafe.Pointer(&startOp))
 	if failed(hr) || startOp == nil {
 		logging.Errorf("%v", hresultError("nsgo: speech: ContinuousRecognitionSession.StartAsync", hr))
 		run.fail(speechHResultError(hr))
@@ -339,7 +340,7 @@ func (run *speechRun) startListening() {
 	startDone := newHandler(&iidAsyncActionCompleted, func(_ uintptr, status unsafe.Pointer) {
 		var errHR uintptr
 		if uintptr(status) == asyncStatusCompleted {
-			errHR = startOp.call(asyncGetResults)
+			errHR = ffi.AsyncActionGetResults(startOp.ptr())
 		} else {
 			errHR = asyncErrorCode(startOp)
 		}
@@ -359,7 +360,7 @@ func (run *speechRun) startListening() {
 		})
 	})
 	startDone.agile = true
-	hr = startOp.call(asyncPutCompleted, startDone.ptr())
+	hr = ffi.AsyncPutCompleted(startOp.ptr(), startDone.ptr())
 	startDone.release()
 	if failed(hr) {
 		startOp.release()
@@ -397,21 +398,21 @@ func (run *speechRun) teardown(cancel bool) {
 		speechSession.run = nil
 	}
 	if run.rec2 != nil && run.hasHypothesis {
-		run.rec2.call(speech2RemoveHypothesis, u64Args(uint64(run.hypothesisTok.value))...)
+		ffi.Speech2RemoveHypothesis(run.rec2.ptr(), uint64(run.hypothesisTok.value))
 		run.hasHypothesis = false
 	}
 	if run.session != nil {
 		if run.hasResult {
-			run.session.call(continuousRemoveResult, u64Args(uint64(run.resultTok.value))...)
+			ffi.ContinuousRemoveResult(run.session.ptr(), uint64(run.resultTok.value))
 			run.hasResult = false
 		}
 		if run.hasCompleted {
-			run.session.call(continuousRemoveCompleted, u64Args(uint64(run.completedTok.value))...)
+			ffi.ContinuousRemoveCompleted(run.session.ptr(), uint64(run.completedTok.value))
 			run.hasCompleted = false
 		}
 		if cancel {
 			var cancelOp *comObject
-			if !failed(run.session.call(continuousCancelAsync, uintptr(unsafe.Pointer(&cancelOp)))) && cancelOp != nil {
+			if !failed(ffi.ContinuousCancelAsync(run.session.ptr(), unsafe.Pointer(&cancelOp))) && cancelOp != nil {
 				cancelOp.release()
 			}
 		}
@@ -424,7 +425,7 @@ func (run *speechRun) teardown(cancel bool) {
 	}
 	if run.recognizer != nil {
 		if closable := run.recognizer.query(&iidClosable); closable != nil {
-			closable.call(closableCloseSlot)
+			ffi.ClosableCloseSlot(closable.ptr())
 			closable.release()
 		}
 		run.recognizer.release()
@@ -461,7 +462,7 @@ func createWindowsSpeechRecognizer(lang string) (*comObject, string) {
 	defer langObj.release()
 
 	var rec *comObject
-	hr := factory.call(speechFactoryCreate, langObj.ptr(), uintptr(unsafe.Pointer(&rec)))
+	hr := ffi.SpeechFactoryCreate(factory.ptr(), langObj.ptr(), unsafe.Pointer(&rec))
 	if failed(hr) || rec == nil {
 		code := speechHResultError(hr)
 		if code == driver.SpeechFailed {
@@ -481,7 +482,7 @@ func createWinRTLanguage(tag string) *comObject {
 	h := hstring(tag)
 	defer deleteHString(h)
 	var lang *comObject
-	if failed(factory.call(languageFactoryCreate, h, uintptr(unsafe.Pointer(&lang)))) {
+	if failed(ffi.LanguageFactoryCreate(factory.ptr(), h, unsafe.Pointer(&lang))) {
 		return nil
 	}
 	return lang
@@ -494,18 +495,18 @@ func windowsSpeechTopicLanguages() []string {
 	}
 	defer statics.release()
 	var list *comObject
-	if failed(statics.call(speechStaticsSupportedTopic, uintptr(unsafe.Pointer(&list)))) || list == nil {
+	if failed(ffi.SpeechStaticsSupportedTopic(statics.ptr(), unsafe.Pointer(&list))) || list == nil {
 		return nil
 	}
 	defer list.release()
 	var n uint32
-	if failed(list.call(vectorViewSize, uintptr(unsafe.Pointer(&n)))) || n == 0 {
+	if failed(ffi.VectorViewSize(list.ptr(), &n)) || n == 0 {
 		return nil
 	}
 	out := make([]string, 0, n)
 	for i := range n {
 		var item *comObject
-		if failed(list.call(vectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&item)))) || item == nil {
+		if failed(ffi.VectorViewGetAt(list.ptr(), uintptr(i), unsafe.Pointer(&item))) || item == nil {
 			continue
 		}
 		if tag := winrtStringProp(item, languageTagSlot); tag != "" {
@@ -518,7 +519,7 @@ func windowsSpeechTopicLanguages() []string {
 
 func winrtStringProp(obj *comObject, slot int) string {
 	var h uintptr
-	if failed(obj.call(slot, uintptr(unsafe.Pointer(&h)))) {
+	if failed(ffi.SlotOut(obj.method(slot), obj.ptr(), unsafe.Pointer(&h))) {
 		return ""
 	}
 	defer deleteHString(h)
@@ -532,7 +533,7 @@ func asyncErrorCode(op *comObject) uintptr {
 	}
 	defer info.release()
 	var errHR int32
-	if failed(info.call(asyncInfoErrorCodeSlot, uintptr(unsafe.Pointer(&errHR)))) || errHR == 0 {
+	if failed(ffi.AsyncInfoErrorCodeSlot(info.ptr(), &errHR)) || errHR == 0 {
 		return 0x80004005
 	}
 	return uintptr(uint32(errHR))

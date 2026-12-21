@@ -10,9 +10,8 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
-
-var setMenuItemInfoW = user32.NewProc("SetMenuItemInfoW")
 
 const (
 	miimBitmap = 0x00000080
@@ -29,13 +28,13 @@ type menuItemInfo struct {
 
 // menuIconSize returns the pixel size for menu item bitmaps at w's DPI.
 func (w *window) menuIconSize() int {
-	if w != nil && w.hwnd != 0 && getSystemMetricsForDpi.Find() == nil {
-		dpi, _, _ := getDpiForWindow.Call(w.hwnd)
+	if w != nil && w.hwnd != 0 && ffi.ProcGetSystemMetricsForDpi.Find() == nil {
+		dpi := ffi.GetDpiForWindow(w.hwnd)
 		if dpi == 0 && w.scale > 0 {
 			dpi = uintptr(w.scale * 96)
 		}
 		if dpi > 0 {
-			if s, _, _ := getSystemMetricsForDpi.Call(smCxSmIcon, dpi); s >= 16 && s <= 64 {
+			if s := ffi.GetSystemMetricsForDpi(smCxSmIcon, dpi); s >= 16 && s <= 64 {
 				return int(s)
 			}
 		}
@@ -137,14 +136,14 @@ func createMenuBitmap(pix []byte, size int) uintptr {
 		BitCount: 32,
 	}
 	bi.Size = uint32(unsafe.Sizeof(bi)) - 4
-	dc, _, _ := createCompatibleDC.Call(0)
+	dc := ffi.CreateCompatibleDC(0)
 	if dc == 0 {
 		return 0
 	}
-	defer deleteDC.Call(dc)
+	defer ffi.DeleteDC(dc)
 
 	var bits unsafe.Pointer
-	dib, _, _ := createDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	dib := ffi.CreateDIBSection(dc, unsafe.Pointer(&bi), 0, &bits, 0, 0)
 	if dib == 0 || bits == nil {
 		return 0
 	}
@@ -155,13 +154,13 @@ func createMenuBitmap(pix []byte, size int) uintptr {
 func attachMenuIcon(menu uintptr, pos uint32, hbmp uintptr) {
 	mi := menuItemInfo{fMask: miimBitmap, hbmpItem: hbmp}
 	mi.cbSize = uint32(unsafe.Sizeof(mi))
-	setMenuItemInfoW.Call(menu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mi)))
+	ffi.SetMenuItemInfoW(menu, uintptr(pos), 1, unsafe.Pointer(&mi))
 }
 
 func freeBitmaps(handles []uintptr) {
 	for _, h := range handles {
 		if h != 0 {
-			deleteObject.Call(h)
+			ffi.DeleteObject(h)
 		}
 	}
 }

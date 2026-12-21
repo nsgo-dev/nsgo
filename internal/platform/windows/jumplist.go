@@ -9,14 +9,12 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // The app's Jump List (core.Scope.SetDockMenu) and recent documents (core.Scope.AddRecentFile).
 
 var (
-	setCurrentProcessExplicitAppUserModelID = shell32.NewProc("SetCurrentProcessExplicitAppUserModelID")
-	shAddToRecentDocs                       = shell32.NewProc("SHAddToRecentDocs")
-
 	clsidDestinationList         = parseGUID("77f10cf0-3db5-4966-b520-b7c54fd35ed6")
 	iidCustomDestinationList     = parseGUID("6332debf-87b5-4670-90c0-5e57b408a49e")
 	clsidApplicationDestinations = parseGUID("86c14003-4d6b-4ef3-a7b4-0506663b2e68")
@@ -28,21 +26,6 @@ var (
 )
 
 const (
-	// ICustomDestinationList, IApplicationDestinations, IObjectCollection and IShellLinkW methods after IUnknown.
-	destinationListSetAppID            = 3
-	destinationListBeginList           = 4
-	destinationListAppendKnownCategory = 6
-	destinationListAddUserTasks        = 7
-	destinationListCommitList          = 8
-	destinationListDeleteList          = 10
-	destinationListAbortList           = 11
-	applicationDestinationsSetAppID    = 3
-	applicationDestinationsRemoveAll   = 5
-	objectCollectionAddObject          = 5
-	shellLinkSetArguments              = 11
-	shellLinkSetIconLocation           = 17
-	shellLinkSetPath                   = 20
-
 	knownCategoryRecent = 2 // KDC_RECENT
 	shardPathW          = 3 // SHARD_PATHW
 )
@@ -58,7 +41,7 @@ func setProcessAppUserModelID(id string) {
 	if id == "" {
 		return
 	}
-	if hr, _, _ := setCurrentProcessExplicitAppUserModelID.Call(uintptr(unsafe.Pointer(wide(id)))); failed(hr) {
+	if hr := ffi.SetCurrentProcessExplicitAppUserModelID(wide(id)); failed(hr) {
 		logging.Errorf("nsgo: SetCurrentProcessExplicitAppUserModelID: %#x", uint32(hr))
 	}
 }
@@ -88,13 +71,13 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 	var appID *uint16
 	if w.opts.ID != "" {
 		appID = wide(w.opts.ID)
-		if hr := list.call(destinationListSetAppID, uintptr(unsafe.Pointer(appID))); failed(hr) {
+		if hr := ffi.DestinationListSetAppID(list.ptr(), appID); failed(hr) {
 			logging.Errorf("nsgo: Jump List: SetAppID: %#x", uint32(hr))
 			return
 		}
 	}
 	if len(tasks) == 0 {
-		list.call(destinationListDeleteList, uintptr(unsafe.Pointer(appID)))
+		ffi.DestinationListDeleteList(list.ptr(), appID)
 		return
 	}
 	exe, err := os.Executable()
@@ -104,32 +87,32 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 	}
 	var slots uint32
 	var removed *comObject
-	if hr := list.call(destinationListBeginList, uintptr(unsafe.Pointer(&slots)), uintptr(unsafe.Pointer(&iidObjectArray)), uintptr(unsafe.Pointer(&removed))); failed(hr) {
+	if hr := ffi.DestinationListBeginList(list.ptr(), &slots, unsafe.Pointer(&iidObjectArray), unsafe.Pointer(&removed)); failed(hr) {
 		logging.Errorf("nsgo: Jump List: BeginList: %#x", uint32(hr))
 		return
 	}
 	removed.release()
 	collection := newCOMObject(&clsidObjectCollection, &iidObjectCollection)
 	if collection == nil {
-		list.call(destinationListAbortList)
+		ffi.DestinationListAbortList(list.ptr())
 		return
 	}
 	defer collection.release()
 	for _, e := range tasks {
 		if link := taskLink(exe, e.Label); link != nil {
-			collection.call(objectCollectionAddObject, link.ptr())
+			ffi.ObjectCollectionAddObject(collection.ptr(), link.ptr())
 			link.release()
 		}
 	}
 	// It fails while the app is registered for no file type, and the list goes without the category.
-	list.call(destinationListAppendKnownCategory, knownCategoryRecent)
-	step, hr := "AddUserTasks", list.call(destinationListAddUserTasks, collection.ptr())
+	ffi.DestinationListAppendKnownCategory(list.ptr(), knownCategoryRecent)
+	step, hr := "AddUserTasks", ffi.DestinationListAddUserTasks(list.ptr(), collection.ptr())
 	if !failed(hr) {
-		step, hr = "CommitList", list.call(destinationListCommitList)
+		step, hr = "CommitList", ffi.DestinationListCommitList(list.ptr())
 	}
 	if failed(hr) {
 		logging.Errorf("nsgo: Jump List: %s: %#x", step, uint32(hr))
-		list.call(destinationListAbortList)
+		ffi.DestinationListAbortList(list.ptr())
 	}
 }
 
@@ -148,11 +131,11 @@ func taskLink(exe, label string) *comObject {
 	path, args, title := wide(exe), wide(syscall.EscapeArg(dockTaskArgument+label)), wide(label)
 	// A task shows its link's System.Title.
 	titleVariant := propVariant{vt: 31, value: unsafe.Pointer(title)} // VT_LPWSTR
-	ok := !failed(link.call(shellLinkSetPath, uintptr(unsafe.Pointer(path)))) &&
-		!failed(link.call(shellLinkSetArguments, uintptr(unsafe.Pointer(args)))) &&
-		!failed(link.call(shellLinkSetIconLocation, uintptr(unsafe.Pointer(path)), 0)) &&
-		!failed(store.call(propertyStoreSetValue, uintptr(unsafe.Pointer(&pkeyTitle)), uintptr(unsafe.Pointer(&titleVariant)))) &&
-		!failed(store.call(propertyStoreCommit))
+	ok := !failed(ffi.ShellLinkSetPath(link.ptr(), path)) &&
+		!failed(ffi.ShellLinkSetArguments(link.ptr(), args)) &&
+		!failed(ffi.ShellLinkSetIconLocation(link.ptr(), path, 0)) &&
+		!failed(ffi.PropertyStoreSetValue(store.ptr(), unsafe.Pointer(&pkeyTitle), unsafe.Pointer(&titleVariant))) &&
+		!failed(ffi.PropertyStoreCommit(store.ptr()))
 	if !ok {
 		link.release()
 		return nil
@@ -166,7 +149,7 @@ func (w *window) recentFile(path string, clearRecent bool) {
 		return
 	}
 	if !clearRecent {
-		shAddToRecentDocs.Call(shardPathW, uintptr(unsafe.Pointer(wide(path))))
+		ffi.SHAddToRecentDocs(shardPathW, wide(path))
 		return
 	}
 	dests := newCOMObject(&clsidApplicationDestinations, &iidApplicationDestinations)
@@ -175,18 +158,17 @@ func (w *window) recentFile(path string, clearRecent bool) {
 	}
 	defer dests.release()
 	if w.opts.ID != "" {
-		if hr := dests.call(applicationDestinationsSetAppID, uintptr(unsafe.Pointer(wide(w.opts.ID)))); failed(hr) {
+		if hr := ffi.ApplicationDestinationsSetAppID(dests.ptr(), wide(w.opts.ID)); failed(hr) {
 			logging.Errorf("nsgo: recent documents: SetAppID: %#x", uint32(hr))
 			return
 		}
 	}
-	dests.call(applicationDestinationsRemoveAll)
+	ffi.ApplicationDestinationsRemoveAll(dests.ptr())
 }
 
 func newCOMObject(clsid, iid *guid) *comObject {
 	var object *comObject
-	hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(clsid)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&object)))
+	hr := ffi.CoCreateInstance(unsafe.Pointer(clsid), 0, clsctxInprocServer, unsafe.Pointer(iid), unsafe.Pointer(&object))
 	if failed(hr) {
 		logging.Errorf("nsgo: CoCreateInstance: %#x", uint32(hr))
 		return nil

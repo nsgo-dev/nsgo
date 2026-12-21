@@ -4,10 +4,10 @@ package windows
 
 import (
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A window's material is a DWM system backdrop, drawn behind the window's
@@ -18,12 +18,6 @@ import (
 // behind it, and WS_EX_NOREDIRECTIONBITMAP, which that needs, holds only
 // from the window's creation: such a window changes its backdrop any
 // time, and one started without stays opaque.
-
-var (
-	ntdll                        = syscall.NewLazyDLL("ntdll.dll")
-	rtlGetVersion                = ntdll.NewProc("RtlGetVersion")
-	dwmExtendFrameIntoClientArea = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
-)
 
 const (
 	dwmwaSystemBackdropType = 38
@@ -58,7 +52,7 @@ func windowsBuild() uint32 {
 		windowsBuildVal = func() uint32 {
 			var v osVersionInfo
 			v.Size = uint32(unsafe.Sizeof(v))
-			rtlGetVersion.Call(uintptr(unsafe.Pointer(&v)))
+			ffi.RtlGetVersion(unsafe.Pointer(&v))
 			switch {
 			case v.Major > 10:
 				return ^uint32(0)
@@ -79,12 +73,11 @@ func systemBackdrops() bool { return windowsBuild() >= backdropBuild }
 // material window or transparent window/panel shows its content through it.
 // Cached once per process so environment refreshes do not allocate a COM device.
 var compositionAvailable = sync.OnceValue(func() bool {
-	if dcompositionCreateDevice2.Find() != nil {
+	if ffi.ProcDCompositionCreateDevice2.Find() != nil {
 		return false
 	}
 	var device *comObject
-	hr, _, _ := dcompositionCreateDevice2.Call(0, uintptr(unsafe.Pointer(&iidDCompDesktopDevice)),
-		uintptr(unsafe.Pointer(&device)))
+	hr := ffi.DCompositionCreateDevice2(0, unsafe.Pointer(&iidDCompDesktopDevice), unsafe.Pointer(&device))
 	if failed(hr) || device == nil {
 		return false
 	}
@@ -117,12 +110,11 @@ func (w *window) applyMaterial() bool {
 		return false
 	}
 	m := margins{-1, -1, -1, -1}
-	if hr, _, _ := dwmExtendFrameIntoClientArea.Call(w.hwnd, uintptr(unsafe.Pointer(&m))); failed(hr) {
+	if hr := ffi.DwmExtendFrameIntoClientArea(w.hwnd, unsafe.Pointer(&m)); failed(hr) {
 		return false
 	}
 	backdrop := w.backdrop
-	if hr, _, _ := dwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType,
-		uintptr(unsafe.Pointer(&backdrop)), 4); failed(hr) {
+	if hr := ffi.DwmSetWindowAttribute(w.hwnd, dwmwaSystemBackdropType, unsafe.Pointer(&backdrop), 4); failed(hr) {
 		return false
 	}
 	return true
@@ -136,8 +128,8 @@ func (w *window) refreshMaterial() {
 		return
 	}
 	backdrop := w.backdrop
-	dwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&backdrop)), 4)
-	setWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoOwnerZOrder|swpNoActivate|swpFrameChanged)
+	ffi.DwmSetWindowAttribute(w.hwnd, dwmwaSystemBackdropType, unsafe.Pointer(&backdrop), 4)
+	ffi.SetWindowPos(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoOwnerZOrder|swpNoActivate|swpFrameChanged)
 }
 
 // setMaterial changes the backdrop of a window started with a material,
@@ -150,7 +142,7 @@ func (w *window) setMaterial(m driver.WindowMaterial) {
 	switch {
 	case m == driver.WindowMaterialNone:
 		backdrop := w.backdrop
-		dwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&backdrop)), 4)
+		ffi.DwmSetWindowAttribute(w.hwnd, dwmwaSystemBackdropType, unsafe.Pointer(&backdrop), 4)
 	case w.applyMaterial():
 		w.material = m
 	default:

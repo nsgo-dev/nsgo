@@ -23,24 +23,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/picked"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // The services Win32 performs: the clipboard's images and files, opening
 // URLs, the photo and file pickers, the save dialog, context menus, the app's appearance, the
 // window's frame and level, and the menu bar that hides.
-
-var (
-	comdlg32             = syscall.NewLazyDLL("comdlg32.dll")
-	uxtheme              = syscall.NewLazyDLL("uxtheme.dll")
-	getOpenFileNameW     = comdlg32.NewProc("GetOpenFileNameW")
-	commDlgExtendedError = comdlg32.NewProc("CommDlgExtendedError")
-	shellExecuteExW      = shell32.NewProc("ShellExecuteExW")
-	isIconic             = user32.NewProc("IsIconic")
-	setForegroundWindow  = user32.NewProc("SetForegroundWindow")
-	bringWindowToTop     = user32.NewProc("BringWindowToTop")
-	getWindowRect        = user32.NewProc("GetWindowRect")
-	endMenu              = user32.NewProc("EndMenu")
-)
 
 const (
 	swShowNormal = 1
@@ -70,12 +58,12 @@ const (
 // pngFormat is the clipboard format PNG-aware apps share images in.
 func pngFormat() uintptr {
 	name, _ := syscall.UTF16PtrFromString("PNG")
-	f, _, _ := registerClipboardFormatW.Call(uintptr(unsafe.Pointer(name)))
+	f, _ := ffi.RegisterClipboardFormatW(name)
 	return f
 }
 
 func formatAvailable(f uintptr) bool {
-	r, _, _ := isClipboardFormatAvailable.Call(f)
+	r := ffi.IsClipboardFormatAvailable(f)
 	return f != 0 && r != 0
 }
 
@@ -98,10 +86,10 @@ func (w *window) readClipboard(it *driver.MountItem) {
 	case driver.ClipboardReadHasImage:
 		ev.Finished = !formatAvailable(cfHDrop) && (formatAvailable(pngFormat()) || formatAvailable(cfDIB))
 	case driver.ClipboardReadFiles, driver.ClipboardReadImage:
-		if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+		if r, _ := ffi.OpenClipboard(w.hwnd); r == 0 {
 			break
 		}
-		h, _, _ := getClipboardData.Call(cfHDrop)
+		h := ffi.GetClipboardData(cfHDrop)
 		if h != 0 {
 			ev.URIs = hdropFiles(h)
 		}
@@ -109,7 +97,7 @@ func (w *window) readClipboard(it *driver.MountItem) {
 		if it.Clipboard == driver.ClipboardReadImage && len(ev.URIs) == 0 {
 			files = clipboardImage()
 		}
-		closeClipboard.Call()
+		ffi.CloseClipboard()
 		if it.Clipboard == driver.ClipboardReadImage {
 			ev.URIs = nil
 			if len(files) > 0 {
@@ -177,25 +165,25 @@ func (w *window) setClipboardImage(data []byte) {
 			dst[x], dst[x+1], dst[x+2], dst[x+3] = src[x+2]+white, src[x+1]+white, src[x]+white, 255
 		}
 	}
-	if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+	if r, _ := ffi.OpenClipboard(w.hwnd); r == 0 {
 		return
 	}
-	defer closeClipboard.Call()
-	emptyClipboard.Call()
+	defer ffi.CloseClipboard()
+	ffi.EmptyClipboard()
 	put := func(format uintptr, b []byte) {
-		h, _, _ := globalAlloc.Call(gmemMoveable, uintptr(len(b)))
+		h, _ := ffi.GlobalAlloc(gmemMoveable, uintptr(len(b)))
 		if h == 0 {
 			return
 		}
-		p, _, _ := globalLock.Call(h)
+		p, _ := ffi.GlobalLock(h)
 		if p == 0 {
-			globalFree.Call(h)
+			ffi.GlobalFree(h)
 			return
 		}
-		rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
-		globalUnlock.Call(h)
-		if r, _, _ := setClipboardData.Call(format, h); r == 0 {
-			globalFree.Call(h)
+		ffi.RtlMoveMemory(cptr(p), unsafe.Pointer(&b[0]), uintptr(len(b)))
+		ffi.GlobalUnlock(h)
+		if r, _ := ffi.SetClipboardData(format, h); r == 0 {
+			ffi.GlobalFree(h)
 		}
 	}
 	if f := pngFormat(); f != 0 {
@@ -240,7 +228,7 @@ func (w *window) shellOpenURL(u string) bool {
 	const flagNoUI = 0x00000400 // SEE_MASK_FLAG_NO_UI
 	info := shellExecuteInfo{Mask: flagNoUI, Hwnd: w.hwnd, Verb: wide("open"), File: wide(u), Show: swShowNormal}
 	info.Size = uint32(unsafe.Sizeof(info))
-	r, _, _ := shellExecuteExW.Call(uintptr(unsafe.Pointer(&info)))
+	r, _ := ffi.ShellExecuteExW(unsafe.Pointer(&info))
 	return r != 0
 }
 
@@ -251,7 +239,7 @@ func (w *window) openFile(f driver.SharedFile, id uint32) {
 	info := shellExecuteInfo{Mask: flagNoUI, Hwnd: w.hwnd, File: wide(f.Path), Show: swShowNormal}
 	info.Size = uint32(unsafe.Sizeof(info))
 	ev := driver.Event{Kind: driver.EventFiles, Count: id}
-	r, _, err := shellExecuteExW.Call(uintptr(unsafe.Pointer(&info)))
+	r, err := lastError(ffi.ShellExecuteExW(unsafe.Pointer(&info)))
 	const errNoAssociation = 1155 // ERROR_NO_ASSOCIATION
 	switch {
 	case r != 0:
@@ -267,7 +255,7 @@ func (w *window) revealFile(f driver.SharedFile, id uint32) {
 	params := wide(`/select,"` + f.Path + `"`)
 	info := shellExecuteInfo{Mask: flagNoUI, Hwnd: w.hwnd, Verb: wide("open"), File: wide("explorer.exe"), Parameters: params, Show: swShowNormal}
 	info.Size = uint32(unsafe.Sizeof(info))
-	r, _, err := shellExecuteExW.Call(uintptr(unsafe.Pointer(&info)))
+	r, err := lastError(ffi.ShellExecuteExW(unsafe.Pointer(&info)))
 	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: r != 0}
 	if r == 0 {
 		ev.Text = err.Error()
@@ -280,37 +268,38 @@ var (
 	iidFileOperation             = parseGUID("947AAB5F-0A5C-4C13-B4D6-4BF7836FC9F8")
 	iidFileOperationProgressSink = parseGUID("04B0F1A7-9490-44BC-96E1-4296A31252E2")
 
-	// recycleSinkVtbl is IFileOperationProgressSink's: PreDeleteItem refuses an item the Recycle Bin cannot take, PostDeleteItem records the outcome, and the rest accept. Each callback takes exactly the method's arguments, which 386's stdcall pops.
-	recycleSinkVtbl = [19]uintptr{
-		syscall.NewCallback(recycleSinkQueryInterface),
-		syscall.NewCallback(recycleSinkAddRef),
-		syscall.NewCallback(recycleSinkRelease),
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // StartOperations
-		syscall.NewCallback(func(s *recycleSink, hr uintptr) uintptr { return sOK }),                                           // FinishOperations
-		syscall.NewCallback(func(s *recycleSink, flags, item, name uintptr) uintptr { return sOK }),                            // PreRenameItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, name, hr, created uintptr) uintptr { return sOK }),               // PostRenameItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name uintptr) uintptr { return sOK }),                      // PreMoveItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name, hr, created uintptr) uintptr { return sOK }),         // PostMoveItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name uintptr) uintptr { return sOK }),                      // PreCopyItem
-		syscall.NewCallback(func(s *recycleSink, flags, item, dest, name, hr, created uintptr) uintptr { return sOK }),         // PostCopyItem
-		syscall.NewCallback(recycleSinkPreDelete),                                                                              // PreDeleteItem
-		syscall.NewCallback(recycleSinkPostDelete),                                                                             // PostDeleteItem
-		syscall.NewCallback(func(s *recycleSink, flags, dest, name uintptr) uintptr { return sOK }),                            // PreNewItem
-		syscall.NewCallback(func(s *recycleSink, flags, dest, name, template, attrs, hr, item uintptr) uintptr { return sOK }), // PostNewItem
-		syscall.NewCallback(func(s *recycleSink, total, done uintptr) uintptr { return sOK }),                                  // UpdateProgress
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // ResetTimer
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // PauseTimer
-		syscall.NewCallback(func(s *recycleSink) uintptr { return sOK }),                                                       // ResumeTimer
+	// recycleSinkStartOperations is IFileOperationProgressSink's: PreDeleteItem refuses an item the Recycle Bin cannot take, PostDeleteItem records the outcome, and the rest accept. Each callback takes exactly the method's arguments, which 386's stdcall pops.
+	recycleSinkStartOperations = [19]uintptr{
+		ffi.RecycleSinkQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return recycleSinkQueryInterface((*recycleSink)(a0), (*guid)(a1), a2)
+		}),
+		ffi.RecycleSinkAddRef(func(a0 unsafe.Pointer) uintptr { return recycleSinkAddRef((*recycleSink)(a0)) }),
+		ffi.RecycleSinkRelease(func(a0 unsafe.Pointer) uintptr { return recycleSinkRelease((*recycleSink)(a0)) }),
+		ffi.RecycleSinkStartOperations(func(_ unsafe.Pointer) uintptr { return sOK }),                                            // StartOperations
+		ffi.RecycleSinkFinishOperations(func(_ unsafe.Pointer, hr uintptr) uintptr { return sOK }),                               // FinishOperations
+		ffi.RecycleSinkPreRenameItem(func(_ unsafe.Pointer, flags, item, name uintptr) uintptr { return sOK }),                   // PreRenameItem
+		ffi.RecycleSinkPostRenameItem(func(_ unsafe.Pointer, flags, item, name, hr, created uintptr) uintptr { return sOK }),     // PostRenameItem
+		ffi.RecycleSinkPreMoveItem(func(_ unsafe.Pointer, flags, item, dest, name uintptr) uintptr { return sOK }),               // PreMoveItem
+		ffi.RecycleSinkPostMoveItem(func(_ unsafe.Pointer, flags, item, dest, name, hr, created uintptr) uintptr { return sOK }), // PostMoveItem
+		ffi.RecycleSinkPreCopyItem(func(_ unsafe.Pointer, flags, item, dest, name uintptr) uintptr { return sOK }),               // PreCopyItem
+		ffi.RecycleSinkPostCopyItem(func(_ unsafe.Pointer, flags, item, dest, name, hr, created uintptr) uintptr { return sOK }), // PostCopyItem
+		ffi.RecycleSinkPreDelete(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return recycleSinkPreDelete((*recycleSink)(a0), a1, (*comObject)(a2))
+		}), // PreDeleteItem
+		ffi.RecycleSinkPostDelete(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer, a3 uintptr, a4 unsafe.Pointer) uintptr {
+			return recycleSinkPostDelete((*recycleSink)(a0), a1, (*comObject)(a2), a3, (*comObject)(a4))
+		}), // PostDeleteItem
+		ffi.RecycleSinkPreNewItem(func(_ unsafe.Pointer, flags, dest, name uintptr) uintptr { return sOK }),                             // PreNewItem
+		ffi.RecycleSinkPostNewItem(func(_ unsafe.Pointer, flags, dest, name, template, attrs, hr, item uintptr) uintptr { return sOK }), // PostNewItem
+		ffi.RecycleSinkUpdateProgress(func(_ unsafe.Pointer, total, done uintptr) uintptr { return sOK }),                               // UpdateProgress
+		ffi.RecycleSinkResetTimer(func(_ unsafe.Pointer) uintptr { return sOK }),                                                        // ResetTimer
+		ffi.RecycleSinkPauseTimer(func(_ unsafe.Pointer) uintptr { return sOK }),                                                        // PauseTimer
+		ffi.RecycleSinkResumeTimer(func(_ unsafe.Pointer) uintptr { return sOK }),                                                       // ResumeTimer
 	}
 )
 
 // IFileOperation's methods, and the flags trashFile sets.
 const (
-	fileOperationSetOperationFlags       = 5
-	fileOperationDeleteItem              = 18
-	fileOperationPerformOperations       = 21
-	fileOperationGetAnyOperationsAborted = 22
-
 	fofAllowUndo               = 0x40
 	fofNoUI                    = 0x4 | 0x10 | 0x400 | 0x200 // FOF_NO_UI: FOF_SILENT, FOF_NOCONFIRMATION, FOF_NOERRORUI and FOF_NOCONFIRMMKDIR
 	fofxRecycleOnDelete        = 0x00080000
@@ -356,7 +345,7 @@ func recycleSinkPostDelete(s *recycleSink, flags uintptr, item *comObject, hr ui
 	s.deleted, s.result, s.recycled = true, uint32(hr), created != nil
 	if created != nil {
 		var name *uint16
-		if !failed(created.call(shellItemGetName, sigdnFileSysPath, uintptr(unsafe.Pointer(&name)))) {
+		if !failed(ffi.ShellItemGetName(created.ptr(), sigdnFileSysPath, &name)) {
 			s.at = takeString(name)
 		}
 	}
@@ -367,11 +356,6 @@ func recycleSinkPostDelete(s *recycleSink, flags uintptr, item *comObject, hr ui
 func recycleBinKeeps(size uint64, maxMB, policyPercent uint32, volume uint64) bool {
 	return size < min(uint64(maxMB)<<20, volume/100*uint64(policyPercent))
 }
-
-var (
-	getFinalPathNameByHandleW = kernel32.NewProc("GetFinalPathNameByHandleW")
-	getDiskFreeSpaceExW       = kernel32.NewProc("GetDiskFreeSpaceExW")
-)
 
 // recycleBinTakes reports whether the Recycle Bin keeps the item at path rather than deleting it for good, which Windows does to a file over the bin's size without telling IFileOperation's sink first: PreDeleteItem has the same flags as for a file it recycles, and FOF_WANTNUKEWARNING asks the user. The bin's size is the MaxCapacity Explorer keeps, in megabytes, under HKEY_CURRENT_USER for the GUID of the volume the item is on, through junctions, mounted folders and subst drives, capped by the RecycleBinSize policy's percentage of the volume where one is set. It answers false when it cannot tell, as on a network share, which has no volume GUID, or a volume whose bin Explorer has not sized. A folder it answers true for: the shell sizes a folder before recycling it and deletes one too large item by item, which the progress sink refuses. err is why the item could not be read.
 func recycleBinTakes(path string) (bool, error) {
@@ -392,7 +376,7 @@ func recycleBinTakes(path string) (bool, error) {
 	const volumeNameGUID = 0x1 // VOLUME_NAME_GUID
 	name := make([]uint16, len(path)+64)
 	for {
-		r, _, _ := getFinalPathNameByHandleW.Call(uintptr(h), uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)), volumeNameGUID)
+		r := ffi.GetFinalPathNameByHandleW(uintptr(h), &name[0], uintptr(len(name)), volumeNameGUID)
 		if r == 0 {
 			return false, nil
 		}
@@ -415,7 +399,7 @@ func recycleBinTakes(path string) (bool, error) {
 	const policies = `Software\Microsoft\Windows\CurrentVersion\Policies\Explorer`
 	percent := min(regDWORDIn(syscall.HKEY_CURRENT_USER, policies, "RecycleBinSize", 100), regDWORDIn(syscall.HKEY_LOCAL_MACHINE, policies, "RecycleBinSize", 100))
 	var free, total, totalFree uint64
-	getDiskFreeSpaceExW.Call(uintptr(unsafe.Pointer(root)), uintptr(unsafe.Pointer(&free)), uintptr(unsafe.Pointer(&total)), uintptr(unsafe.Pointer(&totalFree)))
+	ffi.GetDiskFreeSpaceExW(root, &free, &total, &totalFree)
 	return recycleBinKeeps(uint64(info.FileSizeHigh)<<32|uint64(info.FileSizeLow), maxMB, percent, total), nil
 }
 
@@ -431,7 +415,7 @@ func (w *window) trashFile(f driver.SharedFile, id uint32) {
 		w.engine.Dispatch(ev)
 		return
 	}
-	sink := &recycleSink{vtbl: &recycleSinkVtbl}
+	sink := &recycleSink{vtbl: &recycleSinkStartOperations}
 	// The operation holds the sink until it is released, which the deferred release below does first.
 	defer runtime.KeepAlive(sink)
 	if err := initCOM(); err != nil {
@@ -440,29 +424,27 @@ func (w *window) trashFile(f driver.SharedFile, id uint32) {
 		return
 	}
 	var op *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidFileOperation)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidFileOperation)), uintptr(unsafe.Pointer(&op))); failed(hr) || op == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidFileOperation), 0, clsctxInprocServer, unsafe.Pointer(&iidFileOperation), unsafe.Pointer(&op)); failed(hr) || op == nil {
 		ev.Text = hresultError(what, hr).Error()
 		w.engine.Dispatch(ev)
 		return
 	}
 	defer op.release()
 	var item *comObject
-	hr, _, _ := shCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(wide(f.Path))), 0,
-		uintptr(unsafe.Pointer(&iidShellItem)), uintptr(unsafe.Pointer(&item)))
+	hr := ffi.SHCreateItemFromParsingName(wide(f.Path), 0, unsafe.Pointer(&iidShellItem), unsafe.Pointer(&item))
 	if failed(hr) || item == nil {
 		ev.Text = hresultError(what, hr).Error()
 		w.engine.Dispatch(ev)
 		return
 	}
 	defer item.release()
-	if hr = op.call(fileOperationSetOperationFlags, fofAllowUndo|fofNoUI|fofxRecycleOnDelete); !failed(hr) {
-		if hr = op.call(fileOperationDeleteItem, item.ptr(), uintptr(unsafe.Pointer(sink))); !failed(hr) {
-			hr = op.call(fileOperationPerformOperations)
+	if hr = ffi.FileOperationSetOperationFlags(op.ptr(), fofAllowUndo|fofNoUI|fofxRecycleOnDelete); !failed(hr) {
+		if hr = ffi.FileOperationDeleteItem(op.ptr(), item.ptr(), unsafe.Pointer(sink)); !failed(hr) {
+			hr = ffi.FileOperationPerformOperations(op.ptr())
 		}
 	}
 	var aborted int32
-	op.call(fileOperationGetAnyOperationsAborted, uintptr(unsafe.Pointer(&aborted)))
+	ffi.FileOperationGetAnyOperationsAborted(op.ptr(), &aborted)
 	switch {
 	case sink.refused:
 		ev.Text = driver.NoTrash
@@ -657,26 +639,26 @@ var (
 	// Indirections for tests verifying modal serialization and post-destroy
 	// continuation guards without invoking Win32 UI loops.
 	modalPostMessageFn = func(hwnd, msg, wParam, lParam uintptr) {
-		postMessageW.Call(hwnd, msg, wParam, lParam)
+		ffi.PostMessageW(hwnd, msg, wParam, lParam)
 	}
 	endMenuFn = func() {
-		endMenu.Call()
+		ffi.EndMenu()
 	}
 	createPopupMenuFn = func() uintptr {
-		m, _, _ := createPopupMenu.Call()
+		m := ffi.CreatePopupMenu()
 		return m
 	}
 	destroyMenuFn = func(menu uintptr) {
-		destroyMenu.Call(menu)
+		ffi.DestroyMenu(menu)
 	}
 	clientToScreenFn = func(hwnd uintptr, p *point) {
-		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(p)))
+		ffi.ClientToScreen(hwnd, unsafe.Pointer(p))
 	}
 	setForegroundWindowFn = func(hwnd uintptr) {
-		setForegroundWindow.Call(hwnd)
+		ffi.SetForegroundWindow(hwnd)
 	}
 	trackPopupMenuExFn = func(menu, flags, x, y, owner, params uintptr) uintptr {
-		r, _, _ := trackPopupMenuEx.Call(menu, flags, x, y, owner, params)
+		r := ffi.TrackPopupMenuEx(menu, flags, x, y, owner, params)
 		return r
 	}
 	appendPopupMenuFn = func(w *window, menu uintptr, entries []driver.MenuEntry, refs *[]menuRef, bitmaps *[]uintptr) int {
@@ -688,7 +670,7 @@ var (
 		}
 	}
 	currentThreadIDFn = func() uint32 {
-		id, _, _ := getCurrentThreadID.Call()
+		id := ffi.GetCurrentThreadId()
 		return uint32(id)
 	}
 )
@@ -793,7 +775,7 @@ func (w *window) showDialog() {
 // dialogError is what CommDlgExtendedError says failed in a dialog that
 // returned false, nil when the user cancelled it.
 func dialogError() error {
-	code, _, _ := commDlgExtendedError.Call()
+	code := ffi.CommDlgExtendedError()
 	if code == 0 {
 		return nil
 	}
@@ -812,7 +794,7 @@ func (w *window) openDialog(name string, exts []string, limit int) ([]string, er
 		ofn.Flags |= ofnAllowMultiSelect
 	}
 	ofn.StructSize = uint32(unsafe.Sizeof(ofn))
-	if ok, _, _ := getOpenFileNameW.Call(uintptr(unsafe.Pointer(&ofn))); ok == 0 {
+	if ok := ffi.GetOpenFileNameW(unsafe.Pointer(&ofn)); ok == 0 {
 		if !w.modalAlive() {
 			return nil, nil
 		}
@@ -855,24 +837,6 @@ var (
 // IFileOpenDialog's methods, from IModalWindow's and IFileDialog's, and
 // those of the shell items it answers with.
 const (
-	fileDialogShow                = 3
-	fileDialogSetFileTypes        = 4
-	fileDialogAdvise              = 7
-	fileDialogUnadvise            = 8
-	fileDialogSetOptions          = 9
-	fileDialogGetOptions          = 10
-	fileDialogSetFolder           = 12
-	fileDialogGetFolder           = 13
-	fileDialogSetFileName         = 15
-	fileDialogSetTitle            = 17
-	fileDialogSetOkButtonLabel    = 18
-	fileDialogGetResult           = 20
-	fileDialogSetDefaultExtension = 22
-	fileDialogGetResults          = 27
-	itemArrayGetCount             = 7
-	itemArrayGetItemAt            = 8
-	shellItemGetName              = 5
-
 	fosOverwritePrompt          = 0x2
 	fosNoChangeDir              = 0x8
 	fosPickFolders              = 0x20
@@ -889,22 +853,31 @@ const (
 )
 
 var (
-	iidFileDialogEvents         = parseGUID("973510DB-7D7F-452B-8975-74A85828D354")
-	iidShellItem                = parseGUID("43826D1E-E718-42EE-BC55-A1E261C37BFE")
-	shCreateItemFromParsingName = shell32.NewProc("SHCreateItemFromParsingName")
+	iidFileDialogEvents = parseGUID("973510DB-7D7F-452B-8975-74A85828D354")
+	iidShellItem        = parseGUID("43826D1E-E718-42EE-BC55-A1E261C37BFE")
 
-	// fileDialogEventsVtbl is the IFileDialogEvents interface.
-	fileDialogEventsVtbl = [10]uintptr{
-		syscall.NewCallback(fileDialogEventsQueryInterface),
-		syscall.NewCallback(fileDialogEventsAddRef),
-		syscall.NewCallback(fileDialogEventsRelease),
-		syscall.NewCallback(fileDialogEventsFileOK),                                                   // OnFileOk
-		syscall.NewCallback(func(e *fileDialogEvents, dialog, folder uintptr) uintptr { return sOK }), // OnFolderChanging
-		syscall.NewCallback(fileDialogEventsFolderChange),                                             // OnFolderChange
-		syscall.NewCallback(func(e *fileDialogEvents, dialog uintptr) uintptr { return sOK }),         // OnSelectionChange
-		syscall.NewCallback(fileDialogEventsDefaultResponse),                                          // OnShareViolation
-		syscall.NewCallback(func(e *fileDialogEvents, dialog uintptr) uintptr { return sOK }),         // OnTypeChange
-		syscall.NewCallback(fileDialogEventsOverwrite),                                                // OnOverwrite
+	// fileDialogEventsFolderChanging is the IFileDialogEvents interface.
+	fileDialogEventsFolderChanging = [10]uintptr{
+		ffi.FileDialogEventsQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return fileDialogEventsQueryInterface((*fileDialogEvents)(a0), (*guid)(a1), a2)
+		}),
+		ffi.FileDialogEventsAddRef(func(a0 unsafe.Pointer) uintptr { return fileDialogEventsAddRef((*fileDialogEvents)(a0)) }),
+		ffi.FileDialogEventsRelease(func(a0 unsafe.Pointer) uintptr { return fileDialogEventsRelease((*fileDialogEvents)(a0)) }),
+		ffi.FileDialogEventsFileOK(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return fileDialogEventsFileOK((*fileDialogEvents)(a0), (*comObject)(a1))
+		}), // OnFileOk
+		ffi.FileDialogEventsFolderChanging(func(_ unsafe.Pointer, dialog, folder uintptr) uintptr { return sOK }), // OnFolderChanging
+		ffi.FileDialogEventsFolderChange(func(a0 unsafe.Pointer, a1 uintptr) uintptr {
+			return fileDialogEventsFolderChange((*fileDialogEvents)(a0), a1)
+		}), // OnFolderChange
+		ffi.FileDialogEventsSelectionChange(func(_ unsafe.Pointer, dialog uintptr) uintptr { return sOK }), // OnSelectionChange
+		ffi.FileDialogEventsDefaultResponse(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 *uint32) uintptr {
+			return fileDialogEventsDefaultResponse((*fileDialogEvents)(a0), a1, a2, a3)
+		}), // OnShareViolation
+		ffi.FileDialogEventsTypeChange(func(_ unsafe.Pointer, dialog uintptr) uintptr { return sOK }), // OnTypeChange
+		ffi.FileDialogEventsOverwrite(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer, a3 *uint32) uintptr {
+			return fileDialogEventsOverwrite((*fileDialogEvents)(a0), a1, (*comObject)(a2), a3)
+		}), // OnOverwrite
 	}
 )
 
@@ -975,29 +948,28 @@ func (w *window) leaveVirtualFolder() {
 		return
 	}
 	var folder *comObject
-	if failed(d.call(fileDialogGetFolder, uintptr(unsafe.Pointer(&folder)))) || folder == nil {
+	if failed(ffi.FileDialogGetFolder(d.ptr(), unsafe.Pointer(&folder))) || folder == nil {
 		return
 	}
 	defer folder.release()
 	var name *uint16
-	if !failed(folder.call(shellItemGetName, sigdnFileSysPath, uintptr(unsafe.Pointer(&name)))) {
+	if !failed(ffi.ShellItemGetName(folder.ptr(), sigdnFileSysPath, &name)) {
 		takeString(name)
 		return
 	}
 	name = nil
-	folder.call(shellItemGetName, sigdnDesktopAbsoluteParsing, uintptr(unsafe.Pointer(&name)))
+	ffi.ShellItemGetName(folder.ptr(), sigdnDesktopAbsoluteParsing, &name)
 	if strings.Contains(strings.ToUpper(takeString(name)), homeFolder) {
 		if home, err := os.UserHomeDir(); err == nil {
 			var item *comObject
-			if hr, _, _ := shCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(wide(home))), 0,
-				uintptr(unsafe.Pointer(&iidShellItem)), uintptr(unsafe.Pointer(&item))); !failed(hr) && item != nil {
-				d.call(fileDialogSetFolder, item.ptr())
+			if hr := ffi.SHCreateItemFromParsingName(wide(home), 0, unsafe.Pointer(&iidShellItem), unsafe.Pointer(&item)); !failed(hr) && item != nil {
+				ffi.FileDialogSetFolder(d.ptr(), item.ptr())
 				item.release()
 			}
 		}
 	}
 	empty := uint16(0)
-	d.call(fileDialogSetFileName, uintptr(unsafe.Pointer(&empty)))
+	ffi.FileDialogSetFileName(d.ptr(), &empty)
 }
 
 // comFilterSpec is COMDLG_FILTERSPEC, the name and pattern shown by an IFileDialog filter menu.
@@ -1012,33 +984,32 @@ func (w *window) fileDialog(r driver.FilesRequest) ([]string, error) {
 		return nil, err
 	}
 	var dialog *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidFileOpenDialog)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidFileOpenDialog)), uintptr(unsafe.Pointer(&dialog))); failed(hr) || dialog == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidFileOpenDialog), 0, clsctxInprocServer, unsafe.Pointer(&iidFileOpenDialog), unsafe.Pointer(&dialog)); failed(hr) || dialog == nil {
 		return nil, hresultError("no file dialog", hr)
 	}
 	defer dialog.release()
 	var options uint32
-	dialog.call(fileDialogGetOptions, uintptr(unsafe.Pointer(&options)))
+	ffi.FileDialogGetOptions(dialog.ptr(), &options)
 	options |= fosForceFileSystem | fosPathMustExist | fosNoChangeDir
 	if r.Limit > 1 {
 		options |= fosAllowMultiSelect
 	}
-	if hr := dialog.call(fileDialogSetOptions, uintptr(options)); failed(hr) {
+	if hr := ffi.FileDialogSetOptions(dialog.ptr(), uintptr(options)); failed(hr) {
 		return nil, hresultError("file dialog options", hr)
 	}
 	if r.Title != "" {
-		dialog.call(fileDialogSetTitle, uintptr(unsafe.Pointer(wide(r.Title))))
+		ffi.FileDialogSetTitle(dialog.ptr(), wide(r.Title))
 	}
 	if r.Button != "" {
-		dialog.call(fileDialogSetOkButtonLabel, uintptr(unsafe.Pointer(wide(r.Button))))
+		ffi.FileDialogSetOkButtonLabel(dialog.ptr(), wide(r.Button))
 	}
 	name, pattern := fileFilter(r)
 	filter := comFilterSpec{name: wide(name), pattern: wide(pattern)}
-	if hr := dialog.call(fileDialogSetFileTypes, 1, uintptr(unsafe.Pointer(&filter))); failed(hr) {
+	if hr := ffi.FileDialogSetFileTypes(dialog.ptr(), 1, unsafe.Pointer(&filter)); failed(hr) {
 		return nil, hresultError("file dialog types", hr)
 	}
 	setDialogFolder(dialog, r.Start)
-	hr := dialog.call(fileDialogShow, w.owner())
+	hr := ffi.FileDialogShow(dialog.ptr(), w.owner())
 	if !w.modalAlive() {
 		return nil, nil
 	}
@@ -1050,7 +1021,7 @@ func (w *window) fileDialog(r driver.FilesRequest) ([]string, error) {
 	}
 	if r.Limit <= 1 {
 		var item *comObject
-		if hr := dialog.call(fileDialogGetResult, uintptr(unsafe.Pointer(&item))); failed(hr) || item == nil {
+		if hr := ffi.FileDialogGetResult(dialog.ptr(), unsafe.Pointer(&item)); failed(hr) || item == nil {
 			return nil, hresultError("no file chosen", hr)
 		}
 		defer item.release()
@@ -1105,9 +1076,8 @@ func setDialogFolder(dialog *comObject, start string) {
 		return
 	}
 	var item *comObject
-	if hr, _, _ := shCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(wide(start))), 0,
-		uintptr(unsafe.Pointer(&iidShellItem)), uintptr(unsafe.Pointer(&item))); !failed(hr) && item != nil {
-		dialog.call(fileDialogSetFolder, item.ptr())
+	if hr := ffi.SHCreateItemFromParsingName(wide(start), 0, unsafe.Pointer(&iidShellItem), unsafe.Pointer(&item)); !failed(hr) && item != nil {
+		ffi.FileDialogSetFolder(dialog.ptr(), item.ptr())
 		item.release()
 	}
 }
@@ -1115,7 +1085,7 @@ func setDialogFolder(dialog *comObject, start string) {
 // shellItemPath is the file system path of a shell item the dialog answered with.
 func shellItemPath(item *comObject) (string, error) {
 	var path *uint16
-	if hr := item.call(shellItemGetName, sigdnFileSysPath, uintptr(unsafe.Pointer(&path))); failed(hr) || path == nil {
+	if hr := ffi.ShellItemGetName(item.ptr(), sigdnFileSysPath, &path); failed(hr) || path == nil {
 		return "", hresultError("file dialog path", hr)
 	}
 	return takeString(path), nil
@@ -1124,16 +1094,16 @@ func shellItemPath(item *comObject) (string, error) {
 // dialogResults are the paths of the items chosen in a multiple-selection dialog, at most limit.
 func dialogResults(dialog *comObject, limit int) ([]string, error) {
 	var items *comObject
-	if hr := dialog.call(fileDialogGetResults, uintptr(unsafe.Pointer(&items))); failed(hr) || items == nil {
+	if hr := ffi.FileDialogGetResults(dialog.ptr(), unsafe.Pointer(&items)); failed(hr) || items == nil {
 		return nil, hresultError("no files chosen", hr)
 	}
 	defer items.release()
 	var n uint32
-	items.call(itemArrayGetCount, uintptr(unsafe.Pointer(&n)))
+	ffi.ItemArrayGetCount(items.ptr(), &n)
 	paths := make([]string, 0, min(int(n), max(limit, 1)))
 	for i := uint32(0); i < n && len(paths) < max(limit, 1); i++ {
 		var item *comObject
-		if failed(items.call(itemArrayGetItemAt, uintptr(i), uintptr(unsafe.Pointer(&item)))) || item == nil {
+		if failed(ffi.ItemArrayGetItemAt(items.ptr(), uintptr(i), unsafe.Pointer(&item))) || item == nil {
 			continue
 		}
 		path, err := shellItemPath(item)
@@ -1152,38 +1122,37 @@ func (w *window) folderDialog(r driver.DirectoriesRequest) ([]string, error) {
 		return nil, err
 	}
 	var dialog *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidFileOpenDialog)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidFileOpenDialog)), uintptr(unsafe.Pointer(&dialog))); failed(hr) || dialog == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidFileOpenDialog), 0, clsctxInprocServer, unsafe.Pointer(&iidFileOpenDialog), unsafe.Pointer(&dialog)); failed(hr) || dialog == nil {
 		return nil, hresultError("no folder dialog", hr)
 	}
 	defer dialog.release()
 	var options uint32
-	dialog.call(fileDialogGetOptions, uintptr(unsafe.Pointer(&options)))
+	ffi.FileDialogGetOptions(dialog.ptr(), &options)
 	options |= fosPickFolders | fosForceFileSystem | fosPathMustExist | fosNoChangeDir
 	if r.Limit > 1 {
 		options |= fosAllowMultiSelect
 	}
 	if r.Title != "" {
-		dialog.call(fileDialogSetTitle, uintptr(unsafe.Pointer(wide(r.Title))))
+		ffi.FileDialogSetTitle(dialog.ptr(), wide(r.Title))
 	}
 	if r.Button != "" {
-		dialog.call(fileDialogSetOkButtonLabel, uintptr(unsafe.Pointer(wide(r.Button))))
+		ffi.FileDialogSetOkButtonLabel(dialog.ptr(), wide(r.Button))
 	}
 	setDialogFolder(dialog, r.Start)
-	dialog.call(fileDialogSetOptions, uintptr(options))
-	events := &fileDialogEvents{vtbl: &fileDialogEventsVtbl, folderOpen: func() {
+	ffi.FileDialogSetOptions(dialog.ptr(), uintptr(options))
+	events := &fileDialogEvents{vtbl: &fileDialogEventsFolderChanging, folderOpen: func() {
 		// Check the folder once the dialog has finished opening and naming it.
 		if w.modalAlive() {
 			modalPostMessageFn(w.hwnd, wmFolderChange, 0, 0)
 		}
 	}}
 	var cookie uint32
-	advised := !failed(dialog.call(fileDialogAdvise, uintptr(unsafe.Pointer(events)), uintptr(unsafe.Pointer(&cookie))))
+	advised := !failed(ffi.FileDialogAdvise(dialog.ptr(), unsafe.Pointer(events), &cookie))
 	w.folderPick = dialog
-	hr := dialog.call(fileDialogShow, w.owner())
+	hr := ffi.FileDialogShow(dialog.ptr(), w.owner())
 	w.folderPick = nil
 	if advised {
-		dialog.call(fileDialogUnadvise, uintptr(cookie))
+		ffi.FileDialogUnadvise(dialog.ptr(), uintptr(cookie))
 	}
 	runtime.KeepAlive(events)
 	if !w.modalAlive() {
@@ -1195,20 +1164,20 @@ func (w *window) folderDialog(r driver.DirectoriesRequest) ([]string, error) {
 		return nil, hresultError("folder dialog", hr)
 	}
 	var items *comObject
-	if hr := dialog.call(fileDialogGetResults, uintptr(unsafe.Pointer(&items))); failed(hr) || items == nil {
+	if hr := ffi.FileDialogGetResults(dialog.ptr(), unsafe.Pointer(&items)); failed(hr) || items == nil {
 		return nil, hresultError("no folders chosen", hr)
 	}
 	defer items.release()
 	var n uint32
-	items.call(itemArrayGetCount, uintptr(unsafe.Pointer(&n)))
+	ffi.ItemArrayGetCount(items.ptr(), &n)
 	var paths []string
 	for i := range min(int(n), max(r.Limit, 1)) {
 		var item *comObject
-		if failed(items.call(itemArrayGetItemAt, uintptr(i), uintptr(unsafe.Pointer(&item)))) || item == nil {
+		if failed(ffi.ItemArrayGetItemAt(items.ptr(), uintptr(i), unsafe.Pointer(&item))) || item == nil {
 			continue
 		}
 		var name *uint16
-		if !failed(item.call(shellItemGetName, sigdnFileSysPath, uintptr(unsafe.Pointer(&name)))) {
+		if !failed(ffi.ShellItemGetName(item.ptr(), sigdnFileSysPath, &name)) {
 			if p := takeString(name); p != "" {
 				paths = append(paths, p)
 			}
@@ -1225,26 +1194,25 @@ func (w *window) saveDialog(name, start string, preflight *saveDialogPreflight) 
 		return "", err
 	}
 	var dialog *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidFileSaveDialog)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidFileSaveDialog)), uintptr(unsafe.Pointer(&dialog))); failed(hr) || dialog == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidFileSaveDialog), 0, clsctxInprocServer, unsafe.Pointer(&iidFileSaveDialog), unsafe.Pointer(&dialog)); failed(hr) || dialog == nil {
 		return "", hresultError("no save dialog", hr)
 	}
 	defer dialog.release()
 	var options uint32
-	dialog.call(fileDialogGetOptions, uintptr(unsafe.Pointer(&options)))
+	ffi.FileDialogGetOptions(dialog.ptr(), &options)
 	options |= fosForceFileSystem | fosPathMustExist | fosNoChangeDir | fosOverwritePrompt
-	if hr := dialog.call(fileDialogSetOptions, uintptr(options)); failed(hr) {
+	if hr := ffi.FileDialogSetOptions(dialog.ptr(), uintptr(options)); failed(hr) {
 		return "", hresultError("save dialog options", hr)
 	}
 	filter := comFilterSpec{name: wide("All files"), pattern: wide("*.*")}
-	if hr := dialog.call(fileDialogSetFileTypes, 1, uintptr(unsafe.Pointer(&filter))); failed(hr) {
+	if hr := ffi.FileDialogSetFileTypes(dialog.ptr(), 1, unsafe.Pointer(&filter)); failed(hr) {
 		return "", hresultError("save dialog types", hr)
 	}
-	if hr := dialog.call(fileDialogSetFileName, uintptr(unsafe.Pointer(wide(name)))); failed(hr) {
+	if hr := ffi.FileDialogSetFileName(dialog.ptr(), wide(name)); failed(hr) {
 		return "", hresultError("save dialog name", hr)
 	}
 	if ext := strings.TrimPrefix(filepath.Ext(name), "."); ext != "" {
-		dialog.call(fileDialogSetDefaultExtension, uintptr(unsafe.Pointer(wide(ext))))
+		ffi.FileDialogSetDefaultExtension(dialog.ptr(), wide(ext))
 	}
 	setDialogFolder(dialog, start)
 	if preflight != nil {
@@ -1253,23 +1221,23 @@ func (w *window) saveDialog(name, start string, preflight *saveDialogPreflight) 
 			return "", fmt.Errorf("%s", driver.NoSavePreflight)
 		}
 		defer customize.release()
-		if hr := customize.call(fileDialogAddText, saveRefusalControl, uintptr(unsafe.Pointer(wide("")))); failed(hr) {
+		if hr := ffi.FileDialogAddText(customize.ptr(), saveRefusalControl, wide("")); failed(hr) {
 			return "", hresultError("save dialog refusal text", hr)
 		}
-		customize.call(fileDialogSetState, saveRefusalControl, 0)
+		ffi.FileDialogSetState(customize.ptr(), saveRefusalControl, 0)
 		preflight.customize = customize
-		events := &fileDialogEvents{vtbl: &fileDialogEventsVtbl, fileOK: preflight.fileOK, overwrite: preflight.confirmOverwrite}
+		events := &fileDialogEvents{vtbl: &fileDialogEventsFolderChanging, fileOK: preflight.fileOK, overwrite: preflight.confirmOverwrite}
 		var cookie uint32
-		if hr := dialog.call(fileDialogAdvise, uintptr(unsafe.Pointer(events)), uintptr(unsafe.Pointer(&cookie))); failed(hr) {
+		if hr := ffi.FileDialogAdvise(dialog.ptr(), unsafe.Pointer(events), &cookie); failed(hr) {
 			return "", hresultError("save dialog preflight", hr)
 		}
 		defer func() {
 			preflight.closed = true
-			dialog.call(fileDialogUnadvise, uintptr(cookie))
+			ffi.FileDialogUnadvise(dialog.ptr(), uintptr(cookie))
 			runtime.KeepAlive(events)
 		}()
 	}
-	hr := dialog.call(fileDialogShow, w.owner())
+	hr := ffi.FileDialogShow(dialog.ptr(), w.owner())
 	if !w.modalAlive() {
 		return "", nil
 	}
@@ -1289,7 +1257,7 @@ func (w *window) saveDialog(name, start string, preflight *saveDialogPreflight) 
 // saveDialogPath works after Show returns and from an OnFileOk event.
 func saveDialogPath(dialog *comObject) (string, error) {
 	var item *comObject
-	if hr := dialog.call(fileDialogGetResult, uintptr(unsafe.Pointer(&item))); failed(hr) || item == nil {
+	if hr := ffi.FileDialogGetResult(dialog.ptr(), unsafe.Pointer(&item)); failed(hr) || item == nil {
 		return "", hresultError("no save path chosen", hr)
 	}
 	defer item.release()
@@ -1329,7 +1297,7 @@ func (w *window) trayMenu(id uint32, entries []driver.MenuEntry, popup uint32) {
 		endMenuFn()
 	}
 	var at point
-	getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
+	ffi.GetCursorPos(unsafe.Pointer(&at))
 	w.popups = append(w.popups, popupRequest{entries: entries, at: driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}, id: popup, screen: true, tray: id})
 	modalPostMessageFn(w.hwnd, wmPopup, 0, 0)
 }
@@ -1455,10 +1423,10 @@ func (w *window) setAppearance(a driver.Appearance) {
 // SetPreferredAppMode (ordinal 135) and FlushMenuThemes (136), as NSH and
 // Explorer use them.
 func darkMenus(a driver.Appearance) {
-	if uxtheme.Load() != nil {
+	if ffi.ModUxtheme.Load() != nil {
 		return
 	}
-	mode, err := getProcOrdinal(uxtheme.Handle(), 135)
+	mode, err := getProcOrdinal(ffi.ModUxtheme.Handle(), 135)
 	if err != nil {
 		return
 	}
@@ -1470,15 +1438,15 @@ func darkMenus(a driver.Appearance) {
 	case driver.AppearanceLight:
 		m = forceLight
 	}
-	syscall.SyscallN(mode, uintptr(m))
-	if flush, err := getProcOrdinal(uxtheme.Handle(), 136); err == nil && flush != 0 {
-		syscall.SyscallN(flush)
+	ffi.SetPreferredAppMode(mode, uintptr(m))
+	if flush, err := getProcOrdinal(ffi.ModUxtheme.Handle(), 136); err == nil && flush != 0 {
+		ffi.FlushMenuThemes(flush)
 	}
 }
 
 // getProcOrdinal returns the function of module exported at ordinal.
 func getProcOrdinal(module uintptr, ordinal uintptr) (uintptr, error) {
-	p, _, err := getProcAddress.Call(module, ordinal)
+	p, err := lastError(ffi.GetProcAddress(module, ordinal))
 	if p == 0 {
 		return 0, err
 	}
@@ -1496,10 +1464,10 @@ func (w *window) windowFrame() driver.WindowFrame {
 		return w.env.WindowFrame
 	}
 	var r rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&r))
 	corner, size := w.point(r.Left, r.Top), w.point(r.Right-r.Left, r.Bottom-r.Top)
 	// Through the window's monitor, in the points Env.Displays uses.
-	if monitor, _, _ := monitorFromWindow.Call(w.hwnd, monitorDefaultNear); monitor != 0 {
+	if monitor := ffi.MonitorFromWindow(w.hwnd, monitorDefaultNear); monitor != 0 {
 		for _, placement := range monitorLayout() {
 			if placement.monitor == monitor {
 				corner = placement.point(r.Left, r.Top)
@@ -1528,14 +1496,14 @@ func (w *window) setWindowFrame(f driver.WindowFrame) {
 	}
 	serial := w.panelFrameSerial
 	if w.zoomed() || isIconicWindow(w.hwnd) {
-		showWindow.Call(w.hwnd, swRestore)
+		ffi.ShowWindow(w.hwnd, swRestore)
 		if w.panelFrameSerial != serial {
 			return
 		}
 		f.Animated = false
 	}
 	var r rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&r))
 	x, y, cx, cy := r.Left, r.Top, r.Right-r.Left, r.Bottom-r.Top
 	px := w.px
 	if f.Move {
@@ -1560,7 +1528,7 @@ func (w *window) setWindowFrame(f driver.WindowFrame) {
 }
 
 func isIconicWindow(hwnd uintptr) bool {
-	r, _, _ := isIconic.Call(hwnd)
+	r := ffi.IsIconic(hwnd)
 	return r != 0
 }
 
@@ -1574,12 +1542,12 @@ func (w *window) setLevel(level driver.WindowLevel) {
 	w.level = level
 	switch level {
 	case driver.WindowLevelFloating, driver.WindowLevelScreenSaver:
-		setWindowPos.Call(w.hwnd, hwndTopmost, 0, 0, 0, 0, flags)
+		ffi.SetWindowPos(w.hwnd, hwndTopmost, 0, 0, 0, 0, flags)
 	case driver.WindowLevelDesktop:
-		setWindowPos.Call(w.hwnd, hwndNoTopmost, 0, 0, 0, 0, flags)
-		setWindowPos.Call(w.hwnd, hwndBottom, 0, 0, 0, 0, flags)
+		ffi.SetWindowPos(w.hwnd, hwndNoTopmost, 0, 0, 0, 0, flags)
+		ffi.SetWindowPos(w.hwnd, hwndBottom, 0, 0, 0, 0, flags)
 	default:
-		setWindowPos.Call(w.hwnd, hwndNoTopmost, 0, 0, 0, 0, flags)
+		ffi.SetWindowPos(w.hwnd, hwndNoTopmost, 0, 0, 0, 0, flags)
 	}
 }
 
@@ -1596,7 +1564,7 @@ func (w *window) raiseTopmost() {
 	if !w.raisesTopmost() {
 		return
 	}
-	setWindowPos.Call(w.hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+	ffi.SetWindowPos(w.hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 }
 
 // placePanel moves a panel beside the rectangle beside on side aligned by align when side is set (core.Window.ShowAt), inside the work area of the monitor that holds its center, else beside tray icon anchor, else, with no anchor or none the shell places, to the upper middle of the monitor with the pointer, as macOS shows it.
@@ -1609,12 +1577,12 @@ func (w *window) placePanel(anchor uint32, beside driver.Bounds, side driver.Win
 		return
 	}
 	var at point
-	getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
+	ffi.GetCursorPos(unsafe.Pointer(&at))
 	pointer := rect{at.X, at.Y, at.X + 1, at.Y + 1}
 	var mi monitorInfo
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&pointer)), monitorDefaultNear)
-	if r, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); r == 0 {
+	monitor := ffi.MonitorFromRect(unsafe.Pointer(&pointer), monitorDefaultNear)
+	if r := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&mi)); r == 0 {
 		return
 	}
 	width, height, ok := w.panelPixels(monitor)
@@ -1635,7 +1603,7 @@ func (w *window) fitPanel(f driver.WindowFrame) {
 		return
 	}
 	var current rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&current)))
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&current))
 	w.panelFrameSerial++
 	serial := w.panelFrameSerial
 	target := rect{current.Left, current.Top, current.Left + w.px(f.Width), current.Top + w.px(f.Height)}
@@ -1672,13 +1640,13 @@ func (w *window) fitPanel(f driver.WindowFrame) {
 // panelPixels returns the panel's size in pixels on monitor: its size in points now, at that monitor's scale, which may not be the one it was laid out at (a panel is made on the primary monitor).
 func (w *window) panelPixels(monitor uintptr) (width, height int32, ok bool) {
 	var client rect
-	if r, _, _ := getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client))); r == 0 || client.Right <= 0 || client.Bottom <= 0 {
+	if r := ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client)); r == 0 || client.Right <= 0 || client.Bottom <= 0 {
 		return 0, 0, false
 	}
 	size := w.point(client.Right, client.Bottom)
 	scale := w.scale
 	var dpi, dpiY uint32
-	if r, _, _ := getDpiForMonitor.Call(monitor, 0, uintptr(unsafe.Pointer(&dpi)), uintptr(unsafe.Pointer(&dpiY))); r == 0 && dpi > 0 {
+	if r := ffi.GetDpiForMonitor(monitor, 0, &dpi, &dpiY); r == 0 && dpi > 0 {
 		scale = float64(dpi) / 96 // MDT_EFFECTIVE_DPI
 	}
 	return int32(math.Round(float64(size.X) * scale)), int32(math.Round(float64(size.Y) * scale)), true
@@ -1691,7 +1659,7 @@ func (w *window) movePanel(x, y, width, height int32) {
 	if w.panelFrameSerial != serial {
 		return
 	}
-	dpi, _, _ := getDpiForWindow.Call(w.hwnd)
+	dpi := ffi.GetDpiForWindow(w.hwnd)
 	if dpi != 0 && float64(dpi)/96 != w.scale {
 		w.scale = float64(dpi) / 96
 		if w.engine != nil {
@@ -1717,8 +1685,8 @@ func (w *window) placeAtTray(id uint32) bool {
 	}
 	var mi monitorInfo
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&anchor)), monitorDefaultNear)
-	if r, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); r == 0 {
+	monitor := ffi.MonitorFromRect(unsafe.Pointer(&anchor), monitorDefaultNear)
+	if r := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&mi)); r == 0 {
 		return false
 	}
 	width, height, ok := w.panelPixels(monitor)
@@ -1785,18 +1753,18 @@ func (w *window) placeBeside(at driver.Bounds, side driver.WindowPlacement, alig
 // orderFront shows the window, restored when minimized, in front and focused. A panel floats above the ordinary windows, as desktop.OpenPanel's panel does on macOS, and keeps there when it shows or fronts; one that never takes the focus (SurfaceConfig.NoActivate) shows at the top of the topmost windows instead, leaving the foreground window and its keyboard focus as they are. A panel the app moved to another level (setLevel) shows at that level.
 func (w *window) orderFront() {
 	if w.kind == driver.SurfacePanel && w.noActivate {
-		showWindow.Call(w.hwnd, swShowNA)
+		ffi.ShowWindow(w.hwnd, swShowNA)
 		w.raiseTopmost()
 		return
 	}
 	if isIconicWindow(w.hwnd) {
-		showWindow.Call(w.hwnd, swRestore)
+		ffi.ShowWindow(w.hwnd, swRestore)
 	} else {
-		showWindow.Call(w.hwnd, w.firstShowCommand(swShow))
+		ffi.ShowWindow(w.hwnd, w.firstShowCommand(swShow))
 	}
 	w.raiseTopmost()
-	bringWindowToTop.Call(w.hwnd)
-	setForegroundWindow.Call(w.hwnd)
+	ffi.BringWindowToTop(w.hwnd)
+	ffi.SetForegroundWindow(w.hwnd)
 }
 
 // setMenuBar says when the menu bar shows.
@@ -1891,7 +1859,7 @@ func (w *window) hideMenuBar() {
 func osVersion() driver.OSVersion {
 	var v osVersionInfo
 	v.Size = uint32(unsafe.Sizeof(v))
-	if r, _, _ := rtlGetVersion.Call(uintptr(unsafe.Pointer(&v))); r != 0 {
+	if r := ffi.RtlGetVersion(unsafe.Pointer(&v)); r != 0 {
 		return driver.OSVersion{}
 	}
 	return driver.OSVersion{Major: int(v.Major), Minor: int(v.Minor)}

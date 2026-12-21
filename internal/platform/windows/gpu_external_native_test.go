@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 )
 
@@ -79,7 +80,7 @@ func TestD3D11ImportedNV12MatchesUpload(t *testing.T) {
 	}
 	init := d3d11SubresourceData{pSysMem: uintptr(unsafe.Pointer(&frame[0])), sysMemPitch: w}
 	var shared *comObject
-	if hr := decoder.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&td)), uintptr(unsafe.Pointer(&init)), uintptr(unsafe.Pointer(&shared))); failed(hr) {
+	if hr := ffi.D3DCreateTexture2D(decoder.ptr(), unsafe.Pointer(&td), unsafe.Pointer(&init), unsafe.Pointer(&shared)); failed(hr) {
 		t.Skip(hresultError("this adapter cannot create shared NV12 textures", hr))
 	}
 	defer shared.release()
@@ -88,7 +89,7 @@ func TestD3D11ImportedNV12MatchesUpload(t *testing.T) {
 		t.Fatal("no IDXGIResource1")
 	}
 	var handle uintptr
-	hr := res.call(dxgiResource1CreateSharedHandle, 0, dxgiSharedResourceRead|dxgiSharedResourceWrite, 0, uintptr(unsafe.Pointer(&handle)))
+	hr := ffi.DXGIResource1CreateSharedHandle(res.ptr(), 0, dxgiSharedResourceRead|dxgiSharedResourceWrite, 0, &handle)
 	res.release()
 	if failed(hr) {
 		t.Fatal(hresultError("CreateSharedHandle", hr))
@@ -100,10 +101,10 @@ func TestD3D11ImportedNV12MatchesUpload(t *testing.T) {
 		t.Fatal("no IDXGIKeyedMutex")
 	}
 	defer mutex.release()
-	if hr := mutex.call(keyedMutexAcquireSync, keyedMutexArgs(0, 1000)...); failed(hr) || uint32(hr) == d3dKeyedMutexWaitTimeout {
+	if hr := ffi.KeyedMutexAcquireSync(mutex.ptr(), 0, 1000); failed(hr) || uint32(hr) == d3dKeyedMutexWaitTimeout {
 		t.Fatalf("decoder AcquireSync(0) = %#x", hr)
 	}
-	if hr := mutex.call(keyedMutexReleaseSync, keyedMutexArgs(1)...); failed(hr) {
+	if hr := ffi.KeyedMutexReleaseSync(mutex.ptr(), 1); failed(hr) {
 		t.Fatal(hresultError("decoder ReleaseSync(1)", hr))
 	}
 
@@ -194,10 +195,10 @@ func TestD3D11ImportedNV12MatchesUpload(t *testing.T) {
 		t.Fatalf("pixel (3, 1) = %v, want Y %d U %d V %d", px, frame[1*w+3], frame[w*h+2], frame[w*h+3])
 	}
 	// The renderer gave key 1 back, so the decoder can take it again.
-	if hr := mutex.call(keyedMutexAcquireSync, keyedMutexArgs(1, 1000)...); failed(hr) || uint32(hr) == d3dKeyedMutexWaitTimeout {
+	if hr := ffi.KeyedMutexAcquireSync(mutex.ptr(), 1, 1000); failed(hr) || uint32(hr) == d3dKeyedMutexWaitTimeout {
 		t.Fatalf("decoder AcquireSync(1) after rendering = %#x", hr)
 	}
-	mutex.call(keyedMutexReleaseSync, keyedMutexArgs(1)...)
+	ffi.KeyedMutexReleaseSync(mutex.ptr(), 1)
 
 	if len(ops.shared) != 0 {
 		t.Fatalf("EndImportBatch should clear the per-submit shared handle cache, have %d entries", len(ops.shared))
@@ -220,7 +221,7 @@ func TestD3D11ImportedNV12MatchesUpload(t *testing.T) {
 		t.Fatal("imported textures outlived their destroy")
 	}
 	for i, srv := range views {
-		if refs := srv.call(comRelease); refs != 0 {
+		if refs := ffi.ComRelease(srv.ptr()); refs != 0 {
 			t.Errorf("plane %d's view has %d references left after its destroy", i, refs)
 		}
 	}

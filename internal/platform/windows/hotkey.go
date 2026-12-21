@@ -8,11 +8,7 @@ import (
 	"syscall"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	registerHotKey   = user32.NewProc("RegisterHotKey")
-	unregisterHotKey = user32.NewProc("UnregisterHotKey")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -50,7 +46,7 @@ func (w *window) hotKeysApply(keys []driver.KeyBinding) {
 			w.hotKeyState(key.ID, driver.HotKeyUnsupported)
 			continue
 		}
-		if r, _, err := registerHotKey.Call(w.hwnd, uintptr(key.ID), uintptr(mods|modNoRepeat), vk); r != 0 {
+		if r, err := lastError(ffi.RegisterHotKey(w.hwnd, uintptr(key.ID), uintptr(mods|modNoRepeat), vk)); r != 0 {
 			w.hotKeys[key.ID] = struct{}{}
 			w.hotKeyState(key.ID, driver.HotKeyRegistered)
 		} else if err == syscall.Errno(errHotKeyAlreadyRegistered) {
@@ -70,7 +66,7 @@ func (w *window) hotKeyState(id uint32, state driver.HotKeyState) {
 // unregisterHotKeys releases all global shortcuts owned by the window.
 func (w *window) unregisterHotKeys() {
 	for id := range w.hotKeys {
-		unregisterHotKey.Call(w.hwnd, uintptr(id))
+		ffi.UnregisterHotKey(w.hwnd, uintptr(id))
 		delete(w.hotKeys, id)
 	}
 }

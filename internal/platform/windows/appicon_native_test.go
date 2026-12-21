@@ -9,7 +9,8 @@ import (
 	"image/png"
 	"runtime"
 	"testing"
-	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // The app's icon goes to every window of its own, which the taskbar button and Alt+Tab show, but not to a host's view; bytes that are no PNG leave it as it was, and clearing it hands the windows back their class's icon.
@@ -17,20 +18,19 @@ func TestAppIconNative(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	const wmGetIcon = 0x007f
-	instance, _, _ := getModuleHandleW.Call(0)
+	instance := ffi.GetModuleHandleW(0)
 	open := func(embedded bool) uintptr {
-		hwnd, _, err := createWindowExW.Call(0, uintptr(unsafe.Pointer(wide("STATIC"))),
-			uintptr(unsafe.Pointer(wide("NSGo app icon 4900"))), 0x00cf0000, 0, 0, 320, 240, 0, 0, instance, 0)
+		hwnd, err := lastError(ffi.CreateWindowExW(0, wide("STATIC"), wide("NSGo app icon 4900"), 0x00cf0000, 0, 0, 320, 240, 0, 0, instance, 0))
 		if hwnd == 0 {
 			t.Fatalf("create a window: %v", err)
 		}
 		windows[hwnd] = &window{hwnd: hwnd, embedded: embedded}
-		t.Cleanup(func() { delete(windows, hwnd); destroyWindow.Call(hwnd) })
+		t.Cleanup(func() { delete(windows, hwnd); ffi.DestroyWindow(hwnd) })
 		return hwnd
 	}
 	own, hosted := open(false), open(true)
 	icon := func(hwnd uintptr, which uintptr) uintptr {
-		h, _, _ := sendMessageW.Call(hwnd, wmGetIcon, which, 0)
+		h := ffi.SendMessageW(hwnd, wmGetIcon, which, 0)
 		return h
 	}
 	if !setAppIcon(testIconPNG(t, 300, color.NRGBA{R: 255, A: 255})) {

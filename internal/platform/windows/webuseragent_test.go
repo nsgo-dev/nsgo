@@ -16,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWebUserAgentSuffixFollowsTheUserAgent loads a local server's page in a web view with UserAgentSuffix alone, one with UserAgent too and a Mobile one, and each page reports navigator.userAgent back to the server: the request's User-Agent header and the page's must be WebView2's own followed by the suffix, UserAgent followed by it, and the phone's made of WebView2's followed by it. It runs in a process of its own, with a profile of its own.
@@ -130,7 +131,7 @@ func userAgentApp(t *testing.T, suffix string) {
 		return
 	}
 	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

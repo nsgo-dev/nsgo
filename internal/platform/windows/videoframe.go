@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // videoFrameHost decodes core.ExtractVideoFrame's frames with Media Foundation's source reader, on the MTA thread that decodes sounds.
@@ -19,7 +20,6 @@ type videoFrameHost struct{}
 func init() { driver.VideoFrameHost = videoFrameHost{} }
 
 var (
-	mfCreateURLReader        = syscall.NewLazyDLL("mfreadwrite.dll").NewProc("MFCreateSourceReaderFromURL")
 	mfVideoType              = parseGUID("73646976-0000-0010-8000-00aa00389b71")
 	mfRGB32Format            = parseGUID("00000016-0000-0010-8000-00aa00389b71")
 	mfFrameSize              = parseGUID("1652c33d-d6b2-4012-b834-72030849a37d")
@@ -34,16 +34,6 @@ var (
 const (
 	mfFirstVideoStream = 0xfffffffc
 	mfMediaSource      = 0xffffffff
-
-	// Vtable indexes from mfreadwrite.h and mfobjects.h, beside audiodecode.go's.
-	mfReaderNativeType       = 5
-	mfReaderSetPosition      = 8
-	mfReaderPresentationAttr = 12
-	mfGetUINT64              = 8
-	mfGetBlob                = 15
-	mfSetUINT32              = 21
-	mf2DBufferLock           = 3
-	mf2DBufferUnlock         = 4
 
 	vtI8  = 20
 	vtUI8 = 21
@@ -97,53 +87,53 @@ func (videoFrameHost) ExtractVideoFrame(ctx context.Context, path string, at tim
 // decodeVideoFrame reads the first RGB32 sample at or after at, which the reader's video processor converts to, and crops it to the display aperture; the stream's rotation becomes the frame's turns.
 func decodeVideoFrame(ctx context.Context, path string, at time.Duration) (driver.DecodedVideoFrame, error) {
 	var frame driver.DecodedVideoFrame
-	if err := mfCreateURLReader.Find(); err != nil {
+	if err := ffi.ProcMFCreateSourceReaderFromURL.Find(); err != nil {
 		return frame, driver.ErrVideoFrameUnsupported
 	}
 	var attributes *comObject
-	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 1); failed(hr) || attributes == nil {
+	if hr := ffi.MFCreateAttributes(unsafe.Pointer(&attributes), 1); failed(hr) || attributes == nil {
 		return frame, hresultError("video frame: cannot make the reader's attributes", hr)
 	}
 	defer attributes.release()
-	attributes.call(mfSetUINT32, uintptr(unsafe.Pointer(&mfReaderVideoProcessing)), 1)
+	ffi.MFSetUINT32(attributes.ptr(), unsafe.Pointer(&mfReaderVideoProcessing), 1)
 	url, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return frame, err
 	}
 	var reader *comObject
-	if hr, _, _ := mfCreateURLReader.Call(uintptr(unsafe.Pointer(url)), attributes.ptr(), uintptr(unsafe.Pointer(&reader))); failed(hr) || reader == nil {
+	if hr := ffi.MFCreateSourceReaderFromURL(url, attributes.ptr(), unsafe.Pointer(&reader)); failed(hr) || reader == nil {
 		return frame, hresultError("video frame: the video cannot be opened", hr)
 	}
 	defer reader.release()
-	reader.call(mfReaderSelectStream, mfAllStreams, 0)
-	if hr := reader.call(mfReaderSelectStream, mfFirstVideoStream, 1); failed(hr) {
+	ffi.MFReaderSelectStream(reader.ptr(), mfAllStreams, 0)
+	if hr := ffi.MFReaderSelectStream(reader.ptr(), mfFirstVideoStream, 1); failed(hr) {
 		return frame, driver.ErrNoVideoFrame
 	}
 
 	var length propVariantInt64
-	if !failed(reader.call(mfReaderPresentationAttr, mfMediaSource, uintptr(unsafe.Pointer(&mfPresentationDuration)), uintptr(unsafe.Pointer(&length)))) {
+	if !failed(ffi.MFReaderPresentationAttr(reader.ptr(), mfMediaSource, unsafe.Pointer(&mfPresentationDuration), unsafe.Pointer(&length))) {
 		if length.vt == vtUI8 && length.value > 0 {
 			frame.Duration = time.Duration(length.value) * 100
 		}
-		propVariantClear.Call(uintptr(unsafe.Pointer(&length)))
+		ffi.PropVariantClear(unsafe.Pointer(&length))
 	}
 	var native *comObject
 	var rotation uint32
-	if !failed(reader.call(mfReaderNativeType, mfFirstVideoStream, 0, uintptr(unsafe.Pointer(&native)))) && native != nil {
-		native.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfVideoRotation)), uintptr(unsafe.Pointer(&rotation)))
+	if !failed(ffi.MFReaderNativeType(reader.ptr(), mfFirstVideoStream, 0, unsafe.Pointer(&native))) && native != nil {
+		ffi.MFGetUINT32(native.ptr(), unsafe.Pointer(&mfVideoRotation), &rotation)
 		native.release()
 	}
 	// MF_MT_VIDEO_ROTATION is in degrees, as Chromium maps it from the turn the picture needs clockwise.
 	frame.Turns = int(rotation / 90)
 
 	var want *comObject
-	if hr, _, _ := mfCreateMediaType.Call(uintptr(unsafe.Pointer(&want))); failed(hr) || want == nil {
+	if hr := ffi.MFCreateMediaType(unsafe.Pointer(&want)); failed(hr) || want == nil {
 		return frame, hresultError("video frame: cannot make the output type", hr)
 	}
 	defer want.release()
-	want.call(mfSetGUID, uintptr(unsafe.Pointer(&mfMajorType)), uintptr(unsafe.Pointer(&mfVideoType)))
-	want.call(mfSetGUID, uintptr(unsafe.Pointer(&mfSubtype)), uintptr(unsafe.Pointer(&mfRGB32Format)))
-	if hr := reader.call(mfReaderSetType, mfFirstVideoStream, 0, want.ptr()); failed(hr) {
+	ffi.MFSetGUID(want.ptr(), unsafe.Pointer(&mfMajorType), unsafe.Pointer(&mfVideoType))
+	ffi.MFSetGUID(want.ptr(), unsafe.Pointer(&mfSubtype), unsafe.Pointer(&mfRGB32Format))
+	if hr := ffi.MFReaderSetType(reader.ptr(), mfFirstVideoStream, 0, want.ptr()); failed(hr) {
 		return frame, hresultError("video frame: the video cannot be converted to RGB", hr)
 	}
 	if at > 0 {
@@ -151,7 +141,7 @@ func decodeVideoFrame(ctx context.Context, path string, at time.Duration) (drive
 			at = min(at, max(frame.Duration-time.Millisecond, 0))
 		}
 		position := propVariantInt64{vt: vtI8, value: int64(at / 100)}
-		reader.call(mfReaderSetPosition, uintptr(unsafe.Pointer(&guid{})), uintptr(unsafe.Pointer(&position)))
+		ffi.MFReaderSetPosition(reader.ptr(), unsafe.Pointer(&guid{}), unsafe.Pointer(&position))
 	}
 
 	// SetCurrentPosition seeks to the preceding keyframe; advance through decoded samples until reaching at (keeping the last sample if EOS arrives first).
@@ -165,7 +155,7 @@ func decodeVideoFrame(ctx context.Context, path string, at time.Duration) (drive
 		var flags uint32
 		var ts int64
 		var next *comObject
-		hr := reader.call(mfReaderReadSample, mfFirstVideoStream, 0, 0, uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&ts)), uintptr(unsafe.Pointer(&next)))
+		hr := ffi.MFReaderReadSample(reader.ptr(), mfFirstVideoStream, 0, 0, &flags, &ts, unsafe.Pointer(&next))
 		if failed(hr) || flags&mfReaderError != 0 {
 			next.release()
 			sample.release()
@@ -188,12 +178,12 @@ func decodeVideoFrame(ctx context.Context, path string, at time.Duration) (drive
 	defer sample.release()
 
 	var current *comObject
-	if hr := reader.call(mfReaderCurrentType, mfFirstVideoStream, uintptr(unsafe.Pointer(&current))); failed(hr) || current == nil {
+	if hr := ffi.MFReaderCurrentType(reader.ptr(), mfFirstVideoStream, unsafe.Pointer(&current)); failed(hr) || current == nil {
 		return frame, hresultError("video frame: the output type is unknown", hr)
 	}
 	defer current.release()
 	var size uint64
-	if hr := current.call(mfGetUINT64, uintptr(unsafe.Pointer(&mfFrameSize)), uintptr(unsafe.Pointer(&size))); failed(hr) {
+	if hr := ffi.MFGetUINT64(current.ptr(), unsafe.Pointer(&mfFrameSize), &size); failed(hr) {
 		return frame, hresultError("video frame: the frame size is unknown", hr)
 	}
 	coded := image.Rect(0, 0, int(size>>32), int(uint32(size)))
@@ -204,14 +194,14 @@ func decodeVideoFrame(ctx context.Context, path string, at time.Duration) (drive
 	picture := coded
 	var area mfVideoArea
 	var areaSize uint32
-	if !failed(current.call(mfGetBlob, uintptr(unsafe.Pointer(&mfMinimumDisplayAperture)), uintptr(unsafe.Pointer(&area)), unsafe.Sizeof(area), uintptr(unsafe.Pointer(&areaSize)))) && areaSize == uint32(unsafe.Sizeof(area)) {
+	if !failed(ffi.MFGetBlob(current.ptr(), unsafe.Pointer(&mfMinimumDisplayAperture), unsafe.Pointer(&area), unsafe.Sizeof(area), &areaSize)) && areaSize == uint32(unsafe.Sizeof(area)) {
 		if r := image.Rect(int(area.x), int(area.y), int(area.x)+int(area.cx), int(area.y)+int(area.cy)); !r.Empty() && r.In(coded) {
 			picture = r
 		}
 	}
 
 	var buffer *comObject
-	if hr := sample.call(mfSampleBuffer, uintptr(unsafe.Pointer(&buffer))); failed(hr) || buffer == nil {
+	if hr := ffi.MFSampleBuffer(sample.ptr(), unsafe.Pointer(&buffer)); failed(hr) || buffer == nil {
 		return frame, hresultError("video frame: the frame has no buffer", hr)
 	}
 	defer buffer.release()
@@ -242,25 +232,25 @@ func lockVideoFrame(buffer, mediaType *comObject, coded image.Rectangle) (unsafe
 	if buffer2D := buffer.query(&iidMF2DBuffer); buffer2D != nil {
 		var scan0 unsafe.Pointer
 		var pitch int32
-		if !failed(buffer2D.call(mf2DBufferLock, uintptr(unsafe.Pointer(&scan0)), uintptr(unsafe.Pointer(&pitch)))) && scan0 != nil {
+		if !failed(ffi.MF2DBufferLock(buffer2D.ptr(), &scan0, &pitch)) && scan0 != nil {
 			if rowBytes := int(max(pitch, -pitch)); rowBytes >= coded.Dx()*4 {
-				return scan0, int(pitch), func() { buffer2D.call(mf2DBufferUnlock); buffer2D.release() }, nil
+				return scan0, int(pitch), func() { ffi.MF2DBufferUnlock(buffer2D.ptr()); buffer2D.release() }, nil
 			}
-			buffer2D.call(mf2DBufferUnlock)
+			ffi.MF2DBufferUnlock(buffer2D.ptr())
 		}
 		buffer2D.release()
 	}
 	stride := int32(coded.Dx() * 4)
 	var given uint32
-	if !failed(mediaType.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfDefaultStride)), uintptr(unsafe.Pointer(&given)))) && given != 0 {
+	if !failed(ffi.MFGetUINT32(mediaType.ptr(), unsafe.Pointer(&mfDefaultStride), &given)) && given != 0 {
 		stride = int32(given)
 	}
 	var data unsafe.Pointer
 	var length uint32
-	if hr := buffer.call(mfBufferLock, uintptr(unsafe.Pointer(&data)), 0, uintptr(unsafe.Pointer(&length))); failed(hr) || data == nil {
+	if hr := ffi.MFBufferLock(buffer.ptr(), unsafe.Pointer(&data), 0, &length); failed(hr) || data == nil {
 		return nil, 0, nil, hresultError("video frame: the frame cannot be read", hr)
 	}
-	unlock := func() { buffer.call(mfBufferUnlock) }
+	unlock := func() { ffi.MFBufferUnlock(buffer.ptr()) }
 	rowBytes := int(max(stride, -stride))
 	if rowBytes < coded.Dx()*4 || int(length) < rowBytes*coded.Dy() {
 		unlock()

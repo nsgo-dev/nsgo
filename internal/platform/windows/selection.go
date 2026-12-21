@@ -5,6 +5,7 @@ package windows
 import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A selection area (a view with SelectionArea, or a selectable text
@@ -173,7 +174,7 @@ func (w *window) selectPress(p driver.Point, clicks int, shift bool) (took, onLi
 	w.textSelection.Press(p, clicks, shift, onLink)
 	w.selectionAutoScroll = &selectionAutoScroll{source: pick(w.view(w.root), p), point: p}
 	w.showSelection()
-	setCapture.Call(w.hwnd)
+	ffi.SetCapture(w.hwnd)
 	return !w.textSelection.OnLink, w.textSelection.OnLink
 }
 
@@ -208,7 +209,7 @@ func (w *window) selectUp() bool {
 	}
 	took := w.textSelection.Release()
 	w.selectionAutoScroll = nil
-	releaseCapture.Call()
+	ffi.ReleaseCapture()
 	return took
 }
 

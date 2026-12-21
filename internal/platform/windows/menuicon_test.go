@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func testMenuIconPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
@@ -72,14 +73,13 @@ func TestMenuIconPixels(t *testing.T) {
 }
 
 func TestMenuAttachesAndFreesHBITMAPs(t *testing.T) {
-	getItem := user32.NewProc("GetMenuItemInfoW")
 	pngData := testMenuIconPNG(t, 16, 16, color.NRGBA{R: 0x30, G: 0x90, B: 0xd0, A: 0xff})
 	monoSVG, err := driver.ParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="currentColor"/></svg>`))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	menu, _, _ := createPopupMenu.Call()
+	menu := ffi.CreatePopupMenu()
 	if menu == 0 {
 		t.Fatal("CreatePopupMenu returned 0")
 	}
@@ -101,7 +101,7 @@ func TestMenuAttachesAndFreesHBITMAPs(t *testing.T) {
 	hbmpAt := func(m uintptr, pos uintptr) uintptr {
 		mi := menuItemInfo{fMask: miimBitmap}
 		mi.cbSize = uint32(unsafe.Sizeof(mi))
-		getItem.Call(m, pos, 1, uintptr(unsafe.Pointer(&mi)))
+		ffi.GetMenuItemInfoW(m, pos, 1, unsafe.Pointer(&mi))
 		return mi.hbmpItem
 	}
 	if h := hbmpAt(menu, 0); h == 0 {
@@ -114,6 +114,6 @@ func TestMenuAttachesAndFreesHBITMAPs(t *testing.T) {
 		t.Error("Submenu holder item has no hbmpItem")
 	}
 
-	destroyMenu.Call(menu)
+	ffi.DestroyMenu(menu)
 	freeBitmaps(bitmaps)
 }

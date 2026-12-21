@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // videoControlsClip has no audio, so media playback needs no sound endpoint. Regenerate with:
@@ -75,7 +76,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 		default:
 		}
 		var ended bool
-		onMain(t, hwnd, func(*window) { ended = vd.engine.isTrue(meIsEnded) })
+		onMain(t, hwnd, func(*window) { ended = vd.engine.isTrue(ffi.MeIsEnded) })
 		return ended
 	}
 	event := func(want string) {

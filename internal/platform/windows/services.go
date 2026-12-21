@@ -16,22 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
-)
-
-var (
-	openClipboard    = user32.NewProc("OpenClipboard")
-	closeClipboard   = user32.NewProc("CloseClipboard")
-	emptyClipboard   = user32.NewProc("EmptyClipboard")
-	getClipboardData = user32.NewProc("GetClipboardData")
-	setClipboardData = user32.NewProc("SetClipboardData")
-	getKeyState      = user32.NewProc("GetKeyState")
-	mapVirtualKeyW   = user32.NewProc("MapVirtualKeyW")
-	globalAlloc      = kernel32.NewProc("GlobalAlloc")
-	globalFree       = kernel32.NewProc("GlobalFree")
-	globalLock       = kernel32.NewProc("GlobalLock")
-	globalUnlock     = kernel32.NewProc("GlobalUnlock")
-	lstrlenW         = kernel32.NewProc("lstrlenW")
-	rtlMoveMemory    = kernel32.NewProc("RtlMoveMemory")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -54,26 +39,26 @@ const (
 
 // setClipboard puts text on the clipboard and reports whether it did; it does not while another app holds the clipboard open.
 func (w *window) setClipboard(text string) (ok bool) {
-	if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+	if r, _ := ffi.OpenClipboard(w.hwnd); r == 0 {
 		return false
 	}
-	defer closeClipboard.Call()
-	emptyClipboard.Call()
+	defer ffi.CloseClipboard()
+	ffi.EmptyClipboard()
 	units := utf16.Encode([]rune(text + "\x00"))
 	size := uintptr(len(units) * 2)
-	h, _, _ := globalAlloc.Call(gmemMoveable, size)
+	h, _ := ffi.GlobalAlloc(gmemMoveable, size)
 	if h == 0 {
 		return false
 	}
-	p, _, _ := globalLock.Call(h)
+	p, _ := ffi.GlobalLock(h)
 	if p == 0 {
-		globalFree.Call(h)
+		ffi.GlobalFree(h)
 		return false
 	}
-	rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&units[0])), size)
-	globalUnlock.Call(h)
-	if r, _, _ := setClipboardData.Call(cfUnicodeText, h); r == 0 {
-		globalFree.Call(h) // the clipboard owns it only on success
+	ffi.RtlMoveMemory(cptr(p), unsafe.Pointer(&units[0]), size)
+	ffi.GlobalUnlock(h)
+	if r, _ := ffi.SetClipboardData(cfUnicodeText, h); r == 0 {
+		ffi.GlobalFree(h) // the clipboard owns it only on success
 		return false
 	}
 	return true
@@ -81,11 +66,11 @@ func (w *window) setClipboard(text string) (ok bool) {
 
 // clipboard returns the clipboard's text, "" when it holds none.
 func (w *window) clipboard() string {
-	if r, _, _ := openClipboard.Call(w.hwnd); r == 0 {
+	if r, _ := ffi.OpenClipboard(w.hwnd); r == 0 {
 		return ""
 	}
-	defer closeClipboard.Call()
-	h, _, _ := getClipboardData.Call(cfUnicodeText)
+	defer ffi.CloseClipboard()
+	h := ffi.GetClipboardData(cfUnicodeText)
 	data := globalBytes(h)
 	if len(data) < 2 {
 		return ""
@@ -128,10 +113,10 @@ type buttonClicks struct {
 
 // countButtonClicks counts consecutive clicks of btn against the system double-click time and distance.
 func (w *window) countButtonClicks(btn driver.MouseButton, lParam uintptr) uint32 {
-	t, _, _ := getMessageTime.Call()
-	maxMs, _, _ := getDoubleClickTime.Call()
-	cx, _, _ := getSystemMetrics.Call(smCxClick)
-	cy, _, _ := getSystemMetrics.Call(smCyClick)
+	t := ffi.GetMessageTime()
+	maxMs := ffi.GetDoubleClickTime()
+	cx := ffi.GetSystemMetrics(smCxClick)
+	cy := ffi.GetSystemMetrics(smCyClick)
 	p := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
 	if w.mouseClicks == nil {
 		w.mouseClicks = map[driver.MouseButton]buttonClicks{}
@@ -532,7 +517,7 @@ func (w *window) shortcut(vk, lParam uintptr) bool {
 }
 
 func keyDown(vk uintptr) bool {
-	r, _, _ := getKeyState.Call(vk)
+	r := ffi.GetKeyState(vk)
 	return int16(r) < 0
 }
 
@@ -577,7 +562,7 @@ func keyName(vk uintptr) string {
 		return "f" + strconv.Itoa(int(vk-0x6F))
 	}
 	// Punctuation, as the keyboard layout types it unshifted.
-	c, _, _ := mapVirtualKeyW.Call(vk, mapvkVKToChar)
+	c := ffi.MapVirtualKeyW(vk, mapvkVKToChar)
 	if r := rune(c & 0xffff); c&0x80000000 == 0 && unicode.IsPrint(r) && r != ' ' {
 		return string(unicode.ToLower(r))
 	}

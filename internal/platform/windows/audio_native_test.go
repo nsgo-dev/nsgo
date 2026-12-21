@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Short locally generated sine tones, for the native AAC and MP3 decoders.
@@ -64,7 +65,7 @@ func waitAudioTest[T any](t *testing.T, ch <-chan T, what string) T {
 }
 
 func TestWindowsAudioDecodesAndCapsSounds(t *testing.T) {
-	if mfCreateSourceReader.Find() != nil {
+	if ffi.ProcMFCreateSourceReaderFromByteStream.Find() != nil {
 		t.Skip("Media Foundation is unavailable")
 	}
 	for _, tc := range []struct {
@@ -209,7 +210,7 @@ func TestWindowsAudioOverlapsAndStopsVoices(t *testing.T) {
 	if buf == nil {
 		t.Fatal("cannot allocate audio fixture")
 	}
-	defer coTaskMemFree.Call(uintptr(buf))
+	defer ffi.CoTaskMemFree(cptr(uintptr(buf)))
 	defer a.closeOutput()
 	pcm := unsafe.Slice((*float32)(buf), frames)
 	for i := range pcm {
@@ -231,7 +232,7 @@ func TestWindowsAudioOverlapsAndStopsVoices(t *testing.T) {
 	if a.output.channels >= 2 {
 		// A mono voice has one level per output: full left keeps the front left's default and silences the front right.
 		levels := make([]float32, a.output.channels)
-		v.voice.call(xaVoiceGetMatrix, 0, 1, uintptr(a.output.channels), uintptr(unsafe.Pointer(&levels[0])))
+		ffi.XAVoiceGetMatrix(v.voice.ptr(), 0, 1, uintptr(a.output.channels), &levels[0])
 		if v.matrix == nil || levels[0] != v.matrix[0] || levels[1] != 0 {
 			t.Fatalf("panned full left, the output levels are %v over the default %v", levels, v.matrix)
 		}
@@ -241,7 +242,7 @@ func TestWindowsAudioOverlapsAndStopsVoices(t *testing.T) {
 	const pointerBytes = unsafe.Sizeof(uintptr(0))
 	for {
 		var state [pointerBytes + 12]byte
-		v.voice.call(xaVoiceState, uintptr(unsafe.Pointer(&state)), 0)
+		ffi.XAVoiceState(v.voice.ptr(), unsafe.Pointer(&state), 0)
 		if binary.LittleEndian.Uint64(state[pointerBytes+4:]) > 0 {
 			t.Logf("first XAudio2 samples processed after %s (warm output)", time.Since(started))
 			break
@@ -340,8 +341,7 @@ func TestWindowsAudioPlayerState(t *testing.T) {
 				return
 			}
 			for _, p := range w.audio.players {
-				const meGetVolume = 36
-				if got := p.media.getDouble(meGetVolume); math.Abs(got-want) > 0.001 {
+				if got := p.media.getDouble(ffi.MeGetVolume); math.Abs(got-want) > 0.001 {
 					t.Errorf("native player volume = %g, want %g", got, want)
 				}
 			}
@@ -426,7 +426,7 @@ func TestWindowsAudioControlsOneNativeVoiceAndReportsEachEnd(t *testing.T) {
 		t.Fatal("cannot allocate audio fixture")
 	}
 	// Native source voices must be destroyed before their sample storage.
-	defer func() { a.closeOutput(); coTaskMemFree.Call(uintptr(buffer)) }()
+	defer func() { a.closeOutput(); ffi.CoTaskMemFree(cptr(uintptr(buffer))) }()
 	clear(unsafe.Slice((*float32)(buffer), frames))
 	sound := &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buffer, size: frames * 4}
 	var ended []uint32
@@ -455,7 +455,7 @@ func TestWindowsAudioControlsOneNativeVoiceAndReportsEachEnd(t *testing.T) {
 		t.Fatal("native live controls discarded the voice")
 	}
 	var volume, rate float32
-	voice.voice.call(getVolume, uintptr(unsafe.Pointer(&volume)))
+	ffi.GetVolume(voice.voice.ptr(), &volume)
 	if volume != 0.25 {
 		t.Fatalf("live voice volume = %g", volume)
 	}

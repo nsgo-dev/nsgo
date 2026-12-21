@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Effects, transitions and navigation shaders (driver.Shader.Role) draw their host's children through Direct3D in their place: the painter draws the children into a Direct2D bitmap over a texture of the device's own (the box and the overflow around it), which the program reads as its picture with no copy, and draws the program's texture where the children would show. The children still take input, as the window hit-tests the views. A transition's first picture is drawn offscreen as it starts, before its batch is applied. A view's own effect hosts on it, a screen shader's on the root view. While an effect shows the window draws whole frames, as its pictures reach past the areas a change damages. For a program that reads sample_backdrop, what the target holds behind the host is copied into its backdrop picture before the host draws itself.
@@ -44,10 +45,10 @@ func (pt *pictureTex) make(g *gfx, scale float32, pw, ph uint32) bool {
 	pt.release()
 	desc := texture2DDesc{width: pw, height: ph, mipLevels: 1, arraySize: 1, format: dxgiFormatBGRA,
 		sampleCount: 1, bindFlags: d3dBindRenderTarget | d3dBindShaderResource}
-	if failed(g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&pt.tex)))) {
+	if failed(ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&pt.tex))) {
 		return false
 	}
-	if failed(g.d3d.call(d3dCreateShaderResourceView, pt.tex.ptr(), 0, uintptr(unsafe.Pointer(&pt.srv)))) {
+	if failed(ffi.D3DCreateShaderResourceView(g.d3d.ptr(), pt.tex.ptr(), nil, unsafe.Pointer(&pt.srv))) {
 		pt.release()
 		return false
 	}
@@ -59,8 +60,7 @@ func (pt *pictureTex) make(g *gfx, scale float32, pw, ph uint32) bool {
 	defer surface.release()
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale,
 		dpiY: 96 * scale, options: d2dBitmapTarget}
-	if failed(g.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&pt.bitmap)))) {
+	if failed(ffi.DCCreateBitmapFromDxgiSurface(g.dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&pt.bitmap))) {
 		pt.release()
 		return false
 	}
@@ -162,24 +162,24 @@ func (w *window) startTransition(v *view) {
 	if pw == 0 || ph == 0 || !fx.before.make(g, scale, pw, ph) {
 		return
 	}
-	dc.call(dcSetTarget, fx.before.bitmap.ptr())
-	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	dc.call(rtBeginDraw)
+	ffi.DCSetTarget(dc.ptr(), fx.before.bitmap.ptr())
+	ffi.RTSetDpi(dc.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(dc.ptr())
 	p := newPainter(w, g)
 	p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
 	clear := colorF{}
 	p.setTransform(identity)
-	dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	ffi.RTClear(dc.ptr(), unsafe.Pointer(&clear))
 	if running := w.effectOn(host); running != nil && running.fx.sv.bitmap != nil {
 		// One that runs ends here: its picture is the frame it drew last.
 		dst := rectF{0, 0, float32(size.Width) + 2*ov, float32(size.Height) + 2*ov}
-		dc.callF(rtDrawBitmap, 0b100, running.fx.sv.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+		ffi.RTDrawBitmap(dc.ptr(), running.fx.sv.bitmap.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 	} else {
 		p.drawChildren(host, translation(float64(ov), float64(ov)))
 	}
 	p.release()
-	hr := dc.call(rtEndDraw, 0, 0)
-	dc.call(dcSetTarget, 0)
+	hr := ffi.RTEndDraw(dc.ptr(), 0, 0)
+	ffi.DCSetTarget(dc.ptr(), 0)
 	fx.hasBefore = hr == 0
 }
 
@@ -263,22 +263,22 @@ func (p *painter) drawEffect(e, host *view, world matrix) bool {
 		}
 		p.flatten(func() {
 			var target *comObject
-			p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
-			p.dc.call(dcSetTarget, pic.bitmap.ptr())
+			ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
+			ffi.DCSetTarget(p.dc.ptr(), pic.bitmap.ptr())
 			pushed, split, m := p.pushed, p.split, p.m
 			tw, th, ta := p.targetWidth, p.targetHeight, p.targetAlpha
 			p.pushed, p.split = nil, nil
 			p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
 			p.setTransform(identity)
 			clear := colorF{}
-			p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			ffi.RTClear(p.dc.ptr(), unsafe.Pointer(&clear))
 			p.drawChildren(host, translation(float64(ov), float64(ov)))
 			for len(p.pushed) > 0 {
 				p.pop()
 			}
 			p.pushed, p.split = pushed, split
 			p.targetWidth, p.targetHeight, p.targetAlpha = tw, th, ta
-			p.dc.call(dcSetTarget, target.ptr())
+			ffi.DCSetTarget(p.dc.ptr(), target.ptr())
 			target.release()
 			p.m = m
 		})
@@ -291,12 +291,12 @@ func (p *painter) drawEffect(e, host *view, world matrix) bool {
 		}
 	}
 	sv.pictures = [4]*pictureTex{&fx.pics[0], &fx.pics[1], &fx.pics[2], &fx.pics[3]}
-	p.dc.call(rtFlush, 0, 0)
+	ffi.RTFlush(p.dc.ptr(), 0, 0)
 	sv.render(p, prog, w, h, p.scale)
 	sv.dirty = false
 	p.setTransform(world)
 	dst := rectF{-ov, -ov, w - ov, h - ov}
-	p.dc.callF(rtDrawBitmap, 0b100, sv.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+	ffi.RTDrawBitmap(p.dc.ptr(), sv.bitmap.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 	return true
 }
 

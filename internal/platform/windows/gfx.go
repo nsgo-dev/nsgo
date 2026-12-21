@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // gfx is the main thread's devices.
@@ -103,12 +104,11 @@ func newGfx() (*gfx, error) {
 	// Media Foundation's frames are drawn from another thread later: the
 	// device's immediate context must take turns.
 	if mt := d3d.query(&iidD3D11Multithread); mt != nil {
-		mt.call(multithreadSetProtected, 1)
+		ffi.MultithreadSetProtected(mt.ptr(), 1)
 		mt.release()
 	}
 	const singleThreaded = 0
-	if hr, _, _ := d2d1CreateFactory.Call(singleThreaded, uintptr(unsafe.Pointer(&iidD2D1Factory1)), 0,
-		uintptr(unsafe.Pointer(&g.factory))); failed(hr) {
+	if hr := ffi.D2D1CreateFactory(singleThreaded, unsafe.Pointer(&iidD2D1Factory1), 0, unsafe.Pointer(&g.factory)); failed(hr) {
 		d3d.release()
 		return nil, hresultError("Direct2D could not start", hr)
 	}
@@ -117,22 +117,22 @@ func newGfx() (*gfx, error) {
 		g.release()
 		return nil, errors.New("the Direct3D device has no DXGI device")
 	}
-	hr := g.factory.call(d2dFactoryCreateDevice, dxgi.ptr(), uintptr(unsafe.Pointer(&g.device)))
+	hr := ffi.D2DFactoryCreateDevice(g.factory.ptr(), dxgi.ptr(), unsafe.Pointer(&g.device))
 	dxgi.release()
 	if failed(hr) {
 		g.release()
 		return nil, hresultError("no Direct2D device", hr)
 	}
 	const optionsNone = 0
-	if hr := g.device.call(d2dDeviceCreateDeviceContext, optionsNone, uintptr(unsafe.Pointer(&g.dc))); failed(hr) {
+	if hr := ffi.D2DDeviceCreateDeviceContext(g.device.ptr(), optionsNone, unsafe.Pointer(&g.dc)); failed(hr) {
 		g.release()
 		return nil, hresultError("no Direct2D device context", hr)
 	}
-	if hr := g.device.call(d2dDeviceCreateDeviceContext, optionsNone, uintptr(unsafe.Pointer(&g.bake))); failed(hr) {
+	if hr := ffi.D2DDeviceCreateDeviceContext(g.device.ptr(), optionsNone, unsafe.Pointer(&g.bake)); failed(hr) {
 		g.release()
 		return nil, hresultError("no Direct2D device context", hr)
 	}
-	if hr := g.device.call(d2dDeviceCreateDeviceContext, optionsNone, uintptr(unsafe.Pointer(&g.record))); failed(hr) {
+	if hr := ffi.D2DDeviceCreateDeviceContext(g.device.ptr(), optionsNone, unsafe.Pointer(&g.record)); failed(hr) {
 		g.release()
 		return nil, hresultError("no Direct2D device context", hr)
 	}
@@ -165,8 +165,7 @@ func createD3D(driver uintptr) (*comObject, error) {
 	var device *comObject
 	var hr uintptr
 	for _, flags := range []uintptr{d3dBGRASupport | d3dVideoSupport, d3dBGRASupport} {
-		hr, _, _ = d3d11CreateDevice.Call(0, driver, 0, flags, 0, 0, d3dSDKVersion,
-			uintptr(unsafe.Pointer(&device)), 0, 0)
+		hr = ffi.D3D11CreateDevice(0, driver, 0, flags, 0, 0, d3dSDKVersion, unsafe.Pointer(&device), 0, 0)
 		if !failed(hr) && device != nil {
 			return device, nil
 		}
@@ -185,8 +184,7 @@ func dwriteFactory() *comObject {
 	dwriteFactoryOnce.Do(func() {
 		dwriteFactoryVal = func() *comObject {
 			var f *comObject
-			if hr, _, _ := dwriteCreateFactory.Call(dwFactoryShared, uintptr(unsafe.Pointer(&iidDWriteFactory)),
-				uintptr(unsafe.Pointer(&f))); failed(hr) {
+			if hr := ffi.DWriteCreateFactory(dwFactoryShared, unsafe.Pointer(&iidDWriteFactory), unsafe.Pointer(&f)); failed(hr) {
 				return nil
 			}
 			return f
@@ -238,7 +236,7 @@ func newSwapChain(g *gfx, hwnd uintptr, width, height uint32, composed bool) (*s
 			return nil, err
 		}
 		if d1 := g.d3d.query(&iidDXGIDevice1); d1 != nil {
-			d1.call(dxgiDeviceSetMaxFrameLatency, 1)
+			ffi.DXGIDeviceSetMaxFrameLatency(d1.ptr(), 1)
 			d1.release()
 		}
 		return &swapChain{swap: swap, width: width, height: height, generation: gfxGeneration, composed: true}, nil
@@ -258,15 +256,14 @@ func newSwapChain(g *gfx, hwnd uintptr, width, height uint32, composed bool) (*s
 		bufferUsage: dxgiUsageTarget, bufferCount: 2, scaling: dxgiScalingNone, swapEffect: dxgiFlipSequential,
 		alphaMode: dxgiAlphaIgnore}
 	var swap *comObject
-	hr := factory.call(dxgiFactoryCreateSwapChainForHwnd, g.d3d.ptr(), hwnd, uintptr(unsafe.Pointer(&desc)), 0, 0,
-		uintptr(unsafe.Pointer(&swap)))
+	hr := ffi.DXGIFactoryCreateSwapChainForHwnd(factory.ptr(), g.d3d.ptr(), hwnd, unsafe.Pointer(&desc), 0, 0, unsafe.Pointer(&swap))
 	if failed(hr) {
 		return nil, hresultError("no swap chain", hr)
 	}
-	factory.call(dxgiFactoryMakeWindowAssociation, hwnd, dxgiMWANoAltEnter)
+	ffi.DXGIFactoryMakeWindowAssociation(factory.ptr(), hwnd, dxgiMWANoAltEnter)
 	// One frame queued at most: input is drawn by the next vertical blank.
 	if d1 := g.d3d.query(&iidDXGIDevice1); d1 != nil {
-		d1.call(dxgiDeviceSetMaxFrameLatency, 1)
+		ffi.DXGIDeviceSetMaxFrameLatency(d1.ptr(), 1)
 		d1.release()
 	}
 	return &swapChain{swap: swap, width: width, height: height, generation: gfxGeneration}, nil
@@ -281,10 +278,10 @@ func adapterFactory(g *gfx) (*comObject, error) {
 	}
 	defer dxgi.release()
 	var adapter, factory *comObject
-	if hr := dxgi.call(dxgiDeviceGetAdapter, uintptr(unsafe.Pointer(&adapter))); failed(hr) {
+	if hr := ffi.DXGIDeviceGetAdapter(dxgi.ptr(), unsafe.Pointer(&adapter)); failed(hr) {
 		return nil, hresultError("no DXGI adapter", hr)
 	}
-	hr := adapter.call(dxgiGetParent, uintptr(unsafe.Pointer(&iidDXGIFactory2)), uintptr(unsafe.Pointer(&factory)))
+	hr := ffi.DXGIGetParent(adapter.ptr(), unsafe.Pointer(&iidDXGIFactory2), unsafe.Pointer(&factory))
 	adapter.release()
 	if failed(hr) {
 		return nil, hresultError("no DXGI 1.2 factory", hr)
@@ -308,7 +305,7 @@ func (s *swapChain) resize(width, height uint32) error {
 	}
 	releaseAll(&s.target)
 	const formatUnknown = 0
-	if hr := s.swap.call(swapResizeBuffers, 0, uintptr(width), uintptr(height), formatUnknown, 0); failed(hr) {
+	if hr := ffi.SwapResizeBuffers(s.swap.ptr(), 0, uintptr(width), uintptr(height), formatUnknown, 0); failed(hr) {
 		return hresultError("the swap chain could not resize", hr)
 	}
 	s.width, s.height = width, height
@@ -324,7 +321,7 @@ func (s *swapChain) setEdge(c driver.Color) {
 		return
 	}
 	color := colorOf(c)
-	if !failed(s.swap.call(swapSetBackgroundColor, uintptr(unsafe.Pointer(&color)))) {
+	if !failed(ffi.SwapSetBackgroundColor(s.swap.ptr(), unsafe.Pointer(&color))) {
 		s.edge = c
 	}
 }
@@ -337,13 +334,12 @@ func (s *swapChain) targetBitmap(g *gfx, scale float32) (*comObject, error) {
 	}
 	releaseAll(&s.target)
 	var surface *comObject
-	if hr := s.swap.call(swapGetBuffer, 0, uintptr(unsafe.Pointer(&iidDXGISurface)), uintptr(unsafe.Pointer(&surface))); failed(hr) {
+	if hr := ffi.SwapGetBuffer(s.swap.ptr(), 0, unsafe.Pointer(&iidDXGISurface), unsafe.Pointer(&surface)); failed(hr) {
 		return nil, hresultError("no back buffer", hr)
 	}
 	defer surface.release()
 	props := targetProperties(scale, s.composed)
-	if hr := g.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&s.target))); failed(hr) {
+	if hr := ffi.DCCreateBitmapFromDxgiSurface(g.dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&s.target)); failed(hr) {
 		return nil, hresultError("no back buffer bitmap", hr)
 	}
 	s.targetScale = scale
@@ -368,15 +364,15 @@ func (s *swapChain) present(changed []rect, all bool) uintptr {
 	}
 	if all || len(changed) == 0 || !s.drawn {
 		s.usedPresent1 = false
-		hr := s.swap.call(swapPresent, sync, 0)
+		hr := ffi.SwapPresent(s.swap.ptr(), sync, 0)
 		s.drawn = s.drawn || presentedOK(hr)
 		return hr
 	}
 	params := presentParameters{dirtyRects: uint32(len(changed)), rects: &changed[0]}
-	hr := s.swap.call(swapPresent1, sync, 0, uintptr(unsafe.Pointer(&params)))
+	hr := ffi.SwapPresent1(s.swap.ptr(), sync, 0, unsafe.Pointer(&params))
 	if failed(hr) && !isDeviceLostHR(hr) {
 		s.usedPresent1 = false
-		hr = s.swap.call(swapPresent, sync, 0)
+		hr = ffi.SwapPresent(s.swap.ptr(), sync, 0)
 		s.drawn = s.drawn || presentedOK(hr)
 		return hr
 	}

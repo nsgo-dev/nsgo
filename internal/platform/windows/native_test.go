@@ -23,21 +23,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha"
 	alphaclips "github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
-)
-
-var (
-	getDC                  = user32.NewProc("GetDC")
-	releaseDC              = user32.NewProc("ReleaseDC")
-	getWindowTextW         = user32.NewProc("GetWindowTextW")
-	getWindowTextLength    = user32.NewProc("GetWindowTextLengthW")
-	getWindowRgnBox        = user32.NewProc("GetWindowRgnBox")
-	createCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
-	bitBlt                 = gdi32.NewProc("BitBlt")
-
-	findWindowW         = user32.NewProc("FindWindowW")
-	sendMessageTimeoutW = user32.NewProc("SendMessageTimeoutW")
-	findWindowExW       = user32.NewProc("FindWindowExW")
-	printWindow         = user32.NewProc("PrintWindow")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // PrintWindow's PW_CLIENTONLY and PW_RENDERFULLCONTENT: the swap chain's
@@ -48,9 +34,9 @@ const srcCopy = 0x00CC0020
 
 // windowText returns a window's title.
 func windowText(hwnd uintptr) string {
-	n, _, _ := getWindowTextLength.Call(hwnd)
+	n := ffi.GetWindowTextLengthW(hwnd)
 	buf := make([]uint16, n+1)
-	getWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), n+1)
+	ffi.GetWindowTextW(hwnd, &buf[0], n+1)
 	return syscall.UTF16ToString(buf)
 }
 
@@ -98,7 +84,7 @@ func TestWindowRunsAnAppAndTakesNativeInput(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -119,7 +105,7 @@ func TestWindowRunsAnAppAndTakesNativeInput(t *testing.T) {
 	waitForText(t, hwnd, title+"|1|hi|0", done)
 
 	// Return submits the focused field.
-	postMessageW.Call(hwnd, wmKeyDown, vkReturn, 1)
+	ffi.PostMessageW(hwnd, wmKeyDown, vkReturn, 1)
 	waitForText(t, hwnd, title+"|1|hi|1", done)
 
 	// What Direct2D drew is in the window, not only in the engine's model.
@@ -133,20 +119,20 @@ func TestWindowRunsAnAppAndTakesNativeInput(t *testing.T) {
 // typeText posts text to the window as a keyboard's characters.
 func typeText(hwnd uintptr, text string) {
 	for _, u := range utf16.Encode([]rune(text)) {
-		postMessageW.Call(hwnd, wmChar, uintptr(u), 1)
+		ffi.PostMessageW(hwnd, wmChar, uintptr(u), 1)
 	}
 }
 
 // pressKey posts a key's down and the character it types, if any.
 func pressKey(hwnd uintptr, vk uintptr, char uint16) {
-	postMessageW.Call(hwnd, wmKeyDown, vk, 1)
+	ffi.PostMessageW(hwnd, wmKeyDown, vk, 1)
 	if char != 0 {
-		postMessageW.Call(hwnd, wmChar, uintptr(char), 1)
+		ffi.PostMessageW(hwnd, wmChar, uintptr(char), 1)
 	}
 }
 
 func findChild(parent uintptr, class string) uintptr {
-	child, _, _ := findWindowExW.Call(parent, 0, uintptr(unsafe.Pointer(wide(class))), 0)
+	child := ffi.FindWindowExW(parent, 0, wide(class), 0)
 	return child
 }
 
@@ -219,8 +205,8 @@ func TestDrawnFieldEditsSelectsAndIsCovered(t *testing.T) {
 	})
 	lParam := uintptr(uint32(y)<<16 | uint32(x)&0xffff)
 	for range 2 {
-		postMessageW.Call(hwnd, wmLButtonDown, 1, lParam)
-		postMessageW.Call(hwnd, wmLButtonUp, 0, lParam)
+		ffi.PostMessageW(hwnd, wmLButtonDown, 1, lParam)
+		ffi.PostMessageW(hwnd, wmLButtonUp, 0, lParam)
 	}
 	time.Sleep(100 * time.Millisecond)
 	onMain(t, hwnd, func(w *window) {
@@ -245,11 +231,11 @@ func TestDrawnFieldEditsSelectsAndIsCovered(t *testing.T) {
 	onMain(t, hwnd, func(w *window) { w.editKey('Z', true, false, false) })
 	waitForTitle(t, hwnd, title+"|hello ther|", 5*time.Second)
 
-	postMessageW.Call(hwnd, wmKeyDown, vkReturn, 1)
+	ffi.PostMessageW(hwnd, wmKeyDown, vkReturn, 1)
 	waitForTitle(t, hwnd, title+"|hello ther|1|0|1|false", 5*time.Second)
 
 	// The text is drawn: dark pixels in the field.
-	setForegroundWindow.Call(hwnd)
+	ffi.SetForegroundWindow(hwnd)
 	time.Sleep(300 * time.Millisecond)
 	dark := func() int {
 		pix, w, h, ok := screenPixels(hwnd)
@@ -273,7 +259,7 @@ func TestDrawnFieldEditsSelectsAndIsCovered(t *testing.T) {
 	}
 
 	// The modal covers the field, which gives up the focus.
-	postMessageW.Call(hwnd, wmKeyDown, 0x71, 1) // F2
+	ffi.PostMessageW(hwnd, wmKeyDown, 0x71, 1) // F2
 	waitForTitle(t, hwnd, title+"|hello ther|1|1|1|true", 5*time.Second)
 	sx, sy := int32(60), int32(30)
 	onMain(t, hwnd, func(w *window) { sx, sy = w.px(60), w.px(30) })
@@ -290,21 +276,21 @@ func TestDrawnFieldEditsSelectsAndIsCovered(t *testing.T) {
 		t.Fatalf("typing under the modal changed the field: %q", got)
 	}
 	// Closing the modal gives the field its focus back.
-	postMessageW.Call(hwnd, wmKeyDown, 0x71, 1)
+	ffi.PostMessageW(hwnd, wmKeyDown, 0x71, 1)
 	waitForTitle(t, hwnd, title+"|hello ther|2|1|1|false", 5*time.Second)
 }
 
 // waitForWindow returns the window titled title once its thread serves messages. FindWindow sees a window from CreateWindowEx on, before Run has registered it in windows, which onMain looks it up in; Run registers it before its message loop starts, so a WM_NULL sent to it returns only after that.
-func waitForWindow(t *testing.T, title string, done <-chan struct{}) uintptr {
+func waitForWindow(t testing.TB, title string, done <-chan struct{}) uintptr {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		hwnd, _, _ := findWindowW.Call(0, uintptr(unsafe.Pointer(wide(title))))
+		hwnd := ffi.FindWindowW(nil, wide(title))
 		if hwnd != 0 {
 			const smtoAbortIfHung = 0x0002
 			var result uintptr
 			wait := max(time.Until(deadline), 10*time.Millisecond)
-			if ok, _, _ := sendMessageTimeoutW.Call(hwnd, 0 /* WM_NULL */, 0, 0, smtoAbortIfHung, uintptr(wait.Milliseconds()), uintptr(unsafe.Pointer(&result))); ok != 0 {
+			if ok, _ := ffi.SendMessageTimeoutW(hwnd, 0, 0, nil, smtoAbortIfHung, uintptr(wait.Milliseconds()), &result); ok != 0 {
 				return hwnd
 			}
 		}
@@ -342,10 +328,10 @@ func waitForText(t *testing.T, hwnd uintptr, want string, done <-chan struct{}) 
 func click(t *testing.T, hwnd uintptr, x, y int32) {
 	t.Helper()
 	lParam := uintptr(uint32(y)<<16 | uint32(x)&0xffff)
-	postMessageW.Call(hwnd, wmMouseMove, 0, lParam)
-	postMessageW.Call(hwnd, wmLButtonDown, 1, lParam)
+	ffi.PostMessageW(hwnd, wmMouseMove, 0, lParam)
+	ffi.PostMessageW(hwnd, wmLButtonDown, 1, lParam)
 	time.Sleep(50 * time.Millisecond)
-	postMessageW.Call(hwnd, wmLButtonUp, 0, lParam)
+	ffi.PostMessageW(hwnd, wmLButtonUp, 0, lParam)
 }
 
 // windowPixel reads the client pixel at x, y as the window painted it,
@@ -365,42 +351,41 @@ func windowPixel(hwnd uintptr, x, y int32) (r, g, b uint8, ok bool) {
 // desktop.
 func clientPixels(hwnd uintptr) (pix []byte, width, height int32, ok bool) {
 	var client rect
-	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
 	width, height = client.Right, client.Bottom
 	if width <= 0 || height <= 0 {
 		return nil, 0, 0, false
 	}
-	dc, _, _ := getDC.Call(hwnd)
+	dc := ffi.GetDC(hwnd)
 	if dc == 0 {
 		return nil, 0, 0, false
 	}
-	defer releaseDC.Call(hwnd, dc)
-	mem, _, _ := createCompatibleDC.Call(dc)
+	defer ffi.ReleaseDC(hwnd, dc)
+	mem := ffi.CreateCompatibleDC(dc)
 	if mem == 0 {
 		return nil, 0, 0, false
 	}
-	defer deleteDC.Call(mem)
-	bmp, _, _ := createCompatibleBitmap.Call(dc, uintptr(width), uintptr(height))
+	defer ffi.DeleteDC(mem)
+	bmp := ffi.CreateCompatibleBitmap(dc, uintptr(width), uintptr(height))
 	if bmp == 0 {
 		return nil, 0, 0, false
 	}
-	defer deleteObject.Call(bmp)
-	old, _, _ := selectObject.Call(mem, bmp)
-	if r, _, _ := printWindow.Call(hwnd, mem, clientOnly); r == 0 {
+	defer ffi.DeleteObject(bmp)
+	old := ffi.SelectObject(mem, bmp)
+	if r := ffi.PrintWindow(hwnd, mem, clientOnly); r == 0 {
 		// A window without WM_PRINT support still has its client on
 		// screen; copy it directly.
-		if r, _, _ := bitBlt.Call(mem, 0, 0, uintptr(width), uintptr(height), dc, 0, 0, srcCopy); r == 0 {
-			selectObject.Call(mem, old)
+		if r := ffi.BitBlt(mem, 0, 0, uintptr(width), uintptr(height), dc, 0, 0, srcCopy); r == 0 {
+			ffi.SelectObject(mem, old)
 			return nil, 0, 0, false
 		}
 	}
 	// GetDIBits wants the bitmap out of the DC.
-	selectObject.Call(mem, old)
+	ffi.SelectObject(mem, old)
 	pix = make([]byte, int(width)*int(height)*4)
 	info := bitmapInfo{Width: width, Height: -height, Planes: 1, BitCount: 32}
 	info.Size = uint32(unsafe.Sizeof(info))
-	if n, _, _ := getDIBits.Call(mem, bmp, 0, uintptr(height), uintptr(unsafe.Pointer(&pix[0])),
-		uintptr(unsafe.Pointer(&info)), 0); n == 0 {
+	if n := ffi.GetDIBits(mem, bmp, 0, uintptr(height), unsafe.Pointer(&pix[0]), unsafe.Pointer(&info), 0); n == 0 {
 		return nil, 0, 0, false
 	}
 	return pix, width, height, true
@@ -441,7 +426,7 @@ func TestRoundedClipBlendsItsEdge(t *testing.T) {
 		return
 	}
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	// The frame's corner is outside the circle, so the child must not have
@@ -485,7 +470,7 @@ func testEdgesBlend(t *testing.T, title string, app engine.App) uintptr {
 		return 0
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -581,7 +566,7 @@ func TestTextDecorationsBackgroundsAndAttachments(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -589,7 +574,7 @@ func TestTextDecorationsBackgroundsAndAttachments(t *testing.T) {
 		}
 	})
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(p float64) int { return int(p * scale) }
@@ -690,7 +675,7 @@ func TestFallbackGlyphsPaintAsTheirFallback(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -698,7 +683,7 @@ func TestFallbackGlyphsPaintAsTheirFallback(t *testing.T) {
 		}
 	})
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(p float64) int { return int(p * scale) }
@@ -805,7 +790,7 @@ window.nsgo.postMessage('ready');
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -834,7 +819,7 @@ window.nsgo.postMessage('ready');
 		time.Sleep(20 * time.Millisecond)
 	}
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(p float64) int32 { return int32(math.Round(p * scale)) }
@@ -858,8 +843,8 @@ window.nsgo.postMessage('ready');
 	offset := min(float64(wheelStep(false)), 270)
 	wantTop, wantTo := px(30-offset), px(min(230-offset, 160))
 	at := point{px(15), px(15)}
-	clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
-	postMessageW.Call(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
+	ffi.ClientToScreen(hwnd, unsafe.Pointer(&at))
+	ffi.PostMessageW(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
 	deadline = time.Now().Add(5 * time.Second)
 	for {
 		top, from, to, _ := placed()
@@ -875,7 +860,7 @@ window.nsgo.postMessage('ready');
 }
 
 // onMain runs fn on the window's thread and waits for it.
-func onMain(t *testing.T, hwnd uintptr, fn func(w *window)) {
+func onMain(t testing.TB, hwnd uintptr, fn func(w *window)) {
 	t.Helper()
 	w := windows[hwnd]
 	if w == nil {
@@ -886,37 +871,36 @@ func onMain(t *testing.T, hwnd uintptr, fn func(w *window)) {
 	}
 }
 
-var getWindowDC = getDC
+var getWindowDC = ffi.ProcGetDC
 
 // screenPixels reads the window's client area from the screen, where the
 // system composed it with its DirectComposition content: B, G, R, A
 // pixels, top to bottom. The window must be on top.
 func screenPixels(hwnd uintptr) (pix []byte, width, height int32, ok bool) {
 	var client rect
-	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
 	width, height = client.Right, client.Bottom
 	origin := point{}
-	clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&origin)))
+	ffi.ClientToScreen(hwnd, unsafe.Pointer(&origin))
 	screen, _, _ := getWindowDC.Call(0)
 	if screen == 0 || width <= 0 || height <= 0 {
 		return nil, 0, 0, false
 	}
-	defer releaseDC.Call(0, screen)
-	mem, _, _ := createCompatibleDC.Call(screen)
-	defer deleteDC.Call(mem)
-	bmp, _, _ := createCompatibleBitmap.Call(screen, uintptr(width), uintptr(height))
-	defer deleteObject.Call(bmp)
-	old, _, _ := selectObject.Call(mem, bmp)
-	r, _, _ := bitBlt.Call(mem, 0, 0, uintptr(width), uintptr(height), screen, uintptr(origin.X), uintptr(origin.Y), srcCopy)
-	selectObject.Call(mem, old)
+	defer ffi.ReleaseDC(0, screen)
+	mem := ffi.CreateCompatibleDC(screen)
+	defer ffi.DeleteDC(mem)
+	bmp := ffi.CreateCompatibleBitmap(screen, uintptr(width), uintptr(height))
+	defer ffi.DeleteObject(bmp)
+	old := ffi.SelectObject(mem, bmp)
+	r := ffi.BitBlt(mem, 0, 0, uintptr(width), uintptr(height), screen, uintptr(origin.X), uintptr(origin.Y), srcCopy)
+	ffi.SelectObject(mem, old)
 	if r == 0 {
 		return nil, 0, 0, false
 	}
 	pix = make([]byte, int(width)*int(height)*4)
 	info := bitmapInfo{Width: width, Height: -height, Planes: 1, BitCount: 32}
 	info.Size = uint32(unsafe.Sizeof(info))
-	if n, _, _ := getDIBits.Call(mem, bmp, 0, uintptr(height), uintptr(unsafe.Pointer(&pix[0])),
-		uintptr(unsafe.Pointer(&info)), 0); n == 0 {
+	if n := ffi.GetDIBits(mem, bmp, 0, uintptr(height), unsafe.Pointer(&pix[0]), unsafe.Pointer(&info), 0); n == 0 {
 		return nil, 0, 0, false
 	}
 	return pix, width, height, true
@@ -929,7 +913,7 @@ func waitForPixel(t *testing.T, hwnd uintptr, x, y int32, want uint32, timeout t
 	var got uint32
 	deadline := time.Now().Add(timeout)
 	for {
-		setForegroundWindow.Call(hwnd)
+		ffi.SetForegroundWindow(hwnd)
 		if pix, w, h, ok := screenPixels(hwnd); ok && x < w && y < h {
 			at := (int(y)*int(w) + int(x)) * 4
 			got = uint32(pix[at+2])<<16 | uint32(pix[at+1])<<8 | uint32(pix[at])
@@ -970,11 +954,11 @@ func TestClientAreaIsTheAppsSize(t *testing.T) {
 	var mi monitorInfo
 	onMain(t, hwnd, func(w *window) {
 		scale = w.scale
-		getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
-		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&outer)))
+		ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
+		ffi.GetWindowRect(hwnd, unsafe.Pointer(&outer))
 		mi.Size = uint32(unsafe.Sizeof(mi))
-		monitor, _, _ := monitorFromWindow.Call(hwnd, monitorDefaultNear)
-		getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi)))
+		monitor := ffi.MonitorFromWindow(hwnd, monitorDefaultNear)
+		ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&mi))
 	})
 	px := func(p float64) int32 { return int32(math.Round(p * scale)) }
 	if client.Right != px(400) || client.Bottom != px(300) {
@@ -1020,8 +1004,8 @@ func TestWheelSettlesOnPagesWithinInsets(t *testing.T) {
 	}
 	wait(-10, 0)
 	at := point{px(20), px(20)}
-	clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
-	postMessageW.Call(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
+	ffi.ClientToScreen(hwnd, unsafe.Pointer(&at))
+	ffi.PostMessageW(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
 	wait(100, 1)
 }
 
@@ -1059,8 +1043,8 @@ func TestWheelScrollsThroughAnOverlay(t *testing.T) {
 	hwnd := startApp(t, title, app, 300, 200)
 	time.Sleep(300 * time.Millisecond)
 	at := point{px(30), px(30)}
-	clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
-	postMessageW.Call(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
+	ffi.ClientToScreen(hwnd, unsafe.Pointer(&at))
+	ffi.PostMessageW(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
 	deadline := time.Now().Add(5 * time.Second)
 	for vertical.Load() == 0 {
 		if time.Now().After(deadline) {
@@ -1075,13 +1059,13 @@ func TestWheelScrollsThroughAnOverlay(t *testing.T) {
 
 // startApp runs app in a window titled title and returns it, closed when
 // the test ends.
-func startApp(t *testing.T, title string, app engine.App, width, height driver.Points) uintptr {
+func startApp(t testing.TB, title string, app engine.App, width, height driver.Points) uintptr {
 	t.Helper()
 	return startAppWith(t, app, Options{Title: title, Width: width, Height: height})
 }
 
 // startAppWith is startApp with the window's options.
-func startAppWith(t *testing.T, app engine.App, opts Options) uintptr {
+func startAppWith(t testing.TB, app engine.App, opts Options) uintptr {
 	t.Helper()
 	done := make(chan struct{})
 	started := make(chan struct{}, 1)
@@ -1213,7 +1197,7 @@ window.nsgo.postMessage('main');
 		return
 	}
 	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -1253,7 +1237,7 @@ func TestWebViewIsCoveredByLaterSiblings(t *testing.T) {
 		t.Fatalf("the page did not load: %q", got)
 	}
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(p float64) int32 { return int32(math.Round(p * scale)) }
@@ -1332,7 +1316,7 @@ func TestVideoLoadsDrawsSeeksAndEnds(t *testing.T) {
 		t.Fatalf("the last progress was at %ss, want 4s or more", p[3])
 	}
 	// The last frame stays drawn: not the black behind it.
-	setForegroundWindow.Call(hwnd)
+	ffi.SetForegroundWindow(hwnd)
 	time.Sleep(300 * time.Millisecond)
 	pix, w, h, ok := screenPixels(hwnd)
 	if !ok {
@@ -1424,17 +1408,17 @@ func TestPressesAndTouchesFollowTheMouse(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	at := uintptr(uint32(40)<<16 | 40)
-	postMessageW.Call(hwnd, wmLButtonDown, mkLButton, at)
+	ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, at)
 	waitForText(t, hwnd, title+"|long", done)
-	postMessageW.Call(hwnd, wmLButtonUp, 0, at)
+	ffi.PostMessageW(hwnd, wmLButtonUp, 0, at)
 	time.Sleep(100 * time.Millisecond)
 	waitForText(t, hwnd, title+"|long", done)
-	postMessageW.Call(hwnd, wmLButtonDown, mkLButton, at)
-	postMessageW.Call(hwnd, wmLButtonUp, 0, at)
+	ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, at)
+	ffi.PostMessageW(hwnd, wmLButtonUp, 0, at)
 	waitForText(t, hwnd, title+"|press", done)
 }
 
@@ -1456,19 +1440,19 @@ func TestTheResponderFollowsADrag(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(x, y float64) uintptr { return uintptr(uint32(y*scale)<<16 | uint32(x*scale)&0xffff) }
-	postMessageW.Call(hwnd, wmLButtonDown, mkLButton, px(20, 20))
+	ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, px(20, 20))
 	waitForText(t, hwnd, title+"|grant 0,0", done)
-	postMessageW.Call(hwnd, wmMouseMove, mkLButton, px(50, 30))
+	ffi.PostMessageW(hwnd, wmMouseMove, mkLButton, px(50, 30))
 	waitForText(t, hwnd, title+"|move 30,10", done)
-	postMessageW.Call(hwnd, wmLButtonUp, 0, px(50, 30))
+	ffi.PostMessageW(hwnd, wmLButtonUp, 0, px(50, 30))
 	waitForText(t, hwnd, title+"|release 30,10", done)
 }
 
@@ -1508,19 +1492,19 @@ func TestAReleaseClicksOnlyWhereThePressWentDown(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	lParam := func(x, y float64) uintptr { return uintptr(uint32(px(y))<<16 | uint32(px(x))&0xffff) }
 	a := lParam(60, 40)
 	for _, from := range []uintptr{lParam(170, 40), lParam(280, 40), lParam(60, 150)} {
-		postMessageW.Call(hwnd, wmMouseMove, 0, from)
-		postMessageW.Call(hwnd, wmLButtonDown, mkLButton, from)
-		postMessageW.Call(hwnd, wmMouseMove, mkLButton, a)
-		postMessageW.Call(hwnd, wmLButtonUp, 0, a)
+		ffi.PostMessageW(hwnd, wmMouseMove, 0, from)
+		ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, from)
+		ffi.PostMessageW(hwnd, wmMouseMove, mkLButton, a)
+		ffi.PostMessageW(hwnd, wmLButtonUp, 0, a)
 	}
-	postMessageW.Call(hwnd, wmLButtonDown, mkLButton, a)
-	postMessageW.Call(hwnd, wmLButtonUp, 0, a)
+	ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, a)
+	ffi.PostMessageW(hwnd, wmLButtonUp, 0, a)
 	waitForText(t, hwnd, title+"| a", done)
 }
 
@@ -1577,7 +1561,7 @@ func TestKeysCaretAndPasteInAField(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	var field *textInput
@@ -1591,9 +1575,9 @@ func TestKeysCaretAndPasteInAField(t *testing.T) {
 	})
 	waitForText(t, hwnd, title+"|0|0|true|", done)
 	const vkX, vkDown, repeat = 0x58, 0x28, 1 << 30
-	postMessageW.Call(hwnd, wmKeyDown, vkX, 1)
-	postMessageW.Call(hwnd, wmKeyDown, vkDown, 1)
-	postMessageW.Call(hwnd, wmKeyDown, vkDown, 1|repeat) // held: once
+	ffi.PostMessageW(hwnd, wmKeyDown, vkX, 1)
+	ffi.PostMessageW(hwnd, wmKeyDown, vkDown, 1)
+	ffi.PostMessageW(hwnd, wmKeyDown, vkDown, 1|repeat) // held: once
 	waitForText(t, hwnd, title+"|0|1|true|", done)
 	onMain(t, hwnd, func(w *window) {
 		w.setClipboard("pasted text")
@@ -1626,11 +1610,11 @@ func TestTouchAreasDecideWhatTakesAPress(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	for _, c := range []struct {
@@ -1638,8 +1622,8 @@ func TestTouchAreasDecideWhatTakesAPress(t *testing.T) {
 		want string
 	}{{60, 60, "menu"}, {225, 25, "slop"}, {200, 140, "under"}} {
 		at := uintptr(uint32(c.y*scale)<<16 | uint32(c.x*scale)&0xffff)
-		postMessageW.Call(hwnd, wmLButtonDown, mkLButton, at)
-		postMessageW.Call(hwnd, wmLButtonUp, 0, at)
+		ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, at)
+		ffi.PostMessageW(hwnd, wmLButtonUp, 0, at)
 		waitForText(t, hwnd, title+"|"+c.want, done)
 	}
 }
@@ -1702,15 +1686,15 @@ func TestPointerEventsReportPositions(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	at := uintptr(uint32(50)<<16 | 60)
-	postMessageW.Call(hwnd, wmMouseMove, 0, at)
+	ffi.PostMessageW(hwnd, wmMouseMove, 0, at)
 	waitForText(t, hwnd, title+"|10,10|0,0|0", done)
 	for range 2 {
-		postMessageW.Call(hwnd, wmLButtonDown, mkLButton, at)
-		postMessageW.Call(hwnd, wmLButtonUp, 0, at)
+		ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, at)
+		ffi.PostMessageW(hwnd, wmLButtonUp, 0, at)
 	}
 	waitForText(t, hwnd, title+"|10,10|10,10|2", done)
 }
@@ -1735,16 +1719,16 @@ func TestHoverFollowsThePointer(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	waitForText(t, hwnd, title+"|0|0", done)
-	move := func(x, y int32) { postMessageW.Call(hwnd, wmMouseMove, 0, uintptr(uint32(y)<<16|uint32(x)&0xffff)) }
+	move := func(x, y int32) { ffi.PostMessageW(hwnd, wmMouseMove, 0, uintptr(uint32(y)<<16|uint32(x)&0xffff)) }
 	move(60, 50)
 	move(200, 150)
 	waitForText(t, hwnd, title+"|1|1", done)
 	move(60, 50)
-	postMessageW.Call(hwnd, wmMouseLeave, 0, 0)
+	ffi.PostMessageW(hwnd, wmMouseLeave, 0, 0)
 	waitForText(t, hwnd, title+"|2|2", done)
 }
 
@@ -1776,20 +1760,20 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	})
 	onMain(t, hwnd, func(w *window) {
 		var cursor point
 		var frame rect
-		getCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
-		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&frame)))
+		ffi.GetCursorPos(unsafe.Pointer(&cursor))
+		ffi.GetWindowRect(hwnd, unsafe.Pointer(&frame))
 		if cursor.X >= frame.Left && cursor.X < frame.Right && cursor.Y >= frame.Top && cursor.Y < frame.Bottom {
 			x := cursor.X + 40
 			if width := frame.Right - frame.Left; cursor.X-40-width >= 0 {
 				x = cursor.X - 40 - width
 			}
-			setWindowPos.Call(hwnd, 0, uintptr(x), uintptr(frame.Top), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+			ffi.SetWindowPos(hwnd, 0, uintptr(x), uintptr(frame.Top), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
 		}
 		if w.pointerIn {
 			w.mouseLeft()
@@ -1800,25 +1784,25 @@ func TestHoverFollowsThePointerOverDragAreas(t *testing.T) {
 	in0, out0, moves0 := in.Load(), out.Load(), moves.Load()
 	onMain(t, hwnd, func(w *window) {
 		at, near := point{w.px(60), w.px(50)}, point{w.px(70), w.px(55)}
-		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
-		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&near)))
+		ffi.ClientToScreen(hwnd, unsafe.Pointer(&at))
+		ffi.ClientToScreen(hwnd, unsafe.Pointer(&near))
 		if got := w.ncHitTest(screenParam(at)); got != htCaption {
 			t.Errorf("ncHitTest(drag area) = %d, want %d (HTCAPTION)", got, htCaption)
 		}
 		w.popupTracking = true
-		sendMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(at))
+		ffi.SendMessageW(hwnd, wmNCMouseMove, htCaption, screenParam(at))
 		w.popupTracking = false
 		if w.pointerIn {
 			t.Error("a non-client move during a popup menu's loop reached the views")
 		}
-		sendMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(at))
-		sendMessageW.Call(hwnd, wmNCMouseMove, htCaption, screenParam(near))
+		ffi.SendMessageW(hwnd, wmNCMouseMove, htCaption, screenParam(at))
+		ffi.SendMessageW(hwnd, wmNCMouseMove, htCaption, screenParam(near))
 		if w.tracking {
 			t.Error("a non-client move over a drag area armed the client's leave")
 		}
 		var frame rect
-		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&frame)))
-		sendMessageW.Call(hwnd, wmNCMouseMove, htTop, screenParam(point{at.X, frame.Top}))
+		ffi.GetWindowRect(hwnd, unsafe.Pointer(&frame))
+		ffi.SendMessageW(hwnd, wmNCMouseMove, htTop, screenParam(point{at.X, frame.Top}))
 	})
 	counts := func() [3]int32 { return [3]int32{in.Load() - in0, out.Load() - out0, moves.Load() - moves0} }
 	want := [3]int32{1, 1, 2}
@@ -1854,9 +1838,9 @@ func TestStickyListRowsStayPinned(t *testing.T) {
 	}
 	hwnd := startApp(t, title, app, 360, 240)
 	at := point{px(20), px(20)}
-	clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.ClientToScreen(hwnd, unsafe.Pointer(&at))
 	time.Sleep(300 * time.Millisecond)
-	postMessageW.Call(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
+	ffi.PostMessageW(hwnd, wmMouseWheel, uintptr(uint32(uint16(0xff88))<<16), uintptr(uint32(at.Y)<<16|uint32(at.X)&0xffff))
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		pix, w, _, ok := clientPixels(hwnd)

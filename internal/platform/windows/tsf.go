@@ -25,11 +25,11 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unicode/utf16"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // wmTSFComposition is posted when a field's TSF composition changed.
@@ -49,15 +49,17 @@ var (
 	iidTfRangeACP                        = parseGUID("057a6296-029b-4154-b79a-0d461d4ea94c")
 	guidPropAttribute                    = parseGUID("34b45670-7526-11d2-a147-00105a2799b5")
 
-	variantClear = oleaut32.NewProc("VariantClear")
-
 	// tsfSinkVtbl is ITfTextEditSink's. Each callback takes exactly the
 	// method's arguments, which 386's stdcall pops.
 	tsfSinkVtbl = [4]uintptr{
-		syscall.NewCallback(tsfSinkQueryInterface),
-		syscall.NewCallback(tsfSinkAddRef),
-		syscall.NewCallback(tsfSinkRelease),
-		syscall.NewCallback(tsfSinkOnEndEdit),
+		ffi.TSFSinkQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return tsfSinkQueryInterface((*tsfSink)(a0), (*guid)(a1), a2)
+		}),
+		ffi.TSFSinkAddRef(func(a0 unsafe.Pointer) uintptr { return tsfSinkAddRef((*tsfSink)(a0)) }),
+		ffi.TSFSinkRelease(func(a0 unsafe.Pointer) uintptr { return tsfSinkRelease((*tsfSink)(a0)) }),
+		ffi.TSFSinkOnEndEdit(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 uintptr, a3 unsafe.Pointer) uintptr {
+			return tsfSinkOnEndEdit((*tsfSink)(a0), (*comObject)(a1), a2, (*comObject)(a3))
+		}),
 	}
 
 	tsfSinksMu sync.Mutex
@@ -66,24 +68,6 @@ var (
 
 // Methods of the TSF interfaces (msctf.h), after IUnknown's three.
 const (
-	threadMgrGetFocus              = 7  // ITfThreadMgr
-	documentMgrGetTop              = 6  // ITfDocumentMgr
-	contextGetSelection            = 5  // ITfContext
-	contextGetProperty             = 12 // ITfContext
-	sourceAdviseSink               = 3  // ITfSource
-	sourceUnadviseSink             = 4  // ITfSource
-	contextEnumCompositions        = 4  // ITfContextComposition
-	contextTerminateComposition    = 7  // ITfContextOwnerCompositionServices
-	enumNext                       = 4  // IEnumITfCompositionView, IEnumTfRanges
-	compositionViewGetRange        = 4  // ITfCompositionView
-	rangeGetText                   = 3  // ITfRange
-	rangeACPGetExtent              = 25 // ITfRangeACP
-	propertyEnumRanges             = 4  // ITfReadOnlyProperty
-	propertyGetValue               = 5  // ITfReadOnlyProperty
-	categoryMgrGetGUID             = 15 // ITfCategoryMgr
-	displayAttributeMgrGetInfo     = 5  // ITfDisplayAttributeMgr
-	displayAttributeInfoGetAttrInf = 5  // ITfDisplayAttributeInfo
-
 	tfDefaultSelection = 0xFFFFFFFF // TF_DEFAULT_SELECTION
 	tfAEStart          = 1          // TF_AE_START
 
@@ -194,7 +178,7 @@ func tsfSinkOnEndEdit(s *tsfSink, context *comObject, ec uintptr, record *comObj
 	h.tsfCurrent, h.tsfChanged = next, true
 	if hwnd := h.hwnd(); hwnd != 0 && !h.tsfPosted {
 		h.tsfPosted = true
-		postMessageW.Call(hwnd, wmTSFComposition, 0, 0)
+		ffi.PostMessageW(hwnd, wmTSFComposition, 0, 0)
 	}
 	return sOK
 }
@@ -236,8 +220,7 @@ func (h *richEditHost) adviseTSF() {
 	tsfSinksMu.Lock()
 	tsfSinks[s] = struct{}{}
 	tsfSinksMu.Unlock()
-	if failed(source.call(sourceAdviseSink, uintptr(unsafe.Pointer(&iidTfTextEditSink)), uintptr(unsafe.Pointer(s)),
-		uintptr(unsafe.Pointer(&s.cookie)))) {
+	if failed(ffi.SourceAdviseSink(source.ptr(), unsafe.Pointer(&iidTfTextEditSink), unsafe.Pointer(s), &s.cookie)) {
 		releaseAll(&source, &context)
 		tsfSinkRelease(s)
 		return
@@ -254,7 +237,7 @@ func (h *richEditHost) unadviseTSF() {
 	}
 	h.tsf = nil
 	s.host = nil
-	s.source.call(sourceUnadviseSink, uintptr(s.cookie))
+	ffi.SourceUnadviseSink(s.source.ptr(), uintptr(s.cookie))
 	releaseAll(&s.source, &s.context)
 	s.attrs.release()
 	tsfSinkRelease(s)
@@ -276,7 +259,7 @@ func (h *richEditHost) terminateTSFComposition() {
 		return
 	}
 	if owner := s.context.query(&iidTfContextOwnerCompositionServices); owner != nil {
-		owner.call(contextTerminateComposition, 0)
+		ffi.ContextTerminateComposition(owner.ptr(), 0)
 		owner.release()
 	}
 }
@@ -295,17 +278,16 @@ func (h *richEditHost) takeTSFComposition() (*tsfComposition, bool) {
 // takes the focus.
 func focusedTSFContext() *comObject {
 	var threadMgr *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTFThreadMgr)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTfThreadMgr)), uintptr(unsafe.Pointer(&threadMgr))); failed(hr) || threadMgr == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidTFThreadMgr), 0, clsctxInprocServer, unsafe.Pointer(&iidTfThreadMgr), unsafe.Pointer(&threadMgr)); failed(hr) || threadMgr == nil {
 		return nil
 	}
 	defer threadMgr.release()
 	var docMgr, context *comObject
-	if failed(threadMgr.call(threadMgrGetFocus, uintptr(unsafe.Pointer(&docMgr)))) || docMgr == nil {
+	if failed(ffi.ThreadMgrGetFocus(threadMgr.ptr(), unsafe.Pointer(&docMgr))) || docMgr == nil {
 		return nil
 	}
 	defer docMgr.release()
-	if failed(docMgr.call(documentMgrGetTop, uintptr(unsafe.Pointer(&context)))) {
+	if failed(ffi.DocumentMgrGetTop(docMgr.ptr(), unsafe.Pointer(&context))) {
 		return nil
 	}
 	return context
@@ -320,18 +302,18 @@ func readTSFComposition(context *comObject, ec uint32, attrs tsfAttributes) *tsf
 	}
 	defer compositions.release()
 	var enum *comObject
-	if failed(compositions.call(contextEnumCompositions, uintptr(unsafe.Pointer(&enum)))) || enum == nil {
+	if failed(ffi.ContextEnumCompositions(compositions.ptr(), unsafe.Pointer(&enum))) || enum == nil {
 		return nil
 	}
 	defer enum.release()
 	var view *comObject
 	var fetched uint32
-	if enum.call(enumNext, 1, uintptr(unsafe.Pointer(&view)), uintptr(unsafe.Pointer(&fetched))) != sOK || fetched == 0 || view == nil {
+	if ffi.EnumNext(enum.ptr(), 1, unsafe.Pointer(&view), &fetched) != sOK || fetched == 0 || view == nil {
 		return nil
 	}
 	defer view.release()
 	var rng *comObject
-	if failed(view.call(compositionViewGetRange, uintptr(unsafe.Pointer(&rng)))) || rng == nil {
+	if failed(ffi.CompositionViewGetRange(view.ptr(), unsafe.Pointer(&rng))) || rng == nil {
 		return nil
 	}
 	defer rng.release()
@@ -341,7 +323,7 @@ func readTSFComposition(context *comObject, ec uint32, attrs tsfAttributes) *tsf
 	}
 	buf := make([]uint16, length)
 	var got uint32
-	if failed(rng.call(rangeGetText, uintptr(ec), 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&got)))) {
+	if failed(ffi.RangeGetText(rng.ptr(), uintptr(ec), 0, &buf[0], uintptr(len(buf)), &got)) {
 		return nil
 	}
 	buf = buf[:min(int(got), len(buf))]
@@ -365,7 +347,7 @@ func rangeExtent(rng *comObject) (start, length int, ok bool) {
 	}
 	defer acp.release()
 	var s, n int32
-	if failed(acp.call(rangeACPGetExtent, uintptr(unsafe.Pointer(&s)), uintptr(unsafe.Pointer(&n)))) {
+	if failed(ffi.RangeACPGetExtent(acp.ptr(), &s, &n)) {
 		return 0, 0, false
 	}
 	return int(s), int(n), true
@@ -376,8 +358,7 @@ func rangeExtent(rng *comObject) (start, length int, ok bool) {
 func selectionCaret(context *comObject, ec uint32) (int, bool) {
 	var sel tfSelection
 	var fetched uint32
-	if failed(context.call(contextGetSelection, uintptr(ec), tfDefaultSelection, 1, uintptr(unsafe.Pointer(&sel)),
-		uintptr(unsafe.Pointer(&fetched)))) || fetched == 0 || sel.rng == nil {
+	if failed(ffi.ContextGetSelection(context.ptr(), uintptr(ec), tfDefaultSelection, 1, unsafe.Pointer(&sel), &fetched)) || fetched == 0 || sel.rng == nil {
 		return 0, false
 	}
 	defer sel.rng.release()
@@ -398,12 +379,12 @@ func selectionCaret(context *comObject, ec uint32) (int, bool) {
 // style. It returns nil when no part has one.
 func displayClauses(context *comObject, ec uint32, attrs tsfAttributes, composition *comObject, start, n int) []driver.CompositionClause {
 	var prop *comObject
-	if failed(context.call(contextGetProperty, uintptr(unsafe.Pointer(&guidPropAttribute)), uintptr(unsafe.Pointer(&prop)))) || prop == nil {
+	if failed(ffi.ContextGetProperty(context.ptr(), unsafe.Pointer(&guidPropAttribute), unsafe.Pointer(&prop))) || prop == nil {
 		return nil
 	}
 	defer prop.release()
 	var ranges *comObject
-	if failed(prop.call(propertyEnumRanges, uintptr(ec), uintptr(unsafe.Pointer(&ranges)), composition.ptr())) || ranges == nil {
+	if failed(ffi.PropertyEnumRanges(prop.ptr(), uintptr(ec), unsafe.Pointer(&ranges), composition.ptr())) || ranges == nil {
 		return nil
 	}
 	defer ranges.release()
@@ -413,7 +394,7 @@ func displayClauses(context *comObject, ec uint32, attrs tsfAttributes, composit
 	for {
 		var rng *comObject
 		var fetched uint32
-		if ranges.call(enumNext, 1, uintptr(unsafe.Pointer(&rng)), uintptr(unsafe.Pointer(&fetched))) != sOK || fetched == 0 || rng == nil {
+		if ffi.EnumNext(ranges.ptr(), 1, unsafe.Pointer(&rng), &fetched) != sOK || fetched == 0 || rng == nil {
 			break
 		}
 		s, length, ok := rangeExtent(rng)
@@ -455,10 +436,8 @@ type tsfAttributes struct {
 // managers, which TSF keeps per thread; a nil one finds nothing.
 func displayAttributes() tsfAttributes {
 	var a tsfAttributes
-	coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTFCategoryMgr)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTfCategoryMgr)), uintptr(unsafe.Pointer(&a.categories)))
-	coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTFDisplayAttributeMgr)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTfDisplayAttributeMgr)), uintptr(unsafe.Pointer(&a.display)))
+	ffi.CoCreateInstance(unsafe.Pointer(&clsidTFCategoryMgr), 0, clsctxInprocServer, unsafe.Pointer(&iidTfCategoryMgr), unsafe.Pointer(&a.categories))
+	ffi.CoCreateInstance(unsafe.Pointer(&clsidTFDisplayAttributeMgr), 0, clsctxInprocServer, unsafe.Pointer(&iidTfDisplayAttributeMgr), unsafe.Pointer(&a.display))
 	return a
 }
 
@@ -469,24 +448,24 @@ func (a tsfAttributes) at(prop *comObject, ec uint32, rng *comObject) (tfDisplay
 		return da, false
 	}
 	var v fullVariant
-	if failed(prop.call(propertyGetValue, uintptr(ec), rng.ptr(), uintptr(unsafe.Pointer(&v)))) {
+	if failed(ffi.PropertyGetValue(prop.ptr(), uintptr(ec), rng.ptr(), unsafe.Pointer(&v))) {
 		return da, false
 	}
-	defer variantClear.Call(uintptr(unsafe.Pointer(&v)))
+	defer ffi.VariantClear(unsafe.Pointer(&v))
 	if v.vt != vtI4 {
 		return da, false
 	}
 	atom := uint32(v.val[0])
 	var g guid
-	if a.categories.call(categoryMgrGetGUID, uintptr(atom), uintptr(unsafe.Pointer(&g))) != sOK {
+	if ffi.CategoryMgrGetGUID(a.categories.ptr(), uintptr(atom), unsafe.Pointer(&g)) != sOK {
 		return da, false
 	}
 	var info *comObject
-	if failed(a.display.call(displayAttributeMgrGetInfo, uintptr(unsafe.Pointer(&g)), uintptr(unsafe.Pointer(&info)), 0)) || info == nil {
+	if failed(ffi.DisplayAttributeMgrGetInfo(a.display.ptr(), unsafe.Pointer(&g), unsafe.Pointer(&info), 0)) || info == nil {
 		return da, false
 	}
 	defer info.release()
-	if failed(info.call(displayAttributeInfoGetAttrInf, uintptr(unsafe.Pointer(&da)))) {
+	if failed(ffi.DisplayAttributeInfoGetAttrInf(info.ptr(), unsafe.Pointer(&da))) {
 		return da, false
 	}
 	return da, true
@@ -522,7 +501,7 @@ func tfColor(c tfDAColor) driver.Color {
 	case tfCTColorRef:
 		ref = c.value
 	case tfCTSysColor:
-		r, _, _ := richEditGetSysColor.Call(uintptr(c.value))
+		r := ffi.GetSysColor(uintptr(c.value))
 		ref = uint32(r)
 	default:
 		return 0
@@ -634,7 +613,7 @@ func (h *richEditHost) compositionBoxCorner(pt *point) bool {
 	if pt.Y < middle {
 		corner = topLeft
 	}
-	r, _, _ := clientToScreen.Call(h.in.w.hwnd, uintptr(unsafe.Pointer(&corner)))
+	r := ffi.ClientToScreen(h.in.w.hwnd, unsafe.Pointer(&corner))
 	if r == 0 {
 		return false
 	}

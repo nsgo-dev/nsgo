@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestTransparentFittedPanelKeepsItsAnchor opens a transparent fitted panel
@@ -105,7 +106,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 	var shown bool
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		onMain(t, root, func(*window) {
-			v, _, _ := isWindowVisible.Call(panel.hwnd)
+			v := ffi.IsWindowVisible(panel.hwnd)
 			shown = v != 0
 		})
 		if shown {
@@ -126,7 +127,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 			t.Errorf("WindowTransparent = %v, want %v", got, composited)
 		}
 		if composited {
-			ex, _, _ := getWindowLongPtrW.Call(panel.hwnd, gwlExStyle)
+			ex := ffi.GetWindowLongPtrW(panel.hwnd, gwlExStyle)
 			if ex&wsExNoRedirect == 0 {
 				t.Error("transparent panel lacks WS_EX_NOREDIRECTIONBITMAP")
 			}
@@ -144,7 +145,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 		var got rect
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			onMain(t, root, func(*window) {
-				getWindowRect.Call(panel.hwnd, uintptr(unsafe.Pointer(&got)))
+				ffi.GetWindowRect(panel.hwnd, unsafe.Pointer(&got))
 			})
 			if got == want {
 				break

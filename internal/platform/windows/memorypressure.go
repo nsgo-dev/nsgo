@@ -8,21 +8,13 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	createMemoryResourceNotification = kernel32.NewProc("CreateMemoryResourceNotification")
-	queryMemoryResourceNotification  = kernel32.NewProc("QueryMemoryResourceNotification")
-	memCreateEventW                  = kernel32.NewProc("CreateEventW")
-	memSetEvent                      = kernel32.NewProc("SetEvent")
-	memWaitForMultipleObjects        = kernel32.NewProc("WaitForMultipleObjects")
-	memWaitForSingleObject           = kernel32.NewProc("WaitForSingleObject")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func currentMemoryPressureLevel() driver.MemoryPressure {
 	var st memoryStatusEx
 	st.Length = uint32(unsafe.Sizeof(st))
-	if r, _, _ := globalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&st))); r != 0 {
+	if r := ffi.GlobalMemoryStatusEx(unsafe.Pointer(&st)); r != 0 {
 		return windowsMemoryPressureLevel(st.MemoryLoad)
 	}
 	return driver.MemoryPressureWarning
@@ -33,21 +25,21 @@ func (w *window) watchMemoryPressure() {
 		return
 	}
 	const lowMemoryResourceNotification = 0
-	lowMem, _, _ := createMemoryResourceNotification.Call(lowMemoryResourceNotification)
+	lowMem := ffi.CreateMemoryResourceNotification(lowMemoryResourceNotification)
 	if lowMem == 0 {
 		return
 	}
 	// Manual-reset unsignaled event used to wake the watcher goroutine on shutdown.
-	stopEvt, _, _ := memCreateEventW.Call(0, 1, 0, 0)
+	stopEvt, _ := ffi.CreateEventW(0, 1, 0, 0)
 	if stopEvt == 0 {
-		closeHandle.Call(lowMem)
+		ffi.CloseHandle(lowMem)
 		return
 	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer closeHandle.Call(lowMem)
-		defer closeHandle.Call(stopEvt)
+		defer ffi.CloseHandle(lowMem)
+		defer ffi.CloseHandle(stopEvt)
 
 		const (
 			waitObject0 = 0
@@ -59,7 +51,7 @@ func (w *window) watchMemoryPressure() {
 		)
 		handles := [2]uintptr{stopEvt, lowMem}
 		for {
-			r, _, _ := memWaitForMultipleObjects.Call(2, uintptr(unsafe.Pointer(&handles[0])), 0, infinite)
+			r := ffi.WaitForMultipleObjects(2, &handles[0], 0, infinite)
 			if r != waitObject1 {
 				return
 			}
@@ -71,12 +63,12 @@ func (w *window) watchMemoryPressure() {
 			// Wait for recovery or a cooldown before re-notifying so we never spin.
 			firedAt := time.Now()
 			for {
-				wr, _, _ := memWaitForSingleObject.Call(stopEvt, pollMs)
+				wr := ffi.WaitForSingleObject(stopEvt, pollMs)
 				if wr != waitTimeout {
 					return
 				}
 				var low int32
-				if q, _, _ := queryMemoryResourceNotification.Call(lowMem, uintptr(unsafe.Pointer(&low))); q == 0 || low == 0 {
+				if q := ffi.QueryMemoryResourceNotification(lowMem, &low); q == 0 || low == 0 {
 					break
 				}
 				if time.Since(firedAt) >= cooldown {
@@ -86,7 +78,7 @@ func (w *window) watchMemoryPressure() {
 		}
 	}()
 	w.memPressureStop = sync.OnceFunc(func() {
-		memSetEvent.Call(stopEvt)
+		ffi.SetEvent(stopEvt)
 		<-done
 	})
 }

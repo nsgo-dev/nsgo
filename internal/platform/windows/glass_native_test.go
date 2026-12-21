@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestGlassClippedNotGray verifies issue #4062: a Liquid Glass view mostly
@@ -31,25 +32,25 @@ func TestGlassClippedNotGray(t *testing.T) {
 			dpiX: 96 * scale, dpiY: 96 * scale, options: d2dBitmapTarget,
 		}
 		var target *comObject
-		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 			t.Fatal("no premultiplied target bitmap")
 		}
 		defer target.release()
 
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTSetDpi(g.dc.ptr(), 96*scale, 96*scale)
+		ffi.RTBeginDraw(g.dc.ptr())
 		p := newPainter(w, g)
 		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
 		p.setTransform(identity)
 		clear := colorF{}
-		g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 		p.draw(root, identity, 0, 0)
 		p.release()
-		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
 		}
-		g.dc.call(dcSetTarget, 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
 		return bitmapPixels(g.dc, target, pw, ph, scale)
 	}
 
@@ -255,7 +256,7 @@ func TestPartialRedrawClippedGlassMatchesWholeFrame(t *testing.T) {
 	}
 	makeTarget := func() *comObject {
 		var bmp *comObject
-		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 			t.Fatal("no premultiplied target bitmap")
 		}
 		return bmp
@@ -309,15 +310,15 @@ func TestPartialRedrawClippedGlassMatchesWholeFrame(t *testing.T) {
 
 	render := func(target *comObject, areas []rect) []byte {
 		t.Helper()
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTSetDpi(g.dc.ptr(), 96*scale, 96*scale)
+		ffi.RTBeginDraw(g.dc.ptr())
 		p := newPainter(w, g)
 		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
 		clear := colorF{}
 		if areas == nil {
 			p.setTransform(identity)
-			g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 			p.draw(root, identity, 0, 0)
 		} else {
 			p.drawAreas(areas, clear, func() {
@@ -325,10 +326,10 @@ func TestPartialRedrawClippedGlassMatchesWholeFrame(t *testing.T) {
 			})
 		}
 		p.release()
-		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
 		}
-		g.dc.call(dcSetTarget, 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
 		return bitmapPixels(g.dc, target, pw, ph, scale)
 	}
 
@@ -505,24 +506,24 @@ func TestTransparentPanelClippedGlassLive(t *testing.T) {
 					dpiX: 96 * float32(scale), dpiY: 96 * float32(scale), options: d2dBitmapTarget,
 				}
 				var bmp *comObject
-				if !failed(g.dc.callSize(dcCreateBitmap, swapW, swapH, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
-					g.dc.call(dcSetTarget, bmp.ptr())
-					g.dc.callF(rtSetDpi, 0b11, f32(96*float32(scale)), f32(96*float32(scale)))
-					g.dc.call(rtBeginDraw)
+				if !failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: swapW, Height: swapH}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
+					ffi.DCSetTarget(g.dc.ptr(), bmp.ptr())
+					ffi.RTSetDpi(g.dc.ptr(), 96*float32(scale), 96*float32(scale))
+					ffi.RTBeginDraw(g.dc.ptr())
 					p := newPainter(panel, g)
 					p.targetWidth, p.targetHeight, p.targetAlpha = swapW, swapH, true
 					p.setTransform(identity)
 					var clear colorF
-					g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+					ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 					if rv := panel.view(panel.root); rv != nil {
 						p.draw(rv, identity, 0, 0)
 					}
 					p.release()
-					if !failed(g.dc.call(rtEndDraw, 0, 0)) {
-						g.dc.call(dcSetTarget, 0)
+					if !failed(ffi.RTEndDraw(g.dc.ptr(), 0, 0)) {
+						ffi.DCSetTarget(g.dc.ptr(), 0)
 						pix = bitmapPixels(g.dc, bmp, swapW, swapH, float32(scale))
 					} else {
-						g.dc.call(dcSetTarget, 0)
+						ffi.DCSetTarget(g.dc.ptr(), 0)
 					}
 					bmp.release()
 				}

@@ -66,6 +66,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/menuspeech"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var webBridge = driver.WebBridge("function (d) { window.chrome.webview.postMessage(d); }")
@@ -260,7 +261,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 			// The view went away meanwhile.
 			if c != nil && !failed(hr) {
 				if ctl := c.query(&iidController); ctl != nil {
-					ctl.call(controllerClose)
+					ffi.ControllerClose(ctl.ptr())
 					ctl.release()
 				}
 			}
@@ -275,7 +276,7 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 	})
 	create := func() uintptr {
 		if !wv.inPrivate {
-			return env3.call(envCreateCompositionController, wv.w.hwnd, h.ptr())
+			return ffi.EnvCreateCompositionController(env3.ptr(), wv.w.hwnd, h.ptr())
 		}
 		env10 := env.query(&iidEnvironment10)
 		if env10 == nil {
@@ -283,14 +284,14 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 		}
 		defer env10.release()
 		var options *comObject
-		if failed(env10.call(env10CreateControllerOptions, uintptr(unsafe.Pointer(&options)))) || options == nil {
+		if failed(ffi.Env10CreateControllerOptions(env10.ptr(), unsafe.Pointer(&options))) || options == nil {
 			return eFail
 		}
 		defer options.release()
-		if failed(options.call(controllerOptionsPutIsInPrivateModeEnabled, boolArg(true))) {
+		if failed(ffi.ControllerOptionsPutIsInPrivateModeEnabled(options.ptr(), boolArg(true))) {
 			return eFail
 		}
-		return env10.call(env10CreateCompositionWithOpts, wv.w.hwnd, uintptr(unsafe.Pointer(options)), h.ptr())
+		return ffi.Env10CreateCompositionWithOpts(env10.ptr(), wv.w.hwnd, unsafe.Pointer(options), h.ptr())
 	}
 	if hr := create(); failed(hr) {
 		h.release()
@@ -318,29 +319,29 @@ func (wv *webView) controllerReady(comp *comObject) {
 		wv.unavailable()
 		return
 	}
-	wv.controller.call(controllerGetCoreWebView2, uintptr(unsafe.Pointer(&wv.web)))
+	ffi.ControllerGetCoreWebView2(wv.controller.ptr(), unsafe.Pointer(&wv.web))
 	if wv.web == nil {
 		wv.unavailable()
 		return
 	}
-	if failed(comp.call(compPutRootVisualTarget, wv.portal.inner.ptr())) {
-		wv.controller.call(controllerClose)
+	if failed(ffi.CompPutRootVisualTarget(comp.ptr(), wv.portal.inner.ptr())) {
+		ffi.ControllerClose(wv.controller.ptr())
 		wv.unavailable()
 		return
 	}
 	if c3 := wv.controller.query(&iidController3); c3 != nil {
 		// The window's scale, not the monitor's: the window decides.
-		c3.call(controllerPutShouldDetectMonitorScaleChanges, 0)
+		ffi.ControllerPutShouldDetectMonitorScaleChanges(c3.ptr(), 0)
 		c3.release()
 	}
-	wv.controller.call(controllerPutIsVisible, 0)
-	wv.web.call(webGetSettings, uintptr(unsafe.Pointer(&wv.settings)))
+	ffi.ControllerPutIsVisible(wv.controller.ptr(), 0)
+	ffi.WebGetSettings(wv.web.ptr(), unsafe.Pointer(&wv.settings))
 	if wv.settings != nil {
-		wv.settings.call(settingsPutIsStatusBarEnabled, 0)
+		ffi.SettingsPutIsStatusBarEnabled(wv.settings.ptr(), 0)
 		wv.userAgent = wv.settings.getString(settingsGetUserAgent)
 	}
 	if !wv.listenWindowRequests() {
-		wv.controller.call(controllerClose)
+		ffi.ControllerClose(wv.controller.ptr())
 		wv.unavailable()
 		return
 	}
@@ -392,17 +393,17 @@ func (wv *webView) downloadStarted(args *comObject) {
 		return
 	}
 	if wv.closed || wv.terminated {
-		args.call(downloadArgsPutCancel, 1)
+		ffi.DownloadArgsPutCancel(args.ptr(), 1)
 		return
 	}
 	wv.aborted = 0 // the navigation that ended aborted became this download
 	if wv.config.DownloadDir == "" {
-		args.call(downloadArgsPutCancel, 1)
+		ffi.DownloadArgsPutCancel(args.ptr(), 1)
 		return
 	}
 	var op *comObject
-	if failed(args.call(downloadArgsGetOperation, uintptr(unsafe.Pointer(&op)))) || op == nil {
-		args.call(downloadArgsPutCancel, 1)
+	if failed(ffi.DownloadArgsGetOperation(args.ptr(), unsafe.Pointer(&op))) || op == nil {
+		ffi.DownloadArgsPutCancel(args.ptr(), 1)
 		return
 	}
 	name := "download"
@@ -416,21 +417,21 @@ func (wv *webView) downloadStarted(args *comObject) {
 	dl := &webDownload{view: wv, op: op, item: driver.WebDownload{State: driver.WebDownloadStarted,
 		ID: id, URL: op.getString(downloadGetURI), Filename: name, Path: path}}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		args.call(downloadArgsPutCancel, 1)
+		ffi.DownloadArgsPutCancel(args.ptr(), 1)
 		dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
 		wv.reportDownload(dl)
 		op.release()
 		return
 	}
-	if hr := args.call(downloadArgsPutResultPath, uintptr(unsafe.Pointer(wide(path)))); failed(hr) {
-		args.call(downloadArgsPutCancel, 1)
+	if hr := ffi.DownloadArgsPutResultPath(args.ptr(), wide(path)); failed(hr) {
+		ffi.DownloadArgsPutCancel(args.ptr(), 1)
 		dl.item.State, dl.item.Message = driver.WebDownloadFailed, hresultError("WebView2 could not set the download destination", hr).Error()
 		wv.reportDownload(dl)
 		op.release()
 		return
 	}
-	if hr := args.call(downloadArgsPutHandled, 1); failed(hr) {
-		args.call(downloadArgsPutCancel, 1)
+	if hr := ffi.DownloadArgsPutHandled(args.ptr(), 1); failed(hr) {
+		ffi.DownloadArgsPutCancel(args.ptr(), 1)
 		dl.item.State, dl.item.Message = driver.WebDownloadFailed, hresultError("WebView2 could not handle the download", hr).Error()
 		wv.reportDownload(dl)
 		op.release()
@@ -454,14 +455,14 @@ func (wv *webView) downloadStateChanged(dl *webDownload) {
 		return
 	}
 	var state int32
-	if failed(dl.op.call(downloadGetState, uintptr(unsafe.Pointer(&state)))) {
+	if failed(ffi.DownloadGetState(dl.op.ptr(), &state)) {
 		return
 	}
 	switch state {
 	case 2: // COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
 		dl.item.State = driver.WebDownloadFinished
 		var bytes int64
-		if !failed(dl.op.call(downloadGetBytes, uintptr(unsafe.Pointer(&bytes)))) {
+		if !failed(ffi.DownloadGetBytes(dl.op.ptr(), &bytes)) {
 			dl.item.Bytes = bytes
 		} else if info, err := os.Stat(dl.item.Path); err == nil {
 			dl.item.Bytes = info.Size()
@@ -470,7 +471,7 @@ func (wv *webView) downloadStateChanged(dl *webDownload) {
 		dl.item.State = driver.WebDownloadFailed
 		dl.item.Message = "The download was interrupted."
 		var reason int32
-		if !failed(dl.op.call(downloadGetInterrupt, uintptr(unsafe.Pointer(&reason)))) {
+		if !failed(ffi.DownloadGetInterrupt(dl.op.ptr(), &reason)) {
 			dl.item.Message += " Reason " + strconv.FormatInt(int64(reason), 10) + "."
 		}
 	default:
@@ -513,7 +514,7 @@ func (wv *webView) listen() {
 		if saved := wv.historySource; !own && saved != nil && (nav.URL == wv.historyURL || saved.HTML != "" && saved.BaseURL == "" && (nav.URL == "about:blank" || strings.HasPrefix(nav.URL, "data:"))) {
 			if a3 := a.query(&iidNavigationStartingArgs3); a3 != nil {
 				var kind int32
-				hr := a3.call(navigationStartingGetKind, uintptr(unsafe.Pointer(&kind)))
+				hr := ffi.NavigationStartingGetKind(a3.ptr(), &kind)
 				a3.release()
 				own = !failed(hr) && kind == wv.historyKind
 				if own {
@@ -527,12 +528,12 @@ func (wv *webView) listen() {
 		}
 		wv.ownNavigation = false
 		if !allowed(nav.URL) {
-			a.call(navigationStartingPutCancel, 1)
+			ffi.NavigationStartingPutCancel(a.ptr(), 1)
 			wv.report(driver.Event{Kind: driver.EventError, Text: driver.RefusedNavigation(nav.URL), Navigation: &nav})
 			return
 		}
 		var id uint64
-		a.call(navigationStartingGetNavigationId, uintptr(unsafe.Pointer(&id)))
+		ffi.NavigationStartingGetNavigationId(a.ptr(), &id)
 		wv.terminated = false
 		wv.starting, wv.started, wv.aborted = nav.URL, id, 0
 		// A selection read before the navigation is of a page going away.
@@ -553,8 +554,8 @@ func (wv *webView) listen() {
 		a := (*comObject)(args)
 		var status int32
 		var id uint64
-		a.call(navigationGetWebErrorStatus, uintptr(unsafe.Pointer(&status)))
-		a.call(navigationGetNavigationId, uintptr(unsafe.Pointer(&id)))
+		ffi.NavigationGetWebErrorStatus(a.ptr(), &status)
+		ffi.NavigationGetNavigationId(a.ptr(), &id)
 		if id != wv.started {
 			return
 		}
@@ -624,7 +625,7 @@ func (wv *webView) listen() {
 	web.subscribe(webAddPermissionRequested, newHandler(&iidPermissionRequested, func(_ uintptr, args unsafe.Pointer) {
 		a := (*comObject)(args)
 		var kind int32
-		if wv.closed || wv.web != web || failed(a.call(permissionGetKind, uintptr(unsafe.Pointer(&kind)))) {
+		if wv.closed || wv.web != web || failed(ffi.PermissionGetKind(a.ptr(), &kind)) {
 			return
 		}
 		var media driver.WebMedia
@@ -643,10 +644,10 @@ func (wv *webView) listen() {
 		// WebView2 would keep the answer for the origin in the profile,
 		// which every view of the app shares, whatever their Media.
 		if a3 := a.query(&iidPermissionArgs3); a3 != nil {
-			a3.call(permissionPutSavesInProfile, 0)
+			ffi.PermissionPutSavesInProfile(a3.ptr(), 0)
 			a3.release()
 		}
-		a.call(permissionPutState, state)
+		ffi.PermissionPutState(a.ptr(), state)
 	}))
 	web.subscribe(webAddWebMessageReceived, newHandler(&iidWebMessageReceived, func(_ uintptr, args unsafe.Pointer) {
 		if wv.closed || wv.terminated || wv.web != web || !wv.v.events.Has(driver.EventMessage) {
@@ -656,7 +657,7 @@ func (wv *webView) listen() {
 		a := (*comObject)(args)
 		var p *uint16
 		data := ""
-		if failed(a.call(messageTryGetString, uintptr(unsafe.Pointer(&p)))) {
+		if failed(ffi.MessageTryGetString(a.ptr(), &p)) {
 			data = a.getString(messageGetJSON)
 		} else {
 			data = takeString(p)
@@ -679,12 +680,12 @@ func (wv *webView) listenInput() {
 			return
 		}
 		var cursor uintptr
-		if !failed(comp.call(compGetCursor, uintptr(unsafe.Pointer(&cursor)))) {
+		if !failed(ffi.CompGetCursor(comp.ptr(), &cursor)) {
 			wv.cursor = cursor
 			if wv.hovered && cursor != 0 {
 				// The window asks for the cursor only when the mouse moves:
 				// show the page's now.
-				setCursor.Call(cursor)
+				ffi.SetCursor(cursor)
 			}
 		}
 	}))
@@ -705,7 +706,7 @@ func (wv *webView) listenInput() {
 			return
 		}
 		wv.focusWindow()
-		(*comObject)(args).call(moveFocusPutHandled, 1)
+		ffi.MoveFocusPutHandled((*comObject)(args).ptr(), 1)
 	}))
 	// WebView2 takes the keys in its own windows, which the window's message loop never sees. Its accelerator event, raised before the page gets a key with Control or Alt held or one that types no character, lets the keymap and the application menu take those as they take the window's own keys, by the page's focus.
 	controller.subscribe(controllerAddAcceleratorKeyPressed, newHandler(&iidAcceleratorKeyPressed, func(_ uintptr, args unsafe.Pointer) {
@@ -715,13 +716,13 @@ func (wv *webView) listenInput() {
 		a := (*comObject)(args)
 		var kind, key uint32
 		var lParam int32
-		if failed(a.call(acceleratorArgsGetKeyEventKind, uintptr(unsafe.Pointer(&kind)))) ||
-			failed(a.call(acceleratorArgsGetVirtualKey, uintptr(unsafe.Pointer(&key)))) ||
-			failed(a.call(acceleratorArgsGetLParam, uintptr(unsafe.Pointer(&lParam)))) {
+		if failed(ffi.AcceleratorArgsGetKeyEventKind(a.ptr(), &kind)) ||
+			failed(ffi.AcceleratorArgsGetVirtualKey(a.ptr(), &key)) ||
+			failed(ffi.AcceleratorArgsGetLParam(a.ptr(), &lParam)) {
 			return
 		}
 		if wv.acceleratorKey(kind, key, lParam) {
-			a.call(acceleratorArgsPutHandled, 1)
+			ffi.AcceleratorArgsPutHandled(a.ptr(), 1)
 		}
 	}))
 }
@@ -760,11 +761,11 @@ func (wv *webView) processFailed(args *comObject) {
 		return
 	}
 	var kind int32
-	args.call(processFailedGetKind, uintptr(unsafe.Pointer(&kind)))
+	ffi.ProcessFailedGetKind(args.ptr(), &kind)
 	reason, exitCode, description := int32(-1), int32(0), ""
 	if a2 := args.query(&iidProcessFailedArgs2); a2 != nil {
-		a2.call(processFailedGetReason, uintptr(unsafe.Pointer(&reason)))
-		a2.call(processFailedGetExitCode, uintptr(unsafe.Pointer(&exitCode)))
+		ffi.ProcessFailedGetReason(a2.ptr(), &reason)
+		ffi.ProcessFailedGetExitCode(a2.ptr(), &exitCode)
 		description = a2.getString(processFailedGetDescription)
 		a2.release()
 	}
@@ -800,7 +801,7 @@ func (wv *webView) processFailed(args *comObject) {
 		if action == webProcessReload && web != nil {
 			wv.w.post(func() {
 				if !wv.closed && wv.web == web && wv.processGen == gen && wv.terminated {
-					web.call(webStop)
+					ffi.WebStop(web.ptr())
 				}
 			})
 		}
@@ -867,7 +868,7 @@ func (wv *webView) remake(overrideSource *driver.WebSource) {
 	wv.downloads = nil
 	forgetWebEnvironment(folder, wv.env)
 	if wv.controller != nil {
-		wv.controller.call(controllerClose)
+		ffi.ControllerClose(wv.controller.ptr())
 	}
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	for _, h := range []**comHandler{&wv.executed, &wv.spoken} {
@@ -1001,7 +1002,7 @@ func (wv *webView) apply() {
 	c, old, first := wv.config, wv.applied, !wv.hasApplied
 	wv.applied, wv.hasApplied = c, true
 	if s := wv.settings; s != nil {
-		s.call(settingsPutIsScriptEnabled, boolArg(!c.NoJavaScript))
+		ffi.SettingsPutIsScriptEnabled(s.ptr(), boolArg(!c.NoJavaScript))
 		ua := c.UserAgent
 		if ua == "" && c.Mobile {
 			ua = mobileUserAgent(wv.userAgent)
@@ -1011,23 +1012,23 @@ func (wv *webView) apply() {
 		}
 		ua = driver.WebUserAgent(ua, c.UserAgentSuffix)
 		if s2 := s.query(&iidSettings2); s2 != nil {
-			s2.call(settingsPutUserAgent, uintptr(unsafe.Pointer(wide(ua))))
+			ffi.SettingsPutUserAgent(s2.ptr(), wide(ua))
 			s2.release()
 		}
 		if s6 := s.query(&iidSettings6); s6 != nil {
-			s6.call(settingsPutIsSwipeNavigationEnabled, boolArg(c.BackForwardGestures))
+			ffi.SettingsPutIsSwipeNavigationEnabled(s6.ptr(), boolArg(c.BackForwardGestures))
 			s6.release()
 		}
 		if s5 := s.query(&iidSettings5); s5 != nil {
-			s5.call(settingsPutIsPinchZoomEnabled, boolArg(c.PinchZoom))
+			ffi.SettingsPutIsPinchZoomEnabled(s5.ptr(), boolArg(c.PinchZoom))
 			s5.release()
 		}
 		// A precision touchpad's pinch reaches a window as Ctrl with the wheel, which WebView2 zooms by unless its zoom control is off.
-		s.call(settingsPutIsZoomControlEnabled, boolArg(c.PinchZoom))
+		ffi.SettingsPutIsZoomControlEnabled(s.ptr(), boolArg(c.PinchZoom))
 	}
 	if c.Muted != old.Muted {
 		if web8 := wv.web.query(&iidWeb8); web8 != nil {
-			web8.call(web8PutIsMuted, boolArg(c.Muted))
+			ffi.Web8PutIsMuted(web8.ptr(), boolArg(c.Muted))
 			web8.release()
 		}
 	}
@@ -1038,7 +1039,7 @@ func (wv *webView) apply() {
 	}
 	if scripts {
 		for _, id := range wv.scripts {
-			wv.web.call(webRemoveScriptOnDocumentCreated, uintptr(unsafe.Pointer(wide(id))))
+			ffi.WebRemoveScriptOnDocumentCreated(wv.web.ptr(), wide(id))
 		}
 		wv.scripts = nil
 		wv.scriptGen++
@@ -1092,12 +1093,12 @@ func (wv *webView) addScript(js string, keep func(id string) bool) {
 		wv.adding--
 		if !failed(hr) && id != nil {
 			if added := wideString((*uint16)(id)); !keep(added) {
-				web.call(webRemoveScriptOnDocumentCreated, uintptr(unsafe.Pointer(wide(added))))
+				ffi.WebRemoveScriptOnDocumentCreated(web.ptr(), wide(added))
 			}
 		}
 		wv.navigateIfReady()
 	})
-	if failed(web.call(webAddScriptOnDocumentCreated, uintptr(unsafe.Pointer(wide(js))), h.ptr())) {
+	if failed(ffi.WebAddScriptOnDocumentCreated(web.ptr(), wide(js), h.ptr())) {
 		h.release()
 		wv.adding--
 	}
@@ -1145,7 +1146,7 @@ func scrollStyle(enabled bool) string {
 // the page now and in every page loaded later.
 func (wv *webView) setScrolls(enabled bool) {
 	if wv.scrollScript != "" {
-		wv.web.call(webRemoveScriptOnDocumentCreated, uintptr(unsafe.Pointer(wide(wv.scrollScript))))
+		ffi.WebRemoveScriptOnDocumentCreated(wv.web.ptr(), wide(wv.scrollScript))
 		wv.scrollScript = ""
 	}
 	wv.scrollGen++
@@ -1173,13 +1174,13 @@ func (wv *webView) navigate() {
 	case src.HTML != "" && src.BaseURL != "":
 		wv.html, wv.base = src.HTML, src.BaseURL
 		wv.serveHTML()
-		hr = wv.web.call(webNavigate, uintptr(unsafe.Pointer(wide(src.BaseURL))))
+		hr = ffi.WebNavigate(wv.web.ptr(), wide(src.BaseURL))
 	case src.HTML != "":
-		hr = wv.web.call(webNavigateToString, uintptr(unsafe.Pointer(wide(src.HTML))))
+		hr = ffi.WebNavigateToString(wv.web.ptr(), wide(src.HTML))
 	case src.Src != "":
 		hr = wv.navigateURL(webURL(src.Src))
 	default:
-		hr = wv.web.call(webNavigate, uintptr(unsafe.Pointer(wide("about:blank"))))
+		hr = ffi.WebNavigate(wv.web.ptr(), wide("about:blank"))
 	}
 	if failed(hr) {
 		wv.ownNavigation = false
@@ -1197,7 +1198,7 @@ func (wv *webView) navigate() {
 func (wv *webView) navigateURL(uri string) uintptr {
 	headers := webRequestHeaders(wv.config.Headers)
 	if headers == "" {
-		return wv.web.call(webNavigate, uintptr(unsafe.Pointer(wide(uri))))
+		return ffi.WebNavigate(wv.web.ptr(), wide(uri))
 	}
 	env2 := wv.env.query(&iidEnvironment2)
 	web2 := wv.web.query(&iidWeb2)
@@ -1205,17 +1206,16 @@ func (wv *webView) navigateURL(uri string) uintptr {
 	defer web2.release()
 	if env2 == nil || web2 == nil {
 		// A runtime too old for it loads the URL without the headers.
-		return wv.web.call(webNavigate, uintptr(unsafe.Pointer(wide(uri))))
+		return ffi.WebNavigate(wv.web.ptr(), wide(uri))
 	}
 	var request *comObject
-	if hr := env2.call(env2CreateWebResourceRequest, uintptr(unsafe.Pointer(wide(uri))), uintptr(unsafe.Pointer(wide("GET"))),
-		0, uintptr(unsafe.Pointer(wide(headers))), uintptr(unsafe.Pointer(&request))); failed(hr) {
+	if hr := ffi.Env2CreateWebResourceRequest(env2.ptr(), wide(uri), wide("GET"), 0, wide(headers), unsafe.Pointer(&request)); failed(hr) {
 		return hr
 	} else if request == nil {
 		return eFail
 	}
 	defer request.release()
-	return web2.call(web2NavigateWithWebResourceRequest, request.ptr())
+	return ffi.Web2NavigateWithWebResourceRequest(web2.ptr(), request.ptr())
 }
 
 // webRequestHeaders is headers as WebView2's CRLF-separated header lines, in name order, without the fields whose name or value would break a line or a field.
@@ -1251,14 +1251,14 @@ func (wv *webView) serveHTML() {
 	}
 	wv.serving = true
 	web := wv.web
-	web.call(webAddWebResourceRequestedFilter, uintptr(unsafe.Pointer(wide("*"))), webResourceContextDocument)
+	ffi.WebAddWebResourceRequestedFilter(web.ptr(), wide("*"), webResourceContextDocument)
 	web.subscribe(webAddWebResourceRequested, newHandler(&iidWebResourceRequested, func(_ uintptr, args unsafe.Pointer) {
 		if wv.closed || wv.web != web || wv.html == "" || wv.env == nil {
 			return
 		}
 		a := (*comObject)(args)
 		var request *comObject
-		if failed(a.call(resourceArgsGetRequest, uintptr(unsafe.Pointer(&request)))) || request == nil {
+		if failed(ffi.ResourceArgsGetRequest(a.ptr(), unsafe.Pointer(&request))) || request == nil {
 			return
 		}
 		uri := request.getString(requestGetUri)
@@ -1278,7 +1278,7 @@ func (wv *webView) serveSchemes() {
 	wv.schemeServing = true
 	web := wv.web
 	for name := range wv.config.SchemeHandlers {
-		web.call(webAddWebResourceRequestedFilter, uintptr(unsafe.Pointer(wide(name+":*"))), webResourceContextAll)
+		ffi.WebAddWebResourceRequestedFilter(web.ptr(), wide(name+":*"), webResourceContextAll)
 	}
 	web.subscribe(webAddWebResourceRequested, newHandler(&iidWebResourceRequested, func(_ uintptr, args unsafe.Pointer) {
 		if wv.closed || wv.web != web || wv.env == nil {
@@ -1286,7 +1286,7 @@ func (wv *webView) serveSchemes() {
 		}
 		a := (*comObject)(args)
 		var request *comObject
-		if failed(a.call(resourceArgsGetRequest, uintptr(unsafe.Pointer(&request)))) || request == nil {
+		if failed(ffi.ResourceArgsGetRequest(a.ptr(), unsafe.Pointer(&request))) || request == nil {
 			return
 		}
 		uri := request.getString(requestGetUri)
@@ -1320,7 +1320,7 @@ func (wv *webView) respondResource(args *comObject, response *driver.WebSchemeRe
 	if len(body) > 0 {
 		data = unsafe.Pointer(&body[0])
 	}
-	stream, _, _ := shCreateMemStream.Call(uintptr(data), uintptr(len(body)))
+	stream := ffi.SHCreateMemStream(cptr(uintptr(data)), uintptr(len(body)))
 	if stream == 0 {
 		return
 	}
@@ -1343,11 +1343,10 @@ func (wv *webView) respondResource(args *comObject, response *driver.WebSchemeRe
 	}
 	headers["Content-Type"] = contentType
 	var resource *comObject
-	if failed(wv.env.call(envCreateWebResourceResponse, s.ptr(), uintptr(status), uintptr(unsafe.Pointer(wide(text))),
-		uintptr(unsafe.Pointer(wide(webRequestHeaders(headers)))), uintptr(unsafe.Pointer(&resource)))) {
+	if failed(ffi.EnvCreateWebResourceResponse(wv.env.ptr(), s.ptr(), uintptr(status), wide(text), wide(webRequestHeaders(headers)), unsafe.Pointer(&resource))) {
 		return
 	}
-	args.call(resourceArgsPutResponse, resource.ptr())
+	ffi.ResourceArgsPutResponse(args.ptr(), resource.ptr())
 	resource.release()
 }
 
@@ -1476,7 +1475,7 @@ func (wv *webView) command(c driver.WebCommand, value string, data any) {
 		wv.historyCommand(c)
 	case driver.WebStopLoading:
 		wv.cut = wv.started
-		wv.web.call(webStop)
+		ffi.WebStop(wv.web.ptr())
 	case driver.WebPostMessage:
 		wv.execute(driver.WebMessageScript(value))
 	case driver.WebInjectJavaScript:
@@ -1500,7 +1499,7 @@ func (wv *webView) command(c driver.WebCommand, value string, data any) {
 }
 
 func (wv *webView) execute(script string) {
-	wv.web.call(webExecuteScript, uintptr(unsafe.Pointer(wide(script))), wv.executed.ptr())
+	ffi.WebExecuteScript(wv.web.ptr(), wide(script), wv.executed.ptr())
 }
 
 // speakSelection reads the page's selection for Start Speaking n. ExecuteScript answers with the script's value as JSON, here n and menuspeech.WebSelection's string, rather than through the page's messages; selectionRead speaks it only if n is still the Speech menu's last action and the view has neither closed nor started another navigation.
@@ -1510,7 +1509,7 @@ func (wv *webView) speakSelection(n uint64) {
 	}
 	wv.speech = n
 	script := "[" + strconv.FormatUint(n, 10) + ", " + menuspeech.WebSelection + "]"
-	wv.web.call(webExecuteScript, uintptr(unsafe.Pointer(wide(script))), wv.spoken.ptr())
+	ffi.WebExecuteScript(wv.web.ptr(), wide(script), wv.spoken.ptr())
 }
 
 // selectionRead is ICoreWebView2ExecuteScriptCompletedHandler's Invoke for speakSelection's scripts.
@@ -1551,7 +1550,7 @@ func (wv *webView) paintBackground() {
 	if c2 := wv.controller.query(&iidController2); c2 != nil {
 		// COREWEBVIEW2_COLOR is A, R, G, B bytes, passed by value.
 		color := uintptr(0xff) | uintptr(bg>>24&0xff)<<8 | uintptr(bg>>16&0xff)<<16 | uintptr(bg>>8&0xff)<<24
-		c2.call(controllerPutDefaultBackgroundColor, color)
+		ffi.ControllerPutDefaultBackgroundColor(c2.ptr(), color)
 		c2.release()
 	}
 }
@@ -1595,20 +1594,20 @@ func (wv *webView) place() {
 		if shown {
 			if scale := float32(wv.w.scale); wv.raster != scale {
 				if c3 := wv.controller.query(&iidController3); c3 != nil {
-					c3.callDouble(controllerPutRasterizationScale, float64(scale))
+					ffi.ControllerPutRasterizationScale(c3.ptr(), float64(scale))
 					c3.release()
 				}
 				wv.raster = scale
 			}
-			wv.controller.callRect(controllerPutBounds, b)
+			ffi.ControllerPutBounds(wv.controller.ptr(), ffiRect(b))
 			if !before {
-				wv.controller.call(controllerPutIsVisible, 1)
+				ffi.ControllerPutIsVisible(wv.controller.ptr(), 1)
 			} else {
 				// Pop-ups (select menus, tooltips) follow the page.
-				wv.controller.call(controllerNotifyParentPositionChanged)
+				ffi.ControllerNotifyParentPositionChanged(wv.controller.ptr())
 			}
 		} else {
-			wv.controller.call(controllerPutIsVisible, 0)
+			ffi.ControllerPutIsVisible(wv.controller.ptr(), 0)
 		}
 	}
 	if !shown && wv.focused {
@@ -1620,7 +1619,7 @@ func (wv *webView) place() {
 // moved tells WebView2 the window moved, which it places pop-ups by.
 func (wv *webView) moved() {
 	if wv.controller != nil {
-		wv.controller.call(controllerNotifyParentPositionChanged)
+		ffi.ControllerNotifyParentPositionChanged(wv.controller.ptr())
 	}
 }
 
@@ -1628,16 +1627,16 @@ func (wv *webView) moved() {
 func (wv *webView) takeFocus() {
 	if wv.controller != nil {
 		const programmatic = 0
-		wv.controller.call(controllerMoveFocus, programmatic)
+		ffi.ControllerMoveFocus(wv.controller.ptr(), programmatic)
 	}
 }
 
 // focusWindow gives the keyboard back to the window.
 func (wv *webView) focusWindow() {
 	hwnd := wv.w.hwnd
-	focus, _, _ := getFocus.Call()
-	if child, _, _ := isChild.Call(hwnd, focus); focus != hwnd && (focus == 0 || child != 0) {
-		setFocus.Call(hwnd)
+	focus := ffi.GetFocus()
+	if child := ffi.IsChild(hwnd, focus); focus != hwnd && (focus == 0 || child != 0) {
+		ffi.SetFocus(hwnd)
 	}
 	wv.setFocused(false)
 }
@@ -1711,14 +1710,14 @@ func (wv *webView) close() {
 	wv.historySource = nil
 	for _, dl := range wv.downloads {
 		if dl.op != nil {
-			dl.op.call(downloadCancel)
+			ffi.DownloadCancel(dl.op.ptr())
 			dl.op.release()
 			dl.op = nil
 		}
 	}
 	wv.downloads = nil
 	if wv.controller != nil {
-		wv.controller.call(controllerClose)
+		ffi.ControllerClose(wv.controller.ptr())
 	}
 	releaseAll(&wv.settings, &wv.web, &wv.controller, &wv.comp, &wv.env)
 	if wv.executed != nil {
@@ -1765,9 +1764,9 @@ func (wv *webView) mouse(button int, down bool, x, y int32, time uint32) {
 		return
 	}
 	// Count clicks as Windows would for a window with CS_DBLCLKS.
-	dt, _, _ := getDoubleClickTime.Call()
-	cx, _, _ := getSystemMetrics.Call(smCXDoubleClk)
-	cy, _, _ := getSystemMetrics.Call(smCYDoubleClk)
+	dt := ffi.GetDoubleClickTime()
+	cx := ffi.GetSystemMetrics(smCXDoubleClk)
+	cy := ffi.GetSystemMetrics(smCYDoubleClk)
 	if button == wv.lastButton && time-wv.lastDown <= uint32(dt) &&
 		abs32(x-wv.lastDownAt.X) <= int32(cx)/2 && abs32(y-wv.lastDownAt.Y) <= int32(cy)/2 {
 		wv.downCount++
@@ -1825,8 +1824,7 @@ func (wv *webView) sendMouse(kind, data uintptr, x, y int32) {
 	if keyDown(vkControl) {
 		keys |= 0x8
 	}
-	args := append([]uintptr{kind, keys, data}, pointArgs(x, y)...)
-	wv.comp.call(compSendMouseInput, args...)
+	ffi.CompSendMouseInput(wv.comp.ptr(), kind, keys, data, ffi.Point{X: x, Y: y})
 }
 
 // pointer forwards a touch or pen contact through SendPointerInput, with
@@ -1853,21 +1851,21 @@ func (wv *webView) pointer(message uint32, id uint32, touch bool, x, y int32) bo
 		kind = pointerEventLeave
 	}
 	var info pointerTouchInfo
-	if r, _, _ := getPointerInfo.Call(uintptr(id), uintptr(unsafe.Pointer(&info.pointerInfo))); r == 0 {
+	if r := ffi.GetPointerInfo(uintptr(id), unsafe.Pointer(&info.pointerInfo)); r == 0 {
 		return false
 	}
 	var p *comObject
-	if failed(env3.call(envCreatePointerInfo, uintptr(unsafe.Pointer(&p)))) || p == nil {
+	if failed(ffi.EnvCreatePointerInfo(env3.ptr(), unsafe.Pointer(&p))) || p == nil {
 		return false
 	}
 	defer p.release()
 	pi := &info.pointerInfo
 	client := pi.pixelLocation
-	screenToClient.Call(wv.w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.ScreenToClient(wv.w.hwnd, unsafe.Pointer(&client))
 	// From where the contact is in the window to where it is on the page.
 	dx, dy := x-client.X, y-client.Y
 	var device, display rect
-	getPointerDeviceRects.Call(pi.sourceDevice, uintptr(unsafe.Pointer(&device)), uintptr(unsafe.Pointer(&display)))
+	ffi.GetPointerDeviceRects(pi.sourceDevice, unsafe.Pointer(&device), unsafe.Pointer(&display))
 	// Himetric units per pixel.
 	ratio := func(d, s int32) float32 {
 		if s == 0 {
@@ -1877,40 +1875,41 @@ func (wv *webView) pointer(message uint32, id uint32, touch bool, x, y int32) bo
 	}
 	hx := ratio(device.Right-device.Left, display.Right-display.Left)
 	hy := ratio(device.Bottom-device.Top, display.Bottom-display.Top)
-	moved := func(q point) []uintptr { return pointArgs(q.X+dx, q.Y+dy) }
-	himetric := func(q point) []uintptr {
-		return pointArgs(q.X+int32(float32(dx)*hx), q.Y+int32(float32(dy)*hy))
+	moved := func(q point) ffi.Point { return ffi.Point{X: q.X + dx, Y: q.Y + dy} }
+	himetric := func(q point) ffi.Point {
+		return ffi.Point{X: q.X + int32(float32(dx)*hx), Y: q.Y + int32(float32(dy)*hy)}
 	}
-	set := func(method int, args ...uintptr) { p.call(method, args...) }
+	set := func(method int, v uintptr) { ffi.SlotWord(p.method(method), p.ptr(), v) }
+	setPoint := func(method int, at ffi.Point) { ffi.SlotPoint(p.method(method), p.ptr(), at) }
 	set(pointerPutPointerKind, uintptr(pi.pointerType))
 	set(pointerPutPointerId, uintptr(pi.pointerID))
 	set(pointerPutFrameId, uintptr(pi.frameID))
 	set(pointerPutPointerFlags, uintptr(pi.pointerFlags))
-	p.callRect(pointerPutPointerDeviceRect, device)
-	p.callRect(pointerPutDisplayRect, display)
-	set(pointerPutPixelLocation, pointArgs(x, y)...)
-	set(pointerPutHimetricLocation, himetric(pi.himetricLocation)...)
-	set(pointerPutPixelLocationRaw, moved(pi.pixelLocationRaw)...)
-	set(pointerPutHimetricLocationRaw, himetric(pi.himetricLocationRaw)...)
+	ffi.PointerPutPointerDeviceRect(p.ptr(), ffiRect(device))
+	ffi.PointerPutDisplayRect(p.ptr(), ffiRect(display))
+	setPoint(pointerPutPixelLocation, ffi.Point{X: x, Y: y})
+	setPoint(pointerPutHimetricLocation, himetric(pi.himetricLocation))
+	setPoint(pointerPutPixelLocationRaw, moved(pi.pixelLocationRaw))
+	setPoint(pointerPutHimetricLocationRaw, himetric(pi.himetricLocationRaw))
 	set(pointerPutTime, uintptr(pi.time))
 	set(pointerPutHistoryCount, uintptr(pi.historyCount))
 	set(pointerPutInputData, uintptr(pi.inputData))
 	set(pointerPutKeyStates, uintptr(pi.keyStates))
-	set(pointerPutPerformanceCount, u64Args(pi.performanceCount)...)
+	ffi.SlotUint64(p.method(pointerPutPerformanceCount), p.ptr(), pi.performanceCount)
 	set(pointerPutButtonChangeKind, uintptr(pi.buttonChangeType))
 	if touch {
-		if r, _, _ := getPointerTouchInfo.Call(uintptr(id), uintptr(unsafe.Pointer(&info))); r != 0 {
+		if r := ffi.GetPointerTouchInfo(uintptr(id), unsafe.Pointer(&info)); r != 0 {
 			shift := func(r rect) rect { return rect{r.Left + dx, r.Top + dy, r.Right + dx, r.Bottom + dy} }
 			set(pointerPutTouchFlags, uintptr(info.touchFlags))
 			set(pointerPutTouchMask, uintptr(info.touchMask))
-			p.callRect(pointerPutTouchContact, shift(info.contact))
-			p.callRect(pointerPutTouchContactRaw, shift(info.contactRaw))
+			ffi.PointerPutTouchContact(p.ptr(), ffiRect(shift(info.contact)))
+			ffi.PointerPutTouchContactRaw(p.ptr(), ffiRect(shift(info.contactRaw)))
 			set(pointerPutTouchOrientation, uintptr(info.orientation))
 			set(pointerPutTouchPressure, uintptr(info.pressure))
 		}
 	} else {
 		var pen pointerPenInfo
-		if r, _, _ := getPointerPenInfo.Call(uintptr(id), uintptr(unsafe.Pointer(&pen))); r != 0 {
+		if r := ffi.GetPointerPenInfo(uintptr(id), unsafe.Pointer(&pen)); r != 0 {
 			set(pointerPutPenFlags, uintptr(pen.penFlags))
 			set(pointerPutPenMask, uintptr(pen.penMask))
 			set(pointerPutPenPressure, uintptr(pen.pressure))
@@ -1919,7 +1918,7 @@ func (wv *webView) pointer(message uint32, id uint32, touch bool, x, y int32) bo
 			set(pointerPutPenTiltY, uintptr(pen.tiltY))
 		}
 	}
-	if failed(wv.comp.call(compSendPointerInput, kind, p.ptr())) {
+	if failed(ffi.CompSendPointerInput(wv.comp.ptr(), kind, p.ptr())) {
 		return false
 	}
 	if message == wmPointerDown && !wv.focused {
@@ -1944,8 +1943,7 @@ func (p *painter) drawWebPlaceholder(width, height float32) {
 	}
 	text := utf16.Encode([]rune("WebView is not available on this system"))
 	r := rectF{8, 0, 8 + max(width-16, 0), height}
-	p.dc.call(rtDrawText, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)), format.ptr(),
-		uintptr(unsafe.Pointer(&r)), p.solid(driver.RGB(0x8c8c8c)).ptr(), 0, 0)
+	ffi.RTDrawText(p.dc.ptr(), &text[0], uintptr(len(text)), format.ptr(), unsafe.Pointer(&r), p.solid(driver.RGB(0x8c8c8c)).ptr(), 0, 0)
 }
 
 // placeholderFormat is the placeholder's text format, made once.
@@ -1955,9 +1953,9 @@ func placeholderFormat() *comObject {
 		if f == nil {
 			return nil
 		}
-		f.call(formatSetTextAlignment, dwAlignCenter)
-		f.call(formatSetParagraphAlignment, dwParagraphCenter)
-		f.call(formatSetWordWrapping, dwWrap)
+		ffi.FormatSetTextAlignment(f.ptr(), dwAlignCenter)
+		ffi.FormatSetParagraphAlignment(f.ptr(), dwParagraphCenter)
+		ffi.FormatSetWordWrapping(f.ptr(), dwWrap)
 		webPlaceholderFormat = f
 	}
 	return webPlaceholderFormat

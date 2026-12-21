@@ -7,9 +7,9 @@ import (
 	"math"
 	"path/filepath"
 	"syscall"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func (w *window) diskSpace(path string, count uint32) {
@@ -30,7 +30,7 @@ func volumeDiskSpace(path string) (driver.DiskSpace, error) {
 		return driver.DiskSpace{}, err
 	}
 	var available, total uint64
-	ok, _, err := getDiskFreeSpaceExW.Call(uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(&available)), uintptr(unsafe.Pointer(&total)), 0)
+	ok, err := lastError(ffi.GetDiskFreeSpaceExW(dir, &available, &total, nil))
 	if ok == 0 {
 		return driver.DiskSpace{}, fmt.Errorf("GetDiskFreeSpaceExW: %w", err)
 	}

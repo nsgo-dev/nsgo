@@ -2,7 +2,11 @@
 
 package windows
 
-import "unsafe"
+import (
+	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
+)
 
 // bitmapPixels copies a Direct2D bitmap's premultiplied BGRA rows to Go memory. A CPU-readable staging bitmap keeps mapped GPU storage out of its callers.
 func bitmapPixels(dc, source *comObject, width, height uint32, scale float32) []byte {
@@ -12,22 +16,22 @@ func bitmapPixels(dc, source *comObject, width, height uint32, scale float32) []
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale,
 		dpiY: 96 * scale, options: d2dBitmapCPURead | d2dBitmapCannotDraw}
 	var readable *comObject
-	if failed(dc.callSize(dcCreateBitmap, width, height, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+	if failed(ffi.DCCreateBitmap(dc.ptr(), ffi.SizeU{Width: width, Height: height}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 		return nil
 	}
 	defer readable.release()
-	dc.call(rtFlush, 0, 0)
-	if failed(readable.call(bitmapCopyFromBitmap, 0, source.ptr(), 0)) {
+	ffi.RTFlush(dc.ptr(), 0, 0)
+	if failed(ffi.BitmapCopyFromBitmap(readable.ptr(), 0, source.ptr(), nil)) {
 		return nil
 	}
 	var mapped struct {
 		pitch uint32
 		bits  *byte
 	}
-	if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+	if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 		return nil
 	}
-	defer readable.call(bitmapUnmap)
+	defer ffi.BitmapUnmap(readable.ptr())
 	if mapped.bits == nil || mapped.pitch < width*4 {
 		return nil
 	}

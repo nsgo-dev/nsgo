@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const popupTestPage = `<!doctype html>
@@ -112,7 +113,7 @@ func testWebView2Popup(t *testing.T, listen bool) {
 	}()
 	hwnd := waitForWindow(t, title, done)
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

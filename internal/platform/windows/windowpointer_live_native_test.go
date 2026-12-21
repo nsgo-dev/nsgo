@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 type livePointerCounts struct{ press, wheel, enter, context atomic.Int32 }
@@ -78,7 +79,7 @@ func livePointerModes(t *testing.T, material core.WindowMaterial) {
 	}
 	find := func(title string) uintptr {
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if hwnd, _, _ := findWindowW.Call(0, uintptr(unsafe.Pointer(wide(title)))); hwnd != 0 {
+			if hwnd := ffi.FindWindowW(nil, wide(title)); hwnd != 0 {
 				return hwnd
 			}
 			if time.Now().After(deadline) {
@@ -90,33 +91,33 @@ func livePointerModes(t *testing.T, material core.WindowMaterial) {
 	var scale float64
 	onMain(t, root, func(*window) {
 		for _, hwnd := range []uintptr{bottom, top} {
-			setWindowPos.Call(hwnd, 0, 100, 100, 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+			ffi.SetWindowPos(hwnd, 0, 100, 100, 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
 		}
 		scale = windows[top].scale
 	})
-	raise := func() { setForegroundWindow.Call(top); time.Sleep(50 * time.Millisecond) }
+	raise := func() { ffi.SetForegroundWindow(top); time.Sleep(50 * time.Millisecond) }
 	origin := func() point {
 		p := point{}
-		clientToScreen.Call(top, uintptr(unsafe.Pointer(&p)))
+		ffi.ClientToScreen(top, unsafe.Pointer(&p))
 		return p
 	}
 	move := func(x, y float64) {
 		o := origin()
-		setCursorPos.Call(uintptr(o.X+int32(x*scale)), uintptr(o.Y+int32(y*scale)))
+		ffi.SetCursorPos(uintptr(o.X+int32(x*scale)), uintptr(o.Y+int32(y*scale)))
 		time.Sleep(40 * time.Millisecond)
 	}
 	// leave moves the pointer off both windows, so every route sees an
 	// enter.
 	leave := func() {
 		o := origin()
-		setCursorPos.Call(uintptr(o.X+int32(700*scale)), uintptr(o.Y+int32(500*scale)))
+		ffi.SetCursorPos(uintptr(o.X+int32(700*scale)), uintptr(o.Y+int32(500*scale)))
 		time.Sleep(60 * time.Millisecond)
 	}
 	const (
 		leftDown, leftUp, rightDown, rightUp, wheel = 0x2, 0x4, 0x8, 0x10, 0x800
 	)
 	input := func(flags uintptr, data int32) {
-		mouseEvent.Call(flags, 0, 0, uintptr(uint32(data)), 0)
+		ffi.MouseEvent(flags, 0, 0, uintptr(uint32(data)), 0)
 		time.Sleep(20 * time.Millisecond)
 	}
 	wait := func(what string, ok func() bool, detail func() string) {
@@ -209,10 +210,10 @@ func livePointerModes(t *testing.T, material core.WindowMaterial) {
 	input(rightUp, 0)
 	wait("the island's context menu", func() bool { return upper.context.Load() > context }, counts)
 	var before, after rect
-	getWindowRect.Call(top, uintptr(unsafe.Pointer(&before)))
+	ffi.GetWindowRect(top, unsafe.Pointer(&before))
 	// A control in the drag strip takes its own press.
 	click(120, 120, &upper.press, &lower.press)
-	getWindowRect.Call(top, uintptr(unsafe.Pointer(&after)))
+	ffi.GetWindowRect(top, unsafe.Pointer(&after))
 	if after != before {
 		t.Error("a press on a control in the drag strip moved the window")
 	}
@@ -223,16 +224,16 @@ func livePointerModes(t *testing.T, material core.WindowMaterial) {
 	input(leftDown, 0)
 	o := origin()
 	for i := 1; i <= 8; i++ {
-		setCursorPos.Call(uintptr(o.X+int32((200+float64(i)*5)*scale)), uintptr(o.Y+int32((120+float64(i)*5)*scale)))
+		ffi.SetCursorPos(uintptr(o.X+int32((200+float64(i)*5)*scale)), uintptr(o.Y+int32((120+float64(i)*5)*scale)))
 		time.Sleep(20 * time.Millisecond)
 	}
 	input(leftUp, 0)
 	wait("a WindowDrag of the island's strip", func() bool {
-		getWindowRect.Call(top, uintptr(unsafe.Pointer(&after)))
+		ffi.GetWindowRect(top, unsafe.Pointer(&after))
 		return after.Left != before.Left && after.Top != before.Top
 	}, func() string { return fmt.Sprint(before, after) })
 	// The lower window stays where the upper one was, so put them back.
-	setWindowPos.Call(top, 0, uintptr(before.Left), uintptr(before.Top), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+	ffi.SetWindowPos(top, 0, uintptr(before.Left), uintptr(before.Top), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
 	time.Sleep(100 * time.Millisecond)
 
 	setMode(core.WindowPointerAuto)

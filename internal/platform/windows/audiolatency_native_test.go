@@ -12,16 +12,11 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // WASAPI vtable indexes and flags the loopback capture needs beyond those audiooutput.go declares, from audioclient.h. IAudioClient.Initialize takes two REFERENCE_TIME words, so this file builds only where an int64 is one argument word.
 const (
-	acGetMixFormat      = 8
-	acGetDevicePeriod   = 9
-	ccGetBuffer         = 3
-	ccReleaseBuffer     = 4
-	ccGetNextPacketSize = 5
-
 	audclntStreamFlagsLoopback       = 0x00020000
 	audclntBufferFlagsDiscontinuity  = 0x1
 	audclntBufferFlagsSilent         = 0x2
@@ -56,24 +51,24 @@ type sound struct {
 func openLoopbackCapture(t *testing.T) *loopbackCapture {
 	t.Helper()
 	var enumerator, device, client, capture *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)), 0, clsctxAll, uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)), uintptr(unsafe.Pointer(&enumerator))); failed(hr) || enumerator == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidMMDeviceEnumerator), 0, clsctxAll, unsafe.Pointer(&iidMMDeviceEnumerator), unsafe.Pointer(&enumerator)); failed(hr) || enumerator == nil {
 		t.Skip(hresultError("cannot create the audio device enumerator", hr))
 	}
 	defer enumerator.release()
 	const eRender, eConsole = 0, 0
-	if hr := enumerator.call(mmEnumGetDefaultAudioEndpoint, eRender, eConsole, uintptr(unsafe.Pointer(&device))); failed(hr) || device == nil {
+	if hr := ffi.MMEnumGetDefaultAudioEndpoint(enumerator.ptr(), eRender, eConsole, unsafe.Pointer(&device)); failed(hr) || device == nil {
 		t.Skip(hresultError("no default render endpoint for loopback capture", hr))
 	}
 	defer device.release()
-	if hr := device.call(mmDeviceActivate, uintptr(unsafe.Pointer(&iidAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&client))); failed(hr) || client == nil {
+	if hr := ffi.MMDeviceActivate(device.ptr(), unsafe.Pointer(&iidAudioClient), clsctxAll, 0, unsafe.Pointer(&client)); failed(hr) || client == nil {
 		t.Fatal(hresultError("cannot activate the endpoint's audio client", hr))
 	}
 	var format unsafe.Pointer
-	if hr := client.call(acGetMixFormat, uintptr(unsafe.Pointer(&format))); failed(hr) || format == nil {
+	if hr := ffi.ACGetMixFormat(client.ptr(), &format); failed(hr) || format == nil {
 		client.release()
 		t.Fatal(hresultError("cannot read the endpoint's mix format", hr))
 	}
-	defer coTaskMemFree.Call(uintptr(format))
+	defer ffi.CoTaskMemFree(cptr(uintptr(format)))
 	// WAVEFORMATEX, then WAVEFORMATEXTENSIBLE's SubFormat at byte 24 when the tag is 0xFFFE.
 	header := unsafe.Slice((*byte)(format), 18)
 	tag := binary.LittleEndian.Uint16(header[0:])
@@ -99,19 +94,19 @@ func openLoopbackCapture(t *testing.T) *loopbackCapture {
 		t.Skipf("unsupported mix format tag %#x with %d bits", tag, bits)
 	}
 	const bufferDuration = 10_000_000 // 1 s in 100 ns units
-	if hr := client.call(acInitialize, 0, audclntStreamFlagsLoopback, bufferDuration, 0, uintptr(format), 0); failed(hr) {
+	if hr := ffi.ACInitialize(client.ptr(), 0, audclntStreamFlagsLoopback, bufferDuration, 0, format, nil); failed(hr) {
 		client.release()
 		t.Fatal(hresultError("cannot initialize loopback capture", hr))
 	}
-	if hr := client.call(acGetService, uintptr(unsafe.Pointer(&iidIAudioCaptureClient)), uintptr(unsafe.Pointer(&capture))); failed(hr) || capture == nil {
+	if hr := ffi.ACGetService(client.ptr(), unsafe.Pointer(&iidIAudioCaptureClient), unsafe.Pointer(&capture)); failed(hr) || capture == nil {
 		client.release()
 		t.Fatal(hresultError("cannot get the loopback capture client", hr))
 	}
 	c.client, c.capture = client, capture
 	var period, minimum int64
-	client.call(acGetDevicePeriod, uintptr(unsafe.Pointer(&period)), uintptr(unsafe.Pointer(&minimum)))
+	ffi.ACGetDevicePeriod(client.ptr(), &period, &minimum)
 	t.Logf("default endpoint mix: %d channel(s) at %g Hz, float %v, engine period %v", c.channels, c.rate, c.float, time.Duration(period*100))
-	if hr := client.call(acStart); failed(hr) {
+	if hr := ffi.ACStart(client.ptr()); failed(hr) {
 		c.close()
 		t.Fatal(hresultError("cannot start loopback capture", hr))
 	}
@@ -119,7 +114,7 @@ func openLoopbackCapture(t *testing.T) *loopbackCapture {
 }
 
 func (c *loopbackCapture) close() {
-	c.client.call(acStop)
+	ffi.ACStop(c.client.ptr())
 	c.capture.release()
 	c.client.release()
 }
@@ -127,8 +122,8 @@ func (c *loopbackCapture) close() {
 // qpc100ns reads the QPC clock in WASAPI's 100 ns units.
 func qpc100ns() int64 {
 	var counter, frequency int64
-	wasapiQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&counter)))
-	wasapiQueryPerformanceFrequency.Call(uintptr(unsafe.Pointer(&frequency)))
+	ffi.QueryPerformanceCounter(unsafe.Pointer(&counter))
+	ffi.QueryPerformanceFrequency(unsafe.Pointer(&frequency))
 	return int64(float64(counter) * 1e7 / float64(frequency))
 }
 
@@ -137,7 +132,7 @@ func (c *loopbackCapture) firstSound(deadline time.Time) (sound, bool) {
 	const threshold = 0.005
 	for time.Now().Before(deadline) {
 		var size uint32
-		if failed(c.capture.call(ccGetNextPacketSize, uintptr(unsafe.Pointer(&size)))) {
+		if failed(ffi.CCGetNextPacketSize(c.capture.ptr(), &size)) {
 			return sound{}, false
 		}
 		if size == 0 {
@@ -147,7 +142,7 @@ func (c *loopbackCapture) firstSound(deadline time.Time) (sound, bool) {
 		var data unsafe.Pointer
 		var frames, flags uint32
 		var position, qpc uint64
-		if failed(c.capture.call(ccGetBuffer, uintptr(unsafe.Pointer(&data)), uintptr(unsafe.Pointer(&frames)), uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&position)), uintptr(unsafe.Pointer(&qpc)))) {
+		if failed(ffi.CCGetBuffer(c.capture.ptr(), &data, &frames, &flags, &position, &qpc)) {
 			return sound{}, false
 		}
 		found := -1
@@ -159,7 +154,7 @@ func (c *loopbackCapture) firstSound(deadline time.Time) (sound, bool) {
 				found = slices.IndexFunc(unsafe.Slice((*int16)(data), n), func(v int16) bool { return math.Abs(float64(v)/32768) > threshold })
 			}
 		}
-		c.capture.call(ccReleaseBuffer, uintptr(frames))
+		ffi.CCReleaseBuffer(c.capture.ptr(), uintptr(frames))
 		if s := c.packet(flags, position, qpc, found/c.channels); found >= 0 {
 			return s, true
 		}
@@ -218,8 +213,8 @@ func TestWindowsAudioLatencyThroughLoopback(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	const apartmentThreaded = 2
-	if hr, _, _ := coInitializeEx.Call(0, apartmentThreaded); !failed(hr) {
-		defer coUninitialize.Call()
+	if hr := ffi.CoInitializeEx(0, apartmentThreaded); !failed(hr) {
+		defer ffi.CoUninitialize()
 	}
 	capture := openLoopbackCapture(t)
 	defer capture.close()
@@ -231,7 +226,7 @@ func TestWindowsAudioLatencyThroughLoopback(t *testing.T) {
 		t.Fatal("cannot allocate audio fixture")
 	}
 	// Native source voices must be destroyed before their sample storage.
-	defer func() { a.closeOutput(); coTaskMemFree.Call(uintptr(buf)) }()
+	defer func() { a.closeOutput(); ffi.CoTaskMemFree(cptr(uintptr(buf))) }()
 	pcm := unsafe.Slice((*float32)(buf), frames)
 	for i := range pcm {
 		pcm[i] = float32(0.5 * math.Sin(float64(i)*2*math.Pi*440/testAudioRate))

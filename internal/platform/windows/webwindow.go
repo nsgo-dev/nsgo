@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // ICoreWebView2 and ICoreWebView2NewWindowRequestedEventArgs.
@@ -24,7 +25,7 @@ func (wv *webView) listenWindowRequests() bool {
 		a := (*comObject)(args)
 		// Set Handled even when no app callback is listening. Otherwise
 		// WebView2 creates a popup outside our navigation policy.
-		a.call(windowArgsPutHandled, 1)
+		ffi.WindowArgsPutHandled(a.ptr(), 1)
 		if !wv.closed && !wv.terminated && wv.web == web {
 			wv.report(wv.config.OpenWindowEvent(driver.WebWindowRequest{
 				URL: a.getString(windowArgsGetURI), UserInitiated: a.getBool(windowArgsGetUserGesture)}))
@@ -32,5 +33,5 @@ func (wv *webView) listenWindowRequests() bool {
 	})
 	defer h.release()
 	var token eventToken
-	return !failed(web.call(webAddNewWindowRequested, h.ptr(), uintptr(unsafe.Pointer(&token))))
+	return !failed(ffi.WebAddNewWindowRequested(web.ptr(), h.ptr(), unsafe.Pointer(&token)))
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
@@ -24,44 +25,6 @@ import (
 
 // Additional ID3D11Device and ID3D11DeviceContext vtable indexes beyond those already declared in shader.go and video.go (verified against d3d11.h).
 const (
-	// ID3D11Device
-	d3dCreateTexture3D         = 6
-	d3dCreateDepthStencilView  = 10
-	d3dCreateInputLayout       = 11
-	d3dCreateBlendState        = 20
-	d3dCreateDepthStencilState = 21
-	d3dCreateRasterizerState   = 22
-	d3dCreateSamplerState      = 23
-	d3dCreateQuery             = 24
-	d3dGetDeviceRemovedReason  = 39
-
-	// ID3D11DeviceContext
-	ctxVSSetConstantBuffers         = 7
-	ctxPSSetSamplers                = 10
-	ctxDrawIndexed                  = 12
-	ctxMap                          = 14
-	ctxUnmap                        = 15
-	ctxIASetVertexBuffers           = 18
-	ctxIASetIndexBuffer             = 19
-	ctxDrawIndexedInstanced         = 20
-	ctxDrawInstanced                = 21
-	ctxVSSetShaderResources         = 25
-	ctxVSSetSamplers                = 26
-	ctxBegin                        = 27
-	ctxEnd                          = 28
-	ctxGetData                      = 29
-	ctxOMSetBlendState              = 35
-	ctxOMSetDepthStencilState       = 36
-	ctxDrawIndexedInstancedIndirect = 39
-	ctxDrawInstancedIndirect        = 40
-	ctxRSSetState                   = 43
-	ctxRSSetScissorRects            = 45
-	ctxCopySubresourceRegion        = 46
-	ctxCopyResource                 = 47
-	ctxClearDepthStencilView        = 53
-	ctxResolveSubresource           = 57
-	ctxFlush                        = 111
-
 	// D3D11_QUERY and GetData constants (d3d11.h).
 	d3d11QueryTimestamp         uint32 = 2
 	d3d11QueryTimestampDisjoint uint32 = 3
@@ -127,12 +90,12 @@ func gpuAvailable() bool {
 	if _, err := devices(); err != nil {
 		return false
 	}
-	return d3dCompile.Find() == nil
+	return ffi.ProcD3DCompile.Find() == nil
 }
 
 // d3dCompileHLSLRaw invokes D3DCompile directly without consulting the bytecode cache.
 func d3dCompileHLSLRaw(src, entry, target string, flags uint32) ([]byte, string) {
-	if err := d3dCompile.Find(); err != nil {
+	if err := ffi.ProcD3DCompile.Find(); err != nil {
 		return nil, err.Error()
 	}
 	if len(src) == 0 {
@@ -143,16 +106,7 @@ func d3dCompileHLSLRaw(src, entry, target string, flags uint32) ([]byte, string)
 	e := append([]byte(entry), 0)
 	t := append([]byte(target), 0)
 	var blob, errs *comObject
-	hr, _, _ := d3dCompile.Call(
-		uintptr(unsafe.Pointer(&code[0])), uintptr(len(code)),
-		uintptr(unsafe.Pointer(&name[0])),
-		0, 0,
-		uintptr(unsafe.Pointer(&e[0])),
-		uintptr(unsafe.Pointer(&t[0])),
-		uintptr(flags), 0,
-		uintptr(unsafe.Pointer(&blob)),
-		uintptr(unsafe.Pointer(&errs)),
-	)
+	hr := ffi.D3DCompile(&code[0], uintptr(len(code)), &name[0], 0, 0, &e[0], &t[0], uintptr(flags), 0, unsafe.Pointer(&blob), unsafe.Pointer(&errs))
 	var diag string
 	if errs != nil {
 		if failed(hr) {
@@ -210,12 +164,12 @@ func (s *d3d11SwapTargets) presentHDR(ctx *comObject) {
 		return
 	}
 	var back *comObject
-	if failed(s.hdrSwap.call(swapGetBuffer, 0, uintptr(unsafe.Pointer(&iidD3D11Texture2D)), uintptr(unsafe.Pointer(&back)))) || back == nil {
+	if failed(ffi.SwapGetBuffer(s.hdrSwap.ptr(), 0, unsafe.Pointer(&iidD3D11Texture2D), unsafe.Pointer(&back))) || back == nil {
 		return
 	}
-	ctx.call(ctxCopyResource, back.ptr(), s.swapTex.ptr())
+	ffi.CtxCopyResource(ctx.ptr(), back.ptr(), s.swapTex.ptr())
 	back.release()
-	s.hdrSwap.call(swapPresent, 0, 0)
+	ffi.SwapPresent(s.hdrSwap.ptr(), 0, 0)
 }
 
 func (s *d3d11SwapTargets) ensureBitmap(dc *comObject, scale float32) *comObject {
@@ -240,8 +194,7 @@ func (s *d3d11SwapTargets) ensureBitmap(dc *comObject, scale float32) *comObject
 		dpiX:      96 * scale,
 		dpiY:      96 * scale,
 	}
-	if failed(dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&s.bitmap)))) {
+	if failed(ffi.DCCreateBitmapFromDxgiSurface(dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&s.bitmap))) {
 		return nil
 	}
 	s.bitmapScale = scale
@@ -317,7 +270,7 @@ func (t *d3d11TextureHandle) rtvFor(d3d *comObject, desc driver.GPUTextureDesc, 
 	}
 	rd := d3dRTVDescriptorForSlice(rtvFmt, samples, layers, mip, layer)
 	var r *comObject
-	if failed(d3d.call(d3dCreateRenderTargetView, t.tex.ptr(), uintptr(unsafe.Pointer(&rd)), uintptr(unsafe.Pointer(&r)))) {
+	if failed(ffi.D3DCreateRenderTargetView(d3d.ptr(), t.tex.ptr(), unsafe.Pointer(&rd), unsafe.Pointer(&r))) {
 		return nil
 	}
 	if t.sliceRTVs == nil {
@@ -377,7 +330,7 @@ func (n *d3d11NativeOps) getDevices() (*gfx, *comObject, error) {
 		return nil, nil, err
 	}
 	var ctx *comObject
-	g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
+	ffi.D3DGetImmediateContext(g.d3d.ptr(), unsafe.Pointer(&ctx))
 	if ctx == nil {
 		return nil, nil, errors.New("d3d11: failed to obtain immediate device context")
 	}
@@ -392,15 +345,12 @@ func (n *d3d11NativeOps) DeviceRemovedReason() uint32 {
 	if g == nil || g.d3d == nil {
 		return 0
 	}
-	hr := g.d3d.call(d3dGetDeviceRemovedReason)
+	hr := ffi.D3DGetDeviceRemovedReason(g.d3d.ptr())
 	if failed(hr) {
 		return uint32(hr)
 	}
 	return 0
 }
-
-// dxgiAdapterGetDesc is IDXGIAdapter::GetDesc (vtable index 8 in dxgi.h).
-const dxgiAdapterGetDesc = 8
 
 // dxgiAdapterDesc matches DXGI_ADAPTER_DESC (dxgi.h).
 type dxgiAdapterDesc struct {
@@ -423,11 +373,11 @@ func readD3D11AdapterDesc(d3d *comObject, desc *dxgiAdapterDesc) error {
 	}
 	defer dxgiDev.release()
 	var adapter *comObject
-	if hr := dxgiDev.call(dxgiDeviceGetAdapter, uintptr(unsafe.Pointer(&adapter))); failed(hr) {
+	if hr := ffi.DXGIDeviceGetAdapter(dxgiDev.ptr(), unsafe.Pointer(&adapter)); failed(hr) {
 		return hresultError("no DXGI adapter", hr)
 	}
 	defer adapter.release()
-	if hr := adapter.call(dxgiAdapterGetDesc, uintptr(unsafe.Pointer(desc))); failed(hr) {
+	if hr := ffi.DXGIAdapterGetDesc(adapter.ptr(), unsafe.Pointer(desc)); failed(hr) {
 		return hresultError("could not describe the DXGI adapter", hr)
 	}
 	return nil
@@ -491,11 +441,11 @@ func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConf
 		usage:       d3d11UsageDefault,
 		bindFlags:   d3d11BindRenderTarget | d3d11BindShaderResource,
 	}
-	if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&swapDesc)), 0, uintptr(unsafe.Pointer(&st.swapTex))); failed(hr) {
+	if hr := ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&swapDesc), nil, unsafe.Pointer(&st.swapTex)); failed(hr) {
 		st.Release()
 		return nil, uint32(hr), hresultError("d3d11: CreateTexture2D swapchain", hr)
 	}
-	if hr := g.d3d.call(d3dCreateRenderTargetView, st.swapTex.ptr(), 0, uintptr(unsafe.Pointer(&st.swapRTV))); failed(hr) {
+	if hr := ffi.D3DCreateRenderTargetView(g.d3d.ptr(), st.swapTex.ptr(), nil, unsafe.Pointer(&st.swapRTV)); failed(hr) {
 		st.Release()
 		return nil, uint32(hr), hresultError("d3d11: CreateRenderTargetView swapchain", hr)
 	}
@@ -511,10 +461,10 @@ func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConf
 			usage:       d3d11UsageDefault,
 			bindFlags:   d3d11BindRenderTarget,
 		}
-		if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&msaaDesc)), 0, uintptr(unsafe.Pointer(&st.msaaTex))); failed(hr) {
+		if hr := ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&msaaDesc), nil, unsafe.Pointer(&st.msaaTex)); failed(hr) {
 			// Fall back to non-MSAA if the adapter rejects the sample count.
 			samples = 1
-		} else if hr := g.d3d.call(d3dCreateRenderTargetView, st.msaaTex.ptr(), 0, uintptr(unsafe.Pointer(&st.msaaRTV))); failed(hr) {
+		} else if hr := ffi.D3DCreateRenderTargetView(g.d3d.ptr(), st.msaaTex.ptr(), nil, unsafe.Pointer(&st.msaaRTV)); failed(hr) {
 			releaseAll(&st.msaaTex)
 			samples = 1
 		}
@@ -531,7 +481,7 @@ func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConf
 			usage:       d3d11UsageDefault,
 			bindFlags:   d3d11BindDepthStencil,
 		}
-		if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&depthDesc)), 0, uintptr(unsafe.Pointer(&st.depthTex))); failed(hr) {
+		if hr := ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&depthDesc), nil, unsafe.Pointer(&st.depthTex)); failed(hr) {
 			st.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateTexture2D depth", hr)
 		}
@@ -539,7 +489,7 @@ func (n *d3d11NativeOps) CreateSwapTargets(pw, ph uint32, cfg driver.GPUViewConf
 		if samples > 1 {
 			dsvDesc.viewDimension = d3d11DSVDimTexture2DMS
 		}
-		if hr := g.d3d.call(d3dCreateDepthStencilView, st.depthTex.ptr(), uintptr(unsafe.Pointer(&dsvDesc)), uintptr(unsafe.Pointer(&st.depthDSV))); failed(hr) {
+		if hr := ffi.D3DCreateDepthStencilView(g.d3d.ptr(), st.depthTex.ptr(), unsafe.Pointer(&dsvDesc), unsafe.Pointer(&st.depthDSV)); failed(hr) {
 			st.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateDepthStencilView swapchain", hr)
 		}
@@ -561,18 +511,18 @@ func (n *d3d11NativeOps) CreateBuffer(mainDesc d3d11BufferDesc, hasCB bool, cbDe
 	}
 	h := &d3d11BufferHandle{}
 	if hasCB {
-		var subPtr uintptr
+		var subPtr unsafe.Pointer
 		var sub d3d11SubresourceData
 		if len(cbShadow) > 0 {
 			sub.pSysMem = uintptr(unsafe.Pointer(&cbShadow[0]))
-			subPtr = uintptr(unsafe.Pointer(&sub))
+			subPtr = unsafe.Pointer(&sub)
 		}
-		if hr := g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&cbDesc)), subPtr, uintptr(unsafe.Pointer(&h.cb))); failed(hr) {
+		if hr := ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&cbDesc), subPtr, unsafe.Pointer(&h.cb)); failed(hr) {
 			return nil, uint32(hr), hresultError("d3d11: CreateBuffer constant", hr)
 		}
 	}
 	if mainDesc.bindFlags != d3d11BindConstantBuffer {
-		var subPtr uintptr
+		var subPtr unsafe.Pointer
 		var sub d3d11SubresourceData
 		var padded []byte
 		if len(initData) > 0 {
@@ -583,22 +533,22 @@ func (n *d3d11NativeOps) CreateBuffer(mainDesc d3d11BufferDesc, hasCB bool, cbDe
 				copy(padded, initData)
 				sub.pSysMem = uintptr(unsafe.Pointer(&padded[0]))
 			}
-			subPtr = uintptr(unsafe.Pointer(&sub))
+			subPtr = unsafe.Pointer(&sub)
 		}
-		if hr := g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&mainDesc)), subPtr, uintptr(unsafe.Pointer(&h.buf))); failed(hr) {
+		if hr := ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&mainDesc), subPtr, unsafe.Pointer(&h.buf)); failed(hr) {
 			h.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateBuffer", hr)
 		}
 		if mainDesc.bindFlags&d3d11BindShaderResource != 0 {
 			srvDesc := d3dRawBufferSRV(mainDesc.byteWidth)
-			if hr := g.d3d.call(d3dCreateShaderResourceView, h.buf.ptr(), uintptr(unsafe.Pointer(&srvDesc)), uintptr(unsafe.Pointer(&h.srv))); failed(hr) {
+			if hr := ffi.D3DCreateShaderResourceView(g.d3d.ptr(), h.buf.ptr(), unsafe.Pointer(&srvDesc), unsafe.Pointer(&h.srv)); failed(hr) {
 				h.Release()
 				return nil, uint32(hr), hresultError("d3d11: CreateShaderResourceView buffer", hr)
 			}
 		}
 		if mainDesc.bindFlags&d3d11BindUnorderedAccess != 0 {
 			uavDesc := d3dRawBufferUAV(mainDesc.byteWidth)
-			if hr := g.d3d.call(d3dCreateUnorderedAccessView, h.buf.ptr(), uintptr(unsafe.Pointer(&uavDesc)), uintptr(unsafe.Pointer(&h.uav))); failed(hr) {
+			if hr := ffi.D3DCreateUnorderedAccessView(g.d3d.ptr(), h.buf.ptr(), unsafe.Pointer(&uavDesc), unsafe.Pointer(&h.uav)); failed(hr) {
 				h.Release()
 				return nil, uint32(hr), hresultError("d3d11: CreateUnorderedAccessView buffer", hr)
 			}
@@ -606,10 +556,10 @@ func (n *d3d11NativeOps) CreateBuffer(mainDesc d3d11BufferDesc, hasCB bool, cbDe
 			// (drivers may recycle non-zero heap slabs), so clear raw UAV buffers on GPU.
 			if len(initData) == 0 && h.uav != nil {
 				var ctx *comObject
-				g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
+				ffi.D3DGetImmediateContext(g.d3d.ptr(), unsafe.Pointer(&ctx))
 				if ctx != nil {
 					var zeros [4]uint32
-					ctx.call(ctxClearUnorderedAccessViewUint, h.uav.ptr(), uintptr(unsafe.Pointer(&zeros[0])))
+					ffi.CtxClearUnorderedAccessViewUint(ctx.ptr(), h.uav.ptr(), &zeros[0])
 					ctx.release()
 				}
 			}
@@ -630,12 +580,12 @@ func (n *d3d11NativeOps) WriteBuffer(buf *d3dTrackedBuffer, offset uint64, data 
 	}
 	if h.cb != nil && len(buf.cbShadow) > 0 {
 		// D3D11 constant buffers require full-buffer UpdateSubresource with pDstBox == NULL.
-		ctx.call(ctxUpdateSubresource, h.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&buf.cbShadow[0])), 0, 0)
+		ffi.CtxUpdateSubresource(ctx.ptr(), h.cb.ptr(), 0, nil, unsafe.Pointer(&buf.cbShadow[0]), 0, 0)
 	}
 	if h.buf != nil && len(data) > 0 && offset < uint64(buf.mainDesc.byteWidth) {
 		n := uint32(min(uint64(len(data)), uint64(buf.mainDesc.byteWidth)-offset))
 		if offset == 0 && n == buf.mainDesc.byteWidth {
-			ctx.call(ctxUpdateSubresource, h.buf.ptr(), 0, 0, uintptr(unsafe.Pointer(&data[0])), 0, 0)
+			ffi.CtxUpdateSubresource(ctx.ptr(), h.buf.ptr(), 0, nil, unsafe.Pointer(&data[0]), 0, 0)
 		} else {
 			box := d3d11Box{
 				left:   uint32(offset),
@@ -645,7 +595,7 @@ func (n *d3d11NativeOps) WriteBuffer(buf *d3dTrackedBuffer, offset uint64, data 
 				front:  0,
 				back:   1,
 			}
-			ctx.call(ctxUpdateSubresource, h.buf.ptr(), 0, uintptr(unsafe.Pointer(&box)), uintptr(unsafe.Pointer(&data[0])), 0, 0)
+			ffi.CtxUpdateSubresource(ctx.ptr(), h.buf.ptr(), 0, unsafe.Pointer(&box), unsafe.Pointer(&data[0]), 0, 0)
 		}
 	}
 	return 0, nil
@@ -659,46 +609,46 @@ func (n *d3d11NativeOps) CreateTexture(desc driver.GPUTextureDesc, td d3d11Textu
 	h := &d3d11TextureHandle{}
 	if desc.Dimension == driver.GPUDim3D {
 		td3, srv3, rtv3 := d3dTexture3DDescriptor(desc)
-		if hr := g.d3d.call(d3dCreateTexture3D, uintptr(unsafe.Pointer(&td3)), 0, uintptr(unsafe.Pointer(&h.tex))); failed(hr) {
+		if hr := ffi.D3DCreateTexture3D(g.d3d.ptr(), unsafe.Pointer(&td3), 0, unsafe.Pointer(&h.tex)); failed(hr) {
 			return nil, uint32(hr), hresultError("d3d11: CreateTexture3D", hr)
 		}
 		if srv3.format != dxgiFmtUnknown && td3.bindFlags&d3d11BindShaderResource != 0 {
-			if hr := g.d3d.call(d3dCreateShaderResourceView, h.tex.ptr(), uintptr(unsafe.Pointer(&srv3)), uintptr(unsafe.Pointer(&h.srv))); failed(hr) {
+			if hr := ffi.D3DCreateShaderResourceView(g.d3d.ptr(), h.tex.ptr(), unsafe.Pointer(&srv3), unsafe.Pointer(&h.srv)); failed(hr) {
 				h.Release()
 				return nil, uint32(hr), hresultError("d3d11: CreateShaderResourceView 3D", hr)
 			}
 		}
 		if rtv3.format != dxgiFmtUnknown && td3.bindFlags&d3d11BindRenderTarget != 0 {
-			if hr := g.d3d.call(d3dCreateRenderTargetView, h.tex.ptr(), uintptr(unsafe.Pointer(&rtv3)), uintptr(unsafe.Pointer(&h.rtv))); failed(hr) {
+			if hr := ffi.D3DCreateRenderTargetView(g.d3d.ptr(), h.tex.ptr(), unsafe.Pointer(&rtv3), unsafe.Pointer(&h.rtv)); failed(hr) {
 				h.Release()
 				return nil, uint32(hr), hresultError("d3d11: CreateRenderTargetView 3D", hr)
 			}
 		}
 		return h, 0, nil
 	}
-	if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&td)), 0, uintptr(unsafe.Pointer(&h.tex))); failed(hr) {
+	if hr := ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&td), nil, unsafe.Pointer(&h.tex)); failed(hr) {
 		return nil, uint32(hr), hresultError("d3d11: CreateTexture2D", hr)
 	}
 	if srv.format != dxgiFmtUnknown && td.bindFlags&d3d11BindShaderResource != 0 {
-		if hr := g.d3d.call(d3dCreateShaderResourceView, h.tex.ptr(), uintptr(unsafe.Pointer(&srv)), uintptr(unsafe.Pointer(&h.srv))); failed(hr) {
+		if hr := ffi.D3DCreateShaderResourceView(g.d3d.ptr(), h.tex.ptr(), unsafe.Pointer(&srv), unsafe.Pointer(&h.srv)); failed(hr) {
 			h.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateShaderResourceView", hr)
 		}
 	}
 	if rtv.format != dxgiFmtUnknown && td.bindFlags&d3d11BindRenderTarget != 0 {
-		if hr := g.d3d.call(d3dCreateRenderTargetView, h.tex.ptr(), uintptr(unsafe.Pointer(&rtv)), uintptr(unsafe.Pointer(&h.rtv))); failed(hr) {
+		if hr := ffi.D3DCreateRenderTargetView(g.d3d.ptr(), h.tex.ptr(), unsafe.Pointer(&rtv), unsafe.Pointer(&h.rtv)); failed(hr) {
 			h.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateRenderTargetView", hr)
 		}
 	}
 	if dsv.format != dxgiFmtUnknown && td.bindFlags&d3d11BindDepthStencil != 0 {
-		if hr := g.d3d.call(d3dCreateDepthStencilView, h.tex.ptr(), uintptr(unsafe.Pointer(&dsv)), uintptr(unsafe.Pointer(&h.dsv))); failed(hr) {
+		if hr := ffi.D3DCreateDepthStencilView(g.d3d.ptr(), h.tex.ptr(), unsafe.Pointer(&dsv), unsafe.Pointer(&h.dsv)); failed(hr) {
 			h.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateDepthStencilView", hr)
 		}
 	}
 	if uav := d3dTexture2DUAVDescriptor(desc, td); uav.format != dxgiFmtUnknown && td.bindFlags&d3d11BindUnorderedAccess != 0 {
-		if hr := g.d3d.call(d3dCreateUnorderedAccessView, h.tex.ptr(), uintptr(unsafe.Pointer(&uav)), uintptr(unsafe.Pointer(&h.uav))); failed(hr) {
+		if hr := ffi.D3DCreateUnorderedAccessView(g.d3d.ptr(), h.tex.ptr(), unsafe.Pointer(&uav), unsafe.Pointer(&h.uav)); failed(hr) {
 			h.Release()
 			return nil, uint32(hr), hresultError("d3d11: CreateUnorderedAccessView texture", hr)
 		}
@@ -755,7 +705,7 @@ func (n *d3d11NativeOps) WriteTexture(tex *d3dTrackedTexture, dst driver.GPUText
 		}
 		writeH = min(availBlocksY*bh, writeH)
 		sub := d3dCalcSubresource(dst.MipLevel, dst.ArrayLayer, tex.texDesc.mipLevels)
-		var boxPtr uintptr
+		var boxPtr unsafe.Pointer
 		var box d3d11Box
 		if dst.OriginX != 0 || dst.OriginY != 0 || writeW != mipW || writeH != mipH {
 			// D3D11 requires BC subresource box coordinates to be multiples of 4 (or rounded up to block size).
@@ -767,9 +717,9 @@ func (n *d3d11NativeOps) WriteTexture(tex *d3dTrackedTexture, dst driver.GPUText
 				bottom: dst.OriginY + availBlocksY*bh,
 				back:   1,
 			}
-			boxPtr = uintptr(unsafe.Pointer(&box))
+			boxPtr = unsafe.Pointer(&box)
 		}
-		ctx.call(ctxUpdateSubresource, h.tex.ptr(), uintptr(sub), boxPtr, uintptr(unsafe.Pointer(&src[0])), uintptr(rowPitch), 0)
+		ffi.CtxUpdateSubresource(ctx.ptr(), h.tex.ptr(), uintptr(sub), boxPtr, unsafe.Pointer(&src[0]), uintptr(rowPitch), 0)
 		return 0, nil
 	}
 	bpp := tex.desc.Format.BytesPerPixel()
@@ -836,7 +786,7 @@ func (n *d3d11NativeOps) WriteTexture(tex *d3dTrackedTexture, dst driver.GPUText
 		if writeD == 0 {
 			return 0, nil
 		}
-		var boxPtr uintptr
+		var boxPtr unsafe.Pointer
 		var box d3d11Box
 		if dst.OriginX != 0 || dst.OriginY != 0 || dst.OriginZ != 0 || writeW != mipW || writeH != mipH || writeD != mipD {
 			box = d3d11Box{
@@ -847,13 +797,13 @@ func (n *d3d11NativeOps) WriteTexture(tex *d3dTrackedTexture, dst driver.GPUText
 				bottom: dst.OriginY + writeH,
 				back:   dst.OriginZ + writeD,
 			}
-			boxPtr = uintptr(unsafe.Pointer(&box))
+			boxPtr = unsafe.Pointer(&box)
 		}
-		ctx.call(ctxUpdateSubresource, h.tex.ptr(), uintptr(dst.MipLevel), boxPtr, uintptr(unsafe.Pointer(&src[0])), uintptr(rowPitch), uintptr(depthPitch))
+		ffi.CtxUpdateSubresource(ctx.ptr(), h.tex.ptr(), uintptr(dst.MipLevel), boxPtr, unsafe.Pointer(&src[0]), uintptr(rowPitch), uintptr(depthPitch))
 		return 0, nil
 	}
 	sub := d3dCalcSubresource(dst.MipLevel, dst.ArrayLayer, tex.texDesc.mipLevels)
-	var boxPtr uintptr
+	var boxPtr unsafe.Pointer
 	var box d3d11Box
 	if dst.OriginX != 0 || dst.OriginY != 0 || writeW != mipW || writeH != mipH {
 		box = d3d11Box{
@@ -864,9 +814,9 @@ func (n *d3d11NativeOps) WriteTexture(tex *d3dTrackedTexture, dst driver.GPUText
 			bottom: dst.OriginY + writeH,
 			back:   1,
 		}
-		boxPtr = uintptr(unsafe.Pointer(&box))
+		boxPtr = unsafe.Pointer(&box)
 	}
-	ctx.call(ctxUpdateSubresource, h.tex.ptr(), uintptr(sub), boxPtr, uintptr(unsafe.Pointer(&src[0])), uintptr(rowPitch), 0)
+	ffi.CtxUpdateSubresource(ctx.ptr(), h.tex.ptr(), uintptr(sub), boxPtr, unsafe.Pointer(&src[0]), uintptr(rowPitch), 0)
 	return 0, nil
 }
 
@@ -876,7 +826,7 @@ func (n *d3d11NativeOps) CreateSampler(desc d3d11SamplerDesc) (d3dReleaser, uint
 		return nil, 0, err
 	}
 	h := &d3d11SamplerHandle{}
-	if hr := g.d3d.call(d3dCreateSamplerState, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&h.state))); failed(hr) {
+	if hr := ffi.D3DCreateSamplerState(g.d3d.ptr(), unsafe.Pointer(&desc), unsafe.Pointer(&h.state)); failed(hr) {
 		return nil, uint32(hr), hresultError("d3d11: CreateSamplerState", hr)
 	}
 	return h, 0, nil
@@ -926,11 +876,11 @@ func (n *d3d11NativeOps) CreatePipeline(
 	}
 
 	h := &d3d11PipelineHandle{}
-	if hr := g.d3d.call(d3dCreateVertexShader, uintptr(unsafe.Pointer(&vsBC[0])), uintptr(len(vsBC)), 0, uintptr(unsafe.Pointer(&h.vs))); failed(hr) {
+	if hr := ffi.D3DCreateVertexShader(g.d3d.ptr(), &vsBC[0], uintptr(len(vsBC)), 0, unsafe.Pointer(&h.vs)); failed(hr) {
 		return nil, driver.GPUErrorFailed, uint32(hr), hresultError("d3d11: CreateVertexShader", hr)
 	}
 	if len(psBC) > 0 {
-		if hr := g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&psBC[0])), uintptr(len(psBC)), 0, uintptr(unsafe.Pointer(&h.ps))); failed(hr) {
+		if hr := ffi.D3DCreatePixelShader(g.d3d.ptr(), &psBC[0], uintptr(len(psBC)), 0, unsafe.Pointer(&h.ps)); failed(hr) {
 			h.Release()
 			return nil, driver.GPUErrorFailed, uint32(hr), hresultError("d3d11: CreatePixelShader", hr)
 		}
@@ -948,27 +898,20 @@ func (n *d3d11NativeOps) CreatePipeline(
 				instanceDataStepRate: e.instanceDataStepRate,
 			}
 		}
-		if hr := g.d3d.call(
-			d3dCreateInputLayout,
-			uintptr(unsafe.Pointer(&nativeElems[0])),
-			uintptr(len(nativeElems)),
-			uintptr(unsafe.Pointer(&vsBC[0])),
-			uintptr(len(vsBC)),
-			uintptr(unsafe.Pointer(&h.inputLayout)),
-		); failed(hr) {
+		if hr := ffi.D3DCreateInputLayout(g.d3d.ptr(), unsafe.Pointer(&nativeElems[0]), uintptr(len(nativeElems)), &vsBC[0], uintptr(len(vsBC)), unsafe.Pointer(&h.inputLayout)); failed(hr) {
 			h.Release()
 			return nil, driver.GPUErrorInvalidDescriptor, uint32(hr), hresultError("d3d11: CreateInputLayout", hr)
 		}
 	}
-	if hr := g.d3d.call(d3dCreateRasterizerState, uintptr(unsafe.Pointer(&rs)), uintptr(unsafe.Pointer(&h.rs))); failed(hr) {
+	if hr := ffi.D3DCreateRasterizerState(g.d3d.ptr(), unsafe.Pointer(&rs), unsafe.Pointer(&h.rs)); failed(hr) {
 		h.Release()
 		return nil, driver.GPUErrorFailed, uint32(hr), hresultError("d3d11: CreateRasterizerState", hr)
 	}
-	if hr := g.d3d.call(d3dCreateDepthStencilState, uintptr(unsafe.Pointer(&dss)), uintptr(unsafe.Pointer(&h.dss))); failed(hr) {
+	if hr := ffi.D3DCreateDepthStencilState(g.d3d.ptr(), unsafe.Pointer(&dss), unsafe.Pointer(&h.dss)); failed(hr) {
 		h.Release()
 		return nil, driver.GPUErrorFailed, uint32(hr), hresultError("d3d11: CreateDepthStencilState", hr)
 	}
-	if hr := g.d3d.call(d3dCreateBlendState, uintptr(unsafe.Pointer(&bs)), uintptr(unsafe.Pointer(&h.bs))); failed(hr) {
+	if hr := ffi.D3DCreateBlendState(g.d3d.ptr(), unsafe.Pointer(&bs), unsafe.Pointer(&h.bs)); failed(hr) {
 		h.Release()
 		return nil, driver.GPUErrorFailed, uint32(hr), hresultError("d3d11: CreateBlendState", hr)
 	}
@@ -1004,7 +947,7 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 					front:  0,
 					back:   1,
 				}
-				ctx.call(ctxCopySubresourceRegion, dh.buf.ptr(), 0, uintptr(cp.DstOffset), 0, 0, sh.buf.ptr(), 0, uintptr(unsafe.Pointer(&box)))
+				ffi.CtxCopySubresourceRegion(ctx.ptr(), dh.buf.ptr(), 0, uintptr(cp.DstOffset), 0, 0, sh.buf.ptr(), 0, unsafe.Pointer(&box))
 			} else if len(sb.cbShadow) > 0 && cp.SrcOffset+cp.Size <= uint64(len(sb.cbShadow)) {
 				// D3D11 forbids CopySubresourceRegion from a constant buffer; upload from its CPU shadow instead.
 				dbox := d3d11Box{
@@ -1015,21 +958,21 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 					front:  0,
 					back:   1,
 				}
-				ctx.call(ctxUpdateSubresource, dh.buf.ptr(), 0, uintptr(unsafe.Pointer(&dbox)), uintptr(unsafe.Pointer(&sb.cbShadow[cp.SrcOffset])), 0, 0)
+				ffi.CtxUpdateSubresource(ctx.ptr(), dh.buf.ptr(), 0, unsafe.Pointer(&dbox), unsafe.Pointer(&sb.cbShadow[cp.SrcOffset]), 0, 0)
 			}
 		}
 		if dh.cb != nil && cp.DstOffset+cp.Size <= uint64(len(db.cbShadow)) {
 			// Mirror into shadow constant buffer from CPU shadow or GPU buffer.
 			if len(sb.cbShadow) > 0 && cp.SrcOffset+cp.Size <= uint64(len(sb.cbShadow)) {
 				copy(db.cbShadow[cp.DstOffset:cp.DstOffset+cp.Size], sb.cbShadow[cp.SrcOffset:cp.SrcOffset+cp.Size])
-				ctx.call(ctxUpdateSubresource, dh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&db.cbShadow[0])), 0, 0)
+				ffi.CtxUpdateSubresource(ctx.ptr(), dh.cb.ptr(), 0, nil, unsafe.Pointer(&db.cbShadow[0]), 0, 0)
 			} else if sh.buf != nil && cp.SrcOffset+cp.Size <= uint64(sb.mainDesc.byteWidth) {
 				raw, hr, rErr := d3dReadBufferRegion(g.d3d, ctx, sh.buf, cp.SrcOffset, cp.Size)
 				if rErr != nil {
 					return hr, rErr
 				}
 				copy(db.cbShadow[cp.DstOffset:cp.DstOffset+cp.Size], raw)
-				ctx.call(ctxUpdateSubresource, dh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&db.cbShadow[0])), 0, 0)
+				ffi.CtxUpdateSubresource(ctx.ptr(), dh.cb.ptr(), 0, nil, unsafe.Pointer(&db.cbShadow[0]), 0, 0)
 			}
 		}
 
@@ -1054,8 +997,7 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 				bottom: cp.SrcTex.OriginY + cp.Height,
 				back:   cp.SrcTex.OriginZ + layers,
 			}
-			ctx.call(ctxCopySubresourceRegion, dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), uintptr(cp.DstTex.OriginX), uintptr(cp.DstTex.OriginY), uintptr(cp.DstTex.OriginZ),
-				sh.tex.ptr(), uintptr(cp.SrcTex.MipLevel), uintptr(unsafe.Pointer(&box)))
+			ffi.CtxCopySubresourceRegion(ctx.ptr(), dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), uintptr(cp.DstTex.OriginX), uintptr(cp.DstTex.OriginY), uintptr(cp.DstTex.OriginZ), sh.tex.ptr(), uintptr(cp.SrcTex.MipLevel), unsafe.Pointer(&box))
 			return 0, nil
 		}
 		box := d3d11Box{
@@ -1069,8 +1011,7 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 		for l := range layers {
 			srcSub := d3dCalcSubresource(cp.SrcTex.MipLevel, cp.SrcTex.ArrayLayer+l, st.texDesc.mipLevels)
 			dstSub := d3dCalcSubresource(cp.DstTex.MipLevel, cp.DstTex.ArrayLayer+l, dt.texDesc.mipLevels)
-			ctx.call(ctxCopySubresourceRegion, dh.tex.ptr(), uintptr(dstSub), uintptr(cp.DstTex.OriginX), uintptr(cp.DstTex.OriginY), 0,
-				sh.tex.ptr(), uintptr(srcSub), uintptr(unsafe.Pointer(&box)))
+			ffi.CtxCopySubresourceRegion(ctx.ptr(), dh.tex.ptr(), uintptr(dstSub), uintptr(cp.DstTex.OriginX), uintptr(cp.DstTex.OriginY), 0, sh.tex.ptr(), uintptr(srcSub), unsafe.Pointer(&box))
 		}
 
 	case driver.GPUCopyBufferToTexture:
@@ -1134,7 +1075,7 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 			dbox.front = cp.DstTex.OriginZ
 			dbox.back = cp.DstTex.OriginZ + layers
 		}
-		var dboxPtr uintptr
+		var dboxPtr unsafe.Pointer
 		mipW := max(dt.desc.Width>>cp.DstTex.MipLevel, 1)
 		mipH := max(dt.desc.Height>>cp.DstTex.MipLevel, 1)
 		if is3D || cp.DstTex.OriginX != 0 || cp.DstTex.OriginY != 0 || cp.Width != mipW || cp.Height != mipH {
@@ -1147,7 +1088,7 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 					dbox.bottom = ((dbox.bottom + bh - 1) / bh) * bh
 				}
 			}
-			dboxPtr = uintptr(unsafe.Pointer(&dbox))
+			dboxPtr = unsafe.Pointer(&dbox)
 		}
 		// Uniform-only buffers cannot use CopySubresourceRegion; upload directly from cbShadow.
 		if sh.buf == nil {
@@ -1155,15 +1096,13 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 				return 0, nil
 			}
 			if is3D {
-				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), dboxPtr,
-					uintptr(unsafe.Pointer(&sb.cbShadow[cp.SrcLayout.Offset])), uintptr(rowPitch), uintptr(sliceBytes))
+				ffi.CtxUpdateSubresource(ctx.ptr(), dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), dboxPtr, unsafe.Pointer(&sb.cbShadow[cp.SrcLayout.Offset]), uintptr(rowPitch), uintptr(sliceBytes))
 				return 0, nil
 			}
 			for l := range layers {
 				dstSub := d3dCalcSubresource(cp.DstTex.MipLevel, cp.DstTex.ArrayLayer+l, dt.texDesc.mipLevels)
 				off := cp.SrcLayout.Offset + uint64(l*sliceBytes)
-				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(dstSub), dboxPtr,
-					uintptr(unsafe.Pointer(&sb.cbShadow[off])), uintptr(rowPitch), 0)
+				ffi.CtxUpdateSubresource(ctx.ptr(), dh.tex.ptr(), uintptr(dstSub), dboxPtr, unsafe.Pointer(&sb.cbShadow[off]), uintptr(rowPitch), 0)
 			}
 			return 0, nil
 		}
@@ -1176,7 +1115,7 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 			cpuAccessFlags: d3d11CPUAccessRead,
 		}
 		var stage *comObject
-		if hr := g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&stageDesc)), 0, uintptr(unsafe.Pointer(&stage))); failed(hr) {
+		if hr := ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&stageDesc), nil, unsafe.Pointer(&stage)); failed(hr) {
 			return uint32(hr), hresultError("d3d11: CreateBuffer staging", hr)
 		}
 		defer stage.release()
@@ -1188,24 +1127,22 @@ func (n *d3d11NativeOps) ExecuteCopy(cp driver.GPUCopyOp, lookup *d3dPassLookup)
 			front:  0,
 			back:   1,
 		}
-		ctx.call(ctxCopySubresourceRegion, stage.ptr(), 0, 0, 0, 0, sh.buf.ptr(), 0, uintptr(unsafe.Pointer(&sbox)))
+		ffi.CtxCopySubresourceRegion(ctx.ptr(), stage.ptr(), 0, 0, 0, 0, sh.buf.ptr(), 0, unsafe.Pointer(&sbox))
 		var mapped d3d11MappedSubresource
-		if hr := ctx.call(ctxMap, stage.ptr(), 0, uintptr(d3d11MapRead), 0, uintptr(unsafe.Pointer(&mapped))); failed(hr) {
+		if hr := ffi.CtxMap(ctx.ptr(), stage.ptr(), 0, uintptr(d3d11MapRead), 0, unsafe.Pointer(&mapped)); failed(hr) {
 			return uint32(hr), hresultError("d3d11: Map staging buffer", hr)
 		}
 		bytes := unsafe.Slice(mapped.pData, copyBytes)
 		if is3D {
-			ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), dboxPtr,
-				uintptr(unsafe.Pointer(&bytes[0])), uintptr(rowPitch), uintptr(sliceBytes))
+			ffi.CtxUpdateSubresource(ctx.ptr(), dh.tex.ptr(), uintptr(cp.DstTex.MipLevel), dboxPtr, unsafe.Pointer(&bytes[0]), uintptr(rowPitch), uintptr(sliceBytes))
 		} else {
 			for l := range layers {
 				dstSub := d3dCalcSubresource(cp.DstTex.MipLevel, cp.DstTex.ArrayLayer+l, dt.texDesc.mipLevels)
 				off := l * sliceBytes
-				ctx.call(ctxUpdateSubresource, dh.tex.ptr(), uintptr(dstSub), dboxPtr,
-					uintptr(unsafe.Pointer(&bytes[off])), uintptr(rowPitch), 0)
+				ffi.CtxUpdateSubresource(ctx.ptr(), dh.tex.ptr(), uintptr(dstSub), dboxPtr, unsafe.Pointer(&bytes[off]), uintptr(rowPitch), 0)
 			}
 		}
-		ctx.call(ctxUnmap, stage.ptr(), 0)
+		ffi.CtxUnmap(ctx.ptr(), stage.ptr(), 0)
 	}
 	return 0, nil
 }
@@ -1283,7 +1220,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		if rtvPtr != 0 && ca.LoadOp == driver.GPULoadClear {
 			col := colorOf(ca.ClearColor)
 			clearRGBA := [4]float32{col.r, col.g, col.b, col.a}
-			ctx.call(ctxClearRenderTargetView, rtvPtr, uintptr(unsafe.Pointer(&clearRGBA[0])))
+			ffi.CtxClearRenderTargetView(ctx.ptr(), rtvPtr, &clearRGBA[0])
 		}
 	}
 
@@ -1317,7 +1254,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 			}
 			if clearFlags != 0 {
 				// ClearDepthStencilView(pDSV, ClearFlags, float Depth, uint8 Stencil).
-				ctx.callF(ctxClearDepthStencilView, 0b0100, dsvPtr, uintptr(clearFlags), f32(ds.ClearDepth), uintptr(uint8(ds.ClearStencil)))
+				ffi.CtxClearDepthStencilView(ctx.ptr(), dsvPtr, uintptr(clearFlags), ds.ClearDepth, uintptr(uint8(ds.ClearStencil)))
 			}
 		}
 	}
@@ -1326,16 +1263,16 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		rtW, rtH = swapW, swapH
 	}
 	if numRTVs > 0 {
-		ctx.call(ctxOMSetRenderTargets, uintptr(numRTVs), uintptr(unsafe.Pointer(&rtvs[0])), dsvPtr)
+		ffi.CtxOMSetRenderTargets(ctx.ptr(), uintptr(numRTVs), &rtvs[0], dsvPtr)
 	} else if dsvPtr != 0 {
-		ctx.call(ctxOMSetRenderTargets, 0, 0, dsvPtr)
+		ffi.CtxOMSetRenderTargets(ctx.ptr(), 0, nil, dsvPtr)
 	}
 
 	// Set default full-target viewport and scissor rect (ScissorEnable is always TRUE).
 	vp := d3d11Viewport{x: 0, y: 0, w: float32(rtW), h: float32(rtH), minDepth: 0, maxDepth: 1}
-	ctx.call(ctxRSSetViewports, 1, uintptr(unsafe.Pointer(&vp)))
+	ffi.CtxRSSetViewports(ctx.ptr(), 1, unsafe.Pointer(&vp))
 	sc := d3d11Rect{left: 0, top: 0, right: int32(rtW), bottom: int32(rtH)}
-	ctx.call(ctxRSSetScissorRects, 1, uintptr(unsafe.Pointer(&sc)))
+	ffi.CtxRSSetScissorRects(ctx.ptr(), 1, unsafe.Pointer(&sc))
 
 	var (
 		ctx1            *comObject
@@ -1384,10 +1321,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 				ptr := bh.buf.ptr()
 				st := stride
 				off := vb.offset
-				ctx.call(ctxIASetVertexBuffers, uintptr(slot), 1,
-					uintptr(unsafe.Pointer(&ptr)),
-					uintptr(unsafe.Pointer(&st)),
-					uintptr(unsafe.Pointer(&off)))
+				ffi.CtxIASetVertexBuffers(ctx.ptr(), uintptr(slot), 1, &ptr, &st, &off)
 				maxVB = max(maxVB, uint32(slot+1))
 			}
 		}
@@ -1402,14 +1336,14 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 				case shaderir.BindingUniformBuffer:
 					if tb := lookup.buffers[e.Buffer]; tb != nil {
 						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.cb != nil {
-							d3dSetConstantBuffer(ctx, &ctx1, ctxVSSetConstantBuffers, ctx1VSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
+							d3dSetConstantBuffer(ctx, &ctx1, ffi.CtxVSSetConstantBuffers, ffi.Ctx1VSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
 						}
 					}
 				case shaderir.BindingTexture:
 					if tt := lookup.textures[e.Texture]; tt != nil {
 						if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.srv != nil {
 							ptr := th.srv.ptr()
-							ctx.call(ctxVSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							ffi.CtxVSSetShaderResources(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 							maxVSSRV = max(maxVSSRV, rb.Register+1)
 						}
 					}
@@ -1418,7 +1352,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil {
 							if srv := bh.srvForRange(g.d3d, tb.mainDesc.byteWidth, offset, e.Size); srv != nil {
 								ptr := srv.ptr()
-								ctx.call(ctxVSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+								ffi.CtxVSSetShaderResources(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 								maxVSSRV = max(maxVSSRV, rb.Register+1)
 							}
 						}
@@ -1427,7 +1361,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 					if ts := lookup.samplers[e.Sampler]; ts != nil {
 						if sh, _ := ts.handle.(*d3d11SamplerHandle); sh != nil && sh.state != nil {
 							ptr := sh.state.ptr()
-							ctx.call(ctxVSSetSamplers, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							ffi.CtxVSSetSamplers(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 						}
 					}
 				}
@@ -1441,14 +1375,14 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 				case shaderir.BindingUniformBuffer:
 					if tb := lookup.buffers[e.Buffer]; tb != nil {
 						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.cb != nil {
-							d3dSetConstantBuffer(ctx, &ctx1, ctxPSSetConstantBuffers, ctx1PSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
+							d3dSetConstantBuffer(ctx, &ctx1, ffi.CtxPSSetConstantBuffers, ffi.Ctx1PSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
 						}
 					}
 				case shaderir.BindingTexture:
 					if tt := lookup.textures[e.Texture]; tt != nil {
 						if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.srv != nil {
 							ptr := th.srv.ptr()
-							ctx.call(ctxPSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							ffi.CtxPSSetShaderResources(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 							maxPSSRV = max(maxPSSRV, rb.Register+1)
 						}
 					}
@@ -1457,7 +1391,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 						if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil {
 							if srv := bh.srvForRange(g.d3d, tb.mainDesc.byteWidth, offset, e.Size); srv != nil {
 								ptr := srv.ptr()
-								ctx.call(ctxPSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+								ffi.CtxPSSetShaderResources(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 								maxPSSRV = max(maxPSSRV, rb.Register+1)
 							}
 						}
@@ -1466,7 +1400,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 					if ts := lookup.samplers[e.Sampler]; ts != nil {
 						if sh, _ := ts.handle.(*d3d11SamplerHandle); sh != nil && sh.state != nil {
 							ptr := sh.state.ptr()
-							ctx.call(ctxPSSetSamplers, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							ffi.CtxPSSetSamplers(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 						}
 					}
 				}
@@ -1479,13 +1413,13 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		switch cmd.Kind {
 		case driver.GPUCmdSetViewport:
 			vp := d3d11Viewport{x: cmd.F0, y: cmd.F1, w: cmd.F2, h: cmd.F3, minDepth: cmd.F4, maxDepth: cmd.F5}
-			ctx.call(ctxRSSetViewports, 1, uintptr(unsafe.Pointer(&vp)))
+			ffi.CtxRSSetViewports(ctx.ptr(), 1, unsafe.Pointer(&vp))
 
 		case driver.GPUCmdSetScissor:
 			w := max(cmd.I2, 0)
 			h := max(cmd.I3, 0)
 			r := d3d11Rect{left: cmd.I0, top: cmd.I1, right: cmd.I0 + w, bottom: cmd.I1 + h}
-			ctx.call(ctxRSSetScissorRects, 1, uintptr(unsafe.Pointer(&r)))
+			ffi.CtxRSSetScissorRects(ctx.ptr(), 1, unsafe.Pointer(&r))
 
 		case driver.GPUCmdSetPipeline:
 			tp := lookup.pipelines[cmd.ID]
@@ -1506,13 +1440,13 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 			if ph.ps != nil {
 				psPtr = ph.ps.ptr()
 			}
-			ctx.call(ctxIASetInputLayout, ilPtr)
-			ctx.call(ctxIASetPrimitiveTopology, uintptr(tp.topology))
-			ctx.call(ctxVSSetShader, ph.vs.ptr(), 0, 0)
-			ctx.call(ctxPSSetShader, psPtr, 0, 0)
-			ctx.call(ctxRSSetState, ph.rs.ptr())
-			ctx.call(ctxOMSetDepthStencilState, ph.dss.ptr(), uintptr(stencilRef))
-			ctx.call(ctxOMSetBlendState, ph.bs.ptr(), uintptr(unsafe.Pointer(&blendFactor[0])), 0xffffffff)
+			ffi.CtxIASetInputLayout(ctx.ptr(), ilPtr)
+			ffi.CtxIASetPrimitiveTopology(ctx.ptr(), uintptr(tp.topology))
+			ffi.CtxVSSetShader(ctx.ptr(), ph.vs.ptr(), 0, 0)
+			ffi.CtxPSSetShader(ctx.ptr(), psPtr, 0, 0)
+			ffi.CtxRSSetState(ctx.ptr(), ph.rs.ptr())
+			ffi.CtxOMSetDepthStencilState(ctx.ptr(), ph.dss.ptr(), uintptr(stencilRef))
+			ffi.CtxOMSetBlendState(ctx.ptr(), ph.bs.ptr(), &blendFactor[0], 0xffffffff)
 			vbDirty, bgDirty = true, true
 
 		case driver.GPUCmdSetBindGroup:
@@ -1531,7 +1465,7 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		case driver.GPUCmdSetIndexBuffer:
 			if tb := lookup.buffers[cmd.ID]; tb != nil {
 				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil {
-					ctx.call(ctxIASetIndexBuffer, bh.buf.ptr(), uintptr(d3dIndexFormatDXGI(cmd.IndexFormat)), uintptr(uint32(cmd.Offset)))
+					ffi.CtxIASetIndexBuffer(ctx.ptr(), bh.buf.ptr(), uintptr(d3dIndexFormatDXGI(cmd.IndexFormat)), uintptr(uint32(cmd.Offset)))
 					boundIB = true
 				}
 			}
@@ -1539,79 +1473,79 @@ func (n *d3d11NativeOps) ExecutePass(pass driver.GPUPass, swapHandle d3dReleaser
 		case driver.GPUCmdSetStencilReference:
 			stencilRef = cmd.U0
 			if activePH != nil && activePH.dss != nil {
-				ctx.call(ctxOMSetDepthStencilState, activePH.dss.ptr(), uintptr(stencilRef))
+				ffi.CtxOMSetDepthStencilState(ctx.ptr(), activePH.dss.ptr(), uintptr(stencilRef))
 			}
 
 		case driver.GPUCmdSetBlendConstant:
 			blendFactor = [4]float32{cmd.F0, cmd.F1, cmd.F2, cmd.F3}
 			if activePH != nil && activePH.bs != nil {
-				ctx.call(ctxOMSetBlendState, activePH.bs.ptr(), uintptr(unsafe.Pointer(&blendFactor[0])), 0xffffffff)
+				ffi.CtxOMSetBlendState(ctx.ptr(), activePH.bs.ptr(), &blendFactor[0], 0xffffffff)
 			}
 
 		case driver.GPUCmdDraw:
 			if syncDrawState() {
-				ctx.call(ctxDraw, uintptr(cmd.U0), uintptr(cmd.U1))
+				ffi.CtxDraw(ctx.ptr(), uintptr(cmd.U0), uintptr(cmd.U1))
 			}
 
 		case driver.GPUCmdDrawIndexed:
 			if syncDrawState() {
-				ctx.call(ctxDrawIndexed, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(uint32(cmd.I0)))
+				ffi.CtxDrawIndexed(ctx.ptr(), uintptr(cmd.U0), uintptr(cmd.U1), uintptr(uint32(cmd.I0)))
 			}
 
 		case driver.GPUCmdDrawInstanced:
 			if syncDrawState() {
-				ctx.call(ctxDrawInstanced, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2), uintptr(cmd.U3))
+				ffi.CtxDrawInstanced(ctx.ptr(), uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2), uintptr(cmd.U3))
 			}
 
 		case driver.GPUCmdDrawIndexedInstanced:
 			if syncDrawState() {
-				ctx.call(ctxDrawIndexedInstanced, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2), uintptr(uint32(cmd.I0)), uintptr(cmd.U3))
+				ffi.CtxDrawIndexedInstanced(ctx.ptr(), uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2), uintptr(uint32(cmd.I0)), uintptr(cmd.U3))
 			}
 
 		case driver.GPUCmdDrawIndirect:
 			if tb := lookup.buffers[cmd.ID]; tb != nil {
 				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() {
-					ctx.call(ctxDrawInstancedIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
+					ffi.CtxDrawInstancedIndirect(ctx.ptr(), bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
 				}
 			}
 
 		case driver.GPUCmdDrawIndexedIndirect:
 			if tb := lookup.buffers[cmd.ID]; tb != nil {
 				if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.buf != nil && syncDrawState() {
-					ctx.call(ctxDrawIndexedInstancedIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
+					ffi.CtxDrawIndexedInstancedIndirect(ctx.ptr(), bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
 				}
 			}
 		}
 	}
 
 	// Unbind render targets, SRVs, and pipeline states so Direct2D, shaderView, glassView, and subsequent passes never see stale D3D11 state or RTV/SRV hazards.
-	ctx.call(ctxOMSetRenderTargets, 0, 0, 0)
-	ctx.call(ctxRSSetState, 0)
-	ctx.call(ctxOMSetDepthStencilState, 0, 0)
-	ctx.call(ctxOMSetBlendState, 0, 0, 0xffffffff)
+	ffi.CtxOMSetRenderTargets(ctx.ptr(), 0, nil, 0)
+	ffi.CtxRSSetState(ctx.ptr(), 0)
+	ffi.CtxOMSetDepthStencilState(ctx.ptr(), 0, 0)
+	ffi.CtxOMSetBlendState(ctx.ptr(), 0, nil, 0xffffffff)
 	if maxVSSRV > 0 {
 		zeros := make([]uintptr, maxVSSRV)
-		ctx.call(ctxVSSetShaderResources, 0, uintptr(maxVSSRV), uintptr(unsafe.Pointer(&zeros[0])))
+		ffi.CtxVSSetShaderResources(ctx.ptr(), 0, uintptr(maxVSSRV), &zeros[0])
 	}
 	if maxPSSRV > 0 {
 		zeros := make([]uintptr, maxPSSRV)
-		ctx.call(ctxPSSetShaderResources, 0, uintptr(maxPSSRV), uintptr(unsafe.Pointer(&zeros[0])))
+		ffi.CtxPSSetShaderResources(ctx.ptr(), 0, uintptr(maxPSSRV), &zeros[0])
 	}
 	if maxVB > 0 {
 		zeroBufs := make([]uintptr, maxVB)
 		zeroVals := make([]uint32, maxVB)
-		ctx.call(ctxIASetVertexBuffers, 0, uintptr(maxVB), uintptr(unsafe.Pointer(&zeroBufs[0])), uintptr(unsafe.Pointer(&zeroVals[0])), uintptr(unsafe.Pointer(&zeroVals[0])))
+		ffi.CtxIASetVertexBuffers(ctx.ptr(), 0, uintptr(maxVB), &zeroBufs[0], &zeroVals[0], &zeroVals[0])
 	}
 	if boundIB {
-		ctx.call(ctxIASetIndexBuffer, 0, uintptr(dxgiFmtR16Uint), 0)
+		ffi.CtxIASetIndexBuffer(ctx.ptr(), 0, uintptr(dxgiFmtR16Uint), 0)
 	}
 
 	// Resolve MSAA render targets at pass end.
 	if needSwapResolve && swap != nil && swap.swapTex != nil && swap.msaaTex != nil {
-		ctx.call(ctxResolveSubresource, swap.swapTex.ptr(), 0, swap.msaaTex.ptr(), 0, uintptr(swap.dxgiFmt))
+		ffi.CtxResolveSubresource(ctx.ptr(), swap.swapTex.ptr(), 0, swap.msaaTex.ptr(), 0, uintptr(swap.dxgiFmt))
 	}
 	for _, r := range resolves {
-		ctx.call(ctxResolveSubresource, r.dst.ptr(), uintptr(r.dstSub), r.src.ptr(), uintptr(r.srcSub), uintptr(r.format))
+		ffi.CtxResolveSubresource(ctx.ptr(), r.dst.ptr(), uintptr(r.dstSub), r.src.ptr(), uintptr(r.srcSub), uintptr(r.format))
 	}
 	if drewSwap && swap != nil && swap.hdrSwap != nil {
 		swap.presentHDR(ctx)
@@ -1701,7 +1635,7 @@ func (n *d3d11NativeOps) ReadTexture(swapHandle d3dReleaser, swapW, swapH uint32
 			usage:     d3d11UsageStaging,
 			cpuAccess: d3d11CPUAccessRead,
 		}
-		if hr := g.d3d.call(d3dCreateTexture3D, uintptr(unsafe.Pointer(&stageDesc)), 0, uintptr(unsafe.Pointer(&stage))); failed(hr) {
+		if hr := ffi.D3DCreateTexture3D(g.d3d.ptr(), unsafe.Pointer(&stageDesc), 0, unsafe.Pointer(&stage)); failed(hr) {
 			return nil, uint32(hr), hresultError("d3d11: CreateTexture3D staging readback", hr)
 		}
 		srcSub = region.MipLevel
@@ -1717,17 +1651,17 @@ func (n *d3d11NativeOps) ReadTexture(swapHandle d3dReleaser, swapW, swapH uint32
 			usage:       d3d11UsageStaging,
 			cpuAccess:   d3d11CPUAccessRead,
 		}
-		if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&stageDesc)), 0, uintptr(unsafe.Pointer(&stage))); failed(hr) {
+		if hr := ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&stageDesc), nil, unsafe.Pointer(&stage)); failed(hr) {
 			return nil, uint32(hr), hresultError("d3d11: CreateTexture2D staging readback", hr)
 		}
 		srcSub = d3dCalcSubresource(region.MipLevel, region.ArrayLayer, mipLevels)
 		box = d3d11Box{left: x, top: y, front: 0, right: x + w, bottom: y + h, back: 1}
 	}
 	defer stage.release()
-	ctx.call(ctxCopySubresourceRegion, stage.ptr(), 0, 0, 0, 0, srcTex.ptr(), uintptr(srcSub), uintptr(unsafe.Pointer(&box)))
+	ffi.CtxCopySubresourceRegion(ctx.ptr(), stage.ptr(), 0, 0, 0, 0, srcTex.ptr(), uintptr(srcSub), unsafe.Pointer(&box))
 
 	var mapped d3d11MappedSubresource
-	if hr := ctx.call(ctxMap, stage.ptr(), 0, uintptr(d3d11MapRead), 0, uintptr(unsafe.Pointer(&mapped))); failed(hr) {
+	if hr := ffi.CtxMap(ctx.ptr(), stage.ptr(), 0, uintptr(d3d11MapRead), 0, unsafe.Pointer(&mapped)); failed(hr) {
 		return nil, uint32(hr), hresultError("d3d11: Map staging readback", hr)
 	}
 	srcBytes := unsafe.Slice(mapped.pData, int(mapped.rowPitch)*int(h))
@@ -1737,7 +1671,7 @@ func (n *d3d11NativeOps) ReadTexture(swapHandle d3dReleaser, swapW, swapH uint32
 	} else {
 		d3dCopyPitchedRows(out, srcBytes, w, h, bpp, mapped.rowPitch)
 	}
-	ctx.call(ctxUnmap, stage.ptr(), 0)
+	ffi.CtxUnmap(ctx.ptr(), stage.ptr(), 0)
 	return out, 0, nil
 }
 
@@ -1748,7 +1682,7 @@ func (n *d3d11NativeOps) createQuery(kind uint32) (*comObject, error) {
 	}
 	desc := d3d11QueryDesc{query: kind}
 	var q *comObject
-	if hr := g.d3d.call(d3dCreateQuery, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&q))); failed(hr) || q == nil {
+	if hr := ffi.D3DCreateQuery(g.d3d.ptr(), unsafe.Pointer(&desc), unsafe.Pointer(&q)); failed(hr) || q == nil {
 		return nil, hresultError("d3d11: CreateQuery", hr)
 	}
 	return q, nil
@@ -1779,7 +1713,7 @@ func (n *d3d11NativeOps) BeginTimestampFrame() (d3dReleaser, error) {
 		return nil, err
 	}
 	defer ctx.release()
-	ctx.call(ctxBegin, q.ptr())
+	ffi.CtxBegin(ctx.ptr(), q.ptr())
 	return &d3d11QueryHandle{query: q}, nil
 }
 
@@ -1793,7 +1727,7 @@ func (n *d3d11NativeOps) EndTimestampFrame(disjoint d3dReleaser) {
 		return
 	}
 	defer ctx.release()
-	ctx.call(ctxEnd, qh.query.ptr())
+	ffi.CtxEnd(ctx.ptr(), qh.query.ptr())
 }
 
 func (n *d3d11NativeOps) WriteTimestamp() (d3dReleaser, error) {
@@ -1807,18 +1741,18 @@ func (n *d3d11NativeOps) WriteTimestamp() (d3dReleaser, error) {
 		return nil, err
 	}
 	defer ctx.release()
-	ctx.call(ctxEnd, q.ptr())
+	ffi.CtxEnd(ctx.ptr(), q.ptr())
 	return &d3d11QueryHandle{query: q}, nil
 }
 
 func d3dGetQueryData(ctx *comObject, q *comObject, dst unsafe.Pointer, size uintptr, block bool) (uint32, bool) {
 	if !block {
-		hr := uint32(ctx.call(ctxGetData, q.ptr(), uintptr(dst), size, uintptr(d3d11AsyncGetDataDoNotFlush)))
+		hr := uint32(ffi.CtxGetData(ctx.ptr(), q.ptr(), uintptr(dst), size, uintptr(d3d11AsyncGetDataDoNotFlush)))
 		return hr, hr != winSFalse
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		hr := uint32(ctx.call(ctxGetData, q.ptr(), uintptr(dst), size, 0))
+		hr := uint32(ffi.CtxGetData(ctx.ptr(), q.ptr(), uintptr(dst), size, 0))
 		if hr != winSFalse {
 			return hr, true
 		}
@@ -1843,7 +1777,7 @@ func (n *d3d11NativeOps) PollTimestampFrame(f *d3dTimestampFrame, block bool) ([
 	}
 	defer ctx.release()
 	if block {
-		ctx.call(ctxFlush)
+		ffi.CtxFlush(ctx.ptr())
 	}
 	var dj d3d11QueryDataTimestampDisjoint
 	hr, done := d3dGetQueryData(ctx, dq.query, unsafe.Pointer(&dj), unsafe.Sizeof(dj), block)
@@ -1936,7 +1870,7 @@ func (gv *gpuView) release() {
 	}
 	releaseAll(&gv.glBitmap)
 	if gv.portal != nil {
-		gv.portal.inner.call(visualSetContent, 0)
+		ffi.VisualSetContent(gv.portal.inner.ptr(), 0)
 		gv.portal.release()
 		gv.portal = nil
 		gv.boundRef = nil
@@ -1973,7 +1907,7 @@ func (gv *gpuView) mountOrResize(pw, ph uint32) bool {
 				closed := w.gpuClosed
 				w.gpuMu.Unlock()
 				if !closed && hwnd != 0 {
-					postMessageW.Call(hwnd, wmGPU, 0, 0)
+					ffi.PostMessageW(hwnd, wmGPU, 0, 0)
 				}
 			}
 			if r, err := newWGLRunner(gv.wglCfg, int(pw), int(ph), emit, onPresent); err == nil {
@@ -2000,7 +1934,7 @@ func (gv *gpuView) ensureGLBitmap(dc *comObject, scale float32) *comObject {
 	}
 	if gv.glBitmap != nil && gv.glBitmapGen == gfxGeneration && gv.glBitmapW == f.width && gv.glBitmapH == f.height {
 		if gv.glBitmapSeq != seq {
-			if !failed(gv.glBitmap.call(bitmapCopyFromMemory, 0, uintptr(unsafe.Pointer(&f.bgra[0])), uintptr(f.width*4))) {
+			if !failed(ffi.BitmapCopyFromMemory(gv.glBitmap.ptr(), 0, &f.bgra[0], uintptr(f.width*4))) {
 				gv.glBitmapSeq = seq
 			}
 		}
@@ -2008,7 +1942,7 @@ func (gv *gpuView) ensureGLBitmap(dc *comObject, scale float32) *comObject {
 	}
 	releaseAll(&gv.glBitmap)
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale, dpiY: 96 * scale}
-	if failed(dc.callSize(dcCreateBitmap, f.width, f.height, uintptr(unsafe.Pointer(&f.bgra[0])), uintptr(f.width*4), uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&gv.glBitmap)))) {
+	if failed(ffi.DCCreateBitmap(dc.ptr(), ffi.SizeU{Width: f.width, Height: f.height}, &f.bgra[0], uintptr(f.width*4), unsafe.Pointer(&props), unsafe.Pointer(&gv.glBitmap))) {
 		gv.glBitmap = nil
 		return nil
 	}
@@ -2046,7 +1980,7 @@ func (gv *gpuView) composeAt(at *placement) {
 	hdr := gv.hdrSwap()
 	if at == nil || hdr == nil {
 		if gv.portal != nil && gv.boundRef != nil {
-			gv.portal.inner.call(visualSetContent, 0)
+			ffi.VisualSetContent(gv.portal.inner.ptr(), 0)
 			gv.boundRef = nil
 		}
 		return
@@ -2056,7 +1990,7 @@ func (gv *gpuView) composeAt(at *placement) {
 		return
 	}
 	if gv.boundRef != hdr {
-		p.inner.call(visualSetContent, hdr.ptr())
+		ffi.VisualSetContent(p.inner.ptr(), hdr.ptr())
 		gv.boundRef = hdr
 	}
 	p.place(*at)
@@ -2180,7 +2114,7 @@ func (w *window) SubmitGPU(frame driver.GPUFrame) {
 	hwnd := w.hwnd
 	w.gpuMu.Unlock()
 	if wake {
-		if ret, _, _ := postMessageW.Call(hwnd, wmGPU, 0, 0); ret == 0 {
+		if ret, _ := ffi.PostMessageW(hwnd, wmGPU, 0, 0); ret == 0 {
 			w.gpuMu.Lock()
 			dropped := w.gpuQueue
 			w.gpuQueue = nil
@@ -2322,7 +2256,7 @@ func (p *painter) drawGPU(v *view, world matrix, width, height, radius float32, 
 			return
 		}
 		dst := rectF{0, 0, width, height}
-		p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+		ffi.RTDrawBitmap(p.dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 		return
 	}
 	if gv.ctrl == nil {
@@ -2347,5 +2281,5 @@ func (p *painter) drawGPU(v *view, world matrix, width, height, radius float32, 
 		return
 	}
 	dst := rectF{0, 0, width, height}
-	p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+	ffi.RTDrawBitmap(p.dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 }

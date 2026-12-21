@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestRegisteredTextPreviewHandler(t *testing.T) {
@@ -21,10 +22,10 @@ func TestRegisteredTextPreviewHandler(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if hr, _, _ := coInitializeEx.Call(0, 2); failed(hr) {
+	if hr := ffi.CoInitializeEx(0, 2); failed(hr) {
 		t.Fatal(hresultError("initialize COM", hr))
 	}
-	defer ole32.NewProc("CoUninitialize").Call()
+	defer ffi.CoUninitialize()
 	file := filepath.Join(t.TempDir(), "NSGo preview 1372.txt")
 	if err := os.WriteFile(file, []byte("NSGo native file preview 1372"), 0600); err != nil {
 		t.Fatal(err)
@@ -36,27 +37,25 @@ func TestRegisteredTextPreviewHandler(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer releasePreviewHandler(handler)
-	instance, _, _ := getModuleHandleW.Call(0)
-	hwnd, _, err := createWindowExW.Call(0, uintptr(unsafe.Pointer(wide("STATIC"))),
-		uintptr(unsafe.Pointer(wide("NSGo preview 1372"))), 0x00cf0000,
-		0, 0, 640, 480, 0, 0, instance, 0)
+	instance := ffi.GetModuleHandleW(0)
+	hwnd, err := lastError(ffi.CreateWindowExW(0, wide("STATIC"), wide("NSGo preview 1372"), 0x00cf0000, 0, 0, 640, 480, 0, 0, instance, 0))
 	if hwnd == 0 {
 		t.Fatalf("create the preview's window: %v", err)
 	}
-	defer destroyWindow.Call(hwnd)
-	defer handler.call(previewUnload)
+	defer ffi.DestroyWindow(hwnd)
+	defer ffi.PreviewUnload(handler.ptr())
 	frame.hwnd.Store(hwnd)
 	area := rect{Right: 640, Bottom: 480}
-	if hr := handler.call(previewSetWindow, hwnd, uintptr(unsafe.Pointer(&area))); failed(hr) {
+	if hr := ffi.PreviewSetWindow(handler.ptr(), hwnd, unsafe.Pointer(&area)); failed(hr) {
 		t.Fatal(hresultError("set the preview's window", hr))
 	}
-	if hr := handler.call(previewRender); failed(hr) {
+	if hr := ffi.PreviewRender(handler.ptr()); failed(hr) {
 		t.Fatal(hresultError("render the preview", hr))
 	}
-	if hr := handler.call(previewSetRect, uintptr(unsafe.Pointer(&rect{Right: 320, Bottom: 240}))); failed(hr) {
+	if hr := ffi.PreviewSetRect(handler.ptr(), unsafe.Pointer(&rect{Right: 320, Bottom: 240})); failed(hr) {
 		t.Fatal(hresultError("resize the preview", hr))
 	}
-	if hr := handler.call(previewUnload); failed(hr) {
+	if hr := ffi.PreviewUnload(handler.ptr()); failed(hr) {
 		t.Fatal(hresultError("unload the preview", hr))
 	}
 }
@@ -85,10 +84,9 @@ func TestPreviewFrameCOM(t *testing.T) {
 	if hr := object.call(3, uintptr(unsafe.Pointer(&info))); failed(hr) {
 		t.Fatal(hresultError("read the native accelerator table", hr))
 	}
-	defer user32.NewProc("DestroyAcceleratorTable").Call(info.Accelerators)
+	defer ffi.DestroyAcceleratorTable(info.Accelerators)
 	var table [6]previewAccelerator
-	n, _, _ := user32.NewProc("CopyAcceleratorTableW").Call(info.Accelerators,
-		uintptr(unsafe.Pointer(&table[0])), uintptr(len(table)))
+	n := ffi.CopyAcceleratorTableW(info.Accelerators, unsafe.Pointer(&table[0]), uintptr(len(table)))
 	if n != 6 || info.Count != 6 {
 		t.Fatalf("native accelerator counts = %d, %d", n, info.Count)
 	}
@@ -109,23 +107,22 @@ func TestNativePreviewSelectionAndClose(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if hr, _, _ := coInitializeEx.Call(0, 2); failed(hr) {
+	if hr := ffi.CoInitializeEx(0, 2); failed(hr) {
 		t.Fatal(hresultError("initialize COM", hr))
 	}
-	defer ole32.NewProc("CoUninitialize").Call()
+	defer ffi.CoUninitialize()
 	paths := []string{filepath.Join(t.TempDir(), "first #日本.txt"), filepath.Join(t.TempDir(), "second.txt")}
 	for _, path := range paths {
 		if err := os.WriteFile(path, []byte(filepath.Base(path)), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	instance, _, _ := getModuleHandleW.Call(0)
-	hwnd, _, err := createWindowExW.Call(0, uintptr(unsafe.Pointer(wide("STATIC"))), 0,
-		0x00cf0000, 0, 0, 240, 120, 0, 0, instance, 0)
+	instance := ffi.GetModuleHandleW(0)
+	hwnd, err := lastError(ffi.CreateWindowExW(0, wide("STATIC"), nil, 0x00cf0000, 0, 0, 240, 120, 0, 0, instance, 0))
 	if hwnd == 0 {
 		t.Fatalf("create the owner window: %v", err)
 	}
-	defer destroyWindow.Call(hwnd)
+	defer ffi.DestroyWindow(hwnd)
 	w := &window{hwnd: hwnd}
 	defer w.closeQuickLook()
 	w.quickLook(&driver.QuickLookRequest{Paths: paths})
@@ -133,19 +130,18 @@ func TestNativePreviewSelectionAndClose(t *testing.T) {
 	if p == nil || p.handler == nil {
 		t.Fatal("the registered handler did not render the first file")
 	}
-	peek := user32.NewProc("PeekMessageW")
 	pump := func(until func() bool) {
 		t.Helper()
 		for deadline := time.Now().Add(10 * time.Second); !until(); time.Sleep(time.Millisecond) {
 			var m msg
 			for {
-				ok, _, _ := peek.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 1)
+				ok := ffi.PeekMessageW(unsafe.Pointer(&m), 0, 0, 0, 1)
 				if ok == 0 {
 					break
 				}
 				if !previewMessage(&m) {
-					translateMessage.Call(uintptr(unsafe.Pointer(&m)))
-					dispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+					ffi.TranslateMessage(unsafe.Pointer(&m))
+					ffi.DispatchMessageW(unsafe.Pointer(&m))
 				}
 			}
 			if time.Now().After(deadline) {
@@ -166,8 +162,7 @@ func TestNativePreviewSelectionAndClose(t *testing.T) {
 		var buf [1024]uint16
 		var count uintptr
 		// WM_GETTEXT is marshalled by Windows to the handler's native edit control, so this reads the rendered file, not our request.
-		ok, _, err := user32.NewProc("SendMessageTimeoutW").Call(focus(), 0x0d, uintptr(len(buf)),
-			uintptr(unsafe.Pointer(&buf[0])), 2, 2000, uintptr(unsafe.Pointer(&count)))
+		ok, err := lastError(ffi.SendMessageTimeoutW(focus(), 0x0d, uintptr(len(buf)), &buf[0], 2, 2000, &count))
 		if ok == 0 {
 			t.Fatalf("read the native preview text: %v", err)
 		}
@@ -179,7 +174,7 @@ func TestNativePreviewSelectionAndClose(t *testing.T) {
 	}
 	send := func(key uintptr) {
 		t.Helper()
-		if ok, _, err := postMessageW.Call(focus(), wmKeyDown, key, 1); ok == 0 {
+		if ok, err := lastError(ffi.PostMessageW(focus(), wmKeyDown, key, 1)); ok == 0 {
 			t.Fatalf("send the native preview key: %v", err)
 		}
 	}

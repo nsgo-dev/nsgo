@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/picked"
 	"github.com/nsgo-dev/nsgo/internal/platform/raster"
 	"github.com/nsgo-dev/nsgo/internal/platform/raster/gofallback"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 type imageDecodeHost struct{}
@@ -53,14 +54,7 @@ func (imageDecodeHost) ReadRaster(ctx context.Context, r raster.Request) (driver
 			wicDecodeMetadataCacheOnDemand = 0
 		)
 		pathUTF16 := wide(r.Path)
-		hr := factory.call(
-			wicFactoryCreateDecoderFromFilename,
-			uintptr(unsafe.Pointer(pathUTF16)),
-			0,
-			genericRead,
-			wicDecodeMetadataCacheOnDemand,
-			uintptr(unsafe.Pointer(&decoder)),
-		)
+		hr := ffi.WICFactoryCreateDecoderFromFilename(factory.ptr(), pathUTF16, 0, genericRead, wicDecodeMetadataCacheOnDemand, unsafe.Pointer(&decoder))
 		runtime.KeepAlive(pathUTF16)
 		if failed(hr) || decoder == nil {
 			return d, hresultError("wic: CreateDecoderFromFilename", hr)
@@ -108,7 +102,7 @@ func (imageDecodeHost) ReadRaster(ctx context.Context, r raster.Request) (driver
 	}
 
 	var source *comObject
-	if hr, _, _ := wicConvertBitmapSource.Call(uintptr(unsafe.Pointer(&guidWICPixelFormat32bppPBGRA)), frame.ptr(), uintptr(unsafe.Pointer(&source))); failed(hr) || source == nil {
+	if hr := ffi.WICConvertBitmapSource(unsafe.Pointer(&guidWICPixelFormat32bppPBGRA), frame.ptr(), unsafe.Pointer(&source)); failed(hr) || source == nil {
 		return driver.DecodedImage{}, hresultError("windows: convert image pixels", hr)
 	}
 	defer source.release()
@@ -116,12 +110,12 @@ func (imageDecodeHost) ReadRaster(ctx context.Context, r raster.Request) (driver
 	outW, outH := (imageDecodeRequest{limit: r.MaxEdge, still: true}).size(int(w), int(h))
 	if outW != int(w) || outH != int(h) {
 		var scaler *comObject
-		if hr := factory.call(wicCreateScaler, uintptr(unsafe.Pointer(&scaler))); failed(hr) || scaler == nil {
+		if hr := ffi.WICCreateScaler(factory.ptr(), unsafe.Pointer(&scaler)); failed(hr) || scaler == nil {
 			return driver.DecodedImage{}, hresultError("windows: create image scaler", hr)
 		}
 		defer scaler.release()
 		const interpolationFant = 3
-		if hr := scaler.call(wicScalerInitialize, source.ptr(), uintptr(outW), uintptr(outH), interpolationFant); failed(hr) {
+		if hr := ffi.WICScalerInitialize(scaler.ptr(), source.ptr(), uintptr(outW), uintptr(outH), interpolationFant); failed(hr) {
 			return driver.DecodedImage{}, hresultError("windows: scale image", hr)
 		}
 		source = scaler
@@ -133,7 +127,7 @@ func (imageDecodeHost) ReadRaster(ctx context.Context, r raster.Request) (driver
 		return driver.DecodedImage{}, driver.ErrImageTooLarge
 	}
 	pix := make([]byte, outW*outH*4)
-	if hr := source.call(wicSourceCopyPixels, 0, uintptr(outW)*4, uintptr(len(pix)), uintptr(unsafe.Pointer(&pix[0]))); failed(hr) {
+	if hr := ffi.WICSourceCopyPixels(source.ptr(), 0, uintptr(outW)*4, uintptr(len(pix)), unsafe.Pointer(&pix[0])); failed(hr) {
 		return driver.DecodedImage{}, hresultError("windows: decode image pixels", hr)
 	}
 	runtime.KeepAlive(pix)

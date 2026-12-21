@@ -13,14 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
-)
-
-var (
-	enumClipboardFormats   = user32.NewProc("EnumClipboardFormats")
-	getClipboardFormatName = user32.NewProc("GetClipboardFormatNameW")
-	getClipboardSequence   = user32.NewProc("GetClipboardSequenceNumber")
-	globalFlags            = kernel32.NewProc("GlobalFlags")
-	setLastError           = kernel32.NewProc("SetLastError")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Clipboard formats with byte payloads or native handles. Only the byte
@@ -61,7 +54,7 @@ func clipboardFormatName(format uintptr) string {
 		return ""
 	}
 	var name [256]uint16
-	n, _, _ := getClipboardFormatName.Call(format, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+	n := ffi.GetClipboardFormatNameW(format, &name[0], uintptr(len(name)))
 	return syscall.UTF16ToString(name[:n])
 }
 
@@ -79,7 +72,7 @@ func clipboardFormatID(name string) (uintptr, error) {
 	if err != nil {
 		return 0, err
 	}
-	id, _, err := registerClipboardFormatW.Call(uintptr(unsafe.Pointer(native)))
+	id, err := lastError(ffi.RegisterClipboardFormatW(native))
 	if id == 0 {
 		return 0, fmt.Errorf("register clipboard format %q: %w", name, err)
 	}
@@ -124,19 +117,19 @@ func (w *window) clearClipboard(text string) {
 	if text == "" || clipboardWrite.text != text || clipboardWrite.count != clipboardChangeCount() {
 		return
 	}
-	if ok, _, _ := openClipboard.Call(w.hwnd); ok == 0 {
+	if ok, _ := ffi.OpenClipboard(w.hwnd); ok == 0 {
 		return
 	}
-	defer closeClipboard.Call()
+	defer ffi.CloseClipboard()
 	// Re-check under the clipboard lock so a copy from another app between the check above and OpenClipboard stays.
 	if clipboardWrite.count == clipboardChangeCount() {
-		emptyClipboard.Call()
+		ffi.EmptyClipboard()
 	}
 	clipboardWrite.text = ""
 }
 
 func clipboardChangeCount() int64 {
-	count, _, _ := getClipboardSequence.Call()
+	count := ffi.GetClipboardSequenceNumber()
 	if count == 0 {
 		return -1
 	}
@@ -144,15 +137,15 @@ func clipboardChangeCount() int64 {
 }
 
 func (w *window) readClipboardItems() ([]driver.ClipboardItem, error) {
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if ok, err := lastError(ffi.OpenClipboard(w.hwnd)); ok == 0 {
 		return nil, fmt.Errorf("open clipboard: %w", err)
 	}
-	defer closeClipboard.Call()
+	defer ffi.CloseClipboard()
 
 	var formats []uintptr
 	for format := uintptr(0); ; {
-		setLastError.Call(0)
-		next, _, err := enumClipboardFormats.Call(format)
+		ffi.SetLastError(0)
+		next, err := lastError(ffi.EnumClipboardFormats(format))
 		if next == 0 {
 			if err != syscall.Errno(0) {
 				return nil, fmt.Errorf("enumerate clipboard formats: %w", err)
@@ -170,16 +163,16 @@ func (w *window) readClipboardItems() ([]driver.ClipboardItem, error) {
 		if name == "" {
 			continue
 		}
-		h, _, _ := getClipboardData.Call(format)
+		h := ffi.GetClipboardData(format)
 		if h == 0 {
 			reps = append(reps, driver.ClipboardRepresentation{Type: name})
 			continue // retain presence-only and delayed-rendered format markers
 		}
 		const gmemInvalidHandle = 0x8000
-		if flags, _, _ := globalFlags.Call(h); flags == gmemInvalidHandle {
+		if flags := ffi.GlobalFlags(h); flags == gmemInvalidHandle {
 			continue // a registered format can be a native handle
 		}
-		n, _, _ := globalSize.Call(h)
+		n := ffi.GlobalSize(h)
 		if n > remaining {
 			return nil, driver.ErrClipboardQuota
 		}
@@ -197,14 +190,14 @@ func (w *window) readClipboardItems() ([]driver.ClipboardItem, error) {
 }
 
 func (w *window) clipboardFormats() ([]string, error) {
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if ok, err := lastError(ffi.OpenClipboard(w.hwnd)); ok == 0 {
 		return nil, fmt.Errorf("open clipboard: %w", err)
 	}
-	defer closeClipboard.Call()
+	defer ffi.CloseClipboard()
 	var formats []string
 	for format := uintptr(0); ; {
-		setLastError.Call(0)
-		next, _, err := enumClipboardFormats.Call(format)
+		ffi.SetLastError(0)
+		next, err := lastError(ffi.EnumClipboardFormats(format))
 		if next == 0 {
 			if err != syscall.Errno(0) {
 				return nil, fmt.Errorf("enumerate clipboard formats: %w", err)
@@ -227,7 +220,7 @@ func (w *window) writeClipboardItems(items []driver.ClipboardItem) error {
 	defer func() {
 		for _, e := range entries {
 			if e.handle != 0 {
-				globalFree.Call(e.handle)
+				ffi.GlobalFree(e.handle)
 			}
 		}
 	}()
@@ -247,31 +240,31 @@ func (w *window) writeClipboardItems(items []driver.ClipboardItem) error {
 		// GlobalAlloc(0) returns a discarded handle that
 		// SetClipboardData rejects. Presence-only formats use a zero byte.
 		size := max(1, len(rep.Data))
-		h, _, err := globalAlloc.Call(gmemMoveable|gmemZeroInit, uintptr(size))
+		h, err := lastError(ffi.GlobalAlloc(gmemMoveable|gmemZeroInit, uintptr(size)))
 		if h == 0 {
 			return fmt.Errorf("allocate clipboard format %q: %w", rep.Type, err)
 		}
 		entries = append(entries, entry{format, h})
 		if len(rep.Data) > 0 {
-			p, _, err := globalLock.Call(h)
+			p, err := lastError(ffi.GlobalLock(h))
 			if p == 0 {
 				return fmt.Errorf("lock clipboard format %q: %w", rep.Type, err)
 			}
-			rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&rep.Data[0])), uintptr(len(rep.Data)))
-			globalUnlock.Call(h)
+			ffi.RtlMoveMemory(cptr(p), unsafe.Pointer(&rep.Data[0]), uintptr(len(rep.Data)))
+			ffi.GlobalUnlock(h)
 		}
 	}
 
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if ok, err := lastError(ffi.OpenClipboard(w.hwnd)); ok == 0 {
 		return fmt.Errorf("open clipboard: %w", err)
 	}
-	defer closeClipboard.Call()
-	if ok, _, err := emptyClipboard.Call(); ok == 0 {
+	defer ffi.CloseClipboard()
+	if ok, err := lastError(ffi.EmptyClipboard()); ok == 0 {
 		return fmt.Errorf("empty clipboard: %w", err)
 	}
 	for i := range entries {
 		e := &entries[i]
-		if ok, _, err := setClipboardData.Call(e.format, e.handle); ok == 0 {
+		if ok, err := lastError(ffi.SetClipboardData(e.format, e.handle)); ok == 0 {
 			return fmt.Errorf("write clipboard format %q: %w", clipboardFormatName(e.format), err)
 		}
 		e.handle = 0 // Windows owns the buffer from here.

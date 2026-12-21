@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestCanvasArgumentsQueueWhatTheyChange draws a tree with a canvas whose
@@ -165,7 +166,7 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	}
 	makeTarget := func() *comObject {
 		var bmp *comObject
-		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 			t.Fatal("no premultiplied target bitmap")
 		}
 		return bmp
@@ -230,15 +231,15 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 	}
 	render := func(target *comObject, areas []rect, check func(*painter)) []byte {
 		t.Helper()
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTSetDpi(g.dc.ptr(), 96*scale, 96*scale)
+		ffi.RTBeginDraw(g.dc.ptr())
 		p := newPainter(w, g)
 		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
 		clear := colorF{}
 		if areas == nil {
 			p.setTransform(identity)
-			g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 			if check != nil {
 				check(p)
 			}
@@ -252,10 +253,10 @@ func TestTransparentPartialFramesPixelsAndFilters(t *testing.T) {
 			})
 		}
 		p.release()
-		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
 		}
-		g.dc.call(dcSetTarget, 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
 		pix := bitmapPixels(g.dc, target, pw, ph, scale)
 		if len(pix) != int(pw*ph*4) {
 			t.Fatalf("bitmapPixels returned %d bytes, want %d", len(pix), pw*ph*4)
@@ -372,7 +373,7 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 	}
 	makeTarget := func() *comObject {
 		var bmp *comObject
-		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 			t.Fatal("no premultiplied target bitmap")
 		}
 		return bmp
@@ -481,15 +482,15 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 
 			render := func(target *comObject, areas []rect, check func(*painter)) []byte {
 				t.Helper()
-				g.dc.call(dcSetTarget, target.ptr())
-				g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-				g.dc.call(rtBeginDraw)
+				ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+				ffi.RTSetDpi(g.dc.ptr(), 96*scale, 96*scale)
+				ffi.RTBeginDraw(g.dc.ptr())
 				p := newPainter(w, g)
 				p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
 				clear := colorF{}
 				if areas == nil {
 					p.setTransform(identity)
-					g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+					ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 					if check != nil {
 						check(p)
 					}
@@ -503,10 +504,10 @@ func TestPartialRedrawOverGlassMatchesWholeFrame(t *testing.T) {
 					})
 				}
 				p.release()
-				if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+				if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 					t.Fatal(hresultError("EndDraw", hr))
 				}
-				g.dc.call(dcSetTarget, 0)
+				ffi.DCSetTarget(g.dc.ptr(), 0)
 				pix := bitmapPixels(g.dc, target, pw, ph, scale)
 				if len(pix) != int(pw*ph*4) {
 					t.Fatalf("bitmapPixels returned %d bytes, want %d", len(pix), pw*ph*4)
@@ -619,7 +620,7 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 	}
 	makeTarget := func() *comObject {
 		var bmp *comObject
-		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 			t.Fatal("no target bitmap")
 		}
 		return bmp
@@ -712,15 +713,15 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 
 	render := func(target *comObject, areas []rect) []byte {
 		t.Helper()
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTSetDpi(g.dc.ptr(), 96*scale, 96*scale)
+		ffi.RTBeginDraw(g.dc.ptr())
 		p := newPainter(w, g)
 		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, false
 		clear := colorF{1, 1, 1, 1}
 		if areas == nil {
 			p.setTransform(identity)
-			g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 			p.draw(root, identity, 0, 0)
 		} else {
 			p.drawAreas(areas, clear, func() {
@@ -728,10 +729,10 @@ func TestMultiRectPartialRedrawContinuousClipUnmountsCleanly(t *testing.T) {
 			})
 		}
 		p.release()
-		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
 		}
-		g.dc.call(dcSetTarget, 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
 		return bitmapPixels(g.dc, target, pw, ph, scale)
 	}
 	compare := func(label string, got, want []byte) {

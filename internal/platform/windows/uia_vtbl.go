@@ -3,9 +3,9 @@
 package windows
 
 import (
-	"math"
-	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // The vtables of the elements' interfaces, IUnknown's three methods
@@ -16,74 +16,90 @@ var uiaSimpleVtbl, uiaFragmentVtbl, uiaRootVtbl, uiaInvokeVtbl, uiaToggleVtbl, u
 	uiaExpandVtbl, uiaSelectionVtbl, uiaSelectionProviderVtbl, uiaValueVtbl [16]uintptr
 
 func init() {
-	uiaQI := syscall.NewCallback(uiaQueryInterface)
-	uiaAR := syscall.NewCallback(uiaAddRef)
-	uiaRel := syscall.NewCallback(uiaRelease)
+	uiaQI := ffi.UIAQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+		return uiaQueryInterface((*uiaIface)(a0), (*guid)(a1), a2)
+	})
+	uiaAR := ffi.UIAAddRef(func(a0 unsafe.Pointer) uintptr { return uiaAddRef((*uiaIface)(a0)) })
+	uiaRel := ffi.UIARelease(func(a0 unsafe.Pointer) uintptr { return uiaRelease((*uiaIface)(a0)) })
 
 	uiaSimpleVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaProviderOptions),
-		syscall.NewCallback(uiaGetPatternProvider),
-		syscall.NewCallback(uiaGetPropertyValue),
-		syscall.NewCallback(uiaHostProvider),
+		ffi.UIAProviderOptions(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaProviderOptions((*uiaIface)(a0), a1) }),
+		ffi.UIAGetPatternProvider(func(a0 unsafe.Pointer, a1 uintptr, a2 *unsafe.Pointer) uintptr {
+			return uiaGetPatternProvider((*uiaIface)(a0), a1, a2)
+		}),
+		ffi.UIAGetPropertyValue(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return uiaGetPropertyValue((*uiaIface)(a0), a1, (*variant)(a2))
+		}),
+		ffi.UIAHostProvider(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaHostProvider((*uiaIface)(a0), a1) }),
 	}
 	uiaFragmentVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaNavigate),
-		syscall.NewCallback(uiaRuntimeID),
-		syscall.NewCallback(uiaBoundingRectangle),
-		syscall.NewCallback(uiaEmbeddedRoots),
-		syscall.NewCallback(uiaSetFocus),
-		syscall.NewCallback(uiaFragmentRoot),
+		ffi.UIANavigate(func(a0 unsafe.Pointer, a1 uintptr, a2 *unsafe.Pointer) uintptr {
+			return uiaNavigate((*uiaIface)(a0), a1, a2)
+		}),
+		ffi.UIARuntimeID(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaRuntimeID((*uiaIface)(a0), a1) }),
+		ffi.UIABoundingRectangle(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return uiaBoundingRectangle((*uiaIface)(a0), (*uiaRect)(a1))
+		}),
+		ffi.UIAEmbeddedRoots(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaEmbeddedRoots((*uiaIface)(a0), a1) }),
+		ffi.UIASetFocus(func(a0 unsafe.Pointer) uintptr { return uiaSetFocus((*uiaIface)(a0)) }),
+		ffi.UIAFragmentRoot(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr { return uiaFragmentRoot((*uiaIface)(a0), a1) }),
 	}
 	uiaRootVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		fromPointSlot(),
-		syscall.NewCallback(uiaGetFocus),
+		ffi.UIAElementProviderFromPoint(func(i unsafe.Pointer, x, y float64, out *unsafe.Pointer) uintptr {
+			return uiaElementFromPoint((*uiaIface)(i), x, y, out)
+		}),
+		ffi.UIAGetFocus(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr { return uiaGetFocus((*uiaIface)(a0), a1) }),
 	}
 	uiaInvokeVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaInvoke),
+		ffi.UIAInvoke(func(a0 unsafe.Pointer) uintptr { return uiaInvoke((*uiaIface)(a0)) }),
 	}
 	uiaToggleVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaInvoke),
-		syscall.NewCallback(uiaToggleState),
+		ffi.UIAInvoke(func(a0 unsafe.Pointer) uintptr { return uiaInvoke((*uiaIface)(a0)) }),
+		ffi.UIAToggleState(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaToggleState((*uiaIface)(a0), a1) }),
 	}
 	uiaRangeVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		setRangeSlot(),
-		syscall.NewCallback(uiaRangeValue),
-		syscall.NewCallback(uiaReadOnly),
-		syscall.NewCallback(uiaRangeMax),
-		syscall.NewCallback(uiaRangeMin),
-		syscall.NewCallback(uiaRangeStep),
-		syscall.NewCallback(uiaRangeStep),
+		ffi.UIASetRangeValue(func(i unsafe.Pointer, value float64) uintptr { return (*uiaIface)(i).el.setRange(value) }),
+		ffi.UIARangeValue(func(a0 unsafe.Pointer, a1 *float64) uintptr { return uiaRangeValue((*uiaIface)(a0), a1) }),
+		ffi.UIAReadOnly(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaReadOnly((*uiaIface)(a0), a1) }),
+		ffi.UIARangeMax(func(a0 unsafe.Pointer, a1 *float64) uintptr { return uiaRangeMax((*uiaIface)(a0), a1) }),
+		ffi.UIARangeMin(func(a0 unsafe.Pointer, a1 *float64) uintptr { return uiaRangeMin((*uiaIface)(a0), a1) }),
+		ffi.UIARangeStep(func(a0 unsafe.Pointer, a1 *float64) uintptr { return uiaRangeStep((*uiaIface)(a0), a1) }),
+		ffi.UIARangeStep(func(a0 unsafe.Pointer, a1 *float64) uintptr { return uiaRangeStep((*uiaIface)(a0), a1) }),
 	}
 	uiaExpandVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaExpand),
-		syscall.NewCallback(uiaCollapse),
-		syscall.NewCallback(uiaExpandState),
+		ffi.UIAExpand(func(a0 unsafe.Pointer) uintptr { return uiaExpand((*uiaIface)(a0)) }),
+		ffi.UIACollapse(func(a0 unsafe.Pointer) uintptr { return uiaCollapse((*uiaIface)(a0)) }),
+		ffi.UIAExpandState(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaExpandState((*uiaIface)(a0), a1) }),
 	}
 	uiaSelectionVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaSelect),
-		syscall.NewCallback(uiaSelect),
-		syscall.NewCallback(uiaNotImplemented),
-		syscall.NewCallback(uiaIsSelected),
-		syscall.NewCallback(uiaSelectionContainer),
+		ffi.UIASelect(func(a0 unsafe.Pointer) uintptr { return uiaSelect((*uiaIface)(a0)) }),
+		ffi.UIASelect(func(a0 unsafe.Pointer) uintptr { return uiaSelect((*uiaIface)(a0)) }),
+		ffi.UIANotImplemented(func(a0 unsafe.Pointer) uintptr { return uiaNotImplemented((*uiaIface)(a0)) }),
+		ffi.UIAIsSelected(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaIsSelected((*uiaIface)(a0), a1) }),
+		ffi.UIASelectionContainer(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr { return uiaSelectionContainer((*uiaIface)(a0), a1) }),
 	}
 	uiaSelectionProviderVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaGetSelection),
-		syscall.NewCallback(uiaCanSelectMultiple),
-		syscall.NewCallback(uiaSelectionRequired),
+		ffi.UIAGetSelection(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaGetSelection((*uiaIface)(a0), a1) }),
+		ffi.UIACanSelectMultiple(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaCanSelectMultiple((*uiaIface)(a0), a1) }),
+		ffi.UIASelectionRequired(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaSelectionRequired((*uiaIface)(a0), a1) }),
 	}
 	uiaValueVtbl = [16]uintptr{uiaQI, uiaAR, uiaRel,
-		syscall.NewCallback(uiaSetFieldValue),
-		syscall.NewCallback(uiaFieldValue),
-		syscall.NewCallback(uiaReadOnly),
+		ffi.UIASetFieldValue(func(a0 unsafe.Pointer, a1 *uint16) uintptr { return uiaSetFieldValue((*uiaIface)(a0), a1) }),
+		ffi.UIAFieldValue(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaFieldValue((*uiaIface)(a0), a1) }),
+		ffi.UIAReadOnly(func(a0 unsafe.Pointer, a1 *int32) uintptr { return uiaReadOnly((*uiaIface)(a0), a1) }),
 	}
 }
 
-// uiaFromPointWords is ElementProviderFromPoint with its doubles' bits.
-func uiaFromPointWords(i *uiaIface, x, y uintptr, out *unsafe.Pointer) uintptr {
-	return uiaElementFromPoint(i, math.Float64frombits(uint64(x)), math.Float64frombits(uint64(y)), out)
+// variantArg is a whole VARIANT, 24 bytes on amd64 and arm64: variant and
+// the rest of its union, which the callee may copy.
+type variantArg struct {
+	v variant
+	_ uint64
 }
 
-// uiaSetRangeWords is RangeValue's SetValue with its double's bits.
-func uiaSetRangeWords(i *uiaIface, value uintptr) uintptr {
-	return i.el.setRange(math.Float64frombits(uint64(value)))
+// raisePropertyChanged calls UiaRaiseAutomationPropertyChangedEvent with
+// copies of was and now, which it takes by value.
+func raisePropertyChanged(provider uintptr, property int32, was, now *variant) {
+	a, b := variantArg{v: *was}, variantArg{v: *now}
+	ffi.UiaRaiseAutomationPropertyChangedEvent(provider, property, unsafe.Pointer(&a), unsafe.Pointer(&b))
 }

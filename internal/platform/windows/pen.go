@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A pen's state for the mouse messages Windows makes from it: WM_POINTER
@@ -14,8 +15,6 @@ import (
 // the samples merged into a move (its history), and the mouse messages
 // that follow, which carry the pen's signature, take them, as the views
 // hear a pen as the mouse.
-
-var getPointerPenInfoHistory = user32.NewProc("GetPointerPenInfoHistory")
 
 // POINTER_PEN_INFO's flags and mask.
 const (
@@ -38,19 +37,19 @@ type penState struct {
 func (w *window) penPointer(message uint32, wParam uintptr) {
 	id := uint32(wParam & 0xffff)
 	var kind uint32
-	if r, _, _ := getPointerType.Call(uintptr(id), uintptr(unsafe.Pointer(&kind))); r == 0 || kind != ptPen {
+	if r := ffi.GetPointerType(uintptr(id), &kind); r == 0 || kind != ptPen {
 		return
 	}
 	var latest pointerPenInfo
 	count := uint32(1)
-	if r, _, _ := getPointerPenInfoHistory.Call(uintptr(id), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&latest))); r == 0 {
+	if r := ffi.GetPointerPenInfoHistory(uintptr(id), &count, unsafe.Pointer(&latest)); r == 0 {
 		return
 	}
 	history := []pointerPenInfo{latest}
 	if n := latest.historyCount; n > 1 && message == wmPointerUpdate {
 		history = make([]pointerPenInfo, n)
 		count = n
-		if r, _, _ := getPointerPenInfoHistory.Call(uintptr(id), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&history[0]))); r == 0 {
+		if r := ffi.GetPointerPenInfoHistory(uintptr(id), &count, unsafe.Pointer(&history[0])); r == 0 {
 			history = history[:1]
 			history[0] = latest
 		} else {
@@ -65,7 +64,7 @@ func (w *window) penPointer(message uint32, wParam uintptr) {
 	for i := len(history) - 1; i >= 1; i-- {
 		info := history[i]
 		at := info.pixelLocation
-		screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+		ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 		w.pen.samples = append(w.pen.samples, penStateOf(info).Sample(w.point(at.X, at.Y), time.Duration(info.time)*time.Millisecond))
 	}
 	if len(w.pen.samples) > 256 {

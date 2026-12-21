@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestWindowsLastWindowAsksBeforeQuitting(t *testing.T) {
@@ -41,7 +42,7 @@ func TestWindowsLastWindowAsksBeforeQuitting(t *testing.T) {
 	}
 	for i := int32(1); i <= 3; i++ {
 		// Alt+F4 and the caption's close button send this system command.
-		sendMessage.Call(hwnd, wmSysCommand, scClose, 0)
+		ffi.SendMessageW(hwnd, wmSysCommand, scClose, 0)
 		syncEngine()
 		if got := closing.Load(); got != i {
 			t.Fatalf("close %d ran OnClosing %d times", i, got)
@@ -77,20 +78,20 @@ func TestWindowsSessionEndForcesQuit(t *testing.T) {
 		cx.OnQuit(func(context.Context) { cleaned.Store(forced.Load()) })
 	})
 	root, done := runQuitTestApp(t, "nsgo-end-session", app)
-	postMessageW.Call(root, wmClose, 0, 0)
+	ffi.PostMessageW(root, wmClose, 0, 0)
 	select {
 	case <-userRequest:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the user quit did not reach the app")
 	}
-	if result, _, _ := sendMessage.Call(root, wmQueryEndSession, 0, 0); result != 1 {
+	if result := ffi.SendMessageW(root, wmQueryEndSession, 0, 0); result != 1 {
 		t.Fatalf("WM_QUERYENDSESSION returned %d", result)
 	}
-	sendMessage.Call(root, wmEndSession, 0, 0)
+	ffi.SendMessageW(root, wmEndSession, 0, 0)
 	if forced.Load() || cleaned.Load() {
 		t.Fatal("a canceled session end quit the app")
 	}
-	sendMessage.Call(root, wmEndSession, 1, 0)
+	ffi.SendMessageW(root, wmEndSession, 1, 0)
 	if !cleaned.Load() {
 		t.Fatal("WM_ENDSESSION returned before forced quit cleanup")
 	}

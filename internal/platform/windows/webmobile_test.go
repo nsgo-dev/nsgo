@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // mobilePage reports what it sees of the device, and then the touches a drag made or the mouse's release after one that made none.
@@ -34,8 +35,6 @@ window.nsgo.postMessage('ready:' + JSON.stringify({ ua: navigator.userAgent, poi
   coarse: matchMedia('(pointer: coarse)').matches, noHover: matchMedia('(hover: none)').matches, touch: 'ontouchstart' in window,
   mobile: !!(navigator.userAgentData && navigator.userAgentData.mobile), platform: navigator.userAgentData ? navigator.userAgentData.platform : '' }));
 </script></body></html>`
-
-var setCursorPos = user32.NewProc("SetCursorPos")
 
 type mobileDevice struct {
 	UA       string `json:"ua"`
@@ -132,7 +131,7 @@ func TestWebMobilePresentsAPhone(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -161,13 +160,13 @@ func TestWebMobilePresentsAPhone(t *testing.T) {
 				y := 150 - driver.Points(11*min(i, 10))
 				at[i] = uintptr(uint32(uint16(w.px(y)))<<16 | uint32(uint16(w.px(x))))
 				screen[i] = point{w.px(x), w.px(y)}
-				clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&screen[i])))
+				ffi.ClientToScreen(hwnd, unsafe.Pointer(&screen[i]))
 			}
 		})
-		setForegroundWindow.Call(hwnd)
+		ffi.SetForegroundWindow(hwnd)
 		send := func(i int, message, wParam uintptr) {
-			setCursorPos.Call(uintptr(screen[i].X), uintptr(screen[i].Y))
-			postMessageW.Call(hwnd, message, wParam, at[i])
+			ffi.SetCursorPos(uintptr(screen[i].X), uintptr(screen[i].Y))
+			ffi.PostMessageW(hwnd, message, wParam, at[i])
 		}
 		send(0, wmMouseMove, 0)
 		send(0, wmLButtonDown, mkLButton)

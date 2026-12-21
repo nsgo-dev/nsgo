@@ -11,18 +11,15 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
-	mfCreateByteStream     = mfplat.NewProc("MFCreateMFByteStreamOnStream")
-	mfCreateMediaType      = mfplat.NewProc("MFCreateMediaType")
-	mfCreateSourceReader   = syscall.NewLazyDLL("mfreadwrite.dll").NewProc("MFCreateSourceReaderFromByteStream")
 	iidMFAttributes        = parseGUID("2cd2d921-c447-44a7-a13c-4adabfc247e3")
 	mfByteStreamOriginName = parseGUID("fc358288-3cb6-460c-a424-b6681260375a")
 	mfMajorType            = parseGUID("48eba18e-f8c9-4687-bf11-0a74c9f96a8f")
@@ -39,18 +36,6 @@ const (
 	mfReaderError         = 0x1
 	mfReaderEnd           = 0x2
 	mfReaderFormatChanged = 0x20
-
-	// Vtable indexes from mfreadwrite.h and mfobjects.h.
-	mfReaderSelectStream = 4
-	mfReaderCurrentType  = 6
-	mfReaderSetType      = 7
-	mfReaderReadSample   = 9
-	mfGetUINT32          = 7
-	mfSetGUID            = 24
-	mfSetString          = 25
-	mfSampleBuffer       = 41
-	mfBufferLock         = 3
-	mfBufferUnlock       = 4
 )
 
 // Decode jobs share one MTA thread, started at the first sound load. The
@@ -68,7 +53,7 @@ func soundDecoder() chan func(error) {
 				runtime.LockOSThread()
 				const coinitMultithreaded = 0
 				var err error
-				if hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded); failed(hr) {
+				if hr := ffi.CoInitializeEx(0, coinitMultithreaded); failed(hr) {
 					err = hresultError("cannot initialize the audio decoder", hr)
 				} else {
 					err = mfStarted()
@@ -182,8 +167,8 @@ func decodeWindowsSound(data []byte, name string, limit time.Duration, maxDecode
 		return pcm, event, err
 	}
 	defer reader.release()
-	reader.call(mfReaderSelectStream, mfAllStreams, 0)
-	if hr := reader.call(mfReaderSelectStream, mfFirstAudioStream, 1); failed(hr) {
+	ffi.MFReaderSelectStream(reader.ptr(), mfAllStreams, 0)
+	if hr := ffi.MFReaderSelectStream(reader.ptr(), mfFirstAudioStream, 1); failed(hr) {
 		return pcm, event, hresultError("the sound has no audio", hr)
 	}
 	if err := setSoundFormat(reader); err != nil {
@@ -195,7 +180,7 @@ func decodeWindowsSound(data []byte, name string, limit time.Duration, maxDecode
 	for {
 		var flags uint32
 		var sample *comObject
-		hr := reader.call(mfReaderReadSample, mfFirstAudioStream, 0, 0, uintptr(unsafe.Pointer(&flags)), 0, uintptr(unsafe.Pointer(&sample)))
+		hr := ffi.MFReaderReadSample(reader.ptr(), mfFirstAudioStream, 0, 0, &flags, nil, unsafe.Pointer(&sample))
 		if failed(hr) {
 			sample.release()
 			return decodedSound{}, event, hresultError("the sound cannot be decoded", hr)
@@ -255,7 +240,7 @@ func soundReader(data []byte, name string) (*comObject, error) {
 	}
 	defer bytes.release()
 	var reader *comObject
-	if hr, _, _ := mfCreateSourceReader.Call(bytes.ptr(), 0, uintptr(unsafe.Pointer(&reader))); failed(hr) || reader == nil {
+	if hr := ffi.MFCreateSourceReaderFromByteStream(bytes.ptr(), 0, unsafe.Pointer(&reader)); failed(hr) || reader == nil {
 		return nil, hresultError("the sound cannot be decoded", hr)
 	}
 	return reader, nil
@@ -268,18 +253,18 @@ func mediaByteStream(data []byte, name string) (*comObject, error) {
 	if uint64(len(data)) > math.MaxUint32 {
 		return nil, errors.New("the audio source is too large for a memory stream")
 	}
-	ptr, _, _ := shCreateMemStream.Call(uintptr(unsafe.Pointer(unsafe.SliceData(data))), uintptr(len(data)))
+	ptr := ffi.SHCreateMemStream(unsafe.Pointer(unsafe.SliceData(data)), uintptr(len(data)))
 	stream := *(**comObject)(unsafe.Pointer(&ptr))
 	if stream == nil {
 		return nil, errors.New("cannot allocate the sound's input stream")
 	}
 	defer stream.release()
 	var bytes *comObject
-	if hr, _, _ := mfCreateByteStream.Call(stream.ptr(), uintptr(unsafe.Pointer(&bytes))); failed(hr) || bytes == nil {
+	if hr := ffi.MFCreateMFByteStreamOnStream(stream.ptr(), unsafe.Pointer(&bytes)); failed(hr) || bytes == nil {
 		return nil, hresultError("cannot open the sound's input stream", hr)
 	}
 	if attrs := bytes.query(&iidMFAttributes); attrs != nil {
-		attrs.call(mfSetString, uintptr(unsafe.Pointer(&mfByteStreamOriginName)), uintptr(unsafe.Pointer(wide(name))))
+		ffi.MFSetString(attrs.ptr(), unsafe.Pointer(&mfByteStreamOriginName), wide(name))
 		attrs.release()
 	}
 	return bytes, nil
@@ -287,17 +272,17 @@ func mediaByteStream(data []byte, name string) (*comObject, error) {
 
 func setSoundFormat(reader *comObject) error {
 	var wanted *comObject
-	if hr, _, _ := mfCreateMediaType.Call(uintptr(unsafe.Pointer(&wanted))); failed(hr) || wanted == nil {
+	if hr := ffi.MFCreateMediaType(unsafe.Pointer(&wanted)); failed(hr) || wanted == nil {
 		return hresultError("cannot create the decoded audio format", hr)
 	}
 	defer wanted.release()
-	if hr := wanted.call(mfSetGUID, uintptr(unsafe.Pointer(&mfMajorType)), uintptr(unsafe.Pointer(&mfAudioType))); failed(hr) {
+	if hr := ffi.MFSetGUID(wanted.ptr(), unsafe.Pointer(&mfMajorType), unsafe.Pointer(&mfAudioType)); failed(hr) {
 		return hresultError("cannot select audio decoding", hr)
 	}
-	if hr := wanted.call(mfSetGUID, uintptr(unsafe.Pointer(&mfSubtype)), uintptr(unsafe.Pointer(&mfFloatFormat))); failed(hr) {
+	if hr := ffi.MFSetGUID(wanted.ptr(), unsafe.Pointer(&mfSubtype), unsafe.Pointer(&mfFloatFormat)); failed(hr) {
 		return hresultError("cannot select floating-point audio", hr)
 	}
-	if hr := reader.call(mfReaderSetType, mfFirstAudioStream, 0, wanted.ptr()); failed(hr) {
+	if hr := ffi.MFReaderSetType(reader.ptr(), mfFirstAudioStream, 0, wanted.ptr()); failed(hr) {
 		return hresultError("the sound cannot be decoded to PCM", hr)
 	}
 	return nil
@@ -305,13 +290,13 @@ func setSoundFormat(reader *comObject) error {
 
 func getSoundFormat(reader *comObject) (soundFormat, error) {
 	var actual *comObject
-	if hr := reader.call(mfReaderCurrentType, mfFirstAudioStream, uintptr(unsafe.Pointer(&actual))); failed(hr) || actual == nil {
+	if hr := ffi.MFReaderCurrentType(reader.ptr(), mfFirstAudioStream, unsafe.Pointer(&actual)); failed(hr) || actual == nil {
 		return soundFormat{}, hresultError("cannot read the decoded sound's format", hr)
 	}
 	defer actual.release()
 	var format soundFormat
-	actual.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfAudioChannels)), uintptr(unsafe.Pointer(&format.channels)))
-	actual.call(mfGetUINT32, uintptr(unsafe.Pointer(&mfAudioRate)), uintptr(unsafe.Pointer(&format.rate)))
+	ffi.MFGetUINT32(actual.ptr(), unsafe.Pointer(&mfAudioChannels), &format.channels)
+	ffi.MFGetUINT32(actual.ptr(), unsafe.Pointer(&mfAudioRate), &format.rate)
 	if format.channels == 0 || format.channels > 64 || format.rate < 1000 || format.rate > 200000 {
 		return soundFormat{}, errors.New("the sound's channel count or sample rate is unsupported")
 	}
@@ -321,16 +306,16 @@ func getSoundFormat(reader *comObject) (soundFormat, error) {
 // appendSample appends the frames of sample that fit in capBytes, the duration limit's PCM. It reports cut when frames are left over, and large, appending none, when they would take s past maxDecoded bytes.
 func (s *decodedSound) appendSample(sample *comObject, stride, capBytes int, maxDecoded int64) (cut, large bool, err error) {
 	var buffer *comObject
-	if hr := sample.call(mfSampleBuffer, uintptr(unsafe.Pointer(&buffer))); failed(hr) || buffer == nil {
+	if hr := ffi.MFSampleBuffer(sample.ptr(), unsafe.Pointer(&buffer)); failed(hr) || buffer == nil {
 		return false, false, hresultError("cannot read decoded audio", hr)
 	}
 	defer buffer.release()
 	var data *byte
 	var size uint32
-	if hr := buffer.call(mfBufferLock, uintptr(unsafe.Pointer(&data)), 0, uintptr(unsafe.Pointer(&size))); failed(hr) {
+	if hr := ffi.MFBufferLock(buffer.ptr(), unsafe.Pointer(&data), 0, &size); failed(hr) {
 		return false, false, hresultError("cannot lock decoded audio", hr)
 	}
-	defer buffer.call(mfBufferUnlock)
+	defer ffi.MFBufferUnlock(buffer.ptr())
 	frameBytes := int(s.format.channels) * 4
 	frames := int(size) / stride
 	count := min(frames, (capBytes-len(s.data))/frameBytes)

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 	"unsafe"
-)
 
-var coGetApartmentType = ole32.NewProc("CoGetApartmentType")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
+)
 
 // TestMediaEngineCallsLeaveTheWindowThread checks that a media engine's calls run in the multithreaded apartment, on a thread other than the caller's single-threaded one: on the window's thread, the network source's connectivity query pumps the window's messages and deadlocks the app (#4862).
 func TestMediaEngineCallsLeaveTheWindowThread(t *testing.T) {
@@ -22,25 +22,25 @@ func TestMediaEngineCallsLeaveTheWindowThread(t *testing.T) {
 		t.Skip(err)
 	}
 	var attributes *comObject
-	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 1); failed(hr) {
+	if hr := ffi.MFCreateAttributes(unsafe.Pointer(&attributes), 1); failed(hr) {
 		t.Fatal(hresultError("attributes", hr))
 	}
 	defer attributes.release()
 	notify := newNotify(&iidMediaEngineNotify, func(_, _, _ uintptr) {})
 	defer notify.release()
-	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr())
+	ffi.AttributesSetUnknown(attributes.ptr(), unsafe.Pointer(&mfMediaEngineCallback), notify.ptr())
 	media, err := newMediaEngineOn(mfMediaAudioOnly, attributes, mediaCallWait)
 	if err != nil {
 		t.Skip(err)
 	}
 	defer media.close()
-	caller, _, _ := getCurrentThreadID.Call()
+	caller := ffi.GetCurrentThreadId()
 	var thread uintptr
 	var apartment, qualifier uint32
 	var hr uintptr
 	if !media.do(func(*comObject) {
-		thread, _, _ = getCurrentThreadID.Call()
-		hr, _, _ = coGetApartmentType.Call(uintptr(unsafe.Pointer(&apartment)), uintptr(unsafe.Pointer(&qualifier)))
+		thread = ffi.GetCurrentThreadId()
+		hr = ffi.CoGetApartmentType(&apartment, &qualifier)
 	}) {
 		t.Fatal("the engine's thread did not answer")
 	}
@@ -74,10 +74,10 @@ func TestStuckMediaEngineFreesTheCaller(t *testing.T) {
 	if e.do(func(*comObject) { ran = true }) || ran {
 		t.Fatal("a stuck engine took another call")
 	}
-	if r := e.call(meIsPaused); r != mediaEngineHung {
+	if r := e.call(ffi.MeIsPaused); r != mediaEngineHung {
 		t.Fatalf("a stuck engine's call returned 0x%X", r)
 	}
-	if e.isTrue(meIsEnded) {
+	if e.isTrue(ffi.MeIsEnded) {
 		t.Fatal("a stuck engine reported ended")
 	}
 	if stuck != 1 {

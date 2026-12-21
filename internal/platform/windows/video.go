@@ -19,7 +19,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -28,17 +27,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoplay"
-)
-
-var (
-	mfplat                    = syscall.NewLazyDLL("mfplat.dll")
-	mfStartup                 = mfplat.NewProc("MFStartup")
-	mfCreateDXGIDeviceManager = mfplat.NewProc("MFCreateDXGIDeviceManager")
-	mfCreateAttributes        = mfplat.NewProc("MFCreateAttributes")
-	coCreateInstance          = ole32.NewProc("CoCreateInstance")
-	oleaut32                  = syscall.NewLazyDLL("oleaut32.dll")
-	sysAllocString            = oleaut32.NewProc("SysAllocString")
-	sysFreeString             = oleaut32.NewProc("SysFreeString")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -48,41 +37,6 @@ var (
 	mfMediaEngineDXGIManager     = parseGUID("065702da-1094-486d-8617-ee7cc4ee4648")
 	mfMediaEngineCallback        = parseGUID("c60381b8-83a4-41f8-a3d0-de05076849a9")
 	mfMediaEngineOutputFormat    = parseGUID("5066893c-8cf9-42bc-8b8a-472212e52726")
-)
-
-// Vtable indexes, from mfmediaengine.h, mfobjects.h and d3d11.h.
-const (
-	// IMFMediaEngine
-	meSetSource              = 6
-	meGetCurrentTime         = 16
-	meSetCurrentTime         = 17
-	meGetDuration            = 19
-	meIsPaused               = 20
-	meSetDefaultPlaybackRate = 22
-	meSetPlaybackRate        = 24
-	meIsEnded                = 27
-	meSetLoop                = 31
-	mePlay                   = 32
-	mePause                  = 33
-	meSetMuted               = 35
-	meSetVolume              = 37
-	meGetNativeVideoSize     = 40
-	meShutdown               = 42
-	meTransferVideoFrame     = 43
-	meOnVideoStreamTick      = 44
-
-	// IMFMediaEngineClassFactory
-	factoryCreateInstance = 3
-
-	// IMFDXGIDeviceManager
-	managerResetDevice = 7
-
-	// IMFAttributes
-	attributesSetUINT32  = 21
-	attributesSetUnknown = 27
-
-	// ID3D11Device
-	d3dCreateTexture2D = 5
 )
 
 // MF_MEDIA_ENGINE_EVENT
@@ -212,20 +166,20 @@ func (vd *video) configure(c *driver.VideoConfig) {
 	}
 	if e := vd.engine; e != nil {
 		if apply && vd.playing && vd.playback.Completed {
-			e.callDouble(meSetCurrentTime, 0)
+			e.callDouble(ffi.MeSetCurrentTime, 0)
 			vd.playback.Completed = false
 		}
-		e.call(meSetMuted, boolArg(vd.muted))
-		e.callDouble(meSetVolume, float64(min(max(c.Volume, 0), 1)))
-		e.call(meSetLoop, boolArg(c.Repeat))
-		e.callDouble(meSetDefaultPlaybackRate, float64(c.Rate))
-		e.callDouble(meSetPlaybackRate, float64(c.Rate))
+		e.callWord(ffi.MeSetMuted, boolArg(vd.muted))
+		e.callDouble(ffi.MeSetVolume, float64(min(max(c.Volume, 0), 1)))
+		e.callWord(ffi.MeSetLoop, boolArg(c.Repeat))
+		e.callDouble(ffi.MeSetDefaultPlaybackRate, float64(c.Rate))
+		e.callDouble(ffi.MeSetPlaybackRate, float64(c.Rate))
 		if apply {
 			vd.playback.Applied(vd.playing)
 			if vd.playing {
-				e.call(mePlay)
+				e.call(ffi.MePlay)
 			} else {
-				e.call(mePause)
+				e.call(ffi.MePause)
 			}
 		}
 		vd.setBuffering(vd.playing && !vd.loaded && !vd.failed)
@@ -273,9 +227,9 @@ func (vd *video) open() {
 	}
 	hr := mediaEngineHung
 	engine.do(func(o *comObject) {
-		bstr, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(location))))
-		hr = o.call(meSetSource, bstr)
-		sysFreeString.Call(bstr)
+		bstr := ffi.SysAllocString(wide(location))
+		hr = ffi.MeSetSource(o.ptr(), bstr)
+		ffi.SysFreeString(cptr(bstr))
 	})
 	if failed(hr) {
 		vd.failed = true
@@ -340,7 +294,7 @@ func (vd *video) close() {
 	if vd.w.barVideo == vd {
 		vd.w.barVideo = nil
 		if vd.w.hwnd != 0 {
-			releaseCapture.Call()
+			ffi.ReleaseCapture()
 		}
 	}
 	if vd.fullscreen() {
@@ -359,14 +313,14 @@ func (vd *video) seekTo(t float64, controls bool) {
 	if vd.engine == nil {
 		return
 	}
-	vd.engine.callDouble(meSetCurrentTime, t)
-	if vd.playback.Completed && t < finite(vd.engine.getDouble(meGetDuration)) {
+	vd.engine.callDouble(ffi.MeSetCurrentTime, t)
+	if vd.playback.Completed && t < finite(vd.engine.getDouble(ffi.MeGetDuration)) {
 		vd.playback.Completed, vd.playing = false, !vd.config.Paused
 		if vd.playing {
 			if !controls {
 				vd.playback.Applied(true)
 			}
-			vd.engine.call(mePlay)
+			vd.engine.call(ffi.MePlay)
 		}
 	}
 	vd.wantFrame = time.Now().Add(videoFrameWait)
@@ -393,10 +347,10 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		}
 		vd.loaded = true
 		vd.natural[0], vd.natural[1] = e.nativeSize()
-		duration := finite(e.getDouble(meGetDuration))
+		duration := finite(e.getDouble(ffi.MeGetDuration))
 		// Playing asked for before the source was ready.
-		if vd.playing && e.isTrue(meIsPaused) {
-			e.call(mePlay)
+		if vd.playing && e.isTrue(ffi.MeIsPaused) {
+			e.call(ffi.MePlay)
 		}
 		vd.setBuffering(false)
 		vd.report(driver.Event{Kind: driver.EventLoad, Duration: seconds(duration), RateChangeable: true,
@@ -440,7 +394,7 @@ func (vd *video) notified(serial uint64, event uint32, param1 uintptr, param2 ui
 		vd.redraw()
 	case mediaEnded:
 		if !vd.config.Repeat {
-			vd.playback.Ended(false, seconds(finite(e.getDouble(meGetCurrentTime))))
+			vd.playback.Ended(false, seconds(finite(e.getDouble(ffi.MeGetCurrentTime))))
 			vd.playing = false
 			vd.report(driver.Event{Kind: driver.EventEnd})
 		}
@@ -460,9 +414,9 @@ func (vd *video) playbackChanged() {
 	if vd.engine == nil || vd.failed {
 		return
 	}
-	if vd.engine.isTrue(meIsEnded) {
+	if vd.engine.isTrue(ffi.MeIsEnded) {
 		vd.controlPause = false
-		vd.playback.Ended(vd.config.Repeat, seconds(finite(vd.engine.getDouble(meGetCurrentTime))))
+		vd.playback.Ended(vd.config.Repeat, seconds(finite(vd.engine.getDouble(ffi.MeGetCurrentTime))))
 		vd.playing = false
 		return
 	}
@@ -558,7 +512,7 @@ func (vd *video) transfer() bool {
 	vd.engine.do(func(o *comObject) {
 		r := rect{0, 0, int32(w), int32(h)}
 		black := uint32(0xff000000) // MFARGB: blue, green, red, alpha
-		hr = o.call(meTransferVideoFrame, texture.ptr(), 0, uintptr(unsafe.Pointer(&r)), uintptr(unsafe.Pointer(&black)))
+		hr = ffi.MeTransferVideoFrame(o.ptr(), texture.ptr(), 0, unsafe.Pointer(&r), &black)
 		texture.release()
 	})
 	if failed(hr) {
@@ -589,8 +543,8 @@ func (vd *video) sample() {
 	var paused, ended uintptr
 	var t, d float64
 	if !vd.engine.do(func(o *comObject) {
-		paused, ended = o.call(meIsPaused), o.call(meIsEnded)
-		t, d = o.getDouble(meGetCurrentTime), o.getDouble(meGetDuration)
+		paused, ended = ffi.MeIsPaused(o.ptr()), ffi.MeIsEnded(o.ptr())
+		t, d = ffi.MeGetCurrentTime(o.ptr()), ffi.MeGetDuration(o.ptr())
 	}) {
 		vd.shown = videoShown{}
 		return
@@ -609,13 +563,13 @@ func (vd *video) times() (t, d float64) {
 	if vd.engine == nil {
 		return 0, 0
 	}
-	return finite(vd.engine.getDouble(meGetCurrentTime)), finite(vd.engine.getDouble(meGetDuration))
+	return finite(vd.engine.getDouble(ffi.MeGetCurrentTime)), finite(vd.engine.getDouble(ffi.MeGetDuration))
 }
 
 // playingNow reports whether the engine plays now.
 func (vd *video) playingNow() bool {
 	e := vd.engine
-	return e != nil && !e.stuck && !e.isTrue(meIsPaused) && !e.isTrue(meIsEnded)
+	return e != nil && !e.stuck && !e.isTrue(ffi.MeIsPaused) && !e.isTrue(ffi.MeIsEnded)
 }
 
 // barAt reports whether x, y in the view's points of a width by height
@@ -636,7 +590,7 @@ func (vd *video) press(x, y, width, height float32) {
 	case videoplay.ZoneVolume:
 		if e := vd.engine; e != nil {
 			vd.muted = !vd.muted
-			e.call(meSetMuted, boolArg(vd.muted))
+			e.callWord(ffi.MeSetMuted, boolArg(vd.muted))
 		}
 	case videoplay.ZoneFullscreen:
 		vd.setFullscreen(!vd.fullscreen())
@@ -669,13 +623,13 @@ func (vd *video) togglePlay() {
 	if e := vd.engine; e != nil {
 		if vd.playingNow() {
 			vd.controlPause = true
-			e.call(mePause)
+			e.call(ffi.MePause)
 		} else {
 			vd.controlPause = false
-			if e.isTrue(meIsEnded) {
+			if e.isTrue(ffi.MeIsEnded) {
 				vd.seekTo(0, true)
 			}
-			e.call(mePlay)
+			e.call(ffi.MePlay)
 		}
 	}
 }
@@ -756,7 +710,7 @@ func (p *painter) drawVideoPicture(vd *video, mode driver.ResizeMode, width, hei
 	if f := vd.frame; f != nil && f.filled && f.generation == gfxGeneration {
 		x, y, fw, fh := videoFit(mode, float32(f.width), float32(f.height), width, height)
 		d := rectF{x, y, x + fw, y + fh}
-		p.dc.callF(rtDrawBitmap, 0b100, f.bitmap.ptr(), uintptr(unsafe.Pointer(&d)), f32(1), d2dInterpolationLinear, 0)
+		ffi.RTDrawBitmap(p.dc.ptr(), f.bitmap.ptr(), unsafe.Pointer(&d), 1, d2dInterpolationLinear, nil)
 	}
 }
 
@@ -780,7 +734,7 @@ func (p *painter) drawVideoBar(vd *video, w, h float32) {
 	// play triangle inside.
 	pcx, pr := float32(videoplay.BarPad+videoplay.PlaySize/2), float32(videoplay.PlaySize/2)
 	disc := ellipse{pointF{pcx, rowMid}, pr, pr}
-	p.dc.call(rtFillEllipse, uintptr(unsafe.Pointer(&disc)), p.solid(driver.Color(0xffffff40)).ptr())
+	ffi.RTFillEllipse(p.dc.ptr(), unsafe.Pointer(&disc), p.solid(driver.Color(0xffffff40)).ptr())
 	if vd.shown.playing {
 		for _, dx := range []float32{-4.5, 1} {
 			p.fillRounded(rectF{pcx + dx, rowMid - 7, pcx + dx + 3.5, rowMid + 7}, 1, white)
@@ -797,8 +751,7 @@ func (p *painter) drawVideoBar(vd *video, w, h float32) {
 			text := utf16.Encode([]rune(clock(t) + " / " + clock(d)))
 			r := rectF{videoplay.BarPad + videoplay.PlaySize + videoplay.RowGap, rowTop,
 				videoplay.BarPad + videoplay.PlaySize + videoplay.RowGap + videoplay.TimeWidth, rowBottom}
-			p.dc.call(rtDrawText, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)), format.ptr(),
-				uintptr(unsafe.Pointer(&r)), p.solid(white).ptr(), 0, 0)
+			ffi.RTDrawText(p.dc.ptr(), &text[0], uintptr(len(text)), format.ptr(), unsafe.Pointer(&r), p.solid(white).ptr(), 0, 0)
 		}
 	}
 
@@ -817,7 +770,7 @@ func (p *painter) drawVideoBar(vd *video, w, h float32) {
 		r = 5
 	}
 	k := ellipse{pointF{knob, trackY}, r, r}
-	p.dc.call(rtFillEllipse, uintptr(unsafe.Pointer(&k)), p.solid(white).ptr())
+	ffi.RTFillEllipse(p.dc.ptr(), unsafe.Pointer(&k), p.solid(white).ptr())
 
 	// Volume to the left of the fullscreen button: the horn, then a
 	// slash when muted or a wave bar when not.
@@ -899,8 +852,8 @@ func videoTimeFormat() *comObject {
 		if f == nil {
 			return nil
 		}
-		f.call(formatSetTextAlignment, dwAlignLeading)
-		f.call(formatSetParagraphAlignment, dwParagraphCenter)
+		ffi.FormatSetTextAlignment(f.ptr(), dwAlignLeading)
+		ffi.FormatSetParagraphAlignment(f.ptr(), dwParagraphCenter)
 		timeFormat = f
 	}
 	return timeFormat
@@ -964,10 +917,10 @@ var (
 func mfStarted() error {
 	mfStartedOnce.Do(func() {
 		mfStartedVal = func() error {
-			if err := mfStartup.Find(); err != nil {
+			if err := ffi.ProcMFStartup.Find(); err != nil {
 				return err
 			}
-			if hr, _, _ := mfStartup.Call(mfVersion, mfStartupFull); failed(hr) {
+			if hr := ffi.MFStartup(mfVersion, mfStartupFull); failed(hr) {
 				return hresultError("Media Foundation could not start", hr)
 			}
 			return nil
@@ -988,14 +941,13 @@ var (
 // device.
 func deviceManager(g *gfx) (*comObject, error) {
 	if mfManager == nil {
-		if hr, _, _ := mfCreateDXGIDeviceManager.Call(uintptr(unsafe.Pointer(&mfManagerToken)),
-			uintptr(unsafe.Pointer(&mfManager))); failed(hr) || mfManager == nil {
+		if hr := ffi.MFCreateDXGIDeviceManager(&mfManagerToken, unsafe.Pointer(&mfManager)); failed(hr) || mfManager == nil {
 			mfManager = nil
 			return nil, hresultError("no DXGI device manager", hr)
 		}
 	}
 	if mfManagerGeneration != gfxGeneration {
-		if hr := mfManager.call(managerResetDevice, g.d3d.ptr(), uintptr(mfManagerToken)); failed(hr) {
+		if hr := ffi.ManagerResetDevice(mfManager.ptr(), g.d3d.ptr(), uintptr(mfManagerToken)); failed(hr) {
 			return nil, hresultError("the device manager took no device", hr)
 		}
 		mfManagerGeneration = gfxGeneration
@@ -1027,25 +979,24 @@ func newMediaEngine(w *window, id driver.NodeID, serial uint64) (*mediaEngine, e
 	})
 	defer notify.release()
 	var attributes *comObject
-	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 3); failed(hr) || attributes == nil {
+	if hr := ffi.MFCreateAttributes(unsafe.Pointer(&attributes), 3); failed(hr) || attributes == nil {
 		return nil, hresultError("no media attributes", hr)
 	}
 	defer attributes.release()
-	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineDXGIManager)), manager.ptr())
-	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr())
-	attributes.call(attributesSetUINT32, uintptr(unsafe.Pointer(&mfMediaEngineOutputFormat)), dxgiFormatBGRA)
+	ffi.AttributesSetUnknown(attributes.ptr(), unsafe.Pointer(&mfMediaEngineDXGIManager), manager.ptr())
+	ffi.AttributesSetUnknown(attributes.ptr(), unsafe.Pointer(&mfMediaEngineCallback), notify.ptr())
+	ffi.AttributesSetUINT32(attributes.ptr(), unsafe.Pointer(&mfMediaEngineOutputFormat), dxgiFormatBGRA)
 	return newMediaEngineOn(0, attributes, mediaCallWait)
 }
 
 func createMediaEngine(flags uintptr, attributes *comObject) (*comObject, error) {
 	var factory *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidMediaEngineClassFactory)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidMediaEngineClassFactory)), uintptr(unsafe.Pointer(&factory))); failed(hr) || factory == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidMediaEngineClassFactory), 0, clsctxInprocServer, unsafe.Pointer(&iidMediaEngineClassFactory), unsafe.Pointer(&factory)); failed(hr) || factory == nil {
 		return nil, hresultError("no media engine factory", hr)
 	}
 	defer factory.release()
 	var engine *comObject
-	if hr := factory.call(factoryCreateInstance, flags, attributes.ptr(), uintptr(unsafe.Pointer(&engine))); failed(hr) || engine == nil {
+	if hr := ffi.FactoryCreateInstance(factory.ptr(), flags, attributes.ptr(), unsafe.Pointer(&engine)); failed(hr) || engine == nil {
 		return nil, hresultError("no media engine", hr)
 	}
 	return engine, nil
@@ -1057,7 +1008,7 @@ func makeVideoFrame(g *gfx, width, height uint32) (*videoFrame, error) {
 	desc := texture2DDesc{width: width, height: height, mipLevels: 1, arraySize: 1, format: dxgiFormatBGRA,
 		sampleCount: 1, bindFlags: d3dBindTarget | d3dBindShader}
 	f := &videoFrame{width: width, height: height, generation: gfxGeneration}
-	if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&f.texture))); failed(hr) {
+	if hr := ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&f.texture)); failed(hr) {
 		return nil, hresultError("no frame texture", hr)
 	}
 	surface := f.texture.query(&iidDXGISurface)
@@ -1067,8 +1018,7 @@ func makeVideoFrame(g *gfx, width, height uint32) (*videoFrame, error) {
 	}
 	defer surface.release()
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaIgnore, dpiX: 96, dpiY: 96}
-	if hr := g.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&f.bitmap))); failed(hr) {
+	if hr := ffi.DCCreateBitmapFromDxgiSurface(g.dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&f.bitmap)); failed(hr) {
 		f.bitmap = nil
 		f.release()
 		return nil, hresultError("no frame bitmap", hr)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize checks that a hidden
@@ -41,7 +42,7 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		return
 	}
 	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	}()
 	for deadline := time.Now().Add(3 * time.Second); ; {
@@ -70,8 +71,8 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		var scale float64
 		var hasMica bool
 		onMain(t, hwnd, func(w *window) {
-			getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&mcr)))
-			clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&morg)))
+			ffi.GetClientRect(w.hwnd, unsafe.Pointer(&mcr))
+			ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&morg))
 			scale = w.scale
 			hasMica = w.material != driver.WindowMaterialNone
 		})
@@ -86,19 +87,18 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		if rw <= 0 || rh <= 0 {
 			return
 		}
-		screenDC, _, _ := captureGetDC.Call(0)
+		screenDC := ffi.GetDC(0)
 		if screenDC == 0 {
 			return
 		}
-		defer captureReleaseDC.Call(0, screenDC)
-		memDC, _, _ := captureCreateDC.Call(screenDC)
-		defer captureDeleteDC.Call(memDC)
-		bmp, _, _ := captureCreateBitmap.Call(screenDC, uintptr(rw), uintptr(rh))
-		defer captureDeleteObject.Call(bmp)
-		old, _, _ := captureSelect.Call(memDC, bmp)
-		bitBlt := gdi32.NewProc("BitBlt")
-		bitBlt.Call(memDC, 0, 0, uintptr(rw), uintptr(rh), screenDC, uintptr(x0), uintptr(y0), 0x00CC0020|0x40000000)
-		captureSelect.Call(memDC, old)
+		defer ffi.ReleaseDC(0, screenDC)
+		memDC := ffi.CreateCompatibleDC(screenDC)
+		defer ffi.DeleteDC(memDC)
+		bmp := ffi.CreateCompatibleBitmap(screenDC, uintptr(rw), uintptr(rh))
+		defer ffi.DeleteObject(bmp)
+		old := ffi.SelectObject(memDC, bmp)
+		ffi.BitBlt(memDC, 0, 0, uintptr(rw), uintptr(rh), screenDC, uintptr(x0), uintptr(y0), 0x00CC0020|0x40000000)
+		ffi.SelectObject(memDC, old)
 		type bmiHeader struct {
 			Size, Width, Height    int32
 			Planes, BitCount       uint16
@@ -108,7 +108,7 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		}
 		hdr := bmiHeader{Size: 40, Width: rw, Height: -rh, Planes: 1, BitCount: 32}
 		pix := make([]byte, int(rw)*int(rh)*4)
-		captureDIBits.Call(memDC, bmp, 0, uintptr(rh), uintptr(unsafe.Pointer(&pix[0])), uintptr(unsafe.Pointer(&hdr)), 0)
+		ffi.GetDIBits(memDC, bmp, 0, uintptr(rh), unsafe.Pointer(&pix[0]), unsafe.Pointer(&hdr), 0)
 		// Ignore disconnected sessions where BitBlt returns all black.
 		var maxLuma, minLuma int = 0, 255
 		for i := 0; i < len(pix); i += 4 {
@@ -131,7 +131,7 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 	ncEnabled := func() bool {
 		enabled := int32(0)
 		onMain(t, hwnd, func(w *window) {
-			dwmGetWindowAttribute.Call(w.hwnd, dwmwaNCRenderingEnabled, uintptr(unsafe.Pointer(&enabled)), 4)
+			ffi.DwmGetWindowAttribute(w.hwnd, dwmwaNCRenderingEnabled, unsafe.Pointer(&enabled), 4)
 		})
 		return enabled != 0
 	}
@@ -144,13 +144,13 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		if w.shadowless() {
 			t.Error("framed Mica window with a hidden title bar should not be shadowless")
 		}
-		style, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlStyle)
+		style := ffi.GetWindowLongPtrW(w.hwnd, gwlStyle)
 		if style&(wsCaption|wsThickFrame) != wsCaption|wsThickFrame {
 			t.Errorf("framed Mica window lost caption/frame style: %#x", style)
 		}
 		var outer, client rect
-		getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&outer)))
-		getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+		ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&outer))
+		ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 		if outer.Right-outer.Left-client.Right <= 0 || outer.Bottom-outer.Top-client.Bottom <= 0 {
 			t.Errorf("framed Mica window lost its non-client frame borders: outer=%+v client=%+v", outer, client)
 		}
@@ -161,14 +161,14 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 			{"WM_NCUAHDRAWCAPTION", wmNCUAHDrawCaption},
 			{"WM_NCUAHDRAWFRAME", wmNCUAHDrawFrame},
 		} {
-			if r, _, _ := sendMessage.Call(w.hwnd, uintptr(msg.id), 1, 0); r != 0 {
+			if r := ffi.SendMessageW(w.hwnd, uintptr(msg.id), 1, 0); r != 0 {
 				t.Errorf("%s returned %d, want 0 while title bar is hidden", msg.name, r)
 			}
 		}
-		setForegroundWindow.Call(w.hwnd)
-		setWindowTextW.Call(w.hwnd, uintptr(unsafe.Pointer(wide(title+"-normal"))))
-		sendMessage.Call(w.hwnd, wmNCActivate, 0, 0)
-		sendMessage.Call(w.hwnd, wmNCActivate, 1, 0)
+		ffi.SetForegroundWindow(w.hwnd)
+		ffi.SetWindowTextW(w.hwnd, wide(title+"-normal"))
+		ffi.SendMessageW(w.hwnd, wmNCActivate, 0, 0)
+		ffi.SendMessageW(w.hwnd, wmNCActivate, 1, 0)
 		w.frame()
 	})
 	time.Sleep(150 * time.Millisecond)
@@ -189,9 +189,9 @@ func TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	onMain(t, hwnd, func(w *window) {
-		setWindowTextW.Call(w.hwnd, uintptr(unsafe.Pointer(wide(title+"-updated"))))
-		sendMessage.Call(w.hwnd, wmNCActivate, 0, 0)
-		sendMessage.Call(w.hwnd, wmNCActivate, 1, 0)
+		ffi.SetWindowTextW(w.hwnd, wide(title+"-updated"))
+		ffi.SendMessageW(w.hwnd, wmNCActivate, 0, 0)
+		ffi.SendMessageW(w.hwnd, wmNCActivate, 1, 0)
 		w.frame()
 	})
 	// Maximizing animates, the desktop showing in the strip until it ends.
@@ -230,7 +230,7 @@ func TestHiddenTitleBarAnimatesMaximizeAndRestore(t *testing.T) {
 	}
 	const spiGetAnimation = 0x0048
 	animation := struct{ Size, MinAnimate int32 }{Size: 8}
-	systemParametersInfoW.Call(spiGetAnimation, 8, uintptr(unsafe.Pointer(&animation)), 0)
+	ffi.SystemParametersInfoW(spiGetAnimation, 8, unsafe.Pointer(&animation), 0)
 	if animation.MinAnimate == 0 {
 		t.Skip("the system does not animate maximizing windows")
 	}
@@ -250,22 +250,21 @@ func TestHiddenTitleBarAnimatesMaximizeAndRestore(t *testing.T) {
 		return
 	}
 	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	}()
 
 	// extent returns the first and last red pixels of the screen row y, -1 for none.
-	width, _, _ := getSystemMetrics.Call(0) // SM_CXSCREEN
-	screenDC, _, _ := captureGetDC.Call(0)
+	width := ffi.GetSystemMetrics(0) // SM_CXSCREEN
+	screenDC := ffi.GetDC(0)
 	if screenDC == 0 {
 		t.Skip("no screen to capture")
 	}
-	defer captureReleaseDC.Call(0, screenDC)
-	memDC, _, _ := captureCreateDC.Call(screenDC)
-	defer captureDeleteDC.Call(memDC)
-	bmp, _, _ := captureCreateBitmap.Call(screenDC, width, 1)
-	defer captureDeleteObject.Call(bmp)
-	bitBlt := gdi32.NewProc("BitBlt")
+	defer ffi.ReleaseDC(0, screenDC)
+	memDC := ffi.CreateCompatibleDC(screenDC)
+	defer ffi.DeleteDC(memDC)
+	bmp := ffi.CreateCompatibleBitmap(screenDC, width, 1)
+	defer ffi.DeleteObject(bmp)
 	type bmiHeader struct {
 		Size, Width, Height    int32
 		Planes, BitCount       uint16
@@ -275,11 +274,11 @@ func TestHiddenTitleBarAnimatesMaximizeAndRestore(t *testing.T) {
 	}
 	pix := make([]byte, int(width)*4)
 	extent := func(y int32) [2]int {
-		old, _, _ := captureSelect.Call(memDC, bmp)
-		bitBlt.Call(memDC, 0, 0, width, 1, screenDC, 0, uintptr(y), 0x00CC0020|0x40000000)
-		captureSelect.Call(memDC, old)
+		old := ffi.SelectObject(memDC, bmp)
+		ffi.BitBlt(memDC, 0, 0, width, 1, screenDC, 0, uintptr(y), 0x00CC0020|0x40000000)
+		ffi.SelectObject(memDC, old)
 		hdr := bmiHeader{Size: 40, Width: int32(width), Height: -1, Planes: 1, BitCount: 32}
-		captureDIBits.Call(memDC, bmp, 0, 1, uintptr(unsafe.Pointer(&pix[0])), uintptr(unsafe.Pointer(&hdr)), 0)
+		ffi.GetDIBits(memDC, bmp, 0, 1, unsafe.Pointer(&pix[0]), unsafe.Pointer(&hdr), 0)
 		e := [2]int{-1, -1}
 		for x := range int(width) {
 			if pix[x*4+2] > 200 && pix[x*4+1] < 60 && pix[x*4] < 60 {
@@ -294,12 +293,12 @@ func TestHiddenTitleBarAnimatesMaximizeAndRestore(t *testing.T) {
 
 	// Above the windows earlier tests may have left, so the capture shows it.
 	onMain(t, hwnd, func(w *window) {
-		setWindowPos.Call(w.hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize)
-		setForegroundWindow.Call(w.hwnd)
+		ffi.SetWindowPos(w.hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize)
+		ffi.SetForegroundWindow(w.hwnd)
 	})
 	time.Sleep(500 * time.Millisecond)
 	var frame rect
-	getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&frame)))
+	ffi.GetWindowRect(hwnd, unsafe.Pointer(&frame))
 	y := (frame.Top + frame.Bottom) / 2
 	restored := extent(y)
 	if restored[0] < 0 {
@@ -329,7 +328,7 @@ func TestHiddenTitleBarAnimatesMaximizeAndRestore(t *testing.T) {
 		t.Errorf("%s did not animate: the window went from %v to %v with no place between (%v)", phase, from, to, seen)
 	}
 	toggle := func() { onMain(t, hwnd, func(w *window) { w.toggleMaximize() }) }
-	sysRestore := func() { postMessageW.Call(hwnd, wmSysCommand, scRestore, 0) }
+	sysRestore := func() { ffi.PostMessageW(hwnd, wmSysCommand, scRestore, 0) }
 	for i := range 2 {
 		passes(fmt.Sprintf("maximize %d", i), toggle)
 		passes(fmt.Sprintf("restore %d", i), toggle)
@@ -369,7 +368,7 @@ func TestHiddenTitleBarCaptionHitTestAndClientButtons(t *testing.T) {
 		return
 	}
 	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		<-done
 	}()
 	for deadline := time.Now().Add(3 * time.Second); ; {
@@ -390,8 +389,8 @@ func TestHiddenTitleBarCaptionHitTestAndClientButtons(t *testing.T) {
 	onMain(t, hwnd, func(w *window) {
 		var cr rect
 		var orig point
-		getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&cr)))
-		clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&orig)))
+		ffi.GetClientRect(w.hwnd, unsafe.Pointer(&cr))
+		ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&orig))
 		cy := w.px(24)
 		closeX := cr.Right - w.px(captionMargin+captionButtonSize/2)
 		maxX := cr.Right - w.px(captionMargin+captionButtonSize+captionButtonGap+captionButtonSize/2)

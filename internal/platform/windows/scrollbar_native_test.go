@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestBarPressWithHeldCapture presses a scroll bar while the window holds
@@ -42,8 +43,8 @@ func TestBarPressWithHeldCapture(t *testing.T) {
 		}
 		b, _ := w.surfaceBounds(v)
 		at := driver.Point{X: b.Origin.X + thumb.Origin.X + thumb.Size.Width/2, Y: b.Origin.Y + thumb.Origin.Y + thumb.Size.Height/2}
-		setCapture.Call(w.hwnd)
-		defer releaseCapture.Call()
+		ffi.SetCapture(w.hwnd)
+		defer ffi.ReleaseCapture()
 		if !w.pressBar(at) {
 			t.Fatal("the press missed the thumb")
 		}

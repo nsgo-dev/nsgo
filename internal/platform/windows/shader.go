@@ -6,11 +6,11 @@ import (
 	"image"
 	"math"
 	"slices"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
 )
@@ -23,36 +23,11 @@ import (
 // on a timer of its own.
 
 var (
-	d3dcompiler = syscall.NewLazyDLL("d3dcompiler_47.dll")
-	d3dCompile  = d3dcompiler.NewProc("D3DCompile")
-
 	iidDXGISurfaceForShader = iidDXGISurface
 )
 
 // Vtable indexes of ID3D11Device, ID3D11DeviceContext and ID3DBlob.
 const (
-	d3dCreateBuffer             = 3
-	d3dCreateShaderResourceView = 7
-	d3dCreateRenderTargetView   = 9
-	d3dCreateVertexShader       = 12
-	d3dCreatePixelShader        = 15
-	d3dGetImmediateContext      = 40
-
-	ctxPSSetShaderResources   = 8
-	ctxPSSetShader            = 9
-	ctxVSSetShader            = 11
-	ctxDraw                   = 13
-	ctxPSSetConstantBuffers   = 16
-	ctxIASetInputLayout       = 17
-	ctxIASetPrimitiveTopology = 24
-	ctxOMSetRenderTargets     = 33
-	ctxRSSetViewports         = 44
-	ctxUpdateSubresource      = 48
-	ctxClearRenderTargetView  = 50
-
-	blobGetBufferPointer = 3
-	blobGetBufferSize    = 4
-
 	d3dBindConstantBuffer = 4
 	d3dBindShaderResource = 8
 	d3dBindRenderTarget   = 32
@@ -186,10 +161,8 @@ func (g *gfx) program(prog *driver.ShaderProgram) *d3dProgram {
 	if !ok {
 		return nil
 	}
-	if failed(g.d3d.call(d3dCreateVertexShader, uintptr(unsafe.Pointer(&vs[0])), uintptr(len(vs)), 0,
-		uintptr(unsafe.Pointer(&p.vs)))) ||
-		failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
-			uintptr(unsafe.Pointer(&p.ps)))) {
+	if failed(ffi.D3DCreateVertexShader(g.d3d.ptr(), &vs[0], uintptr(len(vs)), 0, unsafe.Pointer(&p.vs))) ||
+		failed(ffi.D3DCreatePixelShader(g.d3d.ptr(), &ps[0], uintptr(len(ps)), 0, unsafe.Pointer(&p.ps))) {
 		logging.Errorf("nsgo: shader: Direct3D cannot make the shaders")
 		return nil
 	}
@@ -198,7 +171,7 @@ func (g *gfx) program(prog *driver.ShaderProgram) *d3dProgram {
 	p.textures = ir.TextureCount
 	p.size = (max(p.size, 16) + 15) &^ 15
 	desc := struct{ size, usage, bind, cpu, misc, stride uint32 }{size: uint32(p.size), bind: d3dBindConstantBuffer}
-	if failed(g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&p.cb)))) {
+	if failed(ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&p.cb))) {
 		return nil
 	}
 	p.failed = false
@@ -218,8 +191,8 @@ func compileHLSL(src, entry, target string) ([]byte, bool) {
 }
 
 func blobString(b *comObject) string {
-	ptr, _, _ := syscall.SyscallN(b.vtbl[blobGetBufferPointer], b.ptr())
-	n, _, _ := syscall.SyscallN(b.vtbl[blobGetBufferSize], b.ptr())
+	ptr := ffi.BlobGetBufferPointer(b.ptr())
+	n := ffi.BlobGetBufferSize(b.ptr())
 	if ptr == 0 || n == 0 {
 		return ""
 	}
@@ -251,12 +224,12 @@ func (p *painter) drawShader(v *view, width, height float32) {
 	}
 	if sv.dirty {
 		// What Direct2D recorded so far draws before Direct3D's.
-		p.dc.call(rtFlush, 0, 0)
+		ffi.RTFlush(p.dc.ptr(), 0, 0)
 		sv.render(p, prog, width, height, scale)
 		sv.dirty = false
 	}
 	dst := rectF{0, 0, width, height}
-	p.dc.callF(rtDrawBitmap, 0b100, sv.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+	ffi.RTDrawBitmap(p.dc.ptr(), sv.bitmap.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 }
 
 // makeTarget makes the texture the view draws into, pw by ph at scale
@@ -265,10 +238,10 @@ func (sv *shaderView) makeTarget(p *painter, pw, ph uint32, scale float32) bool 
 	g := p.g
 	desc := texture2DDesc{width: pw, height: ph, mipLevels: 1, arraySize: 1, format: dxgiFormatBGRA,
 		sampleCount: 1, bindFlags: d3dBindRenderTarget | d3dBindShaderResource}
-	if failed(g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&sv.target)))) {
+	if failed(ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&sv.target))) {
 		return false
 	}
-	if failed(g.d3d.call(d3dCreateRenderTargetView, sv.target.ptr(), 0, uintptr(unsafe.Pointer(&sv.rtv)))) {
+	if failed(ffi.D3DCreateRenderTargetView(g.d3d.ptr(), sv.target.ptr(), nil, unsafe.Pointer(&sv.rtv))) {
 		sv.release()
 		return false
 	}
@@ -280,8 +253,7 @@ func (sv *shaderView) makeTarget(p *painter, pw, ph uint32, scale float32) bool 
 	defer surface.release()
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale,
 		dpiY: 96 * scale}
-	if failed(p.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&sv.bitmap)))) {
+	if failed(ffi.DCCreateBitmapFromDxgiSurface(p.dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&sv.bitmap))) {
 		sv.release()
 		return false
 	}
@@ -299,7 +271,7 @@ func (sv *shaderView) render(p *painter, prog *d3dProgram, width, height, scale 
 	w.animator.ShaderLanes(sv.id, sv.lanes[bridge:])
 	sv.lanes[0], sv.lanes[1], sv.lanes[2] = float64(width), float64(height), float64(scale)
 	var ctx *comObject
-	g.d3d.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&ctx)))
+	ffi.D3DGetImmediateContext(g.d3d.ptr(), unsafe.Pointer(&ctx))
 	if ctx == nil {
 		return
 	}
@@ -359,27 +331,27 @@ func (sv *shaderView) render(p *painter, prog *d3dProgram, width, height, scale 
 	shaderir.PutLanes(sv.buf, prog.offsets, prog.types, sv.lanes, 4)
 
 	rtv := sv.rtv.ptr()
-	ctx.call(ctxOMSetRenderTargets, 1, uintptr(unsafe.Pointer(&rtv)), 0)
+	ffi.CtxOMSetRenderTargets(ctx.ptr(), 1, &rtv, 0)
 	vp := d3dViewport{w: float32(sv.pw), h: float32(sv.ph), maxDepth: 1}
-	ctx.call(ctxRSSetViewports, 1, uintptr(unsafe.Pointer(&vp)))
+	ffi.CtxRSSetViewports(ctx.ptr(), 1, unsafe.Pointer(&vp))
 	var clear [4]float32
-	ctx.call(ctxClearRenderTargetView, rtv, uintptr(unsafe.Pointer(&clear[0])))
-	ctx.call(ctxIASetInputLayout, 0)
-	ctx.call(ctxIASetPrimitiveTopology, d3dTriangleList)
-	ctx.call(ctxVSSetShader, prog.vs.ptr(), 0, 0)
-	ctx.call(ctxPSSetShader, prog.ps.ptr(), 0, 0)
-	ctx.call(ctxUpdateSubresource, prog.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&sv.buf[0])), 0, 0)
+	ffi.CtxClearRenderTargetView(ctx.ptr(), rtv, &clear[0])
+	ffi.CtxIASetInputLayout(ctx.ptr(), 0)
+	ffi.CtxIASetPrimitiveTopology(ctx.ptr(), d3dTriangleList)
+	ffi.CtxVSSetShader(ctx.ptr(), prog.vs.ptr(), 0, 0)
+	ffi.CtxPSSetShader(ctx.ptr(), prog.ps.ptr(), 0, 0)
+	ffi.CtxUpdateSubresource(ctx.ptr(), prog.cb.ptr(), 0, nil, unsafe.Pointer(&sv.buf[0]), 0, 0)
 	cb := prog.cb.ptr()
-	ctx.call(ctxPSSetConstantBuffers, 0, 1, uintptr(unsafe.Pointer(&cb)))
+	ffi.CtxPSSetConstantBuffers(ctx.ptr(), 0, 1, &cb)
 	if len(srvs) > 0 {
-		ctx.call(ctxPSSetShaderResources, 0, uintptr(len(srvs)), uintptr(unsafe.Pointer(&srvs[0])))
+		ffi.CtxPSSetShaderResources(ctx.ptr(), 0, uintptr(len(srvs)), &srvs[0])
 	}
-	ctx.call(ctxDraw, 3, 0)
+	ffi.CtxDraw(ctx.ptr(), 3, 0)
 	// Unbound, the texture is Direct2D's to read.
-	ctx.call(ctxOMSetRenderTargets, 0, 0, 0)
+	ffi.CtxOMSetRenderTargets(ctx.ptr(), 0, nil, 0)
 	if len(srvs) > 0 {
 		clear := make([]uintptr, len(srvs))
-		ctx.call(ctxPSSetShaderResources, 0, uintptr(len(clear)), uintptr(unsafe.Pointer(&clear[0])))
+		ffi.CtxPSSetShaderResources(ctx.ptr(), 0, uintptr(len(clear)), &clear[0])
 	}
 	sv.images.endPass(w.isCanvasImageKept)
 }
@@ -394,7 +366,7 @@ func (sv *shaderView) pixelImage(g *gfx, ctx *comObject, i int, px *image.RGBA) 
 	}
 	if im != nil {
 		if im.from != px {
-			ctx.call(ctxUpdateSubresource, im.tex.ptr(), 0, 0, uintptr(unsafe.Pointer(&px.Pix[0])), uintptr(w*4), 0)
+			ffi.CtxUpdateSubresource(ctx.ptr(), im.tex.ptr(), 0, nil, unsafe.Pointer(&px.Pix[0]), uintptr(w*4), 0)
 			im.from = px
 		}
 		return &im.d3dImage
@@ -406,11 +378,10 @@ func (sv *shaderView) pixelImage(g *gfx, ctx *comObject, i int, px *image.RGBA) 
 		pitch, size uint32
 	}{uintptr(unsafe.Pointer(&px.Pix[0])), uint32(w * 4), 0}
 	im = &pixelImage{w: float64(w), h: float64(h), generation: gfxGeneration, from: px}
-	if failed(g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&data)),
-		uintptr(unsafe.Pointer(&im.tex)))) {
+	if failed(ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), unsafe.Pointer(&data), unsafe.Pointer(&im.tex))) {
 		return nil
 	}
-	if failed(g.d3d.call(d3dCreateShaderResourceView, im.tex.ptr(), 0, uintptr(unsafe.Pointer(&im.srv)))) {
+	if failed(ffi.D3DCreateShaderResourceView(g.d3d.ptr(), im.tex.ptr(), nil, unsafe.Pointer(&im.srv))) {
 		im.tex.release()
 		return nil
 	}
@@ -453,11 +424,10 @@ func (sv *shaderView) image(w *window, g *gfx, src driver.ImageSource) *d3dImage
 		pitch, size uint32
 	}{uintptr(unsafe.Pointer(&pix[0])), uint32(pic.width * 4), 0}
 	im := &d3dImage{w: float64(pic.width), h: float64(pic.height), generation: gfxGeneration}
-	if failed(g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&data)),
-		uintptr(unsafe.Pointer(&im.tex)))) {
+	if failed(ffi.D3DCreateTexture2D(g.d3d.ptr(), unsafe.Pointer(&desc), unsafe.Pointer(&data), unsafe.Pointer(&im.tex))) {
 		return nil
 	}
-	if failed(g.d3d.call(d3dCreateShaderResourceView, im.tex.ptr(), 0, uintptr(unsafe.Pointer(&im.srv)))) {
+	if failed(ffi.D3DCreateShaderResourceView(g.d3d.ptr(), im.tex.ptr(), nil, unsafe.Pointer(&im.srv))) {
 		im.tex.release()
 		return nil
 	}

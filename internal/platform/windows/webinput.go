@@ -4,10 +4,10 @@ package windows
 
 import (
 	"encoding/json"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // sendInput delivers trusted user input to the WebView2 page: pointer input through ICoreWebView2CompositionController::SendMouseInput, or WebView2's DevTools Input.dispatchMouseEvent when it holds Alt or the Windows key, and keys and text through its Input.dispatchKeyEvent, taking keyboard focus first as a real click does.
@@ -57,7 +57,7 @@ func (wv *webView) zoomFactor() float64 {
 		return 1
 	}
 	var zoom float64
-	if failed(wv.controller.call(controllerGetZoomFactor, uintptr(unsafe.Pointer(&zoom)))) || zoom <= 0 {
+	if failed(ffi.ControllerGetZoomFactor(wv.controller.ptr(), &zoom)) || zoom <= 0 {
 		return 1
 	}
 	return zoom
@@ -67,6 +67,5 @@ func (wv *webView) sendSyntheticMouse(kind, keys, data uintptr, x, y int32) {
 	if wv.comp == nil {
 		return
 	}
-	args := append([]uintptr{kind, keys, data}, pointArgs(x, y)...)
-	wv.comp.call(compSendMouseInput, args...)
+	ffi.CompSendMouseInput(wv.comp.ptr(), kind, keys, data, ffi.Point{X: x, Y: y})
 }

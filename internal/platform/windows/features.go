@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 type shaderOps struct {
@@ -200,7 +201,7 @@ func (*window) EnableVideo() {
 			}
 			if !down && button == 0 {
 				w.barVideo = nil
-				releaseCapture.Call()
+				ffi.ReleaseCapture()
 				vd.released()
 			}
 			return true
@@ -211,7 +212,7 @@ func (*window) EnableVideo() {
 				return false
 			}
 			w.barVideo = vd
-			setCapture.Call(w.hwnd)
+			ffi.SetCapture(w.hwnd)
 			vd.press(lx, ly, bw, bh)
 			return true
 		},
@@ -303,7 +304,7 @@ func (*window) EnableWebView() {
 		},
 		cursor: func(w *window, x, y int32) bool {
 			if wv, _, _ := w.webAt(x, y); wv != nil && wv.cursor != 0 {
-				setCursor.Call(wv.cursor)
+				ffi.SetCursor(wv.cursor)
 				return true
 			}
 			return false
@@ -317,7 +318,7 @@ func (*window) EnableWebView() {
 			wv.mouse(button, down, px, py, tm)
 			if wv.buttons == 0 {
 				w.rawWeb = nil
-				releaseCapture.Call()
+				ffi.ReleaseCapture()
 			}
 			return true
 		},
@@ -328,11 +329,11 @@ func (*window) EnableWebView() {
 			}
 			w.pressOutside(x, y)
 			w.rawWeb = wv
-			setCapture.Call(w.hwnd)
+			ffi.SetCapture(w.hwnd)
 			wv.mouse(button, true, px, py, tm)
 			if wv.buttons == 0 {
 				w.rawWeb = nil
-				releaseCapture.Call()
+				ffi.ReleaseCapture()
 			}
 			return true
 		},

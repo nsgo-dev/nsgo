@@ -21,8 +21,8 @@ func TestHiddenSpanTextRendererSkipsHiddenEffect(t *testing.T) {
 		t.Fatal("shouldSkipGlyphRun matched non-hidden effect")
 	}
 	// Calling DrawGlyphRun with hiddenEffectObj must return S_OK immediately without dereferencing ctx.
-	if hr := textDrawGlyphRunWords(&textRendererObj, nil, 0, 0, 0, 0, 0, (*comObject)(unsafe.Pointer(&hiddenEffectObj))); hr != sOK {
-		t.Fatalf("textDrawGlyphRunWords(hidden) = %#x, want S_OK", hr)
+	if hr := textDrawGlyphRun(&textRendererObj, nil, 0, 0, 0, nil, nil, (*comObject)(unsafe.Pointer(&hiddenEffectObj))); hr != sOK {
+		t.Fatalf("textDrawGlyphRun(hidden) = %#x, want S_OK", hr)
 	}
 	// Verify QueryInterface answers IUnknown, IDWritePixelSnapping and IDWriteTextRenderer.
 	for _, iid := range []*guid{&iidUnknown, &iidDWritePixelSnap, &iidDWriteTextRenderer} {

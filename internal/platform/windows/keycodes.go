@@ -9,13 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	activeKeyboardLayout = user32.NewProc("GetKeyboardLayout")
-	keyCodeVirtualKey    = user32.NewProc("MapVirtualKeyExW")
-	keyCodeUnicode       = user32.NewProc("ToUnicodeEx")
-	getKeyboardState     = user32.NewProc("GetKeyboardState")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // altGraphTypes reports whether virtual key vk, its message's lParam
@@ -29,13 +23,13 @@ func altGraphTypes(vk, lParam uintptr) bool {
 		return false
 	}
 	var state [256]byte
-	if ok, _, _ := getKeyboardState.Call(uintptr(unsafe.Pointer(&state[0]))); ok == 0 {
+	if ok := ffi.GetKeyboardState(unsafe.Pointer(&state[0])); ok == 0 {
 		return false
 	}
-	layout, _, _ := activeKeyboardLayout.Call(0)
+	layout := ffi.GetKeyboardLayout(0)
 	var chars [8]uint16
 	const keepKeyboardState = 4
-	n, _, _ := keyCodeUnicode.Call(vk, (lParam>>16)&0x1ff, uintptr(unsafe.Pointer(&state[0])), uintptr(unsafe.Pointer(&chars[0])), uintptr(len(chars)), keepKeyboardState, layout)
+	n := ffi.ToUnicodeEx(vk, (lParam>>16)&0x1ff, &state[0], &chars[0], uintptr(len(chars)), keepKeyboardState, layout)
 	return int32(n) > 0 && unicode.IsPrint(rune(chars[0]))
 }
 
@@ -43,7 +37,7 @@ func (w *window) keyboardCodeNames() map[string]string {
 	if !w.heldKeys {
 		return nil
 	}
-	layout, _, _ := activeKeyboardLayout.Call(0)
+	layout := ffi.GetKeyboardLayout(0)
 	if w.keyLayout == layout && w.env.KeyCodeNames != nil {
 		return w.env.KeyCodeNames
 	}
@@ -62,14 +56,14 @@ func layoutCodeNames(layout uintptr) map[string]string {
 				continue
 			}
 			const scanToVirtualKey = 3
-			vk, _, _ := keyCodeVirtualKey.Call(uintptr(scan), scanToVirtualKey, layout)
+			vk := ffi.MapVirtualKeyExW(uintptr(scan), scanToVirtualKey, layout)
 			if unsided, ok := unsidedKeys[vk]; ok {
 				vk = unsided
 			}
 			var state [256]byte
 			var chars [8]uint16
 			const keepKeyboardState = 4
-			n, _, _ := keyCodeUnicode.Call(vk, uintptr(scan), uintptr(unsafe.Pointer(&state[0])), uintptr(unsafe.Pointer(&chars[0])), uintptr(len(chars)), keepKeyboardState, layout)
+			n := ffi.ToUnicodeEx(vk, uintptr(scan), &state[0], &chars[0], uintptr(len(chars)), keepKeyboardState, layout)
 			if signed := int32(n); signed > 0 && signed <= int32(len(chars)) && unicode.IsPrint(rune(chars[0])) && chars[0] != ' ' {
 				names[position] = strings.ToLower(syscall.UTF16ToString(chars[:signed]))
 			} else if name, _ := heldName(vk); name != "" {

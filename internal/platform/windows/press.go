@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Presses as they happen: the left button going down on a view that
@@ -52,7 +53,7 @@ func (w *window) pressDown(at driver.Point) {
 		if d := v.viewProps().DelayLongPress; d > 0 {
 			delay = d
 		}
-		setTimer.Call(w.hwnd, longPressTimer, uintptr(delay.Milliseconds()), 0)
+		ffi.SetTimer(w.hwnd, longPressTimer, uintptr(delay.Milliseconds()), 0)
 	}
 }
 
@@ -78,13 +79,13 @@ func (w *window) pressEvent(kind driver.EventKind) {
 // pressMoved stops waiting for a long press once the press moved away.
 func (w *window) pressMoved(at driver.Point) {
 	if p := w.pressing; p != nil && math.Hypot(float64(at.X-p.at.X), float64(at.Y-p.at.Y)) > pressSlop {
-		killTimer.Call(w.hwnd, longPressTimer)
+		ffi.KillTimer(w.hwnd, longPressTimer)
 	}
 }
 
 // longPressed reports the press held as a long press.
 func (w *window) longPressed() {
-	killTimer.Call(w.hwnd, longPressTimer)
+	ffi.KillTimer(w.hwnd, longPressTimer)
 	if p := w.pressing; p != nil && !p.long {
 		p.long = true
 		w.pressEvent(driver.EventLongPress)
@@ -99,7 +100,7 @@ func (w *window) pressUp() bool {
 	}
 	w.pressEvent(driver.EventPressUp)
 	w.pressing = nil
-	killTimer.Call(w.hwnd, longPressTimer)
+	ffi.KillTimer(w.hwnd, longPressTimer)
 	return p.long || p.v.deleted
 }
 

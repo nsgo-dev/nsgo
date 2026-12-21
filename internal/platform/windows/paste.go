@@ -8,15 +8,11 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // The caret and pastes of text fields, from NSGo's own editor: the caret
 // it draws, and the clipboard it pastes from, read as the user pastes.
-
-var (
-	globalSize               = kernel32.NewProc("GlobalSize")
-	registerClipboardFormatW = user32.NewProc("RegisterClipboardFormatW")
-)
 
 const cfDIB = 8
 
@@ -41,15 +37,15 @@ func (w *window) pasteEvent(in *textInput) bool {
 		return true
 	}
 	p := &driver.PasteEvent{Text: w.clipboard()}
-	if r, _, _ := openClipboard.Call(w.hwnd); r != 0 {
+	if r, _ := ffi.OpenClipboard(w.hwnd); r != 0 {
 		p.HTML = clipboardHTML()
-		if h, _, _ := getClipboardData.Call(cfHDrop); h != 0 {
+		if h := ffi.GetClipboardData(cfHDrop); h != 0 {
 			p.URIs = hdropFiles(h)
 		}
 		if len(p.URIs) == 0 {
 			p.Files = clipboardImage()
 		}
-		closeClipboard.Call()
+		ffi.CloseClipboard()
 	}
 	w.engine.Dispatch(driver.Event{Kind: driver.EventPaste, ID: in.v.id, Data: p})
 	return p.Text != "" && in.config.PasteBehavior == driver.PasteInsert
@@ -58,14 +54,14 @@ func (w *window) pasteEvent(in *textInput) bool {
 // cfHTMLFormat returns the registered Win32 clipboard format ID for CF_HTML ("HTML Format"), or 0 if registration fails.
 func cfHTMLFormat() uintptr {
 	name, _ := syscall.UTF16PtrFromString("HTML Format")
-	id, _, _ := registerClipboardFormatW.Call(uintptr(unsafe.Pointer(name)))
+	id, _ := ffi.RegisterClipboardFormatW(name)
 	return id
 }
 
 // clipboardHTML returns the open clipboard's CF_HTML content, "" when it holds none.
 func clipboardHTML() string {
 	if cf := cfHTMLFormat(); cf != 0 {
-		if h, _, _ := getClipboardData.Call(cf); h != 0 {
+		if h := ffi.GetClipboardData(cf); h != 0 {
 			return parseCFHTML(globalBytes(h))
 		}
 	}
@@ -76,14 +72,14 @@ func clipboardHTML() string {
 // device-independent bitmap as a BMP file.
 func clipboardImage() []driver.PastedFile {
 	name, _ := syscall.UTF16PtrFromString("PNG")
-	if png, _, _ := registerClipboardFormatW.Call(uintptr(unsafe.Pointer(name))); png != 0 {
-		if h, _, _ := getClipboardData.Call(png); h != 0 {
+	if png, _ := ffi.RegisterClipboardFormatW(name); png != 0 {
+		if h := ffi.GetClipboardData(png); h != 0 {
 			if b := globalBytes(h); len(b) > 0 {
 				return []driver.PastedFile{{MIME: "image/png", Data: b}}
 			}
 		}
 	}
-	h, _, _ := getClipboardData.Call(cfDIB)
+	h := ffi.GetClipboardData(cfDIB)
 	if bmp := bmpOfDIB(globalBytes(h)); bmp != nil {
 		return []driver.PastedFile{{MIME: "image/bmp", Data: bmp}}
 	}
@@ -174,28 +170,28 @@ func globalBytes(h uintptr) []byte {
 	if h == 0 {
 		return nil
 	}
-	n, _, _ := globalSize.Call(h)
-	p, _, _ := globalLock.Call(h)
+	n := ffi.GlobalSize(h)
+	p, _ := ffi.GlobalLock(h)
 	if p == 0 || n == 0 {
 		return nil
 	}
-	defer globalUnlock.Call(h)
+	defer ffi.GlobalUnlock(h)
 	b := make([]byte, n)
-	rtlMoveMemory.Call(uintptr(unsafe.Pointer(&b[0])), p, n)
+	ffi.RtlMoveMemory(unsafe.Pointer(&b[0]), cptr(p), n)
 	return b
 }
 
 // hdropFiles reads an HDROP list as file: URLs.
 func hdropFiles(h uintptr) []string {
-	count, _, _ := dragQueryFileW.Call(h, 0xFFFFFFFF, 0, 0)
+	count := ffi.DragQueryFileW(h, 0xFFFFFFFF, nil, 0)
 	var uris []string
 	for i := range uint32(count) {
-		n, _, _ := dragQueryFileW.Call(h, uintptr(i), 0, 0)
+		n := ffi.DragQueryFileW(h, uintptr(i), nil, 0)
 		if n == 0 {
 			continue
 		}
 		buf := make([]uint16, n+1)
-		if got, _, _ := dragQueryFileW.Call(h, uintptr(i), uintptr(unsafe.Pointer(&buf[0])), n+1); got != n {
+		if got := ffi.DragQueryFileW(h, uintptr(i), &buf[0], n+1); got != n {
 			continue
 		}
 		if uri := fileURL(syscall.UTF16ToString(buf)); uri != "" {

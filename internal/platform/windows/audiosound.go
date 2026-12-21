@@ -7,17 +7,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	xaudio              = syscall.NewLazyDLL("xaudio2_9.dll")
-	xaCreate            = xaudio.NewProc("XAudio2Create")
-	xaCreateWithVersion = xaudio.NewProc("XAudio2CreateWithVersionInfo")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Vtable indexes and packed structures are from xaudio2.h. Voices lack
@@ -79,24 +73,24 @@ type xaBuffer struct {
 func openSoundOutput() (_ *soundOutput, err error) {
 	audioOutputOpens.Add(1)
 	const apartmentThreaded = 2
-	com, _, _ := coInitializeEx.Call(0, apartmentThreaded)
+	com := ffi.CoInitializeEx(0, apartmentThreaded)
 	initialized := !failed(com)
 	if !initialized && uint32(com) != rpcEChangedMode {
 		return nil, hresultError("cannot initialize COM for XAudio2", com)
 	}
 	defer func() {
 		if err != nil && initialized {
-			coUninitialize.Call()
+			ffi.CoUninitialize()
 		}
 	}()
 	var engine *comObject
 	var hr uintptr
-	if xaCreateWithVersion.Find() == nil {
+	if ffi.ProcXAudio2CreateWithVersionInfo.Find() == nil {
 		const ntddiWin10 = 0x0a000000
-		hr, _, _ = xaCreateWithVersion.Call(uintptr(unsafe.Pointer(&engine)), 0, 0, ntddiWin10)
-	} else if xaCreate.Find() == nil {
+		hr = ffi.XAudio2CreateWithVersionInfo(unsafe.Pointer(&engine), 0, 0, ntddiWin10)
+	} else if ffi.ProcXAudio2Create.Find() == nil {
 		const processor1 = 1
-		hr, _, _ = xaCreate.Call(uintptr(unsafe.Pointer(&engine)), 0, processor1)
+		hr = ffi.XAudio2Create(unsafe.Pointer(&engine), 0, processor1)
 	} else {
 		return nil, errors.New("XAudio2 is unavailable")
 	}
@@ -104,12 +98,12 @@ func openSoundOutput() (_ *soundOutput, err error) {
 		return nil, hresultError("cannot initialize XAudio2", hr)
 	}
 	var master *comObject
-	if hr := engine.call(xaCreateMasterVoice, uintptr(unsafe.Pointer(&master)), 0, 0, 0, 0, 0, xaGameEffects); failed(hr) || master == nil {
+	if hr := ffi.XACreateMasterVoice(engine.ptr(), unsafe.Pointer(&master), 0, 0, 0, 0, 0, xaGameEffects); failed(hr) || master == nil {
 		engine.release()
 		return nil, hresultError("cannot open the default XAudio2 output", hr)
 	}
 	var details [4]uint32 // XAUDIO2_VOICE_DETAILS: CreationFlags, ActiveFlags, InputChannels, InputSampleRate
-	master.call(xaVoiceDetails, uintptr(unsafe.Pointer(&details)))
+	ffi.XAVoiceDetails(master.ptr(), unsafe.Pointer(&details))
 	return &soundOutput{engine: engine, master: master, channels: details[2], initialized: initialized}, nil
 }
 
@@ -131,7 +125,7 @@ func (s *soundOutput) newVoice(format soundFormat) soundVoice {
 	v := soundVoice{voice: voice, format: format}
 	if s.channels >= 2 {
 		v.matrix = make([]float32, format.channels*s.channels)
-		voice.call(xaVoiceGetMatrix, 0, uintptr(format.channels), uintptr(s.channels), uintptr(unsafe.Pointer(&v.matrix[0])))
+		ffi.XAVoiceGetMatrix(voice.ptr(), 0, uintptr(format.channels), uintptr(s.channels), &v.matrix[0])
 		if !slices.ContainsFunc(v.matrix, func(level float32) bool { return level != 0 }) {
 			v.matrix = nil // XAudio2 reported no default mix to scale; the voice plays centered.
 		}
@@ -164,14 +158,14 @@ func (s *soundOutput) pan(v soundVoice, pan float32) uintptr {
 	}
 	in := int(v.format.channels)
 	m := audioOutputMatrix(v.matrix, in, pan, s.mono)
-	return v.voice.call(xaVoiceSetMatrix, 0, uintptr(in), uintptr(s.channels), uintptr(unsafe.Pointer(&m[0])), 0)
+	return ffi.XAVoiceSetMatrix(v.voice.ptr(), 0, uintptr(in), uintptr(s.channels), &m[0], 0)
 }
 
 func (v soundVoice) idle() bool {
 	// XAUDIO2_VOICE_STATE is a pointer, a UINT32 count and a packed UINT64 sample count.
 	const pointerBytes = unsafe.Sizeof(uintptr(0))
 	var state [pointerBytes + 12]byte
-	v.voice.call(xaVoiceState, uintptr(unsafe.Pointer(&state)), xaNoSamplesPlayed)
+	ffi.XAVoiceState(v.voice.ptr(), unsafe.Pointer(&state), xaNoSamplesPlayed)
 	return binary.LittleEndian.Uint32(state[pointerBytes:]) == 0
 }
 
@@ -238,9 +232,9 @@ func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequ
 		const loopInfinite = 255 // XAUDIO2_LOOP_INFINITE
 		binary.LittleEndian.PutUint32(buffer.tail[16:], loopInfinite)
 	}
-	if failed(voice.callF(xaVoiceVolume, 1, f32(request.Volume), 0)) || failed(voice.callF(xaVoiceRate, 1, f32(request.Rate), 0)) || failed(s.pan(v, request.Pan)) ||
-		failed(voice.call(xaVoiceSubmit, uintptr(unsafe.Pointer(&buffer)), 0)) || failed(voice.call(xaVoiceStart, 0, 0)) {
-		voice.call(xaVoiceDestroy)
+	if failed(ffi.XAVoiceVolume(voice.ptr(), request.Volume, 0)) || failed(ffi.XAVoiceRate(voice.ptr(), request.Rate, 0)) || failed(s.pan(v, request.Pan)) ||
+		failed(ffi.XAVoiceSubmit(voice.ptr(), unsafe.Pointer(&buffer), 0)) || failed(ffi.XAVoiceStart(voice.ptr(), 0, 0)) {
+		ffi.XAVoiceDestroy(voice.ptr())
 		return false
 	}
 	v.sound, v.playback, v.pan, v.paused, v.restricted = id, request.Playback, request.Pan, false, request.Restricted
@@ -259,7 +253,7 @@ func (s *soundOutput) finish(v *soundVoice) {
 }
 
 func (s *soundOutput) retire(v soundVoice) {
-	v.voice.call(xaVoiceDestroy)
+	ffi.XAVoiceDestroy(v.voice.ptr())
 	s.finish(&v)
 }
 
@@ -339,7 +333,7 @@ func (a *windowAudio) controlPlayback(id uint32, r *driver.AudioRequest) {
 			if v.paused {
 				return
 			}
-			if failed(v.voice.call(xaVoiceStop, 0, 0)) {
+			if failed(ffi.XAVoiceStop(v.voice.ptr(), 0, 0)) {
 				a.closeOutput()
 				return
 			}
@@ -348,7 +342,7 @@ func (a *windowAudio) controlPlayback(id uint32, r *driver.AudioRequest) {
 			if !v.paused {
 				return
 			}
-			if failed(v.voice.call(xaVoiceStart, 0, 0)) {
+			if failed(ffi.XAVoiceStart(v.voice.ptr(), 0, 0)) {
 				a.closeOutput()
 				return
 			}
@@ -356,7 +350,7 @@ func (a *windowAudio) controlPlayback(id uint32, r *driver.AudioRequest) {
 			a.watchVoices()
 		default:
 			output.voices[i].pan = r.Pan
-			if failed(v.voice.callF(xaVoiceVolume, 1, f32(r.Volume), 0)) || failed(v.voice.callF(xaVoiceRate, 1, f32(r.Rate), 0)) || failed(output.pan(output.voices[i], r.Pan)) {
+			if failed(ffi.XAVoiceVolume(v.voice.ptr(), r.Volume, 0)) || failed(ffi.XAVoiceRate(v.voice.ptr(), r.Rate, 0)) || failed(output.pan(output.voices[i], r.Pan)) {
 				a.closeOutput()
 			}
 		}
@@ -404,7 +398,7 @@ func (a *windowAudio) unload(id uint32) {
 	a.stop(id)
 	if sound := a.sounds[id]; sound != nil {
 		delete(a.sounds, id)
-		coTaskMemFree.Call(uintptr(sound.data))
+		ffi.CoTaskMemFree(cptr(uintptr(sound.data)))
 	}
 }
 
@@ -418,10 +412,10 @@ func (a *windowAudio) closeOutput() {
 		for _, v := range a.output.voices {
 			a.output.retire(v)
 		}
-		a.output.master.call(xaVoiceDestroy)
+		ffi.XAVoiceDestroy(a.output.master.ptr())
 		a.output.engine.release()
 		if a.output.initialized {
-			coUninitialize.Call()
+			ffi.CoUninitialize()
 		}
 		a.output = nil
 	}

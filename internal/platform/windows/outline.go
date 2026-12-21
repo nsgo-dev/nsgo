@@ -5,6 +5,8 @@ package windows
 import (
 	"runtime"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // glyphOutlines turns a laid-out text's glyphs into path geometries, for canvases to stroke and to fill with geometric precision: DirectWrite draws the layout through outliner, an IDWriteTextRenderer of NSGo's, whose DrawGlyphRun asks each run's font face for its glyphs' outline.
@@ -40,18 +42,15 @@ type runDescent struct {
 func runFontDescents(layout *comObject) []runDescent {
 	var faces []runDescent
 	o := &outliner{vtbl: &outlinerVtbl, layout: layout, faces: &faces}
-	layout.callF(layoutDraw, 0b1100, 0, uintptr(unsafe.Pointer(o)), f32(0), f32(0))
+	ffi.LayoutDraw(layout.ptr(), nil, unsafe.Pointer(o), 0, 0)
 	runtime.KeepAlive(o)
 	return faces
 }
 
-// fontFaceGetMetrics is IDWriteFontFace::GetMetrics.
-const fontFaceGetMetrics = 8
-
 // fontDescent returns the descent of run's font face at its size.
 func fontDescent(run *glyphRun) float32 {
 	var fm fontMetrics
-	run.fontFace.call(fontFaceGetMetrics, uintptr(unsafe.Pointer(&fm)))
+	ffi.FontFaceGetMetrics(run.fontFace.ptr(), unsafe.Pointer(&fm))
 	if fm.designUnitsPerEm == 0 {
 		return 0
 	}
@@ -82,10 +81,37 @@ type glyphRunDescription struct {
 // glyphOutlines returns the outlines of layout's runs in the layout's space, on the line whose baseline is baseline below its top; the caller releases the geometries. For a fill it first asks each run whether it has color glyphs, such as COLR emoji, whose outlines are only their silhouettes, and once one has, it returns no outlines and true, as the caller fills the text by DirectWrite instead.
 func glyphOutlines(factory, layout *comObject, baseline float32, fill bool) ([]*comObject, bool) {
 	o := &outliner{vtbl: &outlinerVtbl, layout: layout, factory: factory, baseline: baseline, fill: fill}
-	layout.callF(layoutDraw, 0b1100, 0, uintptr(unsafe.Pointer(o)), f32(0), f32(0))
+	ffi.LayoutDraw(layout.ptr(), nil, unsafe.Pointer(o), 0, 0)
 	runtime.KeepAlive(o)
 	return o.runs, o.color
 }
+
+// outlinerVtbl is IDWriteTextRenderer's.
+var outlinerVtbl = [10]uintptr{
+	ffi.OutlinerQueryInterface(func(o, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
+		return outlinerQueryInterface((*outliner)(o), (*guid)(iid), out)
+	}),
+	ffi.OutlinerAddRef(func(o unsafe.Pointer) uintptr { return outlinerAddRef((*outliner)(o)) }),
+	ffi.OutlinerRelease(func(o unsafe.Pointer) uintptr { return outlinerRelease((*outliner)(o)) }),
+	ffi.OutlinerSnapping(func(o unsafe.Pointer, ctx uintptr, disabled *int32) uintptr {
+		return outlinerSnapping((*outliner)(o), ctx, disabled)
+	}),
+	ffi.OutlinerTransform(func(o unsafe.Pointer, ctx uintptr, m unsafe.Pointer) uintptr {
+		return outlinerTransform((*outliner)(o), ctx, (*matrix3x2)(m))
+	}),
+	ffi.OutlinerPixelsPerDip(func(o unsafe.Pointer, ctx uintptr, ppd *float32) uintptr {
+		return outlinerPixelsPerDip((*outliner)(o), ctx, ppd)
+	}),
+	ffi.OutlinerDrawGlyphRun(func(o, _ unsafe.Pointer, _, _ float32, _ uint32, run, desc, _ unsafe.Pointer) uintptr {
+		return (*outliner)(o).glyphRun((*glyphRun)(run), (*glyphRunDescription)(desc))
+	}),
+	outlinerDrawLine,
+	outlinerDrawLine,
+	ffi.OutlinerDrawInlineObject(func(unsafe.Pointer, uintptr, float32, float32, uintptr, int32, int32, uintptr) uintptr { return sOK }),
+}
+
+// outlinerDrawLine is DrawUnderline and DrawStrikethrough, which outlines leave out.
+var outlinerDrawLine = ffi.OutlinerDrawLine(func(unsafe.Pointer, uintptr, float32, float32, uintptr, uintptr) uintptr { return sOK })
 
 func outlinerQueryInterface(o *outliner, iid *guid, out *unsafe.Pointer) uintptr {
 	if *iid == iidUnknown || *iid == iidDWriteTextRenderer || *iid == iidDWritePixelSnap {
@@ -115,7 +141,7 @@ func outlinerPixelsPerDip(_ *outliner, _ uintptr, ppd *float32) uintptr {
 	return sOK
 }
 
-// glyphRun outlines a run, moved to its origin in the layout so one brush space serves every run. Callbacks cannot read the baseline origin, which DirectWrite passes as floats, so the run's x is where the layout places its first character and its y the line's baseline.
+// glyphRun outlines a run, moved to its origin in the layout so one brush space serves every run: the run's x is where the layout places its first character and its y the line's baseline.
 func (o *outliner) glyphRun(run *glyphRun, desc *glyphRunDescription) uintptr {
 	if run == nil || run.count == 0 || run.fontFace == nil {
 		return sOK
@@ -131,8 +157,7 @@ func (o *outliner) glyphRun(run *glyphRun, desc *glyphRunDescription) uintptr {
 	}
 	if f2 := theDWriteFactory2(); o.fill && f2 != nil {
 		var enum *comObject
-		if !failed(f2.callF(dw2TranslateColorGlyphRun, 0b11, f32(0), f32(0), uintptr(unsafe.Pointer(run)),
-			uintptr(unsafe.Pointer(desc)), 0, 0, 0, uintptr(unsafe.Pointer(&enum)))) && enum != nil {
+		if !failed(ffi.DW2TranslateColorGlyphRun(f2.ptr(), 0, 0, unsafe.Pointer(run), unsafe.Pointer(desc), 0, 0, 0, unsafe.Pointer(&enum))) && enum != nil {
 			enum.release()
 			o.color = true
 			for _, r := range o.runs {
@@ -145,26 +170,23 @@ func (o *outliner) glyphRun(run *glyphRun, desc *glyphRunDescription) uintptr {
 	var x, y float32
 	var metrics hitTestMetrics
 	if desc != nil {
-		o.layout.call(layoutHitTestTextPosition, uintptr(desc.position), 0, uintptr(unsafe.Pointer(&x)),
-			uintptr(unsafe.Pointer(&y)), uintptr(unsafe.Pointer(&metrics)))
+		ffi.LayoutHitTestTextPosition(o.layout.ptr(), uintptr(desc.position), 0, &x, &y, unsafe.Pointer(&metrics))
 	}
 	var geometry, sink *comObject
-	if failed(o.factory.call(d2dFactoryCreatePathGeometry, uintptr(unsafe.Pointer(&geometry)))) {
+	if failed(ffi.D2DFactoryCreatePathGeometry(o.factory.ptr(), unsafe.Pointer(&geometry))) {
 		return sOK
 	}
-	if failed(geometry.call(pathOpen, uintptr(unsafe.Pointer(&sink)))) {
+	if failed(ffi.PathOpen(geometry.ptr(), unsafe.Pointer(&sink))) {
 		geometry.release()
 		return sOK
 	}
-	run.fontFace.callF(fontFaceGlyphOutline, 0b1, f32(run.emSize), run.indices, run.advances, run.offsets,
-		uintptr(run.count), uintptr(run.sideways), uintptr(run.bidiLevel&1), sink.ptr())
-	sink.call(sinkClose)
+	ffi.FontFaceGlyphOutline(run.fontFace.ptr(), run.emSize, run.indices, run.advances, run.offsets, uintptr(run.count), uintptr(run.sideways), uintptr(run.bidiLevel&1), sink.ptr())
+	ffi.SinkClose(sink.ptr())
 	sink.release()
 	defer geometry.release()
 	at := translation(float64(x), float64(o.baseline)).d2d()
 	var moved *comObject
-	if !failed(o.factory.call(d2dFactoryCreateTransformedGeometry, geometry.ptr(), uintptr(unsafe.Pointer(&at)),
-		uintptr(unsafe.Pointer(&moved)))) && moved != nil {
+	if !failed(ffi.D2DFactoryCreateTransformedGeometry(o.factory.ptr(), geometry.ptr(), unsafe.Pointer(&at), unsafe.Pointer(&moved))) && moved != nil {
 		o.runs = append(o.runs, moved)
 	}
 	return sOK

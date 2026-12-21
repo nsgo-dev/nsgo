@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestExplicitFullScreenRestoresWindowFrame(t *testing.T) {
@@ -25,7 +26,7 @@ func TestExplicitFullScreenRestoresWindowFrame(t *testing.T) {
 	}()
 	hwnd := waitForWindow(t, title, done)
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -40,7 +41,7 @@ func TestExplicitFullScreenRestoresWindowFrame(t *testing.T) {
 		}
 		frame := func() rect {
 			var r rect
-			getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+			ffi.GetWindowRect(hwnd, unsafe.Pointer(&r))
 			return r
 		}
 		before := frame()
@@ -124,16 +125,16 @@ func TestF11TogglesTheWindowItWentTo(t *testing.T) {
 		}
 	}
 	// Through the message loop, as a key press arrives.
-	postMessageW.Call(second, wmKeyDown, vkF11, 1)
+	ffi.PostMessageW(second, wmKeyDown, vkF11, 1)
 	until("F11 in the second window", func() bool { return fullScreen(second) && !fullScreen(first) })
 	onMain(t, second, func(w *window) {
 		if !w.fullScreenKey(vkF11, 1<<30|1) || !w.chrome.fullScreen {
 			t.Error("a held F11 was not taken, or toggled the window again")
 		}
 	})
-	postMessageW.Call(second, wmKeyDown, vkF11, 1)
+	ffi.PostMessageW(second, wmKeyDown, vkF11, 1)
 	until("F11 again in the second window", func() bool { return !fullScreen(second) && !fullScreen(first) })
-	postMessageW.Call(first, wmKeyDown, vkF11, 1)
+	ffi.PostMessageW(first, wmKeyDown, vkF11, 1)
 	until("F11 in the first window", func() bool { return fullScreen(first) && !fullScreen(second) })
 	onMain(t, first, func(w *window) { w.setFullScreen(false, "") })
 
@@ -159,7 +160,7 @@ func TestF11TogglesTheWindowItWentTo(t *testing.T) {
 	}
 	declines("the panel", panel)
 	declines("the hidden root", root)
-	showWindow.Call(second, swMinimize)
+	ffi.ShowWindow(second, swMinimize)
 	until("minimizing the second window", func() bool {
 		minimized := false
 		onMain(t, second, func(w *window) { minimized = isIconicWindow(w.hwnd) })

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestPanelsFloatAboveTheOrdinaryWindows opens a panel that takes the focus
@@ -113,7 +114,7 @@ func TestPanelsFloatAboveTheOrdinaryWindows(t *testing.T) {
 
 	const gwlExStyle = ^uintptr(19) // -20
 	exStyle := func(h uintptr) uintptr {
-		ex, _, _ := getWindowLongProc.Call(h, gwlExStyle)
+		ex := ffi.GetWindowLongPtrW(h, gwlExStyle)
 		return ex
 	}
 	if ex := exStyle(got.focus); ex&wsExTopmost == 0 {

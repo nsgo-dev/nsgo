@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWASAPIGUIDs verifies every WASAPI class and interface ID against Windows' CLSIDFromString using the canonical strings from mmdeviceapi.h, audioclient.h and ksmedia.h.
@@ -25,7 +27,7 @@ func TestWASAPIGUIDs(t *testing.T) {
 		{"IID_IAudioClock", &iidAudioClock, "{CD63314F-3FBA-4A1B-812C-EF96358728E7}"},
 	} {
 		var want guid
-		if hr, _, _ := clsidFromString.Call(uintptr(unsafe.Pointer(wide(tc.documented))), uintptr(unsafe.Pointer(&want))); failed(hr) {
+		if hr := ffi.CLSIDFromString(wide(tc.documented), unsafe.Pointer(&want)); failed(hr) {
 			t.Fatalf("CLSIDFromString(%s): HRESULT %#x", tc.documented, uint32(hr))
 		}
 		if *tc.id != want {
@@ -33,7 +35,7 @@ func TestWASAPIGUIDs(t *testing.T) {
 		}
 	}
 	var wantFloat guid
-	if hr, _, _ := clsidFromString.Call(uintptr(unsafe.Pointer(wide("{00000003-0000-0010-8000-00AA00389B71}"))), uintptr(unsafe.Pointer(&wantFloat))); failed(hr) {
+	if hr := ffi.CLSIDFromString(wide("{00000003-0000-0010-8000-00AA00389B71}"), unsafe.Pointer(&wantFloat)); failed(hr) {
 		t.Fatalf("CLSIDFromString(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT): HRESULT %#x", uint32(hr))
 	}
 	gotFloat := guid{
@@ -81,17 +83,17 @@ func TestWASAPIOutputPositionZeroAllocsAndNoRPC(t *testing.T) {
 }
 
 func TestWASAPIOutputBufferEventAndPosition1kHzStress(t *testing.T) {
-	wakeEvent, _, err := wasapiCreateEventW.Call(0, 0, 0, 0)
+	wakeEvent, err := lastError(ffi.CreateEventW(0, 0, 0, 0))
 	if wakeEvent == 0 {
 		t.Fatalf("CreateEventW(wake): %v", err)
 	}
-	defer closeHandle.Call(wakeEvent)
+	defer ffi.CloseHandle(wakeEvent)
 
-	bufferEvent, _, err := wasapiCreateEventW.Call(0, 0, 0, 0)
+	bufferEvent, err := lastError(ffi.CreateEventW(0, 0, 0, 0))
 	if bufferEvent == 0 {
 		t.Fatalf("CreateEventW(buffer): %v", err)
 	}
-	defer closeHandle.Call(bufferEvent)
+	defer ffi.CloseHandle(bufferEvent)
 
 	o := &wasapiOutput{
 		wakeEvent:   wakeEvent,
@@ -124,7 +126,7 @@ func TestWASAPIOutputBufferEventAndPosition1kHzStress(t *testing.T) {
 					count = 2
 					timeout = 500
 				}
-				res, _, _ := wasapiWaitForMultipleObjects.Call(count, uintptr(unsafe.Pointer(&handles[0])), 0, timeout)
+				res := ffi.WaitForMultipleObjects(count, &handles[0], 0, timeout)
 				// Deterministic reproduction on first quantum: enqueue a command right
 				// after auto-reset bufferEvent is consumed by WaitForMultipleObjects.
 				if res == waitObject0+1 && renders.Load() == 0 && len(o.cmdCh) == 0 {
@@ -190,11 +192,11 @@ func TestWASAPIOutputBufferEventAndPosition1kHzStress(t *testing.T) {
 			// Also interleave concurrent no-op Start commands while active.
 			reply := make(chan wasapiReply, 1)
 			o.cmdCh <- wasapiCmd{kind: wasapiCmdStart, reply: reply}
-			wasapiSetEvent.Call(o.wakeEvent)
-			wasapiSetEvent.Call(o.bufferEvent)
+			ffi.SetEvent(o.wakeEvent)
+			ffi.SetEvent(o.bufferEvent)
 			<-reply
 		} else {
-			wasapiSetEvent.Call(o.bufferEvent)
+			ffi.SetEvent(o.bufferEvent)
 		}
 		select {
 		case <-renderedCh:
@@ -208,7 +210,7 @@ func TestWASAPIOutputBufferEventAndPosition1kHzStress(t *testing.T) {
 
 	closeReply := make(chan wasapiReply, 1)
 	o.cmdCh <- wasapiCmd{kind: wasapiCmdClose, reply: closeReply}
-	wasapiSetEvent.Call(o.wakeEvent)
+	ffi.SetEvent(o.wakeEvent)
 	<-closeReply
 	<-o.done
 

@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func valueDataPinCount() int {
@@ -52,12 +53,12 @@ func TestValueDataObjectRoundTripEnumSetDataAndPinning(t *testing.T) {
 
 		// QueryGetData succeeds for value and session formats, rejects unknown format.
 		fVal := formatEtc{format: vf, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
-		if hr := obj.call(dataQueryGetData, uintptr(unsafe.Pointer(&fVal))); hr != sOK {
+		if hr := ffi.DataQueryGetData(obj.ptr(), unsafe.Pointer(&fVal)); hr != sOK {
 			d.release()
 			t.Fatalf("QueryGetData(value) = %#x, want S_OK", hr)
 		}
 		fUnknown := formatEtc{format: cfHDrop, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
-		if hr := obj.call(dataQueryGetData, uintptr(unsafe.Pointer(&fUnknown))); hr != oleDvEFormatEtc {
+		if hr := ffi.DataQueryGetData(obj.ptr(), unsafe.Pointer(&fUnknown)); hr != oleDvEFormatEtc {
 			d.release()
 			t.Fatalf("QueryGetData(CF_HDROP) = %#x, want DV_E_FORMATETC", hr)
 		}

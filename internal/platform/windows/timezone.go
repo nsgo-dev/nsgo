@@ -9,18 +9,13 @@ import (
 	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Go reads the local zone from GetTimeZoneInformation once on Windows, at the first use of time.Local. refreshTimeZone re-reads GetDynamicTimeZoneInformation whenever WM_TIMECHANGE or an "intl" WM_SETTINGCHANGE arrives, maps the Windows zone ID to IANA through icu.dll (falling back to the CLDR table and TZif rules synthesized from DYNAMIC_TIME_ZONE_INFORMATION), and updates time.Local when the zone changed. Times read after a change are in the new zone; the app is not rendered again for it.
 
 const wmTimeChange = 0x001E
-
-var (
-	getDynamicTimeZoneInformation = kernel32.NewProc("GetDynamicTimeZoneInformation")
-
-	icuDLL                        = syscall.NewLazyDLL("icu.dll")
-	ucalGetTimeZoneIDForWindowsID = icuDLL.NewProc("ucal_getTimeZoneIDForWindowsID")
-)
 
 var winTimeZone = windowsZoneTracker{
 	read:         readWindowsTimeZone,
@@ -39,7 +34,7 @@ func refreshTimeZone() { winTimeZone.refresh() }
 func readWindowsTimeZone() (winDynamicTimeZoneInfo, bool) {
 	var info winDynamicTimeZoneInfo
 	const timeZoneIDInvalid = 0xFFFFFFFF
-	r, _, _ := getDynamicTimeZoneInformation.Call(uintptr(unsafe.Pointer(&info)))
+	r := ffi.GetDynamicTimeZoneInformation(unsafe.Pointer(&info))
 	if uint32(r) == timeZoneIDInvalid {
 		return winDynamicTimeZoneInfo{}, false
 	}
@@ -48,7 +43,7 @@ func readWindowsTimeZone() (winDynamicTimeZoneInfo, bool) {
 
 func windowsIDToIANA(winID string) string {
 	// icu.dll exports C (cdecl) functions; syscall.LazyProc.Call uses stdcall on 386, so skip icu.dll on 386 and fall back to the built-in CLDR table.
-	if runtime.GOARCH != "386" && icuDLL.Load() == nil && ucalGetTimeZoneIDForWindowsID.Find() == nil {
+	if runtime.GOARCH != "386" && ffi.ModIcu.Load() == nil && ffi.ProcUcalGetTimeZoneIDForWindowsID.Find() == nil {
 		if region := localeRegion(userLocale()); region != "" {
 			if id := icuWindowsIDToIANA(winID, region); id != "" {
 				return id
@@ -77,14 +72,7 @@ func icuWindowsIDToIANA(winID, region string) string {
 	}
 	var out [128]uint16
 	var status int32
-	r, _, _ := ucalGetTimeZoneIDForWindowsID.Call(
-		uintptr(unsafe.Pointer(&in[0])),
-		uintptr(len(in)),
-		regionPtr,
-		uintptr(unsafe.Pointer(&out[0])),
-		uintptr(len(out)),
-		uintptr(unsafe.Pointer(&status)),
-	)
+	r := ffi.UcalGetTimeZoneIDForWindowsID(&in[0], uintptr(len(in)), regionPtr, &out[0], uintptr(len(out)), &status)
 	runtime.KeepAlive(in)
 	runtime.KeepAlive(regionBuf)
 	n := int32(r)
@@ -98,7 +86,7 @@ func isTimeZoneSettingChange(lParam uintptr) bool {
 	if lParam == 0 {
 		return true
 	}
-	n, _, _ := lstrlenW.Call(lParam)
+	n := ffi.LstrlenW(lParam)
 	if n == 0 || n > 64 {
 		return false
 	}

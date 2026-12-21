@@ -32,10 +32,10 @@ package windows
 import (
 	"math"
 	"slices"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -59,9 +59,8 @@ const (
 )
 
 var (
-	popupClass     *uint16
-	popupWindows   = map[uintptr]*overlayPopup{}
-	mapWindowPoint = user32.NewProc("MapWindowPoints")
+	popupClass   *uint16
+	popupWindows = map[uintptr]*overlayPopup{}
 )
 
 // overlayPopup is an overlay shown past its window, and its popup window.
@@ -131,8 +130,8 @@ func (w *window) showsPopups() bool {
 	if w.hwnd == 0 || w.embedded || w.destroying || w.kind == driver.SurfaceTrayIcon {
 		return false
 	}
-	visible, _, _ := isWindowVisible.Call(w.hwnd)
-	iconic, _, _ := isIconic.Call(w.hwnd)
+	visible := ffi.IsWindowVisible(w.hwnd)
+	iconic := ffi.IsIconic(w.hwnd)
 	return visible != 0 && iconic == 0
 }
 
@@ -170,11 +169,11 @@ func (w *window) tellOverlayArea() {
 	var area driver.Bounds
 	ok := false
 	if w.showsPopups() {
-		monitor, _, _ := monitorFromWindow.Call(w.hwnd, 2) // MONITOR_DEFAULTTONEAREST
+		monitor := ffi.MonitorFromWindow(w.hwnd, 2) // MONITOR_DEFAULTTONEAREST
 		info := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
-		if r, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); r != 0 {
+		if r := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&info)); r != 0 {
 			var origin point
-			clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+			ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 			k := 1 / w.scale
 			work := info.Work
 			area = driver.Bounds{
@@ -198,30 +197,28 @@ func (w *window) tellOverlayArea() {
 // openPopup makes the popup window of overlay v, hidden until its first
 // frame (paintPopups), owned by the window so it stays above it.
 func (w *window) openPopup(v *view) *overlayPopup {
-	instance, _, _ := getModuleHandleW.Call(0)
+	instance := ffi.GetModuleHandleW(0)
 	if popupClass == nil {
 		popupClass = wide("NsgoOverlayPopup")
-		cursor, _, _ := loadCursorW.Call(0, idcArrow)
-		wc := wndClassEx{WndProc: syscall.NewCallback(popupProc), Instance: instance, Cursor: cursor, ClassName: popupClass}
+		cursor := ffi.LoadCursorW(0, idcArrow)
+		wc := wndClassEx{WndProc: ffi.PopupProc(popupProc), Instance: instance, Cursor: cursor, ClassName: popupClass}
 		wc.Size = uint32(unsafe.Sizeof(wc))
-		registerClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+		ffi.RegisterClassExW(unsafe.Pointer(&wc))
 	}
 	p := &overlayPopup{w: w, v: v}
 	p.rect = p.needed()
 	// Layered: around its overlay it passes the pointer to any window
 	// below it (passAround).
 	ex := uintptr(wsExNoActivate | wsExToolWindow | wsExNoRedirectionBitmap | wsExLayered)
-	hwnd, _, _ := createWindowExW.Call(ex, uintptr(unsafe.Pointer(popupClass)), 0, wsPopup,
-		uintptr(p.rect.Left), uintptr(p.rect.Top), uintptr(p.rect.Right-p.rect.Left), uintptr(p.rect.Bottom-p.rect.Top),
-		w.hwnd, 0, instance, 0)
+	hwnd, _ := ffi.CreateWindowExW(ex, popupClass, nil, wsPopup, uintptr(p.rect.Left), uintptr(p.rect.Top), uintptr(p.rect.Right-p.rect.Left), uintptr(p.rect.Bottom-p.rect.Top), w.hwnd, 0, instance, 0)
 	if hwnd == 0 {
 		return nil
 	}
 	// A layered window shows nothing until it is given an opacity.
-	setLayeredWindowAttributes.Call(hwnd, 0, 255, lwaAlpha)
+	ffi.SetLayeredWindowAttributes(hwnd, 0, 255, lwaAlpha)
 	p.hwnd = hwnd
 	if err := p.compose(); err != nil {
-		destroyWindow.Call(hwnd)
+		ffi.DestroyWindow(hwnd)
 		return nil
 	}
 	popupWindows[hwnd] = p
@@ -232,22 +229,21 @@ func (w *window) openPopup(v *view) *overlayPopup {
 // compose shows the popup's content through DirectComposition, so it is
 // see-through where the overlay draws nothing.
 func (p *overlayPopup) compose() error {
-	if err := dcompositionCreateDevice2.Find(); err != nil {
+	if err := ffi.ProcDCompositionCreateDevice2.Find(); err != nil {
 		return err
 	}
-	if hr, _, _ := dcompositionCreateDevice2.Call(0, uintptr(unsafe.Pointer(&iidDCompDesktopDevice)),
-		uintptr(unsafe.Pointer(&p.device))); failed(hr) || p.device == nil {
+	if hr := ffi.DCompositionCreateDevice2(0, unsafe.Pointer(&iidDCompDesktopDevice), unsafe.Pointer(&p.device)); failed(hr) || p.device == nil {
 		return hresultError("DirectComposition could not start", hr)
 	}
-	if hr := p.device.call(dcompCreateTargetForHwnd, p.hwnd, 1, uintptr(unsafe.Pointer(&p.target))); failed(hr) {
+	if hr := ffi.DCOMPCreateTargetForHwnd(p.device.ptr(), p.hwnd, 1, unsafe.Pointer(&p.target)); failed(hr) {
 		releaseAll(&p.device)
 		return hresultError("no composition target for an overlay's window", hr)
 	}
-	if hr := p.device.call(dcompCreateVisual, uintptr(unsafe.Pointer(&p.visual))); failed(hr) {
+	if hr := ffi.DCOMPCreateVisual(p.device.ptr(), unsafe.Pointer(&p.visual)); failed(hr) {
 		releaseAll(&p.target, &p.device)
 		return hresultError("no composition visual", hr)
 	}
-	p.target.call(dcompTargetSetRoot, p.visual.ptr())
+	ffi.DCOMPTargetSetRoot(p.target.ptr(), p.visual.ptr())
 	return nil
 }
 
@@ -266,9 +262,9 @@ func (p *overlayPopup) close() {
 		p.swap = nil
 	}
 	releaseAll(&p.visual, &p.target, &p.device)
-	destroyWindow.Call(p.hwnd)
+	ffi.DestroyWindow(p.hwnd)
 	if len(w.overlayPopups) == 0 {
-		killTimer.Call(w.hwnd, popupTimer)
+		ffi.KillTimer(w.hwnd, popupTimer)
 	}
 }
 
@@ -305,7 +301,7 @@ func drawnExtent(w *window, v *view) rectF {
 func (p *overlayPopup) needed() rect {
 	w := p.w
 	var origin point
-	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+	ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 	f := frameOf(p.v)
 	e := drawnExtent(w, p.v)
 	k := float32(w.scale)
@@ -330,18 +326,17 @@ func (p *overlayPopup) follow() {
 		return
 	}
 	p.rect = need
-	setWindowPos.Call(p.hwnd, 0, uintptr(need.Left), uintptr(need.Top), uintptr(need.Right-need.Left),
-		uintptr(need.Bottom-need.Top), swpNoActivate|swpNoZOrder|swpNoOwnerZOrder)
+	ffi.SetWindowPos(p.hwnd, 0, uintptr(need.Left), uintptr(need.Top), uintptr(need.Right-need.Left), uintptr(need.Bottom-need.Top), swpNoActivate|swpNoZOrder|swpNoOwnerZOrder)
 }
 
 // deviceLost drops p's swap chain and detaches it from its DirectComposition
 // visual before the Direct3D device is released.
 func (p *overlayPopup) deviceLost() {
 	if p.visual != nil {
-		p.visual.call(visualSetContent, 0)
+		ffi.VisualSetContent(p.visual.ptr(), 0)
 	}
 	if p.device != nil {
-		p.device.call(dcompCommit)
+		ffi.DCOMPCommit(p.device.ptr())
 	}
 	if p.swap != nil {
 		p.swap.release()
@@ -373,7 +368,7 @@ func (w *window) paintPopups() {
 		}
 		if !p.shown {
 			p.shown = true
-			showWindow.Call(p.hwnd, swShowNoActivate)
+			ffi.ShowWindow(p.hwnd, swShowNoActivate)
 			w.followPopupPointer()
 		}
 	}
@@ -396,8 +391,8 @@ func (p *overlayPopup) draw(g *gfx) bool {
 			return false
 		}
 		p.swap = s
-		p.visual.call(visualSetContent, s.swap.ptr())
-		p.device.call(dcompCommit)
+		ffi.VisualSetContent(p.visual.ptr(), s.swap.ptr())
+		ffi.DCOMPCommit(p.device.ptr())
 	}
 	if err := p.swap.resize(width, height); err != nil {
 		if isDeviceLostErr(err) {
@@ -416,15 +411,15 @@ func (p *overlayPopup) draw(g *gfx) bool {
 		return false
 	}
 	var origin point
-	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+	ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 	// Where the overlay's frame starts in the popup, in points.
 	f := frameOf(p.v)
 	x := f.Origin.X - driver.Points(float64(p.rect.Left-origin.X)/w.scale)
 	y := f.Origin.Y - driver.Points(float64(p.rect.Top-origin.Y)/w.scale)
 	dc := g.dc
-	dc.call(dcSetTarget, target.ptr())
-	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	dc.call(rtBeginDraw)
+	ffi.DCSetTarget(dc.ptr(), target.ptr())
+	ffi.RTSetDpi(dc.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(dc.ptr())
 	pt := newPainter(w, g)
 	pt.popup = p.v
 	var materials []backdropPlacement
@@ -434,11 +429,11 @@ func (p *overlayPopup) draw(g *gfx) bool {
 	pt.targetWidth, pt.targetHeight, pt.targetAlpha = p.swap.width, p.swap.height, true
 	pt.setTransform(identity)
 	clear := colorF{}
-	dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	ffi.RTClear(dc.ptr(), unsafe.Pointer(&clear))
 	pt.draw(p.v, identity, x, y)
 	pt.release()
-	hr := dc.call(rtEndDraw, 0, 0)
-	dc.call(dcSetTarget, 0)
+	hr := ffi.RTEndDraw(dc.ptr(), 0, 0)
+	ffi.DCSetTarget(dc.ptr(), 0)
 	if failed(hr) {
 		if isDeviceLostHR(hr) {
 			w.lostHR(uint32(hr))
@@ -477,7 +472,7 @@ func (p *overlayPopup) placeBackdrop(at []backdropPlacement, width, height float
 func (p *overlayPopup) takesPointer(at point) bool {
 	w := p.w
 	var origin point
-	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+	ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 	pt := w.point(at.X-origin.X, at.Y-origin.Y)
 	f := frameOf(p.v)
 	if !f.Contains(pt) {
@@ -502,10 +497,10 @@ func (p *overlayPopup) takesPointer(at point) bool {
 // they show (passAround).
 func (w *window) followPopupPointer() {
 	if len(w.overlayPopups) == 0 {
-		killTimer.Call(w.hwnd, popupTimer)
+		ffi.KillTimer(w.hwnd, popupTimer)
 		return
 	}
-	setTimer.Call(w.hwnd, popupTimer, passMillis, 0)
+	ffi.SetTimer(w.hwnd, popupTimer, passMillis, 0)
 	w.passAround()
 }
 
@@ -518,18 +513,18 @@ func (w *window) passAround() {
 		return
 	}
 	var at point
-	if r, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&at))); r == 0 {
+	if r := ffi.GetCursorPos(unsafe.Pointer(&at)); r == 0 {
 		return
 	}
 	for _, p := range w.overlayPopups {
-		ex, _, _ := getWindowLongPtrW.Call(p.hwnd, gwlExStyle)
+		ex := ffi.GetWindowLongPtrW(p.hwnd, gwlExStyle)
 		next := ex &^ wsExTransparent
 		takes := p.takesPointer(at)
 		if !takes {
 			next |= wsExTransparent
 		}
 		if next != ex {
-			setWindowLongPtrW.Call(p.hwnd, gwlExStyle, next)
+			ffi.SetWindowLongPtrW(p.hwnd, gwlExStyle, next)
 		}
 	}
 }
@@ -556,10 +551,10 @@ func (w *window) overPopup() bool {
 		return false
 	}
 	var at point
-	if r, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&at))); r == 0 {
+	if r := ffi.GetCursorPos(unsafe.Pointer(&at)); r == 0 {
 		return false
 	}
-	under, _, _ := windowFromPoint.Call(uintptr(uint64(uint32(at.X)) | uint64(uint32(at.Y))<<32))
+	under := ffi.WindowFromPoint(ffiPoint(at))
 	p := popupWindows[under]
 	return p != nil && p.w == w
 }
@@ -587,14 +582,14 @@ func (w *window) popupMessage(message uint32) {
 func popupProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	p := popupWindows[hwnd]
 	if p == nil || p.w.hwnd == 0 {
-		r, _, _ := defWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+		r := ffi.DefWindowProcW(hwnd, uintptr(message), wParam, lParam)
 		return r
 	}
 	w := p.w
 	// mapped is lParam's client point taken into the window's client area.
 	mapped := func() uintptr {
 		at := point{int32(int16(lParam)), int32(int16(lParam >> 16))}
-		mapWindowPoint.Call(hwnd, w.hwnd, uintptr(unsafe.Pointer(&at)), 1)
+		ffi.MapWindowPoints(hwnd, w.hwnd, unsafe.Pointer(&at), 1)
 		return uintptr(uint16(int16(at.X))) | uintptr(uint16(int16(at.Y)))<<16
 	}
 	switch message {
@@ -604,8 +599,8 @@ func popupProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 1
 	case wmPaint:
 		var ps paintStruct
-		beginPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
-		endPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
+		ffi.BeginPaint(hwnd, unsafe.Pointer(&ps))
+		ffi.EndPaint(hwnd, unsafe.Pointer(&ps))
 		return 0
 	case wmNCHitTest:
 		at := point{int32(int16(lParam)), int32(int16(lParam >> 16))}
@@ -618,7 +613,7 @@ func popupProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		// own tracking would end the hover at once.
 		t := trackMouse{Flags: tmeLeave, Track: hwnd}
 		t.Size = uint32(unsafe.Sizeof(t))
-		trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
+		ffi.TrackMouseEvent(unsafe.Pointer(&t))
 		tracking := w.tracking
 		w.tracking = true
 		r := wndProc(w.hwnd, message, wParam, mapped())
@@ -627,16 +622,16 @@ func popupProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmLButtonDown, wmRButtonDown, wmMButtonDown, wmXButtonDown, wmLButtonDblClk:
 		p.pressed = true
 		r := wndProc(w.hwnd, message, wParam, mapped())
-		if c, _, _ := getCapture.Call(); c == 0 {
-			setCapture.Call(hwnd)
+		if c := ffi.GetCapture(); c == 0 {
+			ffi.SetCapture(hwnd)
 		}
 		return r
 	case wmLButtonUp, wmRButtonUp, wmMButtonUp, wmXButtonUp:
 		r := wndProc(w.hwnd, message, wParam, mapped())
 		if wParam&(mkLButton|mkRButton|mkMButton|mkXButton1|mkXButton2) == 0 {
 			p.pressed = false
-			if c, _, _ := getCapture.Call(); c == hwnd {
-				releaseCapture.Call()
+			if c := ffi.GetCapture(); c == hwnd {
+				ffi.ReleaseCapture()
 			}
 		}
 		return r
@@ -647,8 +642,8 @@ func popupProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		// Gone to the window or another of its popups, whose moves tell the
 		// views from now on, or past them all: the hover ends.
 		var at point
-		getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
-		under, _, _ := windowFromPoint.Call(uintptr(uint64(uint32(at.X)) | uint64(uint32(at.Y))<<32))
+		ffi.GetCursorPos(unsafe.Pointer(&at))
+		under := ffi.WindowFromPoint(ffiPoint(at))
 		if under == hwnd || under == w.hwnd {
 			return 0
 		}
@@ -666,6 +661,6 @@ func popupProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmNCDestroy:
 		delete(popupWindows, hwnd)
 	}
-	r, _, _ := defWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+	r := ffi.DefWindowProcW(hwnd, uintptr(message), wParam, lParam)
 	return r
 }

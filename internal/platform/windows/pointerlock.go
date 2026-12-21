@@ -6,22 +6,13 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
 	wmRawInput    = 0x00ff
 	rawMousePage  = 1
 	rawMouseUsage = 2
-)
-
-var (
-	clipCursor         = user32.NewProc("ClipCursor")
-	getClipCursor      = user32.NewProc("GetClipCursor")
-	warpCursor         = user32.NewProc("SetCursorPos")
-	showCursor         = user32.NewProc("ShowCursor")
-	registerRawInput   = user32.NewProc("RegisterRawInputDevices")
-	registeredRawInput = user32.NewProc("GetRegisteredRawInputDevices")
-	getRawInput        = user32.NewProc("GetRawInputData")
 )
 
 type rawInputDevice struct {
@@ -63,7 +54,7 @@ func (w *window) setPointerLock(it *driver.MountItem) {
 		return
 	}
 
-	foreground, _, _ := getForegroundWindow.Call()
+	foreground := ffi.GetForegroundWindow()
 	if foreground == 0 || foreground != w.owner() || w.destroying {
 		w.engine.Dispatch(token.Unlocked())
 		return
@@ -83,8 +74,8 @@ func (w *window) setPointerLock(it *driver.MountItem) {
 	}
 	var start point
 	var prior rect
-	at, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&start)))
-	clipped, _, _ := getClipCursor.Call(uintptr(unsafe.Pointer(&prior)))
+	at := ffi.GetCursorPos(unsafe.Pointer(&start))
+	clipped := ffi.GetClipCursor(unsafe.Pointer(&prior))
 	if at == 0 || clipped == 0 {
 		w.engine.Dispatch(token.Unlocked())
 		return
@@ -95,7 +86,7 @@ func (w *window) setPointerLock(it *driver.MountItem) {
 		return
 	}
 	box := rect{Left: start.X, Top: start.Y, Right: start.X + 1, Bottom: start.Y + 1}
-	if ok, _, _ := clipCursor.Call(uintptr(unsafe.Pointer(&box))); ok == 0 {
+	if ok := ffi.ClipCursor(unsafe.Pointer(&box)); ok == 0 {
 		setRawMouse(registration)
 		w.engine.Dispatch(token.Unlocked())
 		return
@@ -104,7 +95,7 @@ func (w *window) setPointerLock(it *driver.MountItem) {
 	lockedPointer.owner, lockedPointer.token = w, token
 	lockedPointer.start, lockedPointer.clip, lockedPointer.registration = start, prior, registration
 	for {
-		count, _, _ := showCursor.Call(0)
+		count := ffi.ShowCursor(0)
 		lockedPointer.hides++
 		if int32(count) < 0 {
 			break
@@ -118,14 +109,14 @@ func previousMouseRegistration() (rawInputDevice, bool) {
 	var count uint32
 	const size = unsafe.Sizeof(rawInputDevice{})
 	// Windows reports ERROR_INSUFFICIENT_BUFFER for this size probe.
-	if result, _, err := registeredRawInput.Call(0, uintptr(unsafe.Pointer(&count)), size); uint32(result) == 0xffffffff && err != errInsufficientBuffer {
+	if result, err := lastError(ffi.GetRegisteredRawInputDevices(nil, &count, size)); uint32(result) == 0xffffffff && err != errInsufficientBuffer {
 		return missing, false
 	}
 	if count == 0 {
 		return missing, true
 	}
 	devices := make([]rawInputDevice, count)
-	result, _, _ := registeredRawInput.Call(uintptr(unsafe.Pointer(&devices[0])), uintptr(unsafe.Pointer(&count)), size)
+	result, _ := ffi.GetRegisteredRawInputDevices(unsafe.Pointer(&devices[0]), &count, size)
 	if uint32(result) == 0xffffffff || result > uintptr(len(devices)) {
 		return missing, false
 	}
@@ -138,7 +129,7 @@ func previousMouseRegistration() (rawInputDevice, bool) {
 }
 
 func setRawMouse(registration rawInputDevice) bool {
-	ok, _, _ := registerRawInput.Call(uintptr(unsafe.Pointer(&registration)), 1, unsafe.Sizeof(registration))
+	ok := ffi.RegisterRawInputDevices(unsafe.Pointer(&registration), 1, unsafe.Sizeof(registration))
 	return ok != 0
 }
 
@@ -149,14 +140,14 @@ func (w *window) releasePointer(report bool) {
 	lock := lockedPointer
 	lockedPointer.owner, lockedPointer.hides = nil, 0
 	if lock.clip == virtualCursorBounds() {
-		clipCursor.Call(0)
+		ffi.ClipCursor(nil)
 	} else {
-		clipCursor.Call(uintptr(unsafe.Pointer(&lock.clip)))
+		ffi.ClipCursor(unsafe.Pointer(&lock.clip))
 	}
-	warpCursor.Call(uintptr(lock.start.X), uintptr(lock.start.Y))
+	ffi.SetCursorPos(uintptr(lock.start.X), uintptr(lock.start.Y))
 	setRawMouse(lock.registration)
 	for range lock.hides {
-		showCursor.Call(1)
+		ffi.ShowCursor(1)
 	}
 	if report && w.engine != nil {
 		w.engine.Dispatch(lock.token.Unlocked())
@@ -166,7 +157,7 @@ func (w *window) releasePointer(report bool) {
 func virtualCursorBounds() rect {
 	const xVirtualScreen, yVirtualScreen, cxVirtualScreen, cyVirtualScreen = 76, 77, 78, 79
 	metric := func(n uintptr) int32 {
-		v, _, _ := getSystemMetrics.Call(n)
+		v := ffi.GetSystemMetrics(n)
 		return int32(v)
 	}
 	x, y := metric(xVirtualScreen), metric(yVirtualScreen)
@@ -189,7 +180,7 @@ func (w *window) rawPointerMotion(handle uintptr) {
 	const absolute = 1       // MOUSE_MOVE_ABSOLUTE
 	var raw rawMouseInput
 	size := uint32(unsafe.Sizeof(raw))
-	n, _, _ := getRawInput.Call(handle, input, uintptr(unsafe.Pointer(&raw)), uintptr(unsafe.Pointer(&size)), unsafe.Sizeof(raw.Header))
+	n := ffi.GetRawInputData(handle, input, unsafe.Pointer(&raw), &size, unsafe.Sizeof(raw.Header))
 	if n >= unsafe.Sizeof(raw) && n != 0xffffffff && raw.Header.Type == 0 && raw.Flags&absolute == 0 {
 		w.pointerMotion(float64(raw.X), float64(raw.Y))
 	}

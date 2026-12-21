@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestDirectionMirrorsNativeControls runs a live Win32 window with an
@@ -69,9 +70,6 @@ func TestDirectionMirrorsNativeControls(t *testing.T) {
 		t.Fatal("the app did not start")
 	}
 
-	getItem := user32.NewProc("GetMenuItemInfoW")
-	itemCount := user32.NewProc("GetMenuItemCount")
-
 	waitFor := func(what string, cond func(w *window) bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -101,7 +99,7 @@ func TestDirectionMirrorsNativeControls(t *testing.T) {
 		t.Helper()
 		var walk func(uintptr)
 		walk = func(m uintptr) {
-			n, _, _ := itemCount.Call(m)
+			n := ffi.GetMenuItemCount(m)
 			if n == 0 {
 				t.Errorf("empty menu %#x", m)
 				return
@@ -111,7 +109,7 @@ func TestDirectionMirrorsNativeControls(t *testing.T) {
 					cbSize: uint32(unsafe.Sizeof(winMenuItemInfo{})),
 					fMask:  miimFType | miimSubMenu,
 				}
-				getItem.Call(m, i, 1, uintptr(unsafe.Pointer(&mi)))
+				ffi.GetMenuItemInfoW(m, i, 1, unsafe.Pointer(&mi))
 				if mi.fType&mfSeparator != 0 {
 					continue
 				}
@@ -142,7 +140,7 @@ func TestDirectionMirrorsNativeControls(t *testing.T) {
 		})
 		onMain(t, hwnd, func(w *window) {
 			// 1. Win32 menu bar and nested submenus carry MFT_RIGHTORDER in RTL only.
-			bar, _, _ := getMenu.Call(hwnd)
+			bar := ffi.GetMenu(hwnd)
 			if bar == 0 {
 				t.Fatalf("%s: GetMenu returned 0", phase)
 			}

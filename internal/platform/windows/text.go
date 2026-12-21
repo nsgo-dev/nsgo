@@ -31,13 +31,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/icu"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -87,7 +87,7 @@ var (
 			return nil
 		}
 		var c *comObject
-		if failed(f.call(dwGetSystemFontCollection, uintptr(unsafe.Pointer(&c)), 0)) {
+		if failed(ffi.DWGetSystemFontCollection(f.ptr(), unsafe.Pointer(&c), 0)) {
 			return nil
 		}
 		return c
@@ -147,7 +147,7 @@ func fontFallback(list string) *comObject {
 	defer f2.release()
 	var builder, system, fallback *comObject
 	defer releaseAll(&builder, &system)
-	if failed(f2.call(dw2CreateFontFallbackBuilder, uintptr(unsafe.Pointer(&builder)))) {
+	if failed(ffi.DW2CreateFontFallbackBuilder(f2.ptr(), unsafe.Pointer(&builder))) {
 		return nil
 	}
 	fonts := fontCollection()
@@ -159,15 +159,14 @@ func fontFallback(list string) *comObject {
 	for i, name := range names {
 		targets[i] = wide(name)
 	}
-	if failed(builder.callF(fallbackAddMapping, 1<<7, uintptr(unsafe.Pointer(&all)), 1,
-		uintptr(unsafe.Pointer(&targets[0])), uintptr(len(targets)), fonts.ptr(), 0, 0, f32(1))) {
+	if failed(ffi.FallbackAddMapping(builder.ptr(), unsafe.Pointer(&all), 1, &targets[0], uintptr(len(targets)), fonts.ptr(), 0, 0, 1)) {
 		return nil
 	}
 	// A custom fallback replaces the system's, which still covers what no family of the list has, such as emoji.
-	if !failed(f2.call(dw2GetSystemFontFallback, uintptr(unsafe.Pointer(&system)))) {
-		builder.call(fallbackAddMappings, system.ptr())
+	if !failed(ffi.DW2GetSystemFontFallback(f2.ptr(), unsafe.Pointer(&system))) {
+		ffi.FallbackAddMappings(builder.ptr(), system.ptr())
 	}
-	if failed(builder.call(fallbackCreateFontFallback, uintptr(unsafe.Pointer(&fallback)))) {
+	if failed(ffi.FallbackCreateFontFallback(builder.ptr(), unsafe.Pointer(&fallback))) {
 		return nil
 	}
 	fallbacks[list] = fallback
@@ -202,7 +201,7 @@ func typography(f driver.Font) *comObject {
 		return t
 	}
 	var t *comObject
-	if factory := dwriteFactory(); factory == nil || failed(factory.call(dwCreateTypography, uintptr(unsafe.Pointer(&t)))) {
+	if factory := dwriteFactory(); factory == nil || failed(ffi.DWCreateTypography(factory.ptr(), unsafe.Pointer(&t))) {
 		t = nil
 	}
 	for _, feat := range feats {
@@ -211,7 +210,7 @@ func typography(f driver.Font) *comObject {
 		name := driver.FontTagLE(feat.Tag)
 		param := uint32(max(feat.Value, 0))
 		if t != nil {
-			t.callRange(typographyAddFontFeature, 0, name, param)
+			ffi.TypographyAddFontFeature(t.ptr(), ffi.TextRange{Start: name, Length: param})
 		}
 	}
 	if len(typographies) >= maxTypographies {
@@ -277,8 +276,7 @@ func firstInstalled(list string) string {
 			for _, n := range names {
 				var index uint32
 				var exists int32
-				c.call(collectionFindFamilyName, uintptr(unsafe.Pointer(wide(n))), uintptr(unsafe.Pointer(&index)),
-					uintptr(unsafe.Pointer(&exists)))
+				ffi.CollectionFindFamilyName(c.ptr(), wide(n), &index, &exists)
 				if exists != 0 {
 					name = n
 					break
@@ -333,18 +331,15 @@ func metricsOf(font driver.Font) faceMetrics {
 		var index uint32
 		var exists int32
 		name := wide(key.family)
-		c.call(collectionFindFamilyName, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&index)),
-			uintptr(unsafe.Pointer(&exists)))
+		ffi.CollectionFindFamilyName(c.ptr(), name, &index, &exists)
 		if exists == 0 {
-			c.call(collectionFindFamilyName, uintptr(unsafe.Pointer(wide(defaultFontName))), uintptr(unsafe.Pointer(&index)),
-				uintptr(unsafe.Pointer(&exists)))
+			ffi.CollectionFindFamilyName(c.ptr(), wide(defaultFontName), &index, &exists)
 		}
 		var family, f *comObject
-		if exists != 0 && !failed(c.call(collectionGetFontFamily, uintptr(index), uintptr(unsafe.Pointer(&family)))) {
-			if !failed(family.call(familyGetFirstMatchingFont, fontWeight(key.weight), dwStretchNormal, fontStyle(key.italic),
-				uintptr(unsafe.Pointer(&f)))) {
+		if exists != 0 && !failed(ffi.CollectionGetFontFamily(c.ptr(), uintptr(index), unsafe.Pointer(&family))) {
+			if !failed(ffi.FamilyGetFirstMatchingFont(family.ptr(), fontWeight(key.weight), dwStretchNormal, fontStyle(key.italic), unsafe.Pointer(&f))) {
 				var fm fontMetrics
-				f.call(fontGetMetrics, uintptr(unsafe.Pointer(&fm)))
+				ffi.FontGetMetrics(f.ptr(), unsafe.Pointer(&fm))
 				if em := float32(fm.designUnitsPerEm); em > 0 {
 					m = faceMetrics{
 						ascent: float32(fm.ascent) / em, descent: float32(fm.descent) / em, xHeight: float32(fm.xHeight) / em,
@@ -414,22 +409,22 @@ func cachedTextFormat(key formatKey, axes map[string]float32) *comObject {
 	case driver.TextAlignJustify:
 		align = dwAlignJustified
 	}
-	format.call(formatSetTextAlignment, align)
+	ffi.FormatSetTextAlignment(format.ptr(), align)
 	if key.rtl {
 		// Leading and trailing alignments follow it.
-		format.call(formatSetReadingDirection, dwReadingRTL)
+		ffi.FormatSetReadingDirection(format.ptr(), dwReadingRTL)
 	}
 	if key.wrap != 0 {
-		format.call(formatSetWordWrapping, uintptr(key.wrap))
+		ffi.FormatSetWordWrapping(format.ptr(), uintptr(key.wrap))
 	}
 	if key.step > 0 {
-		format.callF(formatSetLineSpacing, 0b110, dwLineSpacingUniform, f32(key.step), f32(key.baseline))
+		ffi.FormatSetLineSpacing(format.ptr(), dwLineSpacingUniform, key.step, key.baseline)
 	}
 	if key.trim {
 		var sign *comObject
-		dwriteFactory().call(dwCreateEllipsisTrimmingSign, format.ptr(), uintptr(unsafe.Pointer(&sign)))
+		ffi.DWCreateEllipsisTrimmingSign(dwriteFactory().ptr(), format.ptr(), unsafe.Pointer(&sign))
 		trim := trimming{granularity: dwTrimmingCharacter}
-		format.call(formatSetTrimming, uintptr(unsafe.Pointer(&trim)), sign.ptr())
+		ffi.FormatSetTrimming(format.ptr(), unsafe.Pointer(&trim), sign.ptr())
 		sign.release()
 	}
 
@@ -464,22 +459,20 @@ func textFormat(font driver.Font) *comObject {
 		// The format holds the collection itself.
 		defer fonts.release()
 	}
-	if failed(f.callF(dwCreateTextFormat, 1<<5, uintptr(unsafe.Pointer(wide(fontName(font.Family)))), fonts.ptr(),
-		fontWeight(font.Weight), fontStyle(font.Italic), dwStretchNormal, f32(max(float32(font.Size), 0.1)),
-		uintptr(unsafe.Pointer(wide(font.Language))), uintptr(unsafe.Pointer(&format)))) {
+	if failed(ffi.DWCreateTextFormat(f.ptr(), wide(fontName(font.Family)), fonts.ptr(), fontWeight(font.Weight), fontStyle(font.Italic), dwStretchNormal, max(float32(font.Size), 0.1), wide(font.Language), unsafe.Pointer(&format))) {
 		return nil
 	}
 	if fallback := fontFallback(font.Family); fallback != nil {
 		// The format holds the fallback itself.
 		if format1 := format.query(&iidDWriteTextFormat1); format1 != nil {
-			format1.call(formatSetFontFallback, fallback.ptr())
+			ffi.FormatSetFontFallback(format1.ptr(), fallback.ptr())
 			format1.release()
 		}
 		fallback.release()
 	}
 	if vals := axisValues(font); len(vals) > 0 {
 		if format3 := format.query(&iidDWriteTextFormat3); format3 != nil {
-			format3.call(formatSetFontAxisValues, uintptr(unsafe.Pointer(&vals[0])), uintptr(len(vals)))
+			ffi.FormatSetFontAxisValues(format3.ptr(), unsafe.Pointer(&vals[0]), uintptr(len(vals)))
 			format3.release()
 		}
 	}
@@ -497,13 +490,23 @@ type inlineObject struct {
 
 var (
 	inlineVtbl = [7]uintptr{
-		syscall.NewCallback(inlineQueryInterface),
-		syscall.NewCallback(inlineAddRef),
-		syscall.NewCallback(inlineRelease),
-		syscall.NewCallback(inlineDraw),
-		syscall.NewCallback(inlineGetMetrics),
-		syscall.NewCallback(inlineGetOverhang),
-		syscall.NewCallback(inlineGetBreakConditions),
+		ffi.InlineQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return inlineQueryInterface((*inlineObject)(a0), (*guid)(a1), a2)
+		}),
+		ffi.InlineAddRef(func(a0 unsafe.Pointer) uintptr { return inlineAddRef((*inlineObject)(a0)) }),
+		ffi.InlineRelease(func(a0 unsafe.Pointer) uintptr { return inlineRelease((*inlineObject)(a0)) }),
+		ffi.InlineDraw(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) uintptr {
+			return inlineDraw((*inlineObject)(a0), a1, a2, a3, a4, a5, a6, a7)
+		}),
+		ffi.InlineGetMetrics(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return inlineGetMetrics((*inlineObject)(a0), (*inlineMetrics)(a1))
+		}),
+		ffi.InlineGetOverhang(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return inlineGetOverhang((*inlineObject)(a0), (*overhangMetrics)(a1))
+		}),
+		ffi.InlineGetBreakConditions(func(a0 unsafe.Pointer, a1 *uint32, a2 *uint32) uintptr {
+			return inlineGetBreakConditions((*inlineObject)(a0), a1, a2)
+		}),
 	}
 	inlinesMu sync.Mutex
 	inlines   = map[*inlineObject]struct{}{}
@@ -759,8 +762,7 @@ func (pt *preparedText) build() *comObject {
 		units = []uint16{0}
 	}
 	var layout *comObject
-	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&units[0])), uintptr(len(pt.units)),
-		format.ptr(), f32(unbounded), f32(unboundedHeight), uintptr(unsafe.Pointer(&layout)))) {
+	if failed(ffi.DWCreateTextLayout(dwriteFactory().ptr(), &units[0], uintptr(len(pt.units)), format.ptr(), unbounded, unboundedHeight, unsafe.Pointer(&layout))) {
 		return nil
 	}
 	var spacing, layout4 *comObject
@@ -770,21 +772,21 @@ func (pt *preparedText) build() *comObject {
 		f := r.style.Font
 		if f.Family != base.Family {
 			name := wide(fontName(f.Family))
-			layout.callRange(layoutSetFontFamilyName, 0, r.start, n, uintptr(unsafe.Pointer(name)))
+			ffi.LayoutSetFontFamilyName(layout.ptr(), name, ffi.TextRange{Start: r.start, Length: n})
 		}
 		if f.Weight != base.Weight {
-			layout.callRange(layoutSetFontWeight, 0, r.start, n, fontWeight(f.Weight))
+			ffi.LayoutSetFontWeight(layout.ptr(), fontWeight(f.Weight), ffi.TextRange{Start: r.start, Length: n})
 		}
 		if f.Italic != base.Italic {
-			layout.callRange(layoutSetFontStyle, 0, r.start, n, fontStyle(f.Italic))
+			ffi.LayoutSetFontStyle(layout.ptr(), fontStyle(f.Italic), ffi.TextRange{Start: r.start, Length: n})
 		}
 		if sz := max(float32(f.Size), 0.1); sz != baseSize {
-			layout.callRange(layoutSetFontSize, 1, r.start, n, f32(sz))
+			ffi.LayoutSetFontSize(layout.ptr(), sz, ffi.TextRange{Start: r.start, Length: n})
 		}
 		if f.Language != base.Language {
 			// The format has the text's own; a span in another language picks its glyphs and fallback by its own.
 			locale := wide(f.Language)
-			layout.callRange(layoutSetLocaleName, 0, r.start, n, uintptr(unsafe.Pointer(locale)))
+			ffi.LayoutSetLocaleName(layout.ptr(), locale, ffi.TextRange{Start: r.start, Length: n})
 		}
 		if driver.FontAxesKey(f) != baseAxesKey {
 			if layout4 == nil {
@@ -796,7 +798,7 @@ func (pt *preparedText) build() *comObject {
 				if len(vals) > 0 {
 					ptr = uintptr(unsafe.Pointer(&vals[0]))
 				}
-				layout4.callRange(layoutSetFontAxisValues, 0, r.start, n, ptr, uintptr(len(vals)))
+				ffi.LayoutSetFontAxisValues(layout4.ptr(), ptr, uintptr(len(vals)), ffi.TextRange{Start: r.start, Length: n})
 			}
 		}
 		if ls := float32(r.style.LetterSpacing); ls != 0 {
@@ -804,11 +806,11 @@ func (pt *preparedText) build() *comObject {
 				spacing = layout.query(&iidDWriteTextLayout1)
 			}
 			if spacing != nil {
-				spacing.callRange(layoutSetCharacterSpacing, 0b111, r.start, n, f32(0), f32(ls), f32(0))
+				ffi.LayoutSetCharacterSpacing(spacing.ptr(), 0, ls, 0, ffi.TextRange{Start: r.start, Length: n})
 			}
 		}
 		if t := typography(f); t != nil {
-			layout.callRange(layoutSetTypography, 0, r.start, n, t.ptr())
+			ffi.LayoutSetTypography(layout.ptr(), t.ptr(), ffi.TextRange{Start: r.start, Length: n})
 			t.release()
 		}
 	}
@@ -826,14 +828,14 @@ func (pt *preparedText) build() *comObject {
 					n = 2
 				}
 				ls := float32(pt.runAt(at).style.LetterSpacing)
-				spacing.callRange(layoutSetCharacterSpacing, 0b111, at, n, f32(indent), f32(ls), f32(0))
+				ffi.LayoutSetCharacterSpacing(spacing.ptr(), indent, ls, 0, ffi.TextRange{Start: at, Length: n})
 			}
 		}
 	}
 	spacing.release()
 	layout4.release()
 	for i, a := range pt.attachments {
-		layout.callRange(layoutSetInlineObject, 0, a.pos, 1, pt.inlines[i].ptr())
+		ffi.LayoutSetInlineObject(layout.ptr(), pt.inlines[i].ptr(), ffi.TextRange{Start: a.pos, Length: 1})
 	}
 	return layout
 }
@@ -859,12 +861,12 @@ func paragraphStarts(units []uint16) []uint32 {
 // lineMetricsOf returns layout's lines.
 func lineMetricsOf(layout *comObject) []lineMetrics {
 	var count uint32
-	layout.call(layoutGetLineMetrics, 0, 0, uintptr(unsafe.Pointer(&count)))
+	ffi.LayoutGetLineMetrics(layout.ptr(), nil, 0, &count)
 	if count == 0 {
 		return nil
 	}
 	lines := make([]lineMetrics, count)
-	layout.call(layoutGetLineMetrics, uintptr(unsafe.Pointer(&lines[0])), uintptr(count), uintptr(unsafe.Pointer(&count)))
+	ffi.LayoutGetLineMetrics(layout.ptr(), unsafe.Pointer(&lines[0]), uintptr(count), &count)
 	return lines[:min(int(count), len(lines))]
 }
 
@@ -937,8 +939,7 @@ func inkWidth(layout *comObject, start, end uint32) (left, right float32) {
 	}
 	var buf [16]hitTestMetrics
 	var count uint32
-	layout.callF(layoutHitTestTextRange, 0b1100, uintptr(start), uintptr(end-start), f32(0), f32(0),
-		uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&count)))
+	ffi.LayoutHitTestTextRange(layout.ptr(), uintptr(start), uintptr(end-start), 0, 0, unsafe.Pointer(&buf[0]), uintptr(len(buf)), &count)
 	for _, m := range buf[:min(int(count), len(buf))] {
 		left, right = min(left, m.left), max(right, m.left+m.width)
 	}
@@ -957,8 +958,7 @@ func spanEdges(layout *comObject, start, end uint32) (left, right float32) {
 	edge := func(pos uint32, trailing uintptr) float32 {
 		var x, y float32
 		var m hitTestMetrics
-		layout.call(layoutHitTestTextPosition, uintptr(pos), trailing, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)),
-			uintptr(unsafe.Pointer(&m)))
+		ffi.LayoutHitTestTextPosition(layout.ptr(), uintptr(pos), trailing, &x, &y, unsafe.Pointer(&m))
 		return x
 	}
 	a, b := edge(start, 0), edge(end-1, 1)
@@ -976,8 +976,8 @@ func (pt *preparedText) Measure(maxWidth driver.Points) driver.Size {
 	if !maxWidth.IsAuto() {
 		limit = max(float32(maxWidth), 0)
 	}
-	pt.layout.callF(layoutSetMaxHeight, 1, f32(unboundedHeight))
-	pt.layout.callF(layoutSetMaxWidth, 1, f32(limit))
+	ffi.LayoutSetMaxHeight(pt.layout.ptr(), unboundedHeight)
+	ffi.LayoutSetMaxWidth(pt.layout.ptr(), limit)
 	raw := lineMetricsOf(pt.layout)
 	boxes := pt.stack(raw)
 	shown := pt.shown(len(boxes))
@@ -997,10 +997,10 @@ func (pt *preparedText) Measure(maxWidth driver.Points) driver.Size {
 		if pt.ellipsize != driver.EllipsizeClip {
 			// Apply the same height limit Layout uses so GetMetrics reflects
 			// DirectWrite's truncation before resetting the shared layout.
-			pt.layout.callF(layoutSetMaxHeight, 1, f32(dwHeight+0.01))
+			ffi.LayoutSetMaxHeight(pt.layout.ptr(), dwHeight+0.01)
 			var m textMetrics
-			pt.layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
-			pt.layout.callF(layoutSetMaxHeight, 1, f32(unboundedHeight))
+			ffi.LayoutGetMetrics(pt.layout.ptr(), unsafe.Pointer(&m))
+			ffi.LayoutSetMaxHeight(pt.layout.ptr(), unboundedHeight)
 			trimmedWidth, trimmedLines = m.widthWithTrailing, m.lineCount
 		}
 		softWrap := shown > 0 && boxes[shown-1].newline == 0
@@ -1017,7 +1017,7 @@ func (pt *preparedText) Measure(maxWidth driver.Points) driver.Size {
 		})
 	} else {
 		var m textMetrics
-		pt.layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+		ffi.LayoutGetMetrics(pt.layout.ptr(), unsafe.Pointer(&m))
 		firstTrimmed := len(raw) > 0 && raw[0].trimmed != 0
 		width = singlePassMeasureWidth(m.widthWithTrailing, limit, limit < unbounded, pt.cut != nil, firstTrimmed)
 	}
@@ -1082,7 +1082,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 	layout := pt.layout
 	if layout != nil {
 		pt.layout = nil
-		layout.callF(layoutSetMaxHeight, 1, f32(unboundedHeight))
+		ffi.LayoutSetMaxHeight(layout.ptr(), unboundedHeight)
 	} else {
 		layout = pt.build()
 	}
@@ -1092,7 +1092,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 	l.layout = layout
 	l.carets.Set(l.caretLines)
 	// A little over the width, so that rounding does not wrap what fit.
-	layout.callF(layoutSetMaxWidth, 1, f32(max(float32(size.Width), 0)+0.01))
+	ffi.LayoutSetMaxWidth(layout.ptr(), max(float32(size.Width), 0)+0.01)
 	boxes := pt.stack(lineMetricsOf(layout))
 	shown := pt.shown(len(boxes))
 	if shown < len(boxes) {
@@ -1102,7 +1102,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		for _, b := range boxes[:shown] {
 			h += b.dwHeight
 		}
-		layout.callF(layoutSetMaxHeight, 1, f32(h+0.01))
+		ffi.LayoutSetMaxHeight(layout.ptr(), h+0.01)
 	}
 	l.lines = boxes[:shown]
 	if pt.maxLines > 0 && pt.ellipsize == driver.EllipsizeClip && len(l.lines) > 0 {
@@ -1128,8 +1128,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		}
 		var x, y float32
 		var m hitTestMetrics
-		layout.call(layoutHitTestTextPosition, uintptr(a.pos), 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)),
-			uintptr(unsafe.Pointer(&m)))
+		ffi.LayoutHitTestTextPosition(layout.ptr(), uintptr(a.pos), 0, &x, &y, unsafe.Pointer(&m))
 		if m.isTrimmed != 0 {
 			continue
 		}
@@ -1214,13 +1213,13 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		}
 	}
 	for _, h := range l.hidden {
-		layout.callRange(layoutSetDrawingEffect, 0, h.start, h.length, hiddenEffectObj.ptr())
+		ffi.LayoutSetDrawingEffect(layout.ptr(), hiddenEffectObj.ptr(), ffi.TextRange{Start: h.start, Length: h.length})
 	}
 	if pt.emojiOnly && len(l.lines) == 1 && len(l.groups) == 1 && len(l.colors) == 0 && len(l.backgrounds) == 0 && len(l.decorations) == 0 {
 		l.emojiOnly = true
 		l.emojiText = pt.plain
-		layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&l.emojiMetrics)))
-		layout.call(layoutGetOverhangMetrics, uintptr(unsafe.Pointer(&l.emojiOverhang)))
+		ffi.LayoutGetMetrics(layout.ptr(), unsafe.Pointer(&l.emojiMetrics))
+		ffi.LayoutGetOverhangMetrics(layout.ptr(), unsafe.Pointer(&l.emojiOverhang))
 	}
 	return l
 }
@@ -1399,8 +1398,7 @@ func (l *textLayout) caretLines() driver.CaretLayout {
 		for pos := b.start; pos < b.end-b.newline; {
 			var x, y float32
 			var m hitTestMetrics
-			l.layout.call(layoutHitTestTextPosition, uintptr(pos), 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)),
-				uintptr(unsafe.Pointer(&m)))
+			ffi.LayoutHitTestTextPosition(l.layout.ptr(), uintptr(pos), 0, &x, &y, unsafe.Pointer(&m))
 			end := max(m.position+m.length, pos+1)
 			if cs, ce := l.orig(pos), l.orig(end); ce > cs {
 				cl.Clusters = append(cl.Clusters, driver.CaretCluster{Start: cs, End: ce,
@@ -1430,8 +1428,7 @@ func (l *textLayout) unindentRange(i int, start uint32, left, right float32) (fl
 	}
 	var x, y float32
 	var m hitTestMetrics
-	l.layout.call(layoutHitTestTextPosition, uintptr(start), 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)),
-		uintptr(unsafe.Pointer(&m)))
+	ffi.LayoutHitTestTextPosition(l.layout.ptr(), uintptr(start), 0, &x, &y, unsafe.Pointer(&m))
 	if m.bidiLevel&1 != 0 {
 		return left, right - indent
 	}
@@ -1494,7 +1491,7 @@ func (l *textLayout) effects(p *painter) {
 	for _, c := range l.colors {
 		col := colorOf(c.color)
 		var brush *comObject
-		p.dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&brush)))
+		ffi.RTCreateSolidColorBrush(p.dc.ptr(), unsafe.Pointer(&col), 0, unsafe.Pointer(&brush))
 		l.brushes = append(l.brushes, brush)
 		if c.shift != 0 && brush != nil {
 			if l.shifts == nil {
@@ -1502,7 +1499,7 @@ func (l *textLayout) effects(p *painter) {
 			}
 			l.shifts[brush] = c.shift
 		}
-		l.layout.callRange(layoutSetDrawingEffect, 0, c.start, c.length, brush.ptr())
+		ffi.LayoutSetDrawingEffect(l.layout.ptr(), brush.ptr(), ffi.TextRange{Start: c.start, Length: c.length})
 	}
 	l.generation = gfxGeneration
 }
@@ -1592,12 +1589,12 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 		}
 		if l.hasHidden || len(l.shifts) != 0 {
 			ctx := textDrawContext{shifts: l.shifts, dc: p.dc, defaultBrush: p.solid(l.color), scale: float32(p.scale), colorFont: true}
-			l.layout.callF(layoutDraw, 0b1100, uintptr(unsafe.Pointer(&ctx)), textRendererObj.ptr(), f32(x), f32(y+g.shift))
+			ffi.LayoutDraw(l.layout.ptr(), unsafe.Pointer(&ctx), unsafe.Pointer(&textRendererObj), x, y+g.shift)
 			runtime.KeepAlive(&ctx)
 		} else if len(l.groups) == 1 && l.drawEmojiAtlas(p, x, y+g.shift) {
 			// Drawn from the GPU color emoji atlas (or fast COLRv0 while deferred).
 		} else {
-			p.dc.callPoint(rtDrawTextLayout, x, y+g.shift, l.layout.ptr(), p.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
+			ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: x, Y: y + g.shift}, l.layout.ptr(), p.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
 		}
 		if clip {
 			p.pop()
@@ -1623,49 +1620,49 @@ func (l *textLayout) drawShadow(p *painter, x, y float32) {
 		releaseAll(&l.shadowImage, &l.shadowEffect, &l.shadowList)
 		l.shadowGeneration = gfxGeneration
 		bake := p.g.bake
-		if failed(bake.call(dcCreateCommandList, uintptr(unsafe.Pointer(&l.shadowList)))) {
+		if failed(ffi.DCCreateCommandList(bake.ptr(), unsafe.Pointer(&l.shadowList))) {
 			return
 		}
-		bake.call(dcSetTarget, l.shadowList.ptr())
-		bake.callF(rtSetDpi, 0b11, f32(96*p.scale), f32(96*p.scale))
-		bake.call(rtBeginDraw)
+		ffi.DCSetTarget(bake.ptr(), l.shadowList.ptr())
+		ffi.RTSetDpi(bake.ptr(), 96*p.scale, 96*p.scale)
+		ffi.RTBeginDraw(bake.ptr())
 		t := identity.d2d()
-		bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+		ffi.RTSetTransform(bake.ptr(), unsafe.Pointer(&t))
 		col := colorOf(driver.RGB(0))
 		var brush *comObject
-		bake.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&brush)))
+		ffi.RTCreateSolidColorBrush(bake.ptr(), unsafe.Pointer(&col), 0, unsafe.Pointer(&brush))
 		if brush != nil {
 			for _, g := range l.groups {
 				if l.hasHidden || len(l.shifts) != 0 {
 					ctx := textDrawContext{shifts: l.shifts, dc: bake, defaultBrush: brush, scale: float32(p.scale), shadow: true}
-					l.layout.callF(layoutDraw, 0b1100, uintptr(unsafe.Pointer(&ctx)), textRendererObj.ptr(), f32(0), f32(g.shift))
+					ffi.LayoutDraw(l.layout.ptr(), unsafe.Pointer(&ctx), unsafe.Pointer(&textRendererObj), 0, g.shift)
 					runtime.KeepAlive(&ctx)
 				} else {
-					bake.callPoint(rtDrawTextLayout, 0, g.shift, l.layout.ptr(), brush.ptr(), d2dDrawTextEnableColorFont)
+					ffi.RTDrawTextLayout(bake.ptr(), ffi.Point2F{X: 0, Y: g.shift}, l.layout.ptr(), brush.ptr(), d2dDrawTextEnableColorFont)
 				}
 			}
 			brush.release()
 		}
-		hr := bake.call(rtEndDraw, 0, 0)
-		bake.call(dcSetTarget, 0)
-		if failed(hr) || failed(l.shadowList.call(commandListClose)) ||
-			failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidShadow)), uintptr(unsafe.Pointer(&l.shadowEffect)))) {
+		hr := ffi.RTEndDraw(bake.ptr(), 0, 0)
+		ffi.DCSetTarget(bake.ptr(), 0)
+		if failed(hr) || failed(ffi.CommandListClose(l.shadowList.ptr())) ||
+			failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(&clsidShadow), unsafe.Pointer(&l.shadowEffect))) {
 			releaseAll(&l.shadowEffect, &l.shadowList)
 			return
 		}
 		const standardDeviation, color = 0, 1
 		sigma := max(float32(l.shadow.Radius)/2, 0)
 		c := colorOf(l.shadow.Color)
-		l.shadowEffect.call(effectSetValue, standardDeviation, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
-		l.shadowEffect.call(effectSetValue, color, d2dPropertyVector4, uintptr(unsafe.Pointer(&c)), 16)
-		l.shadowEffect.call(effectSetInput, 0, l.shadowList.ptr(), 1)
-		l.shadowEffect.call(effectGetOutput, uintptr(unsafe.Pointer(&l.shadowImage)))
+		ffi.EffectSetValue(l.shadowEffect.ptr(), standardDeviation, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
+		ffi.EffectSetValue(l.shadowEffect.ptr(), color, d2dPropertyVector4, unsafe.Pointer(&c), 16)
+		ffi.EffectSetInput(l.shadowEffect.ptr(), 0, l.shadowList.ptr(), 1)
+		ffi.EffectGetOutput(l.shadowEffect.ptr(), unsafe.Pointer(&l.shadowImage))
 		if l.shadowImage == nil {
 			return
 		}
 	}
 	at := pointF{x + float32(l.shadow.Offset.X), y + float32(l.shadow.Offset.Y)}
-	p.dc.call(dcDrawImage, l.shadowImage.ptr(), uintptr(unsafe.Pointer(&at)), 0, d2dInterpolationLinear, 0)
+	ffi.DCDrawImage(p.dc.ptr(), l.shadowImage.ptr(), unsafe.Pointer(&at), nil, d2dInterpolationLinear, 0)
 }
 
 // fonts returns the metrics and size of the font unit i is set in.
@@ -1715,8 +1712,7 @@ func (l *textLayout) indexAt(x, y float32) int {
 		}
 		var trailing, inside int32
 		var m hitTestMetrics
-		l.layout.callF(layoutHitTestPoint, 0b11, f32(x), f32(y-b.shift), uintptr(unsafe.Pointer(&trailing)),
-			uintptr(unsafe.Pointer(&inside)), uintptr(unsafe.Pointer(&m)))
+		ffi.LayoutHitTestPoint(l.layout.ptr(), x, y-b.shift, &trailing, &inside, unsafe.Pointer(&m))
 		if inside == 0 || int(m.position) >= len(l.offsets) {
 			return -1
 		}

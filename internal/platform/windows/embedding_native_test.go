@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestEmbeddedSystemKeysReachTheApp drives the window procedure of a NewView
@@ -34,8 +35,8 @@ func TestEmbeddedSystemKeysReachTheApp(t *testing.T) {
 		if err != nil {
 			return
 		}
-		setWindowPos.Call(embedded.Handle(), 0, 0, 0, 240, 100, swpNoActivate|swpNoZOrder)
-		setFocus.Call(embedded.Handle())
+		ffi.SetWindowPos(embedded.Handle(), 0, 0, 0, 240, 100, swpNoActivate|swpNoZOrder)
+		ffi.SetFocus(embedded.Handle())
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -69,13 +70,12 @@ func TestEmbeddedSystemKeysReachTheApp(t *testing.T) {
 		}
 	}
 	const altContext = 1 << 29
-	getState, setState := user32.NewProc("GetKeyboardState"), user32.NewProc("SetKeyboardState")
 	onMain(t, host, func(*window) {
 		var saved [256]byte
-		getState.Call(uintptr(unsafe.Pointer(&saved)))
-		defer setState.Call(uintptr(unsafe.Pointer(&saved)))
+		ffi.GetKeyboardState(unsafe.Pointer(&saved))
+		defer ffi.SetKeyboardState(unsafe.Pointer(&saved))
 		var state [256]byte
-		setState.Call(uintptr(unsafe.Pointer(&state)))
+		ffi.SetKeyboardState(unsafe.Pointer(&state))
 
 		hwnd := embedded.Handle()
 		wndProc(hwnd, wmSysKeyDown, vkF10, 1)
@@ -84,7 +84,7 @@ func TestEmbeddedSystemKeysReachTheApp(t *testing.T) {
 		}
 
 		state[vkMenu] = 0x80
-		setState.Call(uintptr(unsafe.Pointer(&state)))
+		ffi.SetKeyboardState(unsafe.Pointer(&state))
 		wndProc(hwnd, wmSysKeyDown, vkSpace, altContext|1)
 		if embedded.w.skipSysChar {
 			t.Error("unhandled Alt+Space was swallowed after F10")
@@ -127,35 +127,33 @@ func TestEmbeddedLifecycleFollowsRootWindow(t *testing.T) {
 
 	var err error
 	onMain(t, driverHost, func(*window) {
-		instance, _, _ := getModuleHandleW.Call(0)
+		instance := ffi.GetModuleHandleW(0)
 		className := wide("NsgoEmbeddedLifecycleHost")
 		wc := wndClassEx{
-			WndProc:   defWindowProcW.Addr(),
+			WndProc:   ffi.ProcDefWindowProcW.Addr(),
 			Instance:  instance,
 			ClassName: className,
 		}
 		wc.Size = uint32(unsafe.Sizeof(wc))
-		registerClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+		ffi.RegisterClassExW(unsafe.Pointer(&wc))
 
-		plainRoot, _, _ = createWindowExW.Call(0, uintptr(unsafe.Pointer(className)),
-			uintptr(unsafe.Pointer(wide("nsgo-plain-host"))), wsOverlappedWindow|wsClipChildren,
-			cwUseDefault, cwUseDefault, 320, 200, 0, 0, instance, 0)
+		plainRoot, _ = ffi.CreateWindowExW(0, className, wide("nsgo-plain-host"), wsOverlappedWindow|wsClipChildren, cwUseDefault, cwUseDefault, 320, 200, 0, 0, instance, 0)
 		if plainRoot == 0 {
 			return
 		}
-		showWindow.Call(plainRoot, swShow)
+		ffi.ShowWindow(plainRoot, swShow)
 
 		first, err = NewView(makeApp(firstScope), Options{Parent: plainRoot})
 		if err != nil {
 			return
 		}
-		setWindowPos.Call(first.Handle(), 0, 0, 0, 120, 80, swpNoActivate|swpNoZOrder)
+		ffi.SetWindowPos(first.Handle(), 0, 0, 0, 120, 80, swpNoActivate|swpNoZOrder)
 
 		second, err = NewView(makeApp(secondScope), Options{Parent: plainRoot})
 		if err != nil {
 			return
 		}
-		setWindowPos.Call(second.Handle(), 0, 120, 0, 120, 80, swpNoActivate|swpNoZOrder)
+		ffi.SetWindowPos(second.Handle(), 0, 120, 0, 120, 80, swpNoActivate|swpNoZOrder)
 	})
 	if plainRoot == 0 {
 		t.Fatal("could not create plain Win32 host window")
@@ -168,7 +166,7 @@ func TestEmbeddedLifecycleFollowsRootWindow(t *testing.T) {
 			if second != nil {
 				second.Close()
 			}
-			destroyWindow.Call(plainRoot)
+			ffi.DestroyWindow(plainRoot)
 		})
 	})
 	if err != nil {
@@ -202,7 +200,7 @@ func TestEmbeddedLifecycleFollowsRootWindow(t *testing.T) {
 		return shown(read(cx1)) && shown(read(cx2))
 	})
 
-	onMain(t, driverHost, func(*window) { showWindow.Call(plainRoot, swMinimize) })
+	onMain(t, driverHost, func(*window) { ffi.ShowWindow(plainRoot, swMinimize) })
 	waitFor("embedded views did not follow root minimize", func() bool {
 		return hidden(read(cx1)) && hidden(read(cx2))
 	})
@@ -211,7 +209,7 @@ func TestEmbeddedLifecycleFollowsRootWindow(t *testing.T) {
 	onMain(t, driverHost, func(*window) {
 		first.Close()
 		first = nil
-		showWindow.Call(plainRoot, swRestore)
+		ffi.ShowWindow(plainRoot, swRestore)
 	})
 	waitFor("remaining embedded view did not follow root restore", func() bool {
 		return shown(read(cx2))

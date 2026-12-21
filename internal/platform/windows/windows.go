@@ -49,6 +49,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -121,40 +122,6 @@ type Options struct {
 	// test is what a test host opens the app with.
 	test *testOpen
 }
-
-var (
-	user32   = syscall.NewLazyDLL("user32.dll")
-	kernel32 = syscall.NewLazyDLL("kernel32.dll")
-
-	registerClassExW  = user32.NewProc("RegisterClassExW")
-	createWindowExW   = user32.NewProc("CreateWindowExW")
-	defWindowProcW    = user32.NewProc("DefWindowProcW")
-	getMessageW       = user32.NewProc("GetMessageW")
-	translateMessage  = user32.NewProc("TranslateMessage")
-	dispatchMessageW  = user32.NewProc("DispatchMessageW")
-	postMessageW      = user32.NewProc("PostMessageW")
-	postQuitMessage   = user32.NewProc("PostQuitMessage")
-	showWindow        = user32.NewProc("ShowWindow")
-	setFocus          = user32.NewProc("SetFocus")
-	getFocus          = user32.NewProc("GetFocus")
-	getAncestor       = user32.NewProc("GetAncestor")
-	destroyWindow     = user32.NewProc("DestroyWindow")
-	beginPaint        = user32.NewProc("BeginPaint")
-	endPaint          = user32.NewProc("EndPaint")
-	invalidateRect    = user32.NewProc("InvalidateRect")
-	getClientRect     = user32.NewProc("GetClientRect")
-	adjustWindowRect  = user32.NewProc("AdjustWindowRect")
-	screenToClient    = user32.NewProc("ScreenToClient")
-	loadCursorW       = user32.NewProc("LoadCursorW")
-	loadIconW         = user32.NewProc("LoadIconW")
-	setWindowTextW    = user32.NewProc("SetWindowTextW")
-	getWindowLongPtrW = user32.NewProc("GetWindowLongPtrW")
-	setWindowLongPtrW = user32.NewProc("SetWindowLongPtrW")
-	getDpiForSystem   = user32.NewProc("GetDpiForSystem")
-	setDpiAwareness   = user32.NewProc("SetProcessDpiAwarenessContext")
-
-	getModuleHandleW = kernel32.NewProc("GetModuleHandleW")
-)
 
 const (
 	wmDestroy             = 0x0002
@@ -794,16 +761,16 @@ var windows = map[uintptr]*window{}
 
 // Indirections for tests verifying shutdown ordering without touching Win32.
 var (
-	destroyWindowFn     = func(hwnd uintptr) { destroyWindow.Call(hwnd) }
-	postQuitMessageFn   = func(code uintptr) { postQuitMessage.Call(code) }
+	destroyWindowFn     = func(hwnd uintptr) { ffi.DestroyWindow(hwnd) }
+	postQuitMessageFn   = func(code uintptr) { ffi.PostQuitMessage(code) }
 	uiaDisconnectHwndFn = func(hwnd uintptr) {
-		if uiaReturnRawElementProvider.Find() == nil {
-			uiaReturnRawElementProvider.Call(hwnd, 0, 0, 0)
+		if ffi.ProcUiaReturnRawElementProvider.Find() == nil {
+			ffi.UiaReturnRawElementProvider(hwnd, 0, 0, nil)
 		}
 	}
 )
 
-var wndProcCallback = syscall.NewCallback(wndProc)
+var wndProcCallback = ffi.WndProc(wndProc)
 
 func wide(s string) *uint16 {
 	p, err := syscall.UTF16PtrFromString(s)
@@ -823,7 +790,7 @@ func (w *window) launched(args launch) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
 	case len(args.Links) > 0 && len(args.Files) == 0:
 		// A window the app hid stays hidden: the app's handler shows what the link asks for.
-		if visible, _, _ := isWindowVisible.Call(w.hwnd); visible != 0 {
+		if visible := ffi.IsWindowVisible(w.hwnd); visible != 0 {
 			w.windowCommand(&driver.WindowCommand{Action: driver.WindowOrderFront})
 		}
 	default:
@@ -926,7 +893,7 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 		opts.Width, opts.Height = 480, 640
 	}
 	const perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
-	setDpiAwareness.Call(perMonitorAwareV2)
+	ffi.SetProcessDpiAwarenessContext(perMonitorAwareV2)
 	registerFonts(opts.Fonts)
 	w = newWindow(opts)
 	w.primary, w.app, w.opts = true, app, opts
@@ -937,7 +904,7 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 			w.composeTransparent()
 		}
 	}
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		w.scale = float64(dpi) / 96
 	}
 
@@ -960,11 +927,8 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 		ex |= wsExToolWindow
 	}
 	frame := rect{Right: w.px(opts.Width), Bottom: w.px(opts.Height)}
-	adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), style, 0)
-	hwnd, _, _ := createWindowExW.Call(ex, uintptr(unsafe.Pointer(className)),
-		uintptr(unsafe.Pointer(wide(opts.Title))), style,
-		cwUseDefault, cwUseDefault, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top),
-		0, 0, instance, 0)
+	ffi.AdjustWindowRect(unsafe.Pointer(&frame), style, 0)
+	hwnd, _ := ffi.CreateWindowExW(ex, className, wide(opts.Title), style, cwUseDefault, cwUseDefault, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top), 0, 0, instance, 0)
 	w.hwnd = hwnd
 	if w.transparent {
 		w.applyBare()
@@ -1018,7 +982,7 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 	}
 	// The engine starts once the window exists, so Mount can post to it.
 	var client rect
-	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
 	size := w.point(client.Right, client.Bottom)
 	prepareUpdates(opts.Updates, hwnd)
 	w.startEngine(app, opts, driver.Size{Width: size.X, Height: size.Y})
@@ -1059,7 +1023,7 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 func (w *window) serveMessages() {
 	var m msg
 	serveLoop(func() bool {
-		r, _, _ := getMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		r := ffi.GetMessageW(unsafe.Pointer(&m), 0, 0, 0)
 		if int32(r) <= 0 {
 			w.endMessages()
 			return false
@@ -1123,8 +1087,8 @@ func serveMessage(m *msg, own func(t *window) bool) {
 			return
 		}
 	}
-	translateMessage.Call(uintptr(unsafe.Pointer(m)))
-	dispatchMessageW.Call(uintptr(unsafe.Pointer(m)))
+	ffi.TranslateMessage(unsafe.Pointer(m))
+	ffi.DispatchMessageW(unsafe.Pointer(m))
 }
 
 // escapeFullscreenVideo leaves a fullscreen video on a non-repeated
@@ -1145,19 +1109,19 @@ func (w *window) escapeFullscreenVideo(vk, lParam uintptr) bool {
 // trusting AdjustWindowRect's system DPI, and centers it in the monitor's
 // work area, shrunk to fit it when fit is set.
 func (w *window) placeNew(width, height driver.Points, fit bool) {
-	if dpi, _, _ := getDpiForWindow.Call(w.hwnd); dpi != 0 {
+	if dpi := ffi.GetDpiForWindow(w.hwnd); dpi != 0 {
 		w.scale = float64(dpi) / 96
 	}
 	var outer, client rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&outer)))
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&outer))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	cx := outer.Right - outer.Left + w.px(width) - client.Right
 	cy := outer.Bottom - outer.Top + w.px(height) - client.Bottom
 	x, y := outer.Left, outer.Top
 	var mi monitorInfo
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	monitor, _, _ := monitorFromWindow.Call(w.hwnd, monitorDefaultNear)
-	if r, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); r != 0 {
+	monitor := ffi.MonitorFromWindow(w.hwnd, monitorDefaultNear)
+	if r := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&mi)); r != 0 {
 		work := mi.Work
 		workW, workH := work.Right-work.Left, work.Bottom-work.Top
 		if fit {
@@ -1165,7 +1129,7 @@ func (w *window) placeNew(width, height driver.Points, fit bool) {
 		}
 		x, y = work.Left+max(workW-cx, 0)/2, work.Top+max(workH-cy, 0)/2
 	}
-	setWindowPos.Call(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
+	ffi.SetWindowPos(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
 }
 
 // placeAt moves the new window to frame f, kept on the monitor nearest it.
@@ -1176,7 +1140,7 @@ func (w *window) placeAt(f driver.WindowFrame) {
 		f = f.OnScreen([]driver.Bounds{placement.display.VisibleFrame})
 		x, y := placement.pixel(f.X, f.Y)
 		w.setWindowPosAt(x, y, placement.px(f.Width), placement.px(f.Height))
-		if dpi, _, _ := getDpiForWindow.Call(w.hwnd); dpi != 0 {
+		if dpi := ffi.GetDpiForWindow(w.hwnd); dpi != 0 {
 			w.scale = float64(dpi) / 96
 		}
 		return
@@ -1184,14 +1148,14 @@ func (w *window) placeAt(f driver.WindowFrame) {
 	r := rect{Left: w.px(f.X), Top: w.px(f.Y), Right: w.px(f.X + f.Width), Bottom: w.px(f.Y + f.Height)}
 	var mi monitorInfo
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&r)), monitorDefaultNear)
-	if ok, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); ok != 0 {
+	monitor := ffi.MonitorFromRect(unsafe.Pointer(&r), monitorDefaultNear)
+	if ok := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&mi)); ok != 0 {
 		corner := w.point(mi.Work.Left, mi.Work.Top)
 		size := w.point(mi.Work.Right-mi.Work.Left, mi.Work.Bottom-mi.Work.Top)
 		f = f.OnScreen([]driver.Bounds{{Origin: corner, Size: driver.Size{Width: size.X, Height: size.Y}}})
 	}
-	setWindowPos.Call(w.hwnd, 0, uintptr(w.px(f.X)), uintptr(w.px(f.Y)), uintptr(w.px(f.Width)), uintptr(w.px(f.Height)), swpNoZOrder|swpNoActivate)
-	if dpi, _, _ := getDpiForWindow.Call(w.hwnd); dpi != 0 {
+	ffi.SetWindowPos(w.hwnd, 0, uintptr(w.px(f.X)), uintptr(w.px(f.Y)), uintptr(w.px(f.Width)), uintptr(w.px(f.Height)), swpNoZOrder|swpNoActivate)
+	if dpi := ffi.GetDpiForWindow(w.hwnd); dpi != 0 {
 		w.scale = float64(dpi) / 96
 	}
 }
@@ -1200,7 +1164,7 @@ func (w *window) placeAt(f driver.WindowFrame) {
 func (w *window) setWindowPosAt(x, y, cx, cy int32) {
 	placing := w.placing
 	w.placing = true
-	setWindowPos.Call(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
+	ffi.SetWindowPos(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
 	w.placing = placing
 }
 
@@ -1230,17 +1194,17 @@ func newWindow(opts Options) *window {
 
 // registerClass registers NSGo's window class, once.
 func registerClass() (instance uintptr, className *uint16) {
-	instance, _, _ = getModuleHandleW.Call(0)
+	instance = ffi.GetModuleHandleW(0)
 	className = wide("NsgoWindow")
 	if classRegistered {
 		return instance, className
 	}
 	classRegistered = true
-	cursor, _, _ := loadCursorW.Call(0, idcArrow)
+	cursor := ffi.LoadCursorW(0, idcArrow)
 	// nsgo links the app's icon as group 1; without one the system's
 	// default stands. Windows picks the small icon from the same group.
 	const appIcon = 1
-	icon, _, _ := loadIconW.Call(instance, appIcon)
+	icon := ffi.LoadIconW(instance, appIcon)
 	wc := wndClassEx{
 		WndProc:   wndProcCallback,
 		Instance:  instance,
@@ -1249,7 +1213,7 @@ func registerClass() (instance uintptr, className *uint16) {
 		ClassName: className,
 	}
 	wc.Size = uint32(unsafe.Sizeof(wc))
-	registerClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+	ffi.RegisterClassExW(unsafe.Pointer(&wc))
 	return instance, className
 }
 
@@ -1388,17 +1352,14 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	frame := rect{Right: child.px(opts.Width), Bottom: child.px(opts.Height)}
 	if cfg.Kind == driver.SurfaceWindow {
-		adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), style, 0)
+		ffi.AdjustWindowRect(unsafe.Pointer(&frame), style, 0)
 	}
 	// Run and NewView register the class before the engine can open a
 	// surface. Reuse it directly here; calling registerClass from this path
 	// would make wndProc's callback initialization recursive.
-	instance, _, _ := getModuleHandleW.Call(0)
+	instance := ffi.GetModuleHandleW(0)
 	className := wide("NsgoWindow")
-	hwnd, _, _ := createWindowExW.Call(ex, uintptr(unsafe.Pointer(className)),
-		uintptr(unsafe.Pointer(wide(opts.Title))), style,
-		cwUseDefault, cwUseDefault, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top),
-		child.parentHandle(), 0, instance, 0)
+	hwnd, _ := ffi.CreateWindowExW(ex, className, wide(opts.Title), style, cwUseDefault, cwUseDefault, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top), child.parentHandle(), 0, instance, 0)
 	if hwnd == 0 {
 		return
 	}
@@ -1406,9 +1367,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	if child.transparent {
 		child.applyBare()
 	}
-	if cfg.Kind == driver.SurfacePanel && cfg.NoAnimation && dwmSetWindowAttribute.Find() == nil {
+	if cfg.Kind == driver.SurfacePanel && cfg.NoAnimation && ffi.ProcDwmSetWindowAttribute.Find() == nil {
 		on := int32(1)
-		dwmSetWindowAttribute.Call(hwnd, dwmwaTransitionsForceDisabled, uintptr(unsafe.Pointer(&on)), 4)
+		ffi.DwmSetWindowAttribute(hwnd, dwmwaTransitionsForceDisabled, unsafe.Pointer(&on), 4)
 	}
 	if cfg.Kind == driver.SurfaceWindow {
 		child.placeNew(opts.Width, opts.Height, true)
@@ -1416,19 +1377,19 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 			child.placeAt(opts.Frame)
 		}
 	} else if cfg.Kind == driver.SurfacePanel && opts.Frame.Move && cfg.Dock.Edge == driver.WindowPlaceDefault {
-		if dpi, _, _ := getDpiForWindow.Call(hwnd); dpi != 0 {
+		if dpi := ffi.GetDpiForWindow(hwnd); dpi != 0 {
 			child.scale = float64(dpi) / 96
 		}
 		child.setWindowFrame(opts.Frame)
-		if dpi, _, _ := getDpiForWindow.Call(hwnd); dpi != 0 {
+		if dpi := ffi.GetDpiForWindow(hwnd); dpi != 0 {
 			child.scale = float64(dpi) / 96
 		}
 	} else {
 		// At its monitor's scale, as placeNew sizes a window.
-		if dpi, _, _ := getDpiForWindow.Call(hwnd); dpi != 0 {
+		if dpi := ffi.GetDpiForWindow(hwnd); dpi != 0 {
 			child.scale = float64(dpi) / 96
 		}
-		setWindowPos.Call(hwnd, 0, 0, 0, uintptr(child.px(opts.Width)), uintptr(child.px(opts.Height)), swpNoActivate|swpNoZOrder)
+		ffi.SetWindowPos(hwnd, 0, 0, 0, uintptr(child.px(opts.Width)), uintptr(child.px(opts.Height)), swpNoActivate|swpNoZOrder)
 	}
 	windows[hwnd] = child
 	if runningIcon.big != 0 {
@@ -1461,7 +1422,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		w.ownPerf = nil
 	}
 	var client rect
-	getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
 	size := child.point(client.Right, client.Bottom)
 	child.engine = w.engine.Attach(cfg.ID, child)
 	if opts.test != nil {
@@ -1504,13 +1465,12 @@ func NewView(app engine.App, opts Options) (*View, error) {
 	}
 	w := newWindow(opts)
 	w.embedded, w.app, w.opts = true, app, opts
-	if dpi, _, _ := getDpiForWindow.Call(opts.Parent); dpi != 0 {
+	if dpi := ffi.GetDpiForWindow(opts.Parent); dpi != 0 {
 		w.scale = float64(dpi) / 96
 	}
 	instance, className := registerClass()
 	const style = wsChild | wsVisible | wsClipChildren | wsClipSiblings
-	hwnd, _, err := createWindowExW.Call(0, uintptr(unsafe.Pointer(className)), 0, style, 0, 0, 0, 0,
-		opts.Parent, 0, instance, 0)
+	hwnd, err := lastError(ffi.CreateWindowExW(0, className, nil, style, 0, 0, 0, 0, opts.Parent, 0, instance, 0))
 	if hwnd == 0 {
 		return nil, fmt.Errorf("no child window: %v", err)
 	}
@@ -1544,7 +1504,7 @@ func (v *View) SetTokens(t engine.Tokens) { v.w.opts.Host.Settings.SetTokens(t) 
 func (v *View) Close() {
 	if v.w.hwnd != 0 {
 		v.w.unobserveEmbeddedRoot()
-		destroyWindow.Call(v.w.hwnd)
+		ffi.DestroyWindow(v.w.hwnd)
 	}
 }
 
@@ -1568,7 +1528,7 @@ func (w *window) chromeItem(it *driver.MountItem) {
 	switch it.Kind {
 	case driver.ItemTitle:
 		w.title = it.Value
-		setWindowTextW.Call(w.hwnd, uintptr(unsafe.Pointer(wide(it.Value))))
+		ffi.SetWindowTextW(w.hwnd, wide(it.Value))
 	case driver.ItemWindow:
 		if it.Window() != nil {
 			w.windowCommand(it.Window())
@@ -1592,7 +1552,7 @@ func (w *window) owner() uintptr {
 		return 0
 	}
 	const gaRoot = 2
-	r, _, _ := getAncestor.Call(w.hwnd, gaRoot)
+	r := ffi.GetAncestor(w.hwnd, gaRoot)
 	return r
 }
 
@@ -1665,7 +1625,7 @@ func (w *window) MountCommitErr(seq uint64, b *driver.MountBatch) error {
 	}
 	driver.RetainBatchDrawings(b)
 	if w.batches.PushCommit(seq, b) {
-		postMessageW.Call(w.hwnd, wmApply, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmApply, 0, 0)
 	}
 	return nil
 }
@@ -1676,7 +1636,7 @@ func (w *window) MountCommitErr(seq uint64, b *driver.MountBatch) error {
 func (w *window) RequestFrame() {
 	w.frameWanted.Store(true)
 	if !w.fullRate.Load() {
-		postMessageW.Call(w.hwnd, wmFrame, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmFrame, 0, 0)
 	}
 }
 
@@ -1725,7 +1685,7 @@ func (w *window) applyBatches() {
 	if w.appliedSeq > w.presentedSeq && !w.destroying && !w.destroyed {
 		visible := uintptr(0)
 		if w.hwnd != 0 {
-			visible, _, _ = isWindowVisible.Call(w.hwnd)
+			visible = ffi.IsWindowVisible(w.hwnd)
 		}
 		if w.damage.idle() || visible == 0 {
 			w.markPresented(w.appliedSeq)
@@ -1762,7 +1722,7 @@ func (w *window) resize(size driver.Size) {
 	switch waitResizeBounded(done, w.closed, resizeWait) {
 	case winWaitCompleted:
 		w.applyBatches()
-		if visible, _, _ := isWindowVisible.Call(w.hwnd); visible != 0 {
+		if visible := ffi.IsWindowVisible(w.hwnd); visible != 0 {
 			w.frame()
 		}
 	case winWaitTimedOut:
@@ -1777,14 +1737,14 @@ func (w *window) post(fn func()) {
 	w.tasks = append(w.tasks, fn)
 	w.mu.Unlock()
 	if wake {
-		postMessageW.Call(w.hwnd, wmRun, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmRun, 0, 0)
 	}
 }
 
 func (w *window) runTasks() {
 	drainTasks(&w.mu, &w.tasks, func() {
 		if w.hwnd != 0 {
-			postMessageW.Call(w.hwnd, wmRun, 0, 0)
+			ffi.PostMessageW(w.hwnd, wmRun, 0, 0)
 		}
 	})
 }
@@ -1862,7 +1822,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			// Shown from a message of its own: the dialog's message loop
 			// must not run inside this one's batch.
 			w.alerts = append(w.alerts, *it.Alert())
-			postMessageW.Call(w.hwnd, wmAlert, 0, 0)
+			ffi.PostMessageW(w.hwnd, wmAlert, 0, 0)
 			continue
 		case driver.ItemStartDrag:
 			if cfg := it.DragSession(); cfg != nil {
@@ -2584,7 +2544,7 @@ func (w *window) presentFirst() {
 		w.orderFront()
 		return
 	}
-	showWindow.Call(w.hwnd, w.firstShowCommand(swShow))
+	ffi.ShowWindow(w.hwnd, w.firstShowCommand(swShow))
 }
 
 // firstShowCommand is how ShowWindow shows the window, cmd, but maximized the first time it shows when it is to open so (maximizeFirst): SW_SHOWMAXIMIZED sizes it to its monitor's work area before it is revealed, so it never shows at its size first.
@@ -3106,7 +3066,7 @@ func (w *window) pressBar(at driver.Point) bool {
 	w.showBar(v)
 	w.interruptScroll(v)
 	w.scrollEvent(v, driver.EventScrollDragStart)
-	setCapture.Call(w.hwnd)
+	ffi.SetCapture(w.hwnd)
 	w.dragBar(at)
 	return true
 }
@@ -3197,7 +3157,7 @@ func (w *window) pointerMoved(x, y int32) {
 		w.tracking = true
 		t := trackMouse{Flags: tmeLeave, Track: w.hwnd}
 		t.Size = uint32(unsafe.Sizeof(t))
-		trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
+		ffi.TrackMouseEvent(unsafe.Pointer(&t))
 	}
 	w.pointer, w.pointerIn = w.point(x, y), true
 	w.hoverViews()
@@ -3369,7 +3329,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if w != nil && w.embedded && message == wmWindowPosChanged {
 			w.syncEmbeddedRoot()
 		}
-		r, _, _ := defWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+		r := ffi.DefWindowProcW(hwnd, uintptr(message), wParam, lParam)
 		return r
 	}
 	if !w.embedded {
@@ -3507,7 +3467,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	if message == wmMouseMove {
 		if w.opts.test != nil && w.kind == driver.SurfacePanel {
 			at := point{int32(int16(lParam)), int32(int16(lParam >> 16))}
-			ok, _, _ := clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+			ok := ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&at))
 			w.testPanelPointer, w.testPanelPointerSet = at, ok != 0
 		}
 		w.held = wParam
@@ -3675,11 +3635,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		if !w.placing && lParam != 0 {
 			r := *(**rect)(unsafe.Pointer(&lParam)) // the message's, valid while it is handled
-			setWindowPos.Call(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
+			ffi.SetWindowPos(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
 		}
 		if w.engine != nil {
 			var client rect
-			getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+			ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
 			if size := w.point(client.Right, client.Bottom); size.X > 0 && size.Y > 0 {
 				w.engine.Resize(driver.Size{Width: size.X, Height: size.Y}, driver.Geometry{})
 				if w.panelStepping {
@@ -3778,8 +3738,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.held = wParam & 0xffff
 		if w.embedded {
 			// A child window takes the keyboard when pressed.
-			if f, _, _ := getFocus.Call(); f != hwnd {
-				setFocus.Call(hwnd)
+			if f := ffi.GetFocus(); f != hwnd {
+				ffi.SetFocus(hwnd)
 			}
 		}
 		w.hideMenuBar()
@@ -3905,7 +3865,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		if w.barDrag != nil {
 			w.releaseBar()
-			releaseCapture.Call()
+			ffi.ReleaseCapture()
 			w.hoverBars(at)
 			w.redrawAll()
 			return 0
@@ -3994,7 +3954,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.fieldContextMenu(nil)
 		} else {
 			at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
-			screenToClient.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+			ffi.ScreenToClient(hwnd, unsafe.Pointer(&at))
 			if p := w.point(at.X, at.Y); !w.fieldContextMenu(&p) {
 				w.contextMenu(p)
 			}
@@ -4100,7 +4060,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmMouseWheel, wmMouseHWheel:
 		// Wheel messages carry screen coordinates.
 		at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
-		screenToClient.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+		ffi.ScreenToClient(hwnd, unsafe.Pointer(&at))
 		delta := int16(wParam >> 16 & 0xffff)
 		if w.hostedWheel(at.X, at.Y, delta, message == wmMouseHWheel) {
 			return 0
@@ -4143,7 +4103,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			}
 		}
 	}
-	r, _, _ := defWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+	r := ffi.DefWindowProcW(hwnd, uintptr(message), wParam, lParam)
 	return r
 }
 

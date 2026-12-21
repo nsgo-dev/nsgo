@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestEdgeDockedPanelsUseNativeMonitorWorkAreas drives core panels through the real window harness. Expectations come from Win32 work-area pixels, independently of DockWindow's logical-coordinate placement.
@@ -62,19 +63,17 @@ func TestEdgeDockedPanelsUseNativeMonitorWorkAreas(t *testing.T) {
 	var controlStyle uintptr
 	var controlError error
 	onMain(t, root, func(*window) {
-		instance, _, _ := getModuleHandleW.Call(0)
-		control, _, err := createWindowExW.Call(wsExNoActivate, uintptr(unsafe.Pointer(wide("STATIC"))),
-			uintptr(unsafe.Pointer(wide("NSGo dock desktop availability"))), wsOverlappedWindow|wsVisible,
-			20, 20, 160, 90, 0, 0, instance, 0)
+		instance := ffi.GetModuleHandleW(0)
+		control, err := lastError(ffi.CreateWindowExW(wsExNoActivate, wide("STATIC"), wide("NSGo dock desktop availability"), wsOverlappedWindow|wsVisible, 20, 20, 160, 90, 0, 0, instance, 0))
 		if control == 0 {
 			controlError = err
 			return
 		}
-		defer destroyWindow.Call(control)
-		controlStyle, _, _ = getWindowLongPtrW.Call(control, gwlStyle)
-		shown, _, _ := isWindowVisible.Call(control)
+		defer ffi.DestroyWindow(control)
+		controlStyle = ffi.GetWindowLongPtrW(control, gwlStyle)
+		shown := ffi.IsWindowVisible(control)
 		controlVisible = shown != 0
-		shown, _, _ = isWindowVisible.Call(keyboard)
+		shown = ffi.IsWindowVisible(keyboard)
 		keyboardVisible = shown != 0
 	})
 	if controlError != nil {
@@ -86,7 +85,7 @@ func TestEdgeDockedPanelsUseNativeMonitorWorkAreas(t *testing.T) {
 	// A window shows once its first batch is applied, which can come after it registers.
 	for deadline := time.Now().Add(5 * time.Second); !keyboardVisible && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		onMain(t, root, func(*window) {
-			shown, _, _ := isWindowVisible.Call(keyboard)
+			shown := ffi.IsWindowVisible(keyboard)
 			keyboardVisible = shown != 0
 		})
 	}
@@ -154,9 +153,9 @@ func TestEdgeDockedPanelsUseNativeMonitorWorkAreas(t *testing.T) {
 				var native *window
 				var focused, foreground uintptr
 				onMain(t, root, func(*window) {
-					setFocus.Call(keyboard)
-					focused, _, _ = getFocus.Call()
-					foreground, _, _ = getForegroundWindow.Call()
+					ffi.SetFocus(keyboard)
+					focused = ffi.GetFocus()
+					foreground = ffi.GetForegroundWindow()
 				})
 				if focused != keyboard {
 					t.Fatal("the keyboard window did not accept native focus")
@@ -190,8 +189,8 @@ func TestEdgeDockedPanelsUseNativeMonitorWorkAreas(t *testing.T) {
 								}
 							}
 							if native != nil {
-								getWindowRect.Call(native.hwnd, uintptr(unsafe.Pointer(&got)))
-								v, _, _ := isWindowVisible.Call(native.hwnd)
+								ffi.GetWindowRect(native.hwnd, unsafe.Pointer(&got))
+								v := ffi.IsWindowVisible(native.hwnd)
 								shown = v != 0
 							}
 						})
@@ -210,12 +209,12 @@ func TestEdgeDockedPanelsUseNativeMonitorWorkAreas(t *testing.T) {
 					}
 					onMain(t, root, func(*window) {
 						const exStyle = ^uintptr(19) // GWL_EXSTYLE.
-						ex, _, _ := getWindowLongPtrW.Call(native.hwnd, exStyle)
+						ex := ffi.GetWindowLongPtrW(native.hwnd, exStyle)
 						if ex&wsExNoActivate == 0 {
 							t.Error("the docked panel lost WS_EX_NOACTIVATE")
 						}
-						focus, _, _ := getFocus.Call()
-						front, _, _ := getForegroundWindow.Call()
+						focus := ffi.GetFocus()
+						front := ffi.GetForegroundWindow()
 						if focus != focused || front != foreground {
 							t.Error("showing or resizing the docked panel changed native keyboard focus or the foreground window")
 						}
@@ -228,7 +227,7 @@ func TestEdgeDockedPanelsUseNativeMonitorWorkAreas(t *testing.T) {
 					check(size, true)
 				}
 				onMain(t, root, func(*window) {
-					result, _, _ := user32.NewProc("SendMessageW").Call(native.hwnd, wmMouseActivate, keyboard, wmLButtonDown<<16|1)
+					result := ffi.SendMessageW(native.hwnd, wmMouseActivate, keyboard, wmLButtonDown<<16|1)
 					if result != maNoActivate {
 						t.Errorf("native mouse activation result = %d, want MA_NOACTIVATE", result)
 					}

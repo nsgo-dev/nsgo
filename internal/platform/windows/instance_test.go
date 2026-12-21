@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // deliveryWait bounds how long a handoff may take. The owner's goroutine reads the message as soon as it is in the pipe, so this is far longer than delivery needs on a loaded runner, yet a lost message still fails the test in seconds rather than at the binary's timeout.
@@ -58,7 +58,7 @@ func TestInstanceReceivesAClosedSender(t *testing.T) {
 	if pipe == instanceInvalidHandle {
 		t.Fatalf("create pipe: %v", err)
 	}
-	defer closeHandle.Call(pipe)
+	defer ffi.CloseHandle(pipe)
 	path, link := `C:\Documents\closed.txt`, "umapp://open/closed"
 	payload := []byte(`{"mode":"tab","dir":"C:\\用户\\my folder"}`)
 	if err := sendInstance(name, launch{Files: []string{path}, Links: []string{link}, Data: payload, Task: "Open"}); err != nil {
@@ -128,7 +128,7 @@ func TestInstanceRejectsOversizedLaunch(t *testing.T) {
 	if pipe == instanceInvalidHandle {
 		t.Fatalf("create pipe: %v", err)
 	}
-	defer closeHandle.Call(pipe)
+	defer ffi.CloseHandle(pipe)
 
 	var logged bytes.Buffer
 	prevLog := log.Writer()
@@ -139,13 +139,13 @@ func TestInstanceRejectsOversizedLaunch(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		h, _, _ := createFileW.Call(uintptr(unsafe.Pointer(name)), instanceGenericWrite, 0, 0, instanceOpenExisting, 0, 0)
+		h, _ := ffi.CreateFileW(name, instanceGenericWrite, 0, 0, instanceOpenExisting, 0, 0)
 		if h == instanceInvalidHandle {
 			return
 		}
 		var written uint32
-		writeFile.Call(h, uintptr(unsafe.Pointer(&raw[0])), uintptr(len(raw)), uintptr(unsafe.Pointer(&written)), 0)
-		closeHandle.Call(h)
+		ffi.WriteFile(h, &raw[0], uintptr(len(raw)), &written, 0)
+		ffi.CloseHandle(h)
 	}()
 
 	if _, ok := receiveInstance(pipe); ok {
@@ -166,7 +166,7 @@ func TestInstancePipeDACLOwnerOnly(t *testing.T) {
 	if pipe == instanceInvalidHandle {
 		t.Fatalf("createInstancePipe: %v", err)
 	}
-	defer closeHandle.Call(pipe)
+	defer ffi.CloseHandle(pipe)
 
 	wantSID, err := currentUserSID()
 	if err != nil {
@@ -195,13 +195,13 @@ func TestInstanceClaimFailsWhenPipeAlreadyExists(t *testing.T) {
 	owner, already, claimErr := claimInstance(id, "", launch{})
 	if owner != nil || already || !errors.Is(claimErr, errInstancePipeUnavailable) {
 		owner.close()
-		closeHandle.Call(squatter)
+		ffi.CloseHandle(squatter)
 		t.Fatalf("claimInstance over existing pipe = (%v, %v, %v), want (nil, false, errInstancePipeUnavailable)", owner, already, claimErr)
 	}
 
 	// Closing the squatter pipe lets a clean claim succeed, proving the failed
 	// claim did not leak or retain the mutex.
-	closeHandle.Call(squatter)
+	ffi.CloseHandle(squatter)
 	owner, already, claimErr = claimInstance(id, "", launch{})
 	if claimErr != nil || already || owner == nil {
 		t.Fatalf("claimInstance after squatter closed = (%v, %v, %v), want owner", owner, already, claimErr)
@@ -236,7 +236,7 @@ func TestSendInstanceRejectsUntrustedServerIdentity(t *testing.T) {
 			if pipe == instanceInvalidHandle {
 				t.Fatalf("createInstancePipe: %v", err)
 			}
-			defer closeHandle.Call(pipe)
+			defer ffi.CloseHandle(pipe)
 
 			received := make(chan bool, 1)
 			go func() {

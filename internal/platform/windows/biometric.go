@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Windows Hello user verification through WinRT's
@@ -44,10 +45,10 @@ var (
 	windowsBiometricRuns biometricTracker
 
 	windowsBiometricAPIAvailable = func() bool {
-		return combase.Load() == nil &&
-			roGetActivationFactory.Find() == nil &&
-			windowsCreateString.Find() == nil &&
-			windowsDeleteString.Find() == nil
+		return ffi.ModCombase.Load() == nil &&
+			ffi.ProcRoGetActivationFactory.Find() == nil &&
+			ffi.ProcWindowsCreateString.Find() == nil &&
+			ffi.ProcWindowsDeleteString.Find() == nil
 	}
 
 	biometricActivationFactory = func(name string, iid *guid) *comObject {
@@ -80,9 +81,9 @@ func endWindowBiometrics(w *window) {
 func releaseBiometricAsync(op, asyncInfo *comObject, cancel bool) {
 	if asyncInfo != nil {
 		if cancel {
-			asyncInfo.call(ucvAsyncCancel)
+			ffi.UCVAsyncCancel(asyncInfo.ptr())
 		}
-		asyncInfo.call(ucvAsyncClose)
+		ffi.UCVAsyncClose(asyncInfo.ptr())
 		asyncInfo.release()
 	}
 	op.release()
@@ -111,7 +112,7 @@ func (w *window) checkBiometricAvailability(id uint32, deviceCredential bool) {
 		return
 	}
 	var op *comObject
-	hr := statics.call(ucvCheckAvailabilityAsync, uintptr(unsafe.Pointer(&op)))
+	hr := ffi.UCVCheckAvailabilityAsync(statics.ptr(), unsafe.Pointer(&op))
 	statics.release()
 	if failed(hr) || op == nil {
 		w.biometricAnswer(id, driver.BiometricNone)
@@ -131,7 +132,7 @@ func (w *window) checkBiometricAvailability(id uint32, deviceCredential bool) {
 		st := uintptr(status)
 		var avail int32
 		resultsOK := st == winHelloAsyncCompleted &&
-			!failed(op.call(asyncGetResults, uintptr(unsafe.Pointer(&avail))))
+			!failed(ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&avail)))
 		releaseBiometricAsync(op, asyncInfo, false)
 		index := windowsHelloAvailabilityKind(st, avail, resultsOK)
 		if deviceCredential {
@@ -140,7 +141,7 @@ func (w *window) checkBiometricAvailability(id uint32, deviceCredential bool) {
 		w.biometricPostAnswer(id, index)
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) && windowsBiometricRuns.claim(run) {
 		releaseBiometricAsync(op, asyncInfo, true)
@@ -182,13 +183,7 @@ func (w *window) biometricAuthenticate(id uint32, reason string) {
 		return
 	}
 	var op *comObject
-	hr := interop.call(
-		ucvInteropRequestVerificationForWindowAsync,
-		owner,
-		msg,
-		uintptr(unsafe.Pointer(&iidUCVVerificationOp)),
-		uintptr(unsafe.Pointer(&op)),
-	)
+	hr := ffi.UCVInteropRequestVerificationForWindowAsync(interop.ptr(), owner, msg, unsafe.Pointer(&iidUCVVerificationOp), unsafe.Pointer(&op))
 	deleteHString(msg)
 	interop.release()
 	if failed(hr) || op == nil {
@@ -212,7 +207,7 @@ func (w *window) biometricAuthenticate(id uint32, reason string) {
 		var errHR uintptr
 		switch st {
 		case winHelloAsyncCompleted:
-			resultsOK = !failed(op.call(asyncGetResults, uintptr(unsafe.Pointer(&result))))
+			resultsOK = !failed(ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&result)))
 		case winHelloAsyncError:
 			errHR = asyncErrorCode(op)
 		}
@@ -220,7 +215,7 @@ func (w *window) biometricAuthenticate(id uint32, reason string) {
 		w.biometricPostAnswer(id, windowsHelloVerificationResult(st, result, resultsOK, errHR))
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) && windowsBiometricRuns.claim(run) {
 		releaseBiometricAsync(op, asyncInfo, true)

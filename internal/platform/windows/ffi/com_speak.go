@@ -1,0 +1,43 @@
+//go:build windows && (amd64 || arm64)
+
+package ffi
+
+import (
+	"unsafe"
+)
+
+// The COM methods of speak.go reenter: they may run Go on the calling goroutine, or no one has shown they cannot.
+//
+//c0:com
+type speakMethods interface {
+	//c0:slot 8
+	AsyncActionGetResults(self uintptr) uintptr
+	//c0:slot 8
+	AsyncGetResults(self uintptr, result unsafe.Pointer) uintptr
+	//c0:slot 6
+	AsyncPutCompleted(self uintptr, completed uintptr) uintptr
+	//c0:slot 11
+	MediaSourceFromStream(self uintptr, ras uintptr, contentType uintptr, source unsafe.Pointer) uintptr
+	//c0:slot 11
+	OptionsPutAudioPitch(self uintptr, a0 float64)
+	//c0:slot 9
+	OptionsPutSpeakingRate(self uintptr, a0 float64)
+	//c0:slot 46
+	PlayerPause(self uintptr)
+	//c0:slot 45
+	PlayerPlay(self uintptr) uintptr
+	//c0:slot 7
+	PlayerPutAutoPlay(self uintptr, a0 uintptr)
+	//c0:slot 7
+	PlayerSource2PutSource(self uintptr, playable uintptr) uintptr
+	//c0:slot 6
+	Synthesizer2Options(self uintptr, options unsafe.Pointer) uintptr
+	//c0:slot 8
+	SynthesizerPutVoice(self uintptr, voice uintptr) uintptr
+	//c0:slot 6
+	SynthesizerToStream(self uintptr, text uintptr, op unsafe.Pointer) uintptr
+	//c0:slot 6
+	VoicesAll(self uintptr, all unsafe.Pointer) uintptr
+	//c0:slot 7
+	VoicesDefault(self uintptr, def unsafe.Pointer) uintptr
+}

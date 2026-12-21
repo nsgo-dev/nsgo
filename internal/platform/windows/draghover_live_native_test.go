@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestDragAreaKeepsHoverUnderAStillPointer rests the system's own pointer
@@ -64,22 +65,22 @@ func TestDragAreaKeepsHoverUnderAStillPointer(t *testing.T) {
 	}
 	var top uintptr
 	for deadline := time.Now().Add(5 * time.Second); top == 0; time.Sleep(20 * time.Millisecond) {
-		top, _, _ = findWindowW.Call(0, uintptr(unsafe.Pointer(wide(title))))
+		top = ffi.FindWindowW(nil, wide(title))
 		if top == 0 && time.Now().After(deadline) {
 			t.Fatalf("no window %q", title)
 		}
 	}
 	var scale float64
 	onMain(t, root, func(*window) {
-		setWindowPos.Call(top, 0, 100, 100, 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+		ffi.SetWindowPos(top, 0, 100, 100, 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
 		scale = windows[top].scale
 	})
-	setForegroundWindow.Call(top)
+	ffi.SetForegroundWindow(top)
 	time.Sleep(100 * time.Millisecond)
 	move := func(x, y float64) {
 		o := point{}
-		clientToScreen.Call(top, uintptr(unsafe.Pointer(&o)))
-		setCursorPos.Call(uintptr(o.X+int32(x*scale)), uintptr(o.Y+int32(y*scale)))
+		ffi.ClientToScreen(top, unsafe.Pointer(&o))
+		ffi.SetCursorPos(uintptr(o.X+int32(x*scale)), uintptr(o.Y+int32(y*scale)))
 		time.Sleep(40 * time.Millisecond)
 	}
 	// Each still spot hears one enter and keeps it while layouts commit.

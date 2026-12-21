@@ -20,6 +20,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A UI Automation client, as Narrator is one: UIAutomationClient.h's IUIAutomation, IUIAutomationElement and IUIAutomationElementArray, and a property-changed event handler made here. The handler's VARIANT comes by value, which x64 and arm64 pass as a pointer to a copy and 386 pushes, four words (propertyChangedSlot).
@@ -153,38 +154,36 @@ func TestUIAPropertyChangedEvents(t *testing.T) {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		const coinitMultithreaded = 0
-		coInitializeEx.Call(0, coinitMultithreaded)
-		defer coUninitialize.Call()
+		ffi.CoInitializeEx(0, coinitMultithreaded)
+		defer ffi.CoUninitialize()
 		var automation, root, condition, all *comObject
-		if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidCUIAutomation)), 0, clsctxInprocServer,
-			uintptr(unsafe.Pointer(&iidUIAutomation)), uintptr(unsafe.Pointer(&automation))); failed(hr) {
+		if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidCUIAutomation), 0, clsctxInprocServer, unsafe.Pointer(&iidUIAutomation), unsafe.Pointer(&automation)); failed(hr) {
 			listening <- hresultError("CoCreateInstance(CUIAutomation)", hr)
 			return
 		}
 		defer releaseAll(&all, &condition, &root, &automation)
-		if hr := automation.call(uiaElementFromHandle, hwnd, uintptr(unsafe.Pointer(&root))); failed(hr) || root == nil {
+		if hr := ffi.UIAElementFromHandle(automation.ptr(), hwnd, unsafe.Pointer(&root)); failed(hr) || root == nil {
 			listening <- hresultError("ElementFromHandle", hr)
 			return
 		}
 		// Reading the tree gives the client every element, as Narrator holds the ones it reads.
-		if hr := automation.call(uiaCreateTrueCondition, uintptr(unsafe.Pointer(&condition))); failed(hr) {
+		if hr := ffi.UIACreateTrueCondition(automation.ptr(), unsafe.Pointer(&condition)); failed(hr) {
 			listening <- hresultError("CreateTrueCondition", hr)
 			return
 		}
-		if hr := root.call(uiaElementFindAll, treeScopeDescendants, condition.ptr(), uintptr(unsafe.Pointer(&all))); failed(hr) || all == nil {
+		if hr := ffi.UIAElementFindAll(root.ptr(), treeScopeDescendants, condition.ptr(), unsafe.Pointer(&all)); failed(hr) || all == nil {
 			listening <- hresultError("FindAll", hr)
 			return
 		}
 		properties := []int32{propName, propFullDescription, propToggleState, propExpandCollapseState,
 			propSelectionItemSelected, propRangeValueValue, propValueValue}
-		if hr := automation.call(uiaAddPropertyChangedEventHandlerNativeArr, root.ptr(), treeScopeSubtree, 0,
-			uintptr(unsafe.Pointer(handler)), uintptr(unsafe.Pointer(&properties[0])), uintptr(len(properties))); failed(hr) {
+		if hr := ffi.UIAAddPropertyChangedEventHandlerNativeArr(automation.ptr(), root.ptr(), treeScopeSubtree, 0, unsafe.Pointer(handler), &properties[0], uintptr(len(properties))); failed(hr) {
 			listening <- hresultError("AddPropertyChangedEventHandlerNativeArray", hr)
 			return
 		}
 		listening <- nil
 		<-stop
-		automation.call(uiaRemoveAllEventHandlers)
+		ffi.UIARemoveAllEventHandlers(automation.ptr())
 	}()
 	defer func() {
 		close(stop)
@@ -339,26 +338,25 @@ func TestUIANotificationEvent(t *testing.T) {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		const coinitMultithreaded = 0
-		coInitializeEx.Call(0, coinitMultithreaded)
-		defer coUninitialize.Call()
+		ffi.CoInitializeEx(0, coinitMultithreaded)
+		defer ffi.CoUninitialize()
 		var automation, root *comObject
-		if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidCUIAutomation8)), 0, clsctxInprocServer,
-			uintptr(unsafe.Pointer(&iidUIAutomation5)), uintptr(unsafe.Pointer(&automation))); failed(hr) {
+		if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidCUIAutomation8), 0, clsctxInprocServer, unsafe.Pointer(&iidUIAutomation5), unsafe.Pointer(&automation)); failed(hr) {
 			listening <- hresultError("CoCreateInstance(CUIAutomation8)", hr)
 			return
 		}
 		defer releaseAll(&root, &automation)
-		if hr := automation.call(uiaElementFromHandle, hwnd, uintptr(unsafe.Pointer(&root))); failed(hr) || root == nil {
+		if hr := ffi.UIAElementFromHandle(automation.ptr(), hwnd, unsafe.Pointer(&root)); failed(hr) || root == nil {
 			listening <- hresultError("ElementFromHandle", hr)
 			return
 		}
-		if hr := automation.call(uiaAddNotificationEventHandler, root.ptr(), treeScopeSubtree, 0, uintptr(unsafe.Pointer(handler))); failed(hr) {
+		if hr := ffi.UIAAddNotificationEventHandler(automation.ptr(), root.ptr(), treeScopeSubtree, 0, unsafe.Pointer(handler)); failed(hr) {
 			listening <- hresultError("AddNotificationEventHandler", hr)
 			return
 		}
 		listening <- nil
 		<-stop
-		automation.call(uiaRemoveAllEventHandlers)
+		ffi.UIARemoveAllEventHandlers(automation.ptr())
 	}()
 	defer func() {
 		close(stop)
@@ -421,7 +419,7 @@ func TestUIANotificationOutOfProcess(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			if mode == "desktop" {
 				var session uint32
-				if r, _, _ := processIDToSession.Call(uintptr(os.Getpid()), uintptr(unsafe.Pointer(&session))); r != 0 && session == 0 {
+				if r, _ := ffi.ProcessIdToSessionId(uintptr(os.Getpid()), &session); r != 0 && session == 0 {
 					t.Skip("desktop-root UIA notifications require an interactive desktop session")
 				}
 			}
@@ -517,29 +515,28 @@ func TestUIANotificationOutOfProcess(t *testing.T) {
 func runExternalUIAClient(mode string) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	coInitializeEx.Call(0, 0) // COINIT_MULTITHREADED
-	defer coUninitialize.Call()
+	ffi.CoInitializeEx(0, 0) // COINIT_MULTITHREADED
+	defer ffi.CoUninitialize()
 	var automation, target *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidCUIAutomation8)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidUIAutomation5)), uintptr(unsafe.Pointer(&automation))); failed(hr) {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidCUIAutomation8), 0, clsctxInprocServer, unsafe.Pointer(&iidUIAutomation5), unsafe.Pointer(&automation)); failed(hr) {
 		fmt.Printf("UIA_ERR CoCreateInstance 0x%08x\n", uint32(hr))
 		return
 	}
 	defer releaseAll(&target, &automation)
 	if mode == "desktop" {
-		if hr := automation.call(uiaGetRootElement, uintptr(unsafe.Pointer(&target))); failed(hr) || target == nil {
+		if hr := ffi.UIAGetRootElement(automation.ptr(), unsafe.Pointer(&target)); failed(hr) || target == nil {
 			fmt.Printf("UIA_ERR GetRootElement 0x%08x\n", uint32(hr))
 			return
 		}
 	} else {
 		hwndVal, _ := strconv.ParseUint(os.Getenv("NSGO_UIA_TARGET_HWND"), 10, 64)
-		if hr := automation.call(uiaElementFromHandle, uintptr(hwndVal), uintptr(unsafe.Pointer(&target))); failed(hr) || target == nil {
+		if hr := ffi.UIAElementFromHandle(automation.ptr(), uintptr(hwndVal), unsafe.Pointer(&target)); failed(hr) || target == nil {
 			fmt.Printf("UIA_ERR ElementFromHandle 0x%08x\n", uint32(hr))
 			return
 		}
 	}
 	handler := &notificationHandler{vtbl: &notificationHandlerVtbl}
-	if hr := automation.call(uiaAddNotificationEventHandler, target.ptr(), treeScopeSubtree, 0, uintptr(unsafe.Pointer(handler))); failed(hr) {
+	if hr := ffi.UIAAddNotificationEventHandler(automation.ptr(), target.ptr(), treeScopeSubtree, 0, unsafe.Pointer(handler)); failed(hr) {
 		fmt.Printf("UIA_ERR AddNotificationEventHandler 0x%08x\n", uint32(hr))
 		return
 	}
@@ -555,5 +552,5 @@ func runExternalUIAClient(mode string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	automation.call(uiaRemoveAllEventHandlers)
+	ffi.UIARemoveAllEventHandlers(automation.ptr())
 }

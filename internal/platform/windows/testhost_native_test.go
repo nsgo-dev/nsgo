@@ -17,6 +17,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestTestHostChoosesNativeMenus chooses a menu bar item and an item of a
@@ -182,8 +184,6 @@ func TestTestHostCommitsCompositionBeforeBlur(t *testing.T) {
 	}
 }
 
-var immGetCandidateWindow = imm32.NewProc("ImmGetCandidateWindow")
-
 // TestWindowsCJKIMEComposition exercises Japanese, Chinese (Simplified), and
 // Korean IME preedit, candidate/composition window anchoring, cancellation,
 // external controlled value updates during composition, and commit (#3823).
@@ -253,19 +253,19 @@ func TestWindowsCJKIMEComposition(t *testing.T) {
 			onMain(t, hwnd, func(w *window) {
 				ts = &testSurface{w: w}
 				layouts = installedKeyboardLayouts()
-				origHKL, _, _ = activeKeyboardLayout.Call(0)
+				origHKL = ffi.GetKeyboardLayout(0)
 				cands := selectCandidateIMELayouts(layouts, 0, p.langID, func(hkl uintptr) bool {
-					r, _, _ := immIsIME.Call(hkl)
+					r := ffi.ImmIsIME(hkl)
 					return r != 0
 				})
 				if len(cands) > 0 {
 					activeHKL = cands[0]
-					activateKeyboardLayout.Call(activeHKL, 0)
+					ffi.ActivateKeyboardLayout(activeHKL, 0)
 				}
 			})
 			defer onMain(t, hwnd, func(w *window) {
 				if origHKL != 0 {
-					activateKeyboardLayout.Call(origHKL, 0)
+					ffi.ActivateKeyboardLayout(origHKL, 0)
 				}
 			})
 
@@ -312,10 +312,10 @@ func TestWindowsCJKIMEComposition(t *testing.T) {
 			var gotComp, gotCand bool
 			onMain(t, hwnd, func(w *window) {
 				w.withContext(func(himc uintptr) {
-					if r, _, _ := immGetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&compForm))); r != 0 {
+					if r := ffi.ImmGetCompositionWindow(himc, unsafe.Pointer(&compForm)); r != 0 {
 						gotComp = true
 					}
-					if r, _, _ := immGetCandidateWindow.Call(himc, 0, uintptr(unsafe.Pointer(&candForm))); r != 0 {
+					if r := ffi.ImmGetCandidateWindow(himc, 0, unsafe.Pointer(&candForm)); r != 0 {
 						gotCand = true
 					}
 				})
@@ -512,10 +512,10 @@ func TestTestHostKeyPositionsHoldTheirOwnSide(t *testing.T) {
 	step(ts.KeyCodeUp("ShiftRight", "shift"))
 	shifts("both up", false, false)
 
-	n, _, _ := getKeyboardLayoutList.Call(0, 0)
+	n := ffi.GetKeyboardLayoutList(0, nil)
 	enabled := make([]uintptr, n)
 	if n > 0 {
-		n, _, _ = getKeyboardLayoutList.Call(n, uintptr(unsafe.Pointer(&enabled[0])))
+		n = ffi.GetKeyboardLayoutList(n, &enabled[0])
 		enabled = enabled[:n]
 	}
 	klid, err := syscall.UTF16PtrFromString("0000040C")
@@ -523,17 +523,17 @@ func TestTestHostKeyPositionsHoldTheirOwnSide(t *testing.T) {
 		t.Fatal(err)
 	}
 	const klfNoTellShell = 0x80
-	french, _, _ := loadKeyboardLayoutW.Call(uintptr(unsafe.Pointer(klid)), klfNoTellShell)
+	french := ffi.LoadKeyboardLayoutW(klid, klfNoTellShell)
 	if french == 0 {
 		t.Skip("Windows cannot load the French keyboard layout")
 	}
 	if !slices.Contains(enabled, french) {
-		t.Cleanup(func() { unloadKeyboardLayout.Call(french) })
+		t.Cleanup(func() { ffi.UnloadKeyboardLayout(french) })
 	}
 	var previous uintptr
-	onMain(t, hwnd, func(*window) { previous, _, _ = activateKeyboardLayout.Call(french, 0) })
+	onMain(t, hwnd, func(*window) { previous = ffi.ActivateKeyboardLayout(french, 0) })
 	t.Cleanup(func() {
-		onMain(t, hwnd, func(*window) { activateKeyboardLayout.Call(previous, 0) })
+		onMain(t, hwnd, func(*window) { ffi.ActivateKeyboardLayout(previous, 0) })
 	})
 	step(ts.KeyCodeDown("KeyW", "w"))
 	var z, w bool
@@ -597,7 +597,7 @@ func TestTestHostClosesTheAppAsTheTestEnds(t *testing.T) {
 		t.Fatal("the app's own window is still open after the test's cleanups")
 	}
 	for _, hwnd := range hwnds {
-		if r, _, _ := isWindow.Call(hwnd); r != 0 {
+		if ffi.IsWindow(hwnd) != 0 {
 			t.Errorf("window %#x is still open after the test's cleanups", hwnd)
 		}
 	}
@@ -626,7 +626,7 @@ func TestTestHostRunsTwoAppsOnOneThread(t *testing.T) {
 	var threads []uintptr
 	for _, s := range apps {
 		s.onMain(func() {
-			id, _, _ := getWindowThreadProcessID.Call(s.w.hwnd, 0)
+			id := ffi.GetWindowThreadProcessId(s.w.hwnd, nil)
 			threads = append(threads, id)
 		})
 	}

@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -14,12 +15,6 @@ var (
 )
 
 const (
-	fileDialogGetFileName = 16
-	fileDialogAddText     = 11
-	fileDialogSetLabel    = 12
-	fileDialogSetState    = 14
-	oleWindowGetWindow    = 3
-
 	saveRefusalControl = 0x1000
 	dialogControlShown = 3 // CDCS_ENABLED | CDCS_VISIBLE
 )
@@ -60,7 +55,7 @@ func (p *saveDialogPreflight) fileOK(dialog *comObject) uintptr {
 	folder, name := saveDialogEdit(dialog)
 	p.pending = true
 	p.refusal = driver.Event{}
-	p.customize.call(fileDialogSetState, saveRefusalControl, 0)
+	ffi.FileDialogSetState(p.customize.ptr(), saveRefusalControl, 0)
 	p.attempt++
 	attempt := p.attempt
 	eng := p.w.engine
@@ -83,8 +78,8 @@ func (p *saveDialogPreflight) fileOK(dialog *comObject) uintptr {
 				if reason == "" {
 					reason = "The app refused the save destination."
 				}
-				p.customize.call(fileDialogSetLabel, saveRefusalControl, uintptr(unsafe.Pointer(wide(reason))))
-				p.customize.call(fileDialogSetState, saveRefusalControl, dialogControlShown)
+				ffi.FileDialogSetLabel(p.customize.ptr(), saveRefusalControl, wide(reason))
+				ffi.FileDialogSetState(p.customize.ptr(), saveRefusalControl, dialogControlShown)
 				return
 			}
 			if currentFolder, currentName := saveDialogEdit(dialog); currentFolder == folder && currentName == name {
@@ -126,22 +121,22 @@ func resubmitSaveDialog(dialog *comObject) bool {
 	}
 	defer window.release()
 	var hwnd uintptr
-	if failed(window.call(oleWindowGetWindow, uintptr(unsafe.Pointer(&hwnd)))) || hwnd == 0 {
+	if failed(ffi.OleWindowGetWindow(window.ptr(), &hwnd)) || hwnd == 0 {
 		return false
 	}
 	const idOK = 1
-	posted, _, _ := postMessageW.Call(hwnd, wmCommand, idOK, 0)
+	posted, _ := ffi.PostMessageW(hwnd, wmCommand, idOK, 0)
 	return posted != 0
 }
 
 func saveDialogEdit(dialog *comObject) (folderPath, name string) {
 	var folder *comObject
-	if !failed(dialog.call(fileDialogGetFolder, uintptr(unsafe.Pointer(&folder)))) && folder != nil {
+	if !failed(ffi.FileDialogGetFolder(dialog.ptr(), unsafe.Pointer(&folder))) && folder != nil {
 		folderPath, _ = shellItemPath(folder)
 		folder.release()
 	}
 	var fileName *uint16
-	if !failed(dialog.call(fileDialogGetFileName, uintptr(unsafe.Pointer(&fileName)))) {
+	if !failed(ffi.FileDialogGetFileName(dialog.ptr(), &fileName)) {
 		name = takeString(fileName)
 	}
 	return folderPath, name

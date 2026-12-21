@@ -7,19 +7,15 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
-	doDragDrop       = ole32.NewProc("DoDragDrop")
-	oleDuplicateData = ole32.NewProc("OleDuplicateData")
-	winIsWindow      = user32.NewProc("IsWindow")
-
 	iidDropSource       = parseGUID("00000121-0000-0000-c000-000000000046")
 	iidEnumFormatEtc    = parseGUID("00000103-0000-0000-c000-000000000046")
 	clsidDragDropHelper = parseGUID("4657278a-411b-11d2-839a-00c04fd918d0")
@@ -27,12 +23,7 @@ var (
 	iidDropTargetHelper = parseGUID("4657278b-411b-11d2-839a-00c04fd918d0")
 
 	callDoDragDrop = func(dataObj *valueDataObject, dropSrc *valueDropSource, allowed uint32, effect *uint32) uintptr {
-		hr, _, _ := doDragDrop.Call(
-			uintptr(unsafe.Pointer(dataObj)),
-			uintptr(unsafe.Pointer(dropSrc)),
-			uintptr(allowed),
-			uintptr(unsafe.Pointer(effect)),
-		)
+		hr := ffi.DoDragDrop(unsafe.Pointer(dataObj), unsafe.Pointer(dropSrc), uintptr(allowed), effect)
 		return hr
 	}
 )
@@ -162,7 +153,7 @@ func (w *window) clearDragInputState() {
 	w.pressing = nil
 	w.pressFrom = nil
 	if w.hwnd != 0 {
-		killTimer.Call(w.hwnd, longPressTimer)
+		ffi.KillTimer(w.hwnd, longPressTimer)
 	}
 	clear(w.mouseHeld)
 	_, _ = w.fingers.Cancel(w.pointer)
@@ -204,7 +195,7 @@ func (w *window) queueStartDragSession(cfg *driver.DragSessionConfig) {
 	w.pendingDrags = append(w.pendingDrags, sess)
 	// Start DoDragDrop from a posted message of its own so its modal message
 	// loop never nests inside w.applyBatches().
-	postMessageW.Call(w.hwnd, wmStartDrag, 0, 0)
+	ffi.PostMessageW(w.hwnd, wmStartDrag, 0, 0)
 }
 
 func (w *window) runPendingDragSessions() {
@@ -286,8 +277,8 @@ func (w *window) runDragSession(sess *winDragSession) {
 	// wmStartDrag, and release capture while hasActiveWinValueDrag() is true so
 	// WM_CAPTURECHANGED dispatches nothing spurious.
 	w.clearDragInputState()
-	if cap, _, _ := getCapture.Call(); cap != 0 && cap == w.hwnd {
-		releaseCapture.Call()
+	if cap := ffi.GetCapture(); cap != 0 && cap == w.hwnd {
+		ffi.ReleaseCapture()
 	}
 
 	activeWinDragRunning++
@@ -320,8 +311,8 @@ func (w *window) cancelDragSession(sessionID uint64) {
 	// Wake OLE's DoDragDrop modal loop so QueryContinueDrag sees cancelledByApp
 	// and unwinds promptly even if the pointer is stationary.
 	if activeWinDragRunning > 0 {
-		if cap, _, _ := getCapture.Call(); cap != 0 {
-			postMessageW.Call(cap, wmMouseMove, uintptr(sess.dragButton), 0)
+		if cap := ffi.GetCapture(); cap != 0 {
+			ffi.PostMessageW(cap, wmMouseMove, uintptr(sess.dragButton), 0)
 		}
 	}
 }
@@ -349,27 +340,24 @@ func attachWinDragImage(dataObj *valueDataObject, src driver.ImageSource, hotspo
 		BitCount: 32,
 	}
 	bi.Size = uint32(unsafe.Sizeof(bi)) - 4
-	dc, _, _ := createCompatibleDC.Call(0)
+	dc := ffi.CreateCompatibleDC(0)
 	if dc == 0 {
 		return
 	}
 	var bits unsafe.Pointer
-	dib, _, _ := createDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
-	deleteDC.Call(dc)
+	dib := ffi.CreateDIBSection(dc, unsafe.Pointer(&bi), 0, &bits, 0, 0)
+	ffi.DeleteDC(dc)
 	if dib == 0 || bits == nil {
 		if dib != 0 {
-			deleteObject.Call(dib)
+			ffi.DeleteObject(dib)
 		}
 		return
 	}
 	copy(unsafe.Slice((*byte)(bits), w*h*4), srcPix[:w*h*4])
 
 	var helper *comObject
-	if hr, _, _ := coCreateInstance.Call(
-		uintptr(unsafe.Pointer(&clsidDragDropHelper)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidDragSourceHelper)), uintptr(unsafe.Pointer(&helper)),
-	); failed(hr) || helper == nil {
-		deleteObject.Call(dib)
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidDragDropHelper), 0, clsctxInprocServer, unsafe.Pointer(&iidDragSourceHelper), unsafe.Pointer(&helper)); failed(hr) || helper == nil {
+		ffi.DeleteObject(dib)
 		return
 	}
 	defer helper.release()
@@ -385,8 +373,8 @@ func attachWinDragImage(dataObj *valueDataObject, src driver.ImageSource, hotspo
 		HBmpDragImage: dib,
 		CrColorKey:    oleClrNone,
 	}
-	if hr := helper.call(dragSourceInitBitmap, uintptr(unsafe.Pointer(&sdi)), uintptr(unsafe.Pointer(dataObj))); failed(hr) {
-		deleteObject.Call(dib)
+	if hr := ffi.DragSourceInitBitmap(helper.ptr(), unsafe.Pointer(&sdi), unsafe.Pointer(dataObj)); failed(hr) {
+		ffi.DeleteObject(dib)
 	}
 }
 
@@ -408,11 +396,17 @@ var (
 func getValueDropSourceVtbl() *[5]uintptr {
 	valueDropSourceOnce.Do(func() {
 		valueDropSourceVtbl = [5]uintptr{
-			syscall.NewCallback(valueDropSourceQueryInterface),
-			syscall.NewCallback(valueDropSourceAddRef),
-			syscall.NewCallback(valueDropSourceRelease),
-			syscall.NewCallback(valueDropSourceQueryContinueDrag),
-			syscall.NewCallback(valueDropSourceGiveFeedback),
+			ffi.ValueDropSourceQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+				return valueDropSourceQueryInterface((*valueDropSource)(a0), (*guid)(a1), a2)
+			}),
+			ffi.ValueDropSourceAddRef(func(a0 unsafe.Pointer) uintptr { return valueDropSourceAddRef((*valueDropSource)(a0)) }),
+			ffi.ValueDropSourceRelease(func(a0 unsafe.Pointer) uintptr { return valueDropSourceRelease((*valueDropSource)(a0)) }),
+			ffi.ValueDropSourceQueryContinueDrag(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+				return valueDropSourceQueryContinueDrag((*valueDropSource)(a0), a1, a2)
+			}),
+			ffi.ValueDropSourceGiveFeedback(func(a0 unsafe.Pointer, a1 uintptr) uintptr {
+				return valueDropSourceGiveFeedback((*valueDropSource)(a0), a1)
+			}),
 		}
 	})
 	return &valueDropSourceVtbl
@@ -521,18 +515,36 @@ var (
 func getValueDataObjectVtbl() *[12]uintptr {
 	valueDataObjectOnce.Do(func() {
 		valueDataObjectVtbl = [12]uintptr{
-			syscall.NewCallback(valueDataQueryInterface),
-			syscall.NewCallback(valueDataAddRef),
-			syscall.NewCallback(valueDataRelease),
-			syscall.NewCallback(valueDataGetData),
-			syscall.NewCallback(valueDataGetDataHere),
-			syscall.NewCallback(valueDataQueryGetData),
-			syscall.NewCallback(valueDataGetCanonicalFormatEtc),
-			syscall.NewCallback(valueDataSetData),
-			syscall.NewCallback(valueDataEnumFormatEtc),
-			syscall.NewCallback(valueDataDAdvise),
-			syscall.NewCallback(valueDataDUnadvise),
-			syscall.NewCallback(valueDataEnumDAdvise),
+			ffi.ValueDataQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+				return valueDataQueryInterface((*valueDataObject)(a0), (*guid)(a1), a2)
+			}),
+			ffi.ValueDataAddRef(func(a0 unsafe.Pointer) uintptr { return valueDataAddRef((*valueDataObject)(a0)) }),
+			ffi.ValueDataRelease(func(a0 unsafe.Pointer) uintptr { return valueDataRelease((*valueDataObject)(a0)) }),
+			ffi.ValueDataGetData(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 unsafe.Pointer) uintptr {
+				return valueDataGetData((*valueDataObject)(a0), (*formatEtc)(a1), (*stgMedium)(a2))
+			}),
+			ffi.ValueDataGetDataHere(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 unsafe.Pointer) uintptr {
+				return valueDataGetDataHere((*valueDataObject)(a0), (*formatEtc)(a1), (*stgMedium)(a2))
+			}),
+			ffi.ValueDataQueryGetData(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+				return valueDataQueryGetData((*valueDataObject)(a0), (*formatEtc)(a1))
+			}),
+			ffi.ValueDataGetCanonicalFormatEtc(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 unsafe.Pointer) uintptr {
+				return valueDataGetCanonicalFormatEtc((*valueDataObject)(a0), (*formatEtc)(a1), (*formatEtc)(a2))
+			}),
+			ffi.ValueDataSetData(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 uintptr) uintptr {
+				return valueDataSetData((*valueDataObject)(a0), (*formatEtc)(a1), (*stgMedium)(a2), a3)
+			}),
+			ffi.ValueDataEnumFormatEtc(func(a0 unsafe.Pointer, a1 uintptr, a2 *unsafe.Pointer) uintptr {
+				return valueDataEnumFormatEtc((*valueDataObject)(a0), a1, a2)
+			}),
+			ffi.ValueDataDAdvise(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 uintptr, a3 uintptr, a4 *uint32) uintptr {
+				return valueDataDAdvise((*valueDataObject)(a0), (*formatEtc)(a1), a2, a3, a4)
+			}),
+			ffi.ValueDataDUnadvise(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return valueDataDUnadvise((*valueDataObject)(a0), a1) }),
+			ffi.ValueDataEnumDAdvise(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr {
+				return valueDataEnumDAdvise((*valueDataObject)(a0), a1)
+			}),
 		}
 	})
 	return &valueDataObjectVtbl
@@ -595,7 +607,7 @@ func valueDataRelease(d *valueDataObject) uintptr {
 		d.extras = nil
 		d.mu.Unlock()
 		for i := range extras {
-			releaseStgMedium.Call(uintptr(unsafe.Pointer(&extras[i].medium)))
+			ffi.ReleaseStgMedium(unsafe.Pointer(&extras[i].medium))
 		}
 	}
 	return uintptr(n)
@@ -629,18 +641,18 @@ func matchesStoredEntry(f *formatEtc, e *valueDataEntry) bool {
 
 func allocHGlobalBytes(data []byte) uintptr {
 	size := max(1, len(data))
-	h, _, _ := globalAlloc.Call(gmemMoveable|oleGmemZeroInit, uintptr(size))
+	h, _ := ffi.GlobalAlloc(gmemMoveable|oleGmemZeroInit, uintptr(size))
 	if h == 0 {
 		return 0
 	}
 	if len(data) > 0 {
-		p, _, _ := globalLock.Call(h)
+		p, _ := ffi.GlobalLock(h)
 		if p == 0 {
-			globalFree.Call(h)
+			ffi.GlobalFree(h)
 			return 0
 		}
-		rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
-		globalUnlock.Call(h)
+		ffi.RtlMoveMemory(cptr(p), unsafe.Pointer(&data[0]), uintptr(len(data)))
+		ffi.GlobalUnlock(h)
 	}
 	return h
 }
@@ -649,26 +661,26 @@ func copyHGlobal(src uintptr) uintptr {
 	if src == 0 {
 		return 0
 	}
-	n, _, _ := globalSize.Call(src)
+	n := ffi.GlobalSize(src)
 	if n == 0 {
 		return 0
 	}
-	pSrc, _, _ := globalLock.Call(src)
+	pSrc, _ := ffi.GlobalLock(src)
 	if pSrc == 0 {
 		return 0
 	}
-	defer globalUnlock.Call(src)
-	dst, _, _ := globalAlloc.Call(gmemMoveable|oleGmemZeroInit, n)
+	defer ffi.GlobalUnlock(src)
+	dst, _ := ffi.GlobalAlloc(gmemMoveable|oleGmemZeroInit, n)
 	if dst == 0 {
 		return 0
 	}
-	pDst, _, _ := globalLock.Call(dst)
+	pDst, _ := ffi.GlobalLock(dst)
 	if pDst == 0 {
-		globalFree.Call(dst)
+		ffi.GlobalFree(dst)
 		return 0
 	}
-	rtlMoveMemory.Call(pDst, pSrc, n)
-	globalUnlock.Call(dst)
+	ffi.RtlMoveMemory(cptr(pDst), cptr(pSrc), n)
+	ffi.GlobalUnlock(dst)
 	return dst
 }
 
@@ -694,7 +706,7 @@ func cloneStgMedium(src *stgMedium, format uint16) (stgMedium, uintptr) {
 		if src.handle == 0 {
 			return stgMedium{}, oleDvETymed
 		}
-		h, _, _ := oleDuplicateData.Call(src.handle, uintptr(format), 0)
+		h := ffi.OleDuplicateData(src.handle, uintptr(format), 0)
 		if h == 0 {
 			return stgMedium{}, eOutOfMemory
 		}
@@ -826,7 +838,7 @@ func valueDataSetData(d *valueDataObject, f *formatEtc, m *stgMedium, fRelease u
 	}
 	d.mu.Unlock()
 	if prev != nil {
-		releaseStgMedium.Call(uintptr(unsafe.Pointer(prev)))
+		ffi.ReleaseStgMedium(unsafe.Pointer(prev))
 	}
 	return sOK
 }
@@ -890,13 +902,17 @@ var (
 func getFormatEnumVtbl() *[7]uintptr {
 	formatEnumOnce.Do(func() {
 		formatEnumVtbl = [7]uintptr{
-			syscall.NewCallback(formatEnumQueryInterface),
-			syscall.NewCallback(formatEnumAddRef),
-			syscall.NewCallback(formatEnumRelease),
-			syscall.NewCallback(formatEnumNext),
-			syscall.NewCallback(formatEnumSkip),
-			syscall.NewCallback(formatEnumReset),
-			syscall.NewCallback(formatEnumClone),
+			ffi.FormatEnumQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+				return formatEnumQueryInterface((*formatEnum)(a0), (*guid)(a1), a2)
+			}),
+			ffi.FormatEnumAddRef(func(a0 unsafe.Pointer) uintptr { return formatEnumAddRef((*formatEnum)(a0)) }),
+			ffi.FormatEnumRelease(func(a0 unsafe.Pointer) uintptr { return formatEnumRelease((*formatEnum)(a0)) }),
+			ffi.FormatEnumNext(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer, a3 *uint32) uintptr {
+				return formatEnumNext((*formatEnum)(a0), a1, (*formatEtc)(a2), a3)
+			}),
+			ffi.FormatEnumSkip(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return formatEnumSkip((*formatEnum)(a0), a1) }),
+			ffi.FormatEnumReset(func(a0 unsafe.Pointer) uintptr { return formatEnumReset((*formatEnum)(a0)) }),
+			ffi.FormatEnumClone(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr { return formatEnumClone((*formatEnum)(a0), a1) }),
 		}
 	})
 	return &formatEnumVtbl
@@ -1010,24 +1026,24 @@ func readDataObjectHGlobal(data *comObject, format uint16, maxBytes int) ([]byte
 	}
 	f := formatEtc{format: format, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
 	var m stgMedium
-	if data.call(dataGetData, uintptr(unsafe.Pointer(&f)), uintptr(unsafe.Pointer(&m))) != sOK {
+	if ffi.DataGetData(data.ptr(), unsafe.Pointer(&f), unsafe.Pointer(&m)) != sOK {
 		return nil, false
 	}
-	defer releaseStgMedium.Call(uintptr(unsafe.Pointer(&m)))
+	defer ffi.ReleaseStgMedium(unsafe.Pointer(&m))
 	if m.tymed != tymedHGlobal || m.handle == 0 {
 		return nil, false
 	}
-	n, _, _ := globalSize.Call(m.handle)
+	n := ffi.GlobalSize(m.handle)
 	if n == 0 || (maxBytes > 0 && int(n) > maxBytes) {
 		return nil, false
 	}
-	p, _, _ := globalLock.Call(m.handle)
+	p, _ := ffi.GlobalLock(m.handle)
 	if p == 0 {
 		return nil, false
 	}
-	defer globalUnlock.Call(m.handle)
+	defer ffi.GlobalUnlock(m.handle)
 	out := make([]byte, n)
-	rtlMoveMemory.Call(uintptr(unsafe.Pointer(&out[0])), p, n)
+	ffi.RtlMoveMemory(unsafe.Pointer(&out[0]), cptr(p), n)
 	return out, true
 }
 
@@ -1048,7 +1064,7 @@ func resolveWinValueDrag(data *comObject, allowedEffect uint32) (sessionID uint6
 	}
 	if sf := valueDragSessionFormat(); sf != 0 {
 		f := formatEtc{format: sf, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
-		if data.call(dataQueryGetData, uintptr(unsafe.Pointer(&f))) == sOK {
+		if ffi.DataQueryGetData(data.ptr(), unsafe.Pointer(&f)) == sOK {
 			if raw, readOK := readDataObjectHGlobal(data, sf, 64); readOK {
 				if pid, sid, decOK := decodeWinDragSession(raw); decOK && pid == uint64(os.Getpid()) {
 					sess := activeWinDragByID[sid]
@@ -1065,7 +1081,7 @@ func resolveWinValueDrag(data *comObject, allowedEffect uint32) (sessionID uint6
 		return 0, driver.DragValue{}, 0, false, false
 	}
 	f := formatEtc{format: vf, aspect: dvAspectContent, index: -1, tymed: tymedHGlobal}
-	if data.call(dataQueryGetData, uintptr(unsafe.Pointer(&f))) != sOK {
+	if ffi.DataQueryGetData(data.ptr(), unsafe.Pointer(&f)) != sOK {
 		return 0, driver.DragValue{}, 0, false, false
 	}
 	raw, readOK := readDataObjectHGlobal(data, vf, maxWinValueDropBytes)

@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/icu"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TextEngine shapes and measures text with DirectWrite without a window.
@@ -101,16 +102,16 @@ func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.R
 		options:   d2dBitmapTarget,
 	}
 	var target *comObject
-	if hr := g.dc.callSize(dcCreateBitmap, uint32(width), uint32(height), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target))); failed(hr) || target == nil {
+	if hr := ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: uint32(width), Height: uint32(height)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target)); failed(hr) || target == nil {
 		return nil, hresultError("windows: cannot create the render bitmap", hr)
 	}
 	defer target.release()
 
-	g.dc.call(dcSetTarget, target.ptr())
-	g.dc.callF(rtSetDpi, 0b11, f32(96*fscale), f32(96*fscale))
-	g.dc.call(rtBeginDraw)
+	ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+	ffi.RTSetDpi(g.dc.ptr(), 96*fscale, 96*fscale)
+	ffi.RTBeginDraw(g.dc.ptr())
 	clearCol := colorF{}
-	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clearCol)))
+	ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clearCol))
 
 	p := &painter{
 		g:                g,
@@ -125,7 +126,7 @@ func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.R
 		resolveOffscreen: r.offscreen,
 	}
 	black := colorF{a: 1}
-	g.dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&black)), 0, uintptr(unsafe.Pointer(&p.brush)))
+	ffi.RTCreateSolidColorBrush(g.dc.ptr(), unsafe.Pointer(&black), 0, unsafe.Pointer(&p.brush))
 	r.p = p
 	p.setTransform(identity)
 
@@ -134,8 +135,8 @@ func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.R
 	c.playAll(d.Ops)
 	p.release()
 
-	hr := g.dc.call(rtEndDraw, 0, 0)
-	g.dc.call(dcSetTarget, 0)
+	hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0)
+	ffi.DCSetTarget(g.dc.ptr(), 0)
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -250,7 +251,7 @@ func (r *drawingRenderer) offscreen(off *driver.OffscreenCanvas) *offscreenEntry
 		options:   d2dBitmapTarget,
 	}
 	var bmp *comObject
-	if hr := r.g.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp))); failed(hr) || bmp == nil {
+	if hr := ffi.DCCreateBitmap(r.g.dc.ptr(), ffi.SizeU{Width: uint32(pw), Height: uint32(ph)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp)); failed(hr) || bmp == nil {
 		r.err = hresultError("windows: cannot create nested offscreen bitmap", hr)
 		return nil
 	}
@@ -260,15 +261,15 @@ func (r *drawingRenderer) offscreen(off *driver.OffscreenCanvas) *offscreenEntry
 	oldScale := p.scale
 	p.flatten(func() {
 		var prevTarget *comObject
-		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&prevTarget)))
-		p.dc.call(dcSetTarget, bmp.ptr())
-		p.dc.callF(rtSetDpi, 0b11, f32(96*fscale), f32(96*fscale))
+		ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&prevTarget))
+		ffi.DCSetTarget(p.dc.ptr(), bmp.ptr())
+		ffi.RTSetDpi(p.dc.ptr(), 96*fscale, 96*fscale)
 		pushed, split := p.pushed, p.split
 		p.pushed, p.split = nil, nil
 		p.scale = fscale
 		p.setTransform(identity)
 		clearCol := colorF{}
-		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clearCol)))
+		ffi.RTClear(p.dc.ptr(), unsafe.Pointer(&clearCol))
 		c := p.newCanvasPlayer(nil, off.Drawing, identity, float32(off.Size.Width), float32(off.Size.Height))
 		c.off, c.pixelScale = bmp, fscale
 		c.playAll(off.Drawing.Ops)
@@ -277,8 +278,8 @@ func (r *drawingRenderer) offscreen(off *driver.OffscreenCanvas) *offscreenEntry
 		}
 		p.pushed, p.split = pushed, split
 		p.scale = oldScale
-		p.dc.call(dcSetTarget, prevTarget.ptr())
-		p.dc.callF(rtSetDpi, 0b11, f32(96*oldScale), f32(96*oldScale))
+		ffi.DCSetTarget(p.dc.ptr(), prevTarget.ptr())
+		ffi.RTSetDpi(p.dc.ptr(), 96*oldScale, 96*oldScale)
 		prevTarget.release()
 	})
 	delete(r.visiting, off)

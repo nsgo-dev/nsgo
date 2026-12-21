@@ -6,14 +6,8 @@ import (
 	"errors"
 	"syscall"
 	"unsafe"
-)
 
-var (
-	dxgiDLL                  = syscall.NewLazyDLL("dxgi.dll")
-	createDXGIFactory1       = dxgiDLL.NewProc("CreateDXGIFactory1")
-	getDisplayConfigBufSizes = user32.NewProc("GetDisplayConfigBufferSizes")
-	queryDisplayConfig       = user32.NewProc("QueryDisplayConfig")
-	displayConfigGetDevInfo  = user32.NewProc("DisplayConfigGetDeviceInfo")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -24,16 +18,6 @@ var (
 
 // Vtable indexes for DXGI enumeration, IDXGIOutput6, and IDXGISwapChain3.
 const (
-	// IDXGIFactory1
-	dxgiFactory1EnumAdapters1 = 12
-	// IDXGIAdapter
-	dxgiAdapterEnumOutputs = 7
-	// IDXGIOutput6
-	dxgiOutput6GetDesc1 = 27
-	// IDXGISwapChain3
-	swap3CheckColorSpaceSupport = 37
-	swap3SetColorSpace1         = 38
-
 	dxgiSwapChainColorSpaceSupportPresent = 0x1
 )
 
@@ -173,21 +157,16 @@ func queryDisplayHDR() map[string]displayHDRInfo {
 }
 
 func queryDisplayConfigHDR(out map[string]displayHDRInfo) {
-	if getDisplayConfigBufSizes.Find() != nil || queryDisplayConfig.Find() != nil || displayConfigGetDevInfo.Find() != nil {
+	if ffi.ProcGetDisplayConfigBufferSizes.Find() != nil || ffi.ProcQueryDisplayConfig.Find() != nil || ffi.ProcDisplayConfigGetDeviceInfo.Find() != nil {
 		return
 	}
 	var numPaths, numModes uint32
-	if r, _, _ := getDisplayConfigBufSizes.Call(qdcOnlyActivePaths, uintptr(unsafe.Pointer(&numPaths)), uintptr(unsafe.Pointer(&numModes))); r != 0 || numPaths == 0 {
+	if r := ffi.GetDisplayConfigBufferSizes(qdcOnlyActivePaths, &numPaths, &numModes); r != 0 || numPaths == 0 {
 		return
 	}
 	paths := make([]displayConfigPathInfo, numPaths)
 	modes := make([]displayConfigModeInfo, max(numModes, 1))
-	if r, _, _ := queryDisplayConfig.Call(
-		qdcOnlyActivePaths,
-		uintptr(unsafe.Pointer(&numPaths)), uintptr(unsafe.Pointer(&paths[0])),
-		uintptr(unsafe.Pointer(&numModes)), uintptr(unsafe.Pointer(&modes[0])),
-		0,
-	); r != 0 {
+	if r := ffi.QueryDisplayConfig(qdcOnlyActivePaths, &numPaths, unsafe.Pointer(&paths[0]), &numModes, unsafe.Pointer(&modes[0]), 0); r != 0 {
 		return
 	}
 	for i := uint32(0); i < numPaths; i++ {
@@ -199,7 +178,7 @@ func queryDisplayConfigHDR(out map[string]displayHDRInfo) {
 			adapterID: p.sourceInfo.adapterID,
 			id:        p.sourceInfo.id,
 		}
-		if r, _, _ := displayConfigGetDevInfo.Call(uintptr(unsafe.Pointer(&srcName))); r != 0 {
+		if r := ffi.DisplayConfigGetDeviceInfo(unsafe.Pointer(&srcName)); r != 0 {
 			continue
 		}
 		name := syscall.UTF16ToString(srcName.viewGdiDeviceName[:])
@@ -216,7 +195,7 @@ func queryDisplayConfigHDR(out map[string]displayHDRInfo) {
 			adapterID: p.targetInfo.adapterID,
 			id:        p.targetInfo.id,
 		}
-		if r, _, _ := displayConfigGetDevInfo.Call(uintptr(unsafe.Pointer(&adv2))); r == 0 {
+		if r := ffi.DisplayConfigGetDeviceInfo(unsafe.Pointer(&adv2)); r == 0 {
 			// Bit 3: highDynamicRangeSupported; activeColorMode == 2: HDR active.
 			if adv2.value&(1<<3) != 0 {
 				info.supported = true
@@ -233,7 +212,7 @@ func queryDisplayConfigHDR(out map[string]displayHDRInfo) {
 				adapterID: p.targetInfo.adapterID,
 				id:        p.targetInfo.id,
 			}
-			if r, _, _ := displayConfigGetDevInfo.Call(uintptr(unsafe.Pointer(&adv))); r == 0 {
+			if r := ffi.DisplayConfigGetDeviceInfo(unsafe.Pointer(&adv)); r == 0 {
 				// Bit 0: advancedColorSupported, Bit 1: advancedColorEnabled.
 				if adv.value&0x1 != 0 {
 					info.supported = true
@@ -252,7 +231,7 @@ func queryDisplayConfigHDR(out map[string]displayHDRInfo) {
 			adapterID: p.targetInfo.adapterID,
 			id:        p.targetInfo.id,
 		}
-		if r, _, _ := displayConfigGetDevInfo.Call(uintptr(unsafe.Pointer(&sdr))); r == 0 && sdr.sdrWhiteLevel > 0 {
+		if r := ffi.DisplayConfigGetDeviceInfo(unsafe.Pointer(&sdr)); r == 0 && sdr.sdrWhiteLevel > 0 {
 			info.sdrWhiteLevel = float32(sdr.sdrWhiteLevel) / 1000.0 * 80.0
 		}
 
@@ -261,28 +240,28 @@ func queryDisplayConfigHDR(out map[string]displayHDRInfo) {
 }
 
 func queryDXGIOutputHDR(out map[string]displayHDRInfo) {
-	if createDXGIFactory1.Find() != nil {
+	if ffi.ProcCreateDXGIFactory1.Find() != nil {
 		return
 	}
 	var factory *comObject
-	if hr, _, _ := createDXGIFactory1.Call(uintptr(unsafe.Pointer(&iidIDXGIFactory1)), uintptr(unsafe.Pointer(&factory))); failed(hr) || factory == nil {
+	if hr := ffi.CreateDXGIFactory1(unsafe.Pointer(&iidIDXGIFactory1), unsafe.Pointer(&factory)); failed(hr) || factory == nil {
 		return
 	}
 	defer factory.release()
 
 	for ai := uintptr(0); ; ai++ {
 		var adapter *comObject
-		if hr := factory.call(dxgiFactory1EnumAdapters1, ai, uintptr(unsafe.Pointer(&adapter))); failed(hr) || adapter == nil {
+		if hr := ffi.DXGIFactory1EnumAdapters1(factory.ptr(), ai, unsafe.Pointer(&adapter)); failed(hr) || adapter == nil {
 			break
 		}
 		for oi := uintptr(0); ; oi++ {
 			var output *comObject
-			if hr := adapter.call(dxgiAdapterEnumOutputs, oi, uintptr(unsafe.Pointer(&output))); failed(hr) || output == nil {
+			if hr := ffi.DXGIAdapterEnumOutputs(adapter.ptr(), oi, unsafe.Pointer(&output)); failed(hr) || output == nil {
 				break
 			}
 			if out6 := output.query(&iidIDXGIOutput6); out6 != nil {
 				var desc dxgiOutputDesc1
-				if hr := out6.call(dxgiOutput6GetDesc1, uintptr(unsafe.Pointer(&desc))); !failed(hr) {
+				if hr := ffi.DXGIOutput6GetDesc1(out6.ptr(), unsafe.Pointer(&desc)); !failed(hr) {
 					name := syscall.UTF16ToString(desc.deviceName[:])
 					if name != "" {
 						info := out[name]
@@ -325,7 +304,7 @@ func createHDRCompositionSwapChain(g *gfx, width, height, dxgiFmt, dxgiCS uint32
 		alphaMode:   dxgiAlphaPremultiplied,
 	}
 	var swap *comObject
-	if hr := factory.call(dxgiFactoryCreateSwapChainForComposition, g.d3d.ptr(), uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&swap))); failed(hr) || swap == nil {
+	if hr := ffi.DXGIFactoryCreateSwapChainForComposition(factory.ptr(), g.d3d.ptr(), unsafe.Pointer(&desc), 0, unsafe.Pointer(&swap)); failed(hr) || swap == nil {
 		return nil, hresultError("d3d11: CreateSwapChainForComposition HDR", hr)
 	}
 	swap3 := swap.query(&iidDXGISwapChain3)
@@ -336,11 +315,11 @@ func createHDRCompositionSwapChain(g *gfx, width, height, dxgiFmt, dxgiCS uint32
 	defer swap3.release()
 
 	var support uint32
-	if hr := swap3.call(swap3CheckColorSpaceSupport, uintptr(dxgiCS), uintptr(unsafe.Pointer(&support))); failed(hr) || support&dxgiSwapChainColorSpaceSupportPresent == 0 {
+	if hr := ffi.Swap3CheckColorSpaceSupport(swap3.ptr(), uintptr(dxgiCS), &support); failed(hr) || support&dxgiSwapChainColorSpaceSupportPresent == 0 {
 		swap.release()
 		return nil, errors.New("d3d11: HDR swapchain color space unsupported")
 	}
-	if hr := swap3.call(swap3SetColorSpace1, uintptr(dxgiCS)); failed(hr) {
+	if hr := ffi.Swap3SetColorSpace1(swap3.ptr(), uintptr(dxgiCS)); failed(hr) {
 		swap.release()
 		return nil, hresultError("d3d11: SetColorSpace1", hr)
 	}

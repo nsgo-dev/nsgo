@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A canvas plays its drawing into Direct2D command lists, as NSH's do,
@@ -249,7 +250,7 @@ func (p *painter) canvas(v *view, width, height float32) {
 	p.setTransform(drawM)
 	for _, list := range []*comObject{c.head, c.tail} {
 		if list != nil {
-			p.dc.call(dcDrawImage, list.ptr(), 0, 0, d2dInterpolationLinear, 0)
+			ffi.DCDrawImage(p.dc.ptr(), list.ptr(), nil, nil, d2dInterpolationLinear, 0)
 		}
 	}
 	if snapped {
@@ -278,12 +279,12 @@ func (p *painter) playCanvas(v *view, ops []driver.DrawOp, width, height float32
 // reports an image the list misses as it is still loading.
 func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.CanvasSplit, width, height, scale float32) (list *comObject, waited bool) {
 	rec := p.g.record
-	if failed(rec.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) {
+	if failed(ffi.DCCreateCommandList(rec.ptr(), unsafe.Pointer(&list))) {
 		return nil, false
 	}
-	rec.call(dcSetTarget, list.ptr())
-	rec.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	rec.call(rtBeginDraw)
+	ffi.DCSetTarget(rec.ptr(), list.ptr())
+	ffi.RTSetDpi(rec.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(rec.ptr())
 	// The brush is the device's, which any of its contexts draws with.
 	r := &painter{w: p.w, g: p.g, dc: rec, scale: scale, m: identity, alpha: 1, brush: p.brush}
 	r.setTransform(identity)
@@ -304,9 +305,9 @@ func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.Canvas
 	for len(r.pushed) > 0 {
 		r.pop()
 	}
-	hr := rec.call(rtEndDraw, 0, 0)
-	rec.call(dcSetTarget, 0)
-	if failed(hr) || failed(list.call(commandListClose)) {
+	hr := ffi.RTEndDraw(rec.ptr(), 0, 0)
+	ffi.DCSetTarget(rec.ptr(), 0)
+	if failed(hr) || failed(ffi.CommandListClose(list.ptr())) {
 		list.release()
 		return nil, false
 	}
@@ -341,7 +342,7 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 		if c.low == nil {
 			props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale,
 				dpiY: 96 * scale, options: d2dBitmapTarget}
-			if failed(p.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&c.low)))) {
+			if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&c.low))) {
 				c.low = nil
 				return false
 			}
@@ -351,15 +352,15 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 		waited := false
 		p.flatten(func() {
 			var target *comObject
-			p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
-			p.dc.call(dcSetTarget, c.low.ptr())
+			ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
+			ffi.DCSetTarget(p.dc.ptr(), c.low.ptr())
 			// The context keeps its DPI, the window's, across targets.
-			p.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+			ffi.RTSetDpi(p.dc.ptr(), 96*scale, 96*scale)
 			pushed, split, pscale := p.pushed, p.split, p.scale
 			p.pushed, p.split, p.scale = nil, nil, scale
 			p.setTransform(identity)
 			clear := colorF{}
-			p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+			ffi.RTClear(p.dc.ptr(), unsafe.Pointer(&clear))
 			cp := p.newCanvasPlayer(v, d, identity, width, height)
 			cp.off, cp.pixelScale = c.low, scale
 			cp.playAll(ops)
@@ -368,8 +369,8 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 				p.pop()
 			}
 			p.pushed, p.split, p.scale = pushed, split, pscale
-			p.dc.callF(rtSetDpi, 0b11, f32(96*pscale), f32(96*pscale))
-			p.dc.call(dcSetTarget, target.ptr())
+			ffi.RTSetDpi(p.dc.ptr(), 96*pscale, 96*pscale)
+			ffi.DCSetTarget(p.dc.ptr(), target.ptr())
 			target.release()
 		})
 		p.setTransform(world)
@@ -385,6 +386,6 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 		mode = d2dInterpolationNearest
 	}
 	dst := rectF{0, 0, float32(pw) / scale, float32(ph) / scale}
-	p.dc.callF(rtDrawBitmap, 0b100, c.low.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), mode, 0)
+	ffi.RTDrawBitmap(p.dc.ptr(), c.low.ptr(), unsafe.Pointer(&dst), 1, mode, nil)
 	return true
 }

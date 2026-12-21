@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestRichEditGUIDs verifies the windowless RichEdit interface GUIDs against Windows' CLSIDFromString parser.
@@ -27,7 +28,7 @@ func TestRichEditGUIDs(t *testing.T) {
 		{"IID_ITextHost2", &iidTextHost2, "{13E670F5-1A5A-11CF-ABEB-00AA00B65EA1}"},
 	} {
 		var want guid
-		if hr, _, _ := clsidFromString.Call(uintptr(unsafe.Pointer(wide(tc.documented))), uintptr(unsafe.Pointer(&want))); failed(hr) {
+		if hr := ffi.CLSIDFromString(wide(tc.documented), unsafe.Pointer(&want)); failed(hr) {
 			t.Fatalf("CLSIDFromString(%s): HRESULT %#x", tc.documented, uint32(hr))
 		}
 		if *tc.id != want {
@@ -729,7 +730,7 @@ func TestRichEditCaretAtRightEdge(t *testing.T) {
 				t.Errorf("field contains %q, want %q", in.model.text, text)
 			}
 			// Hold the visible phase while capturing the client area.
-			killTimer.Call(hwnd, caretTimer)
+			ffi.KillTimer(hwnd, caretTimer)
 			in.caretOn = true
 			right = int(w.px(16 + 240))
 			left = right - int(math.Ceil(float64(caretWidth())*w.scale))

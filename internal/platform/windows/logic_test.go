@@ -22,6 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func closeTo(a, b float64) bool { return math.Abs(a-b) < 1e-6 }
@@ -629,7 +630,7 @@ func TestInputLinesTakeTheLineHeight(t *testing.T) {
 		defer layout.release()
 		m := make([]lineMetrics, 8)
 		var count uint32
-		layout.call(layoutGetLineMetrics, uintptr(unsafe.Pointer(&m[0])), uintptr(len(m)), uintptr(unsafe.Pointer(&count)))
+		ffi.LayoutGetLineMetrics(layout.ptr(), unsafe.Pointer(&m[0]), uintptr(len(m)), &count)
 		return m[:count]
 	}
 	for i := range 2 {
@@ -825,7 +826,7 @@ func TestSingleLineTextTruncatesInsteadOfWrapping(t *testing.T) {
 		t.Fatalf("%d lines, want one", len(l.lines))
 	}
 	var m textMetrics
-	l.layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+	ffi.LayoutGetMetrics(l.layout.ptr(), unsafe.Pointer(&m))
 	if m.lineCount != 1 || m.width > float32(size.Width)+0.5 {
 		t.Errorf("the line is %v wide in %d line(s), want it trimmed to %v", m.width, m.lineCount, size.Width)
 	}
@@ -930,7 +931,7 @@ func TestTextEllipsizesJustifiesAndReportsLines(t *testing.T) {
 			t.Errorf("mode %v: lines %+v, want one within 120", mode, lines)
 		}
 		var m textMetrics
-		l.layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+		ffi.LayoutGetMetrics(l.layout.ptr(), unsafe.Pointer(&m))
 		if m.width > 120.5 {
 			t.Errorf("mode %v: the cut line is %v wide", mode, m.width)
 		}

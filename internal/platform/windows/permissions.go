@@ -10,13 +10,12 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Windows keeps the microphone and the camera from apps in the capability access manager's consent store: a switch for the device (HKLM), one for the user, and one for the app, under its package family name for a packaged app and under NonPackaged for the others. It keeps nothing else from desktop apps, has no prompt an app can show without opening the device, and opens Settings at the microphone's or the camera's page.
 
 const consentStore = `Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\`
-
-var getCurrentPackageFamilyName = kernel32.NewProc("GetCurrentPackageFamilyName")
 
 // windowsCapabilities are the consent store's capabilities of the permissions Windows keeps, and the pages of Settings that switch them.
 var windowsCapabilities = map[string]struct{ capability, page string }{
@@ -26,16 +25,16 @@ var windowsCapabilities = map[string]struct{ capability, page string }{
 
 // packageFamilyName is the app's package family name, "" outside a package.
 func packageFamilyName() string {
-	if getCurrentPackageFamilyName.Find() != nil {
+	if ffi.ProcGetCurrentPackageFamilyName.Find() != nil {
 		return ""
 	}
 	n := uint32(0)
-	getCurrentPackageFamilyName.Call(uintptr(unsafe.Pointer(&n)), 0)
+	ffi.GetCurrentPackageFamilyName(&n, nil)
 	if n == 0 {
 		return ""
 	}
 	buf := make([]uint16, n)
-	if r, _, _ := getCurrentPackageFamilyName.Call(uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&buf[0]))); r != 0 {
+	if r := ffi.GetCurrentPackageFamilyName(&n, &buf[0]); r != 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(buf)

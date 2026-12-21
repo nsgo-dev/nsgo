@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
 	"github.com/nsgo-dev/nsgo/internal/platform/menutext"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // The window's chrome, as NSH's Windows backend has it:
@@ -21,29 +22,6 @@ import (
 //     is hidden or in full screen; its shortcuts are matched on key downs
 //     after the app's own, the editing roles excepted, which the focused
 //     field handles itself.
-
-var (
-	setWindowPos             = user32.NewProc("SetWindowPos")
-	isZoomed                 = user32.NewProc("IsZoomed")
-	getDpiForWindow          = user32.NewProc("GetDpiForWindow")
-	getSystemMetricsForDpi   = user32.NewProc("GetSystemMetricsForDpi")
-	trackMouseEvent          = user32.NewProc("TrackMouseEvent")
-	getWindowPlacement       = user32.NewProc("GetWindowPlacement")
-	setWindowPlacement       = user32.NewProc("SetWindowPlacement")
-	monitorFromWindow        = user32.NewProc("MonitorFromWindow")
-	monitorFromRect          = user32.NewProc("MonitorFromRect")
-	getMonitorInfoW          = user32.NewProc("GetMonitorInfoW")
-	createMenu               = user32.NewProc("CreateMenu")
-	createPopupMenu          = user32.NewProc("CreatePopupMenu")
-	insertMenuItemW          = user32.NewProc("InsertMenuItemW")
-	setMenu                  = user32.NewProc("SetMenu")
-	destroyMenu              = user32.NewProc("DestroyMenu")
-	deleteMenu               = user32.NewProc("DeleteMenu")
-	adjustWindowRectEx       = user32.NewProc("AdjustWindowRectEx")
-	adjustWindowRectExForDpi = user32.NewProc("AdjustWindowRectExForDpi")
-	drawMenuBar              = user32.NewProc("DrawMenuBar")
-	dwmGetWindowAttribute    = dwmapi.NewProc("DwmGetWindowAttribute")
-)
 
 const (
 	wmClose            = 0x0010
@@ -245,31 +223,30 @@ func captionLayout[T int32 | driver.Points](w *window, height T, scale func(driv
 func (w *window) buttons() bool { return w.hidden() && !w.chrome.noButtons }
 
 func (w *window) zoomed() bool {
-	r, _, _ := isZoomed.Call(w.hwnd)
+	r := ffi.IsZoomed(w.hwnd)
 	return r != 0
 }
 
 // frameThickness is the resize border in pixels, also what a maximized
 // window hangs off its monitor by.
 func (w *window) frameThickness() int32 {
-	dpi, _, _ := getDpiForWindow.Call(w.hwnd)
+	dpi := ffi.GetDpiForWindow(w.hwnd)
 	if dpi == 0 {
 		dpi = uintptr(w.scale * 96)
 	}
-	frame, _, _ := getSystemMetricsForDpi.Call(smCyFrame, dpi)
-	padded, _, _ := getSystemMetricsForDpi.Call(smCxPaddedBorder, dpi)
+	frame := ffi.GetSystemMetricsForDpi(smCyFrame, dpi)
+	padded := ffi.GetSystemMetricsForDpi(smCxPaddedBorder, dpi)
 	return int32(frame) + int32(padded)
 }
 
 // topBorder is the visible border Windows 11 draws along a window's top
 // edge, in pixels.
 func (w *window) topBorder() int32 {
-	if dwmGetWindowAttribute.Find() != nil {
+	if ffi.ProcDwmGetWindowAttribute.Find() != nil {
 		return 0
 	}
 	var thickness uint32
-	if r, _, _ := dwmGetWindowAttribute.Call(w.hwnd, dwmwaVisibleFrameBorderThickness,
-		uintptr(unsafe.Pointer(&thickness)), 4); r != 0 {
+	if r := ffi.DwmGetWindowAttribute(w.hwnd, dwmwaVisibleFrameBorderThickness, unsafe.Pointer(&thickness), 4); r != 0 {
 		return 0
 	}
 	return int32(min(thickness, 8))
@@ -279,7 +256,7 @@ func (w *window) topBorder() int32 {
 func (w *window) frameChanged() {
 	// Whether the window is shadowless follows its title bar, full screen and transparency.
 	w.applyBare()
-	setWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate)
+	ffi.SetWindowPos(w.hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate)
 }
 
 // openTitleBar gives a window that has not shown yet the title bar it opened with (SurfaceConfig.TitleBar), whose chrome and environment already have it: its frame follows once the engine has the window, as the sizes the frame change sends reach the engine, which a window without one would start (wmSize). A window placed by its size (placeNew) is placed again so its client area, now reaching the window's top, keeps that size; one opened at a frame keeps the frame, which is the window's outer rectangle (windowFrame). It first shows after, with its first batch (presentFirst), so the system's title bar never shows.
@@ -325,7 +302,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowRetireMain:
 		w.showFirst.cancel()
 		w.opts.Hidden, w.visible = true, false
-		showWindow.Call(w.hwnd, swHide)
+		ffi.ShowWindow(w.hwnd, swHide)
 		w.updateEnvironment()
 	case driver.WindowDestroy:
 		if w.testID != 0 {
@@ -368,7 +345,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		w.endPopupForDestroy()
 		w.cancelDialogs()
 		if w.hwnd != 0 {
-			postMessageW.Call(w.hwnd, wmClose, 0, 0)
+			ffi.PostMessageW(w.hwnd, wmClose, 0, 0)
 		}
 	case driver.WindowShow:
 		w.visible, w.focused = true, false
@@ -396,13 +373,13 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			w.orderFront()
 		} else {
 			// Without taking the focus from another app (core.Window.Show), unless it first shows maximized, which SW_SHOWMAXIMIZED activates.
-			showWindow.Call(w.hwnd, w.firstShowCommand(swShowNA))
+			ffi.ShowWindow(w.hwnd, w.firstShowCommand(swShowNA))
 		}
 	case driver.WindowHide:
 		w.cancelPanelFrame()
 		w.visible = false
 		w.blurTray = 0
-		showWindow.Call(w.hwnd, swHide)
+		ffi.ShowWindow(w.hwnd, swHide)
 	case driver.WindowSetFrame:
 		w.setWindowFrame(c.Frame)
 	case driver.WindowSetLevel:
@@ -521,23 +498,20 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 		w.chrome.savedStyle = w.constrained(w.chrome.savedStyle)
 		return
 	}
-	style, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlStyle)
-	setWindowLongPtrW.Call(w.hwnd, gwlStyle, w.constrained(style))
+	style := ffi.GetWindowLongPtrW(w.hwnd, gwlStyle)
+	ffi.SetWindowLongPtrW(w.hwnd, gwlStyle, w.constrained(style))
 	w.frameChanged()
 	w.redrawAll()
 	if w.zoomed() || isIconicWindow(w.hwnd) {
 		return
 	}
 	var outer, client rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&outer)))
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&outer))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	shown := w.point(client.Right, client.Bottom)
 	size := driver.Size{Width: shown.X, Height: shown.Y}
 	if fit := c.Clamp(size); fit != size {
-		setWindowPos.Call(w.hwnd, 0, 0, 0,
-			uintptr(outer.Right-outer.Left-client.Right+w.px(fit.Width)),
-			uintptr(outer.Bottom-outer.Top-client.Bottom+w.px(fit.Height)),
-			swpNoMove|swpNoZOrder|swpNoActivate)
+		ffi.SetWindowPos(w.hwnd, 0, 0, 0, uintptr(outer.Right-outer.Left-client.Right+w.px(fit.Width)), uintptr(outer.Bottom-outer.Top-client.Bottom+w.px(fit.Height)), swpNoMove|swpNoZOrder|swpNoActivate)
 	}
 }
 
@@ -552,8 +526,8 @@ func (w *window) minMaxInfo(lParam uintptr) {
 	}
 	info := *(**minMaxInfo)(unsafe.Pointer(&lParam)) // the message's, valid while it is handled
 	var outer, client rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&outer)))
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&outer))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	frameX, frameY := outer.Right-outer.Left-client.Right, outer.Bottom-outer.Top-client.Bottom
 	if c.MinWidth > 0 {
 		info.MinTrackSize.X = w.px(c.MinWidth) + frameX
@@ -576,7 +550,7 @@ func (w *window) minimize() {
 		w.maximizeFirst = false
 		w.cancelPanelFrame()
 		w.showFirst.cancel()
-		showWindow.Call(w.hwnd, swMinimize)
+		ffi.ShowWindow(w.hwnd, swMinimize)
 	}
 }
 
@@ -602,12 +576,12 @@ func (w *window) toggleMaximize() {
 		w.showFirst.cancel()
 		w.visible = true
 		w.restoreZoomed()
-		showWindow.Call(w.hwnd, swRestore)
+		ffi.ShowWindow(w.hwnd, swRestore)
 	} else if !w.chrome.constraints.NoMaximize {
 		w.cancelPanelFrame()
 		w.showFirst.cancel()
 		w.visible = true
-		showWindow.Call(w.hwnd, swMaximize)
+		ffi.ShowWindow(w.hwnd, swMaximize)
 	}
 }
 
@@ -616,7 +590,7 @@ func (w *window) setMaximized(on bool) {
 	if w.chrome.fullScreen || w.hwnd == 0 {
 		return
 	}
-	if shown, _, _ := isWindowVisible.Call(w.hwnd); shown == 0 && !w.zoomed() {
+	if shown := ffi.IsWindowVisible(w.hwnd); shown == 0 && !w.zoomed() {
 		w.maximizeFirst = on && !w.chrome.constraints.NoMaximize
 		w.updateEnvironment()
 		return
@@ -631,7 +605,7 @@ func (w *window) canGoFullScreen() bool {
 	if w.hwnd == 0 || w.destroying || w.kind != driver.SurfaceWindow || w.embedded || w.primary && w.opts.Hidden {
 		return false
 	}
-	if shown, _, _ := isWindowVisible.Call(w.hwnd); shown == 0 {
+	if shown := ffi.IsWindowVisible(w.hwnd); shown == 0 {
 		return false
 	}
 	return w.chrome.fullScreen || !isIconicWindow(w.hwnd)
@@ -646,7 +620,7 @@ func (w *window) toggleFullScreen() {
 func (w *window) setFullScreen(on bool, displayID string) {
 	c := &w.chrome
 	if on {
-		monitor, _, _ := monitorFromWindow.Call(w.hwnd, monitorDefaultNear)
+		monitor := ffi.MonitorFromWindow(w.hwnd, monitorDefaultNear)
 		if displayID != "" {
 			monitor = 0
 			for _, display := range monitorLayout() {
@@ -661,36 +635,34 @@ func (w *window) setFullScreen(on bool, displayID string) {
 		}
 		var mi monitorInfo
 		mi.Size = uint32(unsafe.Sizeof(mi))
-		if r, _, _ := getMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); r == 0 {
+		if r := ffi.GetMonitorInfoW(monitor, unsafe.Pointer(&mi)); r == 0 {
 			return
 		}
 		w.cancelPanelFrame()
 		if !c.fullScreen {
 			c.savedPlace = windowPlacement{}
 			c.savedPlace.Length = uint32(unsafe.Sizeof(c.savedPlace))
-			if ok, _, _ := getWindowPlacement.Call(w.hwnd, uintptr(unsafe.Pointer(&c.savedPlace))); ok == 0 {
+			if ok := ffi.GetWindowPlacement(w.hwnd, unsafe.Pointer(&c.savedPlace)); ok == 0 {
 				return
 			}
-			c.savedStyle, _, _ = getWindowLongPtrW.Call(w.hwnd, gwlStyle)
+			c.savedStyle = ffi.GetWindowLongPtrW(w.hwnd, gwlStyle)
 			c.fullScreen = true
 			w.showMenuBar()
-			setWindowLongPtrW.Call(w.hwnd, gwlStyle, c.savedStyle&^wsOverlappedWindow|wsPopup)
+			ffi.SetWindowLongPtrW(w.hwnd, gwlStyle, c.savedStyle&^wsOverlappedWindow|wsPopup)
 		}
 		c.fullScreenMonitor = monitor
 		m := mi.Monitor
-		setWindowPos.Call(w.hwnd, 0, uintptr(m.Left), uintptr(m.Top), uintptr(m.Right-m.Left), uintptr(m.Bottom-m.Top),
-			swpNoOwnerZOrder|swpFrameChanged)
+		ffi.SetWindowPos(w.hwnd, 0, uintptr(m.Left), uintptr(m.Top), uintptr(m.Right-m.Left), uintptr(m.Bottom-m.Top), swpNoOwnerZOrder|swpFrameChanged)
 	} else {
 		if !c.fullScreen {
 			return
 		}
 		w.cancelPanelFrame()
 		c.fullScreen, c.fullScreenMonitor = false, 0
-		setWindowLongPtrW.Call(w.hwnd, gwlStyle, c.savedStyle)
+		ffi.SetWindowLongPtrW(w.hwnd, gwlStyle, c.savedStyle)
 		w.showMenuBar()
-		setWindowPlacement.Call(w.hwnd, uintptr(unsafe.Pointer(&c.savedPlace)))
-		setWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0,
-			swpNoMove|swpNoSize|swpNoZOrder|swpNoOwnerZOrder|swpNoActivate|swpFrameChanged)
+		ffi.SetWindowPlacement(w.hwnd, unsafe.Pointer(&c.savedPlace))
+		ffi.SetWindowPos(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoOwnerZOrder|swpNoActivate|swpFrameChanged)
 	}
 	if w.engine != nil {
 		w.chromeChanged()
@@ -705,7 +677,7 @@ func (w *window) ncCalcSize(wParam, lParam uintptr) (uintptr, bool) {
 	}
 	if zoomed := w.zoomed(); zoomed && !w.chrome.bareZoomed {
 		// Maximizing: DWM's non-client rendering goes off once the change and its animation have begun.
-		postMessageW.Call(w.hwnd, wmBareZoomed, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmBareZoomed, 0, 0)
 	} else if !zoomed && !isIconicWindow(w.hwnd) {
 		// Restored without restoreZoomed, such as by dragging the window off its maximized place.
 		w.setBareZoomed(false)
@@ -716,7 +688,7 @@ func (w *window) ncCalcSize(wParam, lParam uintptr) (uintptr, bool) {
 	}
 	params := *(**ncCalcSizeParams)(unsafe.Pointer(&lParam)) // the message's, valid while it is handled
 	top := params.Rects[0].Top
-	defWindowProcW.Call(w.hwnd, wmNCCalcSize, wParam, lParam)
+	ffi.DefWindowProcW(w.hwnd, wmNCCalcSize, wParam, lParam)
 	// A maximized window hangs off its monitor by its resize border;
 	// another one's top row would be under Windows 11's border.
 	if w.zoomed() {
@@ -734,7 +706,7 @@ func (w *window) captionAt(p driver.Point) uint32 {
 		return 0
 	}
 	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	g := captionLayout(w, w.captionHeight(), func(p driver.Points) driver.Points { return p })
 	code := captionCode(g.At(p.X, p.Y, w.point(client.Right, 0).X))
 	if !w.captionEnabled(code) {
@@ -778,19 +750,19 @@ func (w *window) captionEnabled(code uint32) bool {
 // ncHitTest answers WM_NCHITTEST: the hidden title bar's resize border
 // and caption buttons, and the views that drag the window.
 func (w *window) ncHitTest(lParam uintptr) uintptr {
-	def, _, _ := defWindowProcW.Call(w.hwnd, wmNCHitTest, 0, lParam)
+	def := ffi.DefWindowProcW(w.hwnd, wmNCHitTest, 0, lParam)
 	if def != htClient {
 		return def
 	}
 	at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	p := w.point(at.X, at.Y)
 	if w.hidden() {
 		border := w.frameThickness()
 		resizable := !w.zoomed() && !w.chrome.constraints.NoResize
 		if resizable && at.Y < border {
 			var client rect
-			getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+			ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 			switch {
 			case at.X < border*2:
 				return htTopLeft
@@ -802,7 +774,7 @@ func (w *window) ncHitTest(lParam uintptr) uintptr {
 		// A shadowless window's client covers its side and bottom resize borders too.
 		if resizable && w.shadowless() {
 			var client rect
-			getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+			ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 			if code := edgeHit(at, client, border); code != 0 {
 				return code
 			}
@@ -853,8 +825,8 @@ func (w *window) setHover(code uint32) {
 
 func (w *window) clearCaptionState() {
 	if clientCaptionButton(w.chrome.pressed) {
-		if cap, _, _ := getCapture.Call(); cap == w.hwnd {
-			releaseCapture.Call()
+		if cap := ffi.GetCapture(); cap == w.hwnd {
+			ffi.ReleaseCapture()
 		}
 	}
 	w.chrome.hover, w.chrome.pressed = 0, 0
@@ -868,7 +840,7 @@ func (w *window) invokeCaptionButton(code uint32) {
 	case htMaxButton:
 		w.toggleMaximize()
 	case htClose:
-		postMessageW.Call(w.hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmClose, 0, 0)
 	}
 }
 
@@ -882,10 +854,10 @@ func (w *window) captionButtonUnderCursor() bool {
 		return true
 	}
 	var at point
-	if ok, _, _ := getCursorPos.Call(uintptr(unsafe.Pointer(&at))); ok == 0 {
+	if ok := ffi.GetCursorPos(unsafe.Pointer(&at)); ok == 0 {
 		return false
 	}
-	if ok, _, _ := screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at))); ok == 0 {
+	if ok := ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at)); ok == 0 {
 		return false
 	}
 	return clientCaptionButton(w.captionAt(w.point(at.X, at.Y)))
@@ -905,7 +877,7 @@ func (w *window) captionMouse(message uint32, lParam uintptr) bool {
 			(w.textSelection != nil && w.textSelection.Dragging) {
 			return false
 		}
-		if cap, _, _ := getCapture.Call(); cap == w.hwnd {
+		if cap := ffi.GetCapture(); cap == w.hwnd {
 			return false
 		}
 	}
@@ -923,7 +895,7 @@ func (w *window) captionMouse(message uint32, lParam uintptr) bool {
 			w.tracking = true
 			t := trackMouse{Flags: tmeLeave, Track: w.hwnd}
 			t.Size = uint32(unsafe.Sizeof(t))
-			trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
+			ffi.TrackMouseEvent(unsafe.Pointer(&t))
 		}
 		if w.pointerIn {
 			w.pointerIn = false
@@ -952,7 +924,7 @@ func (w *window) captionMouse(message uint32, lParam uintptr) bool {
 		w.hideMenuBar()
 		c.pressed = code
 		w.setHover(code)
-		setCapture.Call(w.hwnd)
+		ffi.SetCapture(w.hwnd)
 		w.redrawAll()
 		return true
 	case wmLButtonUp:
@@ -961,8 +933,8 @@ func (w *window) captionMouse(message uint32, lParam uintptr) bool {
 		}
 		pressed := c.pressed
 		c.pressed = 0
-		if cap, _, _ := getCapture.Call(); cap == w.hwnd {
-			releaseCapture.Call()
+		if cap := ffi.GetCapture(); cap == w.hwnd {
+			ffi.ReleaseCapture()
 		}
 		if code == pressed {
 			w.invokeCaptionButton(pressed)
@@ -985,7 +957,7 @@ func (w *window) trackNonClientLeave() {
 	w.chrome.tracking = true
 	t := trackMouse{Flags: tmeLeave | tmeNonClient, Track: w.hwnd}
 	t.Size = uint32(unsafe.Sizeof(t))
-	trackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
+	ffi.TrackMouseEvent(unsafe.Pointer(&t))
 }
 
 // ncMouse handles the non-client mouse messages over the caption
@@ -1045,7 +1017,7 @@ func (w *window) ncActivate(wParam, lParam uintptr) uintptr {
 	if w.hidden() {
 		lParam = ^uintptr(0)
 	}
-	r, _, _ := defWindowProcW.Call(w.hwnd, wmNCActivate, wParam, lParam)
+	r := ffi.DefWindowProcW(w.hwnd, wmNCActivate, wParam, lParam)
 	return r
 }
 
@@ -1091,7 +1063,7 @@ func (p *painter) drawCaptionButtons(width int32) {
 		// box strokes a square's outline inside the pixels from x, y.
 		box := func(x, y, side float32) {
 			line := rectF{x + stroke/2, y + stroke/2, x + side - stroke/2, y + side - stroke/2}
-			p.dc.callF(rtDrawRectangle, 0b100, uintptr(unsafe.Pointer(&line)), p.solid(fg).ptr(), f32(stroke), 0)
+			ffi.RTDrawRectangle(p.dc.ptr(), unsafe.Pointer(&line), p.solid(fg).ptr(), stroke, 0)
 		}
 		switch {
 		case code == htMinButton:
@@ -1110,13 +1082,13 @@ func (p *painter) drawCaptionButtons(width int32) {
 		default:
 			cross := p.pathGeometry(d2dFillAlternate, func(sink *comObject) {
 				for _, l := range [2][2]pointF{{{left, glyphTop}, {left + size, glyphTop + size}}, {{left + size, glyphTop}, {left, glyphTop + size}}} {
-					sink.callPoint(sinkBeginFigure, l[0].x, l[0].y, d2dFigureHollow)
-					sink.call(sinkAddLines, uintptr(unsafe.Pointer(&l[1])), 1)
-					sink.call(sinkEndFigure, d2dFigureOpen)
+					ffi.SinkBeginFigure(sink.ptr(), ffi.Point2F{X: l[0].x, Y: l[0].y}, d2dFigureHollow)
+					ffi.SinkAddLines(sink.ptr(), unsafe.Pointer(&l[1]), 1)
+					ffi.SinkEndFigure(sink.ptr(), d2dFigureOpen)
 				}
 			})
 			if cross != nil {
-				p.dc.callF(rtDrawGeometry, 0b100, cross.ptr(), p.solid(fg).ptr(), f32(stroke), 0)
+				ffi.RTDrawGeometry(p.dc.ptr(), cross.ptr(), p.solid(fg).ptr(), stroke, 0)
 				cross.release()
 			}
 		}
@@ -1203,7 +1175,7 @@ func (w *window) popupApplicationMenu(entries []driver.MenuEntry) {
 	var at driver.Point
 	if w.rtl {
 		var client rect
-		getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+		ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 		at = w.point(client.Right, 0)
 	}
 	if w.popupTracking {
@@ -1246,11 +1218,11 @@ func (w *window) showMenuBar() {
 		if c.bar == 0 {
 			return
 		}
-		setMenu.Call(w.hwnd, 0)
-		destroyMenu.Call(c.bar)
+		ffi.SetMenu(w.hwnd, 0)
+		ffi.DestroyMenu(c.bar)
 		w.freeMenuBitmaps()
 		c.bar = 0
-		drawMenuBar.Call(w.hwnd)
+		ffi.DrawMenuBar(w.hwnd)
 		return
 	}
 	var refs []menuRef
@@ -1261,19 +1233,19 @@ func (w *window) showMenuBar() {
 		changed := syncWinMenu(ops, c.bar, c.tree, next)
 		c.tree = next
 		if changed {
-			drawMenuBar.Call(w.hwnd)
+			ffi.DrawMenuBar(w.hwnd)
 		}
 		return
 	}
-	bar, _, _ := createMenu.Call()
+	bar := ffi.CreateMenu()
 	if bar == 0 {
 		c.entries = nil
 		return
 	}
 	syncWinMenu(ops, bar, nil, next)
 	c.bar, c.tree, c.entries = bar, next, refs
-	setMenu.Call(w.hwnd, bar)
-	drawMenuBar.Call(w.hwnd)
+	ffi.SetMenu(w.hwnd, bar)
+	ffi.DrawMenuBar(w.hwnd)
 }
 
 // fitMenuBar keeps the content the size the app asked for as the menu bar attaches, changes height or goes: the window grows by the bar's height and shrinks back without it, its top left staying put. A bar Alt reveals with MenuBarAutoHide shows over the content instead, as it soon hides again. A maximized, minimized or full-screen window keeps its size, and so does the extra it already has.
@@ -1287,25 +1259,25 @@ func (w *window) fitMenuBar() {
 		return
 	}
 	var outer rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&outer)))
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&outer))
 	height := outer.Bottom - outer.Top + target - c.barExtra
 	c.barExtra = target
-	setWindowPos.Call(w.hwnd, 0, 0, 0, uintptr(outer.Right-outer.Left), uintptr(height), swpNoMove|swpNoZOrder|swpNoActivate)
+	ffi.SetWindowPos(w.hwnd, 0, 0, 0, uintptr(outer.Right-outer.Left), uintptr(height), swpNoMove|swpNoZOrder|swpNoActivate)
 }
 
 // menuBarHeight is how many pixels the menu bar takes from the client area, all its rows: how much taller the window's frame is than the frame its style has without a menu.
 func (w *window) menuBarHeight() int32 {
 	var outer, client rect
-	getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&outer)))
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
-	style, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlStyle)
-	ex, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlExStyle)
+	ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&outer))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
+	style := ffi.GetWindowLongPtrW(w.hwnd, gwlStyle)
+	ex := ffi.GetWindowLongPtrW(w.hwnd, gwlExStyle)
 	var frame rect
-	if adjustWindowRectExForDpi.Find() == nil {
-		dpi, _, _ := getDpiForWindow.Call(w.hwnd)
-		adjustWindowRectExForDpi.Call(uintptr(unsafe.Pointer(&frame)), style, 0, ex, dpi)
+	if ffi.ProcAdjustWindowRectExForDpi.Find() == nil {
+		dpi := ffi.GetDpiForWindow(w.hwnd)
+		ffi.AdjustWindowRectExForDpi(unsafe.Pointer(&frame), style, 0, ex, dpi)
 	} else {
-		adjustWindowRectEx.Call(uintptr(unsafe.Pointer(&frame)), style, 0, ex)
+		ffi.AdjustWindowRectEx(unsafe.Pointer(&frame), style, 0, ex)
 	}
 	return max(outer.Bottom-outer.Top-client.Bottom-(frame.Bottom-frame.Top), 0)
 }
@@ -1319,7 +1291,7 @@ func (w *window) menuIconLook() winMenuIconLook {
 type win32MenuOps struct{ w *window }
 
 func (win32MenuOps) createPopup() uintptr {
-	sub, _, _ := createPopupMenu.Call()
+	sub := ffi.CreatePopupMenu()
 	return sub
 }
 
@@ -1347,7 +1319,7 @@ func (win32MenuOps) insertItem(menu uintptr, pos uint32, it *winMenuItem) {
 			mi.hbmpItem = it.bitmap
 		}
 	}
-	insertMenuItemW.Call(menu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mi)))
+	ffi.InsertMenuItemW(menu, uintptr(pos), 1, unsafe.Pointer(&mi))
 	runtime.KeepAlive(title)
 }
 
@@ -1376,13 +1348,13 @@ func (win32MenuOps) updateItem(menu uintptr, pos uint32, next *winMenuItem, diff
 		mi.hbmpItem = next.bitmap
 	}
 	if mi.fMask != 0 {
-		setMenuItemInfoW.Call(menu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mi)))
+		ffi.SetMenuItemInfoW(menu, uintptr(pos), 1, unsafe.Pointer(&mi))
 		runtime.KeepAlive(title)
 	}
 }
 
 func (win32MenuOps) deleteItem(menu uintptr, pos uint32) {
-	deleteMenu.Call(menu, uintptr(pos), mfByPosition)
+	ffi.DeleteMenu(menu, uintptr(pos), mfByPosition)
 }
 
 func (o win32MenuOps) iconBitmap(icon driver.MenuIcon) uintptr {
@@ -1392,7 +1364,7 @@ func (o win32MenuOps) iconBitmap(icon driver.MenuIcon) uintptr {
 	return 0
 }
 
-func (win32MenuOps) freeBitmap(bitmap uintptr) { deleteObject.Call(bitmap) }
+func (win32MenuOps) freeBitmap(bitmap uintptr) { ffi.DeleteObject(bitmap) }
 
 // menuTypeFlags are the MFT_* flags of every item of a menu: right to left in
 // an app laid out so, whatever the system's direction.
@@ -1410,7 +1382,7 @@ func insertSeparator(menu uintptr, pos uint32) {
 		fMask:  miimFType,
 		fType:  mfSeparator,
 	}
-	insertMenuItemW.Call(menu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mi)))
+	ffi.InsertMenuItemW(menu, uintptr(pos), 1, unsafe.Pointer(&mi))
 }
 
 // insertMenuItem appends a labeled item or submenu to menu at position pos.
@@ -1430,7 +1402,7 @@ func insertMenuItem(menu uintptr, pos uint32, fType, fState, id uint32, sub uint
 		mi.fMask |= miimID
 		mi.wID = id
 	}
-	insertMenuItemW.Call(menu, uintptr(pos), 1, uintptr(unsafe.Pointer(&mi)))
+	ffi.InsertMenuItemW(menu, uintptr(pos), 1, unsafe.Pointer(&mi))
 	runtime.KeepAlive(title)
 }
 
@@ -1498,7 +1470,7 @@ func (w *window) chooseMenu(ref menuRef) {
 	case driver.MenuQuit:
 		w.requestQuit()
 	case driver.MenuClose:
-		postMessageW.Call(w.hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmClose, 0, 0)
 	case driver.MenuMinimize:
 		w.minimize()
 	case driver.MenuZoom:

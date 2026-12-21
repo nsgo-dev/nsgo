@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A touchscreen's finger drags scroll views (scrollbar.TouchDrag), as on
@@ -38,11 +39,11 @@ type touchScroll struct {
 func (w *window) touchPointer(message uint32, wParam, lParam uintptr) bool {
 	id := uint32(wParam & 0xffff)
 	var kind uint32
-	if r, _, _ := getPointerType.Call(uintptr(id), uintptr(unsafe.Pointer(&kind))); r == 0 || kind != ptTouch {
+	if r := ffi.GetPointerType(uintptr(id), &kind); r == 0 || kind != ptTouch {
 		return false
 	}
 	at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	p := w.point(at.X, at.Y)
 	switch message {
 	case wmPointerDown:
@@ -109,7 +110,7 @@ func (w *window) touchHost() scrollbar.TouchHost[*view] {
 				w.pressCancel()
 				w.panLost()
 				w.cancelTouches()
-				releaseCapture.Call()
+				ffi.ReleaseCapture()
 			}
 			w.scrollEvent(v, driver.EventScrollDragStart)
 		},

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestWindowsPublishesAndClearsNowPlaying(t *testing.T) {
@@ -61,7 +62,7 @@ func TestWindowsPublishesAndClearsNowPlaying(t *testing.T) {
 	onMain(t, hwnd, func(w *window) {
 		n := w.nowPlaying
 		var music *comObject
-		if failed(n.display.call(smtcDisplayGetMusic, uintptr(unsafe.Pointer(&music)))) || music == nil {
+		if failed(ffi.SMTCDisplayGetMusic(n.display.ptr(), unsafe.Pointer(&music))) || music == nil {
 			t.Fatal("the native session has no music properties")
 		}
 		defer music.release()

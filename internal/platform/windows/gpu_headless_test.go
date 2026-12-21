@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestD3D11HeadlessHardwareAdapter(t *testing.T) {
@@ -48,7 +49,7 @@ func TestD3D11HeadlessHardwareAdapter(t *testing.T) {
 		if r != nil {
 			defer r.Close()
 		}
-		if createErr != nil || (desc.vendorID == 0x1414 && desc.deviceID == 0x008c) || d3dCompile.Find() != nil {
+		if createErr != nil || (desc.vendorID == 0x1414 && desc.deviceID == 0x008c) || ffi.ProcD3DCompile.Find() != nil {
 			if r != nil || !errors.Is(err, gpu.ErrUnsupported) {
 				t.Fatalf("NewHardwareRenderer without a usable hardware adapter: renderer created = %t, error = %v; want ErrUnsupported", r != nil, err)
 			}

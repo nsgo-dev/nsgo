@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -20,8 +21,6 @@ const (
 	// loginApprovedKey holds the switches of Task Manager's Startup apps and Settings' Startup page, a binary value named as the Run value, whose first byte is odd while the user has the app turned off.
 	loginApprovedKey = `Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
 )
-
-var regDeleteValueW = advapi32.NewProc("RegDeleteValueW")
 
 // errLoginPackaged keeps Run-key helpers out of an MSIX's virtualized registry;
 // the window routes packaged requests through StartupTask instead.
@@ -38,7 +37,7 @@ func registryError(result uintptr) error {
 func packaged() bool {
 	var n uint32
 	// APPMODEL_ERROR_NO_PACKAGE: the app is no package's.
-	r, _, _ := getCurrentPackageFullName.Call(uintptr(unsafe.Pointer(&n)), 0)
+	r := ffi.GetCurrentPackageFullName(&n, 0)
 	return r != 15700
 }
 
@@ -107,12 +106,12 @@ func setLoginEntry(on bool, id string) error {
 	name := loginValueName(id, executable)
 	if on {
 		var key syscall.Handle
-		result, _, _ := regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(loginRunKey))), 0, 0, 0, syscall.KEY_SET_VALUE, 0, uintptr(unsafe.Pointer(&key)), 0)
+		result := ffi.RegCreateKeyExW(uintptr(syscall.HKEY_CURRENT_USER), wide(loginRunKey), 0, 0, 0, syscall.KEY_SET_VALUE, 0, unsafe.Pointer(&key), 0)
 		if err := registryError(result); err != nil {
 			return err
 		}
 		value := utf16.Encode([]rune(loginCommand(executable) + "\x00"))
-		result, _, _ = regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(name))), 0, syscall.REG_SZ, uintptr(unsafe.Pointer(&value[0])), uintptr(len(value)*2))
+		result = ffi.RegSetValueExW(uintptr(key), wide(name), 0, syscall.REG_SZ, unsafe.Pointer(&value[0]), uintptr(len(value)*2))
 		syscall.RegCloseKey(key)
 		if err := registryError(result); err != nil {
 			return err
@@ -136,7 +135,7 @@ func deleteRegValue(path, name string) error {
 		return err
 	}
 	defer syscall.RegCloseKey(key)
-	result, _, _ := regDeleteValueW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(name))))
+	result := ffi.RegDeleteValueW(uintptr(key), wide(name))
 	if err := registryError(result); err != nil && !errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
 		return err
 	}

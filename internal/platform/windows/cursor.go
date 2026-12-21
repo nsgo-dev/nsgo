@@ -12,9 +12,8 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
-
-var destroyCursor = user32.NewProc("DestroyCursor")
 
 const maxCustomCursors = 64
 
@@ -77,11 +76,11 @@ func (c *customCursorCache) destroyHandle(h uintptr) {
 		return
 	}
 	if c.active == h {
-		arrow, _, _ := loadCursorW.Call(0, idcArrow)
-		setCursor.Call(arrow)
+		arrow := ffi.LoadCursorW(0, idcArrow)
+		ffi.SetCursor(arrow)
 		c.active = 0
 	}
-	destroyCursor.Call(h)
+	ffi.DestroyCursor(h)
 }
 
 func (w *window) closeCustomCursors() {
@@ -190,27 +189,27 @@ func createWindowsCursor(img *imagedecode.Image, hotspot driver.Point, density f
 		BitCount: 32,
 	}
 	bi.Size = uint32(unsafe.Sizeof(bi)) - 4
-	dc, _, _ := createCompatibleDC.Call(0)
+	dc := ffi.CreateCompatibleDC(0)
 	if dc == 0 {
 		return 0
 	}
-	defer deleteDC.Call(dc)
+	defer ffi.DeleteDC(dc)
 
 	var bits unsafe.Pointer
-	dib, _, _ := createDIBSection.Call(dc, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	dib := ffi.CreateDIBSection(dc, unsafe.Pointer(&bi), 0, &bits, 0, 0)
 	if dib == 0 || bits == nil {
 		return 0
 	}
-	defer deleteObject.Call(dib)
+	defer ffi.DeleteObject(dib)
 
 	dstPix := unsafe.Slice((*byte)(bits), w*h*4)
 	copy(dstPix, srcPix[:w*h*4])
 
-	mask, _, _ := createBitmap.Call(uintptr(w), uintptr(h), 1, 1, 0)
+	mask := ffi.CreateBitmap(uintptr(w), uintptr(h), 1, 1, 0)
 	if mask == 0 {
 		return 0
 	}
-	defer deleteObject.Call(mask)
+	defer ffi.DeleteObject(mask)
 
 	hx, hy := driver.ClampHotspotPixels(hotspot, w, h, density)
 	info := iconInfo{
@@ -220,6 +219,6 @@ func createWindowsCursor(img *imagedecode.Image, hotspot driver.Point, density f
 		Mask:  mask,
 		Color: dib,
 	}
-	hcur, _, _ := createIconIndirect.Call(uintptr(unsafe.Pointer(&info)))
+	hcur := ffi.CreateIconIndirect(unsafe.Pointer(&info))
 	return hcur
 }

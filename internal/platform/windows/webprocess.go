@@ -5,6 +5,8 @@ package windows
 import (
 	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var iidEnvironment8 = parseGUID("d6eb91dd-c3d2-45e5-bd29-6dc2bc4de9cf")
@@ -29,21 +31,21 @@ func webRendererPIDs(env *comObject) []uint32 {
 	}
 	defer env8.release()
 	var infos *comObject
-	if failed(env8.call(env8GetProcessInfos, uintptr(unsafe.Pointer(&infos)))) || infos == nil {
+	if failed(ffi.Env8GetProcessInfos(env8.ptr(), unsafe.Pointer(&infos))) || infos == nil {
 		return nil
 	}
 	defer infos.release()
 	var count uint32
-	infos.call(processInfosGetCount, uintptr(unsafe.Pointer(&count)))
+	ffi.ProcessInfosGetCount(infos.ptr(), &count)
 	var pids []uint32
 	for i := range count {
 		var info *comObject
-		if failed(infos.call(processInfosGetValueAt, uintptr(i), uintptr(unsafe.Pointer(&info)))) || info == nil {
+		if failed(ffi.ProcessInfosGetValueAt(infos.ptr(), uintptr(i), unsafe.Pointer(&info))) || info == nil {
 			continue
 		}
 		var pid, kind int32
-		info.call(processInfoGetProcessID, uintptr(unsafe.Pointer(&pid)))
-		info.call(processInfoGetKind, uintptr(unsafe.Pointer(&kind)))
+		ffi.ProcessInfoGetProcessID(info.ptr(), &pid)
+		ffi.ProcessInfoGetKind(info.ptr(), &kind)
 		info.release()
 		if kind == processKindRenderer && pid > 0 {
 			pids = append(pids, uint32(pid))

@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -21,21 +22,6 @@ var (
 
 // Vtable indexes.
 const (
-	// ICoreWebView2_2, after ICoreWebView2's.
-	web2GetCookieManager = 66
-
-	// ICoreWebView2CookieManager
-	cookieManagerCreateCookie      = 3
-	cookieManagerGetCookies        = 5
-	cookieManagerAddOrUpdateCookie = 6
-	cookieManagerDeleteByKey       = 9 // DeleteCookiesWithDomainAndPath
-
-	// ICoreWebView2_13, after ICoreWebView2_12's.
-	web13GetProfile = 105
-
-	// ICoreWebView2Profile2, after ICoreWebView2Profile's.
-	profileClearBrowsingDataAll = 12
-
 	// ICoreWebView2Cookie
 	cookieGetName       = 3
 	cookieGetValue      = 4
@@ -50,10 +36,6 @@ const (
 	cookieGetIsSecure   = 14
 	cookiePutIsSecure   = 15
 	cookieGetIsSession  = 16
-
-	// ICoreWebView2CookieList
-	cookieListGetCount        = 3
-	cookieListGetValueAtIndex = 4
 )
 
 // COREWEBVIEW2_COOKIE_SAME_SITE_KIND
@@ -302,12 +284,12 @@ func (w *window) ensureCookieView(dataStore string, schemes []string, fn func(*c
 			controller := comp.query(&iidController)
 			var web *comObject
 			if controller != nil {
-				controller.call(controllerPutIsVisible, 0)
-				controller.call(controllerGetCoreWebView2, uintptr(unsafe.Pointer(&web)))
+				ffi.ControllerPutIsVisible(controller.ptr(), 0)
+				ffi.ControllerGetCoreWebView2(controller.ptr(), unsafe.Pointer(&web))
 			}
 			if web == nil || w.hwnd == 0 {
 				if controller != nil {
-					controller.call(controllerClose)
+					ffi.ControllerClose(controller.ptr())
 				}
 				releaseAll(&web, &controller, &comp)
 				ready(nil, hresultError("get_CoreWebView2", eFail))
@@ -316,7 +298,7 @@ func (w *window) ensureCookieView(dataStore string, schemes []string, fn func(*c
 			cv.comp, cv.controller, cv.web = comp, controller, web
 			ready(web, nil)
 		})
-		if hr := env3.call(envCreateCompositionController, w.hwnd, h.ptr()); failed(hr) {
+		if hr := ffi.EnvCreateCompositionController(env3.ptr(), w.hwnd, h.ptr()); failed(hr) {
 			h.release()
 			ready(nil, hresultError("CreateCoreWebView2CompositionController", hr))
 		}
@@ -344,7 +326,7 @@ func (w *window) closeCookieViewFor(dataStore string) {
 	}
 	delete(w.cookies, dataStore)
 	if cv.controller != nil {
-		cv.controller.call(controllerClose)
+		ffi.ControllerClose(cv.controller.ptr())
 	}
 	releaseAll(&cv.web, &cv.controller, &cv.comp)
 }
@@ -365,7 +347,7 @@ func cookieManagerOf(web *comObject) *comObject {
 	}
 	defer web2.release()
 	var manager *comObject
-	if failed(web2.call(web2GetCookieManager, uintptr(unsafe.Pointer(&manager)))) {
+	if failed(ffi.Web2GetCookieManager(web2.ptr(), unsafe.Pointer(&manager))) {
 		return nil
 	}
 	return manager
@@ -414,14 +396,13 @@ func applyWebCookies(manager *comObject, prepared []preparedWebCookie) error {
 	for _, p := range prepared {
 		if p.cookie == nil {
 			// WebView2 refuses negative expiry times (except -1, a session cookie), so delete expired cookies by their key instead.
-			hr := manager.call(cookieManagerDeleteByKey, uintptr(unsafe.Pointer(wide(p.spec.Name))),
-				uintptr(unsafe.Pointer(wide(p.spec.Domain))), uintptr(unsafe.Pointer(wide(p.spec.CookiePath()))))
+			hr := ffi.CookieManagerDeleteByKey(manager.ptr(), wide(p.spec.Name), wide(p.spec.Domain), wide(p.spec.CookiePath()))
 			if failed(hr) {
 				return hresultError("DeleteCookiesWithDomainAndPath "+p.spec.Name, hr)
 			}
 			continue
 		}
-		if hr := manager.call(cookieManagerAddOrUpdateCookie, p.cookie.ptr()); failed(hr) {
+		if hr := ffi.CookieManagerAddOrUpdateCookie(manager.ptr(), p.cookie.ptr()); failed(hr) {
 			return hresultError("AddOrUpdateCookie "+p.spec.Name, hr)
 		}
 	}
@@ -431,22 +412,21 @@ func applyWebCookies(manager *comObject, prepared []preparedWebCookie) error {
 // buildWebCookie creates and configures an ICoreWebView2Cookie the caller releases. A cookie without an expiry is a session one, as CreateCookie makes it.
 func buildWebCookie(manager *comObject, c driver.WebCookie) (*comObject, error) {
 	var cookie *comObject
-	hr := manager.call(cookieManagerCreateCookie, uintptr(unsafe.Pointer(wide(c.Name))), uintptr(unsafe.Pointer(wide(c.Value))),
-		uintptr(unsafe.Pointer(wide(c.Domain))), uintptr(unsafe.Pointer(wide(c.CookiePath()))), uintptr(unsafe.Pointer(&cookie)))
+	hr := ffi.CookieManagerCreateCookie(manager.ptr(), wide(c.Name), wide(c.Value), wide(c.Domain), wide(c.CookiePath()), unsafe.Pointer(&cookie))
 	if failed(hr) || cookie == nil {
 		return nil, hresultError("CreateCookie "+c.Name, hr)
 	}
 	if !c.Expires.IsZero() {
-		if hr := cookie.callDouble(cookiePutExpires, cookieExpirySeconds(c.Expires)); failed(hr) {
+		if hr := ffi.CookiePutExpires(cookie.ptr(), cookieExpirySeconds(c.Expires)); failed(hr) {
 			cookie.release()
 			return nil, hresultError("put_Expires", hr)
 		}
 	}
-	if hr := cookie.call(cookiePutIsHttpOnly, boolArg(c.HTTPOnly)); failed(hr) {
+	if hr := ffi.CookiePutIsHttpOnly(cookie.ptr(), boolArg(c.HTTPOnly)); failed(hr) {
 		cookie.release()
 		return nil, hresultError("put_IsHttpOnly", hr)
 	}
-	if hr := cookie.call(cookiePutIsSecure, boolArg(c.Secure)); failed(hr) {
+	if hr := ffi.CookiePutIsSecure(cookie.ptr(), boolArg(c.Secure)); failed(hr) {
 		cookie.release()
 		return nil, hresultError("put_IsSecure", hr)
 	}
@@ -460,7 +440,7 @@ func buildWebCookie(manager *comObject, c driver.WebCookie) (*comObject, error) 
 		policy = cookieSameSiteNone
 	}
 	if policy >= 0 {
-		if hr := cookie.call(cookiePutSameSite, uintptr(policy)); failed(hr) {
+		if hr := ffi.CookiePutSameSite(cookie.ptr(), uintptr(policy)); failed(hr) {
 			cookie.release()
 			return nil, hresultError("put_SameSite", hr)
 		}
@@ -477,7 +457,7 @@ func clearBrowsingData(web *comObject, done func(error)) {
 	}
 	defer web13.release()
 	var profile *comObject
-	if hr := web13.call(web13GetProfile, uintptr(unsafe.Pointer(&profile))); failed(hr) || profile == nil {
+	if hr := ffi.Web13GetProfile(web13.ptr(), unsafe.Pointer(&profile)); failed(hr) || profile == nil {
 		done(hresultError("get_Profile", hr))
 		return
 	}
@@ -498,7 +478,7 @@ func clearBrowsingData(web *comObject, done func(error)) {
 		}
 		done(nil)
 	})
-	if hr := profile2.call(profileClearBrowsingDataAll, h.ptr()); failed(hr) {
+	if hr := ffi.ProfileClearBrowsingDataAll(profile2.ptr(), h.ptr()); failed(hr) {
 		h.release()
 		done(hresultError("ClearBrowsingDataAll", hr))
 	}
@@ -515,14 +495,14 @@ func listWebCookies(manager *comObject, done func([]driver.WebCookie, error)) {
 			return
 		}
 		var count uint32
-		if hr := list.call(cookieListGetCount, uintptr(unsafe.Pointer(&count))); failed(hr) {
+		if hr := ffi.CookieListGetCount(list.ptr(), &count); failed(hr) {
 			done(nil, hresultError("ICoreWebView2CookieList::get_Count", hr))
 			return
 		}
 		cookies := make([]driver.WebCookie, 0, count)
 		for i := range count {
 			var c *comObject
-			if failed(list.call(cookieListGetValueAtIndex, uintptr(i), uintptr(unsafe.Pointer(&c)))) || c == nil {
+			if failed(ffi.CookieListGetValueAtIndex(list.ptr(), uintptr(i), unsafe.Pointer(&c))) || c == nil {
 				continue
 			}
 			cookies = append(cookies, webCookie(c))
@@ -531,7 +511,7 @@ func listWebCookies(manager *comObject, done func([]driver.WebCookie, error)) {
 		done(cookies, nil)
 	})
 	// An empty URI lists every cookie of the profile.
-	if hr := manager.call(cookieManagerGetCookies, uintptr(unsafe.Pointer(wide(""))), h.ptr()); failed(hr) {
+	if hr := ffi.CookieManagerGetCookies(manager.ptr(), wide(""), h.ptr()); failed(hr) {
 		h.release()
 		done(nil, hresultError("GetCookies", hr))
 	}
@@ -541,16 +521,16 @@ func listWebCookies(manager *comObject, done func([]driver.WebCookie, error)) {
 func webCookie(cookie *comObject) driver.WebCookie {
 	flag := func(method int) bool {
 		var v int32
-		return !failed(cookie.call(method, uintptr(unsafe.Pointer(&v)))) && v != 0
+		return !failed(ffi.SlotOut(cookie.method(method), cookie.ptr(), unsafe.Pointer(&v))) && v != 0
 	}
 	c := driver.WebCookie{Name: cookie.getString(cookieGetName), Value: cookie.getString(cookieGetValue), Domain: cookie.getString(cookieGetDomain),
 		Path: cookie.getString(cookieGetPath), Secure: flag(cookieGetIsSecure), HTTPOnly: flag(cookieGetIsHttpOnly)}
 	var expires float64
-	if !flag(cookieGetIsSession) && !failed(cookie.call(cookieGetExpires, uintptr(unsafe.Pointer(&expires)))) && expires > 0 {
+	if !flag(cookieGetIsSession) && !failed(ffi.CookieGetExpires(cookie.ptr(), &expires)) && expires > 0 {
 		c.Expires = cookieExpiryTime(expires)
 	}
 	var policy int32 = -1
-	if !failed(cookie.call(cookieGetSameSite, uintptr(unsafe.Pointer(&policy)))) {
+	if !failed(ffi.CookieGetSameSite(cookie.ptr(), &policy)) {
 		switch policy {
 		case cookieSameSiteLax:
 			c.SameSite = driver.WebSameSiteLax

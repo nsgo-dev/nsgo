@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A transparent window is a popup without a frame, as NSH's is: a system frame around see-through content would draw a box nothing is in, and its system menu stays for the taskbar's menu. It draws through DirectComposition with alpha, as a window with a material does (material.go), clearing to nothing where the app draws nothing, and DWM draws it bare: no shadow and square corners. Only a window opened transparent has the composition, which WS_EX_NOREDIRECTIONBITMAP holds from the window's creation, so only such a window changes between transparent and framed later, clearing to white while framed, and only its environment reports CanMakeWindowsTransparent. A window with the system's title bar keeps its frame and the shadow DWM casts with it, NoShadow or not: DWM draws that shadow with the frame's non-client rendering, which has no switch of its own, and turning the rendering off would trade the Windows 11 frame for the classic one DefWindowProc draws. A window with a hidden title bar draws its own chrome, so with NoShadow it is shadowless: it has no non-client area at all, its client covering its whole frame with the resize edges hit-tested in it (chrome.go), and DWM's non-client rendering is off. A transparent panel (SurfaceConfig.Transparent) opens the same way, a popup whose content draws its own corners and shadow, and stays so; without DirectComposition it stays opaque, as its environment's WindowTransparent says.
@@ -23,9 +24,6 @@ const (
 	dwmCornerDefault              = 0 // DWMWCP_DEFAULT
 	dwmCornerDoNotRound           = 1 // DWMWCP_DONOTROUND
 	dwmCornerRound                = 2 // DWMWCP_ROUND
-
-	taskbarAddTab    = 4
-	taskbarDeleteTab = 5
 )
 
 // composeTransparent has a window opening transparent draw through DirectComposition, where the system has it; else it opens framed and opaque, and its environment says so (CanMakeWindowsTransparent).
@@ -71,8 +69,8 @@ func (w *window) applyBare() {
 		policy = dwmNCRPDisabled
 	}
 	// Each fails quietly where the system lacks it.
-	dwmSetWindowAttribute.Call(w.hwnd, dwmwaNCRenderingPolicy, uintptr(unsafe.Pointer(&policy)), 4)
-	dwmSetWindowAttribute.Call(w.hwnd, dwmwaWindowCornerPreference, uintptr(unsafe.Pointer(&corners)), 4)
+	ffi.DwmSetWindowAttribute(w.hwnd, dwmwaNCRenderingPolicy, unsafe.Pointer(&policy), 4)
+	ffi.DwmSetWindowAttribute(w.hwnd, dwmwaWindowCornerPreference, unsafe.Pointer(&corners), 4)
 }
 
 // setBareZoomed has DWM render the window as a maximized one (applyBare), or as a restored one. DWM animates maximizing and restoring only for a window whose non-client rendering is on as the change begins and stays on through it, so its rendering goes off once the window has maximized (wmBareZoomed) and back on before it restores.
@@ -108,31 +106,31 @@ func (w *window) setTransparent(on bool) {
 		return
 	}
 	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	at := point{}
-	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
-	current, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlStyle)
+	ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&at))
+	current := ffi.GetWindowLongPtrW(w.hwnd, gwlStyle)
 	style := w.frameStyle(current)
-	setWindowLongPtrW.Call(w.hwnd, gwlStyle, style)
+	ffi.SetWindowLongPtrW(w.hwnd, gwlStyle, style)
 	w.frameChanged()
 	if !w.zoomed() {
 		// What the new frame takes is measured, as placeNew does, rather than AdjustWindowRect's: that misses the hidden title bar's caption in the client area (ncCalcSize), a tool window's smaller caption and the monitor's DPI.
 		var outer, inner rect
-		getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&outer)))
-		getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&inner)))
+		ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&outer))
+		ffi.GetClientRect(w.hwnd, unsafe.Pointer(&inner))
 		origin := point{}
-		clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
+		ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&origin))
 		cx := outer.Right - outer.Left - inner.Right + client.Right
 		cy := outer.Bottom - outer.Top - inner.Bottom + client.Bottom
 		x, y := at.X-(origin.X-outer.Left), at.Y-(origin.Y-outer.Top)
-		setWindowPos.Call(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
+		ffi.SetWindowPos(w.hwnd, 0, uintptr(x), uintptr(y), uintptr(cx), uintptr(cy), swpNoZOrder|swpNoActivate)
 	}
 	w.chromeChanged()
 }
 
 // setSkipTaskbar makes the window a tool window, off the taskbar and Alt+Tab, or an app window again.
 func (w *window) setSkipTaskbar(on bool) {
-	ex, _, _ := getWindowLongPtrW.Call(w.hwnd, gwlExStyle)
+	ex := ffi.GetWindowLongPtrW(w.hwnd, gwlExStyle)
 	next := ex &^ wsExToolWindow
 	if on {
 		next |= wsExToolWindow
@@ -140,16 +138,16 @@ func (w *window) setSkipTaskbar(on bool) {
 	if next == ex {
 		return
 	}
-	setWindowLongPtrW.Call(w.hwnd, gwlExStyle, next)
+	ffi.SetWindowLongPtrW(w.hwnd, gwlExStyle, next)
 	w.frameChanged()
-	if visible, _, _ := isWindowVisible.Call(w.hwnd); visible == 0 {
+	if visible := ffi.IsWindowVisible(w.hwnd); visible == 0 {
 		return
 	}
 	if list := taskbar(); list != nil {
 		if on {
-			list.call(taskbarDeleteTab, w.hwnd)
+			ffi.TaskbarDeleteTab(list.ptr(), w.hwnd)
 		} else {
-			list.call(taskbarAddTab, w.hwnd)
+			ffi.TaskbarAddTab(list.ptr(), w.hwnd)
 		}
 	}
 }
@@ -160,11 +158,9 @@ const excludeFromCaptureBuild = 19041
 // wdaNone is the display affinity of a window any capture shows.
 const wdaNone = 0
 
-var setWindowDisplayAffinity = user32.NewProc("SetWindowDisplayAffinity")
-
 // canExcludeFromCapturePlatform reports whether this Windows version supports WDA_EXCLUDEFROMCAPTURE (Windows 10 version 2004 or later).
 func canExcludeFromCapturePlatform() bool {
-	return windowsBuild() >= excludeFromCaptureBuild && setWindowDisplayAffinity.Find() == nil
+	return windowsBuild() >= excludeFromCaptureBuild && ffi.ProcSetWindowDisplayAffinity.Find() == nil
 }
 
 // canExcludeFromCapture reports whether setExcludedFromCapture reaches the window: a top-level window or panel of the app's own, not a view a host embeds, the app's own hidden window or a tray icon's, on Windows 10 version 2004 or later.
@@ -183,7 +179,7 @@ func (w *window) setExcludedFromCapture(on bool) {
 	if on {
 		affinity = wdaExcludeFromCapture
 	}
-	if ok, _, _ := setWindowDisplayAffinity.Call(w.hwnd, affinity); ok != 0 {
+	if ok := ffi.SetWindowDisplayAffinity(w.hwnd, affinity); ok != 0 {
 		w.excludedFromCapture = on
 	}
 }

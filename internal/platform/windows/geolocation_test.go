@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // sensorTestWindow is a window whose engine records the sensor reports the backend dispatches, and a function that returns the one it got.
@@ -155,7 +156,7 @@ func TestWindowsGeolocatorAgainstTheSystem(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// comApartment initializes only the first thread that calls it, which another test may have been; this one stands for the window's thread.
-	oleInitialize.Call(0)
+	ffi.OleInitialize(0)
 	w, got := sensorTestWindow(t)
 	w.sensorLocation(1, driver.SensorRequest{Kind: driver.SensorLocation, Command: driver.SensorReadPermission})
 	t.Logf("permission: %+v", *got().Grant)

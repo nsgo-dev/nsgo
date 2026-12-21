@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // emojiAtlas caches rasterized Windows 11 COLRv1 color emoji tiles in GPU
@@ -60,14 +61,14 @@ func (a *emojiAtlas) release() {
 func (a *emojiAtlas) solidOnBake(bake *comObject, c driver.Color) *comObject {
 	if a.bakeBrush == nil {
 		col := colorOf(c)
-		bake.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&a.bakeBrush)))
+		ffi.RTCreateSolidColorBrush(bake.ptr(), unsafe.Pointer(&col), 0, unsafe.Pointer(&a.bakeBrush))
 		a.bakeBrushColor = c
 		a.bakeBrushSet = a.bakeBrush != nil
 		return a.bakeBrush
 	}
 	if !a.bakeBrushSet || a.bakeBrushColor != c {
 		col := colorOf(c)
-		a.bakeBrush.call(brushSetColor, uintptr(unsafe.Pointer(&col)))
+		ffi.BrushSetColor(a.bakeBrush.ptr(), unsafe.Pointer(&col))
 		a.bakeBrushColor = c
 		a.bakeBrushSet = true
 	}
@@ -80,7 +81,7 @@ func (a *emojiAtlas) layerBrushFor(g *gfx, dc *comObject) *comObject {
 	}
 	if a.dcColorBrush == nil {
 		black := colorF{a: 1}
-		dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&black)), 0, uintptr(unsafe.Pointer(&a.dcColorBrush)))
+		ffi.RTCreateSolidColorBrush(dc.ptr(), unsafe.Pointer(&black), 0, unsafe.Pointer(&a.dcColorBrush))
 	}
 	return a.dcColorBrush
 }
@@ -94,8 +95,7 @@ func createEmojiAtlasPage(bake *comObject, scale float32) *comObject {
 		options:   d2dBitmapTarget,
 	}
 	var bmp *comObject
-	if failed(bake.callSize(dcCreateBitmap, emojiAtlasPageSize, emojiAtlasPageSize, 0, 0,
-		uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+	if failed(ffi.DCCreateBitmap(bake.ptr(), ffi.SizeU{Width: emojiAtlasPageSize, Height: emojiAtlasPageSize}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 		return nil
 	}
 	return bmp
@@ -163,21 +163,20 @@ func (a *emojiAtlas) bake(g *gfx, l *textLayout, key emojiAtlasKey, scale float3
 		bottom: float32(slot.y+slot.h) * inv,
 	}
 
-	bake.call(dcSetTarget, bmp.ptr())
-	bake.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	bake.call(rtBeginDraw)
+	ffi.DCSetTarget(bake.ptr(), bmp.ptr())
+	ffi.RTSetDpi(bake.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(bake.ptr())
 	t := identity.d2d()
-	bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+	ffi.RTSetTransform(bake.ptr(), unsafe.Pointer(&t))
 	if alloc.createPage || alloc.recreateBMP || alloc.clearPage {
 		clear := colorF{}
-		bake.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(bake.ptr(), unsafe.Pointer(&clear))
 	}
-	bake.call(rtPushAxisAlignedClip, uintptr(unsafe.Pointer(&slotRect)), d2dAntialiasAliased)
-	bake.callPoint(rtDrawTextLayout, slotRect.left+slot.padLeft-m.left, slotRect.top+slot.padTop-m.top,
-		l.layout.ptr(), brush.ptr(), d2dDrawTextEnableColorFont)
-	bake.call(rtPopAxisAlignedClip)
-	hr := bake.call(rtEndDraw, 0, 0)
-	bake.call(dcSetTarget, 0)
+	ffi.RTPushAxisAlignedClip(bake.ptr(), unsafe.Pointer(&slotRect), d2dAntialiasAliased)
+	ffi.RTDrawTextLayout(bake.ptr(), ffi.Point2F{X: slotRect.left + slot.padLeft - m.left, Y: slotRect.top + slot.padTop - m.top}, l.layout.ptr(), brush.ptr(), d2dDrawTextEnableColorFont)
+	ffi.RTPopAxisAlignedClip(bake.ptr())
+	hr := ffi.RTEndDraw(bake.ptr(), 0, 0)
+	ffi.DCSetTarget(bake.ptr(), 0)
 	if failed(hr) {
 		delete(a.index.entries, key)
 		return nil, emojiAtlasSlot{}, false
@@ -222,7 +221,7 @@ func (l *textLayout) drawEmojiAtlas(p *painter, x, y float32) bool {
 		scale:        p.scale,
 		colorFont:    true,
 	}
-	l.layout.callF(layoutDraw, 0b1100, uintptr(unsafe.Pointer(&ctx)), textRendererObj.ptr(), f32(x), f32(y))
+	ffi.LayoutDraw(l.layout.ptr(), unsafe.Pointer(&ctx), unsafe.Pointer(&textRendererObj), x, y)
 	runtime.KeepAlive(&ctx)
 	if p.w != nil && p.emojiView != nil {
 		p.w.queueEmojiBake(p.emojiView)
@@ -246,7 +245,7 @@ func blitEmojiTile(p *painter, bmp *comObject, slot emojiAtlasSlot, mLeft, mTop,
 		right:  dstX + float32(slot.w)*inv,
 		bottom: dstY + float32(slot.h)*inv,
 	}
-	p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, uintptr(unsafe.Pointer(&src)))
+	ffi.RTDrawBitmap(p.dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, unsafe.Pointer(&src))
 }
 
 // scrollActive reports whether any scroll view in w is actively moving or

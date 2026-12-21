@@ -8,40 +8,22 @@ import (
 	"testing"
 	"time"
 	"unsafe"
-)
 
-var (
-	mfCreateSample       = mfplat.NewProc("MFCreateSample")
-	mfCreateMemoryBuffer = mfplat.NewProc("MFCreateMemoryBuffer")
-)
-
-// IMFTransform's methods the tests call, and IMFSample's and IMFMediaBuffer's.
-const (
-	mftGetOutputStreamInfo    = 7
-	mftGetOutputAvailableType = 14
-	mftSetInputType           = 15
-	mftSetOutputType          = 16
-	mftGetInputStatus         = 19
-	mftProcessMessage         = 23
-	mftProcessInput           = 24
-	mftProcessOutput          = 25
-	mfSampleAddBuffer         = 42
-	mfBufferSetLength         = 6
-	mfAttributesSetUINT32     = 21
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // testAudioType is an uncompressed audio type of channels at 48 kHz, of floats or 16-bit integers.
 func testAudioType(t *testing.T, sub guid, bits, channels uint32) *comObject {
 	t.Helper()
 	var mt *comObject
-	if hr, _, _ := mfCreateMediaType.Call(uintptr(unsafe.Pointer(&mt))); failed(hr) || mt == nil {
+	if hr := ffi.MFCreateMediaType(unsafe.Pointer(&mt)); failed(hr) || mt == nil {
 		t.Fatalf("MFCreateMediaType: %#x", hr)
 	}
-	mt.call(mfSetGUID, uintptr(unsafe.Pointer(&mfMajorType)), uintptr(unsafe.Pointer(&mfAudioType)))
-	mt.call(mfSetGUID, uintptr(unsafe.Pointer(&mfSubtype)), uintptr(unsafe.Pointer(&sub)))
-	mt.call(mfAttributesSetUINT32, uintptr(unsafe.Pointer(&mfAudioChannels)), uintptr(channels))
-	mt.call(mfAttributesSetUINT32, uintptr(unsafe.Pointer(&mfAudioBits)), uintptr(bits))
-	mt.call(mfAttributesSetUINT32, uintptr(unsafe.Pointer(&mfAudioRate)), 48000)
+	ffi.MFSetGUID(mt.ptr(), unsafe.Pointer(&mfMajorType), unsafe.Pointer(&mfAudioType))
+	ffi.MFSetGUID(mt.ptr(), unsafe.Pointer(&mfSubtype), unsafe.Pointer(&sub))
+	ffi.MFAttributesSetUINT32(mt.ptr(), unsafe.Pointer(&mfAudioChannels), uintptr(channels))
+	ffi.MFAttributesSetUINT32(mt.ptr(), unsafe.Pointer(&mfAudioBits), uintptr(bits))
+	ffi.MFAttributesSetUINT32(mt.ptr(), unsafe.Pointer(&mfAudioRate), 48000)
 	return mt
 }
 
@@ -50,19 +32,19 @@ func testSample[T float32 | int16](t *testing.T, data []T) *comObject {
 	t.Helper()
 	size := len(data) * int(unsafe.Sizeof(data[0]))
 	var sample, buffer *comObject
-	if hr, _, _ := mfCreateSample.Call(uintptr(unsafe.Pointer(&sample))); failed(hr) || sample == nil {
+	if hr := ffi.MFCreateSample(unsafe.Pointer(&sample)); failed(hr) || sample == nil {
 		t.Fatalf("MFCreateSample: %#x", hr)
 	}
-	if hr, _, _ := mfCreateMemoryBuffer.Call(uintptr(size), uintptr(unsafe.Pointer(&buffer))); failed(hr) || buffer == nil {
+	if hr := ffi.MFCreateMemoryBuffer(uintptr(size), unsafe.Pointer(&buffer)); failed(hr) || buffer == nil {
 		t.Fatalf("MFCreateMemoryBuffer: %#x", hr)
 	}
 	defer buffer.release()
 	var p *byte
-	buffer.call(mfBufferLock, uintptr(unsafe.Pointer(&p)), 0, 0)
+	ffi.MFBufferLock(buffer.ptr(), unsafe.Pointer(&p), 0, nil)
 	copy(unsafe.Slice((*T)(unsafe.Pointer(p)), len(data)), data)
-	buffer.call(mfBufferUnlock)
-	buffer.call(mfBufferSetLength, uintptr(size))
-	sample.call(mfSampleAddBuffer, buffer.ptr())
+	ffi.MFBufferUnlock(buffer.ptr())
+	ffi.MFBufferSetLength(buffer.ptr(), uintptr(size))
+	ffi.MFSampleAddBuffer(sample.ptr(), buffer.ptr())
 	return sample
 }
 
@@ -70,14 +52,14 @@ func testSample[T float32 | int16](t *testing.T, data []T) *comObject {
 func sampleData[T float32 | int16](t *testing.T, sample *comObject) []T {
 	t.Helper()
 	var buffer *comObject
-	if failed(sample.call(mfSampleBuffer, uintptr(unsafe.Pointer(&buffer)))) || buffer == nil {
+	if failed(ffi.MFSampleBuffer(sample.ptr(), unsafe.Pointer(&buffer))) || buffer == nil {
 		t.Fatal("the sample has no buffer")
 	}
 	defer buffer.release()
 	var p *byte
 	var size uint32
-	buffer.call(mfBufferLock, uintptr(unsafe.Pointer(&p)), 0, uintptr(unsafe.Pointer(&size)))
-	defer buffer.call(mfBufferUnlock)
+	ffi.MFBufferLock(buffer.ptr(), unsafe.Pointer(&p), 0, &size)
+	defer ffi.MFBufferUnlock(buffer.ptr())
 	var zero T
 	return slices.Clone(unsafe.Slice((*T)(unsafe.Pointer(p)), int(size)/int(unsafe.Sizeof(zero))))
 }
@@ -87,22 +69,22 @@ func throughTransform[T float32 | int16](t *testing.T, mft *comObject, in []T) [
 	t.Helper()
 	sample := testSample(t, in)
 	defer sample.release()
-	if hr := mft.call(mftProcessInput, 0, sample.ptr(), 0); failed(hr) {
+	if hr := ffi.MFTProcessInput(mft.ptr(), 0, sample.ptr(), 0); failed(hr) {
 		t.Fatalf("ProcessInput: %#x", hr)
 	}
-	if hr := mft.call(mftProcessInput, 0, sample.ptr(), 0); hr != mfNotAccepting {
+	if hr := ffi.MFTProcessInput(mft.ptr(), 0, sample.ptr(), 0); hr != mfNotAccepting {
 		t.Fatalf("a second ProcessInput before an output = %#x, want MF_E_NOTACCEPTING", hr)
 	}
 	out := []mftOutputBuffer{{}}
 	var status uint32
-	if hr := mft.call(mftProcessOutput, 0, 1, uintptr(unsafe.Pointer(&out[0])), uintptr(unsafe.Pointer(&status))); failed(hr) || out[0].sample == nil {
+	if hr := ffi.MFTProcessOutput(mft.ptr(), 0, 1, unsafe.Pointer(&out[0]), &status); failed(hr) || out[0].sample == nil {
 		t.Fatalf("ProcessOutput: %#x", hr)
 	}
 	defer out[0].sample.release()
 	if out[0].sample != sample {
 		t.Fatal("the transform did not hand on the sample it took")
 	}
-	if hr := mft.call(mftProcessOutput, 0, 1, uintptr(unsafe.Pointer(&out[0])), uintptr(unsafe.Pointer(&status))); hr != mfTransformNeedMoreInput {
+	if hr := ffi.MFTProcessOutput(mft.ptr(), 0, 1, unsafe.Pointer(&out[0]), &status); hr != mfTransformNeedMoreInput {
 		t.Fatalf("ProcessOutput with no input = %#x, want MF_E_TRANSFORM_NEED_MORE_INPUT", hr)
 	}
 	return sampleData[T](t, sample)
@@ -111,15 +93,15 @@ func throughTransform[T float32 | int16](t *testing.T, mft *comObject, in []T) [
 // setTypes negotiates mt on both of mft's streams, as a topology does: the input, then the output it offers.
 func setTypes(t *testing.T, mft, mt *comObject) {
 	t.Helper()
-	if hr := mft.call(mftSetInputType, 0, mt.ptr(), 0); failed(hr) {
+	if hr := ffi.MFTSetInputType(mft.ptr(), 0, mt.ptr(), 0); failed(hr) {
 		t.Fatalf("SetInputType: %#x", hr)
 	}
 	var offered *comObject
-	if hr := mft.call(mftGetOutputAvailableType, 0, 0, uintptr(unsafe.Pointer(&offered))); failed(hr) || offered == nil {
+	if hr := ffi.MFTGetOutputAvailableType(mft.ptr(), 0, 0, unsafe.Pointer(&offered)); failed(hr) || offered == nil {
 		t.Fatalf("GetOutputAvailableType: %#x", hr)
 	}
 	defer offered.release()
-	if hr := mft.call(mftSetOutputType, 0, offered.ptr(), 0); failed(hr) {
+	if hr := ffi.MFTSetOutputType(mft.ptr(), 0, offered.ptr(), 0); failed(hr) {
 		t.Fatalf("SetOutputType: %#x", hr)
 	}
 }
@@ -141,19 +123,19 @@ func TestWindowsMonoTransformMixesPlayersDown(t *testing.T) {
 		got.release()
 	}
 	var info mftOutputInfo
-	if mft.call(mftGetOutputStreamInfo, 0, uintptr(unsafe.Pointer(&info))); info.flags&mftOutputProvidesSamples == 0 {
+	if ffi.MFTGetOutputStreamInfo(mft.ptr(), 0, unsafe.Pointer(&info)); info.flags&mftOutputProvidesSamples == 0 {
 		t.Fatalf("output stream flags %#x do not provide samples", info.flags)
 	}
 
 	// A compressed or 24-bit type is refused, so the engine plays it without the effect.
 	mp3 := testAudioType(t, parseGUID("00000055-0000-0010-8000-00aa00389b71"), 0, 2)
 	defer mp3.release()
-	if hr := mft.call(mftSetInputType, 0, mp3.ptr(), 0); hr != mfInvalidMediaType {
+	if hr := ffi.MFTSetInputType(mft.ptr(), 0, mp3.ptr(), 0); hr != mfInvalidMediaType {
 		t.Fatalf("SetInputType(MP3) = %#x, want MF_E_INVALIDMEDIATYPE", hr)
 	}
 	pcm24 := testAudioType(t, mfPCMFormat, 24, 2)
 	defer pcm24.release()
-	if hr := mft.call(mftSetInputType, 0, pcm24.ptr(), mftSetTypeTestOnly); hr != mfInvalidMediaType {
+	if hr := ffi.MFTSetInputType(mft.ptr(), 0, pcm24.ptr(), mftSetTypeTestOnly); hr != mfInvalidMediaType {
 		t.Fatalf("SetInputType(24-bit PCM) = %#x, want MF_E_INVALIDMEDIATYPE", hr)
 	}
 
@@ -162,11 +144,11 @@ func TestWindowsMonoTransformMixesPlayersDown(t *testing.T) {
 	setTypes(t, mft, stereo)
 	mono := testAudioType(t, mfFloatFormat, 32, 1)
 	defer mono.release()
-	if hr := mft.call(mftSetOutputType, 0, mono.ptr(), 0); hr != mfInvalidMediaType {
+	if hr := ffi.MFTSetOutputType(mft.ptr(), 0, mono.ptr(), 0); hr != mfInvalidMediaType {
 		t.Fatalf("SetOutputType of another channel count = %#x, want MF_E_INVALIDMEDIATYPE", hr)
 	}
 	var status uint32
-	if mft.call(mftGetInputStatus, 0, uintptr(unsafe.Pointer(&status))); status != mftInputAcceptData {
+	if ffi.MFTGetInputStatus(mft.ptr(), 0, &status); status != mftInputAcceptData {
 		t.Fatalf("input status %d, want it to accept data", status)
 	}
 
@@ -183,10 +165,10 @@ func TestWindowsMonoTransformMixesPlayersDown(t *testing.T) {
 	// A flush drops a sample taken but not handed on.
 	tr.mono.Store(true)
 	held := testSample(t, []float32{1, 0})
-	mft.call(mftProcessInput, 0, held.ptr(), 0)
-	mft.call(mftProcessMessage, mftMessageFlush, 0)
+	ffi.MFTProcessInput(mft.ptr(), 0, held.ptr(), 0)
+	ffi.MFTProcessMessage(mft.ptr(), mftMessageFlush, 0)
 	held.release()
-	if mft.call(mftGetInputStatus, 0, uintptr(unsafe.Pointer(&status))); status != mftInputAcceptData {
+	if ffi.MFTGetInputStatus(mft.ptr(), 0, &status); status != mftInputAcceptData {
 		t.Fatal("the flush kept the sample")
 	}
 
@@ -230,11 +212,11 @@ func TestWindowsMediaEngineTakesTheMonoTransform(t *testing.T) {
 	})
 	defer notify.release()
 	var attributes *comObject
-	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 1); failed(hr) {
+	if hr := ffi.MFCreateAttributes(unsafe.Pointer(&attributes), 1); failed(hr) {
 		t.Fatal(hresultError("attributes", hr))
 	}
 	defer attributes.release()
-	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr())
+	ffi.AttributesSetUnknown(attributes.ptr(), unsafe.Pointer(&mfMediaEngineCallback), notify.ptr())
 	media, err := newMediaEngineOn(mfMediaAudioOnly, attributes, mediaCallWait)
 	if err != nil {
 		t.Skip(err)

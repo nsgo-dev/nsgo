@@ -24,11 +24,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
-)
-
-var (
-	getParent       = user32.NewProc("GetParent")
-	mapWindowPoints = user32.NewProc("MapWindowPoints")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // startWith runs app in a window with opts and returns it, closed when
@@ -48,7 +44,7 @@ func startWith(t *testing.T, app engine.App, opts Options) uintptr {
 	var hwnd uintptr
 	deadline := time.Now().Add(5 * time.Second)
 	for hwnd == 0 {
-		h, _, _ := findWindowW.Call(uintptr(unsafe.Pointer(wide("NsgoWindow"))), 0)
+		h := ffi.FindWindowW(wide("NsgoWindow"), nil)
 		if h != 0 && strings.HasPrefix(windowText(h), strings.SplitN(opts.Title, "|", 2)[0]+"|") {
 			hwnd = h
 			break
@@ -64,7 +60,7 @@ func startWith(t *testing.T, app engine.App, opts Options) uintptr {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -77,7 +73,7 @@ func startWith(t *testing.T, app engine.App, opts Options) uintptr {
 // px converts points to the system's pixels.
 func px(p float64) int32 {
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	return int32(math.Round(p * scale))
@@ -162,10 +158,10 @@ var fakeDataVtbl = [12]uintptr{
 		for i, u := range names {
 			binary.LittleEndian.PutUint16(buf[dropFilesBytes+2*i:], u)
 		}
-		h, _, _ := globalAlloc.Call(gmemMoveableT, uintptr(size))
-		p, _, _ := globalLock.Call(h)
-		rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&buf[0])), uintptr(size))
-		globalUnlock.Call(h)
+		h, _ := ffi.GlobalAlloc(gmemMoveableT, uintptr(size))
+		p, _ := ffi.GlobalLock(h)
+		ffi.RtlMoveMemory(cptr(p), unsafe.Pointer(&buf[0]), uintptr(size))
+		ffi.GlobalUnlock(h)
 		*m = stgMedium{tymed: tymedHGlobal, handle: h}
 		return sOK
 	}),
@@ -217,7 +213,7 @@ func TestFileDropFindsItsDestinationAndDelivers(t *testing.T) {
 	text := &fakeData{vtbl: &fakeDataVtbl}
 	screen := func(x, y float64) point {
 		at := point{px(x), px(y)}
-		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+		ffi.ClientToScreen(hwnd, unsafe.Pointer(&at))
 		return at
 	}
 	// call calls a method of the target with a data object, if any, the
@@ -249,7 +245,7 @@ func TestFileDropFindsItsDestinationAndDelivers(t *testing.T) {
 	if got := call(dragEnter, text, screen(75, 100)); got != dropEffectNone {
 		t.Fatalf("a text drag got effect %d", got)
 	}
-	onMain(t, hwnd, func(w *window) { (*comObject)(unsafe.Pointer(w.drop)).call(dragLeave) })
+	onMain(t, hwnd, func(w *window) { ffi.DragLeave((*comObject)(unsafe.Pointer(w.drop)).ptr()) })
 
 	// Over the inner view, its ancestor takes the files.
 	if got := call(dragEnter, data, screen(40, 40)); got != dropEffectCopy {
@@ -290,7 +286,7 @@ func (c *testComponent) Command(name string, args any) {
 	c.cx.Emit("command", fmt.Sprintf("%s(%v)", name, args))
 }
 
-func (c *testComponent) Close() { destroyWindow.Call(c.hwnd) }
+func (c *testComponent) Close() { ffi.DestroyWindow(c.hwnd) }
 
 // TestNativeComponentFollowsItsView hosts a component's window: it is a
 // child of the window, placed on its view, clipped by the scroll view
@@ -301,8 +297,7 @@ func TestNativeComponentFollowsItsView(t *testing.T) {
 	var made []*testComponent
 	factory := func(cx *driver.NativeContext) driver.NativeComponent {
 		const wsPopupT, wsVisible = 0x80000000, 0x10000000
-		hwnd, _, _ := createWindowExW.Call(0, uintptr(unsafe.Pointer(wide("STATIC"))),
-			uintptr(unsafe.Pointer(wide("component"))), wsPopupT|wsVisible, 0, 0, 50, 50, 0, 0, 0, 0)
+		hwnd, _ := ffi.CreateWindowExW(0, wide("STATIC"), wide("component"), wsPopupT|wsVisible, 0, 0, 50, 50, 0, 0, 0, 0)
 		c := &testComponent{cx: cx, hwnd: hwnd}
 		made = append(made, c)
 		return c
@@ -352,13 +347,13 @@ func TestNativeComponentFollowsItsView(t *testing.T) {
 				return
 			}
 			child = made[0].hwnd
-			if p, _, _ := getParent.Call(child); p != hwnd {
+			if p := ffi.GetParent(child); p != hwnd {
 				t.Errorf("the component's window has parent %#x, want the window %#x", p, hwnd)
 			}
-			getWindowRect.Call(child, uintptr(unsafe.Pointer(&r)))
-			mapWindowPoints.Call(0, hwnd, uintptr(unsafe.Pointer(&r)), 2)
-			getWindowRgnBox.Call(child, uintptr(unsafe.Pointer(&region)))
-			v, _, _ := isWindowVisible.Call(child)
+			ffi.GetWindowRect(child, unsafe.Pointer(&r))
+			ffi.MapWindowPoints(0, hwnd, unsafe.Pointer(&r), 2)
+			ffi.GetWindowRgnBox(child, unsafe.Pointer(&region))
+			v := ffi.IsWindowVisible(child)
 			shown = v != 0
 		})
 		return
@@ -386,7 +381,7 @@ func TestNativeComponentFollowsItsView(t *testing.T) {
 		for _, v := range w.views {
 			if v != nil && v.kind == driver.KindScroll {
 				w.scrollTo(v, driver.Point{Y: 60})
-				invalidateRect.Call(w.hwnd, 0, 0)
+				ffi.InvalidateRect(w.hwnd, 0, 0)
 			}
 		}
 	})
@@ -447,14 +442,14 @@ func TestAnimatedValuesDrawWithoutTheEngine(t *testing.T) {
 	// Dragging the green view 120 points moves it as the pointer moves.
 	lParam := func(x, y int32) uintptr { return uintptr(uint32(y)<<16 | uint32(x)&0xffff) }
 	y := px(130)
-	postMessageW.Call(hwnd, wmMouseMove, 0, lParam(px(30), y))
-	postMessageW.Call(hwnd, wmLButtonDown, mkLButton, lParam(px(30), y))
+	ffi.PostMessageW(hwnd, wmMouseMove, 0, lParam(px(30), y))
+	ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, lParam(px(30), y))
 	for x := 40.0; x <= 150; x += 10 {
-		postMessageW.Call(hwnd, wmMouseMove, mkLButton, lParam(px(x), y))
+		ffi.PostMessageW(hwnd, wmMouseMove, mkLButton, lParam(px(x), y))
 		time.Sleep(10 * time.Millisecond)
 	}
 	waitForColor(t, hwnd, px(150), y, 0x00ff00, 2*time.Second)
-	postMessageW.Call(hwnd, wmLButtonUp, 0, lParam(px(150), y))
+	ffi.PostMessageW(hwnd, wmLButtonUp, 0, lParam(px(150), y))
 	if got := clientColor(t, hwnd, px(20), y); !near(got, 0xffffff, 8) {
 		t.Fatalf("where the dragged view started shows #%06x, want white", got)
 	}

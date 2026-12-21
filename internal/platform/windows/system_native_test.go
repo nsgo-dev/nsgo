@@ -20,16 +20,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	getMenu           = user32.NewProc("GetMenu")
-	getWindowLongProc = user32.NewProc("GetWindowLongPtrW")
-	getWindowProc     = user32.NewProc("GetWindow")
-	getDlgItem        = user32.NewProc("GetDlgItem")
-	getGUIThreadInfo  = user32.NewProc("GetGUIThreadInfo")
-
-	sendMessage = user32.NewProc("SendMessageW")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestServicesReachTheSystem puts an image and files on the clipboard
@@ -101,9 +92,9 @@ func TestServicesReachTheSystem(t *testing.T) {
 	}
 	onMain(t, hwnd, func(w *window) {
 		// Another app's bitmap without a PNG still reads as one.
-		openClipboard.Call(w.hwnd)
-		emptyClipboard.Call()
-		closeClipboard.Call()
+		ffi.OpenClipboard(w.hwnd)
+		ffi.EmptyClipboard()
+		ffi.CloseClipboard()
 		dib := make([]byte, 40+4*4)
 		binary.LittleEndian.PutUint32(dib, 40)
 		binary.LittleEndian.PutUint32(dib[4:], 2)
@@ -122,9 +113,9 @@ func TestServicesReachTheSystem(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.txt")
 	os.WriteFile(file, []byte("x"), 0o644)
 	onMain(t, hwnd, func(w *window) {
-		openClipboard.Call(w.hwnd)
-		emptyClipboard.Call()
-		closeClipboard.Call()
+		ffi.OpenClipboard(w.hwnd)
+		ffi.EmptyClipboard()
+		ffi.CloseClipboard()
 		units := utf16.Encode([]rune(file + "\x00\x00"))
 		drop := make([]byte, 20+2*len(units))
 		binary.LittleEndian.PutUint32(drop, 20) // DROPFILES.pFiles
@@ -252,9 +243,9 @@ func TestServicesReachTheSystem(t *testing.T) {
 	var r rect
 	var ex uintptr
 	for {
-		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		ffi.GetWindowRect(hwnd, unsafe.Pointer(&r))
 		const gwlExStyle, wsExTopmost = ^uintptr(19), 0x8
-		ex, _, _ = getWindowLongProc.Call(hwnd, gwlExStyle)
+		ex = ffi.GetWindowLongPtrW(hwnd, gwlExStyle)
 		if r == (rect{px(100), px(120), px(600), px(420)}) && ex&wsExTopmost != 0 || time.Now().After(deadline) {
 			break
 		}
@@ -270,7 +261,7 @@ func TestServicesReachTheSystem(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Second)
 		for {
-			ex, _, _ := getWindowLongProc.Call(hwnd, gwlExStyle)
+			ex := ffi.GetWindowLongPtrW(hwnd, gwlExStyle)
 			got := ex&wsExTransparent != 0
 			if got == want && (ex&wsExLayered != 0) == want {
 				return
@@ -290,7 +281,7 @@ func TestServicesReachTheSystem(t *testing.T) {
 	// The menu bar hides until Alt is pressed and released alone.
 	menu := func() uintptr {
 		var m uintptr
-		onMain(t, hwnd, func(*window) { m, _, _ = getMenu.Call(hwnd) })
+		onMain(t, hwnd, func(*window) { m = ffi.GetMenu(hwnd) })
 		return m
 	}
 	if menu() == 0 {
@@ -301,14 +292,14 @@ func TestServicesReachTheSystem(t *testing.T) {
 	if menu() != 0 {
 		t.Error("an auto-hiding menu bar shows")
 	}
-	postMessageW.Call(hwnd, wmSysKeyDown, vkMenu, 1<<29)
-	postMessageW.Call(hwnd, wmSysKeyUp, vkMenu, 1<<29|1<<30|1<<31)
+	ffi.PostMessageW(hwnd, wmSysKeyDown, vkMenu, 1<<29)
+	ffi.PostMessageW(hwnd, wmSysKeyUp, vkMenu, 1<<29|1<<30|1<<31)
 	time.Sleep(200 * time.Millisecond)
 	if menu() == 0 {
 		t.Error("Alt did not show the menu bar")
 	}
-	postMessageW.Call(hwnd, wmSysKeyDown, vkMenu, 1<<29)
-	postMessageW.Call(hwnd, wmSysKeyUp, vkMenu, 1<<29|1<<30|1<<31)
+	ffi.PostMessageW(hwnd, wmSysKeyDown, vkMenu, 1<<29)
+	ffi.PostMessageW(hwnd, wmSysKeyUp, vkMenu, 1<<29|1<<30|1<<31)
 	time.Sleep(200 * time.Millisecond)
 	if menu() != 0 {
 		t.Error("Alt did not hide the menu bar again")
@@ -321,7 +312,7 @@ func TestServicesReachTheSystem(t *testing.T) {
 	})
 	deadline = time.Now().Add(3 * time.Second)
 	for {
-		if m, _, _ := findWindowExW.Call(0, 0, uintptr(unsafe.Pointer(wide("#32768"))), 0); m != 0 {
+		if m := ffi.FindWindowExW(0, 0, wide("#32768"), 0); m != 0 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -329,7 +320,7 @@ func TestServicesReachTheSystem(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	onMain(t, hwnd, func(*window) { endMenu.Call() })
+	onMain(t, hwnd, func(*window) { ffi.EndMenu() })
 	select {
 	case s := <-status:
 		if s != "closed" {
@@ -343,7 +334,7 @@ func TestServicesReachTheSystem(t *testing.T) {
 	darkBar := func() int32 {
 		var on int32
 		onMain(t, hwnd, func(*window) {
-			dwmGetWindowAttribute.Call(hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&on)), 4)
+			ffi.DwmGetWindowAttribute(hwnd, dwmwaUseImmersiveDarkMode, unsafe.Pointer(&on), 4)
 		})
 		return on
 	}
@@ -416,7 +407,7 @@ func TestCaptionButtonsAndMaterialFollowTheApp(t *testing.T) {
 	var width driver.Points
 	onMain(t, hwnd, func(w *window) {
 		var client rect
-		getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+		ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 		width = w.point(client.Right, 0).X
 	})
 	closeButton := driver.Point{X: width - captionMargin - captionButtonSize/2, Y: 20}
@@ -490,7 +481,7 @@ func TestCaptionButtonsAndMaterialFollowTheApp(t *testing.T) {
 		cx.Post(func() { cx.SetWindowMaterial(core.WindowMaterialTabbed) })
 		until("Mica Alt", func(w *window) bool { return w.backdrop == backdropMicaAlt })
 		var before rect
-		onMain(t, hwnd, func(w *window) { getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&before))) })
+		onMain(t, hwnd, func(w *window) { ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&before)) })
 		cx.Post(func() { cx.SetAppearance(core.AppearanceDark) })
 		until("dark appearance on material", func(w *window) bool {
 			return w.shownDark() && w.backdrop == backdropMicaAlt && w.material == driver.WindowMaterialTabbed
@@ -505,7 +496,7 @@ func TestCaptionButtonsAndMaterialFollowTheApp(t *testing.T) {
 		})
 		onMain(t, hwnd, func(w *window) {
 			var after rect
-			getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&after)))
+			ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&after))
 			if after != before {
 				t.Errorf("material appearance refresh moved or resized window: got %+v, want %+v", after, before)
 			}
@@ -601,7 +592,7 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 				return
 			default:
 			}
-			postMessageW.Call(dlg, wmCommand, idOK, 0)
+			ffi.PostMessageW(dlg, wmCommand, idOK, 0)
 			select {
 			case chosen := <-choices:
 				if !strings.EqualFold(chosen, want) {
@@ -625,16 +616,16 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 	}
 	// Edit the filename after the first OnFileOk has returned. Typing
 	// through the real edit control lets the shell observe the change.
-	if child, _, _ := findWindowExW.Call(field, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); child != 0 {
+	if child := ffi.FindWindowExW(field, 0, wide("Edit"), 0); child != 0 {
 		field = child
 	}
 	name := filepath.Base(path)
 	onMain(t, hwnd, func(*window) {
 		const emSetSel = 0x00B1
-		setFocus.Call(field)
-		sendMessage.Call(field, emSetSel, 0, ^uintptr(0))
+		ffi.SetFocus(field)
+		ffi.SendMessageW(field, emSetSel, 0, ^uintptr(0))
 		for _, character := range utf16.Encode([]rune(name)) {
-			sendMessage.Call(field, wmChar, uintptr(character), 1)
+			ffi.SendMessageW(field, wmChar, uintptr(character), 1)
 		}
 	})
 	if got := windowText(field); got != name {
@@ -656,13 +647,13 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 
 // putClipboard puts b on the open clipboard of hwnd as format.
 func putClipboard(hwnd, format uintptr, b []byte) {
-	openClipboard.Call(hwnd)
-	defer closeClipboard.Call()
-	h, _, _ := globalAlloc.Call(gmemMoveable, uintptr(len(b)))
-	p, _, _ := globalLock.Call(h)
-	rtlMoveMemory.Call(p, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
-	globalUnlock.Call(h)
-	setClipboardData.Call(format, h)
+	ffi.OpenClipboard(hwnd)
+	defer ffi.CloseClipboard()
+	h, _ := ffi.GlobalAlloc(gmemMoveable, uintptr(len(b)))
+	p, _ := ffi.GlobalLock(h)
+	ffi.RtlMoveMemory(cptr(p), unsafe.Pointer(&b[0]), uintptr(len(b)))
+	ffi.GlobalUnlock(h)
+	ffi.SetClipboardData(format, h)
 }
 
 // dialogTimeout bounds each wait on a native file dialog: showing, taking a press of OK and answering. The shell builds the dialog on the window's thread, which takes half a second on an idle VM but several seconds on a loaded GitHub-hosted runner.
@@ -678,7 +669,7 @@ func windowClass(hwnd uintptr) string {
 		return ""
 	}
 	class := make([]uint16, 128)
-	n, _, _ := getClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+	n := ffi.GetClassNameW(hwnd, &class[0], uintptr(len(class)))
 	if n == 0 {
 		return ""
 	}
@@ -695,12 +686,12 @@ func dialogEditFrom(ctrl uintptr) uintptr {
 	case "Edit":
 		return ctrl
 	case "ComboBox":
-		if edit, _, _ := findWindowExW.Call(ctrl, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); edit != 0 {
+		if edit := ffi.FindWindowExW(ctrl, 0, wide("Edit"), 0); edit != 0 {
 			return edit
 		}
 		return ctrl
 	default:
-		if edit, _, _ := findWindowExW.Call(ctrl, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); edit != 0 {
+		if edit := ffi.FindWindowExW(ctrl, 0, wide("Edit"), 0); edit != 0 {
 			return edit
 		}
 		return 0
@@ -715,9 +706,9 @@ func findDialogNameEdit(dlg uintptr) uintptr {
 	for len(queue) > 0 {
 		parent := queue[0]
 		queue = queue[1:]
-		for child, _, _ := findWindowExW.Call(parent, 0, 0, 0); child != 0; child, _, _ = findWindowExW.Call(parent, child, 0, 0) {
+		for child := ffi.FindWindowExW(parent, 0, nil, 0); child != 0; child = ffi.FindWindowExW(parent, child, nil, 0) {
 			if windowClass(child) == "ComboBox" {
-				if edit, _, _ := findWindowExW.Call(child, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); edit != 0 {
+				if edit := ffi.FindWindowExW(child, 0, wide("Edit"), 0); edit != 0 {
 					return edit
 				}
 			}
@@ -736,25 +727,25 @@ func fileDialog(t *testing.T, hwnd uintptr) (dlg, field uintptr) {
 	t.Helper()
 	deadline := time.Now().Add(dialogTimeout)
 	for {
-		dlg, _, _ = findWindowExW.Call(0, 0, uintptr(unsafe.Pointer(wide("#32770"))), 0)
+		dlg = ffi.FindWindowExW(0, 0, wide("#32770"), 0)
 		for dlg != 0 {
 			const gwOwner = 4
-			if owner, _, _ := getWindowProc.Call(dlg, gwOwner); owner == hwnd {
+			if owner := ffi.GetWindow(dlg, gwOwner); owner == hwnd {
 				break
 			}
-			dlg, _, _ = findWindowExW.Call(0, dlg, uintptr(unsafe.Pointer(wide("#32770"))), 0)
+			dlg = ffi.FindWindowExW(0, dlg, wide("#32770"), 0)
 		}
 		if dlg != 0 {
 			time.Sleep(500 * time.Millisecond) // the dialog finishes loading its folder
 			const fileName = 0x47C
-			if ctrl, _, _ := getDlgItem.Call(dlg, fileName); ctrl != 0 {
+			if ctrl := ffi.GetDlgItem(dlg, fileName); ctrl != 0 {
 				field = dialogEditFrom(ctrl)
 			}
 			if field == 0 {
-				thread, _, _ := getWindowThreadProcessID.Call(dlg, 0)
+				thread := ffi.GetWindowThreadProcessId(dlg, nil)
 				var info guiThreadInfo
 				info.Size = uint32(unsafe.Sizeof(info))
-				getGUIThreadInfo.Call(thread, uintptr(unsafe.Pointer(&info)))
+				ffi.GetGUIThreadInfo(thread, unsafe.Pointer(&info))
 				field = dialogEditFrom(info.Focus)
 			}
 			if field == 0 {
@@ -787,8 +778,10 @@ func answerFileDialog(t *testing.T, hwnd uintptr, path string) {
 	t.Helper()
 	const wmSetText, idOK = 0x000C, 1
 	dlg, field := fileDialog(t, hwnd)
-	sendMessage.Call(field, wmSetText, 0, uintptr(unsafe.Pointer(wide(path))))
-	postMessageW.Call(dlg, wmCommand, idOK, 0)
+	text := wide(path)
+	ffi.SendMessageW(field, wmSetText, 0, uintptr(unsafe.Pointer(text)))
+	runtime.KeepAlive(text)
+	ffi.PostMessageW(dlg, wmCommand, idOK, 0)
 }
 
 // answerFolderDialog types path into the folder dialog hwnd shows and
@@ -797,15 +790,14 @@ func answerFileDialog(t *testing.T, hwnd uintptr, path string) {
 func answerFolderDialog(t *testing.T, hwnd uintptr, path string) {
 	t.Helper()
 	const idOK = 1
-	isWindow := user32.NewProc("IsWindow")
 	dlg, _ := fileDialog(t, hwnd)
 	answerFileDialog(t, hwnd, path)
 	for range 5 {
 		time.Sleep(time.Second)
-		if open, _, _ := isWindow.Call(dlg); open == 0 {
+		if open := ffi.IsWindow(dlg); open == 0 {
 			return
 		}
-		postMessageW.Call(dlg, wmCommand, idOK, 0)
+		ffi.PostMessageW(dlg, wmCommand, idOK, 0)
 	}
 }
 
@@ -814,7 +806,7 @@ func cancelFileDialog(t *testing.T, hwnd uintptr) {
 	t.Helper()
 	const idCancel = 2
 	dlg, _ := fileDialog(t, hwnd)
-	postMessageW.Call(dlg, wmCommand, idCancel, 0)
+	ffi.PostMessageW(dlg, wmCommand, idCancel, 0)
 }
 
 // dialogDiagnostics describes, for a dialog that did not show or answer, whether hwnd's thread answers messages, which window has the foreground, this process's top-level windows and the goroutines showing a dialog.
@@ -822,22 +814,22 @@ func dialogDiagnostics(hwnd uintptr) string {
 	var b strings.Builder
 	var result uintptr
 	const smtoAbortIfHung = 0x2
-	answered, _, _ := sendMessageTimeoutW.Call(hwnd, 0, 0, 0, smtoAbortIfHung, 2000, uintptr(unsafe.Pointer(&result)))
+	answered, _ := ffi.SendMessageTimeoutW(hwnd, 0, 0, nil, smtoAbortIfHung, 2000, &result)
 	fmt.Fprintf(&b, "the owner's thread answers: %v\n", answered != 0)
-	foreground, _, _ := getForegroundWindow.Call()
+	foreground := ffi.GetForegroundWindow()
 	fmt.Fprintf(&b, "foreground window %#x %q, owner %#x\n", foreground, windowText(foreground), hwnd)
 	pid := uint32(os.Getpid())
-	for w, _, _ := findWindowExW.Call(0, 0, 0, 0); w != 0; w, _, _ = findWindowExW.Call(0, w, 0, 0) {
+	for w := ffi.FindWindowExW(0, 0, nil, 0); w != 0; w = ffi.FindWindowExW(0, w, nil, 0) {
 		var p uint32
-		getWindowThreadProcessID.Call(w, uintptr(unsafe.Pointer(&p)))
+		ffi.GetWindowThreadProcessId(w, &p)
 		if p != pid {
 			continue
 		}
 		class := make([]uint16, 128)
-		getClassNameW.Call(w, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+		ffi.GetClassNameW(w, &class[0], uintptr(len(class)))
 		const gwOwner = 4
-		owner, _, _ := getWindowProc.Call(w, gwOwner)
-		visible, _, _ := isWindowVisible.Call(w)
+		owner := ffi.GetWindow(w, gwOwner)
+		visible := ffi.IsWindowVisible(w)
 		fmt.Fprintf(&b, "window %#x class %q title %q owner %#x visible %v\n", w, syscall.UTF16ToString(class), windowText(w), owner, visible != 0)
 	}
 	stacks := make([]byte, 1<<20)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestKeysComeUpAsTheWindowLosesTheKeyboard holds a key on a focused view that hears it, for an app that reads the keys held: a key that goes down again without repeating reports its lost up first, so core.KeysDown does not keep it, the key held comes up as the window loses the keyboard (WM_KILLFOCUS) and leaves core.KeysDown empty, and its WM_KEYUP that comes later is not heard again (#1046).
@@ -65,7 +66,7 @@ func TestKeysComeUpAsTheWindowLosesTheKeyboard(t *testing.T) {
 		if message == wmKeyUp {
 			lParam |= 1<<30 | 1<<31
 		}
-		postMessageW.Call(hwnd, uintptr(message), vk, lParam)
+		ffi.PostMessageW(hwnd, uintptr(message), vk, lParam)
 	}
 	const vkB, scanB, vkC, scanC = 0x42, 0x30, 0x43, 0x2e
 	key(wmKeyDown, vkB, scanB, false)
@@ -74,7 +75,7 @@ func TestKeysComeUpAsTheWindowLosesTheKeyboard(t *testing.T) {
 	// Its WM_KEYUP never came: the key going down again without repeating reports it first.
 	key(wmKeyDown, vkB, scanB, false)
 	waitForTitle(t, hwnd, title+"|d:b,d:b!,u:b,d:b|b|", 5*time.Second)
-	postMessageW.Call(hwnd, wmKillFocus, 0, 0)
+	ffi.PostMessageW(hwnd, wmKillFocus, 0, 0)
 	waitForTitle(t, hwnd, title+"|d:b,d:b!,u:b,d:b,u:b||", 5*time.Second)
 	onMain(t, hwnd, func(w *window) {
 		if n := len(w.keysHeld); n != 0 {
@@ -82,7 +83,7 @@ func TestKeysComeUpAsTheWindowLosesTheKeyboard(t *testing.T) {
 		}
 	})
 	// The up that comes later is not heard again, and the next key goes down anew.
-	postMessageW.Call(hwnd, wmSetFocus, 0, 0)
+	ffi.PostMessageW(hwnd, wmSetFocus, 0, 0)
 	key(wmKeyUp, vkB, scanB, false)
 	key(wmKeyDown, vkC, scanC, false)
 	key(wmKeyUp, vkC, scanC, false)

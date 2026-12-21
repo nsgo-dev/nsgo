@@ -8,15 +8,11 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
-	getSystemPowerStatus                = kernel32.NewProc("GetSystemPowerStatus")
-	registerPowerSettingNotification    = user32.NewProc("RegisterPowerSettingNotification")
-	unregisterPowerSettingNotification  = user32.NewProc("UnregisterPowerSettingNotification")
-	registerSuspendResumeNotification   = user32.NewProc("RegisterSuspendResumeNotification")
-	unregisterSuspendResumeNotification = user32.NewProc("UnregisterSuspendResumeNotification")
-	guidPowerSavingStatus               = syscall.GUID{Data1: 0xe00958c0, Data2: 0xc213, Data3: 0x4ace,
+	guidPowerSavingStatus = syscall.GUID{Data1: 0xe00958c0, Data2: 0xc213, Data3: 0x4ace,
 		Data4: [8]byte{0xac, 0x77, 0xfe, 0xcc, 0xed, 0x2e, 0xee, 0xa5}}
 	guidBatteryPercentage = syscall.GUID{Data1: 0xa7ad8041, Data2: 0xb45a, Data3: 0x4cae,
 		Data4: [8]byte{0x87, 0xa3, 0xee, 0xcb, 0xb4, 0x68, 0xa9, 0xe1}}
@@ -30,7 +26,7 @@ type powerStatus struct {
 
 func lowPowerMode() driver.LowPowerMode {
 	var status powerStatus
-	ok, _, _ := getSystemPowerStatus.Call(uintptr(unsafe.Pointer(&status)))
+	ok := ffi.GetSystemPowerStatus(unsafe.Pointer(&status))
 	if ok != 0 {
 		switch status.saver {
 		case 0:
@@ -45,26 +41,24 @@ func lowPowerMode() driver.LowPowerMode {
 // The engine's owning window receives battery-saver, battery-level and suspend/resume changes for its surfaces, including embedded surfaces with their own engine.
 func (w *window) watchPower() {
 	const deviceNotifyWindowHandle = 0
-	w.powerNotification, _, _ = registerPowerSettingNotification.Call(w.hwnd,
-		uintptr(unsafe.Pointer(&guidPowerSavingStatus)), deviceNotifyWindowHandle)
-	w.batteryNotification, _, _ = registerPowerSettingNotification.Call(w.hwnd,
-		uintptr(unsafe.Pointer(&guidBatteryPercentage)), deviceNotifyWindowHandle)
-	if registerSuspendResumeNotification.Find() == nil {
-		w.suspendResumeNotification, _, _ = registerSuspendResumeNotification.Call(w.hwnd, deviceNotifyWindowHandle)
+	w.powerNotification = ffi.RegisterPowerSettingNotification(w.hwnd, unsafe.Pointer(&guidPowerSavingStatus), deviceNotifyWindowHandle)
+	w.batteryNotification = ffi.RegisterPowerSettingNotification(w.hwnd, unsafe.Pointer(&guidBatteryPercentage), deviceNotifyWindowHandle)
+	if ffi.ProcRegisterSuspendResumeNotification.Find() == nil {
+		w.suspendResumeNotification = ffi.RegisterSuspendResumeNotification(w.hwnd, deviceNotifyWindowHandle)
 	}
 }
 
 func (w *window) stopPower() {
 	if w.powerNotification != 0 {
-		unregisterPowerSettingNotification.Call(w.powerNotification)
+		ffi.UnregisterPowerSettingNotification(w.powerNotification)
 		w.powerNotification = 0
 	}
 	if w.batteryNotification != 0 {
-		unregisterPowerSettingNotification.Call(w.batteryNotification)
+		ffi.UnregisterPowerSettingNotification(w.batteryNotification)
 		w.batteryNotification = 0
 	}
-	if w.suspendResumeNotification != 0 && unregisterSuspendResumeNotification.Find() == nil {
-		unregisterSuspendResumeNotification.Call(w.suspendResumeNotification)
+	if w.suspendResumeNotification != 0 && ffi.ProcUnregisterSuspendResumeNotification.Find() == nil {
+		ffi.UnregisterSuspendResumeNotification(w.suspendResumeNotification)
 		w.suspendResumeNotification = 0
 	}
 }
@@ -110,7 +104,7 @@ func (w *window) refreshPowerSurfaces() {
 // battery reads the system's battery as GetSystemPowerStatus reports it.
 func battery() driver.Battery {
 	var status powerStatus
-	ok, _, _ := getSystemPowerStatus.Call(uintptr(unsafe.Pointer(&status)))
+	ok := ffi.GetSystemPowerStatus(unsafe.Pointer(&status))
 	if ok == 0 {
 		return driver.Battery{}
 	}

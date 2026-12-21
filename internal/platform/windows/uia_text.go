@@ -3,11 +3,10 @@
 package windows
 
 import (
-	"runtime"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func (in *textInput) uiaDocument() driver.AccessibilityDocument {
@@ -27,7 +26,7 @@ func (in *textInput) uiaSelectionMoved() {
 	if e := in.w.uia[uiaKey(in.v.id, 0)]; e != nil && uiaListening() {
 		if sel := in.selectionUnits(); sel != in.uiaSelection {
 			in.uiaSelection = sel
-			uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventTextSelectionChanged)
+			ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventTextSelectionChanged)
 		}
 	}
 }
@@ -40,43 +39,62 @@ func (w *window) uiaDocumentChanged(v *view, old *driver.AccessibilityDocument) 
 	}
 	if old == nil || d.Text != old.Text {
 		e.raiseString(propValueValue, "", d.Text)
-		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventTextChanged)
+		ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventTextChanged)
 	}
 	if old == nil || d.Selection != old.Selection {
-		uiaRaiseAutomationEvent.Call(uintptr(unsafe.Pointer(&e.simple)), eventTextSelectionChanged)
+		ffi.UiaRaiseAutomationEvent(unsafe.Pointer(&e.simple), eventTextSelectionChanged)
 	}
 }
 
 const uiaBadArgument = 0x80070057
 
-var uiaTextVtbl [16]uintptr
-var uiaTextRangeVtbl [21]uintptr
+var uiaTextRangeFromChild [16]uintptr
+var uiaTextRangeScrollIntoView [21]uintptr
 
 func init() {
-	// UiaPoint and VARIANT are passed by value. On 386 the callee must pop each word even for unsupported calls.
-	pointSlot := syscall.NewCallback(func(i *uiaIface, point uintptr, out **uiaTextRange) uintptr { return eNotImpl })
-	attrSlot := syscall.NewCallback(func(r *uiaTextRange, id, attr, back uintptr, out **uiaTextRange) uintptr { return eNotImpl })
-	if runtime.GOARCH == "386" {
-		pointSlot = syscall.NewCallback(func(i *uiaIface, a, b, c, d uintptr, out **uiaTextRange) uintptr { return eNotImpl })
-		attrSlot = syscall.NewCallback(func(r *uiaTextRange, id, a, b, c, d, back uintptr, out **uiaTextRange) uintptr { return eNotImpl })
+	pointSlot := ffi.UIATextRangeFromPoint(func(unsafe.Pointer, ffi.UiaPoint, *unsafe.Pointer) uintptr { return eNotImpl })
+	attrSlot := ffi.UIATextFindAttribute(func(unsafe.Pointer, int32, unsafe.Pointer, int32, *unsafe.Pointer) uintptr { return eNotImpl })
+	uiaTextRangeFromChild = [16]uintptr{
+		ffi.UIAQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return uiaQueryInterface((*uiaIface)(a0), (*guid)(a1), a2)
+		}), ffi.UIAAddRef(func(a0 unsafe.Pointer) uintptr { return uiaAddRef((*uiaIface)(a0)) }), ffi.UIARelease(func(a0 unsafe.Pointer) uintptr { return uiaRelease((*uiaIface)(a0)) }),
+		ffi.UIATextSelection(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaTextSelection((*uiaIface)(a0), a1) }), ffi.UIATextVisible(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaTextVisible((*uiaIface)(a0), a1) }),
+		ffi.UIATextRangeFromChild(func(_ unsafe.Pointer, child uintptr, _ unsafe.Pointer) uintptr { return uiaBadArgument }),
+		pointSlot, ffi.UIATextDocument(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return uiaTextDocument((*uiaIface)(a0), (**uiaTextRange)(a1))
+		}),
+		ffi.UIATextSupportedTextSelection(func(_ unsafe.Pointer, out *int32) uintptr { *out = 1; return sOK }),
 	}
-	uiaTextVtbl = [16]uintptr{
-		syscall.NewCallback(uiaQueryInterface), syscall.NewCallback(uiaAddRef), syscall.NewCallback(uiaRelease),
-		syscall.NewCallback(uiaTextSelection), syscall.NewCallback(uiaTextVisible),
-		syscall.NewCallback(func(i *uiaIface, child uintptr, out **uiaTextRange) uintptr { return uiaBadArgument }),
-		pointSlot, syscall.NewCallback(uiaTextDocument),
-		syscall.NewCallback(func(i *uiaIface, out *int32) uintptr { *out = 1; return sOK }),
-	}
-	unsupported := syscall.NewCallback(func(r *uiaTextRange) uintptr { return eNotImpl })
-	uiaTextRangeVtbl = [21]uintptr{
-		syscall.NewCallback(uiaTextQuery), syscall.NewCallback(uiaTextAddRef), syscall.NewCallback(uiaTextRelease),
-		syscall.NewCallback(uiaTextClone), syscall.NewCallback(uiaTextCompare), syscall.NewCallback(uiaTextCompareEndpoints),
-		syscall.NewCallback(uiaTextExpand), attrSlot, syscall.NewCallback(uiaTextFind), syscall.NewCallback(uiaTextAttribute),
-		syscall.NewCallback(uiaTextBounds), syscall.NewCallback(uiaTextEnclosing), syscall.NewCallback(uiaTextRead),
-		syscall.NewCallback(uiaTextMove), syscall.NewCallback(uiaTextMoveEndpoint), syscall.NewCallback(uiaTextSetEndpoint),
-		syscall.NewCallback(uiaTextSelect), unsupported, unsupported,
-		syscall.NewCallback(func(r *uiaTextRange, align uintptr) uintptr { return eNotImpl }),
-		syscall.NewCallback(func(r *uiaTextRange, out *uintptr) uintptr { *out = 0; return sOK }),
+	unsupported := ffi.Unsupported(func(_ unsafe.Pointer) uintptr { return eNotImpl })
+	uiaTextRangeScrollIntoView = [21]uintptr{
+		ffi.UIATextQuery(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return uiaTextQuery((*uiaTextRange)(a0), (*guid)(a1), a2)
+		}), ffi.UIATextAddRef(func(a0 unsafe.Pointer) uintptr { return uiaTextAddRef((*uiaTextRange)(a0)) }), ffi.UIATextRelease(func(a0 unsafe.Pointer) uintptr { return uiaTextRelease((*uiaTextRange)(a0)) }),
+		ffi.UIATextClone(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return uiaTextClone((*uiaTextRange)(a0), (**uiaTextRange)(a1))
+		}), ffi.UIATextCompare(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *int32) uintptr {
+			return uiaTextCompare((*uiaTextRange)(a0), (*uiaTextRange)(a1), a2)
+		}), ffi.UIATextCompareEndpoints(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer, a3 uintptr, a4 *int32) uintptr {
+			return uiaTextCompareEndpoints((*uiaTextRange)(a0), a1, (*uiaTextRange)(a2), a3, a4)
+		}),
+		ffi.UIATextExpand(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return uiaTextExpand((*uiaTextRange)(a0), a1) }), attrSlot, ffi.UIATextFind(func(a0 unsafe.Pointer, a1 *uint16, a2 int32, a3 int32, a4 unsafe.Pointer) uintptr {
+			return uiaTextFind((*uiaTextRange)(a0), a1, a2, a3, (**uiaTextRange)(a4))
+		}), ffi.UIATextAttribute(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return uiaTextAttribute((*uiaTextRange)(a0), a1, (*variant)(a2))
+		}),
+		ffi.UIATextBounds(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return uiaTextBounds((*uiaTextRange)(a0), a1) }), ffi.UIATextEnclosing(func(a0 unsafe.Pointer, a1 *unsafe.Pointer) uintptr { return uiaTextEnclosing((*uiaTextRange)(a0), a1) }), ffi.UIATextRead(func(a0 unsafe.Pointer, a1 int32, a2 *uintptr) uintptr {
+			return uiaTextRead((*uiaTextRange)(a0), a1, a2)
+		}),
+		ffi.UIATextMove(func(a0 unsafe.Pointer, a1 uintptr, a2 int32, a3 *int32) uintptr {
+			return uiaTextMove((*uiaTextRange)(a0), a1, a2, a3)
+		}), ffi.UIATextMoveEndpoint(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 int32, a4 *int32) uintptr {
+			return uiaTextMoveEndpoint((*uiaTextRange)(a0), a1, a2, a3, a4)
+		}), ffi.UIATextSetEndpoint(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer, a3 uintptr) uintptr {
+			return uiaTextSetEndpoint((*uiaTextRange)(a0), a1, (*uiaTextRange)(a2), a3)
+		}),
+		ffi.UIATextSelect(func(a0 unsafe.Pointer) uintptr { return uiaTextSelect((*uiaTextRange)(a0)) }), unsupported, unsupported,
+		ffi.UIATextRangeScrollIntoView(func(_ unsafe.Pointer, align uintptr) uintptr { return eNotImpl }),
+		ffi.UIATextRangeGetChildren(func(_ unsafe.Pointer, out *uintptr) uintptr { *out = 0; return sOK }),
 	}
 }
 
@@ -91,7 +109,7 @@ type uiaTextRange struct {
 var uiaTextRanges = map[*uiaTextRange]uintptr{}
 
 func newTextRange(e *uiaElement, span driver.TextRange) *uiaTextRange {
-	r := &uiaTextRange{vtbl: &uiaTextRangeVtbl, el: e, span: span}
+	r := &uiaTextRange{vtbl: &uiaTextRangeScrollIntoView, el: e, span: span}
 	uiaTextAddRef(r)
 	return r
 }
@@ -162,19 +180,19 @@ func uiaTextVisible(i *uiaIface, out *uintptr) uintptr {
 }
 
 func uiaTextArray(r *uiaTextRange, out *uintptr) uintptr {
-	arr, _, _ := safeArrayCreateVector.Call(vtUnknown, 0, 1)
+	arr := ffi.SafeArrayCreateVector(vtUnknown, 0, 1)
 	if arr == 0 {
 		uiaTextRelease(r)
 		return eOutOfMemory
 	}
 	var data **uiaTextRange
-	if hr, _, _ := safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&data))); hr != 0 {
-		safeArrayDestroy.Call(arr)
+	if hr := ffi.SafeArrayAccessData(arr, unsafe.Pointer(&data)); hr != 0 {
+		ffi.SafeArrayDestroy(arr)
 		uiaTextRelease(r)
 		return hr
 	}
 	*data = r
-	safeArrayUnaccessData.Call(arr)
+	ffi.SafeArrayUnaccessData(arr)
 	*out = arr
 	return sOK
 }
@@ -201,17 +219,17 @@ func uiaTextBounds(r *uiaTextRange, out *uintptr) uintptr {
 			boxes = append(boxes, r.el.w.screenRect(b))
 		}
 	}
-	arr, _, _ := safeArrayCreateVector.Call(vtR8, 0, uintptr(4*len(boxes)))
+	arr := ffi.SafeArrayCreateVector(vtR8, 0, uintptr(4*len(boxes)))
 	if arr == 0 {
 		return eOutOfMemory
 	}
 	var data *uiaRect
-	if hr, _, _ := safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&data))); hr != 0 {
-		safeArrayDestroy.Call(arr)
+	if hr := ffi.SafeArrayAccessData(arr, unsafe.Pointer(&data)); hr != 0 {
+		ffi.SafeArrayDestroy(arr)
 		return hr
 	}
 	copy(unsafe.Slice(data, len(boxes)), boxes)
-	safeArrayUnaccessData.Call(arr)
+	ffi.SafeArrayUnaccessData(arr)
 	*out = arr
 	return sOK
 }

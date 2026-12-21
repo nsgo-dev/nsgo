@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -41,7 +42,7 @@ func openNativeFramePanel(t *testing.T, dock core.PanelDock, content func(*core.
 	var shown uintptr
 	onMain(t, root, func(*window) {
 		panel.windowCommand(&driver.WindowCommand{Action: driver.WindowShow})
-		shown, _, _ = isWindowVisible.Call(panel.hwnd)
+		shown = ffi.IsWindowVisible(panel.hwnd)
 	})
 	t.Cleanup(func() {
 		onMain(t, root, func(*window) {
@@ -60,7 +61,7 @@ func openNativeFramePanel(t *testing.T, dock core.PanelDock, content func(*core.
 func nativePanelRect(t *testing.T, panel *window) rect {
 	t.Helper()
 	var r rect
-	if ok, _, err := getWindowRect.Call(panel.hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+	if ok, err := lastError(ffi.GetWindowRect(panel.hwnd, unsafe.Pointer(&r))); ok == 0 {
 		t.Errorf("GetWindowRect: %v", err)
 	}
 	return r
@@ -69,7 +70,7 @@ func nativePanelRect(t *testing.T, panel *window) rect {
 const frameOverrideSubclassID = 0x4E534750 // NSGP
 
 var frameOverrideSubclass = syscall.NewCallback(func(hwnd, message, wParam, lParam, _, width uintptr) uintptr {
-	result, _, _ := defSubclassProc.Call(hwnd, message, wParam, lParam)
+	result := ffi.DefSubclassProc(hwnd, message, wParam, lParam)
 	if w := windows[hwnd]; message == wmSize && w != nil && w.panelMotion.Active() {
 		// A newer mount can be applied before the native SetWindowPos returns.
 		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetFrame,
@@ -96,7 +97,7 @@ func TestPanelFrameAnimationStepsNativeWindow(t *testing.T) {
 				t.Errorf("native frame = %+v, want %+v", got, want)
 			}
 		}
-		focus, _, _ := getFocus.Call()
+		focus := ffi.GetFocus()
 		frame(300, true)
 		if got := nativePanelRect(t, panel); got != initial {
 			t.Errorf("animated request jumped to %+v from %+v", got, initial)
@@ -112,11 +113,11 @@ func TestPanelFrameAnimationStepsNativeWindow(t *testing.T) {
 		check(300)
 
 		frame(160, true)
-		if ok, _, err := setWindowSubclass.Call(panel.hwnd, frameOverrideSubclass, frameOverrideSubclassID, 210); ok == 0 {
+		if ok, err := lastError(ffi.SetWindowSubclass(panel.hwnd, frameOverrideSubclass, frameOverrideSubclassID, 210)); ok == 0 {
 			t.Errorf("SetWindowSubclass: %v", err)
 		} else {
 			panel.stepPanelFrame(time.Now().Add(40 * time.Millisecond))
-			removeWindowSubclass.Call(panel.hwnd, frameOverrideSubclass, frameOverrideSubclassID)
+			ffi.RemoveWindowSubclass(panel.hwnd, frameOverrideSubclass, frameOverrideSubclassID)
 		}
 		panel.stepPanelFrame(time.Now().Add(time.Second))
 		check(210)
@@ -136,7 +137,7 @@ func TestPanelFrameAnimationStepsNativeWindow(t *testing.T) {
 		check(230)
 		frame(195, true)
 		check(195)
-		if got, _, _ := getFocus.Call(); got != focus {
+		if got := ffi.GetFocus(); got != focus {
 			t.Errorf("panel frame commands changed keyboard focus from %#x to %#x", focus, got)
 		}
 	})
@@ -154,7 +155,7 @@ func TestPanelFrameAnimationRepicksStationaryHover(t *testing.T) {
 		// mouse messages. The device cursor is left where the user has it.
 		x, y := panel.px(20), panel.px(40)
 		panel.inputGate.enter()
-		sendMessage.Call(panel.hwnd, wmMouseMove, 0, uintptr(uint32(uint16(x))|uint32(uint16(y))<<16))
+		ffi.SendMessageW(panel.hwnd, wmMouseMove, 0, uintptr(uint32(uint16(x))|uint32(uint16(y))<<16))
 		panel.inputGate.leave()
 
 		at := panel.windowFrame()

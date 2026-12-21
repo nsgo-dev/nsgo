@@ -4,17 +4,10 @@ package windows
 
 import (
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	comctl32             = syscall.NewLazyDLL("comctl32.dll")
-	setWindowSubclass    = comctl32.NewProc("SetWindowSubclass")
-	removeWindowSubclass = comctl32.NewProc("RemoveWindowSubclass")
-	defSubclassProc      = comctl32.NewProc("DefSubclassProc")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -43,33 +36,33 @@ func init() {
 }
 
 var rootSubclassCallback = sync.OnceValue(func() uintptr {
-	return syscall.NewCallback(rootSubclassProc)
+	return ffi.RootSubclassProc(rootSubclassProc)
 })
 
 func installEmbeddedRootSubclass(root uintptr) bool {
 	if root == 0 {
 		return false
 	}
-	if setWindowSubclass.Find() != nil || removeWindowSubclass.Find() != nil || defSubclassProc.Find() != nil {
+	if ffi.ProcSetWindowSubclass.Find() != nil || ffi.ProcRemoveWindowSubclass.Find() != nil || ffi.ProcDefSubclassProc.Find() != nil {
 		return false
 	}
-	r, _, _ := setWindowSubclass.Call(root, rootSubclassCallback(), embeddedRootSubclassID, 0)
+	r, _ := ffi.SetWindowSubclass(root, rootSubclassCallback(), embeddedRootSubclassID, 0)
 	return r != 0
 }
 
 func removeEmbeddedRootSubclass(root uintptr) {
-	if root == 0 || removeWindowSubclass.Find() != nil {
+	if root == 0 || ffi.ProcRemoveWindowSubclass.Find() != nil {
 		return
 	}
-	removeWindowSubclass.Call(root, rootSubclassCallback(), embeddedRootSubclassID)
+	ffi.RemoveWindowSubclass(root, rootSubclassCallback(), embeddedRootSubclassID)
 }
 
 func readEmbeddedRootState(root uintptr) embeddedRootState {
 	if root == 0 {
 		return embeddedRootState{}
 	}
-	visible, _, _ := isWindowVisible.Call(root)
-	fg, _, _ := getForegroundWindow.Call()
+	visible := ffi.IsWindowVisible(root)
+	fg := ffi.GetForegroundWindow()
 	return initialEmbeddedRootState(visible != 0, isIconicWindow(root), fg == root)
 }
 
@@ -78,11 +71,11 @@ func rootSubclassProc(hwnd, message, wParam, lParam, _, _ uintptr) uintptr {
 	if msg == embeddedMsgNCDestroy {
 		// Remove the subclass before DefSubclassProc tears down subclass data.
 		embeddedRoots.handleMessage(hwnd, msg, wParam, lParam)
-		r, _, _ := defSubclassProc.Call(hwnd, message, wParam, lParam)
+		r := ffi.DefSubclassProc(hwnd, message, wParam, lParam)
 		return r
 	}
 
-	r, _, _ := defSubclassProc.Call(hwnd, message, wParam, lParam)
+	r := ffi.DefSubclassProc(hwnd, message, wParam, lParam)
 	switch msg {
 	case embeddedMsgSize, embeddedMsgShowWindow:
 		embeddedRoots.handleMessage(hwnd, msg, wParam, lParam)

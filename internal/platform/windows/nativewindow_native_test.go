@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // checkNativeHWND checks that w's environment reports its HWND, which Windows knows as a window and as its own root, the top-level window system APIs take.
@@ -18,15 +19,13 @@ func checkNativeHWND(t *testing.T, w *window, what string) {
 	if got := w.environment().NativeWindow; w.hwnd == 0 || got != want {
 		t.Errorf("%s reports %+v, want %+v", what, got, want)
 	}
-	if ok, _, _ := isWindowProc.Call(w.hwnd); ok == 0 {
+	if ok := ffi.IsWindow(w.hwnd); ok == 0 {
 		t.Errorf("IsWindow is false for %s's HWND %#x", what, w.hwnd)
 	}
-	if root, _, _ := getAncestor.Call(w.hwnd, gaRoot); root != w.hwnd {
+	if root := ffi.GetAncestor(w.hwnd, gaRoot); root != w.hwnd {
 		t.Errorf("GetAncestor(GA_ROOT) of %s's HWND %#x is %#x, not itself", what, w.hwnd, root)
 	}
 }
-
-var isWindowProc = user32.NewProc("IsWindow")
 
 // An app that opens its windows itself has a hidden primary, which reports no handle, and each window and panel it opens reports its own top-level HWND (#2827).
 func TestNativeWindowHandleOfOpenedWindows(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func programmaticFocusApp(title string) func(*core.Scope) core.Node {
@@ -74,9 +75,9 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 		}
 		w.setKeymap(keys, w.heldKeys, w.heldMouse)
 		for _, key := range []uintptr{vkSpace, vkReturn} {
-			postMessageW.Call(hwnd, wmKeyDown, key, 1)
-			postMessageW.Call(hwnd, wmKeyDown, key, 1<<30|1)
-			postMessageW.Call(hwnd, wmKeyUp, key, 1)
+			ffi.PostMessageW(hwnd, wmKeyDown, key, 1)
+			ffi.PostMessageW(hwnd, wmKeyDown, key, 1<<30|1)
+			ffi.PostMessageW(hwnd, wmKeyUp, key, 1)
 		}
 	})
 	waitForTitle(t, hwnd, title+"|button|2", 5*time.Second)

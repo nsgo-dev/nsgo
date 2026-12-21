@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWindowShadowKeepsTheSystemFrame checks NoShadow against DWM's state and the frame's metrics: a window with the system's title bar keeps its non-client rendering and frame, NoShadow or not, while one with a hidden title bar loses DWM's non-client rendering and its non-client area, keeping its resize edges, and gets both back with the shadow.
@@ -16,11 +17,10 @@ func TestWindowShadowKeepsTheSystemFrame(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
-	get := dwmapi.NewProc("DwmGetWindowAttribute")
 	ncEnabled := func(t *testing.T, hwnd uintptr) bool {
 		t.Helper()
 		enabled := int32(-1)
-		if hr, _, _ := get.Call(hwnd, dwmwaNCRenderingEnabled, uintptr(unsafe.Pointer(&enabled)), 4); failed(hr) {
+		if hr := ffi.DwmGetWindowAttribute(hwnd, dwmwaNCRenderingEnabled, unsafe.Pointer(&enabled), 4); failed(hr) {
 			t.Fatalf("DwmGetWindowAttribute: %#x", hr)
 		}
 		return enabled != 0
@@ -28,8 +28,8 @@ func TestWindowShadowKeepsTheSystemFrame(t *testing.T) {
 	// frame returns how much taller and wider the window is than its client area, in pixels.
 	frame := func(hwnd uintptr) (int32, int32) {
 		var outer, client rect
-		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&outer)))
-		getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+		ffi.GetWindowRect(hwnd, unsafe.Pointer(&outer))
+		ffi.GetClientRect(hwnd, unsafe.Pointer(&client))
 		return outer.Right - outer.Left - client.Right, outer.Bottom - outer.Top - client.Bottom
 	}
 	for _, opened := range []bool{false, true} {
@@ -58,7 +58,7 @@ func TestWindowShadowKeepsTheSystemFrame(t *testing.T) {
 				if x, y := frame(hwnd); x != framedX || y != framedY || framedY <= 0 {
 					t.Errorf("NoShadow changed the system frame from %dx%d to %dx%d", framedX, framedY, x, y)
 				}
-				style, _, _ := getWindowLongPtrW.Call(hwnd, gwlStyle)
+				style := ffi.GetWindowLongPtrW(hwnd, gwlStyle)
 				if style&wsCaption != wsCaption || w.hwnd != hwnd {
 					t.Error("NoShadow took the caption or replaced the window")
 				}
@@ -72,7 +72,7 @@ func TestWindowShadowKeepsTheSystemFrame(t *testing.T) {
 					t.Errorf("a shadowless window kept a %dx%d non-client frame", x, y)
 				}
 				var outer rect
-				getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&outer)))
+				ffi.GetWindowRect(hwnd, unsafe.Pointer(&outer))
 				at := func(x, y int32) uintptr { return uintptr(uint32(uint16(int16(y)))<<16 | uint32(uint16(int16(x)))) }
 				for _, c := range []struct {
 					name string
@@ -114,10 +114,9 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 	if windowsBuild() < excludeFromCaptureBuild {
 		t.Skip("WDA_EXCLUDEFROMCAPTURE needs Windows 10 version 2004")
 	}
-	getAffinity := user32.NewProc("GetWindowDisplayAffinity")
 	affinity := func(hwnd uintptr) uint32 {
 		var got uint32
-		if ok, _, _ := getAffinity.Call(hwnd, uintptr(unsafe.Pointer(&got))); ok == 0 {
+		if ok := ffi.GetWindowDisplayAffinity(hwnd, &got); ok == 0 {
 			t.Fatal("GetWindowDisplayAffinity failed")
 		}
 		return got
@@ -142,7 +141,7 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 	var under, beside [2]int32
 	onMain(t, root, func(*window) {
 		for _, hwnd := range []uintptr{back, front} {
-			setWindowPos.Call(hwnd, 0, 100, 100, 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+			ffi.SetWindowPos(hwnd, 0, 100, 100, 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
 		}
 	})
 	onMain(t, back, func(w *window) {

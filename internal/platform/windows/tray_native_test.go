@@ -22,6 +22,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestDrawnTrayTracksItsView reads the native HICON made for a retained view, changes that view, updates metadata, re-adds only this app's icon as TaskbarCreated does, and removes it. Shell registration is checked separately; no process restarts Explorer.
@@ -63,8 +64,8 @@ func TestDrawnTrayTracksItsView(t *testing.T) {
 		}
 		for _, child := range windows {
 			if child.hostWindow == w && child.kind == driver.SurfaceTrayIcon {
-				visible, _, _ := isWindowVisible.Call(child.hwnd)
-				style, _, _ := getWindowLongPtrW.Call(child.hwnd, gwlStyle)
+				visible := ffi.IsWindowVisible(child.hwnd)
+				style := ffi.GetWindowLongPtrW(child.hwnd, gwlStyle)
 				if visible != 0 || style&wsVisible != 0 || child.swap != nil {
 					t.Error("the notification icon created a visible window or swap chain")
 				}
@@ -92,7 +93,7 @@ func TestDrawnTrayTracksItsView(t *testing.T) {
 		// Remove just our shell registration, then use the production Explorer-restart path to re-add its cached drawn icon.
 		data := w.trayData(w.trays[id].cfg, changed)
 		data.Size = uint32(unsafe.Sizeof(data))
-		shellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&data)))
+		ffi.ShellNotifyIconW(nimDelete, unsafe.Pointer(&data))
 		w.readdTrays()
 		tr := w.trays[id]
 		if tr.icon != changed || !nativeTrayIconAlive(changed) {
@@ -266,12 +267,12 @@ func waitNativeTrayColor(t *testing.T, hwnd uintptr, want color.NRGBA) uint32 {
 
 func nativeTrayIconAlive(icon uintptr) bool {
 	var info iconInfo
-	ok, _, _ := getIconInfo.Call(icon, uintptr(unsafe.Pointer(&info)))
+	ok := ffi.GetIconInfo(icon, unsafe.Pointer(&info))
 	if ok == 0 {
 		return false
 	}
-	deleteObject.Call(info.Mask)
-	deleteObject.Call(info.Color)
+	ffi.DeleteObject(info.Mask)
+	ffi.DeleteObject(info.Color)
 	return true
 }
 
@@ -307,7 +308,7 @@ func TestTrayPNGPreservesAlpha(t *testing.T) {
 	if icon == 0 {
 		t.Fatal("PNG did not create an HICON")
 	}
-	defer destroyIcon.Call(icon)
+	defer ffi.DestroyIcon(icon)
 	got := iconImage(icon)
 	if got == nil || got.NRGBAAt(16, 16) != (color.NRGBA{B: 255, A: 255}) || got.NRGBAAt(0, 0).A != 0 {
 		t.Fatal("PNG pixels or transparency changed when converted to an HICON")

@@ -12,19 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	captureGetDC        = user32.NewProc("GetDC")
-	captureReleaseDC    = user32.NewProc("ReleaseDC")
-	capturePrintWindow  = user32.NewProc("PrintWindow")
-	captureCreateDC     = gdi32.NewProc("CreateCompatibleDC")
-	captureCreateBitmap = gdi32.NewProc("CreateCompatibleBitmap")
-	captureDeleteDC     = gdi32.NewProc("DeleteDC")
-	captureSelect       = gdi32.NewProc("SelectObject")
-	captureDIBits       = gdi32.NewProc("GetDIBits")
-	captureDeleteObject = gdi32.NewProc("DeleteObject")
-	captureClientRect   = user32.NewProc("GetClientRect")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func (w *window) capture(id driver.NodeID, count uint32) {
@@ -37,7 +25,7 @@ func (w *window) capture(id driver.NodeID, count uint32) {
 			return
 		}
 		var client rect
-		if ok, _, _ := captureClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 || client.empty() {
+		if ok := ffi.GetClientRect(hwnd, unsafe.Pointer(&client)); ok == 0 || client.empty() {
 			dispatch(driver.CaptureResult(count, nil, errors.New("windows: capture has no client area")))
 			return
 		}
@@ -71,8 +59,8 @@ func (w *window) capture(id driver.NodeID, count uint32) {
 			var frame rect
 			var origin point
 			const extendedFrameBounds = 9
-			hr, _, _ := dwmGetWindowAttribute.Call(hwnd, extendedFrameBounds, uintptr(unsafe.Pointer(&frame)), unsafe.Sizeof(frame))
-			if ok, _, _ := clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&origin))); failed(hr) || ok == 0 {
+			hr := ffi.DwmGetWindowAttribute(hwnd, extendedFrameBounds, unsafe.Pointer(&frame), unsafe.Sizeof(frame))
+			if ok := ffi.ClientToScreen(hwnd, unsafe.Pointer(&origin)); failed(hr) || ok == 0 {
 				useComposited = false
 			} else {
 				windowRegion = clientRegion.Add(image.Pt(int(origin.X-frame.Left), int(origin.Y-frame.Top)))
@@ -109,30 +97,30 @@ func captureClient(hwnd uintptr) (*image.RGBA, error) {
 	defer runtime.UnlockOSThread()
 	failure := errors.New("windows: cannot copy the window's pixels")
 	var client rect
-	if ok, _, _ := captureClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 ||
+	if ok := ffi.GetClientRect(hwnd, unsafe.Pointer(&client)); ok == 0 ||
 		client.Right <= 0 || client.Bottom <= 0 {
 		return nil, failure
 	}
 	width, height := client.Right, client.Bottom
-	dc, _, _ := captureGetDC.Call(hwnd)
+	dc := ffi.GetDC(hwnd)
 	if dc == 0 {
 		return nil, failure
 	}
-	defer captureReleaseDC.Call(hwnd, dc)
-	mem, _, _ := captureCreateDC.Call(dc)
+	defer ffi.ReleaseDC(hwnd, dc)
+	mem := ffi.CreateCompatibleDC(dc)
 	if mem == 0 {
 		return nil, failure
 	}
-	defer captureDeleteDC.Call(mem)
-	bmp, _, _ := captureCreateBitmap.Call(dc, uintptr(width), uintptr(height))
+	defer ffi.DeleteDC(mem)
+	bmp := ffi.CreateCompatibleBitmap(dc, uintptr(width), uintptr(height))
 	if bmp == 0 {
 		return nil, failure
 	}
-	defer captureDeleteObject.Call(bmp)
-	old, _, _ := captureSelect.Call(mem, bmp)
+	defer ffi.DeleteObject(bmp)
+	old := ffi.SelectObject(mem, bmp)
 	const renderClient = 1 | 2 // PW_CLIENTONLY | PW_RENDERFULLCONTENT
-	ok, _, _ := capturePrintWindow.Call(hwnd, mem, renderClient)
-	captureSelect.Call(mem, old)
+	ok := ffi.PrintWindow(hwnd, mem, renderClient)
+	ffi.SelectObject(mem, old)
 	if ok == 0 {
 		return nil, failure
 	}
@@ -147,8 +135,7 @@ func captureClient(hwnd uintptr) (*image.RGBA, error) {
 	}
 	info := bitmapHeader{Width: width, Height: -height, Planes: 1, BitCount: 32}
 	info.Size = uint32(unsafe.Sizeof(info))
-	if n, _, _ := captureDIBits.Call(mem, bmp, 0, uintptr(height), uintptr(unsafe.Pointer(&img.Pix[0])),
-		uintptr(unsafe.Pointer(&info)), 0); n != uintptr(height) {
+	if n := ffi.GetDIBits(mem, bmp, 0, uintptr(height), unsafe.Pointer(&img.Pix[0]), unsafe.Pointer(&info), 0); n != uintptr(height) {
 		return nil, failure
 	}
 	for i := 0; i < len(img.Pix); i += 4 {

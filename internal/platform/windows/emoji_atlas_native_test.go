@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func absDiffByte(a, b uint8) int {
@@ -88,7 +89,7 @@ func TestEmojiAtlasPixelParity(t *testing.T) {
 
 			// Reference: bypass atlas via direct DrawTextLayout.
 			ref := drawImage(t, g, 48, 40, func(pt *painter) {
-				pt.dc.callPoint(rtDrawTextLayout, 4, 4, l.layout.ptr(), pt.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
+				ffi.RTDrawTextLayout(pt.dc.ptr(), ffi.Point2F{X: 4, Y: 4}, l.layout.ptr(), pt.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
 			}, w)
 
 			// First draw via l.draw: bakes into the atlas (or hits from the other alignment!) and blits.
@@ -257,26 +258,26 @@ func BenchmarkDrawEmojiGrid(b *testing.B) {
 		options:   d2dBitmapTarget,
 	}
 	var target *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, width*2, height*2, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: width * 2, Height: height * 2}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 		b.Fatal("no target bitmap")
 	}
 	defer target.release()
 
 	run := func(b *testing.B, drawOne func(p *painter, l *textLayout, x, y float32)) {
 		frame := func() {
-			g.dc.call(dcSetTarget, target.ptr())
-			g.dc.callF(rtSetDpi, 0b11, f32(96*2), f32(96*2))
-			g.dc.call(rtBeginDraw)
+			ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+			ffi.RTSetDpi(g.dc.ptr(), 96*2, 96*2)
+			ffi.RTBeginDraw(g.dc.ptr())
 			white := colorF{1, 1, 1, 1}
-			g.dc.call(rtClear, uintptr(unsafe.Pointer(&white)))
+			ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&white))
 			p := newPainter(w, g)
 			p.setTransform(identity)
 			for i, l := range layouts {
 				drawOne(p, l, float32(i%8)*36, float32(i/8)*36)
 			}
 			p.release()
-			g.dc.call(rtEndDraw, 0, 0)
-			g.dc.call(dcSetTarget, 0)
+			ffi.RTEndDraw(g.dc.ptr(), 0, 0)
+			ffi.DCSetTarget(g.dc.ptr(), 0)
 		}
 		frame()
 		b.ReportAllocs()
@@ -295,7 +296,7 @@ func BenchmarkDrawEmojiGrid(b *testing.B) {
 
 	b.Run("direct", func(b *testing.B) {
 		run(b, func(p *painter, l *textLayout, x, y float32) {
-			p.dc.callPoint(rtDrawTextLayout, x, y, l.layout.ptr(), p.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
+			ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: x, Y: y}, l.layout.ptr(), p.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
 		})
 	})
 }

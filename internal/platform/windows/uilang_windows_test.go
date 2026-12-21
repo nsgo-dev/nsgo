@@ -7,7 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestSetForcedUILanguageUpdatesThreadPreferred(t *testing.T) {
@@ -15,17 +16,16 @@ func TestSetForcedUILanguageUpdatesThreadPreferred(t *testing.T) {
 	defer runtime.UnlockOSThread()
 	defer clearForcedUILanguage()
 
-	getThreadPreferred := kernel32.NewProc("GetThreadPreferredUILanguages")
 	const muiThreadLanguages = 0x00000010
 
 	readThread := func() []string {
 		var count, size uint32
-		r, _, _ := getThreadPreferred.Call(muiLanguageName|muiThreadLanguages, uintptr(unsafe.Pointer(&count)), 0, uintptr(unsafe.Pointer(&size)))
+		r := ffi.GetThreadPreferredUILanguages(muiLanguageName|muiThreadLanguages, &count, nil, &size)
 		if r == 0 || size == 0 {
 			return nil
 		}
 		buf := make([]uint16, size)
-		r, _, _ = getThreadPreferred.Call(muiLanguageName|muiThreadLanguages, uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+		r = ffi.GetThreadPreferredUILanguages(muiLanguageName|muiThreadLanguages, &count, &buf[0], &size)
 		if r == 0 {
 			return nil
 		}

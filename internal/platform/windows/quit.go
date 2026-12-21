@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -39,7 +40,7 @@ func (w *window) finishQuit() {
 	w.endPopupForDestroy()
 	w.cancelDialogs()
 	if w.hwnd != 0 {
-		postMessageW.Call(w.hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(w.hwnd, wmClose, 0, 0)
 	}
 }
 

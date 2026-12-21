@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -164,7 +165,7 @@ func (p *winAudioPlayer) open(uri string, data []byte, serial uint64) {
 		return
 	}
 	p.media = media
-	media.call(meSetPreload, mePreloadAuto)
+	media.callWord(ffi.MeSetPreload, mePreloadAuto)
 	p.applySettings()
 	p.insertDownmix()
 	if err := setAudioSource(media, uri, data); err != nil {
@@ -186,11 +187,11 @@ func (p *winAudioPlayer) makeEngine(serial uint64) (*mediaEngine, error) {
 	})
 	defer notify.release()
 	var attributes *comObject
-	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 1); failed(hr) || attributes == nil {
+	if hr := ffi.MFCreateAttributes(unsafe.Pointer(&attributes), 1); failed(hr) || attributes == nil {
 		return nil, hresultError("no audio media attributes", hr)
 	}
 	defer attributes.release()
-	if hr := attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr()); failed(hr) {
+	if hr := ffi.AttributesSetUnknown(attributes.ptr(), unsafe.Pointer(&mfMediaEngineCallback), notify.ptr()); failed(hr) {
 		return nil, hresultError("cannot observe the audio player", hr)
 	}
 	media, err := newMediaEngineOn(mfMediaAudioOnly, attributes, mediaCallWait)
@@ -220,7 +221,7 @@ func (p *winAudioPlayer) insertDownmix() {
 			return
 		}
 		defer ext.release()
-		inserted = !failed(ext.call(meInsertAudioEffect, t.ptr(), 1))
+		inserted = !failed(ffi.MeInsertAudioEffect(ext.ptr(), t.ptr(), 1))
 	})
 	if !inserted {
 		t.release()
@@ -244,14 +245,14 @@ func setAudioSource(media *mediaEngine, uri string, data []byte) error {
 
 // setAudioSourceOn opens uri, or data named uri, on the engine's thread.
 func setAudioSourceOn(media *comObject, uri string, data []byte) error {
-	name, _, _ := sysAllocString.Call(uintptr(unsafe.Pointer(wide(uri))))
+	name := ffi.SysAllocString(wide(uri))
 	if name == 0 {
 		return errors.New("cannot allocate the audio source name")
 	}
-	defer sysFreeString.Call(name)
+	defer ffi.SysFreeString(cptr(name))
 	var hr uintptr
 	if len(data) == 0 {
-		hr = media.call(meSetSource, name)
+		hr = ffi.MeSetSource(media.ptr(), name)
 	} else {
 		stream, err := mediaByteStream(data, uri)
 		if err != nil {
@@ -263,7 +264,7 @@ func setAudioSourceOn(media *comObject, uri string, data []byte) error {
 			return errors.New("the media engine cannot read audio from a byte stream")
 		}
 		defer ext.release()
-		hr = ext.call(meSetByteStream, stream.ptr(), name)
+		hr = ffi.MeSetByteStream(ext.ptr(), stream.ptr(), name)
 	}
 	if failed(hr) {
 		return hresultError("cannot open the audio source", hr)
@@ -273,9 +274,9 @@ func setAudioSourceOn(media *comObject, uri string, data []byte) error {
 
 func (p *winAudioPlayer) applySettings() {
 	if p.media != nil {
-		p.media.callDouble(meSetVolume, float64(p.volume))
-		p.media.callDouble(meSetDefaultPlaybackRate, float64(p.rate))
-		p.media.callDouble(meSetPlaybackRate, float64(p.rate))
+		p.media.callDouble(ffi.MeSetVolume, float64(p.volume))
+		p.media.callDouble(ffi.MeSetDefaultPlaybackRate, float64(p.rate))
+		p.media.callDouble(ffi.MeSetPlaybackRate, float64(p.rate))
 	}
 }
 
@@ -292,7 +293,7 @@ func (p *winAudioPlayer) start() {
 		return
 	}
 	p.applySettings()
-	if hr := p.media.call(mePlay); failed(hr) {
+	if hr := p.media.call(ffi.MePlay); failed(hr) {
 		p.fail(driver.AudioFailed, hresultError("cannot start audio playback", hr).Error())
 		return
 	}
@@ -302,12 +303,12 @@ func (p *winAudioPlayer) start() {
 func (p *winAudioPlayer) pause() {
 	p.wanted, p.playSent, p.playing = false, false, false
 	if p.media != nil {
-		p.media.call(mePause)
+		p.media.call(ffi.MePause)
 	}
 	p.stopTicker()
 	p.setBuffering(false)
 	if p.opened && !p.seekQueued && !p.seeking {
-		p.position = max(0, seconds(finite(p.media.getDouble(meGetCurrentTime))))
+		p.position = max(0, seconds(finite(p.media.getDouble(ffi.MeGetCurrentTime))))
 	}
 	p.report(driver.AudioEvent{Phase: driver.AudioPaused, PauseReason: driver.AudioPauseApp, Position: p.position, Duration: p.duration, Seeks: p.seeks, Laps: p.laps})
 }
@@ -320,8 +321,8 @@ func (p *winAudioPlayer) seek() {
 		p.position = min(p.position, p.duration)
 	}
 	p.seekQueued = false
-	hr := p.media.callDouble(meSetCurrentTime, p.position.Seconds())
-	p.seeking = !failed(hr) && p.media.isTrue(meIsSeeking)
+	hr := p.media.callDouble(ffi.MeSetCurrentTime, p.position.Seconds())
+	p.seeking = !failed(hr) && p.media.isTrue(ffi.MeIsSeeking)
 	if !p.seeking {
 		p.reportPosition(driver.AudioProgress)
 	}
@@ -333,13 +334,13 @@ func (p *winAudioPlayer) notified(event uint32, param1, param2 uintptr) {
 		if p.opened {
 			return
 		}
-		if !p.media.isTrue(meHasAudio) {
+		if !p.media.isTrue(ffi.MeHasAudio) {
 			p.fail(driver.AudioDecode, "the source has no audio")
 			return
 		}
 		p.opened = true
 		p.stopLoading()
-		p.duration = max(0, seconds(finite(p.media.getDouble(meGetDuration))))
+		p.duration = max(0, seconds(finite(p.media.getDouble(ffi.MeGetDuration))))
 		p.report(driver.AudioEvent{Phase: driver.AudioOpened, Duration: p.duration})
 		p.seekQueued = p.seekQueued || p.position > 0
 		p.seek()
@@ -363,7 +364,7 @@ func (p *winAudioPlayer) notified(event uint32, param1, param2 uintptr) {
 			p.setBuffering(true)
 		}
 	case mediaSeeked:
-		if p.seeking && !p.media.isTrue(meIsSeeking) {
+		if p.seeking && !p.media.isTrue(ffi.MeIsSeeking) {
 			p.seeking = false
 			p.reportPosition(driver.AudioProgress)
 			// The ticker waits for the loop end from the new position.
@@ -372,7 +373,7 @@ func (p *winAudioPlayer) notified(event uint32, param1, param2 uintptr) {
 			}
 		}
 	case mediaEnded:
-		if p.wanted && p.media.isTrue(meIsEnded) {
+		if p.wanted && p.media.isTrue(ffi.MeIsEnded) {
 			p.finished()
 		}
 	case mediaError:
@@ -419,7 +420,7 @@ func (p *winAudioPlayer) untilLoopEnd() (time.Duration, bool) {
 	if !p.loop || !p.playing || end >= p.duration || p.seekQueued || p.seeking {
 		return 0, false
 	}
-	position := max(0, seconds(finite(p.media.getDouble(meGetCurrentTime))))
+	position := max(0, seconds(finite(p.media.getDouble(ffi.MeGetCurrentTime))))
 	return time.Duration(float64(end-position) / float64(max(p.rate, 0.5))), true
 }
 
@@ -461,7 +462,7 @@ func (p *winAudioPlayer) tickLater() {
 
 func (p *winAudioPlayer) reportPosition(phase driver.AudioPhase) {
 	if p.opened && !p.seekQueued && !p.seeking {
-		p.position = max(0, seconds(finite(p.media.getDouble(meGetCurrentTime))))
+		p.position = max(0, seconds(finite(p.media.getDouble(ffi.MeGetCurrentTime))))
 	}
 	p.report(driver.AudioEvent{Phase: phase, Position: p.position, Duration: p.duration, Seeks: p.seeks, Laps: p.laps})
 }

@@ -10,9 +10,8 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
-
-var immGetCompositionWindow = imm32.NewProc("ImmGetCompositionWindow")
 
 // A pasted reply and caret navigation must leave the last page filled, and
 // RichEdit's caret moves outside a composition must leave the IME's windows
@@ -51,7 +50,7 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 		sentinel := point{-7, -9}
 		w.withContext(func(himc uintptr) {
 			comp := compositionForm{style: cfsPoint, pos: sentinel}
-			immSetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp)))
+			ffi.ImmSetCompositionWindow(himc, unsafe.Pointer(&comp))
 		})
 		check := func(stage string) {
 			t.Helper()
@@ -69,7 +68,7 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 			}
 			w.withContext(func(himc uintptr) {
 				var comp compositionForm
-				if r, _, _ := immGetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp))); r != 0 && comp.pos != sentinel {
+				if r := ffi.ImmGetCompositionWindow(himc, unsafe.Pointer(&comp)); r != 0 && comp.pos != sentinel {
 					t.Errorf("%s: the IME's composition window moved to %v outside a composition", stage, comp.pos)
 				}
 			})
@@ -115,7 +114,7 @@ func TestRichEditPasteKeepsLastPageVisible(t *testing.T) {
 		in.re.composing = false
 		w.withContext(func(himc uintptr) {
 			var comp compositionForm
-			if r, _, _ := immGetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp))); r == 0 || comp.pos == sentinel {
+			if r := ffi.ImmGetCompositionWindow(himc, unsafe.Pointer(&comp)); r == 0 || comp.pos == sentinel {
 				t.Error("composing input did not place the IME after a mount batch")
 			}
 		})

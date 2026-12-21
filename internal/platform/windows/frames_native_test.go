@@ -5,13 +5,13 @@ package windows
 import (
 	"strconv"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // An app that scrolls a list a row further every display frame, as the
@@ -58,14 +58,12 @@ func TestAListScrolledEveryFrameWakesTheEngineOnceAFrame(t *testing.T) {
 
 // sessionActive reports whether the process's session is connected (WTSActive). DWM composes a disconnected session's desktop a few times a second, so DwmFlush paces the frame clock that slowly there.
 func sessionActive() bool {
-	query := syscall.NewLazyDLL("wtsapi32.dll").NewProc("WTSQuerySessionInformationW")
-	free := syscall.NewLazyDLL("wtsapi32.dll").NewProc("WTSFreeMemory")
 	const currentServer, currentSession, connectState, active = 0, ^uintptr(0), 8, 0
 	var buf *int32
 	var size uint32
-	if ok, _, _ := query.Call(currentServer, currentSession, connectState, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&size))); ok == 0 || buf == nil {
+	if ok := ffi.WTSQuerySessionInformationW(currentServer, currentSession, connectState, unsafe.Pointer(&buf), &size); ok == 0 || buf == nil {
 		return true
 	}
-	defer free.Call(uintptr(unsafe.Pointer(buf)))
+	defer ffi.WTSFreeMemory(buf)
 	return *buf == active
 }

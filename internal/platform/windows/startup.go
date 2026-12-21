@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/appstartup"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -95,7 +96,7 @@ func (c *packagedStartup) next() {
 	id := hstring(appstartup.WindowsTaskID)
 	defer deleteHString(id)
 	var op *comObject
-	hr := statics.call(startupGetAsync, id, uintptr(unsafe.Pointer(&op)))
+	hr := ffi.StartupGetAsync(statics.ptr(), id, unsafe.Pointer(&op))
 	if failed(hr) || op == nil {
 		c.finish(false, hresultError("StartupTask.GetAsync", hr))
 		return
@@ -106,7 +107,7 @@ func (c *packagedStartup) next() {
 		if uintptr(status) != asyncStatusCompleted {
 			err = errors.New("StartupTask.GetAsync did not complete")
 		} else {
-			if hr := op.call(asyncGetResults, uintptr(unsafe.Pointer(&task))); failed(hr) || task == nil {
+			if hr := ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&task)); failed(hr) || task == nil {
 				err = hresultError("StartupTask.GetResults", hr)
 			}
 		}
@@ -122,7 +123,7 @@ func (c *packagedStartup) next() {
 		c.root.post(func() { c.loaded(err) })
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) {
 		op.release()
@@ -145,7 +146,7 @@ func (c *packagedStartup) loaded(err error) {
 	}
 	r := c.requests[0]
 	var state int32
-	if hr := task.call(startupState, uintptr(unsafe.Pointer(&state))); failed(hr) {
+	if hr := ffi.StartupState(task.ptr(), &state); failed(hr) {
 		c.finish(false, hresultError("StartupTask.State", hr))
 		return
 	}
@@ -154,7 +155,7 @@ func (c *packagedStartup) loaded(err error) {
 		return
 	}
 	if !r.on {
-		hr := task.call(startupDisable)
+		hr := ffi.StartupDisable(task.ptr())
 		if failed(hr) {
 			c.finish(false, hresultError("StartupTask.Disable", hr))
 		} else {
@@ -163,7 +164,7 @@ func (c *packagedStartup) loaded(err error) {
 		return
 	}
 	var op *comObject
-	hr := task.call(startupRequestEnable, uintptr(unsafe.Pointer(&op)))
+	hr := ffi.StartupRequestEnable(task.ptr(), unsafe.Pointer(&op))
 	if failed(hr) || op == nil {
 		c.finish(false, hresultError("StartupTask.RequestEnableAsync", hr))
 		return
@@ -174,7 +175,7 @@ func (c *packagedStartup) loaded(err error) {
 		if uintptr(status) != asyncStatusCompleted {
 			err = errors.New("StartupTask enable did not complete")
 		} else {
-			if hr := op.call(asyncGetResults, uintptr(unsafe.Pointer(&result))); failed(hr) {
+			if hr := ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&result)); failed(hr) {
 				err = hresultError("StartupTask enable GetResults", hr)
 			}
 		}
@@ -182,7 +183,7 @@ func (c *packagedStartup) loaded(err error) {
 		c.root.post(func() { c.finish(startupIsEnabled(result), err) })
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) {
 		op.release()
@@ -238,10 +239,10 @@ func packagedLoginLaunch() bool {
 	}
 	defer statics.release()
 	var args *comObject
-	if failed(statics.call(7, uintptr(unsafe.Pointer(&args)))) || args == nil {
+	if failed(ffi.AppInstanceStaticsGetActivatedEventArgs(statics.ptr(), unsafe.Pointer(&args))) || args == nil {
 		return false
 	}
 	defer args.release()
 	var kind int32
-	return !failed(args.call(6, uintptr(unsafe.Pointer(&kind)))) && kind == 1020 // ActivationKind.StartupTask
+	return !failed(ffi.ActivatedEventArgsKind(args.ptr(), unsafe.Pointer(&kind))) && kind == 1020 // ActivationKind.StartupTask
 }

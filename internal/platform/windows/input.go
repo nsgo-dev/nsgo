@@ -28,7 +28,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode"
 	"unicode/utf16"
 	"unsafe"
@@ -37,24 +36,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
-)
-
-var (
-	imm32 = syscall.NewLazyDLL("imm32.dll")
-
-	immAssociateContextEx    = imm32.NewProc("ImmAssociateContextEx")
-	immGetContext            = imm32.NewProc("ImmGetContext")
-	immReleaseContext        = imm32.NewProc("ImmReleaseContext")
-	immNotifyIME             = imm32.NewProc("ImmNotifyIME")
-	immSetCompositionWindow  = imm32.NewProc("ImmSetCompositionWindow")
-	immSetCandidateWindow    = imm32.NewProc("ImmSetCandidateWindow")
-	immGetCompositionStringW = imm32.NewProc("ImmGetCompositionStringW")
-
-	getCaretBlinkTime          = user32.NewProc("GetCaretBlinkTime")
-	isClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
-	trackPopupMenuEx           = user32.NewProc("TrackPopupMenuEx")
-	clientToScreen             = user32.NewProc("ClientToScreen")
-	getMessagePos              = user32.NewProc("GetMessagePos")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -107,12 +89,6 @@ const (
 	// bullet is what a masked field shows for each character, as UIKit's
 	// and Android's.
 	bullet = 0x2022
-)
-
-// The layout methods of IDWriteTextLayout this file adds to d2d.go's.
-const (
-	layoutSetUnderline     = 36
-	layoutSetStrikethrough = 37
 )
 
 // selectionTint is the selection's color, iOS's system blue at 30%.
@@ -434,8 +410,7 @@ func (in *textInput) makeLayout(units []uint16, align uintptr) *comObject {
 		units = []uint16{0}
 	}
 	var layout *comObject
-	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&units[0])), uintptr(n),
-		format.ptr(), f32(1e6), f32(1e6), uintptr(unsafe.Pointer(&layout)))) {
+	if failed(ffi.DWCreateTextLayout(dwriteFactory().ptr(), &units[0], uintptr(n), format.ptr(), 1e6, 1e6, unsafe.Pointer(&layout))) {
 		return nil
 	}
 	if in.multiline() {
@@ -443,38 +418,38 @@ func (in *textInput) makeLayout(units []uint16, align uintptr) *comObject {
 		if driver.KeepAllWords(in.config.Style.Font.Language) {
 			wrap = dwEmergencyBreak
 		}
-		layout.call(formatSetWordWrapping, wrap)
-		layout.callF(layoutSetMaxWidth, 1, f32(max(in.width, 1)))
+		ffi.FormatSetWordWrapping(layout.ptr(), wrap)
+		ffi.LayoutSetMaxWidth(layout.ptr(), max(in.width, 1))
 	} else {
-		layout.call(formatSetWordWrapping, dwNoWrap)
+		ffi.FormatSetWordWrapping(layout.ptr(), dwNoWrap)
 	}
-	layout.call(formatSetTextAlignment, align)
+	ffi.FormatSetTextAlignment(layout.ptr(), align)
 	s := in.config.Style
 	if s.RTL {
-		layout.call(formatSetReadingDirection, dwReadingRTL)
+		ffi.FormatSetReadingDirection(layout.ptr(), dwReadingRTL)
 	}
 	if lineHeight := float32(s.LineHeight); lineHeight > 0 {
 		// On the layout, which copied the format's spacing as it was made: lines on a uniform pitch, the font centered in each, as a text's (text.go).
 		m := metricsOf(s.Font)
 		size := float32(s.Font.Size)
 		baseline := (lineHeight-(m.ascent+m.descent)*size)/2 + m.ascent*size
-		layout.callF(formatSetLineSpacing, 0b110, dwLineSpacingUniform, f32(lineHeight), f32(baseline))
+		ffi.FormatSetLineSpacing(layout.ptr(), dwLineSpacingUniform, lineHeight, baseline)
 	}
 	if t := typography(s.Font); t != nil && n > 0 {
-		layout.callRange(layoutSetTypography, 0, 0, uint32(n), t.ptr())
+		ffi.LayoutSetTypography(layout.ptr(), t.ptr(), ffi.TextRange{Start: 0, Length: uint32(n)})
 		t.release()
 	}
 	if ls := float32(s.LetterSpacing); ls != 0 && n > 0 {
 		if l1 := layout.query(&iidDWriteTextLayout1); l1 != nil {
-			l1.callRange(layoutSetCharacterSpacing, 0b111, 0, uint32(n), f32(0), f32(ls), f32(0))
+			ffi.LayoutSetCharacterSpacing(l1.ptr(), 0, ls, 0, ffi.TextRange{Start: 0, Length: uint32(n)})
 			l1.release()
 		}
 	}
 	if s.Decoration&driver.TextDecorationUnderline != 0 && n > 0 {
-		layout.callRange(layoutSetUnderline, 0, 0, uint32(n), 1)
+		ffi.LayoutSetUnderline(layout.ptr(), 1, ffi.TextRange{Start: 0, Length: uint32(n)})
 	}
 	if s.Decoration&driver.TextDecorationLineThrough != 0 && n > 0 {
-		layout.callRange(layoutSetStrikethrough, 0, 0, uint32(n), 1)
+		ffi.LayoutSetStrikethrough(layout.ptr(), 1, ffi.TextRange{Start: 0, Length: uint32(n)})
 	}
 	return layout
 }
@@ -518,11 +493,11 @@ func (in *textInput) placeholderLayout() *comObject {
 		}
 		in.hint = in.makeLayout(units, dwAlignment(in.config.Style.Align))
 		if in.hint != nil && !in.multiline() {
-			in.hint.callF(layoutSetMaxWidth, 1, f32(max(in.width, 1)))
+			ffi.LayoutSetMaxWidth(in.hint.ptr(), max(in.width, 1))
 			var sign *comObject
-			dwriteFactory().call(dwCreateEllipsisTrimmingSign, in.hint.ptr(), uintptr(unsafe.Pointer(&sign)))
+			ffi.DWCreateEllipsisTrimmingSign(dwriteFactory().ptr(), in.hint.ptr(), unsafe.Pointer(&sign))
 			trim := trimming{granularity: dwTrimmingCharacter}
-			in.hint.call(formatSetTrimming, uintptr(unsafe.Pointer(&trim)), sign.ptr())
+			ffi.FormatSetTrimming(in.hint.ptr(), unsafe.Pointer(&trim), sign.ptr())
 			sign.release()
 		}
 	}
@@ -531,7 +506,7 @@ func (in *textInput) placeholderLayout() *comObject {
 
 func layoutMetrics(layout *comObject) textMetrics {
 	var m textMetrics
-	layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+	ffi.LayoutGetMetrics(layout.ptr(), unsafe.Pointer(&m))
 	return m
 }
 
@@ -695,8 +670,7 @@ func (in *textInput) origin(layout *comObject) (x, y float32) {
 // in the layout's coordinates.
 func caretAt(layout *comObject, pos uint32) (x, y, h float32) {
 	var m hitTestMetrics
-	layout.call(layoutHitTestTextPosition, uintptr(pos), 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)),
-		uintptr(unsafe.Pointer(&m)))
+	ffi.LayoutHitTestTextPosition(layout.ptr(), uintptr(pos), 0, &x, &y, unsafe.Pointer(&m))
 	return x, y, m.height
 }
 
@@ -723,8 +697,7 @@ func (in *textInput) hit(x, y float32) int {
 	ox, oy := in.origin(layout)
 	var trailing, inside int32
 	var m hitTestMetrics
-	layout.callF(layoutHitTestPoint, 0b11, f32(x-ox), f32(y-oy), uintptr(unsafe.Pointer(&trailing)),
-		uintptr(unsafe.Pointer(&inside)), uintptr(unsafe.Pointer(&m)))
+	ffi.LayoutHitTestPoint(layout.ptr(), x-ox, y-oy, &trailing, &inside, unsafe.Pointer(&m))
 	pos := m.position
 	if trailing != 0 {
 		pos += m.length
@@ -873,8 +846,7 @@ func hitRects(layout *comObject, from, n uint32, ox, oy float32) []hitTestMetric
 	buf := make([]hitTestMetrics, 8)
 	for {
 		var count uint32
-		hr := layout.callF(layoutHitTestTextRange, 0b1100, uintptr(from), uintptr(n), f32(ox), f32(oy),
-			uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&count)))
+		hr := ffi.LayoutHitTestTextRange(layout.ptr(), uintptr(from), uintptr(n), ox, oy, unsafe.Pointer(&buf[0]), uintptr(len(buf)), &count)
 		if int(count) > len(buf) {
 			buf = make([]hitTestMetrics, count)
 			continue
@@ -905,7 +877,7 @@ func (in *textInput) draw(p *painter, world matrix) {
 				if in.multiline() {
 					y = cy
 				}
-				p.dc.callPoint(rtDrawTextLayout, cx, y, hint.ptr(), p.solid(in.placeholderColor()).ptr(), d2dDrawTextEnableColorFont)
+				ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: cx, Y: y}, hint.ptr(), p.solid(in.placeholderColor()).ptr(), d2dDrawTextEnableColorFont)
 			}
 		}
 		re.drawD2D(p, world)
@@ -963,10 +935,10 @@ func (in *textInput) draw(p *painter, world matrix) {
 			if in.multiline() {
 				y = cy
 			}
-			p.dc.callPoint(rtDrawTextLayout, cx, y, hint.ptr(), p.solid(in.placeholderColor()).ptr(), d2dDrawTextEnableColorFont)
+			ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: cx, Y: y}, hint.ptr(), p.solid(in.placeholderColor()).ptr(), d2dDrawTextEnableColorFont)
 		}
 	} else {
-		p.dc.callPoint(rtDrawTextLayout, ox, oy, layout.ptr(), p.solid(color).ptr(), d2dDrawTextEnableColorFont)
+		ffi.RTDrawTextLayout(p.dc.ptr(), ffi.Point2F{X: ox, Y: oy}, layout.ptr(), p.solid(color).ptr(), d2dDrawTextEnableColorFont)
 	}
 
 	if comp := m.composition; m.composing() {
@@ -1055,7 +1027,7 @@ var caretPixels = func() func() float32 {
 	return func() float32 {
 		if width == 0 {
 			px := uint32(1)
-			systemParametersInfoW.Call(spiGetCaretWidth, 0, uintptr(unsafe.Pointer(&px)), 0)
+			ffi.SystemParametersInfoW(spiGetCaretWidth, 0, unsafe.Pointer(&px), 0)
 			width = float32(min(max(px, 1), 20))
 		}
 		return width
@@ -1353,7 +1325,7 @@ func (w *window) windowFocus(focused bool) {
 	} else if w.kind == driver.SurfacePanel && w.hideOnBlur && w.visible && w.focused {
 		w.cancelPanelFrame()
 		w.visible = false
-		showWindow.Call(w.hwnd, swHide)
+		ffi.ShowWindow(w.hwnd, swHide)
 		tray := w.blurTray
 		if tray == 0 {
 			tray = w.anchor
@@ -1392,7 +1364,7 @@ func (w *window) windowFocus(focused bool) {
 // --- The caret's blinking ----------------------------------------------------
 
 func blinkPeriod() (uint32, bool) {
-	ms, _, _ := getCaretBlinkTime.Call()
+	ms := ffi.GetCaretBlinkTime()
 	return uint32(ms), ms != 0 && uint32(ms) != math.MaxUint32
 }
 
@@ -1402,7 +1374,7 @@ func (w *window) updateBlink() {
 	if wanted && !w.blinking {
 		w.restartBlink()
 	} else if !wanted && w.blinking {
-		killTimer.Call(w.hwnd, caretTimer)
+		ffi.KillTimer(w.hwnd, caretTimer)
 		w.blinking = false
 	}
 }
@@ -1414,7 +1386,7 @@ func (w *window) restartBlink() {
 	if !ok || w.focus == nil || w.inactive || w.hwnd == 0 {
 		return
 	}
-	setTimer.Call(w.hwnd, caretTimer, uintptr(ms), 0)
+	ffi.SetTimer(w.hwnd, caretTimer, uintptr(ms), 0)
 	w.blinking = true
 }
 
@@ -1449,24 +1421,24 @@ func (w *window) updateIME() bool {
 	}
 	// A null context without flags detaches the IME; IACE_DEFAULT
 	// restores the window's own.
-	immAssociateContextEx.Call(w.hwnd, 0, flags)
+	ffi.ImmAssociateContextEx(w.hwnd, 0, flags)
 	return true
 }
 
 // withContext runs fn with the window's input context.
 func (w *window) withContext(fn func(himc uintptr)) {
-	himc, _, _ := immGetContext.Call(w.hwnd)
+	himc := ffi.ImmGetContext(w.hwnd)
 	if himc == 0 {
 		return
 	}
 	fn(himc)
-	immReleaseContext.Call(w.hwnd, himc)
+	ffi.ImmReleaseContext(w.hwnd, himc)
 }
 
 // notifyComposition tells the IME to complete or cancel what it composes.
 func (w *window) notifyComposition(action uintptr) {
 	if w.hwnd != 0 {
-		w.withContext(func(himc uintptr) { immNotifyIME.Call(himc, niCompositionStr, action, 0) })
+		w.withContext(func(himc uintptr) { ffi.ImmNotifyIME(himc, niCompositionStr, action, 0) })
 	}
 }
 
@@ -1504,8 +1476,8 @@ func (w *window) placeIME() {
 		comp := compositionForm{style: cfsPoint, pos: top}
 		// The candidates go below the caret, never over it.
 		cand := candidateForm{style: cfsExclude, pos: bottom, area: rect{top.X, top.Y, right, bottom.Y}}
-		immSetCompositionWindow.Call(himc, uintptr(unsafe.Pointer(&comp)))
-		immSetCandidateWindow.Call(himc, uintptr(unsafe.Pointer(&cand)))
+		ffi.ImmSetCompositionWindow(himc, unsafe.Pointer(&comp))
+		ffi.ImmSetCandidateWindow(himc, unsafe.Pointer(&cand))
 	})
 }
 
@@ -1521,12 +1493,12 @@ func (w *window) followCaretIME() {
 // compositionBytes returns a composition string of the context
 // (GCS_COMPSTR, GCS_RESULTSTR, GCS_COMPATTR) as bytes.
 func compositionBytes(himc, which uintptr) []byte {
-	n, _, _ := immGetCompositionStringW.Call(himc, which, 0, 0)
+	n := ffi.ImmGetCompositionStringW(himc, which, nil, 0)
 	if int32(n) <= 0 {
 		return nil
 	}
 	buf := make([]byte, int32(n))
-	got, _, _ := immGetCompositionStringW.Call(himc, which, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	got := ffi.ImmGetCompositionStringW(himc, which, &buf[0], uintptr(len(buf)))
 	return buf[:max(min(int(int32(got)), len(buf)), 0)]
 }
 
@@ -1544,7 +1516,7 @@ func compositionString(himc, which uintptr) string {
 func readComposition(himc uintptr) *imeText {
 	text := compositionString(himc, gcsCompStr)
 	c := &imeText{text: text, cursor: len(text)}
-	if cursor, _, _ := immGetCompositionStringW.Call(himc, gcsCursorPos, 0, 0); int32(cursor) >= 0 {
+	if cursor := ffi.ImmGetCompositionStringW(himc, gcsCursorPos, nil, 0); int32(cursor) >= 0 {
 		c.cursor = utf16ToByte(text, uint32(int32(cursor)))
 	}
 	attrs := compositionBytes(himc, gcsCompAttr)
@@ -1613,7 +1585,7 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 				re.sendMessage(wmImeSetContext, wParam, lParam&^iscShowUIComposit)
 				re.imeActive = wParam != 0
 			}
-			r, _, _ := defWindowProcW.Call(w.hwnd, uintptr(message), wParam, lParam&^iscShowUIComposit)
+			r := ffi.DefWindowProcW(w.hwnd, uintptr(message), wParam, lParam&^iscShowUIComposit)
 			return r, true
 		case wmImeStartComposition:
 			re.composing, re.tsfComposing = true, false
@@ -1685,7 +1657,7 @@ func (w *window) ime(message uint32, wParam, lParam uintptr) (uintptr, bool) {
 	switch message {
 	case wmImeSetContext:
 		// The composition is drawn in the field, not in the IME's window.
-		r, _, _ := defWindowProcW.Call(w.hwnd, uintptr(message), wParam, lParam&^iscShowUIComposit)
+		r := ffi.DefWindowProcW(w.hwnd, uintptr(message), wParam, lParam&^iscShowUIComposit)
 		return r, true
 	case wmImeStartComposition:
 		// What is composed replaces the selection.
@@ -2094,10 +2066,10 @@ func (in *textInput) setText(text string) {
 // countClicks returns how many presses in a row this one at lParam makes,
 // by the system's double-click time and distance.
 func (w *window) countClicks(lParam uintptr) int {
-	t, _, _ := getMessageTime.Call()
-	maxMs, _, _ := getDoubleClickTime.Call()
-	cx, _, _ := getSystemMetrics.Call(smCxClick)
-	cy, _, _ := getSystemMetrics.Call(smCyClick)
+	t := ffi.GetMessageTime()
+	maxMs := ffi.GetDoubleClickTime()
+	cx := ffi.GetSystemMetrics(smCxClick)
+	cy := ffi.GetSystemMetrics(smCyClick)
 	p := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
 	c := &w.clicks
 	var target *view
@@ -2164,7 +2136,7 @@ func (w *window) fieldDown(at driver.Point, clicks int, shift bool) bool {
 		re.suppressNotify--
 		in.syncFromRichEdit()
 		w.selecting = in
-		setCapture.Call(w.hwnd)
+		ffi.SetCapture(w.hwnd)
 		in.afterEdit(false)
 		return true
 	}
@@ -2185,7 +2157,7 @@ func (w *window) fieldDown(at driver.Point, clicks int, shift bool) bool {
 		in.drag, in.dragStart, in.dragEnd = dragAll, 0, len(m.text)
 	}
 	w.selecting = in
-	setCapture.Call(w.hwnd)
+	ffi.SetCapture(w.hwnd)
 	in.afterEdit(false)
 	return true
 }
@@ -2243,15 +2215,15 @@ func (w *window) fieldUp(at driver.Point) bool {
 	}
 	in.drag = dragNone
 	w.selecting = nil
-	releaseCapture.Call()
+	ffi.ReleaseCapture()
 	return true
 }
 
 // fieldCursor shows the I-beam over a field, reporting whether it did.
 func (w *window) fieldCursor() bool {
 	var at point
-	getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
-	screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+	ffi.GetCursorPos(unsafe.Pointer(&at))
+	ffi.ScreenToClient(w.hwnd, unsafe.Pointer(&at))
 	pt := w.point(at.X, at.Y)
 	in := w.selecting
 	if in == nil {
@@ -2263,8 +2235,8 @@ func (w *window) fieldCursor() bool {
 	if in.re != nil && in.re.onSetCursor(pt) {
 		return true
 	}
-	ibeam, _, _ := loadCursorW.Call(0, idcIBeam)
-	setCursor.Call(ibeam)
+	ibeam := ffi.LoadCursorW(0, idcIBeam)
+	ffi.SetCursor(ibeam)
 	return true
 }
 
@@ -2636,14 +2608,14 @@ func (w *window) fieldEdits(in *textInput) driver.EditAction {
 	m := &in.model
 	editable, masked, selected := in.editable(), in.masked(), m.hasSelection()
 	s, e := m.selection()
-	clip, _, _ := isClipboardFormatAvailable.Call(cfUnicodeText)
+	clip := ffi.IsClipboardFormatAvailable(cfUnicodeText)
 	if clip == 0 && in.fs.Events.Has(driver.EventPaste) {
 		// A field that hears pastes takes HTML, images and files too.
-		hdrop, _, _ := isClipboardFormatAvailable.Call(cfHDrop)
-		dib, _, _ := isClipboardFormatAvailable.Call(cfDIB)
+		hdrop := ffi.IsClipboardFormatAvailable(cfHDrop)
+		dib := ffi.IsClipboardFormatAvailable(cfDIB)
 		var html uintptr
 		if cf := cfHTMLFormat(); cf != 0 {
-			html, _, _ = isClipboardFormatAvailable.Call(cf)
+			html = ffi.IsClipboardFormatAvailable(cf)
 		}
 		clip = hdrop | dib | html
 	}
@@ -2705,11 +2677,11 @@ func (w *window) fieldMenu(in *textInput, x, y int32) {
 		{},
 		{msgs.SelectAll() + "\tCtrl+A", acts&driver.EditSelectAll != 0, 'A', true},
 	}
-	menu, _, _ := createPopupMenu.Call()
+	menu := ffi.CreatePopupMenu()
 	if menu == 0 {
 		return
 	}
-	defer destroyMenu.Call(menu)
+	defer ffi.DestroyMenu(menu)
 	for i, it := range items {
 		if it.label == "" {
 			insertSeparator(menu, uint32(i))
@@ -2722,8 +2694,8 @@ func (w *window) fieldMenu(in *textInput, x, y int32) {
 		insertMenuItem(menu, uint32(i), w.menuTypeFlags(), state, uint32(i+1), 0, it.label)
 	}
 	at := point{x, y}
-	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
-	chosen, _, _ := trackPopupMenuEx.Call(menu, w.popupFlags(), uintptr(at.X), uintptr(at.Y), w.hwnd, 0)
+	ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&at))
+	chosen := ffi.TrackPopupMenuEx(menu, w.popupFlags(), uintptr(at.X), uintptr(at.Y), w.hwnd, 0)
 	if i := int(chosen) - 1; i >= 0 && i < len(items) && w.focusedField() == in {
 		w.editKey(items[i].vk, items[i].ctrl, false, false)
 	}

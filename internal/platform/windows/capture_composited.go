@@ -8,12 +8,11 @@ import (
 	"runtime"
 	"time"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
-	captureRoInitialize   = combase.NewProc("RoInitialize")
-	captureRoUninitialize = combase.NewProc("RoUninitialize")
-	captureWinRTDevice    = d3d11.NewProc("CreateDirect3D11DeviceFromDXGIDevice")
 	iidCaptureItemInterop = parseGUID("3628e81b-3cac-4c60-b7f4-23ce0e0c3356")
 	iidCaptureItem        = parseGUID("79c3f95b-31f7-4ec2-a464-632ef5d30760")
 	iidCapturePoolStatics = parseGUID("589b103f-6bbc-5df5-a991-02e28b3b66d5")
@@ -23,24 +22,6 @@ var (
 	iidCaptureTexture     = parseGUID("6f15aaf2-d208-4e89-9ab4-489535d34f9c")
 )
 
-const (
-	captureCreateForWindow  = 3 // IGraphicsCaptureItemInterop
-	captureItemSize         = 7 // IGraphicsCaptureItem
-	captureCreateFreeThread = 6 // IDirect3D11CaptureFramePoolStatics2
-	captureNextFrame        = 7 // IDirect3D11CaptureFramePool
-	captureCreateSession    = 10
-	captureStart            = 6 // IGraphicsCaptureSession
-	captureSetCursor        = 7 // IGraphicsCaptureSession2
-	captureGetSurface       = 6 // IDirect3D11CaptureFrame
-	captureGetContentSize   = 8
-	captureClose            = 6  // IClosable
-	captureGetInterface     = 3  // IDirect3DDxgiInterfaceAccess
-	captureTextureDesc      = 10 // ID3D11Texture2D
-	captureMap              = 14 // ID3D11DeviceContext
-	captureUnmap            = 15
-	captureCopyResource     = 47
-)
-
 // captureCompositedWindow takes one frame from Windows Graphics Capture. Its
 // window item confines the frame to hwnd, including DirectComposition and
 // the window's swap chain. The UI thread never waits for the frame or GPU.
@@ -48,10 +29,10 @@ func captureCompositedWindow(hwnd uintptr) (*image.RGBA, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	const multiThreaded = 1
-	if hr, _, _ := captureRoInitialize.Call(multiThreaded); failed(hr) {
+	if hr := ffi.RoInitialize(multiThreaded); failed(hr) {
 		return nil, hresultError("windows: cannot initialize capture", hr)
 	}
-	defer captureRoUninitialize.Call()
+	defer ffi.RoUninitialize()
 
 	factory := activationFactory("Windows.Graphics.Capture.GraphicsCaptureItem", &iidCaptureItemInterop)
 	if factory == nil {
@@ -59,12 +40,12 @@ func captureCompositedWindow(hwnd uintptr) (*image.RGBA, error) {
 	}
 	defer factory.release()
 	var item *comObject
-	if hr := factory.call(captureCreateForWindow, hwnd, uintptr(unsafe.Pointer(&iidCaptureItem)), uintptr(unsafe.Pointer(&item))); failed(hr) {
+	if hr := ffi.CaptureCreateForWindow(factory.ptr(), hwnd, unsafe.Pointer(&iidCaptureItem), unsafe.Pointer(&item)); failed(hr) {
 		return nil, hresultError("windows: cannot capture this window", hr)
 	}
 	defer item.release()
 	var size point
-	if hr := item.call(captureItemSize, uintptr(unsafe.Pointer(&size))); failed(hr) || size.X <= 0 || size.Y <= 0 {
+	if hr := ffi.CaptureItemSize(item.ptr(), unsafe.Pointer(&size)); failed(hr) || size.X <= 0 || size.Y <= 0 {
 		return nil, errors.New("windows: capture has no frame size")
 	}
 
@@ -81,7 +62,7 @@ func captureCompositedWindow(hwnd uintptr) (*image.RGBA, error) {
 	}
 	defer dxgi.release()
 	var winrt *comObject
-	if hr, _, _ := captureWinRTDevice.Call(dxgi.ptr(), uintptr(unsafe.Pointer(&winrt))); failed(hr) {
+	if hr := ffi.CreateDirect3D11DeviceFromDXGIDevice(dxgi.ptr(), unsafe.Pointer(&winrt)); failed(hr) {
 		return nil, hresultError("windows: cannot use the capture device", hr)
 	}
 	defer winrt.release()
@@ -93,26 +74,26 @@ func captureCompositedWindow(hwnd uintptr) (*image.RGBA, error) {
 	// SizeInt32 is an eight-byte value passed in one integer register.
 	extent := uintptr(uint64(uint32(size.X)) | uint64(uint32(size.Y))<<32)
 	var pool *comObject
-	if hr := poolFactory.call(captureCreateFreeThread, winrt.ptr(), dxgiFormatBGRA, 2, extent, uintptr(unsafe.Pointer(&pool))); failed(hr) {
+	if hr := ffi.CaptureCreateFreeThread(poolFactory.ptr(), winrt.ptr(), dxgiFormatBGRA, 2, extent, unsafe.Pointer(&pool)); failed(hr) {
 		return nil, hresultError("windows: cannot create the capture frame pool", hr)
 	}
 	defer closeCaptureObject(pool)
 	var session *comObject
-	if hr := pool.call(captureCreateSession, item.ptr(), uintptr(unsafe.Pointer(&session))); failed(hr) {
+	if hr := ffi.CaptureCreateSession(pool.ptr(), item.ptr(), unsafe.Pointer(&session)); failed(hr) {
 		return nil, hresultError("windows: cannot start a window capture session", hr)
 	}
 	defer closeCaptureObject(session)
 	if cursor := session.query(&iidCaptureSession2); cursor != nil {
-		cursor.call(captureSetCursor, 0)
+		ffi.CaptureSetCursor(cursor.ptr(), 0)
 		cursor.release()
 	}
-	if hr := session.call(captureStart); failed(hr) {
+	if hr := ffi.CaptureStart(session.ptr()); failed(hr) {
 		return nil, hresultError("windows: cannot start capture", hr)
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		var frame *comObject
-		if hr := pool.call(captureNextFrame, uintptr(unsafe.Pointer(&frame))); failed(hr) {
+		if hr := ffi.CaptureNextFrame(pool.ptr(), unsafe.Pointer(&frame)); failed(hr) {
 			return nil, hresultError("windows: cannot read the captured frame", hr)
 		}
 		if frame != nil {
@@ -128,7 +109,7 @@ func captureCompositedWindow(hwnd uintptr) (*image.RGBA, error) {
 
 func closeCaptureObject(o *comObject) {
 	if close := o.query(&iidCaptureClosable); close != nil {
-		close.call(captureClose)
+		ffi.CaptureClose(close.ptr())
 		close.release()
 	}
 	o.release()
@@ -136,11 +117,11 @@ func closeCaptureObject(o *comObject) {
 
 func captureFramePixels(device, frame *comObject) (*image.RGBA, error) {
 	var size point
-	if hr := frame.call(captureGetContentSize, uintptr(unsafe.Pointer(&size))); failed(hr) || size.X <= 0 || size.Y <= 0 {
+	if hr := ffi.CaptureGetContentSize(frame.ptr(), unsafe.Pointer(&size)); failed(hr) || size.X <= 0 || size.Y <= 0 {
 		return nil, errors.New("windows: the captured frame is empty")
 	}
 	var surface *comObject
-	if hr := frame.call(captureGetSurface, uintptr(unsafe.Pointer(&surface))); failed(hr) {
+	if hr := ffi.CaptureGetSurface(frame.ptr(), unsafe.Pointer(&surface)); failed(hr) {
 		return nil, hresultError("windows: cannot get the captured surface", hr)
 	}
 	defer surface.release()
@@ -150,32 +131,32 @@ func captureFramePixels(device, frame *comObject) (*image.RGBA, error) {
 	}
 	defer access.release()
 	var texture *comObject
-	if hr := access.call(captureGetInterface, uintptr(unsafe.Pointer(&iidCaptureTexture)), uintptr(unsafe.Pointer(&texture))); failed(hr) {
+	if hr := ffi.CaptureGetInterface(access.ptr(), unsafe.Pointer(&iidCaptureTexture), unsafe.Pointer(&texture)); failed(hr) {
 		return nil, hresultError("windows: cannot get the capture texture", hr)
 	}
 	defer texture.release()
 	var desc texture2DDesc
-	texture.call(captureTextureDesc, uintptr(unsafe.Pointer(&desc)))
+	ffi.CaptureTextureDesc(texture.ptr(), unsafe.Pointer(&desc))
 	const staging, cpuRead = 3, 0x20000
 	desc.usage, desc.bindFlags, desc.cpuAccess, desc.misc = staging, 0, cpuRead, 0
 	var readable *comObject
-	if hr := device.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&readable))); failed(hr) {
+	if hr := ffi.D3DCreateTexture2D(device.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&readable)); failed(hr) {
 		return nil, hresultError("windows: cannot create a readable capture texture", hr)
 	}
 	defer readable.release()
 	var context *comObject
-	device.call(d3dGetImmediateContext, uintptr(unsafe.Pointer(&context)))
+	ffi.D3DGetImmediateContext(device.ptr(), unsafe.Pointer(&context))
 	defer context.release()
-	context.call(captureCopyResource, readable.ptr(), texture.ptr())
+	ffi.CaptureCopyResource(context.ptr(), readable.ptr(), texture.ptr())
 	var mapped struct {
 		bits                 *byte
 		rowPitch, depthPitch uint32
 	}
 	const mapRead = 1
-	if hr := context.call(captureMap, readable.ptr(), 0, mapRead, 0, uintptr(unsafe.Pointer(&mapped))); failed(hr) {
+	if hr := ffi.CaptureMap(context.ptr(), readable.ptr(), 0, mapRead, 0, unsafe.Pointer(&mapped)); failed(hr) {
 		return nil, hresultError("windows: cannot copy the captured pixels", hr)
 	}
-	defer context.call(captureUnmap, readable.ptr(), 0)
+	defer ffi.CaptureUnmap(context.ptr(), readable.ptr(), 0)
 	width := min(int(desc.width), int(size.X))
 	height := min(int(desc.height), int(size.Y))
 	img := image.NewRGBA(image.Rect(0, 0, width, height))

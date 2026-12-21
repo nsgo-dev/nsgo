@@ -5,6 +5,8 @@ package windows
 import (
 	"math"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // queueTrayDraw coalesces invalidations on the hidden surface's own message queue. Invalidating its HWND alone cannot paint it while it stays hidden.
@@ -37,7 +39,7 @@ func (w *window) drawTray() {
 		return
 	}
 	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	if client.empty() || w.scale <= 0 {
 		return
 	}
@@ -50,8 +52,8 @@ func (w *window) drawTray() {
 	}
 	const smCxSmallIcon, smCySmallIcon = 49, 50
 	dpi := uintptr(math.Round(96 * w.scale))
-	pw, _, _ := getSystemMetricsForDpi.Call(smCxSmallIcon, dpi)
-	ph, _, _ := getSystemMetricsForDpi.Call(smCySmallIcon, dpi)
+	pw := ffi.GetSystemMetricsForDpi(smCxSmallIcon, dpi)
+	ph := ffi.GetSystemMetricsForDpi(smCySmallIcon, dpi)
 	if pw == 0 || ph == 0 || pw > 256 || ph > 256 {
 		return
 	}
@@ -60,7 +62,7 @@ func (w *window) drawTray() {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied,
 		dpiX: 96 * scale, dpiY: 96 * scale, options: d2dBitmapTarget}
 	var target *comObject
-	if hr := g.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target))); failed(hr) {
+	if hr := ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: uint32(pw), Height: uint32(ph)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target)); failed(hr) {
 		if isDeviceLostHR(hr) {
 			w.lostHR(uint32(hr))
 		}
@@ -68,12 +70,12 @@ func (w *window) drawTray() {
 	}
 	defer target.release()
 	var previous *comObject
-	g.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&previous)))
-	g.dc.call(dcSetTarget, target.ptr())
-	g.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	g.dc.call(rtBeginDraw)
+	ffi.DCGetTarget(g.dc.ptr(), unsafe.Pointer(&previous))
+	ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+	ffi.RTSetDpi(g.dc.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(g.dc.ptr())
 	clear := colorF{}
-	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 	w.frameDamage(client, true)
 	p := newPainter(w, g)
 	p.scale = scale
@@ -81,8 +83,8 @@ func (w *window) drawTray() {
 	f := frameOf(root)
 	p.draw(root, world, f.Origin.X, f.Origin.Y)
 	p.release()
-	hr := g.dc.call(rtEndDraw, 0, 0)
-	g.dc.call(dcSetTarget, previous.ptr())
+	hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0)
+	ffi.DCSetTarget(g.dc.ptr(), previous.ptr())
 	previous.release()
 	if failed(hr) {
 		if isDeviceLostHR(hr) {
@@ -105,10 +107,10 @@ func (w *window) drawTray() {
 	if !tr.added {
 		op = nimAdd
 	}
-	ok, _, _ := shellNotifyIcon.Call(uintptr(op), uintptr(unsafe.Pointer(&data)))
+	ok := ffi.ShellNotifyIconW(uintptr(op), unsafe.Pointer(&data))
 	// Keep the latest rendered icon even before Explorer starts or while it restarts. TaskbarCreated can then publish it without another view change.
 	if tr.private && tr.icon != 0 {
-		destroyIcon.Call(tr.icon)
+		ffi.DestroyIcon(tr.icon)
 	}
 	tr.icon, tr.private, tr.drawn = icon, true, true
 	if ok == 0 {
@@ -117,7 +119,7 @@ func (w *window) drawTray() {
 	if op == nimAdd {
 		tr.added = true
 		data.Version = notifyIconVersion
-		shellNotifyIcon.Call(nimSetVersion, uintptr(unsafe.Pointer(&data)))
+		ffi.ShellNotifyIconW(nimSetVersion, unsafe.Pointer(&data))
 	}
 	w.markPresented(w.appliedSeq)
 }

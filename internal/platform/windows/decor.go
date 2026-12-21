@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Direct2D draws what a style needs past a rounded rectangle from path
@@ -22,11 +23,6 @@ import (
 // backdrop filters and blend modes draw nothing here.
 
 const (
-	rtCreateGradientStopCollection = 9
-	rtCreateLinearGradientBrush    = 10
-	rtCreateRadialGradientBrush    = 11
-	dcGetTarget                    = 75
-
 	d2dPropertyMatrix4x4 = 16
 	d2dPropertyMatrix5x4 = 17
 	d2dGamma22           = 0
@@ -71,15 +67,15 @@ func addSegments(sink *comObject, segs []driver.Segment) {
 	for _, s := range segs {
 		switch s.Kind {
 		case driver.SegmentMove:
-			sink.callPoint(sinkBeginFigure, float32(s.P[0][0]), float32(s.P[0][1]), d2dFigureFilled)
+			ffi.SinkBeginFigure(sink.ptr(), ffi.Point2F{X: float32(s.P[0][0]), Y: float32(s.P[0][1])}, d2dFigureFilled)
 		case driver.SegmentLine:
 			p := pt(s.P[0])
-			sink.call(sinkAddLines, uintptr(unsafe.Pointer(&p)), 1)
+			ffi.SinkAddLines(sink.ptr(), unsafe.Pointer(&p), 1)
 		case driver.SegmentCubic:
 			b := bezierSegment{pt(s.P[0]), pt(s.P[1]), pt(s.P[2])}
-			sink.call(sinkAddBeziers, uintptr(unsafe.Pointer(&b)), 1)
+			ffi.SinkAddBeziers(sink.ptr(), unsafe.Pointer(&b), 1)
 		case driver.SegmentClose:
-			sink.call(sinkEndFigure, d2dFigureClosed)
+			ffi.SinkEndFigure(sink.ptr(), d2dFigureClosed)
 		}
 	}
 }
@@ -104,15 +100,15 @@ func (p *painter) fillBox(b *box, c driver.Color, brush *comObject) {
 		r = max(min(r, b.w/2, b.h/2), 0)
 		if r == 0 {
 			rect := rectF{0, 0, b.w, b.h}
-			p.dc.call(rtFillRectangle, uintptr(unsafe.Pointer(&rect)), brush.ptr())
+			ffi.RTFillRectangle(p.dc.ptr(), unsafe.Pointer(&rect), brush.ptr())
 			return
 		}
 		rr := roundedRect{rect: rectF{0, 0, b.w, b.h}, radiusX: r, radiusY: r}
-		p.dc.call(rtFillRoundedRectangle, uintptr(unsafe.Pointer(&rr)), brush.ptr())
+		ffi.RTFillRoundedRectangle(p.dc.ptr(), unsafe.Pointer(&rr), brush.ptr())
 		return
 	}
 	if g := p.geometry(b, 0); g != nil {
-		p.dc.call(rtFillGeometry, g.ptr(), brush.ptr(), 0)
+		ffi.RTFillGeometry(p.dc.ptr(), g.ptr(), brush.ptr(), 0)
 		g.release()
 	}
 }
@@ -120,7 +116,7 @@ func (p *painter) fillBox(b *box, c driver.Color, brush *comObject) {
 // fillRim fills the box inset by d with c, under its border.
 func (p *painter) fillRim(b *box, c driver.Color, d driver.Points) {
 	if g := p.geometry(b, float32(d)); g != nil {
-		p.dc.call(rtFillGeometry, g.ptr(), p.solid(c).ptr(), 0)
+		ffi.RTFillGeometry(p.dc.ptr(), g.ptr(), p.solid(c).ptr(), 0)
 		g.release()
 	}
 }
@@ -200,7 +196,7 @@ func (p *painter) strokeBox(b *box, inset, width float32, c driver.Color, style 
 	if g == nil {
 		return
 	}
-	p.dc.callF(rtDrawGeometry, 0b100, g.ptr(), p.solid(c).ptr(), f32(width), p.dashes(style))
+	ffi.RTDrawGeometry(p.dc.ptr(), g.ptr(), p.solid(c).ptr(), width, p.dashes(style))
 	g.release()
 }
 
@@ -233,8 +229,7 @@ func (p *painter) dashes(style driver.BorderStyle) uintptr {
 			props.dashCap = d2dCapRound
 		}
 		d := []float32{float32(on), float32(off)}
-		p.g.factory.call(d2dFactoryCreateStrokeStyle, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&d[0])), 2,
-			uintptr(unsafe.Pointer(&dashStyles[i])))
+		ffi.D2DFactoryCreateStrokeStyle(p.g.factory.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&d[0]), 2, unsafe.Pointer(&dashStyles[i]))
 	}
 	return dashStyles[i].ptr()
 }
@@ -251,8 +246,7 @@ func (p *painter) gradientBrush(g *driver.GradientPaint, w, h float32) *comObjec
 		stops[i] = gradientStop{s.Offset, colorOf(s.Color)}
 	}
 	var collection, brush *comObject
-	if failed(p.dc.call(rtCreateGradientStopCollection, uintptr(unsafe.Pointer(&stops[0])), uintptr(len(stops)),
-		d2dGamma22, d2dExtendClamp, uintptr(unsafe.Pointer(&collection)))) {
+	if failed(ffi.RTCreateGradientStopCollection(p.dc.ptr(), unsafe.Pointer(&stops[0]), uintptr(len(stops)), d2dGamma22, d2dExtendClamp, unsafe.Pointer(&collection))) {
 		return nil
 	}
 	defer collection.release()
@@ -261,15 +255,13 @@ func (p *painter) gradientBrush(g *driver.GradientPaint, w, h float32) *comObjec
 			center, offset pointF
 			rx, ry         float32
 		}{center: pointF{g.CX * w, g.CY * h}, rx: max(g.RX*w, 1e-3), ry: max(g.RY*h, 1e-3)}
-		if failed(p.dc.call(rtCreateRadialGradientBrush, uintptr(unsafe.Pointer(&props)), 0, collection.ptr(),
-			uintptr(unsafe.Pointer(&brush)))) {
+		if failed(ffi.RTCreateRadialGradientBrush(p.dc.ptr(), unsafe.Pointer(&props), nil, collection.ptr(), unsafe.Pointer(&brush))) {
 			return nil
 		}
 		return brush
 	}
 	props := struct{ start, end pointF }{pointF{g.X0 * w, g.Y0 * h}, pointF{g.X1 * w, g.Y1 * h}}
-	if failed(p.dc.call(rtCreateLinearGradientBrush, uintptr(unsafe.Pointer(&props)), 0, collection.ptr(),
-		uintptr(unsafe.Pointer(&brush)))) {
+	if failed(ffi.RTCreateLinearGradientBrush(p.dc.ptr(), unsafe.Pointer(&props), nil, collection.ptr(), unsafe.Pointer(&brush))) {
 		return nil
 	}
 	return brush
@@ -314,14 +306,13 @@ func (p *painter) drawConic(b *box, g *driver.GradientPaint) {
 	}
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * p.scale, dpiY: 96 * p.scale}
 	var bmp *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), uintptr(unsafe.Pointer(&pix[0])), uintptr(pw*4),
-		uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: uint32(pw), Height: uint32(ph)}, &pix[0], uintptr(pw*4), unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 		return
 	}
 	defer bmp.release()
 	p.pushClipBox(b)
 	dst := rectF{0, 0, b.w, b.h}
-	p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+	ffi.RTDrawBitmap(p.dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 	p.pop()
 }
 
@@ -402,7 +393,7 @@ func (p *painter) drawBoxShadows(v *view, s *driver.ViewStyle, b *box, shadows [
 		p.pushLayer(1, mask)
 		mask.release()
 		at := pointF{float32(sh.Offset.X), float32(sh.Offset.Y)}
-		p.dc.call(dcDrawImage, cached.image.ptr(), uintptr(unsafe.Pointer(&at)), 0, d2dInterpolationLinear, 0)
+		ffi.DCDrawImage(p.dc.ptr(), cached.image.ptr(), unsafe.Pointer(&at), nil, d2dInterpolationLinear, 0)
 		p.pop()
 	}
 }
@@ -445,24 +436,24 @@ func (p *painter) makeBoxShadow(key boxShadowKey, reach float32) *boxShadow {
 	}
 	defer geometry.release()
 	bake := p.g.bake
-	if failed(bake.call(dcCreateCommandList, uintptr(unsafe.Pointer(&sh.list)))) {
+	if failed(ffi.DCCreateCommandList(bake.ptr(), unsafe.Pointer(&sh.list))) {
 		return nil
 	}
-	bake.call(dcSetTarget, sh.list.ptr())
-	bake.callF(rtSetDpi, 0b11, f32(96*key.scale), f32(96*key.scale))
-	bake.call(rtBeginDraw)
+	ffi.DCSetTarget(bake.ptr(), sh.list.ptr())
+	ffi.RTSetDpi(bake.ptr(), 96*key.scale, 96*key.scale)
+	ffi.RTBeginDraw(bake.ptr())
 	t := identity.d2d()
-	bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+	ffi.RTSetTransform(bake.ptr(), unsafe.Pointer(&t))
 	col := colorOf(key.color)
 	var brush *comObject
-	bake.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&brush)))
+	ffi.RTCreateSolidColorBrush(bake.ptr(), unsafe.Pointer(&col), 0, unsafe.Pointer(&brush))
 	if brush != nil {
-		bake.call(rtFillGeometry, geometry.ptr(), brush.ptr(), 0)
+		ffi.RTFillGeometry(bake.ptr(), geometry.ptr(), brush.ptr(), 0)
 		brush.release()
 	}
-	hr := bake.call(rtEndDraw, 0, 0)
-	bake.call(dcSetTarget, 0)
-	if failed(hr) || failed(sh.list.call(commandListClose)) {
+	hr := ffi.RTEndDraw(bake.ptr(), 0, 0)
+	ffi.DCSetTarget(bake.ptr(), 0)
+	if failed(hr) || failed(ffi.CommandListClose(sh.list.ptr())) {
 		sh.release()
 		return nil
 	}
@@ -471,14 +462,14 @@ func (p *painter) makeBoxShadow(key boxShadowKey, reach float32) *boxShadow {
 		sh.image = sh.list
 		return sh
 	}
-	if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidGaussianBlur)), uintptr(unsafe.Pointer(&sh.blur)))) {
+	if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(&clsidGaussianBlur), unsafe.Pointer(&sh.blur))) {
 		sh.release()
 		return nil
 	}
 	sigma := key.sigma
-	sh.blur.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
-	sh.blur.call(effectSetInput, 0, sh.list.ptr(), 1)
-	sh.blur.call(effectGetOutput, uintptr(unsafe.Pointer(&sh.image)))
+	ffi.EffectSetValue(sh.blur.ptr(), 0, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
+	ffi.EffectSetInput(sh.blur.ptr(), 0, sh.list.ptr(), 1)
+	ffi.EffectGetOutput(sh.blur.ptr(), unsafe.Pointer(&sh.image))
 	if sh.image == nil {
 		sh.release()
 		return nil
@@ -514,14 +505,14 @@ func (p *painter) pushMask(g *driver.GradientPaint, w, h float32) bool {
 // the view's own coordinates, through filters and then local, at world.
 func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []driver.Filter, record func()) {
 	var list *comObject
-	if failed(p.dc.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) {
+	if failed(ffi.DCCreateCommandList(p.dc.ptr(), unsafe.Pointer(&list))) {
 		return
 	}
 	defer list.release()
 	p.flatten(func() {
 		var target *comObject
-		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
-		p.dc.call(dcSetTarget, list.ptr())
+		ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
+		ffi.DCSetTarget(p.dc.ptr(), list.ptr())
 		pushed, split, m, areas := p.pushed, p.split, p.m, p.areas
 		p.pushed, p.split, p.areas = nil, nil, nil
 		p.setTransform(identity)
@@ -530,11 +521,11 @@ func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []dr
 			p.pop()
 		}
 		p.pushed, p.split, p.areas = pushed, split, areas
-		p.dc.call(dcSetTarget, target.ptr())
+		ffi.DCSetTarget(p.dc.ptr(), target.ptr())
 		target.release()
 		p.m = m
 	})
-	if failed(list.call(commandListClose)) {
+	if failed(ffi.CommandListClose(list.ptr())) {
 		return
 	}
 	var effects []*comObject
@@ -546,14 +537,14 @@ func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []dr
 	image := list
 	chain := func(clsid *guid, set func(e *comObject)) {
 		var e *comObject
-		if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(clsid)), uintptr(unsafe.Pointer(&e)))) {
+		if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(clsid), unsafe.Pointer(&e))) {
 			return
 		}
 		effects = append(effects, e)
 		set(e)
-		e.call(effectSetInput, 0, image.ptr(), 1)
+		ffi.EffectSetInput(e.ptr(), 0, image.ptr(), 1)
 		var out *comObject
-		e.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+		ffi.EffectGetOutput(e.ptr(), unsafe.Pointer(&out))
 		if out != nil {
 			effects = append(effects, out)
 			image = out
@@ -569,13 +560,13 @@ func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []dr
 			}
 		}
 		chain(&clsidColorMatrix, func(e *comObject) {
-			e.call(effectSetValue, 0, d2dPropertyMatrix5x4, uintptr(unsafe.Pointer(&rows[0])), 80)
+			ffi.EffectSetValue(e.ptr(), 0, d2dPropertyMatrix5x4, unsafe.Pointer(&rows[0]), 80)
 		})
 	}
 	if blur > 0 {
 		sigma := float32(blur)
 		chain(&clsidGaussianBlur, func(e *comObject) {
-			e.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
+			ffi.EffectSetValue(e.ptr(), 0, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
 		})
 	}
 	source := image
@@ -585,9 +576,9 @@ func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []dr
 		image = source
 		chain(&clsidShadow, func(e *comObject) {
 			sigma := float32(sh.Blur) / 2
-			e.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
+			ffi.EffectSetValue(e.ptr(), 0, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
 			col := colorOf(sh.Color)
-			e.call(effectSetValue, 1, d2dPropertyVector4, uintptr(unsafe.Pointer(&col)), 16)
+			ffi.EffectSetValue(e.ptr(), 1, d2dPropertyVector4, unsafe.Pointer(&col), 16)
 		})
 		if image != source {
 			shadowImages = append(shadowImages, image)
@@ -598,7 +589,7 @@ func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []dr
 		if _, _, _, _, _, _, flat := local.Affine(); !flat {
 			chain3D := img
 			var e, out *comObject
-			if !failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsid3DTransform)), uintptr(unsafe.Pointer(&e)))) {
+			if !failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(&clsid3DTransform), unsafe.Pointer(&e))) {
 				effects = append(effects, e)
 				var mm [16]float32
 				for i := range mm {
@@ -613,16 +604,16 @@ func (p *painter) drawFiltered(world matrix, local driver.Matrix3D, filters []dr
 				for i := range mm {
 					mm[i] = float32(full[i])
 				}
-				e.call(effectSetValue, 2, d2dPropertyMatrix4x4, uintptr(unsafe.Pointer(&mm[0])), 64)
-				e.call(effectSetInput, 0, chain3D.ptr(), 1)
-				e.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+				ffi.EffectSetValue(e.ptr(), 2, d2dPropertyMatrix4x4, unsafe.Pointer(&mm[0]), 64)
+				ffi.EffectSetInput(e.ptr(), 0, chain3D.ptr(), 1)
+				ffi.EffectGetOutput(e.ptr(), unsafe.Pointer(&out))
 				if out != nil {
 					effects = append(effects, out)
 					img = out
 				}
 			}
 		}
-		p.dc.call(dcDrawImage, img.ptr(), uintptr(unsafe.Pointer(&at)), 0, d2dInterpolationLinear, 0)
+		ffi.DCDrawImage(p.dc.ptr(), img.ptr(), unsafe.Pointer(&at), nil, d2dInterpolationLinear, 0)
 	}
 	p.setTransform(world)
 	for i, img := range shadowImages {

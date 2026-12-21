@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/vkgpu"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func loadImageBytes(ctx context.Context, src driver.ImageSource) ([]byte, error) {
@@ -61,7 +62,7 @@ var errD3D11SoftwareAdapter = errors.New("the Direct3D 11 adapter is the Microso
 
 // newGPUHeadless makes a Direct3D 11 device of no view whose surface is width by height pixels of cfg's depth and sample count, from any goroutine. emit reports its events on the goroutine that submits. It fails where the machine has no hardware Direct3D 11 adapter: WARP, Windows' software one, is no hardware GPU.
 func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (*headlessGPU, error) {
-	if err := d3dCompile.Find(); err != nil {
+	if err := ffi.ProcD3DCompile.Find(); err != nil {
 		return nil, err
 	}
 	d3d, err := createD3D(d3dDriverHardware)
@@ -85,7 +86,7 @@ func mountGPUHeadless(d3d *comObject, cfg driver.GPUViewConfig, width, height in
 	}
 	// A device's immediate context takes one caller at a time; the lock below keeps that, and the protection keeps a debugger's or driver's thread out too.
 	if mt := d3d.query(&iidD3D11Multithread); mt != nil {
-		mt.call(multithreadSetProtected, 1)
+		ffi.MultithreadSetProtected(mt.ptr(), 1)
 		mt.release()
 	}
 	sctx, scancel := context.WithCancel(context.Background())

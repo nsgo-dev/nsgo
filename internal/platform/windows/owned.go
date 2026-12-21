@@ -2,6 +2,8 @@
 
 package windows
 
+import "github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
+
 // surfaceWindow finds an opened window in this app, never an embedding host
 // or a window of another engine sharing the thread.
 func (w *window) surfaceWindow(id uint32) *window {
@@ -30,7 +32,7 @@ func (w *window) parentVisible() bool {
 		if parent.hwnd == 0 || parent.destroying || isIconicWindow(parent.hwnd) {
 			return false
 		}
-		if shown, _, _ := isWindowVisible.Call(parent.hwnd); shown == 0 {
+		if shown := ffi.IsWindowVisible(parent.hwnd); shown == 0 {
 			return false
 		}
 	}
@@ -46,13 +48,13 @@ func (w *window) syncOwnedVisibility() {
 			continue
 		}
 		show := child.visible && child.parentVisible()
-		shown, _, _ := isWindowVisible.Call(child.hwnd)
+		shown := ffi.IsWindowVisible(child.hwnd)
 		if show != (shown != 0) {
 			mode := uintptr(swHide)
 			if show {
 				mode = child.firstShowCommand(swShowNA)
 			}
-			showWindow.Call(child.hwnd, mode)
+			ffi.ShowWindow(child.hwnd, mode)
 		}
 		child.syncOwnedVisibility()
 	}

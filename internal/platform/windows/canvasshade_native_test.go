@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader"
 )
 
@@ -106,26 +107,26 @@ func benchmarkGlyphs(b *testing.B, paint driver.ShaderPaint) {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * canvastest.Scale,
 		dpiY: 96 * canvastest.Scale, options: d2dBitmapTarget}
 	var target *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 		b.Fatal("no target bitmap")
 	}
 	defer target.release()
 	w := &window{scale: canvastest.Scale, animator: driver.NewAnimator(nil)}
 	v := &view{drawing: d}
 	frame := func() {
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.callF(rtSetDpi, 0b11, f32(96*canvastest.Scale), f32(96*canvastest.Scale))
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTSetDpi(g.dc.ptr(), 96*canvastest.Scale, 96*canvastest.Scale)
+		ffi.RTBeginDraw(g.dc.ptr())
 		white := colorF{1, 1, 1, 1}
-		g.dc.call(rtClear, uintptr(unsafe.Pointer(&white)))
+		ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&white))
 		p := newPainter(w, g)
 		p.setTransform(identity)
 		// The canvas plays its drawing, as a frame whose drawing changed does.
 		v.canvasCache.release()
 		p.canvas(v, width, height)
 		p.release()
-		g.dc.call(rtEndDraw, 0, 0)
-		g.dc.call(dcSetTarget, 0)
+		ffi.RTEndDraw(g.dc.ptr(), 0, 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
 	}
 	frame() // uploads the atlas
 	b.ResetTimer()

@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A text service's side of TSF, enough to compose in a field as a TSF input
@@ -96,11 +97,10 @@ type tsfTestService struct {
 func newTSFTestService() (*tsfTestService, error) {
 	s := &tsfTestService{sink: &tsfTestSession{vtbl: &tsfTestCompSinkVtbl, iid: iidTfCompositionSink}}
 	s.pin.Pin(s.sink)
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTFThreadMgr)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTfThreadMgr)), uintptr(unsafe.Pointer(&s.threadMgr))); failed(hr) || s.threadMgr == nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidTFThreadMgr), 0, clsctxInprocServer, unsafe.Pointer(&iidTfThreadMgr), unsafe.Pointer(&s.threadMgr)); failed(hr) || s.threadMgr == nil {
 		return nil, fmt.Errorf("no TSF thread manager: %#x", uint32(hr))
 	}
-	if hr := s.threadMgr.call(threadMgrActivate, uintptr(unsafe.Pointer(&s.client))); failed(hr) {
+	if hr := ffi.ThreadMgrActivate(s.threadMgr.ptr(), &s.client); failed(hr) {
 		s.threadMgr.release()
 		return nil, fmt.Errorf("ITfThreadMgr::Activate: %#x", uint32(hr))
 	}
@@ -111,7 +111,7 @@ func (s *tsfTestService) close() {
 	if s.composition != nil {
 		s.composition.release()
 	}
-	s.threadMgr.call(threadMgrDeactivate)
+	ffi.ThreadMgrDeactivate(s.threadMgr.ptr())
 	s.threadMgr.release()
 	s.pin.Unpin()
 }
@@ -134,8 +134,7 @@ func (s *tsfTestService) edit(fn func(context *comObject, ec uint32) error) erro
 	pin.Pin(session)
 	defer pin.Unpin()
 	var hrSession uintptr
-	if hr := context.call(contextRequestEditSession, uintptr(s.client), uintptr(unsafe.Pointer(session)), tfESSyncReadWrite,
-		uintptr(unsafe.Pointer(&hrSession))); failed(hr) || failed(hrSession) {
+	if hr := ffi.ContextRequestEditSession(context.ptr(), uintptr(s.client), unsafe.Pointer(session), tfESSyncReadWrite, &hrSession); failed(hr) || failed(hrSession) {
 		return fmt.Errorf("RequestEditSession: %#x, session %#x", uint32(hr), uint32(hrSession))
 	}
 	return err
@@ -143,7 +142,7 @@ func (s *tsfTestService) edit(fn func(context *comObject, ec uint32) error) erro
 
 func setRangeText(rng *comObject, ec uint32, text string) error {
 	units := utf16.Encode([]rune(text))
-	if hr := rng.call(rangeSetText, uintptr(ec), 0, uintptr(unsafe.Pointer(&units[0])), uintptr(len(units))); failed(hr) {
+	if hr := ffi.RangeSetText(rng.ptr(), uintptr(ec), 0, &units[0], uintptr(len(units))); failed(hr) {
 		return fmt.Errorf("ITfRange::SetText: %#x", uint32(hr))
 	}
 	return nil
@@ -155,7 +154,7 @@ func (s *tsfTestService) compose(text string) error {
 	return s.edit(func(context *comObject, ec uint32) error {
 		if s.composition != nil {
 			var rng *comObject
-			if hr := s.composition.call(compositionGetRange, uintptr(unsafe.Pointer(&rng))); failed(hr) || rng == nil {
+			if hr := ffi.CompositionGetRange(s.composition.ptr(), unsafe.Pointer(&rng)); failed(hr) || rng == nil {
 				return fmt.Errorf("ITfComposition::GetRange: %#x", uint32(hr))
 			}
 			defer rng.release()
@@ -163,8 +162,7 @@ func (s *tsfTestService) compose(text string) error {
 		}
 		var sel tfSelection
 		var fetched uint32
-		if hr := context.call(contextGetSelection, uintptr(ec), tfDefaultSelection, 1, uintptr(unsafe.Pointer(&sel)),
-			uintptr(unsafe.Pointer(&fetched))); failed(hr) || fetched == 0 || sel.rng == nil {
+		if hr := ffi.ContextGetSelection(context.ptr(), uintptr(ec), tfDefaultSelection, 1, unsafe.Pointer(&sel), &fetched); failed(hr) || fetched == 0 || sel.rng == nil {
 			return fmt.Errorf("ITfContext::GetSelection: %#x", uint32(hr))
 		}
 		defer sel.rng.release()
@@ -173,8 +171,7 @@ func (s *tsfTestService) compose(text string) error {
 			return fmt.Errorf("no ITfContextComposition")
 		}
 		defer compositions.release()
-		if hr := compositions.call(contextStartComposition, uintptr(ec), sel.rng.ptr(), uintptr(unsafe.Pointer(s.sink)),
-			uintptr(unsafe.Pointer(&s.composition))); failed(hr) || s.composition == nil {
+		if hr := ffi.ContextStartComposition(compositions.ptr(), uintptr(ec), sel.rng.ptr(), unsafe.Pointer(s.sink), unsafe.Pointer(&s.composition)); failed(hr) || s.composition == nil {
 			return fmt.Errorf("ITfContextComposition::StartComposition: %#x", uint32(hr))
 		}
 		return setRangeText(sel.rng, ec, text)
@@ -184,7 +181,7 @@ func (s *tsfTestService) compose(text string) error {
 // end ends the composition, leaving its text.
 func (s *tsfTestService) end() error {
 	return s.edit(func(_ *comObject, ec uint32) error {
-		if hr := s.composition.call(compositionEndComposition, uintptr(ec)); failed(hr) {
+		if hr := ffi.CompositionEndComposition(s.composition.ptr(), uintptr(ec)); failed(hr) {
 			return fmt.Errorf("ITfComposition::EndComposition: %#x", uint32(hr))
 		}
 		s.composition.release()
@@ -283,7 +280,7 @@ func TestTSFCompositionReachesField(t *testing.T) {
 func (s *tsfTestService) textExt(selection bool) (r rect, err error) {
 	err = s.edit(func(context *comObject, ec uint32) error {
 		var view *comObject
-		if hr := context.call(contextGetActiveView, uintptr(unsafe.Pointer(&view))); failed(hr) || view == nil {
+		if hr := ffi.ContextGetActiveView(context.ptr(), unsafe.Pointer(&view)); failed(hr) || view == nil {
 			return fmt.Errorf("ITfContext::GetActiveView: %#x", uint32(hr))
 		}
 		defer view.release()
@@ -291,17 +288,16 @@ func (s *tsfTestService) textExt(selection bool) (r rect, err error) {
 		if selection {
 			var sel tfSelection
 			var fetched uint32
-			if hr := context.call(contextGetSelection, uintptr(ec), tfDefaultSelection, 1, uintptr(unsafe.Pointer(&sel)),
-				uintptr(unsafe.Pointer(&fetched))); failed(hr) || fetched == 0 || sel.rng == nil {
+			if hr := ffi.ContextGetSelection(context.ptr(), uintptr(ec), tfDefaultSelection, 1, unsafe.Pointer(&sel), &fetched); failed(hr) || fetched == 0 || sel.rng == nil {
 				return fmt.Errorf("ITfContext::GetSelection: %#x", uint32(hr))
 			}
 			rng = sel.rng
-		} else if hr := s.composition.call(compositionGetRange, uintptr(unsafe.Pointer(&rng))); failed(hr) || rng == nil {
+		} else if hr := ffi.CompositionGetRange(s.composition.ptr(), unsafe.Pointer(&rng)); failed(hr) || rng == nil {
 			return fmt.Errorf("ITfComposition::GetRange: %#x", uint32(hr))
 		}
 		defer rng.release()
 		var clipped int32
-		if hr := view.call(contextViewGetTextExt, uintptr(ec), rng.ptr(), uintptr(unsafe.Pointer(&r)), uintptr(unsafe.Pointer(&clipped))); failed(hr) {
+		if hr := ffi.ContextViewGetTextExt(view.ptr(), uintptr(ec), rng.ptr(), unsafe.Pointer(&r), &clipped); failed(hr) {
 			return fmt.Errorf("ITfContextView::GetTextExt: %#x", uint32(hr))
 		}
 		return nil
@@ -356,8 +352,8 @@ func TestTSFCompositionBox(t *testing.T) {
 				if !ok {
 					t.Fatal("no composition box")
 				}
-				clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&topLeft)))
-				clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&bottomRight)))
+				ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&topLeft))
+				ffi.ClientToScreen(w.hwnd, unsafe.Pointer(&bottomRight))
 				want = rect{topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y}
 			}
 			if err := service.compose(text); err != nil {

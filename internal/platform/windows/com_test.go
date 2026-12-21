@@ -9,15 +9,15 @@ import (
 	"strings"
 	"testing"
 	"unsafe"
-)
 
-var clsidFromString = ole32.NewProc("CLSIDFromString")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
+)
 
 // apartmentThread keeps the test on one thread, a single-threaded COM apartment as the main thread is, until the function it returns is called.
 func apartmentThread() func() {
 	runtime.LockOSThread()
 	const coinitApartmentThreaded = 2
-	coInitializeEx.Call(0, coinitApartmentThreaded)
+	ffi.CoInitializeEx(0, coinitApartmentThreaded)
 	return runtime.UnlockOSThread
 }
 
@@ -32,7 +32,7 @@ func TestTaskbarListIDs(t *testing.T) {
 		{"IID_ITaskbarList3", &iidTaskbarList3, "{EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF}"},
 	} {
 		var want guid
-		if hr, _, _ := clsidFromString.Call(uintptr(unsafe.Pointer(wide(test.documented))), uintptr(unsafe.Pointer(&want))); failed(hr) {
+		if hr := ffi.CLSIDFromString(wide(test.documented), unsafe.Pointer(&want)); failed(hr) {
 			t.Fatalf("CLSIDFromString(%s): HRESULT %#x", test.documented, uint32(hr))
 		}
 		if *test.id != want {
@@ -45,8 +45,7 @@ func TestTaskbarListIDs(t *testing.T) {
 func TestTaskbarListIsMade(t *testing.T) {
 	defer apartmentThread()()
 	var list *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTaskbarList)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTaskbarList3)), uintptr(unsafe.Pointer(&list))); failed(hr) {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidTaskbarList), 0, clsctxInprocServer, unsafe.Pointer(&iidTaskbarList3), unsafe.Pointer(&list)); failed(hr) {
 		t.Fatalf("CoCreateInstance(TaskbarList, ITaskbarList3): HRESULT %#x", uint32(hr))
 	}
 	list.release()

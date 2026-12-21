@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A canvas plays its drawing as the web's 2D context does: the player
@@ -28,17 +29,6 @@ import (
 // effect, the result copied over the bitmap inside the clip.
 
 const (
-	rtCreateBitmapBrush   = 7
-	rtFlush               = 42
-	dcSetPrimitiveBlend   = 78
-	dcGetImageLocalBounds = 70
-	brushSetOpacity       = 4
-	brushSetTransform     = 5
-	bitmapCopyFromBitmap  = 8
-	bitmapCopyFromMemory  = 10
-	layoutDraw            = 58
-	fontFaceGlyphOutline  = 14
-
 	d2dExtendWrap   = 1
 	d2dExtendMirror = 2
 	d2dPropertyEnum = 11
@@ -202,22 +192,22 @@ func (p *painter) canvasOffscreen(v *view, ops []driver.DrawOp, width, height, s
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * scale,
 		dpiY: 96 * scale, options: d2dBitmapTarget}
 	var off *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&off)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&off))) {
 		return false
 	}
 	defer off.release()
 	var dc *comObject
-	if failed(p.g.device.call(d2dDeviceCreateDeviceContext, 0, uintptr(unsafe.Pointer(&dc)))) {
+	if failed(ffi.D2DDeviceCreateDeviceContext(p.g.device.ptr(), 0, unsafe.Pointer(&dc))) {
 		return false
 	}
 	defer dc.release()
-	dc.call(dcSetTarget, off.ptr())
-	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	dc.call(rtBeginDraw)
+	ffi.DCSetTarget(dc.ptr(), off.ptr())
+	ffi.RTSetDpi(dc.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(dc.ptr())
 	op := &painter{w: p.w, g: p.g, dc: dc, scale: scale, m: identity, alpha: 1, brush: p.brush}
 	op.setTransform(identity)
 	clear := colorF{}
-	dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	ffi.RTClear(dc.ptr(), unsafe.Pointer(&clear))
 	c := op.newCanvasPlayer(v, v.drawing, identity, width, height)
 	c.off, c.pixelScale = off, scale
 	c.playAll(ops)
@@ -225,8 +215,8 @@ func (p *painter) canvasOffscreen(v *view, ops []driver.DrawOp, width, height, s
 	for len(op.pushed) > 0 {
 		op.pop()
 	}
-	hr := dc.call(rtEndDraw, 0, 0)
-	dc.call(dcSetTarget, 0)
+	hr := ffi.RTEndDraw(dc.ptr(), 0, 0)
+	ffi.DCSetTarget(dc.ptr(), 0)
 	if failed(hr) {
 		return false
 	}
@@ -237,7 +227,7 @@ func (p *painter) canvasOffscreen(v *view, ops []driver.DrawOp, width, height, s
 	}
 	p.setTransform(drawM)
 	dst := rectF{0, 0, float32(pw) / scale, float32(ph) / scale}
-	p.dc.callF(rtDrawBitmap, 0b100, off.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+	ffi.RTDrawBitmap(p.dc.ptr(), off.ptr(), unsafe.Pointer(&dst), 1, d2dInterpolationLinear, nil)
 	if snapped {
 		p.setTransform(p.m)
 	}
@@ -560,34 +550,34 @@ func (c *canvasPlayer) geometry(evenOdd bool) *comObject {
 			switch s.kind {
 			case segMove:
 				if open {
-					sink.call(sinkEndFigure, d2dFigureOpen)
+					ffi.SinkEndFigure(sink.ptr(), d2dFigureOpen)
 				}
 				start = s.pts[0]
-				sink.callPoint(sinkBeginFigure, start.x, start.y, d2dFigureFilled)
+				ffi.SinkBeginFigure(sink.ptr(), ffi.Point2F{X: start.x, Y: start.y}, d2dFigureFilled)
 				open = true
 			case segLine:
 				if open {
-					sink.call(sinkAddLines, uintptr(unsafe.Pointer(&s.pts[0])), 1)
+					ffi.SinkAddLines(sink.ptr(), unsafe.Pointer(&s.pts[0]), 1)
 				}
 			case segCubic:
 				if open {
 					b := bezierSegment{s.pts[0], s.pts[1], s.pts[2]}
-					sink.call(sinkAddBeziers, uintptr(unsafe.Pointer(&b)), 1)
+					ffi.SinkAddBeziers(sink.ptr(), unsafe.Pointer(&b), 1)
 				}
 			case segClose:
 				if open {
-					sink.call(sinkEndFigure, d2dFigureClosed)
+					ffi.SinkEndFigure(sink.ptr(), d2dFigureClosed)
 					open = false
 					// What follows a close starts where the figure did.
 					if i+1 < len(c.path) && c.path[i+1].kind != segMove {
-						sink.callPoint(sinkBeginFigure, start.x, start.y, d2dFigureFilled)
+						ffi.SinkBeginFigure(sink.ptr(), ffi.Point2F{X: start.x, Y: start.y}, d2dFigureFilled)
 						open = true
 					}
 				}
 			}
 		}
 		if open {
-			sink.call(sinkEndFigure, d2dFigureOpen)
+			ffi.SinkEndFigure(sink.ptr(), d2dFigureOpen)
 		}
 	})
 }
@@ -613,7 +603,7 @@ func (c *canvasPlayer) brush(col driver.Color, g *driver.CanvasGradient, to matr
 		}
 		cf := colorOf(col)
 		var b *comObject
-		c.p.dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&cf)), 0, uintptr(unsafe.Pointer(&b)))
+		ffi.RTCreateSolidColorBrush(c.p.dc.ptr(), unsafe.Pointer(&cf), 0, unsafe.Pointer(&b))
 		return b
 	}
 	m := g.Matrix()
@@ -641,8 +631,7 @@ func (c *canvasPlayer) brush(col driver.Color, g *driver.CanvasGradient, to matr
 		extend = d2dExtendMirror
 	}
 	var collection, b *comObject
-	if failed(c.p.dc.call(rtCreateGradientStopCollection, uintptr(unsafe.Pointer(&stops[0])), uintptr(len(stops)),
-		d2dGamma22, extend, uintptr(unsafe.Pointer(&collection)))) {
+	if failed(ffi.RTCreateGradientStopCollection(c.p.dc.ptr(), unsafe.Pointer(&stops[0]), uintptr(len(stops)), d2dGamma22, extend, unsafe.Pointer(&collection))) {
 		return nil
 	}
 	defer collection.release()
@@ -651,13 +640,11 @@ func (c *canvasPlayer) brush(col driver.Color, g *driver.CanvasGradient, to matr
 			center, offset pointF
 			rx, ry         float32
 		}{center: pointF{g.X2, g.Y2}, offset: pointF{g.X1 - g.X2, g.Y1 - g.Y2}, rx: max(r2, 1e-3), ry: max(r2, 1e-3)}
-		c.p.dc.call(rtCreateRadialGradientBrush, uintptr(unsafe.Pointer(&radial)), uintptr(unsafe.Pointer(&props)),
-			collection.ptr(), uintptr(unsafe.Pointer(&b)))
+		ffi.RTCreateRadialGradientBrush(c.p.dc.ptr(), unsafe.Pointer(&radial), unsafe.Pointer(&props), collection.ptr(), unsafe.Pointer(&b))
 		return b
 	}
 	linear := struct{ start, end pointF }{pointF{g.X1, g.Y1}, pointF{g.X2, g.Y2}}
-	c.p.dc.call(rtCreateLinearGradientBrush, uintptr(unsafe.Pointer(&linear)), uintptr(unsafe.Pointer(&props)),
-		collection.ptr(), uintptr(unsafe.Pointer(&b)))
+	ffi.RTCreateLinearGradientBrush(c.p.dc.ptr(), unsafe.Pointer(&linear), unsafe.Pointer(&props), collection.ptr(), unsafe.Pointer(&b))
 	return b
 }
 
@@ -684,8 +671,7 @@ func (c *canvasPlayer) conicBrush(g *driver.CanvasGradient, to matrix, opacity f
 	}
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96}
 	var bmp, b *comObject
-	if failed(c.p.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), uintptr(unsafe.Pointer(&pix[0])), uintptr(pw*4),
-		uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+	if failed(ffi.DCCreateBitmap(c.p.dc.ptr(), ffi.SizeU{Width: uint32(pw), Height: uint32(ph)}, &pix[0], uintptr(pw*4), unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 		return nil
 	}
 	defer bmp.release()
@@ -694,8 +680,7 @@ func (c *canvasPlayer) conicBrush(g *driver.CanvasGradient, to matrix, opacity f
 		transform matrix3x2
 	}{opacity, scaling(1/float64(scale), 1/float64(scale)).d2d()}
 	bitmapProps := struct{ x, y, interpolation uint32 }{d2dExtendClamp, d2dExtendClamp, d2dInterpolationLinear}
-	c.p.dc.call(rtCreateBitmapBrush, bmp.ptr(), uintptr(unsafe.Pointer(&bitmapProps)), uintptr(unsafe.Pointer(&brushProps)),
-		uintptr(unsafe.Pointer(&b)))
+	ffi.RTCreateBitmapBrush(c.p.dc.ptr(), bmp.ptr(), unsafe.Pointer(&bitmapProps), unsafe.Pointer(&brushProps), unsafe.Pointer(&b))
 	return b
 }
 
@@ -712,7 +697,7 @@ func (c *canvasPlayer) fill(evenOdd bool) {
 	defer b.release()
 	c.paint(func(dc *comObject, base matrix) {
 		c.setTransform(dc, base)
-		dc.call(rtFillGeometry, g.ptr(), b.ptr(), 0)
+		ffi.RTFillGeometry(dc.ptr(), g.ptr(), b.ptr(), 0)
 	})
 }
 
@@ -734,7 +719,7 @@ func (c *canvasPlayer) stroke() {
 	style := c.strokeStyle()
 	c.paint(func(dc *comObject, base matrix) {
 		c.setTransform(dc, base)
-		dc.callF(rtDrawGeometry, 0b100, g.ptr(), b.ptr(), f32(width), style.ptr())
+		ffi.RTDrawGeometry(dc.ptr(), g.ptr(), b.ptr(), width, style.ptr())
 	})
 }
 
@@ -745,7 +730,7 @@ func (c *canvasPlayer) setTransform(dc *comObject, base matrix) {
 		return
 	}
 	t := base.d2d()
-	dc.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+	ffi.RTSetTransform(dc.ptr(), unsafe.Pointer(&t))
 }
 
 // strokeStyle returns the stroke style of the line's ends, joins, miter
@@ -785,16 +770,15 @@ func (c *canvasPlayer) strokeStyle() *comObject {
 	}
 	props := strokeStyleProperties{startCap: lineCap, endCap: lineCap, dashCap: lineCap, lineJoin: join,
 		miterLimit: max(c.st.miter, 1)}
-	var dashPtr uintptr
+	var dashPtr unsafe.Pointer
 	if len(dashes) > 0 && dashes[0]+dashes[len(dashes)-1] > 0 {
 		props.dashStyle, props.dashOffset = d2dDashCustom, c.st.dashOffset/w
-		dashPtr = uintptr(unsafe.Pointer(&dashes[0]))
+		dashPtr = unsafe.Pointer(&dashes[0])
 	} else {
 		dashes = nil
 	}
 	var s *comObject
-	if failed(c.p.g.factory.call(d2dFactoryCreateStrokeStyle, uintptr(unsafe.Pointer(&props)), dashPtr,
-		uintptr(len(dashes)), uintptr(unsafe.Pointer(&s)))) {
+	if failed(ffi.D2DFactoryCreateStrokeStyle(c.p.g.factory.ptr(), unsafe.Pointer(&props), dashPtr, uintptr(len(dashes)), unsafe.Pointer(&s))) {
 		s = nil
 	}
 	c.strokes[key.String()] = s
@@ -826,16 +810,16 @@ func (c *canvasPlayer) paint(draw func(dc *comObject, base matrix)) {
 func (c *canvasPlayer) record(draw func(dc *comObject, base matrix)) *comObject {
 	bake := c.p.g.bake
 	var list *comObject
-	if failed(bake.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) {
+	if failed(ffi.DCCreateCommandList(bake.ptr(), unsafe.Pointer(&list))) {
 		return nil
 	}
-	bake.call(dcSetTarget, list.ptr())
-	bake.callF(rtSetDpi, 0b11, f32(96*c.p.scale), f32(96*c.p.scale))
-	bake.call(rtBeginDraw)
+	ffi.DCSetTarget(bake.ptr(), list.ptr())
+	ffi.RTSetDpi(bake.ptr(), 96*c.p.scale, 96*c.p.scale)
+	ffi.RTBeginDraw(bake.ptr())
 	draw(bake, identity)
-	hr := bake.call(rtEndDraw, 0, 0)
-	bake.call(dcSetTarget, 0)
-	if failed(hr) || failed(list.call(commandListClose)) {
+	hr := ffi.RTEndDraw(bake.ptr(), 0, 0)
+	ffi.DCSetTarget(bake.ptr(), 0)
+	if failed(hr) || failed(ffi.CommandListClose(list.ptr())) {
 		list.release()
 		return nil
 	}
@@ -846,35 +830,35 @@ func (c *canvasPlayer) record(draw func(dc *comObject, base matrix)) *comObject 
 // in the canvas's points whatever its transform.
 func (c *canvasPlayer) drawShadow(list *comObject, sh driver.DrawOp) {
 	var e, out *comObject
-	if failed(c.p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidShadow)), uintptr(unsafe.Pointer(&e)))) {
+	if failed(ffi.DCCreateEffect(c.p.dc.ptr(), unsafe.Pointer(&clsidShadow), unsafe.Pointer(&e))) {
 		return
 	}
 	defer e.release()
 	sigma := max(sh.R, 0) / 2
-	e.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
+	ffi.EffectSetValue(e.ptr(), 0, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
 	col := colorOf(sh.Color)
-	e.call(effectSetValue, 1, d2dPropertyVector4, uintptr(unsafe.Pointer(&col)), 16)
-	e.call(effectSetInput, 0, list.ptr(), 1)
-	e.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+	ffi.EffectSetValue(e.ptr(), 1, d2dPropertyVector4, unsafe.Pointer(&col), 16)
+	ffi.EffectSetInput(e.ptr(), 0, list.ptr(), 1)
+	ffi.EffectGetOutput(e.ptr(), unsafe.Pointer(&out))
 	if out == nil {
 		return
 	}
 	defer out.release()
 	c.p.setTransform(c.world)
 	at := pointF{sh.X, sh.Y}
-	c.p.dc.call(dcDrawImage, out.ptr(), uintptr(unsafe.Pointer(&at)), 0, d2dInterpolationLinear, 0)
+	ffi.DCDrawImage(c.p.dc.ptr(), out.ptr(), unsafe.Pointer(&at), nil, d2dInterpolationLinear, 0)
 }
 
 // effect returns a new effect of clsid mixing source over destination
 // by mode, or nil.
 func (c *canvasPlayer) effect(clsid *guid, mode uint32, destination, source *comObject) (e, out *comObject) {
-	if failed(c.p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(clsid)), uintptr(unsafe.Pointer(&e)))) {
+	if failed(ffi.DCCreateEffect(c.p.dc.ptr(), unsafe.Pointer(clsid), unsafe.Pointer(&e))) {
 		return nil, nil
 	}
-	e.call(effectSetValue, 0, d2dPropertyEnum, uintptr(unsafe.Pointer(&mode)), 4)
-	e.call(effectSetInput, 0, destination.ptr(), 1)
-	e.call(effectSetInput, 1, source.ptr(), 1)
-	e.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+	ffi.EffectSetValue(e.ptr(), 0, d2dPropertyEnum, unsafe.Pointer(&mode), 4)
+	ffi.EffectSetInput(e.ptr(), 0, destination.ptr(), 1)
+	ffi.EffectSetInput(e.ptr(), 1, source.ptr(), 1)
+	ffi.EffectGetOutput(e.ptr(), unsafe.Pointer(&out))
 	if out == nil {
 		e.release()
 		return nil, nil
@@ -891,7 +875,7 @@ func (c *canvasPlayer) mix(list *comObject) {
 		dpiY: 96 * p.scale}
 	pw, ph := uint32(math.Ceil(float64(c.width*p.scale))), uint32(math.Ceil(float64(c.height*p.scale)))
 	var dst *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&dst)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&dst))) {
 		return
 	}
 	defer dst.release()
@@ -905,8 +889,8 @@ func (c *canvasPlayer) mix(list *comObject) {
 	// Direct2D refuses Flush while a PushLayer is open, and any prior draws
 	// recorded inside an open clip layer only land in c.off once popped.
 	p.flatten(func() {
-		p.dc.call(rtFlush, 0, 0)
-		dst.call(bitmapCopyFromBitmap, 0, c.off.ptr(), 0)
+		ffi.RTFlush(p.dc.ptr(), 0, 0)
+		ffi.BitmapCopyFromBitmap(dst.ptr(), 0, c.off.ptr(), nil)
 		var e, out *comObject
 		if b, ok := c.st.composite.Blend(); ok {
 			e, out = c.effect(&clsidBlend, blendModes[b-driver.BlendMultiply], dst, list)
@@ -921,7 +905,7 @@ func (c *canvasPlayer) mix(list *comObject) {
 		area := rectF{0, 0, c.width, c.height}
 		mask := c.clipMask(pw, ph)
 		if mask == nil {
-			p.dc.call(dcDrawImage, out.ptr(), 0, uintptr(unsafe.Pointer(&area)), d2dInterpolationLinear, compositeCopy)
+			ffi.DCDrawImage(p.dc.ptr(), out.ptr(), nil, unsafe.Pointer(&area), d2dInterpolationLinear, compositeCopy)
 			return
 		}
 		objects = append(objects, mask)
@@ -931,14 +915,14 @@ func (c *canvasPlayer) mix(list *comObject) {
 		targetProps := props
 		targetProps.options = d2dBitmapTarget
 		var mixed *comObject
-		if failed(p.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&targetProps)), uintptr(unsafe.Pointer(&mixed)))) {
+		if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&targetProps), unsafe.Pointer(&mixed))) {
 			return
 		}
 		objects = append(objects, mixed)
-		p.dc.call(dcSetTarget, mixed.ptr())
-		p.dc.call(dcDrawImage, out.ptr(), 0, uintptr(unsafe.Pointer(&area)), d2dInterpolationLinear, compositeCopy)
-		p.dc.call(rtFlush, 0, 0)
-		p.dc.call(dcSetTarget, c.off.ptr())
+		ffi.DCSetTarget(p.dc.ptr(), mixed.ptr())
+		ffi.DCDrawImage(p.dc.ptr(), out.ptr(), nil, unsafe.Pointer(&area), d2dInterpolationLinear, compositeCopy)
+		ffi.RTFlush(p.dc.ptr(), 0, 0)
+		ffi.DCSetTarget(p.dc.ptr(), c.off.ptr())
 		e1, in := c.effect(&clsidComposite, compositeIn, mask, mixed)
 		if in == nil {
 			if e1 != nil {
@@ -949,8 +933,8 @@ func (c *canvasPlayer) mix(list *comObject) {
 		objects = append(objects, e1, in)
 		// Cut the clip region out of c.off and add the masked mixed pixels back:
 		// c.off = dst*(1 - mask.a) + mixed*mask.a.
-		p.dc.call(dcDrawImage, mask.ptr(), 0, uintptr(unsafe.Pointer(&area)), d2dInterpolationLinear, compositeDstOut)
-		p.dc.call(dcDrawImage, in.ptr(), 0, uintptr(unsafe.Pointer(&area)), d2dInterpolationLinear, compositePlus)
+		ffi.DCDrawImage(p.dc.ptr(), mask.ptr(), nil, unsafe.Pointer(&area), d2dInterpolationLinear, compositeDstOut)
+		ffi.DCDrawImage(p.dc.ptr(), in.ptr(), nil, unsafe.Pointer(&area), d2dInterpolationLinear, compositePlus)
 	})
 	p.setTransform(c.world)
 }
@@ -970,35 +954,35 @@ func (c *canvasPlayer) clipMask(pw, ph uint32) *comObject {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * p.scale,
 		dpiY: 96 * p.scale, options: d2dBitmapTarget}
 	var mask *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&mask)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&mask))) {
 		return nil
 	}
 	bake := p.g.bake
-	bake.call(dcSetTarget, mask.ptr())
-	bake.callF(rtSetDpi, 0b11, f32(96*p.scale), f32(96*p.scale))
-	bake.call(rtBeginDraw)
+	ffi.DCSetTarget(bake.ptr(), mask.ptr())
+	ffi.RTSetDpi(bake.ptr(), 96*p.scale, 96*p.scale)
+	ffi.RTBeginDraw(bake.ptr())
 	t := identity.d2d()
-	bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+	ffi.RTSetTransform(bake.ptr(), unsafe.Pointer(&t))
 	clear := colorF{}
-	bake.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	ffi.RTClear(bake.ptr(), unsafe.Pointer(&clear))
 	for _, cl := range clips {
 		params := layerParameters1{contentBounds: infinite, maskAntialias: d2dAntialiasPerPrimitive,
 			maskTransform: identity.d2d(), opacity: 1, mask: cl.g.ptr()}
-		bake.call(dcPushLayer, uintptr(unsafe.Pointer(&params)), 0)
+		ffi.DCPushLayer(bake.ptr(), unsafe.Pointer(&params), 0)
 	}
 	white := colorF{1, 1, 1, 1}
 	var brush *comObject
-	bake.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&white)), 0, uintptr(unsafe.Pointer(&brush)))
+	ffi.RTCreateSolidColorBrush(bake.ptr(), unsafe.Pointer(&white), 0, unsafe.Pointer(&brush))
 	if brush != nil {
 		r := rectF{0, 0, c.width, c.height}
-		bake.call(rtFillRectangle, uintptr(unsafe.Pointer(&r)), brush.ptr())
+		ffi.RTFillRectangle(bake.ptr(), unsafe.Pointer(&r), brush.ptr())
 		brush.release()
 	}
 	for range clips {
-		bake.call(rtPopLayer)
+		ffi.RTPopLayer(bake.ptr())
 	}
-	bake.call(rtEndDraw, 0, 0)
-	bake.call(dcSetTarget, 0)
+	ffi.RTEndDraw(bake.ptr(), 0, 0)
+	ffi.DCSetTarget(bake.ptr(), 0)
 	return mask
 }
 
@@ -1021,9 +1005,9 @@ func (c *canvasPlayer) clear(op *driver.DrawOp) {
 		p.fillGeometry(g, background(c.v)|0xff)
 		return
 	}
-	p.dc.call(dcSetPrimitiveBlend, d2dBlendCopy)
-	p.dc.call(rtFillGeometry, g.ptr(), p.solid(0).ptr(), 0)
-	p.dc.call(dcSetPrimitiveBlend, 0)
+	ffi.DCSetPrimitiveBlend(p.dc.ptr(), d2dBlendCopy)
+	ffi.RTFillGeometry(p.dc.ptr(), g.ptr(), p.solid(0).ptr(), 0)
+	ffi.DCSetPrimitiveBlend(p.dc.ptr(), 0)
 }
 
 // text draws op's text with its baseline at its point, moved by its alignment, in the drawing's transform: filled by DirectWrite in the fill paint, or stroked, and filled with geometric precision, as the outlines of its glyphs.
@@ -1038,7 +1022,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	defer layout.release()
 	var line lineMetrics
 	var count uint32
-	layout.call(layoutGetLineMetrics, uintptr(unsafe.Pointer(&line)), 1, uintptr(unsafe.Pointer(&count)))
+	ffi.LayoutGetLineMetrics(layout.ptr(), unsafe.Pointer(&line), 1, &count)
 	x, y := op.X+op.X1, op.Y+op.Y1-line.baseline
 	at := translation(float64(x), float64(y)).then(c.st.ctm)
 	fill := op.Kind == driver.DrawFillText
@@ -1063,7 +1047,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 		defer b.release()
 		c.paint(func(dc *comObject, base matrix) {
 			c.setTransform(dc, at.then(base))
-			dc.callPoint(rtDrawTextLayout, 0, 0, layout.ptr(), b.ptr(), d2dDrawTextEnableColorFont)
+			ffi.RTDrawTextLayout(dc.ptr(), ffi.Point2F{X: 0, Y: 0}, layout.ptr(), b.ptr(), d2dDrawTextEnableColorFont)
 		})
 		return
 	}
@@ -1081,9 +1065,9 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 		c.setTransform(dc, at.then(base))
 		for _, r := range runs {
 			if fill {
-				dc.call(rtFillGeometry, r.ptr(), b.ptr(), 0)
+				ffi.RTFillGeometry(dc.ptr(), r.ptr(), b.ptr(), 0)
 			} else {
-				dc.callF(rtDrawGeometry, 0b100, r.ptr(), b.ptr(), f32(max(c.st.width, 0)), style.ptr())
+				ffi.RTDrawGeometry(dc.ptr(), r.ptr(), b.ptr(), max(c.st.width, 0), style.ptr())
 			}
 		}
 	})
@@ -1100,14 +1084,13 @@ func plainLayout(text string, font driver.Font) *comObject {
 	if len(units) == 0 {
 		return nil
 	}
-	format.call(formatSetWordWrapping, dwNoWrap)
+	ffi.FormatSetWordWrapping(format.ptr(), dwNoWrap)
 	var layout *comObject
-	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&units[0])), uintptr(len(units)),
-		format.ptr(), f32(unbounded), f32(unbounded), uintptr(unsafe.Pointer(&layout)))) {
+	if failed(ffi.DWCreateTextLayout(dwriteFactory().ptr(), &units[0], uintptr(len(units)), format.ptr(), unbounded, unbounded, unsafe.Pointer(&layout))) {
 		return nil
 	}
 	if t := typography(font); t != nil {
-		layout.callRange(layoutSetTypography, 0, 0, uint32(len(units)), t.ptr())
+		ffi.LayoutSetTypography(layout.ptr(), t.ptr(), ffi.TextRange{Start: 0, Length: uint32(len(units))})
 		t.release()
 	}
 	return layout
@@ -1147,8 +1130,7 @@ func (c *canvasPlayer) image(op *driver.DrawOp) {
 		alpha := c.st.alpha
 		c.paint(func(dc *comObject, base matrix) {
 			c.setTransform(dc, c.st.ctm.then(base))
-			dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(alpha), imageInterpolation(op.Sampling),
-				uintptr(unsafe.Pointer(&src)))
+			ffi.RTDrawBitmap(dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), alpha, imageInterpolation(op.Sampling), unsafe.Pointer(&src))
 		})
 		return
 	}
@@ -1188,8 +1170,7 @@ func canvasImageCrop(x, y, w, h, scale float32) rectF {
 func (c *canvasPlayer) paintBitmap(bmp *comObject, src, dst rectF, alpha float32, transform matrix, sampling driver.ImageSampling) {
 	c.paint(func(dc *comObject, base matrix) {
 		c.setTransform(dc, transform.then(base))
-		dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&dst)), f32(alpha), imageInterpolation(sampling),
-			uintptr(unsafe.Pointer(&src)))
+		ffi.RTDrawBitmap(dc.ptr(), bmp.ptr(), unsafe.Pointer(&dst), alpha, imageInterpolation(sampling), unsafe.Pointer(&src))
 	})
 }
 
@@ -1495,15 +1476,15 @@ var clsidFlood = parseGUID("61c23c20-ae69-4d8e-94cf-50078df638f2")
 // the composite effect's source-in.
 func (p *painter) drawTinted(world matrix, c driver.Color, record func()) {
 	var list *comObject
-	if failed(p.dc.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) {
+	if failed(ffi.DCCreateCommandList(p.dc.ptr(), unsafe.Pointer(&list))) {
 		record()
 		return
 	}
 	defer list.release()
 	p.flatten(func() {
 		var target *comObject
-		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
-		p.dc.call(dcSetTarget, list.ptr())
+		ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
+		ffi.DCSetTarget(p.dc.ptr(), list.ptr())
 		pushed, split, m := p.pushed, p.split, p.m
 		p.pushed, p.split = nil, nil
 		p.setTransform(identity)
@@ -1512,21 +1493,21 @@ func (p *painter) drawTinted(world matrix, c driver.Color, record func()) {
 			p.pop()
 		}
 		p.pushed, p.split = pushed, split
-		p.dc.call(dcSetTarget, target.ptr())
+		ffi.DCSetTarget(p.dc.ptr(), target.ptr())
 		target.release()
 		p.m = m
 	})
-	if failed(list.call(commandListClose)) {
+	if failed(ffi.CommandListClose(list.ptr())) {
 		return
 	}
 	var flood, floodOut *comObject
-	if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidFlood)), uintptr(unsafe.Pointer(&flood)))) {
+	if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(&clsidFlood), unsafe.Pointer(&flood))) {
 		return
 	}
 	defer flood.release()
 	col := colorOf(c)
-	flood.call(effectSetValue, 0, d2dPropertyVector4, uintptr(unsafe.Pointer(&col)), 16)
-	flood.call(effectGetOutput, uintptr(unsafe.Pointer(&floodOut)))
+	ffi.EffectSetValue(flood.ptr(), 0, d2dPropertyVector4, unsafe.Pointer(&col), 16)
+	ffi.EffectGetOutput(flood.ptr(), unsafe.Pointer(&floodOut))
 	if floodOut == nil {
 		return
 	}
@@ -1540,6 +1521,6 @@ func (p *painter) drawTinted(world matrix, c driver.Color, record func()) {
 	defer out.release()
 	p.setTransform(world)
 	var bounds rectF
-	p.dc.call(dcGetImageLocalBounds, list.ptr(), uintptr(unsafe.Pointer(&bounds)))
-	p.dc.call(dcDrawImage, out.ptr(), 0, uintptr(unsafe.Pointer(&bounds)), d2dInterpolationLinear, 0)
+	ffi.DCGetImageLocalBounds(p.dc.ptr(), list.ptr(), unsafe.Pointer(&bounds))
+	ffi.DCDrawImage(p.dc.ptr(), out.ptr(), nil, unsafe.Pointer(&bounds), d2dInterpolationLinear, 0)
 }

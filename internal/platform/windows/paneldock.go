@@ -2,7 +2,10 @@
 
 package windows
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
+)
 
 func (w *window) placeDockedPanel() bool {
 	w.cancelPanelFrame()
@@ -48,7 +51,7 @@ func (w *window) dockedPanelFrame(width, height driver.Points) (rect, bool) {
 
 func (w *window) dockPlacementFailed() {
 	w.visible = false
-	showWindow.Call(w.hwnd, swHide)
+	ffi.ShowWindow(w.hwnd, swHide)
 	if w.engine != nil {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventWindowPlacementFailed, Text: "the docked panel's display or size is unavailable"})
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestActivateStartupFixture is opt-in: only the repository's isolated startup
@@ -33,7 +34,7 @@ func TestActivateStartupFixture(t *testing.T) {
 	class := parseGUID("45ba127d-10a8-46ea-8ab7-56ea9078943c")
 	iid := parseGUID("2e941141-7f97-4756-ba1d-9decde894a3d")
 	var manager *comObject
-	hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&class)), 0, clsctxInprocServer|4, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&manager)))
+	hr := ffi.CoCreateInstance(unsafe.Pointer(&class), 0, clsctxInprocServer|4, unsafe.Pointer(&iid), unsafe.Pointer(&manager))
 	if failed(hr) || manager == nil {
 		t.Fatal(hresultError("ApplicationActivationManager", hr))
 	}
@@ -63,12 +64,12 @@ func TestStartupTaskRejectsUnpackaged(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	hr, _, _ := oleInitialize.Call(0)
+	hr := ffi.OleInitialize(0)
 	if failed(hr) && uint32(hr) != 0x80010106 {
 		t.Fatal(hresultError("OleInitialize", hr))
 	}
 	if !failed(hr) {
-		defer ole32.NewProc("OleUninitialize").Call()
+		defer ffi.OleUninitialize()
 	}
 	factory := activationFactory(startupTaskClass, &iidStartupStatics)
 	if factory == nil {
@@ -86,16 +87,15 @@ func TestStartupTaskRejectsUnpackaged(t *testing.T) {
 	c := &packagedStartup{root: w, requests: []startupRequest{{owner: w, id: 1}, {owner: w, id: 2}}}
 	defer c.close()
 	c.next()
-	peek := user32.NewProc("PeekMessageW")
 	for deadline := time.Now().Add(5 * time.Second); len(events) < 2; time.Sleep(time.Millisecond) {
 		var m msg
 		for {
-			found, _, _ := peek.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 1)
+			found := ffi.PeekMessageW(unsafe.Pointer(&m), 0, 0, 0, 1)
 			if found == 0 {
 				break
 			}
-			translateMessage.Call(uintptr(unsafe.Pointer(&m)))
-			dispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+			ffi.TranslateMessage(unsafe.Pointer(&m))
+			ffi.DispatchMessageW(unsafe.Pointer(&m))
 		}
 		w.runTasks()
 		if time.Now().After(deadline) {

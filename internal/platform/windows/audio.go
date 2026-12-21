@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -21,9 +22,9 @@ var (
 func audioAvailable() bool {
 	audioAvailableOnce.Do(func() {
 		audioAvailableVal = func() bool {
-			return mfStartup.Find() == nil && mfCreateSourceReader.Find() == nil && mfCreateMediaType.Find() == nil &&
-				mfCreateByteStream.Find() == nil && shCreateMemStream.Find() == nil &&
-				(xaCreateWithVersion.Find() == nil || xaCreate.Find() == nil)
+			return ffi.ProcMFStartup.Find() == nil && ffi.ProcMFCreateSourceReaderFromByteStream.Find() == nil && ffi.ProcMFCreateMediaType.Find() == nil &&
+				ffi.ProcMFCreateMFByteStreamOnStream.Find() == nil && ffi.ProcSHCreateMemStream.Find() == nil &&
+				(ffi.ProcXAudio2CreateWithVersionInfo.Find() == nil || ffi.ProcXAudio2Create.Find() == nil)
 		}()
 	})
 	return audioAvailableVal
@@ -104,7 +105,7 @@ func (w *window) closeAudio() {
 	a.closeRouteWatch()
 	a.closeOutput()
 	for _, sound := range a.sounds {
-		coTaskMemFree.Call(uintptr(sound.data))
+		ffi.CoTaskMemFree(cptr(uintptr(sound.data)))
 	}
 }
 
@@ -116,23 +117,17 @@ func (a *windowAudio) watchRoute() {
 		return
 	}
 	var enum *comObject
-	hr, _, _ := coCreateInstance.Call(
-		uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
-		0,
-		clsctxAll,
-		uintptr(unsafe.Pointer(&iidMMDeviceEnumerator)),
-		uintptr(unsafe.Pointer(&enum)),
-	)
+	hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidMMDeviceEnumerator), 0, clsctxAll, unsafe.Pointer(&iidMMDeviceEnumerator), unsafe.Pointer(&enum))
 	if failed(hr) || enum == nil {
 		return
 	}
 	var currentID string
 	var dev *comObject
-	if hr := enum.call(mmEnumGetDefaultAudioEndpoint, mmFlowRender, mmRoleConsole, uintptr(unsafe.Pointer(&dev))); !failed(hr) && dev != nil {
+	if hr := ffi.MMEnumGetDefaultAudioEndpoint(enum.ptr(), mmFlowRender, mmRoleConsole, unsafe.Pointer(&dev)); !failed(hr) && dev != nil {
 		var idPtr *uint16
-		if hr := dev.call(mmDeviceGetID, uintptr(unsafe.Pointer(&idPtr))); !failed(hr) && idPtr != nil {
+		if hr := ffi.MMDeviceGetID(dev.ptr(), &idPtr); !failed(hr) && idPtr != nil {
 			currentID = wideString(idPtr)
-			coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+			ffi.CoTaskMemFree(unsafe.Pointer(idPtr))
 		}
 		dev.release()
 	}
@@ -149,7 +144,7 @@ func (a *windowAudio) watchRoute() {
 			}
 		})
 	})
-	if hr := enum.call(mmEnumRegisterEndpointNotificationCallback, notifier.ptr()); failed(hr) {
+	if hr := ffi.MMEnumRegisterEndpointNotificationCallback(enum.ptr(), notifier.ptr()); failed(hr) {
 		notifier.closeAndRelease()
 		enum.release()
 		return
@@ -160,7 +155,7 @@ func (a *windowAudio) watchRoute() {
 
 func (a *windowAudio) closeRouteWatch() {
 	if a.routeEnum != nil && a.routeNotify != nil {
-		a.routeEnum.call(mmEnumUnregisterEndpointNotificationCallback, a.routeNotify.ptr())
+		ffi.MMEnumUnregisterEndpointNotificationCallback(a.routeEnum.ptr(), a.routeNotify.ptr())
 	}
 	if a.routeNotify != nil {
 		a.routeNotify.closeAndRelease()

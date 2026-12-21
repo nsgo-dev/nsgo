@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const maxOffscreenPixels = 1 << 24
@@ -46,19 +47,19 @@ func (e *offscreenEntry) tinted(p *painter, op *driver.DrawOp) *comObject {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96 * e.scale, dpiY: 96 * e.scale,
 		options: d2dBitmapCPURead | d2dBitmapCannotDraw}
 	var readable *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, w, h, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: w, Height: h}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 		return nil
 	}
 	defer readable.release()
-	p.dc.call(rtFlush, 0, 0)
-	if failed(readable.call(bitmapCopyFromBitmap, 0, e.bitmap.ptr(), 0)) {
+	ffi.RTFlush(p.dc.ptr(), 0, 0)
+	if failed(ffi.BitmapCopyFromBitmap(readable.ptr(), 0, e.bitmap.ptr(), nil)) {
 		return nil
 	}
 	var mapped struct {
 		pitch uint32
 		bits  *byte
 	}
-	if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+	if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 		return nil
 	}
 	row := int(w) * 4
@@ -68,11 +69,10 @@ func (e *offscreenEntry) tinted(p *painter, op *driver.DrawOp) *comObject {
 		at := y * int(mapped.pitch)
 		driver.TintImagePixels(pix[y*row:(y+1)*row], rows[at:at+row], op.Color, true, true)
 	}
-	readable.call(bitmapUnmap)
+	ffi.BitmapUnmap(readable.ptr())
 	props.options = 0
 	var bmp *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, w, h, uintptr(unsafe.Pointer(&pix[0])), uintptr(row), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&bmp)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: w, Height: h}, &pix[0], uintptr(row), unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 		return nil
 	}
 	e.canvasTint, e.canvasTintColor = bmp, op.Color
@@ -124,7 +124,7 @@ func (p *painter) offscreenBitmap(v *view, off *driver.OffscreenCanvas) *offscre
 		options:   d2dBitmapTarget,
 	}
 	var bmp *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: uint32(pw), Height: uint32(ph)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 		return nil
 	}
 	if w.offscreenRendering == nil {
@@ -135,18 +135,18 @@ func (p *painter) offscreenBitmap(v *view, off *driver.OffscreenCanvas) *offscre
 
 	waited := false
 	var dc *comObject
-	if failed(p.g.device.call(d2dDeviceCreateDeviceContext, 0, uintptr(unsafe.Pointer(&dc)))) {
+	if failed(ffi.D2DDeviceCreateDeviceContext(p.g.device.ptr(), 0, unsafe.Pointer(&dc))) {
 		bmp.release()
 		return nil
 	}
 	defer dc.release()
-	dc.call(dcSetTarget, bmp.ptr())
-	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	dc.call(rtBeginDraw)
+	ffi.DCSetTarget(dc.ptr(), bmp.ptr())
+	ffi.RTSetDpi(dc.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(dc.ptr())
 	op := &painter{w: p.w, g: p.g, dc: dc, scale: scale, m: identity, alpha: 1, brush: p.brush}
 	op.setTransform(identity)
 	clearCol := colorF{}
-	dc.call(rtClear, uintptr(unsafe.Pointer(&clearCol)))
+	ffi.RTClear(dc.ptr(), unsafe.Pointer(&clearCol))
 	c := op.newCanvasPlayer(v, off.Drawing, identity, float32(off.Size.Width), float32(off.Size.Height))
 	c.off = bmp
 	if off.Drawing != nil {
@@ -156,8 +156,8 @@ func (p *painter) offscreenBitmap(v *view, off *driver.OffscreenCanvas) *offscre
 	for len(op.pushed) > 0 {
 		op.pop()
 	}
-	hr := dc.call(rtEndDraw, 0, 0)
-	dc.call(dcSetTarget, 0)
+	hr := ffi.RTEndDraw(dc.ptr(), 0, 0)
+	ffi.DCSetTarget(dc.ptr(), 0)
 	if failed(hr) {
 		bmp.release()
 		return nil
@@ -210,6 +210,5 @@ func (p *painter) drawOffscreenImage(v *view, s *imageSlot, r rectF) {
 		return
 	}
 	src := rectF{0, 0, float32(e.points.Width), float32(e.points.Height)}
-	p.dc.callF(rtDrawBitmap, 0b100, e.bitmap.ptr(), uintptr(unsafe.Pointer(&d)), f32(1), imageInterpolation(v.imageConfig().Sampling),
-		uintptr(unsafe.Pointer(&src)))
+	ffi.RTDrawBitmap(p.dc.ptr(), e.bitmap.ptr(), unsafe.Pointer(&d), 1, imageInterpolation(v.imageConfig().Sampling), unsafe.Pointer(&src))
 }

@@ -31,6 +31,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -47,14 +48,14 @@ var (
 	// Indirections for unit tests verifying multi-window device-loss recovery
 	// and timer backoff without touching live Win32 HWNDs or COM devices.
 	setTimerFn = func(hwnd, id, elapse uintptr) uintptr {
-		r, _, _ := setTimer.Call(hwnd, id, elapse, 0)
+		r := ffi.SetTimer(hwnd, id, elapse, 0)
 		return r
 	}
 	killTimerFn = func(hwnd, id uintptr) {
-		killTimer.Call(hwnd, id)
+		ffi.KillTimer(hwnd, id)
 	}
 	invalidateRectFn = func(hwnd uintptr) {
-		invalidateRect.Call(hwnd, 0, 0)
+		ffi.InvalidateRect(hwnd, 0, 0)
 	}
 	deviceLostNowFn = time.Now
 	deviceLostFn    = deviceLost
@@ -226,7 +227,7 @@ func newPainter(w *window, g *gfx) *painter {
 	}
 	if g.brush == nil {
 		black := colorF{a: 1}
-		g.dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&black)), 0, uintptr(unsafe.Pointer(&g.brush)))
+		ffi.RTCreateSolidColorBrush(g.dc.ptr(), unsafe.Pointer(&black), 0, unsafe.Pointer(&g.brush))
 		g.brushSet = false
 	}
 	p.brush = g.brush
@@ -246,7 +247,7 @@ func (p *painter) solid(c driver.Color) *comObject {
 		return p.brush
 	}
 	col := colorOf(c)
-	p.brush.call(brushSetColor, uintptr(unsafe.Pointer(&col)))
+	ffi.BrushSetColor(p.brush.ptr(), unsafe.Pointer(&col))
 	if p.brush == p.g.brush {
 		p.g.brushColor = c
 		p.g.brushSet = true
@@ -267,7 +268,7 @@ func (p *painter) send(m matrix) {
 	}
 	p.sent, p.set = m, true
 	t := m.d2d()
-	p.dc.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+	ffi.RTSetTransform(p.dc.ptr(), unsafe.Pointer(&t))
 }
 
 // pushLayer draws what follows at opacity, inside mask (in the current
@@ -300,7 +301,7 @@ func (p *painter) pushLayerRaw(opacity float32, mask, brush *comObject, bounds r
 	if brush != nil {
 		params.opacityBrush = brush.ptr()
 	}
-	p.dc.call(dcPushLayer, uintptr(unsafe.Pointer(&params)), 0)
+	ffi.DCPushLayer(p.dc.ptr(), unsafe.Pointer(&params), 0)
 }
 
 // pushClipRect clips what follows to r, in the current coordinates:
@@ -309,7 +310,7 @@ func (p *painter) pushLayerRaw(opacity float32, mask, brush *comObject, bounds r
 func (p *painter) pushClipRect(r rectF) {
 	if p.m.b == 0 && p.m.c == 0 {
 		// Aliased, as a pixel-aligned layer's bounds clip.
-		p.dc.call(rtPushAxisAlignedClip, uintptr(unsafe.Pointer(&r)), d2dAntialiasAliased)
+		ffi.RTPushAxisAlignedClip(p.dc.ptr(), unsafe.Pointer(&r), d2dAntialiasAliased)
 		p.pushed = append(p.pushed, pushed{clip: true, m: p.m, rect: r})
 		return
 	}
@@ -339,10 +340,10 @@ func (p *painter) pop() {
 	top := p.pushed[n-1]
 	p.pushed = p.pushed[:n-1]
 	if top.clip {
-		p.dc.call(rtPopAxisAlignedClip)
+		ffi.RTPopAxisAlignedClip(p.dc.ptr())
 		return
 	}
-	p.dc.call(rtPopLayer)
+	ffi.RTPopLayer(p.dc.ptr())
 	top.mask.release()
 	top.brush.release()
 }
@@ -353,9 +354,9 @@ func (p *painter) pop() {
 func (p *painter) flatten(between func()) {
 	for _, v := range slices.Backward(p.pushed) {
 		if v.clip {
-			p.dc.call(rtPopAxisAlignedClip)
+			ffi.RTPopAxisAlignedClip(p.dc.ptr())
 		} else {
-			p.dc.call(rtPopLayer)
+			ffi.RTPopLayer(p.dc.ptr())
 		}
 	}
 	between()
@@ -364,7 +365,7 @@ func (p *painter) flatten(between func()) {
 		p.setTransform(q.m)
 		if q.clip {
 			r := q.rect
-			p.dc.call(rtPushAxisAlignedClip, uintptr(unsafe.Pointer(&r)), d2dAntialiasAliased)
+			ffi.RTPushAxisAlignedClip(p.dc.ptr(), unsafe.Pointer(&r), d2dAntialiasAliased)
 		} else {
 			p.pushLayerRaw(q.opacity, q.mask, q.brush, q.rect)
 		}
@@ -383,7 +384,7 @@ func (p *painter) clipBounds() rectF {
 		case q.mask != nil:
 			var b rectF
 			t := q.m.d2d()
-			if !failed(q.mask.call(geometryGetBounds, uintptr(unsafe.Pointer(&t)), uintptr(unsafe.Pointer(&b)))) {
+			if !failed(ffi.GeometryGetBounds(q.mask.ptr(), unsafe.Pointer(&t), unsafe.Pointer(&b))) {
 				r = r.intersect(b)
 			}
 		}
@@ -458,14 +459,14 @@ func (p *painter) realize() {
 	s.layers = append(s.layers, len(p.composed))
 	p.targetWidth, p.targetHeight, p.targetAlpha = s.width, s.height, true
 	p.flatten(func() {
-		if hr := p.dc.call(rtEndDraw, 0, 0); failed(hr) && s.ended == 0 {
+		if hr := ffi.RTEndDraw(p.dc.ptr(), 0, 0); failed(hr) && s.ended == 0 {
 			s.ended = hr
 		}
-		p.dc.call(dcSetTarget, target.ptr())
-		p.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(p.dc.ptr(), target.ptr())
+		ffi.RTBeginDraw(p.dc.ptr())
 		p.send(identity)
 		clear := colorF{}
-		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(p.dc.ptr(), unsafe.Pointer(&clear))
 	})
 }
 
@@ -476,8 +477,7 @@ func (p *painter) roundedGeometry(r rectF, radius float32) *comObject {
 	radius = max(min(radius, (r.right-r.left)/2, (r.bottom-r.top)/2), 0)
 	rr := roundedRect{rect: r, radiusX: radius, radiusY: radius}
 	var g *comObject
-	if failed(p.g.factory.call(d2dFactoryCreateRoundedRectangleGeometry, uintptr(unsafe.Pointer(&rr)),
-		uintptr(unsafe.Pointer(&g)))) {
+	if failed(ffi.D2DFactoryCreateRoundedRectangleGeometry(p.g.factory.ptr(), unsafe.Pointer(&rr), unsafe.Pointer(&g))) {
 		return nil
 	}
 	return g
@@ -485,7 +485,7 @@ func (p *painter) roundedGeometry(r rectF, radius float32) *comObject {
 
 func (p *painter) fillRect(r rectF, c driver.Color) {
 	if visible(c) && !r.empty() {
-		p.dc.call(rtFillRectangle, uintptr(unsafe.Pointer(&r)), p.solid(c).ptr())
+		ffi.RTFillRectangle(p.dc.ptr(), unsafe.Pointer(&r), p.solid(c).ptr())
 	}
 }
 
@@ -500,20 +500,20 @@ func (p *painter) fillRounded(r rectF, radius float32, c driver.Color) {
 		return
 	}
 	rr := roundedRect{rect: r, radiusX: radius, radiusY: radius}
-	p.dc.call(rtFillRoundedRectangle, uintptr(unsafe.Pointer(&rr)), p.solid(c).ptr())
+	ffi.RTFillRoundedRectangle(p.dc.ptr(), unsafe.Pointer(&rr), p.solid(c).ptr())
 }
 
 func (p *painter) fillGeometry(g *comObject, c driver.Color) {
 	if g != nil && visible(c) {
-		p.dc.call(rtFillGeometry, g.ptr(), p.solid(c).ptr(), 0)
+		ffi.RTFillGeometry(p.dc.ptr(), g.ptr(), p.solid(c).ptr(), 0)
 	}
 }
 
 // paint answers WM_PAINT.
 func (w *window) paint() {
 	var ps paintStruct
-	beginPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps)))
-	defer endPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps)))
+	ffi.BeginPaint(w.hwnd, unsafe.Pointer(&ps))
+	defer ffi.EndPaint(w.hwnd, unsafe.Pointer(&ps))
 	w.frame()
 }
 
@@ -528,7 +528,7 @@ func (w *window) frame() {
 		return
 	}
 	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	ffi.GetClientRect(w.hwnd, unsafe.Pointer(&client))
 	if client.empty() {
 		return
 	}
@@ -580,9 +580,9 @@ func (w *window) frame() {
 	// Presenting waits for the display, which is not the frame's work.
 	measured := w.measuring(true)
 	dc := g.dc
-	dc.call(dcSetTarget, target.ptr())
-	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
-	dc.call(rtBeginDraw)
+	ffi.DCSetTarget(dc.ptr(), target.ptr())
+	ffi.RTSetDpi(dc.ptr(), 96*scale, 96*scale)
+	ffi.RTBeginDraw(dc.ptr())
 	p := newPainter(w, g)
 	p.targetWidth, p.targetHeight, p.targetAlpha = w.swap.width, w.swap.height, w.swap.composed
 	// A window with web views, GPU views or a material draws whole frames
@@ -618,14 +618,14 @@ func (w *window) frame() {
 	}
 	if all {
 		p.setTransform(identity)
-		dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(dc.ptr(), unsafe.Pointer(&clear))
 		drawScene()
 	} else {
 		p.drawAreas(drawn, clear, drawScene)
 	}
 	p.release()
-	hr := dc.call(rtEndDraw, 0, 0)
-	dc.call(dcSetTarget, 0)
+	hr := ffi.RTEndDraw(dc.ptr(), 0, 0)
+	ffi.DCSetTarget(dc.ptr(), 0)
 	var layers []int
 	if p.split != nil {
 		layers = p.split.layers
@@ -1384,32 +1384,32 @@ func (p *painter) drawShadow(v *view, s *driver.ViewStyle, width, height, radius
 		}
 	}
 	at := pointF{float32(s.ShadowOffset.X), float32(s.ShadowOffset.Y)}
-	p.dc.call(dcDrawImage, v.shadow.image.ptr(), uintptr(unsafe.Pointer(&at)), 0, d2dInterpolationLinear, 0)
+	ffi.DCDrawImage(p.dc.ptr(), v.shadow.image.ptr(), unsafe.Pointer(&at), nil, d2dInterpolationLinear, 0)
 }
 
 // makeShadow records key's shape on the second context and blurs it.
 func (p *painter) makeShadow(key shadowKey) *shadow {
 	sh := &shadow{key: key, generation: gfxGeneration}
 	bake := p.g.bake
-	if failed(bake.call(dcCreateCommandList, uintptr(unsafe.Pointer(&sh.list)))) {
+	if failed(ffi.DCCreateCommandList(bake.ptr(), unsafe.Pointer(&sh.list))) {
 		return nil
 	}
-	bake.call(dcSetTarget, sh.list.ptr())
-	bake.callF(rtSetDpi, 0b11, f32(96*key.scale), f32(96*key.scale))
-	bake.call(rtBeginDraw)
+	ffi.DCSetTarget(bake.ptr(), sh.list.ptr())
+	ffi.RTSetDpi(bake.ptr(), 96*key.scale, 96*key.scale)
+	ffi.RTBeginDraw(bake.ptr())
 	t := identity.d2d()
-	bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+	ffi.RTSetTransform(bake.ptr(), unsafe.Pointer(&t))
 	col := colorOf(key.color)
 	var brush *comObject
-	bake.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&brush)))
+	ffi.RTCreateSolidColorBrush(bake.ptr(), unsafe.Pointer(&col), 0, unsafe.Pointer(&brush))
 	if brush != nil {
 		rr := roundedRect{rect: rectF{0, 0, key.width, key.height}, radiusX: key.radius, radiusY: key.radius}
-		bake.call(rtFillRoundedRectangle, uintptr(unsafe.Pointer(&rr)), brush.ptr())
+		ffi.RTFillRoundedRectangle(bake.ptr(), unsafe.Pointer(&rr), brush.ptr())
 		brush.release()
 	}
-	hr := bake.call(rtEndDraw, 0, 0)
-	bake.call(dcSetTarget, 0)
-	if failed(hr) || failed(sh.list.call(commandListClose)) {
+	hr := ffi.RTEndDraw(bake.ptr(), 0, 0)
+	ffi.DCSetTarget(bake.ptr(), 0)
+	if failed(hr) || failed(ffi.CommandListClose(sh.list.ptr())) {
 		sh.release()
 		return nil
 	}
@@ -1418,15 +1418,15 @@ func (p *painter) makeShadow(key shadowKey) *shadow {
 		sh.image = sh.list
 		return sh
 	}
-	if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidGaussianBlur)), uintptr(unsafe.Pointer(&sh.blur)))) {
+	if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(&clsidGaussianBlur), unsafe.Pointer(&sh.blur))) {
 		sh.release()
 		return nil
 	}
 	const standardDeviation = 0
 	sigma := key.sigma
-	sh.blur.call(effectSetValue, standardDeviation, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
-	sh.blur.call(effectSetInput, 0, sh.list.ptr(), 1)
-	sh.blur.call(effectGetOutput, uintptr(unsafe.Pointer(&sh.image)))
+	ffi.EffectSetValue(sh.blur.ptr(), standardDeviation, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
+	ffi.EffectSetInput(sh.blur.ptr(), 0, sh.list.ptr(), 1)
+	ffi.EffectGetOutput(sh.blur.ptr(), unsafe.Pointer(&sh.image))
 	if sh.image == nil {
 		sh.release()
 		return nil
@@ -1472,10 +1472,10 @@ func (p *painter) drawBorder(s *driver.ViewStyle, width, height, radius float32)
 		half := bw / 2
 		line := rectF{half, half, max(width-half, half), max(height-half, half)}
 		if radius <= 0 {
-			p.dc.callF(rtDrawRectangle, 0b100, uintptr(unsafe.Pointer(&line)), p.solid(colors[0]).ptr(), f32(bw), 0)
+			ffi.RTDrawRectangle(p.dc.ptr(), unsafe.Pointer(&line), p.solid(colors[0]).ptr(), bw, 0)
 		} else {
 			rr := roundedRect{rect: line, radiusX: radius - half, radiusY: radius - half}
-			p.dc.callF(rtDrawRoundedRectangle, 0b100, uintptr(unsafe.Pointer(&rr)), p.solid(colors[0]).ptr(), f32(bw), 0)
+			ffi.RTDrawRoundedRectangle(p.dc.ptr(), unsafe.Pointer(&rr), p.solid(colors[0]).ptr(), bw, 0)
 		}
 		return
 	}
@@ -1609,16 +1609,16 @@ func sideQuads(width, height float32, widths [4]float32) [4][4]pointF {
 // pathGeometry opens a path geometry; fill returns it, closed, or nil.
 func (p *painter) pathGeometry(mode uintptr, fill func(sink *comObject)) *comObject {
 	var path, sink *comObject
-	if failed(p.g.factory.call(d2dFactoryCreatePathGeometry, uintptr(unsafe.Pointer(&path)))) {
+	if failed(ffi.D2DFactoryCreatePathGeometry(p.g.factory.ptr(), unsafe.Pointer(&path))) {
 		return nil
 	}
-	if failed(path.call(pathOpen, uintptr(unsafe.Pointer(&sink)))) {
+	if failed(ffi.PathOpen(path.ptr(), unsafe.Pointer(&sink))) {
 		path.release()
 		return nil
 	}
-	sink.call(sinkSetFillMode, mode)
+	ffi.SinkSetFillMode(sink.ptr(), mode)
 	fill(sink)
-	hr := sink.call(sinkClose)
+	hr := ffi.SinkClose(sink.ptr())
 	sink.release()
 	if failed(hr) {
 		path.release()
@@ -1640,9 +1640,9 @@ func (p *painter) path(figures []roundedFigure) *comObject {
 // polygon returns a closed polygon.
 func (p *painter) polygon(pts []pointF) *comObject {
 	return p.pathGeometry(d2dFillAlternate, func(sink *comObject) {
-		sink.callPoint(sinkBeginFigure, pts[0].x, pts[0].y, d2dFigureFilled)
-		sink.call(sinkAddLines, uintptr(unsafe.Pointer(&pts[1])), uintptr(len(pts)-1))
-		sink.call(sinkEndFigure, d2dFigureClosed)
+		ffi.SinkBeginFigure(sink.ptr(), ffi.Point2F{X: pts[0].x, Y: pts[0].y}, d2dFigureFilled)
+		ffi.SinkAddLines(sink.ptr(), unsafe.Pointer(&pts[1]), uintptr(len(pts)-1))
+		ffi.SinkEndFigure(sink.ptr(), d2dFigureClosed)
 	})
 }
 
@@ -1658,15 +1658,15 @@ func addRounded(sink *comObject, r rectF, c corners) {
 	}
 	line := func(px, py float32) {
 		pt := pointF{px, py}
-		sink.call(sinkAddLines, uintptr(unsafe.Pointer(&pt)), 1)
+		ffi.SinkAddLines(sink.ptr(), unsafe.Pointer(&pt), 1)
 	}
 	arc := func(px, py float32, k [2]float32) {
 		if round(k) {
 			a := arcSegment{point: pointF{px, py}, width: k[0], height: k[1], sweep: d2dSweepClockwise}
-			sink.call(sinkAddArc, uintptr(unsafe.Pointer(&a)))
+			ffi.SinkAddArc(sink.ptr(), unsafe.Pointer(&a))
 		}
 	}
-	sink.callPoint(sinkBeginFigure, x+c[0][0], y, d2dFigureFilled)
+	ffi.SinkBeginFigure(sink.ptr(), ffi.Point2F{X: x + c[0][0], Y: y}, d2dFigureFilled)
 	line(x+w-c[1][0], y)
 	arc(x+w, y+c[1][1], c[1])
 	line(x+w, y+h-c[2][1])
@@ -1675,5 +1675,5 @@ func addRounded(sink *comObject, r rectF, c corners) {
 	arc(x, y+h-c[3][1], c[3])
 	line(x, y+c[0][1])
 	arc(x+c[0][0], y, c[0])
-	sink.call(sinkEndFigure, d2dFigureClosed)
+	ffi.SinkEndFigure(sink.ptr(), d2dFigureClosed)
 }

@@ -20,32 +20,24 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
-	oleInitialize    = ole32.NewProc("OleInitialize")
-	oleUninitialize  = ole32.NewProc("OleUninitialize")
-	registerDragDrop = ole32.NewProc("RegisterDragDrop")
-	revokeDragDrop   = ole32.NewProc("RevokeDragDrop")
-	releaseStgMedium = ole32.NewProc("ReleaseStgMedium")
-	shell32          = syscall.NewLazyDLL("shell32.dll")
-	dragQueryFileW   = shell32.NewProc("DragQueryFileW")
-
 	iidDropTarget = parseGUID("00000122-0000-0000-c000-000000000046")
 
-	callOleInitialize    = func() uintptr { hr, _, _ := oleInitialize.Call(0); return hr }
-	callOleUninitialize  = func() { oleUninitialize.Call() }
+	callOleInitialize    = func() uintptr { hr := ffi.OleInitialize(0); return hr }
+	callOleUninitialize  = func() { ffi.OleUninitialize() }
 	callRegisterDragDrop = func(hwnd, target uintptr) uintptr {
-		hr, _, _ := registerDragDrop.Call(hwnd, target)
+		hr := ffi.RegisterDragDrop(hwnd, target)
 		return hr
 	}
 	callRevokeDragDrop = func(hwnd uintptr) uintptr {
-		hr, _, _ := revokeDragDrop.Call(hwnd)
+		hr := ffi.RevokeDragDrop(hwnd)
 		return hr
 	}
 )
@@ -120,6 +112,25 @@ func newDropTarget(w *window) *dropTarget {
 
 func (t *dropTarget) release() { dropRelease(t) }
 
+// dropVtbl is IDropTarget's.
+var dropVtbl = [7]uintptr{
+	ffi.DropQueryInterface(func(t, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
+		return dropQueryInterface((*dropTarget)(t), (*guid)(iid), out)
+	}),
+	ffi.DropAddRef(func(t unsafe.Pointer) uintptr { return dropAddRef((*dropTarget)(t)) }),
+	ffi.DropRelease(func(t unsafe.Pointer) uintptr { return dropRelease((*dropTarget)(t)) }),
+	ffi.DropDragEnter(func(t, data unsafe.Pointer, _ uint32, pt ffi.Point, effect *uint32) uintptr {
+		return (*dropTarget)(t).enter((*comObject)(data), point{pt.X, pt.Y}, effect)
+	}),
+	ffi.DropDragOver(func(t unsafe.Pointer, _ uint32, pt ffi.Point, effect *uint32) uintptr {
+		return (*dropTarget)(t).over(point{pt.X, pt.Y}, effect)
+	}),
+	ffi.DropLeave(func(t unsafe.Pointer) uintptr { return dropLeave((*dropTarget)(t)) }),
+	ffi.DropDrop(func(t, data unsafe.Pointer, _ uint32, pt ffi.Point, effect *uint32) uintptr {
+		return (*dropTarget)(t).drop((*comObject)(data), point{pt.X, pt.Y}, effect)
+	}),
+}
+
 func dropQueryInterface(t *dropTarget, iid *guid, out *unsafe.Pointer) uintptr {
 	if out == nil {
 		return ePointer
@@ -170,15 +181,12 @@ func (t *dropTarget) ensureHelper() *comObject {
 	if t.helperTried || t.w == nil || t.w.hwnd == 0 || !t.w.oleInitialized {
 		return nil
 	}
-	if ok, _, _ := winIsWindow.Call(t.w.hwnd); ok == 0 {
+	if ok := ffi.IsWindow(t.w.hwnd); ok == 0 {
 		return nil
 	}
 	t.helperTried = true
 	var h *comObject
-	if hr, _, _ := coCreateInstance.Call(
-		uintptr(unsafe.Pointer(&clsidDragDropHelper)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidDropTargetHelper)), uintptr(unsafe.Pointer(&h)),
-	); !failed(hr) && h != nil {
+	if hr := ffi.CoCreateInstance(unsafe.Pointer(&clsidDragDropHelper), 0, clsctxInprocServer, unsafe.Pointer(&iidDropTargetHelper), unsafe.Pointer(&h)); !failed(hr) && h != nil {
 		t.helper = h
 	}
 	return t.helper
@@ -204,7 +212,7 @@ func dropLeave(t *dropTarget) uintptr {
 	t.setValueTarget(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
 	t.clearValueDrag()
 	if t.helper != nil {
-		t.helper.call(dropTargetHelperLeave)
+		ffi.DropTargetHelperLeave(t.helper.ptr())
 	}
 	return sOK
 }
@@ -222,7 +230,7 @@ func (t *dropTarget) enter(data *comObject, at point, effect *uint32) uintptr {
 	t.clearValueDrag()
 
 	f := hdropFormat()
-	t.offered = data != nil && data.call(dataQueryGetData, uintptr(unsafe.Pointer(&f))) == sOK
+	t.offered = data != nil && ffi.DataQueryGetData(data.ptr(), unsafe.Pointer(&f)) == sOK
 	if !t.offered && data != nil {
 		if sid, val, offered, inProc, ok := resolveWinValueDrag(data, allowed); ok {
 			v := val
@@ -238,7 +246,7 @@ func (t *dropTarget) enter(data *comObject, at point, effect *uint32) uintptr {
 		if effect != nil {
 			eff = *effect
 		}
-		h.call(dropTargetHelperEnter, t.w.hwnd, data.ptr(), uintptr(unsafe.Pointer(&screenAt)), uintptr(eff))
+		ffi.DropTargetHelperEnter(h.ptr(), t.w.hwnd, data.ptr(), unsafe.Pointer(&screenAt), uintptr(eff))
 	}
 	return sOK
 }
@@ -253,7 +261,7 @@ func (t *dropTarget) over(at point, effect *uint32) uintptr {
 		if effect != nil {
 			eff = *effect
 		}
-		t.helper.call(dropTargetHelperOver, uintptr(unsafe.Pointer(&screenAt)), uintptr(eff))
+		ffi.DropTargetHelperOver(t.helper.ptr(), unsafe.Pointer(&screenAt), uintptr(eff))
 	}
 	return sOK
 }
@@ -267,7 +275,7 @@ func (t *dropTarget) overNoHelper(at point, effect *uint32) {
 	if t.offered {
 		var dest *view
 		if *effect&dropEffectCopy != 0 && t.w != nil && t.w.drop == t && t.w.hwnd != 0 {
-			screenToClient.Call(t.w.hwnd, uintptr(unsafe.Pointer(&at)))
+			ffi.ScreenToClient(t.w.hwnd, unsafe.Pointer(&at))
 			dest = t.w.dropTargetAt(t.w.point(at.X, at.Y))
 		}
 		if dest != nil {
@@ -295,7 +303,7 @@ func (t *dropTarget) overNoHelper(at point, effect *uint32) {
 		if !t.valueInProcess {
 			offered = driverDragActionsFromOLE(*effect)
 		}
-		screenToClient.Call(t.w.hwnd, uintptr(unsafe.Pointer(&at)))
+		ffi.ScreenToClient(t.w.hwnd, unsafe.Pointer(&at))
 		dest, act, local, page := t.w.valueDropDestination(t.w.point(at.X, at.Y), t.valueDrag.Type, offered)
 		if dest == nil || act == 0 {
 			*effect = dropEffectNone
@@ -365,7 +373,7 @@ func (t *dropTarget) drop(data *comObject, at point, effect *uint32) uintptr {
 		}
 		outEffect := uint32(dropEffectNone)
 		if ok && offered != 0 && t.w != nil && t.w.drop == t && t.w.hwnd != 0 {
-			screenToClient.Call(t.w.hwnd, uintptr(unsafe.Pointer(&at)))
+			ffi.ScreenToClient(t.w.hwnd, unsafe.Pointer(&at))
 			dest, act, local, page := t.w.valueDropDestination(t.w.point(at.X, at.Y), val.Type, offered)
 			if dest != nil && act != 0 {
 				op := driver.DragActionOperation(act)
@@ -406,7 +414,7 @@ func (t *dropTarget) drop(data *comObject, at point, effect *uint32) uintptr {
 		if effect != nil {
 			eff = *effect
 		}
-		t.helper.call(dropTargetHelperDrop, data.ptr(), uintptr(unsafe.Pointer(&screenAt)), uintptr(eff))
+		ffi.DropTargetHelperDrop(t.helper.ptr(), data.ptr(), unsafe.Pointer(&screenAt), uintptr(eff))
 	}
 	return sOK
 }
@@ -487,11 +495,11 @@ func (t *dropTarget) setTarget(next *view) {
 func droppedFiles(data *comObject) []string {
 	f := hdropFormat()
 	var m stgMedium
-	if data.call(dataGetData, uintptr(unsafe.Pointer(&f)), uintptr(unsafe.Pointer(&m))) != sOK {
+	if ffi.DataGetData(data.ptr(), unsafe.Pointer(&f), unsafe.Pointer(&m)) != sOK {
 		return nil
 	}
 	// The medium owns the list: DragFinish would free it twice.
-	defer releaseStgMedium.Call(uintptr(unsafe.Pointer(&m)))
+	defer ffi.ReleaseStgMedium(unsafe.Pointer(&m))
 	if m.tymed != tymedHGlobal || m.handle == 0 {
 		return nil
 	}

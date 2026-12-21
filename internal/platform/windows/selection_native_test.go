@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestSelectionAreaSelectsAcrossTexts double-clicks a word of a selection
@@ -71,7 +72,7 @@ func TestSelectionAreaSelectsAcrossTexts(t *testing.T) {
 	})
 	// The second text's highlight is drawn in its selection color.
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(p driver.Points) int32 { return int32(float64(p) * scale) }
@@ -111,7 +112,7 @@ func TestLinkTextSelects(t *testing.T) {
 	var width driver.Points
 	pointer := func(w *window, message uint32, buttons uintptr, p driver.Point) {
 		packed := uintptr(uint16(w.px(p.X))) | uintptr(uint16(w.px(p.Y)))<<16
-		sendMessage.Call(hwnd, uintptr(message), buttons, packed)
+		ffi.SendMessageW(hwnd, uintptr(message), buttons, packed)
 	}
 	onMain(t, hwnd, func(w *window) {
 		for _, v := range w.views {
@@ -183,7 +184,7 @@ func TestAlertIsDrawnInTheSurface(t *testing.T) {
 		t.Fatal("the alert was not drawn")
 	}
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(p driver.Points) int32 { return int32(float64(p) * scale) }
@@ -200,8 +201,8 @@ func TestAlertIsDrawnInTheSurface(t *testing.T) {
 		s := w.alert
 		r := s.buttons[1]
 		at := uintptr(uint32(px(driver.Points((r.top+r.bottom)/2)))<<16 | uint32(px(driver.Points((r.left+r.right)/2))))
-		postMessageW.Call(hwnd, wmLButtonDown, mkLButton, at)
-		postMessageW.Call(hwnd, wmLButtonUp, 0, at)
+		ffi.PostMessageW(hwnd, wmLButtonDown, mkLButton, at)
+		ffi.PostMessageW(hwnd, wmLButtonUp, 0, at)
 	})
 	waitForTitle(t, hwnd, title+"|answered 1", 5*time.Second)
 }
@@ -226,7 +227,7 @@ func TestBlendModesAndBackdropFiltersReadTheBackdrop(t *testing.T) {
 	}
 	hwnd := startApp(t, "nsgo-backdrop", app, 300, 200)
 	scale := 1.0
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+	if dpi := ffi.GetDpiForSystem(); dpi != 0 {
 		scale = float64(dpi) / 96
 	}
 	px := func(p float64) int32 { return int32(p * scale) }

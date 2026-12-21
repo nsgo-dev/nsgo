@@ -5,6 +5,7 @@ package windows
 import (
 	"errors"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -20,8 +21,8 @@ func (t *testSurface) WindowState() (testhost.WindowState, error) {
 			done <- result{err: errors.New("the surface has no desktop window")}
 			return
 		}
-		visible, _, _ := isWindowVisible.Call(w.hwnd)
-		foreground, _, _ := getForegroundWindow.Call()
+		visible := ffi.IsWindowVisible(w.hwnd)
+		foreground := ffi.GetForegroundWindow()
 		done <- result{state: testhost.WindowState{Frame: w.windowFrame(), Visible: visible != 0, Focused: visible != 0 && foreground == w.hwnd}}
 	})
 	select {

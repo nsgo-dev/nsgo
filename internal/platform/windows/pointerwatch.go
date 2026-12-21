@@ -7,18 +7,17 @@ import (
 	"os"
 	"runtime"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Global pointer observation on Windows installs one process-wide WH_MOUSE_LL
-// hook on a dedicated OS thread with its own message loop. Keeping a single
-// framework-owned hook consumes only one of Go's fixed syscall.NewCallback
-// slots for the lifetime of the process regardless of how many observers start
-// and stop, and keeps the low-level hook responsive even during slow UI frames.
+// hook on a dedicated OS thread with its own message loop. A single
+// framework-owned hook serves however many observers start and stop, and
+// stays responsive even during slow UI frames.
 
 const (
 	whMouseLL  = 14
@@ -27,12 +26,6 @@ const (
 )
 
 var (
-	setWindowsHookExW   = user32.NewProc("SetWindowsHookExW")
-	unhookWindowsHookEx = user32.NewProc("UnhookWindowsHookEx")
-	callNextHookEx      = user32.NewProc("CallNextHookEx")
-	postThreadMessageW  = user32.NewProc("PostThreadMessageW")
-	peekMessageW        = user32.NewProc("PeekMessageW")
-
 	winQPCFreqOnce sync.Once
 	winQPCFreq     uint64
 
@@ -49,13 +42,13 @@ type msllHookStruct struct {
 }
 
 var winPointerHookCallback = sync.OnceValue(func() uintptr {
-	return syscall.NewCallback(winPointerHookProc)
+	return ffi.WinPointerHookProc(winPointerHookProc)
 })
 
 func winQueryPerformanceFrequency() uint64 {
 	winQPCFreqOnce.Do(func() {
 		var freq uint64
-		wasapiQueryPerformanceFrequency.Call(uintptr(unsafe.Pointer(&freq)))
+		ffi.QueryPerformanceFrequency(unsafe.Pointer(&freq))
 		winQPCFreq = freq
 	})
 	return winQPCFreq
@@ -67,7 +60,7 @@ func winQueryPerformanceNow() time.Duration {
 		return 0
 	}
 	var counter uint64
-	wasapiQueryPerformanceCounter.Call(uintptr(unsafe.Pointer(&counter)))
+	ffi.QueryPerformanceCounter(unsafe.Pointer(&counter))
 	return qpcToDuration(counter, freq)
 }
 
@@ -170,7 +163,7 @@ func (w *window) stopPointerWatch() {
 func (s *winPointerSession) stop() {
 	<-s.ready
 	if s.threadID != 0 {
-		postThreadMessageW.Call(uintptr(s.threadID), wmQuit, 0, 0)
+		ffi.PostThreadMessageW(uintptr(s.threadID), wmQuit, 0, 0)
 	}
 	<-s.done
 	close(s.events)
@@ -195,25 +188,25 @@ func (s *winPointerSession) run() {
 	// Force creation of this thread's Win32 message queue before publishing its
 	// thread ID so PostThreadMessageW(WM_QUIT) cannot fail with ERROR_INVALID_THREAD_ID.
 	var m msg
-	peekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, pmNoRemove)
-	tid, _, _ := getCurrentThreadID.Call()
+	ffi.PeekMessageW(unsafe.Pointer(&m), 0, 0, 0, pmNoRemove)
+	tid := ffi.GetCurrentThreadId()
 	s.threadID = uint32(tid)
 
-	inst, _, _ := getModuleHandleW.Call(0)
-	hook, _, _ := setWindowsHookExW.Call(whMouseLL, winPointerHookCallback(), inst, 0)
+	inst := ffi.GetModuleHandleW(0)
+	hook := ffi.SetWindowsHookExW(whMouseLL, winPointerHookCallback(), inst, 0)
 	close(s.ready)
 	if hook == 0 {
 		return
 	}
-	defer unhookWindowsHookEx.Call(hook)
+	defer ffi.UnhookWindowsHookEx(hook)
 
 	for {
-		r, _, _ := getMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		r := ffi.GetMessageW(unsafe.Pointer(&m), 0, 0, 0)
 		if int32(r) <= 0 {
 			break
 		}
-		translateMessage.Call(uintptr(unsafe.Pointer(&m)))
-		dispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+		ffi.TranslateMessage(unsafe.Pointer(&m))
+		ffi.DispatchMessageW(unsafe.Pointer(&m))
 	}
 }
 
@@ -236,7 +229,7 @@ func winPointerHookProc(nCode int32, wParam, lParam uintptr) uintptr {
 			}
 		}
 	}
-	r, _, _ := callNextHookEx.Call(0, uintptr(nCode), wParam, lParam)
+	r := ffi.CallNextHookEx(0, uintptr(nCode), wParam, lParam)
 	return r
 }
 
@@ -260,7 +253,7 @@ func (s *winPointerSession) screenPoint(at point, now time.Duration) (driver.Poi
 		}
 	}
 	bounds := rect{Left: at.X, Right: at.X + 1, Top: at.Y, Bottom: at.Y + 1}
-	monitor, _, _ := monitorFromRect.Call(uintptr(unsafe.Pointer(&bounds)), monitorDefaultNear)
+	monitor := ffi.MonitorFromRect(unsafe.Pointer(&bounds), monitorDefaultNear)
 	for _, p := range s.placements {
 		if p.monitor == monitor {
 			return p.point(at.X, at.Y), true
@@ -286,7 +279,7 @@ func isOwnWin32Window(at point) bool {
 		return false
 	}
 	var pid uint32
-	getWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	ffi.GetWindowThreadProcessId(hwnd, &pid)
 	return pid == winCurrentPID
 }
 
@@ -304,12 +297,12 @@ func winMaxDisplayRate(placements []displayPlacement) float64 {
 
 func winClickTracker() driver.PointerClickTracker {
 	interval := 500 * time.Millisecond
-	if ms, _, _ := getDoubleClickTime.Call(); ms > 0 {
+	if ms := ffi.GetDoubleClickTime(); ms > 0 {
 		interval = time.Duration(ms) * time.Millisecond
 	}
 	dist := driver.Points(4)
-	cx, _, _ := getSystemMetrics.Call(smCXDoubleClk)
-	cy, _, _ := getSystemMetrics.Call(smCYDoubleClk)
+	cx := ffi.GetSystemMetrics(smCXDoubleClk)
+	cy := ffi.GetSystemMetrics(smCYDoubleClk)
 	if m := max(cx, cy); m > 0 {
 		dist = driver.Points(m)
 	}

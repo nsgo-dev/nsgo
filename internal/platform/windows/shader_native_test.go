@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 )
@@ -63,40 +64,40 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
 		options: d2dBitmapTarget}
 	var target, readable *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 		t.Fatal("no target bitmap")
 	}
 	defer target.release()
 	props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 		t.Fatal("no readable bitmap")
 	}
 	defer readable.release()
-	g.dc.call(dcSetTarget, target.ptr())
-	g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
-	g.dc.call(rtBeginDraw)
+	ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+	ffi.RTSetDpi(g.dc.ptr(), 96, 96)
+	ffi.RTBeginDraw(g.dc.ptr())
 	clear := colorF{}
-	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 	p := newPainter(w, g)
 	p.setTransform(identity)
 	p.drawShader(v, pw, ph)
 	p.release()
-	if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+	if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 		t.Fatal(hresultError("EndDraw", hr))
 	}
-	g.dc.call(dcSetTarget, 0)
+	ffi.DCSetTarget(g.dc.ptr(), 0)
 	v.shaderView.release()
-	readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+	ffi.BitmapCopyFromBitmap(readable.ptr(), 0, target.ptr(), nil)
 	var mapped struct {
 		pitch uint32
 		bits  *byte
 	}
-	if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+	if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 		t.Fatal("cannot map the pixels")
 	}
 	pix := unsafe.Slice(mapped.bits, int(mapped.pitch)*ph)
 	left, right := pix[1*int(mapped.pitch)+1*4:], pix[1*int(mapped.pitch)+6*4:]
-	readable.call(bitmapUnmap)
+	ffi.BitmapUnmap(readable.ptr())
 	if left[2] < 120 || left[0] > 10 || left[3] < 120 || left[3] > 135 {
 		t.Errorf("left pixel %v, want half red", left[:4])
 	}
@@ -145,23 +146,23 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
 		options: d2dBitmapTarget}
 	var target *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, 4, 4, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: 4, Height: 4}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 		t.Fatal("no target bitmap")
 	}
 	defer target.release()
 	defer func() { v.shaderView.release() }()
 	for _, img := range images {
 		w.setShader(v, &driver.Shader{Program: prog, Images: []driver.ImageSource{img}})
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTBeginDraw(g.dc.ptr())
 		p := newPainter(w, g)
 		p.setTransform(identity)
 		p.drawShader(v, 4, 4)
 		p.release()
-		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
 		}
-		g.dc.call(dcSetTarget, 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
 		if v.shaderView.images.len() != 1 || v.shaderView.images.entries[img.Key()] == nil {
 			t.Errorf("the view keeps %d textures, want only its image's", v.shaderView.images.len())
 		}
@@ -191,40 +192,40 @@ fn shade(uv: vec2f) -> vec4f {
 		props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
 			options: d2dBitmapTarget}
 		var target, readable *comObject
-		if failed(g.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: uint32(pw), Height: uint32(ph)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 			t.Fatal("no target bitmap")
 		}
 		defer target.release()
 		props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
-		if failed(g.dc.callSize(dcCreateBitmap, uint32(pw), uint32(ph), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: uint32(pw), Height: uint32(ph)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 			t.Fatal("no readable bitmap")
 		}
 		defer readable.release()
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTSetDpi(g.dc.ptr(), 96, 96)
+		ffi.RTBeginDraw(g.dc.ptr())
 		clear := colorF{}
-		g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 		p := newPainter(w, g)
 		p.targetWidth, p.targetHeight, p.targetAlpha = uint32(pw), uint32(ph), true
 		p.draw(root, identity, 0, 0)
 		p.release()
-		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
 		}
-		g.dc.call(dcSetTarget, 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
 		for v := range w.effects {
 			w.endEffect(v)
 		}
-		readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+		ffi.BitmapCopyFromBitmap(readable.ptr(), 0, target.ptr(), nil)
 		var mapped struct {
 			pitch uint32
 			bits  *byte
 		}
-		if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+		if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 			t.Fatal("cannot map the pixels")
 		}
-		defer readable.call(bitmapUnmap)
+		defer ffi.BitmapUnmap(readable.ptr())
 		src := unsafe.Slice(mapped.bits, int(mapped.pitch)*ph)
 		out := make([]byte, len(src))
 		copy(out, src)
@@ -322,38 +323,38 @@ func TestKageEffectMatchesWGSLAndReadsAuxiliaryImage(t *testing.T) {
 		props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
 			options: d2dBitmapTarget}
 		var target, readable *comObject
-		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 			t.Fatal("no target bitmap")
 		}
 		defer target.release()
 		props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
-		if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+		if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 			t.Fatal("no readable bitmap")
 		}
 		defer readable.release()
-		g.dc.call(dcSetTarget, target.ptr())
-		g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
-		g.dc.call(rtBeginDraw)
+		ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+		ffi.RTSetDpi(g.dc.ptr(), 96, 96)
+		ffi.RTBeginDraw(g.dc.ptr())
 		clear := colorF{}
-		g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 		p := newPainter(w, g)
 		p.targetWidth, p.targetHeight, p.targetAlpha = pw, ph, true
 		p.setTransform(identity)
 		p.draw(root, identity, 0, 0)
 		p.release()
-		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+		if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 			t.Fatal(hresultError("EndDraw", hr))
 		}
-		g.dc.call(dcSetTarget, 0)
-		readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+		ffi.DCSetTarget(g.dc.ptr(), 0)
+		ffi.BitmapCopyFromBitmap(readable.ptr(), 0, target.ptr(), nil)
 		var mapped struct {
 			pitch uint32
 			bits  *byte
 		}
-		if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+		if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 			t.Fatal("cannot map pixels")
 		}
-		defer readable.call(bitmapUnmap)
+		defer ffi.BitmapUnmap(readable.ptr())
 		src := unsafe.Slice(mapped.bits, int(mapped.pitch)*int(ph))
 		out := make([]byte, len(src))
 		copy(out, src)
@@ -476,44 +477,44 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
 		options: d2dBitmapTarget}
 	var target, readable *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 		t.Fatal("no target bitmap")
 	}
 	defer target.release()
 	props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 		t.Fatal("no readable bitmap")
 	}
 	defer readable.release()
-	g.dc.call(dcSetTarget, target.ptr())
-	g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
-	g.dc.call(rtBeginDraw)
+	ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+	ffi.RTSetDpi(g.dc.ptr(), 96, 96)
+	ffi.RTBeginDraw(g.dc.ptr())
 	clear := colorF{}
-	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+	ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clear))
 	p := newPainter(w, g)
 	p.setTransform(identity)
 	p.drawShader(v, pw, ph)
 	p.release()
-	if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+	if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 		t.Fatal(hresultError("EndDraw", hr))
 	}
-	g.dc.call(dcSetTarget, 0)
+	ffi.DCSetTarget(g.dc.ptr(), 0)
 	sv := v.shaderView
 	if sv.pw != pw/2 || sv.ph != ph/2 || sv.scale != 0.5 {
 		t.Errorf("texture %dx%d at %v pixels a point, want %dx%d at 0.5", sv.pw, sv.ph, sv.scale, pw/2, ph/2)
 	}
 	sv.release()
-	readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+	ffi.BitmapCopyFromBitmap(readable.ptr(), 0, target.ptr(), nil)
 	var mapped struct {
 		pitch uint32
 		bits  *byte
 	}
-	if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+	if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 		t.Fatal("cannot map the pixels")
 	}
 	pix := unsafe.Slice(mapped.bits, int(mapped.pitch)*ph)
 	corner := pix[(ph-1)*int(mapped.pitch)+(pw-1)*4:]
-	readable.call(bitmapUnmap)
+	ffi.BitmapUnmap(readable.ptr())
 	if corner[2] < 250 || corner[3] < 250 {
 		t.Errorf("corner pixel %v, want red: the frame stretched over the view", corner[:4])
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Native and app-drawn scrollbars must move RichEdit itself, without changing
@@ -163,7 +164,7 @@ func TestRichEditScrollToAndScrollbar(t *testing.T) {
 			}
 			check(in, "drag thumb", after)
 			w.releaseBar()
-			releaseCapture.Call()
+			ffi.ReleaseCapture()
 		}
 		if in.scrollApplied != applied {
 			t.Errorf("drag acknowledged an app command: %d -> %d", applied, in.scrollApplied)
@@ -181,7 +182,7 @@ func TestRichEditScrollToAndScrollbar(t *testing.T) {
 		if w.pressBar(at) {
 			t.Error("a hidden input scrollbar took the press")
 			w.releaseBar()
-			releaseCapture.Call()
+			ffi.ReleaseCapture()
 		}
 		in.config.HideIndicator = false
 		before, _, _ = in.re.vScrollMetrics()

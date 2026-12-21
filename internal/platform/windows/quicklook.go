@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Windows' registered preview handlers, hosted out of process by COM's preview surrogate, render into a native window the app supplies.
@@ -20,19 +20,6 @@ var (
 	iidPreviewStream  = parseGUID("B824B49D-22AC-4161-AC8A-9916E8FA3F7F")
 	iidPreviewItem    = parseGUID("7F73BE3F-FB79-493C-A6C7-7EE14E245841")
 	iidPreviewFile    = parseGUID("B7D14566-0509-4CCE-A71F-0A554233BD9B")
-	previewShlwapi    = syscall.NewLazyDLL("shlwapi.dll")
-	previewAssoc      = previewShlwapi.NewProc("AssocQueryStringW")
-	previewStream     = previewShlwapi.NewProc("SHCreateStreamOnFileEx")
-	previewClassID    = ole32.NewProc("CLSIDFromString")
-)
-
-const (
-	previewSetWindow = 3
-	previewSetRect   = 4
-	previewRender    = 5
-	previewUnload    = 6
-	previewSetFocus  = 7
-	previewTranslate = 9
 )
 
 // filePreviewHandler creates and initializes the handler registered for path. Stream initialization is preferred, as Microsoft's host contract requires; item and file initializers support the other native handlers.
@@ -40,26 +27,22 @@ func filePreviewHandler(path string, frame *previewFrame) (*comObject, error) {
 	const assocShellExtension = 16
 	var class [128]uint16
 	n := uint32(len(class))
-	hr, _, _ := previewAssoc.Call(0, assocShellExtension,
-		uintptr(unsafe.Pointer(wide(filepath.Ext(path)))),
-		uintptr(unsafe.Pointer(wide("{8895B1C6-B41F-4C1C-A562-0D564250836F}"))),
-		uintptr(unsafe.Pointer(&class[0])), uintptr(unsafe.Pointer(&n)))
+	hr := ffi.AssocQueryStringW(0, assocShellExtension, wide(filepath.Ext(path)), wide("{8895B1C6-B41F-4C1C-A562-0D564250836F}"), &class[0], &n)
 	if failed(hr) {
 		return nil, hresultError("find the file's preview handler", hr)
 	}
 	var clsid guid
-	hr, _, _ = previewClassID.Call(uintptr(unsafe.Pointer(&class[0])), uintptr(unsafe.Pointer(&clsid)))
+	hr = ffi.CLSIDFromString(&class[0], unsafe.Pointer(&clsid))
 	if failed(hr) {
 		return nil, hresultError("read the preview handler's class", hr)
 	}
 	var handler *comObject
-	hr, _, _ = coCreateInstance.Call(uintptr(unsafe.Pointer(&clsid)), 0, clsctxLocalServer,
-		uintptr(unsafe.Pointer(&iidPreviewHandler)), uintptr(unsafe.Pointer(&handler)))
+	hr = ffi.CoCreateInstance(unsafe.Pointer(&clsid), 0, clsctxLocalServer, unsafe.Pointer(&iidPreviewHandler), unsafe.Pointer(&handler))
 	if failed(hr) {
 		return nil, hresultError("create the preview handler", hr)
 	}
 	if site := handler.query(&iidObjectWithSite); site != nil {
-		hr = site.call(3, frame.ptr())
+		hr = ffi.ObjectWithSiteSetSite(site.ptr(), frame.ptr())
 		site.release()
 		if failed(hr) {
 			releasePreviewHandler(handler)
@@ -81,13 +64,12 @@ func initializePreview(handler *comObject, path string) error {
 		defer init.release()
 		var stream *comObject
 		const readShared, normalFile = 0x40, 0x80
-		hr, _, _ := previewStream.Call(uintptr(unsafe.Pointer(wide(path))), readShared, normalFile,
-			0, 0, uintptr(unsafe.Pointer(&stream)))
+		hr := ffi.SHCreateStreamOnFileEx(wide(path), readShared, normalFile, 0, 0, unsafe.Pointer(&stream))
 		if failed(hr) {
 			return hresultError("open the preview's stream", hr)
 		}
 		defer stream.release()
-		if hr = init.call(3, stream.ptr(), 0); failed(hr) {
+		if hr = ffi.InitializeWithStream(init.ptr(), stream.ptr(), 0); failed(hr) {
 			return hresultError("initialize the preview's stream", hr)
 		}
 		return nil
@@ -95,20 +77,19 @@ func initializePreview(handler *comObject, path string) error {
 	if init := handler.query(&iidPreviewItem); init != nil {
 		defer init.release()
 		var item *comObject
-		hr, _, _ := shCreateItemFromParsingName.Call(uintptr(unsafe.Pointer(wide(path))), 0,
-			uintptr(unsafe.Pointer(&iidShellItem)), uintptr(unsafe.Pointer(&item)))
+		hr := ffi.SHCreateItemFromParsingName(wide(path), 0, unsafe.Pointer(&iidShellItem), unsafe.Pointer(&item))
 		if failed(hr) {
 			return hresultError("open the preview's shell item", hr)
 		}
 		defer item.release()
-		if hr = init.call(3, item.ptr(), 0); failed(hr) {
+		if hr = ffi.InitializeWithItem(init.ptr(), item.ptr(), 0); failed(hr) {
 			return hresultError("initialize the preview's shell item", hr)
 		}
 		return nil
 	}
 	if init := handler.query(&iidPreviewFile); init != nil {
 		defer init.release()
-		if hr := init.call(3, uintptr(unsafe.Pointer(wide(path))), 0); failed(hr) {
+		if hr := ffi.InitializeWithFile(init.ptr(), wide(path), 0); failed(hr) {
 			return hresultError("initialize the preview's file", hr)
 		}
 		return nil
@@ -128,20 +109,20 @@ type filePreview struct {
 
 var (
 	activePreview *filePreview
-	previewChild  = user32.NewProc("IsChild")
-	previewOnce   sync.Once
-	previewName   *uint16
+
+	previewOnce sync.Once
+	previewName *uint16
 )
 
 func previewClass() *uint16 {
 	previewOnce.Do(func() {
-		instance, _, _ := getModuleHandleW.Call(0)
+		instance := ffi.GetModuleHandleW(0)
 		name := wide("NsgoFilePreview")
-		cursor, _, _ := loadCursorW.Call(0, idcArrow)
-		wc := wndClassEx{WndProc: syscall.NewCallback(previewWindowProc), Instance: instance,
+		cursor := ffi.LoadCursorW(0, idcArrow)
+		wc := wndClassEx{WndProc: ffi.PreviewWindowProc(previewWindowProc), Instance: instance,
 			ClassName: name, Cursor: cursor}
 		wc.Size = uint32(unsafe.Sizeof(wc))
-		if atom, _, _ := registerClassExW.Call(uintptr(unsafe.Pointer(&wc))); atom != 0 {
+		if atom, _ := ffi.RegisterClassExW(unsafe.Pointer(&wc)); atom != 0 {
 			previewName = name
 		}
 	})
@@ -162,15 +143,13 @@ func (w *window) quickLook(request *driver.QuickLookRequest) {
 		if name == nil {
 			return
 		}
-		instance, _, _ := getModuleHandleW.Call(0)
-		dpi, _, _ := getDpiForWindow.Call(w.hwnd)
+		instance := ffi.GetModuleHandleW(0)
+		dpi := ffi.GetDpiForWindow(w.hwnd)
 		if dpi == 0 {
 			dpi = 96
 		}
 		const overlappedWindow, toolWindow, defaultPosition = 0x00cf0000, 0x80, 0x80000000
-		hwnd, _, err := createWindowExW.Call(toolWindow, uintptr(unsafe.Pointer(name)), 0,
-			overlappedWindow, defaultPosition, defaultPosition, 640*dpi/96, 480*dpi/96,
-			w.hwnd, 0, instance, 0)
+		hwnd, err := lastError(ffi.CreateWindowExW(toolWindow, name, nil, overlappedWindow, defaultPosition, defaultPosition, 640*dpi/96, 480*dpi/96, w.hwnd, 0, instance, 0))
 		if hwnd == 0 {
 			logging.Errorf("nsgo: create the file preview window: %v", err)
 			return
@@ -220,8 +199,8 @@ func (p *filePreview) show(index int) {
 	defer handler.release()
 	current := func() bool { return p.hwnd != 0 && p.handler == handler && p.revision == revision }
 	var area rect
-	getClientRect.Call(p.hwnd, uintptr(unsafe.Pointer(&area)))
-	hr := handler.call(previewSetWindow, p.hwnd, uintptr(unsafe.Pointer(&area)))
+	ffi.GetClientRect(p.hwnd, unsafe.Pointer(&area))
+	hr := ffi.PreviewSetWindow(handler.ptr(), p.hwnd, unsafe.Pointer(&area))
 	if !current() {
 		return
 	}
@@ -230,7 +209,7 @@ func (p *filePreview) show(index int) {
 		p.close()
 		return
 	}
-	hr = handler.call(previewRender)
+	hr = ffi.PreviewRender(handler.ptr())
 	if !current() {
 		return
 	}
@@ -240,10 +219,10 @@ func (p *filePreview) show(index int) {
 		return
 	}
 	p.request.Index = index
-	setWindowTextW.Call(p.hwnd, uintptr(unsafe.Pointer(wide(filepath.Base(path)))))
-	showWindow.Call(p.hwnd, swShow)
-	setForegroundWindow.Call(p.hwnd)
-	handler.call(previewSetFocus)
+	ffi.SetWindowTextW(p.hwnd, wide(filepath.Base(path)))
+	ffi.ShowWindow(p.hwnd, swShow)
+	ffi.SetForegroundWindow(p.hwnd)
+	ffi.PreviewSetFocus(handler.ptr())
 }
 
 func (p *filePreview) unload() {
@@ -265,7 +244,7 @@ func (p *filePreview) close() {
 	}
 	p.unload()
 	if hwnd != 0 {
-		destroyWindow.Call(hwnd)
+		ffi.DestroyWindow(hwnd)
 	}
 }
 
@@ -288,8 +267,8 @@ func previewWindowProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uin
 		case wmSize:
 			if p.handler != nil {
 				var area rect
-				getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&area)))
-				p.handler.call(previewSetRect, uintptr(unsafe.Pointer(&area)))
+				ffi.GetClientRect(hwnd, unsafe.Pointer(&area))
+				ffi.PreviewSetRect(p.handler.ptr(), unsafe.Pointer(&area))
 			}
 		case wmDestroy:
 			p.revision++
@@ -298,7 +277,7 @@ func previewWindowProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uin
 			p.unload()
 		}
 	}
-	r, _, _ := defWindowProcW.Call(hwnd, uintptr(message), wParam, lParam)
+	r := ffi.DefWindowProcW(hwnd, uintptr(message), wParam, lParam)
 	return r
 }
 
@@ -309,7 +288,7 @@ func previewMessage(m *msg) bool {
 		return false
 	}
 	if m.Hwnd != p.hwnd {
-		if child, _, _ := previewChild.Call(p.hwnd, m.Hwnd); child == 0 {
+		if child := ffi.IsChild(p.hwnd, m.Hwnd); child == 0 {
 			return false
 		}
 	}
@@ -319,7 +298,7 @@ func previewMessage(m *msg) bool {
 	if handler := p.handler; handler != nil {
 		handler.addRef()
 		defer handler.release()
-		return handler.call(previewTranslate, uintptr(unsafe.Pointer(m))) == sOK
+		return ffi.PreviewTranslate(handler.ptr(), unsafe.Pointer(m)) == sOK
 	}
 	return false
 }

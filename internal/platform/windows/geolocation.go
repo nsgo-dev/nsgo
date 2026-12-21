@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Location comes from WinRT's Geolocator. A one-shot fix awaits GetGeopositionAsync, a stream listens to PositionChanged, and a stop cancels the operation or removes the handler. The permission reads as denied while a switch of location's in the consent store, or a locator's status, says location is off for the app, as granted once RequestAccessAsync allowed it in this process, and otherwise as not asked. Background location is unavailable: a desktop app has no background state to keep a stream going in.
@@ -125,14 +126,14 @@ func (run *windowsGeoRun) active() bool {
 func (run *windowsGeoRun) end() {
 	if run.handler != nil {
 		if run.locator != nil {
-			run.locator.call(geoRemovePositionChanged, uintptr(run.token.value))
+			ffi.GeoRemovePositionChanged(run.locator.ptr(), uintptr(run.token.value))
 		}
 		run.handler.release()
 	}
 	if run.op != nil {
 		if run.asyncInfo != nil {
-			run.asyncInfo.call(geoAsyncCancel)
-			run.asyncInfo.call(geoAsyncClose)
+			ffi.GeoAsyncCancel(run.asyncInfo.ptr())
+			ffi.GeoAsyncClose(run.asyncInfo.ptr())
 			run.asyncInfo.release()
 		}
 		run.op.release()
@@ -169,7 +170,7 @@ func (w *window) sensorLocation(id uint32, req driver.SensorRequest) {
 // windowsLocationStatus is a new locator's PositionStatus, which says whether location is off for the app without asking, or false without a locator.
 func windowsLocationStatus(locator *comObject) (int32, bool) {
 	var status int32
-	if failed(locator.call(geolocatorLocationStatus, uintptr(unsafe.Pointer(&status)))) {
+	if failed(ffi.GeolocatorLocationStatus(locator.ptr(), &status)) {
 		return 0, false
 	}
 	return status, true
@@ -221,14 +222,14 @@ func (w *window) requestWindowsLocationPermission(id uint32, req driver.SensorRe
 		return
 	}
 	var operation *comObject
-	if failed(statics.call(geoRequestAccess, uintptr(unsafe.Pointer(&operation)))) || operation == nil {
+	if failed(ffi.GeoRequestAccess(statics.ptr(), unsafe.Pointer(&operation))) || operation == nil {
 		statics.release()
 		w.engine.Dispatch(driver.NoSensor(&driver.MountItem{Count: id, Payload: &req}))
 		return
 	}
 	completed := newHandler(&iidAccessComplete, func(_ uintptr, status unsafe.Pointer) {
 		var value int32
-		if uintptr(status) != geoAsyncCompleted || failed(operation.call(geoAsyncGetResults, uintptr(unsafe.Pointer(&value)))) {
+		if uintptr(status) != geoAsyncCompleted || failed(ffi.GeoAsyncGetResults(operation.ptr(), unsafe.Pointer(&value))) {
 			value = 0
 		}
 		operation.release()
@@ -250,7 +251,7 @@ func (w *window) requestWindowsLocationPermission(id uint32, req driver.SensorRe
 		})
 	})
 	completed.agile = true
-	hr := operation.call(geoAsyncPutCompleted, completed.ptr())
+	hr := ffi.GeoAsyncPutCompleted(operation.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) {
 		operation.release()
@@ -262,13 +263,13 @@ func (w *window) requestWindowsLocationPermission(id uint32, req driver.SensorRe
 // configureGeolocator applies the request's accuracy, distance and interval: high accuracy for 50 m or better, as the web asks.
 func configureGeolocator(locator *comObject, opts driver.LocationOptions) {
 	if opts.Accuracy > 0 && opts.Accuracy <= 50 {
-		locator.call(geolocatorPutAccuracy, 1)
+		ffi.GeolocatorPutAccuracy(locator.ptr(), 1)
 	}
 	if opts.Distance > 0 {
-		locator.callDouble(geolocatorPutMovement, opts.Distance)
+		ffi.GeolocatorPutMovement(locator.ptr(), opts.Distance)
 	}
 	if ms := opts.Interval.Milliseconds(); ms > 0 {
-		locator.call(geolocatorPutReportInterval, uintptr(uint32(min(ms, int64(^uint32(0))))))
+		ffi.GeolocatorPutReportInterval(locator.ptr(), uintptr(uint32(min(ms, int64(^uint32(0))))))
 	}
 }
 
@@ -281,7 +282,7 @@ func (w *window) locateWindows(id uint32, req driver.SensorRequest) {
 	}
 	configureGeolocator(locator, req.Location)
 	var operation *comObject
-	if failed(locator.call(geolocatorGetPosition, uintptr(unsafe.Pointer(&operation)))) || operation == nil {
+	if failed(ffi.GeolocatorGetPosition(locator.ptr(), unsafe.Pointer(&operation))) || operation == nil {
 		locator.release()
 		w.sensorAnswer(id, &driver.SensorReport{Generation: req.Generation, Error: "unavailable", End: true})
 		return
@@ -299,7 +300,7 @@ func (w *window) locateWindows(id uint32, req driver.SensorRequest) {
 		switch uintptr(status) {
 		case geoAsyncCompleted:
 			var position *comObject
-			if failed(operation.call(geoAsyncGetResults, uintptr(unsafe.Pointer(&position)))) || position == nil {
+			if failed(ffi.GeoAsyncGetResults(operation.ptr(), unsafe.Pointer(&position))) || position == nil {
 				report.Error = "unavailable"
 				break
 			}
@@ -319,7 +320,7 @@ func (w *window) locateWindows(id uint32, req driver.SensorRequest) {
 			report.Error = "unavailable"
 		}
 		if run.asyncInfo != nil {
-			run.asyncInfo.call(geoAsyncClose)
+			ffi.GeoAsyncClose(run.asyncInfo.ptr())
 			run.asyncInfo.release()
 		}
 		operation.release()
@@ -331,7 +332,7 @@ func (w *window) locateWindows(id uint32, req driver.SensorRequest) {
 		})
 	})
 	completed.agile = true
-	hr := operation.call(geoAsyncPutCompleted, completed.ptr())
+	hr := ffi.GeoAsyncPutCompleted(operation.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) && run.claim() {
 		run.end()
@@ -363,7 +364,7 @@ func (w *window) watchWindowsLocation(id uint32, req driver.SensorRequest) {
 			return
 		}
 		var position *comObject
-		if failed((*comObject)(args).call(geoChangedPosition, uintptr(unsafe.Pointer(&position)))) || position == nil {
+		if failed(ffi.GeoChangedPosition((*comObject)(args).ptr(), unsafe.Pointer(&position))) || position == nil {
 			return
 		}
 		fix, err := windowsGeoPosition(position)
@@ -383,7 +384,7 @@ func (w *window) watchWindowsLocation(id uint32, req driver.SensorRequest) {
 	windowsGeoRuns.Lock()
 	windowsGeoRuns.m[run] = struct{}{}
 	windowsGeoRuns.Unlock()
-	if failed(locator.call(geoAddPositionChanged, run.handler.ptr(), uintptr(unsafe.Pointer(&run.token)))) {
+	if failed(ffi.GeoAddPositionChanged(locator.ptr(), run.handler.ptr(), unsafe.Pointer(&run.token))) {
 		if run.claim() {
 			run.handler.release()
 			locator.release()
@@ -395,18 +396,18 @@ func (w *window) watchWindowsLocation(id uint32, req driver.SensorRequest) {
 // windowsGeoPosition copies a Geoposition's coordinate. Its timestamp is a DateTime, 100 ns ticks since 1601.
 func windowsGeoPosition(position *comObject) (driver.LocationFix, error) {
 	var coordinate *comObject
-	if failed(position.call(geoPositionCoordinate, uintptr(unsafe.Pointer(&coordinate)))) || coordinate == nil {
+	if failed(ffi.GeoPositionCoordinate(position.ptr(), unsafe.Pointer(&coordinate))) || coordinate == nil {
 		return driver.LocationFix{}, errors.New("geolocation returned no coordinate")
 	}
 	defer coordinate.release()
 	var lat, lon, accuracy float64
-	if failed(coordinate.call(geoCoordinateLatitude, uintptr(unsafe.Pointer(&lat)))) || failed(coordinate.call(geoCoordinateLongitude, uintptr(unsafe.Pointer(&lon)))) {
+	if failed(ffi.GeoCoordinateLatitude(coordinate.ptr(), &lat)) || failed(ffi.GeoCoordinateLongitude(coordinate.ptr(), &lon)) {
 		return driver.LocationFix{}, errors.New("geolocation coordinate is invalid")
 	}
-	accuracyValid := !failed(coordinate.call(geoCoordinateAccuracy, uintptr(unsafe.Pointer(&accuracy))))
+	accuracyValid := !failed(ffi.GeoCoordinateAccuracy(coordinate.ptr(), &accuracy))
 	var rawTimestamp int64
 	when := time.Now()
-	if !failed(coordinate.call(geoCoordinateTimestamp, uintptr(unsafe.Pointer(&rawTimestamp)))) {
+	if !failed(ffi.GeoCoordinateTimestamp(coordinate.ptr(), &rawTimestamp)) {
 		when = time.Unix(0, (rawTimestamp-116444736000000000)*100)
 	}
 	return driver.LocationFix{Latitude: lat, Longitude: lon, HorizontalAccuracy: driver.SensorNumber{Value: accuracy, Valid: accuracyValid && accuracy >= 0}, Timestamp: when, Age: max(0, time.Since(when))}, nil

@@ -6,13 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"unsafe"
 
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/gofont/gosmallcaps"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestRegisteredFontsLayOut registers a font file from the resources and
@@ -58,8 +58,7 @@ func TestAFontRegisteredLaterReplacesItsFallback(t *testing.T) {
 		defer c.release()
 		var index uint32
 		var exists int32
-		c.call(collectionFindFamilyName, uintptr(unsafe.Pointer(wide(family))), uintptr(unsafe.Pointer(&index)),
-			uintptr(unsafe.Pointer(&exists)))
+		ffi.CollectionFindFamilyName(c.ptr(), wide(family), &index, &exists)
 		return exists != 0
 	}
 	// "Go": DirectWrite reads a weight in a family's name as its weight.

@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 type atlasRectU struct{ left, top, right, bottom uint32 }
@@ -164,7 +165,7 @@ func (c *canvasPlayer) batchAtlas(bitmap *comObject, sprites driver.AtlasSprites
 		return true
 	}
 	var batch *comObject
-	if failed(dc.call(dcCreateSpriteBatch, uintptr(unsafe.Pointer(&batch)))) || batch == nil {
+	if failed(ffi.DCCreateSpriteBatch(dc.ptr(), unsafe.Pointer(&batch))) || batch == nil {
 		return false
 	}
 	defer batch.release()
@@ -182,17 +183,14 @@ func (c *canvasPlayer) batchAtlas(bitmap *comObject, sprites driver.AtlasSprites
 		xform = &first.xform
 		xformStride = stride
 	}
-	if failed(batch.call(spriteBatchAdd, uintptr(len(spritesForD2D)),
-		uintptr(unsafe.Pointer(&first.dest)), uintptr(unsafe.Pointer(&first.source)),
-		uintptr(unsafe.Pointer(tint)), uintptr(unsafe.Pointer(xform)),
-		stride, stride, tintStride, xformStride)) {
+	if failed(ffi.SpriteBatchAdd(batch.ptr(), uintptr(len(spritesForD2D)), unsafe.Pointer(&first.dest), unsafe.Pointer(&first.source), unsafe.Pointer(tint), unsafe.Pointer(xform), stride, stride, tintStride, xformStride)) {
 		return false
 	}
 	c.p.setTransform(identity)
-	aa := dc.call(rtGetAntialiasMode)
-	dc.call(rtSetAntialiasMode, d2dAntialiasAliased)
-	dc.call(dcDrawSpriteBatch, batch.ptr(), 0, uintptr(len(spritesForD2D)), bitmap.ptr(), imageInterpolation(sampling), 0)
-	dc.call(rtSetAntialiasMode, aa)
+	aa := ffi.RTGetAntialiasMode(dc.ptr())
+	ffi.RTSetAntialiasMode(dc.ptr(), d2dAntialiasAliased)
+	ffi.DCDrawSpriteBatch(dc.ptr(), batch.ptr(), 0, uintptr(len(spritesForD2D)), bitmap.ptr(), imageInterpolation(sampling), 0)
+	ffi.RTSetAntialiasMode(dc.ptr(), aa)
 	c.p.setTransform(c.world)
 	return true
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // An app's font files join DirectWrite's system fonts in a collection of
@@ -21,18 +22,6 @@ import (
 // Windows 10 1703 or later; earlier Windows shows the system's fonts.
 
 var iidDWriteFactory5 = parseGUID("958db99a-be2a-4f09-af7d-65189803d1d3")
-
-const (
-	dwRegisterFontFileLoader        = 13
-	dw3GetSystemFontSet             = 35
-	dw3CreateFontCollectionFromSet  = 37
-	dw5CreateFontSetBuilder         = 43
-	dw5CreateInMemoryFontFileLoader = 44
-	memoryLoaderCreateReference     = 4
-	fontSetBuilderAddFontSet        = 5
-	fontSetBuilderCreateFontSet     = 6
-	fontSetBuilder1AddFontFile      = 7
-)
 
 // appFonts is the system's fonts and the app's, nil without app fonts or
 // when DirectWrite cannot make the collection; fontData are the app's
@@ -139,17 +128,17 @@ func buildFonts(partial bool, data [][]byte) (bool, error) {
 		return false, nil
 	}
 	var loader, builder, system, set *comObject
-	if failed(f5.call(dw5CreateInMemoryFontFileLoader, uintptr(unsafe.Pointer(&loader)))) {
+	if failed(ffi.DW5CreateInMemoryFontFileLoader(f5.ptr(), unsafe.Pointer(&loader))) {
 		return false, errors.New("DirectWrite cannot load fonts from memory")
 	}
 	// DirectWrite keeps the registered loader, which keeps the bytes.
-	f5.call(dwRegisterFontFileLoader, loader.ptr())
-	if failed(f5.call(dw5CreateFontSetBuilder, uintptr(unsafe.Pointer(&builder)))) {
+	ffi.DWRegisterFontFileLoader(f5.ptr(), loader.ptr())
+	if failed(ffi.DW5CreateFontSetBuilder(f5.ptr(), unsafe.Pointer(&builder))) {
 		return false, errors.New("DirectWrite cannot build a font set")
 	}
 	defer builder.release()
-	if !failed(f5.call(dw3GetSystemFontSet, uintptr(unsafe.Pointer(&system)))) {
-		builder.call(fontSetBuilderAddFontSet, system.ptr())
+	if !failed(ffi.DW3GetSystemFontSet(f5.ptr(), unsafe.Pointer(&system))) {
+		ffi.FontSetBuilderAddFontSet(builder.ptr(), system.ptr())
 		system.release()
 	}
 	var bad error
@@ -163,9 +152,8 @@ func buildFonts(partial bool, data [][]byte) (bool, error) {
 		}
 		var file *comObject
 		// With no owner object, DirectWrite copies the bytes.
-		ok := !failed(loader.call(memoryLoaderCreateReference, f5.ptr(), uintptr(unsafe.Pointer(&d[0])),
-			uintptr(len(d)), 0, uintptr(unsafe.Pointer(&file)))) &&
-			!failed(builder.call(fontSetBuilder1AddFontFile, file.ptr()))
+		ok := !failed(ffi.MemoryLoaderCreateReference(loader.ptr(), f5.ptr(), &d[0], uintptr(len(d)), 0, unsafe.Pointer(&file))) &&
+			!failed(ffi.FontSetBuilder1AddFontFile(builder.ptr(), file.ptr()))
 		if file != nil {
 			file.release()
 		}
@@ -186,12 +174,12 @@ func buildFonts(partial bool, data [][]byte) (bool, error) {
 			return false, bad
 		}
 	}
-	if failed(builder.call(fontSetBuilderCreateFontSet, uintptr(unsafe.Pointer(&set)))) {
+	if failed(ffi.FontSetBuilderCreateFontSet(builder.ptr(), unsafe.Pointer(&set))) {
 		return false, errors.New("DirectWrite cannot make the font set")
 	}
 	defer set.release()
 	var c *comObject
-	if failed(f5.call(dw3CreateFontCollectionFromSet, set.ptr(), uintptr(unsafe.Pointer(&c)))) {
+	if failed(ffi.DW3CreateFontCollectionFromSet(f5.ptr(), set.ptr(), unsafe.Pointer(&c))) {
 		return false, errors.New("DirectWrite cannot make the collection")
 	}
 	if appFonts != nil {

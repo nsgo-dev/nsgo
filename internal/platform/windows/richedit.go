@@ -11,23 +11,14 @@ import (
 	"runtime"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"unicode/utf16"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
-	msftedit                 = syscall.NewLazyDLL("msftedit.dll")
-	createTextServicesProc   = msftedit.NewProc("CreateTextServices")
-	shutdownTextServicesProc = msftedit.NewProc("ShutdownTextServices")
-
-	richEditGetDC       = user32.NewProc("GetDC")
-	richEditReleaseDC   = user32.NewProc("ReleaseDC")
-	richEditGetSysColor = user32.NewProc("GetSysColor")
-	sysStringLen        = oleaut32.NewProc("SysStringLen")
-
 	iidTextServices  = parseGUID(iidTextServicesStr)
 	iidTextServices2 = parseGUID(iidTextServices2Str)
 	iidTextHost      = parseGUID(iidTextHostStr)
@@ -55,7 +46,7 @@ func richEditAvailable() bool {
 			if unsafe.Sizeof(uintptr(0)) != 8 {
 				return false
 			}
-			return createTextServicesProc.Find() == nil
+			return ffi.ProcCreateTextServices.Find() == nil
 		}()
 	})
 	return richEditAvailableVal
@@ -110,60 +101,114 @@ var richEditHostVtbl [th2VtblSize]uintptr
 
 func init() {
 	richEditHostVtbl = [th2VtblSize]uintptr{
-		thQueryInterface:                  syscall.NewCallback(reHostQueryInterface),
-		thAddRef:                          syscall.NewCallback(reHostAddRef),
-		thRelease:                         syscall.NewCallback(reHostRelease),
-		thTxGetDC:                         syscall.NewCallback(reHostTxGetDC),
-		thTxReleaseDC:                     syscall.NewCallback(reHostTxReleaseDC),
-		thTxShowScrollBar:                 syscall.NewCallback(reHostTxShowScrollBar),
-		thTxEnableScrollBar:               syscall.NewCallback(reHostTxEnableScrollBar),
-		thTxSetScrollRange:                syscall.NewCallback(reHostTxSetScrollRange),
-		thTxSetScrollPos:                  syscall.NewCallback(reHostTxSetScrollPos),
-		thTxInvalidateRect:                syscall.NewCallback(reHostTxInvalidateRect),
-		thTxViewChange:                    syscall.NewCallback(reHostTxViewChange),
-		thTxCreateCaret:                   syscall.NewCallback(reHostTxCreateCaret),
-		thTxShowCaret:                     syscall.NewCallback(reHostTxShowCaret),
-		thTxSetCaretPos:                   syscall.NewCallback(reHostTxSetCaretPos),
-		thTxSetTimer:                      syscall.NewCallback(reHostTxSetTimer),
-		thTxKillTimer:                     syscall.NewCallback(reHostTxKillTimer),
-		thTxScrollWindowEx:                syscall.NewCallback(reHostTxScrollWindowEx),
-		thTxSetCapture:                    syscall.NewCallback(reHostTxSetCapture),
-		thTxSetFocus:                      syscall.NewCallback(reHostTxSetFocus),
-		thTxSetCursor:                     syscall.NewCallback(reHostTxSetCursor),
-		thTxScreenToClient:                syscall.NewCallback(reHostTxScreenToClient),
-		thTxClientToScreen:                syscall.NewCallback(reHostTxClientToScreen),
-		thTxActivate:                      syscall.NewCallback(reHostTxActivate),
-		thTxDeactivate:                    syscall.NewCallback(reHostTxDeactivate),
-		thTxGetClientRect:                 syscall.NewCallback(reHostTxGetClientRect),
-		thTxGetViewInset:                  syscall.NewCallback(reHostTxGetViewInset),
-		thTxGetCharFormat:                 syscall.NewCallback(reHostTxGetCharFormat),
-		thTxGetParaFormat:                 syscall.NewCallback(reHostTxGetParaFormat),
-		thTxGetSysColor:                   syscall.NewCallback(reHostTxGetSysColor),
-		thTxGetBackStyle:                  syscall.NewCallback(reHostTxGetBackStyle),
-		thTxGetMaxLength:                  syscall.NewCallback(reHostTxGetMaxLength),
-		thTxGetScrollBars:                 syscall.NewCallback(reHostTxGetScrollBars),
-		thTxGetPasswordChar:               syscall.NewCallback(reHostTxGetPasswordChar),
-		thTxGetAcceleratorPos:             syscall.NewCallback(reHostTxGetAcceleratorPos),
-		thTxGetExtent:                     syscall.NewCallback(reHostTxGetExtent),
-		thOnTxCharFormatChange:            syscall.NewCallback(reHostOnTxCharFormatChange),
-		thOnTxParaFormatChange:            syscall.NewCallback(reHostOnTxParaFormatChange),
-		thTxGetPropertyBits:               syscall.NewCallback(reHostTxGetPropertyBits),
-		thTxNotify:                        syscall.NewCallback(reHostTxNotify),
-		thTxImmGetContext:                 syscall.NewCallback(reHostTxImmGetContext),
-		thTxImmReleaseContext:             syscall.NewCallback(reHostTxImmReleaseContext),
-		thTxGetSelectionBarWidth:          syscall.NewCallback(reHostTxGetSelectionBarWidth),
-		th2TxIsDoubleClickPending:         syscall.NewCallback(reHostTxIsDoubleClickPending),
-		th2TxGetWindow:                    syscall.NewCallback(reHostTxGetWindow),
-		th2TxSetForegroundWindow:          syscall.NewCallback(reHostTxSetForegroundWindow),
-		th2TxGetPalette:                   syscall.NewCallback(reHostTxGetPalette),
-		th2TxGetEastAsianFlags:            syscall.NewCallback(reHostTxGetEastAsianFlags),
-		th2TxSetCursor2:                   syscall.NewCallback(reHostTxSetCursor2),
-		th2TxFreeTextServicesNotification: syscall.NewCallback(reHostTxFreeTextServicesNotification),
-		th2TxGetEditStyle:                 syscall.NewCallback(reHostTxGetEditStyle),
-		th2TxGetWindowStyles:              syscall.NewCallback(reHostTxGetWindowStyles),
-		th2TxShowDropCaret:                syscall.NewCallback(reHostTxShowDropCaret),
-		th2TxDestroyCaret:                 syscall.NewCallback(reHostTxDestroyCaret),
-		th2TxGetHorzExtent:                syscall.NewCallback(reHostTxGetHorzExtent),
+		thQueryInterface: ffi.ReHostQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return reHostQueryInterface((*richEditHost)(a0), (*guid)(a1), a2)
+		}),
+		thAddRef:      ffi.ReHostAddRef(func(a0 unsafe.Pointer) uintptr { return reHostAddRef((*richEditHost)(a0)) }),
+		thRelease:     ffi.ReHostRelease(func(a0 unsafe.Pointer) uintptr { return reHostRelease((*richEditHost)(a0)) }),
+		thTxGetDC:     ffi.ReHostTxGetDC(func(a0 unsafe.Pointer) uintptr { return reHostTxGetDC((*richEditHost)(a0)) }),
+		thTxReleaseDC: ffi.ReHostTxReleaseDC(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxReleaseDC((*richEditHost)(a0), a1) }),
+		thTxShowScrollBar: ffi.ReHostTxShowScrollBar(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+			return reHostTxShowScrollBar((*richEditHost)(a0), a1, a2)
+		}),
+		thTxEnableScrollBar: ffi.ReHostTxEnableScrollBar(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+			return reHostTxEnableScrollBar((*richEditHost)(a0), a1, a2)
+		}),
+		thTxSetScrollRange: ffi.ReHostTxSetScrollRange(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
+			return reHostTxSetScrollRange((*richEditHost)(a0), a1, a2, a3, a4)
+		}),
+		thTxSetScrollPos: ffi.ReHostTxSetScrollPos(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+			return reHostTxSetScrollPos((*richEditHost)(a0), a1, a2, a3)
+		}),
+		thTxInvalidateRect: ffi.ReHostTxInvalidateRect(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+			return reHostTxInvalidateRect((*richEditHost)(a0), a1, a2)
+		}),
+		thTxViewChange: ffi.ReHostTxViewChange(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxViewChange((*richEditHost)(a0), a1) }),
+		thTxCreateCaret: ffi.ReHostTxCreateCaret(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+			return reHostTxCreateCaret((*richEditHost)(a0), a1, a2, a3)
+		}),
+		thTxShowCaret: ffi.ReHostTxShowCaret(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxShowCaret((*richEditHost)(a0), a1) }),
+		thTxSetCaretPos: ffi.ReHostTxSetCaretPos(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+			return reHostTxSetCaretPos((*richEditHost)(a0), a1, a2)
+		}),
+		thTxSetTimer: ffi.ReHostTxSetTimer(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+			return reHostTxSetTimer((*richEditHost)(a0), a1, a2)
+		}),
+		thTxKillTimer: ffi.ReHostTxKillTimer(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxKillTimer((*richEditHost)(a0), a1) }),
+		thTxScrollWindowEx: ffi.ReHostTxScrollWindowEx(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) uintptr {
+			return reHostTxScrollWindowEx((*richEditHost)(a0), a1, a2, a3, a4, a5, a6, a7)
+		}),
+		thTxSetCapture: ffi.ReHostTxSetCapture(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxSetCapture((*richEditHost)(a0), a1) }),
+		thTxSetFocus:   ffi.ReHostTxSetFocus(func(a0 unsafe.Pointer) uintptr { return reHostTxSetFocus((*richEditHost)(a0)) }),
+		thTxSetCursor: ffi.ReHostTxSetCursor(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+			return reHostTxSetCursor((*richEditHost)(a0), a1, a2)
+		}),
+		thTxScreenToClient: ffi.ReHostTxScreenToClient(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostTxScreenToClient((*richEditHost)(a0), (*point)(a1))
+		}),
+		thTxClientToScreen: ffi.ReHostTxClientToScreen(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostTxClientToScreen((*richEditHost)(a0), (*point)(a1))
+		}),
+		thTxActivate:   ffi.ReHostTxActivate(func(a0 unsafe.Pointer, a1 *int32) uintptr { return reHostTxActivate((*richEditHost)(a0), a1) }),
+		thTxDeactivate: ffi.ReHostTxDeactivate(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxDeactivate((*richEditHost)(a0), a1) }),
+		thTxGetClientRect: ffi.ReHostTxGetClientRect(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostTxGetClientRect((*richEditHost)(a0), (*rect)(a1))
+		}),
+		thTxGetViewInset: ffi.ReHostTxGetViewInset(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostTxGetViewInset((*richEditHost)(a0), (*rect)(a1))
+		}),
+		thTxGetCharFormat: ffi.ReHostTxGetCharFormat(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostTxGetCharFormat((*richEditHost)(a0), (**charFormatW)(a1))
+		}),
+		thTxGetParaFormat: ffi.ReHostTxGetParaFormat(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostTxGetParaFormat((*richEditHost)(a0), (**paraFormat2)(a1))
+		}),
+		thTxGetSysColor:       ffi.ReHostTxGetSysColor(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxGetSysColor((*richEditHost)(a0), a1) }),
+		thTxGetBackStyle:      ffi.ReHostTxGetBackStyle(func(a0 unsafe.Pointer, a1 *uint32) uintptr { return reHostTxGetBackStyle((*richEditHost)(a0), a1) }),
+		thTxGetMaxLength:      ffi.ReHostTxGetMaxLength(func(a0 unsafe.Pointer, a1 *uint32) uintptr { return reHostTxGetMaxLength((*richEditHost)(a0), a1) }),
+		thTxGetScrollBars:     ffi.ReHostTxGetScrollBars(func(a0 unsafe.Pointer, a1 *uint32) uintptr { return reHostTxGetScrollBars((*richEditHost)(a0), a1) }),
+		thTxGetPasswordChar:   ffi.ReHostTxGetPasswordChar(func(a0 unsafe.Pointer, a1 *uint16) uintptr { return reHostTxGetPasswordChar((*richEditHost)(a0), a1) }),
+		thTxGetAcceleratorPos: ffi.ReHostTxGetAcceleratorPos(func(a0 unsafe.Pointer, a1 *int32) uintptr { return reHostTxGetAcceleratorPos((*richEditHost)(a0), a1) }),
+		thTxGetExtent: ffi.ReHostTxGetExtent(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostTxGetExtent((*richEditHost)(a0), (*sizeL)(a1))
+		}),
+		thOnTxCharFormatChange: ffi.ReHostOnTxCharFormatChange(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostOnTxCharFormatChange((*richEditHost)(a0), (*charFormatW)(a1))
+		}),
+		thOnTxParaFormatChange: ffi.ReHostOnTxParaFormatChange(func(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+			return reHostOnTxParaFormatChange((*richEditHost)(a0), (*paraFormat2)(a1))
+		}),
+		thTxGetPropertyBits: ffi.ReHostTxGetPropertyBits(func(a0 unsafe.Pointer, a1 uintptr, a2 *uint32) uintptr {
+			return reHostTxGetPropertyBits((*richEditHost)(a0), a1, a2)
+		}),
+		thTxNotify: ffi.ReHostTxNotify(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return reHostTxNotify((*richEditHost)(a0), a1, a2)
+		}),
+		thTxImmGetContext:     ffi.ReHostTxImmGetContext(func(a0 unsafe.Pointer) uintptr { return reHostTxImmGetContext((*richEditHost)(a0)) }),
+		thTxImmReleaseContext: ffi.ReHostTxImmReleaseContext(func(a0 unsafe.Pointer, a1 uintptr) uintptr { return reHostTxImmReleaseContext((*richEditHost)(a0), a1) }),
+		thTxGetSelectionBarWidth: ffi.ReHostTxGetSelectionBarWidth(func(a0 unsafe.Pointer, a1 *int32) uintptr {
+			return reHostTxGetSelectionBarWidth((*richEditHost)(a0), a1)
+		}),
+		th2TxIsDoubleClickPending: ffi.ReHostTxIsDoubleClickPending(func(a0 unsafe.Pointer) uintptr { return reHostTxIsDoubleClickPending((*richEditHost)(a0)) }),
+		th2TxGetWindow:            ffi.ReHostTxGetWindow(func(a0 unsafe.Pointer, a1 *uintptr) uintptr { return reHostTxGetWindow((*richEditHost)(a0), a1) }),
+		th2TxSetForegroundWindow:  ffi.ReHostTxSetForegroundWindow(func(a0 unsafe.Pointer) uintptr { return reHostTxSetForegroundWindow((*richEditHost)(a0)) }),
+		th2TxGetPalette:           ffi.ReHostTxGetPalette(func(a0 unsafe.Pointer) uintptr { return reHostTxGetPalette((*richEditHost)(a0)) }),
+		th2TxGetEastAsianFlags:    ffi.ReHostTxGetEastAsianFlags(func(a0 unsafe.Pointer, a1 *int32) uintptr { return reHostTxGetEastAsianFlags((*richEditHost)(a0), a1) }),
+		th2TxSetCursor2: ffi.ReHostTxSetCursor2(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+			return reHostTxSetCursor2((*richEditHost)(a0), a1, a2)
+		}),
+		th2TxFreeTextServicesNotification: ffi.ReHostTxFreeTextServicesNotification(func(a0 unsafe.Pointer) uintptr { return reHostTxFreeTextServicesNotification((*richEditHost)(a0)) }),
+		th2TxGetEditStyle: ffi.ReHostTxGetEditStyle(func(a0 unsafe.Pointer, a1 uintptr, a2 *uint32) uintptr {
+			return reHostTxGetEditStyle((*richEditHost)(a0), a1, a2)
+		}),
+		th2TxGetWindowStyles: ffi.ReHostTxGetWindowStyles(func(a0 unsafe.Pointer, a1 *uint32, a2 *uint32) uintptr {
+			return reHostTxGetWindowStyles((*richEditHost)(a0), a1, a2)
+		}),
+		th2TxShowDropCaret: ffi.ReHostTxShowDropCaret(func(a0 unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+			return reHostTxShowDropCaret((*richEditHost)(a0), a1, a2, a3)
+		}),
+		th2TxDestroyCaret:  ffi.ReHostTxDestroyCaret(func(a0 unsafe.Pointer) uintptr { return reHostTxDestroyCaret((*richEditHost)(a0)) }),
+		th2TxGetHorzExtent: ffi.ReHostTxGetHorzExtent(func(a0 unsafe.Pointer, a1 *int32) uintptr { return reHostTxGetHorzExtent((*richEditHost)(a0), a1) }),
 	}
 }
 
@@ -189,7 +234,7 @@ func newRichEditHost(in *textInput) *richEditHost {
 	richEditHostsMu.Unlock()
 
 	var unk *comObject
-	hr, _, _ := createTextServicesProc.Call(0, uintptr(unsafe.Pointer(h)), uintptr(unsafe.Pointer(&unk)))
+	hr := ffi.CreateTextServices(0, unsafe.Pointer(h), unsafe.Pointer(&unk))
 	if failed(hr) || unk == nil {
 		h.in = nil
 		reHostRelease(h)
@@ -197,8 +242,8 @@ func newRichEditHost(in *textInput) *richEditHost {
 	}
 	ts2 := unk.query(&iidTextServices2)
 	if ts2 == nil {
-		if shutdownTextServicesProc.Find() == nil {
-			shutdownTextServicesProc.Call(unk.ptr())
+		if ffi.ProcShutdownTextServices.Find() == nil {
+			ffi.ShutdownTextServices(unk.ptr())
 		} else {
 			unk.release()
 		}
@@ -213,7 +258,7 @@ func newRichEditHost(in *textInput) *richEditHost {
 	h.applyAllConfig(true)
 	rc := h.clientRect()
 	h.clientBottom = rc.Bottom
-	h.ts2.call(tsOnTxInPlaceActivate, uintptr(unsafe.Pointer(&rc)))
+	ffi.TSOnTxInPlaceActivate(h.ts2.ptr(), unsafe.Pointer(&rc))
 	h.activated = true
 	h.syncYOffset(false)
 	h.suppressNotify--
@@ -235,15 +280,15 @@ func (h *richEditHost) close() {
 			h.focusLose()
 		}
 		if h.activated {
-			h.ts2.call(tsOnTxInPlaceDeactivate)
+			ffi.TSOnTxInPlaceDeactivate(h.ts2.ptr())
 			h.activated = false
 		}
 		h.ts2.release()
 		h.ts2 = nil
 	}
 	if h.unk != nil {
-		if shutdownTextServicesProc.Find() == nil {
-			shutdownTextServicesProc.Call(h.unk.ptr())
+		if ffi.ProcShutdownTextServices.Find() == nil {
+			ffi.ShutdownTextServices(h.unk.ptr())
 		} else {
 			h.unk.release()
 		}
@@ -325,7 +370,7 @@ func (h *richEditHost) syncYOffset(forceNotify bool) {
 		return
 	}
 	h.suppressNotify++
-	h.ts2.call(tsOnTxPropertyBitsChange, uintptr(txtBitClientRectChange|txtBitExtentChange), uintptr(txtBitClientRectChange|txtBitExtentChange))
+	ffi.TSOnTxPropertyBitsChange(h.ts2.ptr(), uintptr(txtBitClientRectChange|txtBitExtentChange), uintptr(txtBitClientRectChange|txtBitExtentChange))
 	h.suppressNotify--
 }
 
@@ -334,7 +379,7 @@ func (h *richEditHost) sendMessage(msg uint32, wParam, lParam uintptr) (uintptr,
 		return 0, false
 	}
 	var res uintptr
-	hr := h.ts2.call(tsTxSendMessage, uintptr(msg), wParam, lParam, uintptr(unsafe.Pointer(&res)))
+	hr := ffi.TSTxSendMessage(h.ts2.ptr(), uintptr(msg), wParam, lParam, &res)
 	return res, !failed(hr)
 }
 
@@ -348,7 +393,7 @@ func (h *richEditHost) focusGain(imeEnabled bool) {
 		return
 	}
 	h.focused = true
-	h.ts2.call(tsOnTxUIActivate)
+	ffi.TSOnTxUIActivate(h.ts2.ptr())
 	h.sendMessage(wmSetFocus, 0, 0)
 	if imeEnabled {
 		h.sendMessage(wmImeSetContext, 1, iscShowUIAll&^iscShowUIComposit)
@@ -377,7 +422,7 @@ func (h *richEditHost) focusLose() {
 		h.sendMessage(wmImeSetContext, 0, iscShowUIAll&^iscShowUIComposit)
 		h.imeActive = false
 	}
-	h.ts2.call(tsOnTxUIDeactivate)
+	ffi.TSOnTxUIDeactivate(h.ts2.ptr())
 }
 
 func (h *richEditHost) applyAllConfig(initial bool) {
@@ -400,7 +445,7 @@ func (h *richEditHost) applyAllConfig(initial bool) {
 	if initial {
 		mask |= txtBitRichText
 	}
-	h.ts2.call(tsOnTxPropertyBitsChange, uintptr(mask), uintptr(bits))
+	ffi.TSOnTxPropertyBitsChange(h.ts2.ptr(), uintptr(mask), uintptr(bits))
 
 	es, esMask := richEditEditStyle(cfg)
 	h.sendMessage(emSetEditStyle, uintptr(es), uintptr(esMask))
@@ -415,8 +460,7 @@ func (h *richEditHost) applyAllConfig(initial bool) {
 	h.sendMessage(emSetCharFormat, scfAll, uintptr(unsafe.Pointer(&h.cf)))
 	h.sendMessage(emSetParaFormat, 0, uintptr(unsafe.Pointer(&h.pf)))
 	h.sendMessage(emSetEventMask, 0, uintptr(enmChange|enmSelChange|enmScroll|enmRequestResize))
-	h.ts2.call(tsOnTxPropertyBitsChange, uintptr(txtBitCharFormatChange|txtBitParaFormatChange|txtBitScrollBarChange|txtBitMaxLengthChange|txtBitBackStyleChange),
-		uintptr(txtBitCharFormatChange|txtBitParaFormatChange|txtBitScrollBarChange|txtBitMaxLengthChange|txtBitBackStyleChange))
+	ffi.TSOnTxPropertyBitsChange(h.ts2.ptr(), uintptr(txtBitCharFormatChange|txtBitParaFormatChange|txtBitScrollBarChange|txtBitMaxLengthChange|txtBitBackStyleChange), uintptr(txtBitCharFormatChange|txtBitParaFormatChange|txtBitScrollBarChange|txtBitMaxLengthChange|txtBitBackStyleChange))
 	h.syncYOffset(false)
 }
 
@@ -472,11 +516,11 @@ func (h *richEditHost) getText() string {
 		return ""
 	}
 	var bstr *uint16
-	if failed(h.ts2.call(tsTxGetText, uintptr(unsafe.Pointer(&bstr)))) || bstr == nil {
+	if failed(ffi.TSTxGetText(h.ts2.ptr(), &bstr)) || bstr == nil {
 		return ""
 	}
-	defer sysFreeString.Call(uintptr(unsafe.Pointer(bstr)))
-	n, _, _ := sysStringLen.Call(uintptr(unsafe.Pointer(bstr)))
+	defer ffi.SysFreeString(unsafe.Pointer(bstr))
+	n := ffi.SysStringLen(bstr)
 	if n == 0 {
 		return ""
 	}
@@ -657,12 +701,7 @@ func (h *richEditHost) vScrollMetrics() (pos, contentHeight float32, ok bool) {
 	}
 	pos = float32(max(cur.Y, 0)) / scale
 	var minV, maxV, posV, pageV, enabled int32
-	hr := h.ts2.call(tsTxGetVScroll,
-		uintptr(unsafe.Pointer(&minV)),
-		uintptr(unsafe.Pointer(&maxV)),
-		uintptr(unsafe.Pointer(&posV)),
-		uintptr(unsafe.Pointer(&pageV)),
-		uintptr(unsafe.Pointer(&enabled)))
+	hr := ffi.TSTxGetVScroll(h.ts2.ptr(), &minV, &maxV, &posV, &pageV, &enabled)
 	if !failed(hr) && maxV > minV {
 		return pos, max(float32(maxV-minV)/scale+h.yOffset, h.height), true
 	}
@@ -737,7 +776,7 @@ func (h *richEditHost) localToScreen(pt *point) bool {
 	gx, gy := world.apply(lx, ly)
 	pt.X = int32(math.Round(gx * s))
 	pt.Y = int32(math.Round(gy * s))
-	r, _, _ := clientToScreen.Call(in.w.hwnd, uintptr(unsafe.Pointer(pt)))
+	r := ffi.ClientToScreen(in.w.hwnd, unsafe.Pointer(pt))
 	return r != 0
 }
 
@@ -747,7 +786,7 @@ func (h *richEditHost) screenToClient(pt *point) bool {
 		return false
 	}
 	in := h.in
-	r, _, _ := screenToClient.Call(in.w.hwnd, uintptr(unsafe.Pointer(pt)))
+	r := ffi.ScreenToClient(in.w.hwnd, unsafe.Pointer(pt))
 	if r == 0 {
 		return false
 	}
@@ -769,9 +808,7 @@ func (h *richEditHost) onSetCursor(at driver.Point) bool {
 	px := int32(math.Round(float64(lx) * s))
 	py := int32(math.Round(float64(ly-h.yOffset) * s))
 	rc := h.clientRect()
-	hr := h.ts2.call(tsOnTxSetCursor,
-		dvAspectContent, 0, 0, 0, 0, 0,
-		uintptr(unsafe.Pointer(&rc)), uintptr(px), uintptr(py))
+	hr := ffi.TSOnTxSetCursor(h.ts2.ptr(), dvAspectContent, 0, 0, 0, 0, 0, unsafe.Pointer(&rc), uintptr(px), uintptr(py))
 	return !failed(hr)
 }
 
@@ -793,7 +830,7 @@ func (h *richEditHost) drawD2D(p *painter, world matrix) bool {
 	p.setTransform(drawM)
 
 	bounds := h.clientRect()
-	hr := h.ts2.call(ts2TxDrawD2D, p.dc.ptr(), uintptr(unsafe.Pointer(&bounds)), 0, uintptr(uint32(txtViewActive)))
+	hr := ffi.TS2TxDrawD2D(h.ts2.ptr(), p.dc.ptr(), unsafe.Pointer(&bounds), 0, uintptr(uint32(txtViewActive)))
 
 	// TxDrawD2D may alter the render target's transform internally; force the painter to re-emit world on the next draw call.
 	p.set = false
@@ -824,7 +861,7 @@ func (w *window) setRichEditTimer(in *textInput, richID uintptr, timeoutMs uint3
 		w.nextReTimer++
 		w.reTimers[winID] = richEditTimerEntry{in: in, richID: richID}
 	}
-	r, _, _ := setTimer.Call(w.hwnd, winID, uintptr(timeoutMs), 0)
+	r := ffi.SetTimer(w.hwnd, winID, uintptr(timeoutMs), 0)
 	return r != 0
 }
 
@@ -835,7 +872,7 @@ func (w *window) killRichEditTimer(in *textInput, richID uintptr) {
 	for id, e := range w.reTimers {
 		if e.in == in && e.richID == richID {
 			if w.hwnd != 0 {
-				killTimer.Call(w.hwnd, id)
+				ffi.KillTimer(w.hwnd, id)
 			}
 			delete(w.reTimers, id)
 			return
@@ -850,7 +887,7 @@ func (w *window) killRichEditTimers(in *textInput) {
 	for id, e := range w.reTimers {
 		if e.in == in {
 			if w.hwnd != 0 {
-				killTimer.Call(w.hwnd, id)
+				ffi.KillTimer(w.hwnd, id)
 			}
 			delete(w.reTimers, id)
 		}
@@ -903,7 +940,7 @@ func reHostTxGetDC(h *richEditHost) uintptr {
 	if hwnd == 0 {
 		return 0
 	}
-	dc, _, _ := richEditGetDC.Call(hwnd)
+	dc := ffi.GetDC(hwnd)
 	return dc
 }
 
@@ -911,7 +948,7 @@ func reHostTxReleaseDC(h *richEditHost, hdc uintptr) uintptr {
 	if hdc == 0 {
 		return 0
 	}
-	r, _, _ := richEditReleaseDC.Call(h.hwnd(), hdc)
+	r := ffi.ReleaseDC(h.hwnd(), hdc)
 	return r
 }
 
@@ -1029,12 +1066,12 @@ func reHostTxSetCapture(h *richEditHost, fCapture uintptr) uintptr {
 	}
 	if fCapture != 0 {
 		h.in.w.selecting = h.in
-		setCapture.Call(h.in.w.hwnd)
+		ffi.SetCapture(h.in.w.hwnd)
 	} else {
 		if h.in.w.selecting == h.in {
 			h.in.w.selecting = nil
 		}
-		releaseCapture.Call()
+		ffi.ReleaseCapture()
 	}
 	return 0
 }
@@ -1048,10 +1085,10 @@ func reHostTxSetFocus(h *richEditHost) uintptr {
 
 func reHostTxSetCursor(h *richEditHost, hcur, fText uintptr) uintptr {
 	if hcur == 0 && fText != 0 {
-		hcur, _, _ = loadCursorW.Call(0, idcIBeam)
+		hcur = ffi.LoadCursorW(0, idcIBeam)
 	}
 	if hcur != 0 {
-		setCursor.Call(hcur)
+		ffi.SetCursor(hcur)
 	}
 	return 0
 }
@@ -1141,7 +1178,7 @@ func reHostTxGetSysColor(h *richEditHost, nIndex uintptr) uintptr {
 			}
 		}
 	}
-	r, _, _ := richEditGetSysColor.Call(nIndex)
+	r := ffi.GetSysColor(nIndex)
 	return r
 }
 
@@ -1275,13 +1312,13 @@ func reHostTxImmGetContext(h *richEditHost) uintptr {
 	if hwnd == 0 {
 		return 0
 	}
-	himc, _, _ := immGetContext.Call(hwnd)
+	himc := ffi.ImmGetContext(hwnd)
 	return himc
 }
 
 func reHostTxImmReleaseContext(h *richEditHost, himc uintptr) uintptr {
 	if himc != 0 {
-		immReleaseContext.Call(h.hwnd(), himc)
+		ffi.ImmReleaseContext(h.hwnd(), himc)
 	}
 	return 0
 }
@@ -1310,7 +1347,7 @@ func reHostTxGetWindow(h *richEditHost, phwnd *uintptr) uintptr {
 
 func reHostTxSetForegroundWindow(h *richEditHost) uintptr {
 	if hwnd := h.hwnd(); hwnd != 0 {
-		setForegroundWindow.Call(hwnd)
+		ffi.SetForegroundWindow(hwnd)
 	}
 	return sOK
 }
@@ -1328,10 +1365,10 @@ func reHostTxGetEastAsianFlags(h *richEditHost, pFlags *int32) uintptr {
 
 func reHostTxSetCursor2(h *richEditHost, hcur, bText uintptr) uintptr {
 	if hcur == 0 && bText != 0 {
-		hcur, _, _ = loadCursorW.Call(0, idcIBeam)
+		hcur = ffi.LoadCursorW(0, idcIBeam)
 	}
 	if hcur != 0 {
-		prev, _, _ := setCursor.Call(hcur)
+		prev := ffi.SetCursor(hcur)
 		return prev
 	}
 	return 0

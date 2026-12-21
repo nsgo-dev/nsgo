@@ -9,10 +9,10 @@ import (
 	"runtime"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestWebAudioMutePersistsAcrossNavigation(t *testing.T) {
@@ -46,7 +46,7 @@ func TestWebAudioMutePersistsAcrossNavigation(t *testing.T) {
 		return
 	}
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -88,7 +88,7 @@ func TestWebAudioMutePersistsAcrossNavigation(t *testing.T) {
 				native = v.web.web
 				if audio := native.query(&iidWeb8); audio != nil {
 					supported = true
-					hr = audio.call(web8GetIsMuted, uintptr(unsafe.Pointer(&muted)))
+					hr = ffi.Web8GetIsMuted(audio.ptr(), &muted)
 					audio.release()
 				}
 				break

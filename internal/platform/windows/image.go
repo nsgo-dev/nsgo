@@ -21,6 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // progressInterval spaces an image's progress reports.
@@ -491,7 +492,7 @@ func (s *imageSlot) bitmapOf(dc *comObject, tint driver.Color) *comObject {
 				pix = make([]byte, len(pix))
 				tintInto(pix, s.pic.frames[frame].Pix, tint)
 			}
-			if !failed(s.bitmap.call(bitmapCopyFromMemory, 0, uintptr(unsafe.Pointer(&pix[0])), uintptr(s.pic.width*4))) {
+			if !failed(ffi.BitmapCopyFromMemory(s.bitmap.ptr(), 0, &pix[0], uintptr(s.pic.width*4))) {
 				s.tint, s.bitmapFrame = tint, frame
 				return s.bitmap
 			}
@@ -527,11 +528,11 @@ func createColorContext(dc *comObject, cs driver.ImageColorSpace) *comObject {
 	switch cs {
 	case driver.ImageColorSpaceDisplayP3:
 		icc := displayP3ICCProfile()
-		if failed(dc.call(dcCreateColorContext, d2dColorSpaceCustom, uintptr(unsafe.Pointer(&icc[0])), uintptr(len(icc)), uintptr(unsafe.Pointer(&cc)))) {
+		if failed(ffi.DCCreateColorContext(dc.ptr(), d2dColorSpaceCustom, &icc[0], uintptr(len(icc)), unsafe.Pointer(&cc))) {
 			return nil
 		}
 	case driver.ImageColorSpaceExtendedLinearSRGB:
-		if failed(dc.call(dcCreateColorContext, d2dColorSpaceSCRGB, 0, 0, uintptr(unsafe.Pointer(&cc)))) {
+		if failed(ffi.DCCreateColorContext(dc.ptr(), d2dColorSpaceSCRGB, nil, 0, unsafe.Pointer(&cc))) {
 			return nil
 		}
 	}
@@ -547,8 +548,7 @@ func pictureBitmap(dc *comObject, p *picture, pix []byte, cs driver.ImageColorSp
 		props.colorContext = cc.ptr()
 	}
 	var bmp *comObject
-	if failed(dc.callSize(dcCreateBitmap, uint32(p.width), uint32(p.height), uintptr(unsafe.Pointer(&pix[0])),
-		uintptr(p.width*4), uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) {
+	if failed(ffi.DCCreateBitmap(dc.ptr(), ffi.SizeU{Width: uint32(p.width), Height: uint32(p.height)}, &pix[0], uintptr(p.width*4), unsafe.Pointer(&props), unsafe.Pointer(&bmp))) {
 		return nil
 	}
 	return bmp
@@ -688,7 +688,7 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 	interpolation := imageInterpolation(v.imageConfig().Sampling)
 	blur := max(float32(v.imageConfig().BlurRadius), 0)
 	if blur <= 0 {
-		p.dc.callF(rtDrawBitmap, 0b100, bmp.ptr(), uintptr(unsafe.Pointer(&d)), f32(1), interpolation, 0)
+		ffi.RTDrawBitmap(p.dc.ptr(), bmp.ptr(), unsafe.Pointer(&d), 1, interpolation, nil)
 		return
 	}
 	effect := s.blurOf(p.dc)
@@ -703,12 +703,12 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 	sigma := blur / 2 / float32(max(min(sx, sy), 1e-6))
 	const standardDeviation, borderMode, borderHard = 0, 2, 1
 	const d2dPropertyEnum = 11
-	effect.call(effectSetValue, standardDeviation, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
+	ffi.EffectSetValue(effect.ptr(), standardDeviation, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
 	hard := uint32(borderHard)
-	effect.call(effectSetValue, borderMode, d2dPropertyEnum, uintptr(unsafe.Pointer(&hard)), 4)
-	effect.call(effectSetInput, 0, bmp.ptr(), 1)
+	ffi.EffectSetValue(effect.ptr(), borderMode, d2dPropertyEnum, unsafe.Pointer(&hard), 4)
+	ffi.EffectSetInput(effect.ptr(), 0, bmp.ptr(), 1)
 	var out *comObject
-	effect.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+	ffi.EffectGetOutput(effect.ptr(), unsafe.Pointer(&out))
 	if out == nil {
 		return
 	}
@@ -716,11 +716,11 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 	p.pushClipRect(d)
 	saved := p.m
 	p.setTransform(scaling(sx, sy).then(translation(float64(d.left), float64(d.top))).then(saved))
-	p.dc.call(dcDrawImage, out.ptr(), 0, 0, interpolation, 0)
+	ffi.DCDrawImage(p.dc.ptr(), out.ptr(), nil, nil, interpolation, 0)
 	p.setTransform(saved)
 	p.pop()
 	// The effect keeps no bitmap alive between draws.
-	effect.call(effectSetInput, 0, 0, 0)
+	ffi.EffectSetInput(effect.ptr(), 0, 0, 0)
 }
 
 // blurOf returns s's blur effect, made once per device.
@@ -729,7 +729,7 @@ func (s *imageSlot) blurOf(dc *comObject) *comObject {
 		return s.blur
 	}
 	releaseAll(&s.blur)
-	if failed(dc.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidGaussianBlur)), uintptr(unsafe.Pointer(&s.blur)))) {
+	if failed(ffi.DCCreateEffect(dc.ptr(), unsafe.Pointer(&clsidGaussianBlur), unsafe.Pointer(&s.blur))) {
 		s.blur = nil
 		return nil
 	}

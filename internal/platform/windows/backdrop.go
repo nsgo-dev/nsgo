@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Backdrop filters and blend modes read what lies behind a view out of
@@ -42,7 +43,7 @@ func (p *painter) backdrop() *comObject {
 // holds, or the whole target when src is nil; nil when it holds no pixels.
 func (p *painter) backdropRect(src *rectU) *comObject {
 	var target *comObject
-	p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
+	ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
 	if target == nil {
 		return nil
 	}
@@ -66,18 +67,17 @@ func (p *painter) backdropRect(src *rectU) *comObject {
 	props := targetProperties(p.scale, premultiplied)
 	props.options = 0
 	var copied *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, max(w, 1), max(h, 1), 0, 0, uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&copied)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: max(w, 1), Height: max(h, 1)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&copied))) {
 		return nil
 	}
 	// The layers pushed so far hold what they drew until they pop.
 	p.flatten(func() {
-		p.dc.call(rtFlush, 0, 0)
+		ffi.RTFlush(p.dc.ptr(), 0, 0)
 		if src != nil {
 			r := *src
-			copied.call(bitmapCopyFromBitmap, 0, target.ptr(), uintptr(unsafe.Pointer(&r)))
+			ffi.BitmapCopyFromBitmap(copied.ptr(), 0, target.ptr(), unsafe.Pointer(&r))
 		} else {
-			copied.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+			ffi.BitmapCopyFromBitmap(copied.ptr(), 0, target.ptr(), nil)
 		}
 	})
 	return copied
@@ -86,7 +86,7 @@ func (p *painter) backdropRect(src *rectU) *comObject {
 // copyBackdropInto copies what the current target holds behind the view into dst (a target bitmap) under toDst, mapping target DIPs into dst's DIPs, in one flatten pass. It reports false when the target holds no pixels to copy.
 func (p *painter) copyBackdropInto(dst *comObject, toDst matrix) bool {
 	var target *comObject
-	p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
+	ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
 	if target == nil {
 		return false
 	}
@@ -103,22 +103,21 @@ func (p *painter) copyBackdropInto(dst *comObject, toDst matrix) bool {
 	props := targetProperties(p.scale, premultiplied)
 	props.options = 0
 	var copied *comObject
-	if failed(p.dc.callSize(dcCreateBitmap, max(w, 1), max(h, 1), 0, 0, uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&copied)))) {
+	if failed(ffi.DCCreateBitmap(p.dc.ptr(), ffi.SizeU{Width: max(w, 1), Height: max(h, 1)}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&copied))) {
 		return false
 	}
 	defer copied.release()
 	p.flatten(func() {
-		p.dc.call(rtFlush, 0, 0)
-		copied.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
-		p.dc.call(dcSetTarget, dst.ptr())
+		ffi.RTFlush(p.dc.ptr(), 0, 0)
+		ffi.BitmapCopyFromBitmap(copied.ptr(), 0, target.ptr(), nil)
+		ffi.DCSetTarget(p.dc.ptr(), dst.ptr())
 		m := p.m
 		p.setTransform(identity)
 		var clear colorF
-		p.dc.call(rtClear, uintptr(unsafe.Pointer(&clear)))
+		ffi.RTClear(p.dc.ptr(), unsafe.Pointer(&clear))
 		p.setTransform(toDst)
-		p.dc.call(dcDrawImage, copied.ptr(), 0, 0, d2dInterpolationLinear, 0)
-		p.dc.call(dcSetTarget, target.ptr())
+		ffi.DCDrawImage(p.dc.ptr(), copied.ptr(), nil, nil, d2dInterpolationLinear, 0)
+		ffi.DCSetTarget(p.dc.ptr(), target.ptr())
 		p.setTransform(m)
 	})
 	return true
@@ -144,13 +143,13 @@ func (p *painter) drawBackdrop(e *driver.Effects, b *box, world matrix) {
 	image := copied
 	chain := func(clsid *guid, set func(e *comObject)) {
 		var e, out *comObject
-		if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(clsid)), uintptr(unsafe.Pointer(&e)))) {
+		if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(clsid), unsafe.Pointer(&e))) {
 			return
 		}
 		objects = append(objects, e)
 		set(e)
-		e.call(effectSetInput, 0, image.ptr(), 1)
-		e.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+		ffi.EffectSetInput(e.ptr(), 0, image.ptr(), 1)
+		ffi.EffectGetOutput(e.ptr(), unsafe.Pointer(&out))
 		if out != nil {
 			objects = append(objects, out)
 			image = out
@@ -160,10 +159,10 @@ func (p *painter) drawBackdrop(e *driver.Effects, b *box, world matrix) {
 	if blur > 0 {
 		sigma := float32(blur)
 		chain(&clsidGaussianBlur, func(e *comObject) {
-			e.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
+			ffi.EffectSetValue(e.ptr(), 0, d2dPropertyFloat, unsafe.Pointer(&sigma), 4)
 			// The edges blur with what is beyond the window as clamped.
 			border := uint32(1) // D2D1_BORDER_MODE_HARD
-			e.call(effectSetValue, 2, d2dPropertyEnum, uintptr(unsafe.Pointer(&border)), 4)
+			ffi.EffectSetValue(e.ptr(), 2, d2dPropertyEnum, unsafe.Pointer(&border), 4)
 		})
 	}
 	if color {
@@ -174,13 +173,13 @@ func (p *painter) drawBackdrop(e *driver.Effects, b *box, world matrix) {
 			}
 		}
 		chain(&clsidColorMatrix, func(e *comObject) {
-			e.call(effectSetValue, 0, d2dPropertyMatrix5x4, uintptr(unsafe.Pointer(&rows[0])), 80)
+			ffi.EffectSetValue(e.ptr(), 0, d2dPropertyMatrix5x4, unsafe.Pointer(&rows[0]), 80)
 		})
 	}
 	p.setTransform(world)
 	p.pushClipBox(b)
 	p.setTransform(identity)
-	p.dc.call(dcDrawImage, image.ptr(), 0, 0, d2dInterpolationLinear, 0)
+	ffi.DCDrawImage(p.dc.ptr(), image.ptr(), nil, nil, d2dInterpolationLinear, 0)
 	p.pop()
 	p.setTransform(world)
 }
@@ -195,14 +194,14 @@ func (p *painter) drawBlended(mode driver.BlendMode, world matrix, area rectF, r
 	}
 	defer copied.release()
 	var list *comObject
-	if failed(p.dc.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) {
+	if failed(ffi.DCCreateCommandList(p.dc.ptr(), unsafe.Pointer(&list))) {
 		return false
 	}
 	defer list.release()
 	p.flatten(func() {
 		var target *comObject
-		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&target)))
-		p.dc.call(dcSetTarget, list.ptr())
+		ffi.DCGetTarget(p.dc.ptr(), unsafe.Pointer(&target))
+		ffi.DCSetTarget(p.dc.ptr(), list.ptr())
 		pushed, split, m, areas := p.pushed, p.split, p.m, p.areas
 		p.pushed, p.split, p.areas = nil, nil, nil
 		p.setTransform(world)
@@ -211,11 +210,11 @@ func (p *painter) drawBlended(mode driver.BlendMode, world matrix, area rectF, r
 			p.pop()
 		}
 		p.pushed, p.split, p.areas = pushed, split, areas
-		p.dc.call(dcSetTarget, target.ptr())
+		ffi.DCSetTarget(p.dc.ptr(), target.ptr())
 		target.release()
 		p.m = m
 	})
-	if failed(list.call(commandListClose)) {
+	if failed(ffi.CommandListClose(list.ptr())) {
 		return true
 	}
 	clsid, value := &clsidBlend, uint32(0)
@@ -228,14 +227,14 @@ func (p *painter) drawBlended(mode driver.BlendMode, world matrix, area rectF, r
 		value = blendModes[mode-driver.BlendMultiply]
 	}
 	var e, out *comObject
-	if failed(p.dc.call(dcCreateEffect, uintptr(unsafe.Pointer(clsid)), uintptr(unsafe.Pointer(&e)))) {
+	if failed(ffi.DCCreateEffect(p.dc.ptr(), unsafe.Pointer(clsid), unsafe.Pointer(&e))) {
 		return true
 	}
 	defer e.release()
-	e.call(effectSetValue, 0, d2dPropertyEnum, uintptr(unsafe.Pointer(&value)), 4)
-	e.call(effectSetInput, 0, copied.ptr(), 1)
-	e.call(effectSetInput, 1, list.ptr(), 1)
-	e.call(effectGetOutput, uintptr(unsafe.Pointer(&out)))
+	ffi.EffectSetValue(e.ptr(), 0, d2dPropertyEnum, unsafe.Pointer(&value), 4)
+	ffi.EffectSetInput(e.ptr(), 0, copied.ptr(), 1)
+	ffi.EffectSetInput(e.ptr(), 1, list.ptr(), 1)
+	ffi.EffectGetOutput(e.ptr(), unsafe.Pointer(&out))
 	if out == nil {
 		return true
 	}
@@ -244,7 +243,7 @@ func (p *painter) drawBlended(mode driver.BlendMode, world matrix, area rectF, r
 	p.setTransform(world)
 	p.pushClipRect(area)
 	p.setTransform(identity)
-	p.dc.call(dcDrawImage, out.ptr(), 0, 0, d2dInterpolationLinear, compositeCopy)
+	ffi.DCDrawImage(p.dc.ptr(), out.ptr(), nil, nil, d2dInterpolationLinear, compositeCopy)
 	p.pop()
 	p.setTransform(world)
 	return true

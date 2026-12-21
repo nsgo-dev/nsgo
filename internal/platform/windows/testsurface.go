@@ -17,6 +17,8 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // A surface acting as the user does, with Win32 messages posted to the window and PrintWindow captures, for the test host (testhost.go) and for nsgo dev's automation (automation.go), whose live surfaces wrap the running app's windows with no test options: test is nil.
@@ -78,12 +80,6 @@ var (
 	_ testhost.WindowSurfaces = (*testSurface)(nil)
 	_ testhost.CloseWindow    = (*testSurface)(nil)
 	_ testhost.TraySurface    = (*testSurface)(nil)
-)
-
-var (
-	hostSendMessage      = user32.NewProc("SendMessageW")
-	hostGetKeyboardState = user32.NewProc("GetKeyboardState")
-	hostSetKeyboardState = user32.NewProc("SetKeyboardState")
 )
 
 const (
@@ -149,7 +145,7 @@ func (t *testSurface) RequestClose() error {
 	if t.w.hwnd == 0 || (t.w.primary && t.w.opts.Hidden) {
 		return errors.New("this surface has no window to close")
 	}
-	t.onMain(func() { hostSendMessage.Call(t.w.hwnd, wmClose, 0, 0) })
+	t.onMain(func() { ffi.SendMessageW(t.w.hwnd, wmClose, 0, 0) })
 	return nil
 }
 
@@ -170,7 +166,7 @@ func (t *testSurface) lParam(at driver.Point) uintptr {
 
 func (t *testSurface) send(message, wParam uintptr, at driver.Point) {
 	t.scripted(func() {
-		hostSendMessage.Call(t.w.hwnd, message, wParam, t.lParam(at))
+		ffi.SendMessageW(t.w.hwnd, message, wParam, t.lParam(at))
 	})
 }
 
@@ -194,7 +190,7 @@ func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Mod
 	send := func(message, buttons uintptr) {
 		t.scripted(func() {
 			var saved [256]byte
-			hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
+			ffi.GetKeyboardState(unsafe.Pointer(&saved))
 			state := saved
 			for _, key := range []uintptr{vkControl, vkShift, vkMenu, vkLWin, vkRWin, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5} {
 				state[key] &^= 0x80
@@ -207,9 +203,9 @@ func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Mod
 					state[key.code] |= 0x80
 				}
 			}
-			hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
-			defer hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
-			hostSendMessage.Call(t.w.hwnd, message, buttons, t.lParam(at))
+			ffi.SetKeyboardState(unsafe.Pointer(&state))
+			defer ffi.SetKeyboardState(unsafe.Pointer(&saved))
+			ffi.SendMessageW(t.w.hwnd, message, buttons, t.lParam(at))
 		})
 	}
 	send(wmMouseMove, buttons)
@@ -291,7 +287,7 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 	}
 	t.scripted(func() {
 		var saved [256]byte
-		hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
+		ffi.GetKeyboardState(unsafe.Pointer(&saved))
 		state := saved
 		for _, key := range []struct {
 			code uintptr
@@ -301,9 +297,9 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 				setKey(&state, key.code, true)
 			}
 		}
-		hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
-		defer hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
-		hostSendMessage.Call(t.w.hwnd, msg, wParam, t.lParam(at))
+		ffi.SetKeyboardState(unsafe.Pointer(&state))
+		defer ffi.SetKeyboardState(unsafe.Pointer(&saved))
+		ffi.SendMessageW(t.w.hwnd, msg, wParam, t.lParam(at))
 	})
 	return nil
 }
@@ -384,7 +380,7 @@ func (t *testSurface) Pinch(at driver.Point, scales []float32) error {
 			return
 		}
 		if w.wheelPinching != nil {
-			killTimer.Call(w.hwnd, pinchTimer)
+			ffi.KillTimer(w.hwnd, pinchTimer)
 			w.wheelPinching = nil
 		}
 		g := &twoFinger{v: pinchView, kind: driver.EventPinch, at: at}
@@ -457,7 +453,7 @@ func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error
 	}
 	t.scripted(func() {
 		var saved [256]byte
-		hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
+		ffi.GetKeyboardState(unsafe.Pointer(&saved))
 		state := saved
 		for _, key := range []uintptr{vkControl, vkShift, vkMenu, vkLWin, vkRWin, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5} {
 			state[key] &^= 0x80
@@ -470,20 +466,20 @@ func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error
 				state[key.code] |= 0x80
 			}
 		}
-		hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
-		defer hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
+		ffi.SetKeyboardState(unsafe.Pointer(&state))
+		defer ffi.SetKeyboardState(unsafe.Pointer(&saved))
 		pt := point{t.w.px(at.X), t.w.px(at.Y)}
-		clientToScreen.Call(t.w.hwnd, uintptr(unsafe.Pointer(&pt)))
+		ffi.ClientToScreen(t.w.hwnd, unsafe.Pointer(&pt))
 		lParam := uintptr(uint32(uint16(pt.Y))<<16 | uint32(uint16(pt.X)))
 		if delta.Y != 0 {
 			winDelta := wheelDeltaUnits(-delta.Y, wheelStep(false))
 			wParam := uintptr(uint32(uint16(winDelta))<<16) | keys
-			hostSendMessage.Call(t.w.hwnd, wmMouseWheel, wParam, lParam)
+			ffi.SendMessageW(t.w.hwnd, wmMouseWheel, wParam, lParam)
 		}
 		if delta.X != 0 {
 			winDelta := wheelDeltaUnits(delta.X, wheelStep(true))
 			wParam := uintptr(uint32(uint16(winDelta))<<16) | keys
-			hostSendMessage.Call(t.w.hwnd, wmMouseHWheel, wParam, lParam)
+			ffi.SendMessageW(t.w.hwnd, wmMouseHWheel, wParam, lParam)
 		}
 	})
 	return nil
@@ -492,7 +488,7 @@ func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error
 func (t *testSurface) Hover(at driver.Point) error {
 	if at.X < 0 || at.Y < 0 {
 		t.scripted(func() {
-			hostSendMessage.Call(t.w.hwnd, hostMouseLeave, 0, 0)
+			ffi.SendMessageW(t.w.hwnd, hostMouseLeave, 0, 0)
 		})
 		return nil
 	}
@@ -510,7 +506,7 @@ func (t *testSurface) Type(text string) error {
 		}
 		for _, u := range utf16.Encode([]rune{r}) {
 			t.scripted(func() {
-				hostSendMessage.Call(t.w.hwnd, wmChar, uintptr(u), 1)
+				ffi.SendMessageW(t.w.hwnd, wmChar, uintptr(u), 1)
 			})
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -518,22 +514,15 @@ func (t *testSurface) Type(text string) error {
 	return nil
 }
 
-var (
-	immSetCompositionStringW = imm32.NewProc("ImmSetCompositionStringW")
-	immSetOpenStatus         = imm32.NewProc("ImmSetOpenStatus")
-	immGetOpenStatus         = imm32.NewProc("ImmGetOpenStatus")
-	immIsIME                 = imm32.NewProc("ImmIsIME")
-)
-
 const scsSetStr = 0x0009 // SCS_SETSTR: GCS_COMPREAD | GCS_COMPSTR
 
 func installedKeyboardLayouts() []uintptr {
-	n, _, _ := getKeyboardLayoutList.Call(0, 0)
+	n := ffi.GetKeyboardLayoutList(0, nil)
 	if n == 0 {
 		return nil
 	}
 	layouts := make([]uintptr, n)
-	got, _, _ := getKeyboardLayoutList.Call(n, uintptr(unsafe.Pointer(&layouts[0])))
+	got := ffi.GetKeyboardLayoutList(n, &layouts[0])
 	return layouts[:got]
 }
 
@@ -547,7 +536,7 @@ func (t *testSurface) Compose(text string) error {
 		}
 		if text == "" {
 			t.w.withContext(func(himc uintptr) {
-				immNotifyIME.Call(himc, niCompositionStr, cpsCancel, 0)
+				ffi.ImmNotifyIME(himc, niCompositionStr, cpsCancel, 0)
 			})
 			return
 		}
@@ -555,10 +544,10 @@ func (t *testSurface) Compose(text string) error {
 		trySet := func() bool {
 			var composed bool
 			t.w.withContext(func(himc uintptr) {
-				if open, _, _ := immGetOpenStatus.Call(himc); open == 0 {
-					immSetOpenStatus.Call(himc, 1)
+				if ffi.ImmGetOpenStatus(himc) == 0 {
+					ffi.ImmSetOpenStatus(himc, 1)
 				}
-				if ok, _, _ := immSetCompositionStringW.Call(himc, scsSetStr, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)*2), 0, 0); ok != 0 {
+				if ffi.ImmSetCompositionStringW(himc, scsSetStr, unsafe.Pointer(&u[0]), uintptr(len(u)*2), nil, 0) != 0 {
 					composed = true
 				}
 			})
@@ -567,19 +556,19 @@ func (t *testSurface) Compose(text string) error {
 		if trySet() {
 			return
 		}
-		cur, _, _ := activeKeyboardLayout.Call(0)
+		cur := ffi.GetKeyboardLayout(0)
 		candidates := selectCandidateIMELayouts(installedKeyboardLayouts(), cur, 0, func(hkl uintptr) bool {
-			r, _, _ := immIsIME.Call(hkl)
+			r := ffi.ImmIsIME(hkl)
 			return r != 0
 		})
 		for _, cand := range candidates {
-			activateKeyboardLayout.Call(cand, 0)
+			ffi.ActivateKeyboardLayout(cand, 0)
 			if trySet() {
 				return
 			}
 		}
 		if cur != 0 {
-			activateKeyboardLayout.Call(cur, 0)
+			ffi.ActivateKeyboardLayout(cur, 0)
 		}
 		err = testhost.ErrNoInputMethod
 	})
@@ -593,7 +582,7 @@ func (t *testSurface) Commit(text string) error {
 		return err
 	}
 	t.onMain(func() {
-		t.w.withContext(func(himc uintptr) { immNotifyIME.Call(himc, niCompositionStr, cpsComplete, 0) })
+		t.w.withContext(func(himc uintptr) { ffi.ImmNotifyIME(himc, niCompositionStr, cpsComplete, 0) })
 	})
 	time.Sleep(30 * time.Millisecond)
 	return nil
@@ -695,7 +684,7 @@ func (t *testSurface) stroke(key string, down, up bool) error {
 			t.held = map[uintptr]bool{}
 		}
 		var base [256]byte
-		hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&base)))
+		ffi.GetKeyboardState(unsafe.Pointer(&base))
 		state := base
 		// The chord's own modifiers are down for its key; the others are as the held keys leave them.
 		for _, m := range []struct {
@@ -711,7 +700,7 @@ func (t *testSurface) stroke(key string, down, up bool) error {
 		if down {
 			// A modifier pressed alone is down as its own key goes down.
 			setKey(&state, k.vk, true)
-			hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
+			ffi.SetKeyboardState(unsafe.Pointer(&state))
 			lParam := uintptr(1)
 			if t.held[k.vk] {
 				lParam |= 1 << 30
@@ -719,20 +708,20 @@ func (t *testSurface) stroke(key string, down, up bool) error {
 			t.held[k.vk] = true
 			w := t.w
 			if !w.keyDown(k.vk, lParam) && !w.shortcut(k.vk, lParam) && (w.focusedField() == nil || !w.editKey(k.vk, k.ctrl || t.holds(vkControl), k.shift || t.holds(vkShift), k.alt || t.holds(vkMenu))) {
-				hostSendMessage.Call(w.hwnd, wmKeyDown, k.vk, lParam)
+				ffi.SendMessageW(w.hwnd, wmKeyDown, k.vk, lParam)
 			}
 		}
 		if up {
 			delete(t.held, k.vk)
 			t.setHeld(&state, k.vk)
-			hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
-			hostSendMessage.Call(t.w.hwnd, hostKeyUp, k.vk, 1<<31|1<<30|1)
+			ffi.SetKeyboardState(unsafe.Pointer(&state))
+			ffi.SendMessageW(t.w.hwnd, hostKeyUp, k.vk, 1<<31|1<<30|1)
 		}
 		// The chord's modifiers come up with its key; the keys KeyDown and KeyCodeDown hold stay down.
 		for _, vk := range []uintptr{vkControl, vkShift, vkMenu, vkLWin, k.vk} {
 			t.setHeld(&base, vk)
 		}
-		hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&base)))
+		ffi.SetKeyboardState(unsafe.Pointer(&base))
 	})
 	return err
 }
@@ -760,9 +749,9 @@ func (t *testSurface) strokeCode(code, name string, down bool) error {
 	t.scripted(func() {
 		sided, ok := positionKeys[code]
 		if !ok {
-			layout, _, _ := activeKeyboardLayout.Call(0)
+			layout := ffi.GetKeyboardLayout(0)
 			const scanToVirtualKeyEx = 3
-			sided, _, _ = keyCodeVirtualKey.Call(uintptr(pc.Windows), scanToVirtualKeyEx, layout)
+			sided = ffi.MapVirtualKeyExW(uintptr(pc.Windows), scanToVirtualKeyEx, layout)
 		}
 		if sided == 0 {
 			k, perr := parseKey(name)
@@ -788,7 +777,7 @@ func (t *testSurface) strokeCode(code, name string, down bool) error {
 			delete(t.heldCodes, code)
 		}
 		var state [256]byte
-		hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
+		ffi.GetKeyboardState(unsafe.Pointer(&state))
 		if down {
 			if _, held := t.heldCodes[code]; held {
 				lParam |= 1 << 30
@@ -799,17 +788,17 @@ func (t *testSurface) strokeCode(code, name string, down bool) error {
 			t.heldCodes[code] = heldCode{vk, sided}
 			state[sided] |= 0x80
 			state[vk] |= 0x80
-			hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
+			ffi.SetKeyboardState(unsafe.Pointer(&state))
 			w := t.w
 			if !w.keyDown(vk, lParam) && !w.shortcut(vk, lParam) && (w.focusedField() == nil || !w.editKey(vk, t.holds(vkControl), t.holds(vkShift), t.holds(vkMenu))) {
-				hostSendMessage.Call(w.hwnd, wmKeyDown, vk, lParam)
+				ffi.SendMessageW(w.hwnd, wmKeyDown, vk, lParam)
 			}
 			return
 		}
 		t.setHeld(&state, vk)
 		setBit(&state, sided, t.holdsSide(sided) || t.holds(sided))
-		hostSetKeyboardState.Call(uintptr(unsafe.Pointer(&state)))
-		hostSendMessage.Call(t.w.hwnd, hostKeyUp, vk, lParam|1<<31|1<<30)
+		ffi.SetKeyboardState(unsafe.Pointer(&state))
+		ffi.SendMessageW(t.w.hwnd, hostKeyUp, vk, lParam|1<<31|1<<30)
 	})
 	return err
 }
@@ -851,7 +840,7 @@ func (t *testSurface) Answer(id uint32, index int) error {
 					err = errors.New("the alert cannot be dismissed")
 					return
 				}
-				hostSendMessage.Call(w.hwnd, wmKeyDown, vkEscape, 1)
+				ffi.SendMessageW(w.hwnd, wmKeyDown, vkEscape, 1)
 				return
 			}
 			if index >= len(s.buttons) {
@@ -862,8 +851,8 @@ func (t *testSurface) Answer(id uint32, index int) error {
 			x := int32(float64((r.left+r.right)/2) * w.scale)
 			y := int32(float64((r.top+r.bottom)/2) * w.scale)
 			at := uintptr(uint32(y)<<16 | uint32(x)&0xffff)
-			hostSendMessage.Call(w.hwnd, wmLButtonDown, mkLButton, at)
-			hostSendMessage.Call(w.hwnd, wmLButtonUp, 0, at)
+			ffi.SendMessageW(w.hwnd, wmLButtonDown, mkLButton, at)
+			ffi.SendMessageW(w.hwnd, wmLButtonUp, 0, at)
 		})
 		if !ran {
 			return fmt.Errorf("no alert %d shows", id)
@@ -939,8 +928,8 @@ func (t *testSurface) Resize(size driver.Size) error {
 	t.onMain(func() {
 		const noMove, noZOrder = 0x0002, 0x0004
 		frame := rect{Right: t.w.px(size.Width), Bottom: t.w.px(size.Height)}
-		adjustWindowRect.Call(uintptr(unsafe.Pointer(&frame)), wsOverlappedWindow|wsClipChildren, 0)
-		setWindowPos.Call(t.w.hwnd, 0, 0, 0, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top), noMove|noZOrder)
+		ffi.AdjustWindowRect(unsafe.Pointer(&frame), wsOverlappedWindow|wsClipChildren, 0)
+		ffi.SetWindowPos(t.w.hwnd, 0, 0, 0, uintptr(frame.Right-frame.Left), uintptr(frame.Bottom-frame.Top), noMove|noZOrder)
 	})
 	return nil
 }
@@ -960,7 +949,7 @@ func (t *testSurface) ChooseMenu(id uint32) error {
 	t.onMain(func() {
 		for i, r := range t.w.chrome.entries {
 			if r.id == id {
-				postMessageW.Call(t.w.hwnd, wmCommand, uintptr(i+1), 0)
+				ffi.PostMessageW(t.w.hwnd, wmCommand, uintptr(i+1), 0)
 				return
 			}
 		}
@@ -1009,7 +998,7 @@ func (t *testSurface) ClickTray(id uint32, button driver.MouseButton) error {
 		}
 		tr.blurred = time.Time{}
 		lParam := uintptr(id)<<16 | uintptr(msg)
-		hostSendMessage.Call(root.hwnd, trayCallbackMessage, 0, lParam)
+		ffi.SendMessageW(root.hwnd, trayCallbackMessage, 0, lParam)
 	})
 	return err
 }
@@ -1024,7 +1013,7 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		w.popups = nil
 		if w.popupTracking {
 			w.popupChoice = &id
-			endMenu.Call()
+			ffi.EndMenu()
 		}
 		return w.popupTracking
 	}
@@ -1057,7 +1046,7 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 			}
 			if tracking = w.popupTracking; tracking {
 				w.popupChoice = &id
-				endMenu.Call()
+				ffi.EndMenu()
 			}
 		})
 		if tracking {

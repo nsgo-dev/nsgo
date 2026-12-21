@@ -3,10 +3,10 @@
 package windows
 
 import (
-	"math"
 	"sync"
-	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // hiddenEffect is an immortal IUnknown sentinel set as the drawing effect on hidden spans: DirectWrite splits runs at its edges, and textRenderer skips every glyph run carrying it so glyphs, color emoji and shadows are never drawn.
@@ -60,27 +60,42 @@ var (
 	})
 )
 
-func (r *textRenderer) ptr() uintptr { return uintptr(unsafe.Pointer(r)) }
-
 func init() {
 	hiddenEffectVtbl = [3]uintptr{
-		syscall.NewCallback(hiddenEffectQueryInterface),
-		syscall.NewCallback(hiddenEffectKeep),
-		syscall.NewCallback(hiddenEffectKeep),
+		ffi.HiddenEffectQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return hiddenEffectQueryInterface((*hiddenEffect)(a0), (*guid)(a1), a2)
+		}),
+		ffi.HiddenEffectKeep(func(a0 unsafe.Pointer) uintptr { return hiddenEffectKeep((*hiddenEffect)(a0)) }),
+		ffi.HiddenEffectKeep(func(a0 unsafe.Pointer) uintptr { return hiddenEffectKeep((*hiddenEffect)(a0)) }),
 	}
 	textRendererVtbl = [10]uintptr{
-		syscall.NewCallback(textRendererQueryInterface),
-		syscall.NewCallback(textRendererKeep),
-		syscall.NewCallback(textRendererKeep),
-		syscall.NewCallback(textRendererPixelSnappingDisabled),
-		syscall.NewCallback(textRendererCurrentTransform),
-		syscall.NewCallback(textRendererPixelsPerDip),
-		textDrawGlyphRunSlot(),
-		syscall.NewCallback(textRendererDrawLineNoop),
-		syscall.NewCallback(textRendererDrawLineNoop),
-		syscall.NewCallback(textRendererDrawInlineNoop),
+		ffi.TextRendererQueryInterface(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *unsafe.Pointer) uintptr {
+			return textRendererQueryInterface((*textRenderer)(a0), (*guid)(a1), a2)
+		}),
+		ffi.TextRendererKeep(func(a0 unsafe.Pointer) uintptr { return textRendererKeep((*textRenderer)(a0)) }),
+		ffi.TextRendererKeep(func(a0 unsafe.Pointer) uintptr { return textRendererKeep((*textRenderer)(a0)) }),
+		ffi.TextRendererPixelSnappingDisabled(func(a0 unsafe.Pointer, a1 uintptr, a2 *int32) uintptr {
+			return textRendererPixelSnappingDisabled((*textRenderer)(a0), a1, a2)
+		}),
+		ffi.TextRendererCurrentTransform(func(a0 unsafe.Pointer, a1 uintptr, a2 unsafe.Pointer) uintptr {
+			return textRendererCurrentTransform((*textRenderer)(a0), a1, (*matrix3x2)(a2))
+		}),
+		ffi.TextRendererPixelsPerDip(func(a0 unsafe.Pointer, a1 unsafe.Pointer, a2 *float32) uintptr {
+			return textRendererPixelsPerDip((*textRenderer)(a0), (*textDrawContext)(a1), a2)
+		}),
+		ffi.TextRendererDrawGlyphRun(func(r, ctx unsafe.Pointer, x, y float32, mode uint32, run, desc, effect unsafe.Pointer) uintptr {
+			return textDrawGlyphRun((*textRenderer)(r), (*textDrawContext)(ctx), x, y, mode, run, desc, (*comObject)(effect))
+		}),
+		// DrawUnderline and DrawStrikethrough: decorations are drawn by painter.
+		textRendererDrawLine,
+		textRendererDrawLine,
+		// DrawInlineObject: inline attachment views are drawn as child views.
+		ffi.TextRendererDrawInlineObject(func(unsafe.Pointer, uintptr, float32, float32, uintptr, int32, int32, uintptr) uintptr { return sOK }),
 	}
 }
+
+// textRendererDrawLine is DrawUnderline and DrawStrikethrough.
+var textRendererDrawLine = ffi.TextRendererDrawLine(func(unsafe.Pointer, uintptr, float32, float32, uintptr, uintptr) uintptr { return sOK })
 
 func textRendererQueryInterface(r *textRenderer, iid *guid, out *unsafe.Pointer) uintptr {
 	if *iid == iidUnknown || *iid == iidDWritePixelSnap || *iid == iidDWriteTextRenderer {
@@ -109,19 +124,11 @@ func textRendererPixelsPerDip(r *textRenderer, ctx *textDrawContext, pixelsPerDi
 }
 
 // DrawUnderline and DrawStrikethrough: decorations are drawn by painter.
-func textRendererDrawLineNoop(r *textRenderer, ctx, x, y, deco, effect uintptr) uintptr { return sOK }
-
-// DrawInlineObject: inline attachment views are drawn as child views.
-func textRendererDrawInlineNoop(r *textRenderer, ctx, x, y, obj, sideways, rtl, effect uintptr) uintptr {
-	return sOK
-}
-
-// textDrawGlyphRunWords is IDWriteTextRenderer::DrawGlyphRun, receiving baselineOriginX and baselineOriginY as float32 bit patterns (moved from float registers by textrenderer_*.s on amd64 and arm64).
-func textDrawGlyphRunWords(r *textRenderer, ctx *textDrawContext, xBits, yBits, measuringMode, glyphRunPtr, descPtr uintptr, effect *comObject) uintptr {
+// textDrawGlyphRun is IDWriteTextRenderer::DrawGlyphRun.
+func textDrawGlyphRun(r *textRenderer, ctx *textDrawContext, x, y float32, measuringMode uint32, glyphRun, desc unsafe.Pointer, effect *comObject) uintptr {
 	if shouldSkipGlyphRun(effect.ptr()) {
 		return sOK
 	}
-	x, y := math.Float32frombits(uint32(xBits)), math.Float32frombits(uint32(yBits))
 	y -= ctx.shifts[effect]
 	brush := ctx.defaultBrush
 	if !ctx.shadow && effect != nil {
@@ -130,10 +137,10 @@ func textDrawGlyphRunWords(r *textRenderer, ctx *textDrawContext, xBits, yBits, 
 	if brush == nil {
 		return sOK
 	}
-	if ctx.colorFont && !ctx.shadow && drawColorGlyphRun(ctx.dc, x, y, measuringMode, glyphRunPtr, descPtr, brush, ctx.layerBrush) {
+	if ctx.colorFont && !ctx.shadow && drawColorGlyphRun(ctx.dc, x, y, measuringMode, glyphRun, desc, brush, ctx.layerBrush) {
 		return sOK
 	}
-	ctx.dc.callPoint(rtDrawGlyphRun, x, y, glyphRunPtr, brush.ptr(), measuringMode)
+	ffi.RTDrawGlyphRun(ctx.dc.ptr(), ffi.Point2F{X: x, Y: y}, glyphRun, brush.ptr(), uintptr(measuringMode))
 	return sOK
 }
 
@@ -143,14 +150,13 @@ func shouldSkipGlyphRun(effectPtr uintptr) bool {
 }
 
 // drawColorGlyphRun translates a color font run (such as COLR emoji) into colored layers and draws each one; it returns false for monochrome runs.
-func drawColorGlyphRun(dc *comObject, x, y float32, measuringMode, glyphRunPtr, descPtr uintptr, defaultBrush, sharedLayerBrush *comObject) bool {
+func drawColorGlyphRun(dc *comObject, x, y float32, measuringMode uint32, glyphRun, desc unsafe.Pointer, defaultBrush, sharedLayerBrush *comObject) bool {
 	f2 := theDWriteFactory2()
 	if f2 == nil {
 		return false
 	}
 	var enum *comObject
-	hr := f2.callF(dw2TranslateColorGlyphRun, 0b11, f32(x), f32(y), glyphRunPtr, descPtr,
-		measuringMode, 0, 0, uintptr(unsafe.Pointer(&enum)))
+	hr := ffi.DW2TranslateColorGlyphRun(f2.ptr(), x, y, glyphRun, desc, uintptr(measuringMode), 0, 0, unsafe.Pointer(&enum))
 	if failed(hr) || enum == nil {
 		return false
 	}
@@ -160,27 +166,26 @@ func drawColorGlyphRun(dc *comObject, x, y float32, measuringMode, glyphRunPtr, 
 	layerBrush := sharedLayerBrush
 	for {
 		var hasRun int32
-		if failed(enum.call(colorEnumMoveNext, uintptr(unsafe.Pointer(&hasRun)))) || hasRun == 0 {
+		if failed(ffi.ColorEnumMoveNext(enum.ptr(), &hasRun)) || hasRun == 0 {
 			break
 		}
 		var run *colorGlyphRun
-		if failed(enum.call(colorEnumGetCurrentRun, uintptr(unsafe.Pointer(&run)))) || run == nil {
+		if failed(ffi.ColorEnumGetCurrentRun(enum.ptr(), unsafe.Pointer(&run))) || run == nil {
 			break
 		}
 		brush := defaultBrush
 		if run.paletteIndex != 0xffff {
 			if layerBrush == nil {
-				dc.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&run.runColor)), 0, uintptr(unsafe.Pointer(&ownedBrush)))
+				ffi.RTCreateSolidColorBrush(dc.ptr(), unsafe.Pointer(&run.runColor), 0, unsafe.Pointer(&ownedBrush))
 				layerBrush = ownedBrush
 			} else {
-				layerBrush.call(brushSetColor, uintptr(unsafe.Pointer(&run.runColor)))
+				ffi.BrushSetColor(layerBrush.ptr(), unsafe.Pointer(&run.runColor))
 			}
 			if layerBrush != nil {
 				brush = layerBrush
 			}
 		}
-		dc.callPoint(rtDrawGlyphRun, run.baselineOriginX, run.baselineOriginY,
-			uintptr(unsafe.Pointer(&run.glyphRun)), brush.ptr(), measuringMode)
+		ffi.RTDrawGlyphRun(dc.ptr(), ffi.Point2F{X: run.baselineOriginX, Y: run.baselineOriginY}, unsafe.Pointer(&run.glyphRun), brush.ptr(), uintptr(measuringMode))
 	}
 	return true
 }

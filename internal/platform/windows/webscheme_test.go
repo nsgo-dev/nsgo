@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // schemePage is the page TestWebSchemeRequestAnswers serves, which fetches the scheme and reports what each answer was: a POST answered 405, a GET answered 201 with a response header and its Content-Type, and a missing path answered 404.
@@ -84,7 +85,7 @@ func TestWebSchemeRequestAnswers(t *testing.T) {
 		return
 	}
 	defer func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

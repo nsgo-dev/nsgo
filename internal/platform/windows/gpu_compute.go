@@ -9,35 +9,12 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
 // Direct3D 11 compute pipeline execution, UAV management, dynamic constant-buffer
 // offsets, and staging buffer readback (issue #4620).
-
-// ID3D11Device, ID3D11DeviceContext, and ID3D11DeviceContext1 vtable indexes
-// (verified against d3d11.h and d3d11_1.h).
-const (
-	// ID3D11Device
-	d3dCreateUnorderedAccessView = 8
-	d3dCreateComputeShader       = 18
-	d3dGetFeatureLevel           = 37
-
-	// ID3D11DeviceContext
-	ctxDispatch                     = 41
-	ctxDispatchIndirect             = 42
-	ctxClearUnorderedAccessViewUint = 51
-	ctxCSSetShaderResources         = 67
-	ctxCSSetUnorderedAccessViews    = 68
-	ctxCSSetShader                  = 69
-	ctxCSSetSamplers                = 70
-	ctxCSSetConstantBuffers         = 71
-
-	// ID3D11DeviceContext1 (inherits ID3D11DeviceContext vtable 0..114).
-	ctx1VSSetConstantBuffers1 = 119
-	ctx1PSSetConstantBuffers1 = 123
-	ctx1CSSetConstantBuffers1 = 124
-)
 
 var iidD3D11DeviceContext1 = parseGUID("bb2c6faa-b5fb-4082-8e6b-388b8cfa90e1")
 
@@ -57,7 +34,7 @@ func (n *d3d11NativeOps) FeatureLevel() uint32 {
 	if err != nil || g == nil || g.d3d == nil {
 		return 0
 	}
-	return uint32(g.d3d.call(d3dGetFeatureLevel))
+	return uint32(ffi.D3DGetFeatureLevel(g.d3d.ptr()))
 }
 
 // d3dBufferWordRange converts a binding's byte offset and optional size into
@@ -105,7 +82,7 @@ func (b *d3d11BufferHandle) srvForRange(d3d *comObject, mainByteWidth uint32, of
 	}
 	desc := d3dRawBufferSRVRange(firstElem, numElems)
 	var v *comObject
-	if failed(d3d.call(d3dCreateShaderResourceView, b.buf.ptr(), uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&v)))) || v == nil {
+	if failed(ffi.D3DCreateShaderResourceView(d3d.ptr(), b.buf.ptr(), unsafe.Pointer(&desc), unsafe.Pointer(&v))) || v == nil {
 		return nil
 	}
 	if b.subSRVs == nil {
@@ -138,7 +115,7 @@ func (b *d3d11BufferHandle) uavForRange(d3d *comObject, mainByteWidth uint32, of
 	}
 	desc := d3dRawBufferUAVRange(firstElem, numElems)
 	var v *comObject
-	if failed(d3d.call(d3dCreateUnorderedAccessView, b.buf.ptr(), uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&v)))) || v == nil {
+	if failed(ffi.D3DCreateUnorderedAccessView(d3d.ptr(), b.buf.ptr(), unsafe.Pointer(&desc), unsafe.Pointer(&v))) || v == nil {
 		return nil
 	}
 	if b.subUAVs == nil {
@@ -154,7 +131,8 @@ func (b *d3d11BufferHandle) uavForRange(d3d *comObject, mainByteWidth uint32, of
 func d3dSetConstantBuffer(
 	ctx *comObject,
 	ctx1 **comObject,
-	setMethod, set1Method int,
+	set func(ctx, slot, n uintptr, buffers *uintptr),
+	set1 func(ctx, slot, n uintptr, buffers *uintptr, first, count *uint32),
 	reg uint32,
 	cb *comObject,
 	cbByteWidth uint32,
@@ -162,7 +140,7 @@ func d3dSetConstantBuffer(
 ) {
 	ptr := cb.ptr()
 	if offset == 0 {
-		ctx.call(setMethod, uintptr(reg), 1, uintptr(unsafe.Pointer(&ptr)))
+		set(ctx.ptr(), uintptr(reg), 1, &ptr)
 		return
 	}
 	if *ctx1 == nil {
@@ -177,17 +155,10 @@ func d3dSetConstantBuffer(
 		}
 		// D3D11.1 requires NumConstants to be a multiple of 16 constants (256 bytes) in [16, 4096].
 		numConst := min(max(uint32(((winBytes+255)&^255)/16), 16), 4096)
-		(*ctx1).call(
-			set1Method,
-			uintptr(reg),
-			1,
-			uintptr(unsafe.Pointer(&ptr)),
-			uintptr(unsafe.Pointer(&firstConst)),
-			uintptr(unsafe.Pointer(&numConst)),
-		)
+		set1((*ctx1).ptr(), uintptr(reg), 1, &ptr, &firstConst, &numConst)
 		return
 	}
-	ctx.call(setMethod, uintptr(reg), 1, uintptr(unsafe.Pointer(&ptr)))
+	set(ctx.ptr(), uintptr(reg), 1, &ptr)
 }
 
 func (n *d3d11NativeOps) CreateComputePipeline(
@@ -214,7 +185,7 @@ func (n *d3d11NativeOps) CreateComputePipeline(
 		return nil, driver.GPUErrorShaderCompile, 0, errors.New("d3d11: compute HLSL compile returned empty bytecode")
 	}
 	h := &d3d11ComputePipelineHandle{}
-	if hr := g.d3d.call(d3dCreateComputeShader, uintptr(unsafe.Pointer(&csBC[0])), uintptr(len(csBC)), 0, uintptr(unsafe.Pointer(&h.cs))); failed(hr) {
+	if hr := ffi.D3DCreateComputeShader(g.d3d.ptr(), &csBC[0], uintptr(len(csBC)), 0, unsafe.Pointer(&h.cs)); failed(hr) {
 		return nil, driver.GPUErrorFailed, uint32(hr), hresultError("d3d11: CreateComputeShader", hr)
 	}
 	return h, driver.GPUErrorNone, 0, nil
@@ -247,33 +218,33 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 		// render passes, copies, and readbacks never hit D3D11 UAV/SRV/IA hazards.
 		if maxCSUAV > 0 {
 			zeros := make([]uintptr, maxCSUAV)
-			ctx.call(ctxCSSetUnorderedAccessViews, 0, uintptr(maxCSUAV), uintptr(unsafe.Pointer(&zeros[0])), 0)
+			ffi.CtxCSSetUnorderedAccessViews(ctx.ptr(), 0, uintptr(maxCSUAV), &zeros[0], 0)
 		}
 		if maxCSSRV > 0 {
 			zeros := make([]uintptr, maxCSSRV)
-			ctx.call(ctxCSSetShaderResources, 0, uintptr(maxCSSRV), uintptr(unsafe.Pointer(&zeros[0])))
+			ffi.CtxCSSetShaderResources(ctx.ptr(), 0, uintptr(maxCSSRV), &zeros[0])
 		}
 		if maxCSCB > 0 {
 			zeros := make([]uintptr, maxCSCB)
-			ctx.call(ctxCSSetConstantBuffers, 0, uintptr(maxCSCB), uintptr(unsafe.Pointer(&zeros[0])))
+			ffi.CtxCSSetConstantBuffers(ctx.ptr(), 0, uintptr(maxCSCB), &zeros[0])
 		}
 		if maxCSSampler > 0 {
 			zeros := make([]uintptr, maxCSSampler)
-			ctx.call(ctxCSSetSamplers, 0, uintptr(maxCSSampler), uintptr(unsafe.Pointer(&zeros[0])))
+			ffi.CtxCSSetSamplers(ctx.ptr(), 0, uintptr(maxCSSampler), &zeros[0])
 		}
-		ctx.call(ctxCSSetShader, 0, 0, 0)
+		ffi.CtxCSSetShader(ctx.ptr(), 0, 0, 0)
 		releaseAll(&metaCB, &ctx1)
 	}()
 
 	unbindViews := func() {
 		if maxCSUAV > 0 {
 			zeros := make([]uintptr, maxCSUAV)
-			ctx.call(ctxCSSetUnorderedAccessViews, 0, uintptr(maxCSUAV), uintptr(unsafe.Pointer(&zeros[0])), 0)
+			ffi.CtxCSSetUnorderedAccessViews(ctx.ptr(), 0, uintptr(maxCSUAV), &zeros[0], 0)
 			maxCSUAV = 0
 		}
 		if maxCSSRV > 0 {
 			zeros := make([]uintptr, maxCSSRV)
-			ctx.call(ctxCSSetShaderResources, 0, uintptr(maxCSSRV), uintptr(unsafe.Pointer(&zeros[0])))
+			ffi.CtxCSSetShaderResources(ctx.ptr(), 0, uintptr(maxCSSRV), &zeros[0])
 			maxCSSRV = 0
 		}
 	}
@@ -298,7 +269,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				return hr, err
 			}
 			copy(tb.cbShadow[:nBytes], raw)
-			ctx.call(ctxUpdateSubresource, bh.cb.ptr(), 0, 0, uintptr(unsafe.Pointer(&tb.cbShadow[0])), 0, 0)
+			ffi.CtxUpdateSubresource(ctx.ptr(), bh.cb.ptr(), 0, nil, unsafe.Pointer(&tb.cbShadow[0]), 0, 0)
 		}
 		dirtyDualCBs = dirtyDualCBs[:0]
 		dispatched = false
@@ -329,7 +300,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 			case shaderir.BindingUniformBuffer:
 				if tb := lookup.buffers[e.Buffer]; tb != nil {
 					if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil && bh.cb != nil {
-						d3dSetConstantBuffer(ctx, &ctx1, ctxCSSetConstantBuffers, ctx1CSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
+						d3dSetConstantBuffer(ctx, &ctx1, ffi.CtxCSSetConstantBuffers, ffi.Ctx1CSSetConstantBuffers1, rb.Register, bh.cb, tb.cbDesc.byteWidth, offset, e.Size)
 						maxCSCB = max(maxCSCB, rb.Register+1)
 					}
 				}
@@ -337,7 +308,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				if tt := lookup.textures[e.Texture]; tt != nil {
 					if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.srv != nil {
 						ptr := th.srv.ptr()
-						ctx.call(ctxCSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+						ffi.CtxCSSetShaderResources(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 						maxCSSRV = max(maxCSSRV, rb.Register+1)
 					}
 				}
@@ -346,7 +317,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 					if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil {
 						if srv := bh.srvForRange(g.d3d, tb.mainDesc.byteWidth, offset, e.Size); srv != nil {
 							ptr := srv.ptr()
-							ctx.call(ctxCSSetShaderResources, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+							ffi.CtxCSSetShaderResources(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 							maxCSSRV = max(maxCSSRV, rb.Register+1)
 						}
 					}
@@ -356,7 +327,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 					if bh, _ := tb.handle.(*d3d11BufferHandle); bh != nil {
 						if uav := bh.uavForRange(g.d3d, tb.mainDesc.byteWidth, offset, e.Size); uav != nil {
 							ptr := uav.ptr()
-							ctx.call(ctxCSSetUnorderedAccessViews, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)), 0)
+							ffi.CtxCSSetUnorderedAccessViews(ctx.ptr(), uintptr(rb.Register), 1, &ptr, 0)
 							maxCSUAV = max(maxCSUAV, rb.Register+1)
 							if bh.cb != nil && len(tb.cbShadow) > 0 && !slices.Contains(dirtyDualCBs, tb) {
 								dirtyDualCBs = append(dirtyDualCBs, tb)
@@ -368,7 +339,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				if tt := lookup.textures[e.Texture]; tt != nil {
 					if th, _ := tt.handle.(*d3d11TextureHandle); th != nil && th.uav != nil {
 						ptr := th.uav.ptr()
-						ctx.call(ctxCSSetUnorderedAccessViews, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)), 0)
+						ffi.CtxCSSetUnorderedAccessViews(ctx.ptr(), uintptr(rb.Register), 1, &ptr, 0)
 						maxCSUAV = max(maxCSUAV, rb.Register+1)
 					}
 				}
@@ -376,7 +347,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				if ts := lookup.samplers[e.Sampler]; ts != nil {
 					if sh, _ := ts.handle.(*d3d11SamplerHandle); sh != nil && sh.state != nil {
 						ptr := sh.state.ptr()
-						ctx.call(ctxCSSetSamplers, uintptr(rb.Register), 1, uintptr(unsafe.Pointer(&ptr)))
+						ffi.CtxCSSetSamplers(ctx.ptr(), uintptr(rb.Register), 1, &ptr)
 						maxCSSampler = max(maxCSSampler, rb.Register+1)
 					}
 				}
@@ -392,14 +363,14 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 				usage:     d3d11UsageDefault,
 				bindFlags: d3d11BindConstantBuffer,
 			}
-			if hr := g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&metaCB))); failed(hr) {
+			if hr := ffi.D3DCreateBuffer(g.d3d.ptr(), unsafe.Pointer(&desc), nil, unsafe.Pointer(&metaCB)); failed(hr) {
 				return uint32(hr), hresultError("d3d11: CreateBuffer __NSGoComputeMeta", hr)
 			}
 		}
 		words := [4]uint32{x, y, z, 0}
-		ctx.call(ctxUpdateSubresource, metaCB.ptr(), 0, 0, uintptr(unsafe.Pointer(&words[0])), 0, 0)
+		ffi.CtxUpdateSubresource(ctx.ptr(), metaCB.ptr(), 0, nil, unsafe.Pointer(&words[0]), 0, 0)
 		ptr := metaCB.ptr()
-		ctx.call(ctxCSSetConstantBuffers, uintptr(activePipe.numWorkgroupsRegister), 1, uintptr(unsafe.Pointer(&ptr)))
+		ffi.CtxCSSetConstantBuffers(ctx.ptr(), uintptr(activePipe.numWorkgroupsRegister), 1, &ptr)
 		maxCSCB = max(maxCSCB, activePipe.numWorkgroupsRegister+1)
 		return 0, nil
 	}
@@ -419,7 +390,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 			}
 			if activePipe != tp {
 				activePipe, activePH = tp, ph
-				ctx.call(ctxCSSetShader, ph.cs.ptr(), 0, 0)
+				ffi.CtxCSSetShader(ctx.ptr(), ph.cs.ptr(), 0, 0)
 				bgDirty = true
 			}
 
@@ -452,7 +423,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 					return hr, err
 				}
 			}
-			ctx.call(ctxDispatch, uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2))
+			ffi.CtxDispatch(ctx.ptr(), uintptr(cmd.U0), uintptr(cmd.U1), uintptr(cmd.U2))
 			dispatched = true
 
 		case driver.GPUCmdDispatchIndirect:
@@ -483,7 +454,7 @@ func (n *d3d11NativeOps) ExecuteComputePass(pass driver.GPUPass, lookup *d3dPass
 					return hr, err
 				}
 			}
-			ctx.call(ctxDispatchIndirect, bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
+			ffi.CtxDispatchIndirect(ctx.ptr(), bh.buf.ptr(), uintptr(uint32(cmd.Offset)))
 			dispatched = true
 		}
 	}
@@ -506,7 +477,7 @@ func d3dReadBufferRegion(d3d, ctx, srcBuf *comObject, offset, size uint64) ([]by
 		cpuAccessFlags: d3d11CPUAccessRead,
 	}
 	var stage *comObject
-	if hr := d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&stageDesc)), 0, uintptr(unsafe.Pointer(&stage))); failed(hr) {
+	if hr := ffi.D3DCreateBuffer(d3d.ptr(), unsafe.Pointer(&stageDesc), nil, unsafe.Pointer(&stage)); failed(hr) {
 		return nil, uint32(hr), hresultError("d3d11: CreateBuffer staging readback", hr)
 	}
 	defer stage.release()
@@ -518,14 +489,14 @@ func d3dReadBufferRegion(d3d, ctx, srcBuf *comObject, offset, size uint64) ([]by
 		front:  0,
 		back:   1,
 	}
-	ctx.call(ctxCopySubresourceRegion, stage.ptr(), 0, 0, 0, 0, srcBuf.ptr(), 0, uintptr(unsafe.Pointer(&box)))
+	ffi.CtxCopySubresourceRegion(ctx.ptr(), stage.ptr(), 0, 0, 0, 0, srcBuf.ptr(), 0, unsafe.Pointer(&box))
 	var mapped d3d11MappedSubresource
-	if hr := ctx.call(ctxMap, stage.ptr(), 0, uintptr(d3d11MapRead), 0, uintptr(unsafe.Pointer(&mapped))); failed(hr) {
+	if hr := ffi.CtxMap(ctx.ptr(), stage.ptr(), 0, uintptr(d3d11MapRead), 0, unsafe.Pointer(&mapped)); failed(hr) {
 		return nil, uint32(hr), hresultError("d3d11: Map staging buffer readback", hr)
 	}
 	out := make([]byte, size)
 	copy(out, unsafe.Slice(mapped.pData, size))
-	ctx.call(ctxUnmap, stage.ptr(), 0)
+	ffi.CtxUnmap(ctx.ptr(), stage.ptr(), 0)
 	return out, 0, nil
 }
 

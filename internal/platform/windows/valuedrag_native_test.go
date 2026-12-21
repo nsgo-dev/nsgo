@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWindowsOLEValueDragSameAndCrossWindowNative exercises real native
@@ -225,7 +226,7 @@ func TestWindowsOLEValueDragSameAndCrossWindowNative(t *testing.T) {
 
 	find := func(title string) uintptr {
 		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if hwnd, _, _ := findWindowW.Call(0, uintptr(unsafe.Pointer(wide(title)))); hwnd != 0 {
+			if hwnd := ffi.FindWindowW(nil, wide(title)); hwnd != 0 {
 				return hwnd
 			}
 			if time.Now().After(deadline) {
@@ -265,7 +266,7 @@ func TestWindowsOLEValueDragSameAndCrossWindowNative(t *testing.T) {
 		var pt point
 		onMain(t, hwnd, func(w *window) {
 			pt = point{X: w.px(driver.Points(x)), Y: w.px(driver.Points(y))}
-			clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
+			ffi.ClientToScreen(hwnd, unsafe.Pointer(&pt))
 		})
 		return pt
 	}
@@ -484,11 +485,11 @@ func TestWindowsOLEValueDragSameAndCrossWindowNative(t *testing.T) {
 		for time.Now().Before(deadline) {
 			var m msg
 			for {
-				if r, _, _ := peekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 1 /* PM_REMOVE */); r == 0 {
+				if r := ffi.PeekMessageW(unsafe.Pointer(&m), 0, 0, 0, 1); r == 0 {
 					break
 				}
-				translateMessage.Call(uintptr(unsafe.Pointer(&m)))
-				dispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
+				ffi.TranslateMessage(unsafe.Pointer(&m))
+				ffi.DispatchMessageW(unsafe.Pointer(&m))
 			}
 			if valueDropSourceQueryContinueDrag(dropSrc, 0, oleMKLeftButton) == oleDragDropSCancel {
 				break
@@ -593,7 +594,6 @@ func TestWindowsOLELiveDoDragDropNative(t *testing.T) {
 		t.Skip("set NSGO_LIVE_DRAG=1 in an interactive Windows desktop session")
 	}
 
-	keybdEvent := user32.NewProc("keybd_event")
 	const (
 		leftDown = 0x0002
 		leftUp   = 0x0004
@@ -697,14 +697,14 @@ func TestWindowsOLELiveDoDragDropNative(t *testing.T) {
 	}
 	var scale float64
 	onMain(t, hwnd, func(w *window) {
-		setForegroundWindow.Call(hwnd)
+		ffi.SetForegroundWindow(hwnd)
 		scale = w.scale
 	})
 	time.Sleep(100 * time.Millisecond)
 
 	toScreen := func(x, y float64) (int32, int32) {
 		pt := point{X: int32(x * scale), Y: int32(y * scale)}
-		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&pt)))
+		ffi.ClientToScreen(hwnd, unsafe.Pointer(&pt))
 		return pt.X, pt.Y
 	}
 	beginDrag := func() {
@@ -712,13 +712,13 @@ func TestWindowsOLELiveDoDragDropNative(t *testing.T) {
 		appScope.Post(func() { showSrc.Set(true) })
 		time.Sleep(60 * time.Millisecond)
 		sx, sy := toScreen(80, 40)
-		setCursorPos.Call(uintptr(sx), uintptr(sy))
+		ffi.SetCursorPos(uintptr(sx), uintptr(sy))
 		time.Sleep(40 * time.Millisecond)
-		mouseEvent.Call(leftDown, 0, 0, 0, 0)
+		ffi.MouseEvent(leftDown, 0, 0, 0, 0)
 		time.Sleep(40 * time.Millisecond)
 		for i := 1; i <= 4; i++ {
 			mx, my := toScreen(80, 40+float64(i)*5)
-			setCursorPos.Call(uintptr(mx), uintptr(my))
+			ffi.SetCursorPos(uintptr(mx), uintptr(my))
 			time.Sleep(30 * time.Millisecond)
 		}
 		deadline := time.Now().Add(3 * time.Second)
@@ -752,16 +752,16 @@ func TestWindowsOLELiveDoDragDropNative(t *testing.T) {
 			time.Sleep(25 * time.Millisecond)
 		}
 	}
-	defer mouseEvent.Call(leftUp, 0, 0, 0, 0)
+	defer ffi.MouseEvent(leftUp, 0, 0, 0, 0)
 
 	// 1. Live drop onto target deleting source view.
 	beginDrag()
 	for i := 1; i <= 8; i++ {
 		mx, my := toScreen(80, 60+float64(i)*12)
-		setCursorPos.Call(uintptr(mx), uintptr(my))
+		ffi.SetCursorPos(uintptr(mx), uintptr(my))
 		time.Sleep(30 * time.Millisecond)
 	}
-	mouseEvent.Call(leftUp, 0, 0, 0, 0)
+	ffi.MouseEvent(leftUp, 0, 0, 0, 0)
 	res := waitEnd("live drop")
 	mu.Lock()
 	if len(dropped) != 1 || !strings.EqualFold(dropped[0].Type, "live.tab") || string(dropped[0].Data) != "live-1" || dropped[0].Value != "live-1" {
@@ -778,9 +778,9 @@ func TestWindowsOLELiveDoDragDropNative(t *testing.T) {
 	// 2. Live release outside any target -> DragEndNoTarget.
 	beginDrag()
 	ox, oy := toScreen(80, 40) // over source view (not a drop target)
-	setCursorPos.Call(uintptr(ox), uintptr(oy))
+	ffi.SetCursorPos(uintptr(ox), uintptr(oy))
 	time.Sleep(50 * time.Millisecond)
-	mouseEvent.Call(leftUp, 0, 0, 0, 0)
+	ffi.MouseEvent(leftUp, 0, 0, 0, 0)
 	res = waitEnd("live no-target")
 	if res != (desktop.DragResult{Operation: desktop.DragCancelled, Reason: desktop.DragEndNoTarget}) {
 		t.Fatalf("live no-target ended = %+v, want DragCancelled/DragEndNoTarget", res)
@@ -789,13 +789,13 @@ func TestWindowsOLELiveDoDragDropNative(t *testing.T) {
 	// 3. Live Escape key mid-drag -> DragEndCancelled.
 	beginDrag()
 	tx, ty := toScreen(80, 150) // over accepting target
-	setCursorPos.Call(uintptr(tx), uintptr(ty))
+	ffi.SetCursorPos(uintptr(tx), uintptr(ty))
 	time.Sleep(50 * time.Millisecond)
-	keybdEvent.Call(vkEscape, 0, 0, 0)
+	ffi.KeybdEvent(vkEscape, 0, 0, 0)
 	time.Sleep(30 * time.Millisecond)
-	keybdEvent.Call(vkEscape, 0, keyUp, 0)
+	ffi.KeybdEvent(vkEscape, 0, keyUp, 0)
 	res = waitEnd("live escape")
-	mouseEvent.Call(leftUp, 0, 0, 0, 0)
+	ffi.MouseEvent(leftUp, 0, 0, 0, 0)
 	time.Sleep(40 * time.Millisecond)
 	if res != (desktop.DragResult{Operation: desktop.DragCancelled, Reason: desktop.DragEndCancelled}) {
 		t.Fatalf("live escape ended = %+v, want DragCancelled/DragEndCancelled", res)
@@ -803,14 +803,14 @@ func TestWindowsOLELiveDoDragDropNative(t *testing.T) {
 
 	// 4. Live programmatic Session.Cancel() while pointer is stationary -> DragEndCancelled.
 	beginDrag()
-	setCursorPos.Call(uintptr(tx), uintptr(ty))
+	ffi.SetCursorPos(uintptr(tx), uintptr(ty))
 	time.Sleep(50 * time.Millisecond)
 	mu.Lock()
 	sess := activeSess
 	mu.Unlock()
 	appScope.Post(func() { sess.Cancel() })
 	res = waitEnd("live programmatic cancel")
-	mouseEvent.Call(leftUp, 0, 0, 0, 0)
+	ffi.MouseEvent(leftUp, 0, 0, 0, 0)
 	time.Sleep(40 * time.Millisecond)
 	if res != (desktop.DragResult{Operation: desktop.DragCancelled, Reason: desktop.DragEndCancelled}) {
 		t.Fatalf("live cancel ended = %+v, want DragCancelled/DragEndCancelled", res)

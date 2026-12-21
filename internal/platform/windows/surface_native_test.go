@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestClosingAWindowReleasesItsViews opens a window with a shader view and closes it: its views let go of what they draw with, the shader's texture among it, and the window of its swap chain.
@@ -44,7 +45,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	}()
 	root := waitForWindow(t, title, done)
 	t.Cleanup(func() {
-		postMessageW.Call(root, wmClose, 0, 0)
+		ffi.PostMessageW(root, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

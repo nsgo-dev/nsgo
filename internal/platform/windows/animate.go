@@ -10,12 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
-)
-
-var (
-	setTimer  = user32.NewProc("SetTimer")
-	killTimer = user32.NewProc("KillTimer")
-	dwmFlush  = dwmapi.NewProc("DwmFlush")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -354,7 +349,7 @@ func (w *window) panelFrameVisible() bool {
 	if w.hwnd == 0 || !w.visible || w.destroying || isIconicWindow(w.hwnd) || !w.parentVisible() {
 		return false
 	}
-	shown, _, _ := isWindowVisible.Call(w.hwnd)
+	shown := ffi.IsWindowVisible(w.hwnd)
 	return shown != 0
 }
 
@@ -398,7 +393,7 @@ func (w *window) stepPanelFrame(now time.Time) {
 		Bottom: int32(math.Round(float64(frame.Origin.Y) + float64(frame.Size.Height))),
 	}
 	var current rect
-	if ok, _, _ := getWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&current))); ok == 0 || r == current {
+	if ok, _ := ffi.GetWindowRect(w.hwnd, unsafe.Pointer(&current)); ok == 0 || r == current {
 		return
 	}
 	// WM_SIZE can apply newer frame commands synchronously. Publish the step
@@ -429,10 +424,10 @@ func (w *window) setClockPace(pace time.Duration) {
 	if pace != frameStopped && !w.ticking && w.clock == nil {
 		hwnd := w.hwnd
 		w.clock = newFrameClock(func() bool {
-			hr, _, _ := dwmFlush.Call()
+			hr := ffi.DwmFlush()
 			return int32(hr) >= 0
 		}, func() bool {
-			ok, _, _ := postMessageW.Call(hwnd, wmTick, 0, 0)
+			ok, _ := ffi.PostMessageW(hwnd, wmTick, 0, 0)
 			return ok != 0
 		})
 	}

@@ -15,19 +15,13 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
-)
-
-const (
-	wicDecoderMetadata   = 8
-	wicDecoderFrameCount = 12
-	wicFrameMetadata     = 8
-	wicMetadataByName    = 5
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func wicGIFNumber(reader *comObject, name string, optional bool) (int, error) {
 	var value propVariantInt64
-	defer propVariantClear.Call(uintptr(unsafe.Pointer(&value)))
-	if hr := reader.call(wicMetadataByName, uintptr(unsafe.Pointer(wide(name))), uintptr(unsafe.Pointer(&value))); failed(hr) {
+	defer ffi.PropVariantClear(unsafe.Pointer(&value))
+	if hr := ffi.WICMetadataByName(reader.ptr(), wide(name), unsafe.Pointer(&value)); failed(hr) {
 		const propertyNotFound = 0x88982f40
 		if optional && uint32(hr) == propertyNotFound {
 			return 0, nil
@@ -45,7 +39,7 @@ func wicGIFNumber(reader *comObject, name string, optional bool) (int, error) {
 
 func decodeWICGIF(ctx context.Context, decoder *comObject, data []byte, request imageDecodeRequest) (*picture, error) {
 	var metadata *comObject
-	if hr := decoder.call(wicDecoderMetadata, uintptr(unsafe.Pointer(&metadata))); failed(hr) || metadata == nil {
+	if hr := ffi.WICDecoderMetadata(decoder.ptr(), unsafe.Pointer(&metadata)); failed(hr) || metadata == nil {
 		return nil, hresultError("windows: read GIF screen metadata", hr)
 	}
 	defer metadata.release()
@@ -58,7 +52,7 @@ func decodeWICGIF(ctx context.Context, decoder *comObject, data []byte, request 
 		return nil, err
 	}
 	var frames uint32
-	if hr := decoder.call(wicDecoderFrameCount, uintptr(unsafe.Pointer(&frames))); failed(hr) {
+	if hr := ffi.WICDecoderFrameCount(decoder.ptr(), &frames); failed(hr) {
 		return nil, hresultError("windows: count GIF frames", hr)
 	}
 	if width <= 0 || height <= 0 || frames == 0 {
@@ -148,12 +142,12 @@ type wicGIFFrame struct {
 
 func compositeWICGIFFrame(decoder *comObject, index int, canvas *image.RGBA, saved []byte) (wicGIFFrame, error) {
 	var frame *comObject
-	if hr := decoder.call(wicDecoderFrame, uintptr(index), uintptr(unsafe.Pointer(&frame))); failed(hr) || frame == nil {
+	if hr := ffi.WICDecoderFrame(decoder.ptr(), uintptr(index), unsafe.Pointer(&frame)); failed(hr) || frame == nil {
 		return wicGIFFrame{}, hresultError("windows: read GIF frame", hr)
 	}
 	defer frame.release()
 	var metadata *comObject
-	if hr := frame.call(wicFrameMetadata, uintptr(unsafe.Pointer(&metadata))); failed(hr) || metadata == nil {
+	if hr := ffi.WICFrameMetadata(frame.ptr(), unsafe.Pointer(&metadata)); failed(hr) || metadata == nil {
 		return wicGIFFrame{}, hresultError("windows: read GIF frame metadata", hr)
 	}
 	defer metadata.release()
@@ -174,7 +168,7 @@ func compositeWICGIFFrame(decoder *comObject, index int, canvas *image.RGBA, sav
 		return wicGIFFrame{}, err
 	}
 	var width, height uint32
-	if hr := frame.call(wicSourceSize, uintptr(unsafe.Pointer(&width)), uintptr(unsafe.Pointer(&height))); failed(hr) {
+	if hr := ffi.WICSourceSize(frame.ptr(), &width, &height); failed(hr) {
 		return wicGIFFrame{}, hresultError("windows: read GIF frame size", hr)
 	}
 	if width == 0 || height == 0 {
@@ -184,7 +178,7 @@ func compositeWICGIFFrame(decoder *comObject, index int, canvas *image.RGBA, sav
 		return wicGIFFrame{}, imagedecode.ErrTooLarge
 	}
 	var source *comObject
-	if hr, _, _ := wicConvertBitmapSource.Call(uintptr(unsafe.Pointer(&guidWICPixelFormat32bppPBGRA)), frame.ptr(), uintptr(unsafe.Pointer(&source))); failed(hr) || source == nil {
+	if hr := ffi.WICConvertBitmapSource(unsafe.Pointer(&guidWICPixelFormat32bppPBGRA), frame.ptr(), unsafe.Pointer(&source)); failed(hr) || source == nil {
 		return wicGIFFrame{}, hresultError("windows: convert GIF frame", hr)
 	}
 	defer source.release()
@@ -193,7 +187,7 @@ func compositeWICGIFFrame(decoder *comObject, index int, canvas *image.RGBA, sav
 		return wicGIFFrame{}, err
 	}
 	defer freeWICPixels(mem)
-	if hr := source.call(wicSourceCopyPixels, 0, uintptr(width)*4, uintptr(len(pixels)), mem); failed(hr) {
+	if hr := ffi.WICSourceCopyPixels(source.ptr(), 0, uintptr(width)*4, uintptr(len(pixels)), cptr(mem)); failed(hr) {
 		return wicGIFFrame{}, hresultError("windows: decode GIF frame", hr)
 	}
 	if disposal == 3 {

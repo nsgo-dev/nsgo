@@ -6,9 +6,9 @@ import (
 	"runtime"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestInputSources selects another enabled keyboard layout and restores
@@ -24,18 +24,18 @@ func TestInputSources(t *testing.T) {
 	var others []string
 	onMain(t, hwnd, func(w *window) {
 		start = currentInputSource()
-		n, _, _ := getKeyboardLayoutList.Call(0, 0)
+		n := ffi.GetKeyboardLayoutList(0, nil)
 		hkls := make([]uintptr, n)
 		if n > 0 {
-			getKeyboardLayoutList.Call(n, uintptr(unsafe.Pointer(&hkls[0])))
+			ffi.GetKeyboardLayoutList(n, &hkls[0])
 		}
 		// Each enabled layout's ID, as it reads once active.
 		for _, hkl := range hkls {
-			if was, _, _ := activateKeyboardLayout.Call(hkl, 0); was != 0 {
+			if was := ffi.ActivateKeyboardLayout(hkl, 0); was != 0 {
 				if id := currentInputSource(); id != start {
 					others = append(others, id)
 				}
-				activateKeyboardLayout.Call(was, 0)
+				ffi.ActivateKeyboardLayout(was, 0)
 			}
 		}
 	})
@@ -98,12 +98,12 @@ func TestLifecycle(t *testing.T) {
 	if minimized() {
 		t.Fatal("a shown window reads minimized")
 	}
-	onMain(t, hwnd, func(w *window) { showWindow.Call(w.hwnd, swMinimize) })
+	onMain(t, hwnd, func(w *window) { ffi.ShowWindow(w.hwnd, swMinimize) })
 	waitFor(func(l core.Lifecycle) bool { return l == core.LifecycleBackground }, "background")
 	if !minimized() {
 		t.Fatal("a minimized window does not read minimized")
 	}
-	onMain(t, hwnd, func(w *window) { showWindow.Call(w.hwnd, swRestore) })
+	onMain(t, hwnd, func(w *window) { ffi.ShowWindow(w.hwnd, swRestore) })
 	waitFor(func(l core.Lifecycle) bool { return l != core.LifecycleBackground }, "shown again")
 	if minimized() {
 		t.Fatal("a restored window still reads minimized")
@@ -140,7 +140,7 @@ func TestAppLifecycleFollowsItsWindows(t *testing.T) {
 	}()
 	root := waitForWindow(t, title, done)
 	t.Cleanup(func() {
-		postMessageW.Call(root, wmClose, 0, 0)
+		ffi.PostMessageW(root, wmClose, 0, 0)
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
@@ -173,15 +173,15 @@ func TestAppLifecycleFollowsItsWindows(t *testing.T) {
 	waitFor("the windows did not show", func() bool {
 		return read(cxApp).lifecycle != core.LifecycleBackground && shown(read(cxFirst)) && shown(read(cxSecond))
 	})
-	showWindow.Call(firstWindow, swMinimize)
+	ffi.ShowWindow(firstWindow, swMinimize)
 	waitFor("the first window did not minimize alone", func() bool {
 		return hidden(read(cxFirst)) && shown(read(cxSecond)) && read(cxApp).lifecycle != core.LifecycleBackground
 	})
-	showWindow.Call(secondWindow, swMinimize)
+	ffi.ShowWindow(secondWindow, swMinimize)
 	waitFor("the app stayed in use with both windows minimized", func() bool {
 		return hidden(read(cxSecond)) && read(cxApp).lifecycle == core.LifecycleBackground
 	})
-	showWindow.Call(firstWindow, swRestore)
+	ffi.ShowWindow(firstWindow, swRestore)
 	waitFor("the app did not come back with its first window", func() bool {
 		return shown(read(cxFirst)) && hidden(read(cxSecond)) && read(cxApp).lifecycle != core.LifecycleBackground
 	})

@@ -38,13 +38,9 @@ package windows
 import (
 	"errors"
 	"math"
-	"syscall"
 	"unsafe"
-)
 
-var (
-	dcomp                     = syscall.NewLazyDLL("dcomp.dll")
-	dcompositionCreateDevice2 = dcomp.NewProc("DCompositionCreateDevice2")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
@@ -60,9 +56,6 @@ const (
 	dcompCreateVisual        = 6
 	dcompCreateRectangleClip = 22
 	dcompCreateTargetForHwnd = 24
-
-	// IDCompositionTarget
-	dcompTargetSetRoot = 3
 
 	// IDCompositionVisual, then IDCompositionVisual3
 	visualSetTransformMatrix = 8
@@ -87,12 +80,6 @@ const (
 	clipSetBottomLeftRadiusY  = 22
 	clipSetBottomRightRadiusX = 24
 	clipSetBottomRightRadiusY = 26
-
-	// IDXGIFactory2
-	dxgiFactoryCreateSwapChainForComposition = 24
-
-	// ID2D1Geometry
-	geometryGetBounds = 4
 )
 
 const (
@@ -157,29 +144,28 @@ func (w *window) compose() (*composition, error) {
 	if w.composition != nil {
 		return w.composition, nil
 	}
-	if err := dcompositionCreateDevice2.Find(); err != nil {
+	if err := ffi.ProcDCompositionCreateDevice2.Find(); err != nil {
 		return nil, err
 	}
 	c := &composition{w: w}
-	if hr, _, _ := dcompositionCreateDevice2.Call(0, uintptr(unsafe.Pointer(&iidDCompDesktopDevice)),
-		uintptr(unsafe.Pointer(&c.device))); failed(hr) || c.device == nil {
+	if hr := ffi.DCompositionCreateDevice2(0, unsafe.Pointer(&iidDCompDesktopDevice), unsafe.Pointer(&c.device)); failed(hr) || c.device == nil {
 		return nil, hresultError("DirectComposition could not start", hr)
 	}
 	const behindChildren = 0
-	if hr := c.device.call(dcompCreateTargetForHwnd, w.hwnd, behindChildren, uintptr(unsafe.Pointer(&c.target))); failed(hr) {
+	if hr := ffi.DCOMPCreateTargetForHwnd(c.device.ptr(), w.hwnd, behindChildren, unsafe.Pointer(&c.target)); failed(hr) {
 		c.release()
 		return nil, hresultError("no composition target for the window", hr)
 	}
-	if hr := c.device.call(dcompCreateVisual, uintptr(unsafe.Pointer(&c.root))); failed(hr) {
+	if hr := ffi.DCOMPCreateVisual(c.device.ptr(), unsafe.Pointer(&c.root)); failed(hr) {
 		c.release()
 		return nil, hresultError("no composition visual", hr)
 	}
-	if hr := c.device.call(dcompCreateVisual, uintptr(unsafe.Pointer(&c.base))); failed(hr) {
+	if hr := ffi.DCOMPCreateVisual(c.device.ptr(), unsafe.Pointer(&c.base)); failed(hr) {
 		c.release()
 		return nil, hresultError("no composition visual", hr)
 	}
-	c.target.call(dcompTargetSetRoot, c.root.ptr())
-	c.device.call(dcompCommit)
+	ffi.DCOMPTargetSetRoot(c.target.ptr(), c.root.ptr())
+	ffi.DCOMPCommit(c.device.ptr())
 	w.composition = c
 	return c, nil
 }
@@ -187,7 +173,7 @@ func (w *window) compose() (*composition, error) {
 // setBase shows swap as the window's content, below the portals.
 func (c *composition) setBase(swap *comObject) {
 	if c.base != nil && swap != nil && c.baseSwap != swap {
-		c.base.call(visualSetContent, swap.ptr())
+		ffi.VisualSetContent(c.base.ptr(), swap.ptr())
 		c.baseSwap = swap
 		c.dirty = true
 	}
@@ -210,7 +196,7 @@ func (c *composition) release() {
 func (c *composition) layerTarget(g *gfx, index int, width, height uint32, scale float32) (*comObject, error) {
 	for len(c.layers) <= index {
 		l := &layer{}
-		if hr := c.device.call(dcompCreateVisual, uintptr(unsafe.Pointer(&l.visual))); failed(hr) {
+		if hr := ffi.DCOMPCreateVisual(c.device.ptr(), unsafe.Pointer(&l.visual)); failed(hr) {
 			return nil, hresultError("no composition visual", hr)
 		}
 		c.layers = append(c.layers, l)
@@ -225,7 +211,7 @@ func (c *composition) layerTarget(g *gfx, index int, width, height uint32, scale
 		if err != nil {
 			return nil, err
 		}
-		l.visual.call(visualSetContent, swap.ptr())
+		ffi.VisualSetContent(l.visual.ptr(), swap.ptr())
 		l.swap, l.width, l.height, l.generation = swap, width, height, gfxGeneration
 		c.dirty = true
 	}
@@ -234,7 +220,7 @@ func (c *composition) layerTarget(g *gfx, index int, width, height uint32, scale
 		// the old buffers goes first.
 		releaseAll(&l.target)
 		const formatUnknown = 0
-		if hr := l.swap.call(swapResizeBuffers, 0, uintptr(width), uintptr(height), formatUnknown, 0); failed(hr) {
+		if hr := ffi.SwapResizeBuffers(l.swap.ptr(), 0, uintptr(width), uintptr(height), formatUnknown, 0); failed(hr) {
 			return nil, hresultError("the layer could not resize", hr)
 		}
 		l.width, l.height = width, height
@@ -247,13 +233,12 @@ func (c *composition) layerTarget(g *gfx, index int, width, height uint32, scale
 		return l.target, nil
 	}
 	var surface *comObject
-	if hr := l.swap.call(swapGetBuffer, 0, uintptr(unsafe.Pointer(&iidDXGISurface)), uintptr(unsafe.Pointer(&surface))); failed(hr) {
+	if hr := ffi.SwapGetBuffer(l.swap.ptr(), 0, unsafe.Pointer(&iidDXGISurface), unsafe.Pointer(&surface)); failed(hr) {
 		return nil, hresultError("no layer buffer", hr)
 	}
 	defer surface.release()
 	props := targetProperties(scale, true)
-	if hr := g.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
-		uintptr(unsafe.Pointer(&l.target))); failed(hr) {
+	if hr := ffi.DCCreateBitmapFromDxgiSurface(g.dc.ptr(), surface.ptr(), unsafe.Pointer(&props), unsafe.Pointer(&l.target)); failed(hr) {
 		l.target = nil
 		return nil, hresultError("no layer bitmap", hr)
 	}
@@ -266,7 +251,7 @@ func (c *composition) layerTarget(g *gfx, index int, width, height uint32, scale
 func (c *composition) present(used int) uintptr {
 	for _, l := range c.layers[:min(used, len(c.layers))] {
 		if l.swap != nil {
-			if hr := l.swap.call(swapPresent, 0, 0); failed(hr) {
+			if hr := ffi.SwapPresent(l.swap.ptr(), 0, 0); failed(hr) {
 				return hr
 			}
 		}
@@ -300,12 +285,12 @@ func (c *composition) arrange(portals []*comObject, layers []int) {
 		same = order[i] == c.order[i]
 	}
 	if !same {
-		c.root.call(visualRemoveAllVisuals)
+		ffi.VisualRemoveAllVisuals(c.root.ptr())
 		var below *comObject
 		for _, v := range order {
 			// Above the one added before it; with no reference, insertAbove
 			// puts a visual below all its siblings.
-			c.root.call(visualAddVisual, v.ptr(), 1, below.ptr())
+			ffi.VisualAddVisual(c.root.ptr(), v.ptr(), 1, below.ptr())
 			below = v
 		}
 		c.order = order
@@ -313,7 +298,7 @@ func (c *composition) arrange(portals []*comObject, layers []int) {
 	}
 	if c.dirty || c.users > 0 || len(portals) > 0 || len(layers) > 0 {
 		c.dirty = false
-		c.device.call(dcompCommit)
+		ffi.DCOMPCommit(c.device.ptr())
 	}
 }
 
@@ -322,15 +307,15 @@ func (c *composition) arrange(portals []*comObject, layers []int) {
 func (c *composition) deviceLost() {
 	for _, l := range c.layers {
 		if l.visual != nil {
-			l.visual.call(visualSetContent, 0)
+			ffi.VisualSetContent(l.visual.ptr(), 0)
 		}
 		releaseAll(&l.target, &l.swap)
 	}
 	if c.base != nil {
-		c.base.call(visualSetContent, 0)
+		ffi.VisualSetContent(c.base.ptr(), 0)
 	}
 	if c.device != nil {
-		c.device.call(dcompCommit)
+		ffi.DCOMPCommit(c.device.ptr())
 	}
 	c.baseSwap = nil
 	c.dirty = true
@@ -348,8 +333,7 @@ func compositionSwapChain(g *gfx, width, height uint32) (*comObject, error) {
 		bufferUsage: dxgiUsageTarget, bufferCount: 2, scaling: dxgiScalingStretch, swapEffect: dxgiFlipSequential,
 		alphaMode: dxgiAlphaPremultiplied}
 	var swap *comObject
-	if hr := factory.call(dxgiFactoryCreateSwapChainForComposition, g.d3d.ptr(), uintptr(unsafe.Pointer(&desc)), 0,
-		uintptr(unsafe.Pointer(&swap))); failed(hr) || swap == nil {
+	if hr := ffi.DXGIFactoryCreateSwapChainForComposition(factory.ptr(), g.d3d.ptr(), unsafe.Pointer(&desc), 0, unsafe.Pointer(&swap)); failed(hr) || swap == nil {
 		return nil, hresultError("no composition swap chain", hr)
 	}
 	return swap, nil
@@ -373,17 +357,17 @@ func (w *window) newPortal() (*portal, error) {
 		return nil, err
 	}
 	p := &portal{c: c}
-	if failed(c.device.call(dcompCreateVisual, uintptr(unsafe.Pointer(&p.outer)))) ||
-		failed(c.device.call(dcompCreateVisual, uintptr(unsafe.Pointer(&p.inner)))) ||
-		failed(c.device.call(dcompCreateRectangleClip, uintptr(unsafe.Pointer(&p.corners)))) {
+	if failed(ffi.DCOMPCreateVisual(c.device.ptr(), unsafe.Pointer(&p.outer))) ||
+		failed(ffi.DCOMPCreateVisual(c.device.ptr(), unsafe.Pointer(&p.inner))) ||
+		failed(ffi.DCOMPCreateRectangleClip(c.device.ptr(), unsafe.Pointer(&p.corners))) {
 		releaseAll(&p.corners, &p.inner, &p.outer)
 		if c.users == 0 && !c.w.baseComposed {
 			c.release()
 		}
 		return nil, errors.New("no composition visuals for the web view")
 	}
-	p.inner.call(visualSetClip, p.corners.ptr())
-	p.outer.call(visualAddVisual, p.inner.ptr(), 1, 0)
+	ffi.VisualSetClip(p.inner.ptr(), p.corners.ptr())
+	ffi.VisualAddVisual(p.outer.ptr(), p.inner.ptr(), 1, 0)
 	c.users++
 	return p, nil
 }
@@ -396,9 +380,9 @@ func (p *portal) place(pl placement) {
 	p.applied = &pl
 	p.c.dirty = true
 	t := pl.m.d2d()
-	p.inner.call(visualSetTransformMatrix, uintptr(unsafe.Pointer(&t)))
+	ffi.VisualSetTransformMatrix(p.inner.ptr(), unsafe.Pointer(&t))
 	c := p.corners
-	set := func(method int, v float32) { c.callF(method, 1, f32(v)) }
+	set := func(method int, v float32) { ffi.SlotFloat(c.method(method), c.ptr(), v) }
 	set(clipSetLeft, 0)
 	set(clipSetTop, 0)
 	set(clipSetRight, float32(pl.width))
@@ -408,9 +392,9 @@ func (p *portal) place(pl placement) {
 		set(m, pl.radius)
 	}
 	clip := pl.clip
-	p.outer.call(visualSetClipRect, uintptr(unsafe.Pointer(&clip)))
+	ffi.VisualSetClipRect(p.outer.ptr(), unsafe.Pointer(&clip))
 	if v3 := p.outer.query(&iidDCompVisual3); v3 != nil {
-		v3.callF(visualSetOpacity, 1, f32(min(max(pl.alpha, 0), 1)))
+		ffi.VisualSetOpacity(v3.ptr(), min(max(pl.alpha, 0), 1))
 		v3.release()
 	}
 }
@@ -428,9 +412,9 @@ func (p *portal) release() {
 	c := p.c
 	p.c = nil
 	if c.root != nil {
-		c.root.call(visualRemoveVisual, p.outer.ptr())
+		ffi.VisualRemoveVisual(c.root.ptr(), p.outer.ptr())
 		c.order = nil // arranged again from scratch
-		c.device.call(dcompCommit)
+		ffi.DCOMPCommit(c.device.ptr())
 	}
 	releaseAll(&p.corners, &p.inner, &p.outer)
 	if c.users--; c.users == 0 && !c.w.baseComposed {

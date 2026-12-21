@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // Speaking through WinRT's SpeechSynthesizer, whose stream of the text spoken a MediaPlayer plays: one synthesizer and one player for the process, which speak one utterance at a time, a new one stopping the one before. Its state is the UI thread's; the synthesis's completion and the player's events, raised on worker threads, post to the window that spoke.
@@ -122,7 +123,7 @@ func (w *window) startSpeaking(id uint32, r driver.SpeakRequest) string {
 	if voice == nil {
 		return code
 	}
-	hr := speaking.synthesizer.call(synthesizerPutVoice, voice.ptr())
+	hr := ffi.SynthesizerPutVoice(speaking.synthesizer.ptr(), voice.ptr())
 	voice.release()
 	if failed(hr) {
 		return driver.SpeakVoiceUnavailable
@@ -130,11 +131,11 @@ func (w *window) startSpeaking(id uint32, r driver.SpeakRequest) string {
 	// Rate and pitch from Windows 10 1709; earlier ones speak at the voice's own.
 	if s2 := speaking.synthesizer.query(&iidSpeechSynthesizer2); s2 != nil {
 		var options *comObject
-		if !failed(s2.call(synthesizer2Options, uintptr(unsafe.Pointer(&options)))) {
+		if !failed(ffi.Synthesizer2Options(s2.ptr(), unsafe.Pointer(&options))) {
 			if o2 := options.query(&iidSynthesizerOptions2); o2 != nil {
 				// SpeakingRate runs from 0.5 to 6 and AudioPitch from 0 to 2, 1 each the voice's own.
-				o2.callDouble(optionsPutSpeakingRate, float64(driver.SpeakScale(r.Rate, 0.5, 1, 2)))
-				o2.callDouble(optionsPutAudioPitch, float64(driver.SpeakScale(r.Pitch, 0.5, 1, 2)))
+				ffi.OptionsPutSpeakingRate(o2.ptr(), float64(driver.SpeakScale(r.Rate, 0.5, 1, 2)))
+				ffi.OptionsPutAudioPitch(o2.ptr(), float64(driver.SpeakScale(r.Pitch, 0.5, 1, 2)))
 				o2.release()
 			}
 			options.release()
@@ -143,7 +144,7 @@ func (w *window) startSpeaking(id uint32, r driver.SpeakRequest) string {
 	}
 	text := hstring(r.Text)
 	var op *comObject
-	hr = speaking.synthesizer.call(synthesizerToStream, text, uintptr(unsafe.Pointer(&op)))
+	hr = ffi.SynthesizerToStream(speaking.synthesizer.ptr(), text, unsafe.Pointer(&op))
 	deleteHString(text)
 	if failed(hr) {
 		logging.Errorf("%v", hresultError("nsgo: speak: SynthesizeTextToStreamAsync", hr))
@@ -154,7 +155,7 @@ func (w *window) startSpeaking(id uint32, r driver.SpeakRequest) string {
 	completed := newHandler(&iidSynthesisCompleted, func(_ uintptr, status unsafe.Pointer) {
 		ok := uintptr(status) == asyncStatusCompleted
 		var stream *comObject
-		if ok && failed(op.call(asyncGetResults, uintptr(unsafe.Pointer(&stream)))) {
+		if ok && failed(ffi.AsyncGetResults(op.ptr(), unsafe.Pointer(&stream))) {
 			ok = false
 		}
 		op.release()
@@ -169,7 +170,7 @@ func (w *window) startSpeaking(id uint32, r driver.SpeakRequest) string {
 		})
 	})
 	completed.agile = true
-	hr = op.call(asyncPutCompleted, completed.ptr())
+	hr = ffi.AsyncPutCompleted(op.ptr(), completed.ptr())
 	completed.release()
 	if failed(hr) {
 		op.release()
@@ -193,7 +194,7 @@ func play(stream *comObject) bool {
 	}
 	var source *comObject
 	contentType := hstring(speakStreamContentType)
-	hr := statics.call(mediaSourceFromStream, ras.ptr(), contentType, uintptr(unsafe.Pointer(&source)))
+	hr := ffi.MediaSourceFromStream(statics.ptr(), ras.ptr(), contentType, unsafe.Pointer(&source))
 	deleteHString(contentType)
 	ras.release()
 	statics.release()
@@ -202,7 +203,7 @@ func play(stream *comObject) bool {
 	}
 	playable := source.query(&iidMediaPlaybackSource)
 	player2 := speaking.player.query(&iidMediaPlayerSource2)
-	if playable == nil || player2 == nil || failed(player2.call(playerSource2PutSource, playable.ptr())) {
+	if playable == nil || player2 == nil || failed(ffi.PlayerSource2PutSource(player2.ptr(), playable.ptr())) {
 		playable.release()
 		player2.release()
 		source.release()
@@ -212,7 +213,7 @@ func play(stream *comObject) bool {
 	player2.release()
 	releaseSource()
 	speaking.source = source
-	return !failed(speaking.player.call(playerPlay))
+	return !failed(ffi.PlayerPlay(speaking.player.ptr()))
 }
 
 // makePlayer makes the process's MediaPlayer, whose ends and failures end the utterance playing.
@@ -221,7 +222,7 @@ func makePlayer() bool {
 	if player == nil {
 		return false
 	}
-	player.call(playerPutAutoPlay, 0)
+	ffi.PlayerPutAutoPlay(player.ptr(), 0)
 	// On a worker thread: the ends go to the window that spoke, to end the utterance that is still the one playing.
 	ended := func(e driver.SpeakEvent) func(uintptr, unsafe.Pointer) {
 		return func(uintptr, unsafe.Pointer) {
@@ -244,7 +245,7 @@ func makePlayer() bool {
 		handler := newHandler(h.iid, ended(h.end))
 		handler.agile = true
 		var token eventToken
-		player.call(h.method, handler.ptr(), uintptr(unsafe.Pointer(&token)))
+		ffi.SlotWordOut(player.method(h.method), player.ptr(), handler.ptr(), unsafe.Pointer(&token))
 		handler.release()
 	}
 	speaking.player = player
@@ -273,7 +274,7 @@ func stopSpeaking() {
 		return
 	}
 	if speaking.player != nil {
-		speaking.player.call(playerPause)
+		ffi.PlayerPause(speaking.player.ptr())
 	}
 	endSpeaking(driver.SpeakEvent{Stopped: true})
 }
@@ -284,7 +285,7 @@ func endSpeaking(e driver.SpeakEvent) {
 	setSpeakingRun(nil)
 	if speaking.player != nil {
 		if player2 := speaking.player.query(&iidMediaPlayerSource2); player2 != nil {
-			player2.call(playerSource2PutSource, 0)
+			ffi.PlayerSource2PutSource(player2.ptr(), 0)
 			player2.release()
 		}
 	}
@@ -304,7 +305,7 @@ func activate(name string, iid *guid) *comObject {
 	class := hstring(name)
 	defer deleteHString(class)
 	var inspectable *comObject
-	if hr, _, _ := roActivateInstance.Call(class, uintptr(unsafe.Pointer(&inspectable))); failed(hr) {
+	if hr := ffi.RoActivateInstance(class, unsafe.Pointer(&inspectable)); failed(hr) {
 		return nil
 	}
 	defer inspectable.release()
@@ -317,7 +318,7 @@ func goHString(h uintptr) string {
 		return ""
 	}
 	var n uint32
-	p, _, _ := windowsGetStringRawBuffer.Call(h, uintptr(unsafe.Pointer(&n)))
+	p := ffi.WindowsGetStringRawBuffer(h, &n)
 	if p == 0 || n == 0 {
 		return ""
 	}
@@ -329,7 +330,7 @@ func goHString(h uintptr) string {
 // voiceString reads one of a voice's strings, by its getter's slot.
 func voiceString(voice *comObject, method int) string {
 	var h uintptr
-	if failed(voice.call(method, uintptr(unsafe.Pointer(&h)))) {
+	if failed(ffi.SlotOut(voice.method(method), voice.ptr(), unsafe.Pointer(&h))) {
 		return ""
 	}
 	defer deleteHString(h)
@@ -344,15 +345,15 @@ func eachVoice(fn func(voice *comObject) bool) {
 	}
 	defer statics.release()
 	var all *comObject
-	if failed(statics.call(voicesAll, uintptr(unsafe.Pointer(&all)))) {
+	if failed(ffi.VoicesAll(statics.ptr(), unsafe.Pointer(&all))) {
 		return
 	}
 	defer all.release()
 	var n uint32
-	all.call(vectorViewSize, uintptr(unsafe.Pointer(&n)))
+	ffi.VectorViewSize(all.ptr(), &n)
 	for i := range n {
 		var v *comObject
-		if failed(all.call(vectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&v)))) {
+		if failed(ffi.VectorViewGetAt(all.ptr(), uintptr(i), unsafe.Pointer(&v))) {
 			continue
 		}
 		more := fn(v)
@@ -385,7 +386,7 @@ func windowsVoice(lang, id string) (*comObject, string) {
 	if id == "" {
 		if statics := activationFactory(speakSynthesizerClass, &iidInstalledVoices); statics != nil {
 			var def *comObject
-			if !failed(statics.call(voicesDefault, uintptr(unsafe.Pointer(&def)))) {
+			if !failed(ffi.VoicesDefault(statics.ptr(), unsafe.Pointer(&def))) {
 				if speaks(def) {
 					found = def
 				} else {

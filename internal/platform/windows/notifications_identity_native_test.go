@@ -15,21 +15,13 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 var (
 	iidToastHistory2     = parseGUID("3bc3d253-2f31-4092-9129-8ad5abf067da")
 	iidToastNotification = parseGUID("997e2675-059e-4e60-8b06-1760917c8b80")
 	iidXmlNodeSerializer = parseGUID("5cc5b382-e6dd-4991-abef-06d8d2e7bd0c")
-)
-
-const (
-	toastHistoryClearID       = 12
-	toastHistory2GetHistoryID = 7
-	toastGetContent           = 6
-	xmlSerializerGetXml       = 6
-	toast2GetTag              = 7
-	toast2GetGroup            = 9
 )
 
 // Check the native Tag/Group setters without displaying or scheduling a toast.
@@ -70,8 +62,8 @@ func TestToastIdentityUsesAcceptedNativeTags(t *testing.T) {
 			}
 			identity := toast.query(identityIID)
 			var tag, group uintptr
-			tagHR := identity.call(toast2GetTag, uintptr(unsafe.Pointer(&tag)))
-			groupHR := identity.call(toast2GetGroup, uintptr(unsafe.Pointer(&group)))
+			tagHR := ffi.Toast2GetTag(identity.ptr(), &tag)
+			groupHR := ffi.Toast2GetGroup(identity.ptr(), &group)
 			wantTag, wantGroup := toastIdentity(id)
 			if failed(tagHR) || failed(groupHR) || hstringText(tag) != wantTag || hstringText(group) != wantGroup {
 				t.Errorf("native identity = %q/%q, want %q/%q", hstringText(tag), hstringText(group), wantTag, wantGroup)
@@ -91,7 +83,7 @@ func toastHistoryIdentities(aumidText string) ([][2]string, bool) {
 	}
 	defer statics.release()
 	var history *comObject
-	if failed(statics.call(toastStatics2History, uintptr(unsafe.Pointer(&history)))) || history == nil {
+	if failed(ffi.ToastStatics2History(statics.ptr(), unsafe.Pointer(&history))) || history == nil {
 		return nil, false
 	}
 	defer history.release()
@@ -103,23 +95,23 @@ func toastHistoryIdentities(aumidText string) ([][2]string, bool) {
 	aumid := hstring(aumidText)
 	defer deleteHString(aumid)
 	var list *comObject
-	if failed(history2.call(toastHistory2GetHistoryID, aumid, uintptr(unsafe.Pointer(&list)))) || list == nil {
+	if failed(ffi.ToastHistory2GetHistoryID(history2.ptr(), aumid, unsafe.Pointer(&list))) || list == nil {
 		return nil, false
 	}
 	defer list.release()
 	var size uint32
-	if failed(list.call(vectorViewSize, uintptr(unsafe.Pointer(&size)))) {
+	if failed(ffi.VectorViewSize(list.ptr(), &size)) {
 		return nil, false
 	}
 	out := make([][2]string, 0, size)
 	for i := range size {
 		var toast *comObject
-		if failed(list.call(vectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&toast)))) || toast == nil {
+		if failed(ffi.VectorViewGetAt(list.ptr(), uintptr(i), unsafe.Pointer(&toast))) || toast == nil {
 			continue
 		}
 		if t2 := toast.query(&iidToastNotification2); t2 != nil {
 			var tag, group uintptr
-			if !failed(t2.call(toast2GetTag, uintptr(unsafe.Pointer(&tag)))) && !failed(t2.call(toast2GetGroup, uintptr(unsafe.Pointer(&group)))) {
+			if !failed(ffi.Toast2GetTag(t2.ptr(), &tag)) && !failed(ffi.Toast2GetGroup(t2.ptr(), &group)) {
 				out = append(out, [2]string{hstringText(group), hstringText(tag)})
 			}
 			deleteHString(tag)
@@ -138,18 +130,18 @@ func clearToastHistoryForAUMID(aumidText string) {
 	}
 	defer statics.release()
 	var history *comObject
-	if failed(statics.call(toastStatics2History, uintptr(unsafe.Pointer(&history)))) || history == nil {
+	if failed(ffi.ToastStatics2History(statics.ptr(), unsafe.Pointer(&history))) || history == nil {
 		return
 	}
 	defer history.release()
 	aumid := hstring(aumidText)
 	defer deleteHString(aumid)
-	history.call(toastHistoryClearID, aumid)
+	ffi.ToastHistoryClearID(history.ptr(), aumid)
 }
 
 func currentWindowsSessionID() (uint32, bool) {
 	var sessionID uint32
-	r, _, _ := kernel32.NewProc("ProcessIdToSessionId").Call(uintptr(os.Getpid()), uintptr(unsafe.Pointer(&sessionID)))
+	r, _ := ffi.ProcessIdToSessionId(uintptr(os.Getpid()), &sessionID)
 	return sessionID, r != 0
 }
 
@@ -179,7 +171,7 @@ func TestToastFirstScheduledDeliversForFreshUnpackagedAUMID(t *testing.T) {
 	defer statics.release()
 	idStr := hstring(aumid)
 	var notifier *comObject
-	hr := statics.call(toastStaticsCreateNotifierWithID, idStr, uintptr(unsafe.Pointer(&notifier)))
+	hr := ffi.ToastStaticsCreateNotifierWithID(statics.ptr(), idStr, unsafe.Pointer(&notifier))
 	deleteHString(idStr)
 	if failed(hr) || notifier == nil {
 		t.Skipf("CreateToastNotifier(%s) unavailable in this session: %v", aumid, hresultError("CreateToastNotifier", hr))
@@ -190,7 +182,7 @@ func TestToastFirstScheduledDeliversForFreshUnpackagedAUMID(t *testing.T) {
 	}()
 
 	var initialSetting int32
-	initialHR := notifier.call(toastNotifierSetting, uintptr(unsafe.Pointer(&initialSetting)))
+	initialHR := ffi.ToastNotifierSetting(notifier.ptr(), &initialSetting)
 	if !failed(initialHR) && initialSetting != 0 {
 		t.Skipf("notifications disabled in this session (setting=%d)", initialSetting)
 	}
@@ -218,7 +210,7 @@ func TestToastFirstScheduledDeliversForFreshUnpackagedAUMID(t *testing.T) {
 	}
 
 	var afterSetting int32
-	afterHR := notifier.call(toastNotifierSetting, uintptr(unsafe.Pointer(&afterSetting)))
+	afterHR := ffi.ToastNotifierSetting(notifier.ptr(), &afterSetting)
 	if failed(afterHR) {
 		t.Fatalf("WPN handler was not provisioned by scheduleToastOnce (get_Setting=%#x)", uint32(afterHR))
 	}
@@ -260,7 +252,7 @@ func toastHistoryEntries(aumidText string) ([]toastHistoryEntry, bool) {
 	}
 	defer statics.release()
 	var history *comObject
-	if failed(statics.call(toastStatics2History, uintptr(unsafe.Pointer(&history)))) || history == nil {
+	if failed(ffi.ToastStatics2History(statics.ptr(), unsafe.Pointer(&history))) || history == nil {
 		return nil, false
 	}
 	defer history.release()
@@ -272,24 +264,24 @@ func toastHistoryEntries(aumidText string) ([]toastHistoryEntry, bool) {
 	aumid := hstring(aumidText)
 	defer deleteHString(aumid)
 	var list *comObject
-	if failed(history2.call(toastHistory2GetHistoryID, aumid, uintptr(unsafe.Pointer(&list)))) || list == nil {
+	if failed(ffi.ToastHistory2GetHistoryID(history2.ptr(), aumid, unsafe.Pointer(&list))) || list == nil {
 		return nil, false
 	}
 	defer list.release()
 	var size uint32
-	if failed(list.call(vectorViewSize, uintptr(unsafe.Pointer(&size)))) {
+	if failed(ffi.VectorViewSize(list.ptr(), &size)) {
 		return nil, false
 	}
 	out := make([]toastHistoryEntry, 0, size)
 	for i := range size {
 		var toast *comObject
-		if failed(list.call(vectorViewGetAt, uintptr(i), uintptr(unsafe.Pointer(&toast)))) || toast == nil {
+		if failed(ffi.VectorViewGetAt(list.ptr(), uintptr(i), unsafe.Pointer(&toast))) || toast == nil {
 			continue
 		}
 		var entry toastHistoryEntry
 		if t2 := toast.query(&iidToastNotification2); t2 != nil {
 			var tag, group uintptr
-			if !failed(t2.call(toast2GetTag, uintptr(unsafe.Pointer(&tag)))) && !failed(t2.call(toast2GetGroup, uintptr(unsafe.Pointer(&group)))) {
+			if !failed(ffi.Toast2GetTag(t2.ptr(), &tag)) && !failed(ffi.Toast2GetGroup(t2.ptr(), &group)) {
 				entry.group = hstringText(group)
 				entry.tag = hstringText(tag)
 			}
@@ -299,10 +291,10 @@ func toastHistoryEntries(aumidText string) ([]toastHistoryEntry, bool) {
 		}
 		if t1 := toast.query(&iidToastNotification); t1 != nil {
 			var doc *comObject
-			if !failed(t1.call(toastGetContent, uintptr(unsafe.Pointer(&doc)))) && doc != nil {
+			if !failed(ffi.ToastGetContent(t1.ptr(), unsafe.Pointer(&doc))) && doc != nil {
 				if ser := doc.query(&iidXmlNodeSerializer); ser != nil {
 					var raw uintptr
-					if !failed(ser.call(xmlSerializerGetXml, uintptr(unsafe.Pointer(&raw)))) {
+					if !failed(ffi.XmlSerializerGetXml(ser.ptr(), &raw)) {
 						entry.xml = hstringText(raw)
 					}
 					deleteHString(raw)
@@ -344,7 +336,7 @@ func TestToastPicturesDeliverImmediateAndScheduled(t *testing.T) {
 	defer statics.release()
 	idStr := hstring(aumid)
 	var notifier *comObject
-	hr := statics.call(toastStaticsCreateNotifierWithID, idStr, uintptr(unsafe.Pointer(&notifier)))
+	hr := ffi.ToastStaticsCreateNotifierWithID(statics.ptr(), idStr, unsafe.Pointer(&notifier))
 	deleteHString(idStr)
 	if failed(hr) || notifier == nil {
 		t.Skipf("CreateToastNotifier(%s) unavailable in this session: %v", aumid, hresultError("CreateToastNotifier", hr))
@@ -355,7 +347,7 @@ func TestToastPicturesDeliverImmediateAndScheduled(t *testing.T) {
 	}()
 
 	var initialSetting int32
-	initialHR := notifier.call(toastNotifierSetting, uintptr(unsafe.Pointer(&initialSetting)))
+	initialHR := ffi.ToastNotifierSetting(notifier.ptr(), &initialSetting)
 	if !failed(initialHR) && initialSetting != 0 {
 		t.Skipf("notifications disabled in this session (setting=%d)", initialSetting)
 	}
@@ -402,7 +394,7 @@ func TestToastPicturesDeliverImmediateAndScheduled(t *testing.T) {
 		t.Fatal("failed to construct immediate toast document/factory")
 	}
 	var toast *comObject
-	hr = factory.call(toastFactoryCreate, doc.ptr(), uintptr(unsafe.Pointer(&toast)))
+	hr = ffi.ToastFactoryCreate(factory.ptr(), doc.ptr(), unsafe.Pointer(&toast))
 	factory.release()
 	doc.release()
 	if failed(hr) || toast == nil {
@@ -412,7 +404,7 @@ func TestToastPicturesDeliverImmediateAndScheduled(t *testing.T) {
 		toast.release()
 		t.Fatal("setToastIdentity failed for immediate toast")
 	}
-	if hr := notifier.call(toastNotifierShow, toast.ptr()); failed(hr) {
+	if hr := ffi.ToastNotifierShow(notifier.ptr(), toast.ptr()); failed(hr) {
 		toast.release()
 		t.Fatal(hresultError("show immediate toast", hr))
 	}

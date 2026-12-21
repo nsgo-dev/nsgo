@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
 )
@@ -284,43 +285,43 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 
 	props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96, options: d2dBitmapTarget}
 	var target, readable *comObject
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&target))) {
 		t.Fatal("failed to create D2D target bitmap")
 	}
 	defer target.release()
 	props.options = d2dBitmapCPURead | d2dBitmapCannotDraw
-	if failed(g.dc.callSize(dcCreateBitmap, pw, ph, 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&readable)))) {
+	if failed(ffi.DCCreateBitmap(g.dc.ptr(), ffi.SizeU{Width: pw, Height: ph}, nil, 0, unsafe.Pointer(&props), unsafe.Pointer(&readable))) {
 		t.Fatal("failed to create D2D readable bitmap")
 	}
 	defer readable.release()
 
-	g.dc.call(dcSetTarget, target.ptr())
-	g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
-	g.dc.call(rtBeginDraw)
+	ffi.DCSetTarget(g.dc.ptr(), target.ptr())
+	ffi.RTSetDpi(g.dc.ptr(), 96, 96)
+	ffi.RTBeginDraw(g.dc.ptr())
 	clearCol := colorF{}
-	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clearCol)))
+	ffi.RTClear(g.dc.ptr(), unsafe.Pointer(&clearCol))
 	p := newPainter(w, g)
 	p.setTransform(identity)
 	p.drawGPU(v, identity, pw, ph, 0, false)
 	p.release()
-	if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+	if hr := ffi.RTEndDraw(g.dc.ptr(), 0, 0); failed(hr) {
 		t.Fatal(hresultError("D2D EndDraw", hr))
 	}
-	g.dc.call(dcSetTarget, 0)
+	ffi.DCSetTarget(g.dc.ptr(), 0)
 
-	readable.call(bitmapCopyFromBitmap, 0, target.ptr(), 0)
+	ffi.BitmapCopyFromBitmap(readable.ptr(), 0, target.ptr(), nil)
 	var mapped struct {
 		pitch uint32
 		bits  *byte
 	}
-	if failed(readable.call(bitmapMap, d2dMapRead, uintptr(unsafe.Pointer(&mapped)))) {
+	if failed(ffi.BitmapMap(readable.ptr(), d2dMapRead, unsafe.Pointer(&mapped))) {
 		t.Fatal("cannot map D2D readable bitmap")
 	}
 	pix := unsafe.Slice(mapped.bits, int(mapped.pitch)*ph)
 	// BGRA order in D2D bitmap: (26, 32) is red -> B<10, G<10, R>245.
 	off := 32*int(mapped.pitch) + 26*4
 	b0, g0, r0, a0 := pix[off], pix[off+1], pix[off+2], pix[off+3]
-	readable.call(bitmapUnmap)
+	ffi.BitmapUnmap(readable.ptr())
 	if r0 < 245 || g0 > 10 || b0 > 10 || a0 != 255 {
 		t.Errorf("D2D composited pixel (26,32) BGRA = (%d,%d,%d,%d), want red", b0, g0, r0, a0)
 	}
@@ -920,7 +921,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 
 // TestD3DCompilesCalleeAfterCaller compiles a module that calls functions before declaring them, as WGSL allows and HLSL does not (#4252).
 func TestD3DCompilesCalleeAfterCaller(t *testing.T) {
-	if err := d3dCompile.Find(); err != nil {
+	if err := ffi.ProcD3DCompile.Find(); err != nil {
 		t.Skip(err)
 	}
 	const src = `
@@ -969,7 +970,7 @@ fn half() -> f32 {
 // caller's loop across scalar, vector, matrix, struct and array return types,
 // as well as fragment entry points and view shaders (#4736).
 func TestD3DCompilesLoopReturnInCallerLoop(t *testing.T) {
-	if err := d3dCompile.Find(); err != nil {
+	if err := ffi.ProcD3DCompile.Find(); err != nil {
 		t.Skip(err)
 	}
 
@@ -1214,7 +1215,7 @@ fn shade(uv: vec2f) -> vec4f {
 // fragment, and view shaders that dynamically index arrays inside var<private>
 // structs in loops without failing with X3511 (#4735).
 func TestD3DCompilesPrivateStructArrayInLoop(t *testing.T) {
-	if err := d3dCompile.Find(); err != nil {
+	if err := ffi.ProcD3DCompile.Find(); err != nil {
 		t.Skip(err)
 	}
 

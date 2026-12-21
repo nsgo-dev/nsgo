@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWheelAndPinchPositionNative posts real WM_MOUSEWHEEL and WM_MOUSEHWHEEL
@@ -112,10 +113,10 @@ func TestWheelAndPinchPositionNative(t *testing.T) {
 	px := func(pt float64) int32 { return int32(math.Round(pt * scale)) }
 	postWheel := func(msg uintptr, x, y float64, delta int16, keys uintptr) {
 		at := point{px(x), px(y)}
-		clientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+		ffi.ClientToScreen(hwnd, unsafe.Pointer(&at))
 		wParam := uintptr(uint32(uint16(delta))<<16) | keys
 		lParam := uintptr(uint32(uint16(at.Y))<<16 | uint32(uint16(at.X)))
-		postMessageW.Call(hwnd, msg, wParam, lParam)
+		ffi.PostMessageW(hwnd, msg, wParam, lParam)
 	}
 	waitWheel := func(list *[]core.WheelEvent, want int) core.WheelEvent {
 		t.Helper()

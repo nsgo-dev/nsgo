@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestWindowsCommandArg(t *testing.T) {
@@ -78,11 +80,11 @@ func TestLoginEntry(t *testing.T) {
 
 	// Task Manager turns the app off beside the Run value, which it leaves.
 	var key syscall.Handle
-	if r, _, _ := regCreateKeyExW.Call(uintptr(syscall.HKEY_CURRENT_USER), uintptr(unsafe.Pointer(wide(loginApprovedKey))), 0, 0, 0, syscall.KEY_SET_VALUE, 0, uintptr(unsafe.Pointer(&key)), 0); r != 0 {
+	if r := ffi.RegCreateKeyExW(uintptr(syscall.HKEY_CURRENT_USER), wide(loginApprovedKey), 0, 0, 0, syscall.KEY_SET_VALUE, 0, unsafe.Pointer(&key), 0); r != 0 {
 		t.Fatal(syscall.Errno(r))
 	}
 	off := []byte{3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8}
-	r, _, _ := regSetValueExW.Call(uintptr(key), uintptr(unsafe.Pointer(wide(id))), 0, syscall.REG_BINARY, uintptr(unsafe.Pointer(&off[0])), uintptr(len(off)))
+	r := ffi.RegSetValueExW(uintptr(key), wide(id), 0, syscall.REG_BINARY, unsafe.Pointer(&off[0]), uintptr(len(off)))
 	syscall.RegCloseKey(key)
 	if r != 0 {
 		t.Fatal(syscall.Errno(r))

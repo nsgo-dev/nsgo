@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -84,7 +85,7 @@ func onTestThread(fn func()) {
 			runtime.LockOSThread()
 			instance, className := registerClass()
 			const hwndMessage = ^uintptr(2) // HWND_MESSAGE (-3)
-			testThread.wake, _, _ = createWindowExW.Call(0, uintptr(unsafe.Pointer(className)), 0, 0, 0, 0, 0, 0, hwndMessage, 0, instance, 0)
+			testThread.wake, _ = ffi.CreateWindowExW(0, className, nil, 0, 0, 0, 0, 0, hwndMessage, 0, instance, 0)
 			close(started)
 			serveTestThread()
 		}()
@@ -95,7 +96,7 @@ func onTestThread(fn func()) {
 	testThread.tasks = append(testThread.tasks, fn)
 	testThread.mu.Unlock()
 	if wake {
-		postMessageW.Call(testThread.wake, wmRun, 0, 0)
+		ffi.PostMessageW(testThread.wake, wmRun, 0, 0)
 	}
 }
 
@@ -103,7 +104,7 @@ func onTestThread(fn func()) {
 func serveTestThread() {
 	var m msg
 	serveLoop(func() bool {
-		r, _, _ := getMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		r := ffi.GetMessageW(unsafe.Pointer(&m), 0, 0, 0)
 		switch {
 		case int32(r) <= 0:
 			endTestApps()
