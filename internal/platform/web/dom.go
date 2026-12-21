@@ -41,6 +41,7 @@ type dom struct {
 	measured   []byte
 	measuredJS js.Value
 	font       string // the font width last passed
+	lang       string // the language width last passed, "" at first as on the page
 }
 
 func newDOM() dom {
@@ -137,9 +138,8 @@ func copyTo(a js.Value, b []byte) js.Value {
 	return a
 }
 
-// width is text's width in font on the page's canvas, false where batched
-// measurement is unavailable.
-func (d *dom) width(font, text string) (float64, bool) {
+// width is text's width in font and language, "" for the page's own, on the page's canvas, false where batched measurement is unavailable.
+func (d *dom) width(font, lang, text string) (float64, bool) {
 	if !d.ok || !utf8.ValidString(text) {
 		return 0, false
 	}
@@ -150,5 +150,10 @@ func (d *dom) width(font, text string) (float64, bool) {
 		d.font = font
 		f = js.ValueOf(font)
 	}
-	return d.helpers.Call("width", f, d.measuredJS, len(text)).Float(), true
+	l := js.Null()
+	if lang != d.lang {
+		d.lang = lang
+		l = js.ValueOf(lang)
+	}
+	return d.helpers.Call("width", f, l, d.measuredJS, len(text)).Float(), true
 }

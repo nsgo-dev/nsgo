@@ -8,6 +8,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvas2d"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -26,10 +27,9 @@ import (
 // would pile them up (NSH's MEASURE_ROUNDS).
 const widthsKept = 5000
 
-// lineFonts are what a text of one style needs to be measured on a
-// canvas: its canvas font and the key of its line's height.
+// lineFonts are what a text of one style needs to be measured on a canvas: its canvas font, the key of its line's height, and its language, which may pick other glyphs or fonts, so measurements are kept by it too.
 type lineFont struct {
-	font, line string
+	font, line, lang string
 }
 
 // canvasFont is the style's font as a canvas takes it, and false when the
@@ -47,7 +47,7 @@ func canvasFont(t driver.TextStyle) (lineFont, bool) {
 	if t.LineHeight > 0 {
 		line = font + "/" + webstyle.Px(t.LineHeight)
 	}
-	return lineFont{font: font, line: line}, true
+	return lineFont{font: font, line: line, lang: t.Font.Language}, true
 }
 
 // oneLine reports whether text is one line a canvas measures as the
@@ -65,10 +65,11 @@ func oneLine(text string) bool {
 // textWidths measures and remembers texts' widths on a canvas.
 type textWidths struct {
 	ctx   js.Value
-	font  string // the context's
+	font  string        // the context's
+	lang  canvas2d.Lang // the context's language
 	uses  int
-	sizes map[[2]string]driver.Points // by font and text
-	lines map[string]driver.Points    // a line's height, by font and line height
+	sizes map[[3]string]driver.Points // by font, language and text
+	lines map[[2]string]driver.Points // a line's height, by font and line height, and language
 }
 
 // forget drops what was measured: a font loaded, and what was measured
@@ -77,37 +78,36 @@ func (w *textWidths) forget() {
 	w.sizes, w.lines = nil, nil
 }
 
-// width is text's width in font, rounded up to the 1/64 point the page
-// lays out in, so the element drawing it has room for it.
-func (w *textWidths) width(d *dom, font, text string) driver.Points {
+// width is text's width in font and language, rounded up to the 1/64 point the page lays out in, so the element drawing it has room for it.
+func (w *textWidths) width(d *dom, font, lang, text string) driver.Points {
 	if text == "" {
 		return 0
 	}
-	key := [2]string{font, text}
+	key := [3]string{font, lang, text}
 	if v, ok := w.sizes[key]; ok {
 		return v
 	}
-	if v, ok := d.width(font, text); ok {
+	if v, ok := d.width(font, lang, text); ok {
 		return w.keep(key, driver.Points(math.Ceil(v*64)/64))
 	}
 	if w.uses++; w.ctx.IsUndefined() || w.uses >= widthsKept {
-		w.uses, w.font = 0, ""
+		w.uses, w.font, w.lang = 0, "", canvas2d.Lang{}
 		if c := js.Global().Get("OffscreenCanvas"); c.Truthy() {
 			w.ctx = c.New(1, 1).Call("getContext", "2d")
 		} else {
 			w.ctx = js.Global().Get("document").Call("createElement", "canvas").Call("getContext", "2d")
 		}
 	}
-	if w.font != font {
+	if changed := w.lang.Set(w.ctx, lang); changed || w.font != font {
 		w.font = font
-		w.ctx.Set("font", font)
+		w.lang.Font(w.ctx, font, changed)
 	}
 	return w.keep(key, driver.Points(math.Ceil(w.ctx.Call("measureText", text).Get("width").Float()*64)/64))
 }
 
-func (w *textWidths) keep(key [2]string, v driver.Points) driver.Points {
+func (w *textWidths) keep(key [3]string, v driver.Points) driver.Points {
 	if w.sizes == nil || len(w.sizes) >= widthsKept {
-		w.sizes = map[[2]string]driver.Points{}
+		w.sizes = map[[3]string]driver.Points{}
 	}
 	w.sizes[key] = v
 	return v
@@ -120,16 +120,17 @@ func (p *preparedText) quick() (driver.Size, bool) {
 		return driver.Size{}, false
 	}
 	w := &p.s.widths
-	h, ok := w.lines[p.line.line]
+	lineKey := [2]string{p.line.line, p.line.lang}
+	h, ok := w.lines[lineKey]
 	if !ok {
 		// The element measures the line's height once per style.
 		m := p.hold()
 		p.s.measureCSS.set1("max-width", "none")
 		h = driver.Points(m.Call("getBoundingClientRect").Get("height").Float())
 		if w.lines == nil {
-			w.lines = map[string]driver.Points{}
+			w.lines = map[[2]string]driver.Points{}
 		}
-		w.lines[p.line.line] = h
+		w.lines[lineKey] = h
 	}
-	return driver.Size{Width: w.width(&p.s.dom, p.line.font, p.text), Height: h}, true
+	return driver.Size{Width: w.width(&p.s.dom, p.line.font, p.line.lang, p.text), Height: h}, true
 }

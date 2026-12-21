@@ -49,7 +49,7 @@ let apps = 0;
 function newDOM() {
   const els = [], inners = [];
   const decoder = new TextDecoder();
-  let ctx = null, font = "", uses = 0;
+  let ctx = null, font = "", lang = "", uses = 0;
   return {
     register(id, el, inner) { els[id] = el; inners[id] = inner; },
     forget(id) { els[id] = undefined; inners[id] = undefined; },
@@ -66,14 +66,18 @@ function newDOM() {
         }
       }
     },
-    width(f, bytes, n) {
+    // f and l are the font and the language ("" for the page's own), null when unchanged since the last call.
+    width(f, l, bytes, n) {
       // A fresh context drops the strings the last one shaped (NSH's
       // MEASURE_ROUNDS).
       if (ctx === null || ++uses >= 5000) {
         uses = 0;
         ctx = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(1, 1).getContext("2d") : document.createElement("canvas").getContext("2d");
+        if (lang && "lang" in ctx) ctx.lang = lang;
         if (font) ctx.font = font;
       }
+      // Only a context's own lang gives an OffscreenCanvas a language: it has no element whose lang attribute fonts follow.
+      if (l !== null && l !== lang) { lang = l; if ("lang" in ctx) ctx.lang = l || "inherit"; }
       if (f !== null && f !== font) { font = f; ctx.font = f; }
       return ctx.measureText(decoder.decode(bytes.subarray(0, n))).width;
     },
