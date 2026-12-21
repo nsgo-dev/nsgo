@@ -35,6 +35,8 @@ Açık olup olmadığını uygulama tutar. `OnOpenChange`, Escape veya dışarı
 
 `ui.Sheet` alttan gelen bir paneldir. Dışarıya basış, Escape veya geri `OnClose`'u çağırır; `CloseOnSwipe` aşağı kaydırmayı ekler.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) onu ve `ui.Dialog`'un sayfa biçimini bu yüksekliklerde tutar: `DefaultDetent` ilkini seçer, `Detent` ile `OnDetentChange` onu denetler ve ekran okuyucuların ayarladığı tutamaç aralarında geçiş yapar. `NoGrabber`, `ui.Dialog`'unkini gizler.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

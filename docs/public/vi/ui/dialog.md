@@ -35,6 +35,8 @@ ui.Dialog{
 
 `ui.Sheet` là panel từ dưới lên. Nhấn ra ngoài, Escape hoặc quay lại sẽ gọi `OnClose`; `CloseOnSwipe` thêm thao tác vuốt xuống.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) giữ nó, cùng dạng sheet của `ui.Dialog`, ở các độ cao đó: `DefaultDetent` chọn độ cao đầu tiên, `Detent` cùng `OnDetentChange` điều khiển nó, và tay nắm, mà trình đọc màn hình điều chỉnh được, chuyển giữa chúng. `NoGrabber` ẩn tay nắm của `ui.Dialog`.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

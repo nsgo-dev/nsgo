@@ -134,36 +134,17 @@ func sheetPanel(cx *core.Scope, side core.Placement) core.Style {
 	return s
 }
 
-// sheetContent is a sheet's padded content at side, a grabber over it at
-// the bottom, clear of the safe area.
-func sheetContent(cx *core.Scope, side core.Placement, children []core.Node, noGrabber bool, style core.Style, styleFunc func() core.Style) []core.Node {
+// sheetContent is a bottom sheet's padded content, clear of the safe
+// area, under the grabber the sheet draws when grabber is set.
+func sheetContent(children []core.Node, grabber bool, style core.Style, styleFunc func() core.Style) []core.Node {
 	pad := core.All(16)
-	var out []core.Node
-	if side == core.PlaceBottom && !noGrabber {
-		pad.Top = 8
-		out = append(out, core.View{
-			Style: core.Style{
-				AlignSelf:    core.AlignCenter,
-				Width:        core.Pt(36),
-				Height:       core.Pt(5),
-				CornerRadius: 3,
-				Margin:       core.Edges{Bottom: 8},
-				Background:   core.ColorBorder,
-			},
-		})
+	if grabber {
+		// The grabber stands 8 points from the top; the content keeps
+		// the 8 points and gap it had below it.
+		pad.Top = 8 + 12
 	}
-	safe := core.EnvEdges{Bottom: core.EnvSafeArea}
-	switch side {
-	case core.PlaceTop:
-		safe = core.EnvEdges{Top: core.EnvSafeArea, Right: core.EnvSafeArea, Left: core.EnvSafeArea}
-	case core.PlaceLeft:
-		safe = core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}
-	case core.PlaceRight:
-		safe = core.EnvEdges{Top: core.EnvSafeArea, Right: core.EnvSafeArea, Bottom: core.EnvSafeArea}
-	}
-	contentStyle := core.Style{Padding: pad, PaddingEnv: safe, Gap: 12, FlexShrink: core.Shrink(1)}.Merge(style)
-	return []core.Node{core.View{Style: contentStyle, StyleFunc: styleFunc,
-		Children: append(out, children...)}}
+	contentStyle := core.Style{Padding: pad, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Gap: 12, FlexShrink: core.Shrink(1)}.Merge(style)
+	return []core.Node{core.View{Style: contentStyle, StyleFunc: styleFunc, Children: children}}
 }
 
 // tooltipBubble is a tooltip's look: content in the page's color on a

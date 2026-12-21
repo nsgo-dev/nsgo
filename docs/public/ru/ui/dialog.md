@@ -35,6 +35,8 @@ ui.Dialog{
 
 `ui.Sheet` — панель снизу. Нажатие снаружи, Escape или «назад» вызывают `OnClose`; `CloseOnSwipe` добавляет свайп вниз.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) останавливают её, как и форму листа `ui.Dialog`, на этих высотах: `DefaultDetent` выбирает начальную, `Detent` с `OnDetentChange` управляет ею, а ручка, которую настраивают экранные дикторы, переключает между ними. `NoGrabber` скрывает ручку `ui.Dialog`.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```
