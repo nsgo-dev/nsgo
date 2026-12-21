@@ -12,7 +12,7 @@ import (
 )
 
 // Classes NSGo registers call their superclass's methods through the
-// Super functions (supers.go). purego's objc.SendSuper starts from the
+// Super functions (supers.go). a send to super from the
 // object's own class, which KVO may have replaced with a subclass of
 // NSGo's at run time; the call then lands in NSGo's method again and
 // recurses until the stack runs out.

@@ -44,8 +44,8 @@ type pipEvents struct{ dispatch func(driver.Event) }
 var pipDelegates sync.Map // objc.ID -> *PictureInPicture
 var pipDelegateClass objc.Class
 
-// cmTimeRange is CoreMedia's CMTimeRange. purego preserves its indirect
-// return ABI on both arm64 devices and x86_64 simulators.
+// cmTimeRange is CoreMedia's CMTimeRange. Its 48 bytes return
+// indirectly on both arm64 devices and x86_64 simulators.
 type cmTimeRange struct {
 	_               structs.HostLayout
 	Start, Duration cmTime
@@ -452,7 +452,7 @@ func completePiPRestore(token uint32, restored bool) {
 // after its mount batch has applied, even if that batch removed the view.
 func CompletePictureInPictureRestore(token uint32) { completePiPRestore(token, true) }
 
-// callPiPBoolBlock calls a completion handler AVKit gave, which purego's Block.Invoke cannot, with value.
+// callPiPBoolBlock calls a completion handler AVKit gave, with value.
 func callPiPBoolBlock(block objc.Block, value bool) {
 	var arg uintptr
 	if value {

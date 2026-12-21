@@ -458,8 +458,8 @@ func (s *surface) setFrame(v *view, it *driver.MountItem, lb *layoutBatch) {
 // place sets v's frame and what follows it. Bounds and center, unlike
 // the frame, hold with a transform, which a style or a screen's swipe
 // sets; the bounds' origin is a scroll view's offset. A view with neither
-// takes its frame in one message: each with a struct costs purego about
-// two microseconds, most of what placing a pushed screen's views cost.
+// takes its frame in one message: each sends a struct, and placing a
+// pushed screen's views is mostly these messages.
 func (v *view) place(f driver.Bounds) {
 	resized := f.Size != v.frame.Size
 	v.frame, v.framed = f, true

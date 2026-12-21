@@ -1,7 +1,7 @@
 //go:build darwin
 
 // Package apple holds what the AppKit and UIKit backends share, called
-// through purego without cgo: CoreFoundation strings, CoreGraphics colors
+// through c0 bindings (apple/ffi) without cgo: CoreFoundation strings, CoreGraphics colors
 // and canvases, layer styles and transitions, the CoreText text engine,
 // which prepares and lays text out on the engine goroutine for the main
 // thread to draw, and image views, which load and decode off it.

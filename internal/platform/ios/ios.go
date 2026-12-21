@@ -3,7 +3,8 @@
 // Package ios is NSGo's UIKit backend: one UIView per node, styled through
 // its CALayer, with text the engine laid out with CoreText drawn on the
 // main thread and images decoded off it. Alerts are UIAlertControllers.
-// It calls UIKit through purego; Go itself needs cgo to link for iOS.
+// It calls UIKit through c0 bindings (internal/platform/apple/ffi); Go
+// itself needs cgo to link for iOS.
 package ios
 
 import (

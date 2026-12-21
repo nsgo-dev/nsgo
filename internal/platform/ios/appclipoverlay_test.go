@@ -46,7 +46,7 @@ func TestAppClipOverlayStoreKitConfiguration(t *testing.T) {
 	})
 }
 
-// A recording Objective-C overlay exercises the real purego message ABI and scene/engine ownership without claiming an App Store presentation.
+// A recording Objective-C overlay exercises the real Objective-C message ABI and scene/engine ownership without claiming an App Store presentation.
 func TestAppClipOverlaySceneOwnership(t *testing.T) {
 	nsgotest.Start(t, func(*core.Scope) core.Node { return core.View{} })
 	onMainSync(func() {

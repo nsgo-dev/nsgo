@@ -1,6 +1,6 @@
 # Location and motion sensors
 
-`core.Scope` owns location requests and motion streams (#56). Apple uses Core Location and Core Motion through purego; Android uses the framework's LocationManager and SensorManager, without Google Play services. The approved contract is fresh one-shot fixes by default, explicit cached age, opt-in background location, raw and fused motion, separate capabilities and latest-value delivery with drop counts (decided by the user, 2026-11-15). NSH v0.6.1 has no corresponding sensor service; NSGo follows its scoped service and capability boundaries with its own protocol and tests.
+`core.Scope` owns location requests and motion streams (#56). Apple uses Core Location and Core Motion through c0 bindings; Android uses the framework's LocationManager and SensorManager, without Google Play services. The approved contract is fresh one-shot fixes by default, explicit cached age, opt-in background location, raw and fused motion, separate capabilities and latest-value delivery with drop counts (decided by the user, 2026-11-15). NSH v0.6.1 has no corresponding sensor service; NSGo follows its scoped service and capability boundaries with its own protocol and tests.
 
 ## API and ownership
 

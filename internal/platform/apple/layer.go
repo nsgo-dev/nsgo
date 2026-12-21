@@ -454,8 +454,8 @@ func timing(c driver.Curve) objc.ID {
 type transform3D = ffi.Transform3D
 
 // TransformGeometry holds a CALayer's bounds size and anchor point so animated
-// frames compute transforms from Go state without reading structs through
-// purego reflection every frame. Unset fields fall back to reading the layer;
+// frames compute transforms from Go state without reading structs back from
+// the layer every frame. Unset fields fall back to reading the layer;
 // when a non-nil pointer is passed, Anchor is cached on the first read.
 type TransformGeometry struct {
 	Size        CGSize

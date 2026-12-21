@@ -5,8 +5,11 @@
 // functions of the system's frameworks and the callbacks they call back,
 // without reflection and without allocating, as the per-frame paths of
 // internal/platform/apple, macos and ios need. purego still loads the
-// libraries and finds the symbols, here in the package's init, so a
-// package importing this one may call it from its own init.
+// libraries and finds the symbols: the Objective-C runtime's in the
+// package's init, so a package importing this one may call it from its
+// own init, and each framework's when a backend first calls its
+// Load function (libraries.go), which Has functions then ask after an
+// optional symbol.
 //
 // The conventions every platform's ffi package follows are in
 // docs/architecture/pure-go-ffi.md (c0 bindings).

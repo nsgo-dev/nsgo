@@ -21,7 +21,7 @@ import (
 
 // TestABIStructLayouts verifies that CoreGraphics and Foundation mirror structs
 // match the 64-bit Apple C ABI in size, alignment, field offsets, and live
-// Objective-C struct-by-value marshaling across purego.
+// Objective-C struct-by-value marshaling across c0 bindings.
 func TestABIStructLayouts(t *testing.T) {
 	checks := []struct {
 		name      string
@@ -75,7 +75,7 @@ func TestABIStructLayouts(t *testing.T) {
 	}
 
 	// Exercise live Objective-C struct-by-value argument and return marshaling
-	// across purego using NSValue/NSString in Foundation.
+	// across c0 bindings using NSValue/NSString in Foundation.
 	WithPool(func() {
 		load("/System/Library/Frameworks/Foundation.framework/Foundation")
 		wantRange := NSRange{Location: 7, Length: 4}

@@ -217,8 +217,8 @@ func result(v reflect.Value) ffi.Result {
 	return ffi.ResultOf(p.UnsafePointer(), v.Type().Size())
 }
 
-// encode returns t's Objective-C type encoding, as purego's objc package
-// encodes a method's and NSGo's blocks did.
+// encode returns t's Objective-C type encoding, as the Objective-C
+// runtime encodes a method's.
 func encode(t reflect.Type) (string, error) {
 	switch t {
 	case reflect.TypeFor[objc.ID]():

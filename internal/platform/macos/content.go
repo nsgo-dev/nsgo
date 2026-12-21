@@ -331,8 +331,8 @@ func (v *view) display() {
 
 // sizeContent keeps v's content layer over its bounds; a new size draws
 // it again (needsDisplayOnBoundsChange). A frame as before is not sent:
-// a table's cells keep theirs as their texts change, and the CGRect costs
-// purego a reflected call each time. A text's layer keeps a larger frame
+// a table's cells keep theirs as their texts change, and each send is a
+// layout pass for Core Animation. A text's layer keeps a larger frame
 // (apple.KeptContent) and draws again within it, unless its view is
 // rounded: Core Animation then blends the corners' edges a level apart.
 // Oversized text layers render only a padded window around their visible slice.

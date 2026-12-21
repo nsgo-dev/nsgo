@@ -1,6 +1,6 @@
 //go:build darwin && !ios
 
-// Package macos is NSGo's AppKit backend: one flipped, layer-backed NSView per node, styled through its CALayer, with text the engine laid out with CoreText drawn on the main thread and images decoded off it, and an optional NSVisualEffectView material behind the window's content. Alerts are sheets of visible windows or standalone modal dialogs; Escape, Cmd-[, Option-Left and the mouse's back button go back. It calls AppKit through purego, so it builds without cgo.
+// Package macos is NSGo's AppKit backend: one flipped, layer-backed NSView per node, styled through its CALayer, with text the engine laid out with CoreText drawn on the main thread and images decoded off it, and an optional NSVisualEffectView material behind the window's content. Alerts are sheets of visible windows or standalone modal dialogs; Escape, Cmd-[, Option-Left and the mouse's back button go back. It calls AppKit through c0 bindings (internal/platform/apple/ffi), so it builds without cgo.
 package macos
 
 import (
@@ -683,7 +683,7 @@ func loadAppKit() {
 		}
 	}
 	// hitTest: runs for every press and pointer lookup: a native
-	// implementation calling Go without purego's reflection (ffi).
+	// implementation calling Go through a c0 callback (ffi).
 	ffi.RootHitTest = func(self, cmd uintptr, p apple.CGPoint) uintptr {
 		return uintptr(rootHitTest(objc.ID(self), objc.SEL(cmd), p))
 	}

@@ -1380,7 +1380,7 @@ func (p *audioPlayer) openQueue(intro objc.ID) {
 // observe watches the player's time every interval, as it starts and stops and as its time jumps, its rate, and its item's end and failure.
 func (p *audioPlayer) observe() {
 	player, generation := p.player, p.generation
-	// The block's CMTime argument is left out: the player's current time is the same, and purego callbacks take no structs.
+	// The block's CMTime argument is left out: the player's current time is the same.
 	tick := objcblock.New(func(objc.Block) {
 		if p.generation == generation && p.player == player {
 			p.tick()

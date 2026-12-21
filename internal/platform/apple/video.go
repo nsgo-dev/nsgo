@@ -810,7 +810,7 @@ func (v *Video) observe() {
 	}
 	st := v.status
 	// The block's CMTime argument is left out: the player's current time
-	// is the same, and purego callbacks take no structs.
+	// is the same.
 	tick := objcblock.New(func(objc.Block) {
 		if v.status != st || v.player == 0 {
 			return

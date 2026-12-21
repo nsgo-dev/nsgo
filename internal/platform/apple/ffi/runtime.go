@@ -9,8 +9,8 @@ import (
 )
 
 // The Objective-C runtime's functions the backends call, and the
-// Foundation strings every Apple package passes. purego's objc package
-// reaches the same functions through reflection; NSGo keeps its types
+// Foundation strings every Apple package passes. NSGo keeps purego's objc
+// types
 // (objc.ID, objc.SEL, objc.Class, objc.Block) and calls these.
 
 var (

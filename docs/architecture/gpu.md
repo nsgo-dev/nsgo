@@ -407,8 +407,8 @@ Stage 1 delivers the six game targets from [#1047](https://github.com/nsgo-dev/n
 
 | Target | Stage | Backend API | Surface host | Shader target | `Env.SupportsGPU()` |
 | --- | --- | --- | --- | --- | --- |
-| macOS (`internal/platform/macos` + `apple`) | Stage 1 ([#1105](https://github.com/nsgo-dev/nsgo/issues/1105)) | Metal via `purego` / Obj-C runtime (`CGO_ENABLED=0`) | `CAMetalLayer` on a dedicated render goroutine | MSL | `true` (when `MTLCreateSystemDefaultDevice` succeeds) |
-| iOS (`internal/platform/ios` + `apple`) | Stage 1 ([#1105](https://github.com/nsgo-dev/nsgo/issues/1105)) | Metal via `purego` / Obj-C runtime | `CAMetalLayer` on a dedicated render goroutine | MSL | `true` |
+| macOS (`internal/platform/macos` + `apple`) | Stage 1 ([#1105](https://github.com/nsgo-dev/nsgo/issues/1105)) | Metal via c0 bindings (`internal/platform/apple/ffi`, `CGO_ENABLED=0`) | `CAMetalLayer` on a dedicated render goroutine | MSL | `true` (when `MTLCreateSystemDefaultDevice` succeeds) |
+| iOS (`internal/platform/ios` + `apple`) | Stage 1 ([#1105](https://github.com/nsgo-dev/nsgo/issues/1105)) | Metal via c0 bindings | `CAMetalLayer` on a dedicated render goroutine | MSL | `true` |
 | Windows (`internal/platform/windows`) | Stage 1 ([#1106](https://github.com/nsgo-dev/nsgo/issues/1106)) | Direct3D 11 via `syscall` / COM vtables (`D3DCompile`) | Shared DXGI/Direct3D 11 surface composited with Direct2D | HLSL SM 5.0 | `true` (hardware or WARP D3D11 device) |
 | Linux (`internal/platform/linux`) | Stage 1 ([#1107](https://github.com/nsgo-dev/nsgo/issues/1107)) | OpenGL 3.3 Core or OpenGL ES 3.0 via `libepoxy` / c0 bindings | `GtkGLArea` | GLSL 3.30 / GLSL ES 3.00 | `true` (when GTK creates a GL 3.3 / ES 3.0 context) |
 | Web (`internal/platform/web`) | Stage 1 ([#1108](https://github.com/nsgo-dev/nsgo/issues/1108)) | WebGPU (`navigator.gpu`) primary; WebGL 2 fallback via `syscall/js` | `<canvas>` | WGSL / GLSL ES 3.00 | `true` (when WebGPU or WebGL 2 is available) |
@@ -497,7 +497,7 @@ Work is staged in reviewable issues matching the roadmap:
    - Add `core.Env.SupportsGPU()`, `driver.KindGPU`, GPU handle/lifecycle plumbing, and sideband `engine.Platform.SubmitGPU`.
    - Extend `internal/shaderir`, `internal/shader/wgsl`, and the four writers (`msl`, `hlsl`, `glsl`, `wgsl`) for vertex+fragment stages, `@location`, `@builtin`, `@group`/`@binding`, structs, samplers, and GLSL clip-space Z remap.
 2. **[#1105](https://github.com/nsgo-dev/nsgo/issues/1105) — macOS and iOS (`internal/platform/apple`)**:
-   - Metal `GPUView` on `CAMetalLayer` via `purego` and Objective-C runtime, extending `internal/platform/apple/shader.go`'s dedicated render goroutine so `nextDrawable` never blocks the main thread.
+   - Metal `GPUView` on `CAMetalLayer` via c0 bindings, extending `internal/platform/apple/shader.go`'s dedicated render goroutine so `nextDrawable` never blocks the main thread.
    - `MTLBuffer`, `MTLTexture` (2D/cube/2D-array/depth/MSAA), `MTLSamplerState`, `MTLRenderPipelineState`, `MTLDepthStencilState`, `MTLCommandBuffer` / `MTLRenderCommandEncoder`, and async blit readback.
    - Implemented in `internal/platform/apple/gpu.go`: passes that target the view draw into a persistent surface texture, which a presenting frame copies into the layer's drawable, so a pass that loads the surface and `Device.ReadSurface` both see the last frame. Uploads and readbacks blit through buffers in submission order, `Depth24Plus` maps to `Depth32Float` (Apple GPUs have no 24-bit depth), and a pipeline's Metal state is made per depth attachment format the first time a pass uses it. tvOS reports `SupportsGPU() == false` until it is verified.
 3. **[#1106](https://github.com/nsgo-dev/nsgo/issues/1106) — Windows (`internal/platform/windows`)**:

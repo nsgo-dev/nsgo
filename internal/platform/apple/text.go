@@ -37,11 +37,6 @@ var (
 	unboundedTypesetterOptions uintptr
 )
 
-// A CFRange or CGSize argument above is declared as its two fields: both
-// arm64 and x86-64 pass these 16-byte structs in two registers, as they
-// pass two such scalars, and purego works out a struct argument's layout
-// with reflection on every call, which cost more than the call itself.
-
 func loadText(cf, cg uintptr) {
 	ct := load("/System/Library/Frameworks/CoreText.framework/CoreText")
 	ffi.LoadCoreFoundation()
@@ -173,7 +168,7 @@ func fontStrut(f driver.Font) strutSpec {
 // unless f names a family. The caller releases it.
 //
 // Fonts are immutable and few, so they are built once and handed out
-// again by reference. Building one is seven CoreText calls through purego;
+// again by reference. Building one is seven CoreText calls;
 // a frame of a table asks for the same font forty times.
 func Font(f driver.Font) uintptr {
 	k := fontKeyOf(f)
@@ -604,8 +599,7 @@ var attrsCache = newRefCache[attrsKey](attrsCacheLimit)
 // line holding an attachment may grow past its line height, which the
 // paragraph style says. A screen builds a handful and asks for them again
 // for every cell of every frame: without the cache each ask rebuilt a
-// font, a colour, four CFNumbers, a paragraph style and the dictionary,
-// all through purego.
+// font, a colour, four CFNumbers, a paragraph style and the dictionary.
 func textAttributes(st driver.TextStyle, withAttachments bool) uintptr {
 	return attributes(attrsKey{st: driver.TextStyleKeyOf(st), withAttachments: withAttachments, paragraph: true}, st)
 }
@@ -925,8 +919,8 @@ type prepared struct {
 	fonts       []driver.FontExtent // the attachments'
 	// measured caches Measure by wrap width: layout asks the same prepared
 	// text its size at the width it tried before, two or three times per
-	// frame for a table of numbers. Each entry costs one CTFramesetter call
-	// through purego, so the answer is kept per width.
+	// frame for a table of numbers. Each entry costs one CTFramesetter call,
+	// so the answer is kept per width.
 	m0Key    measureKey
 	m0Size   driver.Size
 	m0Set    bool
@@ -1194,8 +1188,7 @@ var pathCache = newRefCache[CGSize](pathCacheLimit)
 // rectPath returns a CGPath of a rectangle of size at the origin, the
 // shape of a text frame. The caller releases it.
 //
-// Paths are immutable, so one is kept per size: each new one cost a
-// CGRect argument, which purego lays out with reflection on every call.
+// Paths are immutable, so one is kept per size.
 func rectPath(size CGSize) uintptr {
 	if path := pathCache.get(size); path != 0 {
 		return path
