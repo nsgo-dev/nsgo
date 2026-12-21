@@ -366,7 +366,7 @@ func (t *testSurface) Hover(at driver.Point) error {
 }
 
 func loadEditing() {
-	if ffi.Sym.GtkEditableInsertText == 0 {
+	if ffi.Sym.GdkDisplaySync == 0 {
 		bindSym(&ffi.Sym.GtkEditableInsertText, gtkLib, "gtk_editable_insert_text")
 		bindSym(&ffi.Sym.GtkEditableGetPosition, gtkLib, "gtk_editable_get_position")
 		bindSym(&ffi.Sym.GtkEditableSetPosition, gtkLib, "gtk_editable_set_position")
