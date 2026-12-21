@@ -21,15 +21,6 @@ type objCCalls interface {
 	ObjectSetClass(obj objc.ID, class objc.Class) objc.Class
 }
 
-// HasClassGetMethodImplementation reports whether class_getMethodImplementation exists, once LoadObjC has run.
-func HasClassGetMethodImplementation() bool { return symClassGetMethodImplementation != 0 }
-
-// HasObjcAutoreleasePoolPush reports whether objc_autoreleasePoolPush exists, once LoadObjC has run.
-func HasObjcAutoreleasePoolPush() bool { return symObjcAutoreleasePoolPush != 0 }
-
-// HasObjectSetClass reports whether object_setClass exists, once LoadObjC has run.
-func HasObjectSetClass() bool { return symObjectSetClass != 0 }
-
 var (
 	symClassGetMethodImplementation uintptr
 	symObjcAutoreleasePoolPop       uintptr

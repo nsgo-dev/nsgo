@@ -1418,6 +1418,9 @@ func imageIsAllTransparent(img image.Image) bool {
 
 // windowImage captures the whole window and crops it to rect, in the global top-left coordinates CGWindowListCreateImage takes. A capture of rect itself keeps only the part of the window that is on a screen and leaves the rest transparent, as when a window larger than its screen is centred on it; the whole window's composite does not depend on the screen. https://github.com/nsgo-dev/nsgo/issues/2788
 func windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint32) uintptr {
+	if !ffi.HasCGWindowListCreateImage() {
+		return 0
+	}
 	whole := ffi.CGWindowListCreateImage(apple.Rect(math.Inf(1), math.Inf(1), 0, 0), option, number, imageOptions)
 	if whole == 0 {
 		return 0

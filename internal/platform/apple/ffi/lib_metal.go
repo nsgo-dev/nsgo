@@ -17,9 +17,6 @@ type metalCalls interface {
 	MTLCreateSystemDefaultDevice() objc.ID
 }
 
-// HasMTLCreateSystemDefaultDevice reports whether MTLCreateSystemDefaultDevice exists, once LoadMetal has run.
-func HasMTLCreateSystemDefaultDevice() bool { return symMTLCreateSystemDefaultDevice != 0 }
-
 var (
 	symMTLCopyAllDevicesWithObserver uintptr
 	symMTLCreateSystemDefaultDevice  uintptr

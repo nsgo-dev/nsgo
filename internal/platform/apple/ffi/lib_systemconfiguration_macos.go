@@ -11,9 +11,6 @@ type systemConfigurationCallsMacos interface {
 	SCDynamicStoreCopyComputerName(store uintptr, encoding *uint32) uintptr
 }
 
-// HasSCDynamicStoreCopyComputerName reports whether SCDynamicStoreCopyComputerName exists, once LoadSystemConfiguration has run.
-func HasSCDynamicStoreCopyComputerName() bool { return symSCDynamicStoreCopyComputerName != 0 }
-
 var (
 	symSCDynamicStoreCopyComputerName uintptr
 )

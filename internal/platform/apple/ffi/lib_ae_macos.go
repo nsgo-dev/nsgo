@@ -19,17 +19,6 @@ type aeCallsMacos interface {
 	AEDisposeDesc(desc unsafe.Pointer) int32
 }
 
-// HasAECreateDesc reports whether AECreateDesc exists, once LoadAE has run.
-func HasAECreateDesc() bool { return symAECreateDesc != 0 }
-
-// HasAEDeterminePermissionToAutomateTarget reports whether AEDeterminePermissionToAutomateTarget exists, once LoadAE has run.
-func HasAEDeterminePermissionToAutomateTarget() bool {
-	return symAEDeterminePermissionToAutomateTarget != 0
-}
-
-// HasAEDisposeDesc reports whether AEDisposeDesc exists, once LoadAE has run.
-func HasAEDisposeDesc() bool { return symAEDisposeDesc != 0 }
-
 var (
 	symAECreateDesc                          uintptr
 	symAEDeterminePermissionToAutomateTarget uintptr

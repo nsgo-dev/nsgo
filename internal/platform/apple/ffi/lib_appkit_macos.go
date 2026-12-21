@@ -17,14 +17,6 @@ type appKitCallsMacos interface {
 	NSAccessibilityRoleDescription(role objc.ID, subrole objc.ID) objc.ID
 }
 
-// HasNSAccessibilityPostNotificationWithUserInfo reports whether NSAccessibilityPostNotificationWithUserInfo exists, once LoadAppKit has run.
-func HasNSAccessibilityPostNotificationWithUserInfo() bool {
-	return symNSAccessibilityPostNotificationWithUserInfo != 0
-}
-
-// HasNSAccessibilityRoleDescription reports whether NSAccessibilityRoleDescription exists, once LoadAppKit has run.
-func HasNSAccessibilityRoleDescription() bool { return symNSAccessibilityRoleDescription != 0 }
-
 var (
 	symNSAccessibilityPostNotificationWithUserInfo uintptr
 	symNSAccessibilityRoleDescription              uintptr

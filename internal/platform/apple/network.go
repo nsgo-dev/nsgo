@@ -25,9 +25,7 @@ func bindNetwork() bool {
 }
 
 func loadNetworkAPI() bool {
-	return ffi.LoadSystem() && ffi.LoadNetwork() && ffi.HasNwPathMonitorCreate() && ffi.HasNwPathMonitorSetQueue() &&
-		ffi.HasNwPathMonitorSetUpdateHandler() && ffi.HasNwPathMonitorStart() && ffi.HasNwPathMonitorCancel() &&
-		ffi.HasNwRelease() && ffi.HasNwPathGetStatus() && ffi.HasNwPathIsExpensive()
+	return ffi.LoadSystem() && ffi.LoadNetwork()
 }
 
 // NetworkWatcher supplies the system's default Network.framework path.

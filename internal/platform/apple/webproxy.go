@@ -27,9 +27,8 @@ func bindWebProxyAPI() bool {
 }
 
 func loadWebProxyAPI() bool {
-	return ffi.LoadNetwork() && ffi.HasNwEndpointCreateHost() && ffi.HasNwProxyConfigCreateHttpConnect() &&
-		ffi.HasNwProxyConfigCreateSocksv5() && ffi.HasNwTlsCreateOptions() && ffi.HasNwProxyConfigSetUsernameAndPassword() &&
-		ffi.HasNwProxyConfigAddExcludedDomain() && ffi.HasNwRelease()
+	return ffi.LoadNetwork() && ffi.HasNwProxyConfigCreateHttpConnect() && ffi.HasNwProxyConfigCreateSocksv5() &&
+		ffi.HasNwProxyConfigSetUsernameAndPassword() && ffi.HasNwProxyConfigAddExcludedDomain()
 }
 
 // nsUUID returns a retained NSUUID parsed from s, or 0 if invalid.

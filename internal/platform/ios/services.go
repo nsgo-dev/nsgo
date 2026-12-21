@@ -121,7 +121,7 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 		}
 		if data == nil {
 			ffi.LoadUIKit()
-			if img := ffi.GetID(pb, sel("image")); img != 0 && ffi.HasUIImagePNGRepresentation() {
+			if img := ffi.GetID(pb, sel("image")); img != 0 {
 				data = apple.Bytes(ffi.UIImagePNGRepresentation(img))
 			}
 		}

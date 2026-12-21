@@ -498,7 +498,7 @@ func CGContextConcatCTM(ctx uintptr, m AffineTransform) {
 
 func CGContextCopyPath(ctx uintptr) uintptr { return c0rt.GP1(uintptr(symCGContextCopyPath), ctx) }
 
-func CGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64) {
+func optCGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64) {
 	c0rt.GPFP(uintptr(symCGContextDrawConicGradient), [6]uintptr{ctx, gradient}, [8]uint64{math.Float64bits(x), math.Float64bits(y), math.Float64bits(angle)})
 }
 
@@ -1217,7 +1217,7 @@ func NSSetUncaughtExceptionHandler(a0 uintptr) {
 	c0rt.ReenterGP1(uintptr(symNSSetUncaughtExceptionHandler), a0)
 }
 
-func GSEventSetHardwareKeyboardAttached(attached bool, layout uint32) {
+func optGSEventSetHardwareKeyboardAttached(attached bool, layout uint32) {
 	c0rt.ReenterGP2(uintptr(symGSEventSetHardwareKeyboardAttached), c0rt.Bool(attached), uintptr(layout))
 }
 
@@ -1275,7 +1275,7 @@ func IOHIDEventAppendEvent(parent uintptr, child uintptr, options uint32) {
 	c0rt.ReenterGP3(uintptr(symIOHIDEventAppendEvent), parent, child, uintptr(options))
 }
 
-func IOHIDEventCreateDigitizerEvent(alloc uintptr, time uint64, transducer uint32, index uint32, identity uint32, mask uint32, buttons uint32, x float64, y float64, z float64, tip float64, barrel float64, inRange uint8, touching uint8, options uint32) uintptr {
+func optIOHIDEventCreateDigitizerEvent(alloc uintptr, time uint64, transducer uint32, index uint32, identity uint32, mask uint32, buttons uint32, x float64, y float64, z float64, tip float64, barrel float64, inRange uint8, touching uint8, options uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
 	c0rt.WriteU64(_c0_bp, 0, 1, uint64(uintptr(touching)))
@@ -1287,7 +1287,7 @@ func IOHIDEventCreateDigitizerEvent(alloc uintptr, time uint64, transducer uint3
 	return _c0_ret
 }
 
-func IOHIDEventCreateDigitizerFingerEvent(alloc uintptr, time uint64, index uint32, identity uint32, mask uint32, x float64, y float64, z float64, tip float64, twist float64, inRange uint8, touching uint8, options uint32) uintptr {
+func optIOHIDEventCreateDigitizerFingerEvent(alloc uintptr, time uint64, index uint32, identity uint32, mask uint32, x float64, y float64, z float64, tip float64, twist float64, inRange uint8, touching uint8, options uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symIOHIDEventCreateDigitizerFingerEvent), GP: [8]uintptr{alloc, uintptr(time), uintptr(index), uintptr(identity), uintptr(mask), uintptr(inRange), uintptr(touching), uintptr(options)}, FP: [8]uint64{math.Float64bits(x), math.Float64bits(y), math.Float64bits(z), math.Float64bits(tip), math.Float64bits(twist)}}
 	_c0_hf.Exec()
@@ -1300,11 +1300,11 @@ func IOHIDEventCreateKeyboardEvent(alloc uintptr, time uint64, page uint32, usag
 	return c0rt.ReenterGP6(uintptr(symIOHIDEventCreateKeyboardEvent), alloc, uintptr(time), uintptr(page), uintptr(usage), uintptr(down), uintptr(options))
 }
 
-func IOHIDEventGetSenderID(event uintptr) uint64 {
+func optIOHIDEventGetSenderID(event uintptr) uint64 {
 	return uint64(c0rt.ReenterGP1(uintptr(symIOHIDEventGetSenderID), event))
 }
 
-func IOHIDEventGetTimeStamp(event uintptr) uint64 {
+func optIOHIDEventGetTimeStamp(event uintptr) uint64 {
 	return uint64(c0rt.ReenterGP1(uintptr(symIOHIDEventGetTimeStamp), event))
 }
 
@@ -1346,7 +1346,7 @@ func MACaptionAppearanceGetDisplayType(domain int) int {
 	return int(c0rt.ReenterGP1(uintptr(symMACaptionAppearanceGetDisplayType), uintptr(domain)))
 }
 
-func MADimFlashingLightsEnabled() bool {
+func optMADimFlashingLightsEnabled() bool {
 	return uint8(c0rt.ReenterGP0(uintptr(symMADimFlashingLightsEnabled))) != 0
 }
 
@@ -1428,11 +1428,11 @@ func nwProxyConfigAddExcludedDomain(config objc.ID, domain *byte) {
 	c0rt.Release(_c0_hf)
 }
 
-func NwProxyConfigCreateHttpConnect(endpoint objc.ID, tls objc.ID) objc.ID {
+func optNwProxyConfigCreateHttpConnect(endpoint objc.ID, tls objc.ID) objc.ID {
 	return objc.ID(c0rt.ReenterGP2(uintptr(symNwProxyConfigCreateHttpConnect), uintptr(endpoint), uintptr(tls)))
 }
 
-func NwProxyConfigCreateSocksv5(endpoint objc.ID) objc.ID {
+func optNwProxyConfigCreateSocksv5(endpoint objc.ID) objc.ID {
 	return objc.ID(c0rt.ReenterGP1(uintptr(symNwProxyConfigCreateSocksv5), uintptr(endpoint)))
 }
 

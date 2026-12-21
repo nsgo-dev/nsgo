@@ -16,8 +16,7 @@ const (
 
 // CaptionsEnabled reports whether the user asked MediaAccessibility to always show captions or subtitles.
 func CaptionsEnabled() bool {
-	ffi.LoadMediaAccessibility()
-	if !ffi.HasMACaptionAppearanceGetDisplayType() {
+	if !ffi.LoadMediaAccessibility() {
 		return false
 	}
 	return ffi.MACaptionAppearanceGetDisplayType(maCaptionDomainUser) == maCaptionDisplayTypeAlways

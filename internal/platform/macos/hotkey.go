@@ -15,7 +15,7 @@ import (
 // registered it.
 
 var carbon struct {
-	loaded bool
+	loaded, ok bool
 }
 
 // hotKey is a registered global shortcut and the surface it reports to.
@@ -36,12 +36,13 @@ func fourCC(s string) uint32 {
 // of their presses, once; it reports whether they are there.
 func loadCarbon() bool {
 	if carbon.loaded {
-		return ffi.HasRegisterEventHotKey()
+		return carbon.ok
 	}
 	carbon.loaded = true
 	if !ffi.LoadCarbon() {
 		return false
 	}
+	carbon.ok = true
 	ffi.HotKeyPressed = func(next, event, data uintptr) uintptr {
 		var id [2]uint32 // EventHotKeyID: its signature and ID
 		ffi.GetEventParameter(event, fourCC("----"), fourCC("hkid"), 0, unsafe.Sizeof(id), 0, unsafe.Pointer(&id))

@@ -85,7 +85,7 @@ type coreGraphicsLeaves interface {
 	//c0:fn symCGContextCopyPath
 	CGContextCopyPath(ctx uintptr) uintptr
 	//c0:fn symCGContextDrawConicGradient
-	CGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64)
+	optCGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64)
 	//c0:fn symCGContextDrawLinearGradient
 	CGContextDrawLinearGradient(ctx uintptr, gradient uintptr, x0 float64, y0 float64, x1 float64, y1 float64, options uint32)
 	//c0:fn symCGContextDrawRadialGradient
@@ -233,26 +233,14 @@ type coreGraphicsLeaves interface {
 	CGImageGetWidth(a0 uintptr) int
 }
 
-// HasCGBitmapContextCreate reports whether CGBitmapContextCreate exists, once LoadCoreGraphics has run.
-func HasCGBitmapContextCreate() bool { return symCGBitmapContextCreate != 0 }
-
 // HasCGContextDrawConicGradient reports whether CGContextDrawConicGradient exists, once LoadCoreGraphics has run.
 func HasCGContextDrawConicGradient() bool { return symCGContextDrawConicGradient != 0 }
 
-// HasCGContextGetClipBoundingBox reports whether CGContextGetClipBoundingBox exists, once LoadCoreGraphics has run.
-func HasCGContextGetClipBoundingBox() bool { return symCGContextGetClipBoundingBox != 0 }
-
-// HasCGContextSetFillColorWithColor reports whether CGContextSetFillColorWithColor exists, once LoadCoreGraphics has run.
-func HasCGContextSetFillColorWithColor() bool { return symCGContextSetFillColorWithColor != 0 }
-
-// HasCGContextSetStrokeColorWithColor reports whether CGContextSetStrokeColorWithColor exists, once LoadCoreGraphics has run.
-func HasCGContextSetStrokeColorWithColor() bool { return symCGContextSetStrokeColorWithColor != 0 }
-
-// HasCGImageCreateWithImageInRect reports whether CGImageCreateWithImageInRect exists, once LoadCoreGraphics has run.
-func HasCGImageCreateWithImageInRect() bool { return symCGImageCreateWithImageInRect != 0 }
-
-// HasCGImageGetBytesPerRow reports whether CGImageGetBytesPerRow exists, once LoadCoreGraphics has run.
-func HasCGImageGetBytesPerRow() bool { return symCGImageGetBytesPerRow != 0 }
+// CGContextDrawConicGradient calls the function of that name, which only some systems have, as macOS 14 and iOS 17 have it: ask HasCGContextDrawConicGradient first.
+func CGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64) {
+	need(symCGContextDrawConicGradient, "CGContextDrawConicGradient")
+	optCGContextDrawConicGradient(ctx, gradient, x, y, angle)
+}
 
 var (
 	symCGBitmapContextCreate                      uintptr

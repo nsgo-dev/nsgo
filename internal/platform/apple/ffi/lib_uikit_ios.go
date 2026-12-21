@@ -38,15 +38,6 @@ type uiKitCallsIos interface {
 	UIImagePNGRepresentation(image objc.ID) objc.ID
 }
 
-// HasUIGraphicsGetCurrentContext reports whether UIGraphicsGetCurrentContext exists, once LoadUIKit has run.
-func HasUIGraphicsGetCurrentContext() bool { return symUIGraphicsGetCurrentContext != 0 }
-
-// HasUIImageJPEGRepresentation reports whether UIImageJPEGRepresentation exists, once LoadUIKit has run.
-func HasUIImageJPEGRepresentation() bool { return symUIImageJPEGRepresentation != 0 }
-
-// HasUIImagePNGRepresentation reports whether UIImagePNGRepresentation exists, once LoadUIKit has run.
-func HasUIImagePNGRepresentation() bool { return symUIImagePNGRepresentation != 0 }
-
 var (
 	symUIAccessibilityDarkerSystemColorsEnabled       uintptr
 	symUIAccessibilityIsClosedCaptioningEnabled       uintptr

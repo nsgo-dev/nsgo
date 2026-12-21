@@ -29,12 +29,6 @@ type ioKitCallsMacos interface {
 	IOServiceMatching(name *byte) uintptr
 }
 
-// HasIOPMAssertionCreateWithName reports whether IOPMAssertionCreateWithName exists, once LoadIOKit has run.
-func HasIOPMAssertionCreateWithName() bool { return symIOPMAssertionCreateWithName != 0 }
-
-// HasIOPMAssertionRelease reports whether IOPMAssertionRelease exists, once LoadIOKit has run.
-func HasIOPMAssertionRelease() bool { return symIOPMAssertionRelease != 0 }
-
 var (
 	symIOIteratorNext                    uintptr
 	symIOObjectRelease                   uintptr

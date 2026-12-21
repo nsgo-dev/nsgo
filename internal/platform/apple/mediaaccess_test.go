@@ -17,9 +17,8 @@ func TestMediaAccessibilitySymbolsAndNotifications(t *testing.T) {
 	_ = CaptionsEnabled()
 	_ = DimFlashingLightsEnabled()
 
-	ffi.LoadMediaAccessibility()
-	if !ffi.HasMACaptionAppearanceGetDisplayType() {
-		t.Fatal("MACaptionAppearanceGetDisplayType did not load")
+	if !ffi.LoadMediaAccessibility() {
+		t.Fatal("MediaAccessibility did not load")
 	}
 	if OSVersion().AtLeast(13, 3) && !ffi.HasMADimFlashingLightsEnabled() {
 		t.Fatal("MADimFlashingLightsEnabled did not load on macOS 13.3+")

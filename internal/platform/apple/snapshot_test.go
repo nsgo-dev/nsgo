@@ -45,13 +45,8 @@ func TestDrawImageFillingFillsTheContext(t *testing.T) {
 }
 
 func TestDrawImageFillingWithoutShaderOrAtlasInit(t *testing.T) {
-	// cgContextGetClipBoundingBox must be registered by loadSharedCG during
-	// package init so QuickLook thumbnails work without initializing canvas
-	// shaders or atlases first (#4017).
-	if !ffi.HasCGContextGetClipBoundingBox() {
-		t.Fatal("cgContextGetClipBoundingBox is nil before canvas shader/atlas init")
-	}
-
+	// CoreGraphics loads during package init, so QuickLook thumbnails draw
+	// without initializing canvas shaders or atlases first (#4017).
 	// Zero context or image must be a safe no-op rather than dereferencing nil.
 	DrawImageFilling(0, 0)
 	DrawImage(0, Rect(0, 0, 4, 4), 0)

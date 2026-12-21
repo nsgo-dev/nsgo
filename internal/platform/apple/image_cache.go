@@ -193,11 +193,9 @@ func decodedBytes(img uintptr) int64 {
 		return 0
 	}
 	sz := int64(w) * int64(h) * 4
-	if ffi.HasCGImageGetBytesPerRow() {
-		if bpr := int64(ffi.CGImageGetBytesPerRow(img)); bpr > 0 {
-			if actual := bpr * int64(h); actual > sz {
-				sz = actual
-			}
+	if bpr := int64(ffi.CGImageGetBytesPerRow(img)); bpr > 0 {
+		if actual := bpr * int64(h); actual > sz {
+			sz = actual
 		}
 	}
 	return sz

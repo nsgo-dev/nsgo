@@ -705,7 +705,7 @@ func CGContextConcatCTM(ctx uintptr, m AffineTransform) {
 
 func CGContextCopyPath(ctx uintptr) uintptr { return c0rt.GP1(uintptr(symCGContextCopyPath), ctx) }
 
-func CGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64) {
+func optCGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64) {
 	c0rt.GPFP(uintptr(symCGContextDrawConicGradient), [6]uintptr{ctx, gradient}, [8]uint64{math.Float64bits(x), math.Float64bits(y), math.Float64bits(angle)})
 }
 
@@ -1119,7 +1119,7 @@ func CGWindowListCopyWindowInfo(option uint32, relativeTo uint32) objc.ID {
 	return objc.ID(c0rt.ReenterGP2(uintptr(symCGWindowListCopyWindowInfo), uintptr(option), uintptr(relativeTo)))
 }
 
-func CGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageOption uint32) uintptr {
+func optCGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageOption uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
 	c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&bounds), 0, 32)
@@ -1130,7 +1130,7 @@ func CGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageO
 	return _c0_ret
 }
 
-func CGWindowListCreateImageFromArray(bounds CGRect, windows uintptr, imageOption uint32) uintptr {
+func optCGWindowListCreateImageFromArray(bounds CGRect, windows uintptr, imageOption uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
 	c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&bounds), 0, 32)
@@ -1732,7 +1732,7 @@ func MACaptionAppearanceGetDisplayType(domain int) int {
 	return int(c0rt.ReenterGP1(uintptr(symMACaptionAppearanceGetDisplayType), uintptr(domain)))
 }
 
-func MADimFlashingLightsEnabled() bool {
+func optMADimFlashingLightsEnabled() bool {
 	return uint8(c0rt.ReenterGP0(uintptr(symMADimFlashingLightsEnabled))) != 0
 }
 
@@ -1814,11 +1814,11 @@ func nwProxyConfigAddExcludedDomain(config objc.ID, domain *byte) {
 	c0rt.Release(_c0_hf)
 }
 
-func NwProxyConfigCreateHttpConnect(endpoint objc.ID, tls objc.ID) objc.ID {
+func optNwProxyConfigCreateHttpConnect(endpoint objc.ID, tls objc.ID) objc.ID {
 	return objc.ID(c0rt.ReenterGP2(uintptr(symNwProxyConfigCreateHttpConnect), uintptr(endpoint), uintptr(tls)))
 }
 
-func NwProxyConfigCreateSocksv5(endpoint objc.ID) objc.ID {
+func optNwProxyConfigCreateSocksv5(endpoint objc.ID) objc.ID {
 	return objc.ID(c0rt.ReenterGP1(uintptr(symNwProxyConfigCreateSocksv5), uintptr(endpoint)))
 }
 
@@ -2109,7 +2109,7 @@ func ProcPidpath(pid int32, buf *byte, size uint32) int32 {
 	return _c0_ret
 }
 
-func ResponsibilityGetPidResponsibleForPid(pid int32) int32 {
+func optResponsibilityGetPidResponsibleForPid(pid int32) int32 {
 	return int32(c0rt.ReenterGP1(uintptr(symResponsibilityGetPidResponsibleForPid), uintptr(pid)))
 }
 

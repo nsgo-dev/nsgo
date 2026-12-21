@@ -102,7 +102,7 @@ func (s *surface) presentCamera(r driver.PickRequest, id uint32) {
 			delete(cameraRequests, self)
 			defer ffi.Send(self, selRelease)
 			var data []byte
-			if info != 0 && ffi.HasUIImageJPEGRepresentation() {
+			if info != 0 {
 				// The image's orientation goes into the JPEG, which
 				// PreparePicked turns upright as it encodes it again.
 				if img := ffi.GetIDOfID(info, sel("objectForKey:"), apple.NSString("UIImagePickerControllerOriginalImage")); img != 0 {

@@ -22,7 +22,7 @@ import (
 )
 
 func TestFramesetterUnboundedThreshold(t *testing.T) {
-	if !ffi.HasCTFramesetterCreateWithTypesetter() || !ffi.HasCTTypesetterCreateWithAttributedStringAndOptions() || unboundedTypesetterOptions == 0 {
+	if unboundedTypesetterOptions == 0 {
 		t.Fatal("CoreText unbounded typesetter is unavailable")
 	}
 	for _, units := range []int{0, 1, coreTextUnboundedThreshold - 1, coreTextUnboundedThreshold} {
@@ -68,7 +68,7 @@ func TestLongParagraphLaysOutWithoutCoreTextLimit(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS CoreText regression")
 	}
-	if !ffi.HasCTFramesetterCreateWithTypesetter() || !ffi.HasCTTypesetterCreateWithAttributedStringAndOptions() || unboundedTypesetterOptions == 0 {
+	if unboundedTypesetterOptions == 0 {
 		t.Fatal("CoreText unbounded typesetter is unavailable")
 	}
 	const width driver.Points = 340

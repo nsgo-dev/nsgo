@@ -105,9 +105,6 @@ func Unsetenv(name string) int32 {
 	return unsetenv(cString(name))
 }
 
-// HasDNSServiceBrowse reports whether DNSServiceBrowse exists, once LoadSystem has run.
-func HasDNSServiceBrowse() bool { return symDNSServiceBrowse != 0 }
-
 var (
 	symDNSServiceBrowse                uintptr
 	symDNSServiceRefDeallocate         uintptr

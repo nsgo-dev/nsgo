@@ -89,3 +89,11 @@ type CMTime struct {
 	Flags     uint32
 	Epoch     int64
 }
+
+// need panics naming function, an optional symbol (lib_*.go) the system
+// lacks, rather than calling address zero.
+func need(sym uintptr, function string) {
+	if sym == 0 {
+		panic("ffi: this system has no " + function + "; ask Has" + function + " before calling it")
+	}
+}

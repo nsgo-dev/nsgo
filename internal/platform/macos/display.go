@@ -11,11 +11,8 @@ import (
 )
 
 var (
-	bindDisplayMode = sync.OnceFunc(func() {
-		if !ffi.LoadCoreGraphics() {
-			return
-		}
-	})
+	// bindDisplayMode loads CoreGraphics' display modes, reporting whether they loaded.
+	bindDisplayMode = sync.OnceValue(ffi.LoadCoreGraphics)
 )
 
 // displayModeKey is a display at one pixel size, whose fastest mode displayModes keeps.
@@ -34,8 +31,7 @@ func displayRates(screen objc.ID, number uint32) (rate, maximum float64) {
 	if selector := sel("maximumFramesPerSecond"); ffi.GetBoolOfSel(screen, sel("respondsToSelector:"), selector) {
 		maximum = float64(max(0, ffi.GetInt(screen, selector)))
 	}
-	bindDisplayMode()
-	if ffi.HasCGDisplayCopyDisplayMode() && number != 0 {
+	if bindDisplayMode() && number != 0 {
 		if mode := ffi.CGDisplayCopyDisplayMode(number); mode != 0 {
 			rate = ffi.CGDisplayModeGetRefreshRate(mode)
 			maximum = max(maximum, fastestDisplayMode(displayModeKey{number, ffi.CGDisplayModeGetPixelWidth(mode), ffi.CGDisplayModeGetPixelHeight(mode)}))

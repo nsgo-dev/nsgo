@@ -36,8 +36,7 @@ func (s *surface) pointerLock(it *driver.MountItem) {
 		}
 		owner.releasePointer(true)
 	}
-	ffi.LoadCoreGraphics()
-	if !ffi.HasCGAssociateMouseAndMouseCursorPosition() {
+	if !ffi.LoadCoreGraphics() {
 		s.engine.Dispatch(token.Unlocked())
 		return
 	}

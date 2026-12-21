@@ -136,7 +136,7 @@ func (h *hud) stop() {
 // drawPerfTrace draws a panel's trace; UIKit's context is y down.
 func drawPerfTrace(self objc.ID, _ objc.SEL, _ apple.CGRect) {
 	h := perfTraces[self]
-	if h == nil || !ffi.HasUIGraphicsGetCurrentContext() {
+	if h == nil {
 		return
 	}
 	ctx := ffi.UIGraphicsGetCurrentContext()

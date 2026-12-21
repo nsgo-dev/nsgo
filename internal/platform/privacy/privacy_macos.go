@@ -32,7 +32,7 @@ type aeDesc struct {
 }
 
 func loadAE() bool {
-	return ffi.LoadAE() && ffi.HasAECreateDesc() && ffi.HasAEDisposeDesc() && ffi.HasAEDeterminePermissionToAutomateTarget()
+	return ffi.LoadAE()
 }
 
 func fromAEStatus(status int32) int {
@@ -64,10 +64,7 @@ func automationStatus(bundleID string, ask bool) int {
 // loadMacOS loads what only Macs have, through the accessibility API
 // (ApplicationServices) and CoreGraphics, whose functions are macOS 10.15's.
 func loadMacOS() bool {
-	return ffi.LoadApplicationServices() && ffi.LoadCoreGraphics() &&
-		ffi.HasAXIsProcessTrusted() && ffi.HasAXIsProcessTrustedWithOptions() &&
-		ffi.HasCGPreflightScreenCaptureAccess() && ffi.HasCGRequestScreenCaptureAccess() &&
-		ffi.HasCGPreflightListenEventAccess() && ffi.HasCGRequestListenEventAccess()
+	return ffi.LoadApplicationServices() && ffi.LoadCoreGraphics()
 }
 
 // platformStatus answers what only Macs keep, and the media library, which macOS never tells.
@@ -164,7 +161,7 @@ func fullDiskAccess() int {
 
 // ResponsibleExecutable is the executable of the process macOS asks on behalf of, which an app started from another app, as a terminal starts nsgo dev's, is not; ok is false where the system cannot name it.
 func ResponsibleExecutable() (path string, ok bool) {
-	if !ffi.LoadSystem() || !ffi.HasResponsibilityGetPidResponsibleForPid() || !ffi.HasProcPidpath() {
+	if !ffi.LoadSystem() || !ffi.HasResponsibilityGetPidResponsibleForPid() {
 		return "", false
 	}
 	pid := ffi.ResponsibilityGetPidResponsibleForPid(int32(os.Getpid()))

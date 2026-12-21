@@ -133,14 +133,6 @@ type coreTextLeaves interface {
 	CTRunGetTypographicBounds(run uintptr, loc int, length int, ascent *float64, descent *float64, leading *float64) float64
 }
 
-// HasCTFramesetterCreateWithTypesetter reports whether CTFramesetterCreateWithTypesetter exists, once LoadCoreText has run.
-func HasCTFramesetterCreateWithTypesetter() bool { return symCTFramesetterCreateWithTypesetter != 0 }
-
-// HasCTTypesetterCreateWithAttributedStringAndOptions reports whether CTTypesetterCreateWithAttributedStringAndOptions exists, once LoadCoreText has run.
-func HasCTTypesetterCreateWithAttributedStringAndOptions() bool {
-	return symCTTypesetterCreateWithAttributedStringAndOptions != 0
-}
-
 var (
 	symCTFontCopyFamilyName                             uintptr
 	symCTFontCopyFontDescriptor                         uintptr

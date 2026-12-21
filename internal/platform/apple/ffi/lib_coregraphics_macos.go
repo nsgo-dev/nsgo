@@ -64,50 +64,28 @@ type coreGraphicsCallsMacos interface {
 	//c0:fn symCGWindowListCopyWindowInfo
 	CGWindowListCopyWindowInfo(option uint32, relativeTo uint32) objc.ID
 	//c0:fn symCGWindowListCreateImage
-	CGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageOption uint32) uintptr
+	optCGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageOption uint32) uintptr
 	//c0:fn symCGWindowListCreateImageFromArray
-	CGWindowListCreateImageFromArray(bounds CGRect, windows uintptr, imageOption uint32) uintptr
+	optCGWindowListCreateImageFromArray(bounds CGRect, windows uintptr, imageOption uint32) uintptr
 }
-
-// HasCGAssociateMouseAndMouseCursorPosition reports whether CGAssociateMouseAndMouseCursorPosition exists, once LoadCoreGraphics has run.
-func HasCGAssociateMouseAndMouseCursorPosition() bool {
-	return symCGAssociateMouseAndMouseCursorPosition != 0
-}
-
-// HasCGDisplayCopyDisplayMode reports whether CGDisplayCopyDisplayMode exists, once LoadCoreGraphics has run.
-func HasCGDisplayCopyDisplayMode() bool { return symCGDisplayCopyDisplayMode != 0 }
-
-// HasCGEventGetLocation reports whether CGEventGetLocation exists, once LoadCoreGraphics has run.
-func HasCGEventGetLocation() bool { return symCGEventGetLocation != 0 }
-
-// HasCGEventSetLocation reports whether CGEventSetLocation exists, once LoadCoreGraphics has run.
-func HasCGEventSetLocation() bool { return symCGEventSetLocation != 0 }
-
-// HasCGEventSourceSecondsSinceLastEventType reports whether CGEventSourceSecondsSinceLastEventType exists, once LoadCoreGraphics has run.
-func HasCGEventSourceSecondsSinceLastEventType() bool {
-	return symCGEventSourceSecondsSinceLastEventType != 0
-}
-
-// HasCGPreflightListenEventAccess reports whether CGPreflightListenEventAccess exists, once LoadCoreGraphics has run.
-func HasCGPreflightListenEventAccess() bool { return symCGPreflightListenEventAccess != 0 }
-
-// HasCGPreflightScreenCaptureAccess reports whether CGPreflightScreenCaptureAccess exists, once LoadCoreGraphics has run.
-func HasCGPreflightScreenCaptureAccess() bool { return symCGPreflightScreenCaptureAccess != 0 }
-
-// HasCGRequestListenEventAccess reports whether CGRequestListenEventAccess exists, once LoadCoreGraphics has run.
-func HasCGRequestListenEventAccess() bool { return symCGRequestListenEventAccess != 0 }
-
-// HasCGRequestScreenCaptureAccess reports whether CGRequestScreenCaptureAccess exists, once LoadCoreGraphics has run.
-func HasCGRequestScreenCaptureAccess() bool { return symCGRequestScreenCaptureAccess != 0 }
-
-// HasCGWindowLevelForKey reports whether CGWindowLevelForKey exists, once LoadCoreGraphics has run.
-func HasCGWindowLevelForKey() bool { return symCGWindowLevelForKey != 0 }
 
 // HasCGWindowListCreateImage reports whether CGWindowListCreateImage exists, once LoadCoreGraphics has run.
 func HasCGWindowListCreateImage() bool { return symCGWindowListCreateImage != 0 }
 
+// CGWindowListCreateImage calls the function of that name, which only some systems have, as macOS 15 obsoletes it: ask HasCGWindowListCreateImage first.
+func CGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageOption uint32) uintptr {
+	need(symCGWindowListCreateImage, "CGWindowListCreateImage")
+	return optCGWindowListCreateImage(bounds, option, window, imageOption)
+}
+
 // HasCGWindowListCreateImageFromArray reports whether CGWindowListCreateImageFromArray exists, once LoadCoreGraphics has run.
 func HasCGWindowListCreateImageFromArray() bool { return symCGWindowListCreateImageFromArray != 0 }
+
+// CGWindowListCreateImageFromArray calls the function of that name, which only some systems have, as macOS 15 obsoletes it: ask HasCGWindowListCreateImageFromArray first.
+func CGWindowListCreateImageFromArray(bounds CGRect, windows uintptr, imageOption uint32) uintptr {
+	need(symCGWindowListCreateImageFromArray, "CGWindowListCreateImageFromArray")
+	return optCGWindowListCreateImageFromArray(bounds, windows, imageOption)
+}
 
 var (
 	symCGAssociateMouseAndMouseCursorPosition uintptr

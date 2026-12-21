@@ -15,6 +15,7 @@ type awakeGroup struct {
 
 type awakeState struct {
 	loaded bool
+	iokit  bool // IOKit's power assertions loaded
 	ids    map[uint32]bool
 	groups [2]awakeGroup
 }
@@ -23,7 +24,7 @@ func (a *awakeState) load() {
 	if a.loaded {
 		return
 	}
-	ffi.LoadIOKit()
+	a.iokit = ffi.LoadIOKit()
 	a.loaded = true
 	a.ids = map[uint32]bool{}
 }
@@ -34,7 +35,7 @@ func (a *awakeState) take(id uint32, req driver.KeepAwake) {
 	if req.Display {
 		group = &a.groups[1]
 	}
-	if group.refs == 0 && ffi.HasIOPMAssertionCreateWithName() {
+	if group.refs == 0 && a.iokit {
 		name := "PreventUserIdleSystemSleep"
 		if req.Display {
 			name = "PreventUserIdleDisplaySleep"
@@ -56,7 +57,7 @@ func (a *awakeState) release(id uint32) {
 		group = &a.groups[1]
 	}
 	group.refs--
-	if group.refs == 0 && group.assertion != 0 && ffi.HasIOPMAssertionRelease() {
+	if group.refs == 0 && group.assertion != 0 {
 		_ = ffi.IOPMAssertionRelease(group.assertion)
 		group.assertion = 0
 	}

@@ -944,10 +944,7 @@ const coreTextUnboundedThreshold = 10240
 // framesetterTakesUnbounded reports whether a paragraph of utf16Len UTF-16
 // code units uses the unbounded typesetter path and that path is available.
 func framesetterTakesUnbounded(utf16Len int) bool {
-	return utf16Len > coreTextUnboundedThreshold &&
-		ffi.HasCTFramesetterCreateWithTypesetter() &&
-		ffi.HasCTTypesetterCreateWithAttributedStringAndOptions() &&
-		unboundedTypesetterOptions != 0
+	return utf16Len > coreTextUnboundedThreshold && unboundedTypesetterOptions != 0
 }
 
 // createFramesetter returns a framesetter for str, a CFAttributedString of

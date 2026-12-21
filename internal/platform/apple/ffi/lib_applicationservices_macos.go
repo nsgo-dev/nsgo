@@ -17,12 +17,6 @@ type applicationServicesCallsMacos interface {
 	AXIsProcessTrustedWithOptions(options objc.ID) bool
 }
 
-// HasAXIsProcessTrusted reports whether AXIsProcessTrusted exists, once LoadApplicationServices has run.
-func HasAXIsProcessTrusted() bool { return symAXIsProcessTrusted != 0 }
-
-// HasAXIsProcessTrustedWithOptions reports whether AXIsProcessTrustedWithOptions exists, once LoadApplicationServices has run.
-func HasAXIsProcessTrustedWithOptions() bool { return symAXIsProcessTrustedWithOptions != 0 }
-
 var (
 	symAXIsProcessTrusted            uintptr
 	symAXIsProcessTrustedWithOptions uintptr

@@ -4,6 +4,7 @@ package ffi
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -120,4 +121,17 @@ func TestCallsDoNotAllocate(t *testing.T) {
 	}); n != 0 {
 		t.Errorf("the calls allocate %v times", n)
 	}
+}
+
+// TestMissingOptionalSymbolPanicsNamingIt checks that an optional symbol
+// the system lacks panics naming it and its Has function, rather than
+// calling address zero.
+func TestMissingOptionalSymbolPanicsNamingIt(t *testing.T) {
+	defer func() {
+		msg, _ := recover().(string)
+		if !strings.Contains(msg, "no Example") || !strings.Contains(msg, "HasExample") {
+			t.Fatalf("panic = %q, want one naming Example and HasExample", msg)
+		}
+	}()
+	need(0, "Example")
 }

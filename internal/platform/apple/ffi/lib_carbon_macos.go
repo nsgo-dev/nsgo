@@ -37,9 +37,6 @@ type carbonCallsMacos interface {
 	UnregisterEventHotKey(ref uintptr) int32
 }
 
-// HasRegisterEventHotKey reports whether RegisterEventHotKey exists, once LoadCarbon has run.
-func HasRegisterEventHotKey() bool { return symRegisterEventHotKey != 0 }
-
 var (
 	symGetApplicationEventTarget               uintptr
 	symGetEventParameter                       uintptr

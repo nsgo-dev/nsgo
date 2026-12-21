@@ -179,6 +179,9 @@ func loadHID() error {
 	if !ffi.LoadIOKit() || !ffi.LoadBackBoardServices() || !ffi.LoadSystem() {
 		return errors.New("ios: IOKit or BackBoardServices did not load")
 	}
+	if !ffi.HasIOHIDEventCreateDigitizerEvent() || !ffi.HasIOHIDEventCreateDigitizerFingerEvent() {
+		return errors.New("ios: IOKit has no IOHIDEventCreateDigitizerEvent or IOHIDEventCreateDigitizerFingerEvent")
+	}
 	hidLoaded = true
 	return nil
 }
@@ -229,7 +232,7 @@ func enqueueTouch(w objc.ID, p driver.Point, ph phase) { enqueueTouches(w, ph, p
 
 // enqueueTouches is touchesAt on the main thread.
 func enqueueTouches(w objc.ID, ph phase, points ...driver.Point) {
-	if w == 0 {
+	if w == 0 || !ffi.HasIOHIDEventCreateDigitizerEvent() || !ffi.HasIOHIDEventCreateDigitizerFingerEvent() {
 		return
 	}
 	touching := uint8(0)

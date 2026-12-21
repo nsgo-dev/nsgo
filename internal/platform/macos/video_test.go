@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -269,15 +268,10 @@ func captureVideo() image.Image {
 // captureView is the picture WindowServer composites of view in its window, nil when view is in no window or WindowServer gives none.
 func captureView(view objc.ID) image.Image {
 	window := ffi.GetID(view, sel("window"))
-	cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)
-	if err != nil || window == 0 {
-		return nil
-	}
 	// Deprecated since macOS 14, but still the one call that gives a window as WindowServer composites it.
-	if _, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err != nil {
+	if window == 0 || !ffi.LoadCoreGraphics() || !ffi.HasCGWindowListCreateImage() {
 		return nil
 	}
-	ffi.LoadCoreGraphics()
 	inWindow := ffi.GetRectOfRectID(view, sel("convertRect:toView:"), ffi.GetRect(view, selBounds), objc.ID(0))
 	r := ffi.GetRectOfRect(window, sel("convertRectToScreen:"), inWindow)
 	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))

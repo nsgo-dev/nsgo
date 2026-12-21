@@ -10,14 +10,17 @@ type mediaAccessibilityCalls interface {
 	//c0:fn symMACaptionAppearanceGetDisplayType
 	MACaptionAppearanceGetDisplayType(domain int) int
 	//c0:fn symMADimFlashingLightsEnabled
-	MADimFlashingLightsEnabled() bool
+	optMADimFlashingLightsEnabled() bool
 }
-
-// HasMACaptionAppearanceGetDisplayType reports whether MACaptionAppearanceGetDisplayType exists, once LoadMediaAccessibility has run.
-func HasMACaptionAppearanceGetDisplayType() bool { return symMACaptionAppearanceGetDisplayType != 0 }
 
 // HasMADimFlashingLightsEnabled reports whether MADimFlashingLightsEnabled exists, once LoadMediaAccessibility has run.
 func HasMADimFlashingLightsEnabled() bool { return symMADimFlashingLightsEnabled != 0 }
+
+// MADimFlashingLightsEnabled calls the function of that name, which only some systems have, as macOS 13.3 and iOS 16.4 have it: ask HasMADimFlashingLightsEnabled first.
+func MADimFlashingLightsEnabled() bool {
+	need(symMADimFlashingLightsEnabled, "MADimFlashingLightsEnabled")
+	return optMADimFlashingLightsEnabled()
+}
 
 var (
 	symMACaptionAppearanceGetDisplayType uintptr
