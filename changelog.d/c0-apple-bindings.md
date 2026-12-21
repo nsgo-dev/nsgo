@@ -1,3 +1,3 @@
 ### Changed
 
-- Make hot macOS and iOS layer, message and hit-test calls allocation-free and several times faster. (#5290 by @oneo-me)
+- Call AppKit, UIKit and Apple's system frameworks through c0 bindings, without reflection or allocation a call. (#5290 by @oneo-me)
