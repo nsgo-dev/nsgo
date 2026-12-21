@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/icu"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // PlatformTextEngine returns Pango's text engine without opening a GTK display,
@@ -163,10 +164,10 @@ func renderDrawingLocked(ctx context.Context, d *driver.Drawing, size driver.Siz
 	if err != nil {
 		return nil, err
 	}
-	defer cairoSurfaceDestroy(surf)
-	cairoSurfaceFlush(surf)
-	data := cairoImageSurfaceGetData(surf)
-	stride := int(cairoImageSurfaceGetStride(surf))
+	defer ffi.CairoSurfaceDestroy(surf)
+	ffi.CairoSurfaceFlush(surf)
+	data := ffi.CairoImageSurfaceGetData(surf)
+	stride := int(ffi.CairoImageSurfaceGetStride(surf))
 	if data == 0 || stride < width*4 {
 		return nil, errors.New("linux: render surface has no pixels")
 	}
@@ -204,12 +205,12 @@ func (r *drawingRenderer) renderSurface(d *driver.Drawing, size driver.Size, sca
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("linux: %w", err)
 	}
-	surf := cairoImageSurfaceCreate(0, int32(width), int32(height))
+	surf := ffi.CairoImageSurfaceCreate(0, int32(width), int32(height))
 	if surf == 0 {
 		return 0, 0, 0, errors.New("linux: cannot create the render surface")
 	}
-	cr := cairoCreate(surf)
-	cairoScale(cr, scale, scale)
+	cr := ffi.CairoCreate(surf)
+	ffi.CairoScale(cr, scale, scale)
 	p := &canvasPlayer{
 		drawing:          d,
 		cr:               cr,
@@ -221,7 +222,7 @@ func (r *drawingRenderer) renderSurface(d *driver.Drawing, size driver.Size, sca
 		st:               canvasState{fill: driver.RGB(0x000000), stroke: driver.RGB(0x000000), width: 1, miter: 10, alpha: 1},
 	}
 	cairoGetMatrix(cr, &p.base)
-	cairoNewPath(cr)
+	ffi.CairoNewPath(cr)
 	for i := range d.Ops {
 		p.play(&d.Ops[i])
 		if r.err != nil {
@@ -229,11 +230,11 @@ func (r *drawingRenderer) renderSurface(d *driver.Drawing, size driver.Size, sca
 		}
 	}
 	for range p.stack {
-		cairoRestore(cr)
+		ffi.CairoRestore(cr)
 	}
-	cairoDestroy(cr)
+	ffi.CairoDestroy(cr)
 	if r.err != nil {
-		cairoSurfaceDestroy(surf)
+		ffi.CairoSurfaceDestroy(surf)
 		return 0, 0, 0, r.err
 	}
 	return surf, width, height, nil
@@ -311,7 +312,7 @@ func (r *drawingRenderer) offscreen(off *driver.OffscreenCanvas) *offscreenEntry
 		r.err = err
 		return nil
 	}
-	cairoSurfaceFlush(surf)
+	ffi.CairoSurfaceFlush(surf)
 	e := &offscreenEntry{
 		version: off.Version,
 		surface: surf,

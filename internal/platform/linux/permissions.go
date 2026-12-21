@@ -8,9 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Sandbox permissions on Linux. Outside Flatpak and Snap every permission is
@@ -23,10 +22,6 @@ import (
 const permissionCallTimeoutMillis = 2000
 
 var (
-	permVariantGetBool func(v uintptr) int32
-)
-
-var (
 	cbPermissionPortalResponseOnce sync.Once
 	cbPermissionPortalResponseVal  uintptr
 )
@@ -34,7 +29,7 @@ var (
 func cbPermissionPortalResponse() uintptr {
 	cbPermissionPortalResponseOnce.Do(func() {
 		cbPermissionPortalResponseVal = func() uintptr {
-			return purego.NewCallback(permissionPortalResponse)
+			return ffi.PermissionPortalResponse(permissionPortalResponse)
 		}()
 	})
 	return cbPermissionPortalResponseVal
@@ -45,7 +40,7 @@ var bindPermissionsOnce sync.Once
 func bindPermissions() {
 	bindPermissionsOnce.Do(func() {
 		bindShare()
-		purego.RegisterLibFunc(&permVariantGetBool, glibLib, "g_variant_get_boolean")
+		bindSym(&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean")
 	})
 }
 
@@ -175,7 +170,7 @@ func (w *window) permission(id uint32, r driver.PermissionRequest) {
 					return
 				}
 				actual := portalTupleText(reply, 0)
-				gVariantUnref(reply)
+				ffi.GVariantUnref(reply)
 				if actual != "" && actual != expected {
 					w.post(func() { rebindLinuxPermission(pending.key, actual) })
 				}
@@ -211,7 +206,7 @@ func (w *window) closePermissions() {
 	linuxPermReqMu.Unlock()
 	for _, req := range owned {
 		if req.sub != 0 {
-			gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+			ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 			req.sub = 0
 		}
 		if req.bus != 0 && req.request != "" {
@@ -227,7 +222,7 @@ func registerLinuxPermission(w *window, id uint32, name string, ctrl *linuxPermi
 	linuxPermReqMu.Lock()
 	linuxPermReqs[key] = req
 	linuxPermReqMu.Unlock()
-	sub := gDBusConnectionSignalSubscribe(bus, cstr(portalDesktopName), cstr(portalRequestIface), cstr("Response"),
+	sub := ffi.GDbusConnectionSignalSubscribe(bus, cstr(portalDesktopName), cstr(portalRequestIface), cstr("Response"),
 		cstr(requestPath), nil, 0, cbPermissionPortalResponse(), key, 0)
 	if sub == 0 {
 		linuxPermReqMu.Lock()
@@ -248,7 +243,7 @@ func cancelLinuxPermission(key uintptr, closeRemote bool) {
 		return
 	}
 	if req.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 		req.sub = 0
 	}
 	if closeRemote && req.bus != 0 && req.request != "" {
@@ -265,10 +260,10 @@ func rebindLinuxPermission(key uintptr, actual string) {
 		return
 	}
 	if req.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 	}
 	req.request = actual
-	req.sub = gDBusConnectionSignalSubscribe(req.bus, cstr(portalDesktopName), cstr(portalRequestIface), cstr("Response"),
+	req.sub = ffi.GDbusConnectionSignalSubscribe(req.bus, cstr(portalDesktopName), cstr(portalRequestIface), cstr("Response"),
 		cstr(actual), nil, 0, cbPermissionPortalResponse(), key, 0)
 }
 
@@ -281,14 +276,14 @@ func permissionPortalResponse(conn, sender, path, iface, signal, params, data ui
 		return
 	}
 	if req.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 		req.sub = 0
 	}
 	if req.w.closing.Load() || req.w.engine == nil {
 		return
 	}
 	code := portalResponseOther
-	if params != 0 && gVariantNChildren(params) >= 1 {
+	if params != 0 && ffi.GVariantNChildren(params) >= 1 {
 		code = portalTupleUint32(params, 0)
 	}
 	portalQueue().enqueue(func() {
@@ -319,11 +314,11 @@ func (b *linuxRealPermissionBackend) lookupPermissionStore(table, id, appID stri
 	// Try PermissionStore v2 GetPermission(table, id, app) -> (as).
 	reply, err := portalTryTimeout(bus, permissionStoreName, permissionStorePath, permissionStoreIface, "GetPermission",
 		permissionCallTimeoutMillis,
-		gVariantNewString(cstr(table)),
-		gVariantNewString(cstr(id)),
-		gVariantNewString(cstr(appID)))
+		ffi.GVariantNewString(cstr(table)),
+		ffi.GVariantNewString(cstr(id)),
+		ffi.GVariantNewString(cstr(appID)))
 	if err == nil && reply != 0 {
-		defer gVariantUnref(reply)
+		defer ffi.GVariantUnref(reply)
 		return parsePermissionStoreValues(variantTupleStrings(reply, 0))
 	}
 	if isPortalNotFoundError(err) {
@@ -336,25 +331,25 @@ func (b *linuxRealPermissionBackend) lookupPermissionStore(table, id, appID stri
 	// Fall back to PermissionStore v1 Lookup(table, id) -> (a{sas}, v).
 	reply, err = portalTryTimeout(bus, permissionStoreName, permissionStorePath, permissionStoreIface, "Lookup",
 		permissionCallTimeoutMillis,
-		gVariantNewString(cstr(table)),
-		gVariantNewString(cstr(id)))
+		ffi.GVariantNewString(cstr(table)),
+		ffi.GVariantNewString(cstr(id)))
 	if err != nil || reply == 0 {
 		if isPortalNotFoundError(err) {
 			return permissionStoreNotFound
 		}
 		return permissionStoreUnavailable
 	}
-	defer gVariantUnref(reply)
-	if gVariantNChildren(reply) < 1 {
+	defer ffi.GVariantUnref(reply)
+	if ffi.GVariantNChildren(reply) < 1 {
 		return permissionStoreUnavailable
 	}
-	tableDict := gVariantGetChildValue(reply, 0)
-	defer gVariantUnref(tableDict)
-	entry := gVariantLookupValue(tableDict, cstr(appID), 0)
+	tableDict := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(tableDict)
+	entry := ffi.GVariantLookupValue(tableDict, cstr(appID), 0)
 	if entry == 0 {
 		return permissionStoreNotFound
 	}
-	defer gVariantUnref(entry)
+	defer ffi.GVariantUnref(entry)
 	return parsePermissionStoreValues(variantStringArray(entry))
 }
 
@@ -365,12 +360,12 @@ func (b *linuxRealPermissionBackend) cameraPortalAvailable() (bool, bool) {
 	}
 	reply, err := portalTryTimeout(bus, portalDesktopName, portalDesktopPath, dbusPropertiesIface, "Get",
 		permissionCallTimeoutMillis,
-		gVariantNewString(cstr(portalCameraIface)),
-		gVariantNewString(cstr("IsCameraPresent")))
+		ffi.GVariantNewString(cstr(portalCameraIface)),
+		ffi.GVariantNewString(cstr("IsCameraPresent")))
 	if err != nil || reply == 0 {
 		return false, false
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	return portalPropertyBool(reply)
 }
 
@@ -383,14 +378,14 @@ func (b *linuxRealPermissionBackend) cameraOpenPipeWireRemote() cameraRemoteProb
 	if options == 0 {
 		return cameraRemoteUnavailable
 	}
-	arg := gVariantTakeRef(options)
+	arg := ffi.GVariantTakeRef(options)
 	defer gVariantUnrefNonZero(arg)
-	params := gVariantNewTuple(&arg, 1)
+	params := ffi.GVariantNewTuple(&arg, 1)
 	var (
 		outFDList uintptr
 		gerr      uintptr
 	)
-	reply := gDBusConnectionCallWithUnixFDListSync(bus,
+	reply := ffi.GDbusConnectionCallWithUnixFdListSync(bus,
 		cstr(portalDesktopName), cstr(portalDesktopPath), cstr(portalCameraIface), cstr("OpenPipeWireRemote"),
 		params, 0, 0, permissionCallTimeoutMillis, 0, &outFDList, 0, &gerr)
 	if outFDList != 0 {
@@ -398,11 +393,11 @@ func (b *linuxRealPermissionBackend) cameraOpenPipeWireRemote() cameraRemoteProb
 		gObjectUnref(outFDList)
 	}
 	if reply != 0 {
-		gVariantUnref(reply)
+		ffi.GVariantUnref(reply)
 	}
 	if gerr != 0 {
 		msg := goString((*gError)(cPointer(gerr)).message)
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return classifyCameraRemoteError(errors.New(msg))
 	}
 	if reply == 0 {
@@ -427,12 +422,12 @@ func (b *linuxRealPermissionBackend) devicePortalAvailable() bool {
 	}
 	reply, err := portalTryTimeout(bus, portalDesktopName, portalDesktopPath, dbusPropertiesIface, "Get",
 		permissionCallTimeoutMillis,
-		gVariantNewString(cstr(portalDeviceIface)),
-		gVariantNewString(cstr("version")))
+		ffi.GVariantNewString(cstr(portalDeviceIface)),
+		ffi.GVariantNewString(cstr("version")))
 	if err != nil || reply == 0 {
 		return false
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	ver, ok := portalPropertyUint32(reply)
 	return ok && ver >= 1
 }
@@ -452,12 +447,12 @@ func (b *linuxRealPermissionBackend) probePipeWireMicrophone() pipewireMicProbe 
 }
 
 func portalCallAccessDevice(bus uintptr, pid uint32, device, token string) (uintptr, error) {
-	strType := gVariantTypeNew(cstr("s"))
-	defer gVariantTypeFree(strType)
-	item := gVariantNewString(cstr(device))
-	devices := gVariantNewArray(strType, &item, 1)
+	strType := ffi.GVariantTypeNew(cstr("s"))
+	defer ffi.GVariantTypeFree(strType)
+	item := ffi.GVariantNewString(cstr(device))
+	devices := ffi.GVariantNewArray(strType, &item, 1)
 	return portalTryTimeout(bus, portalDesktopName, portalDesktopPath, portalDeviceIface, "AccessDevice", -1,
-		gVariantNewUint32(pid), devices, portalOptions(token))
+		ffi.GVariantNewUint32(pid), devices, portalOptions(token))
 }
 
 // portalTryTimeout calls a D-Bus method with explicit destination, taking
@@ -469,7 +464,7 @@ func portalTryTimeout(bus uintptr, name, path, iface, method string, timeoutMill
 			ok = false
 			continue
 		}
-		args[i] = gVariantTakeRef(arg)
+		args[i] = ffi.GVariantTakeRef(arg)
 	}
 	defer func() {
 		for _, arg := range args {
@@ -481,44 +476,44 @@ func portalTryTimeout(bus uintptr, name, path, iface, method string, timeoutMill
 	}
 	var params uintptr
 	if len(args) > 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	} else {
-		params = gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	}
 	var gerr uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(name), cstr(path), cstr(iface), cstr(method),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(name), cstr(path), cstr(iface), cstr(method),
 		params, 0, 0, timeoutMillis, 0, &gerr)
 	if gerr != 0 {
 		msg := goString((*gError)(cPointer(gerr)).message)
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return 0, errors.New(msg)
 	}
 	return reply, nil
 }
 
 func portalPropertyBool(reply uintptr) (bool, bool) {
-	if reply == 0 || gVariantNChildren(reply) < 1 {
+	if reply == 0 || ffi.GVariantNChildren(reply) < 1 {
 		return false, false
 	}
-	v := gVariantGetChildValue(reply, 0)
+	v := ffi.GVariantGetChildValue(reply, 0)
 	defer func() { gVariantUnrefNonZero(v) }()
-	for v != 0 && goString(gVariantGetTypeString(v)) == "v" {
-		inner := gVariantGetVariant(v)
-		gVariantUnref(v)
+	for v != 0 && goString(ffi.GVariantGetTypeString(v)) == "v" {
+		inner := ffi.GVariantGetVariant(v)
+		ffi.GVariantUnref(v)
 		v = inner
 	}
-	if v == 0 || goString(gVariantGetTypeString(v)) != "b" {
+	if v == 0 || goString(ffi.GVariantGetTypeString(v)) != "b" {
 		return false, false
 	}
-	return permVariantGetBool(v) != 0, true
+	return ffi.GVariantGetBoolean(v) != 0, true
 }
 
 func variantTupleStrings(tuple uintptr, index int) []string {
-	if tuple == 0 || int(gVariantNChildren(tuple)) <= index {
+	if tuple == 0 || int(ffi.GVariantNChildren(tuple)) <= index {
 		return nil
 	}
-	child := gVariantGetChildValue(tuple, uintptr(index))
-	defer gVariantUnref(child)
+	child := ffi.GVariantGetChildValue(tuple, uintptr(index))
+	defer ffi.GVariantUnref(child)
 	return variantStringArray(child)
 }
 
@@ -526,18 +521,18 @@ func variantStringArray(arr uintptr) []string {
 	if arr == 0 {
 		return nil
 	}
-	n := int(gVariantNChildren(arr))
+	n := int(ffi.GVariantNChildren(arr))
 	if n == 0 {
 		return nil
 	}
 	out := make([]string, 0, n)
 	for i := range n {
-		el := gVariantGetChildValue(arr, uintptr(i))
+		el := ffi.GVariantGetChildValue(arr, uintptr(i))
 		if el != 0 {
-			if goString(gVariantGetTypeString(el)) == "s" {
-				out = append(out, goString(gVariantGetString(el, 0)))
+			if goString(ffi.GVariantGetTypeString(el)) == "s" {
+				out = append(out, goString(ffi.GVariantGetString(el, 0)))
 			}
-			gVariantUnref(el)
+			ffi.GVariantUnref(el)
 		}
 	}
 	return out

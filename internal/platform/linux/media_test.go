@@ -19,6 +19,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // The tests below open windows, as native_test.go's do, and keep what
@@ -75,14 +76,14 @@ func firstX(p pixels, y int, rgb uint32) int {
 func fileListValue(paths []string) (*gValue, func()) {
 	files := make([]uintptr, len(paths))
 	for i, p := range paths {
-		files[i] = gFileNewForPath(cstr(p))
+		files[i] = ffi.GFileNewForPath(cstr(p))
 	}
-	list := gdkFileListNewFromArray(&files[0], uintptr(len(files)))
+	list := ffi.GdkFileListNewFromArray(&files[0], uintptr(len(files)))
 	for _, f := range files {
 		gObjectUnref(f)
 	}
 	value := new(gValue)
-	gValueInit(value, gdkFileListGetType())
+	gValueInit(value, ffi.GdkFileListGetType())
 	gValueTakeBoxed(value, list)
 	return value, func() { gValueUnset(value) }
 }
@@ -239,10 +240,10 @@ func TestNativeComponentFillsItsView(t *testing.T) {
 	var made atomic.Pointer[swatch]
 	closed := new(atomic.Bool)
 	components := driver.NativeComponents{"swatch": func(cx *driver.NativeContext) driver.NativeComponent {
-		box := gtkBoxNew(0, 0)
-		css := gtkCssProviderNew()
-		gtkCssProviderLoadFromString(css, cstr("box { background-color: #00ff00; }"))
-		gtkStyleContextAddProvider(gtkWidgetGetStyleContext(box), css, 800)
+		box := ffi.GtkBoxNew(0, 0)
+		css := ffi.GtkCssProviderNew()
+		ffi.GtkCssProviderLoadFromString(css, cstr("box { background-color: #00ff00; }"))
+		ffi.GtkStyleContextAddProvider(ffi.GtkWidgetGetStyleContext(box), css, 800)
 		gObjectUnref(css)
 		s := &swatch{cx: cx, widget: box, props: map[string]any{}, closed: closed}
 		made.Store(s)
@@ -538,7 +539,7 @@ func TestInputAccessoryViewsAreIgnoredOnTheDesktop(t *testing.T) {
 	waitForTitle(t, w, title+"|")
 	w.onLoop(t, func() {
 		for entry := range w.entries {
-			gtkEditableSetText(entry, cstr("typed"))
+			ffi.GtkEditableSetText(entry, cstr("typed"))
 		}
 	})
 	waitForTitle(t, w, title+"|typed")

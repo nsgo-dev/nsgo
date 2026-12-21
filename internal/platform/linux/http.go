@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
@@ -52,23 +53,6 @@ const soupMessageNoRedirect = 1 << 1 // SOUP_MESSAGE_NO_REDIRECT
 var soup struct {
 	once sync.Once
 	err  error
-
-	sessionNew           func() uintptr
-	sessionSetTimeout    func(session uintptr, timeout uint32)
-	messageNew           func(method, uri *byte) uintptr
-	messageSetFlags      func(msg uintptr, flags uint32)
-	requestHeaders       func(msg uintptr) uintptr
-	responseHeaders      func(msg uintptr) uintptr
-	headersAppend        func(headers uintptr, name, value *byte)
-	headersIterInit      func(iter *[4]uintptr, headers uintptr)
-	headersIterNext      func(iter *[4]uintptr, name, value *uintptr) int32
-	status               func(msg uintptr) uint32
-	send                 func(session, msg, cancellable uintptr, gerr *uintptr) uintptr
-	inputStreamRead      func(stream uintptr, buf unsafe.Pointer, count uintptr, cancellable uintptr, gerr *uintptr) int
-	inputStreamClose     func(stream, cancellable uintptr, gerr *uintptr) bool
-	cancellableNew       func() uintptr
-	cancellableCancel    func(c uintptr)
-	objectUnref, errFree func(uintptr)
 }
 
 // loadSoup opens libsoup and the GLib calls downloads make, once.
@@ -90,23 +74,23 @@ func loadSoup() error {
 		if soup.err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&soup.sessionNew, lib, "soup_session_new")
-		purego.RegisterLibFunc(&soup.sessionSetTimeout, lib, "soup_session_set_timeout")
-		purego.RegisterLibFunc(&soup.messageNew, lib, "soup_message_new")
-		purego.RegisterLibFunc(&soup.messageSetFlags, lib, "soup_message_set_flags")
-		purego.RegisterLibFunc(&soup.requestHeaders, lib, "soup_message_get_request_headers")
-		purego.RegisterLibFunc(&soup.responseHeaders, lib, "soup_message_get_response_headers")
-		purego.RegisterLibFunc(&soup.headersAppend, lib, "soup_message_headers_append")
-		purego.RegisterLibFunc(&soup.headersIterInit, lib, "soup_message_headers_iter_init")
-		purego.RegisterLibFunc(&soup.headersIterNext, lib, "soup_message_headers_iter_next")
-		purego.RegisterLibFunc(&soup.status, lib, "soup_message_get_status")
-		purego.RegisterLibFunc(&soup.send, lib, "soup_session_send")
-		purego.RegisterLibFunc(&soup.inputStreamRead, gio, "g_input_stream_read")
-		purego.RegisterLibFunc(&soup.inputStreamClose, gio, "g_input_stream_close")
-		purego.RegisterLibFunc(&soup.cancellableNew, gio, "g_cancellable_new")
-		purego.RegisterLibFunc(&soup.cancellableCancel, gio, "g_cancellable_cancel")
-		purego.RegisterLibFunc(&soup.objectUnref, gobject, "g_object_unref")
-		purego.RegisterLibFunc(&soup.errFree, glib, "g_error_free")
+		bindSym(&ffi.Sym.SoupSessionNew, lib, "soup_session_new")
+		bindSym(&ffi.Sym.SoupSessionSetTimeout, lib, "soup_session_set_timeout")
+		bindSym(&ffi.Sym.SoupMessageNew, lib, "soup_message_new")
+		bindSym(&ffi.Sym.SoupMessageSetFlags, lib, "soup_message_set_flags")
+		bindSym(&ffi.Sym.SoupMessageGetRequestHeaders, lib, "soup_message_get_request_headers")
+		bindSym(&ffi.Sym.SoupMessageGetResponseHeaders, lib, "soup_message_get_response_headers")
+		bindSym(&ffi.Sym.SoupMessageHeadersAppend, lib, "soup_message_headers_append")
+		bindSym(&ffi.Sym.SoupMessageHeadersIterInit, lib, "soup_message_headers_iter_init")
+		bindSym(&ffi.Sym.SoupMessageHeadersIterNext, lib, "soup_message_headers_iter_next")
+		bindSym(&ffi.Sym.SoupMessageGetStatus, lib, "soup_message_get_status")
+		bindSym(&ffi.Sym.SoupSessionSend, lib, "soup_session_send")
+		bindSym(&ffi.Sym.GInputStreamRead, gio, "g_input_stream_read")
+		bindSym(&ffi.Sym.GInputStreamClose, gio, "g_input_stream_close")
+		bindSym(&ffi.Sym.GCancellableNew, gio, "g_cancellable_new")
+		bindSym(&ffi.Sym.GCancellableCancel, gio, "g_cancellable_cancel")
+		bindSym(&ffi.Sym.GObjectUnref, gobject, "g_object_unref")
+		bindSym(&ffi.Sym.GErrorFree, glib, "g_error_free")
 	})
 	return soup.err
 }
@@ -120,54 +104,54 @@ func httpDo(ctx context.Context, url string, header imageload.Header, noRedirect
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	msg := soup.messageNew(cstr("GET"), cstr(url))
+	msg := ffi.SoupMessageNew(cstr("GET"), cstr(url))
 	if msg == 0 {
 		return nil, errors.New("linux: not a URL: " + url)
 	}
-	defer soup.objectUnref(msg)
+	defer ffi.GObjectUnref(msg)
 	if noRedirect {
-		soup.messageSetFlags(msg, soupMessageNoRedirect)
+		ffi.SoupMessageSetFlags(msg, soupMessageNoRedirect)
 	}
-	headers := soup.requestHeaders(msg)
+	headers := ffi.SoupMessageGetRequestHeaders(msg)
 	for k, vs := range header {
 		for _, v := range vs {
-			soup.headersAppend(headers, cstr(k), cstr(v))
+			ffi.SoupMessageHeadersAppend(headers, cstr(k), cstr(v))
 		}
 	}
-	session := soup.sessionNew()
-	defer soup.objectUnref(session)
-	soup.sessionSetTimeout(session, uint32(imageload.HTTPReadTimeout/time.Second))
+	session := ffi.SoupSessionNew()
+	defer ffi.GObjectUnref(session)
+	ffi.SoupSessionSetTimeout(session, uint32(imageload.HTTPReadTimeout/time.Second))
 	// The cancellable outlives a cancel running as the request ends.
-	cancellable := soup.cancellableNew()
+	cancellable := ffi.GCancellableNew()
 	var mu sync.Mutex
 	stop := context.AfterFunc(ctx, func() {
 		mu.Lock()
 		defer mu.Unlock()
 		if cancellable != 0 {
-			soup.cancellableCancel(cancellable)
+			ffi.GCancellableCancel(cancellable)
 		}
 	})
 	defer func() {
 		stop()
 		mu.Lock()
 		defer mu.Unlock()
-		soup.objectUnref(cancellable)
+		ffi.GObjectUnref(cancellable)
 		cancellable = 0
 	}()
 
 	var gerr uintptr
-	stream := soup.send(session, msg, cancellable, &gerr)
+	stream := ffi.SoupSessionSend(session, msg, cancellable, &gerr)
 	if stream == 0 {
 		return nil, soupError(ctx, gerr)
 	}
-	defer soup.objectUnref(stream)
-	defer soup.inputStreamClose(stream, 0, nil)
-	resp := &imageload.Response{Status: int(soup.status(msg)), Header: imageload.Header{}}
+	defer ffi.GObjectUnref(stream)
+	defer gInputStreamClose(stream, 0, nil)
+	resp := &imageload.Response{Status: int(ffi.SoupMessageGetStatus(msg)), Header: imageload.Header{}}
 	var iter [4]uintptr
-	soup.headersIterInit(&iter, soup.responseHeaders(msg))
+	ffi.SoupMessageHeadersIterInit(&iter, ffi.SoupMessageGetResponseHeaders(msg))
 	for {
 		var name, value uintptr
-		if soup.headersIterNext(&iter, &name, &value) == 0 {
+		if ffi.SoupMessageHeadersIterNext(&iter, &name, &value) == 0 {
 			break
 		}
 		resp.Header.Add(goString(name), goString(value))
@@ -253,7 +237,7 @@ func (b soupBody) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 	var gerr uintptr
-	n := soup.inputStreamRead(b.stream, unsafe.Pointer(&p[0]), uintptr(len(p)), b.cancellable, &gerr)
+	n := ffi.GInputStreamRead(b.stream, unsafe.Pointer(&p[0]), uintptr(len(p)), b.cancellable, &gerr)
 	switch {
 	case n < 0:
 		return 0, soupError(b.ctx, gerr)
@@ -269,10 +253,14 @@ func soupError(ctx context.Context, gerr uintptr) error {
 	msg := "linux: download failed"
 	if gerr != 0 {
 		msg = "linux: " + goString((*gError)(cPointer(gerr)).message)
-		soup.errFree(gerr)
+		ffi.GErrorFree(gerr)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	return errors.New(msg)
+}
+
+func gInputStreamClose(stream uintptr, cancellable uintptr, gerr *uintptr) bool {
+	return ffi.GInputStreamClose(stream, cancellable, gerr) != 0
 }

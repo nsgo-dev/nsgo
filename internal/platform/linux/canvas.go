@@ -11,11 +11,10 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // cairoMatrix is cairo_matrix_t: it maps (x, y) to (xx*x + xy*y + x0,
@@ -39,54 +38,10 @@ func (m cairoMatrix) invert() (cairoMatrix, bool) {
 		x0: (m.xy*m.y0 - m.yy*m.x0) / det, y0: (m.yx*m.x0 - m.xx*m.y0) / det}, true
 }
 
-var (
-	cairoSetDash                 func(cr uintptr, dashes *float64, n int32, offset float64)
-	cairoSetMiterLimit           func(cr uintptr, limit float64)
-	cairoTransform               func(cr uintptr, m *cairoMatrix)
-	cairoSetMatrix               func(cr uintptr, m *cairoMatrix)
-	cairoGetMatrix               func(cr uintptr, m *cairoMatrix)
-	cairoCopyPath                func(cr uintptr) uintptr
-	cairoAppendPath              func(cr, path uintptr)
-	cairoPathDestroy             func(path uintptr)
-	cairoStrokePreserve          func(cr uintptr)
-	cairoSetSource               func(cr, pattern uintptr)
-	cairoPatternCreateForSurface func(surface uintptr) uintptr
-	cairoPatternCreateLinear     func(x0, y0, x1, y1 float64) uintptr
-	cairoPatternCreateRadial     func(x0, y0, r0, x1, y1, r1 float64) uintptr
-	cairoPatternCreateMesh       func() uintptr
-	cairoMeshBeginPatch          func(p uintptr)
-	cairoMeshEndPatch            func(p uintptr)
-	cairoMeshMoveTo              func(p uintptr, x, y float64)
-	cairoMeshLineTo              func(p uintptr, x, y float64)
-	cairoMeshCurveTo             func(p uintptr, x1, y1, x2, y2, x, y float64)
-	cairoMeshSetCornerColor      func(p uintptr, corner uint32, r, g, b, a float64)
-	cairoPatternAddStop          func(p uintptr, offset, r, g, b, a float64)
-	cairoPatternSetExtend        func(p uintptr, extend int32)
-	cairoPatternSetMatrix        func(p uintptr, m *cairoMatrix)
-	cairoPatternDestroy          func(p uintptr)
-	cairoMaskSurface             func(cr, surface uintptr, x, y float64)
-	cairoMask                    func(cr, pattern uintptr)
-	cairoPopGroup                func(cr uintptr) uintptr
-	cairoImageSurfaceCreateFor   func(data unsafe.Pointer, format, w, h, stride int32) uintptr
-	pangoCairoLayoutPath         func(cr, layout uintptr)
-	pangoCairoGlyphStringPath    func(cr, font, glyphs uintptr)
-	pangoFontGetHBFont           func(font uintptr) uintptr
-)
-
 // hbColor holds the HarfBuzz OpenType color-glyph inspection functions, bound
 // lazily so apps that never fill canvas text as a path pay nothing for them.
 var hbColor struct {
-	once           sync.Once
-	fontGetFace    func(font uintptr) uintptr
-	hasPNG         func(face uintptr) int32
-	hasLayers      func(face uintptr) int32
-	hasPaint       func(face uintptr) int32
-	hasSVG         func(face uintptr) int32
-	glyphGetLayers func(face uintptr, glyph, start uint32, count *uint32, layers uintptr) uint32
-	glyphHasPaint  func(face uintptr, glyph uint32) int32
-	glyphRefSVG    func(face uintptr, glyph uint32) uintptr
-	blobGetLength  func(blob uintptr) uint32
-	blobDestroy    func(blob uintptr)
+	once sync.Once
 }
 
 func bindHarfBuzzColor() {
@@ -95,28 +50,20 @@ func bindHarfBuzzColor() {
 		if err != nil {
 			return
 		}
-		bindOptional(&hbColor.fontGetFace, lib, "hb_font_get_face")
-		bindOptional(&hbColor.hasPNG, lib, "hb_ot_color_has_png")
-		bindOptional(&hbColor.hasLayers, lib, "hb_ot_color_has_layers")
-		bindOptional(&hbColor.hasPaint, lib, "hb_ot_color_has_paint")
-		bindOptional(&hbColor.hasSVG, lib, "hb_ot_color_has_svg")
-		bindOptional(&hbColor.glyphGetLayers, lib, "hb_ot_color_glyph_get_layers")
-		bindOptional(&hbColor.glyphHasPaint, lib, "hb_ot_color_glyph_has_paint")
-		bindOptional(&hbColor.glyphRefSVG, lib, "hb_ot_color_glyph_reference_svg")
-		bindOptional(&hbColor.blobGetLength, lib, "hb_blob_get_length")
-		bindOptional(&hbColor.blobDestroy, lib, "hb_blob_destroy")
+		bindOptional(&ffi.Sym.HbFontGetFace, lib, "hb_font_get_face")
+		bindOptional(&ffi.Sym.HbOtColorHasPng, lib, "hb_ot_color_has_png")
+		bindOptional(&ffi.Sym.HbOtColorHasLayers, lib, "hb_ot_color_has_layers")
+		bindOptional(&ffi.Sym.HbOtColorHasPaint, lib, "hb_ot_color_has_paint")
+		bindOptional(&ffi.Sym.HbOtColorHasSvg, lib, "hb_ot_color_has_svg")
+		bindOptional(&ffi.Sym.HbOtColorGlyphGetLayers, lib, "hb_ot_color_glyph_get_layers")
+		bindOptional(&ffi.Sym.HbOtColorGlyphHasPaint, lib, "hb_ot_color_glyph_has_paint")
+		bindOptional(&ffi.Sym.HbOtColorGlyphReferenceSvg, lib, "hb_ot_color_glyph_reference_svg")
+		bindOptional(&ffi.Sym.HbBlobGetLength, lib, "hb_blob_get_length")
+		bindOptional(&ffi.Sym.HbBlobDestroy, lib, "hb_blob_destroy")
 	})
 }
 
 // What TextRenderingGeometricPrecision sets on a text's Pango context.
-var (
-	pangoContextGetFontMap          func(context uintptr) uintptr
-	pangoContextGetBaseDir          func(context uintptr) int32
-	pangoCairoContextSetFontOptions func(context, options uintptr)
-	cairoFontOptionsCreate          func() uintptr
-	cairoFontOptionsSetHintMetrics  func(options uintptr, metrics int32)
-	cairoFontOptionsSetHintStyle    func(options uintptr, style int32)
-)
 
 // geometricFontOptions are Cairo's font options for glyphs placed exactly:
 // no hinting of their outlines or metrics. They live as long as the
@@ -131,9 +78,9 @@ func geometricFontOptions() uintptr {
 		geometricFontOptionsVal = func() uintptr {
 			// CAIRO_HINT_STYLE_NONE = 1, CAIRO_HINT_METRICS_OFF = 1.
 			const hintStyleNone, hintMetricsOff = 1, 1
-			o := cairoFontOptionsCreate()
-			cairoFontOptionsSetHintStyle(o, hintStyleNone)
-			cairoFontOptionsSetHintMetrics(o, hintMetricsOff)
+			o := ffi.CairoFontOptionsCreate()
+			ffi.CairoFontOptionsSetHintStyle(o, hintStyleNone)
+			ffi.CairoFontOptionsSetHintMetrics(o, hintMetricsOff)
 			return o
 		}()
 	})
@@ -141,44 +88,44 @@ func geometricFontOptions() uintptr {
 }
 
 func bindCanvas(cairoLib, pangocairoLib uintptr) {
-	reg := purego.RegisterLibFunc
-	reg(&cairoSetDash, cairoLib, "cairo_set_dash")
-	reg(&cairoSetMiterLimit, cairoLib, "cairo_set_miter_limit")
-	reg(&cairoTransform, cairoLib, "cairo_transform")
-	reg(&cairoSetMatrix, cairoLib, "cairo_set_matrix")
-	reg(&cairoGetMatrix, cairoLib, "cairo_get_matrix")
-	reg(&cairoCopyPath, cairoLib, "cairo_copy_path")
-	reg(&cairoAppendPath, cairoLib, "cairo_append_path")
-	reg(&cairoPathDestroy, cairoLib, "cairo_path_destroy")
-	reg(&cairoStrokePreserve, cairoLib, "cairo_stroke_preserve")
-	reg(&cairoSetSource, cairoLib, "cairo_set_source")
-	reg(&cairoPatternCreateForSurface, cairoLib, "cairo_pattern_create_for_surface")
-	reg(&cairoPatternCreateLinear, cairoLib, "cairo_pattern_create_linear")
-	reg(&cairoPatternCreateRadial, cairoLib, "cairo_pattern_create_radial")
-	reg(&cairoPatternCreateMesh, cairoLib, "cairo_pattern_create_mesh")
-	reg(&cairoMeshBeginPatch, cairoLib, "cairo_mesh_pattern_begin_patch")
-	reg(&cairoMeshEndPatch, cairoLib, "cairo_mesh_pattern_end_patch")
-	reg(&cairoMeshMoveTo, cairoLib, "cairo_mesh_pattern_move_to")
-	reg(&cairoMeshLineTo, cairoLib, "cairo_mesh_pattern_line_to")
-	reg(&cairoMeshCurveTo, cairoLib, "cairo_mesh_pattern_curve_to")
-	reg(&cairoMeshSetCornerColor, cairoLib, "cairo_mesh_pattern_set_corner_color_rgba")
-	reg(&cairoPatternAddStop, cairoLib, "cairo_pattern_add_color_stop_rgba")
-	reg(&cairoPatternSetExtend, cairoLib, "cairo_pattern_set_extend")
-	reg(&cairoPatternSetMatrix, cairoLib, "cairo_pattern_set_matrix")
-	reg(&cairoPatternDestroy, cairoLib, "cairo_pattern_destroy")
-	reg(&cairoMaskSurface, cairoLib, "cairo_mask_surface")
-	reg(&cairoMask, cairoLib, "cairo_mask")
-	reg(&cairoPopGroup, cairoLib, "cairo_pop_group")
-	reg(&cairoImageSurfaceCreateFor, cairoLib, "cairo_image_surface_create_for_data")
-	reg(&pangoCairoLayoutPath, pangocairoLib, "pango_cairo_layout_path")
-	reg(&pangoCairoGlyphStringPath, pangocairoLib, "pango_cairo_glyph_string_path")
-	bindOptional(&pangoFontGetHBFont, pangoLib, "pango_font_get_hb_font")
-	bindSyscall(&pangoContextGetFontMap, pangoLib, "pango_context_get_font_map")
-	bindSyscall(&pangoContextGetBaseDir, pangoLib, "pango_context_get_base_dir")
-	bindSyscall(&pangoCairoContextSetFontOptions, pangocairoLib, "pango_cairo_context_set_font_options")
-	bindSyscall(&cairoFontOptionsCreate, cairoLib, "cairo_font_options_create")
-	bindSyscall(&cairoFontOptionsSetHintMetrics, cairoLib, "cairo_font_options_set_hint_metrics")
-	bindSyscall(&cairoFontOptionsSetHintStyle, cairoLib, "cairo_font_options_set_hint_style")
+	reg := bindSym
+	reg(&ffi.Sym.CairoSetDash, cairoLib, "cairo_set_dash")
+	reg(&ffi.Sym.CairoSetMiterLimit, cairoLib, "cairo_set_miter_limit")
+	reg(&ffi.Sym.CairoTransform, cairoLib, "cairo_transform")
+	reg(&ffi.Sym.CairoSetMatrix, cairoLib, "cairo_set_matrix")
+	reg(&ffi.Sym.CairoGetMatrix, cairoLib, "cairo_get_matrix")
+	reg(&ffi.Sym.CairoCopyPath, cairoLib, "cairo_copy_path")
+	reg(&ffi.Sym.CairoAppendPath, cairoLib, "cairo_append_path")
+	reg(&ffi.Sym.CairoPathDestroy, cairoLib, "cairo_path_destroy")
+	reg(&ffi.Sym.CairoStrokePreserve, cairoLib, "cairo_stroke_preserve")
+	reg(&ffi.Sym.CairoSetSource, cairoLib, "cairo_set_source")
+	reg(&ffi.Sym.CairoPatternCreateForSurface, cairoLib, "cairo_pattern_create_for_surface")
+	reg(&ffi.Sym.CairoPatternCreateLinear, cairoLib, "cairo_pattern_create_linear")
+	reg(&ffi.Sym.CairoPatternCreateRadial, cairoLib, "cairo_pattern_create_radial")
+	reg(&ffi.Sym.CairoPatternCreateMesh, cairoLib, "cairo_pattern_create_mesh")
+	reg(&ffi.Sym.CairoMeshPatternBeginPatch, cairoLib, "cairo_mesh_pattern_begin_patch")
+	reg(&ffi.Sym.CairoMeshPatternEndPatch, cairoLib, "cairo_mesh_pattern_end_patch")
+	reg(&ffi.Sym.CairoMeshPatternMoveTo, cairoLib, "cairo_mesh_pattern_move_to")
+	reg(&ffi.Sym.CairoMeshPatternLineTo, cairoLib, "cairo_mesh_pattern_line_to")
+	reg(&ffi.Sym.CairoMeshPatternCurveTo, cairoLib, "cairo_mesh_pattern_curve_to")
+	reg(&ffi.Sym.CairoMeshPatternSetCornerColorRgba, cairoLib, "cairo_mesh_pattern_set_corner_color_rgba")
+	reg(&ffi.Sym.CairoPatternAddColorStopRgba, cairoLib, "cairo_pattern_add_color_stop_rgba")
+	reg(&ffi.Sym.CairoPatternSetExtend, cairoLib, "cairo_pattern_set_extend")
+	reg(&ffi.Sym.CairoPatternSetMatrix, cairoLib, "cairo_pattern_set_matrix")
+	reg(&ffi.Sym.CairoPatternDestroy, cairoLib, "cairo_pattern_destroy")
+	reg(&ffi.Sym.CairoMaskSurface, cairoLib, "cairo_mask_surface")
+	reg(&ffi.Sym.CairoMask, cairoLib, "cairo_mask")
+	reg(&ffi.Sym.CairoPopGroup, cairoLib, "cairo_pop_group")
+	reg(&ffi.Sym.CairoImageSurfaceCreateForData, cairoLib, "cairo_image_surface_create_for_data")
+	reg(&ffi.Sym.PangoCairoLayoutPath, pangocairoLib, "pango_cairo_layout_path")
+	reg(&ffi.Sym.PangoCairoGlyphStringPath, pangocairoLib, "pango_cairo_glyph_string_path")
+	bindOptional(&ffi.Sym.PangoFontGetHbFont, pangoLib, "pango_font_get_hb_font")
+	bindSym(&ffi.Sym.PangoContextGetFontMap, pangoLib, "pango_context_get_font_map")
+	bindSym(&ffi.Sym.PangoContextGetBaseDir, pangoLib, "pango_context_get_base_dir")
+	bindSym(&ffi.Sym.PangoCairoContextSetFontOptions, pangocairoLib, "pango_cairo_context_set_font_options")
+	bindSym(&ffi.Sym.CairoFontOptionsCreate, cairoLib, "cairo_font_options_create")
+	bindSym(&ffi.Sym.CairoFontOptionsSetHintMetrics, cairoLib, "cairo_font_options_set_hint_metrics")
+	bindSym(&ffi.Sym.CairoFontOptionsSetHintStyle, cairoLib, "cairo_font_options_set_hint_style")
 	bindRasterCairo(cairoLib)
 }
 
@@ -250,14 +197,14 @@ func (w *window) playCanvasFrom(v *view, cr uintptr, r rect, ops []driver.DrawOp
 
 func (w *window) playCanvasOps(v *view, d *driver.Drawing, cr uintptr, r rect, ops []driver.DrawOp, split driver.CanvasSplit,
 	before func(at int)) bool {
-	cairoSave(cr)
-	cairoRectangle(cr, r.x, r.y, r.w, r.h)
-	cairoClip(cr)
-	cairoTranslate(cr, r.x, r.y)
+	ffi.CairoSave(cr)
+	ffi.CairoRectangle(cr, r.x, r.y, r.w, r.h)
+	ffi.CairoClip(cr)
+	ffi.CairoTranslate(cr, r.x, r.y)
 	p := &canvasPlayer{w: w, v: v, drawing: d, cr: cr, size: r,
 		st: canvasState{fill: driver.RGB(0x000000), stroke: driver.RGB(0x000000), width: 1, miter: 10, alpha: 1}}
 	cairoGetMatrix(cr, &p.base)
-	cairoNewPath(cr)
+	ffi.CairoNewPath(cr)
 	for i := range ops {
 		if before != nil {
 			before(i)
@@ -268,9 +215,9 @@ func (w *window) playCanvasOps(v *view, d *driver.Drawing, cr uintptr, r rect, o
 		p.play(&ops[i])
 	}
 	for range p.stack {
-		cairoRestore(cr)
+		ffi.CairoRestore(cr)
 	}
-	cairoRestore(cr)
+	ffi.CairoRestore(cr)
 	return p.waited
 }
 
@@ -279,22 +226,22 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 	f := func(v float32) float64 { return float64(v) }
 	switch op.Kind {
 	case driver.DrawSave:
-		cairoSave(cr)
+		ffi.CairoSave(cr)
 		p.stack = append(p.stack, p.st)
 	case driver.DrawRestore:
 		if n := len(p.stack); n > 0 {
 			p.st = p.stack[n-1]
 			p.stack = p.stack[:n-1]
-			cairoRestore(cr)
+			ffi.CairoRestore(cr)
 		}
 	case driver.DrawTranslate:
-		cairoTranslate(cr, f(op.X), f(op.Y))
+		ffi.CairoTranslate(cr, f(op.X), f(op.Y))
 	case driver.DrawScale:
 		if op.X != 0 && op.Y != 0 {
-			cairoScale(cr, f(op.X), f(op.Y))
+			ffi.CairoScale(cr, f(op.X), f(op.Y))
 		}
 	case driver.DrawRotate:
-		cairoRotate(cr, f(op.A))
+		ffi.CairoRotate(cr, f(op.A))
 	case driver.DrawTransform:
 		m := cairoMatrix{f(op.X1), f(op.Y1), f(op.X2), f(op.Y2), f(op.X), f(op.Y)}
 		if _, ok := m.invert(); ok {
@@ -307,18 +254,18 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 			cairoSetMatrix(cr, &m)
 		}
 	case driver.DrawBeginPath:
-		cairoNewPath(cr)
+		ffi.CairoNewPath(cr)
 	case driver.DrawMoveTo:
-		cairoMoveTo(cr, f(op.X), f(op.Y))
+		ffi.CairoMoveTo(cr, f(op.X), f(op.Y))
 	case driver.DrawLineTo:
-		cairoLineTo(cr, f(op.X), f(op.Y))
+		ffi.CairoLineTo(cr, f(op.X), f(op.Y))
 	case driver.DrawQuadTo:
 		var x0, y0 float64
-		cairoGetCurrentPoint(cr, &x0, &y0)
-		cairoCurveTo(cr, x0+2*(f(op.X1)-x0)/3, y0+2*(f(op.Y1)-y0)/3,
+		ffi.CairoGetCurrentPoint(cr, &x0, &y0)
+		ffi.CairoCurveTo(cr, x0+2*(f(op.X1)-x0)/3, y0+2*(f(op.Y1)-y0)/3,
 			f(op.X)+2*(f(op.X1)-f(op.X))/3, f(op.Y)+2*(f(op.Y1)-f(op.Y))/3, f(op.X), f(op.Y))
 	case driver.DrawCubicTo:
-		cairoCurveTo(cr, f(op.X1), f(op.Y1), f(op.X2), f(op.Y2), f(op.X), f(op.Y))
+		ffi.CairoCurveTo(cr, f(op.X1), f(op.Y1), f(op.X2), f(op.Y2), f(op.X), f(op.Y))
 	case driver.DrawArc:
 		r := max(f(op.R), 0)
 		a0, a1 := f(op.A0), f(op.A1)
@@ -330,47 +277,47 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 			a1 = a0 - 2*math.Pi
 		}
 		if op.CCW {
-			cairoArcNegative(cr, f(op.X), f(op.Y), r, a0, a1)
+			ffi.CairoArcNegative(cr, f(op.X), f(op.Y), r, a0, a1)
 		} else {
-			cairoArc(cr, f(op.X), f(op.Y), r, a0, a1)
+			ffi.CairoArc(cr, f(op.X), f(op.Y), r, a0, a1)
 		}
 	case driver.DrawRect:
-		cairoRectangle(cr, f(op.X), f(op.Y), f(op.W), f(op.H))
-		cairoMoveTo(cr, f(op.X), f(op.Y))
+		ffi.CairoRectangle(cr, f(op.X), f(op.Y), f(op.W), f(op.H))
+		ffi.CairoMoveTo(cr, f(op.X), f(op.Y))
 	case driver.DrawRoundRect:
 		roundRect(cr, rect{x: f(op.X), y: f(op.Y), w: f(op.W), h: f(op.H), r: f(op.R)})
 	case driver.DrawEllipse:
 		if op.R > 0 && op.RY > 0 {
-			cairoNewSubPath(cr)
-			cairoSave(cr)
-			cairoTranslate(cr, f(op.X), f(op.Y))
-			cairoScale(cr, f(op.R), f(op.RY))
-			cairoArc(cr, 0, 0, 1, 0, 2*math.Pi)
-			cairoRestore(cr)
-			cairoClosePath(cr)
+			ffi.CairoNewSubPath(cr)
+			ffi.CairoSave(cr)
+			ffi.CairoTranslate(cr, f(op.X), f(op.Y))
+			ffi.CairoScale(cr, f(op.R), f(op.RY))
+			ffi.CairoArc(cr, 0, 0, 1, 0, 2*math.Pi)
+			ffi.CairoRestore(cr)
+			ffi.CairoClosePath(cr)
 		}
 	case driver.DrawClosePath:
-		cairoClosePath(cr)
+		ffi.CairoClosePath(cr)
 	case driver.DrawFill:
 		p.shadowed(func(cr uintptr) {
-			cairoSetFillRule(cr, fillRule(op.EvenOdd))
+			ffi.CairoSetFillRule(cr, fillRule(op.EvenOdd))
 			p.source(cr, p.st.fill, p.st.fillGrad)
-			cairoFillPreserve(cr)
-			cairoSetFillRule(cr, 0)
+			ffi.CairoFillPreserve(cr)
+			ffi.CairoSetFillRule(cr, 0)
 		})
 	case driver.DrawStroke:
 		p.shadowed(func(cr uintptr) {
 			p.lineStyle(cr)
 			p.source(cr, p.st.stroke, p.st.strokeGrad)
-			cairoStrokePreserve(cr)
+			ffi.CairoStrokePreserve(cr)
 		})
 	case driver.DrawClip:
-		path := cairoCopyPath(cr)
-		cairoSetFillRule(cr, fillRule(op.EvenOdd))
-		cairoClip(cr)
-		cairoSetFillRule(cr, 0)
-		cairoAppendPath(cr, path)
-		cairoPathDestroy(path)
+		path := ffi.CairoCopyPath(cr)
+		ffi.CairoSetFillRule(cr, fillRule(op.EvenOdd))
+		ffi.CairoClip(cr)
+		ffi.CairoSetFillRule(cr, 0)
+		ffi.CairoAppendPath(cr, path)
+		ffi.CairoPathDestroy(path)
 	case driver.DrawFillColor:
 		p.st.fill, p.st.fillGrad = op.Color, nil
 	case driver.DrawStrokeColor:
@@ -404,7 +351,7 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 		p.st.alpha = min(max(f(op.A), 0), 1)
 	case driver.DrawComposite:
 		if int(op.Composite) < len(cairoOperators) {
-			cairoSetOperator(cr, cairoOperators[op.Composite])
+			ffi.CairoSetOperator(cr, cairoOperators[op.Composite])
 		}
 	case driver.DrawShadow:
 		p.st.shadow = *op
@@ -431,15 +378,15 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 	case driver.DrawShader:
 		p.shaded(op)
 	case driver.DrawClear:
-		path := cairoCopyPath(cr)
-		cairoSave(cr)
-		cairoSetOperator(cr, operatorClear)
-		cairoNewPath(cr)
-		cairoRectangle(cr, f(op.X), f(op.Y), f(op.W), f(op.H))
-		cairoFill(cr)
-		cairoRestore(cr)
-		cairoAppendPath(cr, path)
-		cairoPathDestroy(path)
+		path := ffi.CairoCopyPath(cr)
+		ffi.CairoSave(cr)
+		ffi.CairoSetOperator(cr, operatorClear)
+		ffi.CairoNewPath(cr)
+		ffi.CairoRectangle(cr, f(op.X), f(op.Y), f(op.W), f(op.H))
+		ffi.CairoFill(cr)
+		ffi.CairoRestore(cr)
+		ffi.CairoAppendPath(cr, path)
+		ffi.CairoPathDestroy(path)
 	}
 }
 
@@ -452,14 +399,14 @@ func fillRule(evenOdd bool) int32 {
 
 // lineStyle gives cr the stroke settings.
 func (p *canvasPlayer) lineStyle(cr uintptr) {
-	cairoSetLineWidth(cr, p.st.width)
-	cairoSetLineCap(cr, p.st.cap)
-	cairoSetLineJoin(cr, p.st.join)
-	cairoSetMiterLimit(cr, p.st.miter)
+	ffi.CairoSetLineWidth(cr, p.st.width)
+	ffi.CairoSetLineCap(cr, p.st.cap)
+	ffi.CairoSetLineJoin(cr, p.st.join)
+	ffi.CairoSetMiterLimit(cr, p.st.miter)
 	if len(p.st.dash) == 0 {
-		cairoSetDash(cr, nil, 0, 0)
+		ffi.CairoSetDash(cr, nil, 0, 0)
 	} else {
-		cairoSetDash(cr, &p.st.dash[0], int32(len(p.st.dash)), p.st.dashOffset)
+		ffi.CairoSetDash(cr, &p.st.dash[0], int32(len(p.st.dash)), p.st.dashOffset)
 	}
 }
 
@@ -476,8 +423,8 @@ func (p *canvasPlayer) sourceWithAlpha(cr uintptr, c driver.Color, g *driver.Can
 		return
 	}
 	pat := gradientPattern(g, alpha, math.Hypot(p.size.w, p.size.h))
-	cairoSetSource(cr, pat)
-	cairoPatternDestroy(pat)
+	ffi.CairoSetSource(cr, pat)
+	ffi.CairoPatternDestroy(pat)
 }
 
 // gradientPattern returns a Cairo pattern of g with alpha multiplied in,
@@ -489,14 +436,14 @@ func gradientPattern(g *driver.CanvasGradient, alpha, cover float64) uintptr {
 	case g.Conic:
 		pat = conicPattern(g, alpha, cover+math.Hypot(f(g.X1), f(g.Y1)))
 	case g.Radial:
-		pat = cairoPatternCreateRadial(f(g.X1), f(g.Y1), max(f(g.R1), 0), f(g.X2), f(g.Y2), max(f(g.R2), 0))
+		pat = ffi.CairoPatternCreateRadial(f(g.X1), f(g.Y1), max(f(g.R1), 0), f(g.X2), f(g.Y2), max(f(g.R2), 0))
 	default:
-		pat = cairoPatternCreateLinear(f(g.X1), f(g.Y1), f(g.X2), f(g.Y2))
+		pat = ffi.CairoPatternCreateLinear(f(g.X1), f(g.Y1), f(g.X2), f(g.Y2))
 	}
 	if !g.Conic {
 		for _, s := range g.Stops {
 			r, gg, b, a := s.Color.Components()
-			cairoPatternAddStop(pat, min(max(float64(s.Offset), 0), 1), r, gg, b, a*alpha)
+			ffi.CairoPatternAddColorStopRgba(pat, min(max(float64(s.Offset), 0), 1), r, gg, b, a*alpha)
 		}
 		extend := int32(3) // pad
 		switch g.Spread {
@@ -505,7 +452,7 @@ func gradientPattern(g *driver.CanvasGradient, alpha, cover float64) uintptr {
 		case driver.SpreadReflect:
 			extend = 2
 		}
-		cairoPatternSetExtend(pat, extend)
+		ffi.CairoPatternSetExtend(pat, extend)
 	}
 	if m := g.Matrix(); m != [6]float32{1, 0, 0, 1, 0, 0} {
 		// Cairo's pattern matrix maps user space into the pattern's.
@@ -520,7 +467,7 @@ func gradientPattern(g *driver.CanvasGradient, alpha, cover float64) uintptr {
 // conicPattern draws a conic gradient as a mesh of wedges reaching r
 // from its center, split at its stops and every 1/64 of a turn.
 func conicPattern(g *driver.CanvasGradient, alpha, r float64) uintptr {
-	pat := cairoPatternCreateMesh()
+	pat := ffi.CairoPatternCreateMesh()
 	cx, cy := float64(g.X1), float64(g.Y1)
 	var cuts []float64
 	for i := range 64 {
@@ -542,16 +489,16 @@ func conicPattern(g *driver.CanvasGradient, alpha, r float64) uintptr {
 		x0, y0 := cx+r*math.Cos(a0), cy+r*math.Sin(a0)
 		x1, y1 := cx+r*math.Cos(a1), cy+r*math.Sin(a1)
 		c0, c1 := g.At(t0), g.At(t1)
-		cairoMeshBeginPatch(pat)
-		cairoMeshMoveTo(pat, cx, cy)
-		cairoMeshLineTo(pat, x0, y0)
-		cairoMeshCurveTo(pat, x0-k*r*math.Sin(a0), y0+k*r*math.Cos(a0), x1+k*r*math.Sin(a1), y1-k*r*math.Cos(a1), x1, y1)
-		cairoMeshLineTo(pat, cx, cy)
+		ffi.CairoMeshPatternBeginPatch(pat)
+		ffi.CairoMeshPatternMoveTo(pat, cx, cy)
+		ffi.CairoMeshPatternLineTo(pat, x0, y0)
+		ffi.CairoMeshPatternCurveTo(pat, x0-k*r*math.Sin(a0), y0+k*r*math.Cos(a0), x1+k*r*math.Sin(a1), y1-k*r*math.Cos(a1), x1, y1)
+		ffi.CairoMeshPatternLineTo(pat, cx, cy)
 		for corner, c := range []driver.Color{c0, c0, c1, c1} {
 			r, gg, b, a := c.Components()
-			cairoMeshSetCornerColor(pat, uint32(corner), r, gg, b, a*alpha)
+			ffi.CairoMeshPatternSetCornerColorRgba(pat, uint32(corner), r, gg, b, a*alpha)
 		}
-		cairoMeshEndPatch(pat)
+		ffi.CairoMeshPatternEndPatch(pat)
 	}
 	return pat
 }
@@ -593,8 +540,8 @@ func (p *canvasPlayer) shadowed(draw func(cr uintptr)) {
 	const formatA8 = 2
 	stride := (w + 3) &^ 3
 	buf := make([]byte, stride*h)
-	surf := cairoImageSurfaceCreateFor(unsafe.Pointer(&buf[0]), formatA8, int32(w), int32(h), int32(stride))
-	mask := cairoCreate(surf)
+	surf := ffi.CairoImageSurfaceCreateForData(unsafe.Pointer(&buf[0]), formatA8, int32(w), int32(h), int32(stride))
+	mask := ffi.CairoCreate(surf)
 	// The mask's space: the canvas's points, scaled, inside the padding,
 	// then the transform the drawing has now.
 	var m cairoMatrix
@@ -603,23 +550,23 @@ func (p *canvasPlayer) shadowed(draw func(cr uintptr)) {
 		m = cairoMatrix{xx: scale, yy: scale, x0: pad, y0: pad}.then(inv.then(m))
 	}
 	cairoSetMatrix(mask, &m)
-	path := cairoCopyPath(p.cr)
-	cairoAppendPath(mask, path)
-	cairoPathDestroy(path)
+	path := ffi.CairoCopyPath(p.cr)
+	ffi.CairoAppendPath(mask, path)
+	ffi.CairoPathDestroy(path)
 	draw(mask)
-	cairoDestroy(mask)
-	cairoSurfaceFlush(surf)
+	ffi.CairoDestroy(mask)
+	ffi.CairoSurfaceFlush(surf)
 	boxBlur(buf, w, h, stride, blur)
-	cairoSurfaceMarkDirty(surf)
-	cairoSave(p.cr)
+	ffi.CairoSurfaceMarkDirty(surf)
+	ffi.CairoSave(p.cr)
 	inv := cairoMatrix{xx: 1 / scale, yy: 1 / scale, x0: (float64(sh.X)*scale - pad) / scale,
 		y0: (float64(sh.Y)*scale - pad) / scale}
 	full := p.base.then(inv)
 	cairoSetMatrix(p.cr, &full)
 	setColorAlpha(p.cr, sh.Color, 1)
-	cairoMaskSurface(p.cr, surf, 0, 0)
-	cairoRestore(p.cr)
-	cairoSurfaceDestroy(surf)
+	ffi.CairoMaskSurface(p.cr, surf, 0, 0)
+	ffi.CairoRestore(p.cr)
+	ffi.CairoSurfaceDestroy(surf)
 	runtime.KeepAlive(buf)
 	draw(p.cr)
 }
@@ -667,22 +614,22 @@ func (p *canvasPlayer) text(op *driver.DrawOp) {
 	precise := op.TextRendering == driver.TextRenderingGeometricPrecision
 	l := p.textLayout(op.Text, op.Font, precise)
 	defer gObjectUnref(l)
-	baseline := float64(pangoLayoutGetBaseline(l)) / pangoScale
+	baseline := float64(ffi.PangoLayoutGetBaseline(l)) / pangoScale
 	x, y := float64(op.X+op.X1), float64(op.Y+op.Y1)-baseline
-	saved := cairoCopyPath(cr)
+	saved := ffi.CairoCopyPath(cr)
 	defer func() {
-		cairoNewPath(cr)
-		cairoAppendPath(cr, saved)
-		cairoPathDestroy(saved)
+		ffi.CairoNewPath(cr)
+		ffi.CairoAppendPath(cr, saved)
+		ffi.CairoPathDestroy(saved)
 	}()
-	cairoNewPath(cr)
+	ffi.CairoNewPath(cr)
 	stroke := op.Kind == driver.DrawStrokeText
 	// Cairo shows glyphs at whole pixels down, where their outlines
 	// fill exactly.
 	if !stroke && !precise && p.st.fillGrad == nil && p.st.shadow.Color&0xff == 0 {
-		cairoMoveTo(cr, x, y)
+		ffi.CairoMoveTo(cr, x, y)
 		setColorAlpha(cr, p.st.fill, p.st.alpha)
-		pangoCairoShowLayout(cr, l)
+		ffi.PangoCairoShowLayout(cr, l)
 		return
 	}
 	if !stroke {
@@ -692,17 +639,17 @@ func (p *canvasPlayer) text(op *driver.DrawOp) {
 			return
 		}
 	}
-	cairoMoveTo(cr, x, y)
-	pangoCairoLayoutPath(cr, l)
+	ffi.CairoMoveTo(cr, x, y)
+	ffi.PangoCairoLayoutPath(cr, l)
 	p.shadowed(func(cr uintptr) {
 		if stroke {
 			p.lineStyle(cr)
 			p.source(cr, p.st.stroke, p.st.strokeGrad)
-			cairoStrokePreserve(cr)
+			ffi.CairoStrokePreserve(cr)
 			return
 		}
 		p.source(cr, p.st.fill, p.st.fillGrad)
-		cairoFillPreserve(cr)
+		ffi.CairoFillPreserve(cr)
 	})
 }
 
@@ -719,16 +666,16 @@ type textRun struct {
 // layoutTextRuns walks l's runs, computing each run's baseline origin from the
 // layout's top-left (x, y) and whether the run carries OpenType color glyphs.
 func layoutTextRuns(l uintptr, x, y float64, out []textRun) ([]textRun, bool) {
-	iter := pangoLayoutGetIter(l)
-	defer pangoLayoutIterFree(iter)
+	iter := ffi.PangoLayoutGetIter(l)
+	defer ffi.PangoLayoutIterFree(iter)
 	hasColor := false
 	for {
-		if run := pangoLayoutIterGetRun(iter); run != 0 {
+		if run := ffi.PangoLayoutIterGetRunReadonly(iter); run != 0 {
 			gi := (*pangoGlyphItem)(cPointer(run))
 			if gi.item != nil && gi.glyphs != nil && gi.item.analysis.font != 0 {
 				var logical pangoRectangle
 				pangoLayoutIterGetRunExtents(iter, nil, &logical)
-				rb := pangoLayoutIterGetRunBaseline(iter)
+				rb := ffi.PangoLayoutIterGetRunBaseline(iter)
 				c := runHasColorGlyphs(gi)
 				hasColor = hasColor || c
 				out = append(out, textRun{
@@ -741,7 +688,7 @@ func layoutTextRuns(l uintptr, x, y float64, out []textRun) ([]textRun, bool) {
 				})
 			}
 		}
-		if pangoLayoutIterNextRun(iter) == 0 {
+		if ffi.PangoLayoutIterNextRun(iter) == 0 {
 			break
 		}
 	}
@@ -756,29 +703,29 @@ func runHasColorGlyphs(gi *pangoGlyphItem) bool {
 		return false
 	}
 	font := gi.item.analysis.font
-	if font == 0 || pangoFontGetHBFont == nil {
+	if font == 0 || ffi.Sym.PangoFontGetHbFont == 0 {
 		return false
 	}
-	hbFont := pangoFontGetHBFont(font)
+	hbFont := ffi.PangoFontGetHbFont(font)
 	if hbFont == 0 {
 		return false
 	}
 	bindHarfBuzzColor()
-	if hbColor.fontGetFace == nil {
+	if ffi.Sym.HbFontGetFace == 0 {
 		return false
 	}
-	face := hbColor.fontGetFace(hbFont)
+	face := ffi.HbFontGetFace(hbFont)
 	if face == 0 {
 		return false
 	}
-	if hbColor.hasPNG != nil && hbColor.hasPNG(face) != 0 {
+	if ffi.Sym.HbOtColorHasPng != 0 && ffi.HbOtColorHasPng(face) != 0 {
 		// CBDT/CBLC and sbix bitmap color fonts have no vector outlines for
 		// pango_cairo_glyph_string_path, so always render their runs as glyphs.
 		return true
 	}
-	hasLayers := hbColor.hasLayers != nil && hbColor.hasLayers(face) != 0
-	hasPaint := hbColor.hasPaint != nil && hbColor.hasPaint(face) != 0
-	hasSVG := hbColor.hasSVG != nil && hbColor.hasSVG(face) != 0
+	hasLayers := ffi.Sym.HbOtColorHasLayers != 0 && ffi.HbOtColorHasLayers(face) != 0
+	hasPaint := ffi.Sym.HbOtColorHasPaint != 0 && ffi.HbOtColorHasPaint(face) != 0
+	hasSVG := ffi.Sym.HbOtColorHasSvg != 0 && ffi.HbOtColorHasSvg(face) != 0
 	if !hasLayers && !hasPaint && !hasSVG {
 		return false
 	}
@@ -789,16 +736,16 @@ func runHasColorGlyphs(gi *pangoGlyphItem) bool {
 		if gid >= 0x0fffffff {
 			continue
 		}
-		if hasLayers && hbColor.glyphGetLayers != nil && hbColor.glyphGetLayers(face, gid, 0, nil, 0) > 0 {
+		if hasLayers && ffi.Sym.HbOtColorGlyphGetLayers != 0 && ffi.HbOtColorGlyphGetLayers(face, gid, 0, nil, 0) > 0 {
 			return true
 		}
-		if hasPaint && hbColor.glyphHasPaint != nil && hbColor.glyphHasPaint(face, gid) != 0 {
+		if hasPaint && ffi.Sym.HbOtColorGlyphHasPaint != 0 && ffi.HbOtColorGlyphHasPaint(face, gid) != 0 {
 			return true
 		}
-		if hasSVG && hbColor.glyphRefSVG != nil && hbColor.blobGetLength != nil && hbColor.blobDestroy != nil {
-			if blob := hbColor.glyphRefSVG(face, gid); blob != 0 {
-				n := hbColor.blobGetLength(blob)
-				hbColor.blobDestroy(blob)
+		if hasSVG && ffi.Sym.HbOtColorGlyphReferenceSvg != 0 && ffi.Sym.HbBlobGetLength != 0 && ffi.Sym.HbBlobDestroy != 0 {
+			if blob := ffi.HbOtColorGlyphReferenceSvg(face, gid); blob != 0 {
+				n := ffi.HbBlobGetLength(blob)
+				ffi.HbBlobDestroy(blob)
 				if n > 0 {
 					return true
 				}
@@ -817,34 +764,34 @@ func (p *canvasPlayer) fillMixedTextRuns(l uintptr, runs []textRun) {
 	hasPath := false
 	for _, r := range runs {
 		if !r.color {
-			cairoMoveTo(cr, r.x, r.y)
-			pangoCairoGlyphStringPath(cr, r.font, r.glyphs)
+			ffi.CairoMoveTo(cr, r.x, r.y)
+			ffi.PangoCairoGlyphStringPath(cr, r.font, r.glyphs)
 			hasPath = true
 		}
 	}
-	cText := pangoLayoutGetText(l)
+	cText := ffi.PangoLayoutGetText(l)
 	p.shadowed(func(cr uintptr) {
 		if hasPath {
 			p.source(cr, p.st.fill, p.st.fillGrad)
-			cairoFill(cr)
+			ffi.CairoFill(cr)
 		}
 		for _, r := range runs {
 			if !r.color {
 				continue
 			}
 			if p.st.alpha < 1 {
-				cairoPushGroup(cr)
-				cairoMoveTo(cr, r.x, r.y)
+				ffi.CairoPushGroup(cr)
+				ffi.CairoMoveTo(cr, r.x, r.y)
 				p.sourceWithAlpha(cr, p.st.fill, p.st.fillGrad, 1)
-				pangoCairoShowGlyphItem(cr, cText, r.run)
-				pat := cairoPopGroup(cr)
-				cairoSetSource(cr, pat)
-				cairoPaintWithAlpha(cr, p.st.alpha)
-				cairoPatternDestroy(pat)
+				ffi.PangoCairoShowGlyphItem(cr, cText, r.run)
+				pat := ffi.CairoPopGroup(cr)
+				ffi.CairoSetSource(cr, pat)
+				ffi.CairoPaintWithAlpha(cr, p.st.alpha)
+				ffi.CairoPatternDestroy(pat)
 			} else {
-				cairoMoveTo(cr, r.x, r.y)
+				ffi.CairoMoveTo(cr, r.x, r.y)
 				p.source(cr, p.st.fill, p.st.fillGrad)
-				pangoCairoShowGlyphItem(cr, cText, r.run)
+				ffi.PangoCairoShowGlyphItem(cr, cText, r.run)
 			}
 		}
 	})
@@ -861,57 +808,57 @@ func (p *canvasPlayer) textLayout(text string, font driver.Font, precise bool) u
 	var l uintptr
 	switch {
 	case p.textContext != 0 && precise:
-		ctx := pangoFontMapCreateContext(pangoContextGetFontMap(p.textContext))
-		pangoContextSetBaseDir(ctx, pangoContextGetBaseDir(p.textContext))
+		ctx := ffi.PangoFontMapCreateContext(ffi.PangoContextGetFontMap(p.textContext))
+		ffi.PangoContextSetBaseDir(ctx, ffi.PangoContextGetBaseDir(p.textContext))
 		geometricContext(ctx)
-		pangoCairoUpdateContext(p.cr, ctx)
-		l = pangoLayoutNew(ctx)
+		ffi.PangoCairoUpdateContext(p.cr, ctx)
+		l = ffi.PangoLayoutNew(ctx)
 		gObjectUnref(ctx) // the layout keeps it
 	case p.textContext != 0:
-		pangoCairoUpdateContext(p.cr, p.textContext)
-		l = pangoLayoutNew(p.textContext)
+		ffi.PangoCairoUpdateContext(p.cr, p.textContext)
+		l = ffi.PangoLayoutNew(p.textContext)
 	default:
-		l = pangoCairoCreateLayout(p.cr) // in a context of its own
+		l = ffi.PangoCairoCreateLayout(p.cr) // in a context of its own
 		if precise {
-			geometricContext(pangoLayoutGetContext(l))
+			geometricContext(ffi.PangoLayoutGetContext(l))
 		} else {
-			pangoContextSetRoundGlyphPositions(pangoLayoutGetContext(l), false)
+			pangoContextSetRoundGlyphPositions(ffi.PangoLayoutGetContext(l), false)
 		}
-		pangoLayoutContextChanged(l)
+		ffi.PangoLayoutContextChanged(l)
 	}
 	desc := fontDescription(font, uiFontFamily())
-	defer pangoFontDescriptionFree(desc)
-	pangoLayoutSetFontDescription(l, desc)
+	defer ffi.PangoFontDescriptionFree(desc)
+	ffi.PangoLayoutSetFontDescription(l, desc)
 	// A description has no OpenType features; an attribute carries them.
 	if f := driver.FontPangoFeatures(font); f != "" {
-		attrs := pangoAttrListNew()
-		pangoAttrListInsert(attrs, pangoAttrFontFeaturesNew(cstr(f)))
-		pangoLayoutSetAttributes(l, attrs)
-		pangoAttrListUnref(attrs)
+		attrs := ffi.PangoAttrListNew()
+		ffi.PangoAttrListInsert(attrs, ffi.PangoAttrFontFeaturesNew(cstr(f)))
+		ffi.PangoLayoutSetAttributes(l, attrs)
+		ffi.PangoAttrListUnref(attrs)
 	}
-	pangoLayoutSetText(l, cstr(text), int32(len(text)))
+	ffi.PangoLayoutSetText(l, cstr(text), int32(len(text)))
 	return l
 }
 
 // geometricContext makes ctx place glyphs exactly.
 func geometricContext(ctx uintptr) {
-	pangoCairoContextSetFontOptions(ctx, geometricFontOptions())
+	ffi.PangoCairoContextSetFontOptions(ctx, geometricFontOptions())
 	pangoContextSetRoundGlyphPositions(ctx, false)
 }
 
 // fontDescription returns a new PangoFontDescription of font, whose size is set and whose system families are the UI font ui. The caller frees it.
 func fontDescription(font driver.Font, ui string) uintptr {
-	desc := pangoFontDescriptionNew()
-	pangoFontDescriptionSetFamily(desc, cstr(pangoFamilies(font.Family, ui)))
-	pangoFontDescriptionSetAbsoluteSize(desc, float64(font.Size*pangoScale))
+	desc := ffi.PangoFontDescriptionNew()
+	ffi.PangoFontDescriptionSetFamily(desc, cstr(pangoFamilies(font.Family, ui)))
+	ffi.PangoFontDescriptionSetAbsoluteSize(desc, float64(font.Size*pangoScale))
 	if font.Weight != 0 {
-		pangoFontDescriptionSetWeight(desc, int32(font.Weight))
+		ffi.PangoFontDescriptionSetWeight(desc, int32(font.Weight))
 	}
 	if font.Italic {
-		pangoFontDescriptionSetStyle(desc, pangoStyleItalic)
+		ffi.PangoFontDescriptionSetStyle(desc, pangoStyleItalic)
 	}
 	if vars := driver.FontPangoVariations(font); vars != "" {
-		pangoFontDescriptionSetVariations(desc, cstr(vars))
+		ffi.PangoFontDescriptionSetVariations(desc, cstr(vars))
 	}
 	return desc
 }
@@ -973,28 +920,28 @@ func (p *canvasPlayer) drawImage(op *driver.DrawOp, surf uintptr, picWidth int, 
 		return
 	}
 	cr := p.cr
-	saved := cairoCopyPath(cr)
-	cairoNewPath(cr)
-	cairoRectangle(cr, f(op.X), f(op.Y), w, h)
+	saved := ffi.CairoCopyPath(cr)
+	ffi.CairoNewPath(cr)
+	ffi.CairoRectangle(cr, f(op.X), f(op.Y), w, h)
 	p.shadowed(func(cr uintptr) {
-		cairoSave(cr)
-		cairoClip(cr)
-		cairoTranslate(cr, f(op.X), f(op.Y))
-		cairoScale(cr, w/sw, h/sh)
-		cairoTranslate(cr, -sx, -sy)
+		ffi.CairoSave(cr)
+		ffi.CairoClip(cr)
+		ffi.CairoTranslate(cr, f(op.X), f(op.Y))
+		ffi.CairoScale(cr, w/sw, h/sh)
+		ffi.CairoTranslate(cr, -sx, -sy)
 		// The picture's pixels in the image's points.
 		k := float64(nat.Width) / float64(picWidth)
-		cairoScale(cr, k, k)
+		ffi.CairoScale(cr, k, k)
 		setPictureSource(cr, surf, op.Sampling)
 		// Pad edge texels so bilinear scaling does not blend with transparent
 		// pixels outside the source surface; the clip above bounds the draw.
-		cairoPatternSetExtend(cairoGetSource(cr), 3) // CAIRO_EXTEND_PAD
-		cairoPaintWithAlpha(cr, p.st.alpha)
-		cairoRestore(cr)
+		ffi.CairoPatternSetExtend(ffi.CairoGetSource(cr), 3) // CAIRO_EXTEND_PAD
+		ffi.CairoPaintWithAlpha(cr, p.st.alpha)
+		ffi.CairoRestore(cr)
 	})
-	cairoNewPath(cr)
-	cairoAppendPath(cr, saved)
-	cairoPathDestroy(saved)
+	ffi.CairoNewPath(cr)
+	ffi.CairoAppendPath(cr, saved)
+	ffi.CairoPathDestroy(saved)
 }
 
 func (s *imageSlot) canvasSurface(op *driver.DrawOp) uintptr {
@@ -1005,7 +952,7 @@ func (s *imageSlot) canvasSurface(op *driver.DrawOp) uintptr {
 		return s.canvasTint
 	}
 	if s.canvasTint != 0 {
-		cairoSurfaceDestroy(s.canvasTint)
+		ffi.CairoSurfaceDestroy(s.canvasTint)
 	}
 	s.canvasTint = s.pic.makeSurface(op.Color, true)
 	s.canvasTintColor = op.Color
@@ -1104,9 +1051,9 @@ func (w *window) redrawWaiting(waiting []*view) {
 		switch {
 		case v.deleted:
 		case v.fx != nil && v.fx.gl != nil:
-			gtkGLAreaQueueRender(v.fx.gl.area)
+			ffi.GtkGlAreaQueueRender(v.fx.gl.area)
 		case v.shader != nil:
-			gtkGLAreaQueueRender(v.shader.area)
+			ffi.GtkGlAreaQueueRender(v.shader.area)
 		default:
 			v.canvas.whole = true
 			w.redrawCanvas(v)
@@ -1309,5 +1256,15 @@ func appendView(vs []*view, v *view) []*view {
 // setColorAlpha sets c as the source with alpha multiplied by k.
 func setColorAlpha(cr uintptr, c driver.Color, k float64) {
 	r, g, b, a := c.Components()
-	cairoSetSourceRGBA(cr, r, g, b, a*k)
+	ffi.CairoSetSourceRgba(cr, r, g, b, a*k)
+}
+
+func cairoTransform(cr uintptr, m *cairoMatrix) { ffi.CairoTransform(cr, unsafe.Pointer(m)) }
+
+func cairoSetMatrix(cr uintptr, m *cairoMatrix) { ffi.CairoSetMatrix(cr, unsafe.Pointer(m)) }
+
+func cairoGetMatrix(cr uintptr, m *cairoMatrix) { ffi.CairoGetMatrix(cr, unsafe.Pointer(m)) }
+
+func cairoPatternSetMatrix(p uintptr, m *cairoMatrix) {
+	ffi.CairoPatternSetMatrix(p, unsafe.Pointer(m))
 }

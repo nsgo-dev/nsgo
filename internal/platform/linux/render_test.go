@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestCanvasReplaysIntoTheSurface plays a recorded drawing into an image
@@ -18,16 +19,16 @@ func TestCanvasReplaysIntoTheSurface(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	surface := cairoImageSurfaceCreate(0, 40, 40)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	defer cairoDestroy(cr)
+	surface := ffi.CairoImageSurfaceCreate(0, 40, 40)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	defer ffi.CairoDestroy(cr)
 	d := &driver.Drawing{}
 	d.SetFillColor(driver.RGB(0x00ff00))
 	d.FillRect(10, 10, 20, 20)
 	(&window{animator: driver.NewAnimator(nil)}).playCanvas(&view{drawing: d}, cr, rect{w: 40, h: 40})
-	cairoSurfaceFlush(surface)
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	ffi.CairoSurfaceFlush(surface)
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	if got := pixelAt(data, stride, 20, 20); got[1] != 0xff || got[0] != 0 || got[2] != 0 {
 		t.Fatalf("filled pixel = %v, want green", got)
 	}
@@ -41,10 +42,10 @@ func TestImageDrawsItsPixels(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	surface := cairoImageSurfaceCreate(0, 20, 20)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	defer cairoDestroy(cr)
+	surface := ffi.CairoImageSurfaceCreate(0, 20, 20)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	defer ffi.CairoDestroy(cr)
 	pix := make([]byte, 4*4*4)
 	for i := 0; i < len(pix); i += 4 {
 		pix[i+2], pix[i+3] = 0xff, 0xff // red and opaque, in premultiplied BGRA
@@ -55,8 +56,8 @@ func TestImageDrawsItsPixels(t *testing.T) {
 	}
 	p := &painter{w: &window{}, cr: cr}
 	p.drawImage(v, 0, rect{w: 20, h: 20})
-	cairoSurfaceFlush(surface)
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	ffi.CairoSurfaceFlush(surface)
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	if got := pixelAt(data, stride, 10, 10); got[2] != 0xff || got[0] != 0 || got[1] != 0 {
 		t.Fatalf("picture pixel = %v, want red", got)
 	}
@@ -78,24 +79,24 @@ func TestPixelsDrawWithTheirAlphaAndSwapInPlace(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	surface := cairoImageSurfaceCreate(0, 40, 20)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	defer cairoDestroy(cr)
+	surface := ffi.CairoImageSurfaceCreate(0, 40, 20)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	defer ffi.CairoDestroy(cr)
 	w := &window{}
 	v := &view{}
 	draw := func() {
-		cairoSetSourceRGBA(cr, 0, 0, 1, 1)
-		cairoPaint(cr)
+		ffi.CairoSetSourceRgba(cr, 0, 0, 1, 1)
+		ffi.CairoPaint(cr)
 		(&painter{w: w, cr: cr}).drawImage(v, 0, rect{w: 40, h: 20})
-		cairoSurfaceFlush(surface)
+		ffi.CairoSurfaceFlush(surface)
 	}
 	red := halfClear(40, 20, color.RGBA{R: 0xff, A: 0xff})
 	if w.setImage(v, &driver.ImageConfig{Source: driver.ImageSource{Pixels: red, Version: 1}, ResizeMode: driver.Stretch}) {
 		t.Fatal("pixels asked for a load")
 	}
 	draw()
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	if got := pixelAt(data, stride, 5, 10); got[0] != 0xff || got[2] != 0 {
 		t.Fatalf("transparent half = %v, want the blue under it", got)
 	}
@@ -118,15 +119,15 @@ func TestCanvasDrawsPixelsAtOnce(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	surface := cairoImageSurfaceCreate(0, 40, 20)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	defer cairoDestroy(cr)
+	surface := ffi.CairoImageSurfaceCreate(0, 40, 20)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	defer ffi.CairoDestroy(cr)
 	d := &driver.Drawing{}
 	d.DrawImageIn(driver.ImageSource{Pixels: halfClear(4, 2, color.RGBA{R: 0xff, A: 0xff}), Version: 1}, 0, 0, 40, 20)
 	(&window{animator: driver.NewAnimator(nil)}).playCanvas(&view{drawing: d}, cr, rect{w: 40, h: 20})
-	cairoSurfaceFlush(surface)
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	ffi.CairoSurfaceFlush(surface)
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	if got := pixelAt(data, stride, 27, 10); got[2] != 0xff || got[3] != 0xff {
 		t.Fatalf("drawn pixel = %v, want red", got)
 	}
@@ -152,17 +153,17 @@ func layoutText(t *testing.T, w *window, text *driver.AttributedText, width driv
 // pixels and stride.
 func drawText(t *testing.T, l *textLayout, width, height int) (uintptr, int) {
 	t.Helper()
-	surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
-	cr := cairoCreate(surface)
+	surface := ffi.CairoImageSurfaceCreate(0, int32(width), int32(height))
+	cr := ffi.CairoCreate(surface)
 	l.drawBackgrounds(cr, 0, 0)
 	l.draw(cr, 0, 0)
-	cairoSurfaceFlush(surface)
+	ffi.CairoSurfaceFlush(surface)
 	t.Cleanup(func() {
 		l.Release()
-		cairoDestroy(cr)
-		cairoSurfaceDestroy(surface)
+		ffi.CairoDestroy(cr)
+		ffi.CairoSurfaceDestroy(surface)
 	})
-	return cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	return ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 }
 
 var textStyle = driver.TextStyle{Font: driver.Font{Size: 16}, Color: driver.RGB(0x000000)}
@@ -187,13 +188,13 @@ func TestFontSizesAreLogicalPixels(t *testing.T) {
 		t.Errorf("a 20-point span measured %v; want it in logical pixels", size)
 	}
 
-	surface := cairoImageSurfaceCreate(0, 1, 1)
-	cr := cairoCreate(surface)
-	defer func() { cairoDestroy(cr); cairoSurfaceDestroy(surface) }()
+	surface := ffi.CairoImageSurfaceCreate(0, 1, 1)
+	cr := ffi.CairoCreate(surface)
+	defer func() { ffi.CairoDestroy(cr); ffi.CairoSurfaceDestroy(surface) }()
 	l := (&canvasPlayer{cr: cr}).textLayout("MMMM", font, false)
 	defer gObjectUnref(l)
 	var width, height int32
-	pangoLayoutGetSize(l, &width, &height)
+	ffi.PangoLayoutGetSize(l, &width, &height)
 	if w, h := fromPango(width), fromPango(height); w <= 40 || w > 80 || h > 30 {
 		t.Errorf("a canvas's 20-point text measured %vx%v; want it in logical pixels", w, h)
 	}
@@ -205,9 +206,9 @@ func TestFractionalGlyphAdvances(t *testing.T) {
 	}
 	w := &window{}
 	defer w.releaseTextContexts()
-	surface := cairoImageSurfaceCreate(0, 1, 1)
-	cr := cairoCreate(surface)
-	defer func() { cairoDestroy(cr); cairoSurfaceDestroy(surface) }()
+	surface := ffi.CairoImageSurfaceCreate(0, 1, 1)
+	cr := ffi.CairoCreate(surface)
+	defer func() { ffi.CairoDestroy(cr); ffi.CairoSurfaceDestroy(surface) }()
 
 	// A repeated glyph accumulates the same rounding error at every position.
 	hasFractional := false
@@ -217,7 +218,7 @@ func TestFractionalGlyphAdvances(t *testing.T) {
 		l := layoutText(t, w, text, driver.Auto)
 		drawText(t, l, 256, 64)
 		var width, height int32
-		pangoLayoutGetSize(l.layout, &width, &height)
+		ffi.PangoLayoutGetSize(l.layout, &width, &height)
 		if got := fromPango(width); got != l.width {
 			t.Errorf("at size %v, drew width %v, measured %v", size, got, l.width)
 		}
@@ -225,7 +226,7 @@ func TestFractionalGlyphAdvances(t *testing.T) {
 		// Windowed canvas layouts (default branch with nil textContext) must match.
 		cl := (&canvasPlayer{cr: cr}).textLayout("MMMMMMMM", font, false)
 		var canvasW, canvasH int32
-		pangoLayoutGetSize(cl, &canvasW, &canvasH)
+		ffi.PangoLayoutGetSize(cl, &canvasW, &canvasH)
 		gObjectUnref(cl)
 		if got := fromPango(canvasW); got != l.width {
 			t.Errorf("at size %v, canvas width %v, measured %v", size, got, l.width)
@@ -245,16 +246,15 @@ func TestGeometricFontOptionsDisableHinting(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var getHintStyle, getHintMetrics func(uintptr) int32
-	bindSyscall(&getHintStyle, cairoLib, "cairo_font_options_get_hint_style")
-	bindSyscall(&getHintMetrics, cairoLib, "cairo_font_options_get_hint_metrics")
+	bindSym(&ffi.Sym.CairoFontOptionsGetHintStyle, cairoLib, "cairo_font_options_get_hint_style")
+	bindSym(&ffi.Sym.CairoFontOptionsGetHintMetrics, cairoLib, "cairo_font_options_get_hint_metrics")
 
 	opts := geometricFontOptions()
 	const cairoHintStyleNone, cairoHintMetricsOff = 1, 1
-	if got := getHintStyle(opts); got != cairoHintStyleNone {
+	if got := ffi.CairoFontOptionsGetHintStyle(opts); got != cairoHintStyleNone {
 		t.Errorf("geometricFontOptions hint style = %d, want %d (CAIRO_HINT_STYLE_NONE)", got, cairoHintStyleNone)
 	}
-	if got := getHintMetrics(opts); got != cairoHintMetricsOff {
+	if got := ffi.CairoFontOptionsGetHintMetrics(opts); got != cairoHintMetricsOff {
 		t.Errorf("geometricFontOptions hint metrics = %d, want %d (CAIRO_HINT_METRICS_OFF)", got, cairoHintMetricsOff)
 	}
 }
@@ -275,7 +275,7 @@ func TestMeasuredSizesKeepTheirFractions(t *testing.T) {
 		p := w.Prepare(&driver.AttributedText{Text: text, Style: plain}).(*preparedText)
 		natural := p.Measure(driver.Auto)
 		var pw, ph int32
-		pangoLayoutGetSize(p.layout, &pw, &ph)
+		ffi.PangoLayoutGetSize(p.layout, &pw, &ph)
 		want := driver.Size{Width: fromPango(pw), Height: fromPango(ph)}
 		if natural != want {
 			t.Errorf("%q: Measure(Auto) = %v, want Pango size %v (%dx%d units)", text, natural, want, pw, ph)
@@ -774,7 +774,7 @@ func TestTextInkDrawsPastItsBox(t *testing.T) {
 	w := &window{}
 	render := func(v *view, width, height int, originX, originY float64) (uintptr, int) {
 		t.Helper()
-		snap := gtkSnapshotNew()
+		snap := ffi.GtkSnapshotNew()
 		s := w.styleOf(v)
 		sh := newShape(s, float32(v.frame.Size.Width), float32(v.frame.Size.Height))
 		if s.Clip {
@@ -782,23 +782,23 @@ func TestTextInkDrawsPastItsBox(t *testing.T) {
 		}
 		w.snapshotContent(v, s, snap)
 		if s.Clip {
-			gtkSnapshotPop(snap)
+			ffi.GtkSnapshotPop(snap)
 		}
-		node := gtkSnapshotFreeToNode(snap)
+		node := ffi.GtkSnapshotFreeToNode(snap)
 		if node == 0 {
 			t.Fatal("snapshot produced no render node")
 		}
-		surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
-		cr := cairoCreate(surface)
-		cairoTranslate(cr, originX, originY)
-		gskRenderNodeDraw(node, cr)
-		cairoSurfaceFlush(surface)
+		surface := ffi.CairoImageSurfaceCreate(0, int32(width), int32(height))
+		cr := ffi.CairoCreate(surface)
+		ffi.CairoTranslate(cr, originX, originY)
+		ffi.GskRenderNodeDraw(node, cr)
+		ffi.CairoSurfaceFlush(surface)
 		t.Cleanup(func() {
 			gskRenderNodeUnref(node)
-			cairoDestroy(cr)
-			cairoSurfaceDestroy(surface)
+			ffi.CairoDestroy(cr)
+			ffi.CairoSurfaceDestroy(surface)
 		})
-		return cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+		return ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	}
 	hasPixel := func(data uintptr, stride, x0, y0, x1, y1 int, match func(b, g, r, a byte) bool) bool {
 		for y := y0; y < y1; y++ {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // A window the app opens reports, once it shows on X11, the XID of its X window, which the X server places on its screen, and reports it to the engine; the app's hidden primary reports none (#2827).
@@ -38,7 +39,7 @@ func TestNativeWindowHandleOnX11(t *testing.T) {
 				}
 				return w == nil
 			})
-			mapped = w != nil && w.win != 0 && gtkWidgetGetMapped(w.win) != 0
+			mapped = w != nil && w.win != 0 && ffi.GtkWidgetGetMapped(w.win) != 0
 		})
 		return mapped
 	})
@@ -69,7 +70,7 @@ func TestNativeWindowHandleOnX11(t *testing.T) {
 		}
 		var x, y int32
 		var child uintptr
-		if xTranslateCoordinates()(display, xid, x11LevelRoot(display), 0, 0, &x, &y, &child) == 0 {
+		if xTranslateCoordinates()(display, xid, ffi.XDefaultRootWindow(display), 0, 0, &x, &y, &child) == 0 {
 			t.Errorf("the X server does not place XID %#x on the root window's screen", xid)
 		}
 	})
@@ -88,8 +89,8 @@ func TestPortalParentOnWayland(t *testing.T) {
 	defer host.onLoop(t, host.close)
 	var onWayland bool
 	host.onLoop(t, func() {
-		display := gdkDisplayGetDefault()
-		onWayland = display != 0 && bindWaylandExport() && gTypeIsA(display, wlClient.getDisplayType()) != 0
+		display := ffi.GdkDisplayGetDefault()
+		onWayland = display != 0 && bindWaylandExport() && ffi.GTypeCheckInstanceIsA(display, ffi.GdkWaylandDisplayGetType()) != 0
 	})
 	if !onWayland {
 		t.Skip("a Wayland portal parent needs a Wayland display")
@@ -105,7 +106,7 @@ func TestPortalParentOnWayland(t *testing.T) {
 				}
 				return w == nil
 			})
-			mapped = w != nil && w.win != 0 && gtkWidgetGetMapped(w.win) != 0
+			mapped = w != nil && w.win != 0 && ffi.GtkWidgetGetMapped(w.win) != 0
 		})
 		return mapped
 	})
@@ -128,7 +129,7 @@ func TestPortalParentOnWayland(t *testing.T) {
 		if got := w.environment().NativeWindow; got != (driver.NativeHandle{}) {
 			t.Errorf("Wayland window reports NativeWindow %+v, want none", got)
 		}
-		gtkWidgetSetVisible(w.win, 0)
+		ffi.GtkWidgetSetVisible(w.win, 0)
 	})
 	waitPanel(t, "hiding the window to clear PortalParent", func() bool {
 		var cleared bool
@@ -136,8 +137,8 @@ func TestPortalParentOnWayland(t *testing.T) {
 		return cleared
 	})
 	host.onLoop(t, func() {
-		gtkWidgetSetVisible(w.win, 1)
-		gtkWindowPresent(w.win)
+		ffi.GtkWidgetSetVisible(w.win, 1)
+		ffi.GtkWindowPresent(w.win)
 	})
 	var second string
 	waitPanel(t, "re-showing the window to export a fresh handle", func() bool {

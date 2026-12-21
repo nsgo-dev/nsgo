@@ -18,17 +18,14 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
-
-var gVariantGetBoolean func(v uintptr) int32
 
 func init() {
 	if openLibs() == nil {
-		purego.RegisterLibFunc(&gVariantGetBoolean, glibLib, "g_variant_get_boolean")
+		bindSym(&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean")
 	}
 }
 
@@ -205,7 +202,7 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 	}
 	trayBind()
 	bus := sessionBus()
-	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 	get := func(name, path, iface, property string) uintptr {
 		t.Helper()
 		start := time.Now()
@@ -216,17 +213,17 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 		if reply == 0 {
 			return 0
 		}
-		defer gVariantUnref(reply)
-		child := gVariantGetChildValue(reply, 0)
-		defer gVariantUnref(child)
-		return gVariantGetVariant(child)
+		defer ffi.GVariantUnref(reply)
+		child := ffi.GVariantGetChildValue(reply, 0)
+		defer ffi.GVariantUnref(child)
+		return ffi.GVariantGetVariant(child)
 	}
 	stringOf := func(v uintptr) string {
 		defer gVariantUnrefNonZero(v)
 		if v == 0 {
 			return "<none>"
 		}
-		return goString(gVariantGetString(v, 0))
+		return goString(ffi.GVariantGetString(v, 0))
 	}
 	if got := stringOf(get(names[0], trayItemPath, trayItemInterface, "IconName")); got != "" {
 		t.Errorf("the first tray's IconName %q beside its pixmap", got)
@@ -234,15 +231,15 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 	if got := stringOf(get(names[1], trayItemPath, trayItemInterface, "IconName")); got != "dev.nsgo.traytest" {
 		t.Errorf("the second tray's IconName %q", got)
 	}
-	if pixmap := get(names[0], trayItemPath, trayItemInterface, "IconPixmap"); pixmap == 0 || gVariantNChildren(pixmap) != 1 {
+	if pixmap := get(names[0], trayItemPath, trayItemInterface, "IconPixmap"); pixmap == 0 || ffi.GVariantNChildren(pixmap) != 1 {
 		t.Errorf("IconPixmap %v", pixmap)
 	} else {
-		item := gVariantGetChildValue(pixmap, 0)
+		item := ffi.GVariantGetChildValue(pixmap, 0)
 		if w, h := variantInt32(item, 0), variantInt32(item, 1); w != 64 || h != 32 {
 			t.Errorf("pixmap %dx%d", w, h)
 		}
-		gVariantUnref(item)
-		gVariantUnref(pixmap)
+		ffi.GVariantUnref(item)
+		ffi.GVariantUnref(pixmap)
 	}
 	tooltip := get(names[1], trayItemPath, trayItemInterface, "ToolTip")
 	if got := variantString(tooltip, 2); got != "second" {
@@ -251,7 +248,7 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 	gVariantUnrefNonZero(tooltip)
 	// A property the interface lacks fails at once instead of going unanswered.
 	if v := get(names[0], trayItemPath, trayItemInterface, "AttentionIconName"); v != 0 {
-		gVariantUnref(v)
+		ffi.GVariantUnref(v)
 		t.Error("an undeclared property had a value")
 	}
 
@@ -263,13 +260,13 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 		}
 		return reply
 	}
-	reply := call("AboutToShow", gVariantNewInt32(0))
-	if child := gVariantGetChildValue(reply, 0); gVariantGetBoolean(child) == 0 {
+	reply := call("AboutToShow", ffi.GVariantNewInt32(0))
+	if child := ffi.GVariantGetChildValue(reply, 0); ffi.GVariantGetBoolean(child) == 0 {
 		t.Error("AboutToShow asked for no update")
 	} else {
-		gVariantUnref(child)
+		ffi.GVariantUnref(child)
 	}
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	type node struct {
 		id       int32
 		props    map[string]string
@@ -278,37 +275,37 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 	var read func(v uintptr) node
 	read = func(v uintptr) node {
 		n := node{id: variantInt32(v, 0), props: map[string]string{}}
-		props := gVariantGetChildValue(v, 1)
-		for i := range gVariantNChildren(props) {
-			entry := gVariantGetChildValue(props, i)
-			value := gVariantGetChildValue(entry, 1)
-			inner := gVariantGetVariant(value)
-			if goString(gVariantGetTypeString(inner)) == "s" {
-				n.props[variantString(entry, 0)] = goString(gVariantGetString(inner, 0))
+		props := ffi.GVariantGetChildValue(v, 1)
+		for i := range ffi.GVariantNChildren(props) {
+			entry := ffi.GVariantGetChildValue(props, i)
+			value := ffi.GVariantGetChildValue(entry, 1)
+			inner := ffi.GVariantGetVariant(value)
+			if goString(ffi.GVariantGetTypeString(inner)) == "s" {
+				n.props[variantString(entry, 0)] = goString(ffi.GVariantGetString(inner, 0))
 			} else {
-				n.props[variantString(entry, 0)] = goString(gVariantGetTypeString(inner))
+				n.props[variantString(entry, 0)] = goString(ffi.GVariantGetTypeString(inner))
 			}
-			gVariantUnref(inner)
-			gVariantUnref(value)
-			gVariantUnref(entry)
+			ffi.GVariantUnref(inner)
+			ffi.GVariantUnref(value)
+			ffi.GVariantUnref(entry)
 		}
-		gVariantUnref(props)
-		children := gVariantGetChildValue(v, 2)
-		for i := range gVariantNChildren(children) {
-			boxed := gVariantGetChildValue(children, i)
-			child := gVariantGetVariant(boxed)
+		ffi.GVariantUnref(props)
+		children := ffi.GVariantGetChildValue(v, 2)
+		for i := range ffi.GVariantNChildren(children) {
+			boxed := ffi.GVariantGetChildValue(children, i)
+			child := ffi.GVariantGetVariant(boxed)
 			n.children = append(n.children, read(child))
-			gVariantUnref(child)
-			gVariantUnref(boxed)
+			ffi.GVariantUnref(child)
+			ffi.GVariantUnref(boxed)
 		}
-		gVariantUnref(children)
+		ffi.GVariantUnref(children)
 		return n
 	}
 	layout := func(parent, depth int32) node {
-		reply := call("GetLayout", gVariantNewInt32(parent), gVariantNewInt32(depth), menuArray("s", nil))
-		defer gVariantUnref(reply)
-		v := gVariantGetChildValue(reply, 1)
-		defer gVariantUnref(v)
+		reply := call("GetLayout", ffi.GVariantNewInt32(parent), ffi.GVariantNewInt32(depth), menuArray("s", nil))
+		defer ffi.GVariantUnref(reply)
+		v := ffi.GVariantGetChildValue(reply, 1)
+		defer ffi.GVariantUnref(v)
 		return read(v)
 	}
 	root := layout(0, -1)
@@ -339,15 +336,15 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 	if shallow := layout(0, 1); len(shallow.children) != 5 || len(shallow.children[2].children) != 0 {
 		t.Errorf("a depth of 1 gave %+v", shallow)
 	}
-	gVariantUnref(call("Event", gVariantNewInt32(sub.children[0].id), str("clicked"), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)))
+	ffi.GVariantUnref(call("Event", ffi.GVariantNewInt32(sub.children[0].id), str("clicked"), ffi.GVariantNewVariant(ffi.GVariantNewInt32(0)), ffi.GVariantNewUint32(0)))
 	for deadline := time.Now().Add(5 * time.Second); inner.Load() == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the submenu's item was not chosen")
 		}
 	}
-	gVariantUnref(call("AboutToShow", gVariantNewInt32(0)))
+	ffi.GVariantUnref(call("AboutToShow", ffi.GVariantNewInt32(0)))
 	root = layout(0, -1)
-	gVariantUnref(call("Event", gVariantNewInt32(root.children[4].id), str("clicked"), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)))
+	ffi.GVariantUnref(call("Event", ffi.GVariantNewInt32(root.children[4].id), str("clicked"), ffi.GVariantNewVariant(ffi.GVariantNewInt32(0)), ffi.GVariantNewUint32(0)))
 	w.engine.Sync()
 	if quits.Load() != 1 {
 		t.Fatalf("the tray Quit ran %d quit handlers", quits.Load())
@@ -409,30 +406,30 @@ func TestTrayDrawsItsView(t *testing.T) {
 	trayBind()
 	bindSecrets()
 	bus := sessionBus()
-	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 	get := func(property string) uintptr {
 		t.Helper()
 		reply := dbusCall(bus, name, trayItemPath, "org.freedesktop.DBus.Properties", "Get", str(trayItemInterface), str(property))
 		if reply == 0 {
 			t.Fatalf("Get %s failed", property)
 		}
-		defer gVariantUnref(reply)
-		child := gVariantGetChildValue(reply, 0)
-		defer gVariantUnref(child)
-		return gVariantGetVariant(child)
+		defer ffi.GVariantUnref(reply)
+		child := ffi.GVariantGetChildValue(reply, 0)
+		defer ffi.GVariantUnref(child)
+		return ffi.GVariantGetVariant(child)
 	}
 	// centers reads the middle pixel of every pixmap, as ARGB.
 	centers := func() [][4]byte {
 		t.Helper()
 		pixmaps := get("IconPixmap")
-		defer gVariantUnref(pixmaps)
+		defer ffi.GVariantUnref(pixmaps)
 		var out [][4]byte
-		for i := range gVariantNChildren(pixmaps) {
-			item := gVariantGetChildValue(pixmaps, i)
+		for i := range ffi.GVariantNChildren(pixmaps) {
+			item := ffi.GVariantGetChildValue(pixmaps, i)
 			pw, ph := int(variantInt32(item, 0)), int(variantInt32(item, 1))
-			data := gVariantGetChildValue(item, 2)
+			data := ffi.GVariantGetChildValue(item, 2)
 			var n uintptr
-			p := gVariantGetFixedArray(data, &n, 1)
+			p := ffi.GVariantGetFixedArray(data, &n, 1)
 			if pw <= 0 || ph <= 0 || int(n) != pw*ph*4 || p == 0 {
 				t.Fatalf("pixmap %d is %dx%d with %d bytes", i, pw, ph, n)
 			}
@@ -442,16 +439,16 @@ func TestTrayDrawsItsView(t *testing.T) {
 			}
 			at := (ph/2*pw + pw/2) * 4
 			out = append(out, [4]byte(pix[at:at+4]))
-			gVariantUnref(data)
-			gVariantUnref(item)
+			ffi.GVariantUnref(data)
+			ffi.GVariantUnref(item)
 		}
 		return out
 	}
 	iconName := get("IconName")
-	if got := goString(gVariantGetString(iconName, 0)); got != "" {
+	if got := goString(ffi.GVariantGetString(iconName, 0)); got != "" {
 		t.Errorf("IconName %q beside the drawn pixmaps", got)
 	}
-	gVariantUnref(iconName)
+	ffi.GVariantUnref(iconName)
 	got := centers()
 	if len(got) != len(trayIconSizes) {
 		t.Fatalf("%d pixmaps, want %d", len(got), len(trayIconSizes))
@@ -462,14 +459,14 @@ func TestTrayDrawsItsView(t *testing.T) {
 		}
 	}
 	var newIcons atomic.Int32
-	callback := newCallback(func(conn, sender, path, iface, signal, params, data uintptr) {
+	callback := ffi.TrayWatcherSignal(func(conn, sender, path, iface, signal, params, data uintptr) {
 		newIcons.Add(1)
 	})
 	var subscription uint32
 	w.onLoop(t, func() {
-		subscription = gDBusConnectionSignalSubscribe(bus, cstr(name), cstr(trayItemInterface), cstr("NewIcon"), cstr(trayItemPath), nil, 0, callback, 0, 0)
+		subscription = ffi.GDbusConnectionSignalSubscribe(bus, cstr(name), cstr(trayItemInterface), cstr("NewIcon"), cstr(trayItemPath), nil, 0, callback, 0, 0)
 	})
-	defer w.onLoop(t, func() { gDBusConnectionSignalUnsubscribe(bus, subscription) })
+	defer w.onLoop(t, func() { ffi.GDbusConnectionSignalUnsubscribe(bus, subscription) })
 	ctl.cx.Post(ctl.change)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if newIcons.Load() > 0 {
@@ -550,32 +547,32 @@ func TestTrayDrawsSVGIcon(t *testing.T) {
 	trayBind()
 	bindSecrets()
 	bus := sessionBus()
-	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 	readPixmaps := func(name string) []trayPixmap {
 		t.Helper()
 		reply := dbusCall(bus, name, trayItemPath, "org.freedesktop.DBus.Properties", "Get", str(trayItemInterface), str("IconPixmap"))
 		if reply == 0 {
 			t.Fatalf("Get IconPixmap on %s failed", name)
 		}
-		defer gVariantUnref(reply)
-		child := gVariantGetChildValue(reply, 0)
-		defer gVariantUnref(child)
-		pixmaps := gVariantGetVariant(child)
-		defer gVariantUnref(pixmaps)
+		defer ffi.GVariantUnref(reply)
+		child := ffi.GVariantGetChildValue(reply, 0)
+		defer ffi.GVariantUnref(child)
+		pixmaps := ffi.GVariantGetVariant(child)
+		defer ffi.GVariantUnref(pixmaps)
 		var out []trayPixmap
-		for i := range gVariantNChildren(pixmaps) {
-			item := gVariantGetChildValue(pixmaps, i)
+		for i := range ffi.GVariantNChildren(pixmaps) {
+			item := ffi.GVariantGetChildValue(pixmaps, i)
 			pw, ph := int(variantInt32(item, 0)), int(variantInt32(item, 1))
-			data := gVariantGetChildValue(item, 2)
+			data := ffi.GVariantGetChildValue(item, 2)
 			var n uintptr
-			p := gVariantGetFixedArray(data, &n, 1)
+			p := ffi.GVariantGetFixedArray(data, &n, 1)
 			if pw <= 0 || ph <= 0 || int(n) != pw*ph*4 || p == 0 {
 				t.Fatalf("pixmap %d is %dx%d with %d bytes", i, pw, ph, n)
 			}
 			pix := append([]byte(nil), unsafe.Slice((*byte)(cPointer(p)), n)...)
 			out = append(out, trayPixmap{w: pw, h: ph, pix: pix})
-			gVariantUnref(data)
-			gVariantUnref(item)
+			ffi.GVariantUnref(data)
+			ffi.GVariantUnref(item)
 		}
 		return out
 	}
@@ -616,14 +613,14 @@ func TestTrayDrawsSVGIcon(t *testing.T) {
 
 	// Updating the icon's color signal must emit NewIcon and redraw blue pixels across all sizes.
 	var newIcons atomic.Int32
-	callback := newCallback(func(conn, sender, path, iface, signal, params, data uintptr) {
+	callback := ffi.TrayWatcherSignalAgain(func(conn, sender, path, iface, signal, params, data uintptr) {
 		newIcons.Add(1)
 	})
 	var subscription uint32
 	w.onLoop(t, func() {
-		subscription = gDBusConnectionSignalSubscribe(bus, cstr(names[1]), cstr(trayItemInterface), cstr("NewIcon"), cstr(trayItemPath), nil, 0, callback, 0, 0)
+		subscription = ffi.GDbusConnectionSignalSubscribe(bus, cstr(names[1]), cstr(trayItemInterface), cstr("NewIcon"), cstr(trayItemPath), nil, 0, callback, 0, 0)
 	})
-	defer w.onLoop(t, func() { gDBusConnectionSignalUnsubscribe(bus, subscription) })
+	defer w.onLoop(t, func() { ffi.GDbusConnectionSignalUnsubscribe(bus, subscription) })
 
 	ctl.cx.Post(ctl.recolor)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {

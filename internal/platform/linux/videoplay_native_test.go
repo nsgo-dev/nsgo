@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -82,8 +83,7 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 		default:
 		}
 	}
-	var iconName func(uintptr) uintptr
-	purego.RegisterLibFunc(&iconName, gtkLib, "gtk_button_get_icon_name")
+	bindSym(&ffi.Sym.GtkButtonGetIconName, gtkLib, "gtk_button_get_icon_name")
 	// Activate GtkMediaControls’ own button, which must report through the stream’s notification and then core’s callbacks.
 	control := func() {
 		var button uintptr
@@ -97,17 +97,17 @@ func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
 				if button != 0 {
 					return
 				}
-				if goString(gTypeNameFromInstance(widget)) == "GtkButton" && strings.HasPrefix(goString(iconName(widget)), wanted) {
+				if goString(ffi.GTypeNameFromInstance(widget)) == "GtkButton" && strings.HasPrefix(goString(ffi.GtkButtonGetIconName(widget)), wanted) {
 					button = widget
 					return
 				}
-				for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+				for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 					find(child)
 				}
 			}
 			find(v.video.child)
 			if button != 0 {
-				gSignalEmitByName(button, cstr("clicked"))
+				ffi.GSignalEmitByName(button, cstr("clicked"))
 			}
 		})
 		if button == 0 {
@@ -249,11 +249,10 @@ func TestVideoSourceSwapsReleaseGstPlayOffTheGTKThread(t *testing.T) {
 		thread int
 		refs   uint32
 	}
-	var weakRef func(uintptr, uintptr, uintptr)
-	purego.RegisterLibFunc(&weakRef, gobjectLib, "g_object_weak_ref")
+	bindSym(&ffi.Sym.GObjectWeakRef, gobjectLib, "g_object_weak_ref")
 	var mu sync.Mutex
 	var disposals []disposal
-	notify := purego.NewCallback(func(_, object uintptr) {
+	notify := ffi.VideoWeakNotify(func(_, object uintptr) {
 		// GObject keeps its reference count after the GTypeInstance pointer. Dropping the last reference disposes an object holding one; g_object_run_dispose holds another of its own.
 		refs := atomic.LoadUint32((*uint32)(cPointer(object + unsafe.Sizeof(uintptr(0)))))
 		mu.Lock()
@@ -266,7 +265,7 @@ func TestVideoSourceSwapsReleaseGstPlayOffTheGTKThread(t *testing.T) {
 		if v.video.player == nil {
 			t.Fatal("the video has no GstPlay player")
 		}
-		weakRef(v.video.player.play, notify, 0)
+		ffi.GObjectWeakRef(v.video.player.play, notify, 0)
 		players++
 	}
 	w.onLoop(t, func() {
@@ -322,14 +321,13 @@ func TestVideoSourceSwapsReleaseGstPlayOffTheGTKThread(t *testing.T) {
 
 // gstreamerAtLeast reports whether the GStreamer library in use is at least major.minor.micro.
 func gstreamerAtLeast(major, minor, micro uint32) bool {
-	var version func(*uint32, *uint32, *uint32, *uint32)
 	h, err := purego.Dlopen("libgstreamer-1.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
 	if err != nil {
 		return false
 	}
-	purego.RegisterLibFunc(&version, h, "gst_version")
+	bindSym(&ffi.Sym.GstVersion, h, "gst_version")
 	var gotMajor, gotMinor, gotMicro, nano uint32
-	version(&gotMajor, &gotMinor, &gotMicro, &nano)
+	ffi.GstVersion(&gotMajor, &gotMinor, &gotMicro, &nano)
 	return slices.Compare([]uint32{gotMajor, gotMinor, gotMicro}, []uint32{major, minor, micro}) >= 0
 }
 
@@ -353,49 +351,48 @@ func TestVideoPrerollsWhenItsSourceStartsBeforeItsDecoder(t *testing.T) {
 	if err := os.WriteFile(path, videoRateClip, 0600); err != nil {
 		t.Fatal(err)
 	}
-	var filenameToURI func(*byte, uintptr, uintptr) uintptr
-	purego.RegisterLibFunc(&filenameToURI, glibLib, "g_filename_to_uri")
+	bindSym(&ffi.Sym.GFilenameToUri, glibLib, "g_filename_to_uri")
 	const (
 		paused       = 3 // GST_STATE_PAUSED
 		null         = 1 // GST_STATE_NULL
 		stateSuccess = 1 // GST_STATE_CHANGE_SUCCESS
 		iteratorOK   = 1 // GST_ITERATOR_OK
 	)
-	uri := filenameToURI(cstr(path), 0, 0)
+	uri := ffi.GFilenameToUri(cstr(path), 0, 0)
 	defer gFree(uri)
-	pipeline := videoGST.element(cstr("playbin3"), nil)
+	pipeline := ffi.GstElementFactoryMake(cstr("playbin3"), nil)
 	if pipeline == 0 {
 		t.Skip("GStreamer has no playbin3")
 	}
-	videoGST.refSink(pipeline)
+	ffi.GObjectRefSink(pipeline)
 	defer func() {
-		videoGST.setState(pipeline, null)
+		ffi.GstElementSetState(pipeline, null)
 		gObjectUnref(pipeline)
 	}()
-	videoGST.setObjectPointer(pipeline, cstr("uri"), uri, 0)
-	videoGST.setObjectPointer(pipeline, cstr("video-sink"), videoGST.element(cstr("fakesink"), nil), 0)
-	videoGST.setObjectPointer(pipeline, cstr("audio-sink"), videoGST.element(cstr("fakesink"), nil), 0)
+	ffi.GObjectSetPointer(pipeline, cstr("uri"), uri, 0)
+	ffi.GObjectSetPointer(pipeline, cstr("video-sink"), ffi.GstElementFactoryMake(cstr("fakesink"), nil), 0)
+	ffi.GObjectSetPointer(pipeline, cstr("audio-sink"), ffi.GstElementFactoryMake(cstr("fakesink"), nil), 0)
 	gSignalConnect(pipeline, "deep-element-added", videoGST.sourceAdded, 0)
 
 	// uridecodebin3 announces its current URI once it has started the source, before GstBin moves its children to PAUSED: hold the state change there, after the source's state lock is released.
 	var held atomic.Int32
-	hold := purego.NewCallback(func(bin, _, _ uintptr) {
+	hold := ffi.VideoHoldState(func(bin, _, _ uintptr) {
 		var state, pending int32
 		if videoGST.elementState(bin, &state, &pending, 0); pending == paused && held.Add(1) == 1 {
 			time.Sleep(300 * time.Millisecond)
 		}
 	})
-	children := videoGST.children(pipeline)
+	children := ffi.GstBinIterateElements(pipeline)
 	var child gValue
-	for videoGST.nextChild(children, &child) == iteratorOK {
-		if e := videoGST.valueObject(&child); goString(videoGST.typeName(e)) == "GstURIDecodeBin3" {
+	for gstIteratorNext(children, &child) == iteratorOK {
+		if e := gValueGetObjectAt(&child); goString(ffi.GTypeNameFromInstance(e)) == "GstURIDecodeBin3" {
 			gSignalConnect(e, "notify::current-uri", hold, 0)
 		}
 	}
-	videoGST.unsetValue(&child)
-	videoGST.freeChildren(children)
+	gValueUnset(&child)
+	ffi.GstIteratorFree(children)
 
-	videoGST.setState(pipeline, paused)
+	ffi.GstElementSetState(pipeline, paused)
 	var state, pending int32
 	if ret := videoGST.elementState(pipeline, &state, &pending, uint64(10*time.Second)); ret != stateSuccess || state != paused {
 		t.Fatalf("the pipeline did not preroll: get_state returned %d, state %d, pending %d", ret, state, pending)
@@ -477,7 +474,7 @@ func TestVideoPrerollStallReportsLoadError(t *testing.T) {
 	stalled := make(chan struct{}, 1)
 	var stallActive atomic.Bool
 	stallActive.Store(true)
-	blockSource := purego.NewCallback(func(_, _, _ uintptr) {
+	blockSource := ffi.VideoBlockSource(func(_, _, _ uintptr) {
 		if !stallActive.Load() {
 			return
 		}

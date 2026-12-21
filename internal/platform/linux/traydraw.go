@@ -8,9 +8,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // A tray icon's view (TrayConfig.View) is a hidden surface whose tree is drawn into the StatusNotifierItem's IconPixmap, as Windows draws it into the notification icon. GTK neither allocates nor snapshots the widgets of a window it never maps, so drawTray walks the views itself, each where its frame places it, into a render node that a Cairo renderer, which needs no surface, rasterizes at every size in trayIconSizes. Hosts pick the pixmap that fits their panel. A batch, an image that loads or anything else that changes what a view draws queues the drawing again, and the item says NewIcon when its pixels changed.
@@ -19,18 +18,16 @@ import (
 var trayIconSizes = [...]int{16, 22, 24, 32, 48}
 
 var (
-	gskCairoRendererNew          func() uintptr
-	gskRendererRealizeForDisplay func(renderer, display uintptr, err *uintptr) int32
-	trayRendererBind             = sync.OnceFunc(func() {
-		purego.RegisterLibFunc(&gskCairoRendererNew, gtkLib, "gsk_cairo_renderer_new")
-		purego.RegisterLibFunc(&gskRendererRealizeForDisplay, gtkLib, "gsk_renderer_realize_for_display")
+	trayRendererBind = sync.OnceFunc(func() {
+		bindSym(&ffi.Sym.GskCairoRendererNew, gtkLib, "gsk_cairo_renderer_new")
+		bindSym(&ffi.Sym.GskRendererRealizeForDisplay, gtkLib, "gsk_renderer_realize_for_display")
 	})
 	trayGSK, trayGSKDisplay uintptr
 )
 
 // trayRenderer is the renderer tray icons are rasterized with, realized for the default display; 0 when it cannot be.
 func trayRenderer() uintptr {
-	display := gdkDisplayGetDefault()
+	display := ffi.GdkDisplayGetDefault()
 	if display == 0 {
 		return 0
 	}
@@ -38,14 +35,14 @@ func trayRenderer() uintptr {
 		return trayGSK
 	}
 	trayRendererBind()
-	r := gskCairoRendererNew()
+	r := ffi.GskCairoRendererNew()
 	if r == 0 {
 		return 0
 	}
 	var err uintptr
-	if gskRendererRealizeForDisplay(r, display, &err) == 0 {
+	if ffi.GskRendererRealizeForDisplay(r, display, &err) == 0 {
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 		}
 		gObjectUnref(r)
 		return 0
@@ -93,13 +90,13 @@ func (w *window) drawTray() {
 		scale = 1
 	}
 	maxPH := max(1, int(math.Round(float64(trayIconSizes[len(trayIconSizes)-1])*scale)))
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	w.trayWalk = true
 	w.trayScale = float64(maxPH) / float64(size.Height)
 	w.walkView(root, root.placedMatrix(0, 0), snap)
 	w.trayWalk = false
 	w.trayScale = 0
-	node := gtkSnapshotFreeToNode(snap)
+	node := ffi.GtkSnapshotFreeToNode(snap)
 	if node != 0 {
 		defer gskRenderNodeUnref(node)
 	}
@@ -125,10 +122,10 @@ func (w *window) drawTray() {
 
 // renderTrayPixmap draws node, scaled by k, into pix: w by h pixels as GDK downloads them, Cairo's native-endian premultiplied ARGB32.
 func renderTrayPixmap(renderer, node uintptr, k float64, w, h int, pix []byte) bool {
-	snap := gtkSnapshotNew()
-	gtkSnapshotScale(snap, float32(k), float32(k))
-	gtkSnapshotAppendNode(snap, node)
-	scaled := gtkSnapshotFreeToNode(snap)
+	snap := ffi.GtkSnapshotNew()
+	ffi.GtkSnapshotScale(snap, float32(k), float32(k))
+	ffi.GtkSnapshotAppendNode(snap, node)
+	scaled := ffi.GtkSnapshotFreeToNode(snap)
 	if scaled == 0 {
 		return false
 	}
@@ -138,22 +135,22 @@ func renderTrayPixmap(renderer, node uintptr, k float64, w, h int, pix []byte) b
 		return false
 	}
 	defer gObjectUnref(tex)
-	if int(gdkTextureGetWidth(tex)) != w || int(gdkTextureGetHeight(tex)) != h {
+	if int(ffi.GdkTextureGetWidth(tex)) != w || int(ffi.GdkTextureGetHeight(tex)) != h {
 		return false
 	}
-	gdkTextureDownload(tex, unsafe.Pointer(&pix[0]), uintptr(w*4))
+	ffi.GdkTextureDownload(tex, unsafe.Pointer(&pix[0]), uintptr(w*4))
 	return true
 }
 
 // walkView draws v into snap through m, its placement in its parent.
 func (w *window) walkView(v *view, m driver.Matrix3D, snap uintptr) {
-	gtkSnapshotSave(snap)
+	ffi.GtkSnapshotSave(snap)
 	if t := gskMatrixTransform(0, m); t != 0 {
-		gtkSnapshotTransform(snap, t)
-		gskTransformUnref(t)
+		ffi.GtkSnapshotTransform(snap, t)
+		ffi.GskTransformUnref(t)
 	}
 	w.snapshotView(v, snap)
-	gtkSnapshotRestore(snap)
+	ffi.GtkSnapshotRestore(snap)
 }
 
 // walkChild draws child v of parent where GTK would allocate it (place): less parent's scroll offset, and scaled by its zoom.

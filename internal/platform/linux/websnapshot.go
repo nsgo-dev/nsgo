@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // webSnapshotRequest is a WebSnapshot command's Data with the request it answers.
@@ -31,27 +32,27 @@ func (w *window) snapshotWeb(v *view, req *webSnapshotRequest) {
 	if req.opts.FullPage {
 		region = regionFullDocument
 	}
-	webkitWebViewGetSnapshot(v.web.widget, region, 0, 0, cbAsync, async(func(page, result uintptr) {
+	ffi.WebkitWebViewGetSnapshot(v.web.widget, region, 0, 0, cbAsync, async(func(page, result uintptr) {
 		var gerr uintptr
-		texture := webkitWebViewGetSnapshotFinish(page, result, uintptr(unsafe.Pointer(&gerr)))
+		texture := ffi.WebkitWebViewGetSnapshotFinish(page, result, uintptr(unsafe.Pointer(&gerr)))
 		if texture == 0 {
 			message := "linux: the web view rendered no pixels"
 			if gerr != 0 {
 				message = "linux: " + gErrorMessage(gerr)
-				gErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 			fail(errors.New(message))
 			return
 		}
 		defer gObjectUnref(texture)
 		bindEffects()
-		width, height := int(gdkTextureGetWidth(texture)), int(gdkTextureGetHeight(texture))
+		width, height := int(ffi.GdkTextureGetWidth(texture)), int(ffi.GdkTextureGetHeight(texture))
 		if width <= 0 || height <= 0 {
 			fail(errors.New("linux: the web view rendered no pixels"))
 			return
 		}
 		img := image.NewRGBA(image.Rect(0, 0, width, height))
-		gdkTextureDownload(texture, unsafe.Pointer(&img.Pix[0]), uintptr(img.Stride))
+		ffi.GdkTextureDownload(texture, unsafe.Pointer(&img.Pix[0]), uintptr(img.Stride))
 		go func() {
 			// GDK's download uses Cairo's native-endian premultiplied ARGB.
 			for i := 0; i < len(img.Pix); i += 4 {

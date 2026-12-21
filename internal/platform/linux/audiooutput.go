@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/pcmoutput"
@@ -28,22 +29,6 @@ const (
 var alsa struct {
 	once sync.Once
 	ok   bool
-
-	open       func(pcm *uintptr, name *byte, stream, mode int32) int32
-	close      func(pcm uintptr) int32
-	setParams  func(pcm uintptr, format, access int32, channels, rate uint32, softResample int32, latency uint32) int32
-	getParams  func(pcm uintptr, bufferSize, periodSize *uint) int32
-	prepare    func(pcm uintptr) int32
-	drop       func(pcm uintptr) int32
-	writei     func(pcm uintptr, buffer unsafe.Pointer, size uint) int
-	avail      func(pcm uintptr) int
-	delay      func(pcm uintptr, delay *int) int32
-	wait       func(pcm uintptr, timeout int32) int32
-	strerror   func(errnum int32) uintptr
-	availDelay func(pcm uintptr, avail, delay *int) int32
-	pause      func(pcm uintptr, enable int32) int32
-	resume     func(pcm uintptr) int32
-	state      func(pcm uintptr) int32
 }
 
 func loadALSA() bool {
@@ -61,33 +46,33 @@ func loadALSA() bool {
 		if lib == 0 {
 			return
 		}
-		register := func(fn any, sym string) (ok bool) {
+		register := func(fn *uintptr, sym string) (ok bool) {
 			defer func() {
 				if recover() != nil {
 					ok = false
 				}
 			}()
-			purego.RegisterLibFunc(fn, lib, sym)
+			bindSym(fn, lib, sym)
 			return true
 		}
-		required := register(&alsa.open, "snd_pcm_open") &&
-			register(&alsa.close, "snd_pcm_close") &&
-			register(&alsa.setParams, "snd_pcm_set_params") &&
-			register(&alsa.getParams, "snd_pcm_get_params") &&
-			register(&alsa.prepare, "snd_pcm_prepare") &&
-			register(&alsa.drop, "snd_pcm_drop") &&
-			register(&alsa.writei, "snd_pcm_writei") &&
-			register(&alsa.avail, "snd_pcm_avail") &&
-			register(&alsa.delay, "snd_pcm_delay") &&
-			register(&alsa.wait, "snd_pcm_wait") &&
-			register(&alsa.strerror, "snd_strerror")
+		required := register(&ffi.Sym.SndPcmOpen, "snd_pcm_open") &&
+			register(&ffi.Sym.SndPcmClose, "snd_pcm_close") &&
+			register(&ffi.Sym.SndPcmSetParams, "snd_pcm_set_params") &&
+			register(&ffi.Sym.SndPcmGetParams, "snd_pcm_get_params") &&
+			register(&ffi.Sym.SndPcmPrepare, "snd_pcm_prepare") &&
+			register(&ffi.Sym.SndPcmDrop, "snd_pcm_drop") &&
+			register(&ffi.Sym.SndPcmWritei, "snd_pcm_writei") &&
+			register(&ffi.Sym.SndPcmAvail, "snd_pcm_avail") &&
+			register(&ffi.Sym.SndPcmDelay, "snd_pcm_delay") &&
+			register(&ffi.Sym.SndPcmWait, "snd_pcm_wait") &&
+			register(&ffi.Sym.SndStrerror, "snd_strerror")
 		if !required {
 			return
 		}
-		register(&alsa.availDelay, "snd_pcm_avail_delay")
-		register(&alsa.pause, "snd_pcm_pause")
-		register(&alsa.resume, "snd_pcm_resume")
-		register(&alsa.state, "snd_pcm_state")
+		register(&ffi.Sym.SndPcmAvailDelay, "snd_pcm_avail_delay")
+		register(&ffi.Sym.SndPcmPause, "snd_pcm_pause")
+		register(&ffi.Sym.SndPcmResume, "snd_pcm_resume")
+		register(&ffi.Sym.SndPcmState, "snd_pcm_state")
 		alsa.ok = true
 	})
 	return alsa.ok
@@ -105,12 +90,12 @@ func openALSAOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error) {
 		return nil, driver.ErrAudioOutputUnsupported
 	}
 	var pcm uintptr
-	if rc := alsa.open(&pcm, cstr("default"), sndPCMStreamPlayback, sndPCMNonblock); rc < 0 || pcm == 0 {
+	if rc := ffi.SndPcmOpen(&pcm, cstr("default"), sndPCMStreamPlayback, sndPCMNonblock); rc < 0 || pcm == 0 {
 		return nil, fmt.Errorf("nsgo: audio: open ALSA output: %s", alsaErrorText(int(rc)))
 	}
 	var lastRC int32
 	for _, latencyUs := range pcmoutput.LatencyCandidates(c.Latency) {
-		lastRC = alsa.setParams(
+		lastRC = ffi.SndPcmSetParams(
 			pcm,
 			sndPCMFormatFloatLE,
 			sndPCMAccessRWInterleaved,
@@ -124,11 +109,11 @@ func openALSAOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error) {
 		}
 	}
 	if lastRC < 0 {
-		alsa.close(pcm)
+		ffi.SndPcmClose(pcm)
 		return nil, fmt.Errorf("nsgo: audio: configure ALSA output: %s", alsaErrorText(int(lastRC)))
 	}
 	var bufferFrames, periodFrames uint
-	if alsa.getParams(pcm, &bufferFrames, &periodFrames) < 0 {
+	if ffi.SndPcmGetParams(pcm, &bufferFrames, &periodFrames) < 0 {
 		bufferFrames, periodFrames = 0, 0
 	}
 	dev := &alsaDevice{
@@ -154,12 +139,12 @@ func (d *alsaDevice) Prepare() error {
 	if d.pcm == 0 {
 		return pcmoutput.ErrDisconnected
 	}
-	if alsa.state != nil && alsa.resume != nil && alsa.state(d.pcm) == sndPCMStateSuspended {
+	if ffi.Sym.SndPcmState != 0 && ffi.Sym.SndPcmResume != 0 && ffi.SndPcmState(d.pcm) == sndPCMStateSuspended {
 		// snd_pcm_resume may return -ENOSYS when hardware cannot resume
 		// directly; ALSA documents falling through to snd_pcm_prepare.
-		_ = alsa.resume(d.pcm)
+		_ = ffi.SndPcmResume(d.pcm)
 	}
-	if rc := alsa.prepare(d.pcm); rc < 0 {
+	if rc := ffi.SndPcmPrepare(d.pcm); rc < 0 {
 		return classifyALSAError("prepare ALSA output", int(rc))
 	}
 	return nil
@@ -169,19 +154,19 @@ func (d *alsaDevice) AvailDelay() (int, int64, bool, error) {
 	if d.pcm == 0 {
 		return 0, 0, false, pcmoutput.ErrDisconnected
 	}
-	if alsa.availDelay != nil {
+	if ffi.Sym.SndPcmAvailDelay != 0 {
 		var avail, delay int
-		if rc := alsa.availDelay(d.pcm, &avail, &delay); rc < 0 {
+		if rc := ffi.SndPcmAvailDelay(d.pcm, &avail, &delay); rc < 0 {
 			return 0, 0, false, classifyALSAError("query ALSA output", int(rc))
 		}
 		return avail, int64(delay), true, nil
 	}
-	avail := alsa.avail(d.pcm)
+	avail := ffi.SndPcmAvail(d.pcm)
 	if avail < 0 {
 		return 0, 0, false, classifyALSAError("query ALSA available frames", avail)
 	}
 	var delay int
-	if rc := alsa.delay(d.pcm, &delay); rc < 0 {
+	if rc := ffi.SndPcmDelay(d.pcm, &delay); rc < 0 {
 		return avail, 0, false, nil
 	}
 	return avail, int64(delay), true, nil
@@ -192,7 +177,7 @@ func (d *alsaDevice) Wait(timeout time.Duration) (bool, error) {
 		return false, pcmoutput.ErrDisconnected
 	}
 	ms := max(int32(timeout/time.Millisecond), 1)
-	rc := alsa.wait(d.pcm, ms)
+	rc := ffi.SndPcmWait(d.pcm, ms)
 	if rc > 0 {
 		return true, nil
 	}
@@ -210,7 +195,7 @@ func (d *alsaDevice) Write(samples []float32) (int, error) {
 	if frames <= 0 {
 		return 0, nil
 	}
-	n := alsa.writei(d.pcm, unsafe.Pointer(&samples[0]), uint(frames))
+	n := ffi.SndPcmWritei(d.pcm, unsafe.Pointer(&samples[0]), uint(frames))
 	if n >= 0 {
 		return n, nil
 	}
@@ -221,14 +206,14 @@ func (d *alsaDevice) Drop() {
 	if d.pcm == 0 {
 		return
 	}
-	alsa.drop(d.pcm)
+	ffi.SndPcmDrop(d.pcm)
 }
 
 func (d *alsaDevice) Close() {
 	if d.pcm == 0 {
 		return
 	}
-	alsa.close(d.pcm)
+	ffi.SndPcmClose(d.pcm)
 	d.pcm = 0
 }
 
@@ -249,8 +234,8 @@ func classifyALSAError(op string, code int) error {
 }
 
 func alsaErrorText(code int) string {
-	if alsa.strerror != nil {
-		if s := goString(alsa.strerror(int32(code))); s != "" {
+	if ffi.Sym.SndStrerror != 0 {
+		if s := goString(ffi.SndStrerror(int32(code))); s != "" {
 			return s
 		}
 	}

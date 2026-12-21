@@ -3,18 +3,16 @@
 package linux
 
 import (
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
-	gtkTextBufferGetCanRedo func(uintptr) int32
-	gdkMenuKey              uint32 = 0xff67
+	gdkMenuKey uint32 = 0xff67
 )
 
 func bindEditCommands() {
-	purego.RegisterLibFunc(&gtkTextBufferGetCanRedo, gtkLib, "gtk_text_buffer_get_can_redo")
+	bindSym(&ffi.Sym.GtkTextBufferGetCanRedo, gtkLib, "gtk_text_buffer_get_can_redo")
 }
 
 // editorWidget is the widget of v's editor that holds GTK's editing
@@ -26,7 +24,7 @@ func editorWidget(v *view) uintptr {
 	if v.entry == 0 {
 		return 0
 	}
-	if text := gtkEditableGetDelegate(v.entry); text != 0 {
+	if text := ffi.GtkEditableGetDelegate(v.entry); text != 0 {
 		return text
 	}
 	return v.entry
@@ -53,13 +51,13 @@ func (w *window) inputEdits(v *view) driver.EditAction {
 	start, end := w.selection(v)
 	set(driver.EditCopy, start != end && !c.Masked)
 	set(driver.EditCut, start != end && !c.Masked && editable)
-	if clip := gtkWidgetGetClipboard(widget); editable && clip != 0 {
-		formats := gdkClipboardGetFormats(clip)
+	if clip := ffi.GtkWidgetGetClipboard(widget); editable && clip != 0 {
+		formats := ffi.GdkClipboardGetFormats(clip)
 		set(driver.EditPaste, formats != 0 && gdkContentFormatsContainGtype(formats, gTypeString))
 	}
 	if v.buffer != 0 {
-		set(driver.EditUndo, editable && gtkTextBufferGetCanUndo(v.buffer) != 0)
-		set(driver.EditRedo, editable && gtkTextBufferGetCanRedo(v.buffer) != 0)
+		set(driver.EditUndo, editable && ffi.GtkTextBufferGetCanUndo(v.buffer) != 0)
+		set(driver.EditRedo, editable && ffi.GtkTextBufferGetCanRedo(v.buffer) != 0)
 	} else {
 		set(driver.EditUndo|driver.EditRedo, editable)
 	}
@@ -83,10 +81,10 @@ func (w *window) editCommand(v *view, act driver.EditAction) {
 		return
 	}
 	if act == driver.EditSelectAll && v.textView == 0 {
-		gtkEditableSelectRegion(v.entry, 0, -1)
+		ffi.GtkEditableSelectRegion(v.entry, 0, -1)
 		return
 	}
-	gtkWidgetActivateAction(widget, cstr(name), 0)
+	ffi.GtkWidgetActivateAction(widget, cstr(name), 0)
 }
 
 // inputMenuAt reports the secondary click at the input under at, in place
@@ -126,11 +124,11 @@ func (w *window) inputMenuKey(keyval, state uint32) bool {
 		var strong, weak gdkRectangle
 		gtkTextViewGetCursorLocations(v.textView, 0, &strong, &weak)
 		var x, y int32
-		gtkTextViewBufferToWindowCoords(v.textView, 1, strong.x, strong.y+strong.h, &x, &y)
+		ffi.GtkTextViewBufferToWindowCoords(v.textView, 1, strong.x, strong.y+strong.h, &x, &y)
 		gtkWidgetComputePoint(v.textView, w.surface, &graphenePoint{float32(x), float32(y)}, &caret)
-	} else if text := gtkEditableGetDelegate(v.entry); text != 0 {
+	} else if text := ffi.GtkEditableGetDelegate(v.entry); text != 0 {
 		var strong, weak grapheneRect
-		gtkTextComputeCursorExtents(text, uintptr(gtkEditableGetPosition(v.entry)), &strong, &weak)
+		gtkTextComputeCursorExtents(text, uintptr(ffi.GtkEditableGetPosition(v.entry)), &strong, &weak)
 		gtkWidgetComputePoint(text, w.surface, &graphenePoint{strong.x, strong.y + strong.h}, &caret)
 	}
 	page = driver.Point{X: driver.Points(caret.x), Y: driver.Points(caret.y)}

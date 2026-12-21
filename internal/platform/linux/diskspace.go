@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -31,9 +33,8 @@ func volumeStat() func(string, *volumeStats) int32 {
 			if err != nil {
 				return nil
 			}
-			var stat func(string, *volumeStats) int32
-			purego.RegisterFunc(&stat, symbol)
-			return stat
+			ffi.Sym.Statvfs = symbol
+			return statvfs
 		}()
 	})
 	return volumeStatVal
@@ -64,3 +65,5 @@ func bytesInBlocks(blocks, size uint64) int64 {
 	}
 	return int64(blocks * size)
 }
+
+func statvfs(a0 string, a1 *volumeStats) int32 { return ffi.Statvfs(cstr(a0), unsafe.Pointer(a1)) }

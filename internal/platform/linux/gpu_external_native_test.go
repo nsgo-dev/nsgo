@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
@@ -18,66 +19,53 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 )
 
-// gbmAPI is the part of libgbm the test makes DMA-BUFs with, standing in for a decoder's VAAPI surfaces.
-type gbmAPI struct {
-	createDevice  func(fd int32) uintptr
-	destroyDevice func(dev uintptr)
-	boCreate      func(dev uintptr, w, h, format, flags uint32) uintptr
-	boDestroy     func(bo uintptr)
-	boMap         func(bo uintptr, x, y, w, h, flags uint32, stride *uint32, data *uintptr) uintptr
-	boUnmap       func(bo, data uintptr)
-	boGetFD       func(bo uintptr) int32
-	boGetStride   func(bo uintptr) uint32
-	boGetOffset   func(bo uintptr, plane int32) uint32
-}
-
 const (
 	gbmBOUseRendering = 1 << 2
 	gbmBOUseLinear    = 1 << 4
 	gbmBOTransferW    = 2
 )
 
-func openGBM(t *testing.T) (*gbmAPI, uintptr) {
+// openGBM binds the part of libgbm the test makes DMA-BUFs with, standing in for a decoder's VAAPI surfaces, and opens a device.
+func openGBM(t *testing.T) uintptr {
 	lib, err := purego.Dlopen("libgbm.so.1", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		t.Skipf("no libgbm: %v", err)
 	}
-	g := &gbmAPI{}
-	purego.RegisterLibFunc(&g.createDevice, lib, "gbm_create_device")
-	purego.RegisterLibFunc(&g.destroyDevice, lib, "gbm_device_destroy")
-	purego.RegisterLibFunc(&g.boCreate, lib, "gbm_bo_create")
-	purego.RegisterLibFunc(&g.boDestroy, lib, "gbm_bo_destroy")
-	purego.RegisterLibFunc(&g.boMap, lib, "gbm_bo_map")
-	purego.RegisterLibFunc(&g.boUnmap, lib, "gbm_bo_unmap")
-	purego.RegisterLibFunc(&g.boGetFD, lib, "gbm_bo_get_fd")
-	purego.RegisterLibFunc(&g.boGetStride, lib, "gbm_bo_get_stride")
-	purego.RegisterLibFunc(&g.boGetOffset, lib, "gbm_bo_get_offset")
+	bindSym(&ffi.Sym.GbmCreateDevice, lib, "gbm_create_device")
+	bindSym(&ffi.Sym.GbmDeviceDestroy, lib, "gbm_device_destroy")
+	bindSym(&ffi.Sym.GbmBoCreate, lib, "gbm_bo_create")
+	bindSym(&ffi.Sym.GbmBoDestroy, lib, "gbm_bo_destroy")
+	bindSym(&ffi.Sym.GbmBoMap, lib, "gbm_bo_map")
+	bindSym(&ffi.Sym.GbmBoUnmap, lib, "gbm_bo_unmap")
+	bindSym(&ffi.Sym.GbmBoGetFd, lib, "gbm_bo_get_fd")
+	bindSym(&ffi.Sym.GbmBoGetStride, lib, "gbm_bo_get_stride")
+	bindSym(&ffi.Sym.GbmBoGetOffset, lib, "gbm_bo_get_offset")
 	node, err := os.OpenFile("/dev/dri/renderD128", os.O_RDWR, 0)
 	if err != nil {
 		t.Skipf("no DRM render node: %v", err)
 	}
-	dev := g.createDevice(int32(node.Fd()))
+	dev := ffi.GbmCreateDevice(int32(node.Fd()))
 	if dev == 0 {
 		node.Close()
 		t.Skip("gbm_create_device failed")
 	}
 	t.Cleanup(func() {
-		g.destroyDevice(dev)
+		ffi.GbmDeviceDestroy(dev)
 		node.Close()
 	})
-	return g, dev
+	return dev
 }
 
-// plane makes a linear w x h DMA-BUF in fourcc holding texels, rows of w*bpp bytes, and returns it as an import's plane.
-func (g *gbmAPI) plane(t *testing.T, dev uintptr, w, h, bpp, fourcc uint32, texels []byte) gpu.DMABufPlane {
-	bo := g.boCreate(dev, w, h, fourcc, gbmBOUseLinear|gbmBOUseRendering)
+// gbmPlane makes a linear w x h DMA-BUF in fourcc holding texels, rows of w*bpp bytes, and returns it as an import's plane.
+func gbmPlane(t *testing.T, dev uintptr, w, h, bpp, fourcc uint32, texels []byte) gpu.DMABufPlane {
+	bo := ffi.GbmBoCreate(dev, w, h, fourcc, gbmBOUseLinear|gbmBOUseRendering)
 	if bo == 0 {
 		t.Skipf("GBM cannot make linear %#08x buffers", fourcc)
 	}
-	t.Cleanup(func() { g.boDestroy(bo) })
+	t.Cleanup(func() { ffi.GbmBoDestroy(bo) })
 	var stride uint32
 	var mapData uintptr
-	ptr := g.boMap(bo, 0, 0, w, h, gbmBOTransferW, &stride, &mapData)
+	ptr := ffi.GbmBoMap(bo, 0, 0, w, h, gbmBOTransferW, &stride, &mapData)
 	if ptr == 0 {
 		t.Skip("gbm_bo_map failed")
 	}
@@ -85,13 +73,13 @@ func (g *gbmAPI) plane(t *testing.T, dev uintptr, w, h, bpp, fourcc uint32, texe
 	for y := range h {
 		copy(dst[y*stride:], texels[y*w*bpp:(y+1)*w*bpp])
 	}
-	g.boUnmap(bo, mapData)
-	fd := g.boGetFD(bo)
+	ffi.GbmBoUnmap(bo, mapData)
+	fd := ffi.GbmBoGetFd(bo)
 	if fd < 0 {
 		t.Fatal("gbm_bo_get_fd failed")
 	}
 	t.Cleanup(func() { syscall.Close(int(fd)) })
-	return gpu.DMABufPlane{FD: int(fd), Offset: g.boGetOffset(bo, 0), Pitch: g.boGetStride(bo)}
+	return gpu.DMABufPlane{FD: int(fd), Offset: ffi.GbmBoGetOffset(bo, 0), Pitch: ffi.GbmBoGetStride(bo)}
 }
 
 // yuvPlanesWGSL samples an NV12 frame's luma and chroma planes into one color: (Y, U, V, 1).
@@ -135,9 +123,9 @@ func TestLinuxGPUViewImportedDMABufMatchesUpload(t *testing.T) {
 	for i := range chroma {
 		chroma[i] = byte(240 - i*13)
 	}
-	g, gbmDev := openGBM(t)
-	lumaPlane := g.plane(t, gbmDev, w, h, 1, glgpu.DRMFormatR8, luma)
-	chromaPlane := g.plane(t, gbmDev, w/2, h/2, 2, glgpu.DRMFormatGR88, chroma)
+	gbmDev := openGBM(t)
+	lumaPlane := gbmPlane(t, gbmDev, w, h, 1, glgpu.DRMFormatR8, luma)
+	chromaPlane := gbmPlane(t, gbmDev, w/2, h/2, 2, glgpu.DRMFormatGR88, chroma)
 
 	mod := gpu.MustCompileWGSL(yuvPlanesWGSL)
 	quad := packF32(

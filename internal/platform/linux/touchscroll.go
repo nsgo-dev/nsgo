@@ -6,9 +6,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -29,12 +28,12 @@ const (
 
 var (
 	gdkDeviceGetSource func(uintptr) int32
-	gActionActivate    func(action, parameter uintptr)
 )
 
 func bindTouchScroll() {
-	purego.RegisterLibFunc(&gdkDeviceGetSource, gtkLib, "gdk_device_get_source")
-	purego.RegisterLibFunc(&gActionActivate, gioLib, "g_action_activate")
+	bindSym(&ffi.Sym.GdkDeviceGetSource, gtkLib, "gdk_device_get_source")
+	gdkDeviceGetSource = ffi.GdkDeviceGetSource
+	bindSym(&ffi.Sym.GActionActivate, gioLib, "g_action_activate")
 	bindPen()
 }
 
@@ -208,10 +207,10 @@ func snapshotSpinner(v *view, snap uintptr, now time.Time) {
 		sweep = 1.6 * math.Pi
 		turn += math.Mod(float64(now.UnixMilli())/1000*2*math.Pi, 2*math.Pi)
 	}
-	cairoSetSourceRGBA(cr, 0.45, 0.45, 0.45, 1)
-	cairoSetLineWidth(cr, thick)
-	cairoNewPath(cr)
-	cairoArc(cr, cx, cy, radius, turn, turn+sweep)
-	cairoStroke(cr)
-	cairoDestroy(cr)
+	ffi.CairoSetSourceRgba(cr, 0.45, 0.45, 0.45, 1)
+	ffi.CairoSetLineWidth(cr, thick)
+	ffi.CairoNewPath(cr)
+	ffi.CairoArc(cr, cx, cy, radius, turn, turn+sweep)
+	ffi.CairoStroke(cr)
+	ffi.CairoDestroy(cr)
 }

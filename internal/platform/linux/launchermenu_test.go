@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -61,9 +62,8 @@ func TestLauncherQuicklistOverDBus(t *testing.T) {
 			if m == nil || len(m.menu.root) != 4 {
 				return
 			}
-			var getName func(uintptr) uintptr
-			purego.RegisterLibFunc(&getName, gioLib, "g_dbus_connection_get_unique_name")
-			path, sender = m.path, goString(getName(m.bus))
+			bindSym(&ffi.Sym.GDbusConnectionGetUniqueName, gioLib, "g_dbus_connection_get_unique_name")
+			path, sender = m.path, goString(ffi.GDbusConnectionGetUniqueName(m.bus))
 			old, nested, disabled = m.menu.root[0], m.menu.items[m.menu.root[2]].children[0], m.menu.root[3]
 			revision = m.menu.revision
 			found = true
@@ -73,39 +73,39 @@ func TestLauncherQuicklistOverDBus(t *testing.T) {
 	// A launcher that appears after the app must receive the current quicklist.
 	type update struct{ sender, uri, path string }
 	updates := make(chan update, 16)
-	callback := newCallback(func(conn, sender, path, iface, signal, params, data uintptr) {
+	callback := ffi.LauncherMenuSignal(func(conn, sender, path, iface, signal, params, data uintptr) {
 		uri := variantString(params, 0)
-		properties := gVariantGetChildValue(params, 1)
-		defer gVariantUnref(properties)
-		for i := uintptr(0); i < gVariantNChildren(properties); i++ {
-			item := gVariantGetChildValue(properties, i)
+		properties := ffi.GVariantGetChildValue(params, 1)
+		defer ffi.GVariantUnref(properties)
+		for i := uintptr(0); i < ffi.GVariantNChildren(properties); i++ {
+			item := ffi.GVariantGetChildValue(properties, i)
 			if variantString(item, 0) == "quicklist" {
-				wrapped := gVariantGetChildValue(item, 1)
-				value := gVariantGetVariant(wrapped)
-				if got := goString(gVariantGetTypeString(value)); got != "s" {
+				wrapped := ffi.GVariantGetChildValue(item, 1)
+				value := ffi.GVariantGetVariant(wrapped)
+				if got := goString(ffi.GVariantGetTypeString(value)); got != "s" {
 					t.Errorf("quicklist wire type %q, want s", got)
 				}
-				u := update{goString(sender), uri, goString(gVariantGetString(value, 0))}
+				u := update{goString(sender), uri, goString(ffi.GVariantGetString(value, 0))}
 				select {
 				case updates <- u:
 				default:
 				}
-				gVariantUnref(value)
-				gVariantUnref(wrapped)
+				ffi.GVariantUnref(value)
+				ffi.GVariantUnref(wrapped)
 			}
-			gVariantUnref(item)
+			ffi.GVariantUnref(item)
 		}
 	})
 	var launcher uintptr
 	var name, subscription uint32
 	w.onLoop(t, func() {
 		launcher = trayConnection()
-		subscription = gDBusConnectionSignalSubscribe(launcher, nil, cstr("com.canonical.Unity.LauncherEntry"), cstr("Update"), nil, nil, 0, callback, 0, 0)
-		name = gBusOwnNameOnConnection(launcher, cstr("com.canonical.Unity"), 0, 0, 0, 0, 0)
+		subscription = ffi.GDbusConnectionSignalSubscribe(launcher, nil, cstr("com.canonical.Unity.LauncherEntry"), cstr("Update"), nil, nil, 0, callback, 0, 0)
+		name = ffi.GBusOwnNameOnConnection(launcher, cstr("com.canonical.Unity"), 0, 0, 0, 0, 0)
 	})
 	defer w.onLoop(t, func() {
-		gDBusConnectionSignalUnsubscribe(launcher, subscription)
-		gBusUnownName(name)
+		ffi.GDbusConnectionSignalUnsubscribe(launcher, subscription)
+		ffi.GBusUnownName(name)
 		closeTrayConnection(launcher)
 	})
 	select {
@@ -127,41 +127,41 @@ func TestLauncherQuicklistOverDBus(t *testing.T) {
 	}
 	click := func(id int32) {
 		t.Helper()
-		gVariantUnref(call("Event", gVariantNewInt32(id), gVariantNewString(cstr("clicked")), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)))
+		ffi.GVariantUnref(call("Event", ffi.GVariantNewInt32(id), ffi.GVariantNewString(cstr("clicked")), ffi.GVariantNewVariant(ffi.GVariantNewInt32(0)), ffi.GVariantNewUint32(0)))
 	}
 	property := func(id int32, name string) uintptr {
 		t.Helper()
-		reply := call("GetProperty", gVariantNewInt32(id), gVariantNewString(cstr(name)))
-		defer gVariantUnref(reply)
-		v := gVariantGetChildValue(reply, 0)
-		defer gVariantUnref(v)
-		return gVariantGetVariant(v)
+		reply := call("GetProperty", ffi.GVariantNewInt32(id), ffi.GVariantNewString(cstr(name)))
+		defer ffi.GVariantUnref(reply)
+		v := ffi.GVariantGetChildValue(reply, 0)
+		defer ffi.GVariantUnref(v)
+		return ffi.GVariantGetVariant(v)
 	}
 	label := property(old, "label")
-	if got := goString(gVariantGetString(label, 0)); got != "Open__1" {
+	if got := goString(ffi.GVariantGetString(label, 0)); got != "Open__1" {
 		t.Errorf("label %q", got)
 	}
-	gVariantUnref(label)
+	ffi.GVariantUnref(label)
 	checked := property(old, "toggle-state")
-	if got := gVariantGetInt32(checked); got != 1 {
+	if got := ffi.GVariantGetInt32(checked); got != 1 {
 		t.Errorf("toggle-state %d", got)
 	}
-	gVariantUnref(checked)
+	ffi.GVariantUnref(checked)
 	enabled := property(disabled, "enabled")
-	if got := gVariantGetBoolean(enabled); got != 0 {
+	if got := ffi.GVariantGetBoolean(enabled); got != 0 {
 		t.Error("disabled item enabled")
 	}
-	gVariantUnref(enabled)
-	reply := call("GetLayout", gVariantNewInt32(0), gVariantNewInt32(-1), menuArray("s", nil))
-	layout := gVariantGetChildValue(reply, 1)
-	children := gVariantGetChildValue(layout, 2)
-	if got := gVariantNChildren(children); got != 4 {
+	ffi.GVariantUnref(enabled)
+	reply := call("GetLayout", ffi.GVariantNewInt32(0), ffi.GVariantNewInt32(-1), menuArray("s", nil))
+	layout := ffi.GVariantGetChildValue(reply, 1)
+	children := ffi.GVariantGetChildValue(layout, 2)
+	if got := ffi.GVariantNChildren(children); got != 4 {
 		t.Errorf("layout has %d root children", got)
 	}
-	gVariantUnref(children)
-	gVariantUnref(layout)
-	gVariantUnref(reply)
-	gVariantUnref(call("AboutToShow", gVariantNewInt32(0)))
+	ffi.GVariantUnref(children)
+	ffi.GVariantUnref(layout)
+	ffi.GVariantUnref(reply)
+	ffi.GVariantUnref(call("AboutToShow", ffi.GVariantNewInt32(0)))
 	click(old)
 	click(nested)
 	click(disabled)
@@ -169,25 +169,21 @@ func TestLauncherQuicklistOverDBus(t *testing.T) {
 	// Exercise a real consumer when installed; libdbusmenu coalesces events through EventGroup, as launcher clients do.
 	expectedChildClicks := int32(2)
 	if lib, err := purego.Dlopen("libdbusmenu-glib.so.4", purego.RTLD_NOW|purego.RTLD_LOCAL); err == nil {
-		var clientNew func(name, path *byte) uintptr
-		var clientRoot func(client uintptr) uintptr
-		var findID func(root uintptr, id int32) uintptr
-		var handleEvent func(item uintptr, name *byte, value uintptr, timestamp uint32)
-		purego.RegisterLibFunc(&clientNew, lib, "dbusmenu_client_new")
-		purego.RegisterLibFunc(&clientRoot, lib, "dbusmenu_client_get_root")
-		purego.RegisterLibFunc(&findID, lib, "dbusmenu_menuitem_find_id")
-		purego.RegisterLibFunc(&handleEvent, lib, "dbusmenu_menuitem_handle_event")
+		bindSym(&ffi.Sym.DbusmenuClientNew, lib, "dbusmenu_client_new")
+		bindSym(&ffi.Sym.DbusmenuClientGetRoot, lib, "dbusmenu_client_get_root")
+		bindSym(&ffi.Sym.DbusmenuMenuitemFindId, lib, "dbusmenu_menuitem_find_id")
+		bindSym(&ffi.Sym.DbusmenuMenuitemHandleEvent, lib, "dbusmenu_menuitem_handle_event")
 		var client, item uintptr
-		w.onLoop(t, func() { client = clientNew(cstr(sender), cstr(path)) })
+		w.onLoop(t, func() { client = ffi.DbusmenuClientNew(cstr(sender), cstr(path)) })
 		wait(func() bool {
 			w.onLoop(t, func() {
-				if root := clientRoot(client); root != 0 {
-					item = findID(root, nested)
+				if root := ffi.DbusmenuClientGetRoot(client); root != 0 {
+					item = ffi.DbusmenuMenuitemFindId(root, nested)
 				}
 			})
 			return item != 0
 		})
-		w.onLoop(t, func() { handleEvent(item, cstr("clicked"), 0, 0) })
+		w.onLoop(t, func() { ffi.DbusmenuMenuitemHandleEvent(item, cstr("clicked"), 0, 0) })
 		expectedChildClicks++
 		wait(func() bool { return childClicks.Load() == expectedChildClicks })
 		w.onLoop(t, func() { gObjectUnref(client) })
@@ -213,15 +209,15 @@ func TestLauncherQuicklistOverDBus(t *testing.T) {
 	click(old)
 	click(nested)
 	event := func(id int32) uintptr {
-		values := []uintptr{gVariantNewInt32(id), gVariantNewString(cstr("clicked")), gVariantNewVariant(gVariantNewInt32(0)), gVariantNewUint32(0)}
-		return gVariantNewTuple(&values[0], 4)
+		values := []uintptr{ffi.GVariantNewInt32(id), ffi.GVariantNewString(cstr("clicked")), ffi.GVariantNewVariant(ffi.GVariantNewInt32(0)), ffi.GVariantNewUint32(0)}
+		return ffi.GVariantNewTuple(&values[0], 4)
 	}
 	reply = call("EventGroup", menuArray("(isvu)", []uintptr{event(old), event(replacement)}))
 	errors := variantInt32s(reply, 0)
 	if len(errors) != 1 || errors[0] != old {
 		t.Errorf("EventGroup errors %v", errors)
 	}
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	wait(func() bool { return rootClicks.Load() == 1 })
 	if got := childClicks.Load(); got != expectedChildClicks {
 		t.Errorf("stale selections reached previous owner: %d", got)

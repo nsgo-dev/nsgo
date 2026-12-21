@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Each scenario needs a fresh native process: GTK deliberately keeps its initialization state for the process's lifetime, including after failure.
@@ -77,17 +77,14 @@ func TestGTKDisplayCanBeSuppliedAfterInitializationFailure(t *testing.T) {
 			t.Fatalf("initial NewView error=%v, want no display", err)
 		}
 		// An embedding host owns GTK's display. Supplying one explicitly after its initial failure must not be rejected by a cached error.
-		var openDisplay func(*byte) uintptr
-		var manager func() uintptr
-		var setDefault func(uintptr, uintptr)
-		purego.RegisterLibFunc(&openDisplay, gtkLib, "gdk_display_open")
-		purego.RegisterLibFunc(&manager, gtkLib, "gdk_display_manager_get")
-		purego.RegisterLibFunc(&setDefault, gtkLib, "gdk_display_manager_set_default_display")
-		display := openDisplay(cstr(displayName))
+		bindSym(&ffi.Sym.GdkDisplayOpen, gtkLib, "gdk_display_open")
+		bindSym(&ffi.Sym.GdkDisplayManagerGet, gtkLib, "gdk_display_manager_get")
+		bindSym(&ffi.Sym.GdkDisplayManagerSetDefaultDisplay, gtkLib, "gdk_display_manager_set_default_display")
+		display := ffi.GdkDisplayOpen(cstr(displayName))
 		if display == 0 {
 			t.Fatalf("host could not open %q", displayName)
 		}
-		setDefault(manager(), display)
+		ffi.GdkDisplayManagerSetDefaultDisplay(ffi.GdkDisplayManagerGet(), display)
 		view, err := NewView(app, Options{})
 		if err != nil {
 			t.Fatalf("NewView with the host's display: %v", err)

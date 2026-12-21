@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestDevWindowFrameRestoresSizeAndFullScreen(t *testing.T) {
@@ -62,7 +63,7 @@ func TestDevWindowFrameRestoresSizeAndFullScreen(t *testing.T) {
 	w, _ := open()
 	moved := devWindowState{Width: 390, Height: 290}
 	waitWidth(w, 280)
-	w.onLoop(t, func() { gtkWindowSetDefaultSize(w.win, moved.Width, moved.Height) })
+	w.onLoop(t, func() { ffi.GtkWindowSetDefaultSize(w.win, moved.Width, moved.Height) })
 	waitWidth(w, moved.Width)
 	waitSaved(moved)
 	closeWindow(w)
@@ -71,7 +72,7 @@ func TestDevWindowFrameRestoresSizeAndFullScreen(t *testing.T) {
 	if initial != moved {
 		t.Fatalf("initial size after reopening = %dx%d, want %dx%d", initial.Width, initial.Height, moved.Width, moved.Height)
 	}
-	w.onLoop(t, func() { gtkWindowFullscreen(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowFullscreen(w.win) })
 	full := moved
 	full.FullScreen = true
 	waitSaved(full)
@@ -83,7 +84,7 @@ func TestDevWindowFrameRestoresSizeAndFullScreen(t *testing.T) {
 		w.onLoop(t, func() { full = gtkWindowIsFullscreen(w.win) != 0 })
 		return full
 	})
-	w.onLoop(t, func() { gtkWindowUnfullscreen(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowUnfullscreen(w.win) })
 	waitSaved(moved)
 	closeWindow(w)
 }

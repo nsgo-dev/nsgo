@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestCanvasResolutionScale rasterizes canvastest.Resolution into half the
@@ -34,19 +35,19 @@ func TestCanvasResolutionScale(t *testing.T) {
 			// The node is laid out in display pixels: GSK's Cairo fallback
 			// stretches a texture into an image in user units and paints
 			// that blended, so a scaled context would blur nearest too.
-			snap := gtkSnapshotNew()
+			snap := ffi.GtkSnapshotNew()
 			appendTiles(snap, v.canvas.raster, scale/canvastest.Scale, true, v.drawing.Smooth())
-			node := gtkSnapshotFreeToNode(snap)
+			node := ffi.GtkSnapshotFreeToNode(snap)
 			defer gskRenderNodeUnref(node)
 			const px = side * canvastest.Scale
-			surface := cairoImageSurfaceCreate(0, px, px)
-			defer cairoSurfaceDestroy(surface)
-			cr := cairoCreate(surface)
-			gskRenderNodeDraw(node, cr)
-			cairoDestroy(cr)
-			cairoSurfaceFlush(surface)
+			surface := ffi.CairoImageSurfaceCreate(0, px, px)
+			defer ffi.CairoSurfaceDestroy(surface)
+			cr := ffi.CairoCreate(surface)
+			ffi.GskRenderNodeDraw(node, cr)
+			ffi.CairoDestroy(cr)
+			ffi.CairoSurfaceFlush(surface)
 			img := image.NewRGBA(image.Rect(0, 0, px, px))
-			data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+			data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 			rows := unsafe.Slice((*byte)(cPointer(data)), stride*px)
 			for y := range px {
 				for x := range px {
@@ -108,17 +109,17 @@ func TestCanvasResolutionScaleNoSeam(t *testing.T) {
 		t.Fatalf("a stretched raster has %d textures, want 1", n)
 	}
 
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	appendTiles(snap, v.canvas.raster, scale, true, true)
-	node := gtkSnapshotFreeToNode(snap)
+	node := ffi.GtkSnapshotFreeToNode(snap)
 	defer gskRenderNodeUnref(node)
-	surface := cairoImageSurfaceCreate(0, width, height)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	gskRenderNodeDraw(node, cr)
-	cairoDestroy(cr)
-	cairoSurfaceFlush(surface)
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	surface := ffi.CairoImageSurfaceCreate(0, width, height)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	ffi.GskRenderNodeDraw(node, cr)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceFlush(surface)
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	rows := unsafe.Slice((*byte)(cPointer(data)), stride*height)
 	for x := 1; x < width-1; x++ {
 		if g := rows[height/2*stride+x*4+1]; g <= 16 || g >= 239 {

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // ICU's sonames and symbols carry its major version (libicuuc.so.74,
@@ -23,22 +24,24 @@ func load() bool {
 		return false
 	}
 	for _, f := range []struct {
-		fn   any
+		addr *uintptr
 		name string
 	}{
-		{&ubrkOpen, "ubrk_open"},
-		{&ubrkClose, "ubrk_close"},
-		{&ubrkFirst, "ubrk_first"},
-		{&ubrkNext, "ubrk_next"},
-		{&ubrkFollowing, "ubrk_following"},
-		{&ubrkPreceding, "ubrk_preceding"},
+		{&ffi.Sym.UbrkOpen, "ubrk_open"},
+		{&ffi.Sym.UbrkClose, "ubrk_close"},
+		{&ffi.Sym.UbrkFirst, "ubrk_first"},
+		{&ffi.Sym.UbrkNext, "ubrk_next"},
+		{&ffi.Sym.UbrkFollowing, "ubrk_following"},
+		{&ffi.Sym.UbrkPreceding, "ubrk_preceding"},
 	} {
 		sym, err := purego.Dlsym(lib, f.name+suffix)
 		if err != nil {
 			return false
 		}
-		purego.RegisterFunc(f.fn, sym)
+		*f.addr = sym
 	}
+	ubrkOpen, ubrkClose, ubrkFirst = ffi.UbrkOpen, ffi.UbrkClose, ffi.UbrkFirst
+	ubrkNext, ubrkFollowing, ubrkPreceding = ffi.UbrkNext, ffi.UbrkFollowing, ffi.UbrkPreceding
 	return true
 }
 

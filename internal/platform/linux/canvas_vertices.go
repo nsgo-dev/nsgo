@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasmesh"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func (p *canvasPlayer) vertices(op *driver.DrawOp) {
@@ -28,7 +29,7 @@ func (p *canvasPlayer) vertices(op *driver.DrawOp) {
 		if e == nil || e.surface == 0 {
 			return
 		}
-		data, stride := cairoImageSurfaceGetData(e.surface), int(cairoImageSurfaceGetStride(e.surface))
+		data, stride := ffi.CairoImageSurfaceGetData(e.surface), int(ffi.CairoImageSurfaceGetStride(e.surface))
 		if data == 0 || stride < e.width*4 {
 			return
 		}

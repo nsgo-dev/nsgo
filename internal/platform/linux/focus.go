@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Focus stays in the newest modal. Every active Tab stop keeps GTK focusable
@@ -67,7 +68,7 @@ func (w *window) inputFocusWidget(v *view) uintptr {
 	if v.textView != 0 {
 		return v.textView
 	}
-	return gtkEditableGetDelegate(v.entry)
+	return ffi.GtkEditableGetDelegate(v.entry)
 }
 
 func (w *window) setViewFocusable(v *view, on bool) {
@@ -75,7 +76,7 @@ func (w *window) setViewFocusable(v *view, on bool) {
 		return
 	}
 	v.focusable = on
-	gtkWidgetSetFocusable(v.widget, boolInt(on))
+	ffi.GtkWidgetSetFocusable(v.widget, boolInt(on))
 }
 
 func (w *window) setEditorFocusable(v *view, on bool) {
@@ -88,7 +89,7 @@ func (w *window) setEditorFocusable(v *view, on bool) {
 		return
 	}
 	v.editorFocusable = on
-	gtkWidgetSetFocusable(editor, boolInt(on))
+	ffi.GtkWidgetSetFocusable(editor, boolInt(on))
 }
 
 func (w *window) clearFocusableSubtree(v *view) {
@@ -219,9 +220,9 @@ func (w *window) focusCommand(v *view, selectionSet bool) {
 	}
 	w.setControlFocus(nil)
 	w.setEditorFocusable(v, true)
-	if gtkEntryGrabFocusWithoutSelecting(v.entry) != 0 && !selectionSet {
+	if ffi.GtkEntryGrabFocusWithoutSelecting(v.entry) != 0 && !selectionSet {
 		end := int32(utf8.RuneCountInString(w.editorText(v)))
-		gtkEditableSelectRegion(v.entry, end, end)
+		ffi.GtkEditableSelectRegion(v.entry, end, end)
 	}
 }
 
@@ -235,7 +236,7 @@ func (w *window) focusView(v *view) {
 		return
 	}
 	w.setViewFocusable(v, true)
-	if gtkWidgetGrabFocus(v.widget) != 0 {
+	if ffi.GtkWidgetGrabFocus(v.widget) != 0 {
 		w.setControlFocus(v)
 	}
 }
@@ -377,14 +378,14 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 	w.focusedPartCanvas, w.focusedPartID = nil, ""
 	if part := stops[next].part; part != nil {
 		w.setControlFocus(nil)
-		gtkWidgetGrabFocus(part.widget)
+		ffi.GtkWidgetGrabFocus(part.widget)
 		return true
 	}
 	stop := stops[next].view
 	if stop.entry != 0 && stop.textView == 0 {
 		w.setControlFocus(nil)
 		w.setEditorFocusable(stop, true)
-		gtkWidgetGrabFocus(stop.entry)
+		ffi.GtkWidgetGrabFocus(stop.entry)
 		return true
 	}
 	w.focusDir = dir

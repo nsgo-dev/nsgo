@@ -11,9 +11,8 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Text inputs are GTK's own: a GtkEntry for one line, or a GtkTextView in
@@ -33,70 +32,6 @@ import (
 type textIter [32]uintptr
 
 var (
-	gtkTextViewNew                  func() uintptr
-	gtkTextViewGetBuffer            func(uintptr) uintptr
-	gtkTextViewSetWrapMode          func(uintptr, int32)
-	gtkTextViewSetEditable          func(uintptr, int32)
-	gtkTextViewSetCursorVisible     func(uintptr, int32)
-	gtkTextViewSetJustification     func(uintptr, int32)
-	gtkTextViewSetAcceptsTab        func(uintptr, int32)
-	gtkTextViewSetInputPurpose      func(uintptr, int32)
-	gtkTextViewSetInputHints        func(uintptr, int32)
-	gtkTextViewSetTopMargin         func(uintptr, int32)
-	gtkTextViewSetBottomMargin      func(uintptr, int32)
-	gtkTextViewSetLeftMargin        func(uintptr, int32)
-	gtkTextViewSetRightMargin       func(uintptr, int32)
-	gtkTextViewResetImContext       func(uintptr)
-	gtkWidgetObserveControllers     func(uintptr) uintptr
-	gtkEventControllerKeyGetType    func() uintptr
-	gtkEventControllerKeyGetIM      func(uintptr) uintptr
-	gtkIMContextReset               func(uintptr)
-	gtkTextBufferSetText            func(uintptr, *byte, int32)
-	gtkTextBufferGetText            func(uintptr, *textIter, *textIter, int32) uintptr
-	gtkTextBufferGetBounds          func(uintptr, *textIter, *textIter)
-	gtkTextBufferGetSelectionBound  func(uintptr, *textIter, *textIter) int32
-	gtkTextBufferGetIterAtOffset    func(uintptr, *textIter, int32)
-	gtkTextBufferSelectRange        func(uintptr, *textIter, *textIter)
-	gtkTextBufferInsert             func(uintptr, uintptr, *byte, int32)
-	gtkTextBufferInsertAtCursor     func(uintptr, *byte, int32)
-	gtkTextBufferDelete             func(uintptr, *textIter, *textIter)
-	gtkTextBufferDeleteSelection    func(uintptr, int32, int32) int32
-	gtkTextBufferBeginUserAction    func(uintptr)
-	gtkTextBufferEndUserAction      func(uintptr)
-	gtkTextBufferGetCanUndo         func(uintptr) int32
-	gtkTextBufferUndo               func(uintptr)
-	gtkTextBufferGetTagTable        func(uintptr) uintptr
-	gtkTextBufferApplyTag           func(uintptr, uintptr, *textIter, *textIter)
-	gtkTextBufferRemoveTag          func(uintptr, uintptr, *textIter, *textIter)
-	gtkTextTagNew                   func(*byte) uintptr
-	gtkTextTagTableAdd              func(uintptr, uintptr) int32
-	gtkTextIterGetOffset            func(uintptr) int32
-	gtkScrolledWindowNew            func() uintptr
-	gtkScrolledWindowSetChild       func(uintptr, uintptr)
-	gtkScrolledWindowSetPolicy      func(uintptr, int32, int32)
-	gtkScrolledWindowGetVadjustment func(uintptr) uintptr
-	gtkAdjustmentGetValue           func(uintptr) float64
-	gtkAdjustmentSetValue           func(uintptr, float64)
-	gtkAdjustmentGetLower           func(uintptr) float64
-	gtkAdjustmentGetUpper           func(uintptr) float64
-	gtkAdjustmentGetPageSize        func(uintptr) float64
-	gtkEditableGetSelectionBounds   func(uintptr, *int32, *int32) int32
-	gtkEditableInsertText           func(uintptr, *byte, int32, uintptr)
-	gtkEditableSetPosition          func(uintptr, int32)
-	gtkEditableGetDelegate          func(uintptr) uintptr
-	gtkEntrySetInputPurpose         func(uintptr, int32)
-	gtkEntrySetInputHints           func(uintptr, int32)
-	gtkEntrySetAttributes           func(uintptr, uintptr)
-	gtkWidgetSetName                func(uintptr, *byte)
-	gtkLabelSetText                 func(uintptr, *byte)
-	gtkLabelSetAttributes           func(uintptr, uintptr)
-	gtkLabelSetXalign               func(uintptr, float32)
-	gtkLabelSetYalign               func(uintptr, float32)
-	gSignalStopEmissionByName       func(uintptr, *byte)
-	gObjectSetStr                   func(uintptr, *byte, *byte, uintptr)
-	gtkStyleContextAddForDisplay    func(uintptr, uintptr, uint32)
-	gtkStyleContextRemoveDisplay    func(uintptr, uintptr)
-
 	cbEntryInsert, cbEntryDelete, cbEntrySelection, cbPreedit                               uintptr
 	cbBufferChanged, cbBufferInsert, cbBufferDelete, cbBufferMark, cbAreaKey, cbInputScroll uintptr
 	editorProviders                                                                         atomic.Int64
@@ -105,88 +40,88 @@ var (
 func bindEditing() {
 	bindEditorFont()
 	for _, f := range []struct {
-		fn   any
+		fn   *uintptr
 		name string
 	}{
-		{&gtkTextViewNew, "gtk_text_view_new"},
-		{&gtkTextViewGetBuffer, "gtk_text_view_get_buffer"},
-		{&gtkTextViewSetWrapMode, "gtk_text_view_set_wrap_mode"},
-		{&gtkTextViewSetEditable, "gtk_text_view_set_editable"},
-		{&gtkTextViewSetCursorVisible, "gtk_text_view_set_cursor_visible"},
-		{&gtkTextViewSetJustification, "gtk_text_view_set_justification"},
-		{&gtkTextViewSetAcceptsTab, "gtk_text_view_set_accepts_tab"},
-		{&gtkTextViewSetInputPurpose, "gtk_text_view_set_input_purpose"},
-		{&gtkTextViewSetInputHints, "gtk_text_view_set_input_hints"},
-		{&gtkTextViewSetTopMargin, "gtk_text_view_set_top_margin"},
-		{&gtkTextViewSetBottomMargin, "gtk_text_view_set_bottom_margin"},
-		{&gtkTextViewSetLeftMargin, "gtk_text_view_set_left_margin"},
-		{&gtkTextViewSetRightMargin, "gtk_text_view_set_right_margin"},
-		{&gtkTextViewResetImContext, "gtk_text_view_reset_im_context"},
-		{&gtkWidgetObserveControllers, "gtk_widget_observe_controllers"},
-		{&gtkEventControllerKeyGetType, "gtk_event_controller_key_get_type"},
-		{&gtkEventControllerKeyGetIM, "gtk_event_controller_key_get_im_context"},
-		{&gtkIMContextReset, "gtk_im_context_reset"},
-		{&gtkTextBufferSetText, "gtk_text_buffer_set_text"},
-		{&gtkTextBufferGetText, "gtk_text_buffer_get_text"},
-		{&gtkTextBufferGetBounds, "gtk_text_buffer_get_bounds"},
-		{&gtkTextBufferGetSelectionBound, "gtk_text_buffer_get_selection_bounds"},
-		{&gtkTextBufferGetIterAtOffset, "gtk_text_buffer_get_iter_at_offset"},
-		{&gtkTextBufferSelectRange, "gtk_text_buffer_select_range"},
-		{&gtkTextBufferInsert, "gtk_text_buffer_insert"},
-		{&gtkTextBufferInsertAtCursor, "gtk_text_buffer_insert_at_cursor"},
-		{&gtkTextBufferDelete, "gtk_text_buffer_delete"},
-		{&gtkTextBufferDeleteSelection, "gtk_text_buffer_delete_selection"},
-		{&gtkTextBufferBeginUserAction, "gtk_text_buffer_begin_user_action"},
-		{&gtkTextBufferEndUserAction, "gtk_text_buffer_end_user_action"},
-		{&gtkTextBufferGetCanUndo, "gtk_text_buffer_get_can_undo"},
-		{&gtkTextBufferUndo, "gtk_text_buffer_undo"},
-		{&gtkTextBufferGetTagTable, "gtk_text_buffer_get_tag_table"},
-		{&gtkTextBufferApplyTag, "gtk_text_buffer_apply_tag"},
-		{&gtkTextBufferRemoveTag, "gtk_text_buffer_remove_tag"},
-		{&gtkTextTagNew, "gtk_text_tag_new"},
-		{&gtkTextTagTableAdd, "gtk_text_tag_table_add"},
-		{&gtkTextIterGetOffset, "gtk_text_iter_get_offset"},
-		{&gtkScrolledWindowNew, "gtk_scrolled_window_new"},
-		{&gtkScrolledWindowSetChild, "gtk_scrolled_window_set_child"},
-		{&gtkScrolledWindowSetPolicy, "gtk_scrolled_window_set_policy"},
-		{&gtkScrolledWindowGetVadjustment, "gtk_scrolled_window_get_vadjustment"},
-		{&gtkAdjustmentGetValue, "gtk_adjustment_get_value"},
-		{&gtkAdjustmentSetValue, "gtk_adjustment_set_value"},
-		{&gtkAdjustmentGetLower, "gtk_adjustment_get_lower"},
-		{&gtkAdjustmentGetUpper, "gtk_adjustment_get_upper"},
-		{&gtkAdjustmentGetPageSize, "gtk_adjustment_get_page_size"},
-		{&gtkEditableGetSelectionBounds, "gtk_editable_get_selection_bounds"},
-		{&gtkEditableInsertText, "gtk_editable_insert_text"},
-		{&gtkEditableSetPosition, "gtk_editable_set_position"},
-		{&gtkEditableGetDelegate, "gtk_editable_get_delegate"},
-		{&gtkEntrySetInputPurpose, "gtk_entry_set_input_purpose"},
-		{&gtkEntrySetInputHints, "gtk_entry_set_input_hints"},
-		{&gtkEntrySetAttributes, "gtk_entry_set_attributes"},
-		{&gtkWidgetSetName, "gtk_widget_set_name"},
-		{&gtkLabelSetText, "gtk_label_set_text"},
-		{&gtkLabelSetAttributes, "gtk_label_set_attributes"},
-		{&gtkLabelSetXalign, "gtk_label_set_xalign"},
-		{&gtkLabelSetYalign, "gtk_label_set_yalign"},
-		{&gtkStyleContextAddForDisplay, "gtk_style_context_add_provider_for_display"},
-		{&gtkStyleContextRemoveDisplay, "gtk_style_context_remove_provider_for_display"},
+		{&ffi.Sym.GtkTextViewNew, "gtk_text_view_new"},
+		{&ffi.Sym.GtkTextViewGetBuffer, "gtk_text_view_get_buffer"},
+		{&ffi.Sym.GtkTextViewSetWrapMode, "gtk_text_view_set_wrap_mode"},
+		{&ffi.Sym.GtkTextViewSetEditable, "gtk_text_view_set_editable"},
+		{&ffi.Sym.GtkTextViewSetCursorVisible, "gtk_text_view_set_cursor_visible"},
+		{&ffi.Sym.GtkTextViewSetJustification, "gtk_text_view_set_justification"},
+		{&ffi.Sym.GtkTextViewSetAcceptsTab, "gtk_text_view_set_accepts_tab"},
+		{&ffi.Sym.GtkTextViewSetInputPurpose, "gtk_text_view_set_input_purpose"},
+		{&ffi.Sym.GtkTextViewSetInputHints, "gtk_text_view_set_input_hints"},
+		{&ffi.Sym.GtkTextViewSetTopMargin, "gtk_text_view_set_top_margin"},
+		{&ffi.Sym.GtkTextViewSetBottomMargin, "gtk_text_view_set_bottom_margin"},
+		{&ffi.Sym.GtkTextViewSetLeftMargin, "gtk_text_view_set_left_margin"},
+		{&ffi.Sym.GtkTextViewSetRightMargin, "gtk_text_view_set_right_margin"},
+		{&ffi.Sym.GtkTextViewResetImContext, "gtk_text_view_reset_im_context"},
+		{&ffi.Sym.GtkWidgetObserveControllers, "gtk_widget_observe_controllers"},
+		{&ffi.Sym.GtkEventControllerKeyGetType, "gtk_event_controller_key_get_type"},
+		{&ffi.Sym.GtkEventControllerKeyGetImContext, "gtk_event_controller_key_get_im_context"},
+		{&ffi.Sym.GtkImContextReset, "gtk_im_context_reset"},
+		{&ffi.Sym.GtkTextBufferSetText, "gtk_text_buffer_set_text"},
+		{&ffi.Sym.GtkTextBufferGetText, "gtk_text_buffer_get_text"},
+		{&ffi.Sym.GtkTextBufferGetBounds, "gtk_text_buffer_get_bounds"},
+		{&ffi.Sym.GtkTextBufferGetSelectionBounds, "gtk_text_buffer_get_selection_bounds"},
+		{&ffi.Sym.GtkTextBufferGetIterAtOffset, "gtk_text_buffer_get_iter_at_offset"},
+		{&ffi.Sym.GtkTextBufferSelectRange, "gtk_text_buffer_select_range"},
+		{&ffi.Sym.GtkTextBufferInsert, "gtk_text_buffer_insert"},
+		{&ffi.Sym.GtkTextBufferInsertAtCursor, "gtk_text_buffer_insert_at_cursor"},
+		{&ffi.Sym.GtkTextBufferDelete, "gtk_text_buffer_delete"},
+		{&ffi.Sym.GtkTextBufferDeleteSelection, "gtk_text_buffer_delete_selection"},
+		{&ffi.Sym.GtkTextBufferBeginUserAction, "gtk_text_buffer_begin_user_action"},
+		{&ffi.Sym.GtkTextBufferEndUserAction, "gtk_text_buffer_end_user_action"},
+		{&ffi.Sym.GtkTextBufferGetCanUndo, "gtk_text_buffer_get_can_undo"},
+		{&ffi.Sym.GtkTextBufferUndo, "gtk_text_buffer_undo"},
+		{&ffi.Sym.GtkTextBufferGetTagTable, "gtk_text_buffer_get_tag_table"},
+		{&ffi.Sym.GtkTextBufferApplyTag, "gtk_text_buffer_apply_tag"},
+		{&ffi.Sym.GtkTextBufferRemoveTag, "gtk_text_buffer_remove_tag"},
+		{&ffi.Sym.GtkTextTagNew, "gtk_text_tag_new"},
+		{&ffi.Sym.GtkTextTagTableAdd, "gtk_text_tag_table_add"},
+		{&ffi.Sym.GtkTextIterGetOffset, "gtk_text_iter_get_offset"},
+		{&ffi.Sym.GtkScrolledWindowNew, "gtk_scrolled_window_new"},
+		{&ffi.Sym.GtkScrolledWindowSetChild, "gtk_scrolled_window_set_child"},
+		{&ffi.Sym.GtkScrolledWindowSetPolicy, "gtk_scrolled_window_set_policy"},
+		{&ffi.Sym.GtkScrolledWindowGetVadjustment, "gtk_scrolled_window_get_vadjustment"},
+		{&ffi.Sym.GtkAdjustmentGetValue, "gtk_adjustment_get_value"},
+		{&ffi.Sym.GtkAdjustmentSetValue, "gtk_adjustment_set_value"},
+		{&ffi.Sym.GtkAdjustmentGetLower, "gtk_adjustment_get_lower"},
+		{&ffi.Sym.GtkAdjustmentGetUpper, "gtk_adjustment_get_upper"},
+		{&ffi.Sym.GtkAdjustmentGetPageSize, "gtk_adjustment_get_page_size"},
+		{&ffi.Sym.GtkEditableGetSelectionBounds, "gtk_editable_get_selection_bounds"},
+		{&ffi.Sym.GtkEditableInsertText, "gtk_editable_insert_text"},
+		{&ffi.Sym.GtkEditableSetPosition, "gtk_editable_set_position"},
+		{&ffi.Sym.GtkEditableGetDelegate, "gtk_editable_get_delegate"},
+		{&ffi.Sym.GtkEntrySetInputPurpose, "gtk_entry_set_input_purpose"},
+		{&ffi.Sym.GtkEntrySetInputHints, "gtk_entry_set_input_hints"},
+		{&ffi.Sym.GtkEntrySetAttributes, "gtk_entry_set_attributes"},
+		{&ffi.Sym.GtkWidgetSetName, "gtk_widget_set_name"},
+		{&ffi.Sym.GtkLabelSetText, "gtk_label_set_text"},
+		{&ffi.Sym.GtkLabelSetAttributes, "gtk_label_set_attributes"},
+		{&ffi.Sym.GtkLabelSetXalign, "gtk_label_set_xalign"},
+		{&ffi.Sym.GtkLabelSetYalign, "gtk_label_set_yalign"},
+		{&ffi.Sym.GtkStyleContextAddProviderForDisplay, "gtk_style_context_add_provider_for_display"},
+		{&ffi.Sym.GtkStyleContextRemoveProviderForDisplay, "gtk_style_context_remove_provider_for_display"},
 	} {
-		purego.RegisterLibFunc(f.fn, gtkLib, f.name)
+		bindSym(f.fn, gtkLib, f.name)
 	}
-	purego.RegisterLibFunc(&gSignalStopEmissionByName, gobjectLib, "g_signal_stop_emission_by_name")
-	purego.RegisterLibFunc(&gObjectSetStr, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GSignalStopEmissionByName, gobjectLib, "g_signal_stop_emission_by_name")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
 }
 
 func init() {
-	cbEntryInsert = newCallback(entryInsertCallback)
-	cbEntryDelete = newCallback(entryDeleteCallback)
-	cbEntrySelection = newCallback(entrySelectionCallback)
-	cbPreedit = newCallback(preeditCallback)
-	cbBufferChanged = newCallback(bufferChangedCallback)
-	cbBufferInsert = newCallback(bufferInsertCallback)
-	cbBufferDelete = newCallback(bufferDeleteCallback)
-	cbBufferMark = newCallback(bufferMarkCallback)
-	cbAreaKey = newCallback(areaKeyCallback)
-	cbInputScroll = newCallback(inputScrollCallback)
+	cbEntryInsert = ffi.EntryInsertCallback(entryInsertCallback)
+	cbEntryDelete = ffi.EntryDeleteCallback(entryDeleteCallback)
+	cbEntrySelection = ffi.EntrySelectionCallback(entrySelectionCallback)
+	cbPreedit = ffi.PreeditCallback(preeditCallback)
+	cbBufferChanged = ffi.BufferChangedCallback(bufferChangedCallback)
+	cbBufferInsert = ffi.BufferInsertCallback(bufferInsertCallback)
+	cbBufferDelete = ffi.BufferDeleteCallback(bufferDeleteCallback)
+	cbBufferMark = ffi.BufferMarkCallback(bufferMarkCallback)
+	cbAreaKey = ffi.AreaKeyCallback(areaKeyCallback)
+	cbInputScroll = ffi.InputScrollCallback(inputScrollCallback)
 }
 
 // cssColor is c in CSS.
@@ -285,7 +220,7 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		// before turning disabled/read-only or rebuilding the editor.
 		if v.textView != 0 && v.preedit.Active() {
 			v.preedit.BeginForceFinish()
-			gtkTextViewResetImContext(v.textView)
+			ffi.GtkTextViewResetImContext(v.textView)
 		}
 		w.finishPreedit(v)
 	}
@@ -316,19 +251,19 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		if in.HideIndicator {
 			vpolicy = 3
 		}
-		gtkScrolledWindowSetPolicy(v.entry, 2, vpolicy)
+		ffi.GtkScrolledWindowSetPolicy(v.entry, 2, vpolicy)
 		tv := v.textView
 		directTree(v.entry, dir)
-		gtkWidgetSetDirection(v.hint, dir)
-		gtkTextViewSetEditable(tv, editable)
-		gtkTextViewSetCursorVisible(tv, boolInt(!in.HideCaret && !in.Readonly))
-		gtkTextViewSetInputPurpose(tv, purpose)
-		gtkTextViewSetInputHints(tv, hints)
+		ffi.GtkWidgetSetDirection(v.hint, dir)
+		ffi.GtkTextViewSetEditable(tv, editable)
+		ffi.GtkTextViewSetCursorVisible(tv, boolInt(!in.HideCaret && !in.Readonly))
+		ffi.GtkTextViewSetInputPurpose(tv, purpose)
+		ffi.GtkTextViewSetInputHints(tv, hints)
 		p := in.Padding
-		gtkTextViewSetTopMargin(tv, int32(math.Round(float64(p.Top))))
-		gtkTextViewSetBottomMargin(tv, int32(math.Round(float64(p.Bottom))))
-		gtkTextViewSetLeftMargin(tv, int32(math.Round(float64(p.Left))))
-		gtkTextViewSetRightMargin(tv, int32(math.Round(float64(p.Right))))
+		ffi.GtkTextViewSetTopMargin(tv, int32(math.Round(float64(p.Top))))
+		ffi.GtkTextViewSetBottomMargin(tv, int32(math.Round(float64(p.Bottom))))
+		ffi.GtkTextViewSetLeftMargin(tv, int32(math.Round(float64(p.Left))))
+		ffi.GtkTextViewSetRightMargin(tv, int32(math.Round(float64(p.Right))))
 		justify, x := int32(0), float32(0)
 		if in.Style.RTL {
 			justify, x = 1, 1
@@ -343,9 +278,9 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 				justify, x = 1, 1
 			}
 		}
-		gtkTextViewSetJustification(tv, justify)
-		gtkLabelSetText(v.hint, cstr(in.Placeholder))
-		gtkLabelSetXalign(v.hint, x)
+		ffi.GtkTextViewSetJustification(tv, justify)
+		ffi.GtkLabelSetText(v.hint, cstr(in.Placeholder))
+		ffi.GtkLabelSetXalign(v.hint, x)
 		setWidgetLanguage(v.hint, in.Style.Font.Language, in.Placeholder, true)
 		text := w.editorText(v)
 		w.applyBufferStyle(v, text)
@@ -353,22 +288,22 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		v.showHint(text)
 	} else {
 		directTree(v.entry, dir)
-		gtkEntrySetPlaceholderText(v.entry, cstr(in.Placeholder))
-		gtkEntrySetVisibility(v.entry, boolInt(!in.Masked))
-		gtkEditableSetEditable(v.entry, editable)
-		gtkEntrySetInputPurpose(v.entry, purpose)
-		gtkEntrySetInputHints(v.entry, hints)
+		ffi.GtkEntrySetPlaceholderText(v.entry, cstr(in.Placeholder))
+		ffi.GtkEntrySetVisibility(v.entry, boolInt(!in.Masked))
+		ffi.GtkEditableSetEditable(v.entry, editable)
+		ffi.GtkEntrySetInputPurpose(v.entry, purpose)
+		ffi.GtkEntrySetInputHints(v.entry, hints)
 		setWidgetLanguage(v.entry, in.Style.Font.Language, "", false)
 		switch in.Style.Align {
 		case driver.TextAlignCenter:
-			gtkEntrySetAlignment(v.entry, 0.5)
+			ffi.GtkEntrySetAlignment(v.entry, 0.5)
 		case driver.TextAlignEnd:
-			gtkEntrySetAlignment(v.entry, 1)
+			ffi.GtkEntrySetAlignment(v.entry, 1)
 		default:
-			gtkEntrySetAlignment(v.entry, 0)
+			ffi.GtkEntrySetAlignment(v.entry, 0)
 		}
 	}
-	gtkWidgetSetSensitive(v.entry, boolInt(!in.Disabled))
+	ffi.GtkWidgetSetSensitive(v.entry, boolInt(!in.Disabled))
 	// GTK takes the focus from an editor it makes insensitive without its focus controller's leave, so the blur is reported here, after the composition finished above.
 	if in.Disabled && w.focus == v {
 		w.focus = nil
@@ -452,23 +387,23 @@ func (w *window) makeEditor(v *view, multiline bool) {
 	firstView := firstChildView(v.widget)
 	if multiline {
 		// The placeholder is exposed on the text view itself (GTK_ACCESSIBLE_PROPERTY_PLACEHOLDER), so its drawn label stays out of AT-SPI.
-		v.hint = newAccessibleWidget(gtkLabelGetType(), enumValue("role", placeholderLabelRole))
-		gObjectRefSink(v.hint)
-		gtkWidgetSetFocusable(v.hint, 0)
-		gtkWidgetSetCanTarget(v.hint, 0)
-		gtkLabelSetWrap(v.hint, 1)
+		v.hint = newAccessibleWidget(ffi.GtkLabelGetType(), enumValue("role", placeholderLabelRole))
+		ffi.GObjectRefSink(v.hint)
+		ffi.GtkWidgetSetFocusable(v.hint, 0)
+		ffi.GtkWidgetSetCanTarget(v.hint, 0)
+		ffi.GtkLabelSetWrap(v.hint, 1)
 		// At the top of the content box, where the text view's first line is: a label centers its lines in its box.
-		gtkLabelSetYalign(v.hint, 0)
-		gtkWidgetSetName(v.hint, cstr(editorName(v)+"-hint"))
-		gtkWidgetInsertBefore(v.hint, v.widget, firstView)
-		v.entry = gtkScrolledWindowNew()
-		gObjectRefSink(v.entry)
-		gtkScrolledWindowSetPolicy(v.entry, 2, 1) // never across, as needed down
-		v.textView = gtkTextViewNew()
-		gtkTextViewSetWrapMode(v.textView, 3) // words, then characters
-		gtkTextViewSetAcceptsTab(v.textView, 0)
-		gtkScrolledWindowSetChild(v.entry, v.textView)
-		v.buffer = gtkTextViewGetBuffer(v.textView)
+		ffi.GtkLabelSetYalign(v.hint, 0)
+		ffi.GtkWidgetSetName(v.hint, cstr(editorName(v)+"-hint"))
+		ffi.GtkWidgetInsertBefore(v.hint, v.widget, firstView)
+		v.entry = ffi.GtkScrolledWindowNew()
+		ffi.GObjectRefSink(v.entry)
+		ffi.GtkScrolledWindowSetPolicy(v.entry, 2, 1) // never across, as needed down
+		v.textView = ffi.GtkTextViewNew()
+		ffi.GtkTextViewSetWrapMode(v.textView, 3) // words, then characters
+		ffi.GtkTextViewSetAcceptsTab(v.textView, 0)
+		ffi.GtkScrolledWindowSetChild(v.entry, v.textView)
+		v.buffer = ffi.GtkTextViewGetBuffer(v.textView)
 		w.entries[v.textView] = v
 		w.entries[v.buffer] = v
 		gSignalConnect(v.buffer, "changed", cbBufferChanged, w.handle)
@@ -479,26 +414,26 @@ func (w *window) makeEditor(v *view, multiline bool) {
 		gSignalConnect(v.textView, "paste-clipboard", cbPasteClipboard, w.handle)
 		// Added after GtkTextView's own focus controller so GTK's focus-out
 		// tells the GtkIMContext to leave before our leave callback runs.
-		focus := gtkEventControllerFocusNew()
+		focus := ffi.GtkEventControllerFocusNew()
 		gSignalConnect(focus, "enter", cbEntryFocusEnter, w.handle)
 		gSignalConnect(focus, "leave", cbEntryFocusLeave, w.handle)
-		gtkWidgetAddController(v.textView, focus)
+		ffi.GtkWidgetAddController(v.textView, focus)
 		w.entries[focus] = v
-		v.vadj = gtkScrolledWindowGetVadjustment(v.entry)
+		v.vadj = ffi.GtkScrolledWindowGetVadjustment(v.entry)
 		if v.vadj != 0 {
 			w.entries[v.vadj] = v
 			gSignalConnect(v.vadj, "value-changed", cbInputScroll, w.handle)
 			gSignalConnect(v.vadj, "changed", cbInputScroll, w.handle)
 		}
-		keys := gtkEventControllerKeyNew()
-		gtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
+		keys := ffi.GtkEventControllerKeyNew()
+		ffi.GtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
 		gSignalConnect(keys, "key-pressed", cbAreaKey, w.handle)
-		gtkWidgetAddController(v.textView, keys)
+		ffi.GtkWidgetAddController(v.textView, keys)
 		w.entries[keys] = v
-		gtkWidgetSetName(v.textView, cstr(editorName(v)))
+		ffi.GtkWidgetSetName(v.textView, cstr(editorName(v)))
 	} else {
 		v.entry = newEntry()
-		gObjectRefSink(v.entry)
+		ffi.GObjectRefSink(v.entry)
 		gSignalConnect(v.entry, "changed", cbEntryChanged, w.handle)
 		gSignalConnect(v.entry, "activate", cbEntryActivate, w.handle)
 		gSignalConnect(v.entry, "insert-text", cbEntryInsert, w.handle)
@@ -508,29 +443,29 @@ func (w *window) makeEditor(v *view, multiline bool) {
 		// The entry's text widget, not the entry, takes the focus. Adding our
 		// focus controller after GtkText's own ensures GTK's focus-out runs
 		// gtk_im_context_focus_out before our leave callback commits or blurs.
-		if text := gtkEditableGetDelegate(v.entry); text != 0 {
-			focus := gtkEventControllerFocusNew()
+		if text := ffi.GtkEditableGetDelegate(v.entry); text != 0 {
+			focus := ffi.GtkEventControllerFocusNew()
 			gSignalConnect(focus, "enter", cbEntryFocusEnter, w.handle)
 			gSignalConnect(focus, "leave", cbEntryFocusLeave, w.handle)
-			gtkWidgetAddController(text, focus)
+			ffi.GtkWidgetAddController(text, focus)
 			w.entries[focus] = v
 			gSignalConnect(text, "preedit-changed", cbPreedit, w.handle)
 			gSignalConnect(text, "paste-clipboard", cbPasteClipboard, w.handle)
 			w.entries[text] = v
 			trackAccessText(v, v.entry, text)
 		}
-		gtkWidgetSetName(v.entry, cstr(editorName(v)))
+		ffi.GtkWidgetSetName(v.entry, cstr(editorName(v)))
 	}
 	// Hosted in the input's widget underneath any overlay children such as a Scrollbar host.
-	gtkWidgetInsertBefore(v.entry, v.widget, firstView)
+	ffi.GtkWidgetInsertBefore(v.entry, v.widget, firstView)
 	w.entries[v.entry] = v
 	v.editorFocusable = w.inputFocusWidget(v) != 0
 	if v.viewProps().ActiveDescendant != 0 || v.viewProps().Controls != nil {
 		w.updateActiveAndControlsRelations(v)
 	}
 	if v.provider == 0 {
-		v.provider = gtkCssProviderNew()
-		gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), v.provider, 800)
+		v.provider = ffi.GtkCssProviderNew()
+		ffi.GtkStyleContextAddProviderForDisplay(ffi.GdkDisplayGetDefault(), v.provider, 800)
 		editorProviders.Add(1)
 	}
 }
@@ -569,31 +504,31 @@ func (w *window) dropEditor(v *view) {
 func setWidgetLanguage(widget uintptr, language, text string, label bool) {
 	if language == "" {
 		if label {
-			gtkLabelSetAttributes(widget, 0)
+			ffi.GtkLabelSetAttributes(widget, 0)
 		} else {
-			gtkEntrySetAttributes(widget, 0)
+			ffi.GtkEntrySetAttributes(widget, 0)
 		}
 		return
 	}
-	list := pangoAttrListNew()
-	if attr := pangoAttrLanguageNew(pangoLanguageFromString(cstr(language))); attr != 0 {
+	list := ffi.PangoAttrListNew()
+	if attr := ffi.PangoAttrLanguageNew(ffi.PangoLanguageFromString(cstr(language))); attr != 0 {
 		setAttributeRange(attr, 0, ^uint32(0))
-		pangoAttrListInsert(list, attr)
+		ffi.PangoAttrListInsert(list, attr)
 	}
 	if label && driver.KeepAllWords(language) && text != "" {
 		for _, r := range driver.KeepAllWordRanges(text) {
-			if attr := pangoAttrAllowBreaksNew(0); attr != 0 {
+			if attr := ffi.PangoAttrAllowBreaksNew(0); attr != 0 {
 				setAttributeRange(attr, uint32(r[0]), uint32(r[1]))
-				pangoAttrListInsert(list, attr)
+				ffi.PangoAttrListInsert(list, attr)
 			}
 		}
 	}
 	if label {
-		gtkLabelSetAttributes(widget, list)
+		ffi.GtkLabelSetAttributes(widget, list)
 	} else {
-		gtkEntrySetAttributes(widget, list)
+		ffi.GtkEntrySetAttributes(widget, list)
 	}
-	pangoAttrListUnref(list)
+	ffi.PangoAttrListUnref(list)
 }
 
 // applyBufferStyle updates language, word breaks and baselines after edits and reflow.
@@ -604,15 +539,15 @@ func (w *window) applyBufferStyle(v *view, text string) {
 	w.alignBuffer(v, text, &start, &end)
 	if lang != "" {
 		if v.langTag == 0 {
-			tag := gtkTextTagNew(nil)
-			gtkTextTagTableAdd(gtkTextBufferGetTagTable(v.buffer), tag)
+			tag := ffi.GtkTextTagNew(nil)
+			ffi.GtkTextTagTableAdd(ffi.GtkTextBufferGetTagTable(v.buffer), tag)
 			gObjectUnref(tag)
 			v.langTag = tag
 		}
-		gObjectSetStr(v.langTag, cstr("language"), cstr(lang), 0)
+		ffi.GObjectSetString(v.langTag, cstr("language"), cstr(lang), 0)
 		gtkTextBufferApplyTag(v.buffer, v.langTag, &start, &end)
 	} else if v.langTag != 0 {
-		gObjectSetBool(v.langTag, cstr("language-set"), 0, 0)
+		ffi.GObjectSetInt(v.langTag, cstr("language-set"), 0, 0)
 		gtkTextBufferRemoveTag(v.buffer, v.langTag, &start, &end)
 	}
 	if v.keepAllTag != 0 {
@@ -622,9 +557,9 @@ func (w *window) applyBufferStyle(v *view, text string) {
 		ranges := keepAllRuneRanges(text)
 		if len(ranges) > 0 {
 			if v.keepAllTag == 0 {
-				tag := gtkTextTagNew(nil)
-				gObjectSetBool(tag, cstr("allow-breaks"), 0, 0)
-				gtkTextTagTableAdd(gtkTextBufferGetTagTable(v.buffer), tag)
+				tag := ffi.GtkTextTagNew(nil)
+				ffi.GObjectSetInt(tag, cstr("allow-breaks"), 0, 0)
+				ffi.GtkTextTagTableAdd(ffi.GtkTextBufferGetTagTable(v.buffer), tag)
 				gObjectUnref(tag)
 				v.keepAllTag = tag
 			}
@@ -641,7 +576,7 @@ func (w *window) applyBufferStyle(v *view, text string) {
 // releaseEditor lets a deleted input's editor and CSS go.
 func (w *window) releaseEditor(v *view) {
 	if v.provider != 0 {
-		gtkStyleContextRemoveDisplay(gdkDisplayGetDefault(), v.provider)
+		ffi.GtkStyleContextRemoveProviderForDisplay(ffi.GdkDisplayGetDefault(), v.provider)
 		gObjectUnref(v.provider)
 		editorProviders.Add(-1)
 		v.provider = 0
@@ -655,7 +590,7 @@ func (w *window) releaseEditor(v *view) {
 // styleEntry reloads the editor's CSS from its input configuration.
 func (w *window) styleEntry(v *view) {
 	if v.provider != 0 {
-		gtkCssProviderLoadFromString(v.provider, cstr(entryStyle(v)))
+		ffi.GtkCssProviderLoadFromString(v.provider, cstr(entryStyle(v)))
 	}
 }
 
@@ -670,7 +605,7 @@ func (w *window) editorText(v *view) string {
 		return s
 	}
 	if v.entry != 0 {
-		return goString(gtkEditableGetText(v.entry))
+		return goString(ffi.GtkEditableGetText(v.entry))
 	}
 	return ""
 }
@@ -686,9 +621,9 @@ func (w *window) setText(v *view, text string) {
 	_, oldEnd := w.selection(v)
 	v.setting = true
 	if v.buffer != 0 {
-		gtkTextBufferSetText(v.buffer, cstr(text), -1)
+		ffi.GtkTextBufferSetText(v.buffer, cstr(text), -1)
 	} else {
-		gtkEditableSetText(v.entry, cstr(text))
+		ffi.GtkEditableSetText(v.entry, cstr(text))
 	}
 	newLen := utf8.RuneCountInString(text)
 	at := min(oldEnd, newLen)
@@ -701,7 +636,7 @@ func (w *window) setText(v *view, text string) {
 		gtkTextBufferSelectRange(v.buffer, &it, &it)
 		runtime.KeepAlive(&it)
 	} else {
-		gtkEditableSelectRegion(v.entry, int32(at), int32(at))
+		ffi.GtkEditableSelectRegion(v.entry, int32(at), int32(at))
 	}
 	v.setting = false
 	u := unitsOf(text, at)
@@ -717,7 +652,7 @@ func (w *window) updateHint(v *view) {
 }
 
 func (v *view) showHint(text string) {
-	gtkWidgetSetVisible(v.hint, boolInt(shouldShowHint(v.inputConfig().Placeholder, text, v.preedit.Active())))
+	ffi.GtkWidgetSetVisible(v.hint, boolInt(shouldShowHint(v.inputConfig().Placeholder, text, v.preedit.Active())))
 }
 
 // setValue sets an input's text unless the user edited it after edit
@@ -733,13 +668,13 @@ func (w *window) selection(v *view) (start, end int) {
 	if v.buffer != 0 {
 		var s, e textIter
 		gtkTextBufferGetSelectionBound(v.buffer, &s, &e)
-		so, eo := int(gtkTextIterGetOffset(uintptr(unsafe.Pointer(&s)))), int(gtkTextIterGetOffset(uintptr(unsafe.Pointer(&e))))
+		so, eo := int(ffi.GtkTextIterGetOffset(uintptr(unsafe.Pointer(&s)))), int(ffi.GtkTextIterGetOffset(uintptr(unsafe.Pointer(&e))))
 		runtime.KeepAlive(&s)
 		runtime.KeepAlive(&e)
 		return so, eo
 	}
 	var s, e int32
-	gtkEditableGetSelectionBounds(v.entry, &s, &e)
+	ffi.GtkEditableGetSelectionBounds(v.entry, &s, &e)
 	return int(min(s, e)), int(max(s, e))
 }
 
@@ -774,7 +709,7 @@ func (w *window) selectRange(v *view, r driver.TextRange) {
 		gtkTextBufferGetIterAtOffset(v.buffer, &e, int32(start))
 		gtkTextBufferSelectRange(v.buffer, &s, &e)
 	} else {
-		gtkEditableSelectRegion(v.entry, int32(start), int32(end))
+		ffi.GtkEditableSelectRegion(v.entry, int32(start), int32(end))
 	}
 	v.setting = false
 	v.fs.SetSelection(driver.TextRange{Start: unitsOf(text, start), End: unitsOf(text, end)})
@@ -805,29 +740,29 @@ func (w *window) commitComposition(v *view) {
 func resetInputMethod(v *view) {
 	widget := v.textView
 	if widget == 0 {
-		widget = gtkEditableGetDelegate(v.entry)
+		widget = ffi.GtkEditableGetDelegate(v.entry)
 	}
 	if widget == 0 {
 		return
 	}
-	controllers := gtkWidgetObserveControllers(widget)
+	controllers := ffi.GtkWidgetObserveControllers(widget)
 	if controllers == 0 {
 		return
 	}
 	defer gObjectUnref(controllers)
-	key := gtkEventControllerKeyGetType()
-	for i := range gListModelGetNItems(controllers) {
-		c := gListModelGetItem(controllers, i)
+	key := ffi.GtkEventControllerKeyGetType()
+	for i := range ffi.GListModelGetNItems(controllers) {
+		c := ffi.GListModelGetItem(controllers, i)
 		if c == 0 {
 			continue
 		}
 		var im uintptr
-		if gTypeIsA(c, key) != 0 {
-			im = gtkEventControllerKeyGetIM(c)
+		if ffi.GTypeCheckInstanceIsA(c, key) != 0 {
+			im = ffi.GtkEventControllerKeyGetImContext(c)
 		}
 		gObjectUnref(c)
 		if im != 0 {
-			gtkIMContextReset(im)
+			ffi.GtkImContextReset(im)
 			return
 		}
 	}
@@ -844,7 +779,7 @@ func (w *window) insertText(v *view, text string) {
 	if v.preedit.Active() {
 		if v.textView != 0 {
 			v.preedit.BeginForceFinish()
-			gtkTextViewResetImContext(v.textView)
+			ffi.GtkTextViewResetImContext(v.textView)
 		}
 		w.finishPreedit(v)
 	}
@@ -860,7 +795,7 @@ func (w *window) insertText(v *view, text string) {
 	caretChar := startChar + utf8.RuneCountInString(edit.Text)
 	v.setting = true
 	if v.buffer != 0 {
-		gtkTextBufferBeginUserAction(v.buffer)
+		ffi.GtkTextBufferBeginUserAction(v.buffer)
 		var s, e textIter
 		gtkTextBufferGetIterAtOffset(v.buffer, &s, int32(startChar))
 		if startChar != endChar {
@@ -868,32 +803,32 @@ func (w *window) insertText(v *view, text string) {
 			gtkTextBufferDelete(v.buffer, &s, &e)
 		}
 		if edit.Text != "" {
-			gtkTextBufferInsert(v.buffer, uintptr(unsafe.Pointer(&s)), cstr(edit.Text), int32(len(edit.Text)))
+			ffi.GtkTextBufferInsert(v.buffer, uintptr(unsafe.Pointer(&s)), cstr(edit.Text), int32(len(edit.Text)))
 		}
 		gtkTextBufferSelectRange(v.buffer, &s, &s)
 		runtime.KeepAlive(&s)
 		runtime.KeepAlive(&e)
-		gtkTextBufferEndUserAction(v.buffer)
+		ffi.GtkTextBufferEndUserAction(v.buffer)
 	} else {
-		gtkEditableSelectRegion(v.entry, int32(startChar), int32(endChar))
-		if delegate := gtkEditableGetDelegate(v.entry); delegate != 0 {
+		ffi.GtkEditableSelectRegion(v.entry, int32(startChar), int32(endChar))
+		if delegate := ffi.GtkEditableGetDelegate(v.entry); delegate != 0 {
 			if startChar != endChar {
-				gSignalEmitByName(delegate, cstr("backspace"))
+				ffi.GSignalEmitByName(delegate, cstr("backspace"))
 			}
 			if edit.Text != "" {
-				gSignalEmitByNameStr(delegate, cstr("insert-at-cursor"), cstr(edit.Text))
+				ffi.GSignalEmitByNameString(delegate, cstr("insert-at-cursor"), cstr(edit.Text))
 			}
 		} else {
 			if startChar != endChar {
-				gtkEditableDeleteSelection(v.entry)
+				ffi.GtkEditableDeleteSelection(v.entry)
 			}
 			if edit.Text != "" {
 				pos := int32(startChar)
-				gtkEditableInsertText(v.entry, cstr(edit.Text), int32(len(edit.Text)), uintptr(unsafe.Pointer(&pos)))
+				ffi.GtkEditableInsertText(v.entry, cstr(edit.Text), int32(len(edit.Text)), &pos)
 			}
 		}
 		if sNow, eNow := w.selection(v); sNow != caretChar || eNow != caretChar {
-			gtkEditableSelectRegion(v.entry, int32(caretChar), int32(caretChar))
+			ffi.GtkEditableSelectRegion(v.entry, int32(caretChar), int32(caretChar))
 		}
 	}
 	v.setting = false
@@ -955,14 +890,14 @@ func (w *window) focusEntry(v *view) {
 	if v != nil && v.entry != 0 {
 		w.setEditorFocusable(v, true)
 		if v.textView != 0 {
-			gtkWidgetGrabFocus(v.textView)
+			ffi.GtkWidgetGrabFocus(v.textView)
 		} else {
-			gtkEntryGrabFocusWithoutSelecting(v.entry)
+			ffi.GtkEntryGrabFocusWithoutSelecting(v.entry)
 		}
 		return
 	}
 	if top := w.toplevel(); top != 0 {
-		gtkWindowSetFocus(top, 0)
+		ffi.GtkWindowSetFocus(top, 0)
 	}
 }
 
@@ -1022,8 +957,8 @@ func entryInsertCallback(entry uintptr, text uintptr, length int32, position uin
 	if length >= 0 && int(length) < len(s) {
 		s = s[:length]
 	}
-	if !w.insertion(v, s, func(kept string) { gtkEditableInsertText(entry, cstr(kept), -1, position) }) {
-		gSignalStopEmissionByName(entry, cstr("insert-text"))
+	if !w.insertion(v, s, func(kept string) { ffi.GtkEditableInsertText(entry, cstr(kept), -1, (*int32)(cPointer(position))) }) {
+		ffi.GSignalStopEmissionByName(entry, cstr("insert-text"))
 	}
 }
 
@@ -1045,7 +980,7 @@ func entrySelectionCallback(entry uintptr, pspec uintptr, data uintptr) {
 // preedit-changed("") from focus-out sees false while a user cancelling
 // preedit while focused sees true.
 func (w *window) editorHasFocus(v *view, editor uintptr) bool {
-	if w.focus != v || editor == 0 || gtkWidgetHasFocus(editor) == 0 {
+	if w.focus != v || editor == 0 || ffi.GtkWidgetHasFocus(editor) == 0 {
 		return false
 	}
 	if top := w.toplevel(); top != 0 {
@@ -1063,14 +998,14 @@ func (w *window) commitEditorText(v *view, text string) {
 		return
 	}
 	if v.textView != 0 {
-		gtkTextBufferDeleteSelection(v.buffer, 1, 1)
-		gtkTextBufferInsertAtCursor(v.buffer, cstr(text), -1)
+		ffi.GtkTextBufferDeleteSelection(v.buffer, 1, 1)
+		ffi.GtkTextBufferInsertAtCursor(v.buffer, cstr(text), -1)
 		return
 	}
-	gtkEditableDeleteSelection(v.entry)
-	at := gtkEditableGetPosition(v.entry)
-	gtkEditableInsertText(v.entry, cstr(text), int32(len(text)), uintptr(unsafe.Pointer(&at)))
-	gtkEditableSetPosition(v.entry, at)
+	ffi.GtkEditableDeleteSelection(v.entry)
+	at := ffi.GtkEditableGetPosition(v.entry)
+	ffi.GtkEditableInsertText(v.entry, cstr(text), int32(len(text)), &at)
+	ffi.GtkEditableSetPosition(v.entry, at)
 }
 
 // finishPreedit commits any uncommitted preedit text and ends the active
@@ -1125,13 +1060,13 @@ func bufferInsertCallback(buffer uintptr, iter uintptr, text uintptr, length int
 	if length >= 0 && int(length) < len(s) {
 		s = s[:length]
 	}
-	if !w.insertion(v, s, func(kept string) { gtkTextBufferInsert(buffer, iter, cstr(kept), -1) }) {
-		gSignalStopEmissionByName(buffer, cstr("insert-text"))
+	if !w.insertion(v, s, func(kept string) { ffi.GtkTextBufferInsert(buffer, iter, cstr(kept), -1) }) {
+		ffi.GSignalStopEmissionByName(buffer, cstr("insert-text"))
 	}
 }
 
 func bufferDeleteCallback(buffer uintptr, start, end uintptr, data uintptr) {
-	if _, v := editorOf(buffer, data); v != nil && !v.setting && gtkTextIterGetOffset(start) != gtkTextIterGetOffset(end) {
+	if _, v := editorOf(buffer, data); v != nil && !v.setting && ffi.GtkTextIterGetOffset(start) != ffi.GtkTextIterGetOffset(end) {
 		v.fs.Key("Backspace")
 	}
 }
@@ -1199,10 +1134,10 @@ func (w *window) inputScrollMetrics(v *view) (offset driver.Point, maxY driver.P
 	if v.vadj == 0 {
 		return driver.Point{}, 0
 	}
-	lower := gtkAdjustmentGetLower(v.vadj)
-	upper := gtkAdjustmentGetUpper(v.vadj)
-	page := gtkAdjustmentGetPageSize(v.vadj)
-	val := gtkAdjustmentGetValue(v.vadj)
+	lower := ffi.GtkAdjustmentGetLower(v.vadj)
+	upper := ffi.GtkAdjustmentGetUpper(v.vadj)
+	page := ffi.GtkAdjustmentGetPageSize(v.vadj)
+	val := ffi.GtkAdjustmentGetValue(v.vadj)
 	offset = driver.Point{Y: driver.Points(max(val-lower, 0))}
 	if w.editorText(v) == "" {
 		return offset, 0
@@ -1238,12 +1173,12 @@ func (w *window) scrollInputTo(v *view, p driver.Point) {
 		return
 	}
 	v.inputScrollApplied++
-	lower := gtkAdjustmentGetLower(v.vadj)
-	upper := gtkAdjustmentGetUpper(v.vadj)
-	page := gtkAdjustmentGetPageSize(v.vadj)
+	lower := ffi.GtkAdjustmentGetLower(v.vadj)
+	upper := ffi.GtkAdjustmentGetUpper(v.vadj)
+	page := ffi.GtkAdjustmentGetPageSize(v.vadj)
 	maxY := max(upper-lower-page, 0)
 	target := lower + min(max(float64(p.Y), 0), maxY)
-	gtkAdjustmentSetValue(v.vadj, target)
+	ffi.GtkAdjustmentSetValue(v.vadj, target)
 	if v.lastInputApplied != v.inputScrollApplied {
 		w.reportInputScroll(v, true)
 	}
@@ -1253,10 +1188,10 @@ func (w *window) wheelInput(v *view, dy float64, notches bool) bool {
 	if v.textView == 0 || v.vadj == 0 || dy == 0 {
 		return false
 	}
-	lower := gtkAdjustmentGetLower(v.vadj)
-	upper := gtkAdjustmentGetUpper(v.vadj)
-	page := gtkAdjustmentGetPageSize(v.vadj)
-	cur := gtkAdjustmentGetValue(v.vadj)
+	lower := ffi.GtkAdjustmentGetLower(v.vadj)
+	upper := ffi.GtkAdjustmentGetUpper(v.vadj)
+	page := ffi.GtkAdjustmentGetPageSize(v.vadj)
+	cur := ffi.GtkAdjustmentGetValue(v.vadj)
 	if notches {
 		dy *= float64(wheelNotchStep(driver.Points(page)))
 	}
@@ -1265,7 +1200,7 @@ func (w *window) wheelInput(v *view, dy float64, notches bool) bool {
 	if next == cur {
 		return false
 	}
-	gtkAdjustmentSetValue(v.vadj, next)
+	ffi.GtkAdjustmentSetValue(v.vadj, next)
 	return true
 }
 
@@ -1287,10 +1222,42 @@ func (w *window) settleInputScroll(v *view, b driver.Bounds) {
 		return
 	}
 	height := gtkWidgetGetHeight(v.textView)
-	if height <= 0 || gtkAdjustmentGetPageSize(v.vadj) == float64(height) {
+	if height <= 0 || ffi.GtkAdjustmentGetPageSize(v.vadj) == float64(height) {
 		return
 	}
-	gtkAdjustmentSetValue(v.vadj, gtkAdjustmentGetValue(v.vadj))
-	gtkWidgetQueueAllocate(v.textView)
+	ffi.GtkAdjustmentSetValue(v.vadj, ffi.GtkAdjustmentGetValue(v.vadj))
+	ffi.GtkWidgetQueueAllocate(v.textView)
 	allocateNative(v.entry, b)
+}
+
+func gtkTextBufferGetText(a0 uintptr, a1 *textIter, a2 *textIter, a3 int32) uintptr {
+	return ffi.GtkTextBufferGetText(a0, unsafe.Pointer(a1), unsafe.Pointer(a2), a3)
+}
+
+func gtkTextBufferGetBounds(a0 uintptr, a1 *textIter, a2 *textIter) {
+	ffi.GtkTextBufferGetBounds(a0, unsafe.Pointer(a1), unsafe.Pointer(a2))
+}
+
+func gtkTextBufferGetSelectionBound(a0 uintptr, a1 *textIter, a2 *textIter) int32 {
+	return ffi.GtkTextBufferGetSelectionBounds(a0, unsafe.Pointer(a1), unsafe.Pointer(a2))
+}
+
+func gtkTextBufferGetIterAtOffset(a0 uintptr, a1 *textIter, a2 int32) {
+	ffi.GtkTextBufferGetIterAtOffset(a0, unsafe.Pointer(a1), a2)
+}
+
+func gtkTextBufferSelectRange(a0 uintptr, a1 *textIter, a2 *textIter) {
+	ffi.GtkTextBufferSelectRange(a0, unsafe.Pointer(a1), unsafe.Pointer(a2))
+}
+
+func gtkTextBufferDelete(a0 uintptr, a1 *textIter, a2 *textIter) {
+	ffi.GtkTextBufferDelete(a0, unsafe.Pointer(a1), unsafe.Pointer(a2))
+}
+
+func gtkTextBufferApplyTag(a0 uintptr, a1 uintptr, a2 *textIter, a3 *textIter) {
+	ffi.GtkTextBufferApplyTag(a0, a1, unsafe.Pointer(a2), unsafe.Pointer(a3))
+}
+
+func gtkTextBufferRemoveTag(a0 uintptr, a1 uintptr, a2 *textIter, a3 *textIter) {
+	ffi.GtkTextBufferRemoveTag(a0, a1, unsafe.Pointer(a2), unsafe.Pointer(a3))
 }

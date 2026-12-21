@@ -7,6 +7,7 @@ import (
 	"math"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // setupDock assigns the Wayland role before GTK first realizes the panel.
@@ -15,17 +16,16 @@ func (w *window) setupDock() {
 		return
 	}
 	loaded := loadLayerShell()
-	if loaded.api == nil {
+	if !loaded.loaded {
 		w.dockIssue = loaded.issue
 		return
 	}
-	api := loaded.api
-	if api.supported() == 0 {
+	if ffi.GtkLayerIsSupported() == 0 {
 		w.dockIssue = "the Wayland compositor does not support layer-shell panel docking"
 		return
 	}
-	api.initWindow(w.win)
-	if api.isLayerWindow(w.win) == 0 {
+	ffi.GtkLayerInitForWindow(w.win)
+	if ffi.GtkLayerIsLayerWindow(w.win) == 0 {
 		w.dockIssue = "GTK could not assign the panel's layer-shell role"
 		return
 	}
@@ -34,8 +34,8 @@ func (w *window) setupDock() {
 	if name == "" {
 		name = "nsgo"
 	}
-	api.setNamespace(w.win, cstr(name+".panel"))
-	api.setLayer(w.win, 2) // GTK_LAYER_SHELL_LAYER_TOP
+	ffi.GtkLayerSetNamespace(w.win, cstr(name+".panel"))
+	ffi.GtkLayerSetLayer(w.win, 2) // GTK_LAYER_SHELL_LAYER_TOP
 	edge := int32(2)
 	switch w.dock.Edge {
 	case driver.WindowPlaceBottom:
@@ -45,34 +45,34 @@ func (w *window) setupDock() {
 	case driver.WindowPlaceRight:
 		edge = 1
 	}
-	api.setAnchor(w.win, edge, 1)
-	api.setExclusiveZone(w.win, 0) // A popup panel reserves no desktop space.
-	mode := int32(1)               // EXCLUSIVE: a focusable layer keeps the keyboard until hidden.
+	ffi.GtkLayerSetAnchor(w.win, edge, 1)
+	ffi.GtkLayerSetExclusiveZone(w.win, 0) // A popup panel reserves no desktop space.
+	mode := int32(1)                       // EXCLUSIVE: a focusable layer keeps the keyboard until hidden.
 	if w.noActivate {
 		mode = 0
 	}
-	api.setKeyboardMode(w.win, mode)
-	if api.setRespectClose != nil {
-		api.setRespectClose(w.win, 1)
+	ffi.GtkLayerSetKeyboardMode(w.win, mode)
+	if ffi.Sym.GtkLayerSetRespectClose != 0 {
+		ffi.GtkLayerSetRespectClose(w.win, 1)
 	}
 }
 
 func dockMonitor(id string) uintptr {
-	display := gdkDisplayGetDefault()
+	display := ffi.GdkDisplayGetDefault()
 	if display == 0 {
 		return 0
 	}
-	model := gdkDisplayGetMonitors(display)
+	model := ffi.GdkDisplayGetMonitors(display)
 	if model == 0 {
 		return 0
 	}
-	for i := uint32(0); i < gListModelGetNItems(model); i++ {
-		monitor := gListModelGetItem(model, i)
+	for i := uint32(0); i < ffi.GListModelGetNItems(model); i++ {
+		monitor := ffi.GListModelGetItem(model, i)
 		if monitor == 0 {
 			continue
 		}
 		name := ""
-		if connector := gdkMonitorGetConnector(monitor); connector != 0 {
+		if connector := ffi.GdkMonitorGetConnector(monitor); connector != 0 {
 			name = goString(connector)
 		}
 		if name == "" {
@@ -96,9 +96,9 @@ func (w *window) showDockedPanel() {
 		return
 	}
 	w.visible = true
-	gtkWidgetSetVisible(w.win, 1)
+	ffi.GtkWidgetSetVisible(w.win, 1)
 	if !w.noActivate {
-		gtkWindowPresent(w.win)
+		ffi.GtkWindowPresent(w.win)
 	}
 	if !w.dockLayer && !w.unmanaged {
 		w.placeDockedPanel()
@@ -113,8 +113,7 @@ func (w *window) placeDockedPanel() bool {
 			return false
 		}
 		defer gObjectUnref(monitor)
-		api := loadLayerShell().api
-		api.setMonitor(w.win, monitor)
+		ffi.GtkLayerSetMonitor(w.win, monitor)
 		var geometry gdkMonitorRectangle
 		gdkMonitorGetGeometry(monitor, &geometry)
 		width, height := w.panelSize()
@@ -128,7 +127,7 @@ func (w *window) placeDockedPanel() bool {
 			edge, limit = 1, geometry.Width-width
 		}
 		margin := min(max(w.dock.Margin, 0), driver.Points(max(limit, 0)))
-		api.setMargin(w.win, edge, int32(math.Ceil(float64(margin))))
+		ffi.GtkLayerSetMargin(w.win, edge, int32(math.Ceil(float64(margin))))
 		return true
 	}
 	display, xid, ok := w.x11Window()
@@ -142,21 +141,21 @@ func (w *window) placeDockedPanel() bool {
 		w.dockFailed("the docked panel's display is unavailable")
 		return false
 	}
-	scale := max(gtkWidgetGetScaleFactor(w.win), 1)
+	scale := max(ffi.GtkWidgetGetScaleFactor(w.win), 1)
 	x := int32(math.Round(float64(frame.X) * float64(scale)))
 	y := int32(math.Round(float64(frame.Y) * float64(scale)))
 	if w.fitWidth > 0 && w.fitHeight > 0 {
-		x11MoveResizeWindow(display, xid, x, y, uint32(w.fitWidth*scale), uint32(w.fitHeight*scale))
+		ffi.XMoveResizeWindow(display, xid, x, y, uint32(w.fitWidth*scale), uint32(w.fitHeight*scale))
 	} else {
-		x11MoveWindow(display, xid, x, y)
+		ffi.XMoveWindow(display, xid, x, y)
 	}
-	x11Flush(display)
+	ffi.XFlush(display)
 	return true
 }
 
 func (w *window) dockFailed(message string) {
 	w.visible = false
-	gtkWidgetSetVisible(w.win, 0)
+	ffi.GtkWidgetSetVisible(w.win, 0)
 	if w.engine != nil {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventWindowPlacementFailed, Text: message})
 	}

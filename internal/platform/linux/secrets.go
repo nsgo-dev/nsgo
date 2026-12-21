@@ -10,9 +10,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // secretService keeps an app's secrets as items of the Secret Service, org.freedesktop.secrets on the session bus, which GNOME Keyring and KWallet serve, over GDBus: an item of the default collection with the service and account attributes and libsecret's generic schema, labeled with the service, as keytar and libsecret's secret-tool keep them, so an app keeps reading what they wrote. Values cross the bus in a plain session, as the bus is the user's own. A locked collection or item is unlocked with the service's prompt, whose answer the main loop hears. Without a Secret Service the calls fail with driver.ErrNoSecretStore. Linux has no access groups or accessibility, which it ignores.
@@ -30,13 +29,11 @@ const (
 )
 
 var (
-	gVariantGetFixedArray func(v uintptr, n *uintptr, elementSize uintptr) uintptr
-	gVariantGetBool       func(v uintptr) int32
-	bindSecrets           = sync.OnceFunc(func() {
+	bindSecrets = sync.OnceFunc(func() {
 		trayBind()
 		bindGlobalHotKeys()
-		purego.RegisterLibFunc(&gVariantGetFixedArray, glibLib, "g_variant_get_fixed_array")
-		purego.RegisterLibFunc(&gVariantGetBool, glibLib, "g_variant_get_boolean")
+		bindSym(&ffi.Sym.GVariantGetFixedArray, glibLib, "g_variant_get_fixed_array")
+		bindSym(&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean")
 	})
 )
 
@@ -50,14 +47,14 @@ var secrets struct {
 func secretCall(bus uintptr, path, iface, method string, args ...uintptr) (uintptr, error) {
 	var params uintptr
 	if len(args) > 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	} else {
-		params = gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	}
 	var gerr uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(secretName), cstr(path), cstr(iface), cstr(method), params, 0, 0, -1, 0, &gerr)
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(secretName), cstr(path), cstr(iface), cstr(method), params, 0, 0, -1, 0, &gerr)
 	if gerr != 0 {
-		defer gErrorFree(gerr)
+		defer ffi.GErrorFree(gerr)
 		msg := goString((*gError)(cPointer(gerr)).message)
 		if strings.Contains(msg, "org.freedesktop.DBus.Error.ServiceUnknown") || strings.Contains(msg, "org.freedesktop.DBus.Error.NameHasNoOwner") {
 			return 0, fmt.Errorf("secret service: %s: %w", msg, driver.ErrNoSecretStore)
@@ -69,52 +66,52 @@ func secretCall(bus uintptr, path, iface, method string, args ...uintptr) (uintp
 
 // secretChildPath is the object path child i of a tuple holds, "" without one.
 func secretChildPath(tuple uintptr, i int) string {
-	child := gVariantGetChildValue(tuple, uintptr(i))
-	defer gVariantUnref(child)
-	if t := goString(gVariantGetTypeString(child)); t != "o" {
+	child := ffi.GVariantGetChildValue(tuple, uintptr(i))
+	defer ffi.GVariantUnref(child)
+	if t := goString(ffi.GVariantGetTypeString(child)); t != "o" {
 		return ""
 	}
-	return goString(gVariantGetString(child, 0))
+	return goString(ffi.GVariantGetString(child, 0))
 }
 
 // secretChildPaths are the object paths of the array that child i of a tuple is.
 func secretChildPaths(tuple uintptr, i int) []string {
-	child := gVariantGetChildValue(tuple, uintptr(i))
-	defer gVariantUnref(child)
-	n := int(gVariantNChildren(child))
+	child := ffi.GVariantGetChildValue(tuple, uintptr(i))
+	defer ffi.GVariantUnref(child)
+	n := int(ffi.GVariantNChildren(child))
 	paths := make([]string, 0, n)
 	for j := range n {
-		p := gVariantGetChildValue(child, uintptr(j))
-		paths = append(paths, goString(gVariantGetString(p, 0)))
-		gVariantUnref(p)
+		p := ffi.GVariantGetChildValue(child, uintptr(j))
+		paths = append(paths, goString(ffi.GVariantGetString(p, 0)))
+		ffi.GVariantUnref(p)
 	}
 	return paths
 }
 
 // secretBytes is a new floating ay of b.
 func secretBytes(b []byte) uintptr {
-	y := gVariantTypeNew(cstr("y"))
-	defer gVariantTypeFree(y)
+	y := ffi.GVariantTypeNew(cstr("y"))
+	defer ffi.GVariantTypeFree(y)
 	if len(b) == 0 {
 		var none byte
-		return gVariantNewFixedArray(y, unsafe.Pointer(&none), 0, 1)
+		return ffi.GVariantNewFixedArray(y, unsafe.Pointer(&none), 0, 1)
 	}
-	return gVariantNewFixedArray(y, unsafe.Pointer(&b[0]), uintptr(len(b)), 1)
+	return ffi.GVariantNewFixedArray(y, unsafe.Pointer(&b[0]), uintptr(len(b)), 1)
 }
 
 // secretAttributes is a new floating a{ss} of item's attributes: its service and account, and libsecret's schema when written, as a search finds what was written without it too.
 func secretAttributes(item driver.SecretItem, written bool) uintptr {
-	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 	entries := []uintptr{
-		gVariantNewDictEntry(str("service"), str(item.Service)),
-		gVariantNewDictEntry(str("account"), str(item.Account)),
+		ffi.GVariantNewDictEntry(str("service"), str(item.Service)),
+		ffi.GVariantNewDictEntry(str("account"), str(item.Account)),
 	}
 	if written {
-		entries = append(entries, gVariantNewDictEntry(str("xdg:schema"), str("org.freedesktop.Secret.Generic")))
+		entries = append(entries, ffi.GVariantNewDictEntry(str("xdg:schema"), str("org.freedesktop.Secret.Generic")))
 	}
-	t := gVariantTypeNew(cstr("{ss}"))
-	defer gVariantTypeFree(t)
-	return gVariantNewArray(t, &entries[0], uintptr(len(entries)))
+	t := ffi.GVariantTypeNew(cstr("{ss}"))
+	defer ffi.GVariantTypeFree(t)
+	return ffi.GVariantNewArray(t, &entries[0], uintptr(len(entries)))
 }
 
 // secretSession returns the plain session, opening it first. The caller holds secrets.mu.
@@ -123,11 +120,11 @@ func secretSession(bus uintptr) (string, error) {
 		return secrets.session, nil
 	}
 	reply, err := secretCall(bus, secretPath, secretServiceIface, "OpenSession",
-		gVariantNewString(cstr("plain")), gVariantNewVariant(gVariantNewString(cstr(""))))
+		ffi.GVariantNewString(cstr("plain")), ffi.GVariantNewVariant(ffi.GVariantNewString(cstr(""))))
 	if err != nil {
 		return "", err
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	secrets.session = secretChildPath(reply, 1)
 	if secrets.session == "" {
 		return "", errors.New("secret service: OpenSession answered no session")
@@ -153,18 +150,18 @@ func secretPrompt(bus uintptr, path string) error {
 	}
 	secretPrompts.waiting[path] = done
 	secretPrompts.mu.Unlock()
-	sub := gDBusConnectionSignalSubscribe(bus, cstr(secretName), cstr(secretPromptIface), cstr("Completed"), cstr(path), nil, 0, cbSecretPrompt, 0, 0)
+	sub := ffi.GDbusConnectionSignalSubscribe(bus, cstr(secretName), cstr(secretPromptIface), cstr("Completed"), cstr(path), nil, 0, cbSecretPrompt, 0, 0)
 	defer func() {
-		gDBusConnectionSignalUnsubscribe(bus, sub)
+		ffi.GDbusConnectionSignalUnsubscribe(bus, sub)
 		secretPrompts.mu.Lock()
 		delete(secretPrompts.waiting, path)
 		secretPrompts.mu.Unlock()
 	}()
-	reply, err := secretCall(bus, path, secretPromptIface, "Prompt", gVariantNewString(cstr("")))
+	reply, err := secretCall(bus, path, secretPromptIface, "Prompt", ffi.GVariantNewString(cstr("")))
 	if err != nil {
 		return err
 	}
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	select {
 	case dismissed := <-done:
 		if dismissed {
@@ -181,9 +178,9 @@ func secretPrompt(bus uintptr, path string) error {
 func secretPromptCompleted(conn, sender, path, iface, signal, params, data uintptr) {
 	dismissed := true
 	if params != 0 {
-		child := gVariantGetChildValue(params, 0)
-		dismissed = gVariantGetBool(child) != 0
-		gVariantUnref(child)
+		child := ffi.GVariantGetChildValue(params, 0)
+		dismissed = ffi.GVariantGetBoolean(child) != 0
+		ffi.GVariantUnref(child)
 	}
 	secretPrompts.mu.Lock()
 	done := secretPrompts.waiting[goString(path)]
@@ -203,17 +200,17 @@ func secretUnlock(bus uintptr, objects []string) error {
 	}
 	paths := make([]uintptr, len(objects))
 	for i, o := range objects {
-		paths[i] = gVariantNewObjectPath(cstr(o))
+		paths[i] = ffi.GVariantNewObjectPath(cstr(o))
 	}
-	t := gVariantTypeNew(cstr("o"))
-	array := gVariantNewArray(t, &paths[0], uintptr(len(paths)))
-	gVariantTypeFree(t)
+	t := ffi.GVariantTypeNew(cstr("o"))
+	array := ffi.GVariantNewArray(t, &paths[0], uintptr(len(paths)))
+	ffi.GVariantTypeFree(t)
 	reply, err := secretCall(bus, secretPath, secretServiceIface, "Unlock", array)
 	if err != nil {
 		return err
 	}
 	prompt := secretChildPath(reply, 1)
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	return secretPrompt(bus, prompt)
 }
 
@@ -224,7 +221,7 @@ func secretFind(bus uintptr, item driver.SecretItem) ([]string, error) {
 		return nil, err
 	}
 	unlocked, locked := secretChildPaths(reply, 0), secretChildPaths(reply, 1)
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	if len(locked) > 0 {
 		if err := secretUnlock(bus, locked); err != nil {
 			return nil, err
@@ -259,17 +256,17 @@ func (secretService) ReadSecret(item driver.SecretItem) (value string, ok bool, 
 		if err != nil || len(items) == 0 {
 			return err
 		}
-		reply, err := secretCall(bus, items[0], secretItemIface, "GetSecret", gVariantNewObjectPath(cstr(session)))
+		reply, err := secretCall(bus, items[0], secretItemIface, "GetSecret", ffi.GVariantNewObjectPath(cstr(session)))
 		if err != nil {
 			return err
 		}
-		defer gVariantUnref(reply)
-		secret := gVariantGetChildValue(reply, 0)
-		defer gVariantUnref(secret)
-		data := gVariantGetChildValue(secret, 2)
-		defer gVariantUnref(data)
+		defer ffi.GVariantUnref(reply)
+		secret := ffi.GVariantGetChildValue(reply, 0)
+		defer ffi.GVariantUnref(secret)
+		data := ffi.GVariantGetChildValue(secret, 2)
+		defer ffi.GVariantUnref(data)
 		var n uintptr
-		p := gVariantGetFixedArray(data, &n, 1)
+		p := ffi.GVariantGetFixedArray(data, &n, 1)
 		if n > 0 && p != 0 {
 			value = string(unsafe.Slice((*byte)(cPointer(p)), n))
 		}
@@ -281,19 +278,19 @@ func (secretService) ReadSecret(item driver.SecretItem) (value string, ok bool, 
 
 // secretValue is a new floating (oayays) of value in session.
 func secretValue(session, value string) uintptr {
-	parts := []uintptr{gVariantNewObjectPath(cstr(session)), secretBytes(nil), secretBytes([]byte(value)),
-		gVariantNewString(cstr("text/plain"))}
-	return gVariantNewTuple(&parts[0], uintptr(len(parts)))
+	parts := []uintptr{ffi.GVariantNewObjectPath(cstr(session)), secretBytes(nil), secretBytes([]byte(value)),
+		ffi.GVariantNewString(cstr("text/plain"))}
+	return ffi.GVariantNewTuple(&parts[0], uintptr(len(parts)))
 }
 
 // secretDefaultCollection is the collection the service's default alias names. An alias naming none, as when the login keyring was never made or was deleted, is driver.ErrNoSecretStore: NSGo leaves making a keyring to the user rather than prompting for one.
 func secretDefaultCollection(bus uintptr) (string, error) {
-	reply, err := secretCall(bus, secretPath, secretServiceIface, "ReadAlias", gVariantNewString(cstr("default")))
+	reply, err := secretCall(bus, secretPath, secretServiceIface, "ReadAlias", ffi.GVariantNewString(cstr("default")))
 	if err != nil {
 		return "", err
 	}
 	path := secretChildPath(reply, 0)
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	if path == "" || path == "/" {
 		return "", fmt.Errorf("secret service: no default collection: %w", driver.ErrNoSecretStore)
 	}
@@ -309,7 +306,7 @@ func (secretService) WriteSecret(item driver.SecretItem, value string) error {
 		if len(items) > 0 {
 			reply, err := secretCall(bus, items[0], secretItemIface, "SetSecret", secretValue(session, value))
 			if err == nil {
-				gVariantUnref(reply)
+				ffi.GVariantUnref(reply)
 			}
 			return err
 		}
@@ -320,20 +317,20 @@ func (secretService) WriteSecret(item driver.SecretItem, value string) error {
 		if err := secretUnlock(bus, []string{collection}); err != nil {
 			return err
 		}
-		str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+		str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 		props := []uintptr{
-			gVariantNewDictEntry(str("org.freedesktop.Secret.Item.Label"), gVariantNewVariant(str(item.Service))),
-			gVariantNewDictEntry(str("org.freedesktop.Secret.Item.Attributes"), gVariantNewVariant(secretAttributes(item, true))),
+			ffi.GVariantNewDictEntry(str("org.freedesktop.Secret.Item.Label"), ffi.GVariantNewVariant(str(item.Service))),
+			ffi.GVariantNewDictEntry(str("org.freedesktop.Secret.Item.Attributes"), ffi.GVariantNewVariant(secretAttributes(item, true))),
 		}
-		t := gVariantTypeNew(cstr("{sv}"))
-		array := gVariantNewArray(t, &props[0], uintptr(len(props)))
-		gVariantTypeFree(t)
-		reply, err := secretCall(bus, collection, secretCollectionIface, "CreateItem", array, secretValue(session, value), gVariantNewBoolean(1))
+		t := ffi.GVariantTypeNew(cstr("{sv}"))
+		array := ffi.GVariantNewArray(t, &props[0], uintptr(len(props)))
+		ffi.GVariantTypeFree(t)
+		reply, err := secretCall(bus, collection, secretCollectionIface, "CreateItem", array, secretValue(session, value), ffi.GVariantNewBoolean(1))
 		if err != nil {
 			return err
 		}
 		prompt := secretChildPath(reply, 1)
-		gVariantUnref(reply)
+		ffi.GVariantUnref(reply)
 		return secretPrompt(bus, prompt)
 	})
 }
@@ -350,7 +347,7 @@ func (secretService) DeleteSecret(item driver.SecretItem) error {
 				return err
 			}
 			prompt := secretChildPath(reply, 0)
-			gVariantUnref(reply)
+			ffi.GVariantUnref(reply)
 			if err := secretPrompt(bus, prompt); err != nil {
 				return err
 			}

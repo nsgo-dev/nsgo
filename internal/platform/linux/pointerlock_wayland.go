@@ -7,17 +7,10 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var wlPointer struct {
-	getSurface, getPointer func(uintptr) uintptr
-	getSeat, seatPointer   func(uintptr) uintptr
-	pointerSurface         func(uintptr, *float64, *float64) uintptr
-	cursorNew              func(*byte, uintptr) uintptr
-	getCursor              func(uintptr) uintptr
-	setCursor              func(uintptr, uintptr)
-	ref                    func(uintptr) uintptr
-
 	relativeManager, constraintsManager, relative, locked *wlInterface
 	registryEvents                                        [2]uintptr
 	relativeEvents                                        [1]uintptr
@@ -36,21 +29,21 @@ func bindWaylandPointer() bool {
 			if !bindWaylandClient() {
 				return false
 			}
-			for name, fn := range map[string]any{
-				"gdk_wayland_surface_get_wl_surface": &wlPointer.getSurface,
-				"gdk_wayland_device_get_wl_pointer":  &wlPointer.getPointer,
-				"gdk_display_get_default_seat":       &wlPointer.getSeat,
-				"gdk_seat_get_pointer":               &wlPointer.seatPointer,
-				"gdk_device_get_surface_at_position": &wlPointer.pointerSurface,
-				"gdk_cursor_new_from_name":           &wlPointer.cursorNew,
-				"gdk_surface_get_cursor":             &wlPointer.getCursor,
-				"gdk_surface_set_cursor":             &wlPointer.setCursor,
+			for name, fn := range map[string]*uintptr{
+				"gdk_wayland_surface_get_wl_surface": &ffi.Sym.GdkWaylandSurfaceGetWlSurface,
+				"gdk_wayland_device_get_wl_pointer":  &ffi.Sym.GdkWaylandDeviceGetWlPointer,
+				"gdk_display_get_default_seat":       &ffi.Sym.GdkDisplayGetDefaultSeat,
+				"gdk_seat_get_pointer":               &ffi.Sym.GdkSeatGetPointer,
+				"gdk_device_get_surface_at_position": &ffi.Sym.GdkDeviceGetSurfaceAtPosition,
+				"gdk_cursor_new_from_name":           &ffi.Sym.GdkCursorNewFromName,
+				"gdk_surface_get_cursor":             &ffi.Sym.GdkSurfaceGetCursor,
+				"gdk_surface_set_cursor":             &ffi.Sym.GdkSurfaceSetCursor,
 			} {
 				symbol, err := purego.Dlsym(gtkLib, name)
 				if err != nil {
 					return false
 				}
-				purego.RegisterFunc(fn, symbol)
+				*fn = symbol
 			}
 			var pointer, surface, region *wlInterface
 			for name, into := range map[string]**wlInterface{
@@ -64,7 +57,7 @@ func bindWaylandPointer() bool {
 				}
 				*into = (*wlInterface)(cPointer(address))
 			}
-			purego.RegisterLibFunc(&wlPointer.ref, gobjectLib, "g_object_ref")
+			bindSym(&ffi.Sym.GObjectRef, gobjectLib, "g_object_ref")
 			// Version 1 of the two Wayland pointer extensions. The type table
 			// includes every wire argument, with nil entries for scalars.
 			destroy := newWLMessage("destroy", "")
@@ -78,10 +71,10 @@ func bindWaylandPointer() bool {
 				[]wlMessage{destroy, newWLMessage("get_relative_pointer", "no", wlPointer.relative, pointer)}, nil)
 			wlPointer.constraintsManager = newWLInterface("zwp_pointer_constraints_v1", 1,
 				[]wlMessage{destroy, newWLMessage("lock_pointer", "noo?ou", wlPointer.locked, surface, pointer, region, nil)}, nil)
-			wlPointer.registryEvents = [2]uintptr{newCallback(wlPointerGlobal), newCallback(wlPointerGlobalRemoved)}
-			wlPointer.relativeEvents = [1]uintptr{newCallback(wlPointerMotion)}
-			wlPointer.lockedEvents = [2]uintptr{newCallback(wlPointerLocked), newCallback(wlPointerUnlocked)}
-			wlPointer.poll = newCallback(wlPointerPoll)
+			wlPointer.registryEvents = [2]uintptr{ffi.WlPointerGlobal(wlPointerGlobal), ffi.WlPointerGlobalRemoved(wlPointerGlobalRemoved)}
+			wlPointer.relativeEvents = [1]uintptr{ffi.WlPointerMotion(wlPointerMotion)}
+			wlPointer.lockedEvents = [2]uintptr{ffi.WlPointerLocked(wlPointerLocked), ffi.WlPointerUnlocked(wlPointerUnlocked)}
+			wlPointer.poll = ffi.WlPointerPoll(wlPointerPoll)
 			return true
 		}()
 	})
@@ -100,8 +93,8 @@ var (
 )
 
 func waylandPointerDisplay() *wlPointerServer {
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || !bindWaylandPointer() || gTypeIsA(gdk, wlClient.getDisplayType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || !bindWaylandPointer() || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkWaylandDisplayGetType()) == 0 {
 		return nil
 	}
 	server, ok := wlPointerServers[gdk]
@@ -116,27 +109,27 @@ func waylandPointerDisplay() *wlPointerServer {
 }
 
 func discoverWLPointer(gdk uintptr) *wlPointerServer {
-	display := wlClient.getDisplay(gdk)
+	display := ffi.GdkWaylandDisplayGetWlDisplay(gdk)
 	if display == 0 {
 		return nil
 	}
-	queue := wlClient.createQueue(display)
+	queue := ffi.WlDisplayCreateQueue(display)
 	if queue == 0 {
 		return nil
 	}
 	// wl_display.get_registry(new ID)
 	registry := wlPointerRequest(display, 1, wlClient.registry, 0)
 	if registry == 0 {
-		wlClient.destroyQueue(queue)
+		ffi.WlEventQueueDestroy(queue)
 		return nil
 	}
-	wlClient.setQueue(registry, queue)
+	ffi.WlProxySetQueue(registry, queue)
 	server := &wlPointerServer{display: display, queue: queue, registry: registry}
 	wlPointerRegistries[registry] = server
-	if wlClient.addListener(registry, &wlPointer.registryEvents[0], 0) != 0 || wlClient.roundtrip(display, queue) < 0 {
+	if ffi.WlProxyAddListener(registry, &wlPointer.registryEvents[0], 0) != 0 || ffi.WlDisplayRoundtripQueue(display, queue) < 0 {
 		delete(wlPointerRegistries, registry)
-		wlClient.destroy(registry)
-		wlClient.destroyQueue(queue)
+		ffi.WlProxyDestroy(registry)
+		ffi.WlEventQueueDestroy(queue)
 		return nil
 	}
 	return server
@@ -181,13 +174,13 @@ func wlPointerGlobalRemoved(_ uintptr, registry uintptr, name uint32) {
 }
 
 func wlPointerRequest(proxy uintptr, opcode uint32, iface *wlInterface, args ...uintptr) uintptr {
-	return wlClient.marshal(proxy, opcode, iface, 1, 0, unsafe.SliceData(args))
+	return wlProxyMarshalArrayFlags(proxy, opcode, iface, 1, 0, unsafe.SliceData(args))
 }
 
 func wlPointerDestroy(proxy uintptr) {
 	if proxy != 0 {
 		const destroy = 1 // WL_MARSHAL_FLAG_DESTROY
-		wlClient.marshal(proxy, 0, nil, 1, destroy, nil)
+		wlProxyMarshalArrayFlags(proxy, 0, nil, 1, destroy, nil)
 	}
 }
 
@@ -204,16 +197,16 @@ func (w *window) lockWaylandPointer() pointerCapture {
 	if server == nil || top == 0 {
 		return nil
 	}
-	seat := wlPointer.getSeat(gdkDisplayGetDefault())
+	seat := ffi.GdkDisplayGetDefaultSeat(ffi.GdkDisplayGetDefault())
 	if seat == 0 {
 		return nil
 	}
-	device := wlPointer.seatPointer(seat)
+	device := ffi.GdkSeatGetPointer(seat)
 	var x, y float64
-	if device == 0 || wlPointer.pointerSurface(device, &x, &y) != top {
+	if device == 0 || ffi.GdkDeviceGetSurfaceAtPosition(device, &x, &y) != top {
 		return nil
 	}
-	pointer, surface := wlPointer.getPointer(device), wlPointer.getSurface(top)
+	pointer, surface := ffi.GdkWaylandDeviceGetWlPointer(device), ffi.GdkWaylandSurfaceGetWlSurface(top)
 	if pointer == 0 || surface == 0 {
 		return nil
 	}
@@ -223,15 +216,15 @@ func (w *window) lockWaylandPointer() pointerCapture {
 	const oneshot = 1
 	p.lock = wlPointerRequest(server.constraints, 1, wlPointer.locked, 0, surface, pointer, 0, oneshot)
 	if p.relative == 0 || p.lock == 0 ||
-		wlClient.addListener(p.relative, &wlPointer.relativeEvents[0], w.handle) != 0 ||
-		wlClient.addListener(p.lock, &wlPointer.lockedEvents[0], w.handle) != 0 {
+		ffi.WlProxyAddListener(p.relative, &wlPointer.relativeEvents[0], w.handle) != 0 ||
+		ffi.WlProxyAddListener(p.lock, &wlPointer.lockedEvents[0], w.handle) != 0 {
 		p.close()
 		return nil
 	}
 	// GTK reads this display's socket. Drain our queue even when a
 	// relative motion has no corresponding GTK event.
 	p.timer = gTimeoutAdd(4, wlPointer.poll, w.handle)
-	wlClient.flush(server.display)
+	ffi.WlDisplayFlush(server.display)
 	return p
 }
 
@@ -240,14 +233,14 @@ func (p *wlLockedPointer) close() {
 		gSourceRemove(p.timer)
 	}
 	if p.active {
-		wlPointer.setCursor(p.surface, p.cursor)
+		ffi.GdkSurfaceSetCursor(p.surface, p.cursor)
 		if p.cursor != 0 {
 			gObjectUnref(p.cursor)
 		}
 	}
 	wlPointerDestroy(p.relative)
 	wlPointerDestroy(p.lock)
-	wlClient.flush(p.server.display)
+	ffi.WlDisplayFlush(p.server.display)
 }
 
 func wlCurrentPointer(data uintptr) (*window, *wlLockedPointer) {
@@ -279,11 +272,11 @@ func wlPointerLocked(data, proxy uintptr) {
 	if p == nil || p.lock != proxy {
 		return
 	}
-	if cursor := wlPointer.getCursor(p.surface); cursor != 0 {
-		p.cursor = wlPointer.ref(cursor)
+	if cursor := ffi.GdkSurfaceGetCursor(p.surface); cursor != 0 {
+		p.cursor = ffi.GObjectRef(cursor)
 	}
-	hidden := wlPointer.cursorNew(cstr("none"), 0)
-	wlPointer.setCursor(p.surface, hidden)
+	hidden := ffi.GdkCursorNewFromName(cstr("none"), 0)
+	ffi.GdkSurfaceSetCursor(p.surface, hidden)
 	if hidden != 0 {
 		gObjectUnref(hidden)
 	}

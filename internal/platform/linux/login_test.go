@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestLoginEntryRoundTrip(t *testing.T) {
@@ -56,20 +57,13 @@ func TestLoginEntryExecReadsAsArguments(t *testing.T) {
 	if err != nil {
 		t.Skip("GLib: ", err)
 	}
-	var newKeyFile func() uintptr
-	var loadFromData func(kf uintptr, data string, length uintptr, flags int32, gerr *uintptr) bool
-	var getString func(kf uintptr, group, key string, gerr *uintptr) uintptr
-	var parseArgv func(command uintptr, argc *int32, argv *uintptr, gerr *uintptr) bool
-	var freeKeyFile func(kf uintptr)
-	var free func(p uintptr)
-	var strfreev func(p uintptr)
-	purego.RegisterLibFunc(&newKeyFile, lib, "g_key_file_new")
-	purego.RegisterLibFunc(&loadFromData, lib, "g_key_file_load_from_data")
-	purego.RegisterLibFunc(&getString, lib, "g_key_file_get_string")
-	purego.RegisterLibFunc(&parseArgv, lib, "g_shell_parse_argv")
-	purego.RegisterLibFunc(&freeKeyFile, lib, "g_key_file_free")
-	purego.RegisterLibFunc(&free, lib, "g_free")
-	purego.RegisterLibFunc(&strfreev, lib, "g_strfreev")
+	bindSym(&ffi.Sym.GKeyFileNew, lib, "g_key_file_new")
+	bindSym(&ffi.Sym.GKeyFileLoadFromData, lib, "g_key_file_load_from_data")
+	bindSym(&ffi.Sym.GKeyFileGetString, lib, "g_key_file_get_string")
+	bindSym(&ffi.Sym.GShellParseArgv, lib, "g_shell_parse_argv")
+	bindSym(&ffi.Sym.GKeyFileFree, lib, "g_key_file_free")
+	bindSym(&ffi.Sym.GFree, lib, "g_free")
+	bindSym(&ffi.Sym.GStrfreev, lib, "g_strfreev")
 	for _, executable := range []string{
 		"/usr/bin/app",
 		"/opt/A demo/app",
@@ -77,21 +71,21 @@ func TestLoginEntryExecReadsAsArguments(t *testing.T) {
 		"/tmp/tab\there\\/new\nline/app",
 	} {
 		e := loginEntry{path: "unused", name: "App", executable: executable}
-		kf := newKeyFile()
+		kf := ffi.GKeyFileNew()
 		var gerr uintptr
 		data := string(e.data())
-		if !loadFromData(kf, data, uintptr(len(data)), 0, &gerr) {
+		if !gKeyFileLoadFromData(kf, data, uintptr(len(data)), 0, &gerr) {
 			t.Fatalf("GLib refused the entry %q", data)
 		}
-		command := getString(kf, "Desktop Entry", "Exec", &gerr)
-		freeKeyFile(kf)
+		command := gKeyFileGetString(kf, "Desktop Entry", "Exec", &gerr)
+		ffi.GKeyFileFree(kf)
 		if command == 0 {
 			t.Fatalf("GLib read no Exec in %q", data)
 		}
 		var argc int32
 		var argv uintptr
-		ok := parseArgv(command, &argc, &argv, &gerr)
-		free(command)
+		ok := gShellParseArgv(command, &argc, &argv, &gerr)
+		ffi.GFree(command)
 		if !ok {
 			t.Fatalf("GLib could not split the Exec of %q", data)
 		}
@@ -100,7 +94,7 @@ func TestLoginEntryExecReadsAsArguments(t *testing.T) {
 			// GDesktopAppInfo expands field codes in each argument after splitting; %% is a percent.
 			args = append(args, strings.ReplaceAll(goString(*(*uintptr)(unsafe.Add(cPointer(argv), i*int(unsafe.Sizeof(uintptr(0)))))), "%%", "%"))
 		}
-		strfreev(argv)
+		ffi.GStrfreev(argv)
 		if want := []string{executable, "--nsgo-launched-at-login"}; !slices.Equal(args, want) {
 			t.Errorf("Exec of %q reads as %q, want %q", data, args, want)
 		}
@@ -149,4 +143,16 @@ func TestLoginEntryStartsTheAppImage(t *testing.T) {
 	}
 	t.Setenv("APPIMAGE", "")
 
+}
+
+func gKeyFileLoadFromData(kf uintptr, data string, length uintptr, flags int32, gerr *uintptr) bool {
+	return ffi.GKeyFileLoadFromData(kf, cstr(data), length, flags, gerr) != 0
+}
+
+func gKeyFileGetString(kf uintptr, group string, key string, gerr *uintptr) uintptr {
+	return ffi.GKeyFileGetString(kf, cstr(group), cstr(key), gerr)
+}
+
+func gShellParseArgv(command uintptr, argc *int32, argv *uintptr, gerr *uintptr) bool {
+	return ffi.GShellParseArgv(command, argc, argv, gerr) != 0
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestOpenedWindowCloseIsTheApps asks to close an opened window from its menu and title bar: the window stays while OnClosing cancels, and goes with its handle once the app lets it close.
@@ -60,7 +61,7 @@ func TestOpenedWindowCloseIsTheApps(t *testing.T) {
 			}
 		}
 	}
-	wait("the window did not show", func() bool { return gtkWidgetGetVisible(opened.win) != 0 })
+	wait("the window did not show", func() bool { return ffi.GtkWidgetGetVisible(opened.win) != 0 })
 	w.onLoop(t, func() {
 		if w.lifecycle() == driver.LifecycleBackground {
 			t.Error("the app's surface is in the background while its window shows")
@@ -79,7 +80,7 @@ func TestOpenedWindowCloseIsTheApps(t *testing.T) {
 		}
 	}
 	w.onLoop(t, func() {
-		if opened.win == 0 || gtkWidgetGetVisible(opened.win) == 0 || windowOf(opened.handle) == nil {
+		if opened.win == 0 || ffi.GtkWidgetGetVisible(opened.win) == 0 || windowOf(opened.handle) == nil {
 			t.Error("a canceled menu Close took the window away")
 		}
 	})
@@ -92,7 +93,7 @@ func TestOpenedWindowCloseIsTheApps(t *testing.T) {
 	// A frame for anything the close would have done.
 	time.Sleep(100 * time.Millisecond)
 	w.onLoop(t, func() {
-		if opened.win == 0 || gtkWidgetGetVisible(opened.win) == 0 || windowOf(opened.handle) == nil {
+		if opened.win == 0 || ffi.GtkWidgetGetVisible(opened.win) == 0 || windowOf(opened.handle) == nil {
 			t.Error("a canceled close took the window away")
 		}
 	})

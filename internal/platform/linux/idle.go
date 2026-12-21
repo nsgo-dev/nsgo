@@ -6,8 +6,10 @@ import (
 	"os"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -40,21 +42,17 @@ type x11ScreenSaverInfo struct {
 }
 
 var (
-	idleVariantGetUint32 func(v uintptr) uint32
-	idleVariantGetUint64 func(v uintptr) uint64
-	xssQueryExtension    func(display uintptr, eventBase, errorBase *int32) int32
-	xssQueryInfo         func(display, drawable uintptr, info *x11ScreenSaverInfo) int32
-	xssReady             bool
-	bindIdle             = sync.OnceFunc(func() {
+	xssReady bool
+	bindIdle = sync.OnceFunc(func() {
 		bindInputSources()
-		purego.RegisterLibFunc(&idleVariantGetUint32, glibLib, "g_variant_get_uint32")
-		purego.RegisterLibFunc(&idleVariantGetUint64, glibLib, "g_variant_get_uint64")
+		bindSym(&ffi.Sym.GVariantGetUint32, glibLib, "g_variant_get_uint32")
+		bindSym(&ffi.Sym.GVariantGetUint64, glibLib, "g_variant_get_uint64")
 		lib, err := purego.Dlopen("libXss.so.1", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&xssQueryExtension, lib, "XScreenSaverQueryExtension")
-		purego.RegisterLibFunc(&xssQueryInfo, lib, "XScreenSaverQueryInfo")
+		bindSym(&ffi.Sym.XScreenSaverQueryExtension, lib, "XScreenSaverQueryExtension")
+		bindSym(&ffi.Sym.XScreenSaverQueryInfo, lib, "XScreenSaverQueryInfo")
 		xssReady = true
 	})
 )
@@ -76,12 +74,12 @@ func x11HasScreenSaver() bool {
 	if !xssReady || waylandSession() || !drawsOnX11() {
 		return false
 	}
-	display := gdkX11PanelXDisplay(gdkDisplayGetDefault())
+	display := ffi.GdkX11DisplayGetXdisplay(ffi.GdkDisplayGetDefault())
 	if display == 0 {
 		return false
 	}
 	var events, errors int32
-	return xssQueryExtension(display, &events, &errors) != 0
+	return ffi.XScreenSaverQueryExtension(display, &events, &errors) != 0
 }
 
 func dbusHasScreenSaverIdle() bool {
@@ -94,7 +92,7 @@ func dbusHasScreenSaverIdle() bool {
 	if err != nil {
 		return false
 	}
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	return true
 }
 
@@ -146,12 +144,12 @@ func (w *window) idleTimeItem(count uint32) {
 }
 
 func x11IdleTime() (time.Duration, bool) {
-	display := gdkX11PanelXDisplay(gdkDisplayGetDefault())
+	display := ffi.GdkX11DisplayGetXdisplay(ffi.GdkDisplayGetDefault())
 	if display == 0 {
 		return 0, false
 	}
 	var info x11ScreenSaverInfo
-	if xssQueryInfo(display, x11LevelRoot(display), &info) == 0 {
+	if xssQueryInfo(display, ffi.XDefaultRootWindow(display), &info) == 0 {
 		return 0, false
 	}
 	return time.Duration(info.idle) * time.Millisecond, true
@@ -168,23 +166,27 @@ func busIdleTime(source idleSource) (time.Duration, bool) {
 		if reply == 0 {
 			return 0, false
 		}
-		defer gVariantUnref(reply)
-		child := gVariantGetChildValue(reply, 0)
-		defer gVariantUnref(child)
-		if goString(gVariantGetTypeString(child)) != "t" {
+		defer ffi.GVariantUnref(reply)
+		child := ffi.GVariantGetChildValue(reply, 0)
+		defer ffi.GVariantUnref(child)
+		if goString(ffi.GVariantGetTypeString(child)) != "t" {
 			return 0, false
 		}
-		return time.Duration(idleVariantGetUint64(child)) * time.Millisecond, true
+		return time.Duration(ffi.GVariantGetUint64(child)) * time.Millisecond, true
 	}
 	reply := dbusCall(bus, screenSaverName, screenSaverPath, screenSaverIface, "GetSessionIdleTime")
 	if reply == 0 {
 		return 0, false
 	}
-	defer gVariantUnref(reply)
-	child := gVariantGetChildValue(reply, 0)
-	defer gVariantUnref(child)
-	if goString(gVariantGetTypeString(child)) != "u" {
+	defer ffi.GVariantUnref(reply)
+	child := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(child)
+	if goString(ffi.GVariantGetTypeString(child)) != "u" {
 		return 0, false
 	}
-	return time.Duration(idleVariantGetUint32(child)) * time.Millisecond, true
+	return time.Duration(ffi.GVariantGetUint32(child)) * time.Millisecond, true
+}
+
+func xssQueryInfo(display uintptr, drawable uintptr, info *x11ScreenSaverInfo) int32 {
+	return ffi.XScreenSaverQueryInfo(display, drawable, unsafe.Pointer(info))
 }

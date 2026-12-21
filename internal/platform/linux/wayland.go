@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Each extension uses a private queue on GTK's Wayland connection, so a registry roundtrip cannot dispatch GTK callbacks inside an environment read. These are the public libwayland wire descriptors, built without C stubs.
@@ -26,19 +27,10 @@ type wlMessage struct {
 }
 
 var wlClient struct {
-	lib                 uintptr
-	getDisplayType      func() uintptr
-	getDisplay          func(uintptr) uintptr
-	createQueue         func(uintptr) uintptr
-	destroyQueue        func(uintptr)
-	setQueue            func(uintptr, uintptr)
-	roundtrip, dispatch func(uintptr, uintptr) int32
-	flush               func(uintptr) int32
-	destroy             func(uintptr)
-	addListener         func(uintptr, *uintptr, uintptr) int32
-	marshal             func(uintptr, uint32, *wlInterface, uint32, uint32, *uintptr) uintptr
-	registry            *wlInterface
-	pin                 runtime.Pinner
+	lib      uintptr
+	dispatch func(uintptr, uintptr) int32
+	registry *wlInterface
+	pin      runtime.Pinner
 }
 
 var (
@@ -54,33 +46,34 @@ func bindWaylandClient() bool {
 				return false
 			}
 			wlClient.lib = lib
-			for name, fn := range map[string]any{
-				"gdk_wayland_display_get_type":       &wlClient.getDisplayType,
-				"gdk_wayland_display_get_wl_display": &wlClient.getDisplay,
+			for name, fn := range map[string]*uintptr{
+				"gdk_wayland_display_get_type":       &ffi.Sym.GdkWaylandDisplayGetType,
+				"gdk_wayland_display_get_wl_display": &ffi.Sym.GdkWaylandDisplayGetWlDisplay,
 			} {
 				symbol, err := purego.Dlsym(gtkLib, name)
 				if err != nil {
 					return false
 				}
-				purego.RegisterFunc(fn, symbol)
+				*fn = symbol
 			}
-			for name, fn := range map[string]any{
-				"wl_display_create_queue":           &wlClient.createQueue,
-				"wl_event_queue_destroy":            &wlClient.destroyQueue,
-				"wl_proxy_set_queue":                &wlClient.setQueue,
-				"wl_display_roundtrip_queue":        &wlClient.roundtrip,
-				"wl_display_dispatch_queue_pending": &wlClient.dispatch,
-				"wl_display_flush":                  &wlClient.flush,
-				"wl_proxy_destroy":                  &wlClient.destroy,
-				"wl_proxy_add_listener":             &wlClient.addListener,
-				"wl_proxy_marshal_array_flags":      &wlClient.marshal,
+			for name, fn := range map[string]*uintptr{
+				"wl_display_create_queue":           &ffi.Sym.WlDisplayCreateQueue,
+				"wl_event_queue_destroy":            &ffi.Sym.WlEventQueueDestroy,
+				"wl_proxy_set_queue":                &ffi.Sym.WlProxySetQueue,
+				"wl_display_roundtrip_queue":        &ffi.Sym.WlDisplayRoundtripQueue,
+				"wl_display_dispatch_queue_pending": &ffi.Sym.WlDisplayDispatchQueuePending,
+				"wl_display_flush":                  &ffi.Sym.WlDisplayFlush,
+				"wl_proxy_destroy":                  &ffi.Sym.WlProxyDestroy,
+				"wl_proxy_add_listener":             &ffi.Sym.WlProxyAddListener,
+				"wl_proxy_marshal_array_flags":      &ffi.Sym.WlProxyMarshalArrayFlags,
 			} {
 				symbol, err := purego.Dlsym(lib, name)
 				if err != nil {
 					return false
 				}
-				purego.RegisterFunc(fn, symbol)
+				*fn = symbol
 			}
+			wlClient.dispatch = ffi.WlDisplayDispatchQueuePending
 			address, err := purego.Dlsym(lib, "wl_registry_interface")
 			if err != nil {
 				return false
@@ -132,8 +125,8 @@ var (
 // versions. Returns nil on X11, headless sessions, or when libwayland is
 // unavailable. Must be called on the GTK main thread.
 func probeWaylandGlobals() map[string]uint32 {
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || !bindWaylandClient() || gTypeIsA(gdk, wlClient.getDisplayType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || !bindWaylandClient() || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkWaylandDisplayGetType()) == 0 {
 		return nil
 	}
 	wlProbeMu.Lock()
@@ -144,25 +137,25 @@ func probeWaylandGlobals() map[string]uint32 {
 	}
 	wlProbeMu.Unlock()
 
-	display := wlClient.getDisplay(gdk)
+	display := ffi.GdkWaylandDisplayGetWlDisplay(gdk)
 	if display == 0 {
 		return nil
 	}
-	queue := wlClient.createQueue(display)
+	queue := ffi.WlDisplayCreateQueue(display)
 	if queue == 0 {
 		return nil
 	}
-	defer wlClient.destroyQueue(queue)
+	defer ffi.WlEventQueueDestroy(queue)
 
-	registry := wlClient.marshal(display, 1, wlClient.registry, 1, 0, unsafe.SliceData([]uintptr{0}))
+	registry := wlProxyMarshalArrayFlags(display, 1, wlClient.registry, 1, 0, unsafe.SliceData([]uintptr{0}))
 	if registry == 0 {
 		return nil
 	}
-	defer wlClient.destroy(registry)
+	defer ffi.WlProxyDestroy(registry)
 
-	wlClient.setQueue(registry, queue)
+	ffi.WlProxySetQueue(registry, queue)
 	wlProbeEventsOnce.Do(func() {
-		wlProbeEvents = [2]uintptr{newCallback(wlProbeGlobal), newCallback(wlProbeGlobalRemoved)}
+		wlProbeEvents = [2]uintptr{ffi.WlProbeGlobal(wlProbeGlobal), ffi.WlProbeGlobalRemoved(wlProbeGlobalRemoved)}
 	})
 
 	globals := map[string]uint32{}
@@ -175,7 +168,7 @@ func probeWaylandGlobals() map[string]uint32 {
 		wlProbeMu.Unlock()
 	}()
 
-	if wlClient.addListener(registry, &wlProbeEvents[0], 0) != 0 || wlClient.roundtrip(display, queue) < 0 {
+	if ffi.WlProxyAddListener(registry, &wlProbeEvents[0], 0) != 0 || ffi.WlDisplayRoundtripQueue(display, queue) < 0 {
 		return nil
 	}
 	wlProbeMu.Lock()
@@ -245,3 +238,7 @@ func wlProbeGlobal(_, registry uintptr, _ uint32, iface *byte, version uint32) {
 }
 
 func wlProbeGlobalRemoved(_, _ uintptr, _ uint32) {}
+
+func wlProxyMarshalArrayFlags(a0 uintptr, a1 uint32, a2 *wlInterface, a3 uint32, a4 uint32, a5 *uintptr) uintptr {
+	return ffi.WlProxyMarshalArrayFlags(a0, a1, unsafe.Pointer(a2), a3, a4, a5)
+}

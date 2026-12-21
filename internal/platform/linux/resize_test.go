@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestSurfaceAllocationReportsResizeAsynchronously exercises real window resizes
@@ -20,7 +21,7 @@ func TestSurfaceAllocationReportsResizeAsynchronously(t *testing.T) {
 		t.Skip("opens a window")
 	}
 	w := startTestWindow(t, resizeTestApp, Options{Width: 240, Height: 160})
-	w.onLoop(t, func() { gtkWindowSetDecorated(w.win, 0) })
+	w.onLoop(t, func() { ffi.GtkWindowSetDecorated(w.win, 0) })
 	waitResizeApp(t, w)
 	for _, size := range []driver.Size{{Width: 320, Height: 200}, {Width: 180, Height: 140}, {Width: 280, Height: 180}} {
 		resizeTestWindow(t, w, size)
@@ -63,7 +64,7 @@ func TestWindowDestroyDuringAllocationWaitsForGTK(t *testing.T) {
 	}
 	w.onLoop(t, func() {
 		opened.Mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemWindow, Payload: &driver.WindowCommand{Action: driver.WindowDestroy}}}})
-		gtkWidgetAllocate(opened.surface, 220, 150, -1, 0)
+		ffi.GtkWidgetAllocate(opened.surface, 220, 150, -1, 0)
 		if opened.win == 0 || opened.surface == 0 {
 			t.Error("WindowDestroy released the surface GTK was allocating")
 		}
@@ -102,7 +103,7 @@ func waitResizeApp(t *testing.T, w *window) {
 func resizeTestWindow(t *testing.T, w *window, size driver.Size) {
 	t.Helper()
 	w.onLoop(t, func() {
-		gtkWindowSetDefaultSize(w.win, int32(size.Width), int32(size.Height))
+		ffi.GtkWindowSetDefaultSize(w.win, int32(size.Width), int32(size.Height))
 	})
 	waitResizeSettled(t, w, size)
 }
@@ -157,19 +158,19 @@ func checkResizeAllocation(t *testing.T, w *window, size driver.Size) {
 		t.Errorf("native root allocation = %dx%d, want %v", width, height, size)
 	}
 	width, height := int32(size.Width), int32(size.Height)
-	surface := cairoImageSurfaceCreate(0, width, height)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	defer cairoDestroy(cr)
-	snap := gtkSnapshotNew()
+	surface := ffi.CairoImageSurfaceCreate(0, width, height)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	defer ffi.CairoDestroy(cr)
+	snap := ffi.GtkSnapshotNew()
 	viewSnapshotCallback(w.surface, snap)
-	if node := gtkSnapshotFreeToNode(snap); node != 0 {
-		gskRenderNodeDraw(node, cr)
+	if node := ffi.GtkSnapshotFreeToNode(snap); node != 0 {
+		ffi.GskRenderNodeDraw(node, cr)
 		gskRenderNodeUnref(node)
 	}
-	cairoSurfaceFlush(surface)
-	stride := int(cairoImageSurfaceGetStride(surface))
-	data := (*[1 << 30]byte)(cPointer(cairoImageSurfaceGetData(surface)))[:stride*int(height)]
+	ffi.CairoSurfaceFlush(surface)
+	stride := int(ffi.CairoImageSurfaceGetStride(surface))
+	data := (*[1 << 30]byte)(cPointer(ffi.CairoImageSurfaceGetData(surface)))[:stride*int(height)]
 	p := pixels{data: data, stride: stride, width: int(width), height: int(height)}
 	if !isColor(p.at(p.width-10, p.height-10), 0x0000ff) || !isColor(p.at(p.width-30, p.height-10), 0xff0000) {
 		t.Errorf("snapshot did not lay out the bottom right marker at %v", size)
@@ -189,7 +190,7 @@ func TestSurfaceResizeStormDoesNotBlockAndAppliesLatestSize(t *testing.T) {
 		ready <- cx
 		return resizeTestApp(cx)
 	}, Options{Width: 240, Height: 160})
-	w.onLoop(t, func() { gtkWindowSetDecorated(w.win, 0) })
+	w.onLoop(t, func() { ffi.GtkWindowSetDecorated(w.win, 0) })
 	waitResizeApp(t, w)
 	cx := <-ready
 	held, release := make(chan struct{}), make(chan struct{})
@@ -212,7 +213,7 @@ func TestSurfaceResizeStormDoesNotBlockAndAppliesLatestSize(t *testing.T) {
 		}
 		w.applying = false
 		for i := range 20 {
-			gtkWidgetAllocate(w.surface, int32(260+i*4), int32(170+i*2), -1, 0)
+			ffi.GtkWidgetAllocate(w.surface, int32(260+i*4), int32(170+i*2), -1, 0)
 		}
 		if elapsed := time.Since(start); elapsed >= 100*time.Millisecond {
 			t.Errorf("resize storm blocked GTK's allocation for %v while engine was held", elapsed)
@@ -278,7 +279,7 @@ func TestSurfaceResizePlacesNestedChildrenInFixedContainer(t *testing.T) {
 		}}
 	}
 	w := startTestWindow(t, app, Options{Width: 300, Height: 160})
-	w.onLoop(t, func() { gtkWindowSetDecorated(w.win, 0) })
+	w.onLoop(t, func() { ffi.GtkWindowSetDecorated(w.win, 0) })
 	waitPixels(t, w, "the initial nested resize layout", func(p pixels) bool {
 		return isColor(p.at(p.width-12, p.height/2), green) && isColor(p.at(90, 30), yellow)
 	})
@@ -324,19 +325,19 @@ func TestSurfaceResizePlacesNestedChildrenInFixedContainer(t *testing.T) {
 				t.Errorf("size %v: lingering allocating=%d", size, w.allocating)
 			}
 			width, height := int32(size.Width), int32(size.Height)
-			surface := cairoImageSurfaceCreate(0, width, height)
-			defer cairoSurfaceDestroy(surface)
-			cr := cairoCreate(surface)
-			defer cairoDestroy(cr)
-			snap := gtkSnapshotNew()
+			surface := ffi.CairoImageSurfaceCreate(0, width, height)
+			defer ffi.CairoSurfaceDestroy(surface)
+			cr := ffi.CairoCreate(surface)
+			defer ffi.CairoDestroy(cr)
+			snap := ffi.GtkSnapshotNew()
 			viewSnapshotCallback(w.surface, snap)
-			if node := gtkSnapshotFreeToNode(snap); node != 0 {
-				gskRenderNodeDraw(node, cr)
+			if node := ffi.GtkSnapshotFreeToNode(snap); node != 0 {
+				ffi.GskRenderNodeDraw(node, cr)
 				gskRenderNodeUnref(node)
 			}
-			cairoSurfaceFlush(surface)
-			stride := int(cairoImageSurfaceGetStride(surface))
-			data := (*[1 << 30]byte)(cPointer(cairoImageSurfaceGetData(surface)))[:stride*int(height)]
+			ffi.CairoSurfaceFlush(surface)
+			stride := int(ffi.CairoImageSurfaceGetStride(surface))
+			data := (*[1 << 30]byte)(cPointer(ffi.CairoImageSurfaceGetData(surface)))[:stride*int(height)]
 			p := pixels{data: data, stride: stride, width: int(width), height: int(height)}
 			if !isColor(p.at(p.width-12, p.height/2), green) || !isColor(p.at(p.width-strip-10, p.height/2), blue) {
 				t.Errorf("size %v: snapshot did not place the right-edge green strip", size)

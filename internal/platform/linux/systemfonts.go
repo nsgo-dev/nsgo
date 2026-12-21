@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -21,16 +22,7 @@ type fcFontSet struct {
 }
 
 var sysFontLibs struct {
-	once               sync.Once
-	fcPatternCreate    func() uintptr
-	fcPatternDestroy   func(pattern uintptr)
-	fcPatternGetString func(pattern uintptr, object *byte, n int32, s *uintptr) int32
-	fcPatternGetInt    func(pattern uintptr, object *byte, n int32, i *int32) int32
-	fcObjectSetCreate  func() uintptr
-	fcObjectSetAdd     func(os uintptr, object *byte) int32
-	fcObjectSetDestroy func(os uintptr)
-	fcFontList         func(config, pattern, os uintptr) *fcFontSet
-	fcFontSetDestroy   func(fs *fcFontSet)
+	once sync.Once
 }
 
 func bindSystemFontLibs() {
@@ -42,15 +34,15 @@ func bindSystemFontLibs() {
 		if err != nil {
 			return
 		}
-		bindOptional(&sysFontLibs.fcPatternCreate, lib, "FcPatternCreate")
-		bindOptional(&sysFontLibs.fcPatternDestroy, lib, "FcPatternDestroy")
-		bindOptional(&sysFontLibs.fcPatternGetString, lib, "FcPatternGetString")
-		bindOptional(&sysFontLibs.fcPatternGetInt, lib, "FcPatternGetInteger")
-		bindOptional(&sysFontLibs.fcObjectSetCreate, lib, "FcObjectSetCreate")
-		bindOptional(&sysFontLibs.fcObjectSetAdd, lib, "FcObjectSetAdd")
-		bindOptional(&sysFontLibs.fcObjectSetDestroy, lib, "FcObjectSetDestroy")
-		bindOptional(&sysFontLibs.fcFontList, lib, "FcFontList")
-		bindOptional(&sysFontLibs.fcFontSetDestroy, lib, "FcFontSetDestroy")
+		bindOptional(&ffi.Sym.FcPatternCreate, lib, "FcPatternCreate")
+		bindOptional(&ffi.Sym.FcPatternDestroy, lib, "FcPatternDestroy")
+		bindOptional(&ffi.Sym.FcPatternGetString, lib, "FcPatternGetString")
+		bindOptional(&ffi.Sym.FcPatternGetInteger, lib, "FcPatternGetInteger")
+		bindOptional(&ffi.Sym.FcObjectSetCreate, lib, "FcObjectSetCreate")
+		bindOptional(&ffi.Sym.FcObjectSetAdd, lib, "FcObjectSetAdd")
+		bindOptional(&ffi.Sym.FcObjectSetDestroy, lib, "FcObjectSetDestroy")
+		bindOptional(&ffi.Sym.FcFontList, lib, "FcFontList")
+		bindOptional(&ffi.Sym.FcFontSetDestroy, lib, "FcFontSetDestroy")
 	})
 }
 
@@ -62,35 +54,34 @@ var (
 // SystemFonts enumerates installed font families via fontconfig.
 func SystemFonts() []driver.SystemFontFamily {
 	bindSystemFontLibs()
-	l := &sysFontLibs
-	if l.fcPatternCreate == nil || l.fcPatternDestroy == nil || l.fcPatternGetString == nil ||
-		l.fcObjectSetCreate == nil || l.fcObjectSetAdd == nil || l.fcObjectSetDestroy == nil ||
-		l.fcFontList == nil || l.fcFontSetDestroy == nil {
+	if ffi.Sym.FcPatternCreate == 0 || ffi.Sym.FcPatternDestroy == 0 || ffi.Sym.FcPatternGetString == 0 ||
+		ffi.Sym.FcObjectSetCreate == 0 || ffi.Sym.FcObjectSetAdd == 0 || ffi.Sym.FcObjectSetDestroy == 0 ||
+		ffi.Sym.FcFontList == 0 || ffi.Sym.FcFontSetDestroy == 0 {
 		return nil
 	}
 
-	pat := l.fcPatternCreate()
+	pat := ffi.FcPatternCreate()
 	if pat == 0 {
 		return nil
 	}
-	defer l.fcPatternDestroy(pat)
+	defer ffi.FcPatternDestroy(pat)
 
-	oset := l.fcObjectSetCreate()
+	oset := ffi.FcObjectSetCreate()
 	if oset == 0 {
 		return nil
 	}
-	defer l.fcObjectSetDestroy(oset)
+	defer ffi.FcObjectSetDestroy(oset)
 
-	if l.fcObjectSetAdd(oset, fcKeyFamily) == 0 {
+	if ffi.FcObjectSetAdd(oset, fcKeyFamily) == 0 {
 		return nil
 	}
-	l.fcObjectSetAdd(oset, fcKeySpacing)
+	ffi.FcObjectSetAdd(oset, fcKeySpacing)
 
-	fs := l.fcFontList(0, pat, oset)
+	fs := fcFontList(0, pat, oset)
 	if fs == nil {
 		return nil
 	}
-	defer l.fcFontSetDestroy(fs)
+	defer fcFontSetDestroy(fs)
 
 	if fs.nfont <= 0 || fs.fonts == nil {
 		return nil
@@ -105,13 +96,13 @@ func SystemFonts() []driver.SystemFontFamily {
 			continue
 		}
 		var fam uintptr
-		if l.fcPatternGetString(p, fcKeyFamily, 0, &fam) != 0 || fam == 0 {
+		if ffi.FcPatternGetString(p, fcKeyFamily, 0, &fam) != 0 || fam == 0 {
 			continue
 		}
 		var mono bool
-		if l.fcPatternGetInt != nil {
+		if ffi.Sym.FcPatternGetInteger != 0 {
 			var spacing int32
-			if l.fcPatternGetInt(p, fcKeySpacing, 0, &spacing) == 0 && spacing >= fcSpacingDual {
+			if ffi.FcPatternGetInteger(p, fcKeySpacing, 0, &spacing) == 0 && spacing >= fcSpacingDual {
 				mono = true
 			}
 		}
@@ -122,3 +113,9 @@ func SystemFonts() []driver.SystemFontFamily {
 	}
 	return driver.NormalizeSystemFonts(out)
 }
+
+func fcFontList(config uintptr, pattern uintptr, os uintptr) *fcFontSet {
+	return (*fcFontSet)(ffi.FcFontList(config, pattern, os))
+}
+
+func fcFontSetDestroy(fs *fcFontSet) { ffi.FcFontSetDestroy(unsafe.Pointer(fs)) }

@@ -12,21 +12,22 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // renderNodePixels draws a GskRenderNode into a fresh Cairo ARGB32 surface and
 // returns its bytes copy (BGRA premultiplied) and stride.
 func renderNodePixels(t *testing.T, node uintptr, width, height int) ([]byte, int) {
 	t.Helper()
-	surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	defer cairoDestroy(cr)
+	surface := ffi.CairoImageSurfaceCreate(0, int32(width), int32(height))
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	defer ffi.CairoDestroy(cr)
 	if node != 0 {
-		gskRenderNodeDraw(node, cr)
+		ffi.GskRenderNodeDraw(node, cr)
 	}
-	cairoSurfaceFlush(surface)
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	ffi.CairoSurfaceFlush(surface)
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	out := make([]byte, stride*height)
 	for y := range height {
 		for x := range width {
@@ -193,9 +194,9 @@ func TestTextNodeCacheReuseAndInvalidation(t *testing.T) {
 	defer w.releaseTextContexts()
 
 	l := layoutText(t, w, &driver.AttributedText{Text: "Cached glyphs", Style: textStyle}, driver.Auto)
-	snap1 := gtkSnapshotNew()
+	snap1 := ffi.GtkSnapshotNew()
 	l.snapshot(snap1, 2, 3)
-	if n := gtkSnapshotFreeToNode(snap1); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap1); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if !l.nodeReady || l.node == 0 {
@@ -206,18 +207,18 @@ func TestTextNodeCacheReuseAndInvalidation(t *testing.T) {
 	}
 	first := l.node
 
-	snap2 := gtkSnapshotNew()
+	snap2 := ffi.GtkSnapshotNew()
 	l.snapshot(snap2, 2, 3)
-	if n := gtkSnapshotFreeToNode(snap2); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap2); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if l.node != first {
 		t.Fatalf("cached node rebuilt on identical origin: got %x, want %x", l.node, first)
 	}
 
-	snap3 := gtkSnapshotNew()
+	snap3 := ffi.GtkSnapshotNew()
 	l.snapshot(snap3, 14, 9)
-	if n := gtkSnapshotFreeToNode(snap3); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap3); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if !l.nodeReady || l.node == 0 || l.nodeX != 14 || l.nodeY != 9 {
@@ -250,7 +251,7 @@ func TestContinuousPathCacheAndRectClipPixels(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	defer continuousPaths.clear(gskPathUnref)
+	defer continuousPaths.clear(ffi.GskPathUnref)
 
 	s := driver.DefaultViewStyle
 	s.CornerRadius = 10
@@ -266,13 +267,13 @@ func TestContinuousPathCacheAndRectClipPixels(t *testing.T) {
 	plain := driver.DefaultViewStyle
 	plain.Clip = true
 	shRect := newShape(&plain, 20, 20)
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	shRect.pushClip(snap)
 	red := rgba(driver.RGB(0xff0000))
 	big := grapheneRect{0, 0, 40, 40}
 	gtkSnapshotAppendColor(snap, &red, &big)
-	gtkSnapshotPop(snap)
-	node := gtkSnapshotFreeToNode(snap)
+	ffi.GtkSnapshotPop(snap)
+	node := ffi.GtkSnapshotFreeToNode(snap)
 	defer gskRenderNodeUnref(node)
 	pix, stride := renderNodePixels(t, node, 40, 40)
 	in := pix[10*stride+10*4 : 10*stride+10*4+4]
@@ -306,9 +307,9 @@ func TestPerfHUDCachesRenderNode(t *testing.T) {
 		}
 	}()
 
-	snap1 := gtkSnapshotNew()
+	snap1 := ffi.GtkSnapshotNew()
 	w.snapshotPerf(snap1, 400)
-	if n := gtkSnapshotFreeToNode(snap1); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap1); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	first := w.hud.node
@@ -316,9 +317,9 @@ func TestPerfHUDCachesRenderNode(t *testing.T) {
 		t.Fatal("snapshotPerf did not cache HUD render node")
 	}
 
-	snap2 := gtkSnapshotNew()
+	snap2 := ffi.GtkSnapshotNew()
 	w.snapshotPerf(snap2, 400)
-	if n := gtkSnapshotFreeToNode(snap2); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap2); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if w.hud.node != first {
@@ -326,9 +327,9 @@ func TestPerfHUDCachesRenderNode(t *testing.T) {
 	}
 
 	// Width change invalidates and rebuilds cached HUD node.
-	snap3 := gtkSnapshotNew()
+	snap3 := ffi.GtkSnapshotNew()
 	w.snapshotPerf(snap3, 520)
-	if n := gtkSnapshotFreeToNode(snap3); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap3); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if w.hud.node == 0 || w.hud.nodeWidth != 520 {
@@ -370,9 +371,9 @@ func TestPerfHUDAdoptionLifecycle(t *testing.T) {
 	primary.hud = h
 
 	// Cache a node on primary first so adoptPerf must release it.
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	primary.snapshotPerf(snap, 400)
-	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if h.node == 0 {
@@ -386,9 +387,9 @@ func TestPerfHUDAdoptionLifecycle(t *testing.T) {
 	}
 
 	// Primary no longer owns the HUD and must not rebuild its node.
-	snap = gtkSnapshotNew()
+	snap = ffi.GtkSnapshotNew()
 	primary.snapshotPerf(snap, 400)
-	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if h.node != 0 {
@@ -396,9 +397,9 @@ func TestPerfHUDAdoptionLifecycle(t *testing.T) {
 	}
 
 	// Child owns the HUD and builds its cached node.
-	snap = gtkSnapshotNew()
+	snap = ffi.GtkSnapshotNew()
 	child.snapshotPerf(snap, 400)
-	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if h.node == 0 {
@@ -422,9 +423,9 @@ func TestPerfHUDAdoptionLifecycle(t *testing.T) {
 	// once and still let the child release its node cleanly.
 	child2 := &window{}
 	child2.adoptPerf(primary)
-	snap = gtkSnapshotNew()
+	snap = ffi.GtkSnapshotNew()
 	child2.snapshotPerf(snap, 400)
-	if n := gtkSnapshotFreeToNode(snap); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(snap); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	if h.node == 0 {
@@ -606,16 +607,16 @@ func BenchmarkSnapshotTextDirectCached(b *testing.B) {
 	l := p.Layout(size).(*textLayout)
 	defer l.Release()
 	// Warm the cached node once.
-	warm := gtkSnapshotNew()
+	warm := ffi.GtkSnapshotNew()
 	l.snapshot(warm, 0, 0)
-	if n := gtkSnapshotFreeToNode(warm); n != 0 {
+	if n := ffi.GtkSnapshotFreeToNode(warm); n != 0 {
 		gskRenderNodeUnref(n)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		snap := gtkSnapshotNew()
+		snap := ffi.GtkSnapshotNew()
 		l.snapshot(snap, 0, 0)
-		if n := gtkSnapshotFreeToNode(snap); n != 0 {
+		if n := ffi.GtkSnapshotFreeToNode(snap); n != 0 {
 			gskRenderNodeUnref(n)
 		}
 	}

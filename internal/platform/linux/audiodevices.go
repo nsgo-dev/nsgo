@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/pcmoutput"
@@ -80,38 +81,6 @@ var pulseAudio struct {
 	once sync.Once
 	ok   bool
 
-	mainloopNew             func() uintptr
-	mainloopFree            func(m uintptr)
-	mainloopStart           func(m uintptr) int32
-	mainloopStop            func(m uintptr)
-	mainloopLock            func(m uintptr)
-	mainloopUnlock          func(m uintptr)
-	mainloopWait            func(m uintptr)
-	mainloopSignal          func(m uintptr, waitForAccept int32)
-	mainloopGetAPI          func(m uintptr) uintptr
-	contextNew              func(api uintptr, name *byte) uintptr
-	contextUnref            func(c uintptr)
-	contextSetStateCallback func(c, cb, userdata uintptr)
-	contextConnect          func(c uintptr, server *byte, flags uint32, api uintptr) int32
-	contextDisconnect       func(c uintptr)
-	contextGetState         func(c uintptr) int32
-	contextGetServerInfo    func(c, cb, userdata uintptr) uintptr
-	contextGetSinkInfoList  func(c, cb, userdata uintptr) uintptr
-	operationUnref          func(op uintptr)
-	operationGetState       func(op uintptr) int32
-	streamNew               func(c uintptr, name *byte, ss *paSampleSpec, channelMap uintptr) uintptr
-	streamUnref             func(s uintptr)
-	streamSetStateCallback  func(s, cb, userdata uintptr)
-	streamSetWriteCallback  func(s, cb, userdata uintptr)
-	streamConnectPlayback   func(s uintptr, dev *byte, attr *paBufferAttr, flags uint32, volume uintptr, syncStream uintptr) int32
-	streamDisconnect        func(s uintptr) int32
-	streamGetState          func(s uintptr) int32
-	streamWritableSize      func(s uintptr) uintptr
-	streamWrite             func(s uintptr, data unsafe.Pointer, nbytes uintptr, freeCB uintptr, offset int64, seek int32) int32
-	streamGetLatency        func(s uintptr, rUsec *uint64, negative *int32) int32
-	streamCork              func(s uintptr, b int32, cb, userdata uintptr) uintptr
-	streamFlush             func(s uintptr, cb, userdata uintptr) uintptr
-
 	notifyCB   uintptr
 	writeCB    uintptr
 	serverCB   uintptr
@@ -136,71 +105,73 @@ func loadPulseAudio() bool {
 		if err != nil {
 			return
 		}
-		reg := func(fn any, sym string) (ok bool) {
+		reg := func(fn *uintptr, sym string) (ok bool) {
 			defer func() {
 				if recover() != nil {
 					ok = false
 				}
 			}()
-			purego.RegisterLibFunc(fn, lib, sym)
+			bindSym(fn, lib, sym)
 			return true
 		}
-		ok := reg(&pulseAudio.mainloopNew, "pa_threaded_mainloop_new") &&
-			reg(&pulseAudio.mainloopFree, "pa_threaded_mainloop_free") &&
-			reg(&pulseAudio.mainloopStart, "pa_threaded_mainloop_start") &&
-			reg(&pulseAudio.mainloopStop, "pa_threaded_mainloop_stop") &&
-			reg(&pulseAudio.mainloopLock, "pa_threaded_mainloop_lock") &&
-			reg(&pulseAudio.mainloopUnlock, "pa_threaded_mainloop_unlock") &&
-			reg(&pulseAudio.mainloopWait, "pa_threaded_mainloop_wait") &&
-			reg(&pulseAudio.mainloopSignal, "pa_threaded_mainloop_signal") &&
-			reg(&pulseAudio.mainloopGetAPI, "pa_threaded_mainloop_get_api") &&
-			reg(&pulseAudio.contextNew, "pa_context_new") &&
-			reg(&pulseAudio.contextUnref, "pa_context_unref") &&
-			reg(&pulseAudio.contextSetStateCallback, "pa_context_set_state_callback") &&
-			reg(&pulseAudio.contextConnect, "pa_context_connect") &&
-			reg(&pulseAudio.contextDisconnect, "pa_context_disconnect") &&
-			reg(&pulseAudio.contextGetState, "pa_context_get_state") &&
-			reg(&pulseAudio.contextGetServerInfo, "pa_context_get_server_info") &&
-			reg(&pulseAudio.contextGetSinkInfoList, "pa_context_get_sink_info_list") &&
-			reg(&pulseAudio.operationUnref, "pa_operation_unref") &&
-			reg(&pulseAudio.operationGetState, "pa_operation_get_state") &&
-			reg(&pulseAudio.streamNew, "pa_stream_new") &&
-			reg(&pulseAudio.streamUnref, "pa_stream_unref") &&
-			reg(&pulseAudio.streamSetStateCallback, "pa_stream_set_state_callback") &&
-			reg(&pulseAudio.streamSetWriteCallback, "pa_stream_set_write_callback") &&
-			reg(&pulseAudio.streamConnectPlayback, "pa_stream_connect_playback") &&
-			reg(&pulseAudio.streamDisconnect, "pa_stream_disconnect") &&
-			reg(&pulseAudio.streamGetState, "pa_stream_get_state") &&
-			reg(&pulseAudio.streamWritableSize, "pa_stream_writable_size") &&
-			reg(&pulseAudio.streamWrite, "pa_stream_write") &&
-			reg(&pulseAudio.streamGetLatency, "pa_stream_get_latency") &&
-			reg(&pulseAudio.streamCork, "pa_stream_cork") &&
-			reg(&pulseAudio.streamFlush, "pa_stream_flush")
+		ok := reg(&ffi.Sym.PaThreadedMainloopNew, "pa_threaded_mainloop_new") &&
+			reg(&ffi.Sym.PaThreadedMainloopFree, "pa_threaded_mainloop_free") &&
+			reg(&ffi.Sym.PaThreadedMainloopStart, "pa_threaded_mainloop_start") &&
+			reg(&ffi.Sym.PaThreadedMainloopStop, "pa_threaded_mainloop_stop") &&
+			reg(&ffi.Sym.PaThreadedMainloopLock, "pa_threaded_mainloop_lock") &&
+			reg(&ffi.Sym.PaThreadedMainloopUnlock, "pa_threaded_mainloop_unlock") &&
+			reg(&ffi.Sym.PaThreadedMainloopWait, "pa_threaded_mainloop_wait") &&
+			reg(&ffi.Sym.PaThreadedMainloopSignal, "pa_threaded_mainloop_signal") &&
+			reg(&ffi.Sym.PaThreadedMainloopGetApi, "pa_threaded_mainloop_get_api") &&
+			reg(&ffi.Sym.PaContextNew, "pa_context_new") &&
+			reg(&ffi.Sym.PaContextUnref, "pa_context_unref") &&
+			reg(&ffi.Sym.PaContextSetStateCallback, "pa_context_set_state_callback") &&
+			reg(&ffi.Sym.PaContextConnect, "pa_context_connect") &&
+			reg(&ffi.Sym.PaContextDisconnect, "pa_context_disconnect") &&
+			reg(&ffi.Sym.PaContextGetState, "pa_context_get_state") &&
+			reg(&ffi.Sym.PaContextGetServerInfo, "pa_context_get_server_info") &&
+			reg(&ffi.Sym.PaContextGetSinkInfoList, "pa_context_get_sink_info_list") &&
+			reg(&ffi.Sym.PaOperationUnref, "pa_operation_unref") &&
+			reg(&ffi.Sym.PaOperationGetState, "pa_operation_get_state") &&
+			reg(&ffi.Sym.PaStreamNew, "pa_stream_new") &&
+			reg(&ffi.Sym.PaStreamUnref, "pa_stream_unref") &&
+			reg(&ffi.Sym.PaStreamSetStateCallback, "pa_stream_set_state_callback") &&
+			reg(&ffi.Sym.PaStreamSetWriteCallback, "pa_stream_set_write_callback") &&
+			reg(&ffi.Sym.PaStreamConnectPlayback, "pa_stream_connect_playback") &&
+			reg(&ffi.Sym.PaStreamDisconnect, "pa_stream_disconnect") &&
+			reg(&ffi.Sym.PaStreamGetState, "pa_stream_get_state") &&
+			reg(&ffi.Sym.PaStreamWritableSize, "pa_stream_writable_size") &&
+			reg(&ffi.Sym.PaStreamWrite, "pa_stream_write") &&
+			reg(&ffi.Sym.PaStreamGetLatency, "pa_stream_get_latency") &&
+			reg(&ffi.Sym.PaStreamCork, "pa_stream_cork") &&
+			reg(&ffi.Sym.PaStreamFlush, "pa_stream_flush")
 		if !ok {
 			return
 		}
-		pulseAudio.notifyCB = purego.NewCallback(func(_, ml uintptr) {
-			pulseAudio.mainloopSignal(ml, 0)
+		pulseAudio.notifyCB = ffi.PulseNotify(func(_, ml uintptr) {
+			ffi.PaThreadedMainloopSignal(ml, 0)
 		})
-		pulseAudio.writeCB = purego.NewCallback(func(_, _, ml uintptr) {
-			pulseAudio.mainloopSignal(ml, 0)
+		pulseAudio.writeCB = ffi.PulseWrite(func(_, _, ml uintptr) {
+			ffi.PaThreadedMainloopSignal(ml, 0)
 		})
-		pulseAudio.serverCB = purego.NewCallback(func(_ uintptr, info *paServerInfo, id uintptr) {
+		pulseAudio.serverCB = ffi.PulseServerInfo(func(_ uintptr, p unsafe.Pointer, id uintptr) {
+			info := (*paServerInfo)(p)
 			if v, ok := pulseSinkEnums.Load(id); ok {
 				st := v.(*pulseSinkEnum)
 				if info != nil {
 					st.defaultSink = pulseCString(info.defaultSinkName)
 				}
 				st.done = true
-				pulseAudio.mainloopSignal(st.ml, 0)
+				ffi.PaThreadedMainloopSignal(st.ml, 0)
 			}
 		})
-		pulseAudio.sinkListCB = purego.NewCallback(func(_ uintptr, info *paSinkInfo, eol int32, id uintptr) {
+		pulseAudio.sinkListCB = ffi.PulseSinkInfo(func(_ uintptr, p unsafe.Pointer, eol int32, id uintptr) {
+			info := (*paSinkInfo)(p)
 			if v, ok := pulseSinkEnums.Load(id); ok {
 				st := v.(*pulseSinkEnum)
 				if eol != 0 {
 					st.done = true
-					pulseAudio.mainloopSignal(st.ml, 0)
+					ffi.PaThreadedMainloopSignal(st.ml, 0)
 					return
 				}
 				if info != nil {
@@ -244,45 +215,45 @@ func pulseOutputDevices() []driver.AudioOutputDevice {
 	if !loadPulseAudio() {
 		return nil
 	}
-	ml := pulseAudio.mainloopNew()
+	ml := ffi.PaThreadedMainloopNew()
 	if ml == 0 {
 		return nil
 	}
-	api := pulseAudio.mainloopGetAPI(ml)
+	api := ffi.PaThreadedMainloopGetApi(ml)
 	if api == 0 {
-		pulseAudio.mainloopFree(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil
 	}
 	appName := []byte("nsgo\x00")
-	ctx := pulseAudio.contextNew(api, &appName[0])
+	ctx := ffi.PaContextNew(api, &appName[0])
 	runtime.KeepAlive(appName)
 	if ctx == 0 {
-		pulseAudio.mainloopFree(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil
 	}
-	pulseAudio.contextSetStateCallback(ctx, pulseAudio.notifyCB, ml)
-	pulseAudio.mainloopLock(ml)
-	if pulseAudio.mainloopStart(ml) < 0 {
-		pulseAudio.contextSetStateCallback(ctx, 0, 0)
-		pulseAudio.contextUnref(ctx)
-		pulseAudio.mainloopUnlock(ml)
-		pulseAudio.mainloopFree(ml)
+	ffi.PaContextSetStateCallback(ctx, pulseAudio.notifyCB, ml)
+	ffi.PaThreadedMainloopLock(ml)
+	if ffi.PaThreadedMainloopStart(ml) < 0 {
+		ffi.PaContextSetStateCallback(ctx, 0, 0)
+		ffi.PaContextUnref(ctx)
+		ffi.PaThreadedMainloopUnlock(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil
 	}
 	cleanup := func() {
-		pulseAudio.contextSetStateCallback(ctx, 0, 0)
-		pulseAudio.contextDisconnect(ctx)
-		pulseAudio.contextUnref(ctx)
-		pulseAudio.mainloopUnlock(ml)
-		pulseAudio.mainloopStop(ml)
-		pulseAudio.mainloopFree(ml)
+		ffi.PaContextSetStateCallback(ctx, 0, 0)
+		ffi.PaContextDisconnect(ctx)
+		ffi.PaContextUnref(ctx)
+		ffi.PaThreadedMainloopUnlock(ml)
+		ffi.PaThreadedMainloopStop(ml)
+		ffi.PaThreadedMainloopFree(ml)
 	}
-	if pulseAudio.contextConnect(ctx, nil, 0, 0) < 0 {
+	if ffi.PaContextConnect(ctx, nil, 0, 0) < 0 {
 		cleanup()
 		return nil
 	}
 	for {
-		st := pulseAudio.contextGetState(ctx)
+		st := ffi.PaContextGetState(ctx)
 		if st == paContextReady {
 			break
 		}
@@ -290,7 +261,7 @@ func pulseOutputDevices() []driver.AudioOutputDevice {
 			cleanup()
 			return nil
 		}
-		pulseAudio.mainloopWait(ml)
+		ffi.PaThreadedMainloopWait(ml)
 	}
 
 	id := pulseSinkNext.Add(1)
@@ -302,19 +273,19 @@ func pulseOutputDevices() []driver.AudioOutputDevice {
 		if op == 0 {
 			return
 		}
-		defer pulseAudio.operationUnref(op)
-		for !state.done && pulseAudio.operationGetState(op) == paOperationRunning {
-			if st := pulseAudio.contextGetState(ctx); st == paContextFailed || st == paContextTerminated {
+		defer ffi.PaOperationUnref(op)
+		for !state.done && ffi.PaOperationGetState(op) == paOperationRunning {
+			if st := ffi.PaContextGetState(ctx); st == paContextFailed || st == paContextTerminated {
 				break
 			}
-			pulseAudio.mainloopWait(ml)
+			ffi.PaThreadedMainloopWait(ml)
 		}
 	}
 
 	state.done = false
-	waitOp(pulseAudio.contextGetServerInfo(ctx, pulseAudio.serverCB, id))
+	waitOp(ffi.PaContextGetServerInfo(ctx, pulseAudio.serverCB, id))
 	state.done = false
-	waitOp(pulseAudio.contextGetSinkInfoList(ctx, pulseAudio.sinkListCB, id))
+	waitOp(ffi.PaContextGetSinkInfoList(ctx, pulseAudio.sinkListCB, id))
 	cleanup()
 
 	for i := range state.devices {
@@ -335,70 +306,70 @@ func openPulseAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error
 		return nil, driver.ErrAudioNoDevice
 	}
 
-	ml := pulseAudio.mainloopNew()
+	ml := ffi.PaThreadedMainloopNew()
 	if ml == 0 {
 		return nil, fmt.Errorf("nsgo: audio: pa_threaded_mainloop_new failed")
 	}
-	api := pulseAudio.mainloopGetAPI(ml)
+	api := ffi.PaThreadedMainloopGetApi(ml)
 	if api == 0 {
-		pulseAudio.mainloopFree(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil, fmt.Errorf("nsgo: audio: pa_threaded_mainloop_get_api failed")
 	}
 	appName := []byte("nsgo\x00")
-	ctx := pulseAudio.contextNew(api, &appName[0])
+	ctx := ffi.PaContextNew(api, &appName[0])
 	runtime.KeepAlive(appName)
 	if ctx == 0 {
-		pulseAudio.mainloopFree(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil, fmt.Errorf("nsgo: audio: pa_context_new failed")
 	}
-	pulseAudio.contextSetStateCallback(ctx, pulseAudio.notifyCB, ml)
-	pulseAudio.mainloopLock(ml)
-	if pulseAudio.mainloopStart(ml) < 0 {
-		pulseAudio.contextSetStateCallback(ctx, 0, 0)
-		pulseAudio.contextUnref(ctx)
-		pulseAudio.mainloopUnlock(ml)
-		pulseAudio.mainloopFree(ml)
+	ffi.PaContextSetStateCallback(ctx, pulseAudio.notifyCB, ml)
+	ffi.PaThreadedMainloopLock(ml)
+	if ffi.PaThreadedMainloopStart(ml) < 0 {
+		ffi.PaContextSetStateCallback(ctx, 0, 0)
+		ffi.PaContextUnref(ctx)
+		ffi.PaThreadedMainloopUnlock(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil, fmt.Errorf("nsgo: audio: pa_threaded_mainloop_start failed")
 	}
 	failLocked := func(stream uintptr, err error) (driver.AudioOutput, error) {
 		if stream != 0 {
-			pulseAudio.streamSetWriteCallback(stream, 0, 0)
-			pulseAudio.streamSetStateCallback(stream, 0, 0)
-			pulseAudio.streamDisconnect(stream)
-			pulseAudio.streamUnref(stream)
+			ffi.PaStreamSetWriteCallback(stream, 0, 0)
+			ffi.PaStreamSetStateCallback(stream, 0, 0)
+			ffi.PaStreamDisconnect(stream)
+			ffi.PaStreamUnref(stream)
 		}
-		pulseAudio.contextSetStateCallback(ctx, 0, 0)
-		pulseAudio.contextDisconnect(ctx)
-		pulseAudio.contextUnref(ctx)
-		pulseAudio.mainloopUnlock(ml)
-		pulseAudio.mainloopStop(ml)
-		pulseAudio.mainloopFree(ml)
+		ffi.PaContextSetStateCallback(ctx, 0, 0)
+		ffi.PaContextDisconnect(ctx)
+		ffi.PaContextUnref(ctx)
+		ffi.PaThreadedMainloopUnlock(ml)
+		ffi.PaThreadedMainloopStop(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil, err
 	}
-	if pulseAudio.contextConnect(ctx, nil, 0, 0) < 0 {
+	if ffi.PaContextConnect(ctx, nil, 0, 0) < 0 {
 		return failLocked(0, fmt.Errorf("nsgo: audio: pa_context_connect failed"))
 	}
 	for {
-		st := pulseAudio.contextGetState(ctx)
+		st := ffi.PaContextGetState(ctx)
 		if st == paContextReady {
 			break
 		}
 		if st == paContextFailed || st == paContextTerminated {
 			return failLocked(0, fmt.Errorf("nsgo: audio: PulseAudio context failed"))
 		}
-		pulseAudio.mainloopWait(ml)
+		ffi.PaThreadedMainloopWait(ml)
 	}
 
 	ss := paSampleSpec{format: paSampleFloat32LE, rate: uint32(c.SampleRate), channels: uint8(c.Channels)}
 	streamName := []byte("nsgo-pcm\x00")
-	stream := pulseAudio.streamNew(ctx, &streamName[0], &ss, 0)
+	stream := paStreamNew(ctx, &streamName[0], &ss, 0)
 	runtime.KeepAlive(streamName)
 	runtime.KeepAlive(&ss)
 	if stream == 0 {
 		return failLocked(0, fmt.Errorf("nsgo: audio: pa_stream_new failed"))
 	}
-	pulseAudio.streamSetStateCallback(stream, pulseAudio.notifyCB, ml)
-	pulseAudio.streamSetWriteCallback(stream, pulseAudio.writeCB, ml)
+	ffi.PaStreamSetStateCallback(stream, pulseAudio.notifyCB, ml)
+	ffi.PaStreamSetWriteCallback(stream, pulseAudio.writeCB, ml)
 
 	latUs := pcmoutput.LatencyCandidates(c.Latency)[0]
 	frameBytes := c.Channels * 4
@@ -413,7 +384,7 @@ func openPulseAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error
 	}
 	devBytes := append([]byte(c.Device), 0)
 	flags := uint32(paStreamStartCorked | paStreamInterpolateTim | paStreamAutoTimingUpd | paStreamAdjustLatency)
-	if pulseAudio.streamConnectPlayback(stream, &devBytes[0], &attr, flags, 0, 0) < 0 {
+	if paStreamConnectPlayback(stream, &devBytes[0], &attr, flags, 0, 0) < 0 {
 		runtime.KeepAlive(devBytes)
 		runtime.KeepAlive(&attr)
 		return failLocked(stream, driver.ErrAudioNoDevice)
@@ -422,16 +393,16 @@ func openPulseAudioOutput(c driver.AudioOutputConfig) (driver.AudioOutput, error
 	runtime.KeepAlive(&attr)
 
 	for {
-		st := pulseAudio.streamGetState(stream)
+		st := ffi.PaStreamGetState(stream)
 		if st == paStreamReady {
 			break
 		}
 		if st == paStreamFailed || st == paStreamTerminated {
 			return failLocked(stream, driver.ErrAudioNoDevice)
 		}
-		pulseAudio.mainloopWait(ml)
+		ffi.PaThreadedMainloopWait(ml)
 	}
-	pulseAudio.mainloopUnlock(ml)
+	ffi.PaThreadedMainloopUnlock(ml)
 
 	dev := &pulseOutputDevice{
 		ml:           ml,
@@ -462,13 +433,13 @@ func (d *pulseOutputDevice) Prepare() error {
 	if d.stream == 0 {
 		return pcmoutput.ErrDisconnected
 	}
-	pulseAudio.mainloopLock(d.ml)
-	defer pulseAudio.mainloopUnlock(d.ml)
-	if pulseAudio.contextGetState(d.ctx) != paContextReady || pulseAudio.streamGetState(d.stream) != paStreamReady {
+	ffi.PaThreadedMainloopLock(d.ml)
+	defer ffi.PaThreadedMainloopUnlock(d.ml)
+	if ffi.PaContextGetState(d.ctx) != paContextReady || ffi.PaStreamGetState(d.stream) != paStreamReady {
 		return pcmoutput.ErrDisconnected
 	}
-	if op := pulseAudio.streamCork(d.stream, 0, 0, 0); op != 0 {
-		pulseAudio.operationUnref(op)
+	if op := ffi.PaStreamCork(d.stream, 0, 0, 0); op != 0 {
+		ffi.PaOperationUnref(op)
 	}
 	return nil
 }
@@ -477,12 +448,12 @@ func (d *pulseOutputDevice) AvailDelay() (int, int64, bool, error) {
 	if d.stream == 0 {
 		return 0, 0, false, pcmoutput.ErrDisconnected
 	}
-	pulseAudio.mainloopLock(d.ml)
-	defer pulseAudio.mainloopUnlock(d.ml)
-	if pulseAudio.contextGetState(d.ctx) != paContextReady || pulseAudio.streamGetState(d.stream) != paStreamReady {
+	ffi.PaThreadedMainloopLock(d.ml)
+	defer ffi.PaThreadedMainloopUnlock(d.ml)
+	if ffi.PaContextGetState(d.ctx) != paContextReady || ffi.PaStreamGetState(d.stream) != paStreamReady {
 		return 0, 0, false, pcmoutput.ErrDisconnected
 	}
-	writable := pulseAudio.streamWritableSize(d.stream)
+	writable := ffi.PaStreamWritableSize(d.stream)
 	if writable == ^uintptr(0) {
 		return 0, 0, false, pcmoutput.ErrDisconnected
 	}
@@ -490,7 +461,7 @@ func (d *pulseOutputDevice) AvailDelay() (int, int64, bool, error) {
 	avail := int(writable / frameBytes)
 	var usec uint64
 	var negative int32
-	if pulseAudio.streamGetLatency(d.stream, &usec, &negative) == 0 && negative == 0 {
+	if ffi.PaStreamGetLatency(d.stream, &usec, &negative) == 0 && negative == 0 {
 		delayFrames := int64(usec) * int64(d.sampleRate) / 1_000_000
 		return avail, delayFrames, true, nil
 	}
@@ -526,12 +497,12 @@ func (d *pulseOutputDevice) Write(samples []float32) (int, error) {
 	if frames <= 0 {
 		return 0, nil
 	}
-	pulseAudio.mainloopLock(d.ml)
-	defer pulseAudio.mainloopUnlock(d.ml)
-	if pulseAudio.contextGetState(d.ctx) != paContextReady || pulseAudio.streamGetState(d.stream) != paStreamReady {
+	ffi.PaThreadedMainloopLock(d.ml)
+	defer ffi.PaThreadedMainloopUnlock(d.ml)
+	if ffi.PaContextGetState(d.ctx) != paContextReady || ffi.PaStreamGetState(d.stream) != paStreamReady {
 		return 0, pcmoutput.ErrDisconnected
 	}
-	writable := pulseAudio.streamWritableSize(d.stream)
+	writable := ffi.PaStreamWritableSize(d.stream)
 	if writable == ^uintptr(0) {
 		return 0, pcmoutput.ErrDisconnected
 	}
@@ -544,7 +515,7 @@ func (d *pulseOutputDevice) Write(samples []float32) (int, error) {
 		frames = maxFrames
 	}
 	nbytes := uintptr(frames) * frameBytes
-	if pulseAudio.streamWrite(d.stream, unsafe.Pointer(&samples[0]), nbytes, 0, 0, paSeekRelative) < 0 {
+	if ffi.PaStreamWrite(d.stream, unsafe.Pointer(&samples[0]), nbytes, 0, 0, paSeekRelative) < 0 {
 		return 0, pcmoutput.ErrDisconnected
 	}
 	return frames, nil
@@ -554,30 +525,38 @@ func (d *pulseOutputDevice) Drop() {
 	if d.stream == 0 {
 		return
 	}
-	pulseAudio.mainloopLock(d.ml)
-	if op := pulseAudio.streamCork(d.stream, 1, 0, 0); op != 0 {
-		pulseAudio.operationUnref(op)
+	ffi.PaThreadedMainloopLock(d.ml)
+	if op := ffi.PaStreamCork(d.stream, 1, 0, 0); op != 0 {
+		ffi.PaOperationUnref(op)
 	}
-	if op := pulseAudio.streamFlush(d.stream, 0, 0); op != 0 {
-		pulseAudio.operationUnref(op)
+	if op := ffi.PaStreamFlush(d.stream, 0, 0); op != 0 {
+		ffi.PaOperationUnref(op)
 	}
-	pulseAudio.mainloopUnlock(d.ml)
+	ffi.PaThreadedMainloopUnlock(d.ml)
 }
 
 func (d *pulseOutputDevice) Close() {
 	if d.stream == 0 {
 		return
 	}
-	pulseAudio.mainloopLock(d.ml)
-	pulseAudio.streamSetWriteCallback(d.stream, 0, 0)
-	pulseAudio.streamSetStateCallback(d.stream, 0, 0)
-	pulseAudio.streamDisconnect(d.stream)
-	pulseAudio.streamUnref(d.stream)
-	pulseAudio.contextSetStateCallback(d.ctx, 0, 0)
-	pulseAudio.contextDisconnect(d.ctx)
-	pulseAudio.contextUnref(d.ctx)
-	pulseAudio.mainloopUnlock(d.ml)
-	pulseAudio.mainloopStop(d.ml)
-	pulseAudio.mainloopFree(d.ml)
+	ffi.PaThreadedMainloopLock(d.ml)
+	ffi.PaStreamSetWriteCallback(d.stream, 0, 0)
+	ffi.PaStreamSetStateCallback(d.stream, 0, 0)
+	ffi.PaStreamDisconnect(d.stream)
+	ffi.PaStreamUnref(d.stream)
+	ffi.PaContextSetStateCallback(d.ctx, 0, 0)
+	ffi.PaContextDisconnect(d.ctx)
+	ffi.PaContextUnref(d.ctx)
+	ffi.PaThreadedMainloopUnlock(d.ml)
+	ffi.PaThreadedMainloopStop(d.ml)
+	ffi.PaThreadedMainloopFree(d.ml)
 	d.stream, d.ctx, d.ml = 0, 0, 0
+}
+
+func paStreamNew(c uintptr, name *byte, ss *paSampleSpec, channelMap uintptr) uintptr {
+	return ffi.PaStreamNew(c, name, unsafe.Pointer(ss), channelMap)
+}
+
+func paStreamConnectPlayback(s uintptr, dev *byte, attr *paBufferAttr, flags uint32, volume uintptr, syncStream uintptr) int32 {
+	return ffi.PaStreamConnectPlayback(s, dev, unsafe.Pointer(attr), flags, volume, syncStream)
 }

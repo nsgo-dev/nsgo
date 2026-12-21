@@ -15,9 +15,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/picked"
 )
 
@@ -28,54 +27,9 @@ import (
 // and the menu bar that hides.
 
 var (
-	gBytesNew                                 func(data unsafe.Pointer, size uintptr) uintptr
-	gdkTextureNewFromBytes                    func(bytes uintptr, err uintptr) uintptr
-	gdkClipboardSetTexture                    func(clip, texture uintptr)
-	gdkClipboardGetContent                    func(clip uintptr) uintptr
-	gtkURILauncherNew                         func(uri *byte) uintptr
-	gtkURILauncherLaunch                      func(launcher, parent, cancellable, callback, data uintptr)
-	gtkURILauncherLaunchFinish                func(launcher, result, err uintptr) int32
-	gtkFileLauncherNew                        func(file uintptr) uintptr
-	gtkFileLauncherLaunch                     func(launcher, parent, cancellable, callback, data uintptr)
-	gtkFileLauncherLaunchFinish               func(launcher, result, err uintptr) int32
-	gtkFileLauncherOpenContainingFolder       func(launcher, parent, cancellable, callback, data uintptr)
-	gtkFileLauncherOpenContainingFolderFinish func(launcher, result, err uintptr) int32
-	gFileTrash                                func(file, cancellable, err uintptr) int32
-	gIOErrorQuark                             func() uint32
-	gtkFileDialogNew                          func() uintptr
-	gtkFileDialogSetModal                     func(dialog uintptr, modal int32)
-	gtkFileDialogSetTitle                     func(dialog uintptr, title *byte)
-	gtkFileDialogSetAcceptLabel               func(dialog uintptr, label *byte)
-	gtkFileDialogSetInitialFolder             func(dialog, folder uintptr)
-	gtkFileDialogSetDefaultFilter             func(dialog, filter uintptr)
-	gtkFileDialogOpen                         func(dialog, parent, cancellable, callback, data uintptr)
-	gtkFileDialogOpenFinish                   func(dialog, result, err uintptr) uintptr
-	gtkFileDialogOpenMultiple                 func(dialog, parent, cancellable, callback, data uintptr)
-	gtkFileDialogOpenMultipleFinsh            func(dialog, result, err uintptr) uintptr
-	gtkFileDialogSelectFolder                 func(dialog, parent, cancellable, callback, data uintptr)
-	gtkFileDialogSelectFolderFinish           func(dialog, result, err uintptr) uintptr
-	gtkFileDialogSelectMultipleFolders        func(dialog, parent, cancellable, callback, data uintptr)
-	gtkFileDialogSelectMultipleFoldersFinish  func(dialog, result, err uintptr) uintptr
-	gtkFileFilterNew                          func() uintptr
-	gtkFileFilterSetName                      func(filter uintptr, name *byte)
-	gtkFileFilterAddSuffix                    func(filter uintptr, suffix *byte)
-	gtkFileFilterAddMIMEType                  func(filter uintptr, mime *byte)
-	gtkFileDialogSetInitialName               func(dialog uintptr, name *byte)
-	gtkFileDialogSave                         func(dialog, parent, cancellable, callback, data uintptr)
-	gtkFileDialogSaveFinish                   func(dialog, result, err uintptr) uintptr
-	gtkDialogErrorQuark                       func() uint32
-	gListModelGetNItems                       func(model uintptr) uint32
-	gListModelGetItem                         func(model uintptr, i uint32) uintptr
-	gtkPopoverMenuNewFromModel                func(model uintptr) uintptr
-	gtkPopoverMenuNewFromModelFull            func(model uintptr, flags uint32) uintptr
-	gtkPopoverSetPointingTo                   func(popover uintptr, rect *gdkRectangle)
-	gtkPopoverSetHasArrow                     func(popover uintptr, on int32)
-	gtkPopoverSetPosition                     func(popover uintptr, position int32)
-	gtkPopoverPopup                           func(popover uintptr)
-	gtkPopoverPopdown                         func(popover uintptr)
-	gObjectSetBool                            func(object uintptr, name *byte, value int32, end uintptr)
-	gtkGetMinorVersion                        func() uint32
-	cbAsync, cbPopoverClosed                  uintptr
+	gtkPopoverSetPointingTo  func(popover uintptr, rect *gdkRectangle)
+	gtkPopoverSetPosition    func(popover uintptr, position int32)
+	cbAsync, cbPopoverClosed uintptr
 
 	// asyncs are the callbacks of the asynchronous calls in flight, by
 	// the data their C callback gets.
@@ -84,56 +38,58 @@ var (
 )
 
 func bindSystem() {
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	purego.RegisterLibFunc(&gBytesNew, glibLib, "g_bytes_new")
-	purego.RegisterLibFunc(&gListModelGetNItems, gioLib, "g_list_model_get_n_items")
-	purego.RegisterLibFunc(&gListModelGetItem, gioLib, "g_list_model_get_item")
-	purego.RegisterLibFunc(&gObjectSetBool, gobjectLib, "g_object_set")
-	gtk(&gtkGetMinorVersion, "gtk_get_minor_version")
-	gtk(&gdkTextureNewFromBytes, "gdk_texture_new_from_bytes")
-	gtk(&gdkClipboardSetTexture, "gdk_clipboard_set_texture")
-	gtk(&gdkClipboardGetContent, "gdk_clipboard_get_content")
-	gtk(&gtkURILauncherNew, "gtk_uri_launcher_new")
-	gtk(&gtkURILauncherLaunch, "gtk_uri_launcher_launch")
-	gtk(&gtkURILauncherLaunchFinish, "gtk_uri_launcher_launch_finish")
-	gtk(&gtkFileLauncherNew, "gtk_file_launcher_new")
-	gtk(&gtkFileLauncherLaunch, "gtk_file_launcher_launch")
-	gtk(&gtkFileLauncherLaunchFinish, "gtk_file_launcher_launch_finish")
-	gtk(&gtkFileLauncherOpenContainingFolder, "gtk_file_launcher_open_containing_folder")
-	gtk(&gtkFileLauncherOpenContainingFolderFinish, "gtk_file_launcher_open_containing_folder_finish")
-	purego.RegisterLibFunc(&gFileTrash, gioLib, "g_file_trash")
-	purego.RegisterLibFunc(&gIOErrorQuark, gioLib, "g_io_error_quark")
-	gtk(&gtkFileDialogNew, "gtk_file_dialog_new")
-	gtk(&gtkFileDialogSetModal, "gtk_file_dialog_set_modal")
-	gtk(&gtkFileDialogSetTitle, "gtk_file_dialog_set_title")
-	gtk(&gtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label")
-	gtk(&gtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder")
-	gtk(&gtkFileDialogSetDefaultFilter, "gtk_file_dialog_set_default_filter")
-	gtk(&gtkFileDialogOpen, "gtk_file_dialog_open")
-	gtk(&gtkFileDialogOpenFinish, "gtk_file_dialog_open_finish")
-	gtk(&gtkFileDialogOpenMultiple, "gtk_file_dialog_open_multiple")
-	gtk(&gtkFileDialogOpenMultipleFinsh, "gtk_file_dialog_open_multiple_finish")
-	gtk(&gtkFileDialogSelectFolder, "gtk_file_dialog_select_folder")
-	gtk(&gtkFileDialogSelectFolderFinish, "gtk_file_dialog_select_folder_finish")
-	gtk(&gtkFileDialogSelectMultipleFolders, "gtk_file_dialog_select_multiple_folders")
-	gtk(&gtkFileDialogSelectMultipleFoldersFinish, "gtk_file_dialog_select_multiple_folders_finish")
-	gtk(&gtkFileFilterNew, "gtk_file_filter_new")
-	gtk(&gtkFileFilterSetName, "gtk_file_filter_set_name")
-	gtk(&gtkFileFilterAddSuffix, "gtk_file_filter_add_suffix")
-	gtk(&gtkFileFilterAddMIMEType, "gtk_file_filter_add_mime_type")
-	gtk(&gtkFileDialogSetInitialName, "gtk_file_dialog_set_initial_name")
-	gtk(&gtkFileDialogSave, "gtk_file_dialog_save")
-	gtk(&gtkFileDialogSaveFinish, "gtk_file_dialog_save_finish")
-	gtk(&gtkDialogErrorQuark, "gtk_dialog_error_quark")
-	gtk(&gtkPopoverMenuNewFromModel, "gtk_popover_menu_new_from_model")
-	gtk(&gtkPopoverMenuNewFromModelFull, "gtk_popover_menu_new_from_model_full")
-	gtk(&gtkPopoverSetPointingTo, "gtk_popover_set_pointing_to")
-	gtk(&gtkPopoverSetHasArrow, "gtk_popover_set_has_arrow")
-	gtk(&gtkPopoverSetPosition, "gtk_popover_set_position")
-	gtk(&gtkPopoverPopup, "gtk_popover_popup")
-	gtk(&gtkPopoverPopdown, "gtk_popover_popdown")
-	cbAsync = newCallback(asyncCallback)
-	cbPopoverClosed = newCallback(popoverClosedCallback)
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	bindSym(&ffi.Sym.GBytesNew, glibLib, "g_bytes_new")
+	bindSym(&ffi.Sym.GListModelGetNItems, gioLib, "g_list_model_get_n_items")
+	bindSym(&ffi.Sym.GListModelGetItem, gioLib, "g_list_model_get_item")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
+	gtk(&ffi.Sym.GtkGetMinorVersion, "gtk_get_minor_version")
+	gtk(&ffi.Sym.GdkTextureNewFromBytes, "gdk_texture_new_from_bytes")
+	gtk(&ffi.Sym.GdkClipboardSetTexture, "gdk_clipboard_set_texture")
+	gtk(&ffi.Sym.GdkClipboardGetContent, "gdk_clipboard_get_content")
+	gtk(&ffi.Sym.GtkUriLauncherNew, "gtk_uri_launcher_new")
+	gtk(&ffi.Sym.GtkUriLauncherLaunch, "gtk_uri_launcher_launch")
+	gtk(&ffi.Sym.GtkUriLauncherLaunchFinish, "gtk_uri_launcher_launch_finish")
+	gtk(&ffi.Sym.GtkFileLauncherNew, "gtk_file_launcher_new")
+	gtk(&ffi.Sym.GtkFileLauncherLaunch, "gtk_file_launcher_launch")
+	gtk(&ffi.Sym.GtkFileLauncherLaunchFinish, "gtk_file_launcher_launch_finish")
+	gtk(&ffi.Sym.GtkFileLauncherOpenContainingFolder, "gtk_file_launcher_open_containing_folder")
+	gtk(&ffi.Sym.GtkFileLauncherOpenContainingFolderFinish, "gtk_file_launcher_open_containing_folder_finish")
+	bindSym(&ffi.Sym.GFileTrash, gioLib, "g_file_trash")
+	bindSym(&ffi.Sym.GIoErrorQuark, gioLib, "g_io_error_quark")
+	gtk(&ffi.Sym.GtkFileDialogNew, "gtk_file_dialog_new")
+	gtk(&ffi.Sym.GtkFileDialogSetModal, "gtk_file_dialog_set_modal")
+	gtk(&ffi.Sym.GtkFileDialogSetTitle, "gtk_file_dialog_set_title")
+	gtk(&ffi.Sym.GtkFileDialogSetAcceptLabel, "gtk_file_dialog_set_accept_label")
+	gtk(&ffi.Sym.GtkFileDialogSetInitialFolder, "gtk_file_dialog_set_initial_folder")
+	gtk(&ffi.Sym.GtkFileDialogSetDefaultFilter, "gtk_file_dialog_set_default_filter")
+	gtk(&ffi.Sym.GtkFileDialogOpen, "gtk_file_dialog_open")
+	gtk(&ffi.Sym.GtkFileDialogOpenFinish, "gtk_file_dialog_open_finish")
+	gtk(&ffi.Sym.GtkFileDialogOpenMultiple, "gtk_file_dialog_open_multiple")
+	gtk(&ffi.Sym.GtkFileDialogOpenMultipleFinish, "gtk_file_dialog_open_multiple_finish")
+	gtk(&ffi.Sym.GtkFileDialogSelectFolder, "gtk_file_dialog_select_folder")
+	gtk(&ffi.Sym.GtkFileDialogSelectFolderFinish, "gtk_file_dialog_select_folder_finish")
+	gtk(&ffi.Sym.GtkFileDialogSelectMultipleFolders, "gtk_file_dialog_select_multiple_folders")
+	gtk(&ffi.Sym.GtkFileDialogSelectMultipleFoldersFinish, "gtk_file_dialog_select_multiple_folders_finish")
+	gtk(&ffi.Sym.GtkFileFilterNew, "gtk_file_filter_new")
+	gtk(&ffi.Sym.GtkFileFilterSetName, "gtk_file_filter_set_name")
+	gtk(&ffi.Sym.GtkFileFilterAddSuffix, "gtk_file_filter_add_suffix")
+	gtk(&ffi.Sym.GtkFileFilterAddMimeType, "gtk_file_filter_add_mime_type")
+	gtk(&ffi.Sym.GtkFileDialogSetInitialName, "gtk_file_dialog_set_initial_name")
+	gtk(&ffi.Sym.GtkFileDialogSave, "gtk_file_dialog_save")
+	gtk(&ffi.Sym.GtkFileDialogSaveFinish, "gtk_file_dialog_save_finish")
+	gtk(&ffi.Sym.GtkDialogErrorQuark, "gtk_dialog_error_quark")
+	gtk(&ffi.Sym.GtkPopoverMenuNewFromModel, "gtk_popover_menu_new_from_model")
+	gtk(&ffi.Sym.GtkPopoverMenuNewFromModelFull, "gtk_popover_menu_new_from_model_full")
+	gtk(&ffi.Sym.GtkPopoverSetPointingTo, "gtk_popover_set_pointing_to")
+	gtkPopoverSetPointingTo = func(popover uintptr, rect *gdkRectangle) { ffi.GtkPopoverSetPointingTo(popover, unsafe.Pointer(rect)) }
+	gtk(&ffi.Sym.GtkPopoverSetHasArrow, "gtk_popover_set_has_arrow")
+	gtk(&ffi.Sym.GtkPopoverSetPosition, "gtk_popover_set_position")
+	gtkPopoverSetPosition = ffi.GtkPopoverSetPosition
+	gtk(&ffi.Sym.GtkPopoverPopup, "gtk_popover_popup")
+	gtk(&ffi.Sym.GtkPopoverPopdown, "gtk_popover_popdown")
+	cbAsync = ffi.AsyncCallback(asyncCallback)
+	cbPopoverClosed = ffi.PopoverClosedCallback(popoverClosedCallback)
 }
 
 // async returns the data of an asynchronous call whose answer fn takes.
@@ -150,7 +106,7 @@ func asyncCallback(source, result, data uintptr) {
 }
 
 // clipboard returns the display's clipboard.
-func displayClipboard() uintptr { return gdkDisplayGetClipboard(gdkDisplayGetDefault()) }
+func displayClipboard() uintptr { return ffi.GdkDisplayGetClipboard(ffi.GdkDisplayGetDefault()) }
 
 // gTypeString is G_TYPE_STRING: fundamental type 16, shifted.
 const gTypeString = 16 << 2
@@ -168,18 +124,18 @@ func (w *window) readClipboard(it *driver.MountItem) {
 		answer()
 		return
 	}
-	formats := gdkClipboardGetFormats(clip)
-	files := gdkContentFormatsContainGtype(formats, gdkFileListGetType())
+	formats := ffi.GdkClipboardGetFormats(clip)
+	files := gdkContentFormatsContainGtype(formats, ffi.GdkFileListGetType())
 	switch it.Clipboard {
 	case driver.ClipboardReadHasText:
 		ev.Finished = gdkContentFormatsContainGtype(formats, gTypeString)
 		answer()
 	case driver.ClipboardReadHasImage:
-		ev.Finished = !files && gdkContentFormatsContainGtype(formats, gdkTextureGetType())
+		ev.Finished = !files && gdkContentFormatsContainGtype(formats, ffi.GdkTextureGetType())
 		answer()
 	case driver.ClipboardReadText:
-		gdkClipboardReadTextAsync(clip, 0, cbAsync, async(func(source, result uintptr) {
-			if p := gdkClipboardReadTextFinish(source, result, 0); p != 0 {
+		ffi.GdkClipboardReadTextAsync(clip, 0, cbAsync, async(func(source, result uintptr) {
+			if p := ffi.GdkClipboardReadTextFinish(source, result, 0); p != 0 {
 				ev.Text = goString(p)
 				gFree(p)
 			}
@@ -190,19 +146,19 @@ func (w *window) readClipboard(it *driver.MountItem) {
 			answer()
 			return
 		}
-		gdkClipboardReadValueAsync(clip, gdkFileListGetType(), 0, 0, cbAsync, async(func(source, result uintptr) {
-			if value := gdkClipboardReadValueFinish(source, result, 0); value != 0 {
+		ffi.GdkClipboardReadValueAsync(clip, ffi.GdkFileListGetType(), 0, 0, cbAsync, async(func(source, result uintptr) {
+			if value := ffi.GdkClipboardReadValueFinish(source, result, 0); value != 0 {
 				ev.URIs = fileURIs(value)
 			}
 			answer()
 		}))
 	case driver.ClipboardReadImage:
-		if files || !gdkContentFormatsContainGtype(formats, gdkTextureGetType()) {
+		if files || !gdkContentFormatsContainGtype(formats, ffi.GdkTextureGetType()) {
 			answer()
 			return
 		}
-		gdkClipboardReadTextureAsync(clip, 0, cbAsync, async(func(source, result uintptr) {
-			if texture := gdkClipboardReadTextureFinish(source, result, 0); texture != 0 {
+		ffi.GdkClipboardReadTextureAsync(clip, 0, cbAsync, async(func(source, result uintptr) {
+			if texture := ffi.GdkClipboardReadTextureFinish(source, result, 0); texture != 0 {
 				ev.Data = driver.ClipboardPNG(texturePNG(texture))
 				gObjectUnref(texture)
 			} else {
@@ -215,13 +171,13 @@ func (w *window) readClipboard(it *driver.MountItem) {
 
 // texturePNG returns texture encoded as a PNG.
 func texturePNG(texture uintptr) []byte {
-	b := gdkTextureSaveToPngBytes(texture)
+	b := ffi.GdkTextureSaveToPngBytes(texture)
 	if b == 0 {
 		return nil
 	}
-	defer gBytesUnref(b)
+	defer ffi.GBytesUnref(b)
 	var n uintptr
-	p := gBytesGetData(b, &n)
+	p := ffi.GBytesGetData(b, &n)
 	if p == 0 || n == 0 {
 		return nil
 	}
@@ -235,13 +191,13 @@ func setClipboardImage(data []byte) {
 	if clip == 0 || len(data) == 0 {
 		return
 	}
-	b := gBytesNew(unsafe.Pointer(&data[0]), uintptr(len(data)))
-	defer gBytesUnref(b)
-	texture := gdkTextureNewFromBytes(b, 0)
+	b := ffi.GBytesNew(unsafe.Pointer(&data[0]), uintptr(len(data)))
+	defer ffi.GBytesUnref(b)
+	texture := ffi.GdkTextureNewFromBytes(b, 0)
 	if texture == 0 {
 		return
 	}
-	gdkClipboardSetTexture(clip, texture)
+	ffi.GdkClipboardSetTexture(clip, texture)
 	gObjectUnref(texture)
 }
 
@@ -254,26 +210,26 @@ func setClipboardFiles(paths []string) error {
 	files := make([]uintptr, len(paths))
 	copied := []byte("copy")
 	for i, path := range paths {
-		files[i] = gFileNewForPath(cstr(path))
+		files[i] = ffi.GFileNewForPath(cstr(path))
 		copied = append(append(copied, '\n'), fileURL(path)...)
 	}
 	var value gValue
-	gValueInit(&value, gdkFileListGetType())
-	gValueTakeBoxed(&value, gdkFileListNewFromArray(&files[0], uintptr(len(files))))
+	gValueInit(&value, ffi.GdkFileListGetType())
+	gValueTakeBoxed(&value, ffi.GdkFileListNewFromArray(&files[0], uintptr(len(files))))
 	for _, f := range files {
 		gObjectUnref(f)
 	}
 	list := gdkContentProviderNewForValue(&value)
 	gValueUnset(&value)
-	b := gBytesNew(unsafe.Pointer(&copied[0]), uintptr(len(copied)))
-	gnome := gdkContentProviderNewForBytes(cstr("x-special/gnome-copied-files"), b)
-	gBytesUnref(b)
+	b := ffi.GBytesNew(unsafe.Pointer(&copied[0]), uintptr(len(copied)))
+	gnome := ffi.GdkContentProviderNewForBytes(cstr("x-special/gnome-copied-files"), b)
+	ffi.GBytesUnref(b)
 	// The union takes ownership of each provider; the file list comes first, so this app reads the files back as a GdkFileList.
 	providers := []uintptr{list, gnome}
-	content := gdkContentProviderNewUnion(&providers[0], uintptr(len(providers)))
+	content := ffi.GdkContentProviderNewUnion(&providers[0], uintptr(len(providers)))
 	runtime.KeepAlive(providers)
 	defer gObjectUnref(content)
-	if gdkClipboardSetContent(clip, content) == 0 {
+	if ffi.GdkClipboardSetContent(clip, content) == 0 {
 		return errors.New("GDK refused the files for the clipboard")
 	}
 	return nil
@@ -287,13 +243,13 @@ func (w *window) openURL(u string, id uint32) {
 
 // launchURI opens u with the app the desktop picks, and answers whether it launched; a closing window hears nothing.
 func (w *window) launchURI(u string, answer func(ok bool)) {
-	launcher := gtkURILauncherNew(cstr(u))
+	launcher := ffi.GtkUriLauncherNew(cstr(u))
 	if launcher == 0 {
 		answer(false)
 		return
 	}
-	gtkURILauncherLaunch(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
-		ok := gtkURILauncherLaunchFinish(source, result, 0) != 0
+	ffi.GtkUriLauncherLaunch(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
+		ok := ffi.GtkUriLauncherLaunchFinish(source, result, 0) != 0
 		gObjectUnref(source)
 		if !w.closing.Load() {
 			answer(ok)
@@ -305,29 +261,29 @@ func (w *window) launchURI(u string, answer func(ok bool)) {
 // desktop portal where there is one, which may ask the user for one. No
 // app for it, or the user choosing none, answers false.
 func (w *window) openFile(f driver.SharedFile, id uint32) {
-	file := gFileNewForPath(cstr(f.Path))
-	launcher := gtkFileLauncherNew(file)
+	file := ffi.GFileNewForPath(cstr(f.Path))
+	launcher := ffi.GtkFileLauncherNew(file)
 	gObjectUnref(file)
 	if launcher == 0 {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: "GTK could not open " + f.Path})
 		return
 	}
-	gtkFileLauncherLaunch(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
+	ffi.GtkFileLauncherLaunch(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
 		var gerr uintptr
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}
-		ev.Finished = gtkFileLauncherLaunchFinish(source, result, uintptr(unsafe.Pointer(&gerr))) != 0
+		ev.Finished = ffi.GtkFileLauncherLaunchFinish(source, result, uintptr(unsafe.Pointer(&gerr))) != 0
 		gObjectUnref(source)
 		if gerr != 0 {
 			e := (*gError)(cPointer(gerr))
 			const notSupported = 15 // G_IO_ERROR_NOT_SUPPORTED: no app for the type
-			if e.domain != gIOErrorQuark() || e.code != notSupported {
+			if e.domain != ffi.GIoErrorQuark() || e.code != notSupported {
 				if err := dialogError(gerr); err != nil {
 					ev.Text = err.Error()
 				}
 				gerr = 0
 			}
 			if gerr != 0 {
-				gErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 		}
 		if !w.closing.Load() {
@@ -337,17 +293,17 @@ func (w *window) openFile(f driver.SharedFile, id uint32) {
 }
 
 func (w *window) revealFile(f driver.SharedFile, id uint32) {
-	file := gFileNewForPath(cstr(f.Path))
-	launcher := gtkFileLauncherNew(file)
+	file := ffi.GFileNewForPath(cstr(f.Path))
+	launcher := ffi.GtkFileLauncherNew(file)
 	gObjectUnref(file)
 	if launcher == 0 {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: "GTK could not reveal " + f.Path})
 		return
 	}
-	gtkFileLauncherOpenContainingFolder(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
+	ffi.GtkFileLauncherOpenContainingFolder(launcher, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
 		var gerr uintptr
 		ev := driver.Event{Kind: driver.EventFiles, Count: id}
-		ev.Finished = gtkFileLauncherOpenContainingFolderFinish(source, result, uintptr(unsafe.Pointer(&gerr))) != 0
+		ev.Finished = ffi.GtkFileLauncherOpenContainingFolderFinish(source, result, uintptr(unsafe.Pointer(&gerr))) != 0
 		gObjectUnref(source)
 		// dialogError frees the error.
 		if err := dialogError(gerr); err != nil {
@@ -360,18 +316,18 @@ func (w *window) revealFile(f driver.SharedFile, id uint32) {
 }
 
 func (w *window) trashFile(f driver.SharedFile, id uint32) {
-	file := gFileNewForPath(cstr(f.Path))
+	file := ffi.GFileNewForPath(cstr(f.Path))
 	var gerr uintptr
-	ok := gFileTrash(file, 0, uintptr(unsafe.Pointer(&gerr))) != 0
+	ok := ffi.GFileTrash(file, 0, uintptr(unsafe.Pointer(&gerr))) != 0
 	gObjectUnref(file)
 	// g_file_trash reports no path in the trash, so trashedAt stays empty.
 	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: ok}
 	if !ok && gerr != 0 {
 		const notSupported = 15 // G_IO_ERROR_NOT_SUPPORTED
 		e := (*gError)(cPointer(gerr))
-		if e.domain == gIOErrorQuark() && e.code == notSupported {
+		if e.domain == ffi.GIoErrorQuark() && e.code == notSupported {
 			ev.Text = driver.NoTrash
-			gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 		} else if err := dialogError(gerr); err != nil { // dialogError frees the error
 			ev.Text = err.Error()
 		}
@@ -398,17 +354,17 @@ func (w *window) pickImages(r driver.PickRequest, id uint32) {
 }
 
 func (w *window) showPickImages(r driver.PickRequest, id uint32) {
-	dialog := gtkFileDialogNew()
+	dialog := ffi.GtkFileDialogNew()
 	if dialog == 0 {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id})
 		return
 	}
-	filter := gtkFileFilterNew()
-	gtkFileFilterSetName(filter, cstr("Images"))
+	filter := ffi.GtkFileFilterNew()
+	ffi.GtkFileFilterSetName(filter, cstr("Images"))
 	for _, ext := range r.DialogExtensions() {
-		gtkFileFilterAddSuffix(filter, cstr(ext))
+		ffi.GtkFileFilterAddSuffix(filter, cstr(ext))
 	}
-	gtkFileDialogSetDefaultFilter(dialog, filter)
+	ffi.GtkFileDialogSetDefaultFilter(dialog, filter)
 	gObjectUnref(filter)
 	w.openDialog(dialog, r.Limit > 1, false, func(paths []string, _ error) {
 		go func() {
@@ -433,27 +389,27 @@ func (w *window) pickFiles(r driver.FilesRequest, id uint32) {
 }
 
 func (w *window) showPickFiles(r driver.FilesRequest, id uint32) {
-	dialog := gtkFileDialogNew()
+	dialog := ffi.GtkFileDialogNew()
 	if dialog == 0 {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: "no file dialog"})
 		return
 	}
 	configureFileDialog(dialog, r.Title, r.Button, r.Start)
 	if len(r.Types) > 0 {
-		filter := gtkFileFilterNew()
+		filter := ffi.GtkFileFilterNew()
 		name := r.TypesName
 		if name == "" {
 			name = "Files"
 		}
-		gtkFileFilterSetName(filter, cstr(name))
+		ffi.GtkFileFilterSetName(filter, cstr(name))
 		for _, t := range r.Types {
 			if ext, ok := strings.CutPrefix(t, "."); ok {
-				gtkFileFilterAddSuffix(filter, cstr(ext))
+				ffi.GtkFileFilterAddSuffix(filter, cstr(ext))
 			} else {
-				gtkFileFilterAddMIMEType(filter, cstr(t))
+				ffi.GtkFileFilterAddMimeType(filter, cstr(t))
 			}
 		}
-		gtkFileDialogSetDefaultFilter(dialog, filter)
+		ffi.GtkFileDialogSetDefaultFilter(dialog, filter)
 		gObjectUnref(filter)
 	}
 	w.openDialog(dialog, r.Limit > 1, false, func(paths []string, err error) {
@@ -485,7 +441,7 @@ func (w *window) pickDirectories(r driver.DirectoriesRequest, id uint32) {
 }
 
 func (w *window) showPickDirectories(r driver.DirectoriesRequest, id uint32) {
-	dialog := gtkFileDialogNew()
+	dialog := ffi.GtkFileDialogNew()
 	if dialog == 0 {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: "no file dialog"})
 		return
@@ -531,13 +487,13 @@ func (w *window) openDirectory(token string, id uint32) {
 // configureFileDialog gives a GtkFileDialog the request's title, accept label and initial folder, leaving GTK's own where a hint is empty or the folder does not exist.
 func configureFileDialog(dialog uintptr, title, button, start string) {
 	if title != "" {
-		gtkFileDialogSetTitle(dialog, cstr(title))
+		ffi.GtkFileDialogSetTitle(dialog, cstr(title))
 	}
 	if button != "" {
-		gtkFileDialogSetAcceptLabel(dialog, cstr(button))
+		ffi.GtkFileDialogSetAcceptLabel(dialog, cstr(button))
 	}
 	if folder := dialogStartFolder(start); folder != 0 {
-		gtkFileDialogSetInitialFolder(dialog, folder)
+		ffi.GtkFileDialogSetInitialFolder(dialog, folder)
 		gObjectUnref(folder)
 	}
 }
@@ -545,7 +501,7 @@ func configureFileDialog(dialog uintptr, title, button, start string) {
 func dialogStartFolder(start string) uintptr {
 	if start != "" {
 		if info, err := os.Stat(start); err == nil && info.IsDir() {
-			return gFileNewForPath(cstr(start))
+			return ffi.GFileNewForPath(cstr(start))
 		}
 	}
 	return 0
@@ -561,18 +517,18 @@ func (w *window) showSaveFile(r driver.SaveRequest, id uint32) {
 
 func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {
 	ev := driver.Event{Kind: driver.EventFiles, Count: id}
-	dialog := gtkFileDialogNew()
+	dialog := ffi.GtkFileDialogNew()
 	if dialog == 0 {
 		ev.Text = "no file dialog"
 		w.engine.Dispatch(ev)
 		return
 	}
-	gtkFileDialogSetModal(dialog, 1)
+	ffi.GtkFileDialogSetModal(dialog, 1)
 	configureFileDialog(dialog, "", "", r.Start)
-	gtkFileDialogSetInitialName(dialog, cstr(r.Name))
-	gtkFileDialogSave(dialog, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
+	ffi.GtkFileDialogSetInitialName(dialog, cstr(r.Name))
+	ffi.GtkFileDialogSave(dialog, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
 		var gerr uintptr
-		file := gtkFileDialogSaveFinish(source, result, uintptr(unsafe.Pointer(&gerr)))
+		file := ffi.GtkFileDialogSaveFinish(source, result, uintptr(unsafe.Pointer(&gerr)))
 		gObjectUnref(dialog)
 		if file == 0 {
 			if err := dialogError(gerr); err != nil {
@@ -596,24 +552,24 @@ func (w *window) showSaveDialog(r driver.SaveRequest, id uint32) {
 // calls done with the paths chosen: none when the user cancelled, err
 // when it failed.
 func (w *window) openDialog(dialog uintptr, multiple, folders bool, done func(paths []string, err error)) {
-	gtkFileDialogSetModal(dialog, 1)
+	ffi.GtkFileDialogSetModal(dialog, 1)
 	finish := func(paths []string, gerr uintptr) {
 		gObjectUnref(dialog)
 		done(paths, dialogError(gerr))
 	}
-	open, openFinish := gtkFileDialogOpen, gtkFileDialogOpenFinish
-	openMultiple, openMultipleFinish := gtkFileDialogOpenMultiple, gtkFileDialogOpenMultipleFinsh
+	open, openFinish := ffi.GtkFileDialogOpen, ffi.GtkFileDialogOpenFinish
+	openMultiple, openMultipleFinish := ffi.GtkFileDialogOpenMultiple, ffi.GtkFileDialogOpenMultipleFinish
 	if folders {
-		open, openFinish = gtkFileDialogSelectFolder, gtkFileDialogSelectFolderFinish
-		openMultiple, openMultipleFinish = gtkFileDialogSelectMultipleFolders, gtkFileDialogSelectMultipleFoldersFinish
+		open, openFinish = ffi.GtkFileDialogSelectFolder, ffi.GtkFileDialogSelectFolderFinish
+		openMultiple, openMultipleFinish = ffi.GtkFileDialogSelectMultipleFolders, ffi.GtkFileDialogSelectMultipleFoldersFinish
 	}
 	if multiple {
 		openMultiple(dialog, w.toplevel(), 0, cbAsync, async(func(source, result uintptr) {
 			var paths []string
 			var gerr uintptr
 			if list := openMultipleFinish(source, result, uintptr(unsafe.Pointer(&gerr))); list != 0 {
-				for i := range gListModelGetNItems(list) {
-					if file := gListModelGetItem(list, i); file != 0 {
+				for i := range ffi.GListModelGetNItems(list) {
+					if file := ffi.GListModelGetItem(list, i); file != 0 {
 						if p := filePath(file); p != "" {
 							paths = append(paths, p)
 						}
@@ -641,7 +597,7 @@ func (w *window) openDialog(dialog uintptr, multiple, folders bool, done func(pa
 
 // filePath returns a GFile's local path, "" for one without.
 func filePath(file uintptr) string {
-	p := gFileGetPath(file)
+	p := ffi.GFileGetPath(file)
 	if p == 0 {
 		return ""
 	}
@@ -655,10 +611,10 @@ func dialogError(gerr uintptr) error {
 	if gerr == 0 {
 		return nil
 	}
-	defer gErrorFree(gerr)
+	defer ffi.GErrorFree(gerr)
 	e := (*gError)(cPointer(gerr))
 	const cancelled, dismissed = 1, 2 // GTK_DIALOG_ERROR_*
-	if e.domain == gtkDialogErrorQuark() && (e.code == cancelled || e.code == dismissed) {
+	if e.domain == ffi.GtkDialogErrorQuark() && (e.code == cancelled || e.code == dismissed) {
 		return nil
 	}
 	return errors.New(goString(e.message))
@@ -673,20 +629,20 @@ func (w *window) popupMenu(entries []driver.MenuEntry, p driver.Point, id uint32
 // showPopupMenu shares the native menu and action path between a context menu and the keyboard's application-menu popup. Keyboard menus select their first item.
 func (w *window) showPopupMenu(entries []driver.MenuEntry, p driver.Point, id uint32, keyboard bool) {
 	if w.popover != 0 {
-		gtkPopoverPopdown(w.popover) // reports the one before closed
+		ffi.GtkPopoverPopdown(w.popover) // reports the one before closed
 	}
 	if keyboard {
 		w.menuFocus, w.menuFocusPending = gtkWindowGetFocus(w.toplevel()), true
 		if w.menuFocus != 0 {
-			gObjectRefSink(w.menuFocus)
+			ffi.GObjectRefSink(w.menuFocus)
 		}
 	}
-	group := gSimpleActionGroupNew()
+	group := ffi.GSimpleActionGroupNew()
 	w.building = menuBuild{group: group, prefix: "popup.", refs: map[uintptr]menuRef{}}
 	menu := w.buildSubmenu(entries)
 	w.popupRefs = w.building.refs
 	w.building = menuBuild{}
-	gtkWidgetInsertActionGroup(w.toplevel(), cstr("popup"), group)
+	ffi.GtkWidgetInsertActionGroup(w.toplevel(), cstr("popup"), group)
 	gObjectUnref(group)
 	if menu == 0 {
 		w.restoreMenuFocus()
@@ -698,25 +654,25 @@ func (w *window) showPopupMenu(entries []driver.MenuEntry, p driver.Point, id ui
 	var popover uintptr
 	if keyboard {
 		const nested = 1 // GTK_POPOVER_MENU_NESTED
-		popover = gtkPopoverMenuNewFromModelFull(menu, nested)
+		popover = ffi.GtkPopoverMenuNewFromModelFull(menu, nested)
 	} else {
-		popover = gtkPopoverMenuNewFromModel(menu)
+		popover = ffi.GtkPopoverMenuNewFromModel(menu)
 	}
 	gObjectUnref(menu)
 	showMenuIcons(popover)
 	if w.dir != 0 {
 		directTree(popover, w.dir)
 	}
-	gtkWidgetSetParent(popover, w.surface)
-	gtkPopoverSetHasArrow(popover, 0)
+	ffi.GtkWidgetSetParent(popover, w.surface)
+	ffi.GtkPopoverSetHasArrow(popover, 0)
 	const bottom = 3 // GTK_POS_BOTTOM
 	gtkPopoverSetPosition(popover, bottom)
 	gtkPopoverSetPointingTo(popover, &gdkRectangle{int32(p.X), int32(p.Y), 1, 1})
 	w.popover, w.popoverID = popover, id
 	gSignalConnect(popover, "closed", cbPopoverClosed, w.handle)
-	gtkPopoverPopup(popover)
+	ffi.GtkPopoverPopup(popover)
 	if keyboard {
-		gtkWidgetGrabFocus(popover)
+		ffi.GtkWidgetGrabFocus(popover)
 	}
 }
 
@@ -735,18 +691,18 @@ func popoverClosedCallback(popover, data uintptr) {
 		}
 	}
 	if !w.post(func() {
-		gtkWidgetUnparent(popover)
+		ffi.GtkWidgetUnparent(popover)
 		if !w.closing.Load() && id != 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: id})
 		}
 	}) {
-		gtkWidgetUnparent(popover)
+		ffi.GtkWidgetUnparent(popover)
 	}
 }
 
 // colorScheme reports whether GTK has gtk-interface-color-scheme, 4.20
 // and later, where gtk-application-prefer-dark-theme is deprecated.
-func colorScheme() bool { return gtkGetMinorVersion() >= 20 }
+func colorScheme() bool { return ffi.GtkGetMinorVersion() >= 20 }
 
 // The values of GtkInterfaceColorScheme.
 const (
@@ -774,15 +730,15 @@ func (w *window) setAppearance(a driver.Appearance) {
 	switch {
 	case a == driver.AppearanceSystem:
 		// A value the app sets outranks the session's for good: GTK stops taking the session's changes into it. Resetting the setting has it follow the session again, as writing back the value read before would not.
-		gtkSettingsResetProperty(settings, cstr(name))
+		ffi.GtkSettingsResetProperty(settings, cstr(name))
 	case colorScheme():
 		scheme := int32(schemeLight)
 		if a == driver.AppearanceDark {
 			scheme = schemeDark
 		}
-		gObjectSetBool(settings, cstr(name), scheme, 0)
+		ffi.GObjectSetInt(settings, cstr(name), scheme, 0)
 	default:
-		gObjectSetBool(settings, cstr(name), boolInt(a == driver.AppearanceDark), 0)
+		ffi.GObjectSetInt(settings, cstr(name), boolInt(a == driver.AppearanceDark), 0)
 	}
 	if w.shownDark() != dark {
 		if w.menuBar != 0 && menuHasTemplateIcon(w.chrome.menu) {
@@ -796,7 +752,7 @@ func (w *window) setAppearance(a driver.Appearance) {
 // setFrame sizes the window and positions it on X11 when Move is set. A Wayland toplevel keeps the position its compositor chooses.
 func (w *window) setFrame(f driver.WindowFrame) {
 	var width, height int32
-	gtkWindowGetDefaultSize(w.win, &width, &height)
+	ffi.GtkWindowGetDefaultSize(w.win, &width, &height)
 	if f.Width > 0 {
 		width = int32(f.Width)
 	}
@@ -810,16 +766,16 @@ func (w *window) setFrame(f driver.WindowFrame) {
 	w.frameState.resize = nil
 	var minWidth, minHeight int32
 	if placed {
-		gtkWidgetMeasure(w.win, gtkOrientationH, -1, &minWidth, nil, nil, nil)
-		gtkWidgetMeasure(w.win, gtkOrientationV, max(width, minWidth), &minHeight, nil, nil, nil)
+		ffi.GtkWidgetMeasure(w.win, gtkOrientationH, -1, &minWidth, nil, nil, nil)
+		ffi.GtkWidgetMeasure(w.win, gtkOrientationV, max(width, minWidth), &minHeight, nil, nil, nil)
 	}
 	wantWidth, wantHeight := max(width, minWidth), max(height, minHeight)
-	if placed && gtkWidgetGetMapped(w.win) != 0 &&
+	if placed && ffi.GtkWidgetGetMapped(w.win) != 0 &&
 		(gtkWidgetGetWidth(w.win) != wantWidth || gtkWidgetGetHeight(w.win) != wantHeight) {
 		// GTK's native resize may shift a decorated window's outer corner according to its gravity. Restore the requested corner once the actual size arrives, including when only a dimension was given.
 		w.frameState.resize = &frameResize{position: position, size: driver.Size{Width: driver.Points(wantWidth), Height: driver.Points(wantHeight)}}
 	}
-	gtkWindowSetDefaultSize(w.win, width, height)
+	ffi.GtkWindowSetDefaultSize(w.win, width, height)
 	if f.Move {
 		if w.kind == driver.SurfacePanel {
 			w.panelFramed = true
@@ -832,15 +788,15 @@ func (w *window) setFrame(f driver.WindowFrame) {
 
 func (w *window) minimize() {
 	if !w.chrome.constraints.NoMinimize {
-		gtkWindowMinimize(w.win)
+		ffi.GtkWindowMinimize(w.win)
 	}
 }
 
 func (w *window) toggleMaximize() {
 	if gtkWindowIsMaximized(w.win) != 0 {
-		gtkWindowUnmaximize(w.win)
+		ffi.GtkWindowUnmaximize(w.win)
 	} else if !w.chrome.constraints.NoMaximize {
-		gtkWindowMaximize(w.win)
+		ffi.GtkWindowMaximize(w.win)
 	}
 }
 
@@ -850,9 +806,9 @@ func (w *window) setMaximized(on bool) {
 		return
 	}
 	if !on {
-		gtkWindowUnmaximize(w.win)
+		ffi.GtkWindowUnmaximize(w.win)
 	} else if !w.chrome.constraints.NoMaximize {
-		gtkWindowMaximize(w.win)
+		ffi.GtkWindowMaximize(w.win)
 	}
 }
 
@@ -868,7 +824,7 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 	}
 	w.chrome.constraints = c
 	size := c.Clamp(driver.Size{Width: w.lastWidth, Height: w.lastHeight})
-	gtkWindowSetDefaultSize(w.win, int32(size.Width), int32(size.Height))
+	ffi.GtkWindowSetDefaultSize(w.win, int32(size.Width), int32(size.Height))
 	fixed := windowFixedSize(c)
 	request := func(p driver.Points) int32 {
 		if p > 0 {
@@ -877,11 +833,11 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 		return -1 // no minimum
 	}
 	if fixed {
-		gtkWidgetSetSizeRequest(w.surface, int32(size.Width), int32(size.Height))
+		ffi.GtkWidgetSetSizeRequest(w.surface, int32(size.Width), int32(size.Height))
 	} else {
-		gtkWidgetSetSizeRequest(w.surface, request(c.MinWidth), request(c.MinHeight))
+		ffi.GtkWidgetSetSizeRequest(w.surface, request(c.MinWidth), request(c.MinHeight))
 	}
-	gtkWindowSetResizable(w.win, boolInt(!fixed))
+	ffi.GtkWindowSetResizable(w.win, boolInt(!fixed))
 	w.updateWindowLimits()
 	w.updatePointerCursor()
 	if w.captionButtons() {

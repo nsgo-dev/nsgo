@@ -17,6 +17,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func findViewByTestID(w *window, id string) *view {
@@ -862,8 +863,8 @@ func TestScrollContentLayerStickyAndFallbacksNative(t *testing.T) {
 			if back == nil || front == nil {
 				t.Fatalf("missing views: back=%v front=%v", back, front)
 			}
-			first := gtkWidgetGetFirstChild(sv.widget)
-			second := gtkWidgetGetNextSibling(first)
+			first := ffi.GtkWidgetGetFirstChild(sv.widget)
+			second := ffi.GtkWidgetGetNextSibling(first)
 			if first != back.widget || second != front.widget {
 				t.Fatalf("GTK child order = [%#x, %#x], want [blend-back %#x, front-card %#x]", first, second, back.widget, front.widget)
 			}
@@ -1013,29 +1014,17 @@ func probeScrollButtonATSPI(t *testing.T, phase string) {
 	if err != nil {
 		t.Skip("needs libatspi: ", err)
 	}
-	var (
-		init       func() int32
-		desktop    func(int32) uintptr
-		name       func(uintptr, *uintptr) uintptr
-		count      func(uintptr, *uintptr) int32
-		child      func(uintptr, int32, *uintptr) uintptr
-		states     func(uintptr) uintptr
-		contains   func(uintptr, int32) int32
-		getExtents func(uintptr, int32, *uintptr) *atspiRect
-		clear      func(uintptr)
-		retain     func(uintptr) uintptr
-	)
-	purego.RegisterLibFunc(&init, lib, "atspi_init")
-	purego.RegisterLibFunc(&desktop, lib, "atspi_get_desktop")
-	purego.RegisterLibFunc(&name, lib, "atspi_accessible_get_name")
-	purego.RegisterLibFunc(&count, lib, "atspi_accessible_get_child_count")
-	purego.RegisterLibFunc(&child, lib, "atspi_accessible_get_child_at_index")
-	purego.RegisterLibFunc(&states, lib, "atspi_accessible_get_state_set")
-	purego.RegisterLibFunc(&contains, lib, "atspi_state_set_contains")
-	purego.RegisterLibFunc(&getExtents, lib, "atspi_component_get_extents")
-	purego.RegisterLibFunc(&clear, lib, "atspi_accessible_clear_cache")
-	purego.RegisterLibFunc(&retain, gobjectLib, "g_object_ref")
-	if init() != 0 {
+	bindSym(&ffi.Sym.AtspiInit, lib, "atspi_init")
+	bindSym(&ffi.Sym.AtspiGetDesktop, lib, "atspi_get_desktop")
+	bindSym(&ffi.Sym.AtspiAccessibleGetName, lib, "atspi_accessible_get_name")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildCount, lib, "atspi_accessible_get_child_count")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildAtIndex, lib, "atspi_accessible_get_child_at_index")
+	bindSym(&ffi.Sym.AtspiAccessibleGetStateSet, lib, "atspi_accessible_get_state_set")
+	bindSym(&ffi.Sym.AtspiStateSetContains, lib, "atspi_state_set_contains")
+	bindSym(&ffi.Sym.AtspiComponentGetExtents, lib, "atspi_component_get_extents")
+	bindSym(&ffi.Sym.AtspiAccessibleClearCache, lib, "atspi_accessible_clear_cache")
+	bindSym(&ffi.Sym.GObjectRef, gobjectLib, "g_object_ref")
+	if ffi.AtspiInit() != 0 {
 		t.Fatal("AT-SPI could not connect to the private bus")
 	}
 	var find func(uintptr, int) uintptr
@@ -1043,16 +1032,16 @@ func probeScrollButtonATSPI(t *testing.T, phase string) {
 		if node == 0 || depth > 14 {
 			return 0
 		}
-		clear(node)
-		s := name(node, nil)
+		ffi.AtspiAccessibleClearCache(node)
+		s := ffi.AtspiAccessibleGetName(node, nil)
 		got := goString(s)
 		gFree(s)
 		if got == scrollATSPIButtonLabel {
-			retain(node)
+			ffi.GObjectRef(node)
 			return node
 		}
-		for i, n := int32(0), count(node, nil); i < n; i++ {
-			c := child(node, i, nil)
+		for i, n := int32(0), ffi.AtspiAccessibleGetChildCount(node, nil); i < n; i++ {
+			c := ffi.AtspiAccessibleGetChildAtIndex(node, i, nil)
 			found := find(c, depth+1)
 			if c != 0 {
 				gObjectUnref(c)
@@ -1065,7 +1054,7 @@ func probeScrollButtonATSPI(t *testing.T, phase string) {
 	}
 	var node uintptr
 	for deadline := time.Now().Add(10 * time.Second); node == 0; time.Sleep(20 * time.Millisecond) {
-		root := desktop(0)
+		root := ffi.AtspiGetDesktop(0)
 		node = find(root, 0)
 		if root != 0 {
 			gObjectUnref(root)
@@ -1077,9 +1066,9 @@ func probeScrollButtonATSPI(t *testing.T, phase string) {
 	defer gObjectUnref(node)
 	const focusableState, focusedState = 11, 12
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		clear(node)
-		set := states(node)
-		okFocus := contains(set, focusableState) != 0 && contains(set, focusedState) != 0
+		ffi.AtspiAccessibleClearCache(node)
+		set := ffi.AtspiAccessibleGetStateSet(node)
+		okFocus := ffi.AtspiStateSetContains(set, focusableState) != 0 && ffi.AtspiStateSetContains(set, focusedState) != 0
 		gObjectUnref(set)
 		if okFocus {
 			break
@@ -1089,11 +1078,15 @@ func probeScrollButtonATSPI(t *testing.T, phase string) {
 		}
 	}
 	const atspiCoordTypeWindow = 1
-	rect := getExtents(node, atspiCoordTypeWindow, nil)
+	rect := atspiComponentGetExtents(node, atspiCoordTypeWindow, nil)
 	if rect == nil {
 		t.Fatalf("phase %s: atspi_component_get_extents returned nil", phase)
 	}
 	y := rect.y
 	gFree(uintptr(unsafe.Pointer(rect)))
 	t.Logf("ATSPI_EXTENT_Y=%d", y)
+}
+
+func atspiComponentGetExtents(a0 uintptr, a1 int32, a2 *uintptr) *atspiRect {
+	return (*atspiRect)(ffi.AtspiComponentGetExtents(a0, a1, a2))
 }

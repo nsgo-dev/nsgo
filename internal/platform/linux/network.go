@@ -8,16 +8,15 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var linuxNetwork struct {
-	once               sync.Once
-	bound              bool
-	monitor            func() uintptr
-	available, metered func(uintptr) int32
-	notify             uintptr
-	next               atomic.Uintptr
-	observers          sync.Map
+	once      sync.Once
+	bound     bool
+	notify    uintptr
+	next      atomic.Uintptr
+	observers sync.Map
 }
 
 func bindLinuxNetwork() bool {
@@ -28,18 +27,18 @@ func bindLinuxNetwork() bool {
 }
 
 func loadLinuxNetwork() bool {
-	for name, into := range map[string]any{
-		"g_network_monitor_get_default":           &linuxNetwork.monitor,
-		"g_network_monitor_get_network_available": &linuxNetwork.available,
-		"g_network_monitor_get_network_metered":   &linuxNetwork.metered,
+	for name, into := range map[string]*uintptr{
+		"g_network_monitor_get_default":           &ffi.Sym.GNetworkMonitorGetDefault,
+		"g_network_monitor_get_network_available": &ffi.Sym.GNetworkMonitorGetNetworkAvailable,
+		"g_network_monitor_get_network_metered":   &ffi.Sym.GNetworkMonitorGetNetworkMetered,
 	} {
 		symbol, err := purego.Dlsym(gioLib, name)
 		if err != nil {
 			return false
 		}
-		purego.RegisterFunc(into, symbol)
+		*into = symbol
 	}
-	linuxNetwork.notify = newCallback(linuxNetworkChanged)
+	linuxNetwork.notify = ffi.LinuxNetworkChanged(linuxNetworkChanged)
 	return true
 }
 
@@ -50,8 +49,8 @@ func linuxNetworkChanged(monitor, _, id uintptr) {
 }
 
 func linuxNetworkState(monitor uintptr) driver.Network {
-	online := linuxNetwork.available(monitor) != 0
-	return driver.Network{Online: online, Expensive: online && linuxNetwork.metered(monitor) != 0}
+	online := ffi.GNetworkMonitorGetNetworkAvailable(monitor) != 0
+	return driver.Network{Online: online, Expensive: online && ffi.GNetworkMonitorGetNetworkMetered(monitor) != 0}
 }
 
 type networkWatcher struct{}
@@ -60,7 +59,7 @@ func (networkWatcher) WatchNetwork(changed func(driver.Network)) (driver.Network
 	if !bindLinuxNetwork() {
 		return driver.Network{Online: true}, nil
 	}
-	monitor := linuxNetwork.monitor()
+	monitor := ffi.GNetworkMonitorGetDefault()
 	if monitor == 0 {
 		return driver.Network{Online: true}, nil
 	}

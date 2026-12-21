@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestExplicitFullScreenRestoresWindowSize(t *testing.T) {
@@ -27,7 +28,7 @@ func TestExplicitFullScreenRestoresWindowSize(t *testing.T) {
 	var supported bool
 	w.onLoop(t, func() {
 		if drawsOnX11() {
-			if !bindX11Desktops() || gdkX11ScreenSupportsNetWMHint(gdkX11DisplayGetScreen(gdkDisplayGetDefault()), cstr("_NET_WM_STATE_FULLSCREEN")) == 0 {
+			if !bindX11Desktops() || ffi.GdkX11ScreenSupportsNetWmHint(ffi.GdkX11DisplayGetScreen(ffi.GdkDisplayGetDefault()), cstr("_NET_WM_STATE_FULLSCREEN")) == 0 {
 				return
 			}
 		}
@@ -46,7 +47,7 @@ func TestExplicitFullScreenRestoresWindowSize(t *testing.T) {
 			full = w.env.FullScreen
 			size = driver.Size{Width: driver.Points(gtkWidgetGetWidth(w.win)), Height: driver.Points(gtkWidgetGetHeight(w.win))}
 			if surface := gtkNativeGetSurface(w.win); surface != 0 {
-				if monitor := gdkDisplayGetMonitorAtSurface(gdkDisplayGetDefault(), surface); monitor != 0 {
+				if monitor := ffi.GdkDisplayGetMonitorAtSurface(ffi.GdkDisplayGetDefault(), surface); monitor != 0 {
 					displayID = monitorDisplayID(monitor)
 				}
 			}

@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -53,10 +54,6 @@ var accessText struct {
 	shownEntry uintptr
 	shown      *driver.AccessibilityDocument
 
-	interfacePeek  func(uintptr, uintptr) uintptr
-	malloc0        func(uintptr) uintptr
-	bytesNew       func(unsafe.Pointer, uintptr) uintptr
-	utf8Strlen     func(uintptr, int) int
 	updateCaret    func(uintptr)
 	updateSelected func(uintptr)
 	updateContents func(uintptr, int32, uint32, uint32)
@@ -68,7 +65,7 @@ var accessText struct {
 func registerEntryType() uintptr {
 	a := &accessText
 	a.once.Do(func() {
-		if gtkGetMinorVersion == nil || gtkGetMinorVersion() < 14 {
+		if ffi.Sym.GtkGetMinorVersion == 0 || ffi.GtkGetMinorVersion() < 14 {
 			return
 		}
 		textType, err1 := purego.Dlsym(gtkLib, "gtk_text_get_type")
@@ -77,30 +74,33 @@ func registerEntryType() uintptr {
 		if err1 != nil || err2 != nil || err3 != nil {
 			return
 		}
-		purego.RegisterLibFunc(&a.interfacePeek, gobjectLib, "g_type_interface_peek")
-		purego.RegisterLibFunc(&a.malloc0, glibLib, "g_malloc0")
-		purego.RegisterLibFunc(&a.bytesNew, glibLib, "g_bytes_new")
-		purego.RegisterLibFunc(&a.utf8Strlen, glibLib, "g_utf8_strlen")
-		purego.RegisterLibFunc(&a.updateCaret, gtkLib, "gtk_accessible_text_update_caret_position")
-		purego.RegisterLibFunc(&a.updateSelected, gtkLib, "gtk_accessible_text_update_selection_bound")
-		purego.RegisterLibFunc(&a.updateContents, gtkLib, "gtk_accessible_text_update_contents")
-		textGType, _, _ := purego.SyscallN(textType)
-		entryGType, _, _ := purego.SyscallN(entryType)
-		ifaceGType, _, _ := purego.SyscallN(ifaceType)
-		a.textIface = a.interfacePeek(gTypeClassRef(textGType), ifaceGType)
+		bindSym(&ffi.Sym.GTypeInterfacePeek, gobjectLib, "g_type_interface_peek")
+		bindSym(&ffi.Sym.GMalloc0, glibLib, "g_malloc0")
+		bindSym(&ffi.Sym.GBytesNew, glibLib, "g_bytes_new")
+		bindSym(&ffi.Sym.GUtf8Strlen, glibLib, "g_utf8_strlen")
+		bindSym(&ffi.Sym.GtkAccessibleTextUpdateCaretPosition, gtkLib, "gtk_accessible_text_update_caret_position")
+		a.updateCaret = ffi.GtkAccessibleTextUpdateCaretPosition
+		bindSym(&ffi.Sym.GtkAccessibleTextUpdateSelectionBound, gtkLib, "gtk_accessible_text_update_selection_bound")
+		a.updateSelected = ffi.GtkAccessibleTextUpdateSelectionBound
+		bindSym(&ffi.Sym.GtkAccessibleTextUpdateContents, gtkLib, "gtk_accessible_text_update_contents")
+		a.updateContents = ffi.GtkAccessibleTextUpdateContents
+		textGType := ffi.Call(textType)
+		entryGType := ffi.Call(entryType)
+		ifaceGType := ffi.Call(ifaceType)
+		a.textIface = ffi.GTypeInterfacePeek(ffi.GTypeClassRef(textGType), ifaceGType)
 		if a.textIface == 0 {
 			return
 		}
 		var q gTypeQuery
 		gTypeQueryFn(entryGType, &q)
-		t := gTypeRegisterStaticSimple(entryGType, cstr("NsgoEntry"), q.classSize, 0, q.instanceSize, 0, 0)
+		t := ffi.GTypeRegisterStaticSimple(entryGType, cstr("NsgoEntry"), q.classSize, 0, q.instanceSize, 0, 0)
 		if t == 0 {
 			return
 		}
-		a.cbInit = newCallback(entryTextInit)
-		a.cbInserted = newCallback(entryTextInserted)
-		a.cbDeleted = newCallback(entryTextDeleted)
-		a.cbNotify = newCallback(entryTextNotify)
+		a.cbInit = ffi.EntryTextInit(entryTextInit)
+		a.cbInserted = ffi.EntryTextInserted(entryTextInserted)
+		a.cbDeleted = ffi.EntryTextDeleted(entryTextDeleted)
+		a.cbNotify = ffi.EntryTextNotify(entryTextNotify)
 		gTypeAddInterfaceStatic(t, ifaceGType, &gInterfaceInfo{init: a.cbInit})
 		a.fields = map[uintptr]*view{}
 		a.bounds = map[uintptr][2]int32{}
@@ -111,20 +111,26 @@ func registerEntryType() uintptr {
 
 func entryTextInit(iface, data uintptr) {
 	slots := []struct{ offset, fn uintptr }{
-		{slotGetContents, newCallback(accessTextContents)},
-		{slotGetContentsAt, newCallback(accessTextContentsAt)},
-		{slotGetCaretPosition, newCallback(accessTextCaret)},
-		{slotGetSelection, newCallback(accessTextSelection)},
-		{slotGetAttributes, newCallback(accessTextAttributes)},
-		{slotGetDefaultAttributes, newCallback(accessTextDefaultAttributes)},
+		{slotGetContents, ffi.AccessTextContents(accessTextContents)},
+		{slotGetContentsAt, ffi.AccessTextContentsAt(accessTextContentsAt)},
+		{slotGetCaretPosition, ffi.AccessTextCaret(accessTextCaret)},
+		{slotGetSelection, ffi.AccessTextSelection(accessTextSelection)},
+		{slotGetAttributes, ffi.AccessTextAttributes(accessTextAttributes)},
+		{slotGetDefaultAttributes, ffi.AccessTextDefaultAttributes(accessTextDefaultAttributes)},
 	}
-	if gtkGetMinorVersion() >= 16 {
-		slots = append(slots, struct{ offset, fn uintptr }{slotGetExtents, newCallback(accessTextExtents)},
-			struct{ offset, fn uintptr }{slotGetOffset, newCallback(accessTextOffset)})
+	if ffi.GtkGetMinorVersion() >= 16 {
+		slots = append(slots, struct{ offset, fn uintptr }{slotGetExtents, ffi.AccessTextExtents(func(text uintptr, start uint32, end uint32, out unsafe.Pointer) int32 {
+			return accessTextExtents(text, start, end, (*grapheneRect)(out))
+		})},
+			struct{ offset, fn uintptr }{slotGetOffset, ffi.AccessTextOffset(func(text uintptr, point unsafe.Pointer, offset *uint32) int32 {
+				return accessTextOffset(text, (*graphenePoint)(point), offset)
+			})})
 	}
-	if gtkGetMinorVersion() >= 22 {
-		slots = append(slots, struct{ offset, fn uintptr }{slotSetCaretPosition, newCallback(accessTextSetCaret)},
-			struct{ offset, fn uintptr }{slotSetSelection, newCallback(accessTextSetSelection)})
+	if ffi.GtkGetMinorVersion() >= 22 {
+		slots = append(slots, struct{ offset, fn uintptr }{slotSetCaretPosition, ffi.AccessTextSetCaret(accessTextSetCaret)},
+			struct{ offset, fn uintptr }{slotSetSelection, ffi.AccessTextSetSelection(func(text uintptr, i uintptr, r unsafe.Pointer) int32 {
+				return accessTextSetSelection(text, i, (*gtkTextRange)(r))
+			})})
 	}
 	for _, s := range slots {
 		setSlot(iface, s.offset, s.fn)
@@ -134,9 +140,9 @@ func entryTextInit(iface, data uintptr) {
 // newEntry makes a one-line field's GtkEntry: an NsgoEntry where GTK has GtkAccessibleText.
 func newEntry() uintptr {
 	if t := registerEntryType(); t != 0 {
-		return gObjectNew(t, nil, 0, 0)
+		return ffi.GObjectNew(t, nil, 0, 0)
 	}
-	return gtkEntryNew()
+	return ffi.GtkEntryNew()
 }
 
 // trackAccessText makes entry, v's NsgoEntry, answer AT-SPI for v, and text, its GtkText, tell its edits.
@@ -146,12 +152,12 @@ func trackAccessText(v *view, entry, text uintptr) {
 	}
 	accessText.fields[entry] = v
 	var start, end int32
-	gtkEditableGetSelectionBounds(text, &start, &end)
+	ffi.GtkEditableGetSelectionBounds(text, &start, &end)
 	accessText.bounds[entry] = [2]int32{start, end}
 	const connectAfter = 1
-	gSignalConnectData(text, cstr("insert-text"), accessText.cbInserted, entry, 0, connectAfter)
-	gSignalConnectData(text, cstr("delete-text"), accessText.cbDeleted, entry, 0, 0)
-	gSignalConnectData(text, cstr("notify"), accessText.cbNotify, entry, 0, 0)
+	ffi.GSignalConnectData(text, cstr("insert-text"), accessText.cbInserted, entry, 0, connectAfter)
+	ffi.GSignalConnectData(text, cstr("delete-text"), accessText.cbDeleted, entry, 0, 0)
+	ffi.GSignalConnectData(text, cstr("notify"), accessText.cbNotify, entry, 0, 0)
 }
 
 // untrackAccessText forgets v's NsgoEntry.
@@ -179,7 +185,7 @@ func entryText(entry uintptr) uintptr {
 	if entry == 0 {
 		return 0
 	}
-	return gtkEditableGetDelegate(entry)
+	return ffi.GtkEditableGetDelegate(entry)
 }
 
 // textSlot calls GtkText's own implementation of a slot on entry's GtkText.
@@ -189,8 +195,10 @@ func textSlot(slot, entry uintptr, args ...uintptr) uintptr {
 	if text == 0 || fn == 0 {
 		return 0
 	}
-	r, _, _ := purego.SyscallN(fn, append([]uintptr{text}, args...)...)
-	return r
+	var a [6]uintptr
+	a[0] = text
+	n := 1 + copy(a[1:], args)
+	return ffi.Call(fn, a[:n]...)
 }
 
 // entryTextInserted tells AT-SPI of what text, a field's GtkText with no document, took in, after it did, as GTK does for a GtkEditable.
@@ -198,7 +206,7 @@ func entryTextInserted(text, inserted uintptr, length int32, position *int32, en
 	if d, _ := accessDocument(entry); d != nil || length == 0 || position == nil {
 		return
 	}
-	n := int32(accessText.utf8Strlen(inserted, int(length)))
+	n := int32(ffi.GUtf8Strlen(inserted, int(length)))
 	accessText.updateContents(entry, contentChangeInsert, uint32(*position-n), uint32(*position))
 }
 
@@ -208,7 +216,7 @@ func entryTextDeleted(text uintptr, start, end int32, entry uintptr) {
 		return
 	}
 	if end < 0 {
-		end = int32(accessText.utf8Strlen(gtkEditableGetText(text), -1))
+		end = int32(ffi.GUtf8Strlen(ffi.GtkEditableGetText(text), -1))
 	}
 	accessText.updateContents(entry, contentChangeRemove, uint32(start), uint32(end))
 }
@@ -219,7 +227,7 @@ func entryTextNotify(text, pspec, entry uintptr) {
 		return
 	}
 	var start, end int32
-	gtkEditableGetSelectionBounds(text, &start, &end)
+	ffi.GtkEditableGetSelectionBounds(text, &start, &end)
 	was, ok := accessText.bounds[entry]
 	if !ok || was == [2]int32{start, end} {
 		return
@@ -268,7 +276,7 @@ func documentFor(text uintptr) (*driver.AccessibilityDocument, *view) {
 func newBytes(s string) uintptr {
 	b := make([]byte, len(s)+1)
 	copy(b, s)
-	return accessText.bytesNew(unsafe.Pointer(&b[0]), uintptr(len(b)))
+	return ffi.GBytesNew(unsafe.Pointer(&b[0]), uintptr(len(b)))
 }
 
 func accessTextContents(text uintptr, start, end uint32) uintptr {
@@ -322,7 +330,7 @@ func accessTextSelection(text uintptr, n *uintptr, ranges *uintptr) int32 {
 	}
 	*n = 1
 	if ranges != nil {
-		p := accessText.malloc0(unsafe.Sizeof(gtkTextRange{}))
+		p := ffi.GMalloc0(unsafe.Sizeof(gtkTextRange{}))
 		*(*gtkTextRange)(cPointer(p)) = gtkTextRange{start: uintptr(start), length: uintptr(end - start)}
 		*ranges = p
 	}
@@ -341,10 +349,10 @@ func accessTextAttributes(text uintptr, offset uint32, n, ranges, names, values 
 		*ranges = 0
 	}
 	if names != nil {
-		*names = accessText.malloc0(unsafe.Sizeof(uintptr(0)))
+		*names = ffi.GMalloc0(unsafe.Sizeof(uintptr(0)))
 	}
 	if values != nil {
-		*values = accessText.malloc0(unsafe.Sizeof(uintptr(0)))
+		*values = ffi.GMalloc0(unsafe.Sizeof(uintptr(0)))
 	}
 	return 0
 }
@@ -355,10 +363,10 @@ func accessTextDefaultAttributes(entry uintptr, names, values *uintptr) {
 		return
 	}
 	if names != nil {
-		*names = accessText.malloc0(unsafe.Sizeof(uintptr(0)))
+		*names = ffi.GMalloc0(unsafe.Sizeof(uintptr(0)))
 	}
 	if values != nil {
-		*values = accessText.malloc0(unsafe.Sizeof(uintptr(0)))
+		*values = ffi.GMalloc0(unsafe.Sizeof(uintptr(0)))
 	}
 }
 

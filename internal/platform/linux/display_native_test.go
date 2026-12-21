@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestDisplayFollowsAWindowAcrossWaylandOutputs(t *testing.T) {
@@ -35,15 +35,14 @@ func TestDisplayFollowsAWindowAcrossWaylandOutputs(t *testing.T) {
 
 	var next string
 	w.onLoop(t, func() {
-		var fullScreenOnMonitor func(uintptr, uintptr)
-		purego.RegisterLibFunc(&fullScreenOnMonitor, gtkLib, "gtk_window_fullscreen_on_monitor")
-		monitors := gdkDisplayGetMonitors(gdkDisplayGetDefault())
-		for i, n := uint32(0), gListModelGetNItems(monitors); i < n; i++ {
-			monitor := gListModelGetItem(monitors, i)
+		bindSym(&ffi.Sym.GtkWindowFullscreenOnMonitor, gtkLib, "gtk_window_fullscreen_on_monitor")
+		monitors := ffi.GdkDisplayGetMonitors(ffi.GdkDisplayGetDefault())
+		for i, n := uint32(0), ffi.GListModelGetNItems(monitors); i < n; i++ {
+			monitor := ffi.GListModelGetItem(monitors, i)
 			id := monitorDisplayID(monitor)
 			if id != initial {
 				next = id
-				fullScreenOnMonitor(w.win, monitor)
+				ffi.GtkWindowFullscreenOnMonitor(w.win, monitor)
 			}
 			gObjectUnref(monitor)
 			if next != "" {

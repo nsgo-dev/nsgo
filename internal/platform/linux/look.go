@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -22,29 +23,26 @@ video.nsgo-video { background: none; }
 `
 
 var (
-	gtkWidgetAddCSSClass               func(widget uintptr, class *byte)
 	gtkWidgetRemoveCSSClass            func(widget uintptr, class *byte)
-	gdkDisplayIsComposited             func(display uintptr) int32
-	gdkDisplayIsRGBA                   func(display uintptr) int32
-	gdkX11SurfaceSetSkipTaskbarHint    func(surface uintptr, skip int32)
 	gdkX11SurfaceSetSkipTaskbarHintSet bool
 	// bindLook binds what windows' looks need, once.
 	bindLook = sync.OnceFunc(func() {
-		purego.RegisterLibFunc(&gtkWidgetAddCSSClass, gtkLib, "gtk_widget_add_css_class")
-		purego.RegisterLibFunc(&gtkWidgetRemoveCSSClass, gtkLib, "gtk_widget_remove_css_class")
-		purego.RegisterLibFunc(&gdkDisplayIsComposited, gtkLib, "gdk_display_is_composited")
-		purego.RegisterLibFunc(&gdkDisplayIsRGBA, gtkLib, "gdk_display_is_rgba")
+		bindSym(&ffi.Sym.GtkWidgetAddCssClass, gtkLib, "gtk_widget_add_css_class")
+		bindSym(&ffi.Sym.GtkWidgetRemoveCssClass, gtkLib, "gtk_widget_remove_css_class")
+		gtkWidgetRemoveCSSClass = ffi.GtkWidgetRemoveCssClass
+		bindSym(&ffi.Sym.GdkDisplayIsComposited, gtkLib, "gdk_display_is_composited")
+		bindSym(&ffi.Sym.GdkDisplayIsRgba, gtkLib, "gdk_display_is_rgba")
 		if _, err := purego.Dlsym(gtkLib, "gdk_x11_surface_set_skip_taskbar_hint"); err == nil {
-			purego.RegisterLibFunc(&gdkX11SurfaceSetSkipTaskbarHint, gtkLib, "gdk_x11_surface_set_skip_taskbar_hint")
+			bindSym(&ffi.Sym.GdkX11SurfaceSetSkipTaskbarHint, gtkLib, "gdk_x11_surface_set_skip_taskbar_hint")
 			gdkX11SurfaceSetSkipTaskbarHintSet = true
 		}
 	})
 	// addLookCSS gives the display lookCSS, above the theme, once a window needs it.
 	addLookCSS = sync.OnceFunc(func() {
-		provider := gtkCssProviderNew()
-		gtkCssProviderLoadFromString(provider, cstr(lookCSS))
+		provider := ffi.GtkCssProviderNew()
+		ffi.GtkCssProviderLoadFromString(provider, cstr(lookCSS))
 		// GTK_STYLE_PROVIDER_PRIORITY_APPLICATION.
-		gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), provider, 600)
+		ffi.GtkStyleContextAddProviderForDisplay(ffi.GdkDisplayGetDefault(), provider, 600)
 	})
 )
 
@@ -56,8 +54,8 @@ func (w *window) ownWindow() bool {
 // displayComposites reports whether the display shows a window's alpha over what is behind it: a compositor with an RGBA visual, as every Wayland one and an X11 compositing manager are.
 func displayComposites() bool {
 	bindLook()
-	display := gdkDisplayGetDefault()
-	return display != 0 && gdkDisplayIsComposited(display) != 0 && gdkDisplayIsRGBA(display) != 0
+	display := ffi.GdkDisplayGetDefault()
+	return display != 0 && ffi.GdkDisplayIsComposited(display) != 0 && ffi.GdkDisplayIsRgba(display) != 0
 }
 
 // skipTaskbarHint reports whether GDK has the hint that keeps a window off the task list: only on X11, Xwayland included.
@@ -68,8 +66,8 @@ func skipTaskbarHint() bool {
 	if bindX11Panels(); !x11PanelsReady {
 		return false
 	}
-	display := gdkDisplayGetDefault()
-	return display != 0 && gTypeIsA(display, gdkX11DisplayGetType()) != 0
+	display := ffi.GdkDisplayGetDefault()
+	return display != 0 && ffi.GTypeCheckInstanceIsA(display, ffi.GdkX11DisplayGetType()) != 0
 }
 
 // applyLook opens the window as opts ask: transparent, material, without a shadow, off the task list, with its title bar hidden.
@@ -98,7 +96,7 @@ func (w *window) setCSSClass(class string, on bool) {
 	bindLook()
 	addLookCSS()
 	if on {
-		gtkWidgetAddCSSClass(w.win, cstr(class))
+		ffi.GtkWidgetAddCssClass(w.win, cstr(class))
 	} else {
 		gtkWidgetRemoveCSSClass(w.win, cstr(class))
 	}
@@ -135,7 +133,7 @@ func titleBarCSS(name string, background driver.Color) string {
 func (w *window) windowCSSName() string {
 	if w.chrome.titleName == "" {
 		w.chrome.titleName = fmt.Sprintf("nsgo-window-%d", surfaceNames.Add(1))
-		gtkWidgetSetName(w.win, cstr(w.chrome.titleName))
+		ffi.GtkWidgetSetName(w.win, cstr(w.chrome.titleName))
 	}
 	return w.chrome.titleName
 }
@@ -148,9 +146,9 @@ func (w *window) applyTitleBarColor() {
 		return
 	}
 	name := w.windowCSSName()
-	w.chrome.titleProvider = gtkCssProviderNew()
-	gtkCssProviderLoadFromString(w.chrome.titleProvider, cstr(titleBarCSS(name, w.chrome.background)))
-	gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), w.chrome.titleProvider, 700)
+	w.chrome.titleProvider = ffi.GtkCssProviderNew()
+	ffi.GtkCssProviderLoadFromString(w.chrome.titleProvider, cstr(titleBarCSS(name, w.chrome.background)))
+	ffi.GtkStyleContextAddProviderForDisplay(ffi.GdkDisplayGetDefault(), w.chrome.titleProvider, 700)
 }
 
 // removeTitleBarColor takes applyTitleBarColor's style away.
@@ -158,7 +156,7 @@ func (w *window) removeTitleBarColor() {
 	if w.chrome.titleProvider == 0 {
 		return
 	}
-	gtkStyleContextRemoveDisplay(gdkDisplayGetDefault(), w.chrome.titleProvider)
+	ffi.GtkStyleContextRemoveProviderForDisplay(ffi.GdkDisplayGetDefault(), w.chrome.titleProvider)
 	gObjectUnref(w.chrome.titleProvider)
 	w.chrome.titleProvider = 0
 }
@@ -176,8 +174,8 @@ func (w *window) setSkipTaskbar(on bool) {
 		return
 	}
 	// The hint is the GdkSurface's, which the window has once realized.
-	gtkWidgetRealize(w.win)
+	ffi.GtkWidgetRealize(w.win)
 	if surface := gtkNativeGetSurface(w.win); surface != 0 {
-		gdkX11SurfaceSetSkipTaskbarHint(surface, boolInt(on))
+		ffi.GdkX11SurfaceSetSkipTaskbarHint(surface, boolInt(on))
 	}
 }

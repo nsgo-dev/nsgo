@@ -4,10 +4,10 @@ package linux
 
 import (
 	"testing"
-
-	"github.com/ebitengine/purego"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestContinuousClipBoundsCoverShape checks that a continuous-corner clip
@@ -19,9 +19,8 @@ func TestContinuousClipBoundsCoverShape(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	defer continuousPaths.clear(gskPathUnref)
-	var getBounds func(uintptr, *grapheneRect)
-	purego.RegisterLibFunc(&getBounds, gtkLib, "gsk_render_node_get_bounds")
+	defer continuousPaths.clear(ffi.GskPathUnref)
+	bindSym(&ffi.Sym.GskRenderNodeGetBounds, gtkLib, "gsk_render_node_get_bounds")
 
 	s := driver.DefaultViewStyle
 	s.CornerRadius = 16
@@ -41,19 +40,19 @@ func TestContinuousClipBoundsCoverShape(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sh := newShape(&s, 200, 300)
 			sh.padding = tc.padding
-			snap := gtkSnapshotNew()
+			snap := ffi.GtkSnapshotNew()
 			sh.pushClip(snap)
 			red := rgba(driver.RGB(0xff0000))
 			gtkSnapshotAppendColor(snap, &red, &grapheneRect{20, 20, 10, 10})
-			gtkSnapshotPop(snap)
-			node := gtkSnapshotFreeToNode(snap)
+			ffi.GtkSnapshotPop(snap)
+			node := ffi.GtkSnapshotFreeToNode(snap)
 			if node == 0 {
 				t.Fatal("clip produced no node")
 			}
 			defer gskRenderNodeUnref(node)
 
 			var got grapheneRect
-			getBounds(node, &got)
+			gskRenderNodeGetBounds(node, &got)
 			if got != tc.want {
 				t.Fatalf("clip bounds = %v, want the shape's %v", got, tc.want)
 			}
@@ -67,4 +66,8 @@ func TestContinuousClipBoundsCoverShape(t *testing.T) {
 			}
 		})
 	}
+}
+
+func gskRenderNodeGetBounds(a0 uintptr, a1 *grapheneRect) {
+	ffi.GskRenderNodeGetBounds(a0, unsafe.Pointer(a1))
 }

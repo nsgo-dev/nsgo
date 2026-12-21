@@ -9,9 +9,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Accessibility goes through GTK's GtkAccessible, which AT-SPI exposes,
@@ -49,29 +48,12 @@ var (
 	gValueSetDouble                  func(*gValue, float64)
 	gValueSetBoolean                 func(*gValue, int32)
 	gValueSetInt                     func(*gValue, int32)
-	gTypeClassRef                    func(uintptr) uintptr
-	gEnumGetValueByNick              func(uintptr, *byte) *gEnumValue
-	gtkAccessibleRoleGetType         func() uintptr
-	gtkAccessiblePropertyGetType     func() uintptr
-	gtkAccessibleStateGetType        func() uintptr
-	gtkAccessibleTristateGetType     func() uintptr
 	gtkAccessibleUpdatePropertyValue func(uintptr, int32, *int32, *gValue)
 	gtkAccessibleUpdateStateValue    func(uintptr, int32, *int32, *gValue)
 	gtkAccessibleResetProperty       func(uintptr, int32)
 	gtkAccessibleResetState          func(uintptr, int32)
-	gtkAccessibleAnnounce            func(uintptr, *byte, int32)
-	gtkLabelGetType                  func() uintptr
-	gtkAccessibleGetType             func() uintptr
-	gtkAccessibleRangeGetType        func() uintptr
-	gtkAccessibleRelationGetType     func() uintptr
 	gtkAccessibleUpdateRelationValue func(uintptr, int32, *int32, *gValue)
 	gtkAccessibleResetRelation       func(uintptr, int32)
-	gtkAccessibleListGetType         func() uintptr
-	gtkAccessibleListNewFromList     func(uintptr) uintptr
-	gListAppend                      func(uintptr, uintptr) uintptr
-	gListFree                        func(uintptr)
-	gValueSetObject                  func(*gValue, uintptr)
-	gTypeAddInterfaceStatic          func(uintptr, uintptr, *gInterfaceInfo)
 )
 
 // gInterfaceInfo is GObject's GInterfaceInfo: an init, a finalizer and
@@ -81,33 +63,49 @@ type gInterfaceInfo struct {
 }
 
 func bindAccess() {
-	purego.RegisterLibFunc(&gtkAccessibleRelationGetType, gtkLib, "gtk_accessible_relation_get_type")
-	bindSyscall(&gtkAccessibleUpdateRelationValue, gtkLib, "gtk_accessible_update_relation_value")
-	bindSyscall(&gtkAccessibleResetRelation, gtkLib, "gtk_accessible_reset_relation")
-	purego.RegisterLibFunc(&gtkAccessibleListGetType, gtkLib, "gtk_accessible_list_get_type")
-	bindSyscall(&gtkAccessibleListNewFromList, gtkLib, "gtk_accessible_list_new_from_list")
-	bindSyscall(&gListAppend, glibLib, "g_list_append")
-	bindSyscall(&gListFree, glibLib, "g_list_free")
-	bindSyscall(&gValueSetString, gobjectLib, "g_value_set_string")
-	purego.RegisterLibFunc(&gValueSetDouble, gobjectLib, "g_value_set_double")
-	bindSyscall(&gValueSetBoolean, gobjectLib, "g_value_set_boolean")
-	bindSyscall(&gValueSetInt, gobjectLib, "g_value_set_int")
-	bindSyscall(&gValueSetObject, gobjectLib, "g_value_set_object")
-	purego.RegisterLibFunc(&gTypeClassRef, gobjectLib, "g_type_class_ref")
-	purego.RegisterLibFunc(&gEnumGetValueByNick, gobjectLib, "g_enum_get_value_by_nick")
-	purego.RegisterLibFunc(&gtkAccessibleGetType, gtkLib, "gtk_accessible_get_type")
-	purego.RegisterLibFunc(&gtkAccessibleRoleGetType, gtkLib, "gtk_accessible_role_get_type")
-	purego.RegisterLibFunc(&gtkAccessiblePropertyGetType, gtkLib, "gtk_accessible_property_get_type")
-	purego.RegisterLibFunc(&gtkAccessibleStateGetType, gtkLib, "gtk_accessible_state_get_type")
-	purego.RegisterLibFunc(&gtkAccessibleTristateGetType, gtkLib, "gtk_accessible_tristate_get_type")
-	bindSyscall(&gtkAccessibleUpdatePropertyValue, gtkLib, "gtk_accessible_update_property_value")
-	bindSyscall(&gtkAccessibleUpdateStateValue, gtkLib, "gtk_accessible_update_state_value")
-	bindSyscall(&gtkAccessibleResetProperty, gtkLib, "gtk_accessible_reset_property")
-	bindSyscall(&gtkAccessibleResetState, gtkLib, "gtk_accessible_reset_state")
-	purego.RegisterLibFunc(&gtkAccessibleAnnounce, gtkLib, "gtk_accessible_announce")
-	purego.RegisterLibFunc(&gtkLabelGetType, gtkLib, "gtk_label_get_type")
-	purego.RegisterLibFunc(&gtkAccessibleRangeGetType, gtkLib, "gtk_accessible_range_get_type")
-	purego.RegisterLibFunc(&gTypeAddInterfaceStatic, gobjectLib, "g_type_add_interface_static")
+	bindSym(&ffi.Sym.GtkAccessibleRelationGetType, gtkLib, "gtk_accessible_relation_get_type")
+	bindSym(&ffi.Sym.GtkAccessibleUpdateRelationValue, gtkLib, "gtk_accessible_update_relation_value")
+	gtkAccessibleUpdateRelationValue = func(a0 uintptr, a1 int32, a2 *int32, a3 *gValue) {
+		ffi.GtkAccessibleUpdateRelationValue(a0, a1, a2, unsafe.Pointer(a3))
+	}
+	bindSym(&ffi.Sym.GtkAccessibleResetRelation, gtkLib, "gtk_accessible_reset_relation")
+	gtkAccessibleResetRelation = ffi.GtkAccessibleResetRelation
+	bindSym(&ffi.Sym.GtkAccessibleListGetType, gtkLib, "gtk_accessible_list_get_type")
+	bindSym(&ffi.Sym.GtkAccessibleListNewFromList, gtkLib, "gtk_accessible_list_new_from_list")
+	bindSym(&ffi.Sym.GListAppend, glibLib, "g_list_append")
+	bindSym(&ffi.Sym.GListFree, glibLib, "g_list_free")
+	bindSym(&ffi.Sym.GValueSetString, gobjectLib, "g_value_set_string")
+	gValueSetString = func(a0 *gValue, a1 *byte) { ffi.GValueSetString(unsafe.Pointer(a0), a1) }
+	bindSym(&ffi.Sym.GValueSetDouble, gobjectLib, "g_value_set_double")
+	gValueSetDouble = func(a0 *gValue, a1 float64) { ffi.GValueSetDouble(unsafe.Pointer(a0), a1) }
+	bindSym(&ffi.Sym.GValueSetBoolean, gobjectLib, "g_value_set_boolean")
+	gValueSetBoolean = func(a0 *gValue, a1 int32) { ffi.GValueSetBoolean(unsafe.Pointer(a0), a1) }
+	bindSym(&ffi.Sym.GValueSetInt, gobjectLib, "g_value_set_int")
+	gValueSetInt = func(a0 *gValue, a1 int32) { ffi.GValueSetInt(unsafe.Pointer(a0), a1) }
+	bindSym(&ffi.Sym.GValueSetObject, gobjectLib, "g_value_set_object")
+	bindSym(&ffi.Sym.GTypeClassRef, gobjectLib, "g_type_class_ref")
+	bindSym(&ffi.Sym.GEnumGetValueByNick, gobjectLib, "g_enum_get_value_by_nick")
+	bindSym(&ffi.Sym.GtkAccessibleGetType, gtkLib, "gtk_accessible_get_type")
+	bindSym(&ffi.Sym.GtkAccessibleRoleGetType, gtkLib, "gtk_accessible_role_get_type")
+	bindSym(&ffi.Sym.GtkAccessiblePropertyGetType, gtkLib, "gtk_accessible_property_get_type")
+	bindSym(&ffi.Sym.GtkAccessibleStateGetType, gtkLib, "gtk_accessible_state_get_type")
+	bindSym(&ffi.Sym.GtkAccessibleTristateGetType, gtkLib, "gtk_accessible_tristate_get_type")
+	bindSym(&ffi.Sym.GtkAccessibleUpdatePropertyValue, gtkLib, "gtk_accessible_update_property_value")
+	gtkAccessibleUpdatePropertyValue = func(a0 uintptr, a1 int32, a2 *int32, a3 *gValue) {
+		ffi.GtkAccessibleUpdatePropertyValue(a0, a1, a2, unsafe.Pointer(a3))
+	}
+	bindSym(&ffi.Sym.GtkAccessibleUpdateStateValue, gtkLib, "gtk_accessible_update_state_value")
+	gtkAccessibleUpdateStateValue = func(a0 uintptr, a1 int32, a2 *int32, a3 *gValue) {
+		ffi.GtkAccessibleUpdateStateValue(a0, a1, a2, unsafe.Pointer(a3))
+	}
+	bindSym(&ffi.Sym.GtkAccessibleResetProperty, gtkLib, "gtk_accessible_reset_property")
+	gtkAccessibleResetProperty = ffi.GtkAccessibleResetProperty
+	bindSym(&ffi.Sym.GtkAccessibleResetState, gtkLib, "gtk_accessible_reset_state")
+	gtkAccessibleResetState = ffi.GtkAccessibleResetState
+	bindSym(&ffi.Sym.GtkAccessibleAnnounce, gtkLib, "gtk_accessible_announce")
+	bindSym(&ffi.Sym.GtkLabelGetType, gtkLib, "gtk_label_get_type")
+	bindSym(&ffi.Sym.GtkAccessibleRangeGetType, gtkLib, "gtk_accessible_range_get_type")
+	bindSym(&ffi.Sym.GTypeAddInterfaceStatic, gobjectLib, "g_type_add_interface_static")
 }
 
 // accEnums caches GTK's frequently used accessibility enum values so
@@ -171,36 +169,36 @@ func enumValue(kind, nick string) int32 {
 			return v
 		}
 	}
-	if gTypeClassRef == nil || gEnumGetValueByNick == nil {
+	if ffi.Sym.GTypeClassRef == 0 || ffi.Sym.GEnumGetValueByNick == 0 {
 		return -1
 	}
 	var t uintptr
 	switch kind {
 	case "role":
-		if gtkAccessibleRoleGetType == nil {
+		if ffi.Sym.GtkAccessibleRoleGetType == 0 {
 			return -1
 		}
-		t = gtkAccessibleRoleGetType()
+		t = ffi.GtkAccessibleRoleGetType()
 	case "property":
-		if gtkAccessiblePropertyGetType == nil {
+		if ffi.Sym.GtkAccessiblePropertyGetType == 0 {
 			return -1
 		}
-		t = gtkAccessiblePropertyGetType()
+		t = ffi.GtkAccessiblePropertyGetType()
 	case "state":
-		if gtkAccessibleStateGetType == nil {
+		if ffi.Sym.GtkAccessibleStateGetType == 0 {
 			return -1
 		}
-		t = gtkAccessibleStateGetType()
+		t = ffi.GtkAccessibleStateGetType()
 	case "relation":
-		if gtkAccessibleRelationGetType == nil {
+		if ffi.Sym.GtkAccessibleRelationGetType == 0 {
 			return -1
 		}
-		t = gtkAccessibleRelationGetType()
+		t = ffi.GtkAccessibleRelationGetType()
 	case "tristate":
-		if gtkAccessibleTristateGetType == nil {
+		if ffi.Sym.GtkAccessibleTristateGetType == 0 {
 			return -1
 		}
-		t = gtkAccessibleTristateGetType()
+		t = ffi.GtkAccessibleTristateGetType()
 	}
 	if t == 0 {
 		return -1
@@ -214,7 +212,7 @@ func enumValue(kind, nick string) int32 {
 		enums[kind] = m
 	}
 	v := int32(-1)
-	if e := gEnumGetValueByNick(gTypeClassRef(t), cstr(nick)); e != nil {
+	if e := gEnumGetValueByNick(ffi.GTypeClassRef(t), cstr(nick)); e != nil {
 		v = e.value
 	}
 	m[nick] = v
@@ -319,9 +317,9 @@ func (w *window) prepareRoles(b *driver.MountBatch) {
 // newAccessibleWidget makes an instance of t with role, unless it is -1.
 func newAccessibleWidget(t uintptr, role int32) uintptr {
 	if role < 0 {
-		return gObjectNew(t, nil, 0, 0)
+		return ffi.GObjectNew(t, nil, 0, 0)
 	}
-	return gObjectNew(t, cstr("accessible-role"), uintptr(role), 0)
+	return ffi.GObjectNew(t, cstr("accessible-role"), uintptr(role), 0)
 }
 
 // accessState is what was last given to GTK of a view.
@@ -499,9 +497,9 @@ func (w *window) updateAccess(v *view) bool {
 	}
 	if n.testID != old.testID {
 		if n.testID == "" {
-			gtkWidgetSetName(v.widget, cstrNsgoViewName)
+			ffi.GtkWidgetSetName(v.widget, cstrNsgoViewName)
 		} else {
-			gtkWidgetSetName(v.widget, cstr(n.testID))
+			ffi.GtkWidgetSetName(v.widget, cstr(n.testID))
 		}
 	}
 	return old.set && n.label != old.label
@@ -589,7 +587,7 @@ func (w *window) setAccessibleListRelation(acc uintptr, relation int32, ids *[]d
 	if ids != nil {
 		for _, id := range *ids {
 			if target := w.view(id); target != nil && !target.deleted && target.widget != 0 {
-				list = gListAppend(list, target.widget)
+				list = ffi.GListAppend(list, target.widget)
 			}
 		}
 	}
@@ -598,11 +596,11 @@ func (w *window) setAccessibleListRelation(acc uintptr, relation int32, ids *[]d
 		return
 	}
 	var value gValue
-	gValueInit(&value, gtkAccessibleListGetType())
-	gValueTakeBoxed(&value, gtkAccessibleListNewFromList(list))
+	gValueInit(&value, ffi.GtkAccessibleListGetType())
+	gValueTakeBoxed(&value, ffi.GtkAccessibleListNewFromList(list))
 	gtkAccessibleUpdateRelationValue(acc, 1, &relation, &value)
 	gValueUnset(&value)
-	gListFree(list)
+	ffi.GListFree(list)
 }
 
 func (w *window) setActiveDescendantRelation(acc uintptr, targetID driver.NodeID) {
@@ -621,7 +619,7 @@ func (w *window) setActiveDescendantRelation(acc uintptr, targetID driver.NodeID
 		return
 	}
 	var value gValue
-	gValueInit(&value, gtkAccessibleGetType())
+	gValueInit(&value, ffi.GtkAccessibleGetType())
 	gValueSetObject(&value, targetWidget)
 	gtkAccessibleUpdateRelationValue(acc, 1, &relation, &value)
 	gValueUnset(&value)
@@ -708,7 +706,7 @@ func (w *window) announce(text string, urgent bool) {
 	if urgent {
 		priority = 2
 	}
-	gtkAccessibleAnnounce(w.surface, cstr(text), priority)
+	ffi.GtkAccessibleAnnounce(w.surface, cstr(text), priority)
 }
 
 // partRef maps a canvas part's GTK widget back to its window, canvas and node.
@@ -853,7 +851,7 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 
 	partType := viewType
 	if partType == 0 {
-		partType = gtkLabelGetType()
+		partType = ffi.GtkLabelGetType()
 	}
 	matches := driver.MatchCanvasNodes(prev, nodes, func(a, b driver.CanvasNode) bool {
 		return canvasPartRoleNick(a.Role) == canvasPartRoleNick(b.Role)
@@ -882,7 +880,7 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 			}
 			cp.bounds = n.Bounds
 			cp.node = n
-			gtkWidgetSetFocusable(cp.widget, focusable)
+			ffi.GtkWidgetSetFocusable(cp.widget, focusable)
 			part := &view{widget: cp.widget, props: &vp, access: cp.access}
 			w.updateAccess(part)
 			cp.access = part.access
@@ -894,10 +892,10 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 		boundsChanged = true
 		created[i] = true
 		c := newAccessibleWidget(partType, enumValue("role", canvasPartRoleNick(n.Role)))
-		gObjectRefSink(c)
-		gtkWidgetSetCanTarget(c, 0)
+		ffi.GObjectRefSink(c)
+		ffi.GtkWidgetSetCanTarget(c, 0)
 		if focusable != 0 {
-			gtkWidgetSetFocusable(c, 1)
+			ffi.GtkWidgetSetFocusable(c, 1)
 		}
 		part := &view{widget: c, props: &vp}
 		w.updateAccess(part)
@@ -907,7 +905,7 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 	for j, cp := range prevParts {
 		if !reused[j] {
 			forgetCanvasPartWidget(cp.widget)
-			gtkWidgetUnparent(cp.widget)
+			ffi.GtkWidgetUnparent(cp.widget)
 			gObjectUnref(cp.widget)
 		}
 	}
@@ -915,7 +913,7 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 		var nextSibling uintptr
 		for _, nextPart := range slices.Backward(nextParts) {
 			c := nextPart.widget
-			gtkWidgetInsertBefore(c, v.widget, nextSibling)
+			ffi.GtkWidgetInsertBefore(c, v.widget, nextSibling)
 			nextSibling = c
 		}
 	}
@@ -924,8 +922,8 @@ func (w *window) setCanvasParts(v *view, nodes []driver.CanvasNode) {
 	if focusedID != "" {
 		if idx := driver.FindCanvasNode(nodes, focusedID); idx >= 0 {
 			if created[idx] || (w.focusedPartCanvas == v && focusedWidget != nextParts[idx].widget) {
-				gtkWidgetSetFocusable(nextParts[idx].widget, 1)
-				gtkWidgetGrabFocus(nextParts[idx].widget)
+				ffi.GtkWidgetSetFocusable(nextParts[idx].widget, 1)
+				ffi.GtkWidgetGrabFocus(nextParts[idx].widget)
 			}
 		} else if w.focusedPartCanvas == v {
 			w.focusedPartCanvas, w.focusedPartID = nil, ""
@@ -947,8 +945,8 @@ func (w *window) focusCanvasPart(v *view, nodeID string) {
 	for i := range v.parts {
 		if v.parts[i].node.NodeID() == nodeID {
 			w.setControlFocus(nil)
-			gtkWidgetSetFocusable(v.parts[i].widget, 1)
-			gtkWidgetGrabFocus(v.parts[i].widget)
+			ffi.GtkWidgetSetFocusable(v.parts[i].widget, 1)
+			ffi.GtkWidgetGrabFocus(v.parts[i].widget)
 			w.focusedPartCanvas, w.focusedPartID = v, nodeID
 			return
 		}
@@ -1050,8 +1048,18 @@ func (v *view) part(c uintptr) *canvasPart {
 func (v *view) releaseCanvasParts() {
 	for _, c := range v.parts {
 		forgetCanvasPartWidget(c.widget)
-		gtkWidgetUnparent(c.widget)
+		ffi.GtkWidgetUnparent(c.widget)
 		gObjectUnref(c.widget)
 	}
 	v.parts = nil
+}
+
+func gEnumGetValueByNick(a0 uintptr, a1 *byte) *gEnumValue {
+	return (*gEnumValue)(ffi.GEnumGetValueByNick(a0, a1))
+}
+
+func gValueSetObject(a0 *gValue, a1 uintptr) { ffi.GValueSetObject(unsafe.Pointer(a0), a1) }
+
+func gTypeAddInterfaceStatic(a0 uintptr, a1 uintptr, a2 *gInterfaceInfo) {
+	ffi.GTypeAddInterfaceStatic(a0, a1, unsafe.Pointer(a2))
 }

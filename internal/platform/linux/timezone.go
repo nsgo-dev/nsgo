@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Go reads the local zone from /etc/localtime once on Linux, at the first use of time.Local. acquireTimeZoneWatcher watches /etc for changes to localtime and timezone via inotify and subscribes to org.freedesktop.timedate1's Timezone property on the system bus, updating time.Local whenever the system zone changes while the process follows /etc/localtime (TZ unset or pointing at /etc/localtime). Times read after a change are in the new zone; the app is not rendered again for it.
@@ -35,25 +35,18 @@ var (
 	tzDBusProxy   uintptr
 	tzDBusHandler uint64
 
-	tzDBusProxyNewForBus         func(bus int32, flags uint32, info uintptr, name, path, iface *byte, cancel, callback, data uintptr)
-	tzDBusProxyNewForBusFinish   func(result uintptr, err *uintptr) uintptr
-	tzDBusProxyGetCachedProperty func(proxy uintptr, name *byte) uintptr
-	tzCancellableNew             func() uintptr
-	tzCancellableCancel          func(uintptr)
-	tzSignalHandlerDisconnect    func(uintptr, uint64)
-
 	bindTimeZoneDBus = sync.OnceFunc(func() {
 		bindInputSources()
-		purego.RegisterLibFunc(&tzDBusProxyNewForBus, gioLib, "g_dbus_proxy_new_for_bus")
-		purego.RegisterLibFunc(&tzDBusProxyNewForBusFinish, gioLib, "g_dbus_proxy_new_for_bus_finish")
-		purego.RegisterLibFunc(&tzDBusProxyGetCachedProperty, gioLib, "g_dbus_proxy_get_cached_property")
-		purego.RegisterLibFunc(&tzCancellableNew, gioLib, "g_cancellable_new")
-		purego.RegisterLibFunc(&tzCancellableCancel, gioLib, "g_cancellable_cancel")
-		purego.RegisterLibFunc(&tzSignalHandlerDisconnect, gobjectLib, "g_signal_handler_disconnect")
+		bindSym(&ffi.Sym.GDbusProxyNewForBus, gioLib, "g_dbus_proxy_new_for_bus")
+		bindSym(&ffi.Sym.GDbusProxyNewForBusFinish, gioLib, "g_dbus_proxy_new_for_bus_finish")
+		bindSym(&ffi.Sym.GDbusProxyGetCachedProperty, gioLib, "g_dbus_proxy_get_cached_property")
+		bindSym(&ffi.Sym.GCancellableNew, gioLib, "g_cancellable_new")
+		bindSym(&ffi.Sym.GCancellableCancel, gioLib, "g_cancellable_cancel")
+		bindSym(&ffi.Sym.GSignalHandlerDisconnect, gobjectLib, "g_signal_handler_disconnect")
 	})
 
-	cbTimeDateReady   = sync.OnceValue(func() uintptr { return purego.NewCallback(timeDateReady) })
-	cbTimeDateChanged = sync.OnceValue(func() uintptr { return purego.NewCallback(timeDateChanged) })
+	cbTimeDateReady   = sync.OnceValue(func() uintptr { return ffi.TimeDateReady(timeDateReady) })
+	cbTimeDateChanged = sync.OnceValue(func() uintptr { return ffi.TimeDateChanged(timeDateChanged) })
 )
 
 func init() {
@@ -83,13 +76,13 @@ func acquireTimeZoneWatcher() {
 	var cancel uintptr
 	if gioLib != 0 && gobjectLib != 0 {
 		bindTimeZoneDBus()
-		cancel = tzCancellableNew()
+		cancel = ffi.GCancellableNew()
 		const systemBus = 1
 		const (
 			doNotAutoStart           = 1 << 2
 			getInvalidatedProperties = 1 << 3
 		)
-		tzDBusProxyNewForBus(
+		ffi.GDbusProxyNewForBus(
 			systemBus,
 			doNotAutoStart|getInvalidatedProperties,
 			0,
@@ -114,7 +107,7 @@ func acquireTimeZoneWatcher() {
 	tzWatchMu.Unlock()
 
 	if cancel != 0 {
-		tzCancellableCancel(cancel)
+		ffi.GCancellableCancel(cancel)
 		gObjectUnref(cancel)
 	}
 	if err == nil && stop != nil {
@@ -146,12 +139,12 @@ func releaseTimeZoneWatcher() {
 	tzWatchMu.Unlock()
 
 	if cancel != 0 {
-		tzCancellableCancel(cancel)
+		ffi.GCancellableCancel(cancel)
 		gObjectUnref(cancel)
 	}
 	if proxy != 0 {
 		if handler != 0 {
-			tzSignalHandlerDisconnect(proxy, handler)
+			ffi.GSignalHandlerDisconnect(proxy, handler)
 		}
 		gObjectUnref(proxy)
 	}
@@ -162,9 +155,9 @@ func releaseTimeZoneWatcher() {
 
 func timeDateReady(source, result, gen uintptr) {
 	var err uintptr
-	proxy := tzDBusProxyNewForBusFinish(result, &err)
+	proxy := ffi.GDbusProxyNewForBusFinish(result, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 	if proxy == 0 {
 		return
@@ -193,15 +186,15 @@ func timeDateChanged(proxy, changed, invalidated, data uintptr) {
 }
 
 func timedateProxyZone(proxy uintptr) string {
-	p := tzDBusProxyGetCachedProperty(proxy, cstr("Timezone"))
+	p := ffi.GDbusProxyGetCachedProperty(proxy, cstr("Timezone"))
 	if p == 0 {
 		return ""
 	}
-	defer gVariantUnref(p)
-	if goString(gVariantGetTypeString(p)) != "s" {
+	defer ffi.GVariantUnref(p)
+	if goString(ffi.GVariantGetTypeString(p)) != "s" {
 		return ""
 	}
-	return goString(gVariantGetString(p, 0))
+	return goString(ffi.GVariantGetString(p, 0))
 }
 
 // startInotifyTimeZoneWatcher watches the directory containing targetPath via Linux inotify (pure syscall) and calls onChange whenever any entry matching watchNames is created, replaced, modified or moved into place. Calling the returned stop function closes the inotify descriptor and waits for the watcher goroutine to exit.

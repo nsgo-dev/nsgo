@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 	"github.com/nsgo-dev/nsgo/internal/platform/viewtree"
 )
@@ -176,7 +177,7 @@ func (v *view) ownsChildWidget(widget uintptr) bool {
 	if widget == 0 {
 		return false
 	}
-	parent := gtkWidgetGetParent(widget)
+	parent := ffi.GtkWidgetGetParent(widget)
 	return parent != 0 && (parent == v.widget || (v.scrollContent != 0 && parent == v.scrollContent))
 }
 

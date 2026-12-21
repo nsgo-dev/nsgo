@@ -16,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestCaptureWithoutShaderOrGPU runs in a fresh process where loadGL has never
@@ -84,7 +85,7 @@ func TestCaptureWithoutShaderOrGPU(t *testing.T) {
 	w.onLoop(t, func() {
 		surfW = int(gtkWidgetGetWidth(w.surface))
 		surfH = int(gtkWidgetGetHeight(w.surface))
-		scale = int(max(gtkWidgetGetScaleFactor(w.surface), 1))
+		scale = int(max(ffi.GtkWidgetGetScaleFactor(w.surface), 1))
 	})
 	if surfW < boxX+boxW || surfH < boxY+boxH {
 		t.Fatalf("surface size = %dx%d, too small for test box", surfW, surfH)

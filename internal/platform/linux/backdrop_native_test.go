@@ -6,10 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestBackdropFiltersBlurAndColorWhatIsBehind floats a blurred view over
@@ -52,10 +51,9 @@ func TestBackdropFiltersBlurAndColorWhatIsBehind(t *testing.T) {
 		mid := p.at(100, 30)
 		return mid[0] > 60 && mid[1] > 60 && mid[2] < 30
 	})
-	var frameCounter func(uintptr) int64
-	purego.RegisterLibFunc(&frameCounter, gtkLib, "gdk_frame_clock_get_frame_counter")
+	bindSym(&ffi.Sym.GdkFrameClockGetFrameCounter, gtkLib, "gdk_frame_clock_get_frame_counter")
 	frames := func() (n int64) {
-		w.onLoop(t, func() { n = frameCounter(gtkWidgetGetFrameClock(w.surface)) })
+		w.onLoop(t, func() { n = ffi.GdkFrameClockGetFrameCounter(ffi.GtkWidgetGetFrameClock(w.surface)) })
 		return n
 	}
 	time.Sleep(200 * time.Millisecond)

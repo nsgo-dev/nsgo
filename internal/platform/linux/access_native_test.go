@@ -13,6 +13,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestAccessibilitySelectedAndExpandedReachATSPI reads the states through the same AT-SPI interface a screen reader uses, on a private session bus so the test sees only its own window.
@@ -73,25 +74,16 @@ func probeAccessibilityStates(t *testing.T, want bool) {
 	if err != nil {
 		t.Skip("needs libatspi: ", err)
 	}
-	var init func() int32
-	var desktop func(int32) uintptr
-	var name func(uintptr, *uintptr) uintptr
-	var count func(uintptr, *uintptr) int32
-	var child func(uintptr, int32, *uintptr) uintptr
-	var states func(uintptr) uintptr
-	var contains func(uintptr, int32) int32
-	var clear func(uintptr)
-	var retain func(uintptr) uintptr
-	purego.RegisterLibFunc(&init, lib, "atspi_init")
-	purego.RegisterLibFunc(&desktop, lib, "atspi_get_desktop")
-	purego.RegisterLibFunc(&name, lib, "atspi_accessible_get_name")
-	purego.RegisterLibFunc(&count, lib, "atspi_accessible_get_child_count")
-	purego.RegisterLibFunc(&child, lib, "atspi_accessible_get_child_at_index")
-	purego.RegisterLibFunc(&states, lib, "atspi_accessible_get_state_set")
-	purego.RegisterLibFunc(&contains, lib, "atspi_state_set_contains")
-	purego.RegisterLibFunc(&clear, lib, "atspi_accessible_clear_cache")
-	purego.RegisterLibFunc(&retain, gobjectLib, "g_object_ref")
-	if init() != 0 {
+	bindSym(&ffi.Sym.AtspiInit, lib, "atspi_init")
+	bindSym(&ffi.Sym.AtspiGetDesktop, lib, "atspi_get_desktop")
+	bindSym(&ffi.Sym.AtspiAccessibleGetName, lib, "atspi_accessible_get_name")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildCount, lib, "atspi_accessible_get_child_count")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildAtIndex, lib, "atspi_accessible_get_child_at_index")
+	bindSym(&ffi.Sym.AtspiAccessibleGetStateSet, lib, "atspi_accessible_get_state_set")
+	bindSym(&ffi.Sym.AtspiStateSetContains, lib, "atspi_state_set_contains")
+	bindSym(&ffi.Sym.AtspiAccessibleClearCache, lib, "atspi_accessible_clear_cache")
+	bindSym(&ffi.Sym.GObjectRef, gobjectLib, "g_object_ref")
+	if ffi.AtspiInit() != 0 {
 		t.Fatal("AT-SPI could not connect to the private bus")
 	}
 	// GTK registers with the accessibility bus asynchronously.
@@ -100,16 +92,16 @@ func probeAccessibilityStates(t *testing.T, want bool) {
 		if node == 0 || depth > 10 {
 			return 0
 		}
-		clear(node)
-		s := name(node, nil)
+		ffi.AtspiAccessibleClearCache(node)
+		s := ffi.AtspiAccessibleGetName(node, nil)
 		got := goString(s)
 		gFree(s)
 		if got == accessTestLabel {
-			retain(node)
+			ffi.GObjectRef(node)
 			return node
 		}
-		for i, n := int32(0), count(node, nil); i < n; i++ {
-			c := child(node, i, nil)
+		for i, n := int32(0), ffi.AtspiAccessibleGetChildCount(node, nil); i < n; i++ {
+			c := ffi.AtspiAccessibleGetChildAtIndex(node, i, nil)
 			found := find(c, depth+1)
 			if c != 0 {
 				gObjectUnref(c)
@@ -122,7 +114,7 @@ func probeAccessibilityStates(t *testing.T, want bool) {
 	}
 	var node uintptr
 	for deadline := time.Now().Add(10 * time.Second); node == 0; time.Sleep(20 * time.Millisecond) {
-		root := desktop(0)
+		root := ffi.AtspiGetDesktop(0)
 		node = find(root, 0)
 		if root != 0 {
 			gObjectUnref(root)
@@ -135,9 +127,9 @@ func probeAccessibilityStates(t *testing.T, want bool) {
 	// AtspiStateType's stable protocol values.
 	const expandable, expanded, selected = 9, 10, 23
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		clear(node)
-		set := states(node)
-		e, x, s := contains(set, expandable) != 0, contains(set, expanded) != 0, contains(set, selected) != 0
+		ffi.AtspiAccessibleClearCache(node)
+		set := ffi.AtspiAccessibleGetStateSet(node)
+		e, x, s := ffi.AtspiStateSetContains(set, expandable) != 0, ffi.AtspiStateSetContains(set, expanded) != 0, ffi.AtspiStateSetContains(set, selected) != 0
 		gObjectUnref(set)
 		// A collapsed view must stay expandable: its expanded state is false, not unset.
 		if e && x == want && s == want {
@@ -204,14 +196,9 @@ func TestMultilinePlaceholderAccessibilityReachesATSPI(t *testing.T) {
 	waitForTitle(t, w, "placeholder-a11y|Write a note|")
 
 	// Verify the visual placeholder GtkLabel stays decorative and non-interactive in GTK.
-	var (
-		getRole      func(uintptr) int32
-		getFocusable func(uintptr) int32
-		getCanTarget func(uintptr) int32
-	)
-	purego.RegisterLibFunc(&getRole, gtkLib, "gtk_accessible_get_accessible_role")
-	purego.RegisterLibFunc(&getFocusable, gtkLib, "gtk_widget_get_focusable")
-	purego.RegisterLibFunc(&getCanTarget, gtkLib, "gtk_widget_get_can_target")
+	bindSym(&ffi.Sym.GtkAccessibleGetAccessibleRole, gtkLib, "gtk_accessible_get_accessible_role")
+	bindSym(&ffi.Sym.GtkWidgetGetFocusable, gtkLib, "gtk_widget_get_focusable")
+	bindSym(&ffi.Sym.GtkWidgetGetCanTarget, gtkLib, "gtk_widget_get_can_target")
 	w.onLoop(t, func() {
 		var note *view
 		for _, v := range w.entries {
@@ -223,13 +210,13 @@ func TestMultilinePlaceholderAccessibilityReachesATSPI(t *testing.T) {
 		if note == nil || note.hint == 0 {
 			t.Fatal("multiline input or its visual placeholder label did not mount")
 		}
-		if got, want := getRole(note.hint), enumValue("role", placeholderLabelRole); got != want {
+		if got, want := ffi.GtkAccessibleGetAccessibleRole(note.hint), enumValue("role", placeholderLabelRole); got != want {
 			t.Errorf("placeholder label accessible role = %d, want presentation (%d)", got, want)
 		}
-		if getFocusable(note.hint) != 0 {
+		if ffi.GtkWidgetGetFocusable(note.hint) != 0 {
 			t.Error("placeholder label is focusable")
 		}
-		if getCanTarget(note.hint) != 0 {
+		if ffi.GtkWidgetGetCanTarget(note.hint) != 0 {
 			t.Error("placeholder label takes pointer targets")
 		}
 	})
@@ -255,33 +242,19 @@ func probeMultilinePlaceholderATSPI(t *testing.T, wantPlaceholder string) {
 	if err != nil {
 		t.Skip("needs libatspi: ", err)
 	}
-	var (
-		init        func() int32
-		desktop     func(int32) uintptr
-		name        func(uintptr, *uintptr) uintptr
-		description func(uintptr, *uintptr) uintptr
-		roleName    func(uintptr, *uintptr) uintptr
-		attributes  func(uintptr, *uintptr) uintptr
-		count       func(uintptr, *uintptr) int32
-		child       func(uintptr, int32, *uintptr) uintptr
-		clear       func(uintptr)
-		retain      func(uintptr) uintptr
-		hashLookup  func(uintptr, *byte) uintptr
-		hashUnref   func(uintptr)
-	)
-	purego.RegisterLibFunc(&init, lib, "atspi_init")
-	purego.RegisterLibFunc(&desktop, lib, "atspi_get_desktop")
-	purego.RegisterLibFunc(&name, lib, "atspi_accessible_get_name")
-	purego.RegisterLibFunc(&description, lib, "atspi_accessible_get_description")
-	purego.RegisterLibFunc(&roleName, lib, "atspi_accessible_get_role_name")
-	purego.RegisterLibFunc(&attributes, lib, "atspi_accessible_get_attributes")
-	purego.RegisterLibFunc(&count, lib, "atspi_accessible_get_child_count")
-	purego.RegisterLibFunc(&child, lib, "atspi_accessible_get_child_at_index")
-	purego.RegisterLibFunc(&clear, lib, "atspi_accessible_clear_cache")
-	purego.RegisterLibFunc(&retain, gobjectLib, "g_object_ref")
-	purego.RegisterLibFunc(&hashLookup, glibLib, "g_hash_table_lookup")
-	purego.RegisterLibFunc(&hashUnref, glibLib, "g_hash_table_unref")
-	if init() != 0 {
+	bindSym(&ffi.Sym.AtspiInit, lib, "atspi_init")
+	bindSym(&ffi.Sym.AtspiGetDesktop, lib, "atspi_get_desktop")
+	bindSym(&ffi.Sym.AtspiAccessibleGetName, lib, "atspi_accessible_get_name")
+	bindSym(&ffi.Sym.AtspiAccessibleGetDescription, lib, "atspi_accessible_get_description")
+	bindSym(&ffi.Sym.AtspiAccessibleGetRoleName, lib, "atspi_accessible_get_role_name")
+	bindSym(&ffi.Sym.AtspiAccessibleGetAttributes, lib, "atspi_accessible_get_attributes")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildCount, lib, "atspi_accessible_get_child_count")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildAtIndex, lib, "atspi_accessible_get_child_at_index")
+	bindSym(&ffi.Sym.AtspiAccessibleClearCache, lib, "atspi_accessible_clear_cache")
+	bindSym(&ffi.Sym.GObjectRef, gobjectLib, "g_object_ref")
+	bindSym(&ffi.Sym.GHashTableLookup, glibLib, "g_hash_table_lookup")
+	bindSym(&ffi.Sym.GHashTableUnref, glibLib, "g_hash_table_unref")
+	if ffi.AtspiInit() != 0 {
 		t.Fatal("AT-SPI could not connect to the private bus")
 	}
 	readStr := func(fn func(uintptr, *uintptr) uintptr, node uintptr) string {
@@ -295,13 +268,13 @@ func probeMultilinePlaceholderATSPI(t *testing.T, wantPlaceholder string) {
 		if node == 0 || depth > 12 {
 			return 0
 		}
-		clear(node)
-		if readStr(name, node) == target {
-			retain(node)
+		ffi.AtspiAccessibleClearCache(node)
+		if readStr(ffi.AtspiAccessibleGetName, node) == target {
+			ffi.GObjectRef(node)
 			return node
 		}
-		for i, n := int32(0), count(node, nil); i < n; i++ {
-			c := child(node, i, nil)
+		for i, n := int32(0), ffi.AtspiAccessibleGetChildCount(node, nil); i < n; i++ {
+			c := ffi.AtspiAccessibleGetChildAtIndex(node, i, nil)
 			found := findByName(c, target, depth+1)
 			if c != 0 {
 				gObjectUnref(c)
@@ -314,7 +287,7 @@ func probeMultilinePlaceholderATSPI(t *testing.T, wantPlaceholder string) {
 	}
 	var inputNode uintptr
 	for deadline := time.Now().Add(10 * time.Second); inputNode == 0; time.Sleep(20 * time.Millisecond) {
-		root := desktop(0)
+		root := ffi.AtspiGetDesktop(0)
 		inputNode = findByName(root, multilinePlaceholderTestLabel, 0)
 		if root != 0 {
 			gObjectUnref(root)
@@ -331,21 +304,21 @@ func probeMultilinePlaceholderATSPI(t *testing.T, wantPlaceholder string) {
 		if node == 0 || depth > 8 {
 			return 0, false
 		}
-		clear(node)
+		ffi.AtspiAccessibleClearCache(node)
 		var ed uintptr
 		var labelFound bool
 		if depth > 0 {
-			r := readStr(roleName, node)
+			r := readStr(ffi.AtspiAccessibleGetRoleName, node)
 			if r == "label" {
 				labelFound = true
 			}
 			if r == "text" {
-				retain(node)
+				ffi.GObjectRef(node)
 				ed = node
 			}
 		}
-		for i, n := int32(0), count(node, nil); i < n; i++ {
-			c := child(node, i, nil)
+		for i, n := int32(0), ffi.AtspiAccessibleGetChildCount(node, nil); i < n; i++ {
+			c := ffi.AtspiAccessibleGetChildAtIndex(node, i, nil)
 			subEd, subLabel := inspect(c, depth+1)
 			if c != 0 {
 				gObjectUnref(c)
@@ -382,15 +355,15 @@ func probeMultilinePlaceholderATSPI(t *testing.T, wantPlaceholder string) {
 			}
 			continue
 		}
-		clear(inputNode)
-		desc := readStr(description, inputNode)
-		clear(editorNode)
+		ffi.AtspiAccessibleClearCache(inputNode)
+		desc := readStr(ffi.AtspiAccessibleGetDescription, inputNode)
+		ffi.AtspiAccessibleClearCache(editorNode)
 		var gotPlaceholder string
-		if attrs := attributes(editorNode, nil); attrs != 0 {
-			if p := hashLookup(attrs, cstr("placeholder-text")); p != 0 {
+		if attrs := ffi.AtspiAccessibleGetAttributes(editorNode, nil); attrs != 0 {
+			if p := ffi.GHashTableLookup(attrs, cstr("placeholder-text")); p != 0 {
 				gotPlaceholder = goString(p)
 			}
-			hashUnref(attrs)
+			ffi.GHashTableUnref(attrs)
 		}
 		if desc == multilinePlaceholderTestDesc && gotPlaceholder == wantPlaceholder {
 			gObjectUnref(editorNode)
@@ -507,27 +480,16 @@ func probeFocusableStopsATSPI(t *testing.T, phase string) {
 	if err != nil {
 		t.Skip("needs libatspi: ", err)
 	}
-	var (
-		init     func() int32
-		desktop  func(int32) uintptr
-		name     func(uintptr, *uintptr) uintptr
-		count    func(uintptr, *uintptr) int32
-		child    func(uintptr, int32, *uintptr) uintptr
-		states   func(uintptr) uintptr
-		contains func(uintptr, int32) int32
-		clear    func(uintptr)
-		retain   func(uintptr) uintptr
-	)
-	purego.RegisterLibFunc(&init, lib, "atspi_init")
-	purego.RegisterLibFunc(&desktop, lib, "atspi_get_desktop")
-	purego.RegisterLibFunc(&name, lib, "atspi_accessible_get_name")
-	purego.RegisterLibFunc(&count, lib, "atspi_accessible_get_child_count")
-	purego.RegisterLibFunc(&child, lib, "atspi_accessible_get_child_at_index")
-	purego.RegisterLibFunc(&states, lib, "atspi_accessible_get_state_set")
-	purego.RegisterLibFunc(&contains, lib, "atspi_state_set_contains")
-	purego.RegisterLibFunc(&clear, lib, "atspi_accessible_clear_cache")
-	purego.RegisterLibFunc(&retain, gobjectLib, "g_object_ref")
-	if init() != 0 {
+	bindSym(&ffi.Sym.AtspiInit, lib, "atspi_init")
+	bindSym(&ffi.Sym.AtspiGetDesktop, lib, "atspi_get_desktop")
+	bindSym(&ffi.Sym.AtspiAccessibleGetName, lib, "atspi_accessible_get_name")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildCount, lib, "atspi_accessible_get_child_count")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildAtIndex, lib, "atspi_accessible_get_child_at_index")
+	bindSym(&ffi.Sym.AtspiAccessibleGetStateSet, lib, "atspi_accessible_get_state_set")
+	bindSym(&ffi.Sym.AtspiStateSetContains, lib, "atspi_state_set_contains")
+	bindSym(&ffi.Sym.AtspiAccessibleClearCache, lib, "atspi_accessible_clear_cache")
+	bindSym(&ffi.Sym.GObjectRef, gobjectLib, "g_object_ref")
+	if ffi.AtspiInit() != 0 {
 		t.Fatal("AT-SPI could not connect to the private bus")
 	}
 
@@ -548,16 +510,16 @@ func probeFocusableStopsATSPI(t *testing.T, phase string) {
 		if node == 0 || depth > 12 {
 			return
 		}
-		clear(node)
-		s := name(node, nil)
+		ffi.AtspiAccessibleClearCache(node)
+		s := ffi.AtspiAccessibleGetName(node, nil)
 		got := goString(s)
 		gFree(s)
 		if _, ok := want[got]; ok && found[got] == 0 {
-			retain(node)
+			ffi.GObjectRef(node)
 			found[got] = node
 		}
-		for i, n := int32(0), count(node, nil); i < n; i++ {
-			c := child(node, i, nil)
+		for i, n := int32(0), ffi.AtspiAccessibleGetChildCount(node, nil); i < n; i++ {
+			c := ffi.AtspiAccessibleGetChildAtIndex(node, i, nil)
 			collect(c, depth+1, found)
 			if c != 0 {
 				gObjectUnref(c)
@@ -567,7 +529,7 @@ func probeFocusableStopsATSPI(t *testing.T, phase string) {
 
 	found := map[string]uintptr{}
 	for deadline := time.Now().Add(10 * time.Second); len(found) < len(want); time.Sleep(20 * time.Millisecond) {
-		root := desktop(0)
+		root := ffi.AtspiGetDesktop(0)
 		collect(root, 0, found)
 		if root != 0 {
 			gObjectUnref(root)
@@ -593,10 +555,10 @@ func probeFocusableStopsATSPI(t *testing.T, phase string) {
 		var lastMismatch string
 		for label, exp := range want {
 			node := found[label]
-			clear(node)
-			set := states(node)
-			gotFocusable := contains(set, focusableState) != 0
-			gotFocused := contains(set, focusedState) != 0
+			ffi.AtspiAccessibleClearCache(node)
+			set := ffi.AtspiAccessibleGetStateSet(node)
+			gotFocusable := ffi.AtspiStateSetContains(set, focusableState) != 0
+			gotFocused := ffi.AtspiStateSetContains(set, focusedState) != 0
 			gObjectUnref(set)
 			if gotFocusable != exp.focusable || gotFocused != exp.focused {
 				allMatch = false

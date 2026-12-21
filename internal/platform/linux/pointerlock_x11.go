@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -19,24 +20,7 @@ const (
 )
 
 var xPointer = struct {
-	root                                             func(display uintptr) uintptr
-	queryExtension                                   func(display uintptr, name *byte, opcode, firstEvent, firstError *int32) int32
-	queryPointer                                     func(display, window uintptr, root, child *uintptr, rootX, rootY, x, y *int32, mask *uint32) int32
-	queryTree                                        func(display, window uintptr, root, parent, children *uintptr, nchildren *uint32) int32
-	translate                                        func(display, from, to uintptr, x, y int32, intoX, intoY *int32, child *uintptr) int32
-	createWindow                                     func(display, parent uintptr, x, y int32, width, height, border uint32, depth int32, class uint32, visual, mask uintptr, attrs *x11WindowAttributes) uintptr
-	mapWindow, destroyWindow, freePixmap, freeCursor func(display, resource uintptr) int32
-	blankPixmap                                      func(display, drawable uintptr, bits *byte, width, height uint32) uintptr
-	newCursor                                        func(display, src, mask uintptr, fg, bg *xPointerColor, x, y uint32) uintptr
-	grab                                             func(display, window uintptr, owner int32, mask uint32, pointerMode, keyboardMode int32, confine, cursor, time uintptr) int32
-	ungrab                                           func(display, time uintptr) int32
-	warp                                             func(display, from, to uintptr, fromX, fromY int32, fromWidth, fromHeight uint32, x, y int32) int32
-	selected                                         func(display, window uintptr, count *int32) uintptr
-	selectEvents                                     func(display, window uintptr, masks *xiEventMask, count int32) int32
-	getEventData                                     func(display uintptr, event *xGenericCookie) int32
-	freeEventData                                    func(display uintptr, event *xGenericCookie)
-	free                                             func(ptr uintptr) int32
-	cb                                               uintptr
+	cb uintptr
 }{}
 
 var (
@@ -56,31 +40,31 @@ func bindXPointer() bool {
 				purego.Dlclose(lib)
 				return false
 			}
-			for name, fn := range map[string]any{
-				"XDefaultRootWindow":    &xPointer.root,
-				"XQueryExtension":       &xPointer.queryExtension,
-				"XQueryPointer":         &xPointer.queryPointer,
-				"XQueryTree":            &xPointer.queryTree,
-				"XTranslateCoordinates": &xPointer.translate,
-				"XCreateWindow":         &xPointer.createWindow,
-				"XMapWindow":            &xPointer.mapWindow,
-				"XDestroyWindow":        &xPointer.destroyWindow,
-				"XCreateBitmapFromData": &xPointer.blankPixmap,
-				"XCreatePixmapCursor":   &xPointer.newCursor,
-				"XFreePixmap":           &xPointer.freePixmap,
-				"XFreeCursor":           &xPointer.freeCursor,
-				"XGrabPointer":          &xPointer.grab,
-				"XUngrabPointer":        &xPointer.ungrab,
-				"XWarpPointer":          &xPointer.warp,
-				"XGetEventData":         &xPointer.getEventData,
-				"XFreeEventData":        &xPointer.freeEventData,
-				"XFree":                 &xPointer.free,
+			for name, fn := range map[string]*uintptr{
+				"XDefaultRootWindow":    &ffi.Sym.XDefaultRootWindow,
+				"XQueryExtension":       &ffi.Sym.XQueryExtension,
+				"XQueryPointer":         &ffi.Sym.XQueryPointer,
+				"XQueryTree":            &ffi.Sym.XQueryTree,
+				"XTranslateCoordinates": &ffi.Sym.XTranslateCoordinates,
+				"XCreateWindow":         &ffi.Sym.XCreateWindow,
+				"XMapWindow":            &ffi.Sym.XMapWindow,
+				"XDestroyWindow":        &ffi.Sym.XDestroyWindow,
+				"XCreateBitmapFromData": &ffi.Sym.XCreateBitmapFromData,
+				"XCreatePixmapCursor":   &ffi.Sym.XCreatePixmapCursor,
+				"XFreePixmap":           &ffi.Sym.XFreePixmap,
+				"XFreeCursor":           &ffi.Sym.XFreeCursor,
+				"XGrabPointer":          &ffi.Sym.XGrabPointer,
+				"XUngrabPointer":        &ffi.Sym.XUngrabPointer,
+				"XWarpPointer":          &ffi.Sym.XWarpPointer,
+				"XGetEventData":         &ffi.Sym.XGetEventData,
+				"XFreeEventData":        &ffi.Sym.XFreeEventData,
+				"XFree":                 &ffi.Sym.XFree,
 			} {
-				purego.RegisterLibFunc(fn, lib, name)
+				bindSym(fn, lib, name)
 			}
-			purego.RegisterLibFunc(&xPointer.selected, xi, "XIGetSelectedEvents")
-			purego.RegisterLibFunc(&xPointer.selectEvents, xi, "XISelectEvents")
-			xPointer.cb = newCallback(xPointerEvent)
+			bindSym(&ffi.Sym.XIGetSelectedEvents, xi, "XIGetSelectedEvents")
+			bindSym(&ffi.Sym.XISelectEvents, xi, "XISelectEvents")
+			xPointer.cb = ffi.XPointerEvent(xPointerEvent)
 			return true
 		}()
 	})
@@ -134,24 +118,24 @@ var xPointerServers = map[uintptr]*xPointerServer{}
 
 func xPointerDisplay() *xPointerServer {
 	bindX11Panels()
-	gdk := gdkDisplayGetDefault()
-	if !x11PanelsReady || gdk == 0 || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 || !bindXPointer() {
+	gdk := ffi.GdkDisplayGetDefault()
+	if !x11PanelsReady || gdk == 0 || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkX11DisplayGetType()) == 0 || !bindXPointer() {
 		return nil
 	}
 	if server, ok := xPointerServers[gdk]; ok {
 		return server
 	}
 	xPointerServers[gdk] = nil
-	display := gdkX11PanelXDisplay(gdk)
+	display := ffi.GdkX11DisplayGetXdisplay(gdk)
 	if display == 0 {
 		return nil
 	}
 	var opcode, firstEvent, firstError int32
 	// GTK has already negotiated XInput2 on its display.
-	if xPointer.queryExtension(display, cstr("XInputExtension"), &opcode, &firstEvent, &firstError) == 0 {
+	if ffi.XQueryExtension(display, cstr("XInputExtension"), &opcode, &firstEvent, &firstError) == 0 {
 		return nil
 	}
-	server := &xPointerServer{gdk: gdk, display: display, root: xPointer.root(display), opcode: opcode}
+	server := &xPointerServer{gdk: gdk, display: display, root: ffi.XDefaultRootWindow(display), opcode: opcode}
 	xPointerServers[gdk] = server
 	return server
 }
@@ -170,7 +154,7 @@ func (w *window) lockXPointer() pointerCapture {
 	if s == nil || top == 0 {
 		return nil
 	}
-	xid := gdkX11SurfaceGetXID(top)
+	xid := ffi.GdkX11SurfaceGetXid(top)
 	if xid == 0 {
 		return nil
 	}
@@ -178,23 +162,23 @@ func (w *window) lockXPointer() pointerCapture {
 	var root, child uintptr
 	var x, y int32
 	var mask uint32
-	if xPointer.queryPointer(s.display, s.root, &root, &child, &p.x, &p.y, &x, &y, &mask) == 0 ||
-		xPointer.translate(s.display, s.root, xid, p.x, p.y, &x, &y, &child) == 0 {
+	if ffi.XQueryPointer(s.display, s.root, &root, &child, &p.x, &p.y, &x, &y, &mask) == 0 ||
+		ffi.XTranslateCoordinates(s.display, s.root, xid, p.x, p.y, &x, &y, &child) == 0 {
 		return nil
 	}
 	// An invisible child gives XGrabPointer a one-pixel confine window.
 	const inputOnly = 2
-	p.box = xPointer.createWindow(s.display, xid, x, y, 1, 1, 0, 0, inputOnly, 0, 0, nil)
+	p.box = xCreateWindow(s.display, xid, x, y, 1, 1, 0, 0, inputOnly, 0, 0, nil)
 	if p.box == 0 {
 		return nil
 	}
-	xPointer.mapWindow(s.display, p.box)
+	ffi.XMapWindow(s.display, p.box)
 	var blank byte
-	pixmap := xPointer.blankPixmap(s.display, xid, &blank, 1, 1)
+	pixmap := ffi.XCreateBitmapFromData(s.display, xid, &blank, 1, 1)
 	var color xPointerColor
 	if pixmap != 0 {
-		p.cursor = xPointer.newCursor(s.display, pixmap, pixmap, &color, &color, 0, 0)
-		xPointer.freePixmap(s.display, pixmap)
+		p.cursor = xCreatePixmapCursor(s.display, pixmap, pixmap, &color, &color, 0, 0)
+		ffi.XFreePixmap(s.display, pixmap)
 	}
 	if p.cursor == 0 {
 		p.close()
@@ -202,7 +186,7 @@ func (w *window) lockXPointer() pointerCapture {
 	}
 	const buttonEvents = 1<<2 | 1<<3
 	const async = 1
-	if xPointer.grab(s.display, xid, 0, buttonEvents, async, async, p.box, p.cursor, 0) != 0 {
+	if ffi.XGrabPointer(s.display, xid, 0, buttonEvents, async, async, p.box, p.cursor, 0) != 0 {
 		p.close()
 		return nil
 	}
@@ -220,15 +204,15 @@ func (w *window) lockXPointer() pointerCapture {
 		p.close()
 		return nil
 	}
-	x11Flush(s.display)
+	ffi.XFlush(s.display)
 	return p
 }
 
 func (s *xPointerServer) syncRawMask() bool {
 	bindX11HotKeys()
-	if gdkX11DisplayErrorTrapPush != nil {
-		gdkX11DisplayErrorTrapPush(s.gdk)
-		defer gdkX11DisplayErrorTrapPop(s.gdk)
+	if ffi.Sym.GdkX11DisplayErrorTrapPush != 0 {
+		ffi.GdkX11DisplayErrorTrapPush(s.gdk)
+		defer ffi.GdkX11DisplayErrorTrapPop(s.gdk)
 	}
 	if !s.lockRaw && !s.watchRaw {
 		if !s.hasBaseMask {
@@ -257,11 +241,11 @@ func (s *xPointerServer) syncRawMask() bool {
 
 func (s *xPointerServer) rawMask() []byte {
 	var count int32
-	masks := xPointer.selected(s.display, s.root, &count)
+	masks := ffi.XIGetSelectedEvents(s.display, s.root, &count)
 	if masks == 0 {
 		return nil
 	}
-	defer xPointer.free(masks)
+	defer ffi.XFree(masks)
 	for _, m := range unsafe.Slice((*xiEventMask)(cPointer(masks)), count) {
 		if m.device == xiAllMasterDevices {
 			return slices.Clone(unsafe.Slice(m.mask, m.len))
@@ -272,7 +256,7 @@ func (s *xPointerServer) rawMask() []byte {
 
 func (s *xPointerServer) setRawMask(mask []byte) bool {
 	m := xiEventMask{device: xiAllMasterDevices, len: int32(len(mask)), mask: unsafe.SliceData(mask)}
-	return xPointer.selectEvents(s.display, s.root, &m, 1) == 0
+	return xISelectEvents(s.display, s.root, &m, 1) == 0
 }
 
 func (p *xLockedPointer) close() {
@@ -283,14 +267,14 @@ func (p *xLockedPointer) close() {
 		s.syncRawMask()
 	}
 	if p.grabbed {
-		xPointer.ungrab(s.display, 0)
-		xPointer.warp(s.display, 0, s.root, 0, 0, 0, 0, p.x, p.y)
+		ffi.XUngrabPointer(s.display, 0)
+		ffi.XWarpPointer(s.display, 0, s.root, 0, 0, 0, 0, p.x, p.y)
 	}
 	if p.cursor != 0 {
-		xPointer.freeCursor(s.display, p.cursor)
+		ffi.XFreeCursor(s.display, p.cursor)
 	}
-	xPointer.destroyWindow(s.display, p.box)
-	x11Flush(s.display)
+	ffi.XDestroyWindow(s.display, p.box)
+	ffi.XFlush(s.display)
 }
 
 func xPointerEvent(_ uintptr, event, data uintptr) int32 {
@@ -304,10 +288,10 @@ func xPointerEvent(_ uintptr, event, data uintptr) int32 {
 		return 0
 	}
 	if cookie.data == 0 {
-		if xPointer.getEventData(p.server.display, cookie) == 0 {
+		if xGetEventData(p.server.display, cookie) == 0 {
 			return 0
 		}
-		defer xPointer.freeEventData(p.server.display, cookie)
+		defer xFreeEventData(p.server.display, cookie)
 	}
 	raw := (*xiRawEvent)(cPointer(cookie.data))
 	if raw.maskLen > 0 && raw.mask != nil && raw.rawValues != nil {
@@ -324,4 +308,24 @@ func xPointerEvent(_ uintptr, event, data uintptr) int32 {
 		w.pointerMotion(dx, dy)
 	}
 	return 1
+}
+
+func xCreatePixmapCursor(display uintptr, src uintptr, mask uintptr, fg *xPointerColor, bg *xPointerColor, x uint32, y uint32) uintptr {
+	return ffi.XCreatePixmapCursor(display, src, mask, unsafe.Pointer(fg), unsafe.Pointer(bg), x, y)
+}
+
+func xISelectEvents(display uintptr, window uintptr, masks *xiEventMask, count int32) int32 {
+	return ffi.XISelectEvents(display, window, unsafe.Pointer(masks), count)
+}
+
+func xGetEventData(display uintptr, event *xGenericCookie) int32 {
+	return ffi.XGetEventData(display, unsafe.Pointer(event))
+}
+
+func xFreeEventData(display uintptr, event *xGenericCookie) {
+	ffi.XFreeEventData(display, unsafe.Pointer(event))
+}
+
+func xCreateWindow(display uintptr, parent uintptr, x int32, y int32, width uint32, height uint32, border uint32, depth int32, class uint32, visual uintptr, mask uintptr, attrs *x11WindowAttributes) uintptr {
+	return ffi.XCreateWindow(display, parent, x, y, width, height, border, depth, class, visual, mask, unsafe.Pointer(attrs))
 }

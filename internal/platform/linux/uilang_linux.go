@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // lcMessages is Linux's LC_MESSAGES category constant in <locale.h>.
@@ -14,11 +15,6 @@ const lcMessages = 5
 
 var (
 	uiLangOnce   sync.Once
-	gGetenv      func(*byte) uintptr
-	gSetenv      func(*byte, *byte, int32) int32
-	gUnsetenv    func(*byte)
-	cSetlocale   func(int32, *byte) uintptr
-	nlLanginfo   func(int32) uintptr
 	nlMsgCatCntr uintptr
 
 	// Saved process state before the first forced language is applied.
@@ -44,13 +40,13 @@ func initUILang() {
 		}
 		if lib != 0 {
 			if sym, err := purego.Dlsym(lib, "g_getenv"); err == nil {
-				purego.RegisterFunc(&gGetenv, sym)
+				ffi.Sym.GGetenv = sym
 			}
 			if sym, err := purego.Dlsym(lib, "g_setenv"); err == nil {
-				purego.RegisterFunc(&gSetenv, sym)
+				ffi.Sym.GSetenv = sym
 			}
 			if sym, err := purego.Dlsym(lib, "g_unsetenv"); err == nil {
-				purego.RegisterFunc(&gUnsetenv, sym)
+				ffi.Sym.GUnsetenv = sym
 			}
 		}
 		lookupLibc := func(name string) uintptr {
@@ -65,11 +61,11 @@ func initUILang() {
 			return 0
 		}
 		if sym := lookupLibc("setlocale"); sym != 0 {
-			purego.RegisterFunc(&cSetlocale, sym)
+			ffi.Sym.Setlocale = sym
 		}
 		nlMsgCatCntr = lookupLibc("_nl_msg_cat_cntr")
 		if sym := lookupLibc("nl_langinfo"); sym != 0 {
-			purego.RegisterFunc(&nlLanginfo, sym)
+			ffi.Sym.NlLanginfo = sym
 		}
 	})
 }
@@ -95,29 +91,29 @@ func setForcedLanguage(lang string) {
 		return
 	}
 	initUILang()
-	if gSetenv == nil {
+	if ffi.Sym.GSetenv == 0 {
 		return
 	}
 	if !forcedLangSaved {
-		if gGetenv != nil {
-			if p := gGetenv(cstr("LANGUAGE")); p != 0 {
+		if ffi.Sym.GGetenv != 0 {
+			if p := ffi.GGetenv(cstr("LANGUAGE")); p != 0 {
 				hadOrigLanguage = true
 				origLanguage = goString(p)
 			}
 		}
-		if cSetlocale != nil {
-			if p := cSetlocale(lcMessages, nil); p != 0 {
+		if ffi.Sym.Setlocale != 0 {
+			if p := ffi.Setlocale(lcMessages, nil); p != 0 {
 				origLCMessages = goString(p)
 			}
 		}
 		forcedLangSaved = true
 	}
-	gSetenv(cstr("LANGUAGE"), cstr(gnu), 1)
-	if cSetlocale != nil {
-		cur := goString(cSetlocale(lcMessages, nil))
+	ffi.GSetenv(cstr("LANGUAGE"), cstr(gnu), 1)
+	if ffi.Sym.Setlocale != 0 {
+		cur := goString(ffi.Setlocale(lcMessages, nil))
 		if isPOSIXLocale(cur) {
 			for _, cand := range lcMessagesCandidates(lang) {
-				if cSetlocale(lcMessages, cstr(cand)) != 0 {
+				if ffi.Setlocale(lcMessages, cstr(cand)) != 0 {
 					changedLCMessages = true
 					break
 				}
@@ -134,14 +130,14 @@ func clearForcedLanguage() {
 	}
 	initUILang()
 	if hadOrigLanguage {
-		if gSetenv != nil {
-			gSetenv(cstr("LANGUAGE"), cstr(origLanguage), 1)
+		if ffi.Sym.GSetenv != 0 {
+			ffi.GSetenv(cstr("LANGUAGE"), cstr(origLanguage), 1)
 		}
-	} else if gUnsetenv != nil {
-		gUnsetenv(cstr("LANGUAGE"))
+	} else if ffi.Sym.GUnsetenv != 0 {
+		ffi.GUnsetenv(cstr("LANGUAGE"))
 	}
-	if changedLCMessages && origLCMessages != "" && cSetlocale != nil {
-		cSetlocale(lcMessages, cstr(origLCMessages))
+	if changedLCMessages && origLCMessages != "" && ffi.Sym.Setlocale != 0 {
+		ffi.Setlocale(lcMessages, cstr(origLCMessages))
 		changedLCMessages = false
 	}
 	bumpGettextCache()

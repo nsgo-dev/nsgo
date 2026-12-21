@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func readProcRssAnonKB(t *testing.T) int64 {
@@ -75,7 +76,7 @@ func TestMallocTrimSafeCallAndSymbolLookup(t *testing.T) {
 	)
 	ptrs := make([]uintptr, 0, blocks)
 	for range blocks {
-		p, _, _ := purego.SyscallN(mallocSym, blockSize)
+		p := ffi.CallLeaf(mallocSym, blockSize)
 		if p == 0 {
 			continue
 		}
@@ -90,13 +91,13 @@ func TestMallocTrimSafeCallAndSymbolLookup(t *testing.T) {
 	}
 	pin := ptrs[len(ptrs)-1]
 	defer func() {
-		purego.SyscallN(freeSym, pin)
+		ffi.CallLeaf(freeSym, pin)
 		trimCHeap()
 	}()
 
 	rssPeak := readProcRssAnonKB(t)
 	for _, p := range ptrs[:len(ptrs)-1] {
-		purego.SyscallN(freeSym, p)
+		ffi.CallLeaf(freeSym, p)
 	}
 	rssAfterFree := readProcRssAnonKB(t)
 	trimmed := trimCHeap()

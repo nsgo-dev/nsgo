@@ -7,11 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestWindowConstraintsHiddenTitleBarButtons opens a window with its title bar hidden: it keeps GTK's client-side frame with a titlebar that never shows, reports the bar and NSGo's caption buttons, lights the button under the pointer, leaves a button its constraints disable alone, maximizes and restores from the maximize button where a window manager runs, takes the buttons away when the app hides them, and closes from the close button.
@@ -22,16 +21,10 @@ func TestWindowConstraintsHiddenTitleBarButtons(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var (
-		getDecorated func(uintptr) int32
-		getTitlebar  func(uintptr) uintptr
-		hasCSSClass  func(uintptr, *byte) int32
-		setString    func(uintptr, *byte, *byte, uintptr)
-	)
-	purego.RegisterLibFunc(&getDecorated, gtkLib, "gtk_window_get_decorated")
-	purego.RegisterLibFunc(&getTitlebar, gtkLib, "gtk_window_get_titlebar")
-	purego.RegisterLibFunc(&hasCSSClass, gtkLib, "gtk_widget_has_css_class")
-	purego.RegisterLibFunc(&setString, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GtkWindowGetDecorated, gtkLib, "gtk_window_get_decorated")
+	bindSym(&ffi.Sym.GtkWindowGetTitlebar, gtkLib, "gtk_window_get_titlebar")
+	bindSym(&ffi.Sym.GtkWidgetHasCssClass, gtkLib, "gtk_widget_has_css_class")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
 	app := func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(360), Height: core.Pt(240), Background: driver.RGB(0xffffff)}}
 	}
@@ -49,7 +42,7 @@ func TestWindowConstraintsHiddenTitleBarButtons(t *testing.T) {
 		restore := func() {
 			defer close(restored)
 			if settings := gtkSettingsGetDefault(); settings != 0 {
-				setString(settings, cstr("gtk-decoration-layout"), cstr(prevLayout), 0)
+				ffi.GObjectSetString(settings, cstr("gtk-decoration-layout"), cstr(prevLayout), 0)
 			}
 		}
 		select {
@@ -67,7 +60,7 @@ func TestWindowConstraintsHiddenTitleBarButtons(t *testing.T) {
 	w := startTestWindow(t, app, Options{Title: "nsgo-caption-buttons", Width: 360, Height: 240, TitleBar: driver.TitleBarHidden})
 	w.onLoop(t, func() {
 		prevLayout = settingString(gtkSettingsGetDefault(), "gtk-decoration-layout")
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
+		ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
 		layoutChanged = true
 	})
 
@@ -89,13 +82,13 @@ func TestWindowConstraintsHiddenTitleBarButtons(t *testing.T) {
 		return driver.Point{}
 	}
 	w.onLoop(t, func() {
-		if getDecorated(w.win) == 0 {
+		if ffi.GtkWindowGetDecorated(w.win) == 0 {
 			t.Error("a hidden title bar undecorates the window")
 		}
-		if bar := getTitlebar(w.win); bar == 0 || gtkWidgetGetVisible(bar) != 0 {
+		if bar := ffi.GtkWindowGetTitlebar(w.win); bar == 0 || ffi.GtkWidgetGetVisible(bar) != 0 {
 			t.Error("a hidden title bar has no titlebar of its own, or shows it")
 		}
-		if hasCSSClass(w.win, cstr("csd")) == 0 && hasCSSClass(w.win, cstr("solid-csd")) == 0 {
+		if ffi.GtkWidgetHasCssClass(w.win, cstr("csd")) == 0 && ffi.GtkWidgetHasCssClass(w.win, cstr("solid-csd")) == 0 {
 			t.Error("a hidden title bar's window has no client-side frame")
 		}
 		want := driver.Edges{Top: caption.DefaultHeight, Right: caption.Right(driver.WindowControlsDefault)}
@@ -195,8 +188,7 @@ func TestHiddenTitleBarDecorationLayout(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var setString func(uintptr, *byte, *byte, uintptr)
-	purego.RegisterLibFunc(&setString, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
 
 	w := startTestWindow(t, func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(360), Height: core.Pt(240)}}
@@ -217,14 +209,14 @@ func TestHiddenTitleBarDecorationLayout(t *testing.T) {
 	t.Cleanup(func() {
 		w.onLoop(t, func() {
 			if settings := gtkSettingsGetDefault(); settings != 0 {
-				setString(settings, cstr("gtk-decoration-layout"), cstr(prevLayout), 0)
+				ffi.GObjectSetString(settings, cstr("gtk-decoration-layout"), cstr(prevLayout), 0)
 			}
 		})
 	})
 
 	// Close alone on the left ("close:").
 	w.onLoop(t, func() {
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("close:"), 0)
+		ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("close:"), 0)
 		want := driver.Edges{Top: caption.DefaultHeight, Left: caption.Span(driver.WindowControlsDefault, 1), Right: 0}
 		if got := w.environment().TitleBar; got != want {
 			t.Errorf("close: TitleBar = %+v, want %+v", got, want)
@@ -239,7 +231,7 @@ func TestHiddenTitleBarDecorationLayout(t *testing.T) {
 
 	// Unknown token + Close alone on the right ("appmenu:close").
 	w.onLoop(t, func() {
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("appmenu:close"), 0)
+		ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("appmenu:close"), 0)
 		want := driver.Edges{Top: caption.DefaultHeight, Left: 0, Right: caption.Span(driver.WindowControlsDefault, 1)}
 		if got := w.environment().TitleBar; got != want {
 			t.Errorf("appmenu:close TitleBar = %+v, want %+v", got, want)
@@ -254,7 +246,7 @@ func TestHiddenTitleBarDecorationLayout(t *testing.T) {
 
 	// Both sides populated ("close:minimize,maximize").
 	w.onLoop(t, func() {
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("close:minimize,maximize"), 0)
+		ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("close:minimize,maximize"), 0)
 		want := driver.Edges{
 			Top:   caption.DefaultHeight,
 			Left:  caption.Span(driver.WindowControlsDefault, 1),
@@ -318,8 +310,7 @@ func TestWindowConstraintsCaptionFade(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var setString func(uintptr, *byte, *byte, uintptr)
-	purego.RegisterLibFunc(&setString, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
 	var prevLayout string
 	var layoutChanged bool
 	// Registered before startTestWindow, as in
@@ -333,7 +324,7 @@ func TestWindowConstraintsCaptionFade(t *testing.T) {
 		restore := func() {
 			defer close(restored)
 			if settings := gtkSettingsGetDefault(); settings != 0 {
-				setString(settings, cstr("gtk-decoration-layout"), cstr(prevLayout), 0)
+				ffi.GObjectSetString(settings, cstr("gtk-decoration-layout"), cstr(prevLayout), 0)
 			}
 		}
 		select {
@@ -357,7 +348,7 @@ func TestWindowConstraintsCaptionFade(t *testing.T) {
 			return env
 		}
 		prevLayout = settingString(gtkSettingsGetDefault(), "gtk-decoration-layout")
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
+		ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
 		layoutChanged = true
 	})
 
@@ -371,12 +362,12 @@ func TestWindowConstraintsCaptionFade(t *testing.T) {
 		w.onLoop(t, func() {
 			c := center()
 			x, y := float32(c.X), float32(c.Y+9)
-			paintable := gtkWidgetPaintableNew(w.surface)
+			paintable := ffi.GtkWidgetPaintableNew(w.surface)
 			defer gObjectUnref(paintable)
-			snap := gtkSnapshotNew()
+			snap := ffi.GtkSnapshotNew()
 			gtkSnapshotTranslate(snap, &graphenePoint{-x, -y})
-			gdkPaintableSnapshot(paintable, snap, float64(gtkWidgetGetWidth(w.surface)), float64(gtkWidgetGetHeight(w.surface)))
-			node := gtkSnapshotFreeToNode(snap)
+			ffi.GdkPaintableSnapshot(paintable, snap, float64(gtkWidgetGetWidth(w.surface)), float64(gtkWidgetGetHeight(w.surface)))
+			node := ffi.GtkSnapshotFreeToNode(snap)
 			if node == 0 {
 				return
 			}

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"golang.org/x/image/font/gofont/gobold"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -189,15 +190,15 @@ func TestWindowedPangoStressChatSwitchInputsAndResize(t *testing.T) {
 		w.onLoop(t, func() {
 			wPx := int32(360 + (round%5)*30)
 			hPx := int32(520 + (round%4)*40)
-			gtkWidgetAllocate(w.surface, wPx, hPx, -1, 0)
-			snap := gtkSnapshotNew()
+			ffi.GtkWidgetAllocate(w.surface, wPx, hPx, -1, 0)
+			snap := ffi.GtkSnapshotNew()
 			viewSnapshotCallback(w.surface, snap)
-			if node := gtkSnapshotFreeToNode(snap); node != 0 {
-				surface := cairoImageSurfaceCreate(0, 64, 64)
-				cr := cairoCreate(surface)
-				gskRenderNodeDraw(node, cr)
-				cairoDestroy(cr)
-				cairoSurfaceDestroy(surface)
+			if node := ffi.GtkSnapshotFreeToNode(snap); node != 0 {
+				surface := ffi.CairoImageSurfaceCreate(0, 64, 64)
+				cr := ffi.CairoCreate(surface)
+				ffi.GskRenderNodeDraw(node, cr)
+				ffi.CairoDestroy(cr)
+				ffi.CairoSurfaceDestroy(surface)
 				gskRenderNodeUnref(node)
 			}
 		})
@@ -244,8 +245,8 @@ func TestEmbeddedNewViewPangoDispatchAndResize(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		gtkWidgetSetSizeRequest(embedded.Handle(), 260, 220)
-		gtkBoxAppend(host.box, embedded.Handle())
+		ffi.GtkWidgetSetSizeRequest(embedded.Handle(), 260, 220)
+		ffi.GtkBoxAppend(host.box, embedded.Handle())
 	})
 	if embedded == nil {
 		t.Fatal("embedded view did not open")
@@ -255,7 +256,7 @@ func TestEmbeddedNewViewPangoDispatchAndResize(t *testing.T) {
 		host.onLoop(t, func() {
 			embedded.Close()
 			if surface != 0 {
-				gtkWidgetUnparent(surface)
+				ffi.GtkWidgetUnparent(surface)
 			}
 		})
 	})
@@ -277,7 +278,7 @@ func TestEmbeddedNewViewPangoDispatchAndResize(t *testing.T) {
 		ctrl.cx.Post(func() { ctrl.tick.Set(round) })
 		eng.Sync()
 		host.onLoop(t, func() {
-			gtkWidgetAllocate(embedded.w.surface, int32(200+round*10), int32(180+round*5), -1, 0)
+			ffi.GtkWidgetAllocate(embedded.w.surface, int32(200+round*10), int32(180+round*5), -1, 0)
 		})
 		eng.Sync()
 	}
@@ -1036,7 +1037,7 @@ func BenchmarkWindowedChatSwitch100Messages(b *testing.B) {
 				defer func() {
 					w.stop()
 					gtkWindowDestroy(w.win)
-					for gMainContextIteration(0, 0) != 0 {
+					for ffi.GMainContextIteration(0, 0) != 0 {
 					}
 				}()
 				w.run()

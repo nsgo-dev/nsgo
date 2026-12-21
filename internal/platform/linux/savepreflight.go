@@ -5,32 +5,23 @@ package linux
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
-	gDgettext                      func(domain, message *byte) *byte
-	gtkFileChooserDialogNew        func(title *byte, parent uintptr, action int32, firstButton *byte) uintptr
-	gtkFileChooserSetCurrentFolder func(chooser, folder, err uintptr) int32
-	gtkFileChooserSetCurrentName   func(chooser uintptr, name *byte)
-	gtkFileChooserGetFile          func(chooser uintptr) uintptr
-	gtkDialogAddButton             func(dialog uintptr, label *byte, response int32) uintptr
-	gtkDialogGetContentArea        func(dialog uintptr) uintptr
-	gtkWindowSetModal              func(window uintptr, modal int32)
-	cbSaveDialogResponse           uintptr
+	cbSaveDialogResponse uintptr
 
 	bindSavePreflight = sync.OnceFunc(func() {
-		purego.RegisterLibFunc(&gDgettext, glibLib, "g_dgettext")
-		purego.RegisterLibFunc(&gtkFileChooserDialogNew, gtkLib, "gtk_file_chooser_dialog_new")
-		purego.RegisterLibFunc(&gtkFileChooserSetCurrentFolder, gtkLib, "gtk_file_chooser_set_current_folder")
-		purego.RegisterLibFunc(&gtkFileChooserSetCurrentName, gtkLib, "gtk_file_chooser_set_current_name")
-		purego.RegisterLibFunc(&gtkFileChooserGetFile, gtkLib, "gtk_file_chooser_get_file")
-		purego.RegisterLibFunc(&gtkDialogAddButton, gtkLib, "gtk_dialog_add_button")
-		purego.RegisterLibFunc(&gtkDialogGetContentArea, gtkLib, "gtk_dialog_get_content_area")
-		purego.RegisterLibFunc(&gtkWindowSetModal, gtkLib, "gtk_window_set_modal")
-		cbSaveDialogResponse = newCallback(saveDialogResponse)
+		bindSym(&ffi.Sym.GDgettext, glibLib, "g_dgettext")
+		bindSym(&ffi.Sym.GtkFileChooserDialogNew, gtkLib, "gtk_file_chooser_dialog_new")
+		bindSym(&ffi.Sym.GtkFileChooserSetCurrentFolder, gtkLib, "gtk_file_chooser_set_current_folder")
+		bindSym(&ffi.Sym.GtkFileChooserSetCurrentName, gtkLib, "gtk_file_chooser_set_current_name")
+		bindSym(&ffi.Sym.GtkFileChooserGetFile, gtkLib, "gtk_file_chooser_get_file")
+		bindSym(&ffi.Sym.GtkDialogAddButton, gtkLib, "gtk_dialog_add_button")
+		bindSym(&ffi.Sym.GtkDialogGetContentArea, gtkLib, "gtk_dialog_get_content_area")
+		bindSym(&ffi.Sym.GtkWindowSetModal, gtkLib, "gtk_window_set_modal")
+		cbSaveDialogResponse = ffi.SaveDialogResponse(saveDialogResponse)
 	})
 )
 
@@ -80,26 +71,26 @@ func (w *window) showValidatingSaveFile(r driver.SaveRequest, id uint32) {
 		return
 	}
 	domain := cstr("gtk40")
-	dialog := gtkFileChooserDialogNew(gDgettext(domain, cstr("Save")), w.toplevel(), fileChooserSave, nil)
-	gtkWindowSetModal(dialog, 1)
-	gtkDialogAddButton(dialog, gDgettext(domain, cstr("_Cancel")), dialogCancel)
-	gtkDialogAddButton(dialog, gDgettext(domain, cstr("_Save")), dialogAccept)
+	dialog := ffi.GtkFileChooserDialogNew(ffi.GDgettext(domain, cstr("Save")), w.toplevel(), fileChooserSave, nil)
+	ffi.GtkWindowSetModal(dialog, 1)
+	ffi.GtkDialogAddButton(dialog, ffi.GDgettext(domain, cstr("_Cancel")), dialogCancel)
+	ffi.GtkDialogAddButton(dialog, ffi.GDgettext(domain, cstr("_Save")), dialogAccept)
 	if folder := dialogStartFolder(r.Start); folder != 0 {
-		gtkFileChooserSetCurrentFolder(dialog, folder, 0)
+		ffi.GtkFileChooserSetCurrentFolder(dialog, folder, 0)
 		gObjectUnref(folder)
 	}
-	gtkFileChooserSetCurrentName(dialog, cstr(r.Name))
-	warning := gtkLabelNew(nil)
-	gtkLabelSetXalign(warning, 0)
-	gtkLabelSetWrap(warning, 1)
-	gtkWidgetSetVisible(warning, 0)
-	gtkBoxAppend(gtkDialogGetContentArea(dialog), warning)
+	ffi.GtkFileChooserSetCurrentName(dialog, cstr(r.Name))
+	warning := ffi.GtkLabelNew(nil)
+	ffi.GtkLabelSetXalign(warning, 0)
+	ffi.GtkLabelSetWrap(warning, 1)
+	ffi.GtkWidgetSetVisible(warning, 0)
+	ffi.GtkBoxAppend(ffi.GtkDialogGetContentArea(dialog), warning)
 	if w.saveDialogs == nil {
 		w.saveDialogs = make(map[uintptr]*saveDialogPreflight)
 	}
 	w.saveDialogs[dialog] = &saveDialogPreflight{r: r, id: id, warning: warning}
 	gSignalConnect(dialog, "response", cbSaveDialogResponse, w.handle)
-	gtkWindowPresent(dialog)
+	ffi.GtkWindowPresent(dialog)
 }
 
 func saveDialogResponse(dialog uintptr, response int32, handle uintptr) {
@@ -127,7 +118,7 @@ func saveDialogResponse(dialog uintptr, response int32, handle uintptr) {
 	p.pending = true
 	p.attempt++
 	attempt := p.attempt
-	gtkWidgetSetVisible(p.warning, 0)
+	ffi.GtkWidgetSetVisible(p.warning, 0)
 	go func() {
 		approved, reason := w.saves.Check(p.id, attempt, path, w.engine.Dispatch)
 		w.post(func() {
@@ -137,8 +128,8 @@ func saveDialogResponse(dialog uintptr, response int32, handle uintptr) {
 			p.pending = false
 			if !approved {
 				p.refusal = driver.Event{Kind: driver.EventFiles, Count: p.id, Data: path, Text: reason}
-				gtkLabelSetText(p.warning, cstr(reason))
-				gtkWidgetSetVisible(p.warning, 1)
+				ffi.GtkLabelSetText(p.warning, cstr(reason))
+				ffi.GtkWidgetSetVisible(p.warning, 1)
 				return
 			}
 			if saveDialogDestination(dialog) == path {
@@ -150,7 +141,7 @@ func saveDialogResponse(dialog uintptr, response int32, handle uintptr) {
 }
 
 func saveDialogDestination(dialog uintptr) string {
-	file := gtkFileChooserGetFile(dialog)
+	file := ffi.GtkFileChooserGetFile(dialog)
 	if file == 0 {
 		return ""
 	}

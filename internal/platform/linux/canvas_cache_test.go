@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload/imageloadtest"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestCanvasImageCacheBoundAndReload(t *testing.T) {
@@ -57,13 +58,13 @@ func TestCanvasImageCacheBoundAndReload(t *testing.T) {
 		t.Fatal("evicted image slot reused")
 	}
 	d := (&driver.Drawing{}).DrawImageIn(sources[1], 0, 0, 2, 2)
-	surface := cairoImageSurfaceCreate(0, 2, 2)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
+	surface := ffi.CairoImageSurfaceCreate(0, 2, 2)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
 	w.playCanvas(&view{drawing: d}, cr, rect{w: 2, h: 2})
-	cairoDestroy(cr)
-	cairoSurfaceFlush(surface)
-	pix := unsafe.Slice((*byte)(cPointer(cairoImageSurfaceGetData(surface))), 4)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceFlush(surface)
+	pix := unsafe.Slice((*byte)(cPointer(ffi.CairoImageSurfaceGetData(surface))), 4)
 	if pix[0] != 0 || pix[1] != 0 || pix[2] != 255 || pix[3] != 255 {
 		t.Fatalf("reloaded pixel BGRA %v", pix)
 	}

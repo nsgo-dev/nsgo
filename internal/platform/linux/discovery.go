@@ -8,9 +8,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -61,12 +60,6 @@ type avahiEndpoint struct {
 type avahiReply func(bus, reply uintptr, message string)
 
 var (
-	gBusWatchName             func(busType int32, name *byte, flags uint32, appeared, vanished, data, destroy uintptr) uint32
-	gBusUnwatchName           func(watcher uint32)
-	gDBusConnectionCallFinish func(bus, result uintptr, err *uintptr) uintptr
-	gVariantNewUint16         func(uint16) uintptr
-	gVariantGetUint16         func(uintptr) uint16
-
 	avahiToken      uintptr
 	avahiOperations = map[uintptr]*avahiOperation{}
 	avahiReplies    = map[uintptr]avahiReply{}
@@ -82,15 +75,15 @@ func bindAvahi() {
 	bindAvahiOnce.Do(func() {
 		bindSession()
 		bindSecrets()
-		purego.RegisterLibFunc(&gBusWatchName, gioLib, "g_bus_watch_name")
-		purego.RegisterLibFunc(&gBusUnwatchName, gioLib, "g_bus_unwatch_name")
-		purego.RegisterLibFunc(&gDBusConnectionCallFinish, gioLib, "g_dbus_connection_call_finish")
-		purego.RegisterLibFunc(&gVariantNewUint16, glibLib, "g_variant_new_uint16")
-		purego.RegisterLibFunc(&gVariantGetUint16, glibLib, "g_variant_get_uint16")
-		avahiAppeared = newCallback(avahiNameAppeared)
-		avahiVanished = newCallback(avahiNameVanished)
-		avahiSignal = newCallback(avahiObjectSignal)
-		avahiCallReady = newCallback(avahiCallFinished)
+		bindSym(&ffi.Sym.GBusWatchName, gioLib, "g_bus_watch_name")
+		bindSym(&ffi.Sym.GBusUnwatchName, gioLib, "g_bus_unwatch_name")
+		bindSym(&ffi.Sym.GDbusConnectionCallFinish, gioLib, "g_dbus_connection_call_finish")
+		bindSym(&ffi.Sym.GVariantNewUint16, glibLib, "g_variant_new_uint16")
+		bindSym(&ffi.Sym.GVariantGetUint16, glibLib, "g_variant_get_uint16")
+		avahiAppeared = ffi.AvahiNameAppeared(avahiNameAppeared)
+		avahiVanished = ffi.AvahiNameVanished(avahiNameVanished)
+		avahiSignal = ffi.AvahiObjectSignal(avahiObjectSignal)
+		avahiCallReady = ffi.AvahiCallFinished(avahiCallFinished)
 	})
 }
 
@@ -111,7 +104,7 @@ func (d *avahiDiscovery) handle(item *driver.MountItem, dispatch func(driver.Eve
 	}
 	d.live[id], avahiOperations[op.token] = op, op
 	const systemBus = 1
-	op.watch = gBusWatchName(systemBus, cstr(avahiName), 0, avahiAppeared, avahiVanished, op.token, 0)
+	op.watch = ffi.GBusWatchName(systemBus, cstr(avahiName), 0, avahiAppeared, avahiVanished, op.token, 0)
 }
 
 func (d *avahiDiscovery) stop(id uint32) {
@@ -122,10 +115,10 @@ func (d *avahiDiscovery) stop(id uint32) {
 	delete(d.live, id)
 	delete(avahiOperations, op.token)
 	if op.subscription != 0 {
-		gDBusConnectionSignalUnsubscribe(op.bus, op.subscription)
+		ffi.GDbusConnectionSignalUnsubscribe(op.bus, op.subscription)
 		avahiCall(op.bus, op.daemon, op.path, op.iface, "Free", "", nil)
 	}
-	gBusUnwatchName(op.watch)
+	ffi.GBusUnwatchName(op.watch)
 }
 
 func (d *avahiDiscovery) close() {
@@ -162,9 +155,9 @@ func avahiNameAppeared(bus, _, owner, token uintptr) {
 	op.visible = map[avahiEndpoint]int{}
 	// Prepare, subscribe, then start so cached entries cannot arrive before
 	// the receiver is listening.
-	op.create(avahiServer2, "ServiceBrowserPrepare", op.browse, gVariantNewInt32(avahiUnspecified),
-		gVariantNewInt32(avahiUnspecified), gVariantNewString(cstr(op.request.Service.Type)),
-		gVariantNewString(cstr(avahiLocal)), gVariantNewUint32(avahiMulticast))
+	op.create(avahiServer2, "ServiceBrowserPrepare", op.browse, ffi.GVariantNewInt32(avahiUnspecified),
+		ffi.GVariantNewInt32(avahiUnspecified), ffi.GVariantNewString(cstr(op.request.Service.Type)),
+		ffi.GVariantNewString(cstr(avahiLocal)), ffi.GVariantNewUint32(avahiMulticast))
 }
 
 func avahiNameVanished(_, _ uintptr, token uintptr) {
@@ -181,16 +174,16 @@ func (op *avahiOperation) create(iface, method string, start func(), args ...uin
 			}
 			return
 		}
-		pathValue := gVariantGetChildValue(reply, 0)
-		path := goString(gVariantGetString(pathValue, 0))
-		gVariantUnref(pathValue)
+		pathValue := ffi.GVariantGetChildValue(reply, 0)
+		path := goString(ffi.GVariantGetString(pathValue, 0))
+		ffi.GVariantUnref(pathValue)
 		if !op.active() {
 			// A stop can arrive while the daemon is allocating the object.
 			avahiCall(bus, op.daemon, path, op.iface, "Free", "", nil)
 			return
 		}
 		op.path = path
-		op.subscription = gDBusConnectionSignalSubscribe(bus, cstr(op.daemon), cstr(op.iface),
+		op.subscription = ffi.GDbusConnectionSignalSubscribe(bus, cstr(op.daemon), cstr(op.iface),
 			nil, cstr(path), nil, 0, avahiSignal, op.token, 0)
 		start()
 	}, args...)
@@ -204,9 +197,9 @@ func (op *avahiOperation) advertise() {
 		return
 	}
 	op.command("AddService", func() { op.command("Commit", nil) },
-		gVariantNewInt32(avahiUnspecified), gVariantNewInt32(avahiUnspecified), gVariantNewUint32(avahiNoCookie),
-		gVariantNewString(cstr(s.Name)), gVariantNewString(cstr(s.Type)), gVariantNewString(cstr(avahiLocal)),
-		gVariantNewString(cstr("")), gVariantNewUint16(uint16(s.Port)), avahiTXTVariant(txt))
+		ffi.GVariantNewInt32(avahiUnspecified), ffi.GVariantNewInt32(avahiUnspecified), ffi.GVariantNewUint32(avahiNoCookie),
+		ffi.GVariantNewString(cstr(s.Name)), ffi.GVariantNewString(cstr(s.Type)), ffi.GVariantNewString(cstr(avahiLocal)),
+		ffi.GVariantNewString(cstr("")), ffi.GVariantNewUint16(uint16(s.Port)), avahiTXTVariant(txt))
 }
 
 func (op *avahiOperation) browse() { op.command("Start", nil) }
@@ -236,7 +229,7 @@ func avahiObjectSignal(_, _, _, _, signal, params, token uintptr) {
 	case "StateChanged":
 		// AvahiEntryGroupState reports collisions and failures after Commit.
 		const collision, failed = 3, 4
-		if goString(gVariantGetTypeString(params)) != "(is)" {
+		if goString(ffi.GVariantGetTypeString(params)) != "(is)" {
 			return
 		}
 		switch variantInt32(params, 0) {
@@ -250,11 +243,11 @@ func avahiObjectSignal(_, _, _, _, signal, params, token uintptr) {
 			op.fail(message)
 		}
 	case "Failure":
-		if goString(gVariantGetTypeString(params)) == "(s)" {
+		if goString(ffi.GVariantGetTypeString(params)) == "(s)" {
 			op.fail(variantString(params, 0))
 		}
 	case "ItemNew", "ItemRemove":
-		if goString(gVariantGetTypeString(params)) != "(iisssu)" {
+		if goString(ffi.GVariantGetTypeString(params)) != "(iisssu)" {
 			return
 		}
 		key := avahiInstance{
@@ -284,9 +277,9 @@ func (op *avahiOperation) resolve(key avahiInstance) {
 				delete(op.instances, key)
 				return
 			}
-			portValue := gVariantGetChildValue(reply, 8)
-			port := gVariantGetUint16(portValue)
-			gVariantUnref(portValue)
+			portValue := ffi.GVariantGetChildValue(reply, 8)
+			port := ffi.GVariantGetUint16(portValue)
+			ffi.GVariantUnref(portValue)
 			host := strings.TrimSuffix(variantString(reply, 5), ".")
 			if host == "" || port == 0 {
 				delete(op.instances, key)
@@ -298,9 +291,9 @@ func (op *avahiOperation) resolve(key avahiInstance) {
 			if op.visible[endpoint] == 1 {
 				op.report(driver.DiscoveryReply{Service: *instance})
 			}
-		}, gVariantNewInt32(key.index), gVariantNewInt32(key.protocol), gVariantNewString(cstr(key.name)),
-		gVariantNewString(cstr(key.typ)), gVariantNewString(cstr(key.domain)), gVariantNewInt32(avahiUnspecified),
-		gVariantNewUint32(avahiMulticast|avahiNoAddress))
+		}, ffi.GVariantNewInt32(key.index), ffi.GVariantNewInt32(key.protocol), ffi.GVariantNewString(cstr(key.name)),
+		ffi.GVariantNewString(cstr(key.typ)), ffi.GVariantNewString(cstr(key.domain)), ffi.GVariantNewInt32(avahiUnspecified),
+		ffi.GVariantNewUint32(avahiMulticast|avahiNoAddress))
 }
 
 func (op *avahiOperation) remove(key avahiInstance) {
@@ -324,33 +317,33 @@ func avahiServiceEndpoint(s driver.LocalService) avahiEndpoint {
 // Avahi represents TXT data as an array of byte arrays. The driver uses
 // the DNS wire representation so its key and value rules stay shared.
 func avahiTXTVariant(txt []byte) uintptr {
-	byteType := gVariantTypeNew(cstr("y"))
-	defer gVariantTypeFree(byteType)
+	byteType := ffi.GVariantTypeNew(cstr("y"))
+	defer ffi.GVariantTypeFree(byteType)
 	var records []uintptr
 	for len(txt) != 0 {
 		size := int(txt[0])
 		txt = txt[1:]
-		records = append(records, gVariantNewFixedArray(byteType, unsafe.Pointer(unsafe.SliceData(txt)), uintptr(size), 1))
+		records = append(records, ffi.GVariantNewFixedArray(byteType, unsafe.Pointer(unsafe.SliceData(txt)), uintptr(size), 1))
 		txt = txt[size:]
 	}
-	recordType := gVariantTypeNew(cstr("ay"))
-	defer gVariantTypeFree(recordType)
-	return gVariantNewArray(recordType, unsafe.SliceData(records), uintptr(len(records)))
+	recordType := ffi.GVariantTypeNew(cstr("ay"))
+	defer ffi.GVariantTypeFree(recordType)
+	return ffi.GVariantNewArray(recordType, unsafe.SliceData(records), uintptr(len(records)))
 }
 
 func avahiTXTRecords(reply uintptr) map[string]string {
-	records := gVariantGetChildValue(reply, 9)
-	defer gVariantUnref(records)
+	records := ffi.GVariantGetChildValue(reply, 9)
+	defer ffi.GVariantUnref(records)
 	var wire []byte
-	for i := range gVariantNChildren(records) {
-		record := gVariantGetChildValue(records, i)
+	for i := range ffi.GVariantNChildren(records) {
+		record := ffi.GVariantGetChildValue(records, i)
 		var size uintptr
-		data := gVariantGetFixedArray(record, &size, 1)
+		data := ffi.GVariantGetFixedArray(record, &size, 1)
 		if data != 0 && size <= 255 && uintptr(len(wire))+size+1 <= 65535 {
 			wire = append(wire, byte(size))
 			wire = append(wire, unsafe.Slice((*byte)(cPointer(data)), size)...)
 		}
-		gVariantUnref(record)
+		ffi.GVariantUnref(record)
 	}
 	return driver.ParseDiscoveryTXT(wire)
 }
@@ -361,26 +354,26 @@ func avahiCall(bus uintptr, dest, path, iface, method, signature string, done av
 		avahiToken++
 		token, callback = avahiToken, avahiCallReady
 		avahiReplies[token] = done
-		replyType = gVariantTypeNew(cstr(signature))
-		defer gVariantTypeFree(replyType)
+		replyType = ffi.GVariantTypeNew(cstr(signature))
+		defer ffi.GVariantTypeFree(replyType)
 	}
 	var params uintptr
 	if len(args) != 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	}
-	gDBusConnectionCall(bus, cstr(dest), cstr(path), cstr(iface), cstr(method), params, replyType, 0, 10000, 0, callback, token)
+	ffi.GDbusConnectionCall(bus, cstr(dest), cstr(path), cstr(iface), cstr(method), params, replyType, 0, 10000, 0, callback, token)
 }
 
 func avahiCallFinished(bus, result, token uintptr) {
 	done := avahiReplies[token]
 	delete(avahiReplies, token)
 	var err uintptr
-	reply := gDBusConnectionCallFinish(bus, result, &err)
+	reply := ffi.GDbusConnectionCallFinish(bus, result, &err)
 	if err != 0 {
-		defer gErrorFree(err)
+		defer ffi.GErrorFree(err)
 		done(bus, 0, goString((*gError)(cPointer(err)).message))
 		return
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	done(bus, reply, "")
 }

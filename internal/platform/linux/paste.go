@@ -6,9 +6,8 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // The caret and pastes of text inputs. The caret is GTK's own: the entry's text widget computes its extents, a text view its cursor locations. A paste is heard from the editor's paste-clipboard signal; GDK reads clipboards asynchronously, so the paste is reported after the text it inserts, with the clipboard's local files, else its image, its HTML (text/html), and its text.
@@ -25,54 +24,33 @@ type pasting struct {
 }
 
 var (
-	gtkTextComputeCursorExtents      func(uintptr, uintptr, *grapheneRect, *grapheneRect)
-	gtkEditableGetPosition           func(uintptr) int32
-	gtkTextViewGetCursorLocations    func(uintptr, uintptr, *gdkRectangle, *gdkRectangle)
-	gtkTextViewBufferToWindowCoords  func(uintptr, int32, int32, int32, *int32, *int32)
-	gtkWidgetGetClipboard            func(uintptr) uintptr
-	gdkClipboardGetFormats           func(uintptr) uintptr
-	gdkContentFormatsContainGtype    func(uintptr, uintptr) bool
-	gdkContentFormatsContainMimeType func(uintptr, *byte) int32
-	gdkTextureGetType                func() uintptr
-	gdkClipboardReadValueAsync       func(uintptr, uintptr, int32, uintptr, uintptr, uintptr)
-	gdkClipboardReadValueFinish      func(uintptr, uintptr, uintptr) uintptr
-	gdkClipboardReadTextureAsync     func(uintptr, uintptr, uintptr, uintptr)
-	gdkClipboardReadTextureFinish    func(uintptr, uintptr, uintptr) uintptr
-	gdkClipboardReadAsync            func(uintptr, uintptr, int32, uintptr, uintptr, uintptr)
-	gdkClipboardReadFinish           func(uintptr, uintptr, uintptr, uintptr) uintptr
-	gdkTextureSaveToPngBytes         func(uintptr) uintptr
-	gInputStreamReadBytesAsync       func(uintptr, uintptr, int32, uintptr, uintptr, uintptr)
-	gInputStreamReadBytesFinish      func(uintptr, uintptr, uintptr) uintptr
-	gInputStreamCloseAsync           func(uintptr, int32, uintptr, uintptr, uintptr)
-	gBytesGetData                    func(uintptr, *uintptr) uintptr
-	gBytesUnref                      func(uintptr)
-	cbPasteClipboard                 uintptr
+	cbPasteClipboard uintptr
 )
 
 func bindPaste() {
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gtkTextComputeCursorExtents, "gtk_text_compute_cursor_extents")
-	gtk(&gtkEditableGetPosition, "gtk_editable_get_position")
-	gtk(&gtkTextViewGetCursorLocations, "gtk_text_view_get_cursor_locations")
-	gtk(&gtkTextViewBufferToWindowCoords, "gtk_text_view_buffer_to_window_coords")
-	gtk(&gtkWidgetGetClipboard, "gtk_widget_get_clipboard")
-	gtk(&gdkClipboardGetFormats, "gdk_clipboard_get_formats")
-	gtk(&gdkContentFormatsContainGtype, "gdk_content_formats_contain_gtype")
-	gtk(&gdkContentFormatsContainMimeType, "gdk_content_formats_contain_mime_type")
-	gtk(&gdkTextureGetType, "gdk_texture_get_type")
-	gtk(&gdkClipboardReadValueAsync, "gdk_clipboard_read_value_async")
-	gtk(&gdkClipboardReadValueFinish, "gdk_clipboard_read_value_finish")
-	gtk(&gdkClipboardReadTextureAsync, "gdk_clipboard_read_texture_async")
-	gtk(&gdkClipboardReadTextureFinish, "gdk_clipboard_read_texture_finish")
-	gtk(&gdkClipboardReadAsync, "gdk_clipboard_read_async")
-	gtk(&gdkClipboardReadFinish, "gdk_clipboard_read_finish")
-	gtk(&gdkTextureSaveToPngBytes, "gdk_texture_save_to_png_bytes")
-	purego.RegisterLibFunc(&gInputStreamReadBytesAsync, gioLib, "g_input_stream_read_bytes_async")
-	purego.RegisterLibFunc(&gInputStreamReadBytesFinish, gioLib, "g_input_stream_read_bytes_finish")
-	purego.RegisterLibFunc(&gInputStreamCloseAsync, gioLib, "g_input_stream_close_async")
-	purego.RegisterLibFunc(&gBytesGetData, glibLib, "g_bytes_get_data")
-	purego.RegisterLibFunc(&gBytesUnref, glibLib, "g_bytes_unref")
-	cbPasteClipboard = newCallback(pasteClipboardCallback)
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GtkTextComputeCursorExtents, "gtk_text_compute_cursor_extents")
+	gtk(&ffi.Sym.GtkEditableGetPosition, "gtk_editable_get_position")
+	gtk(&ffi.Sym.GtkTextViewGetCursorLocations, "gtk_text_view_get_cursor_locations")
+	gtk(&ffi.Sym.GtkTextViewBufferToWindowCoords, "gtk_text_view_buffer_to_window_coords")
+	gtk(&ffi.Sym.GtkWidgetGetClipboard, "gtk_widget_get_clipboard")
+	gtk(&ffi.Sym.GdkClipboardGetFormats, "gdk_clipboard_get_formats")
+	gtk(&ffi.Sym.GdkContentFormatsContainGtype, "gdk_content_formats_contain_gtype")
+	gtk(&ffi.Sym.GdkContentFormatsContainMimeType, "gdk_content_formats_contain_mime_type")
+	gtk(&ffi.Sym.GdkTextureGetType, "gdk_texture_get_type")
+	gtk(&ffi.Sym.GdkClipboardReadValueAsync, "gdk_clipboard_read_value_async")
+	gtk(&ffi.Sym.GdkClipboardReadValueFinish, "gdk_clipboard_read_value_finish")
+	gtk(&ffi.Sym.GdkClipboardReadTextureAsync, "gdk_clipboard_read_texture_async")
+	gtk(&ffi.Sym.GdkClipboardReadTextureFinish, "gdk_clipboard_read_texture_finish")
+	gtk(&ffi.Sym.GdkClipboardReadAsync, "gdk_clipboard_read_async")
+	gtk(&ffi.Sym.GdkClipboardReadFinish, "gdk_clipboard_read_finish")
+	gtk(&ffi.Sym.GdkTextureSaveToPngBytes, "gdk_texture_save_to_png_bytes")
+	bindSym(&ffi.Sym.GInputStreamReadBytesAsync, gioLib, "g_input_stream_read_bytes_async")
+	bindSym(&ffi.Sym.GInputStreamReadBytesFinish, gioLib, "g_input_stream_read_bytes_finish")
+	bindSym(&ffi.Sym.GInputStreamCloseAsync, gioLib, "g_input_stream_close_async")
+	bindSym(&ffi.Sym.GBytesGetData, glibLib, "g_bytes_get_data")
+	bindSym(&ffi.Sym.GBytesUnref, glibLib, "g_bytes_unref")
+	cbPasteClipboard = ffi.PasteClipboardCallback(pasteClipboardCallback)
 }
 
 // caretMoved reports where v's caret is, while its editor has the focus.
@@ -86,11 +64,11 @@ func (w *window) caretMoved(v *view) {
 		var strong, weak gdkRectangle
 		gtkTextViewGetCursorLocations(v.textView, 0, &strong, &weak)
 		var x, y int32
-		gtkTextViewBufferToWindowCoords(v.textView, 1, strong.x, strong.y, &x, &y) // GTK_TEXT_WINDOW_WIDGET
+		ffi.GtkTextViewBufferToWindowCoords(v.textView, 1, strong.x, strong.y, &x, &y) // GTK_TEXT_WINDOW_WIDGET
 		at, from = grapheneRect{float32(x), float32(y), float32(max(strong.w, 1)), float32(strong.h)}, v.textView
-	} else if text := gtkEditableGetDelegate(v.entry); text != 0 {
+	} else if text := ffi.GtkEditableGetDelegate(v.entry); text != 0 {
 		var weak grapheneRect
-		gtkTextComputeCursorExtents(text, uintptr(gtkEditableGetPosition(v.entry)), &at, &weak)
+		gtkTextComputeCursorExtents(text, uintptr(ffi.GtkEditableGetPosition(v.entry)), &at, &weak)
 		at.w, from = max(at.w, 1), text
 	}
 	ev := driver.Event{Kind: driver.EventCaretMove, ID: v.id}
@@ -111,22 +89,22 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 		return
 	}
 	if v.fs.Config.PasteBehavior == driver.PasteReport {
-		gSignalStopEmissionByName(widget, cstr("paste-clipboard"))
+		ffi.GSignalStopEmissionByName(widget, cstr("paste-clipboard"))
 	}
-	clip := gtkWidgetGetClipboard(widget)
+	clip := ffi.GtkWidgetGetClipboard(widget)
 	if clip == 0 {
 		return
 	}
-	formats := gdkClipboardGetFormats(clip)
+	formats := ffi.GdkClipboardGetFormats(clip)
 	hasHTML := formats != 0 && hasPasteHTMLFormat(func(mime string) bool {
-		return gdkContentFormatsContainMimeType(formats, cstr(mime)) != 0
+		return ffi.GdkContentFormatsContainMimeType(formats, cstr(mime)) != 0
 	})
 	p := &pasting{v: v, clip: clip, ev: &driver.PasteEvent{}, hasHTML: hasHTML}
 	w.paste = p
 	switch {
-	case formats != 0 && gdkContentFormatsContainGtype(formats, gdkFileListGetType()):
-		gdkClipboardReadValueAsync(clip, gdkFileListGetType(), 0, 0, cbAsync, async(func(source, result uintptr) {
-			value := gdkClipboardReadValueFinish(source, result, 0)
+	case formats != 0 && gdkContentFormatsContainGtype(formats, ffi.GdkFileListGetType()):
+		ffi.GdkClipboardReadValueAsync(clip, ffi.GdkFileListGetType(), 0, 0, cbAsync, async(func(source, result uintptr) {
+			value := ffi.GdkClipboardReadValueFinish(source, result, 0)
 			if w.closing.Load() || w.paste != p {
 				return
 			}
@@ -135,9 +113,9 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 			}
 			w.pasteHTMLOrText(p)
 		}))
-	case formats != 0 && gdkContentFormatsContainGtype(formats, gdkTextureGetType()):
-		gdkClipboardReadTextureAsync(clip, 0, cbAsync, async(func(source, result uintptr) {
-			texture := gdkClipboardReadTextureFinish(source, result, 0)
+	case formats != 0 && gdkContentFormatsContainGtype(formats, ffi.GdkTextureGetType()):
+		ffi.GdkClipboardReadTextureAsync(clip, 0, cbAsync, async(func(source, result uintptr) {
+			texture := ffi.GdkClipboardReadTextureFinish(source, result, 0)
 			if texture != 0 {
 				defer gObjectUnref(texture)
 			}
@@ -166,8 +144,8 @@ func (w *window) pasteHTMLOrText(p *pasting) {
 		return
 	}
 	mimes := stringArray(pasteHTMLMIMETypes)
-	gdkClipboardReadAsync(p.clip, mimes.array(), 0, 0, cbAsync, async(func(source, result uintptr) {
-		stream := gdkClipboardReadFinish(source, result, 0, 0)
+	ffi.GdkClipboardReadAsync(p.clip, mimes.array(), 0, 0, cbAsync, async(func(source, result uintptr) {
+		stream := ffi.GdkClipboardReadFinish(source, result, 0, 0)
 		if stream == 0 {
 			w.readPasteText(p)
 			return
@@ -182,22 +160,22 @@ func (w *window) pasteHTMLOrText(p *pasting) {
 }
 
 func (w *window) readPasteHTMLChunk(p *pasting, stream uintptr) {
-	gInputStreamReadBytesAsync(stream, pasteHTMLChunk, 0, 0, cbAsync, async(func(source, result uintptr) {
-		b := gInputStreamReadBytesFinish(source, result, 0)
+	ffi.GInputStreamReadBytesAsync(stream, pasteHTMLChunk, 0, 0, cbAsync, async(func(source, result uintptr) {
+		b := ffi.GInputStreamReadBytesFinish(source, result, 0)
 		if b == 0 {
 			closePasteStream(stream)
 			w.readPasteText(p)
 			return
 		}
 		var n uintptr
-		ptr := gBytesGetData(b, &n)
+		ptr := ffi.GBytesGetData(b, &n)
 		if w.closing.Load() || w.paste != p {
-			gBytesUnref(b)
+			ffi.GBytesUnref(b)
 			closePasteStream(stream)
 			return
 		}
 		if n == 0 {
-			gBytesUnref(b)
+			ffi.GBytesUnref(b)
 			closePasteStream(stream)
 			p.ev.HTML = decodeClipboardHTML(p.html)
 			w.readPasteText(p)
@@ -207,7 +185,7 @@ func (w *window) readPasteHTMLChunk(p *pasting, stream uintptr) {
 		if ptr != 0 {
 			p.html, capped = appendPasteHTML(p.html, unsafe.Slice((*byte)(cPointer(ptr)), n))
 		}
-		gBytesUnref(b)
+		ffi.GBytesUnref(b)
 		if capped {
 			closePasteStream(stream)
 			p.ev.HTML = decodeClipboardHTML(p.html)
@@ -219,7 +197,7 @@ func (w *window) readPasteHTMLChunk(p *pasting, stream uintptr) {
 }
 
 func closePasteStream(stream uintptr) {
-	gInputStreamCloseAsync(stream, 0, 0, 0, 0)
+	ffi.GInputStreamCloseAsync(stream, 0, 0, 0, 0)
 	gObjectUnref(stream)
 }
 
@@ -227,8 +205,8 @@ func (w *window) readPasteText(p *pasting) {
 	if w.closing.Load() || w.paste != p {
 		return
 	}
-	gdkClipboardReadTextAsync(p.clip, 0, cbAsync, async(func(source, result uintptr) {
-		s := gdkClipboardReadTextFinish(source, result, 0)
+	ffi.GdkClipboardReadTextAsync(p.clip, 0, cbAsync, async(func(source, result uintptr) {
+		s := ffi.GdkClipboardReadTextFinish(source, result, 0)
 		if s != 0 {
 			defer gFree(s)
 		}
@@ -243,4 +221,16 @@ func (w *window) readPasteText(p *pasting) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventPaste, ID: p.v.id, Data: p.ev})
 		}
 	}))
+}
+
+func gdkContentFormatsContainGtype(a0 uintptr, a1 uintptr) bool {
+	return ffi.GdkContentFormatsContainGtype(a0, a1) != 0
+}
+
+func gtkTextComputeCursorExtents(a0 uintptr, a1 uintptr, a2 *grapheneRect, a3 *grapheneRect) {
+	ffi.GtkTextComputeCursorExtents(a0, a1, unsafe.Pointer(a2), unsafe.Pointer(a3))
+}
+
+func gtkTextViewGetCursorLocations(a0 uintptr, a1 uintptr, a2 *gdkRectangle, a3 *gdkRectangle) {
+	ffi.GtkTextViewGetCursorLocations(a0, a1, unsafe.Pointer(a2), unsafe.Pointer(a3))
 }

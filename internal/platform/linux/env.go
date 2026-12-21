@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/speechd"
 )
 
@@ -127,8 +128,8 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		gdkSurf = gtkNativeGetSurface(native)
 	}
 	if gdkSurf != 0 {
-		scale = gdkSurfaceGetScale(gdkSurf)
-	} else if f := gtkWidgetGetScaleFactor(w.surface); f > 0 {
+		scale = ffi.GdkSurfaceGetScale(gdkSurf)
+	} else if f := ffi.GtkWidgetGetScaleFactor(w.surface); f > 0 {
 		scale = float64(f)
 	}
 	if scale <= 0 {
@@ -203,7 +204,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		if w.kind == driver.SurfacePanel {
 			width, height = w.panelSize()
 		} else {
-			gtkWindowGetDefaultSize(w.win, &width, &height)
+			ffi.GtkWindowGetDefaultSize(w.win, &width, &height)
 		}
 		frame.Width, frame.Height = driver.Points(width), driver.Points(height)
 		if position, ok := w.framePosition(); ok {
@@ -214,7 +215,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	if w.surface != 0 {
 		if native := gtkWidgetGetNative(w.surface); native != 0 {
 			if top := gtkNativeGetSurface(native); top != 0 {
-				minimized = gdkToplevelGetState(top)&toplevelMinimized != 0
+				minimized = ffi.GdkToplevelGetState(top)&toplevelMinimized != 0
 			}
 		}
 	}
@@ -320,10 +321,10 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 
 // displayServer reports which display server GDK draws on: "x11" (Xwayland included), "wayland", or "" when no display is open or GDK uses another backend.
 func displayServer() string {
-	if gdkDisplayGetDefault == nil || gTypeIsA == nil {
+	if ffi.Sym.GdkDisplayGetDefault == 0 || ffi.Sym.GTypeCheckInstanceIsA == 0 {
 		return ""
 	}
-	return displayServerFor(gdkDisplayGetDefault(), gTypeIsA, gdkX11DisplayType, gdkWaylandDisplayType)
+	return displayServerFor(ffi.GdkDisplayGetDefault(), ffi.GTypeCheckInstanceIsA, ffi.GdkX11DisplayGetType, ffi.GdkWaylandDisplayGetType)
 }
 
 func displayServerFor(display uintptr, isA func(uintptr, uintptr) int32, x11Type, waylandType func() uintptr) string {
@@ -345,7 +346,7 @@ func displayServerFor(display uintptr, isA func(uintptr, uintptr) int32, x11Type
 
 // windowCapabilities reports what desktop windows and panels the app opens can do on this Linux session (X11 vs Wayland, compositing and layer-shell), known from startup even in the app's own hidden surface or a tray icon's; zero for a host-embedded view.
 func (w *window) windowCapabilities() driver.WindowCapabilities {
-	if w.embedded || gdkDisplayGetDefault() == 0 {
+	if w.embedded || ffi.GdkDisplayGetDefault() == 0 {
 		return driver.WindowCapabilities{}
 	}
 	x11 := drawsOnX11()
@@ -436,19 +437,19 @@ func firmwareModel(s string) string {
 // WindowFrame. GTK exposes no primary-monitor flag, so the first monitor is
 // the primary one, matching GTK's ordering.
 func displays() []driver.DisplayInfo {
-	display := gdkDisplayGetDefault()
+	display := ffi.GdkDisplayGetDefault()
 	if display == 0 {
 		return nil
 	}
-	model := gdkDisplayGetMonitors(display)
+	model := ffi.GdkDisplayGetMonitors(display)
 	if model == 0 {
 		return nil
 	}
 	watchDisplays(model)
-	count := gListModelGetNItems(model)
+	count := ffi.GListModelGetNItems(model)
 	out := make([]driver.DisplayInfo, 0, count)
 	for i := range count {
-		monitor := gListModelGetItem(model, i)
+		monitor := ffi.GListModelGetItem(model, i)
 		if monitor == 0 {
 			continue
 		}
@@ -457,15 +458,15 @@ func displays() []driver.DisplayInfo {
 		gdkMonitorGetGeometry(monitor, &frame)
 		// Wayland reports no work area, so there the whole monitor is the visible one.
 		visible := frame
-		if gdkX11MonitorGetWorkarea != nil && gTypeIsA(monitor, gdkX11MonitorGetType()) != 0 {
+		if ffi.Sym.GdkX11MonitorGetWorkarea != 0 && ffi.GTypeCheckInstanceIsA(monitor, ffi.GdkX11MonitorGetType()) != 0 {
 			gdkX11MonitorGetWorkarea(monitor, &visible)
 		}
 		// The fractional scale, as PixelRatio's: the scale factor is its ceiling.
 		var scale float32
-		if gdkMonitorGetScale != nil {
-			scale = float32(gdkMonitorGetScale(monitor))
+		if ffi.Sym.GdkMonitorGetScale != 0 {
+			scale = float32(ffi.GdkMonitorGetScale(monitor))
 		} else {
-			scale = float32(gdkMonitorGetScaleFactor(monitor))
+			scale = float32(ffi.GdkMonitorGetScaleFactor(monitor))
 		}
 		if scale <= 0 {
 			scale = 1
@@ -476,7 +477,7 @@ func displays() []driver.DisplayInfo {
 		hdr := queryWaylandMonitorHDR(monitor)
 		out = append(out, driver.DisplayInfo{
 			ID: monitorDisplayID(monitor), Frame: point(frame), VisibleFrame: point(visible), Scale: scale, Main: i == 0,
-			RefreshRate:   float64(max(0, gdkMonitorGetRefreshRate(monitor))) / 1000,
+			RefreshRate:   float64(max(0, ffi.GdkMonitorGetRefreshRate(monitor))) / 1000,
 			HDR:           hdr.hdr,
 			HDRSupported:  hdr.supported,
 			HDRHeadroom:   hdr.headroom,
@@ -491,7 +492,7 @@ func displays() []driver.DisplayInfo {
 // The connector names the display across runs. Only a connected monitor
 // keeps its object address as a fallback ID.
 func monitorDisplayID(monitor uintptr) string {
-	if connector := gdkMonitorGetConnector(monitor); connector != 0 {
+	if connector := ffi.GdkMonitorGetConnector(monitor); connector != 0 {
 		if id := goString(connector); id != "" {
 			return id
 		}
@@ -507,11 +508,11 @@ func (w *window) currentDisplayID() string {
 		}
 	}
 	w.watchMonitorSurface(surface)
-	display := gdkDisplayGetDefault()
+	display := ffi.GdkDisplayGetDefault()
 	if display == 0 || surface == 0 {
 		return ""
 	}
-	if monitor := gdkDisplayGetMonitorAtSurface(display, surface); monitor != 0 {
+	if monitor := ffi.GdkDisplayGetMonitorAtSurface(display, surface); monitor != 0 {
 		return monitorDisplayID(monitor)
 	}
 	return ""
@@ -532,7 +533,7 @@ func (w *window) watchMonitorSurface(surface uintptr) {
 	w.monitorSurface = surface
 	w.monitorHandlers = [2]uint64{}
 	if surface != 0 {
-		gObjectRef(surface)
+		ffi.GObjectRef(surface)
 		w.monitorHandlers = [2]uint64{
 			gSignalConnect(surface, "enter-monitor", cbCurrentDisplayChanged, w.handle),
 			gSignalConnect(surface, "leave-monitor", cbCurrentDisplayChanged, w.handle),
@@ -559,10 +560,10 @@ func watchDisplays(model uintptr) {
 // watchMonitor rereads the displays when monitor moves, resizes or changes its scale, which GDK reports on the monitor rather than as a change to the model's items. The mark it leaves on the monitor goes with it.
 func watchMonitor(monitor uintptr) {
 	key := cstr("nsgo-displays-watched")
-	if gObjectGetData(monitor, key) != 0 {
+	if ffi.GObjectGetData(monitor, key) != 0 {
 		return
 	}
-	gObjectSetData(monitor, key, 1)
+	ffi.GObjectSetData(monitor, key, 1)
 	for _, signal := range []string{"notify::geometry", "notify::scale", "notify::scale-factor", "notify::refresh-rate", "invalidate"} {
 		gSignalConnect(monitor, signal, cbDisplaysChanged, 0)
 	}
@@ -588,12 +589,12 @@ func (w *window) lifecycle() driver.Lifecycle {
 	if w.primary && w.opts.Hidden {
 		return appLifecycle()
 	}
-	if w.surface == 0 || gtkWidgetGetMapped(w.surface) == 0 {
+	if w.surface == 0 || ffi.GtkWidgetGetMapped(w.surface) == 0 {
 		return driver.LifecycleBackground
 	}
 	if native := gtkWidgetGetNative(w.surface); native != 0 {
 		if top := gtkNativeGetSurface(native); top != 0 &&
-			gdkToplevelGetState(top)&(toplevelMinimized|toplevelSuspended) != 0 {
+			ffi.GdkToplevelGetState(top)&(toplevelMinimized|toplevelSuspended) != 0 {
 			return driver.LifecycleBackground
 		}
 	}
@@ -642,7 +643,7 @@ func updateAppSurface() {
 
 // windowActive reports whether win is a shown window with the keyboard focus. GTK keeps a hidden window's is-active set until the window manager moves the focus, which may never happen, so a window that is not mapped is never active.
 func windowActive(win uintptr) bool {
-	return win != 0 && gtkWidgetGetMapped(win) != 0 && gtkWindowIsActive(win) != 0
+	return win != 0 && ffi.GtkWidgetGetMapped(win) != 0 && gtkWindowIsActive(win) != 0
 }
 
 // rootWindow is the GtkWindow the surface shows in, the host's for an
@@ -654,7 +655,7 @@ func (w *window) rootWindow() uintptr {
 	if w.surface == 0 {
 		return 0
 	}
-	return gtkWidgetGetRoot(w.surface)
+	return ffi.GtkWidgetGetRoot(w.surface)
 }
 
 // mappedCallback follows the surface's map and unmap, and on the first
@@ -665,21 +666,21 @@ func mappedCallback(widget, data uintptr) {
 	if w == nil || w.closing.Load() {
 		return
 	}
-	if gtkWidgetGetMapped(w.surface) == 0 {
+	if ffi.GtkWidgetGetMapped(w.surface) == 0 {
 		w.clearWaylandParent()
 	} else if w.watchedRoot == 0 {
 		if root := w.rootWindow(); root != 0 {
 			w.watchedRoot = root
 			// The host's window may outlive this surface. GTK disconnects these broadcasts when either endpoint goes.
-			gSignalConnectObj(root, cstr("notify::is-active"), cbActivity, w.surface, 0)
+			ffi.GSignalConnectObject(root, cstr("notify::is-active"), cbActivity, w.surface, 0)
 			if native := gtkWidgetGetNative(w.surface); native != 0 {
 				if top := gtkNativeGetSurface(native); top != 0 {
-					gSignalConnectObj(top, cstr("notify::state"), cbActivity, w.surface, 0)
+					ffi.GSignalConnectObject(top, cstr("notify::state"), cbActivity, w.surface, 0)
 				}
 			}
 		}
 	}
-	if gtkWidgetGetMapped(w.surface) != 0 && len(w.backdrops) > 0 && w.backdropClockHandler == 0 {
+	if ffi.GtkWidgetGetMapped(w.surface) != 0 && len(w.backdrops) > 0 && w.backdropClockHandler == 0 {
 		w.attachBackdropClock()
 	}
 	if !w.canHoldPointer() {
@@ -725,7 +726,7 @@ func activityCallback(object, pspec, data uintptr) {
 			}
 			if w.kind == driver.SurfacePanel && w.hideOnBlur && w.visible && w.focused && !active {
 				w.visible = false
-				gtkWidgetSetVisible(w.win, 0)
+				ffi.GtkWidgetSetVisible(w.win, 0)
 				if w.engine != nil {
 					w.engine.Dispatch(driver.Event{Kind: driver.EventWindowHidden})
 				}
@@ -773,7 +774,7 @@ func (w *window) updateEnvironment() {
 
 func (w *window) reportFrameWindow(env driver.Environment) {
 	root := w.rootWindow()
-	visible := root != 0 && w.surface != 0 && w.kind != driver.SurfaceTrayIcon && gtkWidgetGetMapped(w.surface) != 0 &&
+	visible := root != 0 && w.surface != 0 && w.kind != driver.SurfaceTrayIcon && ffi.GtkWidgetGetMapped(w.surface) != 0 &&
 		env.Lifecycle != driver.LifecycleBackground
 	w.engine.SetFrameWindow(visible, visible && windowActive(root))
 }
@@ -898,9 +899,9 @@ func localeSettings() driver.LocaleSettings {
 	}
 	s := driver.LocaleSettings{Region: region("LC_TIME")}
 	initUILang()
-	if nlLanginfo != nil {
+	if ffi.Sym.NlLanginfo != 0 {
 		const dateFormat = 2<<16 | 41 // D_FMT from Linux langinfo.h
-		s.ShortDatePattern = posixDatePattern(goString(nlLanginfo(dateFormat)))
+		s.ShortDatePattern = posixDatePattern(goString(ffi.NlLanginfo(dateFormat)))
 	}
 	switch region("LC_MEASUREMENT") {
 	case "":
@@ -997,13 +998,30 @@ func bindGSettings() {
 	if gioLib == 0 || gSettingsSchemaSourceGetDefault != nil {
 		return
 	}
-	tryBindSyscall(&gSettingsSchemaSourceGetDefault, gioLib, "g_settings_schema_source_get_default")
-	tryBindSyscall(&gSettingsSchemaSourceLookup, gioLib, "g_settings_schema_source_lookup")
-	tryBindSyscall(&gSettingsSchemaHasKey, gioLib, "g_settings_schema_has_key")
-	tryBindSyscall(&gSettingsSchemaUnref, gioLib, "g_settings_schema_unref")
-	tryBindSyscall(&gSettingsNew, gioLib, "g_settings_new")
-	tryBindSyscall(&gSettingsGetString, gioLib, "g_settings_get_string")
-	tryBindSyscall(&gSettingsGetBoolean, gioLib, "g_settings_get_boolean")
+	tryBindSym(&ffi.Sym.GSettingsSchemaSourceGetDefault, gioLib, "g_settings_schema_source_get_default")
+	if ffi.Sym.GSettingsSchemaSourceGetDefault != 0 {
+		gSettingsSchemaSourceGetDefault = ffi.GSettingsSchemaSourceGetDefault
+	}
+	tryBindSym(&ffi.Sym.GSettingsSchemaSourceLookup, gioLib, "g_settings_schema_source_lookup")
+	if ffi.Sym.GSettingsSchemaSourceLookup != 0 {
+		gSettingsSchemaSourceLookup = ffi.GSettingsSchemaSourceLookup
+	}
+	tryBindSym(&ffi.Sym.GSettingsSchemaHasKey, gioLib, "g_settings_schema_has_key")
+	if ffi.Sym.GSettingsSchemaHasKey != 0 {
+		gSettingsSchemaHasKey = ffi.GSettingsSchemaHasKey
+	}
+	tryBindSym(&ffi.Sym.GSettingsSchemaUnref, gioLib, "g_settings_schema_unref")
+	if ffi.Sym.GSettingsSchemaUnref != 0 {
+		gSettingsSchemaUnref = ffi.GSettingsSchemaUnref
+	}
+	tryBindSym(&ffi.Sym.GSettingsNew, gioLib, "g_settings_new")
+	if ffi.Sym.GSettingsNew != 0 {
+		gSettingsNew = ffi.GSettingsNew
+	}
+	tryBindSym(&ffi.Sym.GSettingsGetString, gioLib, "g_settings_get_string")
+	gSettingsGetString = ffi.GSettingsGetString
+	tryBindSym(&ffi.Sym.GSettingsGetBoolean, gioLib, "g_settings_get_boolean")
+	gSettingsGetBoolean = ffi.GSettingsGetBoolean
 }
 
 // hasGSettingsSchema reports whether schema is installed in GLib's default schema source.

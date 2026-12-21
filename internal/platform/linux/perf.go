@@ -5,9 +5,8 @@ package linux
 import (
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/perfhud"
 )
 
@@ -23,12 +22,10 @@ import (
 // and so emits no layout, to its after-paint signal.
 
 var (
-	gtkWidgetGetFrameClock      func(widget uintptr) uintptr
-	gdkFrameClockGetRefreshInfo func(clock uintptr, base int64, interval, presentation *int64)
-	cbPerfTick, cbPerfLayout    uintptr
-	cbPerfBeforePaint           uintptr
-	cbPerfPainted               uintptr
-	perfBound                   bool
+	cbPerfTick, cbPerfLayout uintptr
+	cbPerfBeforePaint        uintptr
+	cbPerfPainted            uintptr
+	perfBound                bool
 )
 
 func bindPerf() {
@@ -36,13 +33,13 @@ func bindPerf() {
 		return
 	}
 	perfBound = true
-	reg := purego.RegisterLibFunc
-	reg(&gtkWidgetGetFrameClock, gtkLib, "gtk_widget_get_frame_clock")
-	reg(&gdkFrameClockGetRefreshInfo, gtkLib, "gdk_frame_clock_get_refresh_info")
-	cbPerfTick = newCallback(perfTickCallback)
-	cbPerfLayout = newCallback(perfLayoutCallback)
-	cbPerfBeforePaint = newCallback(perfBeforePaintCallback)
-	cbPerfPainted = newCallback(perfPaintedCallback)
+	reg := bindSym
+	reg(&ffi.Sym.GtkWidgetGetFrameClock, gtkLib, "gtk_widget_get_frame_clock")
+	reg(&ffi.Sym.GdkFrameClockGetRefreshInfo, gtkLib, "gdk_frame_clock_get_refresh_info")
+	cbPerfTick = ffi.PerfTickCallback(perfTickCallback)
+	cbPerfLayout = ffi.PerfLayoutCallback(perfLayoutCallback)
+	cbPerfBeforePaint = ffi.PerfBeforePaintCallback(perfBeforePaintCallback)
+	cbPerfPainted = ffi.PerfPaintedCallback(perfPaintedCallback)
 }
 
 // hud is a window's performance panel.
@@ -94,7 +91,7 @@ func (w *window) startPerf() *engine.PerfMonitor {
 	w.hud = h
 	w.textGate.setPerfWork(&h.work)
 	startVfuncPerf()
-	gtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
+	ffi.GtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
 	go func() {
 		ticker := time.NewTicker(engine.PerfInterval)
 		defer ticker.Stop()
@@ -125,7 +122,7 @@ func (w *window) adoptPerf(from *window) {
 		gtkWidgetQueueDraw(prev.surface)
 	}
 	if w.surface != 0 {
-		gtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
+		ffi.GtkWidgetAddTickCallback(w.surface, cbPerfTick, w.handle, 0)
 	}
 }
 
@@ -229,7 +226,7 @@ func perfPaintedCallback(clock, data uintptr) {
 		p.endFrame()
 	}
 	var interval, presentation int64
-	gdkFrameClockGetRefreshInfo(clock, gdkFrameClockGetFrameTime(clock), &interval, &presentation)
+	ffi.GdkFrameClockGetRefreshInfo(clock, ffi.GdkFrameClockGetFrameTime(clock), &interval, &presentation)
 	h.monitor.Vsync(time.Now(), time.Duration(interval)*time.Microsecond)
 }
 
@@ -267,20 +264,20 @@ func (w *window) snapshotPerf(snap uintptr, width float32) {
 		cairoFill(cr)
 		for _, b := range engine.PerfTrace(h.snapshot, panelW-2*pad, graph) {
 			setColor(cr, b.Color)
-			cairoRectangle(cr, x+pad+b.X, y+pad+b.Y, b.W, b.H)
-			cairoFill(cr)
+			ffi.CairoRectangle(cr, x+pad+b.X, y+pad+b.Y, b.W, b.H)
+			ffi.CairoFill(cr)
 		}
-		cairoMoveTo(cr, x+pad, y+2*pad+graph)
+		ffi.CairoMoveTo(cr, x+pad, y+2*pad+graph)
 		setColor(cr, engine.PerfTextColor)
-		pangoCairoShowLayout(cr, layout)
+		ffi.PangoCairoShowLayout(cr, layout)
 		gObjectUnref(layout)
-		cairoDestroy(cr)
-		h.node = gtkSnapshotFreeToNode(sub)
+		ffi.CairoDestroy(cr)
+		h.node = ffi.GtkSnapshotFreeToNode(sub)
 		h.nodeText = h.text
 		h.nodeWidth = width
 	}
 	if h.node != 0 {
-		gtkSnapshotAppendNode(snap, h.node)
+		ffi.GtkSnapshotAppendNode(snap, h.node)
 	}
 }
 
@@ -301,11 +298,11 @@ func perfTextSize(text string) (w, h float64) {
 
 // perfLayout lays the readings out for cr in a monospaced face.
 func perfLayout(cr uintptr, text string) uintptr {
-	layout := pangoCairoCreateLayout(cr)
-	font := pangoFontDescriptionFromString(cstr("Monospace"))
-	pangoFontDescriptionSetAbsoluteSize(font, float64(engine.PerfFontSize*pangoScale))
-	pangoLayoutSetFontDescription(layout, font)
-	pangoFontDescriptionFree(font)
-	pangoLayoutSetText(layout, cstr(text), -1)
+	layout := ffi.PangoCairoCreateLayout(cr)
+	font := ffi.PangoFontDescriptionFromString(cstr("Monospace"))
+	ffi.PangoFontDescriptionSetAbsoluteSize(font, float64(engine.PerfFontSize*pangoScale))
+	ffi.PangoLayoutSetFontDescription(layout, font)
+	ffi.PangoFontDescriptionFree(font)
+	ffi.PangoLayoutSetText(layout, cstr(text), -1)
 	return layout
 }

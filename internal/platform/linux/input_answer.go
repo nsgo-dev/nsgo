@@ -5,7 +5,7 @@ package linux
 import (
 	"time"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // NSH's answer before paint: GDK runs a frame as soon as it has delivered
@@ -40,9 +40,6 @@ type inputAnswer struct {
 var (
 	inputAnswerBound   bool
 	cbInputBeforePaint uintptr
-	answerEventSurface func(uintptr) uintptr
-	answerSurfaceClock func(uintptr) uintptr
-	answerRefreshInfo  func(clock uintptr, base int64, interval, presentation *int64)
 )
 
 func bindInputAnswer() {
@@ -50,10 +47,10 @@ func bindInputAnswer() {
 		return
 	}
 	inputAnswerBound = true
-	cbInputBeforePaint = newCallback(inputBeforePaintCallback)
-	purego.RegisterLibFunc(&answerEventSurface, gtkLib, "gdk_event_get_surface")
-	purego.RegisterLibFunc(&answerSurfaceClock, gtkLib, "gdk_surface_get_frame_clock")
-	purego.RegisterLibFunc(&answerRefreshInfo, gtkLib, "gdk_frame_clock_get_refresh_info")
+	cbInputBeforePaint = ffi.InputBeforePaintCallback(inputBeforePaintCallback)
+	bindSym(&ffi.Sym.GdkEventGetSurface, gtkLib, "gdk_event_get_surface")
+	bindSym(&ffi.Sym.GdkSurfaceGetFrameClock, gtkLib, "gdk_surface_get_frame_clock")
+	bindSym(&ffi.Sym.GdkFrameClockGetRefreshInfo, gtkLib, "gdk_frame_clock_get_refresh_info")
 }
 
 // noteInput records user input whose answer the next frame of event's
@@ -65,12 +62,12 @@ func (w *window) noteInput(event uintptr) {
 	w.answer.given = true
 	bindInputAnswer()
 	var clock uintptr
-	if w.surface != 0 && gtkWidgetGetFrameClock != nil {
-		clock = gtkWidgetGetFrameClock(w.surface)
+	if w.surface != 0 && ffi.Sym.GtkWidgetGetFrameClock != 0 {
+		clock = ffi.GtkWidgetGetFrameClock(w.surface)
 	}
 	if clock == 0 && event != 0 {
-		if surface := answerEventSurface(event); surface != 0 {
-			clock = answerSurfaceClock(surface)
+		if surface := ffi.GdkEventGetSurface(event); surface != 0 {
+			clock = ffi.GdkSurfaceGetFrameClock(surface)
 		}
 	}
 	if clock == 0 || clock == w.answer.clock {
@@ -84,8 +81,8 @@ func (w *window) noteInput(event uintptr) {
 			gObjectUnref(w.answer.clock)
 		}
 	}
-	if gObjectRef != nil {
-		clock = gObjectRef(clock)
+	if ffi.Sym.GObjectRef != 0 {
+		clock = ffi.GObjectRef(clock)
 	}
 	w.answer.clock = clock
 	w.answer.handler = gSignalConnect(clock, "before-paint", cbInputBeforePaint, w.handle)
@@ -95,7 +92,7 @@ func (w *window) noteInput(event uintptr) {
 // whose current event gives its surface; scripted tests pass no controller.
 func (w *window) noteInputController(controller uintptr) {
 	if controller != 0 {
-		w.noteInput(gtkEventControllerGetCurrentEvent(controller))
+		w.noteInput(ffi.GtkEventControllerGetCurrentEvent(controller))
 	}
 }
 
@@ -169,8 +166,8 @@ var inputAnswerBudget = answerBudget
 // clamped between 4 and 6 ms.
 func answerBudget(clock uintptr, animating bool) time.Duration {
 	var interval, presentation int64
-	if answerRefreshInfo != nil {
-		answerRefreshInfo(clock, gdkFrameClockGetFrameTime(clock), &interval, &presentation)
+	if ffi.Sym.GdkFrameClockGetRefreshInfo != 0 {
+		ffi.GdkFrameClockGetRefreshInfo(clock, ffi.GdkFrameClockGetFrameTime(clock), &interval, &presentation)
 	}
 	refresh := time.Duration(interval) * time.Microsecond
 	if refresh <= 0 {

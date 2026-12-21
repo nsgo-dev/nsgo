@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -18,16 +19,8 @@ import (
 var portalTokenID atomic.Uint64
 
 var (
-	gdkX11DisplayGetXDisplay   func(display uintptr) uintptr
-	gdkX11DisplayErrorTrapPush func(display uintptr)
-	gdkX11DisplayErrorTrapPop  func(display uintptr) int32
-	x11DefaultRootWindow       func(display uintptr) uintptr
-	x11StringToKeysym          func(name *byte) uintptr
-	x11KeysymToKeycode         func(display, keysym uintptr) uint8
-	x11GrabKey                 func(display uintptr, keycode int32, modifiers uint32, root uintptr, ownerEvents, pointerMode, keyboardMode int32) int32
-	x11UngrabKey               func(display uintptr, keycode int32, modifiers uint32, root uintptr) int32
-	x11HotKeysReady            bool
-	bindX11HotKeys             = sync.OnceFunc(func() {
+	x11HotKeysReady bool
+	bindX11HotKeys  = sync.OnceFunc(func() {
 		if os.Getenv("WAYLAND_DISPLAY") != "" || strings.Contains(strings.ToLower(os.Getenv("GDK_BACKEND")), "wayland") || os.Getenv("DISPLAY") == "" {
 			return
 		}
@@ -47,14 +40,14 @@ var (
 				return
 			}
 		}
-		purego.RegisterLibFunc(&gdkX11DisplayGetXDisplay, gtkLib, "gdk_x11_display_get_xdisplay")
-		purego.RegisterLibFunc(&gdkX11DisplayErrorTrapPush, gtkLib, "gdk_x11_display_error_trap_push")
-		purego.RegisterLibFunc(&gdkX11DisplayErrorTrapPop, gtkLib, "gdk_x11_display_error_trap_pop")
-		purego.RegisterLibFunc(&x11DefaultRootWindow, lib, "XDefaultRootWindow")
-		purego.RegisterLibFunc(&x11StringToKeysym, lib, "XStringToKeysym")
-		purego.RegisterLibFunc(&x11KeysymToKeycode, lib, "XKeysymToKeycode")
-		purego.RegisterLibFunc(&x11GrabKey, lib, "XGrabKey")
-		purego.RegisterLibFunc(&x11UngrabKey, lib, "XUngrabKey")
+		bindSym(&ffi.Sym.GdkX11DisplayGetXdisplay, gtkLib, "gdk_x11_display_get_xdisplay")
+		bindSym(&ffi.Sym.GdkX11DisplayErrorTrapPush, gtkLib, "gdk_x11_display_error_trap_push")
+		bindSym(&ffi.Sym.GdkX11DisplayErrorTrapPop, gtkLib, "gdk_x11_display_error_trap_pop")
+		bindSym(&ffi.Sym.XDefaultRootWindow, lib, "XDefaultRootWindow")
+		bindSym(&ffi.Sym.XStringToKeysym, lib, "XStringToKeysym")
+		bindSym(&ffi.Sym.XKeysymToKeycode, lib, "XKeysymToKeycode")
+		bindSym(&ffi.Sym.XGrabKey, lib, "XGrabKey")
+		bindSym(&ffi.Sym.XUngrabKey, lib, "XUngrabKey")
 		x11HotKeysReady = true
 	})
 )
@@ -70,22 +63,15 @@ const (
 )
 
 var (
-	gVariantParse                    func(typ uintptr, text, limit, end *byte, err *uintptr) uintptr
-	gVariantNewObjectPath            func(path *byte) uintptr
-	gVariantLookupValue              func(value uintptr, key *byte, expectedType uintptr) uintptr
-	gVariantTakeRef                  func(value uintptr) uintptr
-	gDBusAddressGetForBusSync        func(busType int32, cancellable uintptr, err *uintptr) uintptr
-	gDBusConnectionGetUniqueName     func(conn uintptr) uintptr
-	gDBusConnectionSignalUnsubscribe func(conn uintptr, subscription uint32)
-	bindGlobalHotKeys                = sync.OnceFunc(func() {
+	bindGlobalHotKeys = sync.OnceFunc(func() {
 		bindNotifications()
-		purego.RegisterLibFunc(&gVariantParse, glibLib, "g_variant_parse")
-		purego.RegisterLibFunc(&gVariantNewObjectPath, glibLib, "g_variant_new_object_path")
-		purego.RegisterLibFunc(&gVariantLookupValue, glibLib, "g_variant_lookup_value")
-		purego.RegisterLibFunc(&gVariantTakeRef, glibLib, "g_variant_take_ref")
-		purego.RegisterLibFunc(&gDBusAddressGetForBusSync, gioLib, "g_dbus_address_get_for_bus_sync")
-		purego.RegisterLibFunc(&gDBusConnectionGetUniqueName, gioLib, "g_dbus_connection_get_unique_name")
-		purego.RegisterLibFunc(&gDBusConnectionSignalUnsubscribe, gioLib, "g_dbus_connection_signal_unsubscribe")
+		bindSym(&ffi.Sym.GVariantParse, glibLib, "g_variant_parse")
+		bindSym(&ffi.Sym.GVariantNewObjectPath, glibLib, "g_variant_new_object_path")
+		bindSym(&ffi.Sym.GVariantLookupValue, glibLib, "g_variant_lookup_value")
+		bindSym(&ffi.Sym.GVariantTakeRef, glibLib, "g_variant_take_ref")
+		bindSym(&ffi.Sym.GDbusAddressGetForBusSync, gioLib, "g_dbus_address_get_for_bus_sync")
+		bindSym(&ffi.Sym.GDbusConnectionGetUniqueName, gioLib, "g_dbus_connection_get_unique_name")
+		bindSym(&ffi.Sym.GDbusConnectionSignalUnsubscribe, gioLib, "g_dbus_connection_signal_unsubscribe")
 	})
 )
 
@@ -157,15 +143,15 @@ func (w *window) applyX11HotKeys(keys []driver.KeyBinding) (grabbed bool, taken 
 	if !x11HotKeysReady {
 		return false, nil
 	}
-	gdk := gdkDisplayGetDefault()
+	gdk := ffi.GdkDisplayGetDefault()
 	if gdk == 0 {
 		return false, nil
 	}
-	display := gdkX11DisplayGetXDisplay(gdk)
+	display := ffi.GdkX11DisplayGetXdisplay(gdk)
 	if display == 0 {
 		return false, nil
 	}
-	x := &x11HotKeys{gdk: gdk, display: display, root: x11DefaultRootWindow(display), bindings: map[x11HotKey]uint32{}}
+	x := &x11HotKeys{gdk: gdk, display: display, root: ffi.XDefaultRootWindow(display), bindings: map[x11HotKey]uint32{}}
 	type answer struct {
 		id    uint32
 		state driver.HotKeyState
@@ -182,11 +168,11 @@ func (w *window) applyX11HotKeys(keys []driver.KeyBinding) (grabbed bool, taken 
 		}
 		parts := strings.Split(trigger, "+")
 		name := parts[len(parts)-1]
-		keysym := x11StringToKeysym(cstr(name))
+		keysym := ffi.XStringToKeysym(cstr(name))
 		if keysym == 0 {
 			continue
 		}
-		keycode := x11KeysymToKeycode(display, keysym)
+		keycode := ffi.XKeysymToKeycode(display, keysym)
 		if keycode == 0 {
 			continue
 		}
@@ -204,11 +190,11 @@ func (w *window) applyX11HotKeys(keys []driver.KeyBinding) (grabbed bool, taken 
 			grabs = append(grabs, x11Grab{keycode: keycode, modifiers: mods | extra})
 		}
 		// A combination another client grabbed, such as the window manager's, fails with an asynchronous BadAccess, which GTK ends the process for outside an error trap. Popping the trap waits for the server's answer. Without owner events every grabbed press goes to the root window as a core event, even while the app's own window, whose keys GTK takes through XInput 2, has the focus.
-		gdkX11DisplayErrorTrapPush(gdk)
+		ffi.GdkX11DisplayErrorTrapPush(gdk)
 		for _, grab := range grabs {
-			x11GrabKey(display, int32(grab.keycode), grab.modifiers, x.root, 0, x11GrabModeAsync, x11GrabModeAsync)
+			ffi.XGrabKey(display, int32(grab.keycode), grab.modifiers, x.root, 0, x11GrabModeAsync, x11GrabModeAsync)
 		}
-		if gdkX11DisplayErrorTrapPop(gdk) != 0 {
+		if ffi.GdkX11DisplayErrorTrapPop(gdk) != 0 {
 			x.ungrab(grabs)
 			*verdict = driver.HotKeyTaken
 			continue
@@ -244,11 +230,11 @@ func (w *window) hotKeyState(id uint32, state driver.HotKeyState) {
 
 // ungrab releases grabs, those that failed included: XUngrabKey leaves other clients' grabs alone.
 func (x *x11HotKeys) ungrab(grabs []x11Grab) {
-	gdkX11DisplayErrorTrapPush(x.gdk)
+	ffi.GdkX11DisplayErrorTrapPush(x.gdk)
 	for _, grab := range grabs {
-		x11UngrabKey(x.display, int32(grab.keycode), grab.modifiers, x.root)
+		ffi.XUngrabKey(x.display, int32(grab.keycode), grab.modifiers, x.root)
 	}
-	_ = gdkX11DisplayErrorTrapPop(x.gdk)
+	_ = ffi.GdkX11DisplayErrorTrapPop(x.gdk)
 }
 
 func closeX11HotKeys(x *x11HotKeys) {
@@ -323,21 +309,21 @@ func portalBus(appID string) uintptr {
 	portalBusOnce.Do(func() {
 		const busSession, authClient, messageBus = 2, 1 << 0, 1 << 3
 		var err uintptr
-		address := gDBusAddressGetForBusSync(busSession, 0, &err)
+		address := ffi.GDbusAddressGetForBusSync(busSession, 0, &err)
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 			return
 		}
-		bus := gDBusConnectionNewForAddressSync(cstr(goString(address)), authClient|messageBus, 0, 0, &err)
+		bus := ffi.GDbusConnectionNewForAddressSync(cstr(goString(address)), authClient|messageBus, 0, 0, &err)
 		gFree(address)
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 			return
 		}
 		// A sandboxed app, or a portal without the registry, refuses the registration; the portal then finds the app's ID itself, as it does for a Flatpak.
 		if appID != "" {
 			gVariantUnrefNonZero(portalCall(bus, globalShortcutPath, globalRegistryIface, "Register",
-				gVariantNewString(cstr(appID)), portalVariant("a{sv}", "{}")))
+				ffi.GVariantNewString(cstr(appID)), portalVariant("a{sv}", "{}")))
 		}
 		portalBusConn = bus
 	})
@@ -352,7 +338,7 @@ func portalCall(bus uintptr, path, iface, method string, args ...uintptr) uintpt
 			ok = false
 			continue
 		}
-		args[i] = gVariantTakeRef(arg)
+		args[i] = ffi.GVariantTakeRef(arg)
 	}
 	defer func() {
 		for _, arg := range args {
@@ -364,14 +350,14 @@ func portalCall(bus uintptr, path, iface, method string, args ...uintptr) uintpt
 	}
 	var params uintptr
 	if len(args) > 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	} else {
-		params = gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	}
 	var err uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(globalShortcutName), cstr(path), cstr(iface), cstr(method), params, 0, 0, -1, 0, &err)
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(globalShortcutName), cstr(path), cstr(iface), cstr(method), params, 0, 0, -1, 0, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 		return 0
 	}
 	return reply
@@ -469,7 +455,7 @@ func (w *window) callHotKeyPortal(state *globalHotKeys, method string, args func
 		request := ""
 		if reply != 0 {
 			request = portalTupleText(reply, 0)
-			gVariantUnref(reply)
+			ffi.GVariantUnref(reply)
 		}
 		if request == awaited {
 			return
@@ -479,7 +465,7 @@ func (w *window) callHotKeyPortal(state *globalHotKeys, method string, args func
 				return
 			}
 			if state.requestSub != 0 {
-				gDBusConnectionSignalUnsubscribe(state.bus, state.requestSub)
+				ffi.GDbusConnectionSignalUnsubscribe(state.bus, state.requestSub)
 				state.requestSub = 0
 			}
 			if request == "" {
@@ -501,7 +487,7 @@ func (w *window) callHotKeyPortal(state *globalHotKeys, method string, args func
 }
 
 func subscribeGlobalHotKeyResponse(state *globalHotKeys, w *window) uint32 {
-	return gDBusConnectionSignalSubscribe(state.bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
+	return ffi.GDbusConnectionSignalSubscribe(state.bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
 		cstr(state.request), nil, 0, cbGlobalHotKeyResponse, w.handle, 0)
 }
 
@@ -516,10 +502,10 @@ func (w *window) closeHotKeys() {
 		return
 	}
 	if state.requestSub != 0 {
-		gDBusConnectionSignalUnsubscribe(state.bus, state.requestSub)
+		ffi.GDbusConnectionSignalUnsubscribe(state.bus, state.requestSub)
 	}
 	if state.activatedSub != 0 {
-		gDBusConnectionSignalUnsubscribe(state.bus, state.activatedSub)
+		ffi.GDbusConnectionSignalUnsubscribe(state.bus, state.activatedSub)
 	}
 	bus, path, iface := state.bus, state.session, globalSessionIface
 	if path == "" {
@@ -543,10 +529,10 @@ func globalHotKeyResponse(conn, sender, path, iface, signal, params, data uintpt
 		return
 	}
 	if state.requestSub != 0 {
-		gDBusConnectionSignalUnsubscribe(state.bus, state.requestSub)
+		ffi.GDbusConnectionSignalUnsubscribe(state.bus, state.requestSub)
 		state.requestSub = 0
 	}
-	if gVariantNChildren(params) < 2 || portalTupleUint32(params, 0) != 0 {
+	if ffi.GVariantNChildren(params) < 2 || portalTupleUint32(params, 0) != 0 {
 		status := driver.HotKeyUnsupported
 		if state.stage == globalHotKeyBinding {
 			status = driver.HotKeyTaken
@@ -555,8 +541,8 @@ func globalHotKeyResponse(conn, sender, path, iface, signal, params, data uintpt
 		w.closeHotKeys()
 		return
 	}
-	results := gVariantGetChildValue(params, 1)
-	defer gVariantUnref(results)
+	results := ffi.GVariantGetChildValue(params, 1)
+	defer ffi.GVariantUnref(results)
 	switch state.stage {
 	case globalHotKeyCreating:
 		session := portalLookupText(results, "session_handle")
@@ -567,7 +553,7 @@ func globalHotKeyResponse(conn, sender, path, iface, signal, params, data uintpt
 		}
 		state.session = session
 		// The portal emits Activated on its own object, naming the session in the first argument.
-		state.activatedSub = gDBusConnectionSignalSubscribe(state.bus, cstr(globalShortcutName), cstr(globalShortcutIface), cstr("Activated"),
+		state.activatedSub = ffi.GDbusConnectionSignalSubscribe(state.bus, cstr(globalShortcutName), cstr(globalShortcutIface), cstr("Activated"),
 			cstr(globalShortcutPath), nil, 0, cbGlobalHotKeyActivated, w.handle, 0)
 		if state.activatedSub == 0 {
 			w.hotKeyStates(state, driver.HotKeyUnsupported)
@@ -582,27 +568,27 @@ func globalHotKeyResponse(conn, sender, path, iface, signal, params, data uintpt
 		}
 		specs := state.specs
 		w.callHotKeyPortal(state, "BindShortcuts", func() []uintptr {
-			return []uintptr{gVariantNewObjectPath(cstr(session)), portalShortcuts(specs), gVariantNewString(cstr("")), portalOptions(token)}
+			return []uintptr{ffi.GVariantNewObjectPath(cstr(session)), portalShortcuts(specs), ffi.GVariantNewString(cstr("")), portalOptions(token)}
 		})
 	case globalHotKeyBinding:
 		// A successful request may bind only part of the requested set, or none: only the IDs in its shortcuts list are bound, and only they dispatch Activated. A session left with none is closed, as a refused one is.
-		shortcuts := gVariantLookupValue(results, cstr("shortcuts"), 0)
+		shortcuts := ffi.GVariantLookupValue(results, cstr("shortcuts"), 0)
 		if shortcuts == 0 {
 			w.hotKeyStates(state, driver.HotKeyUnsupported)
 			w.closeHotKeys()
 			return
 		}
-		defer gVariantUnref(shortcuts)
-		if goString(gVariantGetTypeString(shortcuts)) != "a(sa{sv})" {
+		defer ffi.GVariantUnref(shortcuts)
+		if goString(ffi.GVariantGetTypeString(shortcuts)) != "a(sa{sv})" {
 			w.hotKeyStates(state, driver.HotKeyUnsupported)
 			w.closeHotKeys()
 			return
 		}
 		bound := make(map[string]bool)
-		for i := range gVariantNChildren(shortcuts) {
-			shortcut := gVariantGetChildValue(shortcuts, i)
+		for i := range ffi.GVariantNChildren(shortcuts) {
+			shortcut := ffi.GVariantGetChildValue(shortcuts, i)
 			bound[portalTupleText(shortcut, 0)] = true
-			gVariantUnref(shortcut)
+			ffi.GVariantUnref(shortcut)
 		}
 		for _, spec := range state.specs {
 			status := driver.HotKeyRegistered
@@ -621,7 +607,7 @@ func globalHotKeyResponse(conn, sender, path, iface, signal, params, data uintpt
 // globalHotKeyActivated hears the portal's Activated(o session_handle, s shortcut_id, t timestamp, a{sv} options).
 func globalHotKeyActivated(conn, sender, path, iface, signal, params, data uintptr) {
 	w := windowOf(data)
-	if w == nil || w.closing.Load() || w.engine == nil || w.hotKeys == nil || w.hotKeys.session == "" || gVariantNChildren(params) < 2 {
+	if w == nil || w.closing.Load() || w.engine == nil || w.hotKeys == nil || w.hotKeys.session == "" || ffi.GVariantNChildren(params) < 2 {
 		return
 	}
 	if portalTupleText(params, 0) != w.hotKeys.session {
@@ -651,7 +637,7 @@ func portalRequestPath(bus uintptr, token string) string {
 }
 
 func portalHandlePath(bus uintptr, kind, token string) string {
-	name := goString(gDBusConnectionGetUniqueName(bus))
+	name := goString(ffi.GDbusConnectionGetUniqueName(bus))
 	if name == "" {
 		return ""
 	}
@@ -678,12 +664,12 @@ func portalShortcuts(specs []globalHotKeySpec) uintptr {
 
 // portalVariant parses text as a value of typeName, 0 when it is not one. g_variant_parse returns a reference the caller owns, never a floating one, which portalCall takes.
 func portalVariant(typeName, text string) uintptr {
-	typ := gVariantTypeNew(cstr(typeName))
-	defer gVariantTypeFree(typ)
+	typ := ffi.GVariantTypeNew(cstr(typeName))
+	defer ffi.GVariantTypeFree(typ)
 	var err uintptr
-	value := gVariantParse(typ, cstr(text), nil, nil, &err)
+	value := ffi.GVariantParse(typ, cstr(text), nil, nil, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 		return 0
 	}
 	return value
@@ -694,48 +680,48 @@ func portalQuote(s string) string {
 }
 
 func portalTupleUint32(tuple uintptr, index int) uint32 {
-	value := gVariantGetChildValue(tuple, uintptr(index))
-	defer gVariantUnref(value)
-	return gVariantGetUint32(value)
+	value := ffi.GVariantGetChildValue(tuple, uintptr(index))
+	defer ffi.GVariantUnref(value)
+	return ffi.GVariantGetUint32(value)
 }
 
 func portalTupleText(tuple uintptr, index int) string {
-	value := gVariantGetChildValue(tuple, uintptr(index))
-	defer gVariantUnref(value)
+	value := ffi.GVariantGetChildValue(tuple, uintptr(index))
+	defer ffi.GVariantUnref(value)
 	return portalValueText(value)
 }
 
 func portalLookupText(dict uintptr, key string) string {
-	value := gVariantLookupValue(dict, cstr(key), 0)
+	value := ffi.GVariantLookupValue(dict, cstr(key), 0)
 	if value == 0 {
 		return ""
 	}
-	defer gVariantUnref(value)
+	defer ffi.GVariantUnref(value)
 	return portalValueText(value)
 }
 
 func portalValueText(value uintptr) string {
 	original := value
-	for value != 0 && strings.HasPrefix(goString(gVariantGetTypeString(value)), "v") {
-		inner := gVariantGetVariant(value)
+	for value != 0 && strings.HasPrefix(goString(ffi.GVariantGetTypeString(value)), "v") {
+		inner := ffi.GVariantGetVariant(value)
 		if value != original {
-			gVariantUnref(value)
+			ffi.GVariantUnref(value)
 		}
 		value = inner
 	}
 	if value == 0 {
 		return ""
 	}
-	typ := goString(gVariantGetTypeString(value))
+	typ := goString(ffi.GVariantGetTypeString(value))
 	if typ != "s" && typ != "o" {
 		if value != original {
-			gVariantUnref(value)
+			ffi.GVariantUnref(value)
 		}
 		return ""
 	}
-	text := goString(gVariantGetString(value, 0))
+	text := goString(ffi.GVariantGetString(value, 0))
 	if value != original {
-		gVariantUnref(value)
+		ffi.GVariantUnref(value)
 	}
 	return text
 }

@@ -8,23 +8,18 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // The X11 translator retains the provenance GTK's GdkEvent omits: the XI2 source device and the request serial. Match only NSGo's own XTest requests, then retain their GDK events so every controller admits the same event. All state belongs to the GTK thread; ordinary apps never install this hook.
 var testWebInput struct {
 	display      uintptr
-	nextRequest  func(uintptr) uintptr
-	translate    func(uintptr, *xInputCookie, uintptr) int32
 	sources      map[int32]bool
 	requests     [128]uintptr
 	requestNext  int
 	events       []testWebEvent
 	approved     [64]uintptr
 	approvedNext int
-	ref          func(uintptr) uintptr
-	unref        func(uintptr)
-	surface      func(uintptr) uintptr
-	keycode      func(uintptr) uint32
 }
 
 type xInputCookie struct {
@@ -70,12 +65,10 @@ func prepareTestWebInput(display uintptr) bool {
 	if err != nil {
 		return false
 	}
-	var query func(uintptr, int32, *int32) *xiDeviceInfo
-	var free func(*xiDeviceInfo)
-	purego.RegisterLibFunc(&query, xi, "XIQueryDevice")
-	purego.RegisterLibFunc(&free, xi, "XIFreeDeviceInfo")
+	bindSym(&ffi.Sym.XIQueryDevice, xi, "XIQueryDevice")
+	bindSym(&ffi.Sym.XIFreeDeviceInfo, xi, "XIFreeDeviceInfo")
 	var count int32
-	devices := query(display, 0, &count)
+	devices := xIQueryDevice(display, 0, &count)
 	testWebInput.sources = map[int32]bool{}
 	if devices != nil {
 		for _, device := range unsafe.Slice(devices, count) {
@@ -84,7 +77,7 @@ func prepareTestWebInput(display uintptr) bool {
 				testWebInput.sources[device.id] = true
 			}
 		}
-		free(devices)
+		xIFreeDeviceInfo(devices)
 	}
 	if len(testWebInput.sources) == 0 {
 		return false
@@ -93,21 +86,20 @@ func prepareTestWebInput(display uintptr) bool {
 	if err != nil {
 		return false
 	}
-	var extension func(uintptr, string, *int32, *int32, *int32) int32
-	var setTranslator func(uintptr, int32, uintptr) uintptr
-	purego.RegisterLibFunc(&extension, x11, "XQueryExtension")
-	purego.RegisterLibFunc(&setTranslator, x11, "XESetWireToEventCookie")
-	purego.RegisterLibFunc(&testWebInput.nextRequest, x11, "XNextRequest")
-	purego.RegisterLibFunc(&testWebInput.ref, gtkLib, "gdk_event_ref")
-	purego.RegisterLibFunc(&testWebInput.unref, gtkLib, "gdk_event_unref")
-	purego.RegisterLibFunc(&testWebInput.surface, gtkLib, "gdk_event_get_surface")
-	purego.RegisterLibFunc(&testWebInput.keycode, gtkLib, "gdk_key_event_get_keycode")
+	bindSym(&ffi.Sym.XQueryExtension, x11, "XQueryExtension")
+	bindSym(&ffi.Sym.XESetWireToEventCookie, x11, "XESetWireToEventCookie")
+	bindSym(&ffi.Sym.XNextRequest, x11, "XNextRequest")
+	bindSym(&ffi.Sym.GdkEventRef, gtkLib, "gdk_event_ref")
+	bindSym(&ffi.Sym.GdkEventUnref, gtkLib, "gdk_event_unref")
+	bindSym(&ffi.Sym.GdkEventGetSurface, gtkLib, "gdk_event_get_surface")
+	bindSym(&ffi.Sym.GdkKeyEventGetKeycode, gtkLib, "gdk_key_event_get_keycode")
 	var opcode, firstEvent, firstError int32
-	if extension(display, "XInputExtension", &opcode, &firstEvent, &firstError) == 0 {
+	if xQueryExtension(display, "XInputExtension", &opcode, &firstEvent, &firstError) == 0 {
 		return false
 	}
-	callback := purego.NewCallback(func(d uintptr, cookie *xInputCookie, wire uintptr) int32 {
-		result := testWebInput.translate(d, cookie, wire)
+	callback := ffi.TestWebInputWireToEvent(func(d uintptr, p unsafe.Pointer, wire uintptr) int32 {
+		cookie := (*xInputCookie)(p)
+		result := previousWireToEvent(d, cookie, wire)
 		if result == 0 || cookie.data == nil || cookie.event < 2 || cookie.event > 6 {
 			return result
 		}
@@ -115,12 +107,12 @@ func prepareTestWebInput(display uintptr) bool {
 		rememberTestWebInput(*e)
 		return result
 	})
-	previous := setTranslator(display, opcode, callback)
+	previous := ffi.XESetWireToEventCookie(display, opcode, callback)
 	if previous == 0 {
-		setTranslator(display, opcode, previous)
+		ffi.XESetWireToEventCookie(display, opcode, previous)
 		return false
 	}
-	purego.RegisterFunc(&testWebInput.translate, previous)
+	ffi.Sym.PreviousWireToEvent = previous
 	testWebInput.display = display
 	return true
 }
@@ -130,7 +122,7 @@ func recordTestWebInput(display uintptr) {
 		return
 	}
 	i := testWebInput.requestNext % len(testWebInput.requests)
-	testWebInput.requests[i] = testWebInput.nextRequest(display)
+	testWebInput.requests[i] = ffi.XNextRequest(display)
 	testWebInput.requestNext++
 }
 
@@ -147,10 +139,10 @@ func isTestWebInputEvent(event uintptr) bool {
 	case 2, 3:
 		detail = gdkButtonEventGetButton(event)
 	case 4, 5:
-		detail = testWebInput.keycode(event)
+		detail = ffi.GdkKeyEventGetKeycode(event)
 	case 15:
 		// GDK makes a scroll of the press of a wheel button, 4 to 7 for up, down, left and right.
-		dir := gdkScrollEventGetDirection(event)
+		dir := ffi.GdkScrollEventGetDirection(event)
 		if dir < 0 || dir > 3 {
 			return false
 		}
@@ -159,12 +151,12 @@ func isTestWebInputEvent(event uintptr) bool {
 	default:
 		return false
 	}
-	tm := gdkEventGetTime(event)
-	surface := testWebInput.surface(event)
+	tm := ffi.GdkEventGetTime(event)
+	surface := ffi.GdkEventGetSurface(event)
 	if surface == 0 {
 		return false
 	}
-	window := gdkX11SurfaceGetXID(surface)
+	window := ffi.GdkX11SurfaceGetXid(surface)
 	// Wire events are queued in dispatch order. Include rejected physical events so one with the same millisecond and detail cannot borrow the approval of the following scripted event.
 	for n, e := range testWebInput.events {
 		if e.kind != kind || e.time != tm || e.detail != detail || e.window != window {
@@ -179,9 +171,9 @@ func isTestWebInputEvent(event uintptr) bool {
 		}
 		i := testWebInput.approvedNext % len(testWebInput.approved)
 		if old := testWebInput.approved[i]; old != 0 {
-			testWebInput.unref(old)
+			ffi.GdkEventUnref(old)
 		}
-		testWebInput.approved[i] = testWebInput.ref(event)
+		testWebInput.approved[i] = ffi.GdkEventRef(event)
 		testWebInput.approvedNext++
 		return true
 	}
@@ -216,4 +208,18 @@ func rememberTestWebInput(e xInputDeviceEvent) {
 		detail = 0
 	}
 	testWebInput.events = append(testWebInput.events, testWebEvent{kind: kind, time: uint32(e.time), detail: detail, window: e.window, trusted: trusted})
+}
+
+func xIQueryDevice(a0 uintptr, a1 int32, a2 *int32) *xiDeviceInfo {
+	return (*xiDeviceInfo)(ffi.XIQueryDevice(a0, a1, a2))
+}
+
+func xIFreeDeviceInfo(a0 *xiDeviceInfo) { ffi.XIFreeDeviceInfo(unsafe.Pointer(a0)) }
+
+func xQueryExtension(a0 uintptr, a1 string, a2 *int32, a3 *int32, a4 *int32) int32 {
+	return ffi.XQueryExtension(a0, cstr(a1), a2, a3, a4)
+}
+
+func previousWireToEvent(a0 uintptr, a1 *xInputCookie, a2 uintptr) int32 {
+	return ffi.PreviousWireToEvent(a0, unsafe.Pointer(a1), a2)
 }

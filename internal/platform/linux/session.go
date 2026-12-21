@@ -5,19 +5,17 @@ package linux
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const inhibitPortal = "org.freedesktop.portal.Inhibit"
 
 var (
-	gDBusConnectionCall func(bus uintptr, name, path, iface, method *byte, params, replyType uintptr,
-		flags uint32, timeout int32, cancellable, callback, data uintptr)
 	bindSession = sync.OnceFunc(func() {
 		bindGlobalHotKeys()
-		purego.RegisterLibFunc(&gDBusConnectionCall, gioLib, "g_dbus_connection_call")
+		bindSym(&ffi.Sym.GDbusConnectionCall, gioLib, "g_dbus_connection_call")
 	})
-	cbSessionState = sync.OnceValue(func() uintptr { return purego.NewCallback(sessionStateChanged) })
+	cbSessionState = sync.OnceValue(func() uintptr { return ffi.SessionStateChanged(sessionStateChanged) })
 )
 
 type sessionMonitor struct {
@@ -48,10 +46,10 @@ func (w *window) watchSession() {
 			w.session = &sessionMonitor{bus: bus, request: request, path: path}
 			// Subscribe before CreateMonitor so even the first state change can
 			// be matched against the session handle the portal will derive.
-			w.session.sub = gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName),
+			w.session.sub = ffi.GDbusConnectionSignalSubscribe(bus, cstr(globalShortcutName),
 				cstr(inhibitPortal), cstr("StateChanged"), cstr(globalShortcutPath), nil, 0, cbSessionState(), w.handle, 0)
 			sessionCall(bus, globalShortcutPath, inhibitPortal, "CreateMonitor",
-				gVariantNewString(cstr("")), portalCreateOptions(token))
+				ffi.GVariantNewString(cstr("")), portalCreateOptions(token))
 		})
 	})
 }
@@ -62,7 +60,7 @@ func (w *window) unwatchSession() {
 		return
 	}
 	w.session = nil
-	gDBusConnectionSignalUnsubscribe(m.bus, m.sub)
+	ffi.GDbusConnectionSignalUnsubscribe(m.bus, m.sub)
 	sessionCall(m.bus, m.request, globalRequestIface, "Close")
 	sessionCall(m.bus, m.path, globalSessionIface, "Close")
 }
@@ -71,9 +69,9 @@ func (w *window) unwatchSession() {
 func sessionCall(bus uintptr, path, iface, method string, args ...uintptr) {
 	var params uintptr
 	if len(args) > 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	}
-	gDBusConnectionCall(bus, cstr(globalShortcutName), cstr(path), cstr(iface), cstr(method),
+	ffi.GDbusConnectionCall(bus, cstr(globalShortcutName), cstr(path), cstr(iface), cstr(method),
 		params, 0, 0, -1, 0, 0, 0)
 }
 
@@ -86,17 +84,17 @@ func sessionStateChanged(conn, sender, path, iface, signal, params, data uintptr
 	if portalTupleText(params, 0) != m.path {
 		return
 	}
-	dict := gVariantGetChildValue(params, 1)
-	state := gVariantLookupValue(dict, cstr("session-state"), 0)
-	gVariantUnref(dict)
+	dict := ffi.GVariantGetChildValue(params, 1)
+	state := ffi.GVariantLookupValue(dict, cstr("session-state"), 0)
+	ffi.GVariantUnref(dict)
 	if state == 0 {
 		return
 	}
-	value := gVariantGetUint32(state)
-	gVariantUnref(state)
+	value := ffi.GVariantGetUint32(state)
+	ffi.GVariantUnref(state)
 	switch value {
 	case 2: // Query End. Acknowledge immediately, since the desktop may still cancel logout.
-		sessionCall(m.bus, globalShortcutPath, inhibitPortal, "QueryEndResponse", gVariantNewObjectPath(cstr(m.path)))
+		sessionCall(m.bus, globalShortcutPath, inhibitPortal, "QueryEndResponse", ffi.GVariantNewObjectPath(cstr(m.path)))
 	case 3: // Ending. The app has its bounded OnQuit interval to save its state.
 		w.shutdown(true)
 	}

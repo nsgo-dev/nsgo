@@ -11,10 +11,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func testLinuxMenuPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
@@ -51,24 +50,19 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 		return core.View{}
 	}, Options{Title: "menu-icons", Width: 360, Height: 240})
 	waitForTitle(t, w, "menu-icons|ready")
-	var getCSSName func(uintptr) uintptr
-	var popoverType func() uintptr
-	var getSensitive func(uintptr) int32
-	var labelType func() uintptr
-	var labelText func(uintptr) uintptr
 	w.onLoop(t, func() {
-		purego.RegisterLibFunc(&getCSSName, gtkLib, "gtk_widget_get_css_name")
-		purego.RegisterLibFunc(&popoverType, gtkLib, "gtk_popover_get_type")
-		purego.RegisterLibFunc(&getSensitive, gtkLib, "gtk_widget_get_sensitive")
-		purego.RegisterLibFunc(&labelType, gtkLib, "gtk_label_get_type")
-		purego.RegisterLibFunc(&labelText, gtkLib, "gtk_label_get_text")
+		bindSym(&ffi.Sym.GtkWidgetGetCssName, gtkLib, "gtk_widget_get_css_name")
+		bindSym(&ffi.Sym.GtkPopoverGetType, gtkLib, "gtk_popover_get_type")
+		bindSym(&ffi.Sym.GtkWidgetGetSensitive, gtkLib, "gtk_widget_get_sensitive")
+		bindSym(&ffi.Sym.GtkLabelGetType, gtkLib, "gtk_label_get_type")
+		bindSym(&ffi.Sym.GtkLabelGetText, gtkLib, "gtk_label_get_text")
 	})
 	var mappedLabel func(uintptr, string) bool
 	mappedLabel = func(widget uintptr, text string) bool {
-		if gTypeIsA(widget, labelType()) != 0 && goString(labelText(widget)) == text {
-			return gtkWidgetGetMapped(widget) != 0 && gtkWidgetGetWidth(widget) > 0
+		if ffi.GTypeCheckInstanceIsA(widget, ffi.GtkLabelGetType()) != 0 && goString(ffi.GtkLabelGetText(widget)) == text {
+			return ffi.GtkWidgetGetMapped(widget) != 0 && gtkWidgetGetWidth(widget) > 0
 		}
-		for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+		for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 			if mappedLabel(child, text) {
 				return true
 			}
@@ -77,10 +71,10 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 	}
 	var findPopover func(uintptr) uintptr
 	findPopover = func(widget uintptr) uintptr {
-		if gTypeIsA(widget, popoverType()) != 0 {
+		if ffi.GTypeCheckInstanceIsA(widget, ffi.GtkPopoverGetType()) != 0 {
 			return widget
 		}
-		for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+		for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 			if popover := findPopover(child); popover != 0 {
 				return popover
 			}
@@ -92,11 +86,11 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 		found := map[string]nativeRow{}
 		var walk func(uintptr)
 		walk = func(widget uintptr) {
-			if gTypeIsA(widget, gtkImageGetType()) != 0 {
-				if icon := gtkImageGetGicon(widget); icon != 0 && gTypeIsA(icon, gBytesIconGetType()) != 0 {
-					row := gtkWidgetGetParent(widget)
-					for row != 0 && goString(getCSSName(row)) != "modelbutton" {
-						row = gtkWidgetGetParent(row)
+			if ffi.GTypeCheckInstanceIsA(widget, ffi.GtkImageGetType()) != 0 {
+				if icon := ffi.GtkImageGetGicon(widget); icon != 0 && ffi.GTypeCheckInstanceIsA(icon, ffi.GBytesIconGetType()) != 0 {
+					row := ffi.GtkWidgetGetParent(widget)
+					for row != 0 && goString(ffi.GtkWidgetGetCssName(row)) != "modelbutton" {
+						row = ffi.GtkWidgetGetParent(row)
 					}
 					if row != 0 {
 						var text uintptr
@@ -106,7 +100,7 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 					}
 				}
 			}
-			for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+			for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 				walk(child)
 			}
 		}
@@ -121,7 +115,7 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 				found := rows(root)
 				for _, name := range names {
 					r := found[name]
-					if r.image == 0 || gtkWidgetGetMapped(r.image) == 0 || gtkWidgetGetWidth(r.image) <= 0 || gtkWidgetGetHeight(r.image) <= 0 || !mappedLabel(r.row, name) {
+					if r.image == 0 || ffi.GtkWidgetGetMapped(r.image) == 0 || gtkWidgetGetWidth(r.image) <= 0 || gtkWidgetGetHeight(r.image) <= 0 || !mappedLabel(r.row, name) {
 						ready = false
 					}
 				}
@@ -141,7 +135,7 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 			t.Error("menu bar has no native popover")
 			return
 		}
-		gtkPopoverPopup(popover)
+		ffi.GtkPopoverPopup(popover)
 	})
 	if popover == 0 {
 		return
@@ -161,36 +155,36 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 			if role != tc.role || iconic != 0 || (tc.role != 0 && active != 1) {
 				t.Errorf("%s: role=%d active=%d iconic=%d", tc.name, role, active, iconic)
 			}
-			if gtkWidgetGrabFocus(r.row) == 0 {
+			if ffi.GtkWidgetGrabFocus(r.row) == 0 {
 				t.Errorf("%s: native row did not take keyboard focus", tc.name)
 			}
 			// A GTK update must not hide the app's image again.
-			gtkWidgetSetVisible(r.image, 0)
-			if gtkWidgetGetVisible(r.image) == 0 {
+			ffi.GtkWidgetSetVisible(r.image, 0)
+			if ffi.GtkWidgetGetVisible(r.image) == 0 {
 				t.Errorf("%s: image stayed hidden after visibility update", tc.name)
 			}
 		}
-		if getSensitive(found["Disabled"].row) != 0 {
+		if ffi.GtkWidgetGetSensitive(found["Disabled"].row) != 0 {
 			t.Error("disabled row became sensitive")
 		}
-		gSignalEmitByName(found["More"].row, cstr("clicked"))
+		ffi.GSignalEmitByName(found["More"].row, cstr("clicked"))
 	})
 	waitMapped(popover, "Inside")
 	w.onLoop(t, func() {
-		gtkPopoverPopdown(popover)
+		ffi.GtkPopoverPopdown(popover)
 		w.popupMenu([]driver.MenuEntry{{Label: "Popup", ID: 100, Icon: icon}}, driver.Point{X: 40, Y: 40}, 10)
 		popover = w.popover
 	})
 	waitMapped(popover, "Popup")
-	w.onLoop(t, func() { gtkPopoverPopdown(popover) })
+	w.onLoop(t, func() { ffi.GtkPopoverPopdown(popover) })
 	// Rebuild and activate an icon-bearing native row through GTK's own signal.
 	w.onLoop(t, func() {
 		w.setMenu(w.chrome.menu)
 		popover = findPopover(w.menuBar)
-		gtkPopoverPopup(popover)
+		ffi.GtkPopoverPopup(popover)
 	})
 	waitMapped(popover, "Plain")
-	w.onLoop(t, func() { gSignalEmitByName(rows(popover)["Plain"].row, cstr("clicked")) })
+	w.onLoop(t, func() { ffi.GSignalEmitByName(rows(popover)["Plain"].row, cstr("clicked")) })
 	waitForTitle(t, w, "menu-icons|plain")
 }
 
@@ -236,12 +230,8 @@ func TestGMenuItemAttachesSerializedIcon(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var (
-		getAttr     func(model uintptr, itemIndex int32, attr *byte, expectedType uintptr) uintptr
-		getItemLink func(model uintptr, itemIndex int32, link *byte) uintptr
-	)
-	purego.RegisterLibFunc(&getAttr, gioLib, "g_menu_model_get_item_attribute_value")
-	purego.RegisterLibFunc(&getItemLink, gioLib, "g_menu_model_get_item_link")
+	bindSym(&ffi.Sym.GMenuModelGetItemAttributeValue, gioLib, "g_menu_model_get_item_attribute_value")
+	bindSym(&ffi.Sym.GMenuModelGetItemLink, gioLib, "g_menu_model_get_item_link")
 
 	pngData := testLinuxMenuPNG(t, 16, 16, color.NRGBA{R: 0x30, G: 0xa0, B: 0x50, A: 0xff})
 	monoSVG, err := driver.ParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" fill="currentColor"/></svg>`))
@@ -249,7 +239,7 @@ func TestGMenuItemAttachesSerializedIcon(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := &window{actionRefs: map[uintptr]menuRef{}, actionGroup: gSimpleActionGroupNew()}
+	w := &window{actionRefs: map[uintptr]menuRef{}, actionGroup: ffi.GSimpleActionGroupNew()}
 	defer gObjectUnref(w.actionGroup)
 
 	sub := w.buildSubmenu([]driver.MenuEntry{
@@ -259,25 +249,25 @@ func TestGMenuItemAttachesSerializedIcon(t *testing.T) {
 	})
 	defer gObjectUnref(sub)
 
-	section := getItemLink(sub, 0, cstr("section"))
+	section := ffi.GMenuModelGetItemLink(sub, 0, cstr("section"))
 	if section == 0 {
 		t.Fatal("submenu has no section")
 	}
 	defer gObjectUnref(section)
 
-	if v := getAttr(section, 0, cstr("icon"), 0); v == 0 {
+	if v := ffi.GMenuModelGetItemAttributeValue(section, 0, cstr("icon"), 0); v == 0 {
 		t.Error("item 0 (With PNG) has no icon attribute")
 	} else {
-		gVariantUnref(v)
+		ffi.GVariantUnref(v)
 	}
-	if v := getAttr(section, 1, cstr("icon"), 0); v != 0 {
-		gVariantUnref(v)
+	if v := ffi.GMenuModelGetItemAttributeValue(section, 1, cstr("icon"), 0); v != 0 {
+		ffi.GVariantUnref(v)
 		t.Error("item 1 (Plain) unexpectedly has an icon attribute")
 	}
-	if v := getAttr(section, 2, cstr("icon"), 0); v == 0 {
+	if v := ffi.GMenuModelGetItemAttributeValue(section, 2, cstr("icon"), 0); v == 0 {
 		t.Error("item 2 (Submenu with SVG) has no icon attribute")
 	} else {
-		gVariantUnref(v)
+		ffi.GVariantUnref(v)
 	}
 
 	// dbusmenu icon-data property for Linux tray menus.
@@ -286,11 +276,11 @@ func TestGMenuItemAttachesSerializedIcon(t *testing.T) {
 	if v := itemProperty(withIcon, false, "icon-data"); v == 0 {
 		t.Error("dbusmenu itemProperty icon-data returned 0 for item with icon")
 	} else {
-		gVariantUnref(v)
+		ffi.GVariantUnref(v)
 	}
 	plain := &driver.MenuEntry{Label: "Plain"}
 	if v := itemProperty(plain, false, "icon-data"); v != 0 {
-		gVariantUnref(v)
+		ffi.GVariantUnref(v)
 		t.Error("dbusmenu itemProperty icon-data returned non-zero for plain item")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func (w *window) shownDark() bool {
@@ -46,16 +47,16 @@ func (w *window) attachMenuIcon(item uintptr, icon driver.MenuIcon) {
 	if len(pngData) == 0 {
 		return
 	}
-	bytes := gBytesNew(unsafe.Pointer(&pngData[0]), uintptr(len(pngData)))
+	bytes := ffi.GBytesNew(unsafe.Pointer(&pngData[0]), uintptr(len(pngData)))
 	if bytes == 0 {
 		return
 	}
-	gicon := gBytesIconNew(bytes)
-	gBytesUnref(bytes)
+	gicon := ffi.GBytesIconNew(bytes)
+	ffi.GBytesUnref(bytes)
 	if gicon == 0 {
 		return
 	}
-	gMenuItemSetIcon(item, gicon)
+	ffi.GMenuItemSetIcon(item, gicon)
 	gObjectUnref(gicon)
 }
 
@@ -64,25 +65,25 @@ func showMenuIcons(widget uintptr) {
 	if widget == 0 {
 		return
 	}
-	if gTypeIsA(widget, gtkImageGetType()) != 0 {
-		icon := gtkImageGetGicon(widget)
-		if icon != 0 && gTypeIsA(icon, gBytesIconGetType()) != 0 {
-			if gObjectGetData(widget, cstr("nsgo-menu-icon")) == 0 {
-				gObjectSetData(widget, cstr("nsgo-menu-icon"), 1)
+	if ffi.GTypeCheckInstanceIsA(widget, ffi.GtkImageGetType()) != 0 {
+		icon := ffi.GtkImageGetGicon(widget)
+		if icon != 0 && ffi.GTypeCheckInstanceIsA(icon, ffi.GBytesIconGetType()) != 0 {
+			if ffi.GObjectGetData(widget, cstr("nsgo-menu-icon")) == 0 {
+				ffi.GObjectSetData(widget, cstr("nsgo-menu-icon"), 1)
 				gSignalConnect(widget, "notify::visible", cbMenuIconVisible, 0)
 			}
-			gtkWidgetSetVisible(widget, 1)
+			ffi.GtkWidgetSetVisible(widget, 1)
 		}
 	}
-	for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+	for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 		showMenuIcons(child)
 	}
 }
 
 func menuIconVisibleCallback(image, spec, data uintptr) {
 	// GTK can reapply its visibility policy when updating the label or shortcut. Setting an already visible widget does not emit another notification.
-	if gtkWidgetGetVisible(image) == 0 {
-		gtkWidgetSetVisible(image, 1)
+	if ffi.GtkWidgetGetVisible(image) == 0 {
+		ffi.GtkWidgetSetVisible(image, 1)
 	}
 }
 

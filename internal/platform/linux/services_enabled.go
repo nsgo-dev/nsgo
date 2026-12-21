@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/speechd"
 )
 
@@ -164,9 +165,9 @@ func (*window) EnableCamera() {
 func (*window) EnableNotifications() {
 	enableHTTP()
 	linuxNotifyCBOnce.Do(func() {
-		cbNotificationAction = newCallback(notificationActionCallback)
-		cbNotificationClosed = newCallback(notificationClosedCallback)
-		cbNotificationReplied = newCallback(notificationRepliedCallback)
+		cbNotificationAction = ffi.NotificationActionCallback(notificationActionCallback)
+		cbNotificationClosed = ffi.NotificationClosedCallback(notificationClosedCallback)
+		cbNotificationReplied = ffi.NotificationRepliedCallback(notificationRepliedCallback)
 	})
 	linuxNotifications.Enable((*window).notify)
 	linuxNotificationsStop.Enable(stopScheduledNotifications)
@@ -186,9 +187,9 @@ func (*window) EnableCapture() { linuxCaptures.Enable((*window).capture) }
 // EnableQuickLook implements driver.QuickLookEnabler.
 func (*window) EnableQuickLook() {
 	linuxQuickLookCBOnce.Do(func() {
-		cbPreviewSelection = newCallback(previewSelectionCallback)
-		cbPreviewProperties = newCallback(previewPropertiesCallback)
-		cbPreviewOwner = newCallback(previewOwnerCallback)
+		cbPreviewSelection = ffi.PreviewSelectionCallback(previewSelectionCallback)
+		cbPreviewProperties = ffi.PreviewPropertiesCallback(previewPropertiesCallback)
+		cbPreviewOwner = ffi.PreviewOwnerCallback(previewOwnerCallback)
 	})
 	linuxQuickLooks.Enable((*window).quickLook)
 	linuxQuickLookClose.Enable((*window).closeQuickLook)
@@ -197,7 +198,7 @@ func (*window) EnableQuickLook() {
 // EnableFilePickers implements driver.FilePickerEnabler.
 func (*window) EnableFilePickers() {
 	linuxColorPickCBOnce.Do(func() {
-		cbColorPickResponse = newCallback(colorPickResponse)
+		cbColorPickResponse = ffi.ColorPickResponse(colorPickResponse)
 	})
 	linuxFilePickers.Enable(func(w *window, it *driver.MountItem) {
 		switch it.Kind {

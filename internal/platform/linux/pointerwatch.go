@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
@@ -30,7 +31,6 @@ const (
 )
 
 var (
-	gdkX11SurfaceLookup     func(display, xid uintptr) uintptr
 	bindX11PointerWatchOnce sync.Once
 	cbX11PointerWatch       uintptr
 )
@@ -39,9 +39,9 @@ func bindX11PointerWatch() {
 	bindX11PointerWatchOnce.Do(func() {
 		bindX11HotKeys()
 		if _, err := purego.Dlsym(gtkLib, "gdk_x11_surface_lookup_for_display"); err == nil {
-			purego.RegisterLibFunc(&gdkX11SurfaceLookup, gtkLib, "gdk_x11_surface_lookup_for_display")
+			bindSym(&ffi.Sym.GdkX11SurfaceLookupForDisplay, gtkLib, "gdk_x11_surface_lookup_for_display")
 		}
-		cbX11PointerWatch = newCallback(x11PointerWatchEvent)
+		cbX11PointerWatch = ffi.X11PointerWatchEvent(x11PointerWatchEvent)
 	})
 }
 
@@ -137,7 +137,7 @@ func (w *window) startPointerWatch() {
 		}
 		return
 	}
-	x11Flush(s.display)
+	ffi.XFlush(s.display)
 
 	linuxPointerWatch.mu.Lock()
 	linuxPointerWatch.handler = handler
@@ -174,7 +174,7 @@ func (w *window) stopPointerWatch() {
 		}
 		s.watchRaw = false
 		s.syncRawMask()
-		x11Flush(s.display)
+		ffi.XFlush(s.display)
 	}
 }
 
@@ -199,10 +199,10 @@ func x11PointerWatchEvent(_ uintptr, event, _ uintptr) int32 {
 		return 0
 	}
 	if cookie.data == 0 {
-		if xPointer.getEventData(s.display, cookie) == 0 {
+		if xGetEventData(s.display, cookie) == 0 {
 			return 0
 		}
-		defer xPointer.freeEventData(s.display, cookie)
+		defer xFreeEventData(s.display, cookie)
 	}
 	raw := (*xiRawEvent)(cPointer(cookie.data))
 	at := linuxMonotonicNow()
@@ -210,12 +210,12 @@ func x11PointerWatchEvent(_ uintptr, event, _ uintptr) int32 {
 	var rootRet, childRet uintptr
 	var rootX, rootY, winX, winY int32
 	var mask uint32
-	if gdkX11DisplayErrorTrapPush != nil {
-		gdkX11DisplayErrorTrapPush(s.gdk)
+	if ffi.Sym.GdkX11DisplayErrorTrapPush != 0 {
+		ffi.GdkX11DisplayErrorTrapPush(s.gdk)
 	}
-	ok := xPointer.queryPointer(s.display, s.root, &rootRet, &childRet, &rootX, &rootY, &winX, &winY, &mask) != 0
-	if gdkX11DisplayErrorTrapPop != nil {
-		if gdkX11DisplayErrorTrapPop(s.gdk) != 0 {
+	ok := ffi.XQueryPointer(s.display, s.root, &rootRet, &childRet, &rootX, &rootY, &winX, &winY, &mask) != 0
+	if ffi.Sym.GdkX11DisplayErrorTrapPop != 0 {
+		if ffi.GdkX11DisplayErrorTrapPop(s.gdk) != 0 {
 			ok = false
 		}
 	}
@@ -238,20 +238,20 @@ func x11PointerWatchEvent(_ uintptr, event, _ uintptr) int32 {
 
 func x11DisplayScaleAndRate(gdk uintptr) (scale, maxRate float64) {
 	scale = 1
-	monitors := gdkDisplayGetMonitors(gdk)
+	monitors := ffi.GdkDisplayGetMonitors(gdk)
 	if monitors == 0 {
 		return scale, driver.DefaultPointerRate
 	}
-	count := gListModelGetNItems(monitors)
+	count := ffi.GListModelGetNItems(monitors)
 	for i := range count {
-		mon := gListModelGetItem(monitors, i)
+		mon := ffi.GListModelGetItem(monitors, i)
 		if mon == 0 {
 			continue
 		}
 		if i == 0 {
-			scale = float64(max(1, gdkMonitorGetScaleFactor(mon)))
+			scale = float64(max(1, ffi.GdkMonitorGetScaleFactor(mon)))
 		}
-		maxRate = max(maxRate, float64(max(0, gdkMonitorGetRefreshRate(mon)))/1000)
+		maxRate = max(maxRate, float64(max(0, ffi.GdkMonitorGetRefreshRate(mon)))/1000)
 		gObjectUnref(mon)
 	}
 	if maxRate <= 0 {
@@ -268,15 +268,15 @@ func isOwnX11Child(s *xPointerServer, child uintptr) bool {
 	if child == 0 {
 		return false
 	}
-	if gdkX11SurfaceLookup != nil && gdkX11SurfaceLookup(s.gdk, child) != 0 {
+	if ffi.Sym.GdkX11SurfaceLookupForDisplay != 0 && ffi.GdkX11SurfaceLookupForDisplay(s.gdk, child) != 0 {
 		return true
 	}
 	var ownXIDs []uintptr
 	windowHandles.Range(func(_, v any) bool {
 		w := v.(*window)
-		if w != nil && !w.closing.Load() && w.win != 0 && gtkWidgetGetMapped(w.win) != 0 {
+		if w != nil && !w.closing.Load() && w.win != 0 && ffi.GtkWidgetGetMapped(w.win) != 0 {
 			if surf := gtkNativeGetSurface(w.win); surf != 0 {
-				if xid := gdkX11SurfaceGetXID(surf); xid != 0 {
+				if xid := ffi.GdkX11SurfaceGetXid(surf); xid != 0 {
 					ownXIDs = append(ownXIDs, xid)
 				}
 			}
@@ -284,9 +284,9 @@ func isOwnX11Child(s *xPointerServer, child uintptr) bool {
 		return true
 	})
 	for _, p := range overlayPopups {
-		if p != nil && p.popover != 0 && gtkWidgetGetMapped(p.popover) != 0 {
+		if p != nil && p.popover != 0 && ffi.GtkWidgetGetMapped(p.popover) != 0 {
 			if surf := gtkNativeGetSurface(p.popover); surf != 0 {
-				if xid := gdkX11SurfaceGetXID(surf); xid != 0 {
+				if xid := ffi.GdkX11SurfaceGetXid(surf); xid != 0 {
 					ownXIDs = append(ownXIDs, xid)
 				}
 			}
@@ -306,22 +306,22 @@ func isOwnX11Child(s *xPointerServer, child uintptr) bool {
 // x11TopLevelAncestor walks upward from one of our own XIDs to its direct
 // child of root (its window-manager frame, or itself when undecorated).
 func x11TopLevelAncestor(s *xPointerServer, xid uintptr) uintptr {
-	if xPointer.queryTree == nil || xid == 0 || xid == s.root {
+	if ffi.Sym.XQueryTree == 0 || xid == 0 || xid == s.root {
 		return 0
 	}
-	if gdkX11DisplayErrorTrapPush != nil {
-		gdkX11DisplayErrorTrapPush(s.gdk)
-		defer gdkX11DisplayErrorTrapPop(s.gdk)
+	if ffi.Sym.GdkX11DisplayErrorTrapPush != 0 {
+		ffi.GdkX11DisplayErrorTrapPush(s.gdk)
+		defer ffi.GdkX11DisplayErrorTrapPop(s.gdk)
 	}
 	cur := xid
 	for range 8 {
 		var root, parent, children uintptr
 		var nchildren uint32
-		if xPointer.queryTree(s.display, cur, &root, &parent, &children, &nchildren) == 0 {
+		if ffi.XQueryTree(s.display, cur, &root, &parent, &children, &nchildren) == 0 {
 			return 0
 		}
 		if children != 0 {
-			xPointer.free(children)
+			ffi.XFree(children)
 		}
 		if parent == 0 || parent == s.root || parent == root {
 			return cur

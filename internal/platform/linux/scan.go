@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -36,23 +37,7 @@ var scanAPI struct {
 	once sync.Once
 	ok   bool
 
-	// GDBus / GVariant / GUnixFDList
-	callWithFDList   func(conn uintptr, busName, objectPath, iface, method *byte, params, replyType uintptr, flags uint32, timeout int32, inFDList uintptr, outFDList *uintptr, cancellable uintptr, err *uintptr) uintptr
-	unixFDListGet    func(list uintptr, index int32, err *uintptr) int32
-	variantGetHandle func(v uintptr) int32
-	variantGetBool   func(v uintptr) int32
-
-	// GTK modal dialog widgets
-	buttonNewWithLabel  func(label *byte) uintptr
-	windowSetModal      func(win uintptr, modal int32)
-	windowSetTransient  func(win, parent uintptr)
-	widgetSetHalign     func(widget uintptr, align int32)
-	widgetSetMarginTop  func(widget uintptr, margin int32)
-	widgetSetMarginBot  func(widget uintptr, margin int32)
-	widgetSetMarginEnd  func(widget uintptr, margin int32)
-	widgetSetMarginInit func(widget uintptr, margin int32)
-
-	// Static purego callbacks
+	// c0 callback addresses
 	cbPortalResponse uintptr
 	cbCancelClicked  uintptr
 	cbShutterClicked uintptr
@@ -77,31 +62,31 @@ func bindScanCamera() bool {
 		if !loadSound() {
 			return
 		}
-		bind := func(fn any, lib uintptr, name string) bool {
+		bind := func(fn *uintptr, lib uintptr, name string) bool {
 			sym, err := purego.Dlsym(lib, name)
 			if err != nil {
 				return false
 			}
-			purego.RegisterFunc(fn, sym)
+			*fn = sym
 			return true
 		}
 		for _, item := range []struct {
-			fn   any
+			fn   *uintptr
 			lib  uintptr
 			name string
 		}{
-			{&scanAPI.callWithFDList, gioLib, "g_dbus_connection_call_with_unix_fd_list_sync"},
-			{&scanAPI.unixFDListGet, gioLib, "g_unix_fd_list_get"},
-			{&scanAPI.variantGetHandle, glibLib, "g_variant_get_handle"},
-			{&scanAPI.variantGetBool, glibLib, "g_variant_get_boolean"},
-			{&scanAPI.buttonNewWithLabel, gtkLib, "gtk_button_new_with_label"},
-			{&scanAPI.windowSetModal, gtkLib, "gtk_window_set_modal"},
-			{&scanAPI.windowSetTransient, gtkLib, "gtk_window_set_transient_for"},
-			{&scanAPI.widgetSetHalign, gtkLib, "gtk_widget_set_halign"},
-			{&scanAPI.widgetSetMarginTop, gtkLib, "gtk_widget_set_margin_top"},
-			{&scanAPI.widgetSetMarginBot, gtkLib, "gtk_widget_set_margin_bottom"},
-			{&scanAPI.widgetSetMarginEnd, gtkLib, "gtk_widget_set_margin_end"},
-			{&scanAPI.widgetSetMarginInit, gtkLib, "gtk_widget_set_margin_start"},
+			{&ffi.Sym.GDbusConnectionCallWithUnixFdListSync, gioLib, "g_dbus_connection_call_with_unix_fd_list_sync"},
+			{&ffi.Sym.GUnixFdListGet, gioLib, "g_unix_fd_list_get"},
+			{&ffi.Sym.GVariantGetHandle, glibLib, "g_variant_get_handle"},
+			{&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean"},
+			{&ffi.Sym.GtkButtonNewWithLabel, gtkLib, "gtk_button_new_with_label"},
+			{&ffi.Sym.GtkWindowSetModal, gtkLib, "gtk_window_set_modal"},
+			{&ffi.Sym.GtkWindowSetTransientFor, gtkLib, "gtk_window_set_transient_for"},
+			{&ffi.Sym.GtkWidgetSetHalign, gtkLib, "gtk_widget_set_halign"},
+			{&ffi.Sym.GtkWidgetSetMarginTop, gtkLib, "gtk_widget_set_margin_top"},
+			{&ffi.Sym.GtkWidgetSetMarginBottom, gtkLib, "gtk_widget_set_margin_bottom"},
+			{&ffi.Sym.GtkWidgetSetMarginEnd, gtkLib, "gtk_widget_set_margin_end"},
+			{&ffi.Sym.GtkWidgetSetMarginStart, gtkLib, "gtk_widget_set_margin_start"},
 		} {
 			if !bind(item.fn, item.lib, item.name) {
 				return
@@ -116,11 +101,11 @@ var scanCBOnce sync.Once
 
 func bindScanCallbacks() {
 	scanCBOnce.Do(func() {
-		scanAPI.cbPortalResponse = newCallback(scanPortalResponse)
-		scanAPI.cbCancelClicked = newCallback(scanCancelClicked)
-		scanAPI.cbShutterClicked = newCallback(scanShutterClicked)
-		scanAPI.cbCloseRequest = newCallback(scanCloseRequest)
-		scanAPI.cbKeyPressed = newCallback(scanKeyPressed)
+		scanAPI.cbPortalResponse = ffi.ScanPortalResponse(scanPortalResponse)
+		scanAPI.cbCancelClicked = ffi.ScanCancelClicked(scanCancelClicked)
+		scanAPI.cbShutterClicked = ffi.ScanShutterClicked(scanShutterClicked)
+		scanAPI.cbCloseRequest = ffi.ScanCloseRequest(scanCloseRequest)
+		scanAPI.cbKeyPressed = ffi.ScanKeyPressed(scanKeyPressed)
 	})
 }
 
@@ -147,34 +132,34 @@ func cameraAvailable() bool {
 // portalCameraPresent reads org.freedesktop.portal.Camera's IsCameraPresent property with a bounded 250 ms timeout so headless systems without a portal fail fast.
 func portalCameraPresent(bus uintptr) bool {
 	args := [2]uintptr{
-		gVariantTakeRef(gVariantNewString(cstr(cameraPortalIface))),
-		gVariantTakeRef(gVariantNewString(cstr("IsCameraPresent"))),
+		ffi.GVariantTakeRef(ffi.GVariantNewString(cstr(cameraPortalIface))),
+		ffi.GVariantTakeRef(ffi.GVariantNewString(cstr("IsCameraPresent"))),
 	}
-	defer gVariantUnref(args[0])
-	defer gVariantUnref(args[1])
-	params := gVariantNewTuple(&args[0], 2)
+	defer ffi.GVariantUnref(args[0])
+	defer ffi.GVariantUnref(args[1])
+	params := ffi.GVariantNewTuple(&args[0], 2)
 	var err uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
 		cstr(dbusPropsIface), cstr("Get"), params, 0, 0, 250, 0, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 		return false
 	}
 	if reply == 0 {
 		return false
 	}
-	defer gVariantUnref(reply)
-	if gVariantNChildren(reply) < 1 {
+	defer ffi.GVariantUnref(reply)
+	if ffi.GVariantNChildren(reply) < 1 {
 		return false
 	}
-	outer := gVariantGetChildValue(reply, 0)
-	defer gVariantUnref(outer)
-	inner := gVariantGetVariant(outer)
+	outer := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(outer)
+	inner := ffi.GVariantGetVariant(outer)
 	if inner == 0 {
 		return false
 	}
-	defer gVariantUnref(inner)
-	return scanAPI.variantGetBool(inner) != 0
+	defer ffi.GVariantUnref(inner)
+	return ffi.GVariantGetBoolean(inner) != 0
 }
 
 // scanPipelineDescription builds the GStreamer pipeline pulling BGRA frames from PipeWire fd.
@@ -280,7 +265,7 @@ func (w *window) accessCamera(sc *codeScanner) {
 				w.finishScanner(sc, nil, "the desktop camera portal is unavailable")
 				return
 			}
-			sc.requestSub = gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface),
+			sc.requestSub = ffi.GDbusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface),
 				cstr("Response"), cstr(path), nil, 0, scanAPI.cbPortalResponse, w.handle, 0)
 			if sc.requestSub == 0 {
 				w.finishScanner(sc, nil, "the desktop camera portal is unavailable")
@@ -292,7 +277,7 @@ func (w *window) accessCamera(sc *codeScanner) {
 					w.post(func() { w.finishScanner(sc, nil, "the desktop camera portal is unavailable") })
 					return
 				}
-				gVariantUnref(reply)
+				ffi.GVariantUnref(reply)
 			})
 		})
 	})
@@ -306,10 +291,10 @@ func scanPortalResponse(conn, sender, path, iface, signal, params, data uintptr)
 	}
 	sc := w.scanner
 	if sc.requestSub != 0 {
-		gDBusConnectionSignalUnsubscribe(sc.bus, sc.requestSub)
+		ffi.GDbusConnectionSignalUnsubscribe(sc.bus, sc.requestSub)
 		sc.requestSub = 0
 	}
-	if gVariantNChildren(params) < 1 {
+	if ffi.GVariantNChildren(params) < 1 {
 		w.finishScanner(sc, nil, "camera access failed")
 		return
 	}
@@ -342,14 +327,14 @@ func openPipeWireRemote(bus uintptr) int32 {
 	if opts == 0 {
 		return -1
 	}
-	args := [1]uintptr{gVariantTakeRef(opts)}
-	defer gVariantUnref(args[0])
-	params := gVariantNewTuple(&args[0], 1)
+	args := [1]uintptr{ffi.GVariantTakeRef(opts)}
+	defer ffi.GVariantUnref(args[0])
+	params := ffi.GVariantNewTuple(&args[0], 1)
 	var outFDList, gerr uintptr
-	reply := scanAPI.callWithFDList(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
+	reply := ffi.GDbusConnectionCallWithUnixFdListSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
 		cstr(cameraPortalIface), cstr("OpenPipeWireRemote"), params, 0, 0, -1, 0, &outFDList, 0, &gerr)
 	if gerr != 0 {
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 	}
 	if reply == 0 {
 		if outFDList != 0 {
@@ -357,21 +342,21 @@ func openPipeWireRemote(bus uintptr) int32 {
 		}
 		return -1
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	if outFDList == 0 {
 		return -1
 	}
 	defer gObjectUnref(outFDList)
-	if gVariantNChildren(reply) < 1 {
+	if ffi.GVariantNChildren(reply) < 1 {
 		return -1
 	}
-	child := gVariantGetChildValue(reply, 0)
-	defer gVariantUnref(child)
-	handleIdx := scanAPI.variantGetHandle(child)
+	child := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(child)
+	handleIdx := ffi.GVariantGetHandle(child)
 	var fdErr uintptr
-	fd := scanAPI.unixFDListGet(outFDList, handleIdx, &fdErr)
+	fd := ffi.GUnixFdListGet(outFDList, handleIdx, &fdErr)
 	if fdErr != 0 {
-		gErrorFree(fdErr)
+		ffi.GErrorFree(fdErr)
 		return -1
 	}
 	return fd
@@ -380,7 +365,7 @@ func openPipeWireRemote(bus uintptr) int32 {
 // startPipelineAndDialog opens the GTK 4 modal preview dialog and launches the GStreamer PipeWire capture pipeline.
 func (sc *codeScanner) startPipelineAndDialog(fd int32) {
 	var gerr uintptr
-	pipeline := gstParseLaunch(cstr(scanPipelineDescription(fd)), &gerr)
+	pipeline := ffi.GstParseLaunch(cstr(scanPipelineDescription(fd)), &gerr)
 	if gerr != 0 {
 		msg := soundError(gerr)
 		if pipeline != 0 {
@@ -395,61 +380,61 @@ func (sc *codeScanner) startPipelineAndDialog(fd int32) {
 		sc.w.finishScanner(sc, nil, "failed to start camera pipeline")
 		return
 	}
-	sink := gstBinGetByName(pipeline, cstr("sink"))
+	sink := ffi.GstBinGetByName(pipeline, cstr("sink"))
 	if sink == 0 {
 		gstObjectUnref(pipeline)
 		syscall.Close(int(fd))
 		sc.w.finishScanner(sc, nil, "failed to start camera pipeline")
 		return
 	}
-	bus := gstElementGetBus(pipeline)
+	bus := ffi.GstElementGetBus(pipeline)
 
 	// Build modal GTK 4 preview dialog.
-	win := gtkWindowNew()
+	win := ffi.GtkWindowNew()
 	if top := sc.w.toplevel(); top != 0 {
-		scanAPI.windowSetTransient(win, top)
-		scanAPI.windowSetModal(win, 1)
+		ffi.GtkWindowSetTransientFor(win, top)
+		ffi.GtkWindowSetModal(win, 1)
 	}
-	gtkWindowSetDefaultSize(win, 520, 420)
-	gtkWindowSetDecorated(win, 1)
+	ffi.GtkWindowSetDefaultSize(win, 520, 420)
+	ffi.GtkWindowSetDecorated(win, 1)
 
-	vbox := gtkBoxNew(1, 0) // GTK_ORIENTATION_VERTICAL = 1
-	pic := gtkPictureNew()
-	gtkPictureSetCanShrink(pic, 1)
-	gtkPictureSetContentFit(pic, gtkContentFitContain)
-	gtkWidgetSetHexpand(pic, 1)
-	gtkWidgetSetVexpand(pic, 1)
-	gtkBoxAppend(vbox, pic)
+	vbox := ffi.GtkBoxNew(1, 0) // GTK_ORIENTATION_VERTICAL = 1
+	pic := ffi.GtkPictureNew()
+	ffi.GtkPictureSetCanShrink(pic, 1)
+	ffi.GtkPictureSetContentFit(pic, gtkContentFitContain)
+	ffi.GtkWidgetSetHexpand(pic, 1)
+	ffi.GtkWidgetSetVexpand(pic, 1)
+	ffi.GtkBoxAppend(vbox, pic)
 
-	bar := gtkBoxNew(0, 8) // GTK_ORIENTATION_HORIZONTAL = 0
-	scanAPI.widgetSetHalign(bar, gtkAlignEnd)
-	scanAPI.widgetSetMarginTop(bar, 12)
-	scanAPI.widgetSetMarginBot(bar, 12)
-	scanAPI.widgetSetMarginInit(bar, 16)
-	scanAPI.widgetSetMarginEnd(bar, 16)
+	bar := ffi.GtkBoxNew(0, 8) // GTK_ORIENTATION_HORIZONTAL = 0
+	ffi.GtkWidgetSetHalign(bar, gtkAlignEnd)
+	ffi.GtkWidgetSetMarginTop(bar, 12)
+	ffi.GtkWidgetSetMarginBottom(bar, 12)
+	ffi.GtkWidgetSetMarginStart(bar, 16)
+	ffi.GtkWidgetSetMarginEnd(bar, 16)
 	msgs := locales.In(sc.w.language)
-	cancelBtn := scanAPI.buttonNewWithLabel(cstr(msgs.Cancel()))
+	cancelBtn := ffi.GtkButtonNewWithLabel(cstr(msgs.Cancel()))
 	gSignalConnect(cancelBtn, "clicked", scanAPI.cbCancelClicked, sc.w.handle)
-	gtkBoxAppend(bar, cancelBtn)
+	ffi.GtkBoxAppend(bar, cancelBtn)
 	if sc.photo != nil {
-		gtkWindowSetTitle(win, cstr(msgs.TakePhoto()))
+		ffi.GtkWindowSetTitle(win, cstr(msgs.TakePhoto()))
 		// The shutter waits for the first frame.
-		sc.shutter = scanAPI.buttonNewWithLabel(cstr(msgs.TakePhoto()))
-		gtkWidgetSetSensitive(sc.shutter, 0)
+		sc.shutter = ffi.GtkButtonNewWithLabel(cstr(msgs.TakePhoto()))
+		ffi.GtkWidgetSetSensitive(sc.shutter, 0)
 		gSignalConnect(sc.shutter, "clicked", scanAPI.cbShutterClicked, sc.w.handle)
-		gtkBoxAppend(bar, sc.shutter)
+		ffi.GtkBoxAppend(bar, sc.shutter)
 	}
-	gtkBoxAppend(vbox, bar)
+	ffi.GtkBoxAppend(vbox, bar)
 
-	gtkWindowSetChild(win, vbox)
+	ffi.GtkWindowSetChild(win, vbox)
 	gSignalConnect(win, "close-request", scanAPI.cbCloseRequest, sc.w.handle)
-	keys := gtkEventControllerKeyNew()
+	keys := ffi.GtkEventControllerKeyNew()
 	gSignalConnect(keys, "key-pressed", scanAPI.cbKeyPressed, sc.w.handle)
-	gtkWidgetAddController(win, keys)
+	ffi.GtkWidgetAddController(win, keys)
 
 	sc.dialog = win
 	sc.picture = pic
-	gtkWindowPresent(win)
+	ffi.GtkWindowPresent(win)
 
 	gstElementSetState(pipeline, gstStatePlaying)
 	go sc.pullFrames(pipeline, sink, bus, fd)
@@ -503,15 +488,15 @@ func (sc *codeScanner) pullFrames(pipeline, sink, bus uintptr, fd int32) {
 			if sc.done.Load() || sc.picture == 0 {
 				return
 			}
-			bytes := gBytesNew(unsafe.Pointer(&previewPix[0]), uintptr(len(previewPix)))
+			bytes := ffi.GBytesNew(unsafe.Pointer(&previewPix[0]), uintptr(len(previewPix)))
 			if bytes == 0 {
 				return
 			}
 			const bgraPremultiplied = 0
-			tex := gdkMemoryTextureNew(int32(width), int32(height), bgraPremultiplied, bytes, uintptr(width*4))
-			gBytesUnref(bytes)
+			tex := ffi.GdkMemoryTextureNew(int32(width), int32(height), bgraPremultiplied, bytes, uintptr(width*4))
+			ffi.GBytesUnref(bytes)
 			if tex != 0 {
-				gtkPictureSetPaintable(sc.picture, tex)
+				ffi.GtkPictureSetPaintable(sc.picture, tex)
 				gObjectUnref(tex)
 			}
 		})
@@ -523,7 +508,7 @@ func (sc *codeScanner) pullFrames(pipeline, sink, bus uintptr, fd int32) {
 			if sc.shutterShown.CompareAndSwap(false, true) {
 				sc.w.post(func() {
 					if !sc.done.Load() && sc.shutter != 0 {
-						gtkWidgetSetSensitive(sc.shutter, 1)
+						ffi.GtkWidgetSetSensitive(sc.shutter, 1)
 					}
 				})
 			}
@@ -550,29 +535,29 @@ func (sc *codeScanner) pullFrames(pipeline, sink, bus uintptr, fd int32) {
 
 // extractSampleBGRA copies the BGRA bytes and dimensions out of a GstSample of packed rows, as the camera and video frame pipelines negotiate.
 func extractSampleBGRA(sample uintptr) ([]byte, int, int) {
-	caps := gstSampleGetCaps(sample)
+	caps := ffi.GstSampleGetCaps(sample)
 	if caps == 0 {
 		return nil, 0, 0
 	}
-	st := gstCapsGetStructure(caps, 0)
+	st := ffi.GstCapsGetStructure(caps, 0)
 	if st == 0 {
 		return nil, 0, 0
 	}
 	var w, h int32
-	if gstStructureGetInt(st, cstr("width"), &w) == 0 || gstStructureGetInt(st, cstr("height"), &h) == 0 || w <= 0 || h <= 0 {
+	if ffi.GstStructureGetInt(st, cstr("width"), &w) == 0 || ffi.GstStructureGetInt(st, cstr("height"), &h) == 0 || w <= 0 || h <= 0 {
 		return nil, 0, 0
 	}
-	buf := gstSampleGetBuffer(sample)
+	buf := ffi.GstSampleGetBuffer(sample)
 	if buf == 0 {
 		return nil, 0, 0
 	}
 	need := int(w) * int(h) * 4
-	size := int(gstBufferGetSize(buf))
+	size := int(ffi.GstBufferGetSize(buf))
 	if size < need {
 		return nil, 0, 0
 	}
 	pix := make([]byte, need)
-	if int(gstBufferExtract(buf, 0, unsafe.Pointer(&pix[0]), uintptr(need))) < need {
+	if int(ffi.GstBufferExtract(buf, 0, unsafe.Pointer(&pix[0]), uintptr(need))) < need {
 		return nil, 0, 0
 	}
 	return pix, int(w), int(h)
@@ -654,7 +639,7 @@ func (w *window) endScanner(sc *codeScanner) bool {
 		return false
 	}
 	if sc.requestSub != 0 && sc.bus != 0 {
-		gDBusConnectionSignalUnsubscribe(sc.bus, sc.requestSub)
+		ffi.GDbusConnectionSignalUnsubscribe(sc.bus, sc.requestSub)
 		sc.requestSub = 0
 	}
 	if sc.dialog != 0 {

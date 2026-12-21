@@ -2,13 +2,16 @@
 
 package linux
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+)
 
 // webCreateCallback reports a new-window request without creating a WebKitWebView.
 func webCreateCallback(page, action, data uintptr) uintptr {
 	w, v := webOf(data, page)
 	if v != nil && !v.web.terminated {
-		url := goString(webkitURIRequestGetURI(webkitNavigationActionGetRequest(action)))
+		url := goString(ffi.WebkitUriRequestGetUri(ffi.WebkitNavigationActionGetRequest(action)))
 		e := v.web.config.OpenWindowEvent(driver.WebWindowRequest{URL: url,
 			UserInitiated: webkitNavigationActionIsUserGesture(action)})
 		e.ID = v.id

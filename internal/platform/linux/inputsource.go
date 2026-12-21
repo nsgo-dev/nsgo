@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Input sources are the input method framework's: Fcitx 5's input methods
@@ -19,25 +19,16 @@ import (
 // the main thread, one request at a time and in order.
 
 var (
-	gBusGetSync                      func(busType int32, cancellable uintptr, err *uintptr) uintptr
-	gDBusConnectionNewForAddressSync func(address *byte, flags uint32, observer, cancellable uintptr, err *uintptr) uintptr
-	gDBusConnectionCallSync          func(conn uintptr, name, path, iface, method *byte, params, replyType uintptr, flags uint32, timeout int32, cancellable uintptr, err *uintptr) uintptr
-	gVariantNewTuple                 func(children *uintptr, n uintptr) uintptr
-	gVariantGetChildValue            func(v uintptr, i uintptr) uintptr
-	gVariantNChildren                func(v uintptr) uintptr
-	gVariantGetString                func(v uintptr, length uintptr) uintptr
-	gVariantGetVariant               func(v uintptr) uintptr
-	gVariantGetTypeString            func(v uintptr) uintptr
-	bindInputSources                 = sync.OnceFunc(func() {
-		purego.RegisterLibFunc(&gBusGetSync, gioLib, "g_bus_get_sync")
-		purego.RegisterLibFunc(&gDBusConnectionNewForAddressSync, gioLib, "g_dbus_connection_new_for_address_sync")
-		purego.RegisterLibFunc(&gDBusConnectionCallSync, gioLib, "g_dbus_connection_call_sync")
-		purego.RegisterLibFunc(&gVariantNewTuple, glibLib, "g_variant_new_tuple")
-		purego.RegisterLibFunc(&gVariantGetChildValue, glibLib, "g_variant_get_child_value")
-		purego.RegisterLibFunc(&gVariantNChildren, glibLib, "g_variant_n_children")
-		purego.RegisterLibFunc(&gVariantGetString, glibLib, "g_variant_get_string")
-		purego.RegisterLibFunc(&gVariantGetVariant, glibLib, "g_variant_get_variant")
-		purego.RegisterLibFunc(&gVariantGetTypeString, glibLib, "g_variant_get_type_string")
+	bindInputSources = sync.OnceFunc(func() {
+		bindSym(&ffi.Sym.GBusGetSync, gioLib, "g_bus_get_sync")
+		bindSym(&ffi.Sym.GDbusConnectionNewForAddressSync, gioLib, "g_dbus_connection_new_for_address_sync")
+		bindSym(&ffi.Sym.GDbusConnectionCallSync, gioLib, "g_dbus_connection_call_sync")
+		bindSym(&ffi.Sym.GVariantNewTuple, glibLib, "g_variant_new_tuple")
+		bindSym(&ffi.Sym.GVariantGetChildValue, glibLib, "g_variant_get_child_value")
+		bindSym(&ffi.Sym.GVariantNChildren, glibLib, "g_variant_n_children")
+		bindSym(&ffi.Sym.GVariantGetString, glibLib, "g_variant_get_string")
+		bindSym(&ffi.Sym.GVariantGetVariant, glibLib, "g_variant_get_variant")
+		bindSym(&ffi.Sym.GVariantGetTypeString, glibLib, "g_variant_get_type_string")
 	})
 )
 
@@ -61,11 +52,11 @@ func inputMethods() *inputMethod {
 			return variantString(reply, 0)
 		}
 		if reply := dbusCall(bus, name, path, iface, "CurrentInputMethod"); reply != 0 {
-			gVariantUnref(reply)
+			ffi.GVariantUnref(reply)
 			return &inputMethod{current: current, choose: func(id string) bool {
 				// Fcitx switches only to an input method of the current
 				// group, which says whether it is enabled.
-				gVariantUnrefNonZero(dbusCall(bus, name, path, iface, "SetCurrentIM", gVariantNewString(cstr(id))))
+				gVariantUnrefNonZero(dbusCall(bus, name, path, iface, "SetCurrentIM", ffi.GVariantNewString(cstr(id))))
 				return current() == id
 			}}
 		}
@@ -74,26 +65,26 @@ func inputMethods() *inputMethod {
 		const name, path, iface = "org.freedesktop.IBus", "/org/freedesktop/IBus", "org.freedesktop.IBus"
 		current := func() string {
 			reply := dbusCall(bus, name, path, "org.freedesktop.DBus.Properties", "Get",
-				gVariantNewString(cstr(iface)), gVariantNewString(cstr("GlobalEngine")))
+				ffi.GVariantNewString(cstr(iface)), ffi.GVariantNewString(cstr("GlobalEngine")))
 			defer gVariantUnrefNonZero(reply)
 			if reply == 0 {
 				return ""
 			}
 			// (v) holding an IBusEngineDesc: (sa{sv}s...), its name third.
-			desc := gVariantGetChildValue(reply, 0)
-			defer gVariantUnref(desc)
-			for strings.HasPrefix(goString(gVariantGetTypeString(desc)), "v") {
-				inner := gVariantGetVariant(desc)
-				gVariantUnref(desc)
+			desc := ffi.GVariantGetChildValue(reply, 0)
+			defer ffi.GVariantUnref(desc)
+			for strings.HasPrefix(goString(ffi.GVariantGetTypeString(desc)), "v") {
+				inner := ffi.GVariantGetVariant(desc)
+				ffi.GVariantUnref(desc)
 				desc = inner
 			}
-			if gVariantNChildren(desc) < 3 {
+			if ffi.GVariantNChildren(desc) < 3 {
 				return ""
 			}
 			return variantString(desc, 2)
 		}
 		return &inputMethod{current: current, choose: func(id string) bool {
-			reply := dbusCall(bus, name, path, iface, "SetGlobalEngine", gVariantNewString(cstr(id)))
+			reply := dbusCall(bus, name, path, iface, "SetGlobalEngine", ffi.GVariantNewString(cstr(id)))
 			gVariantUnrefNonZero(reply)
 			return reply != 0
 		}}
@@ -112,9 +103,9 @@ func sessionBus() uintptr {
 		sessionBusVal = func() uintptr {
 			const busSession = 2
 			var err uintptr
-			bus := gBusGetSync(busSession, 0, &err)
+			bus := ffi.GBusGetSync(busSession, 0, &err)
 			if err != 0 {
-				gErrorFree(err)
+				ffi.GErrorFree(err)
 			}
 			return bus
 		}()
@@ -141,9 +132,9 @@ func ibusBus() uintptr {
 			}
 			const authClient, messageBus = 1 << 0, 1 << 3
 			var err uintptr
-			bus := gDBusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
+			bus := ffi.GDbusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
 			if err != 0 {
-				gErrorFree(err)
+				ffi.GErrorFree(err)
 				return 0
 			}
 			return bus
@@ -201,14 +192,14 @@ func dbusCall(bus uintptr, name, path, iface, method string, args ...uintptr) ui
 func dbusTry(bus uintptr, name, path, iface, method string, args ...uintptr) (uintptr, error) {
 	var params uintptr
 	if len(args) > 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	} else {
-		params = gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	}
 	var gerr uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(name), cstr(path), cstr(iface), cstr(method), params, 0, 0, 1000, 0, &gerr)
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(name), cstr(path), cstr(iface), cstr(method), params, 0, 0, 1000, 0, &gerr)
 	if gerr != 0 {
-		defer gErrorFree(gerr)
+		defer ffi.GErrorFree(gerr)
 		return 0, errors.New(goString((*gError)(cPointer(gerr)).message))
 	}
 	return reply, nil
@@ -219,16 +210,16 @@ func variantString(tuple uintptr, i int) string {
 	if tuple == 0 {
 		return ""
 	}
-	child := gVariantGetChildValue(tuple, uintptr(i))
-	defer gVariantUnref(child)
-	if t := goString(gVariantGetTypeString(child)); t != "s" {
+	child := ffi.GVariantGetChildValue(tuple, uintptr(i))
+	defer ffi.GVariantUnref(child)
+	if t := goString(ffi.GVariantGetTypeString(child)); t != "s" {
 		return ""
 	}
-	return goString(gVariantGetString(child, 0))
+	return goString(ffi.GVariantGetString(child, 0))
 }
 
 func gVariantUnrefNonZero(v uintptr) {
 	if v != 0 {
-		gVariantUnref(v)
+		ffi.GVariantUnref(v)
 	}
 }

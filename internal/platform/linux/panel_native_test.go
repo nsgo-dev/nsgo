@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -20,9 +21,8 @@ var xTranslateCoordinates = sync.OnceValue(func() func(display, src, dst uintptr
 	if err != nil {
 		return nil
 	}
-	var f func(display, src, dst uintptr, x, y int32, dx, dy *int32, child *uintptr) int32
-	purego.RegisterLibFunc(&f, lib, "XTranslateCoordinates")
-	return f
+	bindSym(&ffi.Sym.XTranslateCoordinates, lib, "XTranslateCoordinates")
+	return ffi.XTranslateCoordinates
 })
 
 // waitPanel polls ok for up to five seconds, failing the test with what it waited for.
@@ -47,27 +47,27 @@ func panelSnapshotPixels(t *testing.T, w *window) pixels {
 		if width <= 0 || height <= 0 {
 			return
 		}
-		paintable := gtkWidgetPaintableNew(w.win)
+		paintable := ffi.GtkWidgetPaintableNew(w.win)
 		if paintable == 0 {
 			return
 		}
 		defer gObjectUnref(paintable)
-		snapshot := gtkSnapshotNew()
-		gdkPaintableSnapshot(paintable, snapshot, float64(width), float64(height))
-		node := gtkSnapshotFreeToNode(snapshot)
+		snapshot := ffi.GtkSnapshotNew()
+		ffi.GdkPaintableSnapshot(paintable, snapshot, float64(width), float64(height))
+		node := ffi.GtkSnapshotFreeToNode(snapshot)
 		if node == 0 {
 			return
 		}
 		defer gskRenderNodeUnref(node)
-		surface := cairoImageSurfaceCreate(0, width, height)
-		cr := cairoCreate(surface)
-		gskRenderNodeDraw(node, cr)
-		cairoSurfaceFlush(surface)
-		stride := int(cairoImageSurfaceGetStride(surface))
-		data := (*[1 << 30]byte)(cPointer(cairoImageSurfaceGetData(surface)))[: stride*int(height) : stride*int(height)]
+		surface := ffi.CairoImageSurfaceCreate(0, width, height)
+		cr := ffi.CairoCreate(surface)
+		ffi.GskRenderNodeDraw(node, cr)
+		ffi.CairoSurfaceFlush(surface)
+		stride := int(ffi.CairoImageSurfaceGetStride(surface))
+		data := (*[1 << 30]byte)(cPointer(ffi.CairoImageSurfaceGetData(surface)))[: stride*int(height) : stride*int(height)]
 		out = pixels{data: append([]byte(nil), data...), stride: stride, width: int(width), height: int(height)}
-		cairoDestroy(cr)
-		cairoSurfaceDestroy(surface)
+		ffi.CairoDestroy(cr)
+		ffi.CairoSurfaceDestroy(surface)
 	})
 	return out
 }
@@ -147,7 +147,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 			// Whether the core's fit comes before the realized surface reports its options size is a race: make the fit come first and the report after it, which GTK takes as the default size of a resizable window.
 			host.onLoop(t, func() {
 				p.fitPanel(180, 80)
-				gtkWindowSetDefaultSize(p.win, 280, 240)
+				ffi.GtkWindowSetDefaultSize(p.win, 280, 240)
 			})
 			// The core's windows belong to the engine's goroutine: show the panel there, not from the test's.
 			shown := make(chan error, 1)
@@ -157,7 +157,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 			}
 			waitPanel(t, "the panel to map", func() bool {
 				var mapped bool
-				host.onLoop(t, func() { mapped = gtkWidgetGetMapped(p.win) != 0 })
+				host.onLoop(t, func() { mapped = ffi.GtkWidgetGetMapped(p.win) != 0 })
 				return mapped
 			})
 			var composited bool
@@ -193,7 +193,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 			var display, xid, root uintptr
 			host.onLoop(t, func() {
 				display, xid, _ = p.x11Window()
-				root = x11LevelRoot(display)
+				root = ffi.XDefaultRootWindow(display)
 				if p.environment().WindowTransparent != displayComposites() {
 					t.Errorf("transparent=%v compositor=%v", p.environment().WindowTransparent, displayComposites())
 				}
@@ -214,7 +214,7 @@ func TestTransparentFittedPanelKeepsItsAnchor(t *testing.T) {
 						}
 					}
 					want, _ = driver.PlaceWindow(tc.anchor, size, area, tc.windowSide, driver.WindowAlignCenter)
-					scale := float64(max(gtkWidgetGetScaleFactor(p.win), 1))
+					scale := float64(max(ffi.GtkWidgetGetScaleFactor(p.win), 1))
 					want = driver.Point{X: driver.Points(math.Round(float64(want.X) * scale)), Y: driver.Points(math.Round(float64(want.Y) * scale))}
 					var x, y int32
 					var child uintptr

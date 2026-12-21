@@ -174,7 +174,7 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
   | NavStack slides | 58 | 5.30 ms | 3, 18 | 0.19 ms (4%) | 6 µs (0.1%) |
   | Animations | 62 | 4.02 ms | 2, 32 | 0.30 ms (7%) | 11 µs (0.3%) |
 
-  Fewer `NsgoView`s a frame would save at most that dispatch, under 1.5 ms of a core a second; the rest of the main thread's frame is GTK laying out and rendering in llvmpipe.
+  Fewer `NsgoView`s a frame would save at most that dispatch, under 1.5 ms of a core a second; the rest of the main thread's frame is GTK laying out and rendering in llvmpipe. Linux's c0 bindings have since cut a crossing to about 31 ns, a tenth of that dispatch (below).
 
   The Linux monitor's main thread a frame on the same machine with `-fps` (2026-12-19, the median of 3 runs), before and after it counted frames that only repaint, which emit no `layout`, and closed each frame at `after-paint` with the paint that shows its batches rather than at the frame clock's tick before them (#4994). It now reads the frames above plus the batches applied before each, and the Hyprland rows above read scrolling, which lays out every frame and reads the same either way:
 
@@ -313,6 +313,18 @@ A foreign call costs what its binding asks of reflection (Apple M1 Max, 2026-12-
 | `objc.RegisterName`, `objc.GetClass`; `apple.Sel`, `apple.Class`, which keep what they found | 0.26 µs; 0.01 µs |
 | A struct argument or result through purego | About 2.5 µs |
 
+Linux calls every library through c0 bindings (`internal/platform/linux/ffi`); `BenchmarkCrossing` and the backend's native benchmarks under Xvfb on a Ryzen 9 6900HX (2026-12-22, the median of 8 alternating runs against purego's registered functions, `SyscallN` and callbacks):
+
+| Reading | purego | c0 |
+| --- | --- | --- |
+| GLib calling a Go callback of `size_allocate`'s signature | 319 ns, an allocation | 31 ns, none |
+| A getter (`gtk_widget_get_width`), a leaf | 72 ns, an allocation | 24 ns, none |
+| `g_object_ref` and `g_object_unref`, which reenter | 151 ns, 2 allocations | 69 ns, none |
+| `gtk_snapshot_append_color` with two Go structs, a leaf | 183 ns, 2 allocations | 106 ns, none |
+| Snapshotting a cached text node | 512 ns, 3 allocations | 310 ns, none |
+| Switching a windowed chat of 100 messages | 5.97 ms, 11,258 allocations | 5.42 ms, 3,215 |
+| Mounting 1,024 direct children and scrolling them | 52,766 allocations | 7,898 |
+
 Name selectors and classes with `apple.Sel` (each backend's `sel`) and `apple.Class`. On per-frame paths, send messages with `apple.Msg` and the typed `apple.Msg*` functions, and add what they lack as a declaration of `internal/platform/apple/ffi` ([c0 bindings](pure-go-ffi.md#c0-bindings)) rather than through purego. Pass runs by pointer, as `CGContextAddLines` takes a polyline's points and `CGContextAddRects` a rectangle, rather than a call for each. Keep immutable CoreFoundation objects, such as fonts, attributes and frame paths, in bounded caches.
 
 ### Checking display timestamps
@@ -433,4 +445,4 @@ go run ./tools/perfcheck compare -nsgo /tmp/nsgo-android-120hz/combined.json \
 | `ops` and mount items in a commit | Mount items | NSGo's commit does not count ops |
 | Linux and Windows log one line of readings a second | Every native target shows macOS's panel | One monitor, read the same way on every target |
 | Windows draws the whole window for a paint the system asks for with nothing queued | It draws nothing | The flip model's last frame is still on screen; PrintWindow's captures asked for such paints |
-| GTK calls into a view in Rust | Each call from GTK into Go goes through purego's callback (`purego.callbackWrap`, `reflect.Value.Call` under `runtime.cgocallbackg`), so work GTK calls for each view on an event crosses it; picking no longer does, as `NsgoView` keeps GtkWidget's C `contains` and sets `can_target` for `pointer-events: none` (`internal/platform/linux/widget.go`). macOS's AppKit asks the surface's root `hitTest:`, which picks the tree in Go through a c0 callback without reflection (`ffi.RootHitTest`, set in `internal/platform/macos/macos.go`), while a popup's host (`overlayHostHitTest`) and the views that take no press still answer through purego's, and an animated surface holds batches for the display link's next frame (`applyQueued` and `holdsBatches` in `internal/platform/macos`); Windows and Android hit-test their trees once, in Go (`hit` in `internal/platform/windows/services.go`) or Java (`hitTest` in `internal/platform/android/java/dev/oneo/nsgo/NsgoView.java`) | NSGo reaches system libraries without cgo, and Linux has no [c0 bindings](pure-go-ffi.md#c0-bindings) yet |
+| GTK calls into a view in Rust | Each call from GTK into Go goes through a c0 callback (`internal/platform/linux/ffi`), about 30 ns without reflection or allocation, so work GTK calls for each view on an event crosses it; picking no longer does, as `NsgoView` keeps GtkWidget's C `contains` and sets `can_target` for `pointer-events: none` (`internal/platform/linux/widget.go`). macOS's AppKit asks the surface's root `hitTest:`, which picks the tree in Go through a c0 callback without reflection (`ffi.RootHitTest`, set in `internal/platform/macos/macos.go`), while a popup's host (`overlayHostHitTest`) and the views that take no press still answer through purego's, and an animated surface holds batches for the display link's next frame (`applyQueued` and `holdsBatches` in `internal/platform/macos`); Windows and Android hit-test their trees once, in Go (`hit` in `internal/platform/windows/services.go`) or Java (`hitTest` in `internal/platform/android/java/dev/oneo/nsgo/NsgoView.java`) | NSGo reaches system libraries without cgo |

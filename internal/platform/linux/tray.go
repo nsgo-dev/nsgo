@@ -11,10 +11,9 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Linux tray icons use the StatusNotifierItem protocol under the org.kde names that its hosts use, KDE Plasma's and GNOME's AppIndicator extension, which reach an item only through org.kde.StatusNotifierItem rather than the freedesktop draft's name. The watcher owns the visual presentation; the app owns one item per tray ID, each on a session bus connection of its own so that it has the protocol's /StatusNotifierItem path and its bus name to itself, and receives Activate, SecondaryActivate and ContextMenu calls. Its menu is a com.canonical.dbusmenu object at /Menu on the same connection.
@@ -99,33 +98,23 @@ type linuxTray struct {
 }
 
 var (
-	gDBusNodeInfoNewForXML               func(xml *byte, err *uintptr) uintptr
-	gDBusNodeInfoLookupInterface         func(info uintptr, name *byte) uintptr
-	gDBusConnectionRegisterObject        func(conn uintptr, path *byte, info uintptr, vtable *gDBusInterfaceVTable, data, destroy uintptr, err *uintptr) uint32
-	gDBusConnectionUnregisterObject      func(conn uintptr, registration uint32) int32
-	gDBusConnectionCloseSync             func(conn, cancellable uintptr, err *uintptr) int32
-	gBusOwnNameOnConnection              func(conn uintptr, name *byte, flags uint32, acquired, lost, data, destroy uintptr) uint32
-	gBusUnownName                        func(owner uint32)
-	gDBusMethodInvocationReturnValue     func(invocation, value uintptr)
-	gDBusMethodInvocationReturnDBusError func(invocation uintptr, name, message *byte)
-	gVariantNewFixedArray                func(elementType uintptr, data unsafe.Pointer, n, elementSize uintptr) uintptr
-	trayBind                             = sync.OnceFunc(func() {
+	trayBind = sync.OnceFunc(func() {
 		bindInputSources()
 		bindNotifications()
 		bindLauncherEntry()
-		purego.RegisterLibFunc(&gDBusNodeInfoNewForXML, gioLib, "g_dbus_node_info_new_for_xml")
-		purego.RegisterLibFunc(&gDBusNodeInfoLookupInterface, gioLib, "g_dbus_node_info_lookup_interface")
-		purego.RegisterLibFunc(&gDBusConnectionRegisterObject, gioLib, "g_dbus_connection_register_object")
-		purego.RegisterLibFunc(&gDBusConnectionUnregisterObject, gioLib, "g_dbus_connection_unregister_object")
-		purego.RegisterLibFunc(&gDBusConnectionCloseSync, gioLib, "g_dbus_connection_close_sync")
-		purego.RegisterLibFunc(&gDBusConnectionSignalUnsubscribe, gioLib, "g_dbus_connection_signal_unsubscribe")
-		purego.RegisterLibFunc(&gDBusAddressGetForBusSync, gioLib, "g_dbus_address_get_for_bus_sync")
-		purego.RegisterLibFunc(&gBusOwnNameOnConnection, gioLib, "g_bus_own_name_on_connection")
-		purego.RegisterLibFunc(&gBusUnownName, gioLib, "g_bus_unown_name")
-		purego.RegisterLibFunc(&gDBusMethodInvocationReturnValue, gioLib, "g_dbus_method_invocation_return_value")
-		purego.RegisterLibFunc(&gDBusMethodInvocationReturnDBusError, gioLib, "g_dbus_method_invocation_return_dbus_error")
-		purego.RegisterLibFunc(&gVariantNewFixedArray, glibLib, "g_variant_new_fixed_array")
-		purego.RegisterLibFunc(&gVariantNewObjectPath, glibLib, "g_variant_new_object_path")
+		bindSym(&ffi.Sym.GDbusNodeInfoNewForXml, gioLib, "g_dbus_node_info_new_for_xml")
+		bindSym(&ffi.Sym.GDbusNodeInfoLookupInterface, gioLib, "g_dbus_node_info_lookup_interface")
+		bindSym(&ffi.Sym.GDbusConnectionRegisterObject, gioLib, "g_dbus_connection_register_object")
+		bindSym(&ffi.Sym.GDbusConnectionUnregisterObject, gioLib, "g_dbus_connection_unregister_object")
+		bindSym(&ffi.Sym.GDbusConnectionCloseSync, gioLib, "g_dbus_connection_close_sync")
+		bindSym(&ffi.Sym.GDbusConnectionSignalUnsubscribe, gioLib, "g_dbus_connection_signal_unsubscribe")
+		bindSym(&ffi.Sym.GDbusAddressGetForBusSync, gioLib, "g_dbus_address_get_for_bus_sync")
+		bindSym(&ffi.Sym.GBusOwnNameOnConnection, gioLib, "g_bus_own_name_on_connection")
+		bindSym(&ffi.Sym.GBusUnownName, gioLib, "g_bus_unown_name")
+		bindSym(&ffi.Sym.GDbusMethodInvocationReturnValue, gioLib, "g_dbus_method_invocation_return_value")
+		bindSym(&ffi.Sym.GDbusMethodInvocationReturnDbusError, gioLib, "g_dbus_method_invocation_return_dbus_error")
+		bindSym(&ffi.Sym.GVariantNewFixedArray, glibLib, "g_variant_new_fixed_array")
+		bindSym(&ffi.Sym.GVariantNewObjectPath, glibLib, "g_variant_new_object_path")
 	})
 	trayNodeInfo      uintptr
 	trayVTable        = gDBusInterfaceVTable{}
@@ -139,11 +128,11 @@ var (
 
 func ensureTrayCallbacks() {
 	trayCBOnce.Do(func() {
-		cbTrayMethod = newCallback(trayMethodCall)
-		cbTrayGetProperty = newCallback(trayGetProperty)
-		cbTraySetProperty = newCallback(traySetProperty)
-		cbTrayAcquired = newCallback(trayNameAcquired)
-		cbTrayMenuWait = newCallback(trayMenuWaitCallback)
+		cbTrayMethod = ffi.TrayMethodCall(trayMethodCall)
+		cbTrayGetProperty = ffi.TrayGetProperty(trayGetProperty)
+		cbTraySetProperty = ffi.TraySetProperty(traySetProperty)
+		cbTrayAcquired = ffi.TrayNameAcquired(trayNameAcquired)
+		cbTrayMenuWait = ffi.TrayMenuWaitCallback(trayMenuWaitCallback)
 		trayVTable = gDBusInterfaceVTable{MethodCall: cbTrayMethod, GetProperty: cbTrayGetProperty, SetProperty: cbTraySetProperty}
 	})
 }
@@ -177,17 +166,17 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 	}
 	if trayNodeInfo == 0 {
 		var err uintptr
-		trayNodeInfo = gDBusNodeInfoNewForXML(cstr(trayIntrospection), &err)
+		trayNodeInfo = ffi.GDbusNodeInfoNewForXml(cstr(trayIntrospection), &err)
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 			trayNodeInfo = 0
 		}
 	}
 	if trayNodeInfo == 0 {
 		return
 	}
-	itemInfo := gDBusNodeInfoLookupInterface(trayNodeInfo, cstr(trayItemInterface))
-	menuInfo := gDBusNodeInfoLookupInterface(trayNodeInfo, cstr(trayMenuInterface))
+	itemInfo := ffi.GDbusNodeInfoLookupInterface(trayNodeInfo, cstr(trayItemInterface))
+	menuInfo := ffi.GDbusNodeInfoLookupInterface(trayNodeInfo, cstr(trayMenuInterface))
 	if itemInfo == 0 || menuInfo == 0 {
 		return
 	}
@@ -200,7 +189,7 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 	var err uintptr
 	tr.itemID = gDBusConnectionRegisterObject(bus, cstr(trayItemPath), itemInfo, &trayVTable, w.handle, 0, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 		err = 0
 	}
 	if tr.itemID == 0 {
@@ -209,10 +198,10 @@ func (w *window) applyTray(cfg driver.TrayConfig) {
 	}
 	tr.menuID = gDBusConnectionRegisterObject(bus, cstr(trayMenuPath), menuInfo, &trayVTable, w.handle, 0, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 	w.trays[cfg.ID] = tr
-	tr.owner = gBusOwnNameOnConnection(bus, cstr(tr.name), 0, cbTrayAcquired, 0, w.handle, 0)
+	tr.owner = ffi.GBusOwnNameOnConnection(bus, cstr(tr.name), 0, cbTrayAcquired, 0, w.handle, 0)
 }
 
 // trayConnection opens a session bus connection for one tray, 0 without a session bus.
@@ -220,15 +209,15 @@ func trayConnection() uintptr {
 	const busSession = 2
 	const authClient, messageBus = 1 << 0, 1 << 3
 	var err uintptr
-	address := gDBusAddressGetForBusSync(busSession, 0, &err)
+	address := ffi.GDbusAddressGetForBusSync(busSession, 0, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 		return 0
 	}
-	bus := gDBusConnectionNewForAddressSync(cstr(goString(address)), authClient|messageBus, 0, 0, &err)
+	bus := ffi.GDbusConnectionNewForAddressSync(cstr(goString(address)), authClient|messageBus, 0, 0, &err)
 	gFree(address)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 		return 0
 	}
 	return bus
@@ -237,9 +226,9 @@ func trayConnection() uintptr {
 // closeTrayConnection closes a tray's connection, which takes its bus name and objects away and so has the watcher drop the item.
 func closeTrayConnection(bus uintptr) {
 	var err uintptr
-	gDBusConnectionCloseSync(bus, 0, &err)
+	ffi.GDbusConnectionCloseSync(bus, 0, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 	gObjectUnref(bus)
 }
@@ -258,22 +247,22 @@ func (tr *linuxTray) setConfig(cfg driver.TrayConfig) {
 // emit sends one of the tray's signals; params may be 0 for none.
 func (tr *linuxTray) emit(path, iface, signal string, params uintptr) {
 	var err uintptr
-	gDBusConnectionEmitSignal(tr.bus, nil, cstr(path), cstr(iface), cstr(signal), params, &err)
+	ffi.GDbusConnectionEmitSignal(tr.bus, nil, cstr(path), cstr(iface), cstr(signal), params, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 }
 
 func (w *window) removeTray(tr *linuxTray) {
 	tr.answerAsked(false)
 	if tr.menuID != 0 {
-		gDBusConnectionUnregisterObject(tr.bus, tr.menuID)
+		ffi.GDbusConnectionUnregisterObject(tr.bus, tr.menuID)
 	}
 	if tr.itemID != 0 {
-		gDBusConnectionUnregisterObject(tr.bus, tr.itemID)
+		ffi.GDbusConnectionUnregisterObject(tr.bus, tr.itemID)
 	}
 	if tr.owner != 0 {
-		gBusUnownName(tr.owner)
+		ffi.GBusUnownName(tr.owner)
 	}
 	closeTrayConnection(tr.bus)
 	delete(w.trays, tr.cfg.ID)
@@ -289,8 +278,8 @@ func (w *window) removeTrays() {
 func (w *window) trayMenuShown(tr *linuxTray, entries []driver.MenuEntry, popup uint32) {
 	tr.menu.set(entries)
 	tr.popupID = popup
-	params := []uintptr{gVariantNewUint32(tr.menu.revision), gVariantNewInt32(0)}
-	tr.emit(trayMenuPath, trayMenuInterface, "LayoutUpdated", gVariantNewTuple(&params[0], uintptr(len(params))))
+	params := []uintptr{ffi.GVariantNewUint32(tr.menu.revision), ffi.GVariantNewInt32(0)}
+	tr.emit(trayMenuPath, trayMenuInterface, "LayoutUpdated", ffi.GVariantNewTuple(&params[0], uintptr(len(params))))
 	tr.answerAsked(true)
 }
 
@@ -301,8 +290,8 @@ func (tr *linuxTray) answerAsked(update bool) {
 		tr.waitID = 0
 	}
 	for _, invocation := range tr.asked {
-		v := gVariantNewBoolean(boolInt(update))
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&v, 1))
+		v := ffi.GVariantNewBoolean(boolInt(update))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&v, 1))
 	}
 	tr.asked = nil
 }
@@ -331,9 +320,9 @@ func trayNameAcquired(bus, name, data uintptr) {
 	}
 	// The watcher finds the item at /StatusNotifierItem of the service it names. A missing watcher is normal on GNOME without its AppIndicator extension, where no host shows the item, so the app hears it cannot be seen.
 	service := goString(name)
-	reply := dbusCall(bus, trayWatcher, trayWatcherPath, trayWatcherIface, "RegisterStatusNotifierItem", gVariantNewString(cstr(service)))
+	reply := dbusCall(bus, trayWatcher, trayWatcherPath, trayWatcherIface, "RegisterStatusNotifierItem", ffi.GVariantNewString(cstr(service)))
 	if reply == 0 {
-		reply = dbusCall(bus, trayWatcherAlt, trayWatcherPath, trayWatcherAlt, "RegisterStatusNotifierItem", gVariantNewString(cstr(service)))
+		reply = dbusCall(bus, trayWatcherAlt, trayWatcherPath, trayWatcherAlt, "RegisterStatusNotifierItem", ffi.GVariantNewString(cstr(service)))
 	}
 	gVariantUnrefNonZero(reply)
 	if unseen := reply == 0; unseen != tr.unseen && w.engine != nil {
@@ -404,13 +393,13 @@ func traySetProperty(conn, sender, path, iface, property, value, err, data uintp
 
 func returnTray(invocation uintptr) {
 	if invocation != 0 {
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(nil, 0))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(nil, 0))
 	}
 }
 
 func trayError(invocation uintptr, name, message string) {
 	if invocation != 0 {
-		gDBusMethodInvocationReturnDBusError(invocation, cstr(name), cstr(message))
+		ffi.GDbusMethodInvocationReturnDbusError(invocation, cstr(name), cstr(message))
 	}
 }
 
@@ -424,43 +413,43 @@ func trayProperty(tr *linuxTray, appID string, property string) uintptr {
 	}
 	switch property {
 	case "Category":
-		return gVariantNewString(cstr("ApplicationStatus"))
+		return ffi.GVariantNewString(cstr("ApplicationStatus"))
 	case "Id":
-		return gVariantNewString(cstr(appID))
+		return ffi.GVariantNewString(cstr(appID))
 	case "Title":
-		return gVariantNewString(cstr(cfg.Title))
+		return ffi.GVariantNewString(cstr(cfg.Title))
 	case "Status":
-		return gVariantNewString(cstr("Active"))
+		return ffi.GVariantNewString(cstr("Active"))
 	case "WindowId":
-		return gVariantNewInt32(0)
+		return ffi.GVariantNewInt32(0)
 	case "IconName":
-		return gVariantNewString(cstr(iconName))
+		return ffi.GVariantNewString(cstr(iconName))
 	case "IconPixmap":
 		return tr.pixmapVariant()
 	case "ToolTip":
-		children := []uintptr{gVariantNewString(cstr(iconName)), tr.pixmapVariant(), gVariantNewString(cstr(cfg.Tooltip)), gVariantNewString(cstr(""))}
-		return gVariantNewTuple(&children[0], uintptr(len(children)))
+		children := []uintptr{ffi.GVariantNewString(cstr(iconName)), tr.pixmapVariant(), ffi.GVariantNewString(cstr(cfg.Tooltip)), ffi.GVariantNewString(cstr(""))}
+		return ffi.GVariantNewTuple(&children[0], uintptr(len(children)))
 	case "ItemIsMenu":
-		return gVariantNewBoolean(0)
+		return ffi.GVariantNewBoolean(0)
 	case "Menu":
-		return gVariantNewObjectPath(cstr(trayMenuPath))
+		return ffi.GVariantNewObjectPath(cstr(trayMenuPath))
 	}
-	return gVariantNewString(cstr(""))
+	return ffi.GVariantNewString(cstr(""))
 }
 
 // menuProperty is a declared property of the dbusmenu object.
 func menuProperty(name string) uintptr {
 	switch name {
 	case "Version":
-		return gVariantNewUint32(3)
+		return ffi.GVariantNewUint32(3)
 	case "TextDirection":
-		return gVariantNewString(cstr("ltr"))
+		return ffi.GVariantNewString(cstr("ltr"))
 	case "Status":
-		return gVariantNewString(cstr("normal"))
+		return ffi.GVariantNewString(cstr("normal"))
 	case "IconThemePath":
 		return menuArray("s", nil)
 	}
-	return gVariantNewString(cstr(""))
+	return ffi.GVariantNewString(cstr(""))
 }
 
 func (w *window) trayMenuMethod(tr *linuxTray, method string, params, invocation uintptr) {
@@ -479,8 +468,8 @@ func (w *window) trayMenuMethod(tr *linuxTray, method string, params, invocation
 			return
 		}
 		if id != 0 {
-			v := gVariantNewBoolean(0)
-			gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&v, 1))
+			v := ffi.GVariantNewBoolean(0)
+			ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&v, 1))
 			return
 		}
 		// The app builds its menu as it is shown: the answer waits for it.
@@ -492,11 +481,11 @@ func (w *window) trayMenuMethod(tr *linuxTray, method string, params, invocation
 			if id == 0 {
 				w.askTrayMenu(tr)
 			} else if _, _, ok := m.node(id); !ok {
-				errs = append(errs, gVariantNewInt32(id))
+				errs = append(errs, ffi.GVariantNewInt32(id))
 			}
 		}
 		values := []uintptr{menuArray("i", nil), menuArray("i", errs)}
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&values[0], uintptr(len(values))))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&values[0], uintptr(len(values))))
 	default:
 		returnTray(invocation)
 	}
@@ -589,12 +578,16 @@ func (tr *linuxTray) pixmaps() []trayPixmap {
 // pixmapVariant is the tray's a(iiay) pixmaps; an empty array lets a host use IconName.
 func (tr *linuxTray) pixmapVariant() uintptr {
 	var items []uintptr
-	byteType := gVariantTypeNew(cstr("y"))
+	byteType := ffi.GVariantTypeNew(cstr("y"))
 	for _, p := range tr.pixmaps() {
-		bytesValue := gVariantNewFixedArray(byteType, unsafe.Pointer(&p.pix[0]), uintptr(len(p.pix)), 1)
-		children := []uintptr{gVariantNewInt32(int32(p.w)), gVariantNewInt32(int32(p.h)), bytesValue}
-		items = append(items, gVariantNewTuple(&children[0], uintptr(len(children))))
+		bytesValue := ffi.GVariantNewFixedArray(byteType, unsafe.Pointer(&p.pix[0]), uintptr(len(p.pix)), 1)
+		children := []uintptr{ffi.GVariantNewInt32(int32(p.w)), ffi.GVariantNewInt32(int32(p.h)), bytesValue}
+		items = append(items, ffi.GVariantNewTuple(&children[0], uintptr(len(children))))
 	}
-	gVariantTypeFree(byteType)
+	ffi.GVariantTypeFree(byteType)
 	return menuArray("(iiay)", items)
+}
+
+func gDBusConnectionRegisterObject(conn uintptr, path *byte, info uintptr, vtable *gDBusInterfaceVTable, data uintptr, destroy uintptr, err *uintptr) uint32 {
+	return ffi.GDbusConnectionRegisterObject(conn, path, info, unsafe.Pointer(vtable), data, destroy, err)
 }

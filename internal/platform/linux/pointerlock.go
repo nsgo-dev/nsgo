@@ -2,7 +2,10 @@
 
 package linux
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+)
 
 type pointerCapture interface {
 	close()
@@ -20,7 +23,7 @@ func (w *window) canLockPointer() bool {
 
 func (w *window) canHoldPointer() bool {
 	root := w.rootWindow()
-	return windowActive(root) && gtkWidgetGetMapped(w.surface) != 0
+	return windowActive(root) && ffi.GtkWidgetGetMapped(w.surface) != 0
 }
 
 func (w *window) setPointerLock(it *driver.MountItem) {

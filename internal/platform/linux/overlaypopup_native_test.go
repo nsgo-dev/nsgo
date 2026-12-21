@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestOverlayShowsPastItsWindow opens a menu below a trigger near the
@@ -93,7 +94,7 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 
 	// A press on the row, past the window's bottom, in the popover.
 	w.onLoop(t, func() {
-		gesture := gtkGestureClickNew()
+		gesture := ffi.GtkGestureClickNew()
 		x, y := float64(60)+float64(popup.offX), float64(frame.Origin.Y+115)+float64(popup.offY)
 		clickPressedCallback(gesture, 1, x, y, popup.handle)
 		clickReleasedCallback(gesture, 1, x, y, popup.handle)
@@ -319,7 +320,7 @@ func TestOverlayPopupFlippedShadowMenuResizeStaysOnFlippedSide(t *testing.T) {
 		if gtkWidgetComputePoint(popup.painter, popup.popover, &pt, &at) != 0 {
 			pt = at
 		}
-		gesture := gtkGestureClickNew()
+		gesture := ffi.GtkGestureClickNew()
 		clickPressedCallback(gesture, 1, float64(pt.x), float64(pt.y), popup.handle)
 		clickReleasedCallback(gesture, 1, float64(pt.x), float64(pt.y), popup.handle)
 		gObjectUnref(gesture)

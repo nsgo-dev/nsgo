@@ -5,10 +5,9 @@ package linux
 import (
 	"testing"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestWindowMaterialFollowsCompositing verifies that Linux applies WindowMaterial
@@ -24,12 +23,8 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var (
-		hasCSSClass  func(widget uintptr, class *byte) int32
-		getDecorated func(window uintptr) int32
-	)
-	purego.RegisterLibFunc(&hasCSSClass, gtkLib, "gtk_widget_has_css_class")
-	purego.RegisterLibFunc(&getDecorated, gtkLib, "gtk_window_get_decorated")
+	bindSym(&ffi.Sym.GtkWidgetHasCssClass, gtkLib, "gtk_widget_has_css_class")
+	bindSym(&ffi.Sym.GtkWindowGetDecorated, gtkLib, "gtk_window_get_decorated")
 
 	w := startTestWindow(t, func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(160)}}
@@ -44,10 +39,10 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 	w.onLoop(t, func() {
 		// Material must remain orthogonal to transparency: decorations and
 		// hidden-titlebar caption buttons stay active.
-		if w.transparent || hasCSSClass(w.win, cstr("nsgo-transparent")) != 0 {
+		if w.transparent || ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-transparent")) != 0 {
 			t.Error("WindowMaterial unexpectedly toggled transparent mode")
 		}
-		if getDecorated(w.win) == 0 {
+		if ffi.GtkWindowGetDecorated(w.win) == 0 {
 			t.Error("WindowMaterial undecorated the window")
 		}
 		if !w.captionButtons() {
@@ -60,7 +55,7 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 			if env.WindowMaterial != driver.WindowMaterialNone {
 				t.Errorf("non-compositing display reported WindowMaterial = %v, want None", env.WindowMaterial)
 			}
-			if w.materialProvider != 0 || hasCSSClass(w.win, cstr("nsgo-material")) != 0 {
+			if w.materialProvider != 0 || ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-material")) != 0 {
 				t.Error("non-compositing display installed material CSS provider or class")
 			}
 			return
@@ -69,7 +64,7 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 		if env.WindowMaterial != driver.WindowMaterialSidebar {
 			t.Errorf("WindowMaterial = %v, want Sidebar", env.WindowMaterial)
 		}
-		if w.materialProvider == 0 || hasCSSClass(w.win, cstr("nsgo-material")) == 0 {
+		if w.materialProvider == 0 || ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-material")) == 0 {
 			t.Error("composited material window lacks material CSS provider or class")
 		}
 
@@ -84,7 +79,7 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 		if got := w.environment().WindowMaterial; got != driver.WindowMaterialNone {
 			t.Errorf("after WindowSetMaterial(None), WindowMaterial = %v, want None", got)
 		}
-		if w.materialProvider != 0 || hasCSSClass(w.win, cstr("nsgo-material")) != 0 {
+		if w.materialProvider != 0 || ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-material")) != 0 {
 			t.Error("WindowMaterialNone left material CSS provider or class installed")
 		}
 	})

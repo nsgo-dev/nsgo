@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Sushi owns the preview window. Calls run off GTK's thread, with only the latest request pending while the service starts or loads a file.
@@ -36,11 +36,6 @@ var previews struct {
 	visible             bool
 	visibility          uint64
 }
-
-var (
-	previewBool   func(uintptr) int32
-	previewUint16 func(uintptr) uint16
-)
 
 var (
 	previewWorkOnce sync.Once
@@ -81,15 +76,15 @@ func previewAvailable() bool {
 				if reply == 0 {
 					continue
 				}
-				names := gVariantGetChildValue(reply, 0)
+				names := ffi.GVariantGetChildValue(reply, 0)
 				found := false
-				for i := uintptr(0); i < gVariantNChildren(names); i++ {
-					name := gVariantGetChildValue(names, i)
-					found = found || goString(gVariantGetString(name, 0)) == previewName
-					gVariantUnref(name)
+				for i := uintptr(0); i < ffi.GVariantNChildren(names); i++ {
+					name := ffi.GVariantGetChildValue(names, i)
+					found = found || goString(ffi.GVariantGetString(name, 0)) == previewName
+					ffi.GVariantUnref(name)
 				}
-				gVariantUnref(names)
-				gVariantUnref(reply)
+				ffi.GVariantUnref(names)
+				ffi.GVariantUnref(reply)
 				if found {
 					return true
 				}
@@ -106,11 +101,11 @@ func previewSignals() {
 	previewSignalsOnce.Do(func() {
 		bindPreviews()
 		if bus := sessionBus(); bus != 0 {
-			gDBusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"), cstr("NameOwnerChanged"),
+			ffi.GDbusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"), cstr("NameOwnerChanged"),
 				cstr("/org/freedesktop/DBus"), cstr(previewName), 0, cbPreviewOwner, 0, 0)
-			gDBusConnectionSignalSubscribe(bus, cstr(previewName), cstr(previewV2), cstr("SelectionEvent"),
+			ffi.GDbusConnectionSignalSubscribe(bus, cstr(previewName), cstr(previewV2), cstr("SelectionEvent"),
 				cstr(previewPath), nil, 0, cbPreviewSelection, 0, 0)
-			gDBusConnectionSignalSubscribe(bus, cstr(previewName), cstr("org.freedesktop.DBus.Properties"), cstr("PropertiesChanged"),
+			ffi.GDbusConnectionSignalSubscribe(bus, cstr(previewName), cstr("org.freedesktop.DBus.Properties"), cstr("PropertiesChanged"),
 				cstr(previewPath), nil, 0, cbPreviewProperties, 0, 0)
 		}
 	})
@@ -121,8 +116,8 @@ var bindPreviewsOnce sync.Once
 func bindPreviews() {
 	bindPreviewsOnce.Do(func() {
 		bindNotifications()
-		purego.RegisterLibFunc(&previewBool, glibLib, "g_variant_get_boolean")
-		purego.RegisterLibFunc(&previewUint16, glibLib, "g_variant_get_uint16")
+		bindSym(&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean")
+		bindSym(&ffi.Sym.GVariantGetUint16, glibLib, "g_variant_get_uint16")
 	})
 }
 
@@ -235,7 +230,7 @@ func applyPreview() {
 		return
 	}
 	protocol, ok := previewProtocolOf(variantString(reply, 0))
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	if !ok {
 		logging.Errorf("nsgo: the file previewer has no supported ShowFile method")
 		return
@@ -248,15 +243,15 @@ func applyPreview() {
 	p.protocol = protocol
 	visibility, parentRevision := previews.visibility, previews.parentRevision
 	previews.Unlock()
-	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 	args := []uintptr{str(previewFileURI(path))}
 	if protocol.iface == previewName {
 		xid, _ := strconv.ParseUint(strings.TrimPrefix(parent, "x11:"), 16, 32)
-		args = append(args, gVariantNewUint32(uint32(xid)))
+		args = append(args, ffi.GVariantNewUint32(uint32(xid)))
 	} else {
 		args = append(args, str(parent))
 	}
-	args = append(args, gVariantNewBoolean(0)) // Refresh an already shown file.
+	args = append(args, ffi.GVariantNewBoolean(0)) // Refresh an already shown file.
 	if protocol.signature == "ssbs" {
 		args = append(args, str(""))
 	}
@@ -278,21 +273,21 @@ func applyPreview() {
 }
 
 func previewSelectionCallback(conn, sender, path, iface, signal, params, data uintptr) {
-	if gVariantNChildren(params) != 1 {
+	if ffi.GVariantNChildren(params) != 1 {
 		return
 	}
-	v := gVariantGetChildValue(params, 0)
+	v := ffi.GVariantGetChildValue(params, 0)
 	var direction uint32
-	switch goString(gVariantGetTypeString(v)) {
+	switch goString(ffi.GVariantGetTypeString(v)) {
 	case "q":
-		direction = uint32(previewUint16(v))
+		direction = uint32(ffi.GVariantGetUint16(v))
 	case "u":
-		direction = gVariantGetUint32(v)
+		direction = ffi.GVariantGetUint32(v)
 	default:
-		gVariantUnref(v)
+		ffi.GVariantUnref(v)
 		return
 	}
-	gVariantUnref(v)
+	ffi.GVariantUnref(v)
 	previews.Lock()
 	p := previews.active
 	if p != nil && p.protocol.selection && p.parent != "" && previews.parentKnown && previews.parent == p.parent && previews.visible {
@@ -307,31 +302,31 @@ func previewSelectionCallback(conn, sender, path, iface, signal, params, data ui
 
 // Use the service's signals: Sushi 50 advertises readable properties but answers Get with an error. Its PropertiesChanged supplies both values.
 func previewPropertiesCallback(conn, sender, path, iface, signal, params, data uintptr) {
-	if goString(gVariantGetTypeString(params)) != "(sa{sv}as)" || variantString(params, 0) != previewV2 {
+	if goString(ffi.GVariantGetTypeString(params)) != "(sa{sv}as)" || variantString(params, 0) != previewV2 {
 		return
 	}
-	changed := gVariantGetChildValue(params, 1)
-	defer gVariantUnref(changed)
+	changed := ffi.GVariantGetChildValue(params, 1)
+	defer ffi.GVariantUnref(changed)
 	previews.Lock()
-	for i := uintptr(0); i < gVariantNChildren(changed); i++ {
-		entry := gVariantGetChildValue(changed, i)
+	for i := uintptr(0); i < ffi.GVariantNChildren(changed); i++ {
+		entry := ffi.GVariantGetChildValue(changed, i)
 		name := variantString(entry, 0)
-		box := gVariantGetChildValue(entry, 1)
-		value := gVariantGetVariant(box)
+		box := ffi.GVariantGetChildValue(entry, 1)
+		value := ffi.GVariantGetVariant(box)
 		switch {
-		case name == "ParentHandle" && goString(gVariantGetTypeString(value)) == "s":
-			previews.parent, previews.parentKnown = goString(gVariantGetString(value, 0)), true
+		case name == "ParentHandle" && goString(ffi.GVariantGetTypeString(value)) == "s":
+			previews.parent, previews.parentKnown = goString(ffi.GVariantGetString(value, 0)), true
 			previews.parentRevision++
-		case name == "Visible" && goString(gVariantGetTypeString(value)) == "b":
-			previews.visible = previewBool(value) != 0
+		case name == "Visible" && goString(ffi.GVariantGetTypeString(value)) == "b":
+			previews.visible = ffi.GVariantGetBoolean(value) != 0
 			previews.visibility++
 		}
-		gVariantUnref(value)
-		gVariantUnref(box)
-		gVariantUnref(entry)
+		ffi.GVariantUnref(value)
+		ffi.GVariantUnref(box)
+		ffi.GVariantUnref(entry)
 	}
-	invalidated := gVariantGetChildValue(params, 2)
-	for i := uintptr(0); i < gVariantNChildren(invalidated); i++ {
+	invalidated := ffi.GVariantGetChildValue(params, 2)
+	for i := uintptr(0); i < ffi.GVariantNChildren(invalidated); i++ {
 		switch variantString(invalidated, int(i)) {
 		case "ParentHandle":
 			previews.parentKnown = false
@@ -341,14 +336,14 @@ func previewPropertiesCallback(conn, sender, path, iface, signal, params, data u
 			previews.visibility++
 		}
 	}
-	gVariantUnref(invalidated)
+	ffi.GVariantUnref(invalidated)
 	previews.Unlock()
 	wakePreview()
 }
 
 // A replacement service has no known parent or visible panel. Never attribute its keys or Close to a window from the old process.
 func previewOwnerCallback(conn, sender, path, iface, signal, params, data uintptr) {
-	if goString(gVariantGetTypeString(params)) != "(sss)" || variantString(params, 0) != previewName {
+	if goString(ffi.GVariantGetTypeString(params)) != "(sss)" || variantString(params, 0) != previewName {
 		return
 	}
 	previews.Lock()
@@ -363,15 +358,15 @@ func previewOwnerCallback(conn, sender, path, iface, signal, params, data uintpt
 func previewCall(bus uintptr, iface, method string, args ...uintptr) (uintptr, error) {
 	var params uintptr
 	if len(args) == 0 {
-		params = gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	} else {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	}
 	var gerr uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(previewName), cstr(previewPath), cstr(iface), cstr(method),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(previewName), cstr(previewPath), cstr(iface), cstr(method),
 		params, 0, 0, 30000, 0, &gerr)
 	if gerr != 0 {
-		defer gErrorFree(gerr)
+		defer ffi.GErrorFree(gerr)
 		return 0, errors.New(goString((*gError)(cPointer(gerr)).message))
 	}
 	return reply, nil

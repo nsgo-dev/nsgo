@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -37,7 +38,6 @@ func TestX11PointerLock(t *testing.T) {
 	}
 	var display, top uintptr
 	var server *xPointerServer
-	var fake func(uintptr, int32, int32, uintptr) int32
 	w.onLoop(t, func() { server = xPointerDisplay() })
 	if server == nil {
 		t.Skip("requires XInput2 and XTest")
@@ -46,14 +46,14 @@ func TestX11PointerLock(t *testing.T) {
 	// reading its XID or calling XSetInputFocus (which fails with BadMatch on
 	// an unmapped window).
 	wait("the mapped X11 surface", func() bool {
-		if gtkWidgetGetMapped(w.win) == 0 || gtkWidgetGetMapped(w.surface) == 0 {
+		if ffi.GtkWidgetGetMapped(w.win) == 0 || ffi.GtkWidgetGetMapped(w.surface) == 0 {
 			return false
 		}
 		native := gtkNativeGetSurface(gtkWidgetGetNative(w.surface))
 		if native == 0 {
 			return false
 		}
-		display, top = server.display, gdkX11SurfaceGetXID(native)
+		display, top = server.display, ffi.GdkX11SurfaceGetXid(native)
 		return top != 0
 	})
 	w.onLoop(t, func() {
@@ -61,18 +61,17 @@ func TestX11PointerLock(t *testing.T) {
 		if err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&fake, lib, "XTestFakeRelativeMotionEvent")
-		var focus func(uintptr, uintptr, int32, uintptr) int32
+		bindSym(&ffi.Sym.XTestFakeRelativeMotionEvent, lib, "XTestFakeRelativeMotionEvent")
 		libX, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
 		if err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&focus, libX, "XSetInputFocus")
-		focus(display, top, 1, 0)
-		xPointer.warp(display, 0, top, 0, 0, 0, 0, 50, 50)
-		x11Flush(display)
+		bindSym(&ffi.Sym.XSetInputFocus, libX, "XSetInputFocus")
+		ffi.XSetInputFocus(display, top, 1, 0)
+		ffi.XWarpPointer(display, 0, top, 0, 0, 0, 0, 50, 50)
+		ffi.XFlush(display)
 	})
-	if fake == nil {
+	if ffi.Sym.XTestFakeRelativeMotionEvent == 0 {
 		t.Skip("requires XInput2 and XTest")
 	}
 	wait("window focus", w.canHoldPointer)
@@ -81,15 +80,15 @@ func TestX11PointerLock(t *testing.T) {
 		var root, child uintptr
 		var x, y, localX, localY int32
 		var mask uint32
-		xPointer.queryPointer(display, server.root, &root, &child, &x, &y, &localX, &localY, &mask)
+		ffi.XQueryPointer(display, server.root, &root, &child, &x, &y, &localX, &localY, &mask)
 		return x, y
 	}
 	w.onLoop(t, func() { startX, startY = read() })
 	cx.Post(func() { ref.LockPointer() })
 	wait("the X11 pointer grab", func() bool { return lockedPointer.owner == w })
 	w.onLoop(t, func() {
-		fake(display, 40, -35, 0)
-		x11Flush(display)
+		ffi.XTestFakeRelativeMotionEvent(display, 40, -35, 0)
+		ffi.XFlush(display)
 	})
 	select {
 	case delta := <-moves:
@@ -149,7 +148,7 @@ func TestWaylandPointerLock(t *testing.T) {
 		}
 		t.Fatalf("timed out waiting for %s", what)
 	}
-	w.onLoop(t, func() { gtkWindowFullscreen(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowFullscreen(w.win) })
 	wait("the fullscreen Wayland surface", func() bool { return gtkWidgetGetWidth(w.surface) >= 600 })
 	xdotool("windowfocus", weston)
 	xdotool("mousemove", "--window", weston, "320", "240")

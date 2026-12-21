@@ -7,15 +7,16 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // setClipboard puts text on the clipboard.
 func (w *window) setClipboard(text string) {
-	clip := gdkDisplayGetClipboard(gdkDisplayGetDefault())
+	clip := ffi.GdkDisplayGetClipboard(ffi.GdkDisplayGetDefault())
 	if clip == 0 {
 		return
 	}
-	gdkClipboardSetText(clip, cstr(text))
+	ffi.GdkClipboardSetText(clip, cstr(text))
 }
 
 // clipboardWrite is the text the app last put on the clipboard with ItemSetClipboard and a reference to the content provider that holds it, so an expiry clears only that; on GTK's thread, shared by every window as the clipboard is.
@@ -26,13 +27,13 @@ var clipboardWrite struct {
 
 // writeClipboardText answers an ItemSetClipboard. A sensitive text goes with x-kde-passwordManagerHint set to secret, which KDE's Klipper and other clipboard managers read as a password manager's and leave out of their history.
 func (w *window) writeClipboardText(text string, sensitive bool) {
-	clip := gdkDisplayGetClipboard(gdkDisplayGetDefault())
+	clip := ffi.GdkDisplayGetClipboard(ffi.GdkDisplayGetDefault())
 	if clip == 0 {
 		return
 	}
 	forgetClipboardWrite()
 	if !sensitive {
-		gdkClipboardSetText(clip, cstr(text))
+		ffi.GdkClipboardSetText(clip, cstr(text))
 	} else if !w.setClipboardItem(driver.ClipboardItem{Representations: []driver.ClipboardRepresentation{
 		{Type: "text/plain", Data: []byte(text)},
 		{Type: "x-kde-passwordManagerHint", Data: []byte("secret")},
@@ -40,18 +41,18 @@ func (w *window) writeClipboardText(text string, sensitive bool) {
 		return
 	}
 	// GDK answers the provider while this process owns the clipboard; the reference keeps its address from being reused by another.
-	if content := gdkClipboardGetContent(clip); content != 0 {
-		clipboardWrite.text, clipboardWrite.content = text, gObjectRef(content)
+	if content := ffi.GdkClipboardGetContent(clip); content != 0 {
+		clipboardWrite.text, clipboardWrite.content = text, ffi.GObjectRef(content)
 	}
 }
 
 // clearClipboard answers an ItemClearClipboard: it empties the clipboard if it still holds the provider writeClipboardText set for text.
 func (w *window) clearClipboard(text string) {
-	clip := gdkDisplayGetClipboard(gdkDisplayGetDefault())
-	if clip == 0 || text == "" || clipboardWrite.text != text || clipboardWrite.content == 0 || gdkClipboardGetContent(clip) != clipboardWrite.content {
+	clip := ffi.GdkDisplayGetClipboard(ffi.GdkDisplayGetDefault())
+	if clip == 0 || text == "" || clipboardWrite.text != text || clipboardWrite.content == 0 || ffi.GdkClipboardGetContent(clip) != clipboardWrite.content {
 		return
 	}
-	gdkClipboardSetContent(clip, 0)
+	ffi.GdkClipboardSetContent(clip, 0)
 	forgetClipboardWrite()
 }
 
@@ -65,7 +66,7 @@ func forgetClipboardWrite() {
 // setClipboardItem writes a multi-representation item to the GDK clipboard as
 // a union of MIME content providers.
 func (w *window) setClipboardItem(item driver.ClipboardItem) bool {
-	clip := gdkDisplayGetClipboard(gdkDisplayGetDefault())
+	clip := ffi.GdkDisplayGetClipboard(ffi.GdkDisplayGetDefault())
 	if clip == 0 || len(item.Representations) == 0 {
 		return false
 	}
@@ -80,12 +81,12 @@ func (w *window) setClipboardItem(item driver.ClipboardItem) bool {
 		if len(data) > 0 {
 			ptr = unsafe.Pointer(&data[0])
 		}
-		b := gBytesNew(ptr, uintptr(len(data)))
+		b := ffi.GBytesNew(ptr, uintptr(len(data)))
 		if b == 0 {
 			return
 		}
-		p := gdkContentProviderNewForBytes(cstr(mime), b)
-		gBytesUnref(b)
+		p := ffi.GdkContentProviderNewForBytes(cstr(mime), b)
+		ffi.GBytesUnref(b)
 		if p != 0 {
 			providers = append(providers, p)
 		}
@@ -104,13 +105,13 @@ func (w *window) setClipboardItem(item driver.ClipboardItem) bool {
 		content = providers[0]
 	} else {
 		// gdk_content_provider_new_union takes ownership of each provider element.
-		content = gdkContentProviderNewUnion(&providers[0], uintptr(len(providers)))
+		content = ffi.GdkContentProviderNewUnion(&providers[0], uintptr(len(providers)))
 		runtime.KeepAlive(providers)
 	}
 	if content == 0 {
 		return false
 	}
-	ok := gdkClipboardSetContent(clip, content) != 0
+	ok := ffi.GdkClipboardSetContent(clip, content) != 0
 	gObjectUnref(content)
 	return ok
 }
@@ -133,12 +134,12 @@ func (w *window) nextAlert() {
 	w.alerts = w.alerts[1:]
 	w.alerting, w.alertingID, w.alertShown = true, a.ID, a
 	// The constructor formats its message: a NULL format crashes GTK.
-	dialog := gtkAlertDialogNew(cstr(""))
+	dialog := ffi.GtkAlertDialogNew(cstr(""))
 	if a.Title != "" {
-		gtkAlertDialogSetMessage(dialog, cstr(a.Title))
+		ffi.GtkAlertDialogSetMessage(dialog, cstr(a.Title))
 	}
 	if a.Message != "" {
-		gtkAlertDialogSetDetail(dialog, cstr(a.Message))
+		ffi.GtkAlertDialogSetDetail(dialog, cstr(a.Message))
 	}
 	labels := make([]string, len(a.Actions))
 	cancel, def := -1, 0
@@ -153,14 +154,14 @@ func (w *window) nextAlert() {
 	}
 	if len(labels) > 0 {
 		strs := stringArray(labels)
-		gtkAlertDialogSetButtons(dialog, strs.array())
+		ffi.GtkAlertDialogSetButtons(dialog, strs.array())
 		runtime.KeepAlive(strs)
-		gtkAlertDialogSetDefaultButton(dialog, int32(def))
+		ffi.GtkAlertDialogSetDefaultButton(dialog, int32(def))
 		if cancel >= 0 {
-			gtkAlertDialogSetCancelButton(dialog, int32(cancel))
+			ffi.GtkAlertDialogSetCancelButton(dialog, int32(cancel))
 		}
 	}
-	gtkAlertDialogChoose(dialog, w.toplevel(), 0, cbAlertChosen, w.handle)
+	ffi.GtkAlertDialogChoose(dialog, w.toplevel(), 0, cbAlertChosen, w.handle)
 }
 
 func alertChosenCallback(dialog uintptr, result uintptr, data uintptr) {
@@ -169,7 +170,7 @@ func alertChosenCallback(dialog uintptr, result uintptr, data uintptr) {
 		gObjectUnref(dialog)
 		return
 	}
-	index := int(gtkAlertDialogChooseFinish(dialog, result, 0))
+	index := int(ffi.GtkAlertDialogChooseFinish(dialog, result, 0))
 	gObjectUnref(dialog)
 	if !w.closing.Load() {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: w.alertingID, Index: index})

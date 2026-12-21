@@ -36,9 +36,8 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // popupCSS takes the popover's theme off: no frame, background, shadow,
@@ -56,48 +55,47 @@ const popupMotionRoom = 12
 const offMeasure = objectClassSize + 12*8
 
 var (
-	gtkPopoverNew               func() uintptr
-	gtkPopoverSetChild          func(uintptr, uintptr)
-	gtkPopoverSetAutohide       func(uintptr, int32)
-	gtkPopoverSetCascadePopdown func(uintptr, int32)
-	gtkPopoverSetOffset         func(uintptr, int32, int32)
-	gtkPopoverPresent           func(uintptr)
-	gtkWidgetSetCanFocus        func(uintptr, int32)
-	gdkPopupGetPositionX        func(uintptr) int32
-	gdkPopupGetPositionY        func(uintptr) int32
-	gdkPopupGetRectAnchor       func(uintptr) int32
-	gdkEventGetSurface          func(uintptr) uintptr
+	gtkPopoverSetOffset   func(uintptr, int32, int32)
+	gtkPopoverPresent     func(uintptr)
+	gdkPopupGetRectAnchor func(uintptr) int32
+	gdkEventGetSurface    func(uintptr) uintptr
 
 	cbPainterSnapshot, cbPainterMeasure, cbPainterClassInit uintptr
 	cbPopupRealize, cbPopupLayout                           uintptr
 	painterType                                             uintptr
 
 	bindOverlayPopups = sync.OnceFunc(func() {
-		gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-		gtk(&gtkPopoverNew, "gtk_popover_new")
-		gtk(&gtkPopoverSetChild, "gtk_popover_set_child")
-		gtk(&gtkPopoverSetAutohide, "gtk_popover_set_autohide")
-		gtk(&gtkPopoverSetCascadePopdown, "gtk_popover_set_cascade_popdown")
-		gtk(&gtkPopoverSetOffset, "gtk_popover_set_offset")
-		gtk(&gtkPopoverPresent, "gtk_popover_present")
-		gtk(&gtkWidgetSetCanFocus, "gtk_widget_set_can_focus")
-		gtk(&gdkPopupGetPositionX, "gdk_popup_get_position_x")
-		gtk(&gdkPopupGetPositionY, "gdk_popup_get_position_y")
-		gtk(&gdkPopupGetRectAnchor, "gdk_popup_get_rect_anchor")
-		gtk(&gdkEventGetSurface, "gdk_event_get_surface")
+		gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+		gtk(&ffi.Sym.GtkPopoverNew, "gtk_popover_new")
+		gtk(&ffi.Sym.GtkPopoverSetChild, "gtk_popover_set_child")
+		gtk(&ffi.Sym.GtkPopoverSetAutohide, "gtk_popover_set_autohide")
+		gtk(&ffi.Sym.GtkPopoverSetCascadePopdown, "gtk_popover_set_cascade_popdown")
+		gtk(&ffi.Sym.GtkPopoverSetOffset, "gtk_popover_set_offset")
+		gtkPopoverSetOffset = ffi.GtkPopoverSetOffset
+		gtk(&ffi.Sym.GtkPopoverPresent, "gtk_popover_present")
+		if ffi.Sym.GtkPopoverPresent != 0 {
+			gtkPopoverPresent = ffi.GtkPopoverPresent
+		}
+		gtk(&ffi.Sym.GtkWidgetSetCanFocus, "gtk_widget_set_can_focus")
+		gtk(&ffi.Sym.GdkPopupGetPositionX, "gdk_popup_get_position_x")
+		gtk(&ffi.Sym.GdkPopupGetPositionY, "gdk_popup_get_position_y")
+		gtk(&ffi.Sym.GdkPopupGetRectAnchor, "gdk_popup_get_rect_anchor")
+		gdkPopupGetRectAnchor = ffi.GdkPopupGetRectAnchor
+		gtk(&ffi.Sym.GdkEventGetSurface, "gdk_event_get_surface")
+		gdkEventGetSurface = ffi.GdkEventGetSurface
 		bindLook()
 		bindWindowLimits()
-		cbPainterSnapshot = newCallback(painterSnapshotCallback)
-		cbPainterMeasure = newCallback(painterMeasureCallback)
-		cbPainterClassInit = newCallback(func(class, data uintptr) {
+		cbPainterSnapshot = ffi.PainterSnapshotCallback(painterSnapshotCallback)
+		cbPainterMeasure = ffi.PainterMeasureCallback(painterMeasureCallback)
+		cbPainterClassInit = ffi.PainterClassInit(func(class, data uintptr) {
 			setSlot(class, offSnapshot, cbPainterSnapshot)
 			setSlot(class, offMeasure, cbPainterMeasure)
 		})
-		cbPopupRealize = newCallback(popupRealizeCallback)
-		cbPopupLayout = newCallback(popupLayoutCallback)
+		cbPopupRealize = ffi.PopupRealizeCallback(popupRealizeCallback)
+		cbPopupLayout = ffi.PopupLayoutCallback(popupLayoutCallback)
 		var widget gTypeQuery
-		gTypeQueryFn(gtkWidgetGetType(), &widget)
-		painterType = gTypeRegisterStaticSimple(gtkWidgetGetType(), cstr("NsgoPopupPainter"), widget.classSize,
+		gTypeQueryFn(ffi.GtkWidgetGetType(), &widget)
+		painterType = ffi.GTypeRegisterStaticSimple(ffi.GtkWidgetGetType(), cstr("NsgoPopupPainter"), widget.classSize,
 			cbPainterClassInit, widget.instanceSize, 0, 0)
 	})
 	popupStyled bool
@@ -144,8 +142,8 @@ type overlayPopup struct {
 // popupsEnabled reports whether overlays show past the window: with a
 // compositor to show a see-through popup.
 func popupsEnabled(widget uintptr) bool {
-	display := gdkDisplayGetDefault()
-	return display != 0 && gdkDisplayIsComposited(display) != 0
+	display := ffi.GdkDisplayGetDefault()
+	return display != 0 && ffi.GdkDisplayIsComposited(display) != 0
 }
 
 // syncPopupsCallback runs the deferred popup sync on the main loop, at the
@@ -230,7 +228,7 @@ func (w *window) tellOverlayRoom(root *view, enabled bool) {
 	if enabled {
 		if native := gtkWidgetGetNative(root.widget); native != 0 {
 			if surface := gtkNativeGetSurface(native); surface != 0 {
-				if monitor := gdkDisplayGetMonitorAtSurface(gdkDisplayGetDefault(), surface); monitor != 0 {
+				if monitor := ffi.GdkDisplayGetMonitorAtSurface(ffi.GdkDisplayGetDefault(), surface); monitor != 0 {
 					var g gdkMonitorRectangle
 					gdkMonitorGetGeometry(monitor, &g)
 					room, ok = driver.Size{Width: driver.Points(g.Width), Height: driver.Points(g.Height)}, g.Width > 0
@@ -253,34 +251,34 @@ func (w *window) tellOverlayRoom(root *view, enabled bool) {
 func (w *window) openPopup(root, v *view) {
 	if !popupStyled {
 		popupStyled = true
-		provider := gtkCssProviderNew()
-		gtkCssProviderLoadFromString(provider, cstr(popupCSS))
-		gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), provider, 800+2)
+		provider := ffi.GtkCssProviderNew()
+		ffi.GtkCssProviderLoadFromString(provider, cstr(popupCSS))
+		ffi.GtkStyleContextAddProviderForDisplay(ffi.GdkDisplayGetDefault(), provider, 800+2)
 	}
 	h := nextHandle.Add(1)
 	p := &overlayPopup{w: w, v: v, handle: h}
 	overlayPopups[h] = p
-	p.painter = gObjectRef(gObjectNew(painterType, nil, 0, 0))
+	p.painter = ffi.GObjectRef(ffi.GObjectNew(painterType, nil, 0, 0))
 	setWidget(p.painter, widgetRef{w: w, popup: p})
-	p.popover = gtkPopoverNew()
-	gtkWidgetAddCSSClass(p.popover, cstr("nsgo-popup"))
-	gtkPopoverSetHasArrow(p.popover, 0)
+	p.popover = ffi.GtkPopoverNew()
+	ffi.GtkWidgetAddCssClass(p.popover, cstr("nsgo-popup"))
+	ffi.GtkPopoverSetHasArrow(p.popover, 0)
 	// Not modal: it takes neither the keyboard nor a grab, so the window
 	// keeps the focus, and it hides only when the core hides it.
-	gtkPopoverSetAutohide(p.popover, 0)
-	gtkPopoverSetCascadePopdown(p.popover, 0)
-	gtkWidgetSetCanFocus(p.popover, 0)
+	ffi.GtkPopoverSetAutohide(p.popover, 0)
+	ffi.GtkPopoverSetCascadePopdown(p.popover, 0)
+	ffi.GtkWidgetSetCanFocus(p.popover, 0)
 	// Its alignment is the overlay's start as the core placed it, already
 	// mirrored in a right-to-left layout.
-	gtkWidgetSetDirection(p.popover, 1) // GTK_TEXT_DIR_LTR
-	gtkPopoverSetChild(p.popover, p.painter)
-	gtkWidgetSetParent(p.popover, w.surface)
+	ffi.GtkWidgetSetDirection(p.popover, 1) // GTK_TEXT_DIR_LTR
+	ffi.GtkPopoverSetChild(p.popover, p.painter)
+	ffi.GtkWidgetSetParent(p.popover, w.surface)
 	gSignalConnect(p.popover, "realize", cbPopupRealize, h)
 	w.setupPointerInputs(p.popover, h)
 	w.overlayPopups = append(w.overlayPopups, p)
 	w.syncScrollContent(root)
 	p.place()
-	gtkPopoverPopup(p.popover)
+	ffi.GtkPopoverPopup(p.popover)
 	// The window no longer draws it.
 	gtkWidgetQueueDraw(root.widget)
 }
@@ -291,8 +289,8 @@ func (p *overlayPopup) close() {
 	w := p.w
 	w.overlayPopups = slices.DeleteFunc(w.overlayPopups, func(q *overlayPopup) bool { return q == p })
 	delete(overlayPopups, p.handle)
-	gtkPopoverPopdown(p.popover)
-	gtkWidgetUnparent(p.popover)
+	ffi.GtkPopoverPopdown(p.popover)
+	ffi.GtkWidgetUnparent(p.popover)
 	forgetWidget(p.painter)
 	gObjectUnref(p.painter)
 	if p.node != 0 {
@@ -585,8 +583,8 @@ func (p *overlayPopup) placed(surface uintptr) {
 	if gtkWidgetComputePoint(p.painter, p.popover, &graphenePoint{}, &painterAt) == 0 {
 		return
 	}
-	x := float32(gdkPopupGetPositionX(surface)) + float32(px) + painterAt.x + p.marginX - float32(nx) - rootAt.x
-	y := float32(gdkPopupGetPositionY(surface)) + float32(py) + painterAt.y + p.marginY - float32(ny) - rootAt.y
+	x := float32(ffi.GdkPopupGetPositionX(surface)) + float32(px) + painterAt.x + p.marginX - float32(nx) - rootAt.x
+	y := float32(ffi.GdkPopupGetPositionY(surface)) + float32(py) + painterAt.y + p.marginY - float32(ny) - rootAt.y
 	f := p.v.frame
 	side, ok := placedSide(p.side, g, p.request, x, y, f.Size)
 	if !ok {
@@ -619,8 +617,8 @@ func (p *overlayPopup) placed(surface uintptr) {
 	// popover lays the painter out from the surface's start whichever side
 	// was cut, so the frame keeps what is past its start.
 	shown := driver.Size{
-		Width:  driver.Points(min(float32(gdkSurfaceGetWidth(surface))-painterAt.x-p.marginX, float32(f.Size.Width))),
-		Height: driver.Points(min(float32(gdkSurfaceGetHeight(surface))-painterAt.y-p.marginY, float32(f.Size.Height))),
+		Width:  driver.Points(min(float32(ffi.GdkSurfaceGetWidth(surface))-painterAt.x-p.marginX, float32(f.Size.Width))),
+		Height: driver.Points(min(float32(ffi.GdkSurfaceGetHeight(surface))-painterAt.y-p.marginY, float32(f.Size.Height))),
 	}
 	ev := driver.Event{Kind: driver.EventOverlayPlaced, ID: p.v.id,
 		Point: driver.Point{X: driver.Points(math.Round(float64(x))), Y: driver.Points(math.Round(float64(y)))},
@@ -674,10 +672,10 @@ func (p *overlayPopup) placed(surface uintptr) {
 			return
 		}
 		if s := gtkNativeGetSurface(native); s != 0 {
-			region := cairoRegionCreate()
+			region := ffi.CairoRegionCreate()
 			cairoRegionUnionRectangle(region, &r)
-			gdkSurfaceSetInputRegion(s, region)
-			cairoRegionDestroy(region)
+			ffi.GdkSurfaceSetInputRegion(s, region)
+			ffi.CairoRegionDestroy(region)
 		}
 	})
 }
@@ -720,12 +718,12 @@ func (w *window) captureOverlay(v *view, c, snap uintptr) bool {
 	if p == nil {
 		return w.shareTopmost(v, c, snap)
 	}
-	aside := gtkSnapshotNew()
-	gtkWidgetSnapshotChild(v.widget, c, aside)
+	aside := ffi.GtkSnapshotNew()
+	ffi.GtkWidgetSnapshotChild(v.widget, c, aside)
 	if p.node != 0 {
 		gskRenderNodeUnref(p.node)
 	}
-	p.node = gtkSnapshotFreeToNode(aside)
+	p.node = ffi.GtkSnapshotFreeToNode(aside)
 	p.nodeOrigin = p.v.allocOrigin
 	gtkWidgetQueueDraw(p.painter)
 	return true
@@ -752,15 +750,15 @@ func (w *window) shareTopmost(v *view, c, snap uintptr) bool {
 	if len(below) == 0 {
 		return false
 	}
-	aside := gtkSnapshotNew()
-	gtkWidgetSnapshotChild(v.widget, c, aside)
-	node := gtkSnapshotFreeToNode(aside)
+	aside := ffi.GtkSnapshotNew()
+	ffi.GtkWidgetSnapshotChild(v.widget, c, aside)
+	node := ffi.GtkSnapshotFreeToNode(aside)
 	if node == 0 {
 		return true
 	}
-	gtkSnapshotAppendNode(snap, node)
+	ffi.GtkSnapshotAppendNode(snap, node)
 	for _, p := range below {
-		p.above = append(p.above, gskRenderNodeRef(node))
+		p.above = append(p.above, ffi.GskRenderNodeRef(node))
 		gtkWidgetQueueDraw(p.painter)
 	}
 	gskRenderNodeUnref(node)
@@ -907,13 +905,13 @@ func painterSnapshotCallback(widget, snapshot uintptr) {
 	}
 	p := r.popup
 	dx, dy := p.drawOffset()
-	gtkSnapshotSave(snapshot)
+	ffi.GtkSnapshotSave(snapshot)
 	gtkSnapshotTranslate(snapshot, &graphenePoint{dx, dy})
-	gtkSnapshotAppendNode(snapshot, p.node)
+	ffi.GtkSnapshotAppendNode(snapshot, p.node)
 	for _, n := range p.above {
-		gtkSnapshotAppendNode(snapshot, n)
+		ffi.GtkSnapshotAppendNode(snapshot, n)
 	}
-	gtkSnapshotRestore(snapshot)
+	ffi.GtkSnapshotRestore(snapshot)
 }
 
 // painterMeasureCallback sizes the painter to its overlay and what it

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestInputAnswerAppliesBeforePaint makes input whose commit lands a little
@@ -46,20 +47,20 @@ func TestInputAnswerAppliesBeforePaint(t *testing.T) {
 	// GTK can set the title before the first mount presents the window. Wait only for setup, never between input and before-paint.
 	waitFrameCondition(t, "input surface did not acquire a frame clock", func() bool {
 		var ready bool
-		w.onLoop(t, func() { ready = gtkWidgetGetMapped(w.surface) != 0 && gtkWidgetGetFrameClock(w.surface) != 0 })
+		w.onLoop(t, func() { ready = ffi.GtkWidgetGetMapped(w.surface) != 0 && ffi.GtkWidgetGetFrameClock(w.surface) != 0 })
 		return ready
 	})
 
 	var got, clock uintptr
 	var handler uint64
 	w.onLoop(t, func() {
-		clock = gtkWidgetGetFrameClock(w.surface)
+		clock = ffi.GtkWidgetGetFrameClock(w.surface)
 		motionCallback(0, 50, 40, w.handle)
 		w.noteInput(0)
 		handler = w.answer.handler
 		// The frame clock's before-paint runs before GTK paints, without the main loop turning between the input and its answer.
 		inputBeforePaintCallback(clock, w.handle)
-		got = gtkWindowGetTitle(w.win)
+		got = ffi.GtkWindowGetTitle(w.win)
 	})
 	if clock == 0 || handler == 0 || w.answer.clock != clock {
 		t.Fatalf("frame clock %#x, before-paint handler %d, answer clock %#x: the input's frame is not watched", clock, handler, w.answer.clock)

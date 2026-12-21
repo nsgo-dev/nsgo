@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // This opts into an isolated Sway compositor, never the user's Wayland socket. Focus commands target only the two fixture application IDs.
@@ -93,28 +93,26 @@ func TestWaylandFrontmostTracksCompositor(t *testing.T) {
 	}
 	wait("the active player", func() bool { return seen(firstID, "NSGo Frontmost First", false) })
 	wait("actual media playback", played.Load)
-	w.onLoop(t, func() { gtkWindowMaximize(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowMaximize(w.win) })
 	time.Sleep(100 * time.Millisecond)
 	var maximized bool
 	w.onLoop(t, func() { maximized = gtkWindowIsMaximized(w.win) != 0 })
 	wait("a maximize request that does not become fullscreen", func() bool { return seen(firstID, "NSGo Frontmost First", false) })
 	t.Logf("compositor honored maximize request: %v", maximized)
-	w.onLoop(t, func() { gtkWindowFullscreen(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowFullscreen(w.win) })
 	wait("the player's compositor fullscreen state", func() bool { return seen(firstID, "NSGo Frontmost First", true) })
-	w.onLoop(t, func() { gtkWindowUnfullscreen(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowUnfullscreen(w.win) })
 	wait("the player leaving fullscreen", func() bool { return seen(firstID, "NSGo Frontmost First", false) })
 	var other uintptr
 	w.onLoop(t, func() {
-		other = gtkWindowNew()
-		gtkWindowSetTitle(other, cstr("NSGo 1393 Second Fixture"))
-		gtkWindowSetDefaultSize(other, 200, 150)
-		var realize func(uintptr)
-		var setID func(uintptr, *byte)
-		purego.RegisterLibFunc(&realize, gtkLib, "gtk_widget_realize")
-		purego.RegisterLibFunc(&setID, gtkLib, "gdk_wayland_toplevel_set_application_id")
-		realize(other)
-		gtkWindowPresent(other)
-		setID(gtkNativeGetSurface(other), cstr(secondID))
+		other = ffi.GtkWindowNew()
+		ffi.GtkWindowSetTitle(other, cstr("NSGo 1393 Second Fixture"))
+		ffi.GtkWindowSetDefaultSize(other, 200, 150)
+		bindSym(&ffi.Sym.GtkWidgetRealize, gtkLib, "gtk_widget_realize")
+		bindSym(&ffi.Sym.GdkWaylandToplevelSetApplicationId, gtkLib, "gdk_wayland_toplevel_set_application_id")
+		ffi.GtkWidgetRealize(other)
+		ffi.GtkWindowPresent(other)
+		ffi.GdkWaylandToplevelSetApplicationId(gtkNativeGetSurface(other), cstr(secondID))
 	})
 	t.Cleanup(func() {
 		if other != 0 {
@@ -241,13 +239,13 @@ func TestX11FrontmostTracksPlayerState(t *testing.T) {
 	}
 	wait("the active application identity", func() bool { return seen(false) })
 	wait("actual media playback", played.Load)
-	w.onLoop(t, func() { gtkWindowMaximize(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowMaximize(w.win) })
 	wait("actual maximized state without fullscreen", func() bool { return maximized() && seen(false) })
-	w.onLoop(t, func() { gtkWindowFullscreen(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowFullscreen(w.win) })
 	wait("fullscreen from maximized", func() bool { return seen(true) })
-	w.onLoop(t, func() { gtkWindowUnfullscreen(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowUnfullscreen(w.win) })
 	wait("restored maximized state", func() bool { return maximized() && seen(false) })
-	w.onLoop(t, func() { gtkWindowUnmaximize(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowUnmaximize(w.win) })
 	wait("restored ordinary state", func() bool { return !maximized() && seen(false) })
 	t.Log("actual X11 identity/PID, video playback, maximize/fullscreen/restore passed")
 }

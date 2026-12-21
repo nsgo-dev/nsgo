@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
@@ -15,7 +16,7 @@ var (
 	processHeapTrimmer = newHeapTrimmer(trimCHeap)
 )
 
-// resolveMallocTrim looks up glibc's malloc_trim once via purego, returning 0
+// resolveMallocTrim looks up glibc's malloc_trim once, returning 0
 // on libcs without it (such as musl) so trimming degrades to a safe no-op.
 func resolveMallocTrim() uintptr {
 	mallocTrimOnce.Do(func() {
@@ -44,8 +45,7 @@ func trimCHeap() bool {
 	if sym == 0 {
 		return false
 	}
-	r, _, _ := purego.SyscallN(sym, 0)
-	return int32(r) != 0
+	return int32(ffi.CallLeaf(sym, 0)) != 0
 }
 
 func recordHeapDestroy(weight int) {

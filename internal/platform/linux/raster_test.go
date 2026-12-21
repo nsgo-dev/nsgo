@@ -9,12 +9,13 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // rasterImage returns v's raster's pixels.
 func rasterImage(r *canvasRaster) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, r.pw, r.ph))
-	data, stride := cairoImageSurfaceGetData(r.surface), int(cairoImageSurfaceGetStride(r.surface))
+	data, stride := ffi.CairoImageSurfaceGetData(r.surface), int(ffi.CairoImageSurfaceGetStride(r.surface))
 	rows := unsafe.Slice((*byte)(cPointer(data)), stride*r.ph)
 	for y := range r.ph {
 		for x := range r.pw {

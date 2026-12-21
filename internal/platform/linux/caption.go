@@ -6,10 +6,12 @@ import (
 	"math"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // A hidden title bar keeps GTK's client-side decorations, as Windows keeps
@@ -22,17 +24,15 @@ import (
 // view. A transparent window stays undecorated.
 
 var (
-	gtkStyleContextLookupColor func(context uintptr, name *byte, color *gdkRGBA) int32
-	gtkWidgetGetColor          func(widget uintptr, color *gdkRGBA)
-	bindCaptionTheme           = sync.OnceFunc(func() {
+	bindCaptionTheme = sync.OnceFunc(func() {
 		if gtkLib == 0 {
 			return
 		}
 		if sym, err := purego.Dlsym(gtkLib, "gtk_style_context_lookup_color"); err == nil {
-			purego.RegisterFunc(&gtkStyleContextLookupColor, sym)
+			ffi.Sym.GtkStyleContextLookupColor = sym
 		}
 		if sym, err := purego.Dlsym(gtkLib, "gtk_widget_get_color"); err == nil {
-			purego.RegisterFunc(&gtkWidgetGetColor, sym)
+			ffi.Sym.GtkWidgetGetColor = sym
 		}
 	})
 )
@@ -112,8 +112,8 @@ func (w *window) captionPalette() captionPalette {
 	var lookup func(string) (driver.Color, bool)
 	var widgetColor func() (driver.Color, bool)
 	if w.win != 0 {
-		if gtkWidgetGetStyleContext != nil && gtkStyleContextLookupColor != nil {
-			if ctx := gtkWidgetGetStyleContext(w.win); ctx != 0 {
+		if ffi.Sym.GtkWidgetGetStyleContext != 0 && ffi.Sym.GtkStyleContextLookupColor != 0 {
+			if ctx := ffi.GtkWidgetGetStyleContext(w.win); ctx != 0 {
 				lookup = func(name string) (driver.Color, bool) {
 					var c gdkRGBA
 					if gtkStyleContextLookupColor(ctx, cstr(name), &c) != 0 {
@@ -123,7 +123,7 @@ func (w *window) captionPalette() captionPalette {
 				}
 			}
 		}
-		if gtkWidgetGetColor != nil {
+		if ffi.Sym.GtkWidgetGetColor != 0 {
 			widgetColor = func() (driver.Color, bool) {
 				var c gdkRGBA
 				gtkWidgetGetColor(w.win, &c)
@@ -160,18 +160,18 @@ func (w *window) applyDecorations() {
 	}
 	switch {
 	case w.transparent:
-		gtkWindowSetDecorated(w.win, 0)
+		ffi.GtkWindowSetDecorated(w.win, 0)
 		return
 	case w.chrome.titleBar == driver.TitleBarHidden:
 		if w.caption.blank == 0 {
-			w.caption.blank = gObjectRefSink(gtkBoxNew(0, 0))
-			gtkWidgetSetVisible(w.caption.blank, 0)
+			w.caption.blank = ffi.GObjectRefSink(ffi.GtkBoxNew(0, 0))
+			ffi.GtkWidgetSetVisible(w.caption.blank, 0)
 		}
 		w.setTitlebar(w.caption.blank)
 	default:
 		w.setTitlebar(w.limits.header)
 	}
-	gtkWindowSetDecorated(w.win, 1)
+	ffi.GtkWindowSetDecorated(w.win, 1)
 }
 
 // setTitlebar gives the GtkWindow titlebar, 0 for its own. GTK requires going from none to one or back while the window is unrealized, so a realized window is unrealized first and mapped again if it was.
@@ -180,16 +180,16 @@ func (w *window) setTitlebar(titlebar uintptr) {
 		return
 	}
 	bindWindowLimits()
-	mapped := gtkWidgetGetMapped(w.win) != 0
-	if (w.caption.titlebar == 0) != (titlebar == 0) && gtkWidgetGetRealized(w.win) != 0 {
+	mapped := ffi.GtkWidgetGetMapped(w.win) != 0
+	if (w.caption.titlebar == 0) != (titlebar == 0) && ffi.GtkWidgetGetRealized(w.win) != 0 {
 		w.limits.rewatchState = w.watchedRoot != 0
 		w.limits.native = 0
-		gtkWidgetUnrealize(w.win)
+		ffi.GtkWidgetUnrealize(w.win)
 	}
-	gtkWindowSetTitlebar(w.win, titlebar)
+	ffi.GtkWindowSetTitlebar(w.win, titlebar)
 	w.caption.titlebar = titlebar
-	if mapped && gtkWidgetGetMapped(w.win) == 0 {
-		gtkWidgetMap(w.win)
+	if mapped && ffi.GtkWidgetGetMapped(w.win) == 0 {
+		ffi.GtkWidgetMap(w.win)
 		w.updateDecorationLayout()
 	}
 }
@@ -461,7 +461,7 @@ func (w *window) snapshotCaption(snap uintptr, width float32) {
 			gtkSnapshotPushRoundedClip(snap, &r)
 			col := rgba(bg)
 			gtkSnapshotAppendColor(snap, &col, &r.bounds)
-			gtkSnapshotPop(snap)
+			ffi.GtkSnapshotPop(snap)
 		}
 		if icons != nil {
 			if icon := icons.paintable(b, look.maximized); icon != 0 {
@@ -491,11 +491,11 @@ func (w *window) snapshotCaption(snap uintptr, width float32) {
 				{Kind: driver.SegmentMove, P: [3][2]float64{{float64(pt(x + glyph)), float64(pt(y))}}},
 				{Kind: driver.SegmentLine, P: [3][2]float64{{float64(pt(x)), float64(pt(y + glyph))}}},
 			})
-			s := gskStrokeNew(pt(stroke))
+			s := ffi.GskStrokeNew(pt(stroke))
 			col := rgba(fg)
 			gtkSnapshotAppendStroke(snap, path, s, &col)
-			gskStrokeFree(s)
-			gskPathUnref(path)
+			ffi.GskStrokeFree(s)
+			ffi.GskPathUnref(path)
 		}
 	})
 }
@@ -506,4 +506,12 @@ func strokeBox(fill func(x, y, w, h driver.Points, c driver.Color), x, y, side, 
 	fill(x, y+side-stroke, side, stroke, c)
 	fill(x, y+stroke, stroke, side-2*stroke, c)
 	fill(x+side-stroke, y+stroke, stroke, side-2*stroke, c)
+}
+
+func gtkStyleContextLookupColor(context uintptr, name *byte, color *gdkRGBA) int32 {
+	return ffi.GtkStyleContextLookupColor(context, name, unsafe.Pointer(color))
+}
+
+func gtkWidgetGetColor(widget uintptr, color *gdkRGBA) {
+	ffi.GtkWidgetGetColor(widget, unsafe.Pointer(color))
 }

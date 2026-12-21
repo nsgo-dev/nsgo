@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestInputInsertTextAndNativeUndo exercises Ref.InsertText (ItemInsertText)
@@ -317,10 +318,10 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 			t.Fatalf("multi after paste: pastes=%d keys=%d sel=%+v", pastes, keys, sel)
 		}
 		// One native GtkTextBuffer undo restores "Hello world" in one step.
-		if gtkTextBufferGetCanUndo(v.buffer) == 0 {
+		if ffi.GtkTextBufferGetCanUndo(v.buffer) == 0 {
 			t.Fatal("GtkTextBuffer cannot undo InsertText edit")
 		}
-		gtkTextBufferUndo(v.buffer)
+		ffi.GtkTextBufferUndo(v.buffer)
 		if got := w.editorText(v); got != "Hello world" {
 			t.Fatalf("multi after 1st undo = %q, want %q", got, "Hello world")
 		}
@@ -350,7 +351,7 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 		if unitsOf(want, s) != wantCaret || unitsOf(want, e) != wantCaret {
 			t.Fatalf("multi emoji sel = %d..%d (utf16 %d..%d), want %d", s, e, unitsOf(want, s), unitsOf(want, e), wantCaret)
 		}
-		gtkTextBufferUndo(v.buffer)
+		ffi.GtkTextBufferUndo(v.buffer)
 		if got := w.editorText(v); got != "Hi 👋 world" {
 			t.Fatalf("multi emoji after 1st undo = %q, want %q", got, "Hi 👋 world")
 		}
@@ -388,8 +389,8 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 		if gotUnctrlSel != (core.TextRange{Start: wantCaret, End: wantCaret}) {
 			t.Fatalf("unctrl OnSelectionChange = %+v, want {%d %d}", gotUnctrlSel, wantCaret, wantCaret)
 		}
-		if delegate := gtkEditableGetDelegate(v.entry); delegate != 0 {
-			gtkWidgetActivateAction(delegate, cstr("text.undo"), 0)
+		if delegate := ffi.GtkEditableGetDelegate(v.entry); delegate != 0 {
+			ffi.GtkWidgetActivateAction(delegate, cstr("text.undo"), 0)
 			if got := w.editorText(v); got != "Hi 👋 world" {
 				t.Fatalf("unctrl collapsed insert after 1st text.undo = %q, want %q", got, "Hi 👋 world")
 			}
@@ -408,8 +409,8 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 		if got := w.editorText(v); got != "Hello" || v.fs.Count != before+1 {
 			t.Fatalf("selection delete gave text=%q count=%d", got, v.fs.Count)
 		}
-		if delegate := gtkEditableGetDelegate(v.entry); delegate != 0 {
-			gtkWidgetActivateAction(delegate, cstr("text.undo"), 0)
+		if delegate := ffi.GtkEditableGetDelegate(v.entry); delegate != 0 {
+			ffi.GtkWidgetActivateAction(delegate, cstr("text.undo"), 0)
 			if got := w.editorText(v); got != "Hello world" {
 				t.Fatalf("unctrl delete after 1st text.undo = %q, want %q", got, "Hello world")
 			}
@@ -574,10 +575,10 @@ func TestInputInsertTextSingleEventSet(t *testing.T) {
 				}
 
 				if v.buffer != 0 {
-					if gtkTextBufferGetCanUndo(v.buffer) == 0 {
+					if ffi.GtkTextBufferGetCanUndo(v.buffer) == 0 {
 						t.Fatal("GtkTextBuffer cannot undo")
 					}
-					gtkTextBufferUndo(v.buffer)
+					ffi.GtkTextBufferUndo(v.buffer)
 					if got := w.editorText(v); got != "Hello world" {
 						t.Fatalf("after undo = %q, want %q", got, "Hello world")
 					}

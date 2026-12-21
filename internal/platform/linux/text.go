@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/icu"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -278,23 +279,23 @@ func (w *window) measureContext(rtl bool) uintptr {
 // Keep fractional advances through shaping. Core rounds the final text box
 // to device pixels, so rounding each glyph here would distort spacing.
 func configureTextContext(context uintptr, rtl bool) {
-	pangoContextSetBaseDir(context, textDirection(rtl))
+	ffi.PangoContextSetBaseDir(context, textDirection(rtl))
 	pangoContextSetRoundGlyphPositions(context, false)
 }
 
 // newDefaultTextContext creates a PangoContext backed by GTK's default
 // PangoCairoFontMap (which is borrowed, never unreffed) with base direction rtl.
 func newDefaultTextContext(rtl bool) uintptr {
-	fontMap := pangoCairoFontMapGetDefault()
-	context := pangoFontMapCreateContext(fontMap)
+	fontMap := ffi.PangoCairoFontMapGetDefault()
+	context := ffi.PangoFontMapCreateContext(fontMap)
 	configureTextContext(context, rtl)
 	return context
 }
 
 // newTextContext gives the context a font map of its own. The context retains the map, so the map's initial reference belongs here only.
 func newTextContext(rtl bool) uintptr {
-	fontMap := pangoCairoFontMapNew()
-	context := pangoFontMapCreateContext(fontMap)
+	fontMap := ffi.PangoCairoFontMapNew()
+	context := ffi.PangoFontMapCreateContext(fontMap)
 	gObjectUnref(fontMap)
 	configureTextContext(context, rtl)
 	return context
@@ -351,17 +352,17 @@ func (w *window) fontDescriptionString(font uintptr, reqSize driver.Points) stri
 	if s, ok := w.fontDescs[font]; ok {
 		return s
 	}
-	desc := pangoFontDescribeWithAbsoluteSize(font)
+	desc := ffi.PangoFontDescribeWithAbsoluteSize(font)
 	if desc == 0 {
 		return ""
 	}
 	if reqSize > 0 {
-		pangoFontDescriptionSetAbsoluteSize(desc, float64(reqSize*pangoScale))
+		ffi.PangoFontDescriptionSetAbsoluteSize(desc, float64(reqSize*pangoScale))
 	}
-	cs := pangoFontDescriptionToString(desc)
+	cs := ffi.PangoFontDescriptionToString(desc)
 	s := goString(cs)
 	gFree(cs)
-	pangoFontDescriptionFree(desc)
+	ffi.PangoFontDescriptionFree(desc)
 	if w.fontDescs == nil {
 		w.fontDescs = map[uintptr]string{}
 	} else if len(w.fontDescs) >= maxFontMetrics {
@@ -372,7 +373,7 @@ func (w *window) fontDescriptionString(font uintptr, reqSize driver.Points) stri
 		}
 		clear(w.fontDescs)
 	}
-	gObjectRef(font)
+	ffi.GObjectRef(font)
 	w.fontDescs[font] = s
 	return s
 }
@@ -404,15 +405,15 @@ func (w *window) fontExtentLocked(f driver.Font, ui string) driver.FontExtent {
 	if e, ok := w.extents[key]; ok {
 		return e
 	}
-	l := pangoLayoutNew(w.measureContext(false))
-	attrs := pangoAttrListNew()
+	l := ffi.PangoLayoutNew(w.measureContext(false))
+	attrs := ffi.PangoAttrListNew()
 	addStyle(attrs, "x", 0, 1, driver.TextStyle{Font: f}, ui, nil, false, false)
-	pangoLayoutSetAttributes(l, attrs)
-	pangoAttrListUnref(attrs)
-	pangoLayoutSetText(l, cstr("x"), 1)
+	ffi.PangoLayoutSetAttributes(l, attrs)
+	ffi.PangoAttrListUnref(attrs)
+	ffi.PangoLayoutSetText(l, cstr("x"), 1)
 	var ink, logical pangoRectangle
 	pangoLayoutGetExtents(l, &ink, &logical)
-	base := pangoLayoutGetBaseline(l)
+	base := ffi.PangoLayoutGetBaseline(l)
 	gObjectUnref(l)
 	e := driver.FontExtent{
 		Ascent:  fromPango(base - logical.Y),
@@ -429,7 +430,7 @@ type pangoRectangle struct{ X, Y, Width, Height int32 }
 // newLayout makes a PangoLayout on the current thread with the text and
 // attributes of s, to measure.
 func newLayout(context uintptr, s *textSource, width driver.Points) uintptr {
-	l := pangoLayoutNew(context)
+	l := ffi.PangoLayoutNew(context)
 	applyLayout(l, s, width, false)
 	return l
 }
@@ -442,16 +443,16 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 		text = " "
 	}
 	attrs := textAttributes(text, s)
-	pangoLayoutSetAttributes(l, attrs)
-	pangoAttrListUnref(attrs)
+	ffi.PangoLayoutSetAttributes(l, attrs)
+	ffi.PangoAttrListUnref(attrs)
 	pangoLayoutSetTextStr(l, text)
-	pangoLayoutSetWidth(l, s.pangoWidth(width, drawn))
+	ffi.PangoLayoutSetWidth(l, s.pangoWidth(width, drawn))
 	// The text's own base direction, not its first letter's; start and
 	// end follow it.
 	pangoLayoutSetAutoDir(l, false)
 	if drawn {
-		configureTextContext(pangoLayoutGetContext(l), s.style.RTL)
-		pangoLayoutContextChanged(l)
+		configureTextContext(ffi.PangoLayoutGetContext(l), s.style.RTL)
+		ffi.PangoLayoutContextChanged(l)
 	}
 	start, end := int32(pangoAlignLeft), int32(pangoAlignRight)
 	if s.style.RTL {
@@ -459,20 +460,20 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 	}
 	switch s.style.Align {
 	case driver.TextAlignCenter:
-		pangoLayoutSetAlignment(l, pangoAlignCenter)
+		ffi.PangoLayoutSetAlignment(l, pangoAlignCenter)
 	case driver.TextAlignEnd:
-		pangoLayoutSetAlignment(l, end)
+		ffi.PangoLayoutSetAlignment(l, end)
 	default:
-		pangoLayoutSetAlignment(l, start)
+		ffi.PangoLayoutSetAlignment(l, start)
 	}
 	pangoLayoutSetJustify(l, s.style.Align == driver.TextAlignJustify)
 	// Pango starts each paragraph's first line in by it, except when
 	// centered, as Pango documents.
-	pangoLayoutSetIndent(l, int32(math.Round(float64(s.style.Indent)*pangoScale)))
+	ffi.PangoLayoutSetIndent(l, int32(math.Round(float64(s.style.Indent)*pangoScale)))
 	if s.maxLines != 1 && hasKeepAll(s) {
-		pangoLayoutSetWrap(l, pangoWrapWordChar)
+		ffi.PangoLayoutSetWrap(l, pangoWrapWordChar)
 	} else if s.maxLines > 1 {
-		pangoLayoutSetWrap(l, pangoWrapWord)
+		ffi.PangoLayoutSetWrap(l, pangoWrapWord)
 	}
 	if s.maxLines > 0 && !(drawn && s.ellipsize == driver.EllipsizeClip) {
 		mode := int32(pangoEllipsizeEnd)
@@ -482,8 +483,8 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 		case driver.EllipsizeMiddle:
 			mode = pangoEllipsizeMiddle
 		}
-		pangoLayoutSetEllipsize(l, mode)
-		pangoLayoutSetHeight(l, -int32(s.maxLines))
+		ffi.PangoLayoutSetEllipsize(l, mode)
+		ffi.PangoLayoutSetHeight(l, -int32(s.maxLines))
 	}
 }
 
@@ -522,7 +523,7 @@ func textAttributes(text string, s *textSource) uintptr {
 			holes = append(holes, [2]int{at.Offset, at.Offset + placeholderLen})
 		}
 	}
-	list := pangoAttrListNew()
+	list := ffi.PangoAttrListNew()
 	baseKeepAll := driver.KeepAllWords(s.style.Font.Language)
 	hasHidden := s.hasHidden()
 	addStyle(list, text, 0, len(text), s.style, s.ui, holes, false, hasHidden)
@@ -532,9 +533,9 @@ func textAttributes(text string, s *textSource) uintptr {
 			// Split PangoLayoutRun at hidden span boundaries without altering layout.
 			start, end := min(max(sp.Start, 0), len(text)), min(max(sp.End, 0), len(text))
 			if end > start {
-				attr := pangoAttrForegroundAlphaNew(1)
+				attr := ffi.PangoAttrForegroundAlphaNew(1)
 				setAttributeRange(attr, uint32(start), uint32(end))
-				pangoAttrListInsert(list, attr)
+				ffi.PangoAttrListInsert(list, attr)
 			}
 		}
 	}
@@ -549,11 +550,11 @@ func textAttributes(text string, s *textSource) uintptr {
 		for _, attr := range []uintptr{
 			pangoAttrShapeNew(&ink, &logical),
 			// Lines are not drawn through an attachment.
-			pangoAttrUnderlineNew(0),
-			pangoAttrStrikethroughNew(0),
+			ffi.PangoAttrUnderlineNew(0),
+			ffi.PangoAttrStrikethroughNew(0),
 		} {
 			setAttributeRange(attr, uint32(at.Offset), uint32(at.Offset+placeholderLen))
-			pangoAttrListInsert(list, attr)
+			ffi.PangoAttrListInsert(list, attr)
 		}
 	}
 	return list
@@ -570,65 +571,65 @@ func addStyle(list uintptr, text string, start, end int, s driver.TextStyle, ui 
 			return
 		}
 		setAttributeRange(attr, uint32(start), uint32(end))
-		pangoAttrListInsert(list, attr)
+		ffi.PangoAttrListInsert(list, attr)
 	}
 	f := s.Font
 	if f.Language != "" {
-		add(pangoAttrLanguageNew(pangoLanguageFromString(cstr(f.Language))))
+		add(ffi.PangoAttrLanguageNew(ffi.PangoLanguageFromString(cstr(f.Language))))
 	}
 	if driver.KeepAllWords(f.Language) {
 		for _, r := range driver.KeepAllWordRanges(text[start:end]) {
-			if attr := pangoAttrAllowBreaksNew(0); attr != 0 {
+			if attr := ffi.PangoAttrAllowBreaksNew(0); attr != 0 {
 				setAttributeRange(attr, uint32(start+r[0]), uint32(start+r[1]))
-				pangoAttrListInsert(list, attr)
+				ffi.PangoAttrListInsert(list, attr)
 			}
 		}
 	} else if undoKeepAll {
-		add(pangoAttrAllowBreaksNew(1))
+		add(ffi.PangoAttrAllowBreaksNew(1))
 	}
-	add(pangoAttrFamilyNew(cstr(pangoFamilies(f.Family, ui))))
+	add(ffi.PangoAttrFamilyNew(cstr(pangoFamilies(f.Family, ui))))
 	if f.Size > 0 {
-		add(pangoAttrSizeNewAbsolute(toPango(f.Size)))
+		add(ffi.PangoAttrSizeNewAbsolute(toPango(f.Size)))
 	}
 	if f.Weight > 0 {
-		add(pangoAttrWeightNew(int32(f.Weight)))
+		add(ffi.PangoAttrWeightNew(int32(f.Weight)))
 	}
 	if f.Italic {
-		add(pangoAttrStyleNew(pangoStyleItalic))
+		add(ffi.PangoAttrStyleNew(pangoStyleItalic))
 	}
 	if vars := driver.FontPangoVariations(f); vars != "" {
-		desc := pangoFontDescriptionNew()
-		pangoFontDescriptionSetVariations(desc, cstr(vars))
-		add(pangoAttrFontDescNew(desc))
-		pangoFontDescriptionFree(desc)
+		desc := ffi.PangoFontDescriptionNew()
+		ffi.PangoFontDescriptionSetVariations(desc, cstr(vars))
+		add(ffi.PangoAttrFontDescNew(desc))
+		ffi.PangoFontDescriptionFree(desc)
 	}
 	if features := driver.FontPangoFeatures(f); features != "" {
-		add(pangoAttrFontFeaturesNew(cstr(features)))
+		add(ffi.PangoAttrFontFeaturesNew(cstr(features)))
 	}
-	add(pangoAttrForegroundNew(rgb16(s.Color)))
+	add(ffi.PangoAttrForegroundNew(rgb16(s.Color)))
 	if s.LetterSpacing != 0 {
-		add(pangoAttrLetterSpacingNew(int32(s.LetterSpacing * pangoScale)))
+		add(ffi.PangoAttrLetterSpacingNew(int32(s.LetterSpacing * pangoScale)))
 	}
 	if s.BaselineShift != 0 {
-		add(pangoAttrRiseNew(toPango(s.BaselineShift)))
+		add(ffi.PangoAttrRiseNew(toPango(s.BaselineShift)))
 	}
 	if s.LineHeight > 0 {
 		from := start
 		for _, h := range append(holes, [2]int{end, end}) {
 			to := min(max(h[0], from), end)
 			if to > from {
-				attr := pangoAttrLineHeightAbsoluteNew(toPango(s.LineHeight))
+				attr := ffi.PangoAttrLineHeightNewAbsolute(toPango(s.LineHeight))
 				setAttributeRange(attr, uint32(from), uint32(to))
-				pangoAttrListInsert(list, attr)
+				ffi.PangoAttrListInsert(list, attr)
 			}
 			from = max(from, h[1])
 		}
 	}
 	// placeDecorations owns underlines so their top clears descenders, plus strikes that need custom paint.
 	if !skipDecorations && s.Decoration&driver.TextDecorationLineThrough != 0 && !drawsStrike(s) {
-		add(pangoAttrStrikethroughNew(1))
+		add(ffi.PangoAttrStrikethroughNew(1))
 		if s.DecorationColor != 0 {
-			add(pangoAttrStrikethroughColorNew(rgb16(s.DecorationColor)))
+			add(ffi.PangoAttrStrikethroughColorNew(rgb16(s.DecorationColor)))
 		}
 	}
 }
@@ -661,10 +662,10 @@ func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 	if p.layout == 0 {
 		p.layout = newLayout(p.w.measureContext(p.style.RTL), &p.textSource, width)
 	} else {
-		pangoLayoutSetWidth(p.layout, limit)
+		ffi.PangoLayoutSetWidth(p.layout, limit)
 	}
 	var w, h int32
-	pangoLayoutGetSize(p.layout, &w, &h)
+	ffi.PangoLayoutGetSize(p.layout, &w, &h)
 	if spaced := p.spacedWidth(limit); spaced > w {
 		w = spaced
 	}
@@ -681,11 +682,11 @@ func (p *preparedText) indentedWidth(limit int32) int32 {
 		return 0
 	}
 	indent := int32(math.Round(float64(p.style.Indent) * pangoScale))
-	iter := pangoLayoutGetIter(p.layout)
-	defer pangoLayoutIterFree(iter)
+	iter := ffi.PangoLayoutGetIter(p.layout)
+	defer ffi.PangoLayoutIterFree(iter)
 	var need int32
 	for {
-		line := pangoLayoutIterGetLine(iter)
+		line := ffi.PangoLayoutIterGetLineReadonly(iter)
 		from := min(int(*(*int32)(unsafe.Add(cPointer(line), 8))), len(p.text))
 		var ink, logical pangoRectangle
 		pangoLayoutIterGetLineExtents(iter, &ink, &logical)
@@ -694,7 +695,7 @@ func (p *preparedText) indentedWidth(limit int32) int32 {
 			width += indent
 		}
 		need = max(need, width)
-		if pangoLayoutIterNextLine(iter) == 0 {
+		if ffi.PangoLayoutIterNextLine(iter) == 0 {
 			break
 		}
 	}
@@ -715,11 +716,11 @@ func (p *preparedText) spacedWidth(limit int32) int32 {
 	if !p.letterSpaced() {
 		return 0
 	}
-	iter := pangoLayoutGetIter(p.layout)
-	defer pangoLayoutIterFree(iter)
+	iter := ffi.PangoLayoutGetIter(p.layout)
+	defer ffi.PangoLayoutIterFree(iter)
 	var need int32
 	for {
-		line := pangoLayoutIterGetLine(iter)
+		line := ffi.PangoLayoutIterGetLineReadonly(iter)
 		from := int(*(*int32)(unsafe.Add(cPointer(line), 8)))
 		to := min(from+int(*(*int32)(unsafe.Add(cPointer(line), 12))), len(p.text))
 		if from < to {
@@ -730,7 +731,7 @@ func (p *preparedText) spacedWidth(limit int32) int32 {
 			_, after := letterSpace(p.styleAt(to - last).LetterSpacing)
 			need = max(need, logical.Width+before+after)
 		}
-		if pangoLayoutIterNextLine(iter) == 0 {
+		if ffi.PangoLayoutIterNextLine(iter) == 0 {
 			break
 		}
 	}
@@ -993,10 +994,10 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		pangoAnalysisFlagIsEllipsis = 1 << 1
 		pangoGlyphVisAttrMask       = 0b11
 	)
-	iter := pangoLayoutGetIter(p.layout)
-	defer pangoLayoutIterFree(iter)
-	for more := true; more; more = pangoLayoutIterNextRun(iter) != 0 {
-		run := pangoLayoutIterGetRun(iter)
+	iter := ffi.PangoLayoutGetIter(p.layout)
+	defer ffi.PangoLayoutIterFree(iter)
+	for more := true; more; more = ffi.PangoLayoutIterNextRun(iter) != 0 {
+		run := ffi.PangoLayoutIterGetRunReadonly(iter)
 		if run == 0 {
 			continue
 		}
@@ -1036,7 +1037,7 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		}
 		var logical pangoRectangle
 		pangoLayoutIterGetRunExtents(iter, nil, &logical)
-		baseline := pangoLayoutIterGetBaseline(iter)
+		baseline := ffi.PangoLayoutIterGetBaseline(iter)
 		color := style.Color
 		if color&0xff == 0 {
 			continue
@@ -1073,7 +1074,7 @@ func (p *preparedText) placeRuns(l *textLayout) {
 			glyphs[i] = g
 		}
 		if runFont != 0 {
-			gObjectRef(runFont)
+			ffi.GObjectRef(runFont)
 		}
 		l.runs = append(l.runs, shapedRun{
 			font:     runFont,
@@ -1112,7 +1113,7 @@ func (l *textLayout) caretLines(w *window) driver.CaretLayout {
 }
 
 func (l *textLayout) caretLinesLocked(w *window) driver.CaretLayout {
-	pl := pangoLayoutNew(w.measureContext(l.style.RTL))
+	pl := ffi.PangoLayoutNew(w.measureContext(l.style.RTL))
 	defer gObjectUnref(pl)
 	applyLayout(pl, &l.textSource, l.width, true)
 	text := l.text
@@ -1130,14 +1131,14 @@ func (l *textLayout) caretLinesLocked(w *window) driver.CaretLayout {
 
 	// Read every Pango line, empty ones included, with the byte end its
 	// clusters reach before its break is trimmed.
-	lineCount := int(pangoLayoutGetLineCount(pl))
+	lineCount := int(ffi.PangoLayoutGetLineCount(pl))
 	out := make(driver.CaretLayout, 0, lineCount)
 	lineTo := make([]int, 0, lineCount)
 	lineAt := make(map[uintptr]int, lineCount)
-	lines := pangoLayoutGetIter(pl)
-	defer pangoLayoutIterFree(lines)
+	lines := ffi.PangoLayoutGetIter(pl)
+	defer ffi.PangoLayoutIterFree(lines)
 	for {
-		at := pangoLayoutIterGetLine(lines)
+		at := ffi.PangoLayoutIterGetLineReadonly(lines)
 		from := int(*(*int32)(unsafe.Add(cPointer(at), 8)))
 		to := from + int(*(*int32)(unsafe.Add(cPointer(at), 12)))
 		var ink, logical pangoRectangle
@@ -1147,7 +1148,7 @@ func (l *textLayout) caretLinesLocked(w *window) driver.CaretLayout {
 			Box: driver.Bounds{Origin: driver.Point{X: fromPango(logical.X), Y: fromPango(logical.Y)},
 				Size: driver.Size{Width: fromPango(logical.Width), Height: fromPango(logical.Height)}}})
 		lineTo = append(lineTo, to)
-		if pangoLayoutIterNextLine(lines) == 0 {
+		if ffi.PangoLayoutIterNextLine(lines) == 0 {
 			break
 		}
 	}
@@ -1155,12 +1156,12 @@ func (l *textLayout) caretLinesLocked(w *window) driver.CaretLayout {
 	// The clusters come in visual order: each reaches to the next in
 	// logical order, the last to its line's end.
 	if text != "" {
-		clusters := pangoLayoutGetIter(pl)
-		defer pangoLayoutIterFree(clusters)
+		clusters := ffi.PangoLayoutGetIter(pl)
+		defer ffi.PangoLayoutIterFree(clusters)
 		for {
-			if pangoLayoutIterGetRun(clusters) != 0 {
-				at := pangoLayoutIterGetLine(clusters)
-				idx := pangoLayoutIterGetIndex(clusters)
+			if ffi.PangoLayoutIterGetRunReadonly(clusters) != 0 {
+				at := ffi.PangoLayoutIterGetLineReadonly(clusters)
+				idx := ffi.PangoLayoutIterGetIndex(clusters)
 				var ink, logical pangoRectangle
 				pangoLayoutIterGetClusterExt(clusters, &ink, &logical)
 				var pos pangoRectangle
@@ -1170,7 +1171,7 @@ func (l *textLayout) caretLinesLocked(w *window) driver.CaretLayout {
 				cl.Clusters = append(cl.Clusters, driver.CaretCluster{Start: int(idx), End: lineTo[k],
 					Left: fromPango(logical.X), Right: fromPango(logical.X + logical.Width), RTL: pos.Width < 0})
 			}
-			if pangoLayoutIterNextCluster(clusters) == 0 {
+			if ffi.PangoLayoutIterNextCluster(clusters) == 0 {
 				break
 			}
 		}
@@ -1205,15 +1206,15 @@ func (p *preparedText) placeLines(l *textLayout) {
 	if p.text == "" {
 		return
 	}
-	iter := pangoLayoutGetIter(p.layout)
-	defer pangoLayoutIterFree(iter)
+	iter := ffi.PangoLayoutGetIter(p.layout)
+	defer ffi.PangoLayoutIterFree(iter)
 	for {
-		line := pangoLayoutIterGetLine(iter)
+		line := ffi.PangoLayoutIterGetLineReadonly(iter)
 		from := int(*(*int32)(unsafe.Add(cPointer(line), 8)))
 		to := from + int(*(*int32)(unsafe.Add(cPointer(line), 12)))
 		var ink, logical pangoRectangle
 		pangoLayoutIterGetLineExtents(iter, &ink, &logical)
-		baseline := pangoLayoutIterGetBaseline(iter)
+		baseline := ffi.PangoLayoutIterGetBaseline(iter)
 		font := p.styleAt(from).Font
 		ext := p.w.fontExtentLocked(font, p.ui)
 		l.lines = append(l.lines, driver.TextLine{Start: min(from, len(p.text)), End: min(to, len(p.text)),
@@ -1221,7 +1222,7 @@ func (p *preparedText) placeLines(l *textLayout) {
 				Size: driver.Size{Width: fromPango(logical.Width), Height: fromPango(logical.Height)}},
 			Ascender: fromPango(baseline - logical.Y), Descender: fromPango(logical.Y + logical.Height - baseline),
 			CapHeight: p.w.capHeightLocked(font, p.ui), XHeight: ext.XHeight})
-		if pangoLayoutIterNextLine(iter) == 0 {
+		if ffi.PangoLayoutIterNextLine(iter) == 0 {
 			break
 		}
 	}
@@ -1236,15 +1237,15 @@ func (w *window) capHeightLocked(f driver.Font, ui string) driver.Points {
 	if h, ok := w.capHeights[key]; ok {
 		return h
 	}
-	l := pangoLayoutNew(w.measureContext(false))
-	attrs := pangoAttrListNew()
+	l := ffi.PangoLayoutNew(w.measureContext(false))
+	attrs := ffi.PangoAttrListNew()
 	addStyle(attrs, "H", 0, 1, driver.TextStyle{Font: f}, ui, nil, false, false)
-	pangoLayoutSetAttributes(l, attrs)
-	pangoAttrListUnref(attrs)
-	pangoLayoutSetText(l, cstr("H"), 1)
+	ffi.PangoLayoutSetAttributes(l, attrs)
+	ffi.PangoAttrListUnref(attrs)
+	ffi.PangoLayoutSetText(l, cstr("H"), 1)
 	var ink, logical pangoRectangle
 	pangoLayoutGetExtents(l, &ink, &logical)
-	h := fromPango(pangoLayoutGetBaseline(l) - ink.Y)
+	h := fromPango(ffi.PangoLayoutGetBaseline(l) - ink.Y)
 	gObjectUnref(l)
 	remember(&w.capHeights, key, h)
 	return h
@@ -1263,13 +1264,13 @@ func (p *preparedText) placeBackgrounds(l *textLayout) {
 	if !has || p.text == "" {
 		return
 	}
-	iter := pangoLayoutGetIter(p.layout)
-	defer pangoLayoutIterFree(iter)
+	iter := ffi.PangoLayoutGetIter(p.layout)
+	defer ffi.PangoLayoutIterFree(iter)
 	for {
-		line := pangoLayoutIterGetLine(iter)
+		line := ffi.PangoLayoutIterGetLineReadonly(iter)
 		from := int(*(*int32)(unsafe.Add(cPointer(line), 8)))
 		to := from + int(*(*int32)(unsafe.Add(cPointer(line), 12)))
-		baseline := fromPango(pangoLayoutIterGetBaseline(iter))
+		baseline := fromPango(ffi.PangoLayoutIterGetBaseline(iter))
 		for _, sp := range p.spans {
 			bg := sp.Background
 			if sp.Hidden || bg.Color&0xff == 0 {
@@ -1290,7 +1291,7 @@ func (p *preparedText) placeBackgrounds(l *textLayout) {
 			}
 			var ranges uintptr
 			var n int32
-			pangoLayoutLineGetXRanges(line, int32(a), int32(b), &ranges, &n)
+			ffi.PangoLayoutLineGetXRanges(line, int32(a), int32(b), &ranges, &n)
 			if ranges == 0 {
 				continue
 			}
@@ -1306,7 +1307,7 @@ func (p *preparedText) placeBackgrounds(l *textLayout) {
 			}
 			gFree(ranges)
 		}
-		if pangoLayoutIterNextLine(iter) == 0 {
+		if ffi.PangoLayoutIterNextLine(iter) == 0 {
 			break
 		}
 	}
@@ -1326,13 +1327,13 @@ func (w *window) fontLinesLocked(f driver.Font, ui string) lineMetrics {
 		return m
 	}
 	desc := fontDescription(f, ui)
-	metrics := pangoContextGetMetrics(w.measureContext(false), desc, 0)
-	pangoFontDescriptionFree(desc)
+	metrics := ffi.PangoContextGetMetrics(w.measureContext(false), desc, 0)
+	ffi.PangoFontDescriptionFree(desc)
 	m := lineMetrics{
-		underline: fromPango(pangoFontMetricsUnderlinePos(metrics)), underlineThickness: fromPango(pangoFontMetricsUnderlineThick(metrics)),
-		strike: fromPango(pangoFontMetricsStrikePos(metrics)), strikeThickness: fromPango(pangoFontMetricsStrikeThick(metrics)),
+		underline: fromPango(ffi.PangoFontMetricsGetUnderlinePosition(metrics)), underlineThickness: fromPango(ffi.PangoFontMetricsGetUnderlineThickness(metrics)),
+		strike: fromPango(ffi.PangoFontMetricsGetStrikethroughPosition(metrics)), strikeThickness: fromPango(ffi.PangoFontMetricsGetStrikethroughThickness(metrics)),
 	}
-	pangoFontMetricsUnref(metrics)
+	ffi.PangoFontMetricsUnref(metrics)
 	remember(&w.lineMetrics, key, m)
 	return m
 }
@@ -1381,13 +1382,13 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 	// A clipped text keeps the decorations of the lines it shows whole,
 	// and none of those it cuts.
 	clipped := p.maxLines > 0 && p.ellipsize == driver.EllipsizeClip
-	iter := pangoLayoutGetIter(p.layout)
-	defer pangoLayoutIterFree(iter)
+	iter := ffi.PangoLayoutGetIter(p.layout)
+	defer ffi.PangoLayoutIterFree(iter)
 	for {
-		line := pangoLayoutIterGetLine(iter)
+		line := ffi.PangoLayoutIterGetLineReadonly(iter)
 		from := int(*(*int32)(unsafe.Add(cPointer(line), 8)))
 		to := from + int(*(*int32)(unsafe.Add(cPointer(line), 12)))
-		baseline := float64(fromPango(pangoLayoutIterGetBaseline(iter)))
+		baseline := float64(fromPango(ffi.PangoLayoutIterGetBaseline(iter)))
 		if clipped {
 			var ink, logical pangoRectangle
 			pangoLayoutIterGetLineExtents(iter, &ink, &logical)
@@ -1433,7 +1434,7 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 			}
 			var ranges uintptr
 			var n int32
-			pangoLayoutLineGetXRanges(line, int32(a), int32(b), &ranges, &n)
+			ffi.PangoLayoutLineGetXRanges(line, int32(a), int32(b), &ranges, &n)
 			if ranges == 0 {
 				continue
 			}
@@ -1451,7 +1452,7 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 			gFree(ranges)
 		}
 		l.appendDecorations(pieces)
-		if pangoLayoutIterNextLine(iter) == 0 {
+		if ffi.PangoLayoutIterNextLine(iter) == 0 {
 			break
 		}
 	}
@@ -1519,13 +1520,13 @@ func (l *textLayout) contentBounds(x, y, width, height float32) grapheneRect {
 func (d decorationLine) draw(cr uintptr, x, y float64) {
 	x0, top, t := x+d.x, y+d.y, d.t
 	x1, mid := x0+d.w, top+t/2
-	cairoSave(cr)
+	ffi.CairoSave(cr)
 	setColor(cr, d.color)
 	switch d.style {
 	case driver.DecorationDouble:
-		cairoRectangle(cr, x0, top-t, d.w, t)
-		cairoRectangle(cr, x0, top+t, d.w, t)
-		cairoFill(cr)
+		ffi.CairoRectangle(cr, x0, top-t, d.w, t)
+		ffi.CairoRectangle(cr, x0, top+t, d.w, t)
+		ffi.CairoFill(cr)
 	case driver.DecorationDotted, driver.DecorationDashed:
 		dash := [2]float64{t, t}
 		phase := 0.0
@@ -1537,16 +1538,16 @@ func (d decorationLine) draw(cr uintptr, x, y float64) {
 			dash[0], dash[1] = driver.DecorationDashes(whole, t)
 			phase = d.x - left
 		}
-		cairoSetLineWidth(cr, t)
-		cairoSetDash(cr, &dash[0], 2, phase)
-		cairoMoveTo(cr, x0, mid)
-		cairoLineTo(cr, x1, mid)
-		cairoStroke(cr)
+		ffi.CairoSetLineWidth(cr, t)
+		ffi.CairoSetDash(cr, &dash[0], 2, phase)
+		ffi.CairoMoveTo(cr, x0, mid)
+		ffi.CairoLineTo(cr, x1, mid)
+		ffi.CairoStroke(cr)
 	case driver.DecorationWavy:
 		amp := max(1.5*t, 2)
 		step := 2 * amp
-		cairoSetLineWidth(cr, t)
-		cairoMoveTo(cr, x0, mid)
+		ffi.CairoSetLineWidth(cr, t)
+		ffi.CairoMoveTo(cr, x0, mid)
 		up := true
 		for cx := x0; cx < x1; cx += step {
 			nx := min(cx+step, x1)
@@ -1555,15 +1556,15 @@ func (d decorationLine) draw(cr uintptr, x, y float64) {
 				peak = mid - amp
 			}
 			// The quadratic through peak, as a cubic.
-			cairoCurveTo(cr, cx+2*((cx+nx)/2-cx)/3, mid+2*(peak-mid)/3, nx+2*((cx+nx)/2-nx)/3, mid+2*(peak-mid)/3, nx, mid)
+			ffi.CairoCurveTo(cr, cx+2*((cx+nx)/2-cx)/3, mid+2*(peak-mid)/3, nx+2*((cx+nx)/2-nx)/3, mid+2*(peak-mid)/3, nx, mid)
 			up = !up
 		}
-		cairoStroke(cr)
+		ffi.CairoStroke(cr)
 	default:
-		cairoRectangle(cr, x0, top, d.w, t)
-		cairoFill(cr)
+		ffi.CairoRectangle(cr, x0, top, d.w, t)
+		ffi.CairoFill(cr)
 	}
-	cairoRestore(cr)
+	ffi.CairoRestore(cr)
 }
 
 // placeAttachments finds each attachment's placeholder among the
@@ -1574,10 +1575,10 @@ func (p *preparedText) placeAttachments(l *textLayout) {
 		return
 	}
 	l.attachments = make([]attachmentBox, len(p.atts))
-	iter := pangoLayoutGetIter(p.layout)
-	defer pangoLayoutIterFree(iter)
+	iter := ffi.PangoLayoutGetIter(p.layout)
+	defer ffi.PangoLayoutIterFree(iter)
 	for {
-		if run := pangoLayoutIterGetRun(iter); run != 0 {
+		if run := ffi.PangoLayoutIterGetRunReadonly(iter); run != 0 {
 			item := *(*uintptr)(cPointer(run))
 			offset := int(*(*int32)(cPointer(item)))
 			length := int(*(*int32)(unsafe.Add(cPointer(item), 4)))
@@ -1587,12 +1588,12 @@ func (p *preparedText) placeAttachments(l *textLayout) {
 				}
 				var logical pangoRectangle
 				pangoLayoutIterGetRunExtents(iter, nil, &logical)
-				top := fromPango(pangoLayoutIterGetBaseline(iter)) - at.Ascent(p.fonts[i])
+				top := fromPango(ffi.PangoLayoutIterGetBaseline(iter)) - at.Ascent(p.fonts[i])
 				l.attachments[i] = attachmentBox{shown: true, box: driver.Bounds{
 					Origin: driver.Point{X: fromPango(logical.X), Y: top}, Size: at.Size}}
 			}
 		}
-		if pangoLayoutIterNextRun(iter) == 0 {
+		if ffi.PangoLayoutIterNextRun(iter) == 0 {
 			break
 		}
 	}
@@ -1619,12 +1620,12 @@ func (p *preparedText) Release() {
 // ensure makes the PangoLayout the main thread draws, once, within cr.
 func (l *textLayout) ensure(cr uintptr) {
 	if l.layout != 0 {
-		pangoCairoUpdateLayout(cr, l.layout)
+		ffi.PangoCairoUpdateLayout(cr, l.layout)
 		return
 	}
-	l.layout = pangoCairoCreateLayout(cr)
+	l.layout = ffi.PangoCairoCreateLayout(cr)
 	applyLayout(l.layout, &l.textSource, l.width, true)
-	pangoCairoUpdateLayout(cr, l.layout)
+	ffi.PangoCairoUpdateLayout(cr, l.layout)
 }
 
 // snapshotBackgrounds paints the span boxes before the selection.
@@ -1657,19 +1658,19 @@ func mainFont(desc string) uintptr {
 	}
 	if mainFonts.fontMap == 0 {
 		if onGtkThread() {
-			if fm := pangoCairoFontMapGetDefault(); fm != 0 {
-				gObjectRef(fm)
+			if fm := ffi.PangoCairoFontMapGetDefault(); fm != 0 {
+				ffi.GObjectRef(fm)
 				mainFonts.fontMap = fm
 			}
 		} else {
-			mainFonts.fontMap = pangoCairoFontMapNew()
+			mainFonts.fontMap = ffi.PangoCairoFontMapNew()
 		}
 		if mainFonts.fontMap == 0 {
 			return 0
 		}
 	}
 	if mainFonts.context == 0 {
-		mainFonts.context = pangoFontMapCreateContext(mainFonts.fontMap)
+		mainFonts.context = ffi.PangoFontMapCreateContext(mainFonts.fontMap)
 		if mainFonts.context == 0 {
 			return 0
 		}
@@ -1684,12 +1685,12 @@ func mainFont(desc string) uintptr {
 		}
 		clear(mainFonts.fonts)
 	}
-	d := pangoFontDescriptionFromString(cstr(desc))
+	d := ffi.PangoFontDescriptionFromString(cstr(desc))
 	if d == 0 {
 		return 0
 	}
-	f := pangoFontMapLoadFont(mainFonts.fontMap, mainFonts.context, d)
-	pangoFontDescriptionFree(d)
+	f := ffi.PangoFontMapLoadFont(mainFonts.fontMap, mainFonts.context, d)
+	ffi.PangoFontDescriptionFree(d)
 	mainFonts.fonts[desc] = f
 	return f
 }
@@ -1713,9 +1714,9 @@ func clearMainFonts() {
 
 func fillScratchGlyphString(glyphs []pangoGlyphInfo) uintptr {
 	if mainFonts.glyphStr == 0 {
-		mainFonts.glyphStr = pangoGlyphStringNew()
+		mainFonts.glyphStr = ffi.PangoGlyphStringNew()
 	}
-	pangoGlyphStringSetSize(mainFonts.glyphStr, int32(len(glyphs)))
+	ffi.PangoGlyphStringSetSize(mainFonts.glyphStr, int32(len(glyphs)))
 	gs := (*pangoGlyphString)(cPointer(mainFonts.glyphStr))
 	copy(unsafe.Slice(gs.glyphs, len(glyphs)), glyphs)
 	return mainFonts.glyphStr
@@ -1746,7 +1747,7 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 		pt := graphenePoint{fx + run.x, fy + run.baseline}
 		return gskTextNodeNew(font, gs, &c, &pt), true
 	}
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	for i := range l.runs {
 		run := &l.runs[i]
 		font := run.font
@@ -1754,7 +1755,7 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 			font = mainFont(run.fontDesc)
 		}
 		if font == 0 {
-			if n := gtkSnapshotFreeToNode(snap); n != 0 {
+			if n := ffi.GtkSnapshotFreeToNode(snap); n != 0 {
 				gskRenderNodeUnref(n)
 			}
 			return 0, false
@@ -1763,7 +1764,7 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 		c := rgba(run.color)
 		pt := graphenePoint{fx + run.x, fy + run.baseline}
 		if n := gskTextNodeNew(font, gs, &c, &pt); n != 0 {
-			gtkSnapshotAppendNode(snap, n)
+			ffi.GtkSnapshotAppendNode(snap, n)
 			gskRenderNodeUnref(n)
 		}
 	}
@@ -1772,9 +1773,9 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 		for _, d := range l.over {
 			d.draw(cr, float64(x), float64(y))
 		}
-		cairoDestroy(cr)
+		ffi.CairoDestroy(cr)
 	}
-	return gtkSnapshotFreeToNode(snap), true
+	return ffi.GtkSnapshotFreeToNode(snap), true
 }
 
 // buildLayoutNode builds a cached GskRenderNode via a main-thread PangoLayout
@@ -1782,7 +1783,7 @@ func (l *textLayout) buildDirectNode(x, y driver.Points) (uintptr, bool) {
 // hidden spans, Pango-drawn decorations, or missing font fallback).
 func (l *textLayout) buildLayoutNode(x, y driver.Points) uintptr {
 	l.ensure(scratchCairo())
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	clip := l.maxLines > 0 && l.ellipsize == driver.EllipsizeClip
 	if clip {
 		box := grapheneRect{float32(x), float32(y), float32(l.width), float32(l.height)}
@@ -1793,10 +1794,10 @@ func (l *textLayout) buildLayoutNode(x, y driver.Points) uintptr {
 		bounds := l.contentBounds(float32(x), float32(y), float32(l.width), float32(l.height))
 		cr := gtkSnapshotAppendCairo(snap, &bounds)
 		l.drawRuns(cr, x, y)
-		cairoDestroy(cr)
+		ffi.CairoDestroy(cr)
 	} else {
 		if x != 0 || y != 0 {
-			gtkSnapshotSave(snap)
+			ffi.GtkSnapshotSave(snap)
 			pt := graphenePoint{float32(x), float32(y)}
 			gtkSnapshotTranslate(snap, &pt)
 		}
@@ -1804,11 +1805,11 @@ func (l *textLayout) buildLayoutNode(x, y driver.Points) uintptr {
 		black := gdkRGBA{a: 1}
 		gtkSnapshotAppendLayout(snap, l.layout, &black)
 		if x != 0 || y != 0 {
-			gtkSnapshotRestore(snap)
+			ffi.GtkSnapshotRestore(snap)
 		}
 	}
 	if clip {
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 	}
 	// The lines shown keep their decorations whole: an underline below the
 	// last one's descenders reaches past the clip.
@@ -1817,9 +1818,9 @@ func (l *textLayout) buildLayoutNode(x, y driver.Points) uintptr {
 		for _, d := range l.over {
 			d.draw(cr, float64(x), float64(y))
 		}
-		cairoDestroy(cr)
+		ffi.CairoDestroy(cr)
 	}
-	return gtkSnapshotFreeToNode(snap)
+	return ffi.GtkSnapshotFreeToNode(snap)
 }
 
 // snapshot appends the glyphs with their top-left at x, y to snap from l's
@@ -1840,7 +1841,7 @@ func (l *textLayout) snapshot(snap uintptr, x, y driver.Points) {
 		l.node, l.nodeReady, l.nodeX, l.nodeY = node, true, x, y
 	}
 	if l.node != 0 {
-		gtkSnapshotAppendNode(snap, l.node)
+		ffi.GtkSnapshotAppendNode(snap, l.node)
 	}
 }
 
@@ -1850,7 +1851,7 @@ var scratch uintptr
 
 func scratchCairo() uintptr {
 	if scratch == 0 {
-		scratch = cairoCreate(cairoImageSurfaceCreate(0, 1, 1))
+		scratch = ffi.CairoCreate(ffi.CairoImageSurfaceCreate(0, 1, 1))
 	}
 	return scratch
 }
@@ -1862,7 +1863,7 @@ func (l *textLayout) drawBackgrounds(cr uintptr, x, y driver.Points) {
 		r.y += float64(y)
 		setColor(cr, l.underColors[i])
 		roundRect(cr, r)
-		cairoFill(cr)
+		ffi.CairoFill(cr)
 	}
 }
 
@@ -1871,18 +1872,18 @@ func (l *textLayout) draw(cr uintptr, x, y driver.Points) {
 	l.ensure(cr)
 	clip := l.maxLines > 0 && l.ellipsize == driver.EllipsizeClip
 	if clip {
-		cairoSave(cr)
-		cairoRectangle(cr, float64(x), float64(y), float64(l.width), float64(l.height))
-		cairoClip(cr)
+		ffi.CairoSave(cr)
+		ffi.CairoRectangle(cr, float64(x), float64(y), float64(l.width), float64(l.height))
+		ffi.CairoClip(cr)
 	}
 	if l.hasHidden() {
 		l.drawRuns(cr, x, y)
 	} else {
-		cairoMoveTo(cr, float64(x), float64(y))
-		pangoCairoShowLayout(cr, l.layout)
+		ffi.CairoMoveTo(cr, float64(x), float64(y))
+		ffi.PangoCairoShowLayout(cr, l.layout)
 	}
 	if clip {
-		cairoRestore(cr)
+		ffi.CairoRestore(cr)
 	}
 	// The lines shown keep their decorations whole.
 	for _, d := range l.over {
@@ -1895,31 +1896,31 @@ func (l *textLayout) drawRuns(cr uintptr, x, y driver.Points) {
 	if l.text == "" {
 		return
 	}
-	cText := pangoLayoutGetText(l.layout)
-	iter := pangoLayoutGetIter(l.layout)
-	defer pangoLayoutIterFree(iter)
+	cText := ffi.PangoLayoutGetText(l.layout)
+	iter := ffi.PangoLayoutGetIter(l.layout)
+	defer ffi.PangoLayoutIterFree(iter)
 	const isEllipsis = 1 << 2 // PANGO_ANALYSIS_FLAG_IS_ELLIPSIS
 	for {
-		if run := pangoLayoutIterGetRun(iter); run != 0 {
+		if run := ffi.PangoLayoutIterGetRunReadonly(iter); run != 0 {
 			item := *(**pangoItem)(cPointer(run))
 			offset, length := int(item.offset), int(item.length)
 			ellipsis := item.analysis.flags&isEllipsis != 0
 			if ellipsis || (!l.isHidden(offset) && !l.isAttachment(offset, length)) {
 				var logical pangoRectangle
 				pangoLayoutIterGetRunExtents(iter, nil, &logical)
-				baseline := pangoLayoutIterGetBaseline(iter)
+				baseline := ffi.PangoLayoutIterGetBaseline(iter)
 				color := l.style.Color
 				if !ellipsis {
 					color = l.styleAt(offset).Color
 				}
-				cairoSave(cr)
+				ffi.CairoSave(cr)
 				setColor(cr, color)
-				cairoMoveTo(cr, float64(x)+float64(fromPango(logical.X)), float64(y)+float64(fromPango(baseline)))
-				pangoCairoShowGlyphItem(cr, cText, run)
-				cairoRestore(cr)
+				ffi.CairoMoveTo(cr, float64(x)+float64(fromPango(logical.X)), float64(y)+float64(fromPango(baseline)))
+				ffi.PangoCairoShowGlyphItem(cr, cText, run)
+				ffi.CairoRestore(cr)
 			}
 		}
-		if pangoLayoutIterNextRun(iter) == 0 {
+		if ffi.PangoLayoutIterNextRun(iter) == 0 {
 			break
 		}
 	}

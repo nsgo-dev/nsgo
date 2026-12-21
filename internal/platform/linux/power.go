@@ -10,20 +10,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
-	gDBusProxyNewForBus         func(bus int32, flags uint32, info uintptr, name, path, iface *byte, cancel, callback, data uintptr)
-	gDBusProxyNewForBusFinish   func(result uintptr, err *uintptr) uintptr
-	gDBusProxyGetCachedProperty func(proxy uintptr, name *byte) uintptr
-	gDBusProxyGetNameOwner      func(proxy uintptr) uintptr
-	gVariantGetDoubleBattery    func(v uintptr) float64
-	gVariantGetUint32Battery    func(v uintptr) uint32
-	gVariantGetBoolBattery      func(v uintptr) int32
-	powerProfiles               [2]struct {
+	powerProfiles [2]struct {
 		proxy uintptr
 		mode  driver.LowPowerMode
 	}
@@ -43,13 +35,13 @@ var followPowerProfilesOnce sync.Once
 func followPowerProfiles() {
 	followPowerProfilesOnce.Do(func() {
 		bindInputSources()
-		purego.RegisterLibFunc(&gDBusProxyNewForBus, gioLib, "g_dbus_proxy_new_for_bus")
-		purego.RegisterLibFunc(&gDBusProxyNewForBusFinish, gioLib, "g_dbus_proxy_new_for_bus_finish")
-		purego.RegisterLibFunc(&gDBusProxyGetCachedProperty, gioLib, "g_dbus_proxy_get_cached_property")
-		purego.RegisterLibFunc(&gDBusProxyGetNameOwner, gioLib, "g_dbus_proxy_get_name_owner")
-		purego.RegisterLibFunc(&gVariantGetDoubleBattery, glibLib, "g_variant_get_double")
-		purego.RegisterLibFunc(&gVariantGetUint32Battery, glibLib, "g_variant_get_uint32")
-		purego.RegisterLibFunc(&gVariantGetBoolBattery, glibLib, "g_variant_get_boolean")
+		bindSym(&ffi.Sym.GDbusProxyNewForBus, gioLib, "g_dbus_proxy_new_for_bus")
+		bindSym(&ffi.Sym.GDbusProxyNewForBusFinish, gioLib, "g_dbus_proxy_new_for_bus_finish")
+		bindSym(&ffi.Sym.GDbusProxyGetCachedProperty, gioLib, "g_dbus_proxy_get_cached_property")
+		bindSym(&ffi.Sym.GDbusProxyGetNameOwner, gioLib, "g_dbus_proxy_get_name_owner")
+		bindSym(&ffi.Sym.GVariantGetDouble, glibLib, "g_variant_get_double")
+		bindSym(&ffi.Sym.GVariantGetUint32, glibLib, "g_variant_get_uint32")
+		bindSym(&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean")
 		const systemBus = 1
 		const (
 			doNotAutoStart           = 1 << 2
@@ -59,20 +51,20 @@ func followPowerProfiles() {
 			{"org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"},
 			{"net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"},
 		} {
-			gDBusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr(endpoint.name), cstr(endpoint.path), cstr(endpoint.name), 0,
+			ffi.GDbusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr(endpoint.name), cstr(endpoint.path), cstr(endpoint.name), 0,
 				cbPowerProfilesReady, uintptr(i))
 		}
 		// UPower's display device is the battery its panel shows.
-		gDBusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr("org.freedesktop.UPower"), cstr("/org/freedesktop/UPower/devices/DisplayDevice"), cstr("org.freedesktop.UPower.Device"), 0,
+		ffi.GDbusProxyNewForBus(systemBus, doNotAutoStart|getInvalidatedProperties, 0, cstr("org.freedesktop.UPower"), cstr("/org/freedesktop/UPower/devices/DisplayDevice"), cstr("org.freedesktop.UPower.Device"), 0,
 			cbUPowerReady, 0)
 	})
 }
 
-var cbPowerProfilesReady = purego.NewCallback(func(source, result, index uintptr) {
+var cbPowerProfilesReady = ffi.PowerProfilesReady(func(source, result, index uintptr) {
 	var err uintptr
-	proxy := gDBusProxyNewForBusFinish(result, &err)
+	proxy := ffi.GDbusProxyNewForBusFinish(result, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 	if proxy == 0 {
 		return
@@ -83,11 +75,11 @@ var cbPowerProfilesReady = purego.NewCallback(func(source, result, index uintptr
 	updatePowerProfile(index)
 })
 
-var cbPowerProfileChanged = purego.NewCallback(func(proxy, changed, invalidated, index uintptr) {
+var cbPowerProfileChanged = ffi.PowerProfileChanged(func(proxy, changed, invalidated, index uintptr) {
 	updatePowerProfile(index)
 })
 
-var cbPowerProfileOwner = purego.NewCallback(func(proxy, pspec, index uintptr) {
+var cbPowerProfileOwner = ffi.PowerProfileOwner(func(proxy, pspec, index uintptr) {
 	updatePowerProfile(index)
 })
 
@@ -104,27 +96,27 @@ func updatePowerProfile(index uintptr) {
 	before := lowPowerMode()
 	profile := &powerProfiles[index]
 	profile.mode = driver.LowPowerUnknown
-	if p := gDBusProxyGetCachedProperty(profile.proxy, cstr("ActiveProfile")); p != 0 {
-		if goString(gVariantGetTypeString(p)) == "s" {
-			switch goString(gVariantGetString(p, 0)) {
+	if p := ffi.GDbusProxyGetCachedProperty(profile.proxy, cstr("ActiveProfile")); p != 0 {
+		if goString(ffi.GVariantGetTypeString(p)) == "s" {
+			switch goString(ffi.GVariantGetString(p, 0)) {
 			case "power-saver":
 				profile.mode = driver.LowPowerOn
 			case "balanced", "performance":
 				profile.mode = driver.LowPowerOff
 			}
 		}
-		gVariantUnref(p)
+		ffi.GVariantUnref(p)
 	}
 	if before != lowPowerMode() {
 		refreshPowerWindows()
 	}
 }
 
-var cbUPowerReady = purego.NewCallback(func(source, result, index uintptr) {
+var cbUPowerReady = ffi.UPowerReady(func(source, result, index uintptr) {
 	var err uintptr
-	proxy := gDBusProxyNewForBusFinish(result, &err)
+	proxy := ffi.GDbusProxyNewForBusFinish(result, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 	if proxy == 0 {
 		return
@@ -135,11 +127,11 @@ var cbUPowerReady = purego.NewCallback(func(source, result, index uintptr) {
 	updateUPower()
 })
 
-var cbUPowerChanged = purego.NewCallback(func(proxy, changed, invalidated, index uintptr) {
+var cbUPowerChanged = ffi.UPowerChanged(func(proxy, changed, invalidated, index uintptr) {
 	updateUPower()
 })
 
-var cbUPowerOwner = purego.NewCallback(func(proxy, pspec, index uintptr) {
+var cbUPowerOwner = ffi.UPowerOwner(func(proxy, pspec, index uintptr) {
 	updateUPower()
 })
 
@@ -149,31 +141,31 @@ func updateUPower() {
 	upower.active = false
 	upower.battery = driver.Battery{}
 	if upower.proxy != 0 {
-		if owner := gDBusProxyGetNameOwner(upower.proxy); owner != 0 {
+		if owner := ffi.GDbusProxyGetNameOwner(upower.proxy); owner != 0 {
 			gFree(owner)
 			upower.active = true
 			present := true
-			if p := gDBusProxyGetCachedProperty(upower.proxy, cstr("IsPresent")); p != 0 {
-				if goString(gVariantGetTypeString(p)) == "b" {
-					present = gVariantGetBoolBattery(p) != 0
+			if p := ffi.GDbusProxyGetCachedProperty(upower.proxy, cstr("IsPresent")); p != 0 {
+				if goString(ffi.GVariantGetTypeString(p)) == "b" {
+					present = ffi.GVariantGetBoolean(p) != 0
 				}
-				gVariantUnref(p)
+				ffi.GVariantUnref(p)
 			}
 			var state uint32
-			if p := gDBusProxyGetCachedProperty(upower.proxy, cstr("State")); p != 0 {
-				if goString(gVariantGetTypeString(p)) == "u" {
-					state = gVariantGetUint32Battery(p)
+			if p := ffi.GDbusProxyGetCachedProperty(upower.proxy, cstr("State")); p != 0 {
+				if goString(ffi.GVariantGetTypeString(p)) == "u" {
+					state = ffi.GVariantGetUint32(p)
 				}
-				gVariantUnref(p)
+				ffi.GVariantUnref(p)
 			}
 			var pct float64
 			hasPct := false
-			if p := gDBusProxyGetCachedProperty(upower.proxy, cstr("Percentage")); p != 0 {
-				if goString(gVariantGetTypeString(p)) == "d" {
-					pct = gVariantGetDoubleBattery(p)
+			if p := ffi.GDbusProxyGetCachedProperty(upower.proxy, cstr("Percentage")); p != 0 {
+				if goString(ffi.GVariantGetTypeString(p)) == "d" {
+					pct = ffi.GVariantGetDouble(p)
 					hasPct = true
 				}
-				gVariantUnref(p)
+				ffi.GVariantUnref(p)
 			}
 			upower.battery = upowerBattery(present, state, pct, hasPct)
 		}

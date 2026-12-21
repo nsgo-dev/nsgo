@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // System accent color on Linux is read from two sources:
@@ -50,7 +51,7 @@ func followPortalAccent() {
 			if bus == 0 {
 				return
 			}
-			gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(settingsPortalIface),
+			ffi.GDbusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(settingsPortalIface),
 				cstr("SettingChanged"), cstr(globalShortcutPath), cstr(portalAppearanceNS), 0,
 				cbPortalAccentChanged, 0, 0)
 			updatePortalAccentFromBus(bus)
@@ -78,31 +79,31 @@ func queryPortalAccent(bus uintptr) (driver.Color, bool) {
 	// wraps the value in an extra variant layer. parsePortalAccentVariant unwraps
 	// any number of variant wrappers.
 	reply := portalCallTimeout(bus, globalShortcutPath, settingsPortalIface, "ReadOne", portalAccentProbeMillis,
-		gVariantNewString(cstr(portalAppearanceNS)), gVariantNewString(cstr(portalAccentColorKey)))
+		ffi.GVariantNewString(cstr(portalAppearanceNS)), ffi.GVariantNewString(cstr(portalAccentColorKey)))
 	if reply == 0 {
 		reply = portalCallTimeout(bus, globalShortcutPath, settingsPortalIface, "Read", portalAccentProbeMillis,
-			gVariantNewString(cstr(portalAppearanceNS)), gVariantNewString(cstr(portalAccentColorKey)))
+			ffi.GVariantNewString(cstr(portalAppearanceNS)), ffi.GVariantNewString(cstr(portalAccentColorKey)))
 	}
 	if reply == 0 {
 		return 0, false
 	}
-	defer gVariantUnref(reply)
-	if gVariantNChildren(reply) < 1 {
+	defer ffi.GVariantUnref(reply)
+	if ffi.GVariantNChildren(reply) < 1 {
 		return 0, false
 	}
-	val := gVariantGetChildValue(reply, 0)
+	val := ffi.GVariantGetChildValue(reply, 0)
 	defer gVariantUnrefNonZero(val)
 	return parsePortalAccentVariant(val)
 }
 
 func portalAccentChangedCallback(conn, sender, path, iface, signal, params, data uintptr) {
-	if params == 0 || gVariantNChildren(params) < 3 {
+	if params == 0 || ffi.GVariantNChildren(params) < 3 {
 		return
 	}
 	if portalTupleText(params, 0) != portalAppearanceNS || portalTupleText(params, 1) != portalAccentColorKey {
 		return
 	}
-	val := gVariantGetChildValue(params, 2)
+	val := ffi.GVariantGetChildValue(params, 2)
 	defer gVariantUnrefNonZero(val)
 	c, _ := parsePortalAccentVariant(val)
 	if prev := portalAccentColor.Swap(uint32(c)); prev != uint32(c) {
@@ -120,20 +121,20 @@ func parsePortalAccentVariant(v uintptr) (driver.Color, bool) {
 			gVariantUnrefNonZero(cur)
 		}
 	}()
-	for cur != 0 && goString(gVariantGetTypeString(cur)) == "v" {
-		inner := gVariantGetVariant(cur)
+	for cur != 0 && goString(ffi.GVariantGetTypeString(cur)) == "v" {
+		inner := ffi.GVariantGetVariant(cur)
 		if owned {
-			gVariantUnref(cur)
+			ffi.GVariantUnref(cur)
 		}
 		cur, owned = inner, true
 	}
-	if cur == 0 || goString(gVariantGetTypeString(cur)) != "(ddd)" || gVariantNChildren(cur) != 3 {
+	if cur == 0 || goString(ffi.GVariantGetTypeString(cur)) != "(ddd)" || ffi.GVariantNChildren(cur) != 3 {
 		return 0, false
 	}
 	part := func(i uintptr) float64 {
-		child := gVariantGetChildValue(cur, i)
-		defer gVariantUnref(child)
-		return gVariantGetDouble(child)
+		child := ffi.GVariantGetChildValue(cur, i)
+		defer ffi.GVariantUnref(child)
+		return ffi.GVariantGetDouble(child)
 	}
 	return portalAccentFromRGB(part(0), part(1), part(2))
 }

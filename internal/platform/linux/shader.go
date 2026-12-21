@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -65,30 +66,30 @@ type smallTarget struct {
 // it is complete.
 func (t *smallTarget) bind(w, h int32) bool {
 	if t.fbo == 0 {
-		glGenFramebuffers(1, &t.fbo)
+		ffi.GLGenFramebuffers(1, &t.fbo)
 	}
-	glBindFramebuffer(glFramebuffer, t.fbo)
+	ffi.GLBindFramebuffer(glFramebuffer, t.fbo)
 	if t.tex == 0 || t.w != w || t.h != h {
 		if t.tex != 0 {
-			glDeleteTextures(1, &t.tex)
+			ffi.GLDeleteTextures(1, &t.tex)
 		}
 		t.w, t.h = w, h
-		glGenTextures(1, &t.tex)
-		glBindTexture(glTexture2D, t.tex)
-		glTexImage2D(glTexture2D, 0, glRGBA, w, h, 0, glRGBA, glUnsignedByte, nil)
-		glTexParameteri(glTexture2D, glMinFilter, glNearest)
-		glTexParameteri(glTexture2D, glMagFilter, glNearest)
-		glFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, t.tex, 0)
+		ffi.GLGenTextures(1, &t.tex)
+		ffi.GLBindTexture(glTexture2D, t.tex)
+		ffi.GLTexImage2D(glTexture2D, 0, glRGBA, w, h, 0, glRGBA, glUnsignedByte, nil)
+		ffi.GLTexParameteri(glTexture2D, glMinFilter, glNearest)
+		ffi.GLTexParameteri(glTexture2D, glMagFilter, glNearest)
+		ffi.GLFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, t.tex, 0)
 	}
-	return glCheckFramebufferStatus(glFramebuffer) == glFramebufferComplete
+	return ffi.GLCheckFramebufferStatus(glFramebuffer) == glFramebufferComplete
 }
 
 func (t *smallTarget) delete() {
 	if t.tex != 0 {
-		glDeleteTextures(1, &t.tex)
+		ffi.GLDeleteTextures(1, &t.tex)
 	}
 	if t.fbo != 0 {
-		glDeleteFramebuffers(1, &t.fbo)
+		ffi.GLDeleteFramebuffers(1, &t.fbo)
 	}
 	*t = smallTarget{}
 }
@@ -106,53 +107,8 @@ type glTexture struct {
 
 // The GL functions shaders call, from libepoxy's dispatch table.
 var (
-	glOnce               sync.Once
-	glOK                 bool
-	glCreateShader       func(kind uint32) uint32
-	glShaderSource       func(shader uint32, count int32, src **byte, length *int32)
-	glCompileShader      func(shader uint32)
-	glGetShaderiv        func(shader, name uint32, out *int32)
-	glGetShaderInfoLog   func(shader uint32, size int32, length *int32, log *byte)
-	glDeleteShader       func(shader uint32)
-	glCreateProgram      func() uint32
-	glAttachShader       func(prog, shader uint32)
-	glLinkProgram        func(prog uint32)
-	glGetProgramiv       func(prog, name uint32, out *int32)
-	glGetProgramInfoLog  func(prog uint32, size int32, length *int32, log *byte)
-	glDeleteProgram      func(prog uint32)
-	glUseProgram         func(prog uint32)
-	glGetUniformLocation func(prog uint32, name *byte) int32
-	glUniform1f          func(loc int32, v float32)
-	glUniform1i          func(loc int32, v int32)
-	glGetUniformBlockIdx func(prog uint32, name *byte) uint32
-	glUniformBlockBind   func(prog, index, binding uint32)
-	glGenBuffers         func(n int32, out *uint32)
-	glDeleteBuffers      func(n int32, ids *uint32)
-	glBindBuffer         func(target, id uint32)
-	glBufferData         func(target uint32, size int, data unsafe.Pointer, usage uint32)
-	glBufferSubData      func(target uint32, offset, size int, data unsafe.Pointer)
-	glBindBufferBase     func(target, index, id uint32)
-	glGenVertexArrays    func(n int32, out *uint32)
-	glDeleteVertexArrays func(n int32, ids *uint32)
-	glBindVertexArray    func(id uint32)
-	glViewport           func(x, y, w, h int32)
-	glClearColor         func(r, g, b, a float32)
-	glClear              func(mask uint32)
-	glDrawArrays         func(mode uint32, first, count int32)
-	glGenTextures        func(n int32, out *uint32)
-	glDeleteTextures     func(n int32, ids *uint32)
-	glBindTexture        func(target, id uint32)
-	glActiveTexture      func(unit uint32)
-	glTexImage2D         func(target uint32, level, internal, w, h, border int32, format, typ uint32, data unsafe.Pointer)
-	glTexSubImage2D      func(target uint32, level, x, y, w, h int32, format, typ uint32, data unsafe.Pointer)
-	glTexParameteri      func(target, name uint32, v int32)
-
-	gtkGLAreaNew            func() uintptr
-	gtkGLAreaQueueRender    func(uintptr)
-	gtkGLAreaMakeCurrent    func(uintptr)
-	gtkGLAreaGetError       func(uintptr) uintptr
-	gtkGLAreaSetAllowedAPIs func(uintptr, uint32)
-	gdkGLContextGetUseES    func(uintptr) int32
+	glOnce sync.Once
+	glOK   bool
 )
 
 // GL's enumerations.
@@ -190,14 +146,14 @@ func loadGL() bool {
 		if !loadGLFuncs() {
 			return
 		}
-		purego.RegisterLibFunc(&gtkGLAreaNew, gtkLib, "gtk_gl_area_new")
-		purego.RegisterLibFunc(&gtkGLAreaQueueRender, gtkLib, "gtk_gl_area_queue_render")
-		purego.RegisterLibFunc(&gtkGLAreaMakeCurrent, gtkLib, "gtk_gl_area_make_current")
-		purego.RegisterLibFunc(&gtkGLAreaGetError, gtkLib, "gtk_gl_area_get_error")
+		bindSym(&ffi.Sym.GtkGlAreaNew, gtkLib, "gtk_gl_area_new")
+		bindSym(&ffi.Sym.GtkGlAreaQueueRender, gtkLib, "gtk_gl_area_queue_render")
+		bindSym(&ffi.Sym.GtkGlAreaMakeCurrent, gtkLib, "gtk_gl_area_make_current")
+		bindSym(&ffi.Sym.GtkGlAreaGetError, gtkLib, "gtk_gl_area_get_error")
 		if _, err := purego.Dlsym(gtkLib, "gtk_gl_area_set_allowed_apis"); err == nil {
-			purego.RegisterLibFunc(&gtkGLAreaSetAllowedAPIs, gtkLib, "gtk_gl_area_set_allowed_apis")
+			bindSym(&ffi.Sym.GtkGlAreaSetAllowedApis, gtkLib, "gtk_gl_area_set_allowed_apis")
 		}
-		purego.RegisterLibFunc(&gdkGLContextGetUseES, gtkLib, "gdk_gl_context_get_use_es")
+		bindSym(&ffi.Sym.GdkGlContextGetUseEs, gtkLib, "gdk_gl_context_get_use_es")
 		glOK = true
 	})
 	return glOK
@@ -221,52 +177,52 @@ func loadGLFuncs() bool {
 			ok := true
 			// Each of libepoxy's functions is a pointer variable it resolves on
 			// the first call.
-			fn := func(out any, name string) {
+			fn := func(out *uintptr, name string) {
 				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
 				if err != nil {
 					ok = false
 					return
 				}
-				purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
+				*out = *(*uintptr)(cPointer(addr))
 			}
-			fn(&glCreateShader, "glCreateShader")
-			fn(&glShaderSource, "glShaderSource")
-			fn(&glCompileShader, "glCompileShader")
-			fn(&glGetShaderiv, "glGetShaderiv")
-			fn(&glGetShaderInfoLog, "glGetShaderInfoLog")
-			fn(&glDeleteShader, "glDeleteShader")
-			fn(&glCreateProgram, "glCreateProgram")
-			fn(&glAttachShader, "glAttachShader")
-			fn(&glLinkProgram, "glLinkProgram")
-			fn(&glGetProgramiv, "glGetProgramiv")
-			fn(&glGetProgramInfoLog, "glGetProgramInfoLog")
-			fn(&glDeleteProgram, "glDeleteProgram")
-			fn(&glUseProgram, "glUseProgram")
-			fn(&glGetUniformLocation, "glGetUniformLocation")
-			fn(&glUniform1f, "glUniform1f")
-			fn(&glUniform1i, "glUniform1i")
-			fn(&glGetUniformBlockIdx, "glGetUniformBlockIndex")
-			fn(&glUniformBlockBind, "glUniformBlockBinding")
-			fn(&glGenBuffers, "glGenBuffers")
-			fn(&glDeleteBuffers, "glDeleteBuffers")
-			fn(&glBindBuffer, "glBindBuffer")
-			fn(&glBufferData, "glBufferData")
-			fn(&glBufferSubData, "glBufferSubData")
-			fn(&glBindBufferBase, "glBindBufferBase")
-			fn(&glGenVertexArrays, "glGenVertexArrays")
-			fn(&glDeleteVertexArrays, "glDeleteVertexArrays")
-			fn(&glBindVertexArray, "glBindVertexArray")
-			fn(&glViewport, "glViewport")
-			fn(&glClearColor, "glClearColor")
-			fn(&glClear, "glClear")
-			fn(&glDrawArrays, "glDrawArrays")
-			fn(&glGenTextures, "glGenTextures")
-			fn(&glDeleteTextures, "glDeleteTextures")
-			fn(&glBindTexture, "glBindTexture")
-			fn(&glActiveTexture, "glActiveTexture")
-			fn(&glTexImage2D, "glTexImage2D")
-			fn(&glTexSubImage2D, "glTexSubImage2D")
-			fn(&glTexParameteri, "glTexParameteri")
+			fn(&ffi.Sym.GLCreateShader, "glCreateShader")
+			fn(&ffi.Sym.GLShaderSource, "glShaderSource")
+			fn(&ffi.Sym.GLCompileShader, "glCompileShader")
+			fn(&ffi.Sym.GLGetShaderiv, "glGetShaderiv")
+			fn(&ffi.Sym.GLGetShaderInfoLog, "glGetShaderInfoLog")
+			fn(&ffi.Sym.GLDeleteShader, "glDeleteShader")
+			fn(&ffi.Sym.GLCreateProgram, "glCreateProgram")
+			fn(&ffi.Sym.GLAttachShader, "glAttachShader")
+			fn(&ffi.Sym.GLLinkProgram, "glLinkProgram")
+			fn(&ffi.Sym.GLGetProgramiv, "glGetProgramiv")
+			fn(&ffi.Sym.GLGetProgramInfoLog, "glGetProgramInfoLog")
+			fn(&ffi.Sym.GLDeleteProgram, "glDeleteProgram")
+			fn(&ffi.Sym.GLUseProgram, "glUseProgram")
+			fn(&ffi.Sym.GLGetUniformLocation, "glGetUniformLocation")
+			fn(&ffi.Sym.GLUniform1f, "glUniform1f")
+			fn(&ffi.Sym.GLUniform1i, "glUniform1i")
+			fn(&ffi.Sym.GLGetUniformBlockIndex, "glGetUniformBlockIndex")
+			fn(&ffi.Sym.GLUniformBlockBinding, "glUniformBlockBinding")
+			fn(&ffi.Sym.GLGenBuffers, "glGenBuffers")
+			fn(&ffi.Sym.GLDeleteBuffers, "glDeleteBuffers")
+			fn(&ffi.Sym.GLBindBuffer, "glBindBuffer")
+			fn(&ffi.Sym.GLBufferData, "glBufferData")
+			fn(&ffi.Sym.GLBufferSubData, "glBufferSubData")
+			fn(&ffi.Sym.GLBindBufferBase, "glBindBufferBase")
+			fn(&ffi.Sym.GLGenVertexArrays, "glGenVertexArrays")
+			fn(&ffi.Sym.GLDeleteVertexArrays, "glDeleteVertexArrays")
+			fn(&ffi.Sym.GLBindVertexArray, "glBindVertexArray")
+			fn(&ffi.Sym.GLViewport, "glViewport")
+			fn(&ffi.Sym.GLClearColor, "glClearColor")
+			fn(&ffi.Sym.GLClear, "glClear")
+			fn(&ffi.Sym.GLDrawArrays, "glDrawArrays")
+			fn(&ffi.Sym.GLGenTextures, "glGenTextures")
+			fn(&ffi.Sym.GLDeleteTextures, "glDeleteTextures")
+			fn(&ffi.Sym.GLBindTexture, "glBindTexture")
+			fn(&ffi.Sym.GLActiveTexture, "glActiveTexture")
+			fn(&ffi.Sym.GLTexImage2D, "glTexImage2D")
+			fn(&ffi.Sym.GLTexSubImage2D, "glTexSubImage2D")
+			fn(&ffi.Sym.GLTexParameteri, "glTexParameteri")
 			if !ok {
 				logging.Errorf("nsgo: shader: libepoxy lacks GL functions")
 				return false
@@ -304,12 +260,12 @@ func (w *window) setShader(v *view, sh *driver.Shader) {
 		if !loadGL() {
 			return
 		}
-		g := &glShaderView{area: gtkGLAreaNew()}
+		g := &glShaderView{area: ffi.GtkGlAreaNew()}
 		v.shader = g
 		w.keyframeChanged(v)
-		if gtkGLAreaSetAllowedAPIs != nil {
+		if ffi.Sym.GtkGlAreaSetAllowedApis != 0 {
 			const both = 1 | 2 // GDK_GL_API_GL | GDK_GL_API_GLES
-			gtkGLAreaSetAllowedAPIs(g.area, both)
+			ffi.GtkGlAreaSetAllowedApis(g.area, both)
 		}
 		// Presses and hovers go to the view, not the area.
 		w.host(v, &g.hosted, g.area, false)
@@ -318,7 +274,7 @@ func (w *window) setShader(v *view, sh *driver.Shader) {
 	}
 	v.shader.shader = sh
 	w.animator.BindShader(v.id, sh.Nodes)
-	gtkGLAreaQueueRender(v.shader.area)
+	ffi.GtkGlAreaQueueRender(v.shader.area)
 }
 
 // changedShaders draws again the shader views whose animated lanes
@@ -326,9 +282,9 @@ func (w *window) setShader(v *view, sh *driver.Shader) {
 func (w *window) changedShaders() {
 	w.animator.ChangedShaders(func(id driver.NodeID) {
 		if v := w.view(id); v != nil && v.fx != nil && v.fx.gl != nil {
-			gtkGLAreaQueueRender(v.fx.gl.area)
+			ffi.GtkGlAreaQueueRender(v.fx.gl.area)
 		} else if v != nil && v.shader != nil {
-			gtkGLAreaQueueRender(v.shader.area)
+			ffi.GtkGlAreaQueueRender(v.shader.area)
 		}
 	})
 }
@@ -355,7 +311,7 @@ func shaderUnrealizeCallback(area, data uintptr) {
 	if v == nil {
 		return
 	}
-	gtkGLAreaMakeCurrent(area)
+	ffi.GtkGlAreaMakeCurrent(area)
 	if v.fx != nil && v.fx.gl != nil && v.fx.gl.area == area {
 		v.fx.gl.deleteGL()
 	} else if v.shader != nil {
@@ -364,29 +320,29 @@ func shaderUnrealizeCallback(area, data uintptr) {
 }
 
 func (g *glShaderView) deleteGL() {
-	if gtkGLAreaGetError(g.area) != 0 {
+	if ffi.GtkGlAreaGetError(g.area) != 0 {
 		return
 	}
 	if g.prog != 0 {
-		glDeleteProgram(g.prog)
+		ffi.GLDeleteProgram(g.prog)
 	}
 	if g.ubo != 0 {
-		glDeleteBuffers(1, &g.ubo)
+		ffi.GLDeleteBuffers(1, &g.ubo)
 	}
 	if g.vao != 0 {
-		glDeleteVertexArrays(1, &g.vao)
+		ffi.GLDeleteVertexArrays(1, &g.vao)
 	}
 	g.textures.clear()
 	g.small.delete()
 	for _, pic := range g.pictures {
 		if pic != nil && pic.tex != 0 {
-			glDeleteTextures(1, &pic.tex)
+			ffi.GLDeleteTextures(1, &pic.tex)
 			pic.tex = 0
 		}
 	}
 	for i := range g.pixels {
 		if g.pixels[i].id != 0 {
-			glDeleteTextures(1, &g.pixels[i].id)
+			ffi.GLDeleteTextures(1, &g.pixels[i].id)
 		}
 		g.pixels[i] = pixelTexture{}
 	}
@@ -399,16 +355,16 @@ func (w *window) drawShader(v *view, context uintptr) { w.drawGL(v.shader, v.id,
 // drawGL draws g's program in its area's context, made current, with
 // view id's animated lanes.
 func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
-	if g.shader == nil || gtkGLAreaGetError(g.area) != 0 {
+	if g.shader == nil || ffi.GtkGlAreaGetError(g.area) != 0 {
 		return
 	}
-	g.es = gdkGLContextGetUseES(context) != 0
+	g.es = ffi.GdkGlContextGetUseEs(context) != 0
 	if g.program != g.shader.Program && !g.link(g.shader.Program) || g.failed {
-		glClearColor(0, 0, 0, 0)
-		glClear(glColorBuffer)
+		ffi.GLClearColor(0, 0, 0, 0)
+		ffi.GLClear(glColorBuffer)
 		return
 	}
-	full := float64(max(gtkWidgetGetScaleFactor(g.area), 1))
+	full := float64(max(ffi.GtkWidgetGetScaleFactor(g.area), 1))
 	width, height := float64(gtkWidgetGetWidth(g.area)), float64(gtkWidgetGetHeight(g.area))
 	areaW, areaH := int32(width*full), int32(height*full)
 	// A RenderScale draws fewer pixels into a framebuffer of its own,
@@ -416,9 +372,9 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 	scale := g.shader.Ratio(full)
 	var area int32
 	if scale != full && loadGPUFuncs() {
-		glGetIntegerv(glDrawFramebufferBinding, &area)
+		ffi.GLGetIntegerv(glDrawFramebufferBinding, &area)
 		if !g.small.bind(max(int32(math.Ceil(width*scale)), 1), max(int32(math.Ceil(height*scale)), 1)) {
-			glBindFramebuffer(glFramebuffer, uint32(area))
+			ffi.GLBindFramebuffer(glFramebuffer, uint32(area))
 			scale = full
 		}
 	} else {
@@ -435,7 +391,7 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 	g.lanes[0], g.lanes[1], g.lanes[2] = width, height, scale
 	g.bound = g.bound[:0]
 	for i := range g.count {
-		glActiveTexture(glTexture0 + uint32(i))
+		ffi.GLActiveTexture(glTexture0 + uint32(i))
 		var t glTexture
 		if slot := g.shader.PictureSlot(i); slot >= 0 {
 			if pic := g.pictures[slot]; pic != nil {
@@ -450,16 +406,16 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 		}
 		if p := &g.pixels[i]; p.id != 0 && p.id != t.id {
 			// The image is no longer pixels.
-			glDeleteTextures(1, &p.id)
+			ffi.GLDeleteTextures(1, &p.id)
 			*p = pixelTexture{}
 		}
-		glBindTexture(glTexture2D, t.id)
+		ffi.GLBindTexture(glTexture2D, t.id)
 		g.lanes[3+2*i], g.lanes[4+2*i] = t.w, t.h
 	}
 	// A program reading fewer images leaves the others' textures unused.
 	for i := g.count; i < len(g.pixels); i++ {
 		if p := &g.pixels[i]; p.id != 0 {
-			glDeleteTextures(1, &p.id)
+			ffi.GLDeleteTextures(1, &p.id)
 			*p = pixelTexture{}
 		}
 	}
@@ -473,23 +429,23 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 	clear(g.buf)
 	shaderir.PutLanes(g.buf, g.offsets, g.types, g.lanes, 4)
 
-	glViewport(0, 0, pw, ph)
-	glUseProgram(g.prog)
-	glUniform1f(g.height, float32(ph))
-	glBindBuffer(glUniformBuffer, g.ubo)
+	ffi.GLViewport(0, 0, pw, ph)
+	ffi.GLUseProgram(g.prog)
+	ffi.GLUniform1f(g.height, float32(ph))
+	ffi.GLBindBuffer(glUniformBuffer, g.ubo)
 	if len(g.buf) > 0 {
-		glBufferSubData(glUniformBuffer, 0, len(g.buf), unsafe.Pointer(&g.buf[0]))
+		ffi.GLBufferSubData(glUniformBuffer, 0, len(g.buf), unsafe.Pointer(&g.buf[0]))
 	}
-	glBindBufferBase(glUniformBuffer, 0, g.ubo)
-	glClearColor(0, 0, 0, 0)
-	glClear(glColorBuffer)
-	glBindVertexArray(g.vao)
-	glDrawArrays(glTriangles, 0, 3)
+	ffi.GLBindBufferBase(glUniformBuffer, 0, g.ubo)
+	ffi.GLClearColor(0, 0, 0, 0)
+	ffi.GLClear(glColorBuffer)
+	ffi.GLBindVertexArray(g.vao)
+	ffi.GLDrawArrays(glTriangles, 0, 3)
 	if scale != full {
-		glBindFramebuffer(glReadFramebuffer, g.small.fbo)
-		glBindFramebuffer(glDrawFramebuffer, uint32(area))
-		glBlitFramebuffer(0, 0, pw, ph, 0, 0, areaW, areaH, glColorBuffer, glLinear)
-		glBindFramebuffer(glFramebuffer, uint32(area))
+		ffi.GLBindFramebuffer(glReadFramebuffer, g.small.fbo)
+		ffi.GLBindFramebuffer(glDrawFramebuffer, uint32(area))
+		ffi.GLBlitFramebuffer(0, 0, pw, ph, 0, 0, areaW, areaH, glColorBuffer, glLinear)
+		ffi.GLBindFramebuffer(glFramebuffer, uint32(area))
 	}
 	g.textures.endPass(w.isCanvasImageKept)
 }
@@ -499,7 +455,7 @@ func (g *glShaderView) initTextures(w *window) {
 		g.textures.release = func(t glTexture) {
 			if t.id != 0 {
 				id := t.id
-				glDeleteTextures(1, &id)
+				ffi.GLDeleteTextures(1, &id)
 			}
 		}
 	}
@@ -511,7 +467,7 @@ func (g *glShaderView) initTextures(w *window) {
 
 // trimTextures updates the GL texture cache limit or trims newly unpinned textures with the area's GL context made current.
 func (g *glShaderView) trimTextures(w *window, setLimit bool, maxBytes int64) {
-	if g.prog == 0 || g.area == 0 || gtkGLAreaGetError(g.area) != 0 {
+	if g.prog == 0 || g.area == 0 || ffi.GtkGlAreaGetError(g.area) != 0 {
 		if setLimit {
 			if maxBytes < 0 {
 				maxBytes = 0
@@ -522,7 +478,7 @@ func (g *glShaderView) trimTextures(w *window, setLimit bool, maxBytes int64) {
 		return
 	}
 	g.initTextures(w)
-	gtkGLAreaMakeCurrent(g.area)
+	ffi.GtkGlAreaMakeCurrent(g.area)
 	if setLimit {
 		g.textures.setLimit(maxBytes, w.isCanvasImageKept)
 	} else {
@@ -531,11 +487,11 @@ func (g *glShaderView) trimTextures(w *window, setLimit bool, maxBytes int64) {
 }
 
 func (g *glShaderView) trimAllUnkeptTextures(w *window) {
-	if g.prog == 0 || g.area == 0 || gtkGLAreaGetError(g.area) != 0 {
+	if g.prog == 0 || g.area == 0 || ffi.GtkGlAreaGetError(g.area) != 0 {
 		return
 	}
 	g.initTextures(w)
-	gtkGLAreaMakeCurrent(g.area)
+	ffi.GtkGlAreaMakeCurrent(g.area)
 	g.textures.trimAllUnkept(w.isCanvasImageKept)
 }
 
@@ -556,14 +512,14 @@ func (w *window) shaderTexture(g *glShaderView, v *view, src driver.ImageSource)
 	pic := s.pic
 	rgba := pic.rgbaPix()
 	t := glTexture{w: float64(pic.width), h: float64(pic.height)}
-	glGenTextures(1, &t.id)
-	glBindTexture(glTexture2D, t.id)
-	glTexImage2D(glTexture2D, 0, glRGBA, int32(pic.width), int32(pic.height), 0, glRGBA, glUnsignedByte,
+	ffi.GLGenTextures(1, &t.id)
+	ffi.GLBindTexture(glTexture2D, t.id)
+	ffi.GLTexImage2D(glTexture2D, 0, glRGBA, int32(pic.width), int32(pic.height), 0, glRGBA, glUnsignedByte,
 		unsafe.Pointer(&rgba[0]))
-	glTexParameteri(glTexture2D, glMinFilter, glNearest)
-	glTexParameteri(glTexture2D, glMagFilter, glNearest)
-	glTexParameteri(glTexture2D, glWrapS, glClampToEdge)
-	glTexParameteri(glTexture2D, glWrapT, glClampToEdge)
+	ffi.GLTexParameteri(glTexture2D, glMinFilter, glNearest)
+	ffi.GLTexParameteri(glTexture2D, glMagFilter, glNearest)
+	ffi.GLTexParameteri(glTexture2D, glWrapS, glClampToEdge)
+	ffi.GLTexParameteri(glTexture2D, glWrapT, glClampToEdge)
 	bytes := int64(pic.width) * int64(pic.height) * 4
 	g.textures.put(key, t, bytes, w.isCanvasImageKept)
 	return t
@@ -577,20 +533,20 @@ func (g *glShaderView) pixelTexture(i int, px *image.RGBA) glTexture {
 	}
 	w, h := px.Rect.Dx(), px.Rect.Dy()
 	if p.id != 0 && (p.w != float64(w) || p.h != float64(h)) {
-		glDeleteTextures(1, &p.id)
+		ffi.GLDeleteTextures(1, &p.id)
 		p.id = 0
 	}
 	if p.id == 0 {
-		glGenTextures(1, &p.id)
-		glBindTexture(glTexture2D, p.id)
-		glTexImage2D(glTexture2D, 0, glRGBA, int32(w), int32(h), 0, glRGBA, glUnsignedByte, unsafe.Pointer(&px.Pix[0]))
-		glTexParameteri(glTexture2D, glMinFilter, glNearest)
-		glTexParameteri(glTexture2D, glMagFilter, glNearest)
-		glTexParameteri(glTexture2D, glWrapS, glClampToEdge)
-		glTexParameteri(glTexture2D, glWrapT, glClampToEdge)
+		ffi.GLGenTextures(1, &p.id)
+		ffi.GLBindTexture(glTexture2D, p.id)
+		ffi.GLTexImage2D(glTexture2D, 0, glRGBA, int32(w), int32(h), 0, glRGBA, glUnsignedByte, unsafe.Pointer(&px.Pix[0]))
+		ffi.GLTexParameteri(glTexture2D, glMinFilter, glNearest)
+		ffi.GLTexParameteri(glTexture2D, glMagFilter, glNearest)
+		ffi.GLTexParameteri(glTexture2D, glWrapS, glClampToEdge)
+		ffi.GLTexParameteri(glTexture2D, glWrapT, glClampToEdge)
 	} else {
-		glBindTexture(glTexture2D, p.id)
-		glTexSubImage2D(glTexture2D, 0, 0, 0, int32(w), int32(h), glRGBA, glUnsignedByte, unsafe.Pointer(&px.Pix[0]))
+		ffi.GLBindTexture(glTexture2D, p.id)
+		ffi.GLTexSubImage2D(glTexture2D, 0, 0, 0, int32(w), int32(h), glRGBA, glUnsignedByte, unsafe.Pointer(&px.Pix[0]))
 	}
 	p.w, p.h, p.from = float64(w), float64(h), px
 	return p.glTexture
@@ -609,18 +565,18 @@ func (g *glShaderView) link(p *driver.ShaderProgram) bool {
 	src := head + "\n" + glsl.Fragment(ir, "nsgoShader", glsl.Options{FlipY: "true", Block: "NsgoUniforms"}) +
 		glMainSource
 	compile := func(kind uint32, src string) uint32 {
-		sh := glCreateShader(kind)
+		sh := ffi.GLCreateShader(kind)
 		cs := cstr(src)
-		glShaderSource(sh, 1, &cs, nil)
-		glCompileShader(sh)
+		ffi.GLShaderSource(sh, 1, &cs, nil)
+		ffi.GLCompileShader(sh)
 		var ok int32
-		glGetShaderiv(sh, glCompileStatus, &ok)
+		ffi.GLGetShaderiv(sh, glCompileStatus, &ok)
 		if ok == 0 {
 			buf := make([]byte, 4096)
 			var n int32
-			glGetShaderInfoLog(sh, int32(len(buf)), &n, &buf[0])
+			ffi.GLGetShaderInfoLog(sh, int32(len(buf)), &n, &buf[0])
 			logging.Errorf("nsgo: shader: GL: %s", buf[:max(n, 0)])
-			glDeleteShader(sh)
+			ffi.GLDeleteShader(sh)
 			return 0
 		}
 		return sh
@@ -629,39 +585,39 @@ func (g *glShaderView) link(p *driver.ShaderProgram) bool {
 	if vs == 0 || fs == 0 {
 		return false
 	}
-	prog := glCreateProgram()
-	glAttachShader(prog, vs)
-	glAttachShader(prog, fs)
-	glLinkProgram(prog)
-	glDeleteShader(vs)
-	glDeleteShader(fs)
+	prog := ffi.GLCreateProgram()
+	ffi.GLAttachShader(prog, vs)
+	ffi.GLAttachShader(prog, fs)
+	ffi.GLLinkProgram(prog)
+	ffi.GLDeleteShader(vs)
+	ffi.GLDeleteShader(fs)
 	var ok int32
-	glGetProgramiv(prog, glLinkStatus, &ok)
+	ffi.GLGetProgramiv(prog, glLinkStatus, &ok)
 	if ok == 0 {
 		buf := make([]byte, 4096)
 		var n int32
-		glGetProgramInfoLog(prog, int32(len(buf)), &n, &buf[0])
+		ffi.GLGetProgramInfoLog(prog, int32(len(buf)), &n, &buf[0])
 		logging.Errorf("nsgo: shader: GL: %s", buf[:max(n, 0)])
-		glDeleteProgram(prog)
+		ffi.GLDeleteProgram(prog)
 		return false
 	}
 	g.prog = prog
-	g.height = glGetUniformLocation(prog, cstr("nsgoHeight"))
+	g.height = ffi.GLGetUniformLocation(prog, cstr("nsgoHeight"))
 	g.offsets, g.size = glsl.UniformLanes(ir)
 	g.types = ir.LaneTypes()
 	g.count = ir.TextureCount
 	g.buf = make([]byte, g.size)
-	glUseProgram(prog)
+	ffi.GLUseProgram(prog)
 	for i := range g.count {
-		glUniform1i(glGetUniformLocation(prog, cstr("T"+strconv.Itoa(i))), int32(i))
+		ffi.GLUniform1i(ffi.GLGetUniformLocation(prog, cstr("T"+strconv.Itoa(i))), int32(i))
 	}
-	if idx := glGetUniformBlockIdx(prog, cstr("NsgoUniforms")); idx != glInvalidIndex {
-		glUniformBlockBind(prog, idx, 0)
+	if idx := ffi.GLGetUniformBlockIndex(prog, cstr("NsgoUniforms")); idx != glInvalidIndex {
+		ffi.GLUniformBlockBinding(prog, idx, 0)
 	}
-	glGenBuffers(1, &g.ubo)
-	glBindBuffer(glUniformBuffer, g.ubo)
-	glBufferData(glUniformBuffer, max(g.size, 16), nil, glDynamicDraw)
-	glGenVertexArrays(1, &g.vao)
+	ffi.GLGenBuffers(1, &g.ubo)
+	ffi.GLBindBuffer(glUniformBuffer, g.ubo)
+	ffi.GLBufferData(glUniformBuffer, max(g.size, 16), nil, glDynamicDraw)
+	ffi.GLGenVertexArrays(1, &g.vao)
 	g.failed = false
 	return true
 }

@@ -15,9 +15,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -366,23 +365,13 @@ func (t *testSurface) Hover(at driver.Point) error {
 	return nil
 }
 
-var (
-	textInsert  func(text uintptr, s *byte, length int32, position *int32)
-	textGetPosn func(text uintptr) int32
-	textSetPosn func(text uintptr, position int32)
-
-	textBufferDeleteSelection func(buffer uintptr, interactive, defaultEditable bool) bool
-
-	gdkDisplaySync func(display uintptr)
-)
-
 func loadEditing() {
-	if textInsert == nil {
-		purego.RegisterLibFunc(&textInsert, gtkLib, "gtk_editable_insert_text")
-		purego.RegisterLibFunc(&textGetPosn, gtkLib, "gtk_editable_get_position")
-		purego.RegisterLibFunc(&textSetPosn, gtkLib, "gtk_editable_set_position")
-		purego.RegisterLibFunc(&textBufferDeleteSelection, gtkLib, "gtk_text_buffer_delete_selection")
-		purego.RegisterLibFunc(&gdkDisplaySync, gtkLib, "gdk_display_sync")
+	if ffi.Sym.GtkEditableInsertText == 0 {
+		bindSym(&ffi.Sym.GtkEditableInsertText, gtkLib, "gtk_editable_insert_text")
+		bindSym(&ffi.Sym.GtkEditableGetPosition, gtkLib, "gtk_editable_get_position")
+		bindSym(&ffi.Sym.GtkEditableSetPosition, gtkLib, "gtk_editable_set_position")
+		bindSym(&ffi.Sym.GtkTextBufferDeleteSelection, gtkLib, "gtk_text_buffer_delete_selection")
+		bindSym(&ffi.Sym.GdkDisplaySync, gtkLib, "gdk_display_sync")
 	}
 }
 
@@ -390,13 +379,13 @@ func loadEditing() {
 func enter(v *view, text string) {
 	if v.textView != 0 {
 		textBufferDeleteSelection(v.buffer, true, true)
-		gtkTextBufferInsertAtCursor(v.buffer, cstr(text), -1)
+		ffi.GtkTextBufferInsertAtCursor(v.buffer, cstr(text), -1)
 		return
 	}
-	gtkEditableDeleteSelection(v.entry)
-	at := textGetPosn(v.entry)
-	textInsert(v.entry, cstr(text), int32(len(text)), &at)
-	textSetPosn(v.entry, at)
+	ffi.GtkEditableDeleteSelection(v.entry)
+	at := ffi.GtkEditableGetPosition(v.entry)
+	ffi.GtkEditableInsertText(v.entry, cstr(text), int32(len(text)), &at)
+	ffi.GtkEditableSetPosition(v.entry, at)
 }
 
 // Type types into the focused field as its keys would: over the selection or at the caret.
@@ -435,7 +424,7 @@ func (t *testSurface) imWidget() (*view, uintptr, error) {
 	case v.textView != 0:
 		return v, v.textView, nil
 	}
-	return v, gtkEditableGetDelegate(v.entry), nil
+	return v, ffi.GtkEditableGetDelegate(v.entry), nil
 }
 
 // Compose has the field's input method context preedit text, as GTK's editors report an input method's: by their preedit-changed signal.
@@ -444,7 +433,7 @@ func (t *testSurface) Compose(text string) error {
 	t.scripted(func() {
 		var w uintptr
 		if _, w, err = t.imWidget(); err == nil {
-			gSignalEmitByNameStr(w, cstr("preedit-changed"), cstr(text))
+			ffi.GSignalEmitByNameString(w, cstr("preedit-changed"), cstr(text))
 		}
 	})
 	time.Sleep(10 * time.Millisecond)
@@ -462,7 +451,7 @@ func (t *testSurface) Commit(text string) error {
 			return
 		}
 		enter(v, text)
-		gSignalEmitByNameStr(w, cstr("preedit-changed"), cstr(""))
+		ffi.GSignalEmitByNameString(w, cstr("preedit-changed"), cstr(""))
 	})
 	time.Sleep(10 * time.Millisecond)
 	return err
@@ -663,7 +652,7 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 	closing := false
 	t.scripted(func() {
 		// After the release, wait for the display server to have sent the events the key caused, which the loop's next turn handles before the turn below.
-		defer func() { gdkDisplaySync(gdkDisplayGetDefault()); closing = t.w.closing.Load() }()
+		defer func() { ffi.GdkDisplaySync(ffi.GdkDisplayGetDefault()); closing = t.w.closing.Load() }()
 		if release {
 			defer keyReleasedCallback(0, keyval, identity, state, t.w.handle)
 		}
@@ -677,15 +666,15 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 		edit := v.entry
 		if v.textView != 0 {
 			edit = v.textView
-		} else if d := gtkEditableGetDelegate(v.entry); d != 0 {
+		} else if d := ffi.GtkEditableGetDelegate(v.entry); d != 0 {
 			edit = d
 		}
 		switch {
 		case state == 1<<2 && name == "a":
 			if v.textView != 0 {
-				gSignalEmitByNameInt(edit, cstr("select-all"), 1)
+				ffi.GSignalEmitByNameInt(edit, cstr("select-all"), 1)
 			} else {
-				gtkEditableSelectRegion(v.entry, 0, -1)
+				ffi.GtkEditableSelectRegion(v.entry, 0, -1)
 			}
 		case state&^(1<<0|1<<2) == 0 && moveSteps[name] != (moveStep{}) && (v.textView != 0 || name != "up" && name != "down"):
 			// The arrows, Home and End move the caret, extending the selection with Shift, by the move-cursor signal GTK's own key bindings for them emit.
@@ -694,11 +683,11 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 			if state&(1<<2) != 0 {
 				step = m.ctrl
 			}
-			gSignalEmitByNameInts(edit, cstr("move-cursor"), step, m.count, int32(state&1))
+			ffi.GSignalEmitByNameInts(edit, cstr("move-cursor"), step, m.count, int32(state&1))
 		case state == 0 && name == "backspace":
-			gSignalEmitByName(edit, cstr("backspace"))
+			ffi.GSignalEmitByName(edit, cstr("backspace"))
 		case state == 0 && (name == "enter" || name == "return") && v.textView == 0:
-			gSignalEmitByName(v.entry, cstr("activate"))
+			ffi.GSignalEmitByName(v.entry, cstr("activate"))
 		default:
 			return
 		}
@@ -720,31 +709,23 @@ func (t *testSurface) Back() error {
 	return t.Key("escape")
 }
 
-var (
-	hostWindowGetToplevels func() uintptr
-	gtkButtonGetLabel      func(b uintptr) uintptr
-	gtkButtonType          func() uintptr
-	gTypeCheckInstanceIs   func(instance, gtype uintptr) int32
-	hostWindowTransientFor func(uintptr) uintptr
-)
-
 func loadDialogs() {
-	if hostWindowGetToplevels != nil {
+	if ffi.Sym.GtkWindowGetToplevels != 0 {
 		return
 	}
-	purego.RegisterLibFunc(&hostWindowGetToplevels, gtkLib, "gtk_window_get_toplevels")
-	purego.RegisterLibFunc(&gtkButtonGetLabel, gtkLib, "gtk_button_get_label")
-	purego.RegisterLibFunc(&gtkButtonType, gtkLib, "gtk_button_get_type")
-	purego.RegisterLibFunc(&gTypeCheckInstanceIs, gobjectLib, "g_type_check_instance_is_a")
-	purego.RegisterLibFunc(&hostWindowTransientFor, gtkLib, "gtk_window_get_transient_for")
+	bindSym(&ffi.Sym.GtkWindowGetToplevels, gtkLib, "gtk_window_get_toplevels")
+	bindSym(&ffi.Sym.GtkButtonGetLabel, gtkLib, "gtk_button_get_label")
+	bindSym(&ffi.Sym.GtkButtonGetType, gtkLib, "gtk_button_get_type")
+	bindSym(&ffi.Sym.GTypeCheckInstanceIsA, gobjectLib, "g_type_check_instance_is_a")
+	bindSym(&ffi.Sym.GtkWindowGetTransientFor, gtkLib, "gtk_window_get_transient_for")
 }
 
 // findButton finds the button labelled label under widget.
 func findButton(widget uintptr, label string) uintptr {
-	if gTypeCheckInstanceIs(widget, gtkButtonType()) != 0 && goString(gtkButtonGetLabel(widget)) == label {
+	if ffi.GTypeCheckInstanceIsA(widget, ffi.GtkButtonGetType()) != 0 && goString(ffi.GtkButtonGetLabel(widget)) == label {
 		return widget
 	}
-	for c := gtkWidgetGetFirstChild(widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+	for c := ffi.GtkWidgetGetFirstChild(widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		if b := findButton(c, label); b != 0 {
 			return b
 		}
@@ -785,10 +766,10 @@ func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 				}
 			}
 		}
-		tops := hostWindowGetToplevels()
-		for i := range gListModelGetNItems(tops) {
-			win := gListModelGetItem(tops, i)
-			if hostWindowTransientFor(win) != t.w.toplevel() {
+		tops := ffi.GtkWindowGetToplevels()
+		for i := range ffi.GListModelGetNItems(tops) {
+			win := ffi.GListModelGetItem(tops, i)
+			if ffi.GtkWindowGetTransientFor(win) != t.w.toplevel() {
 				gObjectUnref(win)
 				continue
 			}
@@ -801,7 +782,7 @@ func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 			b := findButton(win, label)
 			gObjectUnref(win)
 			if b != 0 {
-				gSignalEmitByName(b, cstr("clicked"))
+				ffi.GSignalEmitByName(b, cstr("clicked"))
 				done = true
 				return
 			}
@@ -826,8 +807,8 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 			if width <= 0 || height <= 0 {
 				return
 			}
-			surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
-			cr := cairoCreate(surface)
+			surface := ffi.CairoImageSurfaceCreate(0, int32(width), int32(height))
+			cr := ffi.CairoCreate(surface)
 			painted := w.paint(cr)
 			limit := 2 * time.Second
 			transparent := w.transparent && w.material == driver.WindowMaterialNone && displayComposites()
@@ -835,9 +816,9 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 				limit = 200 * time.Millisecond
 			}
 			if painted || time.Since(start) >= limit || (transparent && w.root == 0) {
-				cairoSurfaceFlush(surface)
-				stride := int(cairoImageSurfaceGetStride(surface))
-				data := unsafe.Slice((*byte)(cPointer(cairoImageSurfaceGetData(surface))), stride*height)
+				ffi.CairoSurfaceFlush(surface)
+				stride := int(ffi.CairoImageSurfaceGetStride(surface))
+				data := unsafe.Slice((*byte)(cPointer(ffi.CairoImageSurfaceGetData(surface))), stride*height)
 				img = image.NewRGBA(image.Rect(0, 0, width, height))
 				for y := range height {
 					for x := range width {
@@ -849,8 +830,8 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 			} else {
 				retry = true
 			}
-			cairoDestroy(cr)
-			cairoSurfaceDestroy(surface)
+			ffi.CairoDestroy(cr)
+			ffi.CairoSurfaceDestroy(surface)
 		})
 		if closed {
 			return nil, testhost.ErrSurfaceClosed
@@ -906,7 +887,7 @@ func (t *testSurface) Animating() bool {
 }
 
 func (t *testSurface) Resize(size driver.Size) error {
-	t.onLoop(func() { gtkWindowSetDefaultSize(t.w.win, int32(size.Width), int32(size.Height)) })
+	t.onLoop(func() { ffi.GtkWindowSetDefaultSize(t.w.win, int32(size.Width), int32(size.Height)) })
 	return nil
 }
 
@@ -931,7 +912,7 @@ func (t *testSurface) ChooseMenu(id uint32) error {
 		}
 		for action, r := range t.w.actionRefs {
 			if r.id == id {
-				gActionActivate(action, 0)
+				ffi.GActionActivate(action, 0)
 				return
 			}
 		}
@@ -1029,11 +1010,11 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		if id != 0 {
 			for action, r := range w.popupRefs {
 				if r.id == id {
-					gActionActivate(action, 0)
+					ffi.GActionActivate(action, 0)
 				}
 			}
 		}
-		gtkPopoverPopdown(w.popover)
+		ffi.GtkPopoverPopdown(w.popover)
 		poppedDown = true
 	})
 	if poppedDown {
@@ -1066,4 +1047,8 @@ func (t *testSurface) ChoosePopup(id uint32) error {
 		t.Sync()
 	}
 	return err
+}
+
+func textBufferDeleteSelection(buffer uintptr, interactive bool, defaultEditable bool) bool {
+	return ffi.GtkTextBufferDeleteSelection(buffer, boolInt(interactive), boolInt(defaultEditable)) != 0
 }

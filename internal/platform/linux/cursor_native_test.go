@@ -7,23 +7,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // widgetCursorName returns the name of the cursor set on a GTK widget, "" for none.
 var widgetCursorName = func() func(uintptr) string {
-	var get func(uintptr) uintptr
-	var name func(uintptr) uintptr
 	if openLibs() == nil {
-		purego.RegisterLibFunc(&get, gtkLib, "gtk_widget_get_cursor")
-		purego.RegisterLibFunc(&name, gtkLib, "gdk_cursor_get_name")
+		bindSym(&ffi.Sym.GtkWidgetGetCursor, gtkLib, "gtk_widget_get_cursor")
+		bindSym(&ffi.Sym.GdkCursorGetName, gtkLib, "gdk_cursor_get_name")
 	}
 	return func(widget uintptr) string {
-		if c := get(widget); c != 0 {
-			return goString(name(c))
+		if c := ffi.GtkWidgetGetCursor(widget); c != 0 {
+			return goString(ffi.GdkCursorGetName(c))
 		}
 		return ""
 	}

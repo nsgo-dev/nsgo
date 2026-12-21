@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -55,16 +56,16 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	width, height := float32(size.Width), float32(size.Height)
 	if v.drawKeyframe() {
 		bindEffects() // gtkSnapshotTransform and gskTransformUnref, bound with the effect callbacks
-		gtkSnapshotSave(snap)
-		defer gtkSnapshotRestore(snap)
+		ffi.GtkSnapshotSave(snap)
+		defer ffi.GtkSnapshotRestore(snap)
 		if t := gskMatrixTransform(0, k.Matrix(size)); t != 0 {
-			gtkSnapshotTransform(snap, t)
-			gskTransformUnref(t)
+			ffi.GtkSnapshotTransform(snap, t)
+			ffi.GskTransformUnref(t)
 		}
 	}
 	pops := 0
 	if opacity < 1 {
-		gtkSnapshotPushOpacity(snap, float64(opacity))
+		ffi.GtkSnapshotPushOpacity(snap, float64(opacity))
 		pops++
 	}
 	// The clip path cuts what the filters draw, as CSS clips after
@@ -81,9 +82,9 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	}
 	pops += pushFilters(snap, e.Filters)
 	if e.Mask != nil {
-		gtkSnapshotPushMask(snap, maskAlpha)
+		ffi.GtkSnapshotPushMask(snap, maskAlpha)
 		appendGradient(snap, e.Mask, width, height)
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 		pops++
 	}
 	sh := newShape(s, width, height)
@@ -104,7 +105,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	cur := snap
 	blends := blendingChild(v)
 	if blends {
-		cur = gtkSnapshotNew()
+		cur = ffi.GtkSnapshotNew()
 	}
 	if width > 0 && height > 0 {
 		if shadowed && filled {
@@ -135,7 +136,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 			for i := len(e.Gradients) - 1; i >= 0; i-- {
 				appendGradient(cur, &e.Gradients[i], width, height)
 			}
-			gtkSnapshotPop(cur)
+			ffi.GtkSnapshotPop(cur)
 		}
 		w.snapshotInsets(cur, s, &sh, e.Shadows)
 	}
@@ -178,7 +179,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 				}
 			}
 		default:
-			for c := gtkWidgetGetFirstChild(v.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+			for c := ffi.GtkWidgetGetFirstChild(v.widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 				if w.backdropStop != nil && c == w.backdropStop.widget {
 					w.backdropStopped = true
 					break
@@ -211,7 +212,7 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 		}
 	}
 	if clip {
-		gtkSnapshotPop(cur)
+		ffi.GtkSnapshotPop(cur)
 	}
 	if !w.backdropStopped {
 		snapshotBorder(cur, &sh, s)
@@ -220,13 +221,13 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 		}
 	}
 	if blends {
-		if node := gtkSnapshotFreeToNode(cur); node != 0 {
-			gtkSnapshotAppendNode(snap, node)
+		if node := ffi.GtkSnapshotFreeToNode(cur); node != 0 {
+			ffi.GtkSnapshotAppendNode(snap, node)
 			gskRenderNodeUnref(node)
 		}
 	}
 	for range pops {
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 	}
 }
 
@@ -276,13 +277,13 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 	limit := min(v.scrollContentSplit, len(v.children))
 	if next := w.backdropPath[v]; next != nil {
 		ox, oy := float32(math.Round(float64(v.offset.X))), float32(math.Round(float64(v.offset.Y)))
-		gtkSnapshotSave(cur)
+		ffi.GtkSnapshotSave(cur)
 		if z := v.zoomScale(); z != 1 {
 			m := driver.Translate3D(-float64(ox), -float64(oy), 0).
 				Mul(driver.Matrix3D{z, 0, 0, 0, 0, z, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1})
 			if t := gskMatrixTransform(0, m); t != 0 {
-				gtkSnapshotTransform(cur, t)
-				gskTransformUnref(t)
+				ffi.GtkSnapshotTransform(cur, t)
+				ffi.GskTransformUnref(t)
 			}
 		} else if ox != 0 || oy != 0 {
 			gtkSnapshotTranslate(cur, &graphenePoint{-ox, -oy})
@@ -294,13 +295,13 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 				break
 			}
 			if child == next {
-				gtkSnapshotSave(cur)
+				ffi.GtkSnapshotSave(cur)
 				if t := gskMatrixTransform(0, child.placedMatrix(0, 0)); t != 0 {
-					gtkSnapshotTransform(cur, t)
-					gskTransformUnref(t)
+					ffi.GtkSnapshotTransform(cur, t)
+					ffi.GskTransformUnref(t)
 				}
 				w.snapshotView(child, cur)
-				gtkSnapshotRestore(cur)
+				ffi.GtkSnapshotRestore(cur)
 				if w.backdropStopped {
 					break
 				}
@@ -314,9 +315,9 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 				gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
 				continue
 			}
-			gtkWidgetSnapshotChild(v.scrollContent, c, cur)
+			ffi.GtkWidgetSnapshotChild(v.scrollContent, c, cur)
 		}
-		gtkSnapshotRestore(cur)
+		ffi.GtkSnapshotRestore(cur)
 		if w.backdropStopped {
 			return
 		}
@@ -327,7 +328,7 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 				break
 			}
 			c := child.widget
-			if c == 0 || gtkWidgetGetParent(c) != v.widget {
+			if c == 0 || ffi.GtkWidgetGetParent(c) != v.widget {
 				continue
 			}
 			if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
@@ -344,11 +345,11 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 	if w.scrollPerf != nil && w.scrollPerf.target == v && w.backdropStop == nil {
 		w.scrollPerf.snaps++
 	}
-	gtkWidgetSnapshotChild(v.widget, v.scrollContent, cur)
+	ffi.GtkWidgetSnapshotChild(v.widget, v.scrollContent, cur)
 	for i := limit; i < len(v.children); i++ {
 		child := v.children[i]
 		c := child.widget
-		if c == 0 || gtkWidgetGetParent(c) != v.widget {
+		if c == 0 || ffi.GtkWidgetGetParent(c) != v.widget {
 			continue
 		}
 		if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
@@ -358,7 +359,7 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 		w.snapshotChildWidget(v, c, cur)
 	}
 	if v.dyingChildren > 0 {
-		for c := gtkWidgetGetFirstChild(v.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+		for c := ffi.GtkWidgetGetFirstChild(v.widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 			if c == v.scrollContent {
 				continue
 			}
@@ -398,11 +399,11 @@ func (w *window) snapshotScrollContent(v *view, snap uintptr) {
 				perf.snaps++
 				perf.contentSnaps++
 			}
-			gtkWidgetSnapshotChild(v.scrollContent, c, snap)
+			ffi.GtkWidgetSnapshotChild(v.scrollContent, c, snap)
 		}
 		return
 	}
-	for c := gtkWidgetGetFirstChild(v.scrollContent); c != 0; c = gtkWidgetGetNextSibling(c) {
+	for c := ffi.GtkWidgetGetFirstChild(v.scrollContent); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent && !r.v.allocated &&
 			r.v.frame.Size.Width >= 1 && r.v.frame.Size.Height >= 1 &&
 			gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
@@ -412,7 +413,7 @@ func (w *window) snapshotScrollContent(v *view, snap uintptr) {
 			perf.snaps++
 			perf.contentSnaps++
 		}
-		gtkWidgetSnapshotChild(v.scrollContent, c, snap)
+		ffi.GtkWidgetSnapshotChild(v.scrollContent, c, snap)
 	}
 }
 
@@ -426,24 +427,24 @@ func (w *window) snapshotChild(v *view, c, cur uintptr, clip bool, sh *shape) ui
 		return cur
 	}
 	if clip {
-		gtkSnapshotPop(cur)
+		ffi.GtkSnapshotPop(cur)
 	}
-	below := gtkSnapshotFreeToNode(cur)
-	cur = gtkSnapshotNew()
-	gtkSnapshotPushBlend(cur, mode)
+	below := ffi.GtkSnapshotFreeToNode(cur)
+	cur = ffi.GtkSnapshotNew()
+	ffi.GtkSnapshotPushBlend(cur, mode)
 	if below != 0 {
-		gtkSnapshotAppendNode(cur, below)
+		ffi.GtkSnapshotAppendNode(cur, below)
 		gskRenderNodeUnref(below)
 	}
-	gtkSnapshotPop(cur)
+	ffi.GtkSnapshotPop(cur)
 	if clip {
 		sh.pushClip(cur)
 	}
 	w.snapshotChildWidget(v, c, cur)
 	if clip {
-		gtkSnapshotPop(cur)
+		ffi.GtkSnapshotPop(cur)
 	}
-	gtkSnapshotPop(cur)
+	ffi.GtkSnapshotPop(cur)
 	if clip {
 		sh.pushClip(cur)
 	}
@@ -464,23 +465,23 @@ func (w *window) snapshotChildWidget(v *view, c, snap uintptr) {
 	}
 	if next := w.backdropPath[v]; next != nil && next.widget == c {
 		ox, oy := float32(math.Round(float64(v.offset.X))), float32(math.Round(float64(v.offset.Y)))
-		gtkSnapshotSave(snap)
+		ffi.GtkSnapshotSave(snap)
 		if t := gskMatrixTransform(0, next.placedMatrix(ox, oy)); t != 0 {
-			gtkSnapshotTransform(snap, t)
-			gskTransformUnref(t)
+			ffi.GtkSnapshotTransform(snap, t)
+			ffi.GskTransformUnref(t)
 		}
 		w.snapshotView(next, snap)
-		gtkSnapshotRestore(snap)
+		ffi.GtkSnapshotRestore(snap)
 		return
 	}
-	if (c == v.entry || c == v.hint) && pangoFontMapReloadFont != nil {
+	if (c == v.entry || c == v.hint) && ffi.Sym.PangoFontMapReloadFont != 0 {
 		w.snapshotEditor(v.widget, c, snap)
 		return
 	}
 	if w.scrollPerf != nil && w.scrollPerf.target == v && w.backdropStop == nil {
 		w.scrollPerf.snaps++
 	}
-	gtkWidgetSnapshotChild(v.widget, c, snap)
+	ffi.GtkWidgetSnapshotChild(v.widget, c, snap)
 }
 
 // snapshotInsets draws the inset shadows inside the padding box, the
@@ -551,14 +552,14 @@ func (w *window) snapshotContent(v *view, s *driver.ViewStyle, snap uintptr) {
 			vec := buf[off+16 : off+20]
 			mat[15] = c.a
 			vec[0], vec[1], vec[2] = c.r, c.g, c.b
-			gtkSnapshotPushColorMatrix(snap, unsafe.Pointer(&mat[0]), unsafe.Pointer(&vec[0]))
+			ffi.GtkSnapshotPushColorMatrix(snap, unsafe.Pointer(&mat[0]), unsafe.Pointer(&vec[0]))
 			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y)
-			gtkSnapshotPop(snap)
+			ffi.GtkSnapshotPop(snap)
 		} else {
 			l.snapshot(snap, v.content.Origin.X, v.content.Origin.Y)
 		}
 		if l.shadow.Color != 0 {
-			gtkSnapshotPop(snap)
+			ffi.GtkSnapshotPop(snap)
 		}
 	}
 }
@@ -569,7 +570,7 @@ func fillRounded(snap uintptr, r *gskRoundedRect, c driver.Color) {
 	if r.corner[0].w > 0 || r.corner[1].w > 0 || r.corner[2].w > 0 || r.corner[3].w > 0 {
 		gtkSnapshotPushRoundedClip(snap, r)
 		gtkSnapshotAppendColor(snap, &color, &r.bounds)
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 		return
 	}
 	gtkSnapshotAppendColor(snap, &color, &r.bounds)
@@ -633,12 +634,12 @@ func snapshotIndicator(v *view, snap uintptr) {
 // not painted the next frame yet.
 func (w *window) paint(cr uintptr) bool {
 	width, height := gtkWidgetGetWidth(w.surface), gtkWidgetGetHeight(w.surface)
-	paintable := gtkWidgetPaintableNew(w.surface)
-	snap := gtkSnapshotNew()
-	gdkPaintableSnapshot(paintable, snap, float64(width), float64(height))
-	node := gtkSnapshotFreeToNode(snap)
+	paintable := ffi.GtkWidgetPaintableNew(w.surface)
+	snap := ffi.GtkSnapshotNew()
+	ffi.GdkPaintableSnapshot(paintable, snap, float64(width), float64(height))
+	node := ffi.GtkSnapshotFreeToNode(snap)
 	if node != 0 {
-		gskRenderNodeDraw(node, cr)
+		ffi.GskRenderNodeDraw(node, cr)
 		gskRenderNodeUnref(node)
 	}
 	gObjectUnref(paintable)
@@ -659,20 +660,20 @@ func roundRect(cr uintptr, r rect) {
 	}
 	radius := math.Min(math.Min(r.r, r.w/2), r.h/2)
 	if radius <= 0 {
-		cairoRectangle(cr, r.x, r.y, r.w, r.h)
+		ffi.CairoRectangle(cr, r.x, r.y, r.w, r.h)
 		return
 	}
 	x, y, w, h := r.x, r.y, r.w, r.h
-	cairoMoveTo(cr, x+radius, y)
-	cairoArc(cr, x+w-radius, y+radius, radius, -math.Pi/2, 0)
-	cairoArc(cr, x+w-radius, y+h-radius, radius, 0, math.Pi/2)
-	cairoArc(cr, x+radius, y+h-radius, radius, math.Pi/2, math.Pi)
-	cairoArc(cr, x+radius, y+radius, radius, math.Pi, 3*math.Pi/2)
-	cairoClosePath(cr)
+	ffi.CairoMoveTo(cr, x+radius, y)
+	ffi.CairoArc(cr, x+w-radius, y+radius, radius, -math.Pi/2, 0)
+	ffi.CairoArc(cr, x+w-radius, y+h-radius, radius, 0, math.Pi/2)
+	ffi.CairoArc(cr, x+radius, y+h-radius, radius, math.Pi/2, math.Pi)
+	ffi.CairoArc(cr, x+radius, y+radius, radius, math.Pi, 3*math.Pi/2)
+	ffi.CairoClosePath(cr)
 }
 
 // setColor sets c as Cairo's source.
 func setColor(cr uintptr, c driver.Color) {
 	r, g, b, a := c.Components()
-	cairoSetSourceRGBA(cr, r, g, b, a)
+	ffi.CairoSetSourceRgba(cr, r, g, b, a)
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestAppSurfacesShareStateAndPanelsFollowNativeFocus runs the app as a
@@ -73,10 +74,10 @@ func TestAppSurfacesShareStateAndPanelsFollowNativeFocus(t *testing.T) {
 		return main != nil && panel != nil && len(panel.entries) > 0
 	})
 	own.onLoop(t, func() {
-		if gtkWidgetGetMapped(own.win) != 0 || gtkWidgetGetVisible(own.win) != 0 {
+		if ffi.GtkWidgetGetMapped(own.win) != 0 || ffi.GtkWidgetGetVisible(own.win) != 0 {
 			t.Error("the app's own surface showed a window")
 		}
-		if gtkWidgetGetVisible(panel.win) != 0 {
+		if ffi.GtkWidgetGetVisible(panel.win) != 0 {
 			t.Error("a newly opened panel was visible before Show")
 		}
 		if main.engine == nil || panel.engine == nil || main.opener != own || panel.opener != own {
@@ -103,32 +104,29 @@ func TestAppSurfacesShareStateAndPanelsFollowNativeFocus(t *testing.T) {
 		t.Skip("native keyboard acceptance needs XTest")
 	}
 	defer purego.Dlclose(libTest)
-	var focus func(uintptr, uintptr, int32, uintptr) int32
-	var code func(uintptr, uintptr) uint8
-	var key func(uintptr, uint32, int32, uintptr) int32
-	purego.RegisterLibFunc(&focus, libX, "XSetInputFocus")
-	purego.RegisterLibFunc(&code, libX, "XKeysymToKeycode")
-	purego.RegisterLibFunc(&key, libTest, "XTestFakeKeyEvent")
+	bindSym(&ffi.Sym.XSetInputFocus, libX, "XSetInputFocus")
+	bindSym(&ffi.Sym.XKeysymToKeycode, libX, "XKeysymToKeycode")
+	bindSym(&ffi.Sym.XTestFakeKeyEvent, libTest, "XTestFakeKeyEvent")
 	showAndType := func(letter byte, want string) {
 		t.Helper()
 		state.cx.Post(state.panel.Show)
-		wait("panel map", func() bool { return gtkWidgetGetMapped(panel.win) != 0 })
-		own.onLoop(t, func() { focus(display, panelXID, 1, 0); x11Flush(display) })
+		wait("panel map", func() bool { return ffi.GtkWidgetGetMapped(panel.win) != 0 })
+		own.onLoop(t, func() { ffi.XSetInputFocus(display, panelXID, 1, 0); ffi.XFlush(display) })
 		wait("panel keyboard focus", func() bool { return gtkWindowIsActive(panel.win) != 0 && panel.focusedEntry() != nil })
 		own.onLoop(t, func() {
-			keycode := uint32(code(display, uintptr(letter)))
-			key(display, keycode, 1, 0)
-			key(display, keycode, 0, 0)
-			x11Flush(display)
+			keycode := uint32(ffi.XKeysymToKeycode(display, uintptr(letter)))
+			ffi.XTestFakeKeyEvent(display, keycode, 1, 0)
+			ffi.XTestFakeKeyEvent(display, keycode, 0, 0)
+			ffi.XFlush(display)
 		})
 		waitForTitle(t, main, "nsgo1374-window|"+want)
 		waitForTitle(t, panel, "nsgo1374-panel|"+want)
 	}
 	blur := func() {
 		t.Helper()
-		own.onLoop(t, func() { focus(display, mainXID, 1, 0); x11Flush(display) })
+		own.onLoop(t, func() { ffi.XSetInputFocus(display, mainXID, 1, 0); ffi.XFlush(display) })
 		wait("native blur hides the panel", func() bool {
-			return gtkWindowIsActive(main.win) != 0 && gtkWidgetGetVisible(panel.win) == 0 && !panel.visible
+			return gtkWindowIsActive(main.win) != 0 && ffi.GtkWidgetGetVisible(panel.win) == 0 && !panel.visible
 		})
 		visibility := make(chan bool, 1)
 		state.cx.Post(func() { visibility <- state.panel.Visible() })

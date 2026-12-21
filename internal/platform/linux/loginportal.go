@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const backgroundPortal = "org.freedesktop.portal.Background"
@@ -46,8 +47,8 @@ var (
 
 func ensureLoginPortalCallbacks() {
 	loginPortalCBOnce.Do(func() {
-		cbLoginPortalResponse = newCallback(loginPortalResponse)
-		cbLoginPortalOwner = newCallback(loginPortalOwnerChanged)
+		cbLoginPortalResponse = ffi.LoginPortalResponse(loginPortalResponse)
+		cbLoginPortalOwner = ffi.LoginPortalOwnerChanged(loginPortalOwnerChanged)
 	})
 }
 
@@ -131,19 +132,19 @@ func (c *portalLogin) next() {
 					return
 				}
 				if c.watch == 0 {
-					c.watch = gDBusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"), cstr("NameOwnerChanged"), cstr("/org/freedesktop/DBus"), cstr(portalDesktopName), 0, cbLoginPortalOwner, c.root.handle, 0)
+					c.watch = ffi.GDbusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"), cstr("NameOwnerChanged"), cstr("/org/freedesktop/DBus"), cstr(portalDesktopName), 0, cbLoginPortalOwner, c.root.handle, 0)
 				}
 				portalQueue().enqueue(func() {
 					if c.closed.Load() {
 						return
 					}
 					options := menuDict([]uintptr{
-						menuDictEntry("handle_token", gVariantNewString(cstr(token))),
-						menuDictEntry("autostart", gVariantNewBoolean(boolInt(r.on))),
-						menuDictEntry("commandline", menuArray("s", []uintptr{gVariantNewString(cstr(executable)), gVariantNewString(cstr("--nsgo-launched-at-login"))})),
+						menuDictEntry("handle_token", ffi.GVariantNewString(cstr(token))),
+						menuDictEntry("autostart", ffi.GVariantNewBoolean(boolInt(r.on))),
+						menuDictEntry("commandline", menuArray("s", []uintptr{ffi.GVariantNewString(cstr(executable)), ffi.GVariantNewString(cstr("--nsgo-launched-at-login"))})),
 					})
 					reply, err := portalTryTimeout(bus, portalDesktopName, portalDesktopPath, backgroundPortal, "RequestBackground", 10000,
-						gVariantNewString(cstr(parent)), options)
+						ffi.GVariantNewString(cstr(parent)), options)
 					if err != nil || reply == 0 {
 						if err == nil {
 							err = errors.New("empty Background portal reply")
@@ -152,7 +153,7 @@ func (c *portalLogin) next() {
 						return
 					}
 					actual := portalTupleText(reply, 0)
-					gVariantUnref(reply)
+					ffi.GVariantUnref(reply)
 					c.root.post(func() {
 						if c.closed.Load() || !c.busy || c.serial != serial || c.path != path || actual == path {
 							return
@@ -161,7 +162,7 @@ func (c *portalLogin) next() {
 							c.finish(serial, errors.New("no Background portal request handle"))
 							return
 						}
-						gDBusConnectionSignalUnsubscribe(c.bus, c.sub)
+						ffi.GDbusConnectionSignalUnsubscribe(c.bus, c.sub)
 						c.path = actual
 						c.subscribe()
 						if c.sub == 0 {
@@ -183,7 +184,7 @@ func (c *portalLogin) next() {
 
 func (c *portalLogin) subscribe() {
 	ensureLoginPortalCallbacks()
-	c.sub = gDBusConnectionSignalSubscribe(c.bus, cstr(portalDesktopName), cstr(portalRequestIface), cstr("Response"),
+	c.sub = ffi.GDbusConnectionSignalSubscribe(c.bus, cstr(portalDesktopName), cstr(portalRequestIface), cstr("Response"),
 		cstr(c.path), nil, 0, cbLoginPortalResponse, c.root.handle, 0)
 }
 
@@ -200,7 +201,7 @@ func (c *portalLogin) finish(serial uint64, err error) {
 		return
 	}
 	if c.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(c.bus, c.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(c.bus, c.sub)
 	}
 	c.sub, c.path = 0, ""
 	if err != nil {
@@ -224,13 +225,13 @@ func loginPortalResponse(conn, sender, path, iface, signal, params, data uintptr
 	if portalTupleUint32(params, 0) != 0 {
 		err = errors.New("Background portal request was not granted")
 	} else {
-		results := gVariantGetChildValue(params, 1)
-		value := gVariantLookupValue(results, cstr("autostart"), 0)
-		gVariantUnref(results)
-		if value == 0 || goString(gVariantGetTypeString(value)) != "b" {
+		results := ffi.GVariantGetChildValue(params, 1)
+		value := ffi.GVariantLookupValue(results, cstr("autostart"), 0)
+		ffi.GVariantUnref(results)
+		if value == 0 || goString(ffi.GVariantGetTypeString(value)) != "b" {
 			err = errors.New("Background portal returned no autostart state")
 		} else {
-			c.enabled, c.known = permVariantGetBool(value) != 0, true
+			c.enabled, c.known = ffi.GVariantGetBoolean(value) != 0, true
 		}
 		gVariantUnrefNonZero(value)
 	}
@@ -251,10 +252,10 @@ func (c *portalLogin) close() {
 	c.closed.Store(true)
 	c.parentOwner, c.parentFallback = nil, nil
 	if c.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(c.bus, c.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(c.bus, c.sub)
 	}
 	if c.watch != 0 {
-		gDBusConnectionSignalUnsubscribe(c.bus, c.watch)
+		ffi.GDbusConnectionSignalUnsubscribe(c.bus, c.watch)
 	}
 	if c.bus != 0 && c.path != "" {
 		sessionCall(c.bus, c.path, portalRequestIface, "Close")

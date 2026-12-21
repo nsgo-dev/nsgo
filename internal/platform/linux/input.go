@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Keyvals GTK uses for named keys.
@@ -119,13 +120,13 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 	}
 	w.chrome.altAlone = false
 	w.hideMenuBar()
-	w.currentEvent = gtkEventControllerGetCurrentEvent(gesture)
+	w.currentEvent = ffi.GtkEventControllerGetCurrentEvent(gesture)
 	defer func() { w.currentEvent = 0 }()
 	w.noteInputController(gesture)
 	at := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
 	w.noteDevice(w.currentEvent, at)
-	button := gtkGestureSingleGetCurrentButton(gesture)
-	device := gtkGestureGetDevice(gesture)
+	button := ffi.GtkGestureSingleGetCurrentButton(gesture)
+	device := ffi.GtkGestureGetDevice(gesture)
 	if device != 0 && !isTouch(device) {
 		w.lastPointerDevice = device
 	}
@@ -156,9 +157,9 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 	}
 	if w.embedded && w.focusedView() == nil {
 		// A host's widget takes the keys once pressed. A focused control in it already has them, and grabbing the surface would blur it.
-		gtkWidgetGrabFocus(w.surface)
+		ffi.GtkWidgetGrabFocus(w.surface)
 	}
-	w.pointerDownAt(at, button, device, gtkEventControllerGetCurrentEventState(gesture), int(n), p != nil)
+	w.pointerDownAt(at, button, device, ffi.GtkEventControllerGetCurrentEventState(gesture), int(n), p != nil)
 }
 
 // popupInputTarget returns the KindInput inside popup overlay v when a press
@@ -386,7 +387,7 @@ func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr)
 	}
 	w.noteInputController(gesture)
 	at := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
-	w.noteDevice(gtkEventControllerGetCurrentEvent(gesture), at)
+	w.noteDevice(ffi.GtkEventControllerGetCurrentEvent(gesture), at)
 	w.pointerUp(at)
 }
 
@@ -424,8 +425,8 @@ func motionCallback(controller uintptr, x, y float64, data uintptr) {
 	var state uint32
 	at := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
 	if controller != 0 { // tests move the pointer without one
-		state = gtkEventControllerGetCurrentEventState(controller)
-		w.noteDevice(gtkEventControllerGetCurrentEvent(controller), at)
+		state = ffi.GtkEventControllerGetCurrentEventState(controller)
+		w.noteDevice(ffi.GtkEventControllerGetCurrentEvent(controller), at)
 	}
 	w.aux.Move(at)
 	w.movePointer(at, state)
@@ -645,9 +646,9 @@ func (w *window) cancelLongPress() { w.longPress++ }
 // gestureCenter returns the midpoint of gesture's active points in surface
 // coordinates, falling back to the last known pointer position.
 func (w *window) gestureCenter(gesture uintptr) driver.Point {
-	if gesture != 0 && gtkGestureGetBoundingBoxCenter != nil {
+	if gesture != 0 && ffi.Sym.GtkGestureGetBoundingBoxCenter != 0 {
 		var cx, cy float64
-		if gtkGestureGetBoundingBoxCenter(gesture, &cx, &cy) != 0 {
+		if ffi.GtkGestureGetBoundingBoxCenter(gesture, &cx, &cy) != 0 {
 			return driver.Point{X: driver.Points(cx), Y: driver.Points(cy)}
 		}
 	}
@@ -694,7 +695,7 @@ func scrollCallback(controller uintptr, dx, dy float64, data uintptr) int32 {
 	}
 	w.noteInputController(controller)
 	at := w.lastPointer
-	if ev := gtkEventControllerGetCurrentEvent(controller); ev != 0 {
+	if ev := ffi.GtkEventControllerGetCurrentEvent(controller); ev != 0 {
 		if p, ok := w.eventPoint(ev); ok {
 			at = p
 			w.lastPointer = p
@@ -705,7 +706,7 @@ func scrollCallback(controller uintptr, dx, dy float64, data uintptr) int32 {
 	}
 	w.shieldScroll.reset()
 	inPoints, unitKnown := controllerScrollUnit(controller)
-	w.wheelEventKnown(gtkEventControllerGetCurrentEventState(controller), at, dx, dy, inPoints, unitKnown)
+	w.wheelEventKnown(ffi.GtkEventControllerGetCurrentEventState(controller), at, dx, dy, inPoints, unitKnown)
 	return 1
 }
 
@@ -758,7 +759,7 @@ func scrollDecelerateCallback(controller uintptr, vx, vy float64, data uintptr) 
 		return
 	}
 	w.shieldScroll.reset()
-	w.wheelDecelerate(gtkEventControllerGetCurrentEventState(controller), vx, vy, inPoints)
+	w.wheelDecelerate(ffi.GtkEventControllerGetCurrentEventState(controller), vx, vy, inPoints)
 }
 
 // wheelDecelerate ends a touchpad scroll whose fingers lifted at (vx, vy)
@@ -861,10 +862,10 @@ func (w *window) wheelEventAt(v *view, p driver.Point, state uint32) driver.Even
 // controllerScrollUnit reports whether a scroll controller's events come in
 // surface points (as a touchpad's do) and whether GTK 4.8+ reported the unit.
 func controllerScrollUnit(controller uintptr) (inPoints, known bool) {
-	if gtkEventControllerScrollGetUnit == nil {
+	if ffi.Sym.GtkEventControllerScrollGetUnit == 0 {
 		return false, false
 	}
-	return gtkEventControllerScrollGetUnit(controller) == gdkScrollUnitSurface, true
+	return ffi.GtkEventControllerScrollGetUnit(controller) == gdkScrollUnitSurface, true
 }
 
 // controllerPoints reports whether a scroll controller's events come in
@@ -913,7 +914,7 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		return 1
 	}
 	w.noteInputController(controller)
-	if w.popover != 0 && gtkWidgetGetVisible(w.popover) != 0 {
+	if w.popover != 0 && ffi.GtkWidgetGetVisible(w.popover) != 0 {
 		// GTK's native menu keeps navigation, activation and dismissal keys.
 		w.chrome.altAlone = false
 		if _, repeat := w.held[keycode]; repeat && keyval == gdkF10 {
@@ -990,20 +991,20 @@ func (w *window) setupInputs() {
 	w.setupPointerInputs(w.surface, w.handle)
 	w.setupFileDrag()
 
-	keys := gtkEventControllerKeyNew()
-	gtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
+	keys := ffi.GtkEventControllerKeyNew()
+	ffi.GtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
 	gSignalConnect(keys, "key-pressed", cbKeyPressed, w.handle)
 	gSignalConnect(keys, "key-released", cbKeyReleased, w.handle)
 	// A window of its own hears every key; a host's widget those pressed
 	// while the focus is in it.
 	if w.embedded {
-		gtkWidgetAddController(w.surface, keys)
+		ffi.GtkWidgetAddController(w.surface, keys)
 		// The keys held go up elsewhere once the focus leaves the surface for the host's widgets, which leaves the host's window active (activityCallback).
-		focus := gtkEventControllerFocusNew()
+		focus := ffi.GtkEventControllerFocusNew()
 		gSignalConnect(focus, "leave", cbKeysLeave, w.handle)
-		gtkWidgetAddController(w.surface, focus)
+		ffi.GtkWidgetAddController(w.surface, focus)
 	} else {
-		gtkWidgetAddController(w.win, keys)
+		ffi.GtkWidgetAddController(w.win, keys)
 	}
 }
 
@@ -1011,53 +1012,53 @@ func (w *window) setupInputs() {
 // gestures to widget, the surface or an overlay's popup, whose callbacks
 // find the window by handle.
 func (w *window) setupPointerInputs(widget, handle uintptr) {
-	shield := gtkEventControllerLegacyNew()
-	gtkEventControllerSetPropagationPhase(shield, propagationPhaseCapture)
+	shield := ffi.GtkEventControllerLegacyNew()
+	ffi.GtkEventControllerSetPropagationPhase(shield, propagationPhaseCapture)
 	gSignalConnect(shield, "event", cbShield, handle)
-	gtkWidgetAddController(widget, shield)
+	ffi.GtkWidgetAddController(widget, shield)
 
-	touches := gtkEventControllerLegacyNew()
-	gtkEventControllerSetPropagationPhase(touches, propagationPhaseCapture)
+	touches := ffi.GtkEventControllerLegacyNew()
+	ffi.GtkEventControllerSetPropagationPhase(touches, propagationPhaseCapture)
 	gSignalConnect(touches, "event", cbTouch, handle)
-	gtkWidgetAddController(widget, touches)
+	ffi.GtkWidgetAddController(widget, touches)
 
-	click := gtkGestureClickNew()
-	gtkGestureSingleSetButton(click, 0)
+	click := ffi.GtkGestureClickNew()
+	ffi.GtkGestureSingleSetButton(click, 0)
 	gSignalConnect(click, "pressed", cbClickPressed, handle)
 	gSignalConnect(click, "released", cbClickReleased, handle)
-	gtkWidgetAddController(widget, click)
+	ffi.GtkWidgetAddController(widget, click)
 
-	motion := gtkEventControllerMotionNew()
+	motion := ffi.GtkEventControllerMotionNew()
 	// Wayland sends an enter at the crossing point without a motion event.
 	// Update hover and the cursor there even if the pointer then stays still.
 	gSignalConnect(motion, "enter", cbMotion, handle)
 	gSignalConnect(motion, "motion", cbMotion, handle)
 	gSignalConnect(motion, "leave", cbLeave, handle)
-	gtkWidgetAddController(widget, motion)
+	ffi.GtkWidgetAddController(widget, motion)
 
-	drag := gtkGestureDragNew()
-	gtkGestureSingleSetButton(drag, 1)
+	drag := ffi.GtkGestureDragNew()
+	ffi.GtkGestureSingleSetButton(drag, 1)
 	gSignalConnect(drag, "drag-begin", cbDragBegin, handle)
 	gSignalConnect(drag, "drag-update", cbDragUpdate, handle)
 	gSignalConnect(drag, "drag-end", cbDragEnd, handle)
-	gtkWidgetAddController(widget, drag)
+	ffi.GtkWidgetAddController(widget, drag)
 
-	zoom := gtkGestureZoomNew()
+	zoom := ffi.GtkGestureZoomNew()
 	gSignalConnect(zoom, "scale-changed", cbZoomChanged, handle)
 	gSignalConnect(zoom, "end", cbGestureEnd, handle)
-	gtkWidgetAddController(widget, zoom)
+	ffi.GtkWidgetAddController(widget, zoom)
 
-	rotate := gtkGestureRotateNew()
+	rotate := ffi.GtkGestureRotateNew()
 	gSignalConnect(rotate, "angle-changed", cbRotateChanged, handle)
 	gSignalConnect(rotate, "end", cbGestureEnd, handle)
-	gtkWidgetAddController(widget, rotate)
+	ffi.GtkWidgetAddController(widget, rotate)
 
-	scroll := gtkEventControllerScrollNew(scrollBothAxes | scrollKinetic)
+	scroll := ffi.GtkEventControllerScrollNew(scrollBothAxes | scrollKinetic)
 	gSignalConnect(scroll, "scroll", cbScroll, handle)
 	gSignalConnect(scroll, "scroll-begin", cbScrollBegin, handle)
 	gSignalConnect(scroll, "scroll-end", cbScrollEnd, handle)
 	gSignalConnect(scroll, "decelerate", cbScrollDecelerate, handle)
-	gtkWidgetAddController(widget, scroll)
+	ffi.GtkWidgetAddController(widget, scroll)
 }
 
 // hitEvent returns the innermost view under p that reports kind.
@@ -1374,7 +1375,7 @@ func (w *window) moveWindow() {
 	m := w.windowMove
 	w.windowMove = nil
 	if surface := gtkNativeGetSurface(gtkWidgetGetNative(w.surface)); surface != 0 {
-		gdkToplevelBeginMove(surface, m.device, 1, float64(m.at.X), float64(m.at.Y), 0)
+		ffi.GdkToplevelBeginMove(surface, m.device, 1, float64(m.at.X), float64(m.at.Y), 0)
 	}
 }
 
@@ -1417,11 +1418,11 @@ func (w *window) titleBarDoubleClick() {
 		w.minimize()
 	case titleBarLower:
 		if surface := gtkNativeGetSurface(w.win); surface != 0 {
-			gdkToplevelLower(surface)
+			ffi.GdkToplevelLower(surface)
 		}
 	case titleBarShowMenu:
 		if surface := gtkNativeGetSurface(w.win); surface != 0 && w.currentEvent != 0 {
-			gdkToplevelShowWindowMenu(surface, w.currentEvent)
+			ffi.GdkToplevelShowWindowMenu(surface, w.currentEvent)
 		}
 	}
 }
@@ -1578,7 +1579,7 @@ func (w *window) releaseKeys() {
 }
 
 // cbKeysLeave follows the focus leaving an embedded surface (setupInputs).
-var cbKeysLeave = newCallback(keysLeaveCallback)
+var cbKeysLeave = ffi.KeysLeaveCallback(keysLeaveCallback)
 
 func keysLeaveCallback(controller, data uintptr) {
 	if w := windowOf(data); w != nil {
@@ -2016,7 +2017,7 @@ func (w *window) menuChosen(ref menuRef) bool {
 func (w *window) menuEdit(role driver.MenuRole) bool {
 	if w.focus != nil {
 		if role == driver.MenuSelectAll && w.focus.textView == 0 {
-			gtkEditableSelectRegion(w.focus.entry, 0, -1)
+			ffi.GtkEditableSelectRegion(w.focus.entry, 0, -1)
 			return true
 		}
 		action := map[driver.MenuRole]string{
@@ -2025,7 +2026,7 @@ func (w *window) menuEdit(role driver.MenuRole) bool {
 			driver.MenuPaste: "clipboard.paste", driver.MenuPasteAndMatchStyle: "clipboard.paste",
 			driver.MenuDelete: "selection.delete", driver.MenuSelectAll: "selection.select-all",
 		}[role]
-		gtkWidgetActivateAction(w.focus.entry, cstr(action), 0)
+		ffi.GtkWidgetActivateAction(w.focus.entry, cstr(action), 0)
 		return true
 	}
 	if wh := webViews.Load(); wh != nil && wh.edit(w, role) {
@@ -2206,24 +2207,24 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 		if !shielded && !w.shieldScroll.active {
 			return false
 		}
-		phase := gdkTouchpadEventGetGesturePhase(event)
+		phase := ffi.GdkTouchpadEventGetGesturePhase(event)
 		if !shielded {
 			if phase == gdkTouchpadPhaseBegin {
 				w.shieldScroll.reset()
 			}
 			return false
 		}
-		w.shieldTouchpadHold(phase, gdkEventGetTime(event), time.Now())
+		w.shieldTouchpadHold(phase, ffi.GdkEventGetTime(event), time.Now())
 		return true
 	case gdkScrollEvent:
 		if !shielded && !w.shieldScroll.active {
 			return false
 		}
-		dir := gdkScrollEventGetDirection(event)
+		dir := ffi.GdkScrollEventGetDirection(event)
 		var dx, dy float64
 		switch dir {
 		case gdkScrollSmooth:
-			gdkScrollEventGetDeltas(event, &dx, &dy)
+			ffi.GdkScrollEventGetDeltas(event, &dx, &dy)
 		case 0:
 			dy = -1
 		case 1:
@@ -2233,9 +2234,9 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 		case 3:
 			dx = 1
 		}
-		isStop := dir == gdkScrollSmooth && gdkScrollEventIsStop(event) != 0
-		points := gdkScrollEventGetUnit != nil && gdkScrollEventGetUnit(event) == gdkScrollUnitSurface
-		evMS := gdkEventGetTime(event)
+		isStop := dir == gdkScrollSmooth && ffi.GdkScrollEventIsStop(event) != 0
+		points := ffi.Sym.GdkScrollEventGetUnit != 0 && ffi.GdkScrollEventGetUnit(event) == gdkScrollUnitSurface
+		evMS := ffi.GdkEventGetTime(event)
 		now := time.Now()
 		if !shielded {
 			if !w.shieldScroll.latched(evMS, now, false, isStop) || (!isStop && (dir != gdkScrollSmooth || !points)) {
@@ -2284,13 +2285,13 @@ func (w *window) shieldScrollEvent(state uint32, at driver.Point, dx, dy float64
 	if state&gdkControl != 0 {
 		w.shieldScroll.reset()
 		if !isStop || dx != 0 || dy != 0 {
-			w.wheelEventKnown(state, at, dx, dy, points, gdkScrollEventGetUnit != nil)
+			w.wheelEventKnown(state, at, dx, dy, points, ffi.Sym.GdkScrollEventGetUnit != 0)
 		}
 		return
 	}
 	if !smooth {
 		w.shieldScroll.reset()
-		w.wheelEventKnown(state, at, dx, dy, points, gdkScrollEventGetUnit != nil)
+		w.wheelEventKnown(state, at, dx, dy, points, ffi.Sym.GdkScrollEventGetUnit != 0)
 		return
 	}
 	if isStop {
@@ -2298,7 +2299,7 @@ func (w *window) shieldScrollEvent(state uint32, at driver.Point, dx, dy float64
 			if w.shieldScroll.delta(evMS, now, dx, dy) {
 				w.wheelBegin()
 			}
-			w.wheelEventKnown(state, at, dx, dy, true, gdkScrollEventGetUnit != nil)
+			w.wheelEventKnown(state, at, dx, dy, true, ffi.Sym.GdkScrollEventGetUnit != 0)
 		}
 		w.wheelEnd()
 		if vx, vy, ok := w.shieldScroll.stop(evMS, now); ok {
@@ -2308,13 +2309,13 @@ func (w *window) shieldScrollEvent(state uint32, at driver.Point, dx, dy float64
 	}
 	if !points {
 		w.shieldScroll.reset()
-		w.wheelEventKnown(state, at, dx, dy, false, gdkScrollEventGetUnit != nil)
+		w.wheelEventKnown(state, at, dx, dy, false, ffi.Sym.GdkScrollEventGetUnit != 0)
 		return
 	}
 	if w.shieldScroll.delta(evMS, now, dx, dy) {
 		w.wheelBegin()
 	}
-	w.wheelEventKnown(state, at, dx, dy, true, gdkScrollEventGetUnit != nil)
+	w.wheelEventKnown(state, at, dx, dy, true, ffi.Sym.GdkScrollEventGetUnit != 0)
 }
 
 // eventPoint returns where event happened in the surface's points.

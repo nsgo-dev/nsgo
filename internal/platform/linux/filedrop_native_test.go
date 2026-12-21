@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -73,55 +74,34 @@ const (
 	xdndPropModeReplace    = 0
 )
 
-// xdndXlib holds the Xlib symbols used to speak XDND v5 as another X11 client.
-type xdndXlib struct {
-	openDisplay       func(name *byte) uintptr
-	closeDisplay      func(display uintptr) int32
-	rootWindow        func(display uintptr) uintptr
-	createWindow      func(display, parent uintptr, x, y int32, width, height, border uint32, borderPixel, background uintptr) uintptr
-	destroyWindow     func(display, window uintptr) int32
-	internAtom        func(display uintptr, name *byte, onlyIfExists int32) uintptr
-	selectInput       func(display, window uintptr, mask int) int32
-	changeProperty    func(display, window, property, typ uintptr, format, mode int32, data *byte, n int32) int32
-	getProperty       func(display, window, property uintptr, offset, length int, del int32, reqType uintptr, actualType *uintptr, actualFormat *int32, n, after *uint, data **byte) int32
-	free              func(data *byte) int32
-	setSelectionOwner func(display, selection, owner, timestamp uintptr) int32
-	getSelectionOwner func(display, selection uintptr) uintptr
-	sendEvent         func(display, window uintptr, propagate int32, mask int, event unsafe.Pointer) int32
-	translateCoords   func(display, src, dst uintptr, srcX, srcY int32, dstX, dstY *int32, child *uintptr) int32
-	flush             func(display uintptr) int32
-	xSync             func(display uintptr, discard int32) int32
-	pending           func(display uintptr) int32
-	nextEvent         func(display uintptr, event *x11EventBuf) int32
-}
-
-func loadXdndXlib() (*xdndXlib, bool) {
+// loadXdndXlib binds the Xlib functions used to speak XDND v5 as another
+// X11 client, false without libX11.
+func loadXdndXlib() bool {
 	lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		if lib, err = purego.Dlopen("libX11.so", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-			return nil, false
+			return false
 		}
 	}
-	var x xdndXlib
-	purego.RegisterLibFunc(&x.openDisplay, lib, "XOpenDisplay")
-	purego.RegisterLibFunc(&x.closeDisplay, lib, "XCloseDisplay")
-	purego.RegisterLibFunc(&x.rootWindow, lib, "XDefaultRootWindow")
-	purego.RegisterLibFunc(&x.createWindow, lib, "XCreateSimpleWindow")
-	purego.RegisterLibFunc(&x.destroyWindow, lib, "XDestroyWindow")
-	purego.RegisterLibFunc(&x.internAtom, lib, "XInternAtom")
-	purego.RegisterLibFunc(&x.selectInput, lib, "XSelectInput")
-	purego.RegisterLibFunc(&x.changeProperty, lib, "XChangeProperty")
-	purego.RegisterLibFunc(&x.getProperty, lib, "XGetWindowProperty")
-	purego.RegisterLibFunc(&x.free, lib, "XFree")
-	purego.RegisterLibFunc(&x.setSelectionOwner, lib, "XSetSelectionOwner")
-	purego.RegisterLibFunc(&x.getSelectionOwner, lib, "XGetSelectionOwner")
-	purego.RegisterLibFunc(&x.sendEvent, lib, "XSendEvent")
-	purego.RegisterLibFunc(&x.translateCoords, lib, "XTranslateCoordinates")
-	purego.RegisterLibFunc(&x.flush, lib, "XFlush")
-	purego.RegisterLibFunc(&x.xSync, lib, "XSync")
-	purego.RegisterLibFunc(&x.pending, lib, "XPending")
-	purego.RegisterLibFunc(&x.nextEvent, lib, "XNextEvent")
-	return &x, true
+	bindSym(&ffi.Sym.XOpenDisplay, lib, "XOpenDisplay")
+	bindSym(&ffi.Sym.XCloseDisplay, lib, "XCloseDisplay")
+	bindSym(&ffi.Sym.XDefaultRootWindow, lib, "XDefaultRootWindow")
+	bindSym(&ffi.Sym.XCreateSimpleWindow, lib, "XCreateSimpleWindow")
+	bindSym(&ffi.Sym.XDestroyWindow, lib, "XDestroyWindow")
+	bindSym(&ffi.Sym.XInternAtom, lib, "XInternAtom")
+	bindSym(&ffi.Sym.XSelectInput, lib, "XSelectInput")
+	bindSym(&ffi.Sym.XChangeProperty, lib, "XChangeProperty")
+	bindSym(&ffi.Sym.XGetWindowProperty, lib, "XGetWindowProperty")
+	bindSym(&ffi.Sym.XFree, lib, "XFree")
+	bindSym(&ffi.Sym.XSetSelectionOwner, lib, "XSetSelectionOwner")
+	bindSym(&ffi.Sym.XGetSelectionOwner, lib, "XGetSelectionOwner")
+	bindSym(&ffi.Sym.XSendEvent, lib, "XSendEvent")
+	bindSym(&ffi.Sym.XTranslateCoordinates, lib, "XTranslateCoordinates")
+	bindSym(&ffi.Sym.XFlush, lib, "XFlush")
+	bindSym(&ffi.Sym.XSync, lib, "XSync")
+	bindSym(&ffi.Sym.XPending, lib, "XPending")
+	bindSym(&ffi.Sym.XNextEvent, lib, "XNextEvent")
+	return true
 }
 
 // TestFileDropFromX11FileManagerReachesView drives a real GTK 4 window through
@@ -136,8 +116,7 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	x, ok := loadXdndXlib()
-	if !ok {
+	if !loadXdndXlib() {
 		t.Skip("no libX11")
 	}
 
@@ -278,7 +257,7 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 					break
 				}
 			}
-			ready = xid != 0 && hasOuter && w.drop.target != 0 && gtkWidgetGetMapped(w.surface) != 0 && gtkWidgetGetWidth(w.surface) > 0
+			ready = xid != 0 && hasOuter && w.drop.target != 0 && ffi.GtkWidgetGetMapped(w.surface) != 0 && gtkWidgetGetWidth(w.surface) > 0
 		})
 		if ready {
 			break
@@ -292,13 +271,13 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 		t.Skip("GDK is not drawing on X11")
 	}
 
-	display := x.openDisplay(nil)
+	display := ffi.XOpenDisplay(nil)
 	if display == 0 {
 		t.Skip("cannot open the X11 display")
 	}
-	defer x.closeDisplay(display)
-	root := x.rootWindow(display)
-	atom := func(name string) uintptr { return x.internAtom(display, cstr(name), 0) }
+	defer ffi.XCloseDisplay(display)
+	root := ffi.XDefaultRootWindow(display)
+	atom := func(name string) uintptr { return ffi.XInternAtom(display, cstr(name), 0) }
 
 	xdndAware := atom("XdndAware")
 	xdndEnter := atom("XdndEnter")
@@ -318,31 +297,31 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 	var actualFormat int32
 	var nItems, bytesAfter uint
 	var propData *byte
-	x.getProperty(display, xid, xdndAware, 0, 1, 0, 0, &actualType, &actualFormat, &nItems, &bytesAfter, &propData)
+	ffi.XGetWindowPropertyBytes(display, xid, xdndAware, 0, 1, 0, 0, &actualType, &actualFormat, &nItems, &bytesAfter, &propData)
 	var xdndVersion uintptr
 	if nItems > 0 && propData != nil {
 		xdndVersion = *(*uintptr)(unsafe.Pointer(propData))
 	}
 	if propData != nil {
-		x.free(propData)
+		ffi.XFreeBytes(propData)
 	}
 	if xdndVersion < 5 {
 		t.Fatalf("XdndAware version = %d, want >= 5", xdndVersion)
 	}
 
 	// Create an X11 source window (standing in for a file manager) and obtain a real server timestamp.
-	source := x.createWindow(display, root, 0, 0, 10, 10, 0, 0, 0)
-	defer x.destroyWindow(display, source)
-	x.selectInput(display, source, xdndPropertyChangeMask)
+	source := ffi.XCreateSimpleWindow(display, root, 0, 0, 10, 10, 0, 0, 0)
+	defer ffi.XDestroyWindow(display, source)
+	ffi.XSelectInput(display, source, xdndPropertyChangeMask)
 	stampProp := atom("NSGO_XDND_TIMESTAMP")
 	var zeroByte byte
-	x.changeProperty(display, source, stampProp, xdndXAString, 8, xdndPropModeReplace, &zeroByte, 0)
-	x.flush(display)
+	ffi.XChangeProperty(display, source, stampProp, xdndXAString, 8, xdndPropModeReplace, &zeroByte, 0)
+	ffi.XFlush(display)
 
 	var serverTime uintptr
 	stampDeadline := time.Now().Add(5 * time.Second)
 	for serverTime == 0 {
-		if x.pending(display) == 0 {
+		if ffi.XPending(display) == 0 {
 			if time.Now().After(stampDeadline) {
 				t.Fatal("timed out waiting for X11 server timestamp")
 			}
@@ -350,7 +329,7 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 			continue
 		}
 		var ev x11EventBuf
-		x.nextEvent(display, &ev)
+		xNextEvent(display, &ev)
 		if *(*int32)(unsafe.Pointer(&ev)) == xdndPropertyNotify {
 			pe := (*x11PropertyEvent)(unsafe.Pointer(&ev))
 			if pe.window == source && pe.atom == stampProp {
@@ -359,9 +338,9 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 		}
 	}
 
-	x.setSelectionOwner(display, xdndSelection, source, serverTime)
-	x.xSync(display, 0)
-	if owner := x.getSelectionOwner(display, xdndSelection); owner != source {
+	ffi.XSetSelectionOwner(display, xdndSelection, source, serverTime)
+	ffi.XSync(display, 0)
+	if owner := ffi.XGetSelectionOwner(display, xdndSelection); owner != source {
 		t.Fatalf("XdndSelection owner = %#x, want %#x", owner, source)
 	}
 
@@ -373,13 +352,13 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 			gtkNativeGetSurfaceTransform(w.win, &tx, &ty)
 			var pt graphenePoint
 			gtkWidgetComputePoint(w.surface, w.win, &graphenePoint{float32(sxPt), float32(syPt)}, &pt)
-			scale := max(gtkWidgetGetScaleFactor(w.surface), 1)
+			scale := max(ffi.GtkWidgetGetScaleFactor(w.surface), 1)
 			winX = int32(math.Round((float64(pt.x) + tx) * float64(scale)))
 			winY = int32(math.Round((float64(pt.y) + ty) * float64(scale)))
 		})
 		var rootX, rootY int32
 		var child uintptr
-		x.translateCoords(display, xid, root, winX, winY, &rootX, &rootY, &child)
+		ffi.XTranslateCoordinates(display, xid, root, winX, winY, &rootX, &rootY, &child)
 		return rootX, rootY
 	}
 
@@ -392,8 +371,8 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 			format:      32,
 			data:        data,
 		}
-		x.sendEvent(display, xid, 0, 0, unsafe.Pointer(&ev))
-		x.flush(display)
+		ffi.XSendEvent(display, xid, 0, 0, unsafe.Pointer(&ev))
+		ffi.XFlush(display)
 	}
 
 	answerSelection := func(req *x11SelectionRequest) {
@@ -405,10 +384,10 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 		switch req.target {
 		case targetsAtom:
 			offered := []uintptr{targetsAtom, uriListAtom}
-			x.changeProperty(display, req.requestor, prop, xdndXAAtom, 32, xdndPropModeReplace,
+			ffi.XChangeProperty(display, req.requestor, prop, xdndXAAtom, 32, xdndPropModeReplace,
 				(*byte)(unsafe.Pointer(&offered[0])), int32(len(offered)))
 		case uriListAtom:
-			x.changeProperty(display, req.requestor, prop, uriListAtom, 8, xdndPropModeReplace,
+			ffi.XChangeProperty(display, req.requestor, prop, uriListAtom, 8, xdndPropModeReplace,
 				&uriListPayload[0], int32(len(uriListPayload)))
 		default:
 			replyProp = 0
@@ -422,19 +401,19 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 			property:  replyProp,
 			time:      req.time,
 		}
-		x.sendEvent(display, req.requestor, 0, 0, unsafe.Pointer(&notify))
-		x.flush(display)
+		ffi.XSendEvent(display, req.requestor, 0, 0, unsafe.Pointer(&notify))
+		ffi.XFlush(display)
 	}
 
 	// nextReply returns the next wantMsg sent to the source before deadline, answering selection requests meanwhile.
 	nextReply := func(wantMsg uintptr, deadline time.Time) ([5]int, bool) {
 		for time.Now().Before(deadline) {
-			if x.pending(display) == 0 {
+			if ffi.XPending(display) == 0 {
 				time.Sleep(5 * time.Millisecond)
 				continue
 			}
 			var ev x11EventBuf
-			x.nextEvent(display, &ev)
+			xNextEvent(display, &ev)
 			switch *(*int32)(unsafe.Pointer(&ev)) {
 			case xdndSelectionRequestEv:
 				answerSelection((*x11SelectionRequest)(unsafe.Pointer(&ev)))
@@ -605,9 +584,9 @@ func TestFileURIsReadsSingleGFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("ok"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	gfile := gFileNewForPath(cstr(path))
+	gfile := ffi.GFileNewForPath(cstr(path))
 	value := new(gValue)
-	gValueInit(value, gFileGetType())
+	gValueInit(value, ffi.GFileGetType())
 	gValueTakeObject(value, gfile)
 	defer gValueUnset(value)
 
@@ -616,4 +595,10 @@ func TestFileURIsReadsSingleGFile(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("fileURIs(GFile) = %v, want %v", got, want)
 	}
+}
+
+// xNextEvent waits for the display's next event and copies it to event,
+// which holds an XEvent.
+func xNextEvent[E any](display uintptr, event *E) int32 {
+	return ffi.XNextEvent(display, unsafe.Pointer(event))
 }

@@ -5,9 +5,8 @@ package linux
 import (
 	"math"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Backdrop filters draw what the window drew behind a view through them,
@@ -31,10 +30,10 @@ func bindBackdrops() {
 	}
 	backdropsBound = true
 	bindEffects()
-	if gtkWidgetGetFrameClock == nil {
-		purego.RegisterLibFunc(&gtkWidgetGetFrameClock, gtkLib, "gtk_widget_get_frame_clock")
+	if ffi.Sym.GtkWidgetGetFrameClock == 0 {
+		bindSym(&ffi.Sym.GtkWidgetGetFrameClock, gtkLib, "gtk_widget_get_frame_clock")
 	}
-	cbBackdropBeforePaint = newCallback(backdropBeforePaintCallback)
+	cbBackdropBeforePaint = ffi.BackdropBeforePaintCallback(backdropBeforePaintCallback)
 }
 
 // attachBackdropClock connects the surface's frame clock to redraw backdrop
@@ -44,7 +43,7 @@ func (w *window) attachBackdropClock() {
 		return
 	}
 	bindBackdrops()
-	if clock := gtkWidgetGetFrameClock(w.surface); clock != 0 && clock != w.backdropClock {
+	if clock := ffi.GtkWidgetGetFrameClock(w.surface); clock != 0 && clock != w.backdropClock {
 		if w.backdropClock != 0 && w.backdropClockHandler != 0 {
 			gSignalHandlerDisconnect(w.backdropClock, w.backdropClockHandler)
 			w.backdropClockHandler = 0
@@ -78,8 +77,8 @@ func (w *window) snapshotBackdrop(v *view, snap uintptr, sh *shape, filters []dr
 		return
 	}
 	sh.pushClip(snap)
-	gtkSnapshotAppendNode(snap, node)
-	gtkSnapshotPop(snap)
+	ffi.GtkSnapshotAppendNode(snap, node)
+	ffi.GtkSnapshotPop(snap)
 }
 
 // backdropOf returns a new node of what the window drew behind v, in v's
@@ -87,15 +86,15 @@ func (w *window) snapshotBackdrop(v *view, snap uintptr, sh *shape, filters []dr
 // box; 0 where there is nothing behind it.
 func (w *window) backdropOf(v *view, sh *shape, filters []driver.Filter) uintptr {
 	reach := float32(math.Ceil(3 * float64(backdropBlur(filters))))
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	pops := pushFilters(snap, filters)
 	gtkSnapshotPushClip(snap, &grapheneRect{-reach, -reach, sh.w + 2*reach, sh.h + 2*reach})
 	w.snapshotBehind(v, snap, reach)
-	gtkSnapshotPop(snap)
+	ffi.GtkSnapshotPop(snap)
 	for range pops {
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 	}
-	return gtkSnapshotFreeToNode(snap)
+	return ffi.GtkSnapshotFreeToNode(snap)
 }
 
 // backdropBlur is the widest blur among filters, as a standard deviation
@@ -127,11 +126,11 @@ func (w *window) snapshotBehind(host *view, snap uintptr, reach float32) bool {
 	if !ok {
 		return false
 	}
-	gtkSnapshotSave(snap)
-	defer gtkSnapshotRestore(snap)
+	ffi.GtkSnapshotSave(snap)
+	defer ffi.GtkSnapshotRestore(snap)
 	if t := gskMatrixTransform(0, surfaceToHost); t != 0 {
-		gtkSnapshotTransform(snap, t)
-		gskTransformUnref(t)
+		ffi.GtkSnapshotTransform(snap, t)
+		ffi.GskTransformUnref(t)
 	}
 	prevStop, prevPath, prevStopped := w.backdropStop, w.backdropPath, w.backdropStopped
 	w.backdropStop, w.backdropPath, w.backdropStopped = host, path, false
@@ -141,14 +140,14 @@ func (w *window) snapshotBehind(host *view, snap uintptr, reach float32) bool {
 	rect := grapheneRect{-reach, -reach, float32(gtkWidgetGetWidth(w.surface)) + 2*reach, float32(gtkWidgetGetHeight(w.surface)) + 2*reach}
 	c := rgba(background(root))
 	gtkSnapshotAppendColor(snap, &c, &rect)
-	if gtkWidgetGetParent(root.widget) == w.surface {
-		gtkSnapshotSave(snap)
+	if ffi.GtkWidgetGetParent(root.widget) == w.surface {
+		ffi.GtkSnapshotSave(snap)
 		if t := gskMatrixTransform(0, root.placedMatrix(0, 0)); t != 0 {
-			gtkSnapshotTransform(snap, t)
-			gskTransformUnref(t)
+			ffi.GtkSnapshotTransform(snap, t)
+			ffi.GskTransformUnref(t)
 		}
 		w.snapshotView(root, snap)
-		gtkSnapshotRestore(snap)
+		ffi.GtkSnapshotRestore(snap)
 	}
 	return true
 }

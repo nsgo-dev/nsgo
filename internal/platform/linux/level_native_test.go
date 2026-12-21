@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -46,33 +47,23 @@ func TestWindowLevelAsksTheWindowManager(t *testing.T) {
 	if err != nil {
 		t.Skip("no libX11")
 	}
-	var (
-		openDisplay  func(name *byte) uintptr
-		closeDisplay func(display uintptr) int32
-		rootWindow   func(display uintptr) uintptr
-		selectInput  func(display, window uintptr, mask int) int32
-		xSync        func(display uintptr, discard int32) int32
-		pending      func(display uintptr) int32
-		nextEvent    func(display uintptr, event *x11ClientMessage) int32
-		internAtom   func(display uintptr, name *byte, onlyIfExists int32) uintptr
-	)
-	purego.RegisterLibFunc(&openDisplay, lib, "XOpenDisplay")
-	purego.RegisterLibFunc(&closeDisplay, lib, "XCloseDisplay")
-	purego.RegisterLibFunc(&rootWindow, lib, "XDefaultRootWindow")
-	purego.RegisterLibFunc(&selectInput, lib, "XSelectInput")
-	purego.RegisterLibFunc(&xSync, lib, "XSync")
-	purego.RegisterLibFunc(&pending, lib, "XPending")
-	purego.RegisterLibFunc(&nextEvent, lib, "XNextEvent")
-	purego.RegisterLibFunc(&internAtom, lib, "XInternAtom")
+	bindSym(&ffi.Sym.XOpenDisplay, lib, "XOpenDisplay")
+	bindSym(&ffi.Sym.XCloseDisplay, lib, "XCloseDisplay")
+	bindSym(&ffi.Sym.XDefaultRootWindow, lib, "XDefaultRootWindow")
+	bindSym(&ffi.Sym.XSelectInput, lib, "XSelectInput")
+	bindSym(&ffi.Sym.XSync, lib, "XSync")
+	bindSym(&ffi.Sym.XPending, lib, "XPending")
+	bindSym(&ffi.Sym.XNextEvent, lib, "XNextEvent")
+	bindSym(&ffi.Sym.XInternAtom, lib, "XInternAtom")
 	// A connection of the test's own, which hears what is sent to the root window apart from GTK's.
-	display := openDisplay(nil)
+	display := ffi.XOpenDisplay(nil)
 	if display == 0 {
 		t.Skip("cannot open the X11 display")
 	}
-	defer closeDisplay(display)
-	selectInput(display, rootWindow(display), x11SubstructureNotifyMask)
-	xSync(display, 0)
-	atom := func(name string) int { return int(internAtom(display, cstr(name), 0)) }
+	defer ffi.XCloseDisplay(display)
+	ffi.XSelectInput(display, ffi.XDefaultRootWindow(display), x11SubstructureNotifyMask)
+	ffi.XSync(display, 0)
+	atom := func(name string) int { return int(ffi.XInternAtom(display, cstr(name), 0)) }
 	state, above, below := atom("_NET_WM_STATE"), atom("_NET_WM_STATE_ABOVE"), atom("_NET_WM_STATE_BELOW")
 
 	// next returns the action and the two states of the window's next _NET_WM_STATE request for ABOVE or BELOW.
@@ -80,12 +71,12 @@ func TestWindowLevelAsksTheWindowManager(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if pending(display) == 0 {
+			if ffi.XPending(display) == 0 {
 				time.Sleep(10 * time.Millisecond)
 				continue
 			}
 			var ev x11ClientMessage
-			nextEvent(display, &ev)
+			xNextEvent(display, &ev)
 			// GDK sends requests of its own for other states, such as as the window shows.
 			if ev.typ == x11ClientMessageType && ev.window == xid && int(ev.messageType) == state && (ev.data[1] == above || ev.data[1] == below) {
 				if ev.format != 32 || ev.data[3] != netWMSourceApplication {
@@ -109,8 +100,8 @@ func TestWindowLevelAsksTheWindowManager(t *testing.T) {
 	cx.Post(func() { cx.SetWindowLevel(core.WindowLevelFloating) })
 	expect("floating", [3]int{netWMStateRemove, below, 0}, [3]int{netWMStateAdd, above, 0})
 	w.onLoop(t, func() {
-		gtkWidgetSetVisible(w.win, 0)
-		gtkWidgetSetVisible(w.win, 1)
+		ffi.GtkWidgetSetVisible(w.win, 0)
+		ffi.GtkWidgetSetVisible(w.win, 1)
 	})
 	expect("shown again", [3]int{netWMStateRemove, below, 0}, [3]int{netWMStateAdd, above, 0})
 	cx.Post(func() { cx.SetWindowLevel(core.WindowLevelDesktop) })

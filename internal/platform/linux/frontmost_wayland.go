@@ -9,6 +9,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // wlr-foreign-toplevel-management exposes compositor-owned application IDs and activated/fullscreen states. It does not expose PIDs. Compositors without this optional protocol remain unavailable; Xwayland's partial window list is never used as a substitute for a Wayland desktop.
@@ -17,8 +18,6 @@ var wlFrontmost struct {
 	registryEvents  [2]uintptr
 	managerEvents   [2]uintptr
 	handleEvents    [7]uintptr
-	desktopInfo     func(*byte) uintptr
-	displayName     func(uintptr) uintptr
 	names           map[string]string
 }
 
@@ -57,11 +56,13 @@ func loadWaylandFrontmost() bool {
 		})
 	wlFrontmost.manager = newWLInterface("zwlr_foreign_toplevel_manager_v1", 2,
 		[]wlMessage{newWLMessage("stop", "")}, []wlMessage{newWLMessage("toplevel", "n", wlFrontmost.handle), newWLMessage("finished", "")})
-	wlFrontmost.registryEvents = [2]uintptr{newCallback(wlFrontmostGlobal), newCallback(wlFrontmostGlobalRemoved)}
-	wlFrontmost.managerEvents = [2]uintptr{newCallback(wlFrontmostToplevel), newCallback(wlFrontmostFinished)}
-	wlFrontmost.handleEvents = [7]uintptr{newCallback(wlFrontmostTitle), newCallback(wlFrontmostAppID), newCallback(wlFrontmostOutput), newCallback(wlFrontmostOutput), newCallback(wlFrontmostState), newCallback(wlFrontmostDone), newCallback(wlFrontmostClosed)}
-	purego.RegisterLibFunc(&wlFrontmost.desktopInfo, gioLib, "g_desktop_app_info_new")
-	purego.RegisterLibFunc(&wlFrontmost.displayName, gioLib, "g_app_info_get_display_name")
+	wlFrontmost.registryEvents = [2]uintptr{ffi.WlFrontmostGlobal(wlFrontmostGlobal), ffi.WlFrontmostGlobalRemoved(wlFrontmostGlobalRemoved)}
+	wlFrontmost.managerEvents = [2]uintptr{ffi.WlFrontmostToplevel(wlFrontmostToplevel), ffi.WlFrontmostFinished(wlFrontmostFinished)}
+	wlFrontmost.handleEvents = [7]uintptr{ffi.WlFrontmostTitle(wlFrontmostTitle), ffi.WlFrontmostAppID(wlFrontmostAppID), ffi.WlFrontmostOutput(wlFrontmostOutput), ffi.WlFrontmostOutput(wlFrontmostOutput), ffi.WlFrontmostState(func(a0 uintptr, handle uintptr, states unsafe.Pointer) {
+		wlFrontmostState(a0, handle, (*wlArray)(states))
+	}), ffi.WlFrontmostDone(wlFrontmostDone), ffi.WlFrontmostClosed(wlFrontmostClosed)}
+	bindSym(&ffi.Sym.GDesktopAppInfoNew, gioLib, "g_desktop_app_info_new")
+	bindSym(&ffi.Sym.GAppInfoGetDisplayName, gioLib, "g_app_info_get_display_name")
 	wlFrontmost.names = map[string]string{}
 	return true
 }
@@ -89,29 +90,29 @@ var (
 )
 
 func watchWaylandFrontmost() *wlFrontmostServer {
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || !bindWaylandFrontmost() || gTypeIsA(gdk, wlClient.getDisplayType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || !bindWaylandFrontmost() || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkWaylandDisplayGetType()) == 0 {
 		return nil
 	}
 	if waylandGlobalVersion(ProtoWlrForeignToplevelManager) < MinVersionWlrForeignToplevelManager {
 		return nil
 	}
-	s := &wlFrontmostServer{display: wlClient.getDisplay(gdk), windows: map[uintptr]*wlFrontmostWindow{}}
-	s.queue = wlClient.createQueue(s.display)
+	s := &wlFrontmostServer{display: ffi.GdkWaylandDisplayGetWlDisplay(gdk), windows: map[uintptr]*wlFrontmostWindow{}}
+	s.queue = ffi.WlDisplayCreateQueue(s.display)
 	if s.queue == 0 {
 		return nil
 	}
-	s.registry = wlClient.marshal(s.display, 1, wlClient.registry, 1, 0, unsafe.SliceData([]uintptr{0}))
+	s.registry = wlProxyMarshalArrayFlags(s.display, 1, wlClient.registry, 1, 0, unsafe.SliceData([]uintptr{0}))
 	if s.registry == 0 {
 		s.close()
 		return nil
 	}
-	wlClient.setQueue(s.registry, s.queue)
+	ffi.WlProxySetQueue(s.registry, s.queue)
 	wlFrontmostRegistries[s.registry] = s
 	// The first roundtrip discovers the manager; the second receives its initial toplevels, complete through each handle's atomic done event.
-	if wlClient.addListener(s.registry, &wlFrontmost.registryEvents[0], 0) != 0 ||
-		wlClient.roundtrip(s.display, s.queue) < 0 || s.manager == 0 ||
-		wlClient.roundtrip(s.display, s.queue) < 0 || s.finished {
+	if ffi.WlProxyAddListener(s.registry, &wlFrontmost.registryEvents[0], 0) != 0 ||
+		ffi.WlDisplayRoundtripQueue(s.display, s.queue) < 0 || s.manager == 0 ||
+		ffi.WlDisplayRoundtripQueue(s.display, s.queue) < 0 || s.finished {
 		s.close()
 		return nil
 	}
@@ -127,13 +128,13 @@ func wlFrontmostGlobal(_, registry uintptr, name uint32, iface *byte, version ui
 	}
 	s.version = MinVersionWlrForeignToplevelManager // Fullscreen state was introduced in version 2.
 	args := []uintptr{uintptr(name), uintptr(unsafe.Pointer(wlFrontmost.manager.name)), uintptr(MinVersionWlrForeignToplevelManager), 0}
-	s.manager = wlClient.marshal(registry, 0, wlFrontmost.manager, MinVersionWlrForeignToplevelManager, 0, unsafe.SliceData(args))
+	s.manager = wlProxyMarshalArrayFlags(registry, 0, wlFrontmost.manager, MinVersionWlrForeignToplevelManager, 0, unsafe.SliceData(args))
 	if s.manager == 0 {
 		return
 	}
 	s.global = name
 	wlFrontmostManagers[s.manager] = s
-	if wlClient.addListener(s.manager, &wlFrontmost.managerEvents[0], 0) != 0 {
+	if ffi.WlProxyAddListener(s.manager, &wlFrontmost.managerEvents[0], 0) != 0 {
 		s.finished = true
 	}
 }
@@ -152,7 +153,7 @@ func wlFrontmostToplevel(_, manager, handle uintptr) {
 	w := &wlFrontmostWindow{server: s}
 	s.windows[handle] = w
 	wlFrontmostWindows[handle] = w
-	if wlClient.addListener(handle, &wlFrontmost.handleEvents[0], 0) != 0 {
+	if ffi.WlProxyAddListener(handle, &wlFrontmost.handleEvents[0], 0) != 0 {
 		s.finished = true
 	}
 }
@@ -207,7 +208,7 @@ func wlFrontmostClosed(_, handle uintptr) {
 	if w := wlFrontmostWindows[handle]; w != nil {
 		delete(w.server.windows, handle)
 		delete(wlFrontmostWindows, handle)
-		wlClient.marshal(handle, 7, nil, w.server.version, 1, nil)
+		wlProxyMarshalArrayFlags(handle, 7, nil, w.server.version, 1, nil)
 	}
 }
 
@@ -243,32 +244,32 @@ func dispatchWaylandFrontmost() {
 	}
 	// Commit all queued done events together, so a focus transfer never publishes half of a compositor's state update.
 	reportFrontmost(s.current())
-	wlClient.flush(s.display)
+	ffi.WlDisplayFlush(s.display)
 }
 
 func (s *wlFrontmostServer) close() {
 	for handle := range s.windows {
 		delete(wlFrontmostWindows, handle)
-		wlClient.marshal(handle, 7, nil, s.version, 1, nil)
+		wlProxyMarshalArrayFlags(handle, 7, nil, s.version, 1, nil)
 	}
 	if s.manager != 0 {
 		delete(wlFrontmostManagers, s.manager)
 		if !s.managerEnded {
-			wlClient.marshal(s.manager, 0, nil, s.version, 0, nil)
+			wlProxyMarshalArrayFlags(s.manager, 0, nil, s.version, 0, nil)
 		}
-		wlClient.destroy(s.manager)
+		ffi.WlProxyDestroy(s.manager)
 		s.manager = 0
 	}
 	if s.registry != 0 {
 		delete(wlFrontmostRegistries, s.registry)
-		wlClient.destroy(s.registry)
+		ffi.WlProxyDestroy(s.registry)
 		s.registry = 0
 	}
 	if s.display != 0 {
-		wlClient.flush(s.display)
+		ffi.WlDisplayFlush(s.display)
 	}
 	if s.queue != 0 {
-		wlClient.destroyQueue(s.queue)
+		ffi.WlEventQueueDestroy(s.queue)
 		s.queue = 0
 	}
 }
@@ -283,8 +284,8 @@ func waylandApplicationName(id string) string {
 		if !strings.HasSuffix(file, ".desktop") {
 			file += ".desktop"
 		}
-		if info := wlFrontmost.desktopInfo(cstr(file)); info != 0 {
-			if display := goString(wlFrontmost.displayName(info)); display != "" {
+		if info := ffi.GDesktopAppInfoNew(cstr(file)); info != 0 {
+			if display := goString(ffi.GAppInfoGetDisplayName(info)); display != "" {
 				name = display
 			}
 			gObjectUnref(info)

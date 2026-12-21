@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Location comes from GeoClue 2 on the system bus. Each request starts a GeoClue client of its own under the app's desktop ID, nsgo.yaml's id or else the executable's name, which is what GeoClue's agent (GNOME Shell, KDE's) asks the user about and remembers, and stops it when the request ends. GeoClue has no way to read an app's authorization without asking, so the permission reads as not asked while the service is there, and as the last answer this process got once a client started or was refused; requesting it starts a client and waits for the agent's answer. Background location is unavailable: a desktop app has no background state to keep a stream going in. NSGO_GEOCLUE_BUS_ADDRESS points the provider at a private bus, as the tests do.
@@ -69,19 +69,12 @@ var bindGeoClueOnce sync.Once
 func bindGeoClue() {
 	bindGeoClueOnce.Do(func() {
 		bindInputSources()
-		purego.RegisterLibFunc(&geoVariantNewUint32, glibLib, "g_variant_new_uint32")
-		purego.RegisterLibFunc(&geoVariantNewVariant, glibLib, "g_variant_new_variant")
-		purego.RegisterLibFunc(&geoVariantGetDouble, glibLib, "g_variant_get_double")
-		purego.RegisterLibFunc(&geoVariantGetUint64, glibLib, "g_variant_get_uint64")
+		bindSym(&ffi.Sym.GVariantNewUint32, glibLib, "g_variant_new_uint32")
+		bindSym(&ffi.Sym.GVariantNewVariant, glibLib, "g_variant_new_variant")
+		bindSym(&ffi.Sym.GVariantGetDouble, glibLib, "g_variant_get_double")
+		bindSym(&ffi.Sym.GVariantGetUint64, glibLib, "g_variant_get_uint64")
 	})
 }
-
-var (
-	geoVariantNewUint32  func(uint32) uintptr
-	geoVariantNewVariant func(uintptr) uintptr
-	geoVariantGetDouble  func(uintptr) float64
-	geoVariantGetUint64  func(uintptr) uint64
-)
 
 // geoClueBus is the bus GeoClue owns its name on, 0 without one.
 var (
@@ -97,13 +90,13 @@ func geoClueBus() uintptr {
 			var bus uintptr
 			if address := os.Getenv("NSGO_GEOCLUE_BUS_ADDRESS"); address != "" {
 				const authClient, messageBus = 1 << 0, 1 << 3
-				bus = gDBusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
+				bus = ffi.GDbusConnectionNewForAddressSync(cstr(address), authClient|messageBus, 0, 0, &err)
 			} else {
 				const busSystem = 1
-				bus = gBusGetSync(busSystem, 0, &err)
+				bus = ffi.GBusGetSync(busSystem, 0, &err)
 			}
 			if err != 0 {
-				gErrorFree(err)
+				ffi.GErrorFree(err)
 				return 0
 			}
 			return bus
@@ -287,29 +280,29 @@ func startGeoClueClient(desktopID string, opts driver.LocationOptions) (*geoClue
 		return nil, err
 	}
 	path := geoTupleObjectPath(reply, 0)
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	if path == "" {
 		return nil, errors.New("GeoClue returned no client")
 	}
 	c := &geoClueClient{bus: bus, path: path}
 	set := func(name string, value uintptr) error {
-		reply, err := geoClueCall(bus, path, propertiesIF, "Set", 5*time.Second, gVariantNewString(cstr(geoClueClientIF)), gVariantNewString(cstr(name)), geoVariantNewVariant(value))
+		reply, err := geoClueCall(bus, path, propertiesIF, "Set", 5*time.Second, ffi.GVariantNewString(cstr(geoClueClientIF)), ffi.GVariantNewString(cstr(name)), ffi.GVariantNewVariant(value))
 		gVariantUnrefNonZero(reply)
 		return err
 	}
-	if err := set("DesktopId", gVariantNewString(cstr(desktopID))); err != nil {
+	if err := set("DesktopId", ffi.GVariantNewString(cstr(desktopID))); err != nil {
 		return nil, err
 	}
-	if err := set("RequestedAccuracyLevel", geoVariantNewUint32(geoClueAccuracyLevel(opts.Accuracy))); err != nil {
+	if err := set("RequestedAccuracyLevel", ffi.GVariantNewUint32(geoClueAccuracyLevel(opts.Accuracy))); err != nil {
 		return nil, err
 	}
 	if opts.Distance > 0 {
-		if err := set("DistanceThreshold", geoVariantNewUint32(uint32(min(opts.Distance, float64(^uint32(0)))))); err != nil {
+		if err := set("DistanceThreshold", ffi.GVariantNewUint32(uint32(min(opts.Distance, float64(^uint32(0)))))); err != nil {
 			return nil, err
 		}
 	}
 	if seconds := opts.Interval / time.Second; seconds > 0 {
-		if err := set("TimeThreshold", geoVariantNewUint32(uint32(min(seconds, time.Duration(^uint32(0)))))); err != nil {
+		if err := set("TimeThreshold", ffi.GVariantNewUint32(uint32(min(seconds, time.Duration(^uint32(0)))))); err != nil {
 			return nil, err
 		}
 	}
@@ -322,7 +315,7 @@ func startGeoClueClient(desktopID string, opts driver.LocationOptions) (*geoClue
 		}
 		return nil, err
 	}
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	geoClueGrant.Store(uint32(driver.SensorGranted))
 	return c, nil
 }
@@ -348,16 +341,16 @@ func (c *geoClueClient) stop() {
 
 // locationPath is the client's current Location object, "" before its first fix.
 func (c *geoClueClient) locationPath() (string, error) {
-	reply, err := geoClueCall(c.bus, c.path, propertiesIF, "Get", 5*time.Second, gVariantNewString(cstr(geoClueClientIF)), gVariantNewString(cstr("Location")))
+	reply, err := geoClueCall(c.bus, c.path, propertiesIF, "Get", 5*time.Second, ffi.GVariantNewString(cstr(geoClueClientIF)), ffi.GVariantNewString(cstr("Location")))
 	if err != nil {
 		return "", err
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	value := geoTupleVariant(reply, 0)
 	if value == 0 {
 		return "", nil
 	}
-	defer gVariantUnref(value)
+	defer ffi.GVariantUnref(value)
 	if path := geoVariantObjectPath(value); path != "/" {
 		return path, nil
 	}
@@ -367,11 +360,11 @@ func (c *geoClueClient) locationPath() (string, error) {
 // fix reads the Location object at path. GeoClue reports an unknown speed or heading as -1; its accuracy is always known.
 func (c *geoClueClient) fix(path string) (driver.LocationFix, error) {
 	get := func(name string) (uintptr, error) {
-		reply, err := geoClueCall(c.bus, path, propertiesIF, "Get", 5*time.Second, gVariantNewString(cstr(geoClueLocationIF)), gVariantNewString(cstr(name)))
+		reply, err := geoClueCall(c.bus, path, propertiesIF, "Get", 5*time.Second, ffi.GVariantNewString(cstr(geoClueLocationIF)), ffi.GVariantNewString(cstr(name)))
 		if err != nil {
 			return 0, err
 		}
-		defer gVariantUnref(reply)
+		defer ffi.GVariantUnref(reply)
 		value := geoTupleVariant(reply, 0)
 		if value == 0 {
 			return 0, errors.New("GeoClue location property " + name + " missing")
@@ -383,11 +376,11 @@ func (c *geoClueClient) fix(path string) (driver.LocationFix, error) {
 		if err != nil {
 			return 0, err
 		}
-		defer gVariantUnref(value)
-		if goString(gVariantGetTypeString(value)) != "d" {
+		defer ffi.GVariantUnref(value)
+		if goString(ffi.GVariantGetTypeString(value)) != "d" {
 			return 0, errors.New("GeoClue location property " + name + " is not a double")
 		}
-		return geoVariantGetDouble(value), nil
+		return ffi.GVariantGetDouble(value), nil
 	}
 	lat, err := double("Latitude")
 	if err != nil {
@@ -408,14 +401,14 @@ func (c *geoClueClient) fix(path string) (driver.LocationFix, error) {
 		f.Course = driver.SensorNumber{Value: heading, Valid: true}
 	}
 	if value, err := get("Timestamp"); err == nil {
-		if goString(gVariantGetTypeString(value)) == "(tt)" {
-			seconds := gVariantGetChildValue(value, 0)
-			micros := gVariantGetChildValue(value, 1)
-			f.Timestamp = time.Unix(int64(geoVariantGetUint64(seconds)), int64(geoVariantGetUint64(micros))*1000)
-			gVariantUnref(seconds)
-			gVariantUnref(micros)
+		if goString(ffi.GVariantGetTypeString(value)) == "(tt)" {
+			seconds := ffi.GVariantGetChildValue(value, 0)
+			micros := ffi.GVariantGetChildValue(value, 1)
+			f.Timestamp = time.Unix(int64(ffi.GVariantGetUint64(seconds)), int64(ffi.GVariantGetUint64(micros))*1000)
+			ffi.GVariantUnref(seconds)
+			ffi.GVariantUnref(micros)
 		}
-		gVariantUnref(value)
+		ffi.GVariantUnref(value)
 	}
 	// GeoClue hands a started client the fix its sources last made, which can predate the client when another app keeps them running; the fix is still GeoClue's current one, so it is delivered and marked cached with its age.
 	f.Age = max(0, time.Since(f.Timestamp))
@@ -427,40 +420,40 @@ func (c *geoClueClient) fix(path string) (driver.LocationFix, error) {
 func geoClueCall(bus uintptr, path, iface, method string, timeout time.Duration, args ...uintptr) (uintptr, error) {
 	var params uintptr
 	if len(args) > 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	} else {
-		params = gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	}
 	var gerr uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(geoClueName), cstr(path), cstr(iface), cstr(method), params, 0, 0, int32(timeout/time.Millisecond), 0, &gerr)
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(geoClueName), cstr(path), cstr(iface), cstr(method), params, 0, 0, int32(timeout/time.Millisecond), 0, &gerr)
 	if gerr != 0 {
-		defer gErrorFree(gerr)
+		defer ffi.GErrorFree(gerr)
 		return 0, errors.New(goString((*gError)(cPointer(gerr)).message))
 	}
 	return reply, nil
 }
 
 func geoTupleObjectPath(tuple uintptr, index int) string {
-	child := gVariantGetChildValue(tuple, uintptr(index))
-	defer gVariantUnref(child)
+	child := ffi.GVariantGetChildValue(tuple, uintptr(index))
+	defer ffi.GVariantUnref(child)
 	return geoVariantObjectPath(child)
 }
 
 func geoTupleVariant(tuple uintptr, index int) uintptr {
-	child := gVariantGetChildValue(tuple, uintptr(index))
+	child := ffi.GVariantGetChildValue(tuple, uintptr(index))
 	if child == 0 {
 		return 0
 	}
-	defer gVariantUnref(child)
-	if goString(gVariantGetTypeString(child)) != "v" {
+	defer ffi.GVariantUnref(child)
+	if goString(ffi.GVariantGetTypeString(child)) != "v" {
 		return 0
 	}
-	return gVariantGetVariant(child)
+	return ffi.GVariantGetVariant(child)
 }
 
 func geoVariantObjectPath(value uintptr) string {
-	if goString(gVariantGetTypeString(value)) != "o" {
+	if goString(ffi.GVariantGetTypeString(value)) != "o" {
 		return ""
 	}
-	return goString(gVariantGetString(value, 0))
+	return goString(ffi.GVariantGetString(value, 0))
 }

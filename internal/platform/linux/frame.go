@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -26,10 +27,7 @@ type frameResize struct {
 }
 
 var x11Frames = struct {
-	translate func(display, from, to uintptr, x, y int32, intoX, intoY *int32, child *uintptr) int32
-	property  func(display, window, property uintptr, offset, length int, delete int32, requested uintptr, actual *uintptr, format *int32, count, after *uint, data *uintptr) int32
-	free      func(uintptr) int32
-	mapped    uintptr
+	mapped uintptr
 }{}
 
 var (
@@ -47,10 +45,10 @@ func bindX11Frames() bool {
 			if err != nil {
 				return false
 			}
-			purego.RegisterLibFunc(&x11Frames.translate, lib, "XTranslateCoordinates")
-			purego.RegisterLibFunc(&x11Frames.property, lib, "XGetWindowProperty")
-			purego.RegisterLibFunc(&x11Frames.free, lib, "XFree")
-			x11Frames.mapped = newCallback(frameMappedCallback)
+			bindSym(&ffi.Sym.XTranslateCoordinates, lib, "XTranslateCoordinates")
+			bindSym(&ffi.Sym.XGetWindowProperty, lib, "XGetWindowProperty")
+			bindSym(&ffi.Sym.XFree, lib, "XFree")
+			x11Frames.mapped = ffi.FrameMappedCallback(frameMappedCallback)
 			return true
 		}()
 	})
@@ -61,7 +59,7 @@ var frameWatch sync.Once
 
 func watchX11Frames() {
 	frameWatch.Do(func() {
-		gSignalConnect(gdkDisplayGetDefault(), "xevent", newCallback(frameChangedCallback), 0)
+		gSignalConnect(ffi.GdkDisplayGetDefault(), "xevent", ffi.FrameChangedCallback(frameChangedCallback), 0)
 	})
 }
 
@@ -81,16 +79,16 @@ func (w *window) framePosition() (driver.Point, bool) {
 		return driver.Point{}, false
 	}
 	watchX11Frames()
-	display := gdkX11PanelXDisplay(gdkDisplayGetDefault())
-	xid := gdkX11SurfaceGetXID(surface)
+	display := ffi.GdkX11DisplayGetXdisplay(ffi.GdkDisplayGetDefault())
+	xid := ffi.GdkX11SurfaceGetXid(surface)
 	var x, y int32
 	var child uintptr
-	if x11Frames.translate(display, xid, x11LevelRoot(display), 0, 0, &x, &y, &child) == 0 {
+	if ffi.XTranslateCoordinates(display, xid, ffi.XDefaultRootWindow(display), 0, 0, &x, &y, &child) == 0 {
 		return driver.Point{}, false
 	}
 	gtk := x11FrameExtents(display, xid, "_GTK_FRAME_EXTENTS")
 	wm := x11FrameExtents(display, xid, "_NET_FRAME_EXTENTS")
-	scale := driver.Points(max(gtkWidgetGetScaleFactor(w.win), 1))
+	scale := driver.Points(max(ffi.GtkWidgetGetScaleFactor(w.win), 1))
 	return driver.Point{X: driver.Points(int64(x)+int64(gtk[0])-int64(wm[0])) / scale,
 		Y: driver.Points(int64(y)+int64(gtk[2])-int64(wm[2])) / scale}, true
 }
@@ -100,10 +98,10 @@ func x11FrameExtents(display, xid uintptr, name string) [4]uint32 {
 	var actual, data uintptr
 	var format int32
 	var count, after uint
-	atom := x11InternAtom(display, cstr(name), 0)
-	status := x11Frames.property(display, xid, atom, 0, 4, 0, x11AtomCardinal, &actual, &format, &count, &after, &data)
+	atom := ffi.XInternAtom(display, cstr(name), 0)
+	status := ffi.XGetWindowProperty(display, xid, atom, 0, 4, 0, x11AtomCardinal, &actual, &format, &count, &after, &data)
 	if data != 0 {
-		defer x11Frames.free(data)
+		defer ffi.XFree(data)
 	}
 	if status != 0 || actual != x11AtomCardinal || format != 32 || count != 4 || data == 0 {
 		return [4]uint32{}
@@ -119,21 +117,21 @@ func (w *window) moveFrame(position driver.Point) {
 		return
 	}
 	gtk := x11FrameExtents(display, xid, "_GTK_FRAME_EXTENTS")
-	scale := float64(max(gtkWidgetGetScaleFactor(w.win), 1))
+	scale := float64(max(ffi.GtkWidgetGetScaleFactor(w.win), 1))
 	x := int32(math.Round(float64(position.X)*scale)) - int32(gtk[0])
 	y := int32(math.Round(float64(position.Y)*scale)) - int32(gtk[2])
 	if screen := desktopScreen(); !w.unmanaged && screen != 0 &&
-		gdkX11ScreenSupportsNetWMHint(screen, cstr("_NET_MOVERESIZE_WINDOW")) != 0 {
+		ffi.GdkX11ScreenSupportsNetWmHint(screen, cstr("_NET_MOVERESIZE_WINDOW")) != 0 {
 		const northWestGravity = 1
 		const positionFlags = 1<<8 | 1<<9
 		ev := x11ClientMessage{typ: x11ClientMessageType, sendEvent: 1, display: display, window: xid,
-			messageType: x11InternAtom(display, cstr("_NET_MOVERESIZE_WINDOW"), 0), format: 32,
+			messageType: ffi.XInternAtom(display, cstr("_NET_MOVERESIZE_WINDOW"), 0), format: 32,
 			data: [5]int{northWestGravity | positionFlags | netWMSourceApplication<<12, int(x), int(y)}}
-		x11SendEvent(display, x11LevelRoot(display), 0, x11SubstructureRedirectMask|x11SubstructureNotifyMask, &ev)
+		x11SendEvent(display, ffi.XDefaultRootWindow(display), 0, x11SubstructureRedirectMask|x11SubstructureNotifyMask, &ev)
 	} else {
-		x11MoveWindow(display, xid, x, y)
+		ffi.XMoveWindow(display, xid, x, y)
 	}
-	x11Flush(display)
+	ffi.XFlush(display)
 }
 
 func (w *window) setFramePosition(position driver.Point) {
@@ -144,7 +142,7 @@ func (w *window) setFramePosition(position driver.Point) {
 		w.frameState.mapped = true
 		gSignalConnect(w.win, "map", x11Frames.mapped, w.handle)
 	}
-	if gtkWidgetGetMapped(w.win) == 0 {
+	if ffi.GtkWidgetGetMapped(w.win) == 0 {
 		w.frameState.pending = &position
 	}
 	w.moveFrame(position)
@@ -183,7 +181,7 @@ func frameChangedCallback(display, event, data uintptr) int32 {
 			return true
 		}
 		surface := gtkNativeGetSurface(w.win)
-		if surface == 0 || gdkX11SurfaceGetXID(surface) != ev.window {
+		if surface == 0 || ffi.GdkX11SurfaceGetXid(surface) != ev.window {
 			return true
 		}
 		w.frameState.refresh = true

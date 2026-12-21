@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Keep-awake holds. A display hold inhibits the session's idling with org.freedesktop.ScreenSaver.Inhibit, which GNOME and KDE serve, so the screen does not blank and the computer does not idle-sleep. A computer-only hold inhibits only suspend, and the display still blanks: an unsandboxed app on GNOME asks org.gnome.SessionManager.Inhibit with its Suspend flag itself, since GNOME's portal backend hands the session manager the empty ID the portal knows such an app by, which it refuses while the portal answers that the hold was taken; any other app asks the desktop portal's Inhibit with its Suspend flag, which KDE's backend serves, and without the portal falls back on the ScreenSaver inhibitor, which keeps the display on too. GNOME's inhibitors refuse an empty app ID and an empty reason, so a hold names an app built without nsgo.yaml's id by its name, else its executable, and gives the ID as the reason when the app gives none. A hold the session refuses is logged. The calls go to the bus on portalQueue's thread, in order: the bus starts the portal as the first call reaches it, which can take seconds.
@@ -188,15 +189,15 @@ func inhibitAwake(appID, appName string, req driver.KeepAwake) func() {
 	switch awakeService(req.Display, box, gnome) {
 	case viaSessionManager:
 		return inhibitWith(bus, sessionManagerName, sessionManagerPath, sessionManagerIface, "Inhibit", "Uninhibit",
-			gVariantNewString(cstr(id)), gVariantNewUint32(0), gVariantNewString(cstr(reason)), gVariantNewUint32(inhibitSuspend))
+			ffi.GVariantNewString(cstr(id)), ffi.GVariantNewUint32(0), ffi.GVariantNewString(cstr(reason)), ffi.GVariantNewUint32(inhibitSuspend))
 	case viaPortal:
 		// The portal's bus registers the app by nsgo.yaml's id alone: the registry refuses any other name.
 		if pbus := portalBus(appID); pbus != 0 {
-			reply := portalCall(pbus, globalShortcutPath, inhibitIface, "Inhibit", gVariantNewString(cstr("")), gVariantNewUint32(inhibitSuspend),
+			reply := portalCall(pbus, globalShortcutPath, inhibitIface, "Inhibit", ffi.GVariantNewString(cstr("")), ffi.GVariantNewUint32(inhibitSuspend),
 				portalVariant("a{sv}", "{'reason': <"+portalQuote(reason)+">}"))
 			if reply != 0 {
 				handle := portalTupleText(reply, 0)
-				gVariantUnref(reply)
+				ffi.GVariantUnref(reply)
 				if handle != "" {
 					return func() { gVariantUnrefNonZero(portalCall(pbus, handle, globalRequestIface, "Close")) }
 				}
@@ -208,7 +209,7 @@ func inhibitAwake(appID, appName string, req driver.KeepAwake) func() {
 		return nil
 	}
 	return inhibitWith(bus, screenSaverName, screenSaverPath, screenSaverIface, "Inhibit", "UnInhibit",
-		gVariantNewString(cstr(id)), gVariantNewString(cstr(reason)))
+		ffi.GVariantNewString(cstr(id)), ffi.GVariantNewString(cstr(reason)))
 }
 
 // inhibitWith calls an inhibitor's method, which answers a cookie, with args, and returns what releases the cookie with its release method; it logs a refusal and returns nil.
@@ -219,18 +220,18 @@ func inhibitWith(bus uintptr, name, path, iface, method, release string, args ..
 		return nil
 	}
 	cookie := portalTupleUint32(reply, 0)
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	return func() {
-		gVariantUnrefNonZero(dbusCall(bus, name, path, iface, release, gVariantNewUint32(cookie)))
+		gVariantUnrefNonZero(dbusCall(bus, name, path, iface, release, ffi.GVariantNewUint32(cookie)))
 	}
 }
 
 // hasNameOwner reports whether a name has an owner on the bus, without starting a service that would take it.
 func hasNameOwner(bus uintptr, name string) bool {
-	reply := dbusCall(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", gVariantNewString(cstr(name)))
+	reply := dbusCall(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", ffi.GVariantNewString(cstr(name)))
 	if reply == 0 {
 		return false
 	}
-	gVariantUnref(reply)
+	ffi.GVariantUnref(reply)
 	return true
 }

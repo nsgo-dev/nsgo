@@ -4,6 +4,8 @@ package linux
 
 import (
 	"fmt"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // NsgoPassView is NsgoView with contains always false: a box-none view
@@ -18,13 +20,13 @@ var viewPassType uintptr
 // registerPassViewType registers NsgoPassView, the sibling of NsgoView
 // registered with it, and gives it the accessible range interface.
 func registerPassViewType(classSize, instanceSize uint32) error {
-	viewPassType = gTypeRegisterStaticSimple(gtkWidgetGetType(), cstr("NsgoPassView"), classSize,
+	viewPassType = ffi.GTypeRegisterStaticSimple(ffi.GtkWidgetGetType(), cstr("NsgoPassView"), classSize,
 		cbViewPassClassInit, instanceSize, 0, 0)
 	if viewPassType == 0 {
 		return fmt.Errorf("GLib did not register NsgoPassView")
 	}
 	info := gInterfaceInfo{init: cbRangeIfaceInit}
-	gTypeAddInterfaceStatic(viewPassType, gtkAccessibleRangeGetType(), &info)
+	gTypeAddInterfaceStatic(viewPassType, ffi.GtkAccessibleRangeGetType(), &info)
 	return nil
 }
 
@@ -56,18 +58,18 @@ func (w *window) setViewPass(v *view, pass bool) {
 		savedFocus = w.focusedWidgetIn(v)
 	}
 	old := v.widget
-	parent := gtkWidgetGetParent(old)
+	parent := ffi.GtkWidgetGetParent(old)
 	nw := w.newViewWidget(v, pass)
 	if parent != 0 {
-		gtkWidgetInsertBefore(nw, parent, old)
+		ffi.GtkWidgetInsertBefore(nw, parent, old)
 	}
-	for c := gtkWidgetGetFirstChild(old); c != 0; c = gtkWidgetGetFirstChild(old) {
-		gObjectRef(c)
-		gtkWidgetUnparent(c)
-		gtkWidgetInsertBefore(c, nw, 0)
+	for c := ffi.GtkWidgetGetFirstChild(old); c != 0; c = ffi.GtkWidgetGetFirstChild(old) {
+		ffi.GObjectRef(c)
+		ffi.GtkWidgetUnparent(c)
+		ffi.GtkWidgetInsertBefore(c, nw, 0)
 		gObjectUnref(c)
 	}
-	gtkWidgetSetChildVisible(nw, boolInt(!v.viewStyle().Hidden))
+	ffi.GtkWidgetSetChildVisible(nw, boolInt(!v.viewStyle().Hidden))
 	if parent != 0 {
 		w.unparentWidget(old)
 	}

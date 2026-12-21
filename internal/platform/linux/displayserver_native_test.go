@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestDisplayServerReportsGDKBackend checks that Environment.DisplayServer and Env.DisplayServer match the display GDK opened (X11 or Wayland).
@@ -26,11 +27,11 @@ func TestDisplayServerReportsGDKBackend(t *testing.T) {
 
 	var want, envServer string
 	w.onLoop(t, func() {
-		display := gdkDisplayGetDefault()
+		display := ffi.GdkDisplayGetDefault()
 		switch {
-		case gdkX11DisplayType != nil && gTypeIsA(display, gdkX11DisplayType()) != 0:
+		case ffi.Sym.GdkX11DisplayGetType != 0 && ffi.GTypeCheckInstanceIsA(display, ffi.GdkX11DisplayGetType()) != 0:
 			want = "x11"
-		case gdkWaylandDisplayType != nil && gTypeIsA(display, gdkWaylandDisplayType()) != 0:
+		case ffi.Sym.GdkWaylandDisplayGetType != 0 && ffi.GTypeCheckInstanceIsA(display, ffi.GdkWaylandDisplayGetType()) != 0:
 			want = "wayland"
 		}
 		envServer = w.env.DisplayServer

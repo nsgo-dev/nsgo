@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // progressInterval spaces an image's progress reports.
@@ -119,11 +120,11 @@ func (s *imageSlot) stopLoads() {
 // dropDrawn frees the Cairo surfaces s made of its picture to draw it.
 func (s *imageSlot) dropDrawn() {
 	if s.surface != 0 {
-		cairoSurfaceDestroy(s.surface)
+		ffi.CairoSurfaceDestroy(s.surface)
 		s.surface = 0
 	}
 	if s.canvasTint != 0 {
-		cairoSurfaceDestroy(s.canvasTint)
+		ffi.CairoSurfaceDestroy(s.canvasTint)
 		s.canvasTint = 0
 	}
 }
@@ -670,7 +671,7 @@ func (s *imageSlot) show(i int) {
 	s.frame = i
 	s.pic.pix = s.pic.frames[i].Pix
 	if s.surface != 0 {
-		cairoSurfaceDestroy(s.surface)
+		ffi.CairoSurfaceDestroy(s.surface)
 		s.surface = 0
 	}
 }
@@ -685,7 +686,7 @@ func (s *imageSlot) surfaceOf(tint driver.Color) uintptr {
 		if s.tint == tint {
 			return s.surface
 		}
-		cairoSurfaceDestroy(s.surface)
+		ffi.CairoSurfaceDestroy(s.surface)
 		s.surface = 0
 	}
 	s.surface = s.pic.makeSurface(tint, false)
@@ -694,16 +695,16 @@ func (s *imageSlot) surfaceOf(tint driver.Color) uintptr {
 }
 
 func (p *picture) makeSurface(tint driver.Color, multiply bool) uintptr {
-	surf := cairoImageSurfaceCreate(0, int32(p.width), int32(p.height))
+	surf := ffi.CairoImageSurfaceCreate(0, int32(p.width), int32(p.height))
 	if surf == 0 {
 		return 0
 	}
-	data := cairoImageSurfaceGetData(surf)
+	data := ffi.CairoImageSurfaceGetData(surf)
 	if data == 0 {
-		cairoSurfaceDestroy(surf)
+		ffi.CairoSurfaceDestroy(surf)
 		return 0
 	}
-	stride := int(cairoImageSurfaceGetStride(surf))
+	stride := int(ffi.CairoImageSurfaceGetStride(surf))
 	rows := unsafe.Slice((*byte)(cPointer(data)), stride*p.height)
 	width := p.width * 4
 	for y := range p.height {
@@ -719,7 +720,7 @@ func (p *picture) makeSurface(tint driver.Color, multiply bool) uintptr {
 			p.copyBGRA(dst, src)
 		}
 	}
-	cairoSurfaceMarkDirty(surf)
+	ffi.CairoSurfaceMarkDirty(surf)
 	return surf
 }
 
@@ -777,11 +778,11 @@ func (w *window) snapshotImage(v *view, tint driver.Color, snap uintptr, width, 
 		return
 	}
 	if alpha < 1 {
-		gtkSnapshotPushOpacity(snap, alpha)
+		ffi.GtkSnapshotPushOpacity(snap, alpha)
 	}
 	w.snapshotPicture(v, &v.source, tint, snap, box)
 	if alpha < 1 {
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 	}
 }
 
@@ -807,7 +808,7 @@ func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap 
 		}
 		clip := grapheneRect{float32(x0), float32(y0), float32(x1 - x0), float32(y1 - y0)}
 		gtkSnapshotPushClip(snap, &clip)
-		gtkSnapshotPushBlur(snap, blur)
+		ffi.GtkSnapshotPushBlur(snap, blur)
 		grow := 2 * blur
 		dst = rect{x: dst.x - grow, y: dst.y - grow, w: dst.w + 2*grow, h: dst.h + 2*grow}
 	}
@@ -815,18 +816,18 @@ func (w *window) snapshotPicture(v *view, s *imageSlot, tint driver.Color, snap 
 	if tint&0xff != 0 {
 		// A tint is the picture's alpha filled with the tint's color, which
 		// GSK masks on the GPU from the same texture.
-		gtkSnapshotPushMask(snap, maskAlpha)
+		ffi.GtkSnapshotPushMask(snap, maskAlpha)
 		appendPicture(snap, tex, &bounds, v.imageConfig().Sampling)
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 		color := rgba(tint | 0xff)
 		gtkSnapshotAppendColor(snap, &color, &bounds)
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 	} else {
 		appendPicture(snap, tex, &bounds, v.imageConfig().Sampling)
 	}
 	if blur > 0 {
-		gtkSnapshotPop(snap)
-		gtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
+		ffi.GtkSnapshotPop(snap)
 	}
 }
 
@@ -896,7 +897,7 @@ func (s *imageSlot) textureOf() uintptr {
 		if i >= len(nat.bytes) || nat.freed.Load() {
 			return 0
 		}
-		bytes = glyGBytesRef(nat.bytes[i])
+		bytes = ffi.GBytesRef(nat.bytes[i])
 	} else {
 		pix := p.pix
 		if p.frames != nil {
@@ -905,14 +906,14 @@ func (s *imageSlot) textureOf() uintptr {
 		if len(pix) < row*p.height {
 			return 0
 		}
-		bytes = glyGBytesNew(unsafe.Pointer(&pix[0]), uintptr(row*p.height))
+		bytes = ffi.GBytesNew(unsafe.Pointer(&pix[0]), uintptr(row*p.height))
 	}
 	format := int32(gdkMemoryBGRA8Premultiplied)
 	if p.rgba {
 		format = gdkMemoryRGBA8Premultiplied
 	}
-	t := gdkMemoryTextureNew(int32(p.width), int32(p.height), format, bytes, uintptr(row))
-	glyGBytesUnref(bytes)
+	t := ffi.GdkMemoryTextureNew(int32(p.width), int32(p.height), format, bytes, uintptr(row))
+	ffi.GBytesUnref(bytes)
 	d.textures[i] = t
 	return t
 }
@@ -928,11 +929,11 @@ func (p *painter) drawImage(v *view, tint driver.Color, r rect) {
 	if surf == 0 || r.w <= 0 || r.h <= 0 {
 		return
 	}
-	cairoSave(p.cr)
-	cairoRectangle(p.cr, r.x, r.y, r.w, r.h)
-	cairoClip(p.cr)
+	ffi.CairoSave(p.cr)
+	ffi.CairoRectangle(p.cr, r.x, r.y, r.w, r.h)
+	ffi.CairoClip(p.cr)
 	paintPicture(p.cr, s, surf, p.w.fit(v, s, r), v.imageConfig().Sampling)
-	cairoRestore(p.cr)
+	ffi.CairoRestore(p.cr)
 }
 
 // paintPicture paints surf, s's picture, scaled into dst.
@@ -940,20 +941,20 @@ func paintPicture(cr uintptr, s *imageSlot, surf uintptr, dst rect, sampling dri
 	if dst.w <= 0 || dst.h <= 0 {
 		return
 	}
-	cairoSave(cr)
-	cairoTranslate(cr, dst.x, dst.y)
-	cairoScale(cr, dst.w/float64(s.pic.width), dst.h/float64(s.pic.height))
+	ffi.CairoSave(cr)
+	ffi.CairoTranslate(cr, dst.x, dst.y)
+	ffi.CairoScale(cr, dst.w/float64(s.pic.width), dst.h/float64(s.pic.height))
 	setPictureSource(cr, surf, sampling)
-	cairoPaint(cr)
-	cairoRestore(cr)
+	ffi.CairoPaint(cr)
+	ffi.CairoRestore(cr)
 }
 
 // setPictureSource makes surf the source with its sampling filter.
 func setPictureSource(cr, surf uintptr, sampling driver.ImageSampling) {
-	cairoSetSourceSurface(cr, surf, 0, 0)
+	ffi.CairoSetSourceSurface(cr, surf, 0, 0)
 	if sampling == driver.ImageSamplingNearest {
 		const cairoFilterNearest = 3
-		cairoPatternSetFilter(cairoGetSource(cr), cairoFilterNearest)
+		ffi.CairoPatternSetFilter(ffi.CairoGetSource(cr), cairoFilterNearest)
 	}
 }
 

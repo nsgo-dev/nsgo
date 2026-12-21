@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestVideoSendsHTTPHeadersWhenSourceChanges(t *testing.T) {
@@ -105,7 +106,7 @@ func TestVideoSendsHTTPHeadersWhenSourceChanges(t *testing.T) {
 			w.onLoop(t, func() {
 				for _, v := range w.views {
 					if v != nil && v.video != nil && v.video.player != nil {
-						t.Logf("prepared=%d width=%d duration=%d", gtkMediaStreamIsPrepared(v.video.stream), videoWidth(v.video.stream), gtkMediaStreamGetDuration(v.video.stream))
+						t.Logf("prepared=%d width=%d duration=%d", gtkMediaStreamIsPrepared(v.video.stream), videoWidth(v.video.stream), ffi.GtkMediaStreamGetDuration(v.video.stream))
 					}
 				}
 			})

@@ -6,9 +6,8 @@ import (
 	"math"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Effects, transitions and navigation shaders (driver.Shader.Role) draw their host's children through a GtkGLArea of their own over them, the box and the overflow around it: as the host draws, its children's render nodes go into a node of their own instead of its snapshot, which the window's renderer renders into a texture of the box and the overflow, downloaded and handed to the area. The children still take input, as the window hit-tests the views. A transition's first picture is taken as it starts, before its batch is applied. A view's own effect hosts on it, a screen shader's on the root view; the host draws again whenever a frame moved anything or a batch changed what it pictures. For a program that reads sample_backdrop, the surface is snapshotted up to the host (walking ancestors directly to leave GTK's cached render nodes untouched) and rendered into the backdrop picture.
@@ -43,32 +42,24 @@ func (p *glPicture) texture() glTexture {
 		return glTexture{}
 	}
 	if p.tex == 0 {
-		glGenTextures(1, &p.tex)
-		glBindTexture(glTexture2D, p.tex)
-		glTexParameteri(glTexture2D, glMinFilter, glNearest)
-		glTexParameteri(glTexture2D, glMagFilter, glNearest)
-		glTexParameteri(glTexture2D, glWrapS, glClampToEdge)
-		glTexParameteri(glTexture2D, glWrapT, glClampToEdge)
+		ffi.GLGenTextures(1, &p.tex)
+		ffi.GLBindTexture(glTexture2D, p.tex)
+		ffi.GLTexParameteri(glTexture2D, glMinFilter, glNearest)
+		ffi.GLTexParameteri(glTexture2D, glMagFilter, glNearest)
+		ffi.GLTexParameteri(glTexture2D, glWrapS, glClampToEdge)
+		ffi.GLTexParameteri(glTexture2D, glWrapT, glClampToEdge)
 		p.fresh = true
 	}
-	glBindTexture(glTexture2D, p.tex)
+	ffi.GLBindTexture(glTexture2D, p.tex)
 	if p.fresh {
 		p.fresh = false
-		glTexImage2D(glTexture2D, 0, glRGBA, int32(p.w), int32(p.h), 0, glRGBA, glUnsignedByte, unsafe.Pointer(&p.pix[0]))
+		ffi.GLTexImage2D(glTexture2D, 0, glRGBA, int32(p.w), int32(p.h), 0, glRGBA, glUnsignedByte, unsafe.Pointer(&p.pix[0]))
 	}
 	return glTexture{id: p.tex, w: float64(p.w), h: float64(p.h)}
 }
 
 var (
-	gtkNativeGetRenderer     func(uintptr) uintptr
-	gskRendererRenderTexture func(renderer, node uintptr, viewport *grapheneRect) uintptr
-	gdkTextureDownload       func(texture uintptr, data unsafe.Pointer, stride uintptr)
-	gdkTextureGetWidth       func(uintptr) int32
-	gdkTextureGetHeight      func(uintptr) int32
-	gtkSnapshotScale         func(uintptr, float32, float32)
-	gtkSnapshotTransform     func(uintptr, uintptr)
-	gskTransformUnref        func(uintptr)
-	effectsBound             bool
+	effectsBound bool
 )
 
 func bindEffects() {
@@ -76,14 +67,14 @@ func bindEffects() {
 		return
 	}
 	effectsBound = true
-	purego.RegisterLibFunc(&gtkNativeGetRenderer, gtkLib, "gtk_native_get_renderer")
-	purego.RegisterLibFunc(&gskRendererRenderTexture, gtkLib, "gsk_renderer_render_texture")
-	purego.RegisterLibFunc(&gdkTextureDownload, gtkLib, "gdk_texture_download")
-	purego.RegisterLibFunc(&gdkTextureGetWidth, gtkLib, "gdk_texture_get_width")
-	purego.RegisterLibFunc(&gdkTextureGetHeight, gtkLib, "gdk_texture_get_height")
-	purego.RegisterLibFunc(&gtkSnapshotScale, gtkLib, "gtk_snapshot_scale")
-	purego.RegisterLibFunc(&gtkSnapshotTransform, gtkLib, "gtk_snapshot_transform")
-	purego.RegisterLibFunc(&gskTransformUnref, gtkLib, "gsk_transform_unref")
+	bindSym(&ffi.Sym.GtkNativeGetRenderer, gtkLib, "gtk_native_get_renderer")
+	bindSym(&ffi.Sym.GskRendererRenderTexture, gtkLib, "gsk_renderer_render_texture")
+	bindSym(&ffi.Sym.GdkTextureDownload, gtkLib, "gdk_texture_download")
+	bindSym(&ffi.Sym.GdkTextureGetWidth, gtkLib, "gdk_texture_get_width")
+	bindSym(&ffi.Sym.GdkTextureGetHeight, gtkLib, "gdk_texture_get_height")
+	bindSym(&ffi.Sym.GtkSnapshotScale, gtkLib, "gtk_snapshot_scale")
+	bindSym(&ffi.Sym.GtkSnapshotTransform, gtkLib, "gtk_snapshot_transform")
+	bindSym(&ffi.Sym.GskTransformUnref, gtkLib, "gsk_transform_unref")
 }
 
 // setEffect gives v its effect, transition or navigation shader, or takes
@@ -104,13 +95,13 @@ func (w *window) setEffect(v *view, sh *driver.Shader) {
 			return
 		}
 		bindEffects()
-		g := &glShaderView{area: gtkGLAreaNew()}
-		if gtkGLAreaSetAllowedAPIs != nil {
+		g := &glShaderView{area: ffi.GtkGlAreaNew()}
+		if ffi.Sym.GtkGlAreaSetAllowedApis != 0 {
 			const both = 1 | 2 // GDK_GL_API_GL | GDK_GL_API_GLES
-			gtkGLAreaSetAllowedAPIs(g.area, both)
+			ffi.GtkGlAreaSetAllowedApis(g.area, both)
 		}
-		gObjectRefSink(g.area)
-		gtkWidgetSetCanTarget(g.area, 0)
+		ffi.GObjectRefSink(g.area)
+		ffi.GtkWidgetSetCanTarget(g.area, 0)
 		w.natives[g.area] = v
 		fx.signal = append(fx.signal, gSignalConnect(g.area, "render", cbShaderRender, w.handle),
 			gSignalConnect(g.area, "unrealize", cbShaderUnrealize, w.handle))
@@ -167,8 +158,8 @@ func (w *window) attachEffect(v *view) {
 			oldHost.fxArea = 0
 			w.keyframeChanged(oldHost)
 		}
-		if gtkWidgetGetParent(fx.gl.area) != 0 {
-			gtkWidgetUnparent(fx.gl.area)
+		if ffi.GtkWidgetGetParent(fx.gl.area) != 0 {
+			ffi.GtkWidgetUnparent(fx.gl.area)
 		}
 		w.syncScrollContent(oldHost)
 	}
@@ -176,7 +167,7 @@ func (w *window) attachEffect(v *view) {
 	host.fxArea = fx.gl.area
 	w.keyframeChanged(host)
 	w.syncScrollContent(host)
-	gtkWidgetSetParent(fx.gl.area, host.widget)
+	ffi.GtkWidgetSetParent(fx.gl.area, host.widget)
 	w.queueAllocate(host.widget)
 }
 
@@ -203,7 +194,7 @@ func (w *window) redrawEffect(v *view) {
 	if fx := v.fx; fx != nil && fx.host != nil {
 		gtkWidgetQueueDraw(fx.host.widget)
 		if fx.gl != nil {
-			gtkGLAreaQueueRender(fx.gl.area)
+			ffi.GtkGlAreaQueueRender(fx.gl.area)
 		}
 	}
 }
@@ -250,22 +241,22 @@ func (w *window) picture(pic *glPicture, host *view, ov float64, skip uintptr) b
 // childrenNode snapshots host's children, scaled to pixels, into a node
 // pw by ph pixels; 0 where there is nothing to draw.
 func (w *window) childrenNode(host *view, ov float64, skip uintptr) (node uintptr, pw, ph int) {
-	scale := float64(max(gtkWidgetGetScaleFactor(host.widget), 1))
+	scale := float64(max(ffi.GtkWidgetGetScaleFactor(host.widget), 1))
 	size := host.shownFrame().Size
 	pw = min(int(math.Ceil((float64(size.Width)+2*ov)*scale)), 4096)
 	ph = min(int(math.Ceil((float64(size.Height)+2*ov)*scale)), 4096)
 	if pw <= 0 || ph <= 0 {
 		return 0, 0, 0
 	}
-	snap := gtkSnapshotNew()
-	gtkSnapshotScale(snap, float32(scale), float32(scale))
+	snap := ffi.GtkSnapshotNew()
+	ffi.GtkSnapshotScale(snap, float32(scale), float32(scale))
 	gtkSnapshotTranslate(snap, &graphenePoint{float32(ov), float32(ov)})
-	for c := gtkWidgetGetFirstChild(host.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+	for c := ffi.GtkWidgetGetFirstChild(host.widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		if c != skip {
-			gtkWidgetSnapshotChild(host.widget, c, snap)
+			ffi.GtkWidgetSnapshotChild(host.widget, c, snap)
 		}
 	}
-	return gtkSnapshotFreeToNode(snap), pw, ph
+	return ffi.GtkSnapshotFreeToNode(snap), pw, ph
 }
 
 // backdropPath builds the map from each ancestor of host (starting at root) to the child leading to host, and the transform mapping surface points into host's local points. It reports false when host is root, not under root, or its transform has no inverse.
@@ -300,23 +291,23 @@ func backdropPath(root, host *view) (map[*view]*view, driver.Matrix3D, bool) {
 
 // backdropNode snapshots what the window drew behind host, scaled to pixels, into a node pw by ph pixels covering host's box and ov points around it; 0 where there is nothing to draw (snapshotBehind).
 func (w *window) backdropNode(host *view, ov float64) (node uintptr, pw, ph int) {
-	scale := float64(max(gtkWidgetGetScaleFactor(host.widget), 1))
+	scale := float64(max(ffi.GtkWidgetGetScaleFactor(host.widget), 1))
 	size := host.shownFrame().Size
 	pw = min(int(math.Ceil((float64(size.Width)+2*ov)*scale)), 4096)
 	ph = min(int(math.Ceil((float64(size.Height)+2*ov)*scale)), 4096)
 	if pw <= 0 || ph <= 0 {
 		return 0, 0, 0
 	}
-	snap := gtkSnapshotNew()
-	gtkSnapshotScale(snap, float32(scale), float32(scale))
+	snap := ffi.GtkSnapshotNew()
+	ffi.GtkSnapshotScale(snap, float32(scale), float32(scale))
 	gtkSnapshotTranslate(snap, &graphenePoint{float32(ov), float32(ov)})
 	if !w.snapshotBehind(host, snap, 0) {
-		if node := gtkSnapshotFreeToNode(snap); node != 0 {
+		if node := ffi.GtkSnapshotFreeToNode(snap); node != 0 {
 			gskRenderNodeUnref(node)
 		}
 		return 0, 0, 0
 	}
-	return gtkSnapshotFreeToNode(snap), pw, ph
+	return ffi.GtkSnapshotFreeToNode(snap), pw, ph
 }
 
 // render renders node with host's window's renderer into pic.
@@ -325,7 +316,7 @@ func (w *window) render(pic *glPicture, host *view, node uintptr, pw, ph int) bo
 	if native == 0 {
 		return false
 	}
-	renderer := gtkNativeGetRenderer(native)
+	renderer := ffi.GtkNativeGetRenderer(native)
 	if renderer == 0 {
 		return false
 	}
@@ -334,12 +325,12 @@ func (w *window) render(pic *glPicture, host *view, node uintptr, pw, ph int) bo
 		return false
 	}
 	defer gObjectUnref(tex)
-	tw, th := int(gdkTextureGetWidth(tex)), int(gdkTextureGetHeight(tex))
+	tw, th := int(ffi.GdkTextureGetWidth(tex)), int(ffi.GdkTextureGetHeight(tex))
 	if cap(pic.pix) < tw*th*4 {
 		pic.pix = make([]byte, tw*th*4)
 	}
 	pic.pix = pic.pix[:tw*th*4]
-	gdkTextureDownload(tex, unsafe.Pointer(&pic.pix[0]), uintptr(tw*4))
+	ffi.GdkTextureDownload(tex, unsafe.Pointer(&pic.pix[0]), uintptr(tw*4))
 	// Cairo's premultiplied BGRA, as GL's RGBA wants it.
 	for i := 0; i+3 < len(pic.pix); i += 4 {
 		pic.pix[i], pic.pix[i+2] = pic.pix[i+2], pic.pix[i]
@@ -354,12 +345,12 @@ func (w *window) render(pic *glPicture, host *view, node uintptr, pw, ph int) bo
 func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 	fx := e.fx
 	sh := fx.shader
-	if gtkGLAreaGetError(fx.gl.area) != 0 {
+	if ffi.GtkGlAreaGetError(fx.gl.area) != 0 {
 		return false
 	}
 	if w.backdropStop != nil {
 		// Capturing another view's backdrop: reuse this effect's area as already rendered without mutating state or nesting captures.
-		gtkWidgetSnapshotChild(host.widget, fx.gl.area, snap)
+		ffi.GtkWidgetSnapshotChild(host.widget, fx.gl.area, snap)
 		return true
 	}
 	live := -1
@@ -410,7 +401,7 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 				if backdropNode != 0 {
 					w.render(&fx.pics[1], host, backdropNode, bw, bh)
 				}
-				gtkGLAreaQueueRender(fx.gl.area)
+				ffi.GtkGlAreaQueueRender(fx.gl.area)
 			}
 		}) {
 			if contentNode != 0 {
@@ -422,8 +413,8 @@ func (w *window) snapshotEffect(e, host *view, snap uintptr) bool {
 		}
 	}
 	fx.gl.pictures = [4]*glPicture{&fx.pics[0], &fx.pics[1], &fx.pics[2], &fx.pics[3]}
-	gtkGLAreaQueueRender(fx.gl.area)
-	gtkWidgetSnapshotChild(host.widget, fx.gl.area, snap)
+	ffi.GtkGlAreaQueueRender(fx.gl.area)
+	ffi.GtkWidgetSnapshotChild(host.widget, fx.gl.area, snap)
 	return true
 }
 
@@ -465,8 +456,8 @@ func (w *window) endEffect(v *view) {
 			}
 			gtkWidgetQueueDraw(host.widget)
 		}
-		if gtkWidgetGetParent(fx.gl.area) != 0 {
-			gtkWidgetUnparent(fx.gl.area)
+		if ffi.GtkWidgetGetParent(fx.gl.area) != 0 {
+			ffi.GtkWidgetUnparent(fx.gl.area)
 		}
 		gObjectUnref(fx.gl.area)
 		w.syncScrollContent(host)
@@ -475,4 +466,8 @@ func (w *window) endEffect(v *view) {
 	}
 	w.syncScrollContent(v)
 	w.keyframeChanged(v)
+}
+
+func gskRendererRenderTexture(renderer uintptr, node uintptr, viewport *grapheneRect) uintptr {
+	return ffi.GskRendererRenderTexture(renderer, node, unsafe.Pointer(viewport))
 }

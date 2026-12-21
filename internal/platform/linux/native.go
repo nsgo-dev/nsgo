@@ -3,7 +3,7 @@
 package linux
 
 import (
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // hosted is a native widget filling a view, as NSH's natives are: a web
@@ -46,7 +46,7 @@ func (v *view) hosted() *hosted {
 func (w *window) host(v *view, h *hosted, child uintptr, target bool) {
 	w.setHostedChild(v, h, child)
 	if child != 0 {
-		gtkWidgetSetCanTarget(child, boolInt(target))
+		ffi.GtkWidgetSetCanTarget(child, boolInt(target))
 	}
 }
 
@@ -58,10 +58,10 @@ func (w *window) hostUnder(v *view, h *hosted, child uintptr, target bool) {
 	}
 	h.child = child
 	if child != 0 {
-		gObjectRefSink(child)
-		first := gtkWidgetGetFirstChild(v.widget)
-		gtkWidgetInsertBefore(child, v.widget, first)
-		gtkWidgetSetCanTarget(child, boolInt(target))
+		ffi.GObjectRefSink(child)
+		first := ffi.GtkWidgetGetFirstChild(v.widget)
+		ffi.GtkWidgetInsertBefore(child, v.widget, first)
+		ffi.GtkWidgetSetCanTarget(child, boolInt(target))
 		w.queueAllocate(v.widget)
 	}
 }
@@ -74,8 +74,8 @@ func (w *window) setHostedChild(v *view, h *hosted, child uintptr) {
 	}
 	h.child = child
 	if child != 0 {
-		gObjectRefSink(child)
-		gtkWidgetSetParent(child, v.widget)
+		ffi.GObjectRefSink(child)
+		ffi.GtkWidgetSetParent(child, v.widget)
 		if w.embedded && w.dir != 0 {
 			directTree(child, w.dir)
 		}
@@ -118,8 +118,8 @@ func nativeOf(data, p uintptr) (*window, *view) {
 // controlAt returns the view whose hosted control (a page, a video with
 // GTK's controls or a native component) is or holds widget, or nil.
 func (w *window) controlAt(widget uintptr) *view {
-	for ; widget != 0 && widget != w.surface; widget = gtkWidgetGetParent(widget) {
-		r, ok := lookupWidget(gtkWidgetGetParent(widget))
+	for ; widget != 0 && widget != w.surface; widget = ffi.GtkWidgetGetParent(widget) {
+		r, ok := lookupWidget(ffi.GtkWidgetGetParent(widget))
 		if !ok || r.v == nil || r.scrollContent {
 			continue
 		}
@@ -148,7 +148,7 @@ func (w *window) hostsControls() bool {
 // takes its own presses: an entry, a page, a video's controls or a
 // native component.
 func (w *window) nativeAt(widget uintptr) bool {
-	for p := widget; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
+	for p := widget; p != 0 && p != w.surface; p = ffi.GtkWidgetGetParent(p) {
 		if _, ok := w.entries[p]; ok {
 			return true
 		}
@@ -168,87 +168,62 @@ const (
 
 // The bindings of hosted widgets: web view placeholders and videos.
 var (
-	gObjectNew                     func(uintptr, *byte, uintptr, uintptr) uintptr
-	gSignalHandlerDisconnect       func(uintptr, uint64)
-	gFileNewForPath                func(*byte) uintptr
-	gFileNewForURI                 func(*byte) uintptr
-	gtkWidgetSetCanTarget          func(uintptr, int32)
-	gtkGestureSetState             func(uintptr, int32) int32
-	gtkLabelNew                    func(*byte) uintptr
-	gtkLabelSetMarkup              func(uintptr, *byte)
-	gtkLabelSetWrap                func(uintptr, int32)
-	gtkLabelSetEllipsize           func(uintptr, int32)
-	gtkLabelSetLines               func(uintptr, int32)
-	gtkLabelSetJustify             func(uintptr, int32)
-	gtkMediaFileNewForFile         func(uintptr) uintptr
-	gtkMediaFileClear              func(uintptr)
-	gtkMediaStreamSetMuted         func(uintptr, int32)
-	gtkMediaStreamSetVolume        func(uintptr, float64)
-	gtkMediaStreamSetLoop          func(uintptr, int32)
-	gtkMediaStreamSetPlaying       func(uintptr, int32)
-	gtkMediaStreamGetPlaying       func(uintptr) int32
-	gtkMediaStreamGetEnded         func(uintptr) int32
-	gtkMediaStreamIsPrepared       func(uintptr) int32
-	gtkMediaStreamHasVideo         func(uintptr) int32
-	gtkMediaStreamHasAudio         func(uintptr) int32
-	gtkMediaStreamGetDuration      func(uintptr) int64
-	gtkMediaStreamGetTimestamp     func(uintptr) int64
-	gtkMediaStreamIsSeekable       func(uintptr) int32
-	gtkMediaStreamIsSeeking        func(uintptr) int32
-	gtkMediaStreamSeek             func(uintptr, int64)
-	gtkMediaStreamGetError         func(uintptr) uintptr
-	gdkPaintableGetIntrinsicWidth  func(uintptr) int32
-	gdkPaintableGetIntrinsicHeight func(uintptr) int32
-	gtkPictureNew                  func() uintptr
-	gtkPictureSetPaintable         func(uintptr, uintptr)
-	gtkPictureSetContentFit        func(uintptr, int32)
-	gtkPictureSetCanShrink         func(uintptr, int32)
-	gtkVideoNew                    func() uintptr
-	gtkVideoSetAutoplay            func(uintptr, int32)
-	gtkVideoSetMediaStream         func(uintptr, uintptr)
-	gtkVideoSetLoop                func(uintptr, int32)
+	gSignalHandlerDisconnect func(uintptr, uint64)
+	gtkMediaFileClear        func(uintptr)
+	gtkMediaStreamSetPlaying func(uintptr, int32)
+	gtkMediaStreamGetPlaying func(uintptr) int32
+	gtkMediaStreamGetEnded   func(uintptr) int32
+	gtkMediaStreamIsPrepared func(uintptr) int32
+	gtkMediaStreamGetError   func(uintptr) uintptr
 )
 
 // bindNative registers the bindings of hosted widgets; bind calls it.
 func bindNative() {
-	purego.RegisterLibFunc(&gObjectNew, gobjectLib, "g_object_new")
-	purego.RegisterLibFunc(&gSignalHandlerDisconnect, gobjectLib, "g_signal_handler_disconnect")
-	purego.RegisterLibFunc(&gFileNewForPath, gioLib, "g_file_new_for_path")
-	purego.RegisterLibFunc(&gFileNewForURI, gioLib, "g_file_new_for_uri")
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gtkWidgetSetCanTarget, "gtk_widget_set_can_target")
-	gtk(&gtkGestureSetState, "gtk_gesture_set_state")
-	gtk(&gtkLabelNew, "gtk_label_new")
-	gtk(&gtkLabelSetMarkup, "gtk_label_set_markup")
-	gtk(&gtkLabelSetWrap, "gtk_label_set_wrap")
-	gtk(&gtkLabelSetEllipsize, "gtk_label_set_ellipsize")
-	gtk(&gtkLabelSetLines, "gtk_label_set_lines")
-	gtk(&gtkLabelSetJustify, "gtk_label_set_justify")
-	gtk(&gtkMediaFileNewForFile, "gtk_media_file_new_for_file")
-	gtk(&gtkMediaFileClear, "gtk_media_file_clear")
-	gtk(&gtkMediaStreamSetMuted, "gtk_media_stream_set_muted")
-	gtk(&gtkMediaStreamSetVolume, "gtk_media_stream_set_volume")
-	gtk(&gtkMediaStreamSetLoop, "gtk_media_stream_set_loop")
-	gtk(&gtkMediaStreamSetPlaying, "gtk_media_stream_set_playing")
-	gtk(&gtkMediaStreamGetPlaying, "gtk_media_stream_get_playing")
-	gtk(&gtkMediaStreamGetEnded, "gtk_media_stream_get_ended")
-	gtk(&gtkMediaStreamIsPrepared, "gtk_media_stream_is_prepared")
-	gtk(&gtkMediaStreamHasVideo, "gtk_media_stream_has_video")
-	gtk(&gtkMediaStreamHasAudio, "gtk_media_stream_has_audio")
-	gtk(&gtkMediaStreamGetDuration, "gtk_media_stream_get_duration")
-	gtk(&gtkMediaStreamGetTimestamp, "gtk_media_stream_get_timestamp")
-	gtk(&gtkMediaStreamIsSeekable, "gtk_media_stream_is_seekable")
-	gtk(&gtkMediaStreamIsSeeking, "gtk_media_stream_is_seeking")
-	gtk(&gtkMediaStreamSeek, "gtk_media_stream_seek")
-	gtk(&gtkMediaStreamGetError, "gtk_media_stream_get_error")
-	gtk(&gdkPaintableGetIntrinsicWidth, "gdk_paintable_get_intrinsic_width")
-	gtk(&gdkPaintableGetIntrinsicHeight, "gdk_paintable_get_intrinsic_height")
-	gtk(&gtkPictureNew, "gtk_picture_new")
-	gtk(&gtkPictureSetPaintable, "gtk_picture_set_paintable")
-	gtk(&gtkPictureSetContentFit, "gtk_picture_set_content_fit")
-	gtk(&gtkPictureSetCanShrink, "gtk_picture_set_can_shrink")
-	gtk(&gtkVideoNew, "gtk_video_new")
-	gtk(&gtkVideoSetAutoplay, "gtk_video_set_autoplay")
-	gtk(&gtkVideoSetMediaStream, "gtk_video_set_media_stream")
-	gtk(&gtkVideoSetLoop, "gtk_video_set_loop")
+	bindSym(&ffi.Sym.GObjectNew, gobjectLib, "g_object_new")
+	bindSym(&ffi.Sym.GSignalHandlerDisconnect, gobjectLib, "g_signal_handler_disconnect")
+	gSignalHandlerDisconnect = ffi.GSignalHandlerDisconnect
+	bindSym(&ffi.Sym.GFileNewForPath, gioLib, "g_file_new_for_path")
+	bindSym(&ffi.Sym.GFileNewForUri, gioLib, "g_file_new_for_uri")
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GtkWidgetSetCanTarget, "gtk_widget_set_can_target")
+	gtk(&ffi.Sym.GtkGestureSetState, "gtk_gesture_set_state")
+	gtk(&ffi.Sym.GtkLabelNew, "gtk_label_new")
+	gtk(&ffi.Sym.GtkLabelSetMarkup, "gtk_label_set_markup")
+	gtk(&ffi.Sym.GtkLabelSetWrap, "gtk_label_set_wrap")
+	gtk(&ffi.Sym.GtkLabelSetEllipsize, "gtk_label_set_ellipsize")
+	gtk(&ffi.Sym.GtkLabelSetLines, "gtk_label_set_lines")
+	gtk(&ffi.Sym.GtkLabelSetJustify, "gtk_label_set_justify")
+	gtk(&ffi.Sym.GtkMediaFileNewForFile, "gtk_media_file_new_for_file")
+	gtk(&ffi.Sym.GtkMediaFileClear, "gtk_media_file_clear")
+	gtkMediaFileClear = ffi.GtkMediaFileClear
+	gtk(&ffi.Sym.GtkMediaStreamSetMuted, "gtk_media_stream_set_muted")
+	gtk(&ffi.Sym.GtkMediaStreamSetVolume, "gtk_media_stream_set_volume")
+	gtk(&ffi.Sym.GtkMediaStreamSetLoop, "gtk_media_stream_set_loop")
+	gtk(&ffi.Sym.GtkMediaStreamSetPlaying, "gtk_media_stream_set_playing")
+	gtkMediaStreamSetPlaying = ffi.GtkMediaStreamSetPlaying
+	gtk(&ffi.Sym.GtkMediaStreamGetPlaying, "gtk_media_stream_get_playing")
+	gtkMediaStreamGetPlaying = ffi.GtkMediaStreamGetPlaying
+	gtk(&ffi.Sym.GtkMediaStreamGetEnded, "gtk_media_stream_get_ended")
+	gtkMediaStreamGetEnded = ffi.GtkMediaStreamGetEnded
+	gtk(&ffi.Sym.GtkMediaStreamIsPrepared, "gtk_media_stream_is_prepared")
+	gtkMediaStreamIsPrepared = ffi.GtkMediaStreamIsPrepared
+	gtk(&ffi.Sym.GtkMediaStreamHasVideo, "gtk_media_stream_has_video")
+	gtk(&ffi.Sym.GtkMediaStreamHasAudio, "gtk_media_stream_has_audio")
+	gtk(&ffi.Sym.GtkMediaStreamGetDuration, "gtk_media_stream_get_duration")
+	gtk(&ffi.Sym.GtkMediaStreamGetTimestamp, "gtk_media_stream_get_timestamp")
+	gtk(&ffi.Sym.GtkMediaStreamIsSeekable, "gtk_media_stream_is_seekable")
+	gtk(&ffi.Sym.GtkMediaStreamIsSeeking, "gtk_media_stream_is_seeking")
+	gtk(&ffi.Sym.GtkMediaStreamSeek, "gtk_media_stream_seek")
+	gtk(&ffi.Sym.GtkMediaStreamGetError, "gtk_media_stream_get_error")
+	gtkMediaStreamGetError = ffi.GtkMediaStreamGetError
+	gtk(&ffi.Sym.GdkPaintableGetIntrinsicWidth, "gdk_paintable_get_intrinsic_width")
+	gtk(&ffi.Sym.GdkPaintableGetIntrinsicHeight, "gdk_paintable_get_intrinsic_height")
+	gtk(&ffi.Sym.GtkPictureNew, "gtk_picture_new")
+	gtk(&ffi.Sym.GtkPictureSetPaintable, "gtk_picture_set_paintable")
+	gtk(&ffi.Sym.GtkPictureSetContentFit, "gtk_picture_set_content_fit")
+	gtk(&ffi.Sym.GtkPictureSetCanShrink, "gtk_picture_set_can_shrink")
+	gtk(&ffi.Sym.GtkVideoNew, "gtk_video_new")
+	gtk(&ffi.Sym.GtkVideoSetAutoplay, "gtk_video_set_autoplay")
+	gtk(&ffi.Sym.GtkVideoSetMediaStream, "gtk_video_set_media_stream")
+	gtk(&ffi.Sym.GtkVideoSetLoop, "gtk_video_set_loop")
 }

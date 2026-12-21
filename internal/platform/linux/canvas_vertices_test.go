@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestCanvasVerticesSampleOffscreenAndPixels draws a triangle, which takes the rasterizer rather than the image op, from an offscreen drawing and from a pixel buffer, and checks the color each one samples.
@@ -41,13 +42,13 @@ func TestCanvasVerticesSampleOffscreenAndPixels(t *testing.T) {
 				vertex(0, 0, 0, 0), vertex(32, 0, 4, 0), vertex(0, 32, 0, 4),
 			})
 			const size = 32
-			surface := cairoImageSurfaceCreate(0, size, size)
-			defer cairoSurfaceDestroy(surface)
-			cr := cairoCreate(surface)
+			surface := ffi.CairoImageSurfaceCreate(0, size, size)
+			defer ffi.CairoSurfaceDestroy(surface)
+			cr := ffi.CairoCreate(surface)
 			w.playCanvas(&view{drawing: d}, cr, rect{w: size, h: size})
-			cairoDestroy(cr)
-			cairoSurfaceFlush(surface)
-			data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+			ffi.CairoDestroy(cr)
+			ffi.CairoSurfaceFlush(surface)
+			data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 			rows := unsafe.Slice((*byte)(cPointer(data)), stride*size)
 			at := func(x, y int) color.RGBA {
 				b := rows[y*stride+x*4:]

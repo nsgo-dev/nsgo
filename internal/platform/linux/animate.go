@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -106,7 +107,7 @@ func (w *window) animate(v *view) {
 // startClock ticks every frame until nothing animates: no transition or scroll, no animator run, no layout animation, no animated image and no frame the app waits for. It ticks from the surface's GdkFrameClock, at the display's rate, and while that clock stands still, as it does for a window not shown, a timer checking it every stallMillis ticks in its place, so animations still end and the app's frames still come.
 func (w *window) startClock() {
 	if !w.ticking && !w.closing.Load() {
-		w.tickID = gtkWidgetAddTickCallback(w.surface, cbTick, w.handle, 0)
+		w.tickID = ffi.GtkWidgetAddTickCallback(w.surface, cbTick, w.handle, 0)
 		w.watchID = gTimeoutAdd(stallMillis, cbTickWatch, w.handle)
 		w.ticked = time.Now()
 		w.ticking = true
@@ -120,7 +121,7 @@ func (w *window) stopClock(fromFrameClock bool) {
 	if fromFrameClock {
 		gSourceRemove(w.watchID)
 	} else {
-		gtkWidgetRemoveTickCallback(w.surface, w.tickID)
+		ffi.GtkWidgetRemoveTickCallback(w.surface, w.tickID)
 	}
 	w.tickID, w.watchID = 0, 0
 	w.ticking = false
@@ -220,7 +221,7 @@ func tickWatchCallback(data uintptr) int32 {
 
 // frameTime is the frame time of a GdkFrameClock, when its frame began on g_get_monotonic_time's clock in microseconds, on time.Now's base.
 func frameTime(clock uintptr) time.Time {
-	return driver.DisplayTime(time.Duration(gdkFrameClockGetFrameTime(clock))*time.Microsecond, time.Duration(gGetMonotonicTime())*time.Microsecond)
+	return driver.DisplayTime(time.Duration(ffi.GdkFrameClockGetFrameTime(clock))*time.Microsecond, time.Duration(ffi.GGetMonotonicTime())*time.Microsecond)
 }
 
 // keyframeDrawAction is what GTK must do for a view's running keyframe.

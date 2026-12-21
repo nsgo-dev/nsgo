@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var captureNeedsFrame = errors.New("linux: the surface has no rendered frame")
@@ -56,12 +57,12 @@ func (w *window) capturePixels(id driver.NodeID) (*image.RGBA, error) {
 		return nil, err
 	}
 	defer gObjectUnref(tex)
-	width, height := int(gdkTextureGetWidth(tex)), int(gdkTextureGetHeight(tex))
+	width, height := int(ffi.GdkTextureGetWidth(tex)), int(ffi.GdkTextureGetHeight(tex))
 	if width <= 0 || height <= 0 {
 		return nil, errors.New("linux: capture has no pixels")
 	}
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	gdkTextureDownload(tex, unsafe.Pointer(&img.Pix[0]), uintptr(img.Stride))
+	ffi.GdkTextureDownload(tex, unsafe.Pointer(&img.Pix[0]), uintptr(img.Stride))
 	return img, nil
 }
 
@@ -82,7 +83,7 @@ func (w *window) captureTexture(id driver.NodeID) (uintptr, error) {
 		}
 	}
 	r := &region
-	scale := float64(max(gtkWidgetGetScaleFactor(w.surface), 1))
+	scale := float64(max(ffi.GtkWidgetGetScaleFactor(w.surface), 1))
 	left := math.Floor(max(float64(r.x), 0) * scale)
 	top := math.Floor(max(float64(r.y), 0) * scale)
 	right := math.Ceil(min(float64(r.x+r.w), width) * scale)
@@ -94,16 +95,16 @@ func (w *window) captureTexture(id driver.NodeID) (uintptr, error) {
 	if native == 0 {
 		return 0, failure
 	}
-	renderer := gtkNativeGetRenderer(native)
+	renderer := ffi.GtkNativeGetRenderer(native)
 	if renderer == 0 {
 		return 0, failure
 	}
-	paintable := gtkWidgetPaintableNew(w.surface)
+	paintable := ffi.GtkWidgetPaintableNew(w.surface)
 	defer gObjectUnref(paintable)
-	snap := gtkSnapshotNew()
-	gtkSnapshotScale(snap, float32(scale), float32(scale))
-	gdkPaintableSnapshot(paintable, snap, width, height)
-	node := gtkSnapshotFreeToNode(snap)
+	snap := ffi.GtkSnapshotNew()
+	ffi.GtkSnapshotScale(snap, float32(scale), float32(scale))
+	ffi.GdkPaintableSnapshot(paintable, snap, width, height)
+	node := ffi.GtkSnapshotFreeToNode(snap)
 	if node == 0 {
 		return 0, captureNeedsFrame
 	}

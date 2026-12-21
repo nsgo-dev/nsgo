@@ -13,9 +13,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestRecentFilesPreserveOtherApplications runs with fresh GLib XDG state: it must never inspect or change the developer's actual recently-used.xbel.
@@ -99,13 +98,13 @@ func TestRecentFilesPreserveOtherApplications(t *testing.T) {
 	// Seed another application's documents through the same public GTK API.
 	w.onLoop(t, func() {
 		bindRecentFiles()
-		m := gtkRecentManagerGetDefault()
+		m := ffi.GtkRecentManagerGetDefault()
 		for _, path := range []string{shared, other} {
 			if err := addRecentFile(m, path, "dev.nsgo.other", "/tmp/other app"); err != nil {
 				t.Error(err)
 			}
 		}
-		gSignalEmitByName(m, cstr("changed"))
+		ffi.GSignalEmitByName(m, cstr("changed"))
 	})
 	cx.Post(func() { cx.AddRecentFile(shared); cx.AddRecentFile(own); cx.AddRecentFile(own) })
 	wait(func(items map[string][]registration) bool {
@@ -129,29 +128,24 @@ func TestRecentFilesPreserveOtherApplications(t *testing.T) {
 	})
 	// GTK must construct a usable app launcher from our quoting and URI, even with apostrophes and percent signs in the executable's filename.
 	w.onLoop(t, func() {
-		var lookup func(manager uintptr, uri *byte, err *uintptr) uintptr
-		var createApp func(info uintptr, app *byte, err *uintptr) uintptr
-		var infoUnref func(info uintptr)
-		var getCommandline func(app uintptr) uintptr
-		var parseArgs func(commandline uintptr, count *int32, argv *uintptr, err *uintptr) int32
-		purego.RegisterLibFunc(&lookup, gtkLib, "gtk_recent_manager_lookup_item")
-		purego.RegisterLibFunc(&createApp, gtkLib, "gtk_recent_info_create_app_info")
-		purego.RegisterLibFunc(&infoUnref, gtkLib, "gtk_recent_info_unref")
-		purego.RegisterLibFunc(&getCommandline, gioLib, "g_app_info_get_commandline")
-		purego.RegisterLibFunc(&parseArgs, glibLib, "g_shell_parse_argv")
+		bindSym(&ffi.Sym.GtkRecentManagerLookupItem, gtkLib, "gtk_recent_manager_lookup_item")
+		bindSym(&ffi.Sym.GtkRecentInfoCreateAppInfo, gtkLib, "gtk_recent_info_create_app_info")
+		bindSym(&ffi.Sym.GtkRecentInfoUnref, gtkLib, "gtk_recent_info_unref")
+		bindSym(&ffi.Sym.GAppInfoGetCommandline, gioLib, "g_app_info_get_commandline")
+		bindSym(&ffi.Sym.GShellParseArgv, glibLib, "g_shell_parse_argv")
 		executable := "/tmp/NSGo 'quoted' 100%.AppImage"
-		manager := gtkRecentManagerGetDefault()
+		manager := ffi.GtkRecentManagerGetDefault()
 		if err := addRecentFile(manager, shared, "dev.nsgo.quoted", executable); err != nil {
 			t.Error(err)
 			return
 		}
-		info := lookup(manager, cstr(linuxFileURI(shared)), nil)
+		info := ffi.GtkRecentManagerLookupItem(manager, cstr(linuxFileURI(shared)), nil)
 		if info == 0 {
 			t.Error("GTK did not find the quoted document")
 			return
 		}
-		defer infoUnref(info)
-		app := createApp(info, cstr("dev.nsgo.quoted"), nil)
+		defer ffi.GtkRecentInfoUnref(info)
+		app := ffi.GtkRecentInfoCreateAppInfo(info, cstr("dev.nsgo.quoted"), nil)
 		if app == 0 {
 			t.Error("GTK could not construct the recent document's app launcher")
 			return
@@ -159,11 +153,11 @@ func TestRecentFilesPreserveOtherApplications(t *testing.T) {
 		defer gObjectUnref(app)
 		var count int32
 		var argv uintptr
-		if parseArgs(getCommandline(app), &count, &argv, nil) == 0 || count < 2 {
+		if ffi.GShellParseArgv(ffi.GAppInfoGetCommandline(app), &count, &argv, nil) == 0 || count < 2 {
 			t.Error("GTK produced no document command")
 			return
 		}
-		defer gStrfreev(argv)
+		defer ffi.GStrfreev(argv)
 		args := unsafe.Slice((*uintptr)(cPointer(argv)), count)
 		if got := goString(args[0]); got != executable {
 			t.Errorf("recent executable %q, want %q", got, executable)
@@ -176,12 +170,12 @@ func TestRecentFilesPreserveOtherApplications(t *testing.T) {
 	w.onLoop(t, func() {
 		settings := gtkSettingsGetDefault()
 		was := settingBool(settings, "gtk-recent-files-enabled")
-		gObjectSetBool(settings, cstr("gtk-recent-files-enabled"), int32(0), uintptr(0))
-		defer gObjectSetBool(settings, cstr("gtk-recent-files-enabled"), boolInt(was), uintptr(0))
-		if err := addRecentFile(gtkRecentManagerGetDefault(), other, "dev.nsgo.disabled", "/tmp/disabled"); err != nil {
+		ffi.GObjectSetInt(settings, cstr("gtk-recent-files-enabled"), int32(0), uintptr(0))
+		defer ffi.GObjectSetInt(settings, cstr("gtk-recent-files-enabled"), boolInt(was), uintptr(0))
+		if err := addRecentFile(ffi.GtkRecentManagerGetDefault(), other, "dev.nsgo.disabled", "/tmp/disabled"); err != nil {
 			t.Error(err)
 		}
-		gSignalEmitByName(gtkRecentManagerGetDefault(), cstr("changed"))
+		ffi.GSignalEmitByName(ffi.GtkRecentManagerGetDefault(), cstr("changed"))
 	})
 	if data, err := os.ReadFile(filename); err != nil || strings.Contains(string(data), "dev.nsgo.disabled") {
 		t.Errorf("disabled history recorded an application: %v", err)

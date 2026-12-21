@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // videoFrameHost decodes core.ExtractVideoFrame's frames with GStreamer, the library the backend's sounds and code scanner use.
@@ -37,9 +38,9 @@ func (videoFrameHost) ExtractVideoFrame(ctx context.Context, path string, at tim
 		gstElementSetState(pipeline, gstStateNull)
 		gstObjectUnref(pipeline)
 	}()
-	src := gstBinGetByName(pipeline, cstr("src"))
-	sink := gstBinGetByName(pipeline, cstr("sink"))
-	bus := gstElementGetBus(pipeline)
+	src := ffi.GstBinGetByName(pipeline, cstr("src"))
+	sink := ffi.GstBinGetByName(pipeline, cstr("sink"))
+	bus := ffi.GstElementGetBus(pipeline)
 	defer func() {
 		for _, o := range []uintptr{src, sink, bus} {
 			if o != 0 {
@@ -51,7 +52,7 @@ func (videoFrameHost) ExtractVideoFrame(ctx context.Context, path string, at tim
 		return frame, errors.New("video frame: GStreamer did not make the pipeline's elements")
 	}
 	location := cstr(path)
-	gObjectSetPtr(src, cstr("location"), uintptr(unsafe.Pointer(location)), 0)
+	ffi.GObjectSetPointer(src, cstr("location"), uintptr(unsafe.Pointer(location)), 0)
 	runtime.KeepAlive(location)
 
 	deadline, ok := ctx.Deadline()
@@ -65,7 +66,7 @@ func (videoFrameHost) ExtractVideoFrame(ctx context.Context, path string, at tim
 		return frame, err
 	}
 	var length int64
-	if gstElementQueryDuration(pipeline, gstFormatTime, &length) != 0 && length > 0 {
+	if ffi.GstElementQueryDuration(pipeline, gstFormatTime, &length) != 0 && length > 0 {
 		frame.Duration = time.Duration(length)
 	}
 	if at > 0 {
@@ -73,14 +74,14 @@ func (videoFrameHost) ExtractVideoFrame(ctx context.Context, path string, at tim
 		if length > 0 {
 			target = min(target, max(length-int64(time.Millisecond), 0))
 		}
-		accurate := gstElementSeekSimple(pipeline, gstFormatTime, gstSeekFlush|gstSeekAccurate, target) != 0
+		accurate := ffi.GstElementSeekSimple(pipeline, gstFormatTime, gstSeekFlush|gstSeekAccurate, target) != 0
 		if !accurate {
-			gstElementSeekSimple(pipeline, gstFormatTime, gstSeekFlush|gstSeekKeyUnit, target)
+			ffi.GstElementSeekSimple(pipeline, gstFormatTime, gstSeekFlush|gstSeekKeyUnit, target)
 		}
 		err := prerollVideoFrame(ctx, pipeline, bus, deadline)
 		if errors.Is(err, driver.ErrNoVideoFrame) && accurate {
 			// If an accurate seek landed past the last video sample, fall back to the last keyframe.
-			if gstElementSeekSimple(pipeline, gstFormatTime, gstSeekFlush|gstSeekKeyUnit, target) != 0 {
+			if ffi.GstElementSeekSimple(pipeline, gstFormatTime, gstSeekFlush|gstSeekKeyUnit, target) != 0 {
 				err = prerollVideoFrame(ctx, pipeline, bus, deadline)
 			}
 		}
@@ -88,7 +89,7 @@ func (videoFrameHost) ExtractVideoFrame(ctx context.Context, path string, at tim
 			return frame, err
 		}
 	}
-	sample := gstAppSinkTryPullPreroll(sink, uint64(time.Second))
+	sample := ffi.GstAppSinkTryPullPreroll(sink, uint64(time.Second))
 	if sample == 0 {
 		return frame, videoFrameFailure(bus)
 	}
@@ -119,7 +120,7 @@ func prerollVideoFrame(ctx context.Context, pipeline, bus uintptr, deadline time
 			return driver.ErrNoVideoFrame
 		}
 		var state, pending int32
-		switch gstElementGetState(pipeline, &state, &pending, uint64(50*time.Millisecond)) {
+		switch ffi.GstElementGetState(pipeline, &state, &pending, uint64(50*time.Millisecond)) {
 		case gstStateChangeFail:
 			return videoFrameFailure(bus)
 		case gstStateChangeSuccess, gstStateChangeNoPreroll:

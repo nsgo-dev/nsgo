@@ -6,9 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
@@ -20,14 +19,13 @@ var (
 	wakeDBusCancel   uintptr
 	wakeDBusProxy    uintptr
 	wakeDBusHandler  uint64
-	wakeVariantBool  func(v uintptr) int32
 	bindSystemWakeDB = sync.OnceFunc(func() {
 		bindTimeZoneDBus()
-		purego.RegisterLibFunc(&wakeVariantBool, glibLib, "g_variant_get_boolean")
+		bindSym(&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean")
 	})
 
-	cbSystemWakeReady  = sync.OnceValue(func() uintptr { return purego.NewCallback(systemWakeProxyReady) })
-	cbSystemWakeSignal = sync.OnceValue(func() uintptr { return purego.NewCallback(systemWakeProxySignal) })
+	cbSystemWakeReady  = sync.OnceValue(func() uintptr { return ffi.SystemWakeProxyReady(systemWakeProxyReady) })
+	cbSystemWakeSignal = sync.OnceValue(func() uintptr { return ffi.SystemWakeProxySignal(systemWakeProxySignal) })
 )
 
 // acquireSystemWakeWatcher subscribes to systemd-logind's PrepareForSleep
@@ -48,13 +46,13 @@ func acquireSystemWakeWatcher() {
 		return
 	}
 	bindSystemWakeDB()
-	cancel := tzCancellableNew()
+	cancel := ffi.GCancellableNew()
 	const (
 		systemBus             = 1
 		doNotLoadProperties   = 1 << 0
 		doNotAutoStartService = 1 << 2
 	)
-	tzDBusProxyNewForBus(
+	ffi.GDbusProxyNewForBus(
 		systemBus,
 		doNotLoadProperties|doNotAutoStartService,
 		0,
@@ -75,7 +73,7 @@ func acquireSystemWakeWatcher() {
 	wakeWatchMu.Unlock()
 
 	if cancel != 0 {
-		tzCancellableCancel(cancel)
+		ffi.GCancellableCancel(cancel)
 		gObjectUnref(cancel)
 	}
 }
@@ -103,12 +101,12 @@ func releaseSystemWakeWatcher() {
 	wakeWatchMu.Unlock()
 
 	if cancel != 0 {
-		tzCancellableCancel(cancel)
+		ffi.GCancellableCancel(cancel)
 		gObjectUnref(cancel)
 	}
 	if proxy != 0 {
 		if handler != 0 {
-			tzSignalHandlerDisconnect(proxy, handler)
+			ffi.GSignalHandlerDisconnect(proxy, handler)
 		}
 		gObjectUnref(proxy)
 	}
@@ -116,9 +114,9 @@ func releaseSystemWakeWatcher() {
 
 func systemWakeProxyReady(source, result, gen uintptr) {
 	var err uintptr
-	proxy := tzDBusProxyNewForBusFinish(result, &err)
+	proxy := ffi.GDbusProxyNewForBusFinish(result, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 	if proxy == 0 {
 		return
@@ -137,14 +135,14 @@ func systemWakeProxyReady(source, result, gen uintptr) {
 func systemWakeProxySignal(proxy, sender, signalName, parameters, data uintptr) {
 	name := goString(signalName)
 	var hasArg, goingToSleep bool
-	if parameters != 0 && gVariantNChildren(parameters) >= 1 {
-		child := gVariantGetChildValue(parameters, 0)
+	if parameters != 0 && ffi.GVariantNChildren(parameters) >= 1 {
+		child := ffi.GVariantGetChildValue(parameters, 0)
 		if child != 0 {
-			if goString(gVariantGetTypeString(child)) == "b" {
+			if goString(ffi.GVariantGetTypeString(child)) == "b" {
 				hasArg = true
-				goingToSleep = wakeVariantBool(child) != 0
+				goingToSleep = ffi.GVariantGetBoolean(child) != 0
 			}
-			gVariantUnref(child)
+			ffi.GVariantUnref(child)
 		}
 	}
 	if linuxSystemWake.handlePrepareForSleep(name, hasArg, goingToSleep, time.Now()) {

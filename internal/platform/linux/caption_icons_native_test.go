@@ -12,10 +12,10 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestHiddenTitleBarSymbolicIcons switches the real GTK icon theme of an
@@ -80,53 +80,46 @@ func TestHiddenTitleBarSymbolicIcons(t *testing.T) {
 	writeIcon(root, "image-missing", image.Rect(1, 1, 15, 15))
 
 	var (
-		setString        func(uintptr, *byte, *byte, uintptr)
-		getSearchPath    func(uintptr) unsafe.Pointer
-		setSearchPath    func(uintptr, unsafe.Pointer)
-		getResourcePath  func(uintptr) unsafe.Pointer
-		setResourcePath  func(uintptr, unsafe.Pointer)
-		newControls      func(int32) uintptr
-		buttonChild      func(uintptr) uintptr
 		settings, theme  uintptr
 		native, provider uintptr
 		oldTheme, layout string
 		search, resource unsafe.Pointer
 	)
-	purego.RegisterLibFunc(&setString, gobjectLib, "g_object_set")
-	purego.RegisterLibFunc(&getSearchPath, gtkLib, "gtk_icon_theme_get_search_path")
-	purego.RegisterLibFunc(&setSearchPath, gtkLib, "gtk_icon_theme_set_search_path")
-	purego.RegisterLibFunc(&getResourcePath, gtkLib, "gtk_icon_theme_get_resource_path")
-	purego.RegisterLibFunc(&setResourcePath, gtkLib, "gtk_icon_theme_set_resource_path")
-	purego.RegisterLibFunc(&newControls, gtkLib, "gtk_window_controls_new")
-	purego.RegisterLibFunc(&buttonChild, gtkLib, "gtk_button_get_child")
-	setTheme := func(name string) { setString(settings, cstr("gtk-icon-theme-name"), cstr(name), 0) }
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GtkIconThemeGetSearchPath, gtkLib, "gtk_icon_theme_get_search_path")
+	bindSym(&ffi.Sym.GtkIconThemeSetSearchPath, gtkLib, "gtk_icon_theme_set_search_path")
+	bindSym(&ffi.Sym.GtkIconThemeGetResourcePath, gtkLib, "gtk_icon_theme_get_resource_path")
+	bindSym(&ffi.Sym.GtkIconThemeSetResourcePath, gtkLib, "gtk_icon_theme_set_resource_path")
+	bindSym(&ffi.Sym.GtkWindowControlsNew, gtkLib, "gtk_window_controls_new")
+	bindSym(&ffi.Sym.GtkButtonGetChild, gtkLib, "gtk_button_get_child")
+	setTheme := func(name string) { ffi.GObjectSetString(settings, cstr("gtk-icon-theme-name"), cstr(name), 0) }
 	w.onLoop(t, func() {
-		display := gtkWidgetGetDisplay(w.surface)
-		settings, theme = gtkSettingsGetDefault(), gtkIconThemeGetForDisplay(display)
+		display := ffi.GtkWidgetGetDisplay(w.surface)
+		settings, theme = gtkSettingsGetDefault(), ffi.GtkIconThemeGetForDisplay(display)
 		oldTheme, layout = settingString(settings, "gtk-icon-theme-name"), settingString(settings, "gtk-decoration-layout")
-		search, resource = getSearchPath(theme), getResourcePath(theme)
-		setSearchPath(theme, unsafe.Pointer(&[2]*byte{cstr(root), nil}))
-		setResourcePath(theme, unsafe.Pointer(&[1]*byte{}))
+		search, resource = ffi.GtkIconThemeGetSearchPath(theme), ffi.GtkIconThemeGetResourcePath(theme)
+		ffi.GtkIconThemeSetSearchPath(theme, unsafe.Pointer(&[2]*byte{cstr(root), nil}))
+		ffi.GtkIconThemeSetResourcePath(theme, unsafe.Pointer(&[1]*byte{}))
 		setTheme(fullTheme)
-		setString(settings, cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
-		provider = gtkCssProviderNew()
-		gtkCssProviderLoadFromString(provider, cstr("@define-color headerbar_fg_color #000; @define-color theme_unfocused_fg_color #000;"))
-		gtkStyleContextAddForDisplay(display, provider, 800)
-		native = newControls(1) // GTK_PACK_END
-		gtkWidgetSetDirection(w.surface, gtkTextDirLTR)
-		gtkBoxAppend(w.box, native)
+		ffi.GObjectSetString(settings, cstr("gtk-decoration-layout"), cstr(":minimize,maximize,close"), 0)
+		provider = ffi.GtkCssProviderNew()
+		ffi.GtkCssProviderLoadFromString(provider, cstr("@define-color headerbar_fg_color #000; @define-color theme_unfocused_fg_color #000;"))
+		ffi.GtkStyleContextAddProviderForDisplay(display, provider, 800)
+		native = ffi.GtkWindowControlsNew(1) // GTK_PACK_END
+		ffi.GtkWidgetSetDirection(w.surface, gtkTextDirLTR)
+		ffi.GtkBoxAppend(w.box, native)
 	})
 	t.Cleanup(func() {
 		w.onLoop(t, func() {
-			gtkBoxRemove(w.box, native)
-			gtkStyleContextRemoveDisplay(gtkWidgetGetDisplay(w.surface), provider)
+			ffi.GtkBoxRemove(w.box, native)
+			ffi.GtkStyleContextRemoveProviderForDisplay(ffi.GtkWidgetGetDisplay(w.surface), provider)
 			gObjectUnref(provider)
-			setSearchPath(theme, search)
-			setResourcePath(theme, resource)
-			gStrfreev(uintptr(search))
-			gStrfreev(uintptr(resource))
+			ffi.GtkIconThemeSetSearchPath(theme, search)
+			ffi.GtkIconThemeSetResourcePath(theme, resource)
+			ffi.GStrfreev(uintptr(search))
+			ffi.GStrfreev(uintptr(resource))
 			setTheme(oldTheme)
-			setString(settings, cstr("gtk-decoration-layout"), cstr(layout), 0)
+			ffi.GObjectSetString(settings, cstr("gtk-decoration-layout"), cstr(layout), 0)
 		})
 	})
 
@@ -142,14 +135,14 @@ func TestHiddenTitleBarSymbolicIcons(t *testing.T) {
 		return readCaptionWidgetMask(t, w.surface, x, y, false)
 	}
 	nativeMask := func(b caption.Button) captionPixelMask {
-		button := gtkWidgetGetFirstChild(native)
+		button := ffi.GtkWidgetGetFirstChild(native)
 		for i := caption.Minimize; i < b && button != 0; i++ {
-			button = gtkWidgetGetNextSibling(button)
+			button = ffi.GtkWidgetGetNextSibling(button)
 		}
 		if button == 0 {
 			return captionPixelMask{}
 		}
-		icon := buttonChild(button)
+		icon := ffi.GtkButtonGetChild(button)
 		x, y := float32(gtkWidgetGetWidth(icon))/2-8, float32(gtkWidgetGetHeight(icon))/2-8
 		return readCaptionWidgetMask(t, icon, x, y, true)
 	}
@@ -187,11 +180,11 @@ func TestHiddenTitleBarSymbolicIcons(t *testing.T) {
 	}) {
 		t.Fatal("theme change did not paint the new close icon and the missing minimize icon's low, one-point bar")
 	}
-	w.onLoop(t, func() { gtkWidgetSetDirection(w.surface, gtkTextDirRTL) })
+	w.onLoop(t, func() { ffi.GtkWidgetSetDirection(w.surface, gtkTextDirRTL) })
 	if !waitPixels(func() bool { return appMask(caption.Minimize) == captionRectangleMask(rtlMinimize) }) {
 		t.Fatal("RTL did not paint the direction-specific minimize icon")
 	}
-	w.onLoop(t, func() { gtkWidgetSetDirection(w.surface, gtkTextDirLTR) })
+	w.onLoop(t, func() { ffi.GtkWidgetSetDirection(w.surface, gtkTextDirLTR) })
 	if !waitPixels(func() bool { return appMask(caption.Minimize)[10][8] }) {
 		t.Fatal("LTR did not restore the minimize fallback")
 	}
@@ -206,14 +199,14 @@ func TestHiddenTitleBarSymbolicIcons(t *testing.T) {
 	// theme's restore icon, not the maximize icon or the geometry fallback.
 	w.onLoop(t, func() {
 		c := w.captionIcons()
-		snap := gtkSnapshotNew()
+		snap := ffi.GtkSnapshotNew()
 		if icon := c.paintable(caption.Maximize, true); icon != 0 {
 			c.snapshot(icon, snap, 0, 0, driver.RGB(0))
 		}
 		if readCaptionMask(t, snap, true) != captionRectangleMask(icons[3].ink) {
 			t.Error("maximized paintable does not render window-restore-symbolic")
 		}
-		gtkWindowMaximize(w.win)
+		ffi.GtkWindowMaximize(w.win)
 	})
 	for deadline := time.Now().Add(1500 * time.Millisecond); ; time.Sleep(10 * time.Millisecond) {
 		var maximized bool
@@ -261,17 +254,17 @@ func readCaptionWidgetMask(t *testing.T, widget uintptr, x, y float32, transpare
 	if width <= 0 || height <= 0 {
 		return captionPixelMask{}
 	}
-	paintable := gtkWidgetPaintableNew(widget)
+	paintable := ffi.GtkWidgetPaintableNew(widget)
 	defer gObjectUnref(paintable)
-	snap := gtkSnapshotNew()
+	snap := ffi.GtkSnapshotNew()
 	gtkSnapshotTranslate(snap, &graphenePoint{-x, -y})
-	gdkPaintableSnapshot(paintable, snap, float64(width), float64(height))
+	ffi.GdkPaintableSnapshot(paintable, snap, float64(width), float64(height))
 	return readCaptionMask(t, snap, transparent)
 }
 
 func readCaptionMask(t *testing.T, snap uintptr, transparent bool) (mask captionPixelMask) {
 	t.Helper()
-	node := gtkSnapshotFreeToNode(snap)
+	node := ffi.GtkSnapshotFreeToNode(snap)
 	if node == 0 {
 		return mask
 	}

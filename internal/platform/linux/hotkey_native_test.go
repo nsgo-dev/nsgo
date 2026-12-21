@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -78,7 +79,7 @@ func TestGlobalShortcutsReachTheBackend(t *testing.T) {
 			t.Error("the signal's arguments did not parse")
 			return
 		}
-		defer gVariantUnref(params)
+		defer ffi.GVariantUnref(params)
 		shortcutPath := cstr(globalShortcutPath)
 		globalHotKeyActivated(0, 0, uintptr(unsafe.Pointer(shortcutPath)), 0, 0, params, w.handle)
 		runtime.KeepAlive(shortcutPath)
@@ -122,32 +123,31 @@ func TestGlobalShortcutFromAnotherClient(t *testing.T) {
 	if !bindDesktopXlib() || !bindXPointer() || !xWebInput.ready {
 		t.Skip("needs Xlib and XTest")
 	}
-	x := &desktopXlib
-	display := x.openDisplay(nil)
+	display := ffi.XOpenDisplay(nil)
 	if display == 0 {
 		t.Fatal("cannot open the other client's X11 connection")
 	}
-	defer x.closeDisplay(display)
+	defer ffi.XCloseDisplay(display)
 	var xtestEvent, xtestError, xtestMajor, xtestMinor int32
-	if xWebInput.queryExtension(display, &xtestEvent, &xtestError, &xtestMajor, &xtestMinor) == 0 {
+	if ffi.XTestQueryExtension(display, &xtestEvent, &xtestError, &xtestMajor, &xtestMinor) == 0 {
 		t.Skip("needs the XTEST server extension")
 	}
-	other := x.createWindow(display, x.rootWindow(display), 0, 0, 100, 100, 0, 0, 0)
-	defer x.destroyWindow(display, other)
-	x.selectInput(display, other, 1) // KeyPressMask
+	other := ffi.XCreateSimpleWindow(display, ffi.XDefaultRootWindow(display), 0, 0, 100, 100, 0, 0, 0)
+	defer ffi.XDestroyWindow(display, other)
+	ffi.XSelectInput(display, other, 1) // KeyPressMask
 	// Map independently of a window manager, which may otherwise defer the MapRequest until after the test asks the server to focus this window.
 	x11ChangeWindowAttributes(display, other, x11CWOverrideRedirect, &x11WindowAttributes{overrideRedirect: 1})
-	xPointer.mapWindow(display, other)
-	x.sync(display, 0)
-	xWebInput.setInputFocus(display, other, 1, 0)
-	x.sync(display, 0)
+	ffi.XMapWindow(display, other)
+	ffi.XSync(display, 0)
+	ffi.XSetInputFocus(display, other, 1, 0)
+	ffi.XSync(display, 0)
 	var focus uintptr
 	var revert int32
-	xWebInput.getInputFocus(display, &focus, &revert)
+	ffi.XGetInputFocus(display, &focus, &revert)
 	if focus != other {
 		t.Fatalf("keyboard focus = %#x, want the other client %#x", focus, other)
 	}
-	codes := []uint32{uint32(xWebInput.keysymToKeycode(display, 0xffe3)), uint32(xWebInput.keysymToKeycode(display, 0xffe9)), uint32(xWebInput.keysymToKeycode(display, 'k'))}
+	codes := []uint32{uint32(ffi.XKeysymToKeycode(display, 0xffe3)), uint32(ffi.XKeysymToKeycode(display, 0xffe9)), uint32(ffi.XKeysymToKeycode(display, 'k'))}
 	for _, code := range codes {
 		if code == 0 {
 			t.Skip("the keymap lacks Control_L, Alt_L or k")
@@ -159,12 +159,12 @@ func TestGlobalShortcutFromAnotherClient(t *testing.T) {
 		var down []uint32
 		defer func() {
 			for _, d := range slices.Backward(down) {
-				xWebInput.fakeKey(display, d, 0, 0)
+				ffi.XTestFakeKeyEvent(display, d, 0, 0)
 			}
-			x.sync(display, 0)
+			ffi.XSync(display, 0)
 		}()
 		for _, code := range codes {
-			if xWebInput.fakeKey(display, code, 1, 0) == 0 {
+			if ffi.XTestFakeKeyEvent(display, code, 1, 0) == 0 {
 				t.Fatal("XTest refused the key press")
 			}
 			down = append(down, code)
@@ -176,7 +176,7 @@ func TestGlobalShortcutFromAnotherClient(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the global shortcut did not fire with another client focused")
 	}
-	xWebInput.getInputFocus(display, &focus, &revert)
+	ffi.XGetInputFocus(display, &focus, &revert)
 	if focus != other {
 		t.Errorf("the shortcut took keyboard focus from the other client")
 	}
@@ -194,16 +194,16 @@ func TestGlobalShortcutFromAnotherClient(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	// Remove the modifier events that the grabbed press left with the client.
-	for x.pending(display) != 0 {
+	for ffi.XPending(display) != 0 {
 		var event desktopEvent
-		x.nextEvent(display, &event)
+		xNextEvent(display, &event)
 	}
 	press()
 	var received bool
-	for x.pending(display) != 0 {
+	for ffi.XPending(display) != 0 {
 		var event desktopEvent
-		x.nextEvent(display, &event)
-		if event.typ == x11KeyPress && *(*uint32)(unsafe.Add(unsafe.Pointer(&event), 84)) == uint32(xWebInput.keysymToKeycode(display, 'k')) {
+		xNextEvent(display, &event)
+		if event.typ == x11KeyPress && *(*uint32)(unsafe.Add(unsafe.Pointer(&event), 84)) == uint32(ffi.XKeysymToKeycode(display, 'k')) {
 			received = true
 		}
 	}
@@ -224,35 +224,26 @@ func holdX11Combo(t *testing.T, combo string) {
 	if err != nil {
 		t.Skip("no libX11")
 	}
-	var (
-		openDisplay  func(name *byte) uintptr
-		closeDisplay func(display uintptr) int32
-		defaultRoot  func(display uintptr) uintptr
-		stringToSym  func(name *byte) uintptr
-		symToCode    func(display, keysym uintptr) uint8
-		grabKey      func(display uintptr, keycode int32, modifiers uint32, root uintptr, ownerEvents, pointerMode, keyboardMode int32) int32
-		syncDisplay  func(display uintptr, discard int32) int32
-	)
-	purego.RegisterLibFunc(&openDisplay, lib, "XOpenDisplay")
-	purego.RegisterLibFunc(&closeDisplay, lib, "XCloseDisplay")
-	purego.RegisterLibFunc(&defaultRoot, lib, "XDefaultRootWindow")
-	purego.RegisterLibFunc(&stringToSym, lib, "XStringToKeysym")
-	purego.RegisterLibFunc(&symToCode, lib, "XKeysymToKeycode")
-	purego.RegisterLibFunc(&grabKey, lib, "XGrabKey")
-	purego.RegisterLibFunc(&syncDisplay, lib, "XSync")
-	display := openDisplay(nil)
+	bindSym(&ffi.Sym.XOpenDisplay, lib, "XOpenDisplay")
+	bindSym(&ffi.Sym.XCloseDisplay, lib, "XCloseDisplay")
+	bindSym(&ffi.Sym.XDefaultRootWindow, lib, "XDefaultRootWindow")
+	bindSym(&ffi.Sym.XStringToKeysym, lib, "XStringToKeysym")
+	bindSym(&ffi.Sym.XKeysymToKeycode, lib, "XKeysymToKeycode")
+	bindSym(&ffi.Sym.XGrabKey, lib, "XGrabKey")
+	bindSym(&ffi.Sym.XSync, lib, "XSync")
+	display := ffi.XOpenDisplay(nil)
 	if display == 0 {
 		t.Skip("no X11 display")
 	}
-	t.Cleanup(func() { closeDisplay(display) })
+	t.Cleanup(func() { ffi.XCloseDisplay(display) })
 	parts := strings.Split(combo, "+")
 	mods, ok := x11TriggerModifiers(parts[:len(parts)-1])
-	keycode := symToCode(display, stringToSym(cstr(parts[len(parts)-1])))
+	keycode := ffi.XKeysymToKeycode(display, ffi.XStringToKeysym(cstr(parts[len(parts)-1])))
 	if !ok || keycode == 0 {
 		t.Fatalf("no grab for %s", combo)
 	}
-	grabKey(display, int32(keycode), mods, defaultRoot(display), 0, x11GrabModeAsync, x11GrabModeAsync)
-	syncDisplay(display, 0)
+	ffi.XGrabKey(display, int32(keycode), mods, ffi.XDefaultRootWindow(display), 0, x11GrabModeAsync, x11GrabModeAsync)
+	ffi.XSync(display, 0)
 }
 
 // hotKeyStatesApp registers keys as global shortcuts and shows their states in the window's title, after title and each separated by |.

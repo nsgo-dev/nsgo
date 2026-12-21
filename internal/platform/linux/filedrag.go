@@ -3,9 +3,10 @@
 package linux
 
 import (
-	"github.com/ebitengine/purego"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // fileDragOut follows files dragged out of the window: the surface's
@@ -25,12 +26,12 @@ func (v *view) dragsFiles() bool { return driver.DragsFiles(v.events, v.viewProp
 // setupFileDrag adds the surface's drag source, which prepares a drag only from
 // a view offering files.
 func (w *window) setupFileDrag() {
-	source := gtkDragSourceNew()
-	gtkGestureSingleSetButton(source, 1)
+	source := ffi.GtkDragSourceNew()
+	ffi.GtkGestureSingleSetButton(source, 1)
 	gSignalConnect(source, "prepare", cbFileDragPrepare, w.handle)
 	gSignalConnect(source, "drag-cancel", cbFileDragCancel, w.handle)
 	gSignalConnect(source, "drag-end", cbFileDragEnd, w.handle)
-	gtkWidgetAddController(w.surface, source)
+	ffi.GtkWidgetAddController(w.surface, source)
 }
 
 // prepareFileDrag returns the content a drag from the press's view carries, 0
@@ -43,7 +44,7 @@ func (w *window) prepareFileDrag(source uintptr, at driver.Point) uintptr {
 	}
 	var files []uintptr
 	for _, path := range v.viewProps().DragFileList() {
-		files = append(files, gFileNewForPath(cstr(path)))
+		files = append(files, ffi.GFileNewForPath(cstr(path)))
 	}
 	defer func() {
 		for _, f := range files {
@@ -51,15 +52,15 @@ func (w *window) prepareFileDrag(source uintptr, at driver.Point) uintptr {
 		}
 	}()
 	var value gValue
-	gValueInit(&value, gdkFileListGetType())
-	gValueTakeBoxed(&value, gdkFileListNewFromArray(&files[0], uintptr(len(files))))
+	gValueInit(&value, ffi.GdkFileListGetType())
+	gValueTakeBoxed(&value, ffi.GdkFileListNewFromArray(&files[0], uintptr(len(files))))
 	content := gdkContentProviderNewForValue(&value)
 	gValueUnset(&value)
 	actions := uint32(gdkActionCopy | gdkActionLink)
 	if v.viewProps().DragFilesMove {
 		actions |= gdkActionMove
 	}
-	gtkDragSourceSetActions(source, actions)
+	ffi.GtkDragSourceSetActions(source, actions)
 	w.cancelLongPress()
 	if w.pressedDown {
 		w.pressedDown = false
@@ -89,7 +90,7 @@ func (w *window) endFileDrag(drag uintptr) {
 	}
 	op := driver.DragOperationNone
 	if !cancelled && drag != 0 {
-		op = gdkActionToDriverOp(gdkDragGetSelectedAction(drag))
+		op = gdkActionToDriverOp(ffi.GdkDragGetSelectedAction(drag))
 	}
 	w.engine.Dispatch(driver.Event{Kind: driver.EventDragFilesEnd, ID: v.id, Index: op})
 }
@@ -123,22 +124,22 @@ const (
 
 // The bindings of drags out of the app.
 var (
-	gtkDragSourceNew                    func() uintptr
-	gtkDragSourceSetActions             func(uintptr, uint32)
-	gdkDragGetSelectedAction            func(uintptr) uint32
-	gdkContentProviderNewForValue       func(*gValue) uintptr
 	cbFileDragPrepare, cbFileDragCancel uintptr
 	cbFileDragEnd                       uintptr
 )
 
 // bindFileDrag registers the bindings of drags out of the app; bind calls it.
 func bindFileDrag() {
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gtkDragSourceNew, "gtk_drag_source_new")
-	gtk(&gtkDragSourceSetActions, "gtk_drag_source_set_actions")
-	gtk(&gdkDragGetSelectedAction, "gdk_drag_get_selected_action")
-	bindSyscall(&gdkContentProviderNewForValue, gtkLib, "gdk_content_provider_new_for_value")
-	cbFileDragPrepare = newCallback(fileDragPrepareCallback)
-	cbFileDragCancel = newCallback(fileDragCancelCallback)
-	cbFileDragEnd = newCallback(fileDragEndCallback)
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GtkDragSourceNew, "gtk_drag_source_new")
+	gtk(&ffi.Sym.GtkDragSourceSetActions, "gtk_drag_source_set_actions")
+	gtk(&ffi.Sym.GdkDragGetSelectedAction, "gdk_drag_get_selected_action")
+	bindSym(&ffi.Sym.GdkContentProviderNewForValue, gtkLib, "gdk_content_provider_new_for_value")
+	cbFileDragPrepare = ffi.FileDragPrepareCallback(fileDragPrepareCallback)
+	cbFileDragCancel = ffi.FileDragCancelCallback(fileDragCancelCallback)
+	cbFileDragEnd = ffi.FileDragEndCallback(fileDragEndCallback)
+}
+
+func gdkContentProviderNewForValue(a0 *gValue) uintptr {
+	return ffi.GdkContentProviderNewForValue(unsafe.Pointer(a0))
 }

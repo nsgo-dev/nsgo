@@ -15,10 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 type linuxSound struct {
@@ -366,7 +366,7 @@ var (
 )
 
 func audioRouteCallback() uintptr {
-	audioRouteOnce.Do(func() { audioRouteCB = purego.NewCallback(audioRouteBusMessage) })
+	audioRouteOnce.Do(func() { audioRouteCB = ffi.AudioRouteBusMessage(audioRouteBusMessage) })
 	return audioRouteCB
 }
 
@@ -395,14 +395,14 @@ func (a *linuxAudio) watchRoute() {
 	if mon == 0 {
 		return
 	}
-	gstDeviceMonitorAddFilter(mon, cstr("Audio/Sink"), 0)
-	bus := gstDeviceMonitorGetBus(mon)
+	ffi.GstDeviceMonitorAddFilter(mon, cstr("Audio/Sink"), 0)
+	bus := ffi.GstDeviceMonitorGetBus(mon)
 	if bus == 0 {
 		gstObjectUnref(mon)
 		return
 	}
-	watch := gstBusAddWatch(bus, audioRouteCallback(), a.root.handle)
-	if gstDeviceMonitorStart(mon) == 0 {
+	watch := ffi.GstBusAddWatch(bus, audioRouteCallback(), a.root.handle)
+	if ffi.GstDeviceMonitorStart(mon) == 0 {
 		if watch != 0 {
 			gSourceRemove(watch)
 		}
@@ -419,7 +419,7 @@ func (a *linuxAudio) stopRouteWatch() {
 		a.monitorWatch = 0
 	}
 	if a.deviceMonitor != 0 {
-		gstDeviceMonitorStop(a.deviceMonitor)
+		ffi.GstDeviceMonitorStop(a.deviceMonitor)
 		gstObjectUnref(a.deviceMonitor)
 		a.deviceMonitor = 0
 	}
@@ -430,7 +430,7 @@ func (a *linuxAudio) stopRouteWatch() {
 }
 
 func audioTickCallback() uintptr {
-	audioTickOnce.Do(func() { audioTickCB = purego.NewCallback(audioTick) })
+	audioTickOnce.Do(func() { audioTickCB = ffi.AudioTick(audioTick) })
 	return audioTickCB
 }
 
@@ -490,7 +490,7 @@ func (w *window) closeAudio() {
 	if w == root {
 		// The tick stops with the window, so the seeks end here: GtkMediaFile learns of them through the main context.
 		for deadline := time.Now().Add(retiredStreamWait); a.releaseRetired(time.Now()) && time.Now().Before(deadline); {
-			gMainContextIteration(0, 0)
+			ffi.GMainContextIteration(0, 0)
 			time.Sleep(time.Millisecond)
 		}
 		for _, r := range a.retired {

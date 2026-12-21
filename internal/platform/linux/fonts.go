@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -19,14 +20,9 @@ import (
 var (
 	fontGeneration atomic.Uint64
 	fontconfig     struct {
-		once    sync.Once
-		err     error
-		addFile func(config uintptr, file *byte) int32
+		once sync.Once
+		err  error
 	}
-	// Pango's: the default font map the main thread draws with, and what
-	// tells it fontconfig's fonts changed.
-	pangoCairoFontMapGetDefault func() uintptr
-	pangoFcFontMapConfigChanged func(fontMap uintptr)
 )
 
 // loadFontconfig loads fontconfig's application fonts.
@@ -37,7 +33,7 @@ func loadFontconfig() error {
 			fontconfig.err = err
 			return
 		}
-		purego.RegisterLibFunc(&fontconfig.addFile, lib, "FcConfigAppFontAddFile")
+		bindSym(&ffi.Sym.FcConfigAppFontAddFile, lib, "FcConfigAppFontAddFile")
 	})
 	return fontconfig.err
 }
@@ -53,7 +49,7 @@ func registerFonts(paths []string) {
 		logging.Errorf("nsgo: fonts: %v", err)
 		return
 	}
-	addFile := fontconfig.addFile
+	addFile := ffi.FcConfigAppFontAddFile
 	addAll := func() {
 		for _, p := range paths {
 			file := filepath.Join(imageload.ResourceRoot, filepath.FromSlash(p))
@@ -101,7 +97,7 @@ func writeFontCacheFile(data []byte) (string, error) {
 // advances fontGeneration. Callers must be on the GTK main thread (windowed)
 // or hold headlessPangoMu (windowless).
 func registerFontFileLocked(file string) error {
-	if fontconfig.addFile(0, cstr(file)) == 0 {
+	if ffi.FcConfigAppFontAddFile(0, cstr(file)) == 0 {
 		return errors.New("fontconfig cannot read it")
 	}
 	fontGeneration.Add(1)
@@ -143,8 +139,8 @@ func (w *window) RegisterFont(data []byte) error {
 				return true
 			})
 		}
-		if pangoFcFontMapConfigChanged != nil {
-			pangoFcFontMapConfigChanged(pangoCairoFontMapGetDefault())
+		if ffi.Sym.PangoFcFontMapConfigChanged != 0 {
+			ffi.PangoFcFontMapConfigChanged(ffi.PangoCairoFontMapGetDefault())
 			clearMainFonts()
 		}
 	}) {

@@ -10,9 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Sharing on Linux tries the XDG desktop portal's OpenURI chooser (with
@@ -28,17 +27,8 @@ const (
 	fileManagerIface = "org.freedesktop.FileManager1"
 )
 
-var (
-	gVariantNewHandle                     func(v int32) uintptr
-	gUnixFDListNew                        func() uintptr
-	gUnixFDListAppend                     func(list uintptr, fd int32, err *uintptr) int32
-	gDBusConnectionCallWithUnixFDListSync func(conn uintptr, name, path, iface, method *byte,
-		params, replyType uintptr, flags uint32, timeout int32,
-		fdList uintptr, outFDList *uintptr, cancellable uintptr, err *uintptr) uintptr
-)
-
 var cbSharePortalResponse = sync.OnceValue(func() uintptr {
-	return purego.NewCallback(sharePortalResponse)
+	return ffi.SharePortalResponse(sharePortalResponse)
 })
 
 var bindShareOnce sync.Once
@@ -46,10 +36,10 @@ var bindShareOnce sync.Once
 func bindShare() {
 	bindShareOnce.Do(func() {
 		bindGlobalHotKeys()
-		purego.RegisterLibFunc(&gVariantNewHandle, glibLib, "g_variant_new_handle")
-		purego.RegisterLibFunc(&gUnixFDListNew, gioLib, "g_unix_fd_list_new")
-		purego.RegisterLibFunc(&gUnixFDListAppend, gioLib, "g_unix_fd_list_append")
-		purego.RegisterLibFunc(&gDBusConnectionCallWithUnixFDListSync, gioLib, "g_dbus_connection_call_with_unix_fd_list_sync")
+		bindSym(&ffi.Sym.GVariantNewHandle, glibLib, "g_variant_new_handle")
+		bindSym(&ffi.Sym.GUnixFdListNew, gioLib, "g_unix_fd_list_new")
+		bindSym(&ffi.Sym.GUnixFdListAppend, gioLib, "g_unix_fd_list_append")
+		bindSym(&ffi.Sym.GDbusConnectionCallWithUnixFdListSync, gioLib, "g_dbus_connection_call_with_unix_fd_list_sync")
 	})
 }
 
@@ -140,8 +130,8 @@ func (w *window) share(r driver.ShareRequest, id uint32) {
 					var reply uintptr
 					if plan.kind == linuxShareURI {
 						reply = portalCall(bus, globalShortcutPath, openURIIface, "OpenURI",
-							gVariantNewString(cstr(parent)),
-							gVariantNewString(cstr(plan.uri)),
+							ffi.GVariantNewString(cstr(parent)),
+							ffi.GVariantNewString(cstr(plan.uri)),
 							portalShareOptions(token))
 					} else {
 						reply = portalOpenFile(bus, parent, plan.paths[0], token)
@@ -156,7 +146,7 @@ func (w *window) share(r driver.ShareRequest, id uint32) {
 						return
 					}
 					actual := portalTupleText(reply, 0)
-					gVariantUnref(reply)
+					ffi.GVariantUnref(reply)
 					if actual != "" && actual != expected {
 						w.post(func() { rebindLinuxShare(pending.key, actual) })
 					}
@@ -199,7 +189,7 @@ func (w *window) closeShares() {
 	linuxSharesMu.Unlock()
 	for _, req := range owned {
 		if req.sub != 0 {
-			gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+			ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 			req.sub = 0
 		}
 	}
@@ -211,7 +201,7 @@ func registerLinuxShare(w *window, id uint32, bus uintptr, requestPath string, p
 	linuxSharesMu.Lock()
 	linuxShares[key] = req
 	linuxSharesMu.Unlock()
-	sub := gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
+	sub := ffi.GDbusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
 		cstr(requestPath), nil, 0, cbSharePortalResponse(), key, 0)
 	if sub == 0 {
 		linuxSharesMu.Lock()
@@ -229,7 +219,7 @@ func cancelLinuxShare(key uintptr) {
 	delete(linuxShares, key)
 	linuxSharesMu.Unlock()
 	if req != nil && req.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 		req.sub = 0
 	}
 }
@@ -242,10 +232,10 @@ func rebindLinuxShare(key uintptr, actual string) {
 		return
 	}
 	if req.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 	}
 	req.request = actual
-	req.sub = gDBusConnectionSignalSubscribe(req.bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
+	req.sub = ffi.GDbusConnectionSignalSubscribe(req.bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
 		cstr(actual), nil, 0, cbSharePortalResponse(), key, 0)
 }
 
@@ -258,7 +248,7 @@ func sharePortalResponse(conn, sender, path, iface, signal, params, data uintptr
 		return
 	}
 	if req.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(req.bus, req.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(req.bus, req.sub)
 		req.sub = 0
 	}
 	if req.w.closing.Load() || req.w.engine == nil {
@@ -313,16 +303,16 @@ func portalOpenFile(bus uintptr, parent, path, token string) uintptr {
 	}
 	defer f.Close()
 
-	fdList := gUnixFDListNew()
+	fdList := ffi.GUnixFdListNew()
 	if fdList == 0 {
 		return 0
 	}
 	defer gObjectUnref(fdList)
 
 	var gerr uintptr
-	idx := gUnixFDListAppend(fdList, int32(f.Fd()), &gerr)
+	idx := ffi.GUnixFdListAppend(fdList, int32(f.Fd()), &gerr)
 	if gerr != 0 {
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return 0
 	}
 	if idx < 0 {
@@ -330,8 +320,8 @@ func portalOpenFile(bus uintptr, parent, path, token string) uintptr {
 	}
 
 	args := []uintptr{
-		gVariantNewString(cstr(parent)),
-		gVariantNewHandle(idx),
+		ffi.GVariantNewString(cstr(parent)),
+		ffi.GVariantNewHandle(idx),
 		portalShareOptions(token),
 	}
 	ok := true
@@ -340,7 +330,7 @@ func portalOpenFile(bus uintptr, parent, path, token string) uintptr {
 			ok = false
 			continue
 		}
-		args[i] = gVariantTakeRef(arg)
+		args[i] = ffi.GVariantTakeRef(arg)
 	}
 	defer func() {
 		for _, arg := range args {
@@ -350,11 +340,11 @@ func portalOpenFile(bus uintptr, parent, path, token string) uintptr {
 	if !ok {
 		return 0
 	}
-	params := gVariantNewTuple(&args[0], uintptr(len(args)))
-	reply := gDBusConnectionCallWithUnixFDListSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
+	params := ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
+	reply := ffi.GDbusConnectionCallWithUnixFdListSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
 		cstr(openURIIface), cstr("OpenFile"), params, 0, 0, -1, fdList, nil, 0, &gerr)
 	if gerr != 0 {
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return 0
 	}
 	return reply
@@ -366,24 +356,24 @@ func fileManagerShowItems(bus uintptr, paths []string) bool {
 	}
 	uris := make([]uintptr, len(paths))
 	for i, p := range paths {
-		uris[i] = gVariantNewString(cstr(linuxFileURI(p)))
+		uris[i] = ffi.GVariantNewString(cstr(linuxFileURI(p)))
 	}
-	strType := gVariantTypeNew(cstr("s"))
-	defer gVariantTypeFree(strType)
-	arr := gVariantNewArray(strType, &uris[0], uintptr(len(uris)))
-	startup := gVariantNewString(cstr(""))
-	args := []uintptr{gVariantTakeRef(arr), gVariantTakeRef(startup)}
+	strType := ffi.GVariantTypeNew(cstr("s"))
+	defer ffi.GVariantTypeFree(strType)
+	arr := ffi.GVariantNewArray(strType, &uris[0], uintptr(len(uris)))
+	startup := ffi.GVariantNewString(cstr(""))
+	args := []uintptr{ffi.GVariantTakeRef(arr), ffi.GVariantTakeRef(startup)}
 	defer func() {
 		for _, arg := range args {
 			gVariantUnrefNonZero(arg)
 		}
 	}()
-	params := gVariantNewTuple(&args[0], uintptr(len(args)))
+	params := ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	var gerr uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(fileManagerName), cstr(fileManagerPath),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(fileManagerName), cstr(fileManagerPath),
 		cstr(fileManagerIface), cstr("ShowItems"), params, 0, 0, -1, 0, &gerr)
 	if gerr != 0 {
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return false
 	}
 	gVariantUnrefNonZero(reply)

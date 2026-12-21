@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -18,11 +19,6 @@ import (
 // frameXClient observes native geometry, focus and stacking through a separate X connection. It never substitutes a window manager's replies.
 type frameXClient struct {
 	display, root uintptr
-	translate     func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32
-	queryTree     func(uintptr, uintptr, *uintptr, *uintptr, *uintptr, *uint32) int32
-	move          func(uintptr, uintptr, int32, int32) int32
-	motion        func(uintptr, int32, int32, int32, uintptr) int32
-	button        func(uintptr, uint32, int32, uintptr) int32
 }
 
 func openFrameXClient(t *testing.T) *frameXClient {
@@ -34,15 +30,15 @@ func openFrameXClient(t *testing.T) *frameXClient {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &frameXClient{display: desktopXlib.openDisplay(nil)}
+	c := &frameXClient{display: ffi.XOpenDisplay(nil)}
 	if c.display == 0 {
 		t.Skip("no X display")
 	}
-	c.root = desktopXlib.rootWindow(c.display)
-	purego.RegisterLibFunc(&c.translate, lib, "XTranslateCoordinates")
-	purego.RegisterLibFunc(&c.queryTree, lib, "XQueryTree")
-	purego.RegisterLibFunc(&c.move, lib, "XMoveWindow")
-	t.Cleanup(func() { desktopXlib.closeDisplay(c.display) })
+	c.root = ffi.XDefaultRootWindow(c.display)
+	bindSym(&ffi.Sym.XTranslateCoordinates, lib, "XTranslateCoordinates")
+	bindSym(&ffi.Sym.XQueryTree, lib, "XQueryTree")
+	bindSym(&ffi.Sym.XMoveWindow, lib, "XMoveWindow")
+	t.Cleanup(func() { ffi.XCloseDisplay(c.display) })
 	return c
 }
 
@@ -51,10 +47,10 @@ func (c *frameXClient) property(window uintptr, name string, typ uintptr) []uint
 	var format int32
 	var count, after uint
 	var data *byte
-	atom := desktopXlib.internAtom(c.display, cstr(name), 0)
-	status := desktopXlib.getProperty(c.display, window, atom, 0, 1024, 0, typ, &actual, &format, &count, &after, &data)
+	atom := ffi.XInternAtom(c.display, cstr(name), 0)
+	status := ffi.XGetWindowPropertyBytes(c.display, window, atom, 0, 1024, 0, typ, &actual, &format, &count, &after, &data)
 	if data != nil {
-		defer desktopXlib.free(data)
+		defer ffi.XFreeBytes(data)
 	}
 	if status != 0 || actual != typ || format != 32 || data == nil || count > 1024 {
 		return nil
@@ -68,9 +64,9 @@ func (c *frameXClient) outerPosition(window uintptr) driver.Point {
 	for range 8 {
 		var root, parent, children uintptr
 		var n uint32
-		ok := c.queryTree(c.display, outer, &root, &parent, &children, &n)
+		ok := ffi.XQueryTree(c.display, outer, &root, &parent, &children, &n)
 		if children != 0 {
-			desktopXlib.free((*byte)(cPointer(children)))
+			ffi.XFreeBytes((*byte)(cPointer(children)))
 		}
 		if ok == 0 || parent == c.root || parent == 0 {
 			break
@@ -79,7 +75,7 @@ func (c *frameXClient) outerPosition(window uintptr) driver.Point {
 	}
 	var x, y int32
 	var child uintptr
-	c.translate(c.display, outer, c.root, 0, 0, &x, &y, &child)
+	ffi.XTranslateCoordinates(c.display, outer, c.root, 0, 0, &x, &y, &child)
 	position := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
 	if shadow := c.property(window, "_GTK_FRAME_EXTENTS", desktopXACardinal); len(shadow) == 4 {
 		position.X += driver.Points(shadow[0])
@@ -119,9 +115,9 @@ func TestWindowFrameMovesOnX11AndReportsNativeMoves(t *testing.T) {
 				if !w.canPlace() {
 					return
 				}
-				gtkWindowSetDecorated(w.win, boolInt(decorated))
+				ffi.GtkWindowSetDecorated(w.win, boolInt(decorated))
 				_, xid, _ = w.x11Window()
-				scale = driver.Points(max(gtkWidgetGetScaleFactor(w.win), 1))
+				scale = driver.Points(max(ffi.GtkWidgetGetScaleFactor(w.win), 1))
 			})
 			if xid == 0 {
 				t.Skip("GDK is not using X11")
@@ -165,14 +161,14 @@ func TestWindowFrameMovesOnX11AndReportsNativeMoves(t *testing.T) {
 			})
 			waitAt(0, 0)
 			// An external native move must be reported without another app command or focus change. No window-manager placement restriction is bypassed.
-			c.move(c.display, xid, int32(90*scale), int32(70*scale))
-			desktopXlib.sync(c.display, 0)
+			ffi.XMoveWindow(c.display, xid, int32(90*scale), int32(70*scale))
+			ffi.XSync(c.display, 0)
 			waitAt(90, 70)
 			// A frame requested while hidden is reapplied after the window maps.
 			w.onLoop(t, func() {
-				gtkWidgetSetVisible(w.win, 0)
+				ffi.GtkWidgetSetVisible(w.win, 0)
 				w.setFrame(driver.WindowFrame{Move: true, X: 170, Y: 110})
-				gtkWidgetSetVisible(w.win, 1)
+				ffi.GtkWidgetSetVisible(w.win, 1)
 			})
 			waitAt(170, 110)
 			// A request below the native minimum must not leave a stale resize restoration that later takes back a user's move.
@@ -189,8 +185,8 @@ func TestWindowFrameMovesOnX11AndReportsNativeMoves(t *testing.T) {
 					t.Error("a clamped size left a pending position restoration")
 				}
 			})
-			c.move(c.display, xid, int32(90*scale), int32(70*scale))
-			desktopXlib.sync(c.display, 0)
+			ffi.XMoveWindow(c.display, xid, int32(90*scale), int32(70*scale))
+			ffi.XSync(c.display, 0)
 			waitAt(90, 70)
 		})
 	}
@@ -214,45 +210,45 @@ func TestWindowLevelKeepsFloatingAboveAnActivatedWindow(t *testing.T) {
 	if err != nil {
 		t.Skip("requires XTest for native clicks")
 	}
-	purego.RegisterLibFunc(&c.motion, xtst, "XTestFakeMotionEvent")
-	purego.RegisterLibFunc(&c.button, xtst, "XTestFakeButtonEvent")
+	bindSym(&ffi.Sym.XTestFakeMotionEvent, xtst, "XTestFakeMotionEvent")
+	bindSym(&ffi.Sym.XTestFakeButtonEvent, xtst, "XTestFakeButtonEvent")
 	var first, second, other uintptr
 	var scale driver.Points
 	w.onLoop(t, func() {
 		if !w.canSetLevel() {
 			return
 		}
-		gtkWindowSetDecorated(w.win, 0)
+		ffi.GtkWindowSetDecorated(w.win, 0)
 		w.setFrame(driver.WindowFrame{Move: true, X: 40, Y: 80})
 		_, first, _ = w.x11Window()
-		scale = driver.Points(max(gtkWidgetGetScaleFactor(w.win), 1))
-		other = gtkWindowNew()
-		gtkWindowSetTitle(other, cstr("nsgo-level-other"))
-		gtkWindowSetDecorated(other, 0)
-		gtkWindowSetDefaultSize(other, 180, 120)
-		gtkWindowPresent(other)
-		second = gdkX11SurfaceGetXID(gtkNativeGetSurface(other))
+		scale = driver.Points(max(ffi.GtkWidgetGetScaleFactor(w.win), 1))
+		other = ffi.GtkWindowNew()
+		ffi.GtkWindowSetTitle(other, cstr("nsgo-level-other"))
+		ffi.GtkWindowSetDecorated(other, 0)
+		ffi.GtkWindowSetDefaultSize(other, 180, 120)
+		ffi.GtkWindowPresent(other)
+		second = ffi.GdkX11SurfaceGetXid(gtkNativeGetSurface(other))
 	})
 	if first == 0 {
 		t.Skip("GDK is not using managed X11 windows")
 	}
 	t.Cleanup(func() { w.onLoop(t, func() { gtkWindowDestroy(other) }) })
-	c.move(c.display, second, int32(300*scale), int32(80*scale))
-	desktopXlib.sync(c.display, 0)
+	ffi.XMoveWindow(c.display, second, int32(300*scale), int32(80*scale))
+	ffi.XSync(c.display, 0)
 	waitFrameCondition(t, "the second window did not map", func() bool {
 		return slices.Contains(c.property(c.root, "_NET_CLIENT_LIST", desktopXAWindow), second)
 	})
 	click := func(x, y driver.Points, window uintptr) {
 		t.Helper()
-		c.motion(c.display, -1, int32(x*scale), int32(y*scale), 0)
-		c.button(c.display, 1, 1, 0)
-		c.button(c.display, 1, 0, 0)
-		desktopXlib.sync(c.display, 0)
+		ffi.XTestFakeMotionEvent(c.display, -1, int32(x*scale), int32(y*scale), 0)
+		ffi.XTestFakeButtonEvent(c.display, 1, 1, 0)
+		ffi.XTestFakeButtonEvent(c.display, 1, 0, 0)
+		ffi.XSync(c.display, 0)
 		waitFrameCondition(t, "a native click did not activate its window", func() bool {
 			return slices.Contains(c.property(c.root, "_NET_ACTIVE_WINDOW", desktopXAWindow), window)
 		})
 	}
-	above := desktopXlib.internAtom(c.display, cstr("_NET_WM_STATE_ABOVE"), 0)
+	above := ffi.XInternAtom(c.display, cstr("_NET_WM_STATE_ABOVE"), 0)
 	cx.Post(func() { cx.SetWindowLevel(core.WindowLevelFloating) })
 	waitFrameCondition(t, "the window manager did not set ABOVE", func() bool {
 		return slices.Contains(c.property(first, "_NET_WM_STATE", desktopXAAtom), above)

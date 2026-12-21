@@ -6,13 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
-
-var gtkWidgetHasCSSClass func(widget uintptr, class *byte) int32
 
 // TestCaretBlinksOnTheNamedEditor focuses a single-line and a multiline
 // input and checks the caret blinks on the widget the editor's style names:
@@ -22,7 +19,7 @@ func TestCaretBlinksOnTheNamedEditor(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
-	purego.RegisterLibFunc(&gtkWidgetHasCSSClass, gtkLib, "gtk_widget_has_css_class")
+	bindSym(&ffi.Sym.GtkWidgetHasCssClass, gtkLib, "gtk_widget_has_css_class")
 	title := "nsgo-caret-blink"
 	app := func(cx *core.Scope) core.Node {
 		cx.SetTitle(title)
@@ -117,7 +114,7 @@ func TestCaretBlinksOnTheNamedEditor(t *testing.T) {
 func caretHidden(t *testing.T, w *window, widget uintptr) bool {
 	t.Helper()
 	var hidden bool
-	w.onLoop(t, func() { hidden = gtkWidgetHasCSSClass(widget, cstr(caretOffClass)) != 0 })
+	w.onLoop(t, func() { hidden = ffi.GtkWidgetHasCssClass(widget, cstr(caretOffClass)) != 0 })
 	return hidden
 }
 
@@ -126,7 +123,7 @@ func waitCaretClass(t *testing.T, w *window, widget uintptr, want bool) {
 	t.Helper()
 	waitCaret(t, w, func() bool {
 		var hidden bool
-		w.onLoop(t, func() { hidden = gtkWidgetHasCSSClass(widget, cstr(caretOffClass)) != 0 })
+		w.onLoop(t, func() { hidden = ffi.GtkWidgetHasCssClass(widget, cstr(caretOffClass)) != 0 })
 		return hidden == want
 	}, "caret-off class on %#x = %v", widget, want)
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // waylandParentTimeout bounds the wait for a compositor that never answers an export, after which a request goes unparented.
@@ -14,8 +15,7 @@ const waylandParentTimeout = time.Second
 
 // gdkWaylandExportHandle is gdk_wayland_toplevel_export_handle, which asks the compositor's xdg-foreign exporter for a handle other processes, such as portals and Sushi, parent their windows by.
 var (
-	gdkWaylandExportHandle func(toplevel, callback, data, destroy uintptr) int32
-	bindWaylandExport      = sync.OnceValue(func() bool {
+	bindWaylandExport = sync.OnceValue(func() bool {
 		if !bindWaylandClient() {
 			return false
 		}
@@ -23,7 +23,7 @@ var (
 		if err != nil {
 			return false
 		}
-		purego.RegisterFunc(&gdkWaylandExportHandle, symbol)
+		ffi.Sym.GdkWaylandToplevelExportHandle = symbol
 		return true
 	})
 )
@@ -33,8 +33,8 @@ func (w *window) waylandToplevel() uintptr {
 	if w.dockLayer || (w.win == 0 && w.surface == 0) {
 		return 0
 	}
-	display := gdkDisplayGetDefault()
-	if display == 0 || !bindWaylandExport() || gTypeIsA(display, wlClient.getDisplayType()) == 0 {
+	display := ffi.GdkDisplayGetDefault()
+	if display == 0 || !bindWaylandExport() || ffi.GTypeCheckInstanceIsA(display, ffi.GdkWaylandDisplayGetType()) == 0 {
 		return 0
 	}
 	toplevel := w.toplevel()
@@ -71,7 +71,7 @@ func (w *window) exportWaylandParent() {
 		return
 	}
 	w.wlParentExporting = surface
-	if gdkWaylandExportHandle(surface, cbWaylandExported, w.handle, 0) == 0 {
+	if ffi.GdkWaylandToplevelExportHandle(surface, cbWaylandExported, w.handle, 0) == 0 {
 		if w.wlParentExporting == surface {
 			w.wlParentExporting = 0
 		}
@@ -105,7 +105,7 @@ func (w *window) withPortalParent(fn func(parent string)) {
 	}
 	if !alreadyExporting {
 		w.wlParentExporting = surface
-		if gdkWaylandExportHandle(surface, cbWaylandExported, w.handle, 0) == 0 {
+		if ffi.GdkWaylandToplevelExportHandle(surface, cbWaylandExported, w.handle, 0) == 0 {
 			if w.wlParentExporting == surface {
 				w.wlParentExporting = 0
 			}
@@ -142,11 +142,11 @@ func waylandExportedCallback(toplevel, handle, data uintptr) {
 	if exported == "" {
 		return
 	}
-	if w.win != 0 && (gtkWidgetGetMapped(w.win) == 0 || gtkNativeGetSurface(w.win) != toplevel) {
+	if w.win != 0 && (ffi.GtkWidgetGetMapped(w.win) == 0 || gtkNativeGetSurface(w.win) != toplevel) {
 		w.finishWaylandParent("")
 		return
 	}
-	if w.win == 0 && w.surface != 0 && gtkWidgetGetMapped(w.surface) == 0 {
+	if w.win == 0 && w.surface != 0 && ffi.GtkWidgetGetMapped(w.surface) == 0 {
 		w.finishWaylandParent("")
 		return
 	}

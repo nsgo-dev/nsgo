@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -21,11 +22,6 @@ const (
 	gstSeekAccurate    = 1 << 1
 	gstStateChangeFail = 0
 	gstMessageAny      = ^uint32(0)
-)
-
-var (
-	gstElementSeekSimple    func(uintptr, int32, int32, int64) int32
-	gstElementQueryDuration func(uintptr, int32, *int64) int32
 )
 
 // trackFrames gives a track voice the frames of a player's track.
@@ -70,8 +66,8 @@ func openTrackDecoder(uri string) (*trackDecoder, string) {
 	if pipeline == 0 {
 		return nil, message
 	}
-	d := &trackDecoder{pipeline: pipeline, bus: gstElementGetBus(pipeline), sink: gstBinGetByName(pipeline, cstr("decoded"))}
-	source := gstBinGetByName(pipeline, cstr("source"))
+	d := &trackDecoder{pipeline: pipeline, bus: ffi.GstElementGetBus(pipeline), sink: ffi.GstBinGetByName(pipeline, cstr("decoded"))}
+	source := ffi.GstBinGetByName(pipeline, cstr("source"))
 	if source == 0 || d.sink == 0 {
 		if source != 0 {
 			gstObjectUnref(source)
@@ -87,7 +83,7 @@ func openTrackDecoder(uri string) (*trackDecoder, string) {
 	gstObjectUnref(source)
 	var state int32
 	if gstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFail ||
-		gstElementGetState(pipeline, &state, nil, uint64(10*time.Second)) == gstStateChangeFail || state != gstStatePlaying {
+		ffi.GstElementGetState(pipeline, &state, nil, uint64(10*time.Second)) == gstStateChangeFail || state != gstStatePlaying {
 		message := soundBusError(d.bus)
 		if message == "" {
 			message = "GStreamer could not start decoding the track"
@@ -100,7 +96,7 @@ func openTrackDecoder(uri string) (*trackDecoder, string) {
 		return nil, message
 	}
 	var duration int64
-	if gstElementQueryDuration(pipeline, gstFormatTime, &duration) != 0 && duration > 0 {
+	if ffi.GstElementQueryDuration(pipeline, gstFormatTime, &duration) != 0 && duration > 0 {
 		d.duration = time.Duration(duration)
 	}
 	return d, ""
@@ -114,7 +110,7 @@ func (d *trackDecoder) frames(from, n int) ([]byte, bool, bool) {
 	if from != d.at {
 		d.pending = d.pending[:0]
 		d.at, d.trim = from, true
-		if gstElementSeekSimple(d.pipeline, gstFormatTime, gstSeekFlush|gstSeekAccurate, int64(trackTime(int64(from)))) == 0 {
+		if ffi.GstElementSeekSimple(d.pipeline, gstFormatTime, gstSeekFlush|gstSeekAccurate, int64(trackTime(int64(from)))) == 0 {
 			d.failed = true
 			return nil, false, false
 		}
@@ -152,11 +148,11 @@ func (d *trackDecoder) frames(from, n int) ([]byte, bool, bool) {
 // take appends a pulled sample's frames, less any before the frame a seek asked for.
 func (d *trackDecoder) take(sample uintptr) {
 	defer gstMiniObjectUnref(sample)
-	buffer := gstSampleGetBuffer(sample)
+	buffer := ffi.GstSampleGetBuffer(sample)
 	if buffer == 0 {
 		return
 	}
-	size := int(gstBufferGetSize(buffer))
+	size := int(ffi.GstBufferGetSize(buffer))
 	skip := 0
 	if d.trim {
 		d.trim = false
@@ -169,7 +165,7 @@ func (d *trackDecoder) take(sample uintptr) {
 	if n := size - skip; n > 0 {
 		start := len(d.pending)
 		d.pending = append(d.pending, make([]byte, n)...)
-		gstBufferExtract(buffer, uintptr(skip), unsafe.Pointer(&d.pending[start]), uintptr(n))
+		ffi.GstBufferExtract(buffer, uintptr(skip), unsafe.Pointer(&d.pending[start]), uintptr(n))
 	}
 }
 
@@ -192,7 +188,7 @@ func (d *trackDecoder) busFailed() bool {
 func (d *trackDecoder) length() time.Duration {
 	if d.duration == 0 && d.pipeline != 0 {
 		var duration int64
-		if gstElementQueryDuration(d.pipeline, gstFormatTime, &duration) != 0 && duration > 0 {
+		if ffi.GstElementQueryDuration(d.pipeline, gstFormatTime, &duration) != 0 && duration > 0 {
 			d.duration = time.Duration(duration)
 		}
 	}

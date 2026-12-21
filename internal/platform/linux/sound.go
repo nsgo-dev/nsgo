@@ -15,6 +15,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -37,58 +38,14 @@ const (
 )
 
 var (
-	gstInitCheck              func(uintptr, uintptr, *uintptr) int32
-	gstParseLaunch            func(*byte, *uintptr) uintptr
-	gstParseBin               func(*byte, int32, *uintptr) uintptr
-	gstObjectUnref            func(uintptr)
-	gstMiniObjectUnref        func(uintptr)
-	gstElementFactoryFind     func(*byte) uintptr
-	gstElementSetState        func(uintptr, int32) int32
-	gstElementGetState        func(uintptr, *int32, *int32, uint64) int32
-	gstElementRunningTime     func(uintptr) uint64
-	gstElementSyncState       func(uintptr) int32
-	gstElementGetBus          func(uintptr) uintptr
-	gstElementGetStaticPad    func(uintptr, *byte) uintptr
-	gstElementGetRequestPad   func(uintptr, *byte) uintptr
-	gstElementReleasePad      func(uintptr, uintptr)
-	gstPadLink                func(uintptr, uintptr) int32
-	gstPadUnlink              func(uintptr, uintptr) int32
-	gstPadSetOffset           func(uintptr, int64)
-	gstBinGetByName           func(uintptr, *byte) uintptr
-	gstBinAdd                 func(uintptr, uintptr) int32
-	gstBinRemove              func(uintptr, uintptr) int32
-	gstBinRecalculateLatency  func(uintptr) int32
-	gstBusPopFiltered         func(uintptr, uint32) uintptr
-	gstMessageParseError      func(uintptr, *uintptr, uintptr)
-	gstBufferNewAllocate      func(uintptr, uintptr, uintptr) uintptr
-	gstBufferFill             func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
-	gstBufferGetSize          func(uintptr) uintptr
-	gstBufferExtract          func(uintptr, uintptr, unsafe.Pointer, uintptr) uintptr
-	gstSampleGetBuffer        func(uintptr) uintptr
-	gstBufferGetFlags         func(uintptr) uint32
-	gstSampleGetCaps          func(uintptr) uintptr
-	gstCapsGetStructure       func(uintptr, uint32) uintptr
-	gstStructureGetInt        func(uintptr, *byte, *int32) int32
-	gstAppSrcPushBuffer       func(uintptr, uintptr) int32
-	gstAppSrcEndOfStream      func(uintptr) int32
-	gstAppSinkTryPullSample   func(uintptr, uint64) uintptr
-	gstAppSinkTryPullPreroll  func(uintptr, uint64) uintptr
-	gstAppSinkIsEOS           func(uintptr) int32
-	gstQueryNewLatency        func() uintptr
-	gstElementQuery           func(uintptr, uintptr) int32
-	gstQueryParseLatency      func(uintptr, *int32, *uint64, *uint64)
-	gstElementQueryPosition   func(uintptr, int32, *int64) int32
-	gstQueryNewSeeking        func(int32) uintptr
-	gstQueryParseSeeking      func(uintptr, *int32, *int32, *int64, *int64)
-	gstCapsFromString         func(*byte) uintptr
-	gObjectSetPtr             func(uintptr, *byte, uintptr, uintptr)
-	gstDeviceMonitorNew       func() uintptr
-	gstDeviceMonitorAddFilter func(uintptr, *byte, uintptr) uint32
-	gstDeviceMonitorGetBus    func(uintptr) uintptr
-	gstDeviceMonitorStart     func(uintptr) int32
-	gstDeviceMonitorStop      func(uintptr)
-	gstBusAddWatch            func(uintptr, uintptr, uintptr) uint32
-	gstErrorFree              func(uintptr)
+	gstObjectUnref          func(uintptr)
+	gstMiniObjectUnref      func(uintptr)
+	gstElementSetState      func(uintptr, int32) int32
+	gstBusPopFiltered       func(uintptr, uint32) uintptr
+	gstMessageParseError    func(uintptr, *uintptr, uintptr)
+	gstAppSinkTryPullSample func(uintptr, uint64) uintptr
+	gstAppSinkIsEOS         func(uintptr) int32
+	gstDeviceMonitorNew     func() uintptr
 )
 
 // loadSound initializes GStreamer once, without starting any output.
@@ -122,76 +79,86 @@ func loadSound() bool {
 				purego.Dlclose(gst)
 				return false
 			}
-			purego.RegisterLibFunc(&gstErrorFree, glib, "g_error_free")
-			bind := func(fn any, name string) { purego.RegisterLibFunc(fn, gst, name) }
-			bind(&gstInitCheck, "gst_init_check")
-			bind(&gstParseLaunch, "gst_parse_launch")
-			bind(&gstParseBin, "gst_parse_bin_from_description")
-			bind(&gstObjectUnref, "gst_object_unref")
-			bind(&gstMiniObjectUnref, "gst_mini_object_unref")
-			bind(&gstElementFactoryFind, "gst_element_factory_find")
-			bind(&gstElementSetState, "gst_element_set_state")
-			bind(&gstElementGetState, "gst_element_get_state")
-			bind(&gstElementRunningTime, "gst_element_get_current_running_time")
-			bind(&gstElementSyncState, "gst_element_sync_state_with_parent")
-			bind(&gstElementGetBus, "gst_element_get_bus")
-			bind(&gstElementGetStaticPad, "gst_element_get_static_pad")
-			bind(&gstElementGetRequestPad, "gst_element_get_request_pad")
-			bind(&gstElementReleasePad, "gst_element_release_request_pad")
-			bind(&gstPadLink, "gst_pad_link")
-			bind(&gstPadUnlink, "gst_pad_unlink")
-			bind(&gstPadSetOffset, "gst_pad_set_offset")
-			bind(&gstBinGetByName, "gst_bin_get_by_name")
-			bind(&gstBinAdd, "gst_bin_add")
-			bind(&gstBinRemove, "gst_bin_remove")
-			bind(&gstBinRecalculateLatency, "gst_bin_recalculate_latency")
-			bind(&gstBusPopFiltered, "gst_bus_pop_filtered")
-			bind(&gstMessageParseError, "gst_message_parse_error")
-			bind(&gstBufferNewAllocate, "gst_buffer_new_allocate")
-			bind(&gstBufferFill, "gst_buffer_fill")
-			bind(&gstBufferGetSize, "gst_buffer_get_size")
-			bind(&gstBufferExtract, "gst_buffer_extract")
-			bind(&gstSampleGetBuffer, "gst_sample_get_buffer")
-			bind(&gstBufferGetFlags, "gst_buffer_get_flags")
-			bind(&gstSampleGetCaps, "gst_sample_get_caps")
-			bind(&gstCapsGetStructure, "gst_caps_get_structure")
-			bind(&gstStructureGetInt, "gst_structure_get_int")
-			bind(&gstQueryNewLatency, "gst_query_new_latency")
-			bind(&gstElementQuery, "gst_element_query")
-			bind(&gstQueryParseLatency, "gst_query_parse_latency")
-			bind(&gstElementSeekSimple, "gst_element_seek_simple")
-			bind(&gstElementQueryDuration, "gst_element_query_duration")
-			bind(&gstElementQueryPosition, "gst_element_query_position")
-			bind(&gstQueryNewSeeking, "gst_query_new_seeking")
-			bind(&gstQueryParseSeeking, "gst_query_parse_seeking")
-			bind(&gstCapsFromString, "gst_caps_from_string")
-			tryBind := func(fn any, name string) bool {
+			bindSym(&ffi.Sym.GErrorFree, glib, "g_error_free")
+			bind := func(fn *uintptr, name string) { bindSym(fn, gst, name) }
+			bind(&ffi.Sym.GstInitCheck, "gst_init_check")
+			bind(&ffi.Sym.GstParseLaunch, "gst_parse_launch")
+			bind(&ffi.Sym.GstParseBinFromDescription, "gst_parse_bin_from_description")
+			bind(&ffi.Sym.GstObjectUnref, "gst_object_unref")
+			gstObjectUnref = ffi.GstObjectUnref
+			bind(&ffi.Sym.GstMiniObjectUnref, "gst_mini_object_unref")
+			gstMiniObjectUnref = ffi.GstMiniObjectUnref
+			bind(&ffi.Sym.GstElementFactoryFind, "gst_element_factory_find")
+			bind(&ffi.Sym.GstElementSetState, "gst_element_set_state")
+			gstElementSetState = ffi.GstElementSetState
+			bind(&ffi.Sym.GstElementGetState, "gst_element_get_state")
+			bind(&ffi.Sym.GstElementGetCurrentRunningTime, "gst_element_get_current_running_time")
+			bind(&ffi.Sym.GstElementSyncStateWithParent, "gst_element_sync_state_with_parent")
+			bind(&ffi.Sym.GstElementGetBus, "gst_element_get_bus")
+			bind(&ffi.Sym.GstElementGetStaticPad, "gst_element_get_static_pad")
+			bind(&ffi.Sym.GstElementGetRequestPad, "gst_element_get_request_pad")
+			bind(&ffi.Sym.GstElementReleaseRequestPad, "gst_element_release_request_pad")
+			bind(&ffi.Sym.GstPadLink, "gst_pad_link")
+			bind(&ffi.Sym.GstPadUnlink, "gst_pad_unlink")
+			bind(&ffi.Sym.GstPadSetOffset, "gst_pad_set_offset")
+			bind(&ffi.Sym.GstBinGetByName, "gst_bin_get_by_name")
+			bind(&ffi.Sym.GstBinAdd, "gst_bin_add")
+			bind(&ffi.Sym.GstBinRemove, "gst_bin_remove")
+			bind(&ffi.Sym.GstBinRecalculateLatency, "gst_bin_recalculate_latency")
+			bind(&ffi.Sym.GstBusPopFiltered, "gst_bus_pop_filtered")
+			gstBusPopFiltered = ffi.GstBusPopFiltered
+			bind(&ffi.Sym.GstMessageParseError, "gst_message_parse_error")
+			gstMessageParseError = ffi.GstMessageParseError
+			bind(&ffi.Sym.GstBufferNewAllocate, "gst_buffer_new_allocate")
+			bind(&ffi.Sym.GstBufferFill, "gst_buffer_fill")
+			bind(&ffi.Sym.GstBufferGetSize, "gst_buffer_get_size")
+			bind(&ffi.Sym.GstBufferExtract, "gst_buffer_extract")
+			bind(&ffi.Sym.GstSampleGetBuffer, "gst_sample_get_buffer")
+			bind(&ffi.Sym.GstBufferGetFlags, "gst_buffer_get_flags")
+			bind(&ffi.Sym.GstSampleGetCaps, "gst_sample_get_caps")
+			bind(&ffi.Sym.GstCapsGetStructure, "gst_caps_get_structure")
+			bind(&ffi.Sym.GstStructureGetInt, "gst_structure_get_int")
+			bind(&ffi.Sym.GstQueryNewLatency, "gst_query_new_latency")
+			bind(&ffi.Sym.GstElementQuery, "gst_element_query")
+			bind(&ffi.Sym.GstQueryParseLatency, "gst_query_parse_latency")
+			bind(&ffi.Sym.GstElementSeekSimple, "gst_element_seek_simple")
+			bind(&ffi.Sym.GstElementQueryDuration, "gst_element_query_duration")
+			bind(&ffi.Sym.GstElementQueryPosition, "gst_element_query_position")
+			bind(&ffi.Sym.GstQueryNewSeeking, "gst_query_new_seeking")
+			bind(&ffi.Sym.GstQueryParseSeeking, "gst_query_parse_seeking")
+			bind(&ffi.Sym.GstCapsFromString, "gst_caps_from_string")
+			tryBind := func(fn *uintptr, name string) bool {
 				sym, err := purego.Dlsym(gst, name)
 				if err != nil || sym == 0 {
 					return false
 				}
-				purego.RegisterLibFunc(fn, gst, name)
+				bindSym(fn, gst, name)
 				return true
 			}
-			if !(tryBind(&gstDeviceMonitorNew, "gst_device_monitor_new") &&
-				tryBind(&gstDeviceMonitorAddFilter, "gst_device_monitor_add_filter") &&
-				tryBind(&gstDeviceMonitorGetBus, "gst_device_monitor_get_bus") &&
-				tryBind(&gstDeviceMonitorStart, "gst_device_monitor_start") &&
-				tryBind(&gstDeviceMonitorStop, "gst_device_monitor_stop") &&
-				tryBind(&gstBusAddWatch, "gst_bus_add_watch")) {
+			if !(tryBind(&ffi.Sym.GstDeviceMonitorNew, "gst_device_monitor_new") &&
+				tryBind(&ffi.Sym.GstDeviceMonitorAddFilter, "gst_device_monitor_add_filter") &&
+				tryBind(&ffi.Sym.GstDeviceMonitorGetBus, "gst_device_monitor_get_bus") &&
+				tryBind(&ffi.Sym.GstDeviceMonitorStart, "gst_device_monitor_start") &&
+				tryBind(&ffi.Sym.GstDeviceMonitorStop, "gst_device_monitor_stop") &&
+				tryBind(&ffi.Sym.GstBusAddWatch, "gst_bus_add_watch")) {
 				gstDeviceMonitorNew = nil
 			}
-			purego.RegisterLibFunc(&gstAppSrcPushBuffer, app, "gst_app_src_push_buffer")
-			purego.RegisterLibFunc(&gstAppSrcEndOfStream, app, "gst_app_src_end_of_stream")
-			purego.RegisterLibFunc(&gstAppSinkTryPullSample, app, "gst_app_sink_try_pull_sample")
-			purego.RegisterLibFunc(&gstAppSinkTryPullPreroll, app, "gst_app_sink_try_pull_preroll")
-			purego.RegisterLibFunc(&gstAppSinkIsEOS, app, "gst_app_sink_is_eos")
-			purego.RegisterLibFunc(&gObjectSetProperty, gobject, "g_object_set_property")
-			purego.RegisterLibFunc(&gObjectSetPtr, gobject, "g_object_set")
+			if ffi.Sym.GstDeviceMonitorNew != 0 {
+				gstDeviceMonitorNew = ffi.GstDeviceMonitorNew
+			}
+			bindSym(&ffi.Sym.GstAppSrcPushBuffer, app, "gst_app_src_push_buffer")
+			bindSym(&ffi.Sym.GstAppSrcEndOfStream, app, "gst_app_src_end_of_stream")
+			bindSym(&ffi.Sym.GstAppSinkTryPullSample, app, "gst_app_sink_try_pull_sample")
+			gstAppSinkTryPullSample = ffi.GstAppSinkTryPullSample
+			bindSym(&ffi.Sym.GstAppSinkTryPullPreroll, app, "gst_app_sink_try_pull_preroll")
+			bindSym(&ffi.Sym.GstAppSinkIsEos, app, "gst_app_sink_is_eos")
+			gstAppSinkIsEOS = ffi.GstAppSinkIsEos
+			bindSym(&ffi.Sym.GObjectSetProperty, gobject, "g_object_set_property")
+			bindSym(&ffi.Sym.GObjectSet, gobject, "g_object_set")
 			var gerr uintptr
-			ok := gstInitCheck(0, 0, &gerr) != 0
+			ok := ffi.GstInitCheck(0, 0, &gerr) != 0
 			if gerr != 0 {
-				gstErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 			return ok
 		}()
@@ -203,7 +170,7 @@ func soundError(gerr uintptr) string {
 	if gerr == 0 {
 		return ""
 	}
-	defer gstErrorFree(gerr)
+	defer ffi.GErrorFree(gerr)
 	return mediaError(goString((*gError)(cPointer(gerr)).message))
 }
 
@@ -212,7 +179,7 @@ func soundPipeline(description string) (uintptr, string) {
 		return 0, "GStreamer is unavailable"
 	}
 	var gerr uintptr
-	pipeline := gstParseLaunch(cstr(description), &gerr)
+	pipeline := ffi.GstParseLaunch(cstr(description), &gerr)
 	if gerr != 0 {
 		if pipeline != 0 {
 			gstObjectUnref(pipeline)
@@ -255,13 +222,13 @@ type gstMessageHeader struct {
 // pushSound copies b into a native buffer that appsrc takes ownership of.
 // A duration of zero leaves encoded bytes unstamped for the decoder.
 func pushSound(src uintptr, b []byte, start uint64, duration time.Duration) bool {
-	return pushSoundBuffer(src, b, start, duration) && gstAppSrcEndOfStream(src) == 0
+	return pushSoundBuffer(src, b, start, duration) && ffi.GstAppSrcEndOfStream(src) == 0
 }
 
 // pushSoundBuffer queues b on src, stamped from start for duration when duration is not 0, and leaves the stream open.
 func pushSoundBuffer(src uintptr, b []byte, start uint64, duration time.Duration) bool {
 	size := uintptr(len(b))
-	buffer := gstBufferNewAllocate(0, size, 0)
+	buffer := ffi.GstBufferNewAllocate(0, size, 0)
 	if buffer == 0 {
 		return false
 	}
@@ -270,11 +237,11 @@ func pushSoundBuffer(src uintptr, b []byte, start uint64, duration time.Duration
 		timing.pts = start
 		timing.duration = uint64(duration)
 	}
-	if gstBufferFill(buffer, 0, unsafe.Pointer(&b[0]), size) != size {
+	if ffi.GstBufferFill(buffer, 0, unsafe.Pointer(&b[0]), size) != size {
 		gstMiniObjectUnref(buffer)
 		return false
 	}
-	return gstAppSrcPushBuffer(src, buffer) == 0
+	return ffi.GstAppSrcPushBuffer(src, buffer) == 0
 }
 
 // decodeSound uses a temporary pipeline on a worker, retaining at most limit of the decoded stereo PCM. The app's mixer sees only decoded bytes. A sound whose PCM within limit would exceed maxDecoded bytes reports large and keeps none.
@@ -290,10 +257,10 @@ func decodeSound(ctx context.Context, b []byte, limit time.Duration, maxDecoded 
 	}
 	defer gstObjectUnref(pipeline)
 	defer gstElementSetState(pipeline, gstStateNull)
-	src, sink := gstBinGetByName(pipeline, cstr("encoded")), gstBinGetByName(pipeline, cstr("decoded"))
+	src, sink := ffi.GstBinGetByName(pipeline, cstr("encoded")), ffi.GstBinGetByName(pipeline, cstr("decoded"))
 	defer gstObjectUnref(src)
 	defer gstObjectUnref(sink)
-	bus := gstElementGetBus(pipeline)
+	bus := ffi.GstElementGetBus(pipeline)
 	defer gstObjectUnref(bus)
 	if !pushSound(src, b, 0, 0) || gstElementSetState(pipeline, gstStatePlaying) == 0 {
 		return nil, false, false, "GStreamer could not start decoding the sound"
@@ -304,8 +271,8 @@ func decodeSound(ctx context.Context, b []byte, limit time.Duration, maxDecoded 
 		sample := gstAppSinkTryPullSample(sink, uint64(50*time.Millisecond))
 		if sample != 0 {
 			var size int
-			if buffer := gstSampleGetBuffer(sample); buffer != 0 {
-				size = int(gstBufferGetSize(buffer))
+			if buffer := ffi.GstSampleGetBuffer(sample); buffer != 0 {
+				size = int(ffi.GstBufferGetSize(buffer))
 				n := min(size, maxBytes-len(pcm))
 				if int64(len(pcm))+int64(n) > maxDecoded {
 					gstMiniObjectUnref(sample)
@@ -314,7 +281,7 @@ func decodeSound(ctx context.Context, b []byte, limit time.Duration, maxDecoded 
 				if n > 0 {
 					start := len(pcm)
 					pcm = slices.Grow(pcm, n)[:start+n]
-					gstBufferExtract(buffer, 0, unsafe.Pointer(&pcm[start]), uintptr(n))
+					ffi.GstBufferExtract(buffer, 0, unsafe.Pointer(&pcm[start]), uintptr(n))
 				}
 				cut = n < size
 			}
@@ -433,21 +400,21 @@ func monoCapsString(mono bool) string {
 }
 
 func setCapsFilterMono(filter uintptr, mono bool) {
-	if filter == 0 || gstCapsFromString == nil {
+	if filter == 0 || ffi.Sym.GstCapsFromString == 0 {
 		return
 	}
-	caps := gstCapsFromString(cstr(monoCapsString(mono)))
+	caps := ffi.GstCapsFromString(cstr(monoCapsString(mono)))
 	if caps == 0 {
 		return
 	}
-	gObjectSetPtr(filter, cstr("caps"), caps, 0)
+	ffi.GObjectSetPointer(filter, cstr("caps"), caps, 0)
 	gstMiniObjectUnref(caps)
 }
 
 func newSoundMixer(ended func(uint32, uint32)) *soundMixer {
 	var output string
 	for _, name := range []string{"autoaudiosink", "pipewiresink", "pulsesink", "alsasink"} {
-		if factory := gstElementFactoryFind(cstr(name)); factory != 0 {
+		if factory := ffi.GstElementFactoryFind(cstr(name)); factory != 0 {
 			gstObjectUnref(factory)
 			output = name
 			break
@@ -475,9 +442,9 @@ func soundMixerTo(output string) *soundMixer {
 	}
 	m := &soundMixer{
 		pipeline:   pipeline,
-		mixer:      gstBinGetByName(pipeline, cstr("mixer")),
-		bus:        gstElementGetBus(pipeline),
-		monoFilter: gstBinGetByName(pipeline, cstr("mono")),
+		mixer:      ffi.GstBinGetByName(pipeline, cstr("mixer")),
+		bus:        ffi.GstElementGetBus(pipeline),
+		monoFilter: ffi.GstBinGetByName(pipeline, cstr("mono")),
 	}
 	if gstElementSetState(pipeline, gstStatePlaying) == 0 {
 		m.close()
@@ -512,7 +479,7 @@ func (m *soundMixer) play(play soundPlayback) {
 // playing reports whether the output pipeline reached PLAYING, which starts its clock and configures its latency.
 func (m *soundMixer) playing() bool {
 	var state int32
-	gstElementGetState(m.pipeline, &state, nil, 0)
+	ffi.GstElementGetState(m.pipeline, &state, nil, 0)
 	return state == gstStatePlaying
 }
 
@@ -525,17 +492,17 @@ func (m *soundMixer) latency() time.Duration {
 }
 
 func (m *soundMixer) queryLatency() time.Duration {
-	query := gstQueryNewLatency()
+	query := ffi.GstQueryNewLatency()
 	if query == 0 {
 		return 0
 	}
 	defer gstMiniObjectUnref(query)
 	var live int32
 	var least, most uint64
-	if gstElementQuery(m.pipeline, query) == 0 {
+	if ffi.GstElementQuery(m.pipeline, query) == 0 {
 		return 0
 	}
-	gstQueryParseLatency(query, &live, &least, &most)
+	ffi.GstQueryParseLatency(query, &live, &least, &most)
 	if live == 0 || least == math.MaxUint64 || least > math.MaxInt64 {
 		return 0
 	}
@@ -579,7 +546,7 @@ func (m *soundMixer) checkOutput() string {
 		}
 	}
 	if latencyChanged {
-		gstBinRecalculateLatency(m.pipeline)
+		ffi.GstBinRecalculateLatency(m.pipeline)
 	}
 	return ""
 }
@@ -639,7 +606,7 @@ func (m *soundMixer) prepareVoice(play soundPlayback) (soundVoice, bool) {
 		desc += fmt.Sprintf(" ! audiopanorama method=simple panorama=%g", play.pan)
 	}
 	var gerr uintptr
-	bin := gstParseBin(cstr(desc), 1, &gerr)
+	bin := ffi.GstParseBinFromDescription(cstr(desc), 1, &gerr)
 	if gerr != 0 || bin == 0 {
 		if bin != 0 {
 			gstObjectUnref(bin)
@@ -647,13 +614,13 @@ func (m *soundMixer) prepareVoice(play soundPlayback) (soundVoice, bool) {
 		logging.Errorf("nsgo: sound voice: %v", soundError(gerr))
 		return soundVoice{}, false
 	}
-	if gstBinAdd(m.pipeline, bin) == 0 {
+	if ffi.GstBinAdd(m.pipeline, bin) == 0 {
 		gstObjectUnref(bin)
 		return soundVoice{}, false
 	}
-	voice := soundVoice{play: play, bin: bin, src: gstElementGetStaticPad(bin, cstr("src")),
-		pad: gstElementGetRequestPad(m.mixer, cstr("sink_%u"))}
-	start := gstElementRunningTime(m.pipeline)
+	voice := soundVoice{play: play, bin: bin, src: ffi.GstElementGetStaticPad(bin, cstr("src")),
+		pad: ffi.GstElementGetRequestPad(m.mixer, cstr("sink_%u"))}
+	start := ffi.GstElementGetCurrentRunningTime(m.pipeline)
 	now := time.Now()
 	// The voice's segment begins at zero. Its pad shifts that segment ahead of the mixer's block already being aggregated, or to the running time that matches startAt on the Go clock; the pipeline clock and the Go clock advance together over a voice's delay.
 	lead := 20 * time.Millisecond
@@ -665,12 +632,12 @@ func (m *soundMixer) prepareVoice(play soundPlayback) (soundVoice, bool) {
 		return soundVoice{}, false
 	}
 	setSoundVolume(voice.pad, play.volume)
-	gstPadSetOffset(voice.src, int64(start)+int64(lead))
-	if gstPadLink(voice.src, voice.pad) != 0 || gstElementSyncState(bin) == 0 {
+	ffi.GstPadSetOffset(voice.src, int64(start)+int64(lead))
+	if ffi.GstPadLink(voice.src, voice.pad) != 0 || ffi.GstElementSyncStateWithParent(bin) == 0 {
 		m.remove(voice)
 		return soundVoice{}, false
 	}
-	src := gstBinGetByName(bin, cstr("voice"))
+	src := ffi.GstBinGetByName(bin, cstr("voice"))
 	if play.loop {
 		voice.appsrc, voice.inputRate, voice.started = src, inputRate, now.Add(lead)
 		if !voice.fill(voice.started) {
@@ -720,19 +687,19 @@ func (m *soundMixer) remove(voice soundVoice) {
 	}
 	gstElementSetState(voice.bin, gstStateNull)
 	if voice.src != 0 && voice.pad != 0 {
-		gstPadUnlink(voice.src, voice.pad)
+		ffi.GstPadUnlink(voice.src, voice.pad)
 	}
 	if voice.src != 0 {
 		gstObjectUnref(voice.src)
 	}
 	if voice.pad != 0 {
-		gstElementReleasePad(m.mixer, voice.pad)
+		ffi.GstElementReleaseRequestPad(m.mixer, voice.pad)
 		gstObjectUnref(voice.pad)
 	}
 	if voice.appsrc != 0 {
 		gstObjectUnref(voice.appsrc)
 	}
-	gstBinRemove(m.pipeline, voice.bin)
+	ffi.GstBinRemove(m.pipeline, voice.bin)
 }
 
 func (m *soundMixer) close() {

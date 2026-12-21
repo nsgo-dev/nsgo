@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // dbusMenu is a menu as dbusmenu numbers it: every entry has an ID of its own, which later layouts never reuse, so that an event for an entry of an older layout finds none. 0 is the root, whose children root lists.
@@ -63,7 +64,7 @@ var itemProperties = []string{"type", "label", "enabled", "visible", "children-d
 func itemProperty(entry *driver.MenuEntry, parent bool, name string) uintptr {
 	if name == "children-display" {
 		if parent {
-			return gVariantNewString(cstr("submenu"))
+			return ffi.GVariantNewString(cstr("submenu"))
 		}
 		return 0
 	}
@@ -73,34 +74,34 @@ func itemProperty(entry *driver.MenuEntry, parent bool, name string) uintptr {
 	switch name {
 	case "type":
 		if entry.Separator {
-			return gVariantNewString(cstr("separator"))
+			return ffi.GVariantNewString(cstr("separator"))
 		}
 	case "label":
 		if !entry.Separator {
-			return gVariantNewString(cstr(menuLabel(entry.Label)))
+			return ffi.GVariantNewString(cstr(menuLabel(entry.Label)))
 		}
 	case "enabled":
-		return gVariantNewBoolean(boolInt(!entry.Disabled))
+		return ffi.GVariantNewBoolean(boolInt(!entry.Disabled))
 	case "visible":
-		return gVariantNewBoolean(1)
+		return ffi.GVariantNewBoolean(1)
 	case "toggle-type":
 		if entry.Radio {
-			return gVariantNewString(cstr("radio"))
+			return ffi.GVariantNewString(cstr("radio"))
 		}
 		if entry.Checkable {
-			return gVariantNewString(cstr("checkmark"))
+			return ffi.GVariantNewString(cstr("checkmark"))
 		}
 	case "toggle-state":
 		if entry.Checkable {
-			return gVariantNewInt32(boolInt(entry.Checked))
+			return ffi.GVariantNewInt32(boolInt(entry.Checked))
 		}
 	case "icon-data":
 		if !entry.Separator && !entry.Icon.Empty() {
 			if encodePNG, ok := linuxMenuIconPNG.Get(); ok {
 				if pngData := encodePNG(entry.Icon, 32, false); len(pngData) > 0 {
-					byteType := gVariantTypeNew(cstr("y"))
-					v := gVariantNewFixedArray(byteType, unsafe.Pointer(&pngData[0]), uintptr(len(pngData)), 1)
-					gVariantTypeFree(byteType)
+					byteType := ffi.GVariantTypeNew(cstr("y"))
+					v := ffi.GVariantNewFixedArray(byteType, unsafe.Pointer(&pngData[0]), uintptr(len(pngData)), 1)
+					ffi.GVariantTypeFree(byteType)
 					return v
 				}
 			}
@@ -121,8 +122,8 @@ func (m *dbusMenu) readMethod(method string, params, invocation uintptr) bool {
 			trayError(invocation, "org.freedesktop.DBus.Error.InvalidArgs", "no such menu item")
 			return true
 		}
-		children := []uintptr{gVariantNewUint32(m.revision), m.layout(parent, depth)}
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&children[0], uintptr(len(children))))
+		children := []uintptr{ffi.GVariantNewUint32(m.revision), m.layout(parent, depth)}
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&children[0], uintptr(len(children))))
 	case "GetGroupProperties":
 		ids := variantInt32s(params, 0)
 		if len(ids) == 0 {
@@ -134,12 +135,12 @@ func (m *dbusMenu) readMethod(method string, params, invocation uintptr) bool {
 		values := make([]uintptr, 0, len(ids))
 		for _, id := range ids {
 			if entry, children, ok := m.node(id); ok {
-				item := []uintptr{gVariantNewInt32(id), menuEntryProperties(entry, len(children) > 0)}
-				values = append(values, gVariantNewTuple(&item[0], uintptr(len(item))))
+				item := []uintptr{ffi.GVariantNewInt32(id), menuEntryProperties(entry, len(children) > 0)}
+				values = append(values, ffi.GVariantNewTuple(&item[0], uintptr(len(item))))
 			}
 		}
 		v := menuArray("(ia{sv})", values)
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&v, 1))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&v, 1))
 	case "GetProperty":
 		entry, children, ok := m.node(variantInt32(params, 0))
 		var value uintptr
@@ -150,8 +151,8 @@ func (m *dbusMenu) readMethod(method string, params, invocation uintptr) bool {
 			trayError(invocation, "org.freedesktop.DBus.Error.InvalidArgs", "no such menu item property")
 			return true
 		}
-		v := gVariantNewVariant(value)
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&v, 1))
+		v := ffi.GVariantNewVariant(value)
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&v, 1))
 	default:
 		return false
 	}
@@ -165,11 +166,11 @@ func (m *dbusMenu) layout(id int32, depth int32) uintptr {
 	if depth != 0 {
 		values = make([]uintptr, len(children))
 		for i, child := range children {
-			values[i] = gVariantNewVariant(m.layout(child, depth-1))
+			values[i] = ffi.GVariantNewVariant(m.layout(child, depth-1))
 		}
 	}
-	node := []uintptr{gVariantNewInt32(id), menuEntryProperties(entry, len(children) > 0), menuArray("v", values)}
-	return gVariantNewTuple(&node[0], uintptr(len(node)))
+	node := []uintptr{ffi.GVariantNewInt32(id), menuEntryProperties(entry, len(children) > 0), menuArray("v", values)}
+	return ffi.GVariantNewTuple(&node[0], uintptr(len(node)))
 }
 
 // menuEntryProperties is the a{sv} of an entry's properties, nil for the root.
@@ -185,16 +186,16 @@ func menuEntryProperties(entry *driver.MenuEntry, parent bool) uintptr {
 
 // variantInt32 is the int32 child i of a tuple.
 func variantInt32(tuple uintptr, i int) int32 {
-	child := gVariantGetChildValue(tuple, uintptr(i))
-	defer gVariantUnref(child)
-	return gVariantGetInt32(child)
+	child := ffi.GVariantGetChildValue(tuple, uintptr(i))
+	defer ffi.GVariantUnref(child)
+	return ffi.GVariantGetInt32(child)
 }
 
 // variantInt32s is the ai child i of a tuple.
 func variantInt32s(tuple uintptr, i int) []int32 {
-	array := gVariantGetChildValue(tuple, uintptr(i))
-	defer gVariantUnref(array)
-	out := make([]int32, gVariantNChildren(array))
+	array := ffi.GVariantGetChildValue(tuple, uintptr(i))
+	defer ffi.GVariantUnref(array)
+	out := make([]int32, ffi.GVariantNChildren(array))
 	for j := range out {
 		out[j] = variantInt32(array, j)
 	}
@@ -202,7 +203,7 @@ func variantInt32s(tuple uintptr, i int) []int32 {
 }
 
 func menuDictEntry(key string, value uintptr) uintptr {
-	return gVariantNewDictEntry(gVariantNewString(cstr(key)), gVariantNewVariant(value))
+	return ffi.GVariantNewDictEntry(ffi.GVariantNewString(cstr(key)), ffi.GVariantNewVariant(value))
 }
 
 func menuDict(entries []uintptr) uintptr {
@@ -210,13 +211,13 @@ func menuDict(entries []uintptr) uintptr {
 }
 
 func menuArray(signature string, values []uintptr) uintptr {
-	t := gVariantTypeNew(cstr(signature))
+	t := ffi.GVariantTypeNew(cstr(signature))
 	var ptr *uintptr
 	if len(values) != 0 {
 		ptr = &values[0]
 	}
-	v := gVariantNewArray(t, ptr, uintptr(len(values)))
-	gVariantTypeFree(t)
+	v := ffi.GVariantNewArray(t, ptr, uintptr(len(values)))
+	ffi.GVariantTypeFree(t)
 	return v
 }
 
@@ -230,21 +231,21 @@ func (m *dbusMenu) eventMethod(method string, params, invocation uintptr, event 
 		}
 		returnTray(invocation)
 	case "EventGroup":
-		events := gVariantGetChildValue(params, 0)
-		defer gVariantUnref(events)
+		events := ffi.GVariantGetChildValue(params, 0)
+		defer ffi.GVariantUnref(events)
 		var errors []uintptr
-		for i := uintptr(0); i < gVariantNChildren(events); i++ {
-			item := gVariantGetChildValue(events, i)
+		for i := uintptr(0); i < ffi.GVariantNChildren(events); i++ {
+			item := ffi.GVariantGetChildValue(events, i)
 			id := variantInt32(item, 0)
 			if _, _, ok := m.node(id); ok {
 				event(id, variantString(item, 1))
 			} else {
-				errors = append(errors, gVariantNewInt32(id))
+				errors = append(errors, ffi.GVariantNewInt32(id))
 			}
-			gVariantUnref(item)
+			ffi.GVariantUnref(item)
 		}
 		value := menuArray("i", errors)
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&value, 1))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&value, 1))
 	default:
 		return false
 	}

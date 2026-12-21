@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestWebPagesCaptureWhatMediaAllows has a page of a web view that may
@@ -62,7 +63,7 @@ func TestWebPagesCaptureWhatMediaAllows(t *testing.T) {
 	w.onLoop(t, func() {
 		for _, v := range w.views {
 			if v != nil && v.web != nil && v.web.widget != 0 {
-				gObjectSetBool(webkitWebViewGetSettings(v.web.widget), cstr("enable-mock-capture-devices"), 1, 0)
+				ffi.GObjectSetInt(ffi.WebkitWebViewGetSettings(v.web.widget), cstr("enable-mock-capture-devices"), 1, 0)
 				evaluate(v.web.widget, "start()")
 			}
 		}

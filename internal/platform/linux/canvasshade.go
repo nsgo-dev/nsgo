@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -70,13 +71,6 @@ var (
 	canvasGLCtx   uintptr // the GdkGLContext, 0 without one
 	gdkCanvasGL   canvasGLState
 
-	gdkDisplayCreateGLContext func(display uintptr, err *uintptr) uintptr
-	gdkGLContextSetAllowedAPI func(ctx uintptr, apis uint32)
-	gdkGLContextRealize       func(ctx uintptr, err *uintptr) bool
-	gdkGLContextMakeCurrent   func(ctx uintptr)
-	gdkGLContextGetCurrent    func() uintptr
-	gdkGLContextClearCurrent  func()
-
 	headlessCanvasGLOnce sync.Once
 	headlessCanvasGLCh   chan canvasGLJob
 )
@@ -129,17 +123,17 @@ func (s *canvasGLState) init(es bool) {
 	s.es = es
 	s.programs = map[*driver.ShaderProgram]*canvasGLProgram{}
 	s.textures = map[*picture]*canvasGLTexture{}
-	glGenVertexArrays(1, &s.vao)
-	glBindVertexArray(s.vao)
-	glGenBuffers(1, &s.vbo)
-	glBindBuffer(glArrayBuffer, s.vbo)
+	ffi.GLGenVertexArrays(1, &s.vao)
+	ffi.GLBindVertexArray(s.vao)
+	ffi.GLGenBuffers(1, &s.vbo)
+	ffi.GLBindBuffer(glArrayBuffer, s.vbo)
 	const stride = canvasshade.Floats * 4
 	for i, n := range [4]int32{2, 2, 2, 4} {
-		glEnableVertexAttribArray(uint32(i))
-		glVertexAttribPointer(uint32(i), n, glFloat, 0, stride, uintptr([4]int{0, 8, 16, 24}[i]))
+		ffi.GLEnableVertexAttribArray(uint32(i))
+		ffi.GLVertexAttribPointer(uint32(i), n, glFloat, 0, stride, uintptr([4]int{0, 8, 16, 24}[i]))
 	}
-	glGenBuffers(1, &s.ubo)
-	glGenFramebuffers(1, &s.fbo)
+	ffi.GLGenBuffers(1, &s.ubo)
+	ffi.GLGenFramebuffers(1, &s.fbo)
 }
 
 // canvasGL makes the display's context current once it exists, making it
@@ -153,55 +147,55 @@ func canvasGL() func() {
 	if canvasGLCtx == 0 {
 		return nil
 	}
-	prev := gdkGLContextGetCurrent()
-	gdkGLContextMakeCurrent(canvasGLCtx)
+	prev := ffi.GdkGlContextGetCurrent()
+	ffi.GdkGlContextMakeCurrent(canvasGLCtx)
 	return func() {
 		if prev != 0 {
-			gdkGLContextMakeCurrent(prev)
+			ffi.GdkGlContextMakeCurrent(prev)
 		} else {
-			gdkGLContextClearCurrent()
+			ffi.GdkGlContextClearCurrent()
 		}
 	}
 }
 
 func newCanvasGL() uintptr {
-	if gtkLib == 0 || gdkDisplayGetDefault == nil || !loadGL() || !loadGPU() {
+	if gtkLib == 0 || ffi.Sym.GdkDisplayGetDefault == 0 || !loadGL() || !loadGPU() {
 		return 0
 	}
-	display := gdkDisplayGetDefault()
+	display := ffi.GdkDisplayGetDefault()
 	if display == 0 {
 		return 0
 	}
 	if _, err := purego.Dlsym(gtkLib, "gdk_display_create_gl_context"); err != nil {
 		return 0 // GTK before 4.6
 	}
-	reg := purego.RegisterLibFunc
-	reg(&gdkDisplayCreateGLContext, gtkLib, "gdk_display_create_gl_context")
-	reg(&gdkGLContextSetAllowedAPI, gtkLib, "gdk_gl_context_set_allowed_apis")
-	reg(&gdkGLContextRealize, gtkLib, "gdk_gl_context_realize")
-	reg(&gdkGLContextMakeCurrent, gtkLib, "gdk_gl_context_make_current")
-	reg(&gdkGLContextGetCurrent, gtkLib, "gdk_gl_context_get_current")
-	reg(&gdkGLContextClearCurrent, gtkLib, "gdk_gl_context_clear_current")
+	reg := bindSym
+	reg(&ffi.Sym.GdkDisplayCreateGlContext, gtkLib, "gdk_display_create_gl_context")
+	reg(&ffi.Sym.GdkGlContextSetAllowedApis, gtkLib, "gdk_gl_context_set_allowed_apis")
+	reg(&ffi.Sym.GdkGlContextRealize, gtkLib, "gdk_gl_context_realize")
+	reg(&ffi.Sym.GdkGlContextMakeCurrent, gtkLib, "gdk_gl_context_make_current")
+	reg(&ffi.Sym.GdkGlContextGetCurrent, gtkLib, "gdk_gl_context_get_current")
+	reg(&ffi.Sym.GdkGlContextClearCurrent, gtkLib, "gdk_gl_context_clear_current")
 	var gerr uintptr
-	ctx := gdkDisplayCreateGLContext(display, &gerr)
+	ctx := ffi.GdkDisplayCreateGlContext(display, &gerr)
 	if ctx == 0 {
 		logging.Errorf("nsgo: canvas shader: no GL context: %s", gErrorMessage(gerr))
 		return 0
 	}
 	const both = 1 | 2 // GDK_GL_API_GL | GDK_GL_API_GLES
-	gdkGLContextSetAllowedAPI(ctx, both)
+	ffi.GdkGlContextSetAllowedApis(ctx, both)
 	if !gdkGLContextRealize(ctx, &gerr) {
 		logging.Errorf("nsgo: canvas shader: GL context: %s", gErrorMessage(gerr))
 		gObjectUnref(ctx)
 		return 0
 	}
-	prev := gdkGLContextGetCurrent()
-	gdkGLContextMakeCurrent(ctx)
-	gdkCanvasGL.init(gdkGLContextGetUseES(ctx) != 0)
+	prev := ffi.GdkGlContextGetCurrent()
+	ffi.GdkGlContextMakeCurrent(ctx)
+	gdkCanvasGL.init(ffi.GdkGlContextGetUseEs(ctx) != 0)
 	if prev != 0 {
-		gdkGLContextMakeCurrent(prev)
+		ffi.GdkGlContextMakeCurrent(prev)
 	} else {
-		gdkGLContextClearCurrent()
+		ffi.GdkGlContextClearCurrent()
 	}
 	return ctx
 }
@@ -244,11 +238,11 @@ func startHeadlessCanvasGL() chan canvasGLJob {
 // rasterizers such as Mesa's llvmpipe so headless tests run on CI.
 func openHeadlessCanvasEGL() (dpy, ctx, pbuffer uintptr, es bool) {
 	tryDisplay := func(cand uintptr) (uintptr, uintptr, bool) {
-		if cand == 0 || eglInitialize(cand, nil, nil) == 0 {
+		if cand == 0 || ffi.EGLInitialize(cand, nil, nil) == 0 {
 			return 0, 0, false
 		}
 		choose := func(api uint32, renderable int32) (uintptr, bool) {
-			if eglBindAPI(api) == 0 {
+			if ffi.EGLBindAPI(api) == 0 {
 				return 0, false
 			}
 			var (
@@ -259,7 +253,7 @@ func openHeadlessCanvasEGL() (dpy, ctx, pbuffer uintptr, es bool) {
 				{eglRenderableType, renderable, eglSurfaceType, eglPbufferBit, eglNone},
 				{eglRenderableType, renderable, eglNone},
 			} {
-				if eglChooseConfig(cand, &attribs[0], &config, 1, &n) != 0 && n >= 1 {
+				if ffi.EGLChooseConfig(cand, &attribs[0], &config, 1, &n) != 0 && n >= 1 {
 					return config, true
 				}
 			}
@@ -273,46 +267,46 @@ func openHeadlessCanvasEGL() (dpy, ctx, pbuffer uintptr, es bool) {
 		)
 		if headlessDesktopGL {
 			if config, ok = choose(eglOpenGLAPI, eglOpenGLBit); ok {
-				c = eglCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+				c = ffi.EGLCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
 			}
 		}
 		if c == 0 && headlessGLES {
 			useES = true
 			if config, ok = choose(eglOpenGLESAPI, eglOpenGLES3Bit); ok {
-				c = eglCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
+				c = ffi.EGLCreateContext(cand, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
 			}
 		}
 		if c == 0 {
 			return 0, 0, false
 		}
 		// EGL_KHR_surfaceless_context needs no surface; a driver without it takes a 1x1 pbuffer.
-		if eglMakeCurrent(cand, 0, 0, c) != 0 {
+		if ffi.EGLMakeCurrent(cand, 0, 0, c) != 0 {
 			return c, 0, useES
 		}
-		pb := eglCreatePbufferSurface(cand, config, &[]int32{eglWidth, 1, eglHeight, 1, eglNone}[0])
-		if pb == 0 || eglMakeCurrent(cand, pb, pb, c) == 0 {
+		pb := ffi.EGLCreatePbufferSurface(cand, config, &[]int32{eglWidth, 1, eglHeight, 1, eglNone}[0])
+		if pb == 0 || ffi.EGLMakeCurrent(cand, pb, pb, c) == 0 {
 			if pb != 0 {
-				eglDestroySurface(cand, pb)
+				ffi.EGLDestroySurface(cand, pb)
 			}
-			eglDestroyContext(cand, c)
+			ffi.EGLDestroyContext(cand, c)
 			return 0, 0, false
 		}
 		return c, pb, useES
 	}
 	var surfaceless uintptr
-	if eglGetPlatformDisplayEXT != nil {
-		surfaceless = eglGetPlatformDisplayEXT(eglPlatformSurfacelessMesa, 0, nil)
+	if ffi.Sym.EGLGetPlatformDisplayEXT != 0 {
+		surfaceless = ffi.EGLGetPlatformDisplayEXT(eglPlatformSurfacelessMesa, 0, nil)
 		if c, pb, useES := tryDisplay(surfaceless); c != 0 {
 			return surfaceless, c, pb, useES
 		}
 	}
-	def := eglGetDisplay(0)
+	def := ffi.EGLGetDisplay(0)
 	if def != 0 && def != surfaceless {
 		if c, pb, useES := tryDisplay(def); c != 0 {
 			return def, c, pb, useES
 		}
 	}
-	logging.Errorf("nsgo: canvas shader: headless EGL unavailable (error %#x)", eglHeadlessError())
+	logging.Errorf("nsgo: canvas shader: headless EGL unavailable (error %#x)", ffi.EGLGetError())
 	return 0, 0, 0, false
 }
 
@@ -373,18 +367,18 @@ func (s *canvasGLState) program(p *driver.ShaderProgram) *canvasGLProgram {
 	// so window y and the pass's y count the same way.
 	frag := head + "\n" + glsl.Fragment(ir, "nsgoShader", glsl.Options{Block: "NsgoUniforms"}) + glCanvasMainSource
 	compile := func(kind uint32, src string) uint32 {
-		sh := glCreateShader(kind)
+		sh := ffi.GLCreateShader(kind)
 		cs := cstr(src)
-		glShaderSource(sh, 1, &cs, nil)
-		glCompileShader(sh)
+		ffi.GLShaderSource(sh, 1, &cs, nil)
+		ffi.GLCompileShader(sh)
 		var ok int32
-		glGetShaderiv(sh, glCompileStatus, &ok)
+		ffi.GLGetShaderiv(sh, glCompileStatus, &ok)
 		if ok == 0 {
 			buf := make([]byte, 4096)
 			var n int32
-			glGetShaderInfoLog(sh, int32(len(buf)), &n, &buf[0])
+			ffi.GLGetShaderInfoLog(sh, int32(len(buf)), &n, &buf[0])
 			logging.Errorf("nsgo: canvas shader: GL: %s", buf[:max(n, 0)])
-			glDeleteShader(sh)
+			ffi.GLDeleteShader(sh)
 			return 0
 		}
 		return sh
@@ -393,30 +387,30 @@ func (s *canvasGLState) program(p *driver.ShaderProgram) *canvasGLProgram {
 	if vs == 0 || fs == 0 {
 		return nil
 	}
-	prog := glCreateProgram()
-	glAttachShader(prog, vs)
-	glAttachShader(prog, fs)
-	glLinkProgram(prog)
-	glDeleteShader(vs)
-	glDeleteShader(fs)
+	prog := ffi.GLCreateProgram()
+	ffi.GLAttachShader(prog, vs)
+	ffi.GLAttachShader(prog, fs)
+	ffi.GLLinkProgram(prog)
+	ffi.GLDeleteShader(vs)
+	ffi.GLDeleteShader(fs)
 	var ok int32
-	glGetProgramiv(prog, glLinkStatus, &ok)
+	ffi.GLGetProgramiv(prog, glLinkStatus, &ok)
 	if ok == 0 {
 		buf := make([]byte, 4096)
 		var n int32
-		glGetProgramInfoLog(prog, int32(len(buf)), &n, &buf[0])
+		ffi.GLGetProgramInfoLog(prog, int32(len(buf)), &n, &buf[0])
 		logging.Errorf("nsgo: canvas shader: GL: %s", buf[:max(n, 0)])
-		glDeleteProgram(prog)
+		ffi.GLDeleteProgram(prog)
 		return nil
 	}
 	c := &canvasGLProgram{prog: prog, types: ir.LaneTypes(), count: ir.TextureCount}
 	c.offsets, c.size = glsl.UniformLanes(ir)
-	glUseProgram(prog)
+	ffi.GLUseProgram(prog)
 	for i := range c.count {
-		glUniform1i(glGetUniformLocation(prog, cstr("T"+strconv.Itoa(i))), int32(i))
+		ffi.GLUniform1i(ffi.GLGetUniformLocation(prog, cstr("T"+strconv.Itoa(i))), int32(i))
 	}
-	if idx := glGetUniformBlockIdx(prog, cstr("NsgoUniforms")); idx != glInvalidIndex {
-		glUniformBlockBind(prog, idx, 0)
+	if idx := ffi.GLGetUniformBlockIndex(prog, cstr("NsgoUniforms")); idx != glInvalidIndex {
+		ffi.GLUniformBlockBinding(prog, idx, 0)
 	}
 	s.programs[p] = c
 	return c
@@ -438,8 +432,8 @@ func (p *canvasPlayer) shadeSource(src driver.ImageSource) *shadeSource {
 		if e == nil || e.surface == 0 {
 			return nil
 		}
-		cairoSurfaceFlush(e.surface)
-		data, stride := cairoImageSurfaceGetData(e.surface), int(cairoImageSurfaceGetStride(e.surface))
+		ffi.CairoSurfaceFlush(e.surface)
+		data, stride := ffi.CairoImageSurfaceGetData(e.surface), int(ffi.CairoImageSurfaceGetStride(e.surface))
 		if data == 0 || stride < e.width*4 {
 			return nil
 		}
@@ -465,7 +459,7 @@ func (st *canvasGLState) bindTexture(s *shadeSource, cache bool) (done func()) {
 	if cache && s.pic != nil {
 		if t := st.textures[s.pic]; t != nil {
 			t.used = st.pass
-			glBindTexture(glTexture2D, t.id)
+			ffi.GLBindTexture(glTexture2D, t.id)
 			return func() {}
 		}
 	}
@@ -477,15 +471,15 @@ func (st *canvasGLState) bindTexture(s *shadeSource, cache bool) (done func()) {
 		rgba = (&picture{pix: s.pix}).rgbaPix()
 	}
 	var id uint32
-	glGenTextures(1, &id)
-	glBindTexture(glTexture2D, id)
-	glTexImage2D(glTexture2D, 0, glRGBA, int32(s.w), int32(s.h), 0, glRGBA, glUnsignedByte, unsafe.Pointer(&rgba[0]))
-	glTexParameteri(glTexture2D, glMinFilter, glNearest)
-	glTexParameteri(glTexture2D, glMagFilter, glNearest)
-	glTexParameteri(glTexture2D, glWrapS, glClampToEdge)
-	glTexParameteri(glTexture2D, glWrapT, glClampToEdge)
+	ffi.GLGenTextures(1, &id)
+	ffi.GLBindTexture(glTexture2D, id)
+	ffi.GLTexImage2D(glTexture2D, 0, glRGBA, int32(s.w), int32(s.h), 0, glRGBA, glUnsignedByte, unsafe.Pointer(&rgba[0]))
+	ffi.GLTexParameteri(glTexture2D, glMinFilter, glNearest)
+	ffi.GLTexParameteri(glTexture2D, glMagFilter, glNearest)
+	ffi.GLTexParameteri(glTexture2D, glWrapS, glClampToEdge)
+	ffi.GLTexParameteri(glTexture2D, glWrapT, glClampToEdge)
 	if !cache || s.pic == nil {
-		return func() { glDeleteTextures(1, &id) }
+		return func() { ffi.GLDeleteTextures(1, &id) }
 	}
 	st.textures[s.pic] = &canvasGLTexture{id: id, used: st.pass}
 	return func() {}
@@ -496,7 +490,7 @@ func (st *canvasGLState) bindTexture(s *shadeSource, cache bool) (done func()) {
 func (st *canvasGLState) trimTextures() {
 	for pic, t := range st.textures {
 		if st.pass-t.used > 120 || len(st.textures) > 64 && t.used != st.pass {
-			glDeleteTextures(1, &t.id)
+			ffi.GLDeleteTextures(1, &t.id)
 			delete(st.textures, pic)
 		}
 	}
@@ -515,13 +509,13 @@ func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, v
 	st.pass++
 	sizes := make([][2]float64, prog.count)
 	for i := range prog.count {
-		glActiveTexture(glTexture0 + uint32(i))
+		ffi.GLActiveTexture(glTexture0 + uint32(i))
 		var src *shadeSource
 		if i < len(sources) {
 			src = sources[i]
 		}
 		if src == nil || src.w <= 0 || src.h <= 0 {
-			glBindTexture(glTexture2D, 0)
+			ffi.GLBindTexture(glTexture2D, 0)
 			continue
 		}
 		defer st.bindTexture(src, cacheTextures)()
@@ -531,43 +525,43 @@ func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, v
 	buf := make([]byte, max(prog.size, 16))
 	shaderir.PutLanes(buf, prog.offsets, prog.types, lanes, 4)
 
-	glBindFramebuffer(glFramebuffer, st.fbo)
+	ffi.GLBindFramebuffer(glFramebuffer, st.fbo)
 	if st.draw == 0 || st.w < w || st.h < h {
 		if st.draw != 0 {
-			glDeleteTextures(1, &st.draw)
+			ffi.GLDeleteTextures(1, &st.draw)
 		}
 		st.w, st.h = max(st.w, w), max(st.h, h)
-		glActiveTexture(glTexture0 + uint32(prog.count))
-		glGenTextures(1, &st.draw)
-		glBindTexture(glTexture2D, st.draw)
-		glTexImage2D(glTexture2D, 0, glRGBA, st.w, st.h, 0, glRGBA, glUnsignedByte, nil)
-		glTexParameteri(glTexture2D, glMinFilter, glNearest)
-		glTexParameteri(glTexture2D, glMagFilter, glNearest)
-		glFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, st.draw, 0)
+		ffi.GLActiveTexture(glTexture0 + uint32(prog.count))
+		ffi.GLGenTextures(1, &st.draw)
+		ffi.GLBindTexture(glTexture2D, st.draw)
+		ffi.GLTexImage2D(glTexture2D, 0, glRGBA, st.w, st.h, 0, glRGBA, glUnsignedByte, nil)
+		ffi.GLTexParameteri(glTexture2D, glMinFilter, glNearest)
+		ffi.GLTexParameteri(glTexture2D, glMagFilter, glNearest)
+		ffi.GLFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, st.draw, 0)
 	}
-	if glCheckFramebufferStatus(glFramebuffer) != glFramebufferComplete {
-		glBindFramebuffer(glFramebuffer, 0)
+	if ffi.GLCheckFramebufferStatus(glFramebuffer) != glFramebufferComplete {
+		ffi.GLBindFramebuffer(glFramebuffer, 0)
 		return nil, false
 	}
-	glViewport(0, 0, w, h)
-	glDisable(glScissorTest)
-	glDisable(glDepthTest)
-	glClearColor(0, 0, 0, 0)
-	glClear(glColorBuffer)
-	glEnable(glBlend)
-	glBlendFuncSeparate(glOne, glOneMinusSrcAlpha, glOne, glOneMinusSrcAlpha)
-	glUseProgram(prog.prog)
-	glBindBuffer(glUniformBuffer, st.ubo)
-	glBufferData(glUniformBuffer, len(buf), unsafe.Pointer(&buf[0]), glDynamicDraw)
-	glBindBufferBase(glUniformBuffer, 0, st.ubo)
-	glBindVertexArray(st.vao)
-	glBindBuffer(glArrayBuffer, st.vbo)
-	glBufferData(glArrayBuffer, len(vertices)*4, unsafe.Pointer(&vertices[0]), glStreamDraw)
-	glDrawArrays(glTriangles, 0, int32(vertexCount))
-	glPixelStorei(glPackAlignment, 4)
+	ffi.GLViewport(0, 0, w, h)
+	ffi.GLDisable(glScissorTest)
+	ffi.GLDisable(glDepthTest)
+	ffi.GLClearColor(0, 0, 0, 0)
+	ffi.GLClear(glColorBuffer)
+	ffi.GLEnable(glBlend)
+	ffi.GLBlendFuncSeparate(glOne, glOneMinusSrcAlpha, glOne, glOneMinusSrcAlpha)
+	ffi.GLUseProgram(prog.prog)
+	ffi.GLBindBuffer(glUniformBuffer, st.ubo)
+	ffi.GLBufferData(glUniformBuffer, len(buf), unsafe.Pointer(&buf[0]), glDynamicDraw)
+	ffi.GLBindBufferBase(glUniformBuffer, 0, st.ubo)
+	ffi.GLBindVertexArray(st.vao)
+	ffi.GLBindBuffer(glArrayBuffer, st.vbo)
+	ffi.GLBufferData(glArrayBuffer, len(vertices)*4, unsafe.Pointer(&vertices[0]), glStreamDraw)
+	ffi.GLDrawArrays(glTriangles, 0, int32(vertexCount))
+	ffi.GLPixelStorei(glPackAlignment, 4)
 	rgba := make([]byte, int(w)*int(h)*4)
-	glReadPixels(0, 0, w, h, glRGBA, glUnsignedByte, unsafe.Pointer(&rgba[0]))
-	glBindFramebuffer(glFramebuffer, 0)
+	ffi.GLReadPixels(0, 0, w, h, glRGBA, glUnsignedByte, unsafe.Pointer(&rgba[0]))
+	ffi.GLBindFramebuffer(glFramebuffer, 0)
 	if cacheTextures {
 		st.trimTextures()
 	}
@@ -575,19 +569,15 @@ func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, v
 }
 
 var (
-	canvasShadeCairoOnce        sync.Once
-	cairoSurfaceGetDeviceScale  func(surface uintptr, x, y *float64)
-	cairoSurfaceGetDeviceOffset func(surface uintptr, x, y *float64)
-	cairoGetTarget              func(cr uintptr) uintptr
-	cairoClipExtents            func(cr uintptr, x0, y0, x1, y1 *float64)
+	canvasShadeCairoOnce sync.Once
 )
 
 func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 	canvasShadeCairoOnce.Do(func() {
-		purego.RegisterLibFunc(&cairoSurfaceGetDeviceScale, cairoLib, "cairo_surface_get_device_scale")
-		purego.RegisterLibFunc(&cairoSurfaceGetDeviceOffset, cairoLib, "cairo_surface_get_device_offset")
-		purego.RegisterLibFunc(&cairoGetTarget, cairoLib, "cairo_get_target")
-		purego.RegisterLibFunc(&cairoClipExtents, cairoLib, "cairo_clip_extents")
+		bindSym(&ffi.Sym.CairoSurfaceGetDeviceScale, cairoLib, "cairo_surface_get_device_scale")
+		bindSym(&ffi.Sym.CairoSurfaceGetDeviceOffset, cairoLib, "cairo_surface_get_device_offset")
+		bindSym(&ffi.Sym.CairoGetTarget, cairoLib, "cairo_get_target")
+		bindSym(&ffi.Sym.CairoClipExtents, cairoLib, "cairo_clip_extents")
 	})
 	var headlessCh chan canvasGLJob
 	if p.w != nil {
@@ -621,15 +611,15 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 	cr := p.cr
 	var ctm cairoMatrix
 	cairoGetMatrix(cr, &ctm)
-	target := cairoGetTarget(cr)
+	target := ffi.CairoGetTarget(cr)
 	sx, sy, ox, oy := 1.0, 1.0, 0.0, 0.0
-	cairoSurfaceGetDeviceScale(target, &sx, &sy)
-	cairoSurfaceGetDeviceOffset(target, &ox, &oy)
+	ffi.CairoSurfaceGetDeviceScale(target, &sx, &sy)
+	ffi.CairoSurfaceGetDeviceOffset(target, &ox, &oy)
 	device := cairoMatrix{xx: sx, yy: sy, x0: ox, y0: oy}
 	full := device.then(ctm)
 	m := canvasshade.Affine{A: full.xx, B: full.yx, C: full.xy, D: full.yy, E: full.x0, F: full.y0}
 	var x0, y0, x1, y1 float64
-	cairoClipExtents(cr, &x0, &y0, &x1, &y1)
+	ffi.CairoClipExtents(cr, &x0, &y0, &x1, &y1)
 	cx0, cy0 := math.Inf(1), math.Inf(1)
 	cx1, cy1 := math.Inf(-1), math.Inf(-1)
 	for _, c := range [4][2]float64{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}} {
@@ -680,10 +670,10 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 	// The framebuffer's first row is the pass's top; Cairo's surface is
 	// BGRA and its own memory, which a recording context may keep.
 	const formatARGB32 = 0
-	surf := cairoImageSurfaceCreate(formatARGB32, w, h)
-	defer cairoSurfaceDestroy(surf)
-	cairoSurfaceFlush(surf)
-	data, stride := cairoImageSurfaceGetData(surf), int(cairoImageSurfaceGetStride(surf))
+	surf := ffi.CairoImageSurfaceCreate(formatARGB32, w, h)
+	defer ffi.CairoSurfaceDestroy(surf)
+	ffi.CairoSurfaceFlush(surf)
+	data, stride := ffi.CairoImageSurfaceGetData(surf), int(ffi.CairoImageSurfaceGetStride(surf))
 	if data == 0 {
 		return true
 	}
@@ -694,27 +684,31 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 			to[i], to[i+1], to[i+2], to[i+3] = from[i+2], from[i+1], from[i], from[i+3]
 		}
 	}
-	cairoSurfaceMarkDirty(surf)
+	ffi.CairoSurfaceMarkDirty(surf)
 	// Paint in the target's pixels: the inverse of its device transform.
 	px := cairoMatrix{xx: 1 / sx, yy: 1 / sy, x0: -ox / sx, y0: -oy / sy}
 	bx, by := float64(pass.Bounds.Min.X), float64(pass.Bounds.Min.Y)
-	saved := cairoCopyPath(cr)
-	cairoSave(cr)
+	saved := ffi.CairoCopyPath(cr)
+	ffi.CairoSave(cr)
 	cairoSetMatrix(cr, &px)
-	cairoNewPath(cr)
-	cairoRectangle(cr, bx, by, float64(w), float64(h))
+	ffi.CairoNewPath(cr)
+	ffi.CairoRectangle(cr, bx, by, float64(w), float64(h))
 	p.shadowed(func(cr uintptr) {
-		cairoSave(cr)
-		cairoClip(cr)
-		cairoSetSourceSurface(cr, surf, bx, by)
+		ffi.CairoSave(cr)
+		ffi.CairoClip(cr)
+		ffi.CairoSetSourceSurface(cr, surf, bx, by)
 		const cairoFilterNearest = 3
-		cairoPatternSetFilter(cairoGetSource(cr), cairoFilterNearest)
-		cairoPaintWithAlpha(cr, p.st.alpha)
-		cairoRestore(cr)
+		ffi.CairoPatternSetFilter(ffi.CairoGetSource(cr), cairoFilterNearest)
+		ffi.CairoPaintWithAlpha(cr, p.st.alpha)
+		ffi.CairoRestore(cr)
 	})
-	cairoRestore(cr)
-	cairoNewPath(cr)
-	cairoAppendPath(cr, saved)
-	cairoPathDestroy(saved)
+	ffi.CairoRestore(cr)
+	ffi.CairoNewPath(cr)
+	ffi.CairoAppendPath(cr, saved)
+	ffi.CairoPathDestroy(saved)
 	return true
+}
+
+func gdkGLContextRealize(ctx uintptr, err *uintptr) bool {
+	return ffi.GdkGlContextRealize(ctx, err) != 0
 }

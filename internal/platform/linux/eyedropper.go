@@ -6,9 +6,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Screen color picking through the XDG Desktop Portal Screenshot interface
@@ -23,8 +22,6 @@ const (
 )
 
 var (
-	gVariantGetDouble func(v uintptr) float64
-
 	screenColorPortalReady atomic.Bool
 	screenColorProbeOnce   sync.Once
 )
@@ -34,7 +31,7 @@ var bindScreenColorOnce sync.Once
 func bindScreenColor() {
 	bindScreenColorOnce.Do(func() {
 		bindGlobalHotKeys()
-		purego.RegisterLibFunc(&gVariantGetDouble, glibLib, "g_variant_get_double")
+		bindSym(&ffi.Sym.GVariantGetDouble, glibLib, "g_variant_get_double")
 	})
 }
 
@@ -80,11 +77,11 @@ func probeScreenColorPortal(appID string) {
 
 func queryScreenshotPortalVersion(bus uintptr) (uint32, bool) {
 	reply := portalCallTimeout(bus, globalShortcutPath, dbusPropertiesIface, "Get", screenshotPortalProbeMillis,
-		gVariantNewString(cstr(screenshotPortalIface)), gVariantNewString(cstr("version")))
+		ffi.GVariantNewString(cstr(screenshotPortalIface)), ffi.GVariantNewString(cstr("version")))
 	if reply == 0 {
 		return 0, false
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	return portalPropertyUint32(reply)
 }
 
@@ -95,7 +92,7 @@ func portalCallTimeout(bus uintptr, path, iface, method string, timeoutMillis in
 			ok = false
 			continue
 		}
-		args[i] = gVariantTakeRef(arg)
+		args[i] = ffi.GVariantTakeRef(arg)
 	}
 	defer func() {
 		for _, arg := range args {
@@ -107,35 +104,35 @@ func portalCallTimeout(bus uintptr, path, iface, method string, timeoutMillis in
 	}
 	var params uintptr
 	if len(args) > 0 {
-		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	} else {
-		params = gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	}
 	var err uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(globalShortcutName), cstr(path), cstr(iface), cstr(method),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(globalShortcutName), cstr(path), cstr(iface), cstr(method),
 		params, 0, 0, timeoutMillis, 0, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 		return 0
 	}
 	return reply
 }
 
 func portalPropertyUint32(reply uintptr) (uint32, bool) {
-	if reply == 0 || gVariantNChildren(reply) < 1 {
+	if reply == 0 || ffi.GVariantNChildren(reply) < 1 {
 		return 0, false
 	}
-	v := gVariantGetChildValue(reply, 0)
+	v := ffi.GVariantGetChildValue(reply, 0)
 	defer func() { gVariantUnrefNonZero(v) }()
-	for v != 0 && goString(gVariantGetTypeString(v)) == "v" {
-		inner := gVariantGetVariant(v)
-		gVariantUnref(v)
+	for v != 0 && goString(ffi.GVariantGetTypeString(v)) == "v" {
+		inner := ffi.GVariantGetVariant(v)
+		ffi.GVariantUnref(v)
 		v = inner
 	}
-	if v == 0 || goString(gVariantGetTypeString(v)) != "u" {
+	if v == 0 || goString(ffi.GVariantGetTypeString(v)) != "u" {
 		return 0, false
 	}
-	return gVariantGetUint32(v), true
+	return ffi.GVariantGetUint32(v), true
 }
 
 // pickScreenColor invokes org.freedesktop.portal.Screenshot.PickColor and
@@ -164,7 +161,7 @@ func (w *window) pickScreenColor(id uint32) {
 				}
 				pick.bus = bus
 				token := portalToken("nsgo_color")
-				pick.request = portalRequestPathForSender(goString(gDBusConnectionGetUniqueName(bus)), token)
+				pick.request = portalRequestPathForSender(goString(ffi.GDbusConnectionGetUniqueName(bus)), token)
 				if pick.request == "" {
 					w.finishColorPick(pick, 0, false)
 					return
@@ -177,11 +174,11 @@ func (w *window) pickScreenColor(id uint32) {
 				awaited := pick.request
 				portalQueue().enqueue(func() {
 					reply := portalCall(bus, globalShortcutPath, screenshotPortalIface, "PickColor",
-						gVariantNewString(cstr(parent)), portalOptions(token))
+						ffi.GVariantNewString(cstr(parent)), portalOptions(token))
 					request := ""
 					if reply != 0 {
 						request = portalTupleText(reply, 0)
-						gVariantUnref(reply)
+						ffi.GVariantUnref(reply)
 					}
 					if request == awaited {
 						return
@@ -191,7 +188,7 @@ func (w *window) pickScreenColor(id uint32) {
 							return
 						}
 						if pick.sub != 0 {
-							gDBusConnectionSignalUnsubscribe(pick.bus, pick.sub)
+							ffi.GDbusConnectionSignalUnsubscribe(pick.bus, pick.sub)
 							pick.sub = 0
 						}
 						if request == "" {
@@ -211,7 +208,7 @@ func (w *window) pickScreenColor(id uint32) {
 }
 
 func subscribeColorPickResponse(bus uintptr, request string, handle uintptr) uint32 {
-	return gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
+	return ffi.GDbusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
 		cstr(request), nil, 0, cbColorPickResponse, handle, 0)
 }
 
@@ -226,32 +223,32 @@ func colorPickResponse(conn, sender, path, iface, signal, params, data uintptr) 
 }
 
 func parsePortalColorResponse(params uintptr) (driver.Color, bool) {
-	if params == 0 || gVariantNChildren(params) < 2 {
+	if params == 0 || ffi.GVariantNChildren(params) < 2 {
 		return 0, false
 	}
 	code := portalTupleUint32(params, 0)
 	if !portalColorResponseOK(code) {
 		return 0, false
 	}
-	results := gVariantGetChildValue(params, 1)
-	defer gVariantUnref(results)
-	val := gVariantLookupValue(results, cstr("color"), 0)
+	results := ffi.GVariantGetChildValue(params, 1)
+	defer ffi.GVariantUnref(results)
+	val := ffi.GVariantLookupValue(results, cstr("color"), 0)
 	if val == 0 {
 		return 0, false
 	}
 	defer func() { gVariantUnrefNonZero(val) }()
-	for val != 0 && goString(gVariantGetTypeString(val)) == "v" {
-		inner := gVariantGetVariant(val)
-		gVariantUnref(val)
+	for val != 0 && goString(ffi.GVariantGetTypeString(val)) == "v" {
+		inner := ffi.GVariantGetVariant(val)
+		ffi.GVariantUnref(val)
 		val = inner
 	}
-	if val == 0 || goString(gVariantGetTypeString(val)) != "(ddd)" || gVariantNChildren(val) != 3 {
+	if val == 0 || goString(ffi.GVariantGetTypeString(val)) != "(ddd)" || ffi.GVariantNChildren(val) != 3 {
 		return 0, false
 	}
 	part := func(i uintptr) float64 {
-		c := gVariantGetChildValue(val, i)
-		defer gVariantUnref(c)
-		return gVariantGetDouble(c)
+		c := ffi.GVariantGetChildValue(val, i)
+		defer ffi.GVariantUnref(c)
+		return ffi.GVariantGetDouble(c)
 	}
 	return portalColorFromRGB(code, part(0), part(1), part(2))
 }
@@ -265,7 +262,7 @@ func (w *window) finishColorPick(pick *portalColorPick, c driver.Color, ok bool)
 		w.colorPick = nil
 	}
 	if pick.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(pick.bus, pick.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(pick.bus, pick.sub)
 		pick.sub = 0
 	}
 	if w.engine != nil && !w.closing.Load() {

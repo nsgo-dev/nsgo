@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // launcherMenu is the app's quicklist on the same connection that emits its LauncherEntry updates. The root surface owns its export, while owner is the surface whose tree must hear EventDockMenu.
@@ -28,10 +29,10 @@ var (
 func ensureLauncherMenuCallbacks() {
 	launcherMenuCBOnce.Do(func() {
 		launcherMenuVTable = gDBusInterfaceVTable{
-			MethodCall:  newCallback(launcherMenuMethod),
-			GetProperty: newCallback(launcherMenuProperty),
+			MethodCall:  ffi.LauncherMenuMethod(launcherMenuMethod),
+			GetProperty: ffi.LauncherMenuProperty(launcherMenuProperty),
 		}
-		cbLauncherChanged = newCallback(launcherChanged)
+		cbLauncherChanged = ffi.LauncherChanged(launcherChanged)
 	})
 }
 
@@ -56,9 +57,9 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 		}
 		var err uintptr
 		if trayNodeInfo == 0 {
-			trayNodeInfo = gDBusNodeInfoNewForXML(cstr(trayIntrospection), &err)
+			trayNodeInfo = ffi.GDbusNodeInfoNewForXml(cstr(trayIntrospection), &err)
 			if err != 0 {
-				gErrorFree(err)
+				ffi.GErrorFree(err)
 				return
 			}
 		}
@@ -66,16 +67,16 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 			return
 		}
 		m := &launcherMenu{bus: bus, path: fmt.Sprintf("%s/Quicklist%d", launcherEntryPath(root.opts.ID), root.handle)}
-		info := gDBusNodeInfoLookupInterface(trayNodeInfo, cstr(trayMenuInterface))
+		info := ffi.GDbusNodeInfoLookupInterface(trayNodeInfo, cstr(trayMenuInterface))
 		m.registration = gDBusConnectionRegisterObject(bus, cstr(m.path), info, &launcherMenuVTable, root.handle, 0, &err)
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 		}
 		if m.registration == 0 {
 			return
 		}
 		// Launchers request the current properties by acquiring this name.
-		m.watch = gDBusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"),
+		m.watch = ffi.GDbusConnectionSignalSubscribe(bus, cstr("org.freedesktop.DBus"), cstr("org.freedesktop.DBus"),
 			cstr("NameOwnerChanged"), cstr("/org/freedesktop/DBus"), cstr("com.canonical.Unity"), 0, cbLauncherChanged, root.handle, 0)
 		root.dockMenu = m
 	}
@@ -87,23 +88,23 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 }
 
 func (m *launcherMenu) layoutChanged() {
-	params := []uintptr{gVariantNewUint32(m.menu.revision), gVariantNewInt32(0)}
+	params := []uintptr{ffi.GVariantNewUint32(m.menu.revision), ffi.GVariantNewInt32(0)}
 	var err uintptr
-	gDBusConnectionEmitSignal(m.bus, nil, cstr(m.path), cstr(trayMenuInterface), cstr("LayoutUpdated"), gVariantNewTuple(&params[0], 2), &err)
+	ffi.GDbusConnectionEmitSignal(m.bus, nil, cstr(m.path), cstr(trayMenuInterface), cstr("LayoutUpdated"), ffi.GVariantNewTuple(&params[0], 2), &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 }
 
 func (m *launcherMenu) publish(appID string) {
-	params := []uintptr{gVariantNewString(cstr(launcherEntryURI(appID))), menuDict([]uintptr{
-		menuDictEntry("quicklist", gVariantNewString(cstr(m.path))),
+	params := []uintptr{ffi.GVariantNewString(cstr(launcherEntryURI(appID))), menuDict([]uintptr{
+		menuDictEntry("quicklist", ffi.GVariantNewString(cstr(m.path))),
 	})}
 	var err uintptr
-	gDBusConnectionEmitSignal(m.bus, nil, cstr(launcherEntryPath(appID)), cstr("com.canonical.Unity.LauncherEntry"),
-		cstr("Update"), gVariantNewTuple(&params[0], 2), &err)
+	ffi.GDbusConnectionEmitSignal(m.bus, nil, cstr(launcherEntryPath(appID)), cstr("com.canonical.Unity.LauncherEntry"),
+		cstr("Update"), ffi.GVariantNewTuple(&params[0], 2), &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 }
 
@@ -130,8 +131,8 @@ func (w *window) closeDockMenu() {
 	// libunity advertises an empty string when there is no quicklist.
 	m.path = ""
 	m.publish(root.opts.ID)
-	gDBusConnectionSignalUnsubscribe(m.bus, m.watch)
-	gDBusConnectionUnregisterObject(m.bus, m.registration)
+	ffi.GDbusConnectionSignalUnsubscribe(m.bus, m.watch)
+	ffi.GDbusConnectionUnregisterObject(m.bus, m.registration)
 	root.dockMenu = nil
 }
 
@@ -162,17 +163,17 @@ func launcherMenuMethod(conn, sender, path, iface, method, params, invocation, d
 			trayError(invocation, "org.freedesktop.DBus.Error.InvalidArgs", "no such menu item")
 			return
 		}
-		v := gVariantNewBoolean(0)
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&v, 1))
+		v := ffi.GVariantNewBoolean(0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&v, 1))
 	case "AboutToShowGroup":
 		var errors []uintptr
 		for _, id := range variantInt32s(params, 0) {
 			if _, _, ok := m.menu.node(id); !ok {
-				errors = append(errors, gVariantNewInt32(id))
+				errors = append(errors, ffi.GVariantNewInt32(id))
 			}
 		}
 		values := []uintptr{menuArray("i", nil), menuArray("i", errors)}
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&values[0], 2))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&values[0], 2))
 	default:
 		returnTray(invocation)
 	}

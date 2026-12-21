@@ -19,6 +19,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // The encoded fixtures contain 1.2 seconds of mono silence at 44.1 kHz.
@@ -192,7 +193,7 @@ func TestLinuxAudioMixerOutput(t *testing.T) {
 	w.onLoop(t, func() {
 		mixer = soundMixerTo("appsink name=output max-buffers=4 drop=true")
 		if mixer != nil {
-			sink = gstBinGetByName(mixer.pipeline, cstr("output"))
+			sink = ffi.GstBinGetByName(mixer.pipeline, cstr("output"))
 		}
 	})
 	if mixer == nil || sink == 0 {
@@ -220,9 +221,9 @@ func TestLinuxAudioMixerOutput(t *testing.T) {
 			if sample == 0 {
 				continue
 			}
-			b := gstSampleGetBuffer(sample)
+			b := ffi.GstSampleGetBuffer(sample)
 			var data [8]byte
-			copied := gstBufferExtract(b, 0, unsafe.Pointer(&data[0]), 8)
+			copied := ffi.GstBufferExtract(b, 0, unsafe.Pointer(&data[0]), 8)
 			gstMiniObjectUnref(sample)
 			l := math.Float32frombits(binary.LittleEndian.Uint32(data[:4]))
 			r := math.Float32frombits(binary.LittleEndian.Uint32(data[4:]))
@@ -321,10 +322,10 @@ func TestLinuxAudioMixerOutput(t *testing.T) {
 		if sample == 0 {
 			continue
 		}
-		buffer := gstSampleGetBuffer(sample)
-		data := make([]byte, gstBufferGetSize(buffer))
+		buffer := ffi.GstSampleGetBuffer(sample)
+		data := make([]byte, ffi.GstBufferGetSize(buffer))
 		if len(data) > 0 {
-			gstBufferExtract(buffer, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
+			ffi.GstBufferExtract(buffer, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
 		}
 		gstMiniObjectUnref(sample)
 		for frame := 0; frame+soundFrameBytes <= len(data); frame += soundFrameBytes {
@@ -387,7 +388,7 @@ func TestLinuxAudioMixerSchedulesStarts(t *testing.T) {
 	w.onLoop(t, func() {
 		mixer = soundMixerTo("appsink name=output max-buffers=0")
 		if mixer != nil {
-			sink = gstBinGetByName(mixer.pipeline, cstr("output"))
+			sink = ffi.GstBinGetByName(mixer.pipeline, cstr("output"))
 		}
 	})
 	if mixer == nil || sink == 0 {
@@ -418,11 +419,11 @@ func TestLinuxAudioMixerSchedulesStarts(t *testing.T) {
 		if sample == 0 {
 			continue
 		}
-		b := gstSampleGetBuffer(sample)
+		b := ffi.GstSampleGetBuffer(sample)
 		pts := (*gstSoundBuffer)(cPointer(b)).pts
-		data := make([]byte, gstBufferGetSize(b))
+		data := make([]byte, ffi.GstBufferGetSize(b))
 		if len(data) > 0 {
-			gstBufferExtract(b, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
+			ffi.GstBufferExtract(b, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
 		}
 		gstMiniObjectUnref(sample)
 		for frame := 0; frame+soundFrameBytes <= len(data); frame += soundFrameBytes {
@@ -1039,7 +1040,7 @@ func testLoopGap(t *testing.T, prepare func(p *linuxPlayer, track []byte), check
 		if mixer == nil {
 			return
 		}
-		sink = gstBinGetByName(mixer.pipeline, cstr("output"))
+		sink = ffi.GstBinGetByName(mixer.pipeline, cstr("output"))
 		w.audio = &linuxAudio{root: w, sounds: map[uint32]*linuxSound{}, players: map[uint32]*linuxPlayer{}, mixer: mixer}
 		p = &linuxPlayer{owner: w, audio: w.audio, id: 1, source: driver.ImageSource{Data: track}, volume: 1,
 			loop: true, loopStart: loopStart, interval: 20 * time.Millisecond}
@@ -1073,11 +1074,11 @@ func testLoopGap(t *testing.T, prepare func(p *linuxPlayer, track []byte), check
 		if sample == 0 {
 			continue
 		}
-		b := gstSampleGetBuffer(sample)
+		b := ffi.GstSampleGetBuffer(sample)
 		timing := (*gstSoundBuffer)(cPointer(b))
-		data = data[:gstBufferGetSize(b)]
+		data = data[:ffi.GstBufferGetSize(b)]
 		if len(data) > 0 {
-			gstBufferExtract(b, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
+			ffi.GstBufferExtract(b, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
 		}
 		pts, duration := timing.pts, timing.duration
 		gstMiniObjectUnref(sample)
@@ -1223,7 +1224,7 @@ func TestLinuxAudioTrackVoiceFollowsMixerClock(t *testing.T) {
 	}
 	time.Sleep(200 * time.Millisecond)
 	w.onLoop(t, func() {
-		running := gstElementRunningTime(w.audio.mixer.pipeline)
+		running := ffi.GstElementGetCurrentRunningTime(w.audio.mixer.pipeline)
 		if p.voice == nil || running == math.MaxUint64 {
 			t.Fatal("the track voice stopped")
 		}
@@ -1307,7 +1308,7 @@ func TestLinuxAudioMixerPauseResumeAndMono(t *testing.T) {
 		mixer = soundMixerTo("appsink name=output max-buffers=4 drop=true")
 		if mixer != nil {
 			mixer.ended = func(_, playback uint32) { ended <- playback }
-			sink = gstBinGetByName(mixer.pipeline, cstr("output"))
+			sink = ffi.GstBinGetByName(mixer.pipeline, cstr("output"))
 		}
 	})
 	if mixer == nil || sink == 0 {
@@ -1335,9 +1336,9 @@ func TestLinuxAudioMixerPauseResumeAndMono(t *testing.T) {
 		if sample == 0 {
 			continue
 		}
-		b := gstSampleGetBuffer(sample)
+		b := ffi.GstSampleGetBuffer(sample)
 		var data [8]byte
-		copied := gstBufferExtract(b, 0, unsafe.Pointer(&data[0]), 8)
+		copied := ffi.GstBufferExtract(b, 0, unsafe.Pointer(&data[0]), 8)
 		gstMiniObjectUnref(sample)
 		l := math.Float32frombits(binary.LittleEndian.Uint32(data[:4]))
 		r := math.Float32frombits(binary.LittleEndian.Uint32(data[4:]))

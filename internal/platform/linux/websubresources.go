@@ -9,15 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-)
-
-var (
-	webkitFilterStoreNew        func(path *byte) uintptr
-	webkitFilterStoreSave       func(store uintptr, id *byte, source, cancellable, callback, data uintptr)
-	webkitFilterStoreSaveFinish func(store, result, gerr uintptr) uintptr
-	webkitFilterStoreRemove     func(store uintptr, id *byte, cancellable, callback, data uintptr)
-	webkitContentAddFilter      func(content, filter uintptr)
-	webkitFilterUnref           func(filter uintptr)
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
@@ -27,7 +19,7 @@ var (
 		if err != nil {
 			return 0
 		}
-		return webkitFilterStoreNew(cstr(dir))
+		return ffi.WebkitUserContentFilterStoreNew(cstr(dir))
 	})
 	filters int
 )
@@ -47,19 +39,19 @@ func (w *window) restrictSubresources(v *view, p *driver.WebSubresources) {
 	filters++
 	id := "nsgo-subresources-" + strconv.Itoa(filters)
 	rules := p.ContentRules()
-	source := gBytesNew(unsafe.Pointer(unsafe.StringData(rules)), uintptr(len(rules)))
+	source := ffi.GBytesNew(unsafe.Pointer(unsafe.StringData(rules)), uintptr(len(rules)))
 	widget := wv.widget
-	webkitFilterStoreSave(store, cstr(id), source, 0, cbAsync, async(func(_, result uintptr) {
+	ffi.WebkitUserContentFilterStoreSave(store, cstr(id), source, 0, cbAsync, async(func(_, result uintptr) {
 		var gerr uintptr
-		filter := webkitFilterStoreSaveFinish(store, result, uintptr(unsafe.Pointer(&gerr)))
-		webkitFilterStoreRemove(store, cstr(id), 0, 0, 0)
+		filter := ffi.WebkitUserContentFilterStoreSaveFinish(store, result, uintptr(unsafe.Pointer(&gerr)))
+		ffi.WebkitUserContentFilterStoreRemove(store, cstr(id), 0, 0, 0)
 		pw, pv := webPageOf(widget)
 		if pv != v {
 			if filter != 0 {
-				webkitFilterUnref(filter)
+				ffi.WebkitUserContentFilterUnref(filter)
 			}
 			if gerr != 0 {
-				gErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 			return
 		}
@@ -67,17 +59,17 @@ func (w *window) restrictSubresources(v *view, p *driver.WebSubresources) {
 			message := "WebKit gave no reason"
 			if gerr != 0 {
 				message = gErrorMessage(gerr)
-				gErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 			fail(message)
 			return
 		}
-		webkitContentAddFilter(wv.content, filter)
-		webkitFilterUnref(filter)
+		ffi.WebkitUserContentManagerAddFilter(wv.content, filter)
+		ffi.WebkitUserContentFilterUnref(filter)
 		wv.ruling = false
 		if wv.pending {
 			pw.loadWeb(pv)
 		}
 	}))
-	gBytesUnref(source)
+	ffi.GBytesUnref(source)
 }

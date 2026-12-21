@@ -14,6 +14,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const activeDescendantSearchLabel = "NSGo active-descendant search"
@@ -136,44 +137,26 @@ func probeActiveDescendantATSPI(t *testing.T, want string) {
 	if err != nil {
 		t.Skip("needs libatspi: ", err)
 	}
-	type gArrayHeader struct {
-		data *uintptr
-		len  uint32
-	}
-	var (
-		init          func() int32
-		desktop       func(int32) uintptr
-		name          func(uintptr, *uintptr) uintptr
-		count         func(uintptr, *uintptr) int32
-		child         func(uintptr, int32, *uintptr) uintptr
-		relationSet   func(uintptr, *uintptr) *gArrayHeader
-		relType       func(uintptr) int32
-		relNumTargets func(uintptr) int32
-		relTarget     func(uintptr, int32) uintptr
-		clear         func(uintptr)
-		retain        func(uintptr) uintptr
-		arrUnref      func(*gArrayHeader)
-	)
-	purego.RegisterLibFunc(&init, lib, "atspi_init")
-	purego.RegisterLibFunc(&desktop, lib, "atspi_get_desktop")
-	purego.RegisterLibFunc(&name, lib, "atspi_accessible_get_name")
-	purego.RegisterLibFunc(&count, lib, "atspi_accessible_get_child_count")
-	purego.RegisterLibFunc(&child, lib, "atspi_accessible_get_child_at_index")
-	purego.RegisterLibFunc(&relationSet, lib, "atspi_accessible_get_relation_set")
-	purego.RegisterLibFunc(&relType, lib, "atspi_relation_get_relation_type")
-	purego.RegisterLibFunc(&relNumTargets, lib, "atspi_relation_get_n_targets")
-	purego.RegisterLibFunc(&relTarget, lib, "atspi_relation_get_target")
-	purego.RegisterLibFunc(&clear, lib, "atspi_accessible_clear_cache")
-	purego.RegisterLibFunc(&retain, gobjectLib, "g_object_ref")
-	purego.RegisterLibFunc(&arrUnref, glibLib, "g_array_unref")
-	if init() != 0 {
+	bindSym(&ffi.Sym.AtspiInit, lib, "atspi_init")
+	bindSym(&ffi.Sym.AtspiGetDesktop, lib, "atspi_get_desktop")
+	bindSym(&ffi.Sym.AtspiAccessibleGetName, lib, "atspi_accessible_get_name")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildCount, lib, "atspi_accessible_get_child_count")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildAtIndex, lib, "atspi_accessible_get_child_at_index")
+	bindSym(&ffi.Sym.AtspiAccessibleGetRelationSet, lib, "atspi_accessible_get_relation_set")
+	bindSym(&ffi.Sym.AtspiRelationGetRelationType, lib, "atspi_relation_get_relation_type")
+	bindSym(&ffi.Sym.AtspiRelationGetNTargets, lib, "atspi_relation_get_n_targets")
+	bindSym(&ffi.Sym.AtspiRelationGetTarget, lib, "atspi_relation_get_target")
+	bindSym(&ffi.Sym.AtspiAccessibleClearCache, lib, "atspi_accessible_clear_cache")
+	bindSym(&ffi.Sym.GObjectRef, gobjectLib, "g_object_ref")
+	bindSym(&ffi.Sym.GArrayUnref, glibLib, "g_array_unref")
+	if ffi.AtspiInit() != 0 {
 		t.Fatal("AT-SPI could not connect to the private bus")
 	}
 	readName := func(node uintptr) string {
 		if node == 0 {
 			return ""
 		}
-		s := name(node, nil)
+		s := ffi.AtspiAccessibleGetName(node, nil)
 		got := goString(s)
 		gFree(s)
 		return got
@@ -183,13 +166,13 @@ func probeActiveDescendantATSPI(t *testing.T, want string) {
 		if node == 0 || depth > 12 {
 			return 0
 		}
-		clear(node)
+		ffi.AtspiAccessibleClearCache(node)
 		if readName(node) == activeDescendantSearchLabel {
-			retain(node)
+			ffi.GObjectRef(node)
 			return node
 		}
-		for i, n := int32(0), count(node, nil); i < n; i++ {
-			c := child(node, i, nil)
+		for i, n := int32(0), ffi.AtspiAccessibleGetChildCount(node, nil); i < n; i++ {
+			c := ffi.AtspiAccessibleGetChildAtIndex(node, i, nil)
 			found := find(c, depth+1)
 			if c != 0 {
 				gObjectUnref(c)
@@ -202,7 +185,7 @@ func probeActiveDescendantATSPI(t *testing.T, want string) {
 	}
 	var node uintptr
 	for deadline := time.Now().Add(10 * time.Second); node == 0; time.Sleep(20 * time.Millisecond) {
-		root := desktop(0)
+		root := ffi.AtspiGetDesktop(0)
 		node = find(root, 0)
 		if root != 0 {
 			gObjectUnref(root)
@@ -216,23 +199,23 @@ func probeActiveDescendantATSPI(t *testing.T, want string) {
 	// AtspiRelationType: ATSPI_RELATION_CONTROLLER_FOR = 3.
 	const relControllerFor = 3
 	readControllers := func() []string {
-		clear(node)
-		arr := relationSet(node, nil)
+		ffi.AtspiAccessibleClearCache(node)
+		arr := atspiAccessibleGetRelationSet(node, nil)
 		if arr == nil {
 			return nil
 		}
-		defer arrUnref(arr)
+		defer gArrayUnref(arr)
 		var out []string
 		if arr.data == nil || arr.len == 0 {
 			return nil
 		}
 		rels := unsafe.Slice(arr.data, arr.len)
 		for _, rel := range rels {
-			if rel != 0 && relType(rel) == relControllerFor {
-				for j, n := int32(0), relNumTargets(rel); j < n; j++ {
-					tgt := relTarget(rel, j)
+			if rel != 0 && ffi.AtspiRelationGetRelationType(rel) == relControllerFor {
+				for j, n := int32(0), ffi.AtspiRelationGetNTargets(rel); j < n; j++ {
+					tgt := ffi.AtspiRelationGetTarget(rel, j)
 					if tgt != 0 {
-						clear(tgt)
+						ffi.AtspiAccessibleClearCache(tgt)
 						out = append(out, readName(tgt))
 						gObjectUnref(tgt)
 					}
@@ -254,4 +237,16 @@ func probeActiveDescendantATSPI(t *testing.T, want string) {
 			t.Fatalf("AT-SPI CONTROLLER_FOR = %v, want phase %q", got, want)
 		}
 	}
+}
+
+func atspiAccessibleGetRelationSet(a0 uintptr, a1 *uintptr) *gArrayHeader {
+	return (*gArrayHeader)(ffi.AtspiAccessibleGetRelationSet(a0, a1))
+}
+
+func gArrayUnref(a0 *gArrayHeader) { ffi.GArrayUnref(unsafe.Pointer(a0)) }
+
+// gArrayHeader is the head of a GArray.
+type gArrayHeader struct {
+	data *uintptr
+	len  uint32
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 type portalTestPlatform struct{ core.ApproxTextEngine }
@@ -61,7 +62,7 @@ func TestPortalBindingResponse(t *testing.T) {
 			if params == 0 {
 				t.Fatal("the response did not parse")
 			}
-			defer gVariantUnref(params)
+			defer ffi.GVariantUnref(params)
 			req := cstr(state.request)
 			globalHotKeyResponse(0, 0, uintptr(unsafe.Pointer(req)), 0, 0, params, w.handle)
 			runtime.KeepAlive(req)
@@ -85,7 +86,7 @@ func TestPortalBindingResponse(t *testing.T) {
 					t.Fatal("the activation did not parse")
 				}
 				globalHotKeyActivated(0, 0, 0, 0, 0, activation, w.handle)
-				gVariantUnref(activation)
+				ffi.GVariantUnref(activation)
 			}
 			want = nil
 			if tt.first == driver.HotKeyRegistered {

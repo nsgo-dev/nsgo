@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -139,13 +140,13 @@ func forgetWidget(widget uintptr) {
 func registerViewType() error {
 	viewTypeOnce.Do(func() {
 		var widget, unowned gTypeQuery
-		gTypeQueryFn(gtkWidgetGetType(), &widget)
-		gTypeQueryFn(gInitiallyUnownedGetType(), &unowned)
+		gTypeQueryFn(ffi.GtkWidgetGetType(), &widget)
+		gTypeQueryFn(ffi.GInitiallyUnownedGetType(), &unowned)
 		if unowned.classSize != objectClassSize || widget.classSize != widgetClassSize {
 			viewTypeErr = fmt.Errorf("unexpected GtkWidgetClass layout: %d bytes over %d", widget.classSize, unowned.classSize)
 			return
 		}
-		viewType = gTypeRegisterStaticSimple(gtkWidgetGetType(), cstr("NsgoView"), widget.classSize,
+		viewType = ffi.GTypeRegisterStaticSimple(ffi.GtkWidgetGetType(), cstr("NsgoView"), widget.classSize,
 			cbViewClassInit, widget.instanceSize, 0, 0)
 		if viewType == 0 {
 			viewTypeErr = fmt.Errorf("GLib did not register NsgoView")
@@ -159,7 +160,7 @@ func registerViewType() error {
 		// are GtkAccessibleRange; set_current_value routes Orca / AT-SPI
 		// Value.setCurrentValue calls to increment/decrement actions.
 		info := gInterfaceInfo{init: cbRangeIfaceInit}
-		gTypeAddInterfaceStatic(viewType, gtkAccessibleRangeGetType(), &info)
+		gTypeAddInterfaceStatic(viewType, ffi.GtkAccessibleRangeGetType(), &info)
 	})
 	return viewTypeErr
 }
@@ -170,7 +171,7 @@ func setSlot(class uintptr, offset uintptr, fn uintptr) {
 }
 
 func viewClassInitCallback(class, data uintptr) {
-	parent := gTypeClassPeekParent(class)
+	parent := ffi.GTypeClassPeekParent(class)
 	parentDispose = *(*uintptr)(cPointer(parent + offDispose))
 	setSlot(class, offDispose, cbViewDispose)
 	setSlot(class, offSizeAllocate, cbViewSizeAllocate)
@@ -181,12 +182,12 @@ func viewClassInitCallback(class, data uintptr) {
 // viewDisposeCallback unparents the children, as GTK asks of widgets
 // that parent their own, and chains up.
 func viewDisposeCallback(object uintptr) {
-	for c := gtkWidgetGetFirstChild(object); c != 0; c = gtkWidgetGetFirstChild(object) {
-		gtkWidgetUnparent(c)
+	for c := ffi.GtkWidgetGetFirstChild(object); c != 0; c = ffi.GtkWidgetGetFirstChild(object) {
+		ffi.GtkWidgetUnparent(c)
 	}
 	forgetWidget(object)
 	if parentDispose != 0 {
-		purego.SyscallN(parentDispose, object)
+		ffi.Call(parentDispose, object)
 	}
 }
 
@@ -259,15 +260,15 @@ func (w *window) newViewWidget(v *view, pass bool) uintptr {
 		}
 	}
 	widget := newAccessibleWidget(t, role)
-	gObjectRefSink(widget)
+	ffi.GObjectRefSink(widget)
 	setWidget(widget, widgetRef{w: w, v: v})
 	if v != nil {
-		gSignalConnectData(widget, cstrNotifyHasFocus, cbControlFocus, w.handle, 0, 0)
+		ffi.GSignalConnectData(widget, cstrNotifyHasFocus, cbControlFocus, w.handle, 0, 0)
 	} else {
 		// Only the surface owns the drop controllers, including in an embedded view.
 		bindLook()
 		addLookCSS()
-		gtkWidgetAddCSSClass(widget, cstr("nsgo-surface"))
+		ffi.GtkWidgetAddCssClass(widget, cstr("nsgo-surface"))
 	}
 	return widget
 }
@@ -279,10 +280,10 @@ func (w *window) newViewWidget(v *view, pass bool) uintptr {
 // box-none scroll view).
 func (w *window) newScrollContentWidget(v *view) uintptr {
 	widget := newAccessibleWidget(viewPassType, -1)
-	gObjectRefSink(widget)
+	ffi.GObjectRefSink(widget)
 	setWidget(widget, widgetRef{w: w, v: v, scrollContent: true})
 	if w.embedded && w.dir != 0 {
-		gtkWidgetSetDirection(widget, w.dir)
+		ffi.GtkWidgetSetDirection(widget, w.dir)
 	}
 	return widget
 }
@@ -293,11 +294,11 @@ func (w *window) dropScrollContent(v *view) {
 	if sc == 0 {
 		return
 	}
-	for c := gtkWidgetGetFirstChild(sc); c != 0; c = gtkWidgetGetFirstChild(sc) {
-		gtkWidgetUnparent(c)
+	for c := ffi.GtkWidgetGetFirstChild(sc); c != 0; c = ffi.GtkWidgetGetFirstChild(sc) {
+		ffi.GtkWidgetUnparent(c)
 	}
-	if gtkWidgetGetParent(sc) != 0 {
-		gtkWidgetUnparent(sc)
+	if ffi.GtkWidgetGetParent(sc) != 0 {
+		ffi.GtkWidgetUnparent(sc)
 	}
 	forgetWidget(sc)
 	gObjectUnref(sc)
@@ -326,8 +327,8 @@ func (w *window) unparentWidget(widget uintptr) {
 	if widget == 0 {
 		return
 	}
-	if parent := gtkWidgetGetParent(widget); parent != 0 {
-		gtkWidgetUnparent(widget)
+	if parent := ffi.GtkWidgetGetParent(widget); parent != 0 {
+		ffi.GtkWidgetUnparent(widget)
 		w.queueAllocate(parent)
 		gtkWidgetQueueDraw(parent)
 	}
@@ -357,7 +358,7 @@ func (w *window) focusedWidgetIn(v *view) uintptr {
 		return 0
 	}
 	f := gtkWindowGetFocus(top)
-	for cur := f; cur != 0; cur = gtkWidgetGetParent(cur) {
+	for cur := f; cur != 0; cur = ffi.GtkWidgetGetParent(cur) {
 		if cur == v.widget {
 			return f
 		}
@@ -373,8 +374,8 @@ func (w *window) restoreFocusWidget(saved uintptr) {
 	if top == 0 || gtkWindowGetFocus(top) == saved {
 		return
 	}
-	if gtkWidgetGetRoot(saved) == top {
-		gtkWindowSetFocus(top, saved)
+	if ffi.GtkWidgetGetRoot(saved) == top {
+		ffi.GtkWindowSetFocus(top, saved)
 	}
 }
 
@@ -386,11 +387,11 @@ func orderChildWidgets(parent uintptr, children []*view, after uintptr) bool {
 	next := after
 	for _, c := range slices.Backward(children) {
 		cw := c.widget
-		if cw == 0 || gtkWidgetGetParent(cw) != parent {
+		if cw == 0 || ffi.GtkWidgetGetParent(cw) != parent {
 			continue
 		}
-		if gtkWidgetGetNextSibling(cw) != next {
-			gtkWidgetInsertBefore(cw, parent, next)
+		if ffi.GtkWidgetGetNextSibling(cw) != next {
+			ffi.GtkWidgetInsertBefore(cw, parent, next)
 			moved = true
 		}
 		next = cw
@@ -406,11 +407,11 @@ func (w *window) teardownScrollContent(v *view) {
 		return
 	}
 	savedFocus := w.focusedWidgetIn(v)
-	for c := gtkWidgetGetFirstChild(sc); c != 0; c = gtkWidgetGetFirstChild(sc) {
-		gtkWidgetUnparent(c)
-		gtkWidgetInsertBefore(c, v.widget, sc)
+	for c := ffi.GtkWidgetGetFirstChild(sc); c != 0; c = ffi.GtkWidgetGetFirstChild(sc) {
+		ffi.GtkWidgetUnparent(c)
+		ffi.GtkWidgetInsertBefore(c, v.widget, sc)
 	}
-	gtkWidgetUnparent(sc)
+	ffi.GtkWidgetUnparent(sc)
 	forgetWidget(sc)
 	gObjectUnref(sc)
 	v.scrollContent = 0
@@ -452,7 +453,7 @@ func (w *window) syncScrollContent(v *view) {
 	created := false
 	if v.scrollContent == 0 {
 		v.scrollContent = w.newScrollContentWidget(v)
-		gtkWidgetInsertBefore(v.scrollContent, v.widget, gtkWidgetGetFirstChild(v.widget))
+		ffi.GtkWidgetInsertBefore(v.scrollContent, v.widget, ffi.GtkWidgetGetFirstChild(v.widget))
 		created = true
 	}
 	changedContent := created
@@ -460,40 +461,40 @@ func (w *window) syncScrollContent(v *view) {
 	// Ensure v.children[0:split] live in v.scrollContent in order.
 	for i := range split {
 		c := v.children[i]
-		if c.widget == 0 || gtkWidgetGetParent(c.widget) == v.scrollContent {
+		if c.widget == 0 || ffi.GtkWidgetGetParent(c.widget) == v.scrollContent {
 			continue
 		}
 		var next uintptr
 		for j := i + 1; j < split; j++ {
-			if cw := v.children[j].widget; cw != 0 && gtkWidgetGetParent(cw) == v.scrollContent {
+			if cw := v.children[j].widget; cw != 0 && ffi.GtkWidgetGetParent(cw) == v.scrollContent {
 				next = cw
 				break
 			}
 		}
-		if gtkWidgetGetParent(c.widget) != 0 {
-			gtkWidgetUnparent(c.widget)
+		if ffi.GtkWidgetGetParent(c.widget) != 0 {
+			ffi.GtkWidgetUnparent(c.widget)
 		}
-		gtkWidgetInsertBefore(c.widget, v.scrollContent, next)
+		ffi.GtkWidgetInsertBefore(c.widget, v.scrollContent, next)
 		changedContent = true
 		changedOuter = true
 	}
 	// Ensure trailing sticky children v.children[split:] live directly in v.widget after v.scrollContent.
 	for i := split; i < len(v.children); i++ {
 		c := v.children[i]
-		if c.widget == 0 || gtkWidgetGetParent(c.widget) == v.widget {
+		if c.widget == 0 || ffi.GtkWidgetGetParent(c.widget) == v.widget {
 			continue
 		}
 		next := firstNative(v)
 		for j := i + 1; j < len(v.children); j++ {
-			if cw := v.children[j].widget; cw != 0 && gtkWidgetGetParent(cw) == v.widget {
+			if cw := v.children[j].widget; cw != 0 && ffi.GtkWidgetGetParent(cw) == v.widget {
 				next = cw
 				break
 			}
 		}
-		if gtkWidgetGetParent(c.widget) != 0 {
-			gtkWidgetUnparent(c.widget)
+		if ffi.GtkWidgetGetParent(c.widget) != 0 {
+			ffi.GtkWidgetUnparent(c.widget)
 		}
-		gtkWidgetInsertBefore(c.widget, v.widget, next)
+		ffi.GtkWidgetInsertBefore(c.widget, v.widget, next)
 		changedContent = true
 		changedOuter = true
 	}
@@ -528,8 +529,8 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 	if p.kind == driver.KindScroll {
 		if p.scrollContent == 0 && len(p.children) == 1 && len(p.sticky) == 0 && w.scrollLayerEligibility(p).eligible() {
 			p.scrollContent = w.newScrollContentWidget(p)
-			gtkWidgetInsertBefore(p.scrollContent, p.widget, gtkWidgetGetFirstChild(p.widget))
-			gtkWidgetInsertBefore(v.widget, p.scrollContent, 0)
+			ffi.GtkWidgetInsertBefore(p.scrollContent, p.widget, ffi.GtkWidgetGetFirstChild(p.widget))
+			ffi.GtkWidgetInsertBefore(v.widget, p.scrollContent, 0)
 			p.scrollContentSplit = 1
 			w.queueAllocate(p.scrollContent)
 			gtkWidgetQueueDraw(p.scrollContent)
@@ -539,13 +540,13 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 		}
 		if p.scrollContent != 0 {
 			if at <= p.scrollContentSplit && v.viewStyle().BlendMode == driver.BlendNormal && !isStickyCellID(p.sticky, v.id) {
-				beforeInLayer := before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.scrollContent
+				beforeInLayer := before != nil && before.widget != 0 && ffi.GtkWidgetGetParent(before.widget) == p.scrollContent
 				if beforeInLayer || at == p.scrollContentSplit {
 					var next uintptr
 					if beforeInLayer {
 						next = before.widget
 					}
-					gtkWidgetInsertBefore(v.widget, p.scrollContent, next)
+					ffi.GtkWidgetInsertBefore(v.widget, p.scrollContent, next)
 					p.scrollContentSplit++
 					w.queueAllocate(p.scrollContent)
 					gtkWidgetQueueDraw(p.scrollContent)
@@ -555,22 +556,22 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 			// Inserted into or past the sticky suffix, or carries BlendMode:
 			// attach under p.widget and let the caller reconcile the scroll layer.
 			next := firstNative(p)
-			if before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.widget {
+			if before != nil && before.widget != 0 && ffi.GtkWidgetGetParent(before.widget) == p.widget {
 				next = before.widget
 			}
-			gtkWidgetInsertBefore(v.widget, p.widget, next)
+			ffi.GtkWidgetInsertBefore(v.widget, p.widget, next)
 			w.queueAllocate(p.widget)
 			gtkWidgetQueueDraw(p.widget)
 			return true
 		}
 	}
 	next := uintptr(0)
-	if before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.widget {
+	if before != nil && before.widget != 0 && ffi.GtkWidgetGetParent(before.widget) == p.widget {
 		next = before.widget
 	} else if p.kind != driver.KindInput {
 		next = firstNative(p)
 	}
-	gtkWidgetInsertBefore(v.widget, p.widget, next)
+	ffi.GtkWidgetInsertBefore(v.widget, p.widget, next)
 	w.queueAllocate(p.widget)
 	gtkWidgetQueueDraw(p.widget)
 	return p.kind == driver.KindScroll
@@ -578,7 +579,7 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 
 // firstChildView returns the first child of parent that is an NsgoView, or 0.
 func firstChildView(parent uintptr) uintptr {
-	for c := gtkWidgetGetFirstChild(parent); c != 0; c = gtkWidgetGetNextSibling(c) {
+	for c := ffi.GtkWidgetGetFirstChild(parent); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		if _, ok := lookupWidget(c); ok {
 			return c
 		}
@@ -588,7 +589,7 @@ func firstChildView(parent uintptr) uintptr {
 
 // firstNative returns the first child of p that is no NsgoView: the first native widget it hosts above its children, or 0. A GPU view's GtkGLArea sits beneath p's children so HUD overlays paint over it.
 func firstNative(p *view) uintptr {
-	for c := gtkWidgetGetFirstChild(p.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+	for c := ffi.GtkWidgetGetFirstChild(p.widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		if p.gpu != nil && c == p.gpu.area {
 			continue
 		}
@@ -602,7 +603,7 @@ func firstNative(p *view) uintptr {
 // queueAllocate schedules widget for layout.
 func (w *window) queueAllocate(widget uintptr) {
 	if widget != 0 {
-		gtkWidgetQueueAllocate(widget)
+		ffi.GtkWidgetQueueAllocate(widget)
 	}
 }
 
@@ -619,7 +620,7 @@ func (w *window) movedPlaced(v *view) {
 		return
 	}
 	w.queueTrayDraw()
-	if parent := gtkWidgetGetParent(v.widget); parent != 0 {
+	if parent := ffi.GtkWidgetGetParent(v.widget); parent != 0 {
 		w.queueAllocate(parent)
 	}
 	gtkWidgetQueueDraw(v.widget)
@@ -632,7 +633,7 @@ func (w *window) reposition(v *view) {
 		return
 	}
 	w.queueTrayDraw()
-	if parent := gtkWidgetGetParent(v.widget); parent != 0 {
+	if parent := ffi.GtkWidgetGetParent(v.widget); parent != 0 {
 		w.queueAllocate(parent)
 	}
 	if v.viewStyle().BackfaceHidden || v.fx != nil {
@@ -672,7 +673,7 @@ func (w *window) invalidate(v *view, inv viewInvalidation) {
 // hidden.
 func (w *window) showWidget(v *view) {
 	if v.widget != 0 {
-		gtkWidgetSetChildVisible(v.widget, boolInt(!v.viewStyle().Hidden))
+		ffi.GtkWidgetSetChildVisible(v.widget, boolInt(!v.viewStyle().Hidden))
 		w.syncCanTarget(v)
 	}
 }
@@ -683,11 +684,11 @@ func (w *window) showWidget(v *view) {
 // stays targetable so GTK reaches its children, and its NsgoPassView
 // contains returns false so the pick passes through the view itself.
 func (w *window) syncCanTarget(v *view) {
-	if v.widget == 0 || gtkWidgetSetCanTarget == nil {
+	if v.widget == 0 || ffi.Sym.GtkWidgetSetCanTarget == 0 {
 		return
 	}
 	target := !(v.viewStyle().Hidden || v.deleted || v.viewProps().PointerEvents == driver.PointerEventsNone)
-	gtkWidgetSetCanTarget(v.widget, boolInt(target))
+	ffi.GtkWidgetSetCanTarget(v.widget, boolInt(target))
 }
 
 // allocateSurface reports the size GTK gave the surface and places the
@@ -719,12 +720,12 @@ func (w *window) allocateSurface(width, height int32) {
 				shortW := int32(w.opts.Width) - width
 				shortH := int32(w.opts.Height) - height
 				if (shortW > 0 || shortH > 0) && shortW >= 0 && shortH >= 0 && shortW <= 32 && shortH <= 32 &&
-					gdkSurfaceGetWidth(surface) >= int32(w.opts.Width) && gdkSurfaceGetHeight(surface) >= int32(w.opts.Height) {
+					ffi.GdkSurfaceGetWidth(surface) >= int32(w.opts.Width) && ffi.GdkSurfaceGetHeight(surface) >= int32(w.opts.Height) {
 					wantW := int32(w.opts.Width) + shortW
 					wantH := int32(w.opts.Height) + shortH
 					w.post(func() {
 						if !w.closing.Load() && w.win != 0 && w.chrome.titleBar == driver.TitleBarHidden && !w.transparent && gtkWindowIsMaximized(w.win) == 0 {
-							gtkWindowSetDefaultSize(w.win, wantW, wantH)
+							ffi.GtkWindowSetDefaultSize(w.win, wantW, wantH)
 						}
 					})
 				}
@@ -747,7 +748,7 @@ func (w *window) allocateSurface(width, height int32) {
 			w.resize(size)
 		}
 	}
-	if root := w.view(w.root); root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) == w.surface {
+	if root := w.view(w.root); root != nil && root.widget != 0 && ffi.GtkWidgetGetParent(root.widget) == w.surface {
 		w.place(root, 0, 0)
 	}
 	if surfaceMoved {
@@ -786,7 +787,7 @@ func (w *window) allocateView(v *view) {
 	if v.scrollContent != 0 {
 		w.allocateScrollLayer(v, ox, oy)
 		for i := v.scrollContentSplit; i < len(v.children); i++ {
-			if child := v.children[i]; child.widget != 0 && gtkWidgetGetParent(child.widget) == v.widget {
+			if child := v.children[i]; child.widget != 0 && ffi.GtkWidgetGetParent(child.widget) == v.widget {
 				if perf != nil {
 					perf.allocs++
 				}
@@ -794,7 +795,7 @@ func (w *window) allocateView(v *view) {
 			}
 		}
 		if v.dyingChildren > 0 {
-			for c := gtkWidgetGetFirstChild(v.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+			for c := ffi.GtkWidgetGetFirstChild(v.widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 				if c == v.scrollContent {
 					continue
 				}
@@ -819,7 +820,7 @@ func (w *window) allocateView(v *view) {
 		}
 		return
 	}
-	for c := gtkWidgetGetFirstChild(v.widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+	for c := ffi.GtkWidgetGetFirstChild(v.widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		if r, ok := lookupWidget(c); ok {
 			if r.v != nil && !r.scrollContent {
 				if perf != nil {
@@ -850,7 +851,7 @@ func (w *window) allocateView(v *view) {
 				// WebKit sizes a page's surface from its widget: mapped at
 				// 0 × 0 it may never present a frame, so a page maps once
 				// its view has a size.
-				gtkWidgetSetChildVisible(c, boolInt(b.Size.Width >= 1 && b.Size.Height >= 1))
+				ffi.GtkWidgetSetChildVisible(c, boolInt(b.Size.Width >= 1 && b.Size.Height >= 1))
 			}
 			allocateNative(c, b)
 		}
@@ -875,8 +876,8 @@ func (w *window) allocateScrollLayer(v *view, ox, oy float32) {
 		t = gskTransformTranslate(0, &pt)
 	}
 	v.scrollContentPlaced = false
-	gtkWidgetGetPreferredSize(v.scrollContent, nil, nil)
-	gtkWidgetAllocate(v.scrollContent, cw, ch, -1, t)
+	ffi.GtkWidgetGetPreferredSize(v.scrollContent, nil, nil)
+	ffi.GtkWidgetAllocate(v.scrollContent, cw, ch, -1, t)
 	if !v.scrollContentPlaced && v.scrollContentAllocNeeded {
 		w.allocateScrollContent(v)
 	}
@@ -910,7 +911,7 @@ func (w *window) allocateScrollContent(v *view) {
 		}
 		return
 	}
-	for c := gtkWidgetGetFirstChild(v.scrollContent); c != 0; c = gtkWidgetGetNextSibling(c) {
+	for c := ffi.GtkWidgetGetFirstChild(v.scrollContent); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent {
 			if perf != nil {
 				perf.allocs++
@@ -969,8 +970,8 @@ func (w *window) placeWith(v *view, ox, oy float32, applyParentZoom bool) {
 	// Inserting, removing or refocusing a child queues a GTK resize up its
 	// ancestors, and GTK expects a measure to settle it before allocating
 	// the widget. The core already sized v, so the measure only does that.
-	gtkWidgetGetPreferredSize(v.widget, nil, nil)
-	gtkWidgetAllocate(v.widget, width, height, -1, t)
+	ffi.GtkWidgetGetPreferredSize(v.widget, nil, nil)
+	ffi.GtkWidgetAllocate(v.widget, width, height, -1, t)
 	v.allocated = width > 0 || height > 0
 	v.allocOrigin = f.Origin
 	if !v.placed && v.allocNeeded {
@@ -982,12 +983,12 @@ func (w *window) placeWith(v *view, ox, oy float32, applyParentZoom bool) {
 // is larger: the view clips what overflows.
 func allocateNative(widget uintptr, b driver.Bounds) {
 	var minW, natW, minH, natH int32
-	gtkWidgetMeasure(widget, gtkOrientationH, -1, &minW, &natW, nil, nil)
-	gtkWidgetMeasure(widget, gtkOrientationV, -1, &minH, &natH, nil, nil)
+	ffi.GtkWidgetMeasure(widget, gtkOrientationH, -1, &minW, &natW, nil, nil)
+	ffi.GtkWidgetMeasure(widget, gtkOrientationV, -1, &minH, &natH, nil, nil)
 	width := max(int32(math.Ceil(float64(b.Size.Width))), minW, 0)
 	height := max(int32(math.Ceil(float64(b.Size.Height))), minH, 0)
 	t := gskTransformTranslate(0, &graphenePoint{float32(b.Origin.X), float32(b.Origin.Y)})
-	gtkWidgetAllocate(widget, width, height, -1, t)
+	ffi.GtkWidgetAllocate(widget, width, height, -1, t)
 }
 
 // snapshotSurface paints an opaque surface's background, then the root view.
@@ -1010,8 +1011,8 @@ func (w *window) snapshotSurface(snap uintptr) {
 		c := rgba(bg)
 		gtkSnapshotAppendColor(snap, &c, &rect)
 	}
-	if root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) == w.surface {
-		gtkWidgetSnapshotChild(w.surface, root.widget, snap)
+	if root != nil && root.widget != 0 && ffi.GtkWidgetGetParent(root.widget) == w.surface {
+		ffi.GtkWidgetSnapshotChild(w.surface, root.widget, snap)
 	}
 	w.snapshotCaption(snap, rect.w)
 	w.snapshotPerf(snap, rect.w)
@@ -1033,126 +1034,143 @@ func roundedRect(x, y, width, height, r float32) gskRoundedRect {
 
 // The bindings of NsgoView and its drawing.
 var (
-	gTypeQueryFn                    func(uintptr, *gTypeQuery)
-	gTypeRegisterStaticSimple       func(uintptr, *byte, uint32, uintptr, uint32, uintptr, uint32) uintptr
-	gTypeClassPeekParent            func(uintptr) uintptr
-	gInitiallyUnownedGetType        func() uintptr
-	gtkWidgetGetType                func() uintptr
-	gtkWidgetSetParent              func(uintptr, uintptr)
-	gtkWidgetUnparent               func(uintptr)
-	gtkWidgetInsertBefore           func(uintptr, uintptr, uintptr)
-	gtkWidgetGetFirstChild          func(uintptr) uintptr
-	gtkWidgetGetNextSibling         func(uintptr) uintptr
-	gtkWidgetAllocate               func(uintptr, int32, int32, int32, uintptr)
-	gtkWidgetMeasure                func(uintptr, int32, int32, *int32, *int32, *int32, *int32)
-	gtkWidgetGetPreferredSize       func(uintptr, unsafe.Pointer, unsafe.Pointer)
-	gtkWidgetSnapshotChild          func(uintptr, uintptr, uintptr)
-	gtkWidgetSetChildVisible        func(uintptr, int32)
-	gtkWidgetGetChildVisible        func(uintptr) int32
-	gtkWidgetPick                   func(uintptr, float64, float64, int32) uintptr
-	gtkWidgetComputePoint           func(uintptr, uintptr, *graphenePoint, *graphenePoint) int32
-	gtkWidgetComputeBounds          func(uintptr, uintptr, *grapheneRect) int32
-	gtkWidgetPaintableNew           func(uintptr) uintptr
-	gtkNativeGetSurfaceTransform    func(uintptr, *float64, *float64)
-	gdkPaintableSnapshot            func(uintptr, uintptr, float64, float64)
-	gtkSnapshotNew                  func() uintptr
-	gtkSnapshotFreeToNode           func(uintptr) uintptr
-	gtkSnapshotAppendColor          func(uintptr, *gdkRGBA, *grapheneRect)
-	gtkSnapshotAppendCairo          func(uintptr, *grapheneRect) uintptr
-	gtkSnapshotAppendBorder         func(uintptr, *gskRoundedRect, *[4]float32, *[4]gdkRGBA)
-	gtkSnapshotAppendOutset         func(uintptr, *gskRoundedRect, *gdkRGBA, float32, float32, float32, float32)
-	gtkSnapshotPushRoundedClip      func(uintptr, *gskRoundedRect)
-	gtkSnapshotPushOpacity          func(uintptr, float64)
-	gtkSnapshotPushClip             func(uintptr, *grapheneRect)
-	gtkSnapshotPushBlur             func(uintptr, float64)
-	gtkSnapshotPushShadow           func(uintptr, *gskShadow, uintptr)
-	gtkSnapshotPop                  func(uintptr)
-	gtkSnapshotPushBlend            func(uintptr, int32)
-	gtkSnapshotAppendNode           func(uintptr, uintptr)
-	gtkSnapshotAppendLayout         func(uintptr, uintptr, *gdkRGBA)
-	gtkSnapshotSave                 func(uintptr)
-	gtkSnapshotTranslate            func(uintptr, *graphenePoint)
-	gtkSnapshotRestore              func(uintptr)
-	gskTextNodeNew                  func(uintptr, uintptr, *gdkRGBA, *graphenePoint) uintptr
-	gskRenderNodeDraw               func(uintptr, uintptr)
-	gskRenderNodeUnref              func(uintptr)
-	gskRenderNodeRef                func(uintptr) uintptr
-	gskTransformTranslate           func(uintptr, *graphenePoint) uintptr
-	gtkEventControllerLegacyNew     func() uintptr
-	gdkEventGetEventType            func(uintptr) int32
-	gdkEventGetPosition             func(uintptr, *float64, *float64) int32
-	gdkEventGetModifierState        func(uintptr) uint32
-	gdkEventGetDevice               func(uintptr) uintptr
-	gdkEventGetTime                 func(uintptr) uint32
-	gdkButtonEventGetButton         func(uintptr) uint32
-	gdkScrollEventGetDirection      func(uintptr) int32
-	gdkScrollEventGetDeltas         func(uintptr, *float64, *float64)
-	gdkScrollEventIsStop            func(uintptr) int32
-	gdkScrollEventGetUnit           func(uintptr) int32 // from GTK 4.8
-	gdkTouchpadEventGetGesturePhase func(uintptr) int32
+	gtkWidgetPick                func(uintptr, float64, float64, int32) uintptr
+	gtkWidgetComputePoint        func(uintptr, uintptr, *graphenePoint, *graphenePoint) int32
+	gtkNativeGetSurfaceTransform func(uintptr, *float64, *float64)
+	gskRenderNodeUnref           func(uintptr)
+	gdkEventGetEventType         func(uintptr) int32
+	gdkEventGetPosition          func(uintptr, *float64, *float64) int32
+	gdkEventGetModifierState     func(uintptr) uint32
+	gdkEventGetDevice            func(uintptr) uintptr
+	gdkButtonEventGetButton      func(uintptr) uint32
 )
 
 // bindWidget registers the bindings of NsgoView; bind calls it.
 func bindWidget() {
-	gobject := func(fn any, name string) { purego.RegisterLibFunc(fn, gobjectLib, name) }
-	gobject(&gTypeQueryFn, "g_type_query")
-	gobject(&gTypeRegisterStaticSimple, "g_type_register_static_simple")
-	gobject(&gTypeClassPeekParent, "g_type_class_peek_parent")
-	gobject(&gInitiallyUnownedGetType, "g_initially_unowned_get_type")
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gtkWidgetGetType, "gtk_widget_get_type")
-	bindSyscall(&gtkWidgetSetParent, gtkLib, "gtk_widget_set_parent")
-	bindSyscall(&gtkWidgetUnparent, gtkLib, "gtk_widget_unparent")
-	bindSyscall(&gtkWidgetInsertBefore, gtkLib, "gtk_widget_insert_before")
-	bindSyscall(&gtkWidgetGetFirstChild, gtkLib, "gtk_widget_get_first_child")
-	bindSyscall(&gtkWidgetGetNextSibling, gtkLib, "gtk_widget_get_next_sibling")
-	bindSyscall(&gtkWidgetAllocate, gtkLib, "gtk_widget_allocate")
-	gtk(&gtkWidgetMeasure, "gtk_widget_measure")
-	bindSyscall(&gtkWidgetGetPreferredSize, gtkLib, "gtk_widget_get_preferred_size")
-	bindSyscall(&gtkWidgetSnapshotChild, gtkLib, "gtk_widget_snapshot_child")
-	bindSyscall(&gtkWidgetSetChildVisible, gtkLib, "gtk_widget_set_child_visible")
-	bindSyscall(&gtkWidgetGetChildVisible, gtkLib, "gtk_widget_get_child_visible")
-	gtk(&gtkWidgetPick, "gtk_widget_pick")
-	gtk(&gtkWidgetComputePoint, "gtk_widget_compute_point")
-	gtk(&gtkWidgetComputeBounds, "gtk_widget_compute_bounds")
-	gtk(&gtkWidgetPaintableNew, "gtk_widget_paintable_new")
-	gtk(&gtkNativeGetSurfaceTransform, "gtk_native_get_surface_transform")
-	gtk(&gdkPaintableSnapshot, "gdk_paintable_snapshot")
-	bindSyscall(&gtkSnapshotNew, gtkLib, "gtk_snapshot_new")
-	bindSyscall(&gtkSnapshotFreeToNode, gtkLib, "gtk_snapshot_free_to_node")
-	bindSyscall(&gtkSnapshotAppendColor, gtkLib, "gtk_snapshot_append_color")
-	bindSyscall(&gtkSnapshotAppendCairo, gtkLib, "gtk_snapshot_append_cairo")
-	bindSyscall(&gtkSnapshotAppendBorder, gtkLib, "gtk_snapshot_append_border")
-	gtk(&gtkSnapshotAppendOutset, "gtk_snapshot_append_outset_shadow")
-	bindSyscall(&gtkSnapshotPushRoundedClip, gtkLib, "gtk_snapshot_push_rounded_clip")
-	gtk(&gtkSnapshotPushOpacity, "gtk_snapshot_push_opacity")
-	bindSyscall(&gtkSnapshotPushClip, gtkLib, "gtk_snapshot_push_clip")
-	gtk(&gtkSnapshotPushBlur, "gtk_snapshot_push_blur")
-	gtk(&gtkSnapshotPushShadow, "gtk_snapshot_push_shadow")
-	bindSyscall(&gtkSnapshotPop, gtkLib, "gtk_snapshot_pop")
-	bindSyscall(&gtkSnapshotPushBlend, gtkLib, "gtk_snapshot_push_blend")
-	bindSyscall(&gtkSnapshotAppendNode, gtkLib, "gtk_snapshot_append_node")
-	bindSyscall(&gtkSnapshotAppendLayout, gtkLib, "gtk_snapshot_append_layout")
-	bindSyscall(&gtkSnapshotSave, gtkLib, "gtk_snapshot_save")
-	bindSyscall(&gtkSnapshotTranslate, gtkLib, "gtk_snapshot_translate")
-	bindSyscall(&gtkSnapshotRestore, gtkLib, "gtk_snapshot_restore")
-	bindSyscall(&gskTextNodeNew, gtkLib, "gsk_text_node_new")
-	bindSyscall(&gskRenderNodeDraw, gtkLib, "gsk_render_node_draw")
-	bindSyscall(&gskRenderNodeUnref, gtkLib, "gsk_render_node_unref")
-	bindSyscall(&gskRenderNodeRef, gtkLib, "gsk_render_node_ref")
-	bindSyscall(&gskTransformTranslate, gtkLib, "gsk_transform_translate")
-	gtk(&gtkEventControllerLegacyNew, "gtk_event_controller_legacy_new")
-	gtk(&gdkEventGetEventType, "gdk_event_get_event_type")
-	gtk(&gdkEventGetPosition, "gdk_event_get_position")
-	gtk(&gdkEventGetModifierState, "gdk_event_get_modifier_state")
-	gtk(&gdkEventGetDevice, "gdk_event_get_device")
-	gtk(&gdkEventGetTime, "gdk_event_get_time")
-	gtk(&gdkButtonEventGetButton, "gdk_button_event_get_button")
-	gtk(&gdkScrollEventGetDirection, "gdk_scroll_event_get_direction")
-	gtk(&gdkScrollEventGetDeltas, "gdk_scroll_event_get_deltas")
-	gtk(&gdkScrollEventIsStop, "gdk_scroll_event_is_stop")
-	if _, err := purego.Dlsym(gtkLib, "gdk_scroll_event_get_unit"); err == nil {
-		gtk(&gdkScrollEventGetUnit, "gdk_scroll_event_get_unit")
+	gobject := func(fn *uintptr, name string) { bindSym(fn, gobjectLib, name) }
+	gobject(&ffi.Sym.GTypeQuery, "g_type_query")
+	gobject(&ffi.Sym.GTypeRegisterStaticSimple, "g_type_register_static_simple")
+	gobject(&ffi.Sym.GTypeClassPeekParent, "g_type_class_peek_parent")
+	gobject(&ffi.Sym.GInitiallyUnownedGetType, "g_initially_unowned_get_type")
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GtkWidgetGetType, "gtk_widget_get_type")
+	bindSym(&ffi.Sym.GtkWidgetSetParent, gtkLib, "gtk_widget_set_parent")
+	bindSym(&ffi.Sym.GtkWidgetUnparent, gtkLib, "gtk_widget_unparent")
+	bindSym(&ffi.Sym.GtkWidgetInsertBefore, gtkLib, "gtk_widget_insert_before")
+	bindSym(&ffi.Sym.GtkWidgetGetFirstChild, gtkLib, "gtk_widget_get_first_child")
+	bindSym(&ffi.Sym.GtkWidgetGetNextSibling, gtkLib, "gtk_widget_get_next_sibling")
+	bindSym(&ffi.Sym.GtkWidgetAllocate, gtkLib, "gtk_widget_allocate")
+	gtk(&ffi.Sym.GtkWidgetMeasure, "gtk_widget_measure")
+	bindSym(&ffi.Sym.GtkWidgetGetPreferredSize, gtkLib, "gtk_widget_get_preferred_size")
+	bindSym(&ffi.Sym.GtkWidgetSnapshotChild, gtkLib, "gtk_widget_snapshot_child")
+	bindSym(&ffi.Sym.GtkWidgetSetChildVisible, gtkLib, "gtk_widget_set_child_visible")
+	bindSym(&ffi.Sym.GtkWidgetGetChildVisible, gtkLib, "gtk_widget_get_child_visible")
+	gtk(&ffi.Sym.GtkWidgetPick, "gtk_widget_pick")
+	gtkWidgetPick = ffi.GtkWidgetPick
+	gtk(&ffi.Sym.GtkWidgetComputePoint, "gtk_widget_compute_point")
+	if ffi.Sym.GtkWidgetComputePoint != 0 {
+		gtkWidgetComputePoint = func(a0 uintptr, a1 uintptr, a2 *graphenePoint, a3 *graphenePoint) int32 {
+			return ffi.GtkWidgetComputePoint(a0, a1, unsafe.Pointer(a2), unsafe.Pointer(a3))
+		}
 	}
-	gtk(&gdkTouchpadEventGetGesturePhase, "gdk_touchpad_event_get_gesture_phase")
+	gtk(&ffi.Sym.GtkWidgetComputeBounds, "gtk_widget_compute_bounds")
+	gtk(&ffi.Sym.GtkWidgetPaintableNew, "gtk_widget_paintable_new")
+	gtk(&ffi.Sym.GtkNativeGetSurfaceTransform, "gtk_native_get_surface_transform")
+	if ffi.Sym.GtkNativeGetSurfaceTransform != 0 {
+		gtkNativeGetSurfaceTransform = ffi.GtkNativeGetSurfaceTransform
+	}
+	gtk(&ffi.Sym.GdkPaintableSnapshot, "gdk_paintable_snapshot")
+	bindSym(&ffi.Sym.GtkSnapshotNew, gtkLib, "gtk_snapshot_new")
+	bindSym(&ffi.Sym.GtkSnapshotFreeToNode, gtkLib, "gtk_snapshot_free_to_node")
+	bindSym(&ffi.Sym.GtkSnapshotAppendColor, gtkLib, "gtk_snapshot_append_color")
+	bindSym(&ffi.Sym.GtkSnapshotAppendCairo, gtkLib, "gtk_snapshot_append_cairo")
+	bindSym(&ffi.Sym.GtkSnapshotAppendBorder, gtkLib, "gtk_snapshot_append_border")
+	gtk(&ffi.Sym.GtkSnapshotAppendOutsetShadow, "gtk_snapshot_append_outset_shadow")
+	bindSym(&ffi.Sym.GtkSnapshotPushRoundedClip, gtkLib, "gtk_snapshot_push_rounded_clip")
+	gtk(&ffi.Sym.GtkSnapshotPushOpacity, "gtk_snapshot_push_opacity")
+	bindSym(&ffi.Sym.GtkSnapshotPushClip, gtkLib, "gtk_snapshot_push_clip")
+	gtk(&ffi.Sym.GtkSnapshotPushBlur, "gtk_snapshot_push_blur")
+	gtk(&ffi.Sym.GtkSnapshotPushShadow, "gtk_snapshot_push_shadow")
+	bindSym(&ffi.Sym.GtkSnapshotPop, gtkLib, "gtk_snapshot_pop")
+	bindSym(&ffi.Sym.GtkSnapshotPushBlend, gtkLib, "gtk_snapshot_push_blend")
+	bindSym(&ffi.Sym.GtkSnapshotAppendNode, gtkLib, "gtk_snapshot_append_node")
+	bindSym(&ffi.Sym.GtkSnapshotAppendLayout, gtkLib, "gtk_snapshot_append_layout")
+	bindSym(&ffi.Sym.GtkSnapshotSave, gtkLib, "gtk_snapshot_save")
+	bindSym(&ffi.Sym.GtkSnapshotTranslate, gtkLib, "gtk_snapshot_translate")
+	bindSym(&ffi.Sym.GtkSnapshotRestore, gtkLib, "gtk_snapshot_restore")
+	bindSym(&ffi.Sym.GskTextNodeNew, gtkLib, "gsk_text_node_new")
+	bindSym(&ffi.Sym.GskRenderNodeDraw, gtkLib, "gsk_render_node_draw")
+	bindSym(&ffi.Sym.GskRenderNodeUnref, gtkLib, "gsk_render_node_unref")
+	gskRenderNodeUnref = ffi.GskRenderNodeUnref
+	bindSym(&ffi.Sym.GskRenderNodeRef, gtkLib, "gsk_render_node_ref")
+	bindSym(&ffi.Sym.GskTransformTranslate, gtkLib, "gsk_transform_translate")
+	gtk(&ffi.Sym.GtkEventControllerLegacyNew, "gtk_event_controller_legacy_new")
+	gtk(&ffi.Sym.GdkEventGetEventType, "gdk_event_get_event_type")
+	gdkEventGetEventType = ffi.GdkEventGetEventType
+	gtk(&ffi.Sym.GdkEventGetPosition, "gdk_event_get_position")
+	gdkEventGetPosition = ffi.GdkEventGetPosition
+	gtk(&ffi.Sym.GdkEventGetModifierState, "gdk_event_get_modifier_state")
+	gdkEventGetModifierState = ffi.GdkEventGetModifierState
+	gtk(&ffi.Sym.GdkEventGetDevice, "gdk_event_get_device")
+	gdkEventGetDevice = ffi.GdkEventGetDevice
+	gtk(&ffi.Sym.GdkEventGetTime, "gdk_event_get_time")
+	gtk(&ffi.Sym.GdkButtonEventGetButton, "gdk_button_event_get_button")
+	gdkButtonEventGetButton = ffi.GdkButtonEventGetButton
+	gtk(&ffi.Sym.GdkScrollEventGetDirection, "gdk_scroll_event_get_direction")
+	gtk(&ffi.Sym.GdkScrollEventGetDeltas, "gdk_scroll_event_get_deltas")
+	gtk(&ffi.Sym.GdkScrollEventIsStop, "gdk_scroll_event_is_stop")
+	if _, err := purego.Dlsym(gtkLib, "gdk_scroll_event_get_unit"); err == nil {
+		gtk(&ffi.Sym.GdkScrollEventGetUnit, "gdk_scroll_event_get_unit")
+	}
+	gtk(&ffi.Sym.GdkTouchpadEventGetGesturePhase, "gdk_touchpad_event_get_gesture_phase")
+}
+
+func gTypeQueryFn(a0 uintptr, a1 *gTypeQuery) { ffi.GTypeQuery(a0, unsafe.Pointer(a1)) }
+
+func gtkWidgetComputeBounds(a0 uintptr, a1 uintptr, a2 *grapheneRect) int32 {
+	return ffi.GtkWidgetComputeBounds(a0, a1, unsafe.Pointer(a2))
+}
+
+func gtkSnapshotAppendColor(a0 uintptr, a1 *gdkRGBA, a2 *grapheneRect) {
+	ffi.GtkSnapshotAppendColor(a0, unsafe.Pointer(a1), unsafe.Pointer(a2))
+}
+
+func gtkSnapshotAppendCairo(a0 uintptr, a1 *grapheneRect) uintptr {
+	return ffi.GtkSnapshotAppendCairo(a0, unsafe.Pointer(a1))
+}
+
+func gtkSnapshotAppendBorder(a0 uintptr, a1 *gskRoundedRect, a2 *[4]float32, a3 *[4]gdkRGBA) {
+	ffi.GtkSnapshotAppendBorder(a0, unsafe.Pointer(a1), a2, unsafe.Pointer(a3))
+}
+
+func gtkSnapshotAppendOutset(a0 uintptr, a1 *gskRoundedRect, a2 *gdkRGBA, a3 float32, a4 float32, a5 float32, a6 float32) {
+	ffi.GtkSnapshotAppendOutsetShadow(a0, unsafe.Pointer(a1), unsafe.Pointer(a2), a3, a4, a5, a6)
+}
+
+func gtkSnapshotPushRoundedClip(a0 uintptr, a1 *gskRoundedRect) {
+	ffi.GtkSnapshotPushRoundedClip(a0, unsafe.Pointer(a1))
+}
+
+func gtkSnapshotPushClip(a0 uintptr, a1 *grapheneRect) {
+	ffi.GtkSnapshotPushClip(a0, unsafe.Pointer(a1))
+}
+
+func gtkSnapshotPushShadow(a0 uintptr, a1 *gskShadow, a2 uintptr) {
+	ffi.GtkSnapshotPushShadow(a0, unsafe.Pointer(a1), a2)
+}
+
+func gtkSnapshotAppendLayout(a0 uintptr, a1 uintptr, a2 *gdkRGBA) {
+	ffi.GtkSnapshotAppendLayout(a0, a1, unsafe.Pointer(a2))
+}
+
+func gtkSnapshotTranslate(a0 uintptr, a1 *graphenePoint) {
+	ffi.GtkSnapshotTranslate(a0, unsafe.Pointer(a1))
+}
+
+func gskTextNodeNew(a0 uintptr, a1 uintptr, a2 *gdkRGBA, a3 *graphenePoint) uintptr {
+	return ffi.GskTextNodeNew(a0, a1, unsafe.Pointer(a2), unsafe.Pointer(a3))
+}
+
+func gskTransformTranslate(a0 uintptr, a1 *graphenePoint) uintptr {
+	return ffi.GskTransformTranslate(a0, unsafe.Pointer(a1))
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestIsolatedWebInput(t *testing.T) {
@@ -74,10 +75,10 @@ body { margin: 0 } button,input { display: block; box-sizing: border-box; width:
 			t.Fatal("no X11 test surface")
 		}
 		// An unrecorded native click uses the same XTest source but has no matching request serial. It must stay outside the page.
-		xWebInput.warpPointer(display, 0, xid, 0, 0, 0, 0, 12, 16)
-		xWebInput.fakeButton(display, 1, 1, 0)
-		xWebInput.fakeButton(display, 1, 0, 0)
-		xWebInput.sync(display, 0)
+		ffi.XWarpPointer(display, 0, xid, 0, 0, 0, 0, 12, 16)
+		ffi.XTestFakeButtonEvent(display, 1, 1, 0)
+		ffi.XTestFakeButtonEvent(display, 1, 0, 0)
+		ffi.XSync(display, 0)
 	})
 	select {
 	case got := <-messages:

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestSelectionAreaSelectsAcrossTexts double-clicks a word of a selection
@@ -318,7 +319,7 @@ func TestEmbeddedViewScopesItsAppearance(t *testing.T) {
 		if e.schemeProvider != 0 {
 			t.Error("a view following the host keeps its scoped style")
 		}
-		gObjectRefSink(e.surface)
+		ffi.GObjectRefSink(e.surface)
 		v.Close()
 	})
 }

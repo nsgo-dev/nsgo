@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestVfuncObserverCountsAWindowsCallbacks watches a window of a grid of
@@ -43,7 +44,7 @@ func TestVfuncObserverCountsAWindowsCallbacks(t *testing.T) {
 	w.onLoop(t, func() {
 		for _, v := range w.views {
 			if v != nil && v.widget != 0 {
-				gtkWidgetQueueAllocate(v.widget)
+				ffi.GtkWidgetQueueAllocate(v.widget)
 				gtkWidgetQueueDraw(v.widget)
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestRunsDescentTakesTheDeepestFontOfTheRange(t *testing.T) {
@@ -43,10 +44,10 @@ func TestUnderlineClearsEachRunsFont(t *testing.T) {
 	var baseline float64
 	p.w.runPangoOp(textOpLayout, func() {
 		p.measureLocked(driver.Auto)
-		iter := pangoLayoutGetIter(p.layout)
-		fonts = lineRunDescents(pangoLayoutIterGetLine(iter))
-		baseline = float64(fromPango(pangoLayoutIterGetBaseline(iter)))
-		pangoLayoutIterFree(iter)
+		iter := ffi.PangoLayoutGetIter(p.layout)
+		fonts = lineRunDescents(ffi.PangoLayoutIterGetLineReadonly(iter))
+		baseline = float64(fromPango(ffi.PangoLayoutIterGetBaseline(iter)))
+		ffi.PangoLayoutIterFree(iter)
 		m = w.fontLinesLocked(st.Font, uiFontFamily())
 	})
 	if len(fonts) < 2 {

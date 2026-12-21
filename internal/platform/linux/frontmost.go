@@ -11,17 +11,13 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // The application in front on X11: the window manager names the window in front in the root window's _NET_ACTIVE_WINDOW (EWMH), and that window says whose it is with WM_CLASS, _GTK_APPLICATION_ID and _NET_WM_PID, and whether it is in full screen with _NET_WM_STATE. The app hears both change as PropertyNotify events through GdkX11Display's xevent signal. Wayland uses its optional compositor protocol (frontmost_wayland.go), never Xwayland's partial window list. The GTK main thread alone uses these.
 var (
-	x11GetWindowProperty   func(display, window, property uintptr, offset, length int, delete int32, reqType uintptr, actualType *uintptr, actualFormat *int32, items, bytesAfter *uint, prop *uintptr) int32
-	x11Free                func(data uintptr) int32
-	x11SelectInput         func(display, window uintptr, mask int) int32
-	x11GetWindowAttributes func(display, window uintptr, attributes *x11Attributes) int32
-
 	frontmost        driver.FrontmostAppInfo
 	frontmostX11     *x11Frontmost
 	frontmostWayland *wlFrontmostServer
@@ -88,8 +84,8 @@ func watchX11Frontmost() *x11Frontmost {
 	if bindX11Panels(); !x11PanelsReady {
 		return nil
 	}
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkX11DisplayGetType()) == 0 {
 		return nil
 	}
 	if !x11SupportsNetWMHint(gdk, "_NET_ACTIVE_WINDOW") {
@@ -106,23 +102,23 @@ func watchX11Frontmost() *x11Frontmost {
 			return nil
 		}
 	}
-	purego.RegisterLibFunc(&x11InternAtom, lib, "XInternAtom")
-	purego.RegisterLibFunc(&x11GetWindowProperty, lib, "XGetWindowProperty")
-	purego.RegisterLibFunc(&x11Free, lib, "XFree")
-	purego.RegisterLibFunc(&x11SelectInput, lib, "XSelectInput")
-	purego.RegisterLibFunc(&x11GetWindowAttributes, lib, "XGetWindowAttributes")
-	display := gdkX11DisplayGetXDisplay(gdk)
+	bindSym(&ffi.Sym.XInternAtom, lib, "XInternAtom")
+	bindSym(&ffi.Sym.XGetWindowProperty, lib, "XGetWindowProperty")
+	bindSym(&ffi.Sym.XFree, lib, "XFree")
+	bindSym(&ffi.Sym.XSelectInput, lib, "XSelectInput")
+	bindSym(&ffi.Sym.XGetWindowAttributes, lib, "XGetWindowAttributes")
+	display := ffi.GdkX11DisplayGetXdisplay(gdk)
 	if display == 0 {
 		return nil
 	}
-	f := &x11Frontmost{gdk: gdk, display: display, root: x11DefaultRootWindow(display)}
-	atom := func(name string) uintptr { return x11InternAtom(display, cstr(name), 0) }
+	f := &x11Frontmost{gdk: gdk, display: display, root: ffi.XDefaultRootWindow(display)}
+	atom := func(name string) uintptr { return ffi.XInternAtom(display, cstr(name), 0) }
 	f.atoms.activeWindow, f.atoms.pid = atom("_NET_ACTIVE_WINDOW"), atom("_NET_WM_PID")
 	f.atoms.state, f.atoms.fullScreen = atom("_NET_WM_STATE"), atom("_NET_WM_STATE_FULLSCREEN")
 	f.atoms.applicationID, f.atoms.utf8 = atom("_GTK_APPLICATION_ID"), atom("UTF8_STRING")
-	gdkX11DisplayErrorTrapPush(gdk)
+	ffi.GdkX11DisplayErrorTrapPush(gdk)
 	f.selectProperties(f.root)
-	_ = gdkX11DisplayErrorTrapPop(gdk)
+	_ = ffi.GdkX11DisplayErrorTrapPop(gdk)
 	gSignalConnect(gdk, "xevent", cbFrontmostEvent, 0)
 	return f
 }
@@ -136,7 +132,7 @@ func (f *x11Frontmost) selectProperties(window uintptr) (had bool) {
 	if attrs.yourEventMask&x11PropertyChangeMask != 0 {
 		return true
 	}
-	x11SelectInput(f.display, window, attrs.yourEventMask|x11PropertyChangeMask)
+	ffi.XSelectInput(f.display, window, attrs.yourEventMask|x11PropertyChangeMask)
 	return false
 }
 
@@ -144,14 +140,14 @@ func (f *x11Frontmost) selectProperties(window uintptr) (had bool) {
 func (f *x11Frontmost) unselectProperties(window uintptr) {
 	var attrs x11Attributes
 	if x11GetWindowAttributes(f.display, window, &attrs) != 0 {
-		x11SelectInput(f.display, window, attrs.yourEventMask&^x11PropertyChangeMask)
+		ffi.XSelectInput(f.display, window, attrs.yourEventMask&^x11PropertyChangeMask)
 	}
 }
 
 // read reads the application in front, following the properties of the window in front from now on.
 func (f *x11Frontmost) read() (app driver.FrontmostAppInfo) {
-	gdkX11DisplayErrorTrapPush(f.gdk)
-	defer func() { _ = gdkX11DisplayErrorTrapPop(f.gdk) }()
+	ffi.GdkX11DisplayErrorTrapPush(f.gdk)
+	defer func() { _ = ffi.GdkX11DisplayErrorTrapPop(f.gdk) }()
 	var active uintptr
 	if longs := f.longs(f.root, f.atoms.activeWindow, x11AtomWindow); len(longs) > 0 {
 		active = longs[0]
@@ -218,10 +214,10 @@ func (f *x11Frontmost) get(window, property, kind uintptr) ([]byte, int32) {
 	var actualType, prop uintptr
 	var format int32
 	var items, after uint
-	if x11GetWindowProperty(f.display, window, property, 0, x11PropertyMaxLongs, 0, kind, &actualType, &format, &items, &after, &prop) != 0 || prop == 0 {
+	if ffi.XGetWindowProperty(f.display, window, property, 0, x11PropertyMaxLongs, 0, kind, &actualType, &format, &items, &after, &prop) != 0 || prop == 0 {
 		return nil, 0
 	}
-	defer x11Free(prop)
+	defer ffi.XFree(prop)
 	if actualType != kind {
 		return nil, 0
 	}
@@ -281,4 +277,8 @@ func refreshFrontmostWindows() {
 		}
 		return true
 	})
+}
+
+func x11GetWindowAttributes(display uintptr, window uintptr, attributes *x11Attributes) int32 {
+	return ffi.XGetWindowAttributes(display, window, unsafe.Pointer(attributes))
 }

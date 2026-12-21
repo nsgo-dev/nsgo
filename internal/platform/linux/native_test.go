@@ -21,6 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	alphaclips "github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -104,7 +105,7 @@ func openTestWindow(t testing.TB, app engine.App, opts Options) (*window, func()
 			w.stop()
 			// Close the window for good: its close request only stops the loop, and a tiling window manager shares the screen between the windows left open.
 			gtkWindowDestroy(w.win)
-			for gMainContextIteration(0, 0) != 0 {
+			for ffi.GMainContextIteration(0, 0) != 0 {
 			}
 		}()
 		w.run()
@@ -160,7 +161,7 @@ func (w *window) onLoop(t testing.TB, fn func()) {
 func (w *window) titleOf(t testing.TB) string {
 	t.Helper()
 	var title string
-	w.onLoop(t, func() { title = goString(gtkWindowGetTitle(w.win)) })
+	w.onLoop(t, func() { title = goString(ffi.GtkWindowGetTitle(w.win)) })
 	return title
 }
 
@@ -200,7 +201,7 @@ func TestWindowRunsAnAppAndTakesNativeInput(t *testing.T) {
 	w.onLoop(t, func() {
 		for entry, v := range w.entries {
 			if v.kind == driver.KindInput && entry == v.entry {
-				gtkEditableSetText(entry, cstr("hi"))
+				ffi.GtkEditableSetText(entry, cstr("hi"))
 			}
 		}
 	})
@@ -210,7 +211,7 @@ func TestWindowRunsAnAppAndTakesNativeInput(t *testing.T) {
 	w.onLoop(t, func() {
 		for entry, v := range w.entries {
 			if v.kind == driver.KindInput && entry == v.entry {
-				gSignalEmitByName(entry, cstr("activate"))
+				ffi.GSignalEmitByName(entry, cstr("activate"))
 			}
 		}
 	})
@@ -263,7 +264,7 @@ func TestWindowCloseReleasesEditorProviders(t *testing.T) {
 	w.onLoop(t, func() {
 		windowHandles.Range(func(_, v any) bool {
 			if o := v.(*window); !o.primary && o.win != 0 {
-				switch goString(gtkWindowGetTitle(o.win)) {
+				switch goString(ffi.GtkWindowGetTitle(o.win)) {
 				case "nsgo-editors-stay":
 					stays = o
 				case "nsgo-editors-go":
@@ -306,7 +307,7 @@ func TestWindowCloseReleasesEditorProviders(t *testing.T) {
 	var left *window
 	w.onLoop(t, func() {
 		windowHandles.Range(func(_, v any) bool {
-			if o := v.(*window); !o.primary && o.win != 0 && goString(gtkWindowGetTitle(o.win)) == "nsgo-editors-left" {
+			if o := v.(*window); !o.primary && o.win != 0 && goString(ffi.GtkWindowGetTitle(o.win)) == "nsgo-editors-left" {
 				left = o
 			}
 			return true
@@ -357,15 +358,15 @@ func (w *window) drawnPixels() pixels {
 	if width <= 0 || height <= 0 {
 		return pixels{}
 	}
-	surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
-	cr := cairoCreate(surface)
+	surface := ffi.CairoImageSurfaceCreate(0, int32(width), int32(height))
+	cr := ffi.CairoCreate(surface)
 	w.paint(cr)
-	cairoSurfaceFlush(surface)
-	stride := int(cairoImageSurfaceGetStride(surface))
-	data := (*[1 << 30]byte)(cPointer(cairoImageSurfaceGetData(surface)))[: stride*height : stride*height]
+	ffi.CairoSurfaceFlush(surface)
+	stride := int(ffi.CairoImageSurfaceGetStride(surface))
+	data := (*[1 << 30]byte)(cPointer(ffi.CairoImageSurfaceGetData(surface)))[: stride*height : stride*height]
 	p := pixels{data: append([]byte(nil), data...), stride: stride, width: width, height: height}
-	cairoDestroy(cr)
-	cairoSurfaceDestroy(surface)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceDestroy(surface)
 	return p
 }
 
@@ -1335,8 +1336,8 @@ func waitHosted(t *testing.T, w *window, is func(*view) bool, want driver.Bounds
 					continue
 				}
 				child := v.hosted().child
-				hosted = gtkWidgetGetParent(child) == v.widget
-				mapped = gtkWidgetGetMapped(child) != 0
+				hosted = ffi.GtkWidgetGetParent(child) == v.widget
+				mapped = ffi.GtkWidgetGetMapped(child) != 0
 				var r grapheneRect
 				if gtkWidgetComputeBounds(child, w.surface, &r) != 0 {
 					got = driver.Bounds{Origin: driver.Point{X: driver.Points(r.x), Y: driver.Points(r.y)},
@@ -1473,7 +1474,7 @@ func TestVideoReportsLoadProgressAndEnd(t *testing.T) {
 					t.Log(gstreamerNeverPrerolled)
 				}
 				t.Logf("media: audio=%d video=%d duration=%d time=%d error=%s",
-					gtkMediaStreamHasAudio(s), gtkMediaStreamHasVideo(s), gtkMediaStreamGetDuration(s), gtkMediaStreamGetTimestamp(s), msg)
+					ffi.GtkMediaStreamHasAudio(s), ffi.GtkMediaStreamHasVideo(s), ffi.GtkMediaStreamGetDuration(s), ffi.GtkMediaStreamGetTimestamp(s), msg)
 			}
 		})
 	})

@@ -6,9 +6,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // A tablet's pen drives the pointer, and its button and motion events carry
@@ -20,14 +19,16 @@ var (
 	gdkEventGetDeviceTool    func(uintptr) uintptr
 	gdkDeviceToolGetToolType func(uintptr) int32
 	gdkEventGetAxis          func(uintptr, int32, *float64) bool
-	gdkEventGetHistory       func(uintptr, *uint32) uintptr
 )
 
 func bindPen() {
-	purego.RegisterLibFunc(&gdkEventGetDeviceTool, gtkLib, "gdk_event_get_device_tool")
-	purego.RegisterLibFunc(&gdkDeviceToolGetToolType, gtkLib, "gdk_device_tool_get_tool_type")
-	purego.RegisterLibFunc(&gdkEventGetAxis, gtkLib, "gdk_event_get_axis")
-	purego.RegisterLibFunc(&gdkEventGetHistory, gtkLib, "gdk_event_get_history")
+	bindSym(&ffi.Sym.GdkEventGetDeviceTool, gtkLib, "gdk_event_get_device_tool")
+	gdkEventGetDeviceTool = ffi.GdkEventGetDeviceTool
+	bindSym(&ffi.Sym.GdkDeviceToolGetToolType, gtkLib, "gdk_device_tool_get_tool_type")
+	gdkDeviceToolGetToolType = ffi.GdkDeviceToolGetToolType
+	bindSym(&ffi.Sym.GdkEventGetAxis, gtkLib, "gdk_event_get_axis")
+	gdkEventGetAxis = func(a0 uintptr, a1 int32, a2 *float64) bool { return ffi.GdkEventGetAxis(a0, a1, a2) != 0 }
+	bindSym(&ffi.Sym.GdkEventGetHistory, gtkLib, "gdk_event_get_history")
 }
 
 // GdkDeviceToolType and GdkAxisUse values.
@@ -117,7 +118,7 @@ func (w *window) noteDevice(event uintptr, at driver.Point) {
 // at.
 func (w *window) penHistory(event uintptr, tool int32, hasPressure bool, state uint32, at driver.Point) []driver.PointerSample {
 	var n uint32
-	p := gdkEventGetHistory(event, &n)
+	p := ffi.GdkEventGetHistory(event, &n)
 	if p == 0 {
 		return nil
 	}

@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/menutext"
 )
 
@@ -51,14 +52,14 @@ func (w *window) restoreMenuFocus() {
 	}
 	top := w.toplevel()
 	var target uintptr
-	for p := focus; p != 0; p = gtkWidgetGetParent(p) {
+	for p := focus; p != 0; p = ffi.GtkWidgetGetParent(p) {
 		if p == top {
 			target = focus
 			break
 		}
 	}
 	if top != 0 {
-		gtkWindowSetFocus(top, target)
+		ffi.GtkWindowSetFocus(top, target)
 	}
 }
 
@@ -90,7 +91,8 @@ func (w *window) menuPopupKey(keyval, state uint32, pressed, repeat bool) bool {
 		if state&gdkAlt == 0 || state&(gdkControl|gdkSuper|gdkMeta) != 0 {
 			return false
 		}
-		key := unicode.ToLower(rune(keyLayoutAPI().unicode(keyval)))
+		bindKeyLayout()
+		key := unicode.ToLower(rune(ffi.GdkKeyvalToUnicode(keyval)))
 		for i := range c.menu {
 			e := &c.menu[i]
 			if e.Separator || e.Disabled || !shown(e) || menutext.Mnemonic(menutext.Label(w.language, e, "")) != key || key == 0 {
@@ -112,7 +114,7 @@ func (w *window) menuPopupKey(keyval, state uint32, pressed, repeat bool) bool {
 // showMenuBar shows the application menu as a GTK menu bar over the surface, unless the title bar is hidden, the window is full screen or transparent, or an auto-hiding bar is not revealed. A bar already shown is updated in place: its GMenu models and GSimpleActionGroup stay, and only the items that changed are replaced, so setting the menu again (such as checking an item) neither flashes the bar nor closes a menu the user has open.
 func (w *window) showMenuBar() {
 	if w.popover != 0 && w.popoverID == 0 {
-		gtkPopoverPopdown(w.popover)
+		ffi.GtkPopoverPopdown(w.popover)
 	}
 	c := &w.chrome
 	if c.menu == nil || c.titleBar == driver.TitleBarHidden || c.fullScreen || w.transparent ||
@@ -129,11 +131,11 @@ func (w *window) showMenuBar() {
 		return
 	}
 	w.clearMenuBar()
-	group := gSimpleActionGroupNew()
+	group := ffi.GSimpleActionGroupNew()
 	if group == 0 {
 		return
 	}
-	model := gMenuNew()
+	model := ffi.GMenuNew()
 	if model == 0 {
 		gObjectUnref(group)
 		return
@@ -141,16 +143,16 @@ func (w *window) showMenuBar() {
 	w.actionGroup, w.menuModel = group, model
 	syncGTKMenuItems(gtkMenuBarOps{w}, model, nil, next)
 	w.menuTree = next
-	gtkWidgetInsertActionGroup(w.win, cstr("win"), group)
-	bar := gtkPopoverMenuBarNewFromModel(model)
+	ffi.GtkWidgetInsertActionGroup(w.win, cstr("win"), group)
+	bar := ffi.GtkPopoverMenuBarNewFromModel(model)
 	if bar == 0 {
 		w.clearMenuBar()
 		return
 	}
 	showMenuIcons(bar)
 	gtkWidgetSetHalign(bar, 1) // start
-	gtkBoxPrepend(w.box, bar)
-	gtkWidgetSetVisible(bar, 1)
+	ffi.GtkBoxPrepend(w.box, bar)
+	ffi.GtkWidgetSetVisible(bar, 1)
 	w.menuBar = bar
 }
 
@@ -163,9 +165,9 @@ func (w *window) menuIconLook() gtkMenuIconLook {
 func (w *window) clearMenuBar() {
 	if w.menuBar != 0 {
 		// Unparenting drops the bar's only reference.
-		gtkWidgetSetVisible(w.menuBar, 0)
+		ffi.GtkWidgetSetVisible(w.menuBar, 0)
 		if w.box != 0 {
-			gtkBoxRemove(w.box, w.menuBar)
+			ffi.GtkBoxRemove(w.box, w.menuBar)
 		}
 		w.menuBar = 0
 	}
@@ -179,7 +181,7 @@ func (w *window) clearMenuBar() {
 	}
 	if w.actionGroup != 0 {
 		if w.win != 0 {
-			gtkWidgetInsertActionGroup(w.win, cstr("win"), 0)
+			ffi.GtkWidgetInsertActionGroup(w.win, cstr("win"), 0)
 		}
 		gObjectUnref(w.actionGroup)
 		w.actionGroup = 0
@@ -192,7 +194,7 @@ type gtkMenuBarOps struct {
 	w *window
 }
 
-func (gtkMenuBarOps) newMenu() uintptr { return gMenuNew() }
+func (gtkMenuBarOps) newMenu() uintptr { return ffi.GMenuNew() }
 
 func (gtkMenuBarOps) unrefMenu(menu uintptr) {
 	if menu != 0 {
@@ -205,22 +207,22 @@ func (o gtkMenuBarOps) insertSubmenu(parent uintptr, pos int32, n *gtkMenuNode) 
 		return
 	}
 	if n.icon.Empty() {
-		gMenuInsertSubmenu(parent, pos, cstr(n.label), n.menu)
+		ffi.GMenuInsertSubmenu(parent, pos, cstr(n.label), n.menu)
 		return
 	}
-	item := gMenuItemNewSubmenu(cstr(n.label), n.menu)
+	item := ffi.GMenuItemNewSubmenu(cstr(n.label), n.menu)
 	if item == 0 {
-		gMenuInsertSubmenu(parent, pos, cstr(n.label), n.menu)
+		ffi.GMenuInsertSubmenu(parent, pos, cstr(n.label), n.menu)
 		return
 	}
 	o.w.attachMenuIcon(item, n.icon)
-	gMenuInsertItem(parent, pos, item)
+	ffi.GMenuInsertItem(parent, pos, item)
 	gObjectUnref(item)
 }
 
 func (gtkMenuBarOps) insertSection(parent uintptr, pos int32, section uintptr) {
 	if parent != 0 && section != 0 {
-		gMenuInsertSection(parent, pos, nil, section)
+		ffi.GMenuInsertSection(parent, pos, nil, section)
 	}
 }
 
@@ -230,24 +232,24 @@ func (o gtkMenuBarOps) insertItem(parent uintptr, pos int32, n *gtkMenuNode) {
 	}
 	var item uintptr
 	if n.actionName == "" {
-		item = gMenuItemNew(cstr(n.label), nil)
+		item = ffi.GMenuItemNew(cstr(n.label), nil)
 	} else {
-		item = gMenuItemNew(cstr(n.label), cstr("win."+n.actionName))
+		item = ffi.GMenuItemNew(cstr(n.label), cstr("win."+n.actionName))
 		if item != 0 && n.actionKind == gtkMenuActionRadio {
 			// A target its action's state may equal makes GTK draw a radio, checked while it does.
-			gMenuItemSetAttributeValue(item, cstr("target"), gVariantNewString(cstr(radioTarget)))
+			ffi.GMenuItemSetAttributeValue(item, cstr("target"), ffi.GVariantNewString(cstr(radioTarget)))
 		}
 	}
 	if item != 0 {
 		o.w.attachMenuIcon(item, n.icon)
-		gMenuInsertItem(parent, pos, item)
+		ffi.GMenuInsertItem(parent, pos, item)
 		gObjectUnref(item)
 	}
 }
 
 func (gtkMenuBarOps) removeAt(parent uintptr, pos int32) {
 	if parent != 0 {
-		gMenuRemove(parent, pos)
+		ffi.GMenuRemove(parent, pos)
 	}
 }
 
@@ -257,19 +259,19 @@ func (o gtkMenuBarOps) addAction(n *gtkMenuNode) (uintptr, string) {
 
 func (o gtkMenuBarOps) updateAction(action uintptr, old, next *gtkMenuNode) {
 	if old.disabled != next.disabled {
-		gSimpleActionSetEnabled(action, boolInt(!next.disabled))
+		ffi.GSimpleActionSetEnabled(action, boolInt(!next.disabled))
 	}
 	if old.checked != next.checked {
 		switch next.actionKind {
 		case gtkMenuActionCheck:
 			// The action sinks the floating variant and owns it.
-			gSimpleActionSetState(action, gVariantNewBoolean(boolInt(next.checked)))
+			ffi.GSimpleActionSetState(action, ffi.GVariantNewBoolean(boolInt(next.checked)))
 		case gtkMenuActionRadio:
 			state := ""
 			if next.checked {
 				state = radioTarget
 			}
-			gSimpleActionSetState(action, gVariantNewString(cstr(state)))
+			ffi.GSimpleActionSetState(action, ffi.GVariantNewString(cstr(state)))
 		}
 	}
 	if old.id != next.id || old.role != next.role {
@@ -280,20 +282,20 @@ func (o gtkMenuBarOps) updateAction(action uintptr, old, next *gtkMenuNode) {
 func (o gtkMenuBarOps) removeAction(action uintptr, name string) {
 	delete(o.w.actionRefs, action)
 	if o.w.actionGroup != 0 && name != "" {
-		gActionMapRemoveAction(o.w.actionGroup, cstr(name))
+		ffi.GActionMapRemoveAction(o.w.actionGroup, cstr(name))
 	}
 }
 
 // buildSubmenu returns a GMenuModel of a submenu's items, separated into
 // sections at the Separator entries as GTK menus show groups.
 func (w *window) buildSubmenu(entries []driver.MenuEntry) uintptr {
-	sub := gMenuNew()
-	section := gMenuNew()
+	sub := ffi.GMenuNew()
+	section := ffi.GMenuNew()
 	flush := func() {
 		if section == 0 {
 			return
 		}
-		gMenuAppendSection(sub, nil, section)
+		ffi.GMenuAppendSection(sub, nil, section)
 		gObjectUnref(section)
 		section = 0
 	}
@@ -301,7 +303,7 @@ func (w *window) buildSubmenu(entries []driver.MenuEntry) uintptr {
 		e := &entries[i]
 		if e.Separator {
 			flush()
-			section = gMenuNew()
+			section = ffi.GMenuNew()
 			continue
 		}
 		if !shown(e) {
@@ -316,7 +318,7 @@ func (w *window) buildSubmenu(entries []driver.MenuEntry) uintptr {
 			continue
 		}
 		if item := w.buildItem(e); item != 0 {
-			gMenuAppendItem(section, item)
+			ffi.GMenuAppendItem(section, item)
 			gObjectUnref(item)
 		}
 	}
@@ -332,16 +334,16 @@ func shown(e *driver.MenuEntry) bool {
 // appendSubmenuItem appends a submenu item with an optional icon to menu.
 func (w *window) appendSubmenuItem(menu uintptr, label string, icon driver.MenuIcon, sub uintptr) {
 	if icon.Empty() {
-		gMenuAppendSubmenu(menu, cstr(label), sub)
+		ffi.GMenuAppendSubmenu(menu, cstr(label), sub)
 		return
 	}
-	item := gMenuItemNewSubmenu(cstr(label), sub)
+	item := ffi.GMenuItemNewSubmenu(cstr(label), sub)
 	if item == 0 {
-		gMenuAppendSubmenu(menu, cstr(label), sub)
+		ffi.GMenuAppendSubmenu(menu, cstr(label), sub)
 		return
 	}
 	w.attachMenuIcon(item, icon)
-	gMenuAppendItem(menu, item)
+	ffi.GMenuAppendItem(menu, item)
 	gObjectUnref(item)
 }
 
@@ -356,16 +358,16 @@ func (w *window) buildItem(e *driver.MenuEntry) uintptr {
 	}
 	var item uintptr
 	if action == "" {
-		item = gMenuItemNew(cstr(label), nil)
+		item = ffi.GMenuItemNew(cstr(label), nil)
 	} else {
 		prefix := "win."
 		if w.building.prefix != "" {
 			prefix = w.building.prefix
 		}
-		item = gMenuItemNew(cstr(label), cstr(prefix+action))
+		item = ffi.GMenuItemNew(cstr(label), cstr(prefix+action))
 		if item != 0 && e.Radio && e.ID != 0 {
 			// A target its action's state may equal makes GTK draw a radio, checked while it does.
-			gMenuItemSetAttributeValue(item, cstr("target"), gVariantNewString(cstr(radioTarget)))
+			ffi.GMenuItemSetAttributeValue(item, cstr("target"), ffi.GVariantNewString(cstr(radioTarget)))
 		}
 	}
 	w.attachMenuIcon(item, e.Icon)
@@ -404,24 +406,24 @@ func (w *window) registerMenuAction(group uintptr, refs map[uintptr]menuRef, id 
 		if checked {
 			state = radioTarget
 		}
-		action = gSimpleActionNewStateful(cstr(name), cstr("s"), gVariantNewString(cstr(state)))
+		action = ffi.GSimpleActionNewStateful(cstr(name), cstr("s"), ffi.GVariantNewString(cstr(state)))
 	case gtkMenuActionCheck:
 		// The action sinks the floating variant and owns it.
-		state := gVariantNewBoolean(boolInt(checked))
-		action = gSimpleActionNewStateful(cstr(name), nil, state)
+		state := ffi.GVariantNewBoolean(boolInt(checked))
+		action = ffi.GSimpleActionNewStateful(cstr(name), nil, state)
 	default:
-		action = gSimpleActionNew(cstr(name), 0)
+		action = ffi.GSimpleActionNew(cstr(name), 0)
 	}
 	if action == 0 {
 		return 0, ""
 	}
 	if disabled {
-		gSimpleActionSetEnabled(action, 0)
+		ffi.GSimpleActionSetEnabled(action, 0)
 	}
 	refs[action] = menuRef{id: id, role: role}
 	gSignalConnect(action, "activate", cbMenuActivate, w.handle)
 	if group != 0 {
-		gActionMapAddAction(group, action)
+		ffi.GActionMapAddAction(group, action)
 	}
 	gObjectUnref(action)
 	return action, name

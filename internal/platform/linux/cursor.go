@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const maxCustomCursors = 64
@@ -174,13 +175,13 @@ func createGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float
 	if len(pix) < img.Width*img.Height*4 {
 		return 0
 	}
-	bytes := gBytesNew(unsafe.Pointer(&pix[0]), uintptr(img.Width*img.Height*4))
+	bytes := ffi.GBytesNew(unsafe.Pointer(&pix[0]), uintptr(img.Width*img.Height*4))
 	if bytes == 0 {
 		return 0
 	}
 	const bgraPremultiplied = 0
-	tex := gdkMemoryTextureNew(int32(img.Width), int32(img.Height), bgraPremultiplied, bytes, uintptr(img.Width*4))
-	gBytesUnref(bytes)
+	tex := ffi.GdkMemoryTextureNew(int32(img.Width), int32(img.Height), bgraPremultiplied, bytes, uintptr(img.Width*4))
+	ffi.GBytesUnref(bytes)
 	if tex == 0 {
 		return 0
 	}
@@ -188,11 +189,11 @@ func createGdkCursor(img *imagedecode.Image, hotspot driver.Point, density float
 
 	var fb uintptr
 	if fallback != driver.CursorAuto {
-		fb = gdkCursorNewFromName(cstr(fallback.Name()), 0)
+		fb = ffi.GdkCursorNewFromName(cstr(fallback.Name()), 0)
 		if fb != 0 {
 			defer gObjectUnref(fb)
 		}
 	}
 	hx, hy := driver.ClampHotspotPixels(hotspot, img.Width, img.Height, density)
-	return gdkCursorNewFromTexture(tex, int32(hx), int32(hy), fb)
+	return ffi.GdkCursorNewFromTexture(tex, int32(hx), int32(hy), fb)
 }

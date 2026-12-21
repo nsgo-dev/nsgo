@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -16,10 +17,6 @@ import (
 const allDesktops = 0xFFFFFFFF
 
 var (
-	gdkX11DisplayGetScreen        func(display uintptr) uintptr
-	gdkX11ScreenSupportsNetWMHint func(screen uintptr, property *byte) int32
-	gdkX11ScreenGetCurrentDesktop func(screen uintptr) uint32
-	gdkX11SurfaceMoveToDesktop    func(surface uintptr, desktop uint32)
 	// bindX11Desktops binds GDK's X11 desktop functions, false where its GDK has none.
 	bindX11Desktops = sync.OnceValue(func() bool {
 		if bindX11Panels(); !x11PanelsReady {
@@ -30,10 +27,10 @@ var (
 				return false
 			}
 		}
-		purego.RegisterLibFunc(&gdkX11DisplayGetScreen, gtkLib, "gdk_x11_display_get_screen")
-		purego.RegisterLibFunc(&gdkX11ScreenSupportsNetWMHint, gtkLib, "gdk_x11_screen_supports_net_wm_hint")
-		purego.RegisterLibFunc(&gdkX11ScreenGetCurrentDesktop, gtkLib, "gdk_x11_screen_get_current_desktop")
-		purego.RegisterLibFunc(&gdkX11SurfaceMoveToDesktop, gtkLib, "gdk_x11_surface_move_to_desktop")
+		bindSym(&ffi.Sym.GdkX11DisplayGetScreen, gtkLib, "gdk_x11_display_get_screen")
+		bindSym(&ffi.Sym.GdkX11ScreenSupportsNetWmHint, gtkLib, "gdk_x11_screen_supports_net_wm_hint")
+		bindSym(&ffi.Sym.GdkX11ScreenGetCurrentDesktop, gtkLib, "gdk_x11_screen_get_current_desktop")
+		bindSym(&ffi.Sym.GdkX11SurfaceMoveToDesktop, gtkLib, "gdk_x11_surface_move_to_desktop")
 		return true
 	})
 )
@@ -43,12 +40,12 @@ func desktopScreen() uintptr {
 	if !bindX11Desktops() {
 		return 0
 	}
-	display := gdkDisplayGetDefault()
-	if display == 0 || gTypeIsA(display, gdkX11DisplayGetType()) == 0 {
+	display := ffi.GdkDisplayGetDefault()
+	if display == 0 || ffi.GTypeCheckInstanceIsA(display, ffi.GdkX11DisplayGetType()) == 0 {
 		return 0
 	}
-	screen := gdkX11DisplayGetScreen(display)
-	if screen == 0 || gdkX11ScreenSupportsNetWMHint(screen, cstr("_NET_WM_DESKTOP")) == 0 {
+	screen := ffi.GdkX11DisplayGetScreen(display)
+	if screen == 0 || ffi.GdkX11ScreenSupportsNetWmHint(screen, cstr("_NET_WM_DESKTOP")) == 0 {
 		return 0
 	}
 	return screen
@@ -76,7 +73,7 @@ func (w *window) setWorkspaces(ws driver.WindowWorkspaces) {
 // applyWorkspaces asks the window manager to put a mapped window on every desktop while its workspaces are all of them, and on the current one once they no longer are; a window never put on every desktop is left where it is.
 func (w *window) applyWorkspaces() {
 	all := w.workspaces == driver.WindowWorkspacesAll
-	if !all && !w.onAllDesktops || !w.canSetWorkspaces() || gtkWidgetGetMapped(w.win) == 0 {
+	if !all && !w.onAllDesktops || !w.canSetWorkspaces() || ffi.GtkWidgetGetMapped(w.win) == 0 {
 		return
 	}
 	surface := gtkNativeGetSurface(w.win)
@@ -85,8 +82,8 @@ func (w *window) applyWorkspaces() {
 	}
 	desktop := uint32(allDesktops)
 	if !all {
-		desktop = gdkX11ScreenGetCurrentDesktop(desktopScreen())
+		desktop = ffi.GdkX11ScreenGetCurrentDesktop(desktopScreen())
 	}
-	gdkX11SurfaceMoveToDesktop(surface, desktop)
+	ffi.GdkX11SurfaceMoveToDesktop(surface, desktop)
 	w.onAllDesktops = all
 }

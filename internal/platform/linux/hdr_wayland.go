@@ -8,6 +8,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Wayland wp_color_management_v1 (version 1) client for querying per-output
@@ -48,11 +49,6 @@ var wlColorMgmt struct {
 	outputEvents   [1]uintptr
 	descEvents     [2]uintptr
 	infoEvents     [11]uintptr
-
-	getMonitorType func() uintptr
-	getWLOutput    func(uintptr) uintptr
-	getSurfaceType func() uintptr
-	getWLSurface   func(uintptr) uintptr
 }
 
 var waylandColorMgmtOnce sync.Once
@@ -67,17 +63,17 @@ func loadWaylandColorMgmt() bool {
 	if !bindWaylandClient() {
 		return false
 	}
-	for name, fn := range map[string]any{
-		"gdk_wayland_monitor_get_type":       &wlColorMgmt.getMonitorType,
-		"gdk_wayland_monitor_get_wl_output":  &wlColorMgmt.getWLOutput,
-		"gdk_wayland_surface_get_type":       &wlColorMgmt.getSurfaceType,
-		"gdk_wayland_surface_get_wl_surface": &wlColorMgmt.getWLSurface,
+	for name, fn := range map[string]*uintptr{
+		"gdk_wayland_monitor_get_type":       &ffi.Sym.GdkWaylandMonitorGetType,
+		"gdk_wayland_monitor_get_wl_output":  &ffi.Sym.GdkWaylandMonitorGetWlOutput,
+		"gdk_wayland_surface_get_type":       &ffi.Sym.GdkWaylandSurfaceGetType,
+		"gdk_wayland_surface_get_wl_surface": &ffi.Sym.GdkWaylandSurfaceGetWlSurface,
 	} {
 		sym, err := purego.Dlsym(gtkLib, name)
 		if err != nil {
 			return false
 		}
-		purego.RegisterFunc(fn, sym)
+		*fn = sym
 	}
 	outputAddr, err := purego.Dlsym(wlClient.lib, "wl_output_interface")
 	if err != nil {
@@ -164,28 +160,28 @@ func loadWaylandColorMgmt() bool {
 			newWLMessage("done", ""),
 		})
 
-	wlColorMgmt.registryEvents = [2]uintptr{newCallback(wlCMGlobal), newCallback(wlCMGlobalRemoved)}
+	wlColorMgmt.registryEvents = [2]uintptr{ffi.WlCMGlobal(wlCMGlobal), ffi.WlCMGlobalRemoved(wlCMGlobalRemoved)}
 	wlColorMgmt.managerEvents = [5]uintptr{
-		newCallback(wlCMIgnoredU),
-		newCallback(wlCMFeature),
-		newCallback(wlCMTFNamed),
-		newCallback(wlCMPrimariesNamed),
-		newCallback(wlCMManagerDone),
+		ffi.WlCMIgnoredU(wlCMIgnoredU),
+		ffi.WlCMFeature(wlCMFeature),
+		ffi.WlCMTFNamed(wlCMTFNamed),
+		ffi.WlCMPrimariesNamed(wlCMPrimariesNamed),
+		ffi.WlCMManagerDone(wlCMManagerDone),
 	}
-	wlColorMgmt.outputEvents = [1]uintptr{newCallback(wlCMOutputChanged)}
-	wlColorMgmt.descEvents = [2]uintptr{newCallback(wlCMDescFailed), newCallback(wlCMDescReady)}
+	wlColorMgmt.outputEvents = [1]uintptr{ffi.WlCMOutputChanged(wlCMOutputChanged)}
+	wlColorMgmt.descEvents = [2]uintptr{ffi.WlCMDescFailed(wlCMDescFailed), ffi.WlCMDescReady(wlCMDescReady)}
 	wlColorMgmt.infoEvents = [11]uintptr{
-		newCallback(wlCMInfoDone),
-		newCallback(wlCMInfoIgnoredHU),
-		newCallback(wlCMInfoIgnored8I),
-		newCallback(wlCMInfoPrimariesNamed),
-		newCallback(wlCMInfoIgnoredU),
-		newCallback(wlCMInfoTFNamed),
-		newCallback(wlCMInfoLuminances),
-		newCallback(wlCMInfoIgnored8I),
-		newCallback(wlCMInfoTargetLuminance),
-		newCallback(wlCMInfoIgnoredU),
-		newCallback(wlCMInfoIgnoredU),
+		ffi.WlCMInfoDone(wlCMInfoDone),
+		ffi.WlCMInfoIgnoredHU(wlCMInfoIgnoredHU),
+		ffi.WlCMInfoIgnored8I(wlCMInfoIgnored8I),
+		ffi.WlCMInfoPrimariesNamed(wlCMInfoPrimariesNamed),
+		ffi.WlCMInfoIgnoredU(wlCMInfoIgnoredU),
+		ffi.WlCMInfoTFNamed(wlCMInfoTFNamed),
+		ffi.WlCMInfoLuminances(wlCMInfoLuminances),
+		ffi.WlCMInfoIgnored8I(wlCMInfoIgnored8I),
+		ffi.WlCMInfoTargetLuminance(wlCMInfoTargetLuminance),
+		ffi.WlCMInfoIgnoredU(wlCMInfoIgnoredU),
+		ffi.WlCMInfoIgnoredU(wlCMInfoIgnoredU),
 	}
 	return true
 }
@@ -229,41 +225,41 @@ func ensureWaylandColorServer() *wlColorServer {
 		return wlCMServer
 	}
 	wlCMChecked = true
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || !bindWaylandColorMgmt() || gTypeIsA(gdk, wlClient.getDisplayType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || !bindWaylandColorMgmt() || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkWaylandDisplayGetType()) == 0 {
 		return nil
 	}
 	if waylandGlobalVersion(ProtoWPColorManager) < MinVersionWPColorManager {
 		return nil
 	}
 	s := &wlColorServer{
-		display:   wlClient.getDisplay(gdk),
+		display:   ffi.GdkWaylandDisplayGetWlDisplay(gdk),
 		features:  map[uint32]bool{},
 		tfs:       map[uint32]bool{},
 		primaries: map[uint32]bool{},
 		outputs:   map[uintptr]uintptr{},
 	}
-	s.queue = wlClient.createQueue(s.display)
+	s.queue = ffi.WlDisplayCreateQueue(s.display)
 	if s.queue == 0 {
 		return nil
 	}
-	s.registry = wlClient.marshal(s.display, 1, wlClient.registry, 1, 0, unsafe.SliceData([]uintptr{0}))
+	s.registry = wlProxyMarshalArrayFlags(s.display, 1, wlClient.registry, 1, 0, unsafe.SliceData([]uintptr{0}))
 	if s.registry == 0 {
-		wlClient.destroyQueue(s.queue)
+		ffi.WlEventQueueDestroy(s.queue)
 		return nil
 	}
-	wlClient.setQueue(s.registry, s.queue)
+	ffi.WlProxySetQueue(s.registry, s.queue)
 	wlCMRegistries[s.registry] = s
-	if wlClient.addListener(s.registry, &wlColorMgmt.registryEvents[0], 0) != 0 ||
-		wlClient.roundtrip(s.display, s.queue) < 0 || s.manager == 0 ||
-		wlClient.roundtrip(s.display, s.queue) < 0 {
+	if ffi.WlProxyAddListener(s.registry, &wlColorMgmt.registryEvents[0], 0) != 0 ||
+		ffi.WlDisplayRoundtripQueue(s.display, s.queue) < 0 || s.manager == 0 ||
+		ffi.WlDisplayRoundtripQueue(s.display, s.queue) < 0 {
 		delete(wlCMRegistries, s.registry)
 		if s.manager != 0 {
 			delete(wlCMManagers, s.manager)
-			wlClient.destroy(s.manager)
+			ffi.WlProxyDestroy(s.manager)
 		}
-		wlClient.destroy(s.registry)
-		wlClient.destroyQueue(s.queue)
+		ffi.WlProxyDestroy(s.registry)
+		ffi.WlEventQueueDestroy(s.queue)
 		return nil
 	}
 	wlCMServer = s
@@ -277,13 +273,13 @@ func wlCMGlobal(_, registry uintptr, name uint32, iface *byte, version uint32) {
 		return
 	}
 	args := []uintptr{uintptr(name), uintptr(unsafe.Pointer(wlColorMgmt.manager.name)), 1, 0}
-	s.manager = wlClient.marshal(registry, 0, wlColorMgmt.manager, 1, 0, unsafe.SliceData(args))
+	s.manager = wlProxyMarshalArrayFlags(registry, 0, wlColorMgmt.manager, 1, 0, unsafe.SliceData(args))
 	if s.manager == 0 {
 		return
 	}
 	s.global = name
 	wlCMManagers[s.manager] = s
-	wlClient.addListener(s.manager, &wlColorMgmt.managerEvents[0], 0)
+	ffi.WlProxyAddListener(s.manager, &wlColorMgmt.managerEvents[0], 0)
 }
 
 func wlCMGlobalRemoved(_, registry uintptr, name uint32) {
@@ -386,53 +382,53 @@ func dispatchWaylandColor() {
 // the compositor does not advertise wp_color_manager_v1.
 func queryWaylandMonitorHDR(monitor uintptr) displayHDRInfo {
 	s := ensureWaylandColorServer()
-	if s == nil || s.manager == 0 || monitor == 0 || gTypeIsA(monitor, wlColorMgmt.getMonitorType()) == 0 {
+	if s == nil || s.manager == 0 || monitor == 0 || ffi.GTypeCheckInstanceIsA(monitor, ffi.GdkWaylandMonitorGetType()) == 0 {
 		return displayHDRInfo{}
 	}
-	wlOut := wlColorMgmt.getWLOutput(monitor)
+	wlOut := ffi.GdkWaylandMonitorGetWlOutput(monitor)
 	if wlOut == 0 {
 		return displayHDRInfo{}
 	}
 	cmOut := s.outputs[wlOut]
 	if cmOut == 0 {
 		args := []uintptr{0, wlOut}
-		cmOut = wlClient.marshal(s.manager, 1, wlColorMgmt.output, 1, 0, unsafe.SliceData(args))
+		cmOut = wlProxyMarshalArrayFlags(s.manager, 1, wlColorMgmt.output, 1, 0, unsafe.SliceData(args))
 		if cmOut == 0 {
 			return displayHDRInfo{}
 		}
-		wlClient.setQueue(cmOut, s.queue)
+		ffi.WlProxySetQueue(cmOut, s.queue)
 		wlCMOutputs[cmOut] = s
-		wlClient.addListener(cmOut, &wlColorMgmt.outputEvents[0], 0)
+		ffi.WlProxyAddListener(cmOut, &wlColorMgmt.outputEvents[0], 0)
 		s.outputs[wlOut] = cmOut
 	}
-	desc := wlClient.marshal(cmOut, 1, wlColorMgmt.imageDesc, 1, 0, unsafe.SliceData([]uintptr{0}))
+	desc := wlProxyMarshalArrayFlags(cmOut, 1, wlColorMgmt.imageDesc, 1, 0, unsafe.SliceData([]uintptr{0}))
 	if desc == 0 {
 		return displayHDRInfo{}
 	}
-	wlClient.setQueue(desc, s.queue)
+	ffi.WlProxySetQueue(desc, s.queue)
 	dw := &wlDescWait{}
 	wlCMDescs[desc] = dw
 	defer func() {
 		delete(wlCMDescs, desc)
-		wlClient.marshal(desc, 0, nil, 1, 1, nil)
+		wlProxyMarshalArrayFlags(desc, 0, nil, 1, 1, nil)
 	}()
-	if wlClient.addListener(desc, &wlColorMgmt.descEvents[0], 0) != 0 ||
-		wlClient.roundtrip(s.display, s.queue) < 0 || !dw.ready || dw.failed {
+	if ffi.WlProxyAddListener(desc, &wlColorMgmt.descEvents[0], 0) != 0 ||
+		ffi.WlDisplayRoundtripQueue(s.display, s.queue) < 0 || !dw.ready || dw.failed {
 		return displayHDRInfo{}
 	}
-	infoObj := wlClient.marshal(desc, 1, wlColorMgmt.imageDescInfo, 1, 0, unsafe.SliceData([]uintptr{0}))
+	infoObj := wlProxyMarshalArrayFlags(desc, 1, wlColorMgmt.imageDescInfo, 1, 0, unsafe.SliceData([]uintptr{0}))
 	if infoObj == 0 {
 		return displayHDRInfo{}
 	}
-	wlClient.setQueue(infoObj, s.queue)
+	ffi.WlProxySetQueue(infoObj, s.queue)
 	iw := &wlInfoWait{}
 	wlCMInfos[infoObj] = iw
 	defer func() {
 		delete(wlCMInfos, infoObj)
-		wlClient.destroy(infoObj)
+		ffi.WlProxyDestroy(infoObj)
 	}()
-	if wlClient.addListener(infoObj, &wlColorMgmt.infoEvents[0], 0) != 0 ||
-		wlClient.roundtrip(s.display, s.queue) < 0 || !iw.done {
+	if ffi.WlProxyAddListener(infoObj, &wlColorMgmt.infoEvents[0], 0) != 0 ||
+		ffi.WlDisplayRoundtripQueue(s.display, s.queue) < 0 || !iw.done {
 		return displayHDRInfo{}
 	}
 	return interpretWaylandHDRInfo(iw.tfNamed, iw.refLum, iw.maxLum, iw.targetMaxLum)
@@ -468,10 +464,10 @@ func setWaylandSurfaceColorSpace(gdkSurface uintptr, cs driver.GPUColorSpace) (d
 		return driver.GPUColorSpaceSRGB, nil
 	}
 	s := ensureWaylandColorServer()
-	if s == nil || s.manager == 0 || gdkSurface == 0 || gTypeIsA(gdkSurface, wlColorMgmt.getSurfaceType()) == 0 {
+	if s == nil || s.manager == 0 || gdkSurface == 0 || ffi.GTypeCheckInstanceIsA(gdkSurface, ffi.GdkWaylandSurfaceGetType()) == 0 {
 		return driver.GPUColorSpaceSRGB, nil
 	}
-	wlSurf := wlColorMgmt.getWLSurface(gdkSurface)
+	wlSurf := ffi.GdkWaylandSurfaceGetWlSurface(gdkSurface)
 	if wlSurf == 0 {
 		return driver.GPUColorSpaceSRGB, nil
 	}
@@ -479,20 +475,20 @@ func setWaylandSurfaceColorSpace(gdkSurface uintptr, cs driver.GPUColorSpace) (d
 	if desc == 0 {
 		return driver.GPUColorSpaceSRGB, nil
 	}
-	defer wlClient.marshal(desc, 0, nil, 1, 1, nil)
+	defer wlProxyMarshalArrayFlags(desc, 0, nil, 1, 1, nil)
 
-	cmSurf := wlClient.marshal(s.manager, 2, wlColorMgmt.surface, 1, 0, unsafe.SliceData([]uintptr{0, wlSurf}))
+	cmSurf := wlProxyMarshalArrayFlags(s.manager, 2, wlColorMgmt.surface, 1, 0, unsafe.SliceData([]uintptr{0, wlSurf}))
 	if cmSurf == 0 {
 		return driver.GPUColorSpaceSRGB, nil
 	}
-	wlClient.setQueue(cmSurf, s.queue)
+	ffi.WlProxySetQueue(cmSurf, s.queue)
 	setArgs := []uintptr{desc, uintptr(wpCMRenderIntentPerceptual)}
-	wlClient.marshal(cmSurf, 1, nil, 1, 0, unsafe.SliceData(setArgs))
-	wlClient.flush(s.display)
+	wlProxyMarshalArrayFlags(cmSurf, 1, nil, 1, 0, unsafe.SliceData(setArgs))
+	ffi.WlDisplayFlush(s.display)
 	cleanup := func() {
-		wlClient.marshal(cmSurf, 2, nil, 1, 0, nil) // unset_image_description
-		wlClient.marshal(cmSurf, 0, nil, 1, 1, nil) // destroy
-		wlClient.flush(s.display)
+		wlProxyMarshalArrayFlags(cmSurf, 2, nil, 1, 0, nil) // unset_image_description
+		wlProxyMarshalArrayFlags(cmSurf, 0, nil, 1, 1, nil) // destroy
+		ffi.WlDisplayFlush(s.display)
 	}
 	return cs, cleanup
 }
@@ -502,7 +498,7 @@ func (s *wlColorServer) createImageDescription(cs driver.GPUColorSpace) uintptr 
 	switch cs {
 	case driver.GPUColorSpaceExtendedLinearSRGB:
 		if s.features[wpCMFeatureWindowsSCRGB] {
-			desc = wlClient.marshal(s.manager, 6, wlColorMgmt.imageDesc, 1, 0, unsafe.SliceData([]uintptr{0}))
+			desc = wlProxyMarshalArrayFlags(s.manager, 6, wlColorMgmt.imageDesc, 1, 0, unsafe.SliceData([]uintptr{0}))
 		} else if s.features[wpCMFeatureParametric] && s.primaries[wpCMPrimariesSRGB] && s.tfs[wpCMTFExtLinear] {
 			desc = s.createParametricDescription(wpCMPrimariesSRGB, wpCMTFExtLinear)
 		}
@@ -522,26 +518,26 @@ func (s *wlColorServer) createImageDescription(cs driver.GPUColorSpace) uintptr 
 	if desc == 0 {
 		return 0
 	}
-	wlClient.setQueue(desc, s.queue)
+	ffi.WlProxySetQueue(desc, s.queue)
 	dw := &wlDescWait{}
 	wlCMDescs[desc] = dw
 	defer delete(wlCMDescs, desc)
-	if wlClient.addListener(desc, &wlColorMgmt.descEvents[0], 0) != 0 ||
-		wlClient.roundtrip(s.display, s.queue) < 0 || !dw.ready || dw.failed {
-		wlClient.marshal(desc, 0, nil, 1, 1, nil)
+	if ffi.WlProxyAddListener(desc, &wlColorMgmt.descEvents[0], 0) != 0 ||
+		ffi.WlDisplayRoundtripQueue(s.display, s.queue) < 0 || !dw.ready || dw.failed {
+		wlProxyMarshalArrayFlags(desc, 0, nil, 1, 1, nil)
 		return 0
 	}
 	return desc
 }
 
 func (s *wlColorServer) createParametricDescription(primaries, tf uint32) uintptr {
-	creator := wlClient.marshal(s.manager, 5, wlColorMgmt.paramsCreator, 1, 0, unsafe.SliceData([]uintptr{0}))
+	creator := wlProxyMarshalArrayFlags(s.manager, 5, wlColorMgmt.paramsCreator, 1, 0, unsafe.SliceData([]uintptr{0}))
 	if creator == 0 {
 		return 0
 	}
-	wlClient.setQueue(creator, s.queue)
-	wlClient.marshal(creator, 3, nil, 1, 0, unsafe.SliceData([]uintptr{uintptr(primaries)}))
-	wlClient.marshal(creator, 1, nil, 1, 0, unsafe.SliceData([]uintptr{uintptr(tf)}))
+	ffi.WlProxySetQueue(creator, s.queue)
+	wlProxyMarshalArrayFlags(creator, 3, nil, 1, 0, unsafe.SliceData([]uintptr{uintptr(primaries)}))
+	wlProxyMarshalArrayFlags(creator, 1, nil, 1, 0, unsafe.SliceData([]uintptr{uintptr(tf)}))
 	// create consumes and destroys creator on the server (flags = WL_MARSHAL_FLAG_DESTROY = 1).
-	return wlClient.marshal(creator, 0, wlColorMgmt.imageDesc, 1, 1, unsafe.SliceData([]uintptr{0}))
+	return wlProxyMarshalArrayFlags(creator, 0, wlColorMgmt.imageDesc, 1, 1, unsafe.SliceData([]uintptr{0}))
 }

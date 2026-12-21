@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // midGrayInkRatio returns the share of ink pixels (luma < 245 on a white
@@ -45,8 +46,8 @@ func midGrayInkRatio(img *image.RGBA, area image.Rectangle) (ratio float64, ink 
 // cairoSurfaceRGBA reads a Cairo ARGB32 (premultiplied BGRA) image surface
 // into an RGBA image.
 func cairoSurfaceRGBA(surface uintptr, w, h int) *image.RGBA {
-	data := cairoImageSurfaceGetData(surface)
-	stride := int(cairoImageSurfaceGetStride(surface))
+	data := ffi.CairoImageSurfaceGetData(surface)
+	stride := int(ffi.CairoImageSurfaceGetStride(surface))
 	rows := unsafe.Slice((*byte)(cPointer(data)), stride*h)
 	return bgraSliceToRGBA(rows, stride, w, h)
 }
@@ -66,13 +67,13 @@ func bgraSliceToRGBA(rows []byte, stride, w, h int) *image.RGBA {
 // renderNodeCairo rasterizes a GskRenderNode at fractional scale into a
 // pw × ph RGBA image through GSK's Cairo draw path.
 func renderNodeCairo(node uintptr, scale float64, pw, ph int) *image.RGBA {
-	surf := cairoImageSurfaceCreate(0, int32(pw), int32(ph))
-	defer cairoSurfaceDestroy(surf)
-	cr := cairoCreate(surf)
-	defer cairoDestroy(cr)
-	cairoScale(cr, scale, scale)
-	gskRenderNodeDraw(node, cr)
-	cairoSurfaceFlush(surf)
+	surf := ffi.CairoImageSurfaceCreate(0, int32(pw), int32(ph))
+	defer ffi.CairoSurfaceDestroy(surf)
+	cr := ffi.CairoCreate(surf)
+	defer ffi.CairoDestroy(cr)
+	ffi.CairoScale(cr, scale, scale)
+	ffi.GskRenderNodeDraw(node, cr)
+	ffi.CairoSurfaceFlush(surf)
 	return cairoSurfaceRGBA(surf, pw, ph)
 }
 
@@ -90,10 +91,10 @@ func renderWithRenderer(renderer, node uintptr, scale float64, pw, ph int) *imag
 		return nil
 	}
 	bindEffects()
-	snap := gtkSnapshotNew()
-	gtkSnapshotScale(snap, float32(scale), float32(scale))
-	gtkSnapshotAppendNode(snap, node)
-	scaled := gtkSnapshotFreeToNode(snap)
+	snap := ffi.GtkSnapshotNew()
+	ffi.GtkSnapshotScale(snap, float32(scale), float32(scale))
+	ffi.GtkSnapshotAppendNode(snap, node)
+	scaled := ffi.GtkSnapshotFreeToNode(snap)
 	if scaled == 0 {
 		return nil
 	}
@@ -103,12 +104,12 @@ func renderWithRenderer(renderer, node uintptr, scale float64, pw, ph int) *imag
 		return nil
 	}
 	defer gObjectUnref(tex)
-	w, h := int(gdkTextureGetWidth(tex)), int(gdkTextureGetHeight(tex))
+	w, h := int(ffi.GdkTextureGetWidth(tex)), int(ffi.GdkTextureGetHeight(tex))
 	if w <= 0 || h <= 0 {
 		return nil
 	}
 	pix := make([]byte, w*h*4)
-	gdkTextureDownload(tex, unsafe.Pointer(&pix[0]), uintptr(w*4))
+	ffi.GdkTextureDownload(tex, unsafe.Pointer(&pix[0]), uintptr(w*4))
 	return bgraSliceToRGBA(pix, w*4, w, h)
 }
 
@@ -205,21 +206,21 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 				t.Fatalf("snap offset (%v, %v) yielded devY=%.6f, want integer", dx, dy, snappedDevY)
 			}
 
-			snap := gtkSnapshotNew()
+			snap := ffi.GtkSnapshotNew()
 			bg := rgba(driver.RGB(0xffffff))
 			gtkSnapshotAppendColor(snap, &bg, &grapheneRect{0, 0, sceneW, sceneH})
 
-			gtkSnapshotSave(snap)
+			ffi.GtkSnapshotSave(snap)
 			gtkSnapshotTranslate(snap, &graphenePoint{float32(textView.frame.Origin.X), float32(textView.frame.Origin.Y)})
 			w.snapshotContent(textView, textView.viewStyle(), snap)
-			gtkSnapshotRestore(snap)
+			ffi.GtkSnapshotRestore(snap)
 
-			gtkSnapshotSave(snap)
+			ffi.GtkSnapshotSave(snap)
 			gtkSnapshotTranslate(snap, &graphenePoint{float32(canvasView.frame.Origin.X), float32(canvasView.frame.Origin.Y)})
 			w.snapshotCanvas(canvasView, snap, sceneW, canvasH)
-			gtkSnapshotRestore(snap)
+			ffi.GtkSnapshotRestore(snap)
 
-			node := gtkSnapshotFreeToNode(snap)
+			node := ffi.GtkSnapshotFreeToNode(snap)
 			if node == 0 {
 				t.Fatal("snapshot produced no render node")
 			}
@@ -304,15 +305,15 @@ func TestCanvasFractionalScaleSharpness(t *testing.T) {
 		canvasView.canvas.whole = false
 		t.Cleanup(func() { canvasView.canvas.raster.release() })
 
-		snap := gtkSnapshotNew()
+		snap := ffi.GtkSnapshotNew()
 		bg := rgba(driver.RGB(0xffffff))
 		gtkSnapshotAppendColor(snap, &bg, &grapheneRect{0, 0, sceneW, sceneH})
-		gtkSnapshotSave(snap)
+		ffi.GtkSnapshotSave(snap)
 		gtkSnapshotTranslate(snap, &graphenePoint{ox, oy})
 		w.snapshotCanvas(canvasView, snap, cw, ch)
-		gtkSnapshotRestore(snap)
+		ffi.GtkSnapshotRestore(snap)
 
-		node := gtkSnapshotFreeToNode(snap)
+		node := ffi.GtkSnapshotFreeToNode(snap)
 		if node == 0 {
 			t.Fatal("snapshot produced no render node")
 		}

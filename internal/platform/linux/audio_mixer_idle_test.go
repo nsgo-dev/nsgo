@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestLinuxAudioMixerStaysOpenWhenIdle keeps the mixer between plays, as NSH's does (sound.rs:345-365, closed only with the engine at :493-498): closing it runs on the GTK thread, and PipeWire need not answer there.
@@ -69,7 +70,7 @@ func TestLinuxAudioSilenceBetweenPlaysIsNotAGap(t *testing.T) {
 		t.Fatal("the native mixer did not open its test output")
 	}
 	defer mixer.close()
-	sink := gstBinGetByName(mixer.pipeline, cstr("output"))
+	sink := ffi.GstBinGetByName(mixer.pipeline, cstr("output"))
 	if sink == 0 {
 		t.Fatal("the mixer has no test output")
 	}
@@ -82,12 +83,12 @@ func TestLinuxAudioSilenceBetweenPlaysIsNotAGap(t *testing.T) {
 		if sample == 0 {
 			t.Fatal("the mixer produced no sample")
 		}
-		buffer := gstSampleGetBuffer(sample)
+		buffer := ffi.GstSampleGetBuffer(sample)
 		if buffer == 0 {
 			gstMiniObjectUnref(sample)
 			t.Fatal("the mixer's sample holds no buffer")
 		}
-		isGap := gstBufferGetFlags(buffer)&gstBufferFlagGap != 0
+		isGap := ffi.GstBufferGetFlags(buffer)&gstBufferFlagGap != 0
 		gstMiniObjectUnref(sample)
 		if isGap {
 			if i >= 2 {

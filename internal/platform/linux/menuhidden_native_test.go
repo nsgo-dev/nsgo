@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestHiddenApplicationMenuKeyboard opens the application menu through the backend's GTK key callbacks while its title bar and menu bar are hidden.
@@ -66,7 +67,7 @@ func TestHiddenApplicationMenuKeyboard(t *testing.T) {
 				for {
 					var ready bool
 					w.onLoop(t, func() {
-						ready = w.chrome.titleBar == core.TitleBarHidden && len(w.chrome.menu) != 0 && gtkWidgetGetMapped(w.surface) != 0
+						ready = w.chrome.titleBar == core.TitleBarHidden && len(w.chrome.menu) != 0 && ffi.GtkWidgetGetMapped(w.surface) != 0
 					})
 					if ready {
 						break
@@ -91,14 +92,14 @@ func TestHiddenApplicationMenuKeyboard(t *testing.T) {
 					if tc.alt {
 						keyReleasedCallback(0, gdkAltL, 64, tc.state|gdkAlt, w.handle)
 					}
-					if opened := w.popover != 0 && gtkWidgetGetVisible(w.popover) != 0; opened != tc.popup {
+					if opened := w.popover != 0 && ffi.GtkWidgetGetVisible(w.popover) != 0; opened != tc.popup {
 						t.Errorf("popup = %v, want %v", opened, tc.popup)
 					}
 					if w.menuBar != 0 {
 						t.Error("the hidden window grew a menu bar")
 					}
 					if w.popover != 0 {
-						gtkPopoverPopdown(w.popover)
+						ffi.GtkPopoverPopdown(w.popover)
 					}
 				})
 				w.engine.Sync()
@@ -170,7 +171,7 @@ func TestHiddenApplicationMenuNativeKeys(t *testing.T) {
 				}
 			}
 			wait("the window did not map", func() bool {
-				return w.chrome.titleBar == core.TitleBarHidden && len(w.chrome.menu) != 0 && gtkWidgetGetMapped(w.surface) != 0
+				return w.chrome.titleBar == core.TitleBarHidden && len(w.chrome.menu) != 0 && ffi.GtkWidgetGetMapped(w.surface) != 0
 			})
 			var display uintptr
 			var available bool
@@ -181,7 +182,7 @@ func TestHiddenApplicationMenuNativeKeys(t *testing.T) {
 				}
 				var xid uintptr
 				display, xid, _ = w.x11Window()
-				w.focusWebX11(gdkDisplayGetDefault(), display, xid)
+				w.focusWebX11(ffi.GdkDisplayGetDefault(), display, xid)
 			})
 			if !available {
 				t.Skip("XTest is unavailable")
@@ -190,15 +191,15 @@ func TestHiddenApplicationMenuNativeKeys(t *testing.T) {
 				t.Helper()
 				w.onLoop(t, func() {
 					for _, key := range keys {
-						xWebInput.fakeKey(display, uint32(xWebInput.keysymToKeycode(display, uintptr(key))), 1, 0)
+						ffi.XTestFakeKeyEvent(display, uint32(ffi.XKeysymToKeycode(display, uintptr(key))), 1, 0)
 					}
 					for _, key := range slices.Backward(keys) {
-						xWebInput.fakeKey(display, uint32(xWebInput.keysymToKeycode(display, uintptr(key))), 0, 0)
+						ffi.XTestFakeKeyEvent(display, uint32(ffi.XKeysymToKeycode(display, uintptr(key))), 0, 0)
 					}
-					xWebInput.sync(display, 0)
+					ffi.XSync(display, 0)
 				})
 			}
-			opened := func() bool { return w.popover != 0 && gtkWidgetGetMapped(w.popover) != 0 }
+			opened := func() bool { return w.popover != 0 && ffi.GtkWidgetGetMapped(w.popover) != 0 }
 			if tc.editor {
 				wait("the input did not focus", func() bool { return w.focusedEntry() != nil })
 			}
@@ -219,7 +220,7 @@ func TestHiddenApplicationMenuNativeKeys(t *testing.T) {
 						return false
 					}
 					var start, end int32
-					return gtkEditableGetSelectionBounds(v.entry, &start, &end) != 0 && start == 0 && end == 5
+					return ffi.GtkEditableGetSelectionBounds(v.entry, &start, &end) != 0 && start == 0 && end == 5
 				})
 				w.engine.Sync()
 				select {

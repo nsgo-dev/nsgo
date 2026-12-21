@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
@@ -79,18 +80,6 @@ const (
 )
 
 var (
-	eglGetPlatformDisplayEXT func(platform uint32, native uintptr, attribs *int32) uintptr
-	eglGetDisplay            func(native uintptr) uintptr
-	eglInitialize            func(dpy uintptr, major, minor *int32) uint32
-	eglBindAPI               func(api uint32) uint32
-	eglChooseConfig          func(dpy uintptr, attribs *int32, configs *uintptr, size int32, num *int32) uint32
-	eglCreateContext         func(dpy, config, share uintptr, attribs *int32) uintptr
-	eglCreatePbufferSurface  func(dpy, config uintptr, attribs *int32) uintptr
-	eglMakeCurrent           func(dpy, draw, read, ctx uintptr) uint32
-	eglDestroyContext        func(dpy, ctx uintptr) uint32
-	eglDestroySurface        func(dpy, surface uintptr) uint32
-	eglHeadlessError         func() int32
-	glFinish                 func()
 
 	// headlessDesktopGL and headlessGLES are whether a headless context of OpenGL or OpenGL ES can be made: libepoxy aborts on a GL call in one whose library is missing.
 	headlessDesktopGL, headlessGLES bool
@@ -118,26 +107,26 @@ func loadEGLHeadless() bool {
 			}
 			ok := true
 			// libepoxy's GL and EGL functions are pointer variables it resolves on the first call.
-			pointer := func(out any, name string, required bool) {
+			pointer := func(out *uintptr, name string, required bool) {
 				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
 				if err != nil || *(*uintptr)(cPointer(addr)) == 0 {
 					ok = ok && !required
 					return
 				}
-				purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
+				*out = *(*uintptr)(cPointer(addr))
 			}
-			pointer(&eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT", false)
-			pointer(&eglGetDisplay, "eglGetDisplay", true)
-			pointer(&eglInitialize, "eglInitialize", true)
-			pointer(&eglBindAPI, "eglBindAPI", true)
-			pointer(&eglChooseConfig, "eglChooseConfig", true)
-			pointer(&eglCreateContext, "eglCreateContext", true)
-			pointer(&eglCreatePbufferSurface, "eglCreatePbufferSurface", true)
-			pointer(&eglMakeCurrent, "eglMakeCurrent", true)
-			pointer(&eglDestroyContext, "eglDestroyContext", true)
-			pointer(&eglDestroySurface, "eglDestroySurface", true)
-			pointer(&eglHeadlessError, "eglGetError", true)
-			pointer(&glFinish, "glFinish", true)
+			pointer(&ffi.Sym.EGLGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT", false)
+			pointer(&ffi.Sym.EGLGetDisplay, "eglGetDisplay", true)
+			pointer(&ffi.Sym.EGLInitialize, "eglInitialize", true)
+			pointer(&ffi.Sym.EGLBindAPI, "eglBindAPI", true)
+			pointer(&ffi.Sym.EGLChooseConfig, "eglChooseConfig", true)
+			pointer(&ffi.Sym.EGLCreateContext, "eglCreateContext", true)
+			pointer(&ffi.Sym.EGLCreatePbufferSurface, "eglCreatePbufferSurface", true)
+			pointer(&ffi.Sym.EGLMakeCurrent, "eglMakeCurrent", true)
+			pointer(&ffi.Sym.EGLDestroyContext, "eglDestroyContext", true)
+			pointer(&ffi.Sym.EGLDestroySurface, "eglDestroySurface", true)
+			pointer(&ffi.Sym.EGLGetError, "eglGetError", true)
+			pointer(&ffi.Sym.GLFinish, "glFinish", true)
 			return ok
 		}()
 	})
@@ -205,14 +194,14 @@ func (h *headlessGPU) loop(cfg driver.GPUViewConfig, opts headlessOptions, start
 // start makes the EGL context and the surface's framebuffer, on the render goroutine.
 func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) error {
 	// Mesa's surfaceless platform needs no window system; elsewhere, such as NVIDIA's driver, the default display finds the GPU.
-	if eglGetPlatformDisplayEXT != nil {
-		h.dpy = eglGetPlatformDisplayEXT(eglPlatformSurfacelessMesa, 0, nil)
+	if ffi.Sym.EGLGetPlatformDisplayEXT != 0 {
+		h.dpy = ffi.EGLGetPlatformDisplayEXT(eglPlatformSurfacelessMesa, 0, nil)
 	}
-	if h.dpy == 0 || eglInitialize(h.dpy, nil, nil) == 0 {
-		h.dpy = eglGetDisplay(0)
-		if h.dpy == 0 || eglInitialize(h.dpy, nil, nil) == 0 {
+	if h.dpy == 0 || ffi.EGLInitialize(h.dpy, nil, nil) == 0 {
+		h.dpy = ffi.EGLGetDisplay(0)
+		if h.dpy == 0 || ffi.EGLInitialize(h.dpy, nil, nil) == 0 {
 			h.dpy = 0
-			return fmt.Errorf("EGL has no display (error %#x)", eglHeadlessError())
+			return fmt.Errorf("EGL has no display (error %#x)", ffi.EGLGetError())
 		}
 	}
 	var (
@@ -223,32 +212,32 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 	if !opts.forceES && headlessDesktopGL {
 		if config, ok = h.chooseConfig(eglOpenGLAPI, eglOpenGLBit); ok {
 			// Request OpenGL 4.3 Core first so drivers that honor exact requested versions enable compute; fall back to 3.3 Core.
-			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 4, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+			h.ctx = ffi.EGLCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 4, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
 			if h.ctx == 0 {
-				h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
+				h.ctx = ffi.EGLCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 3, eglContextOpenGLProfile, eglContextOpenGLCoreBit, eglNone}[0])
 			}
 		}
 	}
 	if h.ctx == 0 && headlessGLES {
 		es = true
 		if config, ok = h.chooseConfig(eglOpenGLESAPI, eglOpenGLES3Bit); ok {
-			h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 1, eglNone}[0])
+			h.ctx = ffi.EGLCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglContextMinorVersion, 1, eglNone}[0])
 			if h.ctx == 0 {
-				h.ctx = eglCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
+				h.ctx = ffi.EGLCreateContext(h.dpy, config, 0, &[]int32{eglContextMajorVersion, 3, eglNone}[0])
 			}
 		}
 	}
 	if h.ctx == 0 {
-		return fmt.Errorf("EGL makes no OpenGL 3.3 or OpenGL ES 3.0 context (error %#x)", eglHeadlessError())
+		return fmt.Errorf("EGL makes no OpenGL 3.3 or OpenGL ES 3.0 context (error %#x)", ffi.EGLGetError())
 	}
 	// EGL_KHR_surfaceless_context needs no surface; a driver without it takes a pixel buffer that nothing draws in.
-	if eglMakeCurrent(h.dpy, 0, 0, h.ctx) == 0 {
-		h.pbuffer = eglCreatePbufferSurface(h.dpy, config, &[]int32{eglWidth, 1, eglHeight, 1, eglNone}[0])
-		if h.pbuffer == 0 || eglMakeCurrent(h.dpy, h.pbuffer, h.pbuffer, h.ctx) == 0 {
-			return fmt.Errorf("EGL could not make its context current (error %#x)", eglHeadlessError())
+	if ffi.EGLMakeCurrent(h.dpy, 0, 0, h.ctx) == 0 {
+		h.pbuffer = ffi.EGLCreatePbufferSurface(h.dpy, config, &[]int32{eglWidth, 1, eglHeight, 1, eglNone}[0])
+		if h.pbuffer == 0 || ffi.EGLMakeCurrent(h.dpy, h.pbuffer, h.pbuffer, h.ctx) == 0 {
+			return fmt.Errorf("EGL could not make its context current (error %#x)", ffi.EGLGetError())
 		}
 	}
-	renderer := goString(glGetString(gpuGLRenderer))
+	renderer := goString(ffi.GLGetString(gpuGLRenderer))
 	if !opts.allowSoftware && glgpu.IsSoftwareRenderer(renderer) {
 		return fmt.Errorf("only %s, a software rasterizer, draws OpenGL", renderer)
 	}
@@ -277,14 +266,14 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil
 	h.gl = glgpu.NewContext(api, es, 1, lim, feat)
-	vendor := goString(glGetString(gpuGLVendor))
-	version := goString(glGetString(glgpu.GLVersion))
+	vendor := goString(ffi.GLGetString(gpuGLVendor))
+	version := goString(ffi.GLGetString(glgpu.GLVersion))
 	if dc := glgpu.NewDefaultDiskProgramCache(vendor, renderer, version); dc != nil {
 		h.gl.SetDefaultBlobCache(dc)
 	}
 	feat = h.gl.Features()
 	lim = h.gl.Limits()
-	if glDrawArraysIndirect == nil || glDrawElementsIndirect == nil {
+	if ffi.Sym.GLDrawArraysIndirect == 0 || ffi.Sym.GLDrawElementsIndirect == 0 {
 		h.gl.SetHasDrawIndirect(false)
 	}
 	if importer != nil {
@@ -302,14 +291,14 @@ func (h *headlessGPU) start(cfg driver.GPUViewConfig, opts headlessOptions) erro
 		SurfaceColorSpace: driver.GPUColorSpaceSRGB,
 		Limits:            lim,
 		Features:          feat,
-		Adapter:           driver.GPUAdapterInfo{API: glAPIName(es), Vendor: goString(glGetString(gpuGLVendor)), Description: renderer},
+		Adapter:           driver.GPUAdapterInfo{API: glAPIName(es), Vendor: goString(ffi.GLGetString(gpuGLVendor)), Description: renderer},
 	}
 	return nil
 }
 
 // chooseConfig binds api and returns a config of renderable type renderable.
 func (h *headlessGPU) chooseConfig(api uint32, renderable int32) (uintptr, bool) {
-	if eglBindAPI(api) == 0 {
+	if ffi.EGLBindAPI(api) == 0 {
 		return 0, false
 	}
 	var (
@@ -317,7 +306,7 @@ func (h *headlessGPU) chooseConfig(api uint32, renderable int32) (uintptr, bool)
 		n      int32
 	)
 	attribs := []int32{eglRenderableType, renderable, eglSurfaceType, eglPbufferBit, eglNone}
-	if eglChooseConfig(h.dpy, &attribs[0], &config, 1, &n) == 0 || n < 1 {
+	if ffi.EGLChooseConfig(h.dpy, &attribs[0], &config, 1, &n) == 0 || n < 1 {
 		return 0, false
 	}
 	return config, true
@@ -376,12 +365,12 @@ func (h *headlessGPU) stop() {
 		h.gl = nil
 	}
 	if h.dpy != 0 {
-		eglMakeCurrent(h.dpy, 0, 0, 0)
+		ffi.EGLMakeCurrent(h.dpy, 0, 0, 0)
 		if h.ctx != 0 {
-			eglDestroyContext(h.dpy, h.ctx)
+			ffi.EGLDestroyContext(h.dpy, h.ctx)
 		}
 		if h.pbuffer != 0 {
-			eglDestroySurface(h.dpy, h.pbuffer)
+			ffi.EGLDestroySurface(h.dpy, h.pbuffer)
 		}
 	}
 }
@@ -437,7 +426,7 @@ func (h *headlessGPU) Wait() {
 	h.sourceWG.Wait()
 	done := make(chan struct{})
 	h.work <- func() {
-		glFinish()
+		ffi.GLFinish()
 		for _, batch := range h.gl.DrainTimings(true) {
 			h.emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: h.gl.Generation(), PassTimings: batch})
 		}

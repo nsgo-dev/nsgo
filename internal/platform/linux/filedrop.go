@@ -5,10 +5,10 @@ package linux
 import (
 	"net/url"
 	"path/filepath"
-
-	"github.com/ebitengine/purego"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // fileDrop is the surface's GtkDropTarget for files from other apps, as
@@ -64,19 +64,19 @@ func (w *window) updateDropTarget() {
 	}
 	switch d := &w.drop; {
 	case d.views > 0 && d.target == 0:
-		t := gtkDropTargetNew(0, gdkActionCopy)
-		types := [2]uintptr{gdkFileListGetType(), gFileGetType()}
-		gtkDropTargetSetGTypes(t, &types[0], uintptr(len(types)))
-		gtkEventControllerSetPropagationPhase(t, propagationPhaseCapture)
+		t := ffi.GtkDropTargetNew(0, gdkActionCopy)
+		types := [2]uintptr{ffi.GdkFileListGetType(), ffi.GFileGetType()}
+		ffi.GtkDropTargetSetGtypes(t, &types[0], uintptr(len(types)))
+		ffi.GtkEventControllerSetPropagationPhase(t, propagationPhaseCapture)
 		gSignalConnect(t, "enter", cbDropMotion, w.handle)
 		gSignalConnect(t, "motion", cbDropMotion, w.handle)
 		gSignalConnect(t, "leave", cbDropLeave, w.handle)
 		gSignalConnect(t, "drop", cbDrop, w.handle)
-		gtkWidgetAddController(w.surface, t)
+		ffi.GtkWidgetAddController(w.surface, t)
 		d.target = t
 	case d.views <= 0 && d.target != 0:
 		w.setDropOver(nil)
-		gtkWidgetRemoveController(w.surface, d.target)
+		ffi.GtkWidgetRemoveController(w.surface, d.target)
 		d.target = 0
 	}
 }
@@ -175,13 +175,13 @@ func fileURIs(value uintptr) []string {
 	if value == 0 {
 		return nil
 	}
-	if gTypeCheckValueHolds(value, gdkFileListGetType()) != 0 {
-		list := gValueGetBoxed(value)
+	if ffi.GTypeCheckValueHolds(value, ffi.GdkFileListGetType()) != 0 {
+		list := ffi.GValueGetBoxed(value)
 		if list == 0 {
 			return nil
 		}
-		files := gdkFileListGetFiles(list)
-		defer gSlistFree(files)
+		files := ffi.GdkFileListGetFiles(list)
+		defer ffi.GSlistFree(files)
 		var uris []string
 		for node := files; node != 0; node = (*gSList)(cPointer(node)).next {
 			if uri := gFileURI((*gSList)(cPointer(node)).data); uri != "" {
@@ -190,8 +190,8 @@ func fileURIs(value uintptr) []string {
 		}
 		return uris
 	}
-	if gTypeCheckValueHolds(value, gFileGetType()) != 0 {
-		if uri := gFileURI(gValueGetObject(value)); uri != "" {
+	if ffi.GTypeCheckValueHolds(value, ffi.GFileGetType()) != 0 {
+		if uri := gFileURI(ffi.GValueGetObject(value)); uri != "" {
 			return []string{uri}
 		}
 	}
@@ -202,7 +202,7 @@ func gFileURI(file uintptr) string {
 	if file == 0 {
 		return ""
 	}
-	p := gFileGetPath(file)
+	p := ffi.GFileGetPath(file)
 	if p == 0 {
 		return ""
 	}
@@ -248,41 +248,33 @@ func dropCallback(target, value uintptr, x, y float64, data uintptr) int32 {
 
 // The bindings of file drops.
 var (
-	gtkDropTargetNew          func(uintptr, uint32) uintptr
-	gtkDropTargetSetGTypes    func(uintptr, *uintptr, uintptr)
-	gtkWidgetRemoveController func(uintptr, uintptr)
-	gdkFileListGetType        func() uintptr
-	gdkFileListGetFiles       func(uintptr) uintptr
-	gdkFileListNewFromArray   func(*uintptr, uintptr) uintptr
-	gTypeCheckValueHolds      func(uintptr, uintptr) int32
-	gValueGetBoxed            func(uintptr) uintptr
-	gValueGetObject           func(uintptr) uintptr
-	gValueInit                func(*gValue, uintptr)
-	gValueTakeBoxed           func(*gValue, uintptr)
-	gValueTakeObject          func(*gValue, uintptr)
-	gValueUnset               func(*gValue)
-	gSlistFree                func(uintptr)
-	gFileGetType              func() uintptr
-	gFileGetPath              func(uintptr) uintptr
+	gValueInit  func(*gValue, uintptr)
+	gValueUnset func(*gValue)
 )
 
 // bindFileDrop registers the bindings of file drops; bind calls it.
 func bindFileDrop() {
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gtkDropTargetNew, "gtk_drop_target_new")
-	gtk(&gtkDropTargetSetGTypes, "gtk_drop_target_set_gtypes")
-	gtk(&gtkWidgetRemoveController, "gtk_widget_remove_controller")
-	gtk(&gdkFileListGetType, "gdk_file_list_get_type")
-	gtk(&gdkFileListGetFiles, "gdk_file_list_get_files")
-	gtk(&gdkFileListNewFromArray, "gdk_file_list_new_from_array")
-	purego.RegisterLibFunc(&gTypeCheckValueHolds, gobjectLib, "g_type_check_value_holds")
-	purego.RegisterLibFunc(&gValueGetBoxed, gobjectLib, "g_value_get_boxed")
-	purego.RegisterLibFunc(&gValueGetObject, gobjectLib, "g_value_get_object")
-	bindSyscall(&gValueInit, gobjectLib, "g_value_init")
-	bindSyscall(&gValueTakeBoxed, gobjectLib, "g_value_take_boxed")
-	bindSyscall(&gValueTakeObject, gobjectLib, "g_value_take_object")
-	bindSyscall(&gValueUnset, gobjectLib, "g_value_unset")
-	purego.RegisterLibFunc(&gSlistFree, glibLib, "g_slist_free")
-	purego.RegisterLibFunc(&gFileGetType, gioLib, "g_file_get_type")
-	purego.RegisterLibFunc(&gFileGetPath, gioLib, "g_file_get_path")
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GtkDropTargetNew, "gtk_drop_target_new")
+	gtk(&ffi.Sym.GtkDropTargetSetGtypes, "gtk_drop_target_set_gtypes")
+	gtk(&ffi.Sym.GtkWidgetRemoveController, "gtk_widget_remove_controller")
+	gtk(&ffi.Sym.GdkFileListGetType, "gdk_file_list_get_type")
+	gtk(&ffi.Sym.GdkFileListGetFiles, "gdk_file_list_get_files")
+	gtk(&ffi.Sym.GdkFileListNewFromArray, "gdk_file_list_new_from_array")
+	bindSym(&ffi.Sym.GTypeCheckValueHolds, gobjectLib, "g_type_check_value_holds")
+	bindSym(&ffi.Sym.GValueGetBoxed, gobjectLib, "g_value_get_boxed")
+	bindSym(&ffi.Sym.GValueGetObject, gobjectLib, "g_value_get_object")
+	bindSym(&ffi.Sym.GValueInit, gobjectLib, "g_value_init")
+	gValueInit = func(a0 *gValue, a1 uintptr) { ffi.GValueInit(unsafe.Pointer(a0), a1) }
+	bindSym(&ffi.Sym.GValueTakeBoxed, gobjectLib, "g_value_take_boxed")
+	bindSym(&ffi.Sym.GValueTakeObject, gobjectLib, "g_value_take_object")
+	bindSym(&ffi.Sym.GValueUnset, gobjectLib, "g_value_unset")
+	gValueUnset = func(a0 *gValue) { ffi.GValueUnset(unsafe.Pointer(a0)) }
+	bindSym(&ffi.Sym.GSlistFree, glibLib, "g_slist_free")
+	bindSym(&ffi.Sym.GFileGetType, gioLib, "g_file_get_type")
+	bindSym(&ffi.Sym.GFileGetPath, gioLib, "g_file_get_path")
 }
+
+func gValueTakeBoxed(a0 *gValue, a1 uintptr) { ffi.GValueTakeBoxed(unsafe.Pointer(a0), a1) }
+
+func gValueTakeObject(a0 *gValue, a1 uintptr) { ffi.GValueTakeObject(unsafe.Pointer(a0), a1) }

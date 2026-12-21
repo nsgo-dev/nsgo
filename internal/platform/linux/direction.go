@@ -2,12 +2,16 @@
 
 package linux
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+)
 
 // systemDirection is GTK's default direction as the app started, the
 // system's, before the app's replaced it.
 var systemDirection = sync.OnceValue(func() int32 {
-	return gtkWidgetGetDefaultDirection()
+	return ffi.GtkWidgetGetDefaultDirection()
 })
 
 // gtkTextDir returns GTK's GtkTextDirection for rtl.
@@ -25,8 +29,8 @@ func directTree(widget uintptr, dir int32) {
 	if widget == 0 || dir == 0 {
 		return
 	}
-	gtkWidgetSetDirection(widget, dir)
-	for c := gtkWidgetGetFirstChild(widget); c != 0; c = gtkWidgetGetNextSibling(c) {
+	ffi.GtkWidgetSetDirection(widget, dir)
+	for c := ffi.GtkWidgetGetFirstChild(widget); c != 0; c = ffi.GtkWidgetGetNextSibling(c) {
 		directTree(c, dir)
 	}
 }
@@ -40,9 +44,9 @@ func (w *window) setDirection(rtl bool) {
 	systemDirection()
 	w.dir = gtkTextDir(rtl)
 	if !w.embedded {
-		gtkWidgetSetDefaultDirection(w.dir)
+		ffi.GtkWidgetSetDefaultDirection(w.dir)
 		if w.surface != 0 {
-			gtkWidgetSetDirection(w.surface, w.dir)
+			ffi.GtkWidgetSetDirection(w.surface, w.dir)
 			gtkWidgetQueueDraw(w.surface)
 		}
 	} else if w.surface != 0 {

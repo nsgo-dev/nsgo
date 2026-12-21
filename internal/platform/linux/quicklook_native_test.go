@@ -14,6 +14,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestQuickLookWithSushi runs in a private Xvfb/D-Bus session with Sushi. Its PNGs have disjoint colors: reading the native window's pixels proves the requested file rendered, then changed, and the panel really closed.
@@ -122,12 +123,12 @@ func TestQuickLookWithSushi(t *testing.T) {
 	waitPixels("selected", true, false)
 	// Activate Sushi's own keyboard action. It emits SelectionEvent with the service's real wire type, which the backend must attribute.
 	bindNotifications()
-	v := gVariantTypeNew(cstr("v"))
-	dict := gVariantTypeNew(cstr("{sv}"))
+	v := ffi.GVariantTypeNew(cstr("v"))
+	dict := ffi.GVariantTypeNew(cstr("{sv}"))
 	reply, err := dbusTry(sessionBus(), previewName, previewPath+"/window/1", "org.gtk.Actions", "Activate",
-		gVariantNewString(cstr("select-left")), gVariantNewArray(v, nil, 0), gVariantNewArray(dict, nil, 0))
-	gVariantTypeFree(v)
-	gVariantTypeFree(dict)
+		ffi.GVariantNewString(cstr("select-left")), ffi.GVariantNewArray(v, nil, 0), ffi.GVariantNewArray(dict, nil, 0))
+	ffi.GVariantTypeFree(v)
+	ffi.GVariantTypeFree(dict)
 	gVariantUnrefNonZero(reply)
 	if err != nil {
 		t.Fatal(err)
@@ -147,10 +148,10 @@ func TestQuickLookWithSushi(t *testing.T) {
 	previews.Lock()
 	protocol := previews.active.protocol
 	previews.Unlock()
-	args := []uintptr{gVariantNewString(cstr(previewFileURI(paths[1]))),
-		gVariantNewString(cstr("")), gVariantNewBoolean(0)}
+	args := []uintptr{ffi.GVariantNewString(cstr(previewFileURI(paths[1]))),
+		ffi.GVariantNewString(cstr("")), ffi.GVariantNewBoolean(0)}
 	if protocol.signature == "ssbs" {
-		args = append(args, gVariantNewString(cstr("")))
+		args = append(args, ffi.GVariantNewString(cstr("")))
 	}
 	gVariantUnrefNonZero(dbusCall(sessionBus(), previewName, previewPath, previewV2, "ShowFile", args...))
 	waitPixels("taken-over", true, false)
@@ -181,81 +182,73 @@ func captureSushi(t *testing.T) *image.RGBA {
 		t.Fatal(err)
 	}
 	defer purego.Dlclose(lib)
-	var open func(*byte) uintptr
-	var close func(uintptr) int32
-	var root func(uintptr) uintptr
-	var tree func(uintptr, uintptr, *uintptr, *uintptr, *uintptr, *uint32) int32
-	var attrs func(uintptr, uintptr, *xPreviewAttributes) int32
-	var hint func(uintptr, uintptr, *[2]uintptr) int32
-	var free func(uintptr) int32
-	var grab, ungrab func(uintptr) int32
-	var syncDisplay func(uintptr, int32) int32
-	var getImage func(uintptr, uintptr, int32, int32, uint32, uint32, uintptr, int32) uintptr
-	var pixel func(uintptr, int32, int32) uintptr
-	var destroy func(uintptr) int32
-	for name, fn := range map[string]any{"XOpenDisplay": &open, "XCloseDisplay": &close, "XDefaultRootWindow": &root,
-		"XQueryTree": &tree, "XGetWindowAttributes": &attrs, "XGetClassHint": &hint, "XFree": &free,
-		"XGrabServer": &grab, "XUngrabServer": &ungrab, "XSync": &syncDisplay,
-		"XGetImage": &getImage, "XGetPixel": &pixel, "XDestroyImage": &destroy} {
-		purego.RegisterLibFunc(fn, lib, name)
+	for name, fn := range map[string]*uintptr{"XOpenDisplay": &ffi.Sym.XOpenDisplay, "XCloseDisplay": &ffi.Sym.XCloseDisplay, "XDefaultRootWindow": &ffi.Sym.XDefaultRootWindow,
+		"XQueryTree": &ffi.Sym.XQueryTree, "XGetWindowAttributes": &ffi.Sym.XGetWindowAttributes, "XGetClassHint": &ffi.Sym.XGetClassHint, "XFree": &ffi.Sym.XFree,
+		"XGrabServer": &ffi.Sym.XGrabServer, "XUngrabServer": &ffi.Sym.XUngrabServer, "XSync": &ffi.Sym.XSync,
+		"XGetImage": &ffi.Sym.XGetImage, "XGetPixel": &ffi.Sym.XGetPixel, "XDestroyImage": &ffi.Sym.XDestroyImage} {
+		bindSym(fn, lib, name)
 	}
-	d := open(nil)
+	d := ffi.XOpenDisplay(nil)
 	if d == 0 {
 		t.Fatal("the native preview capture has no X display")
 	}
-	defer close(d)
+	defer ffi.XCloseDisplay(d)
 	// Hold other clients only while resolving and copying this window, preventing a close between XQueryTree and XGetImage.
-	grab(d)
+	ffi.XGrabServer(d)
 	grabbed := true
 	defer func() {
 		if grabbed {
-			ungrab(d)
-			syncDisplay(d, 0)
+			ffi.XUngrabServer(d)
+			ffi.XSync(d, 0)
 		}
 	}()
 	var returnedRoot, parent, children uintptr
 	var count uint32
-	if tree(d, root(d), &returnedRoot, &parent, &children, &count) == 0 {
+	if ffi.XQueryTree(d, ffi.XDefaultRootWindow(d), &returnedRoot, &parent, &children, &count) == 0 {
 		return nil
 	}
-	defer free(children)
+	defer ffi.XFree(children)
 	var native uintptr
 	var width, height int32
 	for _, window := range unsafe.Slice((*uintptr)(cPointer(children)), int(count)) {
 		var h [2]uintptr
-		if hint(d, window, &h) == 0 {
+		if ffi.XGetClassHintPair(d, window, &h) == 0 {
 			continue
 		}
 		match := goString(h[0]) == previewName || goString(h[1]) == previewName
-		free(h[0])
-		free(h[1])
+		ffi.XFree(h[0])
+		ffi.XFree(h[1])
 		if !match {
 			continue
 		}
 		var a xPreviewAttributes
-		if attrs(d, window, &a) == 0 || a.MapState != 2 || a.Width < 96 || a.Height < 96 {
+		if xGetWindowAttributes(d, window, &a) == 0 || a.MapState != 2 || a.Width < 96 || a.Height < 96 {
 			continue
 		}
 		if a.Depth != 24 && a.Depth != 32 {
 			t.Fatalf("preview capture needs a true-color X display, depth=%d", a.Depth)
 		}
-		native = getImage(d, window, 0, 0, uint32(a.Width), uint32(a.Height), ^uintptr(0), 2)
+		native = ffi.XGetImage(d, window, 0, 0, uint32(a.Width), uint32(a.Height), ^uintptr(0), 2)
 		width, height = a.Width, a.Height
 		break
 	}
-	ungrab(d)
-	syncDisplay(d, 0)
+	ffi.XUngrabServer(d)
+	ffi.XSync(d, 0)
 	grabbed = false
 	if native == 0 {
 		return nil
 	}
-	defer destroy(native)
+	defer ffi.XDestroyImage(native)
 	im := image.NewRGBA(image.Rect(0, 0, int(width), int(height)))
 	for y := int32(0); y < height; y++ {
 		for x := int32(0); x < width; x++ {
-			v := pixel(native, x, y)
+			v := ffi.XGetPixel(native, x, y)
 			im.SetRGBA(int(x), int(y), color.RGBA{R: byte(v >> 16), G: byte(v >> 8), B: byte(v), A: 255})
 		}
 	}
 	return im
+}
+
+func xGetWindowAttributes(a0 uintptr, a1 uintptr, a2 *xPreviewAttributes) int32 {
+	return ffi.XGetWindowAttributes(a0, a1, unsafe.Pointer(a2))
 }

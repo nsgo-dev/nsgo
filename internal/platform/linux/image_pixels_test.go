@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestShowPixelsReadsPackedPixelsInPlace(t *testing.T) {
@@ -26,8 +27,8 @@ func TestShowPixelsReadsPackedPixelsInPlace(t *testing.T) {
 	if surf == 0 {
 		t.Skip("no Cairo")
 	}
-	defer cairoSurfaceDestroy(surf)
-	got := unsafe.Slice((*byte)(cPointer(cairoImageSurfaceGetData(surf))), 8)
+	defer ffi.CairoSurfaceDestroy(surf)
+	got := unsafe.Slice((*byte)(cPointer(ffi.CairoImageSurfaceGetData(surf))), 8)
 	want := []byte{30, 20, 10, 255, 60, 50, 40, 128}
 	if string(got) != string(want) {
 		t.Fatalf("surface = %v, want BGRA %v", got, want)

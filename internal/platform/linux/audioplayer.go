@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // linuxPlayer plays one source through GStreamer's classic playbin (decodebin2,
@@ -270,7 +271,7 @@ func (p *linuxPlayer) openFile(source string) {
 		p.fail(driver.AudioUnavailable, message)
 		return
 	}
-	bus := gstElementGetBus(pipeline)
+	bus := ffi.GstElementGetBus(pipeline)
 	if bus == 0 {
 		gstObjectUnref(pipeline)
 		p.fail(driver.AudioUnavailable, "GStreamer did not create a message bus")
@@ -284,12 +285,12 @@ func (p *linuxPlayer) openFile(source string) {
 
 	var gerr uintptr
 	filterDesc := "audioconvert ! capsfilter name=mono caps=\"" + monoCapsString(p.audio.mono) + "\" ! audioconvert"
-	if filter := gstParseBin(cstr(filterDesc), 1, &gerr); filter != 0 {
-		p.monoFilter = gstBinGetByName(filter, cstr("mono"))
-		gObjectSetPtr(pipeline, cstr("audio-filter"), filter, 0)
+	if filter := ffi.GstParseBinFromDescription(cstr(filterDesc), 1, &gerr); filter != 0 {
+		p.monoFilter = ffi.GstBinGetByName(filter, cstr("mono"))
+		ffi.GObjectSetPointer(pipeline, cstr("audio-filter"), filter, 0)
 		gstObjectUnref(filter)
 	} else if gerr != 0 {
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 	}
 
 	p.stream, p.bus = pipeline, bus
@@ -313,7 +314,7 @@ func (p *linuxPlayer) queryDuration() time.Duration {
 		return 0
 	}
 	var dur int64
-	if gstElementQueryDuration(p.stream, gstFormatTime, &dur) != 0 && dur > 0 {
+	if ffi.GstElementQueryDuration(p.stream, gstFormatTime, &dur) != 0 && dur > 0 {
 		return time.Duration(dur)
 	}
 	return 0
@@ -323,17 +324,17 @@ func (p *linuxPlayer) querySeekable() bool {
 	if p.stream == 0 {
 		return false
 	}
-	q := gstQueryNewSeeking(gstFormatTime)
+	q := ffi.GstQueryNewSeeking(gstFormatTime)
 	if q == 0 {
 		return false
 	}
 	defer gstMiniObjectUnref(q)
-	if gstElementQuery(p.stream, q) == 0 {
+	if ffi.GstElementQuery(p.stream, q) == 0 {
 		return false
 	}
 	var format, seekable int32
 	var start, end int64
-	gstQueryParseSeeking(q, &format, &seekable, &start, &end)
+	ffi.GstQueryParseSeeking(q, &format, &seekable, &start, &end)
 	return seekable != 0
 }
 
@@ -517,7 +518,7 @@ func (p *linuxPlayer) applySeek() {
 	if p.streamSeekable {
 		p.seeking = true
 		p.streamEnded = false
-		if gstElementSeekSimple(p.stream, gstFormatTime, gstSeekFlush|gstSeekAccurate, p.position.Nanoseconds()) != 0 {
+		if ffi.GstElementSeekSimple(p.stream, gstFormatTime, gstSeekFlush|gstSeekAccurate, p.position.Nanoseconds()) != 0 {
 			return
 		}
 		p.seeking = false
@@ -530,7 +531,7 @@ func (p *linuxPlayer) applySeek() {
 func (p *linuxPlayer) timestamp() time.Duration {
 	if p.stream != 0 {
 		var pos int64
-		if gstElementQueryPosition(p.stream, gstFormatTime, &pos) != 0 && pos >= 0 {
+		if ffi.GstElementQueryPosition(p.stream, gstFormatTime, &pos) != 0 && pos >= 0 {
 			return time.Duration(pos)
 		}
 	}

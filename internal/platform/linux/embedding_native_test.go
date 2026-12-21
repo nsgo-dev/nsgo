@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestEmbeddedViewCloseReleasesRegistrations(t *testing.T) {
@@ -19,8 +19,7 @@ func TestEmbeddedViewCloseReleasesRegistrations(t *testing.T) {
 	}
 	host := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Width: 200, Height: 200})
 	host.onLoop(t, func() {
-		var connected func(uintptr, uint64) int32
-		purego.RegisterLibFunc(&connected, gobjectLib, "g_signal_handler_is_connected")
+		bindSym(&ffi.Sym.GSignalHandlerIsConnected, gobjectLib, "g_signal_handler_is_connected")
 		for i := range 10 {
 			v, err := NewView(func(*core.Scope) core.Node { return core.View{} }, Options{Appearance: driver.AppearanceDark})
 			if err != nil {
@@ -40,14 +39,14 @@ func TestEmbeddedViewCloseReleasesRegistrations(t *testing.T) {
 				t.Errorf("iteration %d: the closed surface remains in the widget table", i)
 			}
 			for _, id := range settings {
-				if connected(gtkSettingsGetDefault(), id) != 0 {
+				if ffi.GSignalHandlerIsConnected(gtkSettingsGetDefault(), id) != 0 {
 					t.Errorf("iteration %d: GtkSettings handler %d remains connected", i, id)
 				}
 			}
-			if contrast != 0 && connected(gnomeA11ySettingsForWatch(), contrast) != 0 {
+			if contrast != 0 && ffi.GSignalHandlerIsConnected(gnomeA11ySettingsForWatch(), contrast) != 0 {
 				t.Errorf("iteration %d: the contrast handler remains connected", i)
 			}
-			if accent != 0 && connected(gnomeAccentSettingsForWatch(), accent) != 0 {
+			if accent != 0 && ffi.GSignalHandlerIsConnected(gnomeAccentSettingsForWatch(), accent) != 0 {
 				t.Errorf("iteration %d: the accent handler remains connected", i)
 			}
 			if w.schemeProvider != 0 || v.Handle() != 0 {
@@ -84,15 +83,15 @@ func TestEmbeddedViewCloseReleasesMountedTree(t *testing.T) {
 						core.Native{Component: "teardown", Style: core.Style{Width: driver.Pt(40), Height: driver.Pt(30)}},
 					}}
 				}, Options{Components: driver.NativeComponents{"teardown": func(*driver.NativeContext) driver.NativeComponent {
-					component = &teardownComponent{widget: gtkBoxNew(0, 0)}
+					component = &teardownComponent{widget: ffi.GtkBoxNew(0, 0)}
 					return component
 				}}})
 				if err != nil {
 					t.Error(err)
 					return
 				}
-				gtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
-				gtkBoxAppend(host.box, embedded.Handle())
+				ffi.GtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
+				ffi.GtkBoxAppend(host.box, embedded.Handle())
 			})
 			if embedded == nil {
 				t.Fatal("the embedded view did not open")
@@ -102,7 +101,7 @@ func TestEmbeddedViewCloseReleasesMountedTree(t *testing.T) {
 			t.Cleanup(func() {
 				host.onLoop(t, func() {
 					if surface != 0 {
-						gtkWidgetUnparent(surface)
+						ffi.GtkWidgetUnparent(surface)
 					}
 				})
 			})
@@ -118,15 +117,13 @@ func TestEmbeddedViewCloseReleasesMountedTree(t *testing.T) {
 			}
 			host.onLoop(t, func() {
 				w := embedded.w
-				var find func(uintptr, uint32, uint32, uint32, uintptr, uintptr, uintptr) uint64
-				var connected func(uintptr, uint64) int32
-				purego.RegisterLibFunc(&find, gobjectLib, "g_signal_handler_find")
-				purego.RegisterLibFunc(&connected, gobjectLib, "g_signal_handler_is_connected")
+				bindSym(&ffi.Sym.GSignalHandlerFind, gobjectLib, "g_signal_handler_find")
+				bindSym(&ffi.Sym.GSignalHandlerIsConnected, gobjectLib, "g_signal_handler_is_connected")
 				var activity []signal
 				for _, object := range []uintptr{host.win, gtkNativeGetSurface(gtkWidgetGetNative(surface))} {
 					for _, data := range []uintptr{w.handle, surface} {
 						const matchData = 1 << 4 // G_SIGNAL_MATCH_DATA
-						if id := find(object, matchData, 0, 0, 0, 0, data); id != 0 {
+						if id := ffi.GSignalHandlerFind(object, matchData, 0, 0, 0, 0, data); id != 0 {
 							activity = append(activity, signal{object, id})
 						}
 					}
@@ -139,15 +136,14 @@ func TestEmbeddedViewCloseReleasesMountedTree(t *testing.T) {
 						driver.HitTest(v.text, driver.Point{})
 					}
 				}
-				var weakRef func(uintptr, uintptr, uintptr)
-				purego.RegisterLibFunc(&weakRef, gobjectLib, "g_object_weak_ref")
+				bindSym(&ffi.Sym.GObjectWeakRef, gobjectLib, "g_object_weak_ref")
 				released := make(map[uintptr]bool)
-				notify := purego.NewCallback(func(data, object uintptr) { released[object] = true })
+				notify := ffi.EmbeddingWeakNotify(func(data, object uintptr) { released[object] = true })
 				var contexts []uintptr
 				for _, context := range w.measureMap {
 					if context != 0 {
 						contexts = append(contexts, context)
-						weakRef(context, notify, 0)
+						ffi.GObjectWeakRef(context, notify, 0)
 					}
 				}
 				embedded.Close()
@@ -168,16 +164,16 @@ func TestEmbeddedViewCloseReleasesMountedTree(t *testing.T) {
 						t.Errorf("text context %#x was not finalized", context)
 					}
 				}
-				if gtkWidgetGetParent(surface) != host.box {
+				if ffi.GtkWidgetGetParent(surface) != host.box {
 					t.Error("Close removed the widget from its host")
 				}
-				if gtkWidgetGetVisible(host.win) == 0 {
+				if ffi.GtkWidgetGetVisible(host.win) == 0 {
 					t.Error("Close destroyed the host's window")
 				}
-				gtkWidgetUnparent(surface)
+				ffi.GtkWidgetUnparent(surface)
 				surface = 0
 				for _, s := range activity {
-					if connected(s.instance, s.id) != 0 {
+					if ffi.GSignalHandlerIsConnected(s.instance, s.id) != 0 {
 						t.Error("the removed embedded widget left an activity handler on its host")
 					}
 				}
@@ -192,18 +188,16 @@ func TestTextContextsReleaseTheirFontMaps(t *testing.T) {
 	}
 	host := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Width: 100, Height: 100})
 	host.onLoop(t, func() {
-		var getMap func(uintptr) uintptr
-		var weakRef func(uintptr, uintptr, uintptr)
-		purego.RegisterLibFunc(&getMap, pangoLib, "pango_context_get_font_map")
-		purego.RegisterLibFunc(&weakRef, gobjectLib, "g_object_weak_ref")
+		bindSym(&ffi.Sym.PangoContextGetFontMap, pangoLib, "pango_context_get_font_map")
+		bindSym(&ffi.Sym.GObjectWeakRef, gobjectLib, "g_object_weak_ref")
 		released := make(map[uintptr]bool)
-		notify := purego.NewCallback(func(data, object uintptr) { released[object] = true })
+		notify := ffi.EmbeddingWeakNotifyChild(func(data, object uintptr) { released[object] = true })
 		w := &window{}
 		for _, rtl := range []bool{false, true} {
 			context := w.measureContext(rtl)
-			fontMap := getMap(context)
+			fontMap := ffi.PangoContextGetFontMap(context)
 			released[fontMap] = false
-			weakRef(fontMap, notify, 0)
+			ffi.GObjectWeakRef(fontMap, notify, 0)
 			gObjectUnref(context)
 			if !released[fontMap] {
 				t.Errorf("RTL=%v: the text context's font map still has an owner after the context is released", rtl)
@@ -225,14 +219,14 @@ func TestEmbeddedViewCloseReleasesLeavingViews(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		gtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
-		gtkBoxAppend(host.box, embedded.Handle())
+		ffi.GtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
+		ffi.GtkBoxAppend(host.box, embedded.Handle())
 	})
 	if embedded == nil {
 		t.Fatal("the embedded view did not open")
 	}
 	surface := embedded.Handle()
-	t.Cleanup(func() { host.onLoop(t, func() { gtkWidgetUnparent(surface) }) })
+	t.Cleanup(func() { host.onLoop(t, func() { ffi.GtkWidgetUnparent(surface) }) })
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		var ready bool
 		host.onLoop(t, func() { ready = embedded.w.view(embedded.w.root) != nil })
@@ -319,8 +313,8 @@ func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testin
 			t.Error(err)
 			return
 		}
-		gtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
-		gtkBoxAppend(host.box, embedded.Handle())
+		ffi.GtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
+		ffi.GtkBoxAppend(host.box, embedded.Handle())
 	})
 	if embedded == nil {
 		t.Fatal("the embedded view did not open")
@@ -329,7 +323,7 @@ func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testin
 	t.Cleanup(func() {
 		host.onLoop(t, func() {
 			if surface != 0 {
-				gtkWidgetUnparent(surface)
+				ffi.GtkWidgetUnparent(surface)
 			}
 		})
 	})
@@ -378,8 +372,7 @@ func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testin
 	}
 
 	host.onLoop(t, func() {
-		var connected func(uintptr, uint64) int32
-		purego.RegisterLibFunc(&connected, gobjectLib, "g_signal_handler_is_connected")
+		bindSym(&ffi.Sym.GSignalHandlerIsConnected, gobjectLib, "g_signal_handler_is_connected")
 
 		w := embedded.w
 		clock := w.backdropClock
@@ -398,7 +391,7 @@ func TestEmbeddedViewCloseReleasesChildWindowsBackdropsAndPinchTimeout(t *testin
 		if w.backdropClock != 0 || w.backdropClockHandler != 0 {
 			t.Errorf("backdrop clock state not cleared: clock=%#x handler=%d", w.backdropClock, w.backdropClockHandler)
 		}
-		if clock != 0 && clockHandler != 0 && connected(clock, clockHandler) != 0 {
+		if clock != 0 && clockHandler != 0 && ffi.GSignalHandlerIsConnected(clock, clockHandler) != 0 {
 			t.Errorf("host frame clock before-paint handler %d remained connected", clockHandler)
 		}
 		if w.pinchTimeout != 0 {

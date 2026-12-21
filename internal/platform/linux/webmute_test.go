@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -37,8 +38,7 @@ func TestWebAudioMutePersistsAcrossNavigation(t *testing.T) {
 	if err := openWebKit(); err != nil {
 		t.Skip(err)
 	}
-	var isMuted func(uintptr) int32
-	purego.RegisterLibFunc(&isMuted, purego.RTLD_DEFAULT, "webkit_web_view_get_is_muted")
+	bindSym(&ffi.Sym.WebkitWebViewGetIsMuted, purego.RTLD_DEFAULT, "webkit_web_view_get_is_muted")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, "<!doctype html><p>Web audio mute</p>")
@@ -83,7 +83,7 @@ func TestWebAudioMutePersistsAcrossNavigation(t *testing.T) {
 					w.configureWeb(v, &cfg)
 				}
 				native = v.web.widget
-				got = isMuted(native) != 0
+				got = ffi.WebkitWebViewGetIsMuted(native) != 0
 				break
 			}
 		})

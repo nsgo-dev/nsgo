@@ -2,6 +2,8 @@
 
 package linux
 
+import "github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+
 // surfaceWindow finds an opened window in this app. IDs are local to the
 // engine, and several engines can share GTK's main thread.
 func (w *window) surfaceWindow(id uint32) *window {
@@ -27,10 +29,10 @@ func (w *window) surfaceWindow(id uint32) *window {
 // on another workspace: their compositor manages their transient windows.
 func (w *window) parentVisible() bool {
 	for parent := w.parentWindow; parent != nil; parent = parent.parentWindow {
-		if parent.win == 0 || parent.closing.Load() || gtkWidgetGetVisible(parent.win) == 0 {
+		if parent.win == 0 || parent.closing.Load() || ffi.GtkWidgetGetVisible(parent.win) == 0 {
 			return false
 		}
-		if top := gtkNativeGetSurface(parent.win); top != 0 && gdkToplevelGetState(top)&toplevelMinimized != 0 {
+		if top := gtkNativeGetSurface(parent.win); top != 0 && ffi.GdkToplevelGetState(top)&toplevelMinimized != 0 {
 			return false
 		}
 	}
@@ -47,11 +49,11 @@ func (w *window) syncOwnedVisibility() {
 			return true
 		}
 		show := child.visible && child.parentVisible()
-		if show != (gtkWidgetGetVisible(child.win) != 0) {
+		if show != (ffi.GtkWidgetGetVisible(child.win) != 0) {
 			if show {
-				gtkWidgetSetVisible(child.win, 1)
+				ffi.GtkWidgetSetVisible(child.win, 1)
 			} else {
-				gtkWidgetSetVisible(child.win, 0)
+				ffi.GtkWidgetSetVisible(child.win, 0)
 			}
 		}
 		child.syncOwnedVisibility()

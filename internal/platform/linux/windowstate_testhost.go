@@ -8,6 +8,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -23,9 +24,8 @@ func translateWindowOrigin() func(uintptr, uintptr, uintptr, int32, int32, *int3
 			if err != nil {
 				return nil
 			}
-			var translate func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32
-			purego.RegisterLibFunc(&translate, lib, "XTranslateCoordinates")
-			return translate
+			bindSym(&ffi.Sym.XTranslateCoordinates, lib, "XTranslateCoordinates")
+			return ffi.XTranslateCoordinates
 		}()
 	})
 	return translateWindowOriginVal
@@ -44,7 +44,7 @@ func (t *testSurface) WindowState() (testhost.WindowState, error) {
 			return
 		}
 		var width, height int32
-		gtkWindowGetDefaultSize(w.win, &width, &height)
+		ffi.GtkWindowGetDefaultSize(w.win, &width, &height)
 		if allocated := gtkWidgetGetWidth(w.win); allocated > 0 {
 			width = allocated
 		}
@@ -57,14 +57,14 @@ func (t *testSurface) WindowState() (testhost.WindowState, error) {
 				if translate := translateWindowOrigin(); translate != nil {
 					var x, y int32
 					var child uintptr
-					if translate(display, xid, x11LevelRoot(display), 0, 0, &x, &y, &child) != 0 {
-						scale := driver.Points(max(gtkWidgetGetScaleFactor(w.win), 1))
+					if translate(display, xid, ffi.XDefaultRootWindow(display), 0, 0, &x, &y, &child) != 0 {
+						scale := driver.Points(max(ffi.GtkWidgetGetScaleFactor(w.win), 1))
 						frame.X, frame.Y, frame.Move = driver.Points(x)/scale, driver.Points(y)/scale, true
 					}
 				}
 			}
 		}
-		done <- result{state: testhost.WindowState{Frame: frame, Visible: gtkWidgetGetVisible(w.win) != 0, Focused: windowActive(w.win)}}
+		done <- result{state: testhost.WindowState{Frame: frame, Visible: ffi.GtkWidgetGetVisible(w.win) != 0, Focused: windowActive(w.win)}}
 	})
 	select {
 	case r := <-done:

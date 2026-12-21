@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -22,36 +23,14 @@ var videoGST struct {
 	contentsChanged, sizeChanged, sampleReady, drawSample         uintptr
 	progress, mediaInfo, state, seekDone, end, buffer, mediaError uintptr
 
-	newPlay, pipeline, newAdapter       func(uintptr) uintptr
-	play, pause, stop                   func(uintptr)
-	uri                                 func(uintptr, *byte)
-	rate, volume                        func(uintptr, float64)
-	mute                                func(uintptr, int32)
-	seek                                func(uintptr, uint64)
-	position, mediaDuration             func(uintptr) uint64
-	currentInfo                         func(uintptr) uintptr
-	audioStreams, videoStreams          func(uintptr) uint32
-	seekable                            func(uintptr) int32
-	element                             func(*byte, *byte) uintptr
-	caps                                func(*byte) uintptr
-	setCaps                             func(uintptr, uintptr)
-	miniUnref                           func(uintptr)
-	pullSample, pullPreroll             func(uintptr, uint64) uintptr
-	sampleCaps, sampleBuffer, videoMeta func(uintptr) uintptr
-	capsStructure                       func(uintptr, uint32) uintptr
-	structureInt                        func(uintptr, *byte, *int32) int32
-	extract                             func(uintptr, uintptr, uintptr, *uintptr, *uintptr)
+	pipeline      func(uintptr) uintptr
+	stop          func(uintptr)
+	mediaDuration func(uintptr) uint64
+	currentInfo   func(uintptr) uintptr
+	seekable      func(uintptr) int32
 
-	setObjectString                                           func(uintptr, *byte, *byte, uintptr)
-	setObjectPointer                                          func(uintptr, *byte, uintptr, uintptr)
-	setObjectInt                                              func(uintptr, *byte, int32, uintptr)
-	refSink                                                   func(uintptr) uintptr
-	fileURI                                                   func(uintptr) uintptr
-	takeBytes                                                 func(uintptr, uintptr) uintptr
-	copyError                                                 func(uintptr) uintptr
 	newError                                                  func(uint32, int32, *byte) uintptr
 	ioErrorQuark                                              func() uint32
-	gtkPrepared                                               func(uintptr, int32, int32, int32, int64)
 	gtkUpdate                                                 func(uintptr, int64)
 	gtkEnded, gtkSeekDone, invalidateContents, invalidateSize func(uintptr)
 	gtkSeekPending, gtkLoop                                   func(uintptr) int32
@@ -62,14 +41,7 @@ var videoGST struct {
 	destroySource func(uintptr)
 	elementState  func(uintptr, *int32, *int32, uint64) int32
 
-	sourceAdded  uintptr
-	setState     func(uintptr, int32) int32
-	children     func(uintptr) uintptr
-	nextChild    func(uintptr, *gValue) int32
-	freeChildren func(uintptr)
-	valueObject  func(*gValue) uintptr
-	unsetValue   func(*gValue)
-	typeName     func(uintptr) uintptr
+	sourceAdded uintptr
 }
 
 var (
@@ -86,35 +58,41 @@ func bindVideoGST() bool {
 			}
 			libraries := []struct {
 				name    string
-				symbols map[string]any
+				symbols map[string]*uintptr
 			}{
-				{"libgstplay-1.0.so.0", map[string]any{
-					"gst_play_new": &videoGST.newPlay, "gst_play_get_pipeline": &videoGST.pipeline,
-					"gst_play_signal_adapter_new": &videoGST.newAdapter,
-					"gst_play_play":               &videoGST.play, "gst_play_pause": &videoGST.pause, "gst_play_stop": &videoGST.stop,
-					"gst_play_set_uri": &videoGST.uri, "gst_play_set_rate": &videoGST.rate,
-					"gst_play_set_mute": &videoGST.mute, "gst_play_set_volume": &videoGST.volume, "gst_play_seek": &videoGST.seek,
-					"gst_play_get_position": &videoGST.position, "gst_play_get_media_info": &videoGST.currentInfo,
-					"gst_play_media_info_get_duration":                &videoGST.mediaDuration,
-					"gst_play_media_info_get_number_of_audio_streams": &videoGST.audioStreams,
-					"gst_play_media_info_get_number_of_video_streams": &videoGST.videoStreams,
-					"gst_play_media_info_is_seekable":                 &videoGST.seekable,
+				{"libgstplay-1.0.so.0", map[string]*uintptr{
+					"gst_play_new": &ffi.Sym.GstPlayNew, "gst_play_get_pipeline": &ffi.Sym.GstPlayGetPipeline,
+					"gst_play_signal_adapter_new": &ffi.Sym.GstPlaySignalAdapterNew,
+					"gst_play_play":               &ffi.Sym.GstPlayPlay, "gst_play_pause": &ffi.Sym.GstPlayPause, "gst_play_stop": &ffi.Sym.GstPlayStop,
+					"gst_play_set_uri": &ffi.Sym.GstPlaySetUri, "gst_play_set_rate": &ffi.Sym.GstPlaySetRate,
+					"gst_play_set_mute": &ffi.Sym.GstPlaySetMute, "gst_play_set_volume": &ffi.Sym.GstPlaySetVolume, "gst_play_seek": &ffi.Sym.GstPlaySeek,
+					"gst_play_get_position": &ffi.Sym.GstPlayGetPosition, "gst_play_get_media_info": &ffi.Sym.GstPlayGetMediaInfo,
+					"gst_play_media_info_get_duration":                &ffi.Sym.GstPlayMediaInfoGetDuration,
+					"gst_play_media_info_get_number_of_audio_streams": &ffi.Sym.GstPlayMediaInfoGetNumberOfAudioStreams,
+					"gst_play_media_info_get_number_of_video_streams": &ffi.Sym.GstPlayMediaInfoGetNumberOfVideoStreams,
+					"gst_play_media_info_is_seekable":                 &ffi.Sym.GstPlayMediaInfoIsSeekable,
 				}},
-				{"libgstreamer-1.0.so.0", map[string]any{
-					"gst_element_factory_make": &videoGST.element, "gst_caps_from_string": &videoGST.caps,
-					"gst_mini_object_unref": &videoGST.miniUnref,
-					"gst_sample_get_caps":   &videoGST.sampleCaps, "gst_sample_get_buffer": &videoGST.sampleBuffer,
-					"gst_caps_get_structure": &videoGST.capsStructure, "gst_structure_get_int": &videoGST.structureInt,
-					"gst_buffer_extract_dup": &videoGST.extract, "gst_element_get_state": &videoGST.elementState,
-					"gst_element_set_state": &videoGST.setState, "gst_bin_iterate_elements": &videoGST.children,
-					"gst_iterator_next": &videoGST.nextChild, "gst_iterator_free": &videoGST.freeChildren,
+				{"libgstreamer-1.0.so.0", map[string]*uintptr{
+					"gst_element_factory_make": &ffi.Sym.GstElementFactoryMake, "gst_caps_from_string": &ffi.Sym.GstCapsFromString,
+					"gst_mini_object_unref": &ffi.Sym.GstMiniObjectUnref,
+					"gst_sample_get_caps":   &ffi.Sym.GstSampleGetCaps, "gst_sample_get_buffer": &ffi.Sym.GstSampleGetBuffer,
+					"gst_caps_get_structure": &ffi.Sym.GstCapsGetStructure, "gst_structure_get_int": &ffi.Sym.GstStructureGetInt,
+					"gst_buffer_extract_dup": &ffi.Sym.GstBufferExtractDup, "gst_element_get_state": &ffi.Sym.GstElementGetState,
+					"gst_element_set_state": &ffi.Sym.GstElementSetState, "gst_bin_iterate_elements": &ffi.Sym.GstBinIterateElements,
+					"gst_iterator_next": &ffi.Sym.GstIteratorNext, "gst_iterator_free": &ffi.Sym.GstIteratorFree,
 				}},
-				{"libgstapp-1.0.so.0", map[string]any{
-					"gst_app_sink_set_caps": &videoGST.setCaps, "gst_app_sink_try_pull_sample": &videoGST.pullSample,
-					"gst_app_sink_try_pull_preroll": &videoGST.pullPreroll,
+				{"libgstapp-1.0.so.0", map[string]*uintptr{
+					"gst_app_sink_set_caps": &ffi.Sym.GstAppSinkSetCaps, "gst_app_sink_try_pull_sample": &ffi.Sym.GstAppSinkTryPullSample,
+					"gst_app_sink_try_pull_preroll": &ffi.Sym.GstAppSinkTryPullPreroll,
 				}},
-				{"libgstvideo-1.0.so.0", map[string]any{"gst_buffer_get_video_meta": &videoGST.videoMeta}},
+				{"libgstvideo-1.0.so.0", map[string]*uintptr{"gst_buffer_get_video_meta": &ffi.Sym.GstBufferGetVideoMeta}},
 			}
+			videoGST.mediaDuration = ffi.GstPlayMediaInfoGetDuration
+			videoGST.currentInfo = ffi.GstPlayGetMediaInfo
+			videoGST.seekable = ffi.GstPlayMediaInfoIsSeekable
+			videoGST.elementState = ffi.GstElementGetState
+			videoGST.pipeline = ffi.GstPlayGetPipeline
+			videoGST.stop = ffi.GstPlayStop
 			for _, dll := range libraries {
 				h, err := purego.Dlopen(dll.name, purego.RTLD_NOW|purego.RTLD_LOCAL)
 				if err != nil {
@@ -128,70 +106,88 @@ func bindVideoGST() bool {
 					if err != nil {
 						return false
 					}
-					purego.RegisterFunc(fn, symbol)
+					*fn = symbol
 				}
 			}
-			var streamType, paintableType func() uintptr
-			for name, fn := range map[string]any{
-				"gtk_media_stream_get_type": &streamType, "gdk_paintable_get_type": &paintableType,
-				"gtk_media_stream_stream_prepared": &videoGST.gtkPrepared,
-				"gtk_media_stream_update":          &videoGST.gtkUpdate, "gtk_media_stream_stream_ended": &videoGST.gtkEnded,
-				"gtk_media_stream_is_seeking": &videoGST.gtkSeekPending, "gtk_media_stream_seek_success": &videoGST.gtkSeekDone,
-				"gtk_media_stream_gerror": &videoGST.gtkError, "gtk_media_stream_get_loop": &videoGST.gtkLoop,
-				"gdk_paintable_invalidate_contents": &videoGST.invalidateContents, "gdk_paintable_invalidate_size": &videoGST.invalidateSize,
+			for name, fn := range map[string]*uintptr{
+				"gtk_media_stream_get_type": &ffi.Sym.GtkMediaStreamGetType, "gdk_paintable_get_type": &ffi.Sym.GdkPaintableGetType,
+				"gtk_media_stream_stream_prepared": &ffi.Sym.GtkMediaStreamStreamPrepared,
+				"gtk_media_stream_update":          &ffi.Sym.GtkMediaStreamUpdate, "gtk_media_stream_stream_ended": &ffi.Sym.GtkMediaStreamStreamEnded,
+				"gtk_media_stream_is_seeking": &ffi.Sym.GtkMediaStreamIsSeeking, "gtk_media_stream_seek_success": &ffi.Sym.GtkMediaStreamSeekSuccess,
+				"gtk_media_stream_gerror": &ffi.Sym.GtkMediaStreamGerror, "gtk_media_stream_get_loop": &ffi.Sym.GtkMediaStreamGetLoop,
+				"gdk_paintable_invalidate_contents": &ffi.Sym.GdkPaintableInvalidateContents, "gdk_paintable_invalidate_size": &ffi.Sym.GdkPaintableInvalidateSize,
 			} {
-				purego.RegisterLibFunc(fn, gtkLib, name)
+				bindSym(fn, gtkLib, name)
 			}
-			purego.RegisterLibFunc(&videoGST.setObjectString, gobjectLib, "g_object_set")
-			purego.RegisterLibFunc(&videoGST.setObjectPointer, gobjectLib, "g_object_set")
-			purego.RegisterLibFunc(&videoGST.setObjectInt, gobjectLib, "g_object_set")
-			purego.RegisterLibFunc(&videoGST.refSink, gobjectLib, "g_object_ref_sink")
-			purego.RegisterLibFunc(&videoGST.runDispose, gobjectLib, "g_object_run_dispose")
-			purego.RegisterLibFunc(&videoGST.findSource, glibLib, "g_main_context_find_source_by_user_data")
-			purego.RegisterLibFunc(&videoGST.destroySource, glibLib, "g_source_destroy")
-			purego.RegisterLibFunc(&videoGST.valueObject, gobjectLib, "g_value_get_object")
-			purego.RegisterLibFunc(&videoGST.unsetValue, gobjectLib, "g_value_unset")
-			purego.RegisterLibFunc(&videoGST.typeName, gobjectLib, "g_type_name_from_instance")
-			purego.RegisterLibFunc(&videoGST.copyError, glibLib, "g_error_copy")
-			purego.RegisterLibFunc(&videoGST.newError, glibLib, "g_error_new_literal")
-			purego.RegisterLibFunc(&videoGST.takeBytes, glibLib, "g_bytes_new_take")
-			purego.RegisterLibFunc(&videoGST.fileURI, gioLib, "g_file_get_uri")
-			purego.RegisterLibFunc(&videoGST.ioErrorQuark, gioLib, "g_io_error_quark")
+			videoGST.gtkUpdate = ffi.GtkMediaStreamUpdate
+			videoGST.gtkEnded = ffi.GtkMediaStreamStreamEnded
+			videoGST.gtkSeekDone = ffi.GtkMediaStreamSeekSuccess
+			videoGST.invalidateContents = ffi.GdkPaintableInvalidateContents
+			videoGST.invalidateSize = ffi.GdkPaintableInvalidateSize
+			videoGST.gtkSeekPending = ffi.GtkMediaStreamIsSeeking
+			videoGST.gtkLoop = ffi.GtkMediaStreamGetLoop
+			if ffi.Sym.GtkMediaStreamGerror != 0 {
+				videoGST.gtkError = ffi.GtkMediaStreamGerror
+			}
+			bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
+			bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
+			bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
+			bindSym(&ffi.Sym.GObjectRefSink, gobjectLib, "g_object_ref_sink")
+			bindSym(&ffi.Sym.GObjectRunDispose, gobjectLib, "g_object_run_dispose")
+			videoGST.runDispose = ffi.GObjectRunDispose
+			bindSym(&ffi.Sym.GMainContextFindSourceByUserData, glibLib, "g_main_context_find_source_by_user_data")
+			videoGST.findSource = ffi.GMainContextFindSourceByUserData
+			bindSym(&ffi.Sym.GSourceDestroy, glibLib, "g_source_destroy")
+			videoGST.destroySource = ffi.GSourceDestroy
+			bindSym(&ffi.Sym.GValueGetObject, gobjectLib, "g_value_get_object")
+			bindSym(&ffi.Sym.GValueUnset, gobjectLib, "g_value_unset")
+			bindSym(&ffi.Sym.GTypeNameFromInstance, gobjectLib, "g_type_name_from_instance")
+			bindSym(&ffi.Sym.GErrorCopy, glibLib, "g_error_copy")
+			bindSym(&ffi.Sym.GErrorNewLiteral, glibLib, "g_error_new_literal")
+			if ffi.Sym.GErrorNewLiteral != 0 {
+				videoGST.newError = ffi.GErrorNewLiteral
+			}
+			bindSym(&ffi.Sym.GBytesNewTake, glibLib, "g_bytes_new_take")
+			bindSym(&ffi.Sym.GFileGetUri, gioLib, "g_file_get_uri")
+			bindSym(&ffi.Sym.GIoErrorQuark, gioLib, "g_io_error_quark")
+			if ffi.Sym.GIoErrorQuark != 0 {
+				videoGST.ioErrorQuark = ffi.GIoErrorQuark
+			}
 
-			videoGST.classInit = newCallback(videoClassInit)
-			videoGST.paintableInit = newCallback(videoPaintableInit)
-			videoGST.playStream = newCallback(videoStreamPlay)
-			videoGST.pauseStream = newCallback(videoStreamPause)
-			videoGST.seekStream = newCallback(videoStreamSeek)
-			videoGST.audioStream = newCallback(videoStreamAudio)
-			videoGST.snapshot = newCallback(videoSnapshot)
-			videoGST.width = newCallback(videoWidth)
-			videoGST.height = newCallback(videoHeight)
-			videoGST.contentsChanged = newCallback(videoContentsChanged)
-			videoGST.sizeChanged = newCallback(videoSizeChanged)
-			videoGST.sampleReady = newCallback(videoSampleReady)
-			videoGST.drawSample = newCallback(videoDrawSample)
-			videoGST.progress = newCallback(videoTimeChanged)
-			videoGST.mediaInfo = newCallback(videoMediaInfo)
-			videoGST.state = newCallback(videoStateChanged)
-			videoGST.seekDone = newCallback(videoSeekDone)
-			videoGST.end = newCallback(videoStreamEnd)
-			videoGST.buffer = newCallback(videoStreamBuffer)
-			videoGST.mediaError = newCallback(videoStreamError)
-			videoGST.sourceAdded = newCallback(videoSourceAdded)
+			videoGST.classInit = ffi.VideoClassInit(videoClassInit)
+			videoGST.paintableInit = ffi.VideoPaintableInit(videoPaintableInit)
+			videoGST.playStream = ffi.VideoStreamPlay(videoStreamPlay)
+			videoGST.pauseStream = ffi.VideoStreamPause(videoStreamPause)
+			videoGST.seekStream = ffi.VideoStreamSeek(videoStreamSeek)
+			videoGST.audioStream = ffi.VideoStreamAudio(videoStreamAudio)
+			videoGST.snapshot = ffi.VideoSnapshot(videoSnapshot)
+			videoGST.width = ffi.VideoWidth(videoWidth)
+			videoGST.height = ffi.VideoHeight(videoHeight)
+			videoGST.contentsChanged = ffi.VideoContentsChanged(videoContentsChanged)
+			videoGST.sizeChanged = ffi.VideoSizeChanged(videoSizeChanged)
+			videoGST.sampleReady = ffi.VideoSampleReady(videoSampleReady)
+			videoGST.drawSample = ffi.VideoDrawSample(videoDrawSample)
+			videoGST.progress = ffi.VideoTimeChanged(videoTimeChanged)
+			videoGST.mediaInfo = ffi.VideoMediaInfo(videoMediaInfo)
+			videoGST.state = ffi.VideoStateChanged(videoStateChanged)
+			videoGST.seekDone = ffi.VideoSeekDone(videoSeekDone)
+			videoGST.end = ffi.VideoStreamEnd(videoStreamEnd)
+			videoGST.buffer = ffi.VideoStreamBuffer(videoStreamBuffer)
+			videoGST.mediaError = ffi.VideoStreamError(videoStreamError)
+			videoGST.sourceAdded = ffi.VideoSourceAdded(videoSourceAdded)
 
-			base := streamType()
+			base := ffi.GtkMediaStreamGetType()
 			var layout gTypeQuery
 			gTypeQueryFn(base, &layout)
 			// GtkMediaStreamClass has six callbacks and eight reserved slots following GObjectClass.
 			if layout.classSize != objectClassSize+14*8 {
 				return false
 			}
-			videoGST.streamType = gTypeRegisterStaticSimple(base, cstr("NsgoMediaStream"), layout.classSize, videoGST.classInit, layout.instanceSize, 0, 0)
+			videoGST.streamType = ffi.GTypeRegisterStaticSimple(base, cstr("NsgoMediaStream"), layout.classSize, videoGST.classInit, layout.instanceSize, 0, 0)
 			if videoGST.streamType == 0 {
 				return false
 			}
-			gTypeAddInterfaceStatic(videoGST.streamType, paintableType(), &gInterfaceInfo{init: videoGST.paintableInit})
+			gTypeAddInterfaceStatic(videoGST.streamType, ffi.GdkPaintableGetType(), &gInterfaceInfo{init: videoGST.paintableInit})
 			return true
 		}()
 	})
@@ -243,19 +239,19 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 		return nil
 	}
 	p := &gstVideo{w: w, v: v, rate: 1}
-	p.play = videoGST.newPlay(0)
+	p.play = ffi.GstPlayNew(0)
 	pipeline := videoGST.pipeline(p.play)
 	defer gObjectUnref(pipeline)
-	filter := videoGST.element(cstr("scaletempo"), nil)
+	filter := ffi.GstElementFactoryMake(cstr("scaletempo"), nil)
 	if filter == 0 {
 		gObjectUnref(p.play)
 		return nil
 	}
-	videoGST.refSink(filter)
-	videoGST.setObjectPointer(pipeline, cstr("audio-filter"), filter, 0)
+	ffi.GObjectRefSink(filter)
+	ffi.GObjectSetPointer(pipeline, cstr("audio-filter"), filter, 0)
 	gObjectUnref(filter)
 
-	if p.sink = videoGST.element(cstr("gtk4paintablesink"), nil); p.sink != 0 {
+	if p.sink = ffi.GstElementFactoryMake(cstr("gtk4paintablesink"), nil); p.sink != 0 {
 		gObjectGet(p.sink, cstr("paintable"), unsafe.Pointer(&p.image), 0)
 		if p.image == 0 {
 			gObjectUnref(p.sink)
@@ -263,20 +259,20 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 		}
 	}
 	if p.sink == 0 {
-		p.sink = videoGST.element(cstr("appsink"), nil)
+		p.sink = ffi.GstElementFactoryMake(cstr("appsink"), nil)
 		p.appSink = true
 	}
 	if p.sink == 0 {
 		gObjectUnref(p.play)
 		return nil
 	}
-	videoGST.refSink(p.sink)
-	videoGST.setObjectPointer(pipeline, cstr("video-sink"), p.sink, 0)
+	ffi.GObjectRefSink(p.sink)
+	ffi.GObjectSetPointer(pipeline, cstr("video-sink"), p.sink, 0)
 	gSignalConnect(pipeline, "deep-element-added", videoGST.sourceAdded, 0)
-	p.stream = gObjectNew(videoGST.streamType, nil, 0, 0)
+	p.stream = ffi.GObjectNew(videoGST.streamType, nil, 0, 0)
 	gstVideos[p.stream] = p
 	// GtkMediaStream and the play signal adapter both use the GTK main context. Register before setting the URI or prerolling.
-	p.adapter = videoGST.newAdapter(p.play)
+	p.adapter = ffi.GstPlaySignalAdapterNew(p.play)
 	p.adapterSignals = [7]uint64{
 		gSignalConnect(p.adapter, "media-info-updated", videoGST.mediaInfo, p.stream),
 		gSignalConnect(p.adapter, "state-changed", videoGST.state, p.stream),
@@ -294,7 +290,7 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 			gSignalConnect(p.image, "invalidate-size", videoGST.sizeChanged, p.stream),
 		}
 	}
-	uri := videoGST.fileURI(file)
+	uri := ffi.GFileGetUri(file)
 	if headers.Len() > 0 {
 		nextGSTVideo++
 		p.headerKey = nextGSTVideo
@@ -304,21 +300,21 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 	if videoPipelineHook != nil {
 		videoPipelineHook(pipeline)
 	}
-	videoGST.uri(p.play, (*byte)(cPointer(uri)))
+	ffi.GstPlaySetUri(p.play, (*byte)(cPointer(uri)))
 	gFree(uri)
 	// Also load metadata and the first frame for a video opened paused.
-	videoGST.pause(p.play)
+	ffi.GstPlayPause(p.play)
 	return p
 }
 
 func (p *gstVideo) prepareAppSink() {
-	caps := videoGST.caps(cstr("video/x-raw,format=RGBA"))
-	videoGST.setCaps(p.sink, caps)
-	videoGST.miniUnref(caps)
-	videoGST.setObjectInt(p.sink, cstr("emit-signals"), 1, 0)
-	videoGST.setObjectInt(p.sink, cstr("max-buffers"), 1, 0)
-	videoGST.setObjectInt(p.sink, cstr("drop"), 1, 0)
-	videoGST.setObjectInt(p.sink, cstr("enable-last-sample"), 0, 0)
+	caps := ffi.GstCapsFromString(cstr("video/x-raw,format=RGBA"))
+	ffi.GstAppSinkSetCaps(p.sink, caps)
+	ffi.GstMiniObjectUnref(caps)
+	ffi.GObjectSetInt(p.sink, cstr("emit-signals"), 1, 0)
+	ffi.GObjectSetInt(p.sink, cstr("max-buffers"), 1, 0)
+	ffi.GObjectSetInt(p.sink, cstr("drop"), 1, 0)
+	ffi.GObjectSetInt(p.sink, cstr("enable-last-sample"), 0, 0)
 	nextGSTVideo++
 	p.key = nextGSTVideo
 	gstVideoSamples.Store(p.key, p)
@@ -402,7 +398,7 @@ func settleGSTPlay(play uintptr) {
 //
 // uridecodebin3 starts its source on its way to PAUSED before its decodebin3 leaves READY, which it reaches only once uridecodebin3 hands the state change to GstBin (gstreamer#5450, in every release through 1.28). A thread that is descheduled in between lets the source's streaming thread link it to decodebin3 and send its stream collection first: decodebin3 then adds an identity element in READY, which refuses the first events and buffers as flushing, so the source pauses for good, the pipeline never prerolls, and nothing reports an error. A video then never loads, which a busy machine does now and then. decodebin3 goes to PAUSED in this transition anyway, so it gets there before its source starts instead.
 func videoSourceAdded(_, bin, element, _ uintptr) {
-	if goString(videoGST.typeName(element)) != "GstURISourceBin" || goString(videoGST.typeName(bin)) != "GstURIDecodeBin3" {
+	if goString(ffi.GTypeNameFromInstance(element)) != "GstURISourceBin" || goString(ffi.GTypeNameFromInstance(bin)) != "GstURIDecodeBin3" {
 		return
 	}
 	const (
@@ -413,17 +409,17 @@ func videoSourceAdded(_, bin, element, _ uintptr) {
 	if videoGST.elementState(bin, &state, &pending, 0); state < paused && pending < paused {
 		return
 	}
-	children := videoGST.children(bin)
-	defer videoGST.freeChildren(children)
+	children := ffi.GstBinIterateElements(bin)
+	defer ffi.GstIteratorFree(children)
 	var child gValue
-	defer videoGST.unsetValue(&child)
-	for videoGST.nextChild(children, &child) == iteratorOK {
-		decoder := videoGST.valueObject(&child)
-		if goString(videoGST.typeName(decoder)) != "GstDecodebin3" {
+	defer gValueUnset(&child)
+	for gstIteratorNext(children, &child) == iteratorOK {
+		decoder := gValueGetObjectAt(&child)
+		if goString(ffi.GTypeNameFromInstance(decoder)) != "GstDecodebin3" {
 			continue
 		}
 		if videoGST.elementState(decoder, &state, &pending, 0); state < paused && pending < paused {
-			videoGST.setState(decoder, paused)
+			ffi.GstElementSetState(decoder, paused)
 		}
 		return
 	}
@@ -431,20 +427,20 @@ func videoSourceAdded(_, bin, element, _ uintptr) {
 
 func videoSnapshot(stream, snap uintptr, width, height float64) {
 	if p := gstVideos[stream]; p != nil && p.image != 0 {
-		gdkPaintableSnapshot(p.image, snap, width, height)
+		ffi.GdkPaintableSnapshot(p.image, snap, width, height)
 	}
 }
 
 func videoWidth(stream uintptr) int32 {
 	if p := gstVideos[stream]; p != nil && p.image != 0 {
-		return gdkPaintableGetIntrinsicWidth(p.image)
+		return ffi.GdkPaintableGetIntrinsicWidth(p.image)
 	}
 	return 0
 }
 
 func videoHeight(stream uintptr) int32 {
 	if p := gstVideos[stream]; p != nil && p.image != 0 {
-		return gdkPaintableGetIntrinsicHeight(p.image)
+		return ffi.GdkPaintableGetIntrinsicHeight(p.image)
 	}
 	return 0
 }
@@ -477,13 +473,13 @@ func videoDrawSample(key uintptr) int32 {
 	}
 	p := value.(*gstVideo)
 	p.framePending.Store(false)
-	sample := videoGST.pullSample(p.sink, 0)
+	sample := ffi.GstAppSinkTryPullSample(p.sink, 0)
 	if sample == 0 {
-		sample = videoGST.pullPreroll(p.sink, 0)
+		sample = ffi.GstAppSinkTryPullPreroll(p.sink, 0)
 	}
 	if sample != 0 {
 		p.setFrame(sample)
-		videoGST.miniUnref(sample)
+		ffi.GstMiniObjectUnref(sample)
 	}
 	return 0
 }
@@ -498,18 +494,18 @@ type gstVideoPlane struct {
 }
 
 func (p *gstVideo) setFrame(sample uintptr) {
-	caps, buf := videoGST.sampleCaps(sample), videoGST.sampleBuffer(sample)
+	caps, buf := ffi.GstSampleGetCaps(sample), ffi.GstSampleGetBuffer(sample)
 	if caps == 0 || buf == 0 {
 		return
 	}
-	s := videoGST.capsStructure(caps, 0)
+	s := ffi.GstCapsGetStructure(caps, 0)
 	var width, height int32
-	if videoGST.structureInt(s, cstr("width"), &width) == 0 || videoGST.structureInt(s, cstr("height"), &height) == 0 ||
+	if ffi.GstStructureGetInt(s, cstr("width"), &width) == 0 || ffi.GstStructureGetInt(s, cstr("height"), &height) == 0 ||
 		width <= 0 || height <= 0 {
 		return
 	}
 	offset, stride := uintptr(0), uintptr(width)*4
-	if meta := videoGST.videoMeta(buf); meta != 0 {
+	if meta := ffi.GstBufferGetVideoMeta(buf); meta != 0 {
 		plane := (*gstVideoPlane)(cPointer(meta))
 		if int64(plane.stride[0]) < int64(width)*4 {
 			return
@@ -518,15 +514,15 @@ func (p *gstVideo) setFrame(sample uintptr) {
 	}
 	size := stride*uintptr(height-1) + uintptr(width)*4
 	var pixels, copied uintptr
-	videoGST.extract(buf, offset, size, &pixels, &copied)
+	ffi.GstBufferExtractDup(buf, offset, size, &pixels, &copied)
 	if copied != size || pixels == 0 {
 		gFree(pixels)
 		return
 	}
-	bytes := videoGST.takeBytes(pixels, copied)
+	bytes := ffi.GBytesNewTake(pixels, copied)
 	const rgba = 5 // GDK_MEMORY_R8G8B8A8
-	texture := gdkMemoryTextureNew(width, height, rgba, bytes, stride)
-	gBytesUnref(bytes)
+	texture := ffi.GdkMemoryTextureNew(width, height, rgba, bytes, stride)
+	ffi.GBytesUnref(bytes)
 	sizeChanged := videoWidth(p.stream) != width || videoHeight(p.stream) != height
 	if p.image != 0 {
 		gObjectUnref(p.image)
@@ -540,7 +536,7 @@ func (p *gstVideo) setFrame(sample uintptr) {
 
 func videoStreamPlay(stream uintptr) int32 {
 	if p := gstVideos[stream]; p != nil {
-		videoGST.play(p.play)
+		ffi.GstPlayPlay(p.play)
 		return 1
 	}
 	return 0
@@ -548,20 +544,20 @@ func videoStreamPlay(stream uintptr) int32 {
 
 func videoStreamPause(stream uintptr) {
 	if p := gstVideos[stream]; p != nil {
-		videoGST.pause(p.play)
+		ffi.GstPlayPause(p.play)
 	}
 }
 
 func videoStreamSeek(stream uintptr, micros int64) {
 	if p := gstVideos[stream]; p != nil {
-		videoGST.seek(p.play, uint64(micros)*1000)
+		ffi.GstPlaySeek(p.play, uint64(micros)*1000)
 	}
 }
 
 func videoStreamAudio(stream uintptr, muted int32, volume float64) {
 	if p := gstVideos[stream]; p != nil {
-		videoGST.mute(p.play, muted)
-		videoGST.volume(p.play, volume*volume*volume)
+		ffi.GstPlaySetMute(p.play, muted)
+		ffi.GstPlaySetVolume(p.play, volume*volume*volume)
 	}
 }
 
@@ -632,10 +628,10 @@ func videoPrepare(stream, info uintptr, allowLive bool) {
 		}
 		nanos = 0
 	}
-	audio := videoGST.audioStreams(info) > 0
-	video := videoGST.videoStreams(info) > 0
+	audio := ffi.GstPlayMediaInfoGetNumberOfAudioStreams(info) > 0
+	video := ffi.GstPlayMediaInfoGetNumberOfVideoStreams(info) > 0
 	if audio || video {
-		videoGST.gtkPrepared(stream, boolInt(audio), boolInt(video), seekable, int64(nanos/1000))
+		ffi.GtkMediaStreamStreamPrepared(stream, boolInt(audio), boolInt(video), seekable, int64(nanos/1000))
 	}
 }
 
@@ -679,6 +675,12 @@ func videoStreamError(_, err, _, stream uintptr) {
 		return
 	}
 	if err != 0 && gtkMediaStreamGetError(stream) == 0 {
-		videoGST.gtkError(stream, videoGST.copyError(err))
+		videoGST.gtkError(stream, ffi.GErrorCopy(err))
 	}
 }
+
+func gstIteratorNext(a0 uintptr, a1 *gValue) int32 {
+	return ffi.GstIteratorNext(a0, unsafe.Pointer(a1))
+}
+
+func gValueGetObjectAt(a0 *gValue) uintptr { return ffi.GValueGetObjectAt(unsafe.Pointer(a0)) }

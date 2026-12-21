@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -28,18 +29,11 @@ func TestTheWindowClassIsTheAppID(t *testing.T) {
 	if err != nil {
 		t.Skip("no libX11")
 	}
-	var (
-		realize      func(widget uintptr)
-		getXDisplay  func(display uintptr) uintptr
-		getXID       func(surface uintptr) uintptr
-		getClassHint func(display, window uintptr, hint unsafe.Pointer) int32
-		xFree        func(p uintptr) int32
-	)
-	purego.RegisterLibFunc(&realize, gtkLib, "gtk_widget_realize")
-	purego.RegisterLibFunc(&getXDisplay, gtkLib, "gdk_x11_display_get_xdisplay")
-	purego.RegisterLibFunc(&getXID, gtkLib, "gdk_x11_surface_get_xid")
-	purego.RegisterLibFunc(&getClassHint, lib, "XGetClassHint")
-	purego.RegisterLibFunc(&xFree, lib, "XFree")
+	bindSym(&ffi.Sym.GtkWidgetRealize, gtkLib, "gtk_widget_realize")
+	bindSym(&ffi.Sym.GdkX11DisplayGetXdisplay, gtkLib, "gdk_x11_display_get_xdisplay")
+	bindSym(&ffi.Sym.GdkX11SurfaceGetXid, gtkLib, "gdk_x11_surface_get_xid")
+	bindSym(&ffi.Sym.XGetClassHint, lib, "XGetClassHint")
+	bindSym(&ffi.Sym.XFree, lib, "XFree")
 	// The ID names the app's storage too; keep it out of the user's.
 	for _, dir := range []string{"XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
 		t.Setenv(dir, t.TempDir())
@@ -52,20 +46,20 @@ func TestTheWindowClassIsTheAppID(t *testing.T) {
 	w := startTestWindow(t, app, Options{Title: "nsgo-window-class", Width: 200, Height: 100, ID: id})
 	var name, class string
 	w.onLoop(t, func() {
-		realize(w.win)
+		ffi.GtkWidgetRealize(w.win)
 		surface := gtkNativeGetSurface(w.win)
 		if surface == 0 {
 			t.Error("the window has no surface")
 			return
 		}
 		var hint struct{ name, class uintptr }
-		if getClassHint(getXDisplay(gdkDisplayGetDefault()), getXID(surface), unsafe.Pointer(&hint)) == 0 {
+		if ffi.XGetClassHint(ffi.GdkX11DisplayGetXdisplay(ffi.GdkDisplayGetDefault()), ffi.GdkX11SurfaceGetXid(surface), unsafe.Pointer(&hint)) == 0 {
 			t.Error("the window has no WM_CLASS")
 			return
 		}
 		name, class = goString(hint.name), goString(hint.class)
-		xFree(hint.name)
-		xFree(hint.class)
+		ffi.XFree(hint.name)
+		ffi.XFree(hint.class)
 	})
 	if name != id || class != id {
 		t.Errorf("WM_CLASS is %q, %q, want %q for both", name, class, id)

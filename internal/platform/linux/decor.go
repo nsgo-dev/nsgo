@@ -8,9 +8,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // GSK draws what a style needs past a rounded box: corners of their own
@@ -26,33 +25,6 @@ type gskColorStop struct {
 	color  gdkRGBA
 }
 
-var (
-	gtkSnapshotAppendInset     func(uintptr, *gskRoundedRect, *gdkRGBA, float32, float32, float32, float32)
-	gtkSnapshotAppendLinear    func(uintptr, *grapheneRect, *graphenePoint, *graphenePoint, *gskColorStop, uintptr)
-	gtkSnapshotAppendRadial    func(uintptr, *grapheneRect, *graphenePoint, float32, float32, float32, float32, *gskColorStop, uintptr)
-	gtkSnapshotAppendConic     func(uintptr, *grapheneRect, *graphenePoint, float32, *gskColorStop, uintptr)
-	gtkSnapshotPushColorMatrix func(uintptr, unsafe.Pointer, unsafe.Pointer)
-	gtkSnapshotPushMask        func(uintptr, int32)
-	gtkSnapshotPushFill        func(uintptr, uintptr, int32)
-	gtkSnapshotAppendFill      func(uintptr, uintptr, int32, *gdkRGBA)
-	gtkSnapshotAppendStroke    func(uintptr, uintptr, uintptr, *gdkRGBA)
-	gskPathBuilderNew          func() uintptr
-	gskPathBuilderMoveTo       func(uintptr, float32, float32)
-	gskPathBuilderLineTo       func(uintptr, float32, float32)
-	gskPathBuilderCubicTo      func(uintptr, float32, float32, float32, float32, float32, float32)
-	gskPathBuilderClose        func(uintptr)
-	gskPathBuilderFreeToPath   func(uintptr) uintptr
-	gskPathUnref               func(uintptr)
-	gskStrokeNew               func(float32) uintptr
-	gskStrokeSetDash           func(uintptr, *float32, uintptr)
-	gskStrokeSetLineCap        func(uintptr, int32)
-	gskStrokeFree              func(uintptr)
-	gskTransformMatrix         func(uintptr, unsafe.Pointer) uintptr
-	gskTransformRotate         func(uintptr, float32) uintptr
-	gskTransformSkew           func(uintptr, float32, float32) uintptr
-	gskTransformScale          func(uintptr, float32, float32) uintptr
-)
-
 const (
 	maskAlpha    = 0 // GSK_MASK_MODE_ALPHA
 	fillWinding  = 0 // GSK_FILL_RULE_WINDING
@@ -62,31 +34,31 @@ const (
 )
 
 func bindDecor() {
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gtkSnapshotAppendInset, "gtk_snapshot_append_inset_shadow")
-	gtk(&gtkSnapshotAppendLinear, "gtk_snapshot_append_linear_gradient")
-	gtk(&gtkSnapshotAppendRadial, "gtk_snapshot_append_radial_gradient")
-	gtk(&gtkSnapshotAppendConic, "gtk_snapshot_append_conic_gradient")
-	bindSyscall(&gtkSnapshotPushColorMatrix, gtkLib, "gtk_snapshot_push_color_matrix")
-	bindSyscall(&gtkSnapshotPushMask, gtkLib, "gtk_snapshot_push_mask")
-	bindSyscall(&gtkSnapshotPushFill, gtkLib, "gtk_snapshot_push_fill")
-	gtk(&gtkSnapshotAppendFill, "gtk_snapshot_append_fill")
-	gtk(&gtkSnapshotAppendStroke, "gtk_snapshot_append_stroke")
-	bindSyscall(&gskPathBuilderNew, gtkLib, "gsk_path_builder_new")
-	gtk(&gskPathBuilderMoveTo, "gsk_path_builder_move_to")
-	gtk(&gskPathBuilderLineTo, "gsk_path_builder_line_to")
-	gtk(&gskPathBuilderCubicTo, "gsk_path_builder_cubic_to")
-	bindSyscall(&gskPathBuilderClose, gtkLib, "gsk_path_builder_close")
-	bindSyscall(&gskPathBuilderFreeToPath, gtkLib, "gsk_path_builder_free_to_path")
-	bindSyscall(&gskPathUnref, gtkLib, "gsk_path_unref")
-	gtk(&gskStrokeNew, "gsk_stroke_new")
-	gtk(&gskStrokeSetDash, "gsk_stroke_set_dash")
-	bindSyscall(&gskStrokeSetLineCap, gtkLib, "gsk_stroke_set_line_cap")
-	bindSyscall(&gskStrokeFree, gtkLib, "gsk_stroke_free")
-	bindSyscall(&gskTransformMatrix, gtkLib, "gsk_transform_matrix")
-	gtk(&gskTransformRotate, "gsk_transform_rotate")
-	gtk(&gskTransformSkew, "gsk_transform_skew")
-	gtk(&gskTransformScale, "gsk_transform_scale")
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GtkSnapshotAppendInsetShadow, "gtk_snapshot_append_inset_shadow")
+	gtk(&ffi.Sym.GtkSnapshotAppendLinearGradient, "gtk_snapshot_append_linear_gradient")
+	gtk(&ffi.Sym.GtkSnapshotAppendRadialGradient, "gtk_snapshot_append_radial_gradient")
+	gtk(&ffi.Sym.GtkSnapshotAppendConicGradient, "gtk_snapshot_append_conic_gradient")
+	bindSym(&ffi.Sym.GtkSnapshotPushColorMatrix, gtkLib, "gtk_snapshot_push_color_matrix")
+	bindSym(&ffi.Sym.GtkSnapshotPushMask, gtkLib, "gtk_snapshot_push_mask")
+	bindSym(&ffi.Sym.GtkSnapshotPushFill, gtkLib, "gtk_snapshot_push_fill")
+	gtk(&ffi.Sym.GtkSnapshotAppendFill, "gtk_snapshot_append_fill")
+	gtk(&ffi.Sym.GtkSnapshotAppendStroke, "gtk_snapshot_append_stroke")
+	bindSym(&ffi.Sym.GskPathBuilderNew, gtkLib, "gsk_path_builder_new")
+	gtk(&ffi.Sym.GskPathBuilderMoveTo, "gsk_path_builder_move_to")
+	gtk(&ffi.Sym.GskPathBuilderLineTo, "gsk_path_builder_line_to")
+	gtk(&ffi.Sym.GskPathBuilderCubicTo, "gsk_path_builder_cubic_to")
+	bindSym(&ffi.Sym.GskPathBuilderClose, gtkLib, "gsk_path_builder_close")
+	bindSym(&ffi.Sym.GskPathBuilderFreeToPath, gtkLib, "gsk_path_builder_free_to_path")
+	bindSym(&ffi.Sym.GskPathUnref, gtkLib, "gsk_path_unref")
+	gtk(&ffi.Sym.GskStrokeNew, "gsk_stroke_new")
+	gtk(&ffi.Sym.GskStrokeSetDash, "gsk_stroke_set_dash")
+	bindSym(&ffi.Sym.GskStrokeSetLineCap, gtkLib, "gsk_stroke_set_line_cap")
+	bindSym(&ffi.Sym.GskStrokeFree, gtkLib, "gsk_stroke_free")
+	bindSym(&ffi.Sym.GskTransformMatrix, gtkLib, "gsk_transform_matrix")
+	gtk(&ffi.Sym.GskTransformRotate, "gsk_transform_rotate")
+	gtk(&ffi.Sym.GskTransformSkew, "gsk_transform_skew")
+	gtk(&ffi.Sym.GskTransformScale, "gsk_transform_scale")
 }
 
 // aligned16 returns n float32s at a 16-byte boundary, as graphene's SIMD
@@ -125,7 +97,7 @@ func gskMatrixTransform(next uintptr, m driver.Matrix3D) uintptr {
 		// columns: a skew and a scale.
 		sx := math.Hypot(a, b)
 		if sx == 0 {
-			return gskTransformScale(t, 0, 0)
+			return ffi.GskTransformScale(t, 0, 0)
 		}
 		angle := math.Atan2(b, a)
 		k := (a*c + b*d) / sx
@@ -134,11 +106,11 @@ func gskMatrixTransform(next uintptr, m driver.Matrix3D) uintptr {
 		if sy != 0 {
 			skew = math.Atan(k/sy) * 180 / math.Pi
 		}
-		t = gskTransformRotate(t, float32(angle*180/math.Pi))
+		t = ffi.GskTransformRotate(t, float32(angle*180/math.Pi))
 		if skew != 0 {
-			t = gskTransformSkew(t, float32(skew), 0)
+			t = ffi.GskTransformSkew(t, float32(skew), 0)
 		}
-		return gskTransformScale(t, float32(quantizeScale(sx)), float32(quantizeScale(sy)))
+		return ffi.GskTransformScale(t, float32(quantizeScale(sx)), float32(quantizeScale(sy)))
 	}
 	// graphene multiplies row vectors, so its rows are m's columns, the
 	// order m keeps them in.
@@ -146,27 +118,27 @@ func gskMatrixTransform(next uintptr, m driver.Matrix3D) uintptr {
 	for i := range f {
 		f[i] = float32(m[i])
 	}
-	return gskTransformMatrix(next, unsafe.Pointer(&f[0]))
+	return ffi.GskTransformMatrix(next, unsafe.Pointer(&f[0]))
 }
 
 // gskPath returns a new GskPath of segments; the caller unrefs it.
 func gskPath(segments []driver.Segment) uintptr {
-	b := gskPathBuilderNew()
+	b := ffi.GskPathBuilderNew()
 	for _, s := range segments {
 		p := s.P
 		switch s.Kind {
 		case driver.SegmentMove:
-			gskPathBuilderMoveTo(b, float32(p[0][0]), float32(p[0][1]))
+			ffi.GskPathBuilderMoveTo(b, float32(p[0][0]), float32(p[0][1]))
 		case driver.SegmentLine:
-			gskPathBuilderLineTo(b, float32(p[0][0]), float32(p[0][1]))
+			ffi.GskPathBuilderLineTo(b, float32(p[0][0]), float32(p[0][1]))
 		case driver.SegmentCubic:
-			gskPathBuilderCubicTo(b, float32(p[0][0]), float32(p[0][1]), float32(p[1][0]), float32(p[1][1]),
+			ffi.GskPathBuilderCubicTo(b, float32(p[0][0]), float32(p[0][1]), float32(p[1][0]), float32(p[1][1]),
 				float32(p[2][0]), float32(p[2][1]))
 		case driver.SegmentClose:
-			gskPathBuilderClose(b)
+			ffi.GskPathBuilderClose(b)
 		}
 	}
-	return gskPathBuilderFreeToPath(b)
+	return ffi.GskPathBuilderFreeToPath(b)
 }
 
 // shape is a view's box: a rounded rectangle GSK draws natively, or a
@@ -220,7 +192,7 @@ func (sh *shape) cachedPath(d float32) uintptr {
 	dd := float64(d)
 	p := gskPath(driver.RoundedRect(nil, dd, dd, float64(sh.w)-2*dd, float64(sh.h)-2*dd,
 		inset, sh.continuous, false))
-	continuousPaths.put(key, p, gskPathUnref)
+	continuousPaths.put(key, p, ffi.GskPathUnref)
 	return p
 }
 
@@ -265,7 +237,7 @@ func (sh *shape) pushClipPadding(snap uintptr, s *driver.ViewStyle) {
 	p, ok := continuousPaths.get(key)
 	if !ok {
 		p = gskPath(driver.EllipticRect(nil, x, y, w, h, inner, true, false))
-		continuousPaths.put(key, p, gskPathUnref)
+		continuousPaths.put(key, p, ffi.GskPathUnref)
 	}
 	pushFillClip(snap, p, &grapheneRect{float32(x), float32(y), float32(w), float32(h)})
 }
@@ -290,17 +262,17 @@ func (sh *shape) fillRim(snap uintptr, c driver.Color, d driver.Points) {
 // as style says.
 func (sh *shape) stroke(snap uintptr, inset, width driver.Points, c driver.Color, style driver.BorderStyle) {
 	p := sh.cachedPath(float32(inset))
-	stroke := gskStrokeNew(float32(width))
+	stroke := ffi.GskStrokeNew(float32(width))
 	if on, off, round, ok := style.Dashes(width); ok {
 		dash := []float32{float32(on), float32(off)}
-		gskStrokeSetDash(stroke, &dash[0], 2)
+		ffi.GskStrokeSetDash(stroke, &dash[0], 2)
 		if round {
-			gskStrokeSetLineCap(stroke, lineCapRound)
+			ffi.GskStrokeSetLineCap(stroke, lineCapRound)
 		}
 	}
 	color := rgba(c)
 	gtkSnapshotAppendStroke(snap, p, stroke, &color)
-	gskStrokeFree(stroke)
+	ffi.GskStrokeFree(stroke)
 }
 
 // colorStops returns GSK's stops of p.
@@ -339,7 +311,7 @@ func pushFilters(snap uintptr, filters []driver.Filter) int {
 		switch f.Kind {
 		case driver.FilterBlur:
 			// GSK's radius is twice CSS's standard deviation.
-			gtkSnapshotPushBlur(snap, float64(2*f.Amount))
+			ffi.GtkSnapshotPushBlur(snap, float64(2*f.Amount))
 		case driver.FilterDropShadow:
 			sh := gskShadow{rgba(f.Shadow.Color), float32(f.Shadow.Offset.X), float32(f.Shadow.Offset.Y), float32(f.Shadow.Blur)}
 			gtkSnapshotPushShadow(snap, &sh, 1)
@@ -354,7 +326,7 @@ func pushFilters(snap uintptr, filters []driver.Filter) int {
 				}
 				offset[in] = m[in*5+4]
 			}
-			gtkSnapshotPushColorMatrix(snap, unsafe.Pointer(&mat[0]), unsafe.Pointer(&offset[0]))
+			ffi.GtkSnapshotPushColorMatrix(snap, unsafe.Pointer(&mat[0]), unsafe.Pointer(&offset[0]))
 		}
 	}
 	return len(filters)
@@ -488,6 +460,30 @@ func facingAway(m driver.Matrix3D) bool {
 // the clip held last frame would stay unpainted on screen. A clear color node
 // over the whole box keeps the fill's bounds the path's own.
 func pushFillClip(snap, path uintptr, bounds *grapheneRect) {
-	gtkSnapshotPushFill(snap, path, fillWinding)
+	ffi.GtkSnapshotPushFill(snap, path, fillWinding)
 	gtkSnapshotAppendColor(snap, &gdkRGBA{}, bounds)
+}
+
+func gtkSnapshotAppendConic(a0 uintptr, a1 *grapheneRect, a2 *graphenePoint, a3 float32, a4 *gskColorStop, a5 uintptr) {
+	ffi.GtkSnapshotAppendConicGradient(a0, unsafe.Pointer(a1), unsafe.Pointer(a2), a3, unsafe.Pointer(a4), a5)
+}
+
+func gtkSnapshotAppendFill(a0 uintptr, a1 uintptr, a2 int32, a3 *gdkRGBA) {
+	ffi.GtkSnapshotAppendFill(a0, a1, a2, unsafe.Pointer(a3))
+}
+
+func gtkSnapshotAppendStroke(a0 uintptr, a1 uintptr, a2 uintptr, a3 *gdkRGBA) {
+	ffi.GtkSnapshotAppendStroke(a0, a1, a2, unsafe.Pointer(a3))
+}
+
+func gtkSnapshotAppendInset(a0 uintptr, a1 *gskRoundedRect, a2 *gdkRGBA, a3 float32, a4 float32, a5 float32, a6 float32) {
+	ffi.GtkSnapshotAppendInsetShadow(a0, unsafe.Pointer(a1), unsafe.Pointer(a2), a3, a4, a5, a6)
+}
+
+func gtkSnapshotAppendLinear(a0 uintptr, a1 *grapheneRect, a2 *graphenePoint, a3 *graphenePoint, a4 *gskColorStop, a5 uintptr) {
+	ffi.GtkSnapshotAppendLinearGradient(a0, unsafe.Pointer(a1), unsafe.Pointer(a2), unsafe.Pointer(a3), unsafe.Pointer(a4), a5)
+}
+
+func gtkSnapshotAppendRadial(a0 uintptr, a1 *grapheneRect, a2 *graphenePoint, a3 float32, a4 float32, a5 float32, a6 float32, a7 *gskColorStop, a8 uintptr) {
+	ffi.GtkSnapshotAppendRadialGradient(a0, unsafe.Pointer(a1), unsafe.Pointer(a2), a3, a4, a5, a6, unsafe.Pointer(a7), a8)
 }

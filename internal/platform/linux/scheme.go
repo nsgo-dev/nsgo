@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // GTK's settings, which pick light or dark, are the process's, and an
@@ -35,9 +36,9 @@ func (w *window) scopeAppearance(shown driver.Appearance) {
 		return
 	}
 	w.scoped = shown
-	display := gdkDisplayGetDefault()
+	display := ffi.GdkDisplayGetDefault()
 	if w.schemeProvider != 0 {
-		gtkStyleContextRemoveDisplay(display, w.schemeProvider)
+		ffi.GtkStyleContextRemoveProviderForDisplay(display, w.schemeProvider)
 		gObjectUnref(w.schemeProvider)
 		w.schemeProvider = 0
 	}
@@ -46,16 +47,16 @@ func (w *window) scopeAppearance(shown driver.Appearance) {
 	}
 	if w.surfaceName == "" {
 		w.surfaceName = fmt.Sprintf("nsgo-surface-%d", surfaceNames.Add(1))
-		gtkWidgetSetName(w.surface, cstr(w.surfaceName))
+		ffi.GtkWidgetSetName(w.surface, cstr(w.surfaceName))
 	}
 	popover, fg := "#ffffff", "#000000"
 	if shown == driver.AppearanceDark {
 		popover, fg = "#383838", "#ffffff"
 	}
-	w.schemeProvider = gtkCssProviderNew()
-	gtkCssProviderLoadFromString(w.schemeProvider, cstr(fmt.Sprintf(schemeCSS, w.surfaceName, popover, fg, schemeSelectionHex(w.env.AccentColor))))
+	w.schemeProvider = ffi.GtkCssProviderNew()
+	ffi.GtkCssProviderLoadFromString(w.schemeProvider, cstr(fmt.Sprintf(schemeCSS, w.surfaceName, popover, fg, schemeSelectionHex(w.env.AccentColor))))
 	// Above the theme, below each field's own style.
-	gtkStyleContextAddForDisplay(display, w.schemeProvider, 700)
+	ffi.GtkStyleContextAddProviderForDisplay(display, w.schemeProvider, 700)
 }
 
 // shownAppearance is the appearance a view forces: its app's, else its

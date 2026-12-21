@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestOwnedWindowsFollowVisibility exercises native transience and the app's
@@ -63,25 +63,24 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 		windowHandles.Range(func(_, value any) bool {
 			o := value.(*window)
 			if o.opener == w && o.win != 0 {
-				native[goString(gtkWindowGetTitle(o.win))] = o
+				native[goString(ffi.GtkWindowGetTitle(o.win))] = o
 			}
 			return true
 		})
 		return len(native) == 7
 	})
 	parent, child, grandchild, hidden, other := native["nsgo-owned-parent"], native["nsgo-owned-child"], native["nsgo-owned-grandchild"], native["nsgo-owned-hidden"], native["nsgo-owned-other"]
-	shown := func(o *window) bool { return o.win != 0 && gtkWidgetGetVisible(o.win) != 0 }
+	shown := func(o *window) bool { return o.win != 0 && ffi.GtkWidgetGetVisible(o.win) != 0 }
 	w.onLoop(t, func() {
 		if shown(native["nsgo-owned-initial-child"]) {
 			t.Error("a child opened through its initially hidden owner")
 		}
-		gtkWidgetSetVisible(native["nsgo-owned-initial-parent"].win, 1)
+		ffi.GtkWidgetSetVisible(native["nsgo-owned-initial-parent"].win, 1)
 	})
 	wait("initially suppressed child did not return", func() bool { return shown(native["nsgo-owned-initial-child"]) })
 	w.onLoop(t, func() {
-		var transient func(uintptr) uintptr
-		purego.RegisterLibFunc(&transient, gtkLib, "gtk_window_get_transient_for")
-		if transient(child.win) != parent.win || transient(grandchild.win) != child.win || transient(hidden.win) != parent.win || transient(other.win) != 0 {
+		bindSym(&ffi.Sym.GtkWindowGetTransientFor, gtkLib, "gtk_window_get_transient_for")
+		if ffi.GtkWindowGetTransientFor(child.win) != parent.win || ffi.GtkWindowGetTransientFor(grandchild.win) != child.win || ffi.GtkWindowGetTransientFor(hidden.win) != parent.win || ffi.GtkWindowGetTransientFor(other.win) != 0 {
 			t.Error("WindowOptions.Parent did not become GTK transience")
 		}
 	})
@@ -113,9 +112,9 @@ func TestOwnedWindowsFollowVisibility(t *testing.T) {
 	h.cx.Post(h.parent.Show)
 	wait("pending child shows did not follow parent restore", func() bool { return shown(parent) && shown(child) && shown(grandchild) && shown(hidden) })
 	// Native owner visibility can change without a Window command.
-	w.onLoop(t, func() { gtkWidgetSetVisible(parent.win, 0) })
+	w.onLoop(t, func() { ffi.GtkWidgetSetVisible(parent.win, 0) })
 	wait("native hide did not hide descendants", func() bool { return !shown(child) && !shown(grandchild) && !shown(hidden) && shown(other) })
-	w.onLoop(t, func() { gtkWidgetSetVisible(parent.win, 1) })
+	w.onLoop(t, func() { ffi.GtkWidgetSetVisible(parent.win, 1) })
 	wait("native restore did not restore descendants", func() bool { return shown(child) && shown(grandchild) && shown(hidden) })
 	h.cx.Post(h.parent.Close)
 	wait("closing the owner left native descendants", func() bool {
@@ -158,7 +157,7 @@ func TestOwnedWindowsFollowMinimization(t *testing.T) {
 		windowHandles.Range(func(_, value any) bool {
 			o := value.(*window)
 			if o.opener == w && o.win != 0 {
-				switch goString(gtkWindowGetTitle(o.win)) {
+				switch goString(ffi.GtkWindowGetTitle(o.win)) {
 				case "nsgo-min-parent":
 					parent = o
 				case "nsgo-min-child":
@@ -167,7 +166,7 @@ func TestOwnedWindowsFollowMinimization(t *testing.T) {
 			}
 			return true
 		})
-		return parent != nil && child != nil && gtkWidgetGetMapped(parent.win) != 0 && gtkWidgetGetMapped(child.win) != 0
+		return parent != nil && child != nil && ffi.GtkWidgetGetMapped(parent.win) != 0 && ffi.GtkWidgetGetMapped(child.win) != 0
 	})
 	var wm bool
 	w.onLoop(t, func() { wm = desktopScreen() != 0 })
@@ -177,23 +176,23 @@ func TestOwnedWindowsFollowMinimization(t *testing.T) {
 		}
 		t.Skip("needs an X11 window manager supporting EWMH")
 	}
-	w.onLoop(t, func() { gtkWindowMinimize(parent.win) })
+	w.onLoop(t, func() { ffi.GtkWindowMinimize(parent.win) })
 	wait("minimization did not hide owned window", func() bool {
-		return gdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized != 0 && gtkWidgetGetVisible(child.win) == 0
+		return ffi.GdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized != 0 && ffi.GtkWidgetGetVisible(child.win) == 0
 	})
-	w.onLoop(t, func() { gtkWindowPresent(parent.win) })
+	w.onLoop(t, func() { ffi.GtkWindowPresent(parent.win) })
 	wait("restore did not show owned window", func() bool {
-		return gdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized == 0 && gtkWidgetGetVisible(child.win) != 0
+		return ffi.GdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized == 0 && ffi.GtkWidgetGetVisible(child.win) != 0
 	})
 	w.onLoop(t, func() {
 		child.windowCommand(&driver.WindowCommand{Action: driver.WindowHide})
-		gtkWindowMinimize(parent.win)
+		ffi.GtkWindowMinimize(parent.win)
 	})
-	wait("owner did not minimize again", func() bool { return gdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized != 0 })
-	w.onLoop(t, func() { gtkWindowPresent(parent.win) })
-	wait("owner did not restore again", func() bool { return gdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized == 0 })
+	wait("owner did not minimize again", func() bool { return ffi.GdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized != 0 })
+	w.onLoop(t, func() { ffi.GtkWindowPresent(parent.win) })
+	wait("owner did not restore again", func() bool { return ffi.GdkToplevelGetState(gtkNativeGetSurface(parent.win))&toplevelMinimized == 0 })
 	w.onLoop(t, func() {
-		if gtkWidgetGetVisible(child.win) != 0 {
+		if ffi.GtkWidgetGetVisible(child.win) != 0 {
 			t.Error("restore resurrected an explicitly hidden child")
 		}
 	})

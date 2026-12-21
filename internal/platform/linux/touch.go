@@ -3,9 +3,8 @@
 package linux
 
 import (
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // A touchscreen's touches are the views' fingers, one per GDK event sequence, on X11 and Wayland alike: a legacy controller in the surface's capture phase sees every sequence before GTK's gestures do and leaves them to those gestures, so presses, pans, pinches, rotations and touch scrolling go on as before. The press a touch begins reports no mouse finger (pointerDown), so a finger is never reported twice.
@@ -17,10 +16,8 @@ const (
 	gdkTouchCancel = 20
 )
 
-var gdkEventGetEventSequence func(uintptr) uintptr
-
 func bindTouches() {
-	purego.RegisterLibFunc(&gdkEventGetEventSequence, gtkLib, "gdk_event_get_event_sequence")
+	bindSym(&ffi.Sym.GdkEventGetEventSequence, gtkLib, "gdk_event_get_event_sequence")
 }
 
 func touchCallback(controller, event, data uintptr) int32 {
@@ -32,7 +29,7 @@ func touchCallback(controller, event, data uintptr) int32 {
 		return 1
 	}
 	w.noteInput(event)
-	w.touchEvent(gdkEventGetEventType(event), gdkEventGetEventSequence(event), event)
+	w.touchEvent(gdkEventGetEventType(event), ffi.GdkEventGetEventSequence(event), event)
 	return 0
 }
 

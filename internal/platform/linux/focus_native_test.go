@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func programmaticFocusApp(title string) func(*core.Scope) core.Node {
@@ -178,8 +179,8 @@ func TestEmbeddedClickKeepsControlFocus(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		gtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
-		gtkBoxAppend(host.box, embedded.Handle())
+		ffi.GtkWidgetSetSizeRequest(embedded.Handle(), 160, 100)
+		ffi.GtkBoxAppend(host.box, embedded.Handle())
 	})
 	if embedded == nil {
 		t.Fatal("the embedded view did not open")
@@ -188,7 +189,7 @@ func TestEmbeddedClickKeepsControlFocus(t *testing.T) {
 	t.Cleanup(func() {
 		host.onLoop(t, func() {
 			embedded.Close()
-			gtkWidgetUnparent(surface)
+			ffi.GtkWidgetUnparent(surface)
 		})
 	})
 	var button *view
@@ -207,7 +208,7 @@ func TestEmbeddedClickKeepsControlFocus(t *testing.T) {
 	host.onLoop(t, func() {
 		w := embedded.w
 		click := func() {
-			gesture := gtkGestureClickNew()
+			gesture := ffi.GtkGestureClickNew()
 			clickPressedCallback(gesture, 1, 150, 90, w.handle)
 			gObjectUnref(gesture)
 		}
@@ -337,7 +338,7 @@ func (w *window) focusedID(t *testing.T) string {
 		}
 		id = v.viewProps().TestID
 		// A field's focus is on the text widget inside its editor.
-		for f := gtkWindowGetFocus(w.toplevel()); f != v.widget; f = gtkWidgetGetParent(f) {
+		for f := gtkWindowGetFocus(w.toplevel()); f != v.widget; f = ffi.GtkWidgetGetParent(f) {
 			if f == 0 {
 				t.Errorf("%s has the focus but not its GTK widget", id)
 				return
@@ -617,12 +618,12 @@ func TestTabStopsStayFocusableWithoutInitialMapFocus(t *testing.T) {
 		}
 		widget := v.widget
 		if v.kind == driver.KindInput {
-			if gtkWidgetGetFocusable(v.widget) != 0 {
+			if ffi.GtkWidgetGetFocusable(v.widget) != 0 {
 				t.Errorf("%s: input %q outer widget is focusable", stage, id)
 			}
 			widget = w.inputFocusWidget(v)
 		}
-		if got := gtkWidgetGetFocusable(widget) != 0; got != want {
+		if got := ffi.GtkWidgetGetFocusable(widget) != 0; got != want {
 			t.Errorf("%s: %q focusable = %v, want %v", stage, id, got, want)
 		}
 	}
@@ -639,9 +640,9 @@ func TestTabStopsStayFocusableWithoutInitialMapFocus(t *testing.T) {
 		checkFocusable("initial", "nofocus", false)
 
 		// Hiding and presenting the window again must not steal initial focus onto a stop.
-		gtkWidgetSetVisible(w.win, 0)
-		gtkWidgetSetVisible(w.win, 1)
-		gtkWindowPresent(w.win)
+		ffi.GtkWidgetSetVisible(w.win, 0)
+		ffi.GtkWidgetSetVisible(w.win, 1)
+		ffi.GtkWindowPresent(w.win)
 		if f := gtkWindowGetFocus(w.toplevel()); f != 0 || w.focusedView() != nil {
 			t.Errorf("re-presenting window focused %#x (%v), want none", f, w.focusedView())
 		}

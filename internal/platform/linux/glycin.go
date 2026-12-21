@@ -14,11 +14,10 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // Glycin, GNOME's image loading library, decodes images where the system
@@ -38,46 +37,6 @@ import (
 // image glycin fails on. NSGO_GLYCIN=0 turns glycin off.
 
 var (
-	glyLoaderNew                    func(file uintptr) uintptr
-	glyLoaderNewForBytes            func(bytes uintptr) uintptr
-	glyLoaderSetAcceptedFormats     func(loader uintptr, formats uint32)
-	glyLoaderLoad                   func(loader uintptr, err *uintptr) uintptr
-	glyLoaderGetMimeTypesAsync      func(cancellable, callback, data uintptr)
-	glyLoaderGetMimeTypesFinish     func(res uintptr, err *uintptr) uintptr
-	glyImageGetWidth                func(image uintptr) uint32
-	glyImageGetHeight               func(image uintptr) uint32
-	glyImageGetSpecificFrame        func(image, request uintptr, err *uintptr) uintptr
-	glyFrameRequestNew              func() uintptr
-	glyFrameRequestSetScale         func(request uintptr, width, height uint32)
-	glyFrameRequestSetLoopAnimation func(request uintptr, loop bool)
-	glyFrameGetWidth                func(frame uintptr) uint32
-	glyFrameGetHeight               func(frame uintptr) uint32
-	glyFrameGetStride               func(frame uintptr) uint32
-	glyFrameGetMemoryFormat         func(frame uintptr) int32
-	glyFrameGetDelay                func(frame uintptr) int64
-	glyFrameGetBufBytes             func(frame uintptr) uintptr
-	glyLoaderErrorQuark             func() uint32
-
-	// GLib and GIO, bound here so glycin needs none of the window's bindings.
-	glyGBytesNew       func(data unsafe.Pointer, size uintptr) uintptr
-	glyGBytesNewTake   func(data, size uintptr) uintptr
-	glyGBytesRef       func(bytes uintptr) uintptr
-	glyGBytesUnref     func(bytes uintptr)
-	glyGBytesGetData   func(bytes uintptr, size *uintptr) uintptr
-	glyGMalloc         func(size uintptr) uintptr
-	glyGTryMalloc      func(size uintptr) uintptr
-	glyGFree           func(mem uintptr)
-	glyGStrfreev       func(strv uintptr)
-	glyGErrorFree      func(err uintptr)
-	glyGObjectUnref    func(object uintptr)
-	glyGFileNewForPath func(path *byte) uintptr
-
-	glyGMainContextNew               func() uintptr
-	glyGMainContextUnref             func(ctx uintptr)
-	glyGMainContextPushThreadDefault func(ctx uintptr)
-	glyGMainContextPopThreadDefault  func(ctx uintptr)
-	glyGMainContextIteration         func(ctx uintptr, mayBlock bool) bool
-
 	nativeBytesOnce   sync.Once
 	glycinOnce        sync.Once
 	glycinMimes       map[string]bool
@@ -143,36 +102,36 @@ func bindGlycin(lib, gio uintptr) (ok bool) {
 			ok = false
 		}
 	}()
-	reg := purego.RegisterLibFunc
-	reg(&glyLoaderNew, lib, "gly_loader_new")
-	reg(&glyLoaderNewForBytes, lib, "gly_loader_new_for_bytes")
-	reg(&glyLoaderSetAcceptedFormats, lib, "gly_loader_set_accepted_memory_formats")
-	reg(&glyLoaderLoad, lib, "gly_loader_load")
-	reg(&glyLoaderGetMimeTypesAsync, lib, "gly_loader_get_mime_types_async")
-	reg(&glyLoaderGetMimeTypesFinish, lib, "gly_loader_get_mime_types_finish")
-	reg(&glyImageGetWidth, lib, "gly_image_get_width")
-	reg(&glyImageGetHeight, lib, "gly_image_get_height")
-	reg(&glyImageGetSpecificFrame, lib, "gly_image_get_specific_frame")
-	reg(&glyFrameRequestNew, lib, "gly_frame_request_new")
-	reg(&glyFrameRequestSetScale, lib, "gly_frame_request_set_scale")
-	reg(&glyFrameRequestSetLoopAnimation, lib, "gly_frame_request_set_loop_animation")
-	reg(&glyFrameGetWidth, lib, "gly_frame_get_width")
-	reg(&glyFrameGetHeight, lib, "gly_frame_get_height")
-	reg(&glyFrameGetStride, lib, "gly_frame_get_stride")
-	reg(&glyFrameGetMemoryFormat, lib, "gly_frame_get_memory_format")
-	reg(&glyFrameGetDelay, lib, "gly_frame_get_delay")
-	reg(&glyFrameGetBufBytes, lib, "gly_frame_get_buf_bytes")
-	reg(&glyLoaderErrorQuark, lib, "gly_loader_error_quark")
-	reg(&glyGStrfreev, glibLib, "g_strfreev")
-	reg(&glyGErrorFree, glibLib, "g_error_free")
-	reg(&glyGMainContextNew, glibLib, "g_main_context_new")
-	reg(&glyGMainContextUnref, glibLib, "g_main_context_unref")
-	reg(&glyGMainContextPushThreadDefault, glibLib, "g_main_context_push_thread_default")
-	reg(&glyGMainContextPopThreadDefault, glibLib, "g_main_context_pop_thread_default")
-	reg(&glyGMainContextIteration, glibLib, "g_main_context_iteration")
-	reg(&glyGObjectUnref, gobjectLib, "g_object_unref")
-	reg(&glyGFileNewForPath, gio, "g_file_new_for_path")
-	glycinNoMoreFrame = glyLoaderErrorQuark()
+	reg := bindSym
+	reg(&ffi.Sym.GlyLoaderNew, lib, "gly_loader_new")
+	reg(&ffi.Sym.GlyLoaderNewForBytes, lib, "gly_loader_new_for_bytes")
+	reg(&ffi.Sym.GlyLoaderSetAcceptedMemoryFormats, lib, "gly_loader_set_accepted_memory_formats")
+	reg(&ffi.Sym.GlyLoaderLoad, lib, "gly_loader_load")
+	reg(&ffi.Sym.GlyLoaderGetMimeTypesAsync, lib, "gly_loader_get_mime_types_async")
+	reg(&ffi.Sym.GlyLoaderGetMimeTypesFinish, lib, "gly_loader_get_mime_types_finish")
+	reg(&ffi.Sym.GlyImageGetWidth, lib, "gly_image_get_width")
+	reg(&ffi.Sym.GlyImageGetHeight, lib, "gly_image_get_height")
+	reg(&ffi.Sym.GlyImageGetSpecificFrame, lib, "gly_image_get_specific_frame")
+	reg(&ffi.Sym.GlyFrameRequestNew, lib, "gly_frame_request_new")
+	reg(&ffi.Sym.GlyFrameRequestSetScale, lib, "gly_frame_request_set_scale")
+	reg(&ffi.Sym.GlyFrameRequestSetLoopAnimation, lib, "gly_frame_request_set_loop_animation")
+	reg(&ffi.Sym.GlyFrameGetWidth, lib, "gly_frame_get_width")
+	reg(&ffi.Sym.GlyFrameGetHeight, lib, "gly_frame_get_height")
+	reg(&ffi.Sym.GlyFrameGetStride, lib, "gly_frame_get_stride")
+	reg(&ffi.Sym.GlyFrameGetMemoryFormat, lib, "gly_frame_get_memory_format")
+	reg(&ffi.Sym.GlyFrameGetDelay, lib, "gly_frame_get_delay")
+	reg(&ffi.Sym.GlyFrameGetBufBytes, lib, "gly_frame_get_buf_bytes")
+	reg(&ffi.Sym.GlyLoaderErrorQuark, lib, "gly_loader_error_quark")
+	reg(&ffi.Sym.GStrfreev, glibLib, "g_strfreev")
+	reg(&ffi.Sym.GErrorFree, glibLib, "g_error_free")
+	reg(&ffi.Sym.GMainContextNew, glibLib, "g_main_context_new")
+	reg(&ffi.Sym.GMainContextUnref, glibLib, "g_main_context_unref")
+	reg(&ffi.Sym.GMainContextPushThreadDefault, glibLib, "g_main_context_push_thread_default")
+	reg(&ffi.Sym.GMainContextPopThreadDefault, glibLib, "g_main_context_pop_thread_default")
+	reg(&ffi.Sym.GMainContextIteration, glibLib, "g_main_context_iteration")
+	reg(&ffi.Sym.GObjectUnref, gobjectLib, "g_object_unref")
+	reg(&ffi.Sym.GFileNewForPath, gio, "g_file_new_for_path")
+	glycinNoMoreFrame = ffi.GlyLoaderErrorQuark()
 	return true
 }
 
@@ -186,13 +145,13 @@ func bindGlycin(lib, gio uintptr) (ok bool) {
 func listGlycinMimes() map[string]bool {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ctx := glyGMainContextNew()
-	defer glyGMainContextUnref(ctx)
-	glyGMainContextPushThreadDefault(ctx)
-	defer glyGMainContextPopThreadDefault(ctx)
-	glycinMimesCB.once.Do(func() { glycinMimesCB.fn = purego.NewCallback(glycinMimesReady) })
+	ctx := ffi.GMainContextNew()
+	defer ffi.GMainContextUnref(ctx)
+	ffi.GMainContextPushThreadDefault(ctx)
+	defer ffi.GMainContextPopThreadDefault(ctx)
+	glycinMimesCB.once.Do(func() { glycinMimesCB.fn = ffi.GlycinMimesReady(glycinMimesReady) })
 	glycinMimesCB.done, glycinMimesCB.strv = false, 0
-	glyLoaderGetMimeTypesAsync(0, glycinMimesCB.fn, 0)
+	ffi.GlyLoaderGetMimeTypesAsync(0, glycinMimesCB.fn, 0)
 	for !glycinMimesCB.done {
 		glyGMainContextIteration(ctx, true)
 	}
@@ -205,7 +164,7 @@ func listGlycinMimes() map[string]bool {
 			}
 			mimes[goString(s)] = true
 		}
-		glyGStrfreev(strv)
+		ffi.GStrfreev(strv)
 	}
 	return mimes
 }
@@ -222,9 +181,9 @@ var glycinMimesCB struct {
 
 func glycinMimesReady(_, res, _ uintptr) {
 	var gerr uintptr
-	glycinMimesCB.strv = glyLoaderGetMimeTypesFinish(res, &gerr)
+	glycinMimesCB.strv = ffi.GlyLoaderGetMimeTypesFinish(res, &gerr)
 	if gerr != 0 {
-		glyGErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 	}
 	glycinMimesCB.done = true
 }
@@ -267,7 +226,7 @@ func glyError(err uintptr) (e error, noMore bool) {
 	})(cPointer(err))
 	noMore = ge.domain == glycinNoMoreFrame && ge.code == glyErrorNoMoreFrames
 	e = fmt.Errorf("glycin: %s", goString(ge.message))
-	glyGErrorFree(err)
+	ffi.GErrorFree(err)
 	return e, noMore
 }
 
@@ -285,7 +244,7 @@ func (n *nativePixels) free() {
 		return
 	}
 	for _, b := range n.bytes {
-		glyGBytesUnref(b)
+		ffi.GBytesUnref(b)
 	}
 }
 
@@ -303,13 +262,13 @@ func glycinDecode(data []byte, r decodeRequest) (*picture, error) {
 	if len(data) == 0 {
 		return nil, errors.New("glycin: empty image data")
 	}
-	in := glyGBytesNew(unsafe.Pointer(&data[0]), uintptr(len(data)))
-	defer glyGBytesUnref(in)
-	loader := glyLoaderNewForBytes(in)
+	in := ffi.GBytesNew(unsafe.Pointer(&data[0]), uintptr(len(data)))
+	defer ffi.GBytesUnref(in)
+	loader := ffi.GlyLoaderNewForBytes(in)
 	if loader == 0 {
 		return nil, errors.New("glycin: cannot make a loader")
 	}
-	defer glyGObjectUnref(loader)
+	defer ffi.GObjectUnref(loader)
 	return glycinDecodeLoader(loader, r)
 }
 
@@ -320,16 +279,16 @@ func glycinDecodeFile(path string, r decodeRequest) (*picture, error) {
 	if path == "" || !glycinAvailable() {
 		return nil, errors.New("glycin: unavailable")
 	}
-	file := glyGFileNewForPath(cstr(path))
+	file := ffi.GFileNewForPath(cstr(path))
 	if file == 0 {
 		return nil, errors.New("glycin: cannot open file")
 	}
-	defer glyGObjectUnref(file)
-	loader := glyLoaderNew(file)
+	defer ffi.GObjectUnref(file)
+	loader := ffi.GlyLoaderNew(file)
 	if loader == 0 {
 		return nil, errors.New("glycin: cannot make a loader")
 	}
-	defer glyGObjectUnref(loader)
+	defer ffi.GObjectUnref(loader)
 	return glycinDecodeLoader(loader, r)
 }
 
@@ -342,7 +301,7 @@ func glycinDecodeNetworkFile(ctx context.Context, lf imageload.LocalFile, r deco
 	}
 	var mem uintptr
 	n, err := imageload.ReadNative(ctx, lf, func(size int) []byte {
-		mem = glyGTryMalloc(uintptr(size))
+		mem = ffi.GTryMalloc(uintptr(size))
 		if mem == 0 {
 			return nil
 		}
@@ -350,30 +309,30 @@ func glycinDecodeNetworkFile(ctx context.Context, lf imageload.LocalFile, r deco
 	}, progress)
 	if err != nil {
 		if mem != 0 {
-			glyGFree(mem)
+			ffi.GFree(mem)
 		}
 		return nil, err
 	}
-	in := glyGBytesNewTake(mem, uintptr(n))
-	defer glyGBytesUnref(in)
-	loader := glyLoaderNewForBytes(in)
+	in := ffi.GBytesNewTake(mem, uintptr(n))
+	defer ffi.GBytesUnref(in)
+	loader := ffi.GlyLoaderNewForBytes(in)
 	if loader == 0 {
 		return nil, errors.New("glycin: cannot make a loader")
 	}
-	defer glyGObjectUnref(loader)
+	defer ffi.GObjectUnref(loader)
 	return glycinDecodeLoader(loader, r)
 }
 
 func glycinDecodeLoader(loader uintptr, r decodeRequest) (pic *picture, err error) {
-	glyLoaderSetAcceptedFormats(loader, glyBGRAPremultipliedSelection)
+	ffi.GlyLoaderSetAcceptedMemoryFormats(loader, glyBGRAPremultipliedSelection)
 	var gerr uintptr
-	image := glyLoaderLoad(loader, &gerr)
+	image := ffi.GlyLoaderLoad(loader, &gerr)
 	if image == 0 {
 		err, _ := glyError(gerr)
 		return nil, err
 	}
-	defer glyGObjectUnref(image)
-	w, h := int(glyImageGetWidth(image)), int(glyImageGetHeight(image))
+	defer ffi.GObjectUnref(image)
+	w, h := int(ffi.GlyImageGetWidth(image)), int(ffi.GlyImageGetHeight(image))
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("glycin: image has no pixels")
 	}
@@ -385,11 +344,11 @@ func glycinDecodeLoader(loader uintptr, r decodeRequest) (pic *picture, err erro
 	if int64(tw) > maxOut/int64(th) {
 		return nil, fmt.Errorf("%w: %d×%d pixels", imagedecode.ErrTooLarge, tw, th)
 	}
-	req := glyFrameRequestNew()
-	defer glyGObjectUnref(req)
+	req := ffi.GlyFrameRequestNew()
+	defer ffi.GObjectUnref(req)
 	glyFrameRequestSetLoopAnimation(req, false)
 	if tw != w || th != h {
-		glyFrameRequestSetScale(req, uint32(tw), uint32(th))
+		ffi.GlyFrameRequestSetScale(req, uint32(tw), uint32(th))
 	}
 	native := &nativePixels{}
 	defer func() {
@@ -401,7 +360,7 @@ func glycinDecodeLoader(loader uintptr, r decodeRequest) (pic *picture, err erro
 	total := 0
 	for len(frames) < imagedecode.MaxFrames {
 		gerr = 0
-		frame := glyImageGetSpecificFrame(image, req, &gerr)
+		frame := ffi.GlyImageGetSpecificFrame(image, req, &gerr)
 		if frame == 0 {
 			err, noMore := glyError(gerr)
 			if noMore && len(frames) > 0 {
@@ -410,7 +369,7 @@ func glycinDecodeLoader(loader uintptr, r decodeRequest) (pic *picture, err erro
 			return nil, err
 		}
 		f, fw, fh, ferr := glycinFrame(frame, native)
-		glyGObjectUnref(frame)
+		ffi.GObjectUnref(frame)
 		if ferr != nil {
 			return nil, ferr
 		}
@@ -420,7 +379,7 @@ func glycinDecodeLoader(loader uintptr, r decodeRequest) (pic *picture, err erro
 		if fw > tw || fh > th {
 			if out, b, ok := shrink(f.Pix, fw, fh, tw, th); ok {
 				last := len(native.bytes) - 1
-				glyGBytesUnref(native.bytes[last])
+				ffi.GBytesUnref(native.bytes[last])
 				native.bytes[last] = b
 				f.Pix, fw, fh = out, tw, th
 			}
@@ -454,37 +413,37 @@ func glycinDecodeLoader(loader uintptr, r decodeRequest) (pic *picture, err erro
 // glycinFrame takes frame's pixels, packed into rows without padding,
 // into native, and returns them as a Frame over that memory.
 func glycinFrame(frame uintptr, native *nativePixels) (imagedecode.Frame, int, int, error) {
-	if glyFrameGetMemoryFormat(frame) != glyBGRAPremultiplied {
+	if ffi.GlyFrameGetMemoryFormat(frame) != glyBGRAPremultiplied {
 		return imagedecode.Frame{}, 0, 0, errors.New("glycin: unexpected pixel format")
 	}
-	w, h, stride := int(glyFrameGetWidth(frame)), int(glyFrameGetHeight(frame)), int(glyFrameGetStride(frame))
-	b := glyFrameGetBufBytes(frame)
+	w, h, stride := int(ffi.GlyFrameGetWidth(frame)), int(ffi.GlyFrameGetHeight(frame)), int(ffi.GlyFrameGetStride(frame))
+	b := ffi.GlyFrameGetBufBytes(frame)
 	if w <= 0 || h <= 0 || stride < 4*w || b == 0 {
 		return imagedecode.Frame{}, 0, 0, errors.New("glycin: frame has no pixels")
 	}
 	var n uintptr
-	data := glyGBytesGetData(b, &n)
+	data := ffi.GBytesGetData(b, &n)
 	if data == 0 || int(n) < stride*(h-1)+4*w {
 		return imagedecode.Frame{}, 0, 0, errors.New("glycin: frame is short")
 	}
 	row := 4 * w
 	if stride == row {
-		b = glyGBytesRef(b)
+		b = ffi.GBytesRef(b)
 	} else {
 		// Pictures' rows have no padding: pack them, still outside the heap.
-		packed := glyGMalloc(uintptr(row * h))
+		packed := ffi.GMalloc(uintptr(row * h))
 		dst := unsafe.Slice((*byte)(cPointer(packed)), row*h)
 		src := unsafe.Slice((*byte)(cPointer(data)), int(n))
 		for y := range h {
 			copy(dst[y*row:(y+1)*row], src[y*stride:y*stride+row])
 		}
-		b = glyGBytesNewTake(packed, uintptr(row*h))
+		b = ffi.GBytesNewTake(packed, uintptr(row*h))
 		data = packed
 	}
 	native.bytes = append(native.bytes, b)
 	pix := unsafe.Slice((*byte)(cPointer(data)), row*h)
 	var delay time.Duration
-	if d := glyFrameGetDelay(frame); d > 0 {
+	if d := ffi.GlyFrameGetDelay(frame); d > 0 {
 		delay = frameDelay(time.Duration(d) * time.Microsecond)
 	}
 	return imagedecode.Frame{Pix: pix, Delay: delay}, w, h, nil
@@ -505,13 +464,13 @@ func glycinSize(data []byte) (driver.Size, error) {
 	if len(data) == 0 || !glycinAvailable() {
 		return driver.Size{}, imagedecode.ErrFormat
 	}
-	in := glyGBytesNew(unsafe.Pointer(&data[0]), uintptr(len(data)))
-	defer glyGBytesUnref(in)
-	loader := glyLoaderNewForBytes(in)
+	in := ffi.GBytesNew(unsafe.Pointer(&data[0]), uintptr(len(data)))
+	defer ffi.GBytesUnref(in)
+	loader := ffi.GlyLoaderNewForBytes(in)
 	if loader == 0 {
 		return driver.Size{}, imagedecode.ErrFormat
 	}
-	defer glyGObjectUnref(loader)
+	defer ffi.GObjectUnref(loader)
 	return glycinSizeLoader(loader)
 }
 
@@ -521,28 +480,28 @@ func glycinSizeFile(path string) (driver.Size, error) {
 	if path == "" || !glycinAvailable() {
 		return driver.Size{}, imagedecode.ErrFormat
 	}
-	file := glyGFileNewForPath(cstr(path))
+	file := ffi.GFileNewForPath(cstr(path))
 	if file == 0 {
 		return driver.Size{}, imagedecode.ErrFormat
 	}
-	defer glyGObjectUnref(file)
-	loader := glyLoaderNew(file)
+	defer ffi.GObjectUnref(file)
+	loader := ffi.GlyLoaderNew(file)
 	if loader == 0 {
 		return driver.Size{}, imagedecode.ErrFormat
 	}
-	defer glyGObjectUnref(loader)
+	defer ffi.GObjectUnref(loader)
 	return glycinSizeLoader(loader)
 }
 
 func glycinSizeLoader(loader uintptr) (driver.Size, error) {
 	var gerr uintptr
-	image := glyLoaderLoad(loader, &gerr)
+	image := ffi.GlyLoaderLoad(loader, &gerr)
 	if image == 0 {
 		err, _ := glyError(gerr)
 		return driver.Size{}, err
 	}
-	defer glyGObjectUnref(image)
-	return driver.Size{Width: driver.Points(glyImageGetWidth(image)), Height: driver.Points(glyImageGetHeight(image))}, nil
+	defer ffi.GObjectUnref(image)
+	return driver.Size{Width: driver.Points(ffi.GlyImageGetWidth(image)), Height: driver.Points(ffi.GlyImageGetHeight(image))}, nil
 }
 
 // decodeRequest is what decoding an image view's source needs to know to
@@ -604,14 +563,22 @@ func (r decodeRequest) pointsPerPixel(w, h float64) float64 {
 // heap, once GLib is loaded.
 func bindNativeBytes() {
 	nativeBytesOnce.Do(func() {
-		reg := purego.RegisterLibFunc
-		reg(&glyGBytesNew, glibLib, "g_bytes_new")
-		reg(&glyGBytesNewTake, glibLib, "g_bytes_new_take")
-		reg(&glyGBytesRef, glibLib, "g_bytes_ref")
-		reg(&glyGBytesUnref, glibLib, "g_bytes_unref")
-		reg(&glyGBytesGetData, glibLib, "g_bytes_get_data")
-		reg(&glyGMalloc, glibLib, "g_malloc")
-		reg(&glyGTryMalloc, glibLib, "g_try_malloc")
-		reg(&glyGFree, glibLib, "g_free")
+		reg := bindSym
+		reg(&ffi.Sym.GBytesNew, glibLib, "g_bytes_new")
+		reg(&ffi.Sym.GBytesNewTake, glibLib, "g_bytes_new_take")
+		reg(&ffi.Sym.GBytesRef, glibLib, "g_bytes_ref")
+		reg(&ffi.Sym.GBytesUnref, glibLib, "g_bytes_unref")
+		reg(&ffi.Sym.GBytesGetData, glibLib, "g_bytes_get_data")
+		reg(&ffi.Sym.GMalloc, glibLib, "g_malloc")
+		reg(&ffi.Sym.GTryMalloc, glibLib, "g_try_malloc")
+		reg(&ffi.Sym.GFree, glibLib, "g_free")
 	})
+}
+
+func glyFrameRequestSetLoopAnimation(request uintptr, loop bool) {
+	ffi.GlyFrameRequestSetLoopAnimation(request, boolInt(loop))
+}
+
+func glyGMainContextIteration(ctx uintptr, mayBlock bool) bool {
+	return ffi.GMainContextIteration(ctx, boolInt(mayBlock)) != 0
 }

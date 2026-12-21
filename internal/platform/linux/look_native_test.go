@@ -6,10 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestTransparentWindowLook opens a window transparent and off the task list: it is undecorated without the theme's background, and its environment says transparency shows where the display composites with alpha and the task list hint exists where GDK draws on X11. It reports WindowTransparent where the display composites. Made framed again it has both back and reports it is not transparent.
@@ -20,16 +19,12 @@ func TestTransparentWindowLook(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var (
-		hasCSSClass  func(widget uintptr, class *byte) int32
-		getDecorated func(window uintptr) int32
-	)
-	purego.RegisterLibFunc(&hasCSSClass, gtkLib, "gtk_widget_has_css_class")
-	purego.RegisterLibFunc(&getDecorated, gtkLib, "gtk_window_get_decorated")
+	bindSym(&ffi.Sym.GtkWidgetHasCssClass, gtkLib, "gtk_widget_has_css_class")
+	bindSym(&ffi.Sym.GtkWindowGetDecorated, gtkLib, "gtk_window_get_decorated")
 	app := func(cx *core.Scope) core.Node { return core.View{} }
 	w := startTestWindow(t, app, Options{Title: "nsgo-transparent", Width: 160, Height: 100, Transparent: true, SkipTaskbar: true})
 	w.onLoop(t, func() {
-		if hasCSSClass(w.win, cstr("nsgo-transparent")) == 0 || hasCSSClass(w.win, cstr("background")) != 0 || getDecorated(w.win) != 0 {
+		if ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-transparent")) == 0 || ffi.GtkWidgetHasCssClass(w.win, cstr("background")) != 0 || ffi.GtkWindowGetDecorated(w.win) != 0 {
 			t.Error("a transparent window keeps its decorations or its theme's background")
 		}
 		env := w.environment()
@@ -44,7 +39,7 @@ func TestTransparentWindowLook(t *testing.T) {
 		if w.environment().WindowTransparent {
 			t.Error("a window made framed again reports WindowTransparent")
 		}
-		if hasCSSClass(w.win, cstr("nsgo-transparent")) != 0 || hasCSSClass(w.win, cstr("background")) == 0 || getDecorated(w.win) == 0 {
+		if ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-transparent")) != 0 || ffi.GtkWidgetHasCssClass(w.win, cstr("background")) == 0 || ffi.GtkWindowGetDecorated(w.win) == 0 {
 			t.Error("a window made framed again lacks its decorations or its theme's background")
 		}
 	})
@@ -73,22 +68,22 @@ func TestTransparentWindowNativePixels(t *testing.T) {
 			if width <= 0 || height <= 0 {
 				return
 			}
-			paintable := gtkWidgetPaintableNew(w.win)
+			paintable := ffi.GtkWidgetPaintableNew(w.win)
 			defer gObjectUnref(paintable)
-			snapshot := gtkSnapshotNew()
-			gdkPaintableSnapshot(paintable, snapshot, float64(width), float64(height))
-			node := gtkSnapshotFreeToNode(snapshot)
+			snapshot := ffi.GtkSnapshotNew()
+			ffi.GdkPaintableSnapshot(paintable, snapshot, float64(width), float64(height))
+			node := ffi.GtkSnapshotFreeToNode(snapshot)
 			if node == 0 {
 				return
 			}
 			defer gskRenderNodeUnref(node)
-			surface := cairoImageSurfaceCreate(0, width, height)
-			defer cairoSurfaceDestroy(surface)
-			cr := cairoCreate(surface)
-			defer cairoDestroy(cr)
-			gskRenderNodeDraw(node, cr)
-			cairoSurfaceFlush(surface)
-			data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+			surface := ffi.CairoImageSurfaceCreate(0, width, height)
+			defer ffi.CairoSurfaceDestroy(surface)
+			cr := ffi.CairoCreate(surface)
+			defer ffi.CairoDestroy(cr)
+			ffi.GskRenderNodeDraw(node, cr)
+			ffi.CairoSurfaceFlush(surface)
+			data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 			clear, edge, red = 0, 0, 0
 			for y := range int(height) {
 				for x := range int(width) {
@@ -137,26 +132,24 @@ func TestWindowShadowKeepsServerDecorations(t *testing.T) {
 				}
 			}
 			w.onLoop(t, func() {
-				var hasClass func(uintptr, *byte) int32
-				var getTitlebar func(uintptr) uintptr
-				purego.RegisterLibFunc(&hasClass, gtkLib, "gtk_widget_has_css_class")
-				purego.RegisterLibFunc(&getTitlebar, gtkLib, "gtk_window_get_titlebar")
-				csd := hasClass(w.win, cstr("csd")) != 0 || hasClass(w.win, cstr("solid-csd")) != 0
-				header := getTitlebar(w.win)
+				bindSym(&ffi.Sym.GtkWidgetHasCssClass, gtkLib, "gtk_widget_has_css_class")
+				bindSym(&ffi.Sym.GtkWindowGetTitlebar, gtkLib, "gtk_window_get_titlebar")
+				csd := ffi.GtkWidgetHasCssClass(w.win, cstr("csd")) != 0 || ffi.GtkWidgetHasCssClass(w.win, cstr("solid-csd")) != 0
+				header := ffi.GtkWindowGetTitlebar(w.win)
 				if !initial {
 					w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetShadow, On: false})
 				}
-				if hasClass(w.win, cstr("nsgo-no-shadow")) == 0 {
+				if ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-no-shadow")) == 0 {
 					t.Error("a shadowless window has no rule clearing GTK's shadow")
 				}
-				if getTitlebar(w.win) != header || (hasClass(w.win, cstr("csd")) != 0 || hasClass(w.win, cstr("solid-csd")) != 0) != csd {
+				if ffi.GtkWindowGetTitlebar(w.win) != header || (ffi.GtkWidgetHasCssClass(w.win, cstr("csd")) != 0 || ffi.GtkWidgetHasCssClass(w.win, cstr("solid-csd")) != 0) != csd {
 					t.Errorf("NoShadow changed the window's decorations (client-side before: %v)", csd)
 				}
-				if gtkWidgetGetVisible(w.win) == 0 || gtkWindowGetFocus(w.win) != focus {
+				if ffi.GtkWidgetGetVisible(w.win) == 0 || gtkWindowGetFocus(w.win) != focus {
 					t.Error("changing the shadow hid the window or moved the editor focus")
 				}
 				w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetShadow, On: true})
-				if hasClass(w.win, cstr("nsgo-no-shadow")) != 0 || getTitlebar(w.win) != header {
+				if ffi.GtkWidgetHasCssClass(w.win, cstr("nsgo-no-shadow")) != 0 || ffi.GtkWindowGetTitlebar(w.win) != header {
 					t.Error("restoring the shadow kept the shadow rule or changed the title bar")
 				}
 			})
@@ -213,7 +206,7 @@ func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
 				}
 				return child == nil
 			})
-			mapped = child != nil && child.win != 0 && gtkWidgetGetMapped(child.win) != 0
+			mapped = child != nil && child.win != 0 && ffi.GtkWidgetGetMapped(child.win) != 0
 		})
 		return mapped
 	})

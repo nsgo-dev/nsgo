@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -26,45 +27,28 @@ type desktopEvent struct {
 	_           [12]int
 }
 
-// desktopXlib is the Xlib the workspace tests stand in for a window manager with and listen as one through.
-var desktopXlib struct {
-	openDisplay    func(name *byte) uintptr
-	closeDisplay   func(display uintptr) int32
-	rootWindow     func(display uintptr) uintptr
-	createWindow   func(display, parent uintptr, x, y int32, width, height, border uint32, borderPixel, background uintptr) uintptr
-	destroyWindow  func(display, window uintptr) int32
-	changeProperty func(display, window, property, typ uintptr, format, mode int32, data *int, n int32) int32
-	deleteProperty func(display, window, property uintptr) int32
-	getProperty    func(display, window, property uintptr, offset, length int, del int32, reqType uintptr, actualType *uintptr, actualFormat *int32, n, after *uint, data **byte) int32
-	free           func(data *byte) int32
-	selectInput    func(display, window uintptr, mask int) int32
-	sync           func(display uintptr, discard int32) int32
-	pending        func(display uintptr) int32
-	nextEvent      func(display uintptr, event *desktopEvent) int32
-	internAtom     func(display uintptr, name *byte, onlyIfExists int32) uintptr
-}
-
-// bindDesktopXlib binds desktopXlib, false without libX11.
+// bindDesktopXlib binds the Xlib functions the workspace tests stand in
+// for a window manager with and listen as one through, false without
+// libX11.
 var bindDesktopXlib = sync.OnceValue(func() bool {
 	lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		return false
 	}
-	x := &desktopXlib
-	purego.RegisterLibFunc(&x.openDisplay, lib, "XOpenDisplay")
-	purego.RegisterLibFunc(&x.closeDisplay, lib, "XCloseDisplay")
-	purego.RegisterLibFunc(&x.rootWindow, lib, "XDefaultRootWindow")
-	purego.RegisterLibFunc(&x.createWindow, lib, "XCreateSimpleWindow")
-	purego.RegisterLibFunc(&x.destroyWindow, lib, "XDestroyWindow")
-	purego.RegisterLibFunc(&x.changeProperty, lib, "XChangeProperty")
-	purego.RegisterLibFunc(&x.deleteProperty, lib, "XDeleteProperty")
-	purego.RegisterLibFunc(&x.getProperty, lib, "XGetWindowProperty")
-	purego.RegisterLibFunc(&x.free, lib, "XFree")
-	purego.RegisterLibFunc(&x.selectInput, lib, "XSelectInput")
-	purego.RegisterLibFunc(&x.sync, lib, "XSync")
-	purego.RegisterLibFunc(&x.pending, lib, "XPending")
-	purego.RegisterLibFunc(&x.nextEvent, lib, "XNextEvent")
-	purego.RegisterLibFunc(&x.internAtom, lib, "XInternAtom")
+	bindSym(&ffi.Sym.XOpenDisplay, lib, "XOpenDisplay")
+	bindSym(&ffi.Sym.XCloseDisplay, lib, "XCloseDisplay")
+	bindSym(&ffi.Sym.XDefaultRootWindow, lib, "XDefaultRootWindow")
+	bindSym(&ffi.Sym.XCreateSimpleWindow, lib, "XCreateSimpleWindow")
+	bindSym(&ffi.Sym.XDestroyWindow, lib, "XDestroyWindow")
+	bindSym(&ffi.Sym.XChangeProperty, lib, "XChangeProperty")
+	bindSym(&ffi.Sym.XDeleteProperty, lib, "XDeleteProperty")
+	bindSym(&ffi.Sym.XGetWindowProperty, lib, "XGetWindowProperty")
+	bindSym(&ffi.Sym.XFree, lib, "XFree")
+	bindSym(&ffi.Sym.XSelectInput, lib, "XSelectInput")
+	bindSym(&ffi.Sym.XSync, lib, "XSync")
+	bindSym(&ffi.Sym.XPending, lib, "XPending")
+	bindSym(&ffi.Sym.XNextEvent, lib, "XNextEvent")
+	bindSym(&ffi.Sym.XInternAtom, lib, "XInternAtom")
 	return true
 })
 
@@ -87,15 +71,14 @@ func TestWindowWorkspacesAskTheWindowManager(t *testing.T) {
 	if !bindDesktopXlib() {
 		t.Skip("no libX11")
 	}
-	x := &desktopXlib
 	// A connection of the test's own, which hears what is sent to the root window apart from GTK's.
-	display := x.openDisplay(nil)
+	display := ffi.XOpenDisplay(nil)
 	if display == 0 {
 		t.Skip("cannot open the X11 display")
 	}
-	defer x.closeDisplay(display)
-	root := x.rootWindow(display)
-	atom := func(name string) uintptr { return x.internAtom(display, cstr(name), 0) }
+	defer ffi.XCloseDisplay(display)
+	root := ffi.XDefaultRootWindow(display)
+	atom := func(name string) uintptr { return ffi.XInternAtom(display, cstr(name), 0) }
 	check, supported, current := atom("_NET_SUPPORTING_WM_CHECK"), atom("_NET_SUPPORTED"), atom("_NET_CURRENT_DESKTOP")
 
 	// Stand in for a window manager only where none runs: one that does keeps its own hints, and its desktops.
@@ -103,9 +86,9 @@ func TestWindowWorkspacesAskTheWindowManager(t *testing.T) {
 	var format int32
 	var n, after uint
 	var data *byte
-	x.getProperty(display, root, check, 0, 1, 0, desktopXAWindow, &actualType, &format, &n, &after, &data)
+	ffi.XGetWindowPropertyBytes(display, root, check, 0, 1, 0, desktopXAWindow, &actualType, &format, &n, &after, &data)
 	if data != nil {
-		x.free(data)
+		ffi.XFreeBytes(data)
 	}
 	if n != 0 {
 		workspacesUnder(t, display, true, -1)
@@ -114,26 +97,26 @@ func TestWindowWorkspacesAskTheWindowManager(t *testing.T) {
 	for _, desktops := range []bool{false, true} {
 		t.Run(map[bool]string{false: "without _NET_WM_DESKTOP", true: "with _NET_WM_DESKTOP"}[desktops], func(t *testing.T) {
 			const fakeCurrent = 2
-			wm := x.createWindow(display, root, 0, 0, 1, 1, 0, 0, 0)
+			wm := ffi.XCreateSimpleWindow(display, root, 0, 0, 1, 1, 0, 0, 0)
 			for _, w := range []uintptr{root, wm} {
 				id := int(wm)
-				x.changeProperty(display, w, check, desktopXAWindow, 32, desktopPropModeReplace, &id, 1)
+				ffi.XChangePropertyLongs(display, w, check, desktopXAWindow, 32, desktopPropModeReplace, &id, 1)
 			}
 			hints := []int{int(current)}
 			if desktops {
 				hints = append(hints, int(atom("_NET_WM_DESKTOP")))
 			}
-			x.changeProperty(display, root, supported, desktopXAAtom, 32, desktopPropModeReplace, &hints[0], int32(len(hints)))
+			ffi.XChangePropertyLongs(display, root, supported, desktopXAAtom, 32, desktopPropModeReplace, &hints[0], int32(len(hints)))
 			desktop := fakeCurrent
-			x.changeProperty(display, root, current, desktopXACardinal, 32, desktopPropModeReplace, &desktop, 1)
-			x.sync(display, 0)
+			ffi.XChangePropertyLongs(display, root, current, desktopXACardinal, 32, desktopPropModeReplace, &desktop, 1)
+			ffi.XSync(display, 0)
 			defer func() {
 				// GDK forgets the window manager as its check window goes.
 				for _, p := range []uintptr{check, supported, current} {
-					x.deleteProperty(display, root, p)
+					ffi.XDeleteProperty(display, root, p)
 				}
-				x.destroyWindow(display, wm)
-				x.sync(display, 0)
+				ffi.XDestroyWindow(display, wm)
+				ffi.XSync(display, 0)
 			}()
 			workspacesUnder(t, display, desktops, fakeCurrent)
 		})
@@ -142,7 +125,6 @@ func TestWindowWorkspacesAskTheWindowManager(t *testing.T) {
 
 // workspacesUnder opens a window under the window manager the X11 display has, which supports _NET_WM_DESKTOP if desktops, and checks the requests SetWindowWorkspaces sends for it: back on one, for the desktop wantCurrent, or where it is -1, as for a real window manager, for any but every desktop.
 func workspacesUnder(t *testing.T, display uintptr, desktops bool, wantCurrent int) {
-	x := &desktopXlib
 	scopes := make(chan *core.Scope, 1)
 	app := func(cx *core.Scope) core.Node {
 		scopes <- cx
@@ -169,20 +151,20 @@ func workspacesUnder(t *testing.T, display uintptr, desktops bool, wantCurrent i
 		return
 	}
 
-	wmDesktop := x.internAtom(display, cstr("_NET_WM_DESKTOP"), 0)
-	x.selectInput(display, x.rootWindow(display), desktopSubstructureNotifyMask)
-	x.sync(display, 0)
+	wmDesktop := ffi.XInternAtom(display, cstr("_NET_WM_DESKTOP"), 0)
+	ffi.XSelectInput(display, ffi.XDefaultRootWindow(display), desktopSubstructureNotifyMask)
+	ffi.XSync(display, 0)
 	// next returns the desktop and the source of the window's next _NET_WM_DESKTOP request: a CARDINAL of 32 bits, which Xlib sign-extends into the event's long.
 	next := func(what string) (desktop uint32, source int) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if x.pending(display) == 0 {
+			if ffi.XPending(display) == 0 {
 				time.Sleep(10 * time.Millisecond)
 				continue
 			}
 			var ev desktopEvent
-			x.nextEvent(display, &ev)
+			xNextEvent(display, &ev)
 			if ev.typ == desktopClientMessage && ev.window == xid && ev.messageType == wmDesktop {
 				if ev.format != 32 {
 					t.Errorf("%s: format %d", what, ev.format)
@@ -203,8 +185,8 @@ func workspacesUnder(t *testing.T, display uintptr, desktops bool, wantCurrent i
 	cx.Post(func() { cx.SetWindowWorkspaces(core.WindowWorkspacesAll) })
 	expect("every workspace", allDesktops)
 	w.onLoop(t, func() {
-		gtkWidgetSetVisible(w.win, 0)
-		gtkWidgetSetVisible(w.win, 1)
+		ffi.GtkWidgetSetVisible(w.win, 0)
+		ffi.GtkWidgetSetVisible(w.win, 1)
 	})
 	expect("shown again", allDesktops)
 	cx.Post(func() { cx.SetWindowWorkspaces(core.WindowWorkspacesCurrent) })

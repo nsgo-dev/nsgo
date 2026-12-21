@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // nativeSizeHints is Xlib's XSizeHints, read independently of the backend.
@@ -36,10 +37,8 @@ func TestWindowConstraintsPublishMaximumAndAllowNativeResize(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	var readHints func(uintptr, uintptr, *nativeSizeHints, *int) int32
-	var resize func(uintptr, uintptr, uint32, uint32) int32
-	purego.RegisterLibFunc(&readHints, lib, "XGetWMNormalHints")
-	purego.RegisterLibFunc(&resize, lib, "XResizeWindow")
+	bindSym(&ffi.Sym.XGetWMNormalHints, lib, "XGetWMNormalHints")
+	bindSym(&ffi.Sym.XResizeWindow, lib, "XResizeWindow")
 	var display, xid uintptr
 	w.onLoop(t, func() { display, xid, _ = w.x11Window() })
 	if xid == 0 {
@@ -50,11 +49,11 @@ func TestWindowConstraintsPublishMaximumAndAllowNativeResize(t *testing.T) {
 		w.onLoop(t, func() {
 			display, xid, _ = w.x11Window()
 			surface := gtkNativeGetSurface(w.win)
-			scale := max(gtkWidgetGetScaleFactor(w.win), 1)
-			extraWidth := gdkSurfaceGetWidth(surface) - gtkWidgetGetWidth(w.surface)
-			extraHeight := gdkSurfaceGetHeight(surface) - gtkWidgetGetHeight(w.surface)
-			resize(display, xid, uint32((width+extraWidth)*scale), uint32((height+extraHeight)*scale))
-			x11Flush(display)
+			scale := max(ffi.GtkWidgetGetScaleFactor(w.win), 1)
+			extraWidth := ffi.GdkSurfaceGetWidth(surface) - gtkWidgetGetWidth(w.surface)
+			extraHeight := ffi.GdkSurfaceGetHeight(surface) - gtkWidgetGetHeight(w.surface)
+			ffi.XResizeWindow(display, xid, uint32((width+extraWidth)*scale), uint32((height+extraHeight)*scale))
+			ffi.XFlush(display)
 		})
 	}
 	awaitSize := func(width, height driver.Points) {
@@ -83,15 +82,15 @@ func TestWindowConstraintsPublishMaximumAndAllowNativeResize(t *testing.T) {
 		for end := time.Now().Add(3 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			w.onLoop(t, func() {
 				display, xid, _ = w.x11Window()
-				readHints(display, xid, &hints, &supplied)
+				xGetWMNormalHints(display, xid, &hints, &supplied)
 				laidOut = w.limits.header != 0 && gtkWidgetGetHeight(w.limits.header) > 0
 				surface := gtkNativeGetSurface(w.win)
-				scale := max(gtkWidgetGetScaleFactor(w.win), 1)
+				scale := max(ffi.GtkWidgetGetScaleFactor(w.win), 1)
 				if maxWidth > 0 {
-					wantWidth = (maxWidth + gdkSurfaceGetWidth(surface) - gtkWidgetGetWidth(w.surface)) * scale
+					wantWidth = (maxWidth + ffi.GdkSurfaceGetWidth(surface) - gtkWidgetGetWidth(w.surface)) * scale
 				}
 				if maxHeight > 0 {
-					wantHeight = (maxHeight + gdkSurfaceGetHeight(surface) - gtkWidgetGetHeight(w.surface)) * scale
+					wantHeight = (maxHeight + ffi.GdkSurfaceGetHeight(surface) - gtkWidgetGetHeight(w.surface)) * scale
 				}
 			})
 			published := hints.Flags&maximum == 0
@@ -109,16 +108,15 @@ func TestWindowConstraintsPublishMaximumAndAllowNativeResize(t *testing.T) {
 	set(driver.WindowConstraints{MinWidth: 180, MinHeight: 100, MaxWidth: 400, MaxHeight: 300, NoMinimize: true})
 	awaitHints("maximum", 400, 300)
 	if bindDesktopXlib() {
-		x := &desktopXlib
 		var actual uintptr
 		var format int32
 		var n, after uint
 		var data *byte
 		w.onLoop(t, func() {
-			check := x.internAtom(display, cstr("_NET_SUPPORTING_WM_CHECK"), 0)
-			x.getProperty(display, x.rootWindow(display), check, 0, 1, 0, desktopXAWindow, &actual, &format, &n, &after, &data)
+			check := ffi.XInternAtom(display, cstr("_NET_SUPPORTING_WM_CHECK"), 0)
+			ffi.XGetWindowPropertyBytes(display, ffi.XDefaultRootWindow(display), check, 0, 1, 0, desktopXAWindow, &actual, &format, &n, &after, &data)
 			if data != nil {
-				x.free(data)
+				ffi.XFreeBytes(data)
 			}
 		})
 		if format != 32 || n == 0 {
@@ -151,14 +149,10 @@ func TestWindowConstraintsFilterNativeHeaderButtons(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var titlebar func(uintptr) uintptr
-	var layout func(uintptr) uintptr
-	var hasClass func(uintptr, *byte) int32
-	var setString func(uintptr, *byte, *byte, uintptr)
-	purego.RegisterLibFunc(&titlebar, gtkLib, "gtk_window_get_titlebar")
-	purego.RegisterLibFunc(&layout, gtkLib, "gtk_header_bar_get_decoration_layout")
-	purego.RegisterLibFunc(&hasClass, gtkLib, "gtk_widget_has_css_class")
-	purego.RegisterLibFunc(&setString, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GtkWindowGetTitlebar, gtkLib, "gtk_window_get_titlebar")
+	bindSym(&ffi.Sym.GtkHeaderBarGetDecorationLayout, gtkLib, "gtk_header_bar_get_decoration_layout")
+	bindSym(&ffi.Sym.GtkWidgetHasCssClass, gtkLib, "gtk_widget_has_css_class")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
 	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-header-limits", Width: 320, Height: 180})
 	var previous string
 	w.onLoop(t, func() {
@@ -170,10 +164,12 @@ func TestWindowConstraintsFilterNativeHeaderButtons(t *testing.T) {
 		}
 	})
 	t.Cleanup(func() {
-		w.onLoop(t, func() { setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(previous), 0) })
+		w.onLoop(t, func() {
+			ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr(previous), 0)
+		})
 	})
 	w.onLoop(t, func() {
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("icon:minimize,maximize,close"), 0)
+		ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("icon:minimize,maximize,close"), 0)
 	})
 	for _, tc := range []struct {
 		c                  driver.WindowConstraints
@@ -189,39 +185,39 @@ func TestWindowConstraintsFilterNativeHeaderButtons(t *testing.T) {
 		w.onLoop(t, func() {
 			w.setConstraints(tc.c)
 			if tc.c.NoMinimize {
-				gtkWidgetActivateAction(w.win, cstr("window.minimize"), 0)
+				ffi.GtkWidgetActivateAction(w.win, cstr("window.minimize"), 0)
 			}
 			if tc.c.NoMaximize || tc.c.NoResize {
-				gtkWidgetActivateAction(w.win, cstr("window.toggle-maximized"), 0)
+				ffi.GtkWidgetActivateAction(w.win, cstr("window.toggle-maximized"), 0)
 			}
 		})
 		time.Sleep(50 * time.Millisecond)
 		w.onLoop(t, func() {
-			if tc.c.NoMinimize && gdkToplevelGetState(gtkNativeGetSurface(w.win))&toplevelMinimized != 0 {
+			if tc.c.NoMinimize && ffi.GdkToplevelGetState(gtkNativeGetSurface(w.win))&toplevelMinimized != 0 {
 				t.Error("disabled native minimize action ran")
 			}
 			if (tc.c.NoMaximize || tc.c.NoResize) && gtkWindowIsMaximized(w.win) != 0 {
 				t.Error("disabled native maximize action ran")
 			}
-			bar := titlebar(w.win)
+			bar := ffi.GtkWindowGetTitlebar(w.win)
 			if bar == 0 {
 				t.Error("constraints installed no native header")
 				return
 			}
-			if got := goString(layout(bar)); got != tc.want {
+			if got := goString(ffi.GtkHeaderBarGetDecorationLayout(bar)); got != tc.want {
 				t.Errorf("header layout=%q, want %q", got, tc.want)
 			}
 			count := func(class string) int {
 				var walk func(uintptr) int
 				walk = func(widget uintptr) int {
-					if gtkWidgetGetVisible(widget) == 0 {
+					if ffi.GtkWidgetGetVisible(widget) == 0 {
 						return 0
 					}
 					n := 0
-					if hasClass(widget, cstr(class)) != 0 {
+					if ffi.GtkWidgetHasCssClass(widget, cstr(class)) != 0 {
 						n++
 					}
-					for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+					for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 						n += walk(child)
 					}
 					return n
@@ -235,17 +231,21 @@ func TestWindowConstraintsFilterNativeHeaderButtons(t *testing.T) {
 	}
 	w.onLoop(t, func() {
 		w.setConstraints(driver.WindowConstraints{NoMaximize: true})
-		setString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("close,maximize:minimize"), 0)
-		if got := goString(layout(titlebar(w.win))); got != "close:minimize" {
+		ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), cstr("close,maximize:minimize"), 0)
+		if got := goString(ffi.GtkHeaderBarGetDecorationLayout(ffi.GtkWindowGetTitlebar(w.win))); got != "close:minimize" {
 			t.Errorf("changed session layout=%q, want close:minimize", got)
 		}
 		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarHidden})
 	})
 	time.Sleep(50 * time.Millisecond)
 	w.onLoop(t, func() {
-		if gtkWidgetGetMapped(titlebar(w.win)) != 0 {
+		if ffi.GtkWidgetGetMapped(ffi.GtkWindowGetTitlebar(w.win)) != 0 {
 			t.Error("hidden titlebar still maps its native header")
 		}
 		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarDefault})
 	})
+}
+
+func xGetWMNormalHints(a0 uintptr, a1 uintptr, a2 *nativeSizeHints, a3 *int) int32 {
+	return ffi.XGetWMNormalHints(a0, a1, unsafe.Pointer(a2), a3)
 }

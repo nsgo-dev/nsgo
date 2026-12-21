@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // layoutAnim is a view's part of a commit's LayoutAnimation, as NSH's
@@ -227,7 +228,7 @@ func (w *window) retire(v *view, lb *layoutBatch) {
 	}
 	v.detach()
 	w.retireInner(v)
-	gtkWidgetSetCanTarget(v.widget, 0)
+	ffi.GtkWidgetSetCanTarget(v.widget, 0)
 	l := w.layoutOf(v)
 	l.fade, l.fadeStart, l.out = lb.anim.Delete, lb.at, true
 }
@@ -250,13 +251,13 @@ func (w *window) retireInner(v *view) {
 	if w.focus == v {
 		w.focus = nil
 		if top := w.toplevel(); top != 0 {
-			gtkWindowSetFocus(top, 0)
+			ffi.GtkWindowSetFocus(top, 0)
 		}
 	}
 	if w.controlFocus == v {
 		w.setControlFocus(nil)
 		if top := w.toplevel(); top != 0 {
-			gtkWindowSetFocus(top, 0)
+			ffi.GtkWindowSetFocus(top, 0)
 		}
 	}
 	w.setViewFocusable(v, false)

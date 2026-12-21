@@ -11,48 +11,31 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // System notifications through the desktop's notification server, org.freedesktop.Notifications on the session bus, which GNOME, KDE and the other desktops run: a notification of an app's ID replaces the server's one of that ID, its default action is its press, and its actions are the others, keyed "a:" and their ID, where the server lists "actions" in its capabilities. The first reply action is the server's inline reply where it lists "inline-reply", as KDE Plasma does, whose NotificationReplied signal brings the text. The server needs no permission, so the app may show them where one runs. The badge goes to launchers that follow Unity's LauncherEntry API; others show none.
-
-var (
-	gVariantNewUint32              func(v uint32) uintptr
-	gVariantNewInt32               func(v int32) uintptr
-	gVariantNewDouble              func(v float64) uintptr
-	gVariantNewArray               func(childType uintptr, children *uintptr, n uintptr) uintptr
-	gVariantNewFixedArrayNotif     func(elementType uintptr, data unsafe.Pointer, n, elementSize uintptr) uintptr
-	gVariantNewDictEntry           func(key, value uintptr) uintptr
-	gVariantNewVariant             func(v uintptr) uintptr
-	gVariantGetInt32               func(v uintptr) int32
-	gVariantGetUint32              func(v uintptr) uint32
-	gVariantTypeNew                func(t *byte) uintptr
-	gVariantTypeFree               func(t uintptr)
-	gDBusConnectionSignalSubscribe func(conn uintptr, sender, iface, member, path, arg0 *byte, flags uint32,
-		callback, data, destroy uintptr) uint32
-)
 
 var bindNotificationsOnce sync.Once
 
 func bindNotifications() {
 	bindNotificationsOnce.Do(func() {
 		bindInputSources()
-		purego.RegisterLibFunc(&gVariantNewUint32, glibLib, "g_variant_new_uint32")
-		purego.RegisterLibFunc(&gVariantNewInt32, glibLib, "g_variant_new_int32")
-		purego.RegisterLibFunc(&gVariantNewDouble, glibLib, "g_variant_new_double")
-		purego.RegisterLibFunc(&gVariantNewArray, glibLib, "g_variant_new_array")
-		purego.RegisterLibFunc(&gVariantNewFixedArrayNotif, glibLib, "g_variant_new_fixed_array")
-		purego.RegisterLibFunc(&gVariantNewDictEntry, glibLib, "g_variant_new_dict_entry")
-		purego.RegisterLibFunc(&gVariantNewVariant, glibLib, "g_variant_new_variant")
-		purego.RegisterLibFunc(&gVariantGetInt32, glibLib, "g_variant_get_int32")
-		purego.RegisterLibFunc(&gVariantGetUint32, glibLib, "g_variant_get_uint32")
-		purego.RegisterLibFunc(&gVariantTypeNew, glibLib, "g_variant_type_new")
-		purego.RegisterLibFunc(&gVariantTypeFree, glibLib, "g_variant_type_free")
-		purego.RegisterLibFunc(&gDBusConnectionSignalSubscribe, gioLib, "g_dbus_connection_signal_subscribe")
+		bindSym(&ffi.Sym.GVariantNewUint32, glibLib, "g_variant_new_uint32")
+		bindSym(&ffi.Sym.GVariantNewInt32, glibLib, "g_variant_new_int32")
+		bindSym(&ffi.Sym.GVariantNewDouble, glibLib, "g_variant_new_double")
+		bindSym(&ffi.Sym.GVariantNewArray, glibLib, "g_variant_new_array")
+		bindSym(&ffi.Sym.GVariantNewFixedArray, glibLib, "g_variant_new_fixed_array")
+		bindSym(&ffi.Sym.GVariantNewDictEntry, glibLib, "g_variant_new_dict_entry")
+		bindSym(&ffi.Sym.GVariantNewVariant, glibLib, "g_variant_new_variant")
+		bindSym(&ffi.Sym.GVariantGetInt32, glibLib, "g_variant_get_int32")
+		bindSym(&ffi.Sym.GVariantGetUint32, glibLib, "g_variant_get_uint32")
+		bindSym(&ffi.Sym.GVariantTypeNew, glibLib, "g_variant_type_new")
+		bindSym(&ffi.Sym.GVariantTypeFree, glibLib, "g_variant_type_free")
+		bindSym(&ffi.Sym.GDbusConnectionSignalSubscribe, gioLib, "g_dbus_connection_signal_subscribe")
 	})
 }
 
@@ -95,9 +78,9 @@ func notifyCapabilities() map[string]bool {
 			if reply == 0 {
 				return caps
 			}
-			defer gVariantUnref(reply)
-			list := gVariantGetChildValue(reply, 0)
-			defer gVariantUnref(list)
+			defer ffi.GVariantUnref(reply)
+			list := ffi.GVariantGetChildValue(reply, 0)
+			defer ffi.GVariantUnref(list)
 			for _, c := range variantStringArray(list) {
 				caps[c] = true
 			}
@@ -121,7 +104,7 @@ func noticeScheduler() *linuxNotificationScheduler {
 				if reply == 0 {
 					return false
 				}
-				gVariantUnref(reply)
+				ffi.GVariantUnref(reply)
 				return true
 			},
 			func(appID string, n driver.Notification) bool {
@@ -161,7 +144,7 @@ func closeShownNotices(id string) {
 	notices.mu.Unlock()
 	if bus := sessionBus(); bus != 0 {
 		for _, sid := range ids {
-			gVariantUnrefNonZero(dbusCall(bus, notifyName, notifyPath, notifyIface, "CloseNotification", gVariantNewUint32(sid)))
+			gVariantUnrefNonZero(dbusCall(bus, notifyName, notifyPath, notifyIface, "CloseNotification", ffi.GVariantNewUint32(sid)))
 		}
 	}
 }
@@ -174,7 +157,7 @@ func (w *window) notificationPermissionGuide(id uint32) {
 		st := driver.PermissionUnavailable
 		if bus := sessionBus(); bus != 0 {
 			if reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetServerInformation"); reply != 0 {
-				gVariantUnref(reply)
+				ffi.GVariantUnref(reply)
 				st = driver.PermissionGranted
 			}
 		}
@@ -194,11 +177,11 @@ func (w *window) notify(it *driver.MountItem) {
 		notices.subscribed = true
 		notices.server, notices.app, notices.reply = map[string]uint32{}, map[uint32]string{}, map[uint32]string{}
 		if bus := sessionBus(); bus != 0 {
-			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("ActionInvoked"),
+			ffi.GDbusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("ActionInvoked"),
 				cstr(notifyPath), nil, 0, cbNotificationAction, 0, 0)
-			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("NotificationReplied"),
+			ffi.GDbusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("NotificationReplied"),
 				cstr(notifyPath), nil, 0, cbNotificationReplied, 0, 0)
-			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("NotificationClosed"),
+			ffi.GDbusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("NotificationClosed"),
 				cstr(notifyPath), nil, 0, cbNotificationClosed, 0, 0)
 		}
 	}
@@ -223,7 +206,7 @@ func (w *window) notify(it *driver.MountItem) {
 				p := driver.NotificationsUnavailable
 				if bus != 0 {
 					if reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "GetServerInformation"); reply != 0 {
-						gVariantUnref(reply)
+						ffi.GVariantUnref(reply)
 						p = driver.NotificationsGranted
 					}
 				}
@@ -244,19 +227,19 @@ func setLauncherBadge(bus uintptr, appID string, count uint32) {
 		return
 	}
 	bindLauncherEntry()
-	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 	entries := []uintptr{
-		gVariantNewDictEntry(str("count"), gVariantNewVariant(gVariantNewInt64(int64(count)))),
-		gVariantNewDictEntry(str("count-visible"), gVariantNewVariant(gVariantNewBoolean(boolInt(count != 0)))),
+		ffi.GVariantNewDictEntry(str("count"), ffi.GVariantNewVariant(ffi.GVariantNewInt64(int64(count)))),
+		ffi.GVariantNewDictEntry(str("count-visible"), ffi.GVariantNewVariant(ffi.GVariantNewBoolean(boolInt(count != 0)))),
 	}
-	t := gVariantTypeNew(cstr("{sv}"))
-	defer gVariantTypeFree(t)
-	args := []uintptr{str(launcherEntryURI(appID)), gVariantNewArray(t, &entries[0], uintptr(len(entries)))}
-	params := gVariantNewTuple(&args[0], uintptr(len(args)))
+	t := ffi.GVariantTypeNew(cstr("{sv}"))
+	defer ffi.GVariantTypeFree(t)
+	args := []uintptr{str(launcherEntryURI(appID)), ffi.GVariantNewArray(t, &entries[0], uintptr(len(entries)))}
+	params := ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	var err uintptr
-	gDBusConnectionEmitSignal(bus, nil, cstr(launcherEntryPath(appID)), cstr("com.canonical.Unity.LauncherEntry"), cstr("Update"), params, &err)
+	ffi.GDbusConnectionEmitSignal(bus, nil, cstr(launcherEntryPath(appID)), cstr("com.canonical.Unity.LauncherEntry"), cstr("Update"), params, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 }
 
@@ -276,17 +259,17 @@ func setLauncherProgress(bus uintptr, appID string, progress driver.TaskProgress
 	visible := progress.State != driver.TaskProgressNone
 	value := progress.BarFraction()
 	entries := []uintptr{
-		gVariantNewDictEntry(gVariantNewString(cstr("progress")), gVariantNewVariant(gVariantNewDouble(value))),
-		gVariantNewDictEntry(gVariantNewString(cstr("progress-visible")), gVariantNewVariant(gVariantNewBoolean(boolInt(visible)))),
+		ffi.GVariantNewDictEntry(ffi.GVariantNewString(cstr("progress")), ffi.GVariantNewVariant(ffi.GVariantNewDouble(value))),
+		ffi.GVariantNewDictEntry(ffi.GVariantNewString(cstr("progress-visible")), ffi.GVariantNewVariant(ffi.GVariantNewBoolean(boolInt(visible)))),
 	}
-	t := gVariantTypeNew(cstr("{sv}"))
-	defer gVariantTypeFree(t)
-	args := []uintptr{gVariantNewString(cstr(launcherEntryURI(appID))), gVariantNewArray(t, &entries[0], uintptr(len(entries)))}
-	params := gVariantNewTuple(&args[0], uintptr(len(args)))
+	t := ffi.GVariantTypeNew(cstr("{sv}"))
+	defer ffi.GVariantTypeFree(t)
+	args := []uintptr{ffi.GVariantNewString(cstr(launcherEntryURI(appID))), ffi.GVariantNewArray(t, &entries[0], uintptr(len(entries)))}
+	params := ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	var err uintptr
-	gDBusConnectionEmitSignal(bus, nil, cstr(launcherEntryPath(appID)), cstr("com.canonical.Unity.LauncherEntry"), cstr("Update"), params, &err)
+	ffi.GDbusConnectionEmitSignal(bus, nil, cstr(launcherEntryPath(appID)), cstr("com.canonical.Unity.LauncherEntry"), cstr("Update"), params, &err)
 	if err != 0 {
-		gErrorFree(err)
+		ffi.GErrorFree(err)
 	}
 }
 
@@ -304,17 +287,12 @@ func launcherEntryPath(appID string) string {
 	return "/com/canonical/unity/launcherentry/" + string(b)
 }
 
-var (
-	gVariantNewInt64          func(v int64) uintptr
-	gDBusConnectionEmitSignal func(conn uintptr, destination, path, iface, signal *byte, params uintptr, err *uintptr) int32
-)
-
 var bindLauncherEntryOnce sync.Once
 
 func bindLauncherEntry() {
 	bindLauncherEntryOnce.Do(func() {
-		purego.RegisterLibFunc(&gVariantNewInt64, glibLib, "g_variant_new_int64")
-		purego.RegisterLibFunc(&gDBusConnectionEmitSignal, gioLib, "g_dbus_connection_emit_signal")
+		bindSym(&ffi.Sym.GVariantNewInt64, glibLib, "g_variant_new_int64")
+		bindSym(&ffi.Sym.GDbusConnectionEmitSignal, gioLib, "g_dbus_connection_emit_signal")
 	})
 }
 
@@ -329,18 +307,18 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 	notices.mu.Lock()
 	replaces := notices.server[n.ID]
 	notices.mu.Unlock()
-	str := func(s string) uintptr { return gVariantNewString(cstr(s)) }
+	str := func(s string) uintptr { return ffi.GVariantNewString(cstr(s)) }
 	actions := []uintptr{str("default"), str("")}
-	hints := []uintptr{gVariantNewDictEntry(str("desktop-entry"), gVariantNewVariant(str(appID)))}
+	hints := []uintptr{ffi.GVariantNewDictEntry(str("desktop-entry"), ffi.GVariantNewVariant(str(appID)))}
 	switch {
 	case n.Silent:
-		hints = append(hints, gVariantNewDictEntry(str("suppress-sound"), gVariantNewVariant(gVariantNewBoolean(1))))
+		hints = append(hints, ffi.GVariantNewDictEntry(str("suppress-sound"), ffi.GVariantNewVariant(ffi.GVariantNewBoolean(1))))
 	case n.Sound.File != "":
 		// The server plays a file by its absolute path; the app's resources are where asset: paths resolve.
 		file := filepath.Join(imageload.ResourceRoot, filepath.FromSlash(n.Sound.File))
-		hints = append(hints, gVariantNewDictEntry(str("sound-file"), gVariantNewVariant(str(file))))
+		hints = append(hints, ffi.GVariantNewDictEntry(str("sound-file"), ffi.GVariantNewVariant(str(file))))
 	case n.Sound.Name != "":
-		hints = append(hints, gVariantNewDictEntry(str("sound-name"), gVariantNewVariant(str(n.Sound.Name))))
+		hints = append(hints, ffi.GVariantNewDictEntry(str("sound-name"), ffi.GVariantNewVariant(str(n.Sound.Name))))
 	}
 	if !n.Icon.Empty() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -349,21 +327,21 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 		}, 512)
 		cancel()
 		if w > 0 && h > 0 && len(pix) >= w*h*4 {
-			byteType := gVariantTypeNew(cstr("y"))
-			dataVal := gVariantNewFixedArrayNotif(byteType, unsafe.Pointer(&pix[0]), uintptr(w*h*4), 1)
+			byteType := ffi.GVariantTypeNew(cstr("y"))
+			dataVal := ffi.GVariantNewFixedArray(byteType, unsafe.Pointer(&pix[0]), uintptr(w*h*4), 1)
 			runtime.KeepAlive(pix)
-			gVariantTypeFree(byteType)
+			ffi.GVariantTypeFree(byteType)
 			imgTuple := []uintptr{
-				gVariantNewInt32(int32(w)),
-				gVariantNewInt32(int32(h)),
-				gVariantNewInt32(int32(w * 4)),
-				gVariantNewBoolean(1),
-				gVariantNewInt32(8),
-				gVariantNewInt32(4),
+				ffi.GVariantNewInt32(int32(w)),
+				ffi.GVariantNewInt32(int32(h)),
+				ffi.GVariantNewInt32(int32(w * 4)),
+				ffi.GVariantNewBoolean(1),
+				ffi.GVariantNewInt32(8),
+				ffi.GVariantNewInt32(4),
 				dataVal,
 			}
-			hints = append(hints, gVariantNewDictEntry(str("image-data"),
-				gVariantNewVariant(gVariantNewTuple(&imgTuple[0], uintptr(len(imgTuple))))))
+			hints = append(hints, ffi.GVariantNewDictEntry(str("image-data"),
+				ffi.GVariantNewVariant(ffi.GVariantNewTuple(&imgTuple[0], uintptr(len(imgTuple))))))
 		}
 	}
 	caps := notifyCapabilities()
@@ -376,24 +354,24 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 			replyAction = a.ID
 			actions = append(actions, str("inline-reply"), str(a.Title))
 			if a.ReplyPlaceholder != "" {
-				hints = append(hints, gVariantNewDictEntry(str("x-kde-reply-placeholder-text"), gVariantNewVariant(str(a.ReplyPlaceholder))))
+				hints = append(hints, ffi.GVariantNewDictEntry(str("x-kde-reply-placeholder-text"), ffi.GVariantNewVariant(str(a.ReplyPlaceholder))))
 			}
 			continue
 		}
 		actions = append(actions, str(notifyActionKey+a.ID), str(a.Title))
 	}
 	reply := dbusCall(bus, notifyName, notifyPath, notifyIface, "Notify",
-		str(appID), gVariantNewUint32(replaces), str(appID), str(n.Title), str(n.Body),
-		gVariantNewArray(0, &actions[0], uintptr(len(actions))),
-		gVariantNewArray(0, &hints[0], uintptr(len(hints))),
-		gVariantNewInt32(-1))
+		str(appID), ffi.GVariantNewUint32(replaces), str(appID), str(n.Title), str(n.Body),
+		ffi.GVariantNewArray(0, &actions[0], uintptr(len(actions))),
+		ffi.GVariantNewArray(0, &hints[0], uintptr(len(hints))),
+		ffi.GVariantNewInt32(-1))
 	if reply == 0 {
 		return false
 	}
-	child := gVariantGetChildValue(reply, 0)
-	id := gVariantGetUint32(child)
-	gVariantUnref(child)
-	gVariantUnref(reply)
+	child := ffi.GVariantGetChildValue(reply, 0)
+	id := ffi.GVariantGetUint32(child)
+	ffi.GVariantUnref(child)
+	ffi.GVariantUnref(reply)
 	notices.mu.Lock()
 	delete(notices.app, replaces)
 	delete(notices.reply, replaces)
@@ -408,9 +386,9 @@ func showNotice(bus uintptr, appID string, n driver.Notification) bool {
 // noticeOf returns the app's ID of the server's notification a signal's
 // parameters name first, "" when the app did not show it.
 func noticeOf(params uintptr) (uint32, string) {
-	child := gVariantGetChildValue(params, 0)
-	id := gVariantGetUint32(child)
-	gVariantUnref(child)
+	child := ffi.GVariantGetChildValue(params, 0)
+	id := ffi.GVariantGetUint32(child)
+	ffi.GVariantUnref(child)
 	notices.mu.Lock()
 	defer notices.mu.Unlock()
 	return id, notices.app[id]
@@ -421,7 +399,7 @@ func notificationActionCallback(conn, sender, path, iface, signal, params, data 
 	key := variantString(params, 1)
 	if key == "default" {
 		if w, appID := takeNotice(params); w != nil {
-			gtkWindowPresent(w.win)
+			ffi.GtkWindowPresent(w.win)
 			w.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: appID})
 		}
 	} else if action, ok := strings.CutPrefix(key, notifyActionKey); ok {

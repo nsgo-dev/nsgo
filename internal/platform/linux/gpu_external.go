@@ -9,18 +9,10 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // EGL entry points for importing DMA-BUFs (gpu_gl_external.go), bound once through libepoxy.
-var (
-	eglCreateImageKHR            func(dpy, ctx uintptr, target uint32, buffer uintptr, attribs *int32) uintptr
-	eglDestroyImageKHR           func(dpy, image uintptr) uint32
-	eglGetError                  func() int32
-	glEGLImageTargetTexture2DOES func(target uint32, image uintptr)
-	epoxyHasEGLExtension         func(dpy uintptr, name *byte) bool
-	epoxyHasGLExtension          func(name *byte) bool
-	eglGetCurrentDisplay         func() uintptr
-)
 
 // loadEGLImport binds them once, from any goroutine: GTK's main thread or a headless device's render goroutine.
 var (
@@ -41,29 +33,29 @@ func loadEGLImport() bool {
 			}
 			ok := true
 			// libepoxy's GL and EGL functions are pointer variables it resolves on the first call; its own are functions.
-			pointer := func(out any, name string) {
+			pointer := func(out *uintptr, name string) {
 				addr, err := purego.Dlsym(epoxy, "epoxy_"+name)
 				if err != nil || *(*uintptr)(cPointer(addr)) == 0 {
 					ok = false
 					return
 				}
-				purego.RegisterFunc(out, *(*uintptr)(cPointer(addr)))
+				*out = *(*uintptr)(cPointer(addr))
 			}
-			function := func(lib uintptr, out any, name string) {
+			function := func(lib uintptr, out *uintptr, name string) {
 				addr, err := purego.Dlsym(lib, name)
 				if err != nil {
 					ok = false
 					return
 				}
-				purego.RegisterFunc(out, addr)
+				*out = addr
 			}
-			pointer(&eglCreateImageKHR, "eglCreateImageKHR")
-			pointer(&eglDestroyImageKHR, "eglDestroyImageKHR")
-			pointer(&eglGetError, "eglGetError")
-			pointer(&eglGetCurrentDisplay, "eglGetCurrentDisplay")
-			pointer(&glEGLImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES")
-			function(epoxy, &epoxyHasEGLExtension, "epoxy_has_egl_extension")
-			function(epoxy, &epoxyHasGLExtension, "epoxy_has_gl_extension")
+			pointer(&ffi.Sym.EGLCreateImageKHR, "eglCreateImageKHR")
+			pointer(&ffi.Sym.EGLDestroyImageKHR, "eglDestroyImageKHR")
+			pointer(&ffi.Sym.EGLGetError, "eglGetError")
+			pointer(&ffi.Sym.EGLGetCurrentDisplay, "eglGetCurrentDisplay")
+			pointer(&ffi.Sym.GLEGLImageTargetTexture2DOES, "glEGLImageTargetTexture2DOES")
+			function(epoxy, &ffi.Sym.EpoxyHasEglExtension, "epoxy_has_egl_extension")
+			function(epoxy, &ffi.Sym.EpoxyHasGlExtension, "epoxy_has_gl_extension")
 			return ok
 		}()
 	})
@@ -82,7 +74,7 @@ func newEGLImporter() *eglImporter {
 		return nil
 	}
 	// EGL_NO_DISPLAY unless the current context is an EGL one.
-	dpy := eglGetCurrentDisplay()
+	dpy := ffi.EGLGetCurrentDisplay()
 	if dpy == 0 {
 		return nil
 	}
@@ -102,20 +94,26 @@ func newEGLImporter() *eglImporter {
 func (e *eglImporter) Modifiers() bool { return e.modifiers }
 
 func (e *eglImporter) CreateDMABufImage(attribs []int32) (uintptr, error) {
-	img := eglCreateImageKHR(e.dpy, 0, glgpu.EGLLinuxDMABufTarget, 0, &attribs[0])
+	img := ffi.EGLCreateImageKHR(e.dpy, 0, glgpu.EGLLinuxDMABufTarget, 0, &attribs[0])
 	runtime.KeepAlive(attribs)
 	if img == 0 {
-		return 0, fmt.Errorf("eglCreateImageKHR of a DMA-BUF failed with EGL error %#x", eglGetError())
+		return 0, fmt.Errorf("eglCreateImageKHR of a DMA-BUF failed with EGL error %#x", ffi.EGLGetError())
 	}
 	return img, nil
 }
 
 func (e *eglImporter) DestroyImage(image uintptr) {
-	eglDestroyImageKHR(e.dpy, image)
+	ffi.EGLDestroyImageKHR(e.dpy, image)
 }
 
 func (e epoxyGL) EGLImageTargetTexture2D(target uint32, image uintptr) {
-	if glEGLImageTargetTexture2DOES != nil {
-		glEGLImageTargetTexture2DOES(target, image)
+	if ffi.Sym.GLEGLImageTargetTexture2DOES != 0 {
+		ffi.GLEGLImageTargetTexture2DOES(target, image)
 	}
 }
+
+func epoxyHasEGLExtension(dpy uintptr, name *byte) bool {
+	return ffi.EpoxyHasEglExtension(dpy, name) != 0
+}
+
+func epoxyHasGLExtension(name *byte) bool { return ffi.EpoxyHasGlExtension(name) != 0 }

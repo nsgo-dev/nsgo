@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -42,8 +43,7 @@ func TestWebProcessTerminatedReloadsThePage(t *testing.T) {
 	if err := openWebKit(); err != nil {
 		t.Skip(err)
 	}
-	var terminate func(uintptr)
-	purego.RegisterLibFunc(&terminate, purego.RTLD_DEFAULT, "webkit_web_view_terminate_web_process")
+	bindSym(&ffi.Sym.WebkitWebViewTerminateWebProcess, purego.RTLD_DEFAULT, "webkit_web_view_terminate_web_process")
 	var requests atomic.Int32
 	hold := make(chan struct{})
 	var release sync.Once
@@ -96,7 +96,7 @@ func TestWebProcessTerminatedReloadsThePage(t *testing.T) {
 		w.onLoop(t, func() {
 			for _, v := range w.views {
 				if v != nil && v.web != nil && v.web.widget != 0 {
-					terminate(v.web.widget)
+					ffi.WebkitWebViewTerminateWebProcess(v.web.widget)
 					return
 				}
 			}
@@ -190,8 +190,7 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	if err := openWebKit(); err != nil {
 		t.Skip(err)
 	}
-	var terminate func(uintptr)
-	purego.RegisterLibFunc(&terminate, purego.RTLD_DEFAULT, "webkit_web_view_terminate_web_process")
+	bindSym(&ffi.Sym.WebkitWebViewTerminateWebProcess, purego.RTLD_DEFAULT, "webkit_web_view_terminate_web_process")
 
 	var slowRelease atomic.Pointer[chan struct{}]
 	resetSlow := func() chan struct{} {
@@ -386,7 +385,7 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 				t.Error("no WebKitGTK view")
 				return
 			}
-			terminate(wv.widget)
+			ffi.WebkitWebViewTerminateWebProcess(wv.widget)
 		})
 	}
 	// tripDoubleTermination terminates once while holding the auto-reload on

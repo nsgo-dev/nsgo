@@ -3,9 +3,11 @@
 package linux
 
 import (
-	"github.com/ebitengine/purego"
+	"unsafe"
+
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/caption"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -22,20 +24,16 @@ var captionIconNames = [...]string{
 }
 
 var (
-	gtkIconThemeGetForDisplay            func(uintptr) uintptr
-	gtkIconThemeLookupIcon               func(uintptr, *byte, uintptr, int32, int32, int32, uint32) uintptr
-	gtkIconPaintableGetIconName          func(uintptr) uintptr
-	gtkSymbolicPaintableSnapshotSymbolic func(uintptr, uintptr, float64, float64, *[5]gdkRGBA, uintptr)
-	cbCaptionIconThemeChanged            uintptr
+	cbCaptionIconThemeChanged uintptr
 )
 
 func bindCaptionIcons() {
-	bindSyscall(&gtkIconThemeGetForDisplay, gtkLib, "gtk_icon_theme_get_for_display")
-	bindSyscall(&gtkIconPaintableGetIconName, gtkLib, "gtk_icon_paintable_get_icon_name")
-	purego.RegisterLibFunc(&gtkIconThemeLookupIcon, gtkLib, "gtk_icon_theme_lookup_icon")
+	bindSym(&ffi.Sym.GtkIconThemeGetForDisplay, gtkLib, "gtk_icon_theme_get_for_display")
+	bindSym(&ffi.Sym.GtkIconPaintableGetIconName, gtkLib, "gtk_icon_paintable_get_icon_name")
+	bindSym(&ffi.Sym.GtkIconThemeLookupIcon, gtkLib, "gtk_icon_theme_lookup_icon")
 	// GtkIconPaintable implements GtkSymbolicPaintable since GTK 4.6.
-	purego.RegisterLibFunc(&gtkSymbolicPaintableSnapshotSymbolic, gtkLib, "gtk_symbolic_paintable_snapshot_symbolic")
-	cbCaptionIconThemeChanged = newCallback(captionIconThemeChanged)
+	bindSym(&ffi.Sym.GtkSymbolicPaintableSnapshotSymbolic, gtkLib, "gtk_symbolic_paintable_snapshot_symbolic")
+	cbCaptionIconThemeChanged = ffi.CaptionIconThemeChanged(captionIconThemeChanged)
 }
 
 // captionIcons caches owned paintables (including misses) for the surface's
@@ -54,13 +52,13 @@ type captionIcons struct {
 
 func (w *window) captionIcons() *captionIcons {
 	icons := &w.caption.icons
-	if display := gtkWidgetGetDisplay(w.surface); display != icons.display {
+	if display := ffi.GtkWidgetGetDisplay(w.surface); display != icons.display {
 		icons.release()
 		icons.display = display
-		icons.theme = gtkIconThemeGetForDisplay(display)
+		icons.theme = ffi.GtkIconThemeGetForDisplay(display)
 		icons.handler = gSignalConnect(icons.theme, "changed", cbCaptionIconThemeChanged, w.handle)
 	}
-	scale, direction := gtkWidgetGetScaleFactor(w.surface), gtkWidgetGetDirection(w.surface)
+	scale, direction := ffi.GtkWidgetGetScaleFactor(w.surface), ffi.GtkWidgetGetDirection(w.surface)
 	if scale != icons.scale || direction != icons.direction {
 		icons.clear()
 		icons.scale, icons.direction = scale, direction
@@ -74,10 +72,10 @@ func (c *captionIcons) paintable(b caption.Button, maximized bool) uintptr {
 	}
 	if bit := uint8(1) << b; c.lookedUp&bit == 0 {
 		c.lookedUp |= bit
-		icon := gtkIconThemeLookupIcon(c.theme, cstr(captionIconNames[b]), 0, captionIconSize, c.scale, c.direction, gtkIconLookupForceSymbolic)
+		icon := ffi.GtkIconThemeLookupIcon(c.theme, cstr(captionIconNames[b]), 0, captionIconSize, c.scale, c.direction, gtkIconLookupForceSymbolic)
 		// Inspect the resolved name: lookup can select a directional variant
 		// or return image-missing even when has_icon saw an unsupported file.
-		if goString(gtkIconPaintableGetIconName(icon)) == "image-missing" {
+		if goString(ffi.GtkIconPaintableGetIconName(icon)) == "image-missing" {
 			gObjectUnref(icon)
 		} else {
 			c.icons[b] = icon
@@ -92,10 +90,10 @@ func (c *captionIcons) snapshot(icon, snap uintptr, x, y float32, fg driver.Colo
 	// Caption glyphs use one color for all symbolic roles, including GTK
 	// 4.22's accent role. Older versions use the first four entries.
 	c.colors = [5]gdkRGBA{col, col, col, col, col}
-	gtkSnapshotSave(snap)
+	ffi.GtkSnapshotSave(snap)
 	gtkSnapshotTranslate(snap, &c.origin)
 	gtkSymbolicPaintableSnapshotSymbolic(icon, snap, captionIconSize, captionIconSize, &c.colors, uintptr(len(c.colors)))
-	gtkSnapshotRestore(snap)
+	ffi.GtkSnapshotRestore(snap)
 }
 
 func captionIconThemeChanged(_ uintptr, handle uintptr) {
@@ -123,4 +121,8 @@ func (c *captionIcons) release() {
 		c.clear()
 		c.theme, c.display, c.handler = 0, 0, 0
 	}
+}
+
+func gtkSymbolicPaintableSnapshotSymbolic(a0 uintptr, a1 uintptr, a2 float64, a3 float64, a4 *[5]gdkRGBA, a5 uintptr) {
+	ffi.GtkSymbolicPaintableSnapshotSymbolic(a0, a1, a2, a3, unsafe.Pointer(a4), a5)
 }

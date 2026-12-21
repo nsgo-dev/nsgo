@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
@@ -39,8 +40,10 @@ func loadVulkanLoader() (uintptr, error) {
 	return vkGetInst, vkLibErr
 }
 
+// vkCall calls a Vulkan function through c0 as a leaf: NSGo installs no
+// debug messenger or allocation callbacks, so Vulkan never runs Go.
+//
 //go:uintptrescapes
 func vkCall(fn uintptr, args ...uintptr) uintptr {
-	r, _, _ := purego.SyscallN(fn, args...)
-	return r
+	return ffi.CallLeaf(fn, args...)
 }

@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestViewClassUsesGTKContains checks NsgoView keeps GtkWidget's own
@@ -25,8 +24,8 @@ func TestViewClassUsesGTKContains(t *testing.T) {
 	waitForTitle(t, w, "nsgo-contains")
 	var got, want uintptr
 	w.onLoop(t, func() {
-		class := gTypeClassRef(viewType)
-		parent := gTypeClassPeekParent(class)
+		class := ffi.GTypeClassRef(viewType)
+		parent := ffi.GTypeClassPeekParent(class)
 		got = *(*uintptr)(cPointer(class + offContains))
 		want = *(*uintptr)(cPointer(parent + offContains))
 	})
@@ -63,8 +62,7 @@ func TestNativePickingFollowsPointerEvents(t *testing.T) {
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 360, Height: 200})
 	waitForTitle(t, w, title)
-	var getCanTarget func(uintptr) int32
-	purego.RegisterLibFunc(&getCanTarget, gtkLib, "gtk_widget_get_can_target")
+	bindSym(&ffi.Sym.GtkWidgetGetCanTarget, gtkLib, "gtk_widget_get_can_target")
 	var (
 		below, none, boxnone, pickedBelow, pickedField uintptr
 		field                                          *view
@@ -74,7 +72,7 @@ func TestNativePickingFollowsPointerEvents(t *testing.T) {
 	for {
 		var ready bool
 		w.onLoop(t, func() {
-			ready = gtkWidgetGetMapped(w.surface) != 0 && gtkWidgetGetWidth(w.surface) >= 360
+			ready = ffi.GtkWidgetGetMapped(w.surface) != 0 && gtkWidgetGetWidth(w.surface) >= 360
 			field = nil
 			for _, v := range w.views {
 				if v == nil {
@@ -89,7 +87,7 @@ func TestNativePickingFollowsPointerEvents(t *testing.T) {
 					boxnone = v.widget
 				case "field":
 					field = v
-					ready = ready && v.entry != 0 && gtkWidgetGetMapped(v.entry) != 0
+					ready = ready && v.entry != 0 && ffi.GtkWidgetGetMapped(v.entry) != 0
 				}
 			}
 			ready = ready && below != 0 && none != 0 && boxnone != 0
@@ -103,8 +101,8 @@ func TestNativePickingFollowsPointerEvents(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	w.onLoop(t, func() {
-		noneTarget = getCanTarget(none)
-		boxTarget = getCanTarget(boxnone)
+		noneTarget = ffi.GtkWidgetGetCanTarget(none)
+		boxTarget = ffi.GtkWidgetGetCanTarget(boxnone)
 		pickedBelow = gtkWidgetPick(w.surface, 50, 50, gtkPickDefault)
 		if b, ok := w.surfaceBounds(field); ok {
 			pickedField = gtkWidgetPick(w.surface, float64(b.Origin.X+b.Size.Width/2), float64(b.Origin.Y+b.Size.Height/2), gtkPickDefault)
@@ -123,7 +121,7 @@ func TestNativePickingFollowsPointerEvents(t *testing.T) {
 		t.Fatal("box-none field never mounted an entry")
 	}
 	foundField := false
-	for p := pickedField; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
+	for p := pickedField; p != 0 && p != w.surface; p = ffi.GtkWidgetGetParent(p) {
 		if w.entries[p] == field {
 			foundField = true
 			break
@@ -161,7 +159,7 @@ func TestPickPassesThroughASiblingBoxNoneLayer(t *testing.T) {
 	for {
 		var ready bool
 		w.onLoop(t, func() {
-			if gtkWidgetGetMapped(w.surface) == 0 {
+			if ffi.GtkWidgetGetMapped(w.surface) == 0 {
 				return
 			}
 			field, layer = nil, nil
@@ -180,7 +178,7 @@ func TestPickPassesThroughASiblingBoxNoneLayer(t *testing.T) {
 			if gtkWidgetComputeBounds(field.widget, w.surface, &fb) == 0 || gtkWidgetComputeBounds(layer.widget, w.surface, &lb) == 0 {
 				return
 			}
-			ready = gtkWidgetGetMapped(field.entry) != 0 && fb.x == 40 && fb.y == 40 && lb.w == 360 && lb.h == 200
+			ready = ffi.GtkWidgetGetMapped(field.entry) != 0 && fb.x == 40 && fb.y == 40 && lb.w == 360 && lb.h == 200
 		})
 		if ready {
 			break
@@ -197,7 +195,7 @@ func TestPickPassesThroughASiblingBoxNoneLayer(t *testing.T) {
 			picked = gtkWidgetPick(w.surface, float64(b.Origin.X+b.Size.Width/2), float64(b.Origin.Y+b.Size.Height/2), gtkPickDefault)
 		}
 		// gtkWidgetPick must reach the field's entry (or a child of it).
-		for p := picked; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
+		for p := picked; p != 0 && p != w.surface; p = ffi.GtkWidgetGetParent(p) {
 			if w.entries[p] == field {
 				pickedField = true
 				break
@@ -250,7 +248,7 @@ func TestBoxNoneSwitchRemakesWidget(t *testing.T) {
 			if b, ok := w.surfaceBounds(field); ok {
 				picked = gtkWidgetPick(w.surface, float64(b.Origin.X+b.Size.Width/2), float64(b.Origin.Y+b.Size.Height/2), gtkPickDefault)
 			}
-			for p := picked; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
+			for p := picked; p != 0 && p != w.surface; p = ffi.GtkWidgetGetParent(p) {
 				if w.entries[p] == field {
 					through = true
 					break
@@ -293,7 +291,7 @@ func TestBoxNoneSwitchRemakesWidget(t *testing.T) {
 				}
 			}
 		})
-		return field != nil && layer != nil && badge != nil && field.entry != 0 && field.allocated && layer.allocated && badge.allocated && gtkWidgetGetMapped(w.surface) != 0
+		return field != nil && layer != nil && badge != nil && field.entry != 0 && field.allocated && layer.allocated && badge.allocated && ffi.GtkWidgetGetMapped(w.surface) != 0
 	})
 	waitFor("box-none pick through", func() bool {
 		_, through := pickField()

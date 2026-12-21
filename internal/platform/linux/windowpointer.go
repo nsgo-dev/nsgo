@@ -7,18 +7,14 @@ package linux
 import (
 	"math"
 	"slices"
-
-	"github.com/ebitengine/purego"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 var (
-	gdkSurfaceSetInputRegion  func(surface, region uintptr)
-	gtkWidgetQueueResize      func(widget uintptr)
-	cairoRegionCreate         func() uintptr
-	cairoRegionUnionRectangle func(region uintptr, r *cairoRectInt) int32
-	cairoRegionDestroy        func(region uintptr)
+	gtkWidgetQueueResize func(widget uintptr)
 )
 
 // cairoRectInt is cairo_rectangle_int_t.
@@ -35,11 +31,14 @@ type windowInput struct {
 
 // bindWindowPointer registers the input region's bindings; bind calls it.
 func bindWindowPointer() {
-	purego.RegisterLibFunc(&gdkSurfaceSetInputRegion, gtkLib, "gdk_surface_set_input_region")
-	purego.RegisterLibFunc(&gtkWidgetQueueResize, gtkLib, "gtk_widget_queue_resize")
-	purego.RegisterLibFunc(&cairoRegionCreate, cairoLib, "cairo_region_create")
-	purego.RegisterLibFunc(&cairoRegionUnionRectangle, cairoLib, "cairo_region_union_rectangle")
-	purego.RegisterLibFunc(&cairoRegionDestroy, cairoLib, "cairo_region_destroy")
+	bindSym(&ffi.Sym.GdkSurfaceSetInputRegion, gtkLib, "gdk_surface_set_input_region")
+	bindSym(&ffi.Sym.GtkWidgetQueueResize, gtkLib, "gtk_widget_queue_resize")
+	if ffi.Sym.GtkWidgetQueueResize != 0 {
+		gtkWidgetQueueResize = ffi.GtkWidgetQueueResize
+	}
+	bindSym(&ffi.Sym.CairoRegionCreate, cairoLib, "cairo_region_create")
+	bindSym(&ffi.Sym.CairoRegionUnionRectangle, cairoLib, "cairo_region_union_rectangle")
+	bindSym(&ffi.Sym.CairoRegionDestroy, cairoLib, "cairo_region_destroy")
 }
 
 // setPointerEvents makes the window take the pointer as mode says, from its next frame.
@@ -52,7 +51,7 @@ func (w *window) setPointerEvents(mode driver.WindowPointerEvents) {
 		if w.input.set {
 			w.input.set, w.input.rects = false, nil
 			if surface := gtkNativeGetSurface(w.win); surface != 0 {
-				gdkSurfaceSetInputRegion(surface, 0)
+				ffi.GdkSurfaceSetInputRegion(surface, 0)
 			}
 			// GTK sets its own again as it allocates the window.
 			gtkWidgetQueueResize(w.win)
@@ -78,12 +77,12 @@ func (w *window) updateInputRegion() {
 	if w.input.set && !w.input.stale && slices.Equal(rects, w.input.rects) {
 		return
 	}
-	region := cairoRegionCreate()
+	region := ffi.CairoRegionCreate()
 	for i := range rects {
 		cairoRegionUnionRectangle(region, &rects[i])
 	}
-	gdkSurfaceSetInputRegion(surface, region)
-	cairoRegionDestroy(region)
+	ffi.GdkSurfaceSetInputRegion(surface, region)
+	ffi.CairoRegionDestroy(region)
 	w.input.set, w.input.stale, w.input.rects = true, false, rects
 }
 
@@ -136,4 +135,8 @@ func intersectRect(a, b grapheneRect) grapheneRect {
 		return grapheneRect{}
 	}
 	return grapheneRect{x0, y0, x1 - x0, y1 - y0}
+}
+
+func cairoRegionUnionRectangle(region uintptr, r *cairoRectInt) int32 {
+	return ffi.CairoRegionUnionRectangle(region, unsafe.Pointer(r))
 }

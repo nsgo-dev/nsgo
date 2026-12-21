@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // runDescent is how far below the baseline the font Pango draws the bytes
@@ -73,10 +74,10 @@ func fontDescent(font uintptr) driver.Points {
 		}
 		clear(fontDescents.byFont)
 	}
-	m := pangoFontGetMetrics(font, 0)
-	d := fromPango(pangoFontMetricsDescent(m))
-	pangoFontMetricsUnref(m)
-	gObjectRef(font)
+	m := ffi.PangoFontGetMetrics(font, 0)
+	d := fromPango(ffi.PangoFontMetricsGetDescent(m))
+	ffi.PangoFontMetricsUnref(m)
+	ffi.GObjectRef(font)
 	fontDescents.byFont[font] = d
 	return d
 }

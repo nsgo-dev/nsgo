@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 type shaderOps struct {
@@ -76,8 +77,8 @@ var (
 
 func (*window) EnableShaders() {
 	shaderOnce.Do(func() {
-		cbShaderRender = newCallback(shaderRenderCallback)
-		cbShaderUnrealize = newCallback(shaderUnrealizeCallback)
+		cbShaderRender = ffi.ShaderRenderCallback(shaderRenderCallback)
+		cbShaderUnrealize = ffi.ShaderUnrealizeCallback(shaderUnrealizeCallback)
 		shaders.Store(&shaderOps{
 			setShader:       (*window).setShader,
 			setEffect:       (*window).setEffect,
@@ -123,14 +124,14 @@ func (*window) EnableCanvas() {
 
 func (*window) EnableVideo() {
 	videoOnce.Do(func() {
-		cbVideoPrepared = newCallback(videoPreparedCallback)
-		cbVideoPlaying = newCallback(videoPlayingCallback)
-		cbVideoSize = newCallback(videoSizeCallback)
-		cbVideoContents = newCallback(videoContentsCallback)
-		cbVideoEnded = newCallback(videoEndedCallback)
-		cbVideoError = newCallback(videoErrorCallback)
-		cbVideoProgress = newCallback(videoProgressCallback)
-		cbVideoLoadTimeout = newCallback(videoLoadTimeoutCallback)
+		cbVideoPrepared = ffi.VideoPreparedCallback(videoPreparedCallback)
+		cbVideoPlaying = ffi.VideoPlayingCallback(videoPlayingCallback)
+		cbVideoSize = ffi.VideoSizeCallback(videoSizeCallback)
+		cbVideoContents = ffi.VideoContentsCallback(videoContentsCallback)
+		cbVideoEnded = ffi.VideoEndedCallback(videoEndedCallback)
+		cbVideoError = ffi.VideoErrorCallback(videoErrorCallback)
+		cbVideoProgress = ffi.VideoProgressCallback(videoProgressCallback)
+		cbVideoLoadTimeout = ffi.VideoLoadTimeoutCallback(videoLoadTimeoutCallback)
 		videos.Store(&videoOps{
 			configure: (*window).configureVideo,
 			seek: func(v *view, d time.Duration) {
@@ -155,32 +156,32 @@ func (*window) EnableVideo() {
 
 func (*window) EnableWebView() {
 	webOnce.Do(func() {
-		cbWebLoadChanged = newCallback(webLoadChangedCallback)
-		cbWebLoadFailed = newCallback(webLoadFailedCallback)
-		cbWebProcessTerminated = newCallback(webProcessTerminatedCallback)
-		cbWebNavigationChanged = newCallback(webNavigationChangedCallback)
-		cbWebHistoryChanged = newCallback(webHistoryChangedCallback)
-		cbWebResourceStarted = newCallback(webResourceStartedCallback)
-		cbWebPolicy = newCallback(webPolicyCallback)
-		cbWebCreate = newCallback(webCreateCallback)
-		cbWebPermission = newCallback(webPermissionCallback)
-		cbWebMessage = newCallback(webMessageCallback)
-		cbWebMap = newCallback(webMapCallback)
-		cbWebFocusIn = newCallback(webFocusInCallback)
-		cbWebFocusOut = newCallback(webFocusOutCallback)
-		cbWebKey = newCallback(webKeyCallback)
-		cbWebButton = newCallback(webButtonCallback)
-		cbWebMotion = newCallback(webMotionCallback)
-		cbWebScroll = newCallback(webScrollCallback)
-		cbWebScrollBegin = newCallback(webScrollBeginCallback)
-		cbWebScrollEnd = newCallback(webScrollEndCallback)
-		cbWebScrollDecelerate = newCallback(webScrollDecelerateCallback)
-		cbWebDownloadStarted = newCallback(webDownloadStartedCallback)
-		cbWebDownloadDestination = newCallback(webDownloadDestinationCallback)
-		cbWebDownloadReceived = newCallback(webDownloadReceivedCallback)
-		cbWebDownloadFinished = newCallback(webDownloadFinishedCallback)
-		cbWebDownloadFailed = newCallback(webDownloadFailedCallback)
-		cbWebScheme = newCallback(webSchemeCallback)
+		cbWebLoadChanged = ffi.WebLoadChangedCallback(webLoadChangedCallback)
+		cbWebLoadFailed = ffi.WebLoadFailedCallback(webLoadFailedCallback)
+		cbWebProcessTerminated = ffi.WebProcessTerminatedCallback(webProcessTerminatedCallback)
+		cbWebNavigationChanged = ffi.WebNavigationChangedCallback(webNavigationChangedCallback)
+		cbWebHistoryChanged = ffi.WebHistoryChangedCallback(webHistoryChangedCallback)
+		cbWebResourceStarted = ffi.WebResourceStartedCallback(webResourceStartedCallback)
+		cbWebPolicy = ffi.WebPolicyCallback(webPolicyCallback)
+		cbWebCreate = ffi.WebCreateCallback(webCreateCallback)
+		cbWebPermission = ffi.WebPermissionCallback(webPermissionCallback)
+		cbWebMessage = ffi.WebMessageCallback(webMessageCallback)
+		cbWebMap = ffi.WebMapCallback(webMapCallback)
+		cbWebFocusIn = ffi.WebFocusInCallback(webFocusInCallback)
+		cbWebFocusOut = ffi.WebFocusOutCallback(webFocusOutCallback)
+		cbWebKey = ffi.WebKeyCallback(webKeyCallback)
+		cbWebButton = ffi.WebButtonCallback(webButtonCallback)
+		cbWebMotion = ffi.WebMotionCallback(webMotionCallback)
+		cbWebScroll = ffi.WebScrollCallback(webScrollCallback)
+		cbWebScrollBegin = ffi.WebScrollBeginCallback(webScrollBeginCallback)
+		cbWebScrollEnd = ffi.WebScrollEndCallback(webScrollEndCallback)
+		cbWebScrollDecelerate = ffi.WebScrollDecelerateCallback(webScrollDecelerateCallback)
+		cbWebDownloadStarted = ffi.WebDownloadStartedCallback(webDownloadStartedCallback)
+		cbWebDownloadDestination = ffi.WebDownloadDestinationCallback(webDownloadDestinationCallback)
+		cbWebDownloadReceived = ffi.WebDownloadReceivedCallback(webDownloadReceivedCallback)
+		cbWebDownloadFinished = ffi.WebDownloadFinishedCallback(webDownloadFinishedCallback)
+		cbWebDownloadFailed = ffi.WebDownloadFailedCallback(webDownloadFailedCallback)
+		cbWebScheme = ffi.WebSchemeCallback(webSchemeCallback)
 		webViews.Store(&webViewOps{
 			configure:  (*window).configureWeb,
 			command:    (*window).webCommand,
@@ -227,11 +228,11 @@ func (w *window) focusedWeb() *view {
 
 func (*window) EnableGPU() {
 	gpuOnce.Do(func() {
-		cbGPURealize = newCallback(gpuRealizeCallback)
-		cbGPUResize = newCallback(gpuResizeCallback)
-		cbGPURender = newCallback(gpuRenderCallback)
-		cbGPUUnrealize = newCallback(gpuUnrealizeCallback)
-		cbGPUFlush = newCallback(gpuFlushCallback)
+		cbGPURealize = ffi.GpuRealizeCallback(gpuRealizeCallback)
+		cbGPUResize = ffi.GpuResizeCallback(gpuResizeCallback)
+		cbGPURender = ffi.GpuRenderCallback(gpuRenderCallback)
+		cbGPUUnrealize = ffi.GpuUnrealizeCallback(gpuUnrealizeCallback)
+		cbGPUFlush = ffi.GpuFlushCallback(gpuFlushCallback)
 		gpus.Store(&gpuOps{
 			set:      (*window).setGPU,
 			close:    (*window).closeGPU,

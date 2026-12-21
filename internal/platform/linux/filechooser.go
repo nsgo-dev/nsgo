@@ -8,9 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // GTK's own file chooser aborts without this schema.
@@ -22,10 +21,9 @@ const fileChooserPortalVersion = 3
 const fileChooserPortalIface = "org.freedesktop.portal.FileChooser"
 
 var (
-	portalVariantGetUint32 func(v uintptr) uint32
-	bindPortalProbe        = sync.OnceFunc(func() {
+	bindPortalProbe = sync.OnceFunc(func() {
 		bindInputSources()
-		purego.RegisterLibFunc(&portalVariantGetUint32, glibLib, "g_variant_get_uint32")
+		bindSym(&ffi.Sym.GVariantGetUint32, glibLib, "g_variant_get_uint32")
 	})
 )
 
@@ -72,7 +70,7 @@ type portalFileChoice struct {
 
 var bindFileChoicePortal = sync.OnceFunc(func() {
 	bindGlobalHotKeys()
-	cbFileChoiceResponse = newCallback(fileChoiceResponse)
+	cbFileChoiceResponse = ffi.FileChoiceResponse(fileChoiceResponse)
 })
 
 // choosePortalFiles calls method of the FileChooser portal with options,
@@ -101,7 +99,7 @@ func (w *window) choosePortalFiles(method, title string, options func(token stri
 				}
 				c.bus = bus
 				token := portalToken("nsgo_file")
-				c.request = portalRequestPathForSender(goString(gDBusConnectionGetUniqueName(bus)), token)
+				c.request = portalRequestPathForSender(goString(ffi.GDbusConnectionGetUniqueName(bus)), token)
 				if c.request == "" {
 					w.endFileChoice(c, nil, driver.NoFileChooser)
 					return
@@ -114,11 +112,11 @@ func (w *window) choosePortalFiles(method, title string, options func(token stri
 				awaited, opts := c.request, options(token)
 				if !portalQueue().enqueue(func() {
 					reply := portalCall(bus, globalShortcutPath, fileChooserPortalIface, method,
-						gVariantNewString(cstr(parent)), gVariantNewString(cstr(title)), portalVariant("a{sv}", opts))
+						ffi.GVariantNewString(cstr(parent)), ffi.GVariantNewString(cstr(title)), portalVariant("a{sv}", opts))
 					request := ""
 					if reply != 0 {
 						request = portalTupleText(reply, 0)
-						gVariantUnref(reply)
+						ffi.GVariantUnref(reply)
 					}
 					if request == awaited {
 						return
@@ -128,7 +126,7 @@ func (w *window) choosePortalFiles(method, title string, options func(token stri
 						if c.ended || c.request != awaited {
 							return
 						}
-						gDBusConnectionSignalUnsubscribe(c.bus, c.sub)
+						ffi.GDbusConnectionSignalUnsubscribe(c.bus, c.sub)
 						c.sub = 0
 						if request == "" {
 							w.endFileChoice(c, nil, driver.NoFileChooser)
@@ -150,13 +148,13 @@ func (w *window) choosePortalFiles(method, title string, options func(token stri
 }
 
 func subscribeFileChoiceResponse(bus uintptr, request string, handle uintptr) uint32 {
-	return gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
+	return ffi.GDbusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(globalRequestIface), cstr("Response"),
 		cstr(request), nil, 0, cbFileChoiceResponse, handle, 0)
 }
 
 func fileChoiceResponse(conn, sender, path, iface, signal, params, data uintptr) {
 	w := windowOf(data)
-	if w == nil || params == 0 || gVariantNChildren(params) < 2 {
+	if w == nil || params == 0 || ffi.GVariantNChildren(params) < 2 {
 		return
 	}
 	request := goString(path)
@@ -164,17 +162,17 @@ func fileChoiceResponse(conn, sender, path, iface, signal, params, data uintptr)
 		if c.ended || c.request != request {
 			continue
 		}
-		results := gVariantGetChildValue(params, 1)
+		results := ffi.GVariantGetChildValue(params, 1)
 		var uris []string
-		if list := gVariantLookupValue(results, cstr("uris"), 0); list != 0 {
-			for i := range gVariantNChildren(list) {
-				item := gVariantGetChildValue(list, i)
+		if list := ffi.GVariantLookupValue(results, cstr("uris"), 0); list != 0 {
+			for i := range ffi.GVariantNChildren(list) {
+				item := ffi.GVariantGetChildValue(list, i)
 				uris = append(uris, portalValueText(item))
-				gVariantUnref(item)
+				ffi.GVariantUnref(item)
 			}
-			gVariantUnref(list)
+			ffi.GVariantUnref(list)
 		}
-		gVariantUnref(results)
+		ffi.GVariantUnref(results)
 		paths, why := portalFileResult(portalTupleUint32(params, 0), uris)
 		w.endFileChoice(c, paths, why)
 		return
@@ -209,7 +207,7 @@ func (w *window) endFileChoice(c *portalFileChoice, paths []string, why string) 
 	}
 	c.ended = true
 	if c.sub != 0 {
-		gDBusConnectionSignalUnsubscribe(c.bus, c.sub)
+		ffi.GDbusConnectionSignalUnsubscribe(c.bus, c.sub)
 		c.sub = 0
 	}
 	for i, other := range w.fileChoices {
@@ -229,7 +227,7 @@ func (w *window) closeFileChoices() {
 	for _, c := range w.fileChoices {
 		c.ended = true
 		if c.sub != 0 {
-			gDBusConnectionSignalUnsubscribe(c.bus, c.sub)
+			ffi.GDbusConnectionSignalUnsubscribe(c.bus, c.sub)
 			c.sub = 0
 		}
 		if bus, path := c.bus, c.request; bus != 0 && path != "" {
@@ -297,21 +295,21 @@ func portalActivatable() bool {
 		return false
 	}
 	var err uintptr
-	reply := gDBusConnectionCallSync(bus, cstr("org.freedesktop.DBus"), cstr("/org/freedesktop/DBus"),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr("org.freedesktop.DBus"), cstr("/org/freedesktop/DBus"),
 		cstr("org.freedesktop.DBus"), cstr("ListActivatableNames"), 0, 0, 0, -1, 0, &err)
 	if reply == 0 {
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 		}
 		return false
 	}
-	defer gVariantUnref(reply)
-	names := gVariantGetChildValue(reply, 0)
-	defer gVariantUnref(names)
-	for i := range gVariantNChildren(names) {
-		name := gVariantGetChildValue(names, i)
-		found := goString(gVariantGetString(name, 0)) == globalShortcutName
-		gVariantUnref(name)
+	defer ffi.GVariantUnref(reply)
+	names := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(names)
+	for i := range ffi.GVariantNChildren(names) {
+		name := ffi.GVariantGetChildValue(names, i)
+		found := goString(ffi.GVariantGetString(name, 0)) == globalShortcutName
+		ffi.GVariantUnref(name)
 		if found {
 			return true
 		}
@@ -326,25 +324,25 @@ func portalVersion(iface string) uint32 {
 	if bus == 0 {
 		return 0
 	}
-	args := [2]uintptr{gVariantNewString(cstr(iface)), gVariantNewString(cstr("version"))}
+	args := [2]uintptr{ffi.GVariantNewString(cstr(iface)), ffi.GVariantNewString(cstr("version"))}
 	var err uintptr
-	reply := gDBusConnectionCallSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
-		cstr(dbusPropertiesIface), cstr("Get"), gVariantNewTuple(&args[0], 2), 0, 0, -1, 0, &err)
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(globalShortcutName), cstr(globalShortcutPath),
+		cstr(dbusPropertiesIface), cstr("Get"), ffi.GVariantNewTuple(&args[0], 2), 0, 0, -1, 0, &err)
 	if reply == 0 {
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 		}
 		return 0
 	}
-	defer gVariantUnref(reply)
-	boxed := gVariantGetChildValue(reply, 0)
-	defer gVariantUnref(boxed)
-	v := gVariantGetVariant(boxed)
-	defer gVariantUnref(v)
-	if goString(gVariantGetTypeString(v)) != "u" {
+	defer ffi.GVariantUnref(reply)
+	boxed := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(boxed)
+	v := ffi.GVariantGetVariant(boxed)
+	defer ffi.GVariantUnref(v)
+	if goString(ffi.GVariantGetTypeString(v)) != "u" {
 		return 0
 	}
-	return portalVariantGetUint32(v)
+	return ffi.GVariantGetUint32(v)
 }
 
 // portalPickDirectories asks the FileChooser portal for folders.

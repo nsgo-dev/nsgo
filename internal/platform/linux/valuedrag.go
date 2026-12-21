@@ -7,10 +7,9 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // GdkDragCancelReason values from gdk/gdkdrag.h.
@@ -131,18 +130,18 @@ func (w *window) dragPointerDevice(gdkSurf uintptr) uintptr {
 	if w.lastPointerDevice != 0 {
 		return w.lastPointerDevice
 	}
-	if gdkSurf == 0 || gdkSurfaceGetDisplay == nil || gdkDisplayGetDefaultSeat == nil || gdkSeatGetPointer == nil {
+	if gdkSurf == 0 || ffi.Sym.GdkSurfaceGetDisplay == 0 || ffi.Sym.GdkDisplayGetDefaultSeat == 0 || ffi.Sym.GdkSeatGetPointer == 0 {
 		return 0
 	}
-	display := gdkSurfaceGetDisplay(gdkSurf)
+	display := ffi.GdkSurfaceGetDisplay(gdkSurf)
 	if display == 0 {
 		return 0
 	}
-	seat := gdkDisplayGetDefaultSeat(display)
+	seat := ffi.GdkDisplayGetDefaultSeat(display)
 	if seat == 0 {
 		return 0
 	}
-	return gdkSeatGetPointer(seat)
+	return ffi.GdkSeatGetPointer(seat)
 }
 
 func (w *window) startDragSession(cfg *driver.DragSessionConfig) {
@@ -161,7 +160,7 @@ func (w *window) startDragSession(cfg *driver.DragSessionConfig) {
 			})
 		}
 	}
-	if cfg.Type == "" || w.surface == 0 || w.closing.Load() || gdkDragBegin == nil {
+	if cfg.Type == "" || w.surface == 0 || w.closing.Load() || ffi.Sym.GdkDragBegin == 0 {
 		fail()
 		return
 	}
@@ -190,17 +189,17 @@ func (w *window) startDragSession(cfg *driver.DragSessionConfig) {
 	if len(data) > 0 {
 		ptr = unsafe.Pointer(&data[0])
 	}
-	gb := gBytesNew(ptr, uintptr(len(data)))
+	gb := ffi.GBytesNew(ptr, uintptr(len(data)))
 	runtime.KeepAlive(data)
-	content := gdkContentProviderNewForBytes(cstr(mime), gb)
-	gBytesUnref(gb)
+	content := ffi.GdkContentProviderNewForBytes(cstr(mime), gb)
+	ffi.GBytesUnref(gb)
 	if content == 0 {
 		fail()
 		return
 	}
 	actions := driver.EffectiveDragActions(cfg.Actions)
 	gdkActions := gdkDragActions(actions)
-	drag := gdkDragBegin(gdkSurf, device, content, gdkActions, 0, 0)
+	drag := ffi.GdkDragBegin(gdkSurf, device, content, gdkActions, 0, 0)
 	gObjectUnref(content)
 	if drag == 0 {
 		fail()
@@ -239,7 +238,7 @@ func (w *window) startDragSession(cfg *driver.DragSessionConfig) {
 }
 
 func (w *window) applyDragIcon(drag uintptr, src driver.ImageSource, hotspot driver.Point) {
-	if drag == 0 || src.Empty() || gtkDragIconSetFromPaintable == nil {
+	if drag == 0 || src.Empty() || ffi.Sym.GtkDragIconSetFromPaintable == 0 {
 		return
 	}
 	scale := w.displayScale()
@@ -251,14 +250,14 @@ func (w *window) applyDragIcon(drag uintptr, src driver.ImageSource, hotspot dri
 	if len(pix) < img.Width*img.Height*4 {
 		return
 	}
-	gb := gBytesNew(unsafe.Pointer(&pix[0]), uintptr(img.Width*img.Height*4))
+	gb := ffi.GBytesNew(unsafe.Pointer(&pix[0]), uintptr(img.Width*img.Height*4))
 	runtime.KeepAlive(pix)
 	if gb == 0 {
 		return
 	}
 	const bgraPremultiplied = 0
-	tex := gdkMemoryTextureNew(int32(img.Width), int32(img.Height), bgraPremultiplied, gb, uintptr(img.Width*4))
-	gBytesUnref(gb)
+	tex := ffi.GdkMemoryTextureNew(int32(img.Width), int32(img.Height), bgraPremultiplied, gb, uintptr(img.Width*4))
+	ffi.GBytesUnref(gb)
 	if tex == 0 {
 		return
 	}
@@ -269,7 +268,7 @@ func (w *window) applyDragIcon(drag uintptr, src driver.ImageSource, hotspot dri
 		density = 1
 	}
 	hx, hy := driver.ClampHotspotPixels(hotspot, img.Width, img.Height, density)
-	gtkDragIconSetFromPaintable(drag, tex, int32(hx), int32(hy))
+	ffi.GtkDragIconSetFromPaintable(drag, tex, int32(hx), int32(hy))
 }
 
 func (w *window) cancelDragSession(sessionID uint64) {
@@ -280,9 +279,9 @@ func (w *window) cancelDragSession(sessionID uint64) {
 	sess.cancelledByApp = true
 	clearValueDropForSession(sessionID)
 	drag := sess.drag
-	if drag != 0 && !sess.dropDone && gdkDragDropDone != nil {
+	if drag != 0 && !sess.dropDone && ffi.Sym.GdkDragDropDone != 0 {
 		sess.dropDone = true
-		gdkDragDropDone(drag, 0)
+		ffi.GdkDragDropDone(drag, 0)
 	}
 	sess.finish(driver.DragOperationNone, driver.DragEndCancelled)
 }
@@ -299,9 +298,9 @@ func (s *linuxDragSession) finish(op int, reason driver.DragEndReason) {
 	}
 	delete(activeDragByID, s.sessionID)
 	if drag != 0 {
-		if !s.dropDone && gdkDragDropDone != nil {
+		if !s.dropDone && ffi.Sym.GdkDragDropDone != 0 {
 			s.dropDone = true
-			gdkDragDropDone(drag, boolInt(reason == driver.DragEndCompleted))
+			ffi.GdkDragDropDone(drag, boolInt(reason == driver.DragEndCompleted))
 		}
 		gObjectUnref(drag)
 	}
@@ -323,9 +322,9 @@ func dragSessionDropPerformedCallback(drag, data uintptr) {
 		return
 	}
 	sess.dropPerformed = true
-	if !sess.dropDone && gdkDragDropDone != nil {
+	if !sess.dropDone && ffi.Sym.GdkDragDropDone != 0 {
 		sess.dropDone = true
-		gdkDragDropDone(drag, 1)
+		ffi.GdkDragDropDone(drag, 1)
 	}
 }
 
@@ -335,8 +334,8 @@ func dragSessionFinishedCallback(drag, data uintptr) {
 		return
 	}
 	op := driver.DragOperationNone
-	if drag != 0 && gdkDragGetSelectedAction != nil {
-		op = gdkActionToDriverOp(gdkDragGetSelectedAction(drag))
+	if drag != 0 && ffi.Sym.GdkDragGetSelectedAction != 0 {
+		op = gdkActionToDriverOp(ffi.GdkDragGetSelectedAction(drag))
 	}
 	if op == driver.DragOperationNone {
 		op = driver.DragActionOperation(driver.NegotiateDragAction(sess.actions, 0))
@@ -350,39 +349,32 @@ func dragSessionCancelCallback(drag uintptr, reason int32, data uintptr) {
 		return
 	}
 	var selectedAction uint32
-	if drag != 0 && gdkDragGetSelectedAction != nil {
-		selectedAction = gdkDragGetSelectedAction(drag)
+	if drag != 0 && ffi.Sym.GdkDragGetSelectedAction != 0 {
+		selectedAction = ffi.GdkDragGetSelectedAction(drag)
 	}
 	r := resolveDragCancelReason(reason, sess.wayland, sess.dropPerformed, sess.cancelledByApp, selectedAction)
-	if !sess.dropDone && gdkDragDropDone != nil {
+	if !sess.dropDone && ffi.Sym.GdkDragDropDone != 0 {
 		sess.dropDone = true
-		gdkDragDropDone(drag, 0)
+		ffi.GdkDragDropDone(drag, 0)
 	}
 	sess.finish(driver.DragOperationNone, r)
 }
 
 var (
-	gdkDragBegin                func(surface, device, content uintptr, actions uint32, dx, dy float64) uintptr
-	gdkDragDropDone             func(drag uintptr, success int32)
-	gdkSurfaceGetDisplay        func(surface uintptr) uintptr
-	gdkDisplayGetDefaultSeat    func(display uintptr) uintptr
-	gdkSeatGetPointer           func(seat uintptr) uintptr
-	gtkDragIconSetFromPaintable func(drag, paintable uintptr, hotX, hotY int32)
-
 	cbDragSessionDropPerformed uintptr
 	cbDragSessionFinished      uintptr
 	cbDragSessionCancel        uintptr
 )
 
 func bindValueDrag() {
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gdkDragBegin, "gdk_drag_begin")
-	gtk(&gdkDragDropDone, "gdk_drag_drop_done")
-	gtk(&gdkSurfaceGetDisplay, "gdk_surface_get_display")
-	gtk(&gdkDisplayGetDefaultSeat, "gdk_display_get_default_seat")
-	gtk(&gdkSeatGetPointer, "gdk_seat_get_pointer")
-	gtk(&gtkDragIconSetFromPaintable, "gtk_drag_icon_set_from_paintable")
-	cbDragSessionDropPerformed = newCallback(dragSessionDropPerformedCallback)
-	cbDragSessionFinished = newCallback(dragSessionFinishedCallback)
-	cbDragSessionCancel = newCallback(dragSessionCancelCallback)
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GdkDragBegin, "gdk_drag_begin")
+	gtk(&ffi.Sym.GdkDragDropDone, "gdk_drag_drop_done")
+	gtk(&ffi.Sym.GdkSurfaceGetDisplay, "gdk_surface_get_display")
+	gtk(&ffi.Sym.GdkDisplayGetDefaultSeat, "gdk_display_get_default_seat")
+	gtk(&ffi.Sym.GdkSeatGetPointer, "gdk_seat_get_pointer")
+	gtk(&ffi.Sym.GtkDragIconSetFromPaintable, "gtk_drag_icon_set_from_paintable")
+	cbDragSessionDropPerformed = ffi.DragSessionDropPerformedCallback(dragSessionDropPerformedCallback)
+	cbDragSessionFinished = ffi.DragSessionFinishedCallback(dragSessionFinishedCallback)
+	cbDragSessionCancel = ffi.DragSessionCancelCallback(dragSessionCancelCallback)
 }

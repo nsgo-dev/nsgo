@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
@@ -24,12 +25,9 @@ import (
 // does.
 
 var (
-	cairoImageSurfaceCreateForData func(data unsafe.Pointer, format, w, h, stride int32) uintptr
-	resamplePatternSetExtend       func(pattern uintptr, extend int32)
-	gBytesNewWithFreeFunc          func(data, size, free, user uintptr) uintptr
-	cairoSurfaceDestroySym         uintptr
-	resampleOnce                   sync.Once
-	resampleOK                     bool
+	cairoSurfaceDestroySym uintptr
+	resampleOnce           sync.Once
+	resampleOK             bool
 )
 
 const (
@@ -45,10 +43,10 @@ func bindResample() bool {
 			return
 		}
 		bindNativeBytes()
-		reg := purego.RegisterLibFunc
-		reg(&cairoImageSurfaceCreateForData, cairoLib, "cairo_image_surface_create_for_data")
-		reg(&resamplePatternSetExtend, cairoLib, "cairo_pattern_set_extend")
-		reg(&gBytesNewWithFreeFunc, glibLib, "g_bytes_new_with_free_func")
+		reg := bindSym
+		reg(&ffi.Sym.CairoImageSurfaceCreateForData, cairoLib, "cairo_image_surface_create_for_data")
+		reg(&ffi.Sym.CairoPatternSetExtend, cairoLib, "cairo_pattern_set_extend")
+		reg(&ffi.Sym.GBytesNewWithFreeFunc, glibLib, "g_bytes_new_with_free_func")
 		sym, err := purego.Dlsym(cairoLib, "cairo_surface_destroy")
 		cairoSurfaceDestroySym, resampleOK = sym, err == nil
 	})
@@ -62,33 +60,33 @@ func shrink(pix []byte, w, h, tw, th int) (out []byte, bytes uintptr, ok bool) {
 	if len(pix) < 4*w*h || tw <= 0 || th <= 0 || !bindResample() {
 		return nil, 0, false
 	}
-	src := cairoImageSurfaceCreateForData(unsafe.Pointer(&pix[0]), cairoFormatARGB32, int32(w), int32(h), int32(4*w))
+	src := ffi.CairoImageSurfaceCreateForData(unsafe.Pointer(&pix[0]), cairoFormatARGB32, int32(w), int32(h), int32(4*w))
 	if src == 0 {
 		return nil, 0, false
 	}
-	dst := cairoImageSurfaceCreate(cairoFormatARGB32, int32(tw), int32(th))
-	if dst == 0 || int(cairoImageSurfaceGetStride(dst)) != 4*tw || cairoImageSurfaceGetData(dst) == 0 {
-		cairoSurfaceDestroy(src)
+	dst := ffi.CairoImageSurfaceCreate(cairoFormatARGB32, int32(tw), int32(th))
+	if dst == 0 || int(ffi.CairoImageSurfaceGetStride(dst)) != 4*tw || ffi.CairoImageSurfaceGetData(dst) == 0 {
+		ffi.CairoSurfaceDestroy(src)
 		if dst != 0 {
-			cairoSurfaceDestroy(dst)
+			ffi.CairoSurfaceDestroy(dst)
 		}
 		return nil, 0, false
 	}
-	cr := cairoCreate(dst)
-	cairoScale(cr, float64(tw)/float64(w), float64(th)/float64(h))
-	cairoSetSourceSurface(cr, src, 0, 0)
-	pattern := cairoGetSource(cr)
-	cairoPatternSetFilter(pattern, cairoFilterGood)
+	cr := ffi.CairoCreate(dst)
+	ffi.CairoScale(cr, float64(tw)/float64(w), float64(th)/float64(h))
+	ffi.CairoSetSourceSurface(cr, src, 0, 0)
+	pattern := ffi.CairoGetSource(cr)
+	ffi.CairoPatternSetFilter(pattern, cairoFilterGood)
 	// Edges keep their own pixels rather than fading to transparent.
-	resamplePatternSetExtend(pattern, cairoExtendPad)
-	cairoSetOperator(cr, cairoOperatorSrc)
-	cairoPaint(cr)
-	cairoDestroy(cr)
-	cairoSurfaceDestroy(src)
+	ffi.CairoPatternSetExtend(pattern, cairoExtendPad)
+	ffi.CairoSetOperator(cr, cairoOperatorSrc)
+	ffi.CairoPaint(cr)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceDestroy(src)
 	runtime.KeepAlive(pix)
-	cairoSurfaceFlush(dst)
-	data, n := cairoImageSurfaceGetData(dst), 4*tw*th
-	bytes = gBytesNewWithFreeFunc(data, uintptr(n), cairoSurfaceDestroySym, dst)
+	ffi.CairoSurfaceFlush(dst)
+	data, n := ffi.CairoImageSurfaceGetData(dst), 4*tw*th
+	bytes = ffi.GBytesNewWithFreeFunc(data, uintptr(n), cairoSurfaceDestroySym, dst)
 	return unsafe.Slice((*byte)(cPointer(data)), n), bytes, true
 }
 

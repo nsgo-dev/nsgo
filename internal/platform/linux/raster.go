@@ -6,9 +6,8 @@ import (
 	"math"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // A canvas is rasterized with Cairo into an image surface at the
@@ -31,16 +30,6 @@ import (
 // not drawn: what changed waits, and it draws once a layout shows it
 // (revealCanvases).
 
-var (
-	cairoSurfaceSetDeviceScale func(surface uintptr, x, y float64)
-	cairoSurfaceStatus         func(surface uintptr) int32
-	gdkMemoryTextureNew        func(w, h, format int32, bytes, stride uintptr) uintptr
-	gtkSnapshotAppendTexture   func(snap, texture uintptr, bounds *grapheneRect)
-	// gtkSnapshotAppendScaledTexture (GTK 4.10) stretches a texture with
-	// a GskScalingFilter.
-	gtkSnapshotAppendScaledTexture func(snap, texture uintptr, filter int32, bounds *grapheneRect)
-)
-
 // The GskScalingFilter values.
 const (
 	gskScalingFilterLinear  = 0
@@ -48,16 +37,16 @@ const (
 )
 
 func bindRasterCairo(cairoLib uintptr) {
-	reg := purego.RegisterLibFunc
-	reg(&cairoSurfaceSetDeviceScale, cairoLib, "cairo_surface_set_device_scale")
-	reg(&cairoSurfaceStatus, cairoLib, "cairo_surface_status")
+	reg := bindSym
+	reg(&ffi.Sym.CairoSurfaceSetDeviceScale, cairoLib, "cairo_surface_set_device_scale")
+	reg(&ffi.Sym.CairoSurfaceStatus, cairoLib, "cairo_surface_status")
 }
 
 func bindRasterGTK() {
-	reg := purego.RegisterLibFunc
-	reg(&gdkMemoryTextureNew, gtkLib, "gdk_memory_texture_new")
-	bindSyscall(&gtkSnapshotAppendTexture, gtkLib, "gtk_snapshot_append_texture")
-	bindSyscall(&gtkSnapshotAppendScaledTexture, gtkLib, "gtk_snapshot_append_scaled_texture")
+	reg := bindSym
+	reg(&ffi.Sym.GdkMemoryTextureNew, gtkLib, "gdk_memory_texture_new")
+	bindSym(&ffi.Sym.GtkSnapshotAppendTexture, gtkLib, "gtk_snapshot_append_texture")
+	bindSym(&ffi.Sym.GtkSnapshotAppendScaledTexture, gtkLib, "gtk_snapshot_append_scaled_texture")
 }
 
 // tile is the side of a canvas's textures, in pixels.
@@ -294,12 +283,12 @@ func (w *window) snapshotCanvas(v *view, snap uintptr, width, height float64) {
 	stretched := v.drawing.ResolutionScale() < 1
 	dx, dy, snapped := w.canvasSnap(v, scale, stretched)
 	if snapped && snap != 0 {
-		gtkSnapshotSave(snap)
+		ffi.GtkSnapshotSave(snap)
 		gtkSnapshotTranslate(snap, &graphenePoint{dx, dy})
 	}
 	appendTiles(snap, r, scale, stretched, v.drawing.Smooth())
 	if snapped && snap != 0 {
-		gtkSnapshotRestore(snap)
+		ffi.GtkSnapshotRestore(snap)
 	}
 }
 
@@ -410,33 +399,33 @@ func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 		if pw <= 0 || ph <= 0 || pw > maxRaster || ph > maxRaster {
 			return
 		}
-		surf := cairoImageSurfaceCreate(0, int32(pw), int32(ph))
+		surf := ffi.CairoImageSurfaceCreate(0, int32(pw), int32(ph))
 		if surf == 0 {
 			return
 		}
-		if cairoSurfaceStatus(surf) != 0 {
-			cairoSurfaceDestroy(surf)
+		if ffi.CairoSurfaceStatus(surf) != 0 {
+			ffi.CairoSurfaceDestroy(surf)
 			return
 		}
-		cairoSurfaceSetDeviceScale(surf, scale, scale)
+		ffi.CairoSurfaceSetDeviceScale(surf, scale, scale)
 		r = &canvasRaster{refs: 1, surface: surf, pw: pw, ph: ph, scale: scale,
 			side: tileSide(pw, ph, v.drawing.ResolutionScale() < 1)}
 		c.raster = r
 		c.whole = true
 	}
-	cr := cairoCreate(r.surface)
+	cr := ffi.CairoCreate(r.surface)
 	split := c.split
 	// The area drawn again, in whole pixels.
 	x0, y0, x1, y1 := 0, 0, pw, ph
 	over := false
 	if c.whole {
 		if split.At == 0 && r.static != 0 {
-			cairoSurfaceDestroy(r.static)
+			ffi.CairoSurfaceDestroy(r.static)
 			r.static = 0
 		}
-		cairoSetOperator(cr, operatorClear)
-		cairoPaint(cr)
-		cairoSetOperator(cr, operatorSourceOver)
+		ffi.CairoSetOperator(cr, operatorClear)
+		ffi.CairoPaint(cr)
+		ffi.CairoSetOperator(cr, operatorSourceOver)
 	} else {
 		const aa = 2
 		a := c.area
@@ -446,18 +435,18 @@ func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 		x0, y0 = px(math.Floor(float64(a.Origin.X)-aa), math.Floor, pw), px(math.Floor(float64(a.Origin.Y)-aa), math.Floor, ph)
 		x1 = px(math.Ceil(float64(a.Origin.X+a.Size.Width)+aa), math.Ceil, pw)
 		y1 = px(math.Ceil(float64(a.Origin.Y+a.Size.Height)+aa), math.Ceil, ph)
-		cairoRectangle(cr, float64(x0)/scale, float64(y0)/scale, float64(x1-x0)/scale, float64(y1-y0)/scale)
-		cairoClip(cr)
+		ffi.CairoRectangle(cr, float64(x0)/scale, float64(y0)/scale, float64(x1-x0)/scale, float64(y1-y0)/scale)
+		ffi.CairoClip(cr)
 		if r.static != 0 {
-			cairoSetSourceSurface(cr, r.static, 0, 0)
-			cairoSetOperator(cr, operatorSource)
+			ffi.CairoSetSourceSurface(cr, r.static, 0, 0)
+			ffi.CairoSetOperator(cr, operatorSource)
 			over = true
 		} else {
-			cairoSetOperator(cr, operatorClear)
+			ffi.CairoSetOperator(cr, operatorClear)
 		}
-		cairoPaint(cr)
-		cairoSetOperator(cr, operatorSourceOver)
-		cairoSetSourceRGBA(cr, 0, 0, 0, 0)
+		ffi.CairoPaint(cr)
+		ffi.CairoSetOperator(cr, operatorSourceOver)
+		ffi.CairoSetSourceRgba(cr, 0, 0, 0, 0)
 	}
 	ops := w.animator.CanvasOps(v.id, v.drawing)
 	size := rect{w: float64(pw) / scale, h: float64(ph) / scale}
@@ -475,8 +464,8 @@ func (w *window) rasterize(v *view, pw, ph int, scale float64) {
 	default:
 		waited = w.playCanvasFrom(v, cr, size, ops, driver.CanvasSplit{}, nil)
 	}
-	cairoDestroy(cr)
-	cairoSurfaceFlush(r.surface)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceFlush(r.surface)
 	r.texture(x0, y0, x1, y1)
 	if c.whole && v.drawing.Shareable() && !waited && len(r.tiles) == tiles(pw, ph, r.textureSide()) {
 		w.cacheRaster(v.drawing, r)
@@ -507,32 +496,32 @@ func tileSide(pw, ph int, stretched bool) int {
 
 // keepStatic copies the surface's pixels into static.
 func (r *canvasRaster) keepStatic() {
-	cairoSurfaceFlush(r.surface)
+	ffi.CairoSurfaceFlush(r.surface)
 	if r.static == 0 {
-		r.static = cairoImageSurfaceCreate(0, int32(r.pw), int32(r.ph))
+		r.static = ffi.CairoImageSurfaceCreate(0, int32(r.pw), int32(r.ph))
 		if r.static == 0 {
 			return
 		}
-		if cairoSurfaceStatus(r.static) != 0 {
-			cairoSurfaceDestroy(r.static)
+		if ffi.CairoSurfaceStatus(r.static) != 0 {
+			ffi.CairoSurfaceDestroy(r.static)
 			r.static = 0
 			return
 		}
-		cairoSurfaceSetDeviceScale(r.static, r.scale, r.scale)
+		ffi.CairoSurfaceSetDeviceScale(r.static, r.scale, r.scale)
 	}
-	cr := cairoCreate(r.static)
-	cairoSetSourceSurface(cr, r.surface, 0, 0)
-	cairoSetOperator(cr, operatorSource)
-	cairoPaint(cr)
-	cairoDestroy(cr)
-	cairoSurfaceFlush(r.static)
+	cr := ffi.CairoCreate(r.static)
+	ffi.CairoSetSourceSurface(cr, r.surface, 0, 0)
+	ffi.CairoSetOperator(cr, operatorSource)
+	ffi.CairoPaint(cr)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceFlush(r.static)
 }
 
 // texture makes the textures of the tiles that meet the pixels from
 // (x0, y0) to (x1, y1), and of all of them the first time.
 func (r *canvasRaster) texture(x0, y0, x1, y1 int) {
-	data := cairoImageSurfaceGetData(r.surface)
-	stride := int(cairoImageSurfaceGetStride(r.surface))
+	data := ffi.CairoImageSurfaceGetData(r.surface)
+	stride := int(ffi.CairoImageSurfaceGetStride(r.surface))
 	if data == 0 {
 		return
 	}
@@ -553,19 +542,19 @@ func (r *canvasRaster) texture(x0, y0, x1, y1 int) {
 			}
 			var bytes uintptr
 			if x == 0 && tw*4 == stride {
-				bytes = gBytesNew(unsafe.Pointer(&pix[y*stride]), uintptr(th*stride))
+				bytes = ffi.GBytesNew(unsafe.Pointer(&pix[y*stride]), uintptr(th*stride))
 			} else {
 				row = row[:0]
 				for yy := y; yy < y+th; yy++ {
 					row = append(row, pix[yy*stride+x*4:yy*stride+(x+tw)*4]...)
 				}
-				bytes = gBytesNew(unsafe.Pointer(&row[0]), uintptr(len(row)))
+				bytes = ffi.GBytesNew(unsafe.Pointer(&row[0]), uintptr(len(row)))
 			}
 			// Cairo's ARGB32 is premultiplied and native-endian: BGRA in
 			// memory on little-endian machines.
 			const bgraPremultiplied = 0
-			t := gdkMemoryTextureNew(int32(tw), int32(th), bgraPremultiplied, bytes, uintptr(tw*4))
-			gBytesUnref(bytes)
+			t := ffi.GdkMemoryTextureNew(int32(tw), int32(th), bgraPremultiplied, bytes, uintptr(tw*4))
+			ffi.GBytesUnref(bytes)
 			if r.tiles[i] != 0 {
 				gObjectUnref(r.tiles[i])
 			}
@@ -604,11 +593,11 @@ func (r *canvasRaster) release() {
 	}
 	r.tiles = nil
 	if r.static != 0 {
-		cairoSurfaceDestroy(r.static)
+		ffi.CairoSurfaceDestroy(r.static)
 		r.static = 0
 	}
 	if r.surface != 0 {
-		cairoSurfaceDestroy(r.surface)
+		ffi.CairoSurfaceDestroy(r.surface)
 		r.surface = 0
 	}
 }
@@ -621,10 +610,10 @@ func (w *window) inSight(v *view) bool {
 	if w.trayWalk {
 		return true
 	}
-	if v.widget == 0 || gtkWidgetGetMapped(v.widget) == 0 {
+	if v.widget == 0 || ffi.GtkWidgetGetMapped(v.widget) == 0 {
 		return false
 	}
-	for a := gtkWidgetGetParent(v.widget); a != 0; a = gtkWidgetGetParent(a) {
+	for a := ffi.GtkWidgetGetParent(v.widget); a != 0; a = ffi.GtkWidgetGetParent(a) {
 		ref, ok := lookupWidget(a)
 		if !ok || ref.scrollContent {
 			continue
@@ -660,13 +649,13 @@ func (w *window) watchRevealClock() {
 	if w.surface == 0 {
 		return
 	}
-	if gtkWidgetGetFrameClock == nil {
-		bindSyscall(&gtkWidgetGetFrameClock, gtkLib, "gtk_widget_get_frame_clock")
+	if ffi.Sym.GtkWidgetGetFrameClock == 0 {
+		bindSym(&ffi.Sym.GtkWidgetGetFrameClock, gtkLib, "gtk_widget_get_frame_clock")
 	}
-	if clock := gtkWidgetGetFrameClock(w.surface); clock != 0 && clock != w.revealClock {
+	if clock := ffi.GtkWidgetGetFrameClock(w.surface); clock != 0 && clock != w.revealClock {
 		w.revealClock = clock
 		const gConnectAfter = 1 << 0
-		gSignalConnectData(clock, cstr("layout"), cbRevealLayout, w.handle, 0, gConnectAfter)
+		ffi.GSignalConnectData(clock, cstr("layout"), cbRevealLayout, w.handle, 0, gConnectAfter)
 	}
 }
 
@@ -717,4 +706,12 @@ func (w *window) revealCanvases() {
 	}
 	clear(w.hiddenCanvases[len(waiting):])
 	w.hiddenCanvases = waiting
+}
+
+func gtkSnapshotAppendTexture(snap uintptr, texture uintptr, bounds *grapheneRect) {
+	ffi.GtkSnapshotAppendTexture(snap, texture, unsafe.Pointer(bounds))
+}
+
+func gtkSnapshotAppendScaledTexture(snap uintptr, texture uintptr, filter int32, bounds *grapheneRect) {
+	ffi.GtkSnapshotAppendScaledTexture(snap, texture, filter, unsafe.Pointer(bounds))
 }

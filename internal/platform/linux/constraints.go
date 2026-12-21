@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 type windowLimits struct {
@@ -19,32 +20,22 @@ type windowLimits struct {
 }
 
 var (
-	gtkHeaderBarNew                          func() uintptr
-	gtkHeaderBarSetDecorationLayout          func(uintptr, *byte)
-	gtkWindowSetTitlebar                     func(uintptr, uintptr)
-	gtkWidgetGetRealized                     func(uintptr) int32
-	gtkWidgetUnrealize, gtkWidgetMap         func(uintptr)
-	gtkWidgetActionSetEnabled                func(uintptr, *byte, int32)
-	gdkSurfaceGetWidth, gdkSurfaceGetHeight  func(uintptr) int32
-	gtkWindowGetModal, gtkWindowGetResizable func(uintptr) int32
-	gtkWindowGetTransientFor                 func(uintptr) uintptr
-	gdkToplevelGetCapabilities               func(uintptr) uint32 // GTK 4.20+, optional
-	bindWindowLimits                         = sync.OnceFunc(func() {
-		purego.RegisterLibFunc(&gtkHeaderBarNew, gtkLib, "gtk_header_bar_new")
-		purego.RegisterLibFunc(&gtkHeaderBarSetDecorationLayout, gtkLib, "gtk_header_bar_set_decoration_layout")
-		purego.RegisterLibFunc(&gtkWindowSetTitlebar, gtkLib, "gtk_window_set_titlebar")
-		purego.RegisterLibFunc(&gtkWidgetGetRealized, gtkLib, "gtk_widget_get_realized")
-		purego.RegisterLibFunc(&gtkWidgetUnrealize, gtkLib, "gtk_widget_unrealize")
-		purego.RegisterLibFunc(&gtkWidgetMap, gtkLib, "gtk_widget_map")
-		purego.RegisterLibFunc(&gtkWidgetActionSetEnabled, gtkLib, "gtk_widget_action_set_enabled")
-		purego.RegisterLibFunc(&gtkWindowGetModal, gtkLib, "gtk_window_get_modal")
-		purego.RegisterLibFunc(&gtkWindowGetResizable, gtkLib, "gtk_window_get_resizable")
-		purego.RegisterLibFunc(&gtkWindowGetTransientFor, gtkLib, "gtk_window_get_transient_for")
+	bindWindowLimits = sync.OnceFunc(func() {
+		bindSym(&ffi.Sym.GtkHeaderBarNew, gtkLib, "gtk_header_bar_new")
+		bindSym(&ffi.Sym.GtkHeaderBarSetDecorationLayout, gtkLib, "gtk_header_bar_set_decoration_layout")
+		bindSym(&ffi.Sym.GtkWindowSetTitlebar, gtkLib, "gtk_window_set_titlebar")
+		bindSym(&ffi.Sym.GtkWidgetGetRealized, gtkLib, "gtk_widget_get_realized")
+		bindSym(&ffi.Sym.GtkWidgetUnrealize, gtkLib, "gtk_widget_unrealize")
+		bindSym(&ffi.Sym.GtkWidgetMap, gtkLib, "gtk_widget_map")
+		bindSym(&ffi.Sym.GtkWidgetActionSetEnabled, gtkLib, "gtk_widget_action_set_enabled")
+		bindSym(&ffi.Sym.GtkWindowGetModal, gtkLib, "gtk_window_get_modal")
+		bindSym(&ffi.Sym.GtkWindowGetResizable, gtkLib, "gtk_window_get_resizable")
+		bindSym(&ffi.Sym.GtkWindowGetTransientFor, gtkLib, "gtk_window_get_transient_for")
 		if symbol, err := purego.Dlsym(gtkLib, "gdk_toplevel_get_capabilities"); err == nil {
-			purego.RegisterFunc(&gdkToplevelGetCapabilities, symbol)
+			ffi.Sym.GdkToplevelGetCapabilities = symbol
 		}
-		purego.RegisterLibFunc(&gdkSurfaceGetWidth, gtkLib, "gdk_surface_get_width")
-		purego.RegisterLibFunc(&gdkSurfaceGetHeight, gtkLib, "gdk_surface_get_height")
+		bindSym(&ffi.Sym.GdkSurfaceGetWidth, gtkLib, "gdk_surface_get_width")
+		bindSym(&ffi.Sym.GdkSurfaceGetHeight, gtkLib, "gdk_surface_get_height")
 	})
 	cbLimitsMapped            uintptr
 	cbDecorationLayoutChanged uintptr
@@ -54,9 +45,9 @@ var (
 )
 
 func init() {
-	cbLimitsMapped = newCallback(limitsMapped)
-	cbDecorationLayoutChanged = newCallback(decorationLayoutChanged)
-	cbLimitsXEvent = newCallback(limitsXEvent)
+	cbLimitsMapped = ffi.LimitsMapped(limitsMapped)
+	cbDecorationLayoutChanged = ffi.DecorationLayoutChanged(decorationLayoutChanged)
+	cbLimitsXEvent = ffi.LimitsXEvent(limitsXEvent)
 }
 
 // decorationLayout keeps the session's button placement while removing controls the window does not allow.
@@ -95,7 +86,7 @@ func (w *window) updateWindowLimits() {
 	c := w.chrome.constraints
 	if w.limits.header == 0 && (c.NoMinimize || c.NoMaximize || c.NoResize) {
 		// Keeping this header afterward avoids further remaps when flags change (setTitlebar).
-		w.limits.header = gObjectRefSink(gtkHeaderBarNew())
+		w.limits.header = ffi.GObjectRefSink(ffi.GtkHeaderBarNew())
 		w.applyDecorations()
 	}
 	w.updateDecorationLayout()
@@ -104,33 +95,33 @@ func (w *window) updateWindowLimits() {
 
 func (w *window) updateDecorationLayout() {
 	c := w.chrome.constraints
-	sovereign := gtkWindowGetModal(w.win) == 0 && gtkWindowGetTransientFor(w.win) == 0
+	sovereign := ffi.GtkWindowGetModal(w.win) == 0 && ffi.GtkWindowGetTransientFor(w.win) == 0
 	canMinimize, canMaximize := true, true
 	if native := gtkNativeGetSurface(w.win); native != 0 {
 		if w.limits.rewatchState {
 			// The GtkWindow survives the titlebar change, but its old GdkSurface and the state signal watched by mappedCallback do not.
-			gSignalConnectObj(native, cstr("notify::state"), cbActivity, w.surface, 0)
+			ffi.GSignalConnectObject(native, cstr("notify::state"), cbActivity, w.surface, 0)
 			w.limits.rewatchState = false
 		}
 		if native != w.limits.native {
 			w.limits.native = native
 			gSignalConnect(native, "notify::state", cbDecorationLayoutChanged, w.handle)
-			if gdkToplevelGetCapabilities != nil {
+			if ffi.Sym.GdkToplevelGetCapabilities != 0 {
 				gSignalConnect(native, "notify::capabilities", cbDecorationLayoutChanged, w.handle)
 			}
 		}
-		if gdkToplevelGetCapabilities != nil {
-			capabilities := gdkToplevelGetCapabilities(native)
+		if ffi.Sym.GdkToplevelGetCapabilities != 0 {
+			capabilities := ffi.GdkToplevelGetCapabilities(native)
 			canMinimize, canMaximize = capabilities&(1<<6) != 0, capabilities&(1<<4) != 0
 		}
 	}
-	gtkWidgetActionSetEnabled(w.win, cstr("window.minimize"), boolInt(sovereign && canMinimize && !c.NoMinimize))
-	gtkWidgetActionSetEnabled(w.win, cstr("window.toggle-maximized"), boolInt(sovereign && canMaximize && gtkWindowGetResizable(w.win) != 0 && !c.NoMaximize && !c.NoResize))
+	ffi.GtkWidgetActionSetEnabled(w.win, cstr("window.minimize"), boolInt(sovereign && canMinimize && !c.NoMinimize))
+	ffi.GtkWidgetActionSetEnabled(w.win, cstr("window.toggle-maximized"), boolInt(sovereign && canMaximize && ffi.GtkWindowGetResizable(w.win) != 0 && !c.NoMaximize && !c.NoResize))
 	if w.limits.header == 0 {
 		return
 	}
 	layout := sessionDecorationLayout()
-	gtkHeaderBarSetDecorationLayout(w.limits.header, cstr(decorationLayout(layout, w.chrome.constraints)))
+	ffi.GtkHeaderBarSetDecorationLayout(w.limits.header, cstr(decorationLayout(layout, w.chrome.constraints)))
 }
 
 func limitsMapped(_, data uintptr) {
@@ -148,8 +139,8 @@ func watchSizeHints() {
 	if bindX11Panels(); !x11PanelsReady {
 		return
 	}
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkX11DisplayGetType()) == 0 {
 		return
 	}
 	limitsXEvents = true
@@ -172,7 +163,7 @@ func limitsXEvent(_, xevent, _ uintptr) int32 {
 	windowHandles.Range(func(_, value any) bool {
 		w := value.(*window)
 		c := w.chrome.constraints
-		if w.closing.Load() || !w.limits.watched || c.MaxWidth <= 0 && c.MaxHeight <= 0 && !w.limits.maximum || gtkWidgetGetRealized(w.win) == 0 {
+		if w.closing.Load() || !w.limits.watched || c.MaxWidth <= 0 && c.MaxHeight <= 0 && !w.limits.maximum || ffi.GtkWidgetGetRealized(w.win) == 0 {
 			return true
 		}
 		if _, xid, ok := w.x11Window(); ok && xid == target {
@@ -201,22 +192,20 @@ type x11SizeHints struct {
 }
 
 var (
-	x11GetWMNormalHints func(uintptr, uintptr, *x11SizeHints, *int) int32
-	x11SetWMNormalHints func(uintptr, uintptr, *x11SizeHints)
-	bindX11SizeHints    = sync.OnceValue(func() bool {
+	bindX11SizeHints = sync.OnceValue(func() bool {
 		lib, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL)
 		if err != nil {
 			return false
 		}
-		purego.RegisterLibFunc(&x11GetWMNormalHints, lib, "XGetWMNormalHints")
-		purego.RegisterLibFunc(&x11SetWMNormalHints, lib, "XSetWMNormalHints")
+		bindSym(&ffi.Sym.XGetWMNormalHints, lib, "XGetWMNormalHints")
+		bindSym(&ffi.Sym.XSetWMNormalHints, lib, "XSetWMNormalHints")
 		return true
 	})
 )
 
 // applyMaximumHints augments GTK's minimum and resize hints with the app's nonfixed maximum. X11 sizes include client decorations and use physical pixels; NSGo's constraints name the content in logical points.
 func (w *window) applyMaximumHints() {
-	if w.win == 0 || gtkWidgetGetMapped(w.win) == 0 || !bindX11SizeHints() {
+	if w.win == 0 || ffi.GtkWidgetGetMapped(w.win) == 0 || !bindX11SizeHints() {
 		return
 	}
 	display, xid, ok := w.x11Window()
@@ -240,9 +229,9 @@ func (w *window) applyMaximumHints() {
 			return
 		}
 		surface := gtkNativeGetSurface(w.win)
-		scale := max(gtkWidgetGetScaleFactor(w.win), 1)
-		width := max(gdkSurfaceGetWidth(surface)-gtkWidgetGetWidth(w.surface), 0)
-		height := max(gdkSurfaceGetHeight(surface)-gtkWidgetGetHeight(w.surface), 0)
+		scale := max(ffi.GtkWidgetGetScaleFactor(w.win), 1)
+		width := max(ffi.GdkSurfaceGetWidth(surface)-gtkWidgetGetWidth(w.surface), 0)
+		height := max(ffi.GdkSurfaceGetHeight(surface)-gtkWidgetGetHeight(w.surface), 0)
 		pixels := func(limit driver.Points, decoration int32) int32 {
 			if limit <= 0 {
 				return math.MaxInt32
@@ -258,6 +247,14 @@ func (w *window) applyMaximumHints() {
 	}
 	if hints != before {
 		x11SetWMNormalHints(display, xid, &hints)
-		x11Flush(display)
+		ffi.XFlush(display)
 	}
+}
+
+func x11GetWMNormalHints(a0 uintptr, a1 uintptr, a2 *x11SizeHints, a3 *int) int32 {
+	return ffi.XGetWMNormalHints(a0, a1, unsafe.Pointer(a2), a3)
+}
+
+func x11SetWMNormalHints(a0 uintptr, a1 uintptr, a2 *x11SizeHints) {
+	ffi.XSetWMNormalHints(a0, a1, unsafe.Pointer(a2))
 }

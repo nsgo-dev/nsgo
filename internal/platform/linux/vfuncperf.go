@@ -7,13 +7,13 @@ import (
 	"os"
 	"time"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // vfuncPerf counts what GTK's size_allocate and snapshot vfuncs of every
-// NsgoView cost a frame in Go and in purego's crossing into it, for
+// NsgoView cost a frame in Go and in c0's crossing into it, for
 // performance.md's Linux readings. It is off unless NSGO_GTK_VFUNC_PERF is
 // set where the performance monitor runs (-fps), which then logs a line of
 // it with each of the monitor's updates, which nsgo test -fps shows; tests set
@@ -120,39 +120,35 @@ func logVfuncPerf() {
 }
 
 var (
-	gPtrArraySizedNew func(n uint32) uintptr
-	gPtrArraySetSize  func(array uintptr, n int32)
-	gPtrArrayForeach  func(array, fn, data uintptr)
-	gPtrArrayUnref    func(array uintptr)
-	cbVfuncNoop       uintptr
+	cbVfuncNoop uintptr
 )
 
-// vfuncNoop has size_allocate's signature, so purego's dispatch converts
-// as many arguments as the vfunc's.
+// vfuncNoop has size_allocate's signature, so the crossing moves as many
+// arguments as the vfunc's.
 func vfuncNoop(widget uintptr, width, height, baseline int32) {}
 
 // measureDispatch times GLib calling a no-op Go callback once for each of a
 // large array's elements against its calling g_free(NULL), a C no-op, and
 // reports the difference a call, the fastest of three rounds.
 func measureDispatch() time.Duration {
-	if gPtrArrayForeach == nil {
-		purego.RegisterLibFunc(&gPtrArraySizedNew, glibLib, "g_ptr_array_sized_new")
-		purego.RegisterLibFunc(&gPtrArraySetSize, glibLib, "g_ptr_array_set_size")
-		purego.RegisterLibFunc(&gPtrArrayForeach, glibLib, "g_ptr_array_foreach")
-		purego.RegisterLibFunc(&gPtrArrayUnref, glibLib, "g_ptr_array_unref")
-		cbVfuncNoop = newCallback(vfuncNoop)
+	if ffi.Sym.GPtrArrayForeach == 0 {
+		bindSym(&ffi.Sym.GPtrArraySizedNew, glibLib, "g_ptr_array_sized_new")
+		bindSym(&ffi.Sym.GPtrArraySetSize, glibLib, "g_ptr_array_set_size")
+		bindSym(&ffi.Sym.GPtrArrayForeach, glibLib, "g_ptr_array_foreach")
+		bindSym(&ffi.Sym.GPtrArrayUnref, glibLib, "g_ptr_array_unref")
+		cbVfuncNoop = ffi.VfuncNoop(vfuncNoop)
 	}
-	gFree, err := purego.Dlsym(glibLib, "g_free")
-	if err != nil {
-		return 0
+	if ffi.Sym.GFree == 0 {
+		bindSym(&ffi.Sym.GFree, glibLib, "g_free")
 	}
+	gFree := ffi.Sym.GFree
 	const n = 100_000
-	array := gPtrArraySizedNew(n)
-	gPtrArraySetSize(array, n)
-	defer gPtrArrayUnref(array)
+	array := ffi.GPtrArraySizedNew(n)
+	ffi.GPtrArraySetSize(array, n)
+	defer ffi.GPtrArrayUnref(array)
 	timed := func(fn uintptr) time.Duration {
 		start := time.Now()
-		gPtrArrayForeach(array, fn, 0)
+		ffi.GPtrArrayForeach(array, fn, 0)
 		return time.Since(start)
 	}
 	best := time.Duration(-1)

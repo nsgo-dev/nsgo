@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const maxOffscreenPixels = 1 << 24
@@ -27,11 +28,11 @@ func (e *offscreenEntry) destroy() {
 		return
 	}
 	if e.surface != 0 {
-		cairoSurfaceDestroy(e.surface)
+		ffi.CairoSurfaceDestroy(e.surface)
 		e.surface = 0
 	}
 	if e.canvasTint != 0 {
-		cairoSurfaceDestroy(e.canvasTint)
+		ffi.CairoSurfaceDestroy(e.canvasTint)
 		e.canvasTint = 0
 	}
 }
@@ -45,12 +46,12 @@ func (e *offscreenEntry) tinted(op *driver.DrawOp) uintptr {
 		return e.canvasTint
 	}
 	if e.canvasTint != 0 {
-		cairoSurfaceDestroy(e.canvasTint)
+		ffi.CairoSurfaceDestroy(e.canvasTint)
 		e.canvasTint = 0
 	}
-	cairoSurfaceFlush(e.surface)
-	data := cairoImageSurfaceGetData(e.surface)
-	stride := int(cairoImageSurfaceGetStride(e.surface))
+	ffi.CairoSurfaceFlush(e.surface)
+	data := ffi.CairoImageSurfaceGetData(e.surface)
+	stride := int(ffi.CairoImageSurfaceGetStride(e.surface))
 	if data == 0 || stride < e.width*4 {
 		return 0
 	}
@@ -96,7 +97,7 @@ func (w *window) offscreenSurface(v *view, off *driver.OffscreenCanvas) *offscre
 	if pw <= 0 || ph <= 0 || pw*ph > maxOffscreenPixels {
 		return nil
 	}
-	surf := cairoImageSurfaceCreate(0, int32(pw), int32(ph))
+	surf := ffi.CairoImageSurfaceCreate(0, int32(pw), int32(ph))
 	if surf == 0 {
 		return nil
 	}
@@ -106,16 +107,16 @@ func (w *window) offscreenSurface(v *view, off *driver.OffscreenCanvas) *offscre
 	w.offscreenRendering[off.ID] = true
 	defer delete(w.offscreenRendering, off.ID)
 
-	cr := cairoCreate(surf)
+	cr := ffi.CairoCreate(surf)
 	scale := float64(off.EffectiveScale())
-	cairoScale(cr, scale, scale)
+	ffi.CairoScale(cr, scale, scale)
 	var ops []driver.DrawOp
 	if off.Drawing != nil {
 		ops = off.Drawing.Ops
 	}
 	waited := w.playCanvasOps(v, off.Drawing, cr, rect{w: float64(off.Size.Width), h: float64(off.Size.Height)}, ops, driver.CanvasSplit{}, nil)
-	cairoDestroy(cr)
-	cairoSurfaceFlush(surf)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceFlush(surf)
 
 	if w.offscreen == nil {
 		w.offscreen = map[uint64]*offscreenEntry{}
@@ -148,9 +149,9 @@ func (w *window) showOffscreen(v *view, s *imageSlot, src driver.ImageSource) {
 	if e == nil || e.surface == 0 {
 		return
 	}
-	cairoSurfaceFlush(e.surface)
-	data := cairoImageSurfaceGetData(e.surface)
-	stride := int(cairoImageSurfaceGetStride(e.surface))
+	ffi.CairoSurfaceFlush(e.surface)
+	data := ffi.CairoImageSurfaceGetData(e.surface)
+	stride := int(ffi.CairoImageSurfaceGetStride(e.surface))
 	if data == 0 || stride < e.width*4 {
 		return
 	}

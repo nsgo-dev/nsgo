@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestInputSources selects an input source of the session's framework
@@ -84,8 +85,8 @@ func TestLifecycle(t *testing.T) {
 		}
 	}
 	waitFor(func(l core.Lifecycle) bool { return l != core.LifecycleBackground }, "shown")
-	w.onLoop(t, func() { gtkWidgetSetVisible(w.win, 0) })
+	w.onLoop(t, func() { ffi.GtkWidgetSetVisible(w.win, 0) })
 	waitFor(func(l core.Lifecycle) bool { return l == core.LifecycleBackground }, "background")
-	w.onLoop(t, func() { gtkWindowPresent(w.win) })
+	w.onLoop(t, func() { ffi.GtkWindowPresent(w.win) })
 	waitFor(func(l core.Lifecycle) bool { return l != core.LifecycleBackground }, "shown again")
 }

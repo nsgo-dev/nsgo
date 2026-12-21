@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestCanvasSamples plays the shared samples into an image surface at
@@ -57,17 +58,17 @@ func TestCanvasSamples(t *testing.T) {
 // canvastest.Scale over white.
 func playImage(w *window, d *driver.Drawing, width, height int) *image.RGBA {
 	pw, ph := width*canvastest.Scale, height*canvastest.Scale
-	surface := cairoImageSurfaceCreate(0, int32(pw), int32(ph))
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	cairoSetSourceRGBA(cr, 1, 1, 1, 1)
-	cairoPaint(cr)
-	cairoScale(cr, canvastest.Scale, canvastest.Scale)
+	surface := ffi.CairoImageSurfaceCreate(0, int32(pw), int32(ph))
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	ffi.CairoSetSourceRgba(cr, 1, 1, 1, 1)
+	ffi.CairoPaint(cr)
+	ffi.CairoScale(cr, canvastest.Scale, canvastest.Scale)
 	w.playCanvas(&view{drawing: d}, cr, rect{w: float64(width), h: float64(height)})
-	cairoDestroy(cr)
-	cairoSurfaceFlush(surface)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceFlush(surface)
 	img := image.NewRGBA(image.Rect(0, 0, pw, ph))
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	rows := unsafe.Slice((*byte)(cPointer(data)), stride*ph)
 	for y := range ph {
 		for x := range pw {

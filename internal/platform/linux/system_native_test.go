@@ -15,10 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestSettingsToWatchIncludesColorScheme(t *testing.T) {
@@ -31,42 +30,29 @@ func TestSettingsToWatchIncludesColorScheme(t *testing.T) {
 	}
 }
 
-var (
-	gtkWindowGetToplevels   func() uintptr
-	gTypeNameFromInstance   func(instance uintptr) uintptr
-	gtkFileChooserSetFile   func(chooser, file, err uintptr) int32
-	gtkDialogResponse       func(dialog uintptr, response int32)
-	gtkFileChooserGetAction func(chooser uintptr) int32
-
-	gtkFileChooserGetCurrentFolder func(chooser uintptr) uintptr
-	gtkWidgetGetCSSName            func(widget uintptr) uintptr
-	gtkToggleButtonGetActive       func(button uintptr) int32
-	gtkLabelGetText                func(label uintptr) uintptr
-)
-
 func init() {
 	if openLibs() == nil {
-		purego.RegisterLibFunc(&gtkWindowGetToplevels, gtkLib, "gtk_window_get_toplevels")
-		purego.RegisterLibFunc(&gTypeNameFromInstance, gobjectLib, "g_type_name_from_instance")
-		purego.RegisterLibFunc(&gtkFileChooserSetFile, gtkLib, "gtk_file_chooser_set_file")
-		purego.RegisterLibFunc(&gtkDialogResponse, gtkLib, "gtk_dialog_response")
-		purego.RegisterLibFunc(&gtkFileChooserGetAction, gtkLib, "gtk_file_chooser_get_action")
-		purego.RegisterLibFunc(&gtkFileChooserGetCurrentFolder, gtkLib, "gtk_file_chooser_get_current_folder")
-		purego.RegisterLibFunc(&gtkWidgetGetCSSName, gtkLib, "gtk_widget_get_css_name")
-		purego.RegisterLibFunc(&gtkToggleButtonGetActive, gtkLib, "gtk_toggle_button_get_active")
-		purego.RegisterLibFunc(&gtkLabelGetText, gtkLib, "gtk_label_get_text")
+		bindSym(&ffi.Sym.GtkWindowGetToplevels, gtkLib, "gtk_window_get_toplevels")
+		bindSym(&ffi.Sym.GTypeNameFromInstance, gobjectLib, "g_type_name_from_instance")
+		bindSym(&ffi.Sym.GtkFileChooserSetFile, gtkLib, "gtk_file_chooser_set_file")
+		bindSym(&ffi.Sym.GtkDialogResponse, gtkLib, "gtk_dialog_response")
+		bindSym(&ffi.Sym.GtkFileChooserGetAction, gtkLib, "gtk_file_chooser_get_action")
+		bindSym(&ffi.Sym.GtkFileChooserGetCurrentFolder, gtkLib, "gtk_file_chooser_get_current_folder")
+		bindSym(&ffi.Sym.GtkWidgetGetCssName, gtkLib, "gtk_widget_get_css_name")
+		bindSym(&ffi.Sym.GtkToggleButtonGetActive, gtkLib, "gtk_toggle_button_get_active")
+		bindSym(&ffi.Sym.GtkLabelGetText, gtkLib, "gtk_label_get_text")
 	}
 }
 
 // chooserDialog returns the file chooser dialog GtkFileDialog shows in
 // the process when it uses no portal, or 0; the newest when several are.
 func chooserDialog() uintptr {
-	list := gtkWindowGetToplevels()
+	list := ffi.GtkWindowGetToplevels()
 	var found uintptr
-	for i := range gListModelGetNItems(list) {
-		win := gListModelGetItem(list, i)
+	for i := range ffi.GListModelGetNItems(list) {
+		win := ffi.GListModelGetItem(list, i)
 		gObjectUnref(win) // the list keeps it
-		if goString(gTypeNameFromInstance(win)) == "GtkFileChooserDialog" && gtkWidgetGetVisible(win) != 0 {
+		if goString(ffi.GTypeNameFromInstance(win)) == "GtkFileChooserDialog" && ffi.GtkWidgetGetVisible(win) != 0 {
 			found = win
 		}
 	}
@@ -76,17 +62,17 @@ func chooserDialog() uintptr {
 // chooserSettled reports whether the path bar of the file chooser dialog has finished walking up to the folder the dialog shows, so the dialog may close. GTK 4.14's path bar queries each ancestor asynchronously and adds its buttons to its box only when the walk ends, the shown folder's one active; a dialog closed mid-walk frees that box, and the cancelled walk then removes its buttons from it (gtk_path_bar_set_file_finish in gtkpathbar.c), which takes SIGSEGV inside the main loop (#2818). Without a current folder the dialog shows recent files, whose one button has no folder to name.
 func chooserSettled(dialog uintptr) bool {
 	want := ""
-	if folder := gtkFileChooserGetCurrentFolder(dialog); folder != 0 {
+	if folder := ffi.GtkFileChooserGetCurrentFolder(dialog); folder != 0 {
 		want = filepath.Base(filePath(folder))
 		gObjectUnref(folder)
 	}
 	var settled func(widget uintptr, inPathBar bool) bool
 	settled = func(widget uintptr, inPathBar bool) bool {
-		inPathBar = inPathBar || goString(gtkWidgetGetCSSName(widget)) == "pathbar"
-		if inPathBar && goString(gTypeNameFromInstance(widget)) == "GtkToggleButton" && gtkToggleButtonGetActive(widget) != 0 {
+		inPathBar = inPathBar || goString(ffi.GtkWidgetGetCssName(widget)) == "pathbar"
+		if inPathBar && goString(ffi.GTypeNameFromInstance(widget)) == "GtkToggleButton" && ffi.GtkToggleButtonGetActive(widget) != 0 {
 			return want == "" || buttonLabel(widget) == want
 		}
-		for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+		for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 			if settled(child, inPathBar) {
 				return true
 			}
@@ -98,10 +84,10 @@ func chooserSettled(dialog uintptr) bool {
 
 // buttonLabel returns the text of the first label inside widget.
 func buttonLabel(widget uintptr) string {
-	if goString(gTypeNameFromInstance(widget)) == "GtkLabel" {
-		return goString(gtkLabelGetText(widget))
+	if goString(ffi.GTypeNameFromInstance(widget)) == "GtkLabel" {
+		return goString(ffi.GtkLabelGetText(widget))
 	}
-	for child := gtkWidgetGetFirstChild(widget); child != 0; child = gtkWidgetGetNextSibling(child) {
+	for child := ffi.GtkWidgetGetFirstChild(widget); child != 0; child = ffi.GtkWidgetGetNextSibling(child) {
 		if s := buttonLabel(child); s != "" {
 			return s
 		}
@@ -185,9 +171,9 @@ func TestServicesReachGTK(t *testing.T) {
 		t.Errorf("files = %s", got)
 	}
 	wait("the files' formats", func() bool {
-		formats := gdkClipboardGetFormats(displayClipboard())
-		return gdkContentFormatsContainMimeType(formats, cstr("text/uri-list")) != 0 &&
-			gdkContentFormatsContainMimeType(formats, cstr("x-special/gnome-copied-files")) != 0
+		formats := ffi.GdkClipboardGetFormats(displayClipboard())
+		return ffi.GdkContentFormatsContainMimeType(formats, cstr("text/uri-list")) != 0 &&
+			ffi.GdkContentFormatsContainMimeType(formats, cstr("x-special/gnome-copied-files")) != 0
 	})
 
 	// A forced appearance has GTK draw dark, and the system's setting
@@ -234,9 +220,9 @@ func TestServicesReachGTK(t *testing.T) {
 		envDark(before)
 		w.onLoop(t, func() {
 			if colorScheme() {
-				gObjectSetBool(gtkSettingsGetDefault(), cstr("gtk-interface-color-scheme"), map[bool]int32{false: schemeDark, true: schemeLight}[before], 0)
+				ffi.GObjectSetInt(gtkSettingsGetDefault(), cstr("gtk-interface-color-scheme"), map[bool]int32{false: schemeDark, true: schemeLight}[before], 0)
 			} else {
-				gObjectSetBool(gtkSettingsGetDefault(), cstr("gtk-application-prefer-dark-theme"), boolInt(!before), 0)
+				ffi.GObjectSetInt(gtkSettingsGetDefault(), cstr("gtk-application-prefer-dark-theme"), boolInt(!before), 0)
 			}
 		})
 		envDark(!before)
@@ -245,7 +231,7 @@ func TestServicesReachGTK(t *testing.T) {
 			if colorScheme() {
 				name = "gtk-interface-color-scheme"
 			}
-			gtkSettingsResetProperty(gtkSettingsGetDefault(), cstr(name))
+			ffi.GtkSettingsResetProperty(gtkSettingsGetDefault(), cstr(name))
 		})
 		envDark(before)
 	}
@@ -253,7 +239,7 @@ func TestServicesReachGTK(t *testing.T) {
 	cx.Post(func() { cx.SetWindowFrame(core.WindowFrame{Width: 500, Height: 300}) })
 	wait("the new size", func() bool {
 		var width, height int32
-		gtkWindowGetDefaultSize(w.win, &width, &height)
+		ffi.GtkWindowGetDefaultSize(w.win, &width, &height)
 		return width == 500 && height == 300
 	})
 
@@ -280,12 +266,12 @@ func TestServicesReachGTK(t *testing.T) {
 		cx.PopupMenu([]core.MenuItem{{Label: "Copy", OnSelect: func() { chose <- "copy" }}}, core.Point{X: 20, Y: 20},
 			func() { status <- "closed" })
 	})
-	wait("the context menu", func() bool { return w.popover != 0 && gtkWidgetGetVisible(w.popover) != 0 })
+	wait("the context menu", func() bool { return w.popover != 0 && ffi.GtkWidgetGetVisible(w.popover) != 0 })
 	w.onLoop(t, func() {
 		for action := range w.popupRefs {
-			gActionActivate(action, 0)
+			ffi.GActionActivate(action, 0)
 		}
-		gtkPopoverPopdown(w.popover)
+		ffi.GtkPopoverPopdown(w.popover)
 	})
 	select {
 	case s := <-status:
@@ -388,18 +374,18 @@ func TestFileDialogsReachGTK(t *testing.T) {
 		const accept, cancel = -3, -6 // GTK_RESPONSE_*
 		if path == "" {
 			wait("the file dialog settling", func() bool { return chooserSettled(dlg) })
-			w.onLoop(t, func() { gtkDialogResponse(dlg, cancel) })
+			w.onLoop(t, func() { ffi.GtkDialogResponse(dlg, cancel) })
 		} else {
 			w.onLoop(t, func() {
 				if filepath.IsAbs(path) {
-					file := gFileNewForPath(cstr(path))
-					gtkFileChooserSetFile(dlg, file, 0)
+					file := ffi.GFileNewForPath(cstr(path))
+					ffi.GtkFileChooserSetFile(dlg, file, 0)
 					gObjectUnref(file)
 				}
 				const save = 1 // GTK_FILE_CHOOSER_ACTION_SAVE
-				if gtkFileChooserGetAction(dlg) == save {
+				if ffi.GtkFileChooserGetAction(dlg) == save {
 					// The name the dialog suggested stays otherwise.
-					gtkFileChooserSetCurrentName(dlg, cstr(filepath.Base(path)))
+					ffi.GtkFileChooserSetCurrentName(dlg, cstr(filepath.Base(path)))
 				}
 			})
 			// The chooser loads the folder, then selects the file.
@@ -408,7 +394,7 @@ func TestFileDialogsReachGTK(t *testing.T) {
 				return got == path || !filepath.IsAbs(path) && filepath.Base(got) == path
 			})
 			wait("the file dialog settling", func() bool { return chooserSettled(dlg) })
-			w.onLoop(t, func() { gtkDialogResponse(dlg, accept) })
+			w.onLoop(t, func() { ffi.GtkDialogResponse(dlg, accept) })
 		}
 		wait("the file dialog closing", func() bool { return chooserDialog() == 0 })
 	}
@@ -459,10 +445,10 @@ func TestFileDialogsReachGTK(t *testing.T) {
 	var original uintptr
 	wait("the save dialog", func() bool { original = chooserDialog(); return original != 0 })
 	wait("the initial destination", func() bool { return saveDialogDestination(original) == refused })
-	w.onLoop(t, func() { gtkDialogResponse(original, dialogAccept) })
+	w.onLoop(t, func() { ffi.GtkDialogResponse(original, dialogAccept) })
 	wait("the refusal inside the original dialog", func() bool {
 		p := w.saveDialogs[original]
-		return chooserDialog() == original && p != nil && gtkWidgetGetVisible(p.warning) != 0 && p.refusal.Text == refusal
+		return chooserDialog() == original && p != nil && ffi.GtkWidgetGetVisible(p.warning) != 0 && p.refusal.Text == refusal
 	})
 	if _, err := os.Stat(refused); !os.IsNotExist(err) {
 		t.Fatalf("the refused destination was touched: %v", err)

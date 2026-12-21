@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestBackgroundLoginPortal uses actual GDBus connections and a private portal
@@ -52,7 +53,7 @@ func TestBackgroundLoginPortal(t *testing.T) {
 <interface name="org.freedesktop.portal.Request"><method name="Close"/><signal name="Response"><arg type="u"/><arg type="a{sv}"/></signal></interface>
 </node>`
 	var nativeError uintptr
-	info := gDBusNodeInfoNewForXML(cstr(schema), &nativeError)
+	info := ffi.GDbusNodeInfoNewForXml(cstr(schema), &nativeError)
 	if info == 0 {
 		t.Fatal("could not parse portal schema")
 	}
@@ -73,13 +74,13 @@ func TestBackgroundLoginPortal(t *testing.T) {
 	response := func(path, results string) {
 		params := portalVariant("(ua{sv})", "(uint32 0, "+results+")")
 		var err uintptr
-		gDBusConnectionEmitSignal(server, nil, cstr(path), cstr(portalRequestIface), cstr("Response"), params, &err)
+		ffi.GDbusConnectionEmitSignal(server, nil, cstr(path), cstr(portalRequestIface), cstr("Response"), params, &err)
 		if err != 0 {
-			gErrorFree(err)
+			ffi.GErrorFree(err)
 			t.Error("could not emit portal response")
 		}
 	}
-	method := newCallback(func(conn, sender, path, iface, name, params, invocation, data uintptr) {
+	method := ffi.LoginPortalMethod(func(conn, sender, path, iface, name, params, invocation, data uintptr) {
 		switch goString(name) {
 		case "Register":
 			returnTray(invocation)
@@ -87,18 +88,18 @@ func TestBackgroundLoginPortal(t *testing.T) {
 			closed++
 			returnTray(invocation)
 		case "RequestBackground":
-			options := gVariantGetChildValue(params, 1)
+			options := ffi.GVariantGetChildValue(params, 1)
 			token := portalLookupText(options, "handle_token")
-			value := gVariantLookupValue(options, cstr("autostart"), 0)
-			on := permVariantGetBool(value) != 0
-			gVariantUnref(value)
-			command := gVariantLookupValue(options, cstr("commandline"), 0)
+			value := ffi.GVariantLookupValue(options, cstr("autostart"), 0)
+			on := ffi.GVariantGetBoolean(value) != 0
+			ffi.GVariantUnref(value)
+			command := ffi.GVariantLookupValue(options, cstr("commandline"), 0)
 			args := variantStringArray(command)
-			gVariantUnref(command)
-			gVariantUnref(options)
+			ffi.GVariantUnref(command)
+			ffi.GVariantUnref(options)
 			path := portalRequestPathForSender(goString(sender), token)
 			requests = append(requests, request{path, on, args})
-			registration := gDBusConnectionRegisterObject(server, cstr(path), gDBusNodeInfoLookupInterface(info, cstr(portalRequestIface)), &vtable, 0, 0, &nativeError)
+			registration := gDBusConnectionRegisterObject(server, cstr(path), ffi.GDbusNodeInfoLookupInterface(info, cstr(portalRequestIface)), &vtable, 0, 0, &nativeError)
 			registrations = append(registrations, registration)
 			if len(requests) == 2 {
 				response(path, "{'autostart': <false>}")
@@ -106,13 +107,13 @@ func TestBackgroundLoginPortal(t *testing.T) {
 			if len(requests) == 3 {
 				response(path, "{'autostart': <'wrong-type'>}")
 			}
-			value = gVariantNewObjectPath(cstr(path))
-			gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&value, 1))
+			value = ffi.GVariantNewObjectPath(cstr(path))
+			ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&value, 1))
 		}
 	})
 	vtable.MethodCall = method
 	for _, iface := range []string{backgroundPortal, globalRegistryIface} {
-		registration := gDBusConnectionRegisterObject(server, cstr(globalShortcutPath), gDBusNodeInfoLookupInterface(info, cstr(iface)), &vtable, 0, 0, &nativeError)
+		registration := gDBusConnectionRegisterObject(server, cstr(globalShortcutPath), ffi.GDbusNodeInfoLookupInterface(info, cstr(iface)), &vtable, 0, 0, &nativeError)
 		if registration == 0 {
 			t.Fatal("could not export fake portal")
 		}
@@ -120,21 +121,21 @@ func TestBackgroundLoginPortal(t *testing.T) {
 	}
 	defer func() {
 		for _, registration := range registrations {
-			gDBusConnectionUnregisterObject(server, registration)
+			ffi.GDbusConnectionUnregisterObject(server, registration)
 		}
 	}()
 	owned := false
-	acquired := newCallback(func(conn, name, data uintptr) { owned = true })
-	name := gBusOwnNameOnConnection(server, cstr(portalDesktopName), 0, acquired, 0, 0, 0)
+	acquired := ffi.LoginPortalAcquired(func(conn, name, data uintptr) { owned = true })
+	name := ffi.GBusOwnNameOnConnection(server, cstr(portalDesktopName), 0, acquired, 0, 0, 0)
 	defer func() {
 		if name != 0 {
-			gBusUnownName(name)
+			ffi.GBusUnownName(name)
 		}
 	}()
 	wait := func(test func() bool) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
-			for gMainContextIteration(0, 0) != 0 {
+			for ffi.GMainContextIteration(0, 0) != 0 {
 			}
 			if test() {
 				return
@@ -189,7 +190,7 @@ func TestBackgroundLoginPortal(t *testing.T) {
 	c.close()
 	wait(func() bool { return closed == 1 })
 	response(requests[3].path, "{'autostart': <true>}")
-	for gMainContextIteration(0, 0) != 0 {
+	for ffi.GMainContextIteration(0, 0) != 0 {
 	}
 	if len(events) != 4 {
 		t.Fatal("a read survived its app closing")
@@ -201,7 +202,7 @@ func TestBackgroundLoginPortal(t *testing.T) {
 	c.commands = []portalLoginCommand{set(true), get(6)}
 	c.next()
 	wait(func() bool { return len(requests) == 5 })
-	gBusUnownName(name)
+	ffi.GBusUnownName(name)
 	name = 0
 	wait(func() bool { return len(events) == 5 })
 	if events[4].Finished || c.known {

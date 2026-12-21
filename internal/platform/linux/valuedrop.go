@@ -7,9 +7,8 @@ import (
 	"runtime"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // valueDrop handles incoming desktop value drags on a window via
@@ -97,18 +96,18 @@ func (w *window) updateValueDropTarget() {
 	}
 	switch d := &w.valueDrop; {
 	case d.views > 0 && d.target == 0:
-		t := gtkDropTargetAsyncNew(0, gdkActionCopy|gdkActionMove|gdkActionLink)
-		gtkEventControllerSetPropagationPhase(t, propagationPhaseCapture)
+		t := ffi.GtkDropTargetAsyncNew(0, gdkActionCopy|gdkActionMove|gdkActionLink)
+		ffi.GtkEventControllerSetPropagationPhase(t, propagationPhaseCapture)
 		gSignalConnect(t, "accept", cbValueDropAccept, w.handle)
 		gSignalConnect(t, "drag-enter", cbValueDropEnter, w.handle)
 		gSignalConnect(t, "drag-motion", cbValueDropMotion, w.handle)
 		gSignalConnect(t, "drag-leave", cbValueDropLeave, w.handle)
 		gSignalConnect(t, "drop", cbValueDrop, w.handle)
-		gtkWidgetAddController(w.surface, t)
+		ffi.GtkWidgetAddController(w.surface, t)
 		d.target = t
 	case d.views <= 0 && d.target != 0:
 		w.setValueDropOver(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
-		gtkWidgetRemoveController(w.surface, d.target)
+		ffi.GtkWidgetRemoveController(w.surface, d.target)
 		d.target = 0
 	}
 }
@@ -116,7 +115,7 @@ func (w *window) updateValueDropTarget() {
 func (w *window) clearValueDropController() {
 	d := &w.valueDrop
 	if d.target != 0 && w.surface != 0 {
-		gtkWidgetRemoveController(w.surface, d.target)
+		ffi.GtkWidgetRemoveController(w.surface, d.target)
 	}
 	d.target = 0
 	d.over = nil
@@ -234,8 +233,8 @@ func resolveValueDrop(drop uintptr) (resolvedDrop, bool) {
 	if drop == 0 {
 		return resolvedDrop{}, false
 	}
-	if gdkDropGetDrag != nil {
-		if drag := gdkDropGetDrag(drop); drag != 0 {
+	if ffi.Sym.GdkDropGetDrag != 0 {
+		if drag := ffi.GdkDropGetDrag(drop); drag != 0 {
 			if sess, ok := activeDragByGdk[drag]; ok {
 				if sess.ended || sess.cancelledByApp {
 					return resolvedDrop{}, false
@@ -256,8 +255,8 @@ func resolveValueDrop(drop uintptr) (resolvedDrop, bool) {
 		return resolvedDrop{}, false
 	}
 	var offered driver.DragActions
-	if gdkDropGetActions != nil {
-		offered = driverDragActionsFromGDK(gdkDropGetActions(drop))
+	if ffi.Sym.GdkDropGetActions != 0 {
+		offered = driverDragActionsFromGDK(ffi.GdkDropGetActions(drop))
 	}
 	return resolvedDrop{
 		valueType: valueType,
@@ -305,25 +304,25 @@ func (w *window) handleValueDrop(drop uintptr, at driver.Point) bool {
 	// Fast synchronous path for in-process same-surface and cross-window drags.
 	if rd.inProcess {
 		w.deliverValueDrop(v, rd.sessionID, rd.valueType, bytes.Clone(rd.data), rd.offered, op, local, page)
-		gdkDropFinish(drop, gdkAct)
+		ffi.GdkDropFinish(drop, gdkAct)
 		return true
 	}
 	// Cross-process fallback: read raw MIME bytes asynchronously from GdkDrop.
-	gObjectRef(drop)
+	ffi.GObjectRef(drop)
 	mimes := stringArray([]string{rd.mime})
-	gdkDropReadAsync(drop, mimes.array(), 0, 0, cbAsync, async(func(source, result uintptr) {
-		stream := gdkDropReadFinish(source, result, 0, 0)
+	ffi.GdkDropReadAsync(drop, mimes.array(), 0, 0, cbAsync, async(func(source, result uintptr) {
+		stream := ffi.GdkDropReadFinish(source, result, 0, 0)
 		if stream == 0 {
 			if !w.closing.Load() {
 				w.setValueDropOver(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
 			}
-			gdkDropFinish(drop, 0)
+			ffi.GdkDropFinish(drop, 0)
 			gObjectUnref(drop)
 			return
 		}
 		if w.closing.Load() {
 			closePasteStream(stream)
-			gdkDropFinish(drop, 0)
+			ffi.GdkDropFinish(drop, 0)
 			gObjectUnref(drop)
 			return
 		}
@@ -334,30 +333,30 @@ func (w *window) handleValueDrop(drop uintptr, at driver.Point) bool {
 }
 
 func (w *window) readValueDropChunk(drop, stream uintptr, v *view, valueType string, offered driver.DragActions, op int, gdkAct uint32, local, page driver.Point, buf []byte) {
-	gInputStreamReadBytesAsync(stream, valueDropReadChunk, 0, 0, cbAsync, async(func(source, result uintptr) {
-		b := gInputStreamReadBytesFinish(source, result, 0)
+	ffi.GInputStreamReadBytesAsync(stream, valueDropReadChunk, 0, 0, cbAsync, async(func(source, result uintptr) {
+		b := ffi.GInputStreamReadBytesFinish(source, result, 0)
 		if b == 0 {
 			closePasteStream(stream)
 			if !w.closing.Load() {
 				w.setValueDropOver(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
 			}
-			gdkDropFinish(drop, 0)
+			ffi.GdkDropFinish(drop, 0)
 			gObjectUnref(drop)
 			return
 		}
 		var n uintptr
-		ptr := gBytesGetData(b, &n)
+		ptr := ffi.GBytesGetData(b, &n)
 		if n == 0 {
-			gBytesUnref(b)
+			ffi.GBytesUnref(b)
 			closePasteStream(stream)
 			if !w.closing.Load() && !v.deleted && driver.AcceptsValueDrop(v.viewProps(), valueType) {
 				w.deliverValueDrop(v, 0, valueType, buf, offered, op, local, page)
-				gdkDropFinish(drop, gdkAct)
+				ffi.GdkDropFinish(drop, gdkAct)
 			} else {
 				if !w.closing.Load() {
 					w.setValueDropOver(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
 				}
-				gdkDropFinish(drop, 0)
+				ffi.GdkDropFinish(drop, 0)
 			}
 			gObjectUnref(drop)
 			return
@@ -365,16 +364,16 @@ func (w *window) readValueDropChunk(drop, stream uintptr, v *view, valueType str
 		if ptr != 0 && len(buf)+int(n) <= maxValueDropBytes {
 			buf = append(buf, unsafe.Slice((*byte)(cPointer(ptr)), n)...)
 		} else {
-			gBytesUnref(b)
+			ffi.GBytesUnref(b)
 			closePasteStream(stream)
 			if !w.closing.Load() {
 				w.setValueDropOver(nil, 0, "", nil, 0, driver.DragOperationNone, driver.Point{}, driver.Point{})
 			}
-			gdkDropFinish(drop, 0)
+			ffi.GdkDropFinish(drop, 0)
 			gObjectUnref(drop)
 			return
 		}
-		gBytesUnref(b)
+		ffi.GBytesUnref(b)
 		w.readValueDropChunk(drop, stream, v, valueType, offered, op, gdkAct, local, page, buf)
 	}))
 }
@@ -394,15 +393,15 @@ func (w *window) deliverValueDrop(v *view, sessionID uint64, valueType string, d
 // valueDropType inspects drop's GdkContentFormats for an NSGo value MIME type
 // and returns the decoded payload Type and the raw MIME string.
 func valueDropType(drop uintptr) (valueType, mime string, ok bool) {
-	if drop == 0 || gdkDropGetFormats == nil || gdkContentFormatsGetMimeTypes == nil {
+	if drop == 0 || ffi.Sym.GdkDropGetFormats == 0 || ffi.Sym.GdkContentFormatsGetMimeTypes == 0 {
 		return "", "", false
 	}
-	formats := gdkDropGetFormats(drop)
+	formats := ffi.GdkDropGetFormats(drop)
 	if formats == 0 {
 		return "", "", false
 	}
 	var n uintptr
-	mimes := gdkContentFormatsGetMimeTypes(formats, &n)
+	mimes := ffi.GdkContentFormatsGetMimeTypes(formats, &n)
 	if mimes == 0 {
 		return "", "", false
 	}
@@ -451,34 +450,26 @@ func valueDropCallback(target, drop uintptr, x, y float64, data uintptr) int32 {
 }
 
 var (
-	gtkDropTargetAsyncNew         func(uintptr, uint32) uintptr
-	gdkDropGetFormats             func(uintptr) uintptr
-	gdkDropGetActions             func(uintptr) uint32
-	gdkDropGetDrag                func(uintptr) uintptr
-	gdkDropFinish                 func(uintptr, uint32)
-	gdkDropReadAsync              func(uintptr, uintptr, int32, uintptr, uintptr, uintptr)
-	gdkDropReadFinish             func(uintptr, uintptr, uintptr, uintptr) uintptr
-	gdkContentFormatsGetMimeTypes func(uintptr, *uintptr) uintptr
-	cbValueDropAccept             uintptr
-	cbValueDropEnter              uintptr
-	cbValueDropMotion             uintptr
-	cbValueDropLeave              uintptr
-	cbValueDrop                   uintptr
+	cbValueDropAccept uintptr
+	cbValueDropEnter  uintptr
+	cbValueDropMotion uintptr
+	cbValueDropLeave  uintptr
+	cbValueDrop       uintptr
 )
 
 func bindValueDrop() {
-	gtk := func(fn any, name string) { purego.RegisterLibFunc(fn, gtkLib, name) }
-	gtk(&gtkDropTargetAsyncNew, "gtk_drop_target_async_new")
-	gtk(&gdkDropGetFormats, "gdk_drop_get_formats")
-	gtk(&gdkDropGetActions, "gdk_drop_get_actions")
-	gtk(&gdkDropGetDrag, "gdk_drop_get_drag")
-	gtk(&gdkDropFinish, "gdk_drop_finish")
-	gtk(&gdkDropReadAsync, "gdk_drop_read_async")
-	gtk(&gdkDropReadFinish, "gdk_drop_read_finish")
-	gtk(&gdkContentFormatsGetMimeTypes, "gdk_content_formats_get_mime_types")
-	cbValueDropAccept = newCallback(valueDropAcceptCallback)
-	cbValueDropEnter = newCallback(valueDropMotionCallback)
-	cbValueDropMotion = newCallback(valueDropMotionCallback)
-	cbValueDropLeave = newCallback(valueDropLeaveCallback)
-	cbValueDrop = newCallback(valueDropCallback)
+	gtk := func(fn *uintptr, name string) { bindSym(fn, gtkLib, name) }
+	gtk(&ffi.Sym.GtkDropTargetAsyncNew, "gtk_drop_target_async_new")
+	gtk(&ffi.Sym.GdkDropGetFormats, "gdk_drop_get_formats")
+	gtk(&ffi.Sym.GdkDropGetActions, "gdk_drop_get_actions")
+	gtk(&ffi.Sym.GdkDropGetDrag, "gdk_drop_get_drag")
+	gtk(&ffi.Sym.GdkDropFinish, "gdk_drop_finish")
+	gtk(&ffi.Sym.GdkDropReadAsync, "gdk_drop_read_async")
+	gtk(&ffi.Sym.GdkDropReadFinish, "gdk_drop_read_finish")
+	gtk(&ffi.Sym.GdkContentFormatsGetMimeTypes, "gdk_content_formats_get_mime_types")
+	cbValueDropAccept = ffi.ValueDropAcceptCallback(valueDropAcceptCallback)
+	cbValueDropEnter = ffi.ValueDropMotionCallback(valueDropMotionCallback)
+	cbValueDropMotion = ffi.ValueDropMotionCallback(valueDropMotionCallback)
+	cbValueDropLeave = ffi.ValueDropLeaveCallback(valueDropLeaveCallback)
+	cbValueDrop = ffi.ValueDropCallback(valueDropCallback)
 }

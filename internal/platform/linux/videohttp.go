@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"golang.org/x/net/http/httpguts"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -16,19 +16,6 @@ import (
 
 var videoHTTP struct {
 	setup, filterEvent uintptr
-	sourceURI          func(uintptr) uintptr
-	newHeaders         func(*byte) uintptr
-	freeHeaders        func(uintptr)
-	setHeader          func(uintptr, *byte, uintptr, *byte, uintptr)
-	typeName           func(uintptr) uintptr
-	findProperty       func(uintptr, *byte) uintptr
-	resourceError      func() uint32
-	messageFull        func(uintptr, uint32, uint32, int32, uintptr, uintptr, *byte, *byte, int32)
-	dup                func(*byte) uintptr
-	sourcePad          func(uintptr, *byte) uintptr
-	addProbe           func(uintptr, uint32, uintptr, uintptr, uintptr) uint64
-	probeEvent         func(uintptr) uintptr
-	eventHasName       func(uintptr, *byte) int32
 }
 
 // source-setup may run on a streaming thread. Its data is immutable and
@@ -41,25 +28,25 @@ type videoHTTPRequest struct {
 }
 
 func bindVideoHTTP(gst uintptr) {
-	for name, fn := range map[string]any{
-		"gst_uri_handler_get_uri":      &videoHTTP.sourceURI,
-		"gst_structure_new_empty":      &videoHTTP.newHeaders,
-		"gst_structure_free":           &videoHTTP.freeHeaders,
-		"gst_structure_set":            &videoHTTP.setHeader,
-		"gst_resource_error_quark":     &videoHTTP.resourceError,
-		"gst_element_message_full":     &videoHTTP.messageFull,
-		"gst_element_get_static_pad":   &videoHTTP.sourcePad,
-		"gst_pad_add_probe":            &videoHTTP.addProbe,
-		"gst_pad_probe_info_get_event": &videoHTTP.probeEvent,
-		"gst_event_has_name":           &videoHTTP.eventHasName,
+	for name, fn := range map[string]*uintptr{
+		"gst_uri_handler_get_uri":      &ffi.Sym.GstUriHandlerGetUri,
+		"gst_structure_new_empty":      &ffi.Sym.GstStructureNewEmpty,
+		"gst_structure_free":           &ffi.Sym.GstStructureFree,
+		"gst_structure_set":            &ffi.Sym.GstStructureSet,
+		"gst_resource_error_quark":     &ffi.Sym.GstResourceErrorQuark,
+		"gst_element_message_full":     &ffi.Sym.GstElementMessageFull,
+		"gst_element_get_static_pad":   &ffi.Sym.GstElementGetStaticPad,
+		"gst_pad_add_probe":            &ffi.Sym.GstPadAddProbe,
+		"gst_pad_probe_info_get_event": &ffi.Sym.GstPadProbeInfoGetEvent,
+		"gst_event_has_name":           &ffi.Sym.GstEventHasName,
 	} {
-		purego.RegisterLibFunc(fn, gst, name)
+		bindSym(fn, gst, name)
 	}
-	purego.RegisterLibFunc(&videoHTTP.typeName, gobjectLib, "g_type_name_from_instance")
-	purego.RegisterLibFunc(&videoHTTP.findProperty, gobjectLib, "g_object_class_find_property")
-	purego.RegisterLibFunc(&videoHTTP.dup, glibLib, "g_strdup")
-	videoHTTP.setup = newCallback(videoSourceSetup)
-	videoHTTP.filterEvent = newCallback(videoFilterHTTPEvent)
+	bindSym(&ffi.Sym.GTypeNameFromInstance, gobjectLib, "g_type_name_from_instance")
+	bindSym(&ffi.Sym.GObjectClassFindProperty, gobjectLib, "g_object_class_find_property")
+	bindSym(&ffi.Sym.GStrdup, glibLib, "g_strdup")
+	videoHTTP.setup = ffi.VideoSourceSetup(videoSourceSetup)
+	videoHTTP.filterEvent = ffi.VideoFilterHTTPEvent(videoFilterHTTPEvent)
 }
 
 func videoSourceSetup(pipeline, source, key uintptr) {
@@ -68,22 +55,22 @@ func videoSourceSetup(pipeline, source, key uintptr) {
 		return
 	}
 	request := value.(videoHTTPRequest)
-	location := videoHTTP.sourceURI(source)
+	location := ffi.GstUriHandlerGetUri(source)
 	uri := goString(location)
 	gFree(location)
 	if uri != request.uri {
 		return
 	}
-	if goString(videoHTTP.typeName(source)) != "GstSoupHTTPSrc" {
+	if goString(ffi.GTypeNameFromInstance(source)) != "GstSoupHTTPSrc" {
 		const errorMessage = 1 << 1 // GST_MESSAGE_ERROR
 		const settingsError = 13    // GST_RESOURCE_ERROR_SETTINGS
-		msg := videoHTTP.dup(cstr("Video.Headers requires GStreamer's souphttpsrc HTTP source."))
-		videoHTTP.messageFull(pipeline, errorMessage, videoHTTP.resourceError(), settingsError, msg, 0, cstr("videohttp.go"), cstr("videoSourceSetup"), 0)
+		msg := ffi.GStrdup(cstr("Video.Headers requires GStreamer's souphttpsrc HTTP source."))
+		ffi.GstElementMessageFull(pipeline, errorMessage, ffi.GstResourceErrorQuark(), settingsError, msg, 0, cstr("videohttp.go"), cstr("videoSourceSetup"), 0)
 		return
 	}
 
-	fields := videoHTTP.newHeaders(cstr("headers"))
-	defer videoHTTP.freeHeaders(fields)
+	fields := ffi.GstStructureNewEmpty(cstr("headers"))
+	defer ffi.GstStructureFree(fields)
 	var userAgent bool
 	for name, value := range request.headers.All {
 		if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
@@ -95,37 +82,37 @@ func videoSourceSetup(pipeline, source, key uintptr) {
 		case "Cookie":
 			// souphttpsrc disables its cookie jar when given explicit cookies.
 			cookies := stringArray([]string{value})
-			videoGST.setObjectPointer(source, cstr("cookies"), cookies.array(), 0)
+			ffi.GObjectSetPointer(source, cstr("cookies"), cookies.array(), 0)
 			runtime.KeepAlive(cookies)
 		case "User-Agent":
 			userAgent = true
-			videoGST.setObjectString(source, cstr("user-agent"), cstr(value), 0)
+			ffi.GObjectSetString(source, cstr("user-agent"), cstr(value), 0)
 		default:
 			const gTypeString = 16 << 2
-			videoHTTP.setHeader(fields, cstr(name), gTypeString, cstr(value), 0)
+			ffi.GstStructureSet(fields, cstr(name), gTypeString, cstr(value), 0)
 		}
 	}
 	// Old souphttpsrc versions forward extra headers across origins. Even
 	// versions with location-trusted do not strip the user-agent property.
 	class := *(*uintptr)(cPointer(source))
-	if userAgent || videoHTTP.findProperty(class, cstr("location-trusted")) == 0 {
-		videoGST.setObjectInt(source, cstr("automatic-redirect"), 0, 0)
+	if userAgent || ffi.GObjectClassFindProperty(class, cstr("location-trusted")) == 0 {
+		ffi.GObjectSetInt(source, cstr("automatic-redirect"), 0, 0)
 	} else {
-		videoGST.setObjectInt(source, cstr("location-trusted"), 0, 0)
+		ffi.GObjectSetInt(source, cstr("location-trusted"), 0, 0)
 	}
-	videoGST.setObjectPointer(source, cstr("extra-headers"), fields, 0)
+	ffi.GObjectSetPointer(source, cstr("extra-headers"), fields, 0)
 
 	// Adaptive demuxers use souphttpsrc's HTTP event to copy request headers
 	// to their own segment downloads. Limit the app's headers to this source.
 	const downstreamEvent = 1 << 6 // GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM
-	pad := videoHTTP.sourcePad(source, cstr("src"))
-	videoHTTP.addProbe(pad, downstreamEvent, videoHTTP.filterEvent, 0, 0)
+	pad := ffi.GstElementGetStaticPad(source, cstr("src"))
+	ffi.GstPadAddProbe(pad, downstreamEvent, videoHTTP.filterEvent, 0, 0)
 	gObjectUnref(pad)
 }
 
 func videoFilterHTTPEvent(_, info, _ uintptr) int32 {
 	const drop, pass = 0, 1 // GST_PAD_PROBE_DROP, GST_PAD_PROBE_OK
-	if event := videoHTTP.probeEvent(info); event != 0 && videoHTTP.eventHasName(event, cstr("http-headers")) != 0 {
+	if event := ffi.GstPadProbeInfoGetEvent(info); event != 0 && ffi.GstEventHasName(event, cstr("http-headers")) != 0 {
 		return drop
 	}
 	return pass

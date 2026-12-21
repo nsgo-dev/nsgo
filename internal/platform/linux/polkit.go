@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // A Debian or Arch package installs through pkexec, which asks polkit for administrator rights, and polkit asks the user through the authentication agent of their session: GNOME Shell's, KDE's, or one a window manager starts. A container, WSL or a bare window manager may run none, and pkexec then fails only once the package downloaded, with "No authentication agent found". elevationReady finds that out before a check offers the package and before an install runs pkexec, so the app offers the release's page instead.
@@ -68,7 +70,7 @@ var (
 
 // systemBus is the shared connection to the system bus: errNoGLib for a process that loaded no GLib, errNoPolkit where it reaches no system bus, and polkit with it.
 func systemBus() (uintptr, error) {
-	if gioLib == 0 || glibLib == 0 || gErrorFree == nil {
+	if gioLib == 0 || glibLib == 0 || ffi.Sym.GErrorFree == 0 {
 		return 0, errNoGLib
 	}
 	systemBusMu.Lock()
@@ -77,9 +79,9 @@ func systemBus() (uintptr, error) {
 		bindPolkit()
 		const busSystem = 1
 		var gerr uintptr
-		bus := gBusGetSync(busSystem, 0, &gerr)
+		bus := ffi.GBusGetSync(busSystem, 0, &gerr)
 		if gerr != 0 {
-			gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 			return 0, errNoPolkit
 		}
 		systemBusVal = bus
@@ -101,11 +103,11 @@ func systemPolkit() polkitAuthority {
 		if params == 0 {
 			return 0, errors.New("updater: invalid D-Bus arguments " + args)
 		}
-		defer gVariantUnref(params)
+		defer ffi.GVariantUnref(params)
 		var gerr uintptr
-		reply := gDBusConnectionCallSync(bus, cstr(name), cstr(path), cstr(iface), cstr(method), params, 0, 0, 5000, 0, &gerr)
+		reply := ffi.GDbusConnectionCallSync(bus, cstr(name), cstr(path), cstr(iface), cstr(method), params, 0, 0, 5000, 0, &gerr)
 		if gerr != 0 {
-			defer gErrorFree(gerr)
+			defer ffi.GErrorFree(gerr)
 			message := goString((*gError)(cPointer(gerr)).message)
 			if strings.Contains(message, "org.freedesktop.DBus.Error.ServiceUnknown") || strings.Contains(message, "org.freedesktop.DBus.Error.NameHasNoOwner") {
 				return 0, errNoPolkit
@@ -114,7 +116,7 @@ func systemPolkit() polkitAuthority {
 		}
 		return reply, nil
 	}
-	child := func(v uintptr, i int) uintptr { return gVariantGetChildValue(v, uintptr(i)) }
+	child := func(v uintptr, i int) uintptr { return ffi.GVariantGetChildValue(v, uintptr(i)) }
 	subject := "('unix-process', {'pid': <uint32 " + strconv.Itoa(os.Getpid()) + ">, 'start-time': <uint64 0>})"
 	return polkitAuthority{
 		authorize: func() (bool, bool, error) {
@@ -122,13 +124,13 @@ func systemPolkit() polkitAuthority {
 			if err != nil {
 				return false, false, err
 			}
-			defer gVariantUnref(reply)
+			defer ffi.GVariantUnref(reply)
 			result := child(reply, 0)
-			defer gVariantUnref(result)
+			defer ffi.GVariantUnref(result)
 			flag := func(i int) bool {
 				v := child(result, i)
-				defer gVariantUnref(v)
-				return gVariantGetBool(v) != 0
+				defer ffi.GVariantUnref(v)
+				return ffi.GVariantGetBoolean(v) != 0
 			}
 			return flag(0), flag(1), nil
 		},
@@ -138,15 +140,15 @@ func systemPolkit() polkitAuthority {
 			if err != nil {
 				return "", err
 			}
-			defer gVariantUnref(reply)
+			defer ffi.GVariantUnref(reply)
 			boxed := child(reply, 0)
-			defer gVariantUnref(boxed)
-			id := gVariantGetVariant(boxed)
-			defer gVariantUnref(id)
-			if goString(gVariantGetTypeString(id)) != "s" {
+			defer ffi.GVariantUnref(boxed)
+			id := ffi.GVariantGetVariant(boxed)
+			defer ffi.GVariantUnref(id)
+			if goString(ffi.GVariantGetTypeString(id)) != "s" {
 				return "", errors.New("updater: logind's session ID is not a string")
 			}
-			return goString(gVariantGetString(id, 0)), nil
+			return goString(ffi.GVariantGetString(id, 0)), nil
 		},
 		register: func(session string) error {
 			subject := "('unix-session', {'session-id': <" + portalQuote(session) + ">})"
@@ -154,9 +156,9 @@ func systemPolkit() polkitAuthority {
 			if err != nil {
 				return err
 			}
-			gVariantUnref(reply)
+			ffi.GVariantUnref(reply)
 			if reply, err := call(name, path, iface, "UnregisterAuthenticationAgent", "((sa{sv})s)", "("+subject+", '"+agentPath+"')"); err == nil {
-				gVariantUnref(reply)
+				ffi.GVariantUnref(reply)
 			}
 			return nil
 		},

@@ -2,6 +2,8 @@
 
 package linux
 
+import "github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+
 type fullScreenRequest struct {
 	on        bool
 	displayID string
@@ -30,18 +32,18 @@ func (w *window) setFullScreen(on bool, displayID string) {
 	if !on {
 		if c.fullScreen || pending != nil {
 			c.fullScreenRequest = &request
-			gtkWindowUnfullscreen(w.win)
+			ffi.GtkWindowUnfullscreen(w.win)
 		}
 		return
 	}
 	if displayID == "" {
 		if !c.fullScreen || pending != nil {
 			c.fullScreenRequest = &request
-			gtkWindowFullscreen(w.win)
+			ffi.GtkWindowFullscreen(w.win)
 		}
 		return
 	}
-	display := gdkDisplayGetDefault()
+	display := ffi.GdkDisplayGetDefault()
 	if display == 0 {
 		return
 	}
@@ -51,23 +53,23 @@ func (w *window) setFullScreen(on bool, displayID string) {
 	}
 	defer gObjectUnref(monitor)
 	if c.fullScreen && pending == nil {
-		if surface := gtkNativeGetSurface(w.win); surface != 0 && gdkDisplayGetMonitorAtSurface(display, surface) == monitor {
+		if surface := gtkNativeGetSurface(w.win); surface != 0 && ffi.GdkDisplayGetMonitorAtSurface(display, surface) == monitor {
 			return
 		}
 	}
 	c.fullScreenRequest = &request
-	gtkWindowFullscreenOnMonitor(w.win, monitor)
+	ffi.GtkWindowFullscreenOnMonitor(w.win, monitor)
 }
 
 // findFullScreenMonitor returns a reference to the monitor Env.Displays
 // named id. The caller releases it after GTK takes the request.
 func findFullScreenMonitor(display uintptr, id string) uintptr {
-	model := gdkDisplayGetMonitors(display)
+	model := ffi.GdkDisplayGetMonitors(display)
 	if model == 0 {
 		return 0
 	}
-	for i, count := uint32(0), gListModelGetNItems(model); i < count; i++ {
-		monitor := gListModelGetItem(model, i)
+	for i, count := uint32(0), ffi.GListModelGetNItems(model); i < count; i++ {
+		monitor := ffi.GListModelGetItem(model, i)
 		if monitor == 0 {
 			continue
 		}

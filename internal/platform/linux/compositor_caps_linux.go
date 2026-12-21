@@ -2,19 +2,23 @@
 
 package linux
 
-import "os"
+import (
+	"os"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+)
 
 // x11SupportsNetWMHint reports whether GDK's active X11 display has an EWMH
 // window manager advertising hint in _NET_SUPPORTED.
 func x11SupportsNetWMHint(gdk uintptr, hint string) bool {
-	if gdk == 0 || !bindX11Desktops() || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 {
+	if gdk == 0 || !bindX11Desktops() || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkX11DisplayGetType()) == 0 {
 		return false
 	}
-	screen := gdkX11DisplayGetScreen(gdk)
+	screen := ffi.GdkX11DisplayGetScreen(gdk)
 	if screen == 0 {
 		return false
 	}
-	return gdkX11ScreenSupportsNetWMHint(screen, cstr(hint)) != 0
+	return ffi.GdkX11ScreenSupportsNetWmHint(screen, cstr(hint)) != 0
 }
 
 // ProbeCompositorCapabilities inspects the active Linux GTK display, Wayland
@@ -32,11 +36,11 @@ func ProbeCompositorCapabilities(appID string) CompositorCapabilities {
 		SwaySock:          os.Getenv("SWAYSOCK"),
 		HyprlandSignature: os.Getenv("HYPRLAND_INSTANCE_SIGNATURE"),
 	}
-	if gtkGetMinorVersion != nil {
-		probe.GTKMinorVersion = gtkGetMinorVersion()
+	if ffi.Sym.GtkGetMinorVersion != 0 {
+		probe.GTKMinorVersion = ffi.GtkGetMinorVersion()
 	}
 
-	gdk := gdkDisplayGetDefault()
+	gdk := ffi.GdkDisplayGetDefault()
 	if gdk != 0 {
 		probe.DisplayComposited = displayComposites()
 	}
@@ -45,7 +49,7 @@ func ProbeCompositorCapabilities(appID string) CompositorCapabilities {
 	case "wayland":
 		probe.WaylandGlobals = probeWaylandGlobals()
 		loaded := loadLayerShell()
-		probe.LayerShellLoaded = loaded.api != nil && loaded.api.supported() != 0
+		probe.LayerShellLoaded = loaded.loaded && ffi.GtkLayerIsSupported() != 0
 	case "x11":
 		probe.X11NetActiveWindow = x11SupportsNetWMHint(gdk, "_NET_ACTIVE_WINDOW")
 		probe.X11NetWMDesktop = x11SupportsNetWMHint(gdk, "_NET_WM_DESKTOP")
@@ -91,10 +95,10 @@ func probeSessionPortals(appID string) (globalShortcuts bool, screenshotVer uint
 
 func queryPortalInterfaceVersion(bus uintptr, iface string) (uint32, bool) {
 	reply := portalCallTimeout(bus, globalShortcutPath, dbusPropertiesIface, "Get", screenshotPortalProbeMillis,
-		gVariantNewString(cstr(iface)), gVariantNewString(cstr("version")))
+		ffi.GVariantNewString(cstr(iface)), ffi.GVariantNewString(cstr("version")))
 	if reply == 0 {
 		return 0, false
 	}
-	defer gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	return portalPropertyUint32(reply)
 }

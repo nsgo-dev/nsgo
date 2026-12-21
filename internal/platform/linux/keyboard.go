@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -150,8 +151,8 @@ var (
 
 func ensureIBusCallbacks() {
 	linuxKeyboardCBOnce.Do(func() {
-		cbIBusMethod = newCallback(ibusMethodCall)
-		cbIBusIdle = newCallback(ibusIdleCallback)
+		cbIBusMethod = ffi.IbusMethodCall(ibusMethodCall)
+		cbIBusIdle = ffi.IbusIdleCallback(ibusIdleCallback)
 		ibusVTable = gDBusInterfaceVTable{MethodCall: cbIBusMethod}
 	})
 }
@@ -175,13 +176,13 @@ func RunKeyboard(makeSession keyboardSessionFactory, opts driver.KeyboardRuntime
 		return errors.New("nsgo: could not connect to IBus daemon (is IBus running?)")
 	}
 	var gerr uintptr
-	nodeInfo := gDBusNodeInfoNewForXML(cstr(ibusIntrospection), &gerr)
+	nodeInfo := ffi.GDbusNodeInfoNewForXml(cstr(ibusIntrospection), &gerr)
 	if gerr != 0 {
 		msg := goString((*gError)(cPointer(gerr)).message)
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return fmt.Errorf("nsgo: IBus introspection: %s", msg)
 	}
-	factoryInfo := gDBusNodeInfoLookupInterface(nodeInfo, cstr(ibusFactoryInterface))
+	factoryInfo := ffi.GDbusNodeInfoLookupInterface(nodeInfo, cstr(ibusFactoryInterface))
 	if factoryInfo == 0 {
 		return errors.New("nsgo: missing IBus factory interface info")
 	}
@@ -208,13 +209,13 @@ func RunKeyboard(makeSession keyboardSessionFactory, opts driver.KeyboardRuntime
 	srv.factoryRegID = gDBusConnectionRegisterObject(bus, cstr(ibusFactoryPath), factoryInfo, &ibusVTable, 0, 0, &gerr)
 	if gerr != 0 {
 		msg := goString((*gError)(cPointer(gerr)).message)
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return fmt.Errorf("nsgo: register IBus factory: %s", msg)
 	}
-	srv.ownerID = gBusOwnNameOnConnection(bus, cstr(ibusBusName(opts.ID)), 0, 0, 0, 0, 0)
+	srv.ownerID = ffi.GBusOwnNameOnConnection(bus, cstr(ibusBusName(opts.ID)), 0, 0, 0, 0, 0)
 
 	for !srv.quit.Load() {
-		gMainContextIteration(0, 1)
+		ffi.GMainContextIteration(0, 1)
 	}
 	return nil
 }
@@ -258,11 +259,11 @@ func (s *linuxKeyboardServer) closeAll() {
 		e.destroy()
 	}
 	if s.ownerID != 0 {
-		gBusUnownName(s.ownerID)
+		ffi.GBusUnownName(s.ownerID)
 		s.ownerID = 0
 	}
 	if s.factoryRegID != 0 {
-		gDBusConnectionUnregisterObject(s.bus, s.factoryRegID)
+		ffi.GDbusConnectionUnregisterObject(s.bus, s.factoryRegID)
 		s.factoryRegID = 0
 	}
 }
@@ -272,7 +273,7 @@ func ibusMethodCall(_, _, pathPtr, ifacePtr, methodPtr, params, invocation, _ ui
 	srv := linuxKeyboardActive
 	linuxKeyboardMu.Unlock()
 	if srv == nil {
-		gDBusMethodInvocationReturnDBusError(invocation, cstr("org.freedesktop.DBus.Error.Failed"), cstr("keyboard server stopped"))
+		ffi.GDbusMethodInvocationReturnDbusError(invocation, cstr("org.freedesktop.DBus.Error.Failed"), cstr("keyboard server stopped"))
 		return
 	}
 	objPath := goString(pathPtr)
@@ -287,7 +288,7 @@ func ibusMethodCall(_, _, pathPtr, ifacePtr, methodPtr, params, invocation, _ ui
 		srv.handleEngineMethod(objPath, method, params, invocation)
 		return
 	}
-	gDBusMethodInvocationReturnDBusError(invocation, cstr("org.freedesktop.DBus.Error.UnknownInterface"), cstr(iface))
+	ffi.GDbusMethodInvocationReturnDbusError(invocation, cstr("org.freedesktop.DBus.Error.UnknownInterface"), cstr(iface))
 }
 
 func (s *linuxKeyboardServer) handleFactoryMethod(method string, invocation uintptr) {
@@ -295,24 +296,24 @@ func (s *linuxKeyboardServer) handleFactoryMethod(method string, invocation uint
 	case "CreateEngine":
 		eng, err := s.createEngine()
 		if err != nil {
-			gDBusMethodInvocationReturnDBusError(invocation, cstr("org.freedesktop.DBus.Error.Failed"), cstr(err.Error()))
+			ffi.GDbusMethodInvocationReturnDbusError(invocation, cstr("org.freedesktop.DBus.Error.Failed"), cstr(err.Error()))
 			return
 		}
-		v := gVariantNewObjectPath(cstr(eng.path))
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&v, 1))
+		v := ffi.GVariantNewObjectPath(cstr(eng.path))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&v, 1))
 	case "Destroy":
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 		s.quit.Store(true)
-		gMainContextWakeup(0)
+		ffi.GMainContextWakeup(0)
 	default:
-		gDBusMethodInvocationReturnDBusError(invocation, cstr("org.freedesktop.DBus.Error.UnknownMethod"), cstr(method))
+		ffi.GDbusMethodInvocationReturnDbusError(invocation, cstr("org.freedesktop.DBus.Error.UnknownMethod"), cstr(method))
 	}
 }
 
 func (s *linuxKeyboardServer) createEngine() (*linuxKeyboardEngine, error) {
 	id := s.nextEngine.Add(1)
 	objPath := fmt.Sprintf("%s%d", ibusEnginePathPrefix, id)
-	engInfo := gDBusNodeInfoLookupInterface(s.nodeInfo, cstr(ibusEngineInterface))
+	engInfo := ffi.GDbusNodeInfoLookupInterface(s.nodeInfo, cstr(ibusEngineInterface))
 	if engInfo == 0 {
 		return nil, errors.New("missing IBus engine interface info")
 	}
@@ -340,7 +341,7 @@ func (s *linuxKeyboardServer) createEngine() (*linuxKeyboardEngine, error) {
 	regID := gDBusConnectionRegisterObject(s.bus, cstr(objPath), engInfo, &ibusVTable, 0, 0, &gerr)
 	if gerr != 0 {
 		msg := goString((*gError)(cPointer(gerr)).message)
-		gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		eng.destroy()
 		return nil, errors.New(msg)
 	}
@@ -357,7 +358,7 @@ func (s *linuxKeyboardServer) handleEngineMethod(objPath, method string, params,
 	eng := s.engines[objPath]
 	s.mu.Unlock()
 	if eng == nil {
-		gDBusMethodInvocationReturnDBusError(invocation, cstr("org.freedesktop.DBus.Error.UnknownObject"), cstr(objPath))
+		ffi.GDbusMethodInvocationReturnDbusError(invocation, cstr("org.freedesktop.DBus.Error.UnknownObject"), cstr(objPath))
 		return
 	}
 
@@ -370,8 +371,8 @@ func (s *linuxKeyboardServer) handleEngineMethod(objPath, method string, params,
 		if eng.handler.OnKey != nil {
 			handled = eng.handler.OnKey(ibusKeyEvent(keyval, keycode, state))
 		}
-		v := gVariantNewBoolean(boolInt(handled))
-		gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&v, 1))
+		v := ffi.GVariantNewBoolean(boolInt(handled))
+		ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&v, 1))
 	case "FocusIn", "FocusInId", "Enable":
 		if !eng.active {
 			eng.active = true
@@ -379,7 +380,7 @@ func (s *linuxKeyboardServer) handleEngineMethod(objPath, method string, params,
 				eng.handler.OnActivate()
 			}
 		}
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	case "FocusOut", "FocusOutId", "Disable":
 		if eng.panel != nil {
 			eng.panel.hide()
@@ -390,12 +391,12 @@ func (s *linuxKeyboardServer) handleEngineMethod(objPath, method string, params,
 				eng.handler.OnDeactivate()
 			}
 		}
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	case "Reset":
 		if eng.handler.OnReset != nil {
 			eng.handler.OnReset()
 		}
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	case "SetCursorLocation", "SetCursorLocationRelative":
 		x := variantInt32(params, 0)
 		y := variantInt32(params, 1)
@@ -409,7 +410,7 @@ func (s *linuxKeyboardServer) handleEngineMethod(objPath, method string, params,
 		if eng.handler.OnCursorRectChange != nil {
 			eng.handler.OnCursorRectChange(rect)
 		}
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	case "SetSurroundingText":
 		text := ibusTextFromVariant(params, 0)
 		cursorPos := variantUint32(params, 1)
@@ -418,7 +419,7 @@ func (s *linuxKeyboardServer) handleEngineMethod(objPath, method string, params,
 		if eng.handler.OnContextChange != nil {
 			eng.handler.OnContextChange()
 		}
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	case "SetContentType":
 		purpose := variantUint32(params, 0)
 		hints := variantUint32(params, 1)
@@ -426,16 +427,16 @@ func (s *linuxKeyboardServer) handleEngineMethod(objPath, method string, params,
 		if eng.handler.OnContextChange != nil {
 			eng.handler.OnContextChange()
 		}
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	case "Destroy":
 		s.mu.Lock()
 		delete(s.engines, objPath)
 		s.mu.Unlock()
 		eng.destroy()
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	default:
 		// Acknowledge optional IBus methods (SetCapabilities, PageUp, PropertyActivate, etc.).
-		gDBusMethodInvocationReturnValue(invocation, 0)
+		ffi.GDbusMethodInvocationReturnValue(invocation, 0)
 	}
 }
 
@@ -451,15 +452,15 @@ func (e *linuxKeyboardEngine) destroy() {
 		}
 	}
 	if e.regID != 0 {
-		gDBusConnectionUnregisterObject(e.server.bus, e.regID)
+		ffi.GDbusConnectionUnregisterObject(e.server.bus, e.regID)
 		e.regID = 0
 	}
 }
 
 func variantUint32(tuple uintptr, i int) uint32 {
-	child := gVariantGetChildValue(tuple, uintptr(i))
-	defer gVariantUnref(child)
-	return gVariantGetUint32(child)
+	child := ffi.GVariantGetChildValue(tuple, uintptr(i))
+	defer ffi.GVariantUnref(child)
+	return ffi.GVariantGetUint32(child)
 }
 
 // ibusTextVariant encodes text as an IBusText GVariant: (sa{sv}sv) wrapped in a variant.
@@ -467,38 +468,38 @@ func ibusTextVariant(text string) uintptr {
 	emptyDict := menuDict(nil)
 	emptyAttrs := menuArray("v", nil)
 	attrListElems := []uintptr{
-		gVariantNewString(cstr("IBusAttrList")),
+		ffi.GVariantNewString(cstr("IBusAttrList")),
 		menuDict(nil),
 		emptyAttrs,
 	}
-	attrList := gVariantNewVariant(gVariantNewTuple(&attrListElems[0], uintptr(len(attrListElems))))
+	attrList := ffi.GVariantNewVariant(ffi.GVariantNewTuple(&attrListElems[0], uintptr(len(attrListElems))))
 	elems := []uintptr{
-		gVariantNewString(cstr("IBusText")),
+		ffi.GVariantNewString(cstr("IBusText")),
 		emptyDict,
-		gVariantNewString(cstr(text)),
+		ffi.GVariantNewString(cstr(text)),
 		attrList,
 	}
-	return gVariantNewVariant(gVariantNewTuple(&elems[0], uintptr(len(elems))))
+	return ffi.GVariantNewVariant(ffi.GVariantNewTuple(&elems[0], uintptr(len(elems))))
 }
 
 // ibusTextFromVariant extracts the text string (index 2) from an IBusText GVariant argument.
 func ibusTextFromVariant(tuple uintptr, i int) string {
-	child := gVariantGetChildValue(tuple, uintptr(i))
-	defer gVariantUnref(child)
+	child := ffi.GVariantGetChildValue(tuple, uintptr(i))
+	defer ffi.GVariantUnref(child)
 	cur := child
 	owned := false
-	for goString(gVariantGetTypeString(cur)) == "v" {
-		next := gVariantGetVariant(cur)
+	for goString(ffi.GVariantGetTypeString(cur)) == "v" {
+		next := ffi.GVariantGetVariant(cur)
 		if owned {
-			gVariantUnref(cur)
+			ffi.GVariantUnref(cur)
 		}
 		cur = next
 		owned = true
 	}
 	if owned {
-		defer gVariantUnref(cur)
+		defer ffi.GVariantUnref(cur)
 	}
-	if gVariantNChildren(cur) < 3 {
+	if ffi.GVariantNChildren(cur) < 3 {
 		return ""
 	}
 	return variantString(cur, 2)
@@ -523,13 +524,13 @@ func newLinuxKeyboardPanel(app engine.App, hostOpts engine.HostOptions, opts dri
 	if size.Height <= 0 {
 		size.Height = 48
 	}
-	win := gtkWindowNew()
-	gtkWindowSetDecorated(win, 0)
-	gtkWindowSetResizable(win, 0)
-	gtkWidgetSetFocusable(win, 0)
-	gtkWindowSetDefaultSize(win, int32(size.Width), int32(size.Height))
-	gtkWindowSetChild(win, v.Handle())
-	gtkWidgetSetVisible(win, 0)
+	win := ffi.GtkWindowNew()
+	ffi.GtkWindowSetDecorated(win, 0)
+	ffi.GtkWindowSetResizable(win, 0)
+	ffi.GtkWidgetSetFocusable(win, 0)
+	ffi.GtkWindowSetDefaultSize(win, int32(size.Width), int32(size.Height))
+	ffi.GtkWindowSetChild(win, v.Handle())
+	ffi.GtkWidgetSetVisible(win, 0)
 	return &linuxKeyboardPanel{win: win, view: v, size: size}, nil
 }
 
@@ -543,8 +544,8 @@ func (p *linuxKeyboardPanel) show(size driver.Size) {
 	if size.Height > 0 {
 		p.size.Height = size.Height
 	}
-	gtkWindowSetDefaultSize(p.win, int32(p.size.Width), int32(p.size.Height))
-	gtkWidgetSetVisible(p.win, 1)
+	ffi.GtkWindowSetDefaultSize(p.win, int32(p.size.Width), int32(p.size.Height))
+	ffi.GtkWidgetSetVisible(p.win, 1)
 	p.visible = true
 }
 
@@ -552,7 +553,7 @@ func (p *linuxKeyboardPanel) hide() {
 	if p == nil || p.win == 0 || !p.visible {
 		return
 	}
-	gtkWidgetSetVisible(p.win, 0)
+	ffi.GtkWidgetSetVisible(p.win, 0)
 	p.visible = false
 }
 
@@ -609,9 +610,9 @@ func (p *linuxKeyboardProxy) setCursorRect(r driver.Bounds) {
 func (p *linuxKeyboardProxy) emit(signal string, params uintptr) {
 	p.eng.server.postMain(func() {
 		var gerr uintptr
-		gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr(signal), params, &gerr)
+		ffi.GDbusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr(signal), params, &gerr)
 		if gerr != 0 {
-			gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 		}
 	})
 }
@@ -622,26 +623,26 @@ func (p *linuxKeyboardProxy) InsertText(text string) {
 	p.mu.Unlock()
 	p.eng.server.postMain(func() {
 		var gerr uintptr
-		gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("HidePreeditText"), 0, &gerr)
+		ffi.GDbusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("HidePreeditText"), 0, &gerr)
 		if gerr != 0 {
-			gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 			gerr = 0
 		}
 		v := ibusTextVariant(text)
-		gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("CommitText"), gVariantNewTuple(&v, 1), &gerr)
+		ffi.GDbusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("CommitText"), ffi.GVariantNewTuple(&v, 1), &gerr)
 		if gerr != 0 {
-			gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 		}
 	})
 }
 
 func (p *linuxKeyboardProxy) DeleteBackward(count int) {
 	p.eng.server.postMain(func() {
-		args := []uintptr{gVariantNewInt32(int32(-count)), gVariantNewUint32(uint32(count))}
+		args := []uintptr{ffi.GVariantNewInt32(int32(-count)), ffi.GVariantNewUint32(uint32(count))}
 		var gerr uintptr
-		gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("DeleteSurroundingText"), gVariantNewTuple(&args[0], 2), &gerr)
+		ffi.GDbusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("DeleteSurroundingText"), ffi.GVariantNewTuple(&args[0], 2), &gerr)
 		if gerr != 0 {
-			gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 		}
 	})
 }
@@ -658,16 +659,16 @@ func (p *linuxKeyboardProxy) SetMarkedText(text string, selectedLocation, select
 	p.eng.server.postMain(func() {
 		var gerr uintptr
 		if text == "" {
-			gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("HidePreeditText"), 0, &gerr)
+			ffi.GDbusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("HidePreeditText"), 0, &gerr)
 			if gerr != 0 {
-				gErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 			return
 		}
-		args := []uintptr{ibusTextVariant(text), gVariantNewUint32(cursorPos), gVariantNewBoolean(1)}
-		gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("UpdatePreeditText"), gVariantNewTuple(&args[0], 3), &gerr)
+		args := []uintptr{ibusTextVariant(text), ffi.GVariantNewUint32(cursorPos), ffi.GVariantNewBoolean(1)}
+		ffi.GDbusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("UpdatePreeditText"), ffi.GVariantNewTuple(&args[0], 3), &gerr)
 		if gerr != 0 {
-			gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 		}
 	})
 }
@@ -698,14 +699,14 @@ func (p *linuxKeyboardProxy) AdjustCursor(offset int) {
 	p.eng.server.postMain(func() {
 		for _, ev := range events {
 			args := []uintptr{
-				gVariantNewUint32(ev.keyval),
-				gVariantNewUint32(ev.keycode),
-				gVariantNewUint32(ev.state),
+				ffi.GVariantNewUint32(ev.keyval),
+				ffi.GVariantNewUint32(ev.keycode),
+				ffi.GVariantNewUint32(ev.state),
 			}
 			var gerr uintptr
-			gDBusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("ForwardKeyEvent"), gVariantNewTuple(&args[0], 3), &gerr)
+			ffi.GDbusConnectionEmitSignal(p.eng.server.bus, nil, cstr(p.eng.path), cstr(ibusEngineInterface), cstr("ForwardKeyEvent"), ffi.GVariantNewTuple(&args[0], 3), &gerr)
 			if gerr != 0 {
-				gErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 		}
 	})

@@ -9,10 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestEditorsFollowTheUIFont reads each live editor's CSS after GTK's setting changes, without reconfiguring its input. Both GTK editor types must follow system families in a list while explicit families keep their CSS.
@@ -34,21 +33,19 @@ func TestEditorsFollowTheUIFont(t *testing.T) {
 		return core.View{Children: children}
 	}, Options{Title: title, Width: 240, Height: 420})
 	waitForTitle(t, w, title+"|ready")
-	var setSetting func(object uintptr, name, value *byte, end uintptr)
-	var providerString func(provider uintptr) uintptr
-	purego.RegisterLibFunc(&setSetting, gobjectLib, "g_object_set")
-	purego.RegisterLibFunc(&providerString, gtkLib, "gtk_css_provider_to_string")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GtkCssProviderToString, gtkLib, "gtk_css_provider_to_string")
 	var before string
 	w.onLoop(t, func() { before = settingString(gtkSettingsGetDefault(), "gtk-font-name") })
 	t.Cleanup(func() {
-		w.onLoop(t, func() { setSetting(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
+		w.onLoop(t, func() { ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
 	})
 	styles := func() map[string]string {
 		out := map[string]string{}
 		w.onLoop(t, func() {
 			for _, v := range w.entries {
 				if v.provider != 0 {
-					p := providerString(v.provider)
+					p := ffi.GtkCssProviderToString(v.provider)
 					out[v.ownProps().TestID] = goString(p)
 					gFree(p)
 				}
@@ -61,7 +58,7 @@ func TestEditorsFollowTheUIFont(t *testing.T) {
 		t.Fatalf("editor styles = %d, want %d", len(original), 2*len(families))
 	}
 	for _, next := range []string{"Monospace", "Serif"} {
-		w.onLoop(t, func() { setSetting(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(next+" 11"), 0) })
+		w.onLoop(t, func() { ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(next+" 11"), 0) })
 		after := styles()
 		if len(after) != len(original) {
 			t.Fatalf("editor styles = %d after the UI font became %s, want %d", len(after), next, len(original))
@@ -101,12 +98,11 @@ func TestInputsDrawTheirTextAsTextDoes(t *testing.T) {
 		}}
 	}, Options{Title: title, Width: 320, Height: 200})
 	waitForTitle(t, w, title+"|ready")
-	var gObjectSet func(object uintptr, name, value *byte, end uintptr)
-	purego.RegisterLibFunc(&gObjectSet, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
 	var before string
 	w.onLoop(t, func() { before = settingString(gtkSettingsGetDefault(), "gtk-font-name") })
 	t.Cleanup(func() {
-		w.onLoop(t, func() { gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
+		w.onLoop(t, func() { ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
 	})
 	// ink is the size of what is drawn darker than mid-grey in the row from y.
 	ink := func(p pixels, y int) (width, height int) {
@@ -147,7 +143,7 @@ func TestInputsDrawTheirTextAsTextDoes(t *testing.T) {
 	}
 	alike(before)
 	for _, next := range []string{"Monospace 11", "Serif 13"} {
-		w.onLoop(t, func() { gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(next), 0) })
+		w.onLoop(t, func() { ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(next), 0) })
 		alike(next)
 	}
 }
@@ -214,7 +210,6 @@ func TestTextFollowsTheUIFont(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
-	var gObjectSet func(object uintptr, name, value *byte, end uintptr)
 	title := "nsgo-ui-font"
 	app := func(cx *core.Scope) core.Node {
 		cx.SetTitle(title + "|ready")
@@ -225,11 +220,11 @@ func TestTextFollowsTheUIFont(t *testing.T) {
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 320, Height: 200})
 	waitForTitle(t, w, title+"|ready")
-	purego.RegisterLibFunc(&gObjectSet, gobjectLib, "g_object_set")
+	bindSym(&ffi.Sym.GObjectSet, gobjectLib, "g_object_set")
 	var before string
 	w.onLoop(t, func() { before = settingString(gtkSettingsGetDefault(), "gtk-font-name") })
 	t.Cleanup(func() {
-		w.onLoop(t, func() { gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
+		w.onLoop(t, func() { ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr(before), 0) })
 	})
 	widths := func() (narrow, wide driver.Points) {
 		w.onLoop(t, func() {
@@ -250,7 +245,7 @@ func TestTextFollowsTheUIFont(t *testing.T) {
 	if narrow, wide := widths(); narrow == 0 || narrow >= wide {
 		t.Fatalf("in %q, i measured %v and M %v", before, narrow, wide)
 	}
-	w.onLoop(t, func() { gObjectSet(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr("Monospace 11"), 0) })
+	w.onLoop(t, func() { ffi.GObjectSetString(gtkSettingsGetDefault(), cstr("gtk-font-name"), cstr("Monospace 11"), 0) })
 	if got := uiFontFamily(); got != "Monospace" {
 		t.Errorf("the UI font is %q after gtk-font-name changed to Monospace 11", got)
 	}

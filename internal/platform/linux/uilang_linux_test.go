@@ -5,17 +5,19 @@ package linux
 import (
 	"sync/atomic"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestSetForcedLanguageUpdatesProcessGettextState(t *testing.T) {
 	initUILang()
-	if gGetenv == nil || gSetenv == nil || gUnsetenv == nil {
+	if ffi.Sym.GGetenv == 0 || ffi.Sym.GSetenv == 0 || ffi.Sym.GUnsetenv == 0 {
 		t.Skip("GLib env functions unavailable")
 	}
 	defer clearForcedLanguage()
 
 	readEnv := func() (string, bool) {
-		p := gGetenv(cstr("LANGUAGE"))
+		p := ffi.GGetenv(cstr("LANGUAGE"))
 		if p == 0 {
 			return "", false
 		}

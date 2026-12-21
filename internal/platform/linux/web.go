@@ -20,6 +20,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
@@ -32,108 +33,6 @@ import (
 var (
 	webkitOnce sync.Once
 	webkitErr  error
-
-	webkitWebViewGetType                           func() uintptr
-	webkitWebViewGetContext                        func(uintptr) uintptr
-	webkitWebContextRegisterURIScheme              func(uintptr, *byte, uintptr, uintptr, uintptr)
-	webkitURISchemeRequestGetURI                   func(uintptr) uintptr
-	webkitURISchemeRequestGetWebView               func(uintptr) uintptr
-	webkitURISchemeRequestGetHTTPMethod            func(uintptr) uintptr
-	webkitURISchemeRequestGetHTTPHeaders           func(uintptr) uintptr
-	webkitURISchemeResponseNew                     func(uintptr, int64) uintptr
-	webkitURISchemeResponseSetStatus               func(uintptr, int32, *byte)
-	webkitURISchemeResponseSetContentType          func(uintptr, *byte)
-	webkitURISchemeResponseSetHTTPHeaders          func(uintptr, uintptr)
-	soupMessageHeadersNew                          func(int32) uintptr
-	webkitURISchemeRequestFinishError              func(uintptr, uintptr)
-	webkitURISchemeRequestFinishWithResponse       func(uintptr, uintptr)
-	webkitWebContextGetSecurityManager             func(uintptr) uintptr
-	webkitSecurityManagerRegisterCORSScheme        func(uintptr, *byte)
-	soupMessageHeadersIterInit                     func(*[4]uintptr, uintptr)
-	soupMessageHeadersIterNext                     func(*[4]uintptr, *uintptr, *uintptr) int32
-	gErrorNewLiteral                               func(uint32, int32, *byte) uintptr
-	gQuarkToString                                 func(uint32) uintptr
-	gMemoryInputStreamNewFromBytes                 func(uintptr) uintptr
-	webkitWebViewGetBackgroundColor                func(uintptr, *[4]float32)
-	webkitNetworkSessionNew                        func(*byte, *byte) uintptr
-	webkitNetworkSessionNewEphemeral               func() uintptr
-	webkitNetworkSessionGetCookieManager           func(uintptr) uintptr
-	webkitNetworkSessionSetProxySettings           func(uintptr, int32, uintptr)
-	webkitNetworkProxySettingsNew                  func(*byte, uintptr) uintptr
-	webkitNetworkProxySettingsFree                 func(uintptr)
-	webkitDownloadGetWebView                       func(uintptr) uintptr
-	webkitDownloadGetRequest                       func(uintptr) uintptr
-	webkitDownloadSetDestination                   func(uintptr, *byte)
-	webkitDownloadGetDestination                   func(uintptr) uintptr
-	webkitDownloadGetReceivedDataLength            func(uintptr) uint64
-	webkitDownloadCancel                           func(uintptr)
-	webkitCookieManagerSetPersistent               func(uintptr, *byte, int32)
-	webkitWebViewGetUserContentManager             func(uintptr) uintptr
-	webkitWebViewGetSettings                       func(uintptr) uintptr
-	webkitWebViewSetBackgroundColor                func(uintptr, *[4]float32)
-	webkitWebViewSetIsMuted                        func(uintptr, int32)
-	webkitWebViewLoadURI                           func(uintptr, *byte)
-	webkitWebViewLoadRequest                       func(uintptr, uintptr)
-	webkitWebViewLoadHTML                          func(uintptr, *byte, *byte)
-	webkitWebViewReload                            func(uintptr)
-	webkitWebViewGoBack                            func(uintptr)
-	webkitWebViewGoToHistory                       func(uintptr, uintptr)
-	webkitWebViewGoForward                         func(uintptr)
-	webkitWebViewStopLoading                       func(uintptr)
-	webkitWebViewEvaluateJavascript                func(uintptr, *byte, int, *byte, *byte, uintptr, uintptr, uintptr)
-	webkitWebViewEvaluateJavascriptFinish          func(view, result, gerr uintptr) uintptr
-	webkitWebViewGetSnapshot                       func(view uintptr, region, options int32, cancellable, callback, data uintptr)
-	webkitWebViewGetSnapshotFinish                 func(view, result, gerr uintptr) uintptr
-	webkitWebViewExecuteEditingCommand             func(uintptr, *byte)
-	webkitWebViewExecuteEditingCommandWithArgument func(uintptr, *byte, *byte)
-	webkitWebViewGetZoomLevel                      func(uintptr) float64
-	webkitWebViewGetURI                            func(uintptr) uintptr
-	webkitWebViewGetMainResource                   func(uintptr) uintptr
-	webkitWebViewGetTitle                          func(uintptr) uintptr
-	webkitWebViewIsLoading                         func(uintptr) int32
-	webkitWebViewCanGoBack                         func(uintptr) int32
-	webkitWebViewCanGoForward                      func(uintptr) int32
-	webkitWebViewGetBackForwardList                func(uintptr) uintptr
-	webkitBackForwardListGetCurrentItem            func(uintptr) uintptr
-	webkitBackForwardListGetNthItem                func(uintptr, int32) uintptr
-	webkitBackForwardListGetBackItem               func(uintptr) uintptr
-	webkitBackForwardListGetForwardItem            func(uintptr) uintptr
-	webkitBackForwardListItemGetURI                func(uintptr) uintptr
-	webkitSettingsSetEnableJSMarkup                func(uintptr, int32)
-	webkitSettingsSetUserAgent                     func(uintptr, *byte)
-	webkitSettingsGetUserAgent                     func(uintptr) uintptr
-	webkitSettingsSetBackForwardGestures           func(uintptr, int32)
-	webkitSettingsSetEnableMediaStream             func(uintptr, int32)
-	webkitUserMediaRequestGetType                  func() uintptr
-	webkitUserMediaIsForAudio                      func(uintptr) int32
-	webkitUserMediaIsForVideo                      func(uintptr) int32
-	webkitUserMediaIsForDisplay                    func(uintptr) int32
-	webkitPermissionRequestAllow                   func(uintptr)
-	webkitPermissionRequestDeny                    func(uintptr)
-	webkitContentRegisterHandler                   func(uintptr, *byte, *byte) int32
-	webkitContentUnregisterHandler                 func(uintptr, *byte, *byte)
-	webkitContentAddScript                         func(uintptr, uintptr)
-	webkitContentRemoveAllScripts                  func(uintptr)
-	webkitContentAddStyleSheet                     func(uintptr, uintptr)
-	webkitContentRemoveAllStyleSheets              func(uintptr)
-	webkitUserScriptNew                            func(*byte, int32, int32, uintptr, uintptr) uintptr
-	webkitUserScriptUnref                          func(uintptr)
-	webkitUserStyleSheetNew                        func(*byte, int32, int32, uintptr, uintptr) uintptr
-	webkitUserStyleSheetUnref                      func(uintptr)
-	webkitNetworkErrorQuark                        func() uint32
-	webkitPolicyErrorQuark                         func() uint32
-	webkitNavigationDecisionGetAction              func(uintptr) uintptr
-	webkitNavigationActionGetRequest               func(uintptr) uintptr
-	webkitNavigationActionGetType                  func(uintptr) uint32
-	webkitNavigationActionIsUserGesture            func(uintptr) bool
-	webkitURIRequestNew                            func(*byte) uintptr
-	webkitURIRequestGetHTTPHeaders                 func(uintptr) uintptr
-	webkitURIRequestGetURI                         func(uintptr) uintptr
-	webkitPolicyDecisionIgnore                     func(uintptr)
-	webkitResponseDecisionGetRequest               func(uintptr) uintptr
-	webkitResponseDecisionIsMainFrame              func(uintptr) bool
-	webkitMessageHeadersAppend                     func(uintptr, *byte, *byte)
-	jscValueToString                               func(uintptr) uintptr
 )
 
 // openWebKit loads WebKitGTK and JavaScriptCore and checks that the system
@@ -169,114 +68,114 @@ func openWebKit() error {
 }
 
 func bindWebKit(webkit, jsc, soup uintptr) {
-	reg := func(fn any, name string) { purego.RegisterLibFunc(fn, webkit, name) }
-	reg(&webkitWebViewGetType, "webkit_web_view_get_type")
-	reg(&webkitWebViewGetContext, "webkit_web_view_get_context")
-	reg(&webkitWebContextRegisterURIScheme, "webkit_web_context_register_uri_scheme")
-	reg(&webkitURISchemeRequestGetHTTPMethod, "webkit_uri_scheme_request_get_http_method")
-	reg(&webkitURISchemeRequestGetHTTPHeaders, "webkit_uri_scheme_request_get_http_headers")
-	reg(&webkitURISchemeResponseNew, "webkit_uri_scheme_response_new")
-	reg(&webkitURISchemeResponseSetStatus, "webkit_uri_scheme_response_set_status")
-	reg(&webkitURISchemeResponseSetContentType, "webkit_uri_scheme_response_set_content_type")
-	reg(&webkitURISchemeResponseSetHTTPHeaders, "webkit_uri_scheme_response_set_http_headers")
-	reg(&webkitURISchemeRequestFinishWithResponse, "webkit_uri_scheme_request_finish_with_response")
-	reg(&webkitWebContextGetSecurityManager, "webkit_web_context_get_security_manager")
-	reg(&webkitSecurityManagerRegisterCORSScheme, "webkit_security_manager_register_uri_scheme_as_cors_enabled")
-	purego.RegisterLibFunc(&soupMessageHeadersIterInit, soup, "soup_message_headers_iter_init")
-	purego.RegisterLibFunc(&soupMessageHeadersIterNext, soup, "soup_message_headers_iter_next")
-	purego.RegisterLibFunc(&soupMessageHeadersNew, soup, "soup_message_headers_new")
-	reg(&webkitURISchemeRequestGetURI, "webkit_uri_scheme_request_get_uri")
-	reg(&webkitURISchemeRequestGetWebView, "webkit_uri_scheme_request_get_web_view")
-	reg(&webkitURISchemeRequestFinishError, "webkit_uri_scheme_request_finish_error")
-	purego.RegisterLibFunc(&gErrorNewLiteral, glibLib, "g_error_new_literal")
-	purego.RegisterLibFunc(&gQuarkToString, glibLib, "g_quark_to_string")
-	purego.RegisterLibFunc(&gMemoryInputStreamNewFromBytes, gioLib, "g_memory_input_stream_new_from_bytes")
-	reg(&webkitWebViewGetBackgroundColor, "webkit_web_view_get_background_color")
-	reg(&webkitNetworkSessionNew, "webkit_network_session_new")
-	reg(&webkitNetworkSessionNewEphemeral, "webkit_network_session_new_ephemeral")
-	reg(&webkitNetworkSessionGetCookieManager, "webkit_network_session_get_cookie_manager")
-	reg(&webkitNetworkSessionSetProxySettings, "webkit_network_session_set_proxy_settings")
-	reg(&webkitNetworkProxySettingsNew, "webkit_network_proxy_settings_new")
-	reg(&webkitNetworkProxySettingsFree, "webkit_network_proxy_settings_free")
-	reg(&webkitDownloadGetWebView, "webkit_download_get_web_view")
-	reg(&webkitDownloadGetRequest, "webkit_download_get_request")
-	reg(&webkitDownloadSetDestination, "webkit_download_set_destination")
-	reg(&webkitDownloadGetDestination, "webkit_download_get_destination")
-	reg(&webkitDownloadGetReceivedDataLength, "webkit_download_get_received_data_length")
-	reg(&webkitDownloadCancel, "webkit_download_cancel")
-	reg(&webkitCookieManagerSetPersistent, "webkit_cookie_manager_set_persistent_storage")
-	reg(&webkitWebViewGetUserContentManager, "webkit_web_view_get_user_content_manager")
-	reg(&webkitFilterStoreNew, "webkit_user_content_filter_store_new")
-	reg(&webkitFilterStoreSave, "webkit_user_content_filter_store_save")
-	reg(&webkitFilterStoreSaveFinish, "webkit_user_content_filter_store_save_finish")
-	reg(&webkitFilterStoreRemove, "webkit_user_content_filter_store_remove")
-	reg(&webkitContentAddFilter, "webkit_user_content_manager_add_filter")
-	reg(&webkitFilterUnref, "webkit_user_content_filter_unref")
-	reg(&webkitWebViewGetSettings, "webkit_web_view_get_settings")
-	reg(&webkitWebViewSetBackgroundColor, "webkit_web_view_set_background_color")
-	reg(&webkitWebViewSetIsMuted, "webkit_web_view_set_is_muted")
-	reg(&webkitWebViewLoadURI, "webkit_web_view_load_uri")
-	reg(&webkitWebViewLoadRequest, "webkit_web_view_load_request")
-	reg(&webkitWebViewLoadHTML, "webkit_web_view_load_html")
-	reg(&webkitWebViewReload, "webkit_web_view_reload")
-	reg(&webkitWebViewGoBack, "webkit_web_view_go_back")
-	reg(&webkitWebViewGoToHistory, "webkit_web_view_go_to_back_forward_list_item")
-	reg(&webkitWebViewGoForward, "webkit_web_view_go_forward")
-	reg(&webkitWebViewStopLoading, "webkit_web_view_stop_loading")
-	reg(&webkitWebViewEvaluateJavascript, "webkit_web_view_evaluate_javascript")
-	reg(&webkitWebViewEvaluateJavascriptFinish, "webkit_web_view_evaluate_javascript_finish")
-	reg(&webkitWebViewGetSnapshot, "webkit_web_view_get_snapshot")
-	reg(&webkitWebViewGetSnapshotFinish, "webkit_web_view_get_snapshot_finish")
-	reg(&webkitWebViewExecuteEditingCommand, "webkit_web_view_execute_editing_command")
-	reg(&webkitWebViewExecuteEditingCommandWithArgument, "webkit_web_view_execute_editing_command_with_argument")
-	reg(&webkitWebViewGetZoomLevel, "webkit_web_view_get_zoom_level")
-	reg(&webkitWebViewGetURI, "webkit_web_view_get_uri")
-	reg(&webkitWebViewGetMainResource, "webkit_web_view_get_main_resource")
-	reg(&webkitWebViewGetTitle, "webkit_web_view_get_title")
-	reg(&webkitWebViewIsLoading, "webkit_web_view_is_loading")
-	reg(&webkitWebViewCanGoBack, "webkit_web_view_can_go_back")
-	reg(&webkitWebViewCanGoForward, "webkit_web_view_can_go_forward")
-	reg(&webkitWebViewGetBackForwardList, "webkit_web_view_get_back_forward_list")
-	reg(&webkitBackForwardListGetCurrentItem, "webkit_back_forward_list_get_current_item")
-	reg(&webkitBackForwardListGetNthItem, "webkit_back_forward_list_get_nth_item")
-	reg(&webkitBackForwardListGetBackItem, "webkit_back_forward_list_get_back_item")
-	reg(&webkitBackForwardListGetForwardItem, "webkit_back_forward_list_get_forward_item")
-	reg(&webkitBackForwardListItemGetURI, "webkit_back_forward_list_item_get_uri")
-	reg(&webkitSettingsSetEnableJSMarkup, "webkit_settings_set_enable_javascript_markup")
-	reg(&webkitSettingsSetUserAgent, "webkit_settings_set_user_agent")
-	reg(&webkitSettingsGetUserAgent, "webkit_settings_get_user_agent")
-	reg(&webkitSettingsSetBackForwardGestures, "webkit_settings_set_enable_back_forward_navigation_gestures")
-	reg(&webkitSettingsSetEnableMediaStream, "webkit_settings_set_enable_media_stream")
-	reg(&webkitUserMediaRequestGetType, "webkit_user_media_permission_request_get_type")
-	reg(&webkitUserMediaIsForAudio, "webkit_user_media_permission_is_for_audio_device")
-	reg(&webkitUserMediaIsForVideo, "webkit_user_media_permission_is_for_video_device")
-	reg(&webkitUserMediaIsForDisplay, "webkit_user_media_permission_is_for_display_device")
-	reg(&webkitPermissionRequestAllow, "webkit_permission_request_allow")
-	reg(&webkitPermissionRequestDeny, "webkit_permission_request_deny")
-	reg(&webkitContentRegisterHandler, "webkit_user_content_manager_register_script_message_handler")
-	reg(&webkitContentUnregisterHandler, "webkit_user_content_manager_unregister_script_message_handler")
-	reg(&webkitContentAddScript, "webkit_user_content_manager_add_script")
-	reg(&webkitContentRemoveAllScripts, "webkit_user_content_manager_remove_all_scripts")
-	reg(&webkitContentAddStyleSheet, "webkit_user_content_manager_add_style_sheet")
-	reg(&webkitContentRemoveAllStyleSheets, "webkit_user_content_manager_remove_all_style_sheets")
-	reg(&webkitUserScriptNew, "webkit_user_script_new")
-	reg(&webkitUserScriptUnref, "webkit_user_script_unref")
-	reg(&webkitUserStyleSheetNew, "webkit_user_style_sheet_new")
-	reg(&webkitUserStyleSheetUnref, "webkit_user_style_sheet_unref")
-	reg(&webkitNetworkErrorQuark, "webkit_network_error_quark")
-	reg(&webkitPolicyErrorQuark, "webkit_policy_error_quark")
-	reg(&webkitNavigationDecisionGetAction, "webkit_navigation_policy_decision_get_navigation_action")
-	reg(&webkitNavigationActionGetRequest, "webkit_navigation_action_get_request")
-	reg(&webkitNavigationActionGetType, "webkit_navigation_action_get_navigation_type")
-	reg(&webkitNavigationActionIsUserGesture, "webkit_navigation_action_is_user_gesture")
-	reg(&webkitURIRequestNew, "webkit_uri_request_new")
-	reg(&webkitURIRequestGetHTTPHeaders, "webkit_uri_request_get_http_headers")
-	reg(&webkitURIRequestGetURI, "webkit_uri_request_get_uri")
-	reg(&webkitPolicyDecisionIgnore, "webkit_policy_decision_ignore")
-	reg(&webkitResponseDecisionGetRequest, "webkit_response_policy_decision_get_request")
-	reg(&webkitResponseDecisionIsMainFrame, "webkit_response_policy_decision_is_main_frame_main_resource")
-	purego.RegisterLibFunc(&webkitMessageHeadersAppend, soup, "soup_message_headers_append")
-	purego.RegisterLibFunc(&jscValueToString, jsc, "jsc_value_to_string")
+	reg := func(fn *uintptr, name string) { bindSym(fn, webkit, name) }
+	reg(&ffi.Sym.WebkitWebViewGetType, "webkit_web_view_get_type")
+	reg(&ffi.Sym.WebkitWebViewGetContext, "webkit_web_view_get_context")
+	reg(&ffi.Sym.WebkitWebContextRegisterUriScheme, "webkit_web_context_register_uri_scheme")
+	reg(&ffi.Sym.WebkitUriSchemeRequestGetHttpMethod, "webkit_uri_scheme_request_get_http_method")
+	reg(&ffi.Sym.WebkitUriSchemeRequestGetHttpHeaders, "webkit_uri_scheme_request_get_http_headers")
+	reg(&ffi.Sym.WebkitUriSchemeResponseNew, "webkit_uri_scheme_response_new")
+	reg(&ffi.Sym.WebkitUriSchemeResponseSetStatus, "webkit_uri_scheme_response_set_status")
+	reg(&ffi.Sym.WebkitUriSchemeResponseSetContentType, "webkit_uri_scheme_response_set_content_type")
+	reg(&ffi.Sym.WebkitUriSchemeResponseSetHttpHeaders, "webkit_uri_scheme_response_set_http_headers")
+	reg(&ffi.Sym.WebkitUriSchemeRequestFinishWithResponse, "webkit_uri_scheme_request_finish_with_response")
+	reg(&ffi.Sym.WebkitWebContextGetSecurityManager, "webkit_web_context_get_security_manager")
+	reg(&ffi.Sym.WebkitSecurityManagerRegisterUriSchemeAsCorsEnabled, "webkit_security_manager_register_uri_scheme_as_cors_enabled")
+	bindSym(&ffi.Sym.SoupMessageHeadersIterInit, soup, "soup_message_headers_iter_init")
+	bindSym(&ffi.Sym.SoupMessageHeadersIterNext, soup, "soup_message_headers_iter_next")
+	bindSym(&ffi.Sym.SoupMessageHeadersNew, soup, "soup_message_headers_new")
+	reg(&ffi.Sym.WebkitUriSchemeRequestGetUri, "webkit_uri_scheme_request_get_uri")
+	reg(&ffi.Sym.WebkitUriSchemeRequestGetWebView, "webkit_uri_scheme_request_get_web_view")
+	reg(&ffi.Sym.WebkitUriSchemeRequestFinishError, "webkit_uri_scheme_request_finish_error")
+	bindSym(&ffi.Sym.GErrorNewLiteral, glibLib, "g_error_new_literal")
+	bindSym(&ffi.Sym.GQuarkToString, glibLib, "g_quark_to_string")
+	bindSym(&ffi.Sym.GMemoryInputStreamNewFromBytes, gioLib, "g_memory_input_stream_new_from_bytes")
+	reg(&ffi.Sym.WebkitWebViewGetBackgroundColor, "webkit_web_view_get_background_color")
+	reg(&ffi.Sym.WebkitNetworkSessionNew, "webkit_network_session_new")
+	reg(&ffi.Sym.WebkitNetworkSessionNewEphemeral, "webkit_network_session_new_ephemeral")
+	reg(&ffi.Sym.WebkitNetworkSessionGetCookieManager, "webkit_network_session_get_cookie_manager")
+	reg(&ffi.Sym.WebkitNetworkSessionSetProxySettings, "webkit_network_session_set_proxy_settings")
+	reg(&ffi.Sym.WebkitNetworkProxySettingsNew, "webkit_network_proxy_settings_new")
+	reg(&ffi.Sym.WebkitNetworkProxySettingsFree, "webkit_network_proxy_settings_free")
+	reg(&ffi.Sym.WebkitDownloadGetWebView, "webkit_download_get_web_view")
+	reg(&ffi.Sym.WebkitDownloadGetRequest, "webkit_download_get_request")
+	reg(&ffi.Sym.WebkitDownloadSetDestination, "webkit_download_set_destination")
+	reg(&ffi.Sym.WebkitDownloadGetDestination, "webkit_download_get_destination")
+	reg(&ffi.Sym.WebkitDownloadGetReceivedDataLength, "webkit_download_get_received_data_length")
+	reg(&ffi.Sym.WebkitDownloadCancel, "webkit_download_cancel")
+	reg(&ffi.Sym.WebkitCookieManagerSetPersistentStorage, "webkit_cookie_manager_set_persistent_storage")
+	reg(&ffi.Sym.WebkitWebViewGetUserContentManager, "webkit_web_view_get_user_content_manager")
+	reg(&ffi.Sym.WebkitUserContentFilterStoreNew, "webkit_user_content_filter_store_new")
+	reg(&ffi.Sym.WebkitUserContentFilterStoreSave, "webkit_user_content_filter_store_save")
+	reg(&ffi.Sym.WebkitUserContentFilterStoreSaveFinish, "webkit_user_content_filter_store_save_finish")
+	reg(&ffi.Sym.WebkitUserContentFilterStoreRemove, "webkit_user_content_filter_store_remove")
+	reg(&ffi.Sym.WebkitUserContentManagerAddFilter, "webkit_user_content_manager_add_filter")
+	reg(&ffi.Sym.WebkitUserContentFilterUnref, "webkit_user_content_filter_unref")
+	reg(&ffi.Sym.WebkitWebViewGetSettings, "webkit_web_view_get_settings")
+	reg(&ffi.Sym.WebkitWebViewSetBackgroundColor, "webkit_web_view_set_background_color")
+	reg(&ffi.Sym.WebkitWebViewSetIsMuted, "webkit_web_view_set_is_muted")
+	reg(&ffi.Sym.WebkitWebViewLoadUri, "webkit_web_view_load_uri")
+	reg(&ffi.Sym.WebkitWebViewLoadRequest, "webkit_web_view_load_request")
+	reg(&ffi.Sym.WebkitWebViewLoadHtml, "webkit_web_view_load_html")
+	reg(&ffi.Sym.WebkitWebViewReload, "webkit_web_view_reload")
+	reg(&ffi.Sym.WebkitWebViewGoBack, "webkit_web_view_go_back")
+	reg(&ffi.Sym.WebkitWebViewGoToBackForwardListItem, "webkit_web_view_go_to_back_forward_list_item")
+	reg(&ffi.Sym.WebkitWebViewGoForward, "webkit_web_view_go_forward")
+	reg(&ffi.Sym.WebkitWebViewStopLoading, "webkit_web_view_stop_loading")
+	reg(&ffi.Sym.WebkitWebViewEvaluateJavascript, "webkit_web_view_evaluate_javascript")
+	reg(&ffi.Sym.WebkitWebViewEvaluateJavascriptFinish, "webkit_web_view_evaluate_javascript_finish")
+	reg(&ffi.Sym.WebkitWebViewGetSnapshot, "webkit_web_view_get_snapshot")
+	reg(&ffi.Sym.WebkitWebViewGetSnapshotFinish, "webkit_web_view_get_snapshot_finish")
+	reg(&ffi.Sym.WebkitWebViewExecuteEditingCommand, "webkit_web_view_execute_editing_command")
+	reg(&ffi.Sym.WebkitWebViewExecuteEditingCommandWithArgument, "webkit_web_view_execute_editing_command_with_argument")
+	reg(&ffi.Sym.WebkitWebViewGetZoomLevel, "webkit_web_view_get_zoom_level")
+	reg(&ffi.Sym.WebkitWebViewGetUri, "webkit_web_view_get_uri")
+	reg(&ffi.Sym.WebkitWebViewGetMainResource, "webkit_web_view_get_main_resource")
+	reg(&ffi.Sym.WebkitWebViewGetTitle, "webkit_web_view_get_title")
+	reg(&ffi.Sym.WebkitWebViewIsLoading, "webkit_web_view_is_loading")
+	reg(&ffi.Sym.WebkitWebViewCanGoBack, "webkit_web_view_can_go_back")
+	reg(&ffi.Sym.WebkitWebViewCanGoForward, "webkit_web_view_can_go_forward")
+	reg(&ffi.Sym.WebkitWebViewGetBackForwardList, "webkit_web_view_get_back_forward_list")
+	reg(&ffi.Sym.WebkitBackForwardListGetCurrentItem, "webkit_back_forward_list_get_current_item")
+	reg(&ffi.Sym.WebkitBackForwardListGetNthItem, "webkit_back_forward_list_get_nth_item")
+	reg(&ffi.Sym.WebkitBackForwardListGetBackItem, "webkit_back_forward_list_get_back_item")
+	reg(&ffi.Sym.WebkitBackForwardListGetForwardItem, "webkit_back_forward_list_get_forward_item")
+	reg(&ffi.Sym.WebkitBackForwardListItemGetUri, "webkit_back_forward_list_item_get_uri")
+	reg(&ffi.Sym.WebkitSettingsSetEnableJavascriptMarkup, "webkit_settings_set_enable_javascript_markup")
+	reg(&ffi.Sym.WebkitSettingsSetUserAgent, "webkit_settings_set_user_agent")
+	reg(&ffi.Sym.WebkitSettingsGetUserAgent, "webkit_settings_get_user_agent")
+	reg(&ffi.Sym.WebkitSettingsSetEnableBackForwardNavigationGestures, "webkit_settings_set_enable_back_forward_navigation_gestures")
+	reg(&ffi.Sym.WebkitSettingsSetEnableMediaStream, "webkit_settings_set_enable_media_stream")
+	reg(&ffi.Sym.WebkitUserMediaPermissionRequestGetType, "webkit_user_media_permission_request_get_type")
+	reg(&ffi.Sym.WebkitUserMediaPermissionIsForAudioDevice, "webkit_user_media_permission_is_for_audio_device")
+	reg(&ffi.Sym.WebkitUserMediaPermissionIsForVideoDevice, "webkit_user_media_permission_is_for_video_device")
+	reg(&ffi.Sym.WebkitUserMediaPermissionIsForDisplayDevice, "webkit_user_media_permission_is_for_display_device")
+	reg(&ffi.Sym.WebkitPermissionRequestAllow, "webkit_permission_request_allow")
+	reg(&ffi.Sym.WebkitPermissionRequestDeny, "webkit_permission_request_deny")
+	reg(&ffi.Sym.WebkitUserContentManagerRegisterScriptMessageHandler, "webkit_user_content_manager_register_script_message_handler")
+	reg(&ffi.Sym.WebkitUserContentManagerUnregisterScriptMessageHandler, "webkit_user_content_manager_unregister_script_message_handler")
+	reg(&ffi.Sym.WebkitUserContentManagerAddScript, "webkit_user_content_manager_add_script")
+	reg(&ffi.Sym.WebkitUserContentManagerRemoveAllScripts, "webkit_user_content_manager_remove_all_scripts")
+	reg(&ffi.Sym.WebkitUserContentManagerAddStyleSheet, "webkit_user_content_manager_add_style_sheet")
+	reg(&ffi.Sym.WebkitUserContentManagerRemoveAllStyleSheets, "webkit_user_content_manager_remove_all_style_sheets")
+	reg(&ffi.Sym.WebkitUserScriptNew, "webkit_user_script_new")
+	reg(&ffi.Sym.WebkitUserScriptUnref, "webkit_user_script_unref")
+	reg(&ffi.Sym.WebkitUserStyleSheetNew, "webkit_user_style_sheet_new")
+	reg(&ffi.Sym.WebkitUserStyleSheetUnref, "webkit_user_style_sheet_unref")
+	reg(&ffi.Sym.WebkitNetworkErrorQuark, "webkit_network_error_quark")
+	reg(&ffi.Sym.WebkitPolicyErrorQuark, "webkit_policy_error_quark")
+	reg(&ffi.Sym.WebkitNavigationPolicyDecisionGetNavigationAction, "webkit_navigation_policy_decision_get_navigation_action")
+	reg(&ffi.Sym.WebkitNavigationActionGetRequest, "webkit_navigation_action_get_request")
+	reg(&ffi.Sym.WebkitNavigationActionGetNavigationType, "webkit_navigation_action_get_navigation_type")
+	reg(&ffi.Sym.WebkitNavigationActionIsUserGesture, "webkit_navigation_action_is_user_gesture")
+	reg(&ffi.Sym.WebkitUriRequestNew, "webkit_uri_request_new")
+	reg(&ffi.Sym.WebkitUriRequestGetHttpHeaders, "webkit_uri_request_get_http_headers")
+	reg(&ffi.Sym.WebkitUriRequestGetUri, "webkit_uri_request_get_uri")
+	reg(&ffi.Sym.WebkitPolicyDecisionIgnore, "webkit_policy_decision_ignore")
+	reg(&ffi.Sym.WebkitResponsePolicyDecisionGetRequest, "webkit_response_policy_decision_get_request")
+	reg(&ffi.Sym.WebkitResponsePolicyDecisionIsMainFrameMainResource, "webkit_response_policy_decision_is_main_frame_main_resource")
+	bindSym(&ffi.Sym.SoupMessageHeadersAppend, soup, "soup_message_headers_append")
+	bindSym(&ffi.Sym.JscValueToString, jsc, "jsc_value_to_string")
 	bindWebCookies(webkit, soup)
 }
 
@@ -425,42 +324,42 @@ func (w *window) configureWeb(v *view, c *driver.WebConfig) {
 	if first || c.NoScroll != old.NoScroll {
 		// Wheels over a page that does not scroll go to the scroll views
 		// around it (webScrollCallback).
-		webkitContentRemoveAllStyleSheets(wv.content)
+		ffi.WebkitUserContentManagerRemoveAllStyleSheets(wv.content)
 		var scrollFlags int32
 		if c.NoScroll {
 			scrollFlags = scrollBothAxes | scrollKinetic
-			sheet := webkitUserStyleSheetNew(cstr(webNoScroll), webkitTopFrame, webkitUserStyle, 0, 0)
-			webkitContentAddStyleSheet(wv.content, sheet)
-			webkitUserStyleSheetUnref(sheet)
+			sheet := ffi.WebkitUserStyleSheetNew(cstr(webNoScroll), webkitTopFrame, webkitUserStyle, 0, 0)
+			ffi.WebkitUserContentManagerAddStyleSheet(wv.content, sheet)
+			ffi.WebkitUserStyleSheetUnref(sheet)
 		}
 		if wv.scroll != 0 {
-			gtkEventControllerScrollSetFlags(wv.scroll, scrollFlags)
+			ffi.GtkEventControllerScrollSetFlags(wv.scroll, scrollFlags)
 		}
 	}
-	settings := webkitWebViewGetSettings(wv.widget)
+	settings := ffi.WebkitWebViewGetSettings(wv.widget)
 	// Markup's scripts only: injected ones still run, as WebKit's
 	// allowsContentJavaScript has it on Apple's platforms.
-	webkitSettingsSetEnableJSMarkup(settings, boolInt(!c.NoJavaScript))
+	ffi.WebkitSettingsSetEnableJavascriptMarkup(settings, boolInt(!c.NoJavaScript))
 	ua := c.UserAgent
 	if ua == "" && c.Mobile {
 		ua = mobileUserAgent
 	}
 	if ua == "" {
 		// NULL sets WebKitGTK's default, which the suffix then follows.
-		webkitSettingsSetUserAgent(settings, nil)
+		ffi.WebkitSettingsSetUserAgent(settings, nil)
 		if c.UserAgentSuffix != "" {
-			ua = goString(webkitSettingsGetUserAgent(settings))
+			ua = goString(ffi.WebkitSettingsGetUserAgent(settings))
 		}
 	}
 	if ua = driver.WebUserAgent(ua, c.UserAgentSuffix); ua != "" {
-		webkitSettingsSetUserAgent(settings, cstr(ua))
+		ffi.WebkitSettingsSetUserAgent(settings, cstr(ua))
 	}
-	webkitSettingsSetBackForwardGestures(settings, boolInt(c.BackForwardGestures))
+	ffi.WebkitSettingsSetEnableBackForwardNavigationGestures(settings, boolInt(c.BackForwardGestures))
 	// WebKitGTK has no setting for pinches, so PinchZoom keeps its own handling.
 	// Pages see no media devices unless they may capture one.
-	webkitSettingsSetEnableMediaStream(settings, boolInt(c.Media != 0))
+	ffi.WebkitSettingsSetEnableMediaStream(settings, boolInt(c.Media != 0))
 	if first || c.Muted != old.Muted {
-		webkitWebViewSetIsMuted(wv.widget, boolInt(c.Muted))
+		ffi.WebkitWebViewSetIsMuted(wv.widget, boolInt(c.Muted))
 	}
 	w.webBackground(v)
 	// Scripts apply to pages loaded from now on: load again.
@@ -483,20 +382,20 @@ func (w *window) webBackground(v *view) {
 	if c := v.viewStyle().Background; c&0xff == 0xff {
 		bg = [4]float32{float32(c>>24) / 255, float32(c>>16&0xff) / 255, float32(c>>8&0xff) / 255, 1}
 	}
-	webkitWebViewSetBackgroundColor(wv.widget, &bg)
+	ffi.WebkitWebViewSetBackgroundColor(wv.widget, &bg)
 }
 
 // webPlaceholder is what a web view shows without WebKitGTK, as NSH's
 // does: gray, which reads on light and dark apps alike.
 func webPlaceholder() uintptr {
-	label := gtkLabelNew(nil)
-	gtkLabelSetMarkup(label, cstr(`<span foreground="#8c8c8c">WebView is not available on Linux</span>`))
-	gtkLabelSetWrap(label, 1)
+	label := ffi.GtkLabelNew(nil)
+	ffi.GtkLabelSetMarkup(label, cstr(`<span foreground="#8c8c8c">WebView is not available on Linux</span>`))
+	ffi.GtkLabelSetWrap(label, 1)
 	// Small boxes clip the text rather than overflow.
-	gtkLabelSetEllipsize(label, pangoEllipsizeEnd)
-	gtkLabelSetLines(label, 3)
-	gtkLabelSetJustify(label, gtkJustifyCenter)
-	gtkWidgetSetCanTarget(label, 0)
+	ffi.GtkLabelSetEllipsize(label, pangoEllipsizeEnd)
+	ffi.GtkLabelSetLines(label, 3)
+	ffi.GtkLabelSetJustify(label, gtkJustifyCenter)
+	ffi.GtkWidgetSetCanTarget(label, 0)
 	return label
 }
 
@@ -504,7 +403,7 @@ func installWebScripts(wv *web) {
 	if wv == nil || wv.content == 0 {
 		return
 	}
-	webkitContentRemoveAllScripts(wv.content)
+	ffi.WebkitUserContentManagerRemoveAllScripts(wv.content)
 	if wv.config.Mobile {
 		addScriptIn(wv.content, driver.WebMobileScript(mobilePlatform, true), webkitAllFrames, webkitAtStart)
 	}
@@ -527,9 +426,9 @@ func addScriptIn(content uintptr, source string, frames, at int32) {
 	if source == "" {
 		return
 	}
-	script := webkitUserScriptNew(cstr(source), frames, at, 0, 0)
-	webkitContentAddScript(content, script)
-	webkitUserScriptUnref(script)
+	script := ffi.WebkitUserScriptNew(cstr(source), frames, at, 0, 0)
+	ffi.WebkitUserContentManagerAddScript(content, script)
+	ffi.WebkitUserScriptUnref(script)
 }
 
 // makeWeb makes v's page in the app's network session (or a named store's, or an ephemeral one of its own for Incognito or a proxy without a DataStore) and hosts it.
@@ -539,7 +438,7 @@ func (w *window) makeWeb(v *view) {
 	var session uintptr
 	if ephemeral {
 		// The page holds its own reference; wv.session is released when the view closes.
-		wv.session = webkitNetworkSessionNewEphemeral()
+		wv.session = ffi.WebkitNetworkSessionNewEphemeral()
 		gSignalConnect(wv.session, "download-started", cbWebDownloadStarted, 0)
 		session = wv.session
 	} else {
@@ -550,21 +449,21 @@ func (w *window) makeWeb(v *view) {
 			wv.proxyErr = err
 		}
 	}
-	wv.widget = gObjectNew(webkitWebViewGetType(), cstr("network-session"), session, 0)
-	wv.content = webkitWebViewGetUserContentManager(wv.widget)
+	wv.widget = ffi.GObjectNew(ffi.WebkitWebViewGetType(), cstr("network-session"), session, 0)
+	wv.content = ffi.WebkitWebViewGetUserContentManager(wv.widget)
 	wv.bridge = newWebBridgeState(randomWebToken)
 	wv.page = ""
 	webPages[wv.widget] = webPage{window: w, view: v}
 	registerWebSchemes(wv)
-	webkitContentRegisterHandler(wv.content, cstr(webHandler), nil)
-	webkitWebViewGetBackgroundColor(wv.widget, &wv.background)
+	ffi.WebkitUserContentManagerRegisterScriptMessageHandler(wv.content, cstr(webHandler), nil)
+	ffi.WebkitWebViewGetBackgroundColor(wv.widget, &wv.background)
 	w.host(v, &wv.hosted, wv.widget, true)
 	w.connect(v, wv.widget, "load-changed", cbWebLoadChanged)
 	w.connect(v, wv.widget, "load-failed", cbWebLoadFailed)
 	w.connect(v, wv.widget, "web-process-terminated", cbWebProcessTerminated)
 	w.connect(v, wv.widget, "notify::uri", cbWebNavigationChanged)
 	w.connect(v, wv.widget, "notify::title", cbWebNavigationChanged)
-	w.connect(v, webkitWebViewGetBackForwardList(wv.widget), "changed", cbWebHistoryChanged)
+	w.connect(v, ffi.WebkitWebViewGetBackForwardList(wv.widget), "changed", cbWebHistoryChanged)
 	w.connect(v, wv.widget, "resource-load-started", cbWebResourceStarted)
 	w.connect(v, wv.widget, "decide-policy", cbWebPolicy)
 	w.connect(v, wv.widget, "create", cbWebCreate)
@@ -575,38 +474,38 @@ func (w *window) makeWeb(v *view) {
 	}
 	w.connect(v, wv.content, "script-message-received::"+webHandler, cbWebMessage)
 	// Focus can belong to a widget inside WebKit's page, so follow the whole subtree rather than only the WebView's has-focus property.
-	focus := gtkEventControllerFocusNew()
+	focus := ffi.GtkEventControllerFocusNew()
 	w.connect(v, focus, "enter", cbWebFocusIn)
 	w.connect(v, focus, "leave", cbWebFocusOut)
-	gtkWidgetAddController(wv.widget, focus)
+	ffi.GtkWidgetAddController(wv.widget, focus)
 
 	// History keys and mouse buttons, before WebKit sees them: it keeps
 	// arrow keys, used or not, so Alt+Left would never reach the window.
-	keys := gtkEventControllerKeyNew()
-	gtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
+	keys := ffi.GtkEventControllerKeyNew()
+	ffi.GtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
 	w.connect(v, keys, "key-pressed", cbWebKey)
-	gtkWidgetAddController(wv.widget, keys)
-	buttons := gtkGestureClickNew()
+	ffi.GtkWidgetAddController(wv.widget, keys)
+	buttons := ffi.GtkGestureClickNew()
 	// Any button: only the back (8) and forward (9) ones are taken.
-	gtkGestureSingleSetButton(buttons, 0)
-	gtkEventControllerSetPropagationPhase(buttons, propagationPhaseCapture)
+	ffi.GtkGestureSingleSetButton(buttons, 0)
+	ffi.GtkEventControllerSetPropagationPhase(buttons, propagationPhaseCapture)
 	w.connect(v, buttons, "pressed", cbWebButton)
-	gtkWidgetAddController(wv.widget, buttons)
+	ffi.GtkWidgetAddController(wv.widget, buttons)
 
-	motion := gtkEventControllerMotionNew()
+	motion := ffi.GtkEventControllerMotionNew()
 	w.connect(v, motion, "motion", cbWebMotion)
-	gtkWidgetAddController(wv.widget, motion)
+	ffi.GtkWidgetAddController(wv.widget, motion)
 	var scrollFlags int32
 	if wv.config.NoScroll {
 		scrollFlags = scrollBothAxes | scrollKinetic
 	}
-	scroll := gtkEventControllerScrollNew(scrollFlags)
-	gtkEventControllerSetPropagationPhase(scroll, propagationPhaseCapture)
+	scroll := ffi.GtkEventControllerScrollNew(scrollFlags)
+	ffi.GtkEventControllerSetPropagationPhase(scroll, propagationPhaseCapture)
 	w.connect(v, scroll, "scroll", cbWebScroll)
 	w.connect(v, scroll, "scroll-begin", cbWebScrollBegin)
 	w.connect(v, scroll, "scroll-end", cbWebScrollEnd)
 	w.connect(v, scroll, "decelerate", cbWebScrollDecelerate)
-	gtkWidgetAddController(wv.widget, scroll)
+	ffi.GtkWidgetAddController(wv.widget, scroll)
 	wv.scroll = scroll
 }
 
@@ -615,7 +514,7 @@ func registerWebSchemes(wv *web) {
 	if len(wv.config.SchemeHandlers) == 0 {
 		return
 	}
-	context := webkitWebViewGetContext(wv.widget)
+	context := ffi.WebkitWebViewGetContext(wv.widget)
 	if context == 0 {
 		return
 	}
@@ -626,7 +525,7 @@ func registerWebSchemes(wv *web) {
 	}
 	for name := range wv.config.SchemeHandlers {
 		if !registered[name] {
-			webkitWebContextRegisterURIScheme(context, cstr(name), cbWebScheme, 0, 0)
+			ffi.WebkitWebContextRegisterUriScheme(context, cstr(name), cbWebScheme, 0, 0)
 			registered[name] = true
 		}
 	}
@@ -634,9 +533,9 @@ func registerWebSchemes(wv *web) {
 	// takes it as CORS-enabled, which unlike WKWebView's URL scheme handlers
 	// WebKitGTK does not do on its own: an Access-Control-Allow-Origin header
 	// on the answer then still fails the page's check.
-	if manager := webkitWebContextGetSecurityManager(context); manager != 0 {
+	if manager := ffi.WebkitWebContextGetSecurityManager(context); manager != 0 {
 		for name := range wv.config.SchemeHandlers {
-			webkitSecurityManagerRegisterCORSScheme(manager, cstr(name))
+			ffi.WebkitSecurityManagerRegisterUriSchemeAsCorsEnabled(manager, cstr(name))
 		}
 	}
 }
@@ -658,11 +557,11 @@ func (w *window) webSessionFor(dataStore string) uintptr {
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		logging.Errorf("nsgo: web view: %v", err)
 	}
-	s := webkitNetworkSessionNew(cstr(data), cstr(cache))
+	s := ffi.WebkitNetworkSessionNew(cstr(data), cstr(cache))
 	gSignalConnect(s, "download-started", cbWebDownloadStarted, 0)
 	// Cookies outlive the app, as other website data does.
-	if cookies := webkitNetworkSessionGetCookieManager(s); cookies != 0 {
-		webkitCookieManagerSetPersistent(cookies, cstr(filepath.Join(data, "cookies.sqlite")), webkitCookieSQLite)
+	if cookies := ffi.WebkitNetworkSessionGetCookieManager(s); cookies != 0 {
+		ffi.WebkitCookieManagerSetPersistentStorage(cookies, cstr(filepath.Join(data, "cookies.sqlite")), webkitCookieSQLite)
 	}
 	webSessions[key] = s
 	return s
@@ -671,7 +570,7 @@ func (w *window) webSessionFor(dataStore string) uintptr {
 // applyWebProxy applies p to session; an empty URL resets session to WebKitGTK's default proxy mode.
 func applyWebProxy(session uintptr, p driver.WebProxy) error {
 	if p.URL == "" {
-		webkitNetworkSessionSetProxySettings(session, webkitNetworkProxyDefault, 0)
+		ffi.WebkitNetworkSessionSetProxySettings(session, webkitNetworkProxyDefault, 0)
 		return nil
 	}
 	parsed, err := driver.ParseWebProxy(p)
@@ -691,21 +590,21 @@ func applyWebProxy(session uintptr, p driver.WebProxy) error {
 		}
 		ignorePtr = uintptr(unsafe.Pointer(&ignorePtrs[0]))
 	}
-	settings := webkitNetworkProxySettingsNew(cstr(parsed.URI()), ignorePtr)
+	settings := ffi.WebkitNetworkProxySettingsNew(cstr(parsed.URI()), ignorePtr)
 	runtime.KeepAlive(ignoreBufs)
 	runtime.KeepAlive(ignorePtrs)
 	if settings == 0 {
 		return fmt.Errorf("nsgo: WebKitGTK could not create proxy settings for %s", parsed.ServerURL())
 	}
-	webkitNetworkSessionSetProxySettings(session, webkitNetworkProxyCustom, settings)
-	webkitNetworkProxySettingsFree(settings)
+	ffi.WebkitNetworkSessionSetProxySettings(session, webkitNetworkProxyCustom, settings)
+	ffi.WebkitNetworkProxySettingsFree(settings)
 	return nil
 }
 
 // webSchemeCallback answers a request for an app-owned scheme from the handler of the view whose page made it. Every request is finished, with an error when no live view serves its scheme, so no page waits on one.
 func webSchemeCallback(request, _ uintptr) {
-	_, v := webPageOf(webkitURISchemeRequestGetWebView(request))
-	raw := goString(webkitURISchemeRequestGetURI(request))
+	_, v := webPageOf(ffi.WebkitUriSchemeRequestGetWebView(request))
+	raw := goString(ffi.WebkitUriSchemeRequestGetUri(request))
 	u, err := url.Parse(raw)
 	if err != nil {
 		finishWebSchemeError(request, webkitNetworkFailed, err.Error())
@@ -721,8 +620,8 @@ func webSchemeCallback(request, _ uintptr) {
 	}
 	schemeRequest := &driver.WebSchemeRequest{
 		URL:     raw,
-		Method:  goString(webkitURISchemeRequestGetHTTPMethod(request)),
-		Headers: webSchemeHeaders(webkitURISchemeRequestGetHTTPHeaders(request)),
+		Method:  goString(ffi.WebkitUriSchemeRequestGetHttpMethod(request)),
+		Headers: webSchemeHeaders(ffi.WebkitUriSchemeRequestGetHttpHeaders(request)),
 	}
 	resp := handler(schemeRequest)
 	// A nil answer is 404, an empty body.
@@ -735,36 +634,36 @@ func webSchemeCallback(request, _ uintptr) {
 		}
 		body = resp.Body
 	}
-	bytes := gBytesNew(unsafe.Pointer(nil), 0)
+	bytes := ffi.GBytesNew(unsafe.Pointer(nil), 0)
 	if len(body) > 0 {
-		bytes = gBytesNew(unsafe.Pointer(&body[0]), uintptr(len(body)))
+		bytes = ffi.GBytesNew(unsafe.Pointer(&body[0]), uintptr(len(body)))
 	}
-	stream := gMemoryInputStreamNewFromBytes(bytes)
-	gBytesUnref(bytes)
+	stream := ffi.GMemoryInputStreamNewFromBytes(bytes)
+	ffi.GBytesUnref(bytes)
 	// A request is answered as HTTP: the response's status and headers are
 	// the page's fetch's, and its content type is the response's
 	// Content-Type header, else what the URL and body imply.
-	response := webkitURISchemeResponseNew(stream, int64(len(body)))
-	webkitURISchemeResponseSetStatus(response, status, nil) // WebKit supplies the standard reason phrase.
+	response := ffi.WebkitUriSchemeResponseNew(stream, int64(len(body)))
+	ffi.WebkitUriSchemeResponseSetStatus(response, status, nil) // WebKit supplies the standard reason phrase.
 	contentType := resp.Header("Content-Type")
 	if contentType == "" {
 		contentType = driver.WebMIME(u.Path, body)
 	}
-	webkitURISchemeResponseSetContentType(response, cstr(contentType))
+	ffi.WebkitUriSchemeResponseSetContentType(response, cstr(contentType))
 	// The content type is the response's MIME type, but a page's fetch reads its headers only from the SoupMessageHeaders, so they carry it too, as Apple's NSHTTPURLResponse does.
 	const soupHeadersResponse = 1
-	headers := soupMessageHeadersNew(soupHeadersResponse)
-	webkitMessageHeadersAppend(headers, cstr("Content-Type"), cstr(contentType))
+	headers := ffi.SoupMessageHeadersNew(soupHeadersResponse)
+	ffi.SoupMessageHeadersAppend(headers, cstr("Content-Type"), cstr(contentType))
 	if resp != nil {
 		for name, value := range resp.Headers {
 			if !strings.EqualFold(name, "Content-Type") {
-				webkitMessageHeadersAppend(headers, cstr(name), cstr(value))
+				ffi.SoupMessageHeadersAppend(headers, cstr(name), cstr(value))
 			}
 		}
 	}
 	// set_http_headers takes ownership of the SoupMessageHeaders.
-	webkitURISchemeResponseSetHTTPHeaders(response, headers)
-	webkitURISchemeRequestFinishWithResponse(request, response)
+	ffi.WebkitUriSchemeResponseSetHttpHeaders(response, headers)
+	ffi.WebkitUriSchemeRequestFinishWithResponse(request, response)
 	gObjectUnref(response)
 	gObjectUnref(stream)
 }
@@ -777,9 +676,9 @@ func webSchemeHeaders(headers uintptr) map[string]string {
 	}
 	var iter [4]uintptr // SoupMessageHeadersIter is four pointers
 	var name, value uintptr
-	soupMessageHeadersIterInit(&iter, headers)
+	ffi.SoupMessageHeadersIterInit(&iter, headers)
 	var out map[string]string
-	for soupMessageHeadersIterNext(&iter, &name, &value) != 0 {
+	for ffi.SoupMessageHeadersIterNext(&iter, &name, &value) != 0 {
 		if out == nil {
 			out = map[string]string{}
 		}
@@ -790,26 +689,26 @@ func webSchemeHeaders(headers uintptr) map[string]string {
 
 // finishWebSchemeError ends request with a WebKit network error of code and message.
 func finishWebSchemeError(request uintptr, code int32, message string) {
-	err := gErrorNewLiteral(webkitNetworkErrorQuark(), code, cstr(message))
-	webkitURISchemeRequestFinishError(request, err)
-	gErrorFree(err)
+	err := ffi.GErrorNewLiteral(ffi.WebkitNetworkErrorQuark(), code, cstr(message))
+	ffi.WebkitUriSchemeRequestFinishError(request, err)
+	ffi.GErrorFree(err)
 }
 
 // webDownloadStartedCallback takes a download a network session started for the view whose page asked for it, when the view saves downloads, and cancels it otherwise.
 func webDownloadStartedCallback(_, download, _ uintptr) {
-	w, v := webPageOf(webkitDownloadGetWebView(download))
+	w, v := webPageOf(ffi.WebkitDownloadGetWebView(download))
 	if v == nil || v.web.terminated || v.web.config.DownloadDir == "" {
-		webkitDownloadCancel(download)
+		ffi.WebkitDownloadCancel(download)
 		return
 	}
 	webDownloadSerial++
 	id := strconv.FormatInt(time.Now().UnixMilli(), 36) + "-" + strconv.FormatUint(webDownloadSerial, 36)
 	urlText := ""
-	if request := webkitDownloadGetRequest(download); request != 0 {
-		urlText = goString(webkitURIRequestGetURI(request))
+	if request := ffi.WebkitDownloadGetRequest(download); request != 0 {
+		urlText = goString(ffi.WebkitUriRequestGetUri(request))
 	}
 	dl := &webDownload{window: w, view: v, item: driver.WebDownload{State: driver.WebDownloadStarted, ID: id, URL: urlText}}
-	webDownloads[gObjectRef(download)] = dl
+	webDownloads[ffi.GObjectRef(download)] = dl
 	// Downloads own these temporary signal connections; attaching them to the view's hosted-signal list would leave stale object pointers after WebKit releases a completed download. The handlers find the download in webDownloads, which a closing view leaves.
 	gSignalConnect(download, "decide-destination", cbWebDownloadDestination, 0)
 	gSignalConnect(download, "received-data", cbWebDownloadReceived, 0)
@@ -829,7 +728,7 @@ func forgetDownload(download uintptr) {
 func cancelDownload(download uintptr) {
 	_, followed := webDownloads[download]
 	delete(webDownloads, download)
-	webkitDownloadCancel(download)
+	ffi.WebkitDownloadCancel(download)
 	if followed {
 		gObjectUnref(download)
 	}
@@ -861,7 +760,7 @@ func webDownloadDestinationCallback(download, suggested, _ uintptr) int32 {
 	}
 	dl.item.Filename = name
 	dl.item.Path = filepath.Join(dir, name)
-	webkitDownloadSetDestination(download, cstr(dl.item.Path))
+	ffi.WebkitDownloadSetDestination(download, cstr(dl.item.Path))
 	dl.report()
 	return 1
 }
@@ -885,8 +784,8 @@ func webDownloadFinishedCallback(download, _ uintptr) {
 		return
 	}
 	dl.item.State = driver.WebDownloadFinished
-	dl.item.Bytes = int64(webkitDownloadGetReceivedDataLength(download))
-	if dest := webkitDownloadGetDestination(download); dest != 0 {
+	dl.item.Bytes = int64(ffi.WebkitDownloadGetReceivedDataLength(download))
+	if dest := ffi.WebkitDownloadGetDestination(download); dest != 0 {
 		dl.item.Path = goString(dest)
 	}
 	dl.report()
@@ -938,7 +837,7 @@ func (w *window) loadWeb(v *view) {
 		})
 		return
 	}
-	if gtkWidgetGetMapped(wv.widget) == 0 || wv.ruling {
+	if ffi.GtkWidgetGetMapped(wv.widget) == 0 || wv.ruling {
 		wv.pending = true
 		return
 	}
@@ -949,7 +848,7 @@ func (w *window) loadWeb(v *view) {
 	case src.HTML != "":
 		wv.prepareNavigation()
 		wv.ownNavigation = true
-		if wv.htmlStart == nil && webkitBackForwardListGetCurrentItem(webkitWebViewGetBackForwardList(wv.widget)) == 0 {
+		if wv.htmlStart == nil && ffi.WebkitBackForwardListGetCurrentItem(ffi.WebkitWebViewGetBackForwardList(wv.widget)) == 0 {
 			saved := src
 			wv.htmlStart = &saved
 		}
@@ -958,27 +857,27 @@ func (w *window) loadWeb(v *view) {
 		if src.BaseURL != "" {
 			base = cstr(src.BaseURL)
 		}
-		webkitWebViewLoadHTML(wv.widget, cstr(src.HTML), base)
+		ffi.WebkitWebViewLoadHtml(wv.widget, cstr(src.HTML), base)
 	case src.Src != "":
 		wv.prepareNavigation()
 		wv.htmlShown = false
 		wv.ownNavigation = true
 		if len(wv.config.Headers) == 0 {
-			webkitWebViewLoadURI(wv.widget, cstr(src.Src))
+			ffi.WebkitWebViewLoadUri(wv.widget, cstr(src.Src))
 			return
 		}
-		request := webkitURIRequestNew(cstr(src.Src))
+		request := ffi.WebkitUriRequestNew(cstr(src.Src))
 		if request == 0 {
-			webkitWebViewLoadURI(wv.widget, cstr(src.Src))
+			ffi.WebkitWebViewLoadUri(wv.widget, cstr(src.Src))
 			return
 		}
-		headers := webkitURIRequestGetHTTPHeaders(request)
+		headers := ffi.WebkitUriRequestGetHttpHeaders(request)
 		if headers != 0 {
 			for name, value := range wv.config.Headers {
-				webkitMessageHeadersAppend(headers, cstr(name), cstr(value))
+				ffi.SoupMessageHeadersAppend(headers, cstr(name), cstr(value))
 			}
 		}
-		webkitWebViewLoadRequest(wv.widget, request)
+		ffi.WebkitWebViewLoadRequest(wv.widget, request)
 		gObjectUnref(request)
 	}
 }
@@ -997,24 +896,24 @@ func (w *window) webCommand(v *view, c driver.WebCommand, value string, data any
 	case driver.WebReload:
 		w.reloadWeb(v)
 	case driver.WebGoBack:
-		if v.web.htmlStart != nil && !v.web.htmlShown && webkitBackForwardListGetCurrentItem(webkitWebViewGetBackForwardList(page)) == v.web.htmlAnchor {
+		if v.web.htmlStart != nil && !v.web.htmlShown && ffi.WebkitBackForwardListGetCurrentItem(ffi.WebkitWebViewGetBackForwardList(page)) == v.web.htmlAnchor {
 			v.web.source = *v.web.htmlStart
 			w.loadWeb(v)
 			return
 		}
-		v.web.useHistory(webkitBackForwardListGetBackItem(webkitWebViewGetBackForwardList(page)))
-		webkitWebViewGoBack(page)
+		v.web.useHistory(ffi.WebkitBackForwardListGetBackItem(ffi.WebkitWebViewGetBackForwardList(page)))
+		ffi.WebkitWebViewGoBack(page)
 	case driver.WebGoForward:
 		if v.web.htmlShown && v.web.htmlAnchor != 0 {
 			v.web.htmlShown = false
 			v.web.ownNavigation, v.web.ownStep = false, ""
-			webkitWebViewGoToHistory(page, v.web.htmlAnchor)
+			ffi.WebkitWebViewGoToBackForwardListItem(page, v.web.htmlAnchor)
 			return
 		}
-		v.web.useHistory(webkitBackForwardListGetForwardItem(webkitWebViewGetBackForwardList(page)))
-		webkitWebViewGoForward(page)
+		v.web.useHistory(ffi.WebkitBackForwardListGetForwardItem(ffi.WebkitWebViewGetBackForwardList(page)))
+		ffi.WebkitWebViewGoForward(page)
 	case driver.WebStopLoading:
-		webkitWebViewStopLoading(page)
+		ffi.WebkitWebViewStopLoading(page)
 	case driver.WebPostMessage:
 		evaluate(page, driver.WebMessageScript(value))
 	case driver.WebInjectJavaScript:
@@ -1040,33 +939,33 @@ func (w *window) reloadWeb(v *view) {
 	if wv == nil || wv.widget == 0 {
 		return
 	}
-	uri := goString(webkitWebViewGetURI(wv.widget))
+	uri := goString(ffi.WebkitWebViewGetUri(wv.widget))
 	if wv.page == "" || uri == "" || (wv.ownPage && wv.source.HTML != "") {
 		w.loadWeb(v)
 		return
 	}
 	wv.prepareNavigation()
 	wv.ownNavigation, wv.ownStep = wv.ownPage, ""
-	webkitWebViewReload(wv.widget)
+	ffi.WebkitWebViewReload(wv.widget)
 }
 
 func evaluate(page uintptr, script string) {
-	webkitWebViewEvaluateJavascript(page, cstr(script), -1, nil, nil, 0, 0, 0)
+	ffi.WebkitWebViewEvaluateJavascript(page, cstr(script), -1, nil, nil, 0, 0, 0)
 }
 
 // speakWebSelection reads the selection of v's page for Start Speaking n, which webkit_web_view_evaluate_javascript answers with the value of menuspeech.WebSelection rather than through the page's messages. It speaks only if n is still the Speech menu's last action and the view has neither closed nor started another navigation.
 func (w *window) speakWebSelection(v *view, n uint64) {
 	v.web.speech = n
-	webkitWebViewEvaluateJavascript(v.web.widget, cstr(menuspeech.WebSelection), -1, nil, nil, 0, cbAsync, async(func(page, result uintptr) {
+	ffi.WebkitWebViewEvaluateJavascript(v.web.widget, cstr(menuspeech.WebSelection), -1, nil, nil, 0, cbAsync, async(func(page, result uintptr) {
 		var gerr uintptr
-		value := webkitWebViewEvaluateJavascriptFinish(page, result, uintptr(unsafe.Pointer(&gerr)))
+		value := ffi.WebkitWebViewEvaluateJavascriptFinish(page, result, uintptr(unsafe.Pointer(&gerr)))
 		if value == 0 {
 			if gerr != 0 {
-				gErrorFree(gerr)
+				ffi.GErrorFree(gerr)
 			}
 			return
 		}
-		p := jscValueToString(value)
+		p := ffi.JscValueToString(value)
 		text := goString(p)
 		if p != 0 {
 			gFree(p)
@@ -1099,9 +998,9 @@ func (w *window) closeWeb(v *view) {
 	cancelDownloads(v)
 	if wv.widget != 0 {
 		delete(webPages, wv.widget)
-		webkitWebViewStopLoading(wv.widget)
+		ffi.WebkitWebViewStopLoading(wv.widget)
 		// Before unhosting, which lets the page and its content manager go.
-		webkitContentUnregisterHandler(wv.content, cstr(webHandler), nil)
+		ffi.WebkitUserContentManagerUnregisterScriptMessageHandler(wv.content, cstr(webHandler), nil)
 	}
 	w.unhost(v, &wv.hosted)
 	if wv.session != 0 {
@@ -1121,29 +1020,29 @@ func (wv *web) useHistory(item uintptr) {
 	wv.ownNavigation, wv.ownStep = item != 0 && own, ""
 	if wv.ownNavigation {
 		wv.source = src
-		wv.ownStep = goString(webkitBackForwardListItemGetURI(item))
+		wv.ownStep = goString(ffi.WebkitBackForwardListItemGetUri(item))
 	}
 }
 
 func (wv *web) rememberHistory() {
-	item := webkitBackForwardListGetCurrentItem(webkitWebViewGetBackForwardList(wv.widget))
+	item := ffi.WebkitBackForwardListGetCurrentItem(ffi.WebkitWebViewGetBackForwardList(wv.widget))
 	if item == 0 || wv.htmlShown && wv.htmlAnchor != 0 || wv.ownsHistory(item) {
 		return
 	}
 	if wv.ownHistory == nil {
 		wv.ownHistory = make(map[uintptr]driver.WebSource)
 	}
-	gObjectRef(item)
+	ffi.GObjectRef(item)
 	wv.ownHistory[item] = wv.source
 }
 
 // pruneHistory releases entries WebKit dropped, including a discarded forward branch. Retaining live entries keeps recycled native pointers from inheriting an app source's exemption.
 func (wv *web) pruneHistory() {
-	list := webkitWebViewGetBackForwardList(wv.widget)
-	live := map[uintptr]bool{webkitBackForwardListGetCurrentItem(list): true}
+	list := ffi.WebkitWebViewGetBackForwardList(wv.widget)
+	live := map[uintptr]bool{ffi.WebkitBackForwardListGetCurrentItem(list): true}
 	for _, step := range []int32{-1, 1} {
 		for i := step; ; i += step {
-			item := webkitBackForwardListGetNthItem(list, i)
+			item := ffi.WebkitBackForwardListGetNthItem(list, i)
 			if item == 0 {
 				break
 			}
@@ -1167,7 +1066,7 @@ func (w *window) focusedWebView() *view {
 	if len(w.natives) == 0 {
 		return nil
 	}
-	for f := gtkWindowGetFocus(w.win); f != 0; f = gtkWidgetGetParent(f) {
+	for f := gtkWindowGetFocus(w.win); f != 0; f = ffi.GtkWidgetGetParent(f) {
 		if v := w.natives[f]; v != nil && v.web != nil && v.web.widget == f {
 			return v
 		}
@@ -1186,7 +1085,7 @@ func (w *window) webEdit(role driver.MenuRole) bool {
 	if v == nil || command == "" {
 		return false
 	}
-	webkitWebViewExecuteEditingCommand(v.web.widget, cstr(command))
+	ffi.WebkitWebViewExecuteEditingCommand(v.web.widget, cstr(command))
 	return true
 }
 
@@ -1202,7 +1101,7 @@ func webOf(data, p uintptr) (*window, *view) {
 // navigated reports the page's state as kind and as a navigation state
 // change.
 func (w *window) navigated(v *view, loading bool, kind driver.EventKind) {
-	w.navigatedTo(v, goString(webkitWebViewGetURI(v.web.widget)), loading, kind)
+	w.navigatedTo(v, goString(ffi.WebkitWebViewGetUri(v.web.widget)), loading, kind)
 }
 
 // webNavigation reads the displayed page's state, or a provisional URL the load reports.
@@ -1210,15 +1109,15 @@ func webNavigation(v *view, uri string, loading bool) driver.WebNavigation {
 	page := v.web.widget
 	nav := driver.WebNavigation{
 		URL:          uri,
-		Title:        goString(webkitWebViewGetTitle(page)),
+		Title:        goString(ffi.WebkitWebViewGetTitle(page)),
 		Loading:      loading,
-		CanGoBack:    webkitWebViewCanGoBack(page) != 0,
-		CanGoForward: webkitWebViewCanGoForward(page) != 0,
+		CanGoBack:    ffi.WebkitWebViewCanGoBack(page) != 0,
+		CanGoForward: ffi.WebkitWebViewCanGoForward(page) != 0,
 	}
 	if v.web.htmlAnchor != 0 {
 		if v.web.htmlShown {
 			nav.CanGoBack, nav.CanGoForward = false, true
-		} else if webkitBackForwardListGetCurrentItem(webkitWebViewGetBackForwardList(page)) == v.web.htmlAnchor {
+		} else if ffi.WebkitBackForwardListGetCurrentItem(ffi.WebkitWebViewGetBackForwardList(page)) == v.web.htmlAnchor {
 			nav.CanGoBack = true
 		}
 	}
@@ -1252,10 +1151,10 @@ func webNavigationChangedCallback(instance, _, data uintptr) {
 	gen := wv.processGen
 	w.post(func() {
 		wv.navigationQueued = false
-		if w.closing.Load() || v.deleted || v.web != wv || wv.terminated || wv.processGen != gen || wv.page == "" || wv.refused || wv.restoring || webkitWebViewIsLoading(wv.widget) != 0 {
+		if w.closing.Load() || v.deleted || v.web != wv || wv.terminated || wv.processGen != gen || wv.page == "" || wv.refused || wv.restoring || ffi.WebkitWebViewIsLoading(wv.widget) != 0 {
 			return
 		}
-		nav := webNavigation(v, goString(webkitWebViewGetURI(wv.widget)), false)
+		nav := webNavigation(v, goString(ffi.WebkitWebViewGetUri(wv.widget)), false)
 		if nav != wv.lastNavigation {
 			wv.lastNavigation = nav
 			w.report(v, driver.Event{Kind: driver.EventNavigationStateChange, ID: v.id, Navigation: &nav})
@@ -1277,7 +1176,7 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		if v.web.bridge.loadStarted() {
 			installWebScripts(v.web)
 		}
-		uri := goString(webkitWebViewGetURI(page))
+		uri := goString(ffi.WebkitWebViewGetUri(page))
 		// At load start the URI of a refused about: page can still name the page before it. The last navigation action being a refused about: one, a frame's perhaps, as WebKitGTK does not say, holds this start until the top level commits, so a refused page reports none.
 		v.web.startPending = v.web.config.Restricted && !v.web.ownNavigation &&
 			(v.web.aboutPending || aboutScheme(uri) && !v.web.config.Navigable(uri))
@@ -1298,7 +1197,7 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		if v.web.terminated {
 			return
 		}
-		uri := goString(webkitWebViewGetURI(page))
+		uri := goString(ffi.WebkitWebViewGetUri(page))
 		own, restoring := v.web.ownNavigation && (v.web.ownStep == "" || uri == v.web.ownStep), v.web.restoring
 		start := v.web.startPending || v.web.uriPending
 		v.web.aboutPending, v.web.startPending, v.web.uriPending = false, false, false
@@ -1317,9 +1216,9 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		if !own && v.web.htmlStart != nil {
 			v.web.htmlShown = false
 			if v.web.htmlAnchor == 0 {
-				v.web.htmlAnchor = webkitBackForwardListGetCurrentItem(webkitWebViewGetBackForwardList(page))
+				v.web.htmlAnchor = ffi.WebkitBackForwardListGetCurrentItem(ffi.WebkitWebViewGetBackForwardList(page))
 				if v.web.htmlAnchor != 0 {
-					gObjectRef(v.web.htmlAnchor)
+					ffi.GObjectRef(v.web.htmlAnchor)
 				}
 			}
 		}
@@ -1348,7 +1247,7 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		// A failed or refused navigation finishes too; its error was already reported.
 		if v.web.failed {
 			// WebKit can notify URI and history while rolling back a provisional load.
-			v.web.lastNavigation = webNavigation(v, goString(webkitWebViewGetURI(page)), false)
+			v.web.lastNavigation = webNavigation(v, goString(ffi.WebkitWebViewGetUri(page)), false)
 			return
 		}
 		v.web.recovery.Loaded()
@@ -1359,10 +1258,10 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 // webResourceStartedCallback reports a page-made load's start as its main resource request starts, before the response or commit. WebKitGTK sets the main resource before this signal, so frame and subresource requests never take the pending start. Loads without a resource (about: pages or cached history) fall back to their committed URI in webLoadChangedCallback. A restricted view's page of a page's own making that its config refuses, such as a blob: page, is refused at its main-frame response (webPolicyCallback), so its start stays held and is never reported, as on the other platforms, which refuse it before it starts.
 func webResourceStartedCallback(page, resource, request, data uintptr) {
 	w, v := webOf(data, page)
-	if v == nil || v.web.terminated || !v.web.uriPending || v.web.startPending || resource != webkitWebViewGetMainResource(page) {
+	if v == nil || v.web.terminated || !v.web.uriPending || v.web.startPending || resource != ffi.WebkitWebViewGetMainResource(page) {
 		return
 	}
-	uri := goString(webkitURIRequestGetURI(request))
+	uri := goString(ffi.WebkitUriRequestGetUri(request))
 	if !v.web.config.Navigable(uri) {
 		return
 	}
@@ -1392,7 +1291,7 @@ func webProcessTerminatedCallback(page uintptr, reason uint32, data uintptr) {
 	if reason < uint32(len(webTerminationReasons)) {
 		words = webTerminationReasons[reason]
 	}
-	uri := cmp.Or(goString(webkitWebViewGetURI(page)), wv.page, wv.source.Src, wv.source.BaseURL)
+	uri := cmp.Or(goString(ffi.WebkitWebViewGetUri(page)), wv.page, wv.source.Src, wv.source.BaseURL)
 	ev := driver.WebProcessGoneEvent(uri, "WebKitWebProcessTerminationReason", int(reason), words)
 	ev.ID = v.id
 	w.report(v, ev)
@@ -1430,11 +1329,11 @@ func webLoadFailedCallback(page uintptr, event uint32, uri, gerr uintptr, data u
 	if gerr != 0 {
 		e := (*gError)(cPointer(gerr))
 		// Stopped or replaced by another navigation: not errors.
-		cancelled := e.domain == webkitNetworkErrorQuark() && e.code == webkitNetworkCancelled ||
-			e.domain == webkitPolicyErrorQuark() && e.code == webkitPolicyInterrupt
+		cancelled := e.domain == ffi.WebkitNetworkErrorQuark() && e.code == webkitNetworkCancelled ||
+			e.domain == ffi.WebkitPolicyErrorQuark() && e.code == webkitPolicyInterrupt
 		if !cancelled {
 			domain := ""
-			if name := gQuarkToString(e.domain); name != 0 {
+			if name := ffi.GQuarkToString(e.domain); name != 0 {
 				domain = goString(name)
 			}
 			w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: goString(e.message),
@@ -1453,20 +1352,22 @@ func (w *window) restore(v *view) {
 	v.web.restoring = true
 	// The page before is the app's source again, which the restoring navigation may show as loadWeb's could.
 	v.web.ownNavigation, v.web.ownStep = v.web.ownPage, ""
-	list := webkitWebViewGetBackForwardList(page)
-	is := func(item uintptr) bool { return item != 0 && goString(webkitBackForwardListItemGetURI(item)) == prev }
+	list := ffi.WebkitWebViewGetBackForwardList(page)
+	is := func(item uintptr) bool {
+		return item != 0 && goString(ffi.WebkitBackForwardListItemGetUri(item)) == prev
+	}
 	switch {
 	case v.web.ownPage && v.web.source.HTML != "":
 		w.loadWeb(v)
-	case is(webkitBackForwardListGetBackItem(list)):
-		webkitWebViewGoBack(page)
-	case is(webkitBackForwardListGetForwardItem(list)):
-		webkitWebViewGoForward(page)
+	case is(ffi.WebkitBackForwardListGetBackItem(list)):
+		ffi.WebkitWebViewGoBack(page)
+	case is(ffi.WebkitBackForwardListGetForwardItem(list)):
+		ffi.WebkitWebViewGoForward(page)
 	case v.web.ownPage:
 		w.loadWeb(v)
 	default:
 		v.web.prepareNavigation()
-		webkitWebViewLoadURI(page, cstr(prev))
+		ffi.WebkitWebViewLoadUri(page, cstr(prev))
 	}
 }
 
@@ -1481,7 +1382,7 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 	switch kind {
 	case webkitResponse:
 		if v.web.terminated {
-			webkitPolicyDecisionIgnore(decision)
+			ffi.WebkitPolicyDecisionIgnore(decision)
 			return 1
 		}
 		if !webkitResponseDecisionIsMainFrame(decision) {
@@ -1493,7 +1394,7 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 		if !v.web.config.Restricted {
 			return 0
 		}
-		url = goString(webkitURIRequestGetURI(webkitResponseDecisionGetRequest(decision)))
+		url = goString(ffi.WebkitUriRequestGetUri(ffi.WebkitResponsePolicyDecisionGetRequest(decision)))
 		if !pageScheme(url) {
 			return 0
 		}
@@ -1502,16 +1403,16 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 		}
 	case webkitNewWindowAction:
 		if v.web.terminated {
-			webkitPolicyDecisionIgnore(decision)
+			ffi.WebkitPolicyDecisionIgnore(decision)
 			return 1
 		}
-		url = goString(webkitURIRequestGetURI(webkitNavigationActionGetRequest(webkitNavigationDecisionGetAction(decision))))
+		url = goString(ffi.WebkitUriRequestGetUri(ffi.WebkitNavigationActionGetRequest(ffi.WebkitNavigationPolicyDecisionGetNavigationAction(decision))))
 	default:
-		action := webkitNavigationDecisionGetAction(decision)
-		url = goString(webkitURIRequestGetURI(webkitNavigationActionGetRequest(action)))
+		action := ffi.WebkitNavigationPolicyDecisionGetNavigationAction(decision)
+		url = goString(ffi.WebkitUriRequestGetUri(ffi.WebkitNavigationActionGetRequest(action)))
 		// A history step within the page starts no navigation and leaves the step's grant set: the back-forward action to its entry takes it, as a load's navigation does, and any other action, a page's own navigation, drops it.
 		if v.web.ownStep != "" {
-			if webkitNavigationActionGetType(action) != webkitBackForward || url != v.web.ownStep {
+			if ffi.WebkitNavigationActionGetNavigationType(action) != webkitBackForward || url != v.web.ownStep {
 				v.web.ownNavigation = false
 			}
 			v.web.ownStep = ""
@@ -1530,7 +1431,7 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 		v.web.ownNavigation, v.web.ownStep = false, ""
 		v.web.bridge.cancelNavigation()
 	}
-	webkitPolicyDecisionIgnore(decision)
+	ffi.WebkitPolicyDecisionIgnore(decision)
 	w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: driver.RefusedNavigation(url),
 		Navigation: &driver.WebNavigation{URL: url}})
 	return 1
@@ -1553,20 +1454,20 @@ func aboutScheme(url string) bool {
 // permissions keep WebKit's handling, which denies them.
 func webPermissionCallback(page, request uintptr, data uintptr) int32 {
 	_, v := webOf(data, page)
-	if v == nil || gTypeIsA(request, webkitUserMediaRequestGetType()) == 0 {
+	if v == nil || ffi.GTypeCheckInstanceIsA(request, ffi.WebkitUserMediaPermissionRequestGetType()) == 0 {
 		return 0
 	}
 	var want driver.WebMedia
-	if webkitUserMediaIsForAudio(request) != 0 {
+	if ffi.WebkitUserMediaPermissionIsForAudioDevice(request) != 0 {
 		want |= driver.WebMicrophone
 	}
-	if webkitUserMediaIsForVideo(request) != 0 {
+	if ffi.WebkitUserMediaPermissionIsForVideoDevice(request) != 0 {
 		want |= driver.WebCamera
 	}
-	if webkitUserMediaIsForDisplay(request) == 0 && v.web.config.Media.Allows(want) {
-		webkitPermissionRequestAllow(request)
+	if ffi.WebkitUserMediaPermissionIsForDisplayDevice(request) == 0 && v.web.config.Media.Allows(want) {
+		ffi.WebkitPermissionRequestAllow(request)
 	} else {
-		webkitPermissionRequestDeny(request)
+		ffi.WebkitPermissionRequestDeny(request)
 	}
 	return 1
 }
@@ -1576,7 +1477,7 @@ func webMessageCallback(content, value uintptr, data uintptr) {
 	if v == nil {
 		return
 	}
-	p := jscValueToString(value)
+	p := ffi.JscValueToString(value)
 	text := goString(p)
 	if p != 0 {
 		gFree(p)
@@ -1643,9 +1544,9 @@ func historyKey(keyval, state uint32) int {
 func (w *window) goHistory(v *view, way int) bool {
 	page := v.web.widget
 	switch {
-	case way < 0 && (webkitWebViewCanGoBack(page) != 0 || v.web.htmlAnchor != 0 && !v.web.htmlShown):
+	case way < 0 && (ffi.WebkitWebViewCanGoBack(page) != 0 || v.web.htmlAnchor != 0 && !v.web.htmlShown):
 		w.webCommand(v, driver.WebGoBack, "", nil)
-	case way > 0 && (webkitWebViewCanGoForward(page) != 0 || v.web.htmlAnchor != 0 && v.web.htmlShown):
+	case way > 0 && (ffi.WebkitWebViewCanGoForward(page) != 0 || v.web.htmlAnchor != 0 && v.web.htmlShown):
 		w.webCommand(v, driver.WebGoForward, "", nil)
 	case way < 0:
 		w.back()
@@ -1672,14 +1573,14 @@ func webButtonCallback(gesture uintptr, presses int32, x, y float64, data uintpt
 		return
 	}
 	way := 0
-	switch gtkGestureSingleGetCurrentButton(gesture) {
+	switch ffi.GtkGestureSingleGetCurrentButton(gesture) {
 	case 8:
 		way = -1
 	case 9:
 		way = 1
 	}
 	if way != 0 && w.goHistory(v, way) {
-		gtkGestureSetState(gesture, gestureClaimed)
+		ffi.GtkGestureSetState(gesture, gestureClaimed)
 	}
 }
 
@@ -1701,7 +1602,7 @@ func webScrollCallback(controller uintptr, dx, dy float64, data uintptr) int32 {
 	at.X += v.web.pointer.X
 	at.Y += v.web.pointer.Y
 	inPoints, unitKnown := controllerScrollUnit(controller)
-	w.wheelEventKnown(gtkEventControllerGetCurrentEventState(controller), at, dx, dy, inPoints, unitKnown)
+	w.wheelEventKnown(ffi.GtkEventControllerGetCurrentEventState(controller), at, dx, dy, inPoints, unitKnown)
 	return 1
 }
 
@@ -1732,7 +1633,7 @@ func webScrollDecelerateCallback(controller uintptr, vx, vy float64, data uintpt
 	at.X += v.web.pointer.X
 	at.Y += v.web.pointer.Y
 	w.lastPointer = at
-	w.wheelDecelerate(gtkEventControllerGetCurrentEventState(controller), vx, vy, true)
+	w.wheelDecelerate(ffi.GtkEventControllerGetCurrentEventState(controller), vx, vy, true)
 }
 
 // randomWebToken returns a 128-bit random hex token from /dev/urandom,
@@ -1755,4 +1656,12 @@ func fillWebRandom(dst []byte) bool {
 	defer f.Close()
 	_, err = io.ReadFull(f, dst)
 	return err == nil
+}
+
+func webkitNavigationActionIsUserGesture(a0 uintptr) bool {
+	return ffi.WebkitNavigationActionIsUserGesture(a0) != 0
+}
+
+func webkitResponseDecisionIsMainFrame(a0 uintptr) bool {
+	return ffi.WebkitResponsePolicyDecisionIsMainFrameMainResource(a0) != 0
 }

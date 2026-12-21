@@ -410,7 +410,7 @@ Stage 1 delivers the six game targets from [#1047](https://github.com/nsgo-dev/n
 | macOS (`internal/platform/macos` + `apple`) | Stage 1 ([#1105](https://github.com/nsgo-dev/nsgo/issues/1105)) | Metal via `purego` / Obj-C runtime (`CGO_ENABLED=0`) | `CAMetalLayer` on a dedicated render goroutine | MSL | `true` (when `MTLCreateSystemDefaultDevice` succeeds) |
 | iOS (`internal/platform/ios` + `apple`) | Stage 1 ([#1105](https://github.com/nsgo-dev/nsgo/issues/1105)) | Metal via `purego` / Obj-C runtime | `CAMetalLayer` on a dedicated render goroutine | MSL | `true` |
 | Windows (`internal/platform/windows`) | Stage 1 ([#1106](https://github.com/nsgo-dev/nsgo/issues/1106)) | Direct3D 11 via `syscall` / COM vtables (`D3DCompile`) | Shared DXGI/Direct3D 11 surface composited with Direct2D | HLSL SM 5.0 | `true` (hardware or WARP D3D11 device) |
-| Linux (`internal/platform/linux`) | Stage 1 ([#1107](https://github.com/nsgo-dev/nsgo/issues/1107)) | OpenGL 3.3 Core or OpenGL ES 3.0 via `libepoxy` / `purego` | `GtkGLArea` | GLSL 3.30 / GLSL ES 3.00 | `true` (when GTK creates a GL 3.3 / ES 3.0 context) |
+| Linux (`internal/platform/linux`) | Stage 1 ([#1107](https://github.com/nsgo-dev/nsgo/issues/1107)) | OpenGL 3.3 Core or OpenGL ES 3.0 via `libepoxy` / c0 bindings | `GtkGLArea` | GLSL 3.30 / GLSL ES 3.00 | `true` (when GTK creates a GL 3.3 / ES 3.0 context) |
 | Web (`internal/platform/web`) | Stage 1 ([#1108](https://github.com/nsgo-dev/nsgo/issues/1108)) | WebGPU (`navigator.gpu`) primary; WebGL 2 fallback via `syscall/js` | `<canvas>` | WGSL / GLSL ES 3.00 | `true` (when WebGPU or WebGL 2 is available) |
 | Android (`internal/platform/android`) | Stage 1 ([#1109](https://github.com/nsgo-dev/nsgo/issues/1109)) | OpenGL ES 3.0 on Java shared GL thread (`EGL14`/`GLES30`); Vulkan in Stage 2 | `TextureView` (`GpuNode.java`) | GLSL ES 3.00 | `true` (API 28+ GLES 3.0) |
 | Headless `nsgotest` | Stage 1 ([#1110](https://github.com/nsgo-dev/nsgo/issues/1110)) | Command validation & recording backend + target offscreen CI readback | Headless model / offscreen target | Validated `shaderir` / native target | `true` by default (configurable in `nsgotest.Options`) |
@@ -504,7 +504,7 @@ Work is staged in reviewable issues matching the roadmap:
    - Direct3D 11 backend via `syscall` and COM vtables on the Direct2D/DXGI device (`ID3D11Device`, `ID3D11DeviceContext`, `D3DCompile` HLSL SM 5.0), compositing the GPU view cleanly beneath native views.
    - Full `DXGI_ERROR_DEVICE_REMOVED` / `DXGI_ERROR_DEVICE_RESET` detection and recovery into `OnDeviceLost` / `OnReady`.
 4. **[#1107](https://github.com/nsgo-dev/nsgo/issues/1107) — Linux (`internal/platform/linux`)**:
-   - OpenGL 3.3 Core / OpenGL ES 3.0 backend on `GtkGLArea` loaded through `libepoxy` via `purego`, extending `internal/platform/linux/shader.go`.
+   - OpenGL 3.3 Core / OpenGL ES 3.0 backend on `GtkGLArea` loaded through `libepoxy` via c0 bindings, extending `internal/platform/linux/shader.go`.
    - Per-context VAO cache, UBO/texture/sampler binding tables, offscreen FBOs, and headless Xvfb + Mesa `llvmpipe` pixel tests.
 5. **[#1108](https://github.com/nsgo-dev/nsgo/issues/1108) — Web (`internal/platform/web`)**:
    - WebGPU (`navigator.gpu`) primary backend with automatic WebGL 2 fallback on `<canvas>` via `syscall/js`, covering both paths in headless Chrome tests (with a flag/override to exercise the WebGL 2 fallback explicitly).

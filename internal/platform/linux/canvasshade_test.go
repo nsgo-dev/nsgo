@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader"
 )
 
@@ -49,15 +50,15 @@ func shadingPrograms(t testing.TB) (sdf, solid, uv *driver.ShaderProgram) {
 func playShaded(t testing.TB, name string, d *driver.Drawing, w, h int) *image.RGBA {
 	win := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: canvastest.Scale}}
 	width, height := w*canvastest.Scale, h*canvastest.Scale
-	surface := cairoImageSurfaceCreate(0, int32(width), int32(height))
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	cairoScale(cr, canvastest.Scale, canvastest.Scale)
+	surface := ffi.CairoImageSurfaceCreate(0, int32(width), int32(height))
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	ffi.CairoScale(cr, canvastest.Scale, canvastest.Scale)
 	win.playCanvas(&view{drawing: d}, cr, rect{w: float64(w), h: float64(h)})
-	cairoDestroy(cr)
-	cairoSurfaceFlush(surface)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceFlush(surface)
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	data, stride := cairoImageSurfaceGetData(surface), int(cairoImageSurfaceGetStride(surface))
+	data, stride := ffi.CairoImageSurfaceGetData(surface), int(ffi.CairoImageSurfaceGetStride(surface))
 	rows := unsafe.Slice((*byte)(cPointer(data)), stride*height)
 	for y := range height {
 		for x := range width {
@@ -126,11 +127,11 @@ func TestShadedGlyphRun(t *testing.T) {
 func benchmarkGlyphs(b *testing.B, paint driver.ShaderPaint) {
 	d := glyphRun(paint)
 	win := &window{animator: driver.NewAnimator(nil), env: driver.Environment{PixelRatio: canvastest.Scale}}
-	surface := cairoImageSurfaceCreate(0, 400*canvastest.Scale, 320*canvastest.Scale)
-	defer cairoSurfaceDestroy(surface)
-	cr := cairoCreate(surface)
-	defer cairoDestroy(cr)
-	cairoScale(cr, canvastest.Scale, canvastest.Scale)
+	surface := ffi.CairoImageSurfaceCreate(0, 400*canvastest.Scale, 320*canvastest.Scale)
+	defer ffi.CairoSurfaceDestroy(surface)
+	cr := ffi.CairoCreate(surface)
+	defer ffi.CairoDestroy(cr)
+	ffi.CairoScale(cr, canvastest.Scale, canvastest.Scale)
 	v := &view{drawing: d}
 	r := rect{w: 400, h: 320}
 	win.playCanvas(v, cr, r) // decodes the atlas

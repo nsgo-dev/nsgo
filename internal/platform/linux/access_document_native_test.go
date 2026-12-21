@@ -15,6 +15,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -68,7 +69,7 @@ func TestCustomEditorDocumentReachesATSPI(t *testing.T) {
 	waitForTitle(t, w, fmt.Sprintf("document|0|6|%d", len(documentTestText)))
 	ok := false
 	minor := 0
-	w.onLoop(t, func() { ok, minor = accessText.entryType != 0, int(gtkGetMinorVersion()) })
+	w.onLoop(t, func() { ok, minor = accessText.entryType != 0, int(ffi.GtkGetMinorVersion()) })
 	if !ok {
 		t.Skip("GTK has no GtkAccessibleText")
 	}
@@ -122,39 +123,22 @@ func probeDocumentATSPI(t *testing.T, step string) {
 	if err != nil {
 		t.Skip("needs libatspi: ", err)
 	}
-	var (
-		init       func() int32
-		desktop    func(int32) uintptr
-		name       func(uintptr, *uintptr) uintptr
-		count      func(uintptr, *uintptr) int32
-		child      func(uintptr, int32, *uintptr) uintptr
-		clear      func(uintptr)
-		retain     func(uintptr) uintptr
-		textIface  func(uintptr) uintptr
-		charCount  func(uintptr, *uintptr) int32
-		getText    func(uintptr, int32, int32, *uintptr) uintptr
-		caret      func(uintptr, *uintptr) int32
-		nSelection func(uintptr, *uintptr) int32
-		selection  func(uintptr, int32, *uintptr) *[2]int32
-		stringAt   func(uintptr, int32, int32, *uintptr) *atspiTextRange
-		extents    func(uintptr, int32, int32, int32, *uintptr) *[4]int32
-	)
-	purego.RegisterLibFunc(&init, lib, "atspi_init")
-	purego.RegisterLibFunc(&desktop, lib, "atspi_get_desktop")
-	purego.RegisterLibFunc(&name, lib, "atspi_accessible_get_name")
-	purego.RegisterLibFunc(&count, lib, "atspi_accessible_get_child_count")
-	purego.RegisterLibFunc(&child, lib, "atspi_accessible_get_child_at_index")
-	purego.RegisterLibFunc(&clear, lib, "atspi_accessible_clear_cache")
-	purego.RegisterLibFunc(&retain, gobjectLib, "g_object_ref")
-	purego.RegisterLibFunc(&textIface, lib, "atspi_accessible_get_text_iface")
-	purego.RegisterLibFunc(&charCount, lib, "atspi_text_get_character_count")
-	purego.RegisterLibFunc(&getText, lib, "atspi_text_get_text")
-	purego.RegisterLibFunc(&caret, lib, "atspi_text_get_caret_offset")
-	purego.RegisterLibFunc(&nSelection, lib, "atspi_text_get_n_selections")
-	purego.RegisterLibFunc(&selection, lib, "atspi_text_get_selection")
-	purego.RegisterLibFunc(&stringAt, lib, "atspi_text_get_string_at_offset")
-	purego.RegisterLibFunc(&extents, lib, "atspi_text_get_range_extents")
-	if init() != 0 {
+	bindSym(&ffi.Sym.AtspiInit, lib, "atspi_init")
+	bindSym(&ffi.Sym.AtspiGetDesktop, lib, "atspi_get_desktop")
+	bindSym(&ffi.Sym.AtspiAccessibleGetName, lib, "atspi_accessible_get_name")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildCount, lib, "atspi_accessible_get_child_count")
+	bindSym(&ffi.Sym.AtspiAccessibleGetChildAtIndex, lib, "atspi_accessible_get_child_at_index")
+	bindSym(&ffi.Sym.AtspiAccessibleClearCache, lib, "atspi_accessible_clear_cache")
+	bindSym(&ffi.Sym.GObjectRef, gobjectLib, "g_object_ref")
+	bindSym(&ffi.Sym.AtspiAccessibleGetTextIface, lib, "atspi_accessible_get_text_iface")
+	bindSym(&ffi.Sym.AtspiTextGetCharacterCount, lib, "atspi_text_get_character_count")
+	bindSym(&ffi.Sym.AtspiTextGetText, lib, "atspi_text_get_text")
+	bindSym(&ffi.Sym.AtspiTextGetCaretOffset, lib, "atspi_text_get_caret_offset")
+	bindSym(&ffi.Sym.AtspiTextGetNSelections, lib, "atspi_text_get_n_selections")
+	bindSym(&ffi.Sym.AtspiTextGetSelection, lib, "atspi_text_get_selection")
+	bindSym(&ffi.Sym.AtspiTextGetStringAtOffset, lib, "atspi_text_get_string_at_offset")
+	bindSym(&ffi.Sym.AtspiTextGetRangeExtents, lib, "atspi_text_get_range_extents")
+	if ffi.AtspiInit() != 0 {
 		t.Fatal("AT-SPI could not connect to the private bus")
 	}
 	// A field is the text under its labelled view.
@@ -163,19 +147,19 @@ func probeDocumentATSPI(t *testing.T, step string) {
 		if node == 0 || depth > 14 {
 			return 0
 		}
-		clear(node)
-		s := name(node, nil)
+		ffi.AtspiAccessibleClearCache(node)
+		s := ffi.AtspiAccessibleGetName(node, nil)
 		under = under || goString(s) == label
 		gFree(s)
 		if under {
-			if it := textIface(node); it != 0 {
+			if it := ffi.AtspiAccessibleGetTextIface(node); it != 0 {
 				gObjectUnref(it)
-				retain(node)
+				ffi.GObjectRef(node)
 				return node
 			}
 		}
-		for i, n := int32(0), count(node, nil); i < n; i++ {
-			c := child(node, i, nil)
+		for i, n := int32(0), ffi.AtspiAccessibleGetChildCount(node, nil); i < n; i++ {
+			c := ffi.AtspiAccessibleGetChildAtIndex(node, i, nil)
 			found := find(c, depth+1, label, under)
 			if c != 0 {
 				gObjectUnref(c)
@@ -193,9 +177,9 @@ func probeDocumentATSPI(t *testing.T, step string) {
 	}
 	var node uintptr
 	for deadline := time.Now().Add(10 * time.Second); node == 0; time.Sleep(20 * time.Millisecond) {
-		root := desktop(0)
+		root := ffi.AtspiGetDesktop(0)
 		node = find(root, 0, documentTestLabel, false)
-		if node != 0 && charCount(node, nil) < 10 {
+		if node != 0 && ffi.AtspiTextGetCharacterCount(node, nil) < 10 {
 			gObjectUnref(node)
 			node = 0
 		}
@@ -208,16 +192,16 @@ func probeDocumentATSPI(t *testing.T, step string) {
 				if n == 0 || depth > 14 {
 					return ""
 				}
-				s := name(n, nil)
+				s := ffi.AtspiAccessibleGetName(n, nil)
 				out := fmt.Sprintf("%*s%q", depth*2, "", goString(s))
 				gFree(s)
-				if it := textIface(n); it != 0 {
+				if it := ffi.AtspiAccessibleGetTextIface(n); it != 0 {
 					gObjectUnref(it)
-					out += fmt.Sprintf(" text %d %q", charCount(n, nil), str(getText(n, 0, -1, nil)))
+					out += fmt.Sprintf(" text %d %q", ffi.AtspiTextGetCharacterCount(n, nil), str(ffi.AtspiTextGetText(n, 0, -1, nil)))
 				}
 				out += "\n"
-				for i, c := int32(0), count(n, nil); i < c; i++ {
-					ch := child(n, i, nil)
+				for i, c := int32(0), ffi.AtspiAccessibleGetChildCount(n, nil); i < c; i++ {
+					ch := ffi.AtspiAccessibleGetChildAtIndex(n, i, nil)
 					out += dump(ch, depth+1)
 					if ch != 0 {
 						gObjectUnref(ch)
@@ -225,60 +209,60 @@ func probeDocumentATSPI(t *testing.T, step string) {
 				}
 				return out
 			}
-			root := desktop(0)
+			root := ffi.AtspiGetDesktop(0)
 			t.Fatalf("no text under the document's field on the AT-SPI bus showed the document:\n%s", dump(root, 0))
 		}
 	}
 	defer gObjectUnref(node)
-	root := desktop(0)
+	root := ffi.AtspiGetDesktop(0)
 	if plain := find(root, 0, plainTestLabel, false); plain == 0 {
 		t.Error("the field with no document has no text on the AT-SPI bus")
 	} else {
-		if got := str(getText(plain, 0, -1, nil)); got != plainTestText {
+		if got := str(ffi.AtspiTextGetText(plain, 0, -1, nil)); got != plainTestText {
 			t.Errorf("the field with no document reads %q, want %q", got, plainTestText)
 		}
-		if got := charCount(plain, nil); got != int32(len(plainTestText)) {
+		if got := ffi.AtspiTextGetCharacterCount(plain, nil); got != int32(len(plainTestText)) {
 			t.Errorf("the field with no document has %d characters, want %d", got, len(plainTestText))
 		}
 		gObjectUnref(plain)
 	}
 	gObjectUnref(root)
-	if got := str(getText(node, 0, -1, nil)); got != documentTestText {
+	if got := str(ffi.AtspiTextGetText(node, 0, -1, nil)); got != documentTestText {
 		t.Errorf("AT-SPI text %q, want the document %q", got, documentTestText)
 	}
-	if got, want := charCount(node, nil), int32(31); got != want {
+	if got, want := ffi.AtspiTextGetCharacterCount(node, nil), int32(31); got != want {
 		t.Errorf("AT-SPI has %d characters, want %d", got, want)
 	}
-	if r := stringAt(node, 22, 3, nil); r == nil {
+	if r := atspiTextGetStringAtOffset(node, 22, 3, nil); r == nil {
 		t.Error("no line at character 22")
 	} else if got := str(r.content); got != "Second line" || r.start != 20 || r.end != 31 {
 		t.Errorf("line at 22 = %q %d-%d, want \"Second line\" 20-31", got, r.start, r.end)
 	}
-	if r := stringAt(node, 1, 1, nil); r == nil {
+	if r := atspiTextGetStringAtOffset(node, 1, 1, nil); r == nil {
 		t.Error("no word at character 1")
 	} else if got := str(r.content); got != "Coffee " {
 		t.Errorf("word at 1 = %q, want \"Coffee \"", got)
 	}
 	switch step {
 	case "select":
-		if got := nSelection(node, nil); got != 1 {
+		if got := ffi.AtspiTextGetNSelections(node, nil); got != 1 {
 			t.Fatalf("AT-SPI has %d selections, want 1", got)
 		}
-		r := selection(node, 0, nil)
+		r := ffi.AtspiTextGetSelection(node, 0, nil)
 		if r == nil || r[0] != 0 || r[1] != 6 {
 			t.Errorf("AT-SPI selection %v, want 0-6", r)
 		}
 		if r != nil {
 			gFree(uintptr(unsafe.Pointer(r)))
 		}
-		if got := caret(node, nil); got != 6 {
+		if got := ffi.AtspiTextGetCaretOffset(node, nil); got != 6 {
 			t.Errorf("AT-SPI caret %d, want 6", got)
 		}
 	case "caret":
-		if got := nSelection(node, nil); got != 0 {
+		if got := ffi.AtspiTextGetNSelections(node, nil); got != 0 {
 			t.Errorf("AT-SPI has %d selections, want none", got)
 		}
-		if got := caret(node, nil); got != 14 {
+		if got := ffi.AtspiTextGetCaretOffset(node, nil); got != 14 {
 			t.Errorf("AT-SPI caret %d, want 14, before \"Alice\" past the emoji", got)
 		}
 	}
@@ -286,7 +270,7 @@ func probeDocumentATSPI(t *testing.T, step string) {
 		return // GtkAccessibleText measures ranges since GTK 4.16.
 	}
 	// "Coffee" shows in the text 10 points in; the 1-point field is at 0.
-	word, all := extents(node, 0, 6, 1, nil), extents(node, 0, 19, 1, nil)
+	word, all := ffi.AtspiTextGetRangeExtents(node, 0, 6, 1, nil), ffi.AtspiTextGetRangeExtents(node, 0, 19, 1, nil)
 	if word == nil || all == nil {
 		t.Fatal("AT-SPI gave no range extents")
 	}
@@ -295,4 +279,8 @@ func probeDocumentATSPI(t *testing.T, step string) {
 	}
 	gFree(uintptr(unsafe.Pointer(word)))
 	gFree(uintptr(unsafe.Pointer(all)))
+}
+
+func atspiTextGetStringAtOffset(a0 uintptr, a1 int32, a2 int32, a3 *uintptr) *atspiTextRange {
+	return (*atspiTextRange)(ffi.AtspiTextGetStringAtOffset(a0, a1, a2, a3))
 }

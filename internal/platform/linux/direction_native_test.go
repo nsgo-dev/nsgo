@@ -6,24 +6,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
-)
-
-var (
-	gtkSwitchNew                func() uintptr
-	gtkTextViewGetJustification func(uintptr) int32
-	gtkLabelGetXalign           func(uintptr) float32
 )
 
 func init() {
 	if openLibs() == nil {
-		purego.RegisterLibFunc(&gtkSwitchNew, gtkLib, "gtk_switch_new")
-		purego.RegisterLibFunc(&gtkTextViewGetJustification, gtkLib, "gtk_text_view_get_justification")
-		purego.RegisterLibFunc(&gtkLabelGetXalign, gtkLib, "gtk_label_get_xalign")
+		bindSym(&ffi.Sym.GtkSwitchNew, gtkLib, "gtk_switch_new")
+		bindSym(&ffi.Sym.GtkTextViewGetJustification, gtkLib, "gtk_text_view_get_justification")
+		bindSym(&ffi.Sym.GtkLabelGetXalign, gtkLib, "gtk_label_get_xalign")
 	}
 }
 
@@ -89,14 +82,14 @@ func TestDirectionMirrorsGTKControls(t *testing.T) {
 		Height: 260,
 		Components: driver.NativeComponents{
 			"dirswitch": func(*driver.NativeContext) driver.NativeComponent {
-				sw = &directionSwitchComponent{widget: gtkSwitchNew()}
+				sw = &directionSwitchComponent{widget: ffi.GtkSwitchNew()}
 				return sw
 			},
 		},
 	})
 	var origDefault int32
-	w.onLoop(t, func() { origDefault = gtkWidgetGetDefaultDirection() })
-	defer w.onLoop(t, func() { gtkWidgetSetDefaultDirection(origDefault) })
+	w.onLoop(t, func() { origDefault = ffi.GtkWidgetGetDefaultDirection() })
+	defer w.onLoop(t, func() { ffi.GtkWidgetSetDefaultDirection(origDefault) })
 
 	cx := <-scopes
 	wait := func(what string, ok func() bool) {
@@ -142,41 +135,41 @@ func TestDirectionMirrorsGTKControls(t *testing.T) {
 				sc != nil && sc.frame.Size.Width > 0
 		})
 		w.onLoop(t, func() {
-			if got := gtkWidgetGetDefaultDirection(); got != wantDir {
+			if got := ffi.GtkWidgetGetDefaultDirection(); got != wantDir {
 				t.Errorf("%s: gtk_widget_get_default_direction = %d, want %d", phase, got, wantDir)
 			}
-			if got := gtkWidgetGetDirection(w.surface); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(w.surface); got != wantDir {
 				t.Errorf("%s: surface direction = %d, want %d", phase, got, wantDir)
 			}
-			if got := gtkWidgetGetDirection(w.menuBar); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(w.menuBar); got != wantDir {
 				t.Errorf("%s: menuBar direction = %d, want %d", phase, got, wantDir)
 			}
-			if got := gtkWidgetGetDirection(sw.widget); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(sw.widget); got != wantDir {
 				t.Errorf("%s: GtkSwitch direction = %d, want %d", phase, got, wantDir)
 			}
 			sv := findView("single")
-			if got := gtkWidgetGetDirection(sv.entry); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(sv.entry); got != wantDir {
 				t.Errorf("%s: GtkEntry direction = %d, want %d", phase, got, wantDir)
 			}
-			if del := gtkEditableGetDelegate(sv.entry); del != 0 {
-				if got := gtkWidgetGetDirection(del); got != wantDir {
+			if del := ffi.GtkEditableGetDelegate(sv.entry); del != 0 {
+				if got := ffi.GtkWidgetGetDirection(del); got != wantDir {
 					t.Errorf("%s: GtkEntry delegate direction = %d, want %d", phase, got, wantDir)
 				}
 			}
 			mv := findView("multi")
-			if got := gtkWidgetGetDirection(mv.entry); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(mv.entry); got != wantDir {
 				t.Errorf("%s: GtkScrolledWindow direction = %d, want %d", phase, got, wantDir)
 			}
-			if got := gtkWidgetGetDirection(mv.textView); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(mv.textView); got != wantDir {
 				t.Errorf("%s: GtkTextView direction = %d, want %d", phase, got, wantDir)
 			}
-			if got := gtkWidgetGetDirection(mv.hint); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(mv.hint); got != wantDir {
 				t.Errorf("%s: placeholder GtkLabel direction = %d, want %d", phase, got, wantDir)
 			}
-			if got := gtkTextViewGetJustification(mv.textView); got != wantJustify {
+			if got := ffi.GtkTextViewGetJustification(mv.textView); got != wantJustify {
 				t.Errorf("%s: GtkTextView justification = %d, want %d", phase, got, wantJustify)
 			}
-			if got := gtkLabelGetXalign(mv.hint); got != wantXalign {
+			if got := ffi.GtkLabelGetXalign(mv.hint); got != wantXalign {
 				t.Errorf("%s: placeholder GtkLabel xalign = %v, want %v", phase, got, wantXalign)
 			}
 			sc := findView("scroller")
@@ -199,10 +192,10 @@ func TestDirectionMirrorsGTKControls(t *testing.T) {
 		})
 		wait(phase+" popover menu", func() bool { return w.popover != 0 })
 		w.onLoop(t, func() {
-			if got := gtkWidgetGetDirection(w.popover); got != wantDir {
+			if got := ffi.GtkWidgetGetDirection(w.popover); got != wantDir {
 				t.Errorf("%s: GtkPopoverMenu direction = %d, want %d", phase, got, wantDir)
 			}
-			gtkPopoverPopdown(w.popover)
+			ffi.GtkPopoverPopdown(w.popover)
 		})
 		wait(phase+" popover close", func() bool { return w.popover == 0 })
 	}
@@ -228,16 +221,16 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 	var origDefault int32
 	var hostSibling uintptr
 	host.onLoop(t, func() {
-		origDefault = gtkWidgetGetDefaultDirection()
-		gtkWidgetSetDefaultDirection(gtkTextDirLTR)
-		hostSibling = gtkSwitchNew()
-		gObjectRefSink(hostSibling)
+		origDefault = ffi.GtkWidgetGetDefaultDirection()
+		ffi.GtkWidgetSetDefaultDirection(gtkTextDirLTR)
+		hostSibling = ffi.GtkSwitchNew()
+		ffi.GObjectRefSink(hostSibling)
 	})
 	defer host.onLoop(t, func() {
 		if hostSibling != 0 {
 			gObjectUnref(hostSibling)
 		}
-		gtkWidgetSetDefaultDirection(origDefault)
+		ffi.GtkWidgetSetDefaultDirection(origDefault)
 	})
 
 	embScopes := make(chan *core.Scope, 1)
@@ -258,7 +251,7 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 		}, Options{
 			Components: driver.NativeComponents{
 				"embswitch": func(*driver.NativeContext) driver.NativeComponent {
-					embSwitch = &directionSwitchComponent{widget: gtkSwitchNew()}
+					embSwitch = &directionSwitchComponent{widget: ffi.GtkSwitchNew()}
 					return embSwitch
 				},
 			},
@@ -266,11 +259,11 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gtkBoxAppend(host.box, embedded.Handle())
+		ffi.GtkBoxAppend(host.box, embedded.Handle())
 	})
 	defer host.onLoop(t, func() {
 		if embedded != nil {
-			gtkBoxRemove(host.box, embedded.Handle())
+			ffi.GtkBoxRemove(host.box, embedded.Handle())
 			embedded.Close()
 		}
 	})
@@ -310,17 +303,17 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 	}
 
 	host.onLoop(t, func() {
-		if got := gtkWidgetGetDefaultDirection(); got != gtkTextDirLTR {
+		if got := ffi.GtkWidgetGetDefaultDirection(); got != gtkTextDirLTR {
 			t.Errorf("embedded RTL changed GTK default direction to %d, want %d", got, gtkTextDirLTR)
 		}
-		if got := gtkWidgetGetDirection(hostSibling); got != gtkTextDirLTR {
+		if got := ffi.GtkWidgetGetDirection(hostSibling); got != gtkTextDirLTR {
 			t.Errorf("embedded RTL changed host sibling direction to %d, want %d", got, gtkTextDirLTR)
 		}
 		ew := embedded.w
-		if got := gtkWidgetGetDirection(ew.surface); got != gtkTextDirRTL {
+		if got := ffi.GtkWidgetGetDirection(ew.surface); got != gtkTextDirRTL {
 			t.Errorf("embedded surface direction = %d, want %d", got, gtkTextDirRTL)
 		}
-		if got := gtkWidgetGetDirection(embSwitch.widget); got != gtkTextDirRTL {
+		if got := ffi.GtkWidgetGetDirection(embSwitch.widget); got != gtkTextDirRTL {
 			t.Errorf("embedded GtkSwitch direction = %d, want %d", got, gtkTextDirRTL)
 		}
 		for _, v := range ew.views {
@@ -328,20 +321,20 @@ func TestEmbeddedDirectionMirrorsOwnWidgetsOnly(t *testing.T) {
 				continue
 			}
 			if v.viewProps().TestID == "emb-field" {
-				if got := gtkWidgetGetDirection(v.entry); got != gtkTextDirRTL {
+				if got := ffi.GtkWidgetGetDirection(v.entry); got != gtkTextDirRTL {
 					t.Errorf("embedded GtkEntry direction = %d, want %d", got, gtkTextDirRTL)
 				}
-				if del := gtkEditableGetDelegate(v.entry); del != 0 {
-					if got := gtkWidgetGetDirection(del); got != gtkTextDirRTL {
+				if del := ffi.GtkEditableGetDelegate(v.entry); del != 0 {
+					if got := ffi.GtkWidgetGetDirection(del); got != gtkTextDirRTL {
 						t.Errorf("embedded GtkEntry delegate direction = %d, want %d", got, gtkTextDirRTL)
 					}
 				}
 			}
 			if v.viewProps().TestID == "emb-area" {
-				if got := gtkWidgetGetDirection(v.textView); got != gtkTextDirRTL {
+				if got := ffi.GtkWidgetGetDirection(v.textView); got != gtkTextDirRTL {
 					t.Errorf("embedded GtkTextView direction = %d, want %d", got, gtkTextDirRTL)
 				}
-				if got := gtkWidgetGetDirection(v.hint); got != gtkTextDirRTL {
+				if got := ffi.GtkWidgetGetDirection(v.hint); got != gtkTextDirRTL {
 					t.Errorf("embedded placeholder direction = %d, want %d", got, gtkTextDirRTL)
 				}
 			}

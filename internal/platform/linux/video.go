@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoplay"
 )
@@ -67,15 +68,15 @@ func (w *window) configureVideo(v *view, c *driver.VideoConfig) {
 		rateWarned.Do(func() { logging.Warnf("nsgo: Video Rate is not supported on Linux: it plays at 1×") })
 	}
 	if s := vd.stream; s != 0 {
-		gtkMediaStreamSetMuted(s, boolInt(c.Muted))
-		gtkMediaStreamSetVolume(s, float64(min(max(c.Volume, 0), 1)))
-		gtkMediaStreamSetLoop(s, boolInt(c.Repeat))
+		ffi.GtkMediaStreamSetMuted(s, boolInt(c.Muted))
+		ffi.GtkMediaStreamSetVolume(s, float64(min(max(c.Volume, 0), 1)))
+		ffi.GtkMediaStreamSetLoop(s, boolInt(c.Repeat))
 		if vd.playback.Configure(reopened || c.Paused != old.Paused) {
 			vd.playing = !c.Paused
 			if vd.playing && vd.playback.Completed {
 				vd.playback.Completed = false
 				vd.applyRate()
-				gtkMediaStreamSeek(s, 0)
+				ffi.GtkMediaStreamSeek(s, 0)
 			}
 			vd.playback.Applied(vd.playing && !vd.failed)
 			gtkMediaStreamSetPlaying(s, boolInt(vd.playing && !vd.failed))
@@ -85,9 +86,9 @@ func (w *window) configureVideo(v *view, c *driver.VideoConfig) {
 	}
 	if vd.child != 0 {
 		if vd.controls {
-			gtkVideoSetLoop(vd.child, boolInt(c.Repeat))
+			ffi.GtkVideoSetLoop(vd.child, boolInt(c.Repeat))
 		} else {
-			gtkPictureSetContentFit(vd.child, contentFit(c.ResizeMode))
+			ffi.GtkPictureSetContentFit(vd.child, contentFit(c.ResizeMode))
 		}
 	}
 	if reopened || c.ProgressInterval != old.ProgressInterval {
@@ -97,11 +98,11 @@ func (w *window) configureVideo(v *view, c *driver.VideoConfig) {
 
 func (vd *video) applyRate() {
 	p := vd.player
-	if p == nil || p.play == 0 || vd.playback.Completed || p.rate == vd.config.Rate || gtkMediaStreamIsSeekable(vd.stream) == 0 {
+	if p == nil || p.play == 0 || vd.playback.Completed || p.rate == vd.config.Rate || ffi.GtkMediaStreamIsSeekable(vd.stream) == 0 {
 		return
 	}
 	p.rate = vd.config.Rate
-	videoGST.rate(p.play, float64(p.rate))
+	ffi.GstPlaySetRate(p.play, float64(p.rate))
 }
 
 // contentFit is GTK's fit for a resize mode.
@@ -126,12 +127,12 @@ func videoFile(source string) uintptr {
 		if err != nil {
 			return 0
 		}
-		return gFileNewForPath(cstr(path))
+		return ffi.GFileNewForPath(cstr(path))
 	}
 	if strings.HasPrefix(source, "file:") || strings.Contains(source, "://") {
-		return gFileNewForURI(cstr(source))
+		return ffi.GFileNewForUri(cstr(source))
 	}
-	return gFileNewForPath(cstr(source))
+	return ffi.GFileNewForPath(cstr(source))
 }
 
 // openVideo opens v's source, or nothing.
@@ -180,7 +181,7 @@ func (w *window) openVideo(v *view) {
 		w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: source + ": " + msg, Index: driver.VideoErrorNoPlayer})
 		return
 	} else {
-		vd.stream = gtkMediaFileNewForFile(file)
+		vd.stream = ffi.GtkMediaFileNewForFile(file)
 	}
 	w.connect(v, vd.stream, "notify::prepared", cbVideoPrepared)
 	// The picture's size is known with the first frame, which may come
@@ -232,17 +233,17 @@ func (w *window) showVideo(v *view) {
 	controls := vd.config.Controls
 	var child uintptr
 	if controls {
-		child = gtkVideoNew()
+		child = ffi.GtkVideoNew()
 		if vd.alpha {
 			bindLook()
 			addLookCSS()
-			gtkWidgetAddCSSClass(child, cstr("nsgo-video"))
+			ffi.GtkWidgetAddCssClass(child, cstr("nsgo-video"))
 		}
 		// The app drives playback (Paused), not the widget.
-		gtkVideoSetAutoplay(child, 0)
+		ffi.GtkVideoSetAutoplay(child, 0)
 	} else {
-		child = gtkPictureNew()
-		gtkPictureSetCanShrink(child, 1)
+		child = ffi.GtkPictureNew()
+		ffi.GtkPictureSetCanShrink(child, 1)
 	}
 	w.setStreamOf(child, controls, vd.stream)
 	w.host(v, &vd.hosted, child, controls)
@@ -251,9 +252,9 @@ func (w *window) showVideo(v *view) {
 
 func (w *window) setStreamOf(child uintptr, controls bool, stream uintptr) {
 	if controls {
-		gtkVideoSetMediaStream(child, stream)
+		ffi.GtkVideoSetMediaStream(child, stream)
 	} else {
-		gtkPictureSetPaintable(child, stream)
+		ffi.GtkPictureSetPaintable(child, stream)
 	}
 }
 
@@ -310,14 +311,14 @@ func (w *window) stopLoadTimeout(vd *video) {
 
 // seek moves the video to t if its stream can seek.
 func (vd *video) seek(t time.Duration) {
-	if vd.stream != 0 && gtkMediaStreamIsSeekable(vd.stream) != 0 {
+	if vd.stream != 0 && ffi.GtkMediaStreamIsSeekable(vd.stream) != 0 {
 		t = max(t, 0)
-		replay := vd.playback.Completed && t < micros(gtkMediaStreamGetDuration(vd.stream))
+		replay := vd.playback.Completed && t < micros(ffi.GtkMediaStreamGetDuration(vd.stream))
 		if replay {
 			vd.playback.Completed, vd.playing = false, !vd.config.Paused
 			vd.applyRate()
 		}
-		gtkMediaStreamSeek(vd.stream, t.Microseconds())
+		ffi.GtkMediaStreamSeek(vd.stream, t.Microseconds())
 		if replay {
 			vd.playback.Applied(vd.playing)
 			gtkMediaStreamSetPlaying(vd.stream, boolInt(vd.playing))
@@ -355,11 +356,11 @@ func (w *window) videoLoaded(v *view) {
 	if vd.loaded || vd.failed || gtkMediaStreamIsPrepared(s) == 0 {
 		return
 	}
-	hasVideo := gtkMediaStreamHasVideo(s) != 0
-	if !hasVideo && gtkMediaStreamHasAudio(s) == 0 {
+	hasVideo := ffi.GtkMediaStreamHasVideo(s) != 0
+	if !hasVideo && ffi.GtkMediaStreamHasAudio(s) == 0 {
 		return
 	}
-	width, height := gdkPaintableGetIntrinsicWidth(s), gdkPaintableGetIntrinsicHeight(s)
+	width, height := ffi.GdkPaintableGetIntrinsicWidth(s), ffi.GdkPaintableGetIntrinsicHeight(s)
 	if hasVideo && width <= 0 {
 		return
 	}
@@ -371,9 +372,9 @@ func (w *window) videoLoaded(v *view) {
 		gtkMediaStreamSetPlaying(s, 1)
 	}
 	w.videoBuffer(v, false)
-	w.report(v, driver.Event{Kind: driver.EventLoad, ID: v.id, Duration: micros(gtkMediaStreamGetDuration(s)),
+	w.report(v, driver.Event{Kind: driver.EventLoad, ID: v.id, Duration: micros(ffi.GtkMediaStreamGetDuration(s)),
 		Size:           driver.Size{Width: driver.Points(width), Height: driver.Points(height)},
-		RateChangeable: vd.player != nil && gtkMediaStreamIsSeekable(s) != 0})
+		RateChangeable: vd.player != nil && ffi.GtkMediaStreamIsSeekable(s) != 0})
 	w.emitVideoFirstFrame(v)
 }
 
@@ -385,7 +386,7 @@ func (w *window) videoFrameReady(v *view) {
 	if vd.failed || vd.firstFrame || s == 0 {
 		return
 	}
-	if gdkPaintableGetIntrinsicWidth(s) <= 0 || gdkPaintableGetIntrinsicHeight(s) <= 0 {
+	if ffi.GdkPaintableGetIntrinsicWidth(s) <= 0 || ffi.GdkPaintableGetIntrinsicHeight(s) <= 0 {
 		return
 	}
 	vd.firstFrameReady = true
@@ -394,7 +395,7 @@ func (w *window) videoFrameReady(v *view) {
 
 func (w *window) emitVideoFirstFrame(v *view) {
 	vd := v.video
-	if !vd.loaded || vd.failed || !vd.firstFrameReady || vd.firstFrame || vd.stream == 0 || gtkMediaStreamHasVideo(vd.stream) == 0 {
+	if !vd.loaded || vd.failed || !vd.firstFrameReady || vd.firstFrame || vd.stream == 0 || ffi.GtkMediaStreamHasVideo(vd.stream) == 0 {
 		return
 	}
 	vd.firstFrame = true
@@ -426,7 +427,7 @@ func videoPlayingCallback(stream, pspec, data uintptr) {
 	}
 	vd := v.video
 	if gtkMediaStreamGetEnded(stream) != 0 {
-		vd.playback.Ended(false, micros(gtkMediaStreamGetTimestamp(stream)))
+		vd.playback.Ended(false, micros(ffi.GtkMediaStreamGetTimestamp(stream)))
 		vd.playing = false
 		return
 	}
@@ -447,7 +448,7 @@ func videoEndedCallback(stream, pspec uintptr, data uintptr) {
 		v.video.playback.Completed = false
 		return
 	}
-	v.video.playback.Ended(false, micros(gtkMediaStreamGetTimestamp(stream)))
+	v.video.playback.Ended(false, micros(ffi.GtkMediaStreamGetTimestamp(stream)))
 	v.video.playing = false
 	w.report(v, driver.Event{Kind: driver.EventEnd, ID: v.id})
 }
@@ -563,14 +564,14 @@ func videoProgressCallback(data uintptr) int32 {
 		return 0
 	}
 	if s := v.video.stream; s != 0 && gtkMediaStreamGetPlaying(s) != 0 && gtkMediaStreamIsPrepared(s) != 0 {
-		position := micros(gtkMediaStreamGetTimestamp(s))
+		position := micros(ffi.GtkMediaStreamGetTimestamp(s))
 		if p := v.video.player; p != nil && p.play != 0 {
-			if nanos := videoGST.position(p.play); nanos != ^uint64(0) {
+			if nanos := ffi.GstPlayGetPosition(p.play); nanos != ^uint64(0) {
 				position = time.Duration(nanos)
 			}
 		}
 		w.report(v, driver.Event{Kind: driver.EventProgress, ID: v.id,
-			Time: position, Duration: micros(gtkMediaStreamGetDuration(s))})
+			Time: position, Duration: micros(ffi.GtkMediaStreamGetDuration(s))})
 	}
 	return 1 // G_SOURCE_CONTINUE
 }

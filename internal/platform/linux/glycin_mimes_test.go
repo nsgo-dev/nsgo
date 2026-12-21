@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestGlycinListsItsFormatsWhileGTKsLoopRuns lists glycin's formats from
@@ -17,8 +17,7 @@ import (
 // process from glib-rs ("Value accessed from different thread").
 func TestGlycinListsItsFormatsWhileGTKsLoopRuns(t *testing.T) {
 	needGlycin(t)
-	var wakeup func(ctx uintptr)
-	purego.RegisterLibFunc(&wakeup, glibLib, "g_main_context_wakeup")
+	bindSym(&ffi.Sym.GMainContextWakeup, glibLib, "g_main_context_wakeup")
 	var stop atomic.Bool
 	stopped := make(chan struct{})
 	go func() {
@@ -32,7 +31,7 @@ func TestGlycinListsItsFormatsWhileGTKsLoopRuns(t *testing.T) {
 	}()
 	defer func() {
 		stop.Store(true)
-		wakeup(0)
+		ffi.GMainContextWakeup(0)
 		<-stopped
 	}()
 

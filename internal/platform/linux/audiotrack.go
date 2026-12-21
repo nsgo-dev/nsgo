@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // trackPiece is the size of the pieces a track voice queues.
@@ -53,7 +54,7 @@ func (m *soundMixer) startTrack(volume float32) *trackVoice {
 		fmt.Sprintf(" volume=%g", volume)
 	v := &trackVoice{}
 	var gerr uintptr
-	v.bin = gstParseBin(cstr(desc), 1, &gerr)
+	v.bin = ffi.GstParseBinFromDescription(cstr(desc), 1, &gerr)
 	if gerr != 0 || v.bin == 0 {
 		if v.bin != 0 {
 			gstObjectUnref(v.bin)
@@ -61,20 +62,20 @@ func (m *soundMixer) startTrack(volume float32) *trackVoice {
 		logging.Errorf("nsgo: audio player: %v", soundError(gerr))
 		return nil
 	}
-	if gstBinAdd(m.pipeline, v.bin) == 0 {
+	if ffi.GstBinAdd(m.pipeline, v.bin) == 0 {
 		gstObjectUnref(v.bin)
 		return nil
 	}
-	v.src, v.pad = gstElementGetStaticPad(v.bin, cstr("src")), gstElementGetRequestPad(m.mixer, cstr("sink_%u"))
-	v.appsrc, v.volume = gstBinGetByName(v.bin, cstr("voice")), gstBinGetByName(v.bin, cstr("volume"))
-	start := gstElementRunningTime(m.pipeline)
+	v.src, v.pad = ffi.GstElementGetStaticPad(v.bin, cstr("src")), ffi.GstElementGetRequestPad(m.mixer, cstr("sink_%u"))
+	v.appsrc, v.volume = ffi.GstBinGetByName(v.bin, cstr("voice")), ffi.GstBinGetByName(v.bin, cstr("volume"))
+	start := ffi.GstElementGetCurrentRunningTime(m.pipeline)
 	const lead = 20 * time.Millisecond
 	if v.src == 0 || v.pad == 0 || v.appsrc == 0 || v.volume == 0 || start == math.MaxUint64 {
 		m.removeTrack(v)
 		return nil
 	}
-	gstPadSetOffset(v.src, int64(start)+int64(lead))
-	if gstPadLink(v.src, v.pad) != 0 || gstElementSyncState(v.bin) == 0 {
+	ffi.GstPadSetOffset(v.src, int64(start)+int64(lead))
+	if ffi.GstPadLink(v.src, v.pad) != 0 || ffi.GstElementSyncStateWithParent(v.bin) == 0 {
 		m.removeTrack(v)
 		return nil
 	}
@@ -85,7 +86,7 @@ func (m *soundMixer) startTrack(volume float32) *trackVoice {
 
 // sync moves the voice's start on the Go clock to where the mixer's running time puts it at now. The mixer plays at the audio device's clock, which drifts from the Go clock by tens of parts per million: over a loop of hours, a voice paced by the Go clock alone would drain its half second ahead or queue without bound.
 func (v *trackVoice) sync(m *soundMixer, now time.Time) {
-	if running := gstElementRunningTime(m.pipeline); running != math.MaxUint64 {
+	if running := ffi.GstElementGetCurrentRunningTime(m.pipeline); running != math.MaxUint64 {
 		v.started = now.Add(v.base - time.Duration(running))
 	}
 }
@@ -99,7 +100,7 @@ func (m *soundMixer) removeTrack(v *trackVoice) {
 	}
 	gstElementSetState(v.bin, gstStateNull)
 	if v.src != 0 && v.pad != 0 {
-		gstPadUnlink(v.src, v.pad)
+		ffi.GstPadUnlink(v.src, v.pad)
 	}
 	for _, o := range []uintptr{v.src, v.appsrc, v.volume} {
 		if o != 0 {
@@ -107,10 +108,10 @@ func (m *soundMixer) removeTrack(v *trackVoice) {
 		}
 	}
 	if v.pad != 0 {
-		gstElementReleasePad(m.mixer, v.pad)
+		ffi.GstElementReleaseRequestPad(m.mixer, v.pad)
 		gstObjectUnref(v.pad)
 	}
-	gstBinRemove(m.pipeline, v.bin)
+	ffi.GstBinRemove(m.pipeline, v.bin)
 	v.gone = true
 }
 
@@ -146,7 +147,7 @@ func (v *trackVoice) fill(now time.Time, track trackFrames, loop bool, loopFrom,
 		if end {
 			if !loop {
 				v.eos = true
-				return gstAppSrcEndOfStream(v.appsrc) == 0
+				return ffi.GstAppSrcEndOfStream(v.appsrc) == 0
 			}
 			if v.lap {
 				// The loop has no frames past its start.

@@ -2,7 +2,10 @@
 
 package linux
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+)
 
 // A window's material on Linux is applied through a per-window GTK CSS
 // provider scoping a translucent surface tint and, on GTK 4.22+, CSS
@@ -15,7 +18,7 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 
 // backdropFilterCSS reports whether GTK supports CSS backdrop-filter (4.22+).
 func backdropFilterCSS() bool {
-	return gtkGetMinorVersion != nil && gtkGetMinorVersion() >= 22
+	return ffi.Sym.GtkGetMinorVersion != 0 && ffi.GtkGetMinorVersion() >= 22
 }
 
 // setMaterial requests m behind the window's content, or WindowMaterialNone to
@@ -76,10 +79,10 @@ func (w *window) applyMaterial() {
 		return
 	}
 	w.removeMaterialProvider()
-	w.materialProvider = gtkCssProviderNew()
-	gtkCssProviderLoadFromString(w.materialProvider, cstr(css))
+	w.materialProvider = ffi.GtkCssProviderNew()
+	ffi.GtkCssProviderLoadFromString(w.materialProvider, cstr(css))
 	// Above the theme and lookCSS (600), below title bar tinting (700) and field styles (800).
-	gtkStyleContextAddForDisplay(gdkDisplayGetDefault(), w.materialProvider, 650)
+	ffi.GtkStyleContextAddProviderForDisplay(ffi.GdkDisplayGetDefault(), w.materialProvider, 650)
 	w.setCSSClass("nsgo-material", true)
 	w.material = want
 	w.materialDark = dark
@@ -103,8 +106,8 @@ func (w *window) removeMaterialProvider() {
 	if w.materialProvider == 0 {
 		return
 	}
-	if display := gdkDisplayGetDefault(); display != 0 {
-		gtkStyleContextRemoveDisplay(display, w.materialProvider)
+	if display := ffi.GdkDisplayGetDefault(); display != 0 {
+		ffi.GtkStyleContextRemoveProviderForDisplay(display, w.materialProvider)
 	}
 	gObjectUnref(w.materialProvider)
 	w.materialProvider = 0

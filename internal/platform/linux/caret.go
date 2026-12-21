@@ -5,6 +5,8 @@ package linux
 import (
 	"sync"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // The caret's blink. GTK blinks a focused field's caret on the frame clock,
@@ -123,7 +125,7 @@ func (w *window) setCaretHidden(v *view, hidden bool) {
 		return
 	}
 	if hidden {
-		gtkWidgetAddCSSClass(widget, cstr(caretOffClass))
+		ffi.GtkWidgetAddCssClass(widget, cstr(caretOffClass))
 		return
 	}
 	gtkWidgetRemoveCSSClass(widget, cstr(caretOffClass))

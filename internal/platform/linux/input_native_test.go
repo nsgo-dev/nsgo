@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -66,10 +68,10 @@ func TestEditorsTakeLinesLimitsAndSubmit(t *testing.T) {
 			}
 		}
 		w.focusEntry(note)
-		gtkTextBufferInsertAtCursor(note.buffer, cstr("one\ntwo"), -1)
+		ffi.GtkTextBufferInsertAtCursor(note.buffer, cstr("one\ntwo"), -1)
 	})
 	waitForTitle(t, w, title+"|one/two|true|7-7|0|0")
-	w.onLoop(t, func() { gtkTextBufferInsertAtCursor(note.buffer, cstr("threefour"), -1) })
+	w.onLoop(t, func() { ffi.GtkTextBufferInsertAtCursor(note.buffer, cstr("threefour"), -1) })
 	waitForTitle(t, w, title+"|one/twothree|true|12-12|0|0")
 	w.onLoop(t, func() {
 		w.selectRange(note, driver.TextRange{Start: 1, End: 3})
@@ -77,8 +79,8 @@ func TestEditorsTakeLinesLimitsAndSubmit(t *testing.T) {
 			t.Errorf("selection %d-%d, want 1-3", s, e)
 		}
 		w.focusEntry(line)
-		gtkEditableSetText(line.entry, cstr("x"))
-		gSignalEmitByName(line.entry, cstr("activate"))
+		ffi.GtkEditableSetText(line.entry, cstr("x"))
+		ffi.GSignalEmitByName(line.entry, cstr("activate"))
 	})
 	waitForTitle(t, w, title+"|one/twothree|true|12-12|1|1")
 }
@@ -99,14 +101,9 @@ func TestTextViewTakesTheLineHeight(t *testing.T) {
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 320, Height: 240})
 	waitForTitle(t, w, title)
-	var (
-		lineYrange        func(tv uintptr, iter *textIter, y, h *int32)
-		measure           func(widget uintptr, orientation, forSize int32, min, nat, minBaseline, natBaseline *int32)
-		gtkLabelGetYalign func(uintptr) float32
-	)
-	purego.RegisterLibFunc(&lineYrange, gtkLib, "gtk_text_view_get_line_yrange")
-	purego.RegisterLibFunc(&measure, gtkLib, "gtk_widget_measure")
-	purego.RegisterLibFunc(&gtkLabelGetYalign, gtkLib, "gtk_label_get_yalign")
+	bindSym(&ffi.Sym.GtkTextViewGetLineYrange, gtkLib, "gtk_text_view_get_line_yrange")
+	bindSym(&ffi.Sym.GtkWidgetMeasure, gtkLib, "gtk_widget_measure")
+	bindSym(&ffi.Sym.GtkLabelGetYalign, gtkLib, "gtk_label_get_yalign")
 	// The title is set as the app is built, which can be before the tree with its editors is mounted.
 	deadline := time.Now().Add(10 * time.Second)
 	var views []*view
@@ -140,11 +137,11 @@ func TestTextViewTakesTheLineHeight(t *testing.T) {
 		for _, v := range views {
 			if v.inputConfig().Placeholder != "" {
 				var lo, nat, b1, b2 int32
-				measure(v.hint, 1, 300, &lo, &nat, &b1, &b2)
+				ffi.GtkWidgetMeasure(v.hint, 1, 300, &lo, &nat, &b1, &b2)
 				if nat != 26 {
 					t.Errorf("the placeholder is %d px tall, want one line of 26", nat)
 				}
-				if a := gtkLabelGetYalign(v.hint); a != 0 {
+				if a := ffi.GtkLabelGetYalign(v.hint); a != 0 {
 					t.Errorf("the placeholder is aligned %v down its box, want at its top as the text view's first line", a)
 				}
 				continue
@@ -153,7 +150,7 @@ func TestTextViewTakesTheLineHeight(t *testing.T) {
 				var iter textIter
 				var y, h int32
 				gtkTextBufferGetIterAtOffset(v.buffer, &iter, at)
-				lineYrange(v.textView, &iter, &y, &h)
+				gtkTextViewGetLineYrange(v.textView, &iter, &y, &h)
 				if y != int32(k)*26 || h != 26 {
 					t.Errorf("line %d at %d, %d px tall; want at %d, 26 tall", k, y, h, k*26)
 				}
@@ -234,16 +231,16 @@ func TestMultilineInputKeepsCapHeight(t *testing.T) {
 	waitFrameCondition(t, "both capital letters at 150%", func() bool {
 		w.onLoop(t, func() {
 			bindEffects()
-			paintable := gtkWidgetPaintableNew(w.surface)
+			paintable := ffi.GtkWidgetPaintableNew(w.surface)
 			defer gObjectUnref(paintable)
-			snap := gtkSnapshotNew()
-			gdkPaintableSnapshot(paintable, snap, float64(gtkWidgetGetWidth(w.surface)), float64(gtkWidgetGetHeight(w.surface)))
-			node := gtkSnapshotFreeToNode(snap)
+			snap := ffi.GtkSnapshotNew()
+			ffi.GdkPaintableSnapshot(paintable, snap, float64(gtkWidgetGetWidth(w.surface)), float64(gtkWidgetGetHeight(w.surface)))
+			node := ffi.GtkSnapshotFreeToNode(snap)
 			if node == 0 {
 				return
 			}
 			defer gskRenderNodeUnref(node)
-			img := renderWithRenderer(gtkNativeGetRenderer(gtkWidgetGetNative(w.surface)), node, 1.5, 60, 120)
+			img := renderWithRenderer(ffi.GtkNativeGetRenderer(gtkWidgetGetNative(w.surface)), node, 1.5, 60, 120)
 			if img == nil {
 				return
 			}
@@ -312,7 +309,7 @@ func TestKeysCaretAndPasteInAField(t *testing.T) {
 	waitForTitle(t, w, title+"|0|1|true|")
 	w.onLoop(t, func() {
 		w.setClipboard("pasted text")
-		gSignalEmitByName(gtkEditableGetDelegate(field.entry), cstr("paste-clipboard"))
+		ffi.GSignalEmitByName(ffi.GtkEditableGetDelegate(field.entry), cstr("paste-clipboard"))
 	})
 	waitForTitle(t, w, title+"|0|1|true|pasted text")
 	w.onLoop(t, func() {
@@ -330,12 +327,8 @@ func TestADoubleClickOnADragRegionIsTheTitleBars(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	var (
-		defaultSeat func(display uintptr) uintptr
-		seatPointer func(seat uintptr) uintptr
-	)
-	purego.RegisterLibFunc(&defaultSeat, gtkLib, "gdk_display_get_default_seat")
-	purego.RegisterLibFunc(&seatPointer, gtkLib, "gdk_seat_get_pointer")
+	bindSym(&ffi.Sym.GdkDisplayGetDefaultSeat, gtkLib, "gdk_display_get_default_seat")
+	bindSym(&ffi.Sym.GdkSeatGetPointer, gtkLib, "gdk_seat_get_pointer")
 	app := func(cx *core.Scope) core.Node {
 		cx.Effect(func() { cx.SetTitle("drag|ready") })
 		return core.View{Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(100)},
@@ -348,8 +341,8 @@ func TestADoubleClickOnADragRegionIsTheTitleBars(t *testing.T) {
 			at := driver.Point{X: 50, Y: 50}
 			var pointer uintptr
 			w.onLoop(t, func() {
-				if seat := defaultSeat(gdkDisplayGetDefault()); seat != 0 {
-					pointer = seatPointer(seat)
+				if seat := ffi.GdkDisplayGetDefaultSeat(ffi.GdkDisplayGetDefault()); seat != 0 {
+					pointer = ffi.GdkSeatGetPointer(seat)
 				}
 			})
 			if pointer == 0 {
@@ -599,10 +592,10 @@ func TestCompositionCommitsBeforeBlur(t *testing.T) {
 					if field.textView != 0 {
 						return field.textView
 					}
-					return gtkEditableGetDelegate(field.entry)
+					return ffi.GtkEditableGetDelegate(field.entry)
 				}
 				w.onLoop(t, func() {
-					gSignalEmitByNameStr(imWidget(), cstr("preedit-changed"), cstr("ni"))
+					ffi.GSignalEmitByNameString(imWidget(), cstr("preedit-changed"), cstr("ni"))
 				})
 				waitForTitle(t, w, title+"||focus,comp:ni")
 				switch mode {
@@ -653,20 +646,16 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 320, Height: 240})
 	waitForTitle(t, w, title)
-	var (
-		scrollMark func(uintptr, uintptr)
-		insertMark func(uintptr) uintptr
-	)
-	purego.RegisterLibFunc(&scrollMark, gtkLib, "gtk_text_view_scroll_mark_onscreen")
-	purego.RegisterLibFunc(&insertMark, gtkLib, "gtk_text_buffer_get_insert")
+	bindSym(&ffi.Sym.GtkTextViewScrollMarkOnscreen, gtkLib, "gtk_text_view_scroll_mark_onscreen")
+	bindSym(&ffi.Sym.GtkTextBufferGetInsert, gtkLib, "gtk_text_buffer_get_insert")
 	w.onLoop(t, func() {
 		s := gtkSettingsGetDefault()
 		if s == 0 {
 			return
 		}
-		gObjectSetBool(s, cstr("gtk-enable-animations"), 1, 0)
-		if gtkGetMinorVersion() >= 22 {
-			gObjectSetBool(s, cstr("gtk-interface-reduced-motion"), 0, 0)
+		ffi.GObjectSetInt(s, cstr("gtk-enable-animations"), 1, 0)
+		if ffi.GtkGetMinorVersion() >= 22 {
+			ffi.GObjectSetInt(s, cstr("gtk-interface-reduced-motion"), 0, 0)
 		}
 	})
 	t.Cleanup(func() {
@@ -678,9 +667,9 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 			if s == 0 {
 				return
 			}
-			gtkSettingsResetProperty(s, cstr("gtk-enable-animations"))
-			if gtkGetMinorVersion() >= 22 {
-				gtkSettingsResetProperty(s, cstr("gtk-interface-reduced-motion"))
+			ffi.GtkSettingsResetProperty(s, cstr("gtk-enable-animations"))
+			if ffi.GtkGetMinorVersion() >= 22 {
+				ffi.GtkSettingsResetProperty(s, cstr("gtk-interface-reduced-motion"))
 			}
 		})
 	})
@@ -703,7 +692,7 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 	}
 	for laidOut := false; !laidOut; {
 		w.onLoop(t, func() {
-			laidOut = gtkWidgetGetHeight(tv.textView) == 32 && gtkAdjustmentGetPageSize(tv.vadj) == 32
+			laidOut = gtkWidgetGetHeight(tv.textView) == 32 && ffi.GtkAdjustmentGetPageSize(tv.vadj) == 32
 		})
 		if !laidOut {
 			if time.Now().After(deadline) {
@@ -716,8 +705,8 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 	for _, s := range []string{"1", "\n", "2"} {
 		// As typing does: insert, then follow the caret.
 		w.onLoop(t, func() {
-			gSignalEmitByNameStr(tv.textView, cstr("insert-at-cursor"), cstr(s))
-			scrollMark(tv.textView, insertMark(tv.buffer))
+			ffi.GSignalEmitByNameString(tv.textView, cstr("insert-at-cursor"), cstr(s))
+			ffi.GtkTextViewScrollMarkOnscreen(tv.textView, ffi.GtkTextBufferGetInsert(tv.buffer))
 		})
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -726,7 +715,7 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 		var ok bool
 		w.onLoop(t, func() {
 			h := gtkWidgetGetHeight(tv.textView)
-			page, val := gtkAdjustmentGetPageSize(tv.vadj), gtkAdjustmentGetValue(tv.vadj)
+			page, val := ffi.GtkAdjustmentGetPageSize(tv.vadj), ffi.GtkAdjustmentGetValue(tv.vadj)
 			ok = h == 52 && page == 52 && val == 0
 			got = fmt.Sprintf("text view %d px tall, page %v, scrolled to %v", h, page, val)
 		})
@@ -881,4 +870,8 @@ func TestProgrammaticValuePreservesCaret(t *testing.T) {
 	root.Post(func() { noteVal.Set("hello there again") })
 	waitForTitle(t, w, title+"|note|abcdef|hello there again")
 	checkSel("multiline-end", 17, 17)
+}
+
+func gtkTextViewGetLineYrange(tv uintptr, iter *textIter, y *int32, h *int32) {
+	ffi.GtkTextViewGetLineYrange(tv, unsafe.Pointer(iter), y, h)
 }

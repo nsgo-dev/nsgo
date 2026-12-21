@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const devWindowFrameEnv = "NSGO_DEV_WINDOW_FRAME_FILE"
@@ -46,7 +47,7 @@ func (d *devWindowFrame) start(w *window) {
 	d.pending, d.done = make(chan devWindowState, 1), make(chan struct{})
 	go saveDevWindowStates(d.path, d.pending, d.done)
 	if d.last.FullScreen {
-		gtkWindowFullscreen(w.win)
+		ffi.GtkWindowFullscreen(w.win)
 	}
 }
 
@@ -59,7 +60,7 @@ func (d *devWindowFrame) close() {
 }
 
 func (d *devWindowFrame) record(w *window, env driver.Environment) {
-	if d.pending == nil || w.closing.Load() || env.Minimized || gtkWidgetGetMapped(w.win) == 0 {
+	if d.pending == nil || w.closing.Load() || env.Minimized || ffi.GtkWidgetGetMapped(w.win) == 0 {
 		return
 	}
 	// Unlike the actual allocation, GTK's default size stays regular

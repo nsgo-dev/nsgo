@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -59,10 +60,8 @@ func TestX11DockedPanelsFollowNativeGeometry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var geometry func(uintptr, uintptr, *uintptr, *int32, *int32, *uint32, *uint32, *uint32, *uint32) int32
-	var syncX func(uintptr, int32) int32
-	purego.RegisterLibFunc(&geometry, lib, "XGetGeometry")
-	purego.RegisterLibFunc(&syncX, lib, "XSync")
+	bindSym(&ffi.Sym.XGetGeometry, lib, "XGetGeometry")
+	bindSym(&ffi.Sym.XSync, lib, "XSync")
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%s/edge%d", c.dock.Display, c.dock.Edge), func(t *testing.T) {
 			appScope.Post(c.panel.Show)
@@ -81,12 +80,12 @@ func TestX11DockedPanelsFollowNativeGeometry(t *testing.T) {
 							if !ok {
 								return true
 							}
-							syncX(display, 0)
+							ffi.XSync(display, 0)
 							var root uintptr
 							var x, y int32
 							var width, height, border, depth uint32
-							geometry(display, xid, &root, &x, &y, &width, &height, &border, &depth)
-							scale := driver.Points(max(gtkWidgetGetScaleFactor(w.win), 1))
+							ffi.XGetGeometry(display, xid, &root, &x, &y, &width, &height, &border, &depth)
+							scale := driver.Points(max(ffi.GtkWidgetGetScaleFactor(w.win), 1))
 							got = driver.WindowFrame{X: driver.Points(x) / scale, Y: driver.Points(y) / scale, Width: driver.Points(width) / scale, Height: driver.Points(height) / scale, Move: true}
 							want, _ = driver.DockWindow(size, displays(), c.dock)
 							allocated = gtkWidgetGetWidth(w.surface) == int32(size.Width) && gtkWidgetGetHeight(w.surface) == int32(size.Height)
@@ -235,7 +234,7 @@ func TestLayerShellDocksPanelsOnMixedScaleOutputs(t *testing.T) {
 			s.cx.Post(c.panel.Hide)
 			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 				hidden := false
-				own.onLoop(t, func() { hidden = gtkWidgetGetVisible(native.win) == 0 })
+				own.onLoop(t, func() { hidden = ffi.GtkWidgetGetVisible(native.win) == 0 })
 				if hidden {
 					break
 				}
@@ -300,10 +299,10 @@ func assertDockUnavailable(t *testing.T, display string, available bool, wantIss
 			w := value.(*window)
 			if w.opener == own {
 				if w.dock.Edge == driver.WindowPlaceDefault {
-					ordinary = gtkWidgetGetVisible(w.win) != 0
+					ordinary = ffi.GtkWidgetGetVisible(w.win) != 0
 				} else {
 					docked = true
-					if gtkWidgetGetVisible(w.win) != 0 {
+					if ffi.GtkWidgetGetVisible(w.win) != 0 {
 						t.Error("the unavailable panel became an ordinary visible toplevel")
 					}
 				}

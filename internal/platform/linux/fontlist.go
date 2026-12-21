@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // defaultUIFont is the UI font before GTK's settings are read, or where they name none: GTK's own default family.
@@ -41,15 +42,15 @@ func readUIFont() bool {
 func startUIFont() {
 	readUIFont()
 	if settings := gtkSettingsGetDefault(); settings != 0 {
-		gObjectNotify(settings, cstr("gtk-font-name"))
+		ffi.GObjectNotify(settings, cstr("gtk-font-name"))
 	}
 }
 
 // fontNameFamily returns the family of a Pango font name such as gtk-font-name's "Cantarell Bold 11": "Cantarell". Pango parses it, as GTK does, so styles, weights and sizes are not taken for words of the family.
 func fontNameFamily(name string) string {
-	desc := pangoFontDescriptionFromString(cstr(name))
-	defer pangoFontDescriptionFree(desc)
-	return goString(pangoFontDescriptionGetFamily(desc))
+	desc := ffi.PangoFontDescriptionFromString(cstr(name))
+	defer ffi.PangoFontDescriptionFree(desc)
+	return goString(ffi.PangoFontDescriptionGetFamily(desc))
 }
 
 // familyNames maps a fontFamily list to fontconfig's names. An empty list and the system's families are the UI font ui.

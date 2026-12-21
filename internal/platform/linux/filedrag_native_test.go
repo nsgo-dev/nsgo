@@ -9,10 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestFileDragOutAnswersOnlyThePressOnItsView drives the surface's drag source by hand: a press on a view offering files released short of GTK's threshold stays a press and leaves nothing to drag, a later press that a text selection takes prepares no drag, and a press on the view prepares one whose cancellation reaches OnDragFilesEnd.
@@ -62,9 +61,8 @@ func TestFileDragOutAnswersOnlyThePressOnItsView(t *testing.T) {
 			return driver.Point{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y + b.Size.Height/2}
 		}
 		onThumb, onText := center(thumb), center(text)
-		var gtkDragSourceGetActions func(uintptr) uint32
-		purego.RegisterLibFunc(&gtkDragSourceGetActions, gtkLib, "gtk_drag_source_get_actions")
-		source := gtkDragSourceNew()
+		bindSym(&ffi.Sym.GtkDragSourceGetActions, gtkLib, "gtk_drag_source_get_actions")
+		source := ffi.GtkDragSourceNew()
 		defer gObjectUnref(source)
 
 		// A press released short of the threshold is a press, and leaves nothing for a later drag.
@@ -96,7 +94,7 @@ func TestFileDragOutAnswersOnlyThePressOnItsView(t *testing.T) {
 		if w.dragOut.dragging != thumb || w.dragOut.from != nil || !w.pressConsumed {
 			t.Errorf("dragging %v from %v consumed %v", w.dragOut.dragging != nil, w.dragOut.from != nil, w.pressConsumed)
 		}
-		if got := gtkDragSourceGetActions(source); got != gdkActionCopy|gdkActionLink {
+		if got := ffi.GtkDragSourceGetActions(source); got != gdkActionCopy|gdkActionLink {
 			t.Errorf("actions %b, want copy and link", got)
 		}
 		w.dragOut.cancelled = true

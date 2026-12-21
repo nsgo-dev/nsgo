@@ -11,9 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 func TestLinuxSessionEndForcesQuit(t *testing.T) {
@@ -105,19 +104,19 @@ func TestLinuxSessionEndForcesQuit(t *testing.T) {
 		trayBind()
 		bindSession()
 		bus = sessionBus()
-		info := gDBusNodeInfoNewForXML(cstr(xml), nil)
-		vtable := &gDBusInterfaceVTable{MethodCall: purego.NewCallback(func(conn, sender, path, iface, method, params, invocation, data uintptr) {
+		info := ffi.GDbusNodeInfoNewForXml(cstr(xml), nil)
+		vtable := &gDBusInterfaceVTable{MethodCall: ffi.QuitSessionMethod(func(conn, sender, path, iface, method, params, invocation, data uintptr) {
 			switch goString(method) {
 			case "CreateMonitor":
 				client = goString(sender)
 				session = w.session.path
-				options := gVariantGetChildValue(params, 1)
+				options := ffi.GVariantGetChildValue(params, 1)
 				if token := portalLookupText(options, "session_handle_token"); token == "" {
 					t.Error("CreateMonitor did not send a session handle token")
 				}
-				gVariantUnref(options)
-				request := gVariantNewObjectPath(cstr(w.session.request))
-				gDBusMethodInvocationReturnValue(invocation, gVariantNewTuple(&request, 1))
+				ffi.GVariantUnref(options)
+				request := ffi.GVariantNewObjectPath(cstr(w.session.request))
+				ffi.GDbusMethodInvocationReturnValue(invocation, ffi.GVariantNewTuple(&request, 1))
 				created <- struct{}{}
 			case "QueryEndResponse":
 				if got := portalTupleText(params, 0); got != session {
@@ -127,12 +126,12 @@ func TestLinuxSessionEndForcesQuit(t *testing.T) {
 				acknowledged <- struct{}{}
 			}
 		})}
-		i := gDBusNodeInfoLookupInterface(info, cstr(inhibitPortal))
+		i := ffi.GDbusNodeInfoLookupInterface(info, cstr(inhibitPortal))
 		if gDBusConnectionRegisterObject(bus, cstr(globalShortcutPath), i, vtable, 0, 0, nil) == 0 {
 			t.Error("could not register the test portal")
 		}
-		acquired := purego.NewCallback(func(conn, name, data uintptr) { w.watchSession() })
-		gBusOwnNameOnConnection(bus, cstr(globalShortcutName), 0, acquired, 0, 0, 0)
+		acquired := ffi.QuitSessionAcquired(func(conn, name, data uintptr) { w.watchSession() })
+		ffi.GBusOwnNameOnConnection(bus, cstr(globalShortcutName), 0, acquired, 0, 0, 0)
 		w.requestQuit()
 	})
 	t.Cleanup(func() {
@@ -149,7 +148,7 @@ func TestLinuxSessionEndForcesQuit(t *testing.T) {
 				t.Error("could not create the session signal")
 				return
 			}
-			if gDBusConnectionEmitSignal(bus, cstr(client), cstr(globalShortcutPath), cstr(inhibitPortal), cstr("StateChanged"), params, nil) == 0 {
+			if ffi.GDbusConnectionEmitSignal(bus, cstr(client), cstr(globalShortcutPath), cstr(inhibitPortal), cstr("StateChanged"), params, nil) == 0 {
 				t.Error("could not emit the session signal")
 			}
 		})

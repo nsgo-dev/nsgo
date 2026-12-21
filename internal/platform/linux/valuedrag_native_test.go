@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
@@ -48,16 +49,11 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 	}
 	defer purego.Dlclose(xtst)
 
-	var xMoveWindow func(uintptr, uintptr, int32, int32) int32
-	var xRaiseWindow func(uintptr, uintptr) int32
-	var xSync func(uintptr, int32) int32
-	var xtestMotion func(uintptr, int32, int32, int32, uintptr) int32
-	var xtestButton func(uintptr, uint32, int32, uintptr) int32
-	purego.RegisterLibFunc(&xMoveWindow, libX, "XMoveWindow")
-	purego.RegisterLibFunc(&xRaiseWindow, libX, "XRaiseWindow")
-	purego.RegisterLibFunc(&xSync, libX, "XSync")
-	purego.RegisterLibFunc(&xtestMotion, xtst, "XTestFakeMotionEvent")
-	purego.RegisterLibFunc(&xtestButton, xtst, "XTestFakeButtonEvent")
+	bindSym(&ffi.Sym.XMoveWindow, libX, "XMoveWindow")
+	bindSym(&ffi.Sym.XRaiseWindow, libX, "XRaiseWindow")
+	bindSym(&ffi.Sym.XSync, libX, "XSync")
+	bindSym(&ffi.Sym.XTestFakeMotionEvent, xtst, "XTestFakeMotionEvent")
+	bindSym(&ffi.Sym.XTestFakeButtonEvent, xtst, "XTestFakeButtonEvent")
 
 	type tabValue struct{ ID string }
 	iconPix := image.NewRGBA(image.Rect(0, 0, 16, 16))
@@ -253,7 +249,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 			windowHandles.Range(func(_, value any) bool {
 				candidate := value.(*window)
 				if candidate != nil && candidate.opener == own && !candidate.closing.Load() {
-					if titlePtr := gtkWindowGetTitle(candidate.win); titlePtr != 0 {
+					if titlePtr := ffi.GtkWindowGetTitle(candidate.win); titlePtr != 0 {
 						switch goString(titlePtr) {
 						case "nsgo-valuedrag-win1|ready":
 							w1 = candidate
@@ -278,7 +274,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 	for time.Now().Before(mapDeadline) {
 		mapped := false
 		own.onLoop(t, func() {
-			mapped = gtkWidgetGetMapped(w1.win) != 0 && gtkWidgetGetMapped(win2.win) != 0
+			mapped = ffi.GtkWidgetGetMapped(w1.win) != 0 && ffi.GtkWidgetGetMapped(win2.win) != 0
 		})
 		if mapped {
 			break
@@ -294,11 +290,11 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 		if display == 0 || xid1 == 0 || xid2 == 0 {
 			return
 		}
-		gtkWindowSetDecorated(w1.win, 0)
-		gtkWindowSetDecorated(win2.win, 0)
+		ffi.GtkWindowSetDecorated(w1.win, 0)
+		ffi.GtkWindowSetDecorated(win2.win, 0)
 		w1.setFrame(driver.WindowFrame{Move: true, X: 40, Y: 80})
 		win2.setFrame(driver.WindowFrame{Move: true, X: 340, Y: 80})
-		scale = float64(max(gtkWidgetGetScaleFactor(w1.win), 1))
+		scale = float64(max(ffi.GtkWidgetGetScaleFactor(w1.win), 1))
 	})
 	if display == 0 || xid1 == 0 || xid2 == 0 {
 		t.Skip("cross-window XTest drag requires an X11 display")
@@ -310,7 +306,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 	for {
 		ready := false
 		w1.onLoop(t, func() {
-			if gtkWidgetGetMapped(w1.win) == 0 || gtkWidgetGetMapped(win2.win) == 0 {
+			if ffi.GtkWidgetGetMapped(w1.win) == 0 || ffi.GtkWidgetGetMapped(win2.win) == 0 {
 				return
 			}
 			var ok1, ok2 bool
@@ -320,16 +316,16 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 				return
 			}
 			if p2.X-p1.X < 250 {
-				xMoveWindow(display, xid1, int32(40*scale), int32(80*scale))
-				xMoveWindow(display, xid2, int32(340*scale), int32(80*scale))
-				xRaiseWindow(display, xid1)
-				xRaiseWindow(display, xid2)
-				xSync(display, 0)
+				ffi.XMoveWindow(display, xid1, int32(40*scale), int32(80*scale))
+				ffi.XMoveWindow(display, xid2, int32(340*scale), int32(80*scale))
+				ffi.XRaiseWindow(display, xid1)
+				ffi.XRaiseWindow(display, xid2)
+				ffi.XSync(display, 0)
 				return
 			}
-			xRaiseWindow(display, xid1)
-			xRaiseWindow(display, xid2)
-			xSync(display, 0)
+			ffi.XRaiseWindow(display, xid1)
+			ffi.XRaiseWindow(display, xid2)
+			ffi.XSync(display, 0)
 			var srcV, sameV, accV, rejV *view
 			for _, v := range w1.views {
 				if v != nil {
@@ -378,8 +374,8 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 
 	movePointer := func(p driver.Point) {
 		w1.onLoop(t, func() {
-			xtestMotion(display, -1, int32(float64(p.X)*scale), int32(float64(p.Y)*scale), 0)
-			x11Flush(display)
+			ffi.XTestFakeMotionEvent(display, -1, int32(float64(p.X)*scale), int32(float64(p.Y)*scale), 0)
+			ffi.XFlush(display)
 		})
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -389,8 +385,8 @@ func TestCrossWindowAndSameSurfaceValueDragNativeX11(t *testing.T) {
 			v = 1
 		}
 		w1.onLoop(t, func() {
-			xtestButton(display, 1, v, 0)
-			x11Flush(display)
+			ffi.XTestFakeButtonEvent(display, 1, v, 0)
+			ffi.XFlush(display)
 		})
 		time.Sleep(30 * time.Millisecond)
 	}
@@ -882,7 +878,7 @@ func TestCrossWindowAndSameSurfaceValueDragNativeWayland(t *testing.T) {
 			windowHandles.Range(func(_, value any) bool {
 				candidate := value.(*window)
 				if candidate != nil && candidate.opener == own && !candidate.closing.Load() {
-					if titlePtr := gtkWindowGetTitle(candidate.win); titlePtr != 0 {
+					if titlePtr := ffi.GtkWindowGetTitle(candidate.win); titlePtr != 0 {
 						switch goString(titlePtr) {
 						case "nsgo-wl-drag-win1|ready":
 							w1 = candidate
@@ -904,8 +900,8 @@ func TestCrossWindowAndSameSurfaceValueDragNativeWayland(t *testing.T) {
 	}
 
 	w1.onLoop(t, func() {
-		gtkWindowSetDecorated(w1.win, 0)
-		gtkWindowSetDecorated(win2.win, 0)
+		ffi.GtkWindowSetDecorated(w1.win, 0)
+		ffi.GtkWindowSetDecorated(win2.win, 0)
 	})
 
 	var srcCenter, sameCenter, acceptCenter, rejectCenter driver.Point
@@ -968,25 +964,20 @@ func TestCrossWindowAndSameSurfaceValueDragNativeWayland(t *testing.T) {
 	if xDispName := os.Getenv("DISPLAY"); xDispName != "" {
 		if libX, err := purego.Dlopen("libX11.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL); err == nil {
 			if xtst, err := purego.Dlopen("libXtst.so.6", purego.RTLD_NOW|purego.RTLD_LOCAL); err == nil {
-				var xOpenDisplay func(*byte) uintptr
-				var xCloseDisplay func(uintptr) int32
-				var xFlush func(uintptr) int32
-				var xtestMotion func(uintptr, int32, int32, int32, uintptr) int32
-				var xtestButton func(uintptr, uint32, int32, uintptr) int32
-				purego.RegisterLibFunc(&xOpenDisplay, libX, "XOpenDisplay")
-				purego.RegisterLibFunc(&xCloseDisplay, libX, "XCloseDisplay")
-				purego.RegisterLibFunc(&xFlush, libX, "XFlush")
-				purego.RegisterLibFunc(&xtestMotion, xtst, "XTestFakeMotionEvent")
-				purego.RegisterLibFunc(&xtestButton, xtst, "XTestFakeButtonEvent")
-				if xd := xOpenDisplay(cstr(xDispName)); xd != 0 {
+				bindSym(&ffi.Sym.XOpenDisplay, libX, "XOpenDisplay")
+				bindSym(&ffi.Sym.XCloseDisplay, libX, "XCloseDisplay")
+				bindSym(&ffi.Sym.XFlush, libX, "XFlush")
+				bindSym(&ffi.Sym.XTestFakeMotionEvent, xtst, "XTestFakeMotionEvent")
+				bindSym(&ffi.Sym.XTestFakeButtonEvent, xtst, "XTestFakeButtonEvent")
+				if xd := ffi.XOpenDisplay(cstr(xDispName)); xd != 0 {
 					defer func() {
-						xCloseDisplay(xd)
+						ffi.XCloseDisplay(xd)
 						purego.Dlclose(xtst)
 						purego.Dlclose(libX)
 					}()
 					xMove = func(p driver.Point) {
-						xtestMotion(xd, -1, int32(p.X), int32(p.Y), 0)
-						xFlush(xd)
+						ffi.XTestFakeMotionEvent(xd, -1, int32(p.X), int32(p.Y), 0)
+						ffi.XFlush(xd)
 						time.Sleep(25 * time.Millisecond)
 					}
 					xPress = func(down bool) {
@@ -994,8 +985,8 @@ func TestCrossWindowAndSameSurfaceValueDragNativeWayland(t *testing.T) {
 						if down {
 							v = 1
 						}
-						xtestButton(xd, 1, v, 0)
-						xFlush(xd)
+						ffi.XTestFakeButtonEvent(xd, 1, v, 0)
+						ffi.XFlush(xd)
 						time.Sleep(35 * time.Millisecond)
 					}
 				} else {

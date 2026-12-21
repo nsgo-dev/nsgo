@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -70,7 +71,7 @@ func TestWindowPointerModesRouteNativeEvents(t *testing.T) {
 			windowHandles.Range(func(_, value any) bool {
 				w := value.(*window)
 				if w.win != 0 && !w.closing.Load() {
-					switch goString(gtkWindowGetTitle(w.win)) {
+					switch goString(ffi.GtkWindowGetTitle(w.win)) {
 					case lowerTitle:
 						bottom = w
 					case upperTitle:
@@ -100,7 +101,7 @@ func TestWindowPointerModesRouteNativeEvents(t *testing.T) {
 		pointerWait(t, "the native pointer mode to be applied", func() bool {
 			var applied bool
 			host.onLoop(t, func() {
-				detail = fmt.Sprintf("want=%v mode=%v set=%v stale=%v mapped=%v rects=%v", mode, top.input.mode, top.input.set, top.input.stale, gtkWidgetGetMapped(top.surface), top.input.rects)
+				detail = fmt.Sprintf("want=%v mode=%v set=%v stale=%v mapped=%v rects=%v", mode, top.input.mode, top.input.set, top.input.stale, ffi.GtkWidgetGetMapped(top.surface), top.input.rects)
 				applied = top.input.mode == mode && (mode == core.WindowPointerAuto && !top.input.set ||
 					mode != core.WindowPointerAuto && top.input.set && !top.input.stale)
 			})
@@ -239,35 +240,28 @@ func windowPointerNativeInput(t *testing.T, host, bottom, top *window) nativeWin
 	if err != nil {
 		t.Skip(err)
 	}
-	var open func(*byte) uintptr
-	var closeDisplay func(uintptr) int32
-	var flush func(uintptr, int32) int32
-	var translate func(uintptr, uintptr, uintptr, int32, int32, *int32, *int32, *uintptr) int32
-	var motion func(uintptr, int32, int32, int32, uintptr) int32
-	var button func(uintptr, uint32, int32, uintptr) int32
-	purego.RegisterLibFunc(&open, lib, "XOpenDisplay")
-	purego.RegisterLibFunc(&closeDisplay, lib, "XCloseDisplay")
-	purego.RegisterLibFunc(&flush, lib, "XSync")
-	purego.RegisterLibFunc(&translate, lib, "XTranslateCoordinates")
-	purego.RegisterLibFunc(&motion, xtst, "XTestFakeMotionEvent")
-	purego.RegisterLibFunc(&button, xtst, "XTestFakeButtonEvent")
-	display := open(nil)
+	bindSym(&ffi.Sym.XOpenDisplay, lib, "XOpenDisplay")
+	bindSym(&ffi.Sym.XCloseDisplay, lib, "XCloseDisplay")
+	bindSym(&ffi.Sym.XSync, lib, "XSync")
+	bindSym(&ffi.Sym.XTranslateCoordinates, lib, "XTranslateCoordinates")
+	bindSym(&ffi.Sym.XTestFakeMotionEvent, xtst, "XTestFakeMotionEvent")
+	bindSym(&ffi.Sym.XTestFakeButtonEvent, xtst, "XTestFakeButtonEvent")
+	display := ffi.XOpenDisplay(nil)
 	if display == 0 {
 		t.Skip("cannot open X display")
 	}
-	t.Cleanup(func() { closeDisplay(display) })
+	t.Cleanup(func() { ffi.XCloseDisplay(display) })
 	if !bindDesktopXlib() {
 		t.Skip("cannot inspect the X11 window manager")
 	}
-	x := &desktopXlib
 	var typ uintptr
 	var format int32
 	var n, after uint
 	var data *byte
-	check := x.internAtom(display, cstr("_NET_SUPPORTING_WM_CHECK"), 0)
-	x.getProperty(display, x.rootWindow(display), check, 0, 1, 0, desktopXAWindow, &typ, &format, &n, &after, &data)
+	check := ffi.XInternAtom(display, cstr("_NET_SUPPORTING_WM_CHECK"), 0)
+	ffi.XGetWindowPropertyBytes(display, ffi.XDefaultRootWindow(display), check, 0, 1, 0, desktopXAWindow, &typ, &format, &n, &after, &data)
 	if data != nil {
-		x.free(data)
+		ffi.XFreeBytes(data)
 	}
 	if n == 0 {
 		t.Skip("native window dragging needs an X11 window manager")
@@ -275,28 +269,34 @@ func windowPointerNativeInput(t *testing.T, host, bottom, top *window) nativeWin
 	var scale float64
 	host.onLoop(t, func() {
 		for _, w := range []*window{bottom, top} {
-			gtkWindowSetDecorated(w.win, 0)
+			ffi.GtkWindowSetDecorated(w.win, 0)
 			d, xid, _ := w.x11Window()
-			x11MoveWindow(d, xid, 50, 50)
-			x11Flush(d)
+			ffi.XMoveWindow(d, xid, 50, 50)
+			ffi.XFlush(d)
 		}
 		top.setLevel(driver.WindowLevelFloating)
-		scale = float64(max(gtkWidgetGetScaleFactor(top.win), 1))
+		scale = float64(max(ffi.GtkWidgetGetScaleFactor(top.win), 1))
 	})
-	press := func(b uint32, down bool) { button(display, b, boolInt(down), 0); flush(display, 0) }
+	press := func(b uint32, down bool) {
+		ffi.XTestFakeButtonEvent(display, b, boolInt(down), 0)
+		ffi.XSync(display, 0)
+	}
 	return nativeWindowPointer{
 		position: func(w *window) driver.Point {
 			var xid uintptr
-			host.onLoop(t, func() { xid = gdkX11SurfaceGetXID(gtkNativeGetSurface(w.win)) })
+			host.onLoop(t, func() { xid = ffi.GdkX11SurfaceGetXid(gtkNativeGetSurface(w.win)) })
 			var x, y int32
 			var child uintptr
-			translate(display, xid, x11LevelRoot(display), 0, 0, &x, &y, &child)
+			ffi.XTranslateCoordinates(display, xid, ffi.XDefaultRootWindow(display), 0, 0, &x, &y, &child)
 			return driver.Point{X: driver.Points(float64(x) / scale), Y: driver.Points(float64(y) / scale)}
 		},
-		move:   func(x, y float64) { motion(display, -1, int32(x*scale), int32(y*scale), 0); flush(display, 0) },
+		move: func(x, y float64) {
+			ffi.XTestFakeMotionEvent(display, -1, int32(x*scale), int32(y*scale), 0)
+			ffi.XSync(display, 0)
+		},
 		button: press,
 		wheel:  func() { press(5, true); press(5, false) },
-		raise:  func(w *window) { host.onLoop(t, func() { gtkWindowPresent(w.win) }) },
+		raise:  func(w *window) { host.onLoop(t, func() { ffi.GtkWindowPresent(w.win) }) },
 	}
 }
 
@@ -369,11 +369,9 @@ func keepWindowPointerDevice(t *testing.T, host *window) nativeWindowPointer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var connect func(*byte) uintptr
-	var disconnect func(uintptr)
-	purego.RegisterLibFunc(&connect, lib, "wl_display_connect")
-	purego.RegisterLibFunc(&disconnect, lib, "wl_display_disconnect")
-	display := connect(nil)
+	bindSym(&ffi.Sym.WlDisplayConnect, lib, "wl_display_connect")
+	bindSym(&ffi.Sym.WlDisplayDisconnect, lib, "wl_display_disconnect")
+	display := ffi.WlDisplayConnect(nil)
 	if display == 0 {
 		t.Fatal("cannot connect to the private Wayland display")
 	}
@@ -381,24 +379,24 @@ func keepWindowPointerDevice(t *testing.T, host *window) nativeWindowPointer {
 	var pin runtime.Pinner
 	t.Cleanup(func() {
 		if device != 0 {
-			wlClient.marshal(device, 8, nil, 1, 1, nil)
+			wlProxyMarshalArrayFlags(device, 8, nil, 1, 1, nil)
 		}
 		if manager != 0 {
-			wlClient.marshal(manager, 1, nil, 1, 1, nil)
+			wlProxyMarshalArrayFlags(manager, 1, nil, 1, 1, nil)
 		}
 		if queue != 0 {
-			wlClient.roundtrip(display, queue)
+			ffi.WlDisplayRoundtripQueue(display, queue)
 		}
 		if registry != 0 {
-			wlClient.destroy(registry)
+			ffi.WlProxyDestroy(registry)
 		}
 		if queue != 0 {
-			wlClient.destroyQueue(queue)
+			ffi.WlEventQueueDestroy(queue)
 		}
-		disconnect(display)
+		ffi.WlDisplayDisconnect(display)
 		pin.Unpin()
 	})
-	queue = wlClient.createQueue(display)
+	queue = ffi.WlDisplayCreateQueue(display)
 	if queue == 0 {
 		t.Fatal("cannot create the private Wayland queue")
 	}
@@ -406,7 +404,7 @@ func keepWindowPointerDevice(t *testing.T, host *window) nativeWindowPointer {
 	if registry == 0 {
 		t.Fatal("cannot create the private Wayland registry")
 	}
-	wlClient.setQueue(registry, queue)
+	ffi.WlProxySetQueue(registry, queue)
 	address, err := purego.Dlsym(lib, "wl_seat_interface")
 	if err != nil {
 		t.Fatal(err)
@@ -422,31 +420,31 @@ func keepWindowPointerDevice(t *testing.T, host *window) nativeWindowPointer {
 		newWLMessage("create_virtual_pointer", "?on", seat, pointer), newWLMessage("destroy", ""),
 	}, nil)
 	listeners := [2]uintptr{
-		newCallback(func(_ uintptr, r uintptr, name uint32, iface *byte, _ uint32) {
+		ffi.PointerTestGlobal(func(_ uintptr, r uintptr, name uint32, iface *byte, _ uint32) {
 			if goString(uintptr(unsafe.Pointer(iface))) == "zwlr_virtual_pointer_manager_v1" {
 				manager = wlPointerRequest(r, 0, managerInterface, uintptr(name), uintptr(unsafe.Pointer(managerInterface.name)), 1, 0)
 			}
-		}), newCallback(func(uintptr, uintptr, uint32) {}),
+		}), ffi.PointerTestGlobalRemoved(func(uintptr, uintptr, uint32) {}),
 	}
 	pin.Pin(&listeners[0])
-	wlClient.addListener(registry, &listeners[0], 0)
-	if wlClient.roundtrip(display, queue) < 0 || manager == 0 {
+	ffi.WlProxyAddListener(registry, &listeners[0], 0)
+	if ffi.WlDisplayRoundtripQueue(display, queue) < 0 || manager == 0 {
 		t.Fatal("the private compositor has no virtual pointer protocol")
 	}
 	device = wlPointerRequest(manager, 0, pointer, 0, 0)
-	if device == 0 || wlClient.roundtrip(display, queue) < 0 {
+	if device == 0 || ffi.WlDisplayRoundtripQueue(display, queue) < 0 {
 		t.Fatal("the private pointer device did not initialize")
 	}
 	pointerWait(t, "GTK to discover the virtual pointer", func() bool {
 		var ready bool
-		host.onLoop(t, func() { ready = wlPointer.seatPointer(wlPointer.getSeat(gdkDisplayGetDefault())) != 0 })
+		host.onLoop(t, func() { ready = ffi.GdkSeatGetPointer(ffi.GdkDisplayGetDefaultSeat(ffi.GdkDisplayGetDefault())) != 0 })
 		return ready
 	})
 	start := time.Now()
 	stamp := func() uintptr { return uintptr(time.Since(start).Milliseconds()) }
 	frame := func() {
 		wlPointerRequest(device, 4, nil)
-		wlClient.roundtrip(display, queue)
+		ffi.WlDisplayRoundtripQueue(display, queue)
 	}
 	return nativeWindowPointer{
 		move: func(x, y float64) {

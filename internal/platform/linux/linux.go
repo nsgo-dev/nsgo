@@ -13,7 +13,7 @@
 // animations and animated images run on one frame clock that ticks only
 // while something animates.
 //
-// The backend is the one the roadmap asks for: GTK 4 through purego, no
+// The backend is the one the roadmap asks for: GTK 4 through c0 bindings, no
 // cgo and no hand-written C. It loads its libraries at run time, so an
 // app built on macOS needs only Go and Xcode, and an app built for Linux
 // needs GTK 4.14 or newer, Pango and Cairo where it runs. Web views also
@@ -44,6 +44,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/hover"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/loopback"
 	"github.com/nsgo-dev/nsgo/internal/platform/queue"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
@@ -129,7 +130,7 @@ func (w *window) ignoreTestInputEvent(controller uintptr) bool {
 	if !w.ignoreTestInput() {
 		return false
 	}
-	return controller == 0 || !isTestWebInputEvent(gtkEventControllerGetCurrentEvent(controller))
+	return controller == 0 || !isTestWebInputEvent(ffi.GtkEventControllerGetCurrentEvent(controller))
 }
 
 // testOpen is what a test host opens the app with: the test's options and
@@ -598,7 +599,7 @@ func (w *window) launched(args engine.Launch) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
 	case len(args.Links) > 0 && len(args.Files) == 0:
 		// A window the app hid stays hidden: the app's handler shows what the link asks for.
-		if gtkWidgetGetVisible(w.win) != 0 {
+		if ffi.GtkWidgetGetVisible(w.win) != 0 {
 			w.windowCommand(&driver.WindowCommand{Action: driver.WindowOrderFront})
 		}
 	default:
@@ -780,7 +781,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		child.adoptPerf(w)
 	}
 	if child.parentWindow != nil {
-		gtkWindowSetTransientFor(child.win, child.parentWindow.win)
+		ffi.GtkWindowSetTransientFor(child.win, child.parentWindow.win)
 	}
 	if cfg.Kind == driver.SurfacePanel {
 		child.setupDock()
@@ -793,7 +794,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	child.visible = !opts.Hidden
 	if cfg.Kind == driver.SurfacePanel {
 		// A borderless window that takes its own keyboard focus, GTK having no panel that does so without activating.
-		gtkWindowSetDecorated(child.win, 0)
+		ffi.GtkWindowSetDecorated(child.win, 0)
 		if cfg.NoActivate {
 			child.unmanaged = child.leaveUnmanaged()
 		}
@@ -866,11 +867,11 @@ func NewView(app engine.App, opts Options) (*View, error) {
 	w := newWindow(opts, true)
 	w.app, w.opts = app, opts
 	w.surface = w.newViewWidget(nil, false)
-	gtkWidgetSetHexpand(w.surface, 1)
-	gtkWidgetSetVexpand(w.surface, 1)
+	ffi.GtkWidgetSetHexpand(w.surface, 1)
+	ffi.GtkWidgetSetVexpand(w.surface, 1)
 	// Keys reach the surface while the focus is in it, which a press
 	// gives it.
-	gtkWidgetSetFocusable(w.surface, 1)
+	ffi.GtkWidgetSetFocusable(w.surface, 1)
 	w.setupInputs()
 	w.setupSettings()
 	w.forced = opts.Appearance
@@ -951,7 +952,7 @@ func (w *window) toplevel() uintptr {
 	if w.win != 0 {
 		return w.win
 	}
-	return gtkWidgetGetRoot(w.surface)
+	return ffi.GtkWidgetGetRoot(w.surface)
 }
 
 // portalParentWindow identifies the surface's toplevel for an XDG portal request: its X11 window, or on Wayland its export once withPortalParent has made one.
@@ -969,15 +970,15 @@ func (w *window) portalParentWindow() string {
 	if bindX11Panels(); !x11PanelsReady {
 		return ""
 	}
-	display := gdkDisplayGetDefault()
-	if display == 0 || gTypeIsA(display, gdkX11DisplayGetType()) == 0 {
+	display := ffi.GdkDisplayGetDefault()
+	if display == 0 || ffi.GTypeCheckInstanceIsA(display, ffi.GdkX11DisplayGetType()) == 0 {
 		return ""
 	}
 	surface := gtkNativeGetSurface(toplevel)
 	if surface == 0 {
 		return ""
 	}
-	return formatX11ParentWindow(uint64(gdkX11SurfaceGetXID(surface)))
+	return formatX11ParentWindow(uint64(ffi.GdkX11SurfaceGetXid(surface)))
 }
 
 // loopCalls holds synchronous test calls that run on GTK's thread outside GLib
@@ -988,8 +989,8 @@ var loopCalls callQueue
 // wakes the default main context.
 func postLoopCall(fn func()) {
 	loopCalls.push(fn)
-	if gMainContextWakeup != nil {
-		gMainContextWakeup(0)
+	if ffi.Sym.GMainContextWakeup != 0 {
+		ffi.GMainContextWakeup(0)
 	}
 }
 
@@ -1003,7 +1004,7 @@ func (w *window) run() {
 		if w.closing.Load() {
 			return false
 		}
-		gMainContextIteration(0, 1)
+		ffi.GMainContextIteration(0, 1)
 		drainPangoWork(false)
 		loopCalls.drain()
 		dispatchWaylandQueues()
@@ -1094,22 +1095,22 @@ func (w *window) stop() {
 
 // createWindow makes the window, its menu bar box and the surface.
 func (w *window) createWindow(opts Options) {
-	w.win = gtkWindowNew()
+	w.win = ffi.GtkWindowNew()
 	title := opts.Title
-	gtkWindowSetTitle(w.win, cstr(title))
-	gtkWindowSetDefaultSize(w.win, int32(opts.Width), int32(opts.Height))
+	ffi.GtkWindowSetTitle(w.win, cstr(title))
+	ffi.GtkWindowSetDefaultSize(w.win, int32(opts.Width), int32(opts.Height))
 	w.lastWidth, w.lastHeight = opts.Width, opts.Height
 	if opts.test != nil && w.kind != driver.SurfacePanel && !opts.Maximized {
 		// A fixed size has tiling compositors float a test's window at the test's size instead of resizing it as another opens; one opened maximized is to fill the screen, which a window manager refuses a window that does not resize.
-		gtkWindowSetResizable(w.win, 0)
+		ffi.GtkWindowSetResizable(w.win, 0)
 	}
 
-	w.box = gtkBoxNew(1, 0) // vertical
+	w.box = ffi.GtkBoxNew(1, 0) // vertical
 	w.surface = w.newViewWidget(nil, false)
-	gtkWidgetSetHexpand(w.surface, 1)
-	gtkWidgetSetVexpand(w.surface, 1)
-	gtkBoxAppend(w.box, w.surface)
-	gtkWindowSetChild(w.win, w.box)
+	ffi.GtkWidgetSetHexpand(w.surface, 1)
+	ffi.GtkWidgetSetVexpand(w.surface, 1)
+	ffi.GtkBoxAppend(w.box, w.surface)
+	ffi.GtkWindowSetChild(w.win, w.box)
 	if opts.Constraints != (driver.WindowConstraints{}) {
 		w.setConstraints(opts.Constraints)
 	}
@@ -1154,7 +1155,7 @@ func (w *window) setupSettings() {
 		}
 	}
 	// An X11 compositing manager starting or stopping changes whether a transparent or material window shows through (WindowCapabilities.Transparent, CanMakeWindowsTransparent, WindowTransparent, WindowMaterial).
-	if display := gdkDisplayGetDefault(); display != 0 && !w.embedded {
+	if display := ffi.GdkDisplayGetDefault(); display != 0 && !w.embedded {
 		w.compositedHandler = gSignalConnect(display, "notify::composited", cbSettingsChanged, w.handle)
 	}
 }
@@ -1319,11 +1320,11 @@ func (w *window) schedulePresent() {
 	if w.appliedSeq <= w.presentedSeq || w.closing.Load() || w.destroyPending {
 		return
 	}
-	if w.surface == 0 || gtkWidgetGetMapped == nil || gtkWidgetGetFrameClock == nil || gtkWidgetGetMapped(w.surface) == 0 {
+	if w.surface == 0 || ffi.Sym.GtkWidgetGetMapped == 0 || ffi.Sym.GtkWidgetGetFrameClock == 0 || ffi.GtkWidgetGetMapped(w.surface) == 0 {
 		w.markPresented(w.appliedSeq)
 		return
 	}
-	clock := gtkWidgetGetFrameClock(w.surface)
+	clock := ffi.GtkWidgetGetFrameClock(w.surface)
 	if clock == 0 {
 		w.markPresented(w.appliedSeq)
 		return
@@ -1413,7 +1414,7 @@ func (w *window) runTasks() {
 func (w *window) chromeItem(it *driver.MountItem) {
 	switch it.Kind {
 	case driver.ItemTitle:
-		gtkWindowSetTitle(w.win, cstr(it.Value))
+		ffi.GtkWindowSetTitle(w.win, cstr(it.Value))
 	case driver.ItemWindow:
 		if it.Window() != nil {
 			w.windowCommand(it.Window())
@@ -1514,7 +1515,7 @@ func (w *window) shutdown(forced bool) {
 	}
 	w.closeDockMenu()
 	if w.ticking {
-		gtkWidgetRemoveTickCallback(w.surface, w.tickID)
+		ffi.GtkWidgetRemoveTickCallback(w.surface, w.tickID)
 		gSourceRemove(w.watchID)
 		w.tickID, w.watchID = 0, 0
 		w.ticking = false
@@ -1526,8 +1527,8 @@ func (w *window) shutdown(forced bool) {
 	w.closeText()
 	drainPangoWork(false)
 	w.stopPerf()
-	if w.primary && gMainContextWakeup != nil {
-		gMainContextWakeup(0)
+	if w.primary && ffi.Sym.GMainContextWakeup != 0 {
+		ffi.GMainContextWakeup(0)
 	}
 }
 
@@ -1610,7 +1611,7 @@ func (w *window) releaseSurface() {
 		w.wmLayoutHandler = 0
 	}
 	if w.compositedHandler != 0 {
-		gSignalHandlerDisconnect(gdkDisplayGetDefault(), w.compositedHandler)
+		gSignalHandlerDisconnect(ffi.GdkDisplayGetDefault(), w.compositedHandler)
 		w.compositedHandler = 0
 	}
 	if fn, ok := linuxCustomCursorClose.Get(); ok {
@@ -2541,8 +2542,8 @@ func (w *window) presentFirst() {
 		return
 	}
 	w.visible = true
-	gtkWidgetSetVisible(w.win, 1)
-	gtkWindowPresent(w.win)
+	ffi.GtkWidgetSetVisible(w.win, 1)
+	ffi.GtkWindowPresent(w.win)
 }
 
 func (w *window) create(id driver.NodeID, kind driver.ViewKind) {
@@ -2562,16 +2563,16 @@ func (w *window) create(id driver.NodeID, kind driver.ViewKind) {
 // setRoot makes the view id the surface's child.
 func (w *window) setRoot(id driver.NodeID) {
 	changed := w.root != id
-	if old := w.view(w.root); old != nil && changed && old.widget != 0 && gtkWidgetGetParent(old.widget) == w.surface {
+	if old := w.view(w.root); old != nil && changed && old.widget != 0 && ffi.GtkWidgetGetParent(old.widget) == w.surface {
 		w.unparentWidget(old.widget)
 		old.allocated = false
 	}
 	w.root = id
-	if root := w.view(id); root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) != w.surface {
-		if gtkWidgetGetParent(root.widget) != 0 {
-			gtkWidgetUnparent(root.widget)
+	if root := w.view(id); root != nil && root.widget != 0 && ffi.GtkWidgetGetParent(root.widget) != w.surface {
+		if ffi.GtkWidgetGetParent(root.widget) != 0 {
+			ffi.GtkWidgetUnparent(root.widget)
 		}
-		gtkWidgetSetParent(root.widget, w.surface)
+		ffi.GtkWidgetSetParent(root.widget, w.surface)
 		w.queueAllocate(w.surface)
 		changed = true
 	}
@@ -2669,7 +2670,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 	case driver.WindowRetireMain:
 		w.showFirst.cancel()
 		w.opts.Hidden, w.visible = true, false
-		gtkWidgetSetVisible(w.win, 0)
+		ffi.GtkWidgetSetVisible(w.win, 0)
 		activityCallback(0, 0, 0)
 		w.updateEnvironment()
 	case driver.WindowSetTitleBar:
@@ -2719,11 +2720,11 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		if !w.parentVisible() {
 			break
 		}
-		gtkWidgetSetVisible(w.win, 1)
-		gtkWindowPresent(w.win)
+		ffi.GtkWidgetSetVisible(w.win, 1)
+		ffi.GtkWindowPresent(w.win)
 	case driver.WindowHide:
 		w.visible = false
-		gtkWidgetSetVisible(w.win, 0)
+		ffi.GtkWidgetSetVisible(w.win, 0)
 		// GTK may leave the hidden window's is-active set, so its focus loss is not notified: read every window's focus again now.
 		activityCallback(0, 0, 0)
 	case driver.WindowSetFrame:
@@ -2736,7 +2737,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 		w.visible = true
 		if w.parentVisible() {
-			gtkWindowPresent(w.win)
+			ffi.GtkWindowPresent(w.win)
 		}
 	case driver.WindowFitSize:
 		if w.kind == driver.SurfacePanel {

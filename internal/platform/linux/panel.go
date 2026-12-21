@@ -5,25 +5,18 @@ package linux
 import (
 	"math"
 	"sync"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // GTK 4 leaves where a toplevel goes to the window manager, and on Wayland to the compositor, which no client can ask for a position. On X11 a panel is placed through its X window with Xlib, as global shortcuts are grabbed, and one that never takes the focus is left unmanaged (override-redirect), as menus and tooltips are: no window manager decorates, places, lists or focuses it, so the app the user types in keeps the keyboard.
 var (
-	gtkWidgetRealize          func(widget uintptr)
-	gdkX11DisplayGetType      func() uintptr
-	gdkX11PanelXDisplay       func(display uintptr) uintptr
-	gdkX11SurfaceGetXID       func(surface uintptr) uintptr
-	x11MoveWindow             func(display, window uintptr, x, y int32) int32
-	x11ResizeWindow           func(display, window uintptr, width, height uint32) int32
-	x11MoveResizeWindow       func(display, window uintptr, x, y int32, width, height uint32) int32
-	x11ChangeWindowAttributes func(display, window, mask uintptr, attributes *x11WindowAttributes) int32
-	x11Flush                  func(display uintptr) int32
-	x11PanelsReady            bool
-	bindX11Panels             = sync.OnceFunc(func() {
+	x11PanelsReady bool
+	bindX11Panels  = sync.OnceFunc(func() {
 		// GDK's display, not the environment, says whether it draws on X11: an app run with GDK_BACKEND=x11 in a Wayland session has WAYLAND_DISPLAY set and still draws on Xwayland, where its panels can be placed.
 		for _, symbol := range []string{"gdk_x11_display_get_type", "gdk_x11_display_get_xdisplay", "gdk_x11_surface_get_xid"} {
 			if _, err := purego.Dlsym(gtkLib, symbol); err != nil {
@@ -36,15 +29,15 @@ var (
 				return
 			}
 		}
-		purego.RegisterLibFunc(&gtkWidgetRealize, gtkLib, "gtk_widget_realize")
-		purego.RegisterLibFunc(&gdkX11DisplayGetType, gtkLib, "gdk_x11_display_get_type")
-		purego.RegisterLibFunc(&gdkX11PanelXDisplay, gtkLib, "gdk_x11_display_get_xdisplay")
-		purego.RegisterLibFunc(&gdkX11SurfaceGetXID, gtkLib, "gdk_x11_surface_get_xid")
-		purego.RegisterLibFunc(&x11MoveWindow, lib, "XMoveWindow")
-		purego.RegisterLibFunc(&x11ResizeWindow, lib, "XResizeWindow")
-		purego.RegisterLibFunc(&x11MoveResizeWindow, lib, "XMoveResizeWindow")
-		purego.RegisterLibFunc(&x11ChangeWindowAttributes, lib, "XChangeWindowAttributes")
-		purego.RegisterLibFunc(&x11Flush, lib, "XFlush")
+		bindSym(&ffi.Sym.GtkWidgetRealize, gtkLib, "gtk_widget_realize")
+		bindSym(&ffi.Sym.GdkX11DisplayGetType, gtkLib, "gdk_x11_display_get_type")
+		bindSym(&ffi.Sym.GdkX11DisplayGetXdisplay, gtkLib, "gdk_x11_display_get_xdisplay")
+		bindSym(&ffi.Sym.GdkX11SurfaceGetXid, gtkLib, "gdk_x11_surface_get_xid")
+		bindSym(&ffi.Sym.XMoveWindow, lib, "XMoveWindow")
+		bindSym(&ffi.Sym.XResizeWindow, lib, "XResizeWindow")
+		bindSym(&ffi.Sym.XMoveResizeWindow, lib, "XMoveResizeWindow")
+		bindSym(&ffi.Sym.XChangeWindowAttributes, lib, "XChangeWindowAttributes")
+		bindSym(&ffi.Sym.XFlush, lib, "XFlush")
 		x11PanelsReady = true
 	})
 )
@@ -68,19 +61,19 @@ func (w *window) x11Window() (display, xid uintptr, ok bool) {
 	if bindX11Panels(); !x11PanelsReady {
 		return 0, 0, false
 	}
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkX11DisplayGetType()) == 0 {
 		return 0, 0, false
 	}
-	if display = gdkX11PanelXDisplay(gdk); display == 0 {
+	if display = ffi.GdkX11DisplayGetXdisplay(gdk); display == 0 {
 		return 0, 0, false
 	}
-	gtkWidgetRealize(w.win)
+	ffi.GtkWidgetRealize(w.win)
 	surface := gtkNativeGetSurface(w.win)
 	if surface == 0 {
 		return 0, 0, false
 	}
-	if xid = gdkX11SurfaceGetXID(surface); xid == 0 {
+	if xid = ffi.GdkX11SurfaceGetXid(surface); xid == 0 {
 		return 0, 0, false
 	}
 	return display, xid, true
@@ -99,15 +92,15 @@ func (w *window) nativeWindow() driver.NativeHandle {
 	if bindX11Panels(); !x11PanelsReady {
 		return driver.NativeHandle{}
 	}
-	gdk := gdkDisplayGetDefault()
-	if gdk == 0 || gTypeIsA(gdk, gdkX11DisplayGetType()) == 0 {
+	gdk := ffi.GdkDisplayGetDefault()
+	if gdk == 0 || ffi.GTypeCheckInstanceIsA(gdk, ffi.GdkX11DisplayGetType()) == 0 {
 		return driver.NativeHandle{}
 	}
 	surface := gtkNativeGetSurface(w.win)
 	if surface == 0 {
 		return driver.NativeHandle{}
 	}
-	xid := gdkX11SurfaceGetXID(surface)
+	xid := ffi.GdkX11SurfaceGetXid(surface)
 	if xid == 0 {
 		return driver.NativeHandle{}
 	}
@@ -132,7 +125,7 @@ func (w *window) leaveUnmanaged() bool {
 		return false
 	}
 	x11ChangeWindowAttributes(display, xid, x11CWOverrideRedirect, &x11WindowAttributes{overrideRedirect: 1})
-	x11Flush(display)
+	ffi.XFlush(display)
 	return true
 }
 
@@ -142,7 +135,7 @@ func (w *window) panelSize() (int32, int32) {
 		return w.fitWidth, w.fitHeight
 	}
 	var width, height int32
-	gtkWindowGetDefaultSize(w.win, &width, &height)
+	ffi.GtkWindowGetDefaultSize(w.win, &width, &height)
 	return width, height
 }
 
@@ -162,11 +155,11 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align 
 		return
 	}
 	w.visible = true
-	gtkWidgetSetVisible(w.win, 1)
+	ffi.GtkWidgetSetVisible(w.win, 1)
 	if w.noActivate {
 		return
 	}
-	gtkWindowPresent(w.win)
+	ffi.GtkWindowPresent(w.win)
 	// A window manager places a window it manages as it maps, so this one moves once it shows.
 	if side != driver.WindowPlaceDefault {
 		if !w.placePanel() {
@@ -211,15 +204,15 @@ func (w *window) placePanel() bool {
 	}
 	// GDK's displays and sizes are in its logical pixels, X's in the device pixels of GDK's whole scale.
 	// A fitted panel moves and resizes in one XConfigureWindow request so a window manager cannot reply with a ConfigureNotify at the old size before GTK's frame clock applies gtk_window_set_default_size.
-	scale := max(gtkWidgetGetScaleFactor(w.win), 1)
+	scale := max(ffi.GtkWidgetGetScaleFactor(w.win), 1)
 	x := int32(math.Round(float64(p.X) * float64(scale)))
 	y := int32(math.Round(float64(p.Y) * float64(scale)))
 	if w.fitWidth > 0 && w.fitHeight > 0 {
-		x11MoveResizeWindow(display, xid, x, y, uint32(w.fitWidth*scale), uint32(w.fitHeight*scale))
+		ffi.XMoveResizeWindow(display, xid, x, y, uint32(w.fitWidth*scale), uint32(w.fitHeight*scale))
 	} else {
-		x11MoveWindow(display, xid, x, y)
+		ffi.XMoveWindow(display, xid, x, y)
 	}
-	x11Flush(display)
+	ffi.XFlush(display)
 	if w.canPlace() {
 		watchX11Frames()
 	}
@@ -230,7 +223,7 @@ func (w *window) placePanel() bool {
 // placementFailed hides the panel and tells the app that it could not be placed where it asked.
 func (w *window) placementFailed() {
 	w.visible = false
-	gtkWidgetSetVisible(w.win, 0)
+	ffi.GtkWidgetSetVisible(w.win, 0)
 	if w.engine != nil {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventWindowPlacementFailed, Text: "Linux places a panel at a screen rectangle on X11 only; a Wayland compositor places its windows itself"})
 	}
@@ -241,22 +234,22 @@ func (w *window) applyFit() {
 	if w.fitWidth <= 0 || w.fitHeight <= 0 {
 		return
 	}
-	gtkWindowSetDefaultSize(w.win, w.fitWidth, w.fitHeight)
+	ffi.GtkWindowSetDefaultSize(w.win, w.fitWidth, w.fitHeight)
 	bindWindowLimits()
-	if gtkWidgetGetRealized(w.win) == 0 {
+	if ffi.GtkWidgetGetRealized(w.win) == 0 {
 		return
 	}
 	if display, xid, ok := w.x11Window(); ok {
-		scale := max(gtkWidgetGetScaleFactor(w.win), 1)
-		x11ResizeWindow(display, xid, uint32(w.fitWidth*scale), uint32(w.fitHeight*scale))
-		x11Flush(display)
+		scale := max(ffi.GtkWidgetGetScaleFactor(w.win), 1)
+		ffi.XResizeWindow(display, xid, uint32(w.fitWidth*scale), uint32(w.fitHeight*scale))
+		ffi.XFlush(display)
 	}
 }
 
 // fitPanel sizes a panel to width by height, the size its content takes (driver.WindowFitSize), rounded up to GTK's whole logical pixels so a size the core rounded to device pixels, a half point at scale 2, loses none of the content: GTK keeps its top left corner, and one that shows beside the rectangle ShowAt placed it at is placed there again at its new size, on X11.
 func (w *window) fitPanel(width, height driver.Points) {
 	w.fitWidth, w.fitHeight = int32(math.Ceil(float64(width))), int32(math.Ceil(float64(height)))
-	gtkWindowSetDefaultSize(w.win, w.fitWidth, w.fitHeight)
+	ffi.GtkWindowSetDefaultSize(w.win, w.fitWidth, w.fitHeight)
 	if !w.visible {
 		return
 	}
@@ -268,4 +261,8 @@ func (w *window) fitPanel(width, height driver.Points) {
 	default:
 		w.applyFit()
 	}
+}
+
+func x11ChangeWindowAttributes(display uintptr, window uintptr, mask uintptr, attributes *x11WindowAttributes) int32 {
+	return ffi.XChangeWindowAttributes(display, window, mask, unsafe.Pointer(attributes))
 }

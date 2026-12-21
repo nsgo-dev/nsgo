@@ -11,11 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestApplicationMenuBuildsAndAnswersItsShortcut shows the app menu as a
@@ -43,7 +42,7 @@ func TestApplicationMenuBuildsAndAnswersItsShortcut(t *testing.T) {
 		if w.menuBar == 0 {
 			t.Error("the application menu has no GTK menu bar")
 		}
-		if gtkWidgetGetParent(w.menuBar) != w.box {
+		if ffi.GtkWidgetGetParent(w.menuBar) != w.box {
 			t.Error("the menu bar is not above the surface")
 		}
 	})
@@ -51,7 +50,7 @@ func TestApplicationMenuBuildsAndAnswersItsShortcut(t *testing.T) {
 	waitForTitle(t, w, title+"|1")
 
 	// An app rebuilds its menu whenever a checkable item changes. The
-	// rebuilds must not run out of purego callbacks or GTK actions.
+	// rebuilds must not run out of GTK actions.
 	w.onLoop(t, func() {
 		entries := w.chrome.menu
 		for range 250 {
@@ -100,7 +99,7 @@ func TestMenuYieldFollowsNativeTextFocus(t *testing.T) {
 	waitForTitle(t, w, title+"|1|0|true")
 	press()
 	waitForTitle(t, w, title+"|1|1|true")
-	w.onLoop(t, func() { gtkWindowSetFocus(w.win, 0) })
+	w.onLoop(t, func() { ffi.GtkWindowSetFocus(w.win, 0) })
 	waitForTitle(t, w, title+"|1|1|false")
 	press()
 	waitForTitle(t, w, title+"|2|1|false")
@@ -151,7 +150,7 @@ func TestMenuYieldReachesTheBindingTheMenuLeaves(t *testing.T) {
 	waitForTitle(t, w, title+"|000|10|true")
 	press(f5, 71, 0)
 	waitForTitle(t, w, title+"|000|11|true")
-	w.onLoop(t, func() { gtkWindowSetFocus(w.win, 0) })
+	w.onLoop(t, func() { ffi.GtkWindowSetFocus(w.win, 0) })
 	waitForTitle(t, w, title+"|000|11|false")
 	press('r', 27, gdkControl)
 	waitForTitle(t, w, title+"|100|11|false")
@@ -206,12 +205,12 @@ func TestMenuYieldFollowsNativeWebFocus(t *testing.T) {
 		t.Helper()
 		w.onLoop(t, func() {
 			if !focused {
-				gtkWindowSetFocus(w.win, 0)
+				ffi.GtkWindowSetFocus(w.win, 0)
 				return
 			}
 			for _, v := range w.views {
 				if v != nil && v.web != nil && v.web.widget != 0 {
-					gtkWidgetGrabFocus(v.web.widget)
+					ffi.GtkWidgetGrabFocus(v.web.widget)
 					return
 				}
 			}
@@ -266,14 +265,6 @@ func TestRadioMenuItemsActivate(t *testing.T) {
 	}
 	// The Speech item stays out of the menu, whose actions are the radios'.
 	speechAs(t, false)
-	var (
-		activate  func(group uintptr, name *byte, parameter uintptr)
-		getName   func(action uintptr) string
-		paramType func(action uintptr) uintptr
-		getState  func(action uintptr) uintptr
-		getString func(v uintptr, length uintptr) string
-		unref     func(v uintptr)
-	)
 	title := "nsgo-menu-" + strings.NewReplacer("/", "-", " ", "-").Replace(t.Name())
 	app := func(cx *core.Scope) core.Node {
 		library := core.NewSignal(cx, "Movies")
@@ -294,29 +285,29 @@ func TestRadioMenuItemsActivate(t *testing.T) {
 	w := startTestWindow(t, engine.App(app), Options{Title: title, Width: 200, Height: 100})
 	waitForTitle(t, w, title+"|Movies")
 	// The libraries are loaded once the window is.
-	purego.RegisterLibFunc(&activate, gioLib, "g_action_group_activate_action")
-	purego.RegisterLibFunc(&getName, gioLib, "g_action_get_name")
-	purego.RegisterLibFunc(&paramType, gioLib, "g_action_get_parameter_type")
-	purego.RegisterLibFunc(&getState, gioLib, "g_action_get_state")
-	purego.RegisterLibFunc(&getString, glibLib, "g_variant_get_string")
-	purego.RegisterLibFunc(&unref, glibLib, "g_variant_unref")
+	bindSym(&ffi.Sym.GActionGroupActivateAction, gioLib, "g_action_group_activate_action")
+	bindSym(&ffi.Sym.GActionGetName, gioLib, "g_action_get_name")
+	bindSym(&ffi.Sym.GActionGetParameterType, gioLib, "g_action_get_parameter_type")
+	bindSym(&ffi.Sym.GActionGetState, gioLib, "g_action_get_state")
+	bindSym(&ffi.Sym.GVariantGetString, glibLib, "g_variant_get_string")
+	bindSym(&ffi.Sym.GVariantUnref, glibLib, "g_variant_unref")
 	var courses string
 	w.onLoop(t, func() {
 		if len(w.actionRefs) != 2 {
 			t.Errorf("the menu has %d actions, want the two radios'", len(w.actionRefs))
 		}
 		for action := range w.actionRefs {
-			name := getName(action)
-			if paramType(action) == 0 {
+			name := goString(ffi.GActionGetName(action))
+			if ffi.GActionGetParameterType(action) == 0 {
 				t.Errorf("%s takes no parameter, so GTK cannot activate it with its target", name)
 			}
-			state := getState(action)
+			state := ffi.GActionGetState(action)
 			if state == 0 {
 				t.Errorf("%s has no state", name)
 				continue
 			}
-			checked := getString(state, 0) == radioTarget
-			unref(state)
+			checked := goString(ffi.GVariantGetString(state, 0)) == radioTarget
+			ffi.GVariantUnref(state)
 			if !checked {
 				courses = name
 			}
@@ -325,7 +316,9 @@ func TestRadioMenuItemsActivate(t *testing.T) {
 	if courses == "" {
 		t.Fatal("no radio is unchecked")
 	}
-	w.onLoop(t, func() { activate(w.actionGroup, cstr(courses), gVariantNewString(cstr(radioTarget))) })
+	w.onLoop(t, func() {
+		ffi.GActionGroupActivateAction(w.actionGroup, cstr(courses), ffi.GVariantNewString(cstr(radioTarget)))
+	})
 	waitForTitle(t, w, title+"|Courses")
 }
 
@@ -386,13 +379,13 @@ func TestStartSpeakingReadsTheFocusedField(t *testing.T) {
 	w.onLoop(t, func() {
 		v := field("field")
 		w.focusEntry(v)
-		gtkEditableSelectRegion(v.entry, 4, 8)
+		ffi.GtkEditableSelectRegion(v.entry, 4, 8)
 	})
 	choose(driver.MenuStartSpeaking)
 	if s, ok := next(); !ok || s.id != menuUtterance || s.r.Command != driver.SpeakStart || s.r.Text != "テキスト" || s.r.Lang == "" {
 		t.Errorf("the selection was said as %+v (%v)", s, ok)
 	}
-	w.onLoop(t, func() { gtkEditableSelectRegion(field("field").entry, 2, 2) })
+	w.onLoop(t, func() { ffi.GtkEditableSelectRegion(field("field").entry, 2, 2) })
 	choose(driver.MenuStartSpeaking)
 	if s, ok := next(); !ok || s.r.Text != "日本語のテキスト" {
 		t.Errorf("the whole text was said as %+v (%v)", s, ok)
@@ -404,7 +397,7 @@ func TestStartSpeakingReadsTheFocusedField(t *testing.T) {
 	w.onLoop(t, func() {
 		v := field("password")
 		w.focusEntry(v)
-		gtkEditableSelectRegion(v.entry, 0, -1)
+		ffi.GtkEditableSelectRegion(v.entry, 0, -1)
 	})
 	choose(driver.MenuStartSpeaking)
 	if s, ok := next(); ok {
@@ -478,7 +471,7 @@ setInterval(() => nsgo.postMessage('tick:' + (++n)), 50);
 	w.onLoop(t, func() {
 		for _, v := range w.views {
 			if v != nil && v.web != nil && v.web.widget != 0 {
-				gtkWidgetGrabFocus(v.web.widget)
+				ffi.GtkWidgetGrabFocus(v.web.widget)
 				return
 			}
 		}
@@ -570,7 +563,7 @@ func TestEditingRolesFallBackToOnSelect(t *testing.T) {
 		if start, end := w.selection(field); start != 0 || end != len("hello") {
 			t.Errorf("Select All selected %d-%d of the field, want all of it", start, end)
 		}
-		gtkWindowSetFocus(w.win, 0)
+		ffi.GtkWindowSetFocus(w.win, 0)
 	})
 	// Undo falls back with the field blurred, after the menu's reports above, so the counts are final once it shows.
 	choose(driver.MenuUndo)
@@ -605,12 +598,6 @@ func TestMenuBarSyncsInPlace(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
-	var (
-		getEnabled func(action uintptr) int32
-		getState   func(action uintptr) uintptr
-		getBool    func(v uintptr) int32
-		unref      func(v uintptr)
-	)
 	const title = "nsgo-menu-sync-in-place"
 	var toggle func()
 	app := func(cx *core.Scope) core.Node {
@@ -637,10 +624,10 @@ func TestMenuBarSyncsInPlace(t *testing.T) {
 	}
 	w := startTestWindow(t, engine.App(app), Options{Title: title, Width: 240, Height: 120})
 	waitForTitle(t, w, title+"|true")
-	purego.RegisterLibFunc(&getEnabled, gioLib, "g_action_get_enabled")
-	purego.RegisterLibFunc(&getState, gioLib, "g_action_get_state")
-	purego.RegisterLibFunc(&getBool, glibLib, "g_variant_get_boolean")
-	purego.RegisterLibFunc(&unref, glibLib, "g_variant_unref")
+	bindSym(&ffi.Sym.GActionGetEnabled, gioLib, "g_action_get_enabled")
+	bindSym(&ffi.Sym.GActionGetState, gioLib, "g_action_get_state")
+	bindSym(&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean")
+	bindSym(&ffi.Sym.GVariantUnref, glibLib, "g_variant_unref")
 
 	var bar1, model1, group1, viewMenu1, sidebarAct1, buttonAct1 uintptr
 	w.onLoop(t, func() {
@@ -651,14 +638,14 @@ func TestMenuBarSyncsInPlace(t *testing.T) {
 		viewMenu1 = w.menuTree[0].menu
 		sidebarAct1 = w.menuTree[0].sections[0].items[0].action
 		buttonAct1 = w.menuTree[0].sections[1].items[0].action
-		st := getState(sidebarAct1)
-		if st == 0 || getBool(st) == 0 {
+		st := ffi.GActionGetState(sidebarAct1)
+		if st == 0 || ffi.GVariantGetBoolean(st) == 0 {
 			t.Error("Sidebar should start checked")
 		}
 		if st != 0 {
-			unref(st)
+			ffi.GVariantUnref(st)
 		}
-		if getEnabled(buttonAct1) == 0 {
+		if ffi.GActionGetEnabled(buttonAct1) == 0 {
 			t.Error("Button should start enabled")
 		}
 	})
@@ -680,14 +667,14 @@ func TestMenuBarSyncsInPlace(t *testing.T) {
 		if got := w.menuTree[0].sections[1].items[0].action; got != buttonAct1 {
 			t.Fatalf("Button action replaced: %#x -> %#x", buttonAct1, got)
 		}
-		st := getState(sidebarAct1)
-		if st == 0 || getBool(st) != 0 {
+		st := ffi.GActionGetState(sidebarAct1)
+		if st == 0 || ffi.GVariantGetBoolean(st) != 0 {
 			t.Error("Sidebar stayed checked after in-place update")
 		}
 		if st != 0 {
-			unref(st)
+			ffi.GVariantUnref(st)
 		}
-		if getEnabled(buttonAct1) != 0 {
+		if ffi.GActionGetEnabled(buttonAct1) != 0 {
 			t.Error("Button was not disabled in place")
 		}
 		if len(w.actionRefs) != 4 {
@@ -728,7 +715,7 @@ func TestWindowShowsWithFirstBatch(t *testing.T) {
 			t.Fatal("app function did not start")
 		}
 		w.onLoop(t, func() {
-			if gtkWidgetGetVisible(w.win) != 0 {
+			if ffi.GtkWidgetGetVisible(w.win) != 0 {
 				t.Error("window showed before its first batch was applied")
 			}
 			if !w.showFirst.pending {
@@ -738,7 +725,7 @@ func TestWindowShowsWithFirstBatch(t *testing.T) {
 		close(gate)
 		waitForTitle(t, w, title+"|mounted")
 		w.onLoop(t, func() {
-			if gtkWidgetGetVisible(w.win) == 0 {
+			if ffi.GtkWidgetGetVisible(w.win) == 0 {
 				t.Error("window did not show after its first batch was applied")
 			}
 			if w.showFirst.pending {
@@ -756,7 +743,7 @@ func TestWindowShowsWithFirstBatch(t *testing.T) {
 		defer hidden.onLoop(t, hidden.close)
 		waitForTitle(t, hidden, hiddenTitle+"|mounted")
 		hidden.onLoop(t, func() {
-			if gtkWidgetGetVisible(hidden.win) != 0 {
+			if ffi.GtkWidgetGetVisible(hidden.win) != 0 {
 				t.Error("hidden window showed after its first batch")
 			}
 		})

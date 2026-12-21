@@ -2,11 +2,11 @@
 
 package linux
 
-// purego keeps every NewCallback trampoline for the process's life, so
-// the backend makes one per callback shared by every window, view and
-// menu item, rather than one per connection. Menu items and entries are
-// rebuilt as an app changes sections, and per-connection trampolines
-// would exhaust purego's limit.
+import "github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+
+// Each C callback is one c0 entry point with a fixed address, so the
+// backend takes one per callback, shared by every window, view and menu
+// item, and tells connections apart by their user data.
 var (
 	cbCloseRequest   uintptr
 	cbApply          uintptr
@@ -138,18 +138,18 @@ var (
 )
 
 func init() {
-	cbCloseRequest = newCallback(closeRequestCallback)
-	cbMenuIconVisible = newCallback(menuIconVisibleCallback)
-	cbApply = newCallback(applyCallback)
-	cbSyncPopups = newCallback(syncPopupsCallback)
-	cbPresentPainted = newCallback(presentPaintedCallback)
-	cbRun = newCallback(runCallback)
-	cbPangoWork = newCallback(pangoWorkCallback)
-	cbWindowState = newCallback(windowStateCallback)
-	cbMapped = newCallback(mappedCallback)
-	cbLevelMapped = newCallback(levelMappedCallback)
-	cbWindowMapped = newCallback(windowMappedCallback)
-	cbActivity = newCallback(activityCallback)
+	cbCloseRequest = ffi.CloseRequestCallback(closeRequestCallback)
+	cbMenuIconVisible = ffi.MenuIconVisibleCallback(menuIconVisibleCallback)
+	cbApply = ffi.ApplyCallback(applyCallback)
+	cbSyncPopups = ffi.SyncPopupsCallback(syncPopupsCallback)
+	cbPresentPainted = ffi.PresentPaintedCallback(presentPaintedCallback)
+	cbRun = ffi.RunCallback(runCallback)
+	cbPangoWork = ffi.PangoWorkCallback(pangoWorkCallback)
+	cbWindowState = ffi.WindowStateCallback(windowStateCallback)
+	cbMapped = ffi.MappedCallback(mappedCallback)
+	cbLevelMapped = ffi.LevelMappedCallback(levelMappedCallback)
+	cbWindowMapped = ffi.WindowMappedCallback(windowMappedCallback)
+	cbActivity = ffi.ActivityCallback(activityCallback)
 
 	cbClickPressed = newCallback(clickPressedCallback)
 	cbClickReleased = newCallback(clickReleasedCallback)
@@ -179,37 +179,37 @@ func init() {
 	cbComponentFocusOut = newCallback(componentFocusOutCallback)
 	cbAlertChosen = newCallback(alertChosenCallback)
 
-	cbShield = newCallback(shieldCallback)
-	cbTouch = newCallback(touchCallback)
-	cbViewClassInit = newCallback(viewClassInitCallback)
-	cbViewPassClassInit = newCallback(viewPassClassInitCallback)
-	cbViewPassContains = newCallback(viewPassContainsCallback)
-	cbViewDispose = newCallback(viewDisposeCallback)
-	cbViewSizeAllocate = newCallback(viewSizeAllocateCallback)
-	cbViewFocus = newCallback(viewFocusCallback)
-	cbViewSnapshot = newCallback(viewSnapshotCallback)
-	cbRangeIfaceInit = newCallback(rangeIfaceInitCallback)
-	cbRangeSetCurrentValue = newCallback(rangeSetCurrentValueCallback)
+	cbShield = ffi.ShieldCallback(shieldCallback)
+	cbTouch = ffi.TouchCallback(touchCallback)
+	cbViewClassInit = ffi.ViewClassInitCallback(viewClassInitCallback)
+	cbViewPassClassInit = ffi.ViewPassClassInitCallback(viewPassClassInitCallback)
+	cbViewPassContains = ffi.ViewPassContainsCallback(viewPassContainsCallback)
+	cbViewDispose = ffi.ViewDisposeCallback(viewDisposeCallback)
+	cbViewSizeAllocate = ffi.ViewSizeAllocateCallback(viewSizeAllocateCallback)
+	cbViewFocus = ffi.ViewFocusCallback(viewFocusCallback)
+	cbViewSnapshot = ffi.ViewSnapshotCallback(viewSnapshotCallback)
+	cbRangeIfaceInit = ffi.RangeIfaceInitCallback(rangeIfaceInitCallback)
+	cbRangeSetCurrentValue = ffi.RangeSetCurrentValueCallback(rangeSetCurrentValueCallback)
 
-	cbSettingsChanged = newCallback(settingsChangedCallback)
-	cbAccentChanged = newCallback(accentChangedCallback)
-	cbPortalAccentChanged = newCallback(portalAccentChangedCallback)
-	cbDisplaysChanged = newCallback(displaysChangedCallback)
-	cbCurrentDisplayChanged = newCallback(currentDisplayChangedCallback)
-	cbMenuActivate = newCallback(menuActivateCallback)
-	cbTick = newCallback(tickCallback)
-	cbTickWatch = newCallback(tickWatchCallback)
-	cbYield = newCallback(yieldCallback)
-	cbRevealLayout = newCallback(revealLayoutCallback)
-	cbWaylandExported = newCallback(waylandExportedCallback)
-	cbWaylandHostPoll = newCallback(waylandHostPollCallback)
-	cbGlobalHotKeyResponse = newCallback(globalHotKeyResponse)
-	cbGlobalHotKeyActivated = newCallback(globalHotKeyActivated)
-	cbX11HotKeyEvent = newCallback(x11HotKeyEvent)
-	cbFrontmostEvent = newCallback(frontmostEvent)
-	cbSecretPrompt = newCallback(secretPromptCompleted)
+	cbSettingsChanged = ffi.SettingsChangedCallback(settingsChangedCallback)
+	cbAccentChanged = ffi.AccentChangedCallback(accentChangedCallback)
+	cbPortalAccentChanged = ffi.PortalAccentChangedCallback(portalAccentChangedCallback)
+	cbDisplaysChanged = ffi.DisplaysChangedCallback(displaysChangedCallback)
+	cbCurrentDisplayChanged = ffi.CurrentDisplayChangedCallback(currentDisplayChangedCallback)
+	cbMenuActivate = ffi.MenuActivateCallback(menuActivateCallback)
+	cbTick = ffi.TickCallback(tickCallback)
+	cbTickWatch = ffi.TickWatchCallback(tickWatchCallback)
+	cbYield = ffi.YieldCallback(yieldCallback)
+	cbRevealLayout = ffi.RevealLayoutCallback(revealLayoutCallback)
+	cbWaylandExported = ffi.WaylandExportedCallback(waylandExportedCallback)
+	cbWaylandHostPoll = ffi.WaylandHostPollCallback(waylandHostPollCallback)
+	cbGlobalHotKeyResponse = ffi.GlobalHotKeyResponse(globalHotKeyResponse)
+	cbGlobalHotKeyActivated = ffi.GlobalHotKeyActivated(globalHotKeyActivated)
+	cbX11HotKeyEvent = ffi.X11HotKeyEvent(x11HotKeyEvent)
+	cbFrontmostEvent = ffi.FrontmostEvent(frontmostEvent)
+	cbSecretPrompt = ffi.SecretPromptCompleted(secretPromptCompleted)
 
-	cbDropMotion = newCallback(dropMotionCallback)
-	cbDropLeave = newCallback(dropLeaveCallback)
-	cbDrop = newCallback(dropCallback)
+	cbDropMotion = ffi.DropMotionCallback(dropMotionCallback)
+	cbDropLeave = ffi.DropLeaveCallback(dropLeaveCallback)
+	cbDrop = ffi.DropCallback(dropCallback)
 }
