@@ -1419,9 +1419,12 @@ type lineGroup struct {
 // textLayout is text laid out at its final size, drawn on the main
 // thread.
 type textLayout struct {
-	w           *window
-	extraRefs   atomic.Int32
-	drawThread  atomic.Uint32
+	w          *window
+	extraRefs  atomic.Int32
+	drawThread atomic.Uint32
+	// Drawing changes the layout's span effects. Serialize native access
+	// with the engine's first hit test, which already holds the carets lock.
+	nativeMu    sync.Mutex
 	layout      *comObject
 	color       driver.Color
 	offsets     []int
@@ -1486,6 +1489,11 @@ func (l *textLayout) orig(u uint32) int {
 // cluster's box and bidi level at its first unit, line by line, without
 // the line's break, its y the line's box.
 func (l *textLayout) caretLines() driver.CaretLayout {
+	l.nativeMu.Lock()
+	defer l.nativeMu.Unlock()
+	if l.layout == nil {
+		return nil
+	}
 	out := make(driver.CaretLayout, 0, len(l.lines))
 	indent := max(l.style.Indent, 0)
 	for i, b := range l.lines {
@@ -1592,7 +1600,10 @@ func (l *textLayout) Release() {
 }
 
 func (l *textLayout) freeNow() {
+	// Drop waits for a pending caretLines, so it must precede nativeMu.
 	l.carets.Drop()
+	l.nativeMu.Lock()
+	defer l.nativeMu.Unlock()
 	releaseAll(&l.layout, &l.shadowImage, &l.shadowEffect, &l.shadowList)
 	for i := range l.brushes {
 		releaseAll(&l.brushes[i])
@@ -1690,7 +1701,10 @@ func (l *textLayout) inkBounds(box driver.Bounds) rectF {
 
 // drawBackgrounds paints the span boxes before the selection.
 func (l *textLayout) drawBackgrounds(p *painter, x, y float32, tint *driver.Color) {
-	if l.layout == nil {
+	l.nativeMu.Lock()
+	alive := l.layout != nil
+	l.nativeMu.Unlock()
+	if !alive {
 		return
 	}
 	for _, b := range l.backgrounds {
@@ -1704,6 +1718,8 @@ func (l *textLayout) drawBackgrounds(p *painter, x, y float32, tint *driver.Colo
 
 // draw paints the glyphs and their decorations at x, y in the view.
 func (l *textLayout) draw(p *painter, x, y float32) {
+	l.nativeMu.Lock()
+	defer l.nativeMu.Unlock()
 	if l.layout == nil {
 		return
 	}
@@ -1765,6 +1781,8 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 // drawClippedBackground draws the layout's visible glyphs in brush, the
 // backgroundClip: text fill, under the text's own pass.
 func (l *textLayout) drawClippedBackground(p *painter, x, y float32, brush *comObject) {
+	l.nativeMu.Lock()
+	defer l.nativeMu.Unlock()
 	if l.layout == nil || brush == nil {
 		return
 	}
@@ -1864,6 +1882,8 @@ func (l *textLayout) fonts(i uint32) (faceMetrics, float32) {
 // TextLines implements core.LineLayout: each line's units, box and the
 // metrics of the font it starts in.
 func (l *textLayout) TextLines() []driver.TextLine {
+	l.nativeMu.Lock()
+	defer l.nativeMu.Unlock()
 	out := make([]driver.TextLine, 0, len(l.lines))
 	end := len(l.offsets) - 1
 	for i, b := range l.lines {
@@ -1887,6 +1907,8 @@ func (l *textLayout) TextLines() []driver.TextLine {
 // indexAt returns the UTF-8 offset of the character at x, y, in points
 // from the content's origin, or -1.
 func (l *textLayout) indexAt(x, y float32) int {
+	l.nativeMu.Lock()
+	defer l.nativeMu.Unlock()
 	if l.layout == nil {
 		return -1
 	}
