@@ -29,3 +29,6 @@ desktop.ini
 ._*
 Thumbs.db
 desktop.ini
+
+# A c0 check copies a package into a directory of its own, removed after
+_c0check*/
