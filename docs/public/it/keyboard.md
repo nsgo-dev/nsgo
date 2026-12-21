@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Un campo di testo con il focus passa Tab e Maiusc+Tab (solo nei campi a riga singola) e F1–F24 all’`OnKeyDown` delle viste che lo circondano, dalla più vicina, prima che il suo Tab sposti il focus. Tiene tutti gli altri tasti e non ne passa nessuno mentre un metodo di input compone.
+
 ## Tasti e pulsanti del mouse
 
 I giochi leggono invece i tasti: `core.KeyHeld(cx, "left")` e `core.KeysDown(cx)` leggono cosa è premuto, in un loop di frame:

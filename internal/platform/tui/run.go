@@ -573,11 +573,12 @@ func (w *surface) reportKey(name string, mods driver.Modifiers, down, repeat boo
 		return false
 	}
 	v := w.tree.focus
-	if v != nil && v.kind == driver.KindInput {
+	passes := passesAround(v, name, mods)
+	if v != nil && v.kind == driver.KindInput && !passes {
 		return false
 	}
 	var id driver.NodeID
-	if v != nil && v.events.Has(driver.EventKeyDown) {
+	if passes || v != nil && v.events.Has(driver.EventKeyDown) {
 		id = v.id
 	} else if !w.tree.heldKeys {
 		return false
@@ -599,5 +600,18 @@ func (w *surface) reportKey(name string, mods driver.Modifiers, down, repeat boo
 		return w.engine.DispatchKeyDown(ev)
 	}
 	w.engine.Dispatch(ev)
+	return false
+}
+
+// passesAround reports whether key name, going down with mods, passes on from text field v, focused (driver.InputPassesKey), to a view around it that hears keys, which hears it before the field does.
+func passesAround(v *view, name string, mods driver.Modifiers) bool {
+	if v == nil || v.kind != driver.KindInput || !driver.InputPassesKey(name, mods, v.input.Multiline, false) {
+		return false
+	}
+	for p := v.parent; p != nil; p = p.parent {
+		if p.events.Has(driver.EventKeyDown) {
+			return true
+		}
+	}
 	return false
 }

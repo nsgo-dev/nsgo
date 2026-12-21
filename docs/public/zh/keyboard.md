@@ -66,6 +66,8 @@ core.View{
 }
 ```
 
+获得焦点的文本输入框会把 Tab 和 Shift+Tab（仅单行输入框）以及 F1–F24 交给外层视图的 `OnKeyDown`，由近及远，先于它自己的 Tab 移动焦点。其他按键仍归输入框，输入法组字期间不传递任何按键。
+
 ## 按键与鼠标按键
 
 游戏改为轮询按键：在帧循环中用 `core.KeyHeld(cx, "left")` 和 `core.KeysDown(cx)` 读取按住的键：

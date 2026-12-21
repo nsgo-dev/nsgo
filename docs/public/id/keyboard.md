@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Input teks yang sedang fokus meneruskan Tab dan Shift+Tab (hanya input satu baris) serta F1–F24 ke `OnKeyDown` view di sekitarnya, yang terdekat lebih dulu, sebelum Tab-nya sendiri memindahkan fokus. Tombol lain tetap miliknya, dan tidak ada yang diteruskan selama metode input sedang menyusun teks.
+
 ## Tombol dan tombol mouse
 
 Game membaca tombol secara langsung: `core.KeyHeld(cx, "left")` dan `core.KeysDown(cx)` membaca yang sedang ditahan, di loop frame:

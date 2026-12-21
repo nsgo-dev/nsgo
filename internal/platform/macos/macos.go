@@ -2283,6 +2283,31 @@ func (s *surface) keyFocus() *view {
 	return v
 }
 
+// passingField returns the text input of the surface's that has the keyboard focus when key name, going down with event, passes on from it (driver.InputPassesKey) and a view around it hears keys, or nil. That view hears it before the field does.
+func (s *surface) passingField(name string, event objc.ID) *view {
+	first := s.firstResponder()
+	if first == 0 || !objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSText")) {
+		return nil
+	}
+	var field *view
+	for n := first; n != 0 && objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("NSView")); n = n.Send(selSuperview) {
+		v := views[n]
+		if v == nil || v.surface != s {
+			continue
+		}
+		if field == nil {
+			mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
+			if v.kind != driver.KindInput || v.input == nil || !driver.InputPassesKey(name, mods, v.input.multiline, s.composing()) {
+				return nil
+			}
+			field = v
+		} else if v.native == n && v.events.Has(driver.EventKeyDown) {
+			return field
+		}
+	}
+	return nil
+}
+
 // heldKey is a key whose down was reported: the view it went to, 0 for none, and the name it reported.
 type heldKey struct {
 	id   driver.NodeID
@@ -2292,6 +2317,9 @@ type heldKey struct {
 // keyDown offers a key going down, code its AppKit key code, to the focused view that hears keys, before the keymap and AppKit, and reports whether it consumed the key. Where no such view has the focus and the surface asked for held keys, it reports the down with ID 0 and consumes nothing, unless a text field or a web page has the keys or an input method composes. A key whose down it reports is recorded, a repeat's too when its first down came before the window was key, so its up reaches the same view.
 func (s *surface) keyDown(code uint16, name string, event objc.ID, repeat bool) bool {
 	v := s.keyFocus()
+	if v == nil {
+		v = s.passingField(name, event)
+	}
 	if v == nil && (!s.heldKeys || s.editing() || s.composing()) {
 		return false
 	}

@@ -1618,7 +1618,7 @@ type heldKey struct {
 
 // keyDown offers a key to the focused view that hears keys go down (View.OnKeyDown), as the platforms do before the keymap, and reports whether it consumed the key. A modifier alone ("shift", "mod") is reported with its own modifier held and never consumed. With no such view, the surface that asks for every key hears it with no view, unless a field or web view has the focus. A key not held yet is held from here, with where its up goes; repeat is whether it was held already, which neither changes.
 func (a *App) keyDown(held []string, name, code, identity string, repeat bool) bool {
-	var focused *View
+	var focused, field *View
 	editing := false
 	for _, v := range a.shown() {
 		if !v.Focused {
@@ -1626,6 +1626,9 @@ func (a *App) keyDown(held []string, name, code, identity string, repeat bool) b
 		}
 		if v.Kind == KindInput || v.Kind == KindWeb {
 			editing = true
+			if v.Kind == KindInput {
+				field = v
+			}
 		} else if v.Events.Has(driver.EventKeyDown) && focused == nil {
 			focused = v
 		}
@@ -1637,6 +1640,11 @@ func (a *App) keyDown(held []string, name, code, identity string, repeat bool) b
 	ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: code, Modifiers: a.keyModifiers(held), Repeat: repeat}
 	entry, consumed := heldKey{}, false
 	switch {
+	case field != nil && hearsKeysAround(field) && driver.InputPassesKey(name, ev.Modifiers, field.Input.Multiline, field.Composing != ""):
+		// A key the field passes on goes to the views around it that hear keys, before the field.
+		ev.ID, ev.Composing = field.ID, false
+		entry = heldKey{tree: a.tree, id: field.ID, reported: true}
+		consumed = a.tree.KeyDown(ev)
 	case editing:
 	case focused != nil:
 		ev.ID = focused.ID
@@ -1655,6 +1663,16 @@ func (a *App) keyDown(held []string, name, code, identity string, repeat bool) b
 	}
 	a.Settle()
 	return consumed && !modifier
+}
+
+// hearsKeysAround reports whether a view around v hears keys (View.OnKeyDown or OnKeyUp).
+func hearsKeysAround(v *View) bool {
+	for p := v.Parent; p != nil; p = p.Parent {
+		if p.Events.Has(driver.EventKeyDown) {
+			return true
+		}
+	}
+	return false
 }
 
 // release lets key name, held, come up: the view its down went to hears it (EventKeyUp) with the modifiers still held and extra, those Key pressed with it.

@@ -74,6 +74,8 @@ core.View{
 
 Return promptly from `OnKeyDown`. Desktops and iOS/tvOS wait at most two seconds before letting the shortcut or the system take the key. Returning `true` later cannot undo that action.
 
+A focused text input passes Tab and Shift+Tab (single-line inputs only) and F1–F24 to the `OnKeyDown` of the views around it, nearest first, before its own Tab moves the focus. It keeps every other key, and passes none while an input method composes.
+
 ## Keys and mouse buttons
 
 Games poll keys instead: `core.KeyHeld(cx, "left")` and `core.KeysDown(cx)` read what is held, in a frame loop:

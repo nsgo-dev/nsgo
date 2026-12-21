@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Odaktaki metin girişi, kendi Tab’ı odağı taşımadan önce Tab ve Shift+Tab’ı (yalnızca tek satırlı girişlerde) ve F1–F24’ü çevresindeki görünümlerin `OnKeyDown`’una, en yakından başlayarak iletir. Diğer tüm tuşları kendisi alır ve bir giriş yöntemi metin oluştururken hiçbirini iletmez.
+
 ## Tuşlar ve fare düğmeleri
 
 Oyunlar bunun yerine tuşları yoklar: `core.KeyHeld(cx, "left")` ve `core.KeysDown(cx)` bir kare döngüsünde basılı tutulanı okur:

@@ -120,6 +120,10 @@ type View struct {
 	// OnKeyDown hears each hardware key going down while the view itself has
 	// the keyboard focus, a modifier pressed alone included. Returning true
 	// consumes the key before bindings and the view's own Return and Space.
+	// It also hears the keys a focused Input inside it passes on, nearest
+	// view first: F1 to F24, and Tab and Shift+Tab from a single-line
+	// Input, before the Input's own Tab, never while an input method
+	// composes. OnKeyUp hears those come up.
 	// Answer promptly: desktops and iOS/tvOS wait at most two seconds before
 	// continuing without the answer. Global shortcuts (desktop.RegisterHotKey)
 	// and keys the browser keeps never reach the app. On iPhone, iPad and

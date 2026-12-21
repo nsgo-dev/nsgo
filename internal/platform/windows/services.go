@@ -334,16 +334,20 @@ func (w *window) keyDown(vk, lParam uintptr) bool {
 		return false
 	}
 	w.releaseShifts()
-	if w.editing() {
+	name, modifier := heldName(vk)
+	field := w.passingField(name, vk, lParam)
+	if w.editing() && field == nil {
 		return false
 	}
-	name, modifier := heldName(vk)
 	position := positionOfKey(vk, lParam)
 	if name == "" && position == "" || vk == 0xe5 { // VK_PROCESSKEY is IME input.
 		return false
 	}
 	v := w.focusedView()
-	hears := v != nil && !v.deleted && v.field == nil && v.events.Has(driver.EventKeyDown)
+	hears := field != nil || v != nil && !v.deleted && v.field == nil && v.events.Has(driver.EventKeyDown)
+	if field != nil {
+		v = field
+	}
 	if !hears && !w.heldKeys {
 		return false
 	}
@@ -381,6 +385,23 @@ func (w *window) keyDown(vk, lParam uintptr) bool {
 		return true
 	}
 	return false
+}
+
+// passingField returns the view of the focused text field when key name, going down as message key vk with lParam, passes on from it (driver.InputPassesKey) and a view around it hears keys, or nil. That view hears it before the field and Tab do.
+func (w *window) passingField(name string, vk, lParam uintptr) *view {
+	in := w.focus
+	if in == nil || in.v == nil || in.v.deleted {
+		return nil
+	}
+	if !driver.InputPassesKey(name, keyMessageModifiers(lParam), in.config.Multiline, w.isComposingKey(vk)) {
+		return nil
+	}
+	for p := in.v.parent; p != nil; p = p.parent {
+		if !p.deleted && p.events.Has(driver.EventKeyDown) {
+			return in.v
+		}
+	}
+	return nil
 }
 
 // keyUp reports a key the window recorded going down coming up (driver.EventKeyUp), to the view its down went to wherever the focus is now, with the modifiers still held, which GetKeyState no longer counts the released key among. An up the window recorded no down for (a key pressed in a field, or before the window had the keyboard) is not reported.

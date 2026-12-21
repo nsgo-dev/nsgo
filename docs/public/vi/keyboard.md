@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Ô nhập văn bản đang có tiêu điểm chuyển Tab và Shift+Tab (chỉ với ô một dòng) cùng F1–F24 tới `OnKeyDown` của các view bao quanh nó, gần nhất trước, trước khi Tab của chính nó chuyển tiêu điểm. Nó giữ mọi phím khác và không chuyển phím nào khi bộ gõ đang soạn chữ.
+
 ## Phím và nút chuột
 
 Game thì đọc phím: `core.KeyHeld(cx, "left")` và `core.KeysDown(cx)` đọc phím đang giữ, trong vòng lặp khung hình:

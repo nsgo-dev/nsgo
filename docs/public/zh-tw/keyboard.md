@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+取得焦點的文字輸入框會把 Tab 與 Shift+Tab（僅單行輸入框）以及 F1–F24 交給外層視圖的 `OnKeyDown`，由近而遠，先於它自己的 Tab 移動焦點。其他按鍵仍歸輸入框，輸入法組字期間不傳遞任何按鍵。
+
 ## 按鍵與滑鼠按鍵
 
 遊戲改為輪詢按鍵：在幀迴圈中用 `core.KeyHeld(cx, "left")` 和 `core.KeysDown(cx)` 讀取按住的鍵：

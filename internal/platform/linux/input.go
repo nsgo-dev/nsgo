@@ -16,26 +16,27 @@ import (
 
 // Keyvals GTK uses for named keys.
 const (
-	gdkEscape    = 0xff1b
-	gdkReturn    = 0xff0d
-	gdkKPEnter   = 0xff8d
-	gdkKPAdd     = 0xffab
-	gdkBackspace = 0xff08
-	gdkTab       = 0xff09
-	gdkDelete    = 0xffff
-	gdkPrint     = 0xff61
-	gdkInsert    = 0xff63
-	gdkHome      = 0xff50
-	gdkEnd       = 0xff57
-	gdkPageUp    = 0xff55
-	gdkPageDown  = 0xff56
-	gdkLeft      = 0xff51
-	gdkUp        = 0xff52
-	gdkRight     = 0xff53
-	gdkDown      = 0xff54
-	gdkSpace     = 0x020
-	gdkF1        = 0xffbe
-	gdkF35       = 0xffe0
+	gdkEscape     = 0xff1b
+	gdkReturn     = 0xff0d
+	gdkKPEnter    = 0xff8d
+	gdkKPAdd      = 0xffab
+	gdkBackspace  = 0xff08
+	gdkTab        = 0xff09
+	gdkISOLeftTab = 0xfe20 // Shift+Tab
+	gdkDelete     = 0xffff
+	gdkPrint      = 0xff61
+	gdkInsert     = 0xff63
+	gdkHome       = 0xff50
+	gdkEnd        = 0xff57
+	gdkPageUp     = 0xff55
+	gdkPageDown   = 0xff56
+	gdkLeft       = 0xff51
+	gdkUp         = 0xff52
+	gdkRight      = 0xff53
+	gdkDown       = 0xff54
+	gdkSpace      = 0x020
+	gdkF1         = 0xffbe
+	gdkF35        = 0xffe0
 	// gdkShiftL to gdkHyperR are the modifier keys, Caps Lock among them.
 	gdkShiftL = 0xffe1
 	gdkHyperR = 0xffee
@@ -958,7 +959,7 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	if w.menuBarKey(keyval, state, true, repeat) {
 		return 1
 	}
-	if (keyval == 0xff09 || keyval == 0xfe20) && state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && w.focusedWeb() == nil && w.tab(state&gdkShift != 0 || keyval == 0xfe20) {
+	if (keyval == gdkTab || keyval == gdkISOLeftTab) && state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && w.focusedWeb() == nil && w.tab(state&gdkShift != 0 || keyval == gdkISOLeftTab) {
 		return 1
 	}
 	if state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && (w.focusedWeb() != nil || w.focus != nil && keyval != gdkEscape) {
@@ -1475,11 +1476,15 @@ func (w *window) isComposing() bool {
 
 // keyDown reports a key going down, before the keymap and the view's own keys: to the focused view that hears keys (View.OnKeyDown), reporting whether it consumed the key, or, when no focused view hears keys and the app follows every key held (heldKeys), to no view (ID 0), which consumes nothing. Keys pressed while a field or a web view has the focus, the only places an input method composes, are not reported. The first report of the key at keycode records the view and the name its up reports (keyUp), even for a repeat of a key pressed while a field had the focus. A modifier alone is reported but never consumed, as no binding takes one.
 func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
-	if w.focus != nil || w.focusedWeb() != nil {
+	field := w.passingField(keycode, keyval, state)
+	if field == nil && (w.focus != nil || w.focusedWeb() != nil) {
 		return false
 	}
 	v := w.controlFocus
-	hears := v != nil && !v.deleted && v.events.Has(driver.EventKeyDown)
+	if field != nil {
+		v = field
+	}
+	hears := v != nil && !v.deleted && v.events.Has(driver.EventKeyDown) || field != nil
 	if !hears && !w.heldKeys {
 		return false
 	}
@@ -1517,6 +1522,24 @@ func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
 		return false
 	}
 	return consumed && !modifier
+}
+
+// passingField returns the focused text field when the key at keycode, going down, passes on from it (driver.InputPassesKey) and a view around it hears keys, or nil. That view hears it before the field and Tab do.
+func (w *window) passingField(keycode, keyval, state uint32) *view {
+	in := w.focus
+	if in == nil || in.deleted {
+		return nil
+	}
+	name, mods, _ := w.keyEvent(keycode, keyval, state, true)
+	if !driver.InputPassesKey(name, mods, in.textView != 0, w.isComposing()) {
+		return nil
+	}
+	for p := in.parent; p != nil; p = p.parent {
+		if !p.deleted && p.events.Has(driver.EventKeyDown) {
+			return in
+		}
+	}
+	return nil
 }
 
 // keyDownWait bounds how long GTK's main thread waits for a synchronous
@@ -1800,7 +1823,7 @@ func keyName(keyval uint32, shifted bool) string {
 	switch {
 	case keyval == gdkBackspace:
 		return "backspace"
-	case keyval == gdkTab:
+	case keyval == gdkTab || keyval == gdkISOLeftTab:
 		return "tab"
 	case keyval == gdkReturn || keyval == gdkKPEnter:
 		return "enter"

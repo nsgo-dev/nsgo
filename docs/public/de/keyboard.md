@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Ein fokussiertes Texteingabefeld gibt Tab und Umschalt+Tab (nur einzeilige Felder) sowie F1–F24 an das `OnKeyDown` der umgebenden Ansichten weiter, die nächste zuerst, bevor sein eigenes Tab den Fokus bewegt. Alle anderen Tasten behält es, und während eine Eingabemethode komponiert, gibt es keine weiter.
+
 ## Tasten und Maustasten
 
 Spiele fragen Tasten stattdessen ab: `core.KeyHeld(cx, "left")` und `core.KeysDown(cx)` lesen in einer Frame-Schleife, was gehalten wird:

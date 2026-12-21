@@ -167,6 +167,8 @@ type Tree struct {
 	heldRead, codeRead *Signal[[]string]
 	keyCodeNames       *Signal[map[string]string]
 	heldKeys           bool
+	// passedKeys are the views around an input that heard a key it passed on go down, by the key's name, for its up (passKeyDown).
+	passedKeys map[string][]*node
 	// heldButtons is a bitmask of the mouse buttons down on the surface (1<<b), from EventMouseDown and EventMouseUp; heldMouseRead is what MouseButtonsDown reads, made by the first read, which asks the platform for every mouse button (heldMouse).
 	heldButtons   uint8
 	heldMouseRead *Signal[[]MouseButton]
@@ -4416,6 +4418,9 @@ func (t *Tree) keyDown(ev driver.Event) bool {
 	}
 	t.observeKeyCode(ev.KeyCode, ev.Text)
 	n := t.node(ev.ID)
+	if n != nil && n.kind == driver.KindInput {
+		return t.passKeyDown(n, ev)
+	}
 	if n == nil || n.h.keyDown == nil {
 		return false
 	}
@@ -4423,10 +4428,57 @@ func (t *Tree) keyDown(ev driver.Event) bool {
 	return t.within2(n, func() bool { return fn(e) })
 }
 
+// passKeyDown offers a key that focused input n passes on
+// (driver.InputPassesKey) to the views around it that hear keys, from the
+// nearest out, until one's OnKeyDown consumes it, and reports whether one
+// did. Those it reaches hear the key come up (passKeyUp).
+func (t *Tree) passKeyDown(n *node, ev driver.Event) bool {
+	multiline := n.input != nil && n.input.config.Multiline
+	if !driver.InputPassesKey(ev.Text, ev.Modifiers, multiline, ev.Composing) {
+		return false
+	}
+	e := KeyEvent{Key: ev.Text, Code: ev.KeyCode, Modifiers: ev.Modifiers, Repeat: ev.Repeat, IsComposing: ev.Composing}
+	var heard []*node
+	consumed := false
+	for p := n.parent; p != nil && !consumed; p = p.parent {
+		if !p.alive() || p.h.keyDown == nil && p.h.keyUp == nil {
+			continue
+		}
+		heard = append(heard, p)
+		if fn := p.h.keyDown; fn != nil {
+			consumed = t.within2(p, func() bool { return fn(e) })
+		}
+	}
+	if !ev.Repeat {
+		if t.passedKeys == nil {
+			t.passedKeys = map[string][]*node{}
+		}
+		t.passedKeys[ev.Text] = heard
+	}
+	return consumed
+}
+
+// passKeyUp runs OnKeyUp of the views around an input that heard key go
+// down (passKeyDown).
+func (t *Tree) passKeyUp(ev driver.Event) {
+	heard := t.passedKeys[ev.Text]
+	delete(t.passedKeys, ev.Text)
+	e := KeyEvent{Key: ev.Text, Code: ev.KeyCode, Modifiers: ev.Modifiers, IsComposing: ev.Composing}
+	for _, p := range heard {
+		if fn := p.h.keyUp; fn != nil && p.alive() {
+			t.within(p.owner, func() { fn(e) })
+		}
+	}
+}
+
 // keyUp counts EventKeyUp ev's key as up and runs OnKeyUp of the view its down went to, a view gone or ID 0 hearing nothing.
 func (t *Tree) keyUp(ev driver.Event) {
 	t.holdKey(ev.Text, ev.KeyCode, -1)
 	n := t.node(ev.ID)
+	if n != nil && n.kind == driver.KindInput {
+		t.passKeyUp(ev)
+		return
+	}
 	if n == nil || n.h.keyUp == nil {
 		return
 	}
