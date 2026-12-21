@@ -11,6 +11,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvaslang"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasmesh"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
@@ -70,7 +71,7 @@ type Player struct {
 	tintColor              driver.Color
 	tintColorSpace         driver.ImageColorSpace
 	// lang is the language the text ops gave the context.
-	lang Lang
+	lang canvaslang.Lang
 }
 
 // NewPlayer returns a player into ctx, whose canvas has ratio pixels per

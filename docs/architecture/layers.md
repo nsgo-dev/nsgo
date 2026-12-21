@@ -70,6 +70,7 @@ nsgo
 │   │   ├── applelog                     Process diagnostics in Apple’s unified log
 │   │   ├── privacy                      Shared permissions of macOS and iOS, which microphone shares too
 │   │   ├── webstyle, canvas2d           Shared CSS and 2D canvas player of the web and mini programs
+│   │   ├── canvaslang                   Shared language of a 2D canvas's text, which the web measures in without the player
 │   │   ├── field, hover, finger         Shared input
 │   │   ├── scrollbar, textselect        Shared scrolling and selection
 │   │   ├── speechd                      speech-dispatcher's protocol, Linux's speaking

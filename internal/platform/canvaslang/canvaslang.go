@@ -1,6 +1,7 @@
 //go:build js && wasm
 
-package canvas2d
+// Package canvaslang gives the text of a canvas's 2D context a language: canvas2d's player sets it for the text it draws, and the web's text measurement for the text it measures. It is a package of its own, below both, so the web links it without canvas2d, which links only for an app that draws on a canvas (docs/architecture/layers.md, What an app links).
+package canvaslang
 
 import "syscall/js"
 

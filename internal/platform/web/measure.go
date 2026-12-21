@@ -8,7 +8,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/canvas2d"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvaslang"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -65,8 +65,8 @@ func oneLine(text string) bool {
 // textWidths measures and remembers texts' widths on a canvas.
 type textWidths struct {
 	ctx   js.Value
-	font  string        // the context's
-	lang  canvas2d.Lang // the context's language
+	font  string          // the context's
+	lang  canvaslang.Lang // the context's language
 	uses  int
 	sizes map[[3]string]driver.Points // by font, language and text
 	lines map[[2]string]driver.Points // a line's height, by font and line height, and language
@@ -91,7 +91,7 @@ func (w *textWidths) width(d *dom, font, lang, text string) driver.Points {
 		return w.keep(key, driver.Points(math.Ceil(v*64)/64))
 	}
 	if w.uses++; w.ctx.IsUndefined() || w.uses >= widthsKept {
-		w.uses, w.font, w.lang = 0, "", canvas2d.Lang{}
+		w.uses, w.font, w.lang = 0, "", canvaslang.Lang{}
 		if c := js.Global().Get("OffscreenCanvas"); c.Truthy() {
 			w.ctx = c.New(1, 1).Call("getContext", "2d")
 		} else {
