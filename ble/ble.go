@@ -215,7 +215,11 @@ type ScanOptions struct {
 
 // ScanResult is an advertisement from a device.
 type ScanResult struct {
-	Transport        Transport
+	Transport Transport
+	// Kind is a best-effort classification from Classic Class of Device, LE
+	// Appearance or advertised service UUIDs. It is DeviceKindUnknown when
+	// unavailable.
+	Kind             DeviceKind
 	DeviceID         DeviceID
 	Name             string
 	RSSI             int

@@ -26,7 +26,7 @@ func TestClassicScanResultConversion(t *testing.T) {
 	if !ok {
 		t.Fatal("bluezScanResult returned !ok")
 	}
-	if res.Transport != TransportClassic || res.Name != "Classic headset" || res.RSSI != -51 || len(res.ServiceUUIDs) != 1 || !res.Connectable {
+	if res.Transport != TransportClassic || res.Kind != DeviceKindPhone || res.Name != "Classic headset" || res.RSSI != -51 || len(res.ServiceUUIDs) != 1 || !res.Connectable {
 		t.Fatalf("bluezScanResult = %+v", res)
 	}
 	mac, err := decodeDeviceID(res.DeviceID)
@@ -43,8 +43,67 @@ func TestLEScanResultConversion(t *testing.T) {
 		"ManufacturerData": dbus.MakeVariant(map[uint16]dbus.Variant{42: dbus.MakeVariant(data)}),
 	})
 	data[0] = 0
-	if !ok || res.Transport != TransportLE || res.Name != "Heart rate monitor" || len(res.ManufacturerData) != 1 || res.ManufacturerData[0].CompanyID != 42 || !bytes.Equal(res.ManufacturerData[0].Data, []byte{1, 2}) {
+	if !ok || res.Transport != TransportLE || res.Kind != DeviceKindUnknown || res.Name != "Heart rate monitor" || len(res.ManufacturerData) != 1 || res.ManufacturerData[0].CompanyID != 42 || !bytes.Equal(res.ManufacturerData[0].Data, []byte{1, 2}) {
 		t.Fatalf("LE device = %+v", res)
+	}
+}
+
+func TestLinuxScanResultKind(t *testing.T) {
+	cases := []struct {
+		name  string
+		props map[string]dbus.Variant
+		want  DeviceKind
+	}{
+		{
+			"Classic Class",
+			map[string]dbus.Variant{
+				"Address": dbus.MakeVariant("12:34:56:78:9A:BC"),
+				"Class":   dbus.MakeVariant(uint32(0x0418)),
+			},
+			DeviceKindHeadphones,
+		},
+		{
+			"LE Appearance",
+			map[string]dbus.Variant{
+				"Address":    dbus.MakeVariant("12:34:56:78:9A:BC"),
+				"Appearance": dbus.MakeVariant(uint16(0x0040)),
+			},
+			DeviceKindPhone,
+		},
+		{
+			"LE Class fallback",
+			map[string]dbus.Variant{
+				"Address": dbus.MakeVariant("12:34:56:78:9A:BC"),
+				"Class":   dbus.MakeVariant(int32(0x0100)),
+			},
+			DeviceKindComputer,
+		},
+		{
+			"service UUID",
+			map[string]dbus.Variant{
+				"Address": dbus.MakeVariant("12:34:56:78:9A:BC"),
+				"UUIDs":   dbus.MakeVariant([]string{"00001108-0000-1000-8000-00805f9b34fb"}),
+			},
+			DeviceKindHeadset,
+		},
+		{
+			"unknown",
+			map[string]dbus.Variant{
+				"Address": dbus.MakeVariant("12:34:56:78:9A:BC"),
+			},
+			DeviceKindUnknown,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, ok := bluezScanResult(TransportLE, tc.props)
+			if !ok {
+				t.Fatal("bluezScanResult returned !ok")
+			}
+			if res.Kind != tc.want {
+				t.Fatalf("Kind = %v, want %v", res.Kind, tc.want)
+			}
+		})
 	}
 }
 

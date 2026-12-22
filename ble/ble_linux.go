@@ -402,8 +402,17 @@ func bluezScanResult(transport Transport, props map[string]dbus.Variant) (ScanRe
 		connectable = v
 		connectableKnown = true
 	}
+	class := uint32(0)
+	if v, ok := props["Class"]; ok {
+		class = variantUint32(v, 0)
+	}
+	appearance := uint16(0)
+	if v, ok := props["Appearance"]; ok {
+		appearance = variantUint16(v, 0)
+	}
 	return ScanResult{
 		Transport:        transport,
+		Kind:             classifyDevice(class, appearance, serviceUUIDs),
 		DeviceID:         encodeDeviceID(mac),
 		Name:             name,
 		RSSI:             rssi,
@@ -1258,6 +1267,31 @@ func (b *linuxBackend) subscribe(conn, characteristic uint64, onValue func([]byt
 		return nil
 	}
 	return stop, nil
+}
+
+// Variant helper for BlueZ integer properties.
+func variantUint32(v dbus.Variant, fallback uint32) uint32 {
+	switch n := v.Value().(type) {
+	case uint32:
+		return n
+	case int32:
+		if n >= 0 {
+			return uint32(n)
+		}
+	case uint16:
+		return uint32(n)
+	case int16:
+		if n >= 0 {
+			return uint32(n)
+		}
+	case uint64:
+		return uint32(n)
+	case int64:
+		if n >= 0 {
+			return uint32(n)
+		}
+	}
+	return fallback
 }
 
 // Variant helper for peripheral D-Bus method options.
