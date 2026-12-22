@@ -58,7 +58,7 @@ var (
 	winAwakeReleaseAll     driver.Service[func(*window)]
 	winCustomCursor        driver.Service[func(*window, *driver.CustomCursor) uintptr]
 	winTrayApply           driver.Service[func(*window, driver.TrayConfig)]
-	winTrayMenu            driver.Service[func(*window, uint32, []driver.MenuEntry, uint32)]
+	winTrayMenu            driver.Service[func(*window, uint32, []driver.MenuEntry, uint32, bool)]
 	winTrayRemoveAll       driver.Service[func(*window)]
 	winCustomCursorClose   driver.Service[func(*window)]
 	winMenuIcons           driver.Service[func(*window, driver.MenuIcon) uintptr]

@@ -171,3 +171,138 @@ func TestOverlayPopupShowsBackdropMaterial(t *testing.T) {
 		t.Fatalf("placed at %v,%v, want the popup's motion room %v in", p.left, p.top, room)
 	}
 }
+
+// TestOverlayPopupLayeredOnlyWhileCrossing verifies that overlay popup HWNDs
+// start non-layered and toggle WS_EX_LAYERED | WS_EX_TRANSPARENT together with
+// opaque alpha only while passing the pointer to another thread's window.
+func TestOverlayPopupLayeredOnlyWhileCrossing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	getLayeredAttrs := user32.NewProc("GetLayeredWindowAttributes")
+	app := func(cx *core.Scope) core.Node {
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(150),
+				Width: core.Pt(80), Height: core.Pt(30), Background: driver.RGB(0xcccccc)}},
+			core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart,
+				Style: core.Style{Width: core.Pt(120), Height: core.Pt(150), Background: driver.RGB(0x2244aa)}},
+		}}
+	}
+	hwnd := startApp(t, "nsgo-overlay-crossing", app, 300, 200)
+	setForegroundWindow.Call(hwnd)
+
+	var popup uintptr
+	for deadline := time.Now().Add(5 * time.Second); popup == 0; time.Sleep(20 * time.Millisecond) {
+		onMain(t, hwnd, func(w *window) {
+			if len(w.overlayPopups) == 1 && w.overlayPopups[0].shown {
+				popup = w.overlayPopups[0].hwnd
+			}
+		})
+		if time.Now().After(deadline) {
+			t.Fatal("overlay popup did not show")
+		}
+	}
+
+	const both = uintptr(wsExLayered | wsExTransparent)
+	onMain(t, hwnd, func(w *window) {
+		ex, _, _ := getWindowLongPtrW.Call(popup, gwlExStyle)
+		if ex&both != 0 {
+			t.Errorf("initial popup exstyle has layered/transparent bits set: %#x", ex)
+		}
+		setPopupCrossing(popup, true)
+		ex, _, _ = getWindowLongPtrW.Call(popup, gwlExStyle)
+		if ex&both != both {
+			t.Errorf("crossing=true exstyle = %#x, want both WS_EX_LAYERED and WS_EX_TRANSPARENT", ex)
+		}
+		var alpha byte
+		var flags uint32
+		r, _, _ := getLayeredAttrs.Call(popup, 0, uintptr(unsafe.Pointer(&alpha)), uintptr(unsafe.Pointer(&flags)))
+		if r == 0 || alpha != 255 || flags != lwaAlpha {
+			t.Errorf("GetLayeredWindowAttributes = (ok=%d, alpha=%d, flags=%#x), want (nonzero, 255, %#x)", r, alpha, flags, lwaAlpha)
+		}
+		setPopupCrossing(popup, false)
+		ex, _, _ = getWindowLongPtrW.Call(popup, gwlExStyle)
+		if ex&both != 0 {
+			t.Errorf("crossing=false exstyle = %#x, want layered/transparent cleared", ex)
+		}
+		if popupOverOtherThread(popup, point{X: -10000, Y: -10000}) {
+			t.Error("popupOverOtherThread returned true for a point far outside the popup")
+		}
+	})
+}
+
+// TestOverlayPopupActivationDismissal verifies that WM_ACTIVATE(WA_INACTIVE)
+// keeps a window's popup open when activating its own popup, dismisses it when
+// activating another window or another window's popup, and does not double-fire
+// EventPressOutside when WM_ACTIVATEAPP(0) follows WM_ACTIVATE(WA_INACTIVE).
+func TestOverlayPopupActivationDismissal(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	var outside atomic.Int32
+	app := func(cx *core.Scope) core.Node {
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(150),
+				Width: core.Pt(80), Height: core.Pt(30), Background: driver.RGB(0xcccccc)}},
+			core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart,
+				OnPressOutside: func(core.Point) { outside.Add(1) },
+				Style:          core.Style{Width: core.Pt(120), Height: core.Pt(150), Background: driver.RGB(0x2244aa)}},
+		}}
+	}
+	hwnd := startApp(t, "nsgo-overlay-activate", app, 300, 200)
+	setForegroundWindow.Call(hwnd)
+
+	var popup uintptr
+	for deadline := time.Now().Add(5 * time.Second); popup == 0; time.Sleep(20 * time.Millisecond) {
+		onMain(t, hwnd, func(w *window) {
+			if len(w.overlayPopups) == 1 && w.overlayPopups[0].shown {
+				popup = w.overlayPopups[0].hwnd
+			}
+		})
+		if time.Now().After(deadline) {
+			t.Fatal("overlay popup did not show")
+		}
+	}
+
+	// 1. Deactivating toward the window's own popup must NOT fire OnPressOutside.
+	outside.Store(0)
+	onMain(t, hwnd, func(w *window) {
+		wndProc(hwnd, wmActivate, 0, popup)
+	})
+	time.Sleep(100 * time.Millisecond)
+	if got := outside.Load(); got != 0 {
+		t.Fatalf("WM_ACTIVATE(WA_INACTIVE, ownPopup) fired OnPressOutside %d times, want 0", got)
+	}
+
+	// 2. Deactivating toward another window (or another window's popup HWND) MUST dismiss.
+	onMain(t, hwnd, func(w *window) {
+		wndProc(hwnd, wmActivate, 0, popup+0x1000)
+	})
+	for deadline := time.Now().Add(3 * time.Second); outside.Load() == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("WM_ACTIVATE(WA_INACTIVE, otherHwnd) did not fire OnPressOutside")
+		}
+	}
+	if got := outside.Load(); got != 1 {
+		t.Fatalf("WM_ACTIVATE(WA_INACTIVE, otherHwnd) fired OnPressOutside %d times, want 1", got)
+	}
+
+	// 3. App switch sends WM_ACTIVATE(WA_INACTIVE, 0) followed by WM_ACTIVATEAPP(0):
+	// top-level window must fire OnPressOutside only once.
+	outside.Store(0)
+	onMain(t, hwnd, func(w *window) {
+		wndProc(hwnd, wmActivate, 0, 0)
+		wndProc(hwnd, wmActivateApp, 0, 0)
+	})
+	for deadline := time.Now().Add(3 * time.Second); outside.Load() == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("app switch did not fire OnPressOutside")
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := outside.Load(); got != 1 {
+		t.Fatalf("WM_ACTIVATE + WM_ACTIVATEAPP fired OnPressOutside %d times, want 1", got)
+	}
+}

@@ -943,14 +943,15 @@ type TrayOptions struct {
 // Its methods do nothing on a nil Tray, which NewTray returns where the
 // platform has no tray support.
 type Tray struct {
-	rt      *runtime
-	owner   *Scope
-	opts    TrayOptions
-	cfg     driver.TrayConfig
-	view    *Window
-	bounds  Bounds // the rectangle reported by the latest native click
-	visible *Signal[bool]
-	removed bool
+	rt        *runtime
+	owner     *Scope
+	opts      TrayOptions
+	cfg       driver.TrayConfig
+	view      *Window
+	bounds    Bounds // the rectangle reported by the latest native click
+	visible   *Signal[bool]
+	removed   bool
+	menuScope *Scope
 	// click is clicked, which NewTray sets, so an app without a tray icon links none of its menus' and panels' handling.
 	click func(*Tray, driver.Event)
 }
@@ -1044,6 +1045,10 @@ func (tr *Tray) Remove() {
 		return
 	}
 	tr.removed = true
+	if tr.menuScope != nil {
+		tr.menuScope.Dispose()
+		tr.menuScope = nil
+	}
 	tr.visible.Set(false)
 	delete(tr.rt.trays, tr.cfg.ID)
 	if !tr.rt.root.Disposed() {
@@ -1073,17 +1078,52 @@ func (tr *Tray) clicked(ev driver.Event) {
 }
 
 // showMenu shows the icon's menu, which reports as context menus do.
+// Reactive signals read by TrayOptions.Menu keep updating the open menu via
+// ItemTrayMenu{Update: true} until the menu closes or the tray is removed.
 func (tr *Tray) showMenu() {
 	t := tr.rt.tree
-	var items []MenuItem
-	t.within(tr.owner, func() { items = tr.opts.Menu() })
 	t.popupClosed(t.popup.id, false)
+	if tr.menuScope != nil {
+		tr.menuScope.Dispose()
+		tr.menuScope = nil
+	}
 	t.alertID++
-	t.popup = popupMenu{id: t.alertID, actions: map[uint32]menuAction{}, owner: tr.owner}
-	entries := t.menuEntries(items, tr.owner, t.popup.actions)
-	t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemTrayMenu, Count: t.popup.id,
-		Payload: &driver.TrayMenu{Tray: &driver.TrayConfig{ID: tr.cfg.ID}, Menu: entries}})
-	t.changed = true
+	popupID := t.alertID
+	scope := tr.owner.Child()
+	tr.menuScope = scope
+	t.popup = popupMenu{
+		id:      popupID,
+		actions: map[uint32]menuAction{},
+		owner:   tr.owner,
+		closed: func() {
+			if tr.menuScope == scope {
+				tr.menuScope = nil
+				scope.Dispose()
+			}
+		},
+	}
+	first := true
+	scope.renderEffect(func() {
+		if tr.removed || t.popup.id != popupID {
+			return
+		}
+		items := tr.opts.Menu()
+		if !first {
+			clear(t.popup.actions)
+		}
+		entries := t.menuEntries(items, tr.owner, t.popup.actions)
+		t.commands = append(t.commands, driver.MountItem{
+			Kind:  driver.ItemTrayMenu,
+			Count: popupID,
+			Payload: &driver.TrayMenu{
+				Tray:   &driver.TrayConfig{ID: tr.cfg.ID},
+				Menu:   entries,
+				Update: !first,
+			},
+		})
+		t.changed = true
+		first = false
+	})
 }
 
 type hotKey struct {

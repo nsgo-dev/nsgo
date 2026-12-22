@@ -349,11 +349,46 @@ func (sh *boxShadow) release() {
 	}
 }
 
+// outerShadowKey identifies a baked outer box-shadow bitmap. w and h are the
+// compact dimensions from planOuterShadow so cards of different sizes with the
+// same shadow look share one bitmap.
+type outerShadowKey struct {
+	w, h, dx, dy, sigma, spread, scale float32
+	radii                              driver.Corners
+	continuous                         bool
+	color                              driver.Color
+}
+
+// bakedShadow is an outer box shadow baked into a Direct2D bitmap with the
+// view's own box already cut out (D2D1_COMPOSITE_MODE_DESTINATION_OUT).
+type bakedShadow struct {
+	bitmap   *comObject
+	x, y     float32
+	w, h     float32
+	bytes    int
+	lastUsed uint64
+}
+
+func (b *bakedShadow) release() {
+	if b != nil {
+		releaseAll(&b.bitmap)
+	}
+}
+
 // drawBoxShadows draws the box shadows of one kind, the first on top:
-// outer ones under the box and outside it, inset ones over the background
-// inside the padding box.
+// outer ones under the box and outside it (baked nine-sliced), inset ones
+// over the background inside the padding box.
 func (p *painter) drawBoxShadows(v *view, s *driver.ViewStyle, b *box, shadows []driver.BoxShadow, inset bool) {
 	if b.w <= 0 || b.h <= 0 {
+		return
+	}
+	if !inset {
+		for _, sh := range slices.Backward(shadows) {
+			if sh.Inset || !visible(sh.Color) {
+				continue
+			}
+			p.drawOuterBoxShadow(b, sh)
+		}
 		return
 	}
 	widths := s.Borders
@@ -361,14 +396,11 @@ func (p *painter) drawBoxShadows(v *view, s *driver.ViewStyle, b *box, shadows [
 		widths = driver.All(s.BorderWidth)
 	}
 	for _, sh := range slices.Backward(shadows) {
-		if sh.Inset != inset || !visible(sh.Color) {
+		if !sh.Inset || !visible(sh.Color) {
 			continue
 		}
 		key := boxShadowKey{w: b.w, h: b.h, sigma: float32(sh.Blur) / 2, spread: float32(sh.Spread), scale: p.scale,
-			radii: b.radii, continuous: b.continuous, inset: inset, color: sh.Color}
-		if inset {
-			key.borders = widths
-		}
+			radii: b.radii, continuous: b.continuous, inset: true, borders: widths, color: sh.Color}
 		cached := v.boxShadows[key]
 		if cached == nil || cached.generation != gfxGeneration {
 			cached.release()
@@ -385,25 +417,218 @@ func (p *painter) drawBoxShadows(v *view, s *driver.ViewStyle, b *box, shadows [
 			v.shadowsUsed = map[boxShadowKey]bool{}
 		}
 		v.shadowsUsed[key] = true
-		// The mask: outside the box, or the padding box.
-		var mask *comObject
-		if inset {
-			inner := driver.InnerRadii(b.radii, widths)
-			x, y := float64(widths.Left), float64(widths.Top)
-			segs := driver.EllipticRect(nil, x, y, float64(b.w)-x-float64(widths.Right), float64(b.h)-y-float64(widths.Bottom),
-				inner, b.continuous, false)
-			mask = p.pathGeometry(d2dFillWinding, func(sink *comObject) { addSegments(sink, segs) })
-		} else {
-			far := float64(key.sigma*3+key.spread) + math.Abs(float64(sh.Offset.X)) + math.Abs(float64(sh.Offset.Y)) + 1
-			segs := driver.RoundedRect(nil, -far, -far, float64(b.w)+2*far, float64(b.h)+2*far, driver.Corners{}, false, false)
-			segs = driver.RoundedRect(segs, 0, 0, float64(b.w), float64(b.h), b.radii, b.continuous, false)
-			mask = p.pathGeometry(d2dFillAlternate, func(sink *comObject) { addSegments(sink, segs) })
-		}
+		// The mask: the padding box.
+		inner := driver.InnerRadii(b.radii, widths)
+		x, y := float64(widths.Left), float64(widths.Top)
+		segs := driver.EllipticRect(nil, x, y, float64(b.w)-x-float64(widths.Right), float64(b.h)-y-float64(widths.Bottom),
+			inner, b.continuous, false)
+		mask := p.pathGeometry(d2dFillWinding, func(sink *comObject) { addSegments(sink, segs) })
 		p.pushLayer(1, mask)
 		mask.release()
 		at := pointF{float32(sh.Offset.X), float32(sh.Offset.Y)}
 		p.dc.call(dcDrawImage, cached.image.ptr(), uintptr(unsafe.Pointer(&at)), 0, d2dInterpolationLinear, 0)
 		p.pop()
+	}
+}
+
+// drawOuterBoxShadow bakes and caches sh at compact dimensions and draws it
+// either whole or nine-sliced across b's full size.
+func (p *painter) drawOuterBoxShadow(b *box, sh driver.BoxShadow) {
+	plan := planOuterShadow(b.w, b.h, b.radii, b.continuous, sh, p.scale)
+	if !plan.ok {
+		return
+	}
+	key := outerShadowKey{
+		w:          plan.cw,
+		h:          plan.ch,
+		dx:         float32(sh.Offset.X),
+		dy:         float32(sh.Offset.Y),
+		sigma:      max(float32(sh.Blur), 0) / 2,
+		spread:     float32(sh.Spread),
+		scale:      plan.bakeScale,
+		radii:      b.radii,
+		continuous: b.continuous,
+		color:      sh.Color,
+	}
+	baked := p.outerShadowBitmap(key, plan)
+	if baked == nil {
+		return
+	}
+	if !plan.nineSliced {
+		dst := rectF{baked.x, baked.y, baked.x + baked.w, baked.y + baked.h}
+		p.dc.callF(rtDrawBitmap, 0b100, baked.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, 0)
+		return
+	}
+	xs, nx := shadowSliceSpans(baked.w, plan.cw, b.w, plan.bakeScale)
+	ys, ny := shadowSliceSpans(baked.h, plan.ch, b.h, plan.bakeScale)
+	for yi := range ny {
+		sy := ys[yi]
+		for xi := range nx {
+			sx := xs[xi]
+			dst := rectF{baked.x + sx.dst0, baked.y + sy.dst0, baked.x + sx.dst1, baked.y + sy.dst1}
+			src := rectF{sx.src0, sy.src0, sx.src1, sy.src1}
+			p.dc.callF(rtDrawBitmap, 0b100, baked.bitmap.ptr(), uintptr(unsafe.Pointer(&dst)), f32(1), d2dInterpolationLinear, uintptr(unsafe.Pointer(&src)))
+		}
+	}
+}
+
+// outerShadowBitmap fetches or bakes the cached outer box-shadow bitmap for key.
+func (p *painter) outerShadowBitmap(key outerShadowKey, plan outerShadowPlan) *bakedShadow {
+	g := p.g
+	if g == nil || g.bake == nil {
+		return nil
+	}
+	g.outerShadowClock++
+	if g.outerShadows != nil {
+		if b := g.outerShadows[key]; b != nil {
+			b.lastUsed = g.outerShadowClock
+			return b
+		}
+	}
+	b := p.bakeOuterShadow(key, plan)
+	if b == nil {
+		return nil
+	}
+	b.lastUsed = g.outerShadowClock
+	if g.outerShadows == nil {
+		g.outerShadows = map[outerShadowKey]*bakedShadow{}
+	}
+	g.outerShadows[key] = b
+	g.outerShadowBytes += b.bytes
+	g.evictOuterShadows(key)
+	return b
+}
+
+// evictOuterShadows releases least-recently-used outer shadow bitmaps while
+// the shared cache exceeds its entry or byte budget, keeping keep intact.
+func (g *gfx) evictOuterShadows(keep outerShadowKey) {
+	for len(g.outerShadows) > 1 && (len(g.outerShadows) > outerShadowCacheMaxCount || g.outerShadowBytes > outerShadowCacheMaxBytes) {
+		var victimKey outerShadowKey
+		var victim *bakedShadow
+		for k, b := range g.outerShadows {
+			if k == keep {
+				continue
+			}
+			if victim == nil || b.lastUsed < victim.lastUsed {
+				victimKey, victim = k, b
+			}
+		}
+		if victim == nil {
+			break
+		}
+		g.outerShadowBytes -= victim.bytes
+		victim.release()
+		delete(g.outerShadows, victimKey)
+	}
+}
+
+// recordShadowGeometry records geometry filled with color into a command list
+// on bake at scale.
+func recordShadowGeometry(bake *comObject, scale float32, geometry *comObject, col colorF) *comObject {
+	var list *comObject
+	if failed(bake.call(dcCreateCommandList, uintptr(unsafe.Pointer(&list)))) || list == nil {
+		return nil
+	}
+	bake.call(dcSetTarget, list.ptr())
+	bake.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+	bake.call(rtBeginDraw)
+	t := identity.d2d()
+	bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+	var brush *comObject
+	bake.call(rtCreateSolidColorBrush, uintptr(unsafe.Pointer(&col)), 0, uintptr(unsafe.Pointer(&brush)))
+	if brush != nil {
+		bake.call(rtFillGeometry, geometry.ptr(), brush.ptr(), 0)
+		brush.release()
+	}
+	hr := bake.call(rtEndDraw, 0, 0)
+	bake.call(dcSetTarget, 0)
+	if failed(hr) || failed(list.call(commandListClose)) {
+		list.release()
+		return nil
+	}
+	return list
+}
+
+// bakeOuterShadow rasterizes the outer shadow for key into a premultiplied
+// BGRA bitmap with the view's own box cut out so translucent views never show
+// the shadow behind them.
+func (p *painter) bakeOuterShadow(key outerShadowKey, plan outerShadowPlan) *bakedShadow {
+	s := float64(key.spread)
+	shapeSegs := driver.RoundedRect(nil, float64(key.dx)-s, float64(key.dy)-s,
+		float64(plan.cw)+2*s, float64(plan.ch)+2*s, key.radii.Inset(-driver.Points(key.spread)), key.continuous, false)
+	shapeGeom := p.pathGeometry(d2dFillWinding, func(sink *comObject) { addSegments(sink, shapeSegs) })
+	if shapeGeom == nil {
+		return nil
+	}
+	defer shapeGeom.release()
+	cutSegs := driver.RoundedRect(nil, 0, 0, float64(plan.cw), float64(plan.ch), key.radii, key.continuous, false)
+	cutGeom := p.pathGeometry(d2dFillWinding, func(sink *comObject) { addSegments(sink, cutSegs) })
+	if cutGeom == nil {
+		return nil
+	}
+	defer cutGeom.release()
+
+	bake := p.g.bake
+	paintList := recordShadowGeometry(bake, plan.bakeScale, shapeGeom, colorOf(key.color))
+	if paintList == nil {
+		return nil
+	}
+	defer paintList.release()
+	cutList := recordShadowGeometry(bake, plan.bakeScale, cutGeom, colorF{1, 1, 1, 1})
+	if cutList == nil {
+		return nil
+	}
+	defer cutList.release()
+
+	props := bitmapProperties1{
+		format:    dxgiFormatBGRA,
+		alphaMode: d2dAlphaPremultiplied,
+		dpiX:      96 * plan.bakeScale,
+		dpiY:      96 * plan.bakeScale,
+		options:   d2dBitmapTarget,
+	}
+	var bmp *comObject
+	if failed(bake.callSize(dcCreateBitmap, plan.pxW, plan.pxH, 0, 0,
+		uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&bmp)))) || bmp == nil {
+		return nil
+	}
+	bake.call(dcSetTarget, bmp.ptr())
+	bake.callF(rtSetDpi, 0b11, f32(96*plan.bakeScale), f32(96*plan.bakeScale))
+	bake.call(rtBeginDraw)
+	clearCol := colorF{}
+	bake.call(rtClear, uintptr(unsafe.Pointer(&clearCol)))
+	t := translation(-float64(plan.rx), -float64(plan.ry)).d2d()
+	bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))
+
+	var blurEffect, blurred *comObject
+	src := paintList
+	if key.sigma > 0 {
+		if !failed(bake.call(dcCreateEffect, uintptr(unsafe.Pointer(&clsidGaussianBlur)), uintptr(unsafe.Pointer(&blurEffect)))) && blurEffect != nil {
+			sigma := key.sigma
+			blurEffect.call(effectSetValue, 0, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)
+			blurEffect.call(effectSetInput, 0, paintList.ptr(), 1)
+			blurEffect.call(effectGetOutput, uintptr(unsafe.Pointer(&blurred)))
+			if blurred != nil {
+				src = blurred
+			}
+		}
+	}
+	bake.call(dcDrawImage, src.ptr(), 0, 0, d2dInterpolationLinear, 0)
+	bake.call(dcDrawImage, cutList.ptr(), 0, 0, d2dInterpolationLinear, compositeDstOut)
+	hr := bake.call(rtEndDraw, 0, 0)
+	bake.call(dcSetTarget, 0)
+	releaseAll(&blurred, &blurEffect)
+	if failed(hr) {
+		bmp.release()
+		return nil
+	}
+	return &bakedShadow{
+		bitmap: bmp,
+		x:      plan.rx,
+		y:      plan.ry,
+		w:      plan.rw,
+		h:      plan.rh,
+		bytes:  int(plan.pxW) * int(plan.pxH) * 4,
 	}
 }
 

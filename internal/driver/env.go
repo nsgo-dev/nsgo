@@ -71,6 +71,13 @@ type Environment struct {
 	// IncreaseContrast says the user asked the system for stronger contrast.
 	IncreaseContrast bool
 	ScreenReader     bool
+	// KeyboardCues is the system's preference for showing keyboard focus cues
+	// (Windows' "Underline access keys", SPI_GETKEYBOARDCUES): KeyboardCuesOn
+	// shows focus-visible: whatever moved the focus, KeyboardCuesOff hides it
+	// until a key is typed (an initial autofocus shows none, Windows'
+	// UISF_HIDEFOCUS), and KeyboardCuesUnspecified (zero) keeps the default
+	// where initial focus before any input shows.
+	KeyboardCues uint8
 	// Captions says the user enabled closed captions or subtitles system-wide.
 	Captions bool
 	// MonoAudio says the user asked to combine stereo audio channels into mono.
@@ -547,6 +554,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.ReduceMotion == other.ReduceMotion &&
 		e.IncreaseContrast == other.IncreaseContrast &&
 		e.ScreenReader == other.ScreenReader &&
+		e.KeyboardCues == other.KeyboardCues &&
 		e.Captions == other.Captions &&
 		e.MonoAudio == other.MonoAudio &&
 		e.DifferentiateWithoutColor == other.DifferentiateWithoutColor &&
@@ -665,6 +673,17 @@ func sameNetwork(a, b *Network) bool {
 	}
 	return *a == *b
 }
+
+// KeyboardCues values for Environment.KeyboardCues.
+const (
+	// KeyboardCuesUnspecified indicates the platform exposes no keyboard-cues
+	// preference; initial focus before any input shows focus-visible:.
+	KeyboardCuesUnspecified uint8 = iota
+	// KeyboardCuesOff hides focus-visible: before any input until a key is typed.
+	KeyboardCuesOff
+	// KeyboardCuesOn shows focus-visible: for every focus, including pointer-moved focus.
+	KeyboardCuesOn
+)
 
 // VerticalBarEdge is the edge where the system places a vertical bar.
 type VerticalBarEdge uint8

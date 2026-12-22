@@ -1569,6 +1569,9 @@ func (t *Tree) SetEnvironment(env Environment) {
 		env.Lazy &^= keep
 	}
 	t.reported = env
+	if env.KeyboardCues != previous.KeyboardCues {
+		t.keyboardCuesChanged()
+	}
 	if env.Locale != previous.Locale || t.reportedLocale.Load() == nil {
 		loc := env.Locale
 		t.reportedLocale.Store(&loc)
@@ -1676,6 +1679,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.NotificationImage = env.NotificationImage
 	previous.CanQuickLook = env.CanQuickLook
 	previous.ScreenColor = env.ScreenColor
+	previous.KeyboardCues = env.KeyboardCues
 	previous.DiscoverServices = env.DiscoverServices
 	previous.DeviceName = env.DeviceName
 	previous.DeviceModel = env.DeviceModel
@@ -2547,23 +2551,43 @@ func (t *Tree) inputModality(m uint32) {
 
 // focusShows reports whether the focus coming to n shows (focus-visible:),
 // as CSS's :focus-visible decides: an input that edits always shows it,
-// as it takes typing, and any other view unless the last input was a
-// pointer. So Tab, a group's arrows and a shortcut show it, a press or a
-// tap does not, and a move the app makes shows it after a key and not
-// after a press. Before any input it shows, as a browser's autofocus.
+// as it takes typing; when the system's keyboard cues setting is on every
+// focus shows it; otherwise any view shows it when the keyboard moved the
+// focus. Before any input it shows, as a browser's autofocus, except where
+// the system hides keyboard cues until a key (KeyboardCuesOff, Windows'
+// UISF_HIDEFOCUS start).
 func (t *Tree) focusShows(n *node) bool {
 	edits := n.kind == driver.KindInput && n.input != nil && !n.input.config.Readonly && !n.input.config.Disabled
-	return edits || t.keyboardMovesFocus()
+	return edits || t.reported.KeyboardCues == driver.KeyboardCuesOn || t.keyboardMovesFocus()
 }
 
 // keyboardMovesFocus reports whether the focus moving now is the
-// keyboard's, by the surface's last input: unless that was a pointer.
-// focus-visible: (focusShows) and the tooltips the focus shows
-// (updateFocusHint) follow it, the tooltips with no exception for an
-// input that edits, so a click into a field leaves its tooltip to the
-// pointer.
+// keyboard's, by the surface's last input: keyboard input shows it, pointer
+// input does not, and before any input it counts unless the system hides
+// keyboard cues until a key (KeyboardCuesOff). focus-visible: (focusShows)
+// and the tooltips the focus shows (updateFocusHint) follow it, the
+// tooltips with no exception for an input that edits, so a click into a
+// field leaves its tooltip to the pointer.
 func (t *Tree) keyboardMovesFocus() bool {
-	return t.modality != driver.ModalityPointer
+	if t.modality == 0 {
+		return t.reported.KeyboardCues != driver.KeyboardCuesOff
+	}
+	return t.modality == driver.ModalityKeyboard
+}
+
+// keyboardCuesChanged re-evaluates whether the currently focused view shows
+// focus-visible: when Environment.KeyboardCues changes, without waiting for
+// focus to move.
+func (t *Tree) keyboardCuesChanged() {
+	if t.focus == nil {
+		return
+	}
+	shows := t.focusShows(t.focus)
+	if shows != t.focusVisible {
+		t.focusVisible = shows
+		t.focusMoved = true
+		t.changed = true
+	}
 }
 
 // updateFocusHint shows the tooltip of the view the keyboard moved the

@@ -120,6 +120,7 @@ var (
 const (
 	spiGetScreenReader        = 0x0046
 	spiGetHighContrast        = 0x0042
+	spiGetKeyboardCues        = 0x100A
 	spiGetClientAreaAnimation = 0x1042
 	spiGetWheelScrollLines    = 0x0068
 	spiGetWheelScrollChars    = 0x006C
@@ -241,6 +242,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		ReduceMotion:            !systemFlag(spiGetClientAreaAnimation, true),
 		IncreaseContrast:        highContrastEnabled(),
 		ScreenReader:            systemFlag(spiGetScreenReader, false),
+		KeyboardCues:            keyboardCuesSetting(systemFlag(spiGetKeyboardCues, false)),
 		MonoAudio:               regDWORD(`Software\Microsoft\Multimedia\Audio`, "AccessibilityMonoMixState", 0) != 0,
 		ScreenColor:             true,
 		RTL:                     rightToLeft(locale),
@@ -748,6 +750,15 @@ func systemFlag(action uintptr, fallback bool) bool {
 		return fallback
 	}
 	return on != 0
+}
+
+// keyboardCuesSetting maps Windows' SPI_GETKEYBOARDCUES ("Underline access keys")
+// boolean to driver.Environment.KeyboardCues.
+func keyboardCuesSetting(on bool) uint8 {
+	if on {
+		return driver.KeyboardCuesOn
+	}
+	return driver.KeyboardCuesOff
 }
 
 // readWheelSettings reads how far the user set a wheel's notch and tilt

@@ -65,6 +65,31 @@ func TestCopyUTF16Terminated(t *testing.T) {
 	if dst[0] != 0 {
 		t.Fatalf("dst[0] = %d, want 0", dst[0])
 	}
+
+	// A surrogate pair (emoji, 2 UTF-16 units) straddling the buffer limit must
+	// not be split into a lone high surrogate (e.g. NOTIFYICONDATAW.szTip[128]).
+	var tip [128]uint16
+	prefix := make([]byte, 126)
+	for i := range prefix {
+		prefix[i] = 'a'
+	}
+	copyUTF16Terminated(tip[:], string(prefix)+"\U0001F600b")
+	nul := slices.Index(tip[:], 0)
+	if nul != 126 {
+		t.Fatalf("surrogate-boundary length = %d, want 126 (must not split surrogate pair)", nul)
+	}
+	for i, u := range tip[:nul] {
+		if utf16.IsSurrogate(rune(u)) {
+			t.Fatalf("unexpected lone surrogate 0x%x at index %d", u, i)
+		}
+	}
+	// A surrogate pair that fits completely (125 + 2 = 127 <= 127) is preserved intact.
+	var tipFit [128]uint16
+	copyUTF16Terminated(tipFit[:], string(prefix[:125])+"\U0001F600b")
+	nulFit := slices.Index(tipFit[:], 0)
+	if nulFit != 127 || string(utf16.Decode(tipFit[:nulFit])) != string(prefix[:125])+"\U0001F600" {
+		t.Fatalf("surrogate fitting at limit = len %d (%q), want len 127 with intact emoji", nulFit, string(utf16.Decode(tipFit[:max(nulFit, 0)])))
+	}
 }
 
 func TestOpenDialogFilterHandlesNUL(t *testing.T) {

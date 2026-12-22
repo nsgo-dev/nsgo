@@ -31,12 +31,16 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 const (
 	// deviceLostTimer retries rendering after consecutive D3D/D2D device-loss
 	// failures with bounded exponential backoff instead of spinning WM_PAINT.
 	deviceLostTimer = 7
+	// swapRetryTimer retries per-window transient swap-chain setup, resize,
+	// draw, and present failures with a bounded backoff schedule.
+	swapRetryTimer = 9
 )
 
 var (
@@ -45,7 +49,7 @@ var (
 	gfxRecovery deviceLostBackoff
 
 	// Indirections for unit tests verifying multi-window device-loss recovery
-	// and timer backoff without touching live Win32 HWNDs or COM devices.
+	// and bounded swap-chain retry without touching live Win32 HWNDs or COM devices.
 	setTimerFn = func(hwnd, id, elapse uintptr) uintptr {
 		r, _, _ := setTimer.Call(hwnd, id, elapse, 0)
 		return r
@@ -56,8 +60,24 @@ var (
 	invalidateRectFn = func(hwnd uintptr) {
 		invalidateRect.Call(hwnd, 0, 0)
 	}
-	deviceLostNowFn = time.Now
-	deviceLostFn    = deviceLost
+	getClientRectFn = func(hwnd uintptr) rect {
+		var r rect
+		getClientRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		return r
+	}
+	isWindowPaintableFn = func(hwnd uintptr) bool {
+		if hwnd == 0 {
+			return false
+		}
+		visible, _, _ := isWindowVisible.Call(hwnd)
+		return visible != 0 && !isIconicWindow(hwnd)
+	}
+	devicesFn         = devices
+	newSwapChainFn    = newSwapChain
+	resizeSwapChainFn = func(s *swapChain, width, height uint32) error { return s.resize(width, height) }
+	targetBitmapFn    = func(s *swapChain, g *gfx, scale float32) (*comObject, error) { return s.targetBitmap(g, scale) }
+	deviceLostNowFn   = time.Now
+	deviceLostFn      = deviceLost
 )
 
 // matrix is an affine transform: x' = a x + c y + e, y' = b x + d y + f,
@@ -523,24 +543,23 @@ func (w *window) frame() {
 		w.drawTray()
 		return
 	}
-	if gfxRecovery.pending {
+	if gfxRecovery.pending || w.swapRetry.pending {
 		w.damage.whole = true
 		return
 	}
-	var client rect
-	getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
+	w.swapRetry.disarm()
+	client := getClientRectFn(w.hwnd)
 	if client.empty() {
 		return
 	}
-	g, err := devices()
+	g, err := devicesFn()
 	if err != nil {
-		if isDeviceLostErr(err) || gfxRecovery.consecutive > 0 {
-			w.lostHR(errHR(err))
-		}
+		w.handleFrameFailure(errHR(err), false)
 		return
 	}
 	if w.baseComposed && w.composition == nil {
 		if _, err := w.compose(); err != nil {
+			w.handleFrameFailure(errHR(err), false)
 			return
 		}
 	}
@@ -549,10 +568,8 @@ func (w *window) frame() {
 		w.swap = nil
 	}
 	if w.swap == nil {
-		if w.swap, err = newSwapChain(g, w.hwnd, uint32(client.Right), uint32(client.Bottom), w.baseComposed); err != nil {
-			if isDeviceLostErr(err) || gfxRecovery.consecutive > 0 {
-				w.lostHR(errHR(err))
-			}
+		if w.swap, err = newSwapChainFn(g, w.hwnd, uint32(client.Right), uint32(client.Bottom), w.baseComposed); err != nil {
+			w.handleFrameFailure(errHR(err), false)
 			return
 		}
 	}
@@ -562,19 +579,20 @@ func (w *window) frame() {
 	// A new or resized chain's buffers hold nothing drawn.
 	fresh := w.swap.width != uint32(max(client.Right, 1)) || w.swap.height != uint32(max(client.Bottom, 1)) ||
 		!w.swap.drawn
-	if err := w.swap.resize(uint32(client.Right), uint32(client.Bottom)); err != nil {
-		w.lostHR(errHR(err))
+	if err := resizeSwapChainFn(w.swap, uint32(client.Right), uint32(client.Bottom)); err != nil {
+		w.handleFrameFailure(errHR(err), true)
 		return
 	}
 	if w.damage.idle() && !fresh && !w.layeredComposition() && len(w.hosts) == 0 {
 		// The system's paint: DWM has what was presented.
+		w.cancelSwapRetry()
 		w.markPresented(w.appliedSeq)
 		return
 	}
 	scale := float32(w.scale)
-	target, err := w.swap.targetBitmap(g, scale)
+	target, err := targetBitmapFn(w.swap, g, scale)
 	if err != nil {
-		w.lostHR(errHR(err))
+		w.handleFrameFailure(errHR(err), isDeviceLostErr(err))
 		return
 	}
 	// Presenting waits for the display, which is not the frame's work.
@@ -635,26 +653,19 @@ func (w *window) frame() {
 	}
 	measured()
 	if failed(hr) {
-		w.damage.invalidate()
-		if isDeviceLostHR(hr) {
-			w.lostHR(uint32(hr))
-		}
+		w.handleFrameFailure(uint32(hr), isDeviceLostHR(hr))
 		return
 	}
 	if c != nil && len(layers) > 0 {
 		if hr := c.present(len(layers)); failed(hr) {
-			w.damage.invalidate()
-			if isDeviceLostHR(hr) {
-				w.lostHR(uint32(hr))
-			}
+			w.handleFrameFailure(uint32(hr), isDeviceLostHR(hr))
 			return
 		}
 	}
 	w.swap.setEdge(w.edgeColor())
 	presentHR := w.swap.present(changed, changedAll)
-	if isDeviceLostHR(presentHR) {
-		w.damage.invalidate()
-		w.lostHR(uint32(presentHR))
+	if failed(presentHR) {
+		w.handleFrameFailure(uint32(presentHR), isDeviceLostHR(presentHR))
 		return
 	}
 	if !presentedOK(presentHR) {
@@ -668,6 +679,9 @@ func (w *window) frame() {
 		return
 	}
 	if !failed(presentHR) {
+		if !w.swapRetry.armed {
+			w.cancelSwapRetry()
+		}
 		deviceLostSucceeded()
 		w.markPresented(w.appliedSeq)
 	}
@@ -736,6 +750,75 @@ func (w *window) composedGPUPlaced(drawn []composed, layers []int) {
 	if w.composition != nil {
 		w.composition.arrange(visuals, layers)
 	}
+}
+
+// handleFrameFailure routes swap-chain setup, resize, target, draw, and present
+// errors by classification: device loss tears down and recovers through lostHR,
+// transient errors retry on this window with bounded backoff without tearing
+// down the shared D3D device, and permanent errors stop retrying until fresh
+// damage arrives.
+func (w *window) handleFrameFailure(hr uint32, dropSwap bool) {
+	if dropSwap && w.swap != nil {
+		w.swap.release()
+		w.swap = nil
+	}
+	w.damage.invalidate()
+	switch classifySwapHR(uintptr(hr)) {
+	case swapFailureDeviceLost:
+		w.cancelSwapRetry()
+		w.lostHR(hr)
+	case swapFailureTransient:
+		w.scheduleSwapRetry()
+	default:
+		w.cancelSwapRetry()
+	}
+}
+
+// scheduleSwapRetry arms the next bounded backoff retry on w's own HWND for a
+// recoverable transient swap-chain error, stopping cleanly once the budget is
+// exhausted or the window is no longer paintable.
+func (w *window) scheduleSwapRetry() {
+	if w.hwnd == 0 || w.destroyed || w.destroying || !isWindowPaintableFn(w.hwnd) {
+		w.cancelSwapRetry()
+		return
+	}
+	delay, ok := w.swapRetry.nextDelay()
+	if !ok {
+		logging.Warnf("nsgo: swap-chain retry budget exhausted for window %#x", w.hwnd)
+		return
+	}
+	w.damage.whole = true
+	if delay == 0 {
+		invalidateRectFn(w.hwnd)
+		return
+	}
+	if setTimerFn(w.hwnd, swapRetryTimer, uintptr(delay.Milliseconds())) == 0 {
+		w.swapRetry.disarm()
+	}
+}
+
+// onSwapRetryTimer runs when swapRetryTimer elapses on w's HWND.
+func (w *window) onSwapRetryTimer() {
+	if w.hwnd != 0 {
+		killTimerFn(w.hwnd, swapRetryTimer)
+	}
+	w.swapRetry.disarm()
+	if w.hwnd == 0 || w.destroyed || w.destroying || !isWindowPaintableFn(w.hwnd) {
+		w.swapRetry.reset()
+		return
+	}
+	w.damage.whole = true
+	invalidateRectFn(w.hwnd)
+}
+
+// cancelSwapRetry kills any armed swapRetryTimer on w and resets its retry
+// state (called on successful present, permanent error, hide, minimize, or
+// destroy).
+func (w *window) cancelSwapRetry() {
+	if w.swapRetry.armed && w.hwnd != 0 {
+		killTimerFn(w.hwnd, swapRetryTimer)
+	}
+	w.swapRetry.reset()
 }
 
 // lost drops the swap chains and the devices across every live window, and

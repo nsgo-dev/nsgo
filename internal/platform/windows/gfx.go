@@ -47,6 +47,11 @@ type gfx struct {
 	// (image_animation.go), released with the device.
 	animatedImages map[*imageSlot]struct{}
 	animationBytes int
+	// outerShadows caches baked nine-sliced outer box-shadow bitmaps across
+	// views, bounded by outerShadowCacheMaxBytes / outerShadowCacheMaxCount.
+	outerShadows     map[outerShadowKey]*bakedShadow
+	outerShadowBytes int
+	outerShadowClock uint64
 }
 
 var (
@@ -145,6 +150,11 @@ func (g *gfx) release() {
 	}
 	g.animatedImages = nil
 	g.animationBytes = 0
+	for _, sh := range g.outerShadows {
+		sh.release()
+	}
+	g.outerShadows = nil
+	g.outerShadowBytes = 0
 	if g.emojiAtlas != nil {
 		g.emojiAtlas.release()
 		g.emojiAtlas = nil

@@ -13,7 +13,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -652,7 +654,9 @@ func (w *window) saveFile(r driver.SaveRequest, id uint32) {
 // thread so a second window cannot nest IFileDialog::Show or GetOpenFileNameW
 // inside another window's active modal message loop.
 var (
-	modalDialogs threadModalQueues[*window]
+	getMenuItemInfoW  = user32.NewProc("GetMenuItemInfoW")
+	enumThreadWindows = user32.NewProc("EnumThreadWindows")
+	modalDialogs      threadModalQueues[*window]
 
 	// Indirections for tests verifying modal serialization and post-destroy
 	// continuation guards without invoking Win32 UI loops.
@@ -691,7 +695,56 @@ var (
 		id, _, _ := getCurrentThreadID.Call()
 		return uint32(id)
 	}
+	updateOpenTrayMenuItemFn = updateOpenTrayMenuItem
+	invalidateMenuWindowsFn  = invalidateMenuWindows
 )
+
+// openTrayMenu tracks an active Win32 tray popup menu during TrackPopupMenuEx
+// so same-shape updates refresh labels, check/disabled states, and action IDs
+// in place while shape changes close it cleanly.
+type openTrayMenu struct {
+	trayID uint32
+	menu   uintptr
+	shape  []uint8
+	refs   []menuRef
+}
+
+var invalidateMenuWindowCB = sync.OnceValue(func() uintptr {
+	return syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		var cls [16]uint16
+		n, _, _ := getClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&cls[0])), uintptr(len(cls)))
+		if n > 0 && syscall.UTF16ToString(cls[:n]) == "#32768" {
+			invalidateRect.Call(hwnd, 0, 1)
+		}
+		return 1
+	})
+})
+
+func invalidateMenuWindows() {
+	enumThreadWindows.Call(uintptr(currentThreadIDFn()), invalidateMenuWindowCB(), 0)
+}
+
+func updateOpenTrayMenuItem(menu uintptr, cmdID uint32, item *winMenuItem) {
+	info := winMenuItemInfo{
+		cbSize: uint32(unsafe.Sizeof(winMenuItemInfo{})),
+		fMask:  miimState,
+	}
+	if r, _, _ := getMenuItemInfoW.Call(menu, uintptr(cmdID), 0, uintptr(unsafe.Pointer(&info))); r == 0 {
+		return
+	}
+	// Preserve highlight and default state while updating checked and disabled flags.
+	state := info.fState &^ (mfsChecked | mfsGrayed)
+	state |= item.fState & (mfsChecked | mfsGrayed)
+	title := wide(item.label)
+	next := winMenuItemInfo{
+		cbSize:     uint32(unsafe.Sizeof(winMenuItemInfo{})),
+		fMask:      miimState | miimString,
+		fState:     state,
+		dwTypeData: uintptr(unsafe.Pointer(title)),
+	}
+	setMenuItemInfoW.Call(menu, uintptr(cmdID), 0, uintptr(unsafe.Pointer(&next)))
+	runtime.KeepAlive(title)
+}
 
 // modalAlive reports whether w (and its app root, if secondary) still has a
 // live HWND and engine that may receive post-modal continuations.
@@ -1319,10 +1372,15 @@ func (w *window) popupMenu(entries []driver.MenuEntry, at driver.Point, id uint3
 	modalPostMessageFn(w.hwnd, wmPopup, 0, 0)
 }
 
-// trayMenu queues a menu for the shell icon. Its coordinates are already in
-// screen pixels because the shell callback does not belong to the client.
-func (w *window) trayMenu(id uint32, entries []driver.MenuEntry, popup uint32) {
+// trayMenu queues a menu for the shell icon, or updates an already queued/open
+// tray menu in place when update is true. Its coordinates are already in screen
+// pixels because the shell callback does not belong to the client.
+func (w *window) trayMenu(id uint32, entries []driver.MenuEntry, popup uint32, update bool) {
 	if !w.modalAlive() {
+		return
+	}
+	if update {
+		w.updateTrayMenu(id, entries)
 		return
 	}
 	if w.popupTracking {
@@ -1332,6 +1390,45 @@ func (w *window) trayMenu(id uint32, entries []driver.MenuEntry, popup uint32) {
 	getCursorPos.Call(uintptr(unsafe.Pointer(&at)))
 	w.popups = append(w.popups, popupRequest{entries: entries, at: driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}, id: popup, screen: true, tray: id})
 	modalPostMessageFn(w.hwnd, wmPopup, 0, 0)
+}
+
+// updateTrayMenu refreshes a tray icon's menu while it is waiting to show or
+// currently tracking: same-shape updates replace labels, states, and action IDs
+// in place; shape changes close the open menu so stale structure is never chosen.
+func (w *window) updateTrayMenu(id uint32, entries []driver.MenuEntry) {
+	for i := range w.popups {
+		if w.popups[i].tray == id {
+			w.popups[i].entries = entries
+		}
+	}
+	open := w.trayOpen
+	if open == nil || open.trayID != id {
+		return
+	}
+	var refs []menuRef
+	tree := buildWinMenuTree(entries, w.language, w.menuTypeFlags(), speakAvailable(), w.menuIconLook(), &refs)
+	if !slices.Equal(trayMenuShape(tree), open.shape) {
+		endMenuFn()
+		return
+	}
+	var cmds []*winMenuItem
+	trayMenuCommands(tree, &cmds)
+	for i, item := range cmds {
+		if i >= len(open.refs) || i >= len(refs) {
+			break
+		}
+		open.refs[i] = refs[i]
+		updateOpenTrayMenuItemFn(open.menu, uint32(i+1), item)
+	}
+	w.popupShown = entries
+	invalidateMenuWindowsFn()
+}
+
+// trayRemoved closes an open tray menu when its tray icon is removed.
+func (w *window) trayRemoved(id uint32) {
+	if w.trayOpen != nil && w.trayOpen.trayID == id {
+		endMenuFn()
+	}
 }
 
 // showPopup tracks the first context menu queued, chooses its item and
@@ -1378,6 +1475,17 @@ func (w *window) showPopup() {
 			setForegroundWindowFn(owner)
 		}
 		w.popupTracking, w.popupEnding, w.popupShown = true, false, p.entries
+		tracksTray := p.tray != 0 && w.trayOpen == nil
+		if tracksTray {
+			var shapeRefs []menuRef
+			shapeTree := buildWinMenuTree(p.entries, w.language, w.menuTypeFlags(), speakAvailable(), w.menuIconLook(), &shapeRefs)
+			w.trayOpen = &openTrayMenu{
+				trayID: p.tray,
+				menu:   menu,
+				shape:  trayMenuShape(shapeTree),
+				refs:   refs,
+			}
+		}
 		if p.keyboard {
 			// The menu's loop takes the thread's key messages, so a Down queued before it starts selects the first item.
 			modalPostMessageFn(w.hwnd, wmKeyDown, vkDown, 0)
@@ -1385,6 +1493,10 @@ func (w *window) showPopup() {
 		chosen := trackPopupMenuExFn(menu, w.popupFlags(), uintptr(at.X), uintptr(at.Y), owner, 0)
 		if p.screen && owner != 0 && w.modalAlive() {
 			modalPostMessageFn(owner, wmNull, 0, 0)
+		}
+		if tracksTray && w.trayOpen != nil && w.trayOpen.menu == menu {
+			refs = w.trayOpen.refs
+			w.trayOpen = nil
 		}
 		w.popupTracking, w.popupEnding, w.popupShown = false, false, nil
 		destroyMenuFn(menu)

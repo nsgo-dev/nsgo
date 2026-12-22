@@ -43,12 +43,7 @@ func (w *window) pasteEvent(in *textInput) bool {
 	p := &driver.PasteEvent{Text: w.clipboard()}
 	if r, _, _ := openClipboard.Call(w.hwnd); r != 0 {
 		p.HTML = clipboardHTML()
-		if h, _, _ := getClipboardData.Call(cfHDrop); h != 0 {
-			p.URIs = hdropFiles(h)
-		}
-		if len(p.URIs) == 0 {
-			p.Files = clipboardImage()
-		}
+		p.URIs, p.Files = clipboardPasteFiles()
 		closeClipboard.Call()
 	}
 	w.engine.Dispatch(driver.Event{Kind: driver.EventPaste, ID: in.v.id, Data: p})
@@ -185,10 +180,31 @@ func globalBytes(h uintptr) []byte {
 	return b
 }
 
-// hdropFiles reads an HDROP list as file: URLs.
-func hdropFiles(h uintptr) []string {
+// clipboardHasImage reports whether the clipboard currently offers an image format.
+func clipboardHasImage() bool {
+	return formatAvailable(pngFormat()) || formatAvailable(cfDIB)
+}
+
+// clipboardPasteFiles reads file URIs and an optional fallback image from the
+// open clipboard for EventPaste: avoids duplicating a copied file as both a
+// file: URI and an inline bitmap while still falling back to the image when a
+// CF_HDROP path cannot be read.
+func clipboardPasteFiles() ([]string, []driver.PastedFile) {
+	var paths []string
+	if h, _, _ := getClipboardData.Call(cfHDrop); h != 0 {
+		paths = hdropPaths(h)
+	}
+	var files []driver.PastedFile
+	if len(paths) == 0 || clipboardHasImage() {
+		paths, files = selectPasteFiles(paths, clipboardImage)
+	}
+	return fileURLs(paths), files
+}
+
+// hdropPaths reads an HDROP list as raw filesystem paths.
+func hdropPaths(h uintptr) []string {
 	count, _, _ := dragQueryFileW.Call(h, 0xFFFFFFFF, 0, 0)
-	var uris []string
+	var paths []string
 	for i := range uint32(count) {
 		n, _, _ := dragQueryFileW.Call(h, uintptr(i), 0, 0)
 		if n == 0 {
@@ -198,9 +214,25 @@ func hdropFiles(h uintptr) []string {
 		if got, _, _ := dragQueryFileW.Call(h, uintptr(i), uintptr(unsafe.Pointer(&buf[0])), n+1); got != n {
 			continue
 		}
-		if uri := fileURL(syscall.UTF16ToString(buf)); uri != "" {
+		if p := syscall.UTF16ToString(buf); p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}
+
+// fileURLs converts filesystem paths to file: URLs, dropping invalid paths.
+func fileURLs(paths []string) []string {
+	var uris []string
+	for _, p := range paths {
+		if uri := fileURL(p); uri != "" {
 			uris = append(uris, uri)
 		}
 	}
 	return uris
+}
+
+// hdropFiles reads an HDROP list as file: URLs.
+func hdropFiles(h uintptr) []string {
+	return fileURLs(hdropPaths(h))
 }

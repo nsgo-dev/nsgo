@@ -113,6 +113,9 @@ func (w *window) redrawAll() {
 
 // redrawPending has a frame draw what was queued.
 func (w *window) redrawPending() {
+	if !w.swapRetry.armed {
+		w.swapRetry.attempts = 0
+	}
 	if w.damage.deferRedraws > 0 {
 		w.damage.redrawDeferred = true
 		return

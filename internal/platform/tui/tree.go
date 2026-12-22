@@ -282,6 +282,9 @@ func (t *tree) apply(b *driver.MountBatch) {
 		case driver.ItemPopupMenu:
 			t.openPopup(it.Count, it.Menu(), it.Point)
 		case driver.ItemTrayMenu:
+			if tm := it.TrayMenu(); tm != nil && tm.Update {
+				continue
+			}
 			// A terminal has no tray to show it at.
 			t.emit(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 		case driver.ItemCheckForUpdates:

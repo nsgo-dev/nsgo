@@ -16,6 +16,33 @@ const (
 	// deviceLostResetWindow is the quiet interval after which a new device loss
 	// restarts from immediate retry (strictly larger than deviceLostMaxDelay).
 	deviceLostResetWindow = 10 * time.Second
+
+	// Transient recoverable DXGI/COM HRESULTs worth retrying with bounded
+	// backoff without tearing down the shared D3D/D2D graphics device.
+	dxgiHRErrNotCurrentlyAvailable uint32 = 0x887A0022
+	dxgiHRErrModeChangeInProgress  uint32 = 0x887A0025
+)
+
+// swapRetryDelays is the per-window bounded retry schedule after recoverable
+// transient swap-chain setup/resize/draw/present failures (~2.9 s total budget
+// covering a ~2 s Windows GPU TDR).
+var swapRetryDelays = [...]time.Duration{
+	0,
+	50 * time.Millisecond,
+	100 * time.Millisecond,
+	250 * time.Millisecond,
+	500 * time.Millisecond,
+	1000 * time.Millisecond,
+	1000 * time.Millisecond,
+}
+
+// swapFailureKind classifies a swap-chain setup, draw, or present failure.
+type swapFailureKind uint8
+
+const (
+	swapFailurePermanent swapFailureKind = iota
+	swapFailureTransient
+	swapFailureDeviceLost
 )
 
 // hrError wraps a Win32/COM HRESULT so callers can inspect the underlying code
@@ -46,6 +73,80 @@ func isDeviceLostHR(hr uintptr) bool {
 // isDeviceLostErr reports whether err carries a D3D/D2D device-loss HRESULT.
 func isDeviceLostErr(err error) bool {
 	return d3dIsDeviceLostHR(errHR(err))
+}
+
+// isTransientRecoverableHR reports whether a COM/DXGI HRESULT is a transient
+// swap-chain or resource failure worth retrying with bounded backoff without
+// tearing down the graphics device.
+func isTransientRecoverableHR(hr uintptr) bool {
+	switch uint32(hr) {
+	case winHRErrOutOfMemory, dxgiHRErrNotCurrentlyAvailable, dxgiHRErrModeChangeInProgress:
+		return true
+	default:
+		return false
+	}
+}
+
+// isTransientRecoverableErr reports whether err carries a transient recoverable HRESULT.
+func isTransientRecoverableErr(err error) bool {
+	return isTransientRecoverableHR(uintptr(errHR(err)))
+}
+
+// classifySwapHR classifies a swap-chain setup, draw, or present HRESULT.
+func classifySwapHR(hr uintptr) swapFailureKind {
+	if isDeviceLostHR(hr) {
+		return swapFailureDeviceLost
+	}
+	if isTransientRecoverableHR(hr) {
+		return swapFailureTransient
+	}
+	return swapFailurePermanent
+}
+
+// classifySwapErr classifies an error returned from swap-chain setup or draw.
+func classifySwapErr(err error) swapFailureKind {
+	return classifySwapHR(uintptr(errHR(err)))
+}
+
+// swapRetryState tracks per-window bounded retry attempts for recoverable
+// transient swap-chain setup, resize, draw, and present failures.
+type swapRetryState struct {
+	attempts int
+	armed    bool
+	pending  bool
+}
+
+// nextDelay consumes one retry slot from swapRetryDelays and returns the delay
+// before the next retry, or (0, false) once the bounded retry budget is spent.
+func (s *swapRetryState) nextDelay() (time.Duration, bool) {
+	if s.attempts >= len(swapRetryDelays) {
+		s.armed = false
+		s.pending = false
+		return 0, false
+	}
+	delay := swapRetryDelays[s.attempts]
+	s.attempts++
+	s.armed = true
+	s.pending = delay > 0
+	return delay, true
+}
+
+// exhausted reports whether all bounded retry slots have been consumed.
+func (s *swapRetryState) exhausted() bool {
+	return s.attempts >= len(swapRetryDelays)
+}
+
+// disarm clears armed/pending flags when a scheduled retry fires, keeping the
+// consecutive attempt counter intact until the retry succeeds or resets.
+func (s *swapRetryState) disarm() {
+	s.armed = false
+	s.pending = false
+}
+
+// reset clears all retry state on successful paint, permanent error, hide,
+// minimize, destroy, or fresh damage after a non-armed state.
+func (s *swapRetryState) reset() {
+	*s = swapRetryState{}
 }
 
 // deviceLostBackoff tracks process-wide consecutive D3D/D2D device-loss

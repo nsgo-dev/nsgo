@@ -820,7 +820,6 @@ Tray.showMenu Tree.alertID
 Tray.showMenu Tree.changed
 Tray.showMenu Tree.commands
 Tray.showMenu Tree.popup
-Tray.showMenu Tree.within
 TrayOptions Node
 Tree.Closed Tree
 Tree.Closed Tree.closed
@@ -1088,12 +1087,12 @@ TabBar.native Native.OnEvent
 TabBar.native Native.PropsFunc
 TabBar.native Native.Style
 TabBar.native Native.TestID
-Tray.showMenu MenuItem
 Tray.showMenu Tree.menuEntries
 Tray.showMenu Tree.popupClosed
 Tray.showMenu menuAction
 Tray.showMenu popupMenu
 Tray.showMenu popupMenu.actions
+Tray.showMenu popupMenu.closed
 Tray.showMenu popupMenu.id
 Tray.showMenu popupMenu.owner
 TrayOptions MenuItem

@@ -561,6 +561,68 @@ func TestTrayAndPanel(t *testing.T) {
 	}
 }
 
+func TestTrayMenuReactiveUpdatesWhileOpen(t *testing.T) {
+	var tick *Signal[int]
+	var chosen int
+	var tray *Tray
+	w := newWindows(t, func(cx *Scope) {
+		cx.SetShutdownMode(ShutdownOnExplicit)
+		tick = NewSignal(cx, 1)
+		tray = cx.NewTray(TrayOptions{
+			Menu: func() []MenuItem {
+				n := tick.Get()
+				return []MenuItem{
+					{Label: "Status", Checked: n%2 == 0, OnSelect: func() { chosen = n }},
+				}
+			},
+		})
+	})
+
+	// Opening the tray menu emits an initial non-update ItemTrayMenu.
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: 1, Index: 1})
+	menus := w.take(0, driver.ItemTrayMenu)
+	if len(menus) != 1 || menus[0].TrayMenu().Update || menus[0].Menu()[0].Checked {
+		t.Fatalf("initial tray menu = %+v", menus)
+	}
+	popupID := menus[0].Count
+	oldID := menus[0].Menu()[0].ID
+
+	// Changing a signal read by TrayOptions.Menu while open emits an Update ItemTrayMenu
+	// with the same popup ID and fresh action IDs.
+	tick.Set(2)
+	w.commit()
+	updates := w.take(0, driver.ItemTrayMenu)
+	if len(updates) != 1 || updates[0].Count != popupID || !updates[0].TrayMenu().Update || !updates[0].Menu()[0].Checked {
+		t.Fatalf("updated tray menu = %+v", updates)
+	}
+	newID := updates[0].Menu()[0].ID
+	if newID == oldID {
+		t.Fatalf("updated tray menu reused old action ID %d", oldID)
+	}
+
+	// Closing the menu stops tracking the signal, while keeping the updated item ID choosable.
+	w.dispatch(0, driver.Event{Kind: driver.EventMenuClosed, Count: popupID})
+	w.dispatch(0, driver.Event{Kind: driver.EventMenu, Count: newID})
+	if chosen != 2 {
+		t.Fatalf("chosen = %d, want 2 from updated menu item", chosen)
+	}
+	tick.Set(3)
+	w.commit()
+	if after := w.take(0, driver.ItemTrayMenu); len(after) != 0 {
+		t.Fatalf("closed tray menu emitted updates: %+v", after)
+	}
+
+	// Removing the tray while a menu is open also disposes reactive tracking.
+	w.dispatch(0, driver.Event{Kind: driver.EventTray, Count: 1, Index: 1})
+	_ = w.take(0, driver.ItemTrayMenu)
+	tray.Remove()
+	tick.Set(4)
+	w.commit()
+	if after := w.take(0, driver.ItemTrayMenu); len(after) != 0 {
+		t.Fatalf("removed tray emitted menu updates: %+v", after)
+	}
+}
+
 func TestPanelPlacement(t *testing.T) {
 	var panel, settings *Window
 	var owner *Scope

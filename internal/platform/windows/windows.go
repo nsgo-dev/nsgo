@@ -508,6 +508,9 @@ type window struct {
 	rtl bool
 	// damage is what the next frame draws again (damage.go).
 	damage damage
+	// swapRetry tracks per-window bounded backoff retries for recoverable
+	// transient swap-chain setup, resize, draw, and present failures.
+	swapRetry swapRetryState
 	// hud is the performance panel, when the app shows one (perf.go).
 	hud *hud
 	// embedded is set for a host's child window (NewView): the host owns
@@ -591,7 +594,10 @@ type window struct {
 	popupChoice *uint32
 	// popupShown are the items of the context menu tracking.
 	popupShown []driver.MenuEntry
-	trays      map[uint32]*trayIcon
+	// trayOpen tracks the tray popup menu currently inside TrackPopupMenuEx so
+	// live ItemTrayMenu updates refresh its labels, states, and command IDs in place.
+	trayOpen *openTrayMenu
+	trays    map[uint32]*trayIcon
 	// trayID links a hidden drawn-icon surface to its root's notification icon.
 	trayID          uint32
 	trayDrawPending bool
@@ -2073,7 +2079,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemTrayMenu:
 			if fn, ok := winTrayMenu.Get(); ok {
-				fn(w, it.Tray().ID, it.Menu(), it.Count)
+				tm := it.TrayMenu()
+				fn(w, it.Tray().ID, it.Menu(), it.Count, tm != nil && tm.Update)
 			}
 			continue
 		case driver.ItemCursorPoint:
@@ -3714,8 +3721,13 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmActivate:
 		if wParam&0xffff == 0 {
-			// WA_INACTIVE: a click under way ends.
+			// WA_INACTIVE: a click under way ends, and activating another
+			// window (same app or another app) dismisses this window's overlay
+			// popups unless the newly active window is one of its own popups.
 			w.aux.Cancel()
+			if !w.isOwnPopup(lParam) {
+				w.pressBeyond()
+			}
 		}
 		if w.engine != nil {
 			w.post(w.reportFrameWindow)
@@ -3725,8 +3737,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			fn(w, lParam)
 		}
 	case wmActivateApp:
-		if wParam == 0 {
-			// Another app took the foreground: a press beyond the overlays.
+		if wParam == 0 && w.embedded {
+			// Top-level windows already receive WM_ACTIVATE(WA_INACTIVE) on
+			// app switch; keep WM_ACTIVATEAPP dismissal for embedded surfaces
+			// only so top-level windows never fire pressBeyond twice.
 			w.pressBeyond()
 		}
 		if wParam == 0 && lockedPointer.owner != nil {
@@ -3755,8 +3769,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.syncEmbeddedRoot()
 		}
 	case wmShowWindow:
-		if wParam == 0 && w.visible {
-			w.cancelPanelFrame()
+		if wParam == 0 {
+			w.cancelSwapRetry()
+			if w.visible {
+				w.cancelPanelFrame()
+			}
 		}
 		if w.embedded {
 			w.syncEmbeddedRoot()
@@ -3769,6 +3786,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 	case wmSize:
 		if wParam == sizeMinimized {
+			w.cancelSwapRetry()
 			w.cancelPanelFrame()
 		}
 		w.post(w.syncOwnedVisibility)
@@ -4042,6 +4060,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.onDeviceLostTimer()
 		case animDeadlineTimer:
 			w.onAnimDeadline()
+		case swapRetryTimer:
+			w.onSwapRetryTimer()
 		default:
 			w.richEditTimer(wParam)
 		}
@@ -4366,6 +4386,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 	if hwnd != 0 {
 		delete(windows, hwnd)
 	}
+	w.cancelSwapRetry()
 	w.cancelDeviceLostTimer(hwnd)
 	w.hwnd = 0
 	if len(windows) == 0 {

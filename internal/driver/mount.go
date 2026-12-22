@@ -735,10 +735,16 @@ func (m MountItem) DragSession() *DragSessionConfig {
 }
 
 // TrayMenu is ItemTrayMenu's payload: the tray icon's identity and the menu to show.
+// When Update is true, the tray menu is already open (or waiting to show) and
+// backends that support live menu updates refresh its items in place instead of
+// opening a new popup.
 type TrayMenu struct {
-	Tray *TrayConfig
-	Menu []MenuEntry
+	Tray   *TrayConfig
+	Menu   []MenuEntry
+	Update bool
 }
+
+func (m MountItem) TrayMenu() *TrayMenu { v, _ := m.Payload.(*TrayMenu); return v }
 
 func (m MountItem) Menu() []MenuEntry {
 	switch v := m.Payload.(type) {

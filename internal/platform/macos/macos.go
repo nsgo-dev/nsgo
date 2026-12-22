@@ -3463,6 +3463,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemTrayMenu:
+			if tm := it.TrayMenu(); tm != nil && tm.Update {
+				continue
+			}
 			if fn, ok := trayMenus.Get(); ok {
 				fn(s, it.Tray().ID, it.Menu(), it.Count)
 			}
