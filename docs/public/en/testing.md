@@ -63,7 +63,7 @@ An app started with a function, `nsgo.Run(func(app *core.Scope) {...})`, is test
 
 - **Press and type**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`, `DragCaret`.
 - **Pointer**: `Hover`, `RightClick`, `RightClickAt`, `Drag`, `DragTo`, `LongPressDrag`, `Touch`, `TouchWith` (a pen with its pressure and tilt), `Pan`, `SwipeAction`, `Pinch`, `Wheel`, `Scroll`, `Fling`, `ScrollIntoView`.
-- **Focus**: `Focus`, then `Key("Return")`.
+- **Focus**: `Focus`, then `Key("Return")`. A closed modal gives the focus back to what had it, as the platforms other than Android do.
 - **Menus and alerts**: `ChooseMenu`, `ChoosePopup`; under an iOS `Environment`, `Press` on a `base.MenuButton` opens its menu (`View.Menu`) as `app.PopupMenu` for `ChoosePopup`; `Alerts()` lists alerts, `Answer` picks an action and `AnswerInput` types into an alert's field first, which an environment of Windows, Linux or a watch does not show. An unanswered alert gets its cancel action.
 - **Navigation and back gestures**: `Back`, `HeaderBack`, `SwipeClose`, and headless predictive back `StartBack(edge, progress)` (`Progress`, `Cancel`, `Finish`, and `BackPreview()`).
 - **Windows and tray**: `Surfaces()` lists windows, panels and tray views; `Surface("title:Settings")` acts on one, and `Surface.Window()` reads the window commands it sent. `Trays()` and `Tray("index:0")` inspect live tray icons (`Title`, `Tooltip`, `Icon`, `Template`, `HasView`, `Visible`, `Surface`), and `ClickTray` invokes primary or secondary tray clicks headless and on macOS, Windows and Linux targets. `CloseWindow` and `RequestQuit` test closing.

@@ -111,6 +111,9 @@ type View struct {
 	modalInsets    *driver.Edges
 	presented      bool
 	modalDismissed bool
+	// focusBefore is what had the focus as the modal came, which it gives back as it goes (giveFocusBack); modalSeq orders the modals as they came.
+	focusBefore *View
+	modalSeq    uint64
 	// Drawing is a read-only snapshot of a canvas's last recorded drawing.
 	// Ops are its read-only operations as played, with bound animation values
 	// applied. Saved drawings and operation slices remain valid across steps,
@@ -680,6 +683,7 @@ func (a *App) apply(b *driver.MountBatch) {
 	var resized []*View
 	var gpuConfigured []*View
 	var modalInserted []*View
+	var modalsClosed []*View
 	var screensChanged bool
 	for _, it := range b.Items {
 		v := a.views[it.ID]
@@ -701,6 +705,9 @@ func (a *App) apply(b *driver.MountBatch) {
 				v.releaseDrawing()
 				if v.Kind == KindModal {
 					a.cancelModalPresent(it.ID)
+					if v.presented {
+						modalsClosed = append(modalsClosed, v)
+					}
 					if !v.modalDismissed {
 						v.modalDismissed = true
 						a.post(driver.Event{Kind: driver.EventModalDismissed, ID: it.ID})
@@ -737,6 +744,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			v.Parent = p
 			if v.Kind == KindModal && !v.presented {
 				v.presented = true
+				a.modalSeq++
+				v.modalSeq = a.modalSeq
+				v.focusBefore = a.focusedView()
 				modalInserted = append(modalInserted, v)
 			}
 			if v.hasScreen {
@@ -1601,6 +1611,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		}
 	}
+	if a.target == nil && len(modalsClosed) > 0 {
+		a.giveFocusBack(modalsClosed)
+	}
 	a.syncGPUViews(gpuConfigured, resized)
 	// When content shrinks or the viewport grows, pull an offset past the new end back after the batch's scroll commands keep the visible content in place.
 	for _, v := range resized {
@@ -2385,6 +2398,49 @@ func (a *App) editCommand(v *View, act core.EditAction) {
 				a.post(driver.Event{Kind: driver.EventSelectionChange, ID: v.ID, Index: all.Start, Count: uint32(all.End)})
 			}
 		}
+	}
+}
+
+// focusedView returns the mounted view that has the focus, or nil when the focus is nowhere.
+func (a *App) focusedView() *View {
+	for _, v := range a.mounted() {
+		if v.Focused {
+			return v
+		}
+	}
+	return nil
+}
+
+// giveFocusBack gives the focus back to what had it as the modals the batch closed came, the newest first, when nothing has the focus once the batch is applied and that view is still a stop the focus may reach, as the web's uncover and the desktop and iOS backends do; a focus the app moved meanwhile stays. A newer modal still shown whose remembered view went with a closed one remembers the closed one's instead, as macOS does, so the focus gets back to the page when it closes. Android's host takes the focus itself as a focused view leaves the tree, so the model gives none back there.
+func (a *App) giveFocusBack(closed []*View) {
+	slices.SortFunc(closed, func(x, y *View) int { return cmp.Compare(y.modalSeq, x.modalSeq) })
+	for _, v := range closed {
+		back := v.focusBefore
+		v.focusBefore = nil
+		if back == nil {
+			continue
+		}
+		var newer *View
+		for _, m := range a.views {
+			if m.Kind == KindModal && m.presented && m.modalSeq > v.modalSeq && (newer == nil || m.modalSeq < newer.modalSeq) {
+				newer = m
+			}
+		}
+		if newer != nil {
+			if fb := newer.focusBefore; fb != nil && a.views[fb.ID] != fb {
+				newer.focusBefore = back
+			}
+			continue
+		}
+		if a.env.OS == driver.OSAndroid || a.focusedView() != nil || a.views[back.ID] != back || !a.canFocus(back) {
+			continue
+		}
+		for _, o := range a.views {
+			if o != back {
+				a.setFocus(o, false)
+			}
+		}
+		a.setFocus(back, true)
 	}
 }
 

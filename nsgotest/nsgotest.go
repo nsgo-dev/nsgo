@@ -810,6 +810,8 @@ type App struct {
 	gpuFrames    []GPUFrameRecord
 	// presenting holds modals currently playing their entrance animation before EventModalShown is dispatched.
 	presenting map[driver.NodeID]*modalWait
+	// modalSeq counts the modals presented, ordering them for giveFocusBack.
+	modalSeq uint64
 }
 
 type hotKeyRecord struct {
