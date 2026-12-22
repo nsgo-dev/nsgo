@@ -20,18 +20,31 @@ import (
 	"tinygo.org/x/bluetooth"
 )
 
+type bluezObject interface {
+	CallWithContext(ctx context.Context, method string, flags dbus.Flags, args ...any) *dbus.Call
+}
+
+type linuxDevice interface {
+	Connected() (bool, error)
+	Disconnect() error
+	DiscoverServices(filter []bluetooth.UUID) ([]bluetooth.DeviceService, error)
+}
+
 type linuxBackend struct {
-	scanMu     sync.Mutex
-	mu         sync.Mutex
-	bus        *dbus.Conn
-	adapter    *bluetooth.Adapter
-	adapterID  string
-	closed     bool
-	conns      map[uint64]*linuxConn
-	nextID     atomic.Uint64
-	nextHandle atomic.Uint64
-	ads        map[uint64]*linuxAdv
-	servers    map[uint64]*linuxServer
+	scanMu        sync.Mutex
+	mu            sync.Mutex
+	bus           *dbus.Conn
+	adapter       *bluetooth.Adapter
+	adapterID     string
+	closed        bool
+	conns         map[uint64]*linuxConn
+	nextID        atomic.Uint64
+	nextHandle    atomic.Uint64
+	ads           map[uint64]*linuxAdv
+	servers       map[uint64]*linuxServer
+	bluezObjectFn func(dbus.ObjectPath) (bluezObject, error)
+	connectDevFn  func(bluetooth.Address) (linuxDevice, error)
+	connectDoneFn func()
 }
 
 func newPlatformBackend() platformBackend {
@@ -372,7 +385,7 @@ type linuxConn struct {
 	mac          string
 	devPath      dbus.ObjectPath
 	mu           sync.Mutex
-	device       bluetooth.Device
+	device       linuxDevice
 	connected    bool
 	closed       bool
 	stopCh       chan struct{}
@@ -402,7 +415,7 @@ func (c *linuxConn) stop() {
 		c.b.mu.Lock()
 		delete(c.b.conns, c.id)
 		c.b.mu.Unlock()
-		if wasConnected {
+		if wasConnected && dev != nil {
 			go func() { _ = dev.Disconnect() }()
 		}
 	})
@@ -509,15 +522,48 @@ func bearerInterface(transport Transport) string {
 	return "org.bluez.Bearer.LE1"
 }
 
-func connectBearer(bus *dbus.Conn, path dbus.ObjectPath, transport Transport, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func (b *linuxBackend) bluezDeviceObject(path dbus.ObjectPath) (bluezObject, error) {
+	if b.bluezObjectFn != nil {
+		return b.bluezObjectFn(path)
+	}
+	bus, err := b.systemBus()
+	if err != nil {
+		return nil, err
+	}
+	return bus.Object("org.bluez", path), nil
+}
+
+func (b *linuxBackend) deviceConnector() (func(bluetooth.Address) (linuxDevice, error), error) {
+	if b.connectDevFn != nil {
+		return b.connectDevFn, nil
+	}
+	ad, err := b.tinyAdapter()
+	if err != nil {
+		return nil, err
+	}
+	return func(addr bluetooth.Address) (linuxDevice, error) {
+		return ad.Connect(addr, bluetooth.ConnectionParams{})
+	}, nil
+}
+
+func connectBearer(parent context.Context, obj bluezObject, transport Transport, timeout time.Duration) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	err := bus.Object("org.bluez", path).CallWithContext(ctx, bearerInterface(transport)+".Connect", 0).Err
+	err := obj.CallWithContext(ctx, bearerInterface(transport)+".Connect", 0).Err
 	if err == nil {
 		return nil
 	}
-	if ctx.Err() == context.DeadlineExceeded {
+	if errors.Is(parent.Err(), context.Canceled) {
+		return ErrClosed
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return ErrTimeout
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return ErrClosed
 	}
 	if de, ok := errors.AsType[dbus.Error](err); ok {
 		switch de.Name {
@@ -528,6 +574,26 @@ func connectBearer(bus *dbus.Conn, path dbus.ObjectPath, transport Transport, ti
 		}
 	}
 	return mapBackendErr(err)
+}
+
+func disconnectBlueZDevice(obj bluezObject, transport Transport, useBearer bool) {
+	if obj == nil {
+		return
+	}
+	if useBearer {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := obj.CallWithContext(ctx, bearerInterface(transport)+".Disconnect", 0).Err
+		cancel()
+		if err == nil {
+			return
+		}
+		if de, ok := errors.AsType[dbus.Error](err); ok && de.Name == "org.bluez.Error.NotConnected" {
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = obj.CallWithContext(ctx, "org.bluez.Device1.Disconnect", 0).Err
 }
 
 func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
@@ -559,51 +625,75 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 	b.conns[id] = c
 	b.mu.Unlock()
 	go func() {
+		if b.connectDoneFn != nil {
+			defer b.connectDoneFn()
+		}
 		deadline := time.Now().Add(timeout)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			select {
+			case <-c.stopCh:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
 		macAddr, err := bluetooth.ParseMAC(mac)
 		if err != nil {
 			c.failConnect(onState, ErrUnknownDevice)
 			return
 		}
-		ad, err := b.tinyAdapter()
+		connectDev, err := b.deviceConnector()
 		if err != nil {
 			c.failConnect(onState, err)
 			return
 		}
-		var bearer *dbus.Conn
-		// Until TinyGo takes ownership, an early close or timeout must release the BlueZ bearer directly.
+		if ctx.Err() != nil {
+			return
+		}
+		var disconnectObj bluezObject
+		useBearer := true
+		// Until TinyGo takes ownership, cancellation, timeout or a later failure
+		// must release any BlueZ connection we started or established.
 		defer func() {
-			if bearer != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = bearer.Object("org.bluez", c.devPath).CallWithContext(ctx, bearerInterface(transport)+".Disconnect", 0).Err
+			if disconnectObj != nil {
+				disconnectBlueZDevice(disconnectObj, transport, useBearer)
 			}
 		}()
-		if bus, err := b.systemBus(); err == nil {
+		var bluezObj bluezObject
+		if obj, err := b.bluezDeviceObject(c.devPath); err == nil {
+			bluezObj = obj
+			if ctx.Err() != nil {
+				return
+			}
 			remaining := time.Until(deadline)
 			if remaining <= 0 {
 				c.failConnect(onState, ErrTimeout)
 				return
 			}
-			err := connectBearer(bus, c.devPath, transport, remaining)
-			if err == nil || errors.Is(err, ErrTimeout) {
-				bearer = bus
+			err := connectBearer(ctx, obj, transport, remaining)
+			if err == nil || errors.Is(err, ErrTimeout) || errors.Is(err, ErrClosed) {
+				disconnectObj = obj
 			}
 			if errors.Is(err, errBearerUnsupported) {
+				useBearer = false
 				// BlueZ 5.80-5.84 exposes PreferredBearer instead.
-				bearer := "le"
+				preferred := "le"
 				if transport == TransportClassic {
-					bearer = "bredr"
+					preferred = "bredr"
 				}
-				ctx, cancel := context.WithDeadline(context.Background(), deadline)
-				_ = bus.Object("org.bluez", c.devPath).CallWithContext(ctx,
+				setCtx, setCancel := context.WithDeadline(ctx, deadline)
+				_ = obj.CallWithContext(setCtx,
 					"org.freedesktop.DBus.Properties.Set", 0,
-					"org.bluez.Device1", "PreferredBearer", dbus.MakeVariant(bearer)).Err
-				cancel()
+					"org.bluez.Device1", "PreferredBearer", dbus.MakeVariant(preferred)).Err
+				setCancel()
 			} else if err != nil {
 				c.failConnect(onState, err)
 				return
 			}
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		c.mu.Lock()
 		if c.closed {
@@ -613,7 +703,7 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 		c.mu.Unlock()
 		addr := bluetooth.Address{MACAddress: bluetooth.NewMACAddress(macAddr, false)}
 		type connectResult struct {
-			dev bluetooth.Device
+			dev linuxDevice
 			err error
 		}
 		remaining := time.Until(deadline)
@@ -625,10 +715,10 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 		defer timer.Stop()
 		connectedCh := make(chan connectResult, 1)
 		go func() {
-			dev, err := ad.Connect(addr, bluetooth.ConnectionParams{})
+			dev, err := connectDev(addr)
 			connectedCh <- connectResult{dev: dev, err: err}
 		}()
-		var dev bluetooth.Device
+		var dev linuxDevice
 		select {
 		case res := <-connectedCh:
 			if res.err != nil {
@@ -636,27 +726,36 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 				return
 			}
 			dev = res.dev
-			bearer = nil
+			disconnectObj = nil
 		case <-timer.C:
+			if bluezObj != nil {
+				disconnectObj = bluezObj
+			}
 			c.failConnect(onState, ErrTimeout)
 			go func() {
-				if res := <-connectedCh; res.err == nil {
+				if res := <-connectedCh; res.err == nil && res.dev != nil {
 					_ = res.dev.Disconnect()
 				}
 			}()
 			return
-		case <-c.stopCh:
+		case <-ctx.Done():
+			if bluezObj != nil {
+				disconnectObj = bluezObj
+			}
 			go func() {
-				if res := <-connectedCh; res.err == nil {
+				if res := <-connectedCh; res.err == nil && res.dev != nil {
 					_ = res.dev.Disconnect()
 				}
 			}()
 			return
 		}
+		cancel()
 		c.mu.Lock()
 		if c.closed {
 			c.mu.Unlock()
-			go func() { _ = dev.Disconnect() }()
+			if dev != nil {
+				go func() { _ = dev.Disconnect() }()
+			}
 			return
 		}
 		c.device = dev
@@ -720,7 +819,7 @@ func (b *linuxBackend) discoverServices(conn uint64, done func([]serviceInfo, er
 	dev := c.device
 	connected := c.connected && !c.closed
 	c.mu.Unlock()
-	if !connected {
+	if !connected || dev == nil {
 		done(nil, ErrClosed)
 		return nil
 	}

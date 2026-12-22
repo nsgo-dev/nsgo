@@ -1029,8 +1029,9 @@ func (c *Connection) disconnected(err error) {
 	}
 }
 
-// Close disconnects and invalidates the connection. Pending and subscribed
-// callbacks end with ErrClosed.
+// Close cancels an in-flight connection attempt or disconnects an open
+// connection, and invalidates the handle. Pending and subscribed callbacks
+// end with ErrClosed.
 func (c *Connection) Close() {
 	if c == nil {
 		return

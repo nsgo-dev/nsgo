@@ -677,6 +677,160 @@ func TestConnectionFlowAndGATT(t *testing.T) {
 	_ = subEnd
 }
 
+func TestConnectionCloseWhileConnecting(t *testing.T) {
+	var mu sync.Mutex
+	var backendState func(ConnectionState, error)
+	var stopCalls int
+	fb := &fakeBackend{
+		supportedFlag: true,
+		connectFn: func(_ DeviceID, _ Transport, _ time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
+			mu.Lock()
+			backendState = onState
+			mu.Unlock()
+			return 9, func() error {
+				mu.Lock()
+				stopCalls++
+				mu.Unlock()
+				return nil
+			}, nil
+		},
+	}
+	app, root := startTest(t, fb)
+	var conn *Connection
+	var states []ConnectionState
+	var stateErrs []error
+	var discoverCalls int
+	var discoverErr error
+	app.PostTest(func() {
+		var err error
+		conn, err = Connect(root, "ble1:device", ConnectionOptions{OnState: func(st ConnectionState, err error) {
+			states = append(states, st)
+			stateErrs = append(stateErrs, err)
+		}})
+		if err != nil {
+			t.Fatalf("Connect = %v", err)
+			return
+		}
+		if conn.State() != ConnectionConnecting {
+			t.Errorf("initial connection state = %v, want Connecting", conn.State())
+		}
+		if err := conn.DiscoverServices(func(_ []Service, err error) {
+			discoverCalls++
+			discoverErr = err
+		}); err != nil {
+			t.Errorf("queued DiscoverServices = %v", err)
+		}
+	})
+	app.Settle()
+	mu.Lock()
+	state := backendState
+	mu.Unlock()
+	if state == nil {
+		t.Fatal("backend connect did not start")
+	}
+	app.PostTest(func() {
+		conn.Close()
+		conn.Close()
+		if err := conn.DiscoverServices(nil); !errors.Is(err, ErrClosed) {
+			t.Errorf("DiscoverServices after Close = %v, want ErrClosed", err)
+		}
+	})
+	app.Settle()
+	mu.Lock()
+	calls := stopCalls
+	mu.Unlock()
+	if calls != 1 {
+		t.Errorf("backend stop calls = %d, want 1", calls)
+	}
+	if conn.State() != ConnectionDisconnected || !errors.Is(conn.Err(), ErrClosed) {
+		t.Fatalf("after Close state=%v err=%v, want Disconnected and ErrClosed", conn.State(), conn.Err())
+	}
+	if discoverCalls != 1 || !errors.Is(discoverErr, ErrClosed) {
+		t.Errorf("pending DiscoverServices callback = %d calls, err=%v; want one ErrClosed", discoverCalls, discoverErr)
+	}
+	if len(states) != 1 || states[0] != ConnectionDisconnected || stateErrs[0] != nil {
+		t.Errorf("connection states after Close = %v errs=%v, want [Disconnected] [nil]", states, stateErrs)
+	}
+	// Backend events queued after Close must not revive or change the connection.
+	state(ConnectionConnected, nil)
+	app.Settle()
+	state(ConnectionDisconnected, ErrDisconnected)
+	app.Settle()
+	if conn.State() != ConnectionDisconnected || !errors.Is(conn.Err(), ErrClosed) {
+		t.Errorf("late backend events changed connection: state=%v err=%v", conn.State(), conn.Err())
+	}
+	if len(states) != 1 {
+		t.Errorf("late backend events delivered states %v, want no new callback", states)
+	}
+}
+
+func TestConnectionScopeDisposalWhileConnecting(t *testing.T) {
+	var mu sync.Mutex
+	var backendState func(ConnectionState, error)
+	var stopCalls int
+	fb := &fakeBackend{
+		supportedFlag: true,
+		connectFn: func(_ DeviceID, _ Transport, _ time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
+			mu.Lock()
+			backendState = onState
+			mu.Unlock()
+			return 10, func() error {
+				mu.Lock()
+				stopCalls++
+				mu.Unlock()
+				return nil
+			}, nil
+		},
+	}
+	app, root := startTest(t, fb)
+	var owner *core.Scope
+	var conn *Connection
+	var stateCalls int
+	var discoverCalls int
+	app.PostTest(func() {
+		owner = root.Child()
+		var err error
+		conn, err = Connect(owner, "ble1:device", ConnectionOptions{OnState: func(ConnectionState, error) {
+			stateCalls++
+		}})
+		if err != nil {
+			t.Fatalf("Connect = %v", err)
+			return
+		}
+		if err := conn.DiscoverServices(func([]Service, error) {
+			discoverCalls++
+		}); err != nil {
+			t.Errorf("queued DiscoverServices = %v", err)
+		}
+	})
+	app.Settle()
+	mu.Lock()
+	state := backendState
+	mu.Unlock()
+	if state == nil {
+		t.Fatal("backend connect did not start")
+	}
+	app.PostTest(owner.Dispose)
+	app.Settle()
+	mu.Lock()
+	calls := stopCalls
+	mu.Unlock()
+	if calls != 1 {
+		t.Errorf("backend stop calls on scope disposal = %d, want 1", calls)
+	}
+	if conn.State() != ConnectionDisconnected || !errors.Is(conn.Err(), ErrClosed) {
+		t.Fatalf("after scope disposal state=%v err=%v, want Disconnected and ErrClosed", conn.State(), conn.Err())
+	}
+	if stateCalls != 0 || discoverCalls != 0 {
+		t.Errorf("callbacks fired after scope disposal: state=%d discover=%d", stateCalls, discoverCalls)
+	}
+	state(ConnectionConnected, nil)
+	app.Settle()
+	if conn.State() != ConnectionDisconnected || !errors.Is(conn.Err(), ErrClosed) || stateCalls != 0 {
+		t.Errorf("late backend event after scope disposal: state=%v err=%v callbacks=%d", conn.State(), conn.Err(), stateCalls)
+	}
+}
+
 func TestSubscribeRequiresNotifyProperty(t *testing.T) {
 	fb := &fakeBackend{
 		supportedFlag: true,
