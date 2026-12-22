@@ -8063,10 +8063,24 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int[] buttons = count <= 3 && !sheet ? buttons(count, cancel) : null;
         android.widget.ArrayAdapter<String> list = null;
         if (buttons == null) {
-            // A message hides a list, so the title takes it.
-            String heading = title.isEmpty() || message.isEmpty() ? title + message : title + "\n\n" + message;
-            if (!heading.isEmpty()) b.setTitle(heading);
-            // An action sheet's cancel action is its dismissal.
+            if (sheet) {
+                // A list dialog has no message of its own: under a title it goes
+                // in a custom header with it, else it is the title.
+                if (!title.isEmpty() && !message.isEmpty()) {
+                    b.setCustomTitle(sheetHeader(b.getContext(), title, message));
+                } else if (!title.isEmpty()) {
+                    b.setTitle(title);
+                } else if (!message.isEmpty()) {
+                    b.setTitle(message);
+                }
+            } else {
+                // A message hides a list, so the title takes it.
+                String heading = title.isEmpty() || message.isEmpty() ? title + message : title + "\n\n" + message;
+                if (!heading.isEmpty()) b.setTitle(heading);
+            }
+            // The options are the list's items; on an action sheet the first
+            // cancel option is the negative button under them, as on iOS where
+            // it stands apart. Dismissing (a tap outside, back) cancels too.
             int[] indices = new int[count];
             int n = 0;
             for (int i = 0; i < count; i++) {
@@ -8092,6 +8106,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 b.setAdapter(list, (d, which) -> answer.accept(indices[which]));
             } else {
                 b.setItems(items, (d, which) -> answer.accept(indices[which]));
+            }
+            if (sheet && cancel >= 0) {
+                final int cancelIndex = cancel;
+                b.setNegativeButton(labels[cancelIndex], (d, w) -> answer.accept(cancelIndex));
             }
         } else {
             if (!title.isEmpty()) b.setTitle(title);
@@ -8129,11 +8147,42 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             dialog.getWindow().setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         }
         dialog.show();
-        if (agent != null) alerts.put(id, new TestAgent.Alert(dialog, buttons, listIndices(count, sheet, roles), input));
+        if (agent != null) alerts.put(id, new TestAgent.Alert(dialog, buttons, listIndices(count, sheet, roles), sheet ? cancel : -1, input));
         for (int i = 0; buttons != null && i < count; i++) {
             if (roles[i] == Protocol.ALERT_DESTRUCTIVE) dialog.getButton(buttons[i]).setTextColor(DESTRUCTIVE);
         }
         if (input != null) alertField(dialog, input, buttons, list, roles, selectAll, required, answer);
+    }
+
+    /**
+     * Header of an action sheet with both a title and a description: a list
+     * dialog has no message of its own, and its title is a single line. Laid
+     * out like an alert's title and message with the theme's dialog padding.
+     */
+    private View sheetHeader(Context context, String title, String message) {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        android.util.TypedValue value = new android.util.TypedValue();
+        int side = context.getTheme().resolveAttribute(android.R.attr.dialogPreferredPadding, value, true)
+                ? android.util.TypedValue.complexToDimensionPixelSize(value.data, metrics)
+                : 0;
+        float dp = metrics.density;
+        android.widget.LinearLayout header = new android.widget.LinearLayout(context);
+        header.setOrientation(android.widget.LinearLayout.VERTICAL);
+        header.setPadding(side, Math.round(18 * dp), side, 0);
+        android.widget.TextView heading = new android.widget.TextView(context);
+        heading.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_DialogWindowTitle);
+        heading.setText(title);
+        header.addView(heading);
+        android.widget.TextView body = new android.widget.TextView(context);
+        body.setTextAppearance(android.R.style.TextAppearance_Material_Subhead);
+        if (context.getTheme().resolveAttribute(android.R.attr.textColorSecondary, value, true)) {
+            if (value.resourceId != 0) body.setTextColor(context.getColorStateList(value.resourceId));
+            else body.setTextColor(value.data);
+        }
+        body.setText(message);
+        body.setPadding(0, Math.round(8 * dp), 0, 0);
+        header.addView(body);
+        return header;
     }
 
     /**

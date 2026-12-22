@@ -161,6 +161,7 @@ func behaviorMethods() []objc.MethodDef {
 		{Cmd: selRefreshed, Fn: scrollRefreshed},
 		{Cmd: selDismissKeyboard, Fn: dismissKeyboardTap},
 		{Cmd: selHandleDrag, Fn: scrollHandleAction},
+		{Cmd: selScrollPanned, Fn: scrollPanned},
 		{Cmd: sel("gestureRecognizer:shouldReceiveTouch:"), Fn: scrollTapReceives},
 	}
 }
@@ -182,6 +183,9 @@ func newScroll(v *view) {
 	v.native.Send(sel("addGestureRecognizer:"), tap)
 	tap.Send(selRelease)
 	v.sc.tap = tap
+	// Hand drags past a nested horizontal scroll view's edge on to the
+	// enclosing horizontal scroll view (scrollhandoff.go), after UIKit's move.
+	v.native.Send(selPanRecognizer).Send(sel("addTarget:action:"), v.native, selScrollPanned)
 	initTVScroll(v)
 }
 
@@ -605,7 +609,7 @@ func scrollWillDrag(self objc.ID, _ objc.SEL, _ objc.ID) {
 		}
 		v.surface.touchesTaken()
 		// Caught while gliding: the glide ended.
-		if objc.Send[bool](self, sel("isDecelerating")) {
+		if objc.Send[bool](self, sel("isDecelerating")) || v.surface.takeHandoffGlide(v.id) {
 			v.scrollEvent(driver.EventMomentumEnd)
 		}
 		v.scrollEvent(driver.EventScrollDragStart)
@@ -622,7 +626,15 @@ func scrollWillEndDrag(self objc.ID, _ objc.SEL, _ objc.ID, velocity apple.CGPoi
 		return
 	}
 	v := scrollView(self)
-	if v == nil || !v.sc.config.Behavior.Snaps() || target == nil {
+	if v == nil || target == nil {
+		return
+	}
+	if held, ok := v.surface.handoffHolds(v); ok {
+		// Held at its edge while the enclosing scroll view takes the drag on: no glide.
+		*(*apple.CGPoint)(target) = held
+		return
+	}
+	if !v.sc.config.Behavior.Snaps() {
 		return
 	}
 	c := &v.sc.config
@@ -669,9 +681,12 @@ func scrollDidEndGlide(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 // scrollDidEndAnimation follows an animated scroll the core asked for
-// coming to rest.
+// coming to rest, or the glide of a handed-off nested drag.
 func scrollDidEndAnimation(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v := scrollView(self); v != nil {
+		if v.surface.takeHandoffGlide(v.id) {
+			v.scrollEvent(driver.EventMomentumEnd)
+		}
 		v.scrollEvent(driver.EventScrollEnd)
 	}
 }

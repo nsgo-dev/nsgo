@@ -1,6 +1,95 @@
 package ios
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
+// keyboardRect is a CGRect in pure Go so the iOS keyboard inset state machine
+// builds and tests on every host without UIKit.
+type keyboardRect struct {
+	X, Y, Width, Height float64
+}
+
+type keyboardPhase uint8
+
+const (
+	keyboardHidden keyboardPhase = iota
+	keyboardTransitioning
+	// keyboardShown tracks a docked keyboard even when it does not overlap this
+	// surface's bounds (inset == 0), so a later surface resize reconciles it.
+	keyboardShown
+)
+
+type keyboardState struct {
+	phase keyboardPhase
+	inset driver.Points
+	until time.Duration
+}
+
+func (k keyboardState) height() driver.Points {
+	if k.phase == keyboardHidden {
+		return 0
+	}
+	return k.inset
+}
+
+func (k keyboardState) settle(guideInset func() driver.Points) keyboardState {
+	if k.phase == keyboardHidden {
+		return keyboardState{}
+	}
+	return keyboardState{phase: keyboardShown, inset: guideInset()}
+}
+
+func (k keyboardState) shouldReconcile(completed bool, now time.Duration) bool {
+	if k.phase == keyboardHidden {
+		return false
+	}
+	if !completed && k.phase == keyboardTransitioning && now < k.until {
+		return false
+	}
+	return true
+}
+
+// keyboardInset returns the docked keyboard inset for a surface with bounds
+// inside window, given the notification's end frame, animation duration,
+// keyboardLayoutGuide layoutFrame, and safeAreaInsets.bottom. The second return
+// value is false when the keyboard is hidden, off-window, or floating/undocked.
+func keyboardInset(window, bounds, frame keyboardRect, duration time.Duration, guide keyboardRect, safeBottom float64) (driver.Points, bool) {
+	// Judge visibility in the window, not in a potentially smaller surface.
+	winMaxX, winMaxY := window.X+window.Width, window.Y+window.Height
+	frameMaxX, frameMaxY := frame.X+frame.Width, frame.Y+frame.Height
+	if frame.Width <= 0 || frame.Height <= 0 ||
+		frame.X >= winMaxX || frameMaxX <= window.X ||
+		frame.Y >= winMaxY || frameMaxY <= window.Y ||
+		(frameMaxY < winMaxY && guide.Height <= safeBottom) {
+		return 0, false
+	}
+	height := bottomOverlap(bounds, frame)
+	// After a modal dismisses, a zero-duration frame can omit the accessory
+	// still covered by the docked guide. Animated frames describe the target.
+	if height > 0 && duration == 0 {
+		return max(height, dockedGuideInset(bounds, guide, safeBottom)), true
+	}
+	return height, true
+}
+
+func dockedGuideInset(bounds, guide keyboardRect, safeBottom float64) driver.Points {
+	if guide.Height > safeBottom {
+		return bottomOverlap(bounds, guide)
+	}
+	return 0
+}
+
+func bottomOverlap(bounds, frame keyboardRect) driver.Points {
+	boundsMaxX, boundsMaxY := bounds.X+bounds.Width, bounds.Y+bounds.Height
+	if frame.X < boundsMaxX && frame.X+frame.Width > bounds.X {
+		// UIKit can keep the old guide height when the surface shrinks.
+		return driver.Points(min(max(boundsMaxY-frame.Y, 0), bounds.Height))
+	}
+	return 0
+}
 
 // mapKeyboardTraits converts UIKit UITextInputTraits and UIInputViewController
 // flags into the driver's portable KeyboardTraits.

@@ -75,6 +75,7 @@ var supplied atomic.Pointer[map[string]Translation]
 // The indexes of the messages without arguments in the tables.
 const (
 	textTabBadgeNew = iota
+	textHeaderBadgeNew
 	textShareTooLarge
 	textShareDone
 	textShareCancel
@@ -85,33 +86,34 @@ const (
 // index, by which Supply reads a Translation's Texts.
 var keyOfText = [numTexts]string{
 	"tabBadgeNew",
+	"headerBadgeNew",
 	"shareTooLarge",
 	"shareDone",
 	"shareCancel",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("NewThis is too much to share at once. Share fewer or smaller items.DoneCancel",
+var textsEn = i18n.NewTexts("NewNew itemsThis is too much to share at once. Share fewer or smaller items.DoneCancel",
 	[]uint16{
-		3, 64, 4, 6,
+		3, 9, 64, 4, 6,
 	})
 
 // textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("新着一度に共有する内容が多すぎます。項目を減らすか、サイズを小さくして共有してください。完了キャンセル",
+var textsJa = i18n.NewTexts("新着新規項目一度に共有する内容が多すぎます。項目を減らすか、サイズを小さくして共有してください。完了キャンセル",
 	[]uint16{
-		6, 126, 6, 15,
+		6, 12, 126, 6, 15,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("有新内容一次分享的内容太多。请分享更少或更小的项目。完成取消",
+var textsZhHans = i18n.NewTexts("有新内容新项目一次分享的内容太多。请分享更少或更小的项目。完成取消",
 	[]uint16{
-		12, 66, 6, 6,
+		12, 9, 66, 6, 6,
 	})
 
 // textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("有新內容一次分享的內容過多。請分享較少或較小的項目。完成取消",
+var textsZhHant = i18n.NewTexts("有新內容有新項目一次分享的內容過多。請分享較少或較小的項目。完成取消",
 	[]uint16{
-		12, 66, 6, 6,
+		12, 12, 66, 6, 6,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -251,6 +253,15 @@ func TabBadgeNew(cx *core.Scope) string { return textFor(cx, textTabBadgeNew) }
 
 // TabBadgeNew is the package's TabBadgeNew in the language of msgs.
 func (msgs Messages) TabBadgeNew() string { return msgs.text(textTabBadgeNew) }
+
+// HeaderBadgeNew says "New items"
+// in the language the app shows under cx.
+//
+// What assistive technology announces for a header bar button's dot badge.
+func HeaderBadgeNew(cx *core.Scope) string { return textFor(cx, textHeaderBadgeNew) }
+
+// HeaderBadgeNew is the package's HeaderBadgeNew in the language of msgs.
+func (msgs Messages) HeaderBadgeNew() string { return msgs.text(textHeaderBadgeNew) }
 
 // ShareSaved says "Saved. Open {app} to continue."
 // in the language the app shows under cx.

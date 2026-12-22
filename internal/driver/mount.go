@@ -1244,9 +1244,9 @@ type ScreenConfig struct {
 	// takes presses.
 	RightSystemItem HeaderSystemItem
 	// RightSymbols, with a Right view, are the UIKit buttons iOS shows in
-	// its place, a line each of an SF Symbol's name, a tab and its label. A
-	// press on one presses that of Right's views that take presses.
-	RightSymbols string
+	// its place. A press on one presses that of Right's views that take
+	// presses, in order.
+	RightSymbols []HeaderSymbol
 	// HeaderHeight is the area the header covers from the screen's top:
 	// the bar and the part of the status bar the screen reaches under.
 	HeaderHeight Points
@@ -1285,6 +1285,16 @@ func (a *ScreenSearchConfig) Equal(b *ScreenSearchConfig) bool {
 		slices.Equal(a.Scopes, b.Scopes)
 }
 
+// HeaderSymbol is one UIKit bar button in a screen's header
+// (ScreenConfig.RightSymbols). HasBadge distinguishes an empty-text dot badge
+// (HasBadge true, Badge "") from no badge (HasBadge false).
+type HeaderSymbol struct {
+	Name     string
+	Label    string
+	HasBadge bool
+	Badge    string
+}
+
 // Equal reports whether a and b describe the same screen header configuration.
 func (a ScreenConfig) Equal(b ScreenConfig) bool {
 	return a.Title == b.Title && a.HeaderHidden == b.HeaderHidden &&
@@ -1297,7 +1307,7 @@ func (a ScreenConfig) Equal(b ScreenConfig) bool {
 		a.TitleColor == b.TitleColor && a.TintColor == b.TintColor &&
 		a.Left == b.Left && a.Right == b.Right && a.TitleView == b.TitleView &&
 		a.TitleFills == b.TitleFills && a.Header == b.Header &&
-		a.RightSystemItem == b.RightSystemItem && a.RightSymbols == b.RightSymbols &&
+		a.RightSystemItem == b.RightSystemItem && slices.Equal(a.RightSymbols, b.RightSymbols) &&
 		a.HeaderHeight == b.HeaderHeight && a.Animation == b.Animation &&
 		a.Search.Equal(b.Search)
 }

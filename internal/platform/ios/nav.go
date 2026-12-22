@@ -6,7 +6,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strings"
 	"structs"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
+	mobilelocales "github.com/nsgo-dev/nsgo/mobile/locales"
 )
 
 // Screens, sheets and the status bar, after NSH's navigation.rs. The
@@ -63,10 +63,12 @@ type navBar struct {
 	// flash.
 	system     objc.ID
 	systemKind driver.HeaderSystemItem
-	// symbols are the UIKit bar buttons of RightSymbols, shownSymbols, made
-	// again only as they change.
-	symbols      objc.ID
-	shownSymbols string
+	// symbols are the UIKit bar buttons of RightSymbols, shownSymbols, kept
+	// in place across badge, label and symbol updates when the count matches.
+	symbols          objc.ID
+	symbolButtons    []objc.ID
+	shownSymbols     []driver.HeaderSymbol
+	shownSymbolsLang string
 	// search is the screen's UISearchController when ScreenConfig.Search is set.
 	searchController objc.ID
 	searchBar        objc.ID
@@ -493,7 +495,7 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	s.showLargeTitle(b)
 	b.left = s.barItem(c.Left)
 	b.leftSet = false
-	if c.RightSymbols != "" {
+	if len(c.RightSymbols) > 0 {
 		b.item.Send(sel("setRightBarButtonItems:"), s.symbolItems(v, c))
 	} else {
 		b.item.Send(sel("setRightBarButtonItem:"), s.rightItem(v, c))
@@ -980,12 +982,92 @@ func (s *surface) rightItem(v *view, c *driver.ScreenConfig) objc.ID {
 	return b.system
 }
 
+// barButtonsHaveBadges reports whether UIKit draws badges on UIBarButtonItem
+// natively (iOS 26's UIBarButtonItemBadge and UIBarButtonItem.badge).
+func barButtonsHaveBadges() bool {
+	return apple.Class("UIBarButtonItemBadge") != 0 &&
+		objc.Send[bool](objc.ID(apple.Class("UIBarButtonItem")), sel("instancesRespondToSelector:"), sel("setBadge:"))
+}
+
+// headerSymbolImage returns the UIImage for a header bar symbol button. On iOS
+// versions before iOS 26 (without UIBarButtonItemBadge), a badged symbol shows
+// its SF Symbol badge variant (e.g. "bell.badge") with a red badge and tint
+// foreground when SF Symbols provides one.
+func headerSymbolImage(name string, hasBadge bool) objc.ID {
+	uiImage := objc.ID(apple.Class("UIImage"))
+	if hasBadge && !barButtonsHaveBadges() {
+		if img := uiImage.Send(sel("systemImageNamed:"), apple.NSString(badgeSymbolName(name))); img != 0 {
+			uiColorClass := objc.ID(apple.Class("UIColor"))
+			red := uiColorClass.Send(sel("systemRedColor"))
+			tint := objc.ID(0)
+			if objc.Send[bool](uiColorClass, sel("respondsToSelector:"), sel("tintColor")) {
+				tint = uiColorClass.Send(sel("tintColor"))
+			} else {
+				tint = uiColorClass.Send(sel("systemBlueColor"))
+			}
+			colors := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+			colors.Send(sel("addObject:"), red)
+			colors.Send(sel("addObject:"), tint)
+			cfgClass := apple.Class("UIImageSymbolConfiguration")
+			if cfgClass != 0 && objc.Send[bool](objc.ID(cfgClass), sel("respondsToSelector:"), sel("configurationWithPaletteColors:")) {
+				palette := objc.ID(cfgClass).Send(sel("configurationWithPaletteColors:"), colors)
+				if styled := img.Send(sel("imageByApplyingSymbolConfiguration:"), palette); styled != 0 {
+					img = styled
+				}
+			}
+			colors.Send(selRelease)
+			const uiImageRenderingModeAlwaysOriginal = 1
+			return img.Send(sel("imageWithRenderingMode:"), uiImageRenderingModeAlwaysOriginal)
+		}
+	}
+	return uiImage.Send(sel("systemImageNamed:"), apple.NSString(name))
+}
+
+// applyHeaderButtonBadge sets or clears UIBarButtonItem.badge (iOS 26+) and
+// VoiceOver's accessibilityValue for dot badges.
+func applyHeaderButtonBadge(button objc.ID, sym driver.HeaderSymbol, lang string) {
+	if !barButtonsHaveBadges() {
+		return
+	}
+	switch classifyHeaderBadge(sym) {
+	case headerBadgeNone:
+		button.Send(sel("setBadge:"), objc.ID(0))
+		button.Send(selSetAccessibilityValue, objc.ID(0))
+	case headerBadgeDot:
+		badge := objc.ID(apple.Class("UIBarButtonItemBadge")).Send(sel("badgeWithString:"), apple.NSString(headerBadgeDotGlyph))
+		uiColorClass := objc.ID(apple.Class("UIColor"))
+		badge.Send(sel("setBackgroundColor:"), uiColorClass.Send(sel("clearColor")))
+		badge.Send(sel("setForegroundColor:"), uiColorClass.Send(sel("systemRedColor")))
+		badge.Send(sel("setFont:"), objc.ID(apple.Class("UIFont")).Send(sel("systemFontOfSize:"), headerBadgeDotFontSize))
+		button.Send(sel("setBadge:"), badge)
+		spoken := headerDotAccessibilityValue(sym, mobilelocales.In(lang).HeaderBadgeNew())
+		button.Send(selSetAccessibilityValue, nsOrNil(spoken))
+	case headerBadgeText:
+		badge := objc.ID(apple.Class("UIBarButtonItemBadge")).Send(sel("badgeWithString:"), apple.NSString(sym.Badge))
+		button.Send(sel("setBadge:"), badge)
+		button.Send(selSetAccessibilityValue, objc.ID(0))
+	}
+}
+
 // symbolItems returns UIKit's bar buttons of c's RightSymbols, the last in
 // the header first as UIKit takes them, each on glass of its own: a zero-width
-// space keeps the system from joining them.
+// space keeps the system from joining them. When the button count is unchanged,
+// existing UIBarButtonItem instances update in place so badge, label and symbol
+// changes do not rebuild the bar.
 func (s *surface) symbolItems(v *view, c *driver.ScreenConfig) objc.ID {
 	b := v.bar
-	if b.symbols != 0 && b.shownSymbols == c.RightSymbols {
+	if b.symbols != 0 && slices.Equal(b.shownSymbols, c.RightSymbols) && b.shownSymbolsLang == s.language {
+		return b.symbols
+	}
+	if b.symbols != 0 && sameHeaderSymbolButtons(b.shownSymbols, c.RightSymbols) && len(b.symbolButtons) == len(c.RightSymbols) {
+		for i, sym := range c.RightSymbols {
+			item := b.symbolButtons[i]
+			item.Send(sel("setImage:"), headerSymbolImage(sym.Name, sym.HasBadge))
+			item.Send(sel("setAccessibilityLabel:"), apple.NSString(sym.Label))
+			applyHeaderButtonBadge(item, sym, s.language)
+		}
+		b.shownSymbols = slices.Clone(c.RightSymbols)
+		b.shownSymbolsLang = s.language
 		return b.symbols
 	}
 	if b.symbols != 0 {
@@ -993,22 +1075,41 @@ func (s *surface) symbolItems(v *view, c *driver.ScreenConfig) objc.ID {
 	}
 	class := objc.ID(apple.Class("UIBarButtonItem"))
 	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
-	lines := strings.Split(c.RightSymbols, "\n")
-	for i, line := range slices.Backward(lines) {
-		name, label, _ := strings.Cut(line, "\t")
-		image := objc.ID(apple.Class("UIImage")).Send(sel("systemImageNamed:"), apple.NSString(name))
+	buttons := make([]objc.ID, len(c.RightSymbols))
+	for i, sym := range slices.Backward(c.RightSymbols) {
+		image := headerSymbolImage(sym.Name, sym.HasBadge)
 		const plain = 0
 		item := class.Send(selAlloc).Send(sel("initWithImage:style:target:action:"), image, plain, v.native, selHeaderItem)
 		item.Send(sel("setTag:"), i)
-		item.Send(sel("setAccessibilityLabel:"), apple.NSString(label))
+		item.Send(sel("setAccessibilityLabel:"), apple.NSString(sym.Label))
+		applyHeaderButtonBadge(item, sym, s.language)
+		buttons[i] = item
 		array.Send(sel("addObject:"), item)
 		item.Send(selRelease)
 		if i > 0 {
 			array.Send(sel("addObject:"), class.Send(sel("fixedSpaceItemOfWidth:"), 0.0))
 		}
 	}
-	b.symbols, b.shownSymbols = array, c.RightSymbols
+	b.symbols = array
+	b.symbolButtons = buttons
+	b.shownSymbols = slices.Clone(c.RightSymbols)
+	b.shownSymbolsLang = s.language
 	return array
+}
+
+// refreshSymbolBadgeLanguage updates the localized VoiceOver value of any dot
+// badges on screen v's header buttons after the app's language changes.
+func (s *surface) refreshSymbolBadgeLanguage(v *view) {
+	b := v.bar
+	if b == nil || len(b.shownSymbols) == 0 || b.shownSymbolsLang == s.language {
+		return
+	}
+	b.shownSymbolsLang = s.language
+	for i, sym := range b.shownSymbols {
+		if i < len(b.symbolButtons) {
+			applyHeaderButtonBadge(b.symbolButtons[i], sym, s.language)
+		}
+	}
 }
 
 // systemItems are UIKit's UIBarButtonSystemItem of each header item.

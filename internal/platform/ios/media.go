@@ -271,6 +271,9 @@ func (s *surface) tick() {
 		s.pullBackResizedScrolls()
 		s.applyAnimated()
 	})
+	if s.windowBackdrop.showsLaunchColor() {
+		s.followWindowBackdrop()
+	}
 	if sh := shaders.Load(); sh != nil {
 		if s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 {
 			sh.staleEffects(s)

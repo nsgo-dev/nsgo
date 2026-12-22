@@ -41,6 +41,7 @@ func (s *surface) applyDirection() {
 	for _, v := range s.views {
 		if v != nil && v.bar != nil {
 			s.setSwipeBack(v)
+			s.refreshSymbolBadgeLanguage(v)
 		}
 	}
 }

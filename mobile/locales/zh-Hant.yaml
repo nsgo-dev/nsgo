@@ -1,4 +1,5 @@
 tabBadgeNew: 有新內容
+headerBadgeNew: 有新項目
 shareSaved: "已儲存。開啟{app}以繼續。"
 shareFailed: "{app}無法接收此內容，請再分享一次。"
 shareTooLarge: "一次分享的內容過多。請分享較少或較小的項目。"
