@@ -3,6 +3,7 @@
 package ble
 
 import (
+	"bytes"
 	"errors"
 	"sync"
 	"testing"
@@ -147,13 +148,15 @@ func TestLinuxDevicePropsChanged(t *testing.T) {
 
 func TestLinuxKnownDeviceConversion(t *testing.T) {
 	props := map[string]dbus.Variant{
-		"Address":   dbus.MakeVariant("00:11:22:33:44:55"),
-		"Name":      dbus.MakeVariant("Gamepad"),
-		"Class":     dbus.MakeVariant(uint32(0x00000508)),
-		"Connected": dbus.MakeVariant(true),
-		"Paired":    dbus.MakeVariant(true),
-		"Trusted":   dbus.MakeVariant(true),
-		"RSSI":      dbus.MakeVariant(int16(-41)),
+		"Address":          dbus.MakeVariant("00:11:22:33:44:55"),
+		"Name":             dbus.MakeVariant("Gamepad"),
+		"Class":            dbus.MakeVariant(uint32(0x00000508)),
+		"Connected":        dbus.MakeVariant(true),
+		"Paired":           dbus.MakeVariant(true),
+		"Trusted":          dbus.MakeVariant(true),
+		"RSSI":             dbus.MakeVariant(int16(-41)),
+		"UUIDs":            dbus.MakeVariant([]string{"180d", "bad"}),
+		"ManufacturerData": dbus.MakeVariant(map[uint16]dbus.Variant{0x004c: dbus.MakeVariant([]byte{1, 2})}),
 	}
 	dev, ok := linuxKnownDevice(props)
 	if !ok {
@@ -161,6 +164,12 @@ func TestLinuxKnownDeviceConversion(t *testing.T) {
 	}
 	if dev.Transport != TransportClassic || dev.Name != "Gamepad" || !dev.Connected || !dev.Paired || !dev.Trusted || dev.RSSI != -41 {
 		t.Fatalf("linuxKnownDevice = %+v", dev)
+	}
+	if len(dev.ServiceUUIDs) != 1 || dev.ServiceUUIDs[0] != MustParseUUID("180d") {
+		t.Fatalf("linuxKnownDevice ServiceUUIDs = %v", dev.ServiceUUIDs)
+	}
+	if len(dev.ManufacturerData) != 1 || dev.ManufacturerData[0].CompanyID != 0x004c || !bytes.Equal(dev.ManufacturerData[0].Data, []byte{1, 2}) {
+		t.Fatalf("linuxKnownDevice ManufacturerData = %v", dev.ManufacturerData)
 	}
 	mac, err := decodeDeviceID(dev.DeviceID)
 	if err != nil || mac != "00:11:22:33:44:55" {

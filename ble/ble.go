@@ -227,16 +227,19 @@ type ScanResult struct {
 }
 
 // Device describes a device the system knows, either connected or remembered
-// from an earlier pairing or saved connection.
+// from an earlier pairing or saved connection. ServiceUUIDs and
+// ManufacturerData hold advertised metadata when the platform exposes it.
 type Device struct {
-	DeviceID  DeviceID
-	Name      string
-	Transport Transport
-	Connected bool
-	Paired    bool
-	Bonded    bool
-	Trusted   bool
-	RSSI      int
+	DeviceID         DeviceID
+	Name             string
+	Transport        Transport
+	Connected        bool
+	Paired           bool
+	Bonded           bool
+	Trusted          bool
+	RSSI             int
+	ServiceUUIDs     []UUID
+	ManufacturerData []ManufacturerData
 }
 
 // Properties are a characteristic's GATT properties.
@@ -460,11 +463,10 @@ func OnDevicesChange(cx *core.Scope, fn func([]Device)) {
 			}
 			return
 		}
-		if slices.Equal(list, last) {
-			return
+		if !deviceListsEqual(list, last) {
+			last = list
+			fn(list)
 		}
-		last = list
-		fn(list)
 	})
 }
 
@@ -515,51 +517,64 @@ func validateScanFilters(opts ScanOptions) error {
 }
 
 func matchesScan(opts ScanOptions, res ScanResult) bool {
-	if len(opts.Services) > 0 {
-		ok := false
-		for _, want := range opts.Services {
-			if slices.Contains(res.ServiceUUIDs, want) {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
-	if len(opts.ManufacturerData) > 0 {
-		ok := false
-		for _, f := range opts.ManufacturerData {
-			for _, m := range res.ManufacturerData {
-				if m.CompanyID != f.CompanyID || len(m.Data) < len(f.Data) {
-					continue
-				}
-				match := true
-				for i := range f.Data {
-					mask := byte(0xff)
-					if len(f.Mask) != 0 {
-						mask = f.Mask[i]
-					}
-					if m.Data[i]&mask != f.Data[i]&mask {
-						match = false
-						break
-					}
-				}
-				if match {
-					ok = true
-					break
-				}
-			}
-			if ok {
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
-	if opts.Name != nil && !opts.Name(res.Name) {
+	return matchesDeviceFilter(opts, res.Name, res.ServiceUUIDs, res.ManufacturerData)
+}
+
+func matchesDeviceFilter(filter ScanOptions, name string, serviceUUIDs []UUID, manufacturerData []ManufacturerData) bool {
+	if len(filter.Services) > 0 && !slices.ContainsFunc(filter.Services, func(want UUID) bool {
+		return slices.Contains(serviceUUIDs, want)
+	}) {
 		return false
+	}
+	if len(filter.ManufacturerData) > 0 && !slices.ContainsFunc(filter.ManufacturerData, func(f ManufacturerFilter) bool {
+		return manufacturerDataMatches(manufacturerData, f)
+	}) {
+		return false
+	}
+	return filter.Name == nil || filter.Name(name)
+}
+
+func manufacturerDataMatches(manufacturerData []ManufacturerData, filter ManufacturerFilter) bool {
+	for _, manufacturer := range manufacturerData {
+		if manufacturer.CompanyID != filter.CompanyID || len(manufacturer.Data) < len(filter.Data) {
+			continue
+		}
+		if bytesMatch(manufacturer.Data, filter.Data, filter.Mask) {
+			return true
+		}
+	}
+	return false
+}
+
+func bytesMatch(data, want, mask []byte) bool {
+	for i := range want {
+		m := byte(0xff)
+		if len(mask) != 0 {
+			m = mask[i]
+		}
+		if data[i]&m != want[i]&m {
+			return false
+		}
+	}
+	return true
+}
+
+func deviceListsEqual(a, b []Device) bool {
+	return slices.EqualFunc(a, b, devicesEqual)
+}
+
+func devicesEqual(a, b Device) bool {
+	if a.DeviceID != b.DeviceID || a.Name != b.Name || a.Transport != b.Transport ||
+		a.Connected != b.Connected || a.Paired != b.Paired || a.Bonded != b.Bonded ||
+		a.Trusted != b.Trusted || a.RSSI != b.RSSI || !slices.Equal(a.ServiceUUIDs, b.ServiceUUIDs) ||
+		len(a.ManufacturerData) != len(b.ManufacturerData) {
+		return false
+	}
+	for i := range a.ManufacturerData {
+		if a.ManufacturerData[i].CompanyID != b.ManufacturerData[i].CompanyID ||
+			!bytes.Equal(a.ManufacturerData[i].Data, b.ManufacturerData[i].Data) {
+			return false
+		}
 	}
 	return true
 }
@@ -1836,7 +1851,7 @@ func runtimeFor(cx *core.Scope) *runtimeState {
 			initial = AdapterUnsupported
 		}
 		rt.state = core.NewSignal(root, initial)
-		rt.devices = core.NewSignalFunc(root, []Device(nil), slices.Equal)
+		rt.devices = core.NewSignalFunc(root, []Device(nil), deviceListsEqual)
 		root.Cleanup(rt.close)
 		if initial != AdapterUnsupported {
 			rt.watchStop = rt.backend.watchState(func(s AdapterState) {

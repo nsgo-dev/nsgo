@@ -72,7 +72,7 @@ if err := ble.Devices(cx, func(devices []ble.Device, err error) {
 }
 ```
 
-Each `ble.Device` carries its opaque `DeviceID`, name, `Transport`, `Connected`, `Paired`, `Bonded`, `Trusted` and `RSSI`. On Linux it reads BlueZ's managed devices, returning connected or remembered devices and excluding scan-only entries. On Windows it currently lists connected and remembered Classic devices.
+Each `ble.Device` carries its opaque `DeviceID`, name, `Transport`, `Connected`, `Paired`, `Bonded`, `Trusted`, `RSSI`, and advertised `ServiceUUIDs` and `ManufacturerData` when the platform exposes them. On Linux it reads BlueZ's managed devices, returning connected or remembered devices and excluding scan-only entries. On Windows it currently lists connected and remembered Classic devices.
 
 `ble.OnDevicesChange` calls a callback on the engine goroutine whenever that list changes, such as when a device connects or disconnects from the system Bluetooth settings:
 
@@ -80,6 +80,20 @@ Each `ble.Device` carries its opaque `DeviceID`, name, `Transport`, `Connected`,
 ble.OnDevicesChange(cx, func(devices []ble.Device) {
 	// Update the app's reactive state.
 })
+```
+
+`ble.FindSiblingDevices` compares one device with a list and returns entries whose device IDs encode addresses sharing their last three bytes and differing in exactly one of their first three bytes. A `ScanOptions` filter (name, service UUIDs and manufacturer data) optionally narrows the returned siblings; its transport is ignored. It returns whether any match exists, the matches in input order and an error wrapping `ErrUnknownDevice` for an invalid selected device ID or `ErrInvalidOptions` for an invalid filter.
+
+It is pure and synchronous: it takes no scope, starts no goroutines, performs no Bluetooth I/O and is safe from any goroutine.
+
+```go
+found, siblings, err := ble.FindSiblingDevices(device, devices, ble.ScanOptions{})
+if err != nil {
+	log.Print(err)
+}
+if found {
+	log.Printf("%d related devices", len(siblings))
+}
 ```
 
 ## Connecting and GATT
@@ -104,7 +118,7 @@ defer conn.Close()
 
 `Connection` belongs to the scope passed to `Connect`; callbacks run on the engine goroutine. A connection starts in `ConnectionConnecting`; GATT operations made while connecting run once it connects. `Connection.Cancel` cancels a connection attempt that is still connecting, and `Connection.Close` closes the handle. `ble.Disconnect` disconnects a device in the OS, including a connection the app does not own. `ble.Forget` disconnects a device and removes its pairing, trust and stored state from the OS. `DiscoverServices` and `Service.DiscoverCharacteristics` return handles with `Read`, `Write` and `Subscribe`. `Write` copies its bytes and returns `ErrPayloadTooLarge` above `Connection.MaxWriteLength()`.
 
-Classic connections do not expose GATT services. On Linux, Classic connections use BlueZ `Device1.Connect` to connect the device's profiles, including HID devices such as an Xbox Wireless Controller. Pairing from the system Bluetooth settings (or `bluetoothctl`) also works. On Windows, Classic connections use RFCOMM profiles (Serial Port, Object Push, Headset Audio Gateway, Phonebook Access and SIM Access); HID-only Classic devices are not supported there.
+Classic connections do not expose GATT services. On Linux, Classic connections use BlueZ `Device1.Connect` to connect the device's profiles, including HIDP profiles exposed by HID devices. Pairing from the system Bluetooth settings (or `bluetoothctl`) also works. On Windows, Classic connections use RFCOMM profiles (Serial Port, Object Push, Headset Audio Gateway, Phonebook Access and SIM Access); HID-only Classic devices are not supported there.
 
 ## Peripheral
 

@@ -1,5 +1,3 @@
-//go:build (linux && !android && !nsgoandroidhost && !nsgotui) || (windows && !nsgotui && !nsgoandroidhost)
-
 package ble
 
 import (

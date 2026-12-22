@@ -50,40 +50,55 @@ func (m scanMode) transport() ble.Transport {
 	return ble.TransportLE
 }
 
-func (a *app) buildScanOptions(mode scanMode) (ble.ScanOptions, error) {
+func buildFilterOptions(cx *core.Scope, nameText, servicesText, companyText, dataText, maskText string) (ble.ScanOptions, error) {
 	var opts ble.ScanOptions
-	if mode != scanAll {
-		opts.Transport = mode.transport()
-	}
-	if name := strings.TrimSpace(a.filterName.Get()); name != "" {
+	if name := strings.TrimSpace(nameText); name != "" {
 		q := strings.ToLower(name)
 		opts.Name = func(s string) bool { return strings.Contains(strings.ToLower(s), q) }
 	}
-	uuids, err := parseUUIDList(a.cx, a.filterServices.Get())
+	uuids, err := parseUUIDList(cx, servicesText)
 	if err != nil {
-		return opts, errors.New(locales.ErrServicesPrefix(a.cx, err.Error()))
+		return opts, errors.New(locales.ErrServicesPrefix(cx, err.Error()))
 	}
 	opts.Services = uuids
-	companyText := strings.TrimSpace(a.filterCompany.Get())
-	dataText := strings.TrimSpace(a.filterData.Get())
-	maskText := strings.TrimSpace(a.filterMask.Get())
+	companyText = strings.TrimSpace(companyText)
+	dataText = strings.TrimSpace(dataText)
+	maskText = strings.TrimSpace(maskText)
 	if companyText != "" || dataText != "" || maskText != "" {
-		company, err := parseCompanyID(a.cx, companyText)
+		company, err := parseCompanyID(cx, companyText)
 		if err != nil {
 			return opts, err
 		}
-		data, err := parseHex(a.cx, dataText)
+		data, err := parseHex(cx, dataText)
 		if err != nil {
-			return opts, errors.New(locales.ErrManufacturerDataPrefix(a.cx, err.Error()))
+			return opts, errors.New(locales.ErrManufacturerDataPrefix(cx, err.Error()))
 		}
-		mask, err := parseHex(a.cx, maskText)
+		mask, err := parseHex(cx, maskText)
 		if err != nil {
-			return opts, errors.New(locales.ErrManufacturerMaskPrefix(a.cx, err.Error()))
+			return opts, errors.New(locales.ErrManufacturerMaskPrefix(cx, err.Error()))
 		}
 		if len(mask) > 0 && len(mask) != len(data) {
-			return opts, errors.New(locales.FilterMaskLength(a.cx, strconv.Itoa(len(data))))
+			return opts, errors.New(locales.FilterMaskLength(cx, strconv.Itoa(len(data))))
 		}
 		opts.ManufacturerData = []ble.ManufacturerFilter{{CompanyID: company, Data: data, Mask: mask}}
+	}
+	return opts, nil
+}
+
+func (a *app) buildScanOptions(mode scanMode) (ble.ScanOptions, error) {
+	opts, err := buildFilterOptions(
+		a.cx,
+		a.filterName.Get(),
+		a.filterServices.Get(),
+		a.filterCompany.Get(),
+		a.filterData.Get(),
+		a.filterMask.Get(),
+	)
+	if err != nil {
+		return opts, err
+	}
+	if mode != scanAll {
+		opts.Transport = mode.transport()
 	}
 	return opts, nil
 }

@@ -11,8 +11,11 @@ control. It is experimental: the API may change without a deprecation window.
 - **Adapter**: `Supported`, `State`, `OnStateChange`, `SetPowered`.
 - **Known devices**: `Devices` lists `Device` entries the system knows,
   connected devices first, with `Connected`, `Paired`, `Bonded`, `Trusted`,
-  `Transport` and `RSSI`. `OnDevicesChange` follows changes on the engine
-  goroutine.
+  `Transport`, `RSSI`, `ServiceUUIDs` and `ManufacturerData`. `OnDevicesChange`
+  follows changes on the engine goroutine. `FindSiblingDevices` compares one
+  device with a list, optionally filtered by `ScanOptions`, and returns
+  matching sibling entries in input order. It is a pure, synchronous helper
+  with no scope, goroutines or Bluetooth I/O, safe from any goroutine.
 - **Scan**: `StartScan`, `StartScanAll`, `ScanOptions.Transport`
   (`TransportLE` by default, `TransportClassic`), `ScanResult.Transport`,
   `Scan.Stop`.
@@ -188,8 +191,8 @@ Win32 and Winsock:
   Gateway (`1112`), Phonebook Access PSE (`112f`) and SIM Access (`112d`).
   Timeouts and disconnects map to the package errors, and a socket receive loop
   monitors the link.
-- Classic HID-only devices, such as the Xbox Wireless Controller, are not
-  RFCOMM profiles and are not connectable through this backend yet.
+- Classic HID-only devices are not connectable through this backend without a
+  supported RFCOMM profile.
 
 `ble_windows_peripheral.go` implements LE advertising and a local GATT server
 with the winrt-go `BluetoothLEAdvertisementPublisher` and
@@ -225,7 +228,8 @@ Names and `DeviceID` values are not authentication.
 
 Current headless tests cover UUID parsing, permission and access checks,
 reactive adapter state, `SetPowered` and `Devices` forwarding and permission
-denial, `OnDevicesChange`, adapter power-off stopping scans, connections,
+denial, `FindSiblingDevices` address matching and invalid IDs,
+`OnDevicesChange`, adapter power-off stopping scans, connections,
 advertising and servers, scan filtering, automatic scan replacement and stop
 behavior for single and combined scans on Linux, connection state and
 queued operations, GATT reads/writes, copy isolation, subscriptions,

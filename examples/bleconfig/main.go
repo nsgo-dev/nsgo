@@ -58,6 +58,7 @@ func (a *app) view(cx *core.Scope) core.Node {
 											a.scanCard(),
 											a.knownDevicesCard(),
 											a.scanResultsCard(),
+											a.siblingCard(),
 										}},
 										core.View{TestID: "right-column", Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(320), MinWidth: core.Pt(0), Gap: 16}, Children: []core.Node{
 											a.advertisingCard(),

@@ -121,8 +121,15 @@ type app struct {
 	connections *core.Signal[[]connRow]
 	nextConn    int
 
-	expandedKey *core.Signal[string]
-	menuOpenKey *core.Signal[string]
+	expandedKey   *core.Signal[string]
+	menuOpenKey   *core.Signal[string]
+	siblingTarget *core.Signal[string]
+
+	siblingFilterName     *core.Signal[string]
+	siblingFilterServices *core.Signal[string]
+	siblingFilterCompany  *core.Signal[string]
+	siblingFilterData     *core.Signal[string]
+	siblingFilterMask     *core.Signal[string]
 
 	gatt *gattPanel
 	adv  *advPanel
@@ -153,6 +160,13 @@ func newApp(cx *core.Scope) *app {
 		connections:    core.NewSignalFunc(cx, []connRow(nil), nil),
 		expandedKey:    core.NewSignal(cx, ""),
 		menuOpenKey:    core.NewSignal(cx, ""),
+		siblingTarget:  core.NewSignal(cx, ""),
+
+		siblingFilterName:     core.NewSignal(cx, ""),
+		siblingFilterServices: core.NewSignal(cx, ""),
+		siblingFilterCompany:  core.NewSignal(cx, ""),
+		siblingFilterData:     core.NewSignal(cx, ""),
+		siblingFilterMask:     core.NewSignal(cx, ""),
 	}
 	a.gatt = newGattPanel(cx, a)
 	a.adv = newAdvPanel(cx, a)

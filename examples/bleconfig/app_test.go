@@ -34,6 +34,9 @@ func TestRendersSingleBluetoothWorkbench(t *testing.T) {
 		"id:scan-status", "id:stop", "id:filters", "id:filter-name", "id:filter-services",
 		"id:known-devices-section", "id:known-devices", "id:refresh-devices",
 		"id:results-section", "id:scan-results",
+		"id:sibling-card", "id:sibling-filters", "id:sibling-filter-name", "id:sibling-filter-services",
+		"id:sibling-filter-company", "id:sibling-filter-data", "id:sibling-filter-mask",
+		"id:sibling-filter-clear", "id:sibling-select",
 		"id:advertising", "id:adv-name", "id:adv-start", "id:adv-stop",
 		"id:gatt-server", "id:srv-service", "id:srv-start", "id:srv-notify",
 	} {
@@ -130,6 +133,167 @@ func abs(v core.Points) core.Points {
 		return -v
 	}
 	return v
+}
+
+func TestSiblingCardComparesConnectedSavedAndScannedDevices(t *testing.T) {
+	const (
+		savedID     = ble.DeviceID("ble1:LzJdLW9YKVwXVVRMW1FfHkU")
+		scannedID   = ble.DeviceID("ble1:LzJdLW9YKSQXVVRMW1FfHkU")
+		connectedID = ble.DeviceID("ble1:LzJdLW9YKSEXVVRMW1FfHkU")
+		unrelatedID = ble.DeviceID("ble1:LzJdLW9YKVwXVVRMW1FfHkI")
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		model := &app{
+			cx:                    cx,
+			siblingTarget:         core.NewSignal(cx, ""),
+			siblingFilterName:     core.NewSignal(cx, ""),
+			siblingFilterServices: core.NewSignal(cx, ""),
+			siblingFilterCompany:  core.NewSignal(cx, ""),
+			siblingFilterData:     core.NewSignal(cx, ""),
+			siblingFilterMask:     core.NewSignal(cx, ""),
+			known: core.NewSignalFunc(cx, []ble.Device{
+				{DeviceID: savedID, Name: "Saved Pad", Transport: ble.TransportClassic, Paired: true},
+				{DeviceID: scannedID, Name: "Scanned Pad", Transport: ble.TransportLE, Paired: true},
+				{DeviceID: unrelatedID, Name: "Unrelated Pad", Transport: ble.TransportClassic, Paired: true},
+			}, nil),
+			results: core.NewSignalFunc(cx, []scanRow{
+				{device: scannedID, name: "Scanned Pad", transport: ble.TransportLE, rssi: -50},
+			}, nil),
+			connections: core.NewSignalFunc(cx, []connRow{
+				{
+					key:       deviceKey(ble.TransportLE, connectedID),
+					transport: ble.TransportLE,
+					device:    connectedID,
+					name:      "Connected Pad",
+					state:     ble.ConnectionConnected,
+				},
+			}, nil),
+		}
+		return model.siblingCard()
+	}, nsgotest.Locale("en"), nsgotest.Size(820, 900))
+
+	app.WaitFor("id:sibling-select", time.Second)
+	if got := app.Find("id:sibling-summary").Text; !strings.Contains(got, "Select a device") {
+		t.Fatalf("initial sibling summary = %q, want selection hint", got)
+	}
+	app.Press("id:sibling-select")
+	app.WaitFor("id:sibling-option-"+testIDPart(string(savedID)), time.Second)
+	app.Press("id:sibling-option-" + testIDPart(string(savedID)))
+	app.WaitFor("id:sibling-results", time.Second)
+
+	if got := app.Find("id:sibling-summary").Text; got != "2 matches" {
+		t.Fatalf("sibling summary = %q, want 2 matches", got)
+	}
+	scannedMatch := "id:sibling-match-" + testIDPart(string(scannedID))
+	connectedMatch := "id:sibling-match-" + testIDPart(string(connectedID))
+	app.Find(scannedMatch)
+	app.Find(connectedMatch)
+	if app.Exists("id:sibling-match-" + testIDPart(string(unrelatedID))) {
+		t.Fatal("unrelated device appeared as a sibling")
+	}
+	for _, text := range []string{`"Scanned Pad"`, `"BLE"`, `"Saved"`, `"Discovered"`} {
+		app.Find(scannedMatch + " >> text:" + text)
+	}
+	for _, text := range []string{`"Connected Pad"`, `"BLE"`, `"Connected"`} {
+		app.Find(connectedMatch + " >> text:" + text)
+	}
+
+	app.Press("id:sibling-select")
+	app.WaitFor("id:sibling-option-"+testIDPart(string(unrelatedID)), time.Second)
+	app.Press("id:sibling-option-" + testIDPart(string(unrelatedID)))
+	app.WaitFor("id:sibling-no-matches", time.Second)
+	if got := app.Find("id:sibling-summary").Text; got != "No sibling devices found." {
+		t.Fatalf("no-match sibling summary = %q", got)
+	}
+}
+
+func TestSiblingCardFiltersSiblingList(t *testing.T) {
+	const (
+		savedID     = ble.DeviceID("ble1:LzJdLW9YKVwXVVRMW1FfHkU")
+		scannedID   = ble.DeviceID("ble1:LzJdLW9YKSQXVVRMW1FfHkU")
+		connectedID = ble.DeviceID("ble1:LzJdLW9YKSEXVVRMW1FfHkU")
+		unrelatedID = ble.DeviceID("ble1:LzJdLW9YKVwXVVRMW1FfHkI")
+	)
+	serviceA := ble.MustParseUUID("180d")
+	serviceB := ble.MustParseUUID("180f")
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		model := &app{
+			cx:                    cx,
+			siblingTarget:         core.NewSignal(cx, ""),
+			siblingFilterName:     core.NewSignal(cx, ""),
+			siblingFilterServices: core.NewSignal(cx, ""),
+			siblingFilterCompany:  core.NewSignal(cx, ""),
+			siblingFilterData:     core.NewSignal(cx, ""),
+			siblingFilterMask:     core.NewSignal(cx, ""),
+			known: core.NewSignalFunc(cx, []ble.Device{
+				{DeviceID: savedID, Name: "Saved Pad", Transport: ble.TransportClassic, Paired: true},
+				{DeviceID: unrelatedID, Name: "Unrelated Pad", Transport: ble.TransportClassic, Paired: true},
+			}, nil),
+			results: core.NewSignalFunc(cx, []scanRow{
+				{device: scannedID, name: "KeyLinker Pad", transport: ble.TransportLE, rssi: -50, serviceUUIDs: []ble.UUID{serviceA}},
+				{device: unrelatedID, name: "Unrelated Pad", transport: ble.TransportLE, rssi: -60, serviceUUIDs: []ble.UUID{serviceB}},
+			}, nil),
+			connections: core.NewSignalFunc(cx, []connRow{
+				{
+					key:       deviceKey(ble.TransportLE, connectedID),
+					transport: ble.TransportLE,
+					device:    connectedID,
+					name:      "Connected Pad",
+					state:     ble.ConnectionConnected,
+				},
+			}, nil),
+		}
+		return model.siblingCard()
+	}, nsgotest.Locale("en"), nsgotest.Size(820, 900))
+
+	app.WaitFor("id:sibling-select", time.Second)
+	app.Press("id:sibling-select")
+	app.WaitFor("id:sibling-option-"+testIDPart(string(savedID)), time.Second)
+	app.Press("id:sibling-option-" + testIDPart(string(savedID)))
+	app.WaitFor("id:sibling-results", time.Second)
+	app.Find("id:sibling-match-" + testIDPart(string(scannedID)))
+	app.Find("id:sibling-match-" + testIDPart(string(connectedID)))
+	if got := app.Find("id:sibling-summary").Text; got != "2 matches" {
+		t.Fatalf("initial sibling summary = %q, want 2 matches", got)
+	}
+
+	app.Type("id:sibling-filter-services", "180d")
+	app.WaitFor("id:sibling-match-"+testIDPart(string(scannedID)), time.Second)
+	if app.Exists("id:sibling-match-" + testIDPart(string(connectedID))) {
+		t.Fatal("service filter kept a sibling without the service")
+	}
+	if got := app.Find("id:sibling-summary").Text; got != "1 matches" {
+		t.Fatalf("filtered sibling summary = %q, want 1 matches", got)
+	}
+
+	// Filters narrow the sibling result list, not the device selector.
+	app.Press("id:sibling-select")
+	app.WaitFor("id:sibling-option-"+testIDPart(string(unrelatedID)), time.Second)
+	app.Press("id:sibling-option-" + testIDPart(string(unrelatedID)))
+	app.WaitFor("id:sibling-no-filtered-matches", time.Second)
+
+	app.Press("id:sibling-select")
+	app.WaitFor("id:sibling-option-"+testIDPart(string(savedID)), time.Second)
+	app.Press("id:sibling-option-" + testIDPart(string(savedID)))
+	app.WaitFor("id:sibling-results", time.Second)
+	app.Clear("id:sibling-filter-services")
+	app.Type("id:sibling-filter-services", "180f")
+	app.WaitFor("id:sibling-no-filtered-matches", time.Second)
+	if got := app.Find("id:sibling-summary").Text; got != "No sibling devices match the filters." {
+		t.Fatalf("filtered-empty sibling summary = %q", got)
+	}
+
+	// Invalid filters show an error but do not disable the selector.
+	app.Clear("id:sibling-filter-services")
+	app.Type("id:sibling-filter-services", "bad-uuid")
+	app.WaitFor("id:sibling-filter-error", time.Second)
+	if !app.Enabled("id:sibling-select") {
+		t.Fatal("sibling selector disabled by filter error")
+	}
+	app.Press("id:sibling-filter-clear")
+	app.WaitForGone("id:sibling-filter-error", time.Second)
+	app.Find("id:sibling-match-" + testIDPart(string(scannedID)))
+	app.Find("id:sibling-match-" + testIDPart(string(connectedID)))
 }
 
 func TestFormattingAndValidationHelpers(t *testing.T) {

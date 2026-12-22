@@ -504,20 +504,44 @@ func linuxKnownDevice(props map[string]dbus.Variant) (Device, bool) {
 	if _, ok := props["Class"]; ok {
 		transport = TransportClassic
 	}
+	var serviceUUIDs []UUID
+	if raw, ok := props["UUIDs"]; ok {
+		if list, ok := raw.Value().([]string); ok {
+			for _, value := range list {
+				if uuid, err := ParseUUID(value); err == nil {
+					serviceUUIDs = append(serviceUUIDs, uuid)
+				}
+			}
+		}
+	}
+	var manufacturerData []ManufacturerData
+	if raw, ok := props["ManufacturerData"]; ok {
+		if values, ok := raw.Value().(map[uint16]dbus.Variant); ok {
+			for companyID, variant := range values {
+				data, _ := variant.Value().([]byte)
+				manufacturerData = append(manufacturerData, ManufacturerData{
+					CompanyID: companyID,
+					Data:      bytes.Clone(data),
+				})
+			}
+		}
+	}
 	return Device{
-		DeviceID:  encodeDeviceID(mac),
-		Name:      name,
-		Transport: transport,
-		Connected: connected,
-		Paired:    paired,
-		Bonded:    bonded,
-		Trusted:   trusted,
-		RSSI:      intProp(props, "RSSI"),
+		DeviceID:         encodeDeviceID(mac),
+		Name:             name,
+		Transport:        transport,
+		Connected:        connected,
+		Paired:           paired,
+		Bonded:           bonded,
+		Trusted:          trusted,
+		RSSI:             intProp(props, "RSSI"),
+		ServiceUUIDs:     serviceUUIDs,
+		ManufacturerData: manufacturerData,
 	}, true
 }
 
 func devicePropsChanged(changes map[string]dbus.Variant) bool {
-	for _, key := range []string{"Connected", "Paired", "Bonded", "Trusted", "Name", "Alias", "Class", "Address"} {
+	for _, key := range []string{"Connected", "Paired", "Bonded", "Trusted", "Name", "Alias", "Class", "Address", "UUIDs", "ManufacturerData"} {
 		if _, ok := changes[key]; ok {
 			return true
 		}

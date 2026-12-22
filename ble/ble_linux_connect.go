@@ -156,7 +156,7 @@ var errBearerUnsupported = errors.New("ble: bearer interface unsupported")
 // connectBearer connects over the selected bearer when BlueZ exposes the
 // org.bluez.Bearer.LE1 or org.bluez.Bearer.BREDR1 interface. Dual-mode
 // devices can otherwise have Device1.Connect pick BR/EDR first, which hangs
-// for LE-only configuration services such as G6V2_APP.
+// for LE-only configuration services.
 func connectBearer(parent context.Context, bus *dbus.Conn, path dbus.ObjectPath, transport Transport, timeout time.Duration) error {
 	if parent == nil {
 		parent = context.Background()
@@ -200,8 +200,8 @@ func deviceConnected(bus *dbus.Conn, path dbus.ObjectPath) (bool, error) {
 
 // waitDeviceConnected waits until BlueZ marks the device connected. Calling
 // TinyGo's Adapter.Connect while the bearer is still coming up makes it call
-// Device1.Connect, which on dual-mode devices such as G6V2_APP can pick
-// BR/EDR and hang even though the LE bearer is already connected.
+// Device1.Connect, which on dual-mode devices can pick BR/EDR and hang even
+// though the LE bearer is already connected.
 func waitDeviceConnected(ctx context.Context, bus *dbus.Conn, path dbus.ObjectPath, timeout time.Duration) error {
 	if timeout <= 0 {
 		return ErrTimeout
