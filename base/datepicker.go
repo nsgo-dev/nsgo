@@ -17,7 +17,9 @@ type DatePreset struct {
 // date is the value and closes it. With a time the popup stays on desktops,
 // each edit reported, until the selected day is pressed again; a tap on a
 // touch screen picks the day at its time and closes. Return opens and
-// closes it from the focused trigger, Delete and Backspace clear.
+// closes it from the focused trigger, Delete and Backspace clear a set
+// value. Its presets are one Tab stop, the arrows, Home and End moving
+// between them.
 type DatePicker struct {
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid      func() bool
@@ -208,8 +210,9 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 		}
 		change(!shownUntracked(), ReasonTriggerPress)
 	}
+	// An empty picker has nothing to clear and reports nothing.
 	clearClosed := func() {
-		if !shownUntracked() && !core.Untracked(cx, disabled) {
+		if !shownUntracked() && !core.Untracked(cx, disabled) && date.GetUntracked().IsSet() {
 			clear()
 		}
 	}
@@ -319,9 +322,13 @@ func (d DatePicker) content(cx *core.Scope, onSheet bool, s contentState) core.N
 	}
 	var children []core.Node
 	if len(d.Presets) > 0 {
-		buttons := make([]core.Node, len(d.Presets))
+		// The presets are one stop of Tab, as a toolbar's items are: Up and
+		// Down, Home and End move between them, Return or Space chooses.
+		group := makeRoving(cx, true)
+		group.toolbar, group.axis, group.hasAxis = true, Vertical, true
+		buttons := make([]core.Node, len(d.Presets)+1)
 		for i, p := range d.Presets {
-			buttons[i] = core.View{Role: core.RoleButton, Label: p.Label, NoFocus: true, Disabled: d.Disabled, Class: d.PresetClass, Style: d.PresetStyle, StyleFunc: d.PresetStyleFunc,
+			buttons[i] = rovingJoin(cx, group, core.View{Role: core.RoleButton, Label: p.Label, Disabled: d.Disabled, Class: d.PresetClass, Style: d.PresetStyle, StyleFunc: d.PresetStyleFunc,
 				OnPress: func(core.PressEvent) {
 					if core.Untracked(cx, s.disabled) {
 						return
@@ -337,8 +344,9 @@ func (d DatePicker) content(cx *core.Scope, onSheet bool, s contentState) core.N
 					s.report(p.Value)
 					s.change(false, ReasonSelect)
 				},
-				Children: []core.Node{core.Text{Content: p.Label}}}
+				Children: []core.Node{core.Text{Content: p.Label}}}, nil, nil)
 		}
+		buttons[len(d.Presets)] = group.keys()
 		children = append(children, core.View{Class: d.PresetsClass, Style: d.PresetsStyle, Children: buttons})
 	}
 	column := []core.Node{core.View{Class: d.CalendarClass, Style: d.CalendarStyle, Children: g.nodes(picked)}}

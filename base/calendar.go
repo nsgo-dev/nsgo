@@ -221,7 +221,8 @@ type CalendarConfig struct {
 	// value's month comes first, and the header turns the months after.
 	DefaultMonth time.Time
 	// YearRange is the years to pick from, the end excluded, 50 years
-	// each way from today when zero.
+	// each way from today when its start is not before its end, as when
+	// zero.
 	YearRange [2]int
 	// PreviousLabel and NextLabel name the buttons that turn the months.
 	PreviousLabel, NextLabel string
@@ -253,9 +254,13 @@ const (
 // calendarGrid is a calendar's state: the shown page, the view and where
 // the keyboard is. Its days are one Tab stop, the cursor's.
 type calendarGrid struct {
-	cx       *core.Scope
-	config   CalendarConfig
-	shown    *core.Signal[DateValue]
+	cx     *core.Scope
+	config CalendarConfig
+	// value is the calendar's value, and draft half a range picked from
+	// it, the grid's own until its end is: a complete pick shows once the
+	// value takes it, so a controlled calendar that rejects one stays.
+	value    *core.Memo[DateValue]
+	draft    *core.Signal[*DateValue]
 	view     *core.Signal[calendarMode]
 	page     *core.Signal[time.Time]
 	yearPage *core.Signal[int]
@@ -296,7 +301,7 @@ func newCalendarGrid(cx *core.Scope, config CalendarConfig, value func() DateVal
 	case !config.DefaultMonth.IsZero():
 		page = config.DefaultMonth
 	}
-	g := &calendarGrid{cx: cx, config: config, shown: core.NewSignal(cx, start), view: core.NewSignal(cx, calendarDays),
+	g := &calendarGrid{cx: cx, config: config, value: core.NewMemo(cx, value), draft: core.NewSignal[*DateValue](cx, nil), view: core.NewSignal(cx, calendarDays),
 		page: core.NewSignal(cx, monthOf(page)), yearPage: core.NewSignal(cx, 0), today: today,
 		cursor: core.NewSignal(cx, time.Time{}), focusTo: core.NewSignal(cx, time.Time{}), daysFocused: core.NewSignal(cx, false),
 		focusedCell: -1}
@@ -305,12 +310,17 @@ func newCalendarGrid(cx *core.Scope, config CalendarConfig, value func() DateVal
 	}
 	first := true
 	cx.Effect(func() {
-		date := value()
+		date := g.value.Get()
 		if first {
 			first = false
 			return
 		}
-		cx.Untrack(func() { g.show(date) })
+		cx.Untrack(func() {
+			cx.Batch(func() {
+				g.draft.Set(nil)
+				g.turnTo(date)
+			})
+		})
 	})
 	// The stop's two days wake, however many are shown.
 	var was time.Time
@@ -337,8 +347,16 @@ func (g *calendarGrid) litOf(day time.Time) *core.Signal[time.Time] {
 	return g.lit[int(day.Unix()/86400%calendarLit+calendarLit)%calendarLit]
 }
 
-func (g *calendarGrid) show(date DateValue) {
-	g.shown.Set(date)
+// shown is what the days show: half a range being picked, else the value.
+func (g *calendarGrid) shown() DateValue {
+	if d := g.draft.Get(); d != nil {
+		return *d
+	}
+	return g.value.Get()
+}
+
+// turnTo turns the months to date's start.
+func (g *calendarGrid) turnTo(date DateValue) {
 	if date.IsSet() {
 		g.page.Set(monthOf(date.Start))
 	}
@@ -347,7 +365,7 @@ func (g *calendarGrid) show(date DateValue) {
 func (g *calendarGrid) months() int { return max(g.config.NumberOfMonths, 1) }
 
 func (g *calendarGrid) years() [2]int {
-	if r := g.config.YearRange; r != [2]int{} {
+	if r := g.config.YearRange; r[0] < r[1] {
 		return r
 	}
 	return [2]int{g.today.Year() - 50, g.today.Year() + 50}
@@ -361,11 +379,23 @@ func (g *calendarGrid) pick(day time.Time, changed func(DateValue)) {
 	if core.Untracked(g.cx, func() bool { return g.disabled(day) }) {
 		return
 	}
-	next := g.shown.GetUntracked().picked(day)
-	g.show(next)
-	if next.Complete() {
-		changed(next)
+	next := core.Untracked(g.cx, g.shown).picked(day)
+	if !next.Complete() {
+		g.cx.Batch(func() {
+			g.draft.Set(&next)
+			g.turnTo(next)
+		})
+		return
 	}
+	g.cx.Batch(func() {
+		// The value stays on picking it again, from a day outside its
+		// month too: turn to it here, as changed may close a popup.
+		if g.value.GetUntracked() == next {
+			g.turnTo(next)
+		}
+		g.draft.Set(nil)
+		changed(next)
+	})
 }
 
 func (g *calendarGrid) shows(day time.Time) bool {
@@ -385,7 +415,7 @@ func (g *calendarGrid) stop() time.Time {
 	if day := g.cursor.Get(); !day.IsZero() && reaches(day) {
 		return day
 	}
-	switch start := g.shown.Get().Start; {
+	switch start := g.shown().Start; {
 	case reaches(start):
 		return start
 	case reaches(g.today):
@@ -757,7 +787,7 @@ func (g *calendarGrid) day(cx *core.Scope, c dayCell, changed func(DateValue)) c
 	disabled := core.NewMemo(cx, func() bool { return g.disabled(date.Get()) })
 	isStop := core.NewMemo(cx, func() bool { d := date.Get(); return own.Get() && g.litOf(d).Get() == d })
 	// A pick checks every day and changes those it changed only.
-	marks := core.NewMemo(cx, func() dayMarks { return marksOf(g.shown.Get(), date.Get()) })
+	marks := core.NewMemo(cx, func() dayMarks { return marksOf(g.shown(), date.Get()) })
 	entry := core.NewMemo(cx, func() CalendarEntry {
 		d, p := date.Get(), c.page.Get()
 		return CalendarEntry{Kind: CalendarDay, Value: d.Day(), Date: ISODate(d), Year: p.Year(), Month: int(p.Month()),

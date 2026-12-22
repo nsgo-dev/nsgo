@@ -1,10 +1,12 @@
 package base
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -197,5 +199,100 @@ func TestCalendarOpensOnTheDefaultMonth(t *testing.T) {
 		if got := core.Untracked(cx, g.page.Get); got != c.want {
 			t.Errorf("value %v, DefaultMonth %v: page = %v, want %v", c.value.Start, c.month, got, c.want)
 		}
+	}
+}
+
+func desktopAt(today time.Time) []nsgotest.Option {
+	return []nsgotest.Option{nsgotest.WallTime(today), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS})}
+}
+
+// A controlled calendar shows its value, not a pick OnChange rejected: no
+// day, range or month it would have moved to.
+func TestCalendarControlledKeepsItsValueWhenAPickIsRejected(t *testing.T) {
+	oct9 := date(2026, 10, 9)
+	for _, c := range []struct {
+		name  string
+		value DateValue
+	}{
+		{"single", DateValue{Start: oct9}},
+		{"range", DateValue{Range: true, Start: oct9, End: date(2026, 10, 12)}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var day func(time.Time) string
+			var picks []DateValue
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				day = func(d time.Time) string { return "label:" + locales.CalendarDay(cx, d) }
+				return Calendar{Range: c.value.Range, Value: func() DateValue { return c.value },
+					OnChange: func(v DateValue) { picks = append(picks, v) }}
+			}, desktopAt(oct9)...)
+			app.Press(day(date(2026, 10, 20)))
+			if c.value.Range {
+				// Half a range is the grid's own until its end is picked.
+				if !app.Find(day(date(2026, 10, 20))).Props.Selected || app.Find(day(oct9)).Props.Selected {
+					t.Fatal("half a range does not show its start alone")
+				}
+				app.Press(day(date(2026, 10, 22)))
+			}
+			if len(picks) != 1 {
+				t.Fatalf("OnChange heard %v", picks)
+			}
+			if !app.Find(day(oct9)).Props.Selected || app.Find(day(date(2026, 10, 22))).Props.Selected || app.Find(day(date(2026, 10, 20))).Props.Selected {
+				t.Fatal("the calendar shows the rejected pick")
+			}
+			// November's first day, outside October's weeks, turns no month
+			// as a rejected pick, a range's end too.
+			if c.value.Range {
+				app.Press(day(date(2026, 10, 20)))
+			}
+			app.Press(day(date(2026, 11, 1)))
+			if !app.Exists(day(oct9)) || !app.Find(day(oct9)).Props.Selected {
+				t.Fatal("a rejected pick outside the month turned it")
+			}
+		})
+	}
+}
+
+// A YearRange whose start is not before its end is the default 100 years.
+func TestCalendarDegenerateYearRangeFallsBack(t *testing.T) {
+	today := date(2026, 10, 9)
+	for _, r := range [][2]int{{2025, 2025}, {2030, 2020}, {math.MinInt, math.MinInt}} {
+		app := nsgotest.Start(t, func(*core.Scope) core.Node { return Calendar{YearRange: r} }, desktopAt(today)...)
+		app.Press("label:2026")
+		if !app.Exists("label:2016") || !app.Exists("label:2035") {
+			t.Fatalf("%v: the year view does not show 2016 to 2035", r)
+		}
+		app.Press("label:2030")
+		if !app.Exists("label:2030") {
+			t.Fatalf("%v: picking 2030 does not show it", r)
+		}
+	}
+}
+
+// A day that keeps the focus as the year view replaces the days, as a
+// click on a toggle that takes no focus leaves it, binds no keys there.
+func TestCalendarLeavingTheDaysReleasesTheirKeys(t *testing.T) {
+	today := date(2026, 10, 9)
+	var day func(time.Time) string
+	var picks []DateValue
+	var view *core.Signal[calendarMode]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		day = func(d time.Time) string { return "label:" + locales.CalendarDay(cx, d) }
+		g := newCalendarGrid(cx, CalendarConfig{}, func() DateValue { return DateValue{} })
+		view = g.view
+		return core.View{Children: g.nodes(func(v DateValue) { picks = append(picks, v) })}
+	}, desktopAt(today)...)
+	app.Focus(day(today))
+	app.Post(func() { view.Set(calendarYears) })
+	app.Settle()
+	for _, k := range []string{"enter", "space", "right", "pagedown"} {
+		app.Key(k)
+	}
+	if len(picks) != 0 {
+		t.Fatalf("keys of the hidden days picked %v", picks)
+	}
+	app.Post(func() { view.Set(calendarDays) })
+	app.Settle()
+	if !app.Exists(day(today)) {
+		t.Fatal("keys of the hidden days turned the month")
 	}
 }

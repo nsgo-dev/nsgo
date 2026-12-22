@@ -121,7 +121,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 		PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ContentStyle: core.Style{Direction: core.Row, Gap: 12},
 		PresetsStyle: core.Style{Gap: 2, MinWidth: core.Pt(96)},
 		PresetStyle: TypeBody.Merge(core.Style{Padding: core.Symmetric(6, 8), CornerRadius: RadiusControl - 2,
-			Color: core.ColorText, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}}),
+			Color: core.ColorText, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}, FocusVisible: FocusRing(-1)}),
 		TimeStyle: core.Style{Margin: core.Edges{Top: 8}}, TimeFieldStyle: box,
 		SegmentStyle: segment, SeparatorStyle: TypeBody, TimeFieldLabel: d.TimeLabel}
 	if d.TimeLabel != "" {
