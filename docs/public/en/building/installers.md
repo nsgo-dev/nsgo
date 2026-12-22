@@ -33,7 +33,7 @@ windows:
 ```
 
 - A `@2x` twin keeps the disk image's background sharp. Leave room for the app's icon a quarter in from the left and Applications a quarter in from the right.
-- Linux packages write AppStream metadata from `linux.summary` and `linux.license`, so software centers list the app. Files in `linux.share` install under `/usr/share`, such as shell completions.
+- Linux packages write AppStream metadata from `linux.summary` and `linux.license`, so software centers list the app. Files in `linux.share` install under `/usr/share`, such as shell completions. Extra freedesktop Desktop Entry keys in `linux.desktop` are written to every generated `.desktop` file.
 
 ## Quit and uninstall on Windows
 

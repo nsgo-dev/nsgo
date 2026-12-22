@@ -16,13 +16,16 @@ import (
 	"image/draw"
 	"image/png"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"text/template"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // assetsDir is the directory beside nsgo.yaml for project files that
@@ -925,32 +928,56 @@ func writeLinuxIcon(p *project, dir string) error {
 			return err
 		}
 	}
-	n, err := p.appNames()
+	desktop, err := p.linuxDesktopEntry(p.Name, types)
 	if err != nil {
 		return err
 	}
-	entry := desktopData{Name: p.Name, Exec: p.Name, ID: p.ID, MIMETypes: types, URLSchemes: p.URLSchemes, Categories: p.linuxCategories()}
+	return os.WriteFile(filepath.Join(dir, p.ID+".desktop"), desktop, 0o644)
+}
+
+// linuxDesktopEntry renders the app's freedesktop .desktop file for execPath
+// (the bare executable name for staged, AppImage and Flatpak payloads, or the
+// installed /opt/<slug>/<name> path for Debian and Arch packages).
+func (p *project) linuxDesktopEntry(execPath string, mimeTypes []string) ([]byte, error) {
+	if err := projectcfg.ValidateLinuxDesktop(p.Linux.Desktop); err != nil {
+		return nil, err
+	}
+	n, err := p.appNames()
+	if err != nil {
+		return nil, err
+	}
+	entry := desktopData{
+		Name:       p.Name,
+		Exec:       execPath,
+		ID:         p.ID,
+		MIMETypes:  mimeTypes,
+		URLSchemes: p.URLSchemes,
+		Categories: p.linuxCategories(),
+	}
 	if n != nil {
 		entry.Name = n.names[n.source]
 		for _, lang := range n.languages()[1:] {
 			entry.Names = append(entry.Names, [2]string{desktopLocale(lang), n.names[lang]})
 		}
 	}
-	f, err := os.Create(filepath.Join(dir, p.ID+".desktop"))
-	if err != nil {
-		return err
+	for _, key := range slices.Sorted(maps.Keys(p.Linux.Desktop)) {
+		entry.Extra = append(entry.Extra, [2]string{key, p.Linux.Desktop[key]})
 	}
-	defer f.Close()
-	return desktopEntry.Execute(f, entry)
+	var out bytes.Buffer
+	if err := desktopEntry.Execute(&out, entry); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
-// desktopData is what a desktop entry says: the app's name, in its other languages by locale too, its executable, and its ID, which names its icon and is the class of its windows that docks match them by, as the Linux backend gives them the ID as the program name. It registers the media types of the files the app opens, and its URL schemes as x-scheme-handler types, whose links the launcher passes as %U, with files as file URLs.
+// desktopData is what a desktop entry says: the app's name, in its other languages by locale too, its executable, and its ID, which names its icon and is the class of its windows that docks match them by, as the Linux backend gives them the ID as the program name. It registers the media types of the files the app opens, and its URL schemes as x-scheme-handler types, whose links the launcher passes as %U, with files as file URLs, plus any extra keys from linux.desktop in sorted order.
 type desktopData struct {
 	Name, Exec, ID string
 	Names          [][2]string
 	MIMETypes      []string
 	URLSchemes     []string
 	Categories     []string
+	Extra          [][2]string
 }
 
 // desktopString escapes a Desktop Entry string, before Exec's separate argument parsing. Keep field codes out of the executable's name.
@@ -985,6 +1012,9 @@ MimeType={{range .MIMETypes}}{{.}};{{end}}{{range .URLSchemes}}x-scheme-handler/
 StartupWMClass={{.ID}}
 {{- if .Categories}}
 Categories={{range .Categories}}{{.}};{{end}}
+{{- end}}
+{{- range .Extra}}
+{{index . 0}}={{s (index . 1)}}
 {{- end}}
 `))
 

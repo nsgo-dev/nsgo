@@ -35,6 +35,7 @@ build:
 # single_instance: strict      # dev builds also claim the single-instance lock (quitting without handoff beside a running copy), startup refuses without the lock, and nsgo dev stops the old process before reloading
 # apple: { info: { NSCameraUsageDescription: Scans receipts. } }
 # linux: { share: packaging/share, packages: [deb, arch, appimage] }  # files installed under /usr/share and Linux package formats to build (default: all three)
+# linux: { desktop: { DBusActivatable: "true", Implements: org.freedesktop.Terminal1, X-TerminalArgExec: "-e" } }  # extra freedesktop Desktop Entry keys emitted across staged, deb, Arch, AppImage and Flatpak .desktop files
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app; windows: { path: true } puts them on Path
 # windows: { before_uninstall: [--restore] }  # the uninstaller runs <name>.exe --restore before it removes the app
 # windows: { remove_on_uninstall: [cache/pages] }  # opt in to deleting named files or subtrees under %APPDATA%\<id> on uninstall
