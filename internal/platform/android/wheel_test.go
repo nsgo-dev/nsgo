@@ -200,6 +200,11 @@ func TestViewPropsCarryWheelNotchesOnly(t *testing.T) {
 	if invalid.buf[diff]^off.buf[diff] != 1 {
 		t.Fatalf("WheelNotchesOnly's byte %d is not Invalid's", diff)
 	}
+	var cont writer
+	writeViewProps(&cont, &driver.ViewProps{TestID: "screen", ContinuesText: true})
+	if len(cont.buf) != len(off.buf) || cont.buf[diff]^off.buf[diff] != 1<<3 {
+		t.Fatalf("ContinuesText changed byte %d by %#x (len %d vs %d), want bit 3", diff, cont.buf[diff]^off.buf[diff], len(cont.buf), len(off.buf))
+	}
 }
 
 func TestDecodeWheelEventCarriesDeltaAndMomentumVelocity(t *testing.T) {

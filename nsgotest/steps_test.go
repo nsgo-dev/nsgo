@@ -742,6 +742,26 @@ func TestSelectableAreaBoundsAndFocus(t *testing.T) {
 	}
 }
 
+func TestSelectableAreaJoinsContinuedTextParts(t *testing.T) {
+	var sel core.TextSelection
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID:          "area",
+			Selectable:      true,
+			OnTextSelection: func(s core.TextSelection) { sel = s },
+			Children: []core.Node{
+				core.Text{Content: "time zone ", Style: core.Style{Height: core.Pt(20)}},
+				core.Text{Content: "DEFAULT now()", ContinuesText: true, Style: core.Style{Height: core.Pt(20)}},
+				core.Text{Content: "next line", Style: core.Style{Height: core.Pt(20)}},
+			},
+		}
+	}, Size(300, 120))
+	app.SelectText("id:area", core.Bounds{Size: core.Size{Width: 300, Height: 80}})
+	if want := "time zone DEFAULT now()\nnext line"; sel.Text != want {
+		t.Fatalf("selected text = %q, want %q", sel.Text, want)
+	}
+}
+
 // An app looks up what the user selected in the system's dictionary, at the selection's box in the surface; a platform without the panel shows none.
 func TestLookUpTheSelection(t *testing.T) {
 	for _, can := range []bool{true, false} {

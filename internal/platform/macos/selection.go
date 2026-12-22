@@ -103,6 +103,9 @@ func (s *selection) Content(i int) string { return s.texts[i].plain }
 // Spans implements driver.SelectionSpans.
 func (s *selection) Spans(i int) []driver.TextSpan { return s.texts[i].spans }
 
+// Continues implements driver.SelectionContinuations.
+func (s *selection) Continues(i int) bool { return s.texts[i].continues }
+
 // Frame implements core.SelectionTexts.
 func (s *selection) Frame(i int) driver.Bounds { return s.frames[i] }
 

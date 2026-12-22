@@ -51,6 +51,8 @@ class TextNode extends BoundedLayout {
     private final Paint tintPaint = new Paint();
     /** Whether the text selects, as driver.Selectable, and its highlight's color, 0 for the theme's. */
     int selectable;
+    /** Whether this text continues the previous text in a selection area (driver.ViewProps.ContinuesText). */
+    boolean continuesText;
     TextCopy copy = TextCopy.EMPTY;
     private int selectionColor;
     /** The UTF-16 range a selection highlights, and its outline. */

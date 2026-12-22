@@ -160,6 +160,18 @@ type DiffView struct {
 	// Highlighter gives the app's highlighter for a language's name or a
 	// file's path, nil for the built-in one.
 	Highlighter func(language string) Highlighter
+	// NoHighlighting disables built-in syntax highlighting and skips lexing so
+	// the app's Decorations color the text alone.
+	NoHighlighting bool
+	// NoHighlightingFunc replaces NoHighlighting and toggles highlighting in
+	// place when the signals it reads change.
+	NoHighlightingFunc func() bool
+	// Decorations are the app's per-side text and row styles (its own
+	// highlighter, semantic tokens, or marked symbols).
+	Decorations func() []Decoration
+	// IgnoreWhitespace ignores ASCII spaces, tabs, form feeds and \r when
+	// diffing lines, keeping missing final line breaks as changes.
+	IgnoreWhitespace bool
 	// Unified shows one column, the deleted lines over the added ones,
 	// rather than two sides.
 	Unified bool
@@ -226,9 +238,11 @@ type DiffView struct {
 	StyleFunc  func() core.Style
 	Ref        *Ref
 	TestID     string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, EdgeEffects and Tooltip are its root scroll view's (or view's
+	// with FitContent).
+	OnLayout    func(core.Bounds)
+	EdgeEffects core.EdgeEffects
+	Tooltip     core.Node
 
 	// OnChange receives the texts after a change was reverted or kept.
 	OnChange          func(Change)
@@ -251,7 +265,23 @@ type DiffView struct {
 }
 
 // Ref is a DiffView's methods, bound once it mounts.
-type Ref struct{ v *dv }
+type Ref struct {
+	v  *dv
+	vs *core.Ref
+}
+
+// Scroll returns the vertical scroll view's core.Ref, for a bar over it
+// (core.View.EdgeBar) or scroll-ref consumers. Calling it before DiffView
+// mounts returns the same Ref that the mounted scroll view binds to.
+func (r *Ref) Scroll() *core.Ref {
+	if r == nil {
+		return nil
+	}
+	if r.vs == nil {
+		r.vs = &core.Ref{}
+	}
+	return r.vs
+}
 
 // rowKind is what a row shows.
 type rowKind uint8
@@ -295,6 +325,7 @@ type segment struct {
 	lexer            chroma.Lexer
 	app              Highlighter
 	patch            bool
+	hlStarted        bool
 }
 
 type dv struct {
@@ -330,7 +361,14 @@ type dv struct {
 	nav      *nav
 	job      int
 	ctx      context.Context
+	hlCtx    context.Context
 	hlCancel context.CancelFunc
+	// decorations are the app's decorations and their resolved per-line pieces.
+	decorations []Decoration
+	decoOld     []decoPiece
+	decoNew     []decoPiece
+	hasLineDeco *core.Signal[bool]
+	noHighlight bool
 	// tops is every row's top, and the rows' height last; geo counts
 	// moves of the rows; wrapCols is the columns lines wrap at.
 	tops     []float32
@@ -367,12 +405,16 @@ type dv struct {
 
 // Render implements core.Node.
 func (p DiffView) Render(cx *core.Scope) core.Node {
+	vs := &core.Ref{}
+	if p.Ref != nil {
+		vs = p.Ref.Scroll()
+	}
 	v := &dv{p: p, cx: cx, looks: stylesMemo(cx, p.Styles, p.StylesFunc), rev: core.NewSignal(cx, 0), hlRev: core.NewSignal(cx, 0),
-		scrollY: core.NewSignal(cx, core.Points(0)), viewport: core.NewSignal(cx, core.Size{}), vs: &core.Ref{},
+		scrollY: core.NewSignal(cx, core.Points(0)), viewport: core.NewSignal(cx, core.Size{}), vs: vs,
 		expand: map[int][2]int{}, collapsed: map[string]bool{}, m: &model{},
 		geo: core.NewSignal(cx, 0), selRev: core.NewSignal(cx, 0), hovered: core.NewSignal(cx, LineRange{Start: -1, End: -1}),
-		rowSel: core.NewSignal(cx, noRows),
-		annH:   map[string]float32{}}
+		rowSel: core.NewSignal(cx, noRows), hasLineDeco: core.NewSignal(cx, false),
+		annH: map[string]float32{}}
 	v.font = core.Font{Family: p.FontFamily, Size: p.FontSize}
 	if v.font.Family == "" {
 		v.font.Family = core.FontMonospace
@@ -394,6 +436,12 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 	if p.Ref != nil {
 		p.Ref.v = v
 	}
+	// Read highlighting state before loading texts so NoHighlighting skips
+	// initial lexing.
+	v.noHighlight = p.NoHighlighting
+	if p.NoHighlightingFunc != nil {
+		cx.Untrack(func() { v.noHighlight = p.NoHighlightingFunc() })
+	}
 	initialUnified := p.Unified
 	if p.UnifiedFunc != nil {
 		cx.Untrack(func() { initialUnified = p.UnifiedFunc() })
@@ -410,6 +458,39 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 				if v.rows != nil {
 					v.relayout()
 				}
+			})
+		})
+	}
+	if p.Decorations != nil {
+		cx.Effect(func() {
+			list := p.Decorations()
+			cx.Untrack(func() {
+				v.decorations = list
+				if v.m != nil {
+					v.resolveDecorations()
+					v.hlRev.Update(func(n int) int { return n + 1 })
+				}
+			})
+		})
+	}
+	if p.NoHighlightingFunc != nil {
+		cx.Effect(func() {
+			off := p.NoHighlightingFunc()
+			cx.Untrack(func() {
+				if off == v.noHighlight {
+					return
+				}
+				v.noHighlight = off
+				if off {
+					v.cancelHighlight()
+					v.hlOld, v.hlNew = make([][]syntax.Tok, len(v.m.old)), make([][]syntax.Tok, len(v.m.new))
+					for i := range v.segs {
+						v.segs[i].hlStarted = false
+					}
+					v.hlRev.Update(func(n int) int { return n + 1 })
+					return
+				}
+				v.highlight()
 			})
 		})
 	}
@@ -495,20 +576,29 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 			}},
 		}
 	}
-	return core.View{
-		Class:     p.Class,
-		Style:     merge(core.Style{Overflow: core.Hidden}, p.Style),
-		StyleFunc: p.StyleFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
-		Children: []core.Node{core.Scroll{
-			Ref: v.vs, TestID: "diff-scroll",
-			Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-			OnScroll: func(e core.ScrollEvent) {
-				v.scrollY.Set(e.Offset.Y)
-				v.scrolledTo(float32(e.Offset.Y))
-			},
-			OnLayout: func(b core.Bounds) { v.viewport.Set(b.Size) },
-			Children: []core.Node{v.box()},
-		}},
+	testID := p.TestID
+	if testID == "" {
+		testID = "diff-scroll"
+	}
+	return core.Scroll{
+		Ref:         v.vs,
+		Class:       p.Class,
+		Style:       p.Style,
+		StyleFunc:   p.StyleFunc,
+		EdgeEffects: p.EdgeEffects,
+		TestID:      testID,
+		Tooltip:     p.Tooltip,
+		OnScroll: func(e core.ScrollEvent) {
+			v.scrollY.Set(e.Offset.Y)
+			v.scrolledTo(float32(e.Offset.Y))
+		},
+		OnLayout: func(b core.Bounds) {
+			v.viewport.Set(b.Size)
+			if p.OnLayout != nil {
+				p.OnLayout(b)
+			}
+		},
+		Children: []core.Node{v.box()},
 	}
 }
 
@@ -561,7 +651,7 @@ func (v *dv) load(oldText, newText, patch string) {
 	}
 	if patch == "" {
 		old, new := splitLines(oldText), splitLines(newText)
-		add(segment{lexer: syntax.Lexer(v.lang), app: v.appHighlighter(v.lang)}, old, new, myers(old, new, maxSteps))
+		add(segment{lexer: syntax.Lexer(v.lang), app: v.appHighlighter(v.lang)}, old, new, diffLineOps(old, new, v.p.IgnoreWhitespace))
 	} else {
 		files, err := parsePatch(patch)
 		if err != nil && v.p.OnError != nil {
@@ -569,6 +659,7 @@ func (v *dv) load(oldText, newText, patch string) {
 		}
 		for i, f := range files {
 			oldT, newT, on, nn := f.texts()
+			oldSplit, newSplit := splitLines(oldT), splitLines(newT)
 			var ops []op
 			var starts [][2]int
 			var headers []string
@@ -576,18 +667,25 @@ func (v *dv) load(oldText, newText, patch string) {
 			for _, h := range f.hunks {
 				starts = append(starts, [2]int{oi, ni})
 				headers = append(headers, h.header)
+				o0, n0 := oi, ni
+				var hunkOps []op
 				for _, l := range h.lines {
 					switch l[0] {
 					case '-':
-						ops = append(ops, opDelete)
+						hunkOps = append(hunkOps, opDelete)
 						oi++
 					case '+':
-						ops = append(ops, opInsert)
+						hunkOps = append(hunkOps, opInsert)
 						ni++
 					default:
-						ops = append(ops, opEqual)
+						hunkOps = append(hunkOps, opEqual)
 						oi, ni = oi+1, ni+1
 					}
+				}
+				if v.p.IgnoreWhitespace {
+					ops = append(ops, diffLineOps(oldSplit[o0:oi], newSplit[n0:ni], true)...)
+				} else {
+					ops = append(ops, hunkOps...)
 				}
 			}
 			lang := v.lang
@@ -599,13 +697,14 @@ func (v *dv) load(oldText, newText, patch string) {
 				file.OldPath = ""
 			}
 			add(segment{file: file, oldNums: on, newNums: nn, starts: starts, headers: headers, patch: true,
-				lexer: syntax.Lexer(lang), app: v.appHighlighter(lang)}, splitLines(oldT), splitLines(newT), ops)
+				lexer: syntax.Lexer(lang), app: v.appHighlighter(lang)}, oldSplit, newSplit, ops)
 		}
 		maps.DeleteFunc(v.collapsed, func(path string, _ bool) bool {
 			return !slices.ContainsFunc(v.segs, func(s segment) bool { return s.file.Path == path })
 		})
 	}
 	v.m = &model{old: oldLines, new: newLines, hunks: hunks}
+	v.resolveDecorations()
 	v.maxNum = max(len(v.m.old), len(v.m.new))
 	for _, s := range v.segs {
 		if len(s.oldNums) > 0 {
@@ -627,11 +726,7 @@ func (v *dv) load(oldText, newText, patch string) {
 	}
 	v.build()
 	v.highlight()
-	st := Stats{Hunks: len(hunks)}
-	for _, s := range v.segs {
-		st.Added += s.file.Added
-		st.Deleted += s.file.Deleted
-	}
+	st := v.m.stats()
 	if (!v.reported || st != v.stats) && v.p.OnStatsChange != nil {
 		v.p.OnStatsChange(st)
 	}
@@ -908,6 +1003,7 @@ func (v *dv) cancelHighlight() {
 		v.hlCancel()
 		v.hlCancel = nil
 	}
+	v.hlCtx = nil
 }
 
 func highlightAppContext(ctx context.Context, app Highlighter, lines []string) ([][]syntax.Tok, bool) {
@@ -995,13 +1091,28 @@ func flattenToks(toks []syntax.Tok) []syntax.Tok {
 	return out
 }
 
-// highlight lexes each file's sides on a bounded, cancellable worker pool
-// and coalesces token updates onto the engine goroutine.
+// highlight resets cached tokens and schedules highlighting for all
+// non-collapsed segments when built-in highlighting is enabled.
 func (v *dv) highlight() {
 	v.hlOld, v.hlNew = make([][]syntax.Tok, len(v.m.old)), make([][]syntax.Tok, len(v.m.new))
 	v.cancelHighlight()
-	job := v.job
+	for i := range v.segs {
+		v.segs[i].hlStarted = false
+	}
+	if v.noHighlight {
+		v.hlRev.Update(func(n int) int { return n + 1 })
+		return
+	}
+	v.scheduleHighlight(true)
+}
 
+// scheduleHighlight lexes every expanded segment that has not been scheduled
+// yet under the current highlight job, skipping collapsed files until they are
+// expanded.
+func (v *dv) scheduleHighlight(bumpIfEmpty bool) {
+	if v.noHighlight {
+		return
+	}
 	strip := func(lines []string) []string {
 		if len(lines) == 0 {
 			return nil
@@ -1014,10 +1125,12 @@ func (v *dv) highlight() {
 	}
 
 	var tasks []hlTask
-	for _, s := range v.segs {
-		if s.lexer == nil && s.app == nil {
+	for i := range v.segs {
+		s := &v.segs[i]
+		if s.file.Collapsed || s.hlStarted || (s.lexer == nil && s.app == nil) {
 			continue
 		}
+		s.hlStarted = true
 		tasks = append(tasks, hlTask{
 			oldAt: s.oldAt,
 			newAt: s.newAt,
@@ -1028,16 +1141,21 @@ func (v *dv) highlight() {
 		})
 	}
 	if len(tasks) == 0 {
-		v.hlRev.Update(func(n int) int { return n + 1 })
+		if bumpIfEmpty {
+			v.hlRev.Update(func(n int) int { return n + 1 })
+		}
 		return
 	}
 
-	parent := v.ctx
-	if parent == nil {
-		parent = context.Background()
+	if v.hlCtx == nil {
+		parent := v.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		v.hlCtx, v.hlCancel = context.WithCancel(parent)
 	}
-	ctx, cancel := context.WithCancel(parent)
-	v.hlCancel = cancel
+	ctx := v.hlCtx
+	job := v.job
 
 	workers := highlightWorkers(len(tasks))
 	var next atomic.Int64
@@ -1556,6 +1674,29 @@ func (v *dv) textPiece(i int, r row, side int) core.Node {
 	var texts []core.Node
 	if line >= 0 {
 		isOld := sd == Old
+		texts = append(texts, core.Show{
+			When: v.hasLineDeco.Get,
+			Then: func(*core.Scope) core.Node {
+				return core.Dynamic(func(*core.Scope) core.Node {
+					v.hlRev.Get()
+					look := v.lineDecoLook(isOld, line)
+					if look.isEmpty() {
+						return core.Group{}
+					}
+					return core.View{
+						PointerEvents: core.PointerEventsNone,
+						Class:         look.class,
+						Style: merge(core.Style{
+							Position: core.Absolute,
+							Left:     core.Pt(0),
+							Top:      core.Pt(0),
+							Right:    core.Pt(0),
+							Bottom:   core.Pt(0),
+						}, look.style),
+					}
+				})
+			},
+		})
 		starts := []int{0}
 		if v.p.SoftWrap {
 			starts = v.wrapped(isOld, line)
@@ -1566,9 +1707,16 @@ func (v *dv) textPiece(i int, r row, side int) core.Node {
 			if k+1 < len(starts) {
 				b = starts[k+1]
 			}
-			text := core.Text{MaxLines: 1, Style: core.Style{WhiteSpace: core.WhiteSpaceNoWrap, LineHeight: core.Points(v.lh),
-				Height: core.Pt(core.Points(v.lh))},
-				SpansFunc: func() []core.Span { return v.spans(r, isOld, line, a, b) }}
+			text := core.Text{
+				MaxLines:      1,
+				ContinuesText: k > 0,
+				Style: core.Style{
+					WhiteSpace: core.WhiteSpaceNoWrap,
+					LineHeight: core.Points(v.lh),
+					Height:     core.Pt(core.Points(v.lh)),
+				},
+				SpansFunc: func() []core.Span { return v.spans(r, isOld, line, a, b) },
+			}
 			texts = append(texts, v.wordBoxes(r, isOld, line, a, b, text))
 		}
 	}
@@ -1782,17 +1930,17 @@ func (v *dv) number(side Side, at int) int {
 }
 
 // spans is bytes from to to of a line in runs of one token and one inline
-// state, tabs as four spaces.
+// state, tabs as four spaces, with the app's decorations layered over them.
 func (v *dv) spans(r row, isOld bool, line, from, to int) []core.Span {
 	v.hlRev.Get()
 	palette := syntax.Palette(v.cx)
 	text, toks, word := v.lineText(isOld, line), []syntax.Tok(nil), v.styles().WordDeleted
 	if isOld {
-		if line < len(v.hlOld) {
+		if !v.noHighlight && line < len(v.hlOld) {
 			toks = v.hlOld[line]
 		}
 	} else {
-		if line < len(v.hlNew) {
+		if !v.noHighlight && line < len(v.hlNew) {
 			toks = v.hlNew[line]
 		}
 		word = v.styles().WordAdded
@@ -1800,6 +1948,9 @@ func (v *dv) spans(r row, isOld bool, line, from, to int) []core.Span {
 	// The word's box draws these (wordBoxes).
 	word.Background, word.Gradients, word.CornerRadius = 0, nil, 0
 	text = strings.TrimSuffix(text, "\n")
+	if pieces := v.lineDecorations(isOld, line); len(pieces) > 0 {
+		return buildDecoratedSpans(text, toks, v.marks(r, isOld), pieces, v.decorations, palette, word, from, to)
+	}
 	return buildSpans(text, toks, v.marks(r, isOld), palette, word, from, to)
 }
 
@@ -1988,6 +2139,9 @@ func (v *dv) toggleFile(path string) {
 		}
 	}
 	v.build()
+	if !v.collapsed[path] {
+		v.scheduleHighlight(false)
+	}
 }
 
 // nav is the change gone to last, while the view stays where it went:

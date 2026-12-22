@@ -461,8 +461,9 @@ func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 	w.flags(p.SelectionArea)
 	w.byte(byte(p.Selectable))
 	w.u32(uint32(p.SelectionColor.SelectionHighlight(highlightTint)))
-	// WheelNotchesOnly takes the byte's free bit 2, which a runtime that predates it ignores, taking a touchpad's scrolls as before.
-	w.flags(p.Invalid, p.LabelPress, p.WheelNotchesOnly)
+	// WheelNotchesOnly takes bit 2 and ContinuesText takes bit 3 of this byte;
+	// runtimes predating either ignore the bit.
+	w.flags(p.Invalid, p.LabelPress, p.WheelNotchesOnly, p.ContinuesText)
 	w.u32(uint32(p.LabelFor))
 	var labels []driver.NodeID
 	if p.LabelledBy != nil {

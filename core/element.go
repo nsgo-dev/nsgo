@@ -459,6 +459,12 @@ type Text struct {
 	// Selectable lets the user select and copy the text; the highlight is
 	// the style's SelectionColor.
 	Selectable Selectable
+	// ContinuesText marks a text that continues the one before it in a
+	// Selectable view, such as a soft-wrapped line's later rows: copying
+	// joins them with nothing between, triple-clicking selects every part of
+	// the line together, and dragging past a continued part's right edge
+	// includes the whitespace it wrapped at.
+	ContinuesText bool
 	// SelectionBlock and SelectionBlockFunc describe this text's semantic block and inline structure for serializing a TextSelection to Markdown and HTML; base/textview sets them on its texts.
 	SelectionBlock     *SelectionBlock
 	SelectionBlockFunc func() *SelectionBlock
@@ -775,6 +781,7 @@ type Scroll struct {
 	VirtualRange    func() ScrollRange
 	OnVirtualScroll func(float64)
 	OnLayout        func(Bounds)
+	Tooltip         Node
 	Ref             *Ref
 	// Role and Label are what it is for assistive technology, as a list
 	// box's, and Busy says it is still loading.

@@ -145,6 +145,7 @@ type view struct {
 	plain            string
 	spans            []driver.TextSpan
 	selectable       driver.Selectable
+	continues        bool
 	selColor         driver.Color
 	selStart, selEnd int // UTF-16
 	area             bool
@@ -2441,7 +2442,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			} else if len(s.topmostCaptures) > 0 {
 				s.topmostCaptures = slices.DeleteFunc(s.topmostCaptures, func(o *view) bool { return o == v })
 			}
-			v.activation, v.handoff, v.area, v.selectable = p.PanActivation, p.PanScrollHandoff, p.SelectionArea, p.Selectable
+			v.activation, v.handoff, v.area, v.selectable, v.continues = p.PanActivation, p.PanScrollHandoff, p.SelectionArea, p.Selectable, p.ContinuesText
 			v.syncHitTestClass()
 			v.selActions = p.SelectionActionList()
 			if v.selColor != p.SelectionColor {

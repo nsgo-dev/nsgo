@@ -2,6 +2,7 @@ package driver
 
 import (
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -406,14 +407,51 @@ type SelectionCharacters interface {
 	RangeRects(i, start, end int, out []Bounds) []Bounds
 }
 
-// Text returns the selected text as a copy gives it (CopiedText): each text's selected part, hidden spans left out and each attachment (U+FFFC) the selection holds whole as its span's Copy, or left out without one, texts on one row (their frames overlap vertically) joined by a tab and the others by a line break.
+// SelectionContinuations is what SelectionTexts whose texts can continue the
+// previous text also tell (ViewProps.ContinuesText, such as a soft-wrapped
+// line's later rows).
+type SelectionContinuations interface {
+	Continues(i int) bool
+}
+
+func continues(texts SelectionTexts, i int) bool {
+	if i <= 0 || i >= texts.Len() {
+		return false
+	}
+	c, ok := texts.(SelectionContinuations)
+	return ok && c.Continues(i)
+}
+
+func continuesFrom(texts SelectionTexts, prev, cur int) bool {
+	if prev < 0 || cur <= prev {
+		return false
+	}
+	for j := prev + 1; j <= cur; j++ {
+		if !continues(texts, j) {
+			return false
+		}
+	}
+	return true
+}
+
+func isTrailingLineSpace(s string) bool {
+	for _, r := range s {
+		if !unicode.IsSpace(r) || r == '\n' {
+			return false
+		}
+	}
+	return true
+}
+
+// Text returns the selected text as a copy gives it (CopiedText): each text's selected part, hidden spans left out and each attachment (U+FFFC) the selection holds whole as its span's Copy, or left out without one, continued texts joined with nothing between, texts on one row (their frames overlap vertically) joined by a tab and the others by a line break.
 func (m *SelectionModel) Text(texts SelectionTexts) string {
 	spans, _ := texts.(SelectionSpans)
 	var out strings.Builder
 	var previous Bounds
+	prevText := -1
 	for k, r := range m.Ranges(texts) {
 		frame := texts.Frame(r.Text)
-		if k > 0 {
+		if k > 0 && !continuesFrom(texts, prevText, r.Text) {
 			sameRow := previous.Origin.Y < frame.Origin.Y+frame.Size.Height &&
 				frame.Origin.Y < previous.Origin.Y+previous.Size.Height
 			if sameRow {
@@ -423,6 +461,7 @@ func (m *SelectionModel) Text(texts SelectionTexts) string {
 			}
 		}
 		previous = frame
+		prevText = r.Text
 		content := texts.Content(r.Text)
 		from, to := byteOffset(content, r.Start), byteOffset(content, r.End)
 		var hidden []TextSpan
@@ -534,7 +573,20 @@ func hitText(texts SelectionTexts, p Point) (TextPosition, bool) {
 			X: min(max(p.X, f.Origin.X), max(f.Origin.X+f.Size.Width, f.Origin.X)),
 			Y: min(max(p.Y, f.Origin.Y), max(f.Origin.Y+f.Size.Height, f.Origin.Y)),
 		}
-		return clampPosition(texts, TextPosition{i, texts.OffsetAt(i, c)})
+		pos := clampPosition(texts, TextPosition{i, texts.OffsetAt(i, c)})
+		// A text the next one continues (a soft-wrapped line's part) ends in
+		// the whitespace it wrapped at, which platforms may leave out of its
+		// measured box: past the box's right edge that trailing whitespace is
+		// taken too so the selection runs up to the next part with nothing
+		// left out between them.
+		if p.X > f.Origin.X+f.Size.Width && continues(texts, i+1) {
+			content := texts.Content(i)
+			rest := content[byteOffset(content, pos.Offset):]
+			if rest != "" && isTrailingLineSpace(rest) {
+				return TextPosition{i, utf16Len(content)}
+			}
+		}
+		return pos
 	}
 	for i := range count {
 		if texts.Frame(i).Contains(p) {
@@ -603,7 +655,14 @@ func unitAt(texts SelectionTexts, pos TextPosition, g Granularity) (TextPosition
 			start, end = WordRange(content, pos.Offset)
 		}
 	case ByParagraph:
-		start, end = 0, utf16Len(content)
+		first, last := pos.Text, pos.Text
+		for continues(texts, first) {
+			first--
+		}
+		for continues(texts, last+1) {
+			last++
+		}
+		return TextPosition{first, 0}, TextPosition{last, utf16Len(texts.Content(last))}
 	}
 	return TextPosition{pos.Text, start}, TextPosition{pos.Text, end}
 }

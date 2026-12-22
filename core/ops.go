@@ -420,7 +420,7 @@ func (t *Tree) setText(cx *Scope, n *node, v Text) {
 	t.setClasses(n, v.Class)
 	n.setHandlers(handlers{press: v.OnPress, longPress: v.OnLongPress, layout: v.OnLayout})
 	p := driver.ViewProps{Role: v.Role, Label: readText(v.Label, v.LabelFunc), Hint: readText(v.Hint, v.HintFunc), LiveRegion: liveRegion(v.Role, v.LiveRegion), TestID: readText(v.TestID, v.TestIDFunc),
-		Selectable: v.Selectable, PointerEvents: v.PointerEvents}
+		Selectable: v.Selectable, ContinuesText: v.ContinuesText, PointerEvents: v.PointerEvents}
 	n.ownPointer = v.PointerEvents
 	t.pointersMoved = t.pointerStyled
 	if v.AccessibilityLevel != nil {

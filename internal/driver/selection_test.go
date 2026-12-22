@@ -632,3 +632,58 @@ func TestAttachmentDescent(t *testing.T) {
 		}
 	}
 }
+
+type continuedTexts struct {
+	*fakeTexts
+	continues []bool
+}
+
+func (c continuedTexts) Continues(i int) bool { return i < len(c.continues) && c.continues[i] }
+
+// A wrapped line's first part ends in the space it wrapped at, which platforms
+// may measure outside its box: dragging past the right edge takes the space,
+// joining across the wrap keeps it with no newline, and triple-click selects
+// all parts of the logical line.
+func TestSelectionDragPastWrappedPartTakesTrailingSpace(t *testing.T) {
+	// "time zone " is 10 chars; box is 72pt wide (9 chars * 8pt), leaving the
+	// trailing space hanging past the right edge.
+	texts := continuedTexts{
+		fakeTexts: newFake(
+			"time zone ", frame{0, 0, 72, 20},
+			"DEFAULT now()", frame{0, 20, 104, 20},
+			"next line", frame{0, 40, 72, 20},
+		),
+		continues: []bool{false, true, false},
+	}
+	var m SelectionModel
+	m.Press(texts, at(8, 5), 1, false)
+	m.Drag(texts, at(150, 5))
+	if _, end, ok := m.Bounds(); !ok || end != (TextPosition{0, 10}) {
+		t.Fatalf("drag past right edge ended at (%+v, %v), want (0, 10)", end, ok)
+	}
+	wantText(t, &m, texts, "ime zone ")
+
+	// Dragging on into the continued part joins them without a newline.
+	m.Drag(texts, at(56, 25))
+	wantText(t, &m, texts, "ime zone DEFAULT")
+
+	// Triple-click on either part selects the entire wrapped line.
+	m.Press(texts, at(16, 25), 3, false)
+	wantText(t, &m, texts, "time zone DEFAULT now()")
+
+	// SelectAll joins continued parts with nothing and separate lines with '\n'.
+	m.SelectAll(texts)
+	wantText(t, &m, texts, "time zone DEFAULT now()\nnext line")
+
+	// Without continuation, dragging past the right edge keeps the box clamp.
+	alone := continuedTexts{
+		fakeTexts: newFake("time zone ", frame{0, 0, 72, 20}),
+		continues: []bool{false},
+	}
+	var m2 SelectionModel
+	m2.Press(alone, at(8, 5), 1, false)
+	m2.Drag(alone, at(150, 5))
+	if _, end, ok := m2.Bounds(); !ok || end != (TextPosition{0, 9}) {
+		t.Fatalf("uncontinued text ended at (%+v, %v), want (0, 9)", end, ok)
+	}
+}

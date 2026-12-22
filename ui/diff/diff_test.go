@@ -171,3 +171,32 @@ func TestViewUnifiedFuncUpdatesSideBorder(t *testing.T) {
 		t.Fatalf("restored split side style = %+v, want right border 1", side.Style)
 	}
 }
+
+func TestViewRootIsScrollAndForwardsDecorations(t *testing.T) {
+	red := core.RGB(0xff0000)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return View{
+			TestID:         "diff",
+			Unified:        true,
+			NoHighlighting: true,
+			OldValue:       func() string { return "one\n" },
+			NewValue:       func() string { return "two\n" },
+			Decorations: func() []diff.Decoration {
+				return []diff.Decoration{{
+					Side:  diff.New,
+					Range: diff.Range{Start: diff.Position{Line: 0, Column: 0}, End: diff.Position{Line: 0, Column: 3}},
+					Style: core.Style{Color: red},
+				}}
+			},
+			Style: core.Style{FlexGrow: 1},
+		}
+	}, nsgotest.Size(600, 400))
+	app.Settle()
+	if root := app.Find("id:diff"); root.Kind != nsgotest.KindScroll {
+		t.Fatalf("ui/diff.View root kind = %v, want KindScroll", root.Kind)
+	}
+	two := app.Find("id:diff >> text:two")
+	if len(two.Spans) != 1 || two.Spans[0].Style.Color != red {
+		t.Fatalf("decorated spans = %+v, want red", two.Spans)
+	}
+}

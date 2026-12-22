@@ -213,8 +213,10 @@ type view struct {
 	kind      driver.ViewKind
 	animation driver.ModalAnimation // a modal's
 	axValKind uint8
-	// selectable is a text view's selection mode.
+	// selectable is a text view's selection mode; continues marks a wrapped
+	// continuation of the previous text.
 	selectable driver.Selectable
+	continues  bool
 	pressing   atomic.Bool
 	longFired  atomic.Bool
 	// clipHeld says content clips the children in place of the view's own layer, which keeps its shadow and outline (clipsInHolder).
@@ -3727,7 +3729,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				}
 				s.overlayDirty = true
 			}
-			v.windowDrag, v.activation, v.area, v.selectable = p.WindowDrag, p.PanActivation, p.SelectionArea, p.Selectable
+			v.windowDrag, v.activation, v.area, v.selectable, v.continues = p.WindowDrag, p.PanActivation, p.SelectionArea, p.Selectable, p.ContinuesText
 			v.scrollTarget = p.ScrollTarget
 			v.selActions = p.SelectionActionList()
 			v.disabled = p.Disabled

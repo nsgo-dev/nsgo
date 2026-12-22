@@ -1473,9 +1473,10 @@ type ViewProps struct {
 	// ScrollTarget, when non-zero, names the scroll view that scrolls starting
 	// on this view go to (View.ScrollTarget).
 	ScrollTarget NodeID
-	// SelectionArea is a view's, Selectable and SelectionColor a text's.
+	// SelectionArea is a view's, Selectable, ContinuesText and SelectionColor a text's.
 	SelectionArea  bool
 	Selectable     Selectable
+	ContinuesText  bool
 	SelectionColor Color
 	// SelectionActions are custom actions offered in a SelectionArea's native selection menu, reported with
 	// EventSelectionAction. The slice is shared and never mutated, keeping ViewProps comparable; read it with

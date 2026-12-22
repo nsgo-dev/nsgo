@@ -8924,6 +8924,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         n.invalid = Protocol.flag(labelFlags, 0);
         n.labelPress = Protocol.flag(labelFlags, 1);
         n.wheelNotchesOnly = Protocol.flag(labelFlags, 2);
+        boolean continuesText = Protocol.flag(labelFlags, 3);
         n.labelFor = in.readInt();
         n.labelledBy = new int[in.readInt()];
         for (int i = 0; i < n.labelledBy.length; i++) n.labelledBy[i] = in.readInt();
@@ -8941,7 +8942,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (n.activeDescendant != prevActiveDescendant && n.activeDescendant != 0) {
             batchActiveChanged.add(n);
         }
-        if (n.view instanceof TextNode) ((TextNode) n.view).selectable(selectable, Text.argb(selectionColor));
+        if (n.view instanceof TextNode) {
+            TextNode tn = (TextNode) n.view;
+            tn.selectable(selectable, Text.argb(selectionColor));
+            tn.continuesText = continuesText;
+        }
         View view = n.accessible();
         // A text field's ItemInput enables it.
         if (n.field == null) view.setEnabled(!n.disabled);

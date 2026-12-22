@@ -3052,7 +3052,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 		role = RoleText
 	}
 	n.setProps(driver.ViewProps{Role: role, Label: v.Label, Hint: v.Hint, LiveRegion: liveRegion(v.Role, v.LiveRegion), TestID: v.TestID,
-		Selectable: v.Selectable, PointerEvents: v.PointerEvents})
+		Selectable: v.Selectable, ContinuesText: v.ContinuesText, PointerEvents: v.PointerEvents})
 	n.ownPointer = v.PointerEvents
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc})
 	if v.TestIDFunc != nil {
@@ -3424,6 +3424,9 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 		h.scroll = func(p Point) { on(n.scrollEvent(p)) }
 	}
 	n.setHandlers(h)
+	if v.Tooltip != nil {
+		t.mountTooltip(cx, n, v.Tooltip)
+	}
 	n.setProps(driver.ViewProps{Role: v.Role, Label: v.Label, TestID: v.TestID})
 	if v.LabelFunc != nil {
 		t.bindAccessibilityText(cx, n, &n.ownProps().Label, v.LabelFunc)
