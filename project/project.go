@@ -344,6 +344,8 @@ type WebConfig struct {
 	Compress string `yaml:"compress"`
 	// Head lists custom tags inserted at the start of <head> in release and dev builds.
 	Head []WebHeadTag `yaml:"head"`
+	// Mount is auto (default), where the page mounts the app as it loads, or manual, where the build writes no module that mounts it and a script of the app's own, such as a web.head module from web.public, calls the loader's mount with nsgo.json.
+	Mount string `yaml:"mount"`
 }
 
 // WasmConfig is nsgo.yaml's wasm section: post-link WebAssembly splitting

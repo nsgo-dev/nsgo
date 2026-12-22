@@ -145,6 +145,31 @@ dev:
     Content-Security-Policy: "frame-ancestors https://portal.example"
 ```
 
+## Mount the app yourself
+
+`index.html` mounts the app as soon as it loads. A page that must do something first, such as check whom it trusts or hand over a portal's locale, sets `web.mount: manual` and mounts the app from a module of its own:
+
+```yaml
+web:
+  mount: manual
+  head:
+    - script:
+        src: boot.js
+        type: module
+```
+
+```js
+// public/boot.js
+const url = new URL("nsgo.json", document.baseURI);
+const config = await (await fetch(url)).json();
+const { mount } = await import(new URL(config.loader, url).href);
+await mount(null, url.href, { config, locale: "ja-JP" });
+```
+
+- The build writes the same page, `nsgo.json` and files, without the module that mounts the app.
+- `nsgo.json` is the configuration the generated page mounts with. `mount` takes the options of [Embedding](embedding.md#web), and a rejected mount is the module's to show.
+- `web.offline` needs the generated page, which registers its service worker, so it cannot be combined with `web.mount: manual`.
+
 ## Offline web packages
 
 Cache the app and its packaged resources on the first visit, so it opens offline:

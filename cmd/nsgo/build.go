@@ -2397,13 +2397,18 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	if data, err = json.Marshal(app); err != nil {
 		return err
 	}
-	// The page's own files: its style, and the module that runs the app, so
-	// a policy that runs none of its scripts inline still runs it.
+	// The page's own files: its style, and its module, which runs the app
+	// unless web.mount leaves that to the app's own script, so a policy that
+	// runs none of its scripts inline still runs it.
 	page["Exec"] = app.Exec
 	if page["Style"], err = write("page.css", pageCSS(p, launch.Style)); err != nil {
 		return err
 	}
-	if page["Module"], err = write("mount.js", mountJS(app.Loader, string(data), offline)); err != nil {
+	moduleName, module := "mount.js", mountJS(app.Loader, string(data), offline)
+	if p.Web.Mount == "manual" {
+		moduleName, module = "page.js", pageJS
+	}
+	if page["Module"], err = write(moduleName, module); err != nil {
 		return err
 	}
 	f, err := os.Create(filepath.Join(dir, "index.html"))
@@ -2504,9 +2509,7 @@ func pageCSS(p *project, launchStyle string) []byte {
 	return []byte(launchStyle + css + " }\n")
 }
 
-// mountJS is the module that runs the app, and says so when the app cannot
-// start. It keeps Safari, which ignores the viewport's user-scalable, from
-// zooming the page under a pinch.
+// mountJS is the page's module unless web.mount is manual: it runs the app, says so when the app cannot start, and holds off the page's pinch zoom (noPagePinch).
 func mountJS(loader, config string, offline bool) []byte {
 	var register string
 	if offline {
@@ -2517,8 +2520,7 @@ func mountJS(loader, config string, offline bool) []byte {
 	}
 	return []byte(`// Written by nsgo: the page runs the app.
 import { mount } from ` + strconv.Quote("./"+loader) + `;
-document.addEventListener("gesturestart", (e) => e.preventDefault());
-mount(null, null, { config: ` + config + ` })` + register + `.catch((e) => {
+` + noPagePinch + `mount(null, null, { config: ` + config + ` })` + register + `.catch((e) => {
   console.error(e);
   const message = document.createElement("pre");
   message.textContent = "The app could not be loaded: " + e.message;
@@ -2527,6 +2529,13 @@ mount(null, null, { config: ` + config + ` })` + register + `.catch((e) => {
 });
 `)
 }
+
+// noPagePinch keeps Safari, which ignores the viewport's user-scalable, from zooming the page under a pinch.
+const noPagePinch = `document.addEventListener("gesturestart", (e) => e.preventDefault());
+`
+
+// pageJS is the page's module under web.mount: manual. It mounts nothing, as a script of the app's own does that with nsgo.json, and keeps what the page does for itself.
+var pageJS = []byte("// Written by nsgo: the app's own script mounts the app (web.mount: manual).\n" + noPagePinch)
 
 // webPage returns the initial indexHTML template data for p.
 func (p *project) webPage(base string, dev bool) map[string]any {

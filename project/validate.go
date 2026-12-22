@@ -517,6 +517,16 @@ func (c *Config) validateWeb() error {
 	if err := c.validateWebOffline(); err != nil {
 		return err
 	}
+	switch c.Web.Mount {
+	case "", "auto":
+	case "manual":
+		// The generated page registers the offline worker once it has mounted the app; a page that leaves mounting to the app's own script registers none, and that script, a fixed-path file or another site's, is not in the offline cache.
+		if c.Web.Offline.Enabled {
+			return errors.New("web.mount: manual cannot be used with web.offline, as the page then registers no offline worker")
+		}
+	default:
+		return fmt.Errorf("web.mount is %q; use auto or manual", c.Web.Mount)
+	}
 	return nil
 }
 

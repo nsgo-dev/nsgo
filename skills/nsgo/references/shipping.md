@@ -118,6 +118,8 @@ Set `web.title` in `nsgo.yaml` for the static page and social card titles in `in
 
 Set `web.head` in `nsgo.yaml` to insert validated `script`, `meta` or `link` tags at the start of `<head>` in release and dev builds before the loader and `web.host` run (for portal SDKs such as Poki, analytics or CSP meta tags). Header-only policies, such as CSP `frame-ancestors`, go in `dev.headers` for the dev server, which sends them with the page, `.wasm`, chunks, worker and resources. See [Custom head tags](https://nsgo.dev/docs/web.md#custom-head-tags).
 
+When the page must do something before the app starts, such as a portal's checks or handing over its locale, set `web.mount: manual`: `index.html` then mounts nothing, and a module of the app's own, such as a `web.head` script with `type: module` from `public/`, fetches `nsgo.json`, imports its `loader` and calls `mount(null, url, { config, ... })`. It cannot be combined with `web.offline`. [Mount the app yourself](https://nsgo.dev/docs/web.md#mount-the-app-yourself)
+
 Put fixed-path web files such as `robots.txt` and `.well-known/security.txt` in `public/` beside `nsgo.yaml`, or set `web.public` to another project-relative directory. The web build and dev server expose them unchanged and reject collisions with generated files. [Fixed-path files](https://nsgo.dev/docs/web.md#fixed-path-files)
 
 Serve entry files (`index.html`, `nsgo.json`, `manifest.webmanifest` and `nsgo-sw.js`) and fixed-path public files with `no-cache`, and generated files with content hashes with `public, max-age=31536000, immutable`. [Caching and repeat visits](https://nsgo.dev/docs/web.md#caching-and-repeat-visits)

@@ -88,6 +88,33 @@ func TestLoadWebCompress(t *testing.T) {
 	}
 }
 
+func TestLoadWebMount(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct{ web, mount, err string }{
+		{"", "", ""},
+		{"  mount: auto\n", "auto", ""},
+		{"  mount: manual\n", "manual", ""},
+		{"  mount: manual\n  offline: false\n", "manual", ""},
+		{"  mount: lazy\n", "", `web.mount is "lazy"`},
+		{"  mount: manual\n  offline: true\n", "", "web.mount: manual cannot be used with web.offline"},
+		{"  mount: manual\n  offline:\n    precache: [resources/**]\n", "", "web.mount: manual cannot be used with web.offline"},
+	} {
+		yaml := "name: My Game\n"
+		if tc.web != "" {
+			yaml += "web:\n" + tc.web
+		}
+		writeYAML(t, dir, yaml)
+		cfg, err := project.Load(dir)
+		if tc.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("%q: error = %v, want %q", tc.web, err, tc.err)
+			}
+		} else if err != nil || cfg.Web.Mount != tc.mount {
+			t.Errorf("%q: config = %v, error = %v", tc.web, cfg, err)
+		}
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
 	dir := t.TempDir()
 	writeYAML(t, dir, "name: My Game\n")
