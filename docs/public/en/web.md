@@ -18,6 +18,12 @@ Serve the output folder over HTTP. Cache generated files with content hashes for
 - A release writes `.wasm.gzip` beside `.wasm` and decodes it in the browser with `DecompressionStream`, so static hosts that do not negotiate `Content-Encoding` still transfer the compressed module. Hosts that also send `Content-Encoding: gzip` keep working; `.wasm.br` and `.wasm.gz` remain for servers that negotiate encoding on `.wasm`.
 - Choose the client-decoded copy with `web.compress` in `nsgo.yaml`: `gzip` (default), `brotli` (uses `DecompressionStream("br")` where available and falls back to plain `.wasm`), or `off`.
 
+To run a finished build as a host serves it, such as for end-to-end tests or a preview environment, use `nsgo serve`. It serves the folder with the module negotiation of `nsgo dev`, the cache headers of [caching and repeat visits](#caching-and-repeat-visits) and each `-header` on every response, the module and its compressed copies included. It listens on `-addr` (`127.0.0.1:8080` by default) alone, and exits with an error naming what holds the port rather than move to another:
+
+```sh
+nsgo serve -addr 127.0.0.1:5184 -header "Content-Security-Policy: frame-ancestors https://portal.example" dist/Game-1.0.0-web
+```
+
 ## Fixed-path files
 
 Put `robots.txt`, `.well-known/security.txt` or other files that need stable URLs in `public/` beside `nsgo.yaml`. `nsgo build -target web` copies the bytes and relative paths to the output root without hashing their names; `nsgo dev -target web` serves the same files. If there is no `public/` directory, nothing is copied.
@@ -78,12 +84,6 @@ await mount(null, url.href, { config });
 ```
 
 Allow CORS from the page's origin. [Embedding](embedding.md#web) mounts into an element instead.
-
-To run a finished build as a host serves it, such as for end-to-end tests or a preview environment, use `nsgo serve`. It serves the folder with the module negotiation of `nsgo dev`, the cache headers below and each `-header` on every response, the module and its compressed copies included. It listens on `-addr` (`127.0.0.1:8080` by default) alone, and exits with an error naming what holds the port rather than move to another:
-
-```sh
-nsgo serve -addr 127.0.0.1:5184 -header "Content-Security-Policy: frame-ancestors https://portal.example" dist/Game-1.0.0-web
-```
 
 ## Caching and repeat visits
 
