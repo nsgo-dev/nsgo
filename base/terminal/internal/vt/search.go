@@ -155,6 +155,12 @@ func (t *Terminal) ScreenRow(ref *GridRef) (int, bool) {
 	return y, found
 }
 
+// ScreenPoint returns the column and screen+scrollback row of a cell,
+// 0 the oldest row of scrollback.
+func (t *Terminal) ScreenPoint(ref *GridRef) (x, y int, found bool) {
+	return t.pointOf(ref, pointScreen)
+}
+
 // GhosttyPointTag's coordinate systems.
 const (
 	pointViewport = 1
@@ -175,3 +181,6 @@ func (t *Terminal) pointOf(ref *GridRef, tag uintptr) (x, y int, found bool) {
 
 // Ends returns the cells a selection starts and ends at.
 func (s *Selection) Ends() (start, end *GridRef) { return &s.start, &s.end }
+
+// Rectangle reports whether s is a rectangular block selection.
+func (s *Selection) Rectangle() bool { return s.rectangle }

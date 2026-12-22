@@ -190,8 +190,9 @@ func TestFontSizesAreLogicalPixels(t *testing.T) {
 	surface := cairoImageSurfaceCreate(0, 1, 1)
 	cr := cairoCreate(surface)
 	defer func() { cairoDestroy(cr); cairoSurfaceDestroy(surface) }()
-	l := (&canvasPlayer{cr: cr}).textLayout("MMMM", font, false)
-	defer gObjectUnref(l)
+	p := &canvasPlayer{cr: cr}
+	defer p.cleanup()
+	l := p.sharedTextLayout("MMMM", font, false)
 	var width, height int32
 	pangoLayoutGetSize(l, &width, &height)
 	if w, h := fromPango(width), fromPango(height); w <= 40 || w > 80 || h > 30 {
@@ -223,10 +224,11 @@ func TestFractionalGlyphAdvances(t *testing.T) {
 		}
 
 		// Windowed canvas layouts (default branch with nil textContext) must match.
-		cl := (&canvasPlayer{cr: cr}).textLayout("MMMMMMMM", font, false)
+		cp := &canvasPlayer{cr: cr}
+		cl := cp.sharedTextLayout("MMMMMMMM", font, false)
 		var canvasW, canvasH int32
 		pangoLayoutGetSize(cl, &canvasW, &canvasH)
-		gObjectUnref(cl)
+		cp.cleanup()
 		if got := fromPango(canvasW); got != l.width {
 			t.Errorf("at size %v, canvas width %v, measured %v", size, got, l.width)
 		}

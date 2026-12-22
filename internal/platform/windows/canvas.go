@@ -103,6 +103,13 @@ type segment struct {
 	pts  [3]pointF
 }
 
+// cachedWinFont holds a DirectWrite IDWriteTextFormat and optional
+// IDWriteTypography cached per driver.FontKey for one canvasPlayer pass.
+type cachedWinFont struct {
+	format *comObject
+	typo   *comObject
+}
+
 // canvasPlayer plays a Drawing into the painter.
 type canvasPlayer struct {
 	p       *painter
@@ -118,6 +125,7 @@ type canvasPlayer struct {
 	start   pointF
 	has     bool
 	strokes map[string]*comObject
+	fonts   map[driver.FontKey]cachedWinFont
 	// off is the bitmap the canvas plays into when it mixes.
 	off *comObject
 	// waited is set when an image drawn by ops is still loading.
@@ -190,6 +198,15 @@ func (c *canvasPlayer) playAll(ops []driver.DrawOp) {
 	for _, s := range c.strokes {
 		s.release()
 	}
+	for _, f := range c.fonts {
+		if f.format != nil {
+			f.format.release()
+		}
+		if f.typo != nil {
+			f.typo.release()
+		}
+	}
+	clear(c.fonts)
 	c.p.setTransform(c.world)
 }
 
@@ -1031,7 +1048,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	if op.Text == "" {
 		return
 	}
-	layout := plainLayout(op.Text, op.Font)
+	layout := c.plainLayout(op.Text, op.Font)
 	if layout == nil {
 		return
 	}
@@ -1089,26 +1106,38 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	})
 }
 
-// plainLayout returns text in font on one line, or nil.
-func plainLayout(text string, font driver.Font) *comObject {
-	format := textFormat(font)
-	if format == nil {
-		return nil
+// plainLayout returns text in font on one line, or nil, reusing DirectWrite
+// text formats and typographies cached per FontKey for the duration of c.
+func (c *canvasPlayer) plainLayout(text string, font driver.Font) *comObject {
+	fk := driver.FontKeyOf(font)
+	cf, ok := c.fonts[fk]
+	if !ok {
+		format := textFormat(font)
+		if format == nil {
+			return nil
+		}
+		format.call(formatSetWordWrapping, dwNoWrap)
+		cf = cachedWinFont{format: format, typo: typography(font)}
+		if c.fonts == nil {
+			c.fonts = make(map[driver.FontKey]cachedWinFont, 4)
+		}
+		c.fonts[fk] = cf
 	}
-	defer format.release()
-	units := utf16.Encode([]rune(text))
+	var stack [64]uint16
+	units := stack[:0]
+	for _, r := range text {
+		units = utf16.AppendRune(units, r)
+	}
 	if len(units) == 0 {
 		return nil
 	}
-	format.call(formatSetWordWrapping, dwNoWrap)
 	var layout *comObject
 	if failed(dwriteFactory().callF(dwCreateTextLayout, 0b11000, uintptr(unsafe.Pointer(&units[0])), uintptr(len(units)),
-		format.ptr(), f32(unbounded), f32(unbounded), uintptr(unsafe.Pointer(&layout)))) {
+		cf.format.ptr(), f32(unbounded), f32(unbounded), uintptr(unsafe.Pointer(&layout)))) {
 		return nil
 	}
-	if t := typography(font); t != nil {
-		layout.callRange(layoutSetTypography, 0, 0, uint32(len(units)), t.ptr())
-		t.release()
+	if cf.typo != nil {
+		layout.callRange(layoutSetTypography, 0, 0, uint32(len(units)), cf.typo.ptr())
 	}
 	return layout
 }

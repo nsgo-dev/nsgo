@@ -44,11 +44,13 @@ func (r *Ref) SelectAll() {
 func (r *Ref) ClearSelection() {
 	if v := r.v; v != nil && v.t != nil {
 		v.t.mu.Lock()
-		if v.t.term != nil {
-			v.t.term.SetSelection(nil)
+		changed := v.setSelectionLocked(nil)
+		needMain, needOverlay, selChanged, anySel := false, false, false, false
+		if changed {
+			needMain, needOverlay, selChanged, anySel = v.syncSelectionLocked()
 		}
 		v.t.mu.Unlock()
-		v.t.redraw()
+		v.finishSelectionUpdate(needMain, needOverlay, selChanged, anySel)
 	}
 }
 
@@ -250,24 +252,26 @@ func (v *view) longPress(e core.PressEvent) {
 	if t == nil || v.cx.Env().Desktop() {
 		return
 	}
+	needMain, needOverlay, selChanged, anySel := false, false, false, false
 	t.mu.Lock()
-	defer t.redraw()
-	defer t.mu.Unlock()
-	if t.term == nil || !v.ensureGesture() {
-		return
+	if t.term != nil && v.ensureGesture() {
+		col, row, px, py := v.cellAt(e.Position)
+		if ref, ok := t.term.CellAt(col, row); ok {
+			now := uint64(time.Now().UnixNano())
+			v.gesture.Reset(t.term)
+			v.gesture.Press(t.term, ref, px, py, now)
+			changed := false
+			if s, ok := v.gesture.Press(t.term, ref, px, py, now+1); ok {
+				changed = v.setSelectionLocked(&s)
+			}
+			v.gesture.Release(t.term, &ref)
+			if changed {
+				needMain, needOverlay, selChanged, anySel = v.syncSelectionLocked()
+			}
+		}
 	}
-	col, row, px, py := v.cellAt(e.Position)
-	ref, ok := t.term.CellAt(col, row)
-	if !ok {
-		return
-	}
-	now := uint64(time.Now().UnixNano())
-	v.gesture.Reset(t.term)
-	v.gesture.Press(t.term, ref, px, py, now)
-	if s, ok := v.gesture.Press(t.term, ref, px, py, now+1); ok {
-		t.term.SetSelection(&s)
-	}
-	v.gesture.Release(t.term, &ref)
+	t.mu.Unlock()
+	v.finishSelectionUpdate(needMain, needOverlay, selChanged, anySel)
 }
 
 // ensureGesture makes the selection gesture; t.mu is held.
