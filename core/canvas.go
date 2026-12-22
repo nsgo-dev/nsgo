@@ -34,10 +34,12 @@ type Canvas struct {
 	// ActionDecrement, ActionScroll, ActionDismiss) with the node's ID.
 	OnAccessibilityAction func(CanvasActionEvent)
 	Ref                   *Ref
-	// Label names the drawing for assistive technology, which reads it as an image; LabelFunc follows what it reads, as Text's does.
+	// Label names the drawing for assistive technology, which reads it as an image; LabelFunc follows what it reads, as Text's does. A canvas with neither a label nor ElementsHidden is an unlabelled image, which audits such as axe's role-img-alt report.
 	Label     string
 	LabelFunc func() string
-	TestID    string
+	// ElementsHidden hides the canvas and its CanvasNodes from assistive technology, as Image's does: a decoration, or a scene whose meaning other views carry. On the web it is aria-hidden.
+	ElementsHidden bool
+	TestID         string
 	// Em sizes the canvas where its style sets no size, in ems of the font size it inherits, scaled by the user's text size setting as text is: Em.Width wide and Em.Ascent+Em.Descent high, so it grows with the text around it as an icon does. In a text's attachment aligned to the baseline (VerticalAlignBaseline), its baseline, Em.Descent ems above its bottom, sits on the line's, and the text's NoFontScaling and MaxFontSizeMultiplier hold it too. AdjustsFontSizeToFit shrinks its font-relative size with the text. EmFunc follows what it reads, laying the canvas out again; nsgo-rich/formula sizes its formulas so.
 	Em     EmBox
 	EmFunc func() EmBox
@@ -313,7 +315,11 @@ func (t *Tree) mountCanvas(cx *Scope, parent *node, c Canvas) {
 	t.setRef(n, c.Ref)
 	n.setHandlers(handlers{press: c.OnPress, layout: c.OnLayout, canvasAction: c.OnAccessibilityAction})
 	n.setProps(driver.ViewProps{Role: RoleImage, Label: c.Label, TestID: c.TestID})
-	t.bindAccessibility(cx, n, a11y{labelFunc: c.LabelFunc})
+	a := a11y{labelFunc: c.LabelFunc}
+	if c.ElementsHidden {
+		a.important = ImportantNoHideDescendants
+	}
+	t.bindAccessibility(cx, n, a)
 	cn := &canvasNode{draw: c.Draw, size: NewSignal(cx, Size{}),
 		resolution: canvasResolution(c.ResolutionScale), sampling: c.Sampling,
 		copyItem: driver.CloneClipboardItem(c.CopyItem)}

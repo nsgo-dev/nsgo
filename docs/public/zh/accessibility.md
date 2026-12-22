@@ -109,6 +109,8 @@ core.Text{ContentFunc: func() string { return fmt.Sprintf("购物车里有 %d �
 
 自绘的 `core.Canvas` 控件通过 `Drawing.Node(core.CanvasNode{...})` 向屏幕阅读器和 `nsgotest` 暴露语义子节点。每个节点可携带 `ID`、`Bounds`、`Role`、`Label`、`Hint`、数值范围（`Value`、`Min`、`Max`、`Step`）和 `ValueText`、状态（`Selected`、`Disabled`、`Expanded`、三态 `Checked`、`Busy`）、`Live` 区域以及 `Actions`。在 `core.Canvas.OnAccessibilityAction` 中处理屏幕阅读器操作，并用 `Ref.SetAccessibilityFocusNode(id)` 以编程方式移动焦点。
 
+画布对辅助技术而言是一张图片，由它的 `Label` 命名；没有标签的画布是一张无标签图片，无障碍审查会报告它。只做装饰、或绘制的场景含义由其他视图表达的画布，设置 `ElementsHidden` 即可在所有平台上隐藏它及其节点（在 Web 上为 `aria-hidden`）。
+
 ## 目标平台支持
 
 | 目标 | 辅助技术 | 标准视图 | `CanvasNode` |
