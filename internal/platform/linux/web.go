@@ -837,7 +837,7 @@ func (w *window) loadWeb(v *view) {
 		})
 		return
 	}
-	if ffi.GtkWidgetGetMapped(wv.widget) == 0 || wv.ruling {
+	if gtkWidgetGetMapped(wv.widget) == 0 || wv.ruling {
 		wv.pending = true
 		return
 	}
@@ -1066,7 +1066,7 @@ func (w *window) focusedWebView() *view {
 	if len(w.natives) == 0 {
 		return nil
 	}
-	for f := gtkWindowGetFocus(w.win); f != 0; f = ffi.GtkWidgetGetParent(f) {
+	for f := gtkWindowGetFocus(w.win); f != 0; f = gtkWidgetGetParent(f) {
 		if v := w.natives[f]; v != nil && v.web != nil && v.web.widget == f {
 			return v
 		}

@@ -2,7 +2,10 @@
 
 package linux
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
+)
 
 // Keyboard focus for native components (driver.NativeFocuser), as NSH's
 // Linux backend gives it. A Focusable component's view is a stop of the
@@ -90,10 +93,10 @@ func componentFocusOutCallback(controller, data uintptr) {
 
 // watchComponentFocus follows the focus in v's component's widget.
 func (w *window) watchComponentFocus(v *view, child uintptr) {
-	focus := gtkEventControllerFocusNew()
+	focus := ffi.GtkEventControllerFocusNew()
 	w.connect(v, focus, "enter", cbComponentFocusIn)
 	w.connect(v, focus, "leave", cbComponentFocusOut)
-	gtkWidgetAddController(child, focus)
+	ffi.GtkWidgetAddController(child, focus)
 }
 
 // focusBeside moves the focus to the stop after v, or with back before

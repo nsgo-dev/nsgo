@@ -133,7 +133,7 @@ func TestOverlayPopupShowsBackdropMaterial(t *testing.T) {
 		}}
 	}
 	hwnd := startApp(t, "nsgo-overlay-material", app, 300, 200)
-	setForegroundWindow.Call(hwnd)
+	ffi.SetForegroundWindow(hwnd)
 	var placed []backdropPlacement
 	var scale float64
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {

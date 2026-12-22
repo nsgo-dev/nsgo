@@ -127,7 +127,7 @@ func BackdropFilters(filters []driver.Filter) objc.ID {
 		ffi.SendID(list, selAddObject, gaussianBackdropFilter(float64(blur)))
 	}
 	if color {
-		list.Send(selAddObject, colorMatrixFilter(matrix))
+		ffi.SendID(list, selAddObject, colorMatrixFilter(matrix))
 	}
 	return list
 }
@@ -141,14 +141,14 @@ func layerFilters(matrix driver.ColorMatrix, color bool, blur driver.Points) obj
 	if !color && blur <= 0 {
 		return 0
 	}
-	list := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	list := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	if color {
-		list.Send(selAddObject, colorMatrixFilter(matrix))
+		ffi.SendID(list, selAddObject, colorMatrixFilter(matrix))
 	}
 	if blur > 0 {
-		f := objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("gaussianBlur"))
-		f.Send(sel("setValue:forKey:"), nsNumber(float64(blur)), NSString("inputRadius"))
-		list.Send(selAddObject, f)
+		f := ffi.GetIDOfID(objc.ID(Class("CAFilter")), sel("filterWithType:"), NSString("gaussianBlur"))
+		ffi.SendIDID(f, selSetValueForKey, nsNumber(float64(blur)), NSString("inputRadius"))
+		ffi.SendID(list, selAddObject, f)
 	}
 	return list
 }
@@ -156,10 +156,10 @@ func layerFilters(matrix driver.ColorMatrix, color bool, blur driver.Points) obj
 // colorMatrixFilter returns an autoreleased CAFilter that draws through
 // matrix.
 func colorMatrixFilter(matrix driver.ColorMatrix) objc.ID {
-	f := objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("colorMatrix"))
+	f := ffi.GetIDOfID(objc.ID(Class("CAFilter")), sel("filterWithType:"), NSString("colorMatrix"))
 	// NSValue copies the bytes it is given.
-	value := objc.ID(Class("NSValue")).Send(sel("valueWithBytes:objCType:"), unsafe.Pointer(&matrix), unsafe.Pointer(&colorMatrixType[0]))
-	f.Send(selSetValueForKey, value, NSString("inputColorMatrix"))
+	value := ffi.GetIDOfPtrPtr(objc.ID(Class("NSValue")), sel("valueWithBytes:objCType:"), unsafe.Pointer(&matrix), unsafe.Pointer(&colorMatrixType[0]))
+	ffi.SendIDID(f, selSetValueForKey, value, NSString("inputColorMatrix"))
 	return f
 }
 

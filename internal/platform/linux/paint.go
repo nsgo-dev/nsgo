@@ -328,7 +328,7 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 				break
 			}
 			c := child.widget
-			if c == 0 || ffi.GtkWidgetGetParent(c) != v.widget {
+			if c == 0 || gtkWidgetGetParent(c) != v.widget {
 				continue
 			}
 			if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
@@ -349,7 +349,7 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 	for i := limit; i < len(v.children); i++ {
 		child := v.children[i]
 		c := child.widget
-		if c == 0 || ffi.GtkWidgetGetParent(c) != v.widget {
+		if c == 0 || gtkWidgetGetParent(c) != v.widget {
 			continue
 		}
 		if !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&

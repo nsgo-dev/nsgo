@@ -119,7 +119,7 @@ func (s *soundOutput) newVoice(format soundFormat) soundVoice {
 	binary.LittleEndian.PutUint16(wave[12:], align)
 	binary.LittleEndian.PutUint16(wave[14:], 32)
 	var voice *comObject
-	if hr := s.engine.callF(xaCreateSourceVoice, 1<<3, uintptr(unsafe.Pointer(&voice)), uintptr(unsafe.Pointer(&wave)), 0, f32(driver.MaxSoundRate), 0, 0, 0); failed(hr) || voice == nil {
+	if hr := ffi.XACreateSourceVoice(s.engine.ptr(), unsafe.Pointer(&voice), unsafe.Pointer(&wave), 1<<3, float32(driver.MaxSoundRate), 0, 0, 0); failed(hr) || voice == nil {
 		return soundVoice{}
 	}
 	v := soundVoice{voice: voice, format: format}

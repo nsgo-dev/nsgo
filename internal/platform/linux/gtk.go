@@ -146,6 +146,13 @@ var (
 	pangoLayoutXyToIndex func(uintptr, int32, int32, *int32, *int32) int32
 )
 
+// The widget-tree reads tests replace.
+var (
+	gtkWidgetGetParent = ffi.GtkWidgetGetParent
+	gtkWidgetGetMapped = ffi.GtkWidgetGetMapped
+	gtkWidgetGetRoot   = ffi.GtkWidgetGetRoot
+)
+
 // Pango's absolute sizes are in Pango units of a logical pixel, the units of every NSGo size, where its point sizes would scale by the context's resolution.
 
 type gdkMonitorRectangle struct{ X, Y, Width, Height int32 }

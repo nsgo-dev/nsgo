@@ -879,14 +879,14 @@ func (d *decor) layoutFilters(layer objc.ID, filters []driver.Filter) {
 		if color && m[0] == 1 && m[6] == 1 && m[12] == 1 && m[4] == 0 && m[9] == 0 && m[14] == 0 &&
 			m[1] == 0 && m[2] == 0 && m[3] == 0 && m[5] == 0 && m[7] == 0 && m[8] == 0 &&
 			m[10] == 0 && m[11] == 0 && m[13] == 0 && m[15] == 0 && m[16] == 0 && m[17] == 0 && m[19] == 0 {
-			layer.Send(selSetOpacity, float32(d.vs.Opacity*m[18]))
+			ffi.SendFloat32(layer, selSetOpacity, float32(d.vs.Opacity*m[18]))
 			color = false
 		}
 		if !color && blur == 0 && !d.filtered {
 			return
 		}
 		d.filtered = color || blur > 0
-		layer.Send(selSetFilters, layerFilters(m, color, blur))
+		ffi.SendID(layer, selSetFilters, layerFilters(m, color, blur))
 		return
 	}
 	if !color && blur == 0 {

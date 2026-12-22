@@ -256,12 +256,12 @@ func (w *window) snapshotPerf(snap uintptr, width float32) {
 		panelH := 3*pad + graph + th
 		x, y := float64(width)-m-panelW, float64(m)
 		area := grapheneRect{float32(x), float32(y), float32(panelW), float32(panelH)}
-		sub := gtkSnapshotNew()
+		sub := ffi.GtkSnapshotNew()
 		cr := gtkSnapshotAppendCairo(sub, &area)
 		layout := perfLayout(cr, h.text)
 		setColor(cr, engine.PerfPanelColor)
 		roundRect(cr, rect{x: x, y: y, w: panelW, h: panelH, r: engine.PerfRadius})
-		cairoFill(cr)
+		ffi.CairoFill(cr)
 		for _, b := range engine.PerfTrace(h.snapshot, panelW-2*pad, graph) {
 			setColor(cr, b.Color)
 			ffi.CairoRectangle(cr, x+pad+b.X, y+pad+b.Y, b.W, b.H)
@@ -285,14 +285,14 @@ func (w *window) snapshotPerf(snap uintptr, width float32) {
 // it out, measured on a scratch Cairo context.
 func perfTextSize(text string) (w, h float64) {
 	const formatARGB32 = 0
-	surf := cairoImageSurfaceCreate(formatARGB32, 1, 1)
-	cr := cairoCreate(surf)
+	surf := ffi.CairoImageSurfaceCreate(formatARGB32, 1, 1)
+	cr := ffi.CairoCreate(surf)
 	layout := perfLayout(cr, text)
 	var tw, th int32
-	pangoLayoutGetSize(layout, &tw, &th)
+	ffi.PangoLayoutGetSize(layout, &tw, &th)
 	gObjectUnref(layout)
-	cairoDestroy(cr)
-	cairoSurfaceDestroy(surf)
+	ffi.CairoDestroy(cr)
+	ffi.CairoSurfaceDestroy(surf)
 	return float64(fromPango(tw)), float64(fromPango(th))
 }
 

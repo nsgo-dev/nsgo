@@ -610,10 +610,10 @@ func (w *window) inSight(v *view) bool {
 	if w.trayWalk {
 		return true
 	}
-	if v.widget == 0 || ffi.GtkWidgetGetMapped(v.widget) == 0 {
+	if v.widget == 0 || gtkWidgetGetMapped(v.widget) == 0 {
 		return false
 	}
-	for a := ffi.GtkWidgetGetParent(v.widget); a != 0; a = ffi.GtkWidgetGetParent(a) {
+	for a := gtkWidgetGetParent(v.widget); a != 0; a = gtkWidgetGetParent(a) {
 		ref, ok := lookupWidget(a)
 		if !ok || ref.scrollContent {
 			continue

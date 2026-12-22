@@ -142,7 +142,7 @@ func (w *window) setFramePosition(position driver.Point) {
 		w.frameState.mapped = true
 		gSignalConnect(w.win, "map", x11Frames.mapped, w.handle)
 	}
-	if ffi.GtkWidgetGetMapped(w.win) == 0 {
+	if gtkWidgetGetMapped(w.win) == 0 {
 		w.frameState.pending = &position
 	}
 	w.moveFrame(position)

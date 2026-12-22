@@ -142,11 +142,11 @@ func waylandExportedCallback(toplevel, handle, data uintptr) {
 	if exported == "" {
 		return
 	}
-	if w.win != 0 && (ffi.GtkWidgetGetMapped(w.win) == 0 || gtkNativeGetSurface(w.win) != toplevel) {
+	if w.win != 0 && (gtkWidgetGetMapped(w.win) == 0 || gtkNativeGetSurface(w.win) != toplevel) {
 		w.finishWaylandParent("")
 		return
 	}
-	if w.win == 0 && w.surface != 0 && ffi.GtkWidgetGetMapped(w.surface) == 0 {
+	if w.win == 0 && w.surface != 0 && gtkWidgetGetMapped(w.surface) == 0 {
 		w.finishWaylandParent("")
 		return
 	}

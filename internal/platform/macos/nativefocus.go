@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Keyboard focus for native components (driver.NativeFocuser), as NSH's
@@ -48,11 +49,11 @@ func (s *surface) tabDirection() driver.NativeFocusDirection {
 // it is handled.
 func (s *surface) noteTab(event objc.ID) {
 	const tab, shift = 48, 1 << 17
-	if objc.Send[uint16](event, sel("keyCode")) != tab {
+	if uint16(ffi.GetUint(event, sel("keyCode"))) != tab {
 		return
 	}
 	s.tabbing = 1
-	if objc.Send[uint](event, sel("modifierFlags"))&shift != 0 {
+	if ffi.GetUint(event, sel("modifierFlags"))&shift != 0 {
 		s.tabbing = 2
 	}
 	apple.OnMain(func() { s.tabbing = 0 })
@@ -71,7 +72,7 @@ func (v *view) nativeFocuser() driver.NativeFocuser {
 // nativeHost returns the Focusable native view whose component holds
 // responder n in a view of its own, or nil.
 func (s *surface) nativeHost(n objc.ID) *view {
-	for p := n; p != 0 && objc.Send[bool](p, sel("isKindOfClass:"), apple.Class("NSView")); p = p.Send(selSuperview) {
+	for p := n; p != 0 && ffi.GetBoolOfClass(p, sel("isKindOfClass:"), apple.Class("NSView")); p = ffi.GetID(p, selSuperview) {
 		if v := views[p]; v != nil && v.native == p && v.surface == s {
 			if p == n || v.nativeFocuser() == nil || !v.focusable() {
 				return nil
@@ -131,7 +132,7 @@ func (s *surface) responderChanged() {
 // responderView returns the first responder when it is a view, or 0.
 func (s *surface) responderView() objc.ID {
 	to := s.firstResponder()
-	if to != 0 && !objc.Send[bool](to, sel("isKindOfClass:"), apple.Class("NSView")) {
+	if to != 0 && !ffi.GetBoolOfClass(to, sel("isKindOfClass:"), apple.Class("NSView")) {
 		return 0
 	}
 	return to
@@ -167,7 +168,7 @@ func (s *surface) handNativeFocus(v *view, dir driver.NativeFocusDirection) {
 // blur then.
 func (s *surface) nativeFocusMoved(to objc.ID) {
 	v := s.nativeFocus
-	if v == nil || to != 0 && (to == v.native || objc.Send[bool](to, sel("isDescendantOf:"), v.native)) {
+	if v == nil || to != 0 && (to == v.native || ffi.GetBoolOfID(to, sel("isDescendantOf:"), v.native)) {
 		return
 	}
 	handed := s.nativeHanded
@@ -195,7 +196,7 @@ func (s *surface) nativeGone(v *view) {
 // before it, past the views in it (NativeContext.FocusNext and
 // FocusPrevious).
 func (s *surface) focusBeside(v *view, backward bool) {
-	w := v.native.Send(selWindow)
+	w := ffi.GetID(v.native, selWindow)
 	if s.closed || w == 0 {
 		return
 	}
@@ -203,12 +204,12 @@ func (s *surface) focusBeside(v *view, backward bool) {
 	if backward {
 		step = sel("previousValidKeyView")
 	}
-	if objc.Send[bool](w, sel("autorecalculatesKeyViewLoop")) {
-		w.Send(sel("recalculateKeyViewLoop"))
+	if ffi.GetBool(w, sel("autorecalculatesKeyViewLoop")) {
+		ffi.Send(w, sel("recalculateKeyViewLoop"))
 	}
 	to := objc.ID(0)
-	for n, i := v.native.Send(step), 0; n != 0 && n != v.native && i < 4096; n, i = n.Send(step), i+1 {
-		if !objc.Send[bool](n, sel("isDescendantOf:"), v.native) {
+	for n, i := ffi.GetID(v.native, step), 0; n != 0 && n != v.native && i < 4096; n, i = ffi.GetID(n, step), i+1 {
+		if !ffi.GetBoolOfID(n, sel("isDescendantOf:"), v.native) {
 			to = n
 			break
 		}

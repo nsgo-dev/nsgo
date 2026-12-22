@@ -2,7 +2,10 @@
 
 package windows
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
+)
 
 // Keyboard focus for native components (driver.NativeFocuser), as NSH's
 // Windows backend gives it. A Focusable component's view is a stop of the
@@ -38,7 +41,7 @@ func (w *window) blurComponent(v *view) {
 		f.Blur()
 	}
 	if v.component != nil && w.componentHolds(v.component.hwnd, focusedWindow()) {
-		setFocus.Call(w.hwnd)
+		ffi.SetFocus(w.hwnd)
 	}
 }
 
@@ -54,8 +57,7 @@ func (v *view) nativeFocuser() driver.NativeFocuser {
 
 // focusedWindow returns the window with the native focus on this thread.
 func focusedWindow() uintptr {
-	h, _, _ := getFocus.Call()
-	return h
+	return ffi.GetFocus()
 }
 
 // componentHolds reports whether hwnd, a component's window, or one in it
@@ -67,7 +69,7 @@ func (w *window) componentHolds(hwnd, focus uintptr) bool {
 	if focus == hwnd {
 		return true
 	}
-	child, _, _ := isChild.Call(hwnd, focus)
+	child := ffi.IsChild(hwnd, focus)
 	return child != 0
 }
 

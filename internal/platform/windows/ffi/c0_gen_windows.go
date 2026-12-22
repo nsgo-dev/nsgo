@@ -2739,6 +2739,122 @@ func Swap3SetColorSpace1(self uintptr, colorSpace uintptr) uintptr {
 	return c0rt.ReenterCOMGP2(304, self, colorSpace)
 }
 
+func CompositorCreateContainerVisual(self uintptr, result unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(72, self, uintptr(result))
+	runtime.KeepAlive(result)
+	return _c0_r
+}
+
+func CompositorCreateSpriteVisual(self uintptr, result unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(176, self, uintptr(result))
+	runtime.KeepAlive(result)
+	return _c0_r
+}
+
+func Compositor3CreateHostBackdropBrush(self uintptr, result unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(48, self, uintptr(result))
+	runtime.KeepAlive(result)
+	return _c0_r
+}
+
+func Compositor5CreateRoundedRectangleGeometry(self uintptr, result unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(160, self, uintptr(result))
+	runtime.KeepAlive(result)
+	return _c0_r
+}
+
+func Compositor6CreateGeometricClipWithGeometry(self uintptr, geometry uintptr, result unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(56, self, geometry, uintptr(result))
+	runtime.KeepAlive(result)
+	return _c0_r
+}
+
+func CompositorDesktopInteropCreateDesktopWindowTarget(self uintptr, hwndTarget uintptr, isTopmost uintptr, result unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(24, self, hwndTarget, isTopmost, uintptr(result))
+	runtime.KeepAlive(result)
+	return _c0_r
+}
+
+func CompositionTargetPutRoot(self uintptr, value uintptr) uintptr {
+	return c0rt.COMGP2(56, self, value)
+}
+
+func WUCVisualPutClip(self uintptr, value uintptr) uintptr { return c0rt.COMGP2(120, self, value) }
+
+func WUCVisualPutOpacity(self uintptr, value float32) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_f := c0rt.Frame{Fn: 184, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(value))}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	} else {
+		_c0_f := c0rt.Frame{Fn: 184, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(value))}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	}
+}
+
+func WUCVisualPutSize(self uintptr, value Point2F) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_f := c0rt.Frame{Fn: 288, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&value), 0, 4), c0rt.ReadU64(unsafe.Pointer(&value), 4, 4)}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	} else {
+		_c0_f := c0rt.Frame{Fn: 288, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&value), 0, 8))}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	}
+}
+
+func ContainerVisualGetChildren(self uintptr, value unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(48, self, uintptr(value))
+	runtime.KeepAlive(value)
+	return _c0_r
+}
+
+func VisualCollectionInsertAtTop(self uintptr, newChild uintptr) uintptr {
+	return c0rt.COMGP2(72, self, newChild)
+}
+
+func VisualCollectionRemove(self uintptr, child uintptr) uintptr { return c0rt.COMGP2(88, self, child) }
+
+func SpriteVisualPutBrush(self uintptr, value uintptr) uintptr { return c0rt.COMGP2(56, self, value) }
+
+func RoundedRectangleGeometryPutCornerRadius(self uintptr, value Point2F) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_f := c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&value), 0, 4), c0rt.ReadU64(unsafe.Pointer(&value), 4, 4)}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	} else {
+		_c0_f := c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&value), 0, 8))}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	}
+}
+
+func RoundedRectangleGeometryPutOffset(self uintptr, value Point2F) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_f := c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&value), 0, 4), c0rt.ReadU64(unsafe.Pointer(&value), 4, 4)}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	} else {
+		_c0_f := c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&value), 0, 8))}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	}
+}
+
+func RoundedRectangleGeometryPutSize(self uintptr, value Point2F) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_f := c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&value), 0, 4), c0rt.ReadU64(unsafe.Pointer(&value), 4, 4)}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	} else {
+		_c0_f := c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&value), 0, 8))}}
+		_c0_f.Exec()
+		return _c0_f.GR[0]
+	}
+}
+
 func LayoutSetStrikethrough(self uintptr, hasStrikethrough uintptr, textRange TextRange) {
 	_c0_f := c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hasStrikethrough, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
@@ -6411,6 +6527,13 @@ func GetOpenFileNameW(lpofn unsafe.Pointer) uintptr {
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
+}
+
+func CreateDispatcherQueueController(options unsafe.Pointer, dispatcherQueueController unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(ProcCreateDispatcherQueueController.Addr()), uintptr(options), uintptr(dispatcherQueueController))
+	runtime.KeepAlive(options)
+	runtime.KeepAlive(dispatcherQueueController)
+	return _c0_r
 }
 
 func D2D1CreateFactory(factoryType uintptr, riid unsafe.Pointer, pFactoryOptions uintptr, ppIFactory unsafe.Pointer) uintptr {

@@ -17,11 +17,11 @@ package windows
 import (
 	"math"
 	"sync"
-	"syscall"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -31,32 +31,11 @@ const (
 
 	dwmwaUseHostBackdropBrush = 17
 
-	// Windows.UI.Composition vtable slots, after IInspectable's six.
-	compositorCreateContainerVisual         = 9  // ICompositor
-	compositorCreateSpriteVisual            = 22 // ICompositor
-	compositor3CreateHostBackdropBrush      = 6  // ICompositor3
-	compositor5CreateRoundedRectangle       = 20 // ICompositor5
-	compositor6CreateGeometricClipWithGeom  = 7  // ICompositor6
-	desktopInteropCreateDesktopWindowTarget = 3  // ICompositorDesktopInterop, after IUnknown's three
-	compositionTargetSetRoot                = 7  // ICompositionTarget
-	visualSetClipWUC                        = 15 // IVisual
-	visualSetOpacityWUC                     = 23 // IVisual
-	visualSetSizeWUC                        = 36 // IVisual
-	containerVisualChildren                 = 6  // IContainerVisual
-	visualCollectionInsertAtTop             = 9  // IVisualCollection
-	visualCollectionRemove                  = 11 // IVisualCollection
-	spriteVisualSetBrush                    = 7  // ISpriteVisual
-	roundedRectSetCornerRadius              = 7  // ICompositionRoundedRectangleGeometry
-	roundedRectSetOffset                    = 9  // ICompositionRoundedRectangleGeometry
-	roundedRectSetSize                      = 11 // ICompositionRoundedRectangleGeometry
-
 	dqTypeThreadCurrent = 2 // DQTYPE_THREAD_CURRENT
 	dqtatComNone        = 0 // DQTAT_COM_NONE
 )
 
 var (
-	coreMessaging                     = syscall.NewLazyDLL("CoreMessaging.dll")
-	createDispatcherQueueController   = coreMessaging.NewProc("CreateDispatcherQueueController")
 	iidCompositor                     = parseGUID("b403ca50-7f8c-4e83-985f-cc45060036d8")
 	iidCompositor3                    = parseGUID("c9dd8ef0-6eb1-4e3c-a658-675d9c64d4ab")
 	iidCompositor5                    = parseGUID("48ea31ad-7fcd-4076-a79c-90cc4b852c9b")
@@ -123,11 +102,11 @@ var wucCompositor struct {
 func compositorWUC() *comObject {
 	c := &wucCompositor
 	c.once.Do(func() {
-		if createDispatcherQueueController.Find() == nil {
+		if ffi.ProcCreateDispatcherQueueController.Find() == nil {
 			// The compositor needs a dispatcher queue on its thread; a thread
 			// that has one keeps it, and this call then fails.
 			opts := [3]uint32{12, dqTypeThreadCurrent, dqtatComNone}
-			createDispatcherQueueController.Call(uintptr(unsafe.Pointer(&opts)), uintptr(unsafe.Pointer(&c.controller)))
+			ffi.CreateDispatcherQueueController(unsafe.Pointer(&opts), unsafe.Pointer(&c.controller))
 		}
 		c.compositor = activate("Windows.UI.Composition.Compositor", &iidCompositor)
 	})
@@ -169,7 +148,7 @@ func newHostBackdrop(hwnd uintptr) *hostBackdrop {
 		return nil
 	}
 	var container *comObject
-	if failed(c.call(compositorCreateContainerVisual, uintptr(unsafe.Pointer(&container)))) || container == nil {
+	if failed(ffi.CompositorCreateContainerVisual(c.ptr(), unsafe.Pointer(&container))) || container == nil {
 		return fail("no container visual")
 	}
 	b.root = container.query(&iidVisual)
@@ -179,7 +158,7 @@ func newHostBackdrop(hwnd uintptr) *hostBackdrop {
 		releaseAll(&cv)
 		return fail("no container visual")
 	}
-	cv.call(containerVisualChildren, uintptr(unsafe.Pointer(&b.children)))
+	ffi.ContainerVisualGetChildren(cv.ptr(), unsafe.Pointer(&b.children))
 	cv.release()
 	if b.children == nil {
 		return fail("no visual collection")
@@ -189,7 +168,7 @@ func newHostBackdrop(hwnd uintptr) *hostBackdrop {
 		return fail("no host backdrop brush")
 	}
 	var brush *comObject
-	c3.call(compositor3CreateHostBackdropBrush, uintptr(unsafe.Pointer(&brush)))
+	ffi.Compositor3CreateHostBackdropBrush(c3.ptr(), unsafe.Pointer(&brush))
 	c3.release()
 	if brush == nil {
 		return fail("no host backdrop brush")
@@ -202,7 +181,7 @@ func newHostBackdrop(hwnd uintptr) *hostBackdrop {
 		return fail("no desktop composition target")
 	}
 	var target *comObject
-	interop.call(desktopInteropCreateDesktopWindowTarget, hwnd, 0, uintptr(unsafe.Pointer(&target)))
+	ffi.CompositorDesktopInteropCreateDesktopWindowTarget(interop.ptr(), hwnd, 0, unsafe.Pointer(&target))
 	interop.release()
 	if target == nil {
 		return fail("no desktop composition target")
@@ -213,10 +192,10 @@ func newHostBackdrop(hwnd uintptr) *hostBackdrop {
 		return fail("no desktop composition target")
 	}
 	enable := int32(1)
-	if hr, _, _ := dwmSetWindowAttribute.Call(hwnd, dwmwaUseHostBackdropBrush, uintptr(unsafe.Pointer(&enable)), 4); failed(hr) {
+	if hr := ffi.DwmSetWindowAttribute(hwnd, dwmwaUseHostBackdropBrush, unsafe.Pointer(&enable), 4); failed(hr) {
 		return fail("DWM refused the host backdrop brush")
 	}
-	if failed(b.target.call(compositionTargetSetRoot, b.root.ptr())) {
+	if failed(ffi.CompositionTargetPutRoot(b.target.ptr(), b.root.ptr())) {
 		return fail("the composition target took no root")
 	}
 	return b
@@ -229,7 +208,7 @@ func (b *hostBackdrop) place(at []backdropPlacement, width, height float32) {
 	for len(b.sprites) > len(at) {
 		s := b.sprites[len(b.sprites)-1]
 		b.sprites = b.sprites[:len(b.sprites)-1]
-		b.children.call(visualCollectionRemove, s.visual.ptr())
+		ffi.VisualCollectionRemove(b.children.ptr(), s.visual.ptr())
 		s.release()
 	}
 	resized := width != b.width || height != b.height
@@ -239,21 +218,21 @@ func (b *hostBackdrop) place(at []backdropPlacement, width, height float32) {
 		if s == nil {
 			return
 		}
-		b.children.call(visualCollectionInsertAtTop, s.visual.ptr())
+		ffi.VisualCollectionInsertAtTop(b.children.ptr(), s.visual.ptr())
 		b.sprites = append(b.sprites, s)
 	}
 	for i, s := range b.sprites {
 		p := at[i]
 		if resized || !s.placed {
-			s.visual.callPoint(visualSetSizeWUC, width, height)
+			ffi.WUCVisualPutSize(s.visual.ptr(), ffi.Point2F{X: width, Y: height})
 		}
 		if s.placed && s.applied == p {
 			continue
 		}
-		s.geometry.callPoint(roundedRectSetOffset, p.left, p.top)
-		s.geometry.callPoint(roundedRectSetSize, p.width, p.height)
-		s.geometry.callPoint(roundedRectSetCornerRadius, p.radius, p.radius)
-		s.visual.callF(visualSetOpacityWUC, 1, f32(p.alpha))
+		ffi.RoundedRectangleGeometryPutOffset(s.geometry.ptr(), ffi.Point2F{X: p.left, Y: p.top})
+		ffi.RoundedRectangleGeometryPutSize(s.geometry.ptr(), ffi.Point2F{X: p.width, Y: p.height})
+		ffi.RoundedRectangleGeometryPutCornerRadius(s.geometry.ptr(), ffi.Point2F{X: p.radius, Y: p.radius})
+		ffi.WUCVisualPutOpacity(s.visual.ptr(), p.alpha)
 		s.applied, s.placed = p, true
 	}
 }
@@ -268,13 +247,13 @@ func (b *hostBackdrop) newSprite() *backdropSprite {
 	}
 	s := &backdropSprite{}
 	var sprite, rounded, clip *comObject
-	if failed(c.call(compositorCreateSpriteVisual, uintptr(unsafe.Pointer(&sprite)))) || sprite == nil {
+	if failed(ffi.CompositorCreateSpriteVisual(c.ptr(), unsafe.Pointer(&sprite))) || sprite == nil {
 		return nil
 	}
 	s.sprite = sprite.query(&iidSpriteVisual)
 	s.visual = sprite.query(&iidVisual)
 	sprite.release()
-	c5.call(compositor5CreateRoundedRectangle, uintptr(unsafe.Pointer(&rounded)))
+	ffi.Compositor5CreateRoundedRectangleGeometry(c5.ptr(), unsafe.Pointer(&rounded))
 	if s.sprite == nil || s.visual == nil || rounded == nil {
 		releaseAll(&rounded)
 		s.release()
@@ -288,7 +267,7 @@ func (b *hostBackdrop) newSprite() *backdropSprite {
 		s.release()
 		return nil
 	}
-	c6.call(compositor6CreateGeometricClipWithGeom, geometry.ptr(), uintptr(unsafe.Pointer(&clip)))
+	ffi.Compositor6CreateGeometricClipWithGeometry(c6.ptr(), geometry.ptr(), unsafe.Pointer(&clip))
 	geometry.release()
 	var asClip *comObject
 	if clip != nil {
@@ -299,9 +278,9 @@ func (b *hostBackdrop) newSprite() *backdropSprite {
 		s.release()
 		return nil
 	}
-	s.visual.call(visualSetClipWUC, asClip.ptr())
+	ffi.WUCVisualPutClip(s.visual.ptr(), asClip.ptr())
 	asClip.release()
-	s.sprite.call(spriteVisualSetBrush, b.brush.ptr())
+	ffi.SpriteVisualPutBrush(s.sprite.ptr(), b.brush.ptr())
 	return s
 }
 
@@ -314,7 +293,7 @@ func (b *hostBackdrop) release() {
 	}
 	b.sprites = nil
 	if b.target != nil {
-		b.target.call(compositionTargetSetRoot, 0)
+		ffi.CompositionTargetPutRoot(b.target.ptr(), 0)
 	}
 	releaseAll(&b.children, &b.root, &b.brush, &b.target)
 }

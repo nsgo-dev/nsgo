@@ -58,7 +58,7 @@ func (w *window) setViewPass(v *view, pass bool) {
 		savedFocus = w.focusedWidgetIn(v)
 	}
 	old := v.widget
-	parent := ffi.GtkWidgetGetParent(old)
+	parent := gtkWidgetGetParent(old)
 	nw := w.newViewWidget(v, pass)
 	if parent != 0 {
 		ffi.GtkWidgetInsertBefore(nw, parent, old)

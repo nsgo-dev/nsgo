@@ -73,7 +73,7 @@ func (w *window) setWorkspaces(ws driver.WindowWorkspaces) {
 // applyWorkspaces asks the window manager to put a mapped window on every desktop while its workspaces are all of them, and on the current one once they no longer are; a window never put on every desktop is left where it is.
 func (w *window) applyWorkspaces() {
 	all := w.workspaces == driver.WindowWorkspacesAll
-	if !all && !w.onAllDesktops || !w.canSetWorkspaces() || ffi.GtkWidgetGetMapped(w.win) == 0 {
+	if !all && !w.onAllDesktops || !w.canSetWorkspaces() || gtkWidgetGetMapped(w.win) == 0 {
 		return
 	}
 	surface := gtkNativeGetSurface(w.win)

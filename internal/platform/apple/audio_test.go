@@ -1204,8 +1204,8 @@ func TestSoundPlaybackHasIndependentNativeControls(t *testing.T) {
 					t.Errorf("other playback volume = %g", got)
 				}
 			case 2:
-				volume := objc.Send[float32](v.mixer, sel("outputVolume"))
-				rate := objc.Send[float32](v.varispeed, sel("rate"))
+				volume := ffi.GetFloat32(v.mixer, sel("outputVolume"))
+				rate := ffi.GetFloat32(v.varispeed, sel("rate"))
 				if volume != 0 || rate != 2.52 {
 					t.Errorf("live settings = volume %g, rate %g", volume, rate)
 				}

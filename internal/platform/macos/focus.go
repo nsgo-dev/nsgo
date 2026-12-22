@@ -289,10 +289,10 @@ func (s *surface) observeResponder() {
 	}
 	key := ffi.GetID(apple.NSString("firstResponder"), sel("retain"))
 	context := uintptr(s.native)
-	w.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, key, uint(0), context)
+	ffi.SendIDIDUintUintptr(w, sel("addObserver:forKeyPath:options:context:"), appObserver, key, uint(0), context)
 	s.stopResponder = func() {
-		w.Send(sel("removeObserver:forKeyPath:context:"), appObserver, key, context)
-		key.Send(selRelease)
+		ffi.SendIDIDUintptr(w, sel("removeObserver:forKeyPath:context:"), appObserver, key, context)
+		ffi.Send(key, selRelease)
 	}
 	s.responderChanged()
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Keyboard focus for native components (driver.NativeFocuser) on iPhone
@@ -44,7 +45,7 @@ func (s *surface) nativeFocusCame(v *view) {
 	s.nativeFocus, s.nativeHanded = v, false
 	apple.OnMain(func() {
 		f := v.nativeFocuser()
-		if f == nil || s.nativeFocus != v || s.views[v.id] != v || !objc.Send[bool](v.native, sel("isFirstResponder")) {
+		if f == nil || s.nativeFocus != v || s.views[v.id] != v || !ffi.GetBool(v.native, sel("isFirstResponder")) {
 			return
 		}
 		was := s.nativeHanding
@@ -52,7 +53,7 @@ func (s *surface) nativeFocusCame(v *view) {
 		moved := f.Focus(driver.NativeFocusProgrammatic)
 		s.nativeHanding = was
 		if s.nativeFocus == v {
-			s.nativeHanded = moved && !objc.Send[bool](v.native, sel("isFirstResponder"))
+			s.nativeHanded = moved && !ffi.GetBool(v.native, sel("isFirstResponder"))
 		}
 	})
 }
@@ -86,9 +87,9 @@ func (s *surface) blurNative(v *view) bool {
 	}
 	s.nativeFocusLeft()
 	if v.componentView != 0 {
-		v.componentView.Send(sel("endEditing:"), true)
+		ffi.SendBool(v.componentView, sel("endEditing:"), true)
 	}
-	s.viewController().Send(selBecomeFirst)
+	ffi.Send(s.viewController(), selBecomeFirst)
 	return true
 }
 
@@ -114,7 +115,7 @@ func (s *surface) focusBeside(v *view, back bool) {
 	var stops []*view
 	var collect func(n objc.ID)
 	collect = func(n objc.ID) {
-		if n == 0 || objc.Send[bool](n, sel("isHidden")) {
+		if n == 0 || ffi.GetBool(n, sel("isHidden")) {
 			return
 		}
 		if o := views[n]; o != nil && o.native == n && o.surface == s {
@@ -125,17 +126,17 @@ func (s *surface) focusBeside(v *view, back bool) {
 				return
 			}
 		}
-		subs := n.Send(sel("subviews"))
-		for i := range objc.Send[uint](subs, sel("count")) {
-			collect(subs.Send(sel("objectAtIndex:"), i))
+		subs := ffi.GetID(n, sel("subviews"))
+		for i := range ffi.GetUint(subs, sel("count")) {
+			collect(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i))
 		}
 	}
 	collect(root)
 	i := slices.Index(stops, v)
 	if i < 0 || len(stops) < 2 {
 		if !s.blurNative(v) && s.focused == v {
-			v.native.Send(selResign)
-			s.viewController().Send(selBecomeFirst)
+			ffi.Send(v.native, selResign)
+			ffi.Send(s.viewController(), selBecomeFirst)
 		}
 		return
 	}
@@ -146,7 +147,7 @@ func (s *surface) focusBeside(v *view, back bool) {
 	to := stops[next]
 	if to.input != nil {
 		s.clearSelection()
-		to.input.field.Send(selBecomeFirst)
+		ffi.Send(to.input.field, selBecomeFirst)
 	} else {
 		s.focusView(to)
 	}

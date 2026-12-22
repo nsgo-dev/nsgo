@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
@@ -338,10 +336,9 @@ func TestPerfHUDCachesRenderNode(t *testing.T) {
 	// The panel's node covers the panel alone at the top right, not the
 	// window's width: a software renderer composites a Cairo node's whole
 	// bounds every frame.
-	var getBounds func(uintptr, *grapheneRect)
-	purego.RegisterLibFunc(&getBounds, gtkLib, "gsk_render_node_get_bounds")
+	bindSym(&ffi.Sym.GskRenderNodeGetBounds, gtkLib, "gsk_render_node_get_bounds")
 	var b grapheneRect
-	getBounds(w.hud.node, &b)
+	gskRenderNodeGetBounds(w.hud.node, &b)
 	if b.w > float32(engine.PerfWidth)+1 || b.x+b.w > 520-float32(engine.PerfMargin)+0.5 || b.x+b.w < 520-float32(engine.PerfMargin)-0.5 || b.y != float32(engine.PerfMargin) {
 		t.Fatalf("HUD node bounds %+v, want a panel at most %v wide at the top right of 520", b, engine.PerfWidth)
 	}

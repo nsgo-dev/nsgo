@@ -437,6 +437,36 @@ func CloseRequestCallback(fn func(uintptr, uintptr) int32) uintptr {
 	return closeRequestCallbackCBAddr()
 }
 
+var componentFocusInCallbackFn func(uintptr, uintptr)
+
+//c0:callback conv=c target=componentFocusInCallback
+type componentFocusInCallbackCB func(self uintptr, userData uintptr)
+
+func componentFocusInCallback(self uintptr, userData uintptr) {
+	componentFocusInCallbackFn(self, userData)
+}
+
+// ComponentFocusInCallback makes fn what its callback calls and returns the callback's address.
+func ComponentFocusInCallback(fn func(uintptr, uintptr)) uintptr {
+	componentFocusInCallbackFn = fn
+	return componentFocusInCallbackCBAddr()
+}
+
+var componentFocusOutCallbackFn func(uintptr, uintptr)
+
+//c0:callback conv=c target=componentFocusOutCallback
+type componentFocusOutCallbackCB func(self uintptr, userData uintptr)
+
+func componentFocusOutCallback(self uintptr, userData uintptr) {
+	componentFocusOutCallbackFn(self, userData)
+}
+
+// ComponentFocusOutCallback makes fn what its callback calls and returns the callback's address.
+func ComponentFocusOutCallback(fn func(uintptr, uintptr)) uintptr {
+	componentFocusOutCallbackFn = fn
+	return componentFocusOutCallbackCBAddr()
+}
+
 var controlFocusCallbackFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=controlFocusCallback
@@ -783,21 +813,6 @@ func menuIconVisibleCallback(image uintptr, spec uintptr, data uintptr) {
 func MenuIconVisibleCallback(fn func(uintptr, uintptr, uintptr)) uintptr {
 	menuIconVisibleCallbackFn = fn
 	return menuIconVisibleCallbackCBAddr()
-}
-
-var modifiersCallbackFn func(uintptr, uint32, uintptr) int32
-
-//c0:callback conv=c target=modifiersCallback
-type modifiersCallbackCB func(controller uintptr, state uint32, data uintptr) int32
-
-func modifiersCallback(controller uintptr, state uint32, data uintptr) int32 {
-	return modifiersCallbackFn(controller, state, data)
-}
-
-// ModifiersCallback makes fn what its callback calls and returns the callback's address.
-func ModifiersCallback(fn func(uintptr, uint32, uintptr) int32) uintptr {
-	modifiersCallbackFn = fn
-	return modifiersCallbackCBAddr()
 }
 
 var motionCallbackFn func(uintptr, float64, float64, uintptr)

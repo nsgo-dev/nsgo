@@ -141,7 +141,7 @@ func becomeKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
 }
 
 func resignKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
-	ok := apple.SendSuper[bool](self, cmd)
+	ok := apple.SuperGetBool(self, cmd)
 	// A component moving the focus into its own views keeps the element's (nativefocus.go).
 	if v := views[self]; ok && v != nil && !onTV() && v.surface.focused == v && v.surface.nativeHanding != v {
 		v.surface.focused = nil

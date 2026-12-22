@@ -8983,6 +8983,36 @@ var _c0_cb_closeRequestCallbackCB_abi0 uintptr
 
 func closeRequestCallbackCBAddr() uintptr { return _c0_cb_closeRequestCallbackCB_abi0 }
 
+type _c0_cbframe_componentFocusInCallbackCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+}
+
+func _c0_cb_componentFocusInCallbackCB_wrap(f *_c0_cbframe_componentFocusInCallbackCB) {
+	componentFocusInCallback(f.a0, f.a1)
+}
+
+var _c0_cb_componentFocusInCallbackCB_call = _c0_cb_componentFocusInCallbackCB_wrap
+var _c0_cb_componentFocusInCallbackCB_abi0 uintptr
+
+func componentFocusInCallbackCBAddr() uintptr { return _c0_cb_componentFocusInCallbackCB_abi0 }
+
+type _c0_cbframe_componentFocusOutCallbackCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+}
+
+func _c0_cb_componentFocusOutCallbackCB_wrap(f *_c0_cbframe_componentFocusOutCallbackCB) {
+	componentFocusOutCallback(f.a0, f.a1)
+}
+
+var _c0_cb_componentFocusOutCallbackCB_call = _c0_cb_componentFocusOutCallbackCB_wrap
+var _c0_cb_componentFocusOutCallbackCB_abi0 uintptr
+
+func componentFocusOutCallbackCBAddr() uintptr { return _c0_cb_componentFocusOutCallbackCB_abi0 }
+
 type _c0_cbframe_controlFocusCallbackCB struct {
 	_  structs.HostLayout
 	a0 uintptr
@@ -9383,23 +9413,6 @@ var _c0_cb_menuIconVisibleCallbackCB_call = _c0_cb_menuIconVisibleCallbackCB_wra
 var _c0_cb_menuIconVisibleCallbackCB_abi0 uintptr
 
 func menuIconVisibleCallbackCBAddr() uintptr { return _c0_cb_menuIconVisibleCallbackCB_abi0 }
-
-type _c0_cbframe_modifiersCallbackCB struct {
-	_   structs.HostLayout
-	a0  uintptr
-	a1  uint32
-	a2  uintptr
-	ret int32
-}
-
-func _c0_cb_modifiersCallbackCB_wrap(f *_c0_cbframe_modifiersCallbackCB) {
-	f.ret = modifiersCallback(f.a0, f.a1, f.a2)
-}
-
-var _c0_cb_modifiersCallbackCB_call = _c0_cb_modifiersCallbackCB_wrap
-var _c0_cb_modifiersCallbackCB_abi0 uintptr
-
-func modifiersCallbackCBAddr() uintptr { return _c0_cb_modifiersCallbackCB_abi0 }
 
 type _c0_cbframe_motionCallbackCB struct {
 	_  structs.HostLayout

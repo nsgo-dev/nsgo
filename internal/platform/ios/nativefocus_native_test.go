@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -30,7 +31,7 @@ func (b *focusBox) Close()              {}
 func (b *focusBox) Blur()               { b.heard = append(b.heard, "blur") }
 func (b *focusBox) Focus(d driver.NativeFocusDirection) bool {
 	b.heard = append(b.heard, "focus "+d.String())
-	return objc.Send[bool](b.field, selBecomeFirst)
+	return ffi.GetBool(b.field, selBecomeFirst)
 }
 
 // A Focusable native component takes the focus into a field of its own
@@ -47,10 +48,10 @@ func TestNativeComponentTakesTheFocus(t *testing.T) {
 			runner.components = driver.NativeComponents{}
 		}
 		runner.components["focus-test.box"] = func(ctx *driver.NativeContext) driver.NativeComponent {
-			view := objc.ID(apple.Class("UIView")).Send(sel("new"))
-			field := objc.ID(apple.Class("UITextField")).Send(sel("new"))
-			field.Send(selSetFrame, apple.CGRect{Size: apple.CGSize{Width: 120, Height: 24}})
-			view.Send(sel("addSubview:"), field)
+			view := ffi.GetID(objc.ID(apple.Class("UIView")), sel("new"))
+			field := ffi.GetID(objc.ID(apple.Class("UITextField")), sel("new"))
+			ffi.SendRect(field, selSetFrame, apple.CGRect{Size: apple.CGSize{Width: 120, Height: 24}})
+			ffi.SendID(view, sel("addSubview:"), field)
 			box = &focusBox{ctx: ctx, view: view, field: field}
 			return box
 		}
@@ -70,7 +71,7 @@ func TestNativeComponentTakesTheFocus(t *testing.T) {
 	})
 	app.WaitUntil(5*time.Second, func() bool {
 		var ready bool
-		onMainSync(func() { ready = box != nil && box.view.Send(sel("window")) != 0 })
+		onMainSync(func() { ready = box != nil && ffi.GetID(box.view, sel("window")) != 0 })
 		return ready
 	})
 	step := func(what string, act func(), focused string, heard []string, inBox bool) {
@@ -80,7 +81,7 @@ func TestNativeComponentTakesTheFocus(t *testing.T) {
 		for {
 			var h []string
 			var in bool
-			onMainSync(func() { h, in = slices.Clone(box.heard), objc.Send[bool](box.field, sel("isFirstResponder")) })
+			onMainSync(func() { h, in = slices.Clone(box.heard), ffi.GetBool(box.field, sel("isFirstResponder")) })
 			if app.Find("id:"+focused).Focused && slices.Equal(h, heard) && in == inBox {
 				onMainSync(func() { box.heard = nil })
 				return
@@ -102,7 +103,7 @@ func TestNativeComponentTakesTheFocus(t *testing.T) {
 	for {
 		var h []string
 		var in bool
-		onMainSync(func() { h, in = slices.Clone(box.heard), objc.Send[bool](box.field, sel("isFirstResponder")) })
+		onMainSync(func() { h, in = slices.Clone(box.heard), ffi.GetBool(box.field, sel("isFirstResponder")) })
 		if !app.Find("id:box").Focused && slices.Equal(h, []string{"blur"}) && !in {
 			break
 		}

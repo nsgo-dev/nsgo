@@ -589,7 +589,7 @@ func (w *window) lifecycle() driver.Lifecycle {
 	if w.primary && w.opts.Hidden {
 		return appLifecycle()
 	}
-	if w.surface == 0 || ffi.GtkWidgetGetMapped(w.surface) == 0 {
+	if w.surface == 0 || gtkWidgetGetMapped(w.surface) == 0 {
 		return driver.LifecycleBackground
 	}
 	if native := gtkWidgetGetNative(w.surface); native != 0 {
@@ -643,7 +643,7 @@ func updateAppSurface() {
 
 // windowActive reports whether win is a shown window with the keyboard focus. GTK keeps a hidden window's is-active set until the window manager moves the focus, which may never happen, so a window that is not mapped is never active.
 func windowActive(win uintptr) bool {
-	return win != 0 && ffi.GtkWidgetGetMapped(win) != 0 && gtkWindowIsActive(win) != 0
+	return win != 0 && gtkWidgetGetMapped(win) != 0 && gtkWindowIsActive(win) != 0
 }
 
 // rootWindow is the GtkWindow the surface shows in, the host's for an
@@ -655,7 +655,7 @@ func (w *window) rootWindow() uintptr {
 	if w.surface == 0 {
 		return 0
 	}
-	return ffi.GtkWidgetGetRoot(w.surface)
+	return gtkWidgetGetRoot(w.surface)
 }
 
 // mappedCallback follows the surface's map and unmap, and on the first
@@ -666,7 +666,7 @@ func mappedCallback(widget, data uintptr) {
 	if w == nil || w.closing.Load() {
 		return
 	}
-	if ffi.GtkWidgetGetMapped(w.surface) == 0 {
+	if gtkWidgetGetMapped(w.surface) == 0 {
 		w.clearWaylandParent()
 	} else if w.watchedRoot == 0 {
 		if root := w.rootWindow(); root != 0 {
@@ -680,7 +680,7 @@ func mappedCallback(widget, data uintptr) {
 			}
 		}
 	}
-	if ffi.GtkWidgetGetMapped(w.surface) != 0 && len(w.backdrops) > 0 && w.backdropClockHandler == 0 {
+	if gtkWidgetGetMapped(w.surface) != 0 && len(w.backdrops) > 0 && w.backdropClockHandler == 0 {
 		w.attachBackdropClock()
 	}
 	if !w.canHoldPointer() {
@@ -774,7 +774,7 @@ func (w *window) updateEnvironment() {
 
 func (w *window) reportFrameWindow(env driver.Environment) {
 	root := w.rootWindow()
-	visible := root != 0 && w.surface != 0 && w.kind != driver.SurfaceTrayIcon && ffi.GtkWidgetGetMapped(w.surface) != 0 &&
+	visible := root != 0 && w.surface != 0 && w.kind != driver.SurfaceTrayIcon && gtkWidgetGetMapped(w.surface) != 0 &&
 		env.Lifecycle != driver.LifecycleBackground
 	w.engine.SetFrameWindow(visible, visible && windowActive(root))
 }

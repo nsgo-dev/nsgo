@@ -483,6 +483,36 @@ TEXT  _c0_cb_closeRequestCallbackCB<>(SB), NOSPLIT|NOFRAME, $0
 	ADDQ $40, SP
 	RET
 
+GLOBL ·_c0_cb_componentFocusInCallbackCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_componentFocusInCallbackCB_abi0(SB)/8, $_c0_cb_componentFocusInCallbackCB<>(SB)
+TEXT  _c0_cb_componentFocusInCallbackCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ ·_c0_cb_componentFocusInCallbackCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
+GLOBL ·_c0_cb_componentFocusOutCallbackCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_componentFocusOutCallbackCB_abi0(SB)/8, $_c0_cb_componentFocusOutCallbackCB<>(SB)
+TEXT  _c0_cb_componentFocusOutCallbackCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ ·_c0_cb_componentFocusOutCallbackCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
 GLOBL ·_c0_cb_controlFocusCallbackCB_abi0(SB), NOPTR|RODATA, $8
 DATA  ·_c0_cb_controlFocusCallbackCB_abi0(SB)/8, $_c0_cb_controlFocusCallbackCB<>(SB)
 TEXT  _c0_cb_controlFocusCallbackCB<>(SB), NOSPLIT|NOFRAME, $0
@@ -881,23 +911,6 @@ TEXT  _c0_cb_menuIconVisibleCallbackCB<>(SB), NOSPLIT|NOFRAME, $0
 	XORL DX, DX
 	XORL CX, CX
 	CALL crosscall2(SB)
-	ADDQ $40, SP
-	RET
-
-GLOBL ·_c0_cb_modifiersCallbackCB_abi0(SB), NOPTR|RODATA, $8
-DATA  ·_c0_cb_modifiersCallbackCB_abi0(SB)/8, $_c0_cb_modifiersCallbackCB<>(SB)
-TEXT  _c0_cb_modifiersCallbackCB<>(SB), NOSPLIT|NOFRAME, $0
-	SUBQ $40, SP
-	MOVQ DI, 0(SP)
-	MOVL SI, 8(SP)
-	MOVQ DX, 16(SP)
-	MOVQ ·_c0_cb_modifiersCallbackCB_call(SB), DI
-	MOVQ (DI), DI
-	MOVQ SP, SI
-	XORL DX, DX
-	XORL CX, CX
-	CALL crosscall2(SB)
-	MOVL 24(SP), AX
 	ADDQ $40, SP
 	RET
 

@@ -2521,10 +2521,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemBlur:
 			if v.input != nil {
-				v.input.field.Send(selResign)
+				ffi.Send(v.input.field, selResign)
 			} else if !onTV() && s.focused == v && !s.blurNative(v) {
-				v.native.Send(selResign)
-				s.viewController().Send(selBecomeFirst)
+				ffi.Send(v.native, selResign)
+				ffi.Send(s.viewController(), selBecomeFirst)
 			}
 		}
 	}

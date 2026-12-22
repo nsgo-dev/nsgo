@@ -770,7 +770,7 @@ func (w *window) setFrame(f driver.WindowFrame) {
 		ffi.GtkWidgetMeasure(w.win, gtkOrientationV, max(width, minWidth), &minHeight, nil, nil, nil)
 	}
 	wantWidth, wantHeight := max(width, minWidth), max(height, minHeight)
-	if placed && ffi.GtkWidgetGetMapped(w.win) != 0 &&
+	if placed && gtkWidgetGetMapped(w.win) != 0 &&
 		(gtkWidgetGetWidth(w.win) != wantWidth || gtkWidgetGetHeight(w.win) != wantHeight) {
 		// GTK's native resize may shift a decorated window's outer corner according to its gravity. Restore the requested corner once the actual size arrives, including when only a dimension was given.
 		w.frameState.resize = &frameResize{position: position, size: driver.Size{Width: driver.Points(wantWidth), Height: driver.Points(wantHeight)}}

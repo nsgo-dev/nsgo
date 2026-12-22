@@ -1107,7 +1107,7 @@ func startAppWith(t testing.TB, app engine.App, opts Options) uintptr {
 				}
 			})
 		} else {
-			postMessageW.Call(hwnd, wmClose, 0, 0)
+			ffi.PostMessageW(hwnd, wmClose, 0, 0)
 		}
 		select {
 		case <-done:

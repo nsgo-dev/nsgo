@@ -2239,7 +2239,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.keyMatcher.Reset()
 		s.commitPending()
 		// A Control-click is AppKit's secondary click: it clicks as the right button when no context menu takes it.
-		s.auxControl = apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))).Control
+		s.auxControl = apple.Modifiers(ffi.GetUint(event, sel("modifierFlags"))).Control
 		if s.auxControl {
 			s.pressAux(driver.MouseButtonRight, 0, event)
 		}
@@ -2282,7 +2282,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
-		number := objc.Send[int](event, sel("buttonNumber"))
+		number := ffi.GetInt(event, sel("buttonNumber"))
 		btn := macMouseButton(number)
 		s.pressAux(auxButton(btn, number), uint32(number), event)
 		heard := s.mouseButtonDown(btn, event)
@@ -2293,7 +2293,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 	case typeOtherUp:
-		number := objc.Send[int](event, sel("buttonNumber"))
+		number := ffi.GetInt(event, sel("buttonNumber"))
 		btn := macMouseButton(number)
 		s.mouseButtonUp(btn, event)
 		s.releaseAux(auxButton(btn, number), uint32(number), event)
@@ -2313,17 +2313,17 @@ func (s *surface) keyFocus() *view {
 // passingField returns the text input of the surface's that has the keyboard focus when key name, going down with event, passes on from it (driver.InputPassesKey) and a view around it hears keys, or nil. That view hears it before the field does.
 func (s *surface) passingField(name string, event objc.ID) *view {
 	first := s.firstResponder()
-	if first == 0 || !objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSText")) {
+	if first == 0 || !ffi.GetBoolOfClass(first, sel("isKindOfClass:"), apple.Class("NSText")) {
 		return nil
 	}
 	var field *view
-	for n := first; n != 0 && objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("NSView")); n = n.Send(selSuperview) {
+	for n := first; n != 0 && ffi.GetBoolOfClass(n, sel("isKindOfClass:"), apple.Class("NSView")); n = ffi.GetID(n, selSuperview) {
 		v := views[n]
 		if v == nil || v.surface != s {
 			continue
 		}
 		if field == nil {
-			mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
+			mods := apple.Modifiers(ffi.GetUint(event, sel("modifierFlags")))
 			if v.kind != driver.KindInput || v.input == nil || !driver.InputPassesKey(name, mods, v.input.multiline, s.composing()) {
 				return nil
 			}
@@ -2567,9 +2567,9 @@ func auxButton(btn driver.MouseButton, number int) driver.MouseButton {
 // auxViewAt returns the innermost view at window point loc and whether a
 // view around it hears aux clicks.
 func (s *surface) auxViewAt(loc apple.CGPoint) (*view, bool) {
-	stop := objc.ID(apple.Msg(s.native, selSuperview))
+	stop := ffi.GetID(s.native, selSuperview)
 	var hit *view
-	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
+	for n := s.hitAt(loc); n != 0 && n != stop; n = ffi.GetID(n, selSuperview) {
 		v := views[n]
 		if v == nil || v.native != n || v.surface != s {
 			continue
@@ -2611,7 +2611,7 @@ func (s *surface) moveAux(event objc.ID) {
 // releaseAux reports btn coming up from event as an aux click, after its
 // mouse up, when its press is still followed.
 func (s *surface) releaseAux(btn driver.MouseButton, number uint32, event objc.ID) {
-	s.releaseAuxAt(btn, number, eventLocation(event), apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))))
+	s.releaseAuxAt(btn, number, eventLocation(event), apple.Modifiers(ffi.GetUint(event, sel("modifierFlags"))))
 }
 
 // hasContextViewAt reports whether a view at window point loc takes a secondary click for its context menu.
@@ -4546,8 +4546,8 @@ func (s *surface) contextViewAt(event objc.ID) (*view, int) {
 
 // contextViewAtPoint is contextViewAt at window point loc.
 func (s *surface) contextViewAtPoint(loc apple.CGPoint) (*view, int) {
-	stop := objc.ID(apple.Msg(s.native, selSuperview))
-	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
+	stop := ffi.GetID(s.native, selSuperview)
+	for n := s.hitAt(loc); n != 0 && n != stop; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(driver.EventContextMenu) {
 			if v.kind == driver.KindText {
 				idx := v.indexAt(v.windowPoint(loc))

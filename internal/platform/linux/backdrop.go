@@ -140,7 +140,7 @@ func (w *window) snapshotBehind(host *view, snap uintptr, reach float32) bool {
 	rect := grapheneRect{-reach, -reach, float32(gtkWidgetGetWidth(w.surface)) + 2*reach, float32(gtkWidgetGetHeight(w.surface)) + 2*reach}
 	c := rgba(background(root))
 	gtkSnapshotAppendColor(snap, &c, &rect)
-	if ffi.GtkWidgetGetParent(root.widget) == w.surface {
+	if gtkWidgetGetParent(root.widget) == w.surface {
 		ffi.GtkSnapshotSave(snap)
 		if t := gskMatrixTransform(0, root.placedMatrix(0, 0)); t != 0 {
 			ffi.GtkSnapshotTransform(snap, t)

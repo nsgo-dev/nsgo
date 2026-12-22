@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // TestCanvasAncestorTransformResnapshots animates a parent's fractional
@@ -64,7 +65,7 @@ func TestCanvasAncestorTransformResnapshots(t *testing.T) {
 	w := startTestWindow(t, app, Options{Title: title, Width: winW, Height: winH})
 	waitForTitle(t, w, title+"|0.37")
 	var scale int
-	w.onLoop(t, func() { scale = int(max(gtkWidgetGetScaleFactor(w.surface), 1)) })
+	w.onLoop(t, func() { scale = int(max(ffi.GtkWidgetGetScaleFactor(w.surface), 1)) })
 	// At the fractional translation the snapped canvas has a pure black line
 	// at parentX and white next to it.
 	crisp := func(p pixels) bool {
@@ -142,19 +143,19 @@ func TestCanvasTransformChangeResnapshotsAtScales(t *testing.T) {
 		s.w.releaseTextContexts()
 	}
 	snapshot := func(s *scene) uintptr {
-		snap := gtkSnapshotNew()
+		snap := ffi.GtkSnapshotNew()
 		s.w.snapshotCanvas(s.canvas, snap, canvasW, canvasH)
-		return gtkSnapshotFreeToNode(snap)
+		return ffi.GtkSnapshotFreeToNode(snap)
 	}
 	render := func(ratio, tx float64, canvasNode uintptr) *image.RGBA {
-		snap := gtkSnapshotNew()
+		snap := ffi.GtkSnapshotNew()
 		bg := rgba(driver.RGB(0xffffff))
 		gtkSnapshotAppendColor(snap, &bg, &grapheneRect{0, 0, sceneW, sceneH})
-		gtkSnapshotSave(snap)
+		ffi.GtkSnapshotSave(snap)
 		gtkSnapshotTranslate(snap, &graphenePoint{float32(parentX + tx), float32(parentY)})
-		gtkSnapshotAppendNode(snap, canvasNode)
-		gtkSnapshotRestore(snap)
-		node := gtkSnapshotFreeToNode(snap)
+		ffi.GtkSnapshotAppendNode(snap, canvasNode)
+		ffi.GtkSnapshotRestore(snap)
+		node := ffi.GtkSnapshotFreeToNode(snap)
 		defer gskRenderNodeUnref(node)
 		return renderNodeCairo(node, ratio, int(math.Ceil(sceneW*ratio)), int(math.Ceil(sceneH*ratio)))
 	}

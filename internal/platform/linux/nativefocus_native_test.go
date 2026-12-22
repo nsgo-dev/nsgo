@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 // focusBox is a component whose widget is a GtkEntry, which it focuses
@@ -27,7 +28,7 @@ func (b *focusBox) Close()              {}
 func (b *focusBox) Blur()               { *b.heard = append(*b.heard, "blur") }
 func (b *focusBox) Focus(d driver.NativeFocusDirection) bool {
 	*b.heard = append(*b.heard, "focus "+d.String())
-	return gtkWidgetGrabFocus(b.widget) != 0
+	return ffi.GtkWidgetGrabFocus(b.widget) != 0
 }
 
 // A Focusable native component is one stop of Tab: Tab reaches its view
@@ -44,7 +45,7 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 	var heard []string
 	var box *focusBox
 	components := driver.NativeComponents{"box": func(ctx *driver.NativeContext) driver.NativeComponent {
-		box = &focusBox{ctx: ctx, widget: gtkEntryNew(), heard: &heard}
+		box = &focusBox{ctx: ctx, widget: ffi.GtkEntryNew(), heard: &heard}
 		return box
 	}}
 	app := func(cx *core.Scope) core.Node {
@@ -125,6 +126,6 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 	step("FocusPrevious", box.ctx.FocusPrevious, "first", []string{"blur"}, false)
 	step("Tab", tab(false), "box", []string{"focus forward"}, true)
 	step("FocusNext", box.ctx.FocusNext, "last", []string{"blur"}, false)
-	step("a click in the component", func() { gtkWidgetGrabFocus(box.widget) }, "box", nil, true)
+	step("a click in the component", func() { ffi.GtkWidgetGrabFocus(box.widget) }, "box", nil, true)
 	step("another field", func() { w.focusEntry(field("first")) }, "first", []string{"blur"}, false)
 }

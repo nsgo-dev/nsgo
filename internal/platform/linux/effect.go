@@ -158,7 +158,7 @@ func (w *window) attachEffect(v *view) {
 			oldHost.fxArea = 0
 			w.keyframeChanged(oldHost)
 		}
-		if ffi.GtkWidgetGetParent(fx.gl.area) != 0 {
+		if gtkWidgetGetParent(fx.gl.area) != 0 {
 			ffi.GtkWidgetUnparent(fx.gl.area)
 		}
 		w.syncScrollContent(oldHost)
@@ -456,7 +456,7 @@ func (w *window) endEffect(v *view) {
 			}
 			gtkWidgetQueueDraw(host.widget)
 		}
-		if ffi.GtkWidgetGetParent(fx.gl.area) != 0 {
+		if gtkWidgetGetParent(fx.gl.area) != 0 {
 			ffi.GtkWidgetUnparent(fx.gl.area)
 		}
 		gObjectUnref(fx.gl.area)

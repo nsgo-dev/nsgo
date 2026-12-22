@@ -952,7 +952,7 @@ func (w *window) toplevel() uintptr {
 	if w.win != 0 {
 		return w.win
 	}
-	return ffi.GtkWidgetGetRoot(w.surface)
+	return gtkWidgetGetRoot(w.surface)
 }
 
 // portalParentWindow identifies the surface's toplevel for an XDG portal request: its X11 window, or on Wayland its export once withPortalParent has made one.
@@ -1320,7 +1320,7 @@ func (w *window) schedulePresent() {
 	if w.appliedSeq <= w.presentedSeq || w.closing.Load() || w.destroyPending {
 		return
 	}
-	if w.surface == 0 || ffi.Sym.GtkWidgetGetMapped == 0 || ffi.Sym.GtkWidgetGetFrameClock == 0 || ffi.GtkWidgetGetMapped(w.surface) == 0 {
+	if w.surface == 0 || ffi.Sym.GtkWidgetGetMapped == 0 || ffi.Sym.GtkWidgetGetFrameClock == 0 || gtkWidgetGetMapped(w.surface) == 0 {
 		w.markPresented(w.appliedSeq)
 		return
 	}
@@ -2563,13 +2563,13 @@ func (w *window) create(id driver.NodeID, kind driver.ViewKind) {
 // setRoot makes the view id the surface's child.
 func (w *window) setRoot(id driver.NodeID) {
 	changed := w.root != id
-	if old := w.view(w.root); old != nil && changed && old.widget != 0 && ffi.GtkWidgetGetParent(old.widget) == w.surface {
+	if old := w.view(w.root); old != nil && changed && old.widget != 0 && gtkWidgetGetParent(old.widget) == w.surface {
 		w.unparentWidget(old.widget)
 		old.allocated = false
 	}
 	w.root = id
-	if root := w.view(id); root != nil && root.widget != 0 && ffi.GtkWidgetGetParent(root.widget) != w.surface {
-		if ffi.GtkWidgetGetParent(root.widget) != 0 {
+	if root := w.view(id); root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) != w.surface {
+		if gtkWidgetGetParent(root.widget) != 0 {
 			ffi.GtkWidgetUnparent(root.widget)
 		}
 		ffi.GtkWidgetSetParent(root.widget, w.surface)

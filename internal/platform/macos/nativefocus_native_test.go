@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // focusBox is a component with a text field of its own, which it focuses
@@ -34,7 +35,7 @@ func (b *focusBox) Close()              {}
 func (b *focusBox) Blur()               { *b.heard = append(*b.heard, "blur") }
 func (b *focusBox) Focus(d driver.NativeFocusDirection) bool {
 	*b.heard = append(*b.heard, "focus "+d.String())
-	return objc.Send[bool](b.view.Send(selWindow), selMakeFirstResponer, b.field)
+	return ffi.GetBoolOfID(ffi.GetID(b.view, selWindow), selMakeFirstResponer, b.field)
 }
 
 // A Focusable native component is one stop of Tab: Tab reaches its view
@@ -58,10 +59,10 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 	var heard []string
 	var box *focusBox
 	components := driver.NativeComponents{"focus-test.box": func(ctx *driver.NativeContext) driver.NativeComponent {
-		view := objc.ID(apple.Class("NSView")).Send(selNew)
-		field := objc.ID(apple.Class("NSTextField")).Send(sel("textFieldWithString:"), apple.NSString("inner"))
-		field.Send(selSetFrame, apple.CGRect{Size: apple.CGSize{Width: 120, Height: 24}})
-		view.Send(selAddSubview, field)
+		view := ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+		field := ffi.GetIDOfID(objc.ID(apple.Class("NSTextField")), sel("textFieldWithString:"), apple.NSString("inner"))
+		ffi.SendRect(field, selSetFrame, apple.CGRect{Size: apple.CGSize{Width: 120, Height: 24}})
+		ffi.SendID(view, selAddSubview, field)
 		box = &focusBox{ctx: ctx, view: view, field: field, heard: &heard}
 		return box
 	}}
@@ -102,7 +103,7 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 			return fmt.Errorf("%s never happened", what)
 		}
 		state := func() (s string) {
-			main(func() { s = strings.TrimPrefix(apple.GoString(live.window.Send(sel("title"))), title+"|") })
+			main(func() { s = strings.TrimPrefix(apple.GoString(ffi.GetID(live.window, sel("title"))), title+"|") })
 			return s
 		}
 		fieldOf := func(id string) objc.ID {
@@ -116,7 +117,7 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 		edits := func(field objc.ID) func() bool {
 			return func() bool {
 				r := live.firstResponder()
-				return field != 0 && r != 0 && field.Send(sel("currentEditor")) == r
+				return field != 0 && r != 0 && ffi.GetID(field, sel("currentEditor")) == r
 			}
 		}
 		tab := func(backward bool) {
@@ -126,9 +127,9 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 				if backward {
 					flags, chars = flagShift, "\x19"
 				}
-				ev := apple.KeyEvent(evKeyDown, flags, uptime(), objc.Send[int](live.window, sel("windowNumber")), chars, chars, false, 48)
+				ev := apple.KeyEvent(evKeyDown, flags, uptime(), ffi.GetInt(live.window, sel("windowNumber")), chars, chars, false, 48)
 				if ev = live.filter(ev); ev != 0 {
-					live.firstResponder().Send(sel("keyDown:"), ev)
+					ffi.SendID(live.firstResponder(), sel("keyDown:"), ev)
 				}
 			})
 		}
@@ -141,16 +142,16 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 				var r string
 				main(func() {
 					n := live.firstResponder()
-					r = apple.GoString(n.Send(sel("className")))
-					if objc.Send[bool](n, sel("respondsToSelector:"), sel("delegate")) {
-						r += " of " + apple.GoString(n.Send(sel("delegate")).Send(sel("className")))
+					r = apple.GoString(ffi.GetID(n, sel("className")))
+					if ffi.GetBoolOfSel(n, sel("respondsToSelector:"), sel("delegate")) {
+						r += " of " + apple.GoString(ffi.GetID(ffi.GetID(n, sel("delegate")), sel("className")))
 					}
 				})
 				return fmt.Errorf("%w: the first responder is a %s, the component heard %q, the engine has %q", err, r, take(), state())
 			}
 			// The engine hears the focus after the window has it.
 			if err := until(what+": the engine's focus", func() bool {
-				return strings.TrimPrefix(apple.GoString(live.window.Send(sel("title"))), title+"|") == wantState
+				return strings.TrimPrefix(apple.GoString(ffi.GetID(live.window, sel("title"))), title+"|") == wantState
 			}); err != nil {
 				return fmt.Errorf("%w: %q", err, state())
 			}
@@ -162,11 +163,11 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 		check := func() error {
 			if err := until("the window", func() bool {
 				for s := range surfaces {
-					if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+					if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 						live = s
 					}
 				}
-				return live != nil && fieldOf("last") != 0 && box != nil && box.view.Send(selWindow) != 0
+				return live != nil && fieldOf("last") != 0 && box != nil && ffi.GetID(box.view, selWindow) != 0
 			}); err != nil {
 				return err
 			}

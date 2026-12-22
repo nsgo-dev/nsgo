@@ -205,7 +205,7 @@ var (
 
 // applyMaximumHints augments GTK's minimum and resize hints with the app's nonfixed maximum. X11 sizes include client decorations and use physical pixels; NSGo's constraints name the content in logical points.
 func (w *window) applyMaximumHints() {
-	if w.win == 0 || ffi.GtkWidgetGetMapped(w.win) == 0 || !bindX11SizeHints() {
+	if w.win == 0 || gtkWidgetGetMapped(w.win) == 0 || !bindX11SizeHints() {
 		return
 	}
 	display, xid, ok := w.x11Window()

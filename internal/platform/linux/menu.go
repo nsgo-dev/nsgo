@@ -52,7 +52,7 @@ func (w *window) restoreMenuFocus() {
 	}
 	top := w.toplevel()
 	var target uintptr
-	for p := focus; p != 0; p = ffi.GtkWidgetGetParent(p) {
+	for p := focus; p != 0; p = gtkWidgetGetParent(p) {
 		if p == top {
 			target = focus
 			break

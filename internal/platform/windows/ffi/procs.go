@@ -27,6 +27,12 @@ var (
 )
 
 var (
+	modCoreMessaging = syscall.NewLazyDLL("CoreMessaging.dll")
+
+	ProcCreateDispatcherQueueController = modCoreMessaging.NewProc("CreateDispatcherQueueController")
+)
+
+var (
 	modAvrt = syscall.NewLazyDLL("avrt.dll")
 
 	ProcAvRevertMmThreadCharacteristics = modAvrt.NewProc("AvRevertMmThreadCharacteristics")

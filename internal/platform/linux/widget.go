@@ -297,7 +297,7 @@ func (w *window) dropScrollContent(v *view) {
 	for c := ffi.GtkWidgetGetFirstChild(sc); c != 0; c = ffi.GtkWidgetGetFirstChild(sc) {
 		ffi.GtkWidgetUnparent(c)
 	}
-	if ffi.GtkWidgetGetParent(sc) != 0 {
+	if gtkWidgetGetParent(sc) != 0 {
 		ffi.GtkWidgetUnparent(sc)
 	}
 	forgetWidget(sc)
@@ -327,7 +327,7 @@ func (w *window) unparentWidget(widget uintptr) {
 	if widget == 0 {
 		return
 	}
-	if parent := ffi.GtkWidgetGetParent(widget); parent != 0 {
+	if parent := gtkWidgetGetParent(widget); parent != 0 {
 		ffi.GtkWidgetUnparent(widget)
 		w.queueAllocate(parent)
 		gtkWidgetQueueDraw(parent)
@@ -358,7 +358,7 @@ func (w *window) focusedWidgetIn(v *view) uintptr {
 		return 0
 	}
 	f := gtkWindowGetFocus(top)
-	for cur := f; cur != 0; cur = ffi.GtkWidgetGetParent(cur) {
+	for cur := f; cur != 0; cur = gtkWidgetGetParent(cur) {
 		if cur == v.widget {
 			return f
 		}
@@ -374,7 +374,7 @@ func (w *window) restoreFocusWidget(saved uintptr) {
 	if top == 0 || gtkWindowGetFocus(top) == saved {
 		return
 	}
-	if ffi.GtkWidgetGetRoot(saved) == top {
+	if gtkWidgetGetRoot(saved) == top {
 		ffi.GtkWindowSetFocus(top, saved)
 	}
 }
@@ -387,7 +387,7 @@ func orderChildWidgets(parent uintptr, children []*view, after uintptr) bool {
 	next := after
 	for _, c := range slices.Backward(children) {
 		cw := c.widget
-		if cw == 0 || ffi.GtkWidgetGetParent(cw) != parent {
+		if cw == 0 || gtkWidgetGetParent(cw) != parent {
 			continue
 		}
 		if ffi.GtkWidgetGetNextSibling(cw) != next {
@@ -461,17 +461,17 @@ func (w *window) syncScrollContent(v *view) {
 	// Ensure v.children[0:split] live in v.scrollContent in order.
 	for i := range split {
 		c := v.children[i]
-		if c.widget == 0 || ffi.GtkWidgetGetParent(c.widget) == v.scrollContent {
+		if c.widget == 0 || gtkWidgetGetParent(c.widget) == v.scrollContent {
 			continue
 		}
 		var next uintptr
 		for j := i + 1; j < split; j++ {
-			if cw := v.children[j].widget; cw != 0 && ffi.GtkWidgetGetParent(cw) == v.scrollContent {
+			if cw := v.children[j].widget; cw != 0 && gtkWidgetGetParent(cw) == v.scrollContent {
 				next = cw
 				break
 			}
 		}
-		if ffi.GtkWidgetGetParent(c.widget) != 0 {
+		if gtkWidgetGetParent(c.widget) != 0 {
 			ffi.GtkWidgetUnparent(c.widget)
 		}
 		ffi.GtkWidgetInsertBefore(c.widget, v.scrollContent, next)
@@ -481,17 +481,17 @@ func (w *window) syncScrollContent(v *view) {
 	// Ensure trailing sticky children v.children[split:] live directly in v.widget after v.scrollContent.
 	for i := split; i < len(v.children); i++ {
 		c := v.children[i]
-		if c.widget == 0 || ffi.GtkWidgetGetParent(c.widget) == v.widget {
+		if c.widget == 0 || gtkWidgetGetParent(c.widget) == v.widget {
 			continue
 		}
 		next := firstNative(v)
 		for j := i + 1; j < len(v.children); j++ {
-			if cw := v.children[j].widget; cw != 0 && ffi.GtkWidgetGetParent(cw) == v.widget {
+			if cw := v.children[j].widget; cw != 0 && gtkWidgetGetParent(cw) == v.widget {
 				next = cw
 				break
 			}
 		}
-		if ffi.GtkWidgetGetParent(c.widget) != 0 {
+		if gtkWidgetGetParent(c.widget) != 0 {
 			ffi.GtkWidgetUnparent(c.widget)
 		}
 		ffi.GtkWidgetInsertBefore(c.widget, v.widget, next)
@@ -540,7 +540,7 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 		}
 		if p.scrollContent != 0 {
 			if at <= p.scrollContentSplit && v.viewStyle().BlendMode == driver.BlendNormal && !isStickyCellID(p.sticky, v.id) {
-				beforeInLayer := before != nil && before.widget != 0 && ffi.GtkWidgetGetParent(before.widget) == p.scrollContent
+				beforeInLayer := before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.scrollContent
 				if beforeInLayer || at == p.scrollContentSplit {
 					var next uintptr
 					if beforeInLayer {
@@ -556,7 +556,7 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 			// Inserted into or past the sticky suffix, or carries BlendMode:
 			// attach under p.widget and let the caller reconcile the scroll layer.
 			next := firstNative(p)
-			if before != nil && before.widget != 0 && ffi.GtkWidgetGetParent(before.widget) == p.widget {
+			if before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.widget {
 				next = before.widget
 			}
 			ffi.GtkWidgetInsertBefore(v.widget, p.widget, next)
@@ -566,7 +566,7 @@ func (w *window) insertWidget(p, v, before *view, at int) bool {
 		}
 	}
 	next := uintptr(0)
-	if before != nil && before.widget != 0 && ffi.GtkWidgetGetParent(before.widget) == p.widget {
+	if before != nil && before.widget != 0 && gtkWidgetGetParent(before.widget) == p.widget {
 		next = before.widget
 	} else if p.kind != driver.KindInput {
 		next = firstNative(p)
@@ -620,7 +620,7 @@ func (w *window) movedPlaced(v *view) {
 		return
 	}
 	w.queueTrayDraw()
-	if parent := ffi.GtkWidgetGetParent(v.widget); parent != 0 {
+	if parent := gtkWidgetGetParent(v.widget); parent != 0 {
 		w.queueAllocate(parent)
 	}
 	gtkWidgetQueueDraw(v.widget)
@@ -633,7 +633,7 @@ func (w *window) reposition(v *view) {
 		return
 	}
 	w.queueTrayDraw()
-	if parent := ffi.GtkWidgetGetParent(v.widget); parent != 0 {
+	if parent := gtkWidgetGetParent(v.widget); parent != 0 {
 		w.queueAllocate(parent)
 	}
 	if v.viewStyle().BackfaceHidden || v.fx != nil {
@@ -748,7 +748,7 @@ func (w *window) allocateSurface(width, height int32) {
 			w.resize(size)
 		}
 	}
-	if root := w.view(w.root); root != nil && root.widget != 0 && ffi.GtkWidgetGetParent(root.widget) == w.surface {
+	if root := w.view(w.root); root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) == w.surface {
 		w.place(root, 0, 0)
 	}
 	if surfaceMoved {
@@ -787,7 +787,7 @@ func (w *window) allocateView(v *view) {
 	if v.scrollContent != 0 {
 		w.allocateScrollLayer(v, ox, oy)
 		for i := v.scrollContentSplit; i < len(v.children); i++ {
-			if child := v.children[i]; child.widget != 0 && ffi.GtkWidgetGetParent(child.widget) == v.widget {
+			if child := v.children[i]; child.widget != 0 && gtkWidgetGetParent(child.widget) == v.widget {
 				if perf != nil {
 					perf.allocs++
 				}
@@ -1011,7 +1011,7 @@ func (w *window) snapshotSurface(snap uintptr) {
 		c := rgba(bg)
 		gtkSnapshotAppendColor(snap, &c, &rect)
 	}
-	if root != nil && root.widget != 0 && ffi.GtkWidgetGetParent(root.widget) == w.surface {
+	if root != nil && root.widget != 0 && gtkWidgetGetParent(root.widget) == w.surface {
 		ffi.GtkWidgetSnapshotChild(w.surface, root.widget, snap)
 	}
 	w.snapshotCaption(snap, rect.w)

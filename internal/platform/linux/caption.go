@@ -180,7 +180,7 @@ func (w *window) setTitlebar(titlebar uintptr) {
 		return
 	}
 	bindWindowLimits()
-	mapped := ffi.GtkWidgetGetMapped(w.win) != 0
+	mapped := gtkWidgetGetMapped(w.win) != 0
 	if (w.caption.titlebar == 0) != (titlebar == 0) && ffi.GtkWidgetGetRealized(w.win) != 0 {
 		w.limits.rewatchState = w.watchedRoot != 0
 		w.limits.native = 0
@@ -188,7 +188,7 @@ func (w *window) setTitlebar(titlebar uintptr) {
 	}
 	ffi.GtkWindowSetTitlebar(w.win, titlebar)
 	w.caption.titlebar = titlebar
-	if mapped && ffi.GtkWidgetGetMapped(w.win) == 0 {
+	if mapped && gtkWidgetGetMapped(w.win) == 0 {
 		ffi.GtkWidgetMap(w.win)
 		w.updateDecorationLayout()
 	}

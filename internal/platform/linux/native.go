@@ -118,8 +118,8 @@ func nativeOf(data, p uintptr) (*window, *view) {
 // controlAt returns the view whose hosted control (a page, a video with
 // GTK's controls or a native component) is or holds widget, or nil.
 func (w *window) controlAt(widget uintptr) *view {
-	for ; widget != 0 && widget != w.surface; widget = ffi.GtkWidgetGetParent(widget) {
-		r, ok := lookupWidget(ffi.GtkWidgetGetParent(widget))
+	for ; widget != 0 && widget != w.surface; widget = gtkWidgetGetParent(widget) {
+		r, ok := lookupWidget(gtkWidgetGetParent(widget))
 		if !ok || r.v == nil || r.scrollContent {
 			continue
 		}
@@ -148,7 +148,7 @@ func (w *window) hostsControls() bool {
 // takes its own presses: an entry, a page, a video's controls or a
 // native component.
 func (w *window) nativeAt(widget uintptr) bool {
-	for p := widget; p != 0 && p != w.surface; p = ffi.GtkWidgetGetParent(p) {
+	for p := widget; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
 		if _, ok := w.entries[p]; ok {
 			return true
 		}

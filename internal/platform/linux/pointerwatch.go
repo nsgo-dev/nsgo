@@ -274,7 +274,7 @@ func isOwnX11Child(s *xPointerServer, child uintptr) bool {
 	var ownXIDs []uintptr
 	windowHandles.Range(func(_, v any) bool {
 		w := v.(*window)
-		if w != nil && !w.closing.Load() && w.win != 0 && ffi.GtkWidgetGetMapped(w.win) != 0 {
+		if w != nil && !w.closing.Load() && w.win != 0 && gtkWidgetGetMapped(w.win) != 0 {
 			if surf := gtkNativeGetSurface(w.win); surf != 0 {
 				if xid := ffi.GdkX11SurfaceGetXid(surf); xid != 0 {
 					ownXIDs = append(ownXIDs, xid)
@@ -284,7 +284,7 @@ func isOwnX11Child(s *xPointerServer, child uintptr) bool {
 		return true
 	})
 	for _, p := range overlayPopups {
-		if p != nil && p.popover != 0 && ffi.GtkWidgetGetMapped(p.popover) != 0 {
+		if p != nil && p.popover != 0 && gtkWidgetGetMapped(p.popover) != 0 {
 			if surf := gtkNativeGetSurface(p.popover); surf != 0 {
 				if xid := ffi.GdkX11SurfaceGetXid(surf); xid != 0 {
 					ownXIDs = append(ownXIDs, xid)

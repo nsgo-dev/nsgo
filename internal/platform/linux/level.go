@@ -82,7 +82,7 @@ func (w *window) setLevel(level driver.WindowLevel) {
 		w.levelWatched = true
 		gSignalConnect(w.win, "map", cbLevelMapped, w.handle)
 	}
-	if ffi.GtkWidgetGetMapped(w.win) != 0 {
+	if gtkWidgetGetMapped(w.win) != 0 {
 		w.applyLevel()
 	}
 }

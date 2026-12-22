@@ -6,10 +6,10 @@ import (
 	"slices"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // focusBox is a component whose window is an EDIT control, which it
@@ -23,11 +23,11 @@ type focusBox struct {
 func (b *focusBox) View() any           { return b.hwnd }
 func (b *focusBox) SetProp(string, any) {}
 func (b *focusBox) Command(string, any) {}
-func (b *focusBox) Close()              { destroyWindow.Call(b.hwnd) }
+func (b *focusBox) Close()              { ffi.DestroyWindow(b.hwnd) }
 func (b *focusBox) Blur()               { *b.heard = append(*b.heard, "blur") }
 func (b *focusBox) Focus(d driver.NativeFocusDirection) bool {
 	*b.heard = append(*b.heard, "focus "+d.String())
-	setFocus.Call(b.hwnd)
+	ffi.SetFocus(b.hwnd)
 	return true
 }
 
@@ -43,8 +43,7 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 	var box *focusBox
 	factory := func(ctx *driver.NativeContext) driver.NativeComponent {
 		const wsPopupT, wsVisible, wsBorder = 0x80000000, 0x10000000, 0x00800000
-		hwnd, _, _ := createWindowExW.Call(0, uintptr(unsafe.Pointer(wide("EDIT"))),
-			uintptr(unsafe.Pointer(wide("inner"))), wsPopupT|wsVisible|wsBorder, 0, 0, 120, 24, 0, 0, 0, 0)
+		hwnd, _ := ffi.CreateWindowExW(0, wide("EDIT"), wide("inner"), wsPopupT|wsVisible|wsBorder, 0, 0, 120, 24, 0, 0, 0, 0)
 		box = &focusBox{ctx: ctx, hwnd: hwnd, heard: &heard}
 		return box
 	}
@@ -105,6 +104,6 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 	step("FocusNext", func(*window) { box.ctx.FocusNext() }, "last", []string{"blur"}, false)
 	step("Shift+Tab", func(w *window) { w.tab(true) }, "box", []string{"focus backward"}, true)
 	step("FocusPrevious", func(*window) { box.ctx.FocusPrevious() }, "first", []string{"blur"}, false)
-	step("a click in the component", func(*window) { setFocus.Call(box.hwnd) }, "box", nil, true)
+	step("a click in the component", func(*window) { ffi.SetFocus(box.hwnd) }, "box", nil, true)
 	step("another field", func(w *window) { w.setFocus(field(w, "last")) }, "last", []string{"blur"}, false)
 }
