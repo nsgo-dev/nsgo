@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` onu dikey yapar, `Marks` çentikler ekler ve `OnChangeEnd` bir sürükleme bittiğinde bildirir.
+`Axis` onu dikey yapar, `Marks` çentikler ekler ve `OnChangeEnd` bir sürükleme bittiğinde veya basılı tutulan bir tuş bırakıldığında bildirir.
 
 ## Rating
 

@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` で縦にし、`Marks` で目盛りを加え、`OnChangeEnd` でドラッグの終わりを報告します。
+`Axis` で縦にし、`Marks` で目盛りを加え、`OnChangeEnd` でドラッグの終わりや、押し続けたキーを離したことを報告します。
 
 ## Rating
 

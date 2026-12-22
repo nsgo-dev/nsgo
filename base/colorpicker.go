@@ -201,7 +201,7 @@ var colorActions = []core.AccessibilityAction{{Name: "increment"}, {Name: "decre
 var colorFill = core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)}
 
 // colorThumb centers a thumb on the point its Left and Top name.
-var colorThumb = core.Style{Position: core.Absolute, Transform: core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}}
+var colorThumb = core.Style{Position: core.Absolute, PhysicalEdges: sliderEdges, Transform: core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}}
 
 // Checkerboard draws squares of size in color over its parent, under a
 // color with alpha, none while color is 0.

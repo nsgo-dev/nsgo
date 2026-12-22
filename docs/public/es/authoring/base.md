@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` lo pone en vertical, `Marks` añade marcas y `OnChangeEnd` avisa cuando termina un arrastre.
+`Axis` lo pone en vertical, `Marks` añade marcas y `OnChangeEnd` avisa cuando termina un arrastre o se suelta una tecla mantenida.
 
 ## Rating
 

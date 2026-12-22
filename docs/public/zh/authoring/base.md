@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` 让它竖直，`Marks` 添加刻度，`OnChangeEnd` 在拖动结束时报告。
+`Axis` 让它竖直，`Marks` 添加刻度，`OnChangeEnd` 在拖动结束或松开按住的按键时报告。
 
 ## Rating
 

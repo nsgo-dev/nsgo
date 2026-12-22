@@ -2,6 +2,7 @@ package base
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -80,8 +81,16 @@ func TestOtpEdits(t *testing.T) {
 	if !otpEchoed(&echoes, "1") || len(echoes) != 2 || !otpEchoed(&echoes, "135") || len(echoes) != 0 || otpEchoed(&echoes, "") {
 		t.Errorf("echoes left %v", echoes)
 	}
-	if otpGroups(6, 0) != 1 || otpGroups(6, 20) != 6 || otpGroups(0, 0) != 1 || otpGroups(5, 2) != 2 {
-		t.Error("group counts are not clamped")
+	for _, c := range []struct {
+		length, groups int
+		want           []int
+	}{
+		{4, 3, []int{2, 1, 1}}, {5, 4, []int{2, 1, 1, 1}}, {6, 2, []int{3, 3}}, {7, 3, []int{3, 2, 2}},
+		{6, 0, []int{6}}, {3, 20, []int{1, 1, 1}}, {0, 0, nil},
+	} {
+		if got := otpGroups(c.length, c.groups); !slices.Equal(got, c.want) {
+			t.Errorf("otpGroups(%d, %d) = %v, want %v", c.length, c.groups, got, c.want)
+		}
 	}
 }
 
@@ -136,5 +145,16 @@ func TestCarouselTrack(t *testing.T) {
 	end := carouselTrack{snaps: []float64{0, 100, 100}}
 	if i, _, _, _ := end.nearest(99); i != 1 {
 		t.Errorf("nearest of the end = %d", i)
+	}
+	// Reversed, the same slides rest as far from the content's end.
+	loop.reversed, loop.end = true, 1680
+	if r, _ := loop.rest(2); r != 630 {
+		t.Errorf("reversed rest = %v", r)
+	}
+	if i, at, cycle, _ := loop.nearest(410); i != 0 || at != 420 || cycle != 1 {
+		t.Errorf("nearest past the reversed seam = %d %v %d", i, at, cycle)
+	}
+	if got := loop.offsets(); len(got) != 9 || got[0] != 0 || got[8] != 1680 || !slices.IsSorted(got) {
+		t.Errorf("reversed offsets = %v", got)
 	}
 }

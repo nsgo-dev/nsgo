@@ -43,7 +43,7 @@ type OtpInput struct {
 	Masked   bool
 	Disabled func() bool
 	// Groups is how many groups the cells split into, as evenly as they
-	// go.
+	// go: the first take one more when they do not divide.
 	Groups int
 	// Label is what assistive technology says for the field.
 	Label string
@@ -161,9 +161,22 @@ func otpEchoed(echoes *[]string, value string) bool {
 	return false
 }
 
-// otpGroups is how many groups requested splits length cells into: at
-// least one, at most one per cell.
-func otpGroups(length, requested int) int { return min(max(requested, 1), max(length, 1)) }
+// otpGroups is how many cells each of requested groups takes of length, at
+// most a group per cell: as many each, the first groups one more of what
+// is left over.
+func otpGroups(length, requested int) []int {
+	if length <= 0 {
+		return nil
+	}
+	sizes := make([]int, min(max(requested, 1), length))
+	for i := range sizes {
+		sizes[i] = length / len(sizes)
+		if i < length%len(sizes) {
+			sizes[i]++
+		}
+	}
+	return sizes
+}
 
 func utf16Len(s string) int { return len(utf16.Encode([]rune(s))) }
 
@@ -304,15 +317,13 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 				return s
 			}}
 	}
-	perGroup := 1
-	if o.Length > 0 {
-		perGroup = max((o.Length+otpGroups(o.Length, o.Groups)-1)/otpGroups(o.Length, o.Groups), 1)
-	}
 	var groups []core.Node
-	for at := 0; at < o.Length; at += perGroup {
+	at := 0
+	for _, size := range otpGroups(o.Length, o.Groups) {
 		var cells []core.Node
-		for ix := at; ix < min(at+perGroup, o.Length); ix++ {
-			cells = append(cells, cell(ix))
+		for range size {
+			cells = append(cells, cell(at))
+			at++
 		}
 		// The field tells assistive technology the code.
 		groups = append(groups, core.View{Class: o.GroupClass, Style: o.GroupStyle, Children: cells,

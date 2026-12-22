@@ -316,6 +316,8 @@ type Tree struct {
 	bars          ScrollbarMaker
 	watches       []*scrollWatch
 	boundsWatches []*boundsWatch
+	// directionWatches hear views turn right to left and back (direction.go).
+	directionWatches []*directionWatch
 	// focus is the node with the keyboard focus, whatever tracks it,
 	// blurredHidden is the hidden focused editor whose blur was already sent
 	// while waiting for the platform's EventBlur, and focusChain is the focus

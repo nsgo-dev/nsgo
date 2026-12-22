@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` makes it vertical, `Marks` adds ticks, and `OnChangeEnd` reports when a drag stops.
+`Axis` makes it vertical, `Marks` adds ticks, and `OnChangeEnd` reports when a drag stops or a held key comes up.
 
 ## Rating
 

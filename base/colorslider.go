@@ -51,8 +51,11 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 	if vertical {
 		orientation = core.AccessibilityVertical
 	}
-	env := cx.Env()
-	mirrored := func() bool { return !vertical && env.RTL() }
+	trackRef := new(core.Ref)
+	mirrored := func() bool { return false }
+	if !vertical {
+		mirrored = directionOf(cx, trackRef)
+	}
 	disabled := func() bool { return is(c.Disabled) || picker.isDisabled() }
 	invalid := func() bool { return is(c.Invalid) || picker.isInvalid() }
 	rail := core.NewSignal(cx, core.Bounds{})
@@ -60,6 +63,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 	dragging := core.NewSignal(cx, false)
 	focused := core.NewSignal(cx, false)
 	thumbRef := new(core.Ref)
+	var keys keyChange
 	cancelDrag := func() {
 		drag = nil
 		dragging.Set(false)
@@ -68,6 +72,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 		if disabled() {
 			cx.Untrack(func() {
 				cancelDrag()
+				keys.release()
 				if focused.GetUntracked() {
 					focused.Set(false)
 					thumbRef.Blur()
@@ -130,9 +135,9 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 			picker.end()
 		}
 	}
-	nudge := func(n colorNudge) {
+	nudge := func(n colorNudge) bool {
 		if core.Untracked(cx, disabled) {
-			return
+			return false
 		}
 		to := core.Untracked(cx, value) + (n.x+n.y)*spec.step
 		switch {
@@ -142,7 +147,19 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 			to = spec.max
 		}
 		set(to)
-		picker.end()
+		return true
+	}
+	// A screen reader's step is a whole change; a held key's end with it.
+	act := func(n colorNudge) {
+		if nudge(n) {
+			keys.end = nil
+			picker.end()
+		}
+	}
+	press := func(n colorNudge) {
+		if nudge(n) {
+			keys.stepped(picker.end)
+		}
 	}
 	claim := []core.TouchClaim{{Ask: func(core.ResponderEvent) bool { return !core.Untracked(cx, disabled) }}}
 	// The track's colors, once per change of the color; a segment restyles
@@ -179,7 +196,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 				switch {
 				case vertical:
 					angle = 0
-				case env.RTL():
+				case mirrored():
 					angle = 270
 				}
 				return core.Style{Gradients: []core.Gradient{core.LinearGradient(angle, e[0], e[1])}}
@@ -194,7 +211,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 	if !vertical {
 		colors.Style = colors.Style.Merge(calendarRow)
 	}
-	track := core.View{Class: c.TrackClass, NoFocus: true,
+	track := core.View{Ref: trackRef, Class: c.TrackClass, NoFocus: true,
 		Style:      core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden, PointerEvents: core.PointerEventsNone}.Merge(c.TrackStyle),
 		PartStates: func() core.PartStates { return core.PartStates{Disabled: disabled(), Invalid: invalid()} },
 		OnLayout:   func(b core.Bounds) { rail.Set(b) },
@@ -233,9 +250,9 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 		OnAccessibilityAction: func(name string) {
 			switch name {
 			case "increment":
-				nudge(colorNudge{x: 1})
+				act(colorNudge{x: 1})
 			case "decrement":
-				nudge(colorNudge{x: -1})
+				act(colorNudge{x: -1})
 			}
 		},
 		OnPress: func(core.PressEvent) {},
@@ -246,7 +263,11 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 			}
 			focused.Set(true)
 		},
-		OnBlur: func() { focused.Set(false) },
+		OnBlur: func() {
+			keys.release()
+			focused.Set(false)
+		},
+		OnKeyDown: keys.down, OnKeyUp: keys.up,
 		Responder: &core.Responder{Keep: true, Claims: claim,
 			OnGrant: func(core.ResponderEvent) {
 				if core.Untracked(cx, disabled) {
@@ -254,6 +275,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 				}
 				from := core.Untracked(cx, fraction) * length()
 				drag = &from
+				keys.finish()
 				dragging.Set(true)
 			},
 			OnMove: dragTo, OnRelease: release, OnTerminate: release}}
@@ -265,11 +287,12 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 				}
 				at := along(e.Position)
 				drag = &at
+				keys.finish()
 				dragging.Set(true)
 				setAt(at)
 			},
 			OnMove: dragTo, OnRelease: release, OnTerminate: release},
-		Children: []core.Node{track, thumb, colorKeys(func() bool { return focused.Get() && !disabled() }, mirrored, sliderKeys, nudge)}}
+		Children: []core.Node{track, thumb, colorKeys(func() bool { return focused.Get() && !disabled() }, mirrored, sliderKeys, press)}}
 }
 
 // cmpPoints is p, or def when 0.

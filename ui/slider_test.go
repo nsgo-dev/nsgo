@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -236,5 +237,23 @@ func TestSliderDirections(t *testing.T) {
 				t.Fatalf("%s gave %v, want 80", c.key, value.Get())
 			}
 		})
+	}
+}
+
+// TestSliderMarksFollowTheDirection puts a stepped slider's marks where its values are when its track runs right to left, though the last step falls short of Max.
+func TestSliderMarksFollowTheDirection(t *testing.T) {
+	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{LayoutDirection: core.DirectionRTL, AlignItems: core.AlignStart}, Children: []core.Node{
+			Slider{TestID: "level", Label: "Level", Value: func() float64 { return 60 }, Step: 30, Style: core.Style{Width: core.Pt(220)}}}}
+	})
+	rail := app.Find("level").Children[0].Children[0]
+	var marks []core.Points
+	for _, v := range rail.Children {
+		if v.Frame.Size.Width == 2 {
+			marks = append(marks, v.Frame.Origin.X+1)
+		}
+	}
+	if want := []core.Points{200, 140, 80, 20}; !slices.Equal(marks, want) {
+		t.Fatalf("marks are at %v, want %v", marks, want)
 	}
 }

@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` lo mette in verticale, `Marks` aggiunge tacche, e `OnChangeEnd` segnala la fine di un trascinamento.
+`Axis` lo mette in verticale, `Marks` aggiunge tacche, e `OnChangeEnd` segnala la fine di un trascinamento o il rilascio di un tasto tenuto premuto.
 
 ## Rating
 

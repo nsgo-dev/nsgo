@@ -1,6 +1,7 @@
 package base_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -327,5 +328,157 @@ func TestSliderDragDoesNotActivateEnclosingPan(t *testing.T) {
 	app.DragAt("id:canvas", core.Point{X: 20, Y: 80}, core.Point{X: 30, Y: 10})
 	if len(panPhases) == 0 || panPhases[0] != core.GestureBegan {
 		t.Fatalf("dragging canvas outside slider did not pan: %v", panPhases)
+	}
+}
+
+// TestSliderHeldKeyEndsOnce reports one change for a key held through its repeats, ended as it comes up, as the thumb loses the focus or as the slider is disabled.
+func TestSliderHeldKeyEndsOnce(t *testing.T) {
+	var changes int
+	var ended []float64
+	var disabled *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		disabled = core.NewSignal(cx, false)
+		return core.View{Children: []core.Node{
+			slider(base.Slider{DefaultValue: base.SingleValue(20), Disabled: disabled.Get,
+				OnChange:    func(base.SliderValue) { changes++ },
+				OnChangeEnd: func(v base.SliderValue) { ended = append(ended, v.End) }}),
+			base.Button{Label: "Other", TestID: "other", Style: core.Style{Height: core.Pt(20)}},
+		}}
+	}, sliderDesktop)
+	expect := func(what string, wantChanges int, want ...float64) {
+		t.Helper()
+		if changes != wantChanges || !slices.Equal(ended, want) {
+			t.Fatalf("%s: %d changes, ends %v; want %d, %v", what, changes, ended, wantChanges, want)
+		}
+		changes, ended = 0, nil
+	}
+	app.Focus("id:thumb")
+	for range 10 {
+		app.KeyDown("right")
+	}
+	expect("held", 10)
+	app.KeyUp("right")
+	expect("released", 0, 30)
+	// Letting Shift go leaves the arrow held.
+	app.KeyDown("shift")
+	app.KeyDown("right")
+	app.KeyUp("shift")
+	expect("shift released", 1)
+	app.KeyDown("right")
+	app.KeyUp("right")
+	expect("released after shift", 1, 41)
+	app.KeyDown("home")
+	app.KeyDown("home")
+	app.KeyUp("home")
+	expect("home", 1, 0)
+	app.KeyDown("left")
+	app.KeyUp("left")
+	expect("at the minimum", 0)
+	// A screen reader's step is a whole change.
+	app.AccessibilityAction("id:thumb", core.ActionIncrement)
+	expect("increment", 1, 1)
+	app.KeyDown("right")
+	app.Focus("id:other")
+	expect("blurred", 1, 2)
+	app.KeyUp("right")
+	expect("released elsewhere", 0)
+	app.Focus("id:thumb")
+	app.KeyDown("right")
+	changes = 0
+	disabled.Set(true)
+	app.Settle()
+	expect("disabled", 0, 3)
+	app.KeyUp("right")
+	expect("released disabled", 0)
+}
+
+// TestSliderFollowsTheTracksDirection runs a slider the way the subtree around it lays out, whatever the app's direction, and turns it in place.
+func TestSliderFollowsTheTracksDirection(t *testing.T) {
+	for _, appRTL := range []bool{false, true} {
+		var value float64
+		var rtl *core.Signal[bool]
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			rtl = core.NewSignal(cx, false)
+			return core.View{StyleFunc: func() core.Style {
+				if rtl.Get() {
+					return core.Style{LayoutDirection: core.DirectionRTL}
+				}
+				return core.Style{LayoutDirection: core.DirectionLTR}
+			}, Children: []core.Node{
+				slider(base.Slider{DefaultValue: base.SingleValue(20), OnChange: func(v base.SliderValue) { value = v.End }}),
+			}}
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, RTL: appRTL}))
+		for _, c := range []struct {
+			rtl               bool
+			thumb             core.Points
+			press, right, far float64
+		}{
+			{false, 40, 25, 26, 36},
+			{true, 160, 75, 74, 64},
+			{false, 40, 25, 26, 36},
+		} {
+			rtl.Set(c.rtl)
+			app.Settle()
+			app.Focus("id:thumb")
+			for _, key := range []string{"home", "pageup", "pageup"} {
+				app.Key(key)
+			}
+			// The thumb's left edge is its value's place, which its transform centers it on.
+			if got := app.Find("id:thumb").Frame.Origin.X; value != 20 || got != c.thumb {
+				t.Errorf("app %v, track %v: %v is at %v, want 20 at %v", appRTL, c.rtl, value, got, c.thumb)
+			}
+			app.Touch("id:slider", core.Point{X: 50, Y: 10}).Lift()
+			if value != c.press {
+				t.Errorf("app %v, track %v: a press gave %v, want %v", appRTL, c.rtl, value, c.press)
+			}
+			app.Focus("id:thumb")
+			app.Key("right")
+			if value != c.right {
+				t.Errorf("app %v, track %v: Right gave %v, want %v", appRTL, c.rtl, value, c.right)
+			}
+			app.Key("shift+right")
+			if value != c.far {
+				t.Errorf("app %v, track %v: Shift+Right gave %v, want %v", appRTL, c.rtl, value, c.far)
+			}
+		}
+	}
+}
+
+// TestColorControlsHoldKeysAndFollowTheirDirection ends a held key's change of a color once and runs the hue's track the way it lays out.
+func TestColorControlsHoldKeysAndFollowTheirDirection(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		control core.Node
+	}{
+		{"slider", base.ColorSlider{ColorSpace: base.ColorHSB, Channel: base.ChannelSaturation, Label: "Control", Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)}, ThumbStyle: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}},
+		{"area", base.ColorArea{Label: "Control", Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)}, ThumbStyle: core.Style{Width: core.Pt(10), Height: core.Pt(10)}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var saturation []float32
+			ends := 0
+			app := nsgotest.Start(t, func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{LayoutDirection: core.DirectionRTL, Width: core.Pt(200)}, Children: []core.Node{
+					base.ColorPicker{DefaultValue: 0x804040ff, OnChange: func(v core.Color, _ string) {
+						r, g := float32(v>>24&0xff), float32(v>>16&0xff)
+						saturation = append(saturation, 1-g/r)
+					}, OnChangeEnd: func(core.Color, string) { ends++ }, Children: []core.Node{c.control}},
+				}}
+			}, sliderDesktop)
+			app.Focus("label:Control")
+			for range 5 {
+				app.KeyDown("left")
+			}
+			if ends != 0 || len(saturation) != 5 || saturation[4] <= saturation[0] {
+				t.Fatalf("Left held: %d ends, saturation %v; want it raised and no end", ends, saturation)
+			}
+			app.KeyUp("left")
+			if ends != 1 {
+				t.Fatalf("%d ends after the release, want 1", ends)
+			}
+			// The least saturation is at the right.
+			if x := app.Find("label:Control").Frame.Origin.X; x <= 0 || x >= 100 {
+				t.Fatalf("the thumb of a saturation above half is at %v, want it in the left half", x)
+			}
+		})
 	}
 }

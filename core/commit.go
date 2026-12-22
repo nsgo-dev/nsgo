@@ -752,6 +752,7 @@ func (t *Tree) commitRound() {
 	t.reportFit()
 	t.reportWatches()
 	t.reportBoundsWatches()
+	t.reportDirectionWatches()
 	reports := t.reports
 	t.reports = nil
 	for _, r := range reports {

@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` làm nó dọc, `Marks` thêm vạch chia, và `OnChangeEnd` báo khi một lần kéo kết thúc.
+`Axis` làm nó dọc, `Marks` thêm vạch chia, và `OnChangeEnd` báo khi một lần kéo kết thúc hoặc phím đang giữ được thả ra.
 
 ## Rating
 

@@ -80,7 +80,9 @@ type Slider struct {
 	// bottom of a vertical one; Inverted puts min at the other end, the
 	// end of a horizontal track or the top of a vertical one, and the
 	// arrow keys along the track follow. Both are read as it is made.
-	// Each thumb reports the axis to screen readers as its orientation.
+	// A horizontal one runs the way its track lays out, right to left in a
+	// right-to-left app or subtree (Style.LayoutDirection). Each thumb
+	// reports the axis to screen readers as its orientation.
 	Axis     Axis
 	Inverted bool
 	Disabled func() bool
@@ -93,7 +95,9 @@ type Slider struct {
 	StartLabel     string
 	StartLabelFunc func() string
 	// OnChange receives the value asked for, as many times as it changes
-	// during a drag; OnChangeEnd the value it ended at, once.
+	// during a drag or while a key is held; OnChangeEnd the value it ended
+	// at, once: as the drag ends or the key comes up, or the thumb loses
+	// the focus with it held.
 	OnChange       func(value SliderValue)
 	OnChangeEnd    func(value SliderValue)
 	Class          string
@@ -132,6 +136,9 @@ type Slider struct {
 	Tooltip  core.Node
 }
 
+// sliderEdges keeps the parts' left and right where the slider puts them, as it reads the track's direction itself.
+var sliderEdges = core.PhysicalEdges{Inset: core.SidesHorizontal}
+
 // sliderDrag is a pointer's drag, from the grant to the release.
 type sliderDrag struct {
 	start bool
@@ -154,6 +161,7 @@ type sliderCtl struct {
 	backward func() bool
 	rail     core.Bounds
 	drag     *sliderDrag
+	keys     keyChange
 }
 
 func (c *sliderCtl) rng() numberRange {
@@ -203,17 +211,27 @@ func (c *sliderCtl) end(v SliderValue) {
 	}
 }
 
-// nudge moves a thumb from a key or a screen reader: a whole change.
+// nudge moves a thumb from a screen reader: a whole change.
 func (c *sliderCtl) nudge(start bool, move func(numberRange, float64) float64) {
+	if next, ok := c.step(start, move); ok {
+		c.keys.end = nil
+		c.end(next)
+	}
+}
+
+// step moves a thumb and returns the value asked for, false when it stays.
+func (c *sliderCtl) step(start bool, move func(numberRange, float64) float64) (SliderValue, bool) {
 	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
-		return
+		return SliderValue{}, false
 	}
 	r := core.Untracked(c.cx, c.rng)
 	now := c.current()
-	if next := now.with(start, move(r, now.of(start))); next != now {
-		c.request(next)
-		c.end(next)
+	next := now.with(start, move(r, now.of(start)))
+	if next == now {
+		return next, false
 	}
+	c.request(next)
+	return next, true
 }
 
 func (c *sliderCtl) length() float64 {
@@ -255,6 +273,7 @@ func (c *sliderCtl) pressTrack(e core.ResponderEvent) {
 	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
 		return
 	}
+	c.keys.finish()
 	now := c.current()
 	at := c.along(e.Position)
 	start := false
@@ -273,6 +292,7 @@ func (c *sliderCtl) pressThumb(start bool) {
 	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
 		return
 	}
+	c.keys.finish()
 	now := c.current()
 	from := core.Untracked(c.cx, func() float64 { return c.fraction(start) }) * c.length()
 	c.drag = &sliderDrag{start: start, from: from, value: now, undecided: now.Range && now.Start == now.End}
@@ -372,7 +392,7 @@ func (c *sliderCtl) thumb(start bool, focused *core.Signal[int], ref *core.Ref) 
 			label, labelFunc = s.StartLabel, nil
 		}
 	}
-	base := core.Style{Position: core.Absolute, Transform: core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}}
+	base := core.Style{Position: core.Absolute, PhysicalEdges: sliderEdges, Transform: core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}}
 	if s.Axis == Horizontal {
 		base.Top = core.Pct(50)
 	} else {
@@ -440,22 +460,28 @@ func (c *sliderCtl) thumb(start bool, focused *core.Signal[int], ref *core.Ref) 
 			focused.Set(which)
 		},
 		OnBlur: func() {
+			c.keys.release()
 			if focused.GetUntracked() == which {
 				focused.Set(0)
 			}
 		},
+		OnKeyDown: c.keys.down, OnKeyUp: c.keys.up,
 		Responder: c.responder(func(core.ResponderEvent) { c.pressThumb(start) })}
 }
 
 // Render implements core.Node.
 func (s Slider) Render(cx *core.Scope) core.Node {
-	env := cx.Env()
+	trackRef := new(core.Ref)
+	rtl := func() bool { return false }
+	if s.Axis == Horizontal {
+		rtl = directionOf(cx, trackRef)
+	}
 	c := &sliderCtl{s: s, cx: cx, own: core.NewSignal(cx, s.DefaultValue), dragging: core.NewSignal(cx, false),
 		backward: func() bool {
 			if s.Axis == Vertical {
 				return !s.Inverted
 			}
-			return env.RTL() != s.Inverted
+			return rtl() != s.Inverted
 		}}
 	focused := core.NewSignal(cx, 0)
 	endRef, startRef := s.ThumbRef, s.StartThumbRef
@@ -469,6 +495,7 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 		if is(s.Disabled) {
 			cx.Untrack(func() {
 				c.cancelDrag()
+				c.keys.release()
 				if f := focused.GetUntracked(); f != 0 {
 					focused.Set(0)
 					if f == 2 {
@@ -483,7 +510,9 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	nudge := func(move func(numberRange, float64) float64) func() {
 		return func() {
 			if f := focused.GetUntracked(); f != 0 {
-				c.nudge(f == 2, move)
+				if next, ok := c.step(f == 2, move); ok {
+					c.keys.stepped(func() { c.end(next) })
+				}
 			}
 		}
 	}
@@ -491,23 +520,30 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 		return nudge(func(r numberRange, v float64) float64 { return r.stepBy(v, steps) })
 	}
 	page := func(d float64) func() { return nudge(func(r numberRange, v float64) float64 { return r.page(v, d) }) }
-	// An inverted track's arrows along it trade places, so each moves the
-	// thumb its way.
-	right, up := 1.0, 1.0
+	// Each arrow along the track moves the thumb its way, whichever end min
+	// is at.
+	up := 1.0
 	if s.Inverted && s.Axis == Vertical {
 		up = -1
-	} else if s.Inverted {
-		right = -1
 	}
-	keys := bindWhile(func() bool { return focused.Get() != 0 && !is(s.Disabled) }, core.KeyNotEditing, s.Axis == Horizontal,
-		controlKey{"right", true, by(right)}, controlKey{"up", true, by(up)}, controlKey{"left", true, by(-right)}, controlKey{"down", true, by(-up)},
-		controlKey{"shift+right", true, page(right)}, controlKey{"shift+up", true, page(up)},
-		controlKey{"shift+left", true, page(-right)}, controlKey{"shift+down", true, page(-up)},
+	along := func(right float64, move func(float64) func()) func() {
+		return func() {
+			if s.Axis == Horizontal && core.Untracked(cx, c.backward) {
+				move(-right)()
+			} else {
+				move(right)()
+			}
+		}
+	}
+	keys := bindWhile(func() bool { return focused.Get() != 0 && !is(s.Disabled) }, core.KeyNotEditing, false,
+		controlKey{"right", true, along(1, by)}, controlKey{"up", true, by(up)}, controlKey{"left", true, along(-1, by)}, controlKey{"down", true, by(-up)},
+		controlKey{"shift+right", true, along(1, page)}, controlKey{"shift+up", true, page(up)},
+		controlKey{"shift+left", true, along(-1, page)}, controlKey{"shift+down", true, page(-up)},
 		controlKey{"pageup", true, page(1)}, controlKey{"pagedown", true, page(-1)},
 		controlKey{"home", false, nudge(func(r numberRange, _ float64) float64 { return r.min })},
 		controlKey{"end", false, nudge(func(r numberRange, _ float64) float64 { return r.max })})
 	part := func() core.PartStates { return core.PartStates{Disabled: is(s.Disabled), Invalid: is(s.Invalid)} }
-	rangeBase := core.Style{Position: core.Absolute}
+	rangeBase := core.Style{Position: core.Absolute, PhysicalEdges: sliderEdges}
 	if s.Axis == Horizontal {
 		rangeBase.Top, rangeBase.Bottom = core.Pt(0), core.Pt(0)
 	} else {
@@ -542,7 +578,7 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	indicator := core.View{Class: s.IndicatorClass, Style: s.IndicatorStyle, StyleFunc: s.IndicatorStyleFunc, PointerEvents: core.PointerEventsBoxNone, PartStates: part,
 		OnLayout: func(b core.Bounds) { c.rail = b },
 		Children: parts}
-	track := core.View{Class: s.TrackClass, Style: core.Style{Group: "slider-track"}.Merge(s.TrackStyle), PartStates: part, NoFocus: true,
+	track := core.View{Ref: trackRef, Class: s.TrackClass, Style: core.Style{Group: "slider-track"}.Merge(s.TrackStyle), PartStates: part, NoFocus: true,
 		Responder: c.responder(c.pressTrack), Children: []core.Node{indicator}}
 	return core.View{Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Disabled: s.Disabled, Invalid: s.Invalid, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip,
 		Children: append([]core.Node{track, keys}, s.Children...)}

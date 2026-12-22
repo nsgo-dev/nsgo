@@ -103,3 +103,32 @@ func TestCarouselLooping(t *testing.T) {
 		look("1 / 4", "4 / 4")
 	})
 }
+
+// TestCarouselRightToLeft counts slides from the right, the one shown at its full size and the arrows pointing at their slides, looping or not.
+func TestCarouselRightToLeft(t *testing.T) {
+	for _, looping := range []bool{false, true} {
+		var index *core.Signal[int]
+		app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+			index = core.NewSignal(cx, 0)
+			return core.View{Style: core.Style{Width: core.Pt(350), LayoutDirection: core.DirectionRTL}, Children: []core.Node{
+				Carousel{TestID: "carousel", Label: "Rooms", Count: 4, SlideWidth: 200, Looping: looping, Index: index.Get, OnChange: index.Set,
+					PreviousLabel: "Previous", NextLabel: "Next",
+					Slide: func(cx *core.Scope, i int) core.Node {
+						return core.View{Style: core.Style{Height: core.Pt(160)}}
+					}},
+			}}
+		})
+		for i, name := range []string{"1 / 4", "2 / 4", "3 / 4"} {
+			slide := app.Find("role:group " + name)
+			x := slide.Frame.Origin.X + core.Points(slide.Animated.TranslateX) - app.Find("carousel").Offset.X
+			if index.GetUntracked() != i || slide.Animated.Scale != 1 || x != 75 {
+				t.Fatalf("looping %v: index %d, slide %s at %v scaled %v; want %d, centered at 75", looping, index.GetUntracked(), name, x, slide.Animated.Scale, i)
+			}
+			app.Press("role:button Next")
+			app.Advance(time.Second)
+		}
+		if previous, next := app.Find("role:button Previous").Frame.Origin.X, app.Find("role:button Next").Frame.Origin.X; previous <= next {
+			t.Fatalf("looping %v: Previous is at %v and Next at %v, want them read from the right", looping, previous, next)
+		}
+	}
+}

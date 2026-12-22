@@ -45,9 +45,14 @@ type carouselSlide struct {
 
 // carouselTrack is where the slides rest, from their layout.
 type carouselTrack struct {
-	// snaps are each slide's snap offset, in order along the axis; empty
-	// until every slide is laid out.
+	// snaps are each slide's snap offset, in tree order, along the way the
+	// slides run: from the first one's rest. Empty until every slide is
+	// laid out.
 	snaps []float64
+	// reversed says the slides run toward the axis' start, as right to
+	// left; the scroll offsets then run from end, the largest one, back.
+	reversed bool
+	end      float64
 	// period is a seamless loop's: from the first slide's start to the
 	// last's end, and the gap after it; runway that less the gap. 0 while
 	// it does not loop seamlessly.
@@ -59,7 +64,7 @@ type carouselTrack struct {
 }
 
 func carouselTracksEqual(a, b carouselTrack) bool {
-	return a.period == b.period && a.runway == b.runway && a.origin == b.origin && a.viewport == b.viewport && slices.Equal(a.snaps, b.snaps)
+	return a.reversed == b.reversed && a.end == b.end && a.period == b.period && a.runway == b.runway && a.origin == b.origin && a.viewport == b.viewport && slices.Equal(a.snaps, b.snaps)
 }
 
 // ready says the slides are where their rests are: while the loop is
@@ -71,7 +76,40 @@ func (t carouselTrack) rest(i int) (float64, bool) {
 	if i < 0 || i >= len(t.snaps) {
 		return 0, false
 	}
-	return t.snaps[i] + t.origin, true
+	return t.at(i, 0), true
+}
+
+// at is the scroll offset slide i rests at, cycle periods on from the
+// middle one along the way the slides run.
+func (t carouselTrack) at(i, cycle int) float64 {
+	along := t.snaps[i] + t.origin + t.period*float64(cycle)
+	if t.reversed {
+		return t.end - along
+	}
+	return along
+}
+
+// offsets are the scroll offsets slides rest at, ascending, in every
+// period.
+func (t carouselTrack) offsets() []core.Points {
+	first, last := 0, 0
+	if t.period > 0 {
+		first, last = -1, 1
+	}
+	var all []float64
+	for cycle := first; cycle <= last; cycle++ {
+		for i := range t.snaps {
+			all = append(all, t.at(i, cycle))
+		}
+	}
+	slices.Sort(all)
+	var out []core.Points
+	for _, at := range all {
+		if len(out) == 0 || math.Abs(float64(out[len(out)-1])-at) > carouselEpsilon {
+			out = append(out, core.Points(at))
+		}
+	}
+	return out
 }
 
 // carouselFirstAt is the first of the slides whose snap point is slide i's.
@@ -93,8 +131,8 @@ func (t carouselTrack) nearest(offset float64) (index int, at float64, cycle int
 	}
 	best := math.Inf(1)
 	for _, k := range cycles {
-		for i, s := range t.snaps {
-			p := s + t.origin + t.period*float64(k)
+		for i := range t.snaps {
+			p := t.at(i, k)
 			if d := math.Abs(p - offset); d < best {
 				best, index, at, cycle, ok = d, i, p, k, true
 			}
@@ -113,7 +151,8 @@ type carouselCtl struct {
 	looping bool
 	index   func() int
 	onEvent Carousel
-	// slides are in registration order; sortedSlides gives the tree's.
+	// slides are in registration order, which makeTrack sorts into the
+	// tree's.
 	slides  []*carouselSlide
 	changed *core.Signal[int]
 	count   *core.Memo[int]
@@ -122,8 +161,9 @@ type carouselCtl struct {
 	// takes them whole, as a layout reports each slide's frame apart.
 	max, viewport float64
 	known         bool
-	// runwayAt is where each runway is laid out along the axis.
-	runwayAt [2]float64
+	// runwayAt is where each runway is laid out along the axis, its start
+	// and its end.
+	runwayAt [2][2]float64
 	settled  *core.Signal[int]
 	waiting  bool
 	offset   *core.AnimatedValue
@@ -147,15 +187,36 @@ type carouselCtl struct {
 
 func (c *carouselCtl) makeTrack() carouselTrack {
 	c.settled.Get()
-	var frames [][2]float64
-	for _, s := range c.slides {
-		if s.placed {
-			frames = append(frames, [2]float64{s.start, s.length})
-		}
-	}
-	if len(frames) == 0 || len(frames) != len(c.slides) {
+	if len(c.slides) == 0 || slices.ContainsFunc(c.slides, func(s *carouselSlide) bool { return !s.placed }) {
 		return carouselTrack{}
 	}
+	// An Each may mount a slide between others or move one.
+	slices.SortStableFunc(c.slides, func(a, b *carouselSlide) int {
+		switch {
+		case a.ref.Before(b.ref):
+			return -1
+		case b.ref.Before(a.ref):
+			return 1
+		}
+		return 0
+	})
+	reversed := c.slides[0].start > c.slides[len(c.slides)-1].start
+	if reversed && !c.known {
+		return carouselTrack{}
+	}
+	// along turns a span so that the slides run up whichever way they are
+	// laid out, which makes a reversed track the mirror of the other.
+	along := func(start, end float64) float64 {
+		if reversed {
+			return -end
+		}
+		return start
+	}
+	tree := make([][2]float64, len(c.slides))
+	for i, s := range c.slides {
+		tree[i] = [2]float64{along(s.start, s.start+s.length), s.length}
+	}
+	frames := slices.Clone(tree)
 	slices.SortFunc(frames, func(a, b [2]float64) int { return cmp.Compare(a[0], b[0]) })
 	first := frames[0][0]
 	last := frames[len(frames)-1]
@@ -171,8 +232,11 @@ func (c *carouselCtl) makeTrack() carouselTrack {
 	// A seamless loop shows each slide once: the slides span the viewport
 	// and one more slide at least.
 	seamless := c.looping && len(frames) > 1 && c.known && period+carouselEpsilon >= c.viewport+widest
-	t := carouselTrack{viewport: c.viewport}
-	for _, f := range frames {
+	t := carouselTrack{viewport: c.viewport, reversed: reversed}
+	if reversed {
+		t.end = c.max
+	}
+	for _, f := range tree {
 		s := math.Max(f[0]-first, 0)
 		if !seamless && c.known {
 			s = math.Min(s, c.max)
@@ -182,7 +246,7 @@ func (c *carouselCtl) makeTrack() carouselTrack {
 	if seamless {
 		t.period, t.runway = period, period-gap
 		// Past the content's padding, which the nearer runway starts at.
-		t.origin = first - min(c.runwayAt[0], c.runwayAt[1])
+		t.origin = first - min(along(c.runwayAt[0][0], c.runwayAt[0][1]), along(c.runwayAt[1][0], c.runwayAt[1][1]))
 	}
 	return t
 }
@@ -261,8 +325,9 @@ func (c *carouselCtl) place(s *carouselSlide, frame core.Bounds) {
 
 // placeRunway hears runway i laid out at frame.
 func (c *carouselCtl) placeRunway(i int, frame core.Bounds) {
-	if start, _ := c.along(frame); c.runwayAt[i] != start {
-		c.runwayAt[i] = start
+	start, length := c.along(frame)
+	if at := [2]float64{start, start + length}; c.runwayAt[i] != at {
+		c.runwayAt[i] = at
 		c.settleLater()
 	}
 }
@@ -347,6 +412,12 @@ func (c *carouselCtl) report(index int) {
 	if c.onEvent.OnChange != nil {
 		c.onEvent.OnChange(index)
 	}
+}
+
+// goToward moves a slide toward the axis' end, or its start: on along the
+// slides, or back where they run the other way.
+func (c *carouselCtl) goToward(end bool) {
+	c.goStep(end != c.track.GetUntracked().reversed)
 }
 
 // goTo asks for a slide from a control, a key or a pagination item.
@@ -443,6 +514,9 @@ func (c *carouselCtl) recenter() {
 		return
 	}
 	if _, _, cycle, ok := t.nearest(c.at); ok && cycle != 0 {
+		if t.reversed {
+			cycle = -cycle
+		}
 		c.scrollTo(c.at-t.period*float64(cycle), false)
 	}
 }
@@ -519,7 +593,7 @@ func (c *carouselCtl) scrollToSlide(t carouselTrack, from int, sameLoop bool, in
 		c.recenter()
 		cycle = 0
 	}
-	c.scrollTo(rest+t.period*float64(cycle+turn), true)
+	c.scrollTo(t.at(index, cycle+turn), true)
 	if cycle+turn != 0 {
 		c.recenterLater()
 	}
@@ -549,10 +623,12 @@ var carouselKey = core.NewKey[*carouselCtl]("base.carousel", nil)
 // thread and rests one slide on; the carousel holds which slide shows and
 // has no look. A region for assistive technology, its slides groups, and
 // a Tab stop: while it, a control or a pagination item has the focus the
-// arrows along Axis, swapped right to left, and Home and End move.
+// arrows along Axis, each moving its way whichever way the slides run,
+// and Home and End move.
 type Carousel struct {
-	// Index is the slide shown; the app owns it, a change being reported
-	// with OnChange. Without it the carousel keeps its own, from
+	// Index is the slide shown, counted in tree order whichever way they
+	// run; the app owns it, a change being reported with OnChange. Without
+	// it the carousel keeps its own, from
 	// DefaultIndex. A swipe's slide shows until the app has answered.
 	Index        func() int
 	DefaultIndex int
@@ -606,16 +682,16 @@ func (a Carousel) Render(cx *core.Scope) core.Node {
 		return min(wanted, max(c.count.Get()-1, 0))
 	})
 	carouselKey.Provide(cx, c)
-	keys := []controlKey{{"left", true, func() { c.goStep(false) }}, {"right", true, func() { c.goStep(true) }}}
+	keys := []controlKey{{"left", true, func() { c.goToward(false) }}, {"right", true, func() { c.goToward(true) }}}
 	if a.Axis == Vertical {
-		keys = []controlKey{{"up", true, func() { c.goStep(false) }}, {"down", true, func() { c.goStep(true) }}}
+		keys = []controlKey{{"up", true, func() { c.goToward(false) }}, {"down", true, func() { c.goToward(true) }}}
 	}
 	keys = append(keys, controlKey{"home", false, func() {
 		if c.count.GetUntracked() > 0 {
 			c.goTo(0)
 		}
 	}}, controlKey{"end", false, func() { c.goTo(c.last()) }})
-	bound := bindWhile(func() bool { return c.focused.Get() > 0 }, core.KeyNotEditing, true, keys...)
+	bound := bindWhile(func() bool { return c.focused.Get() > 0 }, core.KeyNotEditing, false, keys...)
 	return core.View{Ref: c.root, Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleRegion, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
 		Focusable: func() bool { return true }, OnFocus: c.focusIn, OnBlur: c.focusOut, OnFocusIn: a.OnFocus, OnFocusOut: a.OnBlur,
 		Children: append(slices.Clone(a.Children), bound)}
@@ -683,21 +759,7 @@ func (a CarouselContent) Render(cx *core.Scope) core.Node {
 		scroll.Children = append(append([]core.Node{c.runway(0)}, a.Children...), c.runway(1))
 	}
 	scroll.BehaviorFunc = func() core.ScrollBehavior {
-		t := c.track.Get()
-		cycles := 1
-		if t.period > 0 {
-			cycles = 3
-		}
-		var offsets []core.Points
-		for k := range cycles {
-			for _, s := range t.snaps {
-				at := s + t.origin + t.period*float64(k-1)
-				if len(offsets) == 0 || math.Abs(float64(offsets[len(offsets)-1])-at) > carouselEpsilon {
-					offsets = append(offsets, core.Points(at))
-				}
-			}
-		}
-		return core.ScrollBehavior{SnapToOffsets: offsets, DisableIntervalMomentum: true}
+		return core.ScrollBehavior{SnapToOffsets: c.track.Get().offsets(), DisableIntervalMomentum: true}
 	}
 	axisOf := func(e core.ScrollEvent) float64 {
 		if c.axis == Vertical {

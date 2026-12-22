@@ -43,7 +43,9 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 	dragging := core.NewSignal(cx, false)
 	focused := core.NewSignal(cx, false)
 	thumbRef := new(core.Ref)
-	env := cx.Env()
+	var keys keyChange
+	panelRef := new(core.Ref)
+	rtl := directionOf(cx, panelRef)
 	cancelDrag := func() {
 		drag = nil
 		dragging.Set(false)
@@ -52,6 +54,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		if disabled() {
 			cx.Untrack(func() {
 				cancelDrag()
+				keys.release()
 				if focused.GetUntracked() {
 					focused.Set(false)
 					thumbRef.Blur()
@@ -64,7 +67,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 			return
 		}
 		x, y := float64(at.X), float64(at.Y)
-		if core.Untracked(cx, env.RTL) {
+		if core.Untracked(cx, rtl) {
 			x = float64(size.Width) - x
 		}
 		s := min(max(x/float64(size.Width), 0), 1) * 100
@@ -72,9 +75,9 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		now := picker.now()
 		picker.set(now.withTriple(ColorHSB, [3]float64{now.channel(ColorHSB, ChannelHue), math.Round(s), math.Round(b)}))
 	}
-	nudge := func(n colorNudge) {
+	nudge := func(n colorNudge) bool {
 		if core.Untracked(cx, disabled) {
-			return
+			return false
 		}
 		now := picker.now()
 		s, b := now.channel(ColorHSB, ChannelSaturation), now.channel(ColorHSB, ChannelBrightness)
@@ -89,7 +92,19 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 			b = 100
 		}
 		picker.set(now.withTriple(ColorHSB, [3]float64{now.channel(ColorHSB, ChannelHue), min(max(s, 0), 100), min(max(b, 0), 100)}))
-		picker.end()
+		return true
+	}
+	// A screen reader's step is a whole change; a held key's end with it.
+	act := func(n colorNudge) {
+		if nudge(n) {
+			keys.end = nil
+			picker.end()
+		}
+	}
+	press := func(n colorNudge) {
+		if nudge(n) {
+			keys.stepped(picker.end)
+		}
 	}
 	release := func(core.ResponderEvent) {
 		if core.Untracked(cx, disabled) {
@@ -102,7 +117,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 			picker.end()
 		}
 	}
-	panel := core.View{Class: a.PanelClass, Style: colorFill.Merge(core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden, PointerEvents: core.PointerEventsNone}).Merge(a.PanelStyle),
+	panel := core.View{Ref: panelRef, Class: a.PanelClass, Style: colorFill.Merge(core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden, PointerEvents: core.PointerEventsNone}).Merge(a.PanelStyle),
 		NoFocus: true, PartStates: func() core.PartStates {
 			return core.PartStates{Disabled: disabled(), Invalid: invalid(), Focused: focused.Get()}
 		},
@@ -117,7 +132,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 			core.View{Style: colorFill, StyleFunc: func() core.Style {
 				// White at the least saturation's side.
 				angle := float32(90)
-				if env.RTL() {
+				if rtl() {
 					angle = 270
 				}
 				return core.Style{Gradients: []core.Gradient{core.LinearGradient(angle, 0xffffffff, core.Transparent)}}
@@ -128,7 +143,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			m := picker.model.Get()
 			x := m.channel(ColorHSB, ChannelSaturation) / 100
-			if env.RTL() {
+			if rtl() {
 				x = 1 - x
 			}
 			s := core.Style{Left: core.Pct(float32(x * 100)), Top: core.Pct(float32(100 - m.channel(ColorHSB, ChannelBrightness)))}
@@ -150,9 +165,9 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		OnAccessibilityAction: func(name string) {
 			switch name {
 			case "increment":
-				nudge(colorNudge{y: 1})
+				act(colorNudge{y: 1})
 			case "decrement":
-				nudge(colorNudge{y: -1})
+				act(colorNudge{y: -1})
 			}
 		},
 		// A press makes it a stop of the keyboard focus; the drag is the
@@ -165,7 +180,11 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 			}
 			focused.Set(true)
 		},
-		OnBlur: func() { focused.Set(false) }}
+		OnBlur: func() {
+			keys.release()
+			focused.Set(false)
+		},
+		OnKeyDown: keys.down, OnKeyUp: keys.up}
 	return core.View{Class: a.Class, Style: a.Style, TestID: a.TestID, Tooltip: a.Tooltip, Disabled: disabled, Invalid: invalid, NoFocus: true,
 		OnLayout: func(b core.Bounds) {
 			size = b.Size
@@ -181,6 +200,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 				}
 				at := e.Position
 				drag = &at
+				keys.finish()
 				dragging.Set(true)
 				place(at)
 			},
@@ -195,5 +215,5 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 				}
 			},
 			OnRelease: release, OnTerminate: release},
-		Children: []core.Node{panel, thumb, colorKeys(func() bool { return focused.Get() && !disabled() }, env.RTL, areaKeys, nudge)}}
+		Children: []core.Node{panel, thumb, colorKeys(func() bool { return focused.Get() && !disabled() }, rtl, areaKeys, press)}}
 }

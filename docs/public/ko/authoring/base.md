@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis`로 세로로 하고, `Marks`로 눈금을 더하고, `OnChangeEnd`로 드래그 끝을 보고합니다.
+`Axis`로 세로로 하고, `Marks`로 눈금을 더하고, `OnChangeEnd`로 드래그가 끝나거나 누르고 있던 키를 뗀 때를 보고합니다.
 
 ## Rating
 

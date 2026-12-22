@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` le met à la verticale, `Marks` ajoute des graduations, et `OnChangeEnd` signale la fin d'un glissement.
+`Axis` le met à la verticale, `Marks` ajoute des graduations, et `OnChangeEnd` signale la fin d'un glissement ou le relâchement d'une touche maintenue.
 
 ## Rating
 

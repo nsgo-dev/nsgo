@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` macht ihn vertikal, `Marks` fügt Markierungen hinzu, und `OnChangeEnd` meldet das Ende eines Ziehens.
+`Axis` macht ihn vertikal, `Marks` fügt Markierungen hinzu, und `OnChangeEnd` meldet das Ende eines Ziehens oder das Loslassen einer gehaltenen Taste.
 
 ## Rating
 

@@ -77,7 +77,7 @@ base.Slider{
 }
 ```
 
-`Axis` membuatnya vertikal, `Marks` menambahkan tanda, dan `OnChangeEnd` melaporkan saat seret berhenti.
+`Axis` membuatnya vertikal, `Marks` menambahkan tanda, dan `OnChangeEnd` melaporkan saat seret berhenti atau tombol yang ditahan dilepas.
 
 ## Rating
 
