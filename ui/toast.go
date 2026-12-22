@@ -293,9 +293,10 @@ func (s ToastSwipe) direction(p ToastPlacement, rtl bool) toast.SwipeDirection {
 // area: glass cards up to 360 points wide, the newest in front and older
 // ones tucked behind it, fanning out under the pointer or a finger.
 // Reverse puts the newest farthest from the edge, as a list growing away
-// from it. Swiping one away, Swipe's way, or Escape closes it. Inset adds
-// room at the placement's edge, as for a shell's header. CloseLabel names
-// each toast's close button for assistive technology.
+// from it. Swiping one away, Swipe's way, or Escape and back closes it
+// unless NoCloseOnEscape. Inset adds room at the placement's edge, as for
+// a shell's header. CloseLabel names each toast's close button for
+// assistive technology.
 type Toasts struct {
 	Toaster    *Toaster
 	Placement  ToastPlacement
@@ -309,6 +310,8 @@ type Toasts struct {
 	StyleFunc func() core.Style
 	// NoClose omits the close button from every toast in the stack, whatever its ToastContent.NoClose.
 	NoClose bool
+	// NoCloseOnEscape leaves Escape and back to what is under the toasts instead of closing the newest toast.
+	NoCloseOnEscape bool
 	// Polite reads every toast as a status, a polite live region, rather
 	// than an alert; an error keeps its alert.
 	Polite bool
@@ -346,8 +349,9 @@ func (ts Toasts) Render(cx *core.Scope) core.Node {
 	}
 	return core.Overlay{PointerEvents: core.PointerEventsBoxNone, Style: place,
 		Children: []core.Node{toast.Stack[toastEntry, string]{TestID: ts.TestID, Placement: anchor, Reverse: ts.Reverse,
-			Motion: motion,
-			Toasts: t.shown.Get, Key: func(e toastEntry) string { return e.ID },
+			NoCloseOnEscape: ts.NoCloseOnEscape,
+			Motion:          motion,
+			Toasts:          t.shown.Get, Key: func(e toastEntry) string { return e.ID },
 			Toast: func(cx *core.Scope, e func() toastEntry) core.Node {
 				return ts.item(cx, e)
 			},
