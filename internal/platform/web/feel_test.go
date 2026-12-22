@@ -6,7 +6,6 @@ import (
 	"strings"
 	"syscall/js"
 	"testing"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -165,7 +164,7 @@ func TestAlertFieldPutsTheCaretAfterItsText(t *testing.T) {
 	}
 }
 
-// A view that follows raw touches keeps the page's text selection and long-press callout out, as pressable views and views with gestures do, so a finger held on a game's control surface selects nothing; only pressable views drop the tap highlight, and a plain view keeps the page's own (#5372).
+// A view that follows raw touches keeps the page's text selection and long-press callout out, as pressable views and views with gestures do, so a finger held on a game's control surface selects nothing; only pressable views drop the tap highlight, a plain view keeps the page's own, and a selection area that hears touches, as a tooltip's view does, still selects text (#5372).
 func TestTouchViewsKeepSelectionAndCalloutOut(t *testing.T) {
 	press := driver.EventMask(1 << driver.EventPress)
 	touch := driver.EventMask(1 << driver.EventTouch)
@@ -179,6 +178,7 @@ func TestTouchViewsKeepSelectionAndCalloutOut(t *testing.T) {
 		{"touch only", view{events: touch}, true, false},
 		{"pressable", view{events: press}, true, true},
 		{"pan", view{events: pan}, true, false},
+		{"touch selection area", view{events: touch, area: true}, false, false},
 	} {
 		decls := map[string]string{}
 		for d := range strings.SplitSeq(string(tc.v.feelCSS(nil)), ";") {
@@ -191,6 +191,9 @@ func TestTouchViewsKeepSelectionAndCalloutOut(t *testing.T) {
 				t.Errorf("%s: %s none %v, want %v (%v)", tc.name, name, got, want, decls)
 			}
 		}
+		if tc.v.area && decls["user-select"] != "text" {
+			t.Errorf("%s: user-select %q, want text (%v)", tc.name, decls["user-select"], decls)
+		}
 		if got := decls["-webkit-tap-highlight-color"] == "transparent"; got != tc.noHighlighted {
 			t.Errorf("%s: tap highlight transparent %v, want %v (%v)", tc.name, got, tc.noHighlighted, decls)
 		}
@@ -199,45 +202,18 @@ func TestTouchViewsKeepSelectionAndCalloutOut(t *testing.T) {
 
 // The browser computes the same: an OnTouch-only view and the text in it select nothing, and a plain view and its text keep the page's selection (#5372). Run in a browser: nsgo test -target web.
 func TestTouchOnlyViewComputesNoSelection(t *testing.T) {
-	g := js.Global()
-	doc := g.Get("document")
-	if !doc.Truthy() {
-		t.Skip("no document here: run with nsgo test -target web")
-	}
-	mount := doc.Call("createElement", "div")
-	mount.Set("id", "nsgo-touch-select")
-	setStyle(mount, map[string]string{"width": "200px", "height": "200px"})
-	doc.Get("body").Call("appendChild", mount)
-	defer mount.Call("remove")
-	s := open(func(*core.Scope) core.Node {
+	s, mount := mountTestApp(t, "nsgo-touch-select", 200, 200, func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(200), Height: core.Pt(200), Direction: core.Column}, Children: []core.Node{
 			core.View{TestID: "touch", Style: core.Style{Width: core.Pct(100), Height: core.Pt(100)}, OnTouch: func(core.TouchEvent) {},
 				Children: []core.Node{core.Text{Content: "HOLD ANYWHERE"}}},
 			core.View{TestID: "plain", Style: core.Style{Width: core.Pct(100), Height: core.Pt(100)},
 				Children: []core.Node{core.Text{Content: "SELECT ME"}}},
 		}}
-	}, Options{Mount: "#nsgo-touch-select"}, nil)
-	defer s.engine.Close()
-	var touchView, plainView *view
-	for deadline := time.Now().Add(5 * time.Second); (touchView == nil || plainView == nil) && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		for _, v := range s.views {
-			if v == nil {
-				continue
-			}
-			switch v.viewProps().TestID {
-			case "touch":
-				touchView = v
-			case "plain":
-				plainView = v
-			}
-		}
-	}
-	if touchView == nil || plainView == nil {
-		t.Fatal("the views never mounted")
-	}
+	})
+	touchView, plainView := waitViewByTestID(t, s, mount, "touch"), waitViewByTestID(t, s, mount, "plain")
 	s.engine.Sync()
 	selects := func(el js.Value) (string, string) {
-		cs := g.Call("getComputedStyle", el)
+		cs := js.Global().Call("getComputedStyle", el)
 		return cs.Get("userSelect").String(), cs.Call("getPropertyValue", "-webkit-user-select").String()
 	}
 	textOf := func(v *view) js.Value {
