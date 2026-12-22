@@ -533,8 +533,9 @@ final class Scrolling {
                 return;
             }
             host.scrollApplied(1);
-            if (animated) ease(Math.min(target, end), ANIMATION, false);
-            else move(Math.min(target, end));
+            target = Math.min(target, end);
+            if (animated) ease(target, ANIMATION, false);
+            else move(target);
         }
 
         private boolean shrinking() {
@@ -551,7 +552,6 @@ final class Scrolling {
         }
 
         private void finishResize() {
-            if (resizeCommands == 0) return;
             host.scrollApplied(resizeCommands);
             resizeCommands = 0;
         }
@@ -583,7 +583,11 @@ final class Scrolling {
 
         /** Stops a glide or an eased move, which ends its momentum. */
         void stop() {
-            finishResize();
+            if (resizeCommands != 0) {
+                finishResize();
+                // A tap can cancel the command without moving the view again.
+                host.scrolled(offsetX(), offsetY(), 1);
+            }
             flinger.forceFinished(true);
             if (motion != null) {
                 view.removeCallbacks(motion);

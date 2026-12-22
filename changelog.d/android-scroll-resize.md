@@ -1,3 +1,3 @@
 ### Fixed
 
-- On Android, vertical scroll views reach the requested offset as their viewport shrinks, such as when a keyboard opens.
+- Reach the requested offset in vertical Android scroll views as the viewport shrinks when the keyboard opens. (#5245 by @XYenon)
