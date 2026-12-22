@@ -853,8 +853,13 @@ var (
 
 // AnimateLayout animates the changes of the next commit that has any
 // with a: views move and resize, and appear and go, on the platform.
+// When a.OnEnd is set, it runs once on the engine goroutine under cx's
+// owner after the longest configured phase completes (accounting for phase
+// delays, durations and spring settling times; immediately under reduced
+// motion).
 func (cx *Scope) AnimateLayout(a LayoutAnimation) {
 	t := cx.tree()
 	t.layoutAnim = &a
+	t.layoutAnimOwner = cx.current()
 	t.changed = true
 }

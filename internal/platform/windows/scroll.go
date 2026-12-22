@@ -318,6 +318,13 @@ func scrollMoveShowsIndicator(v *view) bool {
 // sticky go back to their frames.
 func (w *window) setSticky(v *view, cells []driver.StickyCell) {
 	w.stickyBound.Replace(v, v.id, &v.sticky, cells, w.placeSticky, w.pinSticky)
+	var nodes []uint32
+	for _, c := range cells {
+		if c.Node != 0 {
+			nodes = append(nodes, c.Node)
+		}
+	}
+	w.animator.BindSticky(v.id, nodes)
 	w.redrawView(v)
 }
 

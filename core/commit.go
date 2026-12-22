@@ -183,12 +183,19 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.shrinkItems(len(items))
 	}
 	progressOnly := t.rt.commitProgressOnly && !t.rt.sawNonVideoProgress && t.layoutAnim == nil && !hasNonProgressItem(items)
+	var batchLA *LayoutAnimation
+	if t.layoutAnim != nil {
+		cp := *t.layoutAnim
+		cp.OnEnd = nil
+		batchLA = &cp
+		t.scheduleLayoutEnd(t.layoutAnimOwner, t.layoutAnim)
+	}
 	var b *driver.MountBatch
 	if shared {
-		t.sharedBatch = driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
+		t.sharedBatch = driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: batchLA, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
 		b = &t.sharedBatch
 	} else {
-		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: t.layoutAnim, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
+		b = &driver.MountBatch{Root: t.view.id, Items: items, LayoutAnimation: batchLA, Causes: causes, DevOnly: devOnly, ProgressOnly: progressOnly}
 	}
 	if devtools.Available && devtools.HasCommitListeners() {
 		devtools.RecordCommit(t.Graph(), int(t.id), b, t.rt.clock.Now().Sub(t.commitStart))
@@ -198,6 +205,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.devNative.pending = false
 	}
 	t.layoutAnim = nil
+	t.layoutAnimOwner = nil
 	if t.rt.checkCommits {
 		validateCommitBatch(b)
 	}
@@ -220,8 +228,55 @@ func (t *Tree) timeLayout() {
 	t.rt.causes.layout += time.Since(began)
 }
 
+func styleSettleTime(s *Style) time.Duration {
+	if s == nil {
+		return 0
+	}
+	var trDur time.Duration
+	if tr := s.Transition; tr.Duration > 0 {
+		trDur = max(tr.Delay, 0) + tr.Duration
+	}
+	return max(trDur, s.Animation.TotalDuration())
+}
+
+// scheduleLayoutEnd schedules la.OnEnd on owner once la's longest configured
+// phase finishes (immediately under reduced motion or when no phase has a
+// positive duration).
+func (t *Tree) scheduleLayoutEnd(owner *Scope, la *LayoutAnimation) {
+	if la == nil || la.OnEnd == nil || owner == nil || owner.Disposed() {
+		return
+	}
+	onEnd := la.OnEnd
+	var d time.Duration
+	if !t.root.Env().reduce.GetUntracked() {
+		d = la.End()
+	}
+	t.layoutEndSeq++
+	id := t.layoutEndSeq
+	if t.layoutEnds == nil {
+		t.layoutEnds = map[uint64]func() bool{}
+	}
+	t.within(owner, func() {
+		var cl *cleanup
+		stop := owner.AfterFunc(d, func() {
+			delete(t.layoutEnds, id)
+			if cl != nil {
+				cl.remove()
+				cl = nil
+			}
+			onEnd()
+		})
+		t.layoutEnds[id] = stop
+		cl = owner.addCleanup(func() {
+			delete(t.layoutEnds, id)
+			stop()
+		})
+	})
+}
+
 // timeTransitionEnds runs each restyled node's OnTransitionEnd once its
-// new transition's time is over, in place of an earlier wait.
+// new transition or finite keyframe animation's time is over, in place of
+// an earlier wait.
 func (t *Tree) timeTransitionEnds() {
 	reduce := t.root.Env().reduce.GetUntracked()
 	for _, n := range t.ending {
@@ -234,8 +289,8 @@ func (t *Tree) timeTransitionEnds() {
 			continue
 		}
 		var d time.Duration
-		if tr := n.style.Transition; !reduce && tr.Duration > 0 {
-			d = tr.Delay + tr.Duration
+		if !reduce {
+			d = styleSettleTime(n.style)
 		}
 		t.within(n.owner, func() {
 			n.ownExtra().endStop = n.owner.AfterFunc(d, func() {
@@ -250,8 +305,11 @@ func (t *Tree) timeTransitionEnds() {
 	t.ending = t.ending[:0]
 }
 
-// PendingTransitionEnds reports whether a live view waits for its style transition to end before its OnTransitionEnd runs. It is nsgotest's: a step takes frames until it is false.
+// PendingTransitionEnds reports whether a live view waits for its style transition or a layout animation waits for its OnEnd to run. It is nsgotest's: a step takes frames until it is false.
 func (t *Tree) PendingTransitionEnds() bool {
+	if len(t.layoutEnds) > 0 {
+		return true
+	}
 	for _, n := range t.nodes {
 		if n != nil && !n.deleted && !n.owner.Disposed() && n.endStop != nil {
 			return true

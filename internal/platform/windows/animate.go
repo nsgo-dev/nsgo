@@ -21,7 +21,8 @@ var (
 const (
 	wmTimer = 0x0113
 	// wmTick is a frame of the frame clock.
-	wmTick = 0x8000 + 7
+	wmTick            = 0x8000 + 7
+	animDeadlineTimer = 8
 
 	scrollDuration = 300 * time.Millisecond
 
@@ -30,12 +31,14 @@ const (
 
 // transition is a view's style animating from one ViewStyle to the next.
 type transition struct {
-	from, to driver.ViewStyle
-	start    time.Time // after the delay
-	duration time.Duration
-	curve    driver.Curve
-	props    driver.TransitionProperty
-	shown    driver.ViewStyle // at the last frame
+	from, to   driver.ViewStyle
+	created    time.Time
+	start      time.Time // after the delay
+	firstFrame bool
+	duration   time.Duration
+	curve      driver.Curve
+	props      driver.TransitionProperty
+	shown      driver.ViewStyle // at the last frame
 }
 
 // moving is a view's frame animating to the one it was given, as a
@@ -48,8 +51,7 @@ type moving struct {
 // Delete show it: shown multiplies its opacity, or scales it about its
 // center, by the transition's property.
 type fading struct {
-	start time.Time
-	tr    driver.LayoutTransition
+	phase driver.LayoutPhase
 	out   bool
 	from  float64 // what showed when it started going
 	shown float64 // at the last frame: 0 none of it, 1 all
@@ -146,7 +148,7 @@ func (w *window) appear(lb *layoutBatch) {
 	}
 	for _, v := range lb.inserted {
 		if !v.deleted && v.parent != nil && !lb.created[v.parent] && !lb.matched[v] {
-			v.fading = &fading{start: lb.now, tr: *lb.anim.Create}
+			v.fading = &fading{phase: driver.StartLayoutPhase(*lb.anim.Create, w.clockAt(lb.now))}
 			w.animate(v)
 		}
 	}
@@ -209,7 +211,7 @@ func (w *window) leave(v *view, lb *layoutBatch) bool {
 	slices.SortStableFunc(p.leaving, func(a, b leaving) int { return a.at - b.at })
 	v.leftFrom = p
 	w.retire(v)
-	v.fading = &fading{start: lb.now, tr: *lb.anim.Delete, out: true, from: from, shown: from}
+	v.fading = &fading{phase: driver.StartLayoutPhase(*lb.anim.Delete, w.clockAt(lb.now)), out: true, from: from, shown: from}
 	w.animate(v)
 	return true
 }
@@ -295,7 +297,14 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	if !s.Animation.Equal(v.viewStyle().Animation) || !styled {
 		v.keyframeStart = time.Now()
 		if s.Animation.Active() && !w.motionReduced() {
-			w.animate(v)
+			if s.Animation.Iterations <= 0 && !w.viewVisible(v.id) {
+				w.parkHiddenKeyframe(v)
+			} else {
+				delete(w.hiddenKeyframes, v)
+				w.animate(v)
+			}
+		} else {
+			delete(w.hiddenKeyframes, v)
 		}
 	}
 	v.style, v.styled, v.transition = s, true, nil
@@ -311,7 +320,8 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	if first == last {
 		return
 	}
-	v.transition = &transition{from: from, to: *s, start: time.Now().Add(t.Delay), duration: t.Duration,
+	now := time.Now()
+	v.transition = &transition{from: from, to: *s, created: now, start: now.Add(t.Delay), firstFrame: true, duration: t.Duration,
 		curve: t.Easing, props: props, shown: first}
 	w.animate(v)
 }
@@ -445,17 +455,101 @@ func (w *window) setClockPace(pace time.Duration) {
 	}
 }
 
+func (w *window) viewVisible(id driver.NodeID) bool {
+	v := w.view(id)
+	if v == nil || v.deleted {
+		return false
+	}
+	for steps := 0; v != nil && steps < 4096; steps++ {
+		if v.viewStyle().Hidden {
+			return false
+		}
+		if v.id == w.root {
+			return true
+		}
+		v = v.parent
+	}
+	return false
+}
+
+func (w *window) animatorWantsFrames() bool {
+	return w.animator.WantsFrames(w.viewVisible)
+}
+
+func (w *window) parkHiddenKeyframe(v *view) {
+	if w.hiddenKeyframes == nil {
+		w.hiddenKeyframes = map[*view]bool{}
+	}
+	w.hiddenKeyframes[v] = true
+}
+
+func (w *window) wakeHiddenKeyframes() {
+	for v := range w.hiddenKeyframes {
+		if v.deleted || !v.viewStyle().Animation.Active() || v.viewStyle().Animation.Iterations > 0 || w.motionReduced() {
+			delete(w.hiddenKeyframes, v)
+			continue
+		}
+		if w.viewVisible(v.id) {
+			delete(w.hiddenKeyframes, v)
+			w.animate(v)
+		}
+	}
+}
+
+func (w *window) stopAnimDeadline() {
+	if w.animDeadlineOn {
+		w.animDeadlineOn = false
+		w.animDeadlineAt = 0
+		if w.hwnd != 0 {
+			killTimerFn(w.hwnd, animDeadlineTimer)
+		}
+	}
+}
+
+func (w *window) syncAnimDeadline() {
+	if w.hwnd == 0 || w.destroying || w.ticking || !w.animator.Running() || w.animatorWantsFrames() {
+		w.stopAnimDeadline()
+		return
+	}
+	now := w.clockAt(time.Now())
+	at, ok := w.animator.Deadline(now)
+	if !ok {
+		w.stopAnimDeadline()
+		return
+	}
+	if w.animDeadlineOn && at >= w.animDeadlineAt && at-w.animDeadlineAt < 2*time.Millisecond {
+		return
+	}
+	ms := max(int64((at-now)/time.Millisecond), 1)
+	if setTimerFn(w.hwnd, animDeadlineTimer, uintptr(ms)) != 0 {
+		w.animDeadlineOn = true
+		w.animDeadlineAt = at
+	}
+}
+
+func (w *window) onAnimDeadline() {
+	w.stopAnimDeadline()
+	if w.animator.Running() {
+		w.animator.Step(w.clockAt(time.Now()))
+		w.animatedChanged()
+	}
+	w.updateClock()
+}
+
 // updateClock runs only capped animation values on a timer. Everything
 // else either starts the compositor clock or keeps it running.
 func (w *window) updateClock() {
 	if len(w.animating) > 0 || len(w.frames) > 0 || w.panelMotion.Active() || w.hud != nil {
+		w.stopAnimDeadline()
 		w.startClock()
 		return
 	}
-	if !w.animator.Running() {
+	if !w.animatorWantsFrames() {
 		w.setClockPace(frameStopped)
+		w.syncAnimDeadline()
 		return
 	}
+	w.stopAnimDeadline()
 	if rate := w.animator.FrameRate(); rate > 0 {
 		refresh := 60.0
 		for _, d := range w.env.Displays {
@@ -521,6 +615,8 @@ func (w *window) tick(now time.Time, frame frameTick) {
 			w.frames = append(w.frames, fn)
 		}
 	}
+	nowDur := w.clockAt(now)
+	displayFrame := !frame.paced
 	live := w.animating[:0]
 	for _, v := range w.animating {
 		// A view a layout animation keeps going is retired, not gone.
@@ -529,12 +625,24 @@ func (w *window) tick(now time.Time, frame frameTick) {
 		}
 		w.redrawView(v)
 		if mv := v.moving; mv != nil {
-			if _, done := mv.motion.Step(w.clockAt(now)); done {
+			var done bool
+			if displayFrame {
+				_, done = mv.motion.StepFrame(nowDur)
+			} else {
+				_, done = mv.motion.Step(nowDur)
+			}
+			if done {
 				v.moving = nil
 			}
 		}
 		if fd := v.fading; fd != nil {
-			p, done := fd.tr.At(now.Sub(fd.start))
+			var p float64
+			var done bool
+			if displayFrame {
+				p, done = fd.phase.StepFrame(nowDur)
+			} else {
+				p, done = fd.phase.Step(nowDur)
+			}
 			if fd.out {
 				fd.shown = fd.from * (1 - p)
 			} else {
@@ -549,6 +657,14 @@ func (w *window) tick(now time.Time, frame frameTick) {
 			}
 		}
 		if t := v.transition; t != nil {
+			if t.firstFrame && now.After(t.created) {
+				t.firstFrame = false
+				if displayFrame {
+					if shift, ok := driver.FirstFrameStall(0, now.Sub(t.created), 0); ok {
+						t.start = t.start.Add(shift)
+					}
+				}
+			}
 			x := 0.0
 			if now.After(t.start) {
 				x = min(float64(now.Sub(t.start))/float64(t.duration), 1)
@@ -596,7 +712,12 @@ func (w *window) tick(now time.Time, frame frameTick) {
 		if keyframed {
 			_, keyframed = v.viewStyle().Animation.At(now.Sub(v.keyframeStart))
 		}
-		if v.transition != nil || v.scrolling != nil || v.wheeling != nil || v.zooming != nil || v.moving != nil || v.fading != nil || keyframed {
+		other := v.transition != nil || v.scrolling != nil || v.wheeling != nil || v.zooming != nil || v.moving != nil || v.fading != nil
+		if !other && keyframed && v.viewStyle().Animation.Iterations <= 0 && !w.viewVisible(v.id) {
+			w.parkHiddenKeyframe(v)
+			continue
+		}
+		if other || keyframed {
 			live = append(live, v)
 		}
 	}
@@ -605,7 +726,11 @@ func (w *window) tick(now time.Time, frame frameTick) {
 	// Animated values, on the same clock: monotonic time since the window
 	// opened.
 	if w.animator.Running() {
-		w.animator.Step(now.Sub(w.epoch))
+		if displayFrame {
+			w.animator.StepFrame(nowDur)
+		} else {
+			w.animator.Step(nowDur)
+		}
 	}
 	w.animatedChanged()
 	if w.clock == nil {

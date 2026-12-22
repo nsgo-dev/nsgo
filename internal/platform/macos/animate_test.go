@@ -173,7 +173,7 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 		s.animator.Apply([]driver.AnimationOp{{Kind: driver.AnimSet, Node: 10, Value: 42}})
 		apple.WithoutAnimation(func() {
 			s.applyAnimated()
-			s.stepTransitions(s.clock() + 500*time.Millisecond)
+			s.stepTransitions(s.clock()+500*time.Millisecond, false)
 		})
 		if animFor("opacity") == 0 || animFor("borderWidth") == 0 {
 			t.Error("animated value frame cancelled unbound Core Animation transitions")

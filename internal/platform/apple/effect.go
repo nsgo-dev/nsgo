@@ -3,6 +3,8 @@
 package apple
 
 import (
+	"math"
+
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -16,14 +18,15 @@ type Effect struct {
 	layer  *ShaderLayer
 	ready  func()
 
-	pics      [4]Picture
-	before    Picture
-	hasBefore bool
-	stale     bool
-	host      objc.ID
-	holder    objc.ID
-	masked    bool
-	frame     driver.Bounds
+	pics          [4]Picture
+	before        Picture
+	hasBefore     bool
+	stale         bool
+	backdropReady bool
+	host          objc.ID
+	holder        objc.ID
+	masked        bool
+	frame         driver.Bounds
 }
 
 // EffectTarget is the native view an effect draws over for this frame.
@@ -188,9 +191,43 @@ func (fx *Effect) picture(target EffectTarget, pic *Picture, backdrop bool) bool
 	return pic.Take(target.Holder().Send(sel("layer")), -ov, -ov, w, h, target.Scale, 0)
 }
 
+// backdropArea returns the backdrop capture area in root coordinates and the
+// host's own layer when fx is ready to draw and needs a fresh backdrop picture.
+func (fx *Effect) backdropArea(target EffectTarget) (area driver.BackdropArea, rootLayer, hostLayer objc.ID, ok bool) {
+	if fx.layer == nil || target.View == 0 || target.Root == 0 || target.Scale <= 0 {
+		return driver.BackdropArea{}, 0, 0, false
+	}
+	sh := fx.shader
+	if sh == nil || sh.Role.Transitions() || !fx.layer.Drawable() || sh.Pictures&driver.PictureBackdrop == 0 {
+		return driver.BackdropArea{}, 0, 0, false
+	}
+	ov := sh.Overflow
+	b := objc.Send[CGRect](target.View, selBounds)
+	w, h := b.Size.Width+2*ov, b.Size.Height+2*ov
+	frame := driver.Bounds{
+		Origin: driver.Point{X: driver.Points(-ov), Y: driver.Points(-ov)},
+		Size:   driver.Size{Width: driver.Points(w), Height: driver.Points(h)},
+	}
+	stale := fx.stale || frame != fx.frame
+	if !stale {
+		return driver.BackdropArea{}, 0, 0, false
+	}
+	pw, ph := min(int(math.Ceil(w*target.Scale)), maxPictureSide), min(int(math.Ceil(h*target.Scale)), maxPictureSide)
+	if pw <= 0 || ph <= 0 {
+		return driver.BackdropArea{}, 0, 0, false
+	}
+	at := objc.Send[CGPoint](target.View, sel("convertPoint:toView:"), CGPoint{X: -ov, Y: -ov}, target.Root)
+	rect := driver.BackdropRect{X: at.X, Y: at.Y, W: w, H: h}
+	if !driver.BackdropRectFinite(rect) {
+		return driver.BackdropArea{}, 0, 0, false
+	}
+	return driver.BackdropArea{Rect: rect, PW: pw, PH: ph}, target.Root.Send(sel("layer")), target.View.Send(sel("layer")), true
+}
+
 // Draw attaches the effect to its host and captures the pictures it reads.
 func (fx *Effect) Draw(target EffectTarget) {
 	if fx.layer == nil || target.View == 0 {
+		fx.backdropReady = false
 		return
 	}
 	fx.attach(target)
@@ -198,6 +235,7 @@ func (fx *Effect) Draw(target EffectTarget) {
 	shows := sh != nil && (!sh.Role.Transitions() || sh.Running) && fx.layer.Drawable()
 	fx.mask(shows)
 	if !shows {
+		fx.backdropReady = false
 		return
 	}
 	ov := sh.Overflow
@@ -227,11 +265,12 @@ func (fx *Effect) Draw(target EffectTarget) {
 		if reads&driver.PictureContent != 0 {
 			fx.picture(target, &fx.pics[0], false)
 		}
-		if reads&driver.PictureBackdrop != 0 {
+		if reads&driver.PictureBackdrop != 0 && !fx.backdropReady {
 			fx.picture(target, &fx.pics[1], true)
 		}
 	}
 	fx.stale = false
+	fx.backdropReady = false
 	fx.layer.SetPictures([4]*Picture{&fx.pics[0], &fx.pics[1], &fx.pics[2], &fx.pics[3]})
 	fx.layer.Draw(target.Lanes)
 }

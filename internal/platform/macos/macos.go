@@ -431,9 +431,10 @@ type surface struct {
 	// pace is the rate the link is slowed to, 0 for the screen's highest.
 	pace float64
 	// watcher checks that the link ticks, stall ticks in its place while
-	// it does not; ticked is when a frame last ticked.
-	watcher, stall objc.ID
-	ticked         time.Time
+	// it does not; deadlineTimer wakes suppressed finite animations on time.
+	watcher, stall, deadlineTimer objc.ID
+	deadlineAt                    time.Duration
+	ticked                        time.Time
 	// waiting are the batches a frame did not get to; live the scroll
 	// views on the frame clock, armed those whose offsets wait to be
 	// committed to their bounds.
@@ -710,6 +711,7 @@ func loadAppKit() {
 		objc.MethodDef{Cmd: selTick, Fn: surfaceTick},
 		objc.MethodDef{Cmd: selWatch, Fn: surfaceWatch},
 		objc.MethodDef{Cmd: selStallTick, Fn: surfaceStallTick},
+		objc.MethodDef{Cmd: selDeadline, Fn: surfaceDeadline},
 		objc.MethodDef{Cmd: sel("draggingEntered:"), Fn: draggingEntered},
 		objc.MethodDef{Cmd: sel("draggingUpdated:"), Fn: draggingUpdated},
 		objc.MethodDef{Cmd: sel("draggingExited:"), Fn: draggingExited},
@@ -3172,6 +3174,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 			apple.EndTransaction()
 		}()
 	}
+	wasSuppressed := s.animator.Running() && !s.animatorWantsFrames()
+	preStepped := false
+	if wasSuppressed {
+		for i := range b.Items {
+			if b.Items[i].Kind == driver.ItemAnimation {
+				s.animator.Step(s.clock())
+				preStepped = true
+				break
+			}
+		}
+	}
 	for i := range b.Items {
 		it := &b.Items[i]
 		switch it.Kind {
@@ -3871,16 +3884,23 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.contentMoved(false)
 		}
 	}
+	s.animator.InvalidateVisibility()
+	if wasSuppressed && s.animatorWantsFrames() {
+		if !preStepped {
+			s.animator.Step(s.clock())
+		}
+		s.animator.MarkBoundDirty()
+	}
 	if lb != nil || s.animator.HasPending() || len(s.stickyBound) > 0 {
 		if s.inTransaction {
 			if lb != nil {
-				s.stepMotions(s.clock())
+				s.stepMotions(s.clock(), false)
 			}
 			s.applyAnimated()
 		} else {
 			apple.WithoutAnimation(func() {
 				if lb != nil {
-					s.stepMotions(s.clock())
+					s.stepMotions(s.clock(), false)
 				}
 				s.applyAnimated()
 			})
@@ -3892,9 +3912,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 	if sh := shaders.Load(); sh != nil {
 		sh.drawShaders(s)
 	}
-	if s.animator.Running() || len(s.transitions) > 0 {
+	if s.animatorWantsFrames() || len(s.transitions) > 0 {
 		s.startTicking()
 	}
+	s.syncDeadline()
 	s.reshadow()
 	if s.showFirst {
 		s.showFirst = false

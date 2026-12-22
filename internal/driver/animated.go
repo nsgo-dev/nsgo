@@ -297,9 +297,28 @@ type AnimationOp struct {
 // one commit on the platform, as React Native's LayoutAnimation does.
 // Create animates the views the commit inserts, Update those whose frame
 // changes, Delete those it removes; a nil phase leaves its changes
-// instant.
+// instant. OnEnd, when set, runs once on the engine goroutine after the
+// animation finishes (accounting for every configured phase's delay and
+// duration, or spring settling time; immediately under reduced motion).
 type LayoutAnimation struct {
 	Create, Update, Delete *LayoutTransition
+	OnEnd                  func()
+}
+
+// End returns the longest completion duration across all configured phases
+// (Create, Update and Delete), accounting for each phase's delay and
+// duration (or settling time for LayoutSpring).
+func (a *LayoutAnimation) End() time.Duration {
+	if a == nil {
+		return 0
+	}
+	var end time.Duration
+	for _, tr := range [...]*LayoutTransition{a.Create, a.Update, a.Delete} {
+		if tr != nil {
+			end = max(end, tr.End())
+		}
+	}
+	return end
 }
 
 // LayoutTransition is how one kind of change animates.
@@ -391,11 +410,101 @@ func (tr *LayoutTransition) At(elapsed time.Duration) (float64, bool) {
 
 // End is when the transition is done: Delay + Duration for timed curves, or Delay plus the unit-step settling time for LayoutSpring.
 func (tr *LayoutTransition) End() time.Duration {
-	if tr.Curve == LayoutSpring {
-		return tr.Delay + tr.springSettleDuration()
+	if tr == nil {
+		return 0
 	}
-	return tr.Delay + tr.Duration
+	delay := max(tr.Delay, 0)
+	if tr.Curve == LayoutSpring {
+		return delay + tr.springSettleDuration()
+	}
+	return delay + max(tr.Duration, 0)
 }
+
+const (
+	// firstFrameStall is the gap after an animation's first step past which
+	// a display frame assumes commit/layout work held the UI thread.
+	firstFrameStall = 50 * time.Millisecond
+	// firstFrameStep is how far along an animation counts on the display
+	// frame after a stalled first one (one 60 Hz frame).
+	firstFrameStep = time.Second / 60
+)
+
+// FirstFrameStall reports how far to shift an animation's start forward when
+// its first step was at first and the next display frame arrives at now.
+// rate is the animation's capped frame rate in Hz (0 for uncapped).
+// It returns (shift, true) only when now-first exceeds max(50ms, 2/rate).
+func FirstFrameStall(first, now time.Duration, rate float64) (time.Duration, bool) {
+	limit := firstFrameStall
+	if rate > 0 {
+		if twoFrames := time.Duration(float64(2*time.Second) / rate); twoFrames > limit {
+			limit = twoFrames
+		}
+	}
+	gap := now - first
+	if gap > limit {
+		return gap - firstFrameStep, true
+	}
+	return 0, false
+}
+
+// LayoutPhase tracks a Create or Delete phase of a LayoutAnimation with
+// first-frame stall protection for display frames (StepFrame) while keeping
+// real time for deadline steps (Step).
+type LayoutPhase struct {
+	tr         LayoutTransition
+	start      time.Duration
+	firstFrame bool
+	done       bool
+}
+
+// StartLayoutPhase begins a layout appear/disappear phase at start.
+func StartLayoutPhase(tr LayoutTransition, start time.Duration) LayoutPhase {
+	return LayoutPhase{
+		tr:         tr,
+		start:      start,
+		firstFrame: tr.Curve != LayoutKeyboard,
+	}
+}
+
+// Step advances p in real time (used for deadline steps and tests).
+func (p *LayoutPhase) Step(now time.Duration) (float64, bool) {
+	if p.done {
+		return 1, true
+	}
+	if now > p.start {
+		p.firstFrame = false
+	}
+	v, done := p.tr.At(now - p.start)
+	if done {
+		p.done = true
+	}
+	return v, done
+}
+
+// StepFrame advances p for a display frame: if the display frame after its
+// first step was stalled past 50 ms, the start shifts forward once so the
+// animation begins from about that frame.
+func (p *LayoutPhase) StepFrame(now time.Duration) (float64, bool) {
+	if p.done {
+		return 1, true
+	}
+	if p.firstFrame && now > p.start {
+		p.firstFrame = false
+		if shift, ok := FirstFrameStall(p.start, now, 0); ok {
+			p.start += shift
+		}
+	}
+	return p.Step(now)
+}
+
+// Transition returns the phase's transition configuration.
+func (p *LayoutPhase) Transition() LayoutTransition { return p.tr }
+
+// Deadline returns when p finishes on its current start time.
+func (p *LayoutPhase) Deadline() time.Duration { return p.start + p.tr.End() }
+
+// Done reports whether p has finished.
+func (p *LayoutPhase) Done() bool { return p.done }
 
 // RubberBand resists x past lo and hi as a scroll view's edge resists a
 // drag, with UIKit's constant: past a bound it moves less the farther it

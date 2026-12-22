@@ -12,18 +12,20 @@ import (
 
 // LayoutMotion is a view's part of a layout animation on the frame clock: its frame moving, its velocity kept as a spring retargets, or the view appearing.
 type LayoutMotion struct {
-	Frame       *driver.LayoutMotion
-	Appear      *driver.LayoutTransition
-	AppearStart time.Duration
+	Frame            *driver.LayoutMotion
+	Appear           *driver.LayoutTransition
+	AppearStart      time.Duration
+	AppearFirstFrame bool
 }
 
 // LayoutGhost is a removed view kept alive until its exit ends.
 type LayoutGhost struct {
-	native  objc.ID
-	opacity float32
-	tr      *driver.LayoutTransition
-	start   time.Duration
-	geom    TransformGeometry
+	native     objc.ID
+	opacity    float32
+	tr         *driver.LayoutTransition
+	start      time.Duration
+	firstFrame bool
+	geom       TransformGeometry
 }
 
 var (
@@ -39,10 +41,11 @@ var (
 func NewLayoutGhost(native objc.ID, transition *driver.LayoutTransition, start time.Duration) *LayoutGhost {
 	layer := objc.ID(Msg(native, layoutLayer))
 	g := &LayoutGhost{
-		native:  native,
-		opacity: objc.Send[float32](layer, layoutOpacity),
-		tr:      transition,
-		start:   start,
+		native:     native,
+		opacity:    objc.Send[float32](layer, layoutOpacity),
+		tr:         transition,
+		start:      start,
+		firstFrame: transition != nil && transition.Curve != driver.LayoutKeyboard,
 	}
 	if transition != nil && transition.Property == driver.LayoutScale {
 		size, anchor := resolveTransformGeometry(layer, nil)
@@ -73,8 +76,17 @@ func InLayoutGhost(ghosts []*LayoutGhost, native objc.ID) bool {
 	return false
 }
 
-// StepLayoutMotions advances the mounted views and retires completed exits. The caller supplies view identity, placement and restyling for its toolkit.
+// StepLayoutMotions advances the mounted views and retires completed exits in real time (used for commits, deadline steps and tests). The caller supplies view identity, placement and restyling for its toolkit.
 func StepLayoutMotions[V comparable](now time.Duration, motions map[V]*LayoutMotion, ghosts []*LayoutGhost, current func(V) bool, place func(V, driver.Bounds), restyle func(V)) []*LayoutGhost {
+	return stepLayoutMotions(now, false, motions, ghosts, current, place, restyle)
+}
+
+// StepLayoutMotionsFrame advances the mounted views and retires completed exits for a display frame, applying first-frame stall protection when the UI thread was held after a motion started.
+func StepLayoutMotionsFrame[V comparable](now time.Duration, motions map[V]*LayoutMotion, ghosts []*LayoutGhost, current func(V) bool, place func(V, driver.Bounds), restyle func(V)) []*LayoutGhost {
+	return stepLayoutMotions(now, true, motions, ghosts, current, place, restyle)
+}
+
+func stepLayoutMotions[V comparable](now time.Duration, displayFrame bool, motions map[V]*LayoutMotion, ghosts []*LayoutGhost, current func(V) bool, place func(V, driver.Bounds), restyle func(V)) []*LayoutGhost {
 	for view, m := range motions {
 		if !current(view) {
 			delete(motions, view)
@@ -82,7 +94,13 @@ func StepLayoutMotions[V comparable](now time.Duration, motions map[V]*LayoutMot
 		}
 		done := true
 		if m.Frame != nil {
-			shown, end := m.Frame.Step(now)
+			var shown driver.Bounds
+			var end bool
+			if displayFrame {
+				shown, end = m.Frame.StepFrame(now)
+			} else {
+				shown, end = m.Frame.Step(now)
+			}
 			place(view, shown)
 			if end {
 				m.Frame = nil
@@ -91,6 +109,14 @@ func StepLayoutMotions[V comparable](now time.Duration, motions map[V]*LayoutMot
 			}
 		}
 		if m.Appear != nil {
+			if now > m.AppearStart && m.AppearFirstFrame {
+				m.AppearFirstFrame = false
+				if displayFrame {
+					if shift, ok := driver.FirstFrameStall(m.AppearStart, now, 0); ok {
+						m.AppearStart += shift
+					}
+				}
+			}
 			if _, end := m.Appear.At(now - m.AppearStart); end {
 				m.Appear = nil
 			} else {
@@ -104,6 +130,14 @@ func StepLayoutMotions[V comparable](now time.Duration, motions map[V]*LayoutMot
 	}
 	live := ghosts[:0]
 	for _, g := range ghosts {
+		if now > g.start && g.firstFrame {
+			g.firstFrame = false
+			if displayFrame {
+				if shift, ok := driver.FirstFrameStall(g.start, now, 0); ok {
+					g.start += shift
+				}
+			}
+		}
 		p, end := g.tr.At(now - g.start)
 		layer := objc.ID(Msg(g.native, layoutLayer))
 		if g.tr.Property == driver.LayoutScale {

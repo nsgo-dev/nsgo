@@ -933,7 +933,7 @@ func (w *window) place(v *view, parent matrix, x, y, perspective driver.Points, 
 	}
 	if fd := v.fading; fd != nil {
 		// Appearing or going: faded, or scaled about its center first.
-		if fd.tr.Property == driver.LayoutScale {
+		if fd.phase.Transition().Property == driver.LayoutScale {
 			if fd.shown <= 0 {
 				return placing{}, false
 			}

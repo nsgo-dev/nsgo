@@ -351,10 +351,12 @@ type surface struct {
 	selecting *selection
 
 	// The frame clock and what it animates.
-	animator *driver.Animator
-	epoch    time.Time
-	link     objc.ID // the CADisplayLink
-	ticking  bool
+	animator      *driver.Animator
+	epoch         time.Time
+	link          objc.ID // the CADisplayLink
+	deadlineTimer objc.ID
+	deadlineAt    time.Duration
+	ticking       bool
 	// pace is the rate the link is slowed to, 0 for the screen's highest.
 	pace                       float64
 	preferredRate, appliedRate apple.CAFrameRateRange
@@ -492,6 +494,7 @@ func loadUIKit() {
 		objc.MethodDef{Cmd: sel("layoutSubviews"), Fn: surfaceLayout},
 		objc.MethodDef{Cmd: selApply, Fn: surfaceApply},
 		objc.MethodDef{Cmd: selTick, Fn: surfaceTick},
+		objc.MethodDef{Cmd: selDeadline, Fn: surfaceDeadline},
 		objc.MethodDef{Cmd: sel("traitCollectionDidChange:"), Fn: func(self objc.ID, cmd objc.SEL, previous objc.ID) {
 			apple.Super(self, cmd, previous)
 			if v := views[self]; v != nil {
@@ -821,7 +824,7 @@ func attachScene(cfg driver.SurfaceConfig) {
 	s.engine.ResizeWithEnvironment(size, s.geometry(size), s.env)
 	s.observe()
 	s.observeShares()
-	if s.frameWanted.Load() || s.animator.Running() {
+	if s.frameWanted.Load() || s.animatorWantsFrames() {
 		s.startTicking()
 	}
 }
@@ -1026,7 +1029,7 @@ func (s *surface) reconnect(scene objc.ID) {
 		runner.sendLaunchLinks()
 		runner.sendLaunchFiles()
 	}
-	if s.perf != nil || s.frameWanted.Load() || s.animator.Running() || len(s.motions) > 0 || len(s.transitions) > 0 {
+	if s.perf != nil || s.frameWanted.Load() || s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 {
 		s.startTicking()
 	}
 }
@@ -1867,6 +1870,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 	s.coverScreens(b.Items)
 	var transitions map[*view]uint32
+	wasSuppressed := s.animator.Running() && !s.animatorWantsFrames()
+	preStepped := false
+	if wasSuppressed {
+		for i := range b.Items {
+			if b.Items[i].Kind == driver.ItemAnimation {
+				s.animator.Step(s.clock())
+				preStepped = true
+				break
+			}
+		}
+	}
 	for i := range b.Items {
 		it := &b.Items[i]
 		switch it.Kind {
@@ -2567,9 +2581,16 @@ func (s *surface) apply(b *driver.MountBatch) {
 	for _, v := range s.ownTexts {
 		v.updateOwnSelection()
 	}
+	s.animator.InvalidateVisibility()
+	if wasSuppressed && s.animatorWantsFrames() {
+		if !preStepped {
+			s.animator.Step(s.clock())
+		}
+		s.animator.MarkBoundDirty()
+	}
 	apple.WithoutAnimation(func() {
 		if lb != nil {
-			s.stepMotions(s.clock())
+			s.stepMotions(s.clock(), false)
 		}
 		s.pullBackResizedScrolls()
 		s.revisit()
@@ -2583,9 +2604,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 	}
 	s.updatePictureInPictureVideos()
 	s.dirtyPictureInPictures()
-	if s.animator.Running() || len(s.transitions) > 0 {
+	if s.animatorWantsFrames() || len(s.transitions) > 0 {
 		s.startTicking()
 	}
+	s.syncDeadline()
 }
 
 // finish updates modals and starts their entrances once a batch's frames are set.

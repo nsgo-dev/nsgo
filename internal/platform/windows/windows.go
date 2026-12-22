@@ -610,7 +610,10 @@ type window struct {
 	keyMatcher       driver.KeyMatcher
 	hotKeys          map[uint32]struct{} // the registered global shortcuts
 	animating        []*view
+	hiddenKeyframes  map[*view]bool
 	ticking          bool
+	animDeadlineOn   bool
+	animDeadlineAt   time.Duration
 	clock            *frameClock // made as it first ticks
 	// The engine goroutine sets frameWanted when the app needs a display
 	// frame. A clock already at fullRate serves it without a window message.
@@ -1839,6 +1842,17 @@ func (w *window) apply(b *driver.MountBatch) {
 	compact := func(p *view) {
 		p.children = slices.DeleteFunc(p.children, func(c *view) bool { return c.parent != p })
 	}
+	wasSuppressed := w.animator.Running() && !w.animatorWantsFrames()
+	preStepped := false
+	if wasSuppressed {
+		for i := range b.Items {
+			if b.Items[i].Kind == driver.ItemAnimation {
+				w.animator.Step(w.clockAt(time.Now()))
+				preStepped = true
+				break
+			}
+		}
+	}
 	for i := range b.Items {
 		it := &b.Items[i]
 		// An exit animation records the departing view's current sibling index.
@@ -2497,8 +2511,17 @@ func (w *window) apply(b *driver.MountBatch) {
 	w.root = b.Root
 	w.uiaMounting = false
 	w.appear(lb)
+	w.animator.InvalidateVisibility()
+	if wasSuppressed && w.animatorWantsFrames() {
+		if !preStepped {
+			w.animator.Step(w.clockAt(time.Now()))
+		}
+		w.animator.MarkBoundDirty()
+	}
+	w.wakeHiddenKeyframes()
 	// Bindings change with the batch's views.
 	w.animatedChanged()
+	w.updateClock()
 	w.updateDrop()
 	for _, v := range rescroll {
 		// Late commits retain the refresh room even after its animation ends.
@@ -4017,6 +4040,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.passAround()
 		case deviceLostTimer:
 			w.onDeviceLostTimer()
+		case animDeadlineTimer:
+			w.onAnimDeadline()
 		default:
 			w.richEditTimer(wParam)
 		}

@@ -319,6 +319,7 @@ func embedMoved(self objc.ID, cmd objc.SEL) {
 
 // dropLink lets the display link go, which holds the view.
 func (s *surface) dropLink() {
+	s.stopDeadline()
 	if s.link != 0 {
 		s.link.Send(sel("invalidate"))
 		s.link.Send(selRelease)

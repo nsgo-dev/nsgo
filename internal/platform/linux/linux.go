@@ -326,12 +326,16 @@ type window struct {
 	deviceSamples        []driver.PointerSample // the samples GDK merged into the motion being handled
 	keyLayoutGroup       int32
 	animating            []*view
+	hiddenKeyframes      map[*view]bool
 	ticking              bool
-	// tickID is the surface's tick callback and watchID the timer watching it while the clock runs; ticked is when the frame clock last ticked.
-	tickID, watchID uint32
-	ticked          time.Time
-	answer          inputAnswer
-	popupSyncPosted bool
+	// tickID is the surface's tick callback, watchID the timer watching it
+	// while the clock runs, and deadlineID a one-shot timer for suppressed
+	// finite animations.
+	tickID, watchID, deadlineID uint32
+	deadlineAt                  time.Duration
+	ticked                      time.Time
+	answer                      inputAnswer
+	popupSyncPosted             bool
 	// frameWanted is set while the app waits for a display frame, by the
 	// engine goroutine; clockOn mirrors ticking for it, as a running clock
 	// serves the frame without a hop to the main loop.
@@ -1513,6 +1517,7 @@ func (w *window) shutdown(forced bool) {
 		fn(w)
 	}
 	w.closeDockMenu()
+	w.stopDeadline()
 	if w.ticking {
 		gtkWidgetRemoveTickCallback(w.surface, w.tickID)
 		gSourceRemove(w.watchID)
@@ -1673,6 +1678,17 @@ func (w *window) apply(b *driver.MountBatch) {
 	var selections map[*view]bool
 	lb := w.newLayoutBatch(b)
 	w.prepareRoles(b)
+	wasSuppressed := w.animator.Running() && !w.animatorWantsFrames()
+	preStepped := false
+	if wasSuppressed {
+		for i := range b.Items {
+			if b.Items[i].Kind == driver.ItemAnimation {
+				w.animator.Step(w.monotonic(time.Now()))
+				preStepped = true
+				break
+			}
+		}
+	}
 	var detached driver.DetachBatch[view]
 	for i := range b.Items {
 		it := &b.Items[i]
@@ -2468,7 +2484,19 @@ func (w *window) apply(b *driver.MountBatch) {
 		}
 	}
 	// Bindings change with the batch, and its views exist now.
+	w.animator.InvalidateVisibility()
+	if wasSuppressed && w.animatorWantsFrames() {
+		if !preStepped {
+			w.animator.Step(w.monotonic(time.Now()))
+		}
+		w.animator.MarkBoundDirty()
+	}
+	w.wakeHiddenKeyframes()
 	w.showAnimated()
+	if w.animatorWantsFrames() {
+		w.startClock()
+	}
+	w.syncDeadline()
 	w.updateDropTarget()
 	w.updateValueDropTarget()
 	for _, v := range rescroll {

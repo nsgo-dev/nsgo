@@ -143,6 +143,9 @@ type Tree struct {
 	orientationErrors []*screenErrorHandler
 	anim              animations
 	layoutAnim        *LayoutAnimation
+	layoutAnimOwner   *Scope
+	layoutEnds        map[uint64]func() bool
+	layoutEndSeq      uint64
 	fontScale         float32
 	// ratio is the device pixels per point layout rounds to.
 	ratio      float32

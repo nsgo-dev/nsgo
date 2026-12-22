@@ -96,6 +96,13 @@ func (s *surface) setSticky(v *view, cells []driver.StickyCell) {
 		}
 		s.placeTrack(cell)
 	}
+	var stickyNodes []uint32
+	for _, r := range cells {
+		if r.Node != 0 {
+			stickyNodes = append(stickyNodes, r.Node)
+		}
+	}
+	s.animator.BindSticky(v.id, stickyNodes)
 }
 
 // replaceBound places again the sticky cells whose insets follow

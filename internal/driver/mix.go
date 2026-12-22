@@ -9,12 +9,13 @@ import (
 
 // StyleTransition steps a subset of ViewStyle properties on a backend's frame clock from one style to another.
 type StyleTransition struct {
-	from, to ViewStyle
-	start    time.Duration
-	delay    time.Duration
-	duration time.Duration
-	curve    Curve
-	props    TransitionProperty
+	from, to   ViewStyle
+	start      time.Duration
+	firstFrame bool
+	delay      time.Duration
+	duration   time.Duration
+	curve      Curve
+	props      TransitionProperty
 }
 
 // StartStyleTransition starts, keeps or retargets a transition over props from prevStyle to nextStyle at now, ignoring differences covered by anim. It returns nil when nextStyle carries no transition for props or no unbound property in props changed.
@@ -48,7 +49,7 @@ func StartStyleTransition(prev *StyleTransition, prevStyle, nextStyle ViewStyle,
 		return nil
 	}
 	return &StyleTransition{
-		from: from, to: nextStyle, start: now,
+		from: from, to: nextStyle, start: now, firstFrame: true,
 		delay: tr.Delay, duration: tr.Duration, curve: tr.Easing, props: props,
 	}
 }
@@ -56,8 +57,28 @@ func StartStyleTransition(prev *StyleTransition, prevStyle, nextStyle ViewStyle,
 // Props returns the transition property groups st steps.
 func (st *StyleTransition) Props() TransitionProperty { return st.props }
 
-// At returns the style shown at now and whether the transition has finished.
+// Deadline returns when st finishes on its current start time.
+func (st *StyleTransition) Deadline() time.Duration {
+	return st.start + max(st.delay, 0) + max(st.duration, 0)
+}
+
+// StepFrame returns the style shown on a display frame at now, shifting st's
+// start once if the first display frame arrived after a stall (> 50 ms).
+func (st *StyleTransition) StepFrame(now time.Duration) (ViewStyle, bool) {
+	if st.firstFrame && now > st.start {
+		st.firstFrame = false
+		if shift, ok := FirstFrameStall(st.start, now, 0); ok {
+			st.start += shift
+		}
+	}
+	return st.At(now)
+}
+
+// At returns the style shown at now in real time and whether the transition has finished.
 func (st *StyleTransition) At(now time.Duration) (ViewStyle, bool) {
+	if now > st.start {
+		st.firstFrame = false
+	}
 	elapsed := now - st.start - st.delay
 	if elapsed <= 0 {
 		return MixStyles(st.from, st.to, 0, st.props), false

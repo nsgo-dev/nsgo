@@ -80,7 +80,7 @@ func (host LayoutHost[V]) Appear(v V, batch *LayoutBatch, parent driver.NodeID) 
 		return
 	}
 	m := host.motion(v)
-	m.Appear, m.AppearStart = batch.Animation.Create, host.Now()
+	m.Appear, m.AppearStart, m.AppearFirstFrame = batch.Animation.Create, host.Now(), batch.Animation.Create.Curve != driver.LayoutKeyboard
 	host.Tick()
 }
 

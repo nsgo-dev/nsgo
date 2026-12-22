@@ -109,6 +109,7 @@ var (
 	cbMenuIconVisible       uintptr
 	cbTick                  uintptr
 	cbTickWatch             uintptr
+	cbDeadline              uintptr
 	cbYield                 uintptr
 	cbRevealLayout          uintptr
 
@@ -199,6 +200,7 @@ func init() {
 	cbMenuActivate = newCallback(menuActivateCallback)
 	cbTick = newCallback(tickCallback)
 	cbTickWatch = newCallback(tickWatchCallback)
+	cbDeadline = newCallback(deadlineCallback)
 	cbYield = newCallback(yieldCallback)
 	cbRevealLayout = newCallback(revealLayoutCallback)
 	cbWaylandExported = newCallback(waylandExportedCallback)

@@ -970,6 +970,17 @@ func (r *Ref) Frame() (Bounds, bool) {
 	return r.n.frame, true
 }
 
+// TransitionTime returns how long the element's style transitions (delay plus
+// duration) and finite keyframe animation (delay plus iterations times cycle
+// duration; endless animations count 0) run, whichever ends last, or 0 while
+// the element is not mounted.
+func (r *Ref) TransitionTime() time.Duration {
+	if r == nil || r.n == nil || r.n.deleted {
+		return 0
+	}
+	return styleSettleTime(r.n.style)
+}
+
 // Focus moves keyboard focus to a text field or, on desktops, the web, Android and iOS/tvOS, an enabled pressable or Focusable view. Plain, hidden and NoFocus views and views below a modal do not take focus. Under a confined owner it does only as Scope.Confine allows. It does nothing in unplaced Holder content, with no focus deferred until it is placed again.
 func (r *Ref) Focus() {
 	if r.placed() && r.t.mayMoveFocus(r.n.owner) {

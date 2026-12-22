@@ -6175,7 +6175,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     continue;
                 }
                 if (n.motion != null) {
-                    boolean finished = n.motion.step(now);
+                    boolean finished = n.motion.stepFrame(now);
                     place(n, n.motion.shown.clone());
                     if (finished) n.motion = null;
                 }

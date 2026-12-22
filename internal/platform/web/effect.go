@@ -40,11 +40,12 @@ type effect struct {
 	host   *view
 	// pics are content, backdrop, from and to; before the picture an
 	// ItemShaderTransition took, which the Shader that follows places.
-	pics      [4]fxPicture
-	before    fxPicture
-	hasBefore bool
-	stale     bool
-	shown     bool
+	pics          [4]fxPicture
+	before        fxPicture
+	hasBefore     bool
+	stale         bool
+	backdropReady bool
+	shown         bool
 }
 
 // fxPicture is a 2D canvas painted from the DOM and its texture in the
@@ -178,13 +179,25 @@ func (s *surface) paintPicture(pic *fxPicture, host *view, ov float64, backdrop 
 	return true
 }
 
+type backdropStop struct {
+	el     js.Value
+	pic    *fxPicture
+	ox, oy int
+	pw, ph int
+	copied bool
+}
+
 // painter paints elements into a 2D context, the page's point (x0, y0) at
 // its origin; stop ends the painting where it comes, as a backdrop ends at
-// its view.
+// its view. stops handles shared backdrop captures for multiple non-overlapping
+// readers in one DOM pass, copying each reader's slice as its element is reached.
 type painter struct {
 	ctx            js.Value
+	sharedCanvas   js.Value
 	x0, y0         float64
 	stop           js.Value
+	stops          []backdropStop
+	copied         int
 	stopped        bool
 	includeEffects bool
 	pictures       js.Value // loaded NSGo image layers, when capturing
@@ -208,6 +221,31 @@ func (p *painter) element(el js.Value, alpha float64) {
 	if !p.stop.IsUndefined() && el.Equal(p.stop) {
 		p.stopped = true
 		return
+	}
+	for i := range p.stops {
+		st := &p.stops[i]
+		if !st.copied && el.Equal(st.el) {
+			if st.pic.canvas.IsUndefined() {
+				st.pic.canvas = js.Global().Get("document").Call("createElement", "canvas")
+			}
+			pw, ph := float64(st.pw), float64(st.ph)
+			if st.pic.w != pw || st.pic.h != ph {
+				st.pic.canvas.Set("width", pw)
+				st.pic.canvas.Set("height", ph)
+				st.pic.w, st.pic.h = pw, ph
+			}
+			dst := st.pic.canvas.Call("getContext", "2d")
+			dst.Call("setTransform", 1, 0, 0, 1, 0, 0)
+			dst.Call("clearRect", 0, 0, pw, ph)
+			dst.Call("drawImage", p.sharedCanvas, st.ox, st.oy, st.pw, st.ph, 0, 0, st.pw, st.ph)
+			st.pic.fresh = true
+			st.copied = true
+			p.copied++
+			if p.copied == len(p.stops) {
+				p.stopped = true
+			}
+			return
+		}
 	}
 	if !p.includeEffects && el.Get("classList").Call("contains", "nsgo-fx-out").Bool() {
 		return
@@ -399,8 +437,163 @@ func sameOrigin(img js.Value) bool {
 }
 
 // drawEffects paints what changed of the effects that show and draws
-// them, in an animation frame.
+// them, in an animation frame. Nearby non-overlapping backdrop readers whose
+// boxes do not meet another drawing shader share one paintTree pass.
 func (s *surface) drawEffects() {
+	type reader struct {
+		v    *view
+		host *view
+		fx   *effect
+		area driver.BackdropArea
+	}
+	type shaderBox struct {
+		v    *view
+		rect driver.BackdropRect
+	}
+	ratio := float64(s.env.PixelRatio)
+	if ratio <= 0 {
+		ratio = 1
+	}
+	var readers []reader
+	var boxes []shaderBox
+	for v := range s.effects {
+		if s.view(v.id) != v || v.fx == nil {
+			delete(s.effects, v)
+			continue
+		}
+		fx := v.fx
+		if fx.gl == nil || fx.shader == nil || fx.gl.gl.IsNull() {
+			continue
+		}
+		host := s.effectHost(v)
+		if host == nil || host.size.Width <= 0 || host.size.Height <= 0 {
+			continue
+		}
+		sh := fx.shader
+		if sh.Role.Transitions() && !sh.Running {
+			continue
+		}
+		ov := sh.Overflow
+		r := host.el.Call("getBoundingClientRect")
+		rect := driver.BackdropRect{
+			X: r.Get("left").Float() - ov,
+			Y: r.Get("top").Float() - ov,
+			W: float64(host.size.Width) + 2*ov,
+			H: float64(host.size.Height) + 2*ov,
+		}
+		boxes = append(boxes, shaderBox{v: v, rect: rect})
+		if fx.stale && !sh.Role.Transitions() && sh.Pictures&driver.PictureBackdrop != 0 && host != s.root && s.root != nil {
+			pw := int(math.Min(math.Ceil(rect.W*ratio), 4096))
+			ph := int(math.Min(math.Ceil(rect.H*ratio), 4096))
+			if pw > 0 && ph > 0 {
+				readers = append(readers, reader{
+					v:    v,
+					host: host,
+					fx:   fx,
+					area: driver.BackdropArea{Rect: rect, PW: pw, PH: ph},
+				})
+			}
+		}
+	}
+	for _, sv := range s.shading {
+		if sv == nil || s.view(sv.id) != sv || sv.size.Width <= 0 || sv.size.Height <= 0 {
+			continue
+		}
+		r := sv.el.Call("getBoundingClientRect")
+		boxes = append(boxes, shaderBox{
+			v: sv,
+			rect: driver.BackdropRect{
+				X: r.Get("left").Float(),
+				Y: r.Get("top").Float(),
+				W: float64(sv.size.Width),
+				H: float64(sv.size.Height),
+			},
+		})
+	}
+	if len(readers) >= 2 && s.root != nil {
+		// Any reader whose box meets another drawing shader keeps its own picture.
+		shareable := readers[:0]
+		for _, rd := range readers {
+			meetsOther := false
+			for _, b := range boxes {
+				if b.v != rd.v && driver.BackdropRectsMeet(rd.area.Rect, b.rect) {
+					meetsOther = true
+					break
+				}
+			}
+			if !meetsOther {
+				shareable = append(shareable, rd)
+			}
+		}
+		if len(shareable) >= 2 {
+			areas := make([]driver.BackdropArea, len(shareable))
+			for i, rd := range shareable {
+				areas[i] = rd.area
+			}
+			for _, cluster := range driver.ClusterBackdrops(areas, ratio, 4096) {
+				clusterAreas := make([]driver.BackdropArea, len(cluster))
+				for i, idx := range cluster {
+					clusterAreas[i] = shareable[idx].area
+				}
+				cut, ok := driver.CutBackdrops(clusterAreas, ratio, 4096)
+				if !ok {
+					continue
+				}
+				if s.sharedBackdrop.IsUndefined() {
+					s.sharedBackdrop = s.doc.Call("createElement", "canvas")
+				}
+				if s.sharedBackdrop.Get("width").Int() != cut.PW || s.sharedBackdrop.Get("height").Int() != cut.PH {
+					s.sharedBackdrop.Set("width", cut.PW)
+					s.sharedBackdrop.Set("height", cut.PH)
+				}
+				ctx := s.sharedBackdrop.Call("getContext", "2d")
+				ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)
+				ctx.Call("clearRect", 0, 0, cut.PW, cut.PH)
+				ctx.Call("setTransform", float64(cut.PW)/cut.Union.W, 0, 0, float64(cut.PH)/cut.Union.H, 0, 0)
+				for _, v := range s.views {
+					if v != nil && v.gpu != nil {
+						v.gpu.prepareCapture()
+					}
+				}
+				stops := make([]backdropStop, len(cluster))
+				var unhid []js.Value
+				for i, idx := range cluster {
+					rd := shareable[idx]
+					off := cut.Offsets[i]
+					list := rd.host.el.Get("classList")
+					if list.Call("contains", "nsgo-fx").Bool() {
+						list.Call("remove", "nsgo-fx")
+						unhid = append(unhid, list)
+					}
+					stops[i] = backdropStop{
+						el:  rd.host.el,
+						pic: &rd.fx.pics[1],
+						ox:  off[0],
+						oy:  off[1],
+						pw:  rd.area.PW,
+						ph:  rd.area.PH,
+					}
+				}
+				p := painter{
+					ctx:          ctx,
+					sharedCanvas: s.sharedBackdrop,
+					x0:           cut.Union.X,
+					y0:           cut.Union.Y,
+					stops:        stops,
+				}
+				p.element(s.root.el, 1)
+				p.lang.Done(ctx)
+				for _, list := range unhid {
+					list.Call("add", "nsgo-fx")
+				}
+				for i, idx := range cluster {
+					if p.stops[i].copied {
+						shareable[idx].fx.backdropReady = true
+					}
+				}
+			}
+		}
+	}
 	for v := range s.effects {
 		if s.view(v.id) != v || v.fx == nil {
 			delete(s.effects, v)
@@ -442,11 +635,12 @@ func (s *surface) drawEffect(v *view) {
 		if sh.Pictures&driver.PictureContent != 0 {
 			s.paintPicture(&fx.pics[0], host, ov, false)
 		}
-		if sh.Pictures&driver.PictureBackdrop != 0 && host != s.root {
+		if sh.Pictures&driver.PictureBackdrop != 0 && host != s.root && !fx.backdropReady {
 			s.paintPicture(&fx.pics[1], host, ov, true)
 		}
 	}
 	fx.stale = false
+	fx.backdropReady = false
 	w, h := float64(host.size.Width)+2*ov, float64(host.size.Height)+2*ov
 	setStyle(fx.canvas, map[string]string{"left": webstyle.Px(driver.Points(-ov)), "top": webstyle.Px(driver.Points(-ov)), "width": webstyle.Px(driver.Points(w)), "height": webstyle.Px(driver.Points(h))})
 	drew := s.drawGL(fx.gl, fx.canvas, v.id, w, h, func(i int) (js.Value, float64, float64) {

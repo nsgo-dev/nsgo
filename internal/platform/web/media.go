@@ -65,9 +65,76 @@ func (s *surface) wantsTicking() bool {
 	return !s.closed && (s.perf != nil || s.animating())
 }
 
+func (s *surface) viewVisible(id driver.NodeID) bool {
+	v := s.view(id)
+	if v == nil {
+		return false
+	}
+	for steps := 0; v != nil && steps < 4096; steps++ {
+		if v.viewStyle().Hidden {
+			return false
+		}
+		if v == s.root {
+			return true
+		}
+		v = v.parent
+	}
+	return false
+}
+
+func (s *surface) animatorWantsFrames() bool {
+	return s.animator.WantsFrames(s.viewVisible)
+}
+
+func (s *surface) stopDeadline() {
+	if s.deadlineID.Truthy() && js.Global().Get("clearTimeout").Type() == js.TypeFunction {
+		js.Global().Call("clearTimeout", s.deadlineID)
+	}
+	s.deadlineID = js.Undefined()
+	s.deadlineAt = 0
+}
+
+func (s *surface) syncDeadline() {
+	if s.closed || s.ticking || !s.animator.Running() || s.animatorWantsFrames() {
+		s.stopDeadline()
+		return
+	}
+	now := s.clock()
+	at, ok := s.animator.Deadline(now)
+	if !ok {
+		s.stopDeadline()
+		return
+	}
+	if s.deadlineID.Truthy() && at >= s.deadlineAt && at-s.deadlineAt < 2*time.Millisecond {
+		return
+	}
+	s.stopDeadline()
+	if s.deadlineFn.IsUndefined() {
+		s.deadlineFn = js.FuncOf(func(js.Value, []js.Value) any {
+			s.deadlineID = js.Undefined()
+			s.deadlineAt = 0
+			if s.closed {
+				return nil
+			}
+			if s.animator.Running() {
+				s.animator.Step(s.clock())
+				s.applyAnimated()
+			}
+			if s.animatorWantsFrames() {
+				s.startTicking()
+			}
+			s.syncDeadline()
+			return nil
+		})
+	}
+	ms := max(int((at-now)/time.Millisecond), 1)
+	s.deadlineAt = at
+	s.deadlineID = js.Global().Call("setTimeout", s.deadlineFn, ms)
+}
+
 // animating reports whether something other than the performance monitor needs the next animation frame.
 func (s *surface) animating() bool {
-	return s.animator.Running() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 || s.frameWanted || s.geometryAnimating()
+	return s.animatorWantsFrames() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 || s.frameWanted || s.geometryAnimating()
 }
 
 func (s *surface) tick(stamp time.Duration) {
@@ -89,15 +156,15 @@ func (s *surface) tick(stamp time.Duration) {
 	var dirty bool
 	if s.perf != nil {
 		workStart = time.Now()
-		dirty = s.animator.Running() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 || len(s.shading) > 0 || s.hasStaleEffects()
+		dirty = s.animatorWantsFrames() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 || len(s.shading) > 0 || s.hasStaleEffects()
 	}
-	s.animator.Step(stamp)
+	s.animator.StepFrame(stamp)
 	if s.applyAnimatedAt(stamp) {
 		dirty = true
 	}
-	s.stepTransitions(stamp)
-	s.stepLayoutMotions(stamp)
-	if s.animator.Running() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 {
+	s.stepTransitions(stamp, true)
+	s.stepLayoutMotions(stamp, true)
+	if s.animatorWantsFrames() || len(s.transitions) > 0 || len(s.layoutMotions) > 0 {
 		if sh := shaders.Load(); sh != nil {
 			sh.staleEffects(s)
 		}
@@ -131,6 +198,7 @@ func (s *surface) tick(stamp time.Duration) {
 	if s.animating() {
 		s.startTicking()
 	} else {
+		s.syncDeadline()
 		s.perfFrame()
 	}
 }
@@ -169,21 +237,25 @@ func (s *surface) updateStyleTransition(v *view, prev driver.ViewStyle) {
 	}
 }
 
-func (s *surface) stepTransitions(stamp time.Duration) {
+func (s *surface) stepTransitions(stamp time.Duration, displayFrame bool) {
 	for v := range s.transitions {
 		if s.view(v.id) != v || v.styleTr == nil {
 			delete(s.transitions, v)
 			continue
 		}
-		s.writeAnimatedStyle(v, stamp)
+		s.writeAnimatedStyle(v, stamp, displayFrame)
 	}
 }
 
-func (s *surface) writeAnimatedStyle(v *view, at time.Duration) {
+func (s *surface) writeAnimatedStyle(v *view, at time.Duration, displayFrame bool) {
 	base := *v.viewStyle()
 	if v.styleTr != nil {
 		var done bool
-		base, done = v.styleTr.At(at)
+		if displayFrame {
+			base, done = v.styleTr.StepFrame(at)
+		} else {
+			base, done = v.styleTr.At(at)
+		}
 		if done {
 			v.styleTr = nil
 			delete(s.transitions, v)
@@ -197,13 +269,19 @@ func (s *surface) writeAnimatedStyle(v *view, at time.Duration) {
 	v.css().set(inline)
 }
 
-func (s *surface) stepLayoutMotions(stamp time.Duration) {
+func (s *surface) stepLayoutMotions(stamp time.Duration, displayFrame bool) {
 	for v := range s.layoutMotions {
 		if v.layoutMotion == nil {
 			delete(s.layoutMotions, v)
 			continue
 		}
-		shown, done := v.layoutMotion.Step(stamp)
+		var shown driver.Bounds
+		var done bool
+		if displayFrame {
+			shown, done = v.layoutMotion.StepFrame(stamp)
+		} else {
+			shown, done = v.layoutMotion.Step(stamp)
+		}
 		v.place(shown)
 		if done {
 			v.layoutMotion = nil
@@ -228,7 +306,7 @@ func (s *surface) applyAnimatedAt(at time.Duration) bool {
 			v.styleTr = nil
 			delete(s.transitions, v)
 		}
-		s.writeAnimatedStyle(v, at)
+		s.writeAnimatedStyle(v, at, false)
 		s.followTransform(v, true)
 	})
 	if ch := canvases.Load(); ch != nil {

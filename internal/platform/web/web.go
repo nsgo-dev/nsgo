@@ -243,13 +243,17 @@ type surface struct {
 	// pointerCSS is whether pointerCSS was added to the page.
 	pointerCSS bool
 
-	animator      *driver.Animator
-	batch         uint64
-	transitions   map[*view]bool
-	layoutMotions map[*view]bool
-	frame         js.Func // the animation frame callback
-	frameID       js.Value
-	ticking       bool
+	animator       *driver.Animator
+	batch          uint64
+	transitions    map[*view]bool
+	layoutMotions  map[*view]bool
+	frame          js.Func // the animation frame callback
+	frameID        js.Value
+	deadlineFn     js.Func
+	deadlineID     js.Value
+	deadlineAt     time.Duration
+	sharedBackdrop js.Value
+	ticking        bool
 	// perfOnly is set while the pending animation frame is the performance monitor's alone (perfFrame).
 	perfOnly       bool
 	closed         bool
@@ -295,6 +299,7 @@ type surface struct {
 type view struct {
 	accessPrefix string
 	id           driver.NodeID
+	parent       *view
 	kind         driver.ViewKind
 	el           js.Value // framed and styled by the view's items
 	content      js.Value // where children go: el, or a scroll view's content
@@ -1760,6 +1765,17 @@ func (s *surface) mount(b *driver.MountBatch) {
 	if b.LayoutAnimation != nil && !s.motionReduced() {
 		lb = &layoutBatch{anim: b.LayoutAnimation, created: map[driver.NodeID]bool{}}
 	}
+	wasSuppressed := s.animator.Running() && !s.animatorWantsFrames()
+	preStepped := false
+	if wasSuppressed {
+		for i := range b.Items {
+			if b.Items[i].Kind == driver.ItemAnimation {
+				s.animator.Step(s.clock())
+				preStepped = true
+				break
+			}
+		}
+	}
 	var scrolls []scrollTo
 	for i := range b.Items {
 		it := &b.Items[i]
@@ -2004,6 +2020,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			if parent == nil {
 				continue
 			}
+			v.parent = parent
 			ref := js.Null()
 			if before := s.view(it.Before); before != nil && before.outer().Get("parentNode").Equal(parent.content) {
 				ref = before.outer()
@@ -2041,6 +2058,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			s.markGlassDirty()
 		case driver.ItemRemove:
+			v.parent = nil
 			if el := v.outer(); canMove() && el.Get("isConnected").Bool() {
 				// Parked, not taken out of the page, so its scroll offsets and
 				// an iframe's page are there when it is inserted again.
@@ -2051,6 +2069,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.markGlassDirty()
 		case driver.ItemDelete:
 			// Forgotten first, so events its removal fires are not sent.
+			v.parent = nil
 			s.views[it.ID] = nil
 			s.removeGlassView(v)
 			if v.sc != nil {
@@ -2370,6 +2389,13 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.scrollTo(sc.v, sc.to, sc.animated)
 		}
 	}
+	s.animator.InvalidateVisibility()
+	if wasSuppressed && s.animatorWantsFrames() {
+		if !preStepped {
+			s.animator.Step(s.clock())
+		}
+		s.animator.MarkBoundDirty()
+	}
 	s.applyAnimated()
 	if sh := shaders.Load(); sh != nil {
 		sh.changedShaders(s)
@@ -2384,9 +2410,10 @@ func (s *surface) mount(b *driver.MountBatch) {
 	if g := gpus.Load(); g != nil {
 		g.initPending(s)
 	}
-	if s.animator.Running() || len(s.shading) > 0 || len(s.transitions) > 0 {
+	if s.animatorWantsFrames() || len(s.shading) > 0 || len(s.transitions) > 0 {
 		s.startTicking()
 	}
+	s.syncDeadline()
 }
 
 // RequestFrame implements engine.Platform: the app waits for the next
@@ -3542,6 +3569,12 @@ func (s *surface) closeResources() {
 		s.frame.Release()
 		s.frame = js.Func{}
 	}
+	s.stopDeadline()
+	if !s.deadlineFn.IsUndefined() {
+		s.deadlineFn.Release()
+		s.deadlineFn = js.Func{}
+	}
+	s.sharedBackdrop = js.Undefined()
 	s.stopLongPress()
 	if !s.longPress.IsUndefined() {
 		s.longPress.Release()

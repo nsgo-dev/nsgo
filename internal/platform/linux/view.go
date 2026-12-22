@@ -196,7 +196,7 @@ func (v *view) hasOwnExtraTransform() bool {
 	if v.animated != nil && v.animated.Set&driver.AnimatedTransformMask != 0 {
 		return true
 	}
-	if l := v.layout; l != nil && l.fade != nil && l.fade.Property == driver.LayoutScale {
+	if l := v.layout; l != nil && l.fade != nil && l.fade.Transition().Property == driver.LayoutScale {
 		return true
 	}
 	if p := v.parent; p != nil {

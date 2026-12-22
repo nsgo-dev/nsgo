@@ -1058,6 +1058,13 @@ func (v *view) pinSticky() {
 
 func (v *view) setSticky(cells []driver.StickyCell) {
 	v.surface.stickyBound.Replace(v, v.id, &v.sc.sticky, cells, v.surface.placeSticky, (*view).pinSticky)
+	var nodes []uint32
+	for _, c := range cells {
+		if c.Node != 0 {
+			nodes = append(nodes, c.Node)
+		}
+	}
+	v.surface.animator.BindSticky(v.id, nodes)
 }
 
 func (s *surface) repinBound() {

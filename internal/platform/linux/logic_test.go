@@ -2065,7 +2065,8 @@ func TestBackdropPath(t *testing.T) {
 	collapsed := &view{id: 6, parent: root,
 		frame: driver.Bounds{Size: driver.Size{Width: 10, Height: 10}},
 		style: &driver.ViewStyle{Opacity: 1}}
-	collapsed.layout = &layoutAnim{fade: &driver.LayoutTransition{Property: driver.LayoutScale}, shownPart: 0}
+	fadePhase := driver.StartLayoutPhase(driver.LayoutTransition{Property: driver.LayoutScale}, 0)
+	collapsed.layout = &layoutAnim{fade: &fadePhase, shownPart: 0}
 	if _, _, ok := backdropPath(root, collapsed); !ok {
 		t.Error("backdropPath through a collapsed layout scale failed")
 	}
@@ -2341,7 +2342,7 @@ func TestWheelMovesNotchesAtOnce(t *testing.T) {
 	if got := scroll.offset.Y; got != 1000+2*step {
 		t.Fatalf("two notches moved to %v, want %v at once", got, 1000+2*step)
 	}
-	w.step(scroll, time.Now().Add(100*time.Millisecond))
+	w.step(scroll, time.Now().Add(100*time.Millisecond), false)
 	if got := scroll.offset.Y; got != 1000+2*step || scroll.scrolling != nil {
 		t.Fatalf("a later frame moved the view to %v (animation %+v), want it kept at %v", got, scroll.scrolling, 1000+2*step)
 	}

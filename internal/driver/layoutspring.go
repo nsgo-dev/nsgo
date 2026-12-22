@@ -129,28 +129,31 @@ func (tr *LayoutTransition) springSettleDuration() time.Duration {
 
 // LayoutMotion tracks a view's frame moving under a LayoutTransition. For LayoutSpring, all four frame components (x, y, width, height) evolve independently by exact spring physics until they settle, and Retarget preserves the last frame's position and velocity so mid-flight changes flow smoothly without snapping or restarting from zero velocity.
 type LayoutMotion struct {
-	tr    LayoutTransition
-	start time.Duration
-	from  [4]float64
-	vel0  [4]float64
-	to    [4]float64
-	pos   [4]float64
-	vel   [4]float64
-	shown Bounds
-	done  bool
+	tr         LayoutTransition
+	start      time.Duration
+	firstFrame bool
+	from       [4]float64
+	vel0       [4]float64
+	to         [4]float64
+	pos        [4]float64
+	vel        [4]float64
+	shown      Bounds
+	done       bool
 }
 
 // StartLayoutMotion starts a frame motion from from to to under tr at clock time now.
 func StartLayoutMotion(from, to Bounds, tr LayoutTransition, now time.Duration) LayoutMotion {
 	fv, tv := boundsToVec(from), boundsToVec(to)
+	done := from == to
 	m := LayoutMotion{
-		tr:    tr,
-		start: now,
-		from:  fv,
-		to:    tv,
-		pos:   fv,
-		shown: from,
-		done:  from == to,
+		tr:         tr,
+		start:      now,
+		firstFrame: !done && tr.Curve != LayoutKeyboard,
+		from:       fv,
+		to:         tv,
+		pos:        fv,
+		shown:      from,
+		done:       done,
 	}
 	return m
 }
@@ -172,6 +175,7 @@ func (m *LayoutMotion) Retarget(to Bounds, tr LayoutTransition, now time.Duratio
 	m.start = now
 	m.shown = vecToBounds(m.from)
 	m.done = false
+	m.firstFrame = tr.Curve != LayoutKeyboard
 	if tr.Curve == LayoutSpring {
 		respSec, _ := tr.springParams()
 		w0 := 2 * math.Pi / respSec
@@ -187,17 +191,39 @@ func (m *LayoutMotion) Retarget(to Bounds, tr LayoutTransition, now time.Duratio
 			m.vel = [4]float64{}
 			m.shown = to
 			m.done = true
+			m.firstFrame = false
 		}
 	} else if m.from == m.to {
 		m.shown = to
 		m.done = true
+		m.firstFrame = false
 	}
 }
 
-// Step advances m to clock time now, returning the shown frame and whether the motion has finished.
+// StepFrame advances m for a display frame: if the first display frame after
+// m's start was stalled past 50 ms (e.g. commit/layout work held the UI
+// thread), m's start shifts forward once so the motion begins from about that
+// frame instead of jumping past its beginning. Deadline steps use Step.
+func (m *LayoutMotion) StepFrame(now time.Duration) (Bounds, bool) {
+	if m.done {
+		return m.shown, true
+	}
+	if m.firstFrame && now > m.start {
+		m.firstFrame = false
+		if shift, ok := FirstFrameStall(m.start, now, 0); ok {
+			m.start += shift
+		}
+	}
+	return m.Step(now)
+}
+
+// Step advances m to clock time now in real time, returning the shown frame and whether the motion has finished.
 func (m *LayoutMotion) Step(now time.Duration) (Bounds, bool) {
 	if m.done {
 		return m.shown, true
+	}
+	if now > m.start {
+		m.firstFrame = false
 	}
 	elapsed := now - m.start
 	if m.tr.Curve == LayoutSpring {
@@ -261,6 +287,9 @@ func (m *LayoutMotion) Velocity() [4]float64 { return m.vel }
 
 // Done reports whether m has settled at its target.
 func (m *LayoutMotion) Done() bool { return m.done }
+
+// Deadline returns when m is expected to finish on its current start time.
+func (m *LayoutMotion) Deadline() time.Duration { return m.start + m.tr.End() }
 
 func boundsToVec(b Bounds) [4]float64 {
 	return [4]float64{float64(b.Origin.X), float64(b.Origin.Y), float64(b.Size.Width), float64(b.Size.Height)}

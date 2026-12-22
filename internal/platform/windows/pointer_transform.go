@@ -19,7 +19,7 @@ func (v *view) pointerMatrix() driver.Matrix3D {
 		at := driver.Point{X: f.Origin.X - p.offset.X, Y: f.Origin.Y - p.offset.Y}
 		m = driver.ChildPerspective(p.shownStyle().ChildPerspective, frameOf(p).Size, at).Mul(m)
 	}
-	if fd := v.fading; fd != nil && fd.tr.Property == driver.LayoutScale {
+	if fd := v.fading; fd != nil && fd.phase.Transition().Property == driver.LayoutScale {
 		cx, cy := float64(f.Size.Width)/2, float64(f.Size.Height)/2
 		m = m.Mul(driver.Translate3D(cx, cy, 0)).Mul(driver.Matrix3D{fd.shown, 0, 0, 0, 0, fd.shown, 0, 0,
 			0, 0, 1, 0, 0, 0, 0, 1}).Mul(driver.Translate3D(-cx, -cy, 0))
