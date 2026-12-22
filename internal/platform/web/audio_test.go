@@ -533,7 +533,8 @@ func TestWebAudioThroughApp(t *testing.T) {
 				if sound != nil {
 					first := sound.Play(core.SoundVoice{Muted: true})
 					playback = sound.Play(core.SoundVoice{Muted: true})
-					playback.SetRate(2)
+					// 2.52 is a cue 16 semitones up, past the players' 0.5 to 2.
+					playback.SetRate(2.52)
 					first.Stop()
 				}
 				player.Play(func(err error) { played, playErr = true, err })
@@ -557,7 +558,7 @@ func TestWebAudioThroughApp(t *testing.T) {
 		t.Fatal("the app's independent sound playback did not stay active")
 	}
 	voice := s.audio.voices[0]
-	if voice.gain.Get("gain").Get("value").Float() != 0 || voice.source.Get("playbackRate").Get("value").Float() != 2 {
+	if voice.gain.Get("gain").Get("value").Float() != 0 || voice.source.Get("playbackRate").Get("value").Float() != float64(float32(2.52)) {
 		t.Fatal("the muted playback did not keep its live rate")
 	}
 	scope.Post(func() {

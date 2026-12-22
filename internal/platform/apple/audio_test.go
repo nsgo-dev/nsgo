@@ -1187,7 +1187,8 @@ func TestSoundPlaybackHasIndependentNativeControls(t *testing.T) {
 		for id := uint32(1); id <= 2; id++ {
 			ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: id, Volume: 0.05, Rate: 1})
 		}
-		ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackSet, Playback: 2, Volume: 0, Rate: 2})
+		// 2.52 is a cue 16 semitones up, which AVAudioUnitVarispeed (0.25 to 4) plays as asked.
+		ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackSet, Playback: 2, Volume: 0, Rate: 2.52})
 		ta.audio.flush()
 		voices := 0
 		for _, v := range ta.audio.voices {
@@ -1202,7 +1203,7 @@ func TestSoundPlaybackHasIndependentNativeControls(t *testing.T) {
 			case 2:
 				volume := objc.Send[float32](v.mixer, sel("outputVolume"))
 				rate := objc.Send[float32](v.varispeed, sel("rate"))
-				if volume != 0 || rate != 2 {
+				if volume != 0 || rate != 2.52 {
 					t.Errorf("live settings = volume %g, rate %g", volume, rate)
 				}
 			}

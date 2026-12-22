@@ -20,6 +20,12 @@ const (
 	MaxGaplessLoopDuration = 5 * time.Minute
 )
 
+// The rates a sound's playback plays at, which core clamps it to: the range the native and web backends' voices all honour, Apple's AVAudioUnitVarispeed being the narrowest at 0.25 to 4. The web's AudioBufferSourceNode playbackRate and Linux's resampled input caps take any positive rate, Android's SoundPool clamps to 0.125 to 8 from Android 11, and Windows creates its XAudio2 source voices with MaxSoundRate as their maximum frequency ratio, where XAudio2's default is 2. Mini games hand the rate to their platform's WebAudio buffer source. Players keep 0.5 to 2.
+const (
+	MinSoundRate = 0.25
+	MaxSoundRate = 4
+)
+
 // AudioCommand is what an ItemAudio asks of a sound or a player.
 type AudioCommand uint8
 
@@ -89,7 +95,7 @@ type AudioRequest struct {
 	// MaxPlaybacks bounds AudioPlay; a Restricted playback is also held to MaxSoundVoices among the restricted playbacks on the same output.
 	MaxPlaybacks int
 	Restricted   bool
-	// Volume runs from 0 to 1, Rate from 0.5 to 2 and Pan from -1 (full left) to 1 (full right); AudioPlay's, with Volume and Rate AudioPlaybackSet's, AudioOpen's and AudioSet's too.
+	// Volume runs from 0 to 1 and Pan from -1 (full left) to 1 (full right); AudioPlay's, with Volume AudioPlaybackSet's, AudioOpen's and AudioSet's too. Rate runs from MinSoundRate to MaxSoundRate for AudioPlay and AudioPlaybackSet, and from 0.5 to 2 for AudioOpen and AudioSet.
 	Volume, Rate, Pan float32
 	// StartAt is AudioPlay's scheduled start in the engine clock's time.
 	StartAt time.Time

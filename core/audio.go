@@ -19,7 +19,7 @@ type AudioSource struct {
 	Data []byte
 }
 
-// SoundVoice is how a playback of a sound plays: the core's part of audio.Voice, which apps use. Volume runs from 0 to 1 and Rate from 0.5 to 2, with 0 as 1 for both, as Video's; Pan runs from -1 (full left) to 1 (full right), with 0 centered. Other values are clamped, and NaN takes the default.
+// SoundVoice is how a playback of a sound plays: the core's part of audio.Voice, which apps use. Volume runs from 0 to 1 and Rate from 0.25 to 4 (driver.MinSoundRate to driver.MaxSoundRate), with 0 as 1 for both; Pan runs from -1 (full left) to 1 (full right), with 0 centered. Other values are clamped, and NaN takes the default.
 type SoundVoice struct {
 	Volume, Rate, Pan float32
 	// StartAt schedules this playback on the clock returned by audio.Now. A zero or past time plays as soon as possible.
@@ -992,7 +992,7 @@ func (s *Sound) Play(v SoundVoice) *Playback {
 		return p
 	}
 	b := s.buffer
-	volume, rate, pan := audioVolume(v.Volume), audioRate(v.Rate), audioPan(v.Pan)
+	volume, rate, pan := audioVolume(v.Volume), soundRate(v.Rate), audioPan(v.Pan)
 	if v.Muted {
 		volume = 0
 	}
@@ -1072,7 +1072,15 @@ func audioVolume(v float32) float32 {
 	return min(max(v, 0), 1)
 }
 
-// audioRate is r from 0.5 to 2, 1 for 0.
+// soundRate is a sound playback's r from driver.MinSoundRate to driver.MaxSoundRate, 1 for 0 or NaN.
+func soundRate(r float32) float32 {
+	if r == 0 || r != r {
+		return 1
+	}
+	return min(max(r, driver.MinSoundRate), driver.MaxSoundRate)
+}
+
+// audioRate is a player's r from 0.5 to 2, 1 for 0 or NaN.
 func audioRate(r float32) float32 {
 	if r == 0 || r != r {
 		return 1

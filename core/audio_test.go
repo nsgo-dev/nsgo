@@ -90,7 +90,7 @@ func TestSoundsLoadOnceAndPlay(t *testing.T) {
 	if p := sounds[0].Play(SoundVoice{}); !p.Ended() {
 		t.Fatal("a backend without playback controls returned an active handle")
 	}
-	sounds[1].Play(SoundVoice{Volume: 0.5, Rate: 1.2, Pan: -0.5, Loop: true})
+	sounds[1].Play(SoundVoice{Volume: 0.5, Rate: 2.52, Pan: -0.5, Loop: true})
 	sounds[2].Play(SoundVoice{Volume: 3, Rate: 9, Pan: 2})
 	sounds[2].Play(SoundVoice{Volume: -1, Rate: 0.1, Pan: -2})
 	sounds[2].Play(SoundVoice{Pan: float32(math.NaN())})
@@ -106,9 +106,9 @@ func TestSoundsLoadOnceAndPlay(t *testing.T) {
 	}
 	want := []SoundVoice{
 		{Volume: 1, Rate: 1, Pan: 0},
-		{Volume: 0.5, Rate: 1.2, Pan: -0.5, Loop: true},
-		{Volume: 1, Rate: 2, Pan: 1},
-		{Volume: 0, Rate: 0.5, Pan: -1},
+		{Volume: 0.5, Rate: 2.52, Pan: -0.5, Loop: true},
+		{Volume: 1, Rate: 4, Pan: 1},
+		{Volume: 0, Rate: 0.25, Pan: -1},
 		{Volume: 1, Rate: 1, Pan: 0},
 		{Volume: 1, Rate: 1, Pan: 0},
 		{Volume: 1, Rate: 1, Pan: -1},

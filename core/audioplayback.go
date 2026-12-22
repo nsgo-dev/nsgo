@@ -58,10 +58,10 @@ func (p *Playback) SetPan(v float32) {
 	}
 }
 
-// SetRate changes this playback's speed from 0.5 to 2. Zero uses 1.
+// SetRate changes this playback's speed from 0.25 to 4, as SoundVoice.Rate. Zero uses 1.
 func (p *Playback) SetRate(r float32) {
 	if p != nil && p.sound != nil {
-		p.set(p.volume, audioRate(r), p.pan)
+		p.set(p.volume, soundRate(r), p.pan)
 	}
 }
 
