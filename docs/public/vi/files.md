@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- Thao tác đọc theo thay đổi. `SetItem` lỗi khi vượt hạn mức, mặc định 5 MiB.
+- Thao tác đọc theo thay đổi. `SetItem` lỗi khi một giá trị làm bộ nhớ tăng vượt hạn mức, mặc định 5 MiB.
 - `cx.DataDir()` và `cx.CacheDir()` chứa tệp lớn hơn; `cx.LogsDir()` chứa log.
 - Trên web, lưu trữ là `localStorage`; đặt [`web.storage: indexeddb`](web.md#lưu-trữ-web) để có nhiều hơn.
 - Lưu trữ không được mã hóa: hãy giữ token trong [bí mật](#bí-mật).

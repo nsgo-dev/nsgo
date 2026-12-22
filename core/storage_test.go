@@ -108,6 +108,44 @@ func TestStorageQuota(t *testing.T) {
 	}
 }
 
+// Entries loaded over the quota keep a value that does not grow them, and
+// refuse one that does.
+func TestStorageOverQuotaKeepsValuesThatDoNotGrowIt(t *testing.T) {
+	big := strings.Repeat("v", StorageQuota)
+	s := newGraph(NewStore(&recorder{kept: map[string]string{"k": big, "s": "abc"}})).root.Storage()
+	var full *StorageFullError
+	if err := s.SetItem("s", "abcd"); !errors.As(err, &full) {
+		t.Fatalf("growing past the quota: %v", err)
+	}
+	if err := s.SetItem("k", strings.Repeat("w", StorageQuota)); err != nil {
+		t.Fatalf("a value of the same size: %v", err)
+	}
+	if err := s.SetItem("s", "ab"); err != nil {
+		t.Fatalf("a smaller value: %v", err)
+	}
+	if v, _ := s.GetItem("s"); v != "ab" {
+		t.Fatalf("s = %q", v)
+	}
+	if err := s.SetItem("t", ""); !errors.As(err, &full) {
+		t.Fatalf("a new key past the quota: %v", err)
+	}
+
+	// A partition over its own quota, as one given a smaller quota than
+	// before finds itself, does the same.
+	scope := newGraph(NewStore(&recorder{kept: map[string]string{"\x00p\x00a": "123456"}})).root.Child()
+	scope.ProvideStorage("p", 4)
+	part := scope.Storage()
+	if err := part.SetItem("a", "1234567"); !errors.As(err, &full) || full.Quota != 4 {
+		t.Fatalf("growing a partition past its quota: %v", err)
+	}
+	if err := part.SetItem("a", "abcdef"); err != nil {
+		t.Fatalf("a partition's value of the same size: %v", err)
+	}
+	if err := part.SetItem("a", "ab"); err != nil {
+		t.Fatalf("a partition's smaller value: %v", err)
+	}
+}
+
 func TestStorageFailedLoadBlocksChanges(t *testing.T) {
 	readErr := errors.New("unreadable")
 	b := &recorder{kept: map[string]string{"partial": "ignored"}, err: readErr}

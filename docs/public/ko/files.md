@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- 읽기는 변화를 따릅니다. 할당량(기본 5 MiB)을 넘으면 `SetItem`이 실패합니다.
+- 읽기는 변화를 따릅니다. 값이 저장소를 할당량(기본 5 MiB) 너머로 늘리면 `SetItem`이 실패합니다.
 - `cx.DataDir()`과 `cx.CacheDir()`에는 큰 파일을, `cx.LogsDir()`에는 로그를 둡니다.
 - 웹의 저장소는 `localStorage`입니다. 더 저장하려면 [`web.storage: indexeddb`](web.md#웹-저장소)를 설정합니다.
 - 저장소는 암호화되지 않습니다. 토큰은 [비밀](#비밀)에 두세요.

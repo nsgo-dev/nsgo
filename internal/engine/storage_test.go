@@ -2,12 +2,14 @@ package engine
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -86,6 +88,9 @@ func TestFileStorage(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(dir, "storage.json"))
 	if err != nil || string(data) != `{"b":"2"}` {
 		t.Fatalf("storage.json = %s, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "storage.log")); !os.IsNotExist(err) {
+		t.Fatalf("SyncStorage left a log: %v", err)
 	}
 
 	// A file that does not parse is set aside, not overwritten.
@@ -716,5 +721,188 @@ func TestAppConfigDir(t *testing.T) {
 		if got := appConfigDir("linux", bad, "/data", func(k string) string { return map[string]string{"HOME": "/h"}[k] }); got != filepath.FromSlash("/h/.config/default") {
 			t.Errorf("an ID naming no directory (%q): %q", bad, got)
 		}
+	}
+}
+
+// loadFile reads dir's storage as a process starting anew would.
+func loadFile(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	entries, err := (&fileStorage{path: filepath.Join(dir, "storage.json")}).Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entries
+}
+
+func TestFileStorageAppendsChangesToALog(t *testing.T) {
+	dir := t.TempDir()
+	path, logPath := filepath.Join(dir, "storage.json"), filepath.Join(dir, "storage.log")
+	s := graphOn(NewStorage(&fileStorage{path: path}))
+	large := strings.Repeat("x", 100<<10)
+	if err := s.SetItem("large", large); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("the first change made a log: %v", err)
+	}
+
+	// A small change appends only its own line, leaving the large value alone.
+	s.SetItem("width", "240")
+	s.SetItem("a\n\"b", "é\u2028")
+	s.RemoveItem("width")
+	if err := s.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(snapshot) {
+		t.Fatal("a small change rewrote storage.json")
+	}
+	want := `["set","width","240"]` + "\n" + `["set","a\n\"b","é\u2028"]` + "\n" + `["remove","width"]` + "\n"
+	if log, _ := os.ReadFile(logPath); string(log) != want {
+		t.Fatalf("storage.log = %q, want %q", log, want)
+	}
+	if got := loadFile(t, dir); len(got) != 2 || got["large"] != large || got["a\n\"b"] != "é\u2028" {
+		t.Fatalf("reloaded %d entries: %q", len(got), got["a\n\"b"])
+	}
+
+	// Once the log would outgrow storage.json, it is folded in first, so a
+	// log left by a crash could not undo the change kept after it.
+	value := strings.Repeat("v", 10<<10)
+	rewrites := 0
+	for i := range 20 {
+		v := value + strconv.Itoa(i)
+		if err := s.SetItem("k", v); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, _ := os.ReadFile(logPath)
+		if int64(len(log)) > max(int64(len(data)), logMin) {
+			t.Fatalf("change %d: the log holds %d bytes beside %d", i, len(log), len(data))
+		}
+		if string(data) == string(snapshot) {
+			continue
+		}
+		rewrites++
+		snapshot = data
+		entries, err := decodeStringMap(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if entries["k"] == v || string(log) != string(appendChange(nil, driver.StorageChange{Op: driver.StorageSet, Key: "k", Value: v})) {
+			t.Fatalf("change %d rewrote storage.json with itself in it, beside a log of %d bytes", i, len(log))
+		}
+	}
+	if rewrites == 0 {
+		t.Fatal("storage.json was never rewritten")
+	}
+	if got := loadFile(t, dir); got["k"] != value+"19" || got["large"] != large {
+		t.Fatalf("reloaded k = %d bytes", len(got["k"]))
+	}
+
+	// A value larger than the file goes straight into it.
+	huge := strings.Repeat("h", 300<<10)
+	if err := s.SetItem("huge", huge); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("a change larger than storage.json was logged: %v", err)
+	}
+	if got := loadFile(t, dir); got["huge"] != huge || got["k"] != value+"19" {
+		t.Fatal("the rewritten file lost entries")
+	}
+}
+
+func TestFileStorageLogReplaysWholeChanges(t *testing.T) {
+	dir := t.TempDir()
+	path, logPath := filepath.Join(dir, "storage.json"), filepath.Join(dir, "storage.log")
+	os.WriteFile(path, []byte(`{"a":"1","b":"2"}`), 0o600)
+
+	// A crash cut the last change short: it is dropped, and the next append
+	// cuts it off.
+	whole := `["set","a","3"]` + "\n" + `["clear"]` + "\n" + `["set","c","4"]` + "\n"
+	os.WriteFile(logPath, []byte(whole+`["set","d","5`), 0o600)
+	f := &fileStorage{path: path}
+	s := graphOn(NewStorage(f))
+	if keys := s.Keys(); !slices.Equal(keys, []string{"c"}) {
+		t.Fatalf("keys = %v, want [c]", keys)
+	}
+	if err := s.SetItem("e", "6"); err != nil {
+		t.Fatal(err)
+	}
+	if log, _ := os.ReadFile(logPath); string(log) != whole+`["set","e","6"]`+"\n" {
+		t.Fatalf("storage.log = %q", log)
+	}
+
+	// A line that is no change ends the replay.
+	os.WriteFile(logPath, []byte(`["set","a","3"]`+"\n"+`["set","a"]`+"\n"+`["remove","b"]`+"\n"), 0o600)
+	if got := loadFile(t, dir); len(got) != 2 || got["a"] != "3" || got["b"] != "2" {
+		t.Fatalf("entries = %v", got)
+	}
+
+	// A log left beside the file written from it, as a crash before its
+	// removal leaves it, replays to the same entries.
+	os.WriteFile(logPath, []byte(`["set","a","3"]`+"\n"+`["remove","b"]`+"\n"+`["set","b","7"]`+"\n"), 0o600)
+	before := loadFile(t, dir)
+	os.WriteFile(path, encodeStringMap(before), 0o600)
+	if after := loadFile(t, dir); !maps.Equal(before, after) {
+		t.Fatalf("replayed over its own file: %v, want %v", after, before)
+	}
+}
+
+func TestFileStorageKeepsAnotherProcessesAppends(t *testing.T) {
+	dir := t.TempDir()
+	path, logPath := filepath.Join(dir, "storage.json"), filepath.Join(dir, "storage.log")
+	// Two backends of one file stand for two processes.
+	one, two := &fileStorage{path: path}, &fileStorage{path: path}
+	for _, w := range []struct {
+		f    *fileStorage
+		k, v string
+	}{{one, "a", "1"}, {one, "b", "2"}, {two, "c", "3"}, {one, "d", "4"}, {two, "a", "5"}} {
+		if err := w.f.WriteErr(driver.StorageChange{Op: driver.StorageSet, Key: w.k, Value: w.v}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// What a crash in the other process left of its change is cut off.
+	file, _ := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0)
+	file.WriteString(`["set","z"`)
+	file.Close()
+	if err := one.WriteErr(driver.StorageChange{Op: driver.StorageRemove, Key: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"a": "5", "c": "3", "d": "4"}
+	if got := loadFile(t, dir); !maps.Equal(got, want) {
+		t.Fatalf("entries = %v, want %v", got, want)
+	}
+	if log, _ := os.ReadFile(logPath); strings.Contains(string(log), `"z"`) {
+		t.Fatalf("a torn change was kept: %q", log)
+	}
+}
+
+func TestFileStorageSetsADamagedFileAsideWithItsLog(t *testing.T) {
+	dir := t.TempDir()
+	path, logPath := filepath.Join(dir, "storage.json"), filepath.Join(dir, "storage.log")
+	os.WriteFile(path, []byte("{oops"), 0o600)
+	os.WriteFile(logPath, []byte(`["set","a","1"]`+"\n"), 0o600)
+	s := graphOn(NewStorage(&fileStorage{path: path}))
+	if keys := s.Keys(); len(keys) != 0 {
+		t.Fatalf("keys = %v", keys)
+	}
+	if data, _ := os.ReadFile(path + ".corrupt"); string(data) != "{oops" {
+		t.Fatalf("storage.json.corrupt = %q", data)
+	}
+	if data, _ := os.ReadFile(logPath + ".corrupt"); string(data) != `["set","a","1"]`+"\n" {
+		t.Fatalf("storage.log.corrupt = %q", data)
+	}
+	if err := s.SetItem("b", "2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadFile(t, dir); !maps.Equal(got, map[string]string{"b": "2"}) {
+		t.Fatalf("entries = %v", got)
 	}
 }

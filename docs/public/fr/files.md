@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- Les lectures suivent les changements. `SetItem` échoue au-delà du quota, 5 Mio par défaut.
+- Les lectures suivent les changements. `SetItem` échoue quand une valeur ferait dépasser le quota au stockage, 5 Mio par défaut.
 - `cx.DataDir()` et `cx.CacheDir()` contiennent les fichiers plus gros ; `cx.LogsDir()` les journaux.
 - Sur le web, le stockage est `localStorage` ; fixez [`web.storage: indexeddb`](web.md#stockage-web) pour plus.
 - Le stockage n'est pas chiffré : gardez les jetons dans les [secrets](#secrets).

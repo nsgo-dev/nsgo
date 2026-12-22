@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- Le letture seguono le modifiche. `SetItem` fallisce oltre la quota, 5 MiB per impostazione predefinita.
+- Le letture seguono le modifiche. `SetItem` fallisce quando un valore farebbe crescere l'archiviazione oltre la quota, 5 MiB per impostazione predefinita.
 - `cx.DataDir()` e `cx.CacheDir()` contengono file più grandi; `cx.LogsDir()` i log.
 - Sul web, l'archiviazione è `localStorage`; imposta [`web.storage: indexeddb`](web.md#archiviazione-web) per averne di più.
 - L'archiviazione non è cifrata: tieni i token nei [segreti](#segreti).

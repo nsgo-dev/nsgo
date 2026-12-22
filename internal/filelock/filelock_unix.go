@@ -67,6 +67,14 @@ func TightenDir(dir string) {
 	}
 }
 
+// TightenFile strips group and other permission bits from the file at path
+// on Unix, leaving it to its owner alone.
+func TightenFile(path string) {
+	if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o077 != 0 {
+		_ = os.Chmod(path, 0o600)
+	}
+}
+
 func tightenFile(f *os.File) {
 	if fi, err := f.Stat(); err == nil && fi.Mode().Perm()&0o077 != 0 {
 		_ = f.Chmod(0o600)

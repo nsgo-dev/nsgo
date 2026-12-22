@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- Pembacaan mengikuti perubahan. `SetItem` gagal di atas kuota, bawaan 5 MiB.
+- Pembacaan mengikuti perubahan. `SetItem` gagal saat sebuah nilai akan membuat penyimpanan tumbuh melewati kuota, bawaan 5 MiB.
 - `cx.DataDir()` dan `cx.CacheDir()` menampung file lebih besar; `cx.LogsDir()` menampung log.
 - Di web, penyimpanan adalah `localStorage`; atur [`web.storage: indexeddb`](web.md#penyimpanan-web) untuk lebih besar.
 - Penyimpanan tidak dienkripsi: simpan token di [rahasia](#rahasia).

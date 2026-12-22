@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- Lesevorgänge folgen Änderungen. `SetItem` schlägt oberhalb des Kontingents fehl, standardmäßig 5 MiB.
+- Lesevorgänge folgen Änderungen. `SetItem` schlägt fehl, wenn ein Wert den Speicher über das Kontingent wachsen ließe, standardmäßig 5 MiB.
 - `cx.DataDir()` und `cx.CacheDir()` halten größere Dateien; `cx.LogsDir()` hält Logs.
 - Im Web ist der Speicher `localStorage`; setze [`web.storage: indexeddb`](web.md#webspeicher) für mehr.
 - Der Speicher ist nicht verschlüsselt: Bewahre Tokens in [Geheimnissen](#geheimnisse) auf.

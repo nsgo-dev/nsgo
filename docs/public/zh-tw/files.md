@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- 讀取會跟隨變化。超過配額（預設 5 MiB）時 `SetItem` 失敗。
+- 讀取會跟隨變化。值會讓儲存超出配額（預設 5 MiB）時 `SetItem` 失敗。
 - `cx.DataDir()` 和 `cx.CacheDir()` 存放較大的檔案；`cx.LogsDir()` 存放日誌。
 - 在 Web 上儲存使用 `localStorage`；設定 [`web.storage: indexeddb`](web.md#web-儲存) 可以存更多。
 - 儲存不加密：令牌請放進[機密](#機密)。

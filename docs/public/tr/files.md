@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- Okumalar değişiklikleri izler. `SetItem` kotanın üstünde başarısız olur, varsayılan 5 MiB.
+- Okumalar değişiklikleri izler. `SetItem`, bir değer depolamayı kotanın ötesine büyütecekse başarısız olur, varsayılan 5 MiB.
 - `cx.DataDir()` ve `cx.CacheDir()` daha büyük dosyaları, `cx.LogsDir()` günlükleri tutar.
 - Web'de depolama `localStorage`'dır; daha fazlası için [`web.storage: indexeddb`](web.md#web-depolama) ayarlayın.
 - Depolama şifrelenmez: belirteçleri [gizli bilgilerde](#gizli-bilgiler) tutun.

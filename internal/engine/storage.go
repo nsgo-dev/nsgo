@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -142,9 +143,10 @@ func (b storageBackend) WriteErr(c core.StorageChange) error {
 	return nil
 }
 
-// OpenFileStorage returns the store kept in dir/storage.json: the one
-// already open in this process, so every engine of the app shares it, or
-// a new one. The directory is made on the first write.
+// OpenFileStorage returns the store kept in dir/storage.json and the
+// storage.log beside it: the one already open in this process, so every
+// engine of the app shares it, or a new one. The directory is made on the
+// first write.
 func OpenFileStorage(dir string) *core.Store {
 	path := filepath.Join(dir, "storage.json")
 	openMu.Lock()
@@ -166,31 +168,57 @@ var (
 )
 
 // SyncStorage waits until every change made so far to the stores
-// OpenFileStorage returned is written. Platforms call it as the process
-// ends, which would otherwise cut an in-flight write short.
+// OpenFileStorage returned is written, then folds each one's log into its
+// storage.json, so an app that stopped cleanly leaves one plain file.
+// Platforms call it as the process ends, which would otherwise cut an
+// in-flight write short.
 func SyncStorage() {
 	openMu.Lock()
 	all := slices.Clone(files)
 	openMu.Unlock()
 	for _, f := range all {
-		f.mu.Lock()
-		f.mu.Unlock()
+		if err := f.compact(); err != nil {
+			logging.Errorf("nsgo: the app's storage could not be compacted: %v", err)
+		}
 	}
 }
 
-// fileStorage keeps the entries as one JSON object, written atomically under a
-// cross-process advisory lock on storage.json.lock. Each write reloads the
-// latest on-disk file under the lock and applies its single change so
-// concurrent processes mutating disjoint keys do not clobber each other.
+// logMin is how many bytes of changes the log takes before storage.json is
+// rewritten, however small that file is.
+const logMin = 64 << 10
+
+// fileStorage keeps the entries in storage.json, a JSON object, and the
+// changes since it was last written in storage.log beside it, one JSON line
+// each: ["set", key, value], ["remove", key] or ["clear"]. A change is
+// appended to the log, and storage.json is rewritten, and the log removed,
+// only once the log would grow past it and past logMin, so a change costs
+// about twice its own bytes however much the other entries hold.
+//
+// Every read and write holds a cross-process advisory lock on
+// storage.json.lock, and a write appends only its own change, so processes
+// changing disjoint keys keep each other's changes. Replaying a log over
+// the storage.json written from it gives the same entries, so a crash
+// between writing that file and removing the log loses nothing, and a
+// crash in an append loses only that change: a read replays the log up to
+// its first line that is not a whole change, and the next append cuts the
+// rest off.
 type fileStorage struct {
 	path string
 	mu   sync.Mutex
+	// log is storage.log as this process last read or wrote it, nil when
+	// unknown, and logLen the bytes of its whole changes then.
+	log    fs.FileInfo
+	logLen int64
 }
 
 var _ driver.StorageBackendWithErrors = (*fileStorage)(nil)
 
 func (f *fileStorage) lockPath() string {
 	return f.path + ".lock"
+}
+
+func (f *fileStorage) logPath() string {
+	return strings.TrimSuffix(f.path, ".json") + ".log"
 }
 
 func (f *fileStorage) Load() (map[string]string, error) {
@@ -208,29 +236,67 @@ func (f *fileStorage) Load() (map[string]string, error) {
 	return entries, nil
 }
 
-// readLocked returns the file's entries while the caller holds any cross-process
-// lock. A file that reads but does not parse is set aside as storage.json.corrupt
-// rather than left for the next write to replace. Only a successfully quarantined
-// file can start an empty store.
+// readLocked returns storage.json's entries with the log's changes applied
+// while the caller holds any cross-process lock, nil when neither file
+// exists. A storage.json that reads but does not parse is set aside as
+// storage.json.corrupt, with its log as storage.log.corrupt, rather than
+// left for the next write to replace. Only a successfully quarantined file
+// can start an empty store.
 func (f *fileStorage) readLocked() (map[string]string, error) {
+	f.log = nil
+	var entries map[string]string
 	data, err := os.ReadFile(f.path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, err
+	default:
+		if entries, err = decodeStringMap(data); err != nil {
+			return nil, f.setAside(err)
+		}
+	}
+	file, err := os.Open(f.logPath())
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return entries, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	entries, err := decodeStringMap(data)
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
-		aside := f.path + ".corrupt"
-		if rerr := filelock.ReplaceFile(f.path, aside); rerr != nil {
-			return nil, fmt.Errorf("%s: %w; it could not be set aside (%v)", f.path, err, rerr)
-		}
-		_ = filelock.SyncDir(filepath.Dir(f.path))
-		logging.Errorf("nsgo: the app's storage could not be parsed: %v; it was set aside as %s", err, aside)
-		return nil, nil
+		return nil, err
 	}
+	log, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	if entries == nil {
+		entries = map[string]string{}
+	}
+	f.log, f.logLen = info, replayLog(entries, log)
 	return entries, nil
+}
+
+// setAside moves a storage.json that does not parse, and its log, out of
+// the way, reporting an error only when they could not be moved.
+func (f *fileStorage) setAside(parseErr error) error {
+	aside := f.path + ".corrupt"
+	// The log first: its changes were made to the entries set aside, and
+	// one left without them would replay over none.
+	err := filelock.ReplaceFile(f.logPath(), f.logPath()+".corrupt")
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err == nil {
+		err = filelock.ReplaceFile(f.path, aside)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w; it could not be set aside (%v)", f.path, parseErr, err)
+	}
+	_ = filelock.SyncDir(filepath.Dir(f.path))
+	logging.Errorf("nsgo: the app's storage could not be parsed: %v; it was set aside as %s", parseErr, aside)
+	return nil
 }
 
 func (f *fileStorage) Write(c driver.StorageChange) {
@@ -239,10 +305,13 @@ func (f *fileStorage) Write(c driver.StorageChange) {
 	}
 }
 
-// WriteErr persists c atomically under a cross-process advisory lock, reloading
-// the latest on-disk entries first so concurrent processes mutating disjoint
-// keys preserve each other's updates.
+// WriteErr keeps c under the cross-process lock: appended to the log, or,
+// once the log has outgrown storage.json, in storage.json rewritten from
+// the latest entries on disk.
 func (f *fileStorage) WriteErr(c driver.StorageChange) error {
+	if c.Op > driver.StorageClear {
+		return nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -253,6 +322,26 @@ func (f *fileStorage) WriteErr(c driver.StorageChange) error {
 	filelock.TightenDir(dir)
 
 	return filelock.WithLock(f.lockPath(), func() error {
+		line := appendChange(nil, c)
+		logLen, err := f.logLength()
+		if err != nil {
+			return err
+		}
+		var snapshot int64
+		info, err := os.Stat(f.path)
+		exists := err == nil
+		switch {
+		case exists:
+			snapshot = info.Size()
+			filelock.TightenFile(f.path)
+		case !errors.Is(err, fs.ErrNotExist):
+			return err
+		}
+		// The first change makes storage.json, which costs no more than a
+		// log of it.
+		if exists && logLen+int64(len(line)) <= max(snapshot, logMin) {
+			return f.appendLocked(line, logLen)
+		}
 		entries, err := f.readLocked()
 		if err != nil {
 			return err
@@ -260,15 +349,115 @@ func (f *fileStorage) WriteErr(c driver.StorageChange) error {
 		if entries == nil {
 			entries = map[string]string{}
 		}
-		switch c.Op {
-		case driver.StorageSet:
-			entries[c.Key] = c.Value
-		case driver.StorageRemove:
-			delete(entries, c.Key)
-		case driver.StorageClear:
-			clear(entries)
+		if f.log != nil {
+			// The log is folded in before the change is kept: a log left
+			// beside a file holding a later change would undo it.
+			if snapshot, err = f.rewriteLocked(entries); err != nil {
+				return err
+			}
+			if int64(len(line)) <= max(snapshot, logMin) {
+				return f.appendLocked(line, 0)
+			}
 		}
-		return writeFile(f.path, encodeStringMap(entries))
+		applyChange(entries, c)
+		_, err = f.rewriteLocked(entries)
+		return err
+	})
+}
+
+// logLength returns the bytes of the log's whole changes, reading it again
+// only when another process may have changed it since this one last did.
+// The caller holds the lock.
+func (f *fileStorage) logLength() (int64, error) {
+	info, err := os.Stat(f.logPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		f.log = nil
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if f.log != nil && os.SameFile(f.log, info) && info.Size() == f.logLen && info.ModTime().Equal(f.log.ModTime()) {
+		return f.logLen, nil
+	}
+	log, err := os.ReadFile(f.logPath())
+	if err != nil {
+		return 0, err
+	}
+	return replayLog(nil, log), nil
+}
+
+// appendLocked writes line to the log at offset at, the end of its whole
+// changes, cutting off what follows them. The caller holds the lock.
+func (f *fileStorage) appendLocked(line []byte, at int64) (err error) {
+	f.log = nil
+	file, err := os.OpenFile(f.logPath(), os.O_WRONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			// What part of the line was written is cut off again.
+			_ = file.Truncate(at)
+		}
+		if cerr := file.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	if err := filelock.ChmodFile(file, 0o600); err != nil {
+		return err
+	}
+	if err := file.Truncate(at); err != nil {
+		return err
+	}
+	if _, err := file.WriteAt(line, at); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if at == 0 {
+		// The log just made lasts a power loss with the change in it.
+		if err := filelock.SyncDir(filepath.Dir(f.path)); err != nil {
+			return err
+		}
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	f.log, f.logLen = info, at+int64(len(line))
+	return nil
+}
+
+// rewriteLocked writes entries to storage.json and removes the log,
+// returning the file's bytes. The caller holds the lock.
+func (f *fileStorage) rewriteLocked(entries map[string]string) (int64, error) {
+	data := encodeStringMap(entries)
+	if err := writeFile(f.path, data); err != nil {
+		return 0, err
+	}
+	f.log = nil
+	if err := os.Remove(f.logPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	return int64(len(data)), nil
+}
+
+// compact folds the log, if any, into storage.json.
+func (f *fileStorage) compact() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, err := os.Lstat(f.logPath()); err != nil {
+		return nil
+	}
+	return filelock.WithLock(f.lockPath(), func() error {
+		entries, err := f.readLocked()
+		if err != nil || f.log == nil {
+			return err
+		}
+		_, err = f.rewriteLocked(entries)
+		return err
 	})
 }
 

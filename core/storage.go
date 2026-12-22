@@ -194,18 +194,22 @@ func (s *Store) change(c StorageChange, from *runtime, part partition) (bool, []
 		if had {
 			n -= len(c.Key) + len(old)
 		}
-		if quota := s.limit(); n > quota {
+		// Only a value that grows the storage past its quota is refused:
+		// entries already over it, such as another process's or those
+		// kept under a larger quota, can still be rewritten or shrunk.
+		if quota := s.limit(); n > quota && n > s.bytes {
 			return false, nil, &StorageFullError{Bytes: n, Quota: quota}
 		}
 		for p := &part; p != nil && p.prefix != ""; p = p.parent {
 			if p.quota <= 0 {
 				continue
 			}
-			used := s.partitionBytes(p.prefix) + len(c.Key) - len(p.prefix) + len(c.Value)
+			before := s.partitionBytes(p.prefix)
+			used := before + len(c.Key) - len(p.prefix) + len(c.Value)
 			if had {
 				used -= len(c.Key) - len(p.prefix) + len(old)
 			}
-			if used > p.quota {
+			if used > p.quota && used > before {
 				return false, nil, &StorageFullError{Bytes: used, Quota: p.quota}
 			}
 		}

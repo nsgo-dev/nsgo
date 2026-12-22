@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- 読み取りは変化に従います。割り当て（既定 5 MiB）を超えると `SetItem` は失敗します。
+- 読み取りは変化に従います。値によってストレージが割り当て（既定 5 MiB）を超えて増える場合、`SetItem` は失敗します。
 - `cx.DataDir()` と `cx.CacheDir()` には大きなファイルを、`cx.LogsDir()` にはログを置きます。
 - Web のストレージは `localStorage` です。もっと保存するには [`web.storage: indexeddb`](web.md#web-ストレージ) を設定します。
 - ストレージは暗号化されません。トークンは[秘密](#秘密)に入れてください。

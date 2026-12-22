@@ -21,6 +21,9 @@ func ChmodFile(*os.File, os.FileMode) error { return nil }
 // TightenDir is a no-op on targets without POSIX chmod support.
 func TightenDir(string) {}
 
+// TightenFile is a no-op where files have no POSIX permissions.
+func TightenFile(string) {}
+
 func tightenFile(*os.File) {}
 
 // ReplaceFile atomically replaces dst with src.

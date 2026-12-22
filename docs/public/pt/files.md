@@ -57,7 +57,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 }
 ```
 
-- As leituras seguem as mudanças. `SetItem` falha acima da cota, 5 MiB por padrão.
+- As leituras seguem as mudanças. `SetItem` falha quando um valor faria o armazenamento crescer além da cota, 5 MiB por padrão.
 - `cx.DataDir()` e `cx.CacheDir()` guardam arquivos maiores; `cx.LogsDir()` guarda logs.
 - Na web, o armazenamento é o `localStorage`; defina [`web.storage: indexeddb`](web.md#armazenamento-web) para mais.
 - O armazenamento não é criptografado: guarde tokens em [segredos](#segredos).
