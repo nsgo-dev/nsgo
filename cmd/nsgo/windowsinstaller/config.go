@@ -44,9 +44,54 @@ func (m Manifest) UninstallKey() string {
 	return `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + m.ID
 }
 
-// ValidPath accepts portable relative payload paths. Windows applies its own reserved-name checks as well when it opens them inside an os.Root.
+// isWindowsReservedDeviceName reports whether Windows treats name as a device
+// name (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-COM9, LPT1-LPT9, and the
+// superscript ports COM¹-COM³, LPT¹-LPT³).
+func isWindowsReservedDeviceName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.ToUpper(strings.TrimRight(stem, " "))
+	switch stem {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	for _, prefix := range []string{"COM", "LPT"} {
+		rest, ok := strings.CutPrefix(stem, prefix)
+		if !ok {
+			continue
+		}
+		switch rest {
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u00b9", "\u00b2", "\u00b3":
+			return true
+		}
+	}
+	return false
+}
+
+func validWindowsSegment(part string) bool {
+	if part == "" || part == "." || part == ".." || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+		return false
+	}
+	for _, r := range part {
+		if r < 0x20 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return false
+		}
+	}
+	return !isWindowsReservedDeviceName(part)
+}
+
+// ValidPath accepts portable relative payload paths whose every segment is a
+// valid Windows file or directory name, refusing reserved device names,
+// trailing dots or spaces, and invalid Windows characters on every host.
 func ValidPath(name string) bool {
-	return fs.ValidPath(name) && name != "." && !strings.ContainsAny(name, "\\:\x00")
+	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:\x00") {
+		return false
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		if !validWindowsSegment(part) {
+			return false
+		}
+	}
+	return true
 }
 
 // Validate refuses a malformed embedded manifest before any filesystem or registry change. A directory chosen by the user never expands this file list.

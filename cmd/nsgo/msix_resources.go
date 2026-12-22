@@ -37,22 +37,29 @@ func msixResourceFiles(p *project, img image.Image) ([]msixFile, error) {
 		}
 		resources = append(resources, r)
 	}
-	index, err := pri.Write(msixIdentityName(p), names.source, resources)
+	identity, err := msixIdentityName(p)
+	if err != nil {
+		return nil, err
+	}
+	index, err := pri.Write(identity, names.source, resources)
 	if err != nil {
 		return nil, err
 	}
 	return append(files, msixFile{"resources.pri", index}), nil
 }
 
-func msixIdentityName(p *project) string {
-	if p.Windows.Store.Identity != "" {
-		return p.Windows.Store.Identity
+func msixIdentityName(p *project) (string, error) {
+	name := p.Windows.Store.Identity
+	if name == "" {
+		name = strings.Trim(msixIdentityPattern.ReplaceAllString(p.ID, "-"), ".-")
+		if len(name) > 50 {
+			name = strings.TrimRight(name[:50], ".-")
+		}
 	}
-	name := strings.Trim(msixIdentityPattern.ReplaceAllString(p.ID, "-"), ".-")
-	if len(name) > 50 {
-		name = name[:50]
+	if err := validateMSIXIdentityName(name); err != nil {
+		return "", fmt.Errorf("MSIX package identity %q: %w (set windows.store.identity)", name, err)
 	}
-	return name
+	return name, nil
 }
 
 // Every declared app locale has a name candidate, including locales whose untranslated appName falls back to the source catalog.

@@ -728,6 +728,86 @@ func (c *Config) validateURLSchemes() error {
 	return nil
 }
 
+// isWindowsReservedDeviceName reports whether Windows treats name as a
+// reserved device name (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-COM9,
+// LPT1-LPT9, and the ISO-8859-1 superscript ports COM¹-COM³, LPT¹-LPT³):
+// the part before the first dot, ignoring case and trailing spaces, names
+// the device whatever extension follows.
+func isWindowsReservedDeviceName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.ToUpper(strings.TrimRight(stem, " "))
+	switch stem {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	for _, prefix := range []string{"COM", "LPT"} {
+		rest, ok := strings.CutPrefix(stem, prefix)
+		if !ok {
+			continue
+		}
+		switch rest {
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u00b9", "\u00b2", "\u00b3":
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateMSIXIdentity checks an MSIX Package/Identity/@Name against the
+// Windows ST_PackageName schema limits: 3 to 50 ASCII letters, digits, '.'
+// or '-', without leading or trailing '.', and free of Windows reserved
+// package names (device names and xn-- punycode prefixes).
+func validateMSIXIdentityName(name string) error {
+	if len(name) < 3 || len(name) > 50 {
+		return fmt.Errorf("must be 3 to 50 ASCII letters, digits, '.' or '-', not %q", name)
+	}
+	if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") {
+		return fmt.Errorf("must not start or end with '.', not %q", name)
+	}
+	for i := range len(name) {
+		c := name[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-') {
+			return fmt.Errorf("must use only ASCII letters, digits, '.' or '-', not %q", name)
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(name), "xn--") {
+		return fmt.Errorf("%q is a reserved Windows package name", name)
+	}
+	for seg := range strings.SplitSeq(name, ".") {
+		if seg == "" {
+			return fmt.Errorf("must not contain empty '.' segments, not %q", name)
+		}
+		if isWindowsReservedDeviceName(seg) || strings.HasPrefix(strings.ToLower(seg), "xn--") {
+			return fmt.Errorf("%q uses reserved Windows package name %q", name, seg)
+		}
+	}
+	return nil
+}
+
+func (c *Config) validateWindowsStore() error {
+	s := c.Windows.Store
+	if s.Identity != "" {
+		if err := validateMSIXIdentityName(s.Identity); err != nil {
+			return fmt.Errorf("windows.store.identity: %w", err)
+		}
+	}
+	if s.Publisher != "" {
+		if len(s.Publisher) > 8192 || strings.IndexFunc(s.Publisher, unicode.IsControl) >= 0 {
+			return fmt.Errorf("windows.store.publisher must be at most 8192 characters without control characters")
+		}
+		key, val, ok := strings.Cut(s.Publisher, "=")
+		if !ok || strings.TrimSpace(key) == "" || strings.TrimSpace(val) == "" {
+			return fmt.Errorf("windows.store.publisher %q must be a distinguished name such as CN=Example", s.Publisher)
+		}
+	}
+	if s.PublisherName != "" {
+		if len(s.PublisherName) > 256 || strings.IndexFunc(s.PublisherName, unicode.IsControl) >= 0 {
+			return fmt.Errorf("windows.store.publisher_name must be at most 256 characters without control characters")
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateWindowsUninstall() error {
 	for i, arg := range c.Windows.BeforeUninstall {
 		if strings.TrimSpace(arg) == "" || strings.ContainsRune(arg, 0) {
@@ -739,11 +819,7 @@ func (c *Config) validateWindowsUninstall() error {
 			return fmt.Errorf("windows.remove_on_uninstall entry %d must be a relative path under the app's data directory, such as cache/pages", i+1)
 		}
 		for part := range strings.SplitSeq(name, "/") {
-			stem, _, _ := strings.Cut(part, ".")
-			stem = strings.ToUpper(strings.TrimRight(stem, " "))
-			device := slices.Contains([]string{"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}, stem)
-			port := len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) && stem[3] >= '1' && stem[3] <= '9'
-			if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || device || port {
+			if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || isWindowsReservedDeviceName(part) {
 				return fmt.Errorf("windows.remove_on_uninstall entry %d contains an invalid Windows name %q", i+1, part)
 			}
 		}
@@ -862,7 +938,7 @@ func (c *Config) validatePackage() error {
 		return fmt.Errorf("package %q must be at least two lowercase ASCII letters, digits or single hyphens, starting and ending with a letter or digit", c.Package)
 	}
 	base := strings.ToUpper(c.Package)
-	if slices.Contains([]string{"CON", "PRN", "AUX", "NUL", "UNINSTALL", "APPRUN"}, base) || len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
+	if isWindowsReservedDeviceName(c.Package) || base == "UNINSTALL" || base == "APPRUN" {
 		return fmt.Errorf("package %q is a reserved name", c.Package)
 	}
 	return nil
@@ -874,8 +950,7 @@ func (c *Config) validateCommands() error {
 		if !ValidCommandName(cmd.Name) {
 			return fmt.Errorf("commands entry %d: name %q must be letters, digits, '-' and '_', starting with a letter or a digit", i+1, cmd.Name)
 		}
-		base := strings.ToUpper(cmd.Name)
-		if slices.Contains([]string{"CON", "PRN", "AUX", "NUL"}, base) || len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9' {
+		if isWindowsReservedDeviceName(cmd.Name) {
 			return fmt.Errorf("commands: %s is a reserved Windows file name", cmd.Name)
 		}
 		for _, taken := range []string{c.Name, pkgSlug, "Uninstall", "AppRun"} {

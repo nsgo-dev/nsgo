@@ -1248,6 +1248,9 @@ func (c *Config) Validate() error {
 	if err := c.validateWindowsUninstall(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
+	if err := c.validateWindowsStore(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
 	if err := c.validateAppLinks(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}

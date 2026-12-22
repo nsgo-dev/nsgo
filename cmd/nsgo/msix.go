@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/internal/appstartup"
 )
@@ -55,19 +56,32 @@ func buildMSIX(ctx context.Context, p *project, dir, arch string) (string, error
 	}
 	name := p.releaseName("windows_"+goArchName(arch), ".msix")
 	var files []msixFile
+	names := map[string]string{}
 	err := filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || file == dir {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, file)
-		if strings.HasSuffix(rel, ".msix") {
+		slash := filepath.ToSlash(rel)
+		if !d.IsDir() && strings.HasSuffix(slash, ".msix") {
+			return nil
+		}
+		if err := validateWindowsPath(slash); err != nil {
+			return err
+		}
+		key := strings.ToLower(slash)
+		if prev, dup := names[key]; dup {
+			return fmt.Errorf("MSIX payload paths %q and %q collide on Windows", prev, slash)
+		}
+		names[key] = slash
+		if d.IsDir() {
 			return nil
 		}
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}
-		files = append(files, msixFile{filepath.ToSlash(rel), data})
+		files = append(files, msixFile{slash, data})
 		return nil
 	})
 	if err != nil {
@@ -85,17 +99,13 @@ func buildMSIX(ctx context.Context, p *project, dir, arch string) (string, error
 	if err != nil {
 		return "", err
 	}
-	names := map[string]bool{}
-	for _, f := range files {
-		names[strings.ToLower(f.name)] = true
-	}
 	for _, f := range resources {
-		if names[strings.ToLower(f.name)] {
+		if _, dup := names[strings.ToLower(f.name)]; dup {
 			return "", fmt.Errorf("MSIX payload reserves %q for generated resources", f.name)
 		}
 		files = append(files, f)
 	}
-	manifest, err := msixManifest(p, arch)
+	manifest, err := msixManifestWithWarn(p, arch, func(msg string) { warnIn(ctx, "%s", msg) })
 	if err != nil {
 		return "", err
 	}
@@ -272,6 +282,196 @@ func msixVersion(v string) string {
 // msixIdentityPattern is what a package's name may hold.
 var msixIdentityPattern = regexp.MustCompile(`[^A-Za-z0-9.-]+`)
 
+// msixProtocolPattern is what a Windows MSIX protocol name may hold.
+var msixProtocolPattern = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
+
+// msixReservedProtocols are protocol names Windows reserves or forbids in MSIX
+// windows.protocol declarations, beyond the system schemes validateURLSchemes
+// already refuses.
+var msixReservedProtocols = map[string]bool{
+	"http": true, "https": true, "file": true, "ftp": true, "mailto": true, "tel": true,
+	"sms": true, "facetime": true, "data": true, "about": true, "blob": true,
+	"javascript": true, "asset": true, "x-apple-helpviewer": true,
+	"shell": true, "search": true, "search-ms": true, "vbscript": true,
+	"callto": true, "res": true, "ie.http": true, "ie.https": true, "bingmaps": true,
+}
+
+// validateMSIXIdentityName checks an MSIX Package/Identity/@Name against
+// Windows ST_PackageName limits: 3 to 50 ASCII [A-Za-z0-9.-], no leading or
+// trailing '.', no empty segments, and no Windows reserved package names.
+func validateMSIXIdentityName(name string) error {
+	if len(name) < 3 || len(name) > 50 {
+		return fmt.Errorf("must be 3 to 50 ASCII letters, digits, '.' or '-'")
+	}
+	if strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") {
+		return fmt.Errorf("must not start or end with '.'")
+	}
+	for i := range len(name) {
+		c := name[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-') {
+			return fmt.Errorf("must use only ASCII letters, digits, '.' or '-'")
+		}
+	}
+	if strings.HasPrefix(strings.ToLower(name), "xn--") {
+		return fmt.Errorf("is a reserved Windows package name")
+	}
+	for seg := range strings.SplitSeq(name, ".") {
+		if seg == "" {
+			return fmt.Errorf("must not contain empty '.' segments")
+		}
+		if isWindowsReservedDeviceName(seg) || strings.HasPrefix(strings.ToLower(seg), "xn--") {
+			return fmt.Errorf("uses reserved Windows package name %q", seg)
+		}
+	}
+	return nil
+}
+
+func validateMSIXPublisher(publisher string) error {
+	if publisher == "" || len(publisher) > 8192 || strings.IndexFunc(publisher, unicode.IsControl) >= 0 {
+		return fmt.Errorf("windows.store.publisher %q must be 1 to 8192 characters without control characters", publisher)
+	}
+	key, val, ok := strings.Cut(publisher, "=")
+	if !ok || strings.TrimSpace(key) == "" || strings.TrimSpace(val) == "" {
+		return fmt.Errorf("windows.store.publisher %q must be a distinguished name such as CN=Example", publisher)
+	}
+	return nil
+}
+
+// msixProtocols validates URL schemes against the Windows MSIX protocol schema
+// limits (2 to 39 lowercase characters, unique, not reserved by Windows).
+func msixProtocols(schemes []string) ([]string, error) {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(schemes))
+	for _, raw := range schemes {
+		scheme := strings.ToLower(raw)
+		if len(scheme) < 2 || len(scheme) > 39 {
+			return nil, fmt.Errorf("url_schemes: an MSIX package registers schemes of 2 to 39 characters, not %q", raw)
+		}
+		if !msixProtocolPattern.MatchString(scheme) {
+			return nil, fmt.Errorf("url_schemes: %q is not a valid MSIX protocol name", raw)
+		}
+		if msixReservedProtocols[scheme] ||
+			strings.HasPrefix(scheme, "ms-") ||
+			strings.HasPrefix(scheme, "microsoft.windows.") ||
+			strings.HasPrefix(scheme, "windows.") ||
+			strings.HasPrefix(scheme, "explorer.") {
+			return nil, fmt.Errorf("url_schemes: %q is reserved by Windows and cannot be declared in an MSIX package", raw)
+		}
+		if seen[scheme] {
+			return nil, fmt.Errorf("url_schemes: %q is declared twice in the MSIX package", raw)
+		}
+		seen[scheme] = true
+		out = append(out, scheme)
+	}
+	return out, nil
+}
+
+// msixFileTypes converts file_types into Windows MSIX FileTypeAssociation
+// declarations. Windows requires each FileType to be a single dot-prefixed
+// extension of at most 64 characters (63 after the dot), containing no extra
+// dots or invalid filename characters, and unique across the package.
+// Extensions that cannot be declared in MSIX (such as tar.gz or duplicates
+// across types) are omitted with a warning so cross-platform apps keep them on
+// other targets; a type left with no extensions is omitted.
+func msixFileTypes(types []fileType, warn func(string)) ([]msixFileType, error) {
+	declaredExt := map[string]bool{}
+	usedNames := map[string]bool{}
+	var out []msixFileType
+	for _, t := range types {
+		if t.Folders || len(t.Extensions) == 0 || !t.On("windows") {
+			continue
+		}
+		var exts []string
+		for _, raw := range t.Extensions {
+			ext := strings.ToLower(raw)
+			reason := ""
+			switch {
+			case ext == "" || strings.ContainsRune(ext, '.') || len(ext) > 63 || !validMSIXFileTypeExt(ext):
+				reason = "an MSIX package declares single-part extensions of at most 63 characters"
+			case declaredExt[ext]:
+				reason = "an earlier file type already declares it, and an MSIX package declares each extension once"
+			}
+			if reason != "" {
+				if warn != nil {
+					label := t.Name
+					if label == "" {
+						label = raw
+					}
+					warn(fmt.Sprintf("file_types %q: .%s is left out of the MSIX package: %s", label, raw, reason))
+				}
+				continue
+			}
+			declaredExt[ext] = true
+			exts = append(exts, "."+ext)
+		}
+		if len(exts) == 0 {
+			continue
+		}
+		if len(exts) > 1000 {
+			return nil, fmt.Errorf("file_types %q: an MSIX file type association declares at most 1000 extensions, not %d", t.Name, len(exts))
+		}
+		display := t.Name
+		if display == "" {
+			display = exts[0]
+		}
+		if len(display) > 256 || strings.IndexFunc(display, unicode.IsControl) >= 0 {
+			return nil, fmt.Errorf("file_types %q: an MSIX DisplayName must be at most 256 characters without control characters", display)
+		}
+		assocName := msixAssociationName(t.Name, exts[0][1:], usedNames)
+		usedNames[assocName] = true
+		out = append(out, msixFileType{
+			Name:        assocName,
+			DisplayName: display,
+			Extensions:  exts,
+		})
+	}
+	return out, nil
+}
+
+func validMSIXFileTypeExt(ext string) bool {
+	for _, r := range ext {
+		if r < 0x20 || unicode.IsSpace(r) || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// msixAssociationName derives a stable, unique, lowercase ASCII association
+// Name of 1 to 64 characters (Windows ST_FileTypeAssociationName) from the
+// type's display name, falling back to its first valid extension or "file".
+func msixAssociationName(displayName, firstExt string, used map[string]bool) string {
+	alnum := func(s string) string {
+		var b strings.Builder
+		for _, r := range strings.ToLower(s) {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	}
+	base := alnum(displayName)
+	if base == "" {
+		base = alnum(firstExt)
+	}
+	if base == "" {
+		base = "file"
+	}
+	if len(base) > 64 {
+		base = base[:64]
+	}
+	name := base
+	for n := 2; used[name]; n++ {
+		suffix := strconv.Itoa(n)
+		prefix := base
+		if len(prefix)+len(suffix) > 64 {
+			prefix = prefix[:64-len(suffix)]
+		}
+		name = prefix + suffix
+	}
+	return name
+}
+
 // msixData is what AppxManifest.xml says.
 type msixData struct {
 	Identity, Publisher, PublisherName, Version, Arch string
@@ -291,8 +491,19 @@ type msixFileType struct {
 
 // msixManifest is the package's AppxManifest.xml: the app, which runs with full trust as desktop apps do, its logos, languages and file types, and the devices it uses.
 func msixManifest(p *project, arch string) ([]byte, error) {
+	return msixManifestWithWarn(p, arch, nil)
+}
+
+func msixManifestWithWarn(p *project, arch string, warn func(string)) ([]byte, error) {
+	if err := validateWindowsFileName(p.Name); err != nil {
+		return nil, fmt.Errorf("MSIX executable %q: %w", p.Name+".exe", err)
+	}
+	identity, err := msixIdentityName(p)
+	if err != nil {
+		return nil, err
+	}
 	d := msixData{
-		Identity:      msixIdentityName(p),
+		Identity:      identity,
 		Publisher:     p.Windows.Store.Publisher,
 		PublisherName: p.Windows.Store.PublisherName,
 		Version:       msixVersion(p.Version),
@@ -307,8 +518,14 @@ func msixManifest(p *project, arch string) ([]byte, error) {
 	if d.PublisherName == "" {
 		d.PublisherName = p.maintainer()
 	}
+	if d.PublisherName == "" || len(d.PublisherName) > 256 || strings.IndexFunc(d.PublisherName, unicode.IsControl) >= 0 {
+		return nil, fmt.Errorf("MSIX PublisherDisplayName %q must be 1 to 256 characters without control characters", d.PublisherName)
+	}
 	if d.Publisher == "" {
-		d.Publisher = "CN=" + strings.NewReplacer(",", " ", "=", " ", "\"", " ").Replace(d.PublisherName)
+		d.Publisher = "CN=" + strings.NewReplacer(",", " ", "=", " ", "\"", " ", "+", " ", "<", " ", ">", " ", ";", " ", "#", " ").Replace(d.PublisherName)
+	}
+	if err := validateMSIXPublisher(d.Publisher); err != nil {
+		return nil, err
 	}
 	n, err := msixResourceNames(p)
 	if err != nil {
@@ -317,29 +534,13 @@ func msixManifest(p *project, arch string) ([]byte, error) {
 	for _, lang := range n.languages() {
 		d.Languages = append(d.Languages, strings.ToLower(lang))
 	}
-
-	for _, t := range p.FileTypes {
-		if t.Folders || len(t.Extensions) == 0 || !t.On("windows") {
-			continue
-		}
-		ft := msixFileType{Name: slug(t.Extensions[0]), DisplayName: t.Name}
-		if ft.Name == "" {
-			ft.Name = "file"
-		}
-		for _, ext := range t.Extensions {
-			ft.Extensions = append(ft.Extensions, "."+strings.ToLower(ext))
-		}
-		if ft.DisplayName == "" {
-			ft.DisplayName = ft.Extensions[0]
-		}
-		d.FileTypes = append(d.FileTypes, ft)
+	d.FileTypes, err = msixFileTypes(p.FileTypes, warn)
+	if err != nil {
+		return nil, err
 	}
-	for _, scheme := range p.URLSchemes {
-		// What a package's protocol may be named, beyond what validateURLSchemes checks.
-		if len(scheme) > 39 {
-			return nil, fmt.Errorf("url_schemes: an MSIX package registers schemes of up to 39 characters, not %q", scheme)
-		}
-		d.URLSchemes = append(d.URLSchemes, scheme)
+	d.URLSchemes, err = msixProtocols(p.URLSchemes)
+	if err != nil {
+		return nil, err
 	}
 	var out bytes.Buffer
 	err = msixManifestTemplate.Execute(&out, d)

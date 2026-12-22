@@ -1738,6 +1738,9 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 }
 
 func compileWindowsExe(ctx context.Context, p *project, dir, arch string) ([]byte, error) {
+	if err := validateWindowsFileName(p.Name); err != nil {
+		return nil, fmt.Errorf("windows executable %q: %w", p.Name+".exe", err)
+	}
 	syso, err := windowsAppObject(ctx, p, arch)
 	if err != nil {
 		return nil, err
@@ -1778,7 +1781,10 @@ func buildWindows(ctx context.Context, p *project, dir, arch string) error {
 	if err := addDesktopLibraries(ctx, p, dir, "windows", arch); err != nil {
 		return err
 	}
-	return p.addCommands(ctx, "windows_"+goArchName(arch), dir)
+	if err := p.addCommands(ctx, "windows_"+goArchName(arch), dir); err != nil {
+		return err
+	}
+	return validateWindowsDir(dir, nil)
 }
 
 // buildLinux writes <dir>/<name> with the resources, icon and the app's commands beside it.

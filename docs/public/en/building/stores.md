@@ -43,6 +43,7 @@ sign:
 - Google Play requires API 36, the default.
 - Sign the Mac package with `sign.macos_profile`. With widgets, add a macOS `sign.widgets_profile` sharing `apple.app_group`.
 - `-target macos` writes one universal `.pkg`; `-target android_arm64,android_x64` one universal `.aab`.
+- MSIX packaging validates `windows.store.identity` (3–50 ASCII letters, digits, `.` or `-`, without Windows reserved package names), `windows.store.publisher`, URL schemes (2–39 lowercase characters, excluding Windows-reserved protocols), and packaged file names against Windows reserved device names; multi-part (such as `tar.gz`), over-63-character, or duplicate `file_types` extensions are omitted from the MSIX manifest with a warning while remaining on other targets.
 - Publish the `.msix` to the Microsoft Store, the `.aab` to Google Play, and the `.ipa`/`.pkg` to App Store Connect as below. Submit `flatpak/<id>.yml` to Flathub.
 
 ## Publish to the Microsoft Store

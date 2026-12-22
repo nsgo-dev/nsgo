@@ -77,6 +77,9 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 		if o.exe == "." || o.exe == ".." || strings.ContainsAny(o.exe, "/\\\x00") {
 			return "", fmt.Errorf("package: -exe %q must be a filename in -from", o.exe)
 		}
+		if err := validateWindowsFileName(o.exe); err != nil {
+			return "", fmt.Errorf("package: -exe: %w", err)
+		}
 		d.Exe = o.exe
 	}
 	outPath := o.out

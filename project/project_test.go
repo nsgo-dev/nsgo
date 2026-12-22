@@ -47,11 +47,52 @@ func TestWindowsRemoveOnUninstall(t *testing.T) {
 	if got := cfg.Windows.RemoveOnUninstall; !slices.Equal(got, []string{"engine", "cache/pages"}) {
 		t.Fatalf("remove_on_uninstall = %q", got)
 	}
-	for _, name := range []string{"", ".", "..", "../other", "/other", "a/../b", "a//b", "a/", "a/./b", `a\b`, "C:/other", "a:b", "*.db", "a?", "foo./bar", "foo /bar", "NUL.txt", "a/com1"} {
+	for _, name := range []string{"", ".", "..", "../other", "/other", "a/../b", "a//b", "a/", "a/./b", `a\b`, "C:/other", "a:b", "*.db", "a?", "foo./bar", "foo /bar", "NUL.txt", "a/com1", "CONIN$", "CONOUT$.log", "COM¹", "a/lpt³.dat"} {
 		writeYAML(t, dir, "name: App\nwindows:\n  remove_on_uninstall: ['"+name+"']\n")
 		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "windows.remove_on_uninstall") {
 			t.Errorf("remove_on_uninstall %q returned %v", name, err)
 		}
+	}
+}
+
+func TestWindowsStoreValidation(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\nwindows:\n  store:\n    identity: 12345Acme.App-1\n    publisher: CN=Example\n    publisher_name: Example\n")
+	if _, err := project.Load(dir); err != nil {
+		t.Fatalf("valid windows.store failed: %v", err)
+	}
+	for _, id := range []string{
+		"ab",
+		strings.Repeat("a", 51),
+		".app",
+		"app.",
+		"app..name",
+		"app_name",
+		"CON",
+		"prn",
+		"AUX",
+		"nul",
+		"com1",
+		"LPT9",
+		"CON.App",
+		"App.NUL",
+		"xn--example",
+		"app.xn--foo",
+	} {
+		writeYAML(t, dir, "name: App\nwindows:\n  store:\n    identity: '"+id+"'\n")
+		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "windows.store.identity") {
+			t.Errorf("windows.store.identity %q returned %v", id, err)
+		}
+	}
+	for _, pub := range []string{"Example", "=Example", "CN=", "CN=" + strings.Repeat("a", 8190)} {
+		writeYAML(t, dir, "name: App\nwindows:\n  store:\n    publisher: '"+pub+"'\n")
+		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "windows.store.publisher") {
+			t.Errorf("windows.store.publisher %q returned %v", pub, err)
+		}
+	}
+	writeYAML(t, dir, "name: App\nwindows:\n  store:\n    publisher_name: '"+strings.Repeat("a", 257)+"'\n")
+	if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "windows.store.publisher_name") {
+		t.Errorf("overlong publisher_name returned %v", err)
 	}
 }
 

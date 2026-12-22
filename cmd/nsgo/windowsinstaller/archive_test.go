@@ -94,7 +94,7 @@ func TestRemoveAppDataLinks(t *testing.T) {
 
 func TestInvalidUninstallDataPaths(t *testing.T) {
 	m := testManifest()
-	for _, name := range []string{".", "..", "../sibling", "/other", "a/../b", "C:/data", `a\b`, "a:b", "*", "a./b", "a /b"} {
+	for _, name := range []string{".", "..", "../sibling", "/other", "a/../b", "C:/data", `a\b`, "a:b", "*", "a./b", "a /b", "CON", "NUL.txt", "a/com1", "CONIN$", "CONOUT$.log", "COM¹", "lpt³.dat"} {
 		m.RemoveOnUninstall = []string{name}
 		if err := m.Validate(); err == nil {
 			t.Errorf("accepted %q", name)
@@ -219,11 +219,26 @@ func TestExtractDoesNotFollowADirectoryLinkOutsideTheRoot(t *testing.T) {
 	}
 }
 func TestManifestRejectsAmbiguousAndReservedFiles(t *testing.T) {
-	for _, name := range []string{"app.EXE", "Uninstall.exe", "../outside", `C:\outside`} {
+	for _, name := range []string{"app.EXE", "Uninstall.exe", "../outside", `C:\outside`, "NUL.txt", "con", "dir/com1.dat", "lpt¹/file.txt", "CONIN$.log", "aux.v2", "dir./file.txt", "dir /file.txt", "file ", "bad?.txt"} {
 		m := testManifest()
 		m.Files = append(m.Files, name)
 		if err := m.Validate(); err == nil {
 			t.Errorf("accepted manifest file %q", name)
+		}
+	}
+	for _, dir := range []string{"CON", "sub/NUL", "com²", "trailing."} {
+		m := testManifest()
+		m.Dirs = append(m.Dirs, dir)
+		if err := m.Validate(); err == nil {
+			t.Errorf("accepted manifest directory %q", dir)
+		}
+	}
+	for _, exe := range []string{"NUL.exe", "con.exe", "aux.v2.exe", "COM1.exe", "lpt³.exe"} {
+		m := testManifest()
+		m.Exe = exe
+		m.Files = []string{exe}
+		if err := m.Validate(); err == nil {
+			t.Errorf("accepted manifest executable %q", exe)
 		}
 	}
 	m := testManifest()
