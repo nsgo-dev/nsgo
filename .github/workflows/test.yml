@@ -2,7 +2,7 @@ name: Test
 
 # Tests every package and the native backends. A pull request runs one job per system, so it takes few of the runners the organization's repositories share: changes, test on Linux, windows on Windows when the change can affect the Windows backend (changes.yml), apple on macOS when the change can affect Apple's targets, and Gallery (web), the gallery and the browser backend in Chromium. A docs-only pull request runs test alone, whose suite reads the docs.
 # What a pull request skips, the Android emulator, the Apple simulators, the macOS live-window tests, the stress loops and performance scenarios, the Intel Mac terminal, and GStreamer 1.28 and glycin, runs with all-jobs, which the nightly run on main (daily-test.yml) and release.yml, before tagging a release, use, and in a merge group or a manual run. A skipped job counts as passed, so it never holds a pull request; all-jobs runs every job whatever the change touches.
-# Each job's package tests build its own system's target alone (internal/fullmatrix, which fails a test binary that builds another); the tests that build for other targets run once, in the job that covers them, for the targets and tag sets a pull request can affect (.github/scripts/changes.sh and scoped.sh) and for all of them otherwise: the tool's web builds in Gallery (web), its other targets' in test, and the link tests and the release without JSON v2 in check.yml's Build and vet, or in test for all-jobs.
+# Each job's package tests build its own system's target alone (internal/fullmatrix, which fails a test binary that builds another); the tests that build for other targets run once, in the job that covers them, for the targets and tag sets a pull request can affect (.github/scripts/changes.sh and scoped.sh) and for all of them otherwise: the tool's web builds in Gallery (web), its other targets' in test, and the link tests and the release without JSON v2 in check.yml, or in test for all-jobs.
 # Linux jobs run in ghcr.io containers (except the bare Cirun emulator jobs), and the jobs restore the Go and pinned-downloads caches that cache.yml saves on main (.github/actions).
 on:
   pull_request:
@@ -321,7 +321,7 @@ jobs:
         # cmd/nsgo (which compiles scratch modules) and examples/gallery run beside the other packages and exceed 20 minutes on 4-vCPU GitHub-hosted runners (which external fork PRs use), so give each package a 35-minute limit within the job's 90-minute ceiling.
         # -failfast ends the tests still running once one fails, so a red run reports the failure instead of the end of the suite.
         run: xvfb-run -a "$NSGO" test -failfast ./... -- -timeout=35m
-      # Test every package builds Linux alone (fullmatrix). The tool's tests that build for Android, Windows, macOS and iOS, or a module of their own, run here, where they find the JDK, for every target and tag set the change can affect (scoped.sh); the web's run in Gallery (web) and the link tests in check.yml's Build and vet.
+      # Test every package builds Linux alone (fullmatrix). The tool's tests that build for Android, Windows, macOS and iOS, or a module of their own, run here, where they find the JDK, for every target and tag set the change can affect (scoped.sh); the web's run in Gallery (web) and the link tests in check.yml's primary job.
       - name: Test the tool's builds for other targets
         if: steps.scope.outputs.code != 'false'
         env:
@@ -334,14 +334,14 @@ jobs:
           NSGO_FULL_MATRIX=$(.github/scripts/scoped.sh matrix)
           export NSGO_FULL_MATRIX
           xvfb-run -a "$NSGO" test -failfast ./cmd/nsgo -- -timeout=35m
-      # Releases and the nightly run, which run no check.yml, run the link tests that its Build and vet runs for a pull request.
+      # Releases and the nightly run, which run no check.yml, run the link tests that its primary job runs for a pull request.
       - name: Test what other targets link
         if: inputs.all-jobs
         env:
           NSGO_FULL_MATRIX: '1'
           NSGO_FULL_MATRIX_ONLY: '1'
         run: '"$NSGO" test ./internal/moduletest'
-      # And the release without JSON v2 that its Build and vet builds.
+      # And the release without JSON v2 that its tagsets job builds.
       - name: Build a release without JSON v2
         if: inputs.all-jobs
         run: .github/scripts/build-release-without-jsonv2.sh

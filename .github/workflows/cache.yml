@@ -146,7 +146,7 @@ jobs:
             fi
           done
 
-  # The shared Go cache for Linux container jobs (test.yml's test and Gallery (web), check.yml's Build and vet, quality.yml, go-versions.yml). Inside the container, GOROOT (/usr/local/go), GITHUB_WORKSPACE (/__w/nsgo/nsgo), and GOMODCACHE/GOCACHE (under $RUNNER_WORKSPACE) are identical on both GitHub-hosted runners and Cirun VMs, so one go-container- cache serves both. It builds what a pull request's Build and vet vets and the test binaries test runs, which most of those jobs' compiling is; the gallery's js/wasm packages come with the web target's vet.
+  # The shared Go cache for Linux container jobs (test.yml's test and Gallery (web), check.yml's vets, quality.yml, go-versions.yml). Inside the container, GOROOT (/usr/local/go), GITHUB_WORKSPACE (/__w/nsgo/nsgo), and GOMODCACHE/GOCACHE (under $RUNNER_WORKSPACE) are identical on both GitHub-hosted runners and Cirun VMs, so one go-container- cache serves both. It builds what check.yml's primary job vets and the test binaries test runs, which most of those jobs' compiling is; the gallery's js/wasm packages come with the web target's vet.
   # The container has curl and jq (no gh), so the steps call the REST API directly.
   cirun:
     name: Go (Linux container)
@@ -185,7 +185,7 @@ jobs:
           if [ "$hit" = true ]; then
             echo "::notice::Go cache $KEY already exists; skipping rebuild."
           fi
-      # The targets check.yml's Build and vet vets on a pull request.
+      # The targets check.yml's primary job vets.
       - name: Vet the primary non-Apple targets
         if: steps.check-cache.outputs.hit != 'true'
         run: go tool nsgo check -target macos_arm64,windows_x64,linux_x64,web,tui_macos_arm64,tui_windows_x64,tui_linux_x64,android_arm64,harmonyos
