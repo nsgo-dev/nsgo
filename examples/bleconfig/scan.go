@@ -426,6 +426,9 @@ func (a *app) addResult(res ble.ScanResult) {
 		if res.Kind != ble.DeviceKindUnknown {
 			next[i].kind = res.Kind
 		}
+		if res.KindIcon != nil {
+			next[i].kindIcon = res.KindIcon
+		}
 		if len(res.ServiceUUIDs) > 0 {
 			next[i].serviceUUIDs = append([]ble.UUID(nil), res.ServiceUUIDs...)
 		}
@@ -448,6 +451,7 @@ func (a *app) addResult(res ble.ScanResult) {
 		serviceUUIDs:     append([]ble.UUID(nil), res.ServiceUUIDs...),
 		manufacturerData: cloneManufacturer(res.ManufacturerData),
 		kind:             res.Kind,
+		kindIcon:         res.KindIcon,
 		connectable:      res.Connectable,
 		connectableKnown: res.ConnectableKnown,
 		lastSeen:         now,

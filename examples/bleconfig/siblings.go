@@ -50,6 +50,9 @@ func collectSiblingEntries(known []ble.Device, results []scanRow, connections []
 		if d.Kind != ble.DeviceKindUnknown {
 			entry.device.Kind = d.Kind
 		}
+		if d.KindIcon != nil {
+			entry.device.KindIcon = d.KindIcon
+		}
 		if d.Connected {
 			entry.sources |= siblingConnected
 			entry.device.Connected = true
@@ -74,6 +77,9 @@ func collectSiblingEntries(known []ble.Device, results []scanRow, connections []
 		if r.kind != ble.DeviceKindUnknown {
 			entry.device.Kind = r.kind
 		}
+		if r.kindIcon != nil {
+			entry.device.KindIcon = r.kindIcon
+		}
 		mergeSiblingMetadata(entry, r.serviceUUIDs, r.manufacturerData)
 		entry.sources |= siblingScanned
 	}
@@ -89,6 +95,9 @@ func collectSiblingEntries(known []ble.Device, results []scanRow, connections []
 		if entry.device.Kind == ble.DeviceKindUnknown && c.kind != ble.DeviceKindUnknown {
 			entry.device.Kind = c.kind
 		}
+		if entry.device.KindIcon == nil && c.kindIcon != nil {
+			entry.device.KindIcon = c.kindIcon
+		}
 		if c.state == ble.ConnectionConnected || c.state == ble.ConnectionConnecting {
 			entry.sources |= siblingConnected
 		}
@@ -97,6 +106,9 @@ func collectSiblingEntries(known []ble.Device, results []scanRow, connections []
 		}
 	}
 
+	for i := range entries {
+		entries[i].device.KindIcon = kindOrDefaultIcon(entries[i].device.Kind, entries[i].device.KindIcon)
+	}
 	slices.SortStableFunc(entries, func(a, b siblingEntry) int {
 		ar, br := siblingRank(a), siblingRank(b)
 		if ar != br {
@@ -445,7 +457,11 @@ func siblingMatchRow(cx *core.Scope, entry siblingEntry) core.Node {
 	if entry.sources&siblingScanned != 0 {
 		badges = append(badges, ui.Badge{Text: locales.Discovered(cx), Variant: ui.BadgeAccent})
 	}
+	icon := bleIcon(func() *core.SVG { return entry.device.KindIcon }, 15, colors.Muted)
+	icon.TestID = "sibling-kind-" + testIDPart(id)
+	icon.LabelFunc = func() string { return entry.device.Kind.String() }
 	children := []core.Node{
+		icon,
 		core.Text{
 			Content:   displayName(cx, entry.device.Name),
 			MaxLines:  1,

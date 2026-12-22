@@ -245,6 +245,15 @@ func (a *app) deviceMainRow(item func() deviceRow, key, prefix, part string) cor
 				Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(190), MinWidth: core.Pt(0), Gap: 4},
 				Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+						core.Icon{
+							TestID: prefix + "kind-" + part,
+							Style:  core.Style{Width: core.Pt(15), Height: core.Pt(15)},
+							StyleFunc: func() core.Style {
+								return core.Style{Color: colors.Muted()}
+							},
+							SVGFunc:   func() *core.SVG { return kindOrDefaultIcon(item().kind, item().kindIcon) },
+							LabelFunc: func() string { return item().kind.String() },
+						},
 						core.Text{
 							ContentFunc: func() string { return displayName(cx, item().name) },
 							MaxLines:    1,
@@ -353,7 +362,7 @@ func (a *app) deviceDetails(cx *core.Scope, item func() deviceRow, prefix string
 	cells := []core.Node{
 		infoCell(cx, "ID", string(r.device)),
 		infoCell(cx, locales.Transport(cx), transportText(cx, r.transport)),
-		infoCell(cx, locales.DeviceKind(cx), r.kind.String()),
+		infoCellClass(cx, locales.DeviceKind(cx), r.kind.String(), "capitalize"),
 		infoCell(cx, "RSSI", rssiText(cx, r.rssi)),
 		infoCell(cx, locales.Connectable(cx), connectable),
 		infoCell(cx, locales.State(cx), strings.Join(flags, ", ")),
@@ -388,6 +397,10 @@ func (a *app) deviceDetails(cx *core.Scope, item func() deviceRow, prefix string
 }
 
 func infoCell(cx *core.Scope, label, value string) core.Node {
+	return infoCellClass(cx, label, value, "")
+}
+
+func infoCellClass(cx *core.Scope, label, value, class string) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		Style: core.Style{MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(140), Gap: 1, Overflow: core.Hidden},
@@ -395,6 +408,7 @@ func infoCell(cx *core.Scope, label, value string) core.Node {
 			bleText(label, 10.5, ui.Medium, colors.Faint),
 			core.Text{
 				Content:       value,
+				Class:         class,
 				MaxLines:      1,
 				EllipsizeMode: core.EllipsizeTail,
 				Style:         core.Style{FontSize: 12, LineHeight: 16, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},

@@ -39,10 +39,15 @@ func TestRendersSingleBluetoothWorkbench(t *testing.T) {
 		"id:sibling-filter-clear", "id:sibling-select",
 		"id:advertising", "id:adv-name", "id:adv-start", "id:adv-stop",
 		"id:gatt-server", "id:srv-service", "id:srv-start", "id:srv-notify",
+		"id:device-kinds-card", "id:kind-table",
 	} {
 		if !app.Exists(id) {
 			t.Errorf("missing %s", id)
 		}
+	}
+	for _, kind := range deviceKinds {
+		app.Find("id:kind-table-icon-" + kind.String())
+		app.Find("id:kind-table-row-" + kind.String())
 	}
 	if got := app.Find("id:scan-status").Text; got != "Idle" {
 		t.Errorf("initial scan status = %q, want Idle", got)
@@ -256,6 +261,12 @@ func TestSiblingCardFiltersSiblingList(t *testing.T) {
 	app.WaitFor("id:sibling-results", time.Second)
 	app.Find("id:sibling-match-" + testIDPart(string(scannedID)))
 	app.Find("id:sibling-match-" + testIDPart(string(connectedID)))
+	if got := app.Find("id:sibling-kind-" + testIDPart(string(scannedID))).Props.Label; got != "gamepad" {
+		t.Fatalf("scanned sibling icon label = %q, want gamepad", got)
+	}
+	if got := app.Find("id:sibling-kind-" + testIDPart(string(connectedID))).Props.Label; got != "phone" {
+		t.Fatalf("connected sibling icon label = %q, want phone", got)
+	}
 	if got := app.Find("id:sibling-summary").Text; got != "2 matches" {
 		t.Fatalf("initial sibling summary = %q, want 2 matches", got)
 	}

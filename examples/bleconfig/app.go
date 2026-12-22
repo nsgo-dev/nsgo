@@ -34,6 +34,7 @@ type scanRow struct {
 	serviceUUIDs     []ble.UUID
 	manufacturerData []ble.ManufacturerData
 	kind             ble.DeviceKind
+	kindIcon         *core.SVG
 	connectable      bool
 	connectableKnown bool
 	lastSeen         time.Time
@@ -49,6 +50,7 @@ type connRow struct {
 	device    ble.DeviceID
 	name      string
 	kind      ble.DeviceKind
+	kindIcon  *core.SVG
 	state     ble.ConnectionState
 	err       error
 }
@@ -62,6 +64,7 @@ type deviceRow struct {
 	serviceUUIDs     []ble.UUID
 	manufacturerData []ble.ManufacturerData
 	kind             ble.DeviceKind
+	kindIcon         *core.SVG
 	connectable      bool
 	connectableKnown bool
 	lastSeen         time.Time
@@ -333,6 +336,7 @@ func (a *app) knownDeviceRows() []deviceRow {
 			name:            d.Name,
 			rssi:            d.RSSI,
 			kind:            d.Kind,
+			kindIcon:        d.KindIcon,
 			system:          true,
 			paired:          d.Paired,
 			bonded:          d.Bonded,
@@ -377,6 +381,7 @@ func (a *app) scanDeviceRows() []deviceRow {
 			serviceUUIDs:     res.serviceUUIDs,
 			manufacturerData: res.manufacturerData,
 			kind:             res.kind,
+			kindIcon:         res.kindIcon,
 			connectable:      res.connectable,
 			connectableKnown: res.connectableKnown,
 			lastSeen:         res.lastSeen,
@@ -404,6 +409,7 @@ func (a *app) scanDeviceRows() []deviceRow {
 			device:    c.device,
 			name:      c.name,
 			kind:      c.kind,
+			kindIcon:  c.kindIcon,
 		})
 	}
 	sortDeviceRows(rows, conns, true)
@@ -425,6 +431,9 @@ func mergeScanIntoDevice(r *deviceRow, res scanRow) {
 	}
 	if res.kind != ble.DeviceKindUnknown {
 		r.kind = res.kind
+	}
+	if res.kindIcon != nil {
+		r.kindIcon = res.kindIcon
 	}
 	if res.connectableKnown {
 		r.connectable = res.connectable
@@ -491,6 +500,7 @@ func (a *app) connectDevice(r deviceRow) {
 		device:    r.device,
 		name:      r.name,
 		kind:      r.kind,
+		kindIcon:  r.kindIcon,
 		state:     ble.ConnectionConnecting,
 	}
 	for i := range next {
