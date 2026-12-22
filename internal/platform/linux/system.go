@@ -758,6 +758,58 @@ const (
 // contrastMore is GTK_INTERFACE_CONTRAST_MORE, the value of gtk-interface-contrast, 4.20 and later, when the session asks for more contrast.
 const contrastMore = 2
 
+// GTK-thread-only state guarding GTK 4.22 theme-loss recovery on color-scheme changes.
+var (
+	preferDarkSynced  bool
+	settingAppearance bool
+	reloadingTheme    bool
+)
+
+// hasThemeStyles reports whether GTK's active theme CSS defines theme colors
+// on w.win. On GTK 4.22, changing gtk-interface-color-scheme triggers a CSS
+// reload that unregisters a theme's gtk.gresource (such as Ubuntu's Yaru),
+// failing @import url("resource:///...") and wiping out all theme rules
+// including window.csd borders, shadows and corners.
+func (w *window) hasThemeStyles() bool {
+	if w.win == 0 {
+		return false
+	}
+	bindCaptionTheme()
+	if gtkWidgetGetStyleContext == nil || gtkStyleContextLookupColor == nil {
+		return false
+	}
+	ctx := gtkWidgetGetStyleContext(w.win)
+	if ctx == 0 {
+		return false
+	}
+	var c gdkRGBA
+	return gtkStyleContextLookupColor(ctx, cstr("theme_bg_color"), &c) != 0 ||
+		gtkStyleContextLookupColor(ctx, cstr("window_bg_color"), &c) != 0
+}
+
+// recoverBrokenTheme reloads GTK's active theme if an external color-scheme
+// change triggered GTK 4.22's gresource reload bug and wiped the theme CSS.
+func (w *window) recoverBrokenTheme() {
+	if settingAppearance || reloadingTheme || w.win == 0 || !colorScheme() {
+		return
+	}
+	if w.hasThemeStyles() {
+		w.themeSeen = true
+		return
+	}
+	if !w.themeSeen {
+		return
+	}
+	settings := gtkSettingsGetDefault()
+	if settings == 0 || gObjectNotify == nil {
+		return
+	}
+	reloadingTheme = true
+	gObjectNotify(settings, cstr("gtk-theme-name"))
+	reloadingTheme = false
+	w.themeSeen = w.hasThemeStyles()
+}
+
 // setAppearance has GTK draw the widgets it hosts, its dialogs and menus
 // in a, or as the session's settings say.
 func (w *window) setAppearance(a driver.Appearance) {
@@ -771,6 +823,8 @@ func (w *window) setAppearance(a driver.Appearance) {
 	if colorScheme() {
 		name = "gtk-interface-color-scheme"
 	}
+	hadTheme := colorScheme() && w.hasThemeStyles()
+	settingAppearance = true
 	switch {
 	case a == driver.AppearanceSystem:
 		// A value the app sets outranks the session's for good: GTK stops taking the session's changes into it. Resetting the setting has it follow the session again, as writing back the value read before would not.
@@ -784,11 +838,29 @@ func (w *window) setAppearance(a driver.Appearance) {
 	default:
 		gObjectSetBool(settings, cstr(name), boolInt(a == driver.AppearanceDark), 0)
 	}
+	if colorScheme() && ((hadTheme && !w.hasThemeStyles()) || preferDarkSynced) {
+		// GTK 4.22's gtk-interface-color-scheme reload unregisters gresource-backed
+		// themes (such as Ubuntu's Yaru), wiping out window.csd borders and theme
+		// styles; those themes also switch light/dark via gtk-application-prefer-dark-theme.
+		if a == driver.AppearanceSystem {
+			gtkSettingsResetProperty(settings, cstr("gtk-application-prefer-dark-theme"))
+			preferDarkSynced = false
+		} else {
+			gObjectSetBool(settings, cstr("gtk-application-prefer-dark-theme"), boolInt(a == driver.AppearanceDark), 0)
+			preferDarkSynced = true
+		}
+		if hadTheme && !w.hasThemeStyles() && gObjectNotify != nil {
+			gObjectNotify(settings, cstr("gtk-theme-name"))
+		}
+	}
+	settingAppearance = false
+	if w.hasThemeStyles() {
+		w.themeSeen = true
+	}
 	if w.shownDark() != dark {
 		if w.menuBar != 0 && menuHasTemplateIcon(w.chrome.menu) {
 			w.showMenuBar()
 		}
-		w.refreshMaterial()
 		w.followCaptionLook()
 	}
 }
