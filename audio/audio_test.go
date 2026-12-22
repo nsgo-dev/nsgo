@@ -375,6 +375,40 @@ func TestSoundRatesRunFromAQuarterToFour(t *testing.T) {
 	}
 }
 
+// TestSoundVolumesRunToFour plays and changes sound playbacks at volumes past 1: 1.3, a cue boosted over the others, plays as asked, and the rest clamp to 0 and 4, while zero stays silence for SetVolume.
+func TestSoundVolumesRunToFour(t *testing.T) {
+	const uri = "asset:cue.wav"
+	var sound *audio.Sound
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		audio.LoadSound(cx, audio.Source{URI: uri}, func(s *audio.Sound, err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			sound = s
+		})
+		return core.View{}
+	}, playsAudio, func(a *nsgotest.App) { a.AudioDurations = map[string]time.Duration{uri: time.Second} })
+	up := sound.Play(audio.Voice{Volume: 1.3})
+	sound.Play(audio.Voice{Volume: 9})
+	sound.Play(audio.Voice{Volume: -1})
+	app.Settle()
+	p := app.Sounds[0].Playbacks
+	var volumes []float32
+	for _, play := range p {
+		volumes = append(volumes, play.Volume)
+	}
+	if !slices.Equal(volumes, []float32{1.3, 4, 0}) {
+		t.Fatalf("plays at volumes %v, want [1.3 4 0]", volumes)
+	}
+	for _, c := range []struct{ set, want float32 }{{2.5, 2.5}, {100, 4}, {0, 0}, {float32(math.NaN()), 1}} {
+		up.SetVolume(c.set)
+		app.Settle()
+		if p[0].Volume != c.want {
+			t.Fatalf("SetVolume(%v) plays at %v, want %v", c.set, p[0].Volume, c.want)
+		}
+	}
+}
+
 func TestSoundPlaybackControlsAndEnds(t *testing.T) {
 	const uri = "asset:effect.wav"
 	var sound *audio.Sound

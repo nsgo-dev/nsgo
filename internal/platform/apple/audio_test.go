@@ -1256,6 +1256,47 @@ func TestASoundPansStereo(t *testing.T) {
 	}
 }
 
+// TestASoundPlaysLouderAboveUnity renders a sound offline through AVAudioEngine at volume 1 and at 1.3, then after a live change to 1.3, and checks the louder ones' RMS is 1.3 times the first: the voice's mixer amplifies past 1, where AVAudioMixing's volume stops.
+func TestASoundPlaysLouderAboveUnity(t *testing.T) {
+	ta := newTestAudio(t)
+	ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: toneWAV(time.Second, 44100, 1)},
+		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
+	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+	render := func(volume, set float32) (rms float64) {
+		onMain(func() {
+			if ta.audio.engine == 0 && !ta.enableOfflineRendering() {
+				return
+			}
+			ta.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: volume, Rate: 1})
+			if set != 0 {
+				ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackSet, Playback: 1, Volume: set, Rate: 1})
+			}
+			ta.audio.flush()
+			if len(ta.audio.voices) == 0 {
+				t.Error("no voice")
+				return
+			}
+			left, right := ta.renderPlayingRMS(ta.audio.voices[0].player)
+			rms = (left + right) / 2
+			ta.audio.stop(1)
+		})
+		return rms
+	}
+	unity, played, changed := render(1, 0), render(1.3, 0), render(0.5, 1.3)
+	t.Logf("RMS at volume 1 %.4f, at 1.3 %.4f, changed to 1.3 %.4f", unity, played, changed)
+	if unity < 0.1 {
+		t.Fatalf("a sound at volume 1 rendered RMS %.4f", unity)
+	}
+	for _, c := range []struct {
+		name string
+		rms  float64
+	}{{"played at 1.3", played}, {"changed to 1.3", changed}} {
+		if ratio := c.rms / unity; math.Abs(ratio-1.3) > 0.03 {
+			t.Errorf("a sound %s rendered %.3f times as loud as at 1, want 1.3", c.name, ratio)
+		}
+	}
+}
+
 func TestSoundPlaybackHasIndependentNativeControls(t *testing.T) {
 	ta := newTestAudio(t)
 	ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: wav(2 * time.Second)},

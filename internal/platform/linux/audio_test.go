@@ -249,6 +249,10 @@ func TestLinuxAudioMixerOutput(t *testing.T) {
 	w.onLoop(t, func() { mixer.play(soundPlayback{id: 1, pcm: pcm, volume: 1, rate: 1, pan: -1}) })
 	hear(0.25, 0)
 	hear(0, 0)
+	// A volume above 1 amplifies the voice past the sound's own level, as the audiomixer pad's volume runs to 10.
+	w.onLoop(t, func() { mixer.play(soundPlayback{id: 1, pcm: pcm, volume: 1.3, rate: 1}) })
+	hear(0.325, 0.325)
+	hear(0, 0)
 
 	// A looping 100 ms voice still sounds after a second, past what its first fill queued, until its sound stops.
 	w.onLoop(t, func() { mixer.play(soundPlayback{id: 3, playback: 200, pcm: pcm, volume: 1, rate: 1, loop: true}) })

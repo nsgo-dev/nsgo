@@ -513,8 +513,8 @@ func TestWindowsAudioControlsOneNativeVoiceAndReportsEachEnd(t *testing.T) {
 	}
 	play(1, 1, sound)
 	play(2, 2, sound)
-	// 2.52, a cue 16 semitones up, passes XAudio2's default maximum frequency ratio of 2.
-	a.controlPlayback(1, &driver.AudioRequest{Command: driver.AudioPlaybackSet, Playback: 1, Volume: 0.25, Rate: 2.52})
+	// 2.52, a cue 16 semitones up, passes XAudio2's default maximum frequency ratio of 2, and 1.3, a cue boosted over the others, passes unity gain.
+	a.controlPlayback(1, &driver.AudioRequest{Command: driver.AudioPlaybackSet, Playback: 1, Volume: 1.3, Rate: 2.52})
 	const getVolume, getRate = 13, 27
 	voice := find(1)
 	if a.output != output || voice == nil {
@@ -522,7 +522,7 @@ func TestWindowsAudioControlsOneNativeVoiceAndReportsEachEnd(t *testing.T) {
 	}
 	var volume, rate float32
 	voice.voice.call(getVolume, uintptr(unsafe.Pointer(&volume)))
-	if volume != 0.25 {
+	if volume != 1.3 {
 		t.Fatalf("live voice volume = %g", volume)
 	}
 	for deadline := time.Now().Add(time.Second); ; {

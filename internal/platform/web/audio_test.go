@@ -235,6 +235,53 @@ func TestWebAudioSounds(t *testing.T) {
 	}
 }
 
+// TestWebAudioPlaysLouderAboveUnity plays one sound at volume 1 and at 1.3 together and checks, from what each voice renders, that the louder one peaks 1.3 times as high: a GainNode amplifies past 1.
+func TestWebAudioPlaysLouderAboveUnity(t *testing.T) {
+	doc := js.Global().Get("document")
+	loaded := false
+	a := newWebAudio(doc, func(e driver.Event) { loaded = loaded || e.Data.(*driver.AudioEvent).Phase == driver.AudioLoaded }, false)
+	defer a.close()
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: audioWAV(2 * time.Second)},
+		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
+	audioWait(t, "sound load", func() bool { return loaded })
+	var analysers []js.Value
+	pressAudio(t, doc, a, func() {
+		for _, volume := range []float32{1, 1.3} {
+			a.play(1, &driver.AudioRequest{Volume: volume, Rate: 1})
+			if len(a.voices) == 0 {
+				return
+			}
+			analyser := a.output.Call("createAnalyser")
+			analyser.Set("fftSize", 2048)
+			a.voices[len(a.voices)-1].gain.Call("connect", analyser)
+			analysers = append(analysers, analyser)
+		}
+	})
+	if len(analysers) != 2 {
+		t.Fatal("the trusted gesture played no sound")
+	}
+	defer a.stop(1)
+	// peaks are the voices' highest samples over the reads so far; each read holds 2048 frames, several periods of the 440 Hz tone, so its highest sample is the tone's amplitude times the voice's gain.
+	peaks := make([]float64, len(analysers))
+	samples := js.Global().Get("Float32Array").New(2048)
+	read := func() {
+		for i, analyser := range analysers {
+			analyser.Call("getFloatTimeDomainData", samples)
+			for j := range samples.Length() {
+				peaks[i] = max(peaks[i], math.Abs(samples.Index(j).Float()))
+			}
+		}
+	}
+	audioWait(t, "both voices to render", func() bool { read(); return peaks[0] > 0.1 && peaks[1] > 0.1 })
+	for until := time.Now().Add(200 * time.Millisecond); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		read()
+	}
+	t.Logf("peaks at volume 1 %.4f and 1.3 %.4f", peaks[0], peaks[1])
+	if ratio := peaks[1] / peaks[0]; math.Abs(ratio-1.3) > 0.02 {
+		t.Fatalf("the voice at volume 1.3 peaked %.3f times as high as at 1, want 1.3", ratio)
+	}
+}
+
 // onsetTap posts the context frame of every sample above the threshold that follows at least options.silence quiet frames; a tone's zero crossings are much shorter. An unconnected input renders no channels and counts as one quiet render quantum.
 const onsetTap = `registerProcessor("nsgo-onset-tap", class extends AudioWorkletProcessor {
 	constructor(options) {
@@ -587,11 +634,12 @@ func TestWebAudioThroughApp(t *testing.T) {
 		t.Fatal("the muted playback did not keep its live rate")
 	}
 	scope.Post(func() {
-		playback.SetVolume(0.25)
+		// 1.3, a cue boosted over the others, passes unity gain.
+		playback.SetVolume(1.3)
 		playback.SetRate(1)
 	})
 	audioWait(t, "live playback controls", func() bool {
-		return voice.gain.Get("gain").Get("value").Float() == 0.25 && voice.source.Get("playbackRate").Get("value").Float() == 1
+		return voice.gain.Get("gain").Get("value").Float() == float64(float32(1.3)) && voice.source.Get("playbackRate").Get("value").Float() == 1
 	})
 	audioWait(t, "the app's playback completion", playback.Ended)
 	if len(s.audio.voices) != 0 {

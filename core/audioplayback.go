@@ -36,7 +36,7 @@ func (p *Playback) Resume() {
 	b.key.tree.sendAudio(b.id, driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: p.id})
 }
 
-// SetVolume changes this playback's volume from zero (silence) to one.
+// SetVolume changes this playback's volume from zero (silence) to driver.MaxSoundVolume, as SoundVoice.Volume. Values outside that range are clamped and NaN uses 1.
 func (p *Playback) SetVolume(v float32) {
 	if p == nil || p.sound == nil {
 		return
@@ -44,7 +44,7 @@ func (p *Playback) SetVolume(v float32) {
 	if v != v {
 		v = 1
 	}
-	p.set(min(max(v, 0), 1), p.rate, p.pan)
+	p.set(min(max(v, 0), driver.MaxSoundVolume), p.rate, p.pan)
 }
 
 // SetPan changes this playback's stereo position from -1 (full left) to 1

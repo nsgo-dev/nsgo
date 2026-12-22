@@ -26,6 +26,9 @@ const (
 	MaxSoundRate = 4
 )
 
+// MaxSoundVolume is the gain a sound's playback plays at most, which core clamps it to: 4, about +12 dB, so a cue can stand out over the others without lowering every other sound to make room. The web's GainNode, Apple's voice mixer (an AVAudioMixerNode's outputVolume), Linux's audiomixer pads (up to 10) and Windows's XAudio2 source voices amplify past 1, and mini games hand the volume to their platform's WebAudio gain. Android's SoundPool plays at most 1, as its AudioTrack refuses a gain above it, so Android sends at most 1. Players keep 0 to 1.
+const MaxSoundVolume = 4
+
 // AudioCommand is what an ItemAudio asks of a sound or a player.
 type AudioCommand uint8
 
@@ -95,7 +98,7 @@ type AudioRequest struct {
 	// MaxPlaybacks bounds AudioPlay; a Restricted playback is also held to MaxSoundVoices among the restricted playbacks on the same output.
 	MaxPlaybacks int
 	Restricted   bool
-	// Volume runs from 0 to 1 and Pan from -1 (full left) to 1 (full right); AudioPlay's, with Volume AudioPlaybackSet's, AudioOpen's and AudioSet's too. Rate runs from MinSoundRate to MaxSoundRate for AudioPlay and AudioPlaybackSet, and from 0.5 to 2 for AudioOpen and AudioSet.
+	// Pan runs from -1 (full left) to 1 (full right), AudioPlay's and AudioPlaybackSet's. Volume runs from 0 to MaxSoundVolume for AudioPlay and AudioPlaybackSet, and from 0 to 1 for AudioOpen and AudioSet. Rate runs from MinSoundRate to MaxSoundRate for AudioPlay and AudioPlaybackSet, and from 0.5 to 2 for AudioOpen and AudioSet.
 	Volume, Rate, Pan float32
 	// StartAt is AudioPlay's scheduled start in the engine clock's time.
 	StartAt time.Time

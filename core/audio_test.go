@@ -86,17 +86,19 @@ func TestSoundsLoadOnceAndPlay(t *testing.T) {
 		t.Fatalf("third load: %d sounds", len(sounds))
 	}
 
-	// Playbacks overlap, each a command in the turn's batch, the voice clamped with 0 as 1 for Volume and Rate and 0 centered for Pan.
+	// Playbacks overlap, each a command in the turn's batch, the voice clamped (Volume to driver.MaxSoundVolume) with 0 as 1 for Volume and Rate and 0 centered for Pan.
 	if p := sounds[0].Play(SoundVoice{}); !p.Ended() {
 		t.Fatal("a backend without playback controls returned an active handle")
 	}
 	sounds[1].Play(SoundVoice{Volume: 0.5, Rate: 2.52, Pan: -0.5, Loop: true})
-	sounds[2].Play(SoundVoice{Volume: 3, Rate: 9, Pan: 2})
+	sounds[2].Play(SoundVoice{Volume: 9, Rate: 9, Pan: 2})
 	sounds[2].Play(SoundVoice{Volume: -1, Rate: 0.1, Pan: -2})
 	sounds[2].Play(SoundVoice{Pan: float32(math.NaN())})
 	sounds[2].Play(SoundVoice{Pan: float32(math.Copysign(0, -1))})
 	sounds[2].Play(SoundVoice{Pan: float32(math.Inf(-1))})
 	sounds[2].Play(SoundVoice{Pan: float32(math.Inf(1))})
+	// 1.3 boosts a cue above the sound's own level, up to driver.MaxSoundVolume.
+	sounds[2].Play(SoundVoice{Volume: 1.3})
 	var voices []SoundVoice
 	for _, it := range audioItems(h.commit()) {
 		if it.Count != id || it.Audio().Command != driver.AudioPlay || it.Audio().Playback != 0 {
@@ -107,12 +109,13 @@ func TestSoundsLoadOnceAndPlay(t *testing.T) {
 	want := []SoundVoice{
 		{Volume: 1, Rate: 1, Pan: 0},
 		{Volume: 0.5, Rate: 2.52, Pan: -0.5, Loop: true},
-		{Volume: 1, Rate: 4, Pan: 1},
+		{Volume: 4, Rate: 4, Pan: 1},
 		{Volume: 0, Rate: 0.25, Pan: -1},
 		{Volume: 1, Rate: 1, Pan: 0},
 		{Volume: 1, Rate: 1, Pan: 0},
 		{Volume: 1, Rate: 1, Pan: -1},
 		{Volume: 1, Rate: 1, Pan: 1},
+		{Volume: 1.3, Rate: 1, Pan: 0},
 	}
 	if !slices.Equal(voices, want) {
 		t.Fatalf("voices %v, want %v", voices, want)
