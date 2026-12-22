@@ -201,8 +201,8 @@ func getKeywords() map[string]func(s *Style) {
 			"self-auto":             func(s *Style) { s.AlignSelf = 0 },
 			"justify-self-auto":     func(s *Style) { s.JustifySelf = 0 },
 			"place-self-auto":       func(s *Style) { s.AlignSelf, s.JustifySelf = 0, 0 },
-			"text-current":          func(s *Style) { s.clearColor() },
-			"text-inherit":          func(s *Style) { s.clearColor() },
+			"text-current":          func(s *Style) { s.Color = 0 },
+			"text-inherit":          func(s *Style) { s.Color = 0 },
 			"fill-current":          func(s *Style) { s.Fill = PaintCurrentColor },
 			"stroke-current":        func(s *Style) { s.Stroke = PaintCurrentColor },
 			"fill-inherit":          func(s *Style) { s.Fill = Paint{} },
@@ -685,9 +685,7 @@ func initUtilityFamilies() {
 			if l, ok := fontLength(v, false); ok {
 				return set1(func(s *Style) { s.TextDecorationThickness = l }), false
 			}
-			return t.colorDecl(v, func(s *Style, c ColorValue) {
-				s.setColorField(&s.TextDecorationColor, func(d *DeferredColors) *DeferredColor { return &d.TextDecorationColor }, c)
-			})
+			return t.colorDecl(v, func(s *Style, c Color) { s.TextDecorationColor = c })
 		}},
 		{"underline-offset-", true, func(t *tailwindTheme, v string, neg bool) (classDecl, bool) {
 			l, ok := fontLength(v, neg)
@@ -733,9 +731,7 @@ func initUtilityFamilies() {
 				}
 				return set1(func(s *Style) { s.Gradients = g }), false
 			}
-			return t.colorDecl(v, func(s *Style, c ColorValue) {
-				s.setColorField(&s.Background, func(d *DeferredColors) *DeferredColor { return &d.Background }, c)
-			})
+			return t.colorDecl(v, func(s *Style, c Color) { s.Background = c })
 		}},
 		{"from-", false, stop(func(g *gradientParts) *gradientStop { return &g.from })},
 		{"via-", false, stop(func(g *gradientParts) *gradientStop { return &g.via })},
@@ -743,35 +739,19 @@ func initUtilityFamilies() {
 		// Borders.
 		{"rounded", false, (*tailwindTheme).rounded},
 		{"border-x-", false, border(func(s *Style, w Points) { s.Borders.Left, s.Borders.Right = w, w },
-			func(s *Style, c ColorValue) {
-				s.setColorField(&s.BorderColors.Left, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Left }, c)
-				s.setColorField(&s.BorderColors.Right, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Right }, c)
-			})},
+			func(s *Style, c Color) { s.BorderColors.Left, s.BorderColors.Right = c, c })},
 		{"border-y-", false, border(func(s *Style, w Points) { s.Borders.Top, s.Borders.Bottom = w, w },
-			func(s *Style, c ColorValue) {
-				s.setColorField(&s.BorderColors.Top, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Top }, c)
-				s.setColorField(&s.BorderColors.Bottom, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Bottom }, c)
-			})},
+			func(s *Style, c Color) { s.BorderColors.Top, s.BorderColors.Bottom = c, c })},
 		{"border-t-", false, border(func(s *Style, w Points) { s.Borders.Top = w },
-			func(s *Style, c ColorValue) {
-				s.setColorField(&s.BorderColors.Top, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Top }, c)
-			})},
+			func(s *Style, c Color) { s.BorderColors.Top = c })},
 		{"border-r-", false, border(func(s *Style, w Points) { s.Borders.Right = w },
-			func(s *Style, c ColorValue) {
-				s.setColorField(&s.BorderColors.Right, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Right }, c)
-			})},
+			func(s *Style, c Color) { s.BorderColors.Right = c })},
 		{"border-b-", false, border(func(s *Style, w Points) { s.Borders.Bottom = w },
-			func(s *Style, c ColorValue) {
-				s.setColorField(&s.BorderColors.Bottom, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Bottom }, c)
-			})},
+			func(s *Style, c Color) { s.BorderColors.Bottom = c })},
 		{"border-l-", false, border(func(s *Style, w Points) { s.Borders.Left = w },
-			func(s *Style, c ColorValue) {
-				s.setColorField(&s.BorderColors.Left, func(d *DeferredColors) *DeferredColor { return &d.BorderColors.Left }, c)
-			})},
+			func(s *Style, c Color) { s.BorderColors.Left = c })},
 		{"border-", false, border(func(s *Style, w Points) { s.BorderWidth = w },
-			func(s *Style, c ColorValue) {
-				s.setColorField(&s.BorderColor, func(d *DeferredColors) *DeferredColor { return &d.BorderColor }, c)
-			})},
+			func(s *Style, c Color) { s.BorderColor = c })},
 		{"border", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 			// border-t, border-x: one point on those sides.
 			sides := map[string]func(s *Style){
@@ -799,27 +779,25 @@ func initUtilityFamilies() {
 			if w, ok := width(v); ok {
 				return set1(func(s *Style) { s.OutlineWidth = w }), false
 			}
-			return t.colorDecl(v, func(s *Style, c ColorValue) {
-				s.setColorField(&s.OutlineColor, func(d *DeferredColors) *DeferredColor { return &d.OutlineColor }, c)
-			})
+			return t.colorDecl(v, func(s *Style, c Color) { s.OutlineColor = c })
 		}},
 		{"inset-ring-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 			if d, ok := t.insetRing(v); ok {
 				return d, false
 			}
-			return t.colorDecl(v, nil, func(p *classProps, c ColorValue) { p.insetRingColor = c })
+			return t.colorDecl(v, nil, func(p *classProps, c Color) { p.insetRingColor = c })
 		}},
 		{"ring-offset-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 			if w, ok := width(v); ok {
 				return func(_ *Style, p *classProps, _ *classEnv) { p.ringOffset = w }, false
 			}
-			return t.colorDecl(v, nil, func(p *classProps, c ColorValue) { p.ringOffsetColor = c })
+			return t.colorDecl(v, nil, func(p *classProps, c Color) { p.ringOffsetColor = c })
 		}},
 		{"ring-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 			if d, ok := t.ring(v); ok {
 				return d, false
 			}
-			return t.colorDecl(v, nil, func(p *classProps, c ColorValue) { p.ringColor = c })
+			return t.colorDecl(v, nil, func(p *classProps, c Color) { p.ringColor = c })
 		}},
 		// Effects.
 		{"inset-shadow-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
@@ -834,7 +812,7 @@ func initUtilityFamilies() {
 						return func(_ *Style, p *classProps, _ *classEnv) { p.insetShadows = list }, false
 					}
 				}
-				return t.colorDecl(v, nil, func(p *classProps, c ColorValue) { p.insetShadowColor = c })
+				return t.colorDecl(v, nil, func(p *classProps, c Color) { p.insetShadowColor = c })
 			}
 			return func(_ *Style, p *classProps, _ *classEnv) { p.insetShadows = sh }, false
 		}},
@@ -856,12 +834,10 @@ func initUtilityFamilies() {
 				}
 				return func(_ *Style, p *classProps, _ *classEnv) { p.textShadow, p.textShadowAlpha = &sh, alpha }, false
 			}
-			return t.colorDecl(c, nil, func(p *classProps, c ColorValue) { p.textShadowColor = c })
+			return t.colorDecl(c, nil, func(p *classProps, c Color) { p.textShadowColor = c })
 		}},
 		{"caret-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			return t.colorDecl(v, func(s *Style, c ColorValue) {
-				s.setColorField(&s.CaretColor, func(d *DeferredColors) *DeferredColor { return &d.CaretColor }, c)
-			})
+			return t.colorDecl(v, func(s *Style, c Color) { s.CaretColor = c })
 		}},
 		{"shadow", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 			if v != "" && v[0] != '-' {
@@ -873,7 +849,7 @@ func initUtilityFamilies() {
 					p.shadows, p.hasShadow, p.shadowAlpha = list, true, alpha
 				}, false
 			}
-			return t.colorDecl(rest, nil, func(p *classProps, c ColorValue) { p.shadowColor = c })
+			return t.colorDecl(rest, nil, func(p *classProps, c Color) { p.shadowColor = c })
 		}},
 		{"opacity-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 			o, ok := fraction(v)
@@ -964,7 +940,7 @@ func initUtilityFamilies() {
 			return nil, false
 		}},
 		{"fill-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			return t.colorDecl(v, func(s *Style, c ColorValue) { s.Fill = paintFromValue(c) })
+			return t.colorDecl(v, func(s *Style, c Color) { s.Fill = PaintColor(c) })
 		}},
 		{"stroke-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 			if n, ok := number(v); ok && n >= 0 && isFinite32(n) {
@@ -975,13 +951,11 @@ func initUtilityFamilies() {
 					return set1(func(s *Style) { s.StrokeWidth = p }), false
 				}
 			}
-			return t.colorDecl(v, func(s *Style, c ColorValue) { s.Stroke = paintFromValue(c) })
+			return t.colorDecl(v, func(s *Style, c Color) { s.Stroke = PaintColor(c) })
 		}},
 		// NSH's tint-*: the tint color, a header's buttons'.
 		{"tint-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			return t.colorDecl(v, func(s *Style, c ColorValue) {
-				s.setColorField(&s.TintColor, func(d *DeferredColors) *DeferredColor { return &d.TintColor }, c)
-			})
+			return t.colorDecl(v, func(s *Style, c Color) { s.TintColor = c })
 		}},
 		// Images and videos: object-fit and object-position.
 		{"object-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
@@ -1831,9 +1805,7 @@ func (t *tailwindTheme) textDecl(v string, _ bool) (classDecl, bool) {
 			}
 		}, true
 	}
-	return t.colorDecl(v, func(s *Style, c ColorValue) {
-		s.setColorField(&s.Color, func(d *DeferredColors) *DeferredColor { return &d.Color }, c)
-	})
+	return t.colorDecl(v, func(s *Style, c Color) { s.Color = c })
 }
 
 // cutModifier splits v at its last slash outside brackets: text-lg/7,
@@ -2138,14 +2110,14 @@ func setCorners(s *Style, which []int, r Points, mirrored bool) {
 	}
 }
 
-func border(setWidth func(s *Style, w Points), setColor func(s *Style, c ColorValue)) func(*tailwindTheme, string, bool) (classDecl, bool) {
+func border(setWidth func(s *Style, w Points), setColor func(s *Style, c Color)) func(*tailwindTheme, string, bool) (classDecl, bool) {
 	return func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
 		if w, ok := width(v); ok {
 			return set1(func(s *Style) { setWidth(s, w) }), false
 		}
-		return t.colorDecl(v, func(s *Style, c ColorValue) {
-			if !c.Deferred.IsSet() {
-				c.Color = SetColor(c.Color)
+		return t.colorDecl(v, func(s *Style, c Color) {
+			if !c.IsDeferred() {
+				c = SetColor(c)
 			}
 			setColor(s, c)
 		})
@@ -2243,7 +2215,7 @@ func (t *tailwindTheme) ring(v string) (classDecl, bool) {
 // colorDecl parses a color value into a decl setting it with style, or
 // with props: a palette color, a theme's color (bg-accent), black,
 // white, transparent, current or an arbitrary one, with an opacity modifier.
-func (t *tailwindTheme) colorDecl(v string, style func(s *Style, c ColorValue), props ...func(p *classProps, c ColorValue)) (classDecl, bool) {
+func (t *tailwindTheme) colorDecl(v string, style func(s *Style, c Color), props ...func(p *classProps, c Color)) (classDecl, bool) {
 	name, mod, hasMod := cutModifier(v)
 	alpha := float32(1)
 	if hasMod {
@@ -2253,8 +2225,8 @@ func (t *tailwindTheme) colorDecl(v string, style func(s *Style, c ColorValue), 
 		}
 		alpha = a
 	}
-	apply := func(s *Style, p *classProps, c ColorValue) {
-		c = withAlphaValue(c, alpha)
+	apply := func(s *Style, p *classProps, c Color) {
+		c = withAlpha(c, alpha)
 		if style != nil {
 			style(s, c)
 		}
@@ -2263,7 +2235,7 @@ func (t *tailwindTheme) colorDecl(v string, style func(s *Style, c ColorValue), 
 		}
 	}
 	if name == "current" {
-		c := ColorValue{Deferred: CurrentColor.WithAlpha(alpha)}
+		c := CurrentColor.Faded(alpha)
 		return func(s *Style, p *classProps, _ *classEnv) {
 			if style != nil {
 				style(s, c)
@@ -2274,21 +2246,21 @@ func (t *tailwindTheme) colorDecl(v string, style func(s *Style, c ColorValue), 
 		}, false
 	}
 	if c, ok := t.colors[name]; ok {
-		return func(s *Style, p *classProps, _ *classEnv) { apply(s, p, ColorValue{Color: c}) }, false
+		return func(s *Style, p *classProps, _ *classEnv) { apply(s, p, c) }, false
 	}
 	if a, ok := arbitrary(name); ok {
 		a = strings.TrimPrefix(a, "color:")
 		if strings.HasPrefix(a, "length:") || strings.HasPrefix(a, "number:") {
 			return nil, false
 		}
-		cv, err := ParseColorValue(a)
+		c, err := ParseColor(a)
 		if err != nil {
 			return nil, false
 		}
-		if !cv.Deferred.IsSet() && cv.Color == 0 {
-			cv.Color = clearColor
+		if c == 0 {
+			c = clearColor
 		}
-		return func(s *Style, p *classProps, _ *classEnv) { apply(s, p, cv) }, false
+		return func(s *Style, p *classProps, _ *classEnv) { apply(s, p, c) }, false
 	}
 	// A color of the theme's palette: one of Palette's roles by its
 	// kebab-case name (bg-accent, text-text-muted), a color a theme named
@@ -2313,16 +2285,9 @@ func (t *tailwindTheme) colorDecl(v string, style func(s *Style, c ColorValue), 
 			return
 		}
 		if c, ok := env.palette.Color(role); ok && c != 0 {
-			apply(s, p, ColorValue{Color: c})
+			apply(s, p, c)
 		}
 	}, true
-}
-
-func paintFromValue(cv ColorValue) Paint {
-	if cv.Deferred.IsSet() {
-		return PaintDeferred(cv.Deferred)
-	}
-	return PaintColor(cv.Color)
 }
 
 // camel is a kebab-case name in camelCase: text-muted as textMuted.
@@ -2341,22 +2306,15 @@ func withAlpha(c Color, a float32) Color {
 	if a >= 1 {
 		return c
 	}
+	if c.IsDeferred() {
+		return c.Faded(a)
+	}
 	alpha := float32(c&0xff) * a
-	out := c&^0xff | Color(alpha+0.5)
+	out := Color(uint32(c)&^0xff) | Color(uint32(alpha+0.5))
 	if out == 0 {
 		return clearColor
 	}
 	return out
-}
-
-func withAlphaValue(c ColorValue, a float32) ColorValue {
-	if a >= 1 {
-		return c
-	}
-	if c.Deferred.IsSet() {
-		return ColorValue{Deferred: c.Deferred.WithAlpha(a)}
-	}
-	return ColorValue{Color: withAlpha(c.Color, a)}
 }
 
 // filterDecl parses a filter: blur-md, brightness-50, drop-shadow-lg,
@@ -2455,7 +2413,7 @@ func (t *tailwindTheme) filterDecl(v string, backdrop, neg bool) (classDecl, boo
 		if list, alpha, ok := t.layers(rest, t.dropShadows, false); ok {
 			return func(_ *Style, p *classProps, _ *classEnv) { drop(p, list); p.dropAlpha = alpha }, false
 		}
-		return t.colorDecl(rest, nil, func(p *classProps, c ColorValue) { p.dropColor = c })
+		return t.colorDecl(rest, nil, func(p *classProps, c Color) { p.dropColor = c })
 	}
 	return nil, false
 }
@@ -2471,7 +2429,7 @@ func stop(which func(g *gradientParts) *gradientStop) func(*tailwindTheme, strin
 		}
 		a, isArb := arbitrary(v)
 		legacy := isArb && legacyColor(a)
-		return t.colorDecl(v, nil, func(c *classProps, col ColorValue) {
+		return t.colorDecl(v, nil, func(c *classProps, col Color) {
 			st := which(&c.gradient)
 			st.color, st.set, st.legacy = col, true, legacy
 		})

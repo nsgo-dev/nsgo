@@ -120,3 +120,105 @@ func TestDynamicKeptViewReportsItsLayout(t *testing.T) {
 		t.Fatalf("the kept view's OnLayout heard %v", heard)
 	}
 }
+
+func TestDynamicHandsAnInputOn(t *testing.T) {
+	var run *Signal[int]
+	var heard []string
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		run = NewSignal(cx, 0)
+		return View{OnFocusIn: func() { heard = append(heard, "in") }, OnFocusOut: func() { heard = append(heard, "out") },
+			Children: []Node{Dynamic(func(cx *Scope) Node {
+				label := "run " + string(rune('0'+run.Get()))
+				return View{TestID: "box", Style: Style{FocusWithin: &Style{Opacity: Alpha(0.5)}},
+					OnFocusIn: func() { heard = append(heard, "box in") }, OnFocusOut: func() { heard = append(heard, "box out") },
+					Children: []Node{
+						Text{Content: label},
+						Input{TestID: "field", DefaultValue: "start", Placeholder: label,
+							OnFocus: func() { heard = append(heard, "focus") }, OnBlur: func() { heard = append(heard, "blur") }},
+					}}
+			})}}
+	})
+	defer h.root.Dispose()
+	h.commit()
+	field := h.find("field")
+	id := field.id
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: id, Text: "typed", Count: 1})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventSelectionChange, ID: id, Index: 1, Count: 3})
+	h.commit()
+	h.drain()
+	heard = heard[:0]
+
+	run.Set(1)
+	b := h.commit()
+	h.drain()
+	now := h.find("field")
+	if now == field || now.id != id {
+		t.Fatalf("the field's view went: id %d -> %d", id, now.id)
+	}
+	if now.input.value != "typed" {
+		t.Fatalf("the field shows %q, want what was typed", now.input.value)
+	}
+	if h.tree.focus != now || now.states&stateFocused == 0 || h.find("box").states&stateFocusWithin == 0 {
+		t.Fatal("the focus did not stay on the field")
+	}
+	if len(heard) != 0 {
+		t.Fatalf("a run that kept the focused field ran %v", heard)
+	}
+	k := kinds(b)
+	// A value, a selection or a focus sent would reset what the user selected.
+	if k[driver.ItemCreate] != 0 || k[driver.ItemDelete] != 0 || k[driver.ItemInputValue] != 0 || k[driver.ItemSelection] != 0 || k[driver.ItemFocus] != 0 {
+		t.Fatalf("batch %v", k)
+	}
+	if k[driver.ItemInput] != 1 {
+		t.Fatalf("the changed placeholder was not sent: %v", k)
+	}
+	// The platform's blur reaches the field that took the view.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBlur, ID: id})
+	h.commit()
+	h.drain()
+	if h.tree.focus != nil || len(heard) != 3 || heard[0] != "blur" {
+		t.Fatalf("after the blur: focus %v, heard %v", h.tree.focus, heard)
+	}
+	if len(h.errs) != 0 {
+		t.Fatalf("errors %v", h.errs)
+	}
+}
+
+func TestDynamicInputHandOnKeepsControlledValuesAndForms(t *testing.T) {
+	var step *Signal[int]
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		step = NewSignal(cx, 0)
+		return View{Children: []Node{Dynamic(func(cx *Scope) Node {
+			switch s := step.Get(); s {
+			case 0, 1:
+				v := []string{"one", "two"}[s]
+				return Input{TestID: "field", Value: func() string { return v }}
+			default:
+				// A multiline field is another view.
+				return Input{TestID: "field", Multiline: true}
+			}
+		})}}
+	})
+	defer h.root.Dispose()
+	h.commit()
+	id := h.find("field").id
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: id, Text: "typed", Count: 1})
+	h.commit()
+	step.Set(1)
+	b := h.commit()
+	if f := h.find("field"); f.id != id || f.input.value != "two" {
+		t.Fatalf("controlled field: id %d -> %d, value %q", id, f.id, f.input.value)
+	}
+	if k := kinds(b); k[driver.ItemInputValue] != 1 || k[driver.ItemCreate] != 0 {
+		t.Fatalf("batch %v", k)
+	}
+	step.Set(2)
+	b = h.commit()
+	if h.find("field").id == id {
+		t.Fatal("a multiline field took a single-line field's view")
+	}
+	if k := kinds(b); k[driver.ItemCreate] != 1 || k[driver.ItemDelete] != 1 {
+		t.Fatalf("batch %v", k)
+	}
+}

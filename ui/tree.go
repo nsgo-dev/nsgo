@@ -57,7 +57,6 @@ type TreeItem struct {
 
 // Render implements core.Node.
 func (tr Tree) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	expanded := func(key any) bool { return tr.Expanded != nil && tr.Expanded(key) }
 	children := func(key any) []any {
 		if tr.Children == nil {
@@ -145,7 +144,7 @@ func (tr Tree) Render(cx *core.Scope) core.Node {
 	}
 	const indent = iconSize + 4
 	surface := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(RowHeight - 8), Padding: core.Symmetric(0, 4),
-		CornerRadius: RadiusControl, MinWidth: core.Pt(0), Cursor: core.CursorDefault}.Merge(tr.RowStyle)
+		CornerRadius: RadiusControl, MinWidth: core.Pt(0), Cursor: core.CursorDefault}.Merge(rowLook(true)).Merge(tr.RowStyle)
 	row := func(cx *core.Scope, r base.TreeRow) core.Node {
 		key := func() any { return byID[r.Entry().ID] }
 		item := TreeItem{Row: r.Row, Key: key, Depth: func() int { return r.Entry().Depth },
@@ -157,9 +156,9 @@ func (tr Tree) Render(cx *core.Scope) core.Node {
 			AccessibilityElementsHidden: func() bool { return !item.Branch() },
 			OnPress:                     func(core.PressEvent) { r.Toggle() },
 			Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize), FlexShrink: core.NoShrink, CornerRadius: RadiusSmall,
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Color: core.ColorTextMuted},
 			StyleFunc: func() core.Style {
-				s := core.Style{Color: colors.Muted()}
+				var s core.Style
 				if !item.Branch() {
 					s.Opacity, s.Cursor = core.Alpha(0), core.CursorDefault
 				}
@@ -182,7 +181,7 @@ func (tr Tree) Render(cx *core.Scope) core.Node {
 		}
 		// The surface fills the row and takes its presses, which would
 		// expand a folder in base.Tree, and shows every row selected.
-		return core.View{Style: surface, StyleFunc: rowLook(cx, true, core.Style{}, tr.RowStyleFunc),
+		return core.View{Style: surface, StyleFunc: tr.RowStyleFunc,
 			Selected: func() bool { return selection.Has(key()) },
 			OnPress: func(e core.PressEvent) {
 				choose(key(), e)
@@ -228,11 +227,7 @@ func (tr Tree) Render(cx *core.Scope) core.Node {
 		OnAction:         action,
 		Row:              row,
 		EstimatedSize:    size, Empty: tr.Empty, Label: tr.Label, ListRef: tr.Ref, TestID: tr.TestID,
-		Style:     core.Style{MinHeight: core.Pt(0), CornerRadius: RadiusControl}.Merge(tr.Style),
-		StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
+		Style:     core.Style{MinHeight: core.Pt(0), CornerRadius: RadiusControl, FocusVisible: FocusRing(2)}.Merge(tr.Style),
 		ListStyle: core.Style{Padding: core.All(4)},
-		ItemStyle: core.Style{CornerRadius: RadiusControl, MinWidth: core.Pt(0)},
-		ItemStyleFunc: func() core.Style {
-			return core.Style{FocusVisible: FocusRing(cx, -2)}
-		}}
+		ItemStyle: core.Style{CornerRadius: RadiusControl, MinWidth: core.Pt(0), FocusVisible: FocusRing(-2)}}
 }

@@ -97,9 +97,9 @@ func Root(cx *core.Scope) core.Node {
 			return core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Padding: core.Edges{Top: 16, Right: 16, Bottom: 16 + cx.Env().SafeArea().Bottom, Left: 16}}
 		},
 		Children: []core.Node{
-			core.Text{ContentFunc: func() string { return "Score " + strconv.Itoa(score.Get()) }, Style: label(core.Style{}), TestID: "score"},
+			core.Text{ContentFunc: core.Format("Score %d", score), Style: label(core.Style{}), TestID: "score"},
 			core.Text{ContentFunc: func() string { return strconv.FormatFloat(left.Get().Seconds(), 'f', 1, 64) + "s" }, Style: label(core.Style{Color: gold}), TestID: "time"},
-			core.Text{ContentFunc: func() string { return "Best " + strconv.Itoa(best.Get()) }, Style: label(core.Style{Color: muted}), TestID: "best"},
+			core.Text{ContentFunc: core.Format("Best %d", best), Style: label(core.Style{Color: muted}), TestID: "best"},
 		},
 	}
 	starView := core.View{
@@ -140,16 +140,14 @@ func Root(cx *core.Scope) core.Node {
 			},
 		}
 	}()
-	return core.View{
-		Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: night},
-		Children: []core.Node{
-			core.View{StyleFunc: func() core.Style {
-				return core.Style{FlexGrow: 1, Margin: core.Edges{Top: 16 + cx.Env().SafeArea().Top, Right: 16, Left: 16}}
-			}, TestID: "field", Children: []core.Node{
-				core.Show{When: playing.Get, Then: func(*core.Scope) core.Node { return starView }},
-			}},
-			bar,
-			panel,
-		},
-	}
+	return core.VStack(
+		core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: night},
+		core.View{StyleFunc: func() core.Style {
+			return core.Style{FlexGrow: 1, Margin: core.Edges{Top: 16 + cx.Env().SafeArea().Top, Right: 16, Left: 16}}
+		}, TestID: "field", Children: []core.Node{
+			core.Show{When: playing.Get, Then: func(*core.Scope) core.Node { return starView }},
+		}},
+		bar,
+		panel,
+	)
 }

@@ -60,16 +60,16 @@ func card(cx *core.Scope, i int, in instrument, rel core.AnimatedNode) core.Node
 
 // plate is the recess an instrument draws in.
 func plate(children ...core.Node) core.Node {
-	return core.View{Style: core.Style{FlexGrow: 1, CornerRadius: 3, Overflow: core.Hidden, Background: recess,
-		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: children}
+	return core.VStack(core.Style{FlexGrow: 1, CornerRadius: 3, Overflow: core.Hidden, Background: recess,
+		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, children...)
 }
 
 // reading is a label and its value, over a control.
 func reading(label string, value func() string) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignBaseline}, Children: []core.Node{
+	return core.HStack(core.Style{JustifyContent: core.JustifySpaceBetween, AlignItems: core.AlignBaseline},
 		core.Text{Content: label, Style: core.Style{FontSize: 12, Color: ink2}},
 		core.Text{ContentFunc: value, Style: core.Style{FontSize: 11, FontFamily: ui.Mono, Color: ink}},
-	}}
+	)
 }
 
 // filling is a box over the whole of its parent.
@@ -83,7 +83,7 @@ func resonance(cx *core.Scope) core.Node {
 			UniformsFunc: func() core.Uniforms {
 				return core.Uniforms{"wavelength": wave.Get(), "ink": ink, "paper": recess, "signal": signal}
 			}}),
-		reading("Wavelength", func() string { return fmt.Sprintf("%.1f pt", wave.Get()) }),
+		reading("Wavelength", core.Format("%.1f pt", wave)),
 		ui.Slider{Value: wave.Get, OnChange: wave.Set, Min: 7, Max: 18, Step: 0.5, Label: "Wavelength", TestID: "wavelength"},
 	}
 }
@@ -149,7 +149,7 @@ func spring(cx *core.Scope) core.Node {
 					Animated: &core.AnimatedStyle{TranslateX: x, TranslateY: y}},
 				Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: signal}}}},
 		),
-		reading("Give", func() string { return fmt.Sprintf("%.0f%% · %d throws", give.Get(), throws.Get()) }),
+		reading("Give", core.Format("%.0f%% · %d throws", give, throws)),
 		ui.Slider{Value: give.Get, OnChange: give.Set, Min: 0, Max: 100, Step: 5, Label: "Give", TestID: "give"},
 	}
 }
@@ -227,7 +227,7 @@ func loupe(cx *core.Scope) core.Node {
 					}},
 				}},
 		}},
-		reading("Presses", func() string { return fmt.Sprint(presses.Get()) }),
+		reading("Presses", core.Format("%d", presses)),
 	}
 }
 
@@ -270,7 +270,7 @@ func cadence(cx *core.Scope) core.Node {
 	}
 	return core.Group{
 		plate(core.View{TestID: "bars", Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 5, Height: core.Pt(120)}, Children: bars}),
-		reading("Tempo", func() string { return fmt.Sprintf("%.0f bpm", tempo.Get()) }),
+		reading("Tempo", core.Format("%.0f bpm", tempo)),
 		ui.Slider{Value: tempo.Get, Min: 50, Max: 160, Step: 2, Label: "Tempo", TestID: "tempo",
 			OnChange: func(v float64) { tempo.Set(v); start(v) }},
 	}

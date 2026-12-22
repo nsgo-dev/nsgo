@@ -118,6 +118,10 @@ Gönderdiğiniz commit üzerinde `go tool nsgo check` ve `go tool nsgo test` ça
 
 Sorularınız, fikirleriniz ve NSGo ile yaptıklarınız Telegram grubu [@nsgo_dev](https://t.me/nsgo_dev) içinde memnuniyetle karşılanır; hataları [issues](https://github.com/nsgo-dev/nsgo/issues) üzerinden bildirin ve değişiklik önerin. Yazarı [GitHub](https://github.com/oneo-me), [blog](https://oneo.me) ve [X](https://x.com/oneo666) üzerinden takip edin veya [GitHub Sponsors](https://github.com/sponsors/oneo-me) üzerinden destek olun.
 
+## Sponsorlar
+
+<a href="https://blacksmith.sh"><img src="../../.github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## Lisans
 
 [Apache License, Version 2.0](../../LICENSE) altında lisanslanmıştır. NSGo, NSH'nin bir portudur ve [NOTICE](../../NOTICE) bu portun atıf kayıtlarını içerir. NSGo adı ve logosu, lisansın kapsamadığı ONEO markalarıdır; bunları nasıl kullanabileceğiniz [TRADEMARKS.md](../../TRADEMARKS.md) dosyasında açıklanır.

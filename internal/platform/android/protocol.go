@@ -407,10 +407,10 @@ func writeViewPropsWith(w *writer, p *driver.ViewProps, sendScrollTarget bool) {
 }
 
 func writeViewPropsCaps(w *writer, p *driver.ViewProps, sendScrollTarget, sendPanScrollHandoff bool) {
-	writeViewPropsFull(w, p, sendScrollTarget, sendPanScrollHandoff, false)
+	writeViewPropsFull(w, p, sendScrollTarget, sendPanScrollHandoff, false, false)
 }
 
-func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant bool) {
+func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument bool) {
 	role := p.Role
 	if role == driver.RoleAlertDialog {
 		// The runtime knows a dialog, which names its pane alike.
@@ -486,6 +486,29 @@ func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 		for _, id := range controls {
 			w.u32(uint32(id))
 		}
+	}
+	if sendDocument {
+		writeDocument(w, p.Document)
+	}
+}
+
+// writeDocument writes a custom editor's document after ActiveDescendant and Controls, for a runtime with capAccessibilityDocument: 0 for none, else 1, its text, its selection and its runs, each its document range, its view and its range of that view's text, all in UTF-16 units.
+func writeDocument(w *writer, d *driver.AccessibilityDocument) {
+	if d == nil {
+		w.byte(0)
+		return
+	}
+	w.byte(1)
+	w.str(d.Text)
+	w.u32(uint32(max(d.Selection.Start, 0)))
+	w.u32(uint32(max(d.Selection.End, 0)))
+	w.u32(uint32(len(d.Runs)))
+	for _, r := range d.Runs {
+		w.u32(uint32(max(r.Start, 0)))
+		w.u32(uint32(max(r.End, 0)))
+		w.u32(uint32(r.View))
+		w.u32(uint32(max(r.From, 0)))
+		w.u32(uint32(max(r.To, 0)))
 	}
 }
 
@@ -920,13 +943,16 @@ const capImageFile = 16
 // capAlertInput is the seventh capability byte's bit for a runtime that reads bit 1 of ItemAlert's last flags byte and the text field that follows it, and answers with its text (Protocol.CAP_ALERT_INPUT). One built before it would misread the rest of the batch, so Go sends it alerts without their fields (withoutAlertInputs).
 const capAlertInput = 32
 
+// capAccessibilityDocument is the seventh capability byte's bit for a runtime that reads a custom editor's document after ActiveDescendant and Controls (writeDocument) and reports it as its field's text, selection and character locations (Protocol.CAP_ACCESSIBILITY_DOCUMENT).
+const capAccessibilityDocument = 64
+
 // Where a msgImage's or msgCanvasImage's payload comes from, which a runtime with capImageFile reads: OR'd onto msgImage's part byte, and as bits of msgCanvasImage's flags. Neither set: the image's bytes.
 const (
 	imageFromFile  = 0x10 // a verified local file's absolute path
 	imageFromAsset = 0x20 // an asset's name in the APK, which Java opens through AssetManager
 )
 
-// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage, capPanScrollHandoff, capActiveDescendant, capImageFile, capAlertInput.
+// readSeventhCapabilities reads the seventh capability byte, which follows the sixth, whose bits are all taken, and comes before the dynamic colors (readDynamicColors); older runtimes leave it absent and read as 0. Its bits: capFolderWrite, capNotificationImage, capPanScrollHandoff, capActiveDescendant, capImageFile, capAlertInput, capAccessibilityDocument.
 func readSeventhCapabilities(r *reader) byte {
 	if len(r.buf) > 0 {
 		return r.byte()
@@ -1033,13 +1059,14 @@ const capDataSync = 128
 // readEnvironmentCapabilities reads the environment as readEnvironment does, with the third and fourth capability bytes, which say what the runtime itself can do (cap* bits) rather than the device, so they stay out of driver.Environment.
 func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 	env := driver.Environment{
-		OS:                  driver.OSAndroid,
-		HasWebView:          true,
-		WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true},
-		SafeArea:            driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()},
-		KeyboardHeight:      r.points(),
-		FontScale:           r.float(),
-		PixelRatio:          r.float(),
+		OS:                     driver.OSAndroid,
+		AccessibilityDocuments: true,
+		HasWebView:             true,
+		WebViewCapabilities:    driver.WebViewCapabilities{FilterNavigation: true},
+		SafeArea:               driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()},
+		KeyboardHeight:         r.points(),
+		FontScale:              r.float(),
+		PixelRatio:             r.float(),
 
 		// The runtime's alarms show them, its receiver setting them again after a reboot.
 		ScheduledNotifications: true,

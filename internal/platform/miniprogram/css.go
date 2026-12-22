@@ -10,7 +10,8 @@ import (
 
 // The render layer is a web view, so a view's style is its inline CSS,
 // written as the web backend's classes are: background, border, corners,
-// shadows, gradients, filters, transforms, transitions and clipping.
+// shadows, gradients, filters, transforms, transitions, clipping and clip
+// paths.
 
 // css builds declarations.
 type css struct{ strings.Builder }
@@ -29,7 +30,7 @@ func (c *css) add(name, value string) {
 // touches. A scroll view's overflow is the scroll view's own.
 func viewCSS(v *view, parent *view) string {
 	var c css
-	vs := &v.style
+	vs := v.viewStyle()
 	if vs.Hidden {
 		c.add("display", "none")
 	}
@@ -71,6 +72,13 @@ func viewCSS(v *view, parent *view) string {
 			c.add("backdrop-filter", f)
 			c.add("-webkit-backdrop-filter", f)
 		}
+		// The clip path cuts what the view draws after its filters; CSS
+		// moves it in the transition, and its filter only toward a lone
+		// blur or none (webstyle.ViewTransition).
+		if p := webstyle.ClipPath(e.ClipPath); p != "" {
+			c.add("clip-path", p)
+			c.add("-webkit-clip-path", p)
+		}
 		if e.Mask != nil {
 			m := webstyle.Gradient(e.Mask, v.frame.Size)
 			c.add("mask-image", m)
@@ -102,11 +110,11 @@ func viewCSS(v *view, parent *view) string {
 	// Touches: a view that takes none passes them to what is under it;
 	// box-none passes its own but not its children's, which CSS
 	// inherits, so its children take theirs back.
-	switch v.props.PointerEvents {
+	switch v.viewProps().PointerEvents {
 	case driver.PointerEventsNone, driver.PointerEventsBoxNone:
 		c.add("pointer-events", "none")
 	default:
-		if parent != nil && parent.props.PointerEvents == driver.PointerEventsBoxNone {
+		if parent != nil && parent.viewProps().PointerEvents == driver.PointerEventsBoxNone {
 			c.add("pointer-events", "auto")
 		}
 	}
@@ -120,7 +128,7 @@ func animatedCSS(v *view) string {
 	if vals.Set == 0 && v.shift == (driver.Point{}) {
 		return ""
 	}
-	vs := vals.Apply(v.style)
+	vs := vals.Apply(*v.viewStyle())
 	var c css
 	transform := webstyle.Transform(vs.Transform)
 	if v.shift != (driver.Point{}) {
@@ -212,11 +220,11 @@ func imageInlineCSS(c *driver.ImageConfig) string {
 // painting TintColor through the image's alpha mask so no untinted pixels leak.
 func imageTintCSS(v *view, maskURL string) string {
 	c := v.image
-	if c == nil || v.style.TintColor == 0 || maskURL == "" {
+	if c == nil || v.viewStyle().TintColor == 0 || maskURL == "" {
 		return ""
 	}
 	var out css
-	out.add("background-color", webstyle.Color(v.style.TintColor))
+	out.add("background-color", webstyle.Color(v.viewStyle().TintColor))
 	u := maskURLValue(maskURL)
 	out.add("mask-image", u)
 	out.add("-webkit-mask-image", u)

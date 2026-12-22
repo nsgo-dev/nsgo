@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+フォーカスのあるテキスト入力は、Tab と Shift+Tab（単一行の入力のみ）および F1–F24 を、自身の Tab がフォーカスを移す前に、周囲のビューの `OnKeyDown` へ近いものから順に渡します。それ以外のキーは入力が受け取り、入力メソッドが変換中のあいだは何も渡しません。
+
 ## キーとマウスボタン
 
 ゲームはキーをポーリングします。フレームループで `core.KeyHeld(cx, "left")` と `core.KeysDown(cx)` で押されているキーを読みます。
@@ -57,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` はレイアウトに関係なく物理的な位置を読み、`core.KeyCodeLabel` はユーザーのキーボードでのラベルを返します。
 - `View.OnMouseDown` と `OnMouseUp` はデスクトップと Web ですべてのマウスボタンを報告し、`core.MouseButtonHeld` でポーリングします。
+- `View.OnAuxClick` は右・中・戻る・進む・その他のボタンのクリックを `OnMouseUp` の後に受け取ります（コンテキストメニューが取る場合を除く）。
 
 ## ポインタロック
 

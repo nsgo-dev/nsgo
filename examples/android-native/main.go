@@ -15,15 +15,15 @@ func main() {
 }
 
 func root(*core.Scope) core.Node {
-	return core.View{
-		Style: core.Style{Width: core.Pct(100), Height: core.Pct(100),
+	return core.VStack(
+		core.Style{Width: core.Pct(100), Height: core.Pct(100),
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		Children: []core.Node{core.Native{
+		core.Native{
 			Component: badgeName,
 			Props:     map[string]any{"caption": "Packaged DEX"},
 			Style:     core.Style{Width: core.Pt(280), Height: core.Pt(60)},
-		}},
-	}
+		},
+	)
 }
 
 type badgeView struct{}

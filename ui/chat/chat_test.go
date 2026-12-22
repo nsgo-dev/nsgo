@@ -24,7 +24,7 @@ import (
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 var (
-	desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}
+	desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", PopupMaterials: true}
 	phoneEnv   = core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en-US"}
 )
 
@@ -46,7 +46,7 @@ func start(t *testing.T, e core.Environment, content func(cx *core.Scope) core.N
 	}
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(core.DefaultTheme())
-		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12}.WithBg(core.ColorBackground),
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12, Background: core.ColorBackground},
 			Children: []core.Node{core.Func(content)}}
 	}, append([]nsgotest.Option{size, nsgotest.Environment(e)}, opts...)...)
 }
@@ -377,6 +377,47 @@ func TestComposer(t *testing.T) {
 			t.Fatalf("sends = %d", s.sends)
 		}
 	})
+}
+
+func TestComposerSendsComposedWord(t *testing.T) {
+	var sent []string
+	app := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+		draft := core.NewSignal(cx, "")
+		return Composer{
+			Draft: draft.Get, OnDraftChange: draft.Set, SendLabel: "Send",
+			OnSend: func() {
+				sent = append(sent, draft.GetUntracked())
+				draft.Set("")
+			},
+		}
+	})
+	app.Focus("id:composer")
+	app.Compose("id:composer", "你")
+	app.Press("role:button Send")
+	app.Type("id:composer", "a")
+	app.Compose("id:composer", "好")
+	app.Press("role:button Send")
+	if !slices.Equal(sent, []string{"你", "a好"}) {
+		t.Fatalf("sent %q, want the complete drafts once each", sent)
+	}
+	if v := app.Find("id:composer"); v.Text != "" || v.Composing != "" {
+		t.Fatalf("after sending: text %q, composing %q", v.Text, v.Composing)
+	}
+}
+
+func TestComposerSendsComposedWordAfterToken(t *testing.T) {
+	app, s := startTokenComposer(t, desktopEnv)
+	app.Type("id:composer", "@ma")
+	app.Key("enter")
+	app.Compose("id:composer", "对比")
+	app.Press("role:button Send")
+	want := Draft{Runs: []Run{TokenRun(Token{ID: "f-main", Label: "main.go", Kind: "file"}), TextRun("对比")}}
+	if len(s.submitted) != 1 || !s.submitted[0].Equal(want) || s.sends != 1 {
+		t.Fatalf("submitted %+v, sends %d, want %+v once", s.submitted, s.sends, want)
+	}
+	if !s.draft.GetUntracked().Empty() || app.Find("id:composer").Text != "" {
+		t.Fatal("the committed text returned after clearing the draft")
+	}
 }
 
 func TestComposerSendsAttachmentsWithoutDraft(t *testing.T) {

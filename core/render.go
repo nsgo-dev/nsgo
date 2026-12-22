@@ -30,9 +30,16 @@ func (cx *Scope) RenderDrawing(d *Drawing, size Size, scale float64, done func(i
 		owner.Post(func() { done(nil, err) })
 		return
 	}
-	snapshot := *d
-	snapshot.Ops = slices.Clone(d.Ops)
-	snapshot.Images = slices.Clone(d.Images)
+	var snapshot Drawing
+	if driver.DrawingHasDeferredColors(d) {
+		p, text := owner.paletteUntracked()
+		snapshot = *driver.PaintDrawing(d, &driver.PaintStyle{}, text, p.lookup())
+		snapshot.Images = slices.Clone(snapshot.Images)
+	} else {
+		snapshot = *d
+		snapshot.Ops = slices.Clone(d.Ops)
+		snapshot.Images = slices.Clone(d.Images)
+	}
 	t.pickDrawingScales(&snapshot)
 	if t.rt.restricted {
 		t.refuseDrawingImagesOwner(owner, &snapshot)

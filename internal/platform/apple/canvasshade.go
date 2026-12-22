@@ -139,7 +139,7 @@ func (p *player) shade(op *driver.DrawOp) bool {
 			textures[i], sizes[i] = first.tex, [2]float64{float64(first.w), float64(first.h)}
 			continue
 		}
-		if i < len(pass.Images) {
+		if pass.HasImage(i) {
 			if img := p.shadeImage(pass.Images[i]); img != nil {
 				defer img.done()
 				textures[i], sizes[i] = img.tex, [2]float64{float64(img.w), float64(img.h)}

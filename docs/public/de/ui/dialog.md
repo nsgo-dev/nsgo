@@ -35,6 +35,8 @@ Die App hält, ob er offen ist. `OnOpenChange` hört jede Anfrage zum Schließen
 
 `ui.Sheet` ist ein Panel von unten. Ein Druck außerhalb, Escape oder Zurück ruft `OnClose` auf; `CloseOnSwipe` fügt ein Wischen nach unten hinzu.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) lassen es, und die Sheet-Form von `ui.Dialog`, auf diesen Höhen ruhen: `DefaultDetent` wählt die erste, `Detent` mit `OnDetentChange` steuert sie, und der Griff, den Screenreader verstellen, wechselt zwischen ihnen. `NoGrabber` blendet den von `ui.Dialog` aus.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

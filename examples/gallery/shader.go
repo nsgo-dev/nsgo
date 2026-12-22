@@ -177,12 +177,15 @@ func shaderDemo(cx *core.Scope) core.Node {
 			Style: core.Style{
 				Height: core.Pt(320), CornerRadius: ui.RadiusControl,
 				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12, Padding: core.All(16),
-			}.WithBg(core.ColorBackground).WithBorder(1, ui.ColorLine),
+				Background:  core.ColorBackground,
+				BorderWidth: 1,
+				BorderColor: ui.ColorLine,
+			},
 			Children: []core.Node{
-				core.Text{Content: tr.ShaderSignalField(), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-				core.Text{Content: Hint(cx, tr.ShaderPressAnywhereOnTheField(), tr.ShaderMoveThePointerOverThe()), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.ShaderSignalField(), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+				core.Text{Content: Hint(cx, tr.ShaderPressAnywhereOnTheField(), tr.ShaderMoveThePointerOverThe()), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}},
 				ui.Button{Text: tr.ShaderStart(), Variant: ui.ButtonPrimary, OnPress: func() { presses.Update(func(n int) int { return n + 1 }) }},
-				core.Text{ContentFunc: func() string { return tr.ShaderStartPressed(presses.Get()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+				core.Text{ContentFunc: func() string { return tr.ShaderStartPressed(presses.Get()) }, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 			},
 		}
 		return Card{Title: tr.ShaderBackground(), Description: tr.ShaderAClockAndRipplesThe(), Children: []core.Node{
@@ -219,7 +222,7 @@ func shaderDemo(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
 		return Card{Title: tr.ShaderTheSource(), Description: tr.ShaderGoSSyntaxCheckedAnd(), Children: []core.Node{
 			core.Scroll{Horizontal: true, Children: []core.Node{
-				core.Text{Content: rippleSource, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, LineHeight: 18}.WithColor(ui.ColorCode)},
+				core.Text{Content: rippleSource, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, LineHeight: 18, Color: ui.ColorCode}},
 			}},
 			APILine{Label: tr.ShaderCompiledOnceAsTheProgram(), Names: "MustCompileShader"},
 		}}
@@ -236,12 +239,12 @@ func wgslEffect(cx *core.Scope) core.Node {
 		core.ShaderEffect{Program: waveProgram, MaxSampleOffset: 8, TestID: "wave-effect",
 			Style: core.Style{AlignSelf: core.AlignCenter}, Children: []core.Node{
 				core.VStack(
-					core.Style{Width: core.Pt(280), Padding: core.All(20), Gap: 10, CornerRadius: 12, AlignItems: core.AlignCenter}.WithBg(core.ColorAccent).WithBorder(1, ui.ColorLine),
-					core.Text{Content: tr.ShaderThroughAWave(), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold}.WithColor(core.RGB(0xffffff))},
-					core.Text{Content: tr.ShaderTheCardStillTakesPresses(), Style: core.Style{FontSize: 13}.WithColor(core.RGB(0xffffff))},
+					core.Style{Width: core.Pt(280), Padding: core.All(20), Gap: 10, CornerRadius: 12, AlignItems: core.AlignCenter, Background: core.ColorAccent, BorderWidth: 1, BorderColor: ui.ColorLine},
+					core.Text{Content: tr.ShaderThroughAWave(), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)}},
+					core.Text{Content: tr.ShaderTheCardStillTakesPresses(), Style: core.Style{FontSize: 13, Color: core.RGB(0xffffff)}},
 					ui.Button{Text: tr.ShaderStart(), Variant: ui.ButtonSecondary, TestID: "wave-button",
 						OnPress: func() { presses.Update(func(n int) int { return n + 1 }) }},
-					core.Text{ContentFunc: func() string { return tr.ShaderStartPressed(presses.Get()) }, Style: core.Style{FontSize: 13}.WithColor(core.RGB(0xffffff))},
+					core.Text{ContentFunc: func() string { return tr.ShaderStartPressed(presses.Get()) }, Style: core.Style{FontSize: 13, Color: core.RGB(0xffffff)}},
 				),
 			}},
 		APILine{Label: tr.ShaderWavesRunThroughTheChildren(), Names: "ShaderEffect, CompileWGSL"},
@@ -252,10 +255,10 @@ func wgslEffect(cx *core.Scope) core.Node {
 func wgslTransition(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	second := core.NewSignal(cx, false)
-	panel := func(title string, bg core.ColorSource) core.Node {
+	panel := func(title string, bg core.Color) core.Node {
 		return core.VStack(
-			core.Style{Width: core.Pt(280), Height: core.Pt(120), CornerRadius: 12, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(bg),
-			core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold}.WithColor(core.RGB(0xffffff))},
+			core.Style{Width: core.Pt(280), Height: core.Pt(120), CornerRadius: 12, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: bg},
+			core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)}},
 		)
 	}
 	return Card{Title: tr.ShaderTransition(), Description: tr.ShaderTransitionDetail(), Children: []core.Node{
@@ -281,7 +284,7 @@ func wgslPages(cx *core.Scope) core.Node {
 	shader := &core.TransitionShader{Program: circleProgram, Duration: 500 * time.Millisecond}
 	return Card{Title: tr.ShaderPages(), Description: tr.ShaderPagesDetail(), Children: []core.Node{
 		core.VStack(
-			core.Style{Height: core.Pt(180), CornerRadius: 12, Overflow: core.Hidden}.WithBorder(1, ui.ColorLine),
+			core.Style{Height: core.Pt(180), CornerRadius: 12, Overflow: core.Hidden, BorderWidth: 1, BorderColor: ui.ColorLine},
 			nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, _ func() int) base.NavPage {
 				home := route == "home"
 				bg, title, label := core.ColorBackground, tr.ShaderHome(), tr.ShaderOpenAPage()
@@ -289,9 +292,9 @@ func wgslPages(cx *core.Scope) core.Node {
 					bg, title, label = core.ColorAccent, tr.ShaderAPage(), tr.ShaderBack()
 				}
 				return base.NavPage{Title: title, TransitionShader: shader, HeaderHidden: true,
-					Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12}.WithBg(bg),
+					Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12, Background: bg},
 					Children: []core.Node{
-						core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+						core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 						ui.Button{Text: label, Variant: ui.ButtonSecondary, TestID: "page-" + route, OnPress: func() {
 							if home {
 								nav.Push("page")

@@ -20,24 +20,23 @@ func pickerStyle(s core.Style) (root, field core.Style) {
 // own, the field's part of the picker's Style (pickerStyle), over it. Its
 // rim takes the accent while open says so.
 func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark func() *core.SVG, open func() bool) core.Node {
-	colors := ColorsOf(cx)
 	children := []core.Node{}
 	if leading != nil {
 		children = append(children, leading)
 	}
 	markIcon := glyph(mark, iconSize-2)
-	markIcon.Style = markIcon.Style.WithColor(core.ColorTextMuted)
+	markIcon.Style.Color = core.ColorTextMuted
 	children = append(children, text, markIcon)
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(fieldHeight(cx)),
 		Padding: core.Edges{Left: 10, Right: 8}, CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1,
+		Background: core.ColorSurface,
+		GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}},
 		Transition: quick}.Merge(own),
 		StyleFunc: func() core.Style {
-			border := colors.FieldBorder()
 			if open() {
-				border = colors.Accent()
+				return core.Style{BorderColor: core.ColorAccent}
 			}
-			return core.Style{Background: colors.Surface(), BorderColor: border,
-				GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}}
+			return core.Style{BorderColor: ColorFieldBorder}
 		},
 		Children: children}
 }
@@ -45,8 +44,7 @@ func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark f
 // pickerText is a field's words: value, else placeholder in the faint
 // color, in the body's type unless own, the field's part of the picker's
 // Style, sets another.
-func pickerText(cx *core.Scope, own core.Style, value func() string, placeholder string, placeholderFunc func() string) core.Text {
-	colors := ColorsOf(cx)
+func pickerText(_ *core.Scope, own core.Style, value func() string, placeholder string, placeholderFunc func() string) core.Text {
 	return core.Text{MaxLines: 1, Style: TypeBody.Merge(core.Style{FontSize: own.FontSize, LineHeight: own.LineHeight, FlexGrow: 1, FlexShrink: core.Shrink(1)}),
 		ContentFunc: func() string {
 			if v := value(); v != "" {
@@ -56,9 +54,9 @@ func pickerText(cx *core.Scope, own core.Style, value func() string, placeholder
 		},
 		StyleFunc: func() core.Style {
 			if value() != "" {
-				return core.Style{Color: colors.Text()}
+				return core.Style{Color: core.ColorText}
 			}
-			return core.Style{Color: colors.Faint()}
+			return core.Style{Color: ColorFaint}
 		}}
 }
 
@@ -71,24 +69,23 @@ func pickerSurface(cx *core.Scope, p base.Presentation) (func() core.Style, core
 
 // listRowStyle is a dropdown's row: as a menu's, with the row the keys or
 // the pointer are on lit by its Focus style and a chosen one by Selected.
-func listRowStyle(cx *core.Scope, p base.Presentation) (core.Style, func() core.Style) {
-	colors := ColorsOf(cx)
-	s, _ := menuRow(cx, p == base.PresentSheet)
+func listRowStyle(p base.Presentation) core.Style {
+	s := menuRow(p == base.PresentSheet)
 	s.JustifyContent = core.JustifyCenter
-	return s, func() core.Style {
-		return core.Style{Color: colors.Text(), Focus: &core.Style{Background: colors.Hover()},
-			Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}}
-	}
+	s.Color = core.ColorText
+	s.Focus = &core.Style{Background: core.ColorSurfaceHover}
+	s.Selected = &core.Style{Background: Alpha(core.ColorText, 0.1)}
+	return s
 }
 
 // listGroupStyle is a dropdown's section header.
-func listGroupStyle(_ *core.Scope) (core.Style, func() core.Style) {
-	return TypeCaption.Merge(core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 3, Left: 8}}).WithColor(core.ColorTextMuted), nil
+func listGroupStyle() core.Style {
+	return TypeCaption.Merge(core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 3, Left: 8}, Color: core.ColorTextMuted})
 }
 
 // clearMark is what clears a field.
 func clearMark(_ *core.Scope) core.Node {
-	return core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2)}.WithColor(core.ColorTextMuted)}
+	return core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2), Color: core.ColorTextMuted}}
 }
 
 // clearStyle places a field's clear button over its end, before its mark.
@@ -103,5 +100,5 @@ func searchField(in core.Input) core.Node {
 
 // emptyList is what a list shows while nothing matches.
 func emptyList(_ *core.Scope, text string) core.Text {
-	return core.Text{Content: text, Style: TypeBody.Merge(core.Style{Padding: core.All(12), TextAlign: core.TextAlignCenter}).WithColor(core.ColorTextMuted)}
+	return core.Text{Content: text, Style: TypeBody.Merge(core.Style{Padding: core.All(12), TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted})}
 }

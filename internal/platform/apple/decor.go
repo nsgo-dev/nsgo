@@ -64,6 +64,9 @@ type decor struct {
 	// clipPath cuts the layer, over the other masks, to the style's clip
 	// path (driver.ClipPath).
 	clipPath objc.ID
+	// filtered says the layer has Core Animation filters on iOS
+	// (layoutFilters), which a style without them takes off.
+	filtered bool
 	// keyframes is the animation the layer runs, made for a box of
 	// keyframedAt and base opacity keyframedOpacity.
 	keyframes        driver.KeyframeAnimation
@@ -862,18 +865,27 @@ func (d *decor) layoutMask(p *driver.GradientPaint, w, h float64) {
 	paintGradient(d.mask, p, w, h)
 }
 
-// layoutFilters gives the layer Core Image filters: Core Animation draws
-// them on macOS only, where the view must use Core Image filters
-// (UsesFilters). A drop shadow is the layer's own shadow (layerShadow),
-// without a path, so it follows what the layer draws.
+// layoutFilters gives the layer its filters: Core Image filters on
+// macOS, where the view must use Core Image filters (UsesFilters), and
+// Core Animation's own on iOS, whose layers take no Core Image filters.
+// A drop shadow is the layer's own shadow (layerShadow), without a path,
+// so it follows what the layer draws.
 func (d *decor) layoutFilters(layer objc.ID, filters []driver.Filter) {
 	m, color, blur, _ := driver.SplitFilters(filters)
 	if runtime.GOOS == "ios" {
-		// UIKit's layers take no Core Image filters; opacity is what
-		// they can do.
-		if color && m[0] == 1 && m[6] == 1 && m[12] == 1 && m[4] == 0 && m[9] == 0 && m[14] == 0 {
+		// A color matrix that only scales alpha is the layer's opacity,
+		// which needs no offscreen pass.
+		if color && m[0] == 1 && m[6] == 1 && m[12] == 1 && m[4] == 0 && m[9] == 0 && m[14] == 0 &&
+			m[1] == 0 && m[2] == 0 && m[3] == 0 && m[5] == 0 && m[7] == 0 && m[8] == 0 &&
+			m[10] == 0 && m[11] == 0 && m[13] == 0 && m[15] == 0 && m[16] == 0 && m[17] == 0 && m[19] == 0 {
 			layer.Send(selSetOpacity, float32(d.vs.Opacity*m[18]))
+			color = false
 		}
+		if !color && blur == 0 && !d.filtered {
+			return
+		}
+		d.filtered = color || blur > 0
+		layer.Send(selSetFilters, layerFilters(m, color, blur))
 		return
 	}
 	if !color && blur == 0 {

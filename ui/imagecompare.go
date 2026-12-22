@@ -140,7 +140,9 @@ func (p ImageCompare) Render(cx *core.Scope) core.Node {
 	}
 	return core.View{TestID: p.TestID, Role: core.RoleAdjustable, Label: p.Label, Accessible: true, AccessibilityOrientation: orientation,
 		Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusCard, Cursor: cursor,
-			MinWidth: core.Pt(80), MinHeight: core.Pt(80)}.WithBg(ColorInset).Merge(p.Style),
+			MinWidth: core.Pt(80), MinHeight: core.Pt(80),
+			Background: ColorInset,
+		}.Merge(p.Style),
 		AccessibilityValue: func() core.AccessibilityValue {
 			return core.AccessibilityValue{Min: 0, Max: 100, Now: at(), Text: strconv.Itoa(int(math.Round(float64(at())))) + "%"}
 		},

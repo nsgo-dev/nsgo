@@ -4,7 +4,7 @@ package ui
 
 import "github.com/nsgo-dev/nsgo/core"
 
-func (b Button) busyContent(children []core.Node, textStyle core.Style, labelStyle func() core.Style, withLabel bool) []core.Node {
+func (b Button) busyContent(children []core.Node, textStyle core.Style, labelColor core.Color, withLabel bool) []core.Node {
 	row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6, FlexShrink: core.Shrink(1)}
 	content := core.View{Style: row, Children: children, AccessibilityElementsHidden: b.Busy,
 		StyleFunc: func() core.Style {
@@ -13,7 +13,7 @@ func (b Button) busyContent(children []core.Node, textStyle core.Style, labelSty
 			}
 			return core.Style{}
 		}}
-	spinner := Spinner{Size: b.Size.glyph(), Tint: func() core.Color { return labelStyle().Color }}
+	spinner := Spinner{Size: b.Size.glyph(), Tint: func() core.Color { return labelColor }}
 	if !withLabel {
 		return []core.Node{content, core.Show{When: b.Busy, Then: func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0),
@@ -28,7 +28,7 @@ func (b Button) busyContent(children []core.Node, textStyle core.Style, labelSty
 	busy := core.Show{When: b.Busy, Then: func(*core.Scope) core.Node {
 		return core.View{Style: row, Children: []core.Node{spinner,
 			core.Show{When: func() bool { return b.busyLabel() != "" }, Then: func(*core.Scope) core.Node {
-				return core.Text{ContentFunc: b.busyLabel, Style: textStyle, StyleFunc: labelStyle}
+				return core.Text{ContentFunc: b.busyLabel, Style: textStyle}
 			}},
 		}}
 	}}

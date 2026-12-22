@@ -16,26 +16,27 @@ import (
 
 // Keyvals GTK uses for named keys.
 const (
-	gdkEscape    = 0xff1b
-	gdkReturn    = 0xff0d
-	gdkKPEnter   = 0xff8d
-	gdkKPAdd     = 0xffab
-	gdkBackspace = 0xff08
-	gdkTab       = 0xff09
-	gdkDelete    = 0xffff
-	gdkPrint     = 0xff61
-	gdkInsert    = 0xff63
-	gdkHome      = 0xff50
-	gdkEnd       = 0xff57
-	gdkPageUp    = 0xff55
-	gdkPageDown  = 0xff56
-	gdkLeft      = 0xff51
-	gdkUp        = 0xff52
-	gdkRight     = 0xff53
-	gdkDown      = 0xff54
-	gdkSpace     = 0x020
-	gdkF1        = 0xffbe
-	gdkF35       = 0xffe0
+	gdkEscape     = 0xff1b
+	gdkReturn     = 0xff0d
+	gdkKPEnter    = 0xff8d
+	gdkKPAdd      = 0xffab
+	gdkBackspace  = 0xff08
+	gdkTab        = 0xff09
+	gdkISOLeftTab = 0xfe20 // Shift+Tab
+	gdkDelete     = 0xffff
+	gdkPrint      = 0xff61
+	gdkInsert     = 0xff63
+	gdkHome       = 0xff50
+	gdkEnd        = 0xff57
+	gdkPageUp     = 0xff55
+	gdkPageDown   = 0xff56
+	gdkLeft       = 0xff51
+	gdkUp         = 0xff52
+	gdkRight      = 0xff53
+	gdkDown       = 0xff54
+	gdkSpace      = 0x020
+	gdkF1         = 0xffbe
+	gdkF35        = 0xffe0
 	// gdkShiftL to gdkHyperR are the modifier keys, Caps Lock among them.
 	gdkShiftL = 0xffe1
 	gdkHyperR = 0xffee
@@ -426,6 +427,7 @@ func motionCallback(controller uintptr, x, y float64, data uintptr) {
 		state = gtkEventControllerGetCurrentEventState(controller)
 		w.noteDevice(gtkEventControllerGetCurrentEvent(controller), at)
 	}
+	w.aux.Move(at)
 	w.movePointer(at, state)
 	if w.barDrag == nil {
 		w.hoverBars(w.lastPointer)
@@ -933,9 +935,13 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	}
 	if !repeat {
 		w.held[keycode] = heldKey{keyval: keyval}
+		w.modifierMoved(keycode, keyval, state, true)
 	}
 	if keyval < gdkShiftL || keyval > gdkHyperR {
-		w.engine.InputModality(driver.ModalityKeyboard)
+		// A shortcut keeps the modality; AltGr is Level 3, no Alt.
+		if !modifiers(state).HoldsShortcut(false) {
+			w.engine.InputModality(driver.ModalityKeyboard)
+		}
 		w.blinkCaret(w.focus)
 	}
 	if w.inputMenuKey(keyval, state) {
@@ -958,7 +964,7 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	if w.menuBarKey(keyval, state, true, repeat) {
 		return 1
 	}
-	if (keyval == 0xff09 || keyval == 0xfe20) && state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && w.focusedWeb() == nil && w.tab(state&gdkShift != 0 || keyval == 0xfe20) {
+	if (keyval == gdkTab || keyval == gdkISOLeftTab) && state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && w.focusedWeb() == nil && w.tab(state&gdkShift != 0 || keyval == gdkISOLeftTab) {
 		return 1
 	}
 	if state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && (w.focusedWeb() != nil || w.focus != nil && keyval != gdkEscape) {
@@ -988,7 +994,6 @@ func (w *window) setupInputs() {
 	gtkEventControllerSetPropagationPhase(keys, propagationPhaseCapture)
 	gSignalConnect(keys, "key-pressed", cbKeyPressed, w.handle)
 	gSignalConnect(keys, "key-released", cbKeyReleased, w.handle)
-	gSignalConnect(keys, "modifiers", cbModifiers, w.handle)
 	// A window of its own hears every key; a host's widget those pressed
 	// while the focus is in it.
 	if w.embedded {
@@ -1475,11 +1480,15 @@ func (w *window) isComposing() bool {
 
 // keyDown reports a key going down, before the keymap and the view's own keys: to the focused view that hears keys (View.OnKeyDown), reporting whether it consumed the key, or, when no focused view hears keys and the app follows every key held (heldKeys), to no view (ID 0), which consumes nothing. Keys pressed while a field or a web view has the focus, the only places an input method composes, are not reported. The first report of the key at keycode records the view and the name its up reports (keyUp), even for a repeat of a key pressed while a field had the focus. A modifier alone is reported but never consumed, as no binding takes one.
 func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
-	if w.focus != nil || w.focusedWeb() != nil {
+	field := w.passingField(keycode, keyval, state)
+	if field == nil && (w.focus != nil || w.focusedWeb() != nil) {
 		return false
 	}
 	v := w.controlFocus
-	hears := v != nil && !v.deleted && v.events.Has(driver.EventKeyDown)
+	if field != nil {
+		v = field
+	}
+	hears := v != nil && !v.deleted && v.events.Has(driver.EventKeyDown) || field != nil
 	if !hears && !w.heldKeys {
 		return false
 	}
@@ -1519,6 +1528,24 @@ func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
 	return consumed && !modifier
 }
 
+// passingField returns the focused text field when the key at keycode, going down, passes on from it (driver.InputPassesKey) and a view around it hears keys, or nil. That view hears it before the field and Tab do.
+func (w *window) passingField(keycode, keyval, state uint32) *view {
+	in := w.focus
+	if in == nil || in.deleted {
+		return nil
+	}
+	name, mods, _ := w.keyEvent(keycode, keyval, state, true)
+	if !driver.InputPassesKey(name, mods, in.textView != 0, w.isComposing()) {
+		return nil
+	}
+	for p := in.parent; p != nil; p = p.parent {
+		if !p.deleted && p.events.Has(driver.EventKeyDown) {
+			return in
+		}
+	}
+	return nil
+}
+
 // keyDownWait bounds how long GTK's main thread waits for a synchronous
 // OnKeyDown answer while pumping pure Pango work. It is a variable so tests
 // can inject tighter deadlines.
@@ -1556,6 +1583,7 @@ var cbKeysLeave = newCallback(keysLeaveCallback)
 func keysLeaveCallback(controller, data uintptr) {
 	if w := windowOf(data); w != nil {
 		w.releaseKeys()
+		w.aux.Cancel()
 		if !hasActiveValueDrag() {
 			w.releaseMouseButtons()
 		}
@@ -1622,6 +1650,57 @@ func (w *window) countMouseClicks(btn driver.MouseButton, at driver.Point) uint3
 	c.at, c.when = at, now
 	w.mouseClicks[btn] = c
 	return c.count
+}
+
+// auxButton is the button an aux click of GDK's button number reports:
+// btn, or MouseButtonOther for a number past the forward button's (4 to 7
+// are an X11 wheel's).
+func auxButton(btn driver.MouseButton, number uint32) driver.MouseButton {
+	if btn == driver.MouseButtonNone && number >= 10 {
+		return driver.MouseButtonOther
+	}
+	return btn
+}
+
+// pressAux follows btn (number for a MouseButtonOther) going down at
+// surface point at toward an aux click when a view around the innermost
+// one there hears them, unless the secondary button opens a context menu
+// there: a view's or an input's.
+func (w *window) pressAux(btn driver.MouseButton, number uint32, at driver.Point) {
+	root := w.view(w.root)
+	if root == nil {
+		return
+	}
+	innermost := hit(root, at, func(*view) bool { return true })
+	hears := false
+	for v := innermost; v != nil; v = v.parent {
+		if btn == driver.MouseButtonRight && (v.kind == driver.KindInput || v.events.Has(driver.EventContextMenu)) {
+			hears = false
+			break
+		}
+		hears = hears || v.events.Has(driver.EventAuxClick)
+	}
+	if !hears {
+		w.aux.CancelButton(btn, number)
+		return
+	}
+	w.aux.Press(btn, number, at, innermost.id)
+}
+
+// releaseAux reports btn coming up at surface point at as an aux click,
+// after its mouse up, when its press is still followed.
+func (w *window) releaseAux(btn driver.MouseButton, number uint32, at driver.Point, mods driver.Modifiers) {
+	root := w.view(w.root)
+	if !w.aux.Active() || root == nil || w.engine == nil {
+		return
+	}
+	var id driver.NodeID
+	if v := hit(root, at, func(*view) bool { return true }); v != nil {
+		id = v.id
+	}
+	if ev, ok := w.aux.Release(btn, number, at, id, mods); ok {
+		w.engine.Dispatch(ev)
+	}
 }
 
 // mouseButtonDown reports btn going down at surface point at with modifiers mods.
@@ -1771,27 +1850,45 @@ func (w *window) shortcut(keyval, state uint32, repeat bool) bool {
 func keyReleasedCallback(controller uintptr, keyval, keycode, state uint32, data uintptr) {
 	if w := windowOf(data); w != nil && !w.ignoreTestInputEvent(controller) {
 		w.noteInputController(controller)
+		w.modifierMoved(keycode, keyval, state, false)
 		w.keyUp(keycode, keyval, state)
 		w.menuBarKey(keyval, state, false, false)
 	}
 }
 
-// modifiersCallback reports a modifier key pressed or released while the
-// pointer rests over the window as a mouse move to where it is with the
-// new modifiers, so a view hears Control come and go under a still mouse.
-func modifiersCallback(controller uintptr, state uint32, data uintptr) int32 {
-	w := windowOf(data)
-	if w == nil {
-		return 0
+// modifierMoved reports a modifier key pressed or released while the pointer
+// rests over the window as a mouse move to where it is with the modifiers
+// after the change, so a view hears Control come and go under a still mouse.
+// GDK's state at a press is before the key and at a release still holds it,
+// which keyEvent adjusts from the key.
+func (w *window) modifierMoved(keycode, keyval, state uint32, down bool) {
+	if _, ok := modifierKeyvals[keyval]; !ok {
+		return
 	}
-	if w.ignoreTestInputEvent(controller) {
-		return 1
-	}
+	_, mods, _ := w.keyEvent(keycode, keyval, state, down)
 	if !w.pointerIn || state&gdkButtonsMask != 0 {
-		return 0
+		return
 	}
-	w.mouseMoved(state)
-	return 0
+	w.pointerState = (w.pointerState & gdkButtonsMask) | modifierState(mods)
+	w.mouseMoved(mods)
+}
+
+// modifierState returns the GDK state bits of mods.
+func modifierState(mods driver.Modifiers) uint32 {
+	var state uint32
+	if mods.Shift {
+		state |= gdkShift
+	}
+	if mods.Control {
+		state |= gdkControl
+	}
+	if mods.Alt {
+		state |= gdkAlt
+	}
+	if mods.Platform {
+		state |= gdkSuper
+	}
+	return state
 }
 
 // keyName names a keyval as core.NormalizeKey does, or "" for a key it
@@ -1800,7 +1897,7 @@ func keyName(keyval uint32, shifted bool) string {
 	switch {
 	case keyval == gdkBackspace:
 		return "backspace"
-	case keyval == gdkTab:
+	case keyval == gdkTab || keyval == gdkISOLeftTab:
 		return "tab"
 	case keyval == gdkReturn || keyval == gdkKPEnter:
 		return "enter"
@@ -2032,7 +2129,20 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 	}
 	// Report mouse button downs and ups for all five buttons directly from GDK button events so simultaneous multi-button holds are not dropped by GtkGestureSingle.
 	if (typ == gdkButtonPress || typ == gdkButtonRelease) && !isTouch(gdkEventGetDevice(event)) {
-		if btn := gtkMouseButton(gdkButtonEventGetButton(event)); btn != driver.MouseButtonNone {
+		number := gdkButtonEventGetButton(event)
+		btn := gtkMouseButton(number)
+		if aux := auxButton(btn, number); aux != driver.MouseButtonNone {
+			if typ == gdkButtonPress {
+				if fromPopup {
+					w.aux.CancelButton(aux, number)
+				} else {
+					w.pressAux(aux, number, at)
+				}
+			} else {
+				defer w.releaseAux(aux, number, at, modifiers(gdkEventGetModifierState(event)))
+			}
+		}
+		if btn != driver.MouseButtonNone {
 			mods := modifiers(gdkEventGetModifierState(event))
 			if typ == gdkButtonPress {
 				native := false

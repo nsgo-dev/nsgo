@@ -37,16 +37,12 @@ func TestLiteralColorsNeverAliasDeferredMarkers(t *testing.T) {
 		{"Color(0x7fffff00)", Color(0x7fffff00), 0x7fffff00},
 	}
 
-	// Parse deferred mixes via both ParseColor (must error) and ParseColorValue
-	// (must return self-contained deferred values without touching literals).
-	if _, err := ParseColor("color-mix(in srgb, currentColor, white)"); err == nil {
-		t.Fatal("ParseColor accepted deferred color-mix")
+	// Parse deferred mixes via ParseColor: must return deferred Color values without touching literals.
+	mix, err := ParseColor("color-mix(in srgb, currentColor, white)")
+	if err != nil || !mix.IsDeferred() {
+		t.Fatalf("ParseColor(mix) = %#x, %v", mix, err)
 	}
-	mix, err := ParseColorValue("color-mix(in srgb, currentColor, white)")
-	if err != nil || !mix.IsDeferred() || mix.Color != 0 {
-		t.Fatalf("ParseColorValue(mix) = %+v, %v", mix, err)
-	}
-	if _, err := ParseColorValue("color-mix(in oklab, currentColor 25%, blue)"); err != nil {
+	if _, err := ParseColor("color-mix(in oklab, currentColor 25%, blue)"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,7 +164,7 @@ func TestDeferredColorsResolveAgainstInheritedTextColor(t *testing.T) {
 		return View{
 			StyleFunc: func() Style { return Style{Color: ink.Get()} },
 			Children: []Node{
-				View{TestID: "explicit-cur", Style: Style{DeferredColors: &DeferredColors{Background: CurrentColor}}},
+				View{TestID: "explicit-cur", Style: Style{Background: CurrentColor}},
 				View{TestID: "tw-alpha", Class: "bg-current/50 border-2 border-current/50 outline-2 outline-current/50"},
 				View{TestID: "tw-sides", Class: "border-t-2 border-t-current/50 border-b-2 border-b-[#010203]"},
 				View{TestID: "tw-effects", Class: "ring-2 ring-current/50 shadow-md shadow-current/50 drop-shadow-md drop-shadow-current/50 bg-linear-to-r from-current/50 to-blue-500"},
@@ -234,22 +230,22 @@ func TestDeferredColorsResolveAgainstInheritedTextColor(t *testing.T) {
 }
 
 func TestDeferredColorMergeCacheAndInteractionLook(t *testing.T) {
-	// Literal over deferred clears deferred; deferred over literal clears literal.
-	defBG := Style{DeferredColors: &DeferredColors{Background: CurrentColor}}
+	// Literal over deferred clears deferred; deferred over literal replaces literal.
+	defBG := Style{Background: CurrentColor}
 	litBG := Style{Background: RGB(0x010203)}
 
 	overLit := defBG.Merge(litBG)
-	if overLit.DeferredColors != nil || overLit.Background != RGB(0x010203) {
-		t.Fatalf("def.Merge(lit) = bg:%#x deferred:%+v", overLit.Background, overLit.DeferredColors)
+	if overLit.Background != RGB(0x010203) || overLit.Background.IsDeferred() {
+		t.Fatalf("def.Merge(lit) = bg:%#x", overLit.Background)
 	}
 	overDef := litBG.Merge(defBG)
-	if overDef.Background != 0 || overDef.DeferredColors == nil || !overDef.DeferredColors.Background.IsCurrentColor() {
-		t.Fatalf("lit.Merge(def) = bg:%#x deferred:%+v", overDef.Background, overDef.DeferredColors)
+	if overDef.Background != CurrentColor {
+		t.Fatalf("lit.Merge(def) = bg:%#x, want CurrentColor", overDef.Background)
 	}
 
 	// Side-by-side border colors merge literal and deferred per side.
-	a := Style{Borders: All(1), BorderColors: EdgeColors{Top: RGB(0x010203)}, DeferredColors: &DeferredColors{BorderColors: DeferredEdgeColors{Bottom: CurrentColor}}}
-	b := Style{DeferredColors: &DeferredColors{BorderColors: DeferredEdgeColors{Top: CurrentColor.WithAlpha(0.5)}}}
+	a := Style{Borders: All(1), BorderColors: EdgeColors{Top: RGB(0x010203), Bottom: CurrentColor}}
+	b := Style{BorderColors: EdgeColors{Top: CurrentColor.Faded(0.5)}}
 	merged := mergeStyles(a, b)
 	vs := merged.viewStyle(Size{Width: 10, Height: 10}, RGB(0x00ff00), false)
 	want(t, "merged top", vs.BorderColors.Top, RGB(0x00ff00).Faded(0.5))
@@ -267,11 +263,11 @@ func TestDeferredColorMergeCacheAndInteractionLook(t *testing.T) {
 		t.Fatalf("diffVisualPatch(hover:bg-current/50) = %+v", patch)
 	}
 
-	// sameStyle, hashStyle and internStyle handle structural equality and zero DeferredColors.
-	mix1, _ := ParseColorValue("color-mix(in srgb, currentColor, white)")
-	mix2, _ := ParseColorValue("color-mix(in srgb, currentColor, white)")
-	s1 := Style{DeferredColors: &DeferredColors{Background: mix1.Deferred}}
-	s2 := Style{DeferredColors: &DeferredColors{Background: mix2.Deferred}}
+	// sameStyle, hashStyle and internStyle handle structural equality for deferred colors.
+	mix1, _ := ParseColor("color-mix(in srgb, currentColor, white)")
+	mix2, _ := ParseColor("color-mix(in srgb, currentColor, white)")
+	s1 := Style{Background: mix1}
+	s2 := Style{Background: mix2}
 	if !sameStyle(&s1, &s2) {
 		t.Error("sameStyle = false for structurally equal deferred mixes")
 	}
@@ -284,31 +280,22 @@ func TestDeferredColorMergeCacheAndInteractionLook(t *testing.T) {
 	if p1 != p2 {
 		t.Error("internStyle did not deduplicate structurally equal deferred styles")
 	}
-	// Mutating caller's DeferredColors after interning does not corrupt interned style.
-	s1.DeferredColors.Background = CurrentColor
-	if !p1.DeferredColors.Background.Equal(mix2.Deferred) {
-		t.Error("caller mutation corrupted interned DeferredColors")
-	}
-	// Empty DeferredColors compares equal to zeroStyle.
-	empty := Style{DeferredColors: &DeferredColors{}}
-	if !sameStyle(&empty, &zeroStyle) || !isZeroStyle(&empty) {
-		t.Error("Style with all-zero DeferredColors should equal zeroStyle")
+	// Mutating caller's Style after interning does not corrupt interned style.
+	s1.Background = CurrentColor
+	if p1.Background != mix2 {
+		t.Error("caller mutation corrupted interned Background")
 	}
 
 	// Independently constructed deferred colors deduplicate inside textFieldCache.
 	tf1 := (&Style{
-		DeferredColors: &DeferredColors{
-			SelectionColor:      CurrentColor.WithAlpha(0.5),
-			TextDecorationColor: mix1.Deferred,
-		},
-		Fill: PaintDeferred(mix1.Deferred),
+		SelectionColor:      CurrentColor.Faded(0.5),
+		TextDecorationColor: mix1,
+		Fill:                PaintColor(mix1),
 	}).inherit(textFields{Color: RGB(0xff0000)})
 	tf2 := (&Style{
-		DeferredColors: &DeferredColors{
-			SelectionColor:      CurrentColor.WithAlpha(0.5),
-			TextDecorationColor: mix2.Deferred,
-		},
-		Fill: PaintDeferred(mix2.Deferred),
+		SelectionColor:      CurrentColor.Faded(0.5),
+		TextDecorationColor: mix2,
+		Fill:                PaintColor(mix2),
 	}).inherit(textFields{Color: RGB(0xff0000)})
 	if tf1 != tf2 {
 		t.Error("structurally equal deferred textFields did not compare == equal")
@@ -347,7 +334,7 @@ func TestDeferredTextColorZeroAlphaAndInheritedSelectionFastPath(t *testing.T) {
 				},
 				// scrolledOver resolves deferred backgrounds.
 				View{
-					Style: Style{Color: RGB(0x00ff00), DeferredColors: &DeferredColors{Background: CurrentColor.WithAlpha(0.5)}},
+					Style: Style{Color: RGB(0x00ff00), Background: CurrentColor.Faded(0.5)},
 					Children: []Node{
 						Scroll{TestID: "scroll-bg", Children: []Node{Text{Content: "row"}}},
 					},

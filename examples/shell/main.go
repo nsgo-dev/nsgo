@@ -46,7 +46,7 @@ func Root(cx *core.Scope) core.Node {
 		Sidebar: []core.Node{ui.Sidebar{TestID: "sidebar", Selected: page.Get, OnSelect: page.Set,
 			Sections: []ui.SidebarSection{{Title: "Mail", Items: items}}}},
 		Header: []core.Node{core.Text{TestID: "title", ContentFunc: title, Style: core.Style{FontWeight: core.FontWeightSemibold}}},
-		Content: []core.Node{core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
+		Content: []core.Node{core.VStack(core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			core.Text{TestID: "body", ContentFunc: title},
-		}}}}
+		)}}
 }

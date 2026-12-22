@@ -35,7 +35,7 @@ type ScrollView struct {
 func (v ScrollView) Render(cx *core.Scope) core.Node {
 	color := v.EdgeColor
 	if color == nil {
-		color = ColorsOf(cx).Background
+		color = func() core.Color { return core.ColorBackground }
 	}
 	offset := core.NewAnimatedValue(cx, 0)
 	viewport, content := core.NewSignal(cx, core.Points(0)), core.NewSignal(cx, core.Points(0))
@@ -113,7 +113,7 @@ func (v ScrollView) Render(cx *core.Scope) core.Node {
 		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: s, Children: []core.Node{core.View{Label: label,
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.All(4), MaxWidth: core.Pct(100),
 				CornerRadius: RadiusFull, BorderWidth: 1},
-			StyleFunc: func() core.Style { return FinOf(cx).Glass().Over(core.Style{Color: ColorsOf(cx).Text()}) }, Children: items}}}
+			StyleFunc: func() core.Style { return FinOf(cx).Glass().Over(core.Style{Color: core.ColorText}) }, Children: items}}}
 	}
 	if bars && v.TopBar != nil {
 		children = append(children, float(v.TopBar, v.TopBarLabel, false))

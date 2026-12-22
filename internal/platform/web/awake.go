@@ -82,6 +82,17 @@ func endScreenWakeLock(doc js.Value) {
 	}
 }
 
+// screenWakeLockAllowed reports whether doc's Permissions Policy lets it request a screen wake lock. A frame its embedder did not delegate screen-wake-lock can never get one, and Chromium logs a policy violation for every request, so the backend asks neither at start nor after input there. Browsers that expose neither policy object request as before.
+func screenWakeLockAllowed(doc js.Value) bool {
+	for _, name := range [...]string{"permissionsPolicy", "featurePolicy"} {
+		policy := doc.Get(name)
+		if policy.Truthy() && policy.Get("allowsFeature").Type() == js.TypeFunction {
+			return policy.Call("allowsFeature", "screen-wake-lock").Bool()
+		}
+	}
+	return true
+}
+
 func updateScreenWakeLock(doc js.Value) {
 	a := &screenAwake
 	if len(a.holds) == 0 || doc.Get("visibilityState").String() != "visible" {
@@ -95,7 +106,7 @@ func updateScreenWakeLock(doc js.Value) {
 		return
 	}
 	api := js.Global().Get("navigator").Get("wakeLock")
-	if !api.Truthy() || api.Get("request").Type() != js.TypeFunction {
+	if !api.Truthy() || api.Get("request").Type() != js.TypeFunction || !screenWakeLockAllowed(doc) {
 		return
 	}
 	a.pending = true

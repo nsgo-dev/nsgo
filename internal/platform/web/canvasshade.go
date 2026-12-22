@@ -158,7 +158,7 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 		switch {
 		case i == 0 && op.Kind != driver.DrawShader:
 			textures[i] = first
-		case i < len(pass.Images):
+		case pass.HasImage(i):
 			if t, _, ok := s.canvasTexture(g, v, pass.Images[i]); ok {
 				textures[i] = t
 			}

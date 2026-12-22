@@ -15,7 +15,29 @@ var (
 	activeKeyboardLayout = user32.NewProc("GetKeyboardLayout")
 	keyCodeVirtualKey    = user32.NewProc("MapVirtualKeyExW")
 	keyCodeUnicode       = user32.NewProc("ToUnicodeEx")
+	getKeyboardState     = user32.NewProc("GetKeyboardState")
 )
+
+// altGraphTypes reports whether virtual key vk, its message's lParam
+// giving the scan code, types a character from the layout's AltGr level, as
+// the DOM's getModifierState("AltGraph") reports: Windows sends AltGr as
+// Left Control and Right Alt, so Right Alt is down and the key translates
+// to a character with the keys held. A Ctrl+Alt shortcut with Left Alt, or
+// on a key with no AltGr character, is no AltGr.
+func altGraphTypes(vk, lParam uintptr) bool {
+	if !keyDown(0xA5) {
+		return false
+	}
+	var state [256]byte
+	if ok, _, _ := getKeyboardState.Call(uintptr(unsafe.Pointer(&state[0]))); ok == 0 {
+		return false
+	}
+	layout, _, _ := activeKeyboardLayout.Call(0)
+	var chars [8]uint16
+	const keepKeyboardState = 4
+	n, _, _ := keyCodeUnicode.Call(vk, (lParam>>16)&0x1ff, uintptr(unsafe.Pointer(&state[0])), uintptr(unsafe.Pointer(&chars[0])), uintptr(len(chars)), keepKeyboardState, layout)
+	return int32(n) > 0 && unicode.IsPrint(rune(chars[0]))
+}
 
 func (w *window) keyboardCodeNames() map[string]string {
 	if !w.heldKeys {

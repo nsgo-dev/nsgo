@@ -20,18 +20,33 @@ const (
 
 // tint is the color a variant tints the capsule with, and false for a
 // variant with none.
-func (v BadgeVariant) tint(colors Colors) (core.Color, bool) {
+func (v BadgeVariant) tint() (core.Color, bool) {
 	switch v {
 	case BadgeAccent:
-		return colors.Accent(), true
+		return core.ColorAccent, true
 	case BadgeSuccess:
-		return colors.Up(), true
+		return core.ColorSuccess, true
 	case BadgeWarn:
-		return colors.Warn(), true
+		return core.ColorWarning, true
 	case BadgeDanger:
-		return colors.Danger(), true
+		return core.ColorDanger, true
 	}
 	return 0, false
+}
+
+// A tinted badge's text leans to the text's color, and its rim to the page's.
+func (v BadgeVariant) boxStyle() core.Style {
+	if tint, ok := v.tint(); ok {
+		return core.Style{Background: Mix(core.ColorBackground, tint, 0.12), BorderColor: Mix(core.ColorBackground, tint, 0.3)}
+	}
+	return core.Style{Background: core.ColorSurface, BorderColor: core.ColorBorder}
+}
+
+func (v BadgeVariant) textColor() core.Color {
+	if tint, ok := v.tint(); ok {
+		return Mix(tint, core.ColorText, 0.3)
+	}
+	return core.ColorText
 }
 
 // Badge is a small label in a capsule: Text, or what TextFunc returns, in Variant, or the one VariantFunc returns. Style is merged over the capsule's, its colors included, and TestID names the capsule for tests.
@@ -45,32 +60,32 @@ type Badge struct {
 }
 
 // Render implements core.Node.
-func (b Badge) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (b Badge) Render(_ *core.Scope) core.Node {
 	txt, txtFn := textPair(b.Text, b.TextFunc)
-	variant := b.VariantFunc
-	if variant == nil {
-		variant = func() BadgeVariant { return b.Variant }
-	}
-	// A tinted badge's text leans to the text's color, and its rim to the
-	// page's.
-	fg := func() core.Color {
-		if tint, ok := variant().tint(colors); ok {
-			return Mix(tint, colors.Text(), 0.3)
+	base := core.Style{Padding: core.Symmetric(2, 8), AlignSelf: core.AlignStart, CornerRadius: 12, JustifyContent: core.JustifyCenter, BorderWidth: 1}
+	textStyle := core.Style{FontSize: 11, FontWeight: Medium}
+	if b.VariantFunc == nil {
+		return core.View{
+			TestID: b.TestID,
+			Style:  base.Merge(b.Variant.boxStyle()).Merge(b.Style),
+			Children: []core.Node{core.Text{
+				Content:     txt,
+				ContentFunc: txtFn,
+				Style:       textStyle.Merge(core.Style{Color: b.Variant.textColor()}),
+			}},
 		}
-		return colors.Text()
 	}
-	return core.View{TestID: b.TestID, Style: core.Style{Padding: core.Symmetric(2, 8), AlignSelf: core.AlignStart, CornerRadius: 12, JustifyContent: core.JustifyCenter, BorderWidth: 1}.Merge(b.Style),
+	return core.View{
+		TestID: b.TestID,
+		Style:  base.Merge(b.Style),
 		StyleFunc: func() core.Style {
-			tint, ok := variant().tint(colors)
-			if !ok {
-				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}.Merge(b.Style)
-			}
-			return core.Style{Background: Mix(colors.Background(), tint, 0.12), BorderColor: Mix(colors.Background(), tint, 0.3)}.Merge(b.Style)
-		}, Children: []core.Node{core.Text{
+			return b.VariantFunc().boxStyle().Merge(b.Style)
+		},
+		Children: []core.Node{core.Text{
 			Content:     txt,
 			ContentFunc: txtFn,
-			Style:       core.Style{FontSize: 11, FontWeight: Medium},
-			StyleFunc:   func() core.Style { return core.Style{Color: fg()} },
-		}}}
+			Style:       textStyle,
+			StyleFunc:   func() core.Style { return core.Style{Color: b.VariantFunc().textColor()} },
+		}},
+	}
 }

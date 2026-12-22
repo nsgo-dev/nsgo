@@ -60,12 +60,12 @@ func themeMenu(cx *core.Scope) core.Node {
 		}
 		return lucide.Monitor()
 	}
-	hoverBg := core.Style{}.WithBg(core.ColorSurfaceHover)
-	activeBg := core.Style{}.WithBg(core.ColorSurfacePressed)
+	hoverBg := core.Style{Background: core.ColorSurfaceHover}
+	activeBg := core.Style{Background: core.ColorSurfacePressed}
 	return ui.Menu{Placement: core.PlaceTop, Align: core.AlignEnd, Label: locales.Theme(cx), TestID: "theme-menu",
 		Face: core.VStack(
 			core.Style{Width: core.Pt(30), Height: core.Pt(30), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8, GroupStyle: &core.GroupStyle{Hover: &hoverBg, Active: &activeBg, Expanded: &hoverBg}},
-			core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorTextMuted)},
+			core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.ColorTextMuted}},
 		),
 		Children: []core.Node{
 			item(core.AppearanceSystem, locales.ThemeSystem(cx)),
@@ -181,7 +181,7 @@ func demoPage(cx *core.Scope, p pageProps, cards ...cardFunc) core.Node {
 		})
 	}
 	return core.Scroll{Ref: p.ref, TestID: "demo-scroll", Behavior: p.behavior, BehaviorFunc: p.behaviorFunc,
-		Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithBg(core.ColorBackground),
+		Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Background: core.ColorBackground},
 		Children: append([]core.Node{body}, p.after...)}
 }
 
@@ -195,9 +195,9 @@ type pageHeaderProps struct {
 	// left replaces the back button, center the title.
 	left, center, right core.Node
 	// background is the bar's fill (default the page's background).
-	background func() core.Color
+	background core.Color
 	// tint is the back button's color (default the accent).
-	tint func() core.Color
+	tint core.Color
 	// transparent lays it over the content: no fill, no hairline.
 	transparent bool
 }
@@ -209,10 +209,9 @@ type pageHeaderProps struct {
 // their system header with the screen's title instead.
 func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	tint := p.tint
-	if tint == nil {
-		tint = colors.Accent
+	if tint == 0 {
+		tint = core.ColorAccent
 	}
 	back := func() bool { return p.left == nil && !p.root && shell.nav.Depth() > 0 }
 	style := func() core.Style {
@@ -224,10 +223,10 @@ func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
 		}
 		switch {
 		case p.transparent:
-		case p.background != nil:
-			s.Background = p.background()
+		case p.background != 0:
+			s.Background = p.background
 		default:
-			s.Background, s.Borders, s.BorderColors = colors.Background(), core.Edges{Bottom: 1}, core.EdgeColors{Bottom: colors.Line()}
+			s.Background, s.Borders, s.BorderColors = core.ColorBackground, core.Edges{Bottom: 1}, core.EdgeColors{Bottom: ui.ColorLine}
 		}
 		return s
 	}
@@ -246,10 +245,10 @@ func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
 					shell.nav.Pop(1)
 				}
 			},
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 2, Padding: core.Edges{Right: 10, Left: 4}, CornerRadius: ui.RadiusControl}.WithHover(core.Style{}.WithBg(core.ColorSurfaceHover)).WithActive(core.Style{}.WithBg(core.ColorSurfacePressed)),
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 2, Padding: core.Edges{Right: 10, Left: 4}, CornerRadius: ui.RadiusControl, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}},
 			Children: []core.Node{
-				core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tint()) }},
-				core.Text{Content: tr.UiBack(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tint()) }},
+				core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: tint}},
+				core.Text{Content: tr.UiBack(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: tint}},
 			},
 		}
 		btn.HitSlop = core.All(6)
@@ -257,7 +256,7 @@ func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
 	}})
 	center := p.center
 	if center == nil {
-		center = core.Text{Content: p.title, MaxLines: 1, Role: core.RoleHeader, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)}
+		center = core.Text{Content: p.title, MaxLines: 1, Role: core.RoleHeader, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), Color: core.ColorText}}
 	}
 	children = append(children, core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1},
@@ -280,27 +279,19 @@ func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
 	return header
 }
 
-// headerStyle is the system header's colors on every page (iOS,
-// Android), for a HeaderStyleFunc.
-func headerStyle(cx *core.Scope) func() core.Style {
-	colors := ui.ColorsOf(cx)
-	return func() core.Style {
-		return core.Style{Background: colors.Background(), Color: colors.Text(), TintColor: colors.Accent()}
-	}
-}
+// headerStyle is the system header's colors on every page (iOS, Android).
+var headerStyle = core.Style{Background: core.ColorBackground, Color: core.ColorText, TintColor: core.ColorAccent}
 
-// pageStyle is a page's background, for a StyleFunc.
-func pageStyle(cx *core.Scope) func() core.Style {
-	return func() core.Style { return core.Style{}.WithBg(core.ColorBackground) }
-}
+// pageStyle is a page's background.
+var pageStyle = core.Style{Background: core.ColorBackground}
 
 // screen is a page a demo pushes: the system header on phones, the app's
 // own elsewhere.
 func screen(cx *core.Scope, title string, right core.Node, children ...core.Node) base.NavPage {
-	return base.NavPage{Title: title, HeaderStyleFunc: headerStyle(cx), HeaderRight: right,
-		Header:    pageHeader(cx, pageHeaderProps{title: title, right: right}),
-		StyleFunc: pageStyle(cx),
-		Children:  children}
+	return base.NavPage{Title: title, HeaderStyle: headerStyle, HeaderRight: right,
+		Header:   pageHeader(cx, pageHeaderProps{title: title, right: right}),
+		Style:    pageStyle,
+		Children: children}
 }
 
 // itoa formats an integer.

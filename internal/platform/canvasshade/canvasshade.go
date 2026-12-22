@@ -88,6 +88,12 @@ type Pass struct {
 	Shader *driver.Shader
 }
 
+// HasImage reports whether texture slot i has a source to load. An empty
+// slot, even between images, stays transparent with a size of zero.
+func (p *Pass) HasImage(i int) bool {
+	return i < len(p.Images) && !p.Images[i].Empty()
+}
+
 // Shades reports whether op shades with a program a backend can run: a
 // DrawShader, or an image op with a shader.
 func Shades(d *driver.Drawing, op *driver.DrawOp) bool {

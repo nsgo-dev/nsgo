@@ -163,10 +163,10 @@ func liveActivityCard(cx *core.Scope, steps, goal *core.Signal[float64], accent 
 			}
 			return core.HStack(
 				core.Style{Gap: 6},
-				core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorDanger)},
-				core.Text{ContentFunc: status.Get, TestID: "activity-status", Style: core.Style{FlexGrow: 1, FontSize: 12}.WithColor(core.ColorTextMuted)},
+				core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorDanger}},
+				core.Text{ContentFunc: status.Get, TestID: "activity-status", Style: core.Style{FlexGrow: 1, FontSize: 12, Color: core.ColorTextMuted}},
 			)
 		}),
-		core.Text{Content: tr.WidgetsLiveActivityHow(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+		core.Text{Content: tr.WidgetsLiveActivityHow(), Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 	}}
 }

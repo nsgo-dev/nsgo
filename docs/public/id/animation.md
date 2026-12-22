@@ -13,10 +13,12 @@ Animasi paling sederhana: `Transition` menganimasikan gaya view saat berubah.
 
 ```go
 core.View{Style: core.Style{
+	Background:   core.ColorSurface,
 	CornerRadius: 12,
 	Transition:   core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionBackground | core.TransitionTransform},
 	Transform:    core.Transform{Scale: 1},
-}.WithBg(core.ColorSurface).WithHover(core.Style{Transform: core.Transform{Scale: 1.02}}.WithBg(core.ColorSurfaceHover))}
+	Hover:        &core.Style{Background: core.ColorSurfaceHover, Transform: core.Transform{Scale: 1.02}},
+}}
 ```
 
 `Properties` menyebut apa yang bergerak; 0 berarti semuanya kecuali ukuran dan posisi.

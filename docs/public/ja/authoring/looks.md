@@ -9,7 +9,7 @@ order: 102
 
 ## テーマからの色
 
-色は `StyleFunc` の中で読みます。テーマや外観が変わると再実行されます。色を直書きしないでください。ダークモードで崩れます。
+セマンティックテーマカラー（`core.ColorAccent`、`ui.ColorInset`、`core.ThemeColor`、および `ui.Alpha` や `ui.Mix` との合成）は `core.Style` に直接指定し、テーマや外観の変化に追従させます。`cx.ResolveColor`、`ui.ColorsOf(cx)`、`ui.FinOf(cx)` はシグナル連動の `StyleFunc` やフィニッシュ、`Canvas.Draw` にのみ使います。色を直書きしないでください。ダークモードで崩れます。
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
@@ -52,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-`cx.Palette().Color("chip")` で読みます。テーマにあるかどうかもわかるので、なければロールに戻せます。
+`core.ThemeColor("chip")` でセマンティックに参照するか、`cx.Palette().Color("chip")` で直接読みます。テーマにあるかどうかもわかるので、なければロールに戻せます。
 
 ## バリアント
 

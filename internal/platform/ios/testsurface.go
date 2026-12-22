@@ -1333,7 +1333,9 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 		if t.s == nil || t.s.engine == nil {
 			return
 		}
-		t.s.engine.InputModality(driver.ModalityKeyboard)
+		if !mods.HoldsShortcut(false) {
+			t.s.engine.InputModality(driver.ModalityKeyboard)
+		}
 		consumed := false
 		var keyDownTarget driver.NodeID
 		keyDownSent := false
@@ -1448,7 +1450,11 @@ func (t *testSurface) holdKeyDevice(key, code string, isDown bool) error {
 		}
 		st := t.s.deviceKeyState()
 		if isDown {
-			t.s.engine.InputModality(driver.ModalityKeyboard)
+			if _, modifier := normalizeDeviceModifier(parsed); !modifier {
+				if held, _ := st.modifiers(); !held.HoldsShortcut(false) {
+					t.s.engine.InputModality(driver.ModalityKeyboard)
+				}
+			}
 			var targetID driver.NodeID
 			reportKey := false
 			if !t.s.editing() {

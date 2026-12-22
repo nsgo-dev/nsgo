@@ -30,7 +30,6 @@ var (
 const (
 	alertPad     = 24
 	alertGap     = 12
-	alertButtonH = 32
 	alertSpacing = 8
 	alertRadius  = 8
 	alertMaxW    = 448
@@ -189,11 +188,12 @@ func alertText(text string, font driver.Font, width float32, rtl bool) (*comObje
 func (s *shownAlert) layout(size driver.Size, rtl bool) {
 	width := float32(min(max(float64(size.Width)-32, alertMinW), alertMaxW))
 	inner := width - 2*alertPad
+	titleFont, messageFont, buttonH := alertMetrics(s.config.FontScale)
 	if s.title == nil && s.message == nil && s.buttonLayouts == nil {
-		s.title, s.titleH = alertText(s.config.Title, driver.Font{Size: 20, Weight: driver.FontWeightSemibold}, inner, rtl)
-		s.message, s.messageH = alertText(s.config.Message, driver.Font{Size: 14}, inner, rtl)
+		s.title, s.titleH = alertText(s.config.Title, titleFont, inner, rtl)
+		s.message, s.messageH = alertText(s.config.Message, messageFont, inner, rtl)
 		for _, l := range s.labels {
-			b, _ := alertText(l, driver.Font{Size: 14}, 1e4, rtl)
+			b, _ := alertText(l, messageFont, 1e4, rtl)
 			if b != nil {
 				b.call(formatSetTextAlignment, dwAlignCenter)
 				b.call(formatSetParagraphAlignment, dwParagraphCenter)
@@ -203,9 +203,9 @@ func (s *shownAlert) layout(size driver.Size, rtl bool) {
 	}
 	n := len(s.labels)
 	stacked := s.config.Sheet && n > 1
-	band := float32(2*alertPad + alertButtonH)
+	band := 2*alertPad + buttonH
 	if stacked {
-		band = float32(2*alertPad + n*alertButtonH + (n-1)*alertSpacing)
+		band = 2*alertPad + float32(n)*buttonH + float32((n-1)*alertSpacing)
 	}
 	body := float32(alertPad) + s.titleH
 	s.messageShown = 0
@@ -228,8 +228,8 @@ func (s *shownAlert) layout(size driver.Size, rtl bool) {
 	s.buttons = s.buttons[:0]
 	for i := range n {
 		if stacked {
-			y := s.band.top + alertPad + float32(i*(alertButtonH+alertSpacing))
-			s.buttons = append(s.buttons, rectF{left + alertPad, y, left + width - alertPad, y + alertButtonH})
+			y := s.band.top + alertPad + float32(i)*(buttonH+alertSpacing)
+			s.buttons = append(s.buttons, rectF{left + alertPad, y, left + width - alertPad, y + buttonH})
 			continue
 		}
 		bw := (inner - float32((n-1)*alertSpacing)) / float32(n)
@@ -237,13 +237,13 @@ func (s *shownAlert) layout(size driver.Size, rtl bool) {
 		if rtl {
 			x = left + width - alertPad - bw - float32(i)*(bw+alertSpacing)
 		}
-		s.buttons = append(s.buttons, rectF{x, s.band.top + alertPad, x + bw, s.band.top + alertPad + alertButtonH})
+		s.buttons = append(s.buttons, rectF{x, s.band.top + alertPad, x + bw, s.band.top + alertPad + buttonH})
 	}
 	for i, l := range s.buttonLayouts {
 		if l != nil {
 			b := s.buttons[i]
 			l.callF(layoutSetMaxWidth, 1, f32(b.right-b.left))
-			l.callF(layoutSetMaxHeight, 1, f32(alertButtonH))
+			l.callF(layoutSetMaxHeight, 1, f32(buttonH))
 		}
 	}
 }

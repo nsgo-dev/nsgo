@@ -222,6 +222,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	caps := w.windowCapabilities()
 	return driver.Environment{
 		LaunchedAtLogin:         w.opts.LaunchedAtLogin,
+		TreeOrder:               true,
 		DeviceName:              deviceName,
 		DeviceModel:             deviceModel,
 		HardwareConcurrency:     hardwareConcurrency,
@@ -240,6 +241,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Displays:                displays(),
 		DisplayID:               w.currentDisplayID(),
 		OS:                      driver.OSLinux,
+		AccessibilityDocuments:  true,
 		DisplayServer:           displayServer(),
 		CanLockPointer:          w.canLockPointer(),
 		CanRenderDrawings:       true,
@@ -713,6 +715,7 @@ func activityCallback(object, pspec, data uintptr) {
 			// Keys and mouse buttons held come up in another window once this one is no longer active: an embedded surface's is the host's.
 			if !windowActive(w.rootWindow()) {
 				w.releaseKeys()
+				w.aux.Cancel()
 				if !hasActiveValueDrag() {
 					w.releaseMouseButtons()
 					w.cancelPan()

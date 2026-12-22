@@ -1,10 +1,13 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -228,4 +231,99 @@ func TestSheetRespondsToKeyboardHeight(t *testing.T) {
 		app.Advance(250 * time.Millisecond)
 		app.WaitForGone("id:sheet", time.Second)
 	})
+}
+
+// TestSheetRestsAtADetent checks that ui.Sheet passes its detents to base.Sheet: as tall as the largest, resting at the one given.
+func TestSheetRestsAtADetent(t *testing.T) {
+	var changes []base.SheetDetent
+	app, _ := start(t, phoneEnv, func(*core.Scope) core.Node {
+		return Sheet{Open: func() bool { return true }, TestID: "sheet",
+			Detents: []base.SheetDetent{base.DetentHeight(300), base.DetentLarge}, DefaultDetent: base.DetentHeight(300),
+			OnDetentChange: func(d base.SheetDetent) { changes = append(changes, d) },
+			Children:       []core.Node{core.Text{Content: "Sheet body"}}}
+	})
+	app.Advance(time.Second)
+	panel := app.Find("id:sheet")
+	if h := panel.Frame.Size.Height; h != 844 {
+		t.Fatalf("panel height %v, want the largest detent's 844", h)
+	}
+	if y := panel.Animated.TranslateY; y < 543.5 || y > 544.5 {
+		t.Fatalf("the panel stands %v below its top, want 544 at 300 points", y)
+	}
+	app.AccessibilityAction("role:adjustable Sheet size", core.ActionIncrement)
+	app.Advance(time.Second)
+	if y := app.Find("id:sheet").Animated.TranslateY; y < -0.5 || y > 0.5 || !slices.Equal(changes, []base.SheetDetent{base.DetentLarge}) {
+		t.Fatalf("after increment: %v below the top, changes %v", y, changes)
+	}
+}
+
+// TestSheetGrabber checks that ui.Sheet's and ui.Dialog's grabbers are base.Sheet's, adjustable between the detents and named in the app's language, in today's look.
+func TestSheetGrabber(t *testing.T) {
+	i18n.SetApp(i18n.NewCatalog("en", "zh-Hans", "ja"))
+	defer i18n.SetApp(nil)
+	detents := []base.SheetDetent{base.DetentMedium, base.DetentLarge}
+	for _, c := range []struct {
+		name string
+		// body is how far below the panel's top the body stands.
+		body core.Points
+		node func() core.Node
+	}{
+		{"sheet", 25, func() core.Node {
+			return Sheet{Open: func() bool { return true }, TestID: "sheet", Detents: detents, Children: []core.Node{core.Text{Content: "Body", TestID: "body"}}}
+		}},
+		{"dialog", 33, func() core.Node {
+			return Dialog{Open: func() bool { return true }, TestID: "sheet", Detents: detents, Children: []core.Node{core.Text{Content: "Body", TestID: "body"}}}
+		}},
+	} {
+		for _, l := range []struct{ locale, label string }{{"en-US", "Sheet size"}, {"zh-Hans", "面板大小"}, {"ja", "シートのサイズ"}} {
+			t.Run(c.name+"/"+l.locale, func(t *testing.T) {
+				e := phoneEnv
+				e.Locale = l.locale
+				e.SafeArea = core.Edges{Top: 44, Bottom: 34}
+				app, _ := start(t, e, func(*core.Scope) core.Node { return c.node() })
+				app.Advance(time.Second)
+				grabber := app.Find("role:adjustable " + l.label)
+				panel := app.Find("id:sheet")
+				if grabber.Parent.ID != panel.ID || panel.Children[0].ID != grabber.ID {
+					t.Fatal("the grabber is not at the top of the panel")
+				}
+				if f := grabber.Frame; f.Size.Width != 36 || f.Size.Height != 5 || f.Origin.Y != 8 || f.Origin.X != (panel.Frame.Size.Width-36)/2 {
+					t.Fatalf("grabber = %+v in a panel %v wide, want 36x5 centered 8 from the top", f, panel.Frame.Size.Width)
+				}
+				if v := grabber.Props.Value; v.Now != 0 || v.Max != 1 {
+					t.Fatalf("grabber value = %+v, want 0 of 1", v)
+				}
+				app.AccessibilityAction("role:adjustable "+l.label, core.ActionIncrement)
+				app.Advance(time.Second)
+				if v := app.Find("role:adjustable " + l.label).Props.Value; v.Now != 1 {
+					t.Fatalf("after increment the grabber value = %+v, want 1", v)
+				}
+				if y := app.Find("id:sheet").Animated.TranslateY; y < -0.5 || y > 0.5 {
+					t.Fatalf("after increment the panel stands %v below its top", y)
+				}
+				// The body keeps its place under the grabber.
+				body := app.Find("id:body")
+				y := body.Frame.Origin.Y
+				if body.Parent.ID != panel.ID {
+					y += body.Parent.Frame.Origin.Y
+				}
+				if y != c.body {
+					t.Fatalf("body stands %v below the panel's top, want %v", y, c.body)
+				}
+			})
+		}
+	}
+}
+
+// TestSheetHidesTheDialogGrabber checks that NoGrabber and Bare leave out ui.Dialog's grabber.
+func TestSheetHidesTheDialogGrabber(t *testing.T) {
+	for _, d := range []Dialog{{NoGrabber: true}, {Bare: true}} {
+		d.Open = func() bool { return true }
+		d.Detents = []base.SheetDetent{base.DetentMedium, base.DetentLarge}
+		d.Children = []core.Node{core.Text{Content: "Body"}}
+		app, _ := start(t, phoneEnv, func(*core.Scope) core.Node { return d })
+		if app.Exists("role:adjustable") {
+			t.Errorf("NoGrabber %v, Bare %v: the grabber shows", d.NoGrabber, d.Bare)
+		}
+	}
 }

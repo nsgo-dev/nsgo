@@ -76,6 +76,10 @@ type Drawing struct {
 	// fontFamilies records the distinct raw Font.Family strings drawn or
 	// measured during this recording, used by core for scoped font invalidation.
 	fontFamilies []string
+	// usesCurrent and usesPalette track whether any recorded op, gradient stop,
+	// atlas sprite, vertex, or view-paint initial color carries a deferred Color.
+	usesCurrent bool
+	usesPalette bool
 }
 
 // NewDrawing returns an empty drawing that measures text with text, as
@@ -136,17 +140,19 @@ func SnapshotDrawing(d, previous, snapshot *Drawing) *Drawing {
 		previous, snapshot = &Drawing{}, &Drawing{}
 	}
 	return &Drawing{
-		Ops:        drawingSnapshotSlice(d.Ops, previous.Ops, snapshot.Ops),
-		Images:     drawingSnapshotSlice(d.Images, previous.Images, snapshot.Images),
-		Sprites:    drawingSnapshotSlice(d.Sprites, previous.Sprites, snapshot.Sprites),
-		Vertices:   drawingSnapshotSlice(d.Vertices, previous.Vertices, snapshot.Vertices),
-		Slots:      drawingSnapshotSlice(d.Slots, previous.Slots, snapshot.Slots),
-		Nodes:      drawingSnapshotSlice(d.Nodes, previous.Nodes, snapshot.Nodes),
-		ViewPaints: drawingSnapshotSlice(d.ViewPaints, previous.ViewPaints, snapshot.ViewPaints),
-		Resolution: d.Resolution,
-		Upscale:    d.Upscale,
-		text:       d.text,
-		shaded:     d.shaded,
+		Ops:         drawingSnapshotSlice(d.Ops, previous.Ops, snapshot.Ops),
+		Images:      drawingSnapshotSlice(d.Images, previous.Images, snapshot.Images),
+		Sprites:     drawingSnapshotSlice(d.Sprites, previous.Sprites, snapshot.Sprites),
+		Vertices:    drawingSnapshotSlice(d.Vertices, previous.Vertices, snapshot.Vertices),
+		Slots:       drawingSnapshotSlice(d.Slots, previous.Slots, snapshot.Slots),
+		Nodes:       drawingSnapshotSlice(d.Nodes, previous.Nodes, snapshot.Nodes),
+		ViewPaints:  drawingSnapshotSlice(d.ViewPaints, previous.ViewPaints, snapshot.ViewPaints),
+		Resolution:  d.Resolution,
+		Upscale:     d.Upscale,
+		text:        d.text,
+		shaded:      d.shaded,
+		usesCurrent: d.usesCurrent,
+		usesPalette: d.usesPalette,
 	}
 }
 
@@ -213,6 +219,57 @@ func (d *Drawing) Reset() {
 	d.saved = d.saved[:0]
 	clear(d.fontFamilies)
 	d.fontFamilies = d.fontFamilies[:0]
+	d.usesCurrent = false
+	d.usesPalette = false
+}
+
+// DrawingHasDeferredColors reports whether d recorded any deferred semantic
+// theme color or CurrentColor expression.
+func DrawingHasDeferredColors(d *Drawing) bool {
+	return d != nil && (d.usesCurrent || d.usesPalette)
+}
+
+// DrawingUsesCurrentColor reports whether d recorded any deferred Color
+// expression depending on the inherited text color (CurrentColor).
+func DrawingUsesCurrentColor(d *Drawing) bool {
+	return d != nil && d.usesCurrent
+}
+
+// DrawingUsesPalette reports whether d recorded any deferred Color expression
+// depending on the active theme Palette.
+func DrawingUsesPalette(d *Drawing) bool {
+	return d != nil && d.usesPalette
+}
+
+func (d *Drawing) noteColor(c Color) {
+	if !c.IsDeferred() {
+		return
+	}
+	if ColorUsesPalette(c) {
+		d.usesPalette = true
+		if colorUsesCurrent(c) {
+			d.usesCurrent = true
+		}
+	} else {
+		d.usesCurrent = true
+	}
+}
+
+func colorUsesCurrent(c Color) bool {
+	id := uint32(c >> 32)
+	if id == 0 || (id >= deferredRoleBase && id < deferredRoleBase+deferredRoleCount) {
+		return false
+	}
+	v := deferredValue(id)
+	switch v.kind {
+	case deferredCurrent:
+		return true
+	case deferredSetAlpha:
+		return colorUsesCurrent(v.a)
+	case deferredMix, deferredOver:
+		return colorUsesCurrent(v.a) || colorUsesCurrent(v.b)
+	}
+	return false
 }
 
 // DrawingFontFamilies returns the distinct raw Font.Family strings drawn or
@@ -1090,7 +1147,28 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 	case o.Kind.UsesPath():
 		d.restorePath()
 	}
-	if o.Kind == DrawFillText || o.Kind == DrawStrokeText {
+	switch o.Kind {
+	case DrawFillColor, DrawStrokeColor, DrawShadow:
+		d.noteColor(o.Color)
+	case DrawImage:
+		if o.Tinted {
+			d.noteColor(o.Color)
+		}
+	case DrawFillGradient, DrawStrokeGradient:
+		if o.Gradient != nil {
+			for i := range o.Gradient.Stops {
+				d.noteColor(o.Gradient.Stops[i].Color)
+			}
+		}
+	case DrawAtlas:
+		for i := int(o.SpriteStart); i < int(o.SpriteStart+o.SpriteLen); i++ {
+			d.noteColor(d.Sprites[i].Color)
+		}
+	case DrawVertices:
+		for i := int(o.VertexStart); i < int(o.VertexStart+o.VertexLen); i++ {
+			d.noteColor(d.Vertices[i].Color)
+		}
+	case DrawFillText, DrawStrokeText:
 		o.TextRendering = d.textRendering
 		d.recordFontFamily(o.Font.Family)
 	}
@@ -1351,6 +1429,9 @@ func (d *Drawing) SetStrokeColor(c Color) *Drawing {
 // inherits it, or with initial where no view sets one.
 func (d *Drawing) FillFromView(initial Paint) *Drawing {
 	d.ViewPaints = append(d.ViewPaints, ViewPaint{Op: len(d.Ops), Kind: ViewFill, Initial: initial})
+	if initial.kind == deferredPaint {
+		d.noteColor(initial.color)
+	}
 	return d.SetFillColor(initial.Color(0))
 }
 
@@ -1358,6 +1439,9 @@ func (d *Drawing) FillFromView(initial Paint) *Drawing {
 // initial where no view sets one.
 func (d *Drawing) StrokeFromView(initial Paint) *Drawing {
 	d.ViewPaints = append(d.ViewPaints, ViewPaint{Op: len(d.Ops), Kind: ViewStroke, Initial: initial})
+	if initial.kind == deferredPaint {
+		d.noteColor(initial.color)
+	}
 	return d.SetStrokeColor(initial.Color(0))
 }
 
@@ -1850,9 +1934,8 @@ func (d *Drawing) Node(n CanvasNode) *Drawing {
 // color, nothing or the text color. The zero Paint is unset, so the
 // property inherits.
 type Paint struct {
-	kind     viewPaintKind
-	color    Color
-	deferred DeferredColor
+	kind  viewPaintKind
+	color Color
 }
 
 type viewPaintKind uint8
@@ -1873,17 +1956,24 @@ var (
 )
 
 // PaintColor paints with c.
-func PaintColor(c Color) Paint { return Paint{kind: colorPaint, color: c} }
-
-// PaintDeferred paints with d, resolved against the view's text color.
-func PaintDeferred(d DeferredColor) Paint {
-	if !d.IsSet() {
-		return Paint{}
-	}
-	if d.IsCurrentColor() {
+func PaintColor(c Color) Paint {
+	if c == CurrentColor {
 		return PaintCurrentColor
 	}
-	return Paint{kind: deferredPaint, deferred: d}
+	if c.IsDeferred() {
+		return paintDeferred(c)
+	}
+	return Paint{kind: colorPaint, color: c}
+}
+
+func paintDeferred(c Color) Paint {
+	if !c.IsDeferred() {
+		return Paint{}
+	}
+	if c == CurrentColor {
+		return PaintCurrentColor
+	}
+	return Paint{kind: deferredPaint, color: c}
 }
 
 // IsSet reports whether p is set.
@@ -1891,26 +1981,14 @@ func (p Paint) IsSet() bool { return p.kind != unsetPaint }
 
 // Equal reports whether p and o describe the same paint.
 func (p Paint) Equal(o Paint) bool {
-	if p.kind != o.kind {
-		return false
-	}
-	switch p.kind {
-	case colorPaint:
-		return p.color == o.color
-	case deferredPaint:
-		return p.deferred.Equal(o.deferred)
-	}
-	return true
+	return p == o
 }
 
 // WriteHash writes a structural hash of p into h.
 func (p Paint) WriteHash(h *maphash.Hash) {
 	maphash.WriteComparable(h, p.kind)
-	switch p.kind {
-	case colorPaint:
+	if p.kind == colorPaint || p.kind == deferredPaint {
 		maphash.WriteComparable(h, p.color)
-	case deferredPaint:
-		p.deferred.WriteHash(h)
 	}
 }
 
@@ -1923,22 +2001,22 @@ func (p Paint) Color(current Color) Color {
 	case colorPaint:
 		return p.color
 	case deferredPaint:
-		return p.deferred.Resolve(current)
+		return ResolveColor(p.color, current, nil)
 	}
 	return 0
 }
 
-// UsesPalette reports whether p carries a deferred color that depends on the
-// active theme Palette.
-func (p Paint) UsesPalette() bool {
-	return p.kind == deferredPaint && p.deferred.UsesPalette()
+// PaintUsesPalette reports whether p carries a deferred color that depends on
+// the active theme Palette.
+func PaintUsesPalette(p Paint) bool {
+	return p.kind == deferredPaint && ColorUsesPalette(p.color)
 }
 
 // ResolvePaintPalette returns p with any palette-dependent deferred color
 // resolved to a concrete PaintColor against current and pal.
 func ResolvePaintPalette(p Paint, current Color, pal ColorLookup) Paint {
-	if p.kind == deferredPaint && p.deferred.UsesPalette() {
-		return PaintColor(ResolveDeferredColor(p.deferred, current, pal))
+	if p.kind == deferredPaint && ColorUsesPalette(p.color) {
+		return PaintColor(ResolveColor(p.color, current, pal))
 	}
 	return p
 }
@@ -1993,10 +2071,22 @@ func (d *Drawing) HasBackground() bool {
 }
 
 // Painted returns d with its view paints set from p, current being the
-// view's text color, or d itself when it takes none.
+// view's text color, and any CurrentColor values resolved against current, or
+// d itself when it needs neither.
 func (d *Drawing) Painted(p *PaintStyle, current Color) *Drawing {
-	if len(d.ViewPaints) == 0 {
+	return PaintDrawing(d, p, current, nil)
+}
+
+// PaintDrawing returns d with its view paints set from p and any deferred
+// semantic theme or CurrentColor values resolved against current and pal, or d
+// itself when it needs neither.
+func PaintDrawing(d *Drawing, p *PaintStyle, current Color, pal ColorLookup) *Drawing {
+	if d == nil || (len(d.ViewPaints) == 0 && !DrawingHasDeferredColors(d)) {
 		return d
+	}
+	var zeroPaint PaintStyle
+	if p == nil {
+		p = &zeroPaint
 	}
 	out := &Drawing{Ops: slices.Clone(d.Ops), Images: d.Images, Sprites: d.Sprites, Vertices: d.Vertices,
 		Slots: d.Slots, Nodes: d.Nodes, ViewPaints: d.ViewPaints,
@@ -2012,13 +2102,13 @@ func (d *Drawing) Painted(p *PaintStyle, current Color) *Drawing {
 			if p.Fill.IsSet() {
 				paint = p.Fill
 			}
-			op.Color = paint.Color(current)
+			op.Color = ResolvePaintPalette(paint, current, pal).Color(current)
 		case ViewStroke:
 			paint := v.Initial
 			if p.Stroke.IsSet() {
 				paint = p.Stroke
 			}
-			op.Color = paint.Color(current)
+			op.Color = ResolvePaintPalette(paint, current, pal).Color(current)
 		case ViewStrokeWidth:
 			op.W = 1
 			if p.StrokeWidth != 0 {
@@ -2028,10 +2118,68 @@ func (d *Drawing) Painted(p *PaintStyle, current Color) *Drawing {
 			op.Dash = strokeDash(p.StrokeDash)
 		}
 	}
+	if DrawingHasDeferredColors(d) {
+		var lastSrc, lastDst *CanvasGradient
+		for i := range out.Ops {
+			op := &out.Ops[i]
+			if op.Color.IsDeferred() {
+				op.Color = ResolveColor(op.Color, current, pal)
+			}
+			if g := op.Gradient; g != nil {
+				if g == lastSrc {
+					op.Gradient = lastDst
+				} else {
+					resolved := resolveCanvasGradient(g, current, pal)
+					op.Gradient = resolved
+					lastSrc, lastDst = g, resolved
+				}
+			}
+		}
+		var sprites []AtlasSprite
+		for i := range d.Sprites {
+			if d.Sprites[i].Color.IsDeferred() {
+				if sprites == nil {
+					sprites = slices.Clone(d.Sprites)
+				}
+				sprites[i].Color = ResolveColor(d.Sprites[i].Color, current, pal)
+			}
+		}
+		if sprites != nil {
+			out.Sprites = sprites
+		}
+		var verts []CanvasVertex
+		for i := range d.Vertices {
+			if d.Vertices[i].Color.IsDeferred() {
+				if verts == nil {
+					verts = slices.Clone(d.Vertices)
+				}
+				verts[i].Color = ResolveColor(d.Vertices[i].Color, current, pal)
+			}
+		}
+		if verts != nil {
+			out.Vertices = verts
+		}
+	}
 	if d.HasBackground() {
 		out.Ops, out.Slots = backgroundFills(out.Ops, d.Slots, d.ViewPaints, p)
 	}
 	return out
+}
+
+func resolveCanvasGradient(g *CanvasGradient, current Color, pal ColorLookup) *CanvasGradient {
+	for i := range g.Stops {
+		if g.Stops[i].Color.IsDeferred() {
+			cp := *g
+			cp.Stops = slices.Clone(g.Stops)
+			for j := i; j < len(cp.Stops); j++ {
+				if cp.Stops[j].Color.IsDeferred() {
+					cp.Stops[j].Color = ResolveColor(cp.Stops[j].Color, current, pal)
+				}
+			}
+			return &cp
+		}
+	}
+	return g
 }
 
 // backgroundFills replaces each background fill of ops with fills of p's

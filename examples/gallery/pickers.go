@@ -78,7 +78,7 @@ func emojiPickerPlayground(cx *core.Scope) core.Node {
 			return base.EmojiPicker{
 				Disabled: disabled.Get, Recent: recent.Get, OnSelect: choose,
 				Style:         core.Style{Width: core.Pct(100), Height: core.Pt(360)},
-				SearchStyle:   core.Style{Height: core.Pt(28), Padding: core.Symmetric(0, 6)}.WithColor(core.ColorText).WithBorder(1, core.ColorBorder),
+				SearchStyle:   core.Style{Height: core.Pt(28), Padding: core.Symmetric(0, 6), Color: core.ColorText, BorderWidth: 1, BorderColor: core.ColorBorder},
 				CategoryStyle: core.Style{FlexGrow: 1, Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 				SectionStyle:  core.Style{Padding: core.All(4)},
 				ItemStyle:     core.Style{Height: core.Pt(32), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
@@ -115,7 +115,7 @@ func hoverCardPlayground(cx *core.Scope) core.Node {
 	return Playground{Title: "HoverCard", Base: baseHoverCardForm(cx, placement), Stage: func() core.Node {
 		return ui.HoverCard{Placement: placement.Get(),
 			Trigger:  ui.Button{Text: tr.DemoHoverCard()},
-			Children: []core.Node{core.Text{Content: tr.DemoHoverCardDetail(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}}
+			Children: []core.Node{core.Text{Content: tr.DemoHoverCardDetail(), Style: core.Style{FontSize: 13, Color: core.ColorText}}}}
 	}, BaseKnobs: []core.Node{choiceKnob("Placement", placement, placements...)}}
 }
 

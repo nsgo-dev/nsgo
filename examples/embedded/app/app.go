@@ -51,61 +51,50 @@ func Root(cx *core.Scope) core.Node {
 	theme.Light.TextMuted, theme.Dark.TextMuted = core.RGB(0x656d76), core.RGB(0x8d96a0)
 	theme.Light.Accent, theme.Dark.Accent = core.RGB(0x0969da), core.RGB(0x4493f8)
 	cx.SetTheme(theme)
-	ink := func() core.Color { return cx.Palette().Text }
-	muted := func() core.Color { return cx.Palette().TextMuted }
-	accent := func() core.Color { return cx.Palette().Accent }
-	text := func(content func() string, size core.Points, tone func() core.Color, id string) core.Node {
+	text := func(content func() string, size core.Points, tone core.Color, id string) core.Node {
 		return core.Text{ContentFunc: content, TestID: id,
-			StyleFunc: func() core.Style { return core.Style{FontSize: size, Color: tone()} }}
+			Style: core.Style{FontSize: size, Color: tone}}
 	}
 	button := func(label, id string, press func()) core.Node {
 		return base.Button{Label: label, TestID: id, OnPress: func(core.PressEvent) { press() },
-			StyleFunc: func() core.Style {
-				return core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 8, Background: accent(),
-					AlignSelf: core.AlignStart}
-			},
+			Style:    core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 8, Background: core.ColorAccent, AlignSelf: core.AlignStart},
 			Children: []core.Node{core.Text{Content: label, Style: core.Style{Color: core.RGB(0xffffff), FontSize: 14}}}}
 	}
 
-	return core.View{
-		StyleFunc: func() core.Style {
-			return core.Style{FlexGrow: 1, Padding: core.All(20), Gap: 12,
-				Background: cx.Palette().Background}
-		},
-		Children: []core.Node{
-			text(func() string { return "Hello, " + user }, 22, ink, "greeting"),
-			text(func() string {
-				return fmt.Sprintf("Locale %q, text size %.2fx", env.Locale(), env.FontScale())
-			}, 13, muted, "environment"),
-			text(func() string { return fmt.Sprintf("%d messages · %s", messages.Get(), last.Get()) }, 15, ink, "messages"),
-			button("Ask the host the time", "ask", func() {
-				cx.CallHost("time", nil, func(result any, err error) {
-					if err != nil {
-						answer.Set("The host failed: " + err.Error())
-						return
-					}
-					answer.Set(fmt.Sprintf("The host says %v", result))
-				})
-			}),
-			core.Show{When: func() bool { return answer.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-				return text(answer.Get, 14, muted, "answer")
-			}},
-			button("Tell the host", "tell", func() {
-				taps.Set(taps.Get() + 1)
-				cx.PostHost("tapped", map[string]any{"count": taps.Get()})
-			}),
-			core.Native{Component: Badge, TestID: "badge", Label: "The host's badge",
-				PropsFunc: func() map[string]any { return map[string]any{"count": taps.Get()} },
-				OnEvent: func(name string, data any) {
-					if name == "tap" {
-						taps.Set(0)
-					}
-				},
-				Style: core.Style{AlignSelf: core.AlignStart, MinWidth: core.Pt(120), MinHeight: core.Pt(28)}},
-			button("Open order 42", "open", func() {
-				cx.OpenURL(OrderURL, func(ok bool) { opened.Set(fmt.Sprintf("opened: %v", ok)) })
-			}),
-			text(opened.Get, 13, muted, "opened"),
-		},
-	}
+	return core.VStack(
+		core.Style{FlexGrow: 1, Padding: core.All(20), Gap: 12, Background: core.ColorBackground},
+		text(func() string { return "Hello, " + user }, 22, core.ColorText, "greeting"),
+		text(func() string {
+			return fmt.Sprintf("Locale %q, text size %.2fx", env.Locale(), env.FontScale())
+		}, 13, core.ColorTextMuted, "environment"),
+		text(core.Format("%d messages · %s", messages, last), 15, core.ColorText, "messages"),
+		button("Ask the host the time", "ask", func() {
+			cx.CallHost("time", nil, func(result any, err error) {
+				if err != nil {
+					answer.Set("The host failed: " + err.Error())
+					return
+				}
+				answer.Set(fmt.Sprintf("The host says %v", result))
+			})
+		}),
+		core.Show{When: func() bool { return answer.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			return text(answer.Get, 14, core.ColorTextMuted, "answer")
+		}},
+		button("Tell the host", "tell", func() {
+			taps.Set(taps.Get() + 1)
+			cx.PostHost("tapped", map[string]any{"count": taps.Get()})
+		}),
+		core.Native{Component: Badge, TestID: "badge", Label: "The host's badge",
+			PropsFunc: func() map[string]any { return map[string]any{"count": taps.Get()} },
+			OnEvent: func(name string, data any) {
+				if name == "tap" {
+					taps.Set(0)
+				}
+			},
+			Style: core.Style{AlignSelf: core.AlignStart, MinWidth: core.Pt(120), MinHeight: core.Pt(28)}},
+		button("Open order 42", "open", func() {
+			cx.OpenURL(OrderURL, func(ok bool) { opened.Set(fmt.Sprintf("opened: %v", ok)) })
+		}),
+		text(opened.Get, 13, core.ColorTextMuted, "opened"),
+	)
 }

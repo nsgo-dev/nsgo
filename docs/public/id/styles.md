@@ -10,12 +10,17 @@ order: 22
 `core.Style` memuat tata letak, tampilan, dan teks sebuah kotak dalam satu nilai Go. Field yang tidak diatur tetap kosong, sehingga gaya bisa digabung: `Merge` hanya mengambil yang diatur gaya berikutnya, dan anak mewarisi field teks.
 
 ```go
-card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder)
+card := core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: 12,
+	Padding:      core.All(16),
+	Gap:          12,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+}
 ```
 
-- **Warna**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` menghapusnya.
+- **Warna**: `core.RGB`, `core.RGBA`, `core.ParseColor` (termasuk `currentColor` dan `color-mix()`), `core.CurrentColor`; `core.Transparent` menghapusnya.
 - **Bentuk**: sudut, garis tepi, outline, bayangan, dan gradien, seperti CSS. `BorderCurveContinuous` membulatkan sudut seperti iOS.
 - **Efek**: filter, mask, mode blend, transformasi 3D, dan transisi.
 - **Latar belakang**: `BackdropFilters` memburamkan yang ada di belakang view. `GlassEffect` menggambar Liquid Glass di macOS dan iOS 26, dan tiruannya di tempat lain.
@@ -82,22 +87,27 @@ cx.SetTheme(theme)
 
 ## Warna di komponen
 
-Berikan warna semantik ke helper `Style` (`WithBg`, `WithColor`, `WithBorder`, `WithBorderColor`, `WithHover`, `WithActive`, `WithSelected`, `WithFocusVisible`) agar view mengikuti perubahan tema dan tampilan tanpa `StyleFunc`:
+Warna tema semantik (`core.Color*`, `ui.Color*`, `core.ThemeColor`) adalah nilai `core.Color` yang ditempatkan langsung di field `Style` (`Background`, `Color`, `BorderColor`, `Hover`, dll.), agar view mengikuti perubahan tema dan tampilan tanpa `StyleFunc`:
 
 ```go
-row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder).
-	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+row := core.Style{
+	Gap:          12,
+	Padding:      core.Symmetric(12, 16),
+	CornerRadius: 8,
+	Background:   core.ColorSurface,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+	Hover:        &core.Style{Background: core.ColorSurfaceHover},
+}
 
 core.HStack(row,
-	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15, Color: core.ColorText}},
 )
 ```
 
-- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` dan lainnya) serta `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` dan lainnya) diselesaikan dari palet scope saat commit dan mengikuti tema terang, gelap, dan kustom tanpa `StyleFunc`.
-- `core.ThemeColor("card")` mencari token `Palette.Colors` apa pun (termasuk nama shadcn/ui), dan `.Faded(0.15)` menskalakan alfa warna.
-- Untuk campuran dinamis atau warna berbasis sinyal, baca `ui.ColorsOf(cx)` (dan `ui.TintsOf(cx)`) di dalam `StyleFunc`.
+- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` dan lainnya) serta `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` dan lainnya) adalah nilai `core.Color` yang ditempatkan langsung di field `Style`, diselesaikan dari palet scope saat commit untuk tema terang, gelap, dan kustom tanpa `StyleFunc`.
+- `core.ThemeColor("card")` mengembalikan `core.Color` untuk token `Palette.Colors` apa pun (termasuk nama shadcn/ui), dan `.Faded(0.15)`, `.WithAlpha`, `.Mix` (`ui.Mix`), serta `.Over` langsung bergabung pada warna semantik.
+- Untuk warna berbasis sinyal atau menggambar di kanvas, selesaikan peran dengan `cx.ResolveColor` atau baca `ui.ColorsOf(cx)` (dan `ui.TintsOf(cx)`) di dalam `StyleFunc` atau `Canvas.Draw`.
 
 ## Kursor
 

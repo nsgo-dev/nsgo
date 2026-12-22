@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Un campo de texto con el foco pasa Tab y Mayús+Tab (solo en campos de una línea) y F1–F24 al `OnKeyDown` de las vistas que lo rodean, la más cercana primero, antes de que su propio Tab mueva el foco. Se queda con las demás teclas y no pasa ninguna mientras un método de entrada compone.
+
 ## Teclas y botones del ratón
 
 Los juegos sondean las teclas: `core.KeyHeld(cx, "left")` y `core.KeysDown(cx)` leen lo que está pulsado, en un bucle de fotogramas:
@@ -57,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` lee una posición física, sea cual sea la distribución; `core.KeyCodeLabel` da su etiqueta en el teclado del usuario.
 - `View.OnMouseDown` y `OnMouseUp` informan de cada botón del ratón en escritorio y web; `core.MouseButtonHeld` los sondea.
+- `View.OnAuxClick` recibe un clic del botón derecho, central, atrás, adelante u otro después de `OnMouseUp`, salvo que lo tome un menú contextual.
 
 ## Bloqueo del puntero
 

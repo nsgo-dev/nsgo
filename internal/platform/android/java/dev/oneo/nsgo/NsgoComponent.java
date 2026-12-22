@@ -33,6 +33,22 @@ public interface NsgoComponent {
     /** Releases what the component holds, once its element or its app is gone. */
     default void destroy() {}
 
+    /**
+     * NSGo's keyboard focus landed on the element's view, a Tab stop when
+     * the element is Focusable: Tab reached it (View.FOCUS_FORWARD),
+     * Shift+Tab (View.FOCUS_BACKWARD), or Ref.Focus or a touch (0).
+     * Returns whether it moved the focus into a view of its own, which
+     * keeps the element focused until the focus leaves them all; its first
+     * and last controls hand it on with Events.focusNext and
+     * focusPrevious. By default it declines, and its view keeps the focus.
+     */
+    default boolean focus(int direction) {
+        return false;
+    }
+
+    /** The keyboard focus left the component's views, or its element went. */
+    default void blur() {}
+
     /** Makes a component for each element, with how it talks back. */
     interface Factory {
         NsgoComponent create(android.content.Context context, Events events);
@@ -41,5 +57,11 @@ public interface NsgoComponent {
     /** How a component talks back to its element: what it emits reaches the element's OnEvent. */
     interface Events {
         void emit(String name, Object data);
+
+        /** Moves the keyboard focus to the stop after the component's view, as Tab from it does. */
+        default void focusNext() {}
+
+        /** Moves the keyboard focus to the stop before the component's view, as Shift+Tab from it does. */
+        default void focusPrevious() {}
     }
 }

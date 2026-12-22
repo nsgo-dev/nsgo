@@ -114,6 +114,13 @@ func (w *window) makeComponent(id driver.NodeID, name string) *component {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventNativeSize, ID: id, Size: size})
 		}
 	})
+	driver.SetNativeFocusBeside(ctx, func(back bool) {
+		w.post(func() {
+			if v := w.view(id); v != nil && v.component == c && !c.closed.Load() {
+				w.focusBeside(v, back)
+			}
+		})
+	})
 	c.c = factory(ctx)
 	if c.c == nil {
 		return c
@@ -155,6 +162,9 @@ func (w *window) adopt(hwnd uintptr) {
 // which destroys its window.
 func (w *window) closeComponent(c *component) {
 	c.closed.Store(true)
+	if v := w.nativeFocus; v != nil && v.component == c {
+		w.blurComponent(v)
+	}
 	if c.hwnd != 0 {
 		showWindow.Call(c.hwnd, swHide)
 		delete(w.hosts, c)

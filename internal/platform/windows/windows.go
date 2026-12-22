@@ -732,6 +732,10 @@ type window struct {
 	nextReTimer                  uintptr
 	imeState                     imeContextTracker
 	controlFocus, restoreControl *view
+	// nativeFocus is the native view whose component was asked to take the focus, focusDir the direction Tab moves the focus to a view in now, and adoptingFocus set while a component's window took it by itself (nativefocus.go).
+	nativeFocus   *view
+	focusDir      driver.NativeFocusDirection
+	adoptingFocus bool
 	// textSelection is the selection of an area, and selected the texts
 	// that highlight a part of it (selection.go).
 	textSelection       *textselect.Selection
@@ -741,6 +745,8 @@ type window struct {
 	touching *touchScroll
 	// blockNative is set while the touch responder keeps the scroll views from the touches (ItemBlockNative).
 	blockNative bool
+	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
+	treeOrders map[*view][]driver.NodeID
 	// uia are the UI Automation elements made for the views (uia.go).
 	uia                map[uint64]*uiaElement
 	uiaChildren        map[*uiaElement]uiaChildList
@@ -775,8 +781,10 @@ type window struct {
 	keyLayout uintptr
 	keysHeld  map[uint32]heldKey
 	// heldMouse is ItemKeymap's ask for every mouse button's down and up (driver.MountItem.HeldMouseButtons); mouseHeld the buttons reported going down and not yet up.
-	heldMouse   bool
-	mouseHeld   map[driver.MouseButton]heldMouseButton
+	heldMouse bool
+	mouseHeld map[driver.MouseButton]heldMouseButton
+	// aux follows the presses of buttons other than the left one toward an aux click.
+	aux         driver.AuxClicks
 	mouseClicks map[driver.MouseButton]buttonClicks
 }
 
@@ -1101,7 +1109,7 @@ func serveMessage(m *msg, own func(t *window) bool) {
 		if t.ignoreTestInput(m.Message) {
 			return
 		}
-		t.reportModality(m.Message, m.WParam)
+		t.reportModality(m.Message, m.WParam, m.LParam)
 		if m.Message == wmKeyDown && t.escapeFullscreenVideo(m.WParam, m.LParam) {
 			return
 		}
@@ -1787,6 +1795,15 @@ func (w *window) point(x, y int32) driver.Point {
 	return driver.Point{X: driver.Points(float64(x) / w.scale), Y: driver.Points(float64(y) / w.scale)}
 }
 
+// treeChildren returns v's children in the tree's order, which Tab and
+// UI Automation follow where a ZIndex stacks them in another.
+func (v *view) treeChildren() []*view {
+	if v.window == nil || len(v.window.treeOrders) == 0 {
+		return v.children
+	}
+	return driver.InTreeOrder(v.children, v.window.treeOrders[v], func(c *view) driver.NodeID { return c.id })
+}
+
 func (w *window) view(id driver.NodeID) *view {
 	if int(id) < len(w.views) {
 		return w.views[id]
@@ -2229,10 +2246,21 @@ func (w *window) apply(b *driver.MountBatch) {
 					lb.inserted = append(lb.inserted, v)
 				}
 			}
+		case driver.ItemTreeOrder:
+			if order := it.TreeOrder(); len(order) > 0 {
+				if w.treeOrders == nil {
+					w.treeOrders = map[*view][]driver.NodeID{}
+				}
+				w.treeOrders[v] = order
+			} else {
+				delete(w.treeOrders, v)
+			}
+			structure = true
 		case driver.ItemRemove:
 			detached.Detach(&v.parent)
 		case driver.ItemDelete:
 			w.animator.Forget(v.id)
+			delete(w.treeOrders, v)
 			w.forgetElements(v)
 			structure = true
 			isModal := v.kind == driver.KindModal
@@ -3242,9 +3270,9 @@ func (w *window) modifierKey(vk uintptr) {
 }
 
 // reportModality tells the engine what the user gives input with, a key
-// other than a modifier or a button going down, before the focus moves
-// the message causes.
-func (w *window) reportModality(message uint32, wParam uintptr) {
+// other than a modifier or a shortcut (driver.Modifiers.HoldsShortcut) or
+// a button going down, before the focus moves the message causes.
+func (w *window) reportModality(message uint32, wParam, lParam uintptr) {
 	if w.engine == nil {
 		return
 	}
@@ -3253,7 +3281,10 @@ func (w *window) reportModality(message uint32, wParam uintptr) {
 		switch wParam {
 		case vkShift, vkControl, vkMenu, vkLWin, vkRWin:
 		default:
-			w.engine.InputModality(driver.ModalityKeyboard)
+			mods := keyMessageModifiers(lParam)
+			if !mods.HoldsShortcut(mods.Control && mods.Alt && !mods.Platform && altGraphTypes(wParam, lParam)) {
+				w.engine.InputModality(driver.ModalityKeyboard)
+			}
 		}
 	case wmLButtonDown, wmRButtonDown, wmMButtonDown, wmXButtonDown, wmPointerDown:
 		w.engine.InputModality(driver.ModalityPointer)
@@ -3396,7 +3427,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	if lockedPointer.owner == w && message == wmMouseMove {
 		return 0
 	}
-	w.reportModality(message, wParam)
+	w.reportModality(message, wParam, lParam)
 	w.popupMessage(message)
 	if message == wmMouseActivate && w.kind == driver.SurfacePanel && w.noActivate {
 		return maNoActivate
@@ -3659,6 +3690,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmActivate:
+		if wParam&0xffff == 0 {
+			// WA_INACTIVE: a click under way ends.
+			w.aux.Cancel()
+		}
 		if w.engine != nil {
 			w.post(w.reportFrameWindow)
 		}
@@ -3751,6 +3786,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
 		if message == wmRButtonDown {
+			w.pressAux(driver.MouseButtonRight, at)
 			w.mouseButtonDown(driver.MouseButtonRight, at, w.countButtonClicks(driver.MouseButtonRight, lParam))
 		}
 		if message == wmLButtonDown {
@@ -3788,15 +3824,19 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmRButtonUp:
 		w.held = wParam & 0xffff
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
-		w.mouseButtonUp(driver.MouseButtonRight, w.point(int32(x), int32(y)))
+		at := w.point(int32(x), int32(y))
+		w.mouseButtonUp(driver.MouseButtonRight, at)
+		w.releaseAux(driver.MouseButtonRight, at)
 	case wmMButtonDown, wmMButtonUp:
 		w.held = wParam & 0xffff
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
 		if message == wmMButtonDown {
+			w.pressAux(driver.MouseButtonMiddle, at)
 			w.mouseButtonDown(driver.MouseButtonMiddle, at, w.countButtonClicks(driver.MouseButtonMiddle, lParam))
 		} else {
 			w.mouseButtonUp(driver.MouseButtonMiddle, at)
+			w.releaseAux(driver.MouseButtonMiddle, at)
 		}
 	case wmXButtonDown, wmXButtonUp:
 		w.held = wParam & 0xffff
@@ -3810,11 +3850,17 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			btn = driver.MouseButtonForward
 		}
 		if message == wmXButtonDown {
+			w.pressAux(btn, at)
 			if w.mouseButtonDown(btn, at, w.countButtonClicks(btn, lParam)) {
 				return 1
 			}
+			if btn == driver.MouseButtonBack {
+				// DefWindowProc makes it WM_APPCOMMAND's back, which goes back.
+				w.aux.CancelButton(btn, 0)
+			}
 		} else {
 			w.mouseButtonUp(btn, at)
+			w.releaseAux(btn, at)
 		}
 	case wmEnterSizeMove:
 		w.cancelPanelFrame()
@@ -3827,6 +3873,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.setHover(0) // off the caption buttons
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
+		w.aux.Move(at)
 		w.touch(w.fingers.Move(at))
 		if w.barDrag != nil {
 			w.dragBar(at)
@@ -3896,6 +3943,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.releaseBar()
 		}
 		w.captureLost(lParam)
+		if lParam != hwnd {
+			w.aux.Cancel()
+		}
 		if !hasActiveWinValueDrag() {
 			w.panLost()
 			if lParam != hwnd {
@@ -4006,6 +4056,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmSetFocus, wmKillFocus:
 		if message == wmKillFocus {
+			// wParam is the window taking the focus.
+			w.componentTookFocus(wParam)
 			if fn, ok := winPointerRelease.Get(); ok {
 				fn(w, true)
 			}

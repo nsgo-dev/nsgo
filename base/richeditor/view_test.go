@@ -22,7 +22,7 @@ func session(t *testing.T, markdown string) *richeditor.Session {
 }
 
 func desktop() nsgotest.Option {
-	return nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+	return nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, AccessibilityDocuments: true})
 }
 
 func view(s *richeditor.Session, more ...func(*richeditor.View)) func(*core.Scope) core.Node {
@@ -634,15 +634,56 @@ func TestViewSinkKeepsInlineNodes(t *testing.T) {
 		nsgotest.Environment(core.Environment{OS: core.OSIOS}))
 	app.Settle()
 
-	// The sink stands a character a single-line UITextField keeps for the
-	// mention, and typing after it keeps the mention.
-	if got := app.Find("role:textbox"); got.Text != "hi \u2063" || got.Selection != (core.TextRange{Start: 4, End: 4}) {
+	// The sink writes the mention as the spoken document reads it, and
+	// typing after it keeps the mention.
+	if got := app.Find("role:textbox"); got.Text != "hi @Alice" || got.Selection != (core.TextRange{Start: 9, End: 9}) {
 		t.Fatalf("sink %q selecting %v", got.Text, got.Selection)
 	}
 	app.Type("role:textbox", "!")
 	p := s.State().Doc.Child(0)
 	if p.ChildCount() != 3 || p.Child(1).Type.Name != "mention" || p.Child(2).Text != "!" {
 		t.Fatalf("typed after the mention into %s", p)
+	}
+
+	// An input method composes after the mention without touching it.
+	app.Compose("role:textbox", "ni")
+	app.Compose("role:textbox", "你")
+	app.Type("role:textbox", "你")
+	app.Compose("role:textbox", "")
+	app.Settle()
+	p = s.State().Doc.Child(0)
+	if p.ChildCount() != 3 || p.Child(1).Type.Name != "mention" || p.Child(2).Text != "!你" {
+		t.Fatalf("composed after the mention into %s", p)
+	}
+
+	// A caret the input method moves into the mention's text goes past it
+	// the way it moved.
+	app.Select("role:textbox", 3, 3)
+	app.Settle()
+	app.Select("role:textbox", 5, 5)
+	app.Settle()
+	if got := s.State().Selection.Head(); got != 5 {
+		t.Fatalf("caret at %d after moving right into the mention, want 5 (after it)", got)
+	}
+	if got := app.Find("role:textbox").Selection; got != (core.TextRange{Start: 9, End: 9}) {
+		t.Fatalf("sink selecting %v, want after the mention's text", got)
+	}
+	app.Select("role:textbox", 7, 7)
+	app.Settle()
+	if got := s.State().Selection.Head(); got != 4 {
+		t.Fatalf("caret at %d after moving left into the mention, want 4 (before it)", got)
+	}
+
+	// Deleting a character of its text deletes the mention.
+	app.Select("role:textbox", 9, 9)
+	app.Settle()
+	app.KeyPress("role:textbox", "Backspace")
+	app.Settle()
+	if got := s.Text(); got != "hi !你" {
+		t.Fatalf("a Backspace into the mention left %q", got)
+	}
+	if got := app.Find("role:textbox"); got.Text != "hi !你" || got.Selection != (core.TextRange{Start: 3, End: 3}) {
+		t.Fatalf("sink %q selecting %v after deleting the mention", got.Text, got.Selection)
 	}
 }
 

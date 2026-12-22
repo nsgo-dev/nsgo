@@ -35,6 +35,8 @@ ui.Dialog{
 
 `ui.Sheet` è un pannello dal basso. Una pressione all'esterno, Esc o indietro chiama `OnClose`; `CloseOnSwipe` aggiunge uno scorrimento verso il basso.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) lo fermano, insieme alla forma a foglio di `ui.Dialog`, a quelle altezze: `DefaultDetent` sceglie la prima, `Detent` con `OnDetentChange` la controlla, e la maniglia, che gli screen reader regolano, passa dall'una all'altra. `NoGrabber` nasconde quella di `ui.Dialog`.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

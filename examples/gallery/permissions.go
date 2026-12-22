@@ -107,8 +107,8 @@ func permissionsCard(cx *core.Scope) core.Node {
 				Then: func(*core.Scope) core.Node { return small(tr.SystemStopGuide(), "stop-guide", func() { stopGuide() }) }})
 		}
 		return core.Show{When: func() bool { return st.Get() != core.PermissionUnavailable }, Then: func(*core.Scope) core.Node {
-			label := core.Text{ContentFunc: func() string { return permissionTitle(tr, p) }, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(core.ColorTextMuted)}
-			status := core.Text{ContentFunc: func() string { return st.Get().String() }, TestID: "permission-" + key, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)}
+			label := core.Text{ContentFunc: func() string { return permissionTitle(tr, p) }, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), Color: core.ColorTextMuted}}
+			status := core.Text{ContentFunc: func() string { return st.Get().String() }, TestID: "permission-" + key, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}}
 			return core.VStack(
 				core.Style{Gap: 6},
 				core.HStack(core.Style{AlignItems: core.AlignBaseline, Gap: 8}, label, status),

@@ -1285,14 +1285,17 @@ func (a *App) press(key, code string) {
 	name := key
 	key = a.withHeld(key)
 	k := driver.NormalizeKey(key)
-	a.inputBy(driver.ModalityKeyboard)
+	keyMods, keyName := driver.SplitKeyStroke(k)
+	// A shortcut keeps the modality, as browsers' :focus-visible does.
+	if !a.keyModifiers(keyMods).HoldsShortcut(false) {
+		a.inputBy(driver.ModalityKeyboard)
+	}
 	if (k == "escape" || strings.HasSuffix(k, "+escape")) && a.unlockPointer() {
 		a.keyMatcher.Reset()
 		a.done()
 		return
 	}
 	names := a.keyNames(k)
-	keyMods, keyName := driver.SplitKeyStroke(k)
 	identity := code
 	if identity == "" {
 		name = a.keyName(keyName)
@@ -1302,6 +1305,9 @@ func (a *App) press(key, code string) {
 	if a.keyDown(keyMods, name, code, identity, repeat) {
 		a.keyMatcher.Reset()
 		return
+	}
+	if modifierKey(name) && !repeat {
+		a.modifierMove()
 	}
 	if id, consumed := a.keyMatcher.Match(names, a.focusKeyUse(), repeat, a.Clock.Now()); consumed {
 		if id != 0 {
@@ -1618,7 +1624,7 @@ type heldKey struct {
 
 // keyDown offers a key to the focused view that hears keys go down (View.OnKeyDown), as the platforms do before the keymap, and reports whether it consumed the key. A modifier alone ("shift", "mod") is reported with its own modifier held and never consumed. With no such view, the surface that asks for every key hears it with no view, unless a field or web view has the focus. A key not held yet is held from here, with where its up goes; repeat is whether it was held already, which neither changes.
 func (a *App) keyDown(held []string, name, code, identity string, repeat bool) bool {
-	var focused *View
+	var focused, field *View
 	editing := false
 	for _, v := range a.shown() {
 		if !v.Focused {
@@ -1626,6 +1632,9 @@ func (a *App) keyDown(held []string, name, code, identity string, repeat bool) b
 		}
 		if v.Kind == KindInput || v.Kind == KindWeb {
 			editing = true
+			if v.Kind == KindInput {
+				field = v
+			}
 		} else if v.Events.Has(driver.EventKeyDown) && focused == nil {
 			focused = v
 		}
@@ -1637,6 +1646,11 @@ func (a *App) keyDown(held []string, name, code, identity string, repeat bool) b
 	ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: code, Modifiers: a.keyModifiers(held), Repeat: repeat}
 	entry, consumed := heldKey{}, false
 	switch {
+	case field != nil && hearsKeysAround(field) && driver.InputPassesKey(name, ev.Modifiers, field.Input.Multiline, field.Composing != ""):
+		// A key the field passes on goes to the views around it that hear keys, before the field.
+		ev.ID, ev.Composing = field.ID, false
+		entry = heldKey{tree: a.tree, id: field.ID, reported: true}
+		consumed = a.tree.KeyDown(ev)
 	case editing:
 	case focused != nil:
 		ev.ID = focused.ID
@@ -1657,6 +1671,16 @@ func (a *App) keyDown(held []string, name, code, identity string, repeat bool) b
 	return consumed && !modifier
 }
 
+// hearsKeysAround reports whether a view around v hears keys (View.OnKeyDown or OnKeyUp).
+func hearsKeysAround(v *View) bool {
+	for p := v.Parent; p != nil; p = p.Parent {
+		if p.Events.Has(driver.EventKeyDown) {
+			return true
+		}
+	}
+	return false
+}
+
 // release lets key name, held, come up: the view its down went to hears it (EventKeyUp) with the modifiers still held and extra, those Key pressed with it.
 func (a *App) release(identity string, extra driver.Modifiers) {
 	h, ok := a.held[identity]
@@ -1664,13 +1688,20 @@ func (a *App) release(identity string, extra driver.Modifiers) {
 		return
 	}
 	delete(a.held, identity)
+	modifier := modifierKey(h.name)
 	if !h.reported {
+		if modifier {
+			a.modifierMove()
+		}
 		return
 	}
 	mods := a.heldModifiers()
 	mods.Control, mods.Alt, mods.Shift, mods.Platform = mods.Control || extra.Control, mods.Alt || extra.Alt, mods.Shift || extra.Shift, mods.Platform || extra.Platform
 	h.tree.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: h.id, Text: h.name, KeyCode: h.code, Modifiers: mods})
 	a.Settle()
+	if modifier {
+		a.modifierMove()
+	}
 }
 
 // withHeld returns key with the modifiers KeyDown holds before it, its own aside.
@@ -1868,7 +1899,7 @@ func (a *App) moveFocus(back bool) {
 	}
 	var stops []*View
 	at := -1
-	for _, v := range a.tabOrder(shown) {
+	for _, v := range a.tabOrder(a.inTreeOrder(shown)) {
 		if !focusable(v) {
 			continue
 		}
@@ -1895,6 +1926,42 @@ func (a *App) moveFocus(back bool) {
 		}
 	}
 	a.setFocus(stops[next], true)
+}
+
+// inTreeOrder returns views in the tree's order, where a ZIndex has
+// views stack in another (driver.ItemTreeOrder), as Tab and screen
+// readers follow it.
+func (a *App) inTreeOrder(views []*View) []*View {
+	ordered := false
+	for _, v := range a.views {
+		if v.order != nil {
+			ordered = true
+			break
+		}
+	}
+	root := a.views[a.rootID]
+	if !ordered || root == nil {
+		return views
+	}
+	rank := map[*View]int{}
+	var walk func(v *View)
+	walk = func(v *View) {
+		rank[v] = len(rank)
+		for _, c := range v.treeChildren() {
+			walk(c)
+		}
+	}
+	walk(root)
+	out := slices.Clone(views)
+	slices.SortStableFunc(out, func(x, y *View) int {
+		rx, okx := rank[x]
+		ry, oky := rank[y]
+		if !okx || !oky {
+			return 0
+		}
+		return rx - ry
+	})
+	return out
 }
 
 // tabOrder puts views, in tree order, in the Tab order: each dialog

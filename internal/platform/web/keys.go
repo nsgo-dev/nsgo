@@ -106,6 +106,13 @@ func keyModifiers(e js.Value) driver.Modifiers {
 	return driver.Modifiers{Control: e.Get("ctrlKey").Bool(), Alt: e.Get("altKey").Bool(), Shift: e.Get("shiftKey").Bool(), Platform: e.Get("metaKey").Bool()}
 }
 
+// altGraph reports whether e's key types from the layout's AltGr level, so
+// the Control and Alt it holds type text rather than make a shortcut.
+func altGraph(e js.Value) bool {
+	get := e.Get("getModifierState")
+	return get.Type() == js.TypeFunction && e.Call("getModifierState", "AltGraph").Bool()
+}
+
 // fieldOf returns the input view whose field el is, or nil.
 func (s *surface) fieldOf(el js.Value) *view {
 	if !el.Truthy() {
@@ -121,10 +128,13 @@ func (s *surface) fieldOf(el js.Value) *view {
 func (s *surface) focusKeyDown(e js.Value) bool {
 	el := s.doc.Get("activeElement")
 	v := s.viewOf(el)
-	if e.Get("isComposing").Bool() || editing(el) || v != nil && v.kind == driver.KindInput {
+	field := s.passingField(e, el)
+	if field != nil {
+		v = field
+	} else if e.Get("isComposing").Bool() || editing(el) || v != nil && v.kind == driver.KindInput {
 		return false
 	}
-	hears := v != nil && v.events.Has(driver.EventKeyDown)
+	hears := v != nil && v.events.Has(driver.EventKeyDown) || field != nil
 	if !hears && !s.heldKeys {
 		return false
 	}
@@ -178,6 +188,24 @@ func (s *surface) focusKeyDown(e js.Value) bool {
 	e.Call("preventDefault")
 	e.Call("stopPropagation")
 	return true
+}
+
+// passingField returns the view of text field el, the focused element, when the key going down with e passes on from it (driver.InputPassesKey) and a view around it hears keys, or nil. That view hears it before the field and the browser's Tab do.
+func (s *surface) passingField(e, el js.Value) *view {
+	v := s.fieldOf(el)
+	if v == nil || v.input == nil || v.input.config == nil {
+		return nil
+	}
+	name, _ := driver.DOMKeyEventName(e.Get("key").String(), e.Get("code").String())
+	if !driver.InputPassesKey(name, keyModifiers(e), v.input.config.Multiline, e.Get("isComposing").Bool()) {
+		return nil
+	}
+	for n := v.el.Get("parentElement"); n.Truthy(); n = n.Get("parentElement") {
+		if p := s.viewOf(n); p != nil && p.events.Has(driver.EventKeyDown) {
+			return v
+		}
+	}
+	return nil
 }
 
 // focusKeyUp reports a key coming up whose down focusKeyDown recorded, to the view it went down on wherever the focus has gone since, with the name its down reported. Downs and ups pair by the physical key, as Shift changes the character: "!" may go down and "1" come up. On a Mac, Meta coming up also reports every key other than a modifier still held, as the browser there sends no up for such a key that comes up while Command is held, while it still sends the up of Shift, Control, Option and the other Command.

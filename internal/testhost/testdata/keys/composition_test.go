@@ -8,6 +8,48 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+func TestSendDuringComposition(t *testing.T) {
+	var ref core.Ref
+	var composing, pending bool
+	var sent []string
+	var send func()
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		draft := core.NewSignal(cx, "")
+		send = func() {
+			if composing {
+				pending = true
+				ref.CommitComposition()
+				return
+			}
+			sent = append(sent, draft.GetUntracked())
+			draft.Set("")
+		}
+		return core.Input{
+			TestID: "field", Ref: &ref, Value: draft.Get, OnChange: draft.Set,
+			AutoCapitalize: core.AutoCapitalizeNone,
+			Style:          core.Style{Width: core.Pt(240), Height: core.Pt(30)},
+			OnCompositionChange: func(c core.Composition) {
+				composing = c.Composing
+				if !composing && pending {
+					pending = false
+					send()
+				}
+			},
+		}
+	})
+	app.Press("field")
+	app.Type("field", "a")
+	app.Compose("field", "好")
+	app.Post(send)
+	app.WaitUntil(5*time.Second, func() bool { return len(sent) > 0 && app.Find("field").Text == "" })
+	app.Type("field", "b")
+	app.Post(send)
+	app.Settle()
+	if len(sent) != 2 || sent[0] != "a好" || sent[1] != "b" {
+		t.Fatalf("sent %q, want the committed draft followed by an ordinary send", sent)
+	}
+}
+
 // TestInputCommitComposition ends an input method's composition from the app: what it composed stays, and a value the app set while it composed, such as a chat's cleared field, applies instead of waiting for an end the user never brings.
 func TestInputCommitComposition(t *testing.T) {
 	var ref core.Ref
@@ -56,7 +98,7 @@ func TestInputCommitComposition(t *testing.T) {
 		t.Fatalf("the field still composes %q", v.Composing)
 	}
 
-	// A send button clears the field while the user composes: the empty value applies now, and the composition does not come back.
+	// Discarding the draft replaces the composition with the empty value.
 	app.Compose("field", "hao")
 	comps = nil
 	app.Post(func() {

@@ -30,6 +30,16 @@ func spokenLeaf(n *Node) string {
 	return n.AttrStr("alt")
 }
 
+// spokenInline is how an inline object reads, in the spoken document and the
+// sink alike: its text, or one object replacement character when it has none,
+// so a caret still stands on either side of it.
+func spokenInline(n *Node) string {
+	if t := spokenLeaf(n); t != "" {
+		return t
+	}
+	return "\ufffc"
+}
+
 func (d *spokenDocument) read(doc *Node) {
 	if d.doc == doc {
 		return
@@ -70,7 +80,7 @@ func (d *spokenDocument) read(doc *Node) {
 		for _, child := range n.Content.Content {
 			text := child.Text
 			if !child.IsText() {
-				text = spokenLeaf(child)
+				text = spokenInline(child)
 			}
 			add(pos, child.NodeSize(), text)
 			pos += child.NodeSize()
@@ -98,7 +108,21 @@ func (v *rv) accessibleDocument() core.AccessibilityDocument {
 	s := v.s.State()
 	d := v.access
 	d.read(s.Doc)
-	return core.AccessibilityDocument{Text: d.text, Selection: core.TextRange{Start: d.offset(s.Selection.From()), End: d.offset(s.Selection.To())}, Runs: v.spokenRuns(d)}
+	sel := core.TextRange{Start: d.offset(s.Selection.From()), End: d.offset(s.Selection.To())}
+	return core.AccessibilityDocument{Text: d.text, Selection: sel, Value: v.sinkSpan(d, s.Doc, sel), Runs: v.spokenRuns(d)}
+}
+
+// sinkSpan is the part of the spoken document the sink's text stands for:
+// its window of lines, which writes them as the document does, or the
+// selection an empty sink replaces.
+func (v *rv) sinkSpan(d *spokenDocument, doc *Node, sel core.TextRange) core.TextRange {
+	v.sink.Get()
+	if !v.held || v.sinkDoc != doc || len(v.sinkBlocks) == 0 {
+		return sel
+	}
+	last := v.sinkBlocks[len(v.sinkBlocks)-1].pos
+	end := last + doc.Resolve(last).Parent().Content.Size
+	return core.TextRange{Start: d.offset(v.sinkBlocks[0].pos), End: d.offset(end)}
 }
 
 // spokenRuns places the spoken document on the texts and leaves that show it, in the document's order.

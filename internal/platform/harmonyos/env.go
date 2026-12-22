@@ -13,8 +13,10 @@ type deviceData struct {
 	Width, Height                            float64
 	SafeTop, SafeRight, SafeBottom, SafeLeft float64
 	// Keyboard is how much of the bottom the software keyboard covers.
-	Keyboard              float64
-	Dark                  bool
+	Keyboard float64
+	Dark     bool
+	// Accent is the theme's brand color (sys.color.brand) as 0xAARRGGBB, 0 when the host could not read it or was built before it.
+	Accent                int64
 	PixelRatio, FontScale float64
 	Language, OS          string
 	DeviceModel           string
@@ -43,6 +45,7 @@ func buildEnvironment(env driver.Environment, d deviceData) driver.Environment {
 		Bottom: driver.Points(d.SafeBottom), Left: driver.Points(d.SafeLeft)}
 	env.KeyboardHeight = driver.Points(d.Keyboard)
 	env.Dark = d.Dark
+	env.AccentColor = accentColor(d.Accent)
 	env.PixelRatio = float32(d.PixelRatio)
 	env.FontScale = float32(d.FontScale)
 	env.RTL = d.RTL
@@ -88,4 +91,14 @@ func buildEnvironment(env driver.Environment, d deviceData) driver.Environment {
 		env.Idiom = driver.IdiomTablet
 	}
 	return env
+}
+
+// accentColor turns the host's 0xAARRGGBB into a driver.Color; a color with
+// no alpha, as a host that reports none sends, is no accent.
+func accentColor(argb int64) driver.Color {
+	c := uint32(argb)
+	if c>>24 == 0 {
+		return 0
+	}
+	return driver.Color(c<<8 | c>>24)
 }

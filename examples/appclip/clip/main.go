@@ -28,25 +28,19 @@ func table(link string) string {
 
 func Root(cx *core.Scope) core.Node {
 	cups := core.NewPersisted(cx, "cups", 0, core.PersistOptions{})
-	page := func() core.Style {
-		colors := cx.Theme().Light
-		if cx.Dark() {
-			colors = cx.Theme().Dark
-		}
-		return core.Style{Width: core.Pct(100), Height: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12, Padding: core.All(24),
-			Background: colors.Background, Color: colors.Text}
-	}
 	where := func() string {
 		if n := table(mobile.OpenedURL(cx)); n != "" {
 			return "Table " + n
 		}
 		return "Scan a table's code"
 	}
-	return core.View{StyleFunc: page, Children: []core.Node{
+	return core.VStack(
+		core.Style{Width: core.Pct(100), Height: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Gap: 12, Padding: core.All(24), Background: core.ColorBackground, Color: core.ColorText},
 		core.Text{ContentFunc: where, Style: core.Style{FontSize: 34, FontWeight: core.FontWeightBold}, TestID: "table"},
 		core.Text{ContentFunc: func() string { return mobile.OpenedURL(cx) }, Style: core.Style{FontSize: 12, Opacity: core.Alpha(0.6)}, TestID: "link"},
-		core.Text{ContentFunc: func() string { return strconv.Itoa(cups.Get()) + " × Flat white" }, Style: core.Style{FontVariant: core.FontTabularNums}, TestID: "cups"},
+		core.Text{ContentFunc: core.Format("%d × Flat white", cups.Get), Style: core.Style{FontVariant: core.FontTabularNums}, TestID: "cups"},
 		ui.Button{Text: "Add a flat white", Disabled: func() bool { return table(mobile.OpenedURL(cx)) == "" },
 			OnPress: func() { cups.Update(func(n int) int { return n + 1 }) }, TestID: "add"},
-	}}
+	)
 }

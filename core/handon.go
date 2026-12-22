@@ -9,7 +9,8 @@ import (
 // A Dynamic that runs again hands the views it built before on to what it
 // builds now: a new node in the place of an old one of the same kind takes
 // the old one's ID and what was sent for it, so the platform keeps its
-// native view (a scroll view's offset among it) and only gets what changed,
+// native view (a scroll view's offset and an input's text, selection and
+// focus among it) and only gets what changed,
 // as NSH's reconcile_region keeps a region's nodes. The old nodes and their
 // bindings still go, so nothing of a run binds against what replaced it.
 
@@ -93,14 +94,21 @@ func (t *Tree) matchViews(pairs [][2]*node, old, now []*node) [][2]*node {
 
 // sameView reports whether n may take o's view.
 func sameView(o, n *node) bool {
-	return o.created && handsOn(o) && o.kind == n.kind &&
-		(o.text == nil) == (n.text == nil) && (o.scroll == nil) == (n.scroll == nil) && (o.image == nil) == (n.image == nil)
+	if !o.created || !handsOn(o) || o.kind != n.kind ||
+		(o.text == nil) != (n.text == nil) || (o.scroll == nil) != (n.scroll == nil) || (o.image == nil) != (n.image == nil) ||
+		(o.input == nil) != (n.input == nil) {
+		return false
+	}
+	// A multiline or masked field is another view on some platforms.
+	oi, ni := o.input, n.input
+	return oi == nil || oi.config.Multiline == ni.config.Multiline && oi.config.Masked == ni.config.Masked
 }
 
 // handsOn reports whether n's view may pass from one node to another: a
-// plain view, a text, an image or a scroll view, not one whose platform
-// state the new node would build again, as an input's, a list's, a
-// hosted view's, an animated one's or one placed elsewhere.
+// plain view, a text, an image, a scroll view or an input, not one whose
+// platform state the new node would build again, as a list's, a hosted
+// view's, an animated one's or one placed elsewhere (docs/architecture/core.md
+// says why each is made again).
 func handsOn(n *node) bool {
 	if n.kind == 0 || n.deleted || n.hasFlag(flagElement) || n.headerView || n.inputBar || n.isStack ||
 		n.style.Animated != nil || (n.text != nil && n.text.attachments > 0) {
@@ -110,7 +118,7 @@ func handsOn(n *node) bool {
 	if x == &zeroExtra {
 		return true
 	}
-	return x.anim == nil && x.match == "" && x.follow == nil && x.input == nil && x.hoist == nil && len(x.hosted) == 0 &&
+	return x.anim == nil && x.match == "" && x.follow == nil && x.hoist == nil && len(x.hosted) == 0 &&
 		x.attach == nil && x.screen == nil && x.list == nil && x.canvas == nil && x.gpu == nil && x.shader == nil &&
 		x.fx == nil && x.web == nil && x.video == nil && x.native == nil && x.accessory == nil && x.pip == nil &&
 		x.place == nil && x.held == nil && x.elemState == nil && x.selection == nil && x.edgeBar == nil &&
@@ -152,7 +160,46 @@ func (t *Tree) takeView(o, n *node) {
 		ns.sent, ns.sentContent, ns.sentFitted = os.sent, os.sentContent, os.sentFitted
 		ns.Tracker, ns.zoom, ns.latest, ns.reported = os.Tracker, os.zoom, os.latest, os.reported
 	}
+	if oi, ni := o.input, n.input; oi != nil && ni != nil {
+		t.takeInput(oi, ni)
+		t.markResolve(n) // a multiline field measures its value
+	}
+	t.takeFocus(o, n)
 	o.flags |= flagHandedOn
 	n.childrenDirty = true
 	t.mark(n)
+}
+
+// takeInput has field ni take what field oi's view holds: what was sent
+// for it, and the text the user typed into an uncontrolled field, which
+// the view keeps with its selection. A controlled field shows its value.
+func (t *Tree) takeInput(oi, ni *inputNode) {
+	ni.sent, ni.shown, ni.count, ni.edits = oi.sent, oi.shown, oi.count, oi.edits
+	if ni.valueFn == nil {
+		ni.value = oi.value
+	}
+	ni.scroll, ni.platformScroll = oi.scroll, oi.platformScroll
+	ni.reported, ni.reportedOK = oi.reported, oi.reportedOK
+}
+
+// takeFocus has n take o's place in the focus: the platform's focus
+// stays on the view n took, so n is focused, focus-visible and within
+// the focus as o was, and neither hears a blur, a focus or a focus
+// crossing.
+func (t *Tree) takeFocus(o, n *node) {
+	if t.focus == o {
+		t.focus = n
+		t.setState(n, stateFocused, true)
+	}
+	if t.blurredHidden == o {
+		t.blurredHidden = n
+	}
+	if t.focusVisibleOn == o {
+		t.focusVisibleOn = n
+		t.setState(n, stateFocusVisible, true)
+	}
+	if i := slices.Index(t.focusChain, o); i >= 0 {
+		t.focusChain[i] = n
+		t.setState(n, stateFocusWithin, true)
+	}
 }

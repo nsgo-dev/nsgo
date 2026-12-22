@@ -648,7 +648,7 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 		src := first
 		if i > 0 || first == nil {
 			src = nil
-			if i < len(pass.Images) {
+			if pass.HasImage(i) {
 				src = p.shadeSource(pass.Images[i])
 			}
 		}

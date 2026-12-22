@@ -90,6 +90,7 @@ const (
 	EventMouseLeave            = driver.EventMouseLeave
 	EventMouseDown             = driver.EventMouseDown
 	EventMouseUp               = driver.EventMouseUp
+	EventAuxClick              = driver.EventAuxClick
 	EventFocus                 = driver.EventFocus
 	EventBlur                  = driver.EventBlur
 	EventChangeText            = driver.EventChangeText

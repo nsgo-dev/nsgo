@@ -111,6 +111,7 @@ const (
 	epOnMouseMove
 	epOnMouseDown
 	epOnMouseUp
+	epOnAuxClick
 	epOnPointerDelta
 	epOnPointerUnlock
 	epOnContextMenu
@@ -419,6 +420,9 @@ func PropOnMouseDown(fn func(MouseButtonEvent)) ElementProp {
 }
 func PropOnMouseUp(fn func(MouseButtonEvent)) ElementProp {
 	return ElementProp{kind: epOnMouseUp, val: fn}
+}
+func PropOnAuxClick(fn func(AuxClickEvent)) ElementProp {
+	return ElementProp{kind: epOnAuxClick, val: fn}
 }
 func PropOnPointerDelta(fn func(dx, dy float64)) ElementProp {
 	return ElementProp{kind: epOnPointerDelta, val: fn}
@@ -1641,6 +1645,9 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 	case epOnMouseUp:
 		fn, _ := prop.val.(func(MouseButtonEvent))
 		return setHandler(n, fn == nil, func(h *handlers) { h.mouseUp = fn })
+	case epOnAuxClick:
+		fn, _ := prop.val.(func(AuxClickEvent))
+		return setHandler(n, fn == nil, func(h *handlers) { h.auxClick = fn })
 	case epOnPointerDelta:
 		fn, _ := prop.val.(func(dx, dy float64))
 		return setHandler(n, fn == nil, func(h *handlers) { h.pointerDelta = fn })
@@ -1772,7 +1779,7 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 		if n.kind != driver.KindText {
 			return 0
 		}
-		v := int(prop.num)
+		v := int32(prop.num)
 		if n.text.maxLines == v {
 			return 0
 		}

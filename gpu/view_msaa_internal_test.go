@@ -39,6 +39,8 @@ func TestViewSampleCountFallbackWithoutMSAA4x(t *testing.T) {
 		{name: "4x_with_msaa_stays_4", reqSamples: 4, msaa4x: true, wantSamples: 4},
 		{name: "1x_without_msaa_stays_1", reqSamples: 1, msaa4x: false, wantSamples: 1},
 		{name: "0_defaults_to_1", reqSamples: 0, msaa4x: true, wantSamples: 1},
+		{name: "2x_with_msaa_gives_1", reqSamples: 2, msaa4x: true, wantSamples: 1},
+		{name: "8x_with_msaa_gives_1", reqSamples: 8, msaa4x: true, wantSamples: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var (
@@ -80,8 +82,8 @@ func TestViewSampleCountFallbackWithoutMSAA4x(t *testing.T) {
 			if readyDev == nil {
 				t.Fatal("OnReady did not fire")
 			}
-			if readyDev.surfaceSamples != tc.wantSamples {
-				t.Fatalf("dev.surfaceSamples = %d, want %d", readyDev.surfaceSamples, tc.wantSamples)
+			if got := readyDev.SurfaceSampleCount(); got != tc.wantSamples {
+				t.Fatalf("SurfaceSampleCount() = %d, want %d", got, tc.wantSamples)
 			}
 
 			if !tc.msaa4x {
@@ -105,7 +107,7 @@ func TestViewSampleCountFallbackWithoutMSAA4x(t *testing.T) {
 					DepthCompare: CompareLess,
 				},
 				Targets:     []ColorTargetState{{Format: readyDev.SurfaceFormat()}},
-				SampleCount: tc.wantSamples,
+				SampleCount: readyDev.SurfaceSampleCount(),
 			})
 			if err != nil {
 				t.Fatalf("CreatePipeline(SampleCount: %d) failed: %v", tc.wantSamples, err)
@@ -145,9 +147,33 @@ func TestViewSampleCountFallbackWithoutMSAA4x(t *testing.T) {
 	}
 }
 
-func TestSoftwareRendererSampleCountFallbackWithoutMSAA4x(t *testing.T) {
-	sr := newSoftwareRenderer(8, 8, FormatRGBA8Unorm, FormatUndefined, 4, Features{MSAA4x: false}, DefaultFramesInFlight)
-	if sr.Device().surfaceSamples != 1 {
-		t.Fatalf("surfaceSamples = %d, want 1 when Features.MSAA4x is false", sr.Device().surfaceSamples)
+func TestSoftwareRendererSurfaceSampleCount(t *testing.T) {
+	msaa := featuresFromDriver(driver.DefaultSoftwareGPUFeatures())
+	for _, tc := range []struct {
+		name string
+		r    *SoftwareRenderer
+		want int
+	}{
+		{name: "default", r: NewSoftwareRenderer(8, 8, FormatUndefined), want: 1},
+		{name: "config_4x", r: NewSoftwareRendererWithConfig(8, 8, FormatUndefined, FormatUndefined, 4), want: 4},
+		{name: "config_2x_gives_1", r: NewSoftwareRendererWithConfig(8, 8, FormatUndefined, FormatUndefined, 2), want: 1},
+		{name: "config_0_gives_1", r: NewSoftwareRendererWithConfig(8, 8, FormatUndefined, FormatUndefined, 0), want: 1},
+		{name: "4x_without_msaa4x_falls_back_to_1", r: newSoftwareRenderer(8, 8, FormatRGBA8Unorm, FormatUndefined, 4, Features{MSAA4x: false}, DefaultFramesInFlight), want: 1},
+		{name: "4x_with_msaa4x", r: newSoftwareRenderer(8, 8, FormatRGBA8Unorm, FormatUndefined, 4, msaa, DefaultFramesInFlight), want: 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer tc.r.Close()
+			if got := tc.r.Device().SurfaceSampleCount(); got != tc.want {
+				t.Fatalf("SurfaceSampleCount() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// A device whose creator never resolved a sample count, as tests build them, reports 1 rather than 0.
+func TestSurfaceSampleCountDefaultsToOne(t *testing.T) {
+	d := newDevice(nil, nil, 1, 8, 8, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{})
+	if got := d.SurfaceSampleCount(); got != 1 {
+		t.Fatalf("SurfaceSampleCount() = %d, want 1", got)
 	}
 }

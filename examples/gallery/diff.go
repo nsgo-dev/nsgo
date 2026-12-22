@@ -164,7 +164,7 @@ func diffDemo(cx *core.Scope) core.Node {
 		{Value: diff.InlineChar, Label: tr.DiffCharacters()}, {Value: diff.InlineNone, Label: tr.DiffNone()}}
 	return stagePage(cx,
 		core.View{
-			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
 			StyleFunc: func() core.Style { return fin.Card().Style() },
 			Children: []core.Node{
 				core.Dynamic(func(cx *core.Scope) core.Node {
@@ -209,7 +209,7 @@ func diffDemo(cx *core.Scope) core.Node {
 							if s.Header != "" {
 								label = "@@ " + strings.TrimSpace(s.Header)
 							}
-							return core.Text{Content: label, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 11}.WithColor(core.ColorTextMuted)}
+							return core.Text{Content: label, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 11, Color: core.ColorTextMuted}}
 						}
 					} else {
 						d.OldValue, d.NewValue = oldText.Get, newText.Get
@@ -243,12 +243,12 @@ func diffDemo(cx *core.Scope) core.Node {
 			core.Text{Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, SpansFunc: func() []core.Span {
 				s := stats.Get()
 				return []core.Span{
-					{Content: fmt.Sprintf("+%d", s.Added), Style: core.Style{}.WithColor(core.ColorSuccess)},
+					{Content: fmt.Sprintf("+%d", s.Added), Style: core.Style{Color: core.ColorSuccess}},
 					{Content: " "},
-					{Content: fmt.Sprintf("−%d", s.Deleted), Style: core.Style{}.WithColor(ui.ColorDown)},
-					{Content: " · " + tr.DiffChanges(s.Hunks), Style: core.Style{}.WithColor(core.ColorTextMuted)},
+					{Content: fmt.Sprintf("−%d", s.Deleted), Style: core.Style{Color: ui.ColorDown}},
+					{Content: " · " + tr.DiffChanges(s.Hunks), Style: core.Style{Color: core.ColorTextMuted}},
 				}
 			}},
-			core.Text{ContentFunc: last.Get, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
+			core.Text{ContentFunc: last.Get, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, Color: core.ColorTextMuted}},
 		}})
 }

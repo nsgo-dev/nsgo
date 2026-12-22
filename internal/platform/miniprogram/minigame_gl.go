@@ -1087,7 +1087,7 @@ func (sg *screenWebGL) shadeCanvas(ctx js.Value, drawing *driver.Drawing, op *dr
 		switch {
 		case i == 0 && op.Kind != driver.DrawShader:
 			textures[i] = first
-		case i < len(pass.Images):
+		case pass.HasImage(i):
 			if t, _, ok := sg.texture(pass.Images[i], 0); ok {
 				textures[i] = t
 			}

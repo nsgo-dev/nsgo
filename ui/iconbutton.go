@@ -52,83 +52,89 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 	if b.Variant != IconButtonGhost {
 		return b.circle(cx)
 	}
-	colors := ColorsOf(cx)
 	size := b.Size
 	if size == 0 {
 		size = 28
-	}
-	tint := b.Tint
-	if tint == nil {
-		tint = colors.Text
 	}
 	var press func(core.PressEvent)
 	if b.OnPress != nil {
 		press = func(core.PressEvent) { b.OnPress() }
 	}
-	return base.Button{OnPress: press, Label: b.Label, LabelFunc: b.LabelFunc,
-		Selected: b.Selected, Disabled: b.Disabled, TestID: b.TestID, Tooltip: b.tooltip(cx), Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-			CornerRadius: 8, Disabled: Dimmed()},
-		StyleFunc: func() core.Style {
+	style := core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+		CornerRadius: 8, Disabled: Dimmed(), FocusVisible: FocusRing(-2),
+		Selected: &core.Style{Background: Alpha(core.ColorText, 0.1)}}
+	var styleFunc func() core.Style
+	if b.Selected == nil {
+		style.Hover = &core.Style{Background: Alpha(core.ColorText, 0.08)}
+		style.Active = &core.Style{Background: Alpha(core.ColorText, 0.14)}
+	} else {
+		styleFunc = func() core.Style {
 			// A selected button's hover and press go a step past its fill, as state styles merge over Selected.
 			var hover, press float32 = 0.08, 0.14
-			if b.Selected != nil && b.Selected() {
+			if b.Selected() {
 				hover, press = 0.14, 0.18
 			}
-			return core.Style{Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}, Hover: &core.Style{Background: Alpha(colors.Text(), hover)},
-				Active: &core.Style{Background: Alpha(colors.Text(), press)}, FocusVisible: FocusRing(cx, -2)}
-		},
-		Children: []core.Node{core.Icon{
-			SVGFunc:   b.Icon,
-			Style:     core.Style{Width: core.Pt(b.glyph(size, 0.6)), Height: core.Pt(b.glyph(size, 0.6))},
-			StyleFunc: func() core.Style { return core.Style{Color: tint()} },
-		}}}
+			return core.Style{Hover: &core.Style{Background: Alpha(core.ColorText, hover)}, Active: &core.Style{Background: Alpha(core.ColorText, press)}}
+		}
+	}
+	icon := core.Icon{
+		SVGFunc: b.Icon,
+		Style:   core.Style{Width: core.Pt(b.glyph(size, 0.6)), Height: core.Pt(b.glyph(size, 0.6))},
+	}
+	if b.Tint != nil {
+		icon.StyleFunc = func() core.Style { return core.Style{Color: b.Tint()} }
+	} else {
+		icon.Style.Color = core.ColorText
+	}
+	return base.Button{OnPress: press, Label: b.Label, LabelFunc: b.LabelFunc,
+		Selected: b.Selected, Disabled: b.Disabled, TestID: b.TestID, Tooltip: b.tooltip(cx), Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		Style: style, StyleFunc: styleFunc, Children: []core.Node{icon}}
 }
 
 // circle is the round looks: a face that sinks under the finger.
 func (b IconButton) circle(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	size := b.Size
 	if size == 0 {
 		size = 32
 	}
 	primary := b.Variant == IconButtonPrimary
 	filled := b.Variant == IconButtonFilled
-	tint := b.Tint
-	if tint == nil {
-		tint = colors.Text
-		if primary {
-			tint = colors.OnAccent
-		}
-	}
-	face := func() core.Style {
-		s := core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
-		if primary {
-			p := cx.Palette()
-			s.Background = p.Accent
-			s.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: p.AccentHover}, Active: &core.Style{Background: p.AccentPressed}}
-		} else if filled {
-			fill := colors.Inset
-			if b.Fill != nil {
-				fill = b.Fill
+	faceStyle := core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
+	var faceStyleFunc func() core.Style
+	switch {
+	case primary:
+		faceStyle.Background = core.ColorAccent
+		faceStyle.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: core.ColorAccentHover}, Active: &core.Style{Background: core.ColorAccentPressed}}
+	case filled:
+		if b.Fill != nil {
+			faceStyleFunc = func() core.Style {
+				base := b.Fill()
+				return core.Style{Background: base,
+					GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: Mix(base, core.ColorText, 0.08)}, Active: &core.Style{Background: Mix(base, core.ColorText, 0.14)}}}
 			}
-			base := fill()
-			s.Background = base
-			s.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: Mix(base, colors.Text(), 0.08)}, Active: &core.Style{Background: Mix(base, colors.Text(), 0.14)}}
 		} else {
-			s = FinOf(cx).Raised().Over(s)
-			s.Background, s.BorderWidth, s.BorderColor = colors.Raised(), 1, colors.Border()
-			s.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+			faceStyle.Background = ColorInset
+			faceStyle.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: Mix(ColorInset, core.ColorText, 0.08)}, Active: &core.Style{Background: Mix(ColorInset, core.ColorText, 0.14)}}
 		}
-		return s
+	default:
+		faceStyle.Background, faceStyle.BorderWidth, faceStyle.BorderColor = ColorRaised, 1, core.ColorBorder
+		faceStyle.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}}
+		faceStyleFunc = func() core.Style { return FinOf(cx).Raised().Style() }
+	}
+	icon := core.Icon{
+		SVGFunc: b.Icon,
+		Style:   core.Style{Width: core.Pt(b.glyph(size, 0.45)), Height: core.Pt(b.glyph(size, 0.45))},
+	}
+	if b.Tint != nil {
+		icon.StyleFunc = func() core.Style { return core.Style{Color: b.Tint()} }
+	} else if primary {
+		icon.Style.Color = core.ColorAccentText
+	} else {
+		icon.Style.Color = core.ColorText
 	}
 	return Press{OnPress: b.OnPress, Scale: 0.96, Label: b.Label, LabelFunc: b.LabelFunc, Selected: b.Selected, Disabled: b.Disabled, TestID: b.TestID,
 		HitSlop: max(0, (44-size)/2), Style: core.Style{Group: "button"}, Tooltip: b.tooltip(cx),
-		Children: []core.Node{core.View{StyleFunc: face, Children: []core.Node{core.Icon{
-			SVGFunc:   b.Icon,
-			Style:     core.Style{Width: core.Pt(b.glyph(size, 0.45)), Height: core.Pt(b.glyph(size, 0.45))},
-			StyleFunc: func() core.Style { return core.Style{Color: tint()} },
-		}}}}}
+		Children: []core.Node{core.View{Style: faceStyle, StyleFunc: faceStyleFunc, Children: []core.Node{icon}}}}
 }
 
 // tooltip is the bubble that shows as the pointer rests on the button: Tooltip, else the label, and none while that is empty.

@@ -42,7 +42,7 @@ func countedTab(cx *core.Scope, label string, count func() int) core.Node {
 	return core.HStack(
 		core.Style{Gap: 5},
 		core.Text{Content: label, MaxLines: 1},
-		core.Text{ContentFunc: func() string { return fmt.Sprint(count()) }, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+		core.Text{ContentFunc: func() string { return fmt.Sprint(count()) }, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 	)
 }
 
@@ -84,7 +84,7 @@ func accordionCard(cx *core.Scope) core.Node {
 	open := core.NewSignalFunc(cx, map[int]bool{0: true}, func(a, b map[int]bool) bool { return false })
 	multiple, disabled := core.NewSignal(cx, true), core.NewSignal(cx, false)
 	section := func(text, body string, off func() bool) ui.AccordionItem {
-		return ui.AccordionItem{Text: text, Disabled: off, Content: core.Text{Content: body, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}
+		return ui.AccordionItem{Text: text, Disabled: off, Content: core.Text{Content: body, Style: core.Style{FontSize: 13, Color: core.ColorText}}}
 	}
 	return Playground{Title: "Accordion", Fill: true, Base: baseAccordionForm(cx, multiple, disabled), Stage: func() core.Node {
 		return ui.Accordion{Open: func(i int) bool { return open.Get()[i] },
@@ -112,7 +112,7 @@ func collapsiblePlayground(cx *core.Scope) core.Node {
 		collapsible := func(variant ui.CollapsibleVariant) core.Node {
 			return ui.Collapsible{Variant: variant, Text: tr.ControlsActivity(), Open: open.Get, Disabled: disabled.Get,
 				OnOpenChange: open.Set,
-				Content:      core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}
+				Content:      core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13, Color: core.ColorText}}}
 		}
 		return core.VStack(core.Style{Gap: 12}, collapsible(ui.CollapsibleArrowRight), collapsible(ui.CollapsibleArrowLeft))
 	}, BaseKnobs: []core.Node{boolKnob("Open", open), boolKnob("Disabled", disabled)}}
@@ -140,7 +140,7 @@ func sidebarCard(cx *core.Scope) core.Node {
 			buttons,
 			ui.Sidebar{Selected: selected.Get, OnSelect: selected.Set,
 				Sections: []ui.SidebarSection{{Title: tr.ControlsApps(), Collapsible: true, Items: items,
-					Trailing: core.Text{Content: fmt.Sprint(len(items)), Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}}}},
+					Trailing: core.Text{Content: fmt.Sprint(len(items)), Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}}}}},
 		)
 	}}
 }

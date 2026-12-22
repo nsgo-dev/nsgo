@@ -18,8 +18,7 @@ type grid struct {
 	children []core.Node
 }
 
-func (g grid) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (g grid) Render(*core.Scope) core.Node {
 	draw := func(d *core.Drawing, size core.Size) {
 		w, h := float64(size.Width), float64(size.Height)
 		lines := int(math.Ceil(math.Hypot(w, h) / 2 / gridSpacing))
@@ -29,10 +28,10 @@ func (g grid) Render(cx *core.Scope) core.Node {
 			at := float32(i * gridSpacing)
 			d.MoveTo(at, -reach).LineTo(at, reach).MoveTo(-reach, at).LineTo(reach, at)
 		}
-		d.SetStrokeColor(ui.Alpha(colors.Text(), 0.07)).SetLineWidth(1).Stroke()
+		d.SetStrokeColor(ui.Alpha(core.ColorText, 0.07)).SetLineWidth(1).Stroke()
 	}
 	lines := core.View{PointerEvents: core.PointerEventsNone,
 		Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), Overflow: core.Hidden},
 		Children: []core.Node{core.Canvas{Style: core.Style{FlexGrow: 1}, Draw: draw}}}
-	return core.View{Style: g.style.WithBg(core.ColorBackground), Children: append([]core.Node{lines}, g.children...)}
+	return core.View{Style: g.style.Merge(core.Style{Background: core.ColorBackground}), Children: append([]core.Node{lines}, g.children...)}
 }

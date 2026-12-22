@@ -171,6 +171,7 @@ func (t *testSurface) RightClick(at driver.Point) error {
 func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error {
 	t.scripted(func() {
 		t.w.engine.InputModality(driver.ModalityPointer)
+		t.w.pressAux(button, 0, at)
 		t.w.mouseButtonDown(button, at, mods)
 	})
 	return nil
@@ -180,6 +181,7 @@ func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods
 func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error {
 	t.scripted(func() {
 		t.w.mouseButtonUp(button, at, mods)
+		t.w.releaseAux(button, 0, at, mods)
 	})
 	return nil
 }
@@ -188,6 +190,7 @@ func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods d
 func (t *testSurface) BlurWindow() error {
 	t.onLoop(func() {
 		t.w.releaseKeys()
+		t.w.aux.Cancel()
 		t.w.releaseMouseButtons()
 		t.w.cancelPan()
 	})

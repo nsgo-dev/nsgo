@@ -22,7 +22,10 @@ type Native struct {
 	// set to nil. Values cross to Android as JSON. A prop whose value is
 	// an AnimatedNode is bound to it instead: the platform's frame clock
 	// hands the component its number or color on the frames it changes,
-	// with no work for the engine (driver.AnimatedPropSetter).
+	// with no work for the engine (driver.AnimatedPropSetter). A prop whose
+	// value is a *Ref reaches the component as the ID of the view it
+	// names, 0 until it mounts: the platform's own components, such as
+	// base.SplitView's on iOS, place those views.
 	Props     map[string]any
 	PropsFunc func() map[string]any
 	Style     Style
@@ -32,15 +35,23 @@ type Native struct {
 	OnEvent func(name string, data any)
 	// OnError receives an error when the platform cannot host native components,
 	// such as mini programs (matching errors.ErrUnsupported).
-	OnError    func(err error)
-	OnPress    func(PressEvent)
-	OnLayout   func(Bounds)
-	Ref        *Ref
-	Label      string
-	LabelFunc  func() string
-	LabelledBy []*Ref
-	Invalid    func() bool
-	TestID     string
+	OnError  func(err error)
+	OnPress  func(PressEvent)
+	OnLayout func(Bounds)
+	// Focusable, when set, says whether the component's view is a Tab stop
+	// on desktops, following what it reads. A component implementing
+	// NativeFocuser then hands the focus to its own controls, and the
+	// element stays focused while they hold it.
+	Focusable func() bool
+	// OnFocus and OnBlur follow the keyboard focus to and from the
+	// component's view and its own controls.
+	OnFocus, OnBlur func()
+	Ref             *Ref
+	Label           string
+	LabelFunc       func() string
+	LabelledBy      []*Ref
+	Invalid         func() bool
+	TestID          string
 }
 
 // Render implements Node.
@@ -66,7 +77,7 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 	t.setLabels(n, nil, v.LabelledBy)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
 	t.setRef(n, v.Ref)
-	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout})
+	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout, focus: v.OnFocus, blur: v.OnBlur})
 	n.setProps(driver.ViewProps{Label: v.Label, TestID: v.TestID})
 	if v.LabelFunc != nil {
 		t.bindAccessibilityText(cx, n, &n.ownProps().Label, v.LabelFunc)
@@ -74,6 +85,7 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 	if v.Invalid != nil {
 		t.bindBool(cx, n, v.Invalid, &n.ownProps().Invalid)
 	}
+	t.bindFocusable(cx, n, v.Focusable)
 	nn := &nativeNode{component: v.Component, props: v.Props, event: v.OnEvent, onError: v.OnError}
 	n.ownExtra().native = nn
 	if v.PropsFunc != nil {
@@ -82,6 +94,22 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 			t.touch(n)
 		})
 	}
+}
+
+// SplitViewComponent is base.SplitView's native component on iOS, a
+// UISplitViewController holding the views of the columns its props name.
+const SplitViewComponent = driver.SplitViewComponent
+
+// sendable is prop value v as it reaches the component: a *Ref as the ID
+// of the view it names.
+func sendable(v any) any {
+	if r, ok := v.(*Ref); ok {
+		if r == nil || r.n == nil || r.n.deleted {
+			return NodeID(0)
+		}
+		return r.n.id
+	}
+	return v
 }
 
 // changes returns the props that differ from those sent, or nil, and
@@ -94,7 +122,17 @@ func (nn *nativeNode) changes() map[string]any {
 		}
 		out[k] = v
 	}
-	for k, v := range nn.props {
+	props := nn.props
+	for _, v := range nn.props {
+		if _, ok := v.(*Ref); ok {
+			props = make(map[string]any, len(nn.props))
+			for k, v := range nn.props {
+				props[k] = sendable(v)
+			}
+			break
+		}
+	}
+	for k, v := range props {
 		if old, ok := nn.sent[k]; !ok || !reflect.DeepEqual(old, v) {
 			// A bound prop is not sent; a value replacing a node is.
 			if !isBound(v) {
@@ -103,13 +141,13 @@ func (nn *nativeNode) changes() map[string]any {
 		}
 	}
 	for k := range nn.sent {
-		if _, ok := nn.props[k]; !ok {
+		if _, ok := props[k]; !ok {
 			set(k, nil)
 		}
 	}
-	if out != nil || !maps.EqualFunc(nn.props, nn.sent, func(a, b any) bool { return reflect.DeepEqual(a, b) }) {
-		nn.sent = make(map[string]any, len(nn.props))
-		maps.Copy(nn.sent, nn.props)
+	if out != nil || !maps.EqualFunc(props, nn.sent, func(a, b any) bool { return reflect.DeepEqual(a, b) }) {
+		nn.sent = make(map[string]any, len(props))
+		maps.Copy(nn.sent, props)
 	}
 	return out
 }

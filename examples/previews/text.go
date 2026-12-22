@@ -11,7 +11,7 @@ func init() {
 		tr := words(cx)
 		n := core.NewSignal(cx, 3)
 		return column(
-			core.Text{Content: tr("Settings", "设置"), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)},
+			core.Text{Content: tr("Settings", "设置"), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}},
 			core.Text{ContentFunc: core.Format(tr("%d files", "%d 个文件"), n), Style: textMuted},
 			ui.Button{Text: tr("Add a file", "添加文件"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { n.Set(n.Get() + 1) }},
 		)
@@ -21,7 +21,7 @@ func init() {
 		l := newLog(cx)
 		openGuide := func(core.PressEvent) { l.text.Set(tr("Opened the guide", "已打开指南")) }
 		return column(
-			core.Text{Style: core.Style{FontSize: 15}.WithColor(core.ColorText), Spans: []core.Span{
+			core.Text{Style: core.Style{FontSize: 15, Color: core.ColorText}, Spans: []core.Span{
 				{Content: tr("Read the ", "开始前请阅读")},
 				{Content: tr("guide", "指南"), Style: core.Style{TextDecoration: core.TextDecorationUnderline}, OnPress: openGuide},
 				{Content: tr(" before you start.", "。")},

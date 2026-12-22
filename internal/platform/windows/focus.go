@@ -43,12 +43,16 @@ func (w *window) focusView(v *view) {
 	w.report(v, driver.Event{Kind: driver.EventFocus, ID: v.id})
 	w.uiaFocusChanged(v)
 	w.revealView(v)
+	if v.kind == driver.KindNative {
+		w.focusComponent(v, w.focusDir)
+	}
 }
 
 func (w *window) blurControl() {
 	if v := w.controlFocus; v != nil {
 		w.controlFocus = nil
 		w.keyMatcher.Reset()
+		w.blurComponent(v)
 		if !v.deleted {
 			w.report(v, driver.Event{Kind: driver.EventBlur, ID: v.id})
 		}

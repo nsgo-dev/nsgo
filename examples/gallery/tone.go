@@ -18,9 +18,9 @@ const (
 	ToneDown
 )
 
-// Role returns the tone's semantic DeferredColor without reading the current
-// palette, so callers can pass it directly to Style.WithColor, WithBg, or WithBorder.
-func (t Tone) Role() core.DeferredColor {
+// Role returns the tone's semantic Color without reading the current
+// palette, so callers can assign it directly on core.Style fields.
+func (t Tone) Role() core.Color {
 	switch t {
 	case ToneAccent:
 		return core.ColorAccent
@@ -39,9 +39,9 @@ func (t Tone) Role() core.DeferredColor {
 	}
 }
 
-// TextRole returns the tone's semantic DeferredColor for text and icons:
+// TextRole returns the tone's semantic Color for text and icons:
 // ColorText when neutral, otherwise Role.
-func (t Tone) TextRole() core.DeferredColor {
+func (t Tone) TextRole() core.Color {
 	if t == ToneNeutral {
 		return core.ColorText
 	}

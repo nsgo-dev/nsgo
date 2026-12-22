@@ -103,22 +103,15 @@ func Root(cx *core.Scope) core.Node {
 		activity.Set(a)
 	}
 	add := func(d int) func() { return func() { count.Update(func(n int) int { return n + d }) } }
-	// The page takes the theme's colors, which follow the appearance.
-	page := func() core.Style {
-		colors := cx.Theme().Light
-		if cx.Dark() {
-			colors = cx.Theme().Dark
-		}
-		return core.Style{Width: core.Pct(100), Height: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16, Padding: core.All(24),
-			Background: colors.Background, Color: colors.Text}
-	}
-	return core.View{StyleFunc: page, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return strconv.Itoa(count.Get()) }, Style: core.Style{FontSize: 56, FontWeight: core.FontWeightBold, FontVariant: core.FontTabularNums}, TestID: "count"},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+	return core.VStack(
+		core.Style{Width: core.Pct(100), Height: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Gap: 16, Padding: core.All(24), Background: core.ColorBackground, Color: core.ColorText},
+		core.Text{ContentFunc: core.Format("%d", count), Style: core.Style{FontSize: 56, FontWeight: core.FontWeightBold, FontVariant: core.FontTabularNums}, TestID: "count"},
+		core.HStack(core.Style{Gap: 8, AlignItems: core.AlignStretch},
 			ui.Button{Text: "−", Variant: ui.ButtonSecondary, OnPress: add(-1), TestID: "decrement"},
 			ui.Button{Text: "Reset", Variant: ui.ButtonSecondary, Disabled: func() bool { return count.Get() == 0 }, OnPress: func() { count.Set(0) }, TestID: "reset"},
 			ui.Button{Text: "+", OnPress: add(1), TestID: "increment"},
-		}},
+		),
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			text := "Start Live Activity"
 			if activity.Get() != nil {
@@ -127,7 +120,7 @@ func Root(cx *core.Scope) core.Node {
 			return ui.Button{Text: text, Variant: ui.ButtonSecondary, OnPress: toggle, TestID: "activity"}
 		}),
 		core.Text{ContentFunc: status.Get, Style: core.Style{FontSize: 12, Opacity: core.Alpha(0.6), TextAlign: core.TextAlignCenter}, MaxLines: 3, TestID: "status"},
-	}}
+	)
 }
 
 // entry is what the widgets show of the count, in each family.

@@ -36,7 +36,6 @@ type Actions struct {
 
 // Render implements core.Node.
 func (a Actions) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	copied := core.NewSignal(cx, false)
 	// gen counts copies, so a receipt that a later copy replaced hides
 	// nothing.
@@ -68,7 +67,7 @@ func (a Actions) Render(cx *core.Scope) core.Node {
 	var children []core.Node
 	if a.Text != nil || a.OnCopy != nil {
 		// One button says the receipt, so focus stays on it.
-		children = append(children, IconAction{Active: copied.Get, Tint: colors.Accent, OnPress: copies,
+		children = append(children, IconAction{Active: copied.Get, Tint: func() core.Color { return core.ColorAccent }, OnPress: copies,
 			LabelFunc: func() string {
 				if copied.Get() {
 					return locales.Copied(cx)

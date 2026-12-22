@@ -90,22 +90,18 @@ const (
 // auto At, the zero value, spreads the stop evenly between its neighbors.
 type ColorStop struct {
 	Color Color
-	// DeferredColor, when set, overrides Color and resolves against the
-	// view's text color before Paint turns the gradient into a GradientPaint.
-	DeferredColor DeferredColor
-	At            Length
+	At    Length
 }
 
 // Equal reports whether s and o describe the same color stop.
 func (s ColorStop) Equal(o ColorStop) bool {
-	return s.Color == o.Color && s.At == o.At && s.DeferredColor.Equal(o.DeferredColor)
+	return s == o
 }
 
 // WriteHash writes a structural hash of s into h.
 func (s ColorStop) WriteHash(h *maphash.Hash) {
 	maphash.WriteComparable(h, s.Color)
 	maphash.WriteComparable(h, s.At)
-	s.DeferredColor.WriteHash(h)
 }
 
 // GradientPaint is a gradient resolved against a box, what platforms
@@ -402,7 +398,19 @@ func colorDistance(a, b Color) int {
 
 // MixColors returns the color t of the way from a to b, mixed in space
 // with premultiplied alpha, as CSS's gradients and color-mix() mix.
+// When either operand is a deferred color, the mix is deferred until resolution.
 func MixColors(a, b Color, t float32, space ColorSpace) Color {
+	if a.IsDeferred() || b.IsDeferred() {
+		return makeDeferredColor(deferredColor{
+			kind:        deferredMix,
+			a:           a,
+			b:           b,
+			t:           canonicalFloat32(t),
+			scale:       1,
+			space:       space,
+			usesPalette: ColorUsesPalette(a) || ColorUsesPalette(b),
+		})
+	}
 	ar, ag, ab, aa := a.Components()
 	br, bg, bb, ba := b.Components()
 	f := float64(t)

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/nsgo-dev/nsgo"
@@ -40,7 +39,7 @@ func Root(cx *core.Scope) core.Node {
 		return "Preparing Picture in Picture"
 	}
 	return core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.All(24), Gap: 12}, Children: []core.Node{
+		core.VStack(core.Style{Padding: core.All(24), Gap: 12},
 			core.Text{Content: "Video", Style: ui.TypeHeading},
 			core.Video{Ref: video, Source: clip,
 				Controls: true, Repeat: true, Muted: true, PictureInPicture: true, AutoPictureInPicture: true,
@@ -55,7 +54,7 @@ func Root(cx *core.Scope) core.Node {
 			core.Text{ContentFunc: func() string { return status(scriptState.Get()) }, TestID: "script-status"},
 			ui.Button{Text: "Start script PiP", OnPress: script.StartPictureInPicture, Disabled: func() bool { return !scriptState.Get().Possible }, TestID: "start-script"},
 			ui.Button{Text: "Stop script PiP", OnPress: script.StopPictureInPicture},
-		}},
+		),
 		mobile.PictureInPicture{Ref: script, Size: core.Size{Width: 320, Height: 180}, OnState: scriptState.Set, TestID: "caption-pip",
 			PausedFunc: scriptPaused.Get, PositionFunc: scriptPosition.Get, DurationFunc: scriptDuration.Get,
 			OnPlay: func() { scriptPaused.Set(false) }, OnPause: func() { scriptPaused.Set(true) },
@@ -74,13 +73,13 @@ func Root(cx *core.Scope) core.Node {
 					OnProgress: func(position, _ time.Duration) { scriptPosition.Set(position) },
 					OnPlay:     func() { scriptPaused.Set(false) },
 					OnPause:    func(core.VideoPauseReason) { scriptPaused.Set(true) }},
-				core.View{Style: core.Style{
+				core.VStack(core.Style{
 					Position: core.Absolute, Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0),
 					Padding: core.All(12), Gap: 4, Background: core.RGBA(0x172033, .85), Color: core.RGB(0xffffff),
-				}, Children: []core.Node{
-					core.Text{ContentFunc: func() string { return fmt.Sprintf("Line %d", line.Get()) }},
+				},
+					core.Text{ContentFunc: core.Format("Line %d", line)},
 					core.Text{ContentFunc: text.Get, Style: core.Style{FontSize: 20}},
-				}},
+				),
 			},
 		},
 	}}

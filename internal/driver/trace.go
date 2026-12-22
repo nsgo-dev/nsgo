@@ -154,6 +154,7 @@ var itemNames = map[ItemKind]string{
 	ItemEditCommand:       "edit-command",
 	ItemAppIcon:           "app-icon",
 	ItemCommitComposition: "commit-composition",
+	ItemTreeOrder:         "tree-order",
 }
 
 // TraceLine is the item as traces print it: its kind, its view and what

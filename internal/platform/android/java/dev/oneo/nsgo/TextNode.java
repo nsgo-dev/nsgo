@@ -145,6 +145,37 @@ class TextNode extends BoundedLayout {
         return layout;
     }
 
+    /**
+     * Puts the box of the text's UTF-16 units from to to, in this view's
+     * pixels, in out: the lines' it spans, or a caret's, a pixel wide, for an
+     * empty range. False without a layout.
+     */
+    boolean rangeBox(int from, int to, RectF out) {
+        if (layout == null) return false;
+        int length = layout.getText().length();
+        from = Math.min(Math.max(from, 0), length);
+        to = Math.min(Math.max(to, from), length);
+        int first = layout.getLineForOffset(from);
+        int last = to > from ? layout.getLineForOffset(to - 1) : first;
+        float left, right;
+        if (first == last) {
+            float a = layout.getPrimaryHorizontal(from);
+            float b = to > from ? (to < layout.getLineEnd(first) || to == length ? layout.getPrimaryHorizontal(to) : layout.getLineRight(first)) : a + 1;
+            left = Math.min(a, b);
+            right = Math.max(a, b);
+            if (right - left < 1) right = left + 1;
+        } else {
+            left = Float.MAX_VALUE;
+            right = -Float.MAX_VALUE;
+            for (int line = first; line <= last; line++) {
+                left = Math.min(left, layout.getLineLeft(line));
+                right = Math.max(right, layout.getLineRight(line));
+            }
+        }
+        out.set(left + x, layout.getLineTop(first) + y, right + x, layout.getLineBottom(last) + y);
+        return true;
+    }
+
     /** Where the layout is drawn in the view, in pixels. */
     int textX() {
         return x;

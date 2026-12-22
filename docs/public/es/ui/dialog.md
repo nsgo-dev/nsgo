@@ -35,6 +35,8 @@ La app guarda si está abierto. `OnOpenChange` recibe cada petición de cierre, 
 
 `ui.Sheet` es un panel desde abajo. Una pulsación fuera, Escape o atrás llaman a `OnClose`; `CloseOnSwipe` añade deslizar hacia abajo.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) lo dejan reposar, y también la forma de hoja de `ui.Dialog`, en esas alturas: `DefaultDetent` elige la primera, `Detent` con `OnDetentChange` la controla, y el asa, que los lectores de pantalla ajustan, pasa entre ellas. `NoGrabber` oculta la de `ui.Dialog`.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

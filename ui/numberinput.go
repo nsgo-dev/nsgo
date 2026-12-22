@@ -128,19 +128,14 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 // look is in in ui's look: what a base form with a number input of its
 // own takes, a scrub handle it brings included.
 func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput {
-	colors := ColorsOf(cx)
-	in.InputStyle = TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(32), Padding: core.Symmetric(0, 10)})
-	in.InputStyleFunc = func() core.Style {
-		return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: colors.Now().Selection, CaretColor: colors.Accent()}
-	}
+	in.InputStyle = TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(32), Padding: core.Symmetric(0, 10),
+		Color: core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent})
 	in.Style = core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(fieldHeight(cx)), Width: core.Pt(160),
-		CornerRadius: RadiusControl, BorderWidth: 1, Overflow: core.Hidden, Transition: quick}
-	in.StyleFunc = func() core.Style {
-		return core.Style{BorderColor: colors.FieldBorder(), Background: colors.Field(),
-			Hover:    &core.Style{BorderColor: Mix(colors.FieldBorder(), colors.Text(), 0.25)},
-			Focus:    &core.Style{BorderColor: colors.Accent()},
-			Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: colors.Inset(), BorderColor: colors.Border()}}.Merge(n.Style)
-	}
+		CornerRadius: RadiusControl, BorderWidth: 1, Overflow: core.Hidden, Transition: quick,
+		BorderColor: ColorFieldBorder, Background: ColorField,
+		Hover:    &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
+		Focus:    &core.Style{BorderColor: core.ColorAccent},
+		Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: ColorInset, BorderColor: core.ColorBorder}}.Merge(n.Style)
 	if n.Leading != nil || n.LeadingText != "" {
 		in.Scrub = n.handle(cx)
 		if n.TestID != "" {
@@ -149,7 +144,9 @@ func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput 
 	}
 	if in.Scrub != nil {
 		in.ScrubStyle = TypeLabel.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(ButtonHeight - 6),
-			Padding: core.Edges{Left: 8}, Cursor: core.CursorColResize}).WithColor(core.ColorTextMuted)
+			Padding: core.Edges{Left: 8}, Cursor: core.CursorColResize,
+			Color: core.ColorTextMuted,
+		})
 		in.InputStyle.Padding.Left = 4
 	}
 	if !n.HideSteppers {
@@ -178,23 +175,18 @@ func (n NumberInput) minWidth(cx *core.Scope, handle bool) core.Points {
 // handle is what the leading handle shows.
 func (n NumberInput) handle(_ *core.Scope) core.Node {
 	if n.Leading != nil {
-		return core.Icon{SVGFunc: n.Leading, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2)}.WithColor(core.ColorTextMuted)}
+		return core.Icon{SVGFunc: n.Leading, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2), Color: core.ColorTextMuted}}
 	}
-	return core.Text{Content: n.LeadingText, MaxLines: 1, Style: TypeLabel.WithColor(core.ColorTextMuted)}
+	return core.Text{Content: n.LeadingText, MaxLines: 1, Style: TypeLabel.Merge(core.Style{Color: core.ColorTextMuted})}
 }
 
 // steppers draws in's buttons: stacked chevrons, or a minus and a plus in
 // the touch form.
 func (n NumberInput) steppers(cx *core.Scope, in *base.NumberInput) {
-	colors := ColorsOf(cx)
 	face := core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: quick, Borders: core.Edges{Left: 1},
-		Disabled: &core.Style{Cursor: core.CursorDefault}}
-	in.ButtonLook = func() core.Style {
-		c := colors.Now()
-		return core.Style{Color: c.Muted, BorderColors: core.EdgeColors{Left: c.Line, Top: c.Line},
-			Hover: &core.Style{Background: c.Hover, Color: c.Text}, Active: &core.Style{Background: c.Pressed},
-			FocusVisible: FocusRing(cx, -2), Disabled: &core.Style{Color: c.Faint, Background: transparent}}
-	}
+		Color: core.ColorTextMuted, BorderColors: core.EdgeColors{Left: ColorLine, Top: ColorLine},
+		Hover: &core.Style{Background: core.ColorSurfaceHover, Color: core.ColorText}, Active: &core.Style{Background: core.ColorSurfacePressed},
+		FocusVisible: FocusRing(-2), Disabled: &core.Style{Cursor: core.CursorDefault, Color: ColorFaint, Background: transparent}}
 	icon := func(svg func() *core.SVG) core.Node { return glyph(svg, iconSize-4) }
 	if !touchForm(cx) {
 		half := face.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(22)})

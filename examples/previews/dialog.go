@@ -37,7 +37,7 @@ func init() {
 		filters := core.NewSignal(cx, false)
 		unread, starred := core.NewSignal(cx, true), core.NewSignal(cx, false)
 		filterControls := []core.Node{
-			core.Text{Content: tr("Filters", "筛选"), Style: core.Style{FontSize: 17, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)},
+			core.Text{Content: tr("Filters", "筛选"), Style: core.Style{FontSize: 17, FontWeight: core.FontWeightBold, Color: core.ColorText}},
 			ui.Switch{Checked: unread.Get, OnChange: unread.Set, Label: tr("Unread only", "只看未读")},
 			ui.Switch{Checked: starred.Get, OnChange: starred.Set, Label: tr("Starred only", "只看星标")},
 		}

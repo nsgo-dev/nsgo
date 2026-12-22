@@ -142,6 +142,7 @@ func (s *surface) watchChanges() {
 	}
 	// A page that loses the focus or hides hears no key or mouse button come up, so every held one comes up then.
 	w.listeners.on(g, "blur", func(js.Value) {
+		s.aux.Cancel()
 		s.releaseKeys(driver.Modifiers{}, true)
 		s.releaseMouseButtons()
 	})
@@ -465,6 +466,7 @@ func (s *surface) environment() driver.Environment {
 		FontScale:               float32(length("width") / 16),
 		PixelRatio:              float32(g.Get("devicePixelRatio").Float()),
 		OS:                      driver.OSWeb,
+		AccessibilityDocuments:  true,
 		CanSetPageHead:          s.whole,
 		HasWebView:              true,
 		HasIsolatedWebDataStore: false,
@@ -511,7 +513,9 @@ func (s *surface) environment() driver.Environment {
 	}
 	// Check the inline declaration first. An unsupported system color would otherwise resolve to inherited text.
 	if w.probe.Get("style").Get("color").String() != "" {
-		env.AccentColor, _ = driver.ParseColor(css.Get("color").String())
+		if c, err := driver.ParseColor(css.Get("color").String()); err == nil && !c.IsDeferred() {
+			env.AccentColor = c
+		}
 	}
 	if lang := g.Get("navigator").Get("language"); lang.Type() == js.TypeString {
 		env.Locale = lang.String()

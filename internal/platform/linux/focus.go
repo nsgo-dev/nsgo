@@ -258,6 +258,7 @@ func (w *window) setControlFocus(v *view) {
 	if v != nil && v.events.Has(driver.EventFocus) {
 		w.engine.Dispatch(driver.Event{Kind: driver.EventFocus, ID: v.id})
 	}
+	w.nativeFocusChanged(old, v)
 }
 
 func controlFocusCallback(widget, pspec, data uintptr) {
@@ -268,6 +269,14 @@ func controlFocusCallback(widget, pspec, data uintptr) {
 	w, v := r.w, r.v
 	if top := w.toplevel(); top != 0 && gtkWindowGetFocus(top) == widget {
 		w.setControlFocus(v)
+	} else if w.controlFocus == v && v.nativeFocuser() != nil {
+		// A component that took the focus into its own widget keeps it:
+		// GTK names the window's new focus widget after this.
+		w.post(func() {
+			if top := w.toplevel(); w.controlFocus == v && !w.componentHolds(v) && (top == 0 || gtkWindowGetFocus(top) != v.widget) {
+				w.setControlFocus(nil)
+			}
+		})
 	} else if w.controlFocus == v {
 		w.setControlFocus(nil)
 	}
@@ -306,13 +315,23 @@ func (w *window) checkFocus() {
 }
 
 func (w *window) tab(back bool) bool {
+	dir := driver.NativeFocusForward
+	if back {
+		dir = driver.NativeFocusBackward
+	}
+	return w.tabFrom(w.focusedView(), back, dir)
+}
+
+// tabFrom is tab from cur, a component's view handing the focus on
+// included, moving the focus in direction dir.
+func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) bool {
 	modalScope := w.focusScope()
 	type tabStop struct {
 		view *view
 		part *canvasPart
 	}
-	current := tabStop{view: w.focusedView()}
-	if canvas, part := w.focusedCanvasPart(); part != nil {
+	current := tabStop{view: cur}
+	if canvas, part := w.focusedCanvasPart(); part != nil && cur == w.focusedView() {
 		current = tabStop{canvas, part}
 	}
 	scope := tabFocusScope(modalScope, current.view)
@@ -333,7 +352,7 @@ func (w *window) tab(back bool) bool {
 				}
 			}
 		}
-		for _, c := range v.children {
+		for _, c := range v.treeChildren() {
 			walk(c)
 		}
 	}
@@ -368,7 +387,9 @@ func (w *window) tab(back bool) bool {
 		gtkWidgetGrabFocus(stop.entry)
 		return true
 	}
+	w.focusDir = dir
 	w.focusView(stop)
+	w.focusDir = driver.NativeFocusProgrammatic
 	return true
 }
 

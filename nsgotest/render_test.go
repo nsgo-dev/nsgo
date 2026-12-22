@@ -71,3 +71,43 @@ func TestScopeRenderDrawingStubAndUnavailable(t *testing.T) {
 		t.Fatalf("decoded pixel = %v, want %v", c, want)
 	}
 }
+
+func TestRenderStandaloneResolvesSemanticColors(t *testing.T) {
+	if !canRenderDrawings() {
+		t.Skip("no windowless canvas player on this target")
+	}
+	light := core.DefaultTheme().Light
+	inset, _ := light.Color("inset")
+	cases := []struct {
+		name  string
+		color core.Color
+		want  core.Color
+	}{
+		{"accent", core.ColorAccent, light.Accent},
+		{"current", core.CurrentColor, light.Text},
+		{"inset", core.ThemeColor("inset"), inset},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &core.Drawing{}
+			d.SetFillColor(tc.color).FillRect(0, 0, 4, 4)
+			img, err := Render(d, core.Size{Width: 4, Height: 4}, 1)
+			if err != nil {
+				t.Fatalf("Render failed: %v", err)
+			}
+			got := img.RGBAAt(2, 2)
+			want := color.RGBA{
+				R: byte(tc.want >> 24),
+				G: byte(tc.want >> 16),
+				B: byte(tc.want >> 8),
+				A: byte(tc.want),
+			}
+			if got != want {
+				t.Fatalf("pixel = %v, want %v", got, want)
+			}
+			if !d.Ops[0].Color.IsDeferred() {
+				t.Fatal("Render mutated caller's deferred drawing")
+			}
+		})
+	}
+}

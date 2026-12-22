@@ -404,7 +404,7 @@ func (m *mounter) rasterizePNG() ([]byte, error) {
 }
 
 func rasterizeView(img *image.RGBA, v *view, origin driver.Point, clip image.Rectangle) {
-	if v == nil || v.style.Hidden || clip.Empty() {
+	if v == nil || v.viewStyle().Hidden || clip.Empty() {
 		return
 	}
 	f := v.frame
@@ -418,11 +418,11 @@ func rasterizeView(img *image.RGBA, v *view, origin driver.Point, clip image.Rec
 		int(math.Round(float64(x+f.Size.Width))),
 		int(math.Round(float64(y+f.Size.Height))),
 	)
-	if bg := driverRGBA(v.style.Background); bg.A > 0 {
+	if bg := driverRGBA(v.viewStyle().Background); bg.A > 0 {
 		fillRect(img, rect.Intersect(clip), bg)
 	}
 	if b := v.border(); b != (driver.Edges{}) {
-		bc := driverRGBA(v.style.BorderColor)
+		bc := driverRGBA(v.viewStyle().BorderColor)
 		if bc.A > 0 {
 			if t := int(math.Round(float64(b.Top))); t > 0 {
 				fillRect(img, image.Rect(rect.Min.X, rect.Min.Y, rect.Max.X, rect.Min.Y+t).Intersect(clip), bc)
@@ -439,7 +439,7 @@ func rasterizeView(img *image.RGBA, v *view, origin driver.Point, clip image.Rec
 		}
 	}
 	childClip := clip
-	if v.style.Clip || v.kind == driver.KindScroll {
+	if v.viewStyle().Clip || v.kind == driver.KindScroll {
 		childClip = clip.Intersect(rect)
 	}
 	childOrigin := driver.Point{X: x, Y: y}

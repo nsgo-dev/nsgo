@@ -521,6 +521,16 @@ struct Symbol: Equatable {
 	}
 }
 
+/// PathClip is a clip path's rectangle and corners, in the node's box.
+struct PathClip: Shape, Equatable {
+	let rect: CGRect
+	let radii: RectangleCornerRadii
+
+	func path(in box: CGRect) -> Path {
+		UnevenRoundedRectangle(cornerRadii: radii).path(in: rect.offsetBy(dx: box.minX, dy: box.minY))
+	}
+}
+
 /// Node is one view the engine mounted.
 @Observable final class Node: Identifiable {
 	let id: UInt32
@@ -543,6 +553,11 @@ struct Symbol: Equatable {
 	var inset = EdgeInsets()
 	/// transform moves the node from its own top left corner.
 	var transform = CGAffineTransform.identity
+	/// clipPath cuts the node, what it draws and its children to a
+	/// rounded rectangle in its box (Style.ClipPath); blur blurs them
+	/// before it, by the widest of its blur filters.
+	var clipPath: PathClip?
+	var blur = 0.0
 	/// draws says Go draws the node's look into ink, a rectangle in the
 	/// node's own coordinates; version changes each time it draws again.
 	var draws = false
@@ -696,6 +711,11 @@ struct Alert: Identifiable {
 					let radii = try RectangleCornerRadii(topLeading: r.f64(), bottomLeading: r.f64(), bottomTrailing: r.f64(), topTrailing: r.f64())
 					let inset = try EdgeInsets(top: r.f64(), leading: r.f64(), bottom: r.f64(), trailing: r.f64())
 					let t = try CGAffineTransform(a: r.f64(), b: r.f64(), c: r.f64(), d: r.f64(), tx: r.f64(), ty: r.f64())
+					let clipPath = try r.u8() != 0
+					let pathRect = try CGRect(x: r.f64(), y: r.f64(), width: r.f64(), height: r.f64())
+					let pathRadii = try RectangleCornerRadii(topLeading: r.f64(), bottomLeading: r.f64(), bottomTrailing: r.f64(), topTrailing: r.f64())
+					let blur = try r.f64()
+					let path: PathClip? = clipPath ? PathClip(rect: pathRect, radii: pathRadii) : nil
 					guard let n = nodes[id] else { continue }
 					if n.opacity != opacity { n.opacity = opacity }
 					if n.hidden != hidden { n.hidden = hidden }
@@ -703,6 +723,8 @@ struct Alert: Identifiable {
 					if n.radii != radii { n.radii = radii }
 					if n.inset != inset { n.inset = inset }
 					if n.transform != t { n.transform = t }
+					if n.clipPath != path { n.clipPath = path }
+					if n.blur != blur { n.blur = blur }
 				case .ink:
 					let id = try r.u32(), draws = try r.u8() != 0, ink = try r.rect()
 					guard let n = nodes[id] else { continue }
@@ -991,6 +1013,7 @@ struct NodeView: View {
 
 	var body: some View {
 		content
+			.modifier(NodeEffects(node: node))
 			.modifier(NodeAccess(node: node))
 			.opacity(node.hidden ? 0 : node.opacity)
 			.allowsHitTesting(!node.hidden && !node.leaving)
@@ -1038,6 +1061,22 @@ struct NodeView: View {
 				.frame(width: node.ink.width, height: node.ink.height)
 				.offset(x: node.ink.minX, y: node.ink.minY)
 				.allowsHitTesting(false)
+		}
+	}
+}
+
+/// NodeEffects blurs a node by its filters and cuts it to its clip path,
+/// in that order, as CSS draws a filter before clip-path.
+struct NodeEffects: ViewModifier {
+	let node: Node
+
+	// The blur stays on at a radius of 0, so a blur moving from none
+	// keeps the node's identity; a clip path comes and goes at once.
+	@ViewBuilder func body(content: Content) -> some View {
+		if let clip = node.clipPath {
+			content.blur(radius: node.blur).clipShape(clip)
+		} else {
+			content.blur(radius: node.blur)
 		}
 	}
 }

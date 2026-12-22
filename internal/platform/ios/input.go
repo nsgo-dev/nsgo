@@ -309,7 +309,9 @@ func (in *input) dispatchTextCommand(chars string, hidKeyCode int, flags uint, m
 	}
 	if v := views[in.field]; v != nil && v.surface != nil && v.surface.engine != nil {
 		s := v.surface
-		s.engine.InputModality(driver.ModalityKeyboard)
+		if !apple.Modifiers(flags).HoldsShortcut(false) {
+			s.engine.InputModality(driver.ModalityKeyboard)
+		}
 		if matchKeymap && s.dispatchKeyChord(apple.KeyNames(normalizeTextCommandKey(chars, hidKeyCode), flags)) {
 			return true
 		}
@@ -588,6 +590,7 @@ func (in *input) focusChanged(focused bool) {
 	in.focused = focused
 	v := views[in.field]
 	if focused {
+		v.surface.nativeFocusCame(v)
 		v.dispatch(driver.EventFocus)
 		in.selectionMoved()
 		v.surface.keepFocusedClear()

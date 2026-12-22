@@ -23,22 +23,22 @@ const (
 )
 
 // fill is the color a variant fills with.
-func (v MeterVariant) fill(colors Colors) core.Color {
+func (v MeterVariant) fill() core.Color {
 	switch v {
 	case MeterAccent:
-		return colors.Accent()
+		return core.ColorAccent
 	case MeterInfo:
-		return colors.Info()
+		return ColorInfo
 	case MeterWarn:
-		return colors.Warn()
+		return core.ColorWarning
 	case MeterDanger:
-		return colors.Danger()
+		return core.ColorDanger
 	case MeterUp:
-		return colors.Up()
+		return core.ColorSuccess
 	case MeterDown:
-		return colors.Down()
+		return ColorDown
 	}
-	return colors.Muted()
+	return core.ColorTextMuted
 }
 
 // Meter is a horizontal meter of Value, from 0 to 1, in its Variant, with a
@@ -50,14 +50,18 @@ type Meter struct {
 }
 
 // Render implements core.Node.
-func (m Meter) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
-	children := []core.Node{core.View{StyleFunc: func() core.Style {
-		return core.Style{Width: core.Pct(float32(min(max(m.Value(), 0), 1) * 100)), Height: core.Pt(6), CornerRadius: 3, Background: m.Variant.fill(colors)}
-	}}}
+func (m Meter) Render(_ *core.Scope) core.Node {
+	children := []core.Node{core.View{
+		Style: core.Style{Height: core.Pt(6), CornerRadius: 3, Background: m.Variant.fill()},
+		StyleFunc: func() core.Style {
+			return core.Style{Width: core.Pct(float32(min(max(m.Value(), 0), 1) * 100))}
+		},
+	}}
 	if m.Marker > 0 {
 		children = append(children, core.View{Style: core.Style{Position: core.Absolute, Left: core.Pct(float32(m.Marker * 100)), Top: core.Pt(-3),
-			Width: core.Pt(2), Height: core.Pt(12), CornerRadius: 1}.WithBg(core.ColorText)})
+			Width: core.Pt(2), Height: core.Pt(12), CornerRadius: 1,
+			Background: core.ColorText,
+		}})
 	}
-	return core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3}.WithBg(core.ColorBorder), Children: children}
+	return core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3, Background: core.ColorBorder}, Children: children}
 }

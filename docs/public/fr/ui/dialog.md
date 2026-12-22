@@ -35,6 +35,8 @@ L'application garde l'état ouvert. `OnOpenChange` entend chaque demande de ferm
 
 `ui.Sheet` est un panneau depuis le bas. Un appui à l'extérieur, Échap ou retour appelle `OnClose` ; `CloseOnSwipe` ajoute un balayage vers le bas.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) le posent, ainsi que la forme feuille de `ui.Dialog`, à ces hauteurs : `DefaultDetent` choisit la première, `Detent` avec `OnDetentChange` la contrôle, et la poignée, que les lecteurs d'écran ajustent, passe de l'une à l'autre. `NoGrabber` masque celle de `ui.Dialog`.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

@@ -46,32 +46,32 @@ func dayRange(cx *core.Scope, s *stock) core.Node {
 	p := func(v float64) string { return priceText(v, s) }
 	track := core.VStack(
 		core.Style{FlexGrow: 1, Height: core.Pt(16), JustifyContent: core.JustifyCenter},
-		core.View{Style: core.Style{Height: core.Pt(4), CornerRadius: 2}.WithBg(ui.ColorRaised)},
+		core.View{Style: core.Style{Height: core.Pt(4), CornerRadius: 2, Background: ui.ColorRaised}},
 		core.View{
-			Style: core.Style{Height: core.Pt(4), CornerRadius: 2}.WithBg(core.ColorBorder),
+			Style: core.Style{Height: core.Pt(4), CornerRadius: 2, Background: core.ColorBorder},
 			StyleFunc: func() core.Style {
 				l, h := at(q().low), at(q().high)
 				return core.Style{Position: core.Absolute, Left: core.Pct(float32(l * 100)), Width: core.Pct(float32((h - l) * 100))}
 			},
 		},
 		core.View{
-			Style: core.Style{Width: core.Pt(2), Height: core.Pt(12), Margin: core.Edges{Left: -1}, CornerRadius: 1}.WithBg(core.ColorTextMuted),
+			Style: core.Style{Width: core.Pt(2), Height: core.Pt(12), Margin: core.Edges{Left: -1}, CornerRadius: 1, Background: core.ColorTextMuted},
 			StyleFunc: func() core.Style {
 				return core.Style{Position: core.Absolute, Left: core.Pct(float32(at(q().prevClose) * 100))}
 			},
 		},
 		core.View{
-			Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 7, Position: core.Absolute, Left: core.Pt(-7), Animated: &core.AnimatedStyle{TranslateX: x}}.WithBorder(3, core.ColorBackground),
-			StyleFunc: func() core.Style { return core.Style{}.WithBg(toneOf(cx, q().last-q().prevClose)) },
+			Style:     core.Style{Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 7, Position: core.Absolute, Left: core.Pt(-7), Animated: &core.AnimatedStyle{TranslateX: x}, BorderWidth: 3, BorderColor: core.ColorBackground},
+			StyleFunc: func() core.Style { return core.Style{Background: toneOf(cx, q().last-q().prevClose)} },
 		},
 	)
 	track.OnLayout = func(b core.Bounds) { width = b.Size.Width; place() }
 	track.LabelFunc = func() string { return tr.StocksDayRange(p(q().low), p(q().high)) }
 	return core.HStack(
 		core.Style{Gap: 10},
-		core.Text{ContentFunc: func() string { return "L " + p(q().low) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: func() string { return "L " + p(q().low) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums, Color: core.ColorTextMuted}},
 		track,
-		core.Text{ContentFunc: func() string { return "H " + p(q().high) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: func() string { return "H " + p(q().high) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums, Color: core.ColorTextMuted}},
 	)
 }
 
@@ -115,28 +115,28 @@ func quoteBlock(cx *core.Scope, m *market, s *stock) core.Node {
 	if s.tick < 0.01 {
 		decimals = 3
 	}
-	toneColor := func() core.ColorSource { return toneOf(cx, change()) }
+	toneColor := func() core.Color { return toneOf(cx, change()) }
 	w := core.Pct(25)
 	return core.VStack(
 		core.Style{Padding: core.Edges{Top: 12, Right: 16, Bottom: 14, Left: 16}, Gap: 10},
 		core.HStack(
 			core.Style{Gap: 8},
-			core.Text{Content: s.name, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1}.WithColor(core.ColorTextMuted)},
-			core.Text{Content: sectorName, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+			core.Text{Content: s.name, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, Color: core.ColorTextMuted}},
+			core.Text{Content: sectorName, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 			liveDot(cx, m.running.Get, 6),
-			core.Text{ContentFunc: func() string { return marketTime(float64(m.clock.Get()), true) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)},
+			core.Text{ContentFunc: func() string { return marketTime(float64(m.clock.Get()), true) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums, Color: core.ColorTextMuted}},
 		),
 		core.HStack(
 			core.Style{Gap: 6},
-			core.Text{ContentFunc: func() string { return p(q().last) }, TestID: "stock-price", Style: core.Style{FontSize: 36, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -1}, StyleFunc: func() core.Style { return core.Style{}.WithColor(toneColor()) }},
+			core.Text{ContentFunc: func() string { return p(q().last) }, TestID: "stock-price", Style: core.Style{FontSize: 36, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -1}, StyleFunc: func() core.Style { return core.Style{Color: toneColor()} }},
 			core.VStack(
 				core.Style{Animated: &core.AnimatedStyle{Rotate: ui.Lerp(turn, 0, 180)}},
-				core.Icon{SVGFunc: lucide.ArrowUp, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}, StyleFunc: func() core.Style { return core.Style{}.WithColor(toneColor()) }},
+				core.Icon{SVGFunc: lucide.ArrowUp, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}, StyleFunc: func() core.Style { return core.Style{Color: toneColor()} }},
 			),
 			core.VStack(
 				core.Style{FlexGrow: 1, AlignItems: core.AlignEnd, Gap: 1},
-				core.Text{ContentFunc: func() string { return signed(percentOf(q()), 2) + "%" }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{}.WithColor(toneColor()) }},
-				core.Text{ContentFunc: func() string { return signed(change(), decimals) + tr.StocksToday() }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{}.WithColor(toneColor()) }},
+				core.Text{ContentFunc: func() string { return signed(percentOf(q()), 2) + "%" }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{Color: toneColor()} }},
+				core.Text{ContentFunc: func() string { return signed(change(), decimals) + tr.StocksToday() }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{Color: toneColor()} }},
 			),
 		),
 		dayRange(cx, s),
@@ -220,7 +220,7 @@ func rangesBlock(cx *core.Scope, m *market, s *stock) core.Node {
 func marketControl(cx *core.Scope, m *market) core.Node {
 	tr := locales.For(cx)
 	fin := ui.FinOf(cx)
-	active := core.Style{}.WithBg(core.ColorSurfacePressed)
+	active := core.Style{Background: core.ColorSurfacePressed}
 	toggle := core.Dynamic(func(*core.Scope) core.Node {
 		name, tint, lbl := lucide.Play, core.ColorAccent, tr.StocksResumeTheMarket()
 		if m.running.Get() {
@@ -234,7 +234,7 @@ func marketControl(cx *core.Scope, m *market) core.Node {
 			}
 		}, HitSlop: 6, Label: lbl, Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 15,
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Active: &active},
-			Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}.WithColor(tint)}}}
+			Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: tint}}}}
 	})
 	return core.View{
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Padding: core.Symmetric(0, 1), CornerRadius: 16, BorderWidth: 1},
@@ -271,7 +271,7 @@ func stockView(cx *core.Scope, m *market, s *stock, wide bool, split func() bool
 		return core.Text{ContentFunc: func() string {
 			st := m.stats.Get()
 			return tr.StocksSimulatedStats(fmt.Sprintf("%.2f", st[0]), fmt.Sprintf("%.0f", st[1]))
-		}, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(ui.ColorFaint), StyleFunc: func() core.Style {
+		}, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums, Color: ui.ColorFaint}, StyleFunc: func() core.Style {
 			return core.Style{Padding: core.Edges{Top: 8, Right: 16, Bottom: 96 + env.SafeArea().Bottom, Left: 16}}
 		}}
 	}
@@ -298,7 +298,7 @@ func stockView(cx *core.Scope, m *market, s *stock, wide bool, split func() bool
 		}}
 	} else {
 		body = core.Scroll{Style: core.Style{FlexGrow: 1}, TestID: "stock-scroll", Children: []core.Node{
-			core.Text{Content: s.code, Style: core.Style{Padding: core.Edges{Top: 14, Right: 16, Left: 16}, FontSize: 22, FontWeight: core.FontWeightBold, LetterSpacing: -0.3}.WithColor(core.ColorText)},
+			core.Text{Content: s.code, Style: core.Style{Padding: core.Edges{Top: 14, Right: 16, Left: 16}, FontSize: 22, FontWeight: core.FontWeightBold, LetterSpacing: -0.3, Color: core.ColorText}},
 			core.View{
 				StyleFunc: func() core.Style {
 					if split() {
@@ -323,7 +323,7 @@ func stockView(cx *core.Scope, m *market, s *stock, wide bool, split func() bool
 					core.View{
 						StyleFunc: func() core.Style {
 							if split() {
-								return core.Style{Width: core.Pt(380), Borders: core.Edges{Left: 1}, DeferredColors: &core.DeferredColors{BorderColors: core.DeferredEdgeColors{Left: ui.ColorLine}}}
+								return core.Style{Width: core.Pt(380), Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: ui.ColorLine}}
 							}
 							return core.Style{}
 						},
@@ -341,14 +341,14 @@ func stockView(cx *core.Scope, m *market, s *stock, wide bool, split func() bool
 		sheetNode = base.Dialog{Open: open.Get, Presentation: core.ModalFormSheet, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, Label: tr.StocksOrderTicket(),
 			BackdropStyle: core.Style{Background: ui.Black(0.4)},
 			PopupStyleFunc: func() core.Style {
-				return core.Style{Width: core.Pt(420), MaxWidth: core.Pct(100), Padding: core.All(20), CornerRadius: ui.RadiusCard, Shadows: fin.Menu().Shadows}.WithBg(core.ColorSurface)
+				return core.Style{Width: core.Pt(420), MaxWidth: core.Pct(100), Padding: core.All(20), CornerRadius: ui.RadiusCard, Shadows: fin.Menu().Shadows, Background: core.ColorSurface}
 			},
 			Children: []core.Node{core.Func(ticketView)}}
 	} else {
 		sheetNode = ui.Sheet{Open: open.Get, OnClose: func() { open.Set(false) }, Children: []core.Node{core.Func(ticketView)}}
 	}
 	return core.VStack(
-		fillPage.WithBg(core.ColorBackground),
+		fillPage.Merge(core.Style{Background: core.ColorBackground}),
 		body,
 		core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Borders: core.Edges{Top: 1}},
@@ -362,9 +362,9 @@ func stockView(cx *core.Scope, m *market, s *stock, wide bool, split func() bool
 			Children: []core.Node{
 				core.VStack(
 					core.Style{Width: core.Pt(92), Gap: 1},
-					core.Text{ContentFunc: func() string { return priceText(s.quote.Get().last, s) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)},
+					core.Text{ContentFunc: func() string { return priceText(s.quote.Get().last, s) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, Color: core.ColorText}},
 					core.Text{ContentFunc: func() string { return signed(percentOf(s.quote.Get()), 2) + "%" }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style {
-						return core.Style{}.WithColor(toneOf(cx, percentOf(s.quote.Get())))
+						return core.Style{Color: toneOf(cx, percentOf(s.quote.Get()))}
 					}},
 				),
 				ui.Cell{Child: ui.Button{Text: tr.StocksSell(), Variant: ui.ButtonSecondary, OnPress: func() { trade("sell") }}},

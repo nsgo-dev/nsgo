@@ -19,7 +19,7 @@ func (h LinkHint) Render(cx *core.Scope) core.Node {
 	var lines []core.Node
 	if h.Title != "" {
 		lines = append(lines, core.Text{Content: h.Title, MaxLines: 1, TestID: "link-hint-title",
-			Style: TypeCaption.Merge(core.Style{FontWeight: core.FontWeightSemibold, MaxWidth: core.Pt(480)}).WithColor(core.ColorBackground)})
+			Style: TypeCaption.Merge(core.Style{FontWeight: core.FontWeightSemibold, MaxWidth: core.Pt(480), Color: core.ColorBackground})})
 	}
 	if h.Head != "" || h.Rest != "" {
 		faded := core.ColorBackground.Faded(0.75)
@@ -27,12 +27,12 @@ func (h LinkHint) Render(cx *core.Scope) core.Node {
 		lines = append(lines, core.View{TestID: "link-hint-url",
 			Style: core.Style{Direction: core.Row, LayoutDirection: core.DirectionLTR, MinWidth: core.Pt(0)},
 			Children: []core.Node{
-				core.Text{Content: h.Head, MaxLines: 1, Style: TypeCaption.Merge(ltr).Merge(core.Style{FlexShrink: core.NoShrink}).WithColor(faded)},
+				core.Text{Content: h.Head, MaxLines: 1, Style: TypeCaption.Merge(ltr).Merge(core.Style{FlexShrink: core.NoShrink, Color: faded})},
 				core.Text{Content: h.Rest, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-					Style: TypeCaption.Merge(ltr).Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).WithColor(faded)},
+					Style: TypeCaption.Merge(ltr).Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: faded})},
 			}})
 	}
-	return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), Gap: 2}.WithBg(core.ColorText),
+	return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), Gap: 2, Background: core.ColorText},
 		StyleFunc: func() core.Style {
 			return core.Style{Shadows: FinOf(cx).Raised().Shadows}
 		},

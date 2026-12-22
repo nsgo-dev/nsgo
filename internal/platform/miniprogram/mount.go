@@ -109,6 +109,38 @@ type host interface {
 }
 
 // view is the mounter's record of one view.
+var zeroScrollConfig driver.ScrollConfig
+
+// viewStyle, viewProps and scrollConfig are v's style, props and a scroll
+// view's configuration, read-only.
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
+func (v *view) viewProps() *driver.ViewProps {
+	if v.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return v.props
+}
+
+func (v *view) scrollConfig() *driver.ScrollConfig {
+	if v.scroll == nil {
+		return &zeroScrollConfig
+	}
+	return v.scroll
+}
+
+// ownProps gives v props of their own to change in place.
+func (v *view) ownProps() *driver.ViewProps {
+	p := *v.viewProps()
+	v.props = &p
+	return v.props
+}
+
 type view struct {
 	id       driver.NodeID
 	kind     driver.ViewKind
@@ -118,14 +150,17 @@ type view struct {
 	framed   bool
 	// transition is set while a layout transition moves the frame.
 	transition bool
-	style      driver.ViewStyle
-	css        string // as last sent
-	animated   driver.AnimatedValues
-	acss       string // as last sent
+	// style, props and scroll are the batch's, shared rather than copied;
+	// nil stands for the zero value (viewStyle, viewProps, scrollConfig),
+	// and ownProps copies them before a change in place.
+	style    *driver.ViewStyle
+	css      string // as last sent
+	animated driver.AnimatedValues
+	acss     string // as last sent
 	// shift is a sticky cell's from its frame.
 	shift           driver.Point
 	events          driver.EventMask
-	props           driver.ViewProps
+	props           *driver.ViewProps
 	ax              string // last sent accessibility JSON, empty for none
 	overflow        driver.Bounds
 	transformedKids bool
@@ -139,7 +174,7 @@ type view struct {
 	// refreshable and refreshing are a scroll view's pull to refresh, as the app last configured it.
 	refreshable, refreshing bool
 	horizontal              bool
-	scrollBehavior          driver.ScrollBehavior
+	scroll                  *driver.ScrollConfig
 	applied                 uint32
 	sticky                  []driver.StickyCell
 	// A text field's edits by the user, the value it shows, its configuration and whether the automation selected all of it.
@@ -173,10 +208,10 @@ type view struct {
 
 // border returns the width of each side of v's border.
 func (v *view) border() driver.Edges {
-	if v.style.Borders != (driver.Edges{}) {
-		return v.style.Borders
+	if v.viewStyle().Borders != (driver.Edges{}) {
+		return v.viewStyle().Borders
 	}
-	return driver.All(v.style.BorderWidth)
+	return driver.All(v.viewStyle().BorderWidth)
 }
 
 type mounter struct {
@@ -353,7 +388,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		for len(m.views) <= int(it.ID) {
 			m.views = append(m.views, nil)
 		}
-		v := &view{id: it.ID, kind: it.View, style: driver.DefaultViewStyle}
+		v := &view{id: it.ID, kind: it.View, style: &driver.DefaultViewStyle}
 		m.views[it.ID] = v
 		if m.emitOps {
 			m.o.op("c", it.ID).str(kindName(it.View))
@@ -523,7 +558,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		}
 		if resized {
 			// Gradients are resolved against the box.
-			if e := v.style.Effects; e != nil && (len(e.Gradients) > 0 || e.Mask != nil) {
+			if e := v.viewStyle().Effects; e != nil && (len(e.Gradients) > 0 || e.Mask != nil) {
 				m.sendStyle(v)
 			}
 			if v.kind == driver.KindCanvas {
@@ -532,20 +567,20 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			if v.pixelImage != nil {
 				m.placePixelImage(v)
 			}
-			if v.image != nil && v.style.TintColor != 0 {
+			if v.image != nil && v.viewStyle().TintColor != 0 {
 				m.sendImage(v)
 			}
 		}
 	case driver.ItemViewStyle:
 		old := v.border()
-		oldTint := v.style.TintColor
-		anim := v.style.Animation
-		v.style = *it.ViewStyle
+		oldTint := v.viewStyle().TintColor
+		anim := v.viewStyle().Animation
+		v.style = it.ViewStyle
 		m.sendStyle(v)
-		if v.style.TintColor != oldTint {
+		if v.viewStyle().TintColor != oldTint {
 			if v.pixelImage != nil {
-				v.pixelTint = v.style.TintColor
-				m.h.imagePixels(v.id, v.pixelImage.Source.Pixels, v.style.TintColor)
+				v.pixelTint = v.viewStyle().TintColor
+				m.h.imagePixels(v.id, v.pixelImage.Source.Pixels, v.viewStyle().TintColor)
 			}
 			if v.image != nil {
 				m.sendImage(v)
@@ -563,21 +598,21 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			if v.pixelImage != nil {
 				m.placePixelImage(v)
 			}
-			if v.image != nil && v.style.TintColor != 0 && v.style.TintColor == oldTint {
+			if v.image != nil && v.viewStyle().TintColor != 0 && v.viewStyle().TintColor == oldTint {
 				m.sendImage(v)
 			}
 		}
-		if !v.style.Animation.Equal(anim) {
+		if !v.viewStyle().Animation.Equal(anim) {
 			m.keyframes(v)
 		}
 		if v.animated.Set != 0 {
 			m.animator.Touch(v.id)
 		}
 	case driver.ItemViewProps:
-		boxNone := v.props.PointerEvents == driver.PointerEventsBoxNone
-		v.props = *it.ViewProps
+		boxNone := v.viewProps().PointerEvents == driver.PointerEventsBoxNone
+		v.props = it.ViewProps
 		m.sendStyle(v)
-		if boxNone != (v.props.PointerEvents == driver.PointerEventsBoxNone) {
+		if boxNone != (v.viewProps().PointerEvents == driver.PointerEventsBoxNone) {
 			for _, c := range v.children {
 				m.sendStyle(c)
 			}
@@ -585,7 +620,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		m.sendAccess(v)
 		m.sendEvents(v)
 	case driver.ItemAccessibilityLabel:
-		v.props.Label = it.Value
+		v.ownProps().Label = it.Value
 		m.sendAccess(v)
 	case driver.ItemEvents:
 		v.events = it.Events
@@ -667,7 +702,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		}
 	case driver.ItemScrollConfig:
 		v.horizontal = it.Scroll().Horizontal
-		v.scrollBehavior = it.Scroll().Behavior
+		v.scroll = it.Scroll()
 		refreshing := v.refreshing
 		v.refreshable, v.refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
 		if m.scrollChanged != nil && refreshing != v.refreshing {
@@ -733,9 +768,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		m.stick(v)
 	case driver.ItemImage:
 		if it.Image().Source.Pixels != nil && m.h.supportsPixelImages() {
-			if v.pixelImage == nil || v.pixelImage.Source.Pixels != it.Image().Source.Pixels || v.pixelTint != v.style.TintColor {
-				v.pixelTint = v.style.TintColor
-				m.h.imagePixels(v.id, it.Image().Source.Pixels, v.style.TintColor)
+			if v.pixelImage == nil || v.pixelImage.Source.Pixels != it.Image().Source.Pixels || v.pixelTint != v.viewStyle().TintColor {
+				v.pixelTint = v.viewStyle().TintColor
+				m.h.imagePixels(v.id, it.Image().Source.Pixels, v.viewStyle().TintColor)
 			}
 			if v.pixelImage == nil && m.emitOps {
 				m.o.op("im", v.id).str("").str("").str("")
@@ -900,7 +935,7 @@ func (m *mounter) sendImage(v *view) {
 		m.h.releaseView(v.id)
 	}
 	v.imageSent = src != ""
-	if v.style.TintColor != 0 && src != "" {
+	if v.viewStyle().TintColor != 0 && src != "" {
 		maskURL := m.h.imageMaskURL(c.Source)
 		if maskURL == "" {
 			maskURL = src
@@ -924,7 +959,7 @@ func (m *mounter) imageLoaded(id driver.NodeID, width, height driver.Points) {
 		natural := driver.Size{Width: width, Height: height}
 		if natural != v.imageNatural {
 			v.imageNatural = natural
-			if v.image != nil && v.style.TintColor != 0 {
+			if v.image != nil && v.viewStyle().TintColor != 0 {
 				m.sendImage(v)
 				m.flush()
 			}
@@ -1024,7 +1059,7 @@ func (m *mounter) sendAccess(v *view) {
 		m.dirty = true
 		return
 	}
-	data := accessJSON(v.kind, &v.props)
+	data := accessJSON(v.kind, v.viewProps())
 	s := string(data)
 	if s == v.ax {
 		return
@@ -1055,7 +1090,7 @@ func (m *mounter) sendEvents(v *view) {
 		return
 	}
 	ev := v.events
-	if v.props.PointerEvents == driver.PointerEventsNone {
+	if v.viewProps().PointerEvents == driver.PointerEventsNone {
 		ev = 0
 	}
 	bits := 0
@@ -1073,7 +1108,7 @@ func (m *mounter) sendEvents(v *view) {
 		bits |= touchFollow
 		// A pan that fails on vertical drags leaves them to the scroll
 		// views around it; others keep the drags they start.
-		pa := v.props.PanActivation
+		pa := v.viewProps().PanActivation
 		if (ev.Has(driver.EventPan) || m.animator.PanBound(v.id)) && pa.FailOffsetY == 0 && pa.ActiveOffsetX == 0 {
 			bits |= touchCapture
 		}
@@ -1296,7 +1331,7 @@ func (m *mounter) keyframes(v *view) {
 		m.dirty = true
 		return
 	}
-	a := v.style.Animation
+	a := v.viewStyle().Animation
 	d, frames := a.Cycle()
 	if d <= 0 || m.reduce {
 		m.o.op("ka", v.id).null()
@@ -1562,7 +1597,7 @@ func (m *mounter) send(v *view, ev driver.Event) {
 // id at page point page.
 func (m *mounter) press(id driver.NodeID, kind driver.EventKind, page driver.Point) {
 	v := m.view(id)
-	if v == nil || v.props.Disabled && kind == driver.EventPress {
+	if v == nil || v.viewProps().Disabled && kind == driver.EventPress {
 		return
 	}
 	if kind == driver.EventPress && m.selecting != nil && !m.selectionContains(page) {

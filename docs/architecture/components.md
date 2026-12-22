@@ -106,7 +106,7 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 | A trigger's role and presses bound on the app's element | A view around it, `Class` and `Style` the view's | Go's `core.Node` cannot be changed from outside, so frames count from the view |
 | `value` as `null` or absent, `Date` an enum | `Value func() *string`, `DateValue` with `Range` and zero times unset | Go's zero values |
 | `searchable`, `filterable`, `separator` | `Command.NoSearch`, `NoFilter`, `NoSeparator`; `Combobox.NoFilter` | Go's zero value is the default |
-| `popupMacos`, `popupWindows` on popups | `PopupStyle.BackdropMaterial` | NSGo carries backdrop material on `core.Style` rather than per-OS view props; macOS applies it now and Windows popup windows track it in [#5207](https://github.com/nsgo-dev/nsgo/issues/5207) |
+| `popupMacos`, `popupWindows` on popups | `PopupStyle.BackdropMaterial` | NSGo carries backdrop material on `core.Style` rather than per-OS view props; macOS and Windows 11 popup windows apply it |
 | Menus and dropdowns as sheets on touch screens, a dock compact below 600 points | `Presentation` and `dock.Area.Compact`, a popup and docked panels unless the app asks | `base` changes nothing by device ([principles](../../AGENTS.md#principles)) |
 | A `DateMatcher` of days, bounds or a function | `DisabledMatcher func(time.Time) bool`, made by `DaysOfWeek`, `DatesOutside` and `DatesBetween` | A Go function says all of them |
 | A JS matcher asked in the next turn | Asked as a day is read, once per date | Handlers run synchronously here |
@@ -230,11 +230,13 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 
 ## Split views
 
-`SplitView` follows NSH's `SplitView` outside iOS: a sidebar, an optional content column and the detail, each the app's `Nav` stack, which `ColumnVisibility` (all, double column, detail only) shows and hides.
+`SplitView` follows NSH's `SplitView`: a sidebar, an optional content column and the detail, each the app's `Nav` stack, which `ColumnVisibility` (all, double column, detail only) shows and hides. `Visibility` left nil keeps its own, starting with all columns and following the user; `OnVisibilityChange` reports what the user shows.
 
-- The columns are two `ResizablePanelGroup`s, the sidebar beside one splitting the content and the detail, so the sidebar's handle takes from the detail and keeps the content column, as NSH's left dock and center do. `SplitColumnWidth` normalizes as NSH's: bounds that are not positive and finite are unset, `Min` shrinks to `Max`, `Ideal` clamps, and an unset `Min` is the smaller of `PanelMinSize` and `Ideal`.
+- Outside iOS, the columns are two `ResizablePanelGroup`s, the sidebar beside one splitting the content and the detail, so the sidebar's handle takes from the detail and keeps the content column, as NSH's left dock and center do. `SplitColumnWidth` normalizes as NSH's: bounds that are not positive and finite are unset, `Min` shrinks to `Max`, `Ideal` clamps, and an unset `Min` is the smaller of `PanelMinSize` and `Ideal`.
 - NSH collapses to one column by the window's size class, below 600 points; NSGo changes nothing by device, so the window's width below the app's `CompactWidth` does. Hidden columns stay mounted with `Display: None`, so each stack keeps its pages, and the shown one fills the view whatever its bounds.
-- Goal: on iOS, NSH's columns are a `UISplitViewController`'s, whose sidebar floats in Liquid Glass and collapses into one navigation stack; NSGo's are the same resizable columns on every target so far ([#5041](https://github.com/nsgo-dev/nsgo/issues/5041), with a styled `ui` form and a gallery demo).
+- On iOS (not simulated), the columns are a `UISplitViewController`'s (`driver.SplitViewComponent`), as NSH's: `base` renders each column in an absolute box positioned from the split's `layout` event, and the backend adopts the boxes into the column controllers, so core still lays out and draws every page. The sidebar floats in Liquid Glass and opens with the edge swipe; the sidebar button is NSGo's own `sidebar.leading` item with `base`'s labels, since `displayModeButtonItem` draws blank outside UIKit's bars, placed in the first shown column's bar. `SplitColumnWidth` maps to the preferred, minimum and maximum column widths.
+- Below `CompactWidth`, the backend overrides the split's horizontal size class to compact rather than reading the device's, so the columns collapse into one navigation stack, each column's pages after the previous one's; going back from a column's first page shows the previous column and reports its visibility.
+- `ui.SplitView` gives the sidebar the chrome color (none on iOS, where it is glass), the content and detail the background, and the handles the border color.
 
 ## Dock
 

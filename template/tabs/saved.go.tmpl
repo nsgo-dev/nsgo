@@ -30,7 +30,7 @@ func savedTab(cx *core.Scope, s *state) core.Node {
 		return page(cx, "Saved", "saved-page", nil, core.Show{
 			When: func() bool { return len(s.savedArticles()) == 0 },
 			Then: func(*core.Scope) core.Node {
-				return core.Text{Content: "Nothing saved yet. Save an article from its page.", Style: core.Style{}.WithColor(core.ColorTextMuted), TestID: "saved-empty"}
+				return core.Text{Content: "Nothing saved yet. Save an article from its page.", Style: core.Style{Color: core.ColorTextMuted}, TestID: "saved-empty"}
 			},
 			Else: func(*core.Scope) core.Node {
 				return ui.FormSection{Children: []core.Node{

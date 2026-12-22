@@ -8,8 +8,8 @@ order: 42
 `core.Text` vẽ một dòng hoặc đoạn văn bản; `core.Format` định dạng signal và hàm lấy giá trị cho `ContentFunc`, còn màu ngữ nghĩa theo chủ đề.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` cũng nhận `MaxLines`, `EllipsizeMode` và `Spans`:

@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Un campo di testo con il focus passa Tab e Maiusc+Tab (solo nei campi a riga singola) e F1–F24 all’`OnKeyDown` delle viste che lo circondano, dalla più vicina, prima che il suo Tab sposti il focus. Tiene tutti gli altri tasti e non ne passa nessuno mentre un metodo di input compone.
+
 ## Tasti e pulsanti del mouse
 
 I giochi leggono invece i tasti: `core.KeyHeld(cx, "left")` e `core.KeysDown(cx)` leggono cosa è premuto, in un loop di frame:
@@ -57,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` legge una posizione fisica, qualunque sia il layout; `core.KeyCodeLabel` dà la sua etichetta sulla tastiera dell'utente.
 - `View.OnMouseDown` e `OnMouseUp` riportano ogni pulsante del mouse su desktop e web; `core.MouseButtonHeld` li legge.
+- `View.OnAuxClick` riceve un clic del pulsante destro, centrale, indietro, avanti o di un altro dopo `OnMouseUp`, salvo che lo prenda un menu contestuale.
 
 ## Blocco del puntatore
 

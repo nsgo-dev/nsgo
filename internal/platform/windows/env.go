@@ -230,6 +230,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 
 	return driver.Environment{
 		LaunchedAtLogin:         w.opts.LaunchedAtLogin,
+		TreeOrder:               true,
 		DeviceName:              deviceName,
 		DeviceModel:             deviceModel,
 		HardwareConcurrency:     hardwareConcurrency,
@@ -250,6 +251,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Displays:                displays,
 		DisplayID:               displayID,
 		OS:                      driver.OSWindows,
+		AccessibilityDocuments:  true,
 		HasWebView:              true,
 		HasIsolatedWebDataStore: true,
 		WebViewCapabilities: driver.WebViewCapabilities{
@@ -275,6 +277,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WindowFrame:           w.windowFrame(),
 		NativeWindow:          w.nativeWindow(),
 		CanDockPanels:         !w.embedded,
+		PopupMaterials:        hostBackdrops(),
 		WindowCapabilities:    w.windowCapabilities(),
 		Lifecycle:             w.lifecycle(),
 		LowPowerMode:          lowPowerMode(),

@@ -338,8 +338,10 @@ type surface struct {
 	scrollTargetCap     atomic.Bool
 	panScrollHandoffCap atomic.Bool
 	activeDescendantCap atomic.Bool
-	imageStillCap       atomic.Bool
-	imageFileCap        atomic.Bool
+	// documentCap is set once the runtime's environment says it reads a custom editor's document (capAccessibilityDocument).
+	documentCap   atomic.Bool
+	imageStillCap atomic.Bool
+	imageFileCap  atomic.Bool
 	// alertInputCap is set once the runtime's environment says it reads an alert's text field (capAlertInput).
 	alertInputCap       atomic.Bool
 	deviceCredentialCap atomic.Bool
@@ -437,7 +439,7 @@ func connect(opts Options) *surface {
 		in:            in,
 		out:           out,
 		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, HasWebView: true, WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true}, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
+		env:           driver.Environment{OS: driver.OSAndroid, AccessibilityDocuments: true, HasWebView: true, WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true}, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
 		main:          treeView{images: map[driver.NodeID]*imageView{}},
 		overlays:      map[uint32]*overlay{},
 		pendingScenes: map[uint32]*overlay{},
@@ -857,6 +859,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.scrollTargetCap.Store(sixth&capScrollTarget != 0)
 			s.panScrollHandoffCap.Store(seventh&capPanScrollHandoff != 0)
 			s.activeDescendantCap.Store(seventh&capActiveDescendant != 0)
+			s.documentCap.Store(seventh&capAccessibilityDocument != 0)
 			s.imageStillCap.Store(sixth&capImageStill != 0)
 			s.imageFileCap.Store(seventh&capImageFile != 0)
 			s.alertInputCap.Store(seventh&capAlertInput != 0)
@@ -2255,7 +2258,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.protocolFeatures.Load()&featSelectionHighlight != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.protocolFeatures.Load()&featSelectionHighlight != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2785,8 +2788,8 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 }
 
 var (
-	defaultsOnce [8]sync.Once
-	defaultsVal  [8][]byte
+	defaultsOnce [16]sync.Once
+	defaultsVal  [16][]byte
 )
 
 // defaults are a new view's style and props as writeViewStyle and
@@ -2794,10 +2797,10 @@ var (
 // NsgoView starts each view it creates in them, with no events, so the
 // core sends neither for a view that keeps them.
 func defaults(sendScrollTarget, sendPanScrollHandoff bool) []byte {
-	return defaultsWith(sendScrollTarget, sendPanScrollHandoff, false)
+	return defaultsWith(sendScrollTarget, sendPanScrollHandoff, false, false)
 }
 
-func defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant bool) []byte {
+func defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument bool) []byte {
 	idx := 0
 	if sendScrollTarget {
 		idx |= 1
@@ -2808,11 +2811,14 @@ func defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant b
 	if sendActiveDescendant {
 		idx |= 4
 	}
+	if sendDocument {
+		idx |= 8
+	}
 	defaultsOnce[idx].Do(func() {
 		style, props := driver.DefaultViewStyle, driver.ViewProps{}
 		var sw, pw writer
 		writeViewStyle(&sw, &style)
-		writeViewPropsFull(&pw, &props, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant)
+		writeViewPropsFull(&pw, &props, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument)
 		var w writer
 		w.u32(uint32(len(sw.buf)))
 		w.buf = append(w.buf, sw.buf...)
@@ -2837,15 +2843,15 @@ func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendC
 }
 
 func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeBatchFull(w, b, first, sendScrollTarget, sendPanScrollHandoff, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, true, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
+	encodeBatchFull(w, b, first, sendScrollTarget, sendPanScrollHandoff, false, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, true, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
 	if first {
-		w.buf = append(w.buf, defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant)...)
+		w.buf = append(w.buf, defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument)...)
 	}
 	w.u32(uint32(len(b.Items)))
 	for i := range b.Items {
@@ -2933,7 +2939,7 @@ func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 		case driver.ItemEvents:
 			w.u64(ids.mask(it.Events))
 		case driver.ItemViewProps:
-			writeViewPropsFull(w, it.ViewProps, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant)
+			writeViewPropsFull(w, it.ViewProps, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument)
 		case driver.ItemScrollConfig:
 			writeScrollConfig(w, it.Scroll())
 		case driver.ItemScrollContent:

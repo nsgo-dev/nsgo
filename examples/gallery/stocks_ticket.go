@@ -26,7 +26,6 @@ type banner struct {
 }
 
 func newBanner(cx *core.Scope) banner {
-	colors := ui.ColorsOf(cx)
 	t := core.NewAnimatedValue(cx, 0)
 	type msg struct {
 		title, detail string
@@ -43,37 +42,37 @@ func newBanner(cx *core.Scope) banner {
 	}
 	check := func() core.Color {
 		if cx.Dark() {
-			return colors.OnLight()
+			return ui.ColorOnLight
 		}
 		return core.RGB(0xffffff)
 	}
 	detailColor := func() core.Color {
 		if cx.Dark() {
-			return ui.Mix(colors.Faint(), colors.Background(), 0.5)
+			return ui.Mix(ui.ColorFaint, core.ColorBackground, 0.5)
 		}
-		return colors.Faint()
+		return ui.ColorFaint
 	}
 	view := core.HStack(
 		core.Style{Gap: 12, Padding: core.All(14), CornerRadius: ui.RadiusInset + 3, BorderCurve: core.BorderCurveContinuous, Opacity: core.Alpha(0.001), Position: core.Absolute, Top: core.Pt(10), Left: core.Pt(16), Right: core.Pt(16), Animated: &core.AnimatedStyle{
 			Opacity:    core.Interpolate(t, core.Interpolation{Input: []float64{0, 0.3, 1}, Output: []float64{0, 1, 1}}),
 			TranslateY: ui.Lerp(t, -90, 0), Scale: ui.Lerp(t, 0.92, 1),
-		}}.WithBg(ui.ColorLight),
+		}, Background: ui.ColorLight},
 		core.View{
 			Style: core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style {
 				if message.Get().side == "sell" {
-					return core.Style{}.WithBg(ui.ColorDown)
+					return core.Style{Background: ui.ColorDown}
 				}
-				return core.Style{}.WithBg(core.ColorSuccess)
+				return core.Style{Background: core.ColorSuccess}
 			},
 			Children: []core.Node{
-				core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}, StyleFunc: func() core.Style { return core.Style{}.WithColor(check()) }},
+				core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}, StyleFunc: func() core.Style { return core.Style{Color: check()} }},
 			},
 		},
 		core.VStack(
 			core.Style{FlexGrow: 1, Gap: 2},
-			core.Text{ContentFunc: func() string { return message.Get().title }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(ui.ColorOnLight)},
-			core.Text{ContentFunc: func() string { return message.Get().detail }, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{}.WithColor(detailColor()) }},
+			core.Text{ContentFunc: func() string { return message.Get().title }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ui.ColorOnLight}},
+			core.Text{ContentFunc: func() string { return message.Get().detail }, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{Color: detailColor()} }},
 		),
 	)
 	view.PointerEvents = core.PointerEventsNone
@@ -82,14 +81,14 @@ func newBanner(cx *core.Scope) banner {
 
 // ticketLine is a line of the review: a label and a value.
 func ticketLine(lbl string, value func() string, strong bool) core.Node {
-	val := core.Text{ContentFunc: value, Style: core.Style{FontSize: 14, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)}
+	val := core.Text{ContentFunc: value, Style: core.Style{FontSize: 14, FontVariant: core.FontTabularNums, Color: core.ColorText}}
 	if strong {
 		val.Style.FontSize = 17
 		val.Style.FontWeight = core.FontWeightSemibold
 	}
 	return core.HStack(
 		core.Style{AlignItems: core.AlignBaseline, MinHeight: core.Pt(24)},
-		core.Text{Content: lbl, Style: core.Style{FontSize: 13, FlexGrow: 1}.WithColor(core.ColorTextMuted)},
+		core.Text{Content: lbl, Style: core.Style{FontSize: 13, FlexGrow: 1, Color: core.ColorTextMuted}},
 		val,
 	)
 }
@@ -124,7 +123,7 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 	nudge := func(steps float64) {
 		limit.Set(math.Max(s.tick, math.Round(limit.GetUntracked()/s.tick+steps)*s.tick))
 	}
-	toneRole := func() core.ColorSource {
+	toneRole := func() core.Color {
 		if sd.Get() == "buy" {
 			return core.ColorSuccess
 		}
@@ -142,7 +141,7 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 				Style:     core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: ui.RadiusControl, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, BorderWidth: 1},
 				StyleFunc: func() core.Style { return fin.Pill().Style() },
 				Children: []core.Node{
-					core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorText)},
+					core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.ColorText}},
 				},
 			},
 		}}
@@ -156,17 +155,17 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 		}
 		chips = append(chips, ui.Cell{Child: ui.Press{OnPress: func() { quantity.Set(q) }, Label: tr.StocksShares(int(q)), Selected: on, Children: []core.Node{
 			core.View{
-				Style: core.Style{Height: core.Pt(44), CornerRadius: ui.RadiusControl, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+				Style: core.Style{Height: core.Pt(44), CornerRadius: ui.RadiusControl, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 				StyleFunc: func() core.Style {
 					if on() {
-						return core.Style{Background: tints.Accent()}.WithBorderColor(core.ColorAccent)
+						return core.Style{Background: tints.Accent(), BorderColor: core.ColorAccent}
 					}
 					return core.Style{}
 				},
 				Children: []core.Node{
-					core.Text{Content: lbl, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText), StyleFunc: func() core.Style {
+					core.Text{Content: lbl, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}, StyleFunc: func() core.Style {
 						if on() {
-							return core.Style{}.WithColor(core.ColorAccent)
+							return core.Style{Color: core.ColorAccent}
 						}
 						return core.Style{}
 					}},
@@ -178,23 +177,23 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 		core.Style{Gap: 16, Padding: core.Edges{Top: 4}},
 		core.HStack(
 			core.Style{AlignItems: core.AlignBaseline, Gap: 8},
-			core.Text{ContentFunc: func() string { return verb() + " " + s.code }, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, FlexGrow: 1}.WithColor(core.ColorText)},
-			core.Text{Content: tr.StocksSimulatedNothingIsSent(), Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(ui.ColorFaint)},
+			core.Text{ContentFunc: func() string { return verb() + " " + s.code }, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, FlexGrow: 1, Color: core.ColorText}},
+			core.Text{Content: tr.StocksSimulatedNothingIsSent(), Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums, Color: ui.ColorFaint}},
 		),
 		ui.Tabs[side]{Equal: true, Options: []ui.Option[side]{{Value: "buy", Label: tr.StocksBuy()}, {Value: "sell", Label: tr.StocksSell()}}, Value: sd.Get, OnChange: sd.Set},
 		core.VStack(
 			core.Style{Gap: 8},
 			core.HStack(
 				core.Style{AlignItems: core.AlignBaseline},
-				core.Text{Content: tr.StocksLimitPrice(), Style: core.Style{FontSize: 13, FlexGrow: 1}.WithColor(core.ColorTextMuted)},
-				core.Text{ContentFunc: func() string { return tr.StocksUseLast() + p(s.quote.Get().last) }, Role: core.RoleButton, OnPress: func(core.PressEvent) { limit.Set(s.quote.GetUntracked().last) }, Style: core.Style{FontSize: 13, FontVariant: core.FontTabularNums}.WithColor(core.ColorAccent)},
+				core.Text{Content: tr.StocksLimitPrice(), Style: core.Style{FontSize: 13, FlexGrow: 1, Color: core.ColorTextMuted}},
+				core.Text{ContentFunc: func() string { return tr.StocksUseLast() + p(s.quote.Get().last) }, Role: core.RoleButton, OnPress: func(core.PressEvent) { limit.Set(s.quote.GetUntracked().last) }, Style: core.Style{FontSize: 13, FontVariant: core.FontTabularNums, Color: core.ColorAccent}},
 			),
 			core.HStack(
 				core.Style{Gap: 10},
 				stepper(lucide.Minus, tr.StocksLowerThePrice(), -1),
 				core.VStack(
-					core.Style{FlexGrow: 1, Height: core.Pt(44), CornerRadius: ui.RadiusControl, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorInset).WithBorder(1, core.ColorBorder),
-					core.Text{ContentFunc: func() string { return p(limit.Get()) }, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+					core.Style{FlexGrow: 1, Height: core.Pt(44), CornerRadius: ui.RadiusControl, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ui.ColorInset, BorderWidth: 1, BorderColor: core.ColorBorder},
+					core.Text{ContentFunc: func() string { return p(limit.Get()) }, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 				),
 				stepper(lucide.Plus, tr.StocksRaiseThePrice(), 1),
 			),
@@ -203,8 +202,8 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 			core.Style{Gap: 8},
 			core.HStack(
 				core.Style{AlignItems: core.AlignBaseline},
-				core.Text{Content: tr.StocksQuantity(), Style: core.Style{FontSize: 13, FlexGrow: 1}.WithColor(core.ColorTextMuted)},
-				core.Text{ContentFunc: func() string { return grouped(quantity.Get(), 0) + tr.StocksSh() }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+				core.Text{Content: tr.StocksQuantity(), Style: core.Style{FontSize: 13, FlexGrow: 1, Color: core.ColorTextMuted}},
+				core.Text{ContentFunc: func() string { return grouped(quantity.Get(), 0) + tr.StocksSh() }, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 			),
 			core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8}, chips...),
 		),
@@ -217,11 +216,11 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 						return tr.StocksEstimatedCost()
 					}
 					return tr.StocksEstimatedProceeds()
-				}, Style: core.Style{FontSize: 13, FlexGrow: 1}.WithColor(core.ColorTextMuted)},
-				core.Text{ContentFunc: func() string { return grouped(cost(), 2) }, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+				}, Style: core.Style{FontSize: 13, FlexGrow: 1, Color: core.ColorTextMuted}},
+				core.Text{ContentFunc: func() string { return grouped(cost(), 2) }, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 			),
 			core.VStack(
-				core.Style{Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden}.WithBg(ui.ColorRaised),
+				core.Style{Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden, Background: ui.ColorRaised},
 				core.View{
 					Style: core.Style{Height: core.Pt(6), CornerRadius: 3},
 					StyleFunc: func() core.Style {
@@ -229,13 +228,13 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 						if cost() > buyingPower {
 							c = core.ColorDanger
 						}
-						return core.Style{Width: core.Pct(float32(math.Min(100, cost()/buyingPower*100)))}.WithBg(c)
+						return core.Style{Width: core.Pct(float32(math.Min(100, cost()/buyingPower*100))), Background: c}
 					},
 				},
 			),
 			core.Text{ContentFunc: func() string {
 				return tr.StocksOfBuyingPower(fmt.Sprintf("%.1f%%", cost()/buyingPower*100), grouped(buyingPower, 0))
-			}, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+			}, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 		),
 		core.Show{When: review.Get,
 			Else: func(*core.Scope) core.Node {
@@ -252,13 +251,13 @@ func ticket(cx *core.Scope, open func() bool, s *stock, sd *core.Signal[side], o
 						if sd.Get() == "sell" {
 							bg = tints.Down
 						}
-						return core.Style{Background: bg()}.WithBorderColor(toneRole())
+						return core.Style{Background: bg(), BorderColor: toneRole()}
 					},
 					Children: []core.Node{
 						core.HStack(
 							core.Style{Gap: 8},
-							core.Text{ContentFunc: func() string { return fmt.Sprintf("%s %s %s", verb(), grouped(quantity.Get(), 0), s.code) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1}, StyleFunc: func() core.Style { return core.Style{}.WithColor(toneRole()) }},
-							core.Text{Content: tr.StocksLimitDay(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+							core.Text{ContentFunc: func() string { return fmt.Sprintf("%s %s %s", verb(), grouped(quantity.Get(), 0), s.code) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1}, StyleFunc: func() core.Style { return core.Style{Color: toneRole()} }},
+							core.Text{Content: tr.StocksLimitDay(), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 						),
 						core.VStack(
 							core.Style{Gap: 2},

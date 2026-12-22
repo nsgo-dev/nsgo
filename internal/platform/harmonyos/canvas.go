@@ -34,34 +34,37 @@ func encodeCanvas(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 // CanvasRenderingContext2D. Short keys and omitted zero fields keep a
 // drawing small.
 type canvasOp struct {
-	K    int       `json:"k"`
-	X    float32   `json:"x,omitempty"`
-	Y    float32   `json:"y,omitempty"`
-	X1   *float32  `json:"x1,omitempty"`
-	Y1   float32   `json:"y1,omitempty"`
-	X2   float32   `json:"x2,omitempty"`
-	Y2   *float32  `json:"y2,omitempty"`
-	W    float32   `json:"w,omitempty"`
-	H    float32   `json:"h,omitempty"`
-	R    float32   `json:"r,omitempty"`
-	A    *float32  `json:"a,omitempty"`
-	A0   float32   `json:"a0,omitempty"`
-	A1   float32   `json:"a1,omitempty"`
-	RY   float32   `json:"ry,omitempty"`
-	CCW  bool      `json:"ccw,omitempty"`
-	C    string    `json:"c,omitempty"`
-	Cap  int       `json:"cap,omitempty"`
-	Join int       `json:"join,omitempty"`
-	EO   bool      `json:"eo,omitempty"`
-	T    string    `json:"t,omitempty"`
-	FF   string    `json:"ff,omitempty"`
-	FS   float32   `json:"fs,omitempty"`
-	FW   int       `json:"fw,omitempty"`
-	FI   bool      `json:"fi,omitempty"`
-	G    *gradient `json:"g,omitempty"`
-	CO   int       `json:"co,omitempty"`
-	D    []float32 `json:"d,omitempty"`
-	Img  string    `json:"img,omitempty"`
+	K    int      `json:"k"`
+	X    float32  `json:"x,omitempty"`
+	Y    float32  `json:"y,omitempty"`
+	X1   *float32 `json:"x1,omitempty"`
+	Y1   float32  `json:"y1,omitempty"`
+	X2   float32  `json:"x2,omitempty"`
+	Y2   *float32 `json:"y2,omitempty"`
+	W    float32  `json:"w,omitempty"`
+	H    float32  `json:"h,omitempty"`
+	R    float32  `json:"r,omitempty"`
+	A    *float32 `json:"a,omitempty"`
+	A0   float32  `json:"a0,omitempty"`
+	A1   float32  `json:"a1,omitempty"`
+	RY   float32  `json:"ry,omitempty"`
+	CCW  bool     `json:"ccw,omitempty"`
+	C    string   `json:"c,omitempty"`
+	Cap  int      `json:"cap,omitempty"`
+	Join int      `json:"join,omitempty"`
+	EO   bool     `json:"eo,omitempty"`
+	T    string   `json:"t,omitempty"`
+	FF   string   `json:"ff,omitempty"`
+	FS   float32  `json:"fs,omitempty"`
+	FW   int      `json:"fw,omitempty"`
+	FI   bool     `json:"fi,omitempty"`
+	// GP is whether a text op places its glyphs with geometric precision
+	// (driver.TextRenderingGeometricPrecision), which the host shears.
+	GP  bool      `json:"gp,omitempty"`
+	G   *gradient `json:"g,omitempty"`
+	CO  int       `json:"co,omitempty"`
+	D   []float32 `json:"d,omitempty"`
+	Img string    `json:"img,omitempty"`
 	// ImgKey is ImageSource.Key when the drawing embeds bytes, so KeepImage pins match inline byte sources as well as URIs.
 	ImgKey string `json:"imgk,omitempty"`
 	// ImgData is the image's bytes, base64, when the drawing embeds them.
@@ -216,6 +219,7 @@ func canvasJSON(d *driver.Drawing, ops []driver.DrawOp, packed bool) string {
 			K: int(o.Kind), X: o.X, Y: o.Y, Y1: o.Y1, X2: o.X2,
 			W: o.W, H: o.H, R: o.R, A0: o.A0, A1: o.A1, RY: o.RY, CCW: o.CCW, EO: o.EvenOdd,
 			T: o.Text, FF: o.Font.Family, FS: float32(o.Font.Size), FW: int(o.Font.Weight), FI: o.Font.Italic,
+			GP: o.TextRendering == driver.TextRenderingGeometricPrecision && (o.Kind == driver.DrawFillText || o.Kind == driver.DrawStrokeText),
 		}
 		if o.X1 != 0 || o.Kind == driver.DrawTransform || o.Kind == driver.DrawSetTransform {
 			c.X1 = &o.X1

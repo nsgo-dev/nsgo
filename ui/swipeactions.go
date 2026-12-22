@@ -59,18 +59,18 @@ type SwipeAction struct {
 	TestID   string
 }
 
-func (v SwipeActionVariant) colors(c Colors) (bg func() core.Color, fg core.ColorSource) {
+func (v SwipeActionVariant) colors() (bg, fg core.Color) {
 	switch v {
 	case SwipeActionAccent:
-		return c.AccentFill, core.ColorAccentText
+		return ColorAccentFill, core.ColorAccentText
 	case SwipeActionSuccess:
-		return c.Up, core.ColorBackground
+		return core.ColorSuccess, core.ColorBackground
 	case SwipeActionWarn:
-		return c.Warn, core.ColorBackground
+		return core.ColorWarning, core.ColorBackground
 	case SwipeActionDanger:
-		return c.Danger, core.ColorBackground
+		return core.ColorDanger, core.ColorBackground
 	default:
-		return c.Inset, core.ColorText
+		return ColorInset, core.ColorText
 	}
 }
 
@@ -109,7 +109,6 @@ type SwipeActions struct {
 func (s SwipeActions) Render(cx *core.Scope) core.Node { return compactForms(cx, s.render) }
 
 func (s SwipeActions) render(cx *core.Scope, compact bool) core.Node {
-	colors := ColorsOf(cx)
 	present := presentation(compact)
 	sheet := present == base.PresentSheet
 	popup, backdrop := menuSurface(cx, sheet)
@@ -128,19 +127,19 @@ func (s SwipeActions) render(cx *core.Scope, compact bool) core.Node {
 			if a.Variant == SwipeActionDanger {
 				role = base.SwipeActionDestructive
 			}
-			bg, fg := a.Variant.colors(colors)
+			bg, fg := a.Variant.colors()
 			var svg *core.SVG
 			if a.Icon != nil {
 				svg = a.Icon()
 			}
 			var kids []core.Node
 			if a.Icon != nil {
-				kids = append(kids, core.Icon{SVGFunc: a.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(fg)})
+				kids = append(kids, core.Icon{SVGFunc: a.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: fg}})
 			}
 			if a.LabelFunc != nil {
-				kids = append(kids, core.Text{ContentFunc: a.LabelFunc, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: Medium}.WithColor(fg)})
+				kids = append(kids, core.Text{ContentFunc: a.LabelFunc, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: Medium, Color: fg}})
 			} else if a.Label != "" {
-				kids = append(kids, core.Text{Content: a.Label, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: Medium}.WithColor(fg)})
+				kids = append(kids, core.Text{Content: a.Label, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: Medium, Color: fg}})
 			}
 			out[i] = base.SwipeAction{
 				Name:      a.Name,
@@ -161,16 +160,11 @@ func (s SwipeActions) render(cx *core.Scope, compact bool) core.Node {
 					},
 					Children: kids,
 				},
-				StyleFunc: func() core.Style {
-					fill := bg()
-					hover := Mix(fill, Black(1), 0.10)
-					pressed := Mix(fill, Black(1), 0.20)
-					return core.Style{
-						Background:   fill,
-						Hover:        &core.Style{Background: hover},
-						Active:       &core.Style{Background: pressed},
-						FocusVisible: FocusRing(cx, -2),
-					}
+				Style: core.Style{
+					Background:   bg,
+					Hover:        &core.Style{Background: Mix(bg, Black(1), 0.10)},
+					Active:       &core.Style{Background: Mix(bg, Black(1), 0.20)},
+					FocusVisible: FocusRing(-2),
 				},
 			}
 		}
@@ -188,14 +182,6 @@ func (s SwipeActions) render(cx *core.Scope, compact bool) core.Node {
 		trailFn = func() []base.SwipeAction { return convert(s.TrailingFunc()) }
 	} else {
 		trail = convert(s.Trailing)
-	}
-
-	contentStyleFn := func() core.Style {
-		st := core.Style{Background: colors.Surface()}.Merge(s.ContentStyle)
-		if s.ContentStyleFunc != nil {
-			st = st.Merge(s.ContentStyleFunc())
-		}
-		return st
 	}
 
 	return base.SwipeActions{
@@ -240,6 +226,7 @@ func (s SwipeActions) render(cx *core.Scope, compact bool) core.Node {
 		LabelFunc:        s.LabelFunc,
 		TestID:           s.TestID,
 		Style:            s.Style,
-		ContentStyleFunc: contentStyleFn,
+		ContentStyle:     core.Style{Background: core.ColorSurface}.Merge(s.ContentStyle),
+		ContentStyleFunc: s.ContentStyleFunc,
 	}
 }

@@ -51,7 +51,8 @@ func (l *layout) Release() {}
 func (e *textEngine) measure(text string, style driver.TextStyle, maxWidth driver.Points) driver.Size {
 	f := normalizeMeasureFont(style.Font)
 	w := measureWidthKey(maxWidth)
-	key := measureKey{text: text, size: f.Size, weight: f.Weight, italic: f.Italic, family: f.Family, width: w}
+	indent := max(style.Indent, 0)
+	key := measureKey{text: text, size: f.Size, weight: f.Weight, italic: f.Italic, family: f.Family, width: w, indent: indent}
 	if size, ok := e.cache.get(key); ok {
 		return size
 	}
@@ -63,7 +64,7 @@ func (e *textEngine) measure(text string, style driver.TextStyle, maxWidth drive
 			return size
 		}
 	}
-	out := e.bridge.Call("measure", text, float64(f.Size), float64(f.Weight), f.Italic, f.Family, float64(w)).String()
+	out := e.bridge.Call("measure", text, float64(f.Size), float64(f.Weight), f.Italic, f.Family, float64(w), float64(indent)).String()
 	var size [2]float64
 	if err := json.Unmarshal([]byte(out), &size); err != nil {
 		return driver.Size{Width: w, Height: f.Size * 1.2}

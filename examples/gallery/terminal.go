@@ -69,7 +69,7 @@ func terminalDemo(cx *core.Scope) core.Node {
 		if err != nil {
 			return core.VStack(
 				core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)},
-				core.Text{Content: tr.TerminalUnavailable(err.Error()), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.TerminalUnavailable(err.Error()), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			)
 		}
 		term = t
@@ -97,7 +97,7 @@ func terminalDemo(cx *core.Scope) core.Node {
 			core.Style{Gap: 6, Padding: core.Symmetric(6, 0)},
 			core.HStack(
 				core.Style{AlignItems: core.AlignBaseline, Gap: 8},
-				core.Text{Content: label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+				core.Text{Content: label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}},
 				API{Text: api},
 			),
 			control,
@@ -113,13 +113,13 @@ func terminalDemo(cx *core.Scope) core.Node {
 			label = tr.TerminalAutomatic()
 		}
 		themeRows = append(themeRows, Row{First: i == 0, OnPress: func() { theme.Set(name) }, Children: []core.Node{
-			core.Text{Content: label, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+			core.Text{Content: label, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
 			core.Text{ContentFunc: func() string {
 				if theme.Get() == name {
 					return "✓"
 				}
 				return ""
-			}, Style: core.Style{FontSize: 13}.WithColor(core.ColorAccent)},
+			}, Style: core.Style{FontSize: 13, Color: core.ColorAccent}},
 		}})
 	}
 	// Phones have the demo's session alone.
@@ -136,7 +136,7 @@ func terminalDemo(cx *core.Scope) core.Node {
 			Options: []ui.Option[bool]{{Value: false, Label: tr.TerminalLocalShell()}, {Value: true, Label: tr.TerminalDemoSession()}}})
 	}
 	return stagePage(cx, core.View{
-		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder),
+		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder},
 		StyleFunc: func() core.Style { return fin.Card().Style() },
 		Children:  []core.Node{screen},
 	},

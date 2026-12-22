@@ -48,18 +48,20 @@ func avatarSize(size core.Points) core.Points {
 // render draws the avatar with a ring of the surface's color, as wide as
 // ring, which overlapping avatars cut into the one before with; lift
 // raises it in the accent's ring under the pointer.
-func (a Avatar) render(cx *core.Scope, ring core.Points, lift bool) core.Node {
-	colors := ColorsOf(cx)
+func (a Avatar) render(_ *core.Scope, ring core.Points, lift bool) core.Node {
 	d := avatarSize(a.Size)
 	label := a.Label
 	if label == "" {
 		label = a.Name
 	}
 	s := core.Style{Width: core.Pt(d), Height: core.Pt(d), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-		CornerRadius: d / 2, BorderWidth: ring}
+		CornerRadius: d / 2, BorderWidth: ring, Background: core.ColorSurfaceHover, BorderColor: core.ColorSurface, Color: core.ColorText}
 	if ring > 0 {
 		s.Transition = quick
 		s.Transition.Properties |= core.TransitionTransform
+	}
+	if lift {
+		s.Hover = &core.Style{BorderColor: core.ColorAccent, Transform: core.Transform{TranslateY: -2}}
 	}
 	size := max(8, 6+d*0.16)
 	var children []core.Node
@@ -70,23 +72,17 @@ func (a Avatar) render(cx *core.Scope, ring core.Points, lift bool) core.Node {
 		if d < 32 {
 			edge = 1.5
 		}
-		tone := colors.Up
+		tone := core.ColorSuccess
 		if a.Status == AvatarOffline {
-			tone = colors.Faint
+			tone = ColorFaint
 		}
 		children = append(children, core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(inset), Bottom: core.Pt(inset),
-			Width: core.Pt(dot), Height: core.Pt(dot), CornerRadius: dot / 2, BorderWidth: edge},
-			StyleFunc: func() core.Style { return core.Style{Background: tone(), BorderColor: colors.Surface()} }})
+			Width: core.Pt(dot), Height: core.Pt(dot), CornerRadius: dot / 2, BorderWidth: edge,
+			Background: tone, BorderColor: core.ColorSurface}})
 	}
-	return base.Avatar{TestID: a.TestID, Src: a.Image, Name: a.Name, Label: label, Style: s, ImageResizeMode: core.Cover,
+	return base.Avatar{TestID: a.TestID, Src: a.Image, Name: a.Name, Label: label, Style: s.Merge(a.Style), ImageResizeMode: core.Cover,
 		ImageStyle: core.Style{CornerRadius: d/2 - ring},
 		FallbackStyle: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 			FontSize: size, LineHeight: size + 2, FontWeight: Medium},
-		StyleFunc: func() core.Style {
-			st := core.Style{Background: colors.Hover(), BorderColor: colors.Surface(), Color: colors.Text()}
-			if lift {
-				st.Hover = &core.Style{BorderColor: colors.Accent(), Transform: core.Transform{TranslateY: -2}}
-			}
-			return st.Merge(a.Style)
-		}, Children: children}
+		Children: children}
 }

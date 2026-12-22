@@ -473,3 +473,168 @@ func BenchmarkDrawingTextMetrics(b *testing.B) {
 		}
 	})
 }
+
+type testCanvasPalette struct {
+	roles  map[uint8]Color
+	custom map[string]Color
+}
+
+func (p *testCanvasPalette) LookupColorRole(role uint8, name string) Color {
+	if p == nil {
+		return 0
+	}
+	if role != 0 {
+		return p.roles[role]
+	}
+	return p.custom[name]
+}
+
+func TestDrawingPaintedResolvesDeferredColors(t *testing.T) {
+	light := testCanvasPalette{
+		roles: map[uint8]Color{
+			PaletteRoleText:    RGB(0x222222),
+			PaletteRoleAccent:  RGB(0x007aff),
+			PaletteRoleDanger:  RGB(0xcc2233),
+			PaletteRoleSuccess: RGB(0x059669),
+		},
+		custom: map[string]Color{"inset": RGB(0xf1f1f1)},
+	}
+	dark := testCanvasPalette{
+		roles: map[uint8]Color{
+			PaletteRoleText:    RGB(0xeeeeee),
+			PaletteRoleAccent:  RGB(0x0a84ff),
+			PaletteRoleDanger:  RGB(0xff6467),
+			PaletteRoleSuccess: RGB(0x79bea1),
+		},
+		custom: map[string]Color{"inset": RGB(0x282828)},
+	}
+
+	img := ImageSource{URI: "asset:tile.png"}
+	grad := CanvasLinear(0, 0, 10, 10,
+		GradientStop{Offset: 0, Color: ColorAccent},
+		GradientStop{Offset: 1, Color: CurrentColor},
+	)
+	mixed := ColorAccent.Mix(CurrentColor, 0.5)
+	d := NewDrawing(nil)
+	d.SetFillColor(ColorAccent)
+	d.SetStrokeColor(ThemeColor("inset"))
+	d.SetShadow(ColorText.Faded(0.25), 1, 2, 3)
+	d.SetFillGradient(grad)
+	d.SetStrokeGradient(grad)
+	d.DrawTintedImage(img, ColorDanger, 0, 0)
+	d.DrawAtlas(img, []AtlasSprite{
+		{Rect: Bounds{Size: Size{Width: 4, Height: 4}}, Transform: AtlasTransform{A: 1, D: 1}, Color: ColorSuccess},
+		{Rect: Bounds{Size: Size{Width: 4, Height: 4}}, Transform: AtlasTransform{A: 1, D: 1}, Color: RGB(0x112233)},
+	})
+	d.DrawVertices(img, []CanvasVertex{
+		{Position: Point{X: 0, Y: 0}, TexCoord: Point{X: 0, Y: 0}, Color: mixed},
+		{Position: Point{X: 10, Y: 0}, TexCoord: Point{X: 10, Y: 0}},
+		{Position: Point{X: 0, Y: 10}, TexCoord: Point{X: 0, Y: 10}, Color: CurrentColor.Faded(0.5)},
+	})
+	d.FillFromView(PaintColor(ColorAccent))
+
+	if !DrawingHasDeferredColors(d) || !DrawingUsesPalette(d) || !DrawingUsesCurrentColor(d) {
+		t.Fatalf("flags = (deferred=%v, pal=%v, current=%v), want all true", DrawingHasDeferredColors(d), DrawingUsesPalette(d), DrawingUsesCurrentColor(d))
+	}
+
+	check := func(name string, current Color, pal *testCanvasPalette) {
+		t.Helper()
+		out := PaintDrawing(d, &PaintStyle{}, current, pal)
+		if out == d {
+			t.Fatalf("%s: Painted returned original drawing", name)
+		}
+		if DrawingHasDeferredColors(out) || DrawingUsesPalette(out) || DrawingUsesCurrentColor(out) {
+			t.Fatalf("%s: resolved drawing kept deferred flags", name)
+		}
+		if out.Ops[0].Color != pal.roles[PaletteRoleAccent] {
+			t.Errorf("%s: fill = %#x, want %#x", name, out.Ops[0].Color, pal.roles[PaletteRoleAccent])
+		}
+		if out.Ops[1].Color != pal.custom["inset"] {
+			t.Errorf("%s: stroke = %#x, want %#x", name, out.Ops[1].Color, pal.custom["inset"])
+		}
+		if want := pal.roles[PaletteRoleText].Faded(0.25); out.Ops[2].Color != want {
+			t.Errorf("%s: shadow = %#x, want %#x", name, out.Ops[2].Color, want)
+		}
+		// SetFillGradient emits DrawFillColor then DrawFillGradient; SetStrokeGradient emits DrawStrokeColor then DrawStrokeGradient.
+		if out.Ops[3].Color != pal.roles[PaletteRoleAccent] {
+			t.Errorf("%s: fill grad fallback = %#x, want %#x", name, out.Ops[3].Color, pal.roles[PaletteRoleAccent])
+		}
+		fg := out.Ops[4].Gradient
+		if fg == grad || fg.Stops[0].Color != pal.roles[PaletteRoleAccent] || fg.Stops[1].Color != current {
+			t.Errorf("%s: fill grad stops = %#x, %#x", name, fg.Stops[0].Color, fg.Stops[1].Color)
+		}
+		// Consecutive ops sharing grad reuse the same resolved *CanvasGradient.
+		if out.Ops[6].Gradient != fg {
+			t.Errorf("%s: shared gradient was not deduplicated across ops", name)
+		}
+		if out.Ops[7].Color != pal.roles[PaletteRoleDanger] {
+			t.Errorf("%s: tinted image = %#x, want %#x", name, out.Ops[7].Color, pal.roles[PaletteRoleDanger])
+		}
+		if out.Sprites[0].Color != pal.roles[PaletteRoleSuccess] || out.Sprites[1].Color != RGB(0x112233) {
+			t.Errorf("%s: sprites = %#x, %#x", name, out.Sprites[0].Color, out.Sprites[1].Color)
+		}
+		wantMixed := pal.roles[PaletteRoleAccent].Mix(current, 0.5)
+		if out.Vertices[0].Color != wantMixed || out.Vertices[1].Color != 0 || out.Vertices[2].Color != current.Faded(0.5) {
+			t.Errorf("%s: vertices = %#x, %#x, %#x", name, out.Vertices[0].Color, out.Vertices[1].Color, out.Vertices[2].Color)
+		}
+		if last := out.Ops[len(out.Ops)-1].Color; last != pal.roles[PaletteRoleAccent] {
+			t.Errorf("%s: FillFromView deferred initial = %#x, want %#x", name, last, pal.roles[PaletteRoleAccent])
+		}
+	}
+
+	check("light", RGB(0x111111), &light)
+	check("dark", RGB(0xabcdef), &dark)
+	// Original recording and user gradient stay untouched.
+	if !d.Ops[0].Color.IsDeferred() || !grad.Stops[0].Color.IsDeferred() || !d.Sprites[0].Color.IsDeferred() || !d.Vertices[0].Color.IsDeferred() {
+		t.Fatal("Painted mutated the original recording or gradient")
+	}
+
+	// Reset clears deferred flags.
+	d.Reset()
+	if DrawingHasDeferredColors(d) || DrawingUsesPalette(d) || DrawingUsesCurrentColor(d) {
+		t.Fatal("Reset did not clear deferred color flags")
+	}
+	// Pure CurrentColor only sets DrawingUsesCurrentColor, not DrawingUsesPalette.
+	d.SetFillColor(CurrentColor.Faded(0.5))
+	if !DrawingUsesCurrentColor(d) || DrawingUsesPalette(d) || !DrawingHasDeferredColors(d) {
+		t.Fatalf("CurrentColor-only flags = (current=%v, pal=%v)", DrawingUsesCurrentColor(d), DrawingUsesPalette(d))
+	}
+	// Pure palette role only sets DrawingUsesPalette, not DrawingUsesCurrentColor.
+	d.Reset()
+	d.SetFillColor(ColorAccent)
+	if DrawingUsesCurrentColor(d) || !DrawingUsesPalette(d) || !DrawingHasDeferredColors(d) {
+		t.Fatalf("palette-only flags = (current=%v, pal=%v)", DrawingUsesCurrentColor(d), DrawingUsesPalette(d))
+	}
+}
+
+func TestDrawingPaintedLiteralZeroAlloc(t *testing.T) {
+	img := ImageSource{URI: "asset:tile.png"}
+	grad := CanvasLinear(0, 0, 10, 10,
+		GradientStop{Offset: 0, Color: RGB(0xff0000)},
+		GradientStop{Offset: 1, Color: RGB(0x0000ff)},
+	)
+	d := NewDrawing(nil)
+	d.SetFillColor(RGB(0x123456)).SetStrokeColor(RGB(0x654321)).SetShadow(RGBA(0, 0.2), 1, 1, 2)
+	d.SetFillGradient(grad).DrawTintedImage(img, RGB(0xffffff), 0, 0)
+	d.DrawAtlas(img, []AtlasSprite{{Rect: Bounds{Size: Size{Width: 4, Height: 4}}, Transform: AtlasTransform{A: 1, D: 1}, Color: RGB(0x00ff00)}})
+	d.DrawVertices(img, []CanvasVertex{
+		{Position: Point{X: 0, Y: 0}, TexCoord: Point{X: 0, Y: 0}, Color: RGB(0xffffff)},
+		{Position: Point{X: 4, Y: 0}, TexCoord: Point{X: 4, Y: 0}},
+		{Position: Point{X: 0, Y: 4}, TexCoord: Point{X: 0, Y: 4}},
+	})
+	if DrawingHasDeferredColors(d) {
+		t.Fatal("literal drawing reported DrawingHasDeferredColors == true")
+	}
+	paint := &PaintStyle{}
+	pal := &testCanvasPalette{}
+	if out := PaintDrawing(d, paint, RGB(0x333333), pal); out != d {
+		t.Fatal("PaintDrawing cloned a literal-color drawing")
+	}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if out := PaintDrawing(d, paint, RGB(0x333333), pal); out != d {
+			t.Fatal("PaintDrawing cloned a literal-color drawing")
+		}
+	}); allocs != 0 {
+		t.Fatalf("PaintDrawing on literal-color drawing allocated %.2f times per run, want 0", allocs)
+	}
+}

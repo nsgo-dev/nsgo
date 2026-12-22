@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+Um componente cujos próprios controles recebem o foco do teclado, como um campo de texto, implementa `core.NativeFocuser`. Com `Focusable`, o Tab chega ao elemento, e `Focus` recebe `core.NativeFocusForward`, `NativeFocusBackward` ou `NativeFocusProgrammatic` e informa se focou um controle próprio. O elemento mantém `OnFocus` até o foco sair das views do componente, quando `Blur` é executado; o primeiro e o último controles passam o foco com `NativeContext.FocusNext` e `FocusPrevious`. Por enquanto, macOS, Windows, Linux, iOS e Android fazem esse roteamento.
+
 ### O handle de uma janela
 
 `desktop.NativeWindow(cx)` dá o handle de sistema da janela quando ela existe: uma `NSWindow` e seu número de janela no macOS, um `HWND` no Windows, um XID no X11. Wayland, celulares e a web não têm.
@@ -150,6 +152,7 @@ func (castView) Close()              {}
 - Uma prop chama o setter correspondente: `renderer` chama `setRenderer`.
 - `ref.Command("search", []any{5.0})` chama `search`.
 - Cada `setOn…Listener` entrega seus callbacks a `OnEvent`.
+- Com `Focusable` definido, uma view cujos controles recebem o foco do teclado implementa `dev.oneo.nsgo.NsgoFocusable` em vez de `NativeFocuser`: `focus(int)` recebe `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` ou 0 e retorna se um controle próprio recebeu o foco, `blur()` é executado quando o foco sai das suas views, e o primeiro e o último controle passam o foco com `NsgoView.focusPrevious(this)` e `NsgoView.focusNext(this)`.
 
 Compile a classe para um `.dex` ou JAR DEX com o D8 e liste-a no `nsgo.yaml`:
 

@@ -46,7 +46,6 @@ type ColorPicker struct {
 
 // Render implements core.Node.
 func (p ColorPicker) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	grown := func(scale float32) *core.Style {
 		return &core.Style{Transform: core.Transform{Scale: scale, TranslateXPercent: -50, TranslateYPercent: -50}}
 	}
@@ -55,17 +54,15 @@ func (p ColorPicker) Render(cx *core.Scope) core.Node {
 		motion = core.Transition{}
 	}
 	knob := core.Style{Width: core.Pt(colorChannelW), Height: core.Pt(colorChannelH), CornerRadius: colorChannelW / 2, Transition: motion,
+		Background: ColorKnob, BorderWidth: 1, BorderColor: core.ColorBorder, FocusVisible: FocusRing(2),
 		Data: []core.DataStyle{{Name: "dragging", Style: grown(1.35)}}}
 	// The bars reach as far as the plane, the room for the knob's press
 	// past their ends.
 	slider := core.Style{Height: core.Pt(colorSlider), JustifyContent: core.JustifyCenter, Margin: core.Edges{Left: -colorSlider / 2, Right: -colorSlider / 2}}
 	track := core.Style{Height: core.Pt(colorTrack), CornerRadius: colorTrack / 2, Margin: core.Edges{Left: colorSlider / 2, Right: colorSlider / 2}}
-	thumb := func() core.Style {
-		return FinOf(cx).Knob().Over(core.Style{Background: colors.Knob(), BorderWidth: 1, BorderColor: colors.Border(), FocusVisible: FocusRing(cx, 2)})
-	}
+	thumb := func() core.Style { return FinOf(cx).Knob().Style() }
 	children := []core.Node{
-		base.ColorArea{Style: core.Style{Height: core.Pt(colorPlane)}, PanelStyle: core.Style{CornerRadius: RadiusControl},
-			PanelStyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
+		base.ColorArea{Style: core.Style{Height: core.Pt(colorPlane)}, PanelStyle: core.Style{CornerRadius: RadiusControl, FocusVisible: FocusRing(2)},
 			// The thumb is a ring on the plane's own color.
 			ThumbStyle: core.Style{Width: core.Pt(colorKnob), Height: core.Pt(colorKnob), CornerRadius: colorKnob / 2, BorderWidth: 2, BorderColor: 0xffffffff,
 				OutlineWidth: 1, OutlineColor: Black(0.4), Transition: motion, Data: []core.DataStyle{{Name: "dragging", Style: grown(1.15)}}},
@@ -100,7 +97,6 @@ func colorShare(part float32) core.Style {
 // colorTools are the row of the notation's menu, the eyedropper and the
 // copy menu.
 func colorTools(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	items := func(parts base.ColorMenuParts) []core.Node {
 		rows := make([]core.Node, len(parts.Choices))
 		for i, c := range parts.Choices {
@@ -113,42 +109,36 @@ func colorTools(cx *core.Scope) core.Node {
 		base.ColorNotationMenu{Draw: func(parts base.ColorMenuParts) core.Node {
 			return Menu{Label: parts.Label, Trigger: Button{Variant: ButtonGhost}, Align: core.AlignStart, Children: items(parts),
 				Face: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 8), Height: core.Pt(ButtonHeight)}, Children: []core.Node{
-					core.Text{ContentFunc: parts.Current, MaxLines: 1, Style: TypeBody.WithColor(core.ColorText)},
-					core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(core.ColorTextMuted)}}}}
+					core.Text{ContentFunc: parts.Current, MaxLines: 1, Style: TypeBody.Merge(core.Style{Color: core.ColorText})},
+					core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.ColorTextMuted}}}}}
 		}},
 		core.View{Style: core.Style{FlexGrow: 1}},
 		core.Show{When: env.CanPickScreenColor, Then: func(cx *core.Scope) core.Node {
 			return base.ColorEyeDropper{Label: locales.ColorEyeDropper(cx),
 				Style: core.Style{Width: core.Pt(colorTool), Height: core.Pt(colorTool), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-					CornerRadius: RadiusControl, Disabled: Dimmed()},
-				StyleFunc: func() core.Style {
-					return core.Style{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}, FocusVisible: FocusRing(cx, -2)}
-				},
-				Children: []core.Node{core.Icon{SVGFunc: lucide.Pipette, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}}}
+					CornerRadius: RadiusControl, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed},
+					FocusVisible: FocusRing(-2), Disabled: Dimmed()},
+				Children: []core.Node{core.Icon{SVGFunc: lucide.Pipette, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}}}}
 		}},
 		base.ColorCopyMenu{Draw: func(parts base.ColorMenuParts) core.Node {
-			return Menu{Label: parts.Label, Trigger: Button{Variant: ButtonGhost, Icon: lucide.Copy, Side: colorTool, IconSize: 14, Tint: colors.Muted}, Align: core.AlignEnd, Children: items(parts)}
+			return Menu{Label: parts.Label, Trigger: Button{Variant: ButtonGhost, Icon: lucide.Copy, Side: colorTool, IconSize: 14, Tint: func() core.Color { return core.ColorTextMuted }}, Align: core.AlignEnd, Children: items(parts)}
 		}},
 	}}
 }
 
 // colorHexField is the color's hex digits after a # that is no control.
 func colorHexField(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	return core.View{Style: colorShare(2).Merge(core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(ButtonHeight), CornerRadius: RadiusControl,
-		BorderWidth: 1, Overflow: core.Hidden, Transition: quick}),
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.FieldBorder(), Background: colors.Field(), Hover: &core.Style{BorderColor: Mix(colors.FieldBorder(), colors.Text(), 0.25)},
-				FocusWithin: &core.Style{BorderColor: colors.Accent()}}
-		},
+		BorderWidth: 1, Overflow: core.Hidden, Transition: quick,
+		BorderColor: ColorFieldBorder, Background: ColorField,
+		Hover:       &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
+		FocusWithin: &core.Style{BorderColor: core.ColorAccent}}),
 		Children: []core.Node{
 			core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(ButtonHeight - 6), Padding: core.Edges{Left: 8}},
-				Children: []core.Node{core.Text{Content: "#", MaxLines: 1, Style: TypeLabel.WithColor(core.ColorTextMuted)}}},
+				Children: []core.Node{core.Text{Content: "#", MaxLines: 1, Style: TypeLabel.Merge(core.Style{Color: core.ColorTextMuted})}}},
 			base.ColorField{Digits: true, Label: locales.ColorHex(cx), Field: func(in core.Input) core.Node {
-				in.Style = TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(32), Padding: core.Edges{Left: 4, Right: 10}})
-				in.StyleFunc = func() core.Style {
-					return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: colors.Now().Selection, CaretColor: colors.Accent()}
-				}
+				in.Style = TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(32), Padding: core.Edges{Left: 4, Right: 10},
+					Color: core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent})
 				return in
 			}}}}
 }
@@ -169,7 +159,6 @@ type ColorWell struct {
 
 // Render implements core.Node.
 func (w ColorWell) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	picker := w.Picker
 	picker.Value = w.Value
 	onChange := picker.OnChange
@@ -182,10 +171,8 @@ func (w ColorWell) Render(cx *core.Scope) core.Node {
 		}
 	}
 	return base.Popover{Open: w.Open, OnOpenChange: w.OnOpenChange, Offset: 4, Margin: 8, Label: w.Label, TestID: w.TestID,
-		Style: core.Style{Width: core.Pt(48), Height: core.Pt(32), AlignSelf: core.AlignStart, Padding: core.All(4), CornerRadius: RadiusControl / 2, BorderWidth: 1},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.Border(), FocusVisible: FocusRing(cx, 2)}
-		},
+		Style: core.Style{Width: core.Pt(48), Height: core.Pt(32), AlignSelf: core.AlignStart, Padding: core.All(4), CornerRadius: RadiusControl / 2, BorderWidth: 1,
+			BorderColor: core.ColorBorder, FocusVisible: FocusRing(2)},
 		Trigger: core.View{Style: core.Style{FlexGrow: 1, CornerRadius: RadiusControl / 2, OverflowX: core.Hidden, OverflowY: core.Hidden, Background: 0xffffffff}, Children: []core.Node{
 			base.Checkerboard(colorCheckers, colorChecks),
 			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)},

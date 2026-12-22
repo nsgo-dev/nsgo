@@ -13,35 +13,28 @@ func main() {
 
 func Root(cx *core.Scope) core.Node {
 	draft := core.NewSignal(cx, "")
-	colors := ui.ColorsOf(cx)
-	return core.View{
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Width:      core.Pct(100),
-				Height:     core.Pct(100),
-				Padding:    core.All(20),
-				Gap:        12,
-				Background: cx.Palette().Background,
-				Color:      colors.Text(),
-			}
+	return core.VStack(
+		core.Style{
+			Width:      core.Pct(100),
+			Height:     core.Pct(100),
+			Padding:    core.All(20),
+			Gap:        12,
+			Background: core.ColorBackground,
+			Color:      core.ColorText,
 		},
-		Children: []core.Node{
-			core.Text{
-				Content: "NSGo Keyboard",
-				Style:   ui.TypeHeading.Merge(core.Style{FontSize: 24, LineHeight: 30}),
-			},
-			core.Text{
-				Content: "Enable NSGo Keyboard in system input settings, then switch to it and type below.",
-				StyleFunc: func() core.Style {
-					return ui.TypeBody.Merge(core.Style{Color: colors.Muted()})
-				},
-			},
-			ui.Input{
-				Placeholder: "Type with NSGo Keyboard…",
-				Value:       draft.Get,
-				OnChange:    draft.Set,
-				TestID:      "draft",
-			},
+		core.Text{
+			Content: "NSGo Keyboard",
+			Style:   ui.TypeHeading.Merge(core.Style{FontSize: 24, LineHeight: 30}),
 		},
-	}
+		core.Text{
+			Content: "Enable NSGo Keyboard in system input settings, then switch to it and type below.",
+			Style:   ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}),
+		},
+		ui.Input{
+			Placeholder: "Type with NSGo Keyboard…",
+			Value:       draft.Get,
+			OnChange:    draft.Set,
+			TestID:      "draft",
+		},
+	)
 }

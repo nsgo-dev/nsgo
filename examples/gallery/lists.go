@@ -25,11 +25,11 @@ func action(cx *core.Scope, label string, name func() *core.SVG, onPress func())
 	fin := ui.FinOf(cx)
 	var children []core.Node
 	if name != nil {
-		children = append(children, core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorText)})
+		children = append(children, core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorText}})
 	}
-	children = append(children, core.Text{Content: label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)})
+	children = append(children, core.Text{Content: label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}})
 	btn := core.View{
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(36), Padding: core.Symmetric(0, 14), CornerRadius: 18, Gap: 6}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(36), Padding: core.Symmetric(0, 14), CornerRadius: 18, Gap: 6, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 		StyleFunc: func() core.Style { return fin.Raised().Style() },
 		Children:  children,
 	}
@@ -71,14 +71,13 @@ func listGrid(cx *core.Scope) core.Node {
 				last.Set(v.Viewable[len(v.Viewable)-1].Index)
 			},
 			Header: core.View{
-				Style:     core.Style{Padding: core.All(16), Gap: 12, Margin: core.Edges{Bottom: 4}},
-				StyleFunc: func() core.Style { return ui.CardStyle(cx) },
+				Style: ui.CardStyle.Merge(core.Style{Padding: core.All(16), Gap: 12, Margin: core.Edges{Bottom: 4}}),
 				Children: []core.Node{
 					core.HStack(
 						core.Style{AlignItems: core.AlignEnd, Gap: 8},
 						core.VStack(
 							core.Style{FlexGrow: 1, Gap: 2},
-							core.Text{Content: tr.ListsViewableItemsAtLeastHalf(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+							core.Text{Content: tr.ListsViewableItemsAtLeastHalf(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 							core.Text{Spans: []core.Span{
 								{ContentFunc: func() string {
 									if first.Get() < 0 {
@@ -91,10 +90,10 @@ func listGrid(cx *core.Scope) core.Node {
 										return ""
 									}
 									return "  " + tr.ListsVisible(last.Get()-first.Get()+1)
-								}, Style: core.Style{FontSize: 13, FontWeight: ui.Medium}.WithColor(core.ColorAccent)},
-							}, Style: core.Style{FontSize: 30, FontWeight: ui.Semibold, LetterSpacing: -0.5}.WithColor(core.ColorText)},
+								}, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, Color: core.ColorAccent}},
+							}, Style: core.Style{FontSize: 30, FontWeight: ui.Semibold, LetterSpacing: -0.5, Color: core.ColorText}},
 						),
-						core.Text{Content: tr.ListsItemsColumns(90, columns), Style: core.Style{FontSize: 13, Padding: core.Edges{Bottom: 6}}.WithColor(ui.ColorFaint)},
+						core.Text{Content: tr.ListsItemsColumns(90, columns), Style: core.Style{FontSize: 13, Padding: core.Edges{Bottom: 6}, Color: ui.ColorFaint}},
 					),
 					ui.Meter{Value: func() float64 {
 						if last.Get() < 0 {
@@ -109,30 +108,30 @@ func listGrid(cx *core.Scope) core.Node {
 					),
 				},
 			},
-			Footer: core.Text{Content: tr.ListsEndOfTheList(), Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 13, Padding: core.All(16)}.WithColor(ui.ColorFaint)},
+			Footer: core.Text{Content: tr.ListsEndOfTheList(), Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 13, Padding: core.All(16), Color: ui.ColorFaint}},
 			Row: func(cx *core.Scope, r core.ListRow) core.Node {
 				fin := ui.FinOf(cx)
 				item := func() gridItem { return items[r.Index()] }
 				return core.View{
-					Style: core.Style{CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Padding: core.All(12), JustifyContent: core.JustifySpaceBetween}.WithBg(ui.ColorRaised),
+					Style: core.Style{CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Padding: core.All(12), JustifyContent: core.JustifySpaceBetween, Background: ui.ColorRaised},
 					StyleFunc: func() core.Style {
-						var border core.ColorSource = core.ColorBorder
+						var border core.Color = core.ColorBorder
 						if item().id == 60 {
 							border = core.ColorAccent
 						}
-						return fin.Raised().Over(core.Style{Height: core.Pt(item().height)}.WithBorder(1, border))
+						return fin.Raised().Over(core.Style{Height: core.Pt(item().height), BorderWidth: 1, BorderColor: border})
 					},
 					Children: []core.Node{
 						core.View{
 							Style: core.Style{Width: core.Pt(18), Height: core.Pt(4), CornerRadius: 2},
 							StyleFunc: func() core.Style {
-								return core.Style{}.WithBg(item().tone.Role())
+								return core.Style{Background: item().tone.Role()}
 							},
 						},
 						core.VStack(
 							core.Style{},
-							core.Text{ContentFunc: func() string { return itoa(item().id) }, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-							core.Text{ContentFunc: func() string { return fmt.Sprintf("%.0f pt", item().height) }, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+							core.Text{ContentFunc: func() string { return itoa(item().id) }, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+							core.Text{ContentFunc: func() string { return fmt.Sprintf("%.0f pt", item().height) }, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 						),
 					},
 				}
@@ -206,10 +205,10 @@ func listContacts(cx *core.Scope) core.Node {
 				Then: func(*core.Scope) core.Node {
 					// Opaque: rows scroll under it while it sticks.
 					return core.HStack(
-						core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 16), Gap: 10}.WithBg(core.ColorBackground).WithBorderBottom(1, core.ColorBorder),
-						core.Text{ContentFunc: func() string { return row().header }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}.WithColor(core.ColorAccent)},
-						core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}.WithBg(ui.ColorLine)},
-						core.Text{ContentFunc: func() string { return itoa(row().count) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+						core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 16), Gap: 10, Background: core.ColorBackground, Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: core.ColorBorder}},
+						core.Text{ContentFunc: func() string { return row().header }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, Color: core.ColorAccent}},
+						core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1), Background: ui.ColorLine}},
+						core.Text{ContentFunc: func() string { return itoa(row().count) }, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 					)
 				},
 				Else: func(*core.Scope) core.Node {
@@ -220,23 +219,23 @@ func listContacts(cx *core.Scope) core.Node {
 						Children: []core.Node{
 							core.View{
 								Style:     core.Style{Width: core.Pt(38), Height: core.Pt(38), CornerRadius: 19, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-								StyleFunc: func() core.Style { return core.Style{}.WithBg(row().tone.Tint(cx)) },
+								StyleFunc: func() core.Style { return core.Style{Background: row().tone.Tint(cx)} },
 								Children: []core.Node{
-									core.Text{ContentFunc: func() string { return row().first[:1] + row().last[:1] }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{}.WithColor(row().tone.Role()) }},
+									core.Text{ContentFunc: func() string { return row().first[:1] + row().last[:1] }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{Color: row().tone.Role()} }},
 								},
 							},
 							core.View{
 								Style: core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch, JustifyContent: core.JustifyCenter, Gap: 2, Padding: core.Edges{Right: 16}},
 								StyleFunc: func() core.Style {
 									if !row().end {
-										return core.Style{Borders: core.Edges{Bottom: 1}}.WithBorderColor(ui.ColorLine)
+										return core.Style{Borders: core.Edges{Bottom: 1}, BorderColor: ui.ColorLine}
 									}
 									return core.Style{}
 								},
 								Children: []core.Node{
 									core.Text{Spans: []core.Span{{ContentFunc: func() string { return row().first + " " }}, {ContentFunc: func() string { return row().last }, Style: core.Style{FontWeight: ui.Semibold}}},
-										Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
-									core.Text{ContentFunc: func() string { return row().note }, MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+										Style: core.Style{FontSize: 13, Color: core.ColorText}},
+									core.Text{ContentFunc: func() string { return row().note }, MaxLines: 1, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 								},
 							},
 						},
@@ -265,7 +264,6 @@ var chatLines = []string{
 // its place as older ones load.
 func listChat(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	env := cx.Env()
 	next := 0
@@ -310,9 +308,9 @@ func listChat(cx *core.Scope) core.Node {
 		fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}),
 		core.HStack(
 			core.Style{Gap: 8, Padding: core.Edges{Right: 16, Bottom: 8, Left: 16}},
-			core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}.WithBg(core.ColorSuccess)},
-			core.Text{Content: tr.ListsReleaseRoom(), Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
-			core.Text{ContentFunc: func() string { return tr.ListsMessagesPages(len(messages.Get()), older.Get()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+			core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: core.ColorSuccess}},
+			core.Text{Content: tr.ListsReleaseRoom(), Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorTextMuted}},
+			core.Text{ContentFunc: func() string { return tr.ListsMessagesPages(len(messages.Get()), older.Get()) }, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 		),
 		core.List{TestID: "chat", Count: func() int { return len(messages.Get()) }, Key: func(i int) any { return messages.GetUntracked()[i].id },
 			Inverted: true, EstimatedSize: 52, Style: core.Style{FlexGrow: 1, Padding: core.Symmetric(12, 16)}, Gap: 6,
@@ -334,26 +332,25 @@ func listChat(cx *core.Scope) core.Node {
 							Style: core.Style{Padding: core.Symmetric(9, 14), BorderCurve: core.BorderCurveContinuous},
 							StyleFunc: func() core.Style {
 								if m().mine {
-									return fin.Accent().Over(core.Style{CornerRadii: core.Corners{TopLeft: 18, TopRight: 18, BottomRight: 6, BottomLeft: 18}}.WithBg(ui.ColorAccentFill))
+									return fin.Accent().Over(core.Style{CornerRadii: core.Corners{TopLeft: 18, TopRight: 18, BottomRight: 6, BottomLeft: 18}, Background: ui.ColorAccentFill})
 								}
-								return fin.Raised().Over(core.Style{CornerRadii: core.Corners{TopLeft: 18, TopRight: 18, BottomRight: 18, BottomLeft: 6}}.
-									WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder))
+								return fin.Raised().Over(core.Style{CornerRadii: core.Corners{TopLeft: 18, TopRight: 18, BottomRight: 18, BottomLeft: 6}, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder})
 							},
 							Children: []core.Node{
 								core.Text{ContentFunc: func() string { return m().text }, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style {
 									if m().mine {
-										return core.Style{}.WithColor(core.ColorAccentText)
+										return core.Style{Color: core.ColorAccentText}
 									}
-									return core.Style{}.WithColor(core.ColorText)
+									return core.Style{Color: core.ColorText}
 								}},
 							},
 						},
-						core.Text{ContentFunc: func() string { return m().time }, Style: core.Style{FontSize: 11, Padding: core.Symmetric(0, 4)}.WithColor(ui.ColorFaint)},
+						core.Text{ContentFunc: func() string { return m().time }, Style: core.Style{FontSize: 11, Padding: core.Symmetric(0, 4), Color: ui.ColorFaint}},
 					},
 				}
 			}},
 		core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}.WithBg(core.ColorSurface).WithBorderTop(1, core.ColorBorder),
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Background: core.ColorSurface, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: core.ColorBorder}},
 			StyleFunc: func() core.Style {
 				bottom := core.Points(8)
 				if env.KeyboardHeight() == 0 {
@@ -365,8 +362,8 @@ func listChat(cx *core.Scope) core.Node {
 				base.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { send() }, SubmitBehavior: core.SubmitBehaviorSubmit, Placeholder: tr.ListsMessage(),
 					ReturnKeyType: core.ReturnKeySend, TestID: "chat-draft",
 					StyleFunc: func() core.Style {
-						return fin.Field().Over(core.Style{PlaceholderColor: colors.Faint(), SelectionColor: colors.Accent(), FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(44), FontSize: 13,
-							Color: colors.Text(), Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 22, Padding: core.Symmetric(0, 16)})
+						return fin.Field().Over(core.Style{PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorAccent, FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(44), FontSize: 13,
+							Color: core.ColorText, Background: ui.ColorField, BorderWidth: 1, BorderColor: ui.ColorFieldBorder, CornerRadius: 22, Padding: core.Symmetric(0, 16)})
 					}},
 				ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.ArrowUp, Label: tr.ListsSend(), OnPress: send},
 			},
@@ -408,7 +405,7 @@ func listMore(cx *core.Scope) core.Node {
 		change()
 	}
 	codeSpan := func(s string) core.Span {
-		return core.Span{Content: s, Style: core.Style{FontFamily: ui.Mono}.WithColor(core.ColorText)}
+		return core.Span{Content: s, Style: core.Style{FontFamily: ui.Mono, Color: core.ColorText}}
 	}
 	var chips []core.Node
 	for _, l := range ranges(tr) {
@@ -421,16 +418,16 @@ func listMore(cx *core.Scope) core.Node {
 					Style: core.Style{Height: core.Pt(36), Padding: core.Symmetric(0, 14), CornerRadius: 18, JustifyContent: core.JustifyCenter},
 					StyleFunc: func() core.Style {
 						if on() {
-							return fin.Light().Over(core.Style{}.WithBg(ui.ColorLight))
+							return fin.Light().Over(core.Style{Background: ui.ColorLight})
 						}
-						return fin.Raised().Over(core.Style{}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder))
+						return fin.Raised().Over(core.Style{Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder})
 					},
 					Children: []core.Node{
 						core.Text{Content: l, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style {
 							if on() {
-								return core.Style{}.WithColor(ui.ColorOnLight)
+								return core.Style{Color: ui.ColorOnLight}
 							}
-							return core.Style{}.WithColor(core.ColorTextMuted)
+							return core.Style{Color: core.ColorTextMuted}
 						}},
 					},
 				},
@@ -442,10 +439,10 @@ func listMore(cx *core.Scope) core.Node {
 			core.Dynamic(func(*core.Scope) core.Node {
 				if refreshing.Get() {
 					return core.View{
-						Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 12, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+						Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 12, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 						StyleFunc: func() core.Style { return fin.Raised().Style() },
 						Children: []core.Node{
-							core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}.WithColor(core.ColorAccent)},
+							core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), Color: core.ColorAccent}},
 						},
 					}
 				}
@@ -461,18 +458,18 @@ func listMore(cx *core.Scope) core.Node {
 						return Hint(cx, tr.ListsPullThePageDown(), tr.ListsRefreshOr()+refreshKey)
 					}
 					return Hint(cx, tr.ListsPullThePageDown(), tr.ListsRefreshBelow())
-				}, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+				}, Style: core.Style{FontSize: 13, Color: core.ColorText}},
 				core.Text{ContentFunc: func() string {
 					if custom.Get() {
 						return tr.ListsAnIndicatorTheAppDraws()
 					}
 					return tr.ListsTheSystemSpinnerOnA()
-				}, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				}, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			),
 			core.VStack(
 				core.Style{AlignItems: core.AlignEnd},
-				core.Text{ContentFunc: func() string { return itoa(refreshed.Get()) }, Style: core.Style{FontSize: 28, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-				core.Text{Content: "refreshes", Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+				core.Text{ContentFunc: func() string { return itoa(refreshed.Get()) }, Style: core.Style{FontSize: 28, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+				core.Text{Content: "refreshes", Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 			),
 		),
 	}
@@ -491,9 +488,9 @@ func listMore(cx *core.Scope) core.Node {
 			core.VStack(
 				core.Style{Padding: core.All(16), Gap: 16},
 				core.HStack(
-					core.Style{AlignItems: core.AlignBaseline, Gap: 8, Margin: core.Edges{Top: -8, Right: -16, Left: -16}, Padding: core.Symmetric(8, 16), Position: core.Sticky, Top: core.Pt(0)}.WithBg(core.ColorBackground).WithBorderBottom(1, core.ColorBorder),
-					core.Text{Content: tr.ListsMoreListFeatures(), Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-					core.Text{Content: "Position: Sticky", Style: core.Style{FontSize: 13, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)},
+					core.Style{AlignItems: core.AlignBaseline, Gap: 8, Margin: core.Edges{Top: -8, Right: -16, Left: -16}, Padding: core.Symmetric(8, 16), Position: core.Sticky, Top: core.Pt(0), Background: core.ColorBackground, Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: core.ColorBorder}},
+					core.Text{Content: tr.ListsMoreListFeatures(), Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+					core.Text{Content: "Position: Sticky", Style: core.Style{FontSize: 13, FontFamily: ui.Mono, Color: ui.ColorFaint}},
 				),
 				Section{Title: tr.ListsPullToRefresh(), Children: pullChildren},
 				Section{Title: tr.ListsHorizontalScrollView(), NoteFunc: rng.Get, Children: []core.Node{
@@ -514,14 +511,14 @@ func listMore(cx *core.Scope) core.Node {
 								t := func() Tone { return listTones[r.Index()%(len(listTones)-1)] }
 								load := func() float64 { return float64((r.Index()*37)%100) / 100 }
 								return core.View{
-									Style:     core.Style{Width: core.Pt(120), Height: core.Pt(124), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Padding: core.All(12), JustifyContent: core.JustifySpaceBetween}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+									Style:     core.Style{Width: core.Pt(120), Height: core.Pt(124), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Padding: core.All(12), JustifyContent: core.JustifySpaceBetween, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 									StyleFunc: func() core.Style { return fin.Raised().Style() },
 									Children: []core.Node{
-										core.Text{ContentFunc: func() string { return tr.ListsCard(r.Index() + 1) }, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+										core.Text{ContentFunc: func() string { return tr.ListsCard(r.Index() + 1) }, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 										core.Text{Spans: []core.Span{
 											{ContentFunc: func() string { return itoa(int(load()*100 + 0.5)) }},
 											{Content: " %", Style: core.Style{FontSize: 13, FontWeight: ui.Medium}},
-										}, Style: core.Style{FontSize: 26, FontWeight: ui.Semibold}.WithColor(core.ColorText)},
+										}, Style: core.Style{FontSize: 26, FontWeight: ui.Semibold, Color: core.ColorText}},
 										core.Dynamic(func(*core.Scope) core.Node { return ui.Meter{Value: load, Variant: t().Meter()} }),
 									},
 								}
@@ -541,15 +538,15 @@ func listMore(cx *core.Scope) core.Node {
 						ui.Cell{Child: ui.Button{Text: tr.ListsClear(), Variant: ui.ButtonSecondary, Disabled: func() bool { return len(items.Get()) == 0 }, OnPress: func() { edit(func() { items.Set(nil) }) }}},
 					),
 					core.List{Viewport: core.ListViewportParent, TestID: "empty-list", Count: func() int { return len(items.Get()) }, EstimatedSize: 48,
-						Style:     core.Style{CornerRadius: ui.RadiusControl}.WithBg(core.ColorSurface).WithBorder(1, ui.ColorLine),
+						Style:     core.Style{CornerRadius: ui.RadiusControl, Background: core.ColorSurface, BorderWidth: 1, BorderColor: ui.ColorLine},
 						StyleFunc: func() core.Style { return core.Style{Shadows: fin.Card().Shadows} },
 						Empty: core.VStack(
 							core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10, Height: core.Pt(194)},
 							IconTile{Icon: lucide.List, Size: 40},
-							core.Text{Content: Hint(cx, tr.ListsNothingHereYetTapAdd(), tr.ListsNothingHereYetClickAdd()), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+							core.Text{Content: Hint(cx, tr.ListsNothingHereYetTapAdd(), tr.ListsNothingHereYetClickAdd()), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 						),
 						Separator: func(*core.Scope) core.Node {
-							return core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: 14}}.WithBg(ui.ColorLine)}
+							return core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: 14}, Background: ui.ColorLine}}
 						},
 						Row: func(cx *core.Scope, r core.ListRow) core.Node {
 							e := func() listEntry { return items.Get()[r.Index()] }
@@ -558,17 +555,17 @@ func listMore(cx *core.Scope) core.Node {
 								core.View{
 									Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 2.5},
 									StyleFunc: func() core.Style {
-										return core.Style{}.WithBg(e().tone.Role())
+										return core.Style{Background: e().tone.Role()}
 									},
 								},
-								core.Text{ContentFunc: func() string { return tr.ListsItem(e().n) }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+								core.Text{ContentFunc: func() string { return tr.ListsItem(e().n) }, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
 								core.Dynamic(func(*core.Scope) core.Node { t := e().tone; return ui.Badge{Text: toneNames[t], Variant: t.Badge()} }),
 							)
 						}},
 					core.Text{Spans: []core.Span{
 						codeSpan(tr.ListsEmpty()), {Content: tr.ListsWhileEmptySeparatorsBetweenRows()}, codeSpan("AnimateLayout"),
 						{Content: tr.ListsInThePage()}, codeSpan("ListViewportParent"), {Content: tr.ListsTheListIsAsTall()},
-					}, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+					}, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 				}},
 			),
 		}}
@@ -618,18 +615,18 @@ func customIndicator(cx *core.Scope, pull *core.AnimatedValue, refreshing func()
 				Opacity:    lerp(pull, [2]float64{0, 24}, [2]float64{0, 1}),
 				TranslateY: lerp(pull, [2]float64{0, pullIndicator}, [2]float64{-28, 0}),
 				Scale:      lerp(pull, [2]float64{0, pullIndicator}, [2]float64{0.6, 1}),
-			}}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+			}, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 			StyleFunc: func() core.Style { return fin.Raised().Style() },
 			Children: []core.Node{
 				core.View{
 					Style:     core.Style{Position: core.Absolute, Animated: &core.AnimatedStyle{Rotate: lerp(pull, [2]float64{pullIndicator * 0.5, pullIndicator}, [2]float64{0, 180})}},
 					StyleFunc: func() core.Style { return shown(!refreshing()) },
 					Children: []core.Node{
-						core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorAccent)},
+						core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.ColorAccent}},
 					},
 				},
 				core.View{
-					Style:     core.Style{Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 10, Position: core.Absolute, Animated: &core.AnimatedStyle{Rotate: lerp(turn, [2]float64{0, 1}, [2]float64{0, 360})}}.WithBorder(2, core.ColorAccent.Faded(0.25)).WithBorderTop(2, core.ColorAccent),
+					Style:     core.Style{Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 10, Position: core.Absolute, Animated: &core.AnimatedStyle{Rotate: lerp(turn, [2]float64{0, 1}, [2]float64{0, 360})}, BorderWidth: 2, BorderColor: core.ColorAccent.Faded(0.25), BorderColors: core.EdgeColors{Top: core.ColorAccent}},
 					StyleFunc: func() core.Style { return shown(refreshing()) },
 				},
 			},
@@ -658,16 +655,16 @@ func pageEntries(from, n int) []pageRow {
 func entryRow(cx *core.Scope, e func() pageRow, label string) core.Node {
 	fin := ui.FinOf(cx)
 	return core.View{
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(56), Gap: 12, Padding: core.Symmetric(0, 14), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(56), Gap: 12, Padding: core.Symmetric(0, 14), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 		StyleFunc: func() core.Style { return fin.Raised().Style() },
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 2.5},
 				StyleFunc: func() core.Style {
-					return core.Style{}.WithBg(e().tone.Role())
+					return core.Style{Background: e().tone.Role()}
 				},
 			},
-			core.Text{ContentFunc: func() string { return fmt.Sprintf("%s %d", label, e().id+1) }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+			core.Text{ContentFunc: func() string { return fmt.Sprintf("%s %d", label, e().id+1) }, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
 			core.Dynamic(func(*core.Scope) core.Node { t := e().tone; return ui.Badge{Text: toneNames[t], Variant: t.Badge()} }),
 		},
 	}
@@ -713,15 +710,15 @@ func listPage(cx *core.Scope) core.Node {
 	heading := func(title string, noteFn func() string) core.Node {
 		return core.HStack(
 			core.Style{AlignItems: core.AlignBaseline, Gap: 8, Padding: core.Edges{Top: 8, Right: 4, Left: 4}},
-			core.Text{Content: title, Style: core.Style{FlexGrow: 1, FontSize: 15, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-			core.Text{ContentFunc: noteFn, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+			core.Text{Content: title, Style: core.Style{FlexGrow: 1, FontSize: 15, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+			core.Text{ContentFunc: noteFn, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 		)
 	}
 	page := core.Scroll{TestID: "page", OffsetValues: core.AnimatedXY{Y: scroll}, Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 		core.VStack(
 			core.Style{Padding: core.Edges{Top: 16 + pageBar, Right: 16, Bottom: 16, Left: 16}, Gap: 10, Width: core.Pct(100), MaxWidth: core.Pt(720), AlignSelf: core.AlignCenter},
 			Section{Title: tr.ListsOnePageTwoLists(), Note: "ListViewportParent", Children: []core.Node{
-				core.Text{Content: tr.ListsTheListsBelowLieIn(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.ListsTheListsBelowLieIn(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 				core.HStack(
 					core.Style{AlignItems: core.AlignStretch, Gap: 8},
 					action(cx, tr.ListsRecent150(), lucide.ArrowDown, func() { ref.ScrollToIndexAt(indexOf(149), 0.5, 0, true) }),
@@ -738,9 +735,9 @@ func listPage(cx *core.Scope) core.Node {
 						// while its rows scroll under it.
 						Then: func(*core.Scope) core.Node {
 							return core.HStack(
-								core.Style{Height: core.Pt(34), Gap: 10, Padding: core.Symmetric(0, 4)}.WithBg(core.ColorBackground),
-								core.Text{ContentFunc: func() string { return tr.ListsWeek(row().week) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}.WithColor(core.ColorAccent)},
-								core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}.WithBg(ui.ColorLine)},
+								core.Style{Height: core.Pt(34), Gap: 10, Padding: core.Symmetric(0, 4), Background: core.ColorBackground},
+								core.Text{ContentFunc: func() string { return tr.ListsWeek(row().week) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, Color: core.ColorAccent}},
+								core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1), Background: ui.ColorLine}},
 							)
 						}}
 				}},
@@ -751,7 +748,7 @@ func listPage(cx *core.Scope) core.Node {
 						return tr.ListsLoadingMore()
 					}
 					return tr.ListsEndOfTheArchive()
-				}, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 13, Padding: core.All(16)}.WithColor(ui.ColorFaint)},
+				}, Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 13, Padding: core.All(16), Color: ui.ColorFaint}},
 				Row: func(cx *core.Scope, r core.ListRow) core.Node {
 					tr := locales.For(cx)
 					return entryRow(cx, func() pageRow { return archive.Get()[r.Index()] }, tr.ListsArchived())
@@ -759,9 +756,9 @@ func listPage(cx *core.Scope) core.Node {
 		),
 	}}
 	bar := core.HStack(
-		core.Style{Height: core.Pt(pageBar), Gap: 8, Padding: core.Symmetric(0, 20), Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Animated: &core.AnimatedStyle{TranslateY: core.Mul(hidden, core.Constant(-1))}}.WithBg(core.ColorBackground).WithBorderBottom(1, core.ColorBorder),
-		core.Text{Content: tr.ListsRecentAndArchived(), Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-		core.Text{Content: tr.ListsHidesAsYouScrollDown(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+		core.Style{Height: core.Pt(pageBar), Gap: 8, Padding: core.Symmetric(0, 20), Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Animated: &core.AnimatedStyle{TranslateY: core.Mul(hidden, core.Constant(-1))}, Background: core.ColorBackground, Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: core.ColorBorder}},
+		core.Text{Content: tr.ListsRecentAndArchived(), Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+		core.Text{Content: tr.ListsHidesAsYouScrollDown(), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 	)
 	return core.VStack(fillPage.Merge(core.Style{Overflow: core.Hidden}), page, bar)
 }
@@ -777,7 +774,7 @@ func listsDemo(cx *core.Scope) core.Node {
 	}
 	views := map[string]func(*core.Scope) core.Node{"grid": listGrid, "sections": listContacts, "chat": listChat, "page": listPage, "more": listMore}
 	return core.VStack(
-		fillPage.WithBg(core.ColorBackground),
+		fillPage.Merge(core.Style{Background: core.ColorBackground}),
 		core.VStack(
 			head,
 			ui.Tabs[string]{Equal: true, Options: []ui.Option[string]{

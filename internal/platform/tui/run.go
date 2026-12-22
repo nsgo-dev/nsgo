@@ -78,7 +78,7 @@ func terminalEnvironment() driver.Environment {
 	if locale == "" || locale == "C" || locale == "POSIX" {
 		locale = "en"
 	}
-	return driver.Environment{OS: osname, Idiom: driver.IdiomDesktop, Pointer: driver.PointerFine, HardwareKeyboard: true, Simulated: true, Dark: true, FontScale: 1, PixelRatio: 1, Locale: locale, Lifecycle: driver.LifecycleActive, HardwareConcurrency: runtime.NumCPU()}
+	return driver.Environment{OS: osname, Idiom: driver.IdiomDesktop, Pointer: driver.PointerFine, HardwareKeyboard: true, TreeOrder: true, Simulated: true, Dark: true, FontScale: 1, PixelRatio: 1, Locale: locale, Lifecycle: driver.LifecycleActive, HardwareConcurrency: runtime.NumCPU()}
 }
 
 func openScreen() (tcell.Screen, error) {
@@ -465,6 +465,7 @@ func (w *surface) event(ev tcell.Event) error {
 			w.engine.SetFrameWindow(true, ev.Focused)
 		}
 		if !ev.Focused {
+			w.tree.aux.Cancel()
 			w.tree.pressed = nil
 			w.buttons = 0
 			for name, id := range w.held {
@@ -490,7 +491,7 @@ func (w *surface) event(ev tcell.Event) error {
 			w.paste.Reset()
 		}
 	case *tcell.EventKey:
-		if ev.Pressed() {
+		if ev.Pressed() && !modifiers(ev.Modifiers()).HoldsShortcut(false) {
 			w.engine.InputModality(driver.ModalityKeyboard)
 		}
 		name, text := keyOf(ev)
@@ -537,6 +538,16 @@ func (w *surface) event(ev tcell.Event) error {
 		p := driver.Point{X: (driver.Points(x) + 0.5) * cellWidth, Y: (driver.Points(y) + 0.5) * cellHeight}
 		mods := modifiers(ev.Modifiers())
 		buttons := ev.Buttons()
+		w.tree.aux.Move(p)
+		// Terminals report the secondary (Button2) and middle (Button3) buttons.
+		for _, b := range [...]struct {
+			mask tcell.ButtonMask
+			btn  driver.MouseButton
+		}{{tcell.Button2, driver.MouseButtonRight}, {tcell.Button3, driver.MouseButtonMiddle}} {
+			if buttons&b.mask != 0 && w.buttons&b.mask == 0 {
+				w.tree.auxDown(b.btn, p)
+			}
+		}
 		if buttons&tcell.Button2 != 0 && w.buttons&tcell.Button2 == 0 {
 			w.tree.contextMenu(p, mods)
 		}
@@ -558,6 +569,12 @@ func (w *surface) event(ev tcell.Event) error {
 		if buttons&tcell.Button1 == 0 && w.buttons&tcell.Button1 != 0 {
 			w.tree.mouseUp(p, mods)
 		}
+		if buttons&tcell.Button2 == 0 && w.buttons&tcell.Button2 != 0 {
+			w.tree.auxUp(driver.MouseButtonRight, p, mods)
+		}
+		if buttons&tcell.Button3 == 0 && w.buttons&tcell.Button3 != 0 {
+			w.tree.auxUp(driver.MouseButtonMiddle, p, mods)
+		}
 		w.tree.hover(p, mods)
 		w.buttons = buttons
 	}
@@ -573,11 +590,12 @@ func (w *surface) reportKey(name string, mods driver.Modifiers, down, repeat boo
 		return false
 	}
 	v := w.tree.focus
-	if v != nil && v.kind == driver.KindInput {
+	passes := passesAround(v, name, mods)
+	if v != nil && v.kind == driver.KindInput && !passes {
 		return false
 	}
 	var id driver.NodeID
-	if v != nil && v.events.Has(driver.EventKeyDown) {
+	if passes || v != nil && v.events.Has(driver.EventKeyDown) {
 		id = v.id
 	} else if !w.tree.heldKeys {
 		return false
@@ -599,5 +617,18 @@ func (w *surface) reportKey(name string, mods driver.Modifiers, down, repeat boo
 		return w.engine.DispatchKeyDown(ev)
 	}
 	w.engine.Dispatch(ev)
+	return false
+}
+
+// passesAround reports whether key name, going down with mods, passes on from text field v, focused (driver.InputPassesKey), to a view around it that hears keys, which hears it before the field does.
+func passesAround(v *view, name string, mods driver.Modifiers) bool {
+	if v == nil || v.kind != driver.KindInput || !driver.InputPassesKey(name, mods, v.input.Multiline, false) {
+		return false
+	}
+	for p := v.parent; p != nil; p = p.parent {
+		if p.events.Has(driver.EventKeyDown) {
+			return true
+		}
+	}
 	return false
 }

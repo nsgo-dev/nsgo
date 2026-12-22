@@ -114,7 +114,7 @@ core.VStack(core.Style{Gap: 4},
 	core.Show{
 		When: func() bool { return err.Get() != "" },
 		Then: func(*core.Scope) core.Node {
-			return core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12}.WithColor(core.ColorDanger)}
+			return core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12, Color: core.ColorDanger}}
 		},
 	},
 )

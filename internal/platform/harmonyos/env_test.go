@@ -76,3 +76,21 @@ func TestBuildEnvironmentHarmonyOS5ReportsZeroOSVersion(t *testing.T) {
 		t.Fatalf("OSVersion = %+v, want zero under OSAndroid for HarmonyOS 5", env.OSVersion)
 	}
 }
+
+// TestBuildEnvironmentAccent checks that the theme's brand color the host reads becomes the accent, alpha included, and that a host which reports none leaves it 0.
+func TestBuildEnvironmentAccent(t *testing.T) {
+	for _, c := range []struct {
+		accent int64
+		want   driver.Color
+	}{
+		{0xff0a59f7, driver.RGB(0x0a59f7)},
+		{0x800a59f7, 0x0a59f780},
+		{-0xf5a609, driver.RGB(0x0a59f7)}, // a signed 0xff0a59f7
+		{0, 0},
+	} {
+		env := buildEnvironment(driver.Environment{AccentColor: driver.RGB(0x123456)}, deviceData{Accent: c.accent})
+		if env.AccentColor != c.want {
+			t.Errorf("Accent %#x: AccentColor = %#08x, want %#08x", c.accent, uint32(env.AccentColor), uint32(c.want))
+		}
+	}
+}

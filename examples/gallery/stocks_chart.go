@@ -415,37 +415,34 @@ func stockChart(cx *core.Scope, s *stock, running func() bool, height core.Point
 
 	crosshair := core.VStack(
 		core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Animated: &core.AnimatedStyle{Opacity: shown}},
-		core.View{Style: core.Style{Width: core.Pt(1), Position: core.Absolute, Top: core.Pt(chartTop), Bottom: core.Pt(chartBottom), Left: core.Pt(0), Animated: &core.AnimatedStyle{TranslateX: cxv}}.WithBg(core.ColorTextMuted)},
+		core.View{Style: core.Style{Width: core.Pt(1), Position: core.Absolute, Top: core.Pt(chartTop), Bottom: core.Pt(chartBottom), Left: core.Pt(0), Animated: &core.AnimatedStyle{TranslateX: cxv}, Background: core.ColorTextMuted}},
 		core.View{
-			Style: core.Style{Height: core.Pt(1)},
-			StyleFunc: func() core.Style {
-				return core.Style{
-					Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(chartRight), Top: core.Pt(0),
-					Background: ui.Alpha(colors.Muted(), 0.6),
-					Animated:   &core.AnimatedStyle{TranslateY: cyv},
-				}
+			Style: core.Style{
+				Height: core.Pt(1), Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(chartRight), Top: core.Pt(0),
+				Background: ui.Alpha(core.ColorTextMuted, 0.6),
+				Animated:   &core.AnimatedStyle{TranslateY: cyv},
 			},
 		},
-		core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 4.5, Position: core.Absolute, Top: core.Pt(-4), Left: core.Pt(-4), Animated: &core.AnimatedStyle{TranslateX: cxv, TranslateY: cyv}}.WithBg(core.ColorText).WithBorder(2, ui.ColorInset)},
+		core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 4.5, Position: core.Absolute, Top: core.Pt(-4), Left: core.Pt(-4), Animated: &core.AnimatedStyle{TranslateX: cxv, TranslateY: cyv}, Background: core.ColorText, BorderWidth: 2, BorderColor: ui.ColorInset}},
 		core.Show{When: func() bool { return cursor.Get() >= 0 }, Then: func(*core.Scope) core.Node {
 			return core.View{
-				Style: core.Style{Width: core.Pt(140), Padding: core.All(10), Gap: 3, CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous}.WithBg(core.ColorSurface.Faded(0.94)).WithBorder(1, core.ColorBorder),
+				Style: core.Style{Width: core.Pt(140), Padding: core.All(10), Gap: 3, CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, Background: core.ColorSurface.Faded(0.94), BorderWidth: 1, BorderColor: core.ColorBorder},
 				StyleFunc: func() core.Style {
 					return core.Style{Position: core.Absolute, Top: core.Pt(chartTop + 2), Left: core.Pt(readoutLeft())}
 				},
 				Children: []core.Node{
-					core.Text{ContentFunc: func() string { return candleLabel(tr, focus(), per.Get()) }, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+					core.Text{ContentFunc: func() string { return candleLabel(tr, focus(), per.Get()) }, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 					core.Text{Spans: []core.Span{
 						{ContentFunc: func() string { return p(focus().c) }},
 						{ContentFunc: func() string { return " " + signed((focus().c-prevClose())/prevClose()*100, 2) + "%" }, Style: core.Style{FontSize: 12, FontWeight: ui.Regular}},
-					}, Style: core.Style{FontSize: 15, FontWeight: ui.Semibold}.WithColor(core.ColorText)},
+					}, Style: core.Style{FontSize: 15, FontWeight: ui.Semibold, Color: core.ColorText}},
 					core.Text{ContentFunc: func() string {
 						f := focus()
 						if intraday() {
 							return tr.StocksAvgVol(p(f.a), compactNumber(f.v))
 						}
 						return fmt.Sprintf("O %s H %s\nL %s V %s", p(f.o), p(f.h), p(f.l), compactNumber(f.v))
-					}, Style: core.Style{FontSize: 11, LineHeight: 15}.WithColor(core.ColorTextMuted)},
+					}, Style: core.Style{FontSize: 11, LineHeight: 15, Color: core.ColorTextMuted}},
 				},
 			}
 		}},

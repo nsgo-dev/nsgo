@@ -50,18 +50,18 @@ func (s Spinner) Render(cx *core.Scope) core.Node {
 		cx.StartAnimation(core.ValueKeyframes(turn, core.KeyframeTiming{Duration: 900 * time.Millisecond, Iterations: core.Forever,
 			Easing: core.StepsEasing(12, core.JumpEnd)}, core.Stops(0, 360)...), nil)
 	}
-	tint := s.Tint
-	if tint == nil {
-		tint = ColorsOf(cx).Muted
-	}
 	draw := func(d *core.Drawing, sz core.Size) {
 		dia := float32(min(sz.Width, sz.Height))
 		if dia <= 0 {
 			return
 		}
-		color := tint()
+		c := core.ColorTextMuted
+		if s.Tint != nil {
+			c = s.Tint()
+		}
+		color := cx.ResolveColor(c)
 		scale := dia / 100
-		cx, cy := float32(sz.Width)/2, float32(sz.Height)/2
+		x, y := float32(sz.Width)/2, float32(sz.Height)/2
 		r0, r1 := 24*scale, 44*scale
 		d.SetLineWidth(9 * scale).SetLineCap(core.CapRound)
 		// Twelve spokes fading behind the one at twelve o'clock, as MyGo's indicator draws them.
@@ -70,7 +70,7 @@ func (s Spinner) Render(cx *core.Scope) core.Node {
 			angle := float64(i) * math.Pi / 6
 			sin, cos := float32(math.Sin(angle)), float32(math.Cos(angle))
 			opacity := 1 - float32(age)/12*0.85
-			d.BeginPath().MoveTo(cx+r0*sin, cy-r0*cos).LineTo(cx+r1*sin, cy-r1*cos).
+			d.BeginPath().MoveTo(x+r0*sin, y-r0*cos).LineTo(x+r1*sin, y-r1*cos).
 				SetStrokeColor(Alpha(color, opacity)).Stroke()
 		}
 	}

@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Odaktaki metin girişi, kendi Tab’ı odağı taşımadan önce Tab ve Shift+Tab’ı (yalnızca tek satırlı girişlerde) ve F1–F24’ü çevresindeki görünümlerin `OnKeyDown`’una, en yakından başlayarak iletir. Diğer tüm tuşları kendisi alır ve bir giriş yöntemi metin oluştururken hiçbirini iletmez.
+
 ## Tuşlar ve fare düğmeleri
 
 Oyunlar bunun yerine tuşları yoklar: `core.KeyHeld(cx, "left")` ve `core.KeysDown(cx)` bir kare döngüsünde basılı tutulanı okur:
@@ -57,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` düzen ne olursa olsun fiziksel bir konumu okur; `core.KeyCodeLabel` onun kullanıcının klavyesindeki etiketini verir.
 - `View.OnMouseDown` ve `OnMouseUp` masaüstünde ve web'de her fare düğmesini bildirir; `core.MouseButtonHeld` onları yoklar.
+- `View.OnAuxClick`, bir bağlam menüsü almadıkça `OnMouseUp` sonrasında sağ, orta, geri, ileri veya başka bir düğmenin tıklamasını alır.
 
 ## İşaretçi kilidi
 

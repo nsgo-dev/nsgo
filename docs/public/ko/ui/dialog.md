@@ -35,6 +35,8 @@ ui.Dialog{
 
 `ui.Sheet`는 아래에서 올라오는 패널입니다. 바깥 탭, Esc, 뒤로가 `OnClose`를 호출하고, `CloseOnSwipe`로 아래로 스와이프해도 닫힙니다.
 
+`Detents`(`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`)로 시트와 `ui.Dialog`의 시트 형태를 그 높이에 머물게 합니다. `DefaultDetent`는 처음 높이를 고르고, `Detent`와 `OnDetentChange`로 제어하며, 스크린 리더로 조절할 수 있는 그래버가 그 사이를 오갑니다. `NoGrabber`는 `ui.Dialog`의 그래버를 숨깁니다.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

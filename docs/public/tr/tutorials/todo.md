@@ -90,20 +90,20 @@ func Root(cx *core.Scope) core.Node {
 	}
 
 	return core.VStack(
-		core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}.WithBg(core.ColorBackground),
+		core.Style{FlexGrow: 1, Background: core.ColorBackground, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
 		core.Text{Content: "Todos", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
 		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
 			ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "What needs doing?",
 				OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
 			ui.Button{Text: "Add", Icon: lucide.Plus, OnPress: add, TestID: "add"},
 		),
-		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		core.List{
 			Count:         func() int { return len(items.Get()) },
 			Key:           func(i int) any { return items.Get()[i].id },
 			EstimatedSize: 44,
 			Style:         core.Style{FlexGrow: 1},
-			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
 				current := func() todo { return items.Get()[row.Index()] }
 				return core.View{
@@ -135,7 +135,7 @@ Kaydedin; uygulama yeniden başlar. Bir görev yazın, **Add**'e basın ve işar
 - **Görünümler flexbox ile yerleşir.** Kök `core.View`, `FlexGrow: 1` ile pencereyi doldurur; giriş satırı `Direction: core.Row` ayarlar.
 - **Giriş alanı denetimlidir.** `draft.Get` değeridir ve `draft.Set` her değişikliği alır. `OnSubmit`, Return ile görevi ekler.
 - `core.List` hücreleri yeniden kullanır. Metin, onay işareti, test kimliği ve eylemler geçerli göreve `current()` ile erişir. Liste boşken `Empty` görünür.
-- **Görünümü `ui` verir.** Denetimleri açık veya koyu temayı izler. `ui.ColorsOf(cx)`, uygulamanın kendi çizdiği şeyler için aynı renkleri verir.
+- **Görünümü `ui` verir.** Denetimleri açık veya koyu temayı izler. `core.Color*` ve `ui.Color*`, uygulamanın kendi biçimlendirdiği görünümler için `core.Style` üzerinde aynı tema renklerini verir.
 
 ## Test etmek
 

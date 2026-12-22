@@ -19,22 +19,18 @@ func (v View) Render(cx *core.Scope) core.Node {
 	out := terminal.View(v)
 	out.MenuStyle = core.Style{}
 	out.MenuStyleFunc = mergePart(func() core.Style { return menuStyle(cx) }, v.MenuStyle, v.MenuStyleFunc)
-	out.MenuItemStyle = core.Style{}
-	out.MenuItemStyleFunc = mergePart(func() core.Style { return menuItemStyle(cx) }, v.MenuItemStyle, v.MenuItemStyleFunc)
+	out.MenuItemStyle = menuItemStyle.Merge(v.MenuItemStyle)
 	if out.MenuItemLeading == nil {
 		out.MenuItemLeading = func(cx *core.Scope, a terminal.Action) core.Node {
 			if a == terminal.CopyToClipboard {
-				return core.Icon{SVGFunc: lucide.Copy, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}
+				return core.Icon{SVGFunc: lucide.Copy, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}}
 			}
 			return nil
 		}
 	}
-	out.KeyBarStyle = core.Style{}
-	out.KeyBarStyleFunc = mergePart(func() core.Style { return keyBarStyle(cx) }, v.KeyBarStyle, v.KeyBarStyleFunc)
-	out.KeyStyle = core.Style{}
-	out.KeyStyleFunc = mergePart(func() core.Style { return keyStyle(cx) }, v.KeyStyle, v.KeyStyleFunc)
-	out.KeyOnStyle = core.Style{}
-	out.KeyOnStyleFunc = mergePart(func() core.Style { return keyOnStyle(cx) }, v.KeyOnStyle, v.KeyOnStyleFunc)
+	out.KeyBarStyle = keyBarStyle.Merge(v.KeyBarStyle)
+	out.KeyStyle = keyStyle.Merge(v.KeyStyle)
+	out.KeyOnStyle = keyOnStyle.Merge(v.KeyOnStyle)
 	return out
 }
 
@@ -54,40 +50,33 @@ func menuStyle(cx *core.Scope) core.Style {
 		MinWidth:     core.Pt(180),
 		CornerRadius: ui.RadiusControl + 2,
 		BorderWidth:  1,
-		Color:        ui.ColorsOf(cx).Text(),
+		Color:        core.ColorText,
 	})
 }
 
-func menuItemStyle(cx *core.Scope) core.Style {
-	colors := ui.ColorsOf(cx)
-	return ui.TypeBody.Merge(core.Style{
+var (
+	menuItemStyle = ui.TypeBody.Merge(core.Style{
 		Direction:    core.Row,
 		AlignItems:   core.AlignCenter,
 		Gap:          6,
 		MinHeight:    core.Pt(26),
 		Padding:      core.Symmetric(0, 8),
 		CornerRadius: ui.RadiusControl - 2,
-		Color:        colors.Text(),
-		Hover:        &core.Style{Background: colors.Hover()},
-		Active:       &core.Style{Background: colors.Pressed()},
+		Color:        core.ColorText,
+		Hover:        &core.Style{Background: core.ColorSurfaceHover},
+		Active:       &core.Style{Background: core.ColorSurfacePressed},
 		Disabled:     ui.Dimmed(),
 	})
-}
 
-func keyBarStyle(cx *core.Scope) core.Style {
-	colors := ui.ColorsOf(cx)
-	return core.Style{
+	keyBarStyle = core.Style{
 		Borders:      core.Edges{Top: 1},
-		BorderColors: core.EdgeColors{Top: colors.Line()},
-		Background:   colors.Raised(),
+		BorderColors: core.EdgeColors{Top: ui.ColorLine},
+		Background:   ui.ColorRaised,
 		Padding:      core.Symmetric(6, 6),
 		FlexShrink:   core.NoShrink,
 	}
-}
 
-func keyStyle(cx *core.Scope) core.Style {
-	colors := ui.ColorsOf(cx)
-	return core.Style{
+	keyStyle = core.Style{
 		MinWidth:       core.Pt(40),
 		Height:         core.Pt(34),
 		Padding:        core.Symmetric(0, 10),
@@ -98,22 +87,18 @@ func keyStyle(cx *core.Scope) core.Style {
 		JustifyContent: core.JustifyCenter,
 		BorderWidth:    1,
 		FontSize:       15,
-		Background:     colors.Surface(),
-		BorderColor:    colors.Border(),
-		Color:          colors.Text(),
-		Hover:          &core.Style{Background: colors.Hover()},
-		Active:         &core.Style{Background: colors.Pressed()},
+		Background:     core.ColorSurface,
+		BorderColor:    core.ColorBorder,
+		Color:          core.ColorText,
+		Hover:          &core.Style{Background: core.ColorSurfaceHover},
+		Active:         &core.Style{Background: core.ColorSurfacePressed},
 	}
-}
 
-func keyOnStyle(cx *core.Scope) core.Style {
-	colors := ui.ColorsOf(cx)
-	p := cx.Palette()
-	return core.Style{
-		Background:  colors.AccentFill(),
-		BorderColor: colors.AccentFill(),
-		Color:       colors.OnAccent(),
-		Hover:       &core.Style{Background: p.AccentHover, BorderColor: p.AccentHover},
-		Active:      &core.Style{Background: p.AccentPressed, BorderColor: p.AccentPressed},
+	keyOnStyle = core.Style{
+		Background:  ui.ColorAccentFill,
+		BorderColor: ui.ColorAccentFill,
+		Color:       core.ColorAccentText,
+		Hover:       &core.Style{Background: core.ColorAccentHover, BorderColor: core.ColorAccentHover},
+		Active:      &core.Style{Background: core.ColorAccentPressed, BorderColor: core.ColorAccentPressed},
 	}
-}
+)

@@ -28,15 +28,6 @@ type (
 	ColorSpace = driver.ColorSpace
 	// ColorStop is a color at a place along a gradient.
 	ColorStop = driver.ColorStop
-	// DeferredColor is a CSS or semantic color expression resolved against a
-	// view's inherited text color (CSS currentColor) or active Palette, carried
-	// separately from literal 32-bit RGBA Color values.
-	DeferredColor = driver.DeferredColor
-	// ColorSource is a color value accepted by Style color helpers: either a
-	// literal 32-bit RGBA Color or a DeferredColor.
-	ColorSource = driver.ColorSource
-	// ColorValue is either a literal 32-bit RGBA Color or a DeferredColor.
-	ColorValue = driver.ColorValue
 	// Filter is one of CSS's filter functions; Blur, Brightness and the
 	// other constructors make them.
 	Filter = driver.Filter
@@ -180,9 +171,9 @@ var (
 var AutoMinimum = driver.AutoMinimum
 
 // CurrentColor is the CSS currentColor expression: the text color the view
-// has (its own, else inherited, else its subtree's Palette.Text). Carry it in
-// Style.DeferredColors, BoxShadow.DeferredColor or ColorStop.DeferredColor so
-// it never aliases a literal 32-bit RGBA Color.
+// has (its own, else inherited, else its subtree's Palette.Text). Pass it
+// directly in Style color fields, BoxShadow.Color, ColorStop.Color, or
+// PaintColor.
 var CurrentColor = driver.CurrentColor
 
 // Built-in semantic theme colors resolved against the active Palette.
@@ -206,11 +197,11 @@ var (
 	ColorScrollbar      = driver.ColorScrollbar
 )
 
-// ThemeColor returns a semantic DeferredColor that resolves name against the
-// active Palette (built-in role names in camelCase or kebab-case, or any entry
-// in Palette.Colors such as ui's "inset" or shadcn tokens like "card" and
+// ThemeColor returns a semantic Color that resolves name against the active
+// Palette (built-in role names in camelCase or kebab-case, or any entry in
+// Palette.Colors such as ui's "inset" or shadcn tokens like "card" and
 // "muted-foreground").
-func ThemeColor(name string) DeferredColor { return driver.ThemeColor(name) }
+func ThemeColor(name string) Color { return driver.ThemeColor(name) }
 
 // Transparent is a color that draws nothing but, unlike 0, is set: a
 // border Transparent colors draws none, where one left 0 draws in the

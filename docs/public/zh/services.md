@@ -164,7 +164,7 @@ cx.OnBatteryChange(func(b core.Battery) { log.Printf("battery %v %v", b.Level, b
 
 ## 保持屏幕常亮
 
-`cx.KeepAwake("Playing video", core.KeepAwakeOptions{Display: true})` 让屏幕保持常亮，直到你调用它返回的释放函数或 scope 结束。
+`cx.KeepAwake("Playing video", core.KeepAwakeOptions{Display: true})` 让屏幕保持常亮，直到你调用它返回的释放函数或 scope 结束。在 Web 上，iframe 里的页面只有在嵌入方用 `allow="screen-wake-lock"` 委派这项功能时才能拿到常亮锁，否则这次保持不起作用。
 
 ## 界面方向
 

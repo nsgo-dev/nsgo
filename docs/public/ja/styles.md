@@ -10,12 +10,17 @@ order: 22
 `core.Style` はボックスのレイアウト、見た目、テキストを 1 つの Go の値にまとめます。設定しないフィールドは未設定のままなので、スタイルは重ねられます。`Merge` は後のスタイルが設定したものだけを取り、子はテキストのフィールドを継承します。
 
 ```go
-card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder)
+card := core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: 12,
+	Padding:      core.All(16),
+	Gap:          12,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+}
 ```
 
-- **色**：`core.RGB`、`core.RGBA`、`core.ParseColor`。`core.Transparent` で消します。
+- **色**：`core.RGB`、`core.RGBA`、`core.ParseColor`（`currentColor` と `color-mix()` を含む）、`core.CurrentColor`。`core.Transparent` で消します。
 - **形**：角丸、ボーダー、アウトライン、影、グラデーションは CSS と同じです。`BorderCurveContinuous` は iOS のように滑らかに角を丸めます。
 - **効果**：フィルター、マスク、ブレンドモード、3D 変形、トランジション。
 - **背景効果**：`BackdropFilters` はビューの背後をぼかします。`GlassEffect` は macOS と iOS 26 で Liquid Glass を描き、ほかでは同じように模倣します。
@@ -82,22 +87,27 @@ cx.SetTheme(theme)
 
 ## コンポーネントの色
 
-セマンティックカラーを `Style` のヘルパー（`WithBg`、`WithColor`、`WithBorder`、`WithBorderColor`、`WithHover`、`WithActive`、`WithSelected`、`WithFocusVisible`）に渡すと、`StyleFunc` なしでテーマや外観の変化に追従します。
+セマンティックテーマカラー（`core.Color*`、`ui.Color*`、`core.ThemeColor`）は `core.Color` の値であり、`Style` のフィールド（`Background`、`Color`、`BorderColor`、`Hover` など）に直接指定するだけで、`StyleFunc` なしでテーマや外観の変化に追従します。
 
 ```go
-row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder).
-	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+row := core.Style{
+	Gap:          12,
+	Padding:      core.Symmetric(12, 16),
+	CornerRadius: 8,
+	Background:   core.ColorSurface,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+	Hover:        &core.Style{Background: core.ColorSurfaceHover},
+}
 
 core.HStack(row,
-	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15, Color: core.ColorText}},
 )
 ```
 
-- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` など）と `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` など）はコミット時にスコープのパレットから解決され、`StyleFunc` なしでライト・ダーク・カスタムテーマに追従します。
-- `core.ThemeColor("card")` は任意の `Palette.Colors` トークン（shadcn/ui 名を含む）を参照し、`.Faded(0.15)` は色のアルファを倍率調整します。
-- 動的な混色やシグナル連動の色には、`StyleFunc` 内で `ui.ColorsOf(cx)`（および `ui.TintsOf(cx)`）を読み取ります。
+- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` など）と `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` など）は `Style` フィールドに直接渡せる `core.Color` 値で、コミット時にスコープのパレットから解決され、`StyleFunc` なしでライト・ダーク・カスタムテーマに追従します。
+- `core.ThemeColor("card")` は任意の `Palette.Colors` トークン（shadcn/ui 名を含む）の `core.Color` を返し、`.Faded(0.15)`、`.WithAlpha`、`.Mix`（`ui.Mix`）、`.Over` はセマンティックカラー上でそのまま合成できます。
+- シグナル連動の色やキャンバス描画には、`StyleFunc` または `Canvas.Draw` 内で `cx.ResolveColor` でロールを解決するか、`ui.ColorsOf(cx)`（および `ui.TintsOf(cx)`）を読み取ります。
 
 ## カーソル
 

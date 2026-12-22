@@ -16,7 +16,6 @@ type FormField struct {
 
 // Render implements core.Node.
 func (f FormField) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	in := f.Input
 	if in.Label == "" {
 		in.Label = f.Title
@@ -30,11 +29,9 @@ func (f FormField) Render(cx *core.Scope) core.Node {
 		pad = min(pad, (row-height)/2)
 	}
 	in.Style = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pt(height), FontSize: 13,
-		TextAlign: core.TextAlignEnd, Disabled: Dimmed()}.Merge(in.Style)
-	in.StyleFunc = func() core.Style {
-		return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
-	}
-	title := core.Text{Content: f.Title, Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink}.WithColor(core.ColorText)}
+		TextAlign: core.TextAlignEnd, Disabled: Dimmed(),
+		Color: core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent}.Merge(in.Style)
+	title := core.Text{Content: f.Title, Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink, Color: core.ColorText}}
 	return core.View{TestID: f.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap,
 		MinHeight: core.Pt(row), Padding: core.Symmetric(pad, formRowPad)},
 		Children: []core.Node{title, in}}

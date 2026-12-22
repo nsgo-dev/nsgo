@@ -23,28 +23,23 @@ type AttachmentPreview struct {
 }
 
 // Render implements core.Node.
-func (a AttachmentPreview) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
+func (a AttachmentPreview) Render(_ *core.Scope) core.Node {
 	var inner core.Node
 	if hasImage(a.Image) {
 		inner = core.Image{Source: a.Image, ResizeMode: core.Cover, Label: a.Label, Style: core.Style{Width: core.Pt(62), Height: core.Pt(62)}}
 	} else {
 		inner = core.View{Label: a.Label, Style: core.Style{Width: core.Pt(62), Height: core.Pt(62), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			Children: []core.Node{core.Icon{SVGFunc: lucide.Image, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}.WithColor(core.ColorTextMuted)}}}
+			Children: []core.Node{core.Icon{SVGFunc: lucide.Image, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), Color: core.ColorTextMuted}}}}
 	}
 	children := []core.Node{inner}
 	if a.RemoveLabel != "" {
 		children = append(children, base.Button{Label: a.RemoveLabel, OnPress: chatPress(a.OnRemove),
-			Style: core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: ui.Alpha(colors.Background(), 0.9), Hover: &core.Style{Background: colors.Surface(), BorderWidth: 1, BorderColor: colors.Accent()}}
-			},
-			Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)}.WithColor(core.ColorText)}}})
+			Style: core.Style{Position: core.Absolute, Top: core.Pt(3), Right: core.Pt(3), Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Background: ui.Alpha(core.ColorBackground, 0.9), Hover: &core.Style{Background: core.ColorSurface, BorderWidth: 1, BorderColor: core.ColorAccent}},
+			Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), Color: core.ColorText}}}})
 	}
-	return ui.Tooltip{Text: a.Label, Trigger: core.View{Style: core.Style{Width: core.Pt(64), Height: core.Pt(64), FlexShrink: core.NoShrink, CornerRadius: 8, Overflow: core.Hidden, BorderWidth: 1},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.chatStrongBorder(), Background: colors.Surface()}
-		}, Children: children}}
+	return ui.Tooltip{Text: a.Label, Trigger: core.View{Style: core.Style{Width: core.Pt(64), Height: core.Pt(64), FlexShrink: core.NoShrink, CornerRadius: 8, Overflow: core.Hidden, BorderWidth: 1,
+		BorderColor: chatStrongBorder, Background: core.ColorSurface}, Children: children}}
 }
 
 // Attachment is a compact file chip with an optional remove action, for
@@ -60,8 +55,7 @@ type Attachment struct {
 }
 
 // Render implements core.Node.
-func (a Attachment) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
+func (a Attachment) Render(_ *core.Scope) core.Node {
 	var children []core.Node
 	if hasImage(a.Image) {
 		children = append(children, core.Image{Source: a.Image, ResizeMode: core.Cover, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 4, FlexShrink: core.NoShrink}})
@@ -71,32 +65,27 @@ func (a Attachment) Render(cx *core.Scope) core.Node {
 			name = lucide.FileText
 		}
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}.WithColor(core.ColorTextMuted)}}})
+			Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: core.ColorTextMuted}}}})
 	}
 	label := core.Text{
-		Content:   a.Label,
-		MaxLines:  1,
-		Style:     core.Style{FontSize: 12.5, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)},
-		StyleFunc: func() core.Style { return core.Style{Color: colors.chatSecondary()} },
+		Content:  a.Label,
+		MaxLines: 1,
+		Style:    core.Style{FontSize: 12.5, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Color: chatSecondary},
 	}
 	children = append(children, label)
 	if a.Detail != "" {
-		children = append(children, core.Text{Content: a.Detail, Style: core.Style{FontSize: 11.5, FlexShrink: core.NoShrink}.WithColor(core.ColorTextMuted)})
+		children = append(children, core.Text{Content: a.Detail, Style: core.Style{FontSize: 11.5, FlexShrink: core.NoShrink, Color: core.ColorTextMuted}})
 	}
 	if a.RemoveLabel == "" {
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(2)}})
 	} else {
 		children = append(children, base.Button{Label: a.RemoveLabel, OnPress: chatPress(a.OnRemove),
-			Style: core.Style{Group: "chat-remove", Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, CornerRadius: 4, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: func() core.Style {
-				return core.Style{Hover: &core.Style{Background: colors.chatOverlayStrong()}, FocusVisible: ui.FocusRing(cx, 2)}
-			},
-			Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)}.WithColor(core.ColorTextMuted)}}})
+			Style: core.Style{Group: "chat-remove", Width: core.Pt(18), Height: core.Pt(18), FlexShrink: core.NoShrink, CornerRadius: 4, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Hover: &core.Style{Background: core.ColorText.Faded(0.09)}, FocusVisible: ui.FocusRing(2)},
+			Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), Color: core.ColorTextMuted}}}})
 	}
-	return core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), MaxWidth: core.Pt(220), Height: core.Pt(30), AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(0, 4), CornerRadius: 7, BorderWidth: 1},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.chatStrongBorder(), Background: ui.Mix(colors.Background(), colors.Text(), 0.035)}
-		}, Children: children}
+	return core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), MaxWidth: core.Pt(220), Height: core.Pt(30), AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(0, 4), CornerRadius: 7, BorderWidth: 1,
+		BorderColor: chatStrongBorder, Background: ui.Mix(core.ColorBackground, core.ColorText, 0.035)}, Children: children}
 }
 
 // chatPress is an optional action as a press handler.
@@ -141,7 +130,6 @@ func (p Chip) text() func() string {
 
 // face is the chip's look and content, for a button or a popup's trigger.
 func (p Chip) face(cx *core.Scope) []core.Node {
-	colors := tonesOf(cx)
 	var children []core.Node
 	switch {
 	case p.Leading != nil:
@@ -149,13 +137,12 @@ func (p Chip) face(cx *core.Scope) []core.Node {
 	case hasImage(p.Image):
 		children = append(children, core.Image{Source: p.Image, ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 3, FlexShrink: core.NoShrink}})
 	case p.Icon != nil:
-		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.Icon{SVGFunc: p.Icon, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(core.ColorTextMuted)}}})
+		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.Icon{SVGFunc: p.Icon, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.ColorTextMuted}}}})
 	}
 	label := core.Text{
 		ContentFunc: p.text(),
 		MaxLines:    1,
-		Style:       core.Style{FontSize: 12.5, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)},
-		StyleFunc:   func() core.Style { return core.Style{Color: colors.chatSecondary()} },
+		Style:       core.Style{FontSize: 12.5, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Color: chatSecondary},
 	}
 	if p.Yield {
 		label.EllipsizeMode = core.EllipsizeHead
@@ -163,7 +150,7 @@ func (p Chip) face(cx *core.Scope) []core.Node {
 	children = append(children, label)
 	if p.Caret {
 		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-			core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(10.5), Height: core.Pt(10.5)}.WithColor(core.ColorTextMuted.Faded(0.7))}}})
+			core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(10.5), Height: core.Pt(10.5), Color: core.ColorTextMuted.Faded(0.7)}}}})
 	}
 	return children
 }
@@ -173,16 +160,17 @@ func (p Chip) face(cx *core.Scope) []core.Node {
 const chipYieldShrink = 1000
 
 // shape is the chip's size and how it fills.
-func (p Chip) shape(cx *core.Scope) (core.Style, func() core.Style) {
+func (p Chip) shape() (core.Style, func() core.Style) {
 	shrink := float32(1)
 	if p.Yield {
 		shrink = chipYieldShrink
 	}
-	return core.Style{Direction: core.Row, Height: core.Pt(26), MinWidth: core.Pt(0), FlexShrink: core.Shrink(shrink), Padding: core.Symmetric(0, 7), CornerRadius: 6, AlignItems: core.AlignCenter, Gap: 6,
-			Disabled: &core.Style{Opacity: core.Alpha(0.7)}},
-		func() core.Style {
-			return chatTriggerStates(cx, is(p.Active))
-		}
+	s := core.Style{Direction: core.Row, Height: core.Pt(26), MinWidth: core.Pt(0), FlexShrink: core.Shrink(shrink), Padding: core.Symmetric(0, 7), CornerRadius: 6, AlignItems: core.AlignCenter, Gap: 6,
+		Disabled: &core.Style{Opacity: core.Alpha(0.7)}}
+	if p.Active == nil {
+		return s.Merge(chatTriggerStates(false)), nil
+	}
+	return s, func() core.Style { return chatTriggerStates(p.Active()) }
 }
 
 // Render implements core.Node.
@@ -191,7 +179,7 @@ func (p Chip) Render(cx *core.Scope) core.Node {
 		return core.View{TestID: p.TestID, Label: p.Text, Style: core.Style{Direction: core.Row, Height: core.Pt(26), FlexShrink: core.NoShrink, Padding: core.Symmetric(0, 7), AlignItems: core.AlignCenter, Gap: 6},
 			Children: p.face(cx)}
 	}
-	style, states := p.shape(cx)
+	style, states := p.shape()
 	return base.Button{TestID: p.TestID, Label: p.Text, OnPress: chatPress(p.OnPress), Style: style, StyleFunc: states, Children: p.face(cx)}
 }
 
@@ -245,7 +233,7 @@ func (p Picker) Render(cx *core.Scope) core.Node {
 		leading = leading || o.Leading != nil || hasImage(o.Image) || o.Icon != nil
 	}
 	chip := Chip{TextFunc: p.Label, Icon: p.Icon, Image: p.Image, Leading: p.Leading, Caret: true, Active: open.Get}
-	style, states := chip.shape(cx)
+	style, states := chip.shape()
 	visible := func() []Option {
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
 		var out []Option
@@ -265,13 +253,13 @@ func (p Picker) Render(cx *core.Scope) core.Node {
 	body = append(body, core.Dynamic(func(cx *core.Scope) core.Node {
 		options := visible()
 		if len(options) == 0 {
-			return core.Text{Content: p.EmptyText, Style: core.Style{FontSize: 12.5, Padding: core.All(12)}.WithColor(core.ColorTextMuted)}
+			return core.Text{Content: p.EmptyText, Style: core.Style{FontSize: 12.5, Padding: core.All(12), Color: core.ColorTextMuted}}
 		}
 		var rows []core.Node
 		group := ""
 		for i, o := range options {
 			if o.Group != "" && (i == 0 || o.Group != group) {
-				rows = append(rows, core.Text{Content: o.Group, Style: core.Style{FontSize: 11.5, FontWeight: ui.Medium, Padding: core.Edges{Top: 8, Right: 8, Bottom: 3, Left: 8}}.WithColor(core.ColorTextMuted)})
+				rows = append(rows, core.Text{Content: o.Group, Style: core.Style{FontSize: 11.5, FontWeight: ui.Medium, Padding: core.Edges{Top: 8, Right: 8, Bottom: 3, Left: 8}, Color: core.ColorTextMuted}})
 			}
 			group = o.Group
 			rows = append(rows, chatPickerRow(cx, o, leading, func() bool { return p.Selected != nil && p.Selected() == o.ID }, func() {
@@ -293,12 +281,11 @@ func (p Picker) Render(cx *core.Scope) core.Node {
 // surface. It clips nothing, as a clip would take its shadow.
 func chatPopup(cx *core.Scope) func() core.Style {
 	return func() core.Style {
-		return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: tonesOf(cx).Text()})
+		return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: core.ColorText})
 	}
 }
 
 func chatPickerRow(cx *core.Scope, o Option, leading bool, selected func() bool, choose func()) core.Node {
-	colors := tonesOf(cx)
 	var children []core.Node
 	switch {
 	case o.Leading != nil:
@@ -307,28 +294,26 @@ func chatPickerRow(cx *core.Scope, o Option, leading bool, selected func() bool,
 		children = append(children, core.Image{Source: o.Image, ResizeMode: core.Contain, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), CornerRadius: 3, FlexShrink: core.NoShrink}})
 	case o.Icon != nil:
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			Children: []core.Node{core.Icon{SVGFunc: o.Icon, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}, StyleFunc: func() core.Style { return core.Style{Color: colors.chatSecondary()} }}}})
+			Children: []core.Node{core.Icon{SVGFunc: o.Icon, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: chatSecondary}}}})
 	case leading:
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), FlexShrink: core.NoShrink}})
 	}
-	text := []core.Node{core.Text{Content: o.Label, MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}
+	text := []core.Node{core.Text{Content: o.Label, MaxLines: 1, Style: core.Style{FontSize: 13, Color: core.ColorText}}}
 	if o.Description != "" {
-		text = append(text, core.Text{Content: o.Description, Style: core.Style{FontSize: 11.5}.WithColor(core.ColorTextMuted)})
+		text = append(text, core.Text{Content: o.Description, Style: core.Style{FontSize: 11.5, Color: core.ColorTextMuted}})
 	}
 	children = append(children, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 1}, Children: text})
 	if o.Detail != "" {
-		children = append(children, core.Text{Content: o.Detail, Style: core.Style{FontSize: 11.5, FlexShrink: core.NoShrink}.WithColor(core.ColorTextMuted)})
+		children = append(children, core.Text{Content: o.Detail, Style: core.Style{FontSize: 11.5, FlexShrink: core.NoShrink, Color: core.ColorTextMuted}})
 	}
 	children = append(children, core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.Show{When: selected, Then: func(*core.Scope) core.Node {
-			return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(core.ColorAccent)}
+			return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.ColorAccent}}
 		}},
 	}})
 	return base.Button{Label: o.Label, Selected: selected, OnPress: chatPress(choose),
-		Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), Padding: core.Symmetric(6, 8), CornerRadius: 6, AlignItems: core.AlignCenter, Gap: 8},
-		StyleFunc: func() core.Style {
-			return core.Style{Hover: &core.Style{Background: colors.chatOverlay()}, Focus: &core.Style{Background: colors.chatOverlay()}}
-		},
+		Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), Padding: core.Symmetric(6, 8), CornerRadius: 6, AlignItems: core.AlignCenter, Gap: 8,
+			Hover: &core.Style{Background: chatOverlay}, Focus: &core.Style{Background: chatOverlay}},
 		Children: children}
 }
 
@@ -348,12 +333,12 @@ type ContextMeter struct {
 // Render implements core.Node.
 func (m ContextMeter) Render(cx *core.Scope) core.Node {
 	open := core.NewSignal(cx, false)
-	fill := func() core.Color { return chatMeterColor(cx, m.Fraction()) }
-	head := core.Text{Content: m.Title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorText)}
-	value := core.Text{ContentFunc: m.Value, Style: core.Style{FontSize: 12.5, FlexShrink: core.NoShrink}.WithColor(core.ColorTextMuted)}
+	fill := func() core.Color { return chatMeterColor(m.Fraction()) }
+	head := core.Text{Content: m.Title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorText}}
+	value := core.Text{ContentFunc: m.Value, Style: core.Style{FontSize: 12.5, FlexShrink: core.NoShrink, Color: core.ColorTextMuted}}
 	trigger := base.Popover{Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, Placement: core.PlaceTop, Align: core.AlignEnd, Offset: 4, Margin: 8,
 		Style:     core.Style{Height: core.Pt(20), Padding: core.Symmetric(0, 5), CornerRadius: 5, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		StyleFunc: chatMeterStates(cx, open.Get), Label: m.Label, TestID: m.TestID, PopupStyleFunc: chatPopup(cx),
+		StyleFunc: chatMeterStates(open.Get), Label: m.Label, TestID: m.TestID, PopupStyleFunc: chatPopup(cx),
 		PopupStyle: core.Style{Width: core.Pt(320), MaxWidth: core.Pct(100), Padding: core.All(14), Gap: 7},
 		Trigger:    chatGauge(cx, m.Fraction, fill),
 		Children: []core.Node{
@@ -369,46 +354,44 @@ func (m ContextMeter) Render(cx *core.Scope) core.Node {
 // chatTooltip is a popup trigger's tooltip, whose text may change. It is
 // the trigger's own, so the trigger stays as it opens.
 func chatTooltip(cx *core.Scope, text func() string) core.Node {
-	return core.View{Style: core.Style{CornerRadius: ui.RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280)}.WithBg(core.ColorText),
+	return core.View{Style: core.Style{CornerRadius: ui.RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280), Background: core.ColorText},
 		StyleFunc: func() core.Style {
 			return core.Style{Shadows: ui.FinOf(cx).Raised().Shadows}
 		},
-		Children: []core.Node{core.Text{ContentFunc: text, Style: ui.TypeCaption.WithColor(core.ColorBackground)}}}
+		Children: []core.Node{core.Text{ContentFunc: text, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorBackground})}}}
 }
 
 // chatMeterStates fills a meter's trigger as it opens and under the pointer.
-func chatMeterStates(cx *core.Scope, open func() bool) func() core.Style {
-	return func() core.Style { return chatTriggerStates(cx, open()) }
+func chatMeterStates(open func() bool) func() core.Style {
+	return func() core.Style { return chatTriggerStates(open()) }
 }
 
 // chatTriggerStates fills a popup's trigger. Hover stays while it is open,
 // as a view without one stops hearing the pointer leave and stays hovered.
-func chatTriggerStates(cx *core.Scope, open bool) core.Style {
-	colors := tonesOf(cx)
-	fill := colors.chatOverlay()
-	s := core.Style{FocusVisible: ui.FocusRing(cx, 2)}
+func chatTriggerStates(open bool) core.Style {
+	fill := chatOverlay
+	s := core.Style{FocusVisible: ui.FocusRing(2)}
 	if open {
-		fill = colors.chatOverlayStrong()
+		fill = chatOverlayStrong
 		s.Background = fill
 	}
 	s.Hover = &core.Style{Background: fill}
 	return s
 }
 
-func chatMeterColor(cx *core.Scope, fraction float64) core.Color {
-	colors := tonesOf(cx)
+func chatMeterColor(fraction float64) core.Color {
 	switch {
 	case fraction >= 0.95:
-		return colors.Danger()
+		return core.ColorDanger
 	case fraction >= 0.8:
-		return colors.Warn()
+		return core.ColorWarning
 	}
-	return colors.Accent()
+	return core.ColorAccent
 }
 
 // chatBar is a track filled to fraction, negative for the track alone.
 func chatBar(_ *core.Scope, fraction func() float64, fill func() core.Color, s core.Style) core.Node {
-	return core.View{Style: core.Style{FlexShrink: core.NoShrink, Overflow: core.Hidden, CornerRadius: 3}.WithBg(core.ColorBorder).Merge(s), Children: []core.Node{
+	return core.View{Style: core.Style{FlexShrink: core.NoShrink, Overflow: core.Hidden, CornerRadius: 3, Background: core.ColorBorder}.Merge(s), Children: []core.Node{
 		core.View{Style: core.Style{Height: core.Pct(100), CornerRadius: 3}, StyleFunc: func() core.Style {
 			return core.Style{Width: core.Pct(float32(100 * min(max(fraction(), 0), 1))), Background: fill()}
 		}},
@@ -421,29 +404,27 @@ func chatPaced(cx *core.Scope, pace float64, bar core.Node) core.Node {
 	if pace <= 0 {
 		return bar
 	}
-	colors := tonesOf(cx)
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{bar,
 		core.Canvas{Style: core.Style{Position: core.Absolute, Top: core.Pt(-2), Bottom: core.Pt(-2), Left: core.Pt(0), Right: core.Pt(0)}, Draw: func(d *core.Drawing, s core.Size) {
 			const width = 2
 			w := float32(s.Width)
 			x := min(max(float32(min(pace, 1))*w-width/2, 0), w-width)
-			d.BeginPath().RoundRect(x, 0, width, float32(s.Height), width/2).SetFillColor(colors.Text()).Fill()
+			d.BeginPath().RoundRect(x, 0, width, float32(s.Height), width/2).SetFillColor(cx.ResolveColor(core.ColorText)).Fill()
 		}},
 	}}
 }
 
 // chatGauge is a ring on the theme's border, clockwise from twelve o'clock.
 func chatGauge(cx *core.Scope, fraction func() float64, fill func() core.Color) core.Node {
-	colors := tonesOf(cx)
 	return core.Canvas{Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink}, Draw: func(d *core.Drawing, s core.Size) {
 		const stroke = 2.5
 		r := (float32(s.Width) - stroke) / 2
 		x, y := float32(s.Width)/2, float32(s.Height)/2
 		d.SetLineWidth(stroke)
-		d.BeginPath().Arc(x, y, r, 0, 2*math.Pi, false).SetStrokeColor(colors.Border()).Stroke()
+		d.BeginPath().Arc(x, y, r, 0, 2*math.Pi, false).SetStrokeColor(cx.ResolveColor(core.ColorBorder)).Stroke()
 		if f := fraction(); f > 0 {
 			start := float32(-math.Pi / 2)
-			d.BeginPath().Arc(x, y, r, start, start+float32(min(f, 1))*2*math.Pi, false).SetStrokeColor(fill()).Stroke()
+			d.BeginPath().Arc(x, y, r, start, start+float32(min(f, 1))*2*math.Pi, false).SetStrokeColor(cx.ResolveColor(fill())).Stroke()
 		}
 	}}
 }
@@ -478,15 +459,14 @@ type Quota struct {
 
 // Render implements core.Node.
 func (q Quota) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	var head []core.Node
 	if q.Leading != nil {
 		head = append(head, q.Leading(cx, 13))
 	}
-	title := core.Text{Content: q.Title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted)}
+	title := core.Text{Content: q.Title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}}
 	head = append(head, title)
 	if q.Countdown != nil {
-		head = append(head, core.Text{ContentFunc: q.Countdown, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink}.WithColor(core.ColorTextMuted)})
+		head = append(head, core.Text{ContentFunc: q.Countdown, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink, Color: core.ColorTextMuted}})
 	}
 	if q.RefreshLabel != "" {
 		head = append(head, chatQuotaAction(cx, q.RefreshLabel, lucide.RefreshCw, q.Refreshing, q.OnRefresh))
@@ -512,61 +492,54 @@ func (q Quota) Render(cx *core.Scope) core.Node {
 			}
 			if is(q.Loading) && len(out) == 0 {
 				for range 2 {
-					out = append(out, core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3},
-						StyleFunc: func() core.Style { return core.Style{Background: colors.chatOverlay()} }})
+					out = append(out, core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3, Background: chatOverlay}})
 				}
 			}
 			return core.View{Style: core.Style{MinWidth: core.Pt(0), Gap: 7}, Children: out}
 		}),
 	}
 	if q.Note != "" {
-		children = append(children, core.Text{Content: q.Note, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)})
+		children = append(children, core.Text{Content: q.Note, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}})
 	}
 	return core.View{Style: core.Style{MinWidth: core.Pt(0), Gap: 7}, Children: children}
 }
 
 func chatQuotaRow(cx *core.Scope, row QuotaRow) core.Node {
-	colors := tonesOf(cx)
-	label := core.Text{Content: row.Label, MaxLines: 1, Style: core.Style{FontSize: 12.5, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)}
+	label := core.Text{Content: row.Label, MaxLines: 1, Style: core.Style{FontSize: 12.5, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Color: core.ColorText}}
 	left := []core.Node{label}
 	if row.Detail != "" {
-		left = append(left, core.Text{Content: row.Detail, Style: core.Style{FontSize: 11.5, FlexShrink: core.NoShrink}.WithColor(core.ColorTextMuted)})
+		left = append(left, core.Text{Content: row.Detail, Style: core.Style{FontSize: 11.5, FlexShrink: core.NoShrink, Color: core.ColorTextMuted}})
 	}
 	value := core.Text{
-		Content:   row.Value,
-		Style:     core.Style{FontSize: 12.5, FlexShrink: core.NoShrink},
-		StyleFunc: func() core.Style { return core.Style{Color: colors.chatSecondary()} },
+		Content: row.Value,
+		Style:   core.Style{FontSize: 12.5, FlexShrink: core.NoShrink, Color: chatSecondary},
 	}
 	children := []core.Node{core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 6}, Children: left},
 		value,
 	}}}
 	if row.Fraction >= 0 {
-		children = append(children, chatPaced(cx, row.Pace, chatBar(cx, func() float64 { return row.Fraction }, func() core.Color { return chatQuotaColor(cx, row.Fraction) }, core.Style{Height: core.Pt(6)})))
+		children = append(children, chatPaced(cx, row.Pace, chatBar(cx, func() float64 { return row.Fraction }, func() core.Color { return chatQuotaColor(row.Fraction) }, core.Style{Height: core.Pt(6)})))
 	}
 	return core.View{Style: core.Style{MinWidth: core.Pt(0), Gap: 7}, Children: children}
 }
 
 // chatQuotaAction is a 20-point icon button with a tooltip in the header.
-func chatQuotaAction(cx *core.Scope, label string, icon func() *core.SVG, disabled func() bool, press func()) core.Node {
-	colors := tonesOf(cx)
+func chatQuotaAction(_ *core.Scope, label string, icon func() *core.SVG, disabled func() bool, press func()) core.Node {
 	return ui.Tooltip{Text: label, Trigger: base.Button{Label: label, Disabled: disabled, OnPress: chatPress(press),
-		Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, CornerRadius: 4, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Disabled: ui.Dimmed()},
-		StyleFunc: func() core.Style {
-			return core.Style{Hover: &core.Style{Background: colors.chatOverlay()}, FocusVisible: ui.FocusRing(cx, 2)}
-		},
-		Children: []core.Node{core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}.WithColor(core.ColorTextMuted)}}}}
+		Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, CornerRadius: 4, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Hover: &core.Style{Background: core.ColorText.Faded(0.05)}, FocusVisible: ui.FocusRing(2), Disabled: ui.Dimmed()},
+		Children: []core.Node{core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: core.ColorTextMuted}}}}}
 }
 
-func chatQuotaColor(cx *core.Scope, remaining float64) core.Color {
-	colors := tonesOf(cx)
+func chatQuotaColor(remaining float64) core.Color {
 	switch {
 	case remaining <= 0.05:
-		return colors.Danger()
+		return core.ColorDanger
 	case remaining <= 0.2:
-		return colors.Warn()
+		return core.ColorWarning
 	}
-	return colors.Accent()
+	return core.ColorAccent
 }
 
 // QuotaSummary is a compact footer control showing Row's Detail, such
@@ -584,18 +557,17 @@ type QuotaSummary struct {
 
 // Render implements core.Node.
 func (q QuotaSummary) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	open := core.NewSignal(cx, false)
 	face := core.Dynamic(func(cx *core.Scope) core.Node {
 		row := q.Row()
 		if row.Fraction < 0 {
-			return core.Text{Content: row.Value, Style: core.Style{FontSize: 11.5}.WithColor(core.ColorTextMuted)}
+			return core.Text{Content: row.Value, Style: core.Style{FontSize: 11.5, Color: core.ColorTextMuted}}
 		}
 		var nodes []core.Node
 		if row.Detail != "" {
-			nodes = append(nodes, core.Text{Content: row.Detail, Style: core.Style{FontSize: 11.5}.WithColor(core.ColorTextMuted)})
+			nodes = append(nodes, core.Text{Content: row.Detail, Style: core.Style{FontSize: 11.5, Color: core.ColorTextMuted}})
 		}
-		return append(core.Group(nodes), chatPaced(cx, row.Pace, chatBar(cx, func() float64 { return row.Fraction }, colors.Accent, core.Style{Width: core.Pt(48), Height: core.Pt(4), CornerRadius: 2})))
+		return append(core.Group(nodes), chatPaced(cx, row.Pace, chatBar(cx, func() float64 { return row.Fraction }, func() core.Color { return core.ColorAccent }, core.Style{Width: core.Pt(48), Height: core.Pt(4), CornerRadius: 2})))
 	})
 	panel := make([]core.Node, 0, len(q.Quotas))
 	for _, quota := range q.Quotas {
@@ -603,7 +575,7 @@ func (q QuotaSummary) Render(cx *core.Scope) core.Node {
 	}
 	trigger := base.Popover{Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, Placement: core.PlaceTop, Align: core.AlignEnd, Offset: 4, Margin: 8,
 		Style:     core.Style{Direction: core.Row, Height: core.Pt(20), Padding: core.Symmetric(0, 5), CornerRadius: 5, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
-		StyleFunc: chatMeterStates(cx, open.Get), Label: q.Label, TestID: q.TestID, Trigger: face, PopupStyleFunc: chatPopup(cx),
+		StyleFunc: chatMeterStates(open.Get), Label: q.Label, TestID: q.TestID, Trigger: face, PopupStyleFunc: chatPopup(cx),
 		PopupStyle: core.Style{Width: core.Pt(320), MaxWidth: core.Pct(100), Padding: core.All(14), Gap: 14}, Children: panel}
 	if q.Tooltip != nil {
 		trigger.Tooltip = chatTooltip(cx, q.Tooltip)
@@ -634,30 +606,29 @@ type ResultSummary struct {
 
 // Render implements core.Node.
 func (r ResultSummary) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	expanded := core.NewSignal(cx, false)
-	title := core.Text{Content: r.Title, Style: core.Style{FontSize: 13, FontWeight: ui.Bold}.WithColor(core.ColorText)}
+	title := core.Text{Content: r.Title, Style: core.Style{FontSize: 13, FontWeight: ui.Bold, Color: core.ColorText}}
 	titles := []core.Node{title}
 	switch {
 	case r.Metadata != nil:
 		titles = append(titles, core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{core.Func(r.Metadata)}})
 	case r.Description != "":
-		titles = append(titles, core.Text{Content: r.Description, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)})
+		titles = append(titles, core.Text{Content: r.Description, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}})
 	}
 	head := []core.Node{
-		core.Icon{SVGFunc: lucide.Files, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}.WithColor(core.ColorTextMuted)},
+		core.Icon{SVGFunc: lucide.Files, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), Color: core.ColorTextMuted}},
 		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 4}, Children: titles},
 	}
 	if r.ActionLabel != "" {
 		head = append(head, ui.Button{Text: r.ActionLabel, Variant: ui.ButtonOutline, OnPress: r.OnAction})
 	}
 	row := func(i SummaryItem) core.Node {
-		label := core.Text{Content: i.Label, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorText)}
+		label := core.Text{Content: i.Label, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorText}}
 		var trailing core.Node
 		if i.Metadata != nil {
 			trailing = core.View{Style: core.Style{Direction: core.Row, Gap: 8, FlexShrink: core.NoShrink}, Children: []core.Node{core.Func(i.Metadata)}}
 		} else {
-			trailing = core.Text{Content: i.Detail, Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink}.WithColor(core.ColorTextMuted)}
+			trailing = core.Text{Content: i.Detail, Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink, Color: core.ColorTextMuted}}
 		}
 		return base.Button{Label: i.Label, OnPress: func(core.PressEvent) {
 			if r.OnSelect != nil {
@@ -686,10 +657,8 @@ func (r ResultSummary) Render(cx *core.Scope) core.Node {
 			expanded.Update(func(v bool) bool { return !v })
 			r.Conversation.StopFollowing()
 		},
-			Style: core.Style{Height: core.Pt(ui.ButtonHeight), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Borders: core.Edges{Top: 1}},
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColors: core.EdgeColors{Top: colors.Border()}, Hover: &core.Style{Background: colors.chatOverlay()}}
-			},
+			Style: core.Style{Height: core.Pt(ui.ButtonHeight), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Borders: core.Edges{Top: 1},
+				BorderColors: core.EdgeColors{Top: core.ColorBorder}, Hover: &core.Style{Background: chatOverlay}},
 			Children: []core.Node{core.Text{
 				ContentFunc: func() string {
 					if expanded.Get() {
@@ -697,13 +666,11 @@ func (r ResultSummary) Render(cx *core.Scope) core.Node {
 					}
 					return r.MoreLabel
 				},
-				Style: core.Style{FontSize: 13}.WithColor(core.ColorText),
+				Style: core.Style{FontSize: 13, Color: core.ColorText},
 			}}})
 	}
-	return core.View{Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink, CornerRadius: 12, BorderWidth: 1, Overflow: core.Hidden},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.Border(), Background: ui.Alpha(colors.Text(), 0.035)}
-		}, Children: children}
+	return core.View{Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.NoShrink, CornerRadius: 12, BorderWidth: 1, Overflow: core.Hidden,
+		BorderColor: core.ColorBorder, Background: ui.Alpha(core.ColorText, 0.035)}, Children: children}
 }
 
 // chatShimmerPeriod is how long the highlight takes to cross the text and
@@ -726,19 +693,15 @@ type Shimmer struct {
 
 // Render implements core.Node.
 func (s Shimmer) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
-	color := s.Color
-	if color == nil {
-		color = colors.Muted
+	baseText := core.Text{ContentFunc: s.Text, MaxLines: 1, Style: core.Style{FontSize: s.Size, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}
+	if s.Color != nil {
+		baseText.StyleFunc = func() core.Style { return core.Style{Color: s.Color()} }
+	} else {
+		baseText.Style.Color = core.ColorTextMuted
 	}
-	if s.Highlight == nil {
-		s.Highlight = colors.Text
-	}
-	base := core.Text{ContentFunc: s.Text, MaxLines: 1, Style: core.Style{FontSize: s.Size, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-		StyleFunc: func() core.Style { return core.Style{Color: color()} }}
 	if ui.ReduceMotion(cx) {
-		base.Style = base.Style.Merge(s.Style)
-		return base
+		baseText.Style = baseText.Style.Merge(s.Style)
+		return baseText
 	}
 	width := core.NewSignal(cx, core.Points(0))
 	phase := core.NewAnimatedValue(cx, 0)
@@ -753,15 +716,27 @@ func (s Shimmer) Render(cx *core.Scope) core.Node {
 		}
 		x := ui.Lerp(phase, float64(-2*b), float64(w+b))
 		mask := core.LinearGradient(90, core.RGBA(0xffffff, 0), core.RGBA(0xffffff, 1), core.RGBA(0xffffff, 0))
+		lit := core.Text{ContentFunc: s.Text, MaxLines: 1, Style: core.Style{FontSize: s.Size, Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pt(w),
+			Animated: &core.AnimatedStyle{TranslateX: core.Mul(x, core.Constant(-1))}}}
+		if s.Color == nil && s.Highlight == nil {
+			lit.Style.Color = ui.Mix(core.ColorTextMuted, core.ColorText, 0.75)
+		} else {
+			lit.StyleFunc = func() core.Style {
+				c, hi := core.ColorTextMuted, core.ColorText
+				if s.Color != nil {
+					c = s.Color()
+				}
+				if s.Highlight != nil {
+					hi = s.Highlight()
+				}
+				return core.Style{Color: ui.Mix(c, hi, 0.75)}
+			}
+		}
 		return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(2 * b), Overflow: core.Hidden,
-			Mask: &mask, Animated: &core.AnimatedStyle{TranslateX: x}}, Children: []core.Node{
-			core.Text{ContentFunc: s.Text, MaxLines: 1, Style: core.Style{FontSize: s.Size, Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pt(w),
-				Animated: &core.AnimatedStyle{TranslateX: core.Mul(x, core.Constant(-1))}},
-				StyleFunc: func() core.Style { return core.Style{Color: ui.Mix(color(), s.Highlight(), 0.75)} }},
-		}}
+			Mask: &mask, Animated: &core.AnimatedStyle{TranslateX: x}}, Children: []core.Node{lit}}
 	})
 	return core.View{OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Overflow: core.Hidden}.Merge(s.Style),
-		Children: []core.Node{base, sweep}}
+		Children: []core.Node{baseText, sweep}}
 }
 
 // ChipPopover is a Chip that opens the app's Children in a popover, for a
@@ -786,7 +761,7 @@ func (p ChipPopover) Render(cx *core.Scope) core.Node {
 	}
 	chip := p.Chip
 	chip.Active = p.Open
-	style, states := chip.shape(cx)
+	style, states := chip.shape()
 	return base.Popover{Open: p.Open, OnOpenChange: func(v bool, _ base.Reason) { p.OnOpenChange(v) }, Placement: core.PlaceTop, Align: core.AlignStart, Offset: 4, Margin: 8,
 		Style: style, StyleFunc: states, Trigger: core.Group(chip.face(cx)), Label: p.Label, TestID: p.TestID,
 		PopupStyle: core.Style{Width: core.Pt(width), MaxWidth: core.Pct(100)}, PopupStyleFunc: chatPopup(cx), Children: p.Children}

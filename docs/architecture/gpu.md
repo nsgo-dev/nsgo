@@ -62,8 +62,7 @@ type View struct {
 	// resized with the view (e.g. Depth24Plus or Depth24PlusStencil8).
 	// Zero disables the default depth buffer.
 	DepthFormat TextureFormat
-	// SampleCount is 1 (default) or 4 for swapchain MSAA. When 4 is requested on a
-	// device whose Features().MSAA4x is false, the swapchain falls back to 1.
+	// SampleCount is 1 (default) or 4 for swapchain MSAA. Any other value, or 4 on a device whose Features().MSAA4x is false, gives 1. Device.SurfaceSampleCount reports the result, which pipelines drawing into the swapchain must use as their SampleCount.
 	SampleCount int
 
 	// OnReady runs on the engine goroutine when the GPU device and surface
@@ -100,6 +99,7 @@ type Device struct { /* opaque handle + owning surface */ }
 func (d *Device) Limits() Limits
 func (d *Device) Features() Features
 func (d *Device) SurfaceFormat() TextureFormat
+func (d *Device) SurfaceSampleCount() int
 func (d *Device) SurfaceSize() (width, height int)
 
 func (d *Device) CreateBuffer(cx *core.Scope, desc BufferDesc) (*Buffer, error)

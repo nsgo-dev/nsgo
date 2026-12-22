@@ -10,12 +10,17 @@ order: 22
 `core.Style` 用一個 Go 值描述盒子的版面配置、外觀和文字。未設定的欄位保持未設定，所以樣式可以疊加：`Merge` 只取後一個樣式設定了的欄位，子元素繼承文字相關的欄位。
 
 ```go
-card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder)
+card := core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: 12,
+	Padding:      core.All(16),
+	Gap:          12,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+}
 ```
 
-- **顏色**：`core.RGB`、`core.RGBA`、`core.ParseColor`；`core.Transparent` 清除顏色。
+- **顏色**：`core.RGB`、`core.RGBA`、`core.ParseColor`（含 `currentColor` 和 `color-mix()`）、`core.CurrentColor`；`core.Transparent` 清除顏色。
 - **形狀**：圓角、邊框、描邊、陰影和漸變，與 CSS 相同。`BorderCurveContinuous` 像 iOS 那樣圓滑過渡。
 - **效果**：濾鏡、遮罩、混合模式、3D 變換和過渡。
 - **背景效果**：`BackdropFilters` 模糊檢視後面的內容。`GlassEffect` 在 macOS 和 iOS 26 上繪製液態玻璃，其他平台模仿同樣的效果。
@@ -82,22 +87,27 @@ cx.SetTheme(theme)
 
 ## 元件中的顏色
 
-把語義顏色傳給 `Style` 輔助方法（`WithBg`、`WithColor`、`WithBorder`、`WithBorderColor`、`WithHover`、`WithActive`、`WithSelected`、`WithFocusVisible`），檢視無需 `StyleFunc` 就能自動跟隨主題和外觀變化：
+語義主題色（`core.Color*`、`ui.Color*`、`core.ThemeColor`）本身就是 `core.Color` 值，直接填到 `Style` 欄位（`Background`、`Color`、`BorderColor`、`Hover` 等）即可，檢視無需 `StyleFunc` 就能自動跟隨主題和外觀變化：
 
 ```go
-row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder).
-	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+row := core.Style{
+	Gap:          12,
+	Padding:      core.Symmetric(12, 16),
+	CornerRadius: 8,
+	Background:   core.ColorSurface,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+	Hover:        &core.Style{Background: core.ColorSurfaceHover},
+}
 
 core.HStack(row,
-	core.Text{Content: "你好", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+	core.Text{Content: "你好", Style: core.Style{FontSize: 15, Color: core.ColorText}},
 )
 ```
 
-- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` 等）和 `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` 等）在提交時按當前 scope 的調色板解析，無需 `StyleFunc` 即可跟隨淺色、深色和自訂主題。
-- `core.ThemeColor("card")` 查找任意 `Palette.Colors` 權杖（包括 shadcn/ui 名稱），`.Faded(0.15)` 縮放顏色的透明度。
-- 需要動態混色或由 signal 驅動顏色時，在 `StyleFunc` 中讀取 `ui.ColorsOf(cx)`（和 `ui.TintsOf(cx)`）。
+- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` 等）和 `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` 等）都是直接賦給 `Style` 欄位的 `core.Color` 值，在提交時按當前 scope 的調色板解析，無需 `StyleFunc` 即可跟隨淺色、深色和自訂主題。
+- `core.ThemeColor("card")` 回傳任意 `Palette.Colors` 權杖（包括 shadcn/ui 名稱）對應的 `core.Color`，`.Faded(0.15)`、`.WithAlpha`、`.Mix`（`ui.Mix`）和 `.Over` 可直接在語義顏色上組合。
+- 需要由 signal 驅動顏色或在畫布中繪製時，在 `StyleFunc` 或 `Canvas.Draw` 中使用 `cx.ResolveColor` 或讀取 `ui.ColorsOf(cx)`（和 `ui.TintsOf(cx)`）。
 
 ## 指標
 

@@ -304,6 +304,30 @@ do {
 	check(store.crownMode == 2, "crownMode = \(store.crownMode), want 2")
 }
 
+// 1b. opLook carries the clip path and the blur after the transform.
+do {
+	let store = Store()
+	var w = Writer()
+	w.op(.create, 30); w.u8(Kind.view.rawValue)
+	w.op(.look, 30); w.f64(0.5); w.u8(0); w.u8(0)
+	for _ in 0..<8 { w.f64(0) }
+	for v in [1.0, 0, 0, 1, 0, 0] { w.f64(v) }
+	w.u8(1)
+	for v in [10.0, 4, 90, 36] { w.f64(v) }
+	for v in [6.0, 0, 2, 0] { w.f64(v) }
+	w.f64(3)
+	w.op(.create, 31); w.u8(Kind.view.rawValue)
+
+	apply(store, w.buf)
+
+	guard let n30 = store.nodes[30] else { fail("node 30 missing") }
+	check(n30.opacity == 0.5, "n30.opacity = \(n30.opacity)")
+	check(n30.clipPath == PathClip(rect: CGRect(x: 10, y: 4, width: 90, height: 36),
+		radii: RectangleCornerRadii(topLeading: 6, bottomLeading: 0, bottomTrailing: 2, topTrailing: 0)), "n30.clipPath = \(String(describing: n30.clipPath))")
+	check(n30.blur == 3, "n30.blur = \(n30.blur)")
+	check(store.nodes[31] != nil, "node 31 missing after opLook")
+}
+
 // 2. Reader direct bounds checks: empty, negative count, short reads, overflow/huge string length.
 do {
 	var dummy: UInt8 = 0x42

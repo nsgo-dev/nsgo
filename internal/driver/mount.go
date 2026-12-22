@@ -496,6 +496,11 @@ const (
 	ItemViewMenu
 	// ItemCommitComposition ends the input method's composition in text field ID as the user's commit would: what it composed stays in the text, then a value set during the composition applies, as at any composition's end. Nothing happens without a composition.
 	ItemCommitComposition
+	// ItemTreeOrder gives view ID's native children in the tree's order
+	// (TreeOrder), which Tab and screen readers follow, when a ZIndex has
+	// them stack in another, or nil once they stack in the tree's order
+	// again. Core sends it only where Environment.TreeOrder is set.
+	ItemTreeOrder
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.
@@ -722,6 +727,7 @@ func (m MountItem) Alert() *AlertConfig           { v, _ := m.Payload.(*AlertCon
 func (m MountItem) Shader() *Shader               { v, _ := m.Payload.(*Shader); return v }
 func (m MountItem) GPU() *GPUViewConfig           { v, _ := m.Payload.(*GPUViewConfig); return v }
 func (m MountItem) Keys() []KeyBinding            { v, _ := m.Payload.([]KeyBinding); return v }
+func (m MountItem) TreeOrder() []NodeID           { v, _ := m.Payload.([]NodeID); return v }
 func (m MountItem) Window() *WindowCommand        { v, _ := m.Payload.(*WindowCommand); return v }
 func (m MountItem) DragSession() *DragSessionConfig {
 	v, _ := m.Payload.(*DragSessionConfig)

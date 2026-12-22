@@ -312,6 +312,12 @@ type (
 	MouseButton = driver.MouseButton
 	// NativeComponent is one Native element's platform view.
 	NativeComponent = driver.NativeComponent
+	// NativeFocuser is implemented by a component whose own controls take
+	// the keyboard focus.
+	NativeFocuser = driver.NativeFocuser
+	// NativeFocusDirection is how the keyboard focus came to a native
+	// component's view.
+	NativeFocusDirection = driver.NativeFocusDirection
 	// NativeComponents are the components an app registers with its platform,
 	// by name.
 	NativeComponents = driver.NativeComponents
@@ -520,6 +526,12 @@ type (
 )
 
 // The kinds of NativeHandle: the core's part of desktop.NativeHandleAppKit and the others, which apps use.
+const (
+	NativeFocusProgrammatic = driver.NativeFocusProgrammatic
+	NativeFocusForward      = driver.NativeFocusForward
+	NativeFocusBackward     = driver.NativeFocusBackward
+)
+
 const (
 	NativeHandleNone   = driver.NativeHandleNone
 	NativeHandleAppKit = driver.NativeHandleAppKit
@@ -1333,9 +1345,6 @@ var (
 // PaintColor paints with c.
 func PaintColor(c Color) Paint { return driver.PaintColor(c) }
 
-// PaintDeferred paints with d, resolved against the view's text color.
-func PaintDeferred(d DeferredColor) Paint { return driver.PaintDeferred(d) }
-
 // UTF16Len is the length of s in UTF-16 units.
 func UTF16Len(s string) int { return driver.UTF16Len(s) }
 
@@ -1360,17 +1369,11 @@ func RGB(hex uint32) Color { return driver.RGB(hex) }
 // RGBA returns a color from 0xRRGGBB and an alpha from 0 to 1.
 func RGBA(hex uint32, alpha float32) Color { return driver.RGBA(hex, alpha) }
 
-// ParseColor reads a concrete CSS color into a literal 32-bit RGBA Color,
-// as a host's Tokens give them: hex ("#e11d48", "#fff8"), rgb(), rgba(),
-// hsl(), hsla(), oklab(), oklch(), a concrete color-mix(), a color name or
-// transparent. Colors that depend on currentColor return an error; use
-// ParseColorValue to read them as a DeferredColor.
+// ParseColor reads a CSS color into a Color: hex ("#e11d48", "#fff8"), rgb(),
+// rgba(), hsl(), hsla(), oklab(), oklch(), color-mix(), a color name,
+// transparent, or currentColor. Concrete colors return !c.IsDeferred();
+// expressions referencing currentColor return c.IsDeferred().
 func ParseColor(s string) (Color, error) { return driver.ParseColor(s) }
-
-// ParseColorValue reads a CSS color, returning either a literal 32-bit
-// RGBA Color or a DeferredColor for currentColor and color-mix()
-// expressions referencing currentColor.
-func ParseColorValue(s string) (ColorValue, error) { return driver.ParseColorValue(s) }
 
 // AllColors returns edge colors of the same color on every side.
 func AllColors(c Color) EdgeColors { return driver.AllColors(c) }

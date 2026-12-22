@@ -35,6 +35,8 @@ Aplikasi menyimpan apakah ia terbuka. `OnOpenChange` mendengar setiap permintaan
 
 `ui.Sheet` adalah panel dari bawah. Tekan di luar, Escape, atau kembali memanggil `OnClose`; `CloseOnSwipe` menambahkan gesek ke bawah.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) menahannya, juga bentuk sheet `ui.Dialog`, di ketinggian tersebut: `DefaultDetent` memilih yang pertama, `Detent` dengan `OnDetentChange` mengendalikannya, dan pegangan, yang dapat diatur pembaca layar, berpindah di antaranya. `NoGrabber` menyembunyikan pegangan `ui.Dialog`.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

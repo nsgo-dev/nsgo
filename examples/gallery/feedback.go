@@ -76,7 +76,7 @@ func skeletonCard(cx *core.Scope) core.Node {
 	return Playground{Title: "SkeletonContent · Skeleton", UIOnly: true, Fill: true, Stage: func() core.Node {
 		return ui.SkeletonContent{Loading: loading.Get, Placeholder: ui.Skeleton{Lines: int(lines.Get()), Avatar: avatar.Get(), Label: tr.LibLoading()},
 			Children: []core.Node{
-				core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+				core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13, Color: core.ColorText}},
 			}}
 	}, Knobs: []core.Node{numberKnob("Lines", lines, 1, 6, 1), boolKnob("Avatar", avatar), boolKnob("Loading", loading)}}
 }

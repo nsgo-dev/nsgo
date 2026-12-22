@@ -94,6 +94,9 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		}
 		t.updateRelationStyles()
 		t.commitRound()
+		if len(t.auxClicks) > 0 {
+			t.deliverAuxClicks()
+		}
 		if t.remounting {
 			if n := t.focus; n != nil && (n.input != nil || !n.created) && !n.deleted && n.hidden {
 				// Remount dropped ItemFocus for this hidden view, so the new
@@ -361,6 +364,20 @@ func (t *Tree) checkCommit(needLayout bool) {
 	t.clearFastTexts()
 }
 
+// flushCommands sends the commands queued since the last commit, giving
+// each alert the app's text size as this commit lays text out, so one
+// shown in the same commit as Scope.SetFontScale takes the new size.
+func (t *Tree) flushCommands() {
+	for _, c := range t.commands {
+		if a, ok := c.Payload.(*driver.AlertConfig); ok && c.Kind == driver.ItemAlert {
+			a.FontScale = t.fontScale
+		}
+	}
+	t.items = append(t.items, t.commands...)
+	clear(t.commands)
+	t.commands = t.commands[:0]
+}
+
 func (t *Tree) commitRound() {
 	t.changed = false
 	t.fullRound, t.full = t.full, false
@@ -523,9 +540,7 @@ func (t *Tree) commitRound() {
 	t.emitPageHead()
 	t.emitHistory()
 	t.keepShownMenu()
-	t.items = append(t.items, t.commands...)
-	clear(t.commands)
-	t.commands = t.commands[:0]
+	t.flushCommands()
 	t.emitMatches()
 	t.emitReleased()
 	t.emitDeletes()
@@ -662,9 +677,7 @@ func (t *Tree) commitFastTexts() bool {
 	t.emitPageHead()
 	if len(t.commands) > 0 {
 		t.keepShownMenu()
-		t.items = append(t.items, t.commands...)
-		clear(t.commands)
-		t.commands = t.commands[:0]
+		t.flushCommands()
 	}
 	clear(t.fastTexts)
 	t.fastTexts = t.fastTexts[:0]
@@ -707,6 +720,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 	// holds.
 	kids := force || self && n.kind == 0
 	var pal driver.ColorLookup
+	var palPtr *Palette
 	if n.kind != 0 {
 		var ps *Scope
 		var b *textColorBinding
@@ -721,7 +735,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				wantInk = true
 			}
 		}
-		wantPalette := n.usesPalette(inherited)
+		wantPalette := n.usesPalette(inherited) || (n.canvas != nil && n.canvas.usesPalette())
 		if wantPalette {
 			if b == nil {
 				if ps == nil {
@@ -729,13 +743,14 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				}
 				b = t.ensurePaletteBinding(ps)
 			}
-			pal = b.palette.lookup()
+			palPtr = b.palette
+			pal = palPtr.lookup()
 		}
 		if wantInk || wantPalette || n.ink != nil {
 			t.setPaletteSub(n, b, wantInk, wantPalette)
 		}
 		inherited = n.style.inheritWithPalette(inherited, pal)
-		if n.style.Color != 0 || (n.style.DeferredColors != nil && n.style.DeferredColors.Color.IsSet() && !n.style.DeferredColors.Color.IsCurrentColor()) {
+		if n.style.Color != 0 && n.style.Color != CurrentColor {
 			inherited.paletteColor = false
 			inheritedPS = nil
 		}
@@ -803,7 +818,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		// A symbol stands for a character of its text.
 		t.inheritSymbol(n, t.scaled(inherited.textStyle()))
 	case n.canvas != nil:
-		t.resolvePaint(n, &inherited, pal)
+		t.resolvePaint(n, &inherited, palPtr)
 		if em := n.canvas.em; em != nil {
 			// An Em canvas follows its font as text does, in an attachment as far as the text's own scaling goes.
 			scale := t.fontScale
@@ -1353,6 +1368,9 @@ func (t *Tree) emit(n *node) bool {
 		} else {
 			t.syncChildren(n, kids)
 		}
+		if t.hasStacked && t.reported.TreeOrder {
+			t.syncTreeOrder(n)
+		}
 		n.childrenDirty = false
 		n.flags &^= flagChildrenQueued
 		kidsMoved = true
@@ -1559,7 +1577,7 @@ func (t *Tree) emitParts(n *node) bool {
 	case n.canvas != nil:
 		if cn := n.canvas; cn.fresh && cn.drawing != nil && !t.holdPixels(n, drawingFramesStale(cn.drawing, cn.frames)) {
 			cn.fresh = false
-			add(driver.MountItem{Kind: driver.ItemCanvas, ID: n.id, Drawing: cn.scaled(cn.withFrames(cn.drawing.Painted(&cn.paint, cn.color)))})
+			add(driver.MountItem{Kind: driver.ItemCanvas, ID: n.id, Drawing: cn.scaled(cn.withFrames(cn.painted()))})
 		}
 	case n.shader != nil:
 		if sn := n.shader; sn.fresh && !t.holdPixels(n, shaderFramesStale(sn.sent, sn.frames)) {
@@ -1710,7 +1728,7 @@ func makeTextContent(text *driver.AttributedText, prepared driver.PreparedText, 
 
 // unpadLines maps the engine's byte ranges to the spans supplied by the app, counting real attachments and hidden text. The layout may reuse its slice.
 func (tn *textNode) unpadLines(lines []TextLine) []TextLine {
-	if len(tn.text.Attachments) == tn.attachments {
+	if len(tn.text.Attachments) == int(tn.attachments) {
 		return lines
 	}
 	text := tn.text.Text
@@ -2024,6 +2042,27 @@ func (t *Tree) emitDeletes() {
 			t.items = append(t.items, driver.MountItem{Kind: driver.ItemDelete, ID: id})
 		}
 	}
+}
+
+// syncTreeOrder tells the platform the tree's order of n's native
+// children when a ZIndex has them stack in another (ItemTreeOrder), and
+// that they no longer do.
+func (t *Tree) syncTreeOrder(n *node) {
+	sent := n.sent.children
+	order := n.nativeChildrenWith(false)
+	if slices.Equal(order, sent) || len(order) != len(sent) {
+		if n.sent.treeOrder {
+			n.sent.treeOrder = false
+			t.items = append(t.items, driver.MountItem{Kind: driver.ItemTreeOrder, ID: n.id})
+		}
+		return
+	}
+	ids := make([]NodeID, len(order))
+	for i, c := range order {
+		ids[i] = c.id
+	}
+	n.sent.treeOrder = true
+	t.items = append(t.items, driver.MountItem{Kind: driver.ItemTreeOrder, ID: n.id, Payload: ids})
 }
 
 // syncChildren inserts, moves and removes p's native children so they

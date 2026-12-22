@@ -76,105 +76,92 @@ type gallery struct {
 // Root is the gallery: the index, with the demos pushed over it.
 func Root(cx *core.Scope) core.Node {
 	g := &gallery{nav: base.NewNav(cx, route{})}
-	c := colorsOf(cx)
-	return core.View{StyleFunc: func() core.Style {
-		return fillPage.Merge(core.Style{Background: c.background(), Color: c.text()})
-	}, Children: []core.Node{
+	return core.VStack(fillPage.Merge(core.Style{Background: core.ColorBackground, Color: core.ColorText}),
 		g.nav.Stack(fillPage, func(cx *core.Scope, r route, _ func() int) base.NavPage {
 			switch {
 			case r.depth > 0:
-				return g.page(cx, "Page "+itoa(r.depth), "page-"+itoa(r.depth), cards(pushedPage(cx, g, r.depth)))
+				return g.page("Page "+itoa(r.depth), "page-"+itoa(r.depth), cards(pushedPage(g, r.depth)))
 			case r.demo != "":
 				d, _ := findDemo(r.demo)
-				return g.page(cx, d.name, "screen-"+d.name, cards(d.screen(cx, g)))
+				return g.page(d.name, "screen-"+d.name, cards(d.screen(cx, g)))
 			}
 			// The index is under the platform's navigation bar, which names the app.
-			p := g.page(cx, "Gallery", "index", g.index(cx))
+			p := g.page("Gallery", "index", g.index())
 			p.Header = nil
 			return p
 		}),
-	}}
+	)
 }
 
 // page is a page of the stack under its header.
-func (g *gallery) page(cx *core.Scope, title, id string, content core.Node) base.NavPage {
-	c := colorsOf(cx)
-	return base.NavPage{Title: title, TestID: id, Header: g.header(cx, title),
-		HeaderStyleFunc: func() core.Style {
-			return core.Style{Background: c.background(), Color: c.text(), TintColor: c.accent()}
-		},
-		StyleFunc: func() core.Style { return core.Style{Background: c.background()} },
-		Children:  []core.Node{content}}
+func (g *gallery) page(title, id string, content core.Node) base.NavPage {
+	return base.NavPage{Title: title, TestID: id, Header: g.header(title),
+		HeaderStyle: core.Style{Background: core.ColorBackground, Color: core.ColorText, TintColor: core.ColorAccent},
+		Style:       core.Style{Background: core.ColorBackground},
+		Children:    []core.Node{content}}
 }
 
 // header is a page's header where the app draws it, as mini programs have it: back while the page is above another, and the title.
-func (g *gallery) header(cx *core.Scope, title string) core.Node {
-	c := colorsOf(cx)
-	heading := text(title, 15, semibold, c.text)
+func (g *gallery) header(title string) core.Node {
+	heading := text(title, 15, semibold, core.ColorText)
 	heading.MaxLines, heading.Role, heading.Style.FlexGrow, heading.Style.FlexShrink = 1, core.RoleHeader, 1, core.Shrink(1)
-	return core.View{Style: core.Style{Height: core.Pt(44), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 12), Borders: core.Edges{Bottom: 1}},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: c.background(), BorderColors: core.EdgeColors{Bottom: c.line()}}
-		},
-		Children: []core.Node{
-			core.Show{When: func() bool { return g.nav.Depth() > 0 }, Then: func(*core.Scope) core.Node {
-				return core.View{OnPress: func(core.PressEvent) { g.nav.Pop(1) }, Role: core.RoleButton, Label: "Back", TestID: "back", HitSlop: core.All(6),
-					Style:     core.Style{Height: core.Pt(32), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Left: 4, Right: 10}, CornerRadius: radiusControl},
-					StyleFunc: func() core.Style { return core.Style{Active: &core.Style{Background: c.pressed()}} },
-					Children:  []core.Node{text("‹", 22, regular, c.accent), text("Back", 13, medium, c.accent)}}
-			}},
-			heading,
-		}}
+	return core.HStack(
+		core.Style{Height: core.Pt(44), Gap: 8, Padding: core.Symmetric(0, 12), Borders: core.Edges{Bottom: 1},
+			Background: core.ColorBackground, BorderColors: core.EdgeColors{Bottom: colorLine}},
+		core.Show{When: func() bool { return g.nav.Depth() > 0 }, Then: func(*core.Scope) core.Node {
+			return core.View{OnPress: func(core.PressEvent) { g.nav.Pop(1) }, Role: core.RoleButton, Label: "Back", TestID: "back", HitSlop: core.All(6),
+				Style: core.Style{Height: core.Pt(32), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Left: 4, Right: 10}, CornerRadius: radiusControl,
+					Active: &core.Style{Background: core.ColorSurfacePressed}},
+				Children: []core.Node{text("‹", 22, regular, core.ColorAccent), text("Back", 13, medium, core.ColorAccent)}}
+		}},
+		heading,
+	)
 }
 
 // index is the demos by group, each a card of rows, as the gallery's phone layout lists them.
-func (g *gallery) index(cx *core.Scope) core.Node {
-	c := colorsOf(cx)
+func (g *gallery) index() core.Node {
 	var nodes []core.Node
 	for _, grp := range groups {
 		var rows []core.Node
 		for i, d := range grp.demos {
-			rows = append(rows, demoRow(cx, d, i == 0, func() { g.nav.Push(route{demo: d.name}) }))
+			rows = append(rows, demoRow(d, i == 0, func() { g.nav.Push(route{demo: d.name}) }))
 		}
 		nodes = append(nodes, core.View{TestID: "group-" + grp.name, Style: core.Style{Gap: 8}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Padding: core.Symmetric(0, 4)}, Children: []core.Node{
+			core.HStack(core.Style{AlignItems: core.AlignBaseline, Padding: core.Symmetric(0, 4)},
 				core.Text{Content: grp.name, Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: semibold,
-					LetterSpacing: 0.4, TextTransform: core.TextTransformUppercase}, StyleFunc: func() core.Style { return core.Style{Color: c.muted()} }},
-				core.Text{Content: itoa(len(grp.demos)), Style: core.Style{FontSize: 12, FontFamily: core.FontMonospace}, StyleFunc: func() core.Style { return core.Style{Color: c.faint()} }},
-			}},
-			core.View{Style: core.Style{CornerRadius: radiusCard, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, Overflow: core.Hidden},
-				StyleFunc: func() core.Style { return core.Style{Background: c.surface(), BorderColor: c.border()} }, Children: rows},
+					LetterSpacing: 0.4, TextTransform: core.TextTransformUppercase, Color: core.ColorTextMuted}},
+				core.Text{Content: itoa(len(grp.demos)), Style: core.Style{FontSize: 12, FontFamily: core.FontMonospace, Color: colorFaint}},
+			),
+			core.VStack(core.Style{CornerRadius: radiusCard, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, Overflow: core.Hidden,
+				Background: core.ColorSurface, BorderColor: core.ColorBorder}, rows...),
 		}})
 	}
 	return core.Scroll{TestID: "home", Style: fillPage, Children: []core.Node{
-		core.View{Style: core.Style{Gap: 20, Padding: core.All(16)}, Children: nodes},
+		core.VStack(core.Style{Gap: 20, Padding: core.All(16)}, nodes...),
 	}}
 }
 
 // demoRow is a demo in the index: its tile, name and what it shows.
-func demoRow(cx *core.Scope, d demo, first bool, open func()) core.Node {
-	c := colorsOf(cx)
-	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, Padding: core.All(12)}
+func demoRow(d demo, first bool, open func()) core.Node {
+	s := core.Style{Gap: 14, Padding: core.All(12), BorderColors: core.EdgeColors{Top: colorLine}}
 	if !first {
 		s.Borders = core.Edges{Top: 1}
 	}
-	detail := text(d.detail, 13, regular, c.muted)
+	detail := text(d.detail, 13, regular, core.ColorTextMuted)
 	detail.MaxLines = 2
 	return core.View{OnPress: func(core.PressEvent) { open() }, Role: core.RoleButton, Label: d.name, TestID: "nav-" + d.name,
-		StyleFunc: func() core.Style { return core.Style{Active: &core.Style{Background: c.pressed()}} },
-		Children: []core.Node{core.View{Style: s, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: c.line()}} },
-			Children: []core.Node{
-				tile(cx, d.mark, 38),
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{text(d.name, 16, medium, c.text), detail}},
-				text("›", 20, regular, c.faint),
-			}}}}
+		Style: core.Style{Active: &core.Style{Background: core.ColorSurfacePressed}},
+		Children: []core.Node{core.HStack(s,
+			tile(d.mark, 38),
+			core.VStack(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, text(d.name, 16, medium, core.ColorText), detail),
+			text("›", 20, regular, colorFaint),
+		)}}
 }
 
 // tile is a rounded tile size points square around a mark, where the gallery shows the demo's icon.
-func tile(cx *core.Scope, mark string, size core.Points) core.Node {
-	c := colorsOf(cx)
-	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size * 0.25, BorderCurve: core.BorderCurveContinuous,
-		BorderWidth: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		StyleFunc: func() core.Style { return core.Style{BorderColor: c.border(), Background: c.raised()} },
-		Children:  []core.Node{text(mark, size*0.36, semibold, c.accent)}}
+func tile(mark string, size core.Points) core.Node {
+	return core.VStack(core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size * 0.25, BorderCurve: core.BorderCurveContinuous,
+		BorderWidth: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+		BorderColor: core.ColorBorder, Background: colorRaised},
+		text(mark, size*0.36, semibold, core.ColorAccent))
 }

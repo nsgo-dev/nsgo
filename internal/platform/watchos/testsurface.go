@@ -311,7 +311,7 @@ func scrollOffsetUnder(at driver.Point) (driver.Point, bool) {
 	if root == nil {
 		return driver.Point{}, false
 	}
-	v := hit(root, at, func(v *view) bool { return v.kind == driver.KindScroll && !v.scroll.Behavior.NoScroll })
+	v := hit(root, at, func(v *view) bool { return v.kind == driver.KindScroll && !v.scrollConfig().Behavior.NoScroll })
 	if v == nil {
 		return driver.Point{}, false
 	}
@@ -325,7 +325,7 @@ func scrollUnderBy(at, delta driver.Point) {
 		if root == nil {
 			return
 		}
-		if v := hit(root, at, func(v *view) bool { return v.kind == driver.KindScroll && !v.scroll.Behavior.NoScroll }); v != nil {
+		if v := hit(root, at, func(v *view) bool { return v.kind == driver.KindScroll && !v.scrollConfig().Behavior.NoScroll }); v != nil {
 			to := clampOffset(v, driver.Point{X: v.offset.X + delta.X, Y: v.offset.Y + delta.Y})
 			s.inputGate.expectScroll(uint32(v.hostID))
 			s.w.op(opScrollTo, v.hostID)

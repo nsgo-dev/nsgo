@@ -163,10 +163,13 @@ type view struct {
 
 	// frame is where the view shows now; style its own style, which its
 	// animated values and a layout animation draw over.
-	frame       driver.Bounds
-	framed      bool
-	layerGeom   apple.TransformGeometry
-	shift       driver.Point // a sticky cell's, from frame
+	frame     driver.Bounds
+	framed    bool
+	layerGeom apple.TransformGeometry
+	shift     driver.Point // a sticky cell's, from frame
+	// split is the split that shows this box of a column in its own
+	// controllers rather than in the box's parent (split.go).
+	split       *splitView
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	bound       uint16
@@ -191,6 +194,8 @@ type view struct {
 }
 
 type surface struct {
+	// splits are the surface's base.SplitView splits (split.go).
+	splits map[*splitView]bool
 	// commitPool drains Objective-C autoreleased objects created on the engine
 	// goroutine during each commit (BeginCommit/EndCommit).
 	commitPool apple.CommitPool
@@ -325,6 +330,9 @@ type surface struct {
 	// modals are those shown, oldest first; topmostCaptures are input-capturing Topmost overlays shown, oldest first; focusScope is the active capture overlay or modal (on an Apple TV); focused is the explicitly focused view, or tvOS focus engine's, and focusBack the one to give it back to as a scope goes.
 	modals, topmostCaptures        []*view
 	focusScope, focused, focusBack *view
+	// nativeFocus is the native view whose component holds the keyboard focus, in its view or, nativeHanded, in a view of its own; nativeHanding is the one whose component moves the focus in now (nativefocus.go).
+	nativeFocus, nativeHanding *view
+	nativeHanded               bool
 
 	// What a batch touched, finished once its frames are set.
 	images, presenting []*view
@@ -1299,6 +1307,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		Locale:                    locale,
 		LocaleSettings:            apple.LocaleSettings(),
 		OS:                        driver.OSIOS,
+		AccessibilityDocuments:    true,
 		OSVersion:                 apple.OSVersion(),
 		Idiom:                     idiom,
 		Gamepads:                  true,
@@ -1835,6 +1844,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.inBatch = false
 		clear(s.batchAnnounced)
 	}()
+	if len(s.splits) > 0 {
+		defer s.settleSplits()
+	}
 	type activeChange struct {
 		v    *view
 		prev driver.NodeID
@@ -2205,6 +2217,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.touchStack(s.views[it.Parent])
 				s.reportScreenInsets(v)
 			}
+			if v.split != nil {
+				// A split's column box shows in the split, wherever the core puts it.
+				v.split.placeBox(v)
+				s.appear(v, lb, it.Parent)
+				break
+			}
 			parent := s.views[it.Parent].children()
 			if it.Before == 0 {
 				apple.Msg(parent, selAddSubview, uintptr(v.native))
@@ -2516,7 +2534,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemBlur:
 			if v.input != nil {
 				v.input.field.Send(selResign)
-			} else if !onTV() && s.focused == v {
+			} else if !onTV() && s.focused == v && !s.blurNative(v) {
 				v.native.Send(selResign)
 				s.viewController().Send(selBecomeFirst)
 			}
@@ -3232,7 +3250,8 @@ func typesKey(presses objc.ID) bool {
 	typed := false
 	apple.ForEach(presses, func(press objc.ID) {
 		if key := press.Send(sel("key")); key != 0 {
-			if code := objc.Send[int](key, sel("keyCode")); code != 57 && (code < 224 || code > 231) {
+			if code := objc.Send[int](key, sel("keyCode")); code != 57 && (code < 224 || code > 231) &&
+				!apple.Modifiers(objc.Send[uint](key, sel("modifierFlags"))).HoldsShortcut(false) {
 				typed = true
 			}
 		}

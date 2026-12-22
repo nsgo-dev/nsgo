@@ -19,6 +19,15 @@ type look struct {
 	inset     driver.Edges
 	radii     driver.Corners
 	transform [6]float64
+	// clipPath says a clip path cuts the node, what it draws and its
+	// children to pathRect, in its own coordinates, with pathRadii's
+	// corners (driver.ClipPath.Rect).
+	clipPath  bool
+	pathRect  driver.Bounds
+	pathRadii driver.Corners
+	// blur is the radius its widest blur filter blurs it by, after what it
+	// draws and its children, before the clip path.
+	blur float64
 }
 
 // boxKey is the style and size boxOps last drew.
@@ -140,11 +149,14 @@ type watchNode struct {
 	retired   bool // kept alive on the host while a leaving animation runs
 	presented bool
 
-	frame           driver.Bounds
-	style           driver.ViewStyle
+	frame driver.Bounds
+	// style, props and scroll are the batch's, shared rather than copied;
+	// nil stands for the zero value (viewStyle, viewProps, scrollConfig),
+	// and ownStyle and ownProps copy them before a change in place.
+	style           *driver.ViewStyle
 	styled          bool
 	born            uint64
-	props           driver.ViewProps
+	props           *driver.ViewProps
 	events          driver.EventMask
 	overflow        driver.Bounds
 	transformedKids bool
@@ -157,7 +169,7 @@ type watchNode struct {
 
 	// A scroll view's config, content size, offset, the app's scrolls applied
 	// and its phase (Host.swift's codes).
-	scroll  driver.ScrollConfig
+	scroll  *driver.ScrollConfig
 	content driver.Size
 	offset  driver.Point
 	applied uint32
@@ -173,10 +185,51 @@ type watchNode struct {
 	culled     bool
 	back       []driver.DrawOp
 	front      []driver.DrawOp
-	boxFor     boxKey
+	// boxFor is what back and front were drawn for, kept only for a
+	// node that draws a box of its own.
+	boxFor *boxKey
 
 	// owner links back to the ios-side *view when mounted in a watchOS surface.
 	owner any
+}
+
+var zeroScrollConfig driver.ScrollConfig
+
+// viewStyle, viewProps and scrollConfig are n's style, props and a scroll
+// view's configuration, read-only.
+func (n *watchNode) viewStyle() *driver.ViewStyle {
+	if n.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return n.style
+}
+
+func (n *watchNode) viewProps() *driver.ViewProps {
+	if n.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return n.props
+}
+
+func (n *watchNode) scrollConfig() *driver.ScrollConfig {
+	if n.scroll == nil {
+		return &zeroScrollConfig
+	}
+	return n.scroll
+}
+
+// ownStyle and ownProps give n a style or props of its own to change in
+// place.
+func (n *watchNode) ownStyle() *driver.ViewStyle {
+	s := *n.viewStyle()
+	n.style = &s
+	return n.style
+}
+
+func (n *watchNode) ownProps() *driver.ViewProps {
+	p := *n.viewProps()
+	n.props = &p
+	return n.props
 }
 
 // shownFrame is where n shows now: mid layout animation or its own.
@@ -190,7 +243,7 @@ func (n *watchNode) shownFrame() driver.Bounds {
 // shownStyle is the style n shows now: mid transition or its own, with the
 // values the animator binds over it.
 func (n *watchNode) shownStyle() driver.ViewStyle {
-	st := n.style
+	st := *n.viewStyle()
 	if n.trans != nil {
 		st = n.trans.shown
 	}
@@ -202,10 +255,10 @@ func (n *watchNode) shownStyle() driver.ViewStyle {
 
 // keyframeAt is n's keyframe at now, and whether it has keyframes.
 func (n *watchNode) keyframeAt(now time.Time) (driver.Keyframe, bool) {
-	if !n.hasKF || !n.style.Animation.Active() {
+	if !n.hasKF || !n.viewStyle().Animation.Active() {
 		return driver.Keyframe{Opacity: 1, Scale: 1}, false
 	}
-	k, _ := n.style.Animation.At(now.Sub(n.kfStart))
+	k, _ := n.viewStyle().Animation.At(now.Sub(n.kfStart))
 	return k, true
 }
 
@@ -227,7 +280,7 @@ func (n *watchNode) pointerMatrixAt(now time.Time) driver.Matrix3D {
 
 // within reports whether p, in n's coordinates, is on n or in its hit slop.
 func (n *watchNode) within(p driver.Point) bool {
-	sl, f := n.props.HitSlop, n.shownFrame()
+	sl, f := n.viewProps().HitSlop, n.shownFrame()
 	return p.X >= -sl.Left && p.Y >= -sl.Top && p.X < f.Size.Width+sl.Right && p.Y < f.Size.Height+sl.Bottom
 }
 
@@ -321,7 +374,7 @@ func (t *watchTree) createNode(kind driver.ViewKind, id driver.NodeID) *watchNod
 		id:     id,
 		hostID: hostID,
 		kind:   kind,
-		style:  driver.DefaultViewStyle,
+		style:  &driver.DefaultViewStyle,
 		born:   t.batch,
 	}
 	t.views[id] = n
@@ -439,13 +492,13 @@ func (t *watchTree) dropMotionNode(n *watchNode) {
 func (t *watchTree) setNodeStyle(n *watchNode, st *driver.ViewStyle, now time.Time, reduced bool) {
 	from := n.shownStyle()
 	if n.animated != nil {
-		from = n.style
+		from = *n.viewStyle()
 		if n.trans != nil {
 			from = n.trans.shown
 		}
 	}
 	styled := n.styled || n.born != t.batch
-	if !st.Animation.Equal(n.style.Animation) || !styled {
+	if !st.Animation.Equal(n.viewStyle().Animation) || !styled {
 		if st.Animation.Active() && !reduced {
 			n.kfStart = now
 			n.hasKF = true
@@ -455,7 +508,7 @@ func (t *watchTree) setNodeStyle(n *watchNode, st *driver.ViewStyle, now time.Ti
 			n.hasKF = false
 		}
 	}
-	n.style, n.styled, n.trans = *st, true, nil
+	n.style, n.styled, n.trans = st, true, nil
 	t.touchedNode(n)
 	tr := st.Transition
 	if !styled || tr.Duration <= 0 || reduced {
@@ -551,7 +604,7 @@ func (t *watchTree) matchNode(n, old *watchNode, lb *layoutBatch) {
 		Origin: driver.Point{X: was.X + o.Origin.X - in.X, Y: was.Y + o.Origin.Y - in.Y},
 		Size:   o.Size,
 	}
-	old.style.Hidden = true
+	old.ownStyle().Hidden = true
 	lb.matchedOld[old] = true
 	t.touchedNode(old)
 	m := t.motionOfNode(n)
@@ -569,7 +622,7 @@ func (t *watchTree) visibleInTree(n *watchNode) bool {
 	}
 	var top *watchNode
 	for p := n; p != nil; p = p.parent {
-		if p.style.Hidden || p.culled {
+		if p.viewStyle().Hidden || p.culled {
 			return false
 		}
 		top = p
@@ -598,7 +651,8 @@ func (t *watchTree) canLeave(n *watchNode, lb *layoutBatch) bool {
 // host, and keeps its host node alive until its leaving animation ends.
 func (t *watchTree) retireNode(n *watchNode, onRetire func(*watchNode)) {
 	n.frame = n.shownFrame()
-	n.style = n.shownStyle()
+	shown := n.shownStyle()
+	n.style = &shown
 	n.trans = nil
 	n.animated = nil
 	n.hasKF = false
@@ -735,7 +789,7 @@ func (t *watchTree) stepNodes(now time.Time, onDestroy func(*watchNode)) {
 			t.touchedNode(n)
 		}
 		if n.hasKF {
-			if _, running := n.style.Animation.At(now.Sub(n.kfStart)); running {
+			if _, running := n.viewStyle().Animation.At(now.Sub(n.kfStart)); running {
 				keep = true
 			}
 			t.touchedNode(n)
@@ -793,6 +847,14 @@ func computeLook(kind driver.ViewKind, f driver.Bounds, st driver.ViewStyle, k d
 	if a, b, c, d, e, ff, ok := m.Affine(); ok {
 		l.transform = [6]float64{a, b, c, d, e, ff}
 	}
+	if cp := st.ClipPath(); cp != nil {
+		l.clipPath = true
+		l.pathRect, l.pathRadii = cp.Rect(f.Size)
+	}
+	if st.Effects != nil {
+		_, _, blur, _ := driver.SplitFilters(st.Effects.Filters)
+		l.blur = float64(blur)
+	}
 	return l
 }
 
@@ -823,6 +885,11 @@ func (t *watchTree) writeNodeLook(n *watchNode, now time.Time) (driver.Bounds, d
 		in := l.inset
 		t.w.f64(float64(in.Top), float64(in.Left), float64(in.Bottom), float64(in.Right))
 		t.w.f64(l.transform[:]...)
+		t.w.flag(l.clipPath)
+		pr, pc := l.pathRect, l.pathRadii
+		t.w.f64(float64(pr.Origin.X), float64(pr.Origin.Y), float64(pr.Size.Width), float64(pr.Size.Height))
+		t.w.f64(float64(pc.TopLeft), float64(pc.BottomLeft), float64(pc.BottomRight), float64(pc.TopRight))
+		t.w.f64(l.blur)
 	}
 	return f, st
 }
@@ -842,7 +909,7 @@ func (t *watchTree) flushNodeLooks(now time.Time) {
 // siblings and front to back. Leaving ghosts are detached from children and
 // marked deleted, so hitNode ignores them.
 func (t *watchTree) hitNode(n *watchNode, p driver.Point, now time.Time, match func(*watchNode) bool) *watchNode {
-	if n == nil || n.style.Hidden || n.deleted {
+	if n == nil || n.viewStyle().Hidden || n.deleted {
 		return nil
 	}
 	f := t.placedFrame(n)
@@ -855,7 +922,7 @@ func (t *watchTree) hitNode(n *watchNode, p driver.Point, now time.Time, match f
 	if shown.Clip || n.kind == driver.KindScroll {
 		area, transformed = driver.Bounds{}, false
 	}
-	self, children := driver.ReachView(f.Size, &n.props, area, transformed, shown.ClipPath(), local)
+	self, children := driver.ReachView(f.Size, n.viewProps(), area, transformed, shown.ClipPath(), local)
 	if children {
 		local.X += n.offset.X
 		local.Y += n.offset.Y

@@ -10,11 +10,8 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// TestCanvasShading draws the shared shading sample through programs: an
-// SDF glyph crisp at 1x, 4x and turned, two runs with other uniforms, and
-// shaded rectangles among other ops under a clip, an alpha, an operator
-// and transforms (#2260).
-func TestCanvasShading(t *testing.T) {
+func requireCanvasShading(t *testing.T) {
+	t.Helper()
 	target := nsgotest.Target()
 	if target == "" {
 		t.Skip("run with nsgo test -target")
@@ -22,6 +19,39 @@ func TestCanvasShading(t *testing.T) {
 	if strings.HasPrefix(target, "android") || target == "harmonyos" {
 		t.Skip("the target's canvases have no GPU path for programs yet")
 	}
+}
+
+func TestCanvasShaderSparseImages(t *testing.T) {
+	requireCanvasShading(t)
+	paint := core.MustCompileShader(canvastest.SparseShader).Paint(nil, canvastest.SparseImages()...)
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.Canvas{
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+			Draw: func(d *core.Drawing, size core.Size) {
+				d.DrawShader(paint, 0, 0, float32(size.Width), float32(size.Height))
+			},
+		}
+	}, nsgotest.Size(100, 100))
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		img := app.Capture()
+		b := img.Bounds()
+		c := img.At(b.Min.X+b.Dx()/2, b.Min.Y+b.Dy()/2)
+		r, g, blue, _ := c.RGBA()
+		if r>>8 < 60 && g>>8 > 200 && blue>>8 < 60 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sparse shader pixel = %v, want green", c)
+		}
+	}
+}
+
+// TestCanvasShading draws the shared shading sample through programs: an
+// SDF glyph crisp at 1x, 4x and turned, two runs with other uniforms, and
+// shaded rectangles among other ops under a clip, an alpha, an operator
+// and transforms (#2260).
+func TestCanvasShading(t *testing.T) {
+	requireCanvasShading(t)
 	sdf := core.MustCompileShader(canvastest.SDFShader)
 	solid := core.MustCompileShader(canvastest.SolidShader)
 	uv := core.MustCompileShader(canvastest.UVShader)

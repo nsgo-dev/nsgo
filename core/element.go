@@ -64,6 +64,16 @@ type View struct {
 	// because the window lost focus (Clicks is 0 then). It reports where
 	// OnMouseDown does.
 	OnMouseUp func(MouseButtonEvent)
+	// OnAuxClick hears a click of a mouse button other than the primary
+	// one (right, middle, back, forward or another) on desktops and the
+	// web, as the DOM's auxclick: pressed and released within 10 points
+	// over the view or a view inside it, with no context menu, link or
+	// back navigation of the platform's taking it. It comes after
+	// OnMouseUp and bubbles from the innermost view the press and the
+	// release share out to every enabled view hearing it; moving farther,
+	// the window losing the focus or the pressed view going, even in
+	// OnMouseUp, ends the click.
+	OnAuxClick func(AuxClickEvent)
 	// OnPointerDelta hears relative movement to the right and down while
 	// the view holds a pointer lock (Ref.LockPointer).
 	OnPointerDelta func(dx, dy float64)
@@ -120,6 +130,10 @@ type View struct {
 	// OnKeyDown hears each hardware key going down while the view itself has
 	// the keyboard focus, a modifier pressed alone included. Returning true
 	// consumes the key before bindings and the view's own Return and Space.
+	// It also hears the keys a focused Input inside it passes on, nearest
+	// view first: F1 to F24, and Tab and Shift+Tab from a single-line
+	// Input, before the Input's own Tab, never while an input method
+	// composes. OnKeyUp hears those come up.
 	// Answer promptly: desktops and iOS/tvOS wait at most two seconds before
 	// continuing without the answer. Global shortcuts (desktop.RegisterHotKey)
 	// and keys the browser keeps never reach the app. On iPhone, iPad and
@@ -668,7 +682,7 @@ type Input struct {
 	// AccessibilityValue, AccessibilityActions and OnAccessibilityAction
 	// are as a View's, for a field that is a spin button.
 	AccessibilityValue func() AccessibilityValue
-	// AccessibilityDocument reports a custom editor's displayed text, selection and where its text shows to macOS, iOS and Windows screen readers. Masked inputs ignore it.
+	// AccessibilityDocument reports a custom editor's displayed text, selection and where its text shows to macOS, iOS, Windows, Linux, Android and web screen readers, where Env.ReadsAccessibilityDocuments is true. Masked inputs ignore it.
 	AccessibilityDocument    func() AccessibilityDocument
 	AccessibilityActions     []AccessibilityAction
 	AccessibilityActionsFunc func() []AccessibilityAction
@@ -865,7 +879,7 @@ func (n *node) layoutContentBox() Bounds {
 
 // paddingOffset maps a UTF-16 caret between the app's text and the engine's text. The two extra code units at each padded edge collapse to the same logical caret. Its affinity chooses which side of the edge it belongs to.
 func (tn *textNode) paddingOffset(offset int, toLayout, upstream bool) int {
-	if len(tn.text.Attachments) == tn.attachments {
+	if len(tn.text.Attachments) == int(tn.attachments) {
 		return offset
 	}
 	text := tn.text.Text

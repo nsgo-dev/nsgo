@@ -68,7 +68,7 @@ func accessibilityDemo(cx *core.Scope) core.Node {
 			base.Button{Label: tr.A11yShippingDetails(), Expanded: open.Get, TestID: "a11y-disclosure", OnPress: func(core.PressEvent) { toggled(open) },
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44), Active: &core.Style{Opacity: core.Alpha(0.7)}},
 				Children: []core.Node{
-					core.Text{Content: tr.A11yShippingDetails(), Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+					core.Text{Content: tr.A11yShippingDetails(), Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
 					core.View{
 						StyleFunc: func() core.Style {
 							s := core.Style{Transition: core.Transition{Duration: ms(150), Properties: core.TransitionTransform}}
@@ -78,7 +78,7 @@ func accessibilityDemo(cx *core.Scope) core.Node {
 							return s
 						},
 						Children: []core.Node{
-							core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(core.ColorTextMuted)},
+							core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.ColorTextMuted}},
 						},
 					},
 				}},
@@ -93,11 +93,11 @@ func accessibilityDemo(cx *core.Scope) core.Node {
 		last := core.NewSignal(cx, tr.A11yNoneYet())
 		msg := core.View{
 			TestID:    "a11y-message",
-			Style:     core.Style{Padding: core.All(12), Gap: 4, CornerRadius: ui.RadiusControl}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+			Style:     core.Style{Padding: core.All(12), Gap: 4, CornerRadius: ui.RadiusControl, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 			StyleFunc: func() core.Style { return fin.Raised().Style() },
 			Children: []core.Node{
-				core.Text{Content: "Ana", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-				core.Text{Content: tr.A11yLunchOnFriday(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: "Ana", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+				core.Text{Content: tr.A11yLunchOnFriday(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			},
 		}
 		msg.Accessible = true
@@ -119,11 +119,11 @@ func accessibilityDemo(cx *core.Scope) core.Node {
 		price := core.NewSignal(cx, 120)
 		card := core.View{
 			TestID:    "a11y-card",
-			Style:     core.Style{Padding: core.All(12), Gap: 4, CornerRadius: ui.RadiusControl}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+			Style:     core.Style{Padding: core.All(12), Gap: 4, CornerRadius: ui.RadiusControl, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 			StyleFunc: func() core.Style { return fin.Raised().Style() },
 			Children: []core.Node{
-				core.Text{Content: tr.A11yApples(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-				core.Text{ContentFunc: func() string { return tr.A11yAKilo(fmt.Sprintf("$%d.%02d", price.Get()/100, price.Get()%100)) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.A11yApples(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+				core.Text{ContentFunc: func() string { return tr.A11yAKilo(fmt.Sprintf("$%d.%02d", price.Get()/100, price.Get()%100)) }, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			},
 		}
 		card.Accessible = true
@@ -139,7 +139,7 @@ func accessibilityDemo(cx *core.Scope) core.Node {
 		dec := core.View{
 			TestID:   "a11y-hidden",
 			Style:    core.Style{AlignItems: core.AlignCenter},
-			Children: []core.Node{core.Text{Content: tr.A11yDecoration(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}},
+			Children: []core.Node{core.Text{Content: tr.A11yDecoration(), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}}},
 		}
 		dec.AccessibilityElementsHidden = h.Get
 		return Card{Title: tr.A11yHiddenElements(), Description: tr.A11yDecorationScreenReadersSkip(), Children: []core.Node{
@@ -151,7 +151,7 @@ func accessibilityDemo(cx *core.Scope) core.Node {
 	live := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
 		added := core.NewSignal(cx, 0)
-		liveText := core.Text{ContentFunc: func() string { return tr.A11yInTheBasket(added.Get()) }, TestID: "a11y-live", Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)}
+		liveText := core.Text{ContentFunc: func() string { return tr.A11yInTheBasket(added.Get()) }, TestID: "a11y-live", Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium, Color: core.ColorText}}
 		liveText.LiveRegion = core.LiveRegionPolite
 		return Card{Title: tr.A11yLiveRegions(), Description: tr.A11yChangesAnnouncedWithoutMovingFocus(), Children: []core.Node{
 			liveText,
@@ -163,7 +163,7 @@ func accessibilityDemo(cx *core.Scope) core.Node {
 	focus := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
 		result := &core.Ref{}
-		resultText := core.Text{Content: tr.A11y3ResultsForApples(), TestID: "a11y-result", Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}
+		resultText := core.Text{Content: tr.A11y3ResultsForApples(), TestID: "a11y-result", Style: core.Style{FontSize: 13, Color: core.ColorText}}
 		resultText.Ref = result
 		return Card{Title: tr.A11yFocus(), Description: tr.A11yMovingTheScreenReaderAs(), Children: []core.Node{
 			ui.Button{Text: tr.A11ySearchApples(), Variant: ui.ButtonSecondary, TestID: "a11y-search", OnPress: result.SetAccessibilityFocus},

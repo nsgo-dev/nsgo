@@ -8,8 +8,8 @@ order: 42
 `core.Text` отображает строку или абзац текста; `core.Format` форматирует сигналы и геттеры для `ContentFunc`, а семантические цвета следуют за темой.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` также принимает `MaxLines`, `EllipsizeMode` и `Spans`:

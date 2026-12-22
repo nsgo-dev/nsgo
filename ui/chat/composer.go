@@ -16,6 +16,7 @@ import (
 // attachment shows Send so the app can interrupt the run with a new message.
 // A blank draft without attachments shows Stop. Labels are the app's; it
 // clears the draft in OnSend or OnSubmit and owns cancelling in OnStop.
+// Send commits any active input method composition before reading the draft.
 //
 // Plain-text apps bind Draft and OnDraftChange. Apps that place atomic inline
 // chips (files, agents, quotes, mentions) inside the draft bind Tokens and
@@ -115,7 +116,6 @@ type Trigger struct {
 
 // Render implements core.Node.
 func (m Composer) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	tokenMode := m.Tokens != nil || m.OnTokensChange != nil || m.RenderToken != nil || (m.OnSubmit != nil && m.Draft == nil && m.OnDraftChange == nil)
 	if !tokenMode {
 		for _, t := range m.Triggers {
@@ -135,8 +135,14 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	if tokenMode {
 		tokenState = base.NewTokenInputState(cx)
 	}
+	ref := m.Ref
+	if ref == nil {
+		ref = new(core.Ref)
+	}
+	var composing, pendingSend bool
+	hasPreedit := core.NewSignal(cx, false)
 	hasContent := func() bool {
-		if is(m.HasAttachments) {
+		if is(m.HasAttachments) || hasPreedit.Get() {
 			return true
 		}
 		if tokenMode {
@@ -153,17 +159,31 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 	running := func() bool { return is(m.Running) }
 	canSend := func() bool { return hasContent() && !is(m.SendDisabled) }
 	send := func() {
-		if (m.OnSend != nil || m.OnSubmit != nil) && core.Untracked(cx, canSend) {
-			if m.OnSubmit != nil {
-				if tokenMode {
-					m.OnSubmit(fromBaseDraft(tokenState.DraftUntracked()))
-				} else {
-					m.OnSubmit(DraftText(core.Untracked(cx, draft)))
-				}
+		if pendingSend || (m.OnSend == nil && m.OnSubmit == nil) || !core.Untracked(cx, canSend) {
+			return
+		}
+		if composing {
+			pendingSend = true
+			ref.CommitComposition()
+			return
+		}
+		if m.OnSubmit != nil {
+			if tokenMode {
+				m.OnSubmit(fromBaseDraft(tokenState.DraftUntracked()))
+			} else {
+				m.OnSubmit(DraftText(core.Untracked(cx, draft)))
 			}
-			if m.OnSend != nil {
-				m.OnSend()
-			}
+		}
+		if m.OnSend != nil {
+			m.OnSend()
+		}
+	}
+	compositionChanged := func(c core.Composition) {
+		composing = c.Composing
+		hasPreedit.Set(strings.TrimSpace(c.Text) != "")
+		if !composing && pendingSend {
+			pendingSend = false
+			send()
 		}
 	}
 	focused, dragging := core.NewSignal(cx, false), core.NewSignal(cx, false)
@@ -252,7 +272,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			Suggest:         suggest,
 			Expanded:        listedFn,
 			AutoFocus:       m.AutoFocus,
-			Ref:             m.Ref,
+			Ref:             ref,
 			OnFocus: func() {
 				focused.Set(true)
 				if m.OnFocus != nil {
@@ -265,14 +285,16 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 					m.OnBlur()
 				}
 			},
+			OnCompositionChange: compositionChanged,
 			OnSelectionChange:   m.OnSelectionChange,
 			OnCaretMove:         m.OnCaretMove,
 			OnPaste:             m.OnPaste,
 			PasteBehavior:       m.PasteBehavior,
 			OnContentSizeChange: func(s core.Size) { height.Set(min(10*chatEditorLine, max(chatEditorLine, s.Height))) },
-			Style:               core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine},
+			Style: core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine,
+				Color: core.ColorText, PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent},
 			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(height.Get() + 2), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
+				return core.Style{Height: core.Pt(height.Get() + 2)}
 			},
 		}
 		if suggest != nil {
@@ -280,7 +302,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		}
 		editor = in
 	} else {
-		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: m.Ref,
+		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: ref,
 			OnSubmit:      func(string) { send() },
 			OnPaste:       m.OnPaste,
 			PasteBehavior: m.PasteBehavior,
@@ -296,12 +318,14 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 					m.OnBlur()
 				}
 			},
+			OnCompositionChange: compositionChanged,
 			OnSelectionChange:   m.OnSelectionChange,
 			OnCaretMove:         m.OnCaretMove,
 			OnContentSizeChange: func(s core.Size) { height.Set(min(10*chatEditorLine, max(chatEditorLine, s.Height))) },
-			Style:               core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine, TextAlignVertical: core.TextAlignVerticalTop},
+			Style: core.Style{Padding: core.Edges{Top: 2, Right: 14, Left: 14}, MinHeight: core.Pt(40), FontSize: 13.5, LineHeight: chatEditorLine, TextAlignVertical: core.TextAlignVerticalTop,
+				Color: core.ColorText, PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent},
 			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(height.Get() + 2), Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
+				return core.Style{Height: core.Pt(height.Get() + 2)}
 			}}
 		if suggest != nil {
 			// A combobox while it suggests, as base.Combobox's field is.
@@ -322,26 +346,26 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		if running() && !hasContent() {
 			return chatPill{Label: m.StopLabel, Disabled: m.StopDisabled, OnPress: m.OnStop, Background: func() core.Color {
 				if is(m.StopDisabled) {
-					return colors.chatOverlayStrong()
+					return chatOverlayStrong
 				}
-				return ui.Alpha(colors.Danger(), 0.14)
+				return ui.Alpha(core.ColorDanger, 0.14)
 			}, Foreground: func() core.Color {
 				if is(m.StopDisabled) {
-					return colors.Muted()
+					return core.ColorTextMuted
 				}
-				return colors.Danger()
+				return core.ColorDanger
 			}}
 		}
 		return chatPill{Label: m.SendLabel, Disabled: func() bool { return !canSend() }, OnPress: send, Background: func() core.Color {
 			if canSend() {
-				return colors.AccentFill()
+				return ui.ColorAccentFill
 			}
-			return colors.chatOverlayStrong()
+			return chatOverlayStrong
 		}, Foreground: func() core.Color {
 			if canSend() {
-				return colors.OnAccent()
+				return core.ColorAccentText
 			}
-			return colors.Muted()
+			return core.ColorTextMuted
 		}}
 	}))
 	var body []core.Node
@@ -367,7 +391,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			},
 			Leading: func(_ base.SuggestItem, i int) core.Node {
 				if i < len(shown) && shown[i].Icon != nil {
-					return core.Icon{SVGFunc: shown[i].Icon, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}.WithColor(core.ColorTextMuted)}
+					return core.Icon{SVGFunc: shown[i].Icon, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), Color: core.ColorTextMuted}}
 				}
 				return nil
 			},
@@ -400,20 +424,21 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) }})
 	}
 	body = append(body, core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), Margin: core.Edges{Top: 8}, Padding: core.Symmetric(0, 10), AlignItems: core.AlignCenter, Gap: 8}, Children: row})
-	card := core.View{Style: core.Style{MinWidth: core.Pt(0), Padding: core.Symmetric(10, 0), CornerRadius: 13, BorderWidth: 1, FlexShrink: core.NoShrink},
+	card := core.View{Style: core.Style{MinWidth: core.Pt(0), Padding: core.Symmetric(10, 0), CornerRadius: 13, BorderWidth: 1, FlexShrink: core.NoShrink,
+		Shadows: []core.BoxShadow{ui.Shadow(0, 2, 8, 0, ui.Black(0.04))}},
 		StyleFunc: func() core.Style {
-			surface := colors.Surface()
+			surface := core.ColorSurface
 			if dragging.Get() {
-				surface = ui.Mix(surface, colors.Text(), 0.09)
+				surface = ui.Mix(surface, core.ColorText, 0.09)
 			}
-			border := colors.Border()
+			border := core.ColorBorder
 			switch {
 			case dragging.Get():
-				border = ui.Alpha(colors.Accent(), 0.7)
+				border = ui.Alpha(core.ColorAccent, 0.7)
 			case focused.Get():
-				border = colors.chatStrongBorder()
+				border = chatStrongBorder
 			}
-			s := core.Style{Background: surface, BorderColor: border, Shadows: []core.BoxShadow{ui.Shadow(0, 2, 8, 0, ui.Black(0.04))}}
+			s := core.Style{Background: surface, BorderColor: border}
 			if m.Glass {
 				s = s.Merge(chatGlass(ui.Alpha(surface, 0.6)))
 				// A dragged file still lights the edge the glass otherwise draws.
@@ -463,13 +488,16 @@ const chatEditorLine core.Points = 20
 
 // defaultTokenChip draws the styled chip face for an inline token inside
 // Composer when RenderToken is not provided.
-func defaultTokenChip(cx *core.Scope, token Token, selected bool) core.Node {
-	colors := tonesOf(cx)
+func defaultTokenChip(_ *core.Scope, token Token, selected bool) core.Node {
 	var inner []core.Node
 	if icon := tokenKindIcon(token.Kind); icon != nil {
-		inner = append(inner, core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)}.WithColor(core.ColorAccent)})
+		inner = append(inner, core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), Color: core.ColorAccent}})
 	}
-	inner = append(inner, core.Text{Content: token.Label, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}.WithColor(core.ColorAccent)})
+	inner = append(inner, core.Text{Content: token.Label, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium, Color: core.ColorAccent}})
+	bg, border := ui.Alpha(core.ColorAccent, 0.12), ui.Alpha(core.ColorAccent, 0.28)
+	if selected {
+		bg, border = ui.Alpha(core.ColorAccent, 0.24), core.ColorAccent
+	}
 	return core.View{
 		ImportantForAccessibility: core.ImportantNoHideDescendants,
 		Style: core.Style{
@@ -480,18 +508,8 @@ func defaultTokenChip(cx *core.Scope, token Token, selected bool) core.Node {
 			Padding:      core.Symmetric(0, 6),
 			CornerRadius: 5,
 			BorderWidth:  1,
-		},
-		StyleFunc: func() core.Style {
-			if selected {
-				return core.Style{
-					Background:  ui.Alpha(colors.Accent(), 0.24),
-					BorderColor: colors.Accent(),
-				}
-			}
-			return core.Style{
-				Background:  ui.Alpha(colors.Accent(), 0.12),
-				BorderColor: ui.Alpha(colors.Accent(), 0.28),
-			}
+			Background:   bg,
+			BorderColor:  border,
 		},
 		Children: inner,
 	}
@@ -520,16 +538,17 @@ type chatPill struct {
 }
 
 // Render implements core.Node.
-func (p chatPill) Render(cx *core.Scope) core.Node {
+func (p chatPill) Render(_ *core.Scope) core.Node {
 	return base.Button{Label: p.Label, Disabled: p.Disabled, OnPress: func(core.PressEvent) {
 		if p.OnPress != nil {
 			p.OnPress()
 		}
 	},
 		Style: core.Style{Height: core.Pt(26), Padding: core.Symmetric(0, 12), FlexShrink: core.NoShrink, CornerRadius: 13, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Hover: &core.Style{Opacity: core.Alpha(0.9)}, Active: &core.Style{Opacity: core.Alpha(0.8)}, FocusVisible: ui.FocusRing(2),
 			Disabled: &core.Style{Cursor: core.CursorDefault}},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: p.Background(), Hover: &core.Style{Opacity: core.Alpha(0.9)}, Active: &core.Style{Opacity: core.Alpha(0.8)}, FocusVisible: ui.FocusRing(cx, 2)}
+			return core.Style{Background: p.Background()}
 		},
 		Children: []core.Node{core.Text{
 			Content:   p.Label,
@@ -554,17 +573,22 @@ type IconAction struct {
 }
 
 // Render implements core.Node.
-func (a IconAction) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
+func (a IconAction) Render(_ *core.Scope) core.Node {
 	name := a.IconFunc
 	if name == nil {
 		name = a.Icon
 	}
-	tint := func() core.Color {
-		if is(a.Active) && a.Tint != nil {
-			return a.Tint()
+	iconWrap := core.View{
+		Style:    core.Style{Color: core.ColorTextMuted, GroupStyle: &core.GroupStyle{Name: "chat-action", Hover: &core.Style{Color: core.ColorText}}},
+		Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}}},
+	}
+	if a.Active != nil && a.Tint != nil {
+		iconWrap.StyleFunc = func() core.Style {
+			if a.Active() {
+				return core.Style{Color: a.Tint()}
+			}
+			return core.Style{}
 		}
-		return colors.Muted()
 	}
 	button := base.Button{Label: a.Label, LabelFunc: a.LabelFunc, Selected: a.Active, Disabled: a.Disabled, TestID: a.TestID, OnPress: func(core.PressEvent) {
 		if a.OnPress != nil {
@@ -572,12 +596,7 @@ func (a IconAction) Render(cx *core.Scope) core.Node {
 		}
 	},
 		Style: core.Style{Group: "chat-action", Width: core.Pt(26), Height: core.Pt(26), FlexShrink: core.NoShrink, CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-			Disabled: ui.Dimmed()},
-		StyleFunc: func() core.Style {
-			return core.Style{Hover: &core.Style{Background: colors.chatOverlay()}, FocusVisible: ui.FocusRing(cx, 2)}
-		},
-		Children: []core.Node{core.View{StyleFunc: func() core.Style {
-			return core.Style{Color: tint(), GroupStyle: &core.GroupStyle{Name: "chat-action", Hover: &core.Style{Color: colors.Text()}}}
-		}, Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}}}}}}
+			Hover: &core.Style{Background: core.ColorText.Faded(0.05)}, FocusVisible: ui.FocusRing(2), Disabled: ui.Dimmed()},
+		Children: []core.Node{iconWrap}}
 	return ui.Tooltip{Text: a.Label, TextFunc: a.LabelFunc, Trigger: button}
 }

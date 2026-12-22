@@ -735,6 +735,8 @@ type App struct {
 	heldMouse bool
 	// heldButtons are the mouse buttons MouseDown holds.
 	heldButtons map[driver.MouseButton]heldMouseButton
+	// auxClicks follows the presses of buttons other than the left one toward an aux click.
+	auxClicks driver.AuxClicks
 	// mouseClicks tracks per-button consecutive click counts for MouseDown / MouseUp.
 	mouseClicks map[driver.MouseButton]mouseClickState
 	// activeDrag holds the currently active headless desktop value drag session
@@ -1130,6 +1132,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	env.ClipboardItems = true
 	env.ClipboardFiles = true
 	env.ClipboardWriteResult = true
+	env.TreeOrder = true
 	a.tree.SetEnvironment(env)
 	if desktop {
 		// The app's own surface runs the app's function, as on a desktop; a root view is one showing it as the main view, as nsgo.Run makes it.
@@ -1874,6 +1877,7 @@ func (a *App) surfaceEnv(surface *core.Tree, env driver.Environment) driver.Envi
 	env.ClipboardItems = true
 	env.ClipboardFiles = true
 	env.ClipboardWriteResult = true
+	env.TreeOrder = true
 	env.WindowTransparent = a.clear[surface.ID()]
 	if a.maximized[surface.ID()] {
 		env.Maximized = true
@@ -2029,6 +2033,7 @@ func (a *App) SetEnvironment(env driver.Environment) {
 	env.ClipboardItems = true
 	env.ClipboardFiles = true
 	env.ClipboardWriteResult = true
+	env.TreeOrder = true
 	if a.cloud != nil {
 		a.cloud.setAvailable(env.CloudStorage)
 	}

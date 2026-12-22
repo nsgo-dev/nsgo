@@ -74,6 +74,8 @@ core.View{
 
 Return promptly from `OnKeyDown`. Desktops and iOS/tvOS wait at most two seconds before letting the shortcut or the system take the key. Returning `true` later cannot undo that action.
 
+A focused text input passes Tab and Shift+Tab (single-line inputs only) and F1–F24 to the `OnKeyDown` of the views around it, nearest first, before its own Tab moves the focus. It keeps every other key, and passes none while an input method composes.
+
 ## Keys and mouse buttons
 
 Games poll keys instead: `core.KeyHeld(cx, "left")` and `core.KeysDown(cx)` read what is held, in a frame loop:
@@ -94,6 +96,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` reads a physical position, whatever the layout; `core.KeyCodeLabel` gives its label on the user's keyboard.
 - `View.OnMouseDown` and `OnMouseUp` report every mouse button on desktops and the web; `core.MouseButtonHeld` polls them.
+- `View.OnAuxClick` hears a click of the right, middle, back, forward or another button, after `OnMouseUp`, unless a context menu takes it.
 
 ## Pointer lock
 

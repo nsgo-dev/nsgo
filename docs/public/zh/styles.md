@@ -10,15 +10,20 @@ order: 22
 `core.Style` 用一个 Go 值描述盒子的布局、外观和文字。未设置的字段保持未设置，所以样式可以叠加：`Merge` 只取后一个样式设置了的字段，子元素继承文字相关的字段。
 
 ```go
-card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder)
+card := core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: 12,
+	Padding:      core.All(16),
+	Gap:          12,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+}
 ```
 
-- **颜色**：`core.RGB`、`core.RGBA`、`core.ParseColor`（`currentColor` 和延迟 `color-mix()` 用 `core.ParseColorValue`）；`core.Transparent` 清除颜色，`core.CurrentColor` 等延迟颜色放在 `Style.DeferredColors` 中。
+- **颜色**：`core.RGB`、`core.RGBA`、`core.ParseColor`（含 `currentColor` 和 `color-mix()`）、`core.CurrentColor`；`core.Transparent` 清除颜色。
 - **形状**：圆角、边框、描边、阴影和渐变，与 CSS 相同。`BorderCurveContinuous` 像 iOS 那样圆滑过渡。
 - **效果**：滤镜、遮罩、混合模式、3D 变换和过渡。
-- **背景效果**：`BackdropFilters` 模糊视图后面的内容；`BackdropMaterial` 选择 iOS 或 macOS 的系统材质（在 macOS 的透明窗口、面板和锚定浮层面板中会与窗口后方内容混合）。`GlassEffect` 在 macOS 和 iOS 26 上绘制液态玻璃，在 Android 13 及以上使用折射着色器。`GlassRegular` 比 `GlassClear` 扩散更多背景。设置 `GlassInteractive` 可在 macOS 27、iOS 26 和 Android 13 及以上获得按压反馈；Android 12 可在 `BackdropFilters` 中提供模糊作为回退。
+- **背景效果**：`BackdropFilters` 模糊视图后面的内容；`BackdropMaterial` 选择 iOS 或 macOS 的系统材质（在 macOS 的透明窗口、面板和锚定浮层面板中会与窗口后方内容混合）；在 Windows 11 上，超出窗口显示的弹出层对 `BackdropUltraThin` 以外的材质绘制系统对其后方内容的模糊；`Env.PopupMaterials` 报告弹出层能否绘制材质，`ui` 的菜单和弹出框据此决定。`GlassEffect` 在 macOS 和 iOS 26 上绘制液态玻璃，在 Android 13 及以上使用折射着色器。`GlassRegular` 比 `GlassClear` 扩散更多背景。设置 `GlassInteractive` 可在 macOS 27、iOS 26 和 Android 13 及以上获得按压反馈；Android 12 可在 `BackdropFilters` 中提供模糊作为回退。
 - `core.Zero` 把长度设为零，覆盖之前样式给出的值。
 
 ```go
@@ -84,22 +89,27 @@ cx.SetTheme(theme)
 
 ## 组件中的颜色
 
-把语义颜色传给 `Style` 辅助方法（`WithBg`、`WithColor`、`WithBorder`、`WithBorderColor`、`WithHover`、`WithActive`、`WithSelected`、`WithFocusVisible`），视图无需 `StyleFunc` 就能自动跟随主题和外观变化：
+语义主题色（`core.Color*`、`ui.Color*`、`core.ThemeColor`）本身就是 `core.Color` 值，直接填到 `Style` 字段（`Background`、`Color`、`BorderColor`、`Hover` 等）即可，视图无需 `StyleFunc` 就能自动跟随主题和外观变化：
 
 ```go
-row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder).
-	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+row := core.Style{
+	Gap:          12,
+	Padding:      core.Symmetric(12, 16),
+	CornerRadius: 8,
+	Background:   core.ColorSurface,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+	Hover:        &core.Style{Background: core.ColorSurfaceHover},
+}
 
 core.HStack(row,
-	core.Text{Content: "你好", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+	core.Text{Content: "你好", Style: core.Style{FontSize: 15, Color: core.ColorText}},
 )
 ```
 
-- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` 等）和 `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` 等）在提交时按当前 scope 的调色板解析，无需 `StyleFunc` 即可跟随浅色、深色和自定义主题。
-- `core.ThemeColor("card")` 查找任意 `Palette.Colors` 令牌（包括 shadcn/ui 名称），`.Faded(0.15)` 缩放颜色的透明度。
-- 需要动态混色或由 signal 驱动颜色时，在 `StyleFunc` 中读取 `ui.ColorsOf(cx)`（和 `ui.TintsOf(cx)`）。
+- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` 等）和 `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` 等）都是直接赋给 `Style` 字段的 `core.Color` 值，在提交时按当前 scope 的调色板解析，无需 `StyleFunc` 即可跟随浅色、深色和自定义主题。
+- `core.ThemeColor("card")` 返回任意 `Palette.Colors` 令牌（包括 shadcn/ui 名称）对应的 `core.Color`，`.Faded(0.15)`、`.WithAlpha`、`.Mix`（`ui.Mix`）和 `.Over` 可直接在语义颜色上组合。
+- 需要由 signal 驱动颜色或在画布中绘制时，在 `StyleFunc` 或 `Canvas.Draw` 中使用 `cx.ResolveColor` 或读取 `ui.ColorsOf(cx)`（和 `ui.TintsOf(cx)`）。
 
 ## 指针
 

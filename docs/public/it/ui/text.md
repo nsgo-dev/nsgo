@@ -8,8 +8,8 @@ order: 42
 `core.Text` disegna una riga o un paragrafo di testo; `core.Format` formatta segnali e getter in `ContentFunc`, e i colori semantici seguono il tema.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` accetta anche `MaxLines`, `EllipsizeMode` e `Spans`:

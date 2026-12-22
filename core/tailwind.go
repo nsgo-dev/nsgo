@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // Tailwind CSS classes (`flex-row gap-4 p-4 bg-white dark:bg-zinc-900`), ported from NSH's nsh-core tailwind module: class strings are parsed into cached rules, and a node resolves them for its environment and states. Utilities and variants mean what they mean in Tailwind CSS 4; what has no native meaning is an unknown class.
@@ -243,11 +245,11 @@ type classProps struct {
 
 	// The parts of one style's shadows, filters, gradient and tracking.
 	ringWidth          Points
-	ringColor          ColorValue
+	ringColor          Color
 	hasRing, ringInset bool
 	// insetRingWidth is inset-ring-*'s, inside the view's edge.
 	insetRingWidth Points
-	insetRingColor ColorValue
+	insetRingColor Color
 	hasInsetRing   bool
 	// flexRow is set by flex: a row unless a direction is set.
 	flexRow bool
@@ -256,7 +258,7 @@ type classProps struct {
 	// shadows. 0 keeps the layers' own.
 	shadowAlpha, dropAlpha, textShadowAlpha float32
 	// dropColor is drop-shadow-<color>'s.
-	dropColor ColorValue
+	dropColor Color
 	// outlineStyle is outline-solid's and the like, whatever their place.
 	outlineStyle BorderStyle
 	// leading is set by leading-*, which wins over a text size's own
@@ -267,16 +269,16 @@ type classProps struct {
 	state            bool
 	shadows          []BoxShadow
 	hasShadow        bool
-	shadowColor      ColorValue
+	shadowColor      Color
 	insetShadows     []BoxShadow
-	insetShadowColor ColorValue
+	insetShadowColor Color
 	// ringOffset is ring-offset-*'s width, a solid band of
 	// ringOffsetColor (white without one) between the view and its ring.
 	ringOffset      Points
-	ringOffsetColor ColorValue
+	ringOffsetColor Color
 	// textShadow is text-shadow-*'s, textShadowColor its color.
 	textShadow      *BoxShadow
-	textShadowColor ColorValue
+	textShadowColor Color
 	filters         []filterPart
 	backdrop        []filterPart
 	gradient        gradientParts
@@ -284,63 +286,56 @@ type classProps struct {
 	hasTracking     bool
 }
 
-// resolveCurrent resolves deferred color expressions in s and p against
-// s.Color when s itself sets a concrete text color. When s inherits its
-// text color, deferred colors stay carried separately from literal Color
-// values until the view resolves against its inherited text color.
+// resolveCurrent resolves currentColor expressions in s and p against s.Color
+// when s itself sets a concrete text color. When s inherits its text color,
+// deferred colors stay packed in Color fields until the view resolves against
+// its inherited text color.
 func (p *classProps) resolveCurrent(s *Style) {
-	if s.DeferredColors != nil && s.DeferredColors.Color.IsCurrentColor() {
-		s.clearColor()
+	if s.Color == CurrentColor {
+		s.Color = 0
 	}
 	text := s.Color
-	if text == 0 || (s.DeferredColors != nil && s.DeferredColors.Color.IsSet()) {
+	if text == 0 || text.IsDeferred() {
 		return
 	}
-	if s.DeferredColors != nil {
-		dc := *s.DeferredColors
-		resolveField := func(lit *Color, def *DeferredColor) {
-			if !def.IsSet() {
-				return
-			}
-			*lit = SetColor(def.Resolve(text))
-			*def = DeferredColor{}
-		}
-		resolveField(&s.Background, &dc.Background)
-		resolveField(&s.BorderColor, &dc.BorderColor)
-		resolveField(&s.BorderColors.Top, &dc.BorderColors.Top)
-		resolveField(&s.BorderColors.Right, &dc.BorderColors.Right)
-		resolveField(&s.BorderColors.Bottom, &dc.BorderColors.Bottom)
-		resolveField(&s.BorderColors.Left, &dc.BorderColors.Left)
-		resolveField(&s.OutlineColor, &dc.OutlineColor)
-		resolveField(&s.ShadowColor, &dc.ShadowColor)
-		resolveField(&s.TintColor, &dc.TintColor)
-		resolveField(&s.TextDecorationColor, &dc.TextDecorationColor)
-		resolveField(&s.TextShadowColor, &dc.TextShadowColor)
-		resolveField(&s.SelectionColor, &dc.SelectionColor)
-		resolveField(&s.CaretColor, &dc.CaretColor)
-		resolveField(&s.PlaceholderColor, &dc.PlaceholderColor)
-		if dc.isZero() {
-			s.DeferredColors = nil
-		} else {
-			s.DeferredColors = &dc
-		}
-	}
-	resolveProp := func(cv *ColorValue, preserveZero bool) {
-		if !cv.Deferred.IsSet() {
+	resolveField := func(c *Color) {
+		if !c.IsDeferred() || driver.ColorUsesPalette(*c) {
 			return
 		}
-		c := cv.Deferred.Resolve(text)
-		if !preserveZero {
-			c = SetColor(c)
+		*c = SetColor(driver.ResolveColor(*c, text, nil))
+	}
+	if s.hasDeferredColorFields() {
+		resolveField(&s.Background)
+		resolveField(&s.BorderColor)
+		resolveField(&s.BorderColors.Top)
+		resolveField(&s.BorderColors.Right)
+		resolveField(&s.BorderColors.Bottom)
+		resolveField(&s.BorderColors.Left)
+		resolveField(&s.OutlineColor)
+		resolveField(&s.ShadowColor)
+		resolveField(&s.TintColor)
+		resolveField(&s.TextDecorationColor)
+		resolveField(&s.TextShadowColor)
+		resolveField(&s.SelectionColor)
+		resolveField(&s.CaretColor)
+		resolveField(&s.PlaceholderColor)
+	}
+	resolveProp := func(c *Color, preserveZero bool) {
+		if !c.IsDeferred() || driver.ColorUsesPalette(*c) {
+			return
 		}
-		*cv = ColorValue{Color: c}
+		r := driver.ResolveColor(*c, text, nil)
+		if !preserveZero {
+			r = SetColor(r)
+		}
+		*c = r
 	}
-	for _, cv := range []*ColorValue{&p.ringColor, &p.insetRingColor, &p.shadowColor,
+	for _, c := range []*Color{&p.ringColor, &p.insetRingColor, &p.shadowColor,
 		&p.insetShadowColor, &p.ringOffsetColor, &p.textShadowColor, &p.dropColor} {
-		resolveProp(cv, false)
+		resolveProp(c, false)
 	}
-	for _, cv := range []*ColorValue{&p.gradient.from.color, &p.gradient.via.color, &p.gradient.to.color} {
-		resolveProp(cv, true)
+	for _, c := range []*Color{&p.gradient.from.color, &p.gradient.via.color, &p.gradient.to.color} {
+		resolveProp(c, true)
 	}
 }
 
@@ -378,7 +373,7 @@ type gradientParts struct {
 }
 
 type gradientStop struct {
-	color ColorValue
+	color Color
 	at    Length
 	set   bool
 	// legacy is set by an arbitrary color CSS mixes in sRGB: #f00, rgb().
@@ -411,36 +406,29 @@ var filterOrder = []FilterKind{FilterBlur, FilterBrightness, FilterContrast, Fil
 func (p *classProps) finish(s *Style) {
 	// tint gives a shadow layer color c, alpha too, as Tailwind's
 	// --tw-shadow-color does, at alpha when a size's modifier sets one.
-	tint := func(sh BoxShadow, c ColorValue, alpha float32) BoxShadow {
+	tint := func(sh BoxShadow, c Color, alpha float32) BoxShadow {
 		switch {
-		case c.Deferred.IsSet() && alpha > 0:
-			sh.Color, sh.DeferredColor = 0, c.Deferred.WithAlpha(alpha)
-		case c.Deferred.IsSet():
-			sh.Color, sh.DeferredColor = 0, c.Deferred
-		case c.Color != 0 && alpha > 0:
-			sh.Color, sh.DeferredColor = withAlpha(c.Color, alpha), DeferredColor{}
-		case c.Color != 0:
-			sh.Color, sh.DeferredColor = c.Color, DeferredColor{}
+		case c != 0 && alpha > 0:
+			sh.Color = withAlpha(c, alpha)
+		case c != 0:
+			sh.Color = c
 		case alpha > 0:
-			if sh.DeferredColor.IsSet() {
-				sh.DeferredColor = sh.DeferredColor.WithAlpha(alpha)
+			if sh.Color.IsDeferred() {
+				sh.Color = sh.Color.Faded(alpha)
 			} else {
 				sh.Color = withAlpha(sh.Color|0xff, alpha)
 			}
 		}
 		return sh
 	}
-	ringColor := func(c ColorValue) (Color, DeferredColor) {
-		if c.Deferred.IsSet() {
-			return 0, c.Deferred
+	ringColor := func(c Color) Color {
+		if c != 0 {
+			return c
 		}
-		if c.Color != 0 {
-			return c.Color, DeferredColor{}
+		if s.Color != 0 && !s.Color.IsDeferred() {
+			return s.Color
 		}
-		if s.Color != 0 && (s.DeferredColors == nil || !s.DeferredColors.Color.IsSet()) {
-			return s.Color, DeferredColor{}
-		}
-		return 0, CurrentColor
+		return CurrentColor
 	}
 	if p.flexRow && s.Direction == 0 {
 		s.Direction = Row
@@ -464,23 +452,22 @@ func (p *classProps) finish(s *Style) {
 			out = append(out, tint(sh, p.insetShadowColor, 0))
 		}
 		if p.hasInsetRing {
-			c, d := ringColor(p.insetRingColor)
-			out = append(out, BoxShadow{Spread: p.insetRingWidth, Color: c, DeferredColor: d, Inset: true})
+			out = append(out, BoxShadow{Spread: p.insetRingWidth, Color: ringColor(p.insetRingColor), Inset: true})
 		}
 		if p.hasRing {
-			c, d := ringColor(p.ringColor)
+			c := ringColor(p.ringColor)
 			if p.ringOffset > 0 && !p.ringInset {
-				oc, od := p.ringOffsetColor.Color, p.ringOffsetColor.Deferred
-				if !od.IsSet() && oc == 0 {
+				oc := p.ringOffsetColor
+				if oc == 0 {
 					oc = RGB(0xffffff)
 				}
-				out = append(out, BoxShadow{Spread: p.ringOffset, Color: oc, DeferredColor: od})
+				out = append(out, BoxShadow{Spread: p.ringOffset, Color: oc})
 			}
 			spread := p.ringWidth
 			if !p.ringInset {
 				spread += p.ringOffset
 			}
-			out = append(out, BoxShadow{Spread: spread, Color: c, DeferredColor: d, Inset: p.ringInset})
+			out = append(out, BoxShadow{Spread: spread, Color: c, Inset: p.ringInset})
 		}
 		for _, sh := range p.shadows {
 			out = append(out, tint(sh, p.shadowColor, p.shadowAlpha))
@@ -492,7 +479,7 @@ func (p *classProps) finish(s *Style) {
 	}
 	if sh := p.textShadow; sh != nil {
 		t := tint(*sh, p.textShadowColor, p.textShadowAlpha)
-		s.setColorField(&s.TextShadowColor, func(d *DeferredColors) *DeferredColor { return &d.TextShadowColor }, ColorValue{Color: t.Color, Deferred: t.DeferredColor})
+		s.TextShadowColor = t.Color
 		s.TextShadowOffset, s.TextShadowRadius = t.Offset, t.Blur
 	}
 	build := func(parts []filterPart) []Filter {
@@ -521,11 +508,11 @@ func (p *classProps) finish(s *Style) {
 	} else if g.set && (g.from.set || g.via.set || g.to.set) {
 		// Tailwind's stops: from, via, to; a missing end is transparent
 		// of the other's color.
-		transparentOf := func(cv ColorValue) ColorValue {
-			if cv.Deferred.IsSet() {
-				return ColorValue{Deferred: cv.Deferred.WithAlpha(0)}
+		transparentOf := func(c Color) Color {
+			if c.IsDeferred() {
+				return c.Faded(0)
 			}
-			return ColorValue{Color: cv.Color &^ 0xff}
+			return Color(uint32(c) &^ 0xff)
 		}
 		from, to := g.from, g.to
 		if !from.set {
@@ -537,11 +524,11 @@ func (p *classProps) finish(s *Style) {
 				to.color = transparentOf(g.via.color)
 			}
 		}
-		stops := []ColorStop{{Color: from.color.Color, DeferredColor: from.color.Deferred, At: cmpOr(from.at, Pct(0))}}
+		stops := []ColorStop{{Color: from.color, At: cmpOr(from.at, Pct(0))}}
 		if g.via.set {
-			stops = append(stops, ColorStop{Color: g.via.color.Color, DeferredColor: g.via.color.Deferred, At: cmpOr(g.via.at, Pct(50))})
+			stops = append(stops, ColorStop{Color: g.via.color, At: cmpOr(g.via.at, Pct(50))})
 		}
-		stops = append(stops, ColorStop{Color: to.color.Color, DeferredColor: to.color.Deferred, At: cmpOr(to.at, Pct(100))})
+		stops = append(stops, ColorStop{Color: to.color, At: cmpOr(to.at, Pct(100))})
 		gr := Gradient{Kind: g.kind, Angle: g.angle, ToCorner: g.corner, Stops: stops}
 		// Tailwind writes in oklab but at an arbitrary angle, where CSS
 		// mixes legacy colors in sRGB.
@@ -1252,12 +1239,12 @@ func (l *classList) resolveInto(env *classEnv, normal, important *Style, normalP
 				d(&s, &sp, env)
 			}
 			if c.placeholder {
-				if cv := s.colorValue(); cv.IsSet() {
-					base.setColorField(&base.PlaceholderColor, func(d *DeferredColors) *DeferredColor { return &d.PlaceholderColor }, cv)
+				if s.Color != 0 {
+					base.PlaceholderColor = s.Color
 				}
 			} else {
-				if cv := s.backgroundColorValue(); cv.IsSet() {
-					base.setColorField(&base.SelectionColor, func(d *DeferredColors) *DeferredColor { return &d.SelectionColor }, cv)
+				if s.Background != 0 {
+					base.SelectionColor = s.Background
 				}
 			}
 			continue

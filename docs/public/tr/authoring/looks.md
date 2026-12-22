@@ -9,7 +9,7 @@ Stilli bir bileşen, `chipsui` gibi kendi paketinde stilsiz bir bileşeni sarar 
 
 ## Temadan renkler
 
-Renkleri, tema veya görünüm değiştiğinde yeniden çalışan bir `StyleFunc` içinde okuyun. Bir rengi asla koda sabitlemeyin: koyu modda bozulur.
+Görünümlerin tema ve görünüm değişikliklerini izlemesi için anlamsal tema renklerini (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`, `ui.Alpha` veya `ui.Mix` ile birleştirilmiş) doğrudan `core.Style` üzerine yerleştirin; `cx.ResolveColor`, `ui.ColorsOf(cx)` veya `ui.FinOf(cx)` çağrılarını yalnızca sinyale bağlı `StyleFunc`, yüzey efektleri veya `Canvas.Draw` için kullanın. Bir rengi asla koda sabitlemeyin: koyu modda bozulur.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
@@ -52,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Onu, temanın ona sahip olup olmadığını söyleyen `cx.Palette().Color("chip")` ile okuyun; böylece bir role geri dönebilirsiniz.
+Onu `core.ThemeColor("chip")` ile anlamsal olarak referans gösterin ya da temanın ona sahip olup olmadığını söyleyen `cx.Palette().Color("chip")` ile doğrudan okuyun; böylece bir role geri dönebilirsiniz.
 
 ## Varyantlar
 

@@ -8,8 +8,8 @@ order: 42
 `core.Text` menggambar satu baris atau paragraf teks; `core.Format` memformat signal dan getter ke `ContentFunc`, dan warna semantik mengikuti tema.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` juga menerima `MaxLines`, `EllipsizeMode`, dan `Spans`:

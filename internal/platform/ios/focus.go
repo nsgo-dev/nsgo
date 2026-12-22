@@ -134,13 +134,15 @@ func becomeKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
 	if v := views[self]; ok && v != nil && !onTV() && v.focusable() {
 		v.surface.focused = v
 		v.dispatch(driver.EventFocus)
+		v.surface.nativeFocusCame(v)
 	}
 	return ok
 }
 
 func resignKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
 	ok := apple.SendSuper[bool](self, cmd)
-	if v := views[self]; ok && v != nil && !onTV() && v.surface.focused == v {
+	// A component moving the focus into its own views keeps the element's (nativefocus.go).
+	if v := views[self]; ok && v != nil && !onTV() && v.surface.focused == v && v.surface.nativeHanding != v {
 		v.surface.focused = nil
 		v.dispatch(driver.EventBlur)
 	}

@@ -60,17 +60,17 @@ func crownKindOf(n *watchNode, inputDisabled bool) crownKind {
 	if n == nil || n.deleted || n.retired || n.culled {
 		return crownNone
 	}
-	if n.props.Disabled || inputDisabled {
+	if n.viewProps().Disabled || inputDisabled {
 		return crownNone
 	}
-	if n.props.PointerEvents == driver.PointerEventsNone {
+	if n.viewProps().PointerEvents == driver.PointerEventsNone {
 		return crownNone
 	}
 	if n.events.Has(driver.EventWheel) {
 		return crownWheel
 	}
 	if n.events.Has(driver.EventAccessibilityAction) &&
-		(n.props.HasAction(driver.ActionIncrement) || n.props.HasAction(driver.ActionDecrement)) {
+		(n.viewProps().HasAction(driver.ActionIncrement) || n.viewProps().HasAction(driver.ActionDecrement)) {
 		return crownValue
 	}
 	if n.events.Has(driver.EventPan) {
@@ -181,9 +181,9 @@ func hasScrollableScroll(layer *watchNode) bool {
 		if found || !watchNodeVisible(n) {
 			return
 		}
-		if n.kind == driver.KindScroll && !n.scroll.Behavior.NoScroll {
+		if n.kind == driver.KindScroll && !n.scrollConfig().Behavior.NoScroll {
 			f := n.shownFrame()
-			if n.scroll.Horizontal {
+			if n.scrollConfig().Horizontal {
 				if n.content.Width > f.Size.Width+0.5 {
 					found = true
 					return
@@ -431,7 +431,7 @@ func (r *crownRouter) handle(
 		r.accum += delta
 		for r.accum >= crownDetentStep {
 			r.accum -= crownDetentStep
-			if target.props.HasAction(driver.ActionIncrement) {
+			if target.viewProps().HasAction(driver.ActionIncrement) {
 				out = append(out, driver.Event{
 					Kind: driver.EventAccessibilityAction,
 					ID:   target.id,
@@ -441,7 +441,7 @@ func (r *crownRouter) handle(
 		}
 		for r.accum <= -crownDetentStep {
 			r.accum += crownDetentStep
-			if target.props.HasAction(driver.ActionDecrement) {
+			if target.viewProps().HasAction(driver.ActionDecrement) {
 				out = append(out, driver.Event{
 					Kind: driver.EventAccessibilityAction,
 					ID:   target.id,
@@ -453,7 +453,7 @@ func (r *crownRouter) handle(
 		if r.activeID == 0 {
 			r.activeID = target.id
 			r.activeKind = crownPan
-			r.panHorizontal = crownPanHorizontal(target.props.PanActivation)
+			r.panHorizontal = crownPanHorizontal(target.viewProps().PanActivation)
 			r.panTotal = 0
 			out = append(out, driver.Event{
 				Kind:           driver.EventPan,

@@ -1113,7 +1113,18 @@ func startAppWith(t *testing.T, app engine.App, opts Options) uintptr {
 		hwnd = w.hwnd
 	})
 	t.Cleanup(func() {
-		postMessageW.Call(hwnd, wmClose, 0, 0)
+		if opts.test != nil {
+			// A test host's window ignores quit requests (finishQuit), so WM_CLOSE cannot end it: destroy it as the test host does (closeTestApp).
+			onMain(t, hwnd, func(w *window) {
+				if !w.destroyed {
+					w.destroying = true
+					destroyWindowFn(hwnd)
+					w.onDestroy(hwnd)
+				}
+			})
+		} else {
+			postMessageW.Call(hwnd, wmClose, 0, 0)
+		}
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

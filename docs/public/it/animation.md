@@ -13,10 +13,12 @@ L'animazione più semplice: una `Transition` anima lo stile di una vista quando 
 
 ```go
 core.View{Style: core.Style{
+	Background:   core.ColorSurface,
 	CornerRadius: 12,
 	Transition:   core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionBackground | core.TransitionTransform},
 	Transform:    core.Transform{Scale: 1},
-}.WithBg(core.ColorSurface).WithHover(core.Style{Transform: core.Transform{Scale: 1.02}}.WithBg(core.ColorSurfaceHover))}
+	Hover:        &core.Style{Background: core.ColorSurfaceHover, Transform: core.Transform{Scale: 1.02}},
+}}
 ```
 
 `Properties` dice cosa si muove; 0 significa tutto tranne dimensione e posizione.

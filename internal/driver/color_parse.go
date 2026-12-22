@@ -2,11 +2,12 @@ package driver
 
 import (
 	"fmt"
-	"hash/maphash"
+	"maps"
 	"math"
 	"strconv"
 	"strings"
-	"unique"
+	"sync"
+	"sync/atomic"
 )
 
 // parseSVGColor reads a hex color, rgb(), rgba(), hsl(), hsla(), oklab(),
@@ -14,21 +15,21 @@ import (
 // malformed hex color is an error; anything else it does not read reports
 // ok false.
 func parseSVGColor(v string) (c Color, ok bool, err error) {
-	cv, ok, err := parseColorValue(v, false)
-	if err != nil || !ok || cv.IsDeferred() {
+	c, ok, err = parseColor(v, false)
+	if err != nil || !ok || c.IsDeferred() {
 		return 0, false, err
 	}
-	return cv.Color, true, nil
+	return c, true, nil
 }
 
-func parseColorValue(v string, allowCurrent bool) (cv ColorValue, ok bool, err error) {
+func parseColor(v string, allowCurrent bool) (c Color, ok bool, err error) {
 	v = strings.TrimSpace(v)
 	if allowCurrent && strings.EqualFold(v, "currentColor") {
-		return ColorValue{Deferred: CurrentColor}, true, nil
+		return CurrentColor, true, nil
 	}
 	if strings.HasPrefix(v, "#") {
 		c, err := parseSVGHex(v[1:])
-		return ColorValue{Color: c}, err == nil, err
+		return c, err == nil, err
 	}
 	lower := strings.ToLower(v)
 	if open := strings.IndexByte(lower, '('); open > 0 && strings.HasSuffix(lower, ")") && strings.TrimSpace(lower[:open]) == "color-mix" {
@@ -38,7 +39,6 @@ func parseColorValue(v string, allowCurrent bool) (cv ColorValue, ok bool, err e
 		args := strings.FieldsFunc(lower[open+1:len(lower)-1], func(r rune) bool {
 			return r == ',' || r == '/' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
 		})
-		var c Color
 		switch strings.TrimSpace(lower[:open]) {
 		case "rgb", "rgba":
 			c, ok, err = cssRGB(args)
@@ -49,21 +49,21 @@ func parseColorValue(v string, allowCurrent bool) (cv ColorValue, ok bool, err e
 		case "oklch":
 			c, ok, err = cssOklab(args, ColorSpaceOklch)
 		default:
-			return ColorValue{}, false, nil
+			return 0, false, nil
 		}
-		return ColorValue{Color: c}, ok, err
+		return c, ok, err
 	}
 	if lower == "transparent" {
-		return ColorValue{}, true, nil
+		return 0, true, nil
 	}
 	if i := strings.Index(cssColorNames, " "+lower+":"); i >= 0 {
 		hex := cssColorNames[i+len(lower)+2:]
 		n, err := strconv.ParseUint(hex[:6], 16, 32)
 		if err == nil {
-			return ColorValue{Color: RGB(uint32(n))}, true, nil
+			return RGB(uint32(n)), true, nil
 		}
 	}
-	return ColorValue{}, false, nil
+	return 0, false, nil
 }
 
 func parseSVGHex(h string) (Color, error) {
@@ -217,37 +217,19 @@ const cssColorNames = " aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamar
 	" thistle:d8bfd8 tomato:ff6347 turquoise:40e0d0 violet:ee82ee wheat:f5deb3 white:ffffff" +
 	" whitesmoke:f5f5f5 yellow:ffff00 yellowgreen:9acd32"
 
-// ParseColor reads a concrete CSS color into a literal 32-bit RGBA Color:
-// hex, rgb(), rgba(), hsl(), hsla(), oklab(), oklch(), a concrete
-// color-mix(), a CSS color name or transparent. Colors that depend on
-// currentColor return an error; use ParseColorValue to read them as a
-// DeferredColor.
+// ParseColor reads a CSS color into a Color: hex, rgb(), rgba(), hsl(),
+// hsla(), oklab(), oklch(), color-mix(), a CSS color name, transparent, or
+// currentColor. Concrete colors return !c.IsDeferred(); expressions referencing
+// currentColor return c.IsDeferred().
 func ParseColor(s string) (Color, error) {
-	cv, ok, err := parseColorValue(s, true)
+	c, ok, err := parseColor(s, true)
 	if err != nil {
 		return 0, err
 	}
 	if !ok {
 		return 0, fmt.Errorf("driver: %q is no CSS color", s)
 	}
-	if cv.IsDeferred() {
-		return 0, fmt.Errorf("driver: %q depends on currentColor", s)
-	}
-	return cv.Color, nil
-}
-
-// ParseColorValue reads a CSS color, returning either a literal 32-bit
-// RGBA Color or a self-contained DeferredColor for currentColor and
-// color-mix() expressions referencing currentColor.
-func ParseColorValue(s string) (ColorValue, error) {
-	cv, ok, err := parseColorValue(s, true)
-	if err != nil {
-		return ColorValue{}, err
-	}
-	if !ok {
-		return ColorValue{}, fmt.Errorf("driver: %q is no CSS color", s)
-	}
-	return cv, nil
+	return c, nil
 }
 
 // cssOklab reads oklab(L a b [/ alpha]) or oklch(L C H [/ alpha]): L a
@@ -332,7 +314,7 @@ func cssOklab(args []string, space ColorSpace) (Color, bool, error) {
 
 // cssColorMix reads color-mix()'s arguments: "in <space>, <color> [p%],
 // <color> [p%]", as CSS Color 5 mixes them.
-func cssColorMix(args string, allowCurrent bool) (ColorValue, bool, error) {
+func cssColorMix(args string, allowCurrent bool) (Color, bool, error) {
 	var parts []string
 	depth, start := 0, 0
 	for i, c := range args {
@@ -350,11 +332,11 @@ func cssColorMix(args string, allowCurrent bool) (ColorValue, bool, error) {
 	}
 	parts = append(parts, strings.TrimSpace(args[start:]))
 	if len(parts) != 3 || !strings.HasPrefix(parts[0], "in ") {
-		return ColorValue{}, false, nil
+		return 0, false, nil
 	}
 	method := strings.Fields(parts[0])
 	if len(method) < 2 {
-		return ColorValue{}, false, nil
+		return 0, false, nil
 	}
 	space := map[string]ColorSpace{"srgb": ColorSpaceSRGB, "srgb-linear": ColorSpaceLinearSRGB,
 		"oklab": ColorSpaceOklab, "oklch": ColorSpaceOklch, "xyz": ColorSpaceLinearSRGB,
@@ -362,27 +344,27 @@ func cssColorMix(args string, allowCurrent bool) (ColorValue, bool, error) {
 		"lch": ColorSpaceOklch}
 	sp, ok := space[method[1]]
 	if !ok {
-		return ColorValue{}, false, nil
+		return 0, false, nil
 	}
-	read := func(p string) (ColorValue, float64, bool, bool) {
+	read := func(p string) (Color, float64, bool, bool) {
 		pct, has := 0.0, false
 		if i := strings.LastIndexByte(p, ' '); i > 0 && strings.HasSuffix(p, "%") && !strings.HasSuffix(p, ")") {
 			n, err := strconv.ParseFloat(strings.TrimSuffix(p[i+1:], "%"), 64)
 			if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > 100 {
-				return ColorValue{}, 0, false, false
+				return 0, 0, false, false
 			}
 			pct, has, p = n/100, true, strings.TrimSpace(p[:i])
 		}
-		cv, ok, err := parseColorValue(p, allowCurrent)
+		c, ok, err := parseColor(p, allowCurrent)
 		if err != nil || !ok {
-			return ColorValue{}, 0, false, false
+			return 0, 0, false, false
 		}
-		return cv, pct, has, true
+		return c, pct, has, true
 	}
 	c1, p1, has1, ok1 := read(parts[1])
 	c2, p2, has2, ok2 := read(parts[2])
 	if !ok1 || !ok2 {
-		return ColorValue{}, false, nil
+		return 0, false, nil
 	}
 	switch {
 	case !has1 && !has2:
@@ -394,26 +376,26 @@ func cssColorMix(args string, allowCurrent bool) (ColorValue, bool, error) {
 	}
 	sum := p1 + p2
 	if sum <= 0 {
-		return ColorValue{}, false, nil
+		return 0, false, nil
 	}
 	t := canonicalFloat32(float32(p2 / sum))
 	scale := canonicalFloat32(float32(min(sum, 1)))
 	if c1.IsDeferred() || c2.IsDeferred() {
-		return ColorValue{Deferred: makeDeferredColor(deferredColor{
+		return makeDeferredColor(deferredColor{
 			kind:        deferredMix,
 			a:           c1,
 			b:           c2,
 			t:           t,
 			scale:       scale,
 			space:       sp,
-			usesPalette: c1.Deferred.UsesPalette() || c2.Deferred.UsesPalette(),
-		})}, true, nil
+			usesPalette: ColorUsesPalette(c1) || ColorUsesPalette(c2),
+		}), true, nil
 	}
-	return ColorValue{Color: mixScaled(c1.Color, c2.Color, t, scale, sp)}, true, nil
+	return mixScaled(c1, c2, t, scale, sp), true, nil
 }
 
 func canonicalFloat32(v float32) float32 {
-	if v == 0 {
+	if v == 0 || v != v {
 		return 0
 	}
 	return v
@@ -473,30 +455,61 @@ var (
 	paletteRoleByAny   map[string]uint8
 )
 
-// Built-in semantic theme colors resolved against the active Palette.
-var (
-	ColorBackground     = paletteColor(PaletteRoleBackground)
-	ColorSurface        = paletteColor(PaletteRoleSurface)
-	ColorSurfaceHover   = paletteColor(PaletteRoleSurfaceHover)
-	ColorSurfacePressed = paletteColor(PaletteRoleSurfacePressed)
-	ColorBorder         = paletteColor(PaletteRoleBorder)
-	ColorText           = paletteColor(PaletteRoleText)
-	ColorTextMuted      = paletteColor(PaletteRoleTextMuted)
-	ColorAccent         = paletteColor(PaletteRoleAccent)
-	ColorAccentHover    = paletteColor(PaletteRoleAccentHover)
-	ColorAccentPressed  = paletteColor(PaletteRoleAccentPressed)
-	ColorAccentText     = paletteColor(PaletteRoleAccentText)
-	ColorDanger         = paletteColor(PaletteRoleDanger)
-	ColorWarning        = paletteColor(PaletteRoleWarning)
-	ColorSuccess        = paletteColor(PaletteRoleSuccess)
-	ColorSelection      = paletteColor(PaletteRoleSelection)
-	ColorFocus          = paletteColor(PaletteRoleFocus)
-	ColorScrollbar      = paletteColor(PaletteRoleScrollbar)
+const (
+	deferredCurrentID uint32 = 1
+	deferredRoleBase  uint32 = 2
+	deferredRoleCount uint32 = 17
+	deferredMaxBaseID uint32 = math.MaxUint32 - 1
+
+	deferredPageShift = 8
+	deferredPageSize  = 1 << deferredPageShift
 )
 
-func paletteColor(role uint8) DeferredColor {
-	return makeDeferredColor(deferredColor{kind: deferredRole, role: role, usesPalette: true})
+func packDeferredColor(id uint32, opacity float32) Color {
+	if id == 0 {
+		return 0
+	}
+	return Color(id)<<32 | Color(math.Float32bits(opacity))
 }
+
+func roleColor(role uint8) Color {
+	return packDeferredColor(deferredRoleBase+uint32(role-PaletteRoleBackground), 1)
+}
+
+// CurrentColor is the CSS currentColor expression: the text color the view
+// has (its own, else inherited, else its subtree's Palette.Text).
+var CurrentColor = packDeferredColor(deferredCurrentID, 1)
+
+// Built-in semantic theme colors resolved against the active Palette.
+var (
+	ColorBackground     = roleColor(PaletteRoleBackground)
+	ColorSurface        = roleColor(PaletteRoleSurface)
+	ColorSurfaceHover   = roleColor(PaletteRoleSurfaceHover)
+	ColorSurfacePressed = roleColor(PaletteRoleSurfacePressed)
+	ColorBorder         = roleColor(PaletteRoleBorder)
+	ColorText           = roleColor(PaletteRoleText)
+	ColorTextMuted      = roleColor(PaletteRoleTextMuted)
+	ColorAccent         = roleColor(PaletteRoleAccent)
+	ColorAccentHover    = roleColor(PaletteRoleAccentHover)
+	ColorAccentPressed  = roleColor(PaletteRoleAccentPressed)
+	ColorAccentText     = roleColor(PaletteRoleAccentText)
+	ColorDanger         = roleColor(PaletteRoleDanger)
+	ColorWarning        = roleColor(PaletteRoleWarning)
+	ColorSuccess        = roleColor(PaletteRoleSuccess)
+	ColorSelection      = roleColor(PaletteRoleSelection)
+	ColorFocus          = roleColor(PaletteRoleFocus)
+	ColorScrollbar      = roleColor(PaletteRoleScrollbar)
+)
+
+var (
+	deferredMu       sync.Mutex
+	deferredMap      = map[deferredColor]uint32{}
+	deferredSnapSize int
+	deferredMisses   int
+	deferredReadMap  atomic.Pointer[map[deferredColor]uint32]
+	deferredPages    atomic.Pointer[[]*[deferredPageSize]deferredColor]
+	deferredLen      atomic.Uint32
+)
 
 func init() {
 	paletteRoleByCamel = make(map[string]uint8, len(paletteRoles))
@@ -508,6 +521,22 @@ func init() {
 			paletteRoleByAny[r.kebab] = r.role
 		}
 	}
+
+	page0 := new([deferredPageSize]deferredColor)
+	page0[deferredCurrentID] = deferredColor{kind: deferredCurrent}
+	deferredMap[page0[deferredCurrentID]] = deferredCurrentID
+	for _, r := range paletteRoles {
+		id := deferredRoleBase + uint32(r.role-PaletteRoleBackground)
+		e := deferredColor{kind: deferredRole, role: r.role, usesPalette: true}
+		page0[id] = e
+		deferredMap[e] = id
+	}
+	pages := []*[deferredPageSize]deferredColor{page0}
+	deferredPages.Store(&pages)
+	deferredLen.Store(deferredRoleBase + deferredRoleCount)
+	snap := maps.Clone(deferredMap)
+	deferredSnapSize = len(snap)
+	deferredReadMap.Store(&snap)
 }
 
 // PaletteRoleByName returns the built-in palette role ID for a lower-camel-case
@@ -526,28 +555,69 @@ func PaletteRoleNames() []string {
 	return names
 }
 
-func makeDeferredColor(e deferredColor) DeferredColor {
-	return DeferredColor{expr: unique.Make(e), opacity: 1}
+func makeDeferredColor(e deferredColor) Color {
+	if m := deferredReadMap.Load(); m != nil {
+		if id, ok := (*m)[e]; ok {
+			return packDeferredColor(id, 1)
+		}
+	}
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	if id, ok := deferredMap[e]; ok {
+		deferredMisses++
+		if deferredMisses >= len(deferredMap) {
+			snap := maps.Clone(deferredMap)
+			deferredSnapSize = len(snap)
+			deferredMisses = 0
+			deferredReadMap.Store(&snap)
+		}
+		return packDeferredColor(id, 1)
+	}
+	id := deferredLen.Load()
+	if id > deferredMaxBaseID {
+		return 0
+	}
+	pageIdx := int(id >> deferredPageShift)
+	slot := id & (deferredPageSize - 1)
+	pages := *deferredPages.Load()
+	if pageIdx >= len(pages) {
+		page := new([deferredPageSize]deferredColor)
+		page[slot] = e
+		next := append(pages, page)
+		deferredPages.Store(&next)
+	} else {
+		pages[pageIdx][slot] = e
+	}
+	deferredLen.Store(id + 1)
+	deferredMap[e] = id
+	if len(deferredMap) <= 64 || len(deferredMap) >= deferredSnapSize*2 {
+		snap := maps.Clone(deferredMap)
+		deferredSnapSize = len(snap)
+		deferredMisses = 0
+		deferredReadMap.Store(&snap)
+	}
+	return packDeferredColor(id, 1)
 }
 
-func (d DeferredColor) value() deferredColor {
-	if !d.IsSet() {
+func deferredValue(id uint32) deferredColor {
+	if id == 0 || id >= deferredLen.Load() {
 		return deferredColor{}
 	}
-	return d.expr.Value()
+	pages := *deferredPages.Load()
+	return pages[id>>deferredPageShift][id&(deferredPageSize-1)]
 }
 
-// ThemeColor returns a semantic DeferredColor that resolves name against the
+// ThemeColor returns a semantic Color that resolves name against the
 // active Palette: built-in palette roles (camelCase or kebab-case, such as
 // "surface", "textMuted", or "text-muted") resolve via a fast integer switch,
 // and custom Palette.Colors entries (such as ui's "inset" or shadcn tokens
 // like "card", "muted-foreground", "destructive") resolve by name.
-func ThemeColor(name string) DeferredColor {
+func ThemeColor(name string) Color {
 	if name == "" {
-		return DeferredColor{}
+		return 0
 	}
 	if r := paletteRoleByAny[name]; r != 0 {
-		return paletteColor(r)
+		return roleColor(r)
 	}
 	return makeDeferredColor(deferredColor{
 		kind:        deferredRole,
@@ -556,32 +626,29 @@ func ThemeColor(name string) DeferredColor {
 	})
 }
 
-// ColorSource is a color value accepted by fluent style helpers: either a
-// literal 32-bit RGBA Color or a semantic/CSS DeferredColor.
-type ColorSource interface {
-	colorValue() ColorValue
-}
-
-func (c Color) colorValue() ColorValue         { return ColorValue{Color: c} }
-func (d DeferredColor) colorValue() ColorValue { return ColorValue{Deferred: d} }
-
-// ColorSourceValue converts a ColorSource to its ColorValue representation.
-func ColorSourceValue(s ColorSource) ColorValue {
-	if s == nil {
-		return ColorValue{}
+// ColorWithAlpha returns c with its alpha channel set to a (0 to 1). When c
+// is a semantic or currentColor expression, the operation is deferred until
+// c resolves.
+func ColorWithAlpha(c Color, a float32) Color {
+	if a <= 0 || a != a {
+		a = 0
+	} else if a > 1 {
+		a = 1
 	}
-	return s.colorValue()
+	if !c.IsDeferred() {
+		return Color(uint32(c)&^0xff | uint32(a*255+0.5))
+	}
+	return makeDeferredColor(deferredColor{
+		kind:        deferredSetAlpha,
+		a:           c,
+		t:           canonicalFloat32(a),
+		usesPalette: ColorUsesPalette(c),
+	})
 }
 
 // ColorLookup resolves semantic palette roles against an active Palette.
 type ColorLookup interface {
 	LookupColorRole(role uint8, name string) Color
-}
-
-// DeferredColor holds an immutable expression for currentColor, a palette role or a color mix. A separate opacity multiplier lets fades share the expression without interning each step. The zero value is unset.
-type DeferredColor struct {
-	expr    unique.Handle[deferredColor]
-	opacity float32
 }
 
 type deferredColorKind uint8
@@ -590,6 +657,8 @@ const (
 	deferredCurrent deferredColorKind = iota + 1
 	deferredRole
 	deferredMix
+	deferredSetAlpha
+	deferredOver
 )
 
 type deferredColor struct {
@@ -597,145 +666,70 @@ type deferredColor struct {
 	role        uint8
 	usesPalette bool
 	name        string
-	a, b        ColorValue
+	a, b        Color
 	t           float32
 	scale       float32
 	space       ColorSpace
 }
 
-// ColorValue is either a literal 32-bit RGBA Color or a DeferredColor
-// resolved against the view's text color or active Palette. Its zero value is unset.
-type ColorValue struct {
-	Color    Color
-	Deferred DeferredColor
-}
-
-// CurrentColor is the CSS currentColor expression: the text color the view
-// has (its own, else inherited, else its subtree's Palette.Text). It is
-// carried separately from literal 32-bit RGBA Color values.
-var CurrentColor = makeDeferredColor(deferredColor{kind: deferredCurrent})
-
-// IsSet reports whether d carries a deferred color expression.
-func (d DeferredColor) IsSet() bool { return d.expr != (unique.Handle[deferredColor]{}) }
-
-// IsCurrentColor reports whether d is plain CSS currentColor without alpha
-// scaling or color-mix().
-func (d DeferredColor) IsCurrentColor() bool {
-	return d == CurrentColor
-}
-
-// UsesPalette reports whether d depends on the active theme Palette.
-func (d DeferredColor) UsesPalette() bool { return d.value().usesPalette }
-
-// Faded returns d with its resolved alpha multiplied by alpha (0 to 1).
-func (d DeferredColor) Faded(alpha float32) DeferredColor { return d.WithAlpha(alpha) }
-
-// WithAlpha returns d with its resolved alpha multiplied by alpha (0 to 1).
-func (d DeferredColor) WithAlpha(alpha float32) DeferredColor {
-	if !d.IsSet() || alpha >= 1 {
-		return d
+// ColorUsesPalette reports whether c carries a deferred expression that
+// depends on the active theme Palette.
+func ColorUsesPalette(c Color) bool {
+	id := uint32(c >> 32)
+	if id >= deferredRoleBase && id < deferredRoleBase+deferredRoleCount {
+		return true
 	}
+	return id > deferredCurrentID && deferredValue(id).usesPalette
+}
+
+func fadeDeferredColor(c Color, alpha float32) Color {
+	id := uint32(c >> 32)
+	if id == 0 || alpha >= 1 {
+		return c
+	}
+	op := math.Float32frombits(uint32(c))
 	if alpha <= 0 || alpha != alpha {
-		d.opacity = 0
+		op = 0
 	} else {
-		d.opacity *= alpha
+		op *= alpha
+		if op == 0 {
+			op = 0
+		}
 	}
-	return d
+	return packDeferredColor(id, op)
 }
 
-// Resolve evaluates d against text color current and returns the literal
-// 32-bit RGBA Color. Palette roles resolve to 0 without a palette; core
-// resolves palette roles via ResolveDeferredColor.
-func (d DeferredColor) Resolve(current Color) Color {
-	return ResolveDeferredColor(d, current, nil)
-}
-
-// ResolveDeferredColor evaluates d against text color current and palette
-// lookup pal and returns the literal 32-bit RGBA Color.
-func ResolveDeferredColor(d DeferredColor, current Color, pal ColorLookup) Color {
-	if !d.IsSet() {
-		return 0
+// ResolveColor evaluates c against text color current and palette lookup pal
+// and returns the literal 32-bit RGBA Color. Concrete colors are returned
+// unchanged.
+func ResolveColor(c, current Color, pal ColorLookup) Color {
+	id := uint32(c >> 32)
+	if id == 0 {
+		return c
 	}
-	var c Color
-	v := d.value()
+	opacity := math.Float32frombits(uint32(c))
+	var out Color
+	v := deferredValue(id)
 	switch v.kind {
 	case deferredCurrent:
-		c = current
+		out = current
 	case deferredRole:
 		if pal != nil {
-			c = pal.LookupColorRole(v.role, v.name)
+			out = pal.LookupColorRole(v.role, v.name)
 		}
 	case deferredMix:
-		a, b := resolveColorValue(v.a, current, pal), resolveColorValue(v.b, current, pal)
-		c = mixScaled(a, b, v.t, v.scale, v.space)
+		a, b := ResolveColor(v.a, current, pal), ResolveColor(v.b, current, pal)
+		out = mixScaled(a, b, v.t, v.scale, v.space)
+	case deferredSetAlpha:
+		a := ResolveColor(v.a, current, pal)
+		out = Color(uint32(a)&^0xff | uint32(v.t*255+0.5))
+	case deferredOver:
+		a, b := ResolveColor(v.a, current, pal), ResolveColor(v.b, current, pal)
+		out = a.Over(b)
 	default:
 		return 0
 	}
-	return fadeColor(c, d.opacity)
-}
-
-func resolveColorValue(v ColorValue, current Color, pal ColorLookup) Color {
-	if v.Deferred.IsSet() {
-		return ResolveDeferredColor(v.Deferred, current, pal)
-	}
-	return v.Color
-}
-
-// Equal reports whether d and o represent the same deferred color expression.
-func (d DeferredColor) Equal(o DeferredColor) bool {
-	return d == o
-}
-
-// WriteHash writes a structural hash of d into h.
-func (d DeferredColor) WriteHash(h *maphash.Hash) {
-	if !d.IsSet() {
-		h.WriteByte(0)
-		return
-	}
-	v := d.value()
-	h.WriteByte(1)
-	maphash.WriteComparable(h, d.opacity)
-	maphash.WriteComparable(h, v.kind)
-	maphash.WriteComparable(h, v.role)
-	h.WriteString(v.name)
-	maphash.WriteComparable(h, v.t)
-	maphash.WriteComparable(h, v.scale)
-	maphash.WriteComparable(h, v.space)
-	v.a.WriteHash(h)
-	v.b.WriteHash(h)
-}
-
-// IsSet reports whether v holds either a deferred color or a non-zero literal color.
-func (v ColorValue) IsSet() bool { return v.Deferred.IsSet() || v.Color != 0 }
-
-// IsDeferred reports whether v carries a deferred color expression.
-func (v ColorValue) IsDeferred() bool { return v.Deferred.IsSet() }
-
-// Resolve returns v's concrete 32-bit RGBA Color for text color current.
-func (v ColorValue) Resolve(current Color) Color {
-	if v.Deferred.IsSet() {
-		return v.Deferred.Resolve(current)
-	}
-	return v.Color
-}
-
-// Equal reports whether v and o represent the same color value.
-func (v ColorValue) Equal(o ColorValue) bool {
-	if v.Deferred.IsSet() || o.Deferred.IsSet() {
-		return v.Deferred.Equal(o.Deferred)
-	}
-	return v.Color == o.Color
-}
-
-// WriteHash writes a structural hash of v into h.
-func (v ColorValue) WriteHash(h *maphash.Hash) {
-	if v.Deferred.IsSet() {
-		h.WriteByte(2)
-		v.Deferred.WriteHash(h)
-		return
-	}
-	h.WriteByte(1)
-	maphash.WriteComparable(h, v.Color)
+	return fadeColor(out, opacity)
 }
 
 func mixScaled(a, b Color, t, scale float32, space ColorSpace) Color {
@@ -751,9 +745,9 @@ func fadeColor(c Color, a float32) Color {
 	if a >= 1 {
 		return c
 	}
-	if a < 0 {
-		a = 0
+	if a <= 0 || a != a {
+		return Color(uint32(c) &^ 0xff)
 	}
 	alpha := float32(c&0xff) * a
-	return c&^0xff | Color(alpha+0.5)
+	return Color(uint32(c)&^0xff | uint32(alpha+0.5))
 }

@@ -87,7 +87,9 @@ ui.Popover{Trigger: ui.Button{Text: "Ship", Disabled: nothingToShip}, OnPress: f
 
 ## Split views
 
-`base.SplitView` shows a sidebar, an optional content column and a detail side by side, each a stack of its own. The user resizes the columns within the bounds you set. `Visibility` says which show: `base.AllColumns`, `base.DoubleColumn` (no sidebar) or `base.DetailOnly`. While the window is narrower than `CompactWidth`, only the first column it shows fills the view, and every stack keeps its pages.
+`base.SplitView` shows a sidebar, an optional content column and a detail side by side, each a stack of its own. The user resizes the columns within the bounds you set. `Visibility` says which show: `base.AllColumns`, `base.DoubleColumn` (no sidebar) or `base.DetailOnly`. While the window is narrower than `CompactWidth`, only the first column it shows fills the view, and every stack keeps its pages. Leave `Visibility` nil to let the split keep its own, and `OnVisibilityChange` tells you what the user shows. `ui.SplitView` takes the same fields in NSGo's look.
+
+On iOS the split is the system's `UISplitViewController`: a floating Liquid Glass sidebar with the system's sidebar button and edge swipe, collapsing into one navigation stack below `CompactWidth`, where going back from a column's first page shows the previous one. Give the sidebar's page a transparent background there so the glass shows.
 
 ```go
 return base.SplitView{

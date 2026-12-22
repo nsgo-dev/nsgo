@@ -39,9 +39,8 @@ const (
 
 // Render implements core.Node.
 func (b Breadcrumbs) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	sep := func() core.Node {
-		return core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(breadcrumbSeparator), Height: core.Pt(breadcrumbSeparator)}.WithColor(ColorFaint)}
+		return core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(breadcrumbSeparator), Height: core.Pt(breadcrumbSeparator), Color: ColorFaint}}
 	}
 	choose := func(i int) {
 		if b.OnSelect != nil {
@@ -50,10 +49,8 @@ func (b Breadcrumbs) Render(cx *core.Scope) core.Node {
 	}
 	crumb := func(i int) core.Node {
 		return base.Button{Role: core.RoleLink, Label: b.Items[i], OnPress: func(core.PressEvent) { choose(i) },
-			Style: core.Style{Padding: core.Symmetric(2, breadcrumbInset), CornerRadius: RadiusSmall, MinWidth: core.Pt(min(b.itemWidth(cx, i), breadcrumbMinWidth)), FlexShrink: core.Shrink(1)},
-			StyleFunc: func() core.Style {
-				return core.Style{Color: colors.Muted(), Hover: &core.Style{Color: colors.Text(), Background: colors.Hover()}, FocusVisible: FocusRing(cx, 0)}
-			},
+			Style: core.Style{Padding: core.Symmetric(2, breadcrumbInset), CornerRadius: RadiusSmall, MinWidth: core.Pt(min(b.itemWidth(cx, i), breadcrumbMinWidth)), FlexShrink: core.Shrink(1),
+				Color: core.ColorTextMuted, Hover: &core.Style{Color: core.ColorText, Background: core.ColorSurfaceHover}, FocusVisible: FocusRing(0)},
 			Children: []core.Node{line(b.Items[i], TypeBody, 1)}}
 	}
 	more := locales.BreadcrumbsMore(cx)
@@ -71,7 +68,7 @@ func (b Breadcrumbs) Render(cx *core.Scope) core.Node {
 						for j := 1; j <= hidden; j++ {
 							items = append(items, MenuItem{Text: b.Items[j], OnSelect: func() { choose(j) }})
 						}
-						out = append(out, sep(), Menu{Trigger: Button{Variant: ButtonGhost, Icon: lucide.Ellipsis, Tint: colors.Muted, Label: more, Side: breadcrumbMore},
+						out = append(out, sep(), Menu{Trigger: Button{Variant: ButtonGhost, Icon: lucide.Ellipsis, Tint: func() core.Color { return core.ColorTextMuted }, Label: more, Side: breadcrumbMore},
 							Label: more, Children: items})
 					}
 					continue
@@ -81,7 +78,7 @@ func (b Breadcrumbs) Render(cx *core.Scope) core.Node {
 				}
 				if i == len(b.Items)-1 {
 					out = append(out, core.Text{Content: b.Items[i], MaxLines: 1,
-						Style: TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), Padding: core.Symmetric(2, breadcrumbInset)}).WithColor(core.ColorText)})
+						Style: TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), Padding: core.Symmetric(2, breadcrumbInset), Color: core.ColorText})})
 					continue
 				}
 				out = append(out, crumb(i))

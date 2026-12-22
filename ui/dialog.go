@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 )
@@ -44,8 +45,16 @@ type Dialog struct {
 	Inset core.Points
 	// Bare leaves out the surface's padding, gap and width, for content that fills it, sizes it and is clipped inside its rim to the corners Style and StyleFunc give it.
 	Bare bool
-	// NoGrabber hides the touch sheet's default drag handle.
+	// NoGrabber hides the touch sheet's grabber, which Bare leaves out too.
 	NoGrabber bool
+	// Detents are the heights the touch sheet rests at, as base.Sheet's;
+	// none: as tall as its content. Detent controls the one it rests at,
+	// DefaultDetent starts it uncontrolled, and OnDetentChange hears the
+	// user move it. The centered dialog ignores them.
+	Detents        []base.SheetDetent
+	Detent         func() base.SheetDetent
+	DefaultDetent  base.SheetDetent
+	OnDetentChange func(base.SheetDetent)
 	// ContentStyle and ContentStyleFunc override the touch sheet's padding and gap.
 	ContentStyle     core.Style
 	ContentStyleFunc func() core.Style
@@ -72,7 +81,6 @@ func (d Dialog) Render(cx *core.Scope) core.Node { return compactForms(cx, d.ren
 
 // render is the dialog in a small window's forms (Adapt.Compact) or not.
 func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
-	colors := ColorsOf(cx)
 	label := d.Label
 	labelFunc := d.LabelFunc
 	if label == "" && labelFunc == nil {
@@ -85,7 +93,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 	if d.Title != "" || d.TitleFunc != nil || d.Description != "" || d.DescriptionFunc != nil {
 		var head []core.Node
 		if d.Title != "" || d.TitleFunc != nil {
-			title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: TypeTitle.WithColor(core.ColorText).Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
+			title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: TypeTitle.Merge(core.Style{Color: core.ColorText}).Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
 			if d.Leading != nil || d.Trailing != nil {
 				// Two sides that grow alike keep the title in the middle; the title shrinks and wraps between them.
 				side := func(id string, justify core.Justify, children []core.Node) core.Node {
@@ -100,7 +108,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			}
 		}
 		if d.Description != "" || d.DescriptionFunc != nil {
-			head = append(head, core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.WithColor(core.ColorTextMuted)})
+			head = append(head, core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})})
 		}
 		body = append(body, core.View{Style: core.Style{Gap: 4}, Children: head})
 	}
@@ -110,15 +118,29 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			body = append(body, core.View{Style: core.Style{Direction: core.ColumnReverse, Gap: 8, Margin: core.Edges{Top: 8}},
 				Children: d.Footer})
 		}
+		grabber := !d.Bare && !d.NoGrabber
 		children := body
 		if !d.Bare {
-			children = sheetContent(cx, core.PlaceBottom, body, d.NoGrabber, d.ContentStyle, d.ContentStyleFunc)
+			children = sheetContent(body, grabber, d.ContentStyle, d.ContentStyleFunc)
 		}
-		return base.Sheet{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnConfirm: d.OnConfirm, NoCloseOnEscape: d.NoCloseOnEscape,
+		sheet := base.Sheet{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnConfirm: d.OnConfirm, NoCloseOnEscape: d.NoCloseOnEscape,
 			Role:                   d.Role,
 			NoCloseOnBackdropPress: d.NoCloseOnBackdropPress, CloseOnSwipe: !d.NoCloseOnBackdropPress, StartingStyle: d.StartingStyle, EndingStyle: d.EndingStyle,
-			BackdropStyleFunc: func() core.Style { return d.backdropStyle(scrim) }, PopupStyleFunc: func() core.Style { return d.surfaceStyle(sheetPanel(cx, core.PlaceBottom)) },
+			Detents: d.Detents, Detent: d.Detent, DefaultDetent: d.DefaultDetent, OnDetentChange: d.OnDetentChange,
+			BackdropStyleFunc: func() core.Style { return d.backdropStyle(scrim) }, PopupStyleFunc: func() core.Style {
+				panel := sheetPanel(cx, core.PlaceBottom)
+				if len(d.Detents) > 0 {
+					// Its detents size it, the largest up to the top safe area.
+					panel.MaxHeight = core.Length{}
+				}
+				return d.surfaceStyle(panel)
+			},
 			Children: children, Label: label, LabelFunc: labelFunc, AccessibilityDescription: d.Description, AccessibilityDescriptionFunc: d.DescriptionFunc, TestID: d.TestID}
+		if grabber {
+			sheet.Grabber, sheet.GrabberLabelFunc = true, func() string { return locales.SheetGrabber(cx) }
+			sheet.GrabberStyle = sheetGrabber.Merge(core.Style{Margin: core.Edges{Top: 8}})
+		}
+		return sheet
 	}
 	if len(d.Footer) > 0 {
 		body = append(body, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyEnd,
@@ -147,7 +169,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		PopupStyleFunc: func() core.Style {
 			window, inset := cx.Env().Window(), dialogInset(cx, d.Inset)
 			finish := FinOf(cx).Dialog()
-			return d.surfaceStyle(finish.Over(dialogShape.Merge(core.Style{Background: Alpha(finish.Background, 0.96), Color: colors.Text(),
+			return d.surfaceStyle(finish.Over(dialogShape.Merge(core.Style{Background: Alpha(finish.Background, 0.96), Color: core.ColorText,
 				MaxWidth: core.Pt(max(0, window.Width-2*inset)), MaxHeight: core.Pt(max(0, window.Height-2*inset)), FlexShrink: core.NoShrink})))
 		},
 		LayerStyle: core.Style{JustifyContent: core.JustifyStart}, Before: []core.Node{spacer(above, func(f float32) float32 { return f })},

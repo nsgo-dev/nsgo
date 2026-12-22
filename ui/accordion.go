@@ -30,7 +30,6 @@ type Accordion struct {
 
 // Render implements core.Node.
 func (a Accordion) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	open := func() []string {
 		var out []string
 		for i := range a.Items {
@@ -53,26 +52,22 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 	}
 	reveal := func() bool { return true }
 	face := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 12),
-		CornerRadius: RadiusControl, Disabled: Dimmed()}
+		CornerRadius: RadiusControl, Color: core.ColorText, FocusVisible: FocusRing(-4), Disabled: Dimmed()}
 	sections := make([]core.Node, 0, len(a.Items))
 	for i, item := range a.Items {
 		turn := disclosureArrow(cx, func() bool { return a.Open != nil && a.Open(i) })
 		section := base.AccordionItem{Value: strconv.Itoa(i), Disabled: item.Disabled, TestID: item.TestID,
 			Children: []core.Node{
 				base.AccordionHeader{Children: []core.Node{base.AccordionTrigger{Label: item.Text, Style: face,
-					StyleFunc: func() core.Style { return core.Style{Color: colors.Text(), FocusVisible: FocusRing(cx, -4)} },
-					Children:  []core.Node{line(item.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), 0), turn}}}},
+					Children: []core.Node{line(item.Text, TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), 0), turn}}}},
 				base.AccordionPanel{Label: item.Text, Reveal: reveal,
 					Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 12}, Gap: 8}, Children: []core.Node{item.Content}}}},
 			}}
 		if i > 0 {
-			section.Style = core.Style{Borders: core.Edges{Top: 1}}
-			section.StyleFunc = func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Border()}} }
+			section.Style = core.Style{Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: core.ColorBorder}}
 		}
 		sections = append(sections, section)
 	}
 	return base.Accordion{Value: open, Multiple: func() bool { return true }, OnChange: change, TestID: a.TestID,
-		StyleFunc: func() core.Style {
-			return core.Style{CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, BorderColor: colors.Border()}.Merge(a.Style)
-		}, Children: sections}
+		Style: core.Style{CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, BorderColor: core.ColorBorder}.Merge(a.Style), Children: sections}
 }

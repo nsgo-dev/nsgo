@@ -105,7 +105,7 @@ func (s *surface) touchMove(at driver.Point, t float64) {
 	}
 	if p := g.pan; p != nil && !p.deleted {
 		if !g.panning {
-			switch p.props.PanActivation.Decide(d) {
+			switch p.viewProps().PanActivation.Decide(d) {
 			case 1:
 				g.panning = true
 				s.cancelPress()
@@ -244,7 +244,7 @@ func (s *surface) waitLongPress(v *view) {
 		return
 	}
 	delay := longPressDelay
-	if d := v.props.DelayLongPress; d > 0 {
+	if d := v.viewProps().DelayLongPress; d > 0 {
 		delay = d
 	}
 	seq := s.touch.long

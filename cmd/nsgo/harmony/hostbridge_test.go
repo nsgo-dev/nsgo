@@ -1,11 +1,15 @@
 package harmony
 
 import (
+	"encoding/json"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func loadHostBridge(t *testing.T) *jsvm.Runtime {
@@ -50,7 +54,9 @@ func TestHostMeasureText(t *testing.T) {
 					hasFamily: Object.prototype.hasOwnProperty.call(opts, 'fontFamily'),
 					fontFamily: opts.fontFamily,
 					hasConstraint: Object.prototype.hasOwnProperty.call(opts, 'constraintWidth'),
-					constraintWidth: opts.constraintWidth
+					constraintWidth: opts.constraintWidth,
+					hasIndent: Object.prototype.hasOwnProperty.call(opts, 'textIndent'),
+					textIndent: opts.textIndent
 				});
 				var charVp = opts.fontFamily === 'monospace' ? 10 : 5;
 				var lineH = opts.fontSize * 1.25;
@@ -77,8 +83,8 @@ func TestHostMeasureText(t *testing.T) {
 
 		// 1. Default font omits fontFamily; monospace forwards fontFamily and measures wider.
 		var m1 = makeMeasurer();
-		var prop = JSON.parse(hostbridge.measureTextJSON('iiii', 16, 400, false, '', 0, pxToVp, m1.fn));
-		var mono = JSON.parse(hostbridge.measureTextJSON('iiii', 16, 400, true, 'monospace', 0, pxToVp, m1.fn));
+		var prop = JSON.parse(hostbridge.measureTextJSON('iiii', 16, 400, false, '', 0, 0, pxToVp, m1.fn));
+		var mono = JSON.parse(hostbridge.measureTextJSON('iiii', 16, 400, true, 'monospace', 0, 0, pxToVp, m1.fn));
 		if (m1.calls.length !== 2) return 'expected 2 calls, got ' + m1.calls.length;
 		if (m1.calls[0].hasFamily) return 'empty family should omit fontFamily';
 		if (!m1.calls[1].hasFamily || m1.calls[1].fontFamily !== 'monospace') return 'monospace fontFamily not forwarded';
@@ -87,7 +93,7 @@ func TestHostMeasureText(t *testing.T) {
 
 		// 2. Bounded width that fits unwrapped text skips the redundant second call.
 		var m2 = makeMeasurer();
-		var fits = JSON.parse(hostbridge.measureTextJSON('iiii', 16, 400, false, 'monospace', 100, pxToVp, m2.fn));
+		var fits = JSON.parse(hostbridge.measureTextJSON('iiii', 16, 400, false, 'monospace', 100, 0, pxToVp, m2.fn));
 		if (m2.calls.length !== 1) return 'fitting bounded text should make 1 call, got ' + m2.calls.length;
 		if (m2.calls[0].hasConstraint) return 'first call should be unconstrained';
 		if (m2.calls[0].fontFamily !== 'monospace') return 'fitting bounded text lost fontFamily';
@@ -95,18 +101,24 @@ func TestHostMeasureText(t *testing.T) {
 
 		// 3. Explicit newlines whose longest line fits width also take the 1-call fast path with exact multi-line height.
 		var m3 = makeMeasurer();
-		var multiFit = JSON.parse(hostbridge.measureTextJSON('hi\nworld', 16, 400, false, 'monospace', 60, pxToVp, m3.fn));
+		var multiFit = JSON.parse(hostbridge.measureTextJSON('hi\nworld', 16, 400, false, 'monospace', 60, 0, pxToVp, m3.fn));
 		if (m3.calls.length !== 1) return 'fitting multiline text should make 1 call, got ' + m3.calls.length;
 		if (multiFit[0] !== 50 || multiFit[1] !== 40) return 'unexpected multiline fitting size ' + JSON.stringify(multiFit);
 
 		// 4. Bounded width narrower than unwrapped width makes the second constrained call and forwards fontFamily.
 		var m4 = makeMeasurer();
-		var wrapped = JSON.parse(hostbridge.measureTextJSON('abcdefghij', 16, 400, false, 'monospace', 40, pxToVp, m4.fn));
+		var wrapped = JSON.parse(hostbridge.measureTextJSON('abcdefghij', 16, 400, false, 'monospace', 40, 0, pxToVp, m4.fn));
 		if (m4.calls.length !== 2) return 'wrapping text should make 2 calls, got ' + m4.calls.length;
 		if (m4.calls[0].hasConstraint) return 'first call must be unconstrained';
 		if (!m4.calls[1].hasConstraint || m4.calls[1].constraintWidth !== 40) return 'second call missing constraintWidth=40';
 		if (m4.calls[0].fontFamily !== 'monospace' || m4.calls[1].fontFamily !== 'monospace') return 'wrapped calls lost fontFamily';
 		if (wrapped[0] !== 40 || wrapped[1] !== 60) return 'unexpected wrapped size ' + JSON.stringify(wrapped);
+		if (m4.calls[0].hasIndent || m4.calls[1].hasIndent) return 'no indent should omit textIndent';
+
+		// 5. A text indent reaches both measurements.
+		var m5 = makeMeasurer();
+		hostbridge.measureTextJSON('abcdefghij', 16, 400, false, 'monospace', 40, 12, pxToVp, m5.fn);
+		if (m5.calls.length !== 2 || m5.calls[0].textIndent !== 12 || m5.calls[1].textIndent !== 12) return 'textIndent not forwarded: ' + JSON.stringify(m5.calls);
 
 		return 'ok';
 	})()
@@ -117,6 +129,86 @@ func TestHostMeasureText(t *testing.T) {
 	}
 	if got := res.String(); got != "ok" {
 		t.Fatalf("measureTextJSON test failed: %s", got)
+	}
+}
+
+// TestHostClipPathCommands runs the actual ArkTS clipPathCommands helper:
+// a rounded rectangle in px, and for none a rectangle that clips nothing.
+func TestHostClipPathCommands(t *testing.T) {
+	vm := loadHostBridge(t)
+	res, err := vm.RunString(`hostbridge.clipPathCommands([10, 4, 90, 36, 6, 0, 2, 0], function(vp) { return vp * 2; }) + '|' +
+		hostbridge.clipPathCommands([], function(vp) { return vp * 2; })`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "M32 8 H200 V76 A4 4 0 0 1 196 80 H20 V20 A12 12 0 0 1 32 8 Z|M-100000 -100000 H100000 V100000 H-100000 Z"
+	if got := res.String(); got != want {
+		t.Fatalf("clipPathCommands = %q, want %q", got, want)
+	}
+}
+
+// TestHostTextShear runs the actual ArkTS textShear helper: 1/1024 of a
+// device pixel across, around the ink's middle, whatever the context's
+// scale and the screen's density, and nothing for a degenerate transform.
+func TestHostTextShear(t *testing.T) {
+	vm := loadHostBridge(t)
+	res, err := vm.RunString(`JSON.stringify([
+		hostbridge.textShear(1, 0, 0, 1, 2, 10, 0, 100),
+		hostbridge.textShear(2, 0, 0, 2, 1, 10, -4, 96),
+		hostbridge.textShear(1, 0, 0, 1, 2, 10, NaN, NaN),
+		hostbridge.textShear(0, 0, 0, 1, 2, 10, 0, 100),
+		hostbridge.TEXT_SHEAR])`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][]float64
+	var shear float64
+	var raw []json.RawMessage
+	if err := json.Unmarshal([]byte(res.String()), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range raw[:4] {
+		var v []float64
+		if err := json.Unmarshal(r, &v); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, v)
+	}
+	if err := json.Unmarshal(raw[4], &shear); err != nil {
+		t.Fatal(err)
+	}
+	if shear != 1.0/1024 {
+		t.Errorf("TEXT_SHEAR = %v, want 1/1024", shear)
+	}
+	e := 1.0 / 2048
+	want := [][]float64{{e, -e * 60}, {e, -e * 60}, {e, -e * 10}, {}}
+	for i := range want {
+		if len(got[i]) != len(want[i]) {
+			t.Errorf("case %d: textShear = %v, want %v", i, got[i], want[i])
+			continue
+		}
+		for j := range want[i] {
+			if math.Abs(got[i][j]-want[i][j]) > 1e-12 {
+				t.Errorf("case %d: textShear = %v, want %v", i, got[i], want[i])
+			}
+		}
+	}
+}
+
+// TestHostTouchDeviceJSON runs the actual ArkTS touchDeviceJSON helper and
+// checks that the host numbers pointer kinds as the driver does.
+func TestHostTouchDeviceJSON(t *testing.T) {
+	vm := loadHostBridge(t)
+	res, err := vm.RunString(`hostbridge.touchDeviceJSON(hostbridge.POINTER_PEN, 0.75, -20, 35) + '|' +
+		hostbridge.touchDeviceJSON(hostbridge.POINTER_TOUCH, NaN, Infinity, 0) + '|' +
+		hostbridge.POINTER_TOUCH + ',' + hostbridge.POINTER_PEN`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `,"k":3,"p":0.75,"tx":-20,"ty":35|,"k":2,"p":0,"tx":0,"ty":0|` +
+		strconv.Itoa(int(driver.PointerTouch)) + "," + strconv.Itoa(int(driver.PointerPen))
+	if got := res.String(); got != want {
+		t.Fatalf("touchDeviceJSON = %q, want %q", got, want)
 	}
 }
 
@@ -357,6 +449,10 @@ func TestHostWiresMeasureAndCoalescing(t *testing.T) {
 		"measureTextJSON(",
 		"mo.fontFamily = req.fontFamily;",
 		"mo.constraintWidth = req.constraintWidth;",
+		"mo.textIndent = req.textIndent;",
+		"clipPathCommands(v.clipPath,",
+		"textShear(m.scaleX ?? 1, m.rotateY ?? 0, m.rotateX ?? 0, m.scaleY ?? 1, vp2px(1),",
+		"touchDeviceJSON(kind, e.pressure, e.tiltX, e.tiltY)",
 		"new CoalescingDispatcher(",
 		"this.dispatcher().enqueueCoalesced('touchmove', script);",
 		"this.dispatcher().enqueue(script);",

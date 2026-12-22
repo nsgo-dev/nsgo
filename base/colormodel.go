@@ -319,11 +319,11 @@ func (m colorModel) format(f ColorFormat) string {
 // hsb(), and applies it to m.
 func parseColorText(m colorModel, text string) (colorModel, bool) {
 	text = strings.TrimSpace(text)
-	if c, err := core.ParseColor(text); err == nil {
+	if c, err := core.ParseColor(text); err == nil && !c.IsDeferred() {
 		return m.follow(c), true
 	}
 	if n := len(text); n == 3 || n == 4 || n == 6 || n == 8 {
-		if c, err := core.ParseColor("#" + text); err == nil {
+		if c, err := core.ParseColor("#" + text); err == nil && !c.IsDeferred() {
 			return m.follow(c), true
 		}
 	}

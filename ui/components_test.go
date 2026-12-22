@@ -13,7 +13,7 @@ import (
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 var (
-	desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}
+	desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", PopupMaterials: true}
 	phoneEnv   = core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en-US"}
 )
 
@@ -57,7 +57,7 @@ func start(t *testing.T, e core.Environment, content func(cx *core.Scope) core.N
 		SetAdapt(cx, Adapt{Touch: TouchAuto, Compact: CompactAuto})
 		colors := ColorsOf(cx)
 		shown = core.Untracked(cx, colors.Now)
-		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12}.WithBg(core.ColorBackground),
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12, Background: core.ColorBackground},
 			Children: []core.Node{core.Func(content)}}
 	}, append([]nsgotest.Option{size(e), nsgotest.Environment(e)}, opts...)...)
 	return app, shown

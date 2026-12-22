@@ -23,6 +23,94 @@ final class Accessibility {
 
     private Accessibility() {}
 
+    /**
+     * A custom editor's document as its field reports it (core.Input.AccessibilityDocument):
+     * its text, its selection in UTF-16 units of it, and runs placing parts of it on the
+     * views that show them, five ints each: the run's start and end in the text, its view's
+     * node, and the range of that view's text, as driver.AccessibilityRun.
+     */
+    static final class Document {
+        final String text;
+        final int start, end;
+        final int[] runs;
+
+        Document(String text, int start, int end, int[] runs) {
+            this.text = text;
+            this.start = start;
+            this.end = end;
+            this.runs = runs;
+        }
+
+        /** Reads what writeDocument in protocol.go writes: null for none. */
+        static Document read(java.io.DataInputStream in) throws java.io.IOException {
+            if (in.readUnsignedByte() == 0) return null;
+            String text = Protocol.readString(in);
+            int start = in.readInt(), end = in.readInt();
+            int[] runs = new int[in.readInt() * 5];
+            for (int i = 0; i < runs.length; i++) runs[i] = in.readInt();
+            return new Document(text, start, end, runs);
+        }
+
+        static boolean same(Document a, Document b) {
+            if (a == null || b == null) return a == b;
+            return a.text.equals(b.text) && a.start == b.start && a.end == b.end && java.util.Arrays.equals(a.runs, b.runs);
+        }
+
+        /** The view's offset of the document's offset in run i: one for one when both are as long, else its start or end. */
+        private int at(int i, int offset) {
+            int start = runs[i], end = runs[i + 1], from = runs[i + 3], to = runs[i + 4];
+            if (end - start == to - from) return from + offset - start;
+            return offset > start ? to : from;
+        }
+
+        /**
+         * Where the document's range from start to end shows, in order, as
+         * driver.AccessibilityDocument.Pieces: three ints each, a view's node
+         * and the range of its text. An empty range gives the caret's one
+         * piece, in the run after it when it stands between two.
+         */
+        int[] pieces(int start, int end) {
+            if (start > end) {
+                int t = start;
+                start = end;
+                end = t;
+            }
+            if (start == end) {
+                int found = -1;
+                for (int i = 0; i + 4 < runs.length; i += 5) {
+                    if (runs[i] <= start && start < runs[i + 1]) {
+                        found = i;
+                        break;
+                    }
+                    if (runs[i] <= start && start == runs[i + 1]) found = i;
+                }
+                if (found < 0) return new int[0];
+                int o = at(found, start);
+                return new int[] {runs[found + 2], o, o};
+            }
+            int[] out = new int[0];
+            int n = 0;
+            for (int i = 0; i + 4 < runs.length; i += 5) {
+                if (runs[i] >= end || runs[i + 1] <= start) continue;
+                int from = runs[i + 3], to = runs[i + 4];
+                if (runs[i + 1] - runs[i] == to - from) {
+                    from = at(i, Math.max(start, runs[i]));
+                    to = at(i, Math.min(end, runs[i + 1]));
+                }
+                if (n > 0 && out[n - 3] == runs[i + 2] && out[n - 1] == from) {
+                    out[n - 1] = to;
+                    continue;
+                }
+                if (n + 3 > out.length) out = java.util.Arrays.copyOf(out, Math.max(6, out.length * 2));
+                out[n] = runs[i + 2];
+                out[n + 1] = from;
+                out[n + 2] = to;
+                n += 3;
+            }
+            return java.util.Arrays.copyOf(out, n);
+        }
+    }
+
     /** Returns the word Go sent for Protocol.SPOKEN_* index i, or null if unavailable. */
     static String spokenWord(String[] spoken, int index) {
         if (spoken == null || index < 0 || index >= spoken.length) return null;

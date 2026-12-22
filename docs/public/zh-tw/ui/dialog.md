@@ -35,6 +35,8 @@ ui.Dialog{
 
 `ui.Sheet` 是從底部滑出的面板。點選外部、按 Esc 或返回會呼叫 `OnClose`；`CloseOnSwipe` 增加向下滑動關閉。
 
+`Detents`（`base.DetentMedium`、`DetentLarge`、`DetentHeight`、`DetentFraction`）讓它與 `ui.Dialog` 的面板形態停在這些高度：`DefaultDetent` 選初始高度，`Detent` 搭配 `OnDetentChange` 控制它，拖曳把手在其間切換，螢幕閱讀器可以調整它。`NoGrabber` 隱藏 `ui.Dialog` 的把手。
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

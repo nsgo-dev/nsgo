@@ -1,6 +1,7 @@
 package editor_test
 
 import (
+	"fmt"
 	"testing"
 	"unicode/utf16"
 
@@ -36,7 +37,7 @@ func TestEditorAccessibilityDocument(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return editor.Editor{Ref: ref, TestID: "editor", Language: "go", Label: "Code", DefaultValue: text,
 			Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
-	}, nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
+	}, nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, AccessibilityDocuments: true}))
 	app.Settle()
 	app.Post(func() {
 		ref.SetSelections([]editor.Selection{{Anchor: editor.Position{Line: 1, Column: 5}, Head: editor.Position{Line: 1, Column: 12}}})
@@ -89,13 +90,50 @@ func TestEditorAccessibilityDocument(t *testing.T) {
 	}
 }
 
-// Platforms whose screen readers do not read a document get none.
+// A platform whose screen readers read no document, such as HarmonyOS, which reports itself as Android, gets none.
 func TestEditorAccessibilityDocumentOnlyWhereRead(t *testing.T) {
+	for _, reads := range []bool{false, true} {
+		t.Run(fmt.Sprint(reads), func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return editor.Editor{TestID: "editor", DefaultValue: "x", Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)}}
+			}, nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, AccessibilityDocuments: reads}))
+			app.Settle()
+			if got := findView(app.Find("id:editor"), func(v *nsgotest.View) bool { return v.Props.Document != nil }) != nil; got != reads {
+				t.Errorf("the sink reports a document %v where screen readers read documents %v", got, reads)
+			}
+		})
+	}
+}
+
+// The document says which of its units the sink's text stands for: what was typed just before the caret, emptied once the caret leaves it, or the selection an empty sink replaces.
+func TestEditorAccessibilityDocumentValueIsTheSink(t *testing.T) {
+	ref := &editor.Ref{}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return editor.Editor{TestID: "editor", DefaultValue: "x", Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)}}
-	}, nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+		return editor.Editor{Ref: ref, TestID: "editor", Label: "Code", DefaultValue: "one\ntwo", AutoFocus: true,
+			Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, AccessibilityDocuments: true}))
 	app.Settle()
-	if findView(app.Find("id:editor"), func(v *nsgotest.View) bool { return v.Props.Document != nil }) != nil {
-		t.Error("a Linux sink reports a document")
+	app.Post(func() {
+		ref.SetSelections([]editor.Selection{{Anchor: editor.Position{Line: 1, Column: 3}, Head: editor.Position{Line: 1, Column: 3}}})
+	})
+	app.Settle()
+	app.Type("role:textbox", "😀s")
+	app.Settle()
+	field := findView(app.Find("id:editor"), func(v *nsgotest.View) bool { return v.Props.Document != nil })
+	doc := field.Props.Document
+	if doc.Text != "one\ntwo😀s" || field.Text != "😀s" {
+		t.Fatalf("text %q, sink %q", doc.Text, field.Text)
+	}
+	if doc.Value != (core.TextRange{Start: 7, End: 10}) || doc.Selection != (core.TextRange{Start: 10, End: 10}) {
+		t.Fatalf("value %+v, selection %+v", doc.Value, doc.Selection)
+	}
+	// Moving the caret empties the sink: its text no longer stands before it.
+	app.Post(func() {
+		ref.SetSelections([]editor.Selection{{Anchor: editor.Position{Line: 0, Column: 1}, Head: editor.Position{Line: 0, Column: 3}}})
+	})
+	app.Settle()
+	field = findView(app.Find("id:editor"), func(v *nsgotest.View) bool { return v.Props.Document != nil })
+	if doc := field.Props.Document; field.Text != "" || doc.Value != (core.TextRange{Start: 1, End: 3}) || doc.Selection != doc.Value {
+		t.Fatalf("sink %q, value %+v, selection %+v", field.Text, doc.Value, doc.Selection)
 	}
 }

@@ -35,6 +35,8 @@ ui.Dialog{
 
 `ui.Sheet` 是从底部滑出的面板。点击外部、按 Esc 或返回会调用 `OnClose`；`CloseOnSwipe` 增加向下滑动关闭。软键盘弹起时（`cx.Env().KeyboardHeight() > 0`），底部面板（包括紧凑形态的 `ui.Dialog`）会自动抬升到键盘上方、不重复叠加底部安全区、按剩余可视高度约束最大高度，并在关闭时自动收起键盘。
 
+`Detents`（`base.DetentMedium`、`DetentLarge`、`DetentHeight`、`DetentFraction`）让它与 `ui.Dialog` 的面板形态停在这些高度：`DefaultDetent` 选初始高度，`Detent` 配合 `OnDetentChange` 控制它，拖拽把手在其间切换，读屏软件可以调节它。`NoGrabber` 隐藏 `ui.Dialog` 的把手。
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

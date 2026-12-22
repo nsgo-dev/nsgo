@@ -24,14 +24,13 @@ type ToggleButton struct {
 }
 
 // Render implements core.Node.
-func (b ToggleButton) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (b ToggleButton) Render(_ *core.Scope) core.Node {
 	label, labelFunc := textBinding(b.Label, b.LabelFunc, b.Text, b.TextFunc)
 	inkStyle := func() core.Style {
 		if is(b.On) {
-			return core.Style{}.WithColor(core.ColorAccentText)
+			return core.Style{Color: core.ColorAccentText}
 		}
-		return core.Style{}.WithColor(core.ColorText)
+		return core.Style{Color: core.ColorText}
 	}
 	var children []core.Node
 	if b.Icon != nil {
@@ -39,7 +38,7 @@ func (b ToggleButton) Render(cx *core.Scope) core.Node {
 	}
 	hasText := b.Text != "" || b.TextFunc != nil
 	if hasText || b.Icon == nil {
-		t := textNode(b.Text, b.TextFunc, 13, Regular, nil)
+		t := textNode(b.Text, b.TextFunc, 13, Regular, 0)
 		t.MaxLines = 1
 		t.StyleFunc = inkStyle
 		children = append(children, t)
@@ -48,22 +47,29 @@ func (b ToggleButton) Render(cx *core.Scope) core.Node {
 	if !hasText && b.Icon != nil {
 		shape = core.Style{Width: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight)}
 	}
+	baseFace := shape.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6,
+		CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, Transition: quick})
 	face := func() core.Style {
-		s := shape.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6,
-			CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, Transition: quick})
 		if is(b.On) {
-			p := cx.Palette()
-			s.Background, s.BorderColor = p.Accent, p.Accent
-			s.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: p.AccentHover, BorderColor: p.AccentHover},
-				Active: &core.Style{Background: p.AccentPressed, BorderColor: p.AccentPressed}}
-			return s
+			return core.Style{
+				Background:  core.ColorAccent,
+				BorderColor: core.ColorAccent,
+				GroupStyle: &core.GroupStyle{
+					Hover:  &core.Style{Background: core.ColorAccentHover, BorderColor: core.ColorAccentHover},
+					Active: &core.Style{Background: core.ColorAccentPressed, BorderColor: core.ColorAccentPressed},
+				},
+			}
 		}
-		s.Background, s.BorderColor = transparent, colors.Border()
-		s.GroupStyle = &core.GroupStyle{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-		return s
+		return core.Style{
+			Background:  transparent,
+			BorderColor: core.ColorBorder,
+			GroupStyle: &core.GroupStyle{
+				Hover:  &core.Style{Background: core.ColorSurfaceHover},
+				Active: &core.Style{Background: core.ColorSurfacePressed},
+			},
+		}
 	}
 	return base.Toggle{Label: label, LabelFunc: labelFunc, TestID: b.TestID, Pressed: b.On, Disabled: b.Disabled, OnChange: b.OnChange,
-		Style:     core.Style{Group: "button", CornerRadius: RadiusControl, Disabled: Dimmed()},
-		StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
-		Children:  []core.Node{core.View{StyleFunc: face, Children: children}}}
+		Style:    core.Style{Group: "button", CornerRadius: RadiusControl, FocusVisible: FocusRing(2), Disabled: Dimmed()},
+		Children: []core.Node{core.View{Style: baseFace, StyleFunc: face, Children: children}}}
 }

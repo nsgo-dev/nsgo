@@ -165,7 +165,7 @@ func TestPressTargetRespectsClipAncestor(t *testing.T) {
 			kind:      driver.KindView,
 			order:     m.order,
 			pressable: pressable,
-			style:     driver.ViewStyle{Opacity: 1, Clip: clip},
+			style:     &driver.ViewStyle{Opacity: 1, Clip: clip},
 			frame:     driver.Bounds{Origin: driver.Point{X: x, Y: y}, Size: driver.Size{Width: w, Height: h}},
 		}
 	}

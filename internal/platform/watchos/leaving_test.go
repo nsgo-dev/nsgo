@@ -21,6 +21,10 @@ type decodedOp struct {
 	hidden    bool
 	clips     bool
 	transform [6]float64
+	clipPath  bool
+	pathRect  driver.Bounds
+	pathRadii [4]float64
+	blur      float64
 }
 
 // decodeOps parses the binary op stream written by writer, matching Host.swift's Reader.
@@ -83,6 +87,15 @@ func decodeOps(t *testing.T, buf []byte) []decodedOp {
 			for i := range 6 {
 				d.transform[i] = f64()
 			}
+			d.clipPath = u8() != 0
+			d.pathRect = driver.Bounds{
+				Origin: driver.Point{X: driver.Points(f64()), Y: driver.Points(f64())},
+				Size:   driver.Size{Width: driver.Points(f64()), Height: driver.Points(f64())},
+			}
+			for i := range 4 {
+				d.pathRadii[i] = f64()
+			}
+			d.blur = f64()
 		case opCull, opLock:
 			d.id = driver.NodeID(u32())
 			_ = u8()
@@ -538,7 +551,7 @@ func TestDeleteWithoutLayoutAnimationAndNonEligibleViewsEmitImmediateDelete(t *t
 	}
 	tr.setRootNode(1)
 	tr.setNodeFrame(root, rectBounds(0, 0, 200, 200), nil, t0)
-	hidden.style.Hidden = true
+	hidden.ownStyle().Hidden = true
 	culled.culled = true
 	tr.setNodeFrame(zero, rectBounds(0, 0, 0, 0), nil, t0)
 	tr.flushNodeLooks(t0)

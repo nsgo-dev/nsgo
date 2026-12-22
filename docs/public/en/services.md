@@ -179,7 +179,7 @@ cx.OnBatteryChange(func(b core.Battery) { log.Printf("battery %v %v", b.Level, b
 
 ## Keeping the display awake
 
-`cx.KeepAwake("Playing video", core.KeepAwakeOptions{Display: true})` keeps the screen on until you call the release function it returns, or the scope ends.
+`cx.KeepAwake("Playing video", core.KeepAwakeOptions{Display: true})` keeps the screen on until you call the release function it returns, or the scope ends. On the web, a page in an iframe gets the lock only when its embedder delegates the feature with `allow="screen-wake-lock"`; elsewhere the hold does nothing.
 
 ## Interface orientation
 

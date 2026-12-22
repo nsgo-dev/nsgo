@@ -591,7 +591,7 @@ func groupedText(v *view) string {
 	var parts []string
 	var walk func(c *view)
 	walk = func(c *view) {
-		for _, k := range c.children {
+		for _, k := range c.treeChildren() {
 			if hidesSubtree(k) {
 				continue
 			}
@@ -668,7 +668,7 @@ func (e *uiaElement) children() []*uiaElement {
 	grouping := e.id != 0 && groups(v.viewProps(), takesPresses(v))
 	var walk func(c *view)
 	walk = func(c *view) {
-		for _, k := range c.children {
+		for _, k := range c.treeChildren() {
 			if hidesSubtree(k) {
 				continue
 			}

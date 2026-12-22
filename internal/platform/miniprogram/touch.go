@@ -97,7 +97,7 @@ func (t *touches) pointer(id int) *pointer {
 // one of kinds.
 func (m *mounter) nearest(v *view, kinds ...driver.EventKind) *view {
 	for ; v != nil; v = v.parent {
-		if v.props.PointerEvents == driver.PointerEventsNone {
+		if v.viewProps().PointerEvents == driver.PointerEventsNone {
 			continue
 		}
 		for _, k := range kinds {
@@ -293,9 +293,9 @@ func (m *mounter) shownFrame(v *view) driver.Bounds {
 
 func (m *mounter) shownStyle(v *view) driver.ViewStyle {
 	if v.animated.Set != 0 {
-		return v.animated.Apply(v.style)
+		return v.animated.Apply(*v.viewStyle())
 	}
-	return v.style
+	return *v.viewStyle()
 }
 
 func (m *mounter) pointerMatrix(v *view) driver.Matrix3D {
@@ -366,7 +366,7 @@ func (m *mounter) hitView(v *view, p driver.Point) *view {
 	} else if !transformed {
 		transformed = m.hasTransformedDescendant(v)
 	}
-	self, children := driver.ReachView(f.Size, &v.props, area, transformed, st.ClipPath(), local)
+	self, children := driver.ReachView(f.Size, v.viewProps(), area, transformed, st.ClipPath(), local)
 	if children {
 		childPoint := local
 		if v.kind == driver.KindScroll {
@@ -438,7 +438,7 @@ func (m *mounter) movePan(p *pointer) {
 	}
 	d := driver.Point{X: p.at.X - p.start.X, Y: p.at.Y - p.start.Y}
 	if p.panState == 0 {
-		p.panState = v.props.PanActivation.Decide(d)
+		p.panState = v.viewProps().PanActivation.Decide(d)
 		if p.panState <= 0 {
 			return
 		}

@@ -11,6 +11,8 @@ import (
 	"image/draw"
 	"image/png"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -179,6 +181,8 @@ func (t *testSurface) Key(key string) error {
 		k, text = v, ""
 	} else if name == "space" {
 		text = " "
+	} else if n, err := strconv.Atoi(strings.TrimPrefix(name, "f")); err == nil && len(name) > 1 && name[0] == 'f' && n >= 1 && n <= 24 {
+		k, text = tcell.KeyF1+tcell.Key(n-1), ""
 	} else if len([]rune(text)) != 1 {
 		return fmt.Errorf("unsupported terminal test key %q", key)
 	}

@@ -309,3 +309,10 @@ func TestRunScreenRestoresTerminalOnEnginePanic(t *testing.T) {
 		}
 	})
 }
+
+// A terminal reports no accent color, so the environment leaves it 0 and apps keep their own.
+func TestTerminalEnvironmentHasNoAccent(t *testing.T) {
+	if env := terminalEnvironment(); env.AccentColor != 0 {
+		t.Fatalf("AccentColor = %#x, want 0", uint32(env.AccentColor))
+	}
+}

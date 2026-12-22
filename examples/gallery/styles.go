@@ -17,14 +17,12 @@ func specimenStage(cx *core.Scope) core.Style {
 		hl = ui.Inner(0, 1, 0, ui.White(0.05))
 	}
 	return core.Style{Height: core.Pt(104), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusControl,
-		BorderCurve: core.BorderCurveContinuous, Gradients: ui.FinOf(cx).Card().Gradients, Shadows: []core.BoxShadow{hl}}.
-		WithBg(core.ColorSurface).WithBorder(1, ui.ColorLine)
+		BorderCurve: core.BorderCurveContinuous, Gradients: ui.FinOf(cx).Card().Gradients, Shadows: []core.BoxShadow{hl}, Background: core.ColorSurface, BorderWidth: 1, BorderColor: ui.ColorLine}
 }
 
 // specimen is a box the styles are tried on, s over it, for a StyleFunc.
 func specimen(cx *core.Scope, s core.Style) core.Style {
-	return core.Style{Width: core.Pt(112), Height: core.Pt(76), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.
-		WithBg(ui.ColorRaised).Merge(s)
+	return core.Style{Width: core.Pt(112), Height: core.Pt(76), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ui.ColorRaised}.Merge(s)
 }
 
 // specimenOf is a specimen with s over it.
@@ -33,7 +31,7 @@ func specimenOf(cx *core.Scope, s core.Style) func() core.Style {
 }
 
 func specimenLabel(s string, c func() core.Color) core.Node {
-	return core.Text{Content: s, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{}.WithColor(c()) }}
+	return core.Text{Content: s, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{Color: c()} }}
 }
 
 // tileProps are a specimen tile's texts: a label, the style it shows as
@@ -59,13 +57,13 @@ func tile(cx *core.Scope, p tileProps, children ...core.Node) core.Node {
 	}
 	texts := core.VStack(
 		core.Style{Gap: 3, Padding: core.Symmetric(0, 2)},
-		core.Text{ContentFunc: lbl, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+		core.Text{ContentFunc: lbl, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}},
 	)
 	if p.code != "" {
-		texts.Children = append(texts.Children, core.Text{Content: p.code, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)})
+		texts.Children = append(texts.Children, core.Text{Content: p.code, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, Color: core.ColorTextMuted}})
 	}
 	if p.note != "" {
-		texts.Children = append(texts.Children, core.Text{Content: p.note, MaxLines: 1, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)})
+		texts.Children = append(texts.Children, core.Text{Content: p.note, MaxLines: 1, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}})
 	}
 	return core.VStack(core.Style{FlexGrow: 1, Gap: 8, FlexBasis: core.Pct(40)}, st, texts)
 }
@@ -81,18 +79,18 @@ func cornersCard(cx *core.Scope) core.Node {
 		label string
 		style core.Style
 	}{
-		{tr.StylesCircular(), core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 20}.WithBg(ui.ColorInfo)},
-		{tr.StylesContinuous(), core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 20, BorderCurve: core.BorderCurveContinuous}.WithBg(ui.ColorInfo)},
+		{tr.StylesCircular(), core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 20, Background: ui.ColorInfo}},
+		{tr.StylesContinuous(), core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 20, BorderCurve: core.BorderCurveContinuous, Background: ui.ColorInfo}},
 		{tr.StylesOneCorner(), core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadii: core.Corners{TopLeft: 4, TopRight: 20, BottomRight: 20, BottomLeft: 20},
-			BorderCurve: core.BorderCurveContinuous}.WithBorder(2.5, core.ColorAccent)},
-		{tr.StylesPill(), core.Style{Width: core.Pt(60), Height: core.Pt(28), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous}.WithBg(core.ColorSuccess)},
+			BorderCurve: core.BorderCurveContinuous, BorderWidth: 2.5, BorderColor: core.ColorAccent}},
+		{tr.StylesPill(), core.Style{Width: core.Pt(60), Height: core.Pt(28), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous, Background: core.ColorSuccess}},
 	}
 	var row []core.Node
 	for _, s := range shapes {
 		row = append(row, core.VStack(
 			core.Style{AlignItems: core.AlignCenter, Gap: 10},
 			core.VStack(core.Style{Height: core.Pt(64), JustifyContent: core.JustifyCenter}, core.View{Style: s.style}),
-			core.Text{Content: s.label, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: s.label, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 		))
 	}
 	return Card{Title: tr.StylesCorners(), Description: tr.StylesCornerradiusBordercurvePerCorner(), Children: []core.Node{
@@ -101,15 +99,15 @@ func cornersCard(cx *core.Scope) core.Node {
 		grid(
 			tile(cx, tileProps{label: tr.StylesTopCorners(), code: "CornerRadii", note: tr.Styles28Pt()},
 				core.VStack(
-					specimen(cx, core.Style{CornerRadii: core.Corners{TopLeft: 28, TopRight: 28}}.WithBorder(1.5, core.ColorAccent)),
-					core.Text{Content: tr.Styles28Pt(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorAccent)},
+					specimen(cx, core.Style{CornerRadii: core.Corners{TopLeft: 28, TopRight: 28}, BorderWidth: 1.5, BorderColor: core.ColorAccent}),
+					core.Text{Content: tr.Styles28Pt(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorAccent}},
 				)),
 			tile(cx, tileProps{label: tr.StylesMixedRadii(), note: tr.Styles446280Pt()},
 				core.View{
-					Style:     specimen(cx, core.Style{CornerRadii: core.Corners{TopLeft: 44, TopRight: 6, BottomRight: 28}}.WithBorder(2, ui.ColorInfo)),
-					StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Info()) },
+					Style:     specimen(cx, core.Style{CornerRadii: core.Corners{TopLeft: 44, TopRight: 6, BottomRight: 28}, BorderWidth: 2, BorderColor: ui.ColorInfo}),
+					StyleFunc: func() core.Style { return core.Style{Background: tints.Info()} },
 					Children: []core.Node{
-						core.Text{Content: tr.StylesMixed(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(ui.ColorInfo)},
+						core.Text{Content: tr.StylesMixed(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ui.ColorInfo}},
 					},
 				}),
 		),
@@ -118,24 +116,20 @@ func cornersCard(cx *core.Scope) core.Node {
 
 func bordersCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	return Card{Title: tr.StylesBorders(), Description: tr.StylesPerSideDashedDottedOutlines(), Children: []core.Node{
 		grid(
 			tile(cx, tileProps{label: tr.StylesPerSideBorders(), note: tr.Styles6241Pt()},
-				core.View{Style: specimen(cx, core.Style{}).WithBorderTop(6, core.ColorDanger).WithBorderRight(2, core.ColorSuccess).WithBorderBottom(4, ui.ColorInfo).WithBorderLeft(1, core.ColorWarning)}),
+				core.View{Style: specimen(cx, core.Style{Borders: core.Edges{Top: 6, Right: 2, Bottom: 4, Left: 1}, BorderColors: core.EdgeColors{Top: core.ColorDanger, Right: core.ColorSuccess, Bottom: ui.ColorInfo, Left: core.ColorWarning}})}),
 			tile(cx, tileProps{label: tr.StylesDashedDotted(), code: "BorderStyle"},
 				core.VStack(
 					core.Style{Gap: 8},
-					core.View{Style: core.Style{Width: core.Pt(112), Height: core.Pt(28), CornerRadius: 8, BorderStyle: core.BorderDashed}.WithBorder(1.5, ui.ColorInfo)},
-					core.View{Style: core.Style{Width: core.Pt(112), Height: core.Pt(28), CornerRadius: 8, BorderStyle: core.BorderDotted}.WithBorder(3, core.ColorWarning)},
+					core.View{Style: core.Style{Width: core.Pt(112), Height: core.Pt(28), CornerRadius: 8, BorderStyle: core.BorderDashed, BorderWidth: 1.5, BorderColor: ui.ColorInfo}},
+					core.View{Style: core.Style{Width: core.Pt(112), Height: core.Pt(28), CornerRadius: 8, BorderStyle: core.BorderDotted, BorderWidth: 3, BorderColor: core.ColorWarning}},
 				)),
 			tile(cx, tileProps{label: tr.StylesRings(), code: "Ring", note: tr.StylesBoxShadowsOfNoBlur()},
-				core.View{StyleFunc: func() core.Style {
-					return specimen(cx, core.Style{CornerRadius: 14, Shadows: []core.BoxShadow{core.Ring(3, colors.Surface()), core.Ring(5, colors.Accent())}})
-				}}),
+				core.View{Style: specimen(cx, core.Style{CornerRadius: 14, Shadows: []core.BoxShadow{core.Ring(3, core.ColorSurface), core.Ring(5, core.ColorAccent)}})}),
 			tile(cx, tileProps{label: tr.StylesOutline(), code: "OutlineOffset", note: tr.StylesOutsideTheBorderBox()},
-				core.View{Style: specimen(cx, core.Style{CornerRadius: 14, OutlineWidth: 2, OutlineOffset: 4, OutlineStyle: core.BorderDashed,
-					DeferredColors: &core.DeferredColors{OutlineColor: ui.ColorInfo}})}),
+				core.View{Style: specimen(cx, core.Style{CornerRadius: 14, OutlineWidth: 2, OutlineOffset: 4, OutlineStyle: core.BorderDashed, OutlineColor: ui.ColorInfo})}),
 		),
 	}}
 }
@@ -144,7 +138,6 @@ func bordersCard(cx *core.Scope) core.Node {
 // than black.
 func shadowsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
 	offsetBg := func() core.Color {
 		if cx.Dark() {
@@ -161,42 +154,38 @@ func shadowsCard(cx *core.Scope) core.Node {
 	return Card{Title: tr.StylesShadowsAndGlow(), Description: tr.StylesShadowcolorBoxShadowsTextShadow(), Children: []core.Node{
 		grid(
 			tile(cx, tileProps{label: tr.StylesGlow(), code: "ShadowColor", note: tr.StylesAColoredShadow()},
-				core.View{
-					StyleFunc: func() core.Style {
-						return specimen(cx, core.Style{CornerRadius: 16, BorderCurve: core.BorderCurveContinuous, Background: colors.AccentFill(),
-							ShadowColor: ui.Alpha(colors.AccentFill(), 0.55), ShadowRadius: 9, ShadowOffset: core.Point{Y: 6}})
-					},
-					Children: []core.Node{
-						core.Text{Content: tr.StylesGlow(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorAccentText)},
-					},
-				}),
+				core.VStack(
+					specimen(cx, core.Style{CornerRadius: 16, BorderCurve: core.BorderCurveContinuous, Background: ui.ColorAccentFill,
+						ShadowColor: ui.Alpha(ui.ColorAccentFill, 0.55), ShadowRadius: 9, ShadowOffset: core.Point{Y: 6}}),
+					core.Text{Content: tr.StylesGlow(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorAccentText}},
+				)),
 			tile(cx, tileProps{label: tr.StylesOffsetShadow(), code: "ShadowOffset", note: tr.Styles48PtRadius10()},
 				core.View{
-					StyleFunc: func() core.Style {
-						return specimen(cx, core.Style{Background: offsetBg(), CornerRadii: core.Corners{TopLeft: 30, BottomRight: 30}, BorderWidth: 1, BorderColor: colors.Info(),
-							ShadowColor: ui.Alpha(colors.Info(), 0.45), ShadowRadius: 5, ShadowOffset: core.Point{X: 4, Y: 8}})
-					},
+					Style: specimen(cx, core.Style{CornerRadii: core.Corners{TopLeft: 30, BottomRight: 30}, BorderWidth: 1, BorderColor: ui.ColorInfo,
+						ShadowColor: ui.Alpha(ui.ColorInfo, 0.45), ShadowRadius: 5, ShadowOffset: core.Point{X: 4, Y: 8}}),
+					StyleFunc: func() core.Style { return core.Style{Background: offsetBg()} },
 					Children: []core.Node{
-						core.Text{Content: tr.StylesOffset(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(ui.ColorInfo)},
+						core.Text{Content: tr.StylesOffset(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ui.ColorInfo}},
 					},
 				}),
 			tile(cx, tileProps{label: tr.StylesImageCorners(), note: tr.StylesTwoRadiiAndAShadow()},
 				core.Image{Source: core.Src("https://picsum.photos/seed/nsh/300/220"), Style: core.Style{Width: core.Pt(112), Height: core.Pt(76),
-					CornerRadii: core.Corners{TopLeft: 28, BottomRight: 28}, ShadowRadius: 6, ShadowOffset: core.Point{Y: 8}}.WithBg(ui.ColorRaised),
+					CornerRadii: core.Corners{TopLeft: 28, BottomRight: 28}, ShadowRadius: 6, ShadowOffset: core.Point{Y: 8}, Background: ui.ColorRaised},
 					StyleFunc: func() core.Style { return core.Style{ShadowColor: ui.Black(shade())} }}),
 			tile(cx, tileProps{label: tr.StylesTextShadow(), code: "TextShadowColor"},
-				core.Text{Content: tr.StylesShadow(), Style: core.Style{FontSize: 24, FontWeight: core.FontWeight(800), LetterSpacing: -0.5, TextShadowRadius: 4}.WithColor(core.ColorText), StyleFunc: func() core.Style { return core.Style{TextShadowColor: ui.Alpha(colors.Danger(), 0.9)} }}),
+				core.Text{Content: tr.StylesShadow(), Style: core.Style{FontSize: 24, FontWeight: core.FontWeight(800), LetterSpacing: -0.5, TextShadowRadius: 4, Color: core.ColorText, TextShadowColor: ui.Alpha(core.ColorDanger, 0.9)}}),
 			tile(cx, tileProps{label: tr.StylesTextCorners(), note: tr.StylesASpanSBackgroundAnd()},
 				core.Text{Spans: []core.Span{{Content: tr.StylesTextCorners2(), StyleFunc: func() core.Style { return core.Style{Background: tints.Up(), CornerRadius: 10} }}},
-					Style: core.Style{FontSize: 15, FontWeight: ui.Semibold, LineHeight: 30}.WithColor(core.ColorSuccess)}),
+					Style: core.Style{FontSize: 15, FontWeight: ui.Semibold, LineHeight: 30, Color: core.ColorSuccess}}),
 			tile(cx, tileProps{label: tr.StylesLayered(), code: "Shadows", note: tr.StylesTwoBoxShadowsAndAn()},
 				core.View{
+					Style: specimen(cx, core.Style{CornerRadius: 16, Background: core.ColorSurface}),
 					StyleFunc: func() core.Style {
-						return specimen(cx, core.Style{CornerRadius: 16, Background: colors.Surface(), Shadows: []core.BoxShadow{
-							ui.Inner(0, -2, 6, ui.Alpha(colors.Accent(), 0.35)), ui.Shadow(0, 1, 2, 0, ui.Black(0.08)), ui.Shadow(0, 10, 24, -4, ui.Black(shade()))}})
+						return core.Style{Shadows: []core.BoxShadow{
+							ui.Inner(0, -2, 6, ui.Alpha(core.ColorAccent, 0.35)), ui.Shadow(0, 1, 2, 0, ui.Black(0.08)), ui.Shadow(0, 10, 24, -4, ui.Black(shade()))}}
 					},
 					Children: []core.Node{
-						core.Text{Content: tr.StylesLayered(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+						core.Text{Content: tr.StylesLayered(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 					},
 				}),
 		),
@@ -211,11 +200,11 @@ func layersCard(cx *core.Scope) core.Node {
 	front := core.NewSignal(cx, 0)
 	opacity := core.NewAnimatedValue(cx, 0.45)
 	level := core.NewSignal(cx, "0.45")
-	stack := []core.ColorSource{core.ColorDanger, ui.ColorInfo, core.ColorSuccess}
+	stack := []core.Color{core.ColorDanger, ui.ColorInfo, core.ColorSuccess}
 	var cards []core.Node
 	for i, c := range stack {
 		cards = append(cards, core.View{
-			Style: core.Style{Width: core.Pt(64), Height: core.Pt(52), CornerRadius: 12, BorderCurve: core.BorderCurveContinuous}.WithBg(c),
+			Style: core.Style{Width: core.Pt(64), Height: core.Pt(52), CornerRadius: 12, BorderCurve: core.BorderCurveContinuous, Background: c},
 			StyleFunc: func() core.Style {
 				shade := float32(0.18)
 				if cx.Dark() {
@@ -224,7 +213,7 @@ func layersCard(cx *core.Scope) core.Node {
 				s := core.Style{Position: core.Absolute, Left: core.Pt(4 + core.Points(i)*28), Top: core.Pt(2 + core.Points(i)*14),
 					ShadowColor: ui.Black(shade), ShadowRadius: 3, ShadowOffset: core.Point{Y: 3}}
 				if front.Get() == i {
-					s = s.WithBorder(2, core.ColorText)
+					s.BorderWidth, s.BorderColor = 2, core.ColorText
 					s.ZIndex = 10
 				}
 				return s
@@ -251,11 +240,11 @@ func layersCard(cx *core.Scope) core.Node {
 						if !clip.Get() {
 							o = core.Visible
 						}
-						return specimen(cx, core.Style{Background: tints.Warn(), CornerRadius: 22, Overflow: o}.WithBorder(1.5, core.ColorWarning))
+						return specimen(cx, core.Style{Background: tints.Warn(), CornerRadius: 22, Overflow: o, BorderWidth: 1.5, BorderColor: core.ColorWarning})
 					},
 					Children: []core.Node{
-						core.View{Style: core.Style{Width: core.Pt(72), Height: core.Pt(72), CornerRadius: 36, Position: core.Absolute, Left: core.Pt(-26), Top: core.Pt(-26)}.WithBg(core.ColorDanger)},
-						core.Text{Content: Hint(cx, tr.StylesTap(), tr.StylesClick()), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorWarning)},
+						core.View{Style: core.Style{Width: core.Pt(72), Height: core.Pt(72), CornerRadius: 36, Position: core.Absolute, Left: core.Pt(-26), Top: core.Pt(-26), Background: core.ColorDanger}},
+						core.Text{Content: Hint(cx, tr.StylesTap(), tr.StylesClick()), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorWarning}},
 					},
 				}),
 			tile(cx, tileProps{label: tr.StylesStackingOrder(), code: "ZIndex", note: Hint(cx, tr.StylesTapToRaiseTheNext(), tr.StylesClickToRaiseTheNext()), onPress: func() { front.Update(func(n int) int { return (n + 1) % 3 }) }},
@@ -264,8 +253,8 @@ func layersCard(cx *core.Scope) core.Node {
 		core.HStack(
 			core.Style{Gap: 12},
 			core.VStack(
-				core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Animated: &core.AnimatedStyle{Opacity: opacity}}.WithBg(ui.ColorInfo),
-				core.Text{ContentFunc: level.Get, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}, StyleFunc: func() core.Style { return core.Style{}.WithColor(onBlue()) }},
+				core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Animated: &core.AnimatedStyle{Opacity: opacity}, Background: ui.ColorInfo},
+				core.Text{ContentFunc: level.Get, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}, StyleFunc: func() core.Style { return core.Style{Color: onBlue()} }},
 			),
 			core.VStack(
 				core.Style{FlexGrow: 1, Gap: 8},
@@ -309,12 +298,12 @@ func flipCard(cx *core.Scope) core.Node {
 				core.HStack(
 					core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween},
 					ui.Badge{Text: badgeText, Variant: t.Badge()},
-					core.Text{Content: degrees, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+					core.Text{Content: degrees, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 				),
 				core.VStack(
 					core.Style{Gap: 2},
-					core.Text{Content: title, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-					core.Text{Content: body, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+					core.Text{Content: title, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+					core.Text{Content: body, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 				),
 			},
 		}
@@ -344,34 +333,34 @@ func transformsCard(cx *core.Scope) core.Node {
 		grid(
 			tile(cx, tileProps{label: tr.StylesPerspective(), code: "RotateY", note: tr.StylesSwayingDrivenNatively()},
 				core.View{
-					Style:     specimen(cx, core.Style{CornerRadius: 14, Transform: core.Transform{Perspective: 400}, Animated: &core.AnimatedStyle{RotateY: sway}}.WithBorder(1, ui.ColorInfo)),
-					StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Info()) },
+					Style:     specimen(cx, core.Style{CornerRadius: 14, Transform: core.Transform{Perspective: 400}, Animated: &core.AnimatedStyle{RotateY: sway}, BorderWidth: 1, BorderColor: ui.ColorInfo}),
+					StyleFunc: func() core.Style { return core.Style{Background: tints.Info()} },
 					Children: []core.Node{
-						core.Text{Content: tr.StylesYAxis(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(ui.ColorInfo)},
+						core.Text{Content: tr.StylesYAxis(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ui.ColorInfo}},
 					},
 				}),
 			tile(cx, tileProps{label: tr.StylesTilt(), code: "RotateX: 40"},
 				core.View{
-					Style:     specimen(cx, core.Style{CornerRadius: 14, Transform: core.Transform{Perspective: 400, RotateX: 40}}.WithBorder(1, core.ColorAccent)),
-					StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Accent()) },
+					Style:     specimen(cx, core.Style{CornerRadius: 14, Transform: core.Transform{Perspective: 400, RotateX: 40}, BorderWidth: 1, BorderColor: core.ColorAccent}),
+					StyleFunc: func() core.Style { return core.Style{Background: tints.Accent()} },
 					Children: []core.Node{
-						core.Text{Content: tr.StylesXAxis(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorAccent)},
+						core.Text{Content: tr.StylesXAxis(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorAccent}},
 					},
 				}),
 			tile(cx, tileProps{label: tr.StylesSkew(), code: "SkewX: -12"},
 				core.View{
-					Style:     specimen(cx, core.Style{CornerRadius: 10, Transform: core.Transform{SkewX: -12}}.WithBorder(1, core.ColorWarning)),
-					StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Warn()) },
+					Style:     specimen(cx, core.Style{CornerRadius: 10, Transform: core.Transform{SkewX: -12}, BorderWidth: 1, BorderColor: core.ColorWarning}),
+					StyleFunc: func() core.Style { return core.Style{Background: tints.Warn()} },
 					Children: []core.Node{
-						core.Text{Content: tr.StylesSkew(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorWarning)},
+						core.Text{Content: tr.StylesSkew(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorWarning}},
 					},
 				}),
 			tile(cx, tileProps{label: tr.StylesOrigin(), code: "TransformOrigin", note: tr.StylesTopLeftRotated30()},
 				core.VStack(
 					core.Style{Width: core.Pt(112), Height: core.Pt(84)},
-					core.View{Style: core.Style{Width: core.Pt(54), Height: core.Pt(54), CornerRadius: 6, Position: core.Absolute, Left: core.Pt(30), Top: core.Pt(14), BorderStyle: core.BorderDashed}.WithBorder(1, ui.ColorFaint)},
-					core.View{Style: core.Style{Width: core.Pt(54), Height: core.Pt(54), CornerRadius: 6, Position: core.Absolute, Left: core.Pt(30), Top: core.Pt(14), Transform: core.Transform{Rotate: 30}, TransformOrigin: core.ObjectPosition{X: core.PositionAxis{Offset: core.Pct(0)}, Y: core.PositionAxis{Offset: core.Pct(0)}}}.WithBg(core.ColorDanger.Faded(0.55))},
-					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Position: core.Absolute, Left: core.Pt(26), Top: core.Pt(10)}.WithBg(core.ColorText)},
+					core.View{Style: core.Style{Width: core.Pt(54), Height: core.Pt(54), CornerRadius: 6, Position: core.Absolute, Left: core.Pt(30), Top: core.Pt(14), BorderStyle: core.BorderDashed, BorderWidth: 1, BorderColor: ui.ColorFaint}},
+					core.View{Style: core.Style{Width: core.Pt(54), Height: core.Pt(54), CornerRadius: 6, Position: core.Absolute, Left: core.Pt(30), Top: core.Pt(14), Transform: core.Transform{Rotate: 30}, TransformOrigin: core.ObjectPosition{X: core.PositionAxis{Offset: core.Pct(0)}, Y: core.PositionAxis{Offset: core.Pct(0)}}, Background: core.ColorDanger.Faded(0.55)}},
+					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Position: core.Absolute, Left: core.Pt(26), Top: core.Pt(10), Background: core.ColorText}},
 				)),
 		),
 	}}
@@ -382,7 +371,7 @@ func transformsCard(cx *core.Scope) core.Node {
 func numeralsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	figure := func(s string, v core.FontVariant) core.Node {
-		t := core.Text{Content: s, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)}
+		t := core.Text{Content: s, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightMedium, Color: core.ColorText}}
 		t.Style.FontVariant = v
 		return t
 	}
@@ -394,23 +383,23 @@ func numeralsCard(cx *core.Scope) core.Node {
 			figure("8,888.88", v),
 		)
 	}
-	tabular := core.Text{Content: "tabular-nums", Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorAccent)}
+	tabular := core.Text{Content: "tabular-nums", Style: core.Style{FontSize: 12, FontFamily: ui.Mono, Color: core.ColorAccent}}
 	feature := func(label string, v core.FontVariant, name string) core.Node {
-		l := core.Text{Content: label, Style: core.Style{FontSize: 18, FlexGrow: 1, FontVariant: v}.WithColor(core.ColorText)}
+		l := core.Text{Content: label, Style: core.Style{FontSize: 18, FlexGrow: 1, FontVariant: v, Color: core.ColorText}}
 		return core.HStack(
 			core.Style{AlignItems: core.AlignBaseline, Gap: 8},
 			l,
-			core.Text{Content: name, Style: core.Style{FontSize: 13, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)},
+			core.Text{Content: name, Style: core.Style{FontSize: 13, FontFamily: ui.Mono, Color: ui.ColorFaint}},
 		)
 	}
 	return Card{Title: tr.StylesNumerals(), Description: "FontVariant", Children: []core.Node{
 		core.HStack(
 			core.Style{AlignItems: core.AlignStretch, Gap: 12},
-			column(core.Text{Content: tr.StylesProportional(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}, 0),
-			core.View{Style: core.Style{Width: core.Pt(1)}.WithBg(ui.ColorLine)},
+			column(core.Text{Content: tr.StylesProportional(), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}}, 0),
+			core.View{Style: core.Style{Width: core.Pt(1), Background: ui.ColorLine}},
 			column(tabular, core.FontTabularNums),
 		),
-		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
+		core.View{Style: core.Style{Height: core.Pt(1), Background: ui.ColorLine}},
 		feature(tr.StylesSmallCaps(), core.FontSmallCaps, "small-caps"),
 		feature(tr.StylesOldstyle1234567890(), core.FontOldstyleNums, "oldstyle-nums"),
 	}}
@@ -423,7 +412,7 @@ func rightToLeft(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	tints := ui.TintsOf(cx)
 	rtl := core.NewSignal(cx, false)
-	tones := []core.ColorSource{core.ColorDanger, ui.ColorInfo, core.ColorSuccess}
+	tones := []core.Color{core.ColorDanger, ui.ColorInfo, core.ColorSuccess}
 	onTile := func() core.Color {
 		if cx.Dark() {
 			return core.RGB(0x151412)
@@ -433,19 +422,19 @@ func rightToLeft(cx *core.Scope) core.Node {
 	var boxes []core.Node
 	for i, c := range tones {
 		b := core.VStack(
-			core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadii: core.Corners{TopLeft: 22, TopRight: 10, BottomRight: 10, BottomLeft: 10}}.WithBg(c),
-			core.Text{Content: itoa(i + 1), Style: core.Style{FontSize: 15, FontWeight: core.FontWeightBold}, StyleFunc: func() core.Style { return core.Style{}.WithColor(onTile()) }},
+			core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadii: core.Corners{TopLeft: 22, TopRight: 10, BottomRight: 10, BottomLeft: 10}, Background: c},
+			core.Text{Content: itoa(i + 1), Style: core.Style{FontSize: 15, FontWeight: core.FontWeightBold}, StyleFunc: func() core.Style { return core.Style{Color: onTile()} }},
 		)
 		if i == 0 {
 			b.Style.Margin = core.Edges{Left: 16}
 		}
 		boxes = append(boxes, b)
 	}
-	chip := func(c core.ColorSource, bg func() core.Color, n int) core.Node {
+	chip := func(c core.Color, bg func() core.Color, n int) core.Node {
 		return core.View{
 			Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: func() core.Style { return core.Style{}.WithBg(bg()) },
-			Children:  []core.Node{core.Text{Content: itoa(n), Style: core.Style{FontSize: 13}.WithColor(c)}},
+			StyleFunc: func() core.Style { return core.Style{Background: bg()} },
+			Children:  []core.Node{core.Text{Content: itoa(n), Style: core.Style{FontSize: 13, Color: c}}},
 		}
 	}
 	var chips []core.Node
@@ -473,7 +462,7 @@ func rightToLeft(cx *core.Scope) core.Node {
 					return "LayoutDirection: LTR"
 				}},
 				core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8}, boxes...),
-				core.Text{Content: tr.StylesTextAlignsToTheStart(), Style: core.Style{FontSize: 15, LineHeight: 21}.WithColor(core.ColorText)},
+				core.Text{Content: tr.StylesTextAlignsToTheStart(), Style: core.Style{FontSize: 15, LineHeight: 21, Color: core.ColorText}},
 				Caption{Label: tr.StylesHorizontalScrollView(), Note: monoNote("Scroll")},
 				core.Scroll{Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(40)}, Children: []core.Node{
 					core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 6}, chips...)}},
@@ -483,15 +472,15 @@ func rightToLeft(cx *core.Scope) core.Node {
 						tints := ui.TintsOf(cx)
 						return core.View{
 							Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-							StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Accent()) },
+							StyleFunc: func() core.Style { return core.Style{Background: tints.Accent()} },
 							Children: []core.Node{
-								core.Text{ContentFunc: func() string { return itoa(r.Index() + 1) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorAccent)},
+								core.Text{ContentFunc: func() string { return itoa(r.Index() + 1) }, Style: core.Style{FontSize: 13, Color: core.ColorAccent}},
 							},
 						}
 					}},
-				core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
-				core.Text{Content: tr.StylesTextalignstartTheStartSideRight(), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignStart}.WithColor(core.ColorTextMuted)},
-				core.Text{Content: "مرحبا بالعالم — WritingDirection RTL", Style: core.Style{FontSize: 13, WritingDirection: core.WritingRTL}.WithColor(core.ColorTextMuted)},
+				core.View{Style: core.Style{Height: core.Pt(1), Background: ui.ColorLine}},
+				core.Text{Content: tr.StylesTextalignstartTheStartSideRight(), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignStart, Color: core.ColorTextMuted}},
+				core.Text{Content: "مرحبا بالعالم — WritingDirection RTL", Style: core.Style{FontSize: 13, WritingDirection: core.WritingRTL, Color: core.ColorTextMuted}},
 			},
 		},
 	}}
@@ -499,7 +488,6 @@ func rightToLeft(cx *core.Scope) core.Node {
 
 func gradientsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
 	blue, yellow, pink := core.RGB(0x2563eb), core.RGB(0xfacc15), core.RGB(0xec4899)
 	return Card{Title: tr.StylesGradients(), Description: tr.StylesLinearRadialAndConicMixed(), Actions: []core.Node{ui.Badge{Text: "NSGo"}}, Children: []core.Node{
@@ -518,7 +506,7 @@ func gradientsCard(cx *core.Scope) core.Node {
 					Style: core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 12},
 					StyleFunc: func() core.Style {
 						return core.Style{Gradients: []core.Gradient{{Angle: 45, Repeating: true, Space: core.ColorSpaceSRGB,
-							Stops: []core.ColorStop{{Color: colors.Raised(), At: core.Pt(0)}, {Color: colors.Raised(), At: core.Pt(8)}, {Color: tints.Accent(), At: core.Pt(8)}, {Color: tints.Accent(), At: core.Pt(16)}}}}}
+							Stops: []core.ColorStop{{Color: ui.ColorRaised, At: core.Pt(0)}, {Color: ui.ColorRaised, At: core.Pt(8)}, {Color: tints.Accent(), At: core.Pt(8)}, {Color: tints.Accent(), At: core.Pt(16)}}}}}
 					},
 				},
 			)),
@@ -528,24 +516,20 @@ func gradientsCard(cx *core.Scope) core.Node {
 
 func filtersCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	paint := []core.Gradient{core.LinearGradient(135, core.RGB(0xf43f5e), core.RGB(0xf59e0b), core.RGB(0x10b981), core.RGB(0x3b82f6))}
 	art := func(name string, f ...core.Filter) core.Node {
 		return core.VStack(
 			core.Style{AlignItems: core.AlignCenter, Gap: 6},
 			core.View{Style: core.Style{Width: core.Pt(56), Height: core.Pt(56), CornerRadius: 12, Gradients: paint, Filters: f}},
-			core.Text{Content: name, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: name, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 		)
 	}
-	stripes := func() core.Style {
-		accent, surface := colors.Accent(), colors.Surface()
-		return core.Style{Gradients: []core.Gradient{{Angle: 90, Repeating: true, Space: core.ColorSpaceSRGB, Stops: []core.ColorStop{
-			{Color: accent, At: core.Pt(0)}, {Color: accent, At: core.Pt(6)}, {Color: surface, At: core.Pt(6)}, {Color: surface, At: core.Pt(12)}}}}}
-	}
+	stripes := []core.Gradient{{Angle: 90, Repeating: true, Space: core.ColorSpaceSRGB, Stops: []core.ColorStop{
+		{Color: core.ColorAccent, At: core.Pt(0)}, {Color: core.ColorAccent, At: core.Pt(6)}, {Color: core.ColorSurface, At: core.Pt(6)}, {Color: core.ColorSurface, At: core.Pt(12)}}}}
 	pane := func(name string, s core.Style) core.Node {
 		return core.VStack(
 			core.Style{Width: core.Pt(88), Height: core.Pt(60), CornerRadius: 12, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(s),
-			core.Text{Content: name, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+			core.Text{Content: name, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 		)
 	}
 	return Card{Title: tr.StylesFiltersBackdropsAndMasks(), Description: tr.StylesFiltersBackdropfiltersMaskBlendmode(), Actions: []core.Node{ui.Badge{Text: "NSGo"}}, Children: []core.Node{
@@ -558,16 +542,13 @@ func filtersCard(cx *core.Scope) core.Node {
 			art("invert", core.Invert(1)),
 			art(tr.StylesBlur4(), core.Blur(4)),
 		),
-		core.View{
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Wrap: core.Wrap, Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl},
-			StyleFunc: stripes,
-			Children: []core.Node{
-				pane("frosted", core.Style{BackdropFilters: []core.Filter{core.Blur(8)}}.WithBg(core.ColorSurface.Faded(0.4))),
-				pane("glass", core.Style{BackdropFilters: []core.Filter{core.Blur(12)}, GlassEffect: core.GlassRegular, CornerRadius: 24}.WithBg(core.ColorSurface.Faded(0.3))),
-				pane("masked", core.Style{Mask: &core.Gradient{Angle: 90, Stops: []core.ColorStop{{Color: core.RGB(0)}, {Color: 0}}}}.WithBg(ui.ColorInfo)),
-				pane("multiply", core.Style{Background: core.RGB(0x60a5fa), BlendMode: core.BlendMultiply}),
-			},
-		},
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Wrap: core.Wrap, Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, Gradients: stripes},
+			pane("frosted", core.Style{BackdropFilters: []core.Filter{core.Blur(8)}, Background: core.ColorSurface.Faded(0.4)}),
+			pane("glass", core.Style{BackdropFilters: []core.Filter{core.Blur(12)}, GlassEffect: core.GlassRegular, CornerRadius: 24, Background: core.ColorSurface.Faded(0.3)}),
+			pane("masked", core.Style{Mask: &core.Gradient{Angle: 90, Stops: []core.ColorStop{{Color: core.RGB(0)}, {Color: 0}}}, Background: ui.ColorInfo}),
+			pane("multiply", core.Style{Background: core.RGB(0x60a5fa), BlendMode: core.BlendMultiply}),
+		),
 	}}
 }
 
@@ -577,27 +558,27 @@ func keyframesCard(cx *core.Scope) core.Node {
 		return core.VStack(
 			core.Style{AlignItems: core.AlignCenter, Gap: 8, Width: core.Pt(64)},
 			core.View{Style: s.Merge(core.Style{Width: core.Pt(32), Height: core.Pt(32), Margin: core.Edges{Top: 8}, Animation: core.KeyframeAnimation{Keyframes: k}})},
-			core.Text{Content: name, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: name, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 		)
 	}
-	hoverBg := core.Style{}.WithBg(core.ColorAccent)
-	hoverText := core.Style{}.WithColor(core.ColorText)
+	hoverBg := core.Style{Background: core.ColorAccent}
+	hoverText := core.Style{Color: core.ColorText}
 	return Card{Title: tr.StylesKeyframesAndGroupStyles(), Description: tr.StylesAnimationGroupstyle(), Actions: []core.Node{ui.Badge{Text: "NSGo"}}, Children: []core.Node{
 		core.HStack(
 			core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceAround},
-			dot("spin", core.KeyframesSpin, core.Style{CornerRadius: 16}.WithBorder(4, ui.ColorRaised).WithBorderTop(4, core.ColorAccent)),
-			dot("ping", core.KeyframesPing, core.Style{CornerRadius: 16}.WithBg(core.ColorAccent)),
-			dot("pulse", core.KeyframesPulse, core.Style{CornerRadius: 6}.WithBg(core.ColorAccent)),
-			dot("bounce", core.KeyframesBounce, core.Style{CornerRadius: 16}.WithBg(core.ColorAccent)),
+			dot("spin", core.KeyframesSpin, core.Style{CornerRadius: 16, BorderWidth: 4, BorderColor: ui.ColorRaised, BorderColors: core.EdgeColors{Top: core.ColorAccent}}),
+			dot("ping", core.KeyframesPing, core.Style{CornerRadius: 16, Background: core.ColorAccent}),
+			dot("pulse", core.KeyframesPulse, core.Style{CornerRadius: 6, Background: core.ColorAccent}),
+			dot("bounce", core.KeyframesBounce, core.Style{CornerRadius: 16, Background: core.ColorAccent}),
 		),
 		core.View{
 			Role:    core.RoleButton,
 			Label:   tr.StylesHoverThisRow(),
 			OnPress: func(core.PressEvent) {},
-			Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, Group: "row"}.WithBorder(1, ui.ColorLine).WithHover(core.Style{}.WithBorderColor(core.ColorAccent)),
+			Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, Group: "row", BorderWidth: 1, BorderColor: ui.ColorLine, Hover: &core.Style{BorderColor: core.ColorAccent}},
 			Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, Transition: core.Transition{Duration: 150 * time.Millisecond}, GroupStyle: &core.GroupStyle{Name: "row", Hover: &hoverBg, Active: &core.Style{Transform: core.Transform{Scale: 0.85}}}}.WithBg(ui.ColorRaised)},
-				core.Text{Content: Hint(cx, tr.StylesPressThisRowItsDot(), tr.StylesHoverThisRowItsDot()), Style: core.Style{FontSize: 14, GroupStyle: &core.GroupStyle{Name: "row", Hover: &hoverText}}.WithColor(core.ColorTextMuted)},
+				core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, Transition: core.Transition{Duration: 150 * time.Millisecond}, GroupStyle: &core.GroupStyle{Name: "row", Hover: &hoverBg, Active: &core.Style{Transform: core.Transform{Scale: 0.85}}}, Background: ui.ColorRaised}},
+				core.Text{Content: Hint(cx, tr.StylesPressThisRowItsDot(), tr.StylesHoverThisRowItsDot()), Style: core.Style{FontSize: 14, GroupStyle: &core.GroupStyle{Name: "row", Hover: &hoverText}, Color: core.ColorTextMuted}},
 			},
 		},
 	}}

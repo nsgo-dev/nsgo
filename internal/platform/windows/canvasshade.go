@@ -246,7 +246,7 @@ func (c *canvasPlayer) shade(op *driver.DrawOp) bool {
 		var im *d3dImage
 		if i == 0 && first != nil {
 			im = first
-		} else if i < len(pass.Images) && pass.Images[i].Offscreen == nil {
+		} else if pass.HasImage(i) && pass.Images[i].Offscreen == nil {
 			if s := c.p.canvasImage(pass.Images[i]); s != nil && s.pic != nil {
 				im = s.shadeTexture(g)
 			} else if s != nil && s.load != nil {

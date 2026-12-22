@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"math"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -108,5 +109,65 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 	}
 	if r, _, _ := isWindow.Call(popup); r != 0 {
 		t.Error("the popup window was not destroyed")
+	}
+}
+
+// TestOverlayPopupShowsBackdropMaterial opens a rounded menu with a
+// backdrop material past the bottom of its window: on Windows 11 its popup
+// window places the system's blur under it, at its box and corners.
+func TestOverlayPopupShowsBackdropMaterial(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	if !hostBackdrops() {
+		t.Skip("the host backdrop brush needs Windows 11")
+	}
+	app := func(cx *core.Scope) core.Node {
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(150),
+				Width: core.Pt(80), Height: core.Pt(30), Background: driver.RGB(0xcccccc)}},
+			core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "menu",
+				Style: core.Style{Width: core.Pt(120), Height: core.Pt(150), CornerRadius: 12,
+					Background: driver.RGBA(0xffffff, 0.4), BackdropFilters: []core.Filter{core.Blur(24)},
+					BackdropMaterial: core.BackdropRegular}},
+		}}
+	}
+	hwnd := startApp(t, "nsgo-overlay-material", app, 300, 200)
+	setForegroundWindow.Call(hwnd)
+	var placed []backdropPlacement
+	var scale float64
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		onMain(t, hwnd, func(w *window) {
+			if len(w.overlayPopups) == 1 && w.overlayPopups[0].backdrop != nil {
+				p := w.overlayPopups[0]
+				scale, placed = w.scale, nil
+				for _, s := range p.backdrop.sprites {
+					placed = append(placed, s.applied)
+				}
+			}
+		})
+		if len(placed) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			onMain(t, hwnd, func(w *window) {
+				noBackdrop := len(w.overlayPopups) == 1 && w.overlayPopups[0].noBackdrop
+				t.Fatalf("no backdrop placed: %d popups, could not make one %v", len(w.overlayPopups), noBackdrop)
+			})
+		}
+	}
+	if len(placed) != 1 {
+		t.Fatalf("placed %d backdrops, want 1", len(placed))
+	}
+	p := placed[0]
+	near := func(got, want float32) bool { return math.Abs(float64(got-want)) <= 1 }
+	k := float32(scale)
+	if !near(p.width, 120*k) || !near(p.height, 150*k) || !near(p.radius, 12*k) || p.alpha != 1 {
+		t.Fatalf("placed %+v, want a %vx%v box with corners of %v at full opacity", p, 120*k, 150*k, 12*k)
+	}
+	room := float32(popupMotionRoom) * k
+	if !near(p.left, room) || !near(p.top, room) {
+		t.Fatalf("placed at %v,%v, want the popup's motion room %v in", p.left, p.top, room)
 	}
 }

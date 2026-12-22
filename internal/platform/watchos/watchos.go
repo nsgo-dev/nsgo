@@ -423,7 +423,7 @@ func (s *surface) applyAnimated() {
 	})
 	if s.sticky.repinBound(func(id driver.NodeID) (driver.Point, bool, bool) {
 		if vw := s.view(id); vw != nil && !vw.deleted {
-			return vw.offset, vw.scroll.Horizontal, true
+			return vw.offset, vw.scrollConfig().Horizontal, true
 		}
 		return driver.Point{}, false, false
 	}, s.animator, &s.w) {
@@ -606,10 +606,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemViewStyle:
 			s.setNodeStyle(v.watchNode, it.ViewStyle, now, s.motionReduced())
 		case driver.ItemViewProps:
-			v.props = *it.ViewProps
+			v.props = it.ViewProps
 			s.sendAccess(v)
 		case driver.ItemAccessibilityLabel:
-			v.props.Label = it.Value
+			v.ownProps().Label = it.Value
 			s.sendAccess(v)
 		case driver.ItemEvents:
 			v.events = it.Events
@@ -660,10 +660,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			s.crown.clearFocus(v.id)
 		case driver.ItemScrollConfig:
-			axisChanged := v.scroll.Horizontal != it.Scroll().Horizontal
-			v.scroll = *it.Scroll()
+			axisChanged := v.scrollConfig().Horizontal != it.Scroll().Horizontal
+			v.scroll = it.Scroll()
 			s.sendScroll(v)
-			if axisChanged && s.sticky.pin(v.id, v.offset, v.scroll.Horizontal, s.animator) {
+			if axisChanged && s.sticky.pin(v.id, v.offset, v.scrollConfig().Horizontal, s.animator) {
 				s.recull = true
 			}
 		case driver.ItemScrollContent:
@@ -684,7 +684,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.w.f64(float64(to.X), float64(to.Y))
 			s.w.flag(false)
 		case driver.ItemStickyCells:
-			if s.sticky.set(v.id, it.Sticky(), v.offset, v.scroll.Horizontal, s.animator, &s.w) {
+			if s.sticky.set(v.id, it.Sticky(), v.offset, v.scrollConfig().Horizontal, s.animator, &s.w) {
 				s.recull = true
 			}
 		}
@@ -874,9 +874,20 @@ func (s *surface) sendLook(n *watchNode, now time.Time) {
 	f, st := s.writeNodeLook(n, now)
 	w, h := float32(f.Size.Width), float32(f.Size.Height)
 	v := viewOf(n)
-	key := boxKey{style: st, w: w, h: h}
-	if key != n.boxFor {
-		n.boxFor = key
+	// A box drawn for the same style and size is drawn already; a node
+	// that draws no box keeps no copy of its style to tell.
+	switch key := (boxKey{style: st, w: w, h: h}); {
+	case !paints(&st):
+		if n.boxFor != nil || len(n.back) > 0 || len(n.front) > 0 {
+			n.boxFor, n.back, n.front = nil, nil, nil
+			s.redraw[n] = true
+		}
+	case n.boxFor == nil:
+		n.boxFor = &key
+		n.back, n.front = boxOps(&st, w, h)
+		s.redraw[n] = true
+	case *n.boxFor != key:
+		*n.boxFor = key
 		n.back, n.front = boxOps(&st, w, h)
 		s.redraw[n] = true
 	}
@@ -960,17 +971,17 @@ func clampOffset(v *view, p driver.Point) driver.Point {
 // indicator's inset (top, left, bottom, right).
 func (s *surface) sendScroll(v *view) {
 	s.w.op(opScroll, v.hostID)
-	s.w.flag(v.scroll.Horizontal)
-	s.w.flag(!v.scroll.HideIndicator)
+	s.w.flag(v.scrollConfig().Horizontal)
+	s.w.flag(!v.scrollConfig().HideIndicator)
 	s.w.f64(float64(v.content.Width), float64(v.content.Height))
-	bar := v.scroll.Behavior.BarInset()
+	bar := v.scrollConfig().Behavior.BarInset()
 	s.w.f64(float64(bar.Top), float64(bar.Left), float64(bar.Bottom), float64(bar.Right))
 }
 
 // sendAccess sends v's accessibility state to the host when it changes.
 func (s *surface) sendAccess(v *view) {
 	inputDisabled := v.field != nil && v.field.Config.Disabled
-	a := watchAccessOf(v.kind, &v.props, v.events, v.plain, inputDisabled)
+	a := watchAccessOf(v.kind, v.viewProps(), v.events, v.plain, inputDisabled)
 	if a == v.sentAccess {
 		return
 	}
@@ -992,7 +1003,7 @@ func hostScroll(id uint32, x, y float64, phase uint8) {
 			s.applyAnimated()
 			s.tick(true)
 		}
-		s.sticky.pin(v.id, v.offset, v.scroll.Horizontal, s.animator)
+		s.sticky.pin(v.id, v.offset, v.scrollConfig().Horizontal, s.animator)
 		s.recull = true
 		v.scrollEvent(driver.EventScroll)
 		s.flush()

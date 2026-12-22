@@ -187,6 +187,13 @@ func newHardwareRenderer(t testing.TB, width, height int) *gpu.HardwareRenderer 
 	return r
 }
 
+func TestHardwareRendererSurfaceSampleCount(t *testing.T) {
+	r := newHardwareRenderer(t, 8, 8)
+	if got := r.Device().SurfaceSampleCount(); got != 1 {
+		t.Fatalf("SurfaceSampleCount() = %d, want 1", got)
+	}
+}
+
 func TestHardwareRendererCompositesOffscreenLikeSoftware(t *testing.T) {
 	r := newHardwareRenderer(t, 16, 16)
 	got := compositeScene(t, r.Device(), r.WaitIdle)

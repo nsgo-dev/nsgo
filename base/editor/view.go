@@ -986,7 +986,7 @@ func (e *ed) sinkView() core.Node {
 	// Not RGBA(0, 0), which is the unset color: the text would show.
 	clear := core.RGBA(0xffffff, 0)
 	var document func() core.AccessibilityDocument
-	if readsDocument(core.Untracked(e.cx, e.cx.Env().OS)) {
+	if core.Untracked(e.cx, e.cx.Env().ReadsAccessibilityDocuments) {
 		document = e.accessibleDocument
 	}
 	return core.Input{

@@ -3,8 +3,11 @@
 package nsgotest
 
 import (
+	"errors"
 	"fmt"
 	"image/color"
+	"io/fs"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -92,6 +95,30 @@ func TestWindowlessShaderImage(t *testing.T) {
 	}
 	if c := img.RGBAAt(1, 1); c.A != 0 {
 		t.Errorf("shaded disc corner = %v, want transparent", c)
+	}
+}
+
+func TestWindowlessShaderSparseImages(t *testing.T) {
+	requireWindowlessHost(t)
+	prog := core.MustCompileShader(canvastest.SparseShader)
+	images := canvastest.SparseImages()
+	size := core.Size{Width: 4, Height: 4}
+	d := &core.Drawing{}
+	d.DrawShader(prog.Paint(nil, images...), 0, 0, 4, 4)
+	img, err := Render(d, size, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := img.RGBAAt(2, 2); got != (color.RGBA{G: 255, A: 255}) {
+		t.Errorf("sparse shader pixel = %v, want green", got)
+	}
+
+	// Only the empty slot is optional. A failed load after it must reach Render.
+	images[2] = core.ImageSource{URI: filepath.Join(t.TempDir(), "missing.png")}
+	d = &core.Drawing{}
+	d.DrawShader(prog.Paint(nil, images...), 0, 0, 4, 4)
+	if _, err := Render(d, size, 1); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing shader image: got %v, want a file-not-found error", err)
 	}
 }
 

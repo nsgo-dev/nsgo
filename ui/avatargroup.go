@@ -40,7 +40,6 @@ const avatarGroupName = "avatar-group"
 
 // Render implements core.Node.
 func (g AvatarGroup) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	d := avatarSize(g.Size)
 	limit := g.Max
 	if limit == 0 {
@@ -81,10 +80,8 @@ func (g AvatarGroup) Render(cx *core.Scope) core.Node {
 	size := max(8, 6+d*0.16)
 	chip := core.View{Role: core.RoleImage, Label: label, Accessible: true,
 		Style: core.Style{Width: core.Pt(d), Height: core.Pt(d), CornerRadius: d / 2, AlignItems: core.AlignCenter,
-			JustifyContent: core.JustifyCenter, BorderWidth: 2},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Hover(), Color: colors.Muted(), BorderColor: colors.Surface()}
-		},
+			JustifyContent: core.JustifyCenter, BorderWidth: 2,
+			Background: core.ColorSurfaceHover, Color: core.ColorTextMuted, BorderColor: core.ColorSurface},
 		Children: []core.Node{core.Text{Content: count, MaxLines: 1,
 			Style: core.Style{FontSize: size - 1, LineHeight: size + 1, FontWeight: Medium}}}}
 	return base.AvatarGroup{Limit: limit, Overflow: chip, OverflowStyle: slot(shown), TestID: g.TestID, Label: g.Label,

@@ -1,11 +1,14 @@
-// Package cldr formats dates and times by the Unicode CLDR's data, as ICU
-// and Intl write them, and transforms messages for the pseudo locales,
-// for package i18n. tables.go holds the data of the locales of CLDR's
-// modern coverage, generated from a pinned release of cldr-json by go
-// generate (internal/gen).
+// Package cldr formats dates, times and numbers by the Unicode CLDR's
+// data, as ICU and Intl write them, holds its unit, relative time and
+// list patterns, compares strings as its collation does, and transforms
+// messages for the pseudo locales, for package i18n. tables.go holds the
+// data of the locales of CLDR's modern coverage, generated from a pinned
+// release of cldr-json by go generate (internal/gen), and decompose.go
+// the Unicode decompositions collation reads (internal/decomp).
 package cldr
 
 //go:generate go run ./internal/gen
+//go:generate go run ./internal/decomp
 
 import (
 	"compress/flate"

@@ -50,12 +50,12 @@ func (g *gallery) languageSelect(cx *core.Scope) core.Node {
 	for _, lang := range locales.Catalog.Languages() {
 		items = append(items, item(lang))
 	}
-	name := core.Text{ContentFunc: func() string { return languageName(cx, g.language.Get()) }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)}
+	name := core.Text{ContentFunc: func() string { return languageName(cx, g.language.Get()) }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}}
 	return ui.Menu{Align: core.AlignEnd, Label: locales.Language(cx), TestID: "language",
 		Face: core.HStack(
-			core.Style{Gap: 6, Height: core.Pt(32), MinWidth: core.Pt(140), Padding: core.Symmetric(0, 10), CornerRadius: 8}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised).WithHover(core.Style{}.WithBg(core.ColorSurfaceHover)).WithActive(core.Style{}.WithBg(core.ColorSurfacePressed)),
+			core.Style{Gap: 6, Height: core.Pt(32), MinWidth: core.Pt(140), Padding: core.Symmetric(0, 10), CornerRadius: 8, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}},
 			core.VStack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, name),
-			core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(ui.ColorFaint)},
+			core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: ui.ColorFaint}},
 		),
 		Children: items}
 }

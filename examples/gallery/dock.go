@@ -108,8 +108,8 @@ func editorPanel(cx *core.Scope, panel string) core.Node {
 	for i, l := range dockSources[panel] {
 		lines = append(lines, core.HStack(
 			core.Style{AlignItems: core.AlignStretch, Gap: 16},
-			core.Text{Content: itoa(i + 1), Style: core.Style{Width: core.Pt(16), TextAlign: core.TextAlignEnd, FontFamily: ui.Mono, FontSize: 12}.WithColor(ui.ColorFaint)},
-			core.Text{Content: l, Style: core.Style{FlexGrow: 1, FontFamily: ui.Mono, FontSize: 12}.WithColor(ui.ColorCode)},
+			core.Text{Content: itoa(i + 1), Style: core.Style{Width: core.Pt(16), TextAlign: core.TextAlignEnd, FontFamily: ui.Mono, FontSize: 12, Color: ui.ColorFaint}},
+			core.Text{Content: l, Style: core.Style{FlexGrow: 1, FontFamily: ui.Mono, FontSize: 12, Color: ui.ColorCode}},
 		))
 	}
 	return core.VStack(
@@ -118,13 +118,13 @@ func editorPanel(cx *core.Scope, panel string) core.Node {
 			core.Style{Gap: 12},
 			base.Button{OnPress: func(core.PressEvent) { edits.Update(func(n int) int { return n + 1 }) }, Label: tr.DockEdit() + dockTitle(tr, panel),
 				Style: core.Style{Height: core.Pt(32), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, CornerRadius: 8, Padding: core.Symmetric(0, 12),
-					Transition: core.Transition{Duration: 150e6}, Active: &core.Style{Transform: core.Transform{Scale: 0.97}}}.WithBg(ui.ColorAccentFill),
+					Transition: core.Transition{Duration: 150e6}, Active: &core.Style{Transform: core.Transform{Scale: 0.97}}, Background: ui.ColorAccentFill},
 				StyleFunc: func() core.Style { return fin.Accent().Style() },
 				Children: []core.Node{
-					core.Icon{SVGFunc: lucide.Plus, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorAccentText)},
-					core.Text{Content: tr.DockEdit2(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorAccentText)},
+					core.Icon{SVGFunc: lucide.Plus, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorAccentText}},
+					core.Text{Content: tr.DockEdit2(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorAccentText}},
 				}},
-			core.Text{ContentFunc: func() string { return tr.DockEdits(dockTitle(tr, panel), edits.Get()) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			core.Text{ContentFunc: func() string { return tr.DockEdits(dockTitle(tr, panel), edits.Get()) }, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		),
 		core.VStack(core.Style{Gap: 4}, lines...),
 	)
@@ -145,14 +145,14 @@ func dockPanel(cx *core.Scope, panel string) core.Node {
 	case "files":
 		var rows []core.Node
 		for _, f := range dockFiles {
-			var dot core.ColorSource = ui.ColorFaint
+			var dot core.Color = ui.ColorFaint
 			if f.folder {
 				dot = core.ColorAccent
 			}
 			rows = append(rows, core.HStack(
 				core.Style{Height: core.Pt(28), Gap: 8, CornerRadius: 6, Padding: core.Edges{Right: 8, Left: 8 + core.Points(f.depth)*14}},
-				core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3}.WithBg(dot)},
-				core.Text{Content: f.name, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}.WithColor(core.ColorText)},
+				core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: dot}},
+				core.Text{Content: f.name, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, Color: core.ColorText}},
 			))
 		}
 		return core.VStack(core.Style{FlexGrow: 1, Gap: 2, Padding: core.All(8)}, rows...)
@@ -162,13 +162,13 @@ func dockPanel(cx *core.Scope, panel string) core.Node {
 			IconTile{Icon: lucide.Sparkles, Size: 40},
 			core.VStack(
 				core.Style{AlignItems: core.AlignCenter, Gap: 2},
-				core.Text{Content: tr.DockLivePreview(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-				core.Text{Content: tr.DockFollowsTheEditorBesideIt(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.DockLivePreview(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+				core.Text{Content: tr.DockFollowsTheEditorBesideIt(), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 			),
 		)
 	}
-	monoText := func(s string, c core.ColorSource) core.Node {
-		return core.Text{Content: s, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}.WithColor(c)}
+	monoText := func(s string, c core.Color) core.Node {
+		return core.Text{Content: s, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, Color: c}}
 	}
 	return core.VStack(
 		core.Style{FlexGrow: 1, Gap: 4, Padding: core.All(12)},
@@ -196,19 +196,19 @@ func dockDemo(cx *core.Scope) core.Node {
 	current := "main"
 	pointer := cx.Env().Desktop()
 	status := func(fn func() string, strong bool) core.Node {
-		var c core.ColorSource = core.ColorTextMuted
+		var c core.Color = core.ColorTextMuted
 		if strong {
 			c = core.ColorText
 		}
-		return core.Text{ContentFunc: fn, Style: core.Style{FontFamily: ui.Mono, FontSize: 11}.WithColor(c)}
+		return core.Text{ContentFunc: fn, Style: core.Style{FontFamily: ui.Mono, FontSize: 11, Color: c}}
 	}
 	return stagePage(cx,
 		core.View{
-			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, Padding: core.All(5), Gap: 5}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, Padding: core.All(5), Gap: 5, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
 			StyleFunc: func() core.Style { return fin.Card().Style() },
 			Children: []core.Node{
 				core.View{
-					Style:     core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous}.WithBorder(1, ui.ColorLine).WithBg(ui.ColorInset),
+					Style:     core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, BorderColor: ui.ColorLine, Background: ui.ColorInset},
 					StyleFunc: func() core.Style { return fin.Inset().Style() },
 					Children: []core.Node{
 						core.Dynamic(func(cx *core.Scope) core.Node {
@@ -290,22 +290,21 @@ func dockArea(cx *core.Scope, area *dock.AreaRef, layout *core.Signal[dock.Layou
 			}
 		},
 		Style:        core.Style{FlexGrow: 1},
-		GroupStyle:   core.Style{FlexGrow: 1}.WithBg(ui.ColorInset),
-		TabBarStyle:  core.Style{Direction: core.Row, Gap: 4, Borders: core.Edges{Bottom: 1}}.WithBorderColor(ui.ColorLine),
+		GroupStyle:   core.Style{FlexGrow: 1, Background: ui.ColorInset},
+		TabBarStyle:  core.Style{Direction: core.Row, Gap: 4, Borders: core.Edges{Bottom: 1}, BorderColor: ui.ColorLine},
 		TabStyle:     core.Style{Group: "tab"},
 		ContentStyle: core.Style{FlexGrow: 1},
 		HandleLabel:  tr.DockResize(),
 		// A hairline that stays as it is; the thumb, a pill on it, grows
 		// in under the pointer and further while dragged.
-		HandleStyle:      core.Style{}.WithBg(ui.ColorLine),
+		HandleStyle:      core.Style{Background: ui.ColorLine},
 		HandleThumbStyle: ui.HandleThumb(cx), HandleThumbStyleFunc: ui.HandleThumbColor(cx),
-		DockStyle: core.Style{}.WithBg(ui.ColorInset),
+		DockStyle: core.Style{Background: ui.ColorInset},
 		DropIndicatorStyleFunc: func() core.Style {
-			return core.Style{CornerRadius: 8, Background: tints.Accent()}.WithBorder(2, core.ColorAccent)
+			return core.Style{CornerRadius: 8, Background: tints.Accent(), BorderWidth: 2, BorderColor: core.ColorAccent}
 		},
-		DrawerStyle: core.Style{Width: core.Pt(260), Borders: core.Edges{Right: 1}}.WithBorderColor(core.ColorBorder).WithBg(core.ColorSurface),
-		SheetStyle: core.Style{Height: core.Pt(240), CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Borders: core.Edges{Top: 1}}.
-			WithBorderColor(core.ColorBorder).WithBg(core.ColorSurface),
+		DrawerStyle:   core.Style{Width: core.Pt(260), Borders: core.Edges{Right: 1}, BorderColor: core.ColorBorder, Background: core.ColorSurface},
+		SheetStyle:    core.Style{Height: core.Pt(240), CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Borders: core.Edges{Top: 1}, BorderColor: core.ColorBorder, Background: core.ColorSurface},
 		BackdropStyle: core.Style{Background: ui.Black(0.4)},
 		// Sized to its title, as wide on either side of it: the shown tab
 		// is lit and underlined in the accent. With a pointer, the close
@@ -313,12 +312,12 @@ func dockArea(cx *core.Scope, area *dock.AreaRef, layout *core.Signal[dock.Layou
 		// a touch screen keeps it beside the shown tab's title.
 		RenderTab: func(cx *core.Scope, tab dock.Tab) core.Node {
 			tr := locales.For(cx)
-			hoverText := core.Style{}.WithColor(core.ColorText)
+			hoverText := core.Style{Color: core.ColorText}
 			children := []core.Node{
 				core.Text{Content: dockTitle(tr, tab.Key), MaxLines: 1, StyleFunc: func() core.Style {
-					s := core.Style{MaxWidth: core.Pt(160), FontSize: 13, FontWeight: ui.Medium, Transition: core.Transition{Duration: 150e6}}.WithColor(core.ColorTextMuted)
+					s := core.Style{MaxWidth: core.Pt(160), FontSize: 13, FontWeight: ui.Medium, Transition: core.Transition{Duration: 150e6}, Color: core.ColorTextMuted}
 					if tab.Selected() {
-						s = s.WithColor(core.ColorText)
+						s.Color = core.ColorText
 					} else {
 						s.GroupStyle = &core.GroupStyle{Name: "tab", Hover: &hoverText}
 					}
@@ -328,19 +327,19 @@ func dockArea(cx *core.Scope, area *dock.AreaRef, layout *core.Signal[dock.Layou
 			closeStyle := core.Style{Width: core.Pt(20), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6,
 				Margin: core.Edges{Right: -6}, Active: &core.Style{Opacity: core.Alpha(0.7)}}
 			if pointer {
-				hoverBg := core.Style{}.WithBg(ui.ColorRaised)
+				hoverBg := core.Style{Background: ui.ColorRaised}
 				closeStyle = core.Style{Position: core.Absolute, Right: core.Pt(4), Top: core.Pt(8), Width: core.Pt(20), Height: core.Pt(20),
 					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6,
 					Opacity: core.Alpha(0.001), Transition: core.Transition{Duration: 150e6},
 					Hover:      &hoverBg,
-					GroupStyle: &core.GroupStyle{Name: "tab", Hover: &core.Style{Opacity: core.Alpha(1)}}}.WithBg(ui.ColorInset)
+					GroupStyle: &core.GroupStyle{Name: "tab", Hover: &core.Style{Opacity: core.Alpha(1)}}, Background: ui.ColorInset}
 			}
 			children = append(children, core.Show{When: func() bool { return tab.Closable() && (pointer || tab.Selected()) }, Then: func(*core.Scope) core.Node {
 				return base.Button{OnPress: func(core.PressEvent) { area.ClosePanel(tab.Key) }, Label: tr.DockClose2() + dockTitle(tr, tab.Key), Style: closeStyle,
-					Children: []core.Node{core.Text{Content: "×", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}}}
+					Children: []core.Node{core.Text{Content: "×", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}}}
 			}})
 			children = append(children, core.Show{When: tab.Selected, Then: func(*core.Scope) core.Node {
-				bar := core.View{Style: core.Style{Height: core.Pt(2), CornerRadius: 1, Position: core.Absolute, Bottom: core.Pt(0), Left: core.Pt(12), Right: core.Pt(12)}.WithBg(core.ColorAccent)}
+				bar := core.View{Style: core.Style{Height: core.Pt(2), CornerRadius: 1, Position: core.Absolute, Bottom: core.Pt(0), Left: core.Pt(12), Right: core.Pt(12), Background: core.ColorAccent}}
 				bar.PointerEvents = core.PointerEventsNone
 				return bar
 			}})
@@ -356,24 +355,24 @@ func dockArea(cx *core.Scope, area *dock.AreaRef, layout *core.Signal[dock.Layou
 			if f, ok := dockNames[d.Placement]; ok {
 				name = f(tr)
 			}
-			hoverBg := core.Style{}.WithBg(core.ColorSurfaceHover)
+			hoverBg := core.Style{Background: core.ColorSurfaceHover}
 			return core.HStack(
-				core.Style{Height: core.Pt(32), Padding: core.Edges{Right: 4, Left: 12}}.WithBorderBottom(1, ui.ColorLine),
-				core.Text{Content: name, Style: core.Style{FlexGrow: 1, FontSize: 11, FontWeight: core.FontWeightSemibold, TextTransform: core.TextTransformUppercase, LetterSpacing: 0.8}.WithColor(ui.ColorFaint)},
+				core.Style{Height: core.Pt(32), Padding: core.Edges{Right: 4, Left: 12}, Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
+				core.Text{Content: name, Style: core.Style{FlexGrow: 1, FontSize: 11, FontWeight: core.FontWeightSemibold, TextTransform: core.TextTransformUppercase, LetterSpacing: 0.8, Color: ui.ColorFaint}},
 				base.Button{OnPress: func(core.PressEvent) { area.ToggleDock(d.Placement) }, Label: tr.DockHide() + name,
 					Style: core.Style{CornerRadius: 6, Padding: core.Symmetric(2, 8), Hover: &hoverBg, Active: &core.Style{Opacity: core.Alpha(0.7)}},
 					Children: []core.Node{
-						core.Text{Content: tr.DockHide2(), Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}.WithColor(core.ColorTextMuted)},
+						core.Text{Content: tr.DockHide2(), Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: core.ColorTextMuted}},
 					}},
 			)
 		},
 		RenderDragPreview: func(cx *core.Scope, tab dock.Tab) core.Node {
 			fin := ui.FinOf(cx)
 			return core.View{
-				Style:     core.Style{CornerRadius: 8, Padding: core.Symmetric(6, 12)}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+				Style:     core.Style{CornerRadius: 8, Padding: core.Symmetric(6, 12), BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 				StyleFunc: func() core.Style { return fin.Raised().Style() },
 				Children: []core.Node{
-					core.Text{Content: dockTitle(tr, tab.Key), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+					core.Text{Content: dockTitle(tr, tab.Key), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}},
 				},
 			}
 		},
@@ -382,8 +381,8 @@ func dockArea(cx *core.Scope, area *dock.AreaRef, layout *core.Signal[dock.Layou
 			tr := locales.For(cx)
 			return core.VStack(
 				core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4},
-				core.Text{Content: tr.DockEveryEditorIsClosed(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-				core.Text{Content: tr.DockResetBringsThemBack(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.DockEveryEditorIsClosed(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+				core.Text{Content: tr.DockResetBringsThemBack(), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 			)
 		},
 	}

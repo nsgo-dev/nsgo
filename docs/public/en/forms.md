@@ -27,9 +27,39 @@ ui.Input{
 - `AutoComplete` tells the system what to autofill.
 - `MaxLength` caps the length.
 - `OnKeyPress` and `OnPaste` hear keys and pastes; with `PasteBehavior: core.PasteReport`, call `Ref.InsertText` to replace the selection or insert at the caret as one edit obeying single-line, `MaxLength`, `Readonly` and `Disabled` rules without firing another paste.
-- `Ref.CommitComposition` ends an input method's composition as the user's commit would, so a send button that clears the field while the user still composes does not wait for the composition's end.
 - `OnContextMenu` replaces the platform's edit menu with your own: on a right-click, Control-click or the menu key, and the touch edit menu on iOS 16 and later and Android. Selection stays native. `Ref.EditActions` says which of `Cut`, `Copy`, `Paste`, `SelectAll`, `Undo` and `Redo` the field offered, and `Ref` runs them. A field in a `ContextMenu`'s trigger opens that menu instead.
 - `Suggest` with a `ui.SuggestList` offers completions after `@` or another trigger.
+
+## Sending a draft
+
+`Ref.CommitComposition` requests a commit. On Windows, Linux and in headless tests the draft may still lack the word being composed when the call returns. Wait for `OnCompositionChange` with `Composing: false` before reading and clearing the draft. It follows the final `OnChange`. When the user isn't composing, send immediately: there's no event to wait for.
+
+```go
+draft, field := core.NewSignal(cx, ""), &core.Ref{}
+var composing, pending bool
+send := func() {
+	if composing {
+		pending = true
+		field.CommitComposition()
+		return
+	}
+	deliver(draft.GetUntracked())
+	draft.Set("")
+}
+return core.VStack(core.Style{},
+	ui.Input{Ref: field, Value: draft.Get, OnChange: draft.Set,
+		OnCompositionChange: func(c core.Composition) {
+			composing = c.Composing
+			if !composing && pending {
+				pending = false
+				send()
+			}
+		}},
+	ui.Button{Text: "Send", OnPress: send},
+)
+```
+
+`chat.Composer` waits for the commit for you, including in drafts with inline tokens. `base.TokenInput.OnCompositionChange` reports the end after updating the token draft.
 
 ## Focus and the keyboard
 
@@ -116,7 +146,7 @@ core.VStack(core.Style{Gap: 4},
 	core.Show{
 		When: func() bool { return err.Get() != "" },
 		Then: func(*core.Scope) core.Node {
-			return core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12}.WithColor(core.ColorDanger)}
+			return core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12, Color: core.ColorDanger}}
 		},
 	},
 )

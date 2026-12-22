@@ -86,7 +86,7 @@ func (v *rv) sinkView() core.Node {
 			y := core.Points(r.Y) - v.scrollY.Get()
 			caretStyle := v.looks.Get().Caret
 			caret := caretStyle.Background
-			if (caretStyle.DeferredColors != nil && caretStyle.DeferredColors.Background.IsSet()) || caret&0xff == 0 {
+			if caret.IsDeferred() || caret&0xff == 0 {
 				caret = 0
 			}
 			return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(max(y, 0)), Width: core.Pt(1), Height: core.Pt(core.Points(max(r.Height, 1))),
@@ -201,7 +201,9 @@ func (v *rv) flushSink(composed bool) {
 	mapped := v.held && st.Doc == v.sinkDoc && held == v.sinkText
 	from, to := 0, 0
 	if mapped {
-		from, to = v.sinkPos(utf16Len(held[:start])), v.sinkPos(utf16Len(held[:len(held)-end]))
+		// An edit of an inline object's text, such as a mention's, takes
+		// the whole object.
+		from, to = v.sinkPos(utf16Len(held[:start]), false), v.sinkPos(utf16Len(held[:len(held)-end]), true)
 	}
 	switch {
 	case !mapped:
@@ -336,13 +338,14 @@ func sinkWindowOf(r *ResolvedPos, os core.OS) (string, []sinkBlock) {
 	}
 	var items [3]windowBlock
 	n := 0
-	if prev, pos, ok := prevTextblock(r); ok {
+	cur := r.Start(r.Depth)
+	if prev, pos, ok := prevTextblock(r); ok && !spokenBetween(r.Doc(), pos+prev.Content.Size, cur) {
 		items[n] = windowBlock{prev, pos}
 		n++
 	}
-	items[n] = windowBlock{r.Parent(), r.Start(r.Depth)}
+	items[n] = windowBlock{r.Parent(), cur}
 	n++
-	if next, pos, ok := nextTextblock(r); ok {
+	if next, pos, ok := nextTextblock(r); ok && !spokenBetween(r.Doc(), cur+r.Parent().Content.Size, pos) {
 		items[n] = windowBlock{next, pos}
 		n++
 	}
@@ -354,7 +357,7 @@ func sinkWindowOf(r *ResolvedPos, os core.OS) (string, []sinkBlock) {
 			text.WriteString(separator)
 			at++
 		}
-		t, atoms := wordText(items[i].node)
+		t, atoms := inlineText(items[i].node, spokenInline)
 		t = replacer.Replace(t)
 		blocks = append(blocks, sinkBlock{at: at, pos: items[i].pos, atoms: atoms})
 		text.WriteString(t)
@@ -363,12 +366,31 @@ func sinkWindowOf(r *ResolvedPos, os core.OS) (string, []sinkBlock) {
 	return text.String(), blocks
 }
 
+// spokenBetween reports whether a block object the spoken document reads as a
+// line of its own, such as an image with alt text, stands between positions
+// from and to, so the sink's window, whose lines must follow each other there
+// (AccessibilityDocument.Value), stops before it.
+func spokenBetween(doc *Node, from, to int) bool {
+	found := false
+	doc.NodesBetween(from, to, func(n *Node, _ int, _ *Node, _ int) bool {
+		if found || n.IsTextblock() {
+			return false
+		}
+		if n.IsLeaf() && n.IsBlock() && spokenLeaf(n) != "" {
+			found = true
+		}
+		return !found
+	}, 0)
+	return found
+}
+
 // sinkPos is the document position at UTF-16 offset at of the sink's
-// text; a line's end is its textblock's.
-func (v *rv) sinkPos(at int) int {
+// text; a line's end is its textblock's. An offset within an inline
+// object's text is the object's start, or its end when up.
+func (v *rv) sinkPos(at int, up bool) int {
 	i := sort.Search(len(v.sinkBlocks), func(i int) bool { return v.sinkBlocks[i].at > at }) - 1
 	b := v.sinkBlocks[i]
-	return b.pos + b.atoms.docOffset(at-b.at)
+	return b.pos + b.atoms.docOffsetBy(at-b.at, up)
 }
 
 // sinkAt is the UTF-16 offset in the sink's text of pos, in a textblock.
@@ -404,8 +426,15 @@ func (v *rv) sinkMoved(r core.TextRange) {
 		if r.End > utf16Len(v.typed) {
 			return
 		}
+		// A caret moved into an inline object's text goes past it the way
+		// it moved.
+		from, to := v.sinkPos(r.Start, false), v.sinkPos(r.End, true)
+		if r.Start == r.End {
+			from = v.sinkPos(r.Start, r.Start > v.sinkSel.End)
+			to = from
+		}
 		v.sinkSel = r
-		if sel := TextSelectionAt(st.Doc, v.sinkPos(r.Start), v.sinkPos(r.End)); !sel.Eq(st.Selection) {
+		if sel := TextSelectionAt(st.Doc, from, to); !sel.Eq(st.Selection) {
 			v.s.Dispatch(st.Tr().SetSelection(sel))
 		}
 	})

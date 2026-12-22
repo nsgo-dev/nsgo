@@ -32,6 +32,12 @@ type mounter struct {
 	scene *touchScene
 	// frame is called when a frame the engine asked for begins.
 	frame func()
+	// clock is the time style transitions step on, the surface's
+	// clock's; nil holds them at their start.
+	clock func() time.Duration
+	// styling are the views whose style transitions run, which each frame
+	// writes again.
+	styling map[driver.NodeID]struct{}
 	// dropped records once the kinds this mounter has no case for, so the
 	// missing view is said out loud instead of vanishing in a switch.
 	dropped map[driver.ItemKind]bool
@@ -84,12 +90,18 @@ type view struct {
 	masked        bool
 	maxLength     int
 	pasteBehavior driver.PasteBehavior
-	style         driver.ViewStyle
-	text          *driver.TextContent
-	value         string
-	selection     driver.TextRange
-	selected      bool // a native selection callback has supplied selection
-	events        driver.EventMask
+	// style is the batch's, shared rather than copied; nil stands for the
+	// zero style (viewStyle).
+	style *driver.ViewStyle
+	// styled says the view was given a style, which the next one
+	// transitions from; trans is the transition running, if any.
+	styled    bool
+	trans     *driver.StyleTransition
+	text      *driver.TextContent
+	value     string
+	selection driver.TextRange
+	selected  bool // a native selection callback has supplied selection
+	events    driver.EventMask
 	// edits counts the user's edits, so a value the engine computed from an
 	// older edit is dropped instead of overwriting what was typed since.
 	edits   uint32
@@ -154,6 +166,14 @@ func (m *mounter) captureTouches(e *driver.Event) {
 	m.scene.captureTouches(e)
 }
 
+// viewStyle is v's style, read-only.
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
 // mount applies a batch and hands its operations to the render layer.
 func (m *mounter) mount(b *driver.MountBatch) {
 	m.o.reset()
@@ -182,9 +202,61 @@ func (m *mounter) mount(b *driver.MountBatch) {
 	}
 	m.reportScreenInsets()
 	m.reportTabBarSizes()
-	if m.anim != nil && m.anim.Running() {
+	if m.animating() {
 		m.s.RequestFrame()
 	}
+}
+
+// animating reports whether the animator or a style transition runs,
+// which the next frame moves.
+func (m *mounter) animating() bool {
+	return m.anim != nil && m.anim.Running() || len(m.styling) > 0
+}
+
+// now is the time style transitions step on.
+func (m *mounter) now() time.Duration {
+	if m.clock == nil {
+		return 0
+	}
+	return m.clock()
+}
+
+// setStyle gives v the style s, moving to it from what v showed when s
+// has a transition. Each frame then writes the mix MixStyles makes: a
+// lone Blur filter's radius and a clip path's edges move, and other
+// filters and a clip path to or from none change at once.
+func (m *mounter) setStyle(v *view, s *driver.ViewStyle) {
+	prev := m.shownStyle(v)
+	v.style = s
+	if !v.styled {
+		v.styled = true
+		return
+	}
+	var anim driver.AnimatedValues
+	if m.anim != nil {
+		anim, _ = m.anim.Values(v.id)
+	}
+	v.trans = driver.StartStyleTransition(v.trans, prev, *v.style, m.now(), driver.TransitionDrawn, anim)
+	if v.trans != nil {
+		if m.styling == nil {
+			m.styling = map[driver.NodeID]struct{}{}
+		}
+		m.styling[v.id] = struct{}{}
+	}
+}
+
+// shownStyle is the style v shows now, mid transition or its own,
+// without its animated values.
+func (m *mounter) shownStyle(v *view) driver.ViewStyle {
+	if v.trans == nil {
+		return *v.viewStyle()
+	}
+	st, done := v.trans.At(m.now())
+	if done {
+		v.trans = nil
+		delete(m.styling, v.id)
+	}
+	return st
 }
 
 func (m *mounter) flush() {
@@ -212,7 +284,7 @@ func (m *mounter) reportScreenInsets() {
 	}
 	safe := m.s.env.SafeArea
 	for _, v := range m.views {
-		if v == nil || v.screen == nil || v.style.Hidden || v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0 {
+		if v == nil || v.screen == nil || v.viewStyle().Hidden || v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0 {
 			continue
 		}
 		var ox, oy driver.Points
@@ -283,7 +355,7 @@ func (m *mounter) reportTabBarSizes() {
 			continue
 		}
 		var overlap driver.Edges
-		if !v.style.Hidden && rw > 0 && rh > 0 && v.frame.Size.Width > 0 && v.frame.Size.Height > 0 {
+		if !v.viewStyle().Hidden && rw > 0 && rh > 0 && v.frame.Size.Width > 0 && v.frame.Size.Height > 0 {
 			var ox, oy driver.Points
 			for p := v; p != nil && p.id != m.root; p = m.views[p.parent] {
 				ox += p.frame.Origin.X
@@ -342,9 +414,15 @@ func (m *mounter) applyAnimated() bool {
 		return false
 	}
 	changed := false
+	for id := range m.styling {
+		if v := m.views[id]; v != nil {
+			m.style(id, v.viewStyle())
+			changed = true
+		}
+	}
 	m.anim.Changed(func(id driver.NodeID, _ driver.AnimatedValues) {
 		if v := m.views[id]; v != nil {
-			m.style(id, &v.style)
+			m.style(id, v.viewStyle())
 			changed = true
 		}
 	})
@@ -367,7 +445,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 	}
 	switch it.Kind {
 	case driver.ItemCreate:
-		v := &view{id: it.ID, kind: it.View, style: driver.DefaultViewStyle}
+		v := &view{id: it.ID, kind: it.View, style: &driver.DefaultViewStyle}
 		m.views[it.ID] = v
 		if m.anim != nil {
 			m.anim.Touch(it.ID)
@@ -398,6 +476,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		if m.anim != nil {
 			m.anim.Forget(it.ID)
 		}
+		delete(m.styling, it.ID)
 		delete(m.views, it.ID)
 		m.o.op("d", it.ID)
 		if isModal {
@@ -408,16 +487,26 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 			m.anim.Apply(it.Animation())
 		}
 	case driver.ItemFrame:
+		resized := false
 		if v := m.views[it.ID]; v != nil {
+			resized = v.frame.Size != it.Frame.Size
 			v.frame = it.Frame
 		}
 		m.o.op("f", it.ID).num(float64(it.Frame.Origin.X)).num(float64(it.Frame.Origin.Y)).
 			num(float64(it.Frame.Size.Width)).num(float64(it.Frame.Size.Height))
+		// A clip path's rectangle is resolved against the view's size.
+		if v := m.views[it.ID]; v != nil && resized {
+			if st := m.shownStyle(v); st.ClipPath() != nil {
+				m.style(it.ID, v.viewStyle())
+			}
+		}
 	case driver.ItemViewStyle:
 		if v := m.views[it.ID]; v != nil {
-			v.style = *it.ViewStyle
+			m.setStyle(v, it.ViewStyle)
+			m.style(it.ID, v.viewStyle())
+		} else {
+			m.style(it.ID, it.ViewStyle)
 		}
-		m.style(it.ID, it.ViewStyle)
 	case driver.ItemText:
 		if v := m.views[it.ID]; v != nil {
 			v.text = it.Text
@@ -932,7 +1021,7 @@ func (m *mounter) saveFile(r *driver.SaveRequest, count uint32) {
 	m.s.bridge.Call("savefile", int(count), r.Name, r.MIME, base64.StdEncoding.EncodeToString(data))
 }
 
-// style writes what a view draws.
+// style writes what a view draws: s, or the view's style mid transition.
 func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 	if s == nil {
 		return
@@ -942,6 +1031,13 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 		anim, animated = m.anim.Values(id)
 	}
 	vs := *s
+	var size driver.Size
+	if v := m.views[id]; v != nil {
+		if v.trans != nil {
+			vs = m.shownStyle(v)
+		}
+		size = v.frame.Size
+	}
 	if animated {
 		vs = anim.Apply(vs)
 	}
@@ -959,7 +1055,7 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 		borderColor = s.BorderColors.Top
 	}
 	opacity := float64(s.Opacity)
-	if !animated && opacity == 0 && s.Background == 0 && radius == 0 && border == 0 && !s.Hidden && !s.Clip {
+	if !animated && opacity == 0 && s.Background == 0 && radius == 0 && border == 0 && !s.Hidden && !s.Clip && s.Effects == nil {
 		return
 	}
 	t := s.Transform
@@ -976,11 +1072,27 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 	if sy == 0 {
 		sy = 1
 	}
+	// ArkUI blurs what the view and its children draw by the widest of
+	// its blur filters; it draws no other filter.
+	var blur driver.Points
+	if s.Effects != nil {
+		_, _, blur, _ = driver.SplitFilters(s.Effects.Filters)
+	}
 	m.o.op("s", id).str(webstyle.Color(s.Background)).num(radius).num(border).
 		str(webstyle.Color(borderColor)).num(opacity).boolean(s.Hidden).
 		boolean(s.Clip).
 		num(float64(t.TranslateX)).num(float64(t.TranslateY)).
-		num(float64(sx)).num(float64(sy)).num(float64(t.Rotate))
+		num(float64(sx)).num(float64(sy)).num(float64(t.Rotate)).
+		num(float64(blur))
+	// A clip path cuts the view to a rounded rectangle in its box, which
+	// ArkUI's clipShape takes: its place and size, then its corners.
+	if cp := s.ClipPath(); cp != nil {
+		r, c := cp.Rect(size)
+		m.o.boolean(true).num(float64(r.Origin.X)).num(float64(r.Origin.Y)).num(float64(r.Size.Width)).num(float64(r.Size.Height)).
+			num(float64(c.TopLeft)).num(float64(c.TopRight)).num(float64(c.BottomRight)).num(float64(c.BottomLeft))
+	} else {
+		m.o.boolean(false)
+	}
 }
 
 // text writes a text view's content, in its style.
@@ -1006,7 +1118,8 @@ func (m *mounter) text(id driver.NodeID, t *driver.TextContent) {
 	}
 	m.o.op("t", id).str(drawnText(t.Text)).num(float64(f.Size)).num(float64(f.Weight)).
 		boolean(f.Italic).str(f.Family).str(webstyle.Color(st.Color)).
-		num(float64(st.LineHeight)).num(float64(align)).num(float64(t.MaxLines))
+		num(float64(st.LineHeight)).num(float64(align)).num(float64(t.MaxLines)).
+		num(float64(max(st.Indent, 0)))
 	if runs := textRunsJSON(t); runs != "" {
 		m.o.op("tr", id).str(runs)
 	}
@@ -1212,7 +1325,7 @@ func (m *mounter) inScrollViewports(v *view, p driver.Point) bool {
 	seen := map[driver.NodeID]bool{v.id: true}
 	for a := m.views[v.parent]; a != nil && !seen[a.id]; a = m.views[a.parent] {
 		seen[a.id] = true
-		if a.kind != driver.KindScroll && !a.style.Clip {
+		if a.kind != driver.KindScroll && !a.viewStyle().Clip {
 			continue
 		}
 		if b, _ := m.surfaceBounds(a); !holds(b, p) {

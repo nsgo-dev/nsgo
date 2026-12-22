@@ -112,7 +112,6 @@ func TabBarInset(cx *core.Scope) core.Points {
 
 // Render implements core.Node.
 func (s TabShell) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	defaultSelected := 0
 	for i, tab := range s.Tabs {
 		if tab.OnPress == nil {
@@ -202,17 +201,15 @@ func (s TabShell) Render(cx *core.Scope) core.Node {
 		}
 		return height.Get()
 	})
-	return core.View{TestID: s.TestID, Style: FillRest, StyleFunc: func() core.Style {
-		st := core.Style{Background: colors.Background(), Color: colors.Text()}
+	return core.View{TestID: s.TestID, Style: FillRest.Merge(core.Style{Background: core.ColorBackground, Color: core.ColorText}), StyleFunc: func() core.Style {
 		switch resolvedEdge() {
 		case mobile.TabBarLeading:
-			st.Direction = core.RowReverse
+			return core.Style{Direction: core.RowReverse}
 		case mobile.TabBarTrailing:
-			st.Direction = core.Row
+			return core.Style{Direction: core.Row}
 		default:
-			st.Direction = core.Column
+			return core.Style{Direction: core.Column}
 		}
-		return st
 	}, Children: []core.Node{
 		core.View{Style: FillRest, Children: sections},
 		core.View{Children: []core.Node{s.bar(cx, selected, change, form, resolvedEdge, useNative)}, OnLayout: func(b core.Bounds) {
@@ -295,7 +292,6 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 			Style: core.Style{FlexGrow: 1}, TestID: "tab-bar"}
 	}
 	drawnBar := func(cx *core.Scope) core.Node {
-		colors := ColorsOf(cx)
 		var tabs []core.Node
 		for i, tab := range s.Tabs {
 			text := tab.Text
@@ -305,7 +301,7 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 			hasText := tab.Text != "" || tab.TextFunc != nil
 			var content []core.Node
 			if tab.Icon != nil {
-				content = append(content, shellTabBadge(core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}}, tab.Badge, colors.Danger))
+				content = append(content, shellTabBadge(core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}}, tab.Badge, core.ColorDanger))
 			}
 			if hasText || tab.Icon == nil {
 				caption := core.Text{Content: text, ContentFunc: tab.TextFunc,
@@ -320,38 +316,33 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 				}
 				var node core.Node = caption
 				if tab.Icon == nil {
-					node = shellTabBadge(node, tab.Badge, colors.Danger)
+					node = shellTabBadge(node, tab.Badge, core.ColorDanger)
 				}
 				content = append(content, node)
 			}
 			itemLabel, itemLabelFunc := textBinding(tab.Label, tab.LabelFunc, tab.Text, tab.TextFunc)
 			itemStyle := core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 				Gap: 2, CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, Transition: quick}
+			if tab.Variant == ShellTabAccent {
+				itemStyle.Background = core.ColorAccent
+				itemStyle.Color = core.ColorAccentText
+				itemStyle.Hover = &core.Style{Background: core.ColorAccentHover}
+				itemStyle.Active = &core.Style{Background: core.ColorAccentPressed}
+				itemStyle.FocusVisible = FocusRing(2)
+			} else {
+				itemStyle.Color = core.ColorTextMuted
+				itemStyle.Hover = &core.Style{Color: core.ColorText}
+				itemStyle.Active = &core.Style{Background: core.ColorSurfacePressed}
+				itemStyle.FocusVisible = FocusRing(-2)
+				if tab.OnPress == nil {
+					itemStyle.Selected = &core.Style{Color: core.ColorAccent}
+				}
+			}
 			styleFunc := func() core.Style {
-				var st core.Style
-				if tab.Variant == ShellTabAccent {
-					p := cx.Palette()
-					st = core.Style{Background: p.Accent, Color: colors.OnAccent(),
-						Hover: &core.Style{Background: p.AccentHover}, Active: &core.Style{Background: p.AccentPressed},
-						FocusVisible: FocusRing(cx, 2)}
-				} else {
-					st = core.Style{Color: colors.Muted(), Hover: &core.Style{Color: colors.Text()},
-						Active: &core.Style{Background: colors.Pressed()}, FocusVisible: FocusRing(cx, -2)}
-					if tab.OnPress == nil {
-						st.Selected = &core.Style{Color: colors.Accent()}
-					}
-				}
 				if resolvedEdge() == mobile.TabBarBottom {
-					st.FlexGrow = 1
-					st.FlexBasis = core.Pt(0)
-					st.MinWidth = core.Pt(0)
-					st.MinHeight = core.Pt(RowHeight + 4)
-				} else {
-					st.MinWidth = core.Pt(56)
-					st.MinHeight = core.Pt(RowHeight + 12)
-					st.Padding = core.Symmetric(6, 4)
+					return core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(RowHeight + 4)}
 				}
-				return st
+				return core.Style{MinWidth: core.Pt(56), MinHeight: core.Pt(RowHeight + 12), Padding: core.Symmetric(6, 4)}
 			}
 			if tab.OnPress != nil {
 				tabs = append(tabs, base.Button{
@@ -372,33 +363,38 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 				Children:           content})
 		}
 		return core.View{
+			Style: core.Style{Background: core.ColorSurface},
 			StyleFunc: func() core.Style {
-				st := core.Style{Background: colors.Surface()}
 				switch resolvedEdge() {
 				case mobile.TabBarLeading:
-					st.Direction = core.Column
-					st.FlexGrow = 1
-					st.MinWidth = core.Pt(72)
-					st.Padding = core.Symmetric(8, 6)
-					st.Borders = core.Edges{Right: 1}
-					st.BorderColors = core.EdgeColors{Right: colors.Line()}
-					st.PaddingEnv = core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}
+					return core.Style{
+						Direction:    core.Column,
+						FlexGrow:     1,
+						MinWidth:     core.Pt(72),
+						Padding:      core.Symmetric(8, 6),
+						Borders:      core.Edges{Right: 1},
+						BorderColors: core.EdgeColors{Right: ColorLine},
+						PaddingEnv:   core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea},
+					}
 				case mobile.TabBarTrailing:
-					st.Direction = core.Column
-					st.FlexGrow = 1
-					st.MinWidth = core.Pt(72)
-					st.Padding = core.Symmetric(8, 6)
-					st.Borders = core.Edges{Left: 1}
-					st.BorderColors = core.EdgeColors{Left: colors.Line()}
-					st.PaddingEnv = core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Right: core.EnvSafeArea}
+					return core.Style{
+						Direction:    core.Column,
+						FlexGrow:     1,
+						MinWidth:     core.Pt(72),
+						Padding:      core.Symmetric(8, 6),
+						Borders:      core.Edges{Left: 1},
+						BorderColors: core.EdgeColors{Left: ColorLine},
+						PaddingEnv:   core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Right: core.EnvSafeArea},
+					}
 				default:
-					st.Direction = core.Row
-					st.Padding = core.Symmetric(4, 8)
-					st.Borders = core.Edges{Top: 1}
-					st.BorderColors = core.EdgeColors{Top: colors.Line()}
-					st.PaddingEnv = core.EnvEdges{Right: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}
+					return core.Style{
+						Direction:    core.Row,
+						Padding:      core.Symmetric(4, 8),
+						Borders:      core.Edges{Top: 1},
+						BorderColors: core.EdgeColors{Top: ColorLine},
+						PaddingEnv:   core.EnvEdges{Right: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea},
+					}
 				}
-				return st
 			}, Children: []core.Node{
 				base.Tabs{Label: label, LabelFunc: s.LabelFunc, TestID: "tab-bar",
 					StyleFunc: func() core.Style {
@@ -430,7 +426,6 @@ func (tab ShellTab) badgeValue(cx *core.Scope) func() core.AccessibilityValue {
 
 // sidebar is the tabs as a sidebar's rows, a Sidebar's look: each tab's icon in the accent before its text, the selected one on a faint fill of the text's color, its badge at the row's end; an action item keeps its variant.
 func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int), label string) core.Node {
-	colors := ColorsOf(cx)
 	var rows []core.Node
 	for i, tab := range s.Tabs {
 		accent := tab.Variant == ShellTabAccent
@@ -440,37 +435,36 @@ func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int),
 		}
 		var content []core.Node
 		if tab.Icon != nil {
-			content = append(content, core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(iconInk)})
+			content = append(content, core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: iconInk}})
 		}
 		text := tab.Text
 		if tab.TextFunc != nil {
 			text = ""
 		}
 		caption := core.Text{Content: text, ContentFunc: tab.TextFunc, MaxLines: 1,
-			Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(ink)}
+			Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), Color: ink}}
 		content = append(content, caption)
 		if tab.Badge != nil {
-			content = append(content, shellRowBadge(tab.Badge, colors.Danger))
+			content = append(content, shellRowBadge(tab.Badge, core.ColorDanger))
 		}
 		itemLabel, itemLabelFunc := textBinding(tab.Label, tab.LabelFunc, tab.Text, tab.TextFunc)
 		style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(32), MinWidth: core.Pt(0),
 			Padding: core.Symmetric(0, 8), CornerRadius: 8, BorderCurve: core.BorderCurveContinuous, Cursor: core.CursorDefault}
-		styleFunc := func() core.Style {
-			if accent {
-				return core.Style{Background: cx.Palette().Accent, FocusVisible: FocusRing(cx, 2)}
-			}
-			return core.Style{Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}, FocusVisible: FocusRing(cx, -2)}
+		if accent {
+			style.Background, style.FocusVisible = core.ColorAccent, FocusRing(2)
+		} else {
+			style.Selected, style.FocusVisible = &core.Style{Background: core.ColorText.Faded(0.1)}, FocusRing(-2)
 		}
 		if tab.OnPress != nil {
 			rows = append(rows, base.Button{Label: itemLabel, LabelFunc: itemLabelFunc, TestID: tab.TestID,
-				OnPress: func(core.PressEvent) { tab.OnPress() }, Style: style, StyleFunc: styleFunc, Children: content})
+				OnPress: func(core.PressEvent) { tab.OnPress() }, Style: style, Children: content})
 			continue
 		}
 		rows = append(rows, base.Tab{Label: itemLabel, LabelFunc: itemLabelFunc, TestID: tab.TestID,
 			Selected:           func() bool { return selected() == i },
 			AccessibilityValue: tab.badgeValue(cx),
 			OnPress:            func(core.PressEvent) { change(i) },
-			Style:              style, StyleFunc: styleFunc, Children: content})
+			Style:              style, Children: content})
 	}
 	// The leading safe area pads the sidebar's edge outside its width, as a bar's does; the top and bottom ones pad the rows inside the scroll view, which scroll under the status bar and home indicator, except when SidebarFooter takes the bottom edge.
 	tabsEnv := core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}
@@ -503,32 +497,32 @@ func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int),
 	}
 	return core.View{TestID: "tab-sidebar",
 		Style: core.Style{Direction: core.Column, FlexGrow: 1,
-			Borders: core.Edges{Right: 1}, PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea}},
+			Borders: core.Edges{Right: 1}, BorderColors: core.EdgeColors{Right: ColorLine}, PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea}},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: Chrome(cx), BorderColors: core.EdgeColors{Right: colors.Line()}}
+			return core.Style{Background: Chrome(cx)}
 		},
 		Children: children}
 }
 
 // shellRowBadge is a badge at the end of a sidebar's row.
-func shellRowBadge(badge func() mobile.TabBadge, color func() core.Color) core.Node {
+func shellRowBadge(badge func() mobile.TabBadge, color core.Color) core.Node {
 	return badgeMark(badge, color, core.Style{FlexShrink: core.NoShrink})
 }
 
 // badgeMark is a tab's badge placed by style: its text in a pill, or a dot, while it has one.
-func badgeMark(badge func() mobile.TabBadge, color func() core.Color, style core.Style) core.Node {
+func badgeMark(badge func() mobile.TabBadge, color core.Color, style core.Style) core.Node {
 	return core.Show{
 		When: func() bool { return badge() != (mobile.TabBadge{}) },
 		Then: func(*core.Scope) core.Node {
 			return core.View{
-				Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MaxWidth: core.Pt(56)}),
+				Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MaxWidth: core.Pt(56), Background: color}),
 				StyleFunc: func() core.Style {
 					size, padding := core.Points(16), core.Points(4)
 					if badge().Text == "" {
 						size, padding = 6, 0
 					}
 					return core.Style{Height: core.Pt(size), MinWidth: core.Pt(size), Padding: core.Symmetric(0, padding),
-						CornerRadius: size / 2, Background: color()}
+						CornerRadius: size / 2}
 				},
 				PointerEvents: core.PointerEventsNone, AccessibilityElementsHidden: func() bool { return true },
 				Children: []core.Node{core.Text{ContentFunc: func() string { return badge().Text },
@@ -539,7 +533,7 @@ func badgeMark(badge func() mobile.TabBadge, color func() core.Color, style core
 }
 
 // shellTabBadge anchors the mark to the icon or, for a text-only tab, its label.
-func shellTabBadge(face core.Node, badge func() mobile.TabBadge, color func() core.Color) core.Node {
+func shellTabBadge(face core.Node, badge func() mobile.TabBadge, color core.Color) core.Node {
 	if badge == nil {
 		return face
 	}

@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+Metin alanı gibi kendi denetimleri klavye odağını alan bir bileşen `core.NativeFocuser` uygular. `Focusable` ayarlandığında Tab öğeye ulaşır; `Focus`, `core.NativeFocusForward`, `NativeFocusBackward` veya `NativeFocusProgrammatic` alır ve kendi denetimlerinden birine odak verip vermediğini bildirir. Odak bileşenin görünümlerinden çıkana kadar öğe `OnFocus` durumunu korur, çıkınca `Blur` çalışır; ilk ve son denetimler odağı `NativeContext.FocusNext` ve `FocusPrevious` ile devreder. Şimdilik macOS, Windows, Linux, iOS ve Android yönlendirir.
+
 ### Bir pencerenin tanıtıcısı
 
 `desktop.NativeWindow(cx)`, pencere var olduğunda onun sistem tanıtıcısını verir: macOS'ta bir `NSWindow` ve pencere numarası, Windows'ta bir `HWND`, X11'de bir XID. Wayland, telefonlar ve web'de yoktur.
@@ -150,6 +152,7 @@ func (castView) Close()              {}
 - Bir özellik eşleşen setter'ı çağırır: `renderer`, `setRenderer`'ı çağırır.
 - `ref.Command("search", []any{5.0})`, `search`'ü çağırır.
 - Her `setOn…Listener` geri çağrılarını `OnEvent`'e iletir.
+- `Focusable` ayarlıyken, kendi denetimleri klavye odağını alan bir view `NativeFocuser` yerine `dev.oneo.nsgo.NsgoFocusable` uygular: `focus(int)` `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` veya 0 alır ve odağı kendi denetimlerinden birinin alıp almadığını döndürür, odak view'larından ayrılınca `blur()` çalışır, ilk ve son denetimleri odağı `NsgoView.focusPrevious(this)` ve `NsgoView.focusNext(this)` ile devreder.
 
 Sınıfı D8 ile bir `.dex` veya DEX JAR olarak derleyin ve `nsgo.yaml`'da listeleyin:
 

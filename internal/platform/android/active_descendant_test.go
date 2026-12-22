@@ -46,8 +46,8 @@ func TestWriteViewPropsActiveDescendantAndControls(t *testing.T) {
 		Controls:         &controls,
 	}
 	var legacy, modern writer
-	writeViewPropsFull(&legacy, &props, true, true, false)
-	writeViewPropsFull(&modern, &props, true, true, true)
+	writeViewPropsFull(&legacy, &props, true, true, false, false)
+	writeViewPropsFull(&modern, &props, true, true, true, false)
 
 	// ActiveDescendant (4) + Controls count (4) + 2 control IDs (8) = 16 extra bytes.
 	if len(modern.buf) != len(legacy.buf)+16 {
@@ -67,8 +67,8 @@ func TestWriteViewPropsActiveDescendantAndControls(t *testing.T) {
 	// Clearing both writes 0 active descendant and 0 controls.
 	var clearedLegacy, clearedModern writer
 	cleared := driver.ViewProps{ScrollTarget: 9, PanScrollHandoff: true}
-	writeViewPropsFull(&clearedLegacy, &cleared, true, true, false)
-	writeViewPropsFull(&clearedModern, &cleared, true, true, true)
+	writeViewPropsFull(&clearedLegacy, &cleared, true, true, false, false)
+	writeViewPropsFull(&clearedModern, &cleared, true, true, true, false)
 	if len(clearedModern.buf) != len(clearedLegacy.buf)+8 {
 		t.Fatalf("cleared props len = %d, want legacy (%d) + 8", len(clearedModern.buf), len(clearedLegacy.buf))
 	}

@@ -39,11 +39,11 @@ func (g *gallery) tv(cx *core.Scope) core.Node {
 	return core.HStack(
 		core.Style{AlignItems: core.AlignStretch}.Merge(fillPage),
 		core.VStack(
-			core.Style{Width: core.Pt(tvSidebarWidth), FlexShrink: core.NoShrink}.WithBg(core.ColorSurface).WithBorderRight(1, ui.ColorLine),
+			core.Style{Width: core.Pt(tvSidebarWidth), FlexShrink: core.NoShrink, Background: core.ColorSurface, Borders: core.Edges{Right: 1}, BorderColors: core.EdgeColors{Right: ui.ColorLine}},
 			g.tvSidebar(cx),
 		),
 		core.View{
-			Style:     fillPage.WithBg(core.ColorBackground),
+			Style:     fillPage.Merge(core.Style{Background: core.ColorBackground}),
 			StyleFunc: func() core.Style { return core.Style{Padding: core.Edges{Right: env.SafeArea().Right}} },
 			Children: []core.Node{
 				g.tvTitle(),
@@ -72,9 +72,9 @@ func tvDemos() []demo {
 // tvSidebar is every demo a TV shows, by group, the one shown selected.
 func (g *gallery) tvSidebar(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	focus := core.Style{Transform: core.Transform{Scale: 1.04}}.WithBg(core.ColorAccent).WithColor(core.ColorAccentText)
+	focus := core.Style{Transform: core.Transform{Scale: 1.04}, Background: core.ColorAccent, Color: core.ColorAccentText}
 	nodes := []core.Node{
-		core.Text{Content: tr.AppGallery(), Role: core.RoleHeader, Style: core.Style{FontSize: 38, FontWeight: core.FontWeightBold, Padding: core.Edges{Bottom: 8, Left: 16}}.WithColor(core.ColorText)},
+		core.Text{Content: tr.AppGallery(), Role: core.RoleHeader, Style: core.Style{FontSize: 38, FontWeight: core.FontWeightBold, Padding: core.Edges{Bottom: 8, Left: 16}, Color: core.ColorText}},
 	}
 	for _, grp := range allGroups() {
 		var rows []core.Node
@@ -87,10 +87,10 @@ func (g *gallery) tvSidebar(cx *core.Scope) core.Node {
 				Label:   d.title(tr),
 				TestID:  "nav-" + d.name,
 				OnPress: func(core.PressEvent) { g.selectDemo(d.name) },
-				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16, Height: core.Pt(64), Padding: core.Symmetric(0, 16), CornerRadius: 14}.Merge(core.Style{Focus: &focus}.WithColor(core.ColorText)),
+				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16, Height: core.Pt(64), Padding: core.Symmetric(0, 16), CornerRadius: 14}.Merge(core.Style{Focus: &focus, Color: core.ColorText}),
 				StyleFunc: func() core.Style {
 					if g.selected.Get() == d.name {
-						return core.Style{}.WithBg(core.ColorSurfacePressed)
+						return core.Style{Background: core.ColorSurfacePressed}
 					}
 					return core.Style{}
 				},
@@ -103,7 +103,7 @@ func (g *gallery) tvSidebar(cx *core.Scope) core.Node {
 		if len(rows) == 0 {
 			continue
 		}
-		heading := core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 24, Bottom: 4, Left: 16}}.WithColor(core.ColorTextMuted)}
+		heading := core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 24, Bottom: 4, Left: 16}, Color: core.ColorTextMuted}}
 		nodes = append(nodes, heading, core.View{TestID: "nav-group-" + grp.name, Style: core.Style{Gap: 4}, Children: rows})
 	}
 	env := cx.Env()
@@ -126,9 +126,9 @@ func (g *gallery) tvTitle() core.Node {
 		return core.Func(func(cx *core.Scope) core.Node {
 			tr := locales.For(cx)
 			return core.VStack(
-				core.Style{Gap: 4, Padding: core.Edges{Top: 60, Right: 32, Bottom: 16, Left: 48}}.WithBg(core.ColorBackground),
-				core.Text{Content: groupOf(tr, name), Style: core.Style{FontSize: 24, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorTextMuted)},
-				core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 48, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)},
+				core.Style{Gap: 4, Padding: core.Edges{Top: 60, Right: 32, Bottom: 16, Left: 48}, Background: core.ColorBackground},
+				core.Text{Content: groupOf(tr, name), Style: core.Style{FontSize: 24, FontWeight: core.FontWeightSemibold, Color: core.ColorTextMuted}},
+				core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 48, FontWeight: core.FontWeightBold, Color: core.ColorText}},
 			)
 		})
 	})

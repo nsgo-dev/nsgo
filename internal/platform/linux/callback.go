@@ -42,16 +42,16 @@ var (
 	cbScrollDecelerate uintptr
 	cbKeyPressed       uintptr
 	cbKeyReleased      uintptr
-	cbModifiers        uintptr
 	cbPinchTimeout     uintptr
 
-	cbCaretBlink      uintptr
-	cbEntryChanged    uintptr
-	cbEntryActivate   uintptr
-	cbEntryFocusEnter uintptr
-	cbEntryFocusLeave uintptr
-	cbControlFocus    uintptr
-	cbAlertChosen     uintptr
+	cbCaretBlink                            uintptr
+	cbEntryChanged                          uintptr
+	cbEntryActivate                         uintptr
+	cbEntryFocusEnter                       uintptr
+	cbEntryFocusLeave                       uintptr
+	cbControlFocus                          uintptr
+	cbComponentFocusIn, cbComponentFocusOut uintptr
+	cbAlertChosen                           uintptr
 
 	cbWebLoadChanged         uintptr
 	cbWebLoadFailed          uintptr
@@ -167,7 +167,6 @@ func init() {
 	cbScrollDecelerate = newCallback(scrollDecelerateCallback)
 	cbKeyPressed = newCallback(keyPressedCallback)
 	cbKeyReleased = newCallback(keyReleasedCallback)
-	cbModifiers = newCallback(modifiersCallback)
 	cbPinchTimeout = newCallback(pinchTimeoutCallback)
 
 	cbCaretBlink = newCallback(caretBlinkCallback)
@@ -176,6 +175,8 @@ func init() {
 	cbEntryFocusEnter = newCallback(entryFocusEnterCallback)
 	cbEntryFocusLeave = newCallback(entryFocusLeaveCallback)
 	cbControlFocus = newCallback(controlFocusCallback)
+	cbComponentFocusIn = newCallback(componentFocusInCallback)
+	cbComponentFocusOut = newCallback(componentFocusOutCallback)
 	cbAlertChosen = newCallback(alertChosenCallback)
 
 	cbShield = newCallback(shieldCallback)

@@ -48,7 +48,7 @@ func sensorsCard(cx *core.Scope) core.Node {
 			button(tr.SystemSensorsBackground(), "sensor-background", func() { startLocation(true) }),
 			button(tr.SystemSensorsStop(), "sensor-stop", func() { tracking.Stop(); moving.Stop() }),
 		}},
-		core.Text{ContentFunc: location.Get, TestID: "sensor-location", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: location.Get, TestID: "sensor-location", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		ui.Wrap{Children: []core.Node{
 			button(tr.SystemSensorsAccelerometer(), "sensor-accelerometer", func() {
 				moving.Stop()
@@ -69,6 +69,6 @@ func sensorsCard(cx *core.Scope) core.Node {
 				fail(err)
 			}),
 		}},
-		core.Text{ContentFunc: motion.Get, TestID: "sensor-motion", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: motion.Get, TestID: "sensor-motion", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 	}}
 }

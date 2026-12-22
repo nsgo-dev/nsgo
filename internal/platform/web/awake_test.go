@@ -76,3 +76,41 @@ func TestScreenAwakeFollowsPageVisibility(t *testing.T) {
 		t.Fatal("a request that settled after its release kept the display awake")
 	}
 }
+
+func TestScreenWakeLockAllowedReadsTheFramePolicy(t *testing.T) {
+	g := js.Global()
+	doc := g.Get("document")
+	if !doc.Truthy() {
+		t.Skip("requires a browser")
+	}
+	if !screenWakeLockAllowed(doc) {
+		t.Fatal("the top-level page may not request a wake lock")
+	}
+	frame := func(allow string) js.Value {
+		f := doc.Call("createElement", "iframe")
+		f.Call("setAttribute", "allow", allow)
+		f.Set("srcdoc", "<!doctype html>")
+		loaded := make(chan struct{})
+		onLoad := js.FuncOf(func(js.Value, []js.Value) any { close(loaded); return nil })
+		defer onLoad.Release()
+		f.Call("addEventListener", "load", onLoad, map[string]any{"once": true})
+		doc.Get("body").Call("append", f)
+		t.Cleanup(func() { f.Call("remove") })
+		select {
+		case <-loaded:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out loading the frame")
+		}
+		return f.Get("contentDocument")
+	}
+	denied := frame("screen-wake-lock 'none'")
+	if !denied.Get("permissionsPolicy").Truthy() && !denied.Get("featurePolicy").Truthy() {
+		t.Skip("requires a browser exposing the document's Permissions Policy")
+	}
+	if screenWakeLockAllowed(denied) {
+		t.Fatal("a frame denied screen-wake-lock may request a wake lock")
+	}
+	if !screenWakeLockAllowed(frame("screen-wake-lock")) {
+		t.Fatal("a frame delegated screen-wake-lock may not request a wake lock")
+	}
+}

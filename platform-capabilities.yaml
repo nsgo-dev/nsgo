@@ -207,14 +207,18 @@ domains:
     contract: >
       Ref.Focus moves focus only to mounted, enabled, visible, focus-eligible
       views in the active modal; Ref.Blur and unmounting a focused view always
-      clear focus and emit EventBlur so no stale NodeID retains focus.
+      clear focus and emit EventBlur so no stale NodeID retains focus. Where a
+      platform sets Environment.TreeOrder, ItemTreeOrder keeps Tab in the
+      tree's order when a ZIndex stacks siblings in another.
     items:
       - ItemFocus
       - ItemBlur
       - ItemDismissKeyboard
+      - ItemTreeOrder
     targets:
       macos:
         status: supported
+        notes: AppKit's key view loop is geometric; a FocusScope's Tab follows the stacking order (#5278).
       ios:
         status: partial
         notes: Text fields and explicitly focused pressable/Focusable views accept Ref.Focus and hardware-keyboard Return/Space activation; general desktop Tab traversal between arbitrary views is platform-gated.
@@ -236,6 +240,7 @@ domains:
         status: supported
       web:
         status: supported
+        notes: Tab follows the DOM, which is the stacking order; ItemTreeOrder is not used yet (#5277).
       tui:
         status: supported
         notes: Full keyboard Tab/Shift+Tab focus traversal across inputs and pressable/Focusable views inside the terminal grid.

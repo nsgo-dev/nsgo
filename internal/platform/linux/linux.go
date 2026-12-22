@@ -319,6 +319,7 @@ type window struct {
 	heldKeys             bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
 	heldMouse            bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
 	mouseHeld            map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
+	aux                  driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
 	mouseClicks          map[driver.MouseButton]buttonClicks
 	lastPointerDevice    uintptr                // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)
 	device               driver.PointerState    // the pen behind the pointer event being handled, zero for the mouse (pen.go)
@@ -462,10 +463,16 @@ type window struct {
 	wheelGesture bool
 	// roles are the accessible roles of the views the batch being applied
 	// creates (access.go).
-	roles           map[driver.NodeID]int32
-	longPress       uint64 // counts long presses waited for, to cancel the last
-	focus           *view  // the entry with keyboard focus
-	controlFocus    *view  // the ordinary widget with keyboard focus
+	roles     map[driver.NodeID]int32
+	longPress uint64 // counts long presses waited for, to cancel the last
+	focus     *view  // the entry with keyboard focus
+	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
+	treeOrders   map[*view][]driver.NodeID
+	controlFocus *view // the ordinary widget with keyboard focus
+	// nativeFocus is the native view whose component holds the focus, focusDir the direction Tab moves the focus to a view in now, and adoptingFocus set while a component's widget took it by itself (nativefocus.go).
+	nativeFocus     *view
+	focusDir        driver.NativeFocusDirection
+	adoptingFocus   bool
 	focusScopeCache *view
 	focusScopeValid bool
 	modalCount      int // live KindModal views in this window
@@ -664,7 +671,7 @@ func newWindow(opts Options, embedded bool) *window {
 		textGate: newTextWaitGate(),
 
 		actionRefs: map[uintptr]menuRef{},
-		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CanStartDrag: true, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
+		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, AccessibilityDocuments: true, CanStartDrag: true, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
 		components: opts.Components,
 		epoch:      time.Now(),
 		embedded:   embedded,
@@ -2051,6 +2058,15 @@ func (w *window) apply(b *driver.MountBatch) {
 					w.present(v)
 				}
 			}
+		case driver.ItemTreeOrder:
+			if order := it.TreeOrder(); len(order) > 0 {
+				if w.treeOrders == nil {
+					w.treeOrders = map[*view][]driver.NodeID{}
+				}
+				w.treeOrders[v] = order
+			} else {
+				delete(w.treeOrders, v)
+			}
 		case driver.ItemRemove:
 			oldParent := v.parent
 			detached.Detach(&v.parent)
@@ -2069,6 +2085,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemDelete:
 			w.animator.Forget(v.id)
+			delete(w.treeOrders, v)
 			isModal := v.kind == driver.KindModal
 			oldParent := v.parent
 			hadBlend := v.viewStyle().BlendMode != driver.BlendNormal
@@ -2156,10 +2173,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			inv, allocSelf := classifyStyleInvalidation(oldStyle, v.viewStyle(), hadTransition, v.transition != nil)
 			w.invalidate(v, inv)
-			if allocSelf && v.widget != 0 {
-				w.queueAllocate(v.widget)
-			}
-			if v.viewStyle().Transform.RasterScale() != oldStyle.Transform.RasterScale() {
+			if allocSelf {
+				if v.widget != 0 {
+					w.queueAllocate(v.widget)
+				}
 				w.redrawCanvasesUnder(v)
 			}
 			if v.viewStyle().Cursor != oldStyle.Cursor || v.viewStyle().CursorImage != oldStyle.CursorImage {
@@ -2246,12 +2263,16 @@ func (w *window) apply(b *driver.MountBatch) {
 				oldSel := v.viewProps().Selectable
 				oldArea := v.viewProps().SelectionArea
 				oldAcceptsValue := v.viewProps().AcceptsValueDrop
+				oldDocument := v.viewProps().Document
 				if v.viewProps().LabelledBy != it.ViewProps.LabelledBy ||
 					v.viewProps().ActiveDescendant != it.ViewProps.ActiveDescendant ||
 					v.viewProps().Controls != it.ViewProps.Controls {
 					labels = append(labels, v)
 				}
 				v.props = it.ViewProps
+				if oldDocument != v.viewProps().Document {
+					accessDocumentChanged(v, oldDocument)
+				}
 				w.keyframeChanged(v)
 				if v.viewProps().Disabled && w.drop.over == v {
 					w.setDropOver(nil)

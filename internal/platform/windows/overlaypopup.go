@@ -79,6 +79,11 @@ type overlayPopup struct {
 	// pressed says a mouse button went down in the popup and has not come
 	// up.
 	pressed bool
+	// backdrop draws the system's blur under the overlay's material views
+	// (hostbackdrop.go), made with the first; noBackdrop says it could not
+	// be.
+	backdrop   *hostBackdrop
+	noBackdrop bool
 }
 
 // syncPopups runs after each batch and as the window moves or changes
@@ -252,6 +257,10 @@ func (p *overlayPopup) close() {
 	w := p.w
 	w.overlayPopups = slices.DeleteFunc(w.overlayPopups, func(q *overlayPopup) bool { return q == p })
 	delete(popupWindows, p.hwnd)
+	if p.backdrop != nil {
+		p.backdrop.release()
+		p.backdrop = nil
+	}
 	if p.swap != nil {
 		p.swap.release()
 		p.swap = nil
@@ -418,6 +427,10 @@ func (p *overlayPopup) draw(g *gfx) bool {
 	dc.call(rtBeginDraw)
 	pt := newPainter(w, g)
 	pt.popup = p.v
+	var materials []backdropPlacement
+	if !p.noBackdrop && hostBackdrops() {
+		pt.backdrops = &materials
+	}
 	pt.targetWidth, pt.targetHeight, pt.targetAlpha = p.swap.width, p.swap.height, true
 	pt.setTransform(identity)
 	clear := colorF{}
@@ -438,7 +451,23 @@ func (p *overlayPopup) draw(g *gfx) bool {
 		}
 		return false
 	}
+	p.placeBackdrop(materials, float32(width), float32(height))
 	return true
+}
+
+// placeBackdrop shows the system's blur where the frame drew material
+// views, making the popup's host backdrop with the first.
+func (p *overlayPopup) placeBackdrop(at []backdropPlacement, width, height float32) {
+	if p.backdrop == nil {
+		if len(at) == 0 || p.noBackdrop {
+			return
+		}
+		if p.backdrop = newHostBackdrop(p.hwnd); p.backdrop == nil {
+			p.noBackdrop = true
+			return
+		}
+	}
+	p.backdrop.place(at, width, height)
 }
 
 // takesPointer reports whether p takes the pointer at screen pixel at: over

@@ -109,16 +109,14 @@ var scrim = core.Style{Background: Black(0.4)}
 // surface is what every popup is drawn on, read in a StyleFunc: a card
 // with the soft shadow of what floats.
 func surface(cx *core.Scope) core.Style {
-	colors := ColorsOf(cx)
-	return core.Style{Background: colors.Surface(), Color: colors.Text(), CornerRadius: RadiusCard, BorderCurve: core.BorderCurveContinuous,
-		BorderWidth: 1, BorderColor: colors.Border(), Shadows: FinOf(cx).Menu().Shadows}
+	return core.Style{Background: core.ColorSurface, Color: core.ColorText, CornerRadius: RadiusCard, BorderCurve: core.BorderCurveContinuous,
+		BorderWidth: 1, BorderColor: core.ColorBorder, Shadows: FinOf(cx).Menu().Shadows}
 }
 
 // sheetPanel is a popup as a sheet at side, rounded where it meets the
 // app, read in a StyleFunc.
 func sheetPanel(cx *core.Scope, side core.Placement) core.Style {
-	colors := ColorsOf(cx)
-	s := core.Style{Background: colors.Surface(), Color: colors.Text(), Shadows: FinOf(cx).Menu().Shadows}
+	s := core.Style{Background: core.ColorSurface, Color: core.ColorText, Shadows: FinOf(cx).Menu().Shadows}
 	const r = 16
 	switch side {
 	case core.PlaceTop:
@@ -136,35 +134,17 @@ func sheetPanel(cx *core.Scope, side core.Placement) core.Style {
 	return s
 }
 
-// sheetContent is a sheet's padded content at side, a grabber over it at
-// the bottom, clear of the safe area.
-func sheetContent(cx *core.Scope, side core.Placement, children []core.Node, noGrabber bool, style core.Style, styleFunc func() core.Style) []core.Node {
+// sheetContent is a bottom sheet's padded content, clear of the safe
+// area, under the grabber the sheet draws when grabber is set.
+func sheetContent(children []core.Node, grabber bool, style core.Style, styleFunc func() core.Style) []core.Node {
 	pad := core.All(16)
-	var out []core.Node
-	if side == core.PlaceBottom && !noGrabber {
-		pad.Top = 8
-		out = append(out, core.View{
-			Style: core.Style{
-				AlignSelf:    core.AlignCenter,
-				Width:        core.Pt(36),
-				Height:       core.Pt(5),
-				CornerRadius: 3,
-				Margin:       core.Edges{Bottom: 8},
-			}.WithBg(core.ColorBorder),
-		})
+	if grabber {
+		// The grabber stands 8 points from the top; the content keeps
+		// the 8 points and gap it had below it.
+		pad.Top = 8 + 12
 	}
-	safe := core.EnvEdges{Bottom: core.EnvSafeArea}
-	switch side {
-	case core.PlaceTop:
-		safe = core.EnvEdges{Top: core.EnvSafeArea, Right: core.EnvSafeArea, Left: core.EnvSafeArea}
-	case core.PlaceLeft:
-		safe = core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea, Left: core.EnvSafeArea}
-	case core.PlaceRight:
-		safe = core.EnvEdges{Top: core.EnvSafeArea, Right: core.EnvSafeArea, Bottom: core.EnvSafeArea}
-	}
-	contentStyle := core.Style{Padding: pad, PaddingEnv: safe, Gap: 12, FlexShrink: core.Shrink(1)}.Merge(style)
-	return []core.Node{core.View{Style: contentStyle, StyleFunc: styleFunc,
-		Children: append(out, children...)}}
+	contentStyle := core.Style{Padding: pad, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Gap: 12, FlexShrink: core.Shrink(1)}.Merge(style)
+	return []core.Node{core.View{Style: contentStyle, StyleFunc: styleFunc, Children: children}}
 }
 
 // tooltipBubble is a tooltip's look: content in the page's color on a
@@ -174,22 +154,22 @@ func tooltipBubble(cx *core.Scope, content string, contentFunc func() string) co
 }
 
 func tooltipBubbleShortcut(cx *core.Scope, content string, contentFunc func() string, shortcut string) core.Node {
-	label := core.Text{Content: content, ContentFunc: contentFunc, Style: TypeCaption.WithColor(core.ColorBackground)}
+	label := core.Text{Content: content, ContentFunc: contentFunc, Style: TypeCaption.Merge(core.Style{Color: core.ColorBackground})}
 	if shortcut == "" {
-		return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280)}.WithBg(core.ColorText),
+		return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280), Background: core.ColorText},
 			StyleFunc: func() core.Style {
 				return core.Style{Shadows: FinOf(cx).Raised().Shadows}
 			},
 			Children: []core.Node{label}}
 	}
-	label.Style = TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).WithColor(core.ColorBackground)
+	label.Style = TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorBackground})
 	key := core.Show{
 		When: func() bool { return showShortcuts(cx) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.Text{
 				ContentFunc: func() string { return cx.KeyLabel(shortcut) },
 				MaxLines:    1,
-				Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}).WithColor(core.ColorBackground.Faded(0.6)),
+				Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink, Color: core.ColorBackground.Faded(0.6)}),
 			}
 		},
 	}
@@ -197,7 +177,8 @@ func tooltipBubbleShortcut(cx *core.Scope, content string, contentFunc func() st
 		Style: core.Style{
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 			CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280),
-		}.WithBg(core.ColorText),
+			Background: core.ColorText,
+		},
 		StyleFunc: func() core.Style {
 			return core.Style{Shadows: FinOf(cx).Raised().Shadows}
 		},
@@ -210,10 +191,11 @@ func glyph(svg func() *core.SVG, size core.Points) core.Icon {
 	return core.Icon{SVGFunc: svg, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}}
 }
 
-// CardStyle is a card's surface, flat, read in a
-// StyleFunc.
-func CardStyle(cx *core.Scope) core.Style {
-	colors := ColorsOf(cx)
-	return core.Style{Background: colors.Surface(), CornerRadius: RadiusCard, BorderCurve: core.BorderCurveContinuous,
-		BorderWidth: 1, BorderColor: colors.Border()}
+// CardStyle is a card's flat bordered surface.
+var CardStyle = core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: RadiusCard,
+	BorderCurve:  core.BorderCurveContinuous,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
 }

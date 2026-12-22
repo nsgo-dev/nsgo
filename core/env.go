@@ -55,6 +55,7 @@ type Env struct {
 	canLookUp                                      *Signal[bool]
 	canQuickLook                                   *Signal[bool]
 	canDockPanels                                  *Signal[bool]
+	popupMaterials                                 *Signal[bool]
 	windowCapabilities                             *Signal[WindowCapabilities]
 	level, place                                   *Signal[bool]
 	workspaces                                     *Signal[bool]
@@ -115,6 +116,7 @@ type Env struct {
 	canWatchPointer   *Signal[bool]
 	canStartDrag      *Signal[bool]
 	customCursor      *Signal[bool]
+	documents         *Signal[bool]
 	canRenderDrawings *Signal[bool]
 	wideColor         *Signal[bool]
 	secureRandom      *Signal[bool]
@@ -209,6 +211,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		canLookUp:                 f(),
 		canQuickLook:              f(),
 		canDockPanels:             f(),
+		popupMaterials:            f(),
 		windowCapabilities:        NewSignal(cx, WindowCapabilities{}),
 		level:                     f(),
 		place:                     f(),
@@ -260,6 +263,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		canWatchPointer:           f(),
 		canStartDrag:              f(),
 		customCursor:              f(),
+		documents:                 f(),
 		canRenderDrawings:         f(),
 		wideColor:                 f(),
 		secureRandom:              NewSignal(cx, true),
@@ -399,6 +403,7 @@ func (e *Env) set(v Environment) {
 		wc.DockPanels = v.CanDockPanels || v.WindowCapabilities.DockPanels
 	}
 	e.canDockPanels.Set(wc.DockPanels)
+	e.popupMaterials.Set(v.PopupMaterials && !v.Simulated)
 	e.windowCapabilities.Set(wc)
 	e.workspaces.Set(v.CanSetWindowWorkspaces)
 	e.configured = true
@@ -450,6 +455,7 @@ func (e *Env) set(v Environment) {
 	e.canWatchPointer.Set(v.CanWatchPointer && !v.Simulated)
 	e.canStartDrag.Set(supportsDragSession(v))
 	e.customCursor.Set(supportsCustomCursor(v))
+	e.documents.Set(v.AccessibilityDocuments)
 	e.canRenderDrawings.Set(v.CanRenderDrawings)
 	e.wideColor.Set(v.WideColor)
 	e.secureRandom.Set(!v.WeakRandom)
@@ -700,6 +706,9 @@ func (e *Env) CanPlaceWindows() bool { return e.place.Get() }
 
 // CanDockPanels reports whether desktop.PanelOptions.Dock can attach a panel to a display's usable edge. Wayland needs gtk4-layer-shell and a compositor implementing layer-shell; an explicit display must still be connected.
 func (e *Env) CanDockPanels() bool { return e.canDockPanels.Get() }
+
+// PopupMaterials reports whether a popup shown past its window, such as a menu or a popover, draws a view's Style.BackdropMaterial (with a backdrop blur) as the system's material of what is behind it: on macOS, and on Windows 11 or later. Elsewhere such a blur reads only the popup's own pixels, so a translucent popup should stay opaque.
+func (e *Env) PopupMaterials() bool { return e.popupMaterials.Get() }
 
 // WindowCapabilities reports what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own scope or a tray icon's before any window opens: the core's part of desktop.Capabilities, which apps use.
 func (e *Env) WindowCapabilities() WindowCapabilities { return e.windowCapabilities.Get() }
@@ -1007,6 +1016,9 @@ func (e *Env) WideColor() bool { return e.wideColor.Get() }
 
 // HasSecureRandom reports whether crypto/rand, and everything seeded from it (keys, nonces, tokens, math/rand/v2's default source), reads cryptographically secure bytes here. It is true on every target but a mini program or mini game on a host without a secure random source: Alipay, Douyin's sandbox, a Douyin base library before 2.87.0, and Douyin mini games, whose API documents none. There the app still starts, but crypto/rand serves ChaCha20 seeded from weak entropy (the time, performance.now and Math.random), which an attacker who can guess when the app started may reproduce; an app that makes secrets should make them on its server, or refuse the feature, when this is false.
 func (e *Env) HasSecureRandom() bool { return e.secureRandom.Get() }
+
+// ReadsAccessibilityDocuments reports whether screen readers here read Input.AccessibilityDocument, so a custom editor builds its document only where it is read: true on macOS, iOS, Windows, Linux, Android and the web.
+func (e *Env) ReadsAccessibilityDocuments() bool { return e.documents.Get() }
 
 // CanStartDrag reports whether desktop.StartDrag can begin an explicit native
 // desktop value drag session on this surface: true on macOS and Linux, false

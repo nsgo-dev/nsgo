@@ -54,6 +54,8 @@ ui.Field{DefaultValue: "Untitled", Style: core.Style{FontSize: 24, FontWeight: u
 
 `Ref` focuses and blurs the field, moves its selection (`SetSelection`), replaces the selection or inserts at the caret as one edit (`InsertText`), ends an input method's composition (`CommitComposition`), and runs the edit menu's actions (`Cut`, `Copy`, `Paste`, `SelectAll`, `Undo`, `Redo`). `OnFocus`, `OnBlur`, `OnKeyPress`, `OnPaste` and `OnSelectionChange` follow what the user does.
 
+When [sending a draft](../forms.md#sending-a-draft) mid-composition, wait for `OnCompositionChange` with `Composing: false` after `Ref.CommitComposition` before reading or clearing the field.
+
 The field shows the platform's edit menu. Put it in a `ui.ContextMenu`'s `Trigger`, or set `OnContextMenu`, to show your own instead. Selection stays native. `Ref.EditActions` says what the platform's menu would have offered when it opened:
 
 ```go
@@ -89,7 +91,7 @@ core.VStack(core.Style{Gap: 4},
 				err.Set("")
 			}
 		}},
-	core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12}.WithColor(core.ColorDanger)},
+	core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12, Color: core.ColorDanger}},
 )
 ```
 

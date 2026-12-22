@@ -37,6 +37,8 @@ core.View{
 }
 ```
 
+Un champ de texte qui a le focus transmet Tab et Maj+Tab (champs d’une ligne uniquement) ainsi que F1–F24 à l’`OnKeyDown` des vues qui l’entourent, la plus proche d’abord, avant que son propre Tab ne déplace le focus. Il garde toutes les autres touches et n’en transmet aucune pendant qu’une méthode de saisie compose.
+
 ## Touches et boutons de souris
 
 Les jeux interrogent plutôt les touches : `core.KeyHeld(cx, "left")` et `core.KeysDown(cx)` lisent ce qui est maintenu, dans une boucle d'images :
@@ -57,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` lit une position physique, quelle que soit la disposition ; `core.KeyCodeLabel` donne son libellé sur le clavier de l'utilisateur.
 - `View.OnMouseDown` et `OnMouseUp` rapportent chaque bouton de souris sur ordinateur et le web ; `core.MouseButtonHeld` les interroge.
+- `View.OnAuxClick` reçoit un clic du bouton droit, du milieu, précédent, suivant ou d'un autre après `OnMouseUp`, sauf si un menu contextuel le prend.
 
 ## Verrouillage du pointeur
 

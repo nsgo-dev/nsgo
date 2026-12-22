@@ -90,20 +90,20 @@ func Root(cx *core.Scope) core.Node {
 	}
 
 	return core.VStack(
-		core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}.WithBg(core.ColorBackground),
+		core.Style{FlexGrow: 1, Background: core.ColorBackground, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
 		core.Text{Content: "Todos", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
 		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
 			ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "What needs doing?",
 				OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
 			ui.Button{Text: "Add", Icon: lucide.Plus, OnPress: add, TestID: "add"},
 		),
-		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		core.List{
 			Count:         func() int { return len(items.Get()) },
 			Key:           func(i int) any { return items.Get()[i].id },
 			EstimatedSize: 44,
 			Style:         core.Style{FlexGrow: 1},
-			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
 				current := func() todo { return items.Get()[row.Index()] }
 				return core.View{
@@ -135,7 +135,7 @@ func Root(cx *core.Scope) core.Node {
 - **Представления раскладываются flexbox.** Корневой `core.View` заполняет окно с `FlexGrow: 1`; строка ввода задаёт `Direction: core.Row`.
 - **Поле управляемое.** `draft.Get` — его значение, а `draft.Set` принимает каждое изменение. `OnSubmit` добавляет задачу по Return.
 - `core.List` повторно использует ячейки. Текст, отметка, тестовый идентификатор и обработчики действий получают текущую задачу через `current()`. Если список пуст, виден `Empty`.
-- **`ui` даёт оформление.** Его элементы управления следуют теме, светлой или тёмной. `ui.ColorsOf(cx)` даёт те же цвета для того, что приложение рисует само.
+- **`ui` даёт оформление.** Его элементы управления следуют теме, светлой или тёмной. `core.Color*` и `ui.Color*` дают те же цвета темы в `core.Style` для представлений, которые приложение стилизует само.
 
 ## Протестировать
 

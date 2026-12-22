@@ -45,17 +45,12 @@ type BoxShadow struct {
 	Blur   Points
 	Spread Points
 	Color  Color
-	// DeferredColor, when set, overrides Color and resolves against the
-	// view's text color during style resolution. Backends only see
-	// resolved shadows with DeferredColor unset.
-	DeferredColor DeferredColor
-	Inset         bool
+	Inset  bool
 }
 
 // Equal reports whether s and o describe the same shadow.
 func (s BoxShadow) Equal(o BoxShadow) bool {
-	return s.Offset == o.Offset && s.Blur == o.Blur && s.Spread == o.Spread &&
-		s.Color == o.Color && s.Inset == o.Inset && s.DeferredColor.Equal(o.DeferredColor)
+	return s == o
 }
 
 // WriteHash writes a structural hash of s into h.
@@ -65,7 +60,6 @@ func (s BoxShadow) WriteHash(h *maphash.Hash) {
 	maphash.WriteComparable(h, s.Spread)
 	maphash.WriteComparable(h, s.Color)
 	maphash.WriteComparable(h, s.Inset)
-	s.DeferredColor.WriteHash(h)
 }
 
 // Ring returns the shadow Tailwind's ring utilities draw: a solid line

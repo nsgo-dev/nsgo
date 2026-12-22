@@ -58,13 +58,12 @@ type FormRow struct {
 
 // Render implements core.Node.
 func (r FormRow) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
-	tint := colors.Text
+	tint := core.ColorText
 	switch r.Variant {
 	case FormRowAccent:
-		tint = colors.Accent
+		tint = core.ColorAccent
 	case FormRowDanger:
-		tint = colors.Danger
+		tint = core.ColorDanger
 	}
 	var children []core.Node
 	width := r.leadingWidth()
@@ -77,16 +76,16 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 			fill = core.ColorDanger
 		}
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(width), Height: core.Pt(width), FlexShrink: core.NoShrink,
-			CornerRadius: width / 4, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(fill),
-			Children: []core.Node{core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(width * 14 / formIconTile), Height: core.Pt(width * 14 / formIconTile)}.WithColor(core.ColorAccentText)}}})
+			CornerRadius: width / 4, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Background: fill,
+		},
+			Children: []core.Node{core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(width * 14 / formIconTile), Height: core.Pt(width * 14 / formIconTile), Color: core.ColorAccentText}}}})
 	}
-	texts := []core.Node{core.Text{Content: r.Title, ContentFunc: r.TitleFunc, MaxLines: r.TitleMaxLines, Style: TypeBody.Merge(r.TitleStyle),
-		StyleFunc: func() core.Style { return core.Style{Color: cmp.Or(r.TitleStyle.Color, tint())} }}}
+	texts := []core.Node{core.Text{Content: r.Title, ContentFunc: r.TitleFunc, MaxLines: r.TitleMaxLines, Style: TypeBody.Merge(core.Style{Color: tint}).Merge(r.TitleStyle)}}
 	if r.Detail != "" || r.DetailFunc != nil {
 		texts = append(texts, core.Show{When: func() bool { return textValue(r.Detail, r.DetailFunc) != "" }, Then: func(*core.Scope) core.Node {
 			return core.Text{Content: r.Detail, ContentFunc: r.DetailFunc,
-				Style:     core.Style{FontSize: 11.5, FontWeight: Regular, LineHeight: 15}.Merge(r.DetailStyle),
-				StyleFunc: func() core.Style { return core.Style{Color: cmp.Or(r.DetailStyle.Color, colors.Muted())} }}
+				Style: core.Style{FontSize: 11.5, FontWeight: Regular, LineHeight: 15, Color: core.ColorTextMuted}.Merge(r.DetailStyle)}
 		}})
 	}
 	if r.Below != nil {
@@ -97,26 +96,27 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 		children = append(children, core.Text{
 			ContentFunc: r.Value,
 			MaxLines:    1,
-			Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted),
+			Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted},
 		})
 	}
 	if r.Control != nil {
 		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{r.Control}})
 	}
 	if r.OnPress != nil && r.Role != core.RoleRadio && r.Variant == FormRowDefault {
-		children = append(children, core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}.WithColor(ColorFaint)})
+		children = append(children, core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: ColorFaint}})
 	}
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap, MinHeight: core.Pt(cmp.Or(r.MinHeight, formRowHeightFor(cx))),
 		Padding: core.Symmetric(6, formRowPad)}
 	label, labelFunc := textBinding(r.Label, r.LabelFunc, r.Title, r.TitleFunc)
 	if r.Role == core.RoleRadio {
+		style.FocusVisible = FocusRing(-2)
 		style.Disabled = Dimmed()
 		return base.Radio{Label: label, LabelFunc: labelFunc, TestID: r.TestID, Checked: r.Checked, Disabled: r.Disabled,
 			OnChange: func(bool) {
 				if r.OnPress != nil {
 					r.OnPress()
 				}
-			}, Style: style, StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, -2)} },
+			}, Style: style,
 			Children: children}
 	}
 	if r.OnPress == nil {
@@ -125,12 +125,11 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 		}
 		return core.View{TestID: r.TestID, Role: r.Role, Label: label, LabelFunc: labelFunc, Style: style, Children: children}
 	}
+	style.Active = &core.Style{Background: core.ColorSurfaceHover}
+	style.FocusVisible = FocusRing(-2)
 	style.Disabled = Dimmed()
 	return base.Button{Role: r.Role, Label: label, LabelFunc: labelFunc, TestID: r.TestID, Disabled: r.Disabled, OnPress: func(core.PressEvent) { r.OnPress() },
-		Style: style,
-		StyleFunc: func() core.Style {
-			return core.Style{Active: &core.Style{Background: colors.Hover()}, FocusVisible: FocusRing(cx, -2)}
-		},
+		Style:    style,
 		Children: children}
 }
 

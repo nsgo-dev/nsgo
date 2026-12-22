@@ -56,6 +56,30 @@ func Fragment(dst vec4, pos vec2) vec4 {
 `
 )
 
+// SparseShader draws green with SparseImages, red if the empty slot has
+// a size, blue if it has color or alpha, and black if either image is lost.
+const SparseShader = `package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	size := image1Size()
+	if size.x != 0 || size.y != 0 {
+		return vec4(1, 0, 0, 1)
+	}
+	blank := image1At(vec2(0.5, 0.5))
+	if dot(blank, blank) != 0 {
+		return vec4(0, 0, 1, 1)
+	}
+	frame := image0At(vec2(0.5, 0.5))
+	aux := image2At(vec2(1.5, 0.5))
+	return vec4(0, frame.a * aux.g, 0, 1)
+}
+`
+
+// SparseImages leaves image1 unbound between two different pixel buffers.
+func SparseImages() []driver.ImageSource {
+	return []driver.ImageSource{{Pixels: Checkerboard(1, 1)}, {}, {Pixels: Checkerboard(2, 1)}}
+}
+
 // SDFDisc is a 32 by 32 signed distance field of a disc 10 texels in
 // radius at its center, in its red channel: 0.5 on the edge, a texel
 // adding 1/16 inside.

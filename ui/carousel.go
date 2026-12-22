@@ -37,7 +37,6 @@ type Carousel struct {
 
 // Render implements core.Node.
 func (c Carousel) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	n := max(c.Count, 0)
 	animate := !ReduceMotion(cx)
 	width := core.NewSignal(cx, core.Points(0))
@@ -96,27 +95,23 @@ func (c Carousel) Render(cx *core.Scope) core.Node {
 		}}
 	dots := make([]core.Node, 0, n)
 	for i := range n {
-		dot := core.Style{Height: core.Pt(6), Width: core.Pt(6), CornerRadius: RadiusFull}
+		dot := core.Style{Height: core.Pt(6), Width: core.Pt(6), CornerRadius: RadiusFull,
+			Background: core.ColorBorder, Selected: &core.Style{Width: core.Pt(22), Background: core.ColorAccent}, FocusVisible: FocusRing(2)}
 		if animate {
 			dot.Transition = quick
 		}
-		dots = append(dots, base.CarouselPaginationItem{Index: i, Label: label(i, n), HitSlop: core.All(4), Style: dot,
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Border(), Selected: &core.Style{Width: core.Pt(22), Background: colors.Accent()},
-					FocusVisible: FocusRing(cx, 2)}
-			}})
+		dots = append(dots, base.CarouselPaginationItem{Index: i, Label: label(i, n), HitSlop: core.All(4), Style: dot})
 	}
 	arrow := func(icon func() *core.SVG) core.Node { return glyph(icon, iconSize) }
 	face := core.Style{Width: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-		CornerRadius: RadiusControl, Transition: quick, Disabled: Dimmed()}
-	look := func() core.Style {
-		return core.Style{Color: colors.Text(), Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}, FocusVisible: FocusRing(cx, 2)}
-	}
+		CornerRadius: RadiusControl, Transition: quick, Color: core.ColorText,
+		Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed},
+		FocusVisible: FocusRing(2), Disabled: Dimmed()}
 	controls := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12},
 		Children: []core.Node{
-			base.CarouselPrevious{Label: c.PreviousLabel, Style: face, StyleFunc: look, Children: []core.Node{arrow(lucide.ChevronLeft)}},
+			base.CarouselPrevious{Label: c.PreviousLabel, Style: face, Children: []core.Node{arrow(lucide.ChevronLeft)}},
 			base.CarouselPagination{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: dots},
-			base.CarouselNext{Label: c.NextLabel, Style: face, StyleFunc: look, Children: []core.Node{arrow(lucide.ChevronRight)}},
+			base.CarouselNext{Label: c.NextLabel, Style: face, Children: []core.Node{arrow(lucide.ChevronRight)}},
 		}}
 	return base.Carousel{Index: func() int { return index() }, Looping: c.Looping, OnChange: c.OnChange, Label: c.Label, Style: core.Style{Gap: 12}.Merge(c.Style),
 		Children: []core.Node{track, controls}}

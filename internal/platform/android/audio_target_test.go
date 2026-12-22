@@ -227,8 +227,19 @@ func TestNativeAndroidPlaybackControls(t *testing.T) {
 	step(sound.Close)
 }
 
-func TestNativeAndroidPlayer(t *testing.T) {
+// TestNativeAndroidPlayer plays through MediaPlayer.
+func TestNativeAndroidPlayer(t *testing.T) { testNativeAndroidPlayer(t, false) }
+
+// TestNativeAndroidMonoPlayer plays with mono output on, through the decoder that mixes the source down, as MediaPlayer cannot.
+func TestNativeAndroidMonoPlayer(t *testing.T) { testNativeAndroidPlayer(t, true) }
+
+func testNativeAndroidPlayer(t *testing.T, mono bool) {
 	app, cx := startAudioTest(t)
+	if mono {
+		app.Post(func() { cx.SetAudioMonoOutput(true) })
+		app.Settle()
+		t.Cleanup(func() { app.Post(func() { cx.SetAudioMonoOutput(false) }); app.Settle() })
+	}
 	for _, format := range nativeAudioSources(t) {
 		ends, played := make(chan struct{}, 4), make(chan error, 4)
 		var p *core.AudioPlayer
@@ -330,6 +341,49 @@ looped:
 		t.Fatalf("unsupported player format: %v", err)
 	}
 	step(p.Close)
+}
+
+// TestNativeAndroidPlayerTurnsMono turns mono output on mid-play, which moves the player from MediaPlayer to the decoder at its position.
+func TestNativeAndroidPlayerTurnsMono(t *testing.T) {
+	app, cx := startAudioTest(t)
+	t.Cleanup(func() { app.Post(func() { cx.SetAudioMonoOutput(false) }); app.Settle() })
+	progress := make(chan time.Duration, 256)
+	ended, played := make(chan struct{}, 1), make(chan error, 1)
+	var p *core.AudioPlayer
+	app.Post(func() {
+		p = cx.NewAudioPlayer(core.AudioSource{Data: silentAudioWAV(2 * time.Second)}, core.AudioPlayerOptions{
+			ProgressInterval: 25 * time.Millisecond,
+			OnProgress:       func(pos, _ time.Duration) { progress <- pos },
+			OnEnd:            func() { ended <- struct{}{} },
+		})
+		p.Play(func(err error) { played <- err })
+	})
+	app.Settle()
+	if err := awaitAudio(t, played); err != nil {
+		t.Fatal(err)
+	}
+	var before time.Duration
+	for before < 500*time.Millisecond {
+		before = awaitAudio(t, progress)
+	}
+	app.Post(func() { cx.SetAudioMonoOutput(true) })
+	app.Settle()
+	for len(progress) > 0 {
+		<-progress
+	}
+	// The decoder takes over where MediaPlayer was, rather than starting over.
+	if pos := awaitAudio(t, progress); pos < before-100*time.Millisecond {
+		t.Fatalf("progress %v after turning mono on at %v", pos, before)
+	}
+	awaitAudio(t, ended)
+	var state core.AudioPlayerState
+	app.Post(func() { state = p.State() })
+	app.Settle()
+	if state != core.AudioPlayerEnded {
+		t.Fatalf("state %v after the end, want ended", state)
+	}
+	app.Post(p.Close)
+	app.Settle()
 }
 
 // TestNativeAndroidOutputLatency reads the output latency, which Android cannot report: the answer comes at once as unknown, and the batch that asked still reaches the runtime, which keeps playing sounds.

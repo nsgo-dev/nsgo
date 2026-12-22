@@ -42,13 +42,12 @@ type videoOps struct {
 }
 
 type webViewOps struct {
-	create       func(*view)
-	configure    func(*view, *driver.WebConfig)
-	command      func(*view, *driver.MountItem)
-	cookies      func(uint32, driver.WebCookiesRequest, func(driver.Event))
-	observeFocus func(*surface)
-	reportFocus  func(*surface)
-	close        func(*view)
+	create      func(*view)
+	configure   func(*view, *driver.WebConfig)
+	command     func(*view, *driver.MountItem)
+	cookies     func(uint32, driver.WebCookiesRequest, func(driver.Event))
+	reportFocus func(*surface)
+	close       func(*view)
 }
 
 type nativeOps struct {
@@ -198,8 +197,8 @@ func (*surface) EnableWebView() {
 	}
 	webViews.Store(&webViewOps{
 		create: func(v *view) {
-			if v.surface.stopWebFocus == nil {
-				v.surface.observeWebFocus()
+			if v.surface.stopResponder == nil {
+				v.surface.observeResponder()
 			}
 			v.web = apple.NewWeb(v.native)
 			v.web.Dispatch = v.report
@@ -234,9 +233,8 @@ func (*surface) EnableWebView() {
 			}
 			v.web.Command(it.WebCommand, it.Value, it.Data())
 		},
-		cookies:      apple.WebCookies,
-		observeFocus: (*surface).observeWebFocus,
-		reportFocus:  (*surface).reportWebFocus,
+		cookies:     apple.WebCookies,
+		reportFocus: (*surface).reportWebFocus,
 		close: func(v *view) {
 			if v.web != nil {
 				s := v.surface
@@ -265,6 +263,7 @@ func (*surface) EnableNative() {
 		},
 		close: func(v *view) {
 			if v.component != nil {
+				v.surface.nativeGone(v)
 				v.component.Close()
 				v.component = nil
 			}

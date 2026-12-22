@@ -35,6 +35,8 @@ The app holds whether it is open. `OnOpenChange` hears each request to close, wi
 
 `ui.Sheet` is a panel from the bottom. A press outside, Escape or back calls `OnClose`; `CloseOnSwipe` adds a downward swipe. While the software keyboard is shown (`cx.Env().KeyboardHeight() > 0`), bottom sheets — including `ui.Dialog` in its compact sheet form — lift above the keyboard without duplicating the bottom safe area, cap their maximum height to the remaining space, and dismiss the keyboard when closing.
 
+`Detents` (`base.DetentMedium`, `DetentLarge`, `DetentHeight`, `DetentFraction`) rest it, and `ui.Dialog`'s sheet form, at those heights: `DefaultDetent` picks the first, `Detent` with `OnDetentChange` controls it, and the grabber, which screen readers adjust, moves between them. `NoGrabber` hides `ui.Dialog`'s.
+
 ```go preview=dialog/sheet height=320
 ui.Sheet{Open: filters.Get, OnClose: func() { filters.Set(false) }, Children: filterControls}
 ```

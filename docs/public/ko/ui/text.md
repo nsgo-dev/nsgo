@@ -8,8 +8,8 @@ order: 42
 `core.Text`는 한 줄이나 문단의 텍스트를 그립니다. `core.Format`은 시그널과 게터를 `ContentFunc`로 형식화하고, 시맨틱 색상은 테마를 따릅니다.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text`는 `MaxLines`, `EllipsizeMode`, `Spans`도 받습니다.

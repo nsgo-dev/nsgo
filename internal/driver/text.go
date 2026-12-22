@@ -456,6 +456,8 @@ func DecorationStrokes[T any, K comparable](pieces []T, key func(T) (K, float64,
 type TextStyle struct {
 	Font  Font
 	Color Color
+	// DecorationColor colors Decoration's lines, Color when 0.
+	DecorationColor Color
 	// LineHeight is the height of a line; 0 is the font's.
 	LineHeight    Points
 	LetterSpacing Points
@@ -466,6 +468,12 @@ type TextStyle struct {
 	// edge, and that line breaks at the width left; 0 or less is none.
 	// Engines read the text's own Style's, not its spans'.
 	Indent Points
+	// DecorationThickness is how thick Decoration's lines are, the
+	// font's when 0.
+	DecorationThickness Points
+	// UnderlineOffset is how far below the baseline an underline's top
+	// is; auto is where the font puts it.
+	UnderlineOffset Length
 	// Align places lines; TextAlignStart is the left, or the right when
 	// RTL.
 	Align TextAlign
@@ -473,16 +481,8 @@ type TextStyle struct {
 	// order of mixed-direction runs and where lines start.
 	RTL        bool
 	Decoration TextDecoration
-	// DecorationStyle is how Decoration's lines are drawn, solid when 0;
-	// DecorationColor colors them, Color when 0.
+	// DecorationStyle is how Decoration's lines are drawn, solid when 0.
 	DecorationStyle TextDecorationStyle
-	DecorationColor Color
-	// DecorationThickness is how thick Decoration's lines are, the
-	// font's when 0.
-	DecorationThickness Points
-	// UnderlineOffset is how far below the baseline an underline's top
-	// is; auto is where the font puts it.
-	UnderlineOffset Length
 	// Transform is the core's TextTransform, which it applied to the
 	// text already: platforms draw the text as given, tests read it.
 	Transform uint8

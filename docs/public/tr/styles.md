@@ -10,12 +10,17 @@ order: 22
 `core.Style`, bir kutunun yerleşimini, görünümünü ve metnini tek bir Go değerinde tutar. Ayarlanmayan alanlar ayarlanmamış kalır, bu yüzden stiller birleştirilebilir: `Merge` yalnızca sonraki stilin ayarladıklarını alır ve çocuklar metin alanlarını devralır.
 
 ```go
-card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder)
+card := core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: 12,
+	Padding:      core.All(16),
+	Gap:          12,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+}
 ```
 
-- **Renkler**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` bir rengi temizler.
+- **Renkler**: `core.RGB`, `core.RGBA`, `core.ParseColor` (`currentColor` ve `color-mix()` dahil), `core.CurrentColor`; `core.Transparent` bir rengi temizler.
 - **Şekiller**: CSS'teki gibi köşeler, kenarlıklar, dış çizgiler, gölgeler ve gradyanlar. `BorderCurveContinuous` köşeleri iOS gibi yuvarlar.
 - **Efektler**: filtreler, maskeler, karışım modları, 3B dönüşümler ve geçişler.
 - **Arka planlar**: `BackdropFilters` bir görünümün arkasındakini bulanıklaştırır. `GlassEffect`, macOS ve iOS 26'da Liquid Glass, başka yerlerde bir taklidini çizer.
@@ -82,22 +87,27 @@ cx.SetTheme(theme)
 
 ## Bileşenlerde renkler
 
-Görünümlerin `StyleFunc` olmadan tema ve görünüm değişikliklerini izlemesi için anlamsal renkleri `Style` yardımcılarına (`WithBg`, `WithColor`, `WithBorder`, `WithBorderColor`, `WithHover`, `WithActive`, `WithSelected`, `WithFocusVisible`) geçirin:
+Anlamsal tema renkleri (`core.Color*`, `ui.Color*`, `core.ThemeColor`) doğrudan `Style` alanlarına (`Background`, `Color`, `BorderColor`, `Hover` vb.) yerleştirilen `core.Color` değerleridir; böylece görünümler `StyleFunc` olmadan tema ve görünüm değişikliklerini izler:
 
 ```go
-row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder).
-	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+row := core.Style{
+	Gap:          12,
+	Padding:      core.Symmetric(12, 16),
+	CornerRadius: 8,
+	Background:   core.ColorSurface,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+	Hover:        &core.Style{Background: core.ColorSurfaceHover},
+}
 
 core.HStack(row,
-	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15, Color: core.ColorText}},
 )
 ```
 
-- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` ve diğerleri) ile `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` ve diğerleri) commit sırasında kapsamın paletinden çözülür ve `StyleFunc` olmadan açık, koyu ve özel temaları izler.
-- `core.ThemeColor("card")` herhangi bir `Palette.Colors` belirtecini (shadcn/ui adları dahil) arar; `.Faded(0.15)` rengin alfasını ölçekler.
-- Dinamik karışımlar veya sinyale bağlı renkler için `StyleFunc` içinde `ui.ColorsOf(cx)` (ve `ui.TintsOf(cx)`) okuyun.
+- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` ve diğerleri) ile `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` ve diğerleri) doğrudan `Style` alanlarına yerleştirilen `core.Color` değerleridir; commit sırasında kapsamın paletinden çözülür ve `StyleFunc` olmadan açık, koyu ve özel temaları izler.
+- `core.ThemeColor("card")` herhangi bir `Palette.Colors` belirteci (shadcn/ui adları dahil) için bir `core.Color` döndürür; `.Faded(0.15)`, `.WithAlpha`, `.Mix` (`ui.Mix`) ve `.Over` doğrudan anlamsal renkler üzerinde birleştirilir.
+- Sinyale bağlı renkler veya tuval çizimi için `StyleFunc` veya `Canvas.Draw` içinde rolleri `cx.ResolveColor` ile çözümleyin ya da `ui.ColorsOf(cx)` (ve `ui.TintsOf(cx)`) okuyun.
 
 ## Fare imleçleri
 

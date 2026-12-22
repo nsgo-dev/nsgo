@@ -397,6 +397,9 @@ func ParseTheme(data []byte) (*Theme, error) {
 			if err != nil {
 				return nil, fmt.Errorf("core: theme: %s.%s: %w", m.name, name, err)
 			}
+			if c.IsDeferred() {
+				return nil, fmt.Errorf("core: theme: %s.%s: palette color %q must be a concrete color", m.name, name, v)
+			}
 			m.p.SetColor(name, c)
 		}
 	}
@@ -634,7 +637,7 @@ func (t *Theme) readVars(theme, light, dark map[string]string) error {
 			if err != nil {
 				return fmt.Errorf("core: theme: --%s: %w", name, err)
 			}
-			if c, err := ParseColor(v); err == nil {
+			if c, err := ParseColor(v); err == nil && !c.IsDeferred() {
 				a.p.SetColor(name, c)
 				continue
 			}
@@ -1423,6 +1426,18 @@ func (cx *Scope) Palette() Palette {
 	return *cx.palettePtr()
 }
 
+// ResolveColor returns the concrete 32-bit RGBA color c resolves to in cx's
+// subtree. Literal colors are returned unchanged; semantic theme colors and
+// currentColor expressions subscribe to cx's palette and resolve against its
+// Text color and Palette.
+func (cx *Scope) ResolveColor(c Color) Color {
+	if !c.IsDeferred() {
+		return c
+	}
+	p := cx.palettePtr()
+	return driver.ResolveColor(c, p.Text, p.lookup())
+}
+
 func (cx *Scope) palettePtr() *Palette {
 	t, dark := cx.Theme(), cx.Dark()
 	p := &t.Light
@@ -1435,6 +1450,25 @@ func (cx *Scope) palettePtr() *Palette {
 		return &cp
 	}
 	return p
+}
+
+// paletteUntracked returns cx's active Palette and default text color without
+// recording reactive dependencies on cx.
+func (cx *Scope) paletteUntracked() (*Palette, Color) {
+	var text Color
+	p := Untracked(cx, func() *Palette {
+		p := cx.palettePtr()
+		text = p.Text
+		if text == 0 {
+			dp := &cx.rt.defaultTheme().Light
+			if cx.Dark() {
+				dp = &cx.rt.defaultTheme().Dark
+			}
+			text = dp.Text
+		}
+		return p
+	})
+	return p, text
 }
 
 // paletteScope returns the nearest scope owning a theme or subtree appearance override for owner within t, or t.root when none does.
@@ -1526,7 +1560,7 @@ func parseTokens(t Tokens) hostColors {
 				tokens[name] = v
 				continue
 			}
-			if c, err := ParseColor(v); err == nil {
+			if c, err := ParseColor(v); err == nil && !c.IsDeferred() {
 				if *dst == nil {
 					*dst = map[string]Color{}
 				}

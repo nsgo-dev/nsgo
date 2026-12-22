@@ -126,13 +126,40 @@ func BackdropFilters(filters []driver.Filter) objc.ID {
 		list.Send(selAddObject, gaussianBackdropFilter(float64(blur)))
 	}
 	if color {
-		f := objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("colorMatrix"))
-		// NSValue copies the bytes it is given.
-		value := objc.ID(Class("NSValue")).Send(sel("valueWithBytes:objCType:"), unsafe.Pointer(&matrix), unsafe.Pointer(&colorMatrixType[0]))
-		f.Send(selSetValueForKey, value, NSString("inputColorMatrix"))
+		list.Send(selAddObject, colorMatrixFilter(matrix))
+	}
+	return list
+}
+
+// layerFilters returns a layer's Core Animation filters on iOS: the color
+// filters as one matrix, then the widest blur, the order macOS's Core Image
+// filters take; 0 for none. The blur leaves its edges unnormalized, so
+// what the layer draws spreads past its bounds and fades out, as CSS's
+// filter: blur() does. The array is autoreleased.
+func layerFilters(matrix driver.ColorMatrix, color bool, blur driver.Points) objc.ID {
+	if !color && blur <= 0 {
+		return 0
+	}
+	list := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	if color {
+		list.Send(selAddObject, colorMatrixFilter(matrix))
+	}
+	if blur > 0 {
+		f := objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("gaussianBlur"))
+		f.Send(sel("setValue:forKey:"), nsNumber(float64(blur)), NSString("inputRadius"))
 		list.Send(selAddObject, f)
 	}
 	return list
+}
+
+// colorMatrixFilter returns an autoreleased CAFilter that draws through
+// matrix.
+func colorMatrixFilter(matrix driver.ColorMatrix) objc.ID {
+	f := objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("colorMatrix"))
+	// NSValue copies the bytes it is given.
+	value := objc.ID(Class("NSValue")).Send(sel("valueWithBytes:objCType:"), unsafe.Pointer(&matrix), unsafe.Pointer(&colorMatrixType[0]))
+	f.Send(selSetValueForKey, value, NSString("inputColorMatrix"))
+	return f
 }
 
 // nsNumber returns an autoreleased NSNumber of f.

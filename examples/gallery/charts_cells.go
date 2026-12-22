@@ -160,7 +160,7 @@ func correlationCard(cx *core.Scope) core.Node {
 		if compact.Get() {
 			size = 9
 		}
-		return axisText(cx).Merge(core.Style{FontSize: size, Color: colors.Muted()})
+		return axisText(cx).Merge(core.Style{FontSize: size, Color: core.ColorTextMuted})
 	}
 	gutter := func() core.Points {
 		if compact.Get() {
@@ -209,7 +209,7 @@ func correlationCard(cx *core.Scope) core.Node {
 						Value: func() []float64 { return column(cells(), func(p holdingPair) float64 { return p.r }) }, Corners: plot.AllCorners(3), Stagger: 0.5, HoverDim: 0.65,
 						Label:      func() []string { return dirs(cells(), func(p holdingPair) string { return minus(p.r, 2) }) },
 						LabelStyle: core.Style{FontSize: size, FontVariant: core.FontTabularNums, Color: cellLabel}, DarkLabelStyle: darkCellLabel,
-						HoverCellStyleFunc: ringStyle(cx, 4)}
+						HoverCellStyle: ringStyle(4)}
 				}),
 				plot.Axis{Placement: plot.AxisTop, LabelStyleFunc: func() core.Style { return tick().Merge(core.Style{LineHeight: 14, Padding: core.Edges{Bottom: 6}}) }},
 				plot.Axis{Placement: plot.AxisLeft, LabelStyleFunc: func() core.Style {
@@ -247,7 +247,7 @@ func correlationCard(cx *core.Scope) core.Node {
 					return tr.ChartsDailyOverAYear()
 				}
 				return tr.ChartsDailyOverThreeYears()
-			}, colors.Faint)),
+			}, ui.ColorFaint)),
 		ramp(cx, scale, constant3("−1", "0", "+1"), core.Style{Margin: core.Edges{Top: 10}}),
 		corrWrap,
 		chartFigures(cx, chartGap()+4,
@@ -455,7 +455,7 @@ func seasonalityCard(cx *core.Scope) core.Node {
 						Value:   func() []float64 { return column(rows(), func(r monthReturn) float64 { return r.ret }) },
 						Corners: plot.AllCorners(3), Stagger: 0.6, HoverDim: 0.6,
 						LabelStyle: core.Style{FontSize: 9.5, FontVariant: core.FontTabularNums, Color: cellLabel}, DarkLabelStyle: darkCellLabel,
-						HoverCellStyleFunc: ringStyle(cx, 4)}
+						HoverCellStyle: ringStyle(4)}
 					// A phone's cells are only the colors: a gain written in some
 					// and a loss left out of others would read as missing months.
 					if !compact.Get() {
@@ -469,7 +469,7 @@ func seasonalityCard(cx *core.Scope) core.Node {
 				}},
 				plot.Axis{Placement: plot.AxisRight, Format: func(v float64, _ int) string { return pct(yearReturn(rows(), calYears[int(v)]), 1) },
 					LabelStyleFunc: func() core.Style {
-						return tick().Merge(core.Style{Width: core.Pt(totals()), Padding: core.Edges{Left: 8}, TextAlign: core.TextAlignEnd}).WithColor(core.ColorTextMuted)
+						return tick().Merge(core.Style{Width: core.Pt(totals()), Padding: core.Edges{Left: 8}, TextAlign: core.TextAlignEnd, Color: core.ColorTextMuted})
 					}},
 			},
 		},
@@ -493,11 +493,11 @@ func seasonalityCard(cx *core.Scope) core.Node {
 				r, ok := shown()
 				switch {
 				case !ok:
-					return colors.Text()
+					return core.ColorText
 				case r.ret >= 0:
-					return colors.Up()
+					return core.ColorSuccess
 				}
-				return colors.Down()
+				return ui.ColorDown
 			},
 			func() string {
 				if r, ok := shown(); ok {
@@ -675,7 +675,7 @@ func activityCard(cx *core.Scope) core.Node {
 				plot.Cell{X: func() []string { return dirs(rows(), func(h halfHour) string { return h.slot }) },
 					Y:       func() []string { return dirs(rows(), func(h halfHour) string { return h.day }) },
 					Value:   func() []float64 { return column(rows(), func(h halfHour) float64 { return h.trades }) },
-					Corners: plot.AllCorners(4), Stagger: 0.6, HoverDim: 0.6, HoverCellStyleFunc: ringStyle(cx, 5)},
+					Corners: plot.AllCorners(4), Stagger: 0.6, HoverDim: 0.6, HoverCellStyle: ringStyle(5)},
 				plot.Axis{Placement: plot.AxisTop, TickValues: func() []float64 {
 					if compact.Get() {
 						return []float64{0, 4, 8, 12}
@@ -714,7 +714,7 @@ func activityCard(cx *core.Scope) core.Node {
 					return tr.ChartsHoursHK()
 				}
 				return tr.ChartsHoursUS()
-			}, colors.Faint)),
+			}, ui.ColorFaint)),
 		ramp(cx, scale, func() []string {
 			return []string{tr.ChartsQuietest(thousandsOf(quietest().trades)), tr.ChartsBusiest(thousandsOf(busiest().trades))}
 		}, core.Style{Margin: core.Edges{Top: 10, Left: 36}}),

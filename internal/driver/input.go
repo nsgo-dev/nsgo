@@ -11,10 +11,11 @@ type TextRange struct {
 	Start, End int
 }
 
-// AccessibilityDocument lets a custom editor use a native input for typing while reporting its displayed document to assistive technology. Selection is in UTF-16 units of Text. Runs say which views show Text, in its order, so backends measure any range where it is drawn.
+// AccessibilityDocument lets a custom editor use a native input for typing while reporting its displayed document to assistive technology. Selection is in UTF-16 units of Text. Value is the part of Text the field's own value stands for, one for one when as long and else replaced by it. Runs say which views show Text, in its order, so backends measure any range where it is drawn.
 type AccessibilityDocument struct {
 	Text      string
 	Selection TextRange
+	Value     TextRange
 	Runs      []AccessibilityRun
 }
 
@@ -30,7 +31,7 @@ func (d *AccessibilityDocument) Equal(o *AccessibilityDocument) bool {
 	if d == nil || o == nil {
 		return d == o
 	}
-	return d.Text == o.Text && d.Selection == o.Selection && slices.Equal(d.Runs, o.Runs)
+	return d.Text == o.Text && d.Selection == o.Selection && d.Value == o.Value && slices.Equal(d.Runs, o.Runs)
 }
 
 // AccessibilityPiece is where a part of a document's range shows: units From to To of View's text, a caret when they are equal, or the whole view when it is no text.

@@ -166,7 +166,7 @@ func streamingCard(cx *core.Scope) core.Node {
 			on := streaming.Get()
 			var caret core.Node
 			if on {
-				caret = core.View{Style: core.Style{Margin: core.Edges{Left: 2}, Width: core.Pt(8), Height: core.Pt(16), CornerRadius: 2, Animation: core.KeyframeAnimation{Keyframes: core.KeyframesPulse}}.WithBg(core.ColorAccent)}
+				caret = core.View{Style: core.Style{Margin: core.Edges{Left: 2}, Width: core.Pt(8), Height: core.Pt(16), CornerRadius: 2, Animation: core.KeyframeAnimation{Keyframes: core.KeyframesPulse}, Background: core.ColorAccent}}
 			}
 			return textview.TextView{MarkdownFunc: streamed.Get, StyleOf: readingStyles(cx), Options: textview.Options{Streaming: on}, StreamingCaret: caret,
 				Selectable: true, Highlighter: highlight.New(cx), CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: tr.TextviewCopyCode()}}, RenderCodeBlockAction: copyAction, TestID: "streamed"}
@@ -229,12 +229,12 @@ func chartBlock(cx *core.Scope, source string) core.Node {
 	for _, b := range bars {
 		cols = append(cols, core.VStack(
 			core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 4},
-			core.View{Style: core.Style{Width: core.Pct(100), CornerRadius: 6, Height: core.Pt(core.Points(b.value / most * 64))}.WithBg(core.ColorAccent)},
-			core.Text{Content: b.label, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
+			core.View{Style: core.Style{Width: core.Pct(100), CornerRadius: 6, Height: core.Pt(core.Points(b.value / most * 64)), Background: core.ColorAccent}},
+			core.Text{Content: b.label, Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}},
 		))
 	}
 	return core.HStack(
-		core.Style{AlignItems: core.AlignEnd, Height: core.Pt(112), Gap: 8, CornerRadius: 12, Padding: core.All(12)}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorInset),
+		core.Style{AlignItems: core.AlignEnd, Height: core.Pt(112), Gap: 8, CornerRadius: 12, Padding: core.All(12), BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorInset},
 		cols...,
 	)
 }
@@ -266,9 +266,9 @@ func extensionsCard(cx *core.Scope) core.Node {
 				case "mention":
 					return core.View{
 						Style:     core.Style{CornerRadius: 10, Padding: core.Symmetric(0, 8), Transform: core.Transform{TranslateY: 4}},
-						StyleFunc: func() core.Style { return core.Style{}.WithBg(ui.Alpha(sky(), 0.15)) },
+						StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(sky(), 0.15)} },
 						Children: []core.Node{
-							core.Text{Content: "@" + node.Attributes["1"], Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{}.WithColor(sky()) }},
+							core.Text{Content: "@" + node.Attributes["1"], Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: sky()} }},
 						},
 					}
 				case "chart":
@@ -276,9 +276,9 @@ func extensionsCard(cx *core.Scope) core.Node {
 				case "callout":
 					return core.View{
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Gap: 12, CornerRadius: 12, Padding: core.All(12)},
-						StyleFunc: func() core.Style { return core.Style{}.WithBg(ui.Alpha(emerald(), 0.1)) },
+						StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(emerald(), 0.1)} },
 						Children: []core.Node{
-							core.Text{Content: "✦", Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{}.WithColor(emerald()) }},
+							core.Text{Content: "✦", Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{Color: emerald()} }},
 							core.VStack(fill, textview.TextView{Document: textview.Document{Blocks: node.Children}, StyleOf: readingStyles(cx)}),
 						},
 					}
@@ -291,7 +291,7 @@ func extensionsCard(cx *core.Scope) core.Node {
 					Style:     core.Style{Gap: 4, CornerRadius: 12, Padding: core.All(12), BorderWidth: 1},
 					StyleFunc: func() core.Style { return core.Style{BorderColor: ui.Alpha(sky(), 0.4)} },
 					Children: []core.Node{
-						core.Text{Content: lbl, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.6, TextTransform: core.TextTransformUppercase}, StyleFunc: func() core.Style { return core.Style{}.WithColor(sky()) }},
+						core.Text{Content: lbl, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.6, TextTransform: core.TextTransformUppercase}, StyleFunc: func() core.Style { return core.Style{Color: sky()} }},
 						textview.TextView{Document: textview.Document{Blocks: node.Children}, StyleOf: readingStyles(cx)},
 					},
 				}
@@ -308,7 +308,7 @@ const (
 // around a label that stays out.
 func selectionAreaCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	noSel := core.Text{Content: tr.TextviewNotSelectable(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+	noSel := core.Text{Content: tr.TextviewNotSelectable(), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}}
 	noSel.Selectable = core.SelectableOff
 	selView := core.VStack(
 		core.Style{Gap: 12},
@@ -317,7 +317,7 @@ func selectionAreaCard(cx *core.Scope) core.Node {
 		core.HStack(
 			core.Style{AlignItems: core.AlignBaseline, Gap: 8},
 			noSel,
-			core.Text{Content: tr.TextviewAPlainTextJoinsThe(), Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+			core.Text{Content: tr.TextviewAPlainTextJoinsThe(), Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
 		),
 	)
 	selView.Selectable = true

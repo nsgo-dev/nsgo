@@ -387,7 +387,11 @@ type surface struct {
 	keyLayoutID              string
 	keyLayoutType            uint8
 	webFocus                 *view  // the page holding the window's first responder
-	stopWebFocus             func() // ends first-responder observation in the current window
+	stopResponder            func() // ends first-responder observation in the current window
+	// nativeFocus is the native view whose component holds the keyboard focus, in its view or, nativeHanded, in a view of its own; nativeHanding is the one whose component moves the focus in now, and tabbing a Tab (1) or Shift+Tab (2) being handled (nativefocus.go).
+	nativeFocus, nativeHanding *view
+	nativeHanded               bool
+	tabbing                    uint8
 	// excludedFromCapture keeps the window's contents from other processes, so screenshots and recordings leave it out, and Scope.Capture refuses it (look.go).
 	excludedFromCapture bool
 	toolbarSearch       *windowToolbarSearch
@@ -396,6 +400,9 @@ type surface struct {
 	keysHeld map[uint16]heldKey
 	// mouseHeld are the mouse buttons whose down was reported, by button: the view the down went to (nil/0 for none).
 	mouseHeld map[driver.MouseButton]heldMouseButton
+	// aux follows the presses of buttons other than the left one toward an aux click; auxControl marks a left press made with Control, AppKit's secondary click, which clicks as the right button.
+	aux        driver.AuxClicks
+	auxControl bool
 
 	// What a batch touched, finished once its frames are set.
 	images, presenting []*view
@@ -721,9 +728,7 @@ func loadAppKit() {
 			}
 			if apple.GoString(path) == "firstResponder" {
 				if v := views[objc.ID(ctx)]; v != nil {
-					if wh := webViews.Load(); wh != nil {
-						wh.reportFocus(v.surface)
-					}
+					v.surface.responderChanged()
 				}
 				return
 			}
@@ -984,10 +989,8 @@ func surfaceMoved(self objc.ID, cmd objc.SEL) {
 		s.releasePointerIfLocked(true)
 	}
 	s.window = window
-	if s.engine != nil {
-		if wh := webViews.Load(); wh != nil {
-			wh.observeFocus(s)
-		}
+	if s.engine != nil && s.followsResponder() {
+		s.observeResponder()
 	}
 	if s.window == 0 {
 		return
@@ -1724,39 +1727,40 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 			HandleSchemes:        true,
 			Proxy:                isolatedWebStore,
 		},
-		SignInWithApple:      apple.AppleSignInAvailable(),
-		Purchases:            purchasesOK,
-		CanRequestReview:     reviewOK,
-		CanUseGameServices:   gameOK,
-		CloudStorage:         cloudOK,
-		RTL:                  rtl,
-		PixelRatio:           s.backingScale(),
-		Locale:               locale,
-		LocaleSettings:       apple.LocaleSettings(),
-		KeyCodeNames:         s.keyboardCodeNames(),
-		Displays:             displays,
-		DisplayID:            displayID,
-		OS:                   driver.OSMacOS,
-		Idiom:                driver.IdiomDesktop,
-		OSVersion:            ver,
-		TitleBar:             s.titleBarArea(),
-		WindowMaterial:       s.material,
-		Maximized:            !s.embedded && objc.Send[bool](s.window, sel("isZoomed")),
-		FullScreen:           !s.embedded && s.window != 0 && !s.fullScreenEntering && objc.Send[uint](s.window, selStyleMask)&maskFullScreen != 0,
-		CanFullScreen:        s.ownWindow(),
-		Minimized:            s.window != 0 && objc.Send[bool](s.window, sel("isMiniaturized")),
-		WindowFrame:          s.windowFrame(),
-		NativeWindow:         s.nativeWindow(),
-		Lifecycle:            s.lifecycle(),
-		ThermalState:         thermal,
-		LowPowerMode:         lowPower,
-		Battery:              batt,
-		LaunchedAtLogin:      s.opts.LaunchedAtLogin,
-		FrontmostApp:         frontmostApp(),
-		ClipboardItems:       true,
-		ClipboardFiles:       true,
-		ClipboardWriteResult: true,
-		NowPlaying:           true,
+		SignInWithApple:        apple.AppleSignInAvailable(),
+		Purchases:              purchasesOK,
+		CanRequestReview:       reviewOK,
+		CanUseGameServices:     gameOK,
+		CloudStorage:           cloudOK,
+		RTL:                    rtl,
+		PixelRatio:             s.backingScale(),
+		Locale:                 locale,
+		LocaleSettings:         apple.LocaleSettings(),
+		KeyCodeNames:           s.keyboardCodeNames(),
+		Displays:               displays,
+		DisplayID:              displayID,
+		OS:                     driver.OSMacOS,
+		AccessibilityDocuments: true,
+		Idiom:                  driver.IdiomDesktop,
+		OSVersion:              ver,
+		TitleBar:               s.titleBarArea(),
+		WindowMaterial:         s.material,
+		Maximized:              !s.embedded && objc.Send[bool](s.window, sel("isZoomed")),
+		FullScreen:             !s.embedded && s.window != 0 && !s.fullScreenEntering && objc.Send[uint](s.window, selStyleMask)&maskFullScreen != 0,
+		CanFullScreen:          s.ownWindow(),
+		Minimized:              s.window != 0 && objc.Send[bool](s.window, sel("isMiniaturized")),
+		WindowFrame:            s.windowFrame(),
+		NativeWindow:           s.nativeWindow(),
+		Lifecycle:              s.lifecycle(),
+		ThermalState:           thermal,
+		LowPowerMode:           lowPower,
+		Battery:                batt,
+		LaunchedAtLogin:        s.opts.LaunchedAtLogin,
+		FrontmostApp:           frontmostApp(),
+		ClipboardItems:         true,
+		ClipboardFiles:         true,
+		ClipboardWriteResult:   true,
+		NowPlaying:             true,
 
 		// Any window of the surface's own turns transparent and leaves the Window menu (look.go); a panel's look is its own.
 		CanMakeWindowsTransparent: s.ownWindow(),
@@ -1790,8 +1794,10 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		// The dictionary panel shows over the window the view is in.
 		CanLookUp: s.window != 0,
 		// The preview panel shows over the window too, where QuickLookUI loads; it takes its files from NSGo's app delegate (quickLookControl), which an embedding host's app does not have.
-		CanQuickLook:       canQuickLook,
-		CanDockPanels:      !s.hostEmbedded(),
+		CanQuickLook:  canQuickLook,
+		CanDockPanels: !s.hostEmbedded(),
+		// Overlay panels blend a material behind the window (overlaypanel.go).
+		PopupMaterials:     true,
 		WindowCapabilities: s.windowCapabilities(),
 
 		// A transparent window or panel draws nothing of its own wherever it is (look.go, newPanel).
@@ -1951,13 +1957,13 @@ func (s *surface) reportFrameWindow(env driver.Environment) {
 // key and mouse events.
 func (s *surface) observe() {
 	observeApp()
-	if wh := webViews.Load(); wh != nil {
-		wh.observeFocus(s)
+	if s.followsResponder() {
+		s.observeResponder()
 	}
 	s.stops = append(s.stops, func() {
-		if s.stopWebFocus != nil {
-			s.stopWebFocus()
-			s.stopWebFocus = nil
+		if s.stopResponder != nil {
+			s.stopResponder()
+			s.stopResponder = nil
 		}
 	})
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
@@ -2024,6 +2030,7 @@ func (s *surface) observe() {
 		if note.Send(sel("object")) == s.window && !s.settingPanelFrame && !s.keyToPanel() {
 			s.commitMarked()
 			s.releaseKeys()
+			s.aux.Cancel()
 			if !hasActiveMacValueDrag() {
 				s.releaseMouseButtons()
 				s.cancelPan()
@@ -2154,6 +2161,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	if !s.owns(eventWindow(event, kind)) {
 		return event
 	}
+	if kind == typeKeyDown && nativeFocusers.Load() {
+		s.noteTab(event)
+	}
 	if lockedPointer.owner == s {
 		switch kind {
 		case typeMouseMoved, typeLeftDragged, typeRightDragged, typeOtherDragged:
@@ -2179,6 +2189,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 	case typeMouseMoved:
+		s.moveAux(event)
 		// The hovers the move reports and the cursor follow where the
 		// content shows.
 		s.commitPending()
@@ -2203,7 +2214,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		if !s.hasKeys() {
 			break
 		}
-		s.engine.InputModality(driver.ModalityKeyboard)
+		if !apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))).HoldsShortcut(false) {
+			s.engine.InputModality(driver.ModalityKeyboard)
+		}
 		code := objc.Send[uint16](event, sel("keyCode"))
 		if name := keyName(event); (name != "" || driver.AppKitKeyCode(code) != "") && s.keyDown(code, name, event, objc.Send[bool](event, sel("isARepeat"))) {
 			s.keyMatcher.Reset()
@@ -2230,6 +2243,11 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
+		// A Control-click is AppKit's secondary click: it clicks as the right button when no context menu takes it.
+		s.auxControl = apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))).Control
+		if s.auxControl {
+			s.pressAux(driver.MouseButtonRight, 0, event)
+		}
 		s.mouseButtonDown(driver.MouseButtonLeft, event)
 		s.pressOutside(event)
 		if s.pressScrolls(event) {
@@ -2237,14 +2255,20 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		}
 	case typeLeftDragged:
 		s.setLastDragEvent(event)
+		s.moveAux(event)
 		if s.dragScrolls(event) || s.selectDrag(event) {
 			return 0
 		}
 	case typeRightDragged, typeOtherDragged:
+		s.moveAux(event)
 		s.dragMoved(event)
 	case typeLeftUp:
 		s.setLastDragEvent(0)
 		s.mouseButtonUp(driver.MouseButtonLeft, event)
+		if s.auxControl {
+			s.auxControl = false
+			s.releaseAux(driver.MouseButtonRight, 0, event)
+		}
 		s.pick(eventLocation(event), true, false)
 		if s.releaseScrolls() || s.selectUp() {
 			return 0
@@ -2253,23 +2277,31 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
+		s.pressAux(driver.MouseButtonRight, 0, event)
 		s.mouseButtonDown(driver.MouseButtonRight, event)
 		s.pressOutside(event)
 	case typeRightUp:
 		s.mouseButtonUp(driver.MouseButtonRight, event)
+		s.releaseAux(driver.MouseButtonRight, 0, event)
 	case typeOtherDown:
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
-		btn := macMouseButton(objc.Send[int](event, sel("buttonNumber")))
+		number := objc.Send[int](event, sel("buttonNumber"))
+		btn := macMouseButton(number)
+		s.pressAux(auxButton(btn, number), uint32(number), event)
 		heard := s.mouseButtonDown(btn, event)
 		if btn == driver.MouseButtonBack && !heard && s.under(event) {
+			// Back navigation takes the button.
+			s.aux.CancelButton(btn, 0)
 			s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
 			return 0
 		}
 	case typeOtherUp:
-		btn := macMouseButton(objc.Send[int](event, sel("buttonNumber")))
+		number := objc.Send[int](event, sel("buttonNumber"))
+		btn := macMouseButton(number)
 		s.mouseButtonUp(btn, event)
+		s.releaseAux(auxButton(btn, number), uint32(number), event)
 	}
 	return event
 }
@@ -2283,6 +2315,31 @@ func (s *surface) keyFocus() *view {
 	return v
 }
 
+// passingField returns the text input of the surface's that has the keyboard focus when key name, going down with event, passes on from it (driver.InputPassesKey) and a view around it hears keys, or nil. That view hears it before the field does.
+func (s *surface) passingField(name string, event objc.ID) *view {
+	first := s.firstResponder()
+	if first == 0 || !objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSText")) {
+		return nil
+	}
+	var field *view
+	for n := first; n != 0 && objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("NSView")); n = n.Send(selSuperview) {
+		v := views[n]
+		if v == nil || v.surface != s {
+			continue
+		}
+		if field == nil {
+			mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
+			if v.kind != driver.KindInput || v.input == nil || !driver.InputPassesKey(name, mods, v.input.multiline, s.composing()) {
+				return nil
+			}
+			field = v
+		} else if v.native == n && v.events.Has(driver.EventKeyDown) {
+			return field
+		}
+	}
+	return nil
+}
+
 // heldKey is a key whose down was reported: the view it went to, 0 for none, and the name it reported.
 type heldKey struct {
 	id   driver.NodeID
@@ -2292,6 +2349,9 @@ type heldKey struct {
 // keyDown offers a key going down, code its AppKit key code, to the focused view that hears keys, before the keymap and AppKit, and reports whether it consumed the key. Where no such view has the focus and the surface asked for held keys, it reports the down with ID 0 and consumes nothing, unless a text field or a web page has the keys or an input method composes. A key whose down it reports is recorded, a repeat's too when its first down came before the window was key, so its up reaches the same view.
 func (s *surface) keyDown(code uint16, name string, event objc.ID, repeat bool) bool {
 	v := s.keyFocus()
+	if v == nil {
+		v = s.passingField(name, event)
+	}
 	if v == nil && (!s.heldKeys || s.editing() || s.composing()) {
 		return false
 	}
@@ -2496,6 +2556,89 @@ func (s *surface) mouseButtonUpAt(btn driver.MouseButton, loc apple.CGPoint, mod
 			Count:        clicks,
 			PointerState: s.device,
 		})
+	}
+}
+
+// auxButton is the button an aux click of AppKit's buttonNumber number
+// reports: btn, or MouseButtonOther for a number past the forward
+// button's.
+func auxButton(btn driver.MouseButton, number int) driver.MouseButton {
+	if btn == driver.MouseButtonNone && number > 4 {
+		return driver.MouseButtonOther
+	}
+	return btn
+}
+
+// auxViewAt returns the innermost view at window point loc and whether a
+// view around it hears aux clicks.
+func (s *surface) auxViewAt(loc apple.CGPoint) (*view, bool) {
+	stop := objc.ID(apple.Msg(s.native, selSuperview))
+	var hit *view
+	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
+		v := views[n]
+		if v == nil || v.native != n || v.surface != s {
+			continue
+		}
+		if hit == nil {
+			hit = v
+		}
+		if v.events.Has(driver.EventAuxClick) {
+			return hit, true
+		}
+	}
+	return hit, false
+}
+
+// pressAux follows btn going down from event toward an aux click when a
+// view around the pointer hears them, and no context menu takes a
+// secondary press.
+func (s *surface) pressAux(btn driver.MouseButton, number uint32, event objc.ID) {
+	s.pressAuxAt(btn, number, eventLocation(event))
+}
+
+// pressAuxAt is pressAux at window point loc.
+func (s *surface) pressAuxAt(btn driver.MouseButton, number uint32, loc apple.CGPoint) {
+	hit, hears := s.auxViewAt(loc)
+	if !hears || btn == driver.MouseButtonRight && (hit.kind == driver.KindInput || s.hasContextViewAt(loc)) {
+		s.aux.CancelButton(btn, number)
+		return
+	}
+	s.aux.Press(btn, number, s.surfacePagePointAt(loc), hit.id)
+}
+
+// moveAux ends the aux clicks the pointer moved too far from.
+func (s *surface) moveAux(event objc.ID) {
+	if s.aux.Active() {
+		s.aux.Move(s.surfacePagePointAt(eventLocation(event)))
+	}
+}
+
+// releaseAux reports btn coming up from event as an aux click, after its
+// mouse up, when its press is still followed.
+func (s *surface) releaseAux(btn driver.MouseButton, number uint32, event objc.ID) {
+	s.releaseAuxAt(btn, number, eventLocation(event), apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))))
+}
+
+// hasContextViewAt reports whether a view at window point loc takes a secondary click for its context menu.
+func (s *surface) hasContextViewAt(loc apple.CGPoint) bool {
+	v, _ := s.contextViewAtPoint(loc)
+	return v != nil
+}
+
+// releaseAuxAt is releaseAux at window point loc with mods held.
+func (s *surface) releaseAuxAt(btn driver.MouseButton, number uint32, loc apple.CGPoint, mods driver.Modifiers) {
+	if !s.aux.Active() || s.engine == nil {
+		return
+	}
+	hit, _ := s.auxViewAt(loc)
+	if hit == nil {
+		s.aux.CancelButton(btn, number)
+		return
+	}
+	if ev, ok := s.aux.Release(btn, number, s.surfacePagePointAt(loc), hit.id, mods); ok {
+		// The event is in the root view the release is in.
+		ev.Page = hit.page(loc)
+		s.engine.Dispatch(ev)
 	}
 }
 
@@ -4407,7 +4550,11 @@ func (s *surface) contextView(event objc.ID) *view {
 }
 
 func (s *surface) contextViewAt(event objc.ID) (*view, int) {
-	loc := eventLocation(event)
+	return s.contextViewAtPoint(eventLocation(event))
+}
+
+// contextViewAtPoint is contextViewAt at window point loc.
+func (s *surface) contextViewAtPoint(loc apple.CGPoint) (*view, int) {
 	stop := objc.ID(apple.Msg(s.native, selSuperview))
 	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(driver.EventContextMenu) {

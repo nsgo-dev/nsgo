@@ -127,6 +127,8 @@ type Environment struct {
 	CanQuickLook bool
 	// CanDockPanels says the backend can attach panels to a display's usable edge.
 	CanDockPanels bool
+	// PopupMaterials says a view with a backdrop blur and a BackdropMaterial in a popup shown past its window draws the system's material of what is behind the popup: macOS, and Windows 11 or later.
+	PopupMaterials bool
 	// WindowCapabilities describes what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own hidden surface or a tray icon's.
 	WindowCapabilities WindowCapabilities
 	// CanSetWindowLevel says WindowSetLevel reaches the surface's window's stacking, and CanPlaceWindows that WindowSetFrame's position moves it: on macOS, Windows and Linux on X11 (CanPlaceWindows also for an Android overlay, which has no level). Both are false without a window of the surface's own (an embedded view, the app's own hidden surface, a tray icon) and on Wayland; CanSetWindowLevel is also false for an unmanaged X11 panel, and CanPlaceWindows for a docked panel.
@@ -176,6 +178,9 @@ type Environment struct {
 	CanSkipTaskbar            bool
 	// CanSetAppIcon says ItemAppIcon changes the running app's icon: the Dock's on macOS, and every window's, its taskbar button's and Alt+Tab's on Windows; false in an embedded view, whose icon is its host's, and elsewhere (see desktop.CanSetAppIcon).
 	CanSetAppIcon bool
+	// TreeOrder says the platform takes ItemTreeOrder, as its Tab or its
+	// screen reader walks the native children, which a ZIndex reorders.
+	TreeOrder bool
 	// CanExcludeFromCapture says SurfaceConfig.ExcludeFromCapture and WindowSetExcludedFromCapture keep the surface's window or panel out of screenshots, screen recordings and screen sharing: on macOS, and on Windows 10 version 2004 and later; false without a desktop window or panel of the surface's own (an embedded view, the app's own hidden surface, a tray icon), on Windows before 2004, Linux, phones and the web (see desktop.CanExcludeWindowsFromCapture).
 	CanExcludeFromCapture bool
 	// VerticalBarEdge is the edge the system chose for a vertical bar where it may place one, as iOS 27.1 does; Unspecified elsewhere. It is not geometry: Tree.Resize reports that.
@@ -244,6 +249,8 @@ type Environment struct {
 	CanStartDrag bool
 	// CustomCursor says the platform shows image-based custom cursors (Style.CursorImage): true on macOS, Windows, Linux and the web; false on touch platforms.
 	CustomCursor bool
+	// AccessibilityDocuments says screen readers here read a custom editor's document (ItemViewProps' Document): on macOS, iOS, Windows, Linux, Android and the web.
+	AccessibilityDocuments bool
 	// CanRenderDrawings says ItemRenderDrawing plays a drawing into pixels off the screen here.
 	CanRenderDrawings bool
 	// WideColor says the surface can show colors outside sRGB (such as Display P3).
@@ -569,6 +576,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanLookUp == other.CanLookUp &&
 		e.CanQuickLook == other.CanQuickLook &&
 		e.CanDockPanels == other.CanDockPanels &&
+		e.PopupMaterials == other.PopupMaterials &&
 		e.WindowCapabilities == other.WindowCapabilities &&
 		e.CanSetWindowLevel == other.CanSetWindowLevel &&
 		e.CanPlaceWindows == other.CanPlaceWindows &&
@@ -593,6 +601,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanMakeWindowsTransparent == other.CanMakeWindowsTransparent &&
 		e.CanSkipTaskbar == other.CanSkipTaskbar &&
 		e.CanSetAppIcon == other.CanSetAppIcon &&
+		e.TreeOrder == other.TreeOrder &&
 		e.CanExcludeFromCapture == other.CanExcludeFromCapture &&
 		e.VerticalBarEdge == other.VerticalBarEdge &&
 		e.InterfaceOrientation == other.InterfaceOrientation &&
@@ -627,6 +636,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanWatchPointer == other.CanWatchPointer &&
 		e.CanStartDrag == other.CanStartDrag &&
 		e.CustomCursor == other.CustomCursor &&
+		e.AccessibilityDocuments == other.AccessibilityDocuments &&
 		e.CanRenderDrawings == other.CanRenderDrawings &&
 		e.WideColor == other.WideColor &&
 		e.WeakRandom == other.WeakRandom &&

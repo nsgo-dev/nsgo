@@ -2,17 +2,25 @@ package ui
 
 import (
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/locales"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
 // Sheet is a panel at the bottom over a dimmed backdrop while Open
-// (base.Sheet in ui's look); a press on the backdrop, Escape or
-// the back button calls OnClose.
+// (base.Sheet in ui's look), under a grabber; a press on the backdrop,
+// Escape or the back button calls OnClose.
 type Sheet struct {
 	Open    func() bool
 	OnClose func()
 	// CloseOnSwipe lets a downward drag ask to close the sheet.
 	CloseOnSwipe bool
+	// Detents are the heights it rests at, as base.Sheet's; none: as tall
+	// as its content. Detent controls the one it rests at, DefaultDetent
+	// starts it uncontrolled, and OnDetentChange hears the user move it.
+	Detents        []base.SheetDetent
+	Detent         func() base.SheetDetent
+	DefaultDetent  base.SheetDetent
+	OnDetentChange func(base.SheetDetent)
 	// Label names the sheet for screen readers; LabelFunc follows the signals it reads.
 	Label     string
 	LabelFunc func() string
@@ -26,7 +34,6 @@ type Sheet struct {
 
 // Render implements core.Node.
 func (s Sheet) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	env := cx.Env()
 	return base.Sheet{
 		Open:         s.Open,
@@ -34,6 +41,8 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		LabelFunc:    s.LabelFunc,
 		TestID:       s.TestID,
 		CloseOnSwipe: s.CloseOnSwipe,
+		Detents:      s.Detents, Detent: s.Detent, DefaultDetent: s.DefaultDetent, OnDetentChange: s.OnDetentChange,
+		Grabber: true, GrabberStyle: sheetGrabber, GrabberLabelFunc: func() string { return locales.SheetGrabber(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				s.OnClose()
@@ -43,16 +52,20 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		PopupStyleFunc: func() core.Style {
 			bottomSafe := max(env.SafeArea().Bottom-max(env.KeyboardHeight(), 0), 0)
 			style := core.Style{Gap: 12, Padding: core.Edges{Top: 8, Right: 16, Bottom: bottomSafe + 16, Left: 16},
-				CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Background: colors.Surface()}
+				CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Background: core.ColorSurface}
 			style = mergeSheetSurface(style, s.Style)
 			if s.StyleFunc != nil {
 				style = mergeSheetSurface(style, s.StyleFunc())
 			}
 			return style
 		},
-		Children: append([]core.Node{core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(5), CornerRadius: 3, AlignSelf: core.AlignCenter}.WithBg(core.ColorBorder)}}, s.Children...),
+		Children: s.Children,
 	}
 }
+
+// sheetGrabber is a bottom sheet's grabber: a bar of the border's color
+// centered at its top.
+var sheetGrabber = core.Style{Width: core.Pt(36), Height: core.Pt(5), CornerRadius: 3, AlignSelf: core.AlignCenter, Background: core.ColorBorder}
 
 // mergeSheetSurface merges o over the surface style s. The default rounds the top corners with CornerRadii, which would outrank a CornerRadius in o, so a CornerRadius without CornerRadii drops the default radii.
 func mergeSheetSurface(s, o core.Style) core.Style {

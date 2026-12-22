@@ -34,6 +34,15 @@ type navBar struct {
 	edge            objc.ID // the swipe back's UIScreenEdgePanGestureRecognizer
 	slide           *slide  // the swipe back's, while it lasts
 	itemsSet        bool
+	// backShown and backTitle are the back item the bar has, its screen's
+	// own or a split's way back to a column (setSplitItems).
+	backShown bool
+	backTitle string
+	// left is the item of the header's Left view, button the split's
+	// sidebar button the bar has beside it, and leftSet that the bar has
+	// them.
+	left, button    objc.ID
+	leftSet         bool
 	styled          bool
 	styledCollapsed bool
 	// refit: the bar's items or title view may have changed its height, so
@@ -124,6 +133,10 @@ func registerNav() {
 				return top
 			}},
 			{Cmd: sel("navigationBar:shouldPopItem:"), Fn: func(_ objc.ID, _ objc.SEL, bar, _ objc.ID) bool {
+				if v := bars[bar]; v != nil && v.surface.splitGoBack(v) {
+					// A split's column goes back to the column before.
+					return false
+				}
 				if v := bars[bar]; v != nil {
 					v.surface.engine.Dispatch(driver.Event{Kind: driver.EventBack, ID: v.id})
 				}
@@ -472,14 +485,14 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	b.config = *c
 	b.bar.Send(selSetHidden, c.HeaderHidden)
 	b.item.Send(sel("setTitle:"), apple.NSString(c.Title))
-	b.back.Send(sel("setTitle:"), apple.NSString(c.BackTitle))
 	b.item.Send(sel("setHidesBackButton:"), c.BackHidden)
 	b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
 	if !c.LargeTitle {
 		b.collapsed = false
 	}
 	s.showLargeTitle(b)
-	b.item.Send(sel("setLeftBarButtonItem:"), s.barItem(c.Left))
+	b.left = s.barItem(c.Left)
+	b.leftSet = false
 	if c.RightSymbols != "" {
 		b.item.Send(sel("setRightBarButtonItems:"), s.symbolItems(v, c))
 	} else {
@@ -495,20 +508,10 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		b.titleWidth = 0
 		b.item.Send(sel("setTitleView:"), wrap)
 	}
-	// UIKit draws a shown bar's back button from the item under the top one as it was set, and does not follow a later change of that item's title: the items are set again when the label changes, as when the screen below is renamed in another language.
 	if !b.itemsSet || old.CanGoBack != c.CanGoBack || (c.CanGoBack && old.BackTitle != c.BackTitle) {
-		b.itemsSet = true
-		items := []objc.ID{b.item}
-		if c.CanGoBack {
-			items = []objc.ID{b.back, b.item}
-		}
-		array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
-		for _, it := range items {
-			array.Send(sel("addObject:"), it)
-		}
-		b.bar.Send(sel("setItems:animated:"), array, false)
-		array.Send(selRelease)
+		b.itemsSet = false
 	}
+	s.setSplitItems(v)
 	// The items and title view set above may have made views UIKit gives
 	// no direction to, as an embedded surface sets no appearance proxy.
 	s.directTree(b.bar)
@@ -523,6 +526,48 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		v.native.Send(sel("bringSubviewToFront:"), b.searchBar)
 	}
 	s.setSwipeBack(v)
+}
+
+// setSplitItems sets screen v's back item and leading items: its own, or
+// in a split's column the way back to the column before and the sidebar
+// button (split.go).
+func (s *surface) setSplitItems(v *view) {
+	b := v.bar
+	c := &b.config
+	back, title := c.CanGoBack, c.BackTitle
+	if !back {
+		if t, ok := s.splitBack(v); ok {
+			back, title = true, t
+		}
+	}
+	// UIKit draws a shown bar's back button from the item under the top one as it was set, and does not follow a later change of that item's title: the items are set again when the label changes, as when the screen below is renamed in another language.
+	if !b.itemsSet || b.backShown != back || (back && b.backTitle != title) {
+		b.itemsSet, b.backShown, b.backTitle = true, back, title
+		b.back.Send(sel("setTitle:"), apple.NSString(title))
+		items := []objc.ID{b.item}
+		if back {
+			items = []objc.ID{b.back, b.item}
+		}
+		array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+		for _, it := range items {
+			array.Send(sel("addObject:"), it)
+		}
+		b.bar.Send(sel("setItems:animated:"), array, false)
+		array.Send(selRelease)
+	}
+	button := s.splitButton(v)
+	if b.leftSet && b.button == button {
+		return
+	}
+	b.leftSet, b.button = true, button
+	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	for _, it := range []objc.ID{button, b.left} {
+		if it != 0 {
+			array.Send(sel("addObject:"), it)
+		}
+	}
+	b.item.Send(sel("setLeftBarButtonItems:"), array)
+	array.Send(selRelease)
 }
 
 // configureSearch attaches, updates, or tears down screen v's UISearchController

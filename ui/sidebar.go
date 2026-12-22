@@ -106,7 +106,6 @@ type Sidebar struct {
 
 // Render implements core.Node.
 func (s Sidebar) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	const height core.Points = 32
 	selected := func() string {
 		if s.Selected == nil {
@@ -224,10 +223,8 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 						if t := now().IconTint; t != nil {
 							return t()
 						}
-						return colors.Accent()
+						return core.ColorAccent
 					}
-				} else if tint == nil {
-					tint = colors.Accent
 				}
 				icon := core.Icon{Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}}
 				switch {
@@ -244,7 +241,7 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 				if dynamic || first.IconTint != nil {
 					icon.StyleFunc = func() core.Style { return core.Style{Color: tint()} }
 				} else {
-					icon.Style = icon.Style.WithColor(core.ColorAccent)
+					icon.Style.Color = core.ColorAccent
 				}
 				label := textNode(labelText, labelFunc, 13, Regular, core.ColorText)
 				label.MaxLines, label.Style.FlexGrow, label.Style.FlexShrink, label.Style.MinWidth = 1, 1, core.Shrink(1), core.Pt(0)
@@ -281,13 +278,13 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 						if t := now().IconTint; t != nil {
 							return t()
 						}
-						return colors.Accent()
+						return core.ColorAccent
 					}
 					subIconTint = func() core.Color {
 						if t := now().SubtitleIconTint; t != nil {
 							return t()
 						}
-						return colors.Muted()
+						return core.ColorTextMuted
 					}
 					subText = ""
 					subFunc = func() string {
@@ -319,10 +316,8 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 				choose(id)
 			},
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(height),
-				Padding: pad, CornerRadius: 8, Cursor: core.CursorDefault},
-			StyleFunc: func() core.Style {
-				return core.Style{Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}, FocusVisible: FocusRing(cx, -2)}
-			},
+				Padding: pad, CornerRadius: 8, Cursor: core.CursorDefault,
+				Selected: &core.Style{Background: core.ColorText.Faded(0.1)}, FocusVisible: FocusRing(-2)},
 			PartStates: func() core.PartStates { return core.PartStates{Focused: on() && focused.Get()} },
 			Children:   children}
 		if first.Menu == nil {
@@ -350,7 +345,7 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 				Content:  sec.Title,
 				MaxLines: 1,
 				Role:     core.RoleHeader,
-				Style:    core.Style{FontSize: 11, FontWeight: Bold, Padding: core.Symmetric(3, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(core.ColorTextMuted),
+				Style:    core.Style{FontSize: 11, FontWeight: Bold, Padding: core.Symmetric(3, 8), FlexGrow: 1, FlexShrink: core.Shrink(1), Color: core.ColorTextMuted},
 			}
 			heading = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Children: []core.Node{title, sidebarTrailing(cx, trailing, nil)}}
@@ -358,9 +353,8 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 				title.Role = core.RoleNone
 				title.Style.Padding.Right = 4
 				heading = base.Button{Label: sec.Title, Expanded: open, OnPress: func(core.PressEvent) { take(); hold(); toggle() },
-					Style:     core.Style{Group: sidebarTitle, Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 8, Cursor: core.CursorDefault},
-					StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, -2)} },
-					Children:  []core.Node{title, sidebarTrailing(cx, trailing, held), sidebarArrow(cx, open, held)}}
+					Style:    core.Style{Group: sidebarTitle, Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 8, Cursor: core.CursorDefault, FocusVisible: FocusRing(-2)},
+					Children: []core.Node{title, sidebarTrailing(cx, trailing, held), sidebarArrow(cx, open, held)}}
 			}
 			heading = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
 				StyleFunc: func() core.Style {

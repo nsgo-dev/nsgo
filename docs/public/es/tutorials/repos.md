@@ -82,7 +82,7 @@ func Root(cx *core.Scope) core.Node {
 	}
 
 	return core.VStack(
-		core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)}.WithBg(core.ColorBackground),
+		core.Style{FlexGrow: 1, Background: core.ColorBackground, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
 		core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
 			core.Text{Content: "Popular Go repositories", Style: core.Style{FontSize: 22, FontWeight: core.FontWeightBold}},
 			core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Label: "Loading"} }},
@@ -91,7 +91,7 @@ func Root(cx *core.Scope) core.Node {
 			When: func() bool { return repos.State() == core.ResourceErrored },
 			Then: func(*core.Scope) core.Node {
 				return core.VStack(core.Style{Padding: core.All(16), Gap: 12, AlignItems: core.AlignStart},
-					core.Text{ContentFunc: failure, Style: core.Style{FontSize: 14}.WithColor(core.ColorTextMuted)},
+					core.Text{ContentFunc: failure, Style: core.Style{FontSize: 14, Color: core.ColorTextMuted}},
 					ui.Button{Text: "Try again", OnPress: repos.Refetch},
 				)
 			},
@@ -106,9 +106,9 @@ func Root(cx *core.Scope) core.Node {
 						return core.VStack(core.Style{Padding: core.Symmetric(10, 16), Gap: 2},
 							core.HStack(core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween, Gap: 8},
 								core.Text{ContentFunc: func() string { return current().Name }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium}},
-								core.Text{ContentFunc: func() string { return fmt.Sprintf("★ %d", current().Stars) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+								core.Text{ContentFunc: func() string { return fmt.Sprintf("★ %d", current().Stars) }, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 							),
-							core.Text{ContentFunc: func() string { return current().Description }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+							core.Text{ContentFunc: func() string { return current().Description }, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 						)
 					},
 				}

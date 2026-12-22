@@ -112,3 +112,10 @@ func TestBuildEnvironmentSecureRandom(t *testing.T) {
 		}
 	}
 }
+
+// A mini program's host reports no system accent color, so the environment leaves it 0 and apps keep their own.
+func TestBuildEnvironmentHasNoAccent(t *testing.T) {
+	if env := buildEnvironment(driver.Environment{}, deviceInfo{OS: "ios", PixelRatio: 3}); env.AccentColor != 0 {
+		t.Fatalf("AccentColor = %#x, want 0", uint32(env.AccentColor))
+	}
+}

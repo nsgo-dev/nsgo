@@ -9,7 +9,7 @@ A styled component wraps an unstyled one, in its own package such as `chipsui`, 
 
 ## Colors from the theme
 
-Use semantic theme colors (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`), or read `ui.ColorsOf(cx)` inside a `StyleFunc`, so colors follow theme and appearance changes. Never hard-code a color: it breaks in dark mode.
+Place semantic theme colors (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`, composed with `ui.Alpha` or `ui.Mix`) directly on `core.Style` so views follow theme and appearance changes; use `cx.ResolveColor`, `ui.ColorsOf(cx)` or `ui.FinOf(cx)` only for signal-driven `StyleFunc`, finishes or `Canvas.Draw`. Never hard-code a color: it breaks in dark mode.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}

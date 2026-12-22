@@ -167,7 +167,7 @@ func imageViewer(cx *core.Scope, image func() textview.Image, onClose func()) co
 									Padding: core.Edges{Left: 24, Right: 24, Top: 32, Bottom: env.SafeArea().Bottom + 20}}
 							},
 							Children: []core.Node{
-								core.Text{ContentFunc: func() string { return shown.Get().Alt }, Style: core.Style{FontSize: 13, LineHeight: 20, TextAlign: core.TextAlignCenter}.WithColor(ui.White(0.85))},
+								core.Text{ContentFunc: func() string { return shown.Get().Alt }, Style: core.Style{FontSize: 13, LineHeight: 20, TextAlign: core.TextAlignCenter, Color: ui.White(0.85)}},
 							},
 						}
 						v.PointerEvents = core.PointerEventsNone
@@ -181,7 +181,7 @@ func imageViewer(cx *core.Scope, image func() textview.Image, onClose func()) co
 						Children: []core.Node{
 							ui.Press{OnPress: onClose, Label: tr.ViewerClose(), Scale: 0.9, HitSlop: 8, Children: []core.Node{
 								core.VStack(
-									core.Style{Width: core.Pt(36), Height: core.Pt(36), CornerRadius: 18, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.White(0.16)),
+									core.Style{Width: core.Pt(36), Height: core.Pt(36), CornerRadius: 18, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ui.White(0.16)},
 									viewerBar(45),
 									viewerBar(-45),
 								),
@@ -196,5 +196,5 @@ func imageViewer(cx *core.Scope, image func() textview.Image, onClose func()) co
 
 // viewerBar is a stroke of the close button's cross, turned degrees.
 func viewerBar(degrees float32) core.Node {
-	return core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(2), CornerRadius: 1, Position: core.Absolute, Transform: core.Transform{Rotate: degrees}}.WithBg(core.RGB(0xffffff))}
+	return core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(2), CornerRadius: 1, Position: core.Absolute, Transform: core.Transform{Rotate: degrees}, Background: core.RGB(0xffffff)}}
 }
