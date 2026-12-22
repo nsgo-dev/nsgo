@@ -169,6 +169,8 @@ build:
 # android: { background_motion: true }  # 显式启用限时运动 shortService，流还需通知标题
 # android: { loopback_cleartext: true }  # 允许 APK 和 App Bundle 通过明文 HTTP 访问回环地址
 # android: { allow_backup: false }  # 不让应用的数据进入 Android 的备份和设备间迁移（android:allowBackup="false" 和数据提取规则）
+# android: { min_sdk: 30 }  # APK、App Bundle 和开发宿主可安装的最低 API 级别（minSdkVersion），从默认的 28 到 target_sdk
+# android: { screen_orientation: landscape }  # 启动 activity 从冷启动起的 android:screenOrientation，取 Android 的值，如 portrait、sensorLandscape 或 fullUser
 # macos: { entitlements: { com.apple.security.hypervisor: true } }  # 在 nsgo dev、nsgo test -target macos 和 nsgo build（临时签名、Developer ID 和 Mac App Store）中应用的 macOS 授权（见“签名与公证”）
 # windows: { command_line: true }  # 添加 <name>.com 控制台伴侣，把参数和标准流转给 <name>.exe；store 构建不含
 # windows: { publisher: Example Ltd }  # Windows 可执行文件的详细信息、安装程序和卸载项显示的发布者；省略时为 windows.store.publisher_name

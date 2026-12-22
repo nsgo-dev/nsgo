@@ -190,7 +190,7 @@ android:
     appgallery:
       app_id: "100123456"      # optional; looked up by package name when omitted
     xiaomi:
-      min_sdk: 29              # optional per-channel minSdkVersion (28 minimum)
+      min_sdk: 29              # optional per-channel minSdkVersion, at least android.min_sdk (28 by default)
       exclude_resources: [play-only/]
     oppo: {}
     vivo: {}

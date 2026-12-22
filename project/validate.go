@@ -1913,6 +1913,39 @@ const (
 // androidChannelName is a valid channel key in nsgo.yaml's android.channels.
 var androidChannelName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+// AndroidScreenOrientations are the values android.screen_orientation takes: Android's own for <activity android:screenOrientation>.
+var AndroidScreenOrientations = []string{
+	"unspecified", "behind", "landscape", "portrait", "reverseLandscape", "reversePortrait",
+	"sensorLandscape", "sensorPortrait", "userLandscape", "userPortrait", "sensor", "fullSensor",
+	"nosensor", "user", "fullUser", "locked",
+}
+
+// androidTargetSDK is the targetSdkVersion the app's packages declare.
+func (c *Config) androidTargetSDK() int {
+	if c.Android.TargetSDK > 0 {
+		return c.Android.TargetSDK
+	}
+	return androidDefaultTargetSDK
+}
+
+// validateAndroid checks android.min_sdk and android.screen_orientation.
+func (c *Config) validateAndroid() error {
+	a := c.Android
+	if a.TargetSDK < 0 {
+		return fmt.Errorf("android.target_sdk: must be positive")
+	}
+	if a.MinSDK < 0 || (a.MinSDK > 0 && a.MinSDK < androidRuntimeMinSDK) {
+		return fmt.Errorf("android.min_sdk: %d is below the Android runtime floor %d", a.MinSDK, androidRuntimeMinSDK)
+	}
+	if target := c.androidTargetSDK(); a.MinSDK > target {
+		return fmt.Errorf("android.min_sdk: %d exceeds target_sdk %d; set android.target_sdk to %d or higher", a.MinSDK, target, a.MinSDK)
+	}
+	if a.ScreenOrientation != "" && !slices.Contains(AndroidScreenOrientations, a.ScreenOrientation) {
+		return fmt.Errorf("android.screen_orientation: %q is not one of %s", a.ScreenOrientation, strings.Join(AndroidScreenOrientations, ", "))
+	}
+	return nil
+}
+
 // validateAndroidChannels checks android.channels names and per-channel overrides.
 func (c *Config) validateAndroidChannels() error {
 	if len(c.Android.Channels) == 0 {
@@ -1934,18 +1967,18 @@ func (c *Config) validateAndroidChannels() error {
 		if ch.MinSDK < 0 || (ch.MinSDK > 0 && ch.MinSDK < androidRuntimeMinSDK) {
 			return fmt.Errorf("android.channels.%s.min_sdk: %d is below the Android runtime floor %d", name, ch.MinSDK, androidRuntimeMinSDK)
 		}
+		if ch.MinSDK > 0 && ch.MinSDK < c.Android.MinSDK {
+			return fmt.Errorf("android.channels.%s.min_sdk: %d is below android.min_sdk %d, which a channel may only raise", name, ch.MinSDK, c.Android.MinSDK)
+		}
 		if ch.TargetSDK < 0 {
 			return fmt.Errorf("android.channels.%s.target_sdk: must be positive", name)
 		}
-		effectiveTarget := c.Android.TargetSDK
+		effectiveTarget := c.androidTargetSDK()
 		if ch.TargetSDK > 0 {
 			effectiveTarget = ch.TargetSDK
 		}
-		if effectiveTarget == 0 {
-			effectiveTarget = androidDefaultTargetSDK
-		}
-		if ch.MinSDK > effectiveTarget {
-			return fmt.Errorf("android.channels.%s.min_sdk: %d exceeds target_sdk %d", name, ch.MinSDK, effectiveTarget)
+		if floor := max(ch.MinSDK, c.Android.MinSDK); floor > effectiveTarget {
+			return fmt.Errorf("android.channels.%s: min_sdk %d exceeds target_sdk %d", name, floor, effectiveTarget)
 		}
 		for _, entry := range ch.ExcludeResources {
 			trimmed := strings.TrimSuffix(entry, "/")

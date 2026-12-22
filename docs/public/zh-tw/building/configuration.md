@@ -129,6 +129,8 @@ build:
 # android: { background_motion: true }  # 顯式啟用限時運動 shortService，流還需通知標題
 # android: { loopback_cleartext: true }  # 允許 APK 和 App Bundle 透過明文 HTTP 訪問迴環地址
 # android: { allow_backup: false }  # 不讓應用程式的資料進入 Android 的備份和裝置間移轉（android:allowBackup="false" 和資料擷取規則）
+# android: { min_sdk: 30 }  # APK、App Bundle 和開發宿主可安裝的最低 API 等級（minSdkVersion），從預設的 28 到 target_sdk
+# android: { screen_orientation: landscape }  # 啟動 activity 從冷啟動起的 android:screenOrientation，取 Android 的值，如 portrait、sensorLandscape 或 fullUser
 # windows: { command_line: true }  # 新增 <name>.com 控制檯伴侶，把引數和標準流轉給 <name>.exe；store 構建不含
 # windows: { publisher: Example Ltd }  # Windows 可執行檔案的詳細資訊、安裝程式和解除安裝項顯示的釋出者；省略時為 windows.store.publisher_name
 # windows: { before_uninstall: [--restore] }  # 解除安裝程式在刪除應用程式之前執行 <name>.exe --restore

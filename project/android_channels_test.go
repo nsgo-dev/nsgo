@@ -94,3 +94,41 @@ android:
 		})
 	}
 }
+
+func TestAndroidPackagingSettingsValidation(t *testing.T) {
+	load := func(t *testing.T, yaml string) (*Config, error) {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "nsgo.yaml"), []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return Load(dir)
+	}
+	cfg, err := load(t, "name: App\nandroid:\n  min_sdk: 30\n  screen_orientation: sensorLandscape\n  channels:\n    xiaomi:\n      min_sdk: 31\n    oppo: {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Android.MinSDK != 30 || cfg.Android.ScreenOrientation != "sensorLandscape" {
+		t.Fatalf("android = %+v", cfg.Android)
+	}
+	for _, orientation := range AndroidScreenOrientations {
+		if _, err := load(t, "name: App\nandroid:\n  screen_orientation: "+orientation+"\n"); err != nil {
+			t.Errorf("screen_orientation %s: %v", orientation, err)
+		}
+	}
+	for _, tc := range []struct{ name, yaml, want string }{
+		{"min_sdk below the runtime floor", "name: App\nandroid:\n  min_sdk: 26\n", "android.min_sdk: 26 is below the Android runtime floor 28"},
+		{"min_sdk above the default target", "name: App\nandroid:\n  min_sdk: 37\n", "set android.target_sdk to 37"},
+		{"min_sdk above target_sdk", "name: App\nandroid:\n  min_sdk: 35\n  target_sdk: 34\n", "exceeds target_sdk 34"},
+		{"negative target_sdk", "name: App\nandroid:\n  target_sdk: -1\n", "android.target_sdk: must be positive"},
+		{"unknown orientation", "name: App\nandroid:\n  screen_orientation: Landscape\n", `android.screen_orientation: "Landscape" is not one of`},
+		{"channel lowers min_sdk", "name: App\nandroid:\n  min_sdk: 30\n  channels:\n    xiaomi:\n      min_sdk: 29\n", "below android.min_sdk 30"},
+		{"channel target below min_sdk", "name: App\nandroid:\n  min_sdk: 33\n  channels:\n    xiaomi:\n      target_sdk: 32\n", "min_sdk 33 exceeds target_sdk 32"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := load(t, tc.yaml); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Load err = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}

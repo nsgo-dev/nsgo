@@ -54,6 +54,8 @@ type Manifest struct {
 	Permissions []string
 	// MinSDK replaces the runtime's minSdkVersion when it is set.
 	MinSDK int
+	// ScreenOrientation sets NsgoActivity's android:screenOrientation, one of Android's manifest values; empty leaves it out.
+	ScreenOrientation string
 	// TargetSDK replaces the runtime's targetSdkVersion when it is set.
 	TargetSDK int
 	// InstallChannel records the distribution channel in the APK Signature
@@ -175,6 +177,7 @@ var androidAttrs = map[string]attrSpec{
 	"targetSdkVersion":    {0x01010270, typeInt, parseInt},
 	"name":                {0x01010003, typeString, nil},
 	"launchMode":          {0x0101001d, typeInt, parseLaunchMode},
+	"screenOrientation":   {0x0101001e, typeInt, parseScreenOrientation},
 	"mimeType":            {0x01010026, typeString, nil},
 	"scheme":              {0x01010027, typeString, nil},
 	"host":                {0x01010028, typeString, nil},
@@ -453,6 +456,11 @@ func appManifest(template []byte, m Manifest) (*node, error) {
 	if activity := child(app, "activity"); activity != nil && slices.Contains(activity.attrs, launcher) {
 		// Standalone apps keep a single NsgoActivity task so relaunches, links, shortcuts and shares never stack a second engine.
 		setAttr(activity, androidNS, "launchMode", "singleTask")
+		if m.ScreenOrientation != "" {
+			setAttr(activity, androidNS, "screenOrientation", m.ScreenOrientation)
+		}
+	} else if m.ScreenOrientation != "" {
+		return nil, errors.New("manifest: no NsgoActivity for the screen orientation")
 	}
 	if len(m.URLSchemes) > 0 || len(m.AppLinks) > 0 || len(m.ShareTypes) > 0 || len(m.Shortcuts) > 0 {
 		activity := child(app, "activity")
@@ -619,6 +627,33 @@ func parseLaunchMode(s string) (uint32, error) {
 		return 2, nil // ActivityInfo.LAUNCH_SINGLE_TASK.
 	}
 	return 0, fmt.Errorf("unknown launch mode %q", s)
+}
+
+// screenOrientations are ActivityInfo's SCREEN_ORIENTATION_* values, by the names attrs_manifest.xml gives android:screenOrientation.
+var screenOrientations = map[string]int32{
+	"unspecified":      -1,
+	"landscape":        0,
+	"portrait":         1,
+	"user":             2,
+	"behind":           3,
+	"sensor":           4,
+	"nosensor":         5,
+	"sensorLandscape":  6,
+	"sensorPortrait":   7,
+	"reverseLandscape": 8,
+	"reversePortrait":  9,
+	"fullSensor":       10,
+	"userLandscape":    11,
+	"userPortrait":     12,
+	"fullUser":         13,
+	"locked":           14,
+}
+
+func parseScreenOrientation(s string) (uint32, error) {
+	if v, ok := screenOrientations[s]; ok {
+		return uint32(v), nil
+	}
+	return 0, fmt.Errorf("unknown screen orientation %q", s)
 }
 
 // foregroundService declares the runtime's service name, not exported, as a foreground service of types, names of foregroundServiceTypes.

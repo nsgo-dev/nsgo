@@ -32,6 +32,9 @@ func TestWriteBundle(t *testing.T) {
 		VersionCode: 10000,
 		Icon:        []byte("\x89PNG icon"),
 		TargetSDK:   35,
+		MinSDK:      30,
+		// unspecified is ActivityInfo's -1, which the int32 primitive sign-extends.
+		ScreenOrientation: "unspecified",
 	}, []File{
 		{Name: "classes.dex", Data: []byte("dex")},
 		{Name: "lib/arm64-v8a/libnsgo.so", Data: []byte("arm64")},
@@ -84,6 +87,22 @@ func TestWriteBundle(t *testing.T) {
 	rtl = pbBytes(rtl, 6, pbBytes(nil, 7, pbVarint(nil, 8, 1)))
 	if !bytes.Contains([]byte(manifest), rtl) {
 		t.Fatal("bundle manifest does not enable native RTL layout")
+	}
+	for _, attr := range []struct {
+		name  string
+		id    uint32
+		value string
+		prim  uint64
+	}{
+		{"minSdkVersion", 0x0101020c, "30", 30},
+		{"screenOrientation", 0x0101001e, "unspecified", ^uint64(0)},
+	} {
+		want := pbString(pbString(pbString(nil, 1, androidNS), 2, attr.name), 3, attr.value)
+		want = pbVarint(want, 5, uint64(attr.id))
+		want = pbBytes(want, 6, pbBytes(nil, 7, pbVarint(nil, 6, attr.prim)))
+		if !bytes.Contains([]byte(manifest), want) {
+			t.Errorf("bundle manifest does not compile android:%s=%q", attr.name, attr.value)
+		}
 	}
 	table := string(files["base/resources.pb"])
 	for _, s := range []string{"ic_launcher", "app_name", "测试", "zh-Hans", iconFile} {

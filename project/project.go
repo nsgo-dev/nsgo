@@ -723,8 +723,12 @@ func (k *Keyboard) IsASCIICapable() bool {
 
 // AndroidConfig is nsgo.yaml's android section.
 type AndroidConfig struct {
-	Permissions         []string `yaml:"permissions"`
-	TargetSDK           int      `yaml:"target_sdk"`
+	Permissions []string `yaml:"permissions"`
+	// MinSDK raises the app's minSdkVersion above the runtime's floor (28): the oldest API level its APKs, App Bundles and development host install on.
+	MinSDK    int `yaml:"min_sdk"`
+	TargetSDK int `yaml:"target_sdk"`
+	// ScreenOrientation is the launcher activity's android:screenOrientation, one of Android's manifest values such as landscape or sensorPortrait; empty leaves the attribute out.
+	ScreenOrientation   string   `yaml:"screen_orientation"`
 	Recording           bool     `yaml:"recording"`
 	BackgroundMotion    bool     `yaml:"background_motion"`
 	Classes             []string `yaml:"classes"`
@@ -759,7 +763,7 @@ type AndroidPlayGamesConfig struct {
 
 // AndroidChannel configures one per-store Android APK variant under android.channels.
 type AndroidChannel struct {
-	// MinSDK raises the channel APK's minSdkVersion above the runtime's floor (28).
+	// MinSDK raises the channel APK's minSdkVersion above android.min_sdk.
 	MinSDK int `yaml:"min_sdk"`
 	// TargetSDK overrides android.target_sdk for this channel APK when positive.
 	TargetSDK int `yaml:"target_sdk"`
@@ -1254,6 +1258,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAndroidPlayGames(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := c.validateAndroid(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if err := c.validateAndroidChannels(); err != nil {

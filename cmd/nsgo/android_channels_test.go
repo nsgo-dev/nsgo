@@ -174,3 +174,62 @@ android:
 		}
 	}
 }
+
+// TestAndroidAppMinSDKAndOrientation checks that android.min_sdk and android.screen_orientation reach every package's manifest: stamped channels keep the app's minimum, and a channel's min_sdk raises it.
+func TestAndroidAppMinSDKAndOrientation(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"nsgo.yaml": `name: Dock
+id: dev.example.dock
+version: 1.0.0
+android:
+  min_sdk: 30
+  screen_orientation: landscape
+  channels:
+    taptap: {}
+    xiaomi:
+      min_sdk: 31
+`,
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"", "endpoint\ntoken"} {
+		m, err := androidBaseManifest(p, nil, host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.MinSDK != 30 || m.ScreenOrientation != "landscape" {
+			t.Fatalf("host %q: manifest min SDK %d, orientation %q; want 30 and landscape", host, m.MinSDK, m.ScreenOrientation)
+		}
+	}
+	p.Release = true
+	p.androidChannel = "all"
+	channels, err := p.resolveAndroidChannels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, err := writeAndroidChannelAPKs(context.Background(), p, t.TempDir(), []apk.File{
+		{Name: "classes.dex", Data: []byte("dex")},
+		{Name: "lib/arm64-v8a/libnsgo.so", Data: []byte("elf")},
+	}, nil, channels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"taptap": 30, "xiaomi": 31} {
+		f, err := os.Open(built[name])
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, _ := f.Stat()
+		id, err := apk.ReadAPKIdentity(f, info.Size())
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id.MinSDK != want {
+			t.Errorf("channel %s minSdkVersion = %d, want %d", name, id.MinSDK, want)
+		}
+	}
+}

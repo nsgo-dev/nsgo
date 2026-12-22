@@ -524,6 +524,7 @@ func TestFrameworkAttributeIDs(t *testing.T) {
 		"name":                        0x01010003,
 		"label":                       0x01010001,
 		"launchMode":                  0x0101001d,
+		"screenOrientation":           0x0101001e,
 		"mimeType":                    0x01010026,
 		"scheme":                      0x01010027,
 		"host":                        0x01010028,
