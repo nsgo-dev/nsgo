@@ -282,40 +282,67 @@ func (cl CaretLayout) RangeRects(start, end int, out []Bounds) []Bounds {
 	if start >= end {
 		return out
 	}
+	var order []int
 	for i := range cl {
 		l := &cl[i]
 		if l.Start >= end || start >= l.End {
 			continue
 		}
 		from := len(out)
-		for k := range l.Clusters {
-			c := &l.Clusters[k]
+		sorted := true
+		for k := 1; k < len(l.Clusters); k++ {
+			a, b := &l.Clusters[k-1], &l.Clusters[k]
+			if b.Left < a.Left || b.Left == a.Left && b.Right < a.Right {
+				sorted = false
+				break
+			}
+		}
+		// Visually adjacent selected clusters make one box whenever no
+		// unselected cluster sits visually between them.
+		inRun := false
+		visit := func(c *CaretCluster) {
 			if c.Start < end && start < c.End {
-				out = append(out, Bounds{Origin: Point{X: c.Left, Y: l.Box.Origin.Y},
-					Size: Size{Width: c.Right - c.Left, Height: l.Box.Size.Height}})
+				if inRun {
+					last := &out[len(out)-1]
+					right := max(last.Origin.X+last.Size.Width, c.Right)
+					last.Origin.X = min(last.Origin.X, c.Left)
+					last.Size.Width = right - last.Origin.X
+				} else {
+					out = append(out, Bounds{Origin: Point{X: c.Left, Y: l.Box.Origin.Y},
+						Size: Size{Width: c.Right - c.Left, Height: l.Box.Size.Height}})
+					inRun = true
+				}
+			} else if c.Right > c.Left {
+				inRun = false
 			}
 		}
-		boxes := out[from:]
-		slices.SortFunc(boxes, func(a, b Bounds) int {
-			switch {
-			case a.Origin.X < b.Origin.X:
-				return -1
-			case a.Origin.X > b.Origin.X:
-				return 1
+		if sorted {
+			for k := range l.Clusters {
+				visit(&l.Clusters[k])
 			}
-			return 0
-		})
-		// Adjacent characters make one box.
-		merged := boxes[:0]
-		for _, b := range boxes {
-			if n := len(merged); n > 0 && b.Origin.X <= merged[n-1].Origin.X+merged[n-1].Size.Width+0.5 {
-				last := &merged[n-1]
-				last.Size.Width = max(last.Size.Width, b.Origin.X+b.Size.Width-last.Origin.X)
-				continue
+		} else {
+			order = slices.Grow(order[:0], len(l.Clusters))[:len(l.Clusters)]
+			for k := range order {
+				order[k] = k
 			}
-			merged = append(merged, b)
+			slices.SortFunc(order, func(i, j int) int {
+				a, b := &l.Clusters[i], &l.Clusters[j]
+				switch {
+				case a.Left < b.Left:
+					return -1
+				case a.Left > b.Left:
+					return 1
+				case a.Right < b.Right:
+					return -1
+				case a.Right > b.Right:
+					return 1
+				}
+				return 0
+			})
+			for _, k := range order {
+				visit(&l.Clusters[k])
+			}
 		}
-		out = out[:from+len(merged)]
 		// A range that goes on past the line covers the rest of it.
 		if end > l.End || end == l.End && i+1 < len(cl) && cl[i+1].Start == l.End && start < l.End {
 			out = cl.throughEnd(l, out, from)

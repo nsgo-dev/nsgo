@@ -1597,8 +1597,25 @@ func (l *Layout) caretLines() driver.CaretLayout {
 				Box: driver.Bounds{Origin: driver.Point{X: driver.Points(origin.X), Y: driver.Points(origin.Y - m.ascent)},
 					Size: driver.Size{Width: driver.Points(width), Height: driver.Points(m.ascent + m.descent + m.leading)}}}
 			runs := ctLineGetGlyphRuns(line)
+			prevFirst, prevEnd := -1, -1
+			var prevRange cfRange
 			for k := range cfArrayGetCount(runs) {
-				cl.Clusters = runClusters(cfArrayGetValueAtIndex(runs, k), r, bases[i], origin.X, cl.Clusters)
+				run := cfArrayGetValueAtIndex(runs, k)
+				if cfDictionaryGetValue(ctRunGetAttributes(run), attrTruncToken) != 0 {
+					prevFirst, prevEnd = -1, -1
+					continue
+				}
+				curFirst := len(cl.Clusters)
+				cl.Clusters = runClusters(run, r, bases[i], origin.X, cl.Clusters)
+				curEnd := len(cl.Clusters)
+				if curEnd == curFirst {
+					continue
+				}
+				curRange := ctRunGetStringRange(run)
+				if prevFirst >= 0 {
+					closeInterRunGap(cl.Clusters[prevFirst:prevEnd], prevRange, cl.Clusters[curFirst:curEnd], curRange)
+				}
+				prevFirst, prevEnd, prevRange = curFirst, curEnd, curRange
 			}
 			// Logical order, each run's last character reaching to the next
 			// run's first, without the line's break.
@@ -1623,10 +1640,40 @@ func (l *Layout) caretLines() driver.CaretLayout {
 	return out
 }
 
+// closeInterRunGap closes a positive positioning gap between two visually
+// adjacent runs of the same direction that are logically consecutive, such as
+// CoreText's automatic 1/8 em CJK-to-Latin inter-script shift on the following
+// run's glyph positions without extending the preceding glyph's advance.
+// Attaching the gap to the following run's leading edge matches
+// CTLineGetOffsetForStringIndex and keeps CaretRect(Upstream) and
+// CaretRect(Downstream) aligned.
+func closeInterRunGap(prev []driver.CaretCluster, prevRange cfRange, cur []driver.CaretCluster, curRange cfRange) {
+	if len(prev) == 0 || len(cur) == 0 || prev[0].RTL != cur[0].RTL {
+		return
+	}
+	if !prev[0].RTL {
+		if prevRange.Location+prevRange.Length != curRange.Location {
+			return
+		}
+		left, right := &prev[len(prev)-1], &cur[0]
+		if right.Left > left.Right {
+			right.Left = left.Right
+		}
+		return
+	}
+	if curRange.Location+curRange.Length != prevRange.Location {
+		return
+	}
+	left, right := &prev[0], &cur[len(cur)-1]
+	if right.Left > left.Right {
+		left.Right = right.Left
+	}
+}
+
 // runClusters appends the clusters of run, of a line whose string range
 // is line, its offsets based at base, drawn at x: its glyphs grouped by
 // the first character each shows, every group reaching to the next
-// character a glyph of the run shows, the last to the line's end.
+// character a glyph of the run shows, the last to the run's end.
 func runClusters(run uintptr, line cfRange, base int, x float64, out []driver.CaretCluster) []driver.CaretCluster {
 	n := ctRunGetGlyphCount(run)
 	if n == 0 {
@@ -1647,9 +1694,14 @@ func runClusters(run uintptr, line cfRange, base int, x float64, out []driver.Ca
 	if starts[0] < line.Location || starts[len(starts)-1] >= lineEnd {
 		return out // the truncation token's
 	}
+	sr := ctRunGetStringRange(run)
+	runEnd := lineEnd
+	if sr.Length > 0 && sr.Location+sr.Length > starts[len(starts)-1] {
+		runEnd = min(sr.Location+sr.Length, lineEnd)
+	}
 	first := len(out)
 	for k, s := range starts {
-		end := lineEnd
+		end := runEnd
 		if k+1 < len(starts) {
 			end = starts[k+1]
 		}
@@ -1661,6 +1713,18 @@ func runClusters(run uintptr, line cfRange, base int, x float64, out []driver.Ca
 		c := &out[first+k]
 		left := driver.Points(x + positions[g].X)
 		c.Left, c.Right = min(c.Left, left), max(c.Right, left+driver.Points(advances[g].Width))
+	}
+	// Close any intra-run positioning gap between consecutive clusters of the
+	// run so CaretRect(Upstream) and CaretRect(Downstream) agree inside a run
+	// as well as across runs.
+	for j := first + 1; j < len(out); j++ {
+		if !rtl {
+			if out[j].Left > out[j-1].Right {
+				out[j].Left = out[j-1].Right
+			}
+		} else if out[j-1].Left > out[j].Right {
+			out[j].Right = out[j-1].Left
+		}
 	}
 	return out
 }

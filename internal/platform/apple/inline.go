@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"math"
 	"slices"
 	"structs"
 	"sync"
@@ -440,14 +441,20 @@ func truncatedLineSegments(line uintptr, start, end int) [][2]float64 {
 	}
 	runs := ctLineGetGlyphRuns(line)
 	var segs [][2]float64
+	hasPrev := false
+	var prevRange cfRange
+	var prevRTL bool
+	var prevRight float64
 	for k := range cfArrayGetCount(runs) {
 		run := cfArrayGetValueAtIndex(runs, k)
 		if cfDictionaryGetValue(ctRunGetAttributes(run), attrTruncToken) != 0 {
+			hasPrev = false
 			continue
 		}
 		sr := ctRunGetStringRange(run)
 		runStart, runEnd := sr.Location, sr.Location+sr.Length
 		if runEnd <= start || runStart >= end {
+			hasPrev = false
 			continue
 		}
 		n := ctRunGetGlyphCount(run)
@@ -460,9 +467,13 @@ func truncatedLineSegments(line uintptr, start, end int) [][2]float64 {
 		ctRunGetStringIndices(run, cfRange{}, &indices[0])
 		ctRunGetPositions(run, cfRange{}, &positions[0])
 		ctRunGetAdvances(run, cfRange{}, &advances[0])
+		const rightToLeft = 1 // kCTRunStatusRightToLeft
+		rtl := ctRunGetStatus(run)&rightToLeft != 0
 		starts := slices.Clone(indices)
 		slices.Sort(starts)
 		starts = slices.Compact(starts)
+		first := len(segs)
+		runLeft, runRight := math.MaxFloat64, -math.MaxFloat64
 		for g := range n {
 			idx := indices[g]
 			pos, _ := slices.BinarySearch(starts, idx)
@@ -477,8 +488,22 @@ func truncatedLineSegments(line uintptr, start, end int) [][2]float64 {
 			if w <= 0 {
 				continue
 			}
-			segs = append(segs, [2]float64{positions[g].X, positions[g].X + w})
+			x0, x1 := positions[g].X, positions[g].X+w
+			runLeft, runRight = min(runLeft, x0), max(runRight, x1)
+			segs = append(segs, [2]float64{x0, x1})
 		}
+		if len(segs) == first {
+			hasPrev = false
+			continue
+		}
+		if hasPrev && prevRTL == rtl {
+			adjacent := !rtl && prevRange.Location+prevRange.Length == sr.Location ||
+				rtl && sr.Location+sr.Length == prevRange.Location
+			if adjacent && runLeft > prevRight {
+				segs = append(segs, [2]float64{prevRight, runLeft})
+			}
+		}
+		hasPrev, prevRange, prevRTL, prevRight = true, sr, rtl, runRight
 	}
 	if len(segs) <= 1 {
 		return segs
