@@ -12,13 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
-// Text selection is the browser's own. A text with SelectableOn is
-// user-select text and one with SelectableOff none; SelectableAuto
-// keeps the page's default, which selects text outside pressable views.
-// A selection area is user-select text throughout, so the browser's
-// selection, handles and long presses included, runs across its texts.
-// Cmd or Ctrl+A selects the area or text the selection is in, Escape
-// clears it, and ::selection takes each text's SelectionColor.
+// Text selection is the browser's own. A text with SelectableOn is user-select text and one with SelectableOff none; SelectableAuto keeps the page's default, which selects text outside pressable views, views with gestures and views that follow raw touches. A selection area is user-select text throughout, so the browser's selection, handles and long presses included, runs across its texts. Cmd or Ctrl+A selects the area or text the selection is in, Escape clears it, and ::selection takes each text's SelectionColor.
 
 // selectionCSS styles the highlight of texts with a selection color.
 const selectionCSS = `.nsgo-selection::selection, .nsgo-selection *::selection {

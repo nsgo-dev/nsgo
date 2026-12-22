@@ -2593,12 +2593,7 @@ func (s *surface) setFeel(v *view) {
 	s.css = c
 }
 
-// feelCSS appends to c what v's events and props make of the pointer:
-// its cursor only from Style.Cursor or Style.CursorImage, so pressable views
-// keep the arrow as on the desktops; the browser's touch scrolling and zooming
-// kept out of its gestures; pressable views and views with gestures keep the
-// page's own text selection, callout and tap highlight out, and a selection
-// area selects text.
+// feelCSS appends to c what v's events and props make of the pointer: its cursor only from Style.Cursor or Style.CursorImage, so pressable views keep the arrow as on the desktops; the browser's touch scrolling and zooming kept out of its gestures and raw touches; pressable views, views with gestures and views that follow raw touches keep the page's own text selection and callout out, pressable views its tap highlight too, and a selection area selects text.
 func (v *view) feelCSS(c cssText) cssText {
 	return v.feelCSSWith(c, nil)
 }
@@ -2621,7 +2616,7 @@ func (v *view) feelCSSWith(c cssText, s *surface) cssText {
 	if v.kind != driver.KindInput {
 		c.add("touch-action", v.touchAction())
 		switch {
-		case v.pressable() || v.hasGestures():
+		case v.pressable() || v.hasGestures() || v.events.Has(driver.EventTouch):
 			c.add("user-select", "none")
 			c.add("-webkit-user-select", "none")
 			c.add("-webkit-touch-callout", "none")
