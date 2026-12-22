@@ -173,6 +173,7 @@ type view struct {
 	frame       driver.Bounds
 	layerGeom   apple.TransformGeometry
 	shift       driver.Point // a sticky cell's, from frame
+	pinnedBar   bool         // lifted out of scroll v.content into v.native
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	transformTr *driver.StyleTransition
@@ -3583,8 +3584,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.up = s.views[it.Parent]
 			parent := s.views[it.Parent].childHost()
 			// An overlay shown past the window is in its panel, over what
-			// the window shows.
-			if it.Before == 0 || adopted(s.views[it.Before]) {
+			// the window shows; a pinned scroll bar host is lifted out of
+			// scroll v.content into v.native, so check superview match.
+			if it.Before == 0 || adopted(s.views[it.Before]) || objc.ID(apple.Msg(s.views[it.Before].native, selSuperview)) != parent {
 				apple.Msg(parent, selAddSubview, uintptr(v.native))
 			} else {
 				const below = ^uintptr(0) // NSWindowBelow (-1)
@@ -4902,8 +4904,17 @@ func tracks(v *view, loc apple.CGPoint) bool {
 // updateCursor shows the cursor over hit, as Windows answers WM_SETCURSOR, while the app is active: macOS shows a background app's window with the active app's cursor, and the cursor area sets it as the app becomes active. A move sets it always, as the pointer may come from another app or the window's edge; otherwise it is set only when the app shows another, as -[NSCursor set] costs milliseconds with a customized pointer, and not while a button is down: a drag keeps the cursor it began with.
 func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) {
 	app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-	if !objc.Send[bool](app, sel("isActive")) ||
-		!always && objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0 {
+	if !objc.Send[bool](app, sel("isActive")) {
+		return
+	}
+	if s.thumb != nil {
+		c := nsCursor(driver.CursorDefault)
+		if always || objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+			apple.Msg(c, selSetCursor)
+		}
+		return
+	}
+	if !always && objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0 {
 		return
 	}
 	cursor, custom, own := cursorAt(hit, up, loc)
@@ -4932,6 +4943,30 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom *driver.CustomCursor, own bool) {
 	if hit == 0 {
 		return driver.CursorAuto, nil, false
+	}
+	// A hosted native view under the pointer keeps its own cursor.
+	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
+		v := views[n]
+		if v == nil {
+			continue
+		}
+		if v.native != n && (v.kind == driver.KindWeb || v.kind == driver.KindVideo) {
+			return driver.CursorAuto, nil, false
+		}
+		if v.kind == driver.KindNative && n != hit {
+			return driver.CursorAuto, nil, false
+		}
+	}
+	// Over a scroll bar thumb a press would grab, show the arrow cursor
+	// whatever the content's cursor is (such as CursorText / selectable text).
+	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
+		v := views[n]
+		if v != nil && v.sc != nil && v.native == n {
+			p := fromWindow(v.native, loc)
+			if v.grabsThumb(driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}) {
+				return driver.CursorDefault, nil, true
+			}
+		}
 	}
 	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
 		v := views[n]

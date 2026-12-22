@@ -478,9 +478,20 @@ func (w *window) cursorAt(p driver.Point) (driver.Cursor, *driver.CustomCursor, 
 	if w.fullscreenVideo != nil {
 		return driver.CursorAuto, nil, false
 	}
+	// A scroll bar is window chrome: dragging its thumb shows an arrow
+	// wherever the pointer goes.
+	if w.barDrag != nil {
+		return driver.CursorDefault, nil, true
+	}
 	root := w.view(w.root)
 	if root == nil {
 		return driver.CursorAuto, nil, false
+	}
+	// Over a visible scroll bar thumb, show the arrow cursor whatever the
+	// content's cursor is, while leaving the track outside the thumb to the
+	// content.
+	if w.onBarThumb(root, p) {
+		return driver.CursorDefault, nil, true
 	}
 	top := pick(root, p)
 	for v := top; v != nil; v = v.parent {
@@ -508,8 +519,28 @@ func (w *window) cursorAt(p driver.Point) (driver.Cursor, *driver.CustomCursor, 
 	return driver.CursorAuto, nil, false
 }
 
+// onBarThumb reports whether p (client area) lies over a visible scroll bar
+// thumb that a press would grab.
+func (w *window) onBarThumb(root *view, p driver.Point) bool {
+	v, local := barAt(root, p)
+	if v == nil || !w.showsBar(v) {
+		return false
+	}
+	if in := v.field; in != nil {
+		box := in.paddingBox()
+		local.X -= driver.Points(box.left)
+		local.Y -= driver.Points(box.top)
+	}
+	return v.bar().OnIndicatorThumb(local, 4)
+}
+
 // refreshCursor shows the cursor under a still pointer again, as WM_SETCURSOR would, once a batch changed what is under it; not while a button is held, as a drag keeps its cursor.
 func (w *window) refreshCursor() {
+	if w.barDrag != nil {
+		arrow, _, _ := loadCursorW.Call(0, idcArrow)
+		setCursor.Call(arrow)
+		return
+	}
 	if !w.pointerIn || hover.Pressed(uint32(w.held), mouseButtons) != driver.MouseButtonNone {
 		return
 	}

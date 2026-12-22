@@ -2302,12 +2302,15 @@ func (w *window) apply(b *driver.MountBatch) {
 				to = scrollbar.KeepStart(old, inset, to)
 			}
 			v.scroll = it.Scroll()
-			if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin {
+			if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin ||
+				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge {
 				w.changed(v)
 			}
 			w.configureScrollZoom(v, oldCfg)
 			if to != v.offset {
 				w.moveOffset(v, to)
+			} else {
+				w.pinSticky(v)
 			}
 			w.refreshChanged(v)
 			rescroll = append(rescroll, v) // insets change the offsets

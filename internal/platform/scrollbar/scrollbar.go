@@ -215,6 +215,36 @@ func (b Bar) Contains(p driver.Point) bool {
 	return b.OnEdge(p)
 }
 
+// OnThumb reports whether p, in the scroll view, lies on the bar's edge
+// strip within slop points of the Thumb rectangle's ends along the scroll
+// axis.
+func (b Bar) OnThumb(p driver.Point, slop driver.Points) bool {
+	r, ok := b.Thumb()
+	if !ok || !b.OnEdge(p) {
+		return false
+	}
+	return onThumbSpan(b.Horizontal, r, p, slop)
+}
+
+// OnIndicatorThumb reports whether p, in the scroll view, lies on the bar's
+// edge strip within slop points of the overlay Indicator thumb's ends along
+// the scroll axis.
+func (b Bar) OnIndicatorThumb(p driver.Point, slop driver.Points) bool {
+	r, _, ok := b.Indicator()
+	if !ok || !b.OnEdge(p) {
+		return false
+	}
+	return onThumbSpan(b.Horizontal, r, p, slop)
+}
+
+func onThumbSpan(horizontal bool, r driver.Bounds, p driver.Point, slop driver.Points) bool {
+	along, start, length := p.Y, r.Origin.Y, r.Size.Height
+	if horizontal {
+		along, start, length = p.X, r.Origin.X, r.Size.Width
+	}
+	return along >= start-slop && along <= start+length+slop
+}
+
 // Drag follows the pointer pressing a bar.
 type Drag struct {
 	bar     Bar

@@ -167,6 +167,7 @@ type view struct {
 	framed    bool
 	layerGeom apple.TransformGeometry
 	shift     driver.Point // a sticky cell's, from frame
+	pinnedBar bool         // kept directly in UIScrollView outside container fade mask
 	// split is the split that shows this box of a column in its own
 	// controllers rather than in the box's parent (split.go).
 	split       *splitView
@@ -2225,7 +2226,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				break
 			}
 			parent := s.views[it.Parent].children()
-			if it.Before == 0 {
+			if it.Before == 0 || s.views[it.Before].native.Send(selSuperview) != parent {
 				apple.Msg(parent, selAddSubview, uintptr(v.native))
 			} else {
 				apple.Msg(parent, selInsertBelow, uintptr(v.native), uintptr(s.views[it.Before].native))

@@ -2007,19 +2007,27 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 			return 0
 		}
 		c := &n.scroll.config
+		wasZooms := c.Zooms()
 		c.MinZoomScale = zoomOr(math.Float32frombits(uint32(prop.num)), 1)
 		c.MaxZoomScale = max(c.MaxZoomScale, c.MinZoomScale)
 		c.ZoomScale = c.ClampZoom(c.ZoomScale)
 		n.scroll.zoom = c.ZoomScale
+		if c.Zooms() != wasZooms {
+			t.refreshBar(n)
+		}
 		return edTouch
 	case epMaxZoomScale:
 		if n.kind != driver.KindScroll {
 			return 0
 		}
 		c := &n.scroll.config
+		wasZooms := c.Zooms()
 		c.MaxZoomScale = max(zoomOr(math.Float32frombits(uint32(prop.num)), 1), c.MinZoomScale)
 		c.ZoomScale = c.ClampZoom(c.ZoomScale)
 		n.scroll.zoom = c.ZoomScale
+		if c.Zooms() != wasZooms {
+			t.refreshBar(n)
+		}
 		return edTouch
 	case epZoomScale:
 		if n.kind != driver.KindScroll {

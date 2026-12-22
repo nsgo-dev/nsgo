@@ -82,6 +82,37 @@ func (v *view) pinSticky() {
 }
 
 func (v *view) setSticky(cells []driver.StickyCell) {
+	pinned := make(map[driver.NodeID]bool)
+	for _, c := range cells {
+		if c.Pinned {
+			pinned[c.Cell] = true
+		}
+	}
+	for _, old := range v.sc.sticky {
+		if old.Pinned && !pinned[old.Cell] {
+			if child := v.surface.viewOf(old.Cell); child != nil && child.pinnedBar && child.up == v {
+				child.pinnedBar = false
+				child.native.Send(selLayer).Send(sel("setZPosition:"), 0.0)
+				if host := v.children(); host != v.native {
+					host.Send(selAddSubview, child.native)
+				}
+			}
+		}
+	}
+	for _, c := range cells {
+		if !c.Pinned {
+			continue
+		}
+		if child := v.surface.viewOf(c.Cell); child != nil && child.up == v && !child.pinnedBar {
+			child.pinnedBar = true
+			if child.native.Send(selSuperview) != v.native {
+				v.native.Send(selAddSubview, child.native)
+			}
+			// Keep pinned built-in scroll bars above v.container (masked content)
+			// and edge effects.
+			child.native.Send(selLayer).Send(sel("setZPosition:"), 1001.0)
+		}
+	}
 	v.surface.stickyBound.Replace(v, v.id, &v.sc.sticky, cells, v.surface.placeSticky, (*view).pinSticky)
 }
 
@@ -214,6 +245,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 		v.layoutZoom()
 	}
 	v.placeEdges()
+	v.pinSticky()
 	v.updateHandle()
 }
 
@@ -223,7 +255,7 @@ func (v *view) setInset(in driver.Edges) {
 	v.native.Send(sel("setContentInset:"), edgeInsets{Top: float64(in.Top + v.sc.room), Left: float64(in.Left),
 		Bottom: float64(in.Bottom + v.sc.keyboard), Right: float64(in.Right)})
 	v.setBarInset()
-	if v.showEdges() {
+	if v.showEdges() || !v.sc.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 }
@@ -333,7 +365,7 @@ func (v *view) setContent(size driver.Size) {
 		v.native.Send(selSetContentSize, apple.CGSize{Width: float64(size.Width), Height: float64(size.Height)})
 		v.updateHandle()
 	}
-	if v.showEdges() {
+	if v.showEdges() || !v.sc.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 }

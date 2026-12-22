@@ -388,6 +388,9 @@ type (
 	// ScrollBehavior is how a scroll view scrolls, as NSH's Scrollable props
 	// (React Native's ScrollView props) say: Scroll's Behavior.
 	ScrollBehavior = driver.ScrollBehavior
+	// FadingEdge sets how far a scroll view's content fades at the start
+	// and end of its scroll axis when more content lies past each edge.
+	FadingEdge = driver.FadingEdge
 	// Selectable says whether the user can select a text.
 	Selectable = driver.Selectable
 	// SelectionAction is a custom action added to a selection area's native selection menu;
@@ -1388,6 +1391,10 @@ func ParseColor(s string) (Color, error) { return driver.ParseColor(s) }
 
 // AllColors returns edge colors of the same color on every side.
 func AllColors(c Color) EdgeColors { return driver.AllColors(c) }
+
+// FadingEdgeBoth returns a FadingEdge with length at both ends of a
+// scroll view's axis.
+func FadingEdgeBoth(length Points) FadingEdge { return driver.FadingEdgeBoth(length) }
 
 // CanvasLinear returns a canvas gradient from (x0, y0) to (x1, y1).
 func CanvasLinear(x0, y0, x1, y1 float32, stops ...GradientStop) *CanvasGradient {

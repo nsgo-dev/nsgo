@@ -2517,9 +2517,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_DEVICE_CREDENTIAL
                     | Protocol.CAP_HEADER_SEARCH
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
-            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT, Protocol.CAP_IMAGE_FILE, Protocol.CAP_ALERT_INPUT, Protocol.CAP_ACCESSIBILITY_DOCUMENT.
+            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT, Protocol.CAP_IMAGE_FILE, Protocol.CAP_ALERT_INPUT, Protocol.CAP_ACCESSIBILITY_DOCUMENT, Protocol.CAP_SCROLL_FADING_AND_PIN.
             d.writeByte(Protocol.CAP_FOLDER_WRITE | Protocol.CAP_NOTIFICATION_IMAGE | Protocol.CAP_PAN_SCROLL_HANDOFF | Protocol.CAP_ACTIVE_DESCENDANT
-                    | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT | Protocol.CAP_ACCESSIBILITY_DOCUMENT);
+                    | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT | Protocol.CAP_ACCESSIBILITY_DOCUMENT | Protocol.CAP_SCROLL_FADING_AND_PIN);
             DynamicColors.write(getContext(), d);
             Protocol.writeString(d, first.shortDatePattern(formatLocale));
         } catch (IOException impossible) {
@@ -5166,6 +5166,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n.view instanceof ScrollEdges) ((ScrollEdges) n.view).setEdges(c.edges);
                 n.insetTop = c.insetTop;
                 n.headerInset = c.horizontal ? 0 : c.headerInset;
+                n.scrollFading = c.hasFadingEdge();
+                if (n.sticky != null) pinSticky(n);
+                if (n.scroller != null) n.scroller.invalidate();
                 break;
             }
             case Protocol.ITEM_SCROLL_CONTENT: {
@@ -5262,16 +5265,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             case Protocol.ITEM_STICKY_CELLS: {
                 // Each cell: its id, start and end, the animated node its
-                // inset follows (0: none) and the inset start counts.
-                float[] cells = new float[in.readInt() * 5];
+                // inset follows (0: none), the inset start counts, and a
+                // pinned flag (1 for 2D viewport-pinned built-in bars).
+                float[] cells = new float[in.readInt() * 6];
                 boolean wasStickyBound = n.stickyBound;
                 n.stickyBound = false;
-                for (int i = 0; i < cells.length; i += 5) {
+                for (int i = 0; i < cells.length; i += 6) {
                     cells[i] = in.readInt();
                     cells[i + 1] = in.readFloat();
                     cells[i + 2] = in.readFloat();
                     cells[i + 3] = in.readInt();
                     cells[i + 4] = in.readFloat();
+                    cells[i + 5] = Protocol.flag(in.readUnsignedByte(), 0) ? 1f : 0f;
                     n.stickyBound |= cells[i + 3] != 0;
                 }
                 if (n.stickyBound != wasStickyBound) {
@@ -5279,7 +5284,32 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     else stickyBoundNodes.remove(n);
                 }
                 if (n.sticky != null) {
-                    for (int i = 0; i < n.sticky.length; i += 5) stick(nodes.get((int) n.sticky[i]), 0, false);
+                    for (int i = 0; i < n.sticky.length; i += 6) {
+                        Node prev = nodes.get((int) n.sticky[i]);
+                        if (prev != null && prev.pinnedBar && !hasPinnedSticky(cells, prev.id)) {
+                            prev.pinnedBar = false;
+                            if (prev.up == n && n.children != null && prev.view.getParent() != n.children) {
+                                detach(prev.view);
+                                n.children.addView(prev.view);
+                            }
+                        }
+                        stick(prev, 0, 0);
+                    }
+                }
+                // Lift pinned built-in scroll bars into n.view (the outer
+                // ScrollEdges frame) so they sit in viewport coordinates
+                // without drift under overscroll/insets and stay outside
+                // n.scroller's fading-edge layer.
+                for (int i = 0; i < cells.length; i += 6) {
+                    if (cells[i + 5] == 0f) continue;
+                    Node child = nodes.get((int) cells[i]);
+                    if (child != null && child.up == n && n.view instanceof ViewGroup) {
+                        child.pinnedBar = true;
+                        if (child.view.getParent() != n.view) {
+                            detach(child.view);
+                            ((ViewGroup) n.view).addView(child.view);
+                        }
+                    }
                 }
                 n.sticky = cells;
                 pinSticky(n);
@@ -5859,10 +5889,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 l.opacity *= p;
             }
         }
-        if (n.shift != 0) {
-            if (n.shiftAcross) l.translateX += n.shift * density;
-            else l.translateY += n.shift * density;
-        }
+        if (n.shiftX != 0) l.translateX += n.shiftX * density;
+        if (n.shiftY != 0) l.translateY += n.shiftY * density;
         // Whether the opacity moves, for Look.apply to keep the shadows a fade would cut off.
         boolean fading = n.fading
                 || (n.keyframer != null && n.keyframer.isRunning() && n.keyframes.fades())
@@ -5926,30 +5954,47 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    private static boolean hasPinnedSticky(float[] cells, int id) {
+        for (int i = 0; i < cells.length; i += 6) {
+            if ((int) cells[i] == id && cells[i + 5] != 0f) return true;
+        }
+        return false;
+    }
+
     /** Moves scroll node n's sticky cells within their signed travel from start to end. */
     private void pinSticky(Node n) {
         if (n.sticky == null || !(n.scroller instanceof Scrolling.Scroller)) return;
         Scrolling.Scroller s = (Scrolling.Scroller) n.scroller;
         boolean horizontal = n.scroller instanceof Scrolling.HScroll;
         float at = horizontal ? s.offsetX() : s.offsetY();
-        for (int i = 0; i < n.sticky.length; i += 5) {
+        for (int i = 0; i < n.sticky.length; i += 6) {
+            Node cell = nodes.get((int) n.sticky[i]);
+            if (n.sticky[i + 5] != 0f) {
+                if (cell != null && cell.pinnedBar) {
+                    stick(cell, 0, 0);
+                } else {
+                    float pull = n.scroller != null ? n.scroller.getTranslationY() / density : 0f;
+                    stick(cell, s.offsetX(), s.offsetY() - pull);
+                }
+                continue;
+            }
             int animatedNode = (int) n.sticky[i + 3];
             double inset = animatedNode == 0 ? Double.NaN : animator.valueOf(animatedNode);
             float shift = ScrollPhysics.stickyShift(n.sticky[i + 1], n.sticky[i + 2], at, inset, n.sticky[i + 4]);
-            stick(nodes.get((int) n.sticky[i]), shift, horizontal);
+            stick(cell, horizontal ? shift : 0f, horizontal ? 0f : shift);
         }
     }
 
-    /** Moves sticky cell c by d points along its list from its frame. */
-    private void stick(Node c, float d, boolean horizontal) {
-        if (c == null || c.shift == d && c.shiftAcross == horizontal) return;
-        c.shift = d;
-        c.shiftAcross = horizontal;
+    /** Moves sticky cell c by (dx, dy) points from its frame. */
+    private void stick(Node c, float dx, float dy) {
+        if (c == null || (c.shiftX == dx && c.shiftY == dy)) return;
+        c.shiftX = dx;
+        c.shiftY = dy;
         if (c.shown != null) {
             paint(c);
         } else {
-            c.view.setTranslationX(horizontal ? d * density : 0);
-            c.view.setTranslationY(horizontal ? 0 : d * density);
+            c.view.setTranslationX(dx * density);
+            c.view.setTranslationY(dy * density);
         }
     }
 
@@ -10349,6 +10394,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
                 if (moved) applyAnimated();
                 if (n.sticky != null) pinSticky(n);
+                if (n.scrollFading && n.scroller != null) n.scroller.invalidate();
                 if (n.view instanceof ScrollEdges && ((ScrollEdges) n.view).hasEdges()) n.view.invalidate();
                 if (!backdropAncestors.isEmpty()) {
                     // A backdrop filter inside or over the scroll view blurs what moved.
@@ -10631,8 +10677,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         float[] sticky;
         // stickyBound says a sticky cell's inset follows an animated value.
         boolean stickyBound;
-        float shift;
-        boolean shiftAcross;
+        boolean pinnedBar;
+        boolean scrollFading;
+        float shiftX, shiftY;
         /** A layout animation's frame motion, preserving spring velocity across retargets. */
         LayoutTransition.Motion motion;
         /** A layout animation's appearance, and when it began. */

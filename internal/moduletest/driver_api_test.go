@@ -22,7 +22,7 @@ func allowedPublicDriverType(name string) bool {
 		"DrawArg", "DrawKind", "DrawOp", "DrawSlot", "DynamicColors", "OffscreenCanvas", "CanvasVertex", "WebSchemeRequest", "WebSchemeResponse", "SharedItem", "DiskSpace", "RuntimeInfo", "FontRuntime", "ImageDecoder", "VideoHeaders", "GPUDeviceLostReason", "WebWindowRequest", "SelectedRange", "WebSchemeHandler", "NowPlaying", "MediaCommand", "MediaCommandKind",
 		"Drawing", "EaseMode", "Easing", "EasingKind",
 		"EdgeColors", "EdgeEffect", "Edges", "EditAction", "Effects",
-		"EllipsizeMode", "Environment", "ExpandedState", "Extrapolate", "File",
+		"EllipsizeMode", "Environment", "ExpandedState", "Extrapolate", "FadingEdge", "File",
 		"FillRule", "Filter", "FilterKind", "Font",
 		"FontExtent", "FontVariant", "FontWeight", "FrontmostAppInfo",
 		"GameAchievement", "GameIdentityProof", "GamePlayer", "GamePlayerScope", "GameScoreEntry",

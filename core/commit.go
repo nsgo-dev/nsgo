@@ -478,6 +478,9 @@ func (t *Tree) commitRound() {
 		t.tooltipsDirty = true
 		t.resolve(t.view, textFields{Language: lang}, false)
 	}
+	if t.flushListsFn != nil {
+		t.flushListsFn()
+	}
 	t.updateTooltipDescriptions()
 	// System headers cover what the stacks' places decide.
 	for range 2 {

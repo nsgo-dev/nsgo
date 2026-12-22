@@ -593,10 +593,7 @@ func (t *Tree) stickyShift(n *node) Point {
 			}
 			for _, c := range p.scroll.sticky {
 				if c.Cell == n.id {
-					if p.scroll.config.Horizontal {
-						return Point{X: anim.StickyShift(c, p.scroll.Offset.X)}
-					}
-					return Point{Y: anim.StickyShift(c, p.scroll.Offset.Y)}
+					return anim.StickyShiftPoint(c, p.scroll.Offset, p.scroll.config.Horizontal)
 				}
 			}
 			return Point{}

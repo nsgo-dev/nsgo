@@ -1,6 +1,7 @@
 package base
 
 import (
+	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -225,15 +226,43 @@ func (c *scrollbarCtl) mode() ScrollbarMode {
 	return ScrollbarScrolling
 }
 
+// idleDelay converts motion.Idle (milliseconds) to a time.Duration, returning
+// (0, false) when idle is +Inf or too large to represent as a time.Duration so
+// the bar stays visible instead of overflowing to a negative delay.
+func idleDelay(idle float64) (time.Duration, bool) {
+	if math.IsNaN(idle) || idle <= 0 {
+		return 0, true
+	}
+	if math.IsInf(idle, 1) {
+		return 0, false
+	}
+	ns := idle * float64(time.Millisecond)
+	if ns >= float64(math.MaxInt64) {
+		return 0, false
+	}
+	return time.Duration(ns), true
+}
+
 // touch keeps the bar shown: it hides Idle after the last. One timer runs
-// at a time and waits again while activity moved the deadline on.
+// at a time and waits again while activity moved the deadline on. An
+// unrepresentable idle delay clears any pending deadline and keeps it shown.
 func (c *scrollbarCtl) touch() {
 	if !c.active.GetUntracked() {
 		c.active.Set(true)
 	}
-	delay := time.Duration(max(c.motion().Idle, 0) * float64(time.Millisecond))
+	delay, ok := idleDelay(c.motion().Idle)
+	if !ok {
+		c.deadline = time.Time{}
+		return
+	}
+	now := c.cx.Now()
+	deadline := now.Add(delay)
+	if deadline.Before(now) {
+		c.deadline = time.Time{}
+		return
+	}
 	waiting := !c.deadline.IsZero()
-	c.deadline = c.cx.Now().Add(delay)
+	c.deadline = deadline
 	if !waiting {
 		c.hideAfter(delay)
 	}

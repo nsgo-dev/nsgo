@@ -214,18 +214,8 @@ func (t *Tree) devCommittedGeometryFrame() driver.GeometrySnapshot {
 		if n == nil || n.deleted || n.scroll == nil {
 			continue
 		}
-		at := n.scroll.Offset.Y
-		if n.scroll.config.Horizontal {
-			at = n.scroll.Offset.X
-		}
 		for _, cell := range n.scroll.sticky {
-			shift := shifts[cell.Cell]
-			if n.scroll.config.Horizontal {
-				shift.X = cell.StickyShift(at)
-			} else {
-				shift.Y = cell.StickyShift(at)
-			}
-			shifts[cell.Cell] = shift
+			shifts[cell.Cell] = cell.Shift(n.scroll.Offset, n.scroll.config.Horizontal, 0)
 		}
 	}
 	views := make(map[NodeID]driver.ViewGeometry, len(t.nodes))

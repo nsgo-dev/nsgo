@@ -463,13 +463,16 @@ enum Kind: UInt8 {
 }
 
 /// StickyCell is one sticky view's effective main-axis travel in its scroll
-/// view (opStickyCells), matching driver.StickyCell.StickyShift.
+/// view (opStickyCells), matching driver.StickyCell.StickyShift. When pinned
+/// is true, it pins to the viewport on both axes across all offsets.
 struct StickyCell: Equatable {
 	let cell: UInt32
 	let start: Double
 	let end: Double
+	let pinned: Bool
 
 	func shift(at offset: Double) -> Double {
+		if pinned { return offset }
 		let travel = end - start
 		if travel.isNaN { return 0 }
 		return min(max(offset - start, min(travel, 0)), max(travel, 0))
@@ -819,11 +822,11 @@ struct Alert: Identifiable {
 					permissions.handle(id, kind: kind, ask: ask)
 				case .stickyCells:
 					let id = try r.u32()
-					guard let count = Int(exactly: try r.u32()), count <= r.remaining / 20 else { return }
+					guard let count = Int(exactly: try r.u32()), count <= r.remaining / 21 else { return }
 					var cells: [StickyCell] = []
 					cells.reserveCapacity(count)
 					for _ in 0..<count {
-						cells.append(try StickyCell(cell: r.u32(), start: r.f64(), end: r.f64()))
+						cells.append(try StickyCell(cell: r.u32(), start: r.f64(), end: r.f64(), pinned: r.u8() != 0))
 					}
 					guard let n = nodes[id] else { continue }
 					setSticky(n, cells: cells)
@@ -896,8 +899,13 @@ struct Alert: Identifiable {
 		let axis = scroll.horizontal ? scroll.offset.x : scroll.offset.y
 		for entry in scroll.stickyCells {
 			guard let cell = nodes[entry.cell] else { continue }
-			let d = entry.shift(at: axis)
-			let shift = scroll.horizontal ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d)
+			let shift: CGPoint
+			if entry.pinned {
+				shift = scroll.offset
+			} else {
+				let d = entry.shift(at: axis)
+				shift = scroll.horizontal ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d)
+			}
 			cell.stickyOwner = scroll
 			if !cell.sticky { cell.sticky = true }
 			if cell.stickyShift != shift { cell.stickyShift = shift }

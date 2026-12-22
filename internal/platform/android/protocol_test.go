@@ -883,7 +883,7 @@ func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 		},
 	}
 	var w writer
-	writeScrollConfig(&w, cfg)
+	writeScrollConfig(&w, cfg, false)
 	r := reader{w.buf}
 	// Skip header fields up to HeaderInset to verify full stream alignment.
 	_, _, _ = r.byte(), r.byte(), r.byte() // flags
@@ -926,6 +926,18 @@ func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 	}
 	if len(r.buf) != 0 {
 		t.Fatalf("%d unexpected trailing bytes", len(r.buf))
+	}
+
+	// With capScrollFadingAndPin enabled, FadingEdge.Start and FadingEdge.End follow barLeft.
+	cfg.Behavior.FadingEdge = driver.FadingEdge{Start: 12, End: 24}
+	var w2 writer
+	writeScrollConfig(&w2, cfg, true)
+	if len(w2.buf) != len(w.buf)+8 {
+		t.Fatalf("fading edge config len = %d, want %d", len(w2.buf), len(w.buf)+8)
+	}
+	tail := reader{w2.buf[len(w.buf):]}
+	if fs, fe := tail.points(), tail.points(); fs != 12 || fe != 24 {
+		t.Fatalf("fading edge = (%v, %v), want (12, 24)", fs, fe)
 	}
 }
 

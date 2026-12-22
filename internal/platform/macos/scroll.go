@@ -317,7 +317,7 @@ func (v *view) placeZoom(at driver.Point, z float64, showIndicator bool) {
 			v.updateOverlay()
 		})
 	}
-	if v.showEdges() {
+	if v.showEdges() || !s.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 	scrolled := sf.animator.Scroll(v.id, v.reported())
@@ -852,6 +852,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 	}
 	s.report = s.report || in != old || c.Zooms() != zoomed
 	apple.WithoutAnimation(v.applyOffset)
+	v.pinSticky()
 	v.setRefreshing(c.Refreshing && !c.Horizontal)
 	// A refresh in progress keeps the room of the indicator now showing.
 	if c.Behavior.RefreshIndicator != indicator && s.refreshing && !c.Horizontal && !(s.phase.kind == wheeling && s.phase.gesture) &&
@@ -880,7 +881,7 @@ func (v *view) setContent(size driver.Size) {
 		v.tickOn()
 	}
 	v.updateOverlay()
-	if v.showEdges() {
+	if v.showEdges() || !v.sc.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 }
@@ -1057,6 +1058,46 @@ func (v *view) pinSticky() {
 }
 
 func (v *view) setSticky(cells []driver.StickyCell) {
+	pinned := make(map[driver.NodeID]bool)
+	for _, c := range cells {
+		if c.Pinned {
+			pinned[c.Cell] = true
+		}
+	}
+	// Return previously lifted pinned bars that are no longer pinned back
+	// into v.content.
+	for _, old := range v.sc.sticky {
+		if old.Pinned && !pinned[old.Cell] {
+			if child := v.surface.viewOf(old.Cell); child != nil && child.pinnedBar && child.up == v {
+				child.pinnedBar = false
+				apple.Msg(v.content, selAddSubview, uintptr(child.native))
+				if child.framed {
+					child.place(child.frame)
+				}
+			}
+		}
+	}
+	// Lift pinned built-in scroll bar hosts out of v.content into v.native
+	// so they stay pinned in viewport coordinates without sublayerTransform
+	// drift and are never masked by v.content's FadingEdge / EdgeEffects.
+	for _, c := range cells {
+		if !c.Pinned {
+			continue
+		}
+		if child := v.surface.viewOf(c.Cell); child != nil && child.up == v && !child.pinnedBar {
+			child.pinnedBar = true
+			child.shift = driver.Point{}
+			if v.sc.overlay != 0 {
+				const below = ^uintptr(0) // NSWindowBelow (-1)
+				apple.Msg(v.native, selAddSubviewPositioned, uintptr(child.native), below, uintptr(v.sc.overlay))
+			} else {
+				apple.Msg(v.native, selAddSubview, uintptr(child.native))
+			}
+			if child.framed {
+				child.place(child.frame)
+			}
+		}
+	}
 	v.surface.stickyBound.Replace(v, v.id, &v.sc.sticky, cells, v.surface.placeSticky, (*view).pinSticky)
 }
 
@@ -1070,10 +1111,15 @@ func (s *surface) repinBound() {
 }
 
 func (s *surface) placeSticky(id driver.NodeID, shift driver.Point) {
-	if v := s.viewOf(id); v != nil && shift != v.shift {
-		v.shift = shift
-		if v.framed {
-			v.place(v.frame)
+	if v := s.viewOf(id); v != nil {
+		if v.pinnedBar {
+			shift = driver.Point{}
+		}
+		if shift != v.shift {
+			v.shift = shift
+			if v.framed {
+				v.place(v.frame)
+			}
 		}
 	}
 }

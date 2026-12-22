@@ -2382,12 +2382,15 @@ func (w *window) apply(b *driver.MountBatch) {
 			if v.scrollConfig().HideIndicator {
 				v.barAlpha = 0
 				w.redrawView(v)
-			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin {
+			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin ||
+				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge {
 				w.redrawView(v)
 			}
 			w.configureScrollZoom(v, oldCfg)
 			if to != v.offset {
 				w.moveOffset(v, to)
+			} else {
+				w.pinSticky(v)
 			}
 			w.refreshChanged(v)
 			rescroll = append(rescroll, v) // insets change the offsets
@@ -3107,6 +3110,7 @@ func (w *window) pressBar(at driver.Point) bool {
 	w.interruptScroll(v)
 	w.scrollEvent(v, driver.EventScrollDragStart)
 	setCapture.Call(w.hwnd)
+	w.refreshCursor()
 	w.dragBar(at)
 	return true
 }
@@ -3559,8 +3563,15 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.mouseLeft()
 		return 0
 	case wmSetCursor:
-		if lParam&0xffff == htClientArea && w.fullscreenVideo == nil && !w.captionButtonUnderCursor() && (w.hostedCursor() || w.fieldCursor() || w.viewCursor()) {
-			return 1
+		if lParam&0xffff == htClientArea && w.fullscreenVideo == nil && !w.captionButtonUnderCursor() {
+			if w.barDrag != nil {
+				arrow, _, _ := loadCursorW.Call(0, idcArrow)
+				setCursor.Call(arrow)
+				return 1
+			}
+			if w.hostedCursor() || w.fieldCursor() || w.viewCursor() {
+				return 1
+			}
 		}
 	case wmImeSetContext, wmImeStartComposition, wmImeComposition, wmImeEndComposition, wmImeChar, wmImeNotify, wmImeRequest:
 		if r, ok := w.ime(message, wParam, lParam); ok {

@@ -339,9 +339,11 @@ type surface struct {
 	panScrollHandoffCap atomic.Bool
 	activeDescendantCap atomic.Bool
 	// documentCap is set once the runtime's environment says it reads a custom editor's document (capAccessibilityDocument).
-	documentCap   atomic.Bool
-	imageStillCap atomic.Bool
-	imageFileCap  atomic.Bool
+	documentCap atomic.Bool
+	// scrollFadingAndPinCap is set once the runtime's environment says it reads FadingEdge on ItemScrollConfig and Pinned on ItemStickyCells (capScrollFadingAndPin).
+	scrollFadingAndPinCap atomic.Bool
+	imageStillCap         atomic.Bool
+	imageFileCap          atomic.Bool
 	// alertInputCap is set once the runtime's environment says it reads an alert's text field (capAlertInput).
 	alertInputCap       atomic.Bool
 	deviceCredentialCap atomic.Bool
@@ -860,6 +862,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			s.panScrollHandoffCap.Store(seventh&capPanScrollHandoff != 0)
 			s.activeDescendantCap.Store(seventh&capActiveDescendant != 0)
 			s.documentCap.Store(seventh&capAccessibilityDocument != 0)
+			s.scrollFadingAndPinCap.Store(seventh&capScrollFadingAndPin != 0)
 			s.imageStillCap.Store(sixth&capImageStill != 0)
 			s.imageFileCap.Store(seventh&capImageFile != 0)
 			s.alertInputCap.Store(seventh&capAlertInput != 0)
@@ -2258,7 +2261,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.protocolFeatures.Load()&featSelectionHighlight != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.protocolFeatures.Load()&featSelectionHighlight != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2843,10 +2846,10 @@ func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendC
 }
 
 func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeBatchFull(w, b, first, sendScrollTarget, sendPanScrollHandoff, false, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, true, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
+	encodeBatchFull(w, b, first, sendScrollTarget, sendPanScrollHandoff, false, false, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, true, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2935,13 +2938,16 @@ func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 				w.points(c.End)
 				w.u32(c.Node)
 				w.points(c.Inset)
+				if sendScrollFadingAndPin {
+					w.flags(c.Pinned)
+				}
 			}
 		case driver.ItemEvents:
 			w.u64(ids.mask(it.Events))
 		case driver.ItemViewProps:
 			writeViewPropsFull(w, it.ViewProps, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument)
 		case driver.ItemScrollConfig:
-			writeScrollConfig(w, it.Scroll())
+			writeScrollConfig(w, it.Scroll(), sendScrollFadingAndPin)
 		case driver.ItemScrollContent:
 			w.points(it.Size.Width)
 			w.points(it.Size.Height)

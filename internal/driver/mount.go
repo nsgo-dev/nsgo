@@ -822,7 +822,7 @@ type QuickLookRequest struct {
 	Index int
 }
 
-// StickyCell is a sticky list cell and its travel, in its scroll view's main-axis offsets: from Start it moves with the offset, as far as End (which may be infinite). End below Start pins to the viewport's end, with a negative shift back toward the content's start.
+// StickyCell is a sticky list cell and its travel, in its scroll view's main-axis offsets: from Start it moves with the offset, as far as End (which may be infinite). End below Start pins to the viewport's end, with a negative shift back toward the content's start. When Pinned is true, the cell is pinned to the viewport on both axes (used by built-in scroll bars) across all offsets, including negative overscroll and ContentInset.
 type StickyCell struct {
 	Cell       NodeID
 	Start, End Points
@@ -830,25 +830,63 @@ type StickyCell struct {
 	// viewport's start follows, in place of Inset, which Start counts.
 	Node  uint32
 	Inset Points
+	// Pinned pins the cell to the scroll view's viewport on both axes
+	// rather than clamping along its main axis: Shift returns origin
+	// unclamped. Start, End and Node are zero for a pinned cell.
+	Pinned bool
 }
 
 // StickyShift is how far a sticky cell moves from its frame along the
 // main axis at offset.
 func (c StickyCell) StickyShift(offset Points) Points {
+	if c.Pinned {
+		return offset
+	}
 	travel := c.End - c.Start
 	return min(max(offset-c.Start, min(travel, 0)), max(travel, 0))
+}
+
+// Shift returns the 2D content-space shift of cell c for a scroll view
+// whose 2D viewport origin in content coordinates is origin (contentOffset),
+// scrolling along horizontal, with optional animated inset shift extra.
+func (c StickyCell) Shift(origin Point, horizontal bool, extra Points) Point {
+	if c.Pinned {
+		return origin
+	}
+	if horizontal {
+		return Point{X: c.StickyShift(origin.X + extra)}
+	}
+	return Point{Y: c.StickyShift(origin.Y + extra)}
 }
 
 // StickyShift is c.StickyShift with the cell's inset the value its node
 // has, as backends place a cell bound to an animated node. A nil
 // animator keeps the inset c was laid out with.
 func (a *Animator) StickyShift(c StickyCell, offset Points) Points {
+	if c.Pinned {
+		return offset
+	}
 	if c.Node != 0 && a != nil {
 		if v, _, ok := a.Value(c.Node); ok {
 			offset += Points(v) - c.Inset
 		}
 	}
 	return c.StickyShift(offset)
+}
+
+// StickyShiftPoint returns the 2D shift of c at 2D scroll origin, reading
+// any animated StickyInset node from a.
+func (a *Animator) StickyShiftPoint(c StickyCell, origin Point, horizontal bool) Point {
+	if c.Pinned {
+		return origin
+	}
+	var extra Points
+	if c.Node != 0 && a != nil {
+		if v, _, ok := a.Value(c.Node); ok {
+			extra = Points(v) - c.Inset
+		}
+	}
+	return c.Shift(origin, horizontal, extra)
 }
 
 // MountBatch is one commit's changes, applied in order on the main thread.

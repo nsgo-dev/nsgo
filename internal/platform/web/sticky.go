@@ -20,9 +20,13 @@ import (
 // reach the scroll view.
 
 // stickyCSS lifts a track above the list's other cells; with no breadth
-// across it takes no pointer events.
+// across it takes no pointer events. A pinned track (.nsgo-pin-track) lives
+// in the scroll view's spacer outside v.content so built-in scroll bars stay
+// pinned to the viewport across overscroll and ContentInset without growing
+// scrollWidth/scrollHeight and without being faded by v.content's mask.
 const stickyCSS = `.nsgo-track { position: absolute; z-index: 5; }
 .nsgo-track > * { position: sticky !important; margin-right: auto; }
+.nsgo-pin-track { position: sticky; top: 0; left: 0; width: 0; height: 0; visibility: visible; pointer-events: none; z-index: 6; }
 .nsgo-sticky { isolation: isolate; }`
 
 // outer is the element v's parent holds: its track while it sticks.
@@ -45,9 +49,10 @@ func (s *surface) setSticky(v *view, cells []driver.StickyCell) {
 		ranges[c.Cell] = c
 	}
 	v.el.Get("classList").Call("toggle", "nsgo-sticky", len(cells) > 0)
-	// Cells no longer sticky go back to their frames.
+	// Cells no longer sticky (or switching between pinned and sticky tracks)
+	// go back to their frames.
 	for id, cell := range sc.tracks {
-		if _, ok := ranges[id]; ok && s.view(id) == cell {
+		if r, ok := ranges[id]; ok && s.view(id) == cell && cell.pinnedTrack == r.Pinned {
 			continue
 		}
 		delete(sc.tracks, id)
@@ -71,16 +76,24 @@ func (s *surface) setSticky(v *view, cells []driver.StickyCell) {
 				cell.layoutMotion = nil
 			}
 			track := s.element("div")
-			track.Get("classList").Call("add", "nsgo-track")
-			host := cell.el.Get("parentNode")
-			if host.IsNull() || host.IsUndefined() {
-				host = v.content
+			if r.Pinned {
+				track.Get("classList").Call("add", "nsgo-pin-track")
+				cell.pinnedTrack = true
+				cell.trackPage = false
+				v.sc.spacer.Call("appendChild", track)
+			} else {
+				track.Get("classList").Call("add", "nsgo-track")
+				cell.pinnedTrack = false
+				host := cell.el.Get("parentNode")
+				if host.IsNull() || host.IsUndefined() {
+					host = v.content
+				}
+				cell.trackPage = !host.Equal(v.content)
+				if cell.trackPage {
+					host.Get("classList").Call("add", "nsgo-sticky")
+				}
+				host.Call("insertBefore", track, cell.el)
 			}
-			cell.trackPage = !host.Equal(v.content)
-			if cell.trackPage {
-				host.Get("classList").Call("add", "nsgo-sticky")
-			}
-			host.Call("insertBefore", track, cell.el)
 			track.Call("appendChild", cell.el)
 			cell.track = track
 			sc.tracks[id] = cell
@@ -113,9 +126,16 @@ func (s *surface) replaceBound() {
 // unstick puts a sticky cell back among its list's cells at its frame.
 func (v *view) unstick() {
 	track := v.track
-	v.track, v.stickyIn = js.Undefined(), nil
+	owner := v.stickyIn
+	pinned := v.pinnedTrack
+	v.track, v.stickyIn, v.pinnedTrack = js.Undefined(), nil, false
 	setStyle(v.el, map[string]string{"bottom": "", "right": "", "flex-shrink": "", "margin-right": ""})
-	if track.Get("parentNode").Truthy() && v.el.Get("parentNode").Equal(track) {
+	if pinned {
+		if v.el.Get("parentNode").Equal(track) && owner != nil && owner.content.Truthy() {
+			owner.content.Call("appendChild", v.el)
+		}
+		track.Call("remove")
+	} else if track.Get("parentNode").Truthy() && v.el.Get("parentNode").Equal(track) {
 		track.Call("replaceWith", v.el)
 	} else {
 		track.Call("remove")
@@ -153,6 +173,21 @@ func (s *surface) placeTrack(cell *view) {
 		return
 	}
 	f, r, list := cell.frame, cell.sticky, cell.stickyIn
+	if r.Pinned {
+		// Pinned in viewport coordinates inside .nsgo-pin-track: no scroll
+		// extent added, no drift during overscroll or ContentInset.
+		setStyle(cell.el, map[string]string{
+			"position": "absolute",
+			"left":     webstyle.Px(f.Origin.X),
+			"top":      webstyle.Px(f.Origin.Y),
+			"right":    "auto",
+			"bottom":   "auto",
+			"width":    webstyle.Px(f.Size.Width),
+			"height":   webstyle.Px(f.Size.Height),
+		})
+		cell.placedOK = false
+		return
+	}
 	horizontal := list.sc.config.Horizontal
 	at, size, content := f.Origin.Y, f.Size.Height, list.scroll.Height
 	if horizontal {

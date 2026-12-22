@@ -239,7 +239,11 @@ func (w *window) settle(v *view, velocity float32) {
 func (w *window) releaseBar() {
 	d := w.barDrag
 	w.barDrag = nil
-	if d == nil || d.v.deleted {
+	if d == nil {
+		return
+	}
+	w.refreshCursor()
+	if d.v.deleted {
 		return
 	}
 	d.v.barShown = time.Now()

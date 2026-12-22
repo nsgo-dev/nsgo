@@ -15,6 +15,52 @@ import (
 // by its whole blur (driver.BlurLevel.Total), under the tint fading out;
 // a hard band draws it evenly blurred under the tint, with the hairline.
 
+// fadingEdgeMask returns the linear-gradient alpha mask for scroll view v's
+// Behavior.FadingEdge at its current offset, or nil when no edge fades.
+func fadingEdgeMask(v *view) *driver.GradientPaint {
+	if v.kind != driver.KindScroll {
+		return nil
+	}
+	cfg := v.scrollConfig()
+	if cfg.Behavior.FadingEdge.IsNone() {
+		return nil
+	}
+	size := frameOf(v).Size
+	in := cfg.Behavior.ContentInset
+	z := driver.Points(v.zoomScale())
+	if z <= 0 {
+		z = 1
+	}
+	var viewport, total, offset driver.Points
+	if cfg.Horizontal {
+		viewport = size.Width
+		total = v.size.Width*z + in.Left + in.Right
+		offset = v.offset.X + in.Left
+	} else {
+		viewport = size.Height
+		total = v.size.Height*z + in.Top + in.Bottom
+		offset = v.offset.Y + in.Top
+	}
+	start, end := driver.FadingEdges(cfg.Behavior.FadingEdge, viewport, total, offset)
+	stops := driver.FadingEdgeStops(start, end, viewport)
+	if len(stops) == 0 {
+		return nil
+	}
+	if cfg.Horizontal {
+		return &driver.GradientPaint{X0: 0, Y0: 0.5, X1: 1, Y1: 0.5, Stops: stops}
+	}
+	return &driver.GradientPaint{X0: 0.5, Y0: 0, X1: 0.5, Y1: 1, Stops: stops}
+}
+
+func isPinnedSticky(cells []driver.StickyCell, id driver.NodeID) bool {
+	for _, c := range cells {
+		if c.Cell == id && c.Pinned {
+			return true
+		}
+	}
+	return false
+}
+
 // drawEdges draws scroll view v's edge effects at world.
 func (p *painter) drawEdges(v *view, world matrix) {
 	var copied *comObject

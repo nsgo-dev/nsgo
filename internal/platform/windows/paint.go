@@ -1200,14 +1200,29 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 		childWorld = scaling(z, z).then(translation(-float64(v.offset.X), -float64(v.offset.Y))).then(world)
 	}
 	if sh := shaders.Load(); sh == nil || !sh.drawEffect(p, v, world) {
+		fadeMask := fadingEdgeMask(v)
+		fadeMasked := false
+		if fadeMask != nil {
+			p.realize()
+			p.setTransform(world)
+			fadeMasked = p.pushMask(fadeMask, width, height)
+		}
+		var pinnedAfter []*view
+		drawChild := func(c *view) {
+			f := frameOf(c)
+			if z != 1 {
+				p.draw(c, childWorld, f.Origin.X, f.Origin.Y)
+			} else {
+				p.draw(c, world, f.Origin.X-v.offset.X, f.Origin.Y-v.offset.Y)
+			}
+		}
 		if len(v.leaving) == 0 {
 			for _, c := range v.children {
-				f := frameOf(c)
-				if z != 1 {
-					p.draw(c, childWorld, f.Origin.X, f.Origin.Y)
-				} else {
-					p.draw(c, world, f.Origin.X-v.offset.X, f.Origin.Y-v.offset.Y)
+				if fadeMasked && isPinnedSticky(v.sticky, c.id) {
+					pinnedAfter = append(pinnedAfter, c)
+					continue
 				}
+				drawChild(c)
 			}
 		} else {
 			next := 0
@@ -1220,12 +1235,11 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 						p.draw(lv, world, lv.frame.Origin.X-v.offset.X, lv.frame.Origin.Y-v.offset.Y)
 					}
 				}
-				f := frameOf(c)
-				if z != 1 {
-					p.draw(c, childWorld, f.Origin.X, f.Origin.Y)
-				} else {
-					p.draw(c, world, f.Origin.X-v.offset.X, f.Origin.Y-v.offset.Y)
+				if fadeMasked && isPinnedSticky(v.sticky, c.id) {
+					pinnedAfter = append(pinnedAfter, c)
+					continue
 				}
+				drawChild(c)
 			}
 			for ; next < len(v.leaving); next++ {
 				lv := v.leaving[next].v
@@ -1234,6 +1248,12 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 				} else {
 					p.draw(lv, world, lv.frame.Origin.X-v.offset.X, lv.frame.Origin.Y-v.offset.Y)
 				}
+			}
+		}
+		if fadeMasked {
+			p.pop()
+			for _, c := range pinnedAfter {
+				drawChild(c)
 			}
 		}
 	} else if len(v.leaving) > 0 {

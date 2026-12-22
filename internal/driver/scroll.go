@@ -35,6 +35,11 @@ type ScrollBehavior struct {
 	// of bars floating over the content, which still scrolls under them
 	// (UIKit's scrollIndicatorInsets). Negative values count as 0.
 	ScrollbarInset Edges
+	// FadingEdge fades the scroll view's content (never its indicator or
+	// built-in scroll bar) at the start and end of its scroll axis when
+	// more content lies past each edge, capped at half the viewport.
+	// Negative lengths count as 0.
+	FadingEdge FadingEdge
 	// KeyboardDismissMode is whether dragging dismisses the software
 	// keyboard.
 	KeyboardDismissMode KeyboardDismissMode
@@ -241,7 +246,7 @@ func (b *ScrollBehavior) Equal(o *ScrollBehavior) bool {
 		slices.Equal(b.SnapToOffsets, o.SnapToOffsets) && b.SnapToAlignment == o.SnapToAlignment &&
 		b.DisableIntervalMomentum == o.DisableIntervalMomentum && b.DecelerationRate == o.DecelerationRate &&
 		b.NoScroll == o.NoScroll && b.NoBounces == o.NoBounces && b.ContentInset == o.ContentInset &&
-		b.ScrollbarInset == o.ScrollbarInset &&
+		b.ScrollbarInset == o.ScrollbarInset && b.FadingEdge == o.FadingEdge &&
 		b.KeyboardDismissMode == o.KeyboardDismissMode && b.KeyboardShouldPersistTaps == o.KeyboardShouldPersistTaps &&
 		b.RefreshIndicator == o.RefreshIndicator
 }
@@ -272,6 +277,145 @@ func (c *ScrollConfig) Equal(o *ScrollConfig) bool {
 // ClampZoom returns z within c's zoom scales.
 func (c *ScrollConfig) ClampZoom(z float32) float32 {
 	return min(max(z, c.MinZoomScale), c.MaxZoomScale)
+}
+
+// FadingEdge sets how far a scroll view's content fades at the start
+// (top, or left when horizontal) and end (bottom, or right when
+// horizontal) of its scroll axis, in points. Negative values count as 0.
+type FadingEdge struct {
+	Start, End Points
+}
+
+// FadingEdgeBoth returns a FadingEdge with length at both ends.
+func FadingEdgeBoth(length Points) FadingEdge {
+	return FadingEdge{Start: length, End: length}
+}
+
+// IsNone reports whether neither end fades.
+func (f FadingEdge) IsNone() bool {
+	return !(f.Start > 0) && !(f.End > 0)
+}
+
+// EdgeFade is the content fade at one end of a scroll view's axis
+// (FadingEdges): the content's opacity ramps linearly from 1-Strength
+// at the edge to opaque Length points in.
+type EdgeFade struct {
+	Length   Points
+	Strength float32
+}
+
+// EdgeOpacity returns the content's opacity at the edge itself.
+func (f EdgeFade) EdgeOpacity() float32 { return 1 - f.Strength }
+
+// IsVisible reports whether this edge draws any fade.
+func (f EdgeFade) IsVisible() bool { return f.Length > 0 && f.Strength > 0 }
+
+// FadingEdgeStrength returns how strongly the content fades at an edge
+// with a fading edge length long and beyond points of content past that
+// edge: 0 with none, growing linearly to 1 once beyond reaches length.
+func FadingEdgeStrength(length, beyond Points) float32 {
+	if !(length > 0) || beyond != beyond {
+		return 0
+	}
+	return float32(min(max(beyond/length, 0), 1))
+}
+
+// FadingEdges returns the start (top/left) and end (bottom/right) fades
+// of a scroll view's axis, viewport long, over content total long
+// scrolled to offset (overscrolls count as nothing beyond that end).
+// Each length is held to half the viewport so the two fades never
+// overlap.
+func FadingEdges(fade FadingEdge, viewport, total, offset Points) (start, end EdgeFade) {
+	if !(viewport > 0) || total != total || offset != offset {
+		return EdgeFade{}, EdgeFade{}
+	}
+	half := viewport / 2
+	limit := max(total-viewport, 0)
+	before := min(max(offset, 0), limit)
+	after := min(max(limit-offset, 0), limit)
+	makeEdge := func(length, beyond Points) EdgeFade {
+		if !(length > 0) {
+			return EdgeFade{}
+		}
+		l := min(length, half)
+		return EdgeFade{Length: l, Strength: FadingEdgeStrength(l, beyond)}
+	}
+	return makeEdge(fade.Start, before), makeEdge(fade.End, after)
+}
+
+// FadingEdgeStops returns linear gradient mask stops along a scroll
+// view's axis (from start to end across viewport, in 0..1 offsets)
+// matching FadingEdges, or nil when neither edge fades.
+func FadingEdgeStops(start, end EdgeFade, viewport Points) []GradientStop {
+	if !(viewport > 0) || (!start.IsVisible() && !end.IsVisible()) {
+		return nil
+	}
+	opaque := RGBA(0xffffff, 1)
+	var stops []GradientStop
+	if start.IsVisible() {
+		stops = append(stops,
+			GradientStop{Color: RGBA(0xffffff, start.EdgeOpacity()), Offset: 0},
+			GradientStop{Color: opaque, Offset: float32(min(start.Length/viewport, 1))},
+		)
+	} else {
+		stops = append(stops, GradientStop{Color: opaque, Offset: 0})
+	}
+	if end.IsVisible() {
+		stops = append(stops,
+			GradientStop{Color: opaque, Offset: float32(max(1-end.Length/viewport, 0))},
+			GradientStop{Color: RGBA(0xffffff, end.EdgeOpacity()), Offset: 1},
+		)
+	} else {
+		stops = append(stops, GradientStop{Color: opaque, Offset: 1})
+	}
+	return stops
+}
+
+// CombineFadeStops multiplies the alpha channels of two 0..1 alpha-mask
+// stop lists at the union of their offsets. When either list is empty,
+// the other is returned unchanged.
+func CombineFadeStops(a, b []GradientStop) []GradientStop {
+	if len(a) == 0 {
+		return b
+	}
+	if len(b) == 0 {
+		return a
+	}
+	sample := func(stops []GradientStop, at float32) float32 {
+		if at <= stops[0].Offset {
+			return float32(stops[0].Color&0xff) / 255
+		}
+		last := stops[len(stops)-1]
+		if at >= last.Offset {
+			return float32(last.Color&0xff) / 255
+		}
+		for i := 1; i < len(stops); i++ {
+			if at <= stops[i].Offset {
+				prev, cur := stops[i-1], stops[i]
+				span := cur.Offset - prev.Offset
+				a0, a1 := float32(prev.Color&0xff)/255, float32(cur.Color&0xff)/255
+				if span <= 0 {
+					return a1
+				}
+				return a0 + (a1-a0)*(at-prev.Offset)/span
+			}
+		}
+		return float32(last.Color&0xff) / 255
+	}
+	offsets := make([]float32, 0, len(a)+len(b))
+	for _, s := range a {
+		offsets = append(offsets, s.Offset)
+	}
+	for _, s := range b {
+		offsets = append(offsets, s.Offset)
+	}
+	slices.Sort(offsets)
+	offsets = slices.Compact(offsets)
+	out := make([]GradientStop, len(offsets))
+	for i, at := range offsets {
+		out[i] = GradientStop{Color: RGBA(0xffffff, sample(a, at)*sample(b, at)), Offset: at}
+	}
+	return out
 }
 
 // EdgeEffect is how a scroll view's side sets the views over it, its

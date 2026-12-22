@@ -406,11 +406,12 @@ type view struct {
 
 	// frame is the view's frame; a sticky cell's track holds it in its
 	// list, stickyIn, along sticky's range.
-	frame     driver.Bounds
-	track     js.Value
-	trackPage bool // in a list in its scroll view's viewport
-	stickyIn  *view
-	sticky    driver.StickyCell
+	frame       driver.Bounds
+	track       js.Value
+	trackPage   bool // in a list in its scroll view's viewport
+	pinnedTrack bool // pinned built-in bar mounted in scroll spacer outside v.content
+	stickyIn    *view
+	sticky      driver.StickyCell
 }
 
 func (v *view) viewStyle() *driver.ViewStyle {

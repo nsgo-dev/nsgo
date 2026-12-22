@@ -57,6 +57,8 @@ Rows are recycled: read `r.Index()` inside functions such as `ContentFunc`, not 
 - `NumColumns` makes a grid; `Horizontal` scrolls across.
 - `StickyHeaderIndices` pins rows, such as section headers.
 - `OnLoadMore` runs near the end, for loading the next page.
+- `OnPrefetch` reports item ranges up to 6 rows past the render window in the direction of travel so you can warm images or data ahead of rendering.
+- `OnContentSizeChange` reports committed measured content-size changes without requiring a scroll event.
 - `Alignment: core.ListAlignEnd` starts at the end and follows new rows, as a chat does.
 - `AnimateFollowEnd` animates large follow-end jumps (at least a quarter of the viewport) on non-inverted lists while keeping small increments immediate, retargeting mid-flight growth, cancelling on drag, and falling back to immediate following under reduced motion.
 - `Ref.ScrollToIndex` scrolls to a row.

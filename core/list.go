@@ -123,6 +123,17 @@ type List struct {
 	// scroll command moved the list.
 	OnLoadMoreAtStart        func()
 	LoadMoreAtStartThreshold float32
+	// OnPrefetch runs after a commit when rows enter the 6-row lookahead
+	// past the render window in the direction of travel, reporting
+	// inclusive item indices first..last so the app can warm images or
+	// parse data ahead of rendering. Each row is reported once as it
+	// enters; an idle list reports nothing, and non-append item changes
+	// start over.
+	OnPrefetch func(first, last int)
+	// OnContentSizeChange runs at most once per commit when the list's
+	// laid-out content size changes, after visible rows finish measuring.
+	// Works for both own-viewport and ListViewportParent lists.
+	OnContentSizeChange func(Size)
 	// Viewport is what the list scrolls in: a scroll view of its own, or
 	// with ListViewportParent the nearest scroll view around it on its
 	// axis (or its screen, modal or overlay), which scrolls it with what
@@ -310,6 +321,12 @@ type listNode struct {
 	// anchorEndStep in the current commit, tracked by pointer so clearing or
 	// updating it never clobbers a child ListViewportParent list's outerTo.
 	followTo *driver.MountItem
+	// contentSize and reportedContentSize track committed content size for
+	// OnContentSizeChange.
+	contentSize         Size
+	hasContentSize      bool
+	reportedContentSize Size
+	hasReportedSize     bool
 }
 
 // Paced binding, as NSH's: a fast scroll or a jump asks for a screen of
@@ -398,6 +415,7 @@ type listCommand struct {
 
 func (t *Tree) mountList(cx *Scope, parent *node, l List) {
 	t.updateListsFn = t.updateLists
+	t.flushListsFn = t.flushLists
 	ln := &listNode{spec: listSpec(l), owner: cx, byIndex: map[int]*listCell{}, loadAt: -1, loadAtStart: -1, st: newListState(),
 		viewable: [2]int{-1, -1}, latest: [2]int{-1, -1}}
 	if ln.spec.EstimatedSize <= 0 {
@@ -907,7 +925,7 @@ func (t *Tree) updateList(v *node) bool {
 	held := t.heldRows(ln, count)
 	keepFirst, keepLast, keepRows := first, last, ok
 	if ln.spec.RetainNearbyRows && st.viewport > 0 {
-		at, margin := st.naturalOffset(), st.viewport*(listOverscan+listRetain)
+		at, margin := st.naturalOffset(), st.overscan()+st.viewport*listRetain
 		keepFirst, keepLast, keepRows = st.itemsIn(at-margin, at+st.viewport+margin)
 	}
 	spares := len(ln.free)
@@ -927,7 +945,12 @@ func (t *Tree) updateList(v *node) bool {
 	sameLayout := !v.dirty && !v.dirtyKids && len(ln.measured) == 0 && hasExtra == [3]bool{} && !ln.spec.FitCross
 	sameRows := ok && len(ln.byIndex)-retained == last-first+1 && len(ln.free) == spares &&
 		len(held) == 0 && len(st.sticky) == 0 && len(ln.waiting) == 0
+	contentSize := Size{Width: cross, Height: st.contentLen()}
+	if ln.spec.Horizontal {
+		contentSize = Size{Width: st.contentLen(), Height: cross}
+	}
 	if sameLayout && sameRows && !changed && !st.parent && anchor == 0 {
+		t.noteListContentSize(v, contentSize)
 		t.loadMore(ln, v)
 		t.reportViewable(ln)
 		return false
@@ -1051,6 +1074,11 @@ func (t *Tree) updateList(v *node) bool {
 		t.relayout(ln.spacer)
 		changed = true
 	}
+	contentSize = Size{Width: cross, Height: st.contentLen()}
+	if ln.spec.Horizontal {
+		contentSize = Size{Width: st.contentLen(), Height: cross}
+	}
+	t.noteListContentSize(v, contentSize)
 
 	// The anchoring scroll, sent with the content size; in its parent's
 	// viewport the view around it scrolls.
@@ -1347,6 +1375,102 @@ func (t *Tree) updateLists() bool {
 		changed = t.runListUpdate(l) || changed
 	}
 	return changed
+}
+
+// noteListContentSize records list v's laid-out content size and queues an
+// OnContentSizeChange check when a listener is attached.
+func (t *Tree) noteListContentSize(v *node, size Size) {
+	if isNaN(size.Width) || isNaN(size.Height) {
+		return
+	}
+	ln := v.list
+	if ln.hasContentSize && ln.contentSize == size {
+		return
+	}
+	ln.contentSize, ln.hasContentSize = size, true
+	if ln.spec.OnContentSizeChange != nil && !slices.Contains(t.listContentChanged, v) {
+		t.listContentChanged = append(t.listContentChanged, v)
+	}
+}
+
+// listHasPendingRows reports whether list v or a nested ListViewportParent
+// list inside v still has bound cells awaiting layout measurement.
+func (t *Tree) listHasPendingRows(v *node) bool {
+	affects := func(l *node) bool {
+		if l == v {
+			return true
+		}
+		if l.list == nil || !l.list.st.parent {
+			return false
+		}
+		for cur := l.parent; cur != nil; cur = cur.parent {
+			if cur == v {
+				return true
+			}
+			if cur.scroll != nil || (cur.list != nil && !cur.list.st.parent) || cur.isRoot {
+				return false
+			}
+		}
+		return false
+	}
+	for _, l := range t.lists {
+		if l.deleted || !affects(l) {
+			continue
+		}
+		for _, c := range l.list.byIndex {
+			if c.node.layoutDirty {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// flushLists runs post-layout list callbacks once per commit: OnPrefetch
+// for settled windows and OnContentSizeChange for lists whose laid-out
+// content size changed and whose visible rows have finished measuring.
+func (t *Tree) flushLists() {
+	for _, l := range t.lists {
+		if l.deleted || t.detached(l) || l.hidden {
+			continue
+		}
+		ln := l.list
+		if on := ln.spec.OnPrefetch; on != nil {
+			ranges, n := ln.st.prefetch()
+			for i := range n {
+				first, last := ranges[i][0], ranges[i][1]
+				t.after(l, func() { on(first, last) })
+			}
+		}
+	}
+	if len(t.listContentChanged) == 0 {
+		return
+	}
+	pending := t.listContentChanged
+	write := 0
+	for _, l := range pending {
+		if l.deleted || l.list == nil || l.list.spec.OnContentSizeChange == nil {
+			continue
+		}
+		if t.listHasPendingRows(l) {
+			pending[write] = l
+			write++
+			continue
+		}
+		ln := l.list
+		if !ln.hasContentSize {
+			continue
+		}
+		size := ln.contentSize
+		if ln.hasReportedSize && ln.reportedContentSize == size {
+			continue
+		}
+		ln.reportedContentSize, ln.hasReportedSize = size, true
+		on := ln.spec.OnContentSizeChange
+		t.after(l, func() { on(size) })
+	}
+	clear(pending[write:])
+	t.listContentChanged = pending[:write]
 }
 
 // runListUpdate runs updateList inside its batch and, once the batch flushes,

@@ -13,25 +13,30 @@ type StickyCell struct {
 	// Start includes the static Inset.
 	Node  uint32
 	Inset core.Points
+	// Pinned pins the cell to the viewport on both axes across all offsets,
+	// including negative overscroll and ContentInset.
+	Pinned bool
 }
 
 func stickyCell(c driver.StickyCell) StickyCell {
 	return StickyCell{
-		Cell:  c.Cell,
-		Start: c.Start,
-		End:   c.End,
-		Node:  c.Node,
-		Inset: c.Inset,
+		Cell:   c.Cell,
+		Start:  c.Start,
+		End:    c.End,
+		Node:   c.Node,
+		Inset:  c.Inset,
+		Pinned: c.Pinned,
 	}
 }
 
 func (c StickyCell) stickyCell() driver.StickyCell {
 	return driver.StickyCell{
-		Cell:  c.Cell,
-		Start: c.Start,
-		End:   c.End,
-		Node:  c.Node,
-		Inset: c.Inset,
+		Cell:   c.Cell,
+		Start:  c.Start,
+		End:    c.End,
+		Node:   c.Node,
+		Inset:  c.Inset,
+		Pinned: c.Pinned,
 	}
 }
 

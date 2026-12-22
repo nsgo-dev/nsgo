@@ -40,9 +40,12 @@ func (t *Tree) refreshBar(n *node) {
 		return
 	}
 	sc := n.scroll
-	m := sc.ownBar
-	if m == nil && !sc.hideIndicator {
-		m = t.bars
+	var m ScrollbarMaker
+	if !sc.config.Zooms() {
+		m = sc.ownBar
+		if m == nil && !sc.hideIndicator {
+			m = t.bars
+		}
 	}
 	if sc.barHost == nil {
 		if m == nil {
@@ -237,11 +240,14 @@ func (n *node) contentBottom() Points {
 	return end
 }
 
-// barRange is the bar host n's travel: the whole scroll range.
+// barRange pins the bar host n to its scroll view's viewport on both
+// axes across all offsets, including negative overscroll and ContentInset.
 func barRange(n *node) (*node, stickyRange, bool) {
 	sv := n.parent
-	end := sv.scroll.main(Point{X: sv.scroll.content.Width - sv.frame.Size.Width, Y: sv.scroll.content.Height - sv.frame.Size.Height})
-	return sv, stickyRange{Cell: n.id, End: max(end, 0)}, true
+	if sv.scroll.config.Zooms() {
+		return nil, stickyRange{}, false
+	}
+	return sv, stickyRange{Cell: n.id, Pinned: true}, true
 }
 
 // scrollWatch is what Scope.WatchScroll holds.

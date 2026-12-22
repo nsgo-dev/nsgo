@@ -31,7 +31,7 @@ const barCSS = `.nsgo-scroll, .nsgo-no-bar { scrollbar-width: none; }
 .nsgo-bar-pin { position: sticky; top: 0; left: 0; width: 0; height: 0; visibility: visible; z-index: 2147483000; }
 .nsgo-bar-field { position: absolute; z-index: 1; pointer-events: none; }
 .nsgo-bar-thumb { position: absolute; opacity: 0; pointer-events: none; }
-.nsgo-bar-grab { position: absolute; pointer-events: none; touch-action: none; }`
+.nsgo-bar-grab { position: absolute; pointer-events: none; touch-action: none; cursor: default; }`
 
 // webBar is a view's scroll bar: thumb, what shows, and grab, the box
 // around it that takes a press while it shows.

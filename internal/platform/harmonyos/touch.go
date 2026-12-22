@@ -229,21 +229,12 @@ func (s *touchScene) setZoom(id driver.NodeID, scale float32, offset *driver.Poi
 }
 
 func (s *touchScene) stick(n *touchNode) {
-	at := n.offset.Y
-	if n.horizontal {
-		at = n.offset.X
-	}
 	for _, c := range n.sticky {
 		cell := s.nodes[c.Cell]
 		if cell == nil {
 			continue
 		}
-		d := c.StickyShift(at)
-		if n.horizontal {
-			cell.shift = driver.Point{X: d}
-		} else {
-			cell.shift = driver.Point{Y: d}
-		}
+		cell.shift = c.Shift(n.offset, n.horizontal, 0)
 	}
 }
 

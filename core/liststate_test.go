@@ -517,3 +517,84 @@ func TestListStateAnimateFollowEndOverscrollAndStopInFlight(t *testing.T) {
 		t.Fatalf("shrink past offset = (%v, %v, %v, %v) followAnim=%v offset=%v, want (0, 430, true, false) false 430", by, to, hasTo, anim, l.followAnim, l.offset)
 	}
 }
+
+func TestListStateOverscanCapAndPrefetch(t *testing.T) {
+	// Tall desktop viewport (3300 pt) caps overscan to 1000 pt per side.
+	tall := testList(300, 26, 3300)
+	if got := tall.overscan(); got != listMaxOverscan {
+		t.Fatalf("tall overscan = %v, want %v", got, listMaxOverscan)
+	}
+	tall.offset = 300*26 - 3300
+	first, last, ok, _ := tall.window()
+	if !ok || last != 299 {
+		t.Fatalf("tall window = (%d, %d, %v), want last=299", first, last, ok)
+	}
+	if n := last - first + 1; n < 160 || n > 180 {
+		t.Fatalf("tall window at end = %d rows (first=%d last=%d), want ~166 (3300+1000 pt)", n, first, last)
+	}
+	// Ordinary 800 pt viewport keeps a full viewport of overscan per side.
+	normal := testList(200, 50, 800)
+	if got := normal.overscan(); got != 800 {
+		t.Fatalf("normal overscan = %v, want 800", got)
+	}
+
+	// Prefetch lookahead: 6 rows past render window in direction of travel.
+	l := testList(200, 50, 400)
+	collect := func() [][2]int {
+		r, n := l.prefetch()
+		return r[:n]
+	}
+	_, wLast, _, _ := l.window()
+	if got, want := collect(), [][2]int{{wLast + 1, wLast + 6}}; !slices.Equal(got, want) {
+		t.Fatalf("initial prefetch = %v, want %v", got, want)
+	}
+	// Idle list reports nothing further.
+	if got := collect(); len(got) != 0 {
+		t.Fatalf("idle prefetch = %v, want empty", got)
+	}
+	// Scrolling forward within the lookahead reports only newly entered rows.
+	l.movedTo(150, true)
+	_, nextLast, _, _ := l.window()
+	if got, want := collect(), [][2]int{{wLast + 7, nextLast + 6}}; !slices.Equal(got, want) {
+		t.Fatalf("forward prefetch = %v, want %v", got, want)
+	}
+	// Jumping past the previous lookahead reports the full 6-row lookahead at the new window.
+	l.movedTo(600, true)
+	_, jumpLast, _, _ := l.window()
+	if got, want := collect(), [][2]int{{jumpLast + 1, jumpLast + 6}}; !slices.Equal(got, want) {
+		t.Fatalf("jump prefetch = %v, want %v", got, want)
+	}
+	// Scrolling far down then back up reports rows before the window.
+	l.movedTo(3000, true)
+	collect()
+	l.movedTo(2800, true)
+	wFirst, _, _, _ := l.window()
+	if got, want := collect(), [][2]int{{wFirst - 6, wFirst - 1}}; !slices.Equal(got, want) {
+		t.Fatalf("backward prefetch = %v, want %v", got, want)
+	}
+	// Shrinking count resets the lookahead.
+	l.setCount(150)
+	wFirst, _, _, _ = l.window()
+	if got, want := collect(), [][2]int{{wFirst - 6, wFirst - 1}}; !slices.Equal(got, want) {
+		t.Fatalf("post-shrink prefetch = %v, want %v", got, want)
+	}
+	// Non-append splice resets lookahead.
+	l.splice(0, 5, 5, nil)
+	wFirst, _, _, _ = l.window()
+	if got, want := collect(), [][2]int{{wFirst - 6, wFirst - 1}}; !slices.Equal(got, want) {
+		t.Fatalf("post-splice prefetch = %v, want %v", got, want)
+	}
+	// Pure append at end keeps existing lookahead (no duplicate report).
+	l.splice(l.count, 0, 10, nil)
+	if got := collect(); len(got) != 0 {
+		t.Fatalf("pure append prefetch = %v, want empty", got)
+	}
+	// Multi-column reports whole rows of columns (6 rows * 3 columns = 18 items).
+	grid := testList(200, 50, 400)
+	grid.setColumns(3)
+	_, gLast, _, _ := grid.window()
+	r, n := grid.prefetch()
+	if want := [][2]int{{gLast + 1, gLast + 18}}; !slices.Equal(r[:n], want) {
+		t.Fatalf("grid prefetch = %v, want %v", r[:n], want)
+	}
+}

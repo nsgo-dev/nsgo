@@ -78,6 +78,10 @@ type listState struct {
 	// lead is the last scroll step reported, in natural coordinates:
 	// positive towards the end. Paced binding binds ahead of it first.
 	lead Points
+	// prefetched is the item range (inclusive) OnPrefetch last covered;
+	// hasPrefetched is cleared when items change non-append or columns change.
+	prefetched    [2]int
+	hasPrefetched bool
 	// loadsAtStart: the list has OnLoadMoreAtStart, so an inverted one
 	// keeps its visible rows in place while scrolled away from its start,
 	// where the pages it loads arrive (keepsVisibleRows).
@@ -286,6 +290,9 @@ func (s *listState) setCount(count int) {
 	if count == s.count {
 		return
 	}
+	if count < s.count {
+		s.hasPrefetched = false
+	}
 	if count < len(s.sizes) {
 		s.sizes = s.sizes[:count]
 	}
@@ -301,6 +308,7 @@ func (s *listState) setColumns(n int) {
 	if n != s.columns {
 		s.columns = n
 		s.spliceRow = 0
+		s.hasPrefetched = false
 		for i := range s.sizes {
 			s.sizes[i] = nan
 		}
@@ -320,6 +328,11 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 	removed = min(removed, s.count-at)
 	if removed == 0 && inserted == 0 {
 		return
+	}
+	// Rows replaced or moved: the lookahead starts over. A pure append at
+	// the end leaves the rows it named where they were.
+	if removed != 0 || at != s.count {
+		s.hasPrefetched = false
 	}
 	s.pin = nil
 	s.spliceRow = 0
@@ -853,14 +866,20 @@ func (s *listState) itemsIn(start, end Points) (first, last int, ok bool) {
 	return firstRow * s.columns, min((lastRow+1)*s.columns-1, s.count-1), true
 }
 
-// window returns the items to render: the viewport and a viewport of
-// overscan either side, the pinned sticky item and the one before it.
+// overscan returns how far beyond the viewport, on each side, items stay
+// rendered: one viewport capped at listMaxOverscan.
+func (s *listState) overscan() Points {
+	return min(s.viewport*listOverscan, listMaxOverscan)
+}
+
+// window returns the items to render: the viewport and overscan either
+// side, the pinned sticky item and the one before it.
 func (s *listState) window() (first, last int, ok bool, sticky []int) {
 	if s.count == 0 || s.viewport <= 0 {
 		return 0, 0, false, nil
 	}
 	at := s.naturalOffset()
-	over := s.viewport * listOverscan
+	over := s.overscan()
 	first, last, ok = s.itemsIn(at-over, at+s.viewport+over)
 	if a, found := s.activeSticky(); found {
 		sticky = append(sticky, a)
@@ -873,11 +892,70 @@ func (s *listState) window() (first, last int, ok bool, sticky []int) {
 }
 
 // listOverscan is how far beyond the viewport cells stay rendered, in
-// viewports.
-const listOverscan = 1
+// viewports, capped at listMaxOverscan points per side.
+const (
+	listOverscan             = 1
+	listMaxOverscan   Points = 1000
+	prefetchLookahead        = 6
+)
 
 // listRetain is how much farther than listOverscan a list with RetainNearbyRows keeps rows it has already bound, in viewports.
 const listRetain = 3
+
+// lookahead returns the inclusive item range of the prefetchLookahead rows
+// just past the render window in the direction of travel (towards the end
+// until the user scrolls back).
+func (s *listState) lookahead() (first, last int, ok bool) {
+	if s.count == 0 || s.viewport <= 0 {
+		return 0, 0, false
+	}
+	at := s.naturalOffset()
+	over := s.overscan()
+	wFirst, wLast, wOK := s.itemsIn(at-over, at+s.viewport+over)
+	if !wOK {
+		return 0, 0, false
+	}
+	firstRow, lastRow := s.rowOf(wFirst), s.rowOf(wLast)
+	rows := s.rowCount()
+	var from, to int
+	if s.lead < 0 {
+		if firstRow <= 0 {
+			return 0, 0, false
+		}
+		from, to = max(firstRow-prefetchLookahead, 0), firstRow-1
+	} else {
+		if lastRow+1 >= rows {
+			return 0, 0, false
+		}
+		from, to = lastRow+1, min(lastRow+prefetchLookahead, rows-1)
+	}
+	return from * s.columns, min((to+1)*s.columns-1, s.count-1), true
+}
+
+// prefetch returns the newly entered inclusive item ranges in the
+// prefetchLookahead rows past the render window (at most two when the
+// lookahead grew on both sides of the previous one).
+func (s *listState) prefetch() (ranges [2][2]int, count int) {
+	first, last, ok := s.lookahead()
+	prev, hadPrev := s.prefetched, s.hasPrefetched
+	s.prefetched, s.hasPrefetched = [2]int{first, last}, ok
+	if !ok {
+		return ranges, 0
+	}
+	if hadPrev && prev[0] <= last && first <= prev[1] {
+		if first < prev[0] {
+			ranges[count] = [2]int{first, prev[0] - 1}
+			count++
+		}
+		if last > prev[1] {
+			ranges[count] = [2]int{prev[1] + 1, last}
+			count++
+		}
+		return ranges, count
+	}
+	ranges[0] = [2]int{first, last}
+	return ranges, 1
+}
 
 // urgentSpan is the natural span whose rows bind in the commit that shows
 // them: the viewport, and ahead of it in the scroll direction twice the
@@ -889,7 +967,7 @@ func (s *listState) urgentSpan() (start, end Points) {
 	step := abs32(s.lead)
 	ahead := Points(0)
 	if step <= s.viewport {
-		ahead = min(2*step, s.viewport*listOverscan)
+		ahead = min(2*step, s.overscan())
 	}
 	if s.lead > 0 {
 		return at, at + s.viewport + ahead

@@ -11,14 +11,12 @@ func (cells StickyCells) unpin(place func(driver.NodeID, driver.Point)) {
 	}
 }
 
-// Pin places the cells along the scroll view's main axis at offset.
+// Pin places the cells for a scroll view whose 2D content origin is offset:
+// pinned cells cancel offset on both axes (including negative overscroll and
+// ContentInset), while ordinary sticky cells clamp along the main axis.
 func (cells StickyCells) Pin(offset driver.Point, horizontal bool, animator *driver.Animator, place func(driver.NodeID, driver.Point)) {
 	for _, cell := range cells {
-		if horizontal {
-			place(cell.Cell, driver.Point{X: animator.StickyShift(cell, offset.X)})
-		} else {
-			place(cell.Cell, driver.Point{Y: animator.StickyShift(cell, offset.Y)})
-		}
+		place(cell.Cell, animator.StickyShiftPoint(cell, offset, horizontal))
 	}
 }
 
