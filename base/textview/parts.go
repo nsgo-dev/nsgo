@@ -51,8 +51,8 @@ const (
 	PartTaskMarkerChecked
 	// PartListItemContent is the column of an item's blocks.
 	PartListItemContent
-	// PartTaskDone is the content of a done task, after
-	// PartListItemContent.
+	// PartTaskDone wraps each non-list block of a done task inside
+	// PartListItemContent, so its styles do not cascade into nested lists.
 	PartTaskDone
 	// PartCodeBlock is a code block: its scroll view and the actions over
 	// it.

@@ -378,11 +378,25 @@ func TestStreamedHeadingMarkersNeverFlashEmptyHeadings(t *testing.T) {
 
 func TestTableGridTracksAndRowCache(t *testing.T) {
 	tr := formatTableTracks([]float64{22, 2}, 10)
-	// Column 0: content=22 -> floor=min(24, clamp(11,10,30))=11em=110px, share=24fr.
-	// Column 1: content=2  -> floor=min(4, 10)=4em=40px, share=4fr.
+	// Column 0: content=22 -> floor=min(24, clamp(11,8,14))=11em=110px, share=24fr.
+	// Column 1: content=2  -> floor=min(4, 8)=4em=40px, share=4fr.
 	wantTracks := "minmax(110.00px, 24.00fr) minmax(40.00px, 4.00fr)"
-	if tr.tracks != wantTracks || tr.total != 150 {
-		t.Fatalf("formatTableTracks = %+v, want tracks %q total 150", tr, wantTracks)
+	wantShrink := "minmax(0px, 24.00fr) minmax(0px, 4.00fr)"
+	if tr.tracks != wantTracks || tr.shrink != wantShrink || tr.total != 150 {
+		t.Fatalf("formatTableTracks = %+v, want tracks %q shrink %q total 150", tr, wantTracks, wantShrink)
+	}
+	for _, tc := range []struct {
+		content, want float64
+	}{
+		{2, 4},
+		{12, 8},
+		{22, 11},
+		{60, 14},
+		{120, 14},
+	} {
+		if got := columnFloorEm(tc.content); got != tc.want {
+			t.Errorf("columnFloorEm(%v) = %v, want %v", tc.content, got, tc.want)
+		}
 	}
 
 	// tableRowCache reuses settled prefix rows, restores maxima on tail shrink
