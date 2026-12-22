@@ -69,6 +69,7 @@ packages:
   ui/richeditor: stable
   ui/terminal: stable
   updater: stable
+  updater/component: stable
   updater/locales: stable
   updater/updatehttp: stable
   updater/updatekey: stable
