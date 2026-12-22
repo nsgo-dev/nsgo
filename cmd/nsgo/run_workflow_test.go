@@ -47,7 +47,7 @@ func TestWorkflowRunPatternsMatchTestsTheyBuild(t *testing.T) {
 			switch {
 			case strings.Contains(job.RunsOn, "windows"):
 				goos = "windows"
-			case strings.Contains(job.RunsOn, "macos"):
+			case strings.Contains(job.RunsOn, "macos"), strings.HasPrefix(job.RunsOn, "getmac"): // GetMac's labels name the macOS release, such as getmac-tahoe.
 				goos = "darwin"
 			}
 			for _, step := range job.Steps {
