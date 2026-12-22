@@ -103,7 +103,14 @@ func TestWidgetConfigurationNative(t *testing.T) {
         let data = Data(#"{"v":1,"options":[{"id":"prod","title":"Production"},{"id":"staging","title":"staging"}]}"#.utf8)
         let options = try JSONDecoder().decode(WOptions.self, from: data)
         precondition(options.options.map(\.id) == ["prod", "staging"] && options.options[0].title == "Production")
-        print("configurations and options read as package widget writes them")
+        let timeline = Data(#"{"v":1,"entries":[{"date":1,"view":{"t":"row","children":[{"t":"symbol","symbol":"star","effect":"bounce"},{"t":"text","text":"3","transition":"numericText"},{"t":"gauge","start":0,"end":3.5,"value":0.2},{"t":"progress","value":0.4}]}}]}"#.utf8)
+        let decoded = try JSONDecoder().decode(WTimeline.self, from: timeline)
+        precondition(decoded.v == timelineVersion)
+        let nodes = decoded.entries[0].view!.children!
+        precondition(nodes[0].effect == "bounce" && nodes[1].transition == "numericText")
+        precondition(nodes[2].start == 0 && nodes[2].end == 3.5 && nodes[2].value == 0.2)
+        precondition(nodes[3].start == nil && nodes[3].end == nil && nodes[3].value == 0.4)
+        print("configurations, options and timelines read as package widget writes them")
     }
 }
 `

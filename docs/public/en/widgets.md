@@ -89,6 +89,10 @@ widget.Entry{
 
 `widget.Primary`, `Secondary` and `Accent` follow the appearance.
 
+On iOS 17 and macOS 14 and later, set `Symbol.Effect` to `widget.Pulse`, `widget.VariableColor`, `widget.Bounce` or `widget.Replace`. Bounce and Replace act when the symbol name changes. Set `Text.Transition` or `Date.Transition` to `widget.NumericText` for changing digits or `widget.Interpolate` for other text. The system decides when to animate.
+
+To fill a bar or ring as time passes, give `Progress` or `Gauge` a `Start` and an `End` (`time.Time`). On iOS 16.1 and macOS 13 and later, the system advances it without new entries. Android, older systems and missing or reversed intervals use `Value`.
+
 ## Buttons
 
 `widget.Button` runs `widget.OnAction` without opening the app, on iOS 17 and macOS 14 and later. Register the handler in `main`, before `nsgo.Run`, and call `widget.Update` before it returns:

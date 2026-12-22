@@ -71,6 +71,11 @@ type node struct {
 	TextAlign string      `json:"textAlign,omitempty"`
 	Accent    bool        `json:"accent,omitempty"`
 	Action    string      `json:"action,omitempty"`
+
+	Effect     string   `json:"effect,omitempty"`
+	Transition string   `json:"transition,omitempty"`
+	Start      *float64 `json:"start,omitempty"`
+	End        *float64 `json:"end,omitempty"`
 }
 
 // font is a text's font: a size or a text style, with a weight, a design
@@ -120,6 +125,9 @@ var (
 	fontDesigns = [...]string{"", "rounded", "serif", "monospaced"}
 	dateStyles  = [...]string{"time", "date", "relative", "offset", "timer"}
 	aligns      = [...]string{"", "start", "end"}
+
+	symbolEffects      = [...]string{"", "pulse", "variableColor", "bounce", "replace"}
+	contentTransitions = [...]string{"", "numericText", "interpolate"}
 )
 
 func pick[T ~uint8](names []string, v T) string {
@@ -175,11 +183,11 @@ func (e *encoder) finish(n *node, s Style, children []View, parent *font) (*node
 }
 
 func (v Text) encode(e *encoder, parent *font) (*node, error) {
-	return e.finish(&node{T: "text", Text: v.Content}, v.Style, nil, parent)
+	return e.finish(&node{T: "text", Text: v.Content, Transition: pick(contentTransitions[:], v.Transition)}, v.Style, nil, parent)
 }
 
 func (v Symbol) encode(e *encoder, parent *font) (*node, error) {
-	return e.finish(&node{T: "symbol", Symbol: v.Name}, v.Style, nil, parent)
+	return e.finish(&node{T: "symbol", Symbol: v.Name, Effect: pick(symbolEffects[:], v.Effect)}, v.Style, nil, parent)
 }
 
 func (v Image) encode(e *encoder, parent *font) (*node, error) {
@@ -203,7 +211,8 @@ func (v Image) encode(e *encoder, parent *font) (*node, error) {
 }
 
 func (v Date) encode(e *encoder, parent *font) (*node, error) {
-	return e.finish(&node{T: "date", Date: new(float64(v.Time.UnixNano()) / 1e9), DateStyle: pick(dateStyles[:], v.Format)}, v.Style, nil, parent)
+	return e.finish(&node{T: "date", Date: new(float64(v.Time.UnixNano()) / 1e9), DateStyle: pick(dateStyles[:], v.Format),
+		Transition: pick(contentTransitions[:], v.Transition)}, v.Style, nil, parent)
 }
 
 func (v Column) encode(e *encoder, parent *font) (*node, error) {
@@ -231,11 +240,20 @@ func (v Rectangle) encode(e *encoder, parent *font) (*node, error) {
 }
 
 func (v Progress) encode(e *encoder, parent *font) (*node, error) {
-	return e.finish(&node{T: "progress", Value: new(min(max(v.Value, 0), 1))}, v.Style, nil, parent)
+	return e.finish(progressNode("progress", v.Value, v.Start, v.End), v.Style, nil, parent)
 }
 
 func (v Gauge) encode(e *encoder, parent *font) (*node, error) {
-	return e.finish(&node{T: "gauge", Value: new(min(max(v.Value, 0), 1))}, v.Style, nil, parent)
+	return e.finish(progressNode("gauge", v.Value, v.Start, v.End), v.Style, nil, parent)
+}
+
+func progressNode(kind string, value float64, start, end time.Time) *node {
+	n := &node{T: kind, Value: new(min(max(value, 0), 1))}
+	if !start.IsZero() && !end.IsZero() && end.After(start) {
+		n.Start = new(float64(start.Unix()) + float64(start.Nanosecond())/1e9)
+		n.End = new(float64(end.Unix()) + float64(end.Nanosecond())/1e9)
+	}
+	return n
 }
 
 func (v Button) encode(e *encoder, parent *font) (*node, error) {
