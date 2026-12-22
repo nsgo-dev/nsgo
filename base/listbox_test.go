@@ -93,6 +93,54 @@ func TestListPagesStopAtTheEnds(t *testing.T) {
 	}
 }
 
+func TestListPageUpFromTrailingDisabledItem(t *testing.T) {
+	items := []SelectItem{
+		{Value: "a", Title: "A"},
+		{Value: "b", Title: "B"},
+		{Value: "c", Title: "C"},
+		{Value: "d", Title: "D", Disabled: true},
+	}
+	s := shownFor(items, "")
+	// Enabled: 0, 1, 2. Item 3 stands after all of them, so PageUp(1) lands on 2 like Previous.
+	for _, c := range []struct {
+		by   listMove
+		want int
+	}{
+		{listMove{kind: movePrevious}, 2},
+		{listMove{movePageUp, 1}, 2},
+		{listMove{movePageUp, 2}, 1},
+		{listMove{movePageUp, 10}, 0},
+	} {
+		if got := s.step(3, c.by); got != c.want {
+			t.Errorf("from 3 by %+v = %d, want %d", c.by, got, c.want)
+		}
+	}
+}
+
+func TestListPageDownFromBeforeFirstEnabledItem(t *testing.T) {
+	items := []SelectItem{
+		{Value: "a", Title: "A", Disabled: true},
+		{Value: "b", Title: "B"},
+		{Value: "c", Title: "C"},
+		{Value: "d", Title: "D"},
+	}
+	s := shownFor(items, "")
+	// Disabled first item: PageDown(1) lands on item 1 like Next, PageDown(2) on item 2.
+	for _, c := range []struct {
+		by   listMove
+		want int
+	}{
+		{listMove{kind: moveNext}, 1},
+		{listMove{movePageDown, 1}, 1},
+		{listMove{movePageDown, 2}, 2},
+		{listMove{movePageDown, 10}, 3},
+	} {
+		if got := s.step(0, c.by); got != c.want {
+			t.Errorf("from 0 by %+v = %d, want %d", c.by, got, c.want)
+		}
+	}
+}
+
 func TestTypeaheadFindsTheNextTitle(t *testing.T) {
 	items := listItems()
 	s, x := shownFor(items, ""), newListIndex(items)

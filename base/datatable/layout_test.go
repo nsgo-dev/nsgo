@@ -141,6 +141,71 @@ func TestTableColumns(t *testing.T) {
 	}
 }
 
+func TestTableColumnsIgnoreNaNWidth(t *testing.T) {
+	c := newTableColumns([]columnSpec{spec(100, false), spec(80, false), spec(120, false)})
+	width, total := c.width(1), c.total()
+	if c.setWidth(1, float32(math.NaN())) {
+		t.Fatal("setWidth(NaN) reported a change")
+	}
+	if c.width(1) != width || c.total() != total || math.IsNaN(c.start(2)) {
+		t.Fatalf("after setWidth(NaN): width=%v total=%v start(2)=%v, want %v %v", c.width(1), c.total(), c.start(2), width, total)
+	}
+	nan := core.Points(math.NaN())
+	col := Column{Key: "x", Width: nan, MinWidth: nan, MaxWidth: nan}
+	s := col.spec()
+	if s.width != tableColumnWidth || s.min != tableMinWidth || s.max != tableMaxWidth {
+		t.Fatalf("NaN Column.spec() = %+v, want defaults (%v, %v, %v)", s, tableColumnWidth, tableMinWidth, tableMaxWidth)
+	}
+	if cols := newTableColumns([]columnSpec{s}); math.IsNaN(cols.total()) || cols.width(0) != tableColumnWidth {
+		t.Fatalf("NaN column produced width=%v total=%v", cols.width(0), cols.total())
+	}
+}
+
+func TestStreakClicksCountsPressesOfOneTarget(t *testing.T) {
+	at := func(row, col int) tableHit { return tableHit{row: row, col: col} }
+	r3, r4 := at(3, 0), at(4, 0)
+	first := streakClicks(false, tableHit{}, 0, r3, 1)
+	if first != 1 {
+		t.Fatalf("first click = %d, want 1", first)
+	}
+	if got := streakClicks(true, r3, first, r4, 2); got != 1 {
+		t.Errorf("row 3 then row 4 = %d, want 1", got)
+	}
+	if got := streakClicks(true, r3, first, at(3, 1), 2); got != 1 {
+		t.Errorf("another cell in the same row = %d, want 1", got)
+	}
+	if got := streakClicks(true, r3, first, r3, 2); got != 2 {
+		t.Errorf("same cell twice = %d, want 2", got)
+	}
+	if got := streakClicks(true, r3, 2, r3, 3); got != 3 {
+		t.Errorf("same cell thrice = %d, want 3", got)
+	}
+	// Row 3, row 4, row 4: the third press is row 4's second.
+	if got := streakClicks(true, r4, 1, r4, 3); got != 2 {
+		t.Errorf("row 3 -> row 4 -> row 4 = %d, want 2", got)
+	}
+	// A column title and the body below rows differ; a row header and a cell differ.
+	title := tableHit{row: -1, col: 0, header: true}
+	if got := streakClicks(true, title, 1, at(-1, 0), 2); got != 1 {
+		t.Errorf("title then empty body = %d, want 1", got)
+	}
+	lead := tableHit{row: 3, col: -1, lead: true}
+	if got := streakClicks(true, lead, 1, r3, 2); got != 1 {
+		t.Errorf("row header then cell = %d, want 1", got)
+	}
+	// Non-pointer presses (clicks == 0) return 0 and do not disturb a streak.
+	tbl := &dataTable{}
+	if got := tbl.clicksOn(r3, 1); got != 1 {
+		t.Fatalf("clicksOn(r3, 1) = %d, want 1", got)
+	}
+	if got := tbl.clicksOn(r4, 0); got != 0 {
+		t.Fatalf("clicksOn(r4, 0) = %d, want 0", got)
+	}
+	if got := tbl.clicksOn(r3, 2); got != 2 {
+		t.Fatalf("clicksOn(r3, 2) after non-pointer press = %d, want 2", got)
+	}
+}
+
 func TestTableNav(t *testing.T) {
 	rows := tableNav{sel: selectable{rows: true}, rows: 10, columns: []int{2, 0, 1}, page: 4}
 	row := func(r int) tableSel { return tableSel{kind: selRow, row: r} }
@@ -208,6 +273,70 @@ func TestTableNavExtendsCellRanges(t *testing.T) {
 	}
 	if clampSel(cellRange(1, 0, 6, 1), selectable{cells: true}, 5, 3) != (tableSel{}) {
 		t.Error("kept a range past the last row")
+	}
+}
+
+func TestTableNavTabStepsCellsAndStopsAtEdges(t *testing.T) {
+	cell := func(r, c int) tableSel { return tableSel{kind: selCell, row: r, col: c} }
+	// Without cell selection, Tab and Shift+Tab do not move.
+	rowsOnly := tableNav{sel: selectable{rows: true, columns: true}, rows: 2, columns: []int{0, 1}, wrap: true}
+	if _, ok := rowsOnly.tab(tableSel{}, true); ok {
+		t.Error("tab moved without cell selection")
+	}
+	if _, ok := rowsOnly.tab(tableSel{kind: selRow, row: 0}, false); ok {
+		t.Error("shift+tab moved without cell selection")
+	}
+	// Empty table or no selectable columns.
+	empty := tableNav{sel: selectable{cells: true}, rows: 0, columns: []int{0}}
+	if _, ok := empty.tab(tableSel{}, true); ok {
+		t.Error("tab moved on empty table")
+	}
+	noCols := tableNav{sel: selectable{cells: true}, rows: 2}
+	if _, ok := noCols.tab(tableSel{}, true); ok {
+		t.Error("tab moved with no selectable columns")
+	}
+	// wrap: true does not apply to Tab.
+	n := tableNav{sel: selectable{cells: true, rows: true, columns: true}, rows: 2, columns: []int{2, 0, 1}, wrap: true}
+	if got, ok := n.tab(tableSel{}, true); !ok || got != cell(0, 2) {
+		t.Fatalf("tab(none, fwd) = %v, %v, want (0, 2)", got, ok)
+	}
+	if got, ok := n.tab(tableSel{}, false); !ok || got != cell(1, 1) {
+		t.Fatalf("tab(none, back) = %v, %v, want (1, 1)", got, ok)
+	}
+	// Walk forward from first cell to past the last cell.
+	cur := cell(0, 2)
+	wantFwd := []tableSel{cell(0, 0), cell(0, 1), cell(1, 2), cell(1, 0), cell(1, 1)}
+	for _, want := range wantFwd {
+		next, ok := n.tab(cur, true)
+		if !ok || next != want {
+			t.Fatalf("tab(%v, fwd) = %v, %v, want %v", cur, next, ok, want)
+		}
+		cur = next
+	}
+	if _, ok := n.tab(cur, true); ok {
+		t.Fatalf("tab(%v, fwd) did not stop at last cell", cur)
+	}
+	// Walk backward from last cell to before the first cell.
+	wantBack := []tableSel{cell(1, 0), cell(1, 2), cell(0, 1), cell(0, 0), cell(0, 2)}
+	for _, want := range wantBack {
+		next, ok := n.tab(cur, false)
+		if !ok || next != want {
+			t.Fatalf("tab(%v, back) = %v, %v, want %v", cur, next, ok, want)
+		}
+		cur = next
+	}
+	if _, ok := n.tab(cur, false); ok {
+		t.Fatalf("tab(%v, back) did not stop at first cell", cur)
+	}
+	// From a row or column selection.
+	if got, ok := n.tab(tableSel{kind: selRow, row: 1}, true); !ok || got != cell(1, 2) {
+		t.Errorf("tab(row 1, fwd) = %v, %v", got, ok)
+	}
+	if got, ok := n.tab(tableSel{kind: selRow, row: 1}, false); !ok || got != cell(1, 1) {
+		t.Errorf("tab(row 1, back) = %v, %v", got, ok)
+	}
+	if _, ok := n.tab(tableSel{kind: selColumn, col: 2}, false); ok {
+		t.Error("tab(first col, back) should stop at first cell")
 	}
 }
 

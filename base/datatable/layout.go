@@ -319,8 +319,12 @@ func (c *tableColumns) visible(from, to float64) (int, int) {
 	return first, min(end, n)
 }
 
-// setWidth sets def's width within its limits; it reports a change.
+// setWidth sets def's width within its limits; it reports a change. A width
+// that is not a number is ignored and changes nothing.
 func (c *tableColumns) setWidth(def int, w float32) bool {
+	if math.IsNaN(float64(w)) {
+		return false
+	}
 	w = c.specs[def].clamp(w)
 	if c.widths[def] == w {
 		return false
@@ -825,6 +829,51 @@ func (n tableNav) extend(from tableSel, m tableMove) (tableSel, bool) {
 		return tableSel{}, false
 	}
 	return cellRange(r0, c0, end.row, end.col), true
+}
+
+// tab is the cell Tab (forward) or Shift+Tab moves to when cells select:
+// along the row, then to the next (or previous) row's first (or last) cell,
+// as a spreadsheet's. False past the last cell or before the first, and when
+// cells do not select: there the key is unbound and focus leaves the table
+// (WAI-ARIA's grid). wrap does not apply.
+func (n tableNav) tab(from tableSel, forward bool) (tableSel, bool) {
+	if !n.sel.cells || n.rows == 0 || len(n.columns) == 0 {
+		return tableSel{}, false
+	}
+	lastRow := n.rows - 1
+	last := len(n.columns) - 1
+	if from.kind == selNone {
+		if forward {
+			return tableSel{kind: selCell, row: 0, col: n.columns[0]}, true
+		}
+		return tableSel{kind: selCell, row: lastRow, col: n.columns[last]}, true
+	}
+	row := 0
+	if r, ok := from.rowOf(); ok {
+		row = min(r, lastRow)
+	}
+	at := -1
+	if c, ok := from.colOf(); ok {
+		at = slices.Index(n.columns, c)
+	}
+	var to int
+	switch {
+	case at < 0 && forward:
+		to = 0
+	case at < 0 && !forward:
+		to = last
+	case forward && at < last:
+		to = at + 1
+	case forward && row < lastRow:
+		row, to = row+1, 0
+	case !forward && at > 0:
+		to = at - 1
+	case !forward && row > 0:
+		row, to = row-1, last
+	default:
+		return tableSel{}, false
+	}
+	return tableSel{kind: selCell, row: row, col: n.columns[to]}, true
 }
 
 // vertical is where row (-1 for none) goes.
