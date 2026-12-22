@@ -155,7 +155,7 @@ img, err := nsgotest.Render(app.Find("id:score").Drawing, core.Size{Width: 600, 
 
 - `nsgotest.PlatformTextEngine()` uses the system's real text metrics on desktops.
 - `GPUReadPixels` reads a GPU view's pixels; the software GPU is exact on one architecture, so allow a small tolerance across machines.
-- `nsgotest.NoGPU()` tests the fallback without a GPU.
+- `nsgotest.NoGPU()` tests the fallback without a GPU, and `nsgotest.NoCanvasShaders()` the one for canvases that cannot shade (`Env.SupportsCanvasShaders`).
 - `nsgotest.TranslateShader` checks a shader compiles for every backend.
 
 `gpu.NewHardwareRenderer` draws on the GPU without a window. For compute passes and ray queries alone, `gpu.NewComputeRenderer` picks the API that computes best: Metal on macOS and iOS, and Vulkan on Windows, Linux and Android. Its device may not draw: `Device.SupportsRenderPasses()` is then false, and `CreatePipeline` returns a `gpu.ErrUnsupported` error.

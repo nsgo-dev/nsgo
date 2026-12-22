@@ -61,7 +61,9 @@ func Run(app engine.App, opts Options) {
 	s.onImageLoad = gm.invalidate
 	s.appearance = opts.Appearance
 	s.env = s.environment()
+	// Canvases shade through the screen's WebGL 2 context, which GPU views draw with too (EnableCanvasShaders).
 	s.env.GPU = gm.openGL()
+	s.env.CanvasShaders = s.env.GPU
 	s.m.reduce = s.env.ReduceMotion
 	s.m.apple = s.env.AppleKeyboard
 	size := s.size()

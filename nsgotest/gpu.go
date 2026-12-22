@@ -16,6 +16,11 @@ func NoGPU() Option {
 	return func(a *App) { a.noGPU = true }
 }
 
+// NoCanvasShaders reports Env.SupportsCanvasShaders() false in headless tests, as on a device whose canvases have no GPU path, to test an app's own drawing of what it would shade. Under nsgo test -target the device's value stays.
+func NoCanvasShaders() Option {
+	return func(a *App) { a.noCanvasShaders = true }
+}
+
 // NoGPUCompute disables compute shader, storage buffer and storage texture capabilities (Device.SupportsCompute() == false) to simulate WebGL 2 / OpenGL ES 3.0 targets in headless tests.
 func NoGPUCompute() Option {
 	return func(a *App) { a.noGPUCompute = true }

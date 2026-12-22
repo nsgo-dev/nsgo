@@ -67,12 +67,7 @@ func (p ShaderPaint) WriteHash(h *maphash.Hash) {
 	}
 }
 
-// DrawShader runs paint's program for the pixels the rectangle x, y, w,
-// h covers, under the transform, the clip, the alpha and the composite
-// operator, in the drawing's order. The program reads pos in points from
-// the rectangle's top left corner, dst the same point in pixels, rectSize
-// the rectangle's size and pixelScale the pixels a point of it covers.
-// A platform with no GPU path for canvases draws nothing.
+// DrawShader runs paint's program for the pixels the rectangle x, y, w, h covers, under the transform, the clip, the alpha and the composite operator, in the drawing's order. The program reads pos in points from the rectangle's top left corner, dst the same point in pixels, rectSize the rectangle's size and pixelScale the pixels a point of it covers. Where canvases have no GPU path, which core.Env.SupportsCanvasShaders reports, it draws nothing.
 func (d *Drawing) DrawShader(paint ShaderPaint, x, y, w, h float32) *Drawing {
 	if paint.s == nil || w <= 0 || h <= 0 {
 		return d
@@ -80,15 +75,7 @@ func (d *Drawing) DrawShader(paint ShaderPaint, x, y, w, h float32) *Drawing {
 	return d.op(DrawOp{Kind: DrawShader, Shader: paint, X: x, Y: y, W: w, H: h})
 }
 
-// SetShader shades the images later DrawImage, DrawImageIn,
-// DrawImageFrom, DrawAtlas and DrawVertices calls draw with paint, until
-// ClearShader: the image drawn is the program's image0, the paint's own
-// images image1 on, pos is the point of image0 in its points, dst the same
-// point in its pixels, rectSize image0's size in points and pixelScale its
-// pixels a point. The program's color, premultiplied, takes each sprite's
-// alpha, a vertex's color and a tint as the plain image would. A
-// platform with no GPU path for canvases draws the images unshaded. Save
-// and Restore keep the setting.
+// SetShader shades the images later DrawImage, DrawImageIn, DrawImageFrom, DrawAtlas and DrawVertices calls draw with paint, until ClearShader: the image drawn is the program's image0, the paint's own images image1 on, pos is the point of image0 in its points, dst the same point in its pixels, rectSize image0's size in points and pixelScale its pixels a point. The program's color, premultiplied, takes each sprite's alpha, a vertex's color and a tint as the plain image would. Where canvases have no GPU path, which core.Env.SupportsCanvasShaders reports, the images draw unshaded. Save and Restore keep the setting.
 func (d *Drawing) SetShader(paint ShaderPaint) *Drawing {
 	d.shader = paint.s
 	return d

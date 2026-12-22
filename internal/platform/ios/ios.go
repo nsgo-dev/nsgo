@@ -1213,6 +1213,10 @@ func (iosEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 			env.GPU = !tv && apple.GPUSupported()
 			iosProbed.Or(uint32(driver.EnvLazyGPU))
 		}
+		if group&driver.EnvLazyCanvasShaders != 0 {
+			env.CanvasShaders = apple.GPUSupported()
+			iosProbed.Or(uint32(driver.EnvLazyCanvasShaders))
+		}
 		if group&driver.EnvLazyStore != 0 {
 			env.Purchases = apple.PurchasesAvailable()
 			env.AgeRange = !tv && apple.AgeRangeAvailable()
@@ -1348,6 +1352,14 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		}
 	}
 
+	// Canvases shade through Metal on tvOS too (apple.EnableCanvasShaders).
+	var canvasShadersOK bool
+	if lazy && probed&driver.EnvLazyCanvasShaders == 0 {
+		lazyMask |= driver.EnvLazyCanvasShaders
+	} else {
+		canvasShadersOK = apple.GPUSupported()
+	}
+
 	var hapticsOK bool
 	if !isTV {
 		if lazy && probed&driver.EnvLazyMedia == 0 {
@@ -1422,6 +1434,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		ageRange:         ageRangeOK,
 		notifications:    notifOK,
 		gpu:              gpuOK,
+		canvasShaders:    canvasShadersOK,
 		hardwareKeyboard: hardwareKeyboardAttached(),
 	})
 	env.HapticPatterns = hapticsOK

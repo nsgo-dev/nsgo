@@ -18,3 +18,6 @@ func compileFragment(string) (*ShaderProgram, error) { return nil, errShadersUns
 func compileWGSL(string) (*ShaderProgram, error) { return nil, errShadersUnsupported }
 
 func loadShaderIR([]byte) (*ShaderProgram, error) { return nil, errShadersUnsupported }
+
+// shadersCompile says this build compiles shaders, which canvas ops that shade need (Env.SupportsCanvasShaders).
+const shadersCompile = false

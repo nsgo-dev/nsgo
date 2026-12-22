@@ -495,6 +495,7 @@ func (s *surface) environment() driver.Environment {
 		}
 	}
 	env.Displays, env.DisplayID = s.displaySnapshot()
+	s.canvasShaders(&env)
 	if w.desktop.Get("matches").Bool() {
 		env.Idiom = driver.IdiomDesktop
 	}

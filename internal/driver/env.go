@@ -266,6 +266,8 @@ type Environment struct {
 	CanRenderDrawings bool
 	// CanvasBackend is the 2D graphics API the platform plays canvases into (core.Env.CanvasBackend), empty where none plays them.
 	CanvasBackend CanvasBackend
+	// CanvasShaders says canvas ops that shade with a program (Drawing.SetShader, Drawing.DrawShader) run here (core.Env.SupportsCanvasShaders): false where the platform has no GPU path for canvases or the device lacks the GPU API it needs, which draws shaded images plain and DrawShader nothing.
+	CanvasShaders bool
 	// WideColor says the surface can show colors outside sRGB (such as Display P3).
 	// False on Linux (Cairo is sRGB-only) and on sRGB-only displays or contexts.
 	WideColor bool
@@ -296,6 +298,7 @@ const (
 	EnvLazyBattery                           // Battery
 	EnvLazyDevice                            // DeviceName, DeviceModel, HardwareConcurrency, DeviceMemoryGB
 	EnvLazyFrontmost                         // FrontmostApp
+	EnvLazyCanvasShaders                     // CanvasShaders
 )
 
 // EnvProbe resolves deferred environment groups (EnvLazy) on first read.
@@ -369,6 +372,9 @@ func (e *Environment) MergeLazy(group EnvLazy, src Environment) {
 	}
 	if group&EnvLazyFrontmost != 0 {
 		e.FrontmostApp = src.FrontmostApp
+	}
+	if group&EnvLazyCanvasShaders != 0 {
+		e.CanvasShaders = src.CanvasShaders
 	}
 	e.Lazy &^= group
 }
@@ -655,6 +661,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.AccessibilityDocuments == other.AccessibilityDocuments &&
 		e.CanRenderDrawings == other.CanRenderDrawings &&
 		e.CanvasBackend == other.CanvasBackend &&
+		e.CanvasShaders == other.CanvasShaders &&
 		e.WideColor == other.WideColor &&
 		e.WeakRandom == other.WeakRandom &&
 		e.Lazy == other.Lazy

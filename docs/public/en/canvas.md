@@ -186,7 +186,7 @@ d.ClearShader()
 ```
 
 - `core.ShaderEffect` and `core.ScreenEffect` draw children or the whole surface through a Kage (`core.CompileShader`) or WGSL (`core.CompileWGSL`) program: WGSL samples `sample_content(uv)`, while Kage samples the captured picture as `image0At`, auxiliary `Images` as `image1At` to `image3At`, and an optional `var Progress float` from `Progress`. `core.ShaderTransition`, `core.ScreenTransition` and `core.TransitionShader` animate between two pictures (`sample_from`/`sample_to` in WGSL, `image0At`/`image1At` and `var Progress float` in Kage) for value changes, navigation and dialogs, and report unavailable or incompatible programs through `OnError`.
-- Android, HarmonyOS, watchOS and mini programs do not shade canvases.
+- Android, HarmonyOS, watchOS and mini programs do not shade canvases, nor does a browser without WebGL 2 or a device without the GPU API the platform shades with: they draw shaded images plain and `DrawShader` nothing. `cx.Env().SupportsCanvasShaders()` reports it, so draw the effect another way where it is false, and test that path headless with `nsgotest.NoCanvasShaders()`.
 
 `core.CompileWGSL` takes up to 64 KiB of WGSL source for views and effects. For full render or compute pipelines, `gpu.CompileWGSL` takes up to 256 KiB to leave room for composed shader libraries. Both limits count all source bytes, including comments, whitespace and unused helpers.
 

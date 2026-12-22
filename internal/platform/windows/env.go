@@ -83,6 +83,10 @@ func (winEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environm
 		env.GPU = d3dCompile.Find() == nil
 		winProbed.Or(uint32(driver.EnvLazyGPU))
 	}
+	if group&driver.EnvLazyCanvasShaders != 0 {
+		env.CanvasShaders = d3dCompile.Find() == nil
+		winProbed.Or(uint32(driver.EnvLazyCanvasShaders))
+	}
 	if group&driver.EnvLazyDevice != 0 {
 		env.DeviceName, env.DeviceModel = deviceIdentity()
 		env.HardwareConcurrency = runtime.NumCPU()
@@ -222,6 +226,16 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		gpuOK = gpuAvailable()
 	}
 
+	// Canvases shade on Direct2D's Direct3D 11 device, with programs D3DCompile builds, as GPU views do.
+	var canvasShadersOK bool
+	if lazy && mainGfx != nil && probed&driver.EnvLazyCanvasShaders == 0 {
+		lazyMask |= driver.EnvLazyCanvasShaders
+	} else if lazy && mainGfx != nil {
+		canvasShadersOK = d3dCompile.Find() == nil
+	} else {
+		canvasShadersOK = gpuAvailable()
+	}
+
 	var dnsOK bool
 	if lazy && probed&driver.EnvLazyDiscovery == 0 {
 		lazyMask |= driver.EnvLazyDiscovery
@@ -295,6 +309,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		NowPlaying:            nowPlayingOK,
 		FrontmostApp:          frontmostApp(),
 		GPU:                   gpuOK,
+		CanvasShaders:         canvasShadersOK,
 		DiscoverServices:      dnsOK,
 		ClipboardItems:        true,
 		ClipboardFiles:        true,

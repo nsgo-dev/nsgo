@@ -70,6 +70,10 @@ func (p linuxEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Envi
 		env.GPU = loadGPU()
 		linuxProbed.Or(uint32(driver.EnvLazyGPU))
 	}
+	if group&driver.EnvLazyCanvasShaders != 0 {
+		env.CanvasShaders = canvasShadersAvailable()
+		linuxProbed.Or(uint32(driver.EnvLazyCanvasShaders))
+	}
 	if group&driver.EnvLazyNotifications != 0 {
 		caps := notifyCapabilities()
 		env.ScheduledNotifications = true
@@ -198,6 +202,13 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		gpuOK = loadGPU()
 	}
 
+	var canvasShadersOK bool
+	if lazy && probed&driver.EnvLazyCanvasShaders == 0 {
+		lazyMask |= driver.EnvLazyCanvasShaders
+	} else {
+		canvasShadersOK = canvasShadersAvailable()
+	}
+
 	var notifActions, notifReply bool
 	if lazy && probed&driver.EnvLazyNotifications == 0 {
 		lazyMask |= driver.EnvLazyNotifications
@@ -300,6 +311,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		DiscoverServices:   true,
 		AudioSchedule:      soundOK,
 		GPU:                gpuOK,
+		CanvasShaders:      canvasShadersOK,
 
 		AudioPlaybackControls: soundOK,
 		CanQuickLook:          w.canQuickLook(),

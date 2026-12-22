@@ -96,6 +96,24 @@ void main() {
 }
 `
 
+// canvasShaders reports whether the canvases shade (driver.Environment.CanvasShaders), which takes the WebGL 2 context they share: until that context exists the answer waits for the app to read it (webEnvProbe), so an app that never asks holds none.
+func (s *surface) canvasShaders(env *driver.Environment) {
+	if s.canvasGL == nil {
+		env.Lazy |= driver.EnvLazyCanvasShaders
+		return
+	}
+	env.CanvasShaders = !s.canvasGL.gl.IsNull()
+}
+
+// webEnvProbe resolves what the environment leaves for its first read (driver.EnvProbe).
+type webEnvProbe struct{ s *surface }
+
+func (p webEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Environment) {
+	if group&driver.EnvLazyCanvasShaders != 0 {
+		env.CanvasShaders = !p.s.canvasContext().gl.IsNull()
+	}
+}
+
 func (s *surface) canvasContext() *canvasGL {
 	if s.canvasGL == nil {
 		c := js.Global().Get("document").Call("createElement", "canvas")

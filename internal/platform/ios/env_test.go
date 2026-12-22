@@ -17,6 +17,7 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 		ageRange:      true,
 		notifications: true,
 		gpu:           true,
+		canvasShaders: true,
 	}
 
 	var tv driver.Environment
@@ -65,6 +66,9 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	}
 	if tv.GPU || tv.AudioPlaybackControls {
 		t.Errorf("tvOS: GPU=%v AudioPlaybackControls=%v, want false, false", tv.GPU, tv.AudioPlaybackControls)
+	}
+	if !tv.CanvasShaders {
+		t.Error("tvOS: CanvasShaders = false, want true (canvases shade through Metal)")
 	}
 	if tv.CustomCursor || tv.CanSendInput {
 		t.Errorf("tvOS: CustomCursor=%v CanSendInput=%v, want false, false", tv.CustomCursor, tv.CanSendInput)

@@ -1852,6 +1852,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.CameraPreview = env.CameraPreview
 	previous.Cameras = env.Cameras
 	previous.GPU = env.GPU
+	previous.CanvasShaders = env.CanvasShaders
 	previous.Audio = env.Audio
 	previous.AudioSchedule = env.AudioSchedule
 	previous.AudioPlaybackControls = env.AudioPlaybackControls

@@ -586,6 +586,7 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 		Size:              s.size(),
 		Environment:       s.env,
 		NetworkWatcher:    networkWatcher{},
+		EnvProbe:          webEnvProbe{s: s},
 		Appearance:        opts.Appearance,
 		// Chrome can hang when a scope cleanup removes an iframe while
 		// the HTML-in-Canvas stage is still in the document (or on the

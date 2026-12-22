@@ -15,6 +15,7 @@ type capabilities struct {
 	ageRange         bool
 	notifications    bool
 	gpu              bool
+	canvasShaders    bool
 	hardwareKeyboard bool
 }
 
@@ -31,6 +32,7 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	// tvOS has no pasteboard, so it answers every write as refused; iOS's pasteboard does not say whether it took one.
 	env.ClipboardWriteResult = tv
 	env.GPU = !tv && c.gpu // tvOS waits for its own verification (docs/architecture/gpu.md)
+	env.CanvasShaders = c.canvasShaders
 	env.Camera = !tv && c.camera
 	env.ScanCode = !tv && c.camera
 	env.CanSendInput = !tv

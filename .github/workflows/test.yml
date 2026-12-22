@@ -395,7 +395,7 @@ jobs:
           "$NSGO" test -target web ./internal/testhost/testdata/press
           "$NSGO" test -target web ./internal/testhost/testdata/keys
           "$NSGO" test -target web -run '^TestRootViewScopeCleanup$' ./internal/testhost/testdata/windowstate
-          "$NSGO" test -target web -run '^(TestCanvasBackend|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly)$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target web -run '^(TestCanvasBackend|TestCanvasShadersReportWhetherImagesShade|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly)$' ./internal/testhost/testdata/capture
           "$NSGO" test -target web ./internal/testhost/testdata/soundlimits
           "$NSGO" test -target web -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
           "$NSGO" test -target web -timeout 1m ./internal/testhost/testdata/frameclock

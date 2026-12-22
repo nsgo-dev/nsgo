@@ -185,6 +185,15 @@ func canvasGL() func() {
 	}
 }
 
+// canvasShadersAvailable reports whether the display's canvases can shade (driver.Environment.CanvasShaders): OpenGL 3.3 or ES 3.0 loads and GTK, from 4.6, makes GL contexts for a display, as newCanvasGL needs. A display that refuses the context, which only making one on the main thread shows, still draws shaded images plain.
+func canvasShadersAvailable() bool {
+	if gtkLib == 0 || !loadGPU() {
+		return false
+	}
+	_, err := purego.Dlsym(gtkLib, "gdk_display_create_gl_context")
+	return err == nil
+}
+
 func newCanvasGL() uintptr {
 	if gtkLib == 0 || gdkDisplayGetDefault == nil || !loadGL() || !loadGPU() {
 		return 0

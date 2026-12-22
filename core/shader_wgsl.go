@@ -24,3 +24,6 @@ func compileWGSL(src string) (*ShaderProgram, error) {
 	}
 	return wgslProgramFromIR(c.IR, c.Animated, uint8(c.Inputs), uniforms), nil
 }
+
+// shadersCompile says this build compiles shaders, which canvas ops that shade need (Env.SupportsCanvasShaders).
+const shadersCompile = true

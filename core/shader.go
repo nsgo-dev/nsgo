@@ -134,6 +134,15 @@ func MustCompileWGSL(src string) *ShaderProgram {
 	return p
 }
 
+// SupportsCanvasShaders reports whether canvas ops that shade with a program, Drawing.SetShader and Drawing.DrawShader, run on this target and device. Where it is false a shaded image draws plain and DrawShader draws nothing even when CompileShader succeeds, so an app or library that has a CPU path for the effect picks it here: false in builds tagged nsgo_noshader, on Android, HarmonyOS, watchOS, mini programs and the terminal, on the web when the browser gives no WebGL 2 context, and on desktops and Apple's phones and TVs without the GPU API the canvases shade with (docs/architecture/canvas.md). It is resolved on first read; nsgotest reports true unless NoCanvasShaders is given.
+func (e *Env) SupportsCanvasShaders() bool {
+	if !shadersCompile {
+		return false
+	}
+	e.resolve(driver.EnvLazyCanvasShaders)
+	return e.canvasShaders.Get()
+}
+
 // crossfade is the transitions' default program, compiled on first use:
 // a package variable's initializer would link the compiler into every
 // app. In nsgo_noshader builds crossfadeSource is empty and crossfade returns nil.

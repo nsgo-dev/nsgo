@@ -65,3 +65,13 @@ func TestShadersReportErrUnsupported(t *testing.T) {
 		t.Fatal("nil ShaderProgram unexpectedly reported uniforms")
 	}
 }
+
+// TestNoCanvasShadersWithoutCompilers checks that a build without the shader compilers reports no canvas shading, whatever the platform says.
+func TestNoCanvasShadersWithoutCompilers(t *testing.T) {
+	root := NewRoot(RootOptions{})
+	tree := NewTree(root, ApproxTextEngine{})
+	tree.SetEnvironment(Environment{OS: OSWeb, CanvasShaders: true})
+	if root.Env().SupportsCanvasShaders() {
+		t.Fatal("SupportsCanvasShaders() = true in a build tagged nsgo_noshader")
+	}
+}
