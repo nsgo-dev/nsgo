@@ -792,7 +792,8 @@ jobs:
   apple-window:
     needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: macos-15
+    # GetMac's macOS 15 image, from the 2,000 minutes a month its Open Source Plan gives this repository; to go back, use macos-15.
+    runs-on: getmac-sequoia
     # At most 5 minutes over 18 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
     timeout-minutes: 15
     steps:
@@ -841,7 +842,8 @@ jobs:
     needs: changes
     # Never on a pull request: a stress loop on a macOS runner, which the organization's repositories share. Runs in the merge queue, by hand and for a release, and skips a change that cannot affect Apple's targets (changes.yml); a failed changes job runs it.
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
-    runs-on: macos-26
+    # GetMac's macOS 26 image, on the same plan as apple-window; to go back, use macos-26.
+    runs-on: getmac-tahoe
     # At most 12 minutes over 44 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
     timeout-minutes: 20
     steps:
