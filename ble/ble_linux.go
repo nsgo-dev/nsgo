@@ -546,6 +546,7 @@ func linuxKnownDevice(props map[string]dbus.Variant) (Device, bool) {
 	manufacturerData := deviceManufacturerData(props)
 	class := uint32Prop(props, "Class")
 	appearance := uint16Prop(props, "Appearance")
+	kind := classifyDevice(transport, class, appearance, serviceUUIDs)
 	return Device{
 		DeviceID:         encodeDeviceID(mac),
 		Name:             name,
@@ -557,7 +558,8 @@ func linuxKnownDevice(props map[string]dbus.Variant) (Device, bool) {
 		RSSI:             intProp(props, "RSSI"),
 		ServiceUUIDs:     serviceUUIDs,
 		ManufacturerData: manufacturerData,
-		Kind:             classifyDevice(transport, class, appearance, serviceUUIDs),
+		Kind:             kind,
+		KindIcon:         kind.Icon(),
 	}, true
 }
 

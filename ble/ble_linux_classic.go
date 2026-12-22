@@ -72,6 +72,7 @@ func linuxScanResult(props map[string]dbus.Variant, transport Transport) (ScanRe
 	manufacturerData := deviceManufacturerData(props)
 	class := uint32Prop(props, "Class")
 	appearance := uint16Prop(props, "Appearance")
+	kind := classifyDevice(transport, class, appearance, serviceUUIDs)
 	connectable := transport == TransportClassic
 	connectableKnown := false
 	if v, ok := props["Connectable"].Value().(bool); ok {
@@ -85,7 +86,8 @@ func linuxScanResult(props map[string]dbus.Variant, transport Transport) (ScanRe
 		RSSI:             rssi,
 		ServiceUUIDs:     serviceUUIDs,
 		ManufacturerData: manufacturerData,
-		Kind:             classifyDevice(transport, class, appearance, serviceUUIDs),
+		Kind:             kind,
+		KindIcon:         kind.Icon(),
 		Connectable:      connectable,
 		ConnectableKnown: connectableKnown,
 	}, true

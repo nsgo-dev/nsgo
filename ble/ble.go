@@ -225,13 +225,15 @@ type ScanResult struct {
 	ServiceUUIDs     []UUID
 	ManufacturerData []ManufacturerData
 	Kind             DeviceKind
+	KindIcon         *core.SVG
 	Connectable      bool
 	ConnectableKnown bool
 }
 
 // Device describes a device the system knows, either connected or remembered
-// from an earlier pairing or saved connection. ServiceUUIDs and
-// ManufacturerData hold advertised metadata when the platform exposes it.
+// from an earlier pairing or saved connection. ServiceUUIDs,
+// ManufacturerData and KindIcon hold advertised metadata when the platform
+// exposes it; UIs may show KindIcon or ignore it.
 type Device struct {
 	DeviceID         DeviceID
 	Name             string
@@ -244,6 +246,7 @@ type Device struct {
 	ServiceUUIDs     []UUID
 	ManufacturerData []ManufacturerData
 	Kind             DeviceKind
+	KindIcon         *core.SVG
 }
 
 // Properties are a characteristic's GATT properties.
@@ -574,6 +577,7 @@ func devicesEqual(a, b Device) bool {
 	if a.DeviceID != b.DeviceID || a.Name != b.Name || a.Transport != b.Transport ||
 		a.Connected != b.Connected || a.Paired != b.Paired || a.Bonded != b.Bonded ||
 		a.Trusted != b.Trusted || a.RSSI != b.RSSI || a.Kind != b.Kind ||
+		a.KindIcon != b.KindIcon ||
 		!slices.Equal(a.ServiceUUIDs, b.ServiceUUIDs) ||
 		len(a.ManufacturerData) != len(b.ManufacturerData) {
 		return false
