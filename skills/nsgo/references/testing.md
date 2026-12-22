@@ -149,6 +149,8 @@ Use `app.Surface(selector)` for window-local `Exists`, `Texts`, `Enabled`, `Clea
 
 Test discovery follows the target's build tags, including target-only tests in packages that also have portable files.
 
+On `macos`, `windows`, `linux` and `tui`, target tests run in the package's directory, as `go test` runs them, so relative `testdata/` paths work. On `web`, simulators, phones and `harmonyos` they do not: embed fixtures with `//go:embed testdata`, or ship them under `resources/` and read them with `cx.ReadAsset`.
+
 ```sh
 nsgo test -target macos            # windows, linux, web, ios (a connected iPhone), ios_simulator, tvos_simulator, watchos_simulator, android; windows_x64 means windows on an x64 machine (only the architecture the tests run for)
 nsgo test -target macos -run TestAdd

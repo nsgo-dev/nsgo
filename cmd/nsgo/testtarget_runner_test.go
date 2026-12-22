@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -113,5 +115,56 @@ func TestBareIOSDeviceTestCleanupUsesGeneratedBundleID(t *testing.T) {
 	d.close(cancelled)
 	if calls != 1 {
 		t.Fatalf("cleanup calls = %d, want 1", calls)
+	}
+}
+
+// TestLocalTargetsRunInPackageDirectory builds this machine's desktop target and the terminal target and runs a test that reads testdata by a relative path, as go test runs a test binary in its package's directory (#5380).
+func TestLocalTargetsRunInPackageDirectory(t *testing.T) {
+	targets := []string{"tui"}
+	if desktop := map[string]string{"darwin": "macos", "windows": "windows", "linux": "linux"}[runtime.GOOS]; desktop != "" {
+		targets = append(targets, desktop)
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":  "module example.com/workdir\n\ngo 1.27.5\n",
+		"main.go": "package main\nfunc main() {}\n",
+		"main_test.go": `package main
+
+import (
+	"os"
+	"testing"
+)
+
+func TestReadsTestdata(t *testing.T) {
+	b, err := os.ReadFile("testdata/hello.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != "hello" {
+		t.Fatalf("read %q", b)
+	}
+}
+`,
+		"testdata/hello.txt": "hello",
+		"nsgo.yaml":          "name: WorkdirFixture\nid: dev.nsgo.test.workdir5380\nversion: 1.0.0\n",
+	})
+	p, err := load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.testBinary = true
+	for _, target := range targets {
+		t.Run(target, func(t *testing.T) {
+			runner, err := targetFor(t.Context(), p, testOptions{target: target})
+			if err != nil {
+				t.Fatalf("targetFor(%s): %v", target, err)
+			}
+			defer runner.close()
+			var out bytes.Buffer
+			code, err := runner.run(t.Context(), []string{"-test.v", "-test.run=^TestReadsTestdata$"}, nil, &out)
+			if err != nil || code != 0 || !strings.Contains(out.String(), "PASS: TestReadsTestdata") {
+				t.Fatalf("the %s test exited %d (%v):\n%s", target, code, err, out.String())
+			}
+		})
 	}
 }

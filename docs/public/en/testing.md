@@ -126,6 +126,7 @@ On macOS, the window appears on screen by default. Use `nsgo test -target macos 
 Targets include `macos`, `windows`, `linux`, `tui`, `web`, `ios`, `ios_simulator`, `tvos_simulator`, `watchos_simulator`, `android` and `harmonyos`.
 
 - Tests outside the app's main package need `_ "github.com/nsgo-dev/nsgo"` in a test file to link the platform host; without it, desktop, web and simulator targets warn and run headless.
+- On `macos`, `windows`, `linux` and `tui`, tests run in the package's directory, as `go test` runs them, so `os.ReadFile("testdata/golden.json")` works. On `web`, simulators, phones and `harmonyos` they run elsewhere: embed fixtures with `//go:embed testdata`, or ship them under `resources/` and read them with `cx.ReadAsset`.
 - As each test ends, the app and its surfaces run their scope `Cleanup` functions before the next test starts. This does not simulate a window close or an app quit.
 - `app.Screenshot("en/library")` saves a PNG under `.nsgo/test/screenshots/<target>/`. `app.Capture()` returns the image. Both also capture windows and panels opened with `ExcludeFromCapture` on target runs, while `Scope.Capture` still refuses excluded surfaces as in shipped apps.
 - On macOS, `-activate` lets a visible test app take keyboard focus when a test needs it. When a native macOS test fails, `nsgotest` includes the GUI session lock state (`locked`, `unlocked`, or `unknown`) without logging user identifiers so locked-screen input delivery failures stand out from app regressions.

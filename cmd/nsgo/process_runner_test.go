@@ -49,8 +49,8 @@ func TestProcessHelpersUseRunner(t *testing.T) {
 }
 
 func TestRunLocalUsesTargetCommandEnvironment(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "fixture")
 	dir := t.TempDir()
-	bin := filepath.Join(dir, "fixture")
 	var out strings.Builder
 	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
 		if cmd.name != bin || cmd.dir != dir || !slices.Equal(cmd.args, []string{"-test.run=^TestOne$"}) ||
@@ -60,7 +60,7 @@ func TestRunLocalUsesTargetCommandEnvironment(t *testing.T) {
 		_, err := io.WriteString(cmd.stdout, "result")
 		return nil, err
 	})
-	code, err := runLocal(ctx, bin, []string{"-test.run=^TestOne$"}, []string{"NSGO_TEST_RUN=abc"}, &out)
+	code, err := runLocal(ctx, bin, dir, []string{"-test.run=^TestOne$"}, []string{"NSGO_TEST_RUN=abc"}, &out)
 	if code != 0 || err != nil || out.String() != "result" {
 		t.Fatalf("local run returned %d, %v with output %q", code, err, out.String())
 	}

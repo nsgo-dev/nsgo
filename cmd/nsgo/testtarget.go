@@ -1099,7 +1099,7 @@ func testTargetList() string {
 func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOptions) (targetRunner, error) {
 	local := func(bin string) targetRunner {
 		return targetRunner{run: func(ctx context.Context, args, env []string, out io.Writer) (int, error) {
-			return runLocal(ctx, bin, args, env, out)
+			return runLocal(ctx, bin, p.Dir, args, env, out)
 		}, close: func() {}}
 	}
 	switch opts.target {
@@ -1155,10 +1155,10 @@ func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOpt
 	return targetRunner{}, fmt.Errorf("unknown test target %q; use %s", opts.target, testTargetList())
 }
 
-// runLocal runs bin on this machine.
-func runLocal(ctx context.Context, bin string, args, env []string, out io.Writer) (int, error) {
+// runLocal runs bin on this machine in dir, the directory of the package under test, as go test runs a test binary, so a test reads its testdata by relative paths (#5380).
+func runLocal(ctx context.Context, bin, dir string, args, env []string, out io.Writer) (int, error) {
 	_, err := execute(ctx, processCommand{
-		name: bin, args: args, dir: filepath.Dir(bin), env: append(os.Environ(), env...),
+		name: bin, args: args, dir: dir, env: append(os.Environ(), env...),
 		stdout: out, stderr: out, output: streamOutput,
 	})
 	if ctx.Err() != nil {
