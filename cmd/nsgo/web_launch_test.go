@@ -712,4 +712,237 @@ mount(null, null, { config: { wasm: "app.wasm", exec: "wasm_exec.js" } });`)
 			t.Fatalf("hideLaunch transition handling = %v, want ok", got)
 		}
 	})
+
+	t.Run("launch screen keeps indeterminate indicator until draw and preserves error screen", func(t *testing.T) {
+		_, eval, waitFor := open(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/":
+				w.Header().Set("Content-Type", "text/html")
+				fmt.Fprint(w, `<!doctype html><html><head><style>`+webLaunchCSS+`</style></head><body><div class="nsgo-launch"><progress class="nsgo-load-progress"></progress></div><script type="module" src="main.js"></script></body></html>`)
+			case "/main.js":
+				w.Header().Set("Content-Type", "text/javascript")
+				fmt.Fprint(w, `import { mount } from "./nsgo.js";
+globalThis.Go = class {
+	argv = [];
+	importObject = {};
+	exit(code) { this._code = code; }
+	run() {
+		window.shown = globalThis[this.env.NSGO_WASM].shown;
+		return new Promise((resolve) => { window.finishGo = resolve; });
+	}
+};
+window.mountDone = false;
+mount(null, null, {
+	config: { wasm: "app.wasm", exec: "wasm_exec.js", wasmSize: 8 },
+	onExit(code) {
+		const launch = document.querySelector(".nsgo-launch");
+		if (launch) {
+			launch.classList.add("nsgo-launch-failed");
+			launch.textContent = "Startup failed (" + code + ")";
+		}
+	},
+}).then(() => { window.mountDone = true; });`)
+			case "/nsgo.js":
+				w.Header().Set("Content-Type", "text/javascript")
+				w.Write(loaderJS)
+			case "/app.wasm":
+				w.Header().Set("Content-Type", "application/wasm")
+				w.Write([]byte("\x00asm\x01\x00\x00\x00"))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		waitFor("mount done and shown captured", `window.mountDone === true && typeof window.shown === "function"`)
+		// After download completes but before the app draws, .nsgo-launch is still visible
+		// and its progress bar returned to indeterminate (no value attribute).
+		if got := eval(`(() => {
+			const launch = document.querySelector(".nsgo-launch");
+			const bar = launch?.querySelector("progress.nsgo-load-progress");
+			if (!launch || !bar) return "missing launch or bar";
+			if (launch.classList.contains("nsgo-launched")) return "launched early";
+			if (bar.hasAttribute("value")) return "progress stuck determinate: " + bar.getAttribute("value");
+			return "ok";
+		})()`); got != "ok" {
+			t.Fatalf("launch indeterminate state = %v, want ok", got)
+		}
+		// Mark launch screen failed (as onPanic/onExit does) and call shown(): error screen stays visible.
+		if got := eval(`(() => {
+			const launch = document.querySelector(".nsgo-launch");
+			launch.classList.add("nsgo-launch-failed");
+			launch.textContent = "App failed to start";
+			window.shown();
+			const still = document.querySelector(".nsgo-launch");
+			if (!still) return "error screen removed";
+			if (still.classList.contains("nsgo-launched")) return "error screen hidden";
+			return "ok";
+		})()`); got != "ok" {
+			t.Fatalf("launch error screen preservation = %v, want ok", got)
+		}
+	})
+}
+
+func TestWebStalledChunkDownloadRestarts(t *testing.T) {
+	if _, err := findBrowser(); err != nil {
+		t.Skip(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	browser, err := startBrowser(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browser.close()
+
+	// Minimal valid WebAssembly modules:
+	// primary exports memory "mem" and funcref table "__nsgo_tbl" (matching splitImports).
+	primaryWasm := []byte{
+		0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+		0x04, 0x04, 0x01, 0x70, 0x00, 0x01, // table section: 1 funcref, min 1
+		0x05, 0x03, 0x01, 0x00, 0x01, // memory section: min 1 page
+		0x07, 0x14, 0x02, // export section: 2 exports
+		0x03, 'm', 'e', 'm', 0x02, 0x00,
+		0x0a, '_', '_', 'n', 's', 'g', 'o', '_', 't', 'b', 'l', 0x01, 0x00,
+	}
+	lazyWasm := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+
+	var mu sync.Mutex
+	stallHits := 0
+	slowHits := 0
+	releaseStall := make(chan struct{})
+	defer close(releaseStall)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<!doctype html><html><body><script type="module" src="main.js"></script></body></html>`)
+		case "/main.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `import { mount } from "./nsgo.js";
+globalThis.Go = class {
+	argv = [];
+	importObject = {};
+	run() {
+		window.wasmHost = globalThis[this.env.NSGO_WASM];
+		return new Promise(() => {});
+	}
+};
+window.ready = false;
+mount(document.body, null, {
+	chunkStallMs: 80,
+	config: {
+		wasm: "primary.wasm",
+		exec: "wasm_exec.js",
+		wasmChunks: {
+			lazy: {
+				stalled: { wasm: "stalled.wasm" },
+				slow: { wasm: "slow.wasm" },
+			},
+		},
+	},
+}).then(() => { window.ready = true; });`)
+		case "/nsgo.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write(loaderJS)
+		case "/primary.wasm":
+			w.Header().Set("Content-Type", "application/wasm")
+			w.Write(primaryWasm)
+		case "/stalled.wasm":
+			mu.Lock()
+			stallHits++
+			hit := stallHits
+			mu.Unlock()
+			if hit == 1 {
+				// Stall indefinitely until the client aborts or the test ends.
+				select {
+				case <-r.Context().Done():
+				case <-releaseStall:
+				}
+				return
+			}
+			w.Header().Set("Content-Type", "application/wasm")
+			w.Write(lazyWasm)
+		case "/slow.wasm":
+			mu.Lock()
+			slowHits++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/wasm")
+			flusher, _ := w.(http.Flusher)
+			// Deliver the 8-byte module in 2-byte chunks every 30ms (< 80ms stall limit).
+			for i := 0; i < len(lazyWasm); i += 2 {
+				w.Write(lazyWasm[i : i+2])
+				if flusher != nil {
+					flusher.Flush()
+				}
+				time.Sleep(30 * time.Millisecond)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	var console strings.Builder
+	page, closePage, err := openWebPage(browser, webPageOptions{url: server.URL + "/", width: 640, height: 480, out: &console})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closePage()
+
+	evalAsync := func(expression string) any {
+		t.Helper()
+		raw, err := page.call("Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true, "awaitPromise": true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct{ Result struct{ Value any } }
+		if err := json.Unmarshal(raw, &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Result.Value
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for evalAsync(`window.ready === true && typeof window.wasmHost?.loadChunk === "function"`) != true {
+		if time.Now().After(deadline) {
+			t.Fatalf("app did not initialize; console=%s", console.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// 1. Stalled chunk: first load stalls, second call after 120ms (> 80ms) restarts and resolves both callers.
+	got := evalAsync(`(async () => {
+		const p1 = window.wasmHost.loadChunk("stalled");
+		await new Promise((r) => setTimeout(r, 120));
+		const p2 = window.wasmHost.loadChunk("stalled");
+		await Promise.all([p1, p2]);
+		return window.wasmHost.chunkReady("stalled") ? "ok" : "not ready";
+	})()`)
+	if got != "ok" {
+		t.Fatalf("stalled chunk restart = %v, want ok; console=%s", got, console.String())
+	}
+	mu.Lock()
+	gotStallHits := stallHits
+	mu.Unlock()
+	if gotStallHits != 2 {
+		t.Fatalf("stalled.wasm requests = %d, want 2 (initial stalled + restart)", gotStallHits)
+	}
+
+	// 2. Slow chunk making steady progress must NOT be restarted even after total age exceeds chunkStallMs.
+	got = evalAsync(`(async () => {
+		const p1 = window.wasmHost.loadChunk("slow");
+		await new Promise((r) => setTimeout(r, 100));
+		const p2 = window.wasmHost.loadChunk("slow");
+		await Promise.all([p1, p2]);
+		return window.wasmHost.chunkReady("slow") ? "ok" : "not ready";
+	})()`)
+	if got != "ok" {
+		t.Fatalf("slow chunk progress = %v, want ok; console=%s", got, console.String())
+	}
+	mu.Lock()
+	gotSlowHits := slowHits
+	mu.Unlock()
+	if gotSlowHits != 1 {
+		t.Fatalf("slow.wasm requests = %d, want 1 (steady progress must not restart)", gotSlowHits)
+	}
 }

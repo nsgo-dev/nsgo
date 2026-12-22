@@ -331,7 +331,14 @@ final class WebNode {
         for (String p : patterns) {
             p = p.toLowerCase(Locale.ROOT);
             if (p.endsWith(".")) p = p.substring(0, p.length() - 1);
-            if (p.equals("*") || p.equals(host) || p.startsWith("*.") && host.endsWith(p.substring(1))) return true;
+            if (p.equals("*") || p.equals(host)) return true;
+            if (p.startsWith("*.")) {
+                String suffix = p.substring(1);
+                if (host.endsWith(suffix) && host.length() > suffix.length()) {
+                    String sub = host.substring(0, host.length() - suffix.length());
+                    if (!sub.startsWith(".") && !sub.endsWith(".") && !sub.contains("..")) return true;
+                }
+            }
         }
         return false;
     }

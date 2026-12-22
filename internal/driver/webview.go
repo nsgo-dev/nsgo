@@ -557,7 +557,7 @@ func (p *WebSubresources) ContentRules() string {
 		case host == "*":
 			re = ""
 		case sub:
-			re = `([^/@]*@)?[^/:@]*\.` + regexp.QuoteMeta(suffix) + "[:/]"
+			re = `([^/@]*@)?([^./:@]+\.)+` + regexp.QuoteMeta(suffix) + "[:/]"
 		default:
 			re = `([^/@]*@)?` + regexp.QuoteMeta(host) + "[:/]"
 		}
@@ -745,7 +745,19 @@ func HostCovers(pattern, other string) bool {
 		if inner, ok := strings.CutPrefix(other, "*."); ok && inner == suffix {
 			return true
 		}
-		return strings.HasSuffix(other, "."+suffix)
+		// Every label before the parent domain must be non-empty: WHATWG URL
+		// parsing accepts empty labels ("a..example.com", "..example.com"),
+		// which are not valid subdomains.
+		sub, ok := strings.CutSuffix(other, "."+suffix)
+		if !ok || sub == "" {
+			return false
+		}
+		for label := range strings.SplitSeq(sub, ".") {
+			if label == "" {
+				return false
+			}
+		}
+		return true
 	}
 	return pattern == other
 }

@@ -119,7 +119,7 @@ export async function mount(element, url, options = {}) {
   let progress = null;
   let cancelLaunch = null;
   const shown = () => {
-    if (!launch) return;
+    if (!launch || launch.classList?.contains("nsgo-launch-failed")) return;
     cancelLaunch = hideLaunch(launch);
   };
   const stopLaunch = () => {
@@ -144,7 +144,7 @@ export async function mount(element, url, options = {}) {
       launch = null;
     }
     progress = options.module ? null : loadProgress(element, onProgress, launch);
-    return await runApp(element, at, config, descriptorURL, options, hostModule, progress?.report, shown, stopLaunch);
+    return await runApp(element, at, config, descriptorURL, options, hostModule, progress, shown, stopLaunch);
   } catch (e) {
     stopLaunch();
     throw e;
@@ -180,7 +180,8 @@ function hideLaunch(launch) {
   return done;
 }
 
-async function runApp(element, at, config, descriptorURL, options, hostModule, report, shown, stopLaunch) {
+async function runApp(element, at, config, descriptorURL, options, hostModule, progress, shown, stopLaunch) {
+  const report = progress?.report;
   const key = `nsgoHost${++apps}`;
   const environment = {
     appearance: options.appearance ?? "system",
@@ -366,12 +367,15 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, r
       realmPromise,
     ]);
     if (unmounted) return player;
+    // Keep the launch screen's progress bar animating indeterminately while
+    // split chunks load and Go initializes until the first frame draws.
+    progress?.wait?.();
     // If the build split the module into externalized data chunks, boot chunks or
     // on-demand lazy chunks, apply data chunks and instantiate boot chunks before
     // starting Go, and expose loadChunk/chunkReady on the per-app wasm object.
     let chunkRuntime = null;
     if (config.wasmChunks) {
-      chunkRuntime = await initSplitChunks(config, at, descriptorURL, go.importObject, wasm.instance);
+      chunkRuntime = await initSplitChunks(config, at, descriptorURL, go.importObject, wasm.instance, options);
     }
     if (unmounted) return player;
     // The realm's scripts load before instantiation, but the global is set
@@ -401,11 +405,13 @@ async function runApp(element, at, config, descriptorURL, options, hostModule, r
     };
     globalThis[wasmKey] = wasmObj;
     go.env.NSGO_WASM = wasmKey;
-    // An app that exits before it draws leaves no launch screen over the page.
+    // Report panic/exit before hiding the launch screen so an error screen
+    // marked with .nsgo-launch-failed stays visible. An app that exits
+    // normally before drawing still leaves no launch screen over the page.
     Promise.resolve(go.run(wasm.instance)).finally(() => {
       if (unmounted) return;
-      shown();
       exit?.report(onPanic, onExit);
+      shown();
     });
     return player;
   } catch (e) {
@@ -508,8 +514,12 @@ function loadProgress(element, report, launch) {
     (launch ?? element ?? document.body).append(bar);
   }
   return {
+    wait: () => {
+      if (launch) bar.removeAttribute?.("value");
+    },
     close: () => {
       if (!launch) bar.remove();
+      else bar.removeAttribute?.("value");
     },
     report({ loaded, total }) {
       if (total !== null) {
@@ -567,9 +577,36 @@ function wasmCandidates(config, at) {
   return candidates;
 }
 
+// How long a lazy chunk download may go without progress (no response yet,
+// or no new bytes of its body) before a later loadChunk(name) call gives it
+// up and requests the chunk anew. Progress, not age: a large chunk receiving
+// bytes on a slow link is never aborted.
+const CHUNK_STALL_MS = 10_000;
+
+function chunkNow() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function chunkWatch() {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  return { controller, at: chunkNow(), waiting: true };
+}
+
+function abortable(promise, signal) {
+  if (!signal || !promise) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 // peekStream reads up to minBytes from stream without buffering the rest, and
 // returns those bytes beside a stream that replays them followed by the tail.
-async function peekStream(stream, minBytes, onEnd) {
+async function peekStream(stream, minBytes, onEnd, onProgress) {
   const reader = stream.getReader();
   const chunks = [];
   let len = 0;
@@ -589,6 +626,7 @@ async function peekStream(stream, minBytes, onEnd) {
       break;
     }
     if (res.value && res.value.byteLength > 0) {
+      onProgress?.();
       chunks.push(res.value);
       len += res.value.byteLength;
     }
@@ -618,6 +656,7 @@ async function peekStream(stream, minBytes, onEnd) {
         finish();
         controller.close();
       } else if (res.value) {
+        if (res.value.byteLength > 0) onProgress?.();
         controller.enqueue(res.value);
       }
     },
@@ -771,7 +810,7 @@ async function classifyChunkLoadError(name, entry, config, descriptorURL, err) {
   return err;
 }
 
-async function initSplitChunks(config, at, descriptorURL, baseImports, primary) {
+async function initSplitChunks(config, at, descriptorURL, baseImports, primary, options = {}) {
   const chunks = config.wasmChunks;
   if (chunks.data?.length) {
     const blobs = await Promise.all(chunks.data.map((d) => fetchDataChunk(d, at)));
@@ -785,9 +824,36 @@ async function initSplitChunks(config, at, descriptorURL, baseImports, primary) 
     await Promise.all(chunks.boot.map((b) => instantiateWasm(b, at, secImports, null, noopTimings)));
   }
   if (!chunks.lazy || Object.keys(chunks.lazy).length === 0) return null;
+  const stallMs = typeof options.chunkStallMs === "number" ? options.chunkStallMs : CHUNK_STALL_MS;
   const loaded = new Set();
   const inflight = new Map();
   let woffDictBytes = null;
+  const tryChunk = (name, entry) => {
+    const attempt = {
+      aborted: false,
+      watch: chunkWatch(),
+      abort() {
+        this.aborted = true;
+        const err =
+          typeof DOMException === "function"
+            ? new DOMException(`chunk "${name}" made no progress`, "AbortError")
+            : Object.assign(new Error(`chunk "${name}" made no progress`), { name: "AbortError" });
+        this.watch.controller?.abort(err);
+      },
+    };
+    const noopTimings = { fetchStart: 0, responseEnd: 0, compileEnd: 0 };
+    const tasks = [instantiateWasm(entry, at, secImports, null, noopTimings, attempt.watch)];
+    if (entry.dict) {
+      tasks.push(
+        fetchBinaryAsset(entry.dict, entry.dictGzip, entry.dictBrotli, at, 122784).then((bytes) => {
+          if (!attempt.aborted) woffDictBytes = bytes;
+        }),
+      );
+    }
+    attempt.done = Promise.all(tasks);
+    attempt.done.catch(() => {});
+    return attempt;
+  };
   return {
     chunkReady(name) {
       return !chunks.lazy[name] || loaded.has(name);
@@ -798,40 +864,47 @@ async function initSplitChunks(config, at, descriptorURL, baseImports, primary) 
     loadChunk(name) {
       const entry = chunks.lazy[name];
       if (!entry || loaded.has(name)) return Promise.resolve();
-      if (!inflight.has(name)) {
-        const noopTimings = { fetchStart: 0, responseEnd: 0, compileEnd: 0 };
-        const tasks = [instantiateWasm(entry, at, secImports, null, noopTimings)];
-        if (entry.dict) {
-          tasks.push(
-            fetchBinaryAsset(entry.dict, entry.dictGzip, entry.dictBrotli, at, 122784).then((bytes) => {
-              woffDictBytes = bytes;
-            }),
-          );
+      const existing = inflight.get(name);
+      if (existing) {
+        const { tries } = existing;
+        const watch = tries.attempt.watch;
+        if (watch.waiting && chunkNow() - watch.at > stallMs) {
+          const stalled = tries.attempt;
+          tries.attempt = tryChunk(name, entry);
+          stalled.abort();
         }
-        const p = Promise.all(tasks).then(
-          () => {
-            loaded.add(name);
-            inflight.delete(name);
-          },
-          async (err) => {
-            inflight.delete(name);
-            throw await classifyChunkLoadError(name, entry, config, descriptorURL, err);
-          },
-        );
-        inflight.set(name, p);
+        return existing.promise;
       }
-      return inflight.get(name);
+      const tries = { attempt: tryChunk(name, entry) };
+      const promise = (async () => {
+        for (;;) {
+          const attempt = tries.attempt;
+          try {
+            await attempt.done;
+            loaded.add(name);
+            if (inflight.get(name)?.promise === promise) inflight.delete(name);
+            return;
+          } catch (err) {
+            if (tries.attempt !== attempt) continue;
+            if (inflight.get(name)?.promise === promise) inflight.delete(name);
+            throw await classifyChunkLoadError(name, entry, config, descriptorURL, err);
+          }
+        }
+      })();
+      inflight.set(name, { promise, tries });
+      return promise;
     },
   };
 }
 
-async function instantiateWasm(config, at, imports, report, timings) {
+async function instantiateWasm(config, at, imports, report, timings, watch) {
   const candidates = wasmCandidates(config, at);
+  const signal = watch?.controller?.signal;
   for (let i = 0; i < candidates.length; i++) {
     try {
-      return await loadWasmCandidate(candidates[i], config.wasmSize, imports, report, timings);
+      return await loadWasmCandidate(candidates[i], config.wasmSize, imports, report, timings, watch);
     } catch (err) {
-      if (i === candidates.length - 1) throw err;
+      if (signal?.aborted || i === candidates.length - 1) throw err;
     }
   }
 }
@@ -877,114 +950,141 @@ function wasmFetchInit(url) {
   return undefined;
 }
 
-async function loadWasmCandidate(candidate, size, imports, report, timings) {
+async function loadWasmCandidate(candidate, size, imports, report, timings, watch) {
   timings.fetchStart = markTime("nsgo:wasm-fetch-start");
   timings.responseEnd = 0;
   timings.compileEnd = 0;
-  const init = wasmFetchInit(candidate.url);
-  let response = await (init ? fetch(candidate.url, init) : fetch(candidate.url));
-  if (init?.mode === "no-cors" && response.type === "opaque") {
-    response = await fetch(candidate.url);
-  }
-  if (!response.ok) {
-    const err = new Error(`${candidate.url} could not be loaded (HTTP ${response.status})`);
-    err.httpStatus = response.status;
-    throw err;
-  }
-  const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
-  if (type === "text/html" || type === "application/xhtml+xml") {
-    response.body?.cancel?.().catch(() => {});
-    const err = new Error(`${candidate.url} returned ${type} instead of WebAssembly`);
-    err.httpStatus = response.status;
-    err.invalidWasm = true;
-    throw err;
-  }
-  // The stream is decoded by fetch (or by DecompressionStream below). A
-  // compressed response's Content-Length counts the encoded bytes, so use the
-  // uncompressed module's size from its build.
-  const encoding = response.headers.get("Content-Encoding");
-  const length = Number(response.headers.get("Content-Length"));
-  const validSize = (n) => Number.isSafeInteger(n) && n > 0;
-  const total = validSize(size)
-    ? size
-    : !candidate.encoding && (!encoding || encoding === "identity") && validSize(length)
-      ? length
-      : null;
-  let loaded = 0;
-  report?.({ loaded, total });
-  const markResponseEnd = () => {
-    if (!timings.responseEnd) timings.responseEnd = markTime("nsgo:wasm-response-end");
+  const signal = watch?.controller?.signal;
+  const noteProgress = () => {
+    if (watch) watch.at = chunkNow();
   };
-
-  let result;
+  const init = wasmFetchInit(candidate.url);
+  const fetchWithSignal = (extra) => {
+    const opts = signal ? (extra ? { ...extra, signal } : { signal }) : extra;
+    return abortable(opts ? fetch(candidate.url, opts) : fetch(candidate.url), signal);
+  };
+  let response;
   try {
-    let wasmStream = null;
-    let decodeInJS = false;
-    if (response.body) {
-      if (candidate.encoding) {
-        const peeked = await peekStream(response.body, wasmHeader.length, markResponseEnd);
-        if (isWasmBytes(peeked.head)) {
-          // Already decoded by a negotiating host (e.g. Content-Encoding: gzip).
-          wasmStream = peeked.stream;
-        } else if (candidate.encoding === "gzip" && !isGzipBytes(peeked.head)) {
-          await peeked.stream.cancel();
-          throw new Error(`${candidate.url} is neither WebAssembly nor gzip`);
+    response = await fetchWithSignal(init);
+    if (init?.mode === "no-cors" && response.type === "opaque") {
+      response = await fetchWithSignal(undefined);
+    }
+    if (!response.ok) {
+      const err = new Error(`${candidate.url} could not be loaded (HTTP ${response.status})`);
+      err.httpStatus = response.status;
+      throw err;
+    }
+    noteProgress();
+    const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+    if (type === "text/html" || type === "application/xhtml+xml") {
+      response.body?.cancel?.().catch(() => {});
+      const err = new Error(`${candidate.url} returned ${type} instead of WebAssembly`);
+      err.httpStatus = response.status;
+      err.invalidWasm = true;
+      throw err;
+    }
+    // The stream is decoded by fetch (or by DecompressionStream below). A
+    // compressed response's Content-Length counts the encoded bytes, so use the
+    // uncompressed module's size from its build.
+    const encoding = response.headers.get("Content-Encoding");
+    const length = Number(response.headers.get("Content-Length"));
+    const validSize = (n) => Number.isSafeInteger(n) && n > 0;
+    const total = validSize(size)
+      ? size
+      : !candidate.encoding && (!encoding || encoding === "identity") && validSize(length)
+        ? length
+        : null;
+    let loaded = 0;
+    report?.({ loaded, total });
+    const markResponseEnd = () => {
+      if (!timings.responseEnd) timings.responseEnd = markTime("nsgo:wasm-response-end");
+      if (watch) watch.waiting = false;
+    };
+
+    let result;
+    try {
+      let wasmStream = null;
+      let decodeInJS = false;
+      if (response.body) {
+        if (candidate.encoding) {
+          const peeked = await abortable(peekStream(response.body, wasmHeader.length, markResponseEnd, noteProgress), signal);
+          if (isWasmBytes(peeked.head)) {
+            // Already decoded by a negotiating host (e.g. Content-Encoding: gzip).
+            wasmStream = peeked.stream;
+          } else if (candidate.encoding === "gzip" && !isGzipBytes(peeked.head)) {
+            await peeked.stream.cancel();
+            throw new Error(`${candidate.url} is neither WebAssembly nor gzip`);
+          } else {
+            decodeInJS = true;
+            wasmStream = peeked.stream.pipeThrough(new DecompressionStream(candidate.encoding));
+          }
         } else {
-          decodeInJS = true;
-          wasmStream = peeked.stream.pipeThrough(new DecompressionStream(candidate.encoding));
+          wasmStream = response.body.pipeThrough(new TransformStream({
+            transform(chunk, controller) {
+              if (chunk?.byteLength > 0) noteProgress();
+              controller.enqueue(chunk);
+            },
+            flush() { markResponseEnd(); },
+          }));
         }
-      } else {
-        wasmStream = response.body.pipeThrough(new TransformStream({
+      }
+
+      if (wasmStream) {
+        const tracked = wasmStream.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            noteProgress();
+            loaded += chunk.byteLength;
+            report?.({ loaded, total });
+            controller.enqueue(chunk);
+          },
           flush() { markResponseEnd(); },
         }));
-      }
-    }
-
-    if (wasmStream) {
-      const tracked = wasmStream.pipeThrough(new TransformStream({
-        transform(chunk, controller) {
-          loaded += chunk.byteLength;
-          report?.({ loaded, total });
-          controller.enqueue(chunk);
-        },
-        flush() { markResponseEnd(); },
-      }));
-      const canStream = typeof WebAssembly.instantiateStreaming === "function" &&
-        (decodeInJS || candidate.encoding !== "" || type === "application/wasm");
-      if (canStream) {
-        result = await WebAssembly.instantiateStreaming(
-          new Response(tracked, { headers: { "Content-Type": "application/wasm" } }), imports,
-        );
+        const canStream = typeof WebAssembly.instantiateStreaming === "function" &&
+          (decodeInJS || candidate.encoding !== "" || type === "application/wasm");
+        if (canStream) {
+          result = await abortable(
+            WebAssembly.instantiateStreaming(
+              new Response(tracked, { headers: { "Content-Type": "application/wasm" } }), imports,
+            ),
+            signal,
+          );
+        } else {
+          const bytes = await abortable(new Response(tracked).arrayBuffer(), signal);
+          markResponseEnd();
+          result = await WebAssembly.instantiate(bytes, imports);
+        }
       } else {
-        const bytes = await new Response(tracked).arrayBuffer();
+        let bytes = await abortable(response.arrayBuffer(), signal);
         markResponseEnd();
+        const view = new Uint8Array(bytes);
+        if (candidate.encoding && !isWasmBytes(view)) {
+          if (candidate.encoding === "gzip" && !isGzipBytes(view)) {
+            throw new Error(`${candidate.url} is neither WebAssembly nor gzip`);
+          }
+          const decoded = new Response(bytes).body.pipeThrough(new DecompressionStream(candidate.encoding));
+          bytes = await abortable(new Response(decoded).arrayBuffer(), signal);
+        }
+        loaded = bytes.byteLength;
+        report?.({ loaded, total });
         result = await WebAssembly.instantiate(bytes, imports);
       }
-    } else {
-      let bytes = await response.arrayBuffer();
-      markResponseEnd();
-      const view = new Uint8Array(bytes);
-      if (candidate.encoding && !isWasmBytes(view)) {
-        if (candidate.encoding === "gzip" && !isGzipBytes(view)) {
-          throw new Error(`${candidate.url} is neither WebAssembly nor gzip`);
-        }
-        const decoded = new Response(bytes).body.pipeThrough(new DecompressionStream(candidate.encoding));
-        bytes = await new Response(decoded).arrayBuffer();
+    } catch (err) {
+      if (signal?.aborted) {
+        response.body?.cancel?.().catch(() => {});
+        throw err;
       }
-      loaded = bytes.byteLength;
-      report?.({ loaded, total });
-      result = await WebAssembly.instantiate(bytes, imports);
+      if (err && typeof err === "object") {
+        if (err.httpStatus === undefined) err.httpStatus = response.status;
+        if (err.invalidWasm === undefined) err.invalidWasm = true;
+      }
+      throw err;
     }
-  } catch (err) {
-    if (err && typeof err === "object") {
-      if (err.httpStatus === undefined) err.httpStatus = response.status;
-      if (err.invalidWasm === undefined) err.invalidWasm = true;
-    }
-    throw err;
+    markResponseEnd();
+    timings.compileEnd = markTime("nsgo:wasm-compile-end");
+    return result;
+  } finally {
+    if (watch) watch.waiting = false;
   }
-  markResponseEnd();
-  timings.compileEnd = markTime("nsgo:wasm-compile-end");
-  return result;
 }
 
 // openRealm makes the hidden iframe an app runs in, and loads into it the

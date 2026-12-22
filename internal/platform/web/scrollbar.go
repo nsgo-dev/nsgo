@@ -41,12 +41,17 @@ type webBar struct {
 	// them writes nothing.
 	thumbAt, grabAt driver.Bounds
 	color           string
-	// on is set while it shows; shown is when it last showed, in ms.
-	on    bool
-	shown float64
-	timer js.Value
-	fade  js.Func
-	drag  *barDrag
+	// on is set while it shows; hidden is set once faded or hidden with
+	// display: none so it contributes no scrollable overflow; shown is when
+	// it last showed, in ms.
+	on        bool
+	hidden    bool
+	shown     float64
+	timer     js.Value
+	fade      js.Func
+	hideTimer js.Value
+	hideFn    js.Func
+	drag      *barDrag
 }
 
 // barDrag is the mouse dragging a thumb: from where the pointer took it
@@ -123,7 +128,7 @@ func (s *surface) makeBar(v *view) *webBar {
 		return v.bar
 	}
 	s.barStyle()
-	b := &webBar{timer: js.Undefined()}
+	b := &webBar{timer: js.Undefined(), hideTimer: js.Undefined()}
 	v.bar = b
 	b.layer = s.doc.Call("createElement", "div")
 	if v.sc != nil {
@@ -150,7 +155,25 @@ func (s *surface) makeBar(v *view) *webBar {
 		}
 		return nil
 	})
+	b.hideFn = js.FuncOf(func(js.Value, []js.Value) any {
+		b.hideTimer = js.Undefined()
+		if s.view(v.id) == v && !b.on {
+			s.collapseBar(b)
+		}
+		return nil
+	})
 	return b
+}
+
+// collapseBar takes a faded or hidden bar's thumb and grab elements out of
+// layout so they hold no scrollable overflow when the scroll view shrinks.
+func (s *surface) collapseBar(b *webBar) {
+	if b.hidden {
+		return
+	}
+	b.hidden = true
+	b.thumb.Get("style").Set("display", "none")
+	b.grab.Get("style").Set("display", "none")
 }
 
 // placeBar moves v's bar to where v is scrolled, shown or faded, and takes
@@ -190,6 +213,9 @@ func (s *surface) placeBar(v *view) bool {
 			grab.Origin.X = in.Left
 		}
 	}
+	if b.hidden && !b.on {
+		return true
+	}
 	if grab != b.grabAt {
 		if b.grabAt == (driver.Bounds{}) {
 			b.grab.Get("style").Set("display", "")
@@ -198,6 +224,9 @@ func (s *surface) placeBar(v *view) bool {
 		setStyle(b.grab, boundsStyle(grab))
 	}
 	if thumb != b.thumbAt {
+		if b.thumbAt == (driver.Bounds{}) {
+			b.thumb.Get("style").Set("display", "")
+		}
 		b.thumbAt = thumb
 		style := boundsStyle(thumb)
 		style["border-radius"] = webstyle.Px(min(thumb.Size.Width, thumb.Size.Height) / 2)
@@ -215,6 +244,17 @@ func boundsStyle(r driver.Bounds) map[string]string {
 // pointer leaves its edge, as macOS's does: IndicatorHold at full, then
 // IndicatorFade to nothing. A held thumb stays until it is let go.
 func (s *surface) showBar(v *view) {
+	if b := v.bar; b != nil {
+		if b.hideTimer.Truthy() {
+			js.Global().Call("clearTimeout", b.hideTimer)
+			b.hideTimer = js.Undefined()
+		}
+		if b.hidden {
+			b.hidden = false
+			b.thumb.Get("style").Set("display", "")
+			b.grab.Get("style").Set("display", "")
+		}
+	}
 	if !s.placeBar(v) {
 		return
 	}
@@ -257,6 +297,10 @@ func (s *surface) fadeBar(v *view) {
 		"transition": "opacity " + strconv.FormatInt(scrollbar.IndicatorFade.Milliseconds(), 10) + "ms linear", "opacity": "0"})
 	// A fading bar leaves presses to the content beneath.
 	b.grab.Get("style").Set("pointerEvents", "none")
+	if b.hideTimer.Truthy() {
+		js.Global().Call("clearTimeout", b.hideTimer)
+	}
+	b.hideTimer = js.Global().Call("setTimeout", b.hideFn, scrollbar.IndicatorFade.Milliseconds())
 }
 
 // hideBar takes v's bar away at once, for a view with nothing to scroll or
@@ -266,15 +310,18 @@ func (s *surface) hideBar(v *view) {
 	if b == nil {
 		return
 	}
+	if b.hideTimer.Truthy() {
+		js.Global().Call("clearTimeout", b.hideTimer)
+		b.hideTimer = js.Undefined()
+	}
 	if b.on {
 		b.on = false
 		setStyle(b.thumb, map[string]string{"transition": "none", "opacity": "0"})
 		b.grab.Get("style").Set("pointerEvents", "none")
 	}
-	if b.grabAt != (driver.Bounds{}) {
-		b.grabAt = driver.Bounds{}
-		b.grab.Get("style").Set("display", "none")
-	}
+	b.thumbAt = driver.Bounds{}
+	b.grabAt = driver.Bounds{}
+	s.collapseBar(b)
 }
 
 // stop cancels the bar's fade and releases its callback, for a view being
@@ -284,9 +331,17 @@ func (b *webBar) stop() {
 		js.Global().Call("clearTimeout", b.timer)
 		b.timer = js.Undefined()
 	}
+	if b.hideTimer.Truthy() {
+		js.Global().Call("clearTimeout", b.hideTimer)
+		b.hideTimer = js.Undefined()
+	}
 	if !b.fade.IsUndefined() {
 		b.fade.Release()
 		b.fade = js.Func{}
+	}
+	if !b.hideFn.IsUndefined() {
+		b.hideFn.Release()
+		b.hideFn = js.Func{}
 	}
 }
 

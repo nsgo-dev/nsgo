@@ -8,10 +8,11 @@ type PageAddress struct {
 	Set bool
 }
 
-// PageAddressChange is EventOpenLinks' browser traversal payload. Depth is the navigation depth of the landed entry; an empty Reason updates quietly.
+// PageAddressChange is EventOpenLinks' browser traversal payload. Depth is the navigation depth of the landed entry; an empty Reason updates quietly. VisualTransition is set when the browser already performed its own visual transition (PopStateEvent.hasUAVisualTransition).
 type PageAddressChange struct {
-	URL, Reason string
-	Depth       int
+	URL, Reason      string
+	Depth            int
+	VisualTransition bool
 }
 
 // ResolvePageAddress is the browser's URL parser/serializer when linked. Native and headless graphs use core's URL implementation instead.

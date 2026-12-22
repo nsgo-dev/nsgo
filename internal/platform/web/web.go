@@ -150,6 +150,7 @@ type surface struct {
 	effectStyled bool
 	// glass manages Liquid Glass via HTML-in-Canvas + WebGL 2 (glass.go).
 	glass            *glassStage
+	measureRoot      js.Value   // hidden contain:strict root isolating DOM text measurements
 	measure          js.Value   // a hidden element text is measured in
 	measureCSS       *cssBox    // its style
 	widths           textWidths // texts measured on a canvas
@@ -200,6 +201,8 @@ type surface struct {
 	keys           []driver.KeyBinding // the keymap
 	keyMatcher     driver.KeyMatcher
 	live           js.Value // the region announcements are read from
+	liveTimer      js.Value // clears the live region after announceClearDelay
+	liveClear      js.Func
 	watch          watch
 	env            driver.Environment // as last sent
 	gestures       gestures
@@ -535,15 +538,23 @@ func open(app engine.App, opts Options, test *testOpen) *surface {
 	pageStyle(doc, "nsgo-base", baseCSS)
 	s := &surface{doc: doc, host: host, components: opts.Components, unknown: map[string]bool{}, dom: newDOM(), effects: map[*view]bool{}, done: make(chan struct{})}
 	s.animator = driver.NewAnimator(func(e driver.Event) { s.engine.Dispatch(e) })
-	// Inside the host, measured text inherits what drawn text does.
+	// Inside the host, measured text inherits what drawn text does, while a
+	// single contain:strict root isolates measurement layout from the page so
+	// Blink keeps its subtree-only layout fast path.
+	s.measureRoot = doc.Call("createElement", "div")
+	setAttr(s.measureRoot, "aria-hidden", "true")
+	setStyle(s.measureRoot, map[string]string{
+		"position": "absolute", "left": "0", "top": "0", "width": "0", "height": "0",
+		"overflow": "hidden", "visibility": "hidden", "pointer-events": "none", "contain": "strict",
+	})
 	s.measure = doc.Call("createElement", "div")
 	s.measureCSS = newCSSBox(s.measure)
 	s.measureCSS.set(textBase)
 	s.measureCSS.set(map[string]string{
-		"position": "absolute", "visibility": "hidden", "left": "-10000px", "top": "0",
-		"width": "max-content",
+		"position": "absolute", "left": "0", "top": "0", "width": "max-content",
 	})
-	host.Call("appendChild", s.measure)
+	s.measureRoot.Call("appendChild", s.measure)
+	host.Call("appendChild", s.measureRoot)
 	s.parked = doc.Call("createElement", "div")
 	setStyle(s.parked, map[string]string{
 		"position": "absolute", "visibility": "hidden", "left": "-10000px", "top": "0",
@@ -1561,7 +1572,8 @@ func (l *textLayout) TextLines() []driver.TextLine {
 }
 
 // lineAt starts a line at byte offset i, its first character's box
-// x, y, w, h, with the metrics of el's font, from a canvas.
+// x, y, w, h, with the metrics of el's font, from a canvas, counting
+// CSS half-leading in Ascender, Descender and the line's vertical Bounds.
 func (s *surface) lineAt(el js.Value, i int, x, y, w, h float64) driver.TextLine {
 	if s.metrics.IsUndefined() || s.metrics.IsNull() {
 		s.metrics = s.doc.Call("createElement", "canvas").Call("getContext", "2d")
@@ -1571,10 +1583,16 @@ func (s *surface) lineAt(el js.Value, i int, x, y, w, h float64) driver.TextLine
 		cs.Get("fontSize").String()+" "+cs.Get("fontFamily").String())
 	capital := s.metrics.Call("measureText", "H")
 	small := s.metrics.Call("measureText", "x")
+	lineY, lineH, asc, desc := lineMetrics(
+		y, h,
+		parseCSSLineHeight(cs.Get("lineHeight").String()),
+		capital.Get("fontBoundingBoxAscent").Float(),
+		capital.Get("fontBoundingBoxDescent").Float(),
+	)
 	return driver.TextLine{Start: i, End: i,
-		Bounds:    driver.Bounds{Origin: driver.Point{X: driver.Points(x), Y: driver.Points(y)}, Size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}},
-		Ascender:  driver.Points(capital.Get("fontBoundingBoxAscent").Float()),
-		Descender: driver.Points(capital.Get("fontBoundingBoxDescent").Float()),
+		Bounds:    driver.Bounds{Origin: driver.Point{X: driver.Points(x), Y: driver.Points(lineY)}, Size: driver.Size{Width: driver.Points(w), Height: driver.Points(lineH)}},
+		Ascender:  driver.Points(asc),
+		Descender: driver.Points(desc),
 		CapHeight: driver.Points(capital.Get("actualBoundingBoxAscent").Float()),
 		XHeight:   driver.Points(small.Get("actualBoundingBoxAscent").Float()),
 	}
@@ -2063,12 +2081,8 @@ func (s *surface) mount(b *driver.MountBatch) {
 			if before := s.view(it.Before); before != nil && before.outer().Get("parentNode").Equal(parent.content) {
 				ref = before.outer()
 			}
-			if el := v.outer(); canMove() && el.Get("isConnected").Bool() && parent.content.Get("isConnected").Bool() {
-				// One step keeps what removing it loses: scroll offsets,
-				// an iframe's page, the focus.
-				parent.content.Call("moveBefore", el, ref)
-			} else {
-				parent.content.Call("insertBefore", el, ref)
+			if el := v.outer(); el.Truthy() {
+				s.placeChild(parent.content, el, ref)
 			}
 			b := driver.Edges{}
 			if parent.content.Equal(parent.el) {
@@ -3752,10 +3766,22 @@ func (s *surface) closeResources() {
 		s.measure.Call("remove")
 	}
 	s.measure = js.Undefined()
+	if s.measureRoot.Truthy() && s.measureRoot.Get("remove").Type() == js.TypeFunction {
+		s.measureRoot.Call("remove")
+	}
+	s.measureRoot = js.Undefined()
 	if s.parked.Truthy() && s.parked.Get("remove").Type() == js.TypeFunction {
 		s.parked.Call("remove")
 	}
 	s.parked = js.Undefined()
+	if s.liveTimer.Truthy() {
+		js.Global().Call("clearTimeout", s.liveTimer)
+		s.liveTimer = js.Undefined()
+	}
+	if !s.liveClear.IsUndefined() {
+		s.liveClear.Release()
+		s.liveClear = js.Func{}
+	}
 	if s.live.Truthy() && s.live.Get("remove").Type() == js.TypeFunction {
 		s.live.Call("remove")
 	}
@@ -3876,6 +3902,99 @@ func canMove() bool {
 		}()
 	})
 	return canMoveVal
+}
+
+// placeChild puts child before ref in host. Moving an already-connected view
+// uses atomic Element.moveBefore when supported and within the same root so
+// iframes do not reload and focus, scroll offsets and animations stay intact.
+// Without moveBefore, a same-parent restack preserves focus first and
+// otherwise spares an iframe inside child by moving its siblings around it
+// when none of those siblings hold focus or an iframe.
+func (s *surface) placeChild(host, child, ref js.Value) {
+	if !ref.Truthy() {
+		ref = js.Null()
+	}
+	sameParent := child.Get("parentNode").Equal(host)
+	if sameParent && (child.Equal(ref) || child.Get("nextSibling").Equal(ref)) {
+		return
+	}
+	if canMove() && host.Get("moveBefore").Type() == js.TypeFunction &&
+		child.Get("isConnected").Bool() && host.Get("isConnected").Bool() &&
+		sameRootNode(child, host) {
+		host.Call("moveBefore", child, ref)
+		return
+	}
+	if !sameParent {
+		host.Call("insertBefore", child, ref)
+		return
+	}
+	var active js.Value
+	if s.doc.Truthy() {
+		active = s.doc.Get("activeElement")
+	}
+	body := js.Null()
+	if s.doc.Truthy() {
+		body = s.doc.Get("body")
+	}
+	hasFocus := func(el js.Value) bool {
+		return active.Truthy() && !active.Equal(body) && el.Get("contains").Type() == js.TypeFunction && el.Call("contains", active).Bool()
+	}
+	hasFrame := func(el js.Value) bool {
+		if el.Get("tagName").String() == "IFRAME" {
+			return true
+		}
+		return el.Get("querySelector").Type() == js.TypeFunction && el.Call("querySelector", "iframe").Truthy()
+	}
+	keepFocus := hasFocus(child)
+	keepFrame := !keepFocus && hasFrame(child)
+	if !keepFocus && !keepFrame {
+		host.Call("insertBefore", child, ref)
+		return
+	}
+	forward := ref.IsNull()
+	if !forward {
+		for n := child.Get("nextSibling"); n.Truthy(); n = n.Get("nextSibling") {
+			if n.Equal(ref) {
+				forward = true
+				break
+			}
+		}
+	}
+	var moved []js.Value
+	if forward {
+		for n := child.Get("nextSibling"); n.Truthy() && !n.Equal(ref); n = n.Get("nextSibling") {
+			moved = append(moved, n)
+		}
+	} else {
+		for n := ref; n.Truthy() && !n.Equal(child); n = n.Get("nextSibling") {
+			moved = append(moved, n)
+		}
+	}
+	if keepFrame {
+		for _, n := range moved {
+			if hasFocus(n) || hasFrame(n) {
+				host.Call("insertBefore", child, ref)
+				return
+			}
+		}
+	}
+	if forward {
+		for _, n := range moved {
+			host.Call("insertBefore", n, child)
+		}
+	} else {
+		anchor := child.Get("nextSibling")
+		for _, n := range moved {
+			host.Call("insertBefore", n, anchor)
+		}
+	}
+}
+
+func sameRootNode(a, b js.Value) bool {
+	if a.Get("getRootNode").Type() != js.TypeFunction || b.Get("getRootNode").Type() != js.TypeFunction {
+		return true
+	}
+	return a.Call("getRootNode").Equal(b.Call("getRootNode"))
 }
 
 // ignore is a promise rejection handler doing nothing.

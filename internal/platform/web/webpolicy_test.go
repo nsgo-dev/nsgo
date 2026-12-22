@@ -323,3 +323,10 @@ func TestWebFrameUnsupportedBoundaries(t *testing.T) {
 		t.Error("allowAll external URL unexpectedly rejected")
 	}
 }
+
+func TestWebRestrictedBridgeRefusesEmptySubdomainLabels(t *testing.T) {
+	bridge := webRestrictedBridge("tok", false, &driver.WebConfig{Restricted: true, Hosts: "*.shop.example"}, nil)
+	if !strings.Contains(bridge, `const labels = sub.split(".")`) || !strings.Contains(bridge, `labels[j] === ""`) {
+		t.Fatalf("restricted bridge wildcard matcher does not validate subdomain labels:\n%s", bridge)
+	}
+}

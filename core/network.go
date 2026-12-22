@@ -69,6 +69,36 @@ func (n *networkState) start() {
 	n.value.Set(initial)
 }
 
+// watchChunkRetry retries a transiently failed Deferred chunk once the app
+// returns online or foregrounded while online. Kept as a non-init helper so
+// apps that never use Deferred do not link native network watchers.
+func watchChunkRetry(cx *Scope, shouldRetry func() bool, retry func()) {
+	wasOffline := false
+	wasBackground := false
+	cx.Effect(func() {
+		if !shouldRetry() {
+			wasOffline = false
+			wasBackground = false
+			return
+		}
+		online := cx.Env().Network().Online
+		bg := cx.Env().Lifecycle() == LifecycleBackground
+		if !online {
+			wasOffline = true
+			return
+		}
+		if bg {
+			wasBackground = true
+			return
+		}
+		if wasOffline || wasBackground {
+			wasOffline = false
+			wasBackground = false
+			cx.Untrack(retry)
+		}
+	})
+}
+
 func (n *networkState) setEnvironment(value *Network) {
 	n.reported = value != nil
 	if value != nil {

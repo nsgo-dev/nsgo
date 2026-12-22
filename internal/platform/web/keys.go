@@ -104,7 +104,13 @@ func keyCode(e js.Value) string {
 
 // keyModifiers returns the modifier keys e says are held.
 func keyModifiers(e js.Value) driver.Modifiers {
-	return driver.Modifiers{Control: e.Get("ctrlKey").Bool(), Alt: e.Get("altKey").Bool(), Shift: e.Get("shiftKey").Bool(), Platform: e.Get("metaKey").Bool()}
+	return driver.Modifiers{
+		Control:  e.Get("ctrlKey").Bool(),
+		Alt:      e.Get("altKey").Bool(),
+		Shift:    e.Get("shiftKey").Bool(),
+		Platform: e.Get("metaKey").Bool(),
+		AltGraph: altGraph(e),
+	}
 }
 
 // altGraph reports whether e's key types from the layout's AltGr level, so

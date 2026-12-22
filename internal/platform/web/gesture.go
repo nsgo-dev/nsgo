@@ -37,9 +37,10 @@ type pointer struct {
 	startX           float64
 	startY           float64
 	samples          []sample
-	pan              *view // the view it may pan
-	panState         int   // as PanActivation.Decide: 1 active, -1 failed
-	pinch            *view // the view two touches with it would pinch
+	pan              *view   // the view it may pan
+	panScrolls       []*view // scroll views strictly inside pan for touch drags
+	panState         int     // as PanActivation.Decide: 1 active, -1 failed
+	pinch            *view   // the view two touches with it would pinch
 	started, now     float64
 }
 
@@ -153,6 +154,44 @@ func (s *surface) gestureView(el js.Value, kinds ...driver.EventKind) *view {
 	return nil
 }
 
+// innerScrolls returns scroll views strictly between el and ancestor host.
+func (s *surface) innerScrolls(el js.Value, host *view) []*view {
+	var out []*view
+	for ; el.Truthy() && !el.Equal(s.host) && !el.Equal(host.el); el = el.Get("parentElement") {
+		if v := s.viewOf(el); v != nil && v.kind == driver.KindScroll {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// scrollTakes reports whether any scroll view in scrolls can scroll for a
+// touch drag translated by (dx, dy).
+func (s *surface) scrollTakes(scrolls []*view, dx, dy float64) bool {
+	if len(scrolls) == 0 {
+		return false
+	}
+	bounds := make([]scrollBounds, 0, len(scrolls))
+	for _, v := range scrolls {
+		if s.view(v.id) != v || v.sc == nil {
+			continue
+		}
+		el := v.el
+		maxX := max(el.Get("scrollWidth").Float()-el.Get("clientWidth").Float(), 0)
+		maxY := max(el.Get("scrollHeight").Float()-el.Get("clientHeight").Float(), 0)
+		bounds = append(bounds, scrollBounds{
+			enabled:    !v.sc.config.Behavior.NoScroll,
+			horizontal: v.sc.config.Horizontal,
+			zooms:      v.sc.config.Zooms(),
+			scrollLeft: el.Get("scrollLeft").Float(),
+			scrollTop:  el.Get("scrollTop").Float(),
+			maxX:       maxX,
+			maxY:       maxY,
+		})
+	}
+	return scrollTakes(bounds, dx, dy)
+}
+
 func (s *surface) pointerOf(id int) *pointer {
 	for _, p := range s.gestures.pointers {
 		if p.id == id {
@@ -191,6 +230,9 @@ func (s *surface) gestureDown(e js.Value) {
 	if !editing(target) && len(g.pointers) == 0 {
 		if v := s.gestureView(target, driver.EventPan); v != nil && (s.touch.blocked == 0 || v.id == s.touch.blocked) {
 			p.pan = v
+			if p.kind == driver.PointerTouch {
+				p.panScrolls = s.innerScrolls(target, v)
+			}
 		}
 	}
 	p.pinch = s.gestureView(target, driver.EventPinch, driver.EventRotation)
@@ -229,6 +271,9 @@ func (s *surface) gestureMove(e js.Value) {
 	d := driver.Point{X: driver.Points(p.x - p.startX), Y: driver.Points(p.y - p.startY)}
 	if p.panState == 0 {
 		p.panState = v.panActivation.Decide(d)
+		if p.panState > 0 && s.scrollTakes(p.panScrolls, float64(d.X), float64(d.Y)) {
+			p.panState = -1
+		}
 		if p.panState <= 0 {
 			return
 		}

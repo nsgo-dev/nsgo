@@ -296,7 +296,15 @@ func webRestrictedBridge(token string, exposeBridge bool, c *driver.WebConfig, r
         if (p === "*") return true;
         if (startsWith.call(p, "*.")) {
           const suffix = slice.call(p, 1);
-          if (endsWith.call(host, suffix) && host.length > suffix.length) return true;
+          if (endsWith.call(host, suffix) && host.length > suffix.length) {
+            const sub = slice.call(host, 0, host.length - suffix.length);
+            const labels = sub.split(".");
+            let valid = labels.length > 0;
+            for (let j = 0; j < labels.length; j++) {
+              if (labels[j] === "") { valid = false; break; }
+            }
+            if (valid) return true;
+          }
         } else if (p === host) {
           return true;
         }

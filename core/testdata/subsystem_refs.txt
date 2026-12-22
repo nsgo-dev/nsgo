@@ -393,6 +393,9 @@ withinSight node.nativeParent
 withinSight nodeExtra.scroll
 withinSight scrollNode.config
 
+scheduler -> services
+Deferred.Render watchChunkRetry
+
 reactive -> lifecycle
 AsyncMemo.Err runtime.check
 AsyncMemo.Get runtime.check

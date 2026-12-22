@@ -176,9 +176,14 @@ func TestModifiersHoldsShortcut(t *testing.T) {
 		{Modifiers{Alt: true}, false, true},
 		{Modifiers{Platform: true, Shift: true}, false, true},
 		{Modifiers{Control: true, Alt: true}, true, false},
+		{Modifiers{Control: true, Alt: true, AltGraph: true}, false, false},
+		{Modifiers{AltGraph: true}, false, false},
 	} {
 		if got := c.m.HoldsShortcut(c.altGraph); got != c.want {
 			t.Errorf("%+v.HoldsShortcut(%v) = %v, want %v", c.m, c.altGraph, got, c.want)
 		}
+	}
+	if got := ShortcutNames("k", Modifiers{Control: true, AltGraph: true}, false); len(got) != 2 || got[0] != "mod+k" || got[1] != "ctrl+k" {
+		t.Errorf("ShortcutNames with AltGraph = %v, want [mod+k ctrl+k]", got)
 	}
 }

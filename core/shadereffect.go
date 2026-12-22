@@ -517,8 +517,9 @@ func (t *Tree) navigate(n *node, top *node) {
 	if m := t.pageMotions[n]; m != nil {
 		t.endPageMotion(n, m, true)
 	}
-	shader := t.navShader(n, page.screen.screen.TransitionShader, !pushed)
-	t.beginPageMotion(n, last, top, page, !pushed, shader)
+	instant := !pushed && t.instantBack
+	shader := !instant && t.navShader(n, page.screen.screen.TransitionShader, !pushed)
+	t.beginPageMotion(n, last, top, page, !pushed, shader, instant)
 }
 
 // emitFx sends n's shader when it changed.

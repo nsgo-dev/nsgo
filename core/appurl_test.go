@@ -303,3 +303,65 @@ func TestAppURLUnsubscribeDuringDispatch(t *testing.T) {
 		}
 	}
 }
+
+func TestAppURLBrowserVisualTransitionBackSkipsPopMotion(t *testing.T) {
+	for _, visual := range []bool{false, true} {
+		name := "normal-back"
+		if visual {
+			name = "ua-visual-transition-back"
+		}
+		t.Run(name, func(t *testing.T) {
+			var pushed *Signal[bool]
+			var events []string
+			h := addressHost(t, func(cx *Scope) Node {
+				pushed = NewSignal(cx, false)
+				return Stack{Style: Style{FlexGrow: 1}, Children: []Node{
+					Screen{TestID: "main", Children: []Node{View{TestID: "home"}}},
+					Show{When: pushed.Get, Then: func(*Scope) Node {
+						return Screen{
+							TestID:    "detail",
+							Animation: ScreenFade,
+							OnDismiss: func() { pushed.Set(false) },
+							OnTransitionStart: func(e ScreenTransitionEvent) {
+								if e.Closing {
+									events = append(events, "pop start")
+								}
+							},
+							OnTransitionEnd: func(e ScreenTransitionEvent) {
+								if e.Closing {
+									events = append(events, "pop end")
+								}
+							},
+							Children: []Node{View{TestID: "body"}},
+						}
+					}},
+				}}
+			})
+			pushed.Set(true)
+			finishPage(t, h, h.commit())
+			events = nil
+
+			h.tree.Dispatch(driver.Event{Kind: driver.EventOpenLinks, Data: &driver.PageAddressChange{
+				URL:              "https://app.example/start",
+				Reason:           "back",
+				Depth:            0,
+				VisualTransition: visual,
+			}})
+			h.commit()
+			main := h.find("main")
+			hasFade := main.anim != nil && main.anim.page != nil && main.anim.page.Opacity != nil
+			if visual {
+				if hasFade || len(h.tree.pageMotions) != 0 {
+					t.Fatalf("browser-animated back still ran pop fade: hasFade=%v motions=%d", hasFade, len(h.tree.pageMotions))
+				}
+				if len(events) != 2 || events[0] != "pop start" || events[1] != "pop end" {
+					t.Fatalf("browser-animated back events = %v, want [pop start pop end]", events)
+				}
+			} else {
+				if !hasFade || len(h.tree.pageMotions) != 1 {
+					t.Fatalf("normal back did not run pop fade: hasFade=%v motions=%d", hasFade, len(h.tree.pageMotions))
+				}
+			}
+		})
+	}
+}

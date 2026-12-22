@@ -558,6 +558,14 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 	} else {
 		classes.Call("remove", "nsgo-no-bar")
 	}
+	if inputShowsNothing(c) {
+		// An editor's hidden text sink is not a user-scrollable box: a
+		// textarea's default overflow: auto promotes each narrow sink into
+		// composited scroller layers. Hidden overflow keeps it uncomposited
+		// while the browser still scrolls it to keep the IME caret in view.
+		css["opacity"] = "0"
+		css["overflow"] = "hidden"
+	}
 	s.setClass(el, &in.look, s.sortedCSS(css))
 	if in.doc != nil {
 		s.showDocument(v)

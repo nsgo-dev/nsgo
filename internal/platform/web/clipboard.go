@@ -322,8 +322,14 @@ func (s *surface) setHostEnvironment(env engine.HostEnvironment) {
 	s.setAppearance(s.forced)
 }
 
+// announceClearDelay is how long an announcement stays in the live region
+// (ms) before it is cleared so it is not left in the accessibility tree
+// after being read (matching React Aria's LiveAnnouncer and NSH).
+var announceClearDelay = 7000
+
 // announce has screen readers say text: each message is a new node of a
-// live region, so repeating one is read again.
+// live region, so repeating one is read again, and clears it after
+// announceClearDelay once read.
 func (s *surface) announce(text string) {
 	if !s.live.Truthy() {
 		s.live = s.doc.Call("createElement", "div")
@@ -335,9 +341,27 @@ func (s *surface) announce(text string) {
 		})
 		s.doc.Get("body").Call("appendChild", s.live)
 	}
+	if s.liveTimer.Truthy() {
+		js.Global().Call("clearTimeout", s.liveTimer)
+		s.liveTimer = js.Undefined()
+	}
+	if text == "" {
+		s.live.Call("replaceChildren")
+		return
+	}
 	msg := s.doc.Call("createElement", "div")
 	msg.Set("textContent", text)
 	s.live.Call("replaceChildren", msg)
+	if s.liveClear.IsUndefined() {
+		s.liveClear = js.FuncOf(func(js.Value, []js.Value) any {
+			s.liveTimer = js.Undefined()
+			if !s.closed && s.live.Truthy() {
+				s.live.Call("replaceChildren")
+			}
+			return nil
+		})
+	}
+	s.liveTimer = js.Global().Call("setTimeout", s.liveClear, announceClearDelay)
 }
 
 // pickScreenColor opens the browser's EyeDropper, answering id.

@@ -116,7 +116,7 @@ func (s *surface) startTransition(v *view) {
 	if fx.shader != nil {
 		ov = fx.shader.Overflow
 	}
-	fx.hasBefore = s.paintPicture(&fx.before, host, ov, false)
+	fx.hasBefore = s.paintPicture(&fx.before, host, fx.shader, ov, false)
 }
 
 func (s *surface) effectHost(v *view) *view {
@@ -127,17 +127,14 @@ func (s *surface) effectHost(v *view) *view {
 }
 
 // paintPicture paints pic of what host's children show, the box and ov points
-// around it; the backdrop is the root painted up to host.
-func (s *surface) paintPicture(pic *fxPicture, host *view, ov float64, backdrop bool) bool {
+// around it; the backdrop is the root painted up to host. When sh sets a
+// RenderScale, the picture scales with it as the shader output does.
+func (s *surface) paintPicture(pic *fxPicture, host *view, sh *driver.Shader, ov float64, backdrop bool) bool {
 	if host == nil || host.size.Width <= 0 || host.size.Height <= 0 {
 		return false
 	}
-	ratio := float64(s.env.PixelRatio)
-	if ratio <= 0 {
-		ratio = 1
-	}
 	w, h := float64(host.size.Width)+2*ov, float64(host.size.Height)+2*ov
-	pw, ph := math.Min(math.Ceil(w*ratio), 4096), math.Min(math.Ceil(h*ratio), 4096)
+	pw, ph := effectPictureSize(float64(host.size.Width), float64(host.size.Height), ov, float64(s.env.PixelRatio), sh)
 	if pic.canvas.IsUndefined() {
 		pic.canvas = s.doc.Call("createElement", "canvas")
 	}
@@ -441,10 +438,11 @@ func sameOrigin(img js.Value) bool {
 // boxes do not meet another drawing shader share one paintTree pass.
 func (s *surface) drawEffects() {
 	type reader struct {
-		v    *view
-		host *view
-		fx   *effect
-		area driver.BackdropArea
+		v     *view
+		host  *view
+		fx    *effect
+		ratio float64
+		area  driver.BackdropArea
 	}
 	type shaderBox struct {
 		v    *view
@@ -483,14 +481,16 @@ func (s *surface) drawEffects() {
 		}
 		boxes = append(boxes, shaderBox{v: v, rect: rect})
 		if fx.stale && !sh.Role.Transitions() && sh.Pictures&driver.PictureBackdrop != 0 && host != s.root && s.root != nil {
-			pw := int(math.Min(math.Ceil(rect.W*ratio), 4096))
-			ph := int(math.Min(math.Ceil(rect.H*ratio), 4096))
+			rdRatio := sh.Ratio(ratio)
+			pwf, phf := effectPictureSize(float64(host.size.Width), float64(host.size.Height), ov, ratio, sh)
+			pw, ph := int(pwf), int(phf)
 			if pw > 0 && ph > 0 {
 				readers = append(readers, reader{
-					v:    v,
-					host: host,
-					fx:   fx,
-					area: driver.BackdropArea{Rect: rect, PW: pw, PH: ph},
+					v:     v,
+					host:  host,
+					fx:    fx,
+					ratio: rdRatio,
+					area:  driver.BackdropArea{Rect: rect, PW: pw, PH: ph},
 				})
 			}
 		}
@@ -526,69 +526,85 @@ func (s *surface) drawEffects() {
 			}
 		}
 		if len(shareable) >= 2 {
-			areas := make([]driver.BackdropArea, len(shareable))
-			for i, rd := range shareable {
-				areas[i] = rd.area
-			}
-			for _, cluster := range driver.ClusterBackdrops(areas, ratio, 4096) {
-				clusterAreas := make([]driver.BackdropArea, len(cluster))
-				for i, idx := range cluster {
-					clusterAreas[i] = shareable[idx].area
+			// One shared painting has one scale: only views at the same
+			// effective pixel ratio (PixelRatio * RenderScale) share it.
+			var ratioOrder []float64
+			byRatio := map[float64][]reader{}
+			for _, rd := range shareable {
+				if _, ok := byRatio[rd.ratio]; !ok {
+					ratioOrder = append(ratioOrder, rd.ratio)
 				}
-				cut, ok := driver.CutBackdrops(clusterAreas, ratio, 4096)
-				if !ok {
+				byRatio[rd.ratio] = append(byRatio[rd.ratio], rd)
+			}
+			for _, rdRatio := range ratioOrder {
+				group := byRatio[rdRatio]
+				if len(group) < 2 {
 					continue
 				}
-				if s.sharedBackdrop.IsUndefined() {
-					s.sharedBackdrop = s.doc.Call("createElement", "canvas")
+				areas := make([]driver.BackdropArea, len(group))
+				for i, rd := range group {
+					areas[i] = rd.area
 				}
-				if s.sharedBackdrop.Get("width").Int() != cut.PW || s.sharedBackdrop.Get("height").Int() != cut.PH {
-					s.sharedBackdrop.Set("width", cut.PW)
-					s.sharedBackdrop.Set("height", cut.PH)
-				}
-				ctx := s.sharedBackdrop.Call("getContext", "2d")
-				ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)
-				ctx.Call("clearRect", 0, 0, cut.PW, cut.PH)
-				ctx.Call("setTransform", float64(cut.PW)/cut.Union.W, 0, 0, float64(cut.PH)/cut.Union.H, 0, 0)
-				for _, v := range s.views {
-					if v != nil && v.gpu != nil {
-						v.gpu.prepareCapture()
+				for _, cluster := range driver.ClusterBackdrops(areas, rdRatio, 4096) {
+					clusterAreas := make([]driver.BackdropArea, len(cluster))
+					for i, idx := range cluster {
+						clusterAreas[i] = group[idx].area
 					}
-				}
-				stops := make([]backdropStop, len(cluster))
-				var unhid []js.Value
-				for i, idx := range cluster {
-					rd := shareable[idx]
-					off := cut.Offsets[i]
-					list := rd.host.el.Get("classList")
-					if list.Call("contains", "nsgo-fx").Bool() {
-						list.Call("remove", "nsgo-fx")
-						unhid = append(unhid, list)
+					cut, ok := driver.CutBackdrops(clusterAreas, rdRatio, 4096)
+					if !ok {
+						continue
 					}
-					stops[i] = backdropStop{
-						el:  rd.host.el,
-						pic: &rd.fx.pics[1],
-						ox:  off[0],
-						oy:  off[1],
-						pw:  rd.area.PW,
-						ph:  rd.area.PH,
+					if s.sharedBackdrop.IsUndefined() {
+						s.sharedBackdrop = s.doc.Call("createElement", "canvas")
 					}
-				}
-				p := painter{
-					ctx:          ctx,
-					sharedCanvas: s.sharedBackdrop,
-					x0:           cut.Union.X,
-					y0:           cut.Union.Y,
-					stops:        stops,
-				}
-				p.element(s.root.el, 1)
-				p.lang.Done(ctx)
-				for _, list := range unhid {
-					list.Call("add", "nsgo-fx")
-				}
-				for i, idx := range cluster {
-					if p.stops[i].copied {
-						shareable[idx].fx.backdropReady = true
+					if s.sharedBackdrop.Get("width").Int() != cut.PW || s.sharedBackdrop.Get("height").Int() != cut.PH {
+						s.sharedBackdrop.Set("width", cut.PW)
+						s.sharedBackdrop.Set("height", cut.PH)
+					}
+					ctx := s.sharedBackdrop.Call("getContext", "2d")
+					ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)
+					ctx.Call("clearRect", 0, 0, cut.PW, cut.PH)
+					ctx.Call("setTransform", float64(cut.PW)/cut.Union.W, 0, 0, float64(cut.PH)/cut.Union.H, 0, 0)
+					for _, v := range s.views {
+						if v != nil && v.gpu != nil {
+							v.gpu.prepareCapture()
+						}
+					}
+					stops := make([]backdropStop, len(cluster))
+					var unhid []js.Value
+					for i, idx := range cluster {
+						rd := group[idx]
+						off := cut.Offsets[i]
+						list := rd.host.el.Get("classList")
+						if list.Call("contains", "nsgo-fx").Bool() {
+							list.Call("remove", "nsgo-fx")
+							unhid = append(unhid, list)
+						}
+						stops[i] = backdropStop{
+							el:  rd.host.el,
+							pic: &rd.fx.pics[1],
+							ox:  off[0],
+							oy:  off[1],
+							pw:  rd.area.PW,
+							ph:  rd.area.PH,
+						}
+					}
+					p := painter{
+						ctx:          ctx,
+						sharedCanvas: s.sharedBackdrop,
+						x0:           cut.Union.X,
+						y0:           cut.Union.Y,
+						stops:        stops,
+					}
+					p.element(s.root.el, 1)
+					p.lang.Done(ctx)
+					for _, list := range unhid {
+						list.Call("add", "nsgo-fx")
+					}
+					for i, idx := range cluster {
+						if p.stops[i].copied {
+							group[idx].fx.backdropReady = true
+						}
 					}
 				}
 			}
@@ -629,14 +645,14 @@ func (s *surface) drawEffect(v *view) {
 			live = 2
 		}
 		if sh.Pictures&(1<<live) != 0 {
-			s.paintPicture(&fx.pics[live], host, ov, false)
+			s.paintPicture(&fx.pics[live], host, sh, ov, false)
 		}
 	} else if fx.stale {
 		if sh.Pictures&driver.PictureContent != 0 {
-			s.paintPicture(&fx.pics[0], host, ov, false)
+			s.paintPicture(&fx.pics[0], host, sh, ov, false)
 		}
 		if sh.Pictures&driver.PictureBackdrop != 0 && host != s.root && !fx.backdropReady {
-			s.paintPicture(&fx.pics[1], host, ov, true)
+			s.paintPicture(&fx.pics[1], host, sh, ov, true)
 		}
 	}
 	fx.stale = false

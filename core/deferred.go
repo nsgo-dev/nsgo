@@ -179,6 +179,18 @@ func (d Deferred) Render(cx *Scope) Node {
 
 	start()
 
+	// Retry a transiently failed chunk automatically when the page comes back
+	// online or returns to the foreground while online, matching how lazy parts
+	// recover after offline/network failures without retrying deployment skew
+	// (ErrChunkVersionMismatch) or invalid chunk names.
+	watchChunkRetry(cx, func() bool {
+		if state.Get() != chunkFailed {
+			return false
+		}
+		err := loadErr.Get()
+		return err != nil && !errors.Is(err, ErrChunkVersionMismatch) && !errors.Is(err, fs.ErrInvalid)
+	}, start)
+
 	return Dynamic(func(cx *Scope) Node {
 		switch state.Get() {
 		case chunkReady:

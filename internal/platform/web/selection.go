@@ -124,7 +124,7 @@ func (s *surface) selectionChanged() {
 				area = v
 			}
 		}
-		if area != nil {
+		if area != nil && area.events.Has(driver.EventSelectionChange) {
 			from, to := area.el.Call("getBoundingClientRect"), r.Call("getBoundingClientRect")
 			box = driver.Bounds{
 				Origin: driver.Point{X: driver.Points(to.Get("left").Float() - from.Get("left").Float()), Y: driver.Points(to.Get("top").Float() - from.Get("top").Float())},
@@ -136,11 +136,13 @@ func (s *surface) selectionChanged() {
 		}
 	}
 	if s.selectedArea != nil && s.selectedArea != area {
-		s.send(s.selectedArea, driver.Event{Kind: driver.EventSelectionChange})
+		if s.selectedArea.events.Has(driver.EventSelectionChange) {
+			s.send(s.selectedArea, driver.Event{Kind: driver.EventSelectionChange})
+		}
 		s.selectedBox, s.selectedText, s.selectedRanges, s.selectedFocus = driver.Bounds{}, "", nil, driver.SelectedCaret{}
 	}
 	s.selectedArea = area
-	if area != nil && (box != s.selectedBox || text != s.selectedText || focus != s.selectedFocus || !slices.Equal(ranges, s.selectedRanges)) {
+	if area != nil && area.events.Has(driver.EventSelectionChange) && (box != s.selectedBox || text != s.selectedText || focus != s.selectedFocus || !slices.Equal(ranges, s.selectedRanges)) {
 		s.selectedBox, s.selectedText, s.selectedRanges, s.selectedFocus = box, text, ranges, focus
 		s.send(area, driver.Event{Kind: driver.EventSelectionChange, Point: box.Origin, Size: box.Size, Text: text, Ranges: ranges, SelectionFocus: focus})
 	}
@@ -173,13 +175,42 @@ func (s *surface) selectionFocus(area *view, sel, r js.Value) driver.SelectedCar
 	return driver.SelectedCaret{ID: v.id, Caret: driver.Caret{Offset: jsTextLen(pre.Call("cloneContents").Get("textContent")), Affinity: affinity}}
 }
 
+// textsInRange returns the narrowest set of .nsgo-text elements under scope
+// that can intersect DOM range r, using r.commonAncestorContainer so
+// single-text or localized selections avoid scanning the entire area or host.
+func textsInRange(scope, r js.Value) []js.Value {
+	common := r.Get("commonAncestorContainer")
+	if common.Truthy() && scope.Call("contains", common).Bool() {
+		commonEl := common
+		if common.Get("nodeType").Int() != 1 {
+			commonEl = common.Get("parentElement")
+		}
+		if commonEl.Truthy() {
+			if single := commonEl.Call("closest", ".nsgo-text"); single.Truthy() && scope.Call("contains", single).Bool() {
+				return []js.Value{single}
+			}
+			nodes := commonEl.Call("querySelectorAll", ".nsgo-text")
+			out := make([]js.Value, nodes.Length())
+			for i := range out {
+				out[i] = nodes.Index(i)
+			}
+			return out
+		}
+	}
+	nodes := scope.Call("querySelectorAll", ".nsgo-text")
+	out := make([]js.Value, nodes.Length())
+	for i := range out {
+		out[i] = nodes.Index(i)
+	}
+	return out
+}
+
 // selectionRanges returns what each text of area has selected in DOM range r, as UTF-16 offsets of its content, in document order.
 func (s *surface) selectionRanges(area *view, r js.Value) []driver.SelectedRange {
 	var out []driver.SelectedRange
-	texts := area.el.Call("querySelectorAll", ".nsgo-text")
-	for i := range texts.Length() {
-		el := texts.Index(i)
-		if !r.Call("intersectsNode", el).Bool() || !s.userSelects(el) || el.Call("closest", ".nsgo-attachment").Truthy() {
+	selectCache := map[driver.NodeID]bool{}
+	for _, el := range textsInRange(area.el, r) {
+		if !r.Call("intersectsNode", el).Bool() || !s.userSelectsCached(el, selectCache) || el.Call("closest", ".nsgo-attachment").Truthy() {
 			continue
 		}
 		v := s.viewOf(el.Get("parentElement"))
@@ -250,10 +281,9 @@ func (s *surface) copySelection(e js.Value) {
 	copied := false
 	singleItem := ""
 	multiItem := false
-	texts := s.host.Call("querySelectorAll", ".nsgo-text")
-	for i := range texts.Length() {
-		el := texts.Index(i)
-		if !r.Call("intersectsNode", el).Bool() || !s.userSelects(el) || el.Call("closest", ".nsgo-attachment").Truthy() {
+	selectCache := map[driver.NodeID]bool{}
+	for _, el := range textsInRange(s.host, r) {
+		if !r.Call("intersectsNode", el).Bool() || !s.userSelectsCached(el, selectCache) || el.Call("closest", ".nsgo-attachment").Truthy() {
 			continue
 		}
 		part := s.doc.Call("createRange")
@@ -382,13 +412,80 @@ func decodeWebCopyItem(raw string) []webCopyRep {
 // userSelects reports whether the browser selects text in el: the
 // nearest element setting user-select decides.
 func (s *surface) userSelects(el js.Value) bool {
+	return s.userSelectsCached(el, nil)
+}
+
+// userSelectsCached checks whether el is selectable using Go-side view state
+// and per-pass memoization on ancestor views instead of repeatedly querying
+// DOM inline styles for every text node in a selection.
+func (s *surface) userSelectsCached(el js.Value, cache map[driver.NodeID]bool) bool {
+	if !el.Truthy() {
+		return true
+	}
+	// Check the .nsgo-text element itself first: its parent view stores Selectable.
+	if parent := el.Get("parentElement"); parent.Truthy() {
+		if v := s.viewOf(parent); v != nil && v.kind == driver.KindText && v.inner.Equal(el) {
+			switch v.selectable {
+			case driver.SelectableOff:
+				return false
+			case driver.SelectableOn:
+				return true
+			}
+		} else {
+			switch el.Get("style").Call("getPropertyValue", "user-select").String() {
+			case "none":
+				return false
+			case "text":
+				return true
+			}
+		}
+		el = parent
+	}
+	var chain []driver.NodeID
+	result := true
 	for ; el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
+		if v := s.viewOf(el); v != nil {
+			if cache != nil {
+				if cached, ok := cache[v.id]; ok {
+					result = cached
+					break
+				}
+			}
+			if v.kind != driver.KindInput {
+				switch {
+				case v.pressable() || v.hasGestures() || !v.area && v.events.Has(driver.EventTouch):
+					result = false
+					if cache != nil {
+						cache[v.id] = false
+					}
+					goto done
+				case v.area:
+					result = true
+					if cache != nil {
+						cache[v.id] = true
+					}
+					goto done
+				}
+			}
+			if cache != nil {
+				chain = append(chain, v.id)
+			}
+			continue
+		}
 		switch el.Get("style").Call("getPropertyValue", "user-select").String() {
 		case "none":
-			return false
+			result = false
+			goto done
 		case "text":
-			return true
+			result = true
+			goto done
 		}
 	}
-	return true
+done:
+	if cache != nil {
+		for _, id := range chain {
+			cache[id] = result
+		}
+	}
+	return result
 }

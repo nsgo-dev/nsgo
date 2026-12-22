@@ -192,6 +192,9 @@ func (t *Tree) pageAddressChanged(change driver.PageAddressChange) {
 	}
 	version := a.version
 	if change.Reason == "back" {
+		if change.VisualTransition {
+			t.instantBack = true
+		}
 		for range max(0, t.history-change.Depth) {
 			t.Dispatch(driver.Event{Kind: driver.EventBack})
 		}

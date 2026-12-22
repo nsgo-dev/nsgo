@@ -241,3 +241,137 @@ func TestLoadChunkAndDeferredVersionMismatchError(t *testing.T) {
 		t.Fatalf("deferredMismatch = %+v", deferredMismatch)
 	}
 }
+
+func TestDeferredRetriesFailedChunkWhenOnlineOrVisible(t *testing.T) {
+	prev := driver.ChunkHost
+	t.Cleanup(func() { driver.ChunkHost = prev })
+
+	posts := make(chan func(), 8)
+	results := make(chan error, 4)
+	loader := &fakeChunkLoader{
+		ready: map[string]bool{},
+		load: func(ctx context.Context, _ string) error {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case err := <-results:
+				return err
+			}
+		},
+	}
+	driver.ChunkHost = loader
+
+	root := testRoot(RootOptions{Post: func(fn func()) { posts <- fn }})
+	defer root.Dispose()
+	tree := NewTree(root, ApproxTextEngine{})
+	offline := driver.Network{Online: false}
+	online := driver.Network{Online: true}
+	tree.SetEnvironment(Environment{OS: OSWeb, Network: &offline, Lifecycle: LifecycleActive})
+	tree.Mount(func(*Scope) Node {
+		return Deferred{
+			Chunk:    "editor",
+			Fallback: func(*Scope) Node { return Text{Content: "loading", TestID: "fallback"} },
+			Content:  func(*Scope) Node { return Text{Content: "ready", TestID: "content"} },
+		}
+	})
+	tree.Commit()
+	findText := func(id string) (string, bool) {
+		for _, n := range tree.nodes {
+			if n != nil && !n.deleted && n.props.TestID == id {
+				return n.text.content, true
+			}
+		}
+		return "", false
+	}
+	drainPost := func() {
+		t.Helper()
+		select {
+		case fn := <-posts:
+			fn()
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for post")
+		}
+	}
+
+	// Fails while offline: stays failed without looping.
+	results <- errors.New("network down")
+	drainPost()
+	tree.Commit()
+	if _, ok := findText("content"); ok {
+		t.Fatal("content rendered after failure")
+	}
+
+	// Coming back online triggers an automatic retry.
+	tree.SetEnvironment(Environment{OS: OSWeb, Network: &online, Lifecycle: LifecycleActive})
+	tree.Commit()
+	if _, ok := findText("fallback"); !ok {
+		t.Fatal("returning online did not restart Deferred load")
+	}
+
+	// Fail again while already online and active: must NOT spin in a retry loop.
+	results <- errors.New("temporary 503")
+	drainPost()
+	tree.Commit()
+	loader.mu.Lock()
+	callsAfterSecondFail := len(loader.calls)
+	loader.mu.Unlock()
+	if callsAfterSecondFail != 2 {
+		t.Fatalf("calls = %d, want 2 (no immediate loop while already online)", callsAfterSecondFail)
+	}
+
+	// Page hides then returns to foreground while online: retries automatically and succeeds.
+	tree.SetEnvironment(Environment{OS: OSWeb, Network: &online, Lifecycle: LifecycleBackground})
+	tree.Commit()
+	tree.SetEnvironment(Environment{OS: OSWeb, Network: &online, Lifecycle: LifecycleActive})
+	tree.Commit()
+	results <- nil
+	drainPost()
+	tree.Commit()
+	if got, ok := findText("content"); !ok || got != "ready" {
+		t.Fatalf("after visibility retry = %q (%v), want ready", got, ok)
+	}
+}
+
+func TestDeferredDoesNotAutoRetryVersionMismatch(t *testing.T) {
+	prev := driver.ChunkHost
+	t.Cleanup(func() { driver.ChunkHost = prev })
+
+	posts := make(chan func(), 4)
+	loader := &fakeChunkLoader{
+		ready: map[string]bool{},
+		load: func(context.Context, string) error {
+			return &driver.ChunkVersionMismatchError{Chunk: "editor", Expected: "v1.wasm", Latest: "v2.wasm"}
+		},
+	}
+	driver.ChunkHost = loader
+
+	root := testRoot(RootOptions{Post: func(fn func()) { posts <- fn }})
+	defer root.Dispose()
+	tree := NewTree(root, ApproxTextEngine{})
+	offline := driver.Network{Online: false}
+	online := driver.Network{Online: true}
+	tree.SetEnvironment(Environment{OS: OSWeb, Network: &offline, Lifecycle: LifecycleActive})
+	tree.Mount(func(*Scope) Node {
+		return Deferred{
+			Chunk:   "editor",
+			Content: func(*Scope) Node { return Text{Content: "ready"} },
+		}
+	})
+	tree.Commit()
+	select {
+	case fn := <-posts:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for mismatch post")
+	}
+	tree.Commit()
+
+	tree.SetEnvironment(Environment{OS: OSWeb, Network: &online, Lifecycle: LifecycleActive})
+	tree.Commit()
+	loader.mu.Lock()
+	calls := len(loader.calls)
+	loader.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1 (version mismatch should not auto-retry)", calls)
+	}
+}
