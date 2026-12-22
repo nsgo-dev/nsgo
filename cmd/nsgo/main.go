@@ -8,6 +8,8 @@
 //	                                                      app nsgo dev -automation runs, started if none does
 //	nsgo build [-target all|T,...] [flags] [dir]         build packages for nsgo.yaml's targets or all platforms
 //	nsgo fetch -target T,...                            list pinned packaging downloads for the targets
+//	nsgo serve [-addr host:port] [-header 'Name: value'] [-open] dir
+//	                                                      serve a web build on -addr alone, with these headers
 //	nsgo test  [-v] [-run R] [-bench R] [-failfast] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
 //	                                                      run the packages' or app's tests or benchmarks, or a
 //	                                                      plugin's entry with the steps of standard input,
@@ -162,6 +164,8 @@ func main() {
 		err = runBuildCommand(ctx, args)
 	case "fetch":
 		err = runFetchCommand(ctx, args)
+	case "serve":
+		err = runServeCommand(ctx, args)
 	case "test":
 		err = runTestCommand(ctx, args)
 	case "check":
@@ -565,6 +569,7 @@ func usage() {
   nsgo mcp   [dev flags] [dir]
   nsgo build [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [-output DIR] [-open] [-fps] [-run [-device D]] [dir]
   nsgo fetch -target all|T,...
+  nsgo serve [-addr host:port] [-header 'Name: value' ...] [-open] dir
   nsgo test  [-v] [-run REGEXP] [-bench REGEXP] [-failfast] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | entry < steps] [-- go test flags]
   nsgo check [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [dir]
   nsgo i18n  [-source L] [dir]

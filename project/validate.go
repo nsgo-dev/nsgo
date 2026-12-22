@@ -884,8 +884,13 @@ func (c *Config) validateDevServices() error {
 	return c.validateDevHeaders()
 }
 
-// devServerHeaders are the headers the dev server decides for each response itself, which dev.headers may not set: an ETag would also be the validator net/http compares with If-None-Match, so every file would answer 304 after a rebuild.
-var devServerHeaders = []string{"Accept-Ranges", "Cache-Control", "Connection", "Content-Encoding", "Content-Length", "Content-Range", "Content-Type", "Etag", "Last-Modified", "Transfer-Encoding"}
+// serverHeaders are the headers nsgo's servers of an app, nsgo dev's and nsgo serve's, decide for each response themselves, which dev.headers and serve's -header may not set: an ETag would also be the validator net/http compares with If-None-Match, so every file would answer 304 after a rebuild.
+var serverHeaders = []string{"Accept-Ranges", "Cache-Control", "Connection", "Content-Encoding", "Content-Length", "Content-Range", "Content-Type", "Etag", "Last-Modified", "Transfer-Encoding"}
+
+// ServerHeader reports whether the header name, in any case, is one nsgo's servers of an app set for each response themselves, which dev.headers and nsgo serve's -header may not set.
+func ServerHeader(name string) bool {
+	return slices.Contains(serverHeaders, textproto.CanonicalMIMEHeaderKey(name))
+}
 
 // validateDevHeaders checks dev.headers: HTTP header names and values, each name once whatever its case, and none the dev server sets itself.
 func (c *Config) validateDevHeaders() error {
@@ -895,7 +900,7 @@ func (c *Config) validateDevHeaders() error {
 			return fmt.Errorf("dev.headers: %q is not an HTTP header's name", name)
 		}
 		canonical := textproto.CanonicalMIMEHeaderKey(name)
-		if slices.Contains(devServerHeaders, canonical) {
+		if ServerHeader(canonical) {
 			return fmt.Errorf("dev.headers: %s is the dev server's own", canonical)
 		}
 		if other, ok := seen[canonical]; ok {

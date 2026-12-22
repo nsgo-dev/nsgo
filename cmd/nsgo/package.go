@@ -7,12 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -129,9 +127,8 @@ func hashedFileName(name, file string) (string, error) {
 	return strings.TrimSuffix(name, ext) + "." + hex.EncodeToString(h.Sum(nil))[:10] + ext, nil
 }
 
-// hashed matches the names hashedName gives: a content hash before the
-// extension, or at the end of a name without one.
-var hashed = regexp.MustCompile(`\.[0-9a-f]{10}(\.[A-Za-z0-9]+)?(/|$)`)
+// hashed matches the names hashedName gives, a content hash before the extension or at the end of a name without one, and their compressed copies, such as a module's .wasm.gzip and .wasm.br.
+var hashed = regexp.MustCompile(`\.[0-9a-f]{10}(\.[A-Za-z0-9]+)*(/|$)`)
 
 // webManifest is a site's manifest.webmanifest, which lets browsers
 // install it as an app.
@@ -248,33 +245,13 @@ func copyHashedResources(p *project, dir string) (map[string]string, error) {
 	return names, err
 }
 
-// serveSite serves a published site from dir on this machine, with the
-// cache headers a CDN should send: named files for good, the page and
-// manifest checked each time.
+// serveSite serves a published site from dir on a free loopback port and opens it, as build -run does, with the headers nsgo serve sends (siteHandler).
 func serveSite(ctx context.Context, dir string) error {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
 	}
-	files := webFiles(dir)
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if hashed.MatchString(r.URL.Path) {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-		files.ServeHTTP(w, r)
-	})}
-	stop := context.AfterFunc(ctx, func() { srv.Close() })
-	defer stop()
-	url := fmt.Sprintf("http://%s/", ln.Addr())
-	note("%s (interrupt to stop)", link(url))
-	name, args := openCommand(url)
-	exec.Command(name, args...).Start()
-	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
+	return serveWeb(ctx, ln, siteHandler(dir, nil), true)
 }
 
 // runnable reports whether this machine runs target's package with -run.

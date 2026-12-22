@@ -15,6 +15,24 @@ import (
 	"time"
 )
 
+// listenFixed listens on addr and no other port, for a server that must not move: nsgo dev's with -strict-port, and nsgo serve's. On macOS and the BSDs a listener on every interface binds beside one on a loopback address, since Go sets SO_REUSEADDR, and the loopback URL the server prints would then reach the other server; so on every interface it first checks loopback is free. It checks before it listens, as on Linux its own listener would hold loopback. Port 0 takes any free port.
+func listenFixed(addr *net.TCPAddr) (*net.TCPListener, error) {
+	if addr.Port != 0 && (addr.IP == nil || addr.IP.IsUnspecified()) {
+		if err := loopbackInUse(addr.Port); err != nil {
+			return nil, err
+		}
+	}
+	return net.ListenTCP("tcp", addr)
+}
+
+// heldBy is ", held by name (pid N)," naming the process listening on port, for the error of a server that cannot take it, or "" when the platform cannot tell.
+func heldBy(port int) string {
+	if holder := portHolder(port); holder != "" {
+		return ", held by " + holder + ","
+	}
+	return ""
+}
+
 // loopbackInUse returns the error of listening on port at 127.0.0.1 or ::1 when another socket holds it there, or nil; a machine without IPv6 fails the second for another reason, which does not count.
 func loopbackInUse(port int) error {
 	for _, a := range []struct{ network, host string }{{"tcp4", "127.0.0.1"}, {"tcp6", "::1"}} {
@@ -28,7 +46,7 @@ func loopbackInUse(port int) error {
 	return nil
 }
 
-// portHolder names the process listening on TCP port on this machine, as "name (pid N)", for -strict-port's error, or "" when the platform cannot tell: lsof on macOS and Linux, which on Linux may miss another user's processes, and netstat with tasklist on Windows.
+// portHolder names the process listening on TCP port on this machine, as "name (pid N)", for the error of a server that cannot take it, or "" when the platform cannot tell: lsof on macOS and Linux, which on Linux may miss another user's processes, and netstat with tasklist on Windows.
 func portHolder(port int) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

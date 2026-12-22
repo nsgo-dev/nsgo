@@ -79,6 +79,12 @@ await mount(null, url.href, { config });
 
 Allow CORS from the page's origin. [Embedding](embedding.md#web) mounts into an element instead.
 
+To run a finished build as a host serves it, such as for end-to-end tests or a preview environment, use `nsgo serve`. It serves the folder with the module negotiation of `nsgo dev`, the cache headers below and each `-header` on every response, the module and its compressed copies included. It listens on `-addr` (`127.0.0.1:8080` by default) alone, and exits with an error naming what holds the port rather than move to another:
+
+```sh
+nsgo serve -addr 127.0.0.1:5184 -header "Content-Security-Policy: frame-ancestors https://portal.example" dist/Game-1.0.0-web
+```
+
 ## Caching and repeat visits
 
 A release names generated assets by their content. The browser therefore downloads the module again only when the release changes: no separate version endpoint or client-side cache is needed. Configure each host that serves the files, a CDN included:
@@ -137,7 +143,7 @@ web:
 
 `script` accepts `src` plus `type`, `async`, `defer`, `nomodule`, `integrity`, `crossorigin`, `referrerpolicy`, `fetchpriority` and `data-*` attributes; `meta` takes one of `name`, `property` or `http-equiv` with `content` and optional `media`; `link` takes `rel`, `href` and standard link attributes.
 
-A `<meta>` cannot set what only a response header can, such as a Content-Security-Policy's `frame-ancestors`, or `Cross-Origin-Opener-Policy`, and it covers the page alone, not the `.wasm` or the worker. Under `nsgo dev`, put those in `dev.headers`, which the dev server sends with the page, the `.wasm` and its chunks, the worker and resources, so the app runs under the policy of the site that embeds it; in production, the host that serves the build sets them:
+A `<meta>` cannot set what only a response header can, such as a Content-Security-Policy's `frame-ancestors`, or `Cross-Origin-Opener-Policy`, and it covers the page alone, not the `.wasm` or the worker. Under `nsgo dev`, put those in `dev.headers`, which the dev server sends with the page, the `.wasm` and its chunks, the worker and resources, so the app runs under the policy of the site that embeds it; `nsgo serve -header` sends them with a finished build, and in production the host that serves the build sets them:
 
 ```yaml
 dev:

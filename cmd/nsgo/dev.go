@@ -691,23 +691,17 @@ func startDevServer(host string, port int, strict bool) (*devServer, error) {
 		return nil, err
 	}
 	var ln *net.TCPListener
-	// On macOS and the BSDs a listener on every interface binds beside one on a loopback address, since Go sets SO_REUSEADDR, and the URL nsgo dev prints, 127.0.0.1, would then reach the other server; so a strict server on every interface first checks loopback is free. It checks before it listens, as on Linux its own listener would hold loopback.
-	if strict && port != 0 && (addr.IP == nil || addr.IP.IsUnspecified()) {
-		err = loopbackInUse(port)
-	}
-	if err == nil {
+	if strict {
+		ln, err = listenFixed(addr)
+	} else {
 		for ; addr.Port <= min(port+100, 65535); addr.Port++ {
-			if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 || strict {
+			if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 {
 				break
 			}
 		}
 	}
 	if err != nil && strict && port != 0 {
-		held := ""
-		if holder := portHolder(port); holder != "" {
-			held = ", held by " + holder + ","
-		}
-		return nil, fmt.Errorf("the dev server cannot listen on port %d%s and -strict-port or dev.strict_port keeps it from moving to another: %w", port, held, err)
+		return nil, fmt.Errorf("the dev server cannot listen on port %d%s and -strict-port or dev.strict_port keeps it from moving to another: %w", port, heldBy(port), err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("listen for the dev server at %s: %w", bind, err)
