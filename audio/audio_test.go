@@ -34,7 +34,8 @@ func TestASoundPlaysOnATap(t *testing.T) {
 		})
 		return core.View{TestID: "pad", Class: "size-12", OnPress: func(core.PressEvent) {
 			click.Play(audio.Voice{})
-			click.Play(audio.Voice{Volume: 0.5, Rate: 1.2, Loop: true})
+			// The loop repeats 10 to 60 ms of the click, before the padding an encoder left after it.
+			click.Play(audio.Voice{Volume: 0.5, Rate: 1.2, Loop: true, LoopStart: 10 * time.Millisecond, LoopEnd: 60 * time.Millisecond})
 		}}
 	}, playsAudio, func(a *nsgotest.App) {
 		a.AudioDurations = map[string]time.Duration{"asset:sounds/click.wav": 80 * time.Millisecond, "asset:sounds/long.wav": time.Minute}
@@ -47,7 +48,7 @@ func TestASoundPlaysOnATap(t *testing.T) {
 		t.Fatalf("%d sounds decoded", len(app.Sounds))
 	}
 	s := app.Sounds[0]
-	if s.Source.URI != "asset:sounds/click.wav" || !slices.Equal(s.Plays, []audio.Voice{{Volume: 1, Rate: 1}, {Volume: 0.5, Rate: 1.2, Loop: true}}) {
+	if s.Source.URI != "asset:sounds/click.wav" || !slices.Equal(s.Plays, []audio.Voice{{Volume: 1, Rate: 1}, {Volume: 0.5, Rate: 1.2, Loop: true, LoopStart: 10 * time.Millisecond, LoopEnd: 60 * time.Millisecond}}) {
 		t.Fatalf("plays %+v", s)
 	}
 	if !app.Sounds[1].Unloaded {

@@ -92,9 +92,7 @@ func (m *soundMixer) pauseVoice(index int) {
 		frames := int(elapsed.Seconds() * float64(voice.play.rate) * soundRate)
 		total := len(voice.play.pcm) / soundFrameBytes
 		if voice.play.loop {
-			if total > 0 {
-				voice.play.skip = (voice.play.skip + frames) % total
-			}
+			voice.play.skip = voice.play.looped(frames)
 		} else {
 			if frames >= total {
 				m.finishVoice(*voice)
@@ -161,7 +159,7 @@ func (m *soundMixer) reconnectVoice(index int, rate float32) {
 	play := voice.play
 	if play.loop {
 		// A looping voice resumes its copies from where the current one is.
-		play.skip = (play.skip + frames) % total
+		play.skip = play.looped(frames)
 	} else {
 		if frames >= total {
 			return // the source finished and only the output buffer remains

@@ -76,6 +76,18 @@ type xaBuffer struct {
 	tail        [20 + unsafe.Sizeof(uintptr(0))]byte
 }
 
+// loop has the buffer of sound repeat from start to end until its voice stops, as driver.AudioLoopFrames keeps them inside it. The tail is PlayBegin, PlayLength, LoopBegin, LoopLength and LoopCount, in frames: the first pass plays from PlayBegin to the loop's end and each after it from LoopBegin, and a LoopLength of 0 loops on to the end of the buffer. The buffer stays queued until the voice stops, so the voice never goes idle on its own.
+func (b *xaBuffer) loop(sound *winSound, start, end time.Duration) {
+	const loopInfinite = 255 // XAUDIO2_LOOP_INFINITE
+	total := int(sound.size) / (4 * max(1, int(sound.format.channels)))
+	from, to := driver.AudioLoopFrames(start, end, total, int(sound.format.rate))
+	binary.LittleEndian.PutUint32(b.tail[8:], uint32(from))
+	if to < total {
+		binary.LittleEndian.PutUint32(b.tail[12:], uint32(to-from))
+	}
+	binary.LittleEndian.PutUint32(b.tail[16:], loopInfinite)
+}
+
 func openSoundOutput() (_ *soundOutput, err error) {
 	audioOutputOpens.Add(1)
 	const apartmentThreaded = 2
@@ -234,9 +246,7 @@ func (s *soundOutput) play(id uint32, sound *winSound, request *driver.AudioRequ
 	voice := v.voice
 	buffer := xaBuffer{flags: xaEndOfStream, size: sound.size, data: sound.data}
 	if request.Loop {
-		// LoopCount follows PlayBegin, PlayLength, LoopBegin and LoopLength, whose zeros loop the whole buffer. The buffer stays queued until the voice stops, so the voice never goes idle on its own.
-		const loopInfinite = 255 // XAUDIO2_LOOP_INFINITE
-		binary.LittleEndian.PutUint32(buffer.tail[16:], loopInfinite)
+		buffer.loop(sound, request.LoopStart, request.LoopEnd)
 	}
 	if failed(voice.callF(xaVoiceVolume, 1, f32(request.Volume), 0)) || failed(voice.callF(xaVoiceRate, 1, f32(request.Rate), 0)) || failed(s.pan(v, request.Pan)) ||
 		failed(voice.call(xaVoiceSubmit, uintptr(unsafe.Pointer(&buffer)), 0)) || failed(voice.call(xaVoiceStart, 0, 0)) {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -39,7 +40,7 @@ api.createWebAudioContext = () => {
   ctx.decodeAudioData = (ab, ok, fail) => later(() => {
     const bytes = new Uint8Array(ab)
     if (bytes[0] === 0xee) fail({ errMsg: 'decodeAudioData:fail bad data' })
-    else ok({ duration: bytes.length / 10, length: bytes.length * 100, numberOfChannels: 2 })
+    else ok({ duration: bytes.length / 10, length: bytes.length * 100, sampleRate: 1000, numberOfChannels: 2 })
   })
   ctx.createBuffer = (channels, frames, rate) => {
     const b = { channels, frames, rate, data: [] }
@@ -707,4 +708,35 @@ func TestMiniGamePlaybackPauseResumeAndMono(t *testing.T) {
 	if resumedStart.Length() < 2 || resumedStart.Index(1).Float() != 1.0 {
 		t.Fatalf("resumed source start args = %v, want offset 1.0", resumedStart)
 	}
+}
+
+// TestMiniGameSoundLoopsARegion loops a playback of a 3 s sound from 0.5 s to 2 s, as a looping effect does before the padding its encoder left: the buffer source repeats that region, and a pause 2.6 s in resumes 1.1 s in, 0.6 s past the region's start; a playback without a region loops the whole buffer.
+func TestMiniGameSoundLoopsARegion(t *testing.T) {
+	h := newAudioHarness(t)
+	h.do(1, loadData(make([]byte, 30))) // 3.0s
+	h.wait(1, driver.AudioLoaded)
+	ctx := h.api.Get("contexts").Index(0)
+	ctx.Set("currentTime", 10.0)
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 1, Rate: 1, Loop: true, LoopStart: 500 * time.Millisecond, LoopEnd: 2 * time.Second})
+	region := func(what string, source js.Value, start, end float64) {
+		t.Helper()
+		from, to := source.Get("loopStart"), source.Get("loopEnd")
+		if !source.Get("loop").Bool() || from.Type() != js.TypeNumber || to.Type() != js.TypeNumber || from.Float() != start || to.Float() != end {
+			t.Fatalf("%s loops from %v to %v, want %v to %v", what, source.Get("loopStart"), source.Get("loopEnd"), start, end)
+		}
+	}
+	sources := ctx.Get("sources")
+	region("the playback", sources.Index(0), 0.5, 2)
+
+	ctx.Set("currentTime", 12.6)
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 1})
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 1})
+	resumed := sources.Index(sources.Length() - 1)
+	region("the resumed playback", resumed, 0.5, 2)
+	if started := resumed.Get("started"); started.Length() < 2 || math.Abs(started.Index(1).Float()-1.1) > 1e-9 {
+		t.Fatalf("the resumed playback started at %v, want 1.1 s, inside its region", started)
+	}
+
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 2, Volume: 1, Rate: 1, Loop: true})
+	region("a playback without a region", sources.Index(sources.Length()-1), 0, 3)
 }

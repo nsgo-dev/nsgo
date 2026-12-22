@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## Audio in loop
 
-`audio.Voice.Loop` ripete un suono. Per una musica con introduzione, imposta `audio.PlayerOptions.LoopStart` e chiama `SetLoop(true)`: i passaggi successivi partono da lì. `LoopEnd` chiude ogni passaggio prima, per esempio alla fine musicale di un AAC o di un MP3, che l'encoder riempie di silenzio. La maggior parte delle piattaforme va in loop senza pause.
+`audio.Voice.Loop` ripete un suono, e `LoopStart` e `LoopEnd` della voce ne ripetono solo quella parte, per esempio un effetto in loop prima del silenzio aggiunto dal suo encoder AAC o MP3 (Android ripete il suono intero). Per una musica con introduzione, imposta `audio.PlayerOptions.LoopStart` e chiama `SetLoop(true)`: i passaggi successivi partono da lì. `LoopEnd` chiude ogni passaggio prima, per esempio alla fine musicale di un AAC o di un MP3, che l'encoder riempie di silenzio. La maggior parte delle piattaforme va in loop senza pause.
 
 ## Tempistica audio
 

@@ -32,7 +32,7 @@ type AudioCommand uint8
 const (
 	// AudioLoad has the platform read sound Count's Source, failing with AudioQuotaExceeded past MaxBytes, and decode at most MaxDuration of it into memory, reporting AudioLoaded or AudioFailure.
 	AudioLoad AudioCommand = iota
-	// AudioPlay starts a playback of sound Count at Volume, Rate and Pan over those playing. A nonzero Playback gets AudioPlaybackEnded when it stops.
+	// AudioPlay starts a playback of sound Count at Volume, Rate and Pan over those playing, repeating from LoopStart at LoopEnd when Loop is set. A nonzero Playback gets AudioPlaybackEnded when it stops.
 	AudioPlay
 	// AudioStop stops every playback of sound Count.
 	AudioStop
@@ -99,7 +99,7 @@ type AudioRequest struct {
 	Volume, Rate, Pan float32
 	// StartAt is AudioPlay's scheduled start in the engine clock's time.
 	StartAt time.Time
-	// Loop repeats a playback of a sound or a player. A player uses LoopStart and LoopEnd from AudioOpen, repeating from LoopStart once it reaches LoopEnd (AudioLoopEnd), and sends no AudioEnded while it loops.
+	// Loop repeats a playback of a sound or a player, from LoopStart once it reaches LoopEnd: a player's from AudioOpen (AudioLoopEnd), which sends no AudioEnded while it loops, and a sound playback's from AudioPlay, which keeps them inside its decoded buffer (AudioLoopFrames).
 	Loop               bool
 	LoopStart, LoopEnd time.Duration
 	// Session is a player's: what it does to other apps' audio while it plays. Sounds mix with other apps' audio.
@@ -130,6 +130,31 @@ func AudioLoopEnd(start, end, duration time.Duration) time.Duration {
 		return duration
 	}
 	return end
+}
+
+// AudioLoopFrames is a looping sound playback's region in a decoded buffer of total frames at rate frames a second: from, LoopStart's frame, and to, LoopEnd's, kept inside the buffer as AudioLoopStart and AudioLoopEnd keep them, so zero values, or a region that rounds to no frame, give the whole buffer, 0 to total.
+func AudioLoopFrames(start, end time.Duration, total, rate int) (from, to int) {
+	frame := func(d time.Duration) int64 {
+		return int64(d/time.Second)*int64(rate) + int64(d%time.Second)*int64(rate)/int64(time.Second)
+	}
+	if f := frame(start); start > 0 && f < int64(total) {
+		from = int(f)
+	}
+	if t := frame(end); end > 0 && t > int64(from) && t < int64(total) {
+		return from, int(t)
+	}
+	return from, total
+}
+
+// AudioLoopAt is where a loop over start to end is once it has played to pos from its beginning, in seconds or frames: pos itself until it reaches end, the first pass playing from 0, then as far past start as pos went past end, modulo the loop's length. It is exact for whole frames.
+func AudioLoopAt(pos, start, end float64) float64 {
+	if pos < end {
+		return pos
+	}
+	if end <= start {
+		return start
+	}
+	return start + math.Mod(pos-end, end-start)
 }
 
 // AudioPhase is what an EventAudio reports of a sound or a player.
