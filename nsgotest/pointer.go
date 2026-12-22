@@ -947,7 +947,7 @@ func (a *App) countMouseClick(button driver.MouseButton, targetID driver.NodeID,
 	return st.count
 }
 
-// BlurWindow simulates the window losing focus (resign key / blur), releasing every held key and held mouse button just as desktop and web platforms do on focus loss.
+// BlurWindow simulates the window losing the focus to another app (resign key / blur), releasing every held key and held mouse button just as desktop and web platforms do on focus loss. Headless, the app's Lifecycle also turns from active to inactive in its own scope and every window, as the desktops and the web report it for the whole app, keeping the rest of the environment and a window in the background there, until FocusWindow gives the focus back. On a target the test host only releases held input and hides a HideOnBlur panel, leaving Lifecycle to the platform.
 func (a *App) BlurWindow() {
 	a.t.Helper()
 	a.step("blurWindow()")
@@ -981,7 +981,40 @@ func (a *App) BlurWindow() {
 			}
 		}
 	}
+	a.reportLifecycle(driver.LifecycleActive, driver.LifecycleInactive)
 	a.done()
+}
+
+// FocusWindow simulates the window taking the focus back after BlurWindow, as clicking it does. Headless, the app's Lifecycle turns from inactive to active again in its own scope and every window, keeping the rest of the environment and a window in the background there. On a target it does nothing, as BlurWindow leaves Lifecycle to the platform there.
+func (a *App) FocusWindow() {
+	a.t.Helper()
+	a.step("focusWindow()")
+	if a.target == nil {
+		a.reportLifecycle(driver.LifecycleInactive, driver.LifecycleActive)
+	}
+	a.done()
+}
+
+// reportLifecycle reports the app's environment again with its Lifecycle from changed to to, as a platform does when the app loses or takes the focus: to the app's own surface and every window, through surfaceEnv, so each window keeps its own state, such as a minimized window's background, and the rest of the environment stays as it was. Every window reads the change, since the desktops report the focus for the whole app.
+func (a *App) reportLifecycle(from, to driver.Lifecycle) {
+	m := a
+	if a.owner != nil {
+		m = a.owner
+	}
+	if m.env == nil || m.env.Lifecycle != from {
+		return
+	}
+	m.env.Lifecycle = to
+	if m.appTree == nil {
+		m.tree.SetEnvironment(*m.env)
+		return
+	}
+	m.appTree.SetEnvironment(*m.env)
+	for _, surface := range m.appTree.Surfaces() {
+		if !surface.Closed() {
+			surface.SetEnvironment(m.surfaceEnv(surface, *m.env))
+		}
+	}
 }
 
 // revealViewport excludes an unrelated native view covering a viewport edge, such as a tab bar. Scroll gestures start in the remaining visible area; an outer scroll can reveal an entirely covered inner viewport.

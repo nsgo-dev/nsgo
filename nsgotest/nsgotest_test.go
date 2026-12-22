@@ -1557,6 +1557,46 @@ func TestOneWindowsEnvironment(t *testing.T) {
 	}
 }
 
+// A window's BlurWindow reports the whole app inactive, its own scope and every window, as the desktops report the app's focus, and FocusWindow active again, a minimized window kept in the background and a window's own environment kept (#5379).
+func TestBlurWindowReportsEveryWindowInactive(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var app, main, settings *core.Env
+	a := StartApp(t, func(cx *core.Scope) {
+		app = cx.Env()
+		desktop.OpenWindow(cx, desktop.WindowOptions{Width: 200, Height: 100, Title: "Settings"}, func(cx *core.Scope) core.Node {
+			settings = cx.Env()
+			return core.Text{Content: "settings"}
+		})
+		cx.SetMainView(func(cx *core.Scope) core.Node {
+			main = cx.Env()
+			return core.Text{Content: "main", TestID: "main"}
+		})
+	}, Environment(core.Environment{OS: core.OSMacOS}))
+	a.Find("id:main")
+	a.SetWindowEnvironment("Settings", func(env *core.Environment) { env.Dark = true })
+
+	a.Surface("title:Settings").BlurWindow()
+	if app.Lifecycle() != core.LifecycleInactive || main.Lifecycle() != core.LifecycleInactive || settings.Lifecycle() != core.LifecycleInactive || !settings.Dark() {
+		t.Fatalf("after BlurWindow: app %v, main %v, settings %v, settings dark %v; want all inactive, Settings still dark", app.Lifecycle(), main.Lifecycle(), settings.Lifecycle(), settings.Dark())
+	}
+	a.FocusWindow()
+	if app.Lifecycle() != core.LifecycleActive || main.Lifecycle() != core.LifecycleActive || settings.Lifecycle() != core.LifecycleActive || !settings.Dark() {
+		t.Fatalf("after FocusWindow: app %v, main %v, settings %v, settings dark %v; want all active, Settings still dark", app.Lifecycle(), main.Lifecycle(), settings.Lifecycle(), settings.Dark())
+	}
+
+	a.SetWindowEnvironment("", func(env *core.Environment) { env.Lifecycle, env.Minimized = core.LifecycleBackground, true })
+	a.BlurWindow()
+	if main.Lifecycle() != core.LifecycleBackground || !main.Minimized() || settings.Lifecycle() != core.LifecycleInactive {
+		t.Fatalf("after BlurWindow: main %v, minimized %v, settings %v; want the minimized main window in the background, Settings inactive", main.Lifecycle(), main.Minimized(), settings.Lifecycle())
+	}
+	a.FocusWindow()
+	if main.Lifecycle() != core.LifecycleBackground || !main.Minimized() || settings.Lifecycle() != core.LifecycleActive || app.Lifecycle() != core.LifecycleActive {
+		t.Fatalf("after FocusWindow: main %v, minimized %v, settings %v, app %v; want the minimized main window in the background, the rest active", main.Lifecycle(), main.Minimized(), settings.Lifecycle(), app.Lifecycle())
+	}
+}
+
 // A native window handle set with SetEnvironment reaches no window, as each window's is its own, and SetWindowEnvironment gives one window its handle alone (#2827).
 func TestNativeWindowHandleIsEachWindowsOwn(t *testing.T) {
 	if Target() != "" {

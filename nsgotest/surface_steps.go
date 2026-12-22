@@ -237,6 +237,12 @@ func (s *Surface) BlurWindow() {
 	s.open().BlurWindow()
 }
 
+// FocusWindow delegates to App.FocusWindow in this surface.
+func (s *Surface) FocusWindow() {
+	s.app.t.Helper()
+	s.open().FocusWindow()
+}
+
 // SelectText delegates to App.SelectText in this surface.
 func (s *Surface) SelectText(selector string, box core.Bounds) {
 	s.app.t.Helper()

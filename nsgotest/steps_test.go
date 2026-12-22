@@ -206,6 +206,35 @@ func TestBlurWindowReleasesNamedAndPhysicalKeys(t *testing.T) {
 	}
 }
 
+// BlurWindow reports the app inactive headless, as the web and the desktops report a window that lost the focus, and FocusWindow active again, the rest of the environment kept (#5379).
+func TestBlurWindowReportsTheAppInactive(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	var env *core.Env
+	app := Start(t, func(cx *core.Scope) core.Node {
+		env = cx.Env()
+		return core.Text{ContentFunc: func() string { return env.Lifecycle().String() }, TestID: "lifecycle"}
+	}, Environment(core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, Dark: true}))
+	app.BlurWindow()
+	if got := app.Find("id:lifecycle").Text; env.Lifecycle() != core.LifecycleInactive || got != "inactive" || !env.Dark() || env.OS() != core.OSWeb {
+		t.Fatalf("after BlurWindow: lifecycle %v, shown %q, dark %v, OS %v; want inactive with the rest kept", env.Lifecycle(), got, env.Dark(), env.OS())
+	}
+	app.FocusWindow()
+	if got := app.Find("id:lifecycle").Text; env.Lifecycle() != core.LifecycleActive || got != "active" || !env.Dark() || env.OS() != core.OSWeb {
+		t.Fatalf("after FocusWindow: lifecycle %v, shown %q, dark %v, OS %v; want active with the rest kept", env.Lifecycle(), got, env.Dark(), env.OS())
+	}
+	app.SetEnvironment(core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, Lifecycle: core.LifecycleBackground})
+	app.BlurWindow()
+	if env.Lifecycle() != core.LifecycleBackground {
+		t.Fatalf("BlurWindow moved a hidden app to %v; want it kept in the background", env.Lifecycle())
+	}
+	app.FocusWindow()
+	if env.Lifecycle() != core.LifecycleBackground {
+		t.Fatalf("FocusWindow moved a hidden app to %v; want it kept in the background", env.Lifecycle())
+	}
+}
+
 // TestKeysDownHearsKeysNoViewHears holds the keys a frame loop reads to follow KeyDown and KeyUp with no view that hears keys focused, once a read asked for every key, and to leave out those typed into a field (#1046).
 func TestKeysDownHearsKeysNoViewHears(t *testing.T) {
 	var held string
