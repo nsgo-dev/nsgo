@@ -52,7 +52,7 @@ Move big resources into `subpackages`, by file, folder or pattern under `resourc
 A game that compiles shaders or uses `gpu` draws through WebGL 2. Other games draw in 2D and are about 0.5 MB smaller. Set `webgl: false` or `true` to choose yourself.
 
 - WeChat on iOS has WebGL 2 only in high-performance mode: enable it for the game in the MP console, set `ios_high_performance: true`, and test on an iPhone.
-- Where WebGL 2 fails, shaders draw nothing and `Env.SupportsGPU()` is false.
+- Where WebGL 2 fails, shaders draw nothing, and `Env.SupportsGPU()` and `Env.SupportsCanvasShaders()` are false.
 
 ## Networking
 
