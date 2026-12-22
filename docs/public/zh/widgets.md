@@ -89,6 +89,12 @@ widget.Entry{
 
 `widget.Primary`、`Secondary` 和 `Accent` 跟随外观。
 
+在 iOS 17、macOS 14 及以上，可以将 `Symbol.Effect` 设为 `widget.Pulse`、`widget.VariableColor`、`widget.Bounce` 或 `widget.Replace`。`Bounce` 和 `Replace` 在符号名称变化时触发，是否播放动画由系统决定。
+
+数字变化时，可将 `Text.Transition` 或 `Date.Transition` 设为 `widget.NumericText`；显示的字符串不变、仅颜色或字号变化时，可使用 `widget.Interpolate`。如果字符串发生变化，SwiftUI 会改用透明度过渡。
+
+要让进度条或圆环随时间推移自动填充，可为 `Progress` 或 `Gauge` 指定 `Start` 和 `End`（`time.Time`）。在 iOS 16.1、macOS 13 及以上，系统会自行推进进度，无需新条目；Android、旧系统以及缺失或倒置的区间会回退使用 `Value`。
+
 ## 按钮
 
 `widget.Button` 在 iOS 17、macOS 14 及以上运行 `widget.OnAction`，不打开应用。请在 `main` 中、`nsgo.Run` 之前注册处理函数，并在返回前调用 `widget.Update`：

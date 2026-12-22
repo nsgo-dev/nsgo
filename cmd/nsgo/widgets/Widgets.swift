@@ -503,7 +503,7 @@ struct NodeView: View {
             let interval = Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: end)
             let timer = ProgressView(timerInterval: interval, countsDown: false)
                 .labelsHidden()
-                .tint(node.color?.color(scheme))
+                .tint(node.color?.color(scheme) ?? .primary)
             if node.t == "gauge" {
                 timer.progressViewStyle(.circular)
             } else {

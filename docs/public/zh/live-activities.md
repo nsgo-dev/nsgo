@@ -48,6 +48,8 @@ widget.ActivityContent{
 }
 ```
 
+在 iOS 17 及以上，活动变化时可使用[小组件效果与过渡](widgets.md#视图)，例如用 `widget.Text{Content: steps, Transition: widget.NumericText}` 显示步数。在 iOS 16.1 及以上，`widget.Gauge{Start: departure, End: arrival}` 会随时间推移自动填充，无需调用 `Update`。在 Android 上，请通过活动的 `Progress` 和 `ShowProgress` 显示通知进度。
+
 `URL` 在点按时打开应用。
 
 ## 点按
