@@ -13,6 +13,8 @@ import (
 // Env.CanRenderDrawings says whether the platform can; elsewhere done receives
 // an error with CodeUnavailable without asking the platform.
 //
+// Record d with cx.NewDrawing, which measures text with the platform's engine, so its centered, end-aligned and wrapped text is placed as a Canvas places it.
+//
 // Size and scale must be finite and positive, with at most 16 Mi output pixels.
 // The drawing must have resolved its view paints and animation slots; image
 // access rules of cx's owner apply to any images d draws.

@@ -207,4 +207,14 @@ Use `core.LoadShaderIR` / `core.MustLoadShaderIR` for view, canvas and effect sh
 
 ## Exporting a drawing
 
-`cx.RenderDrawing(d, size, scale, done)` turns a drawing into an `image.Image` without a window, ready to save as PNG. `cx.Env().CanRenderDrawings()` says whether the platform supports it.
+`cx.RenderDrawing(d, size, scale, done)` turns a drawing into an `image.Image` without a window, ready to save as PNG. `cx.Env().CanRenderDrawings()` says whether the platform supports it. Record the drawing with `cx.NewDrawing()`, which measures text with the platform's fonts as a canvas does, so centered and wrapped text lands where it would on screen.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

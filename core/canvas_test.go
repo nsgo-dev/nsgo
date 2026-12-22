@@ -36,6 +36,38 @@ func TestScopeTextMeasurementsFollowFontChanges(t *testing.T) {
 	}
 }
 
+func TestScopeNewDrawingAlignsTextAsACanvas(t *testing.T) {
+	// The tree's engine lays text out twice as wide as the approximation, so a drawing that approximated would place centered text elsewhere.
+	registered := true
+	font := Font{Size: 32}
+	// record draws the label and returns its text op, the last.
+	record := func(d *Drawing) driver.DrawOp {
+		d.SetTextAlign(TextAlignCenter).SetTextBaseline(BaselineMiddle).FillText("WIiiiil 1200", 300, 50, font)
+		return d.Ops[len(d.Ops)-1]
+	}
+	var scope *Scope
+	h := newHost(t, Size{Width: 600, Height: 100}, nil)
+	h.tree = NewTree(h.root, fontEngine{&registered})
+	h.tree.Resize(Size{Width: 600, Height: 100}, Geometry{})
+	h.tree.Mount(func(cx *Scope) Node {
+		scope = cx
+		return Canvas{TestID: "c", Style: Style{Width: Pt(600), Height: Pt(100)}, Draw: func(d *Drawing, _ Size) { record(d) }}
+	})
+	h.commit()
+	ops := h.find("c").canvas.drawing.Ops
+	want := ops[len(ops)-1]
+	got := record(scope.NewDrawing())
+	if got.X1 != want.X1 || got.Y1 != want.Y1 {
+		t.Fatalf("Scope.NewDrawing placed the text at (%v, %v), want the canvas's (%v, %v)", got.X1, got.Y1, want.X1, want.Y1)
+	}
+	if approx := record(NewDrawing(nil)); approx.X1 == want.X1 {
+		t.Fatalf("the approximation's X1 %v equals the engine's, so the test cannot tell them apart", approx.X1)
+	}
+	if got := record(NewRoot(RootOptions{}).NewDrawing()); got.X1 != record(NewDrawing(nil)).X1 {
+		t.Fatalf("Scope.NewDrawing outside a tree placed the text at %v, want the approximation's", got.X1)
+	}
+}
+
 func TestCanvasDrawsAgainWhenFontsChange(t *testing.T) {
 	for _, async := range []bool{false, true} {
 		name := "RegisterFont"
