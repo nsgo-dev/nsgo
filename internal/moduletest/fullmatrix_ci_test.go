@@ -87,10 +87,15 @@ func TestCrossTargetTestsRunInCI(t *testing.T) {
 						pkgs = append(pkgs, strings.TrimSuffix(field, "/..."))
 					}
 				}
+				matrix := matrixList(s.Env["NSGO_FULL_MATRIX"])
+				if strings.Contains(s.Run, ".github/scripts/scoped.sh matrix") {
+					// It builds whatever the change can affect, everything for a change to shared code.
+					matrix = []string{"1"}
+				}
 				steps = append(steps, step{
 					file: filepath.Base(path), name: s.Name,
 					only:     matrixList(only),
-					matrix:   matrixList(s.Env["NSGO_FULL_MATRIX"]),
+					matrix:   matrix,
 					packages: pkgs,
 				})
 			}

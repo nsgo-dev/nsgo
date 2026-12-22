@@ -1,8 +1,8 @@
 name: Test
 
 # Tests every package and the native backends. A pull request runs one job per system, so it takes few of the runners the organization's repositories share: changes, test on Linux, windows on Windows when the change can affect the Windows backend (changes.yml), apple on macOS when the change can affect Apple's targets, and Gallery (web), the gallery and the browser backend in Chromium. A docs-only pull request runs test alone, whose suite reads the docs.
-# The merge queue runs all of that and what a pull request skips: the Android emulator, the Apple simulators, the macOS live-window tests, the stress loops and performance scenarios, the Intel Mac terminal, and GStreamer 1.28 and glycin. A skipped job counts as passed, so a pull request still reaches the queue, and a failure there removes it from the batch. main takes the commits the queue tested as they are, so this does not run again on main. release.yml calls it with all-jobs, which runs every job whatever the change touches, before tagging a release.
-# Each job's package tests build its own system's target alone (internal/fullmatrix, which fails a test binary that builds another); the tests that build for other targets run once, in the job that covers them: the tool's web builds in Gallery (web), its other targets' in test, and the link tests in check.yml's Build and vet, or in test for all-jobs.
+# What a pull request skips, the Android emulator, the Apple simulators, the macOS live-window tests, the stress loops and performance scenarios, the Intel Mac terminal, and GStreamer 1.28 and glycin, runs with all-jobs, which the nightly run on main (daily-test.yml) and release.yml, before tagging a release, use, and in a merge group or a manual run. A skipped job counts as passed, so it never holds a pull request; all-jobs runs every job whatever the change touches.
+# Each job's package tests build its own system's target alone (internal/fullmatrix, which fails a test binary that builds another); the tests that build for other targets run once, in the job that covers them, for the targets and tag sets a pull request can affect (.github/scripts/changes.sh and scoped.sh) and for all of them otherwise: the tool's web builds in Gallery (web), its other targets' in test, and the link tests and the release without JSON v2 in check.yml's Build and vet, or in test for all-jobs.
 # Linux jobs run in ghcr.io containers (except the bare Cirun emulator jobs), and the jobs restore the Go and pinned-downloads caches that cache.yml saves on main (.github/actions).
 on:
   pull_request:
@@ -56,22 +56,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
-      # This job runs for a docs-only change too, as the suite reads the docs, but its builds for other targets do not.
-      - name: Detect docs-only pull request
+      # What the change can affect (changes.sh, as changes.yml decides it): this job runs for a docs-only change too, as the suite reads the docs, but its builds for other targets skip it, and what the change cannot affect (scoped.sh). Every other event builds everything.
+      - name: Decide what the change can affect
         id: scope
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          code=false
-          while IFS= read -r path; do
-            case "$path" in
-              "" | docs/* | changelog.d/* | *.md) ;;
-              *)
-                code=true
-                break ;;
-            esac
-          done <<< "$(git diff --name-only --no-renames HEAD^1 HEAD)"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name == 'pull_request' && 'pull_request' || 'all' }}
+        run: .github/scripts/changes.sh
       - name: Set up Go
         uses: ./.github/actions/setup-go
         with:
@@ -331,24 +321,27 @@ jobs:
         # cmd/nsgo (which compiles scratch modules) and examples/gallery run beside the other packages and exceed 20 minutes on 4-vCPU GitHub-hosted runners (which external fork PRs use), so give each package a 35-minute limit within the job's 90-minute ceiling.
         # -failfast ends the tests still running once one fails, so a red run reports the failure instead of the end of the suite.
         run: xvfb-run -a "$NSGO" test -failfast ./... -- -timeout=35m
-      # Test every package builds Linux alone (fullmatrix). The tool's tests that build for Android, Windows, macOS and iOS, or a module of their own, run here, where they find the JDK; the web's run in Gallery (web) and the link tests in check.yml's Build and vet. A pull request builds the primary architectures, and the merge queue, a manual run and all-jobs every target and tag set.
+      # Test every package builds Linux alone (fullmatrix). The tool's tests that build for Android, Windows, macOS and iOS, or a module of their own, run here, where they find the JDK, for every target and tag set the change can affect (scoped.sh); the web's run in Gallery (web) and the link tests in check.yml's Build and vet.
       - name: Test the tool's builds for other targets
         if: steps.scope.outputs.code != 'false'
         env:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
           NSGO_REQUIRE_JDK: '1'
-          NSGO_FULL_MATRIX: ${{ (inputs.all-jobs || github.event_name != 'pull_request') && '1' || 'darwin/arm64,windows/amd64,android/arm64,ios/arm64,js/wasm,modules' }}
           NSGO_FULL_MATRIX_ONLY: android,windows,darwin,ios,linux,modules
-        run: xvfb-run -a "$NSGO" test -failfast ./cmd/nsgo -- -timeout=35m
-      # Releases and the daily run, which run no check.yml, run the link tests that its Build and vet runs for the merge queue.
+        run: |
+          set -euo pipefail
+          NSGO_FULL_MATRIX=$(.github/scripts/scoped.sh matrix)
+          export NSGO_FULL_MATRIX
+          xvfb-run -a "$NSGO" test -failfast ./cmd/nsgo -- -timeout=35m
+      # Releases and the nightly run, which run no check.yml, run the link tests that its Build and vet runs for a pull request.
       - name: Test what other targets link
         if: inputs.all-jobs
         env:
           NSGO_FULL_MATRIX: '1'
           NSGO_FULL_MATRIX_ONLY: '1'
         run: '"$NSGO" test ./internal/moduletest'
-      # And the release without JSON v2 that its Build and vet builds for the merge queue.
+      # And the release without JSON v2 that its Build and vet builds.
       - name: Build a release without JSON v2
         if: inputs.all-jobs
         run: .github/scripts/build-release-without-jsonv2.sh
@@ -409,10 +402,10 @@ jobs:
           "$NSGO" test -target web -timeout 1m ./testdata/devtools-geometry
       - name: Test browser backend
         run: '"$NSGO" test -target web ./internal/platform/web'
-      # The tool's tests that build for the web (fullmatrix), MCP automation end to end included, run here beside Chromium; test.yml's test job builds Linux alone. The merge queue, a manual run and all-jobs add the tag sets beyond the default and nsgodev.
+      # The tool's tests that build for the web (fullmatrix), MCP automation end to end included, run here beside Chromium; test.yml's test job builds Linux alone. A change that can affect the web's builds (changes.yml) adds the tag sets beyond the default and nsgodev.
       - name: Test the tool's web builds
         env:
-          NSGO_FULL_MATRIX: ${{ (inputs.all-jobs || github.event_name != 'pull_request') && 'js,tags' || 'js' }}
+          NSGO_FULL_MATRIX: ${{ needs.changes.outputs.web != 'false' && 'js,tags' || 'js' }}
           NSGO_FULL_MATRIX_ONLY: js
         run: '"$NSGO" test ./cmd/nsgo ./cmd/nsgo/internal/wasmsplit -- -count=1 -timeout=25m'
       - name: Keep results and screenshots
@@ -689,8 +682,8 @@ jobs:
     # Skips a pull request that cannot affect Apple's targets (changes.yml) unless all-jobs is set; a failed changes job runs it. The tests that need a live window session run in apple-window instead: some of this pool's instances come up in the first-boot Setup Assistant, which holds activation (#2771).
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
     runs-on: macos-26
-    # At most 25 minutes over 63 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
-    timeout-minutes: 40
+    # At most 25 minutes over 63 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20), before it took the Apple vet from check.yml for pull requests and all-jobs.
+    timeout-minutes: 55
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -707,6 +700,10 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/nsgo" ./cmd/nsgo
           echo "NSGO=$RUNNER_TEMP/nsgo" >> "$GITHUB_ENV"
+      # check.yml's Build and vet (Apple) vets these for its own events; a pull request that can affect Apple's targets, and all-jobs, which releases and the nightly run use and which run no check.yml, vet them here, on the runner this job already holds.
+      - name: Build and vet iOS, tvOS and watchOS
+        if: github.event_name == 'pull_request' || inputs.all-jobs
+        run: '"$NSGO" check -target ios,ios_simulator,tvos,tvos_simulator,watchos,watchos_simulator'
       - name: Vet and test Apple packages
         # Tests that drive a live window run in apple-window, which has a session; here they would only fail on an instance that came up in Setup Assistant (#2771).
         # nsgotest builds the test-host files and the native tests beside them, such as the overlay panel's, which run nowhere else.

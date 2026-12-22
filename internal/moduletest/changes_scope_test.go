@@ -1,0 +1,102 @@
+package moduletest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// A pull request builds the targets and tag sets it can affect (.github/scripts/changes.sh and scoped.sh): code every platform shares builds everything, a docs-only change nothing, and a change to one platform's own code that platform alone.
+func TestChangeScope(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the scripts run under bash on Linux and macOS runners")
+	}
+	for _, tool := range []string{"bash", "git"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("no %s", tool)
+		}
+	}
+	root, err := filepath.Abs(moduleRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes := filepath.Join(root, ".github", "scripts", "changes.sh")
+	scoped := filepath.Join(root, ".github", "scripts", "scoped.sh")
+	all := "code=true apple=true windows=true windows_ime=true android=true web=true linux=true"
+	for _, tc := range []struct {
+		files                      []string
+		answers, matrix, secondary string
+	}{
+		{[]string{"core/view.go"}, all, "1", "macos_x64,windows_arm64,linux_arm64,tui_linux_arm64"},
+		{[]string{"cmd/nsgo/build.go"}, "code=true apple=true windows=true windows_ime=false android=true web=true linux=true", "1", "macos_x64,windows_arm64,linux_arm64,tui_linux_arm64"},
+		{[]string{"go.mod"}, all, "1", "macos_x64,windows_arm64,linux_arm64,tui_linux_arm64"},
+		{[]string{"internal/platform/android/runtime/src/Main.java"}, "code=true apple=false windows=true windows_ime=false android=true web=true linux=true", "windows,android,js,linux,tags,modules", "windows_arm64,linux_arm64,tui_linux_arm64"},
+		{[]string{"docs/public/en/testing.md", "changelog.d/x.md"}, "code=false apple=false windows=false windows_ime=false android=false web=false linux=false", "tags,modules", ""},
+		{[]string{"internal/platform/windows/window.go"}, "code=true apple=false windows=true windows_ime=true android=false web=false linux=false", "windows,tags,modules", "windows_arm64"},
+		{[]string{"internal/platform/linux/window.go"}, "code=true apple=false windows=false windows_ime=false android=true web=false linux=true", "android,linux,tags,modules", "linux_arm64,tui_linux_arm64"},
+		{[]string{"internal/platform/web/canvas.go", "internal/platform/miniprogram/app.go"}, "code=true apple=false windows=false windows_ime=false android=false web=true linux=false", "js,tags,modules", ""},
+		{[]string{"internal/platform/macos/window.go"}, "code=true apple=true windows=false windows_ime=false android=false web=false linux=false", "darwin,ios,tags,modules", "macos_x64"},
+	} {
+		repo := t.TempDir()
+		git := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+			cmd.Dir = repo
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+		git("init", "-q")
+		git("commit", "-q", "--allow-empty", "-m", "base")
+		for _, f := range tc.files {
+			path := filepath.Join(repo, filepath.FromSlash(f))
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			os.WriteFile(path, []byte("x\n"), 0o644)
+		}
+		git("add", "-A")
+		git("commit", "-q", "-m", "change")
+
+		envFile := filepath.Join(t.TempDir(), "env")
+		outFile := filepath.Join(t.TempDir(), "out")
+		cmd := exec.Command("bash", changes)
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(), "EVENT=pull_request", "GITHUB_OUTPUT="+outFile, "GITHUB_ENV="+envFile)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: changes.sh: %v\n%s", tc.files, err, out)
+		}
+		out, _ := os.ReadFile(outFile)
+		if got := strings.Join(strings.Fields(string(out)), " "); got != tc.answers {
+			t.Errorf("%v: changes.sh answers %q, want %q", tc.files, got, tc.answers)
+		}
+		data, _ := os.ReadFile(envFile)
+		env := append(os.Environ(), strings.Fields(string(data))...)
+		run := func(args ...string) string {
+			cmd := exec.Command("bash", append([]string{scoped}, args...)...)
+			cmd.Env = env
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("%v: scoped.sh %v: %v", tc.files, args, err)
+			}
+			return strings.TrimSpace(string(out))
+		}
+		if got := run("matrix"); got != tc.matrix {
+			t.Errorf("%v: scoped.sh matrix = %q, want %q", tc.files, got, tc.matrix)
+		}
+		if got := run("targets", "macos_x64,windows_arm64,linux_arm64,tui_linux_arm64"); got != tc.secondary {
+			t.Errorf("%v: scoped.sh targets = %q, want %q", tc.files, got, tc.secondary)
+		}
+	}
+	// Every other event builds everything.
+	outFile := filepath.Join(t.TempDir(), "out")
+	cmd := exec.Command("bash", changes)
+	cmd.Env = append(os.Environ(), "EVENT=all", "GITHUB_OUTPUT="+outFile, "GITHUB_ENV=")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("changes.sh for another event: %v\n%s", err, out)
+	}
+	if out, _ := os.ReadFile(outFile); strings.Join(strings.Fields(string(out)), " ") != all {
+		t.Errorf("changes.sh for another event answers %q, want %q", out, all)
+	}
+}

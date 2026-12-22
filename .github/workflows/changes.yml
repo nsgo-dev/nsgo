@@ -1,8 +1,8 @@
 name: Changes
 
-# Tells test.yml and check.yml what a change can affect: whether it can affect Apple's targets, so their Apple jobs skip a pull request that cannot; whether it can affect the Windows backend, so test.yml's windows job skips one that cannot; whether it can affect Windows IME composition, so the windows job on a hosted runner in the merge queue skips installing the Japanese, Chinese and Korean input methods (25 to 43 minutes from Windows Update) and the tests that need them (hosted pull requests always skip the Windows Update install); and whether it touches more than the docs, so test.yml's jobs for other systems and the browser skip a docs-only one. The jobs skip through their own if: rather than a workflow's paths filter, as a required check that never starts blocks the pull request, while a skipped job counts as passed.
+# Tells test.yml and check.yml what a change can affect: whether it can affect Apple's targets, so their Apple jobs skip a pull request that cannot; whether it can affect the Windows backend, so test.yml's windows job skips one that cannot; whether it can affect Windows IME composition, so the windows job on a hosted runner in the merge queue skips installing the Japanese, Chinese and Korean input methods (25 to 43 minutes from Windows Update) and the tests that need them (hosted pull requests always skip the Windows Update install); whether it touches more than the docs, so test.yml's jobs for other systems and the browser skip a docs-only one; and whether it can affect Android's, the web's or Linux's builds, so the builds for other targets in check.yml's Build and vet and test.yml's test and Gallery (web) skip what it cannot. The jobs skip through their own if: rather than a workflow's paths filter, as a required check that never starts blocks the pull request, while a skipped job counts as passed.
 #
-# It answers true for every push, tag and manual run. For a pull request or a merge queue group, apple and windows are false only when every file the change touches is a docs file or belongs to another platform alone, windows_ime is false only when no file is in the code listed below as able to affect IME composition on Windows, and code is false only when every file is a docs file; for apple, windows and code anything not listed below as safe to skip, shared or new, runs the jobs. A called workflow runs on its caller's event, so it sees merge_group wherever test.yml and check.yml trigger on it.
+# The decision is .github/scripts/changes.sh, which Build and vet and test, which skip this workflow on a pull request, run in a step of their own. It answers true for every push, tag and manual run. For a pull request or a merge queue group, apple, windows, android, web and linux are false only when every file the change touches is a docs file or belongs to another platform alone, windows_ime is false only when no file is in the code the script lists as able to affect IME composition on Windows, and code is false only when every file is a docs file; for those and code anything the script does not list as safe to skip, shared or new, runs the jobs. A called workflow runs on its caller's event, so it sees merge_group wherever test.yml and check.yml trigger on it.
 
 on:
   workflow_call:
@@ -24,6 +24,15 @@ on:
       code:
         description: "'false' when the change touches only the docs, 'true' otherwise. Tests read the docs too, so test.yml's Linux test job runs whatever this says."
         value: ${{ jobs.detect.outputs.code }}
+      android:
+        description: "'false' when the change cannot affect Android's builds, 'true' otherwise."
+        value: ${{ jobs.detect.outputs.android }}
+      web:
+        description: "'false' when the change cannot affect the web, mini program or HarmonyOS builds, 'true' otherwise."
+        value: ${{ jobs.detect.outputs.web }}
+      linux:
+        description: "'false' when the change cannot affect Linux's builds, 'true' otherwise."
+        value: ${{ jobs.detect.outputs.linux }}
 
 permissions:
   contents: read
@@ -39,13 +48,16 @@ jobs:
       windows: ${{ steps.detect.outputs.windows }}
       windows_ime: ${{ steps.detect.outputs.windows_ime }}
       code: ${{ steps.detect.outputs.code }}
+      android: ${{ steps.detect.outputs.android }}
+      web: ${{ steps.detect.outputs.web }}
+      linux: ${{ steps.detect.outputs.linux }}
     steps:
+      # The decision is .github/scripts/changes.sh, which every event checks out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         with:
           persist-credentials: false
           # A pull request needs its merge commit and that commit's first parent, the base. A merge group built by rebasing holds one commit per pull request in the batch, so it needs the history back to the group's base; without blobs, which naming the changed files does not read.
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || github.event_name == 'merge_group' && 0 || 1 }}
           filter: blob:none
       - name: Decide which jobs run
         id: detect
@@ -53,106 +65,4 @@ jobs:
           EVENT: ${{ github.event_name }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
-        run: |
-          set -euo pipefail
-          # Without --no-renames a file moved out of an Apple or Windows directory would list only its new path. A failing git diff fails this step, and every job and step gated here runs unless the answer is false.
-          case "$EVENT" in
-            pull_request)
-              # The merge commit against its first parent is what the pull request changes.
-              changed=$(git diff --name-only --no-renames HEAD^1 HEAD) ;;
-            merge_group)
-              # The whole batch, not only its last rebased commit, which HEAD^1..HEAD would see.
-              changed=$(git diff --name-only --no-renames "$GROUP_BASE" "$GROUP_HEAD") ;;
-            *)
-              printf 'apple=true\nwindows=true\nwindows_ime=true\ncode=true\n' >> "$GITHUB_OUTPUT"
-              exit 0 ;;
-          esac
-          code=false
-          while IFS= read -r path; do
-            case "$path" in
-              "" | docs/* | changelog.d/* | *.md) ;;
-              *)
-                echo "$path is not a docs file, so the jobs for every system run."
-                code=true
-                break ;;
-            esac
-          done <<< "$changed"
-          if [ "$code" = false ]; then
-            echo "::notice::Every changed file is a docs file, so only the Linux tests, which read the docs, run."
-          fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          apple=false
-          while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            case "$path" in
-              # Apple's own code wins over the directories below, so a _darwin.go or .m anywhere runs the jobs.
-              internal/platform/macos/* | internal/platform/ios/* | internal/platform/apple/* | internal/platform/tvos/* | internal/platform/watchos/* | internal/platform/objcblock/* | \
-                *_darwin.go | *_darwin_*.go | *_ios.go | *_ios_*.go | *.m | *.h | *.swift)
-                apple=true ;;
-              # Code that only other platforms run, Android's Java and runtime included, and the docs. The untagged Go in these directories still compiles for macOS in check.yml's Build and vet job.
-              internal/platform/android/* | internal/platform/windows/* | internal/platform/linux/* | internal/platform/web/* | internal/platform/harmonyos/* | internal/platform/miniprogram/* | \
-                docs/* | changelog.d/* | *.md)
-                ;;
-              *)
-                apple=true ;;
-            esac
-            if [ "$apple" = true ]; then
-              echo "$path can affect Apple's targets, so the Apple jobs run."
-              break
-            fi
-          done <<< "$changed"
-          if [ "$apple" = false ]; then
-            echo "::notice::Every changed file belongs to another platform or the docs, so the Apple jobs skip."
-          fi
-          echo "apple=$apple" >> "$GITHUB_OUTPUT"
-          windows=false
-          while IFS= read -r path; do
-            [ -n "$path" ] || continue
-            case "$path" in
-              # Windows's own code wins over the directories below, and cmd/nsgo, which the windows job tests, imports internal/platform/android/runtime.
-              internal/platform/windows/* | internal/platform/android/runtime/* | *_windows.go | *_windows_*.go)
-                windows=true ;;
-              # Code that only other platforms run, Android's Java and runtime included, and the docs. The untagged Go in these directories still compiles for Windows in check.yml's Build and vet job.
-              internal/platform/macos/* | internal/platform/ios/* | internal/platform/apple/* | internal/platform/tvos/* | internal/platform/watchos/* | internal/platform/objcblock/* | \
-                internal/platform/android/* | internal/platform/linux/* | internal/platform/web/* | internal/platform/harmonyos/* | internal/platform/miniprogram/* | \
-                docs/* | changelog.d/* | *.md)
-                ;;
-              *)
-                windows=true ;;
-            esac
-            if [ "$windows" = true ]; then
-              echo "$path can affect the Windows backend, so the windows job runs."
-              break
-            fi
-          done <<< "$changed"
-          if [ "$windows" = false ]; then
-            echo "::notice::Every changed file belongs to another platform or the docs, so the windows job skips."
-          fi
-          echo "windows=$windows" >> "$GITHUB_OUTPUT"
-          # The IME tests are TestTestHostCommitsCompositionBeforeBlur and TestWindowsCJKIMEComposition in internal/platform/windows and TestTextIMECorpus in internal/testhost/testdata/contract. The list is what they compile and run that touches text input: the Windows backend, the test host and nsgotest's IME corpus, core and the driver, engine and backend beneath it, keys and keystrokes, field editing, selection, ICU segmentation, the view tree, the main-thread queue and layout, the root package the contract app imports, and the module's dependencies. The test host's other test apps under its testdata are not.
-          windows_ime=false
-          while IFS= read -r path; do
-            case "$path" in
-              internal/testhost/testdata/contract/*)
-                windows_ime=true ;;
-              internal/testhost/testdata/*)
-                ;;
-              internal/platform/windows/* | internal/testhost/* | nsgotest/* | core/* | internal/driver/* | internal/engine/* | internal/backend/* | \
-                keyboard/* | internal/keystroke/* | internal/platform/field/* | internal/platform/textselect/* | internal/platform/icu/* | \
-                internal/platform/viewtree/* | internal/platform/queue/* | internal/layout/*)
-                windows_ime=true ;;
-              */*)
-                ;;
-              # The root package, which the contract app imports, and the module's dependencies.
-              *.go | go.mod | go.sum)
-                windows_ime=true ;;
-            esac
-            if [ "$windows_ime" = true ]; then
-              echo "$path can affect IME composition on Windows, so the windows job installs the input methods and runs the IME tests."
-              break
-            fi
-          done <<< "$changed"
-          if [ "$windows_ime" = false ]; then
-            echo "::notice::No changed file can affect IME composition on Windows, so the windows job skips installing the input methods and the IME tests."
-          fi
-          echo "windows_ime=$windows_ime" >> "$GITHUB_OUTPUT"
+        run: .github/scripts/changes.sh

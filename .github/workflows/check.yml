@@ -1,6 +1,6 @@
 name: Check
 
-# Checks Go formatting and builds and vets every target, runs the link tests for the targets it vets, and in the merge queue builds a release, which alone links encoding/json without JSON v2; test.yml runs the other tests. On a pull request Build and vet skips changes.yml's extra runner hop, checks in-job whether every changed file is a docs file, and otherwise checks formatting (via nsgo check), vets each non-Apple platform's primary architecture and runs the link tests for those. The merge queue and manual runs also run the link tests for every target and tag set, and vet the secondary non-Apple architectures, Android host development, the none channel's nsgo_noupdates build, an app built by the Go minor below the floor, and Apple's targets on macOS (skipping Apple when changes.yml says a change cannot affect them).
+# Checks Go formatting and builds and vets every target, runs the link tests for them and builds a release, which alone links encoding/json without JSON v2; test.yml runs the other tests. On a pull request Build and vet skips changes.yml's extra runner hop and decides in-job what the change can affect (.github/scripts/changes.sh): a docs-only one skips its work, and any other checks formatting (via nsgo check) and vets each non-Apple platform's primary architecture, then vets the secondary non-Apple architectures, Android host development and the none channel's nsgo_noupdates build, runs the link tests and builds the release, each for the targets and tag sets the change can affect (.github/scripts/scoped.sh), and builds an app on the Go minor below the floor. Code that every platform shares, such as core, base, ui, cmd/nsgo or go.mod, builds everything; every event but a pull request does too. Apple's targets are vetted on macOS by test.yml's apple job for a pull request and by the apple job below otherwise.
 on:
   pull_request:
     # A draft starts no job: its skipped checks count as passed, and marking it ready for review starts them. Converting it back to a draft cancels a run in progress.
@@ -68,33 +68,20 @@ jobs:
     defaults:
       run:
         shell: bash
-    # At most 38 minutes over 39 pull-request runs (2026-12-19 to 12-20), before it took the link tests.
-    timeout-minutes: 60
+    # At most 38 minutes over 39 pull-request runs (2026-12-19 to 12-20), when a pull request vetted the primary targets alone; a full run on main took 29 minutes on 2026-12-18 and on a busy hosted runner 27 for the primary targets alone (2026-12-21).
+    timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
-      - name: Detect docs-only pull request
+      # What the change can affect (changes.sh, as changes.yml decides it), which the steps below and scoped.sh read: a docs-only pull request skips the job's work, and one that cannot affect a platform skips its builds. Every other event builds everything.
+      - name: Decide what the change can affect
         id: scope
-        if: github.event_name == 'pull_request'
-        run: |
-          set -euo pipefail
-          changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          code=false
-          while IFS= read -r path; do
-            case "$path" in
-              "" | docs/* | changelog.d/* | *.md) ;;
-              *)
-                code=true
-                break ;;
-            esac
-          done <<< "$changed"
-          if [ "$code" = false ]; then
-            echo "::notice::Every changed file is a docs file, so Build and vet skips."
-          fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+        env:
+          EVENT: ${{ github.event_name == 'pull_request' && 'pull_request' || 'all' }}
+        run: .github/scripts/changes.sh
       - name: Set up Go
         if: steps.scope.outputs.code != 'false'
         uses: ./.github/actions/setup-go
@@ -110,52 +97,71 @@ jobs:
       - name: Build and vet primary non-Apple targets
         if: steps.scope.outputs.code != 'false'
         run: go tool nsgo check -target macos_arm64,windows_x64,linux_x64,web,android_arm64,tui_linux_x64,harmonyos
+      # The steps below build the secondary architectures, other tag sets and a release for the targets the change can affect (scoped.sh), each once.
       - name: Build and vet secondary non-Apple architectures
-        if: github.event_name != 'pull_request'
-        run: go tool nsgo check -target macos_x64,windows_arm64,linux_arm64,tui_macos_arm64,tui_macos_x64,tui_windows_x64,tui_windows_arm64,tui_linux_arm64
-      # The Android host tags build a different set of packages.
+        if: steps.scope.outputs.code != 'false'
+        run: |
+          set -euo pipefail
+          targets=$(.github/scripts/scoped.sh targets macos_x64,windows_arm64,linux_arm64,tui_macos_arm64,tui_macos_x64,tui_windows_x64,tui_windows_arm64,tui_linux_arm64)
+          if [ -z "$targets" ]; then echo "::notice::The change cannot affect a secondary architecture's platform."; exit 0; fi
+          go tool nsgo check -target "$targets"
+      # The Android host tags build a different set of packages, for Android development on each desktop, so a change to Android or to that desktop runs it.
       - name: Build and vet Android host development
-        if: github.event_name != 'pull_request'
+        if: steps.scope.outputs.code != 'false'
         env:
           GOFLAGS: -tags=nsgodev,nsgoandroidhost
-        run: go tool nsgo check -target macos_arm64,linux_x64,windows_x64
+        run: |
+          set -euo pipefail
+          targets=$(.github/scripts/scoped.sh targets -also android macos_arm64,linux_x64,windows_x64)
+          if [ -z "$targets" ]; then echo "::notice::The change cannot affect Android host development."; exit 0; fi
+          go tool nsgo check -target "$targets"
       # A release of the none channel builds with nsgo_noupdates (cmd/nsgo/steam.go), which no test binary sets, so only this vets the updater's _none.go files and the tests that leave the tag out.
       - name: Build and vet the none channel
-        if: github.event_name != 'pull_request'
+        if: steps.scope.outputs.code != 'false'
         env:
           GOFLAGS: -tags=nsgo_noupdates
-        run: go tool nsgo check -target macos_arm64,linux_x64,windows_x64,android_arm64
-      # The link tests' builds for other targets and tag sets (internal/moduletest, fullmatrix.Builds) run here, where the vets above compiled most of what they link, rather than in test.yml's test job, which builds Linux alone: a pull request's for the primary targets it vets, and the merge queue's and a manual run's for every target and tag set. test.yml runs them for all-jobs, as releases do not run this workflow.
+        run: |
+          set -euo pipefail
+          targets=$(.github/scripts/scoped.sh targets macos_arm64,linux_x64,windows_x64,android_arm64)
+          if [ -z "$targets" ]; then echo "::notice::The change cannot affect the none channel's targets."; exit 0; fi
+          go tool nsgo check -target "$targets"
+      # The link tests' builds for other targets and tag sets (internal/moduletest, fullmatrix.Builds) run here, where the vets above compiled most of what they link, rather than in test.yml's test job, which builds Linux alone: every target and tag set the change can affect. test.yml runs them for all-jobs, as releases and the nightly run do not run this workflow.
       - name: Test what other targets link
         if: steps.scope.outputs.code != 'false'
         env:
-          NSGO_FULL_MATRIX: ${{ github.event_name == 'pull_request' && 'darwin/arm64,windows/amd64,android/arm64,js/wasm' || '1' }}
           NSGO_FULL_MATRIX_ONLY: '1'
-        run: go tool nsgo test ./internal/moduletest
-      # A release alone links encoding/json without JSON v2; this builds one in the merge queue and manual runs, before a release would find what that breaks.
+        run: |
+          set -euo pipefail
+          NSGO_FULL_MATRIX=$(.github/scripts/scoped.sh matrix)
+          export NSGO_FULL_MATRIX
+          go tool nsgo test ./internal/moduletest
+      # A release alone links encoding/json without JSON v2; this builds one for the targets the change can affect, before a release would find what that breaks.
       - name: Build a release without JSON v2
-        if: github.event_name != 'pull_request'
-        run: .github/scripts/build-release-without-jsonv2.sh
+        if: steps.scope.outputs.code != 'false'
+        run: |
+          set -euo pipefail
+          targets=$(.github/scripts/scoped.sh targets linux_x64,windows_x64,android_arm64)
+          if [ -z "$targets" ]; then echo "::notice::The change cannot affect a release's targets here."; exit 0; fi
+          .github/scripts/build-release-without-jsonv2.sh "$targets"
       # An app's go.mod declares the floor, as nsgo init writes it, so an install
       # older than the floor builds by selecting it. This repeats that on the
       # minor below the floor, where a change that only the floor's toolchain
-      # compiles fails. It runs in the merge queue and manual runs, and comes
-      # last as it installs another Go.
+      # compiles fails. It comes last as it installs another Go.
       - name: Name the floor and the minor below it
         id: floor
-        if: github.event_name != 'pull_request'
+        if: steps.scope.outputs.code != 'false'
         run: |
           set -euo pipefail
           floor=$(awk '$1 == "go" { print $2; exit }' go.mod)
           printf 'floor=%s\nprevious=1.%d.x\n' "$floor" "$(( $(cut -d. -f2 <<<"$floor") - 1 ))" >> "$GITHUB_OUTPUT"
       - name: Set up the previous minor
-        if: github.event_name != 'pull_request'
+        if: steps.scope.outputs.code != 'false'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ steps.floor.outputs.previous }}
           cache: false
       - name: Build an app that declares the floor
-        if: github.event_name != 'pull_request'
+        if: steps.scope.outputs.code != 'false'
         env:
           FLOOR: ${{ steps.floor.outputs.floor }}
           GOFLAGS: -mod=mod
@@ -195,7 +201,7 @@ jobs:
   apple:
     name: Build and vet (Apple)
     needs: changes
-    # Runs only in the merge queue, by hand and for a release, never on a pull request: a public repository gets few macOS runners, and pull request runs queued ahead of merge groups made every group time out. A skipped job counts as passed, so the pull request still reaches the queue, and an Apple failure there removes it from the batch. In the queue it still skips a change that cannot affect Apple's targets (changes.yml); a failed changes job runs it.
+    # A pull request skips it, which counts as passed: a public repository gets few macOS runners, so test.yml's apple job, which runs for a pull request that can affect Apple's targets, vets the same targets on the runner it already holds. A merge group and a manual run run it, skipping a change that cannot affect Apple's targets (changes.yml); a failed changes job runs it.
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false' }}
     runs-on: macos-15
     timeout-minutes: 30
