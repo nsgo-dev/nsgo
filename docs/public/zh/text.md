@@ -37,6 +37,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 ```
 
 - `SpansFunc` 随 signal 重建 span，只更新变化的部分。
+- 设置 `TextDecorationStyle: core.DecorationZigzag`（或样式类 `decoration-zigzag`）可绘制锐利的 45° 诊断锯齿下划线；显式的小于 1pt 的 `TextDecorationThickness`（如 `core.Pt(0.7)`）在高 DPI 屏幕上保持原值。
 - span 的 `Background` 和 `CornerRadius` 在文字后面画一个框。
 - `Attachment` 把一个视图（比如图标）放进行内：
 

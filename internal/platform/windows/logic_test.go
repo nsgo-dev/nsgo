@@ -1856,19 +1856,20 @@ func TestMultilineInputScrollsUnderPadding(t *testing.T) {
 
 func TestTextInkBoundsAndDamageExtent(t *testing.T) {
 	box := driver.Bounds{Origin: driver.Point{X: 2, Y: 4}, Size: driver.Size{Width: 60, Height: 18}}
-	// An underline offset below the box, a double line and a wavy line reach past the box.
+	// An underline offset below the box, a double line, a wavy line and a zigzag line reach past the box.
 	l := &textLayout{
 		lines: []lineBox{{top: 0, height: 18}},
 		decorations: []decoration{
 			{r: rectF{0, 26, 60, 29}, color: driver.RGB(0xff0000), style: driver.DecorationSolid},
 			{r: rectF{0, 22, 60, 25}, color: driver.RGB(0x00ff00), style: driver.DecorationDouble},
 			{r: rectF{0, -6, 60, -2}, color: driver.RGB(0x0000ff), style: driver.DecorationWavy},
+			{r: rectF{0, -6, 60, -2}, color: driver.RGB(0xff00ff), style: driver.DecorationZigzag},
 		},
 	}
 	got := l.inkBounds(box)
-	// Solid reaches y=4+29=33, double reaches y=4+25+3=32, wavy reaches top y=4-6-4=-6.
-	if got.top > -6 || got.bottom < 33 || got.left > 2 || got.right < 62 {
-		t.Fatalf("decoration inkBounds = %+v, want top <= -6, bottom >= 33, left <= 2, right >= 62", got)
+	// Solid reaches y=4+29=33, double reaches y=4+25+3=32, wavy reaches top y=4-6-4=-6, zigzag reaches top y=4-6-5=-7.
+	if got.top > -7 || got.bottom < 33 || got.left > 0 || got.right < 64 {
+		t.Fatalf("decoration inkBounds = %+v, want top <= -7, bottom >= 33, left <= 0, right >= 64", got)
 	}
 
 	// A text shadow reaches past the box by its offset and blur.

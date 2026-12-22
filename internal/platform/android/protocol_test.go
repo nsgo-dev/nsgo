@@ -1407,3 +1407,28 @@ func TestWriteViewPropsSendsTheHighlight(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteDecorationZigzagAndSubPointThickness(t *testing.T) {
+	st := driver.TextStyle{
+		Decoration:          driver.TextDecorationUnderline,
+		DecorationStyle:     driver.DecorationZigzag,
+		DecorationColor:     driver.RGB(0xdd2222),
+		DecorationThickness: 0.7,
+		UnderlineOffset:     driver.Pt(2),
+	}
+	var w writer
+	writeDecoration(&w, &st)
+	r := reader{w.buf}
+	if got := driver.TextDecorationStyle(r.byte()); got != driver.DecorationZigzag || byte(got) != 6 {
+		t.Fatalf("decoration style = %d, want %d (DECORATION_ZIGZAG)", got, driver.DecorationZigzag)
+	}
+	if got := driver.Color(r.u32()); got != driver.RGB(0xdd2222) {
+		t.Fatalf("decoration color = %#x, want %#x", uint32(got), uint32(driver.RGB(0xdd2222)))
+	}
+	if got := r.points(); got != 0.7 {
+		t.Fatalf("decoration thickness = %v, want 0.7", got)
+	}
+	if got := r.points(); got != 2 {
+		t.Fatalf("underline offset = %v, want 2", got)
+	}
+}

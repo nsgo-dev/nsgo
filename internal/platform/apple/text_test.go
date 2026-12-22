@@ -485,6 +485,12 @@ func TestTextDecorationsAndShadow(t *testing.T) {
 	if _, r := inked(img, img.Rect); r < 10 {
 		t.Errorf("a wavy red underline drew %d red pixels", r)
 	}
+	zigzag := driver.AttributedText{Text: "Zigzag", Style: driver.TextStyle{Font: driver.Font{Size: 20, Weight: 400}, Color: driver.RGB(0x000000),
+		Decoration: driver.TextDecorationUnderline, DecorationStyle: driver.DecorationZigzag, DecorationColor: red, DecorationThickness: 0.7}}
+	img, _ = render(t, &zigzag, driver.Size{Width: 90, Height: 30})
+	if _, r := inked(img, img.Rect); r < 10 {
+		t.Errorf("a sub-1pt zigzag red underline drew %d red pixels", r)
+	}
 	plain := driver.AttributedText{Text: "Shadow", Style: driver.TextStyle{Font: driver.Font{Size: 20, Weight: 400}, Color: driver.RGB(0xffffff)}}
 	img, _ = render(t, &plain, driver.Size{Width: 90, Height: 30})
 	if d, _ := inked(img, img.Rect); d != 0 {

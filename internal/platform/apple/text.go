@@ -1912,10 +1912,16 @@ func (l *Layout) ContentFrame(w, h float64, box CGRect) CGRect {
 	if l != nil {
 		for _, b := range append(l.under[:len(l.under):len(l.under)], l.over...) {
 			r := b.rect
-			// A wave or a double line reaches past its box.
-			pad := 2 * max(r.Size.Height, 1)
+			t := r.Size.Height
+			// A wave, zigzag or double line reaches past its box.
+			pad := 2 * max(t, 1)
 			r.Origin.Y -= pad
 			r.Size.Height += 2 * pad
+			if b.style == driver.DecorationWavy || b.style == driver.DecorationZigzag {
+				hpad := max(t/2, 1)
+				r.Origin.X -= hpad
+				r.Size.Width += 2 * hpad
+			}
 			grow(Rect(box.Origin.X+r.Origin.X, box.Origin.Y+r.Origin.Y, r.Size.Width, r.Size.Height))
 		}
 		if s := l.shadow; s.Color != 0 {

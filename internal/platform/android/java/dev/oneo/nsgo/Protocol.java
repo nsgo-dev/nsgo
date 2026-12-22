@@ -1355,6 +1355,7 @@ final class Protocol {
     static final int DECORATION_DOTTED = 3;
     static final int DECORATION_DASHED = 4;
     static final int DECORATION_WAVY = 5;
+    static final int DECORATION_ZIGZAG = 6;
 
     // Border and outline styles, as in driver/effects.go; 0 is solid.
     static final int BORDER_SOLID = 0;

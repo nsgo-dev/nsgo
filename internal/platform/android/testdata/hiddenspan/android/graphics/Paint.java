@@ -11,6 +11,8 @@ public class Paint {
     public static final int LINEAR_TEXT_FLAG = 0x40;
 
     public enum Style { FILL, STROKE }
+    public enum Cap { BUTT, ROUND, SQUARE }
+    public enum Join { MITER, ROUND, BEVEL }
 
     public static class FontMetrics {
         public float ascent = -12, descent = 4, top = -12, bottom = 4, leading = 0;
@@ -83,6 +85,8 @@ public class Paint {
     public boolean hasShadow() { return (shadowColor >>> 24) != 0 && shadowRadius > 0; }
     public void setStyle(Style s) { style = s; }
     public void setStrokeWidth(float w) { strokeWidth = w; }
+    public void setStrokeCap(Cap c) {}
+    public void setStrokeJoin(Join j) {}
     public void setPathEffect(PathEffect e) {}
     public void setXfermode(Xfermode x) {}
     public float getUnderlineThickness() { return Math.max(1f, textSize / 16f); }

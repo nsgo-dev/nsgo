@@ -97,6 +97,20 @@ func TestTextTransformShadowAndDecoration(t *testing.T) {
 	if tn.text.Ellipsize != EllipsizeTail {
 		t.Errorf("ellipsize = %v, want tail by default", tn.text.Ellipsize)
 	}
+
+	hz := newHost(t, Size{Width: 400, Height: 100}, func(cx *Scope) Node {
+		return Text{TestID: "zigzag", Content: "diagnostic", Style: Style{
+			TextDecoration:          TextDecorationUnderline,
+			TextDecorationStyle:     DecorationZigzag,
+			TextDecorationColor:     RGB(0xdd2222),
+			TextDecorationThickness: Pt(0.7),
+		}}
+	})
+	hz.commit()
+	zs := hz.find("zigzag").text.text.Style
+	if zs.DecorationStyle != DecorationZigzag || zs.DecorationThickness != 0.7 || zs.DecorationColor != RGB(0xdd2222) {
+		t.Errorf("zigzag decoration = style=%v thick=%v color=%v, want zigzag 0.7 #dd2222", zs.DecorationStyle, zs.DecorationThickness, zs.DecorationColor)
+	}
 }
 
 func TestSpanCursorReachesTextSpan(t *testing.T) {

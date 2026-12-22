@@ -60,3 +60,21 @@ func TestFontStyleSetsFontSmoothing(t *testing.T) {
 		t.Errorf("antialiased smoothing = %q, %q, want antialiased, grayscale", css["-webkit-font-smoothing"], css["-moz-osx-font-smoothing"])
 	}
 }
+
+func TestFontStyleEmitsZigzagSVGBackground(t *testing.T) {
+	style := driver.TextStyle{
+		Font:                driver.Font{Size: 16, Weight: 400},
+		Color:               driver.RGB(0x222222),
+		Decoration:          driver.TextDecorationUnderline,
+		DecorationStyle:     driver.DecorationZigzag,
+		DecorationColor:     driver.RGB(0xdd2222),
+		DecorationThickness: 0.7,
+	}
+	css := fontStyle(style)
+	if css["text-decoration-line"] != "none" {
+		t.Errorf("text-decoration-line = %q, want none for SVG zigzag", css["text-decoration-line"])
+	}
+	if css["background-image"] == "" || css["background-repeat"] != "repeat-x" || css["box-decoration-break"] != "clone" {
+		t.Errorf("zigzag CSS = %+v", css)
+	}
+}

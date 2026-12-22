@@ -1452,16 +1452,22 @@ func TestTextDecorationAndContentBounds(t *testing.T) {
 			{x: 0, y: 28, w: 60, t: 4, style: driver.DecorationSolid},
 			{x: 0, y: 24, w: 60, t: 3, style: driver.DecorationDouble},
 			{x: 0, y: -5, w: 60, t: 3, style: driver.DecorationWavy},
+			{x: 0, y: -5, w: 60, t: 3, style: driver.DecorationZigzag},
 		},
 	}
 	dec, ok := l.decorationBounds(4, 6)
 	if !ok {
 		t.Fatal("decorationBounds reported no decorations")
 	}
-	// Wavy at y=6-5=1 with amp=max(1.5*3,2)=4.5 and AA=1 reaches top <= -5;
+	// Zigzag at y=6-5=1 with amp=3, miter=0.75 and AA=1 reaches top <= -4 (wavy reaches -3);
 	// solid at y=6+28=34 with t=4 and AA=1 reaches bottom >= 39.
-	if dec.y > -5 || dec.y+dec.h < 39 || dec.x > 2 || dec.x+dec.w < 66 {
-		t.Fatalf("decorationBounds = %+v, want top <= -5, bottom >= 39, left <= 2, right >= 66", dec)
+	if dec.y > -4 || dec.y+dec.h < 39 || dec.x > 2 || dec.x+dec.w < 66 {
+		t.Fatalf("decorationBounds = %+v, want top <= -4, bottom >= 39, left <= 2, right >= 66", dec)
+	}
+	// Sub-1pt zigzag keeps a 1pt amplitude floor plus miter and AA padding.
+	_, zy0, _, zy1 := (decorationLine{x: 0, y: 10, w: 20, t: 0.7, style: driver.DecorationZigzag}).bounds()
+	if zy0 > 8 || zy1 < 12.7 {
+		t.Fatalf("sub-1pt zigzag vertical bounds = [%v, %v], want <= 8 and >= 12.7", zy0, zy1)
 	}
 	cb := l.contentBounds(4, 6, 60, 18)
 	if cb.y > dec.y || cb.y+cb.h < dec.y+dec.h || cb.x > dec.x || cb.x+cb.w < dec.x+dec.w {

@@ -969,3 +969,98 @@ func TestHiddenSpansSkipped(t *testing.T) {
 		t.Errorf("right visible span drew only %d pixels", n)
 	}
 }
+
+func TestDecorationZigzagAndWavyRendering(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	red := driver.RGB(0xff0000)
+
+	// Render a single decorationLine into an offscreen Cairo surface and inspect pixels.
+	renderLine := func(d decorationLine, width, height int) (uintptr, int) {
+		surf := cairoImageSurfaceCreate(cairoFormatARGB32, int32(width), int32(height))
+		t.Cleanup(func() { cairoSurfaceDestroy(surf) })
+		cr := cairoCreate(surf)
+		t.Cleanup(func() { cairoDestroy(cr) })
+		d.draw(cr, 0, 0)
+		cairoSurfaceFlush(surf)
+		return cairoImageSurfaceGetData(surf), int(cairoImageSurfaceGetStride(surf))
+	}
+
+	// 1. Sub-1pt zigzag (0.7pt) draws visibly above and below its centerline (mid=15.35) and does not overshoot x1.
+	data, stride := renderLine(decorationLine{x: 10, y: 15, w: 30, t: 0.7, color: red, style: driver.DecorationZigzag}, 60, 32)
+	above, below, pastEnd := 0, 0, 0
+	for x := range 60 {
+		for y := range 32 {
+			if pixelAt(data, stride, x, y)[3] <= 0x10 {
+				continue
+			}
+			if x >= 10 && x <= 40 {
+				if y < 15 {
+					above++
+				}
+				if y >= 16 {
+					below++
+				}
+			}
+			if x >= 42 {
+				pastEnd++
+			}
+		}
+	}
+	if above == 0 || below == 0 {
+		t.Errorf("sub-1pt zigzag pixels above=%d below=%d, want non-zero on both sides of centerline", above, below)
+	}
+	if pastEnd != 0 {
+		t.Errorf("sub-1pt zigzag overshot x1=40 with %d inked pixels at x>=42", pastEnd)
+	}
+
+	// 2. Partial wavy trailing segment (< step/2 = 1.5pt for t=1) does not overshoot x1.
+	wData, wStride := renderLine(decorationLine{x: 10, y: 15, w: 1.2, t: 1, color: red, style: driver.DecorationWavy}, 40, 32)
+	wInked, wPast := 0, 0
+	for x := range 40 {
+		for y := range 32 {
+			if pixelAt(wData, wStride, x, y)[3] <= 0x10 {
+				continue
+			}
+			if x >= 9 && x <= 12 {
+				wInked++
+			}
+			if x >= 13 {
+				wPast++
+			}
+		}
+	}
+	if wInked == 0 {
+		t.Error("narrow partial wavy segment drew no pixels")
+	}
+	if wPast != 0 {
+		t.Errorf("narrow partial wavy segment overshot x1=11.2 with %d pixels at x>=13", wPast)
+	}
+
+	// 3. Full text layout with DecorationZigzag and sub-1pt DecorationThickness draws red pixels.
+	w := &window{}
+	st := textStyle
+	st.Decoration = driver.TextDecorationUnderline
+	st.DecorationStyle = driver.DecorationZigzag
+	st.DecorationColor = red
+	st.DecorationThickness = 0.7
+	l := layoutText(t, w, &driver.AttributedText{Text: "diagnostic", Style: st}, driver.Auto)
+	t.Cleanup(l.Release)
+	if len(l.over) == 0 || l.over[0].style != driver.DecorationZigzag || math.Abs(l.over[0].t-0.7) > 1e-6 {
+		t.Fatalf("zigzag layout over = %+v, want DecorationZigzag with t≈0.7", l.over)
+	}
+	ptr, str := drawText(t, l, int(l.width)+16, int(l.height)+16)
+	redPixels := 0
+	for y := range int(l.height) + 16 {
+		for x := range int(l.width) + 16 {
+			p := pixelAt(ptr, str, x, y)
+			if p[3] > 0x20 && p[2] > 0x60 && p[0] < 0x30 {
+				redPixels++
+			}
+		}
+	}
+	if redPixels < 10 {
+		t.Errorf("zigzag text underline drew only %d red pixels", redPixels)
+	}
+}

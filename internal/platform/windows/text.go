@@ -28,7 +28,6 @@ package windows
 import (
 	"math"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -1289,25 +1288,43 @@ func (d decoration) draw(p *painter, x, y float32) {
 			p.fillRect(rectF{a, r.top, min(a+on, r.right), r.bottom}, d.color)
 		}
 	case driver.DecorationWavy:
-		// A band along a sine, a wavelength four thicknesses long.
-		amp, wave := max(t, 1), 4*max(t, 1)
-		mid := (r.top + r.bottom) / 2
-		var top, bottom []pointF
-		for a := r.left; ; a += wave / 8 {
-			a = min(a, r.right)
-			dy := amp * float32(math.Sin(float64(2*math.Pi*(a-r.left)/wave)))
-			top = append(top, pointF{a, mid + dy - t/2})
-			bottom = append(bottom, pointF{a, mid + dy + t/2})
-			if a >= r.right {
-				break
+		mid := float64(r.top+r.bottom) / 2
+		segs := driver.DecorationWavySegments(float64(r.left), float64(r.right), mid, float64(t))
+		if len(segs) > 0 {
+			if g := p.pathGeometry(d2dFillAlternate, func(sink *comObject) {
+				cx, cy := float64(r.left), mid
+				sink.callPoint(sinkBeginFigure, float32(cx), float32(cy), d2dFigureHollow)
+				for _, s := range segs {
+					b := bezierSegment{
+						p1: pointF{float32(cx + 2*(s.CX-cx)/3), float32(cy + 2*(s.CY-cy)/3)},
+						p2: pointF{float32(s.X + 2*(s.CX-s.X)/3), float32(s.Y + 2*(s.CY-s.Y)/3)},
+						p3: pointF{float32(s.X), float32(s.Y)},
+					}
+					sink.call(sinkAddBeziers, uintptr(unsafe.Pointer(&b)), 1)
+					cx, cy = s.X, s.Y
+				}
+				sink.call(sinkEndFigure, d2dFigureOpen)
+			}); g != nil {
+				p.dc.callF(rtDrawGeometry, 0b100, g.ptr(), p.solid(d.color).ptr(), f32(t), 0)
+				g.release()
 			}
 		}
-		for _, b := range slices.Backward(bottom) {
-			top = append(top, b)
-		}
-		if g := p.polygon(top); g != nil {
-			p.fillGeometry(g, d.color)
-			g.release()
+	case driver.DecorationZigzag:
+		mid := float64(r.top+r.bottom) / 2
+		pts := driver.DecorationZigzagPoints(float64(r.left), float64(r.right), mid, float64(t))
+		if len(pts) >= 2 {
+			d2dPts := make([]pointF, len(pts))
+			for i, pt := range pts {
+				d2dPts[i] = pointF{float32(pt[0]), float32(pt[1])}
+			}
+			if g := p.pathGeometry(d2dFillAlternate, func(sink *comObject) {
+				sink.callPoint(sinkBeginFigure, d2dPts[0].x, d2dPts[0].y, d2dFigureHollow)
+				sink.call(sinkAddLines, uintptr(unsafe.Pointer(&d2dPts[1])), uintptr(len(d2dPts)-1))
+				sink.call(sinkEndFigure, d2dFigureOpen)
+			}); g != nil {
+				p.dc.callF(rtDrawGeometry, 0b100, g.ptr(), p.solid(d.color).ptr(), f32(t), 0)
+				g.release()
+			}
 		}
 	default:
 		p.fillRect(r, d.color)
@@ -1531,14 +1548,21 @@ func (l *textLayout) inkBounds(box driver.Bounds) rectF {
 	for _, d := range l.decorations {
 		dr := rectF{x + d.r.left, y + d.r.top, x + d.r.right, y + d.r.bottom}
 		t := dr.bottom - dr.top
-		pad := float32(0)
+		pad, hpad := float32(0), float32(0)
 		switch d.style {
 		case driver.DecorationDouble:
 			pad = t
 		case driver.DecorationWavy:
-			pad = max(t, 1)
+			amp, _ := driver.DecorationWaveMetrics(driver.DecorationWavy, float64(t))
+			pad = float32(amp)
+			hpad = max(t/2, 1)
+		case driver.DecorationZigzag:
+			amp, _ := driver.DecorationWaveMetrics(driver.DecorationZigzag, float64(t))
+			// Extra 0.25*t covers the 90° miter tip (t*(sqrt(2)-1)/2 ≈ 0.207*t).
+			pad = float32(amp + 0.25*float64(t))
+			hpad = max(t/2, 1)
 		}
-		decorated = union(decorated, rectF{dr.left, dr.top - pad, dr.right, dr.bottom + pad})
+		decorated = union(decorated, rectF{dr.left - hpad, dr.top - pad, dr.right + hpad, dr.bottom + pad})
 	}
 	if visible(l.shadow.Color) && !textBox.empty() {
 		// drawShadow blurs by standardDeviation = Radius/2; 2*Radius is 4 sigma.

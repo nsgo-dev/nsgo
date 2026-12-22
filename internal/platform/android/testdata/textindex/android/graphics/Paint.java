@@ -16,6 +16,8 @@ public class Paint {
     public void setFlags(int flags) { this.flags = flags; }
 
     public enum Style { FILL, STROKE }
+    public enum Cap { BUTT, ROUND, SQUARE }
+    public enum Join { MITER, ROUND, BEVEL }
 
     public Paint() {}
     public Paint(int flags) {}
@@ -51,6 +53,8 @@ public class Paint {
     public void setPathEffect(PathEffect effect) {}
     public void setStyle(Style style) {}
     public void setStrokeWidth(float width) {}
+    public void setStrokeCap(Cap cap) {}
+    public void setStrokeJoin(Join join) {}
     public Xfermode setXfermode(Xfermode xfermode) { return xfermode; }
     public void setShadowLayer(float radius, float dx, float dy, int shadowColor) {}
     public void clearShadowLayer() {}

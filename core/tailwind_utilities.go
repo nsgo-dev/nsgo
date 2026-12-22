@@ -320,6 +320,7 @@ func getKeywords() map[string]func(s *Style) {
 			"decoration-dotted":     func(s *Style) { s.TextDecorationStyle = DecorationDotted },
 			"decoration-dashed":     func(s *Style) { s.TextDecorationStyle = DecorationDashed },
 			"decoration-wavy":       func(s *Style) { s.TextDecorationStyle = DecorationWavy },
+			"decoration-zigzag":     func(s *Style) { s.TextDecorationStyle = DecorationZigzag },
 			// Auto is the font's thickness and place, which unset lengths are.
 			"decoration-auto":       func(s *Style) { s.TextDecorationThickness = Length{} },
 			"decoration-from-font":  func(s *Style) { s.TextDecorationThickness = Length{} },

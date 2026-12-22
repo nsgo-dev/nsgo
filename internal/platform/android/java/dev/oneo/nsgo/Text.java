@@ -474,12 +474,15 @@ final class Text {
         final String features;
         /** The OpenType variable font axes of Font.Axes, as Paint and Typeface.Builder take them, or null. */
         final String variations;
+        /** The screen density (pixels per point) used to scale point floors on HiDPI screens. */
+        final float density;
         /** How the decoration's lines are drawn and their ARGB color, 0 for the text's; read after the rest. */
         int decorationStyle, decorationColor;
         /** The lines' thickness in pixels, 0 for the font's, and an underline's top below the baseline, NaN for the font's. */
         float thickness, underlineOffset = Float.NaN;
 
         Style(DataInputStream in, float density) throws IOException {
+            this.density = density > 0 ? density : 1f;
             family = Protocol.readString(in);
             String language = Protocol.readString(in);
             keepAll = isKorean(language);
@@ -576,14 +579,17 @@ final class Text {
                 under = measure.getUnderlinePosition();
                 strike = measure.getStrikeThruPosition();
             }
-            if (this.thickness > 0) thickness = this.thickness;
-            thickness = Math.max(thickness, 1);
+            if (this.thickness > 0) {
+                thickness = this.thickness;
+            } else {
+                thickness = Math.max(thickness, density);
+            }
             // The app's offset is the line's top; Decoration's is its middle.
             boolean autoUnder = underline && Float.isNaN(underlineOffset);
             if (!Float.isNaN(underlineOffset)) under = underlineOffset + thickness / 2;
             int color = (decorationColor >>> 24) != 0 ? decorationColor : this.color;
             return new Decoration(underline, lineThrough, decorationStyle, color, under, strike, thickness,
-                    baselineShift, size, autoUnder);
+                    baselineShift, size, autoUnder, density);
         }
 
         /** The horizontal gravity of a text field. */
@@ -662,10 +668,15 @@ final class Text {
     static final class Decoration {
         final boolean underline, strike, autoUnder;
         final int style, color, shift;
-        final float under, through, thickness, sizePx;
+        final float under, through, thickness, sizePx, density;
 
         Decoration(boolean underline, boolean strike, int style, int color, float under, float through, float thickness,
                    int shift, float sizePx, boolean autoUnder) {
+            this(underline, strike, style, color, under, through, thickness, shift, sizePx, autoUnder, 1f);
+        }
+
+        Decoration(boolean underline, boolean strike, int style, int color, float under, float through, float thickness,
+                   int shift, float sizePx, boolean autoUnder, float density) {
             this.underline = underline;
             this.strike = strike;
             this.style = style;
@@ -676,6 +687,7 @@ final class Text {
             this.shift = shift;
             this.sizePx = sizePx;
             this.autoUnder = autoUnder;
+            this.density = density > 0 ? density : 1f;
         }
     }
 

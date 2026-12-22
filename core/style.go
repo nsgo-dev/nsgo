@@ -247,8 +247,8 @@ type Style struct {
 	TextIndent     Points
 	TextDecoration TextDecoration
 	// TextDecorationStyle draws the decoration's lines solid, double,
-	// dotted, dashed or wavy; TextDecorationColor colors them, the text's
-	// color when 0.
+	// dotted, dashed, wavy or zigzag; TextDecorationColor colors them, the
+	// text's color when 0.
 	TextDecorationStyle TextDecorationStyle
 	TextDecorationColor Color
 	// TextDecorationThickness sets the stroke width. TextUnderlineOffset positions its top below the baseline. Percentages use the font size. By default native underlines clear descenders.

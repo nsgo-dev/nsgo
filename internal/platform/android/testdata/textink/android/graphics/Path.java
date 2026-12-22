@@ -15,6 +15,10 @@ public class Path {
         grow(x, y);
     }
 
+    public void lineTo(float x, float y) {
+        grow(x, y);
+    }
+
     public void quadTo(float x1, float y1, float x2, float y2) {
         grow(x1, y1);
         grow(x2, y2);

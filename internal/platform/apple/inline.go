@@ -564,18 +564,27 @@ func drawLines(ctx uintptr, lines []box, at CGRect) {
 			cgContextAddLineToPoint(ctx, x1, y)
 			cgContextStrokePath(ctx)
 		case driver.DecorationWavy:
-			amp, step := max(t, 1), 2*max(t, 1)
-			cgContextMoveToPoint(ctx, x0, y)
-			up := true
-			for x := x0; x < x1; x += step {
-				dy := amp
-				if up {
-					dy = -amp
+			segs := driver.DecorationWavySegments(x0, x1, y, t)
+			if len(segs) > 0 {
+				cgContextSetLineCap(ctx, int32(driver.CapButt))
+				cgContextSetLineJoin(ctx, int32(driver.JoinMiter))
+				cgContextMoveToPoint(ctx, x0, y)
+				for _, s := range segs {
+					cgContextAddQuadCurve(ctx, s.CX, s.CY, s.X, s.Y)
 				}
-				cgContextAddQuadCurve(ctx, x+step/2, y+2*dy, min(x+step, x1), y)
-				up = !up
+				cgContextStrokePath(ctx)
 			}
-			cgContextStrokePath(ctx)
+		case driver.DecorationZigzag:
+			pts := driver.DecorationZigzagPoints(x0, x1, y, t)
+			if len(pts) >= 2 {
+				cgContextSetLineCap(ctx, int32(driver.CapButt))
+				cgContextSetLineJoin(ctx, int32(driver.JoinMiter))
+				cgContextMoveToPoint(ctx, pts[0][0], pts[0][1])
+				for _, p := range pts[1:] {
+					cgContextAddLineToPoint(ctx, p[0], p[1])
+				}
+				cgContextStrokePath(ctx)
+			}
 		default:
 			cgContextAddRect(ctx, r)
 			cgContextFillPath(ctx)
