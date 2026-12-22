@@ -2730,10 +2730,13 @@ func (s *surface) present(v *view) {
 	v.presentAnim = wa
 	v.cancelAnim = func() {
 		a := v.presentAnim
-		release()
 		if a.Truthy() {
+			// The browser dispatches cancel, and a finish it has already queued, after this returns: detach the handlers so neither calls a released func.
+			a.Set("onfinish", js.Null())
+			a.Set("oncancel", js.Null())
 			a.Call("cancel")
 		}
+		release()
 	}
 }
 
