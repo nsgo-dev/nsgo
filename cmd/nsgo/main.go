@@ -14,7 +14,8 @@
 //	                                                      run the packages' or app's tests or benchmarks, or a
 //	                                                      plugin's entry with the steps of standard input,
 //	                                                      headless or on a platform
-//	nsgo check [-target T] [-jobs N] [dir]               vet the app and run its plugins' checks
+//	nsgo check [-target T] [-jobs N] [-format human|json] [dir]
+//	                                                      vet the app, warn on unknown classes and run its plugins' checks
 //	nsgo i18n  [-source L] [dir]                         check catalogs and write their Go code
 //	nsgo licenses [-target T] [-o FILE] [-overlay DIR] [dir]
 //	                                                     write the app's third-party license notices, with -o FILE (or standard output)
@@ -208,10 +209,16 @@ func main() {
 		}
 	}
 	if err != nil && ctx.Err() == nil {
-		report(err)
-		if ec, ok := errors.AsType[*exitCodeError](err); ok && ec.code != 0 {
-			os.Exit(ec.code)
+		if ec, ok := errors.AsType[*exitCodeError](err); ok {
+			if !ec.silent {
+				report(err)
+			}
+			if ec.code != 0 {
+				os.Exit(ec.code)
+			}
+			os.Exit(1)
 		}
+		report(err)
 		os.Exit(1)
 	}
 }
@@ -348,8 +355,41 @@ func runCheckCommand(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	target := fs.String("target", "", "vet for these comma-separated `targets` instead of the host (all for available Go/Xcode targets; a bare OS such as windows vets both its architectures)")
 	jobs := fs.Int("jobs", 0, "vet up to `n` targets at once, splitting the CPUs' compile workers among them (default: half the CPUs)")
+	format := fs.String("format", "human", "output format: `human` (default) or `json` (one JSON document on stdout)")
 	if err := parseCommand(fs, args, 1); err != nil {
 		return err
+	}
+	fmtMode, err := parseCheckFormat(*format)
+	if err != nil {
+		return err
+	}
+	if fmtMode == "json" {
+		col := newCheckCollector()
+		stopCapture := beginWarningCapture()
+		ctx = withCheckCollector(ctx, col)
+		dir := treeOf(fs.Arg(0))
+		if dir != "" {
+			col.setRoot(dir)
+		} else if wd, wdErr := os.Getwd(); wdErr == nil {
+			col.setRoot(wd)
+		}
+		p, loadErr := loadOrDir(dir)
+		var checkErr error
+		if loadErr != nil {
+			checkErr = loadErr
+		} else {
+			col.setRoot(p.Dir)
+			checkErr = check(ctx, p, *target, *jobs)
+		}
+		warnings := stopCapture()
+		rep, writeErr := col.writeJSON(os.Stdout, warnings, checkErr)
+		if writeErr != nil {
+			return writeErr
+		}
+		if !rep.OK {
+			return &exitCodeError{code: 1, silent: true}
+		}
+		return nil
 	}
 	p, err := loadOrDir(treeOf(fs.Arg(0)))
 	if err != nil {

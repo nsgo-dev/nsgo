@@ -216,7 +216,9 @@ func TestImageDensityFromTheURI(t *testing.T) {
 		want float64
 	}{
 		{"logo.png", 1}, {"logo@2x.png", 2}, {"/images/logo@1.5x.png", 1.5},
-		{"logo@3X.png", 1}, {"logo@2.png", 1}, {"logo@x.png", 1}, {"logo@-2x.png", 1}, {"a/b@2x", 2},
+		{"logo@3X.png", 1}, {"logo@2.png", 1}, {"logo@x.png", 1}, {"logo@-2x.png", 1},
+		{"logo@0x.png", 1}, {"logo@+2x.png", 1}, {"logo@infx.png", 1}, {"logo@nanx.png", 1},
+		{"logo@1e-45x.png", 1}, {"logo@2xfoo.png", 1}, {"flag@infx@2x.png", 2}, {"a/b@2x", 2},
 	} {
 		if got := density(c.uri); got != c.want {
 			t.Errorf("density(%q) = %g, want %g", c.uri, got, c.want)

@@ -32,8 +32,11 @@ func (r imageDecodeRequest) size(width, height int) (int, int) {
 	target := longest
 	if !r.nearest && r.view.Width > 0 && r.view.Height > 0 && r.scale > 0 {
 		natural := r.natural
-		if natural.Width <= 0 || natural.Height <= 0 {
-			d := max(r.density, 1)
+		if !driver.ValidImageSize(natural) {
+			d := r.density
+			if !driver.ValidImageDensity(float32(d)) {
+				d = 1
+			}
 			natural = driver.Size{Width: driver.Points(float64(width) / d), Height: driver.Points(float64(height) / d)}
 		}
 		fit := r.mode.Fit(natural, r.view, driver.ObjectPosition{}).Size

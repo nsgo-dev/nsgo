@@ -411,6 +411,22 @@ func skipXMLDoctype(s string, start int) (end int, hasSubset bool, err error) {
 			i++
 		case '<':
 			if inBracket {
+				if strings.HasPrefix(s[i:], "<!--") {
+					endComment := strings.Index(s[i+4:], "-->")
+					if endComment < 0 {
+						return 0, false, errors.New("svg: unterminated doctype comment")
+					}
+					i = i + 4 + endComment + 3
+					continue
+				}
+				if strings.HasPrefix(s[i:], "<?") {
+					endPI := strings.Index(s[i+2:], "?>")
+					if endPI < 0 {
+						return 0, false, errors.New("svg: unterminated doctype processing instruction")
+					}
+					i = i + 2 + endPI + 2
+					continue
+				}
 				depth++
 			}
 			i++

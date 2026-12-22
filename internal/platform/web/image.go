@@ -6,7 +6,6 @@ import (
 	"bytes"
 	goimage "image"
 	"os"
-	"strconv"
 	"strings"
 	"syscall/js"
 
@@ -492,8 +491,8 @@ func (p *picture) draw(im *image, box driver.Size) {
 // declares, else the browser's natural size over the density a name's
 // "@2x" declares (an SVG's is its own).
 func (p *picture) natural() driver.Size {
-	if s := p.src.Size; s.Width > 0 && s.Height > 0 {
-		return s
+	if driver.ValidImageSize(p.src.Size) {
+		return p.src.Size
 	}
 	if p.src.Pixels != nil || p.decoded != nil {
 		return p.pixels
@@ -544,19 +543,13 @@ func (s *surface) imageInfo(it *driver.MountItem) {
 // density returns the N of a bitmap's "name@Nx.png" URI, else 1.
 func density(uri string) float64 {
 	name := uri[strings.LastIndexAny(uri, "/\\:")+1:]
+	if i := strings.IndexAny(name, "?#"); i >= 0 {
+		name = name[:i]
+	}
 	if strings.HasSuffix(strings.ToLower(name), ".svg") {
 		return 1
 	}
-	at := strings.LastIndexByte(name, '@')
-	if at < 0 {
-		return 1
-	}
-	n, _, ok := strings.Cut(name[at+1:], "x")
-	f, err := strconv.ParseFloat(n, 64)
-	if !ok || err != nil || f <= 0 {
-		return 1
-	}
-	return f
+	return float64(driver.ImageDensity(uri))
 }
 
 var cssEscape = strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\a `)

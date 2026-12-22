@@ -65,15 +65,7 @@ func sniffSVGText(b []byte) bool {
 		case bytes.HasPrefix(b, []byte("<!--")):
 			_, rest, ok = bytes.Cut(b, []byte("-->"))
 		case bytes.HasPrefix(b, []byte("<!")):
-			// A doctype, maybe with an internal subset ([ ... ]).
-			open, end := bytes.IndexByte(b, '['), bytes.IndexByte(b, '>')
-			if open >= 0 && end >= 0 && open < end {
-				if _, r, found := bytes.Cut(b[open:], []byte("]")); found {
-					_, rest, ok = bytes.Cut(r, []byte(">"))
-				}
-			} else {
-				_, rest, ok = bytes.Cut(b, []byte(">"))
-			}
+			rest, ok = afterDoctype(b)
 		default:
 			if !bytes.HasPrefix(b, []byte("<svg")) || len(b) < 5 {
 				return false
@@ -88,6 +80,53 @@ func sniffSVGText(b []byte) bool {
 			return false
 		}
 		b = rest
+	}
+}
+
+// afterDoctype returns what follows the doctype b starts with: past its
+// closing '>', skipping quoted literals and any comments or processing
+// instructions inside an internal subset ([ ... ]) that may hold ']', '>'
+// or quotes.
+func afterDoctype(b []byte) ([]byte, bool) {
+	rest := b[len("<!"):]
+	subset := false
+	for {
+		at := bytes.IndexAny(rest, `"'[]><`)
+		if at < 0 {
+			return nil, false
+		}
+		ch := rest[at]
+		rest = rest[at+1:]
+		switch ch {
+		case '"', '\'':
+			end := bytes.IndexByte(rest, ch)
+			if end < 0 {
+				return nil, false
+			}
+			rest = rest[end+1:]
+		case '[':
+			subset = true
+		case ']':
+			subset = false
+		case '>':
+			if !subset {
+				return rest, true
+			}
+		case '<':
+			if subset && bytes.HasPrefix(rest, []byte("!--")) {
+				_, after, found := bytes.Cut(rest[len("!--"):], []byte("-->"))
+				if !found {
+					return nil, false
+				}
+				rest = after
+			} else if subset && bytes.HasPrefix(rest, []byte("?")) {
+				_, after, found := bytes.Cut(rest[1:], []byte("?>"))
+				if !found {
+					return nil, false
+				}
+				rest = after
+			}
+		}
 	}
 }
 

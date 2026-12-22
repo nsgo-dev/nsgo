@@ -225,7 +225,7 @@ func (s *surface) canvasTexture(g *canvasGL, v *view, src driver.ImageSource) (g
 	gl := g.gl
 	if px := src.Pixels; px != nil {
 		density := 1.0
-		if src.Size.Width > 0 {
+		if driver.ValidImageSize(src.Size) {
 			density = float64(px.Rect.Dx()) / float64(src.Size.Width)
 		}
 		if t := g.pixels[px]; t != nil {
@@ -253,7 +253,7 @@ func (s *surface) canvasTexture(g *canvasGL, v *view, src driver.ImageSource) (g
 		}
 		key := src.Key()
 		density := float64(src.Density())
-		if src.Size.Width > 0 {
+		if driver.ValidImageSize(src.Size) {
 			density = float64(comp.Width) / float64(src.Size.Width)
 		}
 		if t, ok := g.textures.get(key); ok {

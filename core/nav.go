@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/layout"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // A stack shows its last screen that has not been popped. Back pops the
@@ -110,10 +111,15 @@ func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
 		titleStyle: s.HeaderTitleStyle, largeTitleStyle: s.HeaderLargeTitleStyle,
 		native: env.headers[0] > 0 || Untracked(cx, env.mobileBars), top: NewSignal(cx, Points(0)),
 		reported: NewSignal[*Edges](cx, nil)}
-	for p := parent; p != nil; p = p.parent {
-		if p.isStack {
-			sn.stack = p
-			break
+	if p := n.nativeParent(); p != nil && p.isStack {
+		sn.stack = p
+	} else {
+		logging.Warnf("core: a `NavPage` (node %d) is rendered outside a `NavStack`: it is not managed by a stack; render it from a `NavStack`'s route, or use a `View`", n.id)
+		for p := parent; p != nil; p = p.parent {
+			if p.isStack {
+				sn.stack = p
+				break
+			}
 		}
 	}
 	n.ownExtra().screen = sn

@@ -1506,8 +1506,8 @@ func canvasFrame(src driver.ImageSource) *loadedImage {
 	}
 	d := pixelsImage(src, request{})
 	im := &loadedImage{image: d.image, width: d.width, height: d.height, points: d.points, failed: d.image == 0}
-	if size := src.Size; size.Width > 0 && size.Height > 0 {
-		im.points = size
+	if driver.ValidImageSize(src.Size) {
+		im.points = src.Size
 	}
 	trimCanvasFrames(1, pixelCount(src.Pixels))
 	canvasFramePixels += pixelCount(src.Pixels)

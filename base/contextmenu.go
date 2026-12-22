@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // activeContextMenus tracks the single open drawn ContextMenu per core.Env so
@@ -152,6 +153,11 @@ type ContextMenu struct {
 
 // Render implements core.Node.
 func (m ContextMenu) Render(cx *core.Scope) core.Node {
+	// Without a trigger nothing opens the menu and nothing is shown: passing
+	// the content in Children (the menu's items) is a common slip that compiles.
+	if m.Trigger == nil {
+		logging.Warnf("base: `ContextMenu` has no `Trigger`: nothing is shown; put the content the menu opens on in `Trigger`, and its menu items in `Children`")
+	}
 	st := newPopup(cx, m.Open, false, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
 	point := core.NewSignal(cx, core.Point{})

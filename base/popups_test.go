@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -2512,5 +2513,37 @@ func TestExitingPopupPassesEscapeAndPressOutsideThrough(t *testing.T) {
 	app.Advance(250 * time.Millisecond)
 	if app.Exists("text:inside") {
 		t.Fatal("popover did not unmount after exit transition")
+	}
+}
+
+func TestContextMenuWithoutTriggerWarnsAndWithTriggerDoesNot(t *testing.T) {
+	capture := func(build func(*core.Scope) core.Node) []string {
+		var warns []string
+		remove := logging.AddObserver(func(level logging.Level, msg string) {
+			if level == logging.Warn && strings.Contains(msg, "ContextMenu") {
+				warns = append(warns, msg)
+			}
+		})
+		defer remove()
+		app := nsgotest.Start(t, build)
+		app.Settle()
+		return warns
+	}
+
+	if warns := capture(func(cx *core.Scope) core.Node {
+		return base.ContextMenu{
+			Children: []core.Node{base.MenuItem{Label: "Copy", Children: []core.Node{core.Text{Content: "Copy"}}}},
+		}
+	}); len(warns) != 1 {
+		t.Errorf("ContextMenu without Trigger produced %d warnings (%q), want 1", len(warns), warns)
+	}
+
+	if warns := capture(func(cx *core.Scope) core.Node {
+		return base.ContextMenu{
+			Trigger:  core.Text{Content: "Target"},
+			Children: []core.Node{base.MenuItem{Label: "Copy", Children: []core.Node{core.Text{Content: "Copy"}}}},
+		}
+	}); len(warns) != 0 {
+		t.Errorf("ContextMenu with Trigger produced warnings: %q", warns)
 	}
 }

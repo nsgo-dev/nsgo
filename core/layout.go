@@ -129,7 +129,9 @@ func (n *node) Measure(known layout.Size[layout.Opt], available layout.Size[layo
 	case n.input != nil:
 		m = n.input.measure(known, available)
 	case n.image != nil:
-		m = fitNatural(n.image.naturalSize(), known)
+		if nat := n.image.naturalSize(); nat.Width > 0 && nat.Height > 0 {
+			m = fitNatural(nat, known)
+		}
 	case n.icon != nil:
 		m = fitNatural(n.icon.naturalSize(), known)
 	case n.canvas != nil && n.canvas.em != nil:

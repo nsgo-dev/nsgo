@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"image"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -926,5 +927,62 @@ func TestPictureInPictureSendsPixelCopiesInTheBackground(t *testing.T) {
 		if images != 1 {
 			t.Fatalf("version %d in the background sent %d images, want only the PictureInPicture's", v, images)
 		}
+	}
+}
+
+func TestInvalidDeclaredImageSizesHaveNoIntrinsicSize(t *testing.T) {
+	nan := Points(math.NaN())
+	inf := Points(math.Inf(1))
+	invalid := []Size{
+		{Width: 0, Height: 10},
+		{Width: 10, Height: 0},
+		{Width: -4, Height: 10},
+		{Width: nan, Height: 10},
+		{Width: 10, Height: inf},
+		{Width: 1e38, Height: 1e-38},
+		{Width: 1e-38, Height: 1e38},
+	}
+	for _, bad := range invalid {
+		h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+			return View{Style: Style{AlignItems: AlignStart}, Children: []Node{
+				Image{
+					TestID: "bad",
+					Source: ImageSource{URI: "asset:/pic.png", Size: bad},
+				},
+			}}
+		})
+		b := h.commit()
+		n := h.find("bad")
+		if n.frame.Size != (Size{}) {
+			t.Errorf("declared size %v gave frame %v, want zero", bad, n.frame.Size)
+		}
+		if nat := n.image.naturalSize(); nat != (Size{}) {
+			t.Errorf("declared size %v gave naturalSize %v, want zero", bad, nat)
+		}
+		cfg := pixelsItem(b, n.id)
+		if cfg == nil || cfg.Source.Size != (Size{}) {
+			t.Errorf("declared size %v sent %+v, want cleared zero Size", bad, cfg)
+		}
+	}
+}
+
+func TestPickImageScaleWithInvalidDensitySuffix(t *testing.T) {
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return Image{
+			TestID: "img",
+			Source: ImageSource{URI: "asset:/flag@infx.png", Scales: ScalesOf(1, 2)},
+		}
+	})
+	h.tree.SetEnvironment(Environment{PixelRatio: 2})
+	b := h.commit()
+	cfg := pixelsItem(b, h.find("img").id)
+	if cfg == nil || cfg.Source.URI != "asset:/flag@infx@2x.png" {
+		t.Fatalf("picked URI = %+v, want asset:/flag@infx@2x.png", cfg)
+	}
+	if got := (ImageSource{URI: "asset:/flag@infx.png"}).Density(); got != 1 {
+		t.Errorf("Density(flag@infx.png) = %v, want 1", got)
+	}
+	if got := cfg.Source.Density(); got != 2 {
+		t.Errorf("Density(flag@infx@2x.png) = %v, want 2", got)
 	}
 }

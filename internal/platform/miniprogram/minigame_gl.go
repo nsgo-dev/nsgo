@@ -939,7 +939,7 @@ func (sg *screenWebGL) texture(src driver.ImageSource, id driver.NodeID) (glText
 	gl := sg.gl
 	if px := src.Pixels; px != nil {
 		density := 1.0
-		if src.Size.Width > 0 {
+		if driver.ValidImageSize(src.Size) {
 			density = float64(px.Rect.Dx()) / float64(src.Size.Width)
 		}
 		if t := sg.pixels[px]; t != nil {

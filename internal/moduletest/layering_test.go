@@ -70,6 +70,8 @@ var layers = []struct {
 	{"internal/fullmatrix", nil},
 	// Color space conversions are arithmetic on the standard library alone.
 	{"internal/colorspace", nil},
+	// Static Tailwind class validation shared by core and the nsgo tool without linking core.
+	{"internal/tailwind", nil},
 	{"internal/appstartup", nil},
 	{"internal/appcast", nil},
 	{"internal/processstart", nil},
@@ -216,7 +218,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/fullmatrix", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/fullmatrix", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/tailwind", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 
@@ -241,7 +243,7 @@ var owned = map[string][]string{
 
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
-var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appcast", "internal/appstartup", "internal/brotli", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/engine",
+var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appcast", "internal/appstartup", "internal/brotli", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/tailwind", "internal/engine",
 	"internal/testhost", "internal/cldr", "internal/icumsg", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "devtools", "devtools/locales", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "image/svg", "nsgotest", "updater", "updater/locales", "updater/updatekey", "internal/updatemanifest", "internal/updatepatch"}
 
 // unportable are the packages among portable's that reach the system: the

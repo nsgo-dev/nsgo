@@ -346,6 +346,14 @@ func (p *project) checkPlugins(ctx context.Context) error {
 		req.Tags = tags
 		if _, err := p.callPlugin(withStep(ctx, s), pl, req); err != nil {
 			s.fail()
+			if col := checkCollectorOf(ctx); col != nil {
+				col.add(checkDiagnostic{
+					Code:     "nsgo-plugin",
+					Severity: severityError,
+					Source:   pl.name,
+					Message:  strings.TrimSpace(err.Error()),
+				})
+			}
 			return err
 		}
 		s.done("checked with "+pl.name, "")

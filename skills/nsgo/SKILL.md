@@ -269,7 +269,7 @@ Run the tool, never `go vet`, `go test`, `go build` or `go run` directly: it run
 Use `app.Surface("title:Settings")` for the same view queries, input steps, resizing and waits in a secondary desktop window; its `Post` schedules through the app, and closed handles fail. Keep app-wide service fixtures on the original `App`. [Testing](https://nsgo.dev/docs/testing.md)
 
 ```sh
-nsgo check                 # vet; -target web,android vets those targets instead, all every available one
+nsgo check                 # vet and warn on unknown classes; -target web,android vets those targets, -format json prints JSON on stdout
 nsgo test                  # headless; -run as go test's, -target macos|ios|ios_simulator|android|web|all on a platform
 nsgo test . ./cmd/...      # the packages the patterns name, as go test's: a directory is its own package, /... its tree
 nsgo test ./pkg -fuzz FuzzX -fuzztime 3s  # headless fuzzing of ./pkg only, not its subpackages

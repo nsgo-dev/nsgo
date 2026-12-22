@@ -34,7 +34,7 @@ const maxSide, maxPixels = 4096, 4 << 20
 
 // RGBA uses the pixels of img without copying them.
 func RGBA(img *image.RGBA, size driver.Size) Texture {
-	if size.Width <= 0 || size.Height <= 0 {
+	if !driver.ValidImageSize(size) {
 		size = driver.Size{Width: driver.Points(img.Rect.Dx()), Height: driver.Points(img.Rect.Dy())}
 	}
 	return Texture{Pix: img.Pix, Width: img.Rect.Dx(), Height: img.Rect.Dy(), Stride: img.Stride, Points: size}

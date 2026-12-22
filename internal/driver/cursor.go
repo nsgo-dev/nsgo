@@ -109,7 +109,7 @@ func cursorSourceSize(src ImageSource, defaultDensity float32) Size {
 	if src.Empty() {
 		return Size{}
 	}
-	if src.Size.Width > 0 && src.Size.Height > 0 {
+	if ValidImageSize(src.Size) {
 		return src.Size
 	}
 	d := defaultDensity

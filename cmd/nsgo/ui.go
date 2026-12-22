@@ -169,8 +169,47 @@ func detail(format string, args ...any) {
 }
 
 // warn prints "warn message": a problem that does not end the command.
+// When warning capture is enabled (nsgo check -format json), the message is
+// recorded for the JSON report instead of printed to stderr.
 func warn(format string, args ...any) {
-	line(yellow("warn") + " " + fmt.Sprintf(format, args...))
+	msg := fmt.Sprintf(format, args...)
+	if captureWarning(msg) {
+		return
+	}
+	line(yellow("warn") + " " + msg)
+}
+
+var capturedWarnings struct {
+	mu     sync.Mutex
+	active bool
+	list   []string
+}
+
+func captureWarning(msg string) bool {
+	capturedWarnings.mu.Lock()
+	defer capturedWarnings.mu.Unlock()
+	if !capturedWarnings.active {
+		return false
+	}
+	capturedWarnings.list = append(capturedWarnings.list, msg)
+	return true
+}
+
+// beginWarningCapture records subsequent warn/warnIn calls instead of printing
+// them, returning a function that stops capturing and returns the messages.
+func beginWarningCapture() func() []string {
+	capturedWarnings.mu.Lock()
+	capturedWarnings.active = true
+	capturedWarnings.list = nil
+	capturedWarnings.mu.Unlock()
+	return func() []string {
+		capturedWarnings.mu.Lock()
+		msgs := capturedWarnings.list
+		capturedWarnings.active = false
+		capturedWarnings.list = nil
+		capturedWarnings.mu.Unlock()
+		return msgs
+	}
 }
 
 // fail prints "error message": why the command ends.
@@ -584,7 +623,11 @@ func detailIn(ctx context.Context, format string, args ...any) {
 
 // warnIn is warn, said in the step ctx carries.
 func warnIn(ctx context.Context, format string, args ...any) {
-	lineIn(ctx, yellow("warn")+" "+fmt.Sprintf(format, args...))
+	msg := fmt.Sprintf(format, args...)
+	if captureWarning(msg) {
+		return
+	}
+	lineIn(ctx, yellow("warn")+" "+msg)
 }
 
 // lineIn prints one of the tool's lines, or keeps it for later when the

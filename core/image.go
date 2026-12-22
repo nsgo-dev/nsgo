@@ -153,19 +153,22 @@ func alphaThreshold(value float32) float32 {
 // naturalSize is what an image measures without a style size.
 func (im *imageNode) naturalSize() Size { return naturalOf(im.config.Source) }
 
-// naturalOf is the size src declares, its offscreen size, its compressed size, or its pixels in points.
+// naturalOf is the size src declares when valid, its offscreen size, its compressed size, or its pixels in points.
 func naturalOf(src ImageSource) Size {
-	if src.Size == (Size{}) && src.Offscreen != nil {
+	if driver.ValidImageSize(src.Size) {
+		return src.Size
+	}
+	if src.Offscreen != nil && driver.ValidImageSize(src.Offscreen.Size) {
 		return src.Offscreen.Size
 	}
-	if src.Size == (Size{}) && src.Compressed != nil && src.Compressed.Width > 0 && src.Compressed.Height > 0 {
+	if src.Compressed != nil && src.Compressed.Width > 0 && src.Compressed.Height > 0 {
 		return Size{Width: Points(src.Compressed.Width), Height: Points(src.Compressed.Height)}
 	}
-	if src.Size == (Size{}) && src.Pixels != nil {
+	if src.Pixels != nil && !src.Pixels.Rect.Empty() {
 		b := src.Pixels.Rect
 		return Size{Width: Points(b.Dx()), Height: Points(b.Dy())}
 	}
-	return src.Size
+	return Size{}
 }
 
 // Positions along an axis.
@@ -388,6 +391,9 @@ func (cx *Scope) ResolveImage(src ImageSource) ImageSource {
 }
 
 func cloneImageSource(src ImageSource) ImageSource {
+	if !driver.ValidImageSize(src.Size) {
+		src.Size = Size{}
+	}
 	if len(src.Headers) > 0 {
 		src.Headers = driver.NormalizeImageHeaders(src.Headers)
 	} else {

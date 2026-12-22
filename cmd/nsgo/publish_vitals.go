@@ -34,11 +34,17 @@ const (
 
 // exitCodeError attaches a specific process exit status to an error.
 type exitCodeError struct {
-	code int
-	err  error
+	code   int
+	silent bool
+	err    error
 }
 
-func (e *exitCodeError) Error() string { return e.err.Error() }
+func (e *exitCodeError) Error() string {
+	if e.err == nil {
+		return ""
+	}
+	return e.err.Error()
+}
 func (e *exitCodeError) Unwrap() error { return e.err }
 
 type vitalsOptions struct {

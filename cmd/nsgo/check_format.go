@@ -76,11 +76,25 @@ func checkGoFormat(ctx context.Context, p *project, jobs int) error {
 	}
 	if err := runCheckTasks(ctx, jobs, tasks); err != nil {
 		step.fail()
+		if col := checkCollectorOf(ctx); col != nil {
+			recordGoToolDiagnostics(col, "nsgo-gofmt", "gofmt", err)
+		}
 		return err
 	}
 	dirty = slices.DeleteFunc(dirty, func(s string) bool { return s == "" })
 	if len(dirty) > 0 {
 		step.fail()
+		if col := checkCollectorOf(ctx); col != nil {
+			for _, f := range dirty {
+				col.add(checkDiagnostic{
+					Code:     "nsgo-gofmt",
+					Severity: severityError,
+					Source:   "gofmt",
+					File:     f,
+					Message:  "file is not gofmt-formatted",
+				})
+			}
+		}
 		return fmt.Errorf("gofmt: unformatted Go files:\n%s", strings.Join(dirty, "\n"))
 	}
 	step.done("checked gofmt", "")

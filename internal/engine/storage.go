@@ -91,9 +91,12 @@ func absolutePOSIX(path string) string {
 }
 
 // appDirName is the directory of app id: the id, or "default" for an id
-// that is empty or would leave the directory it is joined to.
+// that is empty or would leave the directory it is joined to. A colon is
+// refused as in a package's app id: on Windows filepath.Join with "C:x"
+// addresses a drive-relative path and "name:stream" an NTFS alternate
+// data stream.
 func appDirName(id string) string {
-	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\\x00") {
+	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\:\x00") {
 		return "default"
 	}
 	return id

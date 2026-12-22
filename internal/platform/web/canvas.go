@@ -925,7 +925,7 @@ func (s *surface) meshTexture(src driver.ImageSource, v *view) (canvasmesh.Textu
 		if !e.readTexture {
 			e.texture = canvas2d.ReadTexture(s.scratchMeshCanvas(), canvas, density)
 			e.texture.Points = off.Size
-			if src.Size.Width > 0 && src.Size.Height > 0 {
+			if driver.ValidImageSize(src.Size) {
 				e.texture.Points = src.Size
 			}
 			e.readTexture = true

@@ -23,10 +23,14 @@ func TestAppDirs(t *testing.T) {
 	for _, c := range []struct{ goos, id, data, cache, logs string }{
 		{"darwin", "dev.app", "/h/Library/Application Support/dev.app", "/h/Library/Caches/dev.app", "/h/Library/Logs/dev.app"},
 		{"darwin", "a/b", "/h/Library/Application Support/default", "/h/Library/Caches/default", "/h/Library/Logs/default"},
+		{"darwin", "C:", "/h/Library/Application Support/default", "/h/Library/Caches/default", "/h/Library/Logs/default"},
 		{"ios", "", "/h/Library/Application Support/default", "/h/Library/Caches/default", "/h/Library/Application Support/default/logs"},
 		{"linux", "../x", "/h/.local/share/default", "/h/.cache/default", "/h/.local/state/default"},
+		{"linux", "a:stream", "/h/.local/share/default", "/h/.cache/default", "/h/.local/state/default"},
 		{"windows", "dev.app", filepath.Join(`C:\r`, "dev.app"), filepath.Join(`C:\l`, "dev.app"), filepath.Join(`C:\l`, "dev.app", "Logs")},
 		{"windows", "..", filepath.Join(`C:\r`, "default"), filepath.Join(`C:\l`, "default"), filepath.Join(`C:\l`, "default", "Logs")},
+		{"windows", "C:x", filepath.Join(`C:\r`, "default"), filepath.Join(`C:\l`, "default"), filepath.Join(`C:\l`, "default", "Logs")},
+		{"windows", "a:stream", filepath.Join(`C:\r`, "default"), filepath.Join(`C:\l`, "default"), filepath.Join(`C:\l`, "default", "Logs")},
 		{"android", "dev.app", "", "", ""},
 		{"js", "dev.app", "", "", ""},
 	} {

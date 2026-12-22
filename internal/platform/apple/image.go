@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"math"
 	"runtime"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -746,7 +744,7 @@ func pixelsImage(src driver.ImageSource, r request) decoded {
 // pointsOf returns the natural size of a w×h image whose pixels per point
 // are scale.
 func pointsOf(w, h, scale float64) driver.Size {
-	if scale <= 0 {
+	if !driver.ValidImageDensity(float32(scale)) {
 		scale = 1
 	}
 	return driver.Size{Width: driver.Points(w / scale), Height: driver.Points(h / scale)}
@@ -911,18 +909,7 @@ func blur(img uintptr, radius float64) (out uintptr) {
 
 // uriScale returns the pixels per point an "@2x"-style name declares.
 func uriScale(uri string) float64 {
-	base := uri
-	if dot := strings.LastIndexByte(uri, '.'); dot > strings.LastIndexByte(uri, '/') {
-		base = uri[:dot]
-	}
-	at := strings.LastIndexByte(base, '@')
-	if at < 0 || !strings.HasSuffix(base, "x") {
-		return 1
-	}
-	if f, err := strconv.ParseFloat(base[at+1:len(base)-1], 64); err == nil && f > 0 {
-		return f
-	}
-	return 1
+	return float64(driver.ImageDensity(uri))
 }
 
 func hasSource(s driver.ImageSource) bool { return !s.Empty() }
@@ -1358,8 +1345,8 @@ func (iv *ImageView) fitted() CGRect {
 	if iv.source {
 		src = iv.config.Source
 	}
-	if size := src.Size; size.Width > 0 && size.Height > 0 {
-		natural = size
+	if driver.ValidImageSize(src.Size) {
+		natural = src.Size
 	}
 	box := driver.Size{Width: driver.Points(iv.bounds.Width), Height: driver.Points(iv.bounds.Height)}
 	b := iv.config.ResizeMode.Fit(natural, box, iv.config.Position)

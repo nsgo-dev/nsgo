@@ -21,17 +21,23 @@ import (
 // nsgo-tsx's type-checking. A directory without nsgo.yaml has no plugins; one with nsgo.yaml but no Go,
 // as a package's TSX app that a host runs, has nothing to vet, and runs its plugins' checks alone.
 
-// check checks p: its catalogs, go vet and its plugins' checks. Without targets go vet runs for the host, and in NSGo's repository for the dev client too; with targets it runs for them alone, up to jobs at once (checkTargets), defaulting to half the CPUs when jobs is 0, with each command's compile workers (-p) set by compileWorkers(slots). Checks of one module wait for each other (lockCheck).
+// check checks p: its catalogs, static Tailwind classes, go vet and its plugins' checks. Without targets go vet runs for the host, and in NSGo's repository for the dev client too; with targets it runs for them alone, up to jobs at once (checkTargets), defaulting to half the CPUs when jobs is 0, with each command's compile workers (-p) set by compileWorkers(slots). Checks of one module wait for each other (lockCheck).
 func check(ctx context.Context, p *project, target string, jobs int) error {
 	if jobs < 0 {
 		return fmt.Errorf("-jobs is %d; use 1 or more, or 0 for half the CPUs", jobs)
 	}
+	col := checkCollectorOf(ctx)
+	col.setRoot(p.Dir)
 	unlock, err := lockCheck(ctx, p.Dir)
 	if err != nil {
 		return err
 	}
 	defer unlock()
 	if err := checkGoFormat(ctx, p, jobs); err != nil {
+		if col == nil {
+			return err
+		}
+		checkUnknownClasses(ctx, p)
 		return err
 	}
 	if !p.bare {
@@ -40,17 +46,27 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 		}
 	}
 	if err := checkModuleComponents(ctx, p); err != nil {
+		if col != nil {
+			recordGoToolDiagnostics(col, "nsgo-component", "nsgo", err)
+		}
 		return err
 	}
 	s := begin("checking catalogs")
 	if err := p.prepareCatalogs(ctx, true, "./..."); err != nil {
 		s.fail()
+		if col != nil {
+			col.add(checkDiagnostic{Code: "nsgo-locale", Severity: severityError, Source: "nsgo", Message: strings.TrimSpace(err.Error())})
+		}
 		return err
 	}
 	s.done("checked catalogs", "")
 	if err := checkCopies(p.Dir); err != nil {
+		if col != nil {
+			col.add(checkDiagnostic{Code: "nsgo-copy", Severity: severityError, Source: "nsgo", File: "nsgo-copy.yaml", Message: strings.TrimSpace(err.Error())})
+		}
 		return err
 	}
+	checkUnknownClasses(ctx, p)
 	if !p.bare && !hasGo(p.Dir) {
 		return p.checkPlugins(ctx)
 	}
@@ -90,6 +106,7 @@ func checkHost(ctx context.Context, p *project, jobs int) error {
 	}
 	if err := vetVariants(ctx, p, hostEnv, nil, compileWorkers(1)); err != nil {
 		s.fail()
+		recordGoToolDiagnostics(checkCollectorOf(ctx), "go-vet", "go", err)
 		return err
 	}
 	s.done("vetted", "")
@@ -103,6 +120,7 @@ func checkHost(ctx context.Context, p *project, jobs int) error {
 		s = begin("vetting the dev client")
 		if err := runCheckTasks(ctx, jobs, devClientTasks(p, devClientVets(runtime.GOOS, fullmatrix.On()))); err != nil {
 			s.fail()
+			recordGoToolDiagnostics(checkCollectorOf(ctx), "go-vet", "go", err)
 			return err
 		}
 		note := ""
@@ -126,6 +144,7 @@ func checkHost(ctx context.Context, p *project, jobs int) error {
 	}
 	if err := runCheckTasks(ctx, jobs, fixTasks); err != nil {
 		s.fail()
+		recordGoToolDiagnostics(checkCollectorOf(ctx), "go-fix", "go", err)
 		return err
 	}
 	s.done("checked go fix", "")
@@ -751,6 +770,9 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 			}
 			skipped = append(skipped, names[i])
 		case o.err != nil:
+			if col := checkCollectorOf(ctx); col != nil {
+				recordGoToolDiagnostics(col, "go-vet", "go", o.err)
+			}
 			failures = append(failures, o.err)
 		default:
 			vetted = true

@@ -212,3 +212,29 @@ func TestWebSVGReparseMatchesVector(t *testing.T) {
 		t.Fatalf("aspect = (%v,%v,slice=%v), want (0,1,slice=true)", v.aspectAX, v.aspectAY, v.aspectSlice)
 	}
 }
+
+func TestParseWebSVGSkipsDoctypeInternalSubsets(t *testing.T) {
+	valid := []string{
+		`<!DOCTYPE svg [ <!ENTITY a "]"> ]><svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`,
+		`<!DOCTYPE svg [ <!ENTITY a 'x]'> <!-- ] > ' --> <?pi ] > ?> ]><svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`,
+		`<!DOCTYPE svg PUBLIC "a>" "b[" [ <!ENTITY a "]>"> ]><svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>`,
+	}
+	for _, src := range valid {
+		doc, err := parseWebSVG([]byte(src))
+		if err != nil {
+			t.Errorf("parseWebSVG(%q) failed: %v", src, err)
+			continue
+		}
+		if doc.width != 10 || doc.height != 10 {
+			t.Errorf("parseWebSVG(%q) size = (%v, %v), want (10, 10)", src, doc.width, doc.height)
+		}
+	}
+	for _, src := range []string{
+		`<!DOCTYPE svg [ <!-- unterminated ]><svg viewBox="0 0 10 10"/>`,
+		`<!DOCTYPE svg [ <?pi unterminated ]><svg viewBox="0 0 10 10"/>`,
+	} {
+		if _, err := parseWebSVG([]byte(src)); err == nil {
+			t.Errorf("parseWebSVG(%q) succeeded, want error", src)
+		}
+	}
+}

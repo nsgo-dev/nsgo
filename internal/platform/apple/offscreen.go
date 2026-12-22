@@ -81,7 +81,7 @@ func offscreenImage(src driver.ImageSource, host CanvasHost) (img uintptr, width
 		return 0, 0, 0, driver.Size{}, false
 	}
 	points = off.Size
-	if src.Size.Width > 0 && src.Size.Height > 0 {
+	if driver.ValidImageSize(src.Size) {
 		points = src.Size
 	}
 

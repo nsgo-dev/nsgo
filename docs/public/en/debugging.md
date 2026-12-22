@@ -105,7 +105,7 @@ Pick fixtures, a language, light or dark, a size and a direction. Saving keeps y
 
 A failed build or a panic while rendering shows over the app, with buttons to copy it and build again. Command+R (Control+R elsewhere) rebuilds at any time.
 
-`nsgo check` vets the app; `-target all` vets every platform from a Mac.
+`nsgo check` vets the app, checks catalogs and warns on unknown static Tailwind classes; `-target all` vets every platform from a Mac, and `-format json` prints every error and warning as one JSON document on stdout (`version`, `ok`, `root`, `errors`, `warnings`, `diagnostics`) while keeping progress lines on stderr.
 
 ### Logs
 

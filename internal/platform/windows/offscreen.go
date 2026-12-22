@@ -195,7 +195,7 @@ func (p *painter) drawOffscreenImage(v *view, s *imageSlot, r rectF) {
 		return
 	}
 	nat := e.points
-	if s.src.Size.Width > 0 && s.src.Size.Height > 0 {
+	if driver.ValidImageSize(s.src.Size) {
 		nat = s.src.Size
 	}
 	box := driver.Size{Width: driver.Points(r.right - r.left), Height: driver.Points(r.bottom - r.top)}

@@ -35,7 +35,7 @@ func (c *canvasPlayer) vertices(op *driver.DrawOp) {
 			return
 		}
 		texture = c.p.offscreenTexture(e, src.Offscreen)
-		if src.Size.Width > 0 && src.Size.Height > 0 {
+		if driver.ValidImageSize(src.Size) {
 			texture.Points = src.Size
 		}
 	default:

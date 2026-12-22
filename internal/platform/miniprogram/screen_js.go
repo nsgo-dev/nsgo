@@ -199,7 +199,7 @@ func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) 
 		key = src.Pixels
 		img = s.canvasPixelFrame(src.Pixels)
 		natural = src.Size
-		if natural.Width <= 0 || natural.Height <= 0 {
+		if !driver.ValidImageSize(natural) {
 			natural = driver.Size{Width: driver.Points(src.Pixels.Rect.Dx()), Height: driver.Points(src.Pixels.Rect.Dy())}
 		}
 		if !img.Truthy() {

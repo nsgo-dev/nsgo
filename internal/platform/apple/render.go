@@ -108,7 +108,7 @@ func (r *drawingRenderer) image(src driver.ImageSource, ratio float64) *loadedIm
 		return nil
 	}
 	key := renderImageKey{source: src.Key(), ratio: max(ratio, 1)}
-	if src.Size.Width > 0 && src.Size.Height > 0 {
+	if driver.ValidImageSize(src.Size) {
 		key.size = src.Size
 	}
 	if img := r.images[key]; img != nil {

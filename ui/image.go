@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -36,13 +37,13 @@ func (i Image) Render(cx *core.Scope) core.Node {
 	if !pixReady {
 		src.Pixels = nil
 	}
-	offReady := src.Offscreen != nil && src.Offscreen.Size.Width > 0 && src.Offscreen.Size.Height > 0
+	offReady := src.Offscreen != nil && validImageSize(src.Offscreen.Size)
 	if !offReady {
 		src.Offscreen = nil
 	}
 	ready := pixReady || offReady
 	ratio := i.AspectRatio
-	if ratio == 0 && src.Size.Width > 0 && src.Size.Height > 0 {
+	if ratio == 0 && validImageSize(src.Size) {
 		ratio = float32(src.Size.Width / src.Size.Height)
 	}
 	if ratio == 0 && offReady {
@@ -102,6 +103,15 @@ func (i Image) Render(cx *core.Scope) core.Node {
 	}
 	return core.View{Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusControl, Background: ColorInset}.Merge(i.Style),
 		Children: children}
+}
+
+func validImageSize(s core.Size) bool {
+	w, h := float64(s.Width), float64(s.Height)
+	if math.IsNaN(w) || math.IsInf(w, 0) || w <= 0 || math.IsNaN(h) || math.IsInf(h, 0) || h <= 0 {
+		return false
+	}
+	r := float64(s.Width / s.Height)
+	return !math.IsNaN(r) && !math.IsInf(r, 0) && r > 0
 }
 
 // validPixels reports whether p has positive bounds and enough backing bytes

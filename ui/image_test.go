@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -244,4 +245,27 @@ func TestImageTransitions(t *testing.T) {
 			t.Fatal("failed URI -> new Pixels should recover immediately at 1:1")
 		}
 	})
+}
+
+func TestUIImageIgnoresInvalidDeclaredSize(t *testing.T) {
+	nan := core.Points(math.NaN())
+	inf := core.Points(math.Inf(1))
+	for _, bad := range []core.Size{
+		{Width: nan, Height: 10},
+		{Width: 10, Height: inf},
+		{Width: -5, Height: 10},
+		{Width: 1e38, Height: 1e-38},
+	} {
+		each(t, func(t *testing.T, e core.Environment) {
+			app, _ := start(t, e, func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Width: core.Pt(300)}, Children: []core.Node{
+					Image{Source: core.ImageSource{URI: "https://example.com/a.jpg", Size: bad}, TestID: "bad"},
+				}}
+			})
+			well := app.Find("bad").Parent.Frame.Size
+			if well.Width != 300 || well.Height != 200 {
+				t.Errorf("bad declared size %v gave well %v, want 300x200 default 3:2 ratio", bad, well)
+			}
+		})
+	}
 }

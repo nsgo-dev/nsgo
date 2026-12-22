@@ -2,10 +2,12 @@ package core
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 // phone is an environment with a system header and a status bar 40
@@ -1067,5 +1069,43 @@ func TestCoveredScreenKeepsItsLayout(t *testing.T) {
 	if home.frame != frame || h.find("text").text.box != box || len(h.find("list").children) != rows {
 		t.Errorf("covered home: frame %v (was %v), text box %v (was %v), %d rows (was %d)",
 			home.frame, frame, h.find("text").text.box, box, len(h.find("list").children), rows)
+	}
+}
+
+func TestNavPageOutsideStackWarnsAndInsideStackDoesNot(t *testing.T) {
+	capture := func(build func(*Scope) Node) []string {
+		var warns []string
+		remove := logging.AddObserver(func(level logging.Level, msg string) {
+			if level == logging.Warn && strings.Contains(msg, "NavPage") {
+				warns = append(warns, msg)
+			}
+		})
+		defer remove()
+		h := newPhone(t, phone, build)
+		h.commit()
+		return warns
+	}
+
+	if warns := capture(func(cx *Scope) Node {
+		return Stack{Children: []Node{
+			Screen{Title: "Home"},
+			Show{When: func() bool { return true }, Then: func(*Scope) Node { return Screen{Title: "Detail"} }},
+		}}
+	}); len(warns) != 0 {
+		t.Errorf("Screen directly inside Stack (and via Show) warned: %q", warns)
+	}
+
+	if warns := capture(func(cx *Scope) Node {
+		return View{Children: []Node{Screen{Title: "Loose"}}}
+	}); len(warns) != 1 {
+		t.Errorf("Screen inside View produced %d warnings (%q), want 1", len(warns), warns)
+	}
+
+	if warns := capture(func(cx *Scope) Node {
+		return Stack{Children: []Node{
+			View{Children: []Node{Screen{Title: "Nested"}}},
+		}}
+	}); len(warns) != 1 {
+		t.Errorf("Screen inside Stack -> View produced %d warnings (%q), want 1", len(warns), warns)
 	}
 }

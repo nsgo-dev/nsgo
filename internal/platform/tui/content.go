@@ -92,7 +92,7 @@ func (t *tree) setImage(v *view, cfg *driver.ImageConfig) {
 				t.emit(driver.Event{Kind: driver.EventError, ID: id, Text: err.Error()})
 			} else {
 				v.pixels = &pixels{w: img.Width, h: img.Height, pix: img.Frames[0].Pix, size: img.Size}
-				if src.Size.Width > 0 && src.Size.Height > 0 {
+				if driver.ValidImageSize(src.Size) {
 					v.pixels.size = src.Size
 				}
 				t.emit(driver.Event{Kind: driver.EventLoad, ID: id, Size: driver.Size{Width: driver.Points(img.Width), Height: driver.Points(img.Height)}})

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 	"unsafe"
 
@@ -969,8 +967,8 @@ func (w *window) fit(v *view, s *imageSlot, r rect) rect {
 // source declares, an SVG's intrinsic size, or its pixels over the
 // density its URI's "@2x" declares.
 func natural(s *imageSlot) driver.Size {
-	if size := s.src.Size; size.Width > 0 && size.Height > 0 {
-		return size
+	if driver.ValidImageSize(s.src.Size) {
+		return s.src.Size
 	}
 	if s.pic.vector {
 		return s.pic.size
@@ -988,17 +986,7 @@ func (w *window) imageInfo(it *driver.MountItem) {
 
 // density returns the N of a "name@Nx.png" URI, else 1.
 func density(uri string) float64 {
-	name := uri[strings.LastIndexAny(uri, `/\:`)+1:]
-	at := strings.LastIndexByte(name, '@')
-	if at < 0 {
-		return 1
-	}
-	n, _, ok := strings.Cut(name[at+1:], "x")
-	f, err := strconv.ParseFloat(n, 64)
-	if !ok || err != nil || f <= 0 {
-		return 1
-	}
-	return f
+	return float64(driver.ImageDensity(uri))
 }
 
 // imageSize returns an image's size from its header, as imagedecode reads

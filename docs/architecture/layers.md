@@ -122,6 +122,7 @@ nsgo
 │   ├── internal/mimeinfo                Fixed extension/MIME table shared by the tool and runtime
 │   ├── internal/brotli                  Decoder-only Brotli subset for WOFF2 fonts, with no net/http dependency
 │   ├── internal/keystroke               Shortcut stroke splitting shared by the tool, base/terminal and runtime
+│   ├── internal/tailwind                Static Tailwind class validation shared by the tool without linking core
 │   ├── internal/driver                  Mount items, events, TextEngine, shared values
 │   ├── internal/devtools                What DevTools and the automation's agent read from core's trees
 │   └── internal/shaderir                Shader IR, written as MSL, GLSL or HLSL
@@ -276,7 +277,7 @@ Backends exchange view and service messages with `core` through the engine, so `
 - `SystemFontLister`, which the Apple, Linux and Windows backends set, lets `core.SystemFonts` enumerate installed font families without a surface.
 - `UpdateDownload` lets `core.DownloadUpdate` use the platform HTTP client without a surface. It verifies and stages the package before installation is requested through the engine.
 
-Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `core/internal/*`, `base` but for `base/terminal`, `ui`, `i18n`, `internal/icumsg`, `mobile`, `web`, `audio`, `devtools`, `devtools/locales`, `desktop`, `icons`, `image/svg`, `nsgotest`, `internal/automation`, `internal/brotli`, `internal/driver`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/colorspace`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
+Portable packages build unchanged for every target, with no purego, `syscall` or `unsafe`: `core`, `core/internal/*`, `base` but for `base/terminal`, `ui`, `i18n`, `internal/icumsg`, `mobile`, `web`, `audio`, `devtools`, `devtools/locales`, `desktop`, `icons`, `image/svg`, `nsgotest`, `internal/automation`, `internal/brotli`, `internal/driver`, `internal/appstartup`, `internal/keystroke`, `internal/mimeinfo`, `internal/layout`, `internal/colorspace`, `internal/tailwind`, `internal/testhost`, the shader compilers and `internal/engine`. No package has cgo files or hand-written C.
 
 ## Backends
 
