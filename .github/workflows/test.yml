@@ -1139,11 +1139,11 @@ jobs:
         run: |
           "$NSGO" test -run '^(TestProcessAlive.*|TestAutomationSessionFile|TestMCPSessionBridge|TestCheckDevAutomation|TestDevAutomationRefusesWhatItCannotDrive)$' ./cmd/nsgo
           NSGO_AUTOMATION_E2E=1 "$NSGO" test -run '^TestAutomationEndToEnd$' ./cmd/nsgo
-      - name: Test document registration and installer cleanup
+      - name: Test document registration and the Windows installer
         shell: bash
         run: |
           NSGO_FILE_ASSOCIATIONS=1 "$NSGO" test -run 'FileAssociations|FileTypes|URLSchemes|WindowsInstaller' ./cmd/nsgo
-          "$NSGO" test -run 'UninstallerCleanup' ./cmd/nsgo/windowsinstaller
+          "$NSGO" test -run 'UninstallerCleanup|InstallationFolder' ./cmd/nsgo/windowsinstaller
       - name: Install CJK IME input profiles
         if: ${{ inputs.all-jobs || vars.NSGO_WINDOWS_RUNNER != '' || (github.event_name != 'pull_request' && needs.changes.outputs.windows_ime != 'false') }}
         shell: powershell
