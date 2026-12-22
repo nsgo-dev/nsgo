@@ -103,4 +103,6 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
+一度だけ再生するアニメーションは、`Delay` の間と最後の繰り返しの後にビュー自身のスタイルを表示します。`Fill` で CSS の `animation-fill-mode` のように変えられます。`core.FillForwards` は最後のステップを保ち、`core.FillBackwards` は `Delay` の間に最初のステップを表示し、`core.FillBoth` はその両方を行います。
+
 ジェスチャーでも値を動かせます。`View.PanValues`、`PinchValue`、`RotationValue` は指の動きに合わせて値を動かします。

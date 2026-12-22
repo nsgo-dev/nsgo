@@ -448,6 +448,7 @@ func writeStyleHash(h *maphash.Hash, s *Style) {
 	maphash.WriteComparable(h, s.Animation.Easing)
 	maphash.WriteComparable(h, s.Animation.Iterations)
 	maphash.WriteComparable(h, s.Animation.FrameRate)
+	maphash.WriteComparable(h, s.Animation.Fill)
 	s.Animation.Keyframes.WriteHash(h)
 
 	maphash.WriteComparable(h, s.Color)

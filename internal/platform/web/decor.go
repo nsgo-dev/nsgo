@@ -118,7 +118,8 @@ func (s *surface) setKeyframes(v *view, a driver.KeyframeAnimation) {
 	if a.Iterations > 0 {
 		iterations = a.Iterations
 	}
-	timing := map[string]any{"duration": float64(d) / 1e6, "delay": float64(a.Delay) / 1e6, "iterations": iterations}
+	timing := map[string]any{"duration": float64(d) / 1e6, "delay": float64(a.Delay) / 1e6, "iterations": iterations,
+		"fill": keyframeFill(a.Fill)}
 	var moves, fades []any
 	for _, k := range frames {
 		ease := "linear"
@@ -134,6 +135,19 @@ func (s *surface) setKeyframes(v *view, a driver.KeyframeAnimation) {
 	fade := map[string]any{"composite": "add"}
 	maps.Copy(fade, timing)
 	v.running = append(v.running, v.el.Call("animate", fades, fade))
+}
+
+// keyframeFill is the Web Animations fill f names.
+func keyframeFill(f driver.KeyframeFill) string {
+	switch f {
+	case driver.FillForwards:
+		return "forwards"
+	case driver.FillBackwards:
+		return "backwards"
+	case driver.FillBoth:
+		return "both"
+	}
+	return "none"
 }
 
 // stopKeyframes cancels v's keyframe animation.

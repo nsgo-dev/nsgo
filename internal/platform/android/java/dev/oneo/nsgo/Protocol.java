@@ -383,12 +383,14 @@ final class Protocol {
     static final long FEAT_MASK_IMAGE = 1L << 22;
     /** Reads the trailing modal/sheet preview node ID on ITEM_BACK_PREVIEW (ModalBackPreview; featModalBackPreview in handshake.go). */
     static final long FEAT_MODAL_BACK_PREVIEW = 1L << 23;
+    /** Reads KeyframeAnimation.Fill after the keyframe steps and any frame rate (Keyframes.read; featKeyframeFill in handshake.go). */
+    static final long FEAT_KEYFRAME_FILL = 1L << 25;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
             | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT | FEAT_KEYFRAME_FRAME_RATE
             | FEAT_WORD_BREAK | FEAT_IMAGE_DECODE | FEAT_DECODERS | FEAT_CLEAR_TEXT_SELECTION | FEAT_WHEEL_ACTIVATION
-            | FEAT_MASK_IMAGE | FEAT_MODAL_BACK_PREVIEW;
+            | FEAT_MASK_IMAGE | FEAT_MODAL_BACK_PREVIEW | FEAT_KEYFRAME_FILL;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {

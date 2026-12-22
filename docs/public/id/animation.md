@@ -103,4 +103,6 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
+Animasi sekali jalan menampilkan gaya view itu sendiri selama `Delay` dan setelah iterasi terakhirnya. `Fill` mengubahnya seperti `animation-fill-mode` di CSS: `core.FillForwards` mempertahankan langkah terakhir, `core.FillBackwards` menampilkan langkah pertama selama `Delay`, dan `core.FillBoth` melakukan keduanya.
+
 Gestur juga bisa mengendalikan nilai: `View.PanValues`, `PinchValue`, dan `RotationValue` menggerakkannya mengikuti jari.

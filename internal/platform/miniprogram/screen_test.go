@@ -321,3 +321,36 @@ func TestScreenDrawsCustomKeyframesAtStops(t *testing.T) {
 		t.Fatalf("custom keyframe translateX at 600ms not drawn:\n%s", strings.Join(r.log, "\n"))
 	}
 }
+
+// A one-shot keyframe animation's fill goes to the render layer with its
+// frames, and the screen keeps its last step after the end only when the
+// fill goes forwards.
+func TestScreenKeepsTheLastKeyframeWithForwardsFill(t *testing.T) {
+	for _, fill := range []driver.KeyframeFill{driver.FillNone, driver.FillForwards} {
+		m, h := mounted()
+		clock := time.Second
+		m.clock = func() time.Duration { return clock }
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+			frame(1, 0, 0, 200, 100),
+			{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &driver.ViewStyle{
+				Opacity: 1, Background: driver.RGB(0xff0000), Animation: driver.KeyframeAnimation{
+					Keyframes: driver.CustomKeyframes(
+						driver.KeyframeStep{Offset: 0},
+						driver.KeyframeStep{Offset: 1, TranslateY: 0.5},
+					),
+					Duration: 300 * time.Millisecond, Iterations: 1, Fill: fill,
+				},
+			}},
+		}})
+		ka := h.ops("ka")
+		if len(ka) != 1 || strings.Contains(ka[0], `"fill":1`) != (fill == driver.FillForwards) {
+			t.Fatalf("fill %d: ka op = %v", fill, ka)
+		}
+		m.tick(2 * time.Second)
+		_, r := painted(m)
+		if held := slices.Contains(r.log, "translate(0 50)"); held != (fill == driver.FillForwards) {
+			t.Errorf("fill %d: the last step held %v after the end:\n%s", fill, held, strings.Join(r.log, "\n"))
+		}
+	}
+}

@@ -400,9 +400,10 @@ Component({
       }
       if (clear) this.setKaStyle('')
     },
-    // A keyframe animation (op ka): {d, n, delay, f}, stepped across its
-    // offsets as render-layer CSS transitions and started again at each
-    // iteration's end.
+    // A keyframe animation (op ka): {d, n, delay, fill, f}, stepped across
+    // its offsets as render-layer CSS transitions and started again at
+    // each iteration's end. Its fill's bit 1 keeps the last frame after the
+    // last iteration and bit 2 shows the first during the delay.
     keyframes(ka) {
       const key = ka ? JSON.stringify(ka) : ''
       if (key === (this.kaKey || '')) return
@@ -418,7 +419,7 @@ Component({
         if (i >= frames.length) {
           if (--left > 0 && this.running === ka) {
             run()
-          } else if (ka.n === 1) {
+          } else if (!(ka.fill & 1)) {
             this.setKaStyle('')
           }
           return
@@ -453,6 +454,7 @@ Component({
         }, 16)
       }
       if (ka.delay > 0) {
+        if (ka.fill & 2) this.setKaStyle(frameStyle(frames[0]) + 'transition:none;')
         this.kaTimer = setTimeout(() => {
           this.kaTimer = null
           run()

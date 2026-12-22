@@ -142,13 +142,13 @@ func writeLayoutTransition(w *writer, tr *driver.LayoutTransition) {
 // writeKeyframes writes the steps that Keyframes.read loads and eases between,
 // including the trailing frame-rate cap in Hz (0 for display rate).
 func writeKeyframes(w *writer, a driver.KeyframeAnimation) {
-	writeKeyframesWith(w, a, true)
+	writeKeyframesWith(w, a, true, true)
 }
 
 // writeKeyframesWith writes a keyframe animation, appending a.FrameRate only
 // when the runtime negotiated featKeyframeFrameRate so older prebuilt runtimes
 // keep reading the prior wire format.
-func writeKeyframesWith(w *writer, a driver.KeyframeAnimation, sendFrameRate bool) {
+func writeKeyframesWith(w *writer, a driver.KeyframeAnimation, sendFrameRate, sendFill bool) {
 	d, frames := a.Cycle()
 	if len(frames) > 255 {
 		last := frames[len(frames)-1]
@@ -167,6 +167,9 @@ func writeKeyframesWith(w *writer, a driver.KeyframeAnimation, sendFrameRate boo
 			rate = 0
 		}
 		w.float(rate)
+	}
+	if sendFill {
+		w.byte(byte(a.Fill))
 	}
 }
 

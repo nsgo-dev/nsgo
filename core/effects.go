@@ -41,8 +41,15 @@ type (
 	GlassEffect = driver.GlassEffect
 	// Keyframes are a keyframe animation's steps.
 	Keyframes = driver.Keyframes
-	// KeyframeAnimation runs Keyframes over a view on the platform.
+	// KeyframeAnimation runs Keyframes over a view on the platform. Its
+	// Fill says what the view shows during Delay and after the last of
+	// its Iterations: its own style by default (FillNone), the last step
+	// with FillForwards, the first step during Delay with FillBackwards,
+	// or both with FillBoth.
 	KeyframeAnimation = driver.KeyframeAnimation
+	// KeyframeFill is what a keyframe animation's view shows outside its
+	// iterations, as CSS's animation-fill-mode.
+	KeyframeFill = driver.KeyframeFill
 	// Keyframe is one resolved step of a keyframe animation.
 	Keyframe = driver.Keyframe
 	// KeyframeStep is one stop of a custom Keyframes set.
@@ -144,6 +151,19 @@ const (
 	GlassNone    = driver.GlassNone
 	GlassRegular = driver.GlassRegular
 	GlassClear   = driver.GlassClear
+)
+
+const (
+	// FillNone shows the view's own style during Delay and after the last
+	// iteration.
+	FillNone = driver.FillNone
+	// FillForwards keeps the last step after the last iteration.
+	FillForwards = driver.FillForwards
+	// FillBackwards shows the first step during Delay.
+	FillBackwards = driver.FillBackwards
+	// FillBoth shows the first step during Delay and keeps the last after
+	// the last iteration.
+	FillBoth = driver.FillBoth
 )
 
 var (

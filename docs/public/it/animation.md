@@ -103,4 +103,6 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
+Un'animazione eseguita una volta mostra lo stile proprio della vista durante `Delay` e dopo l'ultima iterazione. `Fill` lo cambia come `animation-fill-mode` di CSS: `core.FillForwards` mantiene l'ultimo passo, `core.FillBackwards` mostra il primo durante `Delay` e `core.FillBoth` fa entrambe le cose.
+
 Anche i gesti possono guidare i valori: `View.PanValues`, `PinchValue` e `RotationValue` li muovono insieme al dito.

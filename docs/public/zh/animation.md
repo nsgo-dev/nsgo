@@ -103,4 +103,6 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
+只播放有限次的动画在 `Delay` 期间和最后一次迭代之后显示视图自己的样式。`Fill` 像 CSS 的 `animation-fill-mode` 一样改变这一点：`core.FillForwards` 保持最后一步，`core.FillBackwards` 在 `Delay` 期间显示第一步，`core.FillBoth` 两者兼有。
+
 手势也能推动数值：`View.PanValues`、`PinchValue` 和 `RotationValue` 随手指移动它们。

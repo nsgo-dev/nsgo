@@ -544,9 +544,10 @@ func (v *view) drawKeyframe() bool {
 	}
 	// The predicate is what keyframe() (and so placement()) applies: a style
 	// naming keyframes, not reduced motion. Animation.Active() stays true
-	// after a finite animation's last iteration: At then returns its last
-	// frame with running false, and the matrix still applies. So a resting
-	// keyframe still draws in the snapshot until a style change drops it.
+	// after a finite animation's last iteration: At then returns what its
+	// fill holds with running false, and the matrix still applies. So a
+	// resting keyframe still draws in the snapshot until a style change
+	// drops it.
 	if !v.viewStyle().Animation.Active() || (v.win != nil && v.win.motionReduced()) {
 		return false
 	}

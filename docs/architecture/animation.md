@@ -63,6 +63,8 @@ The graph travels as `ItemAnimation`, after the batch's views. Each backend keep
 
 Android reads the CSS animation steps and optional `KeyframeAnimation.FrameRate` (gated by `featKeyframeFrameRate`) from Go's `KeyframeAnimation.Cycle`, applies them with `Keyframes.java`, and paces `ValueAnimator` updates by double-precision periods of `AnimationUtils.currentAnimationTimeMillis()` (always painting the final frame at `fraction >= 1`). A JVM test checks the wire steps, rate pacing and sampled looks against Go. The fixture uses the Java animator's cubic solver for Android's interpolator.
 
+`KeyframeAnimation.Fill` is CSS's `animation-fill-mode`, and its zero value is `none` on every backend: the web passes it to `Element.animate`, Apple sets the layer animations' `fillMode` and keeps a forwards one on the layer, Android shows the first or last step while its `ValueAnimator` waits out the delay or after it ended, and the drawn backends, the mini program's canvas and DevTools' boxes take the step `KeyframeAnimation.At` returns outside the run.
+
 A display link runs only in the run loop mode object it is given: Foundation's `NSRunLoopCommonModes` (`apple.CommonModes`), not an equal string. A ProMotion iPhone grants links more than 60 Hz only to apps whose `Info.plist` sets `CADisableMinimumFrameDurationOnPhone`, which `nsgo` writes; iPads ignore it.
 
 ## Layout animation

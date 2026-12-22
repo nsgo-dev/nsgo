@@ -696,6 +696,51 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 	}
 }
 
+// A finite keyframe animation leaves the layer at its end unless its fill
+// keeps the last step, and shows the first step during its delay when its
+// fill goes backwards.
+func TestKeyframeFillSetsCoreAnimationFillMode(t *testing.T) {
+	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+	defer layer.Send(selRelease)
+	defer ForgetTransform(layer)
+	defer ForgetDecor(layer)
+	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 12, Height: 12}})
+	fall := driver.CustomKeyframes(
+		driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)},
+		driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(0), TranslateY: 3},
+	)
+	var prev *driver.ViewStyle
+	for _, tc := range []struct {
+		fill       driver.KeyframeFill
+		iterations int
+		mode       string
+		removed    bool
+	}{
+		{driver.FillNone, 1, "removed", true},
+		{driver.FillForwards, 1, "forwards", false},
+		{driver.FillBackwards, 1, "backwards", true},
+		{driver.FillBoth, 1, "both", false},
+		{driver.FillNone, 0, "removed", false},
+	} {
+		vs := &driver.ViewStyle{Opacity: 1, Animation: driver.KeyframeAnimation{Keyframes: fall, Duration: 900 * time.Millisecond,
+			Delay: 500 * time.Millisecond, Iterations: tc.iterations, Fill: tc.fill}}
+		StyleLayer(layer, prev, vs, 0)
+		prev = vs
+		for _, key := range []string{"nsgo.kf.opacity", "nsgo.kf.transform"} {
+			anim := layer.Send(sel("animationForKey:"), NSString(key))
+			if anim == 0 {
+				t.Fatalf("fill %d: %s not attached", tc.fill, key)
+			}
+			if mode := GoString(anim.Send(sel("fillMode"))); mode != tc.mode {
+				t.Errorf("fill %d, %d iterations: %s fillMode %q, want %q", tc.fill, tc.iterations, key, mode, tc.mode)
+			}
+			if removed := objc.Send[bool](anim, sel("isRemovedOnCompletion")); removed != tc.removed {
+				t.Errorf("fill %d, %d iterations: %s removedOnCompletion %v, want %v", tc.fill, tc.iterations, key, removed, tc.removed)
+			}
+		}
+	}
+}
+
 func TestInsertSublayerOrdered(t *testing.T) {
 	newSub := func(z float64) objc.ID {
 		l := objc.ID(objc.GetClass("CALayer")).Send(selNew)

@@ -103,4 +103,6 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
+Bir kez oynayan bir animasyon, `Delay` süresince ve son yinelemesinden sonra görünümün kendi stilini gösterir. `Fill` bunu CSS'in `animation-fill-mode` özelliği gibi değiştirir: `core.FillForwards` son adımı korur, `core.FillBackwards` `Delay` süresince ilk adımı gösterir, `core.FillBoth` ikisini de yapar.
+
 Hareketler de değerleri yönetebilir: `View.PanValues`, `PinchValue` ve `RotationValue` onları parmakla birlikte hareket ettirir.

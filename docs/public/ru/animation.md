@@ -103,4 +103,6 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
+Однократная анимация показывает собственный стиль представления во время `Delay` и после последней итерации. `Fill` меняет это, как `animation-fill-mode` в CSS: `core.FillForwards` сохраняет последний шаг, `core.FillBackwards` показывает первый шаг во время `Delay`, а `core.FillBoth` делает и то и другое.
+
 Значения могут вести и жесты: `View.PanValues`, `PinchValue` и `RotationValue` двигают их вместе с пальцем.

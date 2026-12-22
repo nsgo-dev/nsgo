@@ -488,3 +488,39 @@ func TestStyleTransitionBesideBoundAnimatedProps(t *testing.T) {
 		t.Fatal("unbound ShadowColor change with bound ShadowRadius did not start a StyleTransition")
 	}
 }
+
+// A one-shot animation's view shows what its fill says during Delay and
+// after its last iteration: its own style without one, the first step
+// backwards and the last forwards.
+func TestKeyframeFillHoldsTheEnds(t *testing.T) {
+	fall := CustomKeyframes(
+		KeyframeStep{Offset: 0, Opacity: Alpha(1), Scale: 0.5},
+		KeyframeStep{Offset: 1, Opacity: Alpha(0), TranslateY: 3},
+	)
+	rest := Keyframe{Opacity: 1, Scale: 1}
+	first := Keyframe{Offset: 0, Opacity: 1, Scale: 0.5}
+	last := Keyframe{Offset: 1, Opacity: 0, Scale: 1, TranslateY: 3}
+	for _, tc := range []struct {
+		fill         KeyframeFill
+		delay, ended Keyframe
+	}{
+		{FillNone, rest, rest},
+		{FillForwards, rest, last},
+		{FillBackwards, first, rest},
+		{FillBoth, first, last},
+	} {
+		a := KeyframeAnimation{Keyframes: fall, Duration: 900 * time.Millisecond, Delay: 500 * time.Millisecond, Iterations: 1, Fill: tc.fill}
+		if k, running := a.At(200 * time.Millisecond); !running || k != tc.delay {
+			t.Errorf("fill %d during the delay = (%+v, %v), want (%+v, true)", tc.fill, k, running, tc.delay)
+		}
+		if k, running := a.At(500*time.Millisecond + 450*time.Millisecond); !running || k.Opacity != 0.5 {
+			t.Errorf("fill %d halfway = (%+v, %v), want opacity 0.5", tc.fill, k, running)
+		}
+		if k, running := a.At(5 * time.Second); running || k != tc.ended {
+			t.Errorf("fill %d after the end = (%+v, %v), want (%+v, false)", tc.fill, k, running, tc.ended)
+		}
+		if tc.fill != FillNone && a.Equal(KeyframeAnimation{Keyframes: fall, Duration: 900 * time.Millisecond, Delay: 500 * time.Millisecond, Iterations: 1}) {
+			t.Errorf("fill %d is equal to no fill", tc.fill)
+		}
+	}
+}

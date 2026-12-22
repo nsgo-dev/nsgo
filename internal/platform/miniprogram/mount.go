@@ -1347,6 +1347,11 @@ func (m *mounter) keyframes(v *view) {
 	}
 	var j object
 	j.num("d", float64(d.Milliseconds())).num("n", float64(a.Iterations)).num("delay", float64(a.Delay.Milliseconds()))
+	if a.Fill != driver.FillNone {
+		// 1 keeps the last step at the end, 2 shows the first during the
+		// delay, 3 both.
+		j.num("fill", float64(a.Fill))
+	}
 	hasX := false
 	for _, f := range frames {
 		if f.TranslateX != 0 {

@@ -1079,12 +1079,27 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 			repeat = float32(a.Iterations)
 		}
 		anim.Send(sel("setRepeatCount:"), repeat)
-		anim.Send(sel("setRemovedOnCompletion:"), a.Iterations > 0)
+		anim.Send(sel("setRemovedOnCompletion:"), a.Iterations > 0 && !a.Fill.Forwards())
+		anim.Send(sel("setFillMode:"), NSString(caFillMode(a.Fill)))
 		if a.Delay > 0 {
 			anim.Send(sel("setBeginTime:"), caCurrentMediaTime()+a.Delay.Seconds())
 		}
 		layer.Send(selAddAnimation, anim, NSString("nsgo.kf."+kv.key))
 	}
+}
+
+// caFillMode is the Core Animation fill mode f names. Forwards also
+// needs the animation kept on the layer once it ends.
+func caFillMode(f driver.KeyframeFill) string {
+	switch f {
+	case driver.FillForwards:
+		return "forwards"
+	case driver.FillBackwards:
+		return "backwards"
+	case driver.FillBoth:
+		return "both"
+	}
+	return "removed"
 }
 
 // turnStep is the most degrees a step between two matrices may turn for

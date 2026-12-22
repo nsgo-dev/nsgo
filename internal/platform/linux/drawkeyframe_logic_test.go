@@ -180,7 +180,7 @@ func TestKeyframeDrawFlipReallocatesOnce(t *testing.T) {
 }
 
 // TestFiniteKeyframeEndsApplied checks a finite animation: after its last
-// iteration At returns its last frame with running false while the style
+// iteration At returns what its fill holds with running false while the style
 // still names the keyframes (Animation.Active() stays true), so the resting
 // matrix still applies and the view still draws it in its snapshot. The view
 // is no longer stepped then, so the flag must flip at a change to its style:

@@ -103,4 +103,6 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
+Hoạt ảnh chạy một lần hiển thị kiểu riêng của view trong `Delay` và sau lần lặp cuối. `Fill` thay đổi điều đó như `animation-fill-mode` của CSS: `core.FillForwards` giữ bước cuối, `core.FillBackwards` hiển thị bước đầu trong `Delay`, và `core.FillBoth` làm cả hai.
+
 Cử chỉ cũng điều khiển được giá trị: `View.PanValues`, `PinchValue` và `RotationValue` di chuyển chúng theo ngón tay.

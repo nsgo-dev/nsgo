@@ -304,9 +304,11 @@ Component({
       const d = e.detail || {}
       this.send('vderror', this.id(), d.errMsg || 'the video could not play')
     },
-    // A keyframe animation (op ka): {d, n, delay, f}, its duration, its
-    // iterations (0 for ever) and its frames, run in the render layer and
-    // started again at each iteration's end.
+    // A keyframe animation (op ka): {d, n, delay, fill, f}, its duration,
+    // its iterations (0 for ever), its fill and its frames, run in the
+    // render layer and started again at each iteration's end. The fill's
+    // bit 1 keeps the last frame after the last iteration, and bit 2 holds
+    // the first through the delay, which then leads the first iteration.
     keyframes(ka) {
       this.running = ka
       if (!this.animate) return
@@ -323,15 +325,23 @@ Component({
           return out
         })
         let left = ka.n || Infinity
-        const run = () => {
+        const run = (lead) => {
           if (this.running !== ka) return
-          this.animate('#n', frames, ka.d, () => {
-            if (--left > 0 && this.running === ka) this.clearAnimation('#n', run)
-            else if (ka.n === 1) this.clearAnimation('#n')
+          const total = ka.d + lead
+          const list =
+            lead > 0
+              ? [Object.assign({}, frames[0], { offset: 0, ease: 'linear' })].concat(
+                  frames.map((f) => Object.assign({}, f, { offset: (lead + f.offset * ka.d) / total })),
+                )
+              : frames
+          this.animate('#n', list, total, () => {
+            if (--left > 0 && this.running === ka) this.clearAnimation('#n', () => run(0))
+            else if (!(ka.fill & 1)) this.clearAnimation('#n')
           })
         }
-        if (ka.delay > 0) setTimeout(run, ka.delay)
-        else run()
+        if (ka.delay > 0 && ka.fill & 2) run(ka.delay)
+        else if (ka.delay > 0) setTimeout(() => run(0), ka.delay)
+        else run(0)
       })
     },
   },

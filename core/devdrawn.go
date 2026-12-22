@@ -461,7 +461,10 @@ func (d *devDrawn) step(t *Tree, now time.Time) bool {
 			}
 		}
 		if !reduce && keyframeMovesBounds(v.style.Animation.Keyframes) && now != d.now {
-			if _, running := v.style.Animation.At(now.Sub(v.keyframeStart)); running {
+			// The step that ends an animation moves the view to what its
+			// fill holds, so it changes the bounds too.
+			_, was := v.style.Animation.At(d.now.Sub(v.keyframeStart))
+			if _, running := v.style.Animation.At(now.Sub(v.keyframeStart)); running || was {
 				changed = true
 			}
 		}
@@ -647,9 +650,10 @@ func (t *Tree) drawnSelfMatrix(n *node, size Size) driver.Matrix3D {
 	if d := t.devDrawn; d != nil {
 		if v := d.views[n.id]; v != nil {
 			if !t.root.Env().reduce.GetUntracked() && v.style.Animation.Active() {
-				if k, running := v.style.Animation.At(d.now.Sub(v.keyframeStart)); running {
-					m = k.Matrix(size).Mul(m)
-				}
+				// Outside its run the step is what the animation's fill
+				// holds, which may be none.
+				k, _ := v.style.Animation.At(d.now.Sub(v.keyframeStart))
+				m = k.Matrix(size).Mul(m)
 			}
 			if f := v.fading; f != nil && f.tr.Property == driver.LayoutScale {
 				s := max(f.shown, 0)

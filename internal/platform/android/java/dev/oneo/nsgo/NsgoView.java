@@ -6246,7 +6246,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             l.copyFrom(n.shown);
         }
         if (n.keyframer != null) {
-            l = n.keyframes.apply(l, (float) n.keyframer.getAnimatedValue(), n.view.getWidth(), n.view.getHeight());
+            ValueAnimator k = n.keyframer;
+            float x = n.keyframes.shown(k.isStarted(), k.isRunning(), (float) k.getAnimatedValue());
+            if (x >= 0) l = n.keyframes.apply(l, x, n.view.getWidth(), n.view.getHeight());
         }
         if (l.cameraDistance == 0 && n.up != null && n.up.shown != null && n.up.shown.childPerspective > 0) {
             // Seen in its parent's perspective, about its own pivot.
@@ -9061,7 +9063,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         look.continuous = Protocol.flag(flags, 2);
         look.backfaceHidden = Protocol.flag(flags, 3);
         readDecor(look, in);
-        Keyframes keyframes = Keyframes.read(in, engine != null && engine.hasFeature(Protocol.FEAT_KEYFRAME_FRAME_RATE));
+        Keyframes keyframes = Keyframes.read(in, engine != null && engine.hasFeature(Protocol.FEAT_KEYFRAME_FRAME_RATE),
+                engine != null && engine.hasFeature(Protocol.FEAT_KEYFRAME_FILL));
 
         if (n.image != null) n.image.setTint(Text.argb(tint));
         // Clipping the render node would cut off its own shadows and outline.
@@ -9242,7 +9245,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             paint(n);
         });
-        if (keyframes.fades()) a.addListener(settled(n, a, () -> {}));
+        // Its end leaves the look its fill says, and a fade's lets the view fade through a layer again.
+        if (keyframes.iterations > 0 || keyframes.fades()) a.addListener(settled(n, a, () -> {}));
         n.keyframer = a;
         a.start();
         if (keyframes.iterations <= 0) {

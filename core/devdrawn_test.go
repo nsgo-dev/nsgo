@@ -298,6 +298,49 @@ func TestAuditBoxesFollowLayoutScaleCreateAndKeyframes(t *testing.T) {
 	approxBounds(t, "pop at t=200ms", tree.drawnBounds(pop), Bounds{Origin: Point{X: 80, Y: 80}, Size: Size{Width: 40, Height: 40}}, 0.01)
 }
 
+// DevTools' boxes show what a one-shot keyframe animation's fill holds:
+// the view where its style puts it without one, the first step during
+// Delay and the last after the end with FillBoth.
+func TestAuditBoxesFollowKeyframeFill(t *testing.T) {
+	clock := NewManualClock(time.Unix(1000, 0))
+	root := NewRoot(RootOptions{
+		CheckCommits: true,
+		Post:         func(fn func()) { fn() },
+		Clock:        clock,
+		RequestFrame: func() {},
+	})
+	tree := NewTree(root, ApproxTextEngine{})
+	tree.Resize(Size{Width: 200, Height: 200}, Geometry{})
+	fall := func(fill KeyframeFill) KeyframeAnimation {
+		return KeyframeAnimation{Keyframes: CustomKeyframes(
+			KeyframeStep{Offset: 0, TranslateY: -0.25},
+			KeyframeStep{Offset: 1, Opacity: Alpha(0), TranslateY: 1},
+		), Duration: 200 * time.Millisecond, Delay: 100 * time.Millisecond, Iterations: 1, Fill: fill}
+	}
+	tree.Mount(func(cx *Scope) Node {
+		return Group{
+			View{Style: Style{FlexGrow: 1}, Children: []Node{
+				View{TestID: "none", Style: Style{Position: Absolute, Left: Pt(10), Top: Pt(100), Width: Pt(40), Height: Pt(40),
+					Animation: fall(FillNone)}},
+				View{TestID: "both", Style: Style{Position: Absolute, Left: Pt(60), Top: Pt(100), Width: Pt(40), Height: Pt(40),
+					Animation: fall(FillBoth)}},
+			}},
+			audit,
+		}
+	})
+	tree.Commit()
+	none, both := findByTestID(tree.view, "none"), findByTestID(tree.view, "both")
+	size := Size{Width: 40, Height: 40}
+	clock.Advance(50 * time.Millisecond)
+	tree.stepDevDrawn()
+	approxBounds(t, "none during the delay", tree.drawnBounds(none), Bounds{Origin: Point{X: 10, Y: 100}, Size: size}, 0.5)
+	approxBounds(t, "both during the delay", tree.drawnBounds(both), Bounds{Origin: Point{X: 60, Y: 90}, Size: size}, 0.5)
+	clock.Advance(time.Second)
+	tree.stepDevDrawn()
+	approxBounds(t, "none after the end", tree.drawnBounds(none), Bounds{Origin: Point{X: 10, Y: 100}, Size: size}, 0.5)
+	approxBounds(t, "both after the end", tree.drawnBounds(both), Bounds{Origin: Point{X: 60, Y: 140}, Size: size}, 0.5)
+}
+
 func TestAuditIgnoresOpacityOnlyAnimationsForFrameTicking(t *testing.T) {
 	clock := NewManualClock(time.Unix(1000, 0))
 	frameWanted := 0

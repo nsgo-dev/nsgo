@@ -531,7 +531,8 @@ func (k Keyframes) MovesBounds() bool {
 // KeyframeAnimation runs Keyframes over a view on the platform's frame
 // clock, with no work for the engine per frame. Its zero Duration and
 // Easing are the keyframes' own (Tailwind's, or 1s linear for custom sets);
-// a zero Iterations repeats forever.
+// a zero Iterations repeats forever. Fill says what the view shows during
+// Delay and after the last iteration: its own style when zero.
 type KeyframeAnimation struct {
 	Keyframes  Keyframes
 	Duration   time.Duration
@@ -541,7 +542,31 @@ type KeyframeAnimation struct {
 	// FrameRate caps how many times a second the animation updates its view,
 	// on platforms that can lower it; 0 runs at the display's rate.
 	FrameRate float64
+	Fill      KeyframeFill
 }
+
+// KeyframeFill is what a keyframe animation's view shows outside its
+// iterations, as CSS's animation-fill-mode.
+type KeyframeFill uint8
+
+const (
+	// FillNone shows the view's own style during Delay and after the
+	// last iteration.
+	FillNone KeyframeFill = iota
+	// FillForwards keeps the last step after the last iteration.
+	FillForwards
+	// FillBackwards shows the first step during Delay.
+	FillBackwards
+	// FillBoth does both.
+	FillBoth
+)
+
+// Forwards reports whether f keeps the last step after the last
+// iteration.
+func (f KeyframeFill) Forwards() bool { return f == FillForwards || f == FillBoth }
+
+// Backwards reports whether f shows the first step during Delay.
+func (f KeyframeFill) Backwards() bool { return f == FillBackwards || f == FillBoth }
 
 // Active reports whether a runs a keyframe animation.
 func (a KeyframeAnimation) Active() bool { return a.Keyframes.Active() }
@@ -582,7 +607,7 @@ func StyleSettleTime(s *ViewStyle) time.Duration {
 // Equal reports whether a and o describe the same keyframe animation.
 func (a KeyframeAnimation) Equal(o KeyframeAnimation) bool {
 	return a.Duration == o.Duration && a.Delay == o.Delay && a.Easing == o.Easing &&
-		a.Iterations == o.Iterations && a.FrameRate == o.FrameRate && a.Keyframes.Equal(o.Keyframes)
+		a.Iterations == o.Iterations && a.FrameRate == o.FrameRate && a.Fill == o.Fill && a.Keyframes.Equal(o.Keyframes)
 }
 
 // Keyframe is one step of a keyframe animation: at Offset of each cycle
@@ -666,20 +691,31 @@ func curveOr(c, or Curve) Curve {
 	return or
 }
 
+// restKeyframe is the step that leaves a view as its own style has it.
+var restKeyframe = Keyframe{Opacity: 1, Scale: 1}
+
 // At returns the step a's view is at t into its run (Delay included),
-// and false once it has finished.
+// and false once it has finished. During Delay and after the last
+// iteration the step is what Fill says: the first or the last, or one
+// that leaves the view as it is.
 func (a KeyframeAnimation) At(t time.Duration) (Keyframe, bool) {
 	d, frames := a.Cycle()
 	if d <= 0 || len(frames) == 0 {
-		return Keyframe{Opacity: 1, Scale: 1}, false
+		return restKeyframe, false
 	}
 	t -= a.Delay
 	if t < 0 {
-		return frames[0], true
+		if a.Fill.Backwards() {
+			return frames[0], true
+		}
+		return restKeyframe, true
 	}
 	cycle := int(t / d)
 	if a.Iterations > 0 && cycle >= a.Iterations {
-		return frames[len(frames)-1], false
+		if a.Fill.Forwards() {
+			return frames[len(frames)-1], false
+		}
+		return restKeyframe, false
 	}
 	x := float32(t%d) / float32(d)
 	for i := 1; i < len(frames); i++ {

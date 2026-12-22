@@ -31,7 +31,7 @@ func allowedPublicDriverType(name string) bool {
 		"GradientSpread", "GradientStop", "HapticEvent", "HapticPattern", "HeaderSystemItem", "HingeState",
 		"HotKeyState", "Idiom", "MiniProgramAPI", "ImageColorSpace", "ImageSampling", "ImageScales", "ImageSource",
 		"Interpolation", "KeyboardAppearance", "KeyboardDismissMode", "KeyboardTaps",
-		"KeyboardType", "Keyframe", "KeyframeAnimation", "Keyframes", "KeyframeStep",
+		"KeyboardType", "Keyframe", "KeyframeAnimation", "KeyframeFill", "Keyframes", "KeyframeStep",
 		"LayoutAnimation", "LayoutCurve", "LayoutProperty", "LayoutTransition",
 		"Length", "Lifecycle", "LineCap", "LineDash",
 		"LineJoin", "LiveRegion", "LocaleSettings", "LocationFix",

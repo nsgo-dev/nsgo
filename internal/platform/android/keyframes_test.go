@@ -1,6 +1,8 @@
 package android
 
 import (
+	"bytes"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -22,6 +24,20 @@ func TestKeyframesMatchJava(t *testing.T) {
 			Keyframes: driver.KeyframesSpin, Duration: 840 * time.Millisecond, Delay: 75 * time.Millisecond, Iterations: 3,
 			Easing: driver.Curve{X1: 0.2, Y1: 0.4, X2: 0.8, Y2: 0.9},
 		}},
+		{"fall-both", driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1), TranslateY: -0.5},
+				driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(0), TranslateY: 3},
+			),
+			Duration: 900 * time.Millisecond, Delay: 500 * time.Millisecond, Iterations: 1, Fill: driver.FillBoth,
+		}},
+		{"fall-backwards", driver.KeyframeAnimation{
+			Keyframes: driver.CustomKeyframes(
+				driver.KeyframeStep{Offset: 0, Scale: 0.5},
+				driver.KeyframeStep{Offset: 1, Opacity: driver.Alpha(0), TranslateY: 3},
+			),
+			Duration: 900 * time.Millisecond, Delay: 500 * time.Millisecond, Iterations: 2, Fill: driver.FillBackwards,
+		}},
 		{"custom-pulse", driver.KeyframeAnimation{
 			Keyframes: driver.CustomKeyframes(
 				driver.KeyframeStep{Offset: 0, Opacity: driver.Alpha(1)},
@@ -38,6 +54,7 @@ func TestKeyframesMatchJava(t *testing.T) {
 			),
 			Duration:   400 * time.Millisecond,
 			Iterations: 1,
+			Fill:       driver.FillForwards,
 			Easing:     driver.Curve{X1: 0, Y1: 0, X2: 0.2, Y2: 1},
 		}},
 		{"rate-capped-30", driver.KeyframeAnimation{
@@ -63,7 +80,7 @@ func TestKeyframesMatchJava(t *testing.T) {
 		input.u32(uint32(len(progress)))
 		input.floats(progress...)
 		_, frames := tc.anim.Cycle()
-		wantBytes += 28 + 40*len(frames) + 24*len(progress)
+		wantBytes += 32 + 40*len(frames) + 24*(len(progress)+2)
 	}
 	out := runJavaAlgorithm(t, "keyframes", "KeyframesCheck", input.buf, "Keyframes", "Animator", "Protocol")
 	if len(out) != wantBytes {
@@ -73,10 +90,10 @@ func TestKeyframesMatchJava(t *testing.T) {
 	for _, tc := range animations {
 		t.Run(tc.name, func(t *testing.T) {
 			d, frames := tc.anim.Cycle()
-			if duration, delay, iterations, count, rate := r.u64(), r.u64(), r.u32(), r.u32(), r.float(); duration != uint64(d.Milliseconds()) ||
-				delay != uint64(tc.anim.Delay.Milliseconds()) || iterations != uint32(tc.anim.Iterations) || count != uint32(len(frames)) ||
-				rate != float32(tc.anim.FrameRate) {
-				t.Errorf("metadata duration %d, delay %d, iterations %d, steps %d, frameRate %g (want %g)", duration, delay, iterations, count, rate, tc.anim.FrameRate)
+			if duration, delay, iterations, fill, count, rate := r.u64(), r.u64(), r.u32(), r.u32(), r.u32(), r.float(); duration != uint64(d.Milliseconds()) ||
+				delay != uint64(tc.anim.Delay.Milliseconds()) || iterations != uint32(tc.anim.Iterations) ||
+				fill != uint32(tc.anim.Fill) || count != uint32(len(frames)) || rate != float32(tc.anim.FrameRate) {
+				t.Errorf("metadata duration %d, delay %d, iterations %d, fill %d, steps %d, frameRate %g (want %g)", duration, delay, iterations, fill, count, rate, tc.anim.FrameRate)
 			}
 			for i, k := range frames {
 				want := [10]float32{k.Offset, k.Opacity, k.Scale, k.Rotate, k.TranslateX, k.TranslateY, k.Easing.X1, k.Easing.Y1, k.Easing.X2, k.Easing.Y2}
@@ -86,21 +103,36 @@ func TestKeyframesMatchJava(t *testing.T) {
 					}
 				}
 			}
-			// Java receives a cycle's progress from ValueAnimator. Sample
-			// Go's single cycle so progress 1 means the final step.
-			cycle := tc.anim
-			cycle.Iterations = 1
-			for _, fraction := range progress {
-				k, _ := cycle.At(cycle.Delay + time.Duration(float64(d)*float64(fraction)))
+			look := func(what string, k driver.Keyframe) {
+				t.Helper()
 				want := [6]float32{k.Opacity * opacity, k.Scale * scaleX, k.Scale * scaleY, rotation + k.Rotate, translateX + k.TranslateX*width, translateY + k.TranslateY*height}
 				for i, value := range want {
 					got := r.float()
 					difference := math.Abs(float64(got - value))
 					if math.IsNaN(difference) || difference > max(1e-4, 1e-5*math.Abs(float64(value))) {
-						t.Errorf("progress %g field %d: Java %g, Go %g", fraction, i, got, value)
+						t.Errorf("%s field %d: Java %g, Go %g", what, i, got, value)
 					}
 				}
 			}
+			// Java receives a cycle's progress from ValueAnimator. Sample
+			// Go's single cycle, holding its last step, so progress 1 means
+			// the final step.
+			cycle := tc.anim
+			cycle.Iterations, cycle.Fill = 1, driver.FillForwards
+			for _, fraction := range progress {
+				k, _ := cycle.At(cycle.Delay + time.Duration(float64(d)*float64(fraction)))
+				look(fmt.Sprintf("progress %g", fraction), k)
+			}
+			// Before the animator runs and after it ends, Java shows what
+			// the fill says, as Go does during Delay and past the last
+			// iteration; one that repeats forever ends as one that runs
+			// once would.
+			k, _ := tc.anim.At(tc.anim.Delay - time.Millisecond)
+			look("delay", k)
+			ended := tc.anim
+			ended.Iterations = max(ended.Iterations, 1)
+			k, _ = ended.At(ended.Delay + d*time.Duration(ended.Iterations))
+			look("ended", k)
 		})
 	}
 }
@@ -113,8 +145,8 @@ func TestKeyframeFrameRateWireCompatibility(t *testing.T) {
 		FrameRate:  30,
 	}
 	var legacy, modern writer
-	writeKeyframesWith(&legacy, anim, false)
-	writeKeyframesWith(&modern, anim, true)
+	writeKeyframesWith(&legacy, anim, false, false)
+	writeKeyframesWith(&modern, anim, true, false)
 	if len(modern.buf) != len(legacy.buf)+4 {
 		t.Fatalf("modern len = %d, want legacy (%d) + 4", len(modern.buf), len(legacy.buf))
 	}
@@ -128,10 +160,21 @@ func TestKeyframeFrameRateWireCompatibility(t *testing.T) {
 		var w writer
 		a := anim
 		a.FrameRate = bad
-		writeKeyframesWith(&w, a, true)
+		writeKeyframesWith(&w, a, true, false)
 		r := reader{buf: w.buf[len(w.buf)-4:]}
 		if got := r.float(); got != 0 {
 			t.Errorf("FrameRate(%v) encoded as %g, want 0", bad, got)
 		}
+	}
+}
+
+// A runtime without featKeyframeFill, such as a classes.dex built before it, reads none.
+func TestKeyframeFillWireCompatibility(t *testing.T) {
+	anim := driver.KeyframeAnimation{Keyframes: driver.KeyframesPing, Duration: time.Second, FrameRate: 30, Fill: driver.FillBoth}
+	var without, with writer
+	writeKeyframesWith(&without, anim, true, false)
+	writeKeyframesWith(&with, anim, true, true)
+	if want := append(without.buf[:len(without.buf):len(without.buf)], byte(driver.FillBoth)); !bytes.Equal(with.buf, want) {
+		t.Fatalf("with the fill % x, want % x", with.buf, want)
 	}
 }
