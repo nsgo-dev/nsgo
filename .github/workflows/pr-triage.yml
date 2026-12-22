@@ -27,7 +27,7 @@ jobs:
   # The labeler writes the whole label set, so the steps that add a label run after it, and the Conventional Commit title check runs last so every label still updates even when the title fails.
   title:
     name: Conventional title
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     # Each labeling step has its own 2-minute limit, so a hung API call fails only that step, which continue-on-error lets pass, and the job's limit still leaves the title check its turn.
     timeout-minutes: 15
     steps:
