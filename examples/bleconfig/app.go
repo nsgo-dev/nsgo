@@ -33,6 +33,7 @@ type scanRow struct {
 	rssi             int
 	serviceUUIDs     []ble.UUID
 	manufacturerData []ble.ManufacturerData
+	kind             ble.DeviceKind
 	connectable      bool
 	connectableKnown bool
 	lastSeen         time.Time
@@ -47,6 +48,7 @@ type connRow struct {
 	transport ble.Transport
 	device    ble.DeviceID
 	name      string
+	kind      ble.DeviceKind
 	state     ble.ConnectionState
 	err       error
 }
@@ -59,6 +61,7 @@ type deviceRow struct {
 	rssi             int
 	serviceUUIDs     []ble.UUID
 	manufacturerData []ble.ManufacturerData
+	kind             ble.DeviceKind
 	connectable      bool
 	connectableKnown bool
 	lastSeen         time.Time
@@ -115,6 +118,7 @@ type app struct {
 	filterCompany  *core.Signal[string]
 	filterData     *core.Signal[string]
 	filterMask     *core.Signal[string]
+	filterKind     *core.Signal[string]
 
 	known       *core.Signal[[]ble.Device]
 	devicesSeq  int
@@ -130,6 +134,7 @@ type app struct {
 	siblingFilterCompany  *core.Signal[string]
 	siblingFilterData     *core.Signal[string]
 	siblingFilterMask     *core.Signal[string]
+	siblingFilterKind     *core.Signal[string]
 
 	gatt *gattPanel
 	adv  *advPanel
@@ -156,6 +161,7 @@ func newApp(cx *core.Scope) *app {
 		filterCompany:  core.NewSignal(cx, ""),
 		filterData:     core.NewSignal(cx, ""),
 		filterMask:     core.NewSignal(cx, ""),
+		filterKind:     core.NewSignal(cx, ""),
 		known:          core.NewSignalFunc(cx, []ble.Device(nil), nil),
 		connections:    core.NewSignalFunc(cx, []connRow(nil), nil),
 		expandedKey:    core.NewSignal(cx, ""),
@@ -167,6 +173,7 @@ func newApp(cx *core.Scope) *app {
 		siblingFilterCompany:  core.NewSignal(cx, ""),
 		siblingFilterData:     core.NewSignal(cx, ""),
 		siblingFilterMask:     core.NewSignal(cx, ""),
+		siblingFilterKind:     core.NewSignal(cx, ""),
 	}
 	a.gatt = newGattPanel(cx, a)
 	a.adv = newAdvPanel(cx, a)
@@ -325,6 +332,7 @@ func (a *app) knownDeviceRows() []deviceRow {
 			device:          d.DeviceID,
 			name:            d.Name,
 			rssi:            d.RSSI,
+			kind:            d.Kind,
 			system:          true,
 			paired:          d.Paired,
 			bonded:          d.Bonded,
@@ -368,6 +376,7 @@ func (a *app) scanDeviceRows() []deviceRow {
 			rssi:             res.rssi,
 			serviceUUIDs:     res.serviceUUIDs,
 			manufacturerData: res.manufacturerData,
+			kind:             res.kind,
 			connectable:      res.connectable,
 			connectableKnown: res.connectableKnown,
 			lastSeen:         res.lastSeen,
@@ -394,6 +403,7 @@ func (a *app) scanDeviceRows() []deviceRow {
 			transport: c.transport,
 			device:    c.device,
 			name:      c.name,
+			kind:      c.kind,
 		})
 	}
 	sortDeviceRows(rows, conns, true)
@@ -412,6 +422,9 @@ func mergeScanIntoDevice(r *deviceRow, res scanRow) {
 	}
 	if len(res.manufacturerData) > 0 {
 		r.manufacturerData = res.manufacturerData
+	}
+	if res.kind != ble.DeviceKindUnknown {
+		r.kind = res.kind
 	}
 	if res.connectableKnown {
 		r.connectable = res.connectable
@@ -477,6 +490,7 @@ func (a *app) connectDevice(r deviceRow) {
 		transport: r.transport,
 		device:    r.device,
 		name:      r.name,
+		kind:      r.kind,
 		state:     ble.ConnectionConnecting,
 	}
 	for i := range next {

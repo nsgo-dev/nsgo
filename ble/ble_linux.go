@@ -467,6 +467,44 @@ func stringProp(props map[string]dbus.Variant, key string) string {
 	return s
 }
 
+func uint32Prop(props map[string]dbus.Variant, key string) uint32 {
+	v, ok := props[key]
+	if !ok {
+		return 0
+	}
+	switch x := v.Value().(type) {
+	case uint32:
+		return x
+	case int32:
+		return uint32(x)
+	case int16:
+		return uint32(x)
+	case uint16:
+		return uint32(x)
+	default:
+		return 0
+	}
+}
+
+func uint16Prop(props map[string]dbus.Variant, key string) uint16 {
+	v, ok := props[key]
+	if !ok {
+		return 0
+	}
+	switch x := v.Value().(type) {
+	case uint16:
+		return x
+	case int16:
+		return uint16(x)
+	case uint32:
+		return uint16(x)
+	case int32:
+		return uint16(x)
+	default:
+		return 0
+	}
+}
+
 func intProp(props map[string]dbus.Variant, key string) int {
 	v, ok := props[key]
 	if !ok {
@@ -504,6 +542,26 @@ func linuxKnownDevice(props map[string]dbus.Variant) (Device, bool) {
 	if _, ok := props["Class"]; ok {
 		transport = TransportClassic
 	}
+	serviceUUIDs := deviceServiceUUIDs(props)
+	manufacturerData := deviceManufacturerData(props)
+	class := uint32Prop(props, "Class")
+	appearance := uint16Prop(props, "Appearance")
+	return Device{
+		DeviceID:         encodeDeviceID(mac),
+		Name:             name,
+		Transport:        transport,
+		Connected:        connected,
+		Paired:           paired,
+		Bonded:           bonded,
+		Trusted:          trusted,
+		RSSI:             intProp(props, "RSSI"),
+		ServiceUUIDs:     serviceUUIDs,
+		ManufacturerData: manufacturerData,
+		Kind:             classifyDevice(transport, class, appearance, serviceUUIDs),
+	}, true
+}
+
+func deviceServiceUUIDs(props map[string]dbus.Variant) []UUID {
 	var serviceUUIDs []UUID
 	if raw, ok := props["UUIDs"]; ok {
 		if list, ok := raw.Value().([]string); ok {
@@ -514,6 +572,10 @@ func linuxKnownDevice(props map[string]dbus.Variant) (Device, bool) {
 			}
 		}
 	}
+	return serviceUUIDs
+}
+
+func deviceManufacturerData(props map[string]dbus.Variant) []ManufacturerData {
 	var manufacturerData []ManufacturerData
 	if raw, ok := props["ManufacturerData"]; ok {
 		if values, ok := raw.Value().(map[uint16]dbus.Variant); ok {
@@ -526,22 +588,11 @@ func linuxKnownDevice(props map[string]dbus.Variant) (Device, bool) {
 			}
 		}
 	}
-	return Device{
-		DeviceID:         encodeDeviceID(mac),
-		Name:             name,
-		Transport:        transport,
-		Connected:        connected,
-		Paired:           paired,
-		Bonded:           bonded,
-		Trusted:          trusted,
-		RSSI:             intProp(props, "RSSI"),
-		ServiceUUIDs:     serviceUUIDs,
-		ManufacturerData: manufacturerData,
-	}, true
+	return manufacturerData
 }
 
 func devicePropsChanged(changes map[string]dbus.Variant) bool {
-	for _, key := range []string{"Connected", "Paired", "Bonded", "Trusted", "Name", "Alias", "Class", "Address", "UUIDs", "ManufacturerData"} {
+	for _, key := range []string{"Connected", "Paired", "Bonded", "Trusted", "Name", "Alias", "Class", "Appearance", "Address", "UUIDs", "ManufacturerData"} {
 		if _, ok := changes[key]; ok {
 			return true
 		}

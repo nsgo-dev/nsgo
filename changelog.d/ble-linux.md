@@ -2,6 +2,7 @@
 
 - Add experimental `ble` package for Linux and Windows BLE, Classic discovery/connect, and adapter power control. (#58)
 - Add `ble.FindSiblingDevices` and the sibling-device comparison card with scan-like filters in `examples/bleconfig`. (#58)
+- Add `ble.DeviceKind` classification and `ScanOptions.Kinds` filtering for phones, gamepads, audio and other Bluetooth device kinds. (#58)
 - Add `ble.Connect` saving successful connections, `ble.Disconnect`, `ble.Forget` and `Connection.Cancel`. (#58)
 - Add `ble.StartScanAll` and `ble.SetPowered` for combined scans and adapter power. (#58)
 - Add `ble.Devices` to list connected and remembered devices with their connection and pairing state. (#58)

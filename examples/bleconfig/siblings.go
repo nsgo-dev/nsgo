@@ -47,6 +47,9 @@ func collectSiblingEntries(known []ble.Device, results []scanRow, connections []
 		if d.RSSI != 0 {
 			entry.device.RSSI = d.RSSI
 		}
+		if d.Kind != ble.DeviceKindUnknown {
+			entry.device.Kind = d.Kind
+		}
 		if d.Connected {
 			entry.sources |= siblingConnected
 			entry.device.Connected = true
@@ -68,6 +71,9 @@ func collectSiblingEntries(known []ble.Device, results []scanRow, connections []
 		if entry.device.RSSI == 0 {
 			entry.device.RSSI = r.rssi
 		}
+		if r.kind != ble.DeviceKindUnknown {
+			entry.device.Kind = r.kind
+		}
 		mergeSiblingMetadata(entry, r.serviceUUIDs, r.manufacturerData)
 		entry.sources |= siblingScanned
 	}
@@ -79,6 +85,9 @@ func collectSiblingEntries(known []ble.Device, results []scanRow, connections []
 		}
 		if entry.device.Name == "" {
 			entry.device.Name = c.name
+		}
+		if entry.device.Kind == ble.DeviceKindUnknown && c.kind != ble.DeviceKindUnknown {
+			entry.device.Kind = c.kind
 		}
 		if c.state == ble.ConnectionConnected || c.state == ble.ConnectionConnecting {
 			entry.sources |= siblingConnected
@@ -148,6 +157,7 @@ func (a *app) siblingFilterOptions() (ble.ScanOptions, error) {
 		a.siblingFilterCompany.Get(),
 		a.siblingFilterData.Get(),
 		a.siblingFilterMask.Get(),
+		a.siblingFilterKind.Get(),
 	)
 }
 
@@ -169,6 +179,7 @@ func (a *app) clearSiblingFilters() {
 	a.siblingFilterCompany.Set("")
 	a.siblingFilterData.Set("")
 	a.siblingFilterMask.Set("")
+	a.siblingFilterKind.Set("")
 }
 
 func (a *app) siblingFiltersActive() bool {
@@ -178,6 +189,7 @@ func (a *app) siblingFiltersActive() bool {
 		a.siblingFilterCompany,
 		a.siblingFilterData,
 		a.siblingFilterMask,
+		a.siblingFilterKind,
 	} {
 		if strings.TrimSpace(sig.Get()) != "" {
 			return true
@@ -277,6 +289,9 @@ func (a *app) siblingCard() core.Node {
 			},
 		})
 	}
+	filterChildren = append(filterChildren, deviceKindFilter(cx, "sibling-filter-kind", a.siblingFilterKind.Get, func(value string) {
+		a.setSiblingFilter(a.siblingFilterKind, value)
+	}))
 	filters := core.View{
 		TestID: "sibling-filters",
 		Style:  core.Style{Gap: 8},

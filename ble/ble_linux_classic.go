@@ -68,25 +68,10 @@ func linuxScanResult(props map[string]dbus.Variant, transport Transport) (ScanRe
 	case int64:
 		rssi = int(v)
 	}
-	var serviceUUIDs []UUID
-	if list, ok := props["UUIDs"].Value().([]string); ok {
-		for _, s := range list {
-			if u, err := ParseUUID(s); err == nil {
-				serviceUUIDs = append(serviceUUIDs, u)
-			}
-		}
-	}
-	var manufacturerData []ManufacturerData
-	if md, ok := props["ManufacturerData"].Value().(map[uint16]dbus.Variant); ok {
-		for id, v := range md {
-			if data, ok := v.Value().([]byte); ok {
-				manufacturerData = append(manufacturerData, ManufacturerData{
-					CompanyID: id,
-					Data:      append([]byte(nil), data...),
-				})
-			}
-		}
-	}
+	serviceUUIDs := deviceServiceUUIDs(props)
+	manufacturerData := deviceManufacturerData(props)
+	class := uint32Prop(props, "Class")
+	appearance := uint16Prop(props, "Appearance")
 	connectable := transport == TransportClassic
 	connectableKnown := false
 	if v, ok := props["Connectable"].Value().(bool); ok {
@@ -100,6 +85,7 @@ func linuxScanResult(props map[string]dbus.Variant, transport Transport) (ScanRe
 		RSSI:             rssi,
 		ServiceUUIDs:     serviceUUIDs,
 		ManufacturerData: manufacturerData,
+		Kind:             classifyDevice(transport, class, appearance, serviceUUIDs),
 		Connectable:      connectable,
 		ConnectableKnown: connectableKnown,
 	}, true

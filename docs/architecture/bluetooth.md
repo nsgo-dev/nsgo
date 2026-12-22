@@ -11,11 +11,15 @@ control. It is experimental: the API may change without a deprecation window.
 - **Adapter**: `Supported`, `State`, `OnStateChange`, `SetPowered`.
 - **Known devices**: `Devices` lists `Device` entries the system knows,
   connected devices first, with `Connected`, `Paired`, `Bonded`, `Trusted`,
-  `Transport`, `RSSI`, `ServiceUUIDs` and `ManufacturerData`. `OnDevicesChange`
-  follows changes on the engine goroutine. `FindSiblingDevices` compares one
-  device with a list, optionally filtered by `ScanOptions`, and returns
-  matching sibling entries in input order. It is a pure, synchronous helper
-  with no scope, goroutines or Bluetooth I/O, safe from any goroutine.
+  `Transport`, `RSSI`, `Kind`, `ServiceUUIDs` and `ManufacturerData`.
+  `OnDevicesChange` follows changes on the engine goroutine.
+  `FindSiblingDevices` compares one device with a list, optionally filtered by
+  `ScanOptions`, and returns matching sibling entries in input order. It is a
+  pure, synchronous helper with no scope, goroutines or Bluetooth I/O, safe
+  from any goroutine.
+- **Device kinds**: on Linux, `DeviceKind` classifies Classic Class of Device,
+  LE Appearance and service UUIDs at the ble layer (`Device.Kind`,
+  `ScanResult.Kind`). `ScanOptions.Kinds` filters by one or more kinds.
 - **Scan**: `StartScan`, `StartScanAll`, `ScanOptions.Transport`
   (`TransportLE` by default, `TransportClassic`), `ScanResult.Transport`,
   `Scan.Stop`.

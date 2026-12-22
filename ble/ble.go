@@ -205,12 +205,14 @@ const (
 
 // ScanOptions filters scan results. Services requires at least one advertised
 // service UUID to match; ManufacturerData requires at least one filter to
-// match; Name optionally filters by advertised name.
+// match; Kinds requires at least one device kind to match; Name optionally
+// filters by advertised name.
 type ScanOptions struct {
 	// Transport selects BLE (the default) or Classic Bluetooth discovery.
 	Transport        Transport
 	Services         []UUID
 	ManufacturerData []ManufacturerFilter
+	Kinds            []DeviceKind
 	Name             func(string) bool
 }
 
@@ -222,6 +224,7 @@ type ScanResult struct {
 	RSSI             int
 	ServiceUUIDs     []UUID
 	ManufacturerData []ManufacturerData
+	Kind             DeviceKind
 	Connectable      bool
 	ConnectableKnown bool
 }
@@ -240,6 +243,7 @@ type Device struct {
 	RSSI             int
 	ServiceUUIDs     []UUID
 	ManufacturerData []ManufacturerData
+	Kind             DeviceKind
 }
 
 // Properties are a characteristic's GATT properties.
@@ -517,10 +521,13 @@ func validateScanFilters(opts ScanOptions) error {
 }
 
 func matchesScan(opts ScanOptions, res ScanResult) bool {
-	return matchesDeviceFilter(opts, res.Name, res.ServiceUUIDs, res.ManufacturerData)
+	return matchesDeviceFilter(opts, res.Name, res.Kind, res.ServiceUUIDs, res.ManufacturerData)
 }
 
-func matchesDeviceFilter(filter ScanOptions, name string, serviceUUIDs []UUID, manufacturerData []ManufacturerData) bool {
+func matchesDeviceFilter(filter ScanOptions, name string, kind DeviceKind, serviceUUIDs []UUID, manufacturerData []ManufacturerData) bool {
+	if len(filter.Kinds) > 0 && !slices.Contains(filter.Kinds, kind) {
+		return false
+	}
 	if len(filter.Services) > 0 && !slices.ContainsFunc(filter.Services, func(want UUID) bool {
 		return slices.Contains(serviceUUIDs, want)
 	}) {
@@ -566,7 +573,8 @@ func deviceListsEqual(a, b []Device) bool {
 func devicesEqual(a, b Device) bool {
 	if a.DeviceID != b.DeviceID || a.Name != b.Name || a.Transport != b.Transport ||
 		a.Connected != b.Connected || a.Paired != b.Paired || a.Bonded != b.Bonded ||
-		a.Trusted != b.Trusted || a.RSSI != b.RSSI || !slices.Equal(a.ServiceUUIDs, b.ServiceUUIDs) ||
+		a.Trusted != b.Trusted || a.RSSI != b.RSSI || a.Kind != b.Kind ||
+		!slices.Equal(a.ServiceUUIDs, b.ServiceUUIDs) ||
 		len(a.ManufacturerData) != len(b.ManufacturerData) {
 		return false
 	}

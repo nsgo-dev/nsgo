@@ -10,7 +10,7 @@ func TestFindSiblingDevices(t *testing.T) {
 	// differing byte among the first three.
 	selected := Device{DeviceID: encodeDeviceID("98:B6:E9:58:29:B5"), Name: "Selected"}
 	siblingA := Device{DeviceID: encodeDeviceID("98:B6:EA:58:29:B5"), Name: "Sibling A"}
-	siblingB := Device{DeviceID: encodeDeviceID("98:B6:ED:58:29:B5"), Name: "Sibling B"}
+	siblingB := Device{DeviceID: encodeDeviceID("98:B6:ED:58:29:B5"), Name: "Sibling B", Kind: DeviceKindGamepad}
 	unrelatedPrefix := Device{DeviceID: encodeDeviceID("98:B7:EA:58:29:B5"), Name: "Unrelated Prefix"}
 	unrelatedSuffix := Device{DeviceID: encodeDeviceID("98:B6:EA:58:29:B6"), Name: "Unrelated Suffix"}
 	invalid := Device{DeviceID: DeviceID("invalid"), Name: "Invalid"}
@@ -62,13 +62,14 @@ func TestFindSiblingDevicesAppliesFilter(t *testing.T) {
 	matching := Device{
 		DeviceID:     encodeDeviceID("98:B6:EA:58:29:B5"),
 		Name:         "KeyLinker Pad",
+		Kind:         DeviceKindGamepad,
 		ServiceUUIDs: []UUID{MustParseUUID("180d")},
 		ManufacturerData: []ManufacturerData{{
 			CompanyID: 0x004c,
 			Data:      []byte{0x10, 0x20},
 		}},
 	}
-	other := Device{DeviceID: encodeDeviceID("98:B6:ED:58:29:B5"), Name: "Other Pad"}
+	other := Device{DeviceID: encodeDeviceID("98:B6:ED:58:29:B5"), Name: "Other Pad", Kind: DeviceKindPhone}
 	devices := []Device{selected, matching, other}
 
 	found, matches, err := FindSiblingDevices(selected, devices, ScanOptions{
@@ -91,6 +92,13 @@ func TestFindSiblingDevicesAppliesFilter(t *testing.T) {
 	})
 	if err != nil || found || len(matches) != 0 {
 		t.Fatalf("non-matching filter = (%v, %+v, %v), want false, empty, nil", found, matches, err)
+	}
+
+	found, matches, err = FindSiblingDevices(selected, devices, ScanOptions{
+		Kinds: []DeviceKind{DeviceKindGamepad},
+	})
+	if err != nil || !found || len(matches) != 1 || matches[0].Name != "KeyLinker Pad" {
+		t.Fatalf("kind filter = (%v, %+v, %v)", found, matches, err)
 	}
 
 	found, matches, err = FindSiblingDevices(selected, devices, ScanOptions{

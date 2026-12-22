@@ -27,7 +27,7 @@ func FindSiblingDevices(device Device, devices []Device, filter ScanOptions) (bo
 		if !siblingAddresses(mac, other) {
 			continue
 		}
-		if !matchesDeviceFilter(filter, candidate.Name, candidate.ServiceUUIDs, candidate.ManufacturerData) {
+		if !matchesDeviceFilter(filter, candidate.Name, candidate.Kind, candidate.ServiceUUIDs, candidate.ManufacturerData) {
 			continue
 		}
 		matches = append(matches, candidate)

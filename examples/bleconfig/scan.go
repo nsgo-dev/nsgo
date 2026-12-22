@@ -50,11 +50,16 @@ func (m scanMode) transport() ble.Transport {
 	return ble.TransportLE
 }
 
-func buildFilterOptions(cx *core.Scope, nameText, servicesText, companyText, dataText, maskText string) (ble.ScanOptions, error) {
+func buildFilterOptions(cx *core.Scope, nameText, servicesText, companyText, dataText, maskText, kindText string) (ble.ScanOptions, error) {
 	var opts ble.ScanOptions
 	if name := strings.TrimSpace(nameText); name != "" {
 		q := strings.ToLower(name)
 		opts.Name = func(s string) bool { return strings.Contains(strings.ToLower(s), q) }
+	}
+	if kindText = strings.TrimSpace(kindText); kindText != "" {
+		if kind, ok := ble.ParseDeviceKind(kindText); ok {
+			opts.Kinds = []ble.DeviceKind{kind}
+		}
 	}
 	uuids, err := parseUUIDList(cx, servicesText)
 	if err != nil {
@@ -93,6 +98,7 @@ func (a *app) buildScanOptions(mode scanMode) (ble.ScanOptions, error) {
 		a.filterCompany.Get(),
 		a.filterData.Get(),
 		a.filterMask.Get(),
+		a.filterKind.Get(),
 	)
 	if err != nil {
 		return opts, err
@@ -117,6 +123,7 @@ func (a *app) clearFilters() {
 	a.filterCompany.Set("")
 	a.filterData.Set("")
 	a.filterMask.Set("")
+	a.filterKind.Set("")
 }
 
 func (a *app) scanCard() core.Node {
@@ -171,6 +178,7 @@ func (a *app) scanCard() core.Node {
 			},
 		})
 	}
+	filterChildren = append(filterChildren, deviceKindFilter(cx, "filter-kind", a.filterKind.Get, a.filterKind.Set))
 	filters := core.View{
 		TestID: "filters",
 		Style:  core.Style{Gap: 8},
@@ -415,6 +423,9 @@ func (a *app) addResult(res ble.ScanResult) {
 		if res.RSSI != 0 {
 			next[i].rssi = res.RSSI
 		}
+		if res.Kind != ble.DeviceKindUnknown {
+			next[i].kind = res.Kind
+		}
 		if len(res.ServiceUUIDs) > 0 {
 			next[i].serviceUUIDs = append([]ble.UUID(nil), res.ServiceUUIDs...)
 		}
@@ -436,6 +447,7 @@ func (a *app) addResult(res ble.ScanResult) {
 		rssi:             res.RSSI,
 		serviceUUIDs:     append([]ble.UUID(nil), res.ServiceUUIDs...),
 		manufacturerData: cloneManufacturer(res.ManufacturerData),
+		kind:             res.Kind,
 		connectable:      res.Connectable,
 		connectableKnown: res.ConnectableKnown,
 		lastSeen:         now,

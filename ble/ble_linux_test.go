@@ -27,7 +27,7 @@ func TestClassicScanResultConversion(t *testing.T) {
 	if !ok {
 		t.Fatal("classicScanResult returned !ok")
 	}
-	if res.Transport != TransportClassic || res.Name != "Classic Device" || res.RSSI != -51 || len(res.ServiceUUIDs) != 1 || !res.Connectable {
+	if res.Transport != TransportClassic || res.Name != "Classic Device" || res.RSSI != -51 || len(res.ServiceUUIDs) != 1 || !res.Connectable || res.Kind != DeviceKindPhone {
 		t.Fatalf("classicScanResult = %+v", res)
 	}
 	mac, err := decodeDeviceID(res.DeviceID)
@@ -170,6 +170,9 @@ func TestLinuxKnownDeviceConversion(t *testing.T) {
 	}
 	if len(dev.ManufacturerData) != 1 || dev.ManufacturerData[0].CompanyID != 0x004c || !bytes.Equal(dev.ManufacturerData[0].Data, []byte{1, 2}) {
 		t.Fatalf("linuxKnownDevice ManufacturerData = %v", dev.ManufacturerData)
+	}
+	if dev.Kind != DeviceKindGamepad {
+		t.Fatalf("linuxKnownDevice Kind = %v, want gamepad", dev.Kind)
 	}
 	mac, err := decodeDeviceID(dev.DeviceID)
 	if err != nil || mac != "00:11:22:33:44:55" {

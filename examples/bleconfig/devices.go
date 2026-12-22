@@ -353,6 +353,7 @@ func (a *app) deviceDetails(cx *core.Scope, item func() deviceRow, prefix string
 	cells := []core.Node{
 		infoCell(cx, "ID", string(r.device)),
 		infoCell(cx, locales.Transport(cx), transportText(cx, r.transport)),
+		infoCell(cx, locales.DeviceKind(cx), r.kind.String()),
 		infoCell(cx, "RSSI", rssiText(cx, r.rssi)),
 		infoCell(cx, locales.Connectable(cx), connectable),
 		infoCell(cx, locales.State(cx), strings.Join(flags, ", ")),
