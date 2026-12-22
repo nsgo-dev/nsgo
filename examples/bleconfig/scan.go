@@ -169,7 +169,7 @@ func (a *app) scanCard() core.Node {
 	}
 	return core.View{
 		TestID: "scan-card",
-		Style:  ui.CardStyle(cx).Merge(core.Style{Padding: core.All(16), Gap: 12}),
+		Style:  ui.CardStyle.Merge(core.Style{Padding: core.All(16), Gap: 12}),
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 10},

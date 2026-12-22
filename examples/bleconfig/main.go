@@ -96,7 +96,7 @@ func (a *app) header() core.Node {
 	}
 	return core.View{
 		TestID: "header",
-		Style:  ui.CardStyle(cx).Merge(core.Style{Padding: core.All(18), Gap: 10}),
+		Style:  ui.CardStyle.Merge(core.Style{Padding: core.All(18), Gap: 10}),
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 12},

@@ -107,7 +107,7 @@ func (a *app) deviceListCard(sectionID, listID, prefix, title string, icon func(
 	}
 	return core.View{
 		TestID: sectionID,
-		Style:  ui.CardStyle(cx).Merge(core.Style{Padding: core.All(16), Gap: 12}),
+		Style:  ui.CardStyle.Merge(core.Style{Padding: core.All(16), Gap: 12}),
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 10}, Children: header},
 			ui.FormSection{TestID: listID, Children: []core.Node{content}},

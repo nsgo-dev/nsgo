@@ -295,7 +295,7 @@ func bleText(content string, size core.Points, weight core.FontWeight, c func() 
 		Content: content,
 		Style:   core.Style{FontSize: size, FontWeight: weight},
 		StyleFunc: func() core.Style {
-			return core.Style{}.WithColor(c())
+			return core.Style{Color: c()}
 		},
 	}
 }
@@ -311,15 +311,15 @@ func bleIcon(svg func() *core.SVG, size core.Points, tint func() core.Color) cor
 		SVG:   svg(),
 		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)},
 		StyleFunc: func() core.Style {
-			return core.Style{}.WithColor(tint())
+			return core.Style{Color: tint()}
 		},
 	}
 }
 
 func bleColored(c func() core.Color) func() core.Style {
-	return func() core.Style { return core.Style{}.WithColor(c()) }
+	return func() core.Style { return core.Style{Color: c()} }
 }
 
 func bleFilled(c func() core.Color) func() core.Style {
-	return func() core.Style { return core.Style{}.WithBg(c()) }
+	return func() core.Style { return core.Style{Background: c()} }
 }
