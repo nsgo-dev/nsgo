@@ -2364,8 +2364,18 @@ func isValidScheme(s string) bool {
 }
 
 func isAutolinkBoundary(src string, pos int) bool {
-	prev := src[pos-1]
-	return prev == ' ' || prev == '\t' || prev == '\n' || prev == '(' || prev == '*' || prev == '_' || prev == '~'
+	if pos <= 0 {
+		return true
+	}
+	r, _ := utf8.DecodeLastRuneInString(src[:pos])
+	if unicode.IsSpace(r) {
+		return true
+	}
+	switch r {
+	case '(', '*', '_', '~', ':', '[':
+		return true
+	}
+	return isCJK(r) || unicode.Is(unicode.Ps, r) || unicode.Is(unicode.Pi, r)
 }
 
 func parseBareAutolink(src string, pos int) (url, label string, end int, ok bool) {
@@ -2383,11 +2393,12 @@ func parseBareAutolink(src string, pos int) (url, label string, end int, ok bool
 	}
 	i := len(prefix)
 	for i < len(rest) {
-		c := rest[i]
-		if c <= ' ' || c == '<' || c == '>' {
+		r, size := utf8.DecodeRuneInString(rest[i:])
+		if r <= ' ' || r == '<' || r == '>' || unicode.IsSpace(r) || isCJKPunct(r) ||
+			(r >= utf8.RuneSelf && (unicode.Is(unicode.Pe, r) || unicode.Is(unicode.Pf, r))) {
 			break
 		}
-		i++
+		i += size
 	}
 	raw := rest[:i]
 	// Trim GFM trailing punctuation.
@@ -2398,6 +2409,14 @@ func parseBareAutolink(src string, pos int) (url, label string, end int, ok bool
 			continue
 		}
 		if last == ')' && strings.Count(raw, ")") > strings.Count(raw, "(") {
+			raw = raw[:len(raw)-1]
+			continue
+		}
+		if last == ']' && strings.Count(raw, "]") > strings.Count(raw, "[") {
+			raw = raw[:len(raw)-1]
+			continue
+		}
+		if last == '}' && strings.Count(raw, "}") > strings.Count(raw, "{") {
 			raw = raw[:len(raw)-1]
 			continue
 		}
