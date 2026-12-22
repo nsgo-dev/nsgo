@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,7 +99,17 @@ func TestStandaloneBinary(t *testing.T) {
 		t.Error("called the app installer verifier")
 		return nil
 	}
-	path, err := bin.Download(t.Context(), t.TempDir())
+	privateDir := func() string {
+		t.Helper()
+		dir := t.TempDir()
+		if runtime.GOOS != "windows" {
+			if err := os.Chmod(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	path, err := bin.Download(t.Context(), privateDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +126,7 @@ func TestStandaloneBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bad.Download(t.Context(), t.TempDir()); err == nil {
-		t.Fatal("accepted a digest mismatch")
+	if _, err := bad.Download(t.Context(), privateDir()); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("bad download err = %v, want SHA-256 mismatch", err)
 	}
 }

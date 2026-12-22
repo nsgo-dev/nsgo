@@ -537,6 +537,7 @@ features:
       - gameservices
       - gameservices/verify
       - updater
+      - updater/component
       - updater/locales
       - updater/updatehttp
       - updater/updatekey
