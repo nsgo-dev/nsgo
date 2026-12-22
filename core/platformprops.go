@@ -270,9 +270,19 @@ type AndroidScreenProps struct {
 	HeaderRightWithLargeTitle bool
 }
 
-// HeaderSymbol is a button of iOS's header: Name is its SF Symbol, and Label
-// what assistive technology reads.
-type HeaderSymbol struct{ Name, Label string }
+// HeaderSymbol is a button of iOS's header: Name is its SF Symbol, Label is
+// what assistive technology reads, and Badge, when non-nil, shows a red badge
+// at its corner (its text, or a small dot when empty; nil shows none).
+//
+// On iOS 26 and later UIKit draws UIBarButtonItem.badge (with empty text drawn
+// as a 7 pt red dot). Earlier iOS versions show the symbol's badge variant
+// ("bell" -> "bell.badge", "bell.fill" -> "bell.badge.fill") with its badge in
+// red where SF Symbols has one, and no badge otherwise.
+type HeaderSymbol struct {
+	Name  string
+	Label string
+	Badge *string
+}
 
 // AndroidModalProps are a Modal's props only Android has.
 type AndroidModalProps struct {

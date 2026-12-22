@@ -237,3 +237,34 @@ func TestHoldWaitsForDeactivation(t *testing.T) {
 		t.Fatalf("moves %v, want %v", got, want)
 	}
 }
+
+// MarkInterrupted forces the next Hold to re-apply and reactivate AVAudioSession
+// even when want == applied within the deferred-deactivation grace window.
+func TestMarkInterruptedForcesReactivation(t *testing.T) {
+	moves := recordMoves(t, time.Hour, nil)
+	release, err := Hold(Dictation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	MarkInterrupted()
+	release()
+	// Within the deferred deactivation window, applied is still Dictation, but
+	// interrupted is set so a new recording must re-apply and reactivate.
+	again, err := Hold(Dictation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Once reactivated, a nested Hold at the same level does not re-apply again.
+	extra, err := Hold(Dictation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra()
+	deactivateAfter = time.Millisecond
+	again()
+	waitFor(t, func() bool { return holders.applied == 0 })
+	want := []move{{0, Dictation}, {Dictation, Dictation}, {Dictation, 0}}
+	if got := moves(); !slices.Equal(got, want) {
+		t.Fatalf("moves = %v, want %v", got, want)
+	}
+}

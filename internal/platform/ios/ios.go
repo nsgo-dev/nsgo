@@ -274,16 +274,20 @@ type surface struct {
 	pipFramePending  bool
 	fingers          fingers // the touches reported
 	env              driver.Environment
+	envSet           bool
 	envPin           func(driver.Environment) driver.Environment
+	windowBackdrop   windowBackdropState
 
 	// resizedScrolls are checked after the current batch or animation step;
 	// scrollFollows are scroll views finishing a deferred ItemScrollTo across a shrinking layout motion.
 	resizedScrolls []*view
 	scrollFollows  map[*view]bool
+	// dragHandoff and handoffGlide coordinate horizontal drags past a nested
+	// scroll view's edge into an enclosing horizontal scroll view (scrollhandoff.go).
+	dragHandoff  *dragHandoff
+	handoffGlide driver.NodeID
 
-	keyboard driver.Points
-	// keyboardFrame is the last notified frame in the screen's coordinates; layout reprojects it as a scene or an embedded surface moves or resizes.
-	keyboardFrame apple.CGRect
+	keyboardState keyboardState
 	// keyboardScroll is the scroll view keeping the focused input clear
 	// of the keyboard (keyboard.go).
 	keyboardScroll   *view
@@ -739,6 +743,7 @@ func sceneWillConnect(self objc.ID, _ objc.SEL, scene, session, options objc.ID)
 	s.show(scene)
 	s.watch()
 	s.env = s.environmentLazy()
+	s.envSet = true
 	if s != runner {
 		sceneCount++
 		s.scene = sceneCount
@@ -800,9 +805,101 @@ func (s *surface) show(scene objc.ID) {
 	} else {
 		s.native.Send(selSetFrame, bounds)
 	}
+	// Start the window and root view on the launch screen's color until the
+	// app's first view settles, avoiding a flash after a dark launch screen.
+	bg := objc.ID(0)
+	if s.windowBackdrop.showsLaunchColor() {
+		bg = launchBackground()
+		if bg == 0 {
+			bg = objc.ID(apple.Class("UIColor")).Send(sel("whiteColor"))
+		}
+	} else if s.windowBackdrop.color == whiteBackdrop {
+		bg = objc.ID(apple.Class("UIColor")).Send(sel("whiteColor"))
+	} else {
+		bg = uiColor(s.windowBackdrop.color)
+	}
+	s.native.Send(sel("setBackgroundColor:"), bg)
+	s.window.Send(sel("setBackgroundColor:"), bg)
 	s.window.Send(sel("setRootViewController:"), s.controller)
 	s.window.Send(sel("setOverrideUserInterfaceStyle:"), uiStyle(s.appearance))
 	s.window.Send(sel("makeKeyAndVisible"))
+}
+
+// launchBackground returns the UIColor named by Info.plist's UILaunchScreen
+// UIColorName (written by `nsgo build` as NSGoLaunchBackground with light and
+// dark variants), or 0 when unset.
+func launchBackground() objc.ID {
+	bundle := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
+	if bundle == 0 {
+		return 0
+	}
+	screen := bundle.Send(sel("objectForInfoDictionaryKey:"), apple.NSString("UILaunchScreen"))
+	if screen == 0 || !objc.Send[bool](screen, selIsKindOf, apple.Class("NSDictionary")) {
+		return 0
+	}
+	name := screen.Send(sel("objectForKey:"), apple.NSString("UIColorName"))
+	if name == 0 || !objc.Send[bool](name, selIsKindOf, apple.Class("NSString")) {
+		return 0
+	}
+	return objc.ID(apple.Class("UIColor")).Send(sel("colorNamed:"), name)
+}
+
+// followWindowBackdrop transitions a standalone window from the launch screen's
+// color to the root view's settled opaque backdrop (or white when unstyled).
+func (s *surface) followWindowBackdrop() {
+	if s.embedded || s.window == 0 || s.native == 0 {
+		return
+	}
+	bounds := objc.Send[apple.CGRect](s.native, selBounds)
+	viewport := driver.Bounds{Size: driver.Size{Width: driver.Points(bounds.Size.Width), Height: driver.Points(bounds.Size.Height)}}
+	root := s.viewOf(s.root)
+	mounted := root != nil && root.native != 0 && root.native.Send(selSuperview) == s.native
+	var color driver.Color
+	var waiting bool
+	if mounted {
+		check := func(v *view) (driver.Color, bool) {
+			if v == nil {
+				return 0, false
+			}
+			st := v.viewStyle()
+			op := st.Opacity
+			if !v.styled && st == &driver.DefaultViewStyle {
+				op = 1
+			}
+			c := opaqueRootBackdrop(st.Background, op, st.Hidden, v.frame, viewport)
+			anim := s.motions[v] != nil || s.transitions[v]
+			if anim {
+				return 0, true
+			}
+			return c, false
+		}
+		color, waiting = check(root)
+		if color == 0 && !waiting {
+			subs := root.children().Send(sel("subviews"))
+			for i, n := 0, objc.Send[int](subs, sel("count")); i < n; i++ {
+				sub := subs.Send(sel("objectAtIndex:"), i)
+				if child := views[sub]; child != nil && child.native == sub {
+					c, w := check(child)
+					if c != 0 || w {
+						color, waiting = c, w
+						break
+					}
+				}
+			}
+		}
+	}
+	next, changed := s.windowBackdrop.resolve(mounted, waiting, color)
+	if !changed {
+		return
+	}
+	var bg objc.ID
+	if next == whiteBackdrop {
+		bg = objc.ID(apple.Class("UIColor")).Send(sel("whiteColor"))
+	} else {
+		bg = uiColor(next)
+	}
+	s.native.Send(sel("setBackgroundColor:"), bg)
+	s.window.Send(sel("setBackgroundColor:"), bg)
 }
 
 // attachScene attaches the surface of the scene cfg names to the tree the engine opened for it (openScene), as macOS attaches a window: at its view's size, in its environment.
@@ -822,6 +919,7 @@ func attachScene(cfg driver.SurfaceConfig) {
 	bounds := objc.Send[apple.CGRect](s.native, selBounds)
 	size := driver.Size{Width: driver.Points(bounds.Size.Width), Height: driver.Points(bounds.Size.Height)}
 	s.env = s.environmentLazy()
+	s.envSet = true
 	s.engine.ResizeWithEnvironment(size, s.geometry(size), s.env)
 	s.observe()
 	s.observeShares()
@@ -1006,8 +1104,7 @@ func (s *surface) detach() {
 	s.dropLink()
 	w := s.window
 	s.window = 0
-	s.keyboardFrame = apple.CGRect{}
-	s.setKeyboard(0, 0)
+	s.publishKeyboard(keyboardState{}, 0)
 	w.Send(selSetHidden, true)
 	w.Send(sel("setRootViewController:"), objc.ID(0))
 	w.Send(selRelease)
@@ -1293,7 +1390,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		DisplayID:           displayID,
 		SafeArea: driver.Edges{Top: driver.Points(in.Top), Right: driver.Points(in.Right),
 			Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)},
-		KeyboardHeight:            s.keyboard,
+		KeyboardHeight:            s.keyboardState.height(),
 		KeyboardDuration:          s.keyboardDuration,
 		Dark:                      objc.Send[int](traits, sel("userInterfaceStyle")) == dark,
 		AccentColor:               tintAccent(s.native, traits),
@@ -1410,10 +1507,12 @@ func (s *surface) refresh() {
 	if s == nil || s.engine == nil {
 		return
 	}
-	if env := s.environmentLazy(); !env.Equal(s.env) {
+	env := publishedEnvironment(s.environmentLazy(), s.env, s.envSet)
+	if !s.envSet || !env.Equal(s.env) {
 		darkChanged := env.Dark != s.env.Dark
 		rescale := env.PixelRatio != s.env.PixelRatio
 		s.env = env
+		s.envSet = true
 		s.engine.SetEnvironment(env)
 		if rescale {
 			s.rescale()
@@ -1485,8 +1584,10 @@ func (s *surface) observe() {
 		})
 	}
 	on(apple.Global("/System/Library/Frameworks/Foundation.framework/Foundation", "NSCurrentLocaleDidChangeNotification"), refresh)
-	on(apple.Global(uikitPath, "UIKeyboardWillChangeFrameNotification"), func(note objc.ID) { s.keyboardMoved(note, false) })
-	on(apple.Global(uikitPath, "UIKeyboardWillHideNotification"), func(note objc.ID) { s.keyboardMoved(note, true) })
+	s.touchKeyboardLayoutGuide()
+	on(apple.Global(uikitPath, "UIKeyboardWillChangeFrameNotification"), func(note objc.ID) { s.keyboardChanged(note, false, false) })
+	on(apple.Global(uikitPath, "UIKeyboardWillHideNotification"), func(note objc.ID) { s.keyboardChanged(note, false, true) })
+	on(apple.Global(uikitPath, "UIKeyboardDidChangeFrameNotification"), func(note objc.ID) { s.keyboardChanged(note, true, false) })
 	if s.scene == 0 {
 		on(apple.Global(uikitPath, "UIApplicationDidReceiveMemoryWarningNotification"), func(objc.ID) {
 			if s.engine != nil && !s.closed {
@@ -1624,26 +1725,30 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	if len(a.Actions) == 0 {
 		add(locales.In(s.language).Ok(), actionCancel, -1)
 	}
-	if pop := ctrl.Send(sel("popoverPresentationController")); pop != 0 {
-		// iPad: an action sheet is a popover, anchored at the bottom
-		// center without an arrow. It hides its cancel action and runs it
-		// on a tap outside, so one that is never shown closes it.
-		if !cancel {
-			handler := objcblock.New(func(_ objc.Block, _ objc.ID) {
-				if s.alerts != nil {
-					delete(s.alerts, id)
-				}
-				s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: -1})
-			})
-			action := objc.ID(apple.Class("UIAlertAction")).Send(sel("actionWithTitle:style:handler:"),
-				objc.ID(0), actionCancel, handler)
-			handler.Release()
-			ctrl.Send(sel("addAction:"), action)
+	if shouldAnchorActionSheetPopover(s.env.Idiom) {
+		if pop := ctrl.Send(sel("popoverPresentationController")); pop != 0 {
+			// iPad and Mac: an action sheet is a popover, anchored at the bottom
+			// center without an arrow. It hides its cancel action and runs it
+			// on a tap outside, so one that is never shown closes it.
+			// Not on iPhone: since iOS 26 an iPhone sheet has a popover
+			// controller too, and anchoring it draws a popover without Cancel.
+			if !cancel {
+				handler := objcblock.New(func(_ objc.Block, _ objc.ID) {
+					if s.alerts != nil {
+						delete(s.alerts, id)
+					}
+					s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: -1})
+				})
+				action := objc.ID(apple.Class("UIAlertAction")).Send(sel("actionWithTitle:style:handler:"),
+					objc.ID(0), actionCancel, handler)
+				handler.Release()
+				ctrl.Send(sel("addAction:"), action)
+			}
+			b := objc.Send[apple.CGRect](s.native, selBounds)
+			pop.Send(sel("setSourceView:"), s.native)
+			pop.Send(sel("setSourceRect:"), apple.Rect(b.Size.Width/2, b.Size.Height, 0, 0))
+			pop.Send(sel("setPermittedArrowDirections:"), 0)
 		}
-		b := objc.Send[apple.CGRect](s.native, selBounds)
-		pop.Send(sel("setSourceView:"), s.native)
-		pop.Send(sel("setSourceRect:"), apple.Rect(b.Size.Width/2, b.Size.Height, 0, 0))
-		pop.Send(sel("setPermittedArrowDirections:"), 0)
 	}
 	top := s.topController()
 	if s.alerts != nil {
@@ -2597,6 +2702,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.revisit()
 		s.applyAnimated()
 	})
+	s.followWindowBackdrop()
 	// Start image loads after stepMotions so animated views already have their
 	// placed bounds before decoding begins.
 	s.startImages()
@@ -2733,6 +2839,7 @@ func (s *surface) delete(v *view, kept bool) {
 	}
 	delete(s.ownTexts, v.id)
 	if v.sc != nil {
+		s.clearDragHandoff(v)
 		v.releaseHandle()
 		releaseTVScroll(v)
 		for i := range v.sc.edges {
@@ -3369,15 +3476,13 @@ func surfaceLayout(self objc.ID, cmd objc.SEL) {
 		s := v.surface
 		size := driver.Size{Width: driver.Points(b.Size.Width), Height: driver.Points(b.Size.Height)}
 		g := s.geometry(size)
-		height := s.keyboardOverlap()
-		keyboardChanged := s.keyboard != height
-		if keyboardChanged {
-			s.keyboard = height
-		}
-		if env := s.environmentLazy(); !env.Equal(s.env) {
+		keyboardChanged := s.reconcileKeyboardState(false)
+		env := publishedEnvironment(s.environmentLazy(), s.env, s.envSet)
+		if !s.envSet || !env.Equal(s.env) {
 			darkChanged := env.Dark != s.env.Dark
 			rescale := env.PixelRatio != s.env.PixelRatio
 			s.env = env
+			s.envSet = true
 			s.engine.ResizeWithEnvironment(size, g, env)
 			if rescale {
 				s.rescale()

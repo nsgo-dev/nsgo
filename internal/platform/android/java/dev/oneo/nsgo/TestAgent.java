@@ -62,13 +62,16 @@ final class TestAgent {
         final AlertDialog dialog;
         final int[] buttons;
         final int[] items;
+        /** An action sheet's cancel action shown as the negative button, or -1. */
+        final int cancelIndex;
         /** The alert's text field, null without one. */
         final android.widget.EditText field;
 
-        Alert(AlertDialog dialog, int[] buttons, int[] items, android.widget.EditText field) {
+        Alert(AlertDialog dialog, int[] buttons, int[] items, int cancelIndex, android.widget.EditText field) {
             this.dialog = dialog;
             this.buttons = buttons;
             this.items = items;
+            this.cancelIndex = cancelIndex;
             this.field = field;
         }
     }
@@ -1122,6 +1125,14 @@ final class TestAgent {
             if (!button.isEnabled()) throw new IllegalStateException("the alert's action " + index + " is disabled");
             button.performClick();
             return;
+        }
+        if (a.cancelIndex >= 0 && index == a.cancelIndex) {
+            android.widget.Button button = a.dialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE);
+            if (button != null) {
+                if (!button.isEnabled()) throw new IllegalStateException("the alert's action " + index + " is disabled");
+                button.performClick();
+                return;
+            }
         }
         for (int i = 0; i < a.items.length; i++) {
             if (a.items[i] == index) {

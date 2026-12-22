@@ -66,9 +66,9 @@ type ScreenConfig struct {
 	// takes presses.
 	RightSystemItem core.HeaderSystemItem
 	// RightSymbols, with a Right view, are the UIKit buttons iOS shows in
-	// its place, a line each of an SF Symbol's name, a tab and its label. A
-	// press on one presses that of Right's views that take presses.
-	RightSymbols string
+	// its place, including each symbol's optional badge. A press on one
+	// presses that of Right's views that take presses, in order.
+	RightSymbols []core.HeaderSymbol
 	// HeaderHeight is the area the header covers from the screen's top:
 	// the bar and the part of the status bar the screen reaches under.
 	HeaderHeight core.Points
@@ -94,11 +94,23 @@ func (a ScreenConfig) Equal(b ScreenConfig) bool {
 		a.Background == b.Background && a.TitleColor == b.TitleColor &&
 		a.TintColor == b.TintColor && a.Left == b.Left && a.Right == b.Right &&
 		a.TitleView == b.TitleView && a.Header == b.Header &&
-		a.RightSystemItem == b.RightSystemItem && a.RightSymbols == b.RightSymbols &&
+		a.RightSystemItem == b.RightSystemItem && headerSymbolsEqual(a.RightSymbols, b.RightSymbols) &&
 		a.HeaderHeight == b.HeaderHeight && a.Animation == b.Animation &&
 		a.TitleFont.Equal(b.TitleFont) && a.LargeTitleFont.Equal(b.LargeTitleFont) &&
 		a.RightWithLargeTitle == b.RightWithLargeTitle && a.TitleFills == b.TitleFills &&
 		a.Search.Equal(b.Search)
+}
+
+func headerSymbolsEqual(a, b []core.HeaderSymbol) bool {
+	return slices.EqualFunc(a, b, func(x, y core.HeaderSymbol) bool {
+		if x.Name != y.Name || x.Label != y.Label {
+			return false
+		}
+		if x.Badge == nil || y.Badge == nil {
+			return x.Badge == y.Badge
+		}
+		return *x.Badge == *y.Badge
+	})
 }
 
 func screenConfig(c driver.ScreenConfig) ScreenConfig {
@@ -111,6 +123,18 @@ func screenConfig(c driver.ScreenConfig) ScreenConfig {
 			Scopes:            slices.Clone(c.Search.Scopes),
 			SelectedScope:     c.Search.SelectedScope,
 			TestID:            c.Search.TestID,
+		}
+	}
+	var symbols []core.HeaderSymbol
+	if len(c.RightSymbols) > 0 {
+		symbols = make([]core.HeaderSymbol, len(c.RightSymbols))
+		for i, s := range c.RightSymbols {
+			sym := core.HeaderSymbol{Name: s.Name, Label: s.Label}
+			if s.HasBadge {
+				b := s.Badge
+				sym.Badge = &b
+			}
+			symbols[i] = sym
 		}
 	}
 	return ScreenConfig{
@@ -132,7 +156,7 @@ func screenConfig(c driver.ScreenConfig) ScreenConfig {
 		TitleView:           c.TitleView,
 		Header:              c.Header,
 		RightSystemItem:     c.RightSystemItem,
-		RightSymbols:        c.RightSymbols,
+		RightSymbols:        symbols,
 		HeaderHeight:        c.HeaderHeight,
 		Animation:           c.Animation,
 		TitleFont:           c.TitleFont,

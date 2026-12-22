@@ -66,42 +66,134 @@ func responderWindow() objc.ID {
 	return keyboardWindow
 }
 
-// keyboardMoved follows the software keyboard's frame and animation in the window receiving input.
-func (s *surface) keyboardMoved(note objc.ID, hiding bool) {
+func toKeyboardRect(r apple.CGRect) keyboardRect {
+	return keyboardRect{X: r.Origin.X, Y: r.Origin.Y, Width: r.Size.Width, Height: r.Size.Height}
+}
+
+// touchKeyboardLayoutGuide touches UIView.keyboardLayoutGuide so UIKit starts
+// tracking the docked keyboard before the first frame notification arrives.
+func (s *surface) touchKeyboardLayoutGuide() {
+	if s.native != 0 && objc.Send[bool](s.native, sel("respondsToSelector:"), sel("keyboardLayoutGuide")) {
+		s.native.Send(sel("keyboardLayoutGuide"))
+	}
+}
+
+func (s *surface) keyboardLayoutGuideFrame() keyboardRect {
+	if s.native == 0 || !objc.Send[bool](s.native, sel("respondsToSelector:"), sel("keyboardLayoutGuide")) {
+		return keyboardRect{}
+	}
+	guide := s.native.Send(sel("keyboardLayoutGuide"))
+	if guide == 0 {
+		return keyboardRect{}
+	}
+	return toKeyboardRect(objc.Send[apple.CGRect](guide, sel("layoutFrame")))
+}
+
+func (s *surface) dockedGuideInset() driver.Points {
+	if s.native == 0 {
+		return 0
+	}
+	bounds := toKeyboardRect(objc.Send[apple.CGRect](s.native, selBounds))
+	safeBottom := objc.Send[edgeInsets](s.native, sel("safeAreaInsets")).Bottom
+	return dockedGuideInset(bounds, s.keyboardLayoutGuideFrame(), safeBottom)
+}
+
+// keyboardChanged follows the software keyboard's frame, animation, and
+// UIKeyboardLayoutGuide reconciliation in the window receiving input.
+func (s *surface) keyboardChanged(note objc.ID, completed, hiding bool) {
+	if completed && s.keyboardState.phase == keyboardHidden {
+		return
+	}
 	w := s.uiWindow()
 	if w == 0 {
 		return
 	}
 	info := note.Send(sel("userInfo"))
-	get := func(key string) objc.ID { return info.Send(sel("objectForKey:"), apple.Global(uikitPath, key)) }
-	s.keyboardFrame = apple.CGRect{}
-	if frame := get("UIKeyboardFrameEndUserInfoKey"); !hiding && frame != 0 && (s.embedded || len(scenes) < 2 || w == activeKeyboardWindow()) {
-		s.keyboardFrame = objc.Send[apple.CGRect](frame, sel("CGRectValue"))
+	get := func(key string) objc.ID {
+		if info == 0 {
+			return 0
+		}
+		return info.Send(sel("objectForKey:"), apple.Global(uikitPath, key))
 	}
-	seconds := objc.Send[float64](get("UIKeyboardAnimationDurationUserInfoKey"), sel("doubleValue"))
-	s.setKeyboard(s.keyboardOverlap(), time.Duration(seconds*float64(time.Second)))
-}
+	frameObj := get("UIKeyboardFrameEndUserInfoKey")
+	hasFrame := frameObj != 0
+	seconds := 0.25
+	if durObj := get("UIKeyboardAnimationDurationUserInfoKey"); durObj != 0 {
+		seconds = objc.Send[float64](durObj, sel("doubleValue"))
+	}
+	duration := time.Duration(seconds * float64(time.Second))
 
-// keyboardOverlap measures the notified keyboard in the current surface, not the surface's size and position when the notification arrived.
-func (s *surface) keyboardOverlap() driver.Points {
-	w := s.uiWindow()
-	if w == 0 || s.keyboardFrame.Size.Width <= 0 || s.keyboardFrame.Size.Height <= 0 {
-		return 0
+	var (
+		target driver.Points
+		ok     bool
+	)
+	if !hiding && hasFrame && (s.embedded || len(scenes) < 2 || w == activeKeyboardWindow()) {
+		screenFrame := objc.Send[apple.CGRect](frameObj, sel("CGRectValue"))
+		space := w.Send(sel("screen")).Send(sel("coordinateSpace"))
+		localFrame := toKeyboardRect(objc.Send[apple.CGRect](s.native, sel("convertRect:fromCoordinateSpace:"), screenFrame, space))
+		winBounds := objc.Send[apple.CGRect](w, selBounds)
+		localWindow := toKeyboardRect(objc.Send[apple.CGRect](s.native, sel("convertRect:fromView:"), winBounds, w))
+		bounds := toKeyboardRect(objc.Send[apple.CGRect](s.native, selBounds))
+		safeBottom := objc.Send[edgeInsets](s.native, sel("safeAreaInsets")).Bottom
+		target, ok = keyboardInset(localWindow, bounds, localFrame, duration, s.keyboardLayoutGuideFrame(), safeBottom)
 	}
-	space := w.Send(sel("screen")).Send(sel("coordinateSpace"))
-	local := objc.Send[apple.CGRect](s.native, sel("convertRect:fromCoordinateSpace:"), s.keyboardFrame, space)
-	b := objc.Send[apple.CGRect](s.native, selBounds)
-	if local.Origin.X >= b.Origin.X+b.Size.Width || local.Origin.X+local.Size.Width <= b.Origin.X {
-		return 0
-	}
-	return driver.Points(max(min(b.Origin.Y+b.Size.Height, local.Origin.Y+local.Size.Height)-max(b.Origin.Y, local.Origin.Y), 0))
-}
 
-func (s *surface) setKeyboard(height driver.Points, duration time.Duration) {
-	if height == 0 && s.keyboard == 0 {
+	if completed {
+		if !hasFrame || ok {
+			s.native.Send(sel("layoutIfNeeded"))
+			s.reconcileKeyboard(true)
+		} else {
+			s.publishKeyboard(keyboardState{}, 0)
+		}
 		return
 	}
-	s.keyboard = height
+
+	var next keyboardState
+	switch {
+	case !ok:
+		next = keyboardState{phase: keyboardHidden}
+	case duration == 0:
+		next = keyboardState{phase: keyboardShown, inset: target}
+	default:
+		next = keyboardState{phase: keyboardTransitioning, inset: target, until: s.clock() + duration}
+	}
+	s.publishKeyboard(next, duration)
+}
+
+// reconcileKeyboard updates an open docked keyboard against keyboardLayoutGuide
+// once its transition completes (or immediately on completion notifications).
+func (s *surface) reconcileKeyboard(completed bool) bool {
+	if !s.reconcileKeyboardState(completed) {
+		return false
+	}
+	s.refresh()
+	s.keepFocusedClear()
+	return true
+}
+
+// reconcileKeyboardState updates s.keyboardState against keyboardLayoutGuide
+// and reports whether the published inset changed.
+func (s *surface) reconcileKeyboardState(completed bool) bool {
+	now := s.clock()
+	if !s.keyboardState.shouldReconcile(completed, now) {
+		return false
+	}
+	settled := s.keyboardState.settle(s.dockedGuideInset)
+	if settled.height() == s.keyboardState.height() {
+		s.keyboardState = settled
+		return false
+	}
+	s.keyboardState = settled
+	s.keyboardDuration = 0
+	s.keyboardStart = now
+	return true
+}
+
+func (s *surface) publishKeyboard(state keyboardState, duration time.Duration) {
+	if state.phase == keyboardHidden && s.keyboardState.phase == keyboardHidden {
+		return
+	}
+	s.keyboardState = state
 	s.keyboardDuration = duration
 	s.keyboardStart = s.clock()
 	s.refresh()
@@ -111,7 +203,8 @@ func (s *surface) setKeyboard(height driver.Points, duration time.Duration) {
 // keepFocusedClear follows the keyboard and the focus.
 func (s *surface) keepFocusedClear() {
 	var field *view
-	if s.keyboard > 0 {
+	kbHeight := s.keyboardState.height()
+	if kbHeight > 0 {
 		for _, v := range s.views {
 			if v != nil && v.input != nil && v.input.focused {
 				field = v
@@ -138,7 +231,7 @@ func (s *surface) keepFocusedClear() {
 	}
 	bounds := objc.Send[apple.CGRect](scroll.native, selBounds)
 	inSurface := objc.Send[apple.CGRect](s.native, sel("convertRect:fromView:"), bounds, scroll.native)
-	top := objc.Send[apple.CGRect](s.native, selBounds).Size.Height - float64(s.keyboard)
+	top := objc.Send[apple.CGRect](s.native, selBounds).Size.Height - float64(kbHeight)
 	scroll.sc.keyboard = driver.Points(max(inSurface.Origin.Y+inSurface.Size.Height-top, 0))
 	scroll.setInset(scroll.sc.config.Behavior.ContentInset)
 	r := objc.Send[apple.CGRect](scroll.native, sel("convertRect:fromView:"), objc.Send[apple.CGRect](field.native, selBounds), field.native)

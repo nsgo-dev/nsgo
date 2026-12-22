@@ -308,6 +308,7 @@ func embedMoved(self objc.ID, cmd objc.SEL) {
 	if s.engine == nil {
 		s.watch()
 		s.env = s.environmentLazy()
+		s.envSet = true
 		s.startEngine(nil)
 		return
 	}

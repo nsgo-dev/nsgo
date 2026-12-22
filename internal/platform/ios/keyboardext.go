@@ -167,6 +167,7 @@ func keyboardViewDidLoad(self objc.ID, cmd objc.SEL) {
 		if s.uiWindow() != 0 {
 			s.watch()
 			s.env = s.environmentLazy()
+			s.envSet = true
 			s.startEngine(nil)
 		}
 	}
@@ -207,6 +208,7 @@ func ensureKeyboardSurfaceStarted(st *keyboardControllerState) {
 	if s.engine == nil {
 		s.watch()
 		s.env = s.environmentLazy()
+		s.envSet = true
 		s.startEngine(nil)
 		return
 	}
