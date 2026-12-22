@@ -473,6 +473,7 @@ func leaveCallback(controller uintptr, data uintptr) {
 		w.setCaptionHover(caption.None)
 	}
 	w.cursorText = nil
+	w.clearGrabCursorWidget()
 	w.hoverViews()
 	if w.barDrag == nil {
 		w.hoverBars(driver.Point{X: -1, Y: -1})
@@ -2206,8 +2207,9 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 			mods := modifiers(gdkEventGetModifierState(event))
 			if typ == gdkButtonPress {
 				native := false
+				var picked uintptr
 				if !fromPopup {
-					picked := gtkWidgetPick(w.surface, float64(at.X), float64(at.Y), gtkPickDefault)
+					picked = gtkWidgetPick(w.surface, float64(at.X), float64(at.Y), gtkPickDefault)
 					native = w.nativeAt(picked)
 					if native && w.hostsControls() {
 						if cv := w.controlAt(picked); cv != nil {
@@ -2215,6 +2217,9 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 								native = false // clipped native control is shielded
 							}
 						}
+					}
+					if !native && w.grabCursorWidget == 0 && picked != 0 && picked != w.surface {
+						w.setGrabCursorWidget(picked)
 					}
 				}
 				absorbed := native
@@ -2229,6 +2234,15 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 					w.mouseButtonDown(btn, at, mods)
 				}
 			} else {
+				if w.grabCursorWidget != 0 {
+					rem := gdkEventGetModifierState(event) & gdkButtonsMask
+					if gdkBtn := gdkButtonEventGetButton(event); gdkBtn >= 1 && gdkBtn <= 5 {
+						rem &^= 1 << (7 + gdkBtn)
+					}
+					if rem == 0 {
+						w.clearGrabCursorWidget()
+					}
+				}
 				w.mouseButtonUp(btn, at, mods)
 			}
 		}
