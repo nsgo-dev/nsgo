@@ -1262,7 +1262,7 @@ func (in *input) styleEditor() {
 		attrs := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), highlight, key)
 		e.Send(sel("setSelectedTextAttributes:"), attrs)
 	}
-	e.Send(sel("setContinuousSpellCheckingEnabled:"), !c.NoAutoCorrect)
+	e.Send(sel("setContinuousSpellCheckingEnabled:"), continuousSpellCheckingEnabled(*c))
 	e.Send(sel("setAutomaticSpellingCorrectionEnabled:"), !c.NoAutoCorrect)
 	if !in.multiline && !in.masked {
 		in.styleFieldEditor(e)

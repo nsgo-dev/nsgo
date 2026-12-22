@@ -313,6 +313,9 @@ type rv struct {
 	typed           string
 	// Ignore a pending platform commit only until the composition ends. The next ordinary edit may contain exactly the same text.
 	resettingComposition bool
+	// startingComposition suppresses endCompositionForApp during the initial
+	// selection deletion or OpenGap dispatched as an IME composition starts.
+	startingComposition bool
 	// The sink holds, while held, sinkText: the text of a local window around
 	// the active textblock (centered at sinkCenter in sinkDoc), a line each,
 	// which sinkBlocks place. It selects sinkSel there, so input methods see
@@ -907,7 +910,7 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 	if v.flushing {
 		v.dirty = true
 	} else {
-		if st.Doc != v.lastDoc && v.composing.GetUntracked() != "" && !sameCaretText(v.lastDoc, v.lastSel, st.Doc, st.Selection) {
+		if !v.startingComposition && st.Doc != v.lastDoc && v.composing.GetUntracked() != "" && !sameCaretText(v.lastDoc, v.lastSel, st.Doc, st.Selection) {
 			v.endCompositionForApp()
 		}
 		if st.Doc != v.lastDoc || !st.Selection.Eq(v.lastSel) {

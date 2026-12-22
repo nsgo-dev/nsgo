@@ -30,6 +30,9 @@ func TestSinkKeepsPointWidthAndTracksCaretBox(t *testing.T) {
 	if sink.Frame.Size.Width != 1 {
 		t.Errorf("sink width = %v, want 1 (point-wide sinks are required by other backends)", sink.Frame.Size.Width)
 	}
+	if !sink.Style.Clip {
+		t.Errorf("sink Style.Clip = false, want true (Overflow: core.Hidden)")
+	}
 	want := core.Bounds{Size: core.Size{Width: 8, Height: 16}}
 	if sink.Input.CompositionBox != want {
 		t.Errorf("initial CompositionBox = %+v, want %+v", sink.Input.CompositionBox, want)

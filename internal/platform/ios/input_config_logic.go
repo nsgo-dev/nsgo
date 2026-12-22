@@ -47,3 +47,12 @@ func inputTintColor(c driver.InputConfig) driver.Color {
 	}
 	return col.SelectionHandle()
 }
+
+// inputSpellCheckingType returns UITextSpellCheckingTypeNo (1) for inputs with
+// autocorrect off or an invisible HideCaret sink, else UITextSpellCheckingTypeDefault (0).
+func inputSpellCheckingType(c driver.InputConfig) int {
+	if c.NoAutoCorrect || c.HideCaret {
+		return 1
+	}
+	return 0
+}

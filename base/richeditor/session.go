@@ -453,7 +453,11 @@ func (v *Session) charFrom(r *ResolvedPos, dir int, extend bool) int {
 		}
 	}
 	if !r.Parent().InlineContent() {
-		return r.Pos
+		pos, ok := nonTextHead(v.state.Doc, sel, dir, extend)
+		if !ok {
+			return r.Pos
+		}
+		r = v.state.Doc.Resolve(pos)
 	}
 	if dir < 0 {
 		if r.ParentOffset == 0 {
@@ -517,9 +521,14 @@ func clusterAfter(text string) int {
 
 // MoveWord moves the head a word by dir.
 func (v *Session) MoveWord(dir int, extend bool) {
-	r := v.state.Selection.HeadPos()
+	st := v.state
+	r := st.Selection.HeadPos()
 	if !r.Parent().InlineContent() {
-		return
+		pos, ok := nonTextHead(st.Doc, st.Selection, dir, extend)
+		if !ok {
+			return
+		}
+		r = st.Doc.Resolve(pos)
 	}
 	parent := r.Parent()
 	if dir < 0 && r.ParentOffset == 0 {

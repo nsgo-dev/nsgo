@@ -476,6 +476,13 @@ func SplitBlock(s *State, dispatch func(*Transaction)) bool {
 		}
 		return true
 	}
+	tr := s.Tr()
+	deleted := false
+	if isAllSel(sel) {
+		tr.DeleteSelection()
+		deleted = true
+		from = tr.Selection().FromPos()
+	}
 	if from.Depth == 0 {
 		return false
 	}
@@ -502,11 +509,16 @@ func SplitBlock(s *State, dispatch func(*Transaction)) bool {
 		}
 		types = append([]NodeTypeAttrs{{}}, types...)
 	}
-	tr := s.Tr()
-	if _, ok := sel.(*TextSelection); ok || isAllSel(sel) {
-		tr.DeleteSelection()
+	mapFrom := len(tr.Steps)
+	var splitPos int
+	if deleted {
+		splitPos = from.Pos
+	} else {
+		if _, ok := sel.(*TextSelection); ok {
+			tr.DeleteSelection()
+		}
+		splitPos = tr.Mapping.Slice(mapFrom, len(tr.Mapping.Maps)).Map(from.Pos, 1)
 	}
-	splitPos := tr.Mapping.Map(from.Pos, 1)
 	can := CanSplit(tr.Doc, splitPos, len(types), types)
 	if !can {
 		types[0] = NodeTypeAttrs{}
@@ -520,10 +532,10 @@ func SplitBlock(s *State, dispatch func(*Transaction)) bool {
 	}
 	tr.Split(splitPos, len(types), types)
 	if !atEnd && atStart && from.Node(splitDepth).Type != deflt && deflt != nil {
-		first := tr.Mapping.Map(from.Before(splitDepth), 1)
+		first := tr.Mapping.Slice(mapFrom, len(tr.Mapping.Maps)).Map(from.Before(splitDepth), 1)
 		r := tr.Doc.Resolve(first)
 		if from.Node(splitDepth-1).CanReplaceWith(r.Index(r.Depth), r.Index(r.Depth)+1, deflt, nil) {
-			tr.SetNodeMarkup(tr.Mapping.Map(from.Before(splitDepth), 1), deflt, nil, nil)
+			tr.SetNodeMarkup(first, deflt, nil, nil)
 		}
 	}
 	if dispatch != nil {
@@ -735,6 +747,21 @@ func ExitCode(s *State, dispatch func(*Transaction)) bool {
 // InsertHardBreak replaces the selection with a node of t.
 func InsertHardBreak(t *NodeType) Command {
 	return func(s *State, dispatch func(*Transaction)) bool {
+		if isAllSel(s.Selection) {
+			tr := s.Tr().DeleteSelection()
+			from := tr.Selection().FromPos()
+			if !from.Parent().InlineContent() || !from.Parent().Type.AllowsMarks(nil) {
+				return false
+			}
+			index := from.Index(from.Depth)
+			if !from.Parent().CanReplaceWith(index, index, t, nil) {
+				return false
+			}
+			if dispatch != nil {
+				dispatch(tr.ReplaceSelectionWith(t.Create(nil, nil, nil), true).ScrollIntoView())
+			}
+			return true
+		}
 		from := s.Selection.FromPos()
 		if !from.Parent().InlineContent() || !from.Parent().Type.AllowsMarks(nil) {
 			return false

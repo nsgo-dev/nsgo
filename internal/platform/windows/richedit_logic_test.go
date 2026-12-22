@@ -202,6 +202,15 @@ func TestRichEditPropertyBitsAndStyles(t *testing.T) {
 			t.Errorf("non-editable lang options = %#x, must not spellcheck", opts)
 		}
 	}
+
+	// HideCaret invisible sink disables spell checking and proofing while keeping IME active.
+	hidden := driver.InputConfig{HideCaret: true}
+	if es, _ := richEditEditStyle(hidden); es&sesUseCTF == 0 || es&sesNoIME != 0 || es&sesCTFAllowProofing != 0 {
+		t.Errorf("HideCaret edit style = %#x, want TSF IME without proofing", es)
+	}
+	if opts := richEditLangOptions(hidden); opts&imfSpellChecking != 0 {
+		t.Errorf("HideCaret lang options = %#x, must not spellcheck", opts)
+	}
 }
 
 func TestRichEditFormatsAndRTL(t *testing.T) {

@@ -429,7 +429,7 @@ func (h *richEditHost) configure(old, cur driver.InputConfig) {
 
 	if !old.Style.Equal(cur.Style) || old.Multiline != cur.Multiline || old.Masked != cur.Masked ||
 		old.Readonly != cur.Readonly || old.Disabled != cur.Disabled ||
-		old.MaxLength != cur.MaxLength || old.NoAutoCorrect != cur.NoAutoCorrect {
+		old.MaxLength != cur.MaxLength || old.NoAutoCorrect != cur.NoAutoCorrect || old.HideCaret != cur.HideCaret {
 		h.applyAllConfig(false)
 	}
 	h.resize(float32(cur.Content.Size.Width), float32(cur.Content.Size.Height))

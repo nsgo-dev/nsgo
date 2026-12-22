@@ -533,7 +533,7 @@ func richEditEditStyle(cfg driver.InputConfig) (style, mask uint32) {
 	}
 	if richEditEditable(cfg) && !richEditMasked(cfg) {
 		style |= sesUseCTF | sesCTFAllowEmbed | sesCTFAllowSmartTag
-		if !cfg.NoAutoCorrect {
+		if !cfg.NoAutoCorrect && !cfg.HideCaret {
 			style |= sesCTFAllowProofing
 		}
 	} else {
@@ -552,10 +552,10 @@ func richEditEditStyleEx(cfg driver.InputConfig) (style, mask uint32) {
 	return style, mask
 }
 
-// richEditLangOptions returns the EM_SETLANGOPTIONS flags for cfg. Spell checking (IMF_SPELLCHECKING) is enabled on editable, unmasked fields unless NoAutoCorrect is set.
+// richEditLangOptions returns the EM_SETLANGOPTIONS flags for cfg. Spell checking (IMF_SPELLCHECKING) is enabled on editable, unmasked fields unless NoAutoCorrect or HideCaret is set.
 func richEditLangOptions(cfg driver.InputConfig) uint32 {
 	opts := imfAutoFont | imfIMECancelComplete | imfIMEUIIntegration
-	if richEditEditable(cfg) && !richEditMasked(cfg) && !cfg.NoAutoCorrect {
+	if richEditEditable(cfg) && !richEditMasked(cfg) && !cfg.NoAutoCorrect && !cfg.HideCaret {
 		opts |= imfSpellChecking
 	}
 	return opts

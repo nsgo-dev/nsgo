@@ -1183,7 +1183,8 @@ func (v *view) sinkView() core.Node {
 		StyleFunc: func() core.Style {
 			c := v.caret.Get()
 			return core.Style{Position: core.Absolute, Left: core.Pt(c.Origin.X), Top: core.Pt(c.Origin.Y),
-				Width: core.Pt(1), Height: core.Pt(c.Size.Height), Color: clear, Background: clear,
+				Width: core.Pt(1), Height: core.Pt(c.Size.Height), Overflow: core.Hidden,
+				Color: clear, Background: clear,
 				SelectionColor: clear, FontSize: v.font(false, false).Size, Padding: core.Edges{}, BorderWidth: 0,
 				PointerEvents: core.PointerEventsNone}
 		},

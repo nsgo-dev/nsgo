@@ -1039,6 +1039,7 @@ func (v *view) configure(c *driver.InputConfig) {
 		correction = 1
 	}
 	f.Send(sel("setAutocorrectionType:"), correction)
+	f.Send(sel("setSpellCheckingType:"), inputSpellCheckingType(*c))
 	f.Send(sel("setKeyboardAppearance:"), int(c.KeyboardAppearance))
 	var contentType objc.ID
 	if name := contentTypes[c.AutoComplete]; name != "" {

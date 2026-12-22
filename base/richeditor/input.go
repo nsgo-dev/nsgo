@@ -82,7 +82,14 @@ func (v *rv) sinkView() core.Node {
 		StyleFunc: func() core.Style {
 			v.rev.Get()
 			v.geo.Get()
-			r, _ := v.CoordsAtPos(v.s.State().Selection.Head())
+			v.composing.Get()
+			st := v.s.State()
+			r, ok := v.CoordsAtPos(st.Selection.Head())
+			if !ok {
+				if pos, found := nonTextHead(st.Doc, st.Selection, 1, false); found {
+					r, _ = v.CoordsAtPos(pos)
+				}
+			}
 			y := core.Points(r.Y) - v.scrollY.Get()
 			caretStyle := v.looks.Get().Caret
 			caret := caretStyle.Background
@@ -90,7 +97,8 @@ func (v *rv) sinkView() core.Node {
 				caret = 0
 			}
 			return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(max(y, 0)), Width: core.Pt(1), Height: core.Pt(core.Points(max(r.Height, 1))),
-				Color: clear, Background: clear, SelectionColor: clear, CaretColor: caret, Padding: core.Edges{}, BorderWidth: 0}
+				Overflow: core.Hidden,
+				Color:    clear, Background: clear, SelectionColor: clear, CaretColor: caret, Padding: core.Edges{}, BorderWidth: 0}
 		}}
 	if v.access != nil {
 		field.AccessibilityDocument = v.accessibleDocument
@@ -120,15 +128,27 @@ func (v *rv) pasted(p core.PasteEvent) {
 func (v *rv) setComposing(text string) {
 	starts := v.composing.GetUntracked() == "" && text != ""
 	// Composing first: the sink keeps what the input method composes in
-	// through the block a gap cursor opens.
+	// through the selection deletion or the block a gap cursor opens.
 	v.composing.Set(text)
 	if starts {
 		v.compID++
-		v.s.OpenGap()
+		v.prepareComposition()
 	}
 	if b := v.textblockAt(v.s.State().Selection.From()); b != nil {
 		v.buildText(b)
 	}
+}
+
+func (v *rv) prepareComposition() {
+	v.startingComposition = true
+	defer func() { v.startingComposition = false }()
+	if st := v.s.State(); v.s.Editable() && !st.Selection.Empty() {
+		tr := st.Tr().DeleteSelection().ScrollIntoView()
+		tr.Origin = OriginInput
+		tr.SetMeta(compositionID, v.compID)
+		v.s.Dispatch(tr)
+	}
+	v.s.OpenGap()
 }
 
 func (v *rv) endCompositionForApp() {
@@ -233,7 +253,7 @@ func (v *rv) flushSink(composed bool) {
 	v.typed, v.sinkSel = text, caret
 	v.edits++
 	v.flushing = false
-	if v.dirty {
+	if v.dirty || composed {
 		v.syncSink()
 	}
 	// Typing over a selection replaces the empty sink with a window of the
@@ -658,7 +678,7 @@ func nonTextHead(doc *Node, sel Selection, dir int, extend bool) (int, bool) {
 	switch {
 	case extend:
 		edge, bias = sel.Head(), -dir
-	case isAllSelection(sel):
+	case isAllSel(sel):
 		if dir < 0 {
 			edge, bias = sel.From(), 1
 		} else {
@@ -678,11 +698,6 @@ func nonTextHead(doc *Node, sel Selection, dir int, extend bool) (int, bool) {
 		return 0, false
 	}
 	return found.Head(), true
-}
-
-func isAllSelection(sel Selection) bool {
-	_, ok := sel.(*AllSelection)
-	return ok
 }
 
 // moveLine goes to the line above or below at the goal x.
