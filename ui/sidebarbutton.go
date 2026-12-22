@@ -32,6 +32,8 @@ type SidebarButton struct {
 	Selected func() bool
 	OnPress  func()
 	TestID   string
+	// OnFocusIn and OnFocusOut are base.Button's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // Render implements core.Node.
@@ -65,7 +67,7 @@ func (b SidebarButton) Render(cx *core.Scope) core.Node {
 	if b.Variant == SidebarButtonField {
 		style.Background, style.Hover = core.ColorText.Faded(0.06), &core.Style{Background: core.ColorText.Faded(0.1)}
 	}
-	return base.Button{Label: b.Text, Selected: b.Selected, TestID: b.TestID,
+	return base.Button{OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut, Label: b.Text, Selected: b.Selected, TestID: b.TestID,
 		OnPress: func(core.PressEvent) {
 			if b.OnPress != nil {
 				b.OnPress()

@@ -216,9 +216,10 @@ type SwipeActions struct {
 	Label     string
 	LabelFunc func() string
 	TestID    string
-	// OnLayout and Tooltip are the root view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are the root view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 
 	Class             string
 	Style             core.Style
@@ -1029,6 +1030,8 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 		Style:                    core.Style{Position: core.Relative, Overflow: core.Hidden}.Merge(s.Style),
 		StyleFunc:                s.StyleFunc,
 		Tooltip:                  s.Tooltip,
+		OnFocusIn:                s.OnFocusIn,
+		OnFocusOut:               s.OnFocusOut,
 		OnLayout: func(b core.Bounds) {
 			rowWidth.Set(float64(b.Size.Width))
 			if s.OnLayout != nil {

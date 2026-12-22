@@ -333,9 +333,10 @@ type Tree struct {
 	Style     core.Style
 	StyleFunc func() core.Style
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // TreeRow is the item a cell of a Tree shows, as signals.
@@ -741,7 +742,7 @@ func (t Tree) Render(cx *core.Scope) core.Node {
 			}
 		}}
 	listStyle := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}.Merge(t.ListStyle)
-	return core.View{Ref: root, Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTree, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	return core.View{Ref: root, Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTree, Label: t.Label, TestID: t.TestID, OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip,
 		Disabled: t.Disabled, Invalid: t.Invalid,
 		Focusable: func() bool { return !is(t.Disabled) },
 		OnFocus: func() {

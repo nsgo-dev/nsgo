@@ -95,9 +95,10 @@ type NumberInput struct {
 	ControlsStyle        core.Style
 	Prefix, Suffix       core.Node
 	TestID               string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // finite is p when it holds a finite number, else nil.
@@ -583,7 +584,7 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 	} else {
 		children = []core.Node{dec, prefix, input, suffix, inc}
 	}
-	return core.View{Class: n.Class, Style: n.Style, StyleFunc: n.StyleFunc, Disabled: n.Disabled, Invalid: n.Invalid, TestID: n.TestID, OnLayout: n.OnLayout, Tooltip: n.Tooltip,
+	return core.View{Class: n.Class, Style: n.Style, StyleFunc: n.StyleFunc, Disabled: n.Disabled, Invalid: n.Invalid, TestID: n.TestID, OnLayout: n.OnLayout, OnFocusIn: n.OnFocusIn, OnFocusOut: n.OnFocusOut, Tooltip: n.Tooltip,
 		PartStates: func() core.PartStates { return core.PartStates{Focused: focused.Get()} },
 		Children:   append(children, keys)}
 }

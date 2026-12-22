@@ -877,9 +877,10 @@ type Calendar struct {
 	Class    string
 	Style    core.Style
 	TestID   string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -900,5 +901,5 @@ func (c Calendar) Render(cx *core.Scope) core.Node {
 			c.OnChange(d)
 		}
 	}
-	return core.View{Class: c.Class, Style: c.Style, TestID: c.TestID, Invalid: c.Invalid, OnLayout: c.OnLayout, Tooltip: c.Tooltip, Children: g.nodes(changed)}
+	return core.View{Class: c.Class, Style: c.Style, TestID: c.TestID, Invalid: c.Invalid, OnLayout: c.OnLayout, OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut, Tooltip: c.Tooltip, Children: g.nodes(changed)}
 }

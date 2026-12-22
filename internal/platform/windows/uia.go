@@ -32,7 +32,7 @@ import (
 // and images inside them name them and are no elements of their own. A
 // canvas's named parts are its children.
 //
-// Each element has a control type, its TestID as the automation id, its Hint as help text, and the patterns its role and state call for: Invoke (presses), Toggle (Checked), ExpandCollapse, SelectionItem, RangeValue (a range Value) and Value (fields). An element clients were given raises a property-changed event when its name, description, toggle state, range value, expanded state, selection or field text changes, so a screen reader hears the change on the element it is on. Live regions raise LiveRegionChanged; Announce is a notification.
+// Each element has a control type, its TestID as the automation id, its Hint as help text, and the patterns its role and state call for: Invoke (presses), Toggle (Checked, except a radio's, which SelectionItem reports), ExpandCollapse, SelectionItem, RangeValue (a range Value) and Value (fields). An element clients were given raises a property-changed event when its name, description, toggle state, range value, expanded state, selection or field text changes, so a screen reader hears the change on the element it is on. Live regions raise LiveRegionChanged; Announce is a notification.
 
 var (
 	uiaCore                                = syscall.NewLazyDLL("uiautomationcore.dll")
@@ -502,7 +502,8 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 		}
 		s.invoke = !n.Disabled && (actions.Has(driver.CanvasActionActivate) ||
 			(!v.events.Has(driver.EventAccessibilityAction) && (n.Role == driver.RoleButton || n.Role == driver.RoleLink)))
-		if n.IsCheckable() {
+		// UI Automation's RadioButton has SelectionItem and no Toggle.
+		if n.IsCheckable() && n.Role != driver.RoleRadio {
 			s.toggle = 0
 			switch n.Checked {
 			case driver.CheckedTrue:
@@ -556,6 +557,8 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 	}
 	s.invoke = pressable || p.HasAction(driver.ActionActivate)
 	switch {
+	case p.Role == driver.RoleRadio:
+		// UI Automation's RadioButton has SelectionItem and no Toggle.
 	case p.Role == driver.RoleCheckbox || p.Role == driver.RoleSwitch || p.Role == driver.RoleMenuItemCheckbox ||
 		p.Role == driver.RoleMenuItemRadio || p.Checked || p.Indeterminate || p.Pressed:
 		s.toggle = 0

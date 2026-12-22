@@ -54,9 +54,10 @@ type HoverCard struct {
 	Trigger  core.Node
 	Children []core.Node
 	TestID   string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -120,13 +121,19 @@ func (h HoverCard) Render(cx *core.Scope) core.Node {
 	desktop := core.Untracked(cx, cx.Env().Desktop)
 	leaveBar(cx)
 	trigger := core.View{Ref: anchor, Children: []core.Node{h.Trigger}, NoFocus: true}
-	root := core.View{TestID: h.TestID, OnLayout: h.OnLayout, Tooltip: h.Tooltip}
+	root := core.View{TestID: h.TestID, OnLayout: h.OnLayout, OnFocusIn: h.OnFocusIn, OnFocusOut: h.OnFocusOut, Tooltip: h.Tooltip}
 	if desktop {
 		root.OnFocusIn = func() {
+			if h.OnFocusIn != nil {
+				h.OnFocusIn()
+			}
 			focused = true
 			after(true, ReasonFocus)
 		}
 		root.OnFocusOut = func() {
+			if h.OnFocusOut != nil {
+				h.OnFocusOut()
+			}
 			focused = false
 			leave(ReasonFocus)
 		}

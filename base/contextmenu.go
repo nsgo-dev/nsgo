@@ -146,9 +146,10 @@ type ContextMenu struct {
 	Trigger           core.Node
 	Children          []core.Node
 	TestID            string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -191,7 +192,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	}
 	var hold touchHold
 	return core.Group{
-		core.View{Ref: triggerRef, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip,
+		core.View{Ref: triggerRef, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut, Tooltip: m.Tooltip,
 			OnContextMenu: func(e core.ContextMenuEvent) { open(e.PagePosition, ReasonContextMenu) },
 			// Observed, never claimed: shorter taps and scroll views go on,
 			// while a hold that opens the menu cancels the trigger's press.

@@ -112,6 +112,8 @@ On desktops, the web and Apple TV, views that take presses are Tab stops. Return
 - `View.FocusScope` confines Tab, Shift+Tab, `core.MoveFocus` and `gamepad.EnableFocusNavigation` to that view's subtree while focus is inside it without blocking pointer input outside; modals still take precedence, and `core.MoveFocusWithin` navigates within a specific `Ref`.
 - `Style.FocusVisible` draws a focus ring only for keyboard focus.
 - `Ref.Focus()` moves focus; `core.FocusedRef(cx)` and `Ref.HoldsFocus()` reflect pending focus changes within the same step so you can inspect or restore focus immediately.
+- A `ui.Dialog` or `base.Dialog` focuses its first enabled control as it opens on desktops, unless you focus another (`AutoFocus`), it has an `OnConfirm`, or you set `NoAutoFocus`.
+- `OnFocusIn` and `OnFocusOut`, on `core.View` and on `base` and `ui` controls, hear the focus come to the control or a part of it and leave, such as to scroll it clear of a floating bar.
 - Phones with a hardware keyboard can focus pressables too.
 
 ## The user's settings

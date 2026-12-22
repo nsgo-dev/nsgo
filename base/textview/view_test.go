@@ -986,3 +986,33 @@ func TestTextViewCodeBlockPinsLTRInRTLContainer(t *testing.T) {
 		t.Fatalf("code block action x=%v should stay on right side (>= %v) in RTL container", btnLeft, blockMid)
 	}
 }
+
+// A custom image is one named image, until it holds a control, which screen readers then reach; a linked one stays its link's.
+func TestRenderedImageExposesItsControls(t *testing.T) {
+	for _, c := range []struct {
+		name, markdown string
+		control, named bool
+	}{
+		{"block picture", "![A chart](https://x/y.png)", false, true},
+		{"block with a control", "![A chart](https://x/y.png)", true, false},
+		{"inline with a control", "See ![A chart](https://x/y.png) here", true, false},
+		{"linked with a control", "[![A chart](https://x/y.png)](https://x)", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return textview.TextView{Markdown: c.markdown, OnImagePress: func(textview.Image) {}, RenderImage: func(*core.Scope, textview.Image) core.Node {
+					v := core.View{TestID: "picture", Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)}}
+					if c.control {
+						v.Children = []core.Node{core.View{TestID: "zoom", Role: core.RoleButton, Label: "Zoom", OnPress: func(core.PressEvent) {}}}
+					}
+					return v
+				}}
+			})
+			app.Settle()
+			p := app.Find("id:picture").Parent.Props
+			if named := p.Role == core.RoleImage && p.Label == "A chart"; named != c.named || named == (p.Accessible == core.AccessibleNo) {
+				t.Fatalf("image props = %+v, want a named image: %v", p, c.named)
+			}
+		})
+	}
+}

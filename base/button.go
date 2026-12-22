@@ -28,6 +28,8 @@ type Button struct {
 	// Selected marks a toggled trigger or the current item: assistive
 	// technology says so, and Style.Selected applies.
 	Selected func() bool
+	// Pressed says a toggle button is on, and Checked that a RoleRadio or RoleCheckbox made of a button is checked, for assistive technology and Style.Pressed and Style.Checked, as a core.View's.
+	Pressed, Checked func() bool
 	// Expanded makes the button expandable, as a disclosure, and expanded
 	// while it returns true.
 	Expanded func() bool
@@ -59,6 +61,8 @@ type Button struct {
 	AccessibilityElementsHidden func() bool
 	// OnLayout is its view's, as a core.View's.
 	OnLayout func(core.Bounds)
+	// OnFocusIn and OnFocusOut are its view's, as a core.View's.
+	OnFocusIn, OnFocusOut func()
 	// Desktop holds the props only desktops have, as a core.View's.
 	Desktop  core.DesktopViewProps
 	Children []core.Node
@@ -96,6 +100,8 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		Busy:                        b.Busy,
 		Invalid:                     b.Invalid,
 		Selected:                    b.Selected,
+		Pressed:                     b.Pressed,
+		Checked:                     b.Checked,
 		Expanded:                    b.Expanded,
 		Role:                        role,
 		Label:                       b.Label,
@@ -108,7 +114,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		HitSlop:                     b.HitSlop,
 		NoFocus:                     b.NoFocus,
 		AccessibilityElementsHidden: b.AccessibilityElementsHidden,
-		TestID:                      b.TestID, OnLayout: b.OnLayout,
+		TestID:                      b.TestID, OnLayout: b.OnLayout, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut,
 		IOS: core.IOSViewProps{Menu: b.iosMenu},
 	}, nil)
 	if b.AutoFocus && !b.NoFocus && ref != nil {

@@ -96,9 +96,10 @@ type ResizablePanelGroup struct {
 	// HandleLabel names the handles for assistive technology.
 	HandleLabel string
 	TestID      string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // ResizeHandleState is how far the pointer has gone with a handle. A
@@ -168,9 +169,10 @@ type ResizablePanel struct {
 	StyleFunc func() core.Style
 	Children  []core.Node
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 func (p *ResizablePanel) limits() (lo, hi core.Points) {
@@ -588,6 +590,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				Then: func(cx *core.Scope) core.Node { return handle(cx, i) }})
 		}
 		children = append(children, core.View{Class: p.Class, Style: p.Style, StyleFunc: panelStyle(i), TestID: p.TestID, Tooltip: p.Tooltip,
+			OnFocusIn: p.OnFocusIn, OnFocusOut: p.OnFocusOut,
 			OnLayout: func(b core.Bounds) {
 				if horizontal {
 					measured[i] = b.Size.Width
@@ -614,6 +617,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 	}
 	// It fills its container, as NSH's does, unless the app sizes it.
 	return core.View{Class: strings.TrimSpace("size-full " + g.Class), Style: g.Style, StyleFunc: style, TestID: g.TestID, Tooltip: g.Tooltip,
+		OnFocusIn: g.OnFocusIn, OnFocusOut: g.OnFocusOut,
 		OnLayout: func(b core.Bounds) {
 			size := b.Size.Width
 			if !horizontal {

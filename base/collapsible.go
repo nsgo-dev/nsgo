@@ -40,9 +40,10 @@ type Collapsible struct {
 	StyleFunc func() core.Style
 	Children  []core.Node
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -75,7 +76,7 @@ func (c Collapsible) Render(cx *core.Scope) core.Node {
 				Children: []core.Node{c.Content}}
 		}}
 	}
-	return core.View{Class: c.Class, Style: c.Style, StyleFunc: c.StyleFunc, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
+	return core.View{Class: c.Class, Style: c.Style, StyleFunc: c.StyleFunc, TestID: c.TestID, OnLayout: c.OnLayout, OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut, Tooltip: c.Tooltip,
 		Children: append(append([]core.Node(nil), c.Children...), content)}
 }
 

@@ -100,9 +100,10 @@ type DatePicker struct {
 	OnCancel     func()
 	Label        string
 	TestID       string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // displayFormat is what assistive technology hears without a DateFormat.
@@ -280,7 +281,7 @@ func (d DatePicker) Render(cx *core.Scope) core.Node {
 			OnPress:  func(core.PressEvent) { clear() },
 			Children: []core.Node{d.ClearButton}}
 	}}
-	return core.View{Class: d.RootClass, Style: d.RootStyle, Disabled: d.Disabled, Invalid: d.Invalid, OnLayout: d.OnLayout, Tooltip: d.Tooltip,
+	return core.View{Class: d.RootClass, Style: d.RootStyle, Disabled: d.Disabled, Invalid: d.Invalid, OnLayout: d.OnLayout, OnFocusIn: d.OnFocusIn, OnFocusOut: d.OnFocusOut, Tooltip: d.Tooltip,
 		Children: []core.Node{trigger, clearButton, keys, popup.node(cx)}}
 }
 

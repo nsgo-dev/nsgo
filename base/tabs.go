@@ -28,9 +28,10 @@ type Tab struct {
 	Hint               string
 	HintFunc           func() string
 	TestID             string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -39,7 +40,7 @@ func (t Tab) Render(cx *core.Scope) core.Node {
 	if press == nil {
 		press = func(core.PressEvent) {}
 	}
-	return rovingView(cx, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTab, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	return rovingView(cx, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTab, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip,
 		AccessibilityValue: t.AccessibilityValue, Disabled: t.Disabled, Invalid: t.Invalid, Selected: t.Selected, OnPress: press, Children: t.Children}, t.Selected, func() { press(core.PressEvent{}) })
 }
 
@@ -77,9 +78,10 @@ type Tabs struct {
 	Label          string
 	LabelFunc      func() string
 	TestID         string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -92,7 +94,7 @@ func (t Tabs) Render(cx *core.Scope) core.Node {
 	if t.IndicatorClass != "" || !reflect.ValueOf(t.IndicatorStyle).IsZero() {
 		children = append([]core.Node{t.indicator(group)}, children...)
 	}
-	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTabList, Invalid: t.Invalid, Label: t.Label, LabelFunc: t.LabelFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTabList, Invalid: t.Invalid, Label: t.Label, LabelFunc: t.LabelFunc, TestID: t.TestID, OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip,
 		Children: children}
 }
 

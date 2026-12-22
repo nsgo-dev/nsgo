@@ -44,7 +44,9 @@ type IconButton struct {
 	Selected func() bool
 	Disabled func() bool
 	OnPress  func()
-	TestID   string
+	// OnFocusIn and OnFocusOut are base.Button's.
+	OnFocusIn, OnFocusOut func()
+	TestID                string
 }
 
 // Render implements core.Node.
@@ -87,7 +89,7 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 		icon.Style.Color = core.ColorText
 	}
 	return base.Button{OnPress: press, Label: b.Label, LabelFunc: b.LabelFunc,
-		Selected: b.Selected, Disabled: b.Disabled, TestID: b.TestID, Tooltip: b.tooltip(cx), Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		Selected: b.Selected, Disabled: b.Disabled, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut, TestID: b.TestID, Tooltip: b.tooltip(cx), Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
 		Style: style, StyleFunc: styleFunc, Children: []core.Node{icon}}
 }
 
@@ -132,7 +134,7 @@ func (b IconButton) circle(cx *core.Scope) core.Node {
 	} else {
 		icon.Style.Color = core.ColorText
 	}
-	return Press{OnPress: b.OnPress, Scale: 0.96, Label: b.Label, LabelFunc: b.LabelFunc, Selected: b.Selected, Disabled: b.Disabled, TestID: b.TestID,
+	return Press{OnPress: b.OnPress, Scale: 0.96, Label: b.Label, LabelFunc: b.LabelFunc, Selected: b.Selected, Disabled: b.Disabled, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut, TestID: b.TestID,
 		HitSlop: max(0, (44-size)/2), Style: core.Style{Group: "button"}, Tooltip: b.tooltip(cx),
 		Children: []core.Node{core.View{Style: faceStyle, StyleFunc: faceStyleFunc, Children: []core.Node{icon}}}}
 }

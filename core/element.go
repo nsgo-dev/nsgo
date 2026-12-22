@@ -316,7 +316,9 @@ type View struct {
 	OnAccessibilityAction    func(name string)
 	// Accessible makes the view one element: its descendants are not
 	// exposed separately, and without a label it reads their text.
-	Accessible                bool
+	Accessible bool
+	// YieldsToControls exposes the view's Role and Label, and keeps it a Tab stop, only while nothing inside it is an accessible control; while something is, the view is no element and assistive technology reaches the controls: base/textview's custom images.
+	YieldsToControls          bool
 	ImportantForAccessibility Importance
 	// AccessibilityElementsHidden hides the view and its subtree from
 	// assistive technology while it returns true, as content behind a
@@ -1481,6 +1483,8 @@ type Modal struct {
 	// IOS and Android hold the props only iOS, or only Android, has.
 	IOS     IOSModalProps
 	Android AndroidModalProps
+	// NoAutoFocus keeps it from giving the keyboard focus to its first enabled control as it shows, as it does on desktops, desktop browsers included, unless the app focuses something in it.
+	NoAutoFocus bool
 	// StatusBar is set over the app's status bar while the modal is in
 	// the tree.
 	StatusBar     StatusBarSetting

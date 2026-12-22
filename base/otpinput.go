@@ -69,9 +69,10 @@ type OtpInput struct {
 	CaretStyle     core.Style
 	CaretStyleFunc func() core.Style
 	TestID         string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // OtpInputValidation is what an OtpInput takes.
@@ -373,7 +374,7 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 				o.OnBlur()
 			}
 		}}
-	return core.View{Class: o.Class, Style: o.Style, StyleFunc: o.StyleFunc, Disabled: o.Disabled, Invalid: o.Invalid, TestID: o.TestID, OnLayout: o.OnLayout, Tooltip: o.Tooltip,
+	return core.View{Class: o.Class, Style: o.Style, StyleFunc: o.StyleFunc, Disabled: o.Disabled, Invalid: o.Invalid, TestID: o.TestID, OnLayout: o.OnLayout, OnFocusIn: o.OnFocusIn, OnFocusOut: o.OnFocusOut, Tooltip: o.Tooltip,
 		Children: append(groups, input)}
 }
 

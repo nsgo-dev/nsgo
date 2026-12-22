@@ -353,8 +353,12 @@ type Tree struct {
 	focusByKeyboard bool
 	focusHint       *node
 	focusNoReveal   *node
+	// focusAsked is the view the app last asked to focus, by a Ref's Focus or an input's AutoFocus, and modalFocus the one an opening modal gave the focus until the platform reports a focus or the user gives input (focusModal).
+	focusAsked, modalFocus *node
 	// activated is the owner of the view the user's input last landed on, a press, a touch or a menu chosen, until the commit after it, which lets a confined owner move the focus (mayMoveFocus).
 	activated *Scope
+	// yielding are the views with YieldsToControls (updateYielding).
+	yielding []*node
 	// frames are the views other than the root and modals that host a confined owner's overlays (Scope.Confine), which layout places after the root's.
 	frames []*node
 	// reveals are the Reveals asked for, done at the commit's layout.
@@ -466,6 +470,10 @@ type nodeExtra struct {
 	// tooltipOwner marks the synthetic root containing an anchor's hint.
 	tooltipOwner       *node
 	tooltipDescription string
+	// tooltipNames says tooltipDescription is plain text for this element alone, which names it when nothing else does.
+	tooltipNames bool
+	// yields is View.YieldsToControls, and yielded that such a view holds an accessible control now (updateYielding).
+	yields, yielded bool
 
 	labels *labelRelations
 	// viewMenu is the system's menu a tap on the view opens (IOSViewProps.Menu).
@@ -2205,6 +2213,12 @@ func (t *Tree) discard(n *node) {
 	if t.focusNoReveal == n {
 		t.focusNoReveal = nil
 	}
+	if t.focusAsked == n {
+		t.focusAsked = nil
+	}
+	if t.modalFocus == n {
+		t.modalFocus = nil
+	}
 	if t.peeking == n {
 		t.peeking = nil
 	}
@@ -2717,6 +2731,13 @@ func (t *Tree) focusReported(n *node, focused bool) {
 			// A stop the keyboard reaches scrolls into view.
 			t.reveals = append(t.reveals, reveal{n: n, opts: RevealOptions{Vertical: ScrollAlignNearest, Horizontal: ScrollAlignNearest}})
 		}
+		if n != nil {
+			if n == t.modalFocus {
+				// What a dialog focuses as it opens shows no tooltip, which would cover the dialog and take the first Escape.
+				t.focusByKeyboard = false
+			}
+			t.modalFocus = nil
+		}
 		t.focus, t.blurredHidden, t.focusMoved = n, nil, true
 		t.changed = true
 		// Confined bindings and those yielding to text-sensitive menu items follow the focus.
@@ -2743,7 +2764,7 @@ func (t *Tree) focusReported(n *node, focused bool) {
 // pointer leaves a focus that shows as it is, as only a move of the focus
 // decides again.
 func (t *Tree) inputModality(m uint32) {
-	t.modality = m
+	t.modality, t.modalFocus = m, nil
 	if m == driver.ModalityKeyboard && t.focus != nil && !t.focusVisible {
 		t.focusVisible = true
 		t.focusMoved, t.changed = true, true
@@ -3230,6 +3251,12 @@ func (t *Tree) setViewParts(n *node, v *View) {
 	}
 	if v.MatchID != "" || n.nodeExtra != &zeroExtra {
 		n.ownExtra().match = v.MatchID
+	}
+	if v.YieldsToControls != n.yields {
+		n.ownExtra().yields = v.YieldsToControls
+		if v.YieldsToControls && !slices.Contains(t.yielding, n) {
+			t.yielding = append(t.yielding, n)
+		}
 	}
 	if v.KeyContext != "" {
 		if c, err := parseKeyContext(v.KeyContext); err != nil {
@@ -4946,6 +4973,9 @@ func hitWith(n *node, p Point, ok func(*node) bool) (NodeID, Point) {
 
 // command queues a command item for n after the next commit's changes.
 func (t *Tree) command(kind driver.ItemKind, n *node) {
+	if kind == driver.ItemFocus {
+		t.focusAsked = n
+	}
 	t.commands = append(t.commands, driver.MountItem{Kind: kind, ID: n.id})
 	t.changed = true
 }

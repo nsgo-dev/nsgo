@@ -38,9 +38,10 @@ type Progress struct {
 	Label     string
 	LabelFunc func() string
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // progressMax is the range of Progress.Value, gpui-base's percentage.
@@ -84,7 +85,7 @@ func (p Progress) Render(*core.Scope) core.Node {
 		}
 		return s
 	}}
-	return core.View{Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Role: core.RoleProgressBar, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
+	return core.View{Class: p.Class, Style: p.Style, StyleFunc: p.StyleFunc, Role: core.RoleProgressBar, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, OnLayout: p.OnLayout, OnFocusIn: p.OnFocusIn, OnFocusOut: p.OnFocusOut, Tooltip: p.Tooltip,
 		Accessible: true,
 		AccessibilityValue: func() core.AccessibilityValue {
 			if is(p.Indeterminate) {

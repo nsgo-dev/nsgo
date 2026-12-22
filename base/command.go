@@ -172,9 +172,10 @@ type Command struct {
 	OnCancel          func()
 	Label             string
 	TestID            string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // FilterCommands is the items the query's words all match, ignoring case,
@@ -782,7 +783,7 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		rootActive = p.activeDescendant
 		rootControls = []*core.Ref{p.listboxRef}
 	}
-	return core.View{Ref: root, ClassFunc: class, Style: c.Style, StyleFunc: style, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
+	return core.View{Ref: root, ClassFunc: class, Style: c.Style, StyleFunc: style, TestID: c.TestID, OnLayout: c.OnLayout, OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut, Tooltip: c.Tooltip,
 		ActiveDescendantFunc: rootActive, Controls: rootControls,
 		Focusable: func() bool { return c.NoSearch }, OnFocus: func() { rootFocused.Set(true) }, OnBlur: func() { rootFocused.Set(false) },
 		Children: children}

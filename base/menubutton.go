@@ -22,6 +22,8 @@ type MenuButton struct {
 	HintFunc func() string
 	TestID   string
 	Children []core.Node
+	// OnFocusIn and OnFocusOut are its view's, as a core.View's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // Render implements core.Node.
@@ -47,7 +49,7 @@ func (m MenuButton) Render(cx *core.Scope) core.Node {
 	return Button{
 		Ref: ref, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc,
 		OnPress: open, Disabled: m.Disabled,
-		Label: m.Label, LabelFunc: m.LabelFunc, Hint: m.Hint, HintFunc: m.HintFunc, TestID: m.TestID,
+		Label: m.Label, LabelFunc: m.LabelFunc, Hint: m.Hint, HintFunc: m.HintFunc, TestID: m.TestID, OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut,
 		Children: m.Children, iosMenu: items,
 	}.Render(cx)
 }

@@ -33,6 +33,8 @@ type Menu struct {
 	Label     string
 	LabelFunc func() string
 	TestID    string
+	// OnFocusIn and OnFocusOut are base.Menu's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // Render implements core.Node.
@@ -63,7 +65,7 @@ func (m Menu) render(cx *core.Scope, compact bool) core.Node {
 	if !sheet {
 		end = popupFaded
 	}
-	return base.Menu{Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, NoCloseOnPressOutside: m.NoCloseOnPressOutside, Presentation: present, Placement: m.Placement, Align: m.Align,
+	return base.Menu{OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut, Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, NoCloseOnPressOutside: m.NoCloseOnPressOutside, Presentation: present, Placement: m.Placement, Align: m.Align,
 		Offset: 4, Margin: 8,
 		Style: style, StyleFunc: focus, Trigger: face, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end,
 		Children: children, Label: label, LabelFunc: labelFunc, TestID: m.TestID}

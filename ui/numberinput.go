@@ -55,6 +55,8 @@ type NumberInput struct {
 	LabelFunc func() string
 	TestID    string
 	Style     core.Style
+	// OnFocusIn and OnFocusOut are base.NumberInput's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // step is the value's step.
@@ -104,7 +106,7 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 		}
 	}
 	number := func(v float64) func() *float64 { return func() *float64 { return &v } }
-	in := base.NumberInput{Ref: n.Ref, LabelledBy: n.LabelledBy, Invalid: n.Invalid, Format: format, Parse: parse, OnCommit: true,
+	in := base.NumberInput{OnFocusIn: n.OnFocusIn, OnFocusOut: n.OnFocusOut, Ref: n.Ref, LabelledBy: n.LabelledBy, Invalid: n.Invalid, Format: format, Parse: parse, OnCommit: true,
 		Snap: !n.NoSnap, Precision: precision, Step: n.step, Disabled: n.Disabled, Label: n.Label, LabelFunc: n.LabelFunc, TestID: n.TestID,
 		ControlsRight: true, IncrementLabel: n.IncrementLabel, DecrementLabel: n.DecrementLabel,
 		Value: func() *float64 {

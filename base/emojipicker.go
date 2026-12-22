@@ -417,7 +417,9 @@ type EmojiPicker struct {
 	TestID    string
 	// OnLayout and Tooltip are its root view's, as a core.View's.
 	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnFocusIn and OnFocusOut are its view's, as a core.View's.
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 type emojiRowKind uint8
@@ -1376,9 +1378,9 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		Style:     p.Style,
 		StyleFunc: p.StyleFunc,
 		TestID:    p.TestID,
-		OnLayout:  p.OnLayout,
-		Tooltip:   p.Tooltip,
-		Children:  children,
+		OnLayout:  p.OnLayout, OnFocusIn: p.OnFocusIn, OnFocusOut: p.OnFocusOut,
+		Tooltip:  p.Tooltip,
+		Children: children,
 	}
 }
 

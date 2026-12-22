@@ -59,9 +59,10 @@ type Avatar struct {
 	FallbackStyle   core.Style
 	Children        []core.Node
 	TestID          string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -147,7 +148,7 @@ func (a Avatar) Render(cx *core.Scope) core.Node {
 	if a.Decorative || label == "" {
 		important = core.ImportantNoHideDescendants
 	}
-	return core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleImage, Label: label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
+	return core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleImage, Label: label, TestID: a.TestID, OnLayout: a.OnLayout, OnFocusIn: a.OnFocusIn, OnFocusOut: a.OnFocusOut, Tooltip: a.Tooltip,
 		Accessible: !a.Decorative && label != "", ImportantForAccessibility: important,
 		Children: append([]core.Node{fallback, image}, a.Children...)}
 }
@@ -210,9 +211,10 @@ type AvatarGroup struct {
 	Children      []core.Node
 	Label         string
 	TestID        string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -231,6 +233,6 @@ func (g AvatarGroup) Render(*core.Scope) core.Node {
 		children = append(children, core.View{Accessible: g.OverflowLabel != "", Label: g.OverflowLabel,
 			Class: g.OverflowClass, Style: g.OverflowStyle, Children: []core.Node{g.Overflow}})
 	}
-	return core.View{Class: g.Class, Style: g.Style, StyleFunc: g.StyleFunc, Role: core.RoleGroup, Label: g.Label, TestID: g.TestID, OnLayout: g.OnLayout, Tooltip: g.Tooltip,
+	return core.View{Class: g.Class, Style: g.Style, StyleFunc: g.StyleFunc, Role: core.RoleGroup, Label: g.Label, TestID: g.TestID, OnLayout: g.OnLayout, OnFocusIn: g.OnFocusIn, OnFocusOut: g.OnFocusOut, Tooltip: g.Tooltip,
 		Children: children}
 }

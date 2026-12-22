@@ -23,6 +23,8 @@ type Switch struct {
 	LabelFunc  func() string
 	Size       Size
 	TestID     string
+	// OnFocusIn and OnFocusOut are base.Switch's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // Render implements core.Node.
@@ -42,7 +44,7 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 func (s Switch) own(cx *core.Scope) core.Node {
 	look := NewSwitchLook(cx, s.Checked, s.Size)
 	// More to press on every side, without taking more room.
-	return base.Switch{Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Disabled: s.Disabled, Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,
+	return base.Switch{OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Disabled: s.Disabled, Checked: s.Checked, OnChange: s.OnChange, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID,
 		Style: core.Style{Margin: core.All(-8), Padding: core.All(8)},
 		// The track has no border, which would move its knob.
 		TrackStyle:     core.Style{AriaInvalid: &core.Style{OutlineWidth: 1, OutlineColor: core.ColorDanger}},

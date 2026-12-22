@@ -35,9 +35,10 @@ type Switch struct {
 	TestID    string
 	// HitSlop is how far outside the switch presses count.
 	HitSlop core.Edges
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -52,7 +53,7 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 	}
 	track := core.View{Class: s.TrackClass, Style: s.TrackStyle, StyleFunc: s.TrackStyleFunc, PartStates: shows,
 		Children: []core.Node{thumb}}
-	return core.View{Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Ref: s.Ref, LabelledBy: s.LabelledBy, Role: core.RoleSwitch, Label: s.Label, LabelFunc: s.LabelFunc, Hint: s.Hint, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, HitSlop: s.HitSlop,
+	return core.View{Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Ref: s.Ref, LabelledBy: s.LabelledBy, Role: core.RoleSwitch, Label: s.Label, LabelFunc: s.LabelFunc, Hint: s.Hint, TestID: s.TestID, OnLayout: s.OnLayout, OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Tooltip: s.Tooltip, HitSlop: s.HitSlop,
 		Disabled: s.Disabled, Invalid: s.Invalid, Checked: s.Checked,
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },

@@ -369,10 +369,8 @@ func isNodeFocusStop(n *node) bool {
 		return false
 	}
 	// Check ancestor disabled state as well as node's own props.
-	for p := n; p != nil; p = p.parent {
-		if p.labelProps().Disabled {
-			return false
-		}
+	if disabledInModal(n) {
+		return false
 	}
 	props := n.sentProps()
 	if props.Disabled || props.NoFocus {

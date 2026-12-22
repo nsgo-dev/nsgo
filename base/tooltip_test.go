@@ -94,8 +94,8 @@ func TestTooltipDescriptionsFollowRichContentAndTriggerReplacement(t *testing.T)
 		caption.Set("Beta")
 	})
 	app.Settle()
-	if got := app.Find("id:second").Props.Description; got != "Read Beta" {
-		t.Fatalf("the replacement input's description = %q", got)
+	if got := app.Find("id:second").Props.Label; got != "Read Beta" {
+		t.Fatalf("the replacement input's name = %q", got)
 	}
 }
 

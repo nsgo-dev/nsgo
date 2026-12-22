@@ -28,9 +28,10 @@ type ColorArea struct {
 	Style          core.Style
 	Label          string
 	TestID         string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -186,6 +187,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		},
 		OnKeyDown: keys.down, OnKeyUp: keys.up}
 	return core.View{Class: a.Class, Style: a.Style, TestID: a.TestID, Tooltip: a.Tooltip, Disabled: disabled, Invalid: invalid, NoFocus: true,
+		OnFocusIn: a.OnFocusIn, OnFocusOut: a.OnFocusOut,
 		OnLayout: func(b core.Bounds) {
 			size = b.Size
 			if a.OnLayout != nil {

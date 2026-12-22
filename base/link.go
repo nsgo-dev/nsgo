@@ -51,9 +51,10 @@ type Link struct {
 	// HitSlop and HitSlopFunc are how far outside it presses count.
 	HitSlop     core.Edges
 	HitSlopFunc func() core.Edges
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -78,7 +79,7 @@ func (l Link) Render(cx *core.Scope) core.Node {
 			return l.Title
 		})
 	}
-	v := core.View{Class: l.Class, Style: l.Style, StyleFunc: l.StyleFunc, Role: core.RoleLink, Label: l.Label, Hint: l.Hint, TestID: l.TestID, OnLayout: l.OnLayout, Tooltip: tip,
+	v := core.View{Class: l.Class, Style: l.Style, StyleFunc: l.StyleFunc, Role: core.RoleLink, Label: l.Label, Hint: l.Hint, TestID: l.TestID, OnLayout: l.OnLayout, OnFocusIn: l.OnFocusIn, OnFocusOut: l.OnFocusOut, Tooltip: tip,
 		Web:     core.WebViewProps{Href: l.Href, HrefFunc: l.HrefFunc},
 		HitSlop: l.HitSlop, HitSlopFunc: l.HitSlopFunc, Disabled: l.Disabled, Invalid: l.Invalid, Children: l.Children,
 		OnPress: func(e core.PressEvent) {

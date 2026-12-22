@@ -55,6 +55,8 @@ type Slider struct {
 	// "-high" in a range.
 	TestID string
 	Style  core.Style
+	// OnFocusIn and OnFocusOut are base.Slider's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // bounds are the slider's range.
@@ -175,7 +177,7 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 		knobW, knobH = sliderKnobH, sliderKnobW
 	}
 	rail.CornerRadius, rail.Background = sliderTrack/2, ColorLine
-	return base.Slider{Value: value, OnChange: change, Axis: s.Axis, Inverted: s.Inverted,
+	return base.Slider{OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Value: value, OnChange: change, Axis: s.Axis, Inverted: s.Inverted,
 		Min: func() float64 { lo, _ := s.bounds(); return lo }, Max: func() float64 { _, hi := s.bounds(); return hi }, Step: s.step, Disabled: s.Disabled,
 		ThumbRef: s.ThumbRef, StartThumbRef: s.StartThumbRef, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, StartLabel: startLabel, StartLabelFunc: startLabelFunc, ValueText: s.ValueText, TestID: s.TestID, ThumbTestID: thumb, StartThumbTestID: startThumb, Marks: []core.Node{marks},
 		Style:          box.Merge(core.Style{Disabled: Dimmed()}).Merge(s.Style),

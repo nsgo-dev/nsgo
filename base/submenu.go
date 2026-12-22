@@ -37,9 +37,10 @@ type Submenu struct {
 	// LabelFunc, when set, says its label in place of Label and follows it.
 	LabelFunc func() string
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -47,7 +48,7 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 	menu := menuKey.Use(cx)
 	trigger := func(press func(), hover func(), expanded func() bool, ref *core.Ref, style func() core.Style) core.View {
 		return core.View{Ref: ref, Class: s.Class, Style: s.Style, StyleFunc: merged(s.StyleFunc, style),
-			Role: core.RoleMenuItem, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Disabled: s.Disabled, Expanded: expanded,
+			Role: core.RoleMenuItem, Label: s.Label, LabelFunc: s.LabelFunc, TestID: s.TestID, OnLayout: s.OnLayout, OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Tooltip: s.Tooltip, Disabled: s.Disabled, Expanded: expanded,
 			OnPress: func(core.PressEvent) {
 				if press != nil {
 					press()

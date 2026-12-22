@@ -32,6 +32,8 @@ type Checkbox struct {
 	HintFunc  func() string
 	TestID    string
 	Style     core.Style
+	// OnFocusIn and OnFocusOut are base.Checkbox's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // Render implements core.Node.
@@ -67,7 +69,7 @@ func (c Checkbox) Render(cx *core.Scope) core.Node {
 		GroupStyle: &core.GroupStyle{Name: selectionGroup, Hover: &core.Style{BorderColor: ColorFaint}},
 		Checked:    on, Indeterminate: on, AriaInvalid: invalidRim()}
 	label, labelFunc := textBinding(c.Label, c.LabelFunc, c.Text, c.TextFunc)
-	return base.Checkbox{Ref: c.Ref, LabelledBy: c.LabelledBy, Invalid: c.Invalid, Checked: c.Checked, Indeterminate: c.Indeterminate, Disabled: c.Disabled, OnChange: c.OnChange, OnChangeEvent: c.OnChangeEvent,
+	return base.Checkbox{OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut, Ref: c.Ref, LabelledBy: c.LabelledBy, Invalid: c.Invalid, Checked: c.Checked, Indeterminate: c.Indeterminate, Disabled: c.Disabled, OnChange: c.OnChange, OnChangeEvent: c.OnChangeEvent,
 		Style:          selectionRow.Merge(core.Style{FocusVisible: FocusRing(2)}).Merge(c.Style),
 		IndicatorStyle: box, IndicatorStyleFunc: func() core.Style { return core.Style{Shadows: FinOf(cx).Raised().Shadows} },
 		Indicator: core.View{Children: []core.Node{check, dash}},

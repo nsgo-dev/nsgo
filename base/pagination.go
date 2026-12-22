@@ -114,9 +114,10 @@ type Pagination struct {
 	Children      []core.Node
 	Label         string
 	TestID        string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -141,7 +142,7 @@ func (p Pagination) Render(cx *core.Scope) core.Node {
 	}
 	children = append(children, p.Children...)
 	children = append(children, p.step(cx, false, current, total, request))
-	return core.View{Class: p.Class, Style: style, StyleFunc: p.StyleFunc, Role: core.RoleNavigation, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
+	return core.View{Class: p.Class, Style: style, StyleFunc: p.StyleFunc, Role: core.RoleNavigation, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, OnFocusIn: p.OnFocusIn, OnFocusOut: p.OnFocusOut, Tooltip: p.Tooltip,
 		Children: children}
 }
 

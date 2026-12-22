@@ -69,6 +69,8 @@ type Button struct {
 	Tint           func() core.Color
 	TestID         string
 	OnPress        func()
+	// OnFocusIn and OnFocusOut are base.Button's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // ButtonHeight is a desktop button's height at SizeDefault.
@@ -99,7 +101,7 @@ func (b Button) Render(cx *core.Scope) core.Node {
 		}
 	}
 	return base.Button{Ref: b.Ref, LabelledBy: b.LabelledBy, OnPress: press, Disabled: b.Disabled, Busy: b.Busy, AutoFocus: b.AutoFocus,
-		Label: label, LabelFunc: labelFunc, TestID: b.TestID, Style: style, StyleFunc: focus, Children: []core.Node{face}}
+		Label: label, LabelFunc: labelFunc, TestID: b.TestID, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut, Style: style, StyleFunc: focus, Children: []core.Node{face}}
 }
 
 // labelBinding is the button's accessible name while it rests.

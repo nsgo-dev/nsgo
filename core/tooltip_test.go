@@ -379,3 +379,54 @@ func TestNestedTooltipShowsOnlyTheInnermost(t *testing.T) {
 	rest()
 	check("entered inner first", false, true)
 }
+
+// As HTML's title, a plain-text tooltip names an element nothing else names, and describes any other.
+func TestTooltipNamesAnElementWithoutAName(t *testing.T) {
+	press := func(PressEvent) {}
+	icon := View{Style: Style{Width: Pt(16), Height: Pt(16)}}
+	for _, c := range []struct {
+		name               string
+		node               Node
+		label, description string
+	}{
+		{"icon alone", View{TestID: "it", Role: RoleButton, OnPress: press, Tooltip: Text{Content: "Save"}, Children: []Node{icon}}, "Save", ""},
+		{"own label", View{TestID: "it", Role: RoleButton, OnPress: press, Label: "Save file", Tooltip: Text{Content: "Save"}, Children: []Node{icon}}, "Save file", "Save"},
+		{"text inside", View{TestID: "it", Role: RoleButton, OnPress: press, Tooltip: Text{Content: "Save"}, Children: []Node{Text{Content: "Store"}}}, "", "Save"},
+		{"named icon inside", View{TestID: "it", Role: RoleButton, OnPress: press, Tooltip: Text{Content: "Save"}, Children: []Node{View{Label: "Disk"}}}, "", "Save"},
+		{"own description", View{TestID: "it", Role: RoleButton, OnPress: press, AccessibilityDescription: "To the disk", Tooltip: Text{Content: "Save"}}, "Save", "To the disk"},
+		{"more than text", View{TestID: "it", Role: RoleButton, OnPress: press, Tooltip: View{Children: []Node{Text{Content: "Save"}, Image{}}}}, "", "Save"},
+		{"around a control", View{Tooltip: Text{Content: "Save"}, Children: []Node{View{TestID: "it", Role: RoleButton, OnPress: press}}}, "Save", ""},
+		{"around two controls", View{Tooltip: Text{Content: "Zoom"}, Children: []Node{View{TestID: "it", Role: RoleButton, OnPress: press}, View{Role: RoleButton, OnPress: press}}}, "", "Zoom"},
+		{"field with a placeholder", View{Tooltip: Text{Content: "Any part of it"}, Children: []Node{Input{TestID: "it", Placeholder: "Name"}}}, "", "Any part of it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHost(t, Size{Width: 300, Height: 300}, func(*Scope) Node { return c.node })
+			h.commit()
+			if p := h.find("it").sent.props; p.Label != c.label || p.Description != c.description {
+				t.Fatalf("label = %q and description = %q, want %q and %q", p.Label, p.Description, c.label, c.description)
+			}
+		})
+	}
+}
+
+func TestTooltipNameFollowsItsTextAndTheLabel(t *testing.T) {
+	var tip, label *Signal[string]
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		tip, label = NewSignal(cx, "Mute"), NewSignal(cx, "")
+		return View{TestID: "it", Role: RoleButton, LabelFunc: label.Get, OnPress: func(PressEvent) {}, Tooltip: Text{ContentFunc: tip.Get}}
+	})
+	want := func(name, description string) {
+		t.Helper()
+		h.commit()
+		if p := h.find("it").sent.props; p.Label != name || p.Description != description {
+			t.Fatalf("label = %q and description = %q, want %q and %q", p.Label, p.Description, name, description)
+		}
+	}
+	want("Mute", "")
+	tip.Set("Unmute")
+	want("Unmute", "")
+	label.Set("Sound")
+	want("Sound", "Unmute")
+	label.Set("")
+	want("Unmute", "")
+}

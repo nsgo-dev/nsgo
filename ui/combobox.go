@@ -43,6 +43,8 @@ type Combobox[T comparable] struct {
 	TestID string
 	// Style merges over the box's.
 	Style core.Style
+	// OnFocusIn and OnFocusOut are base.Combobox's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // Render implements core.Node.
@@ -80,7 +82,7 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 	if empty == "" {
 		empty = locales.ListNothingFound(cx)
 	}
-	return base.Combobox{Ref: c.Ref, Items: optionItemsFunc(options), Multiple: c.Multiple, Value: indexes.Get, Disabled: c.Disabled,
+	return base.Combobox{OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut, Ref: c.Ref, Items: optionItemsFunc(options), Multiple: c.Multiple, Value: indexes.Get, Disabled: c.Disabled,
 		AutoFocus: c.AutoFocus, NoFilter: c.NoFilter, Loading: c.Loading, Query: c.Query, DefaultQuery: c.DefaultQuery, OnQueryChange: c.OnQueryChange,
 		Presentation: present, Placeholder: c.Placeholder,
 		OnChange: func(v []string) {

@@ -215,9 +215,10 @@ type Menu struct {
 	Label     string
 	LabelFunc func() string
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -232,7 +233,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 	}
 	around := popupBar(cx)
 	return core.Group{
-		barTrigger(cx, around, core.View{Ref: anchor, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, Label: m.Label, LabelFunc: m.LabelFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip, Role: core.RoleButton,
+		barTrigger(cx, around, core.View{Ref: anchor, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, Label: m.Label, LabelFunc: m.LabelFunc, TestID: m.TestID, OnLayout: m.OnLayout, OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut, Tooltip: m.Tooltip, Role: core.RoleButton,
 			Expanded: st.open, ShowsExpanded: true,
 			OnPress: func(e core.PressEvent) {
 				// The keyboard's opening focuses the first item.
@@ -278,9 +279,10 @@ type MenuItem struct {
 	Label          string
 	LabelFunc      func() string
 	TestID         string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -311,7 +313,7 @@ func (i MenuItem) Render(cx *core.Scope) core.Node {
 		item = menu.keys.add(cx, ref, i.Disabled, nil)
 	}
 	return core.View{Ref: ref, Class: i.Class, Style: i.Style, StyleFunc: merged(i.StyleFunc, menu.hiddenUnlessShown()),
-		Role: role, Label: i.Label, LabelFunc: i.LabelFunc, TestID: i.TestID, OnLayout: i.OnLayout, Tooltip: i.Tooltip, Disabled: i.Disabled, Checked: i.Checked, Children: children,
+		Role: role, Label: i.Label, LabelFunc: i.LabelFunc, TestID: i.TestID, OnLayout: i.OnLayout, OnFocusIn: i.OnFocusIn, OnFocusOut: i.OnFocusOut, Tooltip: i.Tooltip, Disabled: i.Disabled, Checked: i.Checked, Children: children,
 		// Over another item, a submenu of its level closes, and the keys
 		// go on from this one.
 		OnMouseEnter: func(core.MouseEvent) {
@@ -354,14 +356,15 @@ type MenuSeparator struct {
 	Style     core.Style
 	StyleFunc func() core.Style
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
 func (s MenuSeparator) Render(cx *core.Scope) core.Node {
 	menu := menuKey.Use(cx)
 	return core.View{Class: s.Class, Style: s.Style, StyleFunc: merged(s.StyleFunc, menu.hiddenUnlessShown()), NoFocus: true,
-		TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip}
+		TestID: s.TestID, OnLayout: s.OnLayout, OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Tooltip: s.Tooltip}
 }

@@ -20,7 +20,9 @@ type ToggleButton struct {
 	On        func() bool
 	OnChange  func(on bool)
 	Disabled  func() bool
-	TestID    string
+	// OnFocusIn and OnFocusOut are base.Toggle's.
+	OnFocusIn, OnFocusOut func()
+	TestID                string
 }
 
 // Render implements core.Node.
@@ -69,7 +71,7 @@ func (b ToggleButton) Render(_ *core.Scope) core.Node {
 			},
 		}
 	}
-	return base.Toggle{Label: label, LabelFunc: labelFunc, TestID: b.TestID, Pressed: b.On, Disabled: b.Disabled, OnChange: b.OnChange,
+	return base.Toggle{Label: label, LabelFunc: labelFunc, TestID: b.TestID, OnFocusIn: b.OnFocusIn, OnFocusOut: b.OnFocusOut, Pressed: b.On, Disabled: b.Disabled, OnChange: b.OnChange,
 		Style:    core.Style{Group: "button", CornerRadius: RadiusControl, FocusVisible: FocusRing(2), Disabled: Dimmed()},
 		Children: []core.Node{core.View{Style: baseFace, StyleFunc: face, Children: children}}}
 }

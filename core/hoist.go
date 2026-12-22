@@ -32,6 +32,8 @@ type hoistNode struct {
 	shown           bool
 	dismissReported bool
 	owners          []*Scope
+	// focusing is set from a modal showing until focusModal gives it the focus.
+	focusing bool
 	// anchorBounds is an overlay's AnchorBounds, in the surface.
 	anchorBounds *Bounds
 	anchorSample *overlayAnchorSample
@@ -607,6 +609,9 @@ func (t *Tree) placeHoisted(host *node) {
 			t.backPlaces = nil
 			if n.kind == driver.KindModal {
 				t.keysChanged = true
+				if !hidden {
+					t.focusModal(n)
+				}
 			}
 			t.mark(n)
 			if !hidden && !n.created {

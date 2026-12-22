@@ -30,14 +30,15 @@ type Toggle struct {
 	// HitSlop and HitSlopFunc are how far outside it presses count.
 	HitSlop     core.Edges
 	HitSlopFunc func() core.Edges
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
 func (t Toggle) Render(cx *core.Scope) core.Node {
-	v := core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	v := core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip,
 		HitSlop: t.HitSlop, HitSlopFunc: t.HitSlopFunc, Disabled: t.Disabled, Invalid: t.Invalid, Pressed: func() bool { return is(t.Pressed) },
 		OnPress: func(core.PressEvent) {
 			if t.OnChange != nil {
@@ -66,9 +67,10 @@ type ToggleGroup struct {
 	StyleFunc func() core.Style
 	Children  []core.Node
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -82,6 +84,6 @@ func (t ToggleGroup) Render(cx *core.Scope) core.Node {
 		barKey.Provide(cx, &bar{roving: group, disabled: t.Disabled})
 		children = append(slices.Clip(children), group.keys())
 	}
-	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: role, Label: t.Label, Invalid: t.Invalid, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	return core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: role, Label: t.Label, Invalid: t.Invalid, TestID: t.TestID, OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip,
 		Children: children}
 }

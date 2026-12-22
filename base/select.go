@@ -105,9 +105,10 @@ type Select struct {
 	Label         string
 	LabelFunc     func() string
 	TestID        string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // opening is how a list was asked to open: which item it starts on when
@@ -351,7 +352,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			},
 			Children: []core.Node{s.ClearButton}}
 	}}
-	return core.View{Class: s.RootClass, Style: s.RootStyle, Disabled: s.Disabled, Invalid: s.Invalid, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: []core.Node{trigger, clear,
+	return core.View{Class: s.RootClass, Style: s.RootStyle, Disabled: s.Disabled, Invalid: s.Invalid, OnLayout: s.OnLayout, OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Tooltip: s.Tooltip, Children: []core.Node{trigger, clear,
 		lb.keys(shown, pick), closedKeys, typed, lb.present(cx, anchor, panel, width, true, true, list, hooks)}}
 }
 

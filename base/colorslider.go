@@ -36,9 +36,10 @@ type ColorSlider struct {
 	Style             core.Style
 	Label             string
 	TestID            string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -279,7 +280,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 				dragging.Set(true)
 			},
 			OnMove: dragTo, OnRelease: release, OnTerminate: release}}
-	return core.View{Class: c.Class, Style: c.Style, Disabled: disabled, Invalid: invalid, NoFocus: true, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
+	return core.View{Class: c.Class, Style: c.Style, Disabled: disabled, Invalid: invalid, NoFocus: true, TestID: c.TestID, OnLayout: c.OnLayout, OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut, Tooltip: c.Tooltip,
 		Responder: &core.Responder{Keep: true, Claims: claim,
 			OnGrant: func(e core.ResponderEvent) {
 				if core.Untracked(cx, disabled) {

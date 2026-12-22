@@ -114,9 +114,10 @@ type Combobox struct {
 	OnCancel      func()
 	Label         string
 	TestID        string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -456,6 +457,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	children = append(children, lb.keys(shown, pick), closedKeys, confirmKey, lb.present(cx, anchor, panel, width, false, false, list, hooks))
 	return core.View{Ref: anchor, Class: c.Class, Style: core.Style{Direction: core.Row}.Merge(c.Style), StyleFunc: c.StyleFunc,
 		Disabled: c.Disabled, TestID: c.TestID, Tooltip: c.Tooltip, Invalid: c.Invalid,
+		OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut,
 		OnLayout: func(b core.Bounds) {
 			width.Set(b.Size.Width)
 			if c.OnLayout != nil {

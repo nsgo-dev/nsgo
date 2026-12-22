@@ -67,6 +67,8 @@ type Select[T comparable] struct {
 	// Width, MinWidth or MaxWidth for narrow or FitContent fields with
 	// virtualized or searchable lists). Ignored when presented as a sheet.
 	PopupStyle core.Style
+	// OnFocusIn and OnFocusOut are base.Select's.
+	OnFocusIn, OnFocusOut func()
 }
 
 // optionItems are options as a list's, valued by their index.
@@ -156,7 +158,7 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 	if present != base.PresentSheet {
 		end = popupFaded
 	}
-	b := base.Select{Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, Placement: s.Placement, Align: s.Align, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+	b := base.Select{OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Items: optionItemsFunc(options), Disabled: s.Disabled, Presentation: present, Placement: s.Placement, Align: s.Align, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		Value: func() *string {
 			if i := chosen.Get(); i >= 0 {
 				return new(strconv.Itoa(i))

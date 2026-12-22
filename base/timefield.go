@@ -624,9 +624,10 @@ type TimeField struct {
 
 	OnChange func(value TimeOfDay)
 	TestID   string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -650,5 +651,5 @@ func (t TimeField) Render(cx *core.Scope) core.Node {
 		segment:   parts.Of(t.SegmentClass, t.SegmentStyle, t.SegmentStyleFunc),
 		separator: part{Class: t.SeparatorClass, Style: t.SeparatorStyle}, renderSegment: t.RenderSegment}
 	return core.View{Class: t.Class, Style: calendarRow.Merge(t.Style), StyleFunc: t.StyleFunc, Disabled: t.Disabled, Invalid: t.Invalid, TestID: t.TestID,
-		OnLayout: t.OnLayout, Tooltip: t.Tooltip, Children: timeField(cx, c, value, changed)}
+		OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip, Children: timeField(cx, c, value, changed)}
 }

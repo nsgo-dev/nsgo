@@ -14,9 +14,10 @@ type ColorSwatch struct {
 	StyleFunc         func() core.Style
 	Label             string
 	TestID            string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -41,5 +42,5 @@ func (s ColorSwatch) Render(cx *core.Scope) core.Node {
 		core.View{Style: colorFill.Merge(core.Style{PointerEvents: core.PointerEventsNone}), NoFocus: true,
 			StyleFunc: func() core.Style { return core.Style{Background: core.SetColor(shown())} }}}, s.Children...)
 	return core.View{Class: s.Class, Style: core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden}.Merge(s.Style), StyleFunc: s.StyleFunc,
-		Accessible: true, Role: core.RoleImage, LabelFunc: label, TestID: s.TestID, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: children}
+		Accessible: true, Role: core.RoleImage, LabelFunc: label, TestID: s.TestID, OnLayout: s.OnLayout, OnFocusIn: s.OnFocusIn, OnFocusOut: s.OnFocusOut, Tooltip: s.Tooltip, Children: children}
 }

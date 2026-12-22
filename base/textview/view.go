@@ -2230,7 +2230,7 @@ func (r *renderer) inlineImage(im Image, style func() core.Style, link func(core
 			press = r.imagePress(im)
 		}
 		if r.tv.RenderImage != nil {
-			return r.renderedImage(cx, im, press, menu, tip, true)
+			return r.renderedImage(cx, im, press, menu, tip, true, link != nil)
 		}
 		natural := core.NewSignal(cx, core.Size{})
 		return around(tip, menu, core.Style{}, core.Image{
@@ -2271,7 +2271,7 @@ func (r *renderer) image(cx *core.Scope, im Image, url, title string) core.Node 
 		press, menu, tip = r.press(url), r.linkMenu(url), r.linkHint(url, title)
 	}
 	if r.tv.RenderImage != nil {
-		return r.renderedImage(cx, im, press, menu, tip, false)
+		return r.renderedImage(cx, im, press, menu, tip, false, url != "")
 	}
 	natural := core.NewSignal(cx, core.Size{})
 	return around(tip, menu, core.Style{AlignSelf: core.AlignStart, MaxWidth: core.Pct(100)}, core.Image{
@@ -2345,11 +2345,11 @@ func (r *renderer) selectable(t core.Text) core.Text {
 // as the image and is named by its text, as NSH wraps it. In a line its
 // child starts rather than stretches: an attachment is measured in a
 // content-sized space much larger than the line, which is not the image's
-// size. As a block it stretches across the text.
-func (r *renderer) renderedImage(cx *core.Scope, im Image, press func(core.PressEvent), menu func(core.ContextMenuEvent), tip core.Node, inline bool) core.Node {
+// size. As a block it stretches across the text. Outside a link it gives way to the controls inside it, which its name would hide from screen readers.
+func (r *renderer) renderedImage(cx *core.Scope, im Image, press func(core.PressEvent), menu func(core.ContextMenuEvent), tip core.Node, inline, linked bool) core.Node {
 	var style core.Style
 	if inline {
 		style.AlignItems = core.AlignStart
 	}
-	return core.View{Label: im.Alt, Role: core.RoleImage, OnPress: press, OnContextMenu: menu, Tooltip: tip, Style: style, Children: []core.Node{r.tv.RenderImage(cx, im)}}
+	return core.View{Label: im.Alt, Role: core.RoleImage, YieldsToControls: !linked, OnPress: press, OnContextMenu: menu, Tooltip: tip, Style: style, Children: []core.Node{r.tv.RenderImage(cx, im)}}
 }

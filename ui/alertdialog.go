@@ -12,7 +12,7 @@ type AlertAction struct {
 	Variant  ButtonVariant
 	// Role is core.AlertCancel for the action Escape and back run before the alert closes with ReasonCancel, the first such action; core.AlertDestructive marks one that destroys, for nsgo-tsx's role names. Variant still chooses its look.
 	Role core.AlertRole
-	// Default is the action Return chooses, the first such action: it takes the keyboard focus as the alert opens, and Return runs it while the focus is on no other action or field, then closes the alert with ReasonSelect.
+	// Default is the action Return chooses, the first such action: it takes the keyboard focus as the alert opens, and Return runs it while the focus is on no other action or field, then closes the alert with ReasonSelect. Without one the alert opens with no action focused, so a stray Return answers nothing.
 	Default bool
 	OnPress func()
 	TestID  string
@@ -97,6 +97,6 @@ func (a AlertDialog) Render(cx *core.Scope) core.Node {
 			a.OnOpenChange(open, reason)
 		}
 	}
-	return Dialog{Open: open, OnOpenChange: change, OnClose: a.OnClose, OnConfirm: confirm, Title: a.Title, TitleFunc: a.TitleFunc, Description: a.Description, DescriptionFunc: a.DescriptionFunc, Footer: footer,
+	return Dialog{Open: open, OnOpenChange: change, OnClose: a.OnClose, OnConfirm: confirm, NoAutoFocus: true, Title: a.Title, TitleFunc: a.TitleFunc, Description: a.Description, DescriptionFunc: a.DescriptionFunc, Footer: footer,
 		Role: core.RoleAlertDialog, NoCloseOnBackdropPress: true, TestID: a.TestID, Style: a.Style, StyleFunc: a.StyleFunc}
 }

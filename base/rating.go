@@ -54,9 +54,10 @@ type Rating struct {
 	Star func(i int, fill func() float64) core.Node
 	// TestID names the rating; its stars add "-1" to "-Max".
 	TestID string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // ratingPreview is the data-* state of a star while the pointer previews
@@ -168,7 +169,7 @@ func (r Rating) Render(cx *core.Scope) core.Node {
 		stars = append(stars, v)
 	}
 	view := core.View{Ref: r.Ref, LabelledBy: r.LabelledBy, Class: r.Class, Style: core.Style{Direction: core.Row}.Merge(r.Style), StyleFunc: r.StyleFunc,
-		TestID: r.TestID, OnLayout: r.OnLayout, Tooltip: r.Tooltip, Disabled: r.Disabled, Invalid: r.Invalid, Accessible: true}
+		TestID: r.TestID, OnLayout: r.OnLayout, OnFocusIn: r.OnFocusIn, OnFocusOut: r.OnFocusOut, Tooltip: r.Tooltip, Disabled: r.Disabled, Invalid: r.Invalid, Accessible: true}
 	if r.Readonly {
 		// An image whose name is its score, as a picture of stars reads.
 		view.Role, view.LabelFunc = core.RoleImage, text

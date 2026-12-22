@@ -49,9 +49,10 @@ type Accordion struct {
 	Children  []core.Node
 	Label     string
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -64,7 +65,7 @@ func (a Accordion) Render(cx *core.Scope) core.Node {
 				a.OnChange(v)
 			}
 		}})
-	return core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, Tooltip: a.Tooltip,
+	return core.View{Class: a.Class, Style: a.Style, StyleFunc: a.StyleFunc, Role: core.RoleGroup, Label: a.Label, TestID: a.TestID, OnLayout: a.OnLayout, OnFocusIn: a.OnFocusIn, OnFocusOut: a.OnFocusOut, Tooltip: a.Tooltip,
 		Children: append(slices.Clip(a.Children), roving.keys())}
 }
 
@@ -81,9 +82,10 @@ type AccordionItem struct {
 	StyleFunc func() core.Style
 	Children  []core.Node
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -113,7 +115,7 @@ func (i AccordionItem) Render(cx *core.Scope) core.Node {
 		}
 		a.change(next)
 	}})
-	return core.View{Class: i.Class, Style: i.Style, StyleFunc: i.StyleFunc, TestID: i.TestID, OnLayout: i.OnLayout, Tooltip: i.Tooltip,
+	return core.View{Class: i.Class, Style: i.Style, StyleFunc: i.StyleFunc, TestID: i.TestID, OnLayout: i.OnLayout, OnFocusIn: i.OnFocusIn, OnFocusOut: i.OnFocusOut, Tooltip: i.Tooltip,
 		Children: i.Children}
 }
 
@@ -127,9 +129,10 @@ type AccordionHeader struct {
 	StyleFunc func() core.Style
 	Children  []core.Node
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -138,7 +141,7 @@ func (h AccordionHeader) Render(*core.Scope) core.Node {
 	if level <= 0 {
 		level = 3
 	}
-	return core.View{Class: h.Class, Style: h.Style, StyleFunc: h.StyleFunc, Role: core.RoleHeader, TestID: h.TestID, OnLayout: h.OnLayout, Tooltip: h.Tooltip,
+	return core.View{Class: h.Class, Style: h.Style, StyleFunc: h.StyleFunc, Role: core.RoleHeader, TestID: h.TestID, OnLayout: h.OnLayout, OnFocusIn: h.OnFocusIn, OnFocusOut: h.OnFocusOut, Tooltip: h.Tooltip,
 		AccessibilityLevel: func() int { return level }, Children: h.Children}
 }
 
@@ -153,9 +156,10 @@ type AccordionTrigger struct {
 	Label     string
 	Hint      string
 	TestID    string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -164,7 +168,7 @@ func (t AccordionTrigger) Render(cx *core.Scope) core.Node {
 	if item == nil {
 		item = &accordionItem{open: func() bool { return false }, disabled: func() bool { return false }, toggle: func() {}}
 	}
-	v := core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, Hint: t.Hint, TestID: t.TestID, OnLayout: t.OnLayout, Tooltip: t.Tooltip,
+	v := core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleButton, Label: t.Label, Hint: t.Hint, TestID: t.TestID, OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip,
 		Disabled: item.disabled, Expanded: item.open, ShowsExpanded: true, OnPress: func(core.PressEvent) { item.toggle() }, Children: t.Children}
 	return rovingJoin(cx, item.roving, v, nil, nil)
 }
@@ -187,9 +191,10 @@ type AccordionPanel struct {
 	Children    []core.Node
 	Label       string
 	TestID      string
-	// OnLayout and Tooltip are its view's, as a core.View's.
-	OnLayout func(core.Bounds)
-	Tooltip  core.Node
+	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
+	OnLayout              func(core.Bounds)
+	OnFocusIn, OnFocusOut func()
+	Tooltip               core.Node
 }
 
 // Render implements core.Node.
@@ -221,7 +226,7 @@ func (p AccordionPanel) Render(cx *core.Scope) core.Node {
 		}
 		return s
 	}
-	return core.View{Class: p.Class, Style: p.Style, StyleFunc: style, Role: core.RoleRegion, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
+	return core.View{Class: p.Class, Style: p.Style, StyleFunc: style, Role: core.RoleRegion, Label: p.Label, TestID: p.TestID, OnLayout: p.OnLayout, OnFocusIn: p.OnFocusIn, OnFocusOut: p.OnFocusOut, Tooltip: p.Tooltip,
 		AccessibilityElementsHidden: func() bool { return !open() },
 		Children:                    []core.Node{core.Show{When: func() bool { return mounted() || is(p.KeepMounted) }, Then: func(*core.Scope) core.Node { return held.Place() }}}}
 }

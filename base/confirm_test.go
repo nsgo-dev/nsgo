@@ -127,3 +127,24 @@ func TestTheDefaultActionMayCloseTheDialogItself(t *testing.T) {
 		t.Fatalf("log = %q, want %q", log, want)
 	}
 }
+
+// A dialog focuses its first control as it opens on desktops, except one with a default action, whose Return a focused button would keep.
+func TestDialogFocusesItsFirstControlUnlessItHasADefaultAction(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		confirm func()
+		no      bool
+		want    bool
+	}{{"plain", nil, false, true}, {"default action", func() {}, false, false}, {"opted out", nil, true, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				return base.Dialog{DefaultOpen: true, OnConfirm: c.confirm, NoAutoFocus: c.no, BackdropStyle: core.Style{Background: core.RGB(0)},
+					Children: []core.Node{base.Button{TestID: "cancel", Label: "Cancel", Style: core.Style{Width: core.Pt(80), Height: core.Pt(20)}}}}
+			}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+			app.Settle()
+			if got := app.Find("id:cancel").Focused; got != c.want {
+				t.Fatalf("the first control's focus = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
