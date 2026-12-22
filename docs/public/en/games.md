@@ -38,7 +38,7 @@ cx.RequestAnimationFrame(loop)
 - `Pad.Motion` reports the controller's rotation rate in radians per second when it has a gyroscope, such as a Switch Pro Controller on Windows, or from the Linux `hid-nintendo` IMU node.
 - `gamepad.AddMappings(text)` loads additional SDL GameControllerDB lines (overriding built-in entries) for non-standard browsers, Windows raw HID pads and Linux evdev controllers.
 - `gamepad.Rumble` vibrates; it stops on its own after the duration or when the app leaves the foreground.
-- `gamepad.EnableFocusNavigation(cx)` lets the controller move focus through menus (with `gamepad.WithOnBack` and `gamepad.WithOnShoulder` for back and LB/RB hooks, and `core.View.FocusScope` to confine navigation inside a non-modal panel); `gamepad.CaptureInput(cx)` pauses it during play.
+- `gamepad.EnableFocusNavigation(cx)` lets the controller move focus through menus (stepping a focused slider along its axis as the arrow keys do; with `gamepad.WithOnBack`, `gamepad.WithBackButtons` and `gamepad.WithOnShoulder` for back and LB/RB hooks, and `core.View.FocusScope` to confine navigation inside a non-modal panel); `gamepad.CaptureInput(cx)` pauses it during play.
 
 ## Game services
 

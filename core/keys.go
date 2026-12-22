@@ -887,18 +887,20 @@ func (p *keyPlaces) shows(o *Scope, overModals bool) bool {
 	return true
 }
 
-// pressKey runs the binding the platform matched a press to (EventKey), by its ID: never another in its place, though a binding of the same key may have come or gone since, as IDs are not reused. It is checked again, as the platform may have matched the press by a keymap the focus or the views have since left; then nothing runs.
-func (t *Tree) pressKey(id uint32) {
+// pressKey runs the binding the platform matched a press to (EventKey), by its ID: never another in its place, though a binding of the same key may have come or gone since, as IDs are not reused. It is checked again, as the platform may have matched the press by a keymap the focus or the views have since left; then nothing runs. It reports whether the binding ran.
+func (t *Tree) pressKey(id uint32) bool {
 	if id == 0 {
-		return
+		return false
 	}
 	i := slices.IndexFunc(t.keys, func(b *keyBinding) bool { return b.ID == id })
 	if i < 0 {
-		return
+		return false
 	}
 	if b := t.keys[i]; t.keyActive(b, t.keyPlaces()) {
 		t.within(b.owner, b.fn)
+		return true
 	}
+	return false
 }
 
 // EditsText reports whether a text input with the keyboard focus uses the normalized key itself: keys that type, move the caret or delete, and select all, cut, copy, paste, undo, redo and paste and match style. Other command chords with shift or alt, such as mod+shift+a, are the app's. For a multi-stroke shortcut it inspects the first stroke. A binding of it fires in text inputs only with KeyAlways.

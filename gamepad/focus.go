@@ -19,6 +19,7 @@ type focusNavConfig struct {
 	initialDelay   time.Duration
 	repeatInterval time.Duration
 	wrap           bool
+	backButtons    []Button
 	onBack         func() bool
 	onLB           func()
 	onRB           func()
@@ -55,7 +56,19 @@ func WithWrap(wrap bool) FocusNavOption {
 	}
 }
 
-// WithOnBack sets a callback invoked on ButtonEast (B / Circle) rising edge before core.TriggerBack. Returning true consumes the press; returning false lets core.TriggerBack run as usual.
+// WithBackButtons sets the buttons that mean back: a press of any of them runs the WithOnBack callback, else core.TriggerBack. The default is ButtonEast (B / Circle) alone; menus that also close on Start (Menu / Options) pass WithBackButtons(ButtonEast, ButtonStart). With no buttons, none means back.
+func WithBackButtons(buttons ...Button) FocusNavOption {
+	return func(c *focusNavConfig) {
+		c.backButtons = nil
+		for _, b := range buttons {
+			if b < ButtonCount {
+				c.backButtons = append(c.backButtons, b)
+			}
+		}
+	}
+}
+
+// WithOnBack sets a callback invoked on a back button's press (ButtonEast unless WithBackButtons says otherwise) before core.TriggerBack. Returning true consumes the press; returning false lets core.TriggerBack run as usual.
 func WithOnBack(fn func() bool) FocusNavOption {
 	return func(c *focusNavConfig) {
 		c.onBack = fn
@@ -74,9 +87,23 @@ type padNavState struct {
 	dir        core.FocusDirection
 	nextRepeat time.Time
 	south      bool
-	east       bool
+	back       backSet
 	lb         bool
 	rb         bool
+}
+
+// backSet holds the back buttons held, one bit per Button.
+type backSet uint32
+
+// backHeld returns which of buttons p holds.
+func backHeld(p Pad, buttons []Button) backSet {
+	var held backSet
+	for _, b := range buttons {
+		if p.Pressed(b) {
+			held |= 1 << b
+		}
+	}
+	return held
 }
 
 // EnableFocusNavigation turns on explicit gamepad navigation through native focus stops in cx's tree. An app opts into it explicitly; nothing enables it implicitly by device.
@@ -86,9 +113,13 @@ type padNavState struct {
 //     0.5, with initial/repeat delay when held) move focus across the same
 //     enabled native focus stops Tab reaches, respecting modals and any
 //     enclosing core.View.FocusScope.
+//   - On a focused slider or spin button, the directions along its axis step
+//     it as the arrow keys do instead (core.AdjustFocused): Left and Right on a
+//     horizontal one, Up and Down on a vertical one; the others move focus.
 //   - ButtonSouth (A / Cross) activates the currently focused native view.
-//   - ButtonEast (B / Circle) runs the WithOnBack callback if set, else triggers
-//     Back (overlays, modals, Scope.OnBackPress, navigation stacks).
+//   - ButtonEast (B / Circle), or the buttons WithBackButtons sets, runs the
+//     WithOnBack callback if set, else triggers Back (overlays, modals,
+//     Scope.OnBackPress, navigation stacks).
 //   - ButtonLB and ButtonRB invoke the WithOnShoulder callbacks when set.
 //
 // When no pads are connected or while any mounted scope holds CaptureInput, the animation frame loop stops so no idle frames run. Navigation stops automatically when cx is disposed or when the returned stop function is called.
@@ -104,6 +135,7 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 		deadzone:       defaultDeadzone,
 		initialDelay:   defaultInitialDelay,
 		repeatInterval: defaultRepeatInterval,
+		backButtons:    []Button{ButtonEast},
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -141,7 +173,7 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 					prev[p.ID] = padNavState{
 						dir:   padDirection(p, cfg.deadzone),
 						south: p.Pressed(ButtonSouth),
-						east:  p.Pressed(ButtonEast),
+						back:  backHeld(p, cfg.backButtons),
 						lb:    p.Pressed(ButtonLB),
 						rb:    p.Pressed(ButtonRB),
 					}
@@ -188,9 +220,9 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 					triggerSouth := south && !ps.south
 					ps.south = south
 
-					east := p.Pressed(ButtonEast)
-					triggerEast := east && !ps.east
-					ps.east = east
+					back := backHeld(p, cfg.backButtons)
+					triggerBack := back&^ps.back != 0
+					ps.back = back
 
 					lb := p.Pressed(ButtonLB)
 					triggerLB := lb && !ps.lb
@@ -203,7 +235,9 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 					prev[p.ID] = ps
 
 					if moveDir != core.FocusDirNone {
-						core.MoveFocus(child, moveDir, cfg.wrap)
+						if !core.AdjustFocused(child, moveDir) {
+							core.MoveFocus(child, moveDir, cfg.wrap)
+						}
 						if !active || stopped || child.Disposed() || st.captures.GetUntracked() > 0 {
 							return
 						}
@@ -214,7 +248,7 @@ func EnableFocusNavigation(cx *core.Scope, opts ...FocusNavOption) (stop func())
 							return
 						}
 					}
-					if triggerEast {
+					if triggerBack {
 						consumed := false
 						if cfg.onBack != nil {
 							consumed = cfg.onBack()

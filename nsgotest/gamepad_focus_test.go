@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gamepad"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -417,5 +418,192 @@ func TestGamepadFocusNavigationBackAndShoulderCallbacks(t *testing.T) {
 	want := []string{"opt-back", "opt-back", "core-back", "lb", "rb"}
 	if !slices.Equal(events, want) {
 		t.Fatalf("events = %v, want %v", events, want)
+	}
+}
+
+// pressPad presses button on pad 0 for one frame and releases it.
+func pressPad(app *nsgotest.App, button gamepad.Button) {
+	app.SetGamepadButton(0, button, 1)
+	app.Advance(16 * time.Millisecond)
+	app.SetGamepadButton(0, button, 0)
+	app.Advance(16 * time.Millisecond)
+}
+
+func TestGamepadFocusNavigationStepsAFocusedSlider(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		rtl  bool
+		// right is how the value moves on Right, which a right-to-left layout mirrors as the keyboard's arrows.
+		right float64
+	}{{"ltr", false, 1}, {"rtl", true, -1}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var value float64 = 50
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				gamepad.EnableFocusNavigation(cx)
+				return core.View{Style: core.Style{Direction: core.Column, Gap: 10}, Children: []core.Node{
+					base.Button{TestID: "above", Children: []core.Node{core.Text{Content: "Above"}}},
+					base.Slider{Label: "Volume", ThumbTestID: "volume", DefaultValue: base.SliderValue{End: 50},
+						OnChange: func(v base.SliderValue) { value = v.End },
+						Style:    core.Style{Width: core.Pt(200), Height: core.Pt(20)}, ThumbStyle: core.Style{Width: core.Pt(20), Height: core.Pt(20)}},
+					base.Button{TestID: "below", Children: []core.Node{core.Text{Content: "Below"}}},
+				}}
+			}, nsgotest.Environment(core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, Gamepads: true, RTL: c.rtl}), nsgotest.ManualFrames())
+			app.ConnectGamepad(0, "Controller")
+
+			app.Focus("id:volume")
+			app.Key("right")
+			want := 50 + c.right
+			if value != want {
+				t.Fatalf("keyboard Right: value %v, want %v", value, want)
+			}
+
+			pressPad(app, gamepad.ButtonDPadRight)
+			want += c.right
+			if value != want || !app.Find("id:volume").Focused {
+				t.Fatalf("D-pad Right: value %v (want %v), slider focused %v", value, want, app.Find("id:volume").Focused)
+			}
+			pressPad(app, gamepad.ButtonDPadLeft)
+			want -= c.right
+			if value != want || !app.Find("id:volume").Focused {
+				t.Fatalf("D-pad Left: value %v (want %v), slider focused %v", value, want, app.Find("id:volume").Focused)
+			}
+
+			// The left stick steps it too, and a held direction repeats after the initial delay.
+			app.SetGamepadAxis(0, gamepad.AxisLeftX, 1)
+			app.Advance(16 * time.Millisecond)
+			app.Advance(400 * time.Millisecond)
+			app.Advance(16 * time.Millisecond)
+			app.SetGamepadAxis(0, gamepad.AxisLeftX, 0)
+			app.Advance(16 * time.Millisecond)
+			want += 2 * c.right
+			if value != want || !app.Find("id:volume").Focused {
+				t.Fatalf("held stick Right: value %v (want %v), slider focused %v", value, want, app.Find("id:volume").Focused)
+			}
+
+			// Up and Down run across the track, so they move the focus.
+			pressPad(app, gamepad.ButtonDPadDown)
+			if !app.Find("id:below").Focused || value != want {
+				t.Fatalf("D-pad Down: below focused %v, value %v\n%s", app.Find("id:below").Focused, value, app.Dump())
+			}
+			pressPad(app, gamepad.ButtonDPadUp)
+			pressPad(app, gamepad.ButtonDPadUp)
+			if !app.Find("id:above").Focused || value != want {
+				t.Fatalf("D-pad Up twice: above focused %v, value %v\n%s", app.Find("id:above").Focused, value, app.Dump())
+			}
+		})
+	}
+}
+
+func TestGamepadFocusNavigationStepsAFocusedVerticalSlider(t *testing.T) {
+	t.Parallel()
+	var value float64 = 50
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		gamepad.EnableFocusNavigation(cx)
+		return core.View{Style: core.Style{Direction: core.Row, Gap: 10}, Children: []core.Node{
+			base.Button{TestID: "left", Children: []core.Node{core.Text{Content: "Left"}}},
+			base.Slider{Label: "Volume", ThumbTestID: "volume", Axis: base.Vertical, DefaultValue: base.SliderValue{End: 50},
+				OnChange: func(v base.SliderValue) { value = v.End },
+				Style:    core.Style{Width: core.Pt(20), Height: core.Pt(200)}, ThumbStyle: core.Style{Width: core.Pt(20), Height: core.Pt(20)}},
+			base.Button{TestID: "right", Children: []core.Node{core.Text{Content: "Right"}}},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, Gamepads: true}), nsgotest.ManualFrames())
+	app.ConnectGamepad(0, "Controller")
+
+	app.Focus("id:volume")
+	pressPad(app, gamepad.ButtonDPadUp)
+	if value != 51 || !app.Find("id:volume").Focused {
+		t.Fatalf("D-pad Up: value %v, slider focused %v", value, app.Find("id:volume").Focused)
+	}
+	pressPad(app, gamepad.ButtonDPadDown)
+	pressPad(app, gamepad.ButtonDPadDown)
+	if value != 49 || !app.Find("id:volume").Focused {
+		t.Fatalf("D-pad Down twice: value %v, slider focused %v", value, app.Find("id:volume").Focused)
+	}
+
+	pressPad(app, gamepad.ButtonDPadRight)
+	if !app.Find("id:right").Focused || value != 49 {
+		t.Fatalf("D-pad Right: right focused %v, value %v\n%s", app.Find("id:right").Focused, value, app.Dump())
+	}
+	pressPad(app, gamepad.ButtonDPadLeft)
+	pressPad(app, gamepad.ButtonDPadLeft)
+	if !app.Find("id:left").Focused || value != 49 {
+		t.Fatalf("D-pad Left twice: left focused %v, value %v\n%s", app.Find("id:left").Focused, value, app.Dump())
+	}
+}
+
+func TestGamepadFocusNavigationBackButtons(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		opts []gamepad.FocusNavOption
+		want []string
+	}{
+		{"default", nil, []string{"opt-back", "opt-back", "core-back"}},
+		{"east and start", []gamepad.FocusNavOption{gamepad.WithBackButtons(gamepad.ButtonEast, gamepad.ButtonStart)}, []string{"opt-back", "opt-back", "core-back", "opt-back", "core-back"}},
+		{"start alone", []gamepad.FocusNavOption{gamepad.WithBackButtons(gamepad.ButtonStart)}, []string{"opt-back", "core-back"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			var events []string
+			consumeBack := true
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.OnBackPress(func() bool {
+					events = append(events, "core-back")
+					return true
+				})
+				gamepad.EnableFocusNavigation(cx, append([]gamepad.FocusNavOption{gamepad.WithOnBack(func() bool {
+					events = append(events, "opt-back")
+					return consumeBack
+				})}, c.opts...)...)
+				return ui.Button{TestID: "a", Text: "A"}
+			}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Gamepads: true}), nsgotest.ManualFrames())
+			app.ConnectGamepad(0, "Pad")
+
+			pressPad(app, gamepad.ButtonEast)
+			// Unconsumed, a back button runs core.TriggerBack as well; held, it does not repeat, and a second one pressed meanwhile is a press of its own.
+			consumeBack = false
+			app.SetGamepadButton(0, gamepad.ButtonStart, 1)
+			app.Advance(16 * time.Millisecond)
+			app.Advance(16 * time.Millisecond)
+			app.SetGamepadButton(0, gamepad.ButtonEast, 1)
+			app.Advance(16 * time.Millisecond)
+			app.SetGamepadButton(0, gamepad.ButtonEast, 0)
+			app.SetGamepadButton(0, gamepad.ButtonStart, 0)
+			app.Advance(16 * time.Millisecond)
+
+			if !slices.Equal(events, c.want) {
+				t.Fatalf("events = %v, want %v", events, c.want)
+			}
+		})
+	}
+}
+
+func TestGamepadFocusNavigationStepsAFocusedSpinButton(t *testing.T) {
+	t.Parallel()
+	start := 5.0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		gamepad.EnableFocusNavigation(cx)
+		n := core.NewSignal(cx, &start)
+		return core.View{Style: core.Style{Direction: core.Row, Gap: 10}, Children: []core.Node{
+			base.NumberInput{Label: "Quantity", Value: n.Get, OnChange: n.Set, Style: core.Style{Width: core.Pt(120)}},
+			base.Button{TestID: "next", Children: []core.Node{core.Text{Content: "Next"}}},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, Gamepads: true}), nsgotest.ManualFrames())
+	app.ConnectGamepad(0, "Controller")
+
+	// A spin button runs vertically, as its arrow keys do.
+	app.Focus("role:spinbutton Quantity")
+	pressPad(app, gamepad.ButtonDPadUp)
+	pressPad(app, gamepad.ButtonDPadUp)
+	pressPad(app, gamepad.ButtonDPadDown)
+	field := app.Find("role:spinbutton Quantity")
+	if got := field.Props.Value.Now; got != 6 || !field.Focused {
+		t.Fatalf("D-pad Up twice and Down: now %v, want 6, field focused %v", got, field.Focused)
+	}
+	pressPad(app, gamepad.ButtonDPadRight)
+	if !app.Find("id:next").Focused || app.Find("role:spinbutton Quantity").Props.Value.Now != 6 {
+		t.Fatalf("D-pad Right did not move the focus to next\n%s", app.Dump())
 	}
 }

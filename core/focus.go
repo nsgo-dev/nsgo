@@ -137,6 +137,56 @@ func ActivateFocused(cx *Scope) bool {
 	return true
 }
 
+// AdjustFocused steps the focused slider or spin button in dir as a press of the arrow key for dir does, when the view with the keyboard focus takes the adjusting keys (a RoleAdjustable or RoleSpinButton view, as for the keyboard) and dir runs along its axis: Left and Right for a horizontal one, Up and Down for a vertical one, by its AccessibilityOrientation, a spin button without one being vertical and any other view horizontal. It runs the key binding that arrow's press would, so the view steps as it does for the keyboard, mirrored in a right-to-left layout and along an inverted track.
+//
+// AdjustFocused is the core's part of package gamepad's focus navigation (gamepad.EnableFocusNavigation), which moves the focus (MoveFocus) when it reports false: dir runs across the focused view, or no binding of the arrow took the press.
+func AdjustFocused(cx *Scope, dir FocusDirection) bool {
+	if cx == nil {
+		return false
+	}
+	t := cx.tree()
+	if t == nil || !t.mayMoveFocus(cx.current()) {
+		return false
+	}
+	n := t.effectiveFocus()
+	if n == nil || n.deleted {
+		return false
+	}
+	p := n.labelProps()
+	use := driver.FocusKeyUse(n.kind, p.Role, n.takesPresses() || n.events().Pressable())
+	if use&driver.KeyUseAdjust == 0 {
+		return false
+	}
+	vertical := p.Orientation == AccessibilityVertical || p.Orientation == AccessibilityOrientationNone && p.Role == RoleSpinButton
+	var key string
+	switch dir {
+	case FocusDirLeft, FocusDirRight:
+		if vertical {
+			return false
+		}
+		key = "left"
+		if dir == FocusDirRight {
+			key = "right"
+		}
+	case FocusDirUp, FocusDirDown:
+		if !vertical {
+			return false
+		}
+		key = "up"
+		if dir == FocusDirDown {
+			key = "down"
+		}
+	default:
+		return false
+	}
+	id, _ := driver.FindKey(t.keymap(), []string{key}, use, false)
+	if id == 0 {
+		return false
+	}
+	t.inputModality(driver.ModalityKeyboard)
+	return t.pressKey(id)
+}
+
 // TriggerBack dispatches Back in cx's tree through the same chain Escape, Android's back button and tvOS's Menu button use (overlays, modals, Scope.OnBackPress handlers and navigation stacks). It is the core's part of package gamepad's focus navigation (gamepad.EnableFocusNavigation).
 func TriggerBack(cx *Scope) {
 	if cx == nil {
