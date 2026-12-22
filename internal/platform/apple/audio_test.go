@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1294,6 +1295,87 @@ func TestASoundPlaysLouderAboveUnity(t *testing.T) {
 		if ratio := c.rms / unity; math.Abs(ratio-1.3) > 0.03 {
 			t.Errorf("a sound %s rendered %.3f times as loud as at 1, want 1.3", c.name, ratio)
 		}
+	}
+}
+
+// levelWAV is length of a constant level, a 16-bit sample, as mono WAV at rate.
+func levelWAV(length time.Duration, rate int, level int16) []byte {
+	b := wavOf(length, rate, 1)
+	for at := 44; at+2 <= len(b); at += 2 {
+		binary.LittleEndian.PutUint16(b[at:], uint16(level))
+	}
+	return b
+}
+
+// renderOnset renders the offline engine until it has the left channel's frames from the last silent frame before the first sample it plays, which is above -74 dBFS as the varispeed rings a little ahead of it, on the main thread, and returns them, nil when that sample does not come within a second.
+func (ta *testAudio) renderOnset(frames int) []float32 {
+	const block, maxFrames = 512, 44100
+	outFmt := ta.audio.engine.Send(sel("manualRenderingFormat"))
+	buf := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), outFmt, uint32(block))
+	defer buf.Send(sel("release"))
+	var left []float32
+	onset := -1
+	for len(left) < maxFrames {
+		var nsErr objc.ID
+		if status := objc.Send[int](ta.audio.engine, sel("renderOffline:toBuffer:error:"), uint32(block), buf, unsafe.Pointer(&nsErr)); status != 0 {
+			ta.t.Errorf("renderOffline status %d: %s", status, describeError(nsErr, "failed"))
+			return nil
+		}
+		n := int(objc.Send[uint32](buf, sel("frameLength")))
+		channels := objc.Send[*[2]*float32](buf, sel("floatChannelData"))
+		left = append(left, unsafe.Slice(channels[0], n)...)
+		if onset < 0 {
+			onset = slices.IndexFunc(left, func(v float32) bool { return math.Abs(float64(v)) > 2e-4 })
+		}
+		if onset >= 0 && len(left) >= onset-1+frames {
+			return left[max(onset-1, 0) : onset-1+frames]
+		}
+	}
+	return nil
+}
+
+// TestASoundFadesInFromItsFirstSample renders a sound of one level offline, played with a 10 ms FadeIn, and checks that from its first sample the output rises linearly from silence to that level over 10 ms and then holds it, once, looping a sound shorter than the fade, and looping a region of a sound, whose fade ends before the region or inside it.
+func TestASoundFadesInFromItsFirstSample(t *testing.T) {
+	const rate, ramp = 44100, 441 // 10 ms
+	for _, tc := range []struct {
+		name               string
+		length             time.Duration
+		loop               bool
+		loopStart, loopEnd time.Duration
+	}{
+		{"once", time.Second, false, 0, 0},
+		{"looping a shorter sound", 4 * time.Millisecond, true, 0, 0},
+		// The fade ends inside the loop's first pass, before its region.
+		{"looping a region", time.Second, true, 100 * time.Millisecond, 300 * time.Millisecond},
+		// The fade runs through the intro and around the region, ending inside it.
+		{"looping a shorter region", 4 * time.Millisecond, true, time.Millisecond, 3 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ta := newTestAudio(t)
+			ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: levelWAV(tc.length, rate, 16000)},
+				MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
+			ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+			var out []float32
+			onMain(func() {
+				if !ta.enableOfflineRendering() {
+					return
+				}
+				ta.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Volume: 1, Rate: 1, Loop: tc.loop, LoopStart: tc.loopStart, LoopEnd: tc.loopEnd, FadeIn: 10 * time.Millisecond})
+				ta.audio.flush()
+				out = ta.renderOnset(3 * ramp)
+				ta.audio.stop(1)
+			})
+			if out == nil {
+				t.Fatal("the sound did not play")
+			}
+			level := float64(out[2*ramp])
+			for k, v := range out {
+				want := level * min(float64(k)/ramp, 1)
+				if math.Abs(float64(v)-want) > 0.01*level {
+					t.Fatalf("frame %d of the fade = %.4f, want %.4f (%.4f at full level); frames: %v", k, v, want, level, out[:min(len(out), k+8)])
+				}
+			}
+		})
 	}
 }
 

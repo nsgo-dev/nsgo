@@ -628,6 +628,42 @@ func decodeSound(path string, max time.Duration, maxDecodedBytes int64) (*decode
 		driver.AudioEvent{Phase: driver.AudioLoaded, Duration: duration, Bytes: int64(decoded) * bytesPerFrame}, "", ""
 }
 
+// fadeInBuffers is what a playback of buffer, a sound in format, with a FadeIn of fade at rate plays first, retained: a copy of the frames it plays first faded in (driver.SoundFadeHead) and, when the copy ends inside the sound, the rest of it, or of a loop's first pass or of the region from loopFrom to loopTo the copy ended in (driver.SoundFadeTail). A playback that loops goes on with its region after them; one that does not needs nothing more. It is none without a FadeIn or when there is no memory for them, which plays the sound as it is.
+func fadeInBuffers(buffer, format objc.ID, fade time.Duration, rate float32, loop bool, loopFrom, loopTo int) []objc.ID {
+	n := driver.SoundFadeFrames(fade, objc.Send[float64](format, sel("sampleRate")), rate)
+	channels := int(objc.Send[uint32](format, sel("channelCount")))
+	total := int(objc.Send[uint32](buffer, sel("frameLength")))
+	// The processing format AVAudioFile decodes into is deinterleaved float, a pointer for each channel.
+	data := objc.Send[**float32](buffer, sel("floatChannelData"))
+	if n <= 0 || channels == 0 || total == 0 || data == nil || objc.Send[bool](format, sel("isInterleaved")) {
+		return nil
+	}
+	src := unsafe.Slice(data, channels)
+	heads, rest := make([][]float32, channels), 0
+	for c := range channels {
+		heads[c], rest = driver.SoundFadeHead(unsafe.Slice(src[c], total), 1, n, loop, loopFrom, loopTo)
+	}
+	head := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), format, uint32(n))
+	if head == 0 {
+		return nil
+	}
+	head.Send(sel("setFrameLength:"), uint32(len(heads[0])))
+	dst := unsafe.Slice(objc.Send[**float32](head, sel("floatChannelData")), channels)
+	for c := range channels {
+		copy(unsafe.Slice(dst[c], len(heads[c])), heads[c])
+	}
+	from, to := driver.SoundFadeTail(rest, total, loop, loopFrom, loopTo)
+	if from == to {
+		return []objc.ID{head}
+	}
+	tail := pcmFrames(buffer, from, to)
+	if tail == 0 {
+		head.Send(sel("release"))
+		return nil
+	}
+	return []objc.ID{head, tail}
+}
+
 // audioFileURL is the file NSURL of path, 0 for a path no NSURL can name: one that is not UTF-8, as Apple's file systems name files, or holds a NUL, for which NSString gives nothing and NSURL would raise.
 func audioFileURL(path string) objc.ID {
 	if path == "" || !utf8.ValidString(path) || strings.IndexByte(path, 0) >= 0 {
@@ -932,7 +968,7 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 		v.format = s.format.Send(sel("retain"))
 	}
 	buffer, format := s.buffer, s.format
-	rate, volume, pan, loop, startAt := r.Rate, r.Volume, r.Pan, r.Loop, r.StartAt
+	rate, volume, pan, loop, startAt, fadeIn := r.Rate, r.Volume, r.Pan, r.Loop, r.StartAt, r.FadeIn
 	loopStart, loopEnd := r.LoopStart, r.LoopEnd
 	if a.mono {
 		pan = 0
@@ -965,20 +1001,43 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 		})
 		// A looping buffer completes only as the node stops, after finishVoice has let its playback go. A loop over a region plays its intro once first, which the node plays on into the loop without a gap.
 		const loops, playedBack = 1, 2 // AVAudioPlayerNodeBufferLoops, AVAudioPlayerNodeCompletionDataPlayedBack
-		schedule := sel("scheduleBuffer:atTime:options:completionCallbackType:completionHandler:")
-		options, played := uint(0), buffer
+		// A FadeIn schedules faded copies of the frames the playback plays first, and the rest of the sound or of a loop's first pass, in place of the intro.
+		total := int(objc.Send[uint32](buffer, sel("frameLength")))
+		var buffers []objc.ID
+		from, to, region := 0, total, objc.ID(0)
 		if loop {
-			options = loops
 			var intro objc.ID
-			intro, played = loopBuffers(buffer, loopStart, loopEnd)
+			if intro, region = loopBuffers(buffer, loopStart, loopEnd); region == buffer {
+				region = buffer.Send(sel("retain"))
+			} else {
+				from, to = driver.AudioLoopFrames(loopStart, loopEnd, total, int(objc.Send[float64](format, sel("sampleRate"))))
+			}
 			if intro != 0 {
-				v.player.Send(schedule, intro, objc.ID(0), uint(0), playedBack, objc.ID(0))
-				intro.Send(sel("release"))
+				buffers = append(buffers, intro)
 			}
 		}
-		v.player.Send(schedule, played, objc.ID(0), options, playedBack, completed)
-		if played != buffer {
-			played.Send(sel("release"))
+		if faded := fadeInBuffers(buffer, format, fadeIn, rate, loop, from, to); len(faded) > 0 {
+			for _, b := range buffers {
+				b.Send(sel("release"))
+			}
+			buffers = faded
+		} else if !loop {
+			buffers = append(buffers, buffer.Send(sel("retain")))
+		}
+		if loop {
+			buffers = append(buffers, region)
+		}
+		// The player keeps what it schedules.
+		for i, b := range buffers {
+			options, handler := uint(0), objc.Block(0)
+			if i == len(buffers)-1 {
+				handler = completed
+				if loop {
+					options = loops
+				}
+			}
+			v.player.Send(sel("scheduleBuffer:atTime:options:completionCallbackType:completionHandler:"), b, objc.ID(0), options, playedBack, handler)
+			b.Send(sel("release"))
 		}
 		completed.Release()
 		// A drained player still plays, and plays the buffer at once.

@@ -14,7 +14,7 @@ type Sound struct {
 	// Source is what it decoded and Duration how long it plays.
 	Source   core.AudioSource
 	Duration time.Duration
-	// Plays records effective initial volume and rate, Playbacks the individual plays oldest first, Stops how often the app stopped all plays, and Unloaded whether the app let it go.
+	// Plays records effective initial volume, rate and fade-in, Playbacks the individual plays oldest first, Stops how often the app stopped all plays, and Unloaded whether the app let it go.
 	Plays     []core.SoundVoice
 	Playbacks []*AudioPlayback
 	Stops     int
@@ -111,7 +111,7 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 		s := a.Sounds[i]
 		switch r.Command {
 		case driver.AudioPlay:
-			s.Plays = append(s.Plays, core.SoundVoice{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, StartAt: r.StartAt, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd})
+			s.Plays = append(s.Plays, core.SoundVoice{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, StartAt: r.StartAt, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd, FadeIn: r.FadeIn})
 			if r.Playback != 0 {
 				a.startPlayback(s, r)
 			}

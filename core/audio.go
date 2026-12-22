@@ -30,6 +30,8 @@ type SoundVoice struct {
 	LoopStart, LoopEnd time.Duration
 	// Muted starts the playback at zero volume, which its Playback's SetVolume can raise.
 	Muted bool
+	// FadeIn ramps the playback linearly from silence to its volume over this long from its first sample, so a sound that starts on a loud sample does not click. Zero starts it at its volume; a negative time is zero and one longer than driver.MaxSoundFadeIn (5 seconds) is that. Its Playback's SetVolume changes the volume the ramp leads to.
+	FadeIn time.Duration
 }
 
 // MinSoundRate and MaxSoundRate are the rates a sound's playback plays at, 0.25 to 4, which SoundVoice.Rate and Playback.SetRate are clamped to: the core's part of audio.MinSoundRate and audio.MaxSoundRate, which apps use.
@@ -1023,7 +1025,7 @@ func (s *Sound) Play(v SoundVoice) *Playback {
 		b.playbacks[p.id] = p
 	}
 	req := driver.AudioRequest{Command: driver.AudioPlay, Playback: p.id, Volume: volume, Rate: rate, Pan: pan, StartAt: v.StartAt, Loop: v.Loop, LoopStart: v.LoopStart, LoopEnd: v.LoopEnd,
-		MaxPlaybacks: b.rt.audioState().limits.MaxPlaybacks, Restricted: b.key.restricted}
+		FadeIn: min(max(v.FadeIn, 0), driver.MaxSoundFadeIn), MaxPlaybacks: b.rt.audioState().limits.MaxPlaybacks, Restricted: b.key.restricted}
 	if b.evicted || b.reloading {
 		if b.evicted {
 			st := b.rt.audioState()

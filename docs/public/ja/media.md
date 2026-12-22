@@ -21,7 +21,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` は再生ごとの `Volume`、`Rate`、`Pan` を設定します。`Play` は、その再生を変えたり止めたりするハンドルを返します。
+- `audio.Voice` は再生ごとの `Volume`、`Rate`、`Pan` を設定します。`FadeIn` は無音から立ち上げるので、継ぎ目で切ったループのように大きなサンプルから始まる音でもクリック音が出ません。5〜20 ミリ秒が一般的で、Android は最初からその音量で鳴らします。`Play` は、その再生を変えたり止めたりするハンドルを返します。
 - `audio.NewPlayer` は長い音声をストリーミングし、`Play`、`Pause`、`Seek`、`SetVolume`、`SetRate`、`SetMuted` を持ちます。
 - Apple プラットフォーム、Windows、Android、Web は WAV、AAC、MP3 を再生し、Linux は GStreamer を使います。`cx.Env().CanPlayAudio()` で再生できるかがわかります。
 - ブラウザはユーザーが何かを押すまで音を出しません。先に読み込み、押下時に再生してください。

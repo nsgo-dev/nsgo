@@ -121,6 +121,9 @@ type gameVoice struct {
 	// startAt is the scheduled start on the Go clock, and clockPending marks a start scheduled on a pending anchor, which moves once the clock runs.
 	startAt      time.Time
 	clockPending bool
+	// fade is the gain node between source and gain that ramps a voice played with a FadeIn from 0 to 1 over fadeIn seconds, from fadeStart on the context's clock; undefined for a voice without one. fadeDone is how far a paused voice's ramp got, from 0 to 1.
+	fade                        js.Value
+	fadeIn, fadeStart, fadeDone float64
 }
 
 // gameAssetFinder is what players need of gameAssets: a resource's package path, and its subpackage loaded before the player's src names it.
@@ -553,7 +556,14 @@ func (a *gameAudio) play(id uint32, r *driver.AudioRequest) {
 	voice.loopStart, voice.loopEnd = gameLoopRegion(sound.buffer, r.LoopStart, r.LoopEnd)
 	voice.setSource(source)
 	gain.Get("gain").Set("value", r.Volume)
-	source.Call("connect", gain)
+	// The ramp has a gain node of its own, so a volume change during it moves where it leads, as on the web.
+	if r.FadeIn > 0 {
+		voice.fade, voice.fadeIn = a.output.Call("createGain"), r.FadeIn.Seconds()
+		voice.fade.Call("connect", gain)
+		source.Call("connect", voice.fade)
+	} else {
+		source.Call("connect", gain)
+	}
 	dest := a.destination()
 	// A host without StereoPannerNode plays every voice centered.
 	if a.output.Get("createStereoPanner").Type() == js.TypeFunction {
@@ -580,14 +590,40 @@ func (a *gameAudio) play(id uint32, r *driver.AudioRequest) {
 	if !r.StartAt.IsZero() && time.Until(r.StartAt) > 0 {
 		when := a.contextTime(r.StartAt)
 		voice.startedAt, voice.startAt, voice.clockPending = when, r.StartAt, a.clock.Pending()
+		voice.rampFade(when)
 		source.Call("start", when)
 		if voice.clockPending {
 			a.watchClock()
 		}
 	} else {
 		voice.startedAt = now
+		voice.rampFade(now)
 		source.Call("start")
 	}
+}
+
+// rampFade schedules what is left of the voice's fade, from fadeDone, to run from when, the context time its source starts at. A host whose AudioParam has no automation plays it at full gain at once.
+func (v *gameVoice) rampFade(when float64) {
+	if !v.fade.Truthy() {
+		return
+	}
+	param := v.fade.Get("gain")
+	v.fadeStart = when - v.fadeDone*v.fadeIn
+	ramps := true
+	for _, method := range []string{"cancelScheduledValues", "setValueAtTime", "linearRampToValueAtTime"} {
+		ramps = ramps && param.Get(method).Type() == js.TypeFunction
+	}
+	if !ramps || v.fadeDone >= 1 {
+		if ramps {
+			param.Call("cancelScheduledValues", 0)
+		}
+		param.Set("value", 1)
+		return
+	}
+	param.Call("cancelScheduledValues", 0)
+	param.Set("value", v.fadeDone)
+	param.Call("setValueAtTime", v.fadeDone, when)
+	param.Call("linearRampToValueAtTime", 1, v.fadeStart+v.fadeIn)
 }
 
 // contextTime is the output's time for t on the Go clock (driver.AudioClock).
@@ -702,6 +738,9 @@ func (a *gameAudio) pauseVoice(voice *gameVoice) {
 		voice.pendingDelay = 0
 		voice.offset = voice.offsetAt(now)
 	}
+	if voice.fade.Truthy() {
+		voice.fadeDone = min(max((now-voice.fadeStart)/voice.fadeIn, voice.fadeDone), 1)
+	}
 	if dur := voice.buffer.Get("duration").Float(); !voice.loop && dur > 0 && voice.offset >= dur {
 		a.endVoice(voice, true)
 		return
@@ -725,7 +764,11 @@ func (a *gameAudio) resumeVoice(voice *gameVoice) {
 	}
 	source := a.output.Call("createBufferSource")
 	voice.setSource(source)
-	source.Call("connect", voice.gain)
+	if voice.fade.Truthy() {
+		source.Call("connect", voice.fade)
+	} else {
+		source.Call("connect", voice.gain)
+	}
 	voice.source = source
 	voice.paused = false
 	voice.ended = js.FuncOf(func(js.Value, []js.Value) any {
@@ -739,6 +782,7 @@ func (a *gameAudio) resumeVoice(voice *gameVoice) {
 	when := now + voice.pendingDelay
 	voice.startedAt = when
 	voice.pendingDelay = 0
+	voice.rampFade(when)
 	if when > now {
 		source.Call("start", when, voice.offset)
 	} else {
@@ -807,6 +851,9 @@ func (a *gameAudio) endVoice(voice *gameVoice, stop bool) {
 	if voice.ended.Truthy() {
 		voice.ended.Release()
 		voice.ended = js.Func{}
+	}
+	if voice.fade.Truthy() {
+		voice.fade.Call("disconnect")
 	}
 	voice.gain.Call("disconnect")
 	if voice.panner.Truthy() {

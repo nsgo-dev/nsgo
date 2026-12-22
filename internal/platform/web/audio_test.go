@@ -1188,3 +1188,71 @@ func TestWebAudioSoundLoopsARegion(t *testing.T) {
 	}
 	a.handle(1, &driver.AudioRequest{Command: driver.AudioStop})
 }
+
+// TestWebAudioSoundFadesIn renders a sound of one level played with a 10 ms FadeIn in an offline context, whose frames start where the voice does, and checks that the output rises linearly from silence to that level over 10 ms and then holds it: once, looping a sound shorter than the fade, and paused and resumed halfway through it.
+func TestWebAudioSoundFadesIn(t *testing.T) {
+	const sampleRate, ramp = 48000, 480 // 10 ms
+	for _, tc := range []struct {
+		name   string
+		length time.Duration
+		loop   bool
+		// pauseAt pauses the voice at this frame and resumes it at once, 0 for none; the offline context suspends at render quanta of 128 frames.
+		pauseAt int
+	}{
+		{"once", time.Second, false, 0},
+		{"looping a shorter sound", 4 * time.Millisecond, true, 0},
+		{"paused halfway", time.Second, false, 256},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loaded := false
+			a := newWebAudio(js.Global().Get("document"), func(e driver.Event) { loaded = loaded || e.Data.(*driver.AudioEvent).Phase == driver.AudioLoaded }, false)
+			a.handle(1, &driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: levelWAV(sampleRate, wavLevel{tc.length, 0.5})},
+				MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
+			audioWait(t, "sound load", func() bool { return loaded })
+			offline := js.Global().Get("OfflineAudioContext")
+			output := offline.New(2, 3*ramp, sampleRate)
+			// An offline context resumes only once it renders, so the voice's resumeOutput finds it resumed rather than ending it as refused.
+			resolved := js.FuncOf(func(js.Value, []js.Value) any { return js.Global().Get("Promise").Call("resolve") })
+			defer resolved.Release()
+			output.Set("resume", resolved)
+			output.Set("close", resolved)
+			a.output, a.activated = output, true
+			defer a.close()
+			a.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 1, Rate: 1, Loop: tc.loop, FadeIn: 10 * time.Millisecond})
+			paused := false
+			if tc.pauseAt > 0 {
+				pause := js.FuncOf(func(js.Value, []js.Value) any {
+					paused = len(a.voices) == 1 && a.voices[0].fadeDone == 0
+					a.handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 1})
+					paused = paused && a.voices[0].paused && a.voices[0].fadeDone > 0 && a.voices[0].fadeDone < 1
+					a.handle(1, &driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 1})
+					offline.Get("prototype").Get("resume").Call("call", output)
+					return nil
+				})
+				defer pause.Release()
+				output.Call("suspend", float64(tc.pauseAt)/sampleRate).Call("then", pause)
+			}
+			rendered, err := await(output.Call("startRendering"))
+			if err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			if tc.pauseAt > 0 && !paused {
+				t.Fatal("the voice did not pause within its fade")
+			}
+			left := rendered.Call("getChannelData", 0)
+			out := make([]float32, left.Length())
+			for i := range out {
+				out[i] = float32(left.Index(i).Float())
+			}
+			level := float64(out[2*ramp])
+			if level < 0.1 {
+				t.Fatalf("the voice played at %.4f", level)
+			}
+			for k, v := range out {
+				if want := level * min(float64(k)/ramp, 1); math.Abs(float64(v)-want) > 0.01*level {
+					t.Fatalf("frame %d of the fade = %.4f, want %.4f (%.4f at full level); frames: %v", k, v, want, level, out[max(k-4, 0):min(len(out), k+4)])
+				}
+			}
+		})
+	}
+}

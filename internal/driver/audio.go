@@ -12,6 +12,8 @@ const (
 	MaxSounds        = 64
 	MaxDecodedBytes  = 16 << 20
 	MaxSoundVoices   = 32
+	// MaxSoundFadeIn bounds a playback's FadeIn: the longest sound.
+	MaxSoundFadeIn = MaxSoundDuration
 )
 
 // The limits on the track a looping player decodes into memory to repeat it without a gap where the platform's streaming player cannot (Linux and the web): its encoded bytes and its decoded length. A larger or longer track streams through a decoder of its own on Linux and loops with a seek at its end on the web.
@@ -102,6 +104,8 @@ type AudioRequest struct {
 	Volume, Rate, Pan float32
 	// StartAt is AudioPlay's scheduled start in the engine clock's time.
 	StartAt time.Time
+	// FadeIn is AudioPlay's: the playback's gain ramps linearly from silence to its volume over this long from its first sample, at most MaxSoundFadeIn. Zero starts it at its volume.
+	FadeIn time.Duration
 	// Loop repeats a playback of a sound or a player, from LoopStart once it reaches LoopEnd: a player's from AudioOpen (AudioLoopEnd), which sends no AudioEnded while it loops, and a sound playback's from AudioPlay, which keeps them inside its decoded buffer (AudioLoopFrames).
 	Loop               bool
 	LoopStart, LoopEnd time.Duration
@@ -351,4 +355,74 @@ func AudioPanGains(pan float32) (left, right float32) {
 	default:
 		return float32(math.Cos(float64(pan) * math.Pi / 2)), 1
 	}
+}
+
+// SoundFadeFrames is how many frames of a sound at sampleRate a FadeIn of d spans for a playback at rate, as backends that fade the samples they queue count it: the ramp lasts d of output time at the rate the playback starts at.
+func SoundFadeFrames(d time.Duration, sampleRate float64, rate float32) int {
+	if d <= 0 || !(sampleRate > 0) || !(rate > 0) {
+		return 0
+	}
+	return int(math.Round(d.Seconds() * sampleRate * float64(rate)))
+}
+
+// FadeSoundIn scales the frames of pcm, interleaved with channels samples each, by a linear ramp of n frames of which pcm's first frame is frame from: frame from+i gets (from+i)/n, so frame 0 is silent, and frames from n on are left as they are.
+func FadeSoundIn(pcm []float32, channels, from, n int) {
+	if channels <= 0 {
+		return
+	}
+	for i := 0; i*channels < len(pcm) && from+i < n; i++ {
+		gain := float32(from+i) / float32(n)
+		for c := range channels {
+			if j := i*channels + c; j < len(pcm) {
+				pcm[j] *= gain
+			}
+		}
+	}
+}
+
+// SoundFadeHead is the start of a playback of pcm, interleaved with channels samples a frame, that fades in over n frames: a copy of the frames it plays first, faded, and the frame of pcm the playback goes on from after them. A playback that does not loop fades over at most the whole sound, rest being its length when nothing is left; one that loops plays on through its region, from loopFrom to loopTo as AudioLoopFrames gives them (the whole sound when they are no region of it), within the head and goes on from where the head ends in it, as AudioLoopAt says.
+func SoundFadeHead(pcm []float32, channels, n int, loop bool, loopFrom, loopTo int) (head []float32, rest int) {
+	if channels <= 0 {
+		return nil, 0
+	}
+	total := len(pcm) / channels
+	if n <= 0 || total == 0 {
+		return nil, 0
+	}
+	if !loop {
+		frames := min(n, total)
+		head = append([]float32(nil), pcm[:frames*channels]...)
+		FadeSoundIn(head, channels, 0, n)
+		return head, frames
+	}
+	if loopFrom < 0 || loopTo <= loopFrom || loopTo > total {
+		loopFrom, loopTo = 0, total
+	}
+	head = make([]float32, 0, n*channels)
+	for len(head) < n*channels {
+		end := min(loopTo, rest+n-len(head)/channels)
+		head = append(head, pcm[rest*channels:end*channels]...)
+		if rest = end; rest == loopTo {
+			rest = loopFrom
+		}
+	}
+	FadeSoundIn(head, channels, 0, n)
+	return head, rest
+}
+
+// SoundFadeTail is what a playback plays once after its fade head, the frames from to to of its sound, before a looping one repeats its region from loopFrom to loopTo: the rest of a sound that does not loop, of total frames, and of a loop the rest of its first pass, or of the region the head ended in. It is none, from equal to to, when the head ended the sound or at the region's start.
+func SoundFadeTail(rest, total int, loop bool, loopFrom, loopTo int) (from, to int) {
+	if !loop {
+		return min(rest, total), total
+	}
+	if loopFrom < 0 || loopTo <= loopFrom || loopTo > total {
+		loopFrom, loopTo = 0, total
+	}
+	switch {
+	case rest == loopFrom:
+		return rest, rest
+	case rest < loopFrom:
+		return rest, loopFrom
+	}
+	return rest, loopTo
 }

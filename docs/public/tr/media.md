@@ -21,7 +21,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` her çalmanın `Volume`, `Rate` ve `Pan` değerlerini ayarlar. `Play`, o çalmayı değiştirmek veya durdurmak için bir tanıtıcı döndürür.
+- `audio.Voice` her çalmanın `Volume`, `Rate` ve `Pan` değerlerini ayarlar. `FadeIn` onu sessizlikten yükselterek başlatır; böylece ek yerinden kesilmiş bir döngü gibi yüksek bir örnekle başlayan ses tıklamaz. Genellikle 5 ila 20 milisaniye kullanılır ve Android onu doğrudan kendi ses düzeyinde başlatır. `Play`, o çalmayı değiştirmek veya durdurmak için bir tanıtıcı döndürür.
 - `audio.NewPlayer` uzun sesi `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` ve `SetMuted` ile akış olarak çalar.
 - WAV, AAC ve MP3 Apple platformlarında, Windows'ta, Android'de ve web'de çalar; Linux GStreamer kullanır. `cx.Env().CanPlayAudio()` sesin çalışıp çalışmadığını söyler.
 - Tarayıcılar yalnızca kullanıcı bir şeye bastıktan sonra çalar: önceden yükleyin, sonra bir basıştan çalın.

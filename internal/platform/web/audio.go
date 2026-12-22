@@ -57,6 +57,9 @@ type webSoundVoice struct {
 	// startAt is the scheduled start on the Go clock, and clockPending marks a start scheduled on a pending anchor, which moves once the clock runs.
 	startAt      time.Time
 	clockPending bool
+	// fade is the gain node between source and gain that ramps a voice played with a FadeIn from 0 to 1 over fadeIn seconds, from fadeStart on the context's clock; undefined for a voice without one. fadeDone is how far a paused voice's ramp got, from 0 to 1.
+	fade                        js.Value
+	fadeIn, fadeStart, fadeDone float64
 	// restricted marks a playback of a scope held to core.Access, which counts against driver.MaxSoundVoices among the restricted voices whatever the engine's limit.
 	restricted bool
 }
@@ -455,7 +458,14 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 	voice.loopStart, voice.loopEnd = loopRegion(sound.buffer, r.LoopStart, r.LoopEnd)
 	voice.setSource(source)
 	gain.Get("gain").Set("value", r.Volume)
-	source.Call("connect", gain)
+	// The ramp has a gain node of its own, so a volume change during it moves where it leads, as the native backends' faded samples do.
+	if r.FadeIn > 0 {
+		voice.fade, voice.fadeIn = a.output.Call("createGain"), r.FadeIn.Seconds()
+		voice.fade.Call("connect", gain)
+		source.Call("connect", voice.fade)
+	} else {
+		source.Call("connect", gain)
+	}
 	dest := a.destination()
 	// Browsers without StereoPannerNode play every voice centered.
 	if a.output.Get("createStereoPanner").Type() == js.TypeFunction {
@@ -480,14 +490,33 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 	if !r.StartAt.IsZero() && time.Until(r.StartAt) > 0 {
 		when := a.contextTime(r.StartAt)
 		voice.startedAt, voice.startAt, voice.clockPending = when, r.StartAt, a.clock.Pending()
+		voice.rampFade(when)
 		source.Call("start", when)
 		if voice.clockPending {
 			a.watchClock()
 		}
 	} else {
 		voice.startedAt = now
+		voice.rampFade(now)
 		source.Call("start")
 	}
+}
+
+// rampFade schedules what is left of the voice's fade, from fadeDone, to run from when, the context time its source starts at.
+func (v *webSoundVoice) rampFade(when float64) {
+	if !v.fade.Truthy() {
+		return
+	}
+	param := v.fade.Get("gain")
+	param.Call("cancelScheduledValues", 0)
+	v.fadeStart = when - v.fadeDone*v.fadeIn
+	if v.fadeDone >= 1 {
+		param.Set("value", 1)
+		return
+	}
+	param.Set("value", v.fadeDone)
+	param.Call("setValueAtTime", v.fadeDone, when)
+	param.Call("linearRampToValueAtTime", 1, v.fadeStart+v.fadeIn)
 }
 
 // contextTime is the output context's time for t on the Go clock (driver.AudioClock).
@@ -616,6 +645,9 @@ func (a *webAudio) pauseVoice(voice *webSoundVoice) {
 		voice.pendingDelay = 0
 		voice.offset = voice.position(now)
 	}
+	if voice.fade.Truthy() {
+		voice.fadeDone = min(max((now-voice.fadeStart)/voice.fadeIn, voice.fadeDone), 1)
+	}
 	dur := voice.buffer.Get("duration").Float()
 	if !voice.loop && dur > 0 && voice.offset >= dur {
 		a.endVoice(voice, true)
@@ -648,7 +680,11 @@ func (a *webAudio) resumeVoice(voice *webSoundVoice) {
 	}
 	source := a.output.Call("createBufferSource")
 	voice.setSource(source)
-	source.Call("connect", voice.gain)
+	if voice.fade.Truthy() {
+		source.Call("connect", voice.fade)
+	} else {
+		source.Call("connect", voice.gain)
+	}
 	voice.source = source
 	voice.paused = false
 	voice.ended = js.FuncOf(func(js.Value, []js.Value) any {
@@ -660,6 +696,7 @@ func (a *webAudio) resumeVoice(voice *webSoundVoice) {
 	when := now + voice.pendingDelay
 	voice.startedAt = when
 	voice.pendingDelay = 0
+	voice.rampFade(when)
 	if when > now {
 		source.Call("start", when, voice.offset)
 	} else {
@@ -732,6 +769,9 @@ func (a *webAudio) endVoice(voice *webSoundVoice, stop bool) {
 	if voice.ended.Truthy() {
 		voice.ended.Release()
 		voice.ended = js.Func{}
+	}
+	if voice.fade.Truthy() {
+		voice.fade.Call("disconnect")
 	}
 	voice.gain.Call("disconnect")
 	if voice.panner.Truthy() {

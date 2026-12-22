@@ -409,6 +409,31 @@ func TestSoundVolumesRunToFour(t *testing.T) {
 	}
 }
 
+func TestSoundPlayRecordsItsFadeIn(t *testing.T) {
+	const uri = "asset:loop.wav"
+	var sound *audio.Sound
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		audio.LoadSound(cx, audio.Source{URI: uri}, func(s *audio.Sound, err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			sound = s
+		})
+		return core.View{}
+	}, playsAudio, func(a *nsgotest.App) { a.AudioDurations = map[string]time.Duration{uri: time.Second} })
+	for _, fade := range []time.Duration{10 * time.Millisecond, 0, -time.Second, time.Minute} {
+		sound.Play(audio.Voice{Loop: true, FadeIn: fade})
+	}
+	app.Settle()
+	var got []time.Duration
+	for _, play := range app.Sounds[0].Plays {
+		got = append(got, play.FadeIn)
+	}
+	if want := []time.Duration{10 * time.Millisecond, 0, 0, 5 * time.Second}; !slices.Equal(got, want) {
+		t.Fatalf("plays faded in over %v, want %v", got, want)
+	}
+}
+
 func TestSoundPlaybackControlsAndEnds(t *testing.T) {
 	const uri = "asset:effect.wav"
 	var sound *audio.Sound

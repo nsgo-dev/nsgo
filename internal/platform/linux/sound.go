@@ -5,6 +5,7 @@ package linux
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"slices"
@@ -376,18 +377,41 @@ type soundPlayback struct {
 	restricted     bool
 	paused         bool
 	remainingDelay time.Duration
+	// fade is how many frames of pcm the playback's FadeIn ramps over, and faded how many of its frames played before pcm, by an earlier voice that a pause or a rate or pan change replaced.
+	fade, faded int
+}
+
+// fadedPCM is pcm, the frames of the playback from frame from of its voice on, with the part of the playback's fade-in they hold applied to a copy, or pcm itself when they lie past it.
+func (p soundPlayback) fadedPCM(pcm []byte, from int) []byte {
+	at := p.faded + from
+	if at >= p.fade {
+		return pcm
+	}
+	out := slices.Clone(pcm)
+	for i := 0; at+i < p.fade && (i+1)*soundFrameBytes <= len(out); i++ {
+		gain := float32(at+i) / float32(p.fade)
+		for c := range soundFrameBytes / 4 {
+			j := i*soundFrameBytes + c*4
+			binary.LittleEndian.PutUint32(out[j:], math.Float32bits(math.Float32frombits(binary.LittleEndian.Uint32(out[j:]))*gain))
+		}
+	}
+	return out
 }
 
 // soundLoopAhead is how much of a looping voice stays queued past now.
 const soundLoopAhead = 500 * time.Millisecond
 
-// copyEnd is where copy n of a looping voice's sound ends, counted in its input frames so that copies stay sample-contiguous. The first copy runs from play.skip to play.loopTo, and each after it from play.loopFrom to play.loopTo.
-func (v *soundVoice) copyEnd(n int64) time.Duration {
-	var frames int64
-	if n > 0 {
-		frames = int64(v.play.loopTo-v.play.skip) + (n-1)*int64(v.play.loopTo-v.play.loopFrom)
+// copyFrames is how many frames a looping voice plays through the end of copy n of its sound. The first copy runs from play.skip to play.loopTo, and each after it from play.loopFrom to play.loopTo.
+func (v *soundVoice) copyFrames(n int64) int64 {
+	if n <= 0 {
+		return 0
 	}
-	return time.Duration(frames * int64(time.Second) / int64(v.inputRate))
+	return int64(v.play.loopTo-v.play.skip) + (n-1)*int64(v.play.loopTo-v.play.loopFrom)
+}
+
+// copyEnd is where copy n of a looping voice's sound ends, counted in its input frames so that copies stay sample-contiguous.
+func (v *soundVoice) copyEnd(n int64) time.Duration {
+	return time.Duration(v.copyFrames(n) * int64(time.Second) / int64(v.inputRate))
 }
 
 // fill queues copies of a looping voice's sound until soundLoopAhead past now is queued.
@@ -397,7 +421,8 @@ func (v *soundVoice) fill(now time.Time) bool {
 		if v.copies == 0 {
 			from = v.play.skip
 		}
-		pcm := v.play.pcm[from*soundFrameBytes : v.play.loopTo*soundFrameBytes]
+		// The voice played copyFrames(copies) of the playback's frames before this copy, so its fade-in goes on from there.
+		pcm := v.play.fadedPCM(v.play.pcm[from*soundFrameBytes:v.play.loopTo*soundFrameBytes], int(v.copyFrames(v.copies)))
 		if !pushSoundBuffer(v.appsrc, pcm, uint64(start), v.copyEnd(v.copies+1)-start) {
 			return false
 		}
@@ -696,7 +721,7 @@ func (m *soundMixer) prepareVoice(play soundPlayback) (soundVoice, bool) {
 	}
 	defer gstObjectUnref(src)
 	duration := time.Duration(float64(soundDuration(play.pcm)) / float64(play.rate))
-	if !pushSound(src, play.pcm, 0, duration) {
+	if !pushSound(src, play.fadedPCM(play.pcm, 0), 0, duration) {
 		m.remove(voice)
 		return soundVoice{}, false
 	}

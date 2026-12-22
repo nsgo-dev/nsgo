@@ -789,3 +789,51 @@ func TestMiniGameSchedulesStartsOnTheRunningClock(t *testing.T) {
 		}
 	}
 }
+
+// TestMiniGameSoundFadesIn plays a voice with a FadeIn through a gain of its own between its source and its volume, which ramps from 0 to 1 from its start and, after a pause halfway, from halfway on; on a host whose AudioParam has no automation that gain holds 1.
+func TestMiniGameSoundFadesIn(t *testing.T) {
+	h := newAudioHarness(t)
+	h.do(1, loadData(make([]byte, 30))) // 3.0s
+	h.wait(1, driver.AudioLoaded)
+	ctx := h.api.Get("contexts").Index(0)
+	ctx.Set("currentTime", 10.0)
+	fade := func(playback uint32) js.Value {
+		t.Helper()
+		h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: playback, Volume: 0.5, Rate: 1, FadeIn: 10 * time.Millisecond})
+		sources := ctx.Get("sources")
+		fade := sources.Index(sources.Length() - 1).Get("connected").Index(0)
+		if fade.Get("kind").String() != "gain" || fade.Get("connected").Index(0).Get("gain").Get("value").Float() != 0.5 {
+			t.Fatal("the voice's source does not play through a fade gain into its volume")
+		}
+		return fade.Get("gain")
+	}
+	if v := fade(1).Get("value").Float(); v != 1 {
+		t.Fatalf("a fade without automation holds %v, want 1", v)
+	}
+	js.Global().Get("Function").New("ctx", `const make = ctx.createGain
+ctx.createGain = () => {
+  const g = make()
+  g.gain.calls = []
+  for (const m of ['cancelScheduledValues', 'setValueAtTime', 'linearRampToValueAtTime']) g.gain[m] = (...a) => { g.gain.calls.push(m + ' ' + a.map((x) => +x.toFixed(6)).join(' ')) }
+  return g
+}`).Invoke(ctx)
+	param := fade(2)
+	calls := func() []string {
+		var got []string
+		for i := range param.Get("calls").Length() {
+			got = append(got, param.Get("calls").Index(i).String())
+		}
+		param.Set("calls", js.Global().Get("Array").New())
+		return got
+	}
+	if got, want := calls(), []string{"cancelScheduledValues 0", "setValueAtTime 0 10", "linearRampToValueAtTime 1 10.01"}; !slices.Equal(got, want) || param.Get("value").Float() != 0 {
+		t.Fatalf("the fade from the start scheduled %q from %v, want %q from 0", got, param.Get("value"), want)
+	}
+	ctx.Set("currentTime", 10.005)
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 2})
+	ctx.Set("currentTime", 12.0)
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 2})
+	if got, want := calls(), []string{"cancelScheduledValues 0", "setValueAtTime 0.5 12", "linearRampToValueAtTime 1 12.005"}; !slices.Equal(got, want) {
+		t.Fatalf("the fade after a pause halfway scheduled %q, want %q", got, want)
+	}
+}

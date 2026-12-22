@@ -385,6 +385,83 @@ func TestLinuxAudioMixerOutput(t *testing.T) {
 	})
 }
 
+// TestLinuxAudioMixerFadesIn plays a voice of one level with a 10 ms fade-in into the mixer's test output and checks that from its first sample the output rises linearly from silence to that level over 10 ms and then holds it, once, looping a sound shorter than the fade, and looping a region of one.
+func TestLinuxAudioMixerFadesIn(t *testing.T) {
+	w, _ := audioTestWindow(t)
+	const ramp = soundRate / 100 // 10 ms
+	for _, tc := range []struct {
+		name             string
+		frames           int
+		loop             bool
+		loopFrom, loopTo int
+	}{
+		{"once", soundRate / 2, false, 0, 0},
+		{"looping a shorter sound", soundRate / 250, true, 0, 0},
+		// The fade runs through the first pass and around the region, the middle half of the sound, ending inside it.
+		{"looping a shorter region", soundRate / 250, true, soundRate / 1000, 3 * soundRate / 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mixer *soundMixer
+			var sink uintptr
+			w.onLoop(t, func() {
+				mixer = soundMixerTo("appsink name=output")
+				if mixer != nil {
+					sink = gstBinGetByName(mixer.pipeline, cstr("output"))
+				}
+			})
+			if mixer == nil || sink == 0 {
+				t.Fatal("the native mixer did not open its test output")
+			}
+			defer w.onLoop(t, func() { gstObjectUnref(sink); mixer.close() })
+			pcm := make([]byte, tc.frames*soundFrameBytes)
+			for at := 0; at < len(pcm); at += 4 {
+				binary.LittleEndian.PutUint32(pcm[at:], math.Float32bits(0.25))
+			}
+			w.onLoop(t, func() {
+				mixer.play(soundPlayback{id: 1, pcm: pcm, volume: 1, rate: 1, loop: tc.loop, loopFrom: tc.loopFrom, loopTo: tc.loopTo,
+					fade: driver.SoundFadeFrames(10*time.Millisecond, soundRate, 1)})
+			})
+			// The output's left channel, from the last silent frame before the voice's first sample.
+			var left []float32
+			onset := -1
+			for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline) && (onset < 0 || len(left) < onset-1+3*ramp); {
+				w.onLoop(t, func() {
+					if message := mixer.checkOutput(); message != "" {
+						t.Error(message)
+					}
+					mixer.startPending()
+					mixer.feed(time.Now())
+				})
+				sample := gstAppSinkTryPullSample(sink, uint64(20*time.Millisecond))
+				if sample == 0 {
+					continue
+				}
+				buffer := gstSampleGetBuffer(sample)
+				data := make([]byte, gstBufferGetSize(buffer))
+				if len(data) > 0 {
+					gstBufferExtract(buffer, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
+				}
+				gstMiniObjectUnref(sample)
+				for frame := 0; frame+soundFrameBytes <= len(data); frame += soundFrameBytes {
+					left = append(left, math.Float32frombits(binary.LittleEndian.Uint32(data[frame:])))
+				}
+				if onset < 0 {
+					onset = slices.IndexFunc(left, func(v float32) bool { return v != 0 })
+				}
+			}
+			if onset < 1 || len(left) < onset-1+3*ramp {
+				t.Fatalf("the voice did not play: %d frames, its first at %d", len(left), onset)
+			}
+			out := left[onset-1 : onset-1+3*ramp]
+			for k, v := range out {
+				if want := 0.25 * min(float64(k)/ramp, 1); math.Abs(float64(v)-want) > 0.0025 {
+					t.Fatalf("frame %d of the fade = %.4f, want %.4f; frames: %v", k, v, want, out[max(k-4, 0):min(len(out), k+4)])
+				}
+			}
+		})
+	}
+}
+
 // TestLinuxAudioMixerSchedulesStarts measures two voices scheduled 500 ms apart in the mixed output's timestamps.
 func TestLinuxAudioMixerSchedulesStarts(t *testing.T) {
 	w, _ := audioTestWindow(t)
