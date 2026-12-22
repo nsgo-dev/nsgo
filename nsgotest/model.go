@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"image"
 	"maps"
 	"math"
 	"os"
@@ -1484,13 +1483,7 @@ func (a *App) apply(b *driver.MountBatch) {
 					a.post(driver.RenderDrawingResult(it.Count, nil, errors.New("nsgotest: no drawing")))
 					break
 				}
-				var img *image.RGBA
-				var err error
-				if a.RenderDrawing != nil {
-					img, err = a.RenderDrawing(req.Drawing, req.Size, req.Scale)
-				} else {
-					img, err = Render(req.Drawing, req.Size, req.Scale)
-				}
+				img, err := a.renderDrawing(req.Drawing, req.Size, req.Scale)
 				if errors.Is(err, ErrNoPlayer) {
 					a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
 				} else {

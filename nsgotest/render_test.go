@@ -31,7 +31,7 @@ func TestScopeRenderDrawingStubAndUnavailable(t *testing.T) {
 		t.Fatalf("error = %v, want CodeUnavailable", unavailableErr)
 	}
 
-	// Custom RenderDrawing hook answers Scope.RenderDrawing in headless tests.
+	// A DrawingRenderer answers Scope.RenderDrawing in headless tests.
 	var got image.Image
 	var gotErr error
 	want := color.RGBA{R: 12, G: 34, B: 56, A: 255}
@@ -39,12 +39,11 @@ func TestScopeRenderDrawingStubAndUnavailable(t *testing.T) {
 	app2 := Start(t, func(cx *core.Scope) core.Node {
 		scope = cx
 		return core.View{}
-	}, Environment(core.Environment{CanRenderDrawings: true}))
-	app2.RenderDrawing = func(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
+	}, DrawingRenderer(func(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
 		img := image.NewRGBA(image.Rect(0, 0, int(float64(size.Width)*scale), int(float64(size.Height)*scale)))
 		img.SetRGBA(0, 0, want)
 		return img, nil
-	}
+	}))
 	app2.Post(func() {
 		d := &core.Drawing{}
 		d.SetFillColor(core.RGB(0x0c2238)).FillRect(0, 0, 4, 4)
@@ -69,6 +68,76 @@ func TestScopeRenderDrawingStubAndUnavailable(t *testing.T) {
 	}
 	if c := color.RGBAModel.Convert(decoded.At(0, 0)).(color.RGBA); c != want {
 		t.Fatalf("decoded pixel = %v, want %v", c, want)
+	}
+}
+
+func TestDrawingRendererReportsCanRenderDrawings(t *testing.T) {
+	// Without Environment the default follows the host's player (none on Linux without Pango and Cairo); an Environment saying false is a target without one. The renderer answers in both, from the first frame.
+	for _, tc := range []struct {
+		name string
+		opts []Option
+	}{
+		{"host default", nil},
+		{"no player", []Option{Environment(core.Environment{OS: core.OSAndroid})}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			var gotSize core.Size
+			var gotScale float64
+			render := func(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
+				calls++
+				gotSize, gotScale = size, scale
+				return image.NewRGBA(image.Rect(0, 0, 1, 1)), nil
+			}
+			var canRender bool
+			var gotErr error
+			done := false
+			app := Start(t, func(cx *core.Scope) core.Node {
+				canRender = cx.Env().CanRenderDrawings()
+				d := &core.Drawing{}
+				d.SetFillColor(core.RGB(0x112233)).FillRect(0, 0, 3, 2)
+				cx.RenderDrawing(d, core.Size{Width: 3, Height: 2}, 2, func(_ image.Image, err error) {
+					gotErr, done = err, true
+				})
+				return core.View{}
+			}, append(tc.opts, DrawingRenderer(render))...)
+			app.Advance(0)
+			if !canRender {
+				t.Fatal("CanRenderDrawings = false at the first frame with a DrawingRenderer")
+			}
+			if !done || gotErr != nil {
+				t.Fatalf("done = %t, err = %v, want the renderer's image", done, gotErr)
+			}
+			if calls != 1 || gotSize != (core.Size{Width: 3, Height: 2}) || gotScale != 2 {
+				t.Fatalf("renderer called %d times with %v at %v, want once with 3x2 at 2", calls, gotSize, gotScale)
+			}
+		})
+	}
+}
+
+func TestDrawingRendererAnswersOpenedWindows(t *testing.T) {
+	var calls int
+	var gotErr error
+	done := false
+	app := StartApp(t, func(cx *core.Scope) {
+		cx.SetMainView(func(*core.Scope) core.Node { return core.Text{Content: "main"} })
+		cx.OpenWindow(core.WindowOptions{Title: "Detail", Width: 200, Height: 120}, func(cx *core.Scope) core.Node {
+			return core.View{Role: core.RoleButton, Label: "export", TestID: "export", OnPress: func(core.PressEvent) {
+				d := &core.Drawing{}
+				d.SetFillColor(core.RGB(0x112233)).FillRect(0, 0, 4, 4)
+				cx.RenderDrawing(d, core.Size{Width: 4, Height: 4}, 1, func(_ image.Image, err error) {
+					gotErr, done = err, true
+				})
+			}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40)}}
+		})
+	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), DrawingRenderer(func(*core.Drawing, core.Size, float64) (*image.RGBA, error) {
+		calls++
+		return image.NewRGBA(image.Rect(0, 0, 4, 4)), nil
+	}))
+	app.Surface("title:Detail").Press("id:export")
+	app.Advance(0)
+	if !done || gotErr != nil || calls != 1 {
+		t.Fatalf("done = %t, err = %v, renderer calls = %d, want the window's drawing answered by the renderer once", done, gotErr, calls)
 	}
 }
 
