@@ -14,7 +14,8 @@ Before writing platform code, check NSGo's [platform services](services.md) and 
 | Linux | purego | A `.so` in `nsgo-natives.yaml` | A `GtkWidget` |
 | Android | Through a Java class | Java in [`android.classes`](building/configuration.md#android-native-classes) | A `View` class |
 | Web | `syscall/js`; the page's host module | JavaScript the host module imports | A DOM element |
-| HarmonyOS, watchOS, mini programs, terminal | Pure Go only | — | — |
+| Terminal | Pure Go | — | A `core.TerminalRenderer` |
+| HarmonyOS, watchOS, mini programs | Pure Go only | — | — |
 
 For what none of these can do, such as an unusual manifest entry, put the app in a [native project of your own](#a-native-project-around-the-app). For runtime-loaded desktop plugins in macOS, Windows, and Linux apps, see [Native extensions](native-extensions.md).
 
@@ -174,7 +175,23 @@ See the [Android native example](https://github.com/nsgo-dev/nsgo/tree/main/exam
 el := js.Global().Get("document").Call("createElement", "input")
 ```
 
-### HarmonyOS, watchOS, mini programs and the terminal
+### Terminal
+
+Register a terminal component with `nsgo.Component` under the `nsgotui` build tag. Implement `core.TerminalRenderer` on the component (or return one from `View`) to draw cells into `*core.TerminalGrid` with `Set` and `Write`; names under `nsgo/` are reserved.
+
+```go
+//go:build nsgotui
+
+type badge struct{ label string }
+
+func (b *badge) View() any                       { return b }
+func (b *badge) SetProp(name string, value any)  { if name == "label" { b.label, _ = value.(string) } }
+func (b *badge) Command(string, any)             {}
+func (b *badge) Close()                          {}
+func (b *badge) Render(g *core.TerminalGrid)     { g.Write(0, 0, b.label, core.TerminalCell{Bold: true}) }
+```
+
+### HarmonyOS, watchOS and mini programs
 
 Only pure Go: these targets take no native components or libraries.
 

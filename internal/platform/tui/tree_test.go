@@ -183,7 +183,7 @@ func TestCellPointerClipsTransformsAndScrolls(t *testing.T) {
 	root.kind = driver.KindScroll
 	root.content = driver.Size{Width: 320, Height: 320}
 	root.frame.Size.Height = 80
-	tr.wheel(driver.Point{X: 88, Y: 56}, driver.Point{Y: 48})
+	tr.wheel(driver.Point{X: 88, Y: 56}, driver.Point{Y: 48}, driver.Modifiers{})
 	if root.offset.Y != 48 {
 		t.Fatalf("wheel offset: %+v", root.offset)
 	}
@@ -353,5 +353,98 @@ func TestCellContextMenuHitsInlineLinkAndBubblesOutside(t *testing.T) {
 	}
 	if (*events)[1].Kind != driver.EventContextMenu || (*events)[1].ID != 1 {
 		t.Fatalf("plain text context menu = %+v, want bubbled to ID=1", (*events)[1])
+	}
+}
+
+func TestBareCtrlCCopiesFieldSelectionBeforeAppShortcut(t *testing.T) {
+	tr, events := fixture()
+	v := tr.views[2]
+	tr.setFocus(v)
+	tr.keys = []driver.KeyBinding{
+		{Key: "ctrl+c", ID: 42, InText: true},
+		{Key: "ctrl+shift+c", ID: 43, InText: true},
+	}
+	tr.keyMatcher.SetKeymap(tr.keys)
+	tr.key("a", "hello", driver.Modifiers{}, false)
+	*events = nil
+
+	// 1. Collapsed selection: bare Ctrl+C reaches the app shortcut.
+	if !tr.key("c", "", driver.Modifiers{Control: true}, false) {
+		t.Fatal("bare Ctrl+C with empty selection was not handled by shortcut")
+	}
+	if len(*events) != 1 || (*events)[0].Kind != driver.EventKey || (*events)[0].Count != 42 {
+		t.Fatalf("empty selection bare Ctrl+C events = %+v, want EventKey 42", *events)
+	}
+
+	// 2. Non-empty selection: bare Ctrl+C copies before app shortcut.
+	tr.key("a", "", driver.Modifiers{Control: true}, false) // select all
+	*events = nil
+	if !tr.key("c", "", driver.Modifiers{Control: true}, false) {
+		t.Fatal("bare Ctrl+C with selection was not consumed")
+	}
+	if tr.clipboard.Text != "hello" {
+		t.Fatalf("clipboard = %q, want hello", tr.clipboard.Text)
+	}
+	if len(*events) != 0 {
+		t.Fatalf("bare Ctrl+C with selection fired app shortcut: %+v", *events)
+	}
+
+	// 3. Explicit Ctrl+Shift+C still checks app shortcuts first.
+	if !tr.key("c", "", driver.Modifiers{Control: true, Shift: true}, false) {
+		t.Fatal("Ctrl+Shift+C was not handled by shortcut")
+	}
+	if len(*events) != 1 || (*events)[0].Kind != driver.EventKey || (*events)[0].Count != 43 {
+		t.Fatalf("Ctrl+Shift+C events = %+v, want EventKey 43", *events)
+	}
+
+	// 4. Masked input with selection consumes bare Ctrl+C without leaking secret or firing shortcut.
+	tr.clipboard.Text = "keep"
+	v.ownInput().Masked = true
+	*events = nil
+	if !tr.key("c", "", driver.Modifiers{Control: true}, false) {
+		t.Fatal("masked bare Ctrl+C was not consumed")
+	}
+	if tr.clipboard.Text != "keep" || len(*events) != 0 {
+		t.Fatalf("masked bare Ctrl+C leaked clipboard=%q events=%+v", tr.clipboard.Text, *events)
+	}
+
+	// 5. Without an app shortcut, empty selection bare Ctrl+C returns false and preserves clipboard.
+	v.ownInput().Masked = false
+	tr.keys = nil
+	tr.keyMatcher.SetKeymap(nil)
+	tr.selection(v, 5, 5)
+	if tr.key("c", "", driver.Modifiers{Control: true}, false) {
+		t.Fatal("unbound bare Ctrl+C with empty selection should return false to allow exit")
+	}
+	if tr.clipboard.Text != "keep" {
+		t.Fatalf("empty selection Ctrl+C clobbered clipboard: %q", tr.clipboard.Text)
+	}
+}
+
+func TestControlCharacterInInputDrawsOneBlankCellWithExactCaretAndSelection(t *testing.T) {
+	tr, _ := fixture()
+	v := tr.views[2]
+	tr.setFocus(v)
+	tr.pasteText(v, "a\x1bb")
+	if v.value != "a\x1bb" || v.selection != (driver.TextRange{Start: 3, End: 3}) {
+		t.Fatalf("pasted value=%q sel=%+v", v.value, v.selection)
+	}
+	g := tr.render(20, 4)
+	if g.at(0, 0).text != "a" || g.at(1, 0).text != " " || g.at(2, 0).text != "b" {
+		t.Fatalf("input cells = [%q, %q, %q], want [a, ' ', b]", g.at(0, 0).text, g.at(1, 0).text, g.at(2, 0).text)
+	}
+	if g.cursorX != 3 || g.cursorY != 0 {
+		t.Fatalf("cursor = (%d, %d), want (3, 0)", g.cursorX, g.cursorY)
+	}
+	// Clicking cell 2 ("b") places the caret at UTF-16 offset 2.
+	tr.mouseDown(cellPoint(2, 0), driver.Modifiers{})
+	if v.selection != (driver.TextRange{Start: 2, End: 2}) {
+		t.Fatalf("click after control char selected %+v, want 2..2", v.selection)
+	}
+	// Masked input still shows bullets for control characters.
+	v.ownInput().Masked = true
+	g = tr.render(20, 4)
+	if g.at(0, 0).text != "•" || g.at(1, 0).text != "•" || g.at(2, 0).text != "•" {
+		t.Fatalf("masked input cells = [%q, %q, %q]", g.at(0, 0).text, g.at(1, 0).text, g.at(2, 0).text)
 	}
 }

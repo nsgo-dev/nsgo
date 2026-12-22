@@ -73,5 +73,5 @@ func TestCellEmptyTreeDrawsAndHits(t *testing.T) {
 		t.Fatal("an empty tree drew")
 	}
 	tr.mouseDown(cellPoint(1, 1), driver.Modifiers{})
-	tr.wheel(cellPoint(1, 1), driver.Point{Y: 16})
+	tr.wheel(cellPoint(1, 1), driver.Point{Y: 16}, driver.Modifiers{})
 }

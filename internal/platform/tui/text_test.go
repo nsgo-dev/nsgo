@@ -37,8 +37,107 @@ func TestCellTextBreaksTabsAndSafeControls(t *testing.T) {
 			t.Fatalf("unsafe glyph: %q", g.text)
 		}
 	}
-	if got := safeText("\x1b]0;bad\a\x7f"); got != "�]0;bad��" {
+	if got := safeText("\x1b]0;bad\a\x7f"); got != " ]0;bad  " {
 		t.Fatalf("sanitization: %q", got)
+	}
+}
+
+func TestCellTextDrawsControlCharactersAsBlankCells(t *testing.T) {
+	p := (textEngine{}).Prepare(&driver.AttributedText{Text: "a\tb\x1b[31mc\rd\x07\x7f\u2028e\nf"})
+	l := p.Layout(driver.Size{Width: 320}).(*textLayout)
+	if len(l.lines) != 2 {
+		t.Fatalf("lines = %d, want 2", len(l.lines))
+	}
+	var line0, line1 string
+	for _, g := range l.glyphs {
+		if g.y == 0 {
+			line0 += g.text
+		} else {
+			line1 += g.text
+		}
+	}
+	// Tab from column 1 expands to 3 spaces (to column 4); each other control char is 1 blank cell.
+	if line0 != "a   b [31mc d   e" || line1 != "f" {
+		t.Fatalf("rendered lines = %q, %q", line0, line1)
+	}
+}
+
+func TestCellTextClampingEmptyLinesPreservesOffsets(t *testing.T) {
+	rowsOf := func(l *textLayout) []string {
+		rows := make([]string, len(l.lines))
+		for _, g := range l.glyphs {
+			r := int(g.y / cellHeight)
+			if r >= 0 && r < len(rows) {
+				rows[r] += g.text
+			}
+		}
+		return rows
+	}
+
+	// "abc\n\ndef": line 0 is 0..4, empty line 1 is 4..5, line 2 is 5..8.
+	tail := (textEngine{}).Prepare(&driver.AttributedText{Text: "abc\n\ndef", MaxLines: 2, Ellipsize: driver.EllipsizeTail}).Layout(driver.Size{Width: 80}).(*textLayout)
+	if got := rowsOf(tail); len(got) != 2 || got[0] != "abc" || got[1] != "…" {
+		t.Fatalf("tail rows = %q, want [abc …]", got)
+	}
+	if hit := tail.HitTest(driver.Point{X: 0, Y: 20}); hit.Offset != 4 {
+		t.Fatalf("tail hit on empty clamped line = %+v, want offset 4", hit)
+	}
+	if box, ok := tail.CaretRect(driver.Caret{Offset: 4}); !ok || box.Origin != (driver.Point{X: 0, Y: 16}) {
+		t.Fatalf("tail caret at 4 = %+v %v, want {0, 16}", box, ok)
+	}
+	if box, ok := tail.CaretRect(driver.Caret{Offset: 3, Affinity: driver.Downstream}); !ok || box.Origin != (driver.Point{X: 24, Y: 0}) {
+		t.Fatalf("tail caret at 3 = %+v %v, want {24, 0}", box, ok)
+	}
+
+	clip := (textEngine{}).Prepare(&driver.AttributedText{Text: "abc\n\ndef", MaxLines: 2, Ellipsize: driver.EllipsizeClip}).Layout(driver.Size{Width: 80}).(*textLayout)
+	if got := rowsOf(clip); len(got) != 2 || got[0] != "abc" || got[1] != "" || clip.CaretLayout[1].Start != 4 {
+		t.Fatalf("clip = %q caret=%+v", got, clip.CaretLayout)
+	}
+
+	head := (textEngine{}).Prepare(&driver.AttributedText{Text: "abc\n\ndef", MaxLines: 2, Ellipsize: driver.EllipsizeHead}).Layout(driver.Size{Width: 80}).(*textLayout)
+	if got := rowsOf(head); len(got) != 2 || got[0] != "abc" || got[1] != "…def" {
+		t.Fatalf("head rows = %q, want [abc …def]", got)
+	}
+
+	mid := (textEngine{}).Prepare(&driver.AttributedText{Text: "abc\n\ndef", MaxLines: 2, Ellipsize: driver.EllipsizeMiddle}).Layout(driver.Size{Width: 24}).(*textLayout)
+	if got := rowsOf(mid); len(got) != 2 || got[0] != "abc" || got[1] != "d…f" {
+		t.Fatalf("middle rows = %q, want [abc d…f]", got)
+	}
+
+	// Only newlines after the clamped empty line: all modes place "…" on row 1 at offset 4.
+	for _, mode := range []driver.EllipsizeMode{driver.EllipsizeTail, driver.EllipsizeHead, driver.EllipsizeMiddle} {
+		l := (textEngine{}).Prepare(&driver.AttributedText{Text: "abc\n\n\n", MaxLines: 2, Ellipsize: mode}).Layout(driver.Size{Width: 80}).(*textLayout)
+		if got := rowsOf(l); len(got) != 2 || got[0] != "abc" || got[1] != "…" || l.CaretLayout[1].Start != 4 {
+			t.Fatalf("mode %v trailing newlines = %q caret=%+v", mode, got, l.CaretLayout)
+		}
+	}
+
+	// Non-BMP ("😀" = 2 UTF-16 code units): empty line 1 starts at UTF-16 offset 3.
+	emojiTail := (textEngine{}).Prepare(&driver.AttributedText{Text: "😀\n\nend", MaxLines: 2, Ellipsize: driver.EllipsizeTail}).Layout(driver.Size{Width: 80}).(*textLayout)
+	if got := rowsOf(emojiTail); len(got) != 2 || got[0] != "😀" || got[1] != "…" || emojiTail.CaretLayout[1].Start != 3 {
+		t.Fatalf("emoji tail = %q caret=%+v", got, emojiTail.CaretLayout)
+	}
+	emojiHead := (textEngine{}).Prepare(&driver.AttributedText{Text: "😀\n\nend", MaxLines: 2, Ellipsize: driver.EllipsizeHead}).Layout(driver.Size{Width: 80}).(*textLayout)
+	if got := rowsOf(emojiHead); len(got) != 2 || got[0] != "😀" || got[1] != "…end" {
+		t.Fatalf("emoji head = %q", got)
+	}
+	emojiMid := (textEngine{}).Prepare(&driver.AttributedText{Text: "😀\n\nend", MaxLines: 2, Ellipsize: driver.EllipsizeMiddle}).Layout(driver.Size{Width: 24}).(*textLayout)
+	if got := rowsOf(emojiMid); len(got) != 2 || got[0] != "😀" || got[1] != "e…d" {
+		t.Fatalf("emoji middle = %q", got)
+	}
+
+	// Leading empty lines: "\n\ndef" has line 0 at 0, line 1 at 1.
+	leadTail := (textEngine{}).Prepare(&driver.AttributedText{Text: "\n\ndef", MaxLines: 2, Ellipsize: driver.EllipsizeTail}).Layout(driver.Size{Width: 80}).(*textLayout)
+	if got := rowsOf(leadTail); len(got) != 2 || got[0] != "" || got[1] != "…" || leadTail.CaretLayout[1].Start != 1 {
+		t.Fatalf("leading empty tail = %q caret=%+v", got, leadTail.CaretLayout)
+	}
+	leadHead := (textEngine{}).Prepare(&driver.AttributedText{Text: "\n\ndef", MaxLines: 2, Ellipsize: driver.EllipsizeHead}).Layout(driver.Size{Width: 80}).(*textLayout)
+	if got := rowsOf(leadHead); len(got) != 2 || got[0] != "" || got[1] != "…def" {
+		t.Fatalf("leading empty head = %q", got)
+	}
+	leadMid := (textEngine{}).Prepare(&driver.AttributedText{Text: "\n\ndef", MaxLines: 2, Ellipsize: driver.EllipsizeMiddle}).Layout(driver.Size{Width: 24}).(*textLayout)
+	if got := rowsOf(leadMid); len(got) != 2 || got[0] != "" || got[1] != "d…f" {
+		t.Fatalf("leading empty middle = %q", got)
 	}
 }
 

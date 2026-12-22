@@ -55,7 +55,7 @@ func allowedPublicDriverType(name string) bool {
 		"SensorVector", "ShaderNode", "ShaderPaint", "ShaderRole", "SharedFile",
 		"Size", "SnapAlignment", "SpringConfig", "StatusBarStyle",
 		"StepPosition", "SubmitBehavior", "Subscription", "SubscriptionOffer", "SystemFontFamily", "SystemGestureEdge", "SystemGestureOptions",
-		"SubscriptionPeriod", "SubscriptionStatus", "SymbolEffect", "SymbolMode", "SymbolScale", "TabBadge", "TextAlign", "TextAttachment", "TextBackground",
+		"SubscriptionPeriod", "SubscriptionStatus", "SymbolEffect", "SymbolMode", "SymbolScale", "TabBadge", "TerminalCell", "TerminalGrid", "TerminalRenderer", "TextAlign", "TextAttachment", "TextBackground",
 		"TextBaseline", "TextDecoration", "TextDecorationStyle", "TextEngine",
 		"TextLayout", "TextLine", "TextMetrics", "TextRange", "TextRendering",
 		"TextShadow", "TextSpan", "TextStyle", "ThermalState", "TimingConfig",

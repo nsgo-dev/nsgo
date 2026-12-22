@@ -27,6 +27,7 @@ import (
 type Options struct {
 	ID, Title  string
 	Appearance driver.Appearance
+	Components driver.NativeComponents
 }
 
 type surface struct {
@@ -103,11 +104,18 @@ func newSurface(screen tcell.Screen) *surface {
 			w.engine.Dispatch(ev)
 		}
 	})
+	w.tree.dispatchWheel = func(ev driver.Event) bool {
+		if w.engine != nil {
+			return w.engine.DispatchWheel(ev, 250*time.Millisecond)
+		}
+		return false
+	}
 	w.tree.quit = w.stop
 	w.tree.post = w.post
 	w.tree.locale = terminalEnvironment().Locale
 	if screen != nil {
 		w.width, w.height = screen.Size()
+		w.width, w.height = max(w.width, 1), max(w.height, 1)
 		w.tree.title = screen.SetTitle
 	} else {
 		w.width, w.height = 80, 24
@@ -137,7 +145,7 @@ func Run(app engine.App, o Options) error {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(interrupts)
-	return runScreen(screen, app, o.Title, engine.Options{
+	return runScreenWithComponents(screen, app, o.Title, o.Components, engine.Options{
 		Environment: terminalEnvironment(),
 		Appearance:  o.Appearance,
 		DataDir:     data,
@@ -149,8 +157,13 @@ func Run(app engine.App, o Options) error {
 }
 
 func runScreen(screen tcell.Screen, app engine.App, title string, opts engine.Options, signals <-chan os.Signal) error {
+	return runScreenWithComponents(screen, app, title, nil, opts, signals)
+}
+
+func runScreenWithComponents(screen tcell.Screen, app engine.App, title string, components driver.NativeComponents, opts engine.Options, signals <-chan os.Signal) error {
 	defer screen.Fini()
 	w := newSurface(screen)
+	w.tree.setComponents(components)
 	w.bridgeClipboard()
 	screen.SetTitle(safeText(title))
 	w.start(app, opts)
@@ -452,6 +465,7 @@ func (w *surface) event(ev tcell.Event) error {
 			return nil
 		}
 		w.width, w.height = ev.Size()
+		w.width, w.height = max(w.width, 1), max(w.height, 1)
 		w.tree.width, w.tree.height = w.width, w.height
 		w.previous = nil
 		w.screen.Sync()
@@ -524,7 +538,7 @@ func (w *surface) event(ev tcell.Event) error {
 			return nil
 		}
 		consumed := w.reportKey(name, mods, true, ev.Repeat() > 1)
-		if !consumed && !w.tree.key(name, text, mods, ev.Repeat() > 1) && name == "c" && mods.Control {
+		if !consumed && !w.tree.key(name, text, mods, ev.Repeat() > 1) && isBareCtrlC(name, mods) {
 			w.stop()
 		}
 		// Older protocols have no releases: bracket each observed press,
@@ -552,16 +566,16 @@ func (w *surface) event(ev tcell.Event) error {
 			w.tree.contextMenu(p, mods)
 		}
 		if buttons&tcell.WheelUp != 0 {
-			w.tree.wheel(p, driver.Point{Y: -3 * cellHeight})
+			w.tree.wheel(p, driver.Point{Y: -3 * cellHeight}, mods)
 		}
 		if buttons&tcell.WheelDown != 0 {
-			w.tree.wheel(p, driver.Point{Y: 3 * cellHeight})
+			w.tree.wheel(p, driver.Point{Y: 3 * cellHeight}, mods)
 		}
 		if buttons&tcell.WheelLeft != 0 {
-			w.tree.wheel(p, driver.Point{X: -6 * cellWidth})
+			w.tree.wheel(p, driver.Point{X: -6 * cellWidth}, mods)
 		}
 		if buttons&tcell.WheelRight != 0 {
-			w.tree.wheel(p, driver.Point{X: 6 * cellWidth})
+			w.tree.wheel(p, driver.Point{X: 6 * cellWidth}, mods)
 		}
 		if buttons&tcell.Button1 != 0 && w.buttons&tcell.Button1 == 0 {
 			w.tree.mouseDown(p, mods)

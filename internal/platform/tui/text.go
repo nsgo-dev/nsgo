@@ -19,11 +19,11 @@ const cellWidth, cellHeight driver.Points = 8, 16
 type textEngine struct{}
 
 type glyph struct {
-	text                     string
-	start, end, units, width int
-	x, y                     driver.Points
-	style                    driver.TextStyle
-	hidden                   bool
+	text                              string
+	start, end, units, unitLen, width int
+	x, y                              driver.Points
+	style                             driver.TextStyle
+	hidden                            bool
 }
 
 type preparedText struct {
@@ -38,12 +38,18 @@ type textLayout struct {
 	size   driver.Size
 }
 
+func isControlRune(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+}
+
 // safeText keeps application text from writing terminal control sequences.
-// Newlines and tabs are handled by layout rather than sent to the terminal.
+// Control characters become spaces so they occupy blank cells rather than
+// injecting terminal commands or drawing U+FFFD. Newlines and tabs in text
+// content are handled by layout before rendering.
 func safeText(s string) string {
 	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-			return '\ufffd'
+		if isControlRune(r) {
+			return ' '
 		}
 		return r
 	}, s)
@@ -56,22 +62,25 @@ func (textEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	units := 0
 	for it.Next() {
 		value := it.Value()
-		g := glyph{text: safeText(value), start: it.Start(), end: it.End(), units: units, style: t.Style}
+		unitLen := driver.UTF16Len(value)
+		text := value
+		if value == "\n" || value == "\r\n" {
+			text = "\n"
+		} else if value == "\t" {
+			text = "\t"
+		} else if strings.ContainsFunc(value, isControlRune) {
+			text = " "
+		}
+		g := glyph{text: text, start: it.Start(), end: it.End(), units: units, unitLen: unitLen, style: t.Style}
 		for _, span := range t.Spans {
 			if g.start >= span.Start && g.start < span.End {
 				g.style, g.hidden = span.Style, span.Hidden
 				break
 			}
 		}
-		if value == "\n" || value == "\r\n" {
-			g.text = "\n"
-		}
-		if value == "\t" {
-			g.text = "\t"
-		}
 		g.width = max(displaywidth.String(g.text), 1)
 		p.glyphs = append(p.glyphs, g)
-		units += driver.UTF16Len(value)
+		units += unitLen
 	}
 	return p
 }
@@ -82,6 +91,80 @@ func (l *textLayout) TextLines() []driver.TextLine { return append([]driver.Text
 
 func (p *preparedText) Measure(width driver.Points) driver.Size   { return p.layout(width).size }
 func (p *preparedText) Layout(size driver.Size) driver.TextLayout { return p.layout(size.Width) }
+
+func stripLineBreaks(t driver.AttributedText) (driver.AttributedText, bool) {
+	if !strings.ContainsAny(t.Text, "\r\n") {
+		return t, false
+	}
+	var out strings.Builder
+	out.Grow(len(t.Text))
+	byteMap := make([]int, len(t.Text)+1)
+	for i := 0; i < len(t.Text); i++ {
+		byteMap[i] = out.Len()
+		if t.Text[i] == '\n' || t.Text[i] == '\r' {
+			continue
+		}
+		out.WriteByte(t.Text[i])
+	}
+	byteMap[len(t.Text)] = out.Len()
+	res := t
+	res.Text = out.String()
+	if len(t.Spans) > 0 {
+		res.Spans = make([]driver.TextSpan, 0, len(t.Spans))
+		for _, sp := range t.Spans {
+			s := byteMap[min(max(sp.Start, 0), len(t.Text))]
+			e := byteMap[min(max(sp.End, 0), len(t.Text))]
+			if e > s {
+				sp.Start, sp.End = s, e
+				res.Spans = append(res.Spans, sp)
+			}
+		}
+	}
+	return res, true
+}
+
+func prependEllipsis(t driver.AttributedText) driver.AttributedText {
+	const ellipsis = "…"
+	res := t
+	res.Text = ellipsis + t.Text
+	if len(t.Spans) > 0 {
+		res.Spans = make([]driver.TextSpan, len(t.Spans))
+		for i, sp := range t.Spans {
+			sp.Start += len(ellipsis)
+			sp.End += len(ellipsis)
+			res.Spans[i] = sp
+		}
+	}
+	return res
+}
+
+func (l *textLayout) appendEmptyLineEllipsis(style driver.TextStyle) {
+	if len(l.lines) == 0 || len(l.CaretLayout) == 0 {
+		return
+	}
+	line := &l.lines[len(l.lines)-1]
+	caret := &l.CaretLayout[len(l.CaretLayout)-1]
+	ex, ey := line.Bounds.Origin.X, line.Bounds.Origin.Y
+	l.glyphs = append(l.glyphs, glyph{
+		text:  "…",
+		start: line.Start,
+		end:   line.Start,
+		units: caret.Start,
+		width: 1,
+		x:     ex,
+		y:     ey,
+		style: style,
+	})
+	caret.Clusters = append(caret.Clusters, driver.CaretCluster{
+		Start: caret.Start,
+		End:   caret.Start,
+		Left:  ex,
+		Right: ex + cellWidth,
+	})
+	line.Bounds.Size.Width = cellWidth
+	caret.Box.Size.Width = cellWidth
+	l.size.Width = max(l.size.Width, cellWidth)
+}
 
 func (p *preparedText) layout(width driver.Points) *textLayout {
 	l, truncated := p.lay(width)
@@ -94,13 +177,47 @@ func (p *preparedText) layout(width driver.Points) *textLayout {
 		cut, truncated := (textEngine{}).Prepare(t).(*preparedText).lay(width)
 		return !truncated && len(cut.lines) == 1
 	}
-	var cut driver.AttributedText
-	if p.text.MaxLines <= 1 {
-		cut = p.text.CutToFit(fits)
-	} else {
-		cut = p.text.CutRest(l.lines[p.text.MaxLines-1].Start, fits)
+	cutLine := func(t driver.AttributedText) (driver.AttributedText, bool) {
+		rest, stripped := stripLineBreaks(t)
+		if rest.Text == "" {
+			return driver.AttributedText{}, false
+		}
+		rest.MaxLines = 1
+		if p.text.Ellipsize == driver.EllipsizeHead && stripped {
+			cand := prependEllipsis(rest)
+			if fits(&cand) {
+				return cand, true
+			}
+		}
+		return rest.CutToFit(fits), true
 	}
-	l, _ = (textEngine{}).Prepare(&cut).(*preparedText).lay(width)
+	if p.text.MaxLines <= 1 {
+		cut, ok := cutLine(p.text)
+		if !ok {
+			l.appendEmptyLineEllipsis(p.text.Style)
+			return l
+		}
+		l, _ = (textEngine{}).Prepare(&cut).(*preparedText).lay(width)
+		return l
+	}
+	start := l.lines[p.text.MaxLines-1].Start
+	cutRest, ok := cutLine(p.text.Slice(start, len(p.text.Text)))
+	if !ok {
+		l.appendEmptyLineEllipsis(p.text.Style)
+		return l
+	}
+	out := p.text.Slice(0, start)
+	if !strings.HasSuffix(out.Text, "\n") {
+		out.Text += "\n"
+	}
+	shift := len(out.Text)
+	out.Text += cutRest.Text
+	for _, sp := range cutRest.Spans {
+		sp.Start, sp.End = sp.Start+shift, sp.End+shift
+		out.Spans = append(out.Spans, sp)
+	}
+	out.MaxLines, out.Ellipsize = p.text.MaxLines, driver.EllipsizeClip
+	l, _ = (textEngine{}).Prepare(&out).(*preparedText).lay(width)
 	return l
 }
 
@@ -117,8 +234,9 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 	// lead is the cells the line starts in by, its paragraph's indent on
 	// its first line; x counts them.
 	lead := indent
-	row, x, first, start, startUnits := 0, lead, 0, 0, 0
+	row, x, first, lastLineFirst, start, startUnits := 0, lead, 0, 0, 0, 0
 	finish := func(end, endUnits int, paragraph bool) {
+		lastLineFirst = first
 		// The indent is on the leading side: the left of a left-to-right
 		// line, past its text on the right of a right-to-left one.
 		shift := driver.Points(lead) * cellWidth
@@ -203,7 +321,11 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 	}
 	if p.text.MaxLines == 0 || row < p.text.MaxLines {
 		finish(len(p.text.Text), driver.UTF16Len(p.text.Text), false)
-	} else if truncated && (p.text.Ellipsize == 0 || p.text.Ellipsize == driver.EllipsizeTail) && len(l.glyphs) > 0 {
+	} else if truncated && (p.text.Ellipsize == 0 || p.text.Ellipsize == driver.EllipsizeTail) && len(l.lines) > 0 {
+		if lastLineFirst == len(l.glyphs) {
+			l.appendEmptyLineEllipsis(p.text.Style)
+			return l, truncated
+		}
 		last := &l.glyphs[len(l.glyphs)-1]
 		line := &l.lines[len(l.lines)-1]
 		caret := &l.CaretLayout[len(l.CaretLayout)-1]

@@ -328,6 +328,14 @@ type (
 	// NativeFactory makes a component's view for one Native element, on the
 	// platform's main thread; nil leaves the box empty.
 	NativeFactory = driver.NativeFactory
+	// TerminalCell is one cell drawn by a terminal native component
+	// (TerminalRenderer).
+	TerminalCell = driver.TerminalCell
+	// TerminalGrid is the cell area a terminal native component draws into.
+	TerminalGrid = driver.TerminalGrid
+	// TerminalRenderer is implemented by a NativeComponent (or returned by its
+	// View method) on the terminal backend (nsgotui) to draw cells.
+	TerminalRenderer = driver.TerminalRenderer
 	// NodeID identifies a view of one tree.
 	NodeID = driver.NodeID
 	// OS names the operating system the app runs on.
