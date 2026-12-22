@@ -406,3 +406,56 @@ func TestLayoutDropsNegativeAndNonFiniteSizesAndFactors(t *testing.T) {
 		t.Errorf("neg-inset origin = %+v, want {-5 -3}", got)
 	}
 }
+
+func TestLayoutDropsNonFiniteMarginsAndPadding(t *testing.T) {
+	inf := Points(math.Inf(1))
+	nan := Points(math.NaN())
+	box := func(id string, s Style) Node {
+		s.Width, s.Height = Pt(40), Pt(20)
+		return View{TestID: id, Style: s}
+	}
+	h := newHost(t, Size{Width: 200, Height: 400}, func(cx *Scope) Node {
+		return View{Style: Style{Direction: Column, AlignItems: AlignStart, Width: Pt(200), Height: Pt(400)}, Children: []Node{
+			// Auto is NaN, not a margin: the side is 0, and AutoMargin is the auto margin.
+			box("auto-margin", Style{Margin: Edges{Top: Auto, Left: Auto}}),
+			box("inf-margin", Style{Margin: Edges{Top: inf, Left: -inf, Right: nan, Bottom: inf}}),
+			// Negative margins stay valid.
+			box("neg-margin", Style{Margin: Edges{Top: -5, Left: -3}}),
+			View{TestID: "bad-padding", Style: Style{Padding: Edges{Top: nan, Left: inf, Right: -inf, Bottom: -4}},
+				Children: []Node{box("inner", Style{})}},
+			View{TestID: "bad-pct-padding", Style: Style{Padding: Edges{Top: inf, Left: nan}, PaddingPercent: SideTop | SideLeft},
+				Children: []Node{box("pct-inner", Style{})}},
+		}}
+	})
+	h.commit()
+	for _, c := range []struct {
+		id   string
+		want Bounds
+	}{
+		{"auto-margin", Bounds{Size: Size{Width: 40, Height: 20}}},
+		{"inf-margin", Bounds{Origin: Point{Y: 20}, Size: Size{Width: 40, Height: 20}}},
+		{"neg-margin", Bounds{Origin: Point{X: -3, Y: 35}, Size: Size{Width: 40, Height: 20}}},
+		{"bad-padding", Bounds{Origin: Point{Y: 55}, Size: Size{Width: 40, Height: 20}}},
+		{"inner", Bounds{Size: Size{Width: 40, Height: 20}}},
+		{"bad-pct-padding", Bounds{Origin: Point{Y: 75}, Size: Size{Width: 40, Height: 20}}},
+		{"pct-inner", Bounds{Size: Size{Width: 40, Height: 20}}},
+	} {
+		if got := h.find(c.id).frame; got != c.want {
+			t.Errorf("%s frame = %+v, want %+v", c.id, got, c.want)
+		}
+	}
+}
+
+func TestInlineSpanDropsNonFinitePadding(t *testing.T) {
+	inf := Points(math.Inf(1))
+	h := newHost(t, Size{Width: 400, Height: 100}, func(cx *Scope) Node {
+		return View{Style: Style{AlignItems: AlignStart}, Children: []Node{
+			Text{TestID: "plain", Spans: []Span{{Content: "ab"}}},
+			Text{TestID: "padded", Spans: []Span{{Content: "ab", Style: Style{Padding: Edges{Left: inf, Right: Auto}}}}},
+		}}
+	})
+	h.commit()
+	if got, want := h.find("padded").frame.Size, h.find("plain").frame.Size; got != want {
+		t.Errorf("padded span frame = %+v, want %+v", got, want)
+	}
+}

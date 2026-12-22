@@ -377,7 +377,7 @@ func (n *node) layoutStyle() layout.Style {
 		// Its insets are where it sticks, not offsets.
 		l.Inset = layout.Rect[layout.Length]{}
 	}
-	l.Margin = edgesLayout(s.Margin, s.MarginPercent)
+	l.Margin = edgesLayout(s.Margin, s.MarginPercent, true)
 	for _, side := range [...]struct {
 		bit Sides
 		dst *layout.Length
@@ -386,12 +386,12 @@ func (n *node) layoutStyle() layout.Style {
 			*side.dst = layout.Auto
 		}
 	}
-	l.Padding = edgesLayout(s.Padding, s.PaddingPercent)
+	l.Padding = edgesLayout(s.Padding, s.PaddingPercent, false)
 	if sc := n.screen; sc != nil && sc.pad > 0 {
 		// The content goes below the system header.
-		l.Padding.Top = layout.Px(float32(s.Padding.Top + sc.pad))
+		l.Padding.Top = layout.Px(float32(edgeLength(s.Padding.Top, false) + sc.pad))
 	}
-	l.Border = edgesLayout(s.borders(), 0)
+	l.Border = edgesLayout(s.borders(), 0, false)
 	rowGap, colGap := s.Gap, s.Gap
 	if s.RowGap != 0 {
 		rowGap = s.RowGap
@@ -601,8 +601,26 @@ func lengthMinLayout(l Length) layout.Length {
 	return layout.Px(0)
 }
 
-func edgesLayout(e Edges, percent Sides) layout.Rect[layout.Length] {
+// edgeLength drops a non-finite side, such as [Auto], to 0, and a negative
+// one unless signed, as CSS drops negative padding and border widths.
+func edgeLength(p Points, signed bool) Points {
+	if !isFinite32(float32(p)) || !signed && p < 0 {
+		return 0
+	}
+	return p
+}
+
+// laidOutEdges is e with each side as layout takes it (see edgeLength).
+func laidOutEdges(e Edges, signed bool) Edges {
+	return Edges{Top: edgeLength(e.Top, signed), Right: edgeLength(e.Right, signed),
+		Bottom: edgeLength(e.Bottom, signed), Left: edgeLength(e.Left, signed)}
+}
+
+// edgesLayout maps margins (signed), padding or borders, each side in
+// points or, when its bit is in percent, a percentage.
+func edgesLayout(e Edges, percent Sides, signed bool) layout.Rect[layout.Length] {
 	length := func(p Points, side Sides) layout.Length {
+		p = edgeLength(p, signed)
 		if percent&side != 0 {
 			return layout.Percent(float32(p) / 100)
 		}

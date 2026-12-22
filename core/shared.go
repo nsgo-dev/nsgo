@@ -1357,7 +1357,11 @@ var (
 	EaseIn    = driver.EaseIn
 	EaseOut   = driver.EaseOut
 	EaseInOut = driver.EaseInOut
-	Auto      = driver.Auto
+	// Auto is NaN, a length the layout computes, such as a text engine's
+	// unbounded width. It is not a style's value: an auto size is a zero
+	// Length and an auto margin a side in Style.AutoMargin, and as a
+	// Margin or Padding side Auto is 0.
+	Auto = driver.Auto
 	// PaintNone paints nothing; PaintCurrentColor paints with the text
 	// color.
 	PaintNone         = driver.PaintNone

@@ -64,11 +64,15 @@ type Style struct {
 	// node first in the tree.
 	ZIndex int
 
+	// Margin is the space around the node; a negative side pulls it in. A
+	// side that is not finite is 0: Auto is not a margin, AutoMargin is.
 	Margin Edges
 	// AutoMargin makes the margins on those sides auto: they take the free
 	// space, centering a node between two of them.
 	AutoMargin Sides
-	Padding    Edges
+	// Padding is the space between the node's border and its content. A
+	// side that is negative or not finite, such as Auto, is 0, as CSS's.
+	Padding Edges
 	// MarginPercent and PaddingPercent mark the sides whose Margin and
 	// Padding are percentages of the containing block's width, as CSS's.
 	MarginPercent, PaddingPercent Sides

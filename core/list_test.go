@@ -715,3 +715,18 @@ func TestListFitCross(t *testing.T) {
 		t.Fatalf("clamped row width = %v, want 292 (MaxWidth - padding)", got)
 	}
 }
+
+func TestListDropsNonFinitePadding(t *testing.T) {
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.List{TestID: "list", Style: core.Style{Height: core.Pt(200), Padding: core.Edges{Top: core.Auto, Bottom: core.Auto}},
+			Count: func() int { return 20 }, EstimatedSize: 40, Row: rows(fixed(40))}
+	}, nsgotest.Size(200, 200))
+	list := a.Find("id:list")
+	if got := onScreen(t, a, list, 0); got != 0 {
+		t.Fatalf("row 0 at %v, want 0", got)
+	}
+	a.ScrollTo("id:list", core.Point{Y: 20*40 - 200})
+	if got := onScreen(t, a, list, 19); got != 160 {
+		t.Fatalf("row 19 at %v, want 160", got)
+	}
+}
