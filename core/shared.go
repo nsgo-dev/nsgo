@@ -968,6 +968,11 @@ const (
 	RoleColumnHeader = driver.RoleColumnHeader
 	RoleRowHeader    = driver.RoleRowHeader
 	RoleCell         = driver.RoleCell
+	// RoleTabPanel is the content a RoleTab shows; a tab that lists it in Controls names it unless it has a Label or LabelledBy of its own.
+	RoleTabPanel = driver.RoleTabPanel
+	// RoleList holds RoleListItems, which screen readers announce with their count; unlike RoleListbox, its items are not picked.
+	RoleList     = driver.RoleList
+	RoleListItem = driver.RoleListItem
 )
 
 const (

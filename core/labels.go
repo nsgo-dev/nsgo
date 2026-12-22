@@ -234,6 +234,27 @@ func (t *Tree) updateLabels() bool {
 			by[target] = append(by[target], label)
 		}
 	}
+	// A tab panel without a name of its own is named by the tab that controls it, as ARIA's tabs pattern labels each panel by its tab; a panel several tabs share takes the selected one's.
+	tabs := map[*node][]*node{}
+	for n, panels := range controlled {
+		if n.props.Role != RoleTab {
+			continue
+		}
+		for _, panel := range panels {
+			if panel.props.Role == RoleTabPanel && panel.props.Label == "" && (panel.labels == nil || len(panel.labels.by) == 0) {
+				tabs[panel] = append(tabs[panel], n)
+			}
+		}
+	}
+	for panel, sources := range tabs {
+		if len(sources) > 1 {
+			sources = slices.DeleteFunc(sources, func(tab *node) bool { return !tab.props.Selected })
+		}
+		if len(sources) > 0 {
+			by[panel] = append(by[panel], sources...)
+			involved[panel] = true
+		}
+	}
 	for n, sources := range by {
 		if n.labels == nil || len(n.labels.by) == 0 {
 			slices.SortFunc(sources, func(a, b *node) int {

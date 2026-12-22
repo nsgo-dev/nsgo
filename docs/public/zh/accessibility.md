@@ -52,6 +52,20 @@ return core.View{Children: []core.Node{
 
 `LabelledBy` 用多个元素为控件命名。
 
+## 列表和标签页面板
+
+`RoleList` 包含若干 `RoleListItem`，屏幕阅读器会连同项目数一起读出，比如排行榜或商店的各行。标签页在 `Controls` 中列出的 `RoleTabPanel` 视图以该标签页命名；多个标签页共用一个面板时，以选中的那个命名：
+
+```go
+panel := new(core.Ref)
+base.Tabs{Children: []core.Node{base.Tab{Label: "糖果", Controls: []*core.Ref{panel}, Selected: candy}}}
+core.View{Ref: panel, Role: core.RoleTabPanel, Children: []core.Node{
+	core.View{Role: core.RoleList, Children: rows}, // 每行是一个 RoleListItem 的 core.View
+}}
+```
+
+测试中用 `role:list`、`role:listitem` 和 `role:tabpanel` 找到它们。
+
 ## 操作
 
 `AccessibilityActions` 列出屏幕阅读器可以对元素执行的操作，比如增加和减少；`OnAccessibilityAction` 处理它们。

@@ -2913,6 +2913,9 @@ var roles = map[driver.Role]string{
 	driver.RoleColumnHeader: "columnheader",
 	driver.RoleRowHeader:    "rowheader",
 	driver.RoleCell:         "cell",
+	driver.RoleTabPanel:     "tabpanel",
+	driver.RoleList:         "list",
+	driver.RoleListItem:     "listitem",
 
 	driver.RoleListbox:          "listbox",
 	driver.RoleOption:           "option",

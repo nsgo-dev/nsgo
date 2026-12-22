@@ -184,3 +184,15 @@ func TestWatchAccessWireFormat(t *testing.T) {
 		t.Fatalf("decoded = %+v, want %+v", got, want)
 	}
 }
+
+// A list and a tab panel are containers whose contents VoiceOver reads one by one, and a list item, which SwiftUI has no trait for, is a plain view rather than one element hiding them.
+func TestWatchAccessListsAndTabPanels(t *testing.T) {
+	for _, role := range []driver.Role{driver.RoleList, driver.RoleTabPanel, driver.RoleListItem} {
+		if a := watchAccessOf(driver.KindView, &driver.ViewProps{Role: role}, 0, "", false); a.flags&accessElement != 0 {
+			t.Errorf("role %d is one element: %+v", role, a)
+		}
+	}
+	if a := watchAccessOf(driver.KindView, &driver.ViewProps{Role: driver.RoleListItem}, 1<<driver.EventPress, "", false); a.flags&accessElement == 0 || a.traits&traitButton == 0 {
+		t.Errorf("a pressable list item is not a button: %+v", a)
+	}
+}

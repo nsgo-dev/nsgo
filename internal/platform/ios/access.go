@@ -281,26 +281,35 @@ func (v *view) updateAccessibility() {
 		}
 		apple.Msg(native, selSetAccessibilityElementsHidden, h)
 	}
-	const noContainer, semanticGroup = 0, 4
+	// UIAccessibilityContainerType's none, list and semantic group.
+	const noContainer, list, semanticGroup = 0, 2, 4
 	pressable := !p.LabelPress && (v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress))
 	var t uint64
 	role := p.Role
-	if role == driver.RoleStatus && v.kind == driver.KindText {
+	switch {
+	case role == driver.RoleStatus && v.kind == driver.KindText:
 		// A status that is a text is read as one, not a container of none.
 		role = driver.RoleText
+	case role == driver.RoleListItem:
+		// UIKit has no list item; one is a plain view in its list, whose contents VoiceOver reads one by one.
+		role = driver.RoleNone
 	}
 	switch role {
 	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus,
 		driver.RoleTable, driver.RoleGrid, driver.RoleTreeGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
-		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar:
-		// Groups are containers, so their children stay accessible.
+		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar, driver.RoleTabPanel, driver.RoleList:
+		// Groups are containers, so their children stay accessible; VoiceOver tells when it enters and leaves a list.
 		if v.axElement {
 			apple.Msg(native, selSetIsAccessibilityElement, 0)
 			v.axElement = false
 		}
-		if v.axContainer != semanticGroup {
-			v.axContainer = semanticGroup
-			apple.Msg(native, selSetAccessibilityContainerType, semanticGroup)
+		container := uint8(semanticGroup)
+		if role == driver.RoleList {
+			container = list
+		}
+		if v.axContainer != container {
+			v.axContainer = container
+			apple.Msg(native, selSetAccessibilityContainerType, uintptr(container))
 		}
 		if p.Role == driver.RoleTabList {
 			apple.Msg(native, selSetAccessibilityTraits, uintptr(traits["TabBar"]))
@@ -344,7 +353,7 @@ func (v *view) updateAccessibility() {
 	if p.Disabled {
 		t |= traits["NotEnabled"]
 	}
-	element := p.Role != driver.RoleNone || v.kind == driver.KindText || pressable || p.Label != "" ||
+	element := role != driver.RoleNone || v.kind == driver.KindText || pressable || p.Label != "" ||
 		p.Accessible == driver.AccessibleYes
 	// An input's editor is its element, whatever its role (editorAccess): a combobox's field stays a text field.
 	if p.Accessible == driver.AccessibleNo || p.Role == driver.RoleTextField || v.input != nil {

@@ -1749,6 +1749,28 @@ func TestStatusAndSearchFieldElements(t *testing.T) {
 	}
 }
 
+// A list and its items are UIA's, and a tab panel is a pane that says it is a tab panel in the app's language, as browsers map ARIA's.
+func TestListAndTabPanelElements(t *testing.T) {
+	e := &uiaElement{}
+	text := &view{kind: driver.KindText, plain: "Gum", props: &driver.ViewProps{Role: driver.RoleText}}
+	item := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleListItem}, children: []*view{text}}
+	list := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleList, Label: "Sweets"}, children: []*view{item}}
+	if s := e.spec(list); s.control != ctList || s.name != "Sweets" || s.selectable {
+		t.Errorf("a list is control %d named %q, selectable %v", s.control, s.name, s.selectable)
+	}
+	if s := e.spec(item); s.control != ctListItem || s.selectable || groups(item.viewProps(), false) {
+		t.Errorf("a list item is control %d, selectable %v, grouping %v", s.control, s.selectable, groups(item.viewProps(), false))
+	}
+	panel := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleTabPanel, Label: "Candy"}}
+	if s := e.spec(panel); s.control != ctPane || s.name != "Candy" || s.localizedType != "tab panel" {
+		t.Errorf("a tab panel is control %d named %q, type %q", s.control, s.name, s.localizedType)
+	}
+	chinese := &uiaElement{w: &window{language: "zh-Hans"}}
+	if s := chinese.spec(panel); s.localizedType != "标签页面板" {
+		t.Errorf("in Chinese, a tab panel is type %q", s.localizedType)
+	}
+}
+
 func TestMultiSelectableExposesSelectionProviderState(t *testing.T) {
 	e := &uiaElement{}
 	grid := &view{kind: driver.KindView, props: &driver.ViewProps{Role: driver.RoleGrid, MultiSelectable: true}}

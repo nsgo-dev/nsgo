@@ -937,3 +937,61 @@ func TestDocumentRectFollowsRuns(t *testing.T) {
 		}
 	})
 }
+
+// TestListAndTabPanelRoles checks that a list is a content list whose items are its children, which VoiceOver counts, and that a tab panel is a group with WebKit's tab panel subrole.
+func TestListAndTabPanelRoles(t *testing.T) { onMain(func() { listAndTabPanelRoles(t) }) }
+
+func listAndTabPanelRoles(t *testing.T) {
+	loadAppKit()
+	var made []*view
+	mk := func(id driver.NodeID, p driver.ViewProps) *view {
+		v := &view{id: id, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+		views[v.native] = v
+		made = append(made, v)
+		v.setProps(&p)
+		return v
+	}
+	defer func() {
+		for _, v := range made {
+			delete(views, v.native)
+			v.native.Send(selRelease)
+		}
+	}()
+	roles := func(v *view) [2]string {
+		return [2]string{apple.GoString(v.native.Send(sel("accessibilityRole"))), apple.GoString(v.native.Send(sel("accessibilitySubrole")))}
+	}
+	panel := mk(1, driver.ViewProps{Role: driver.RoleTabPanel, Label: "Candy"})
+	list := mk(2, driver.ViewProps{Role: driver.RoleList})
+	panel.native.Send(sel("addSubview:"), list.native)
+	var items, texts []*view
+	for i, name := range []string{"Lollipop", "Toffee", "Gum"} {
+		item := mk(driver.NodeID(3+i), driver.ViewProps{Role: driver.RoleListItem})
+		text := mk(driver.NodeID(6+i), driver.ViewProps{Role: driver.RoleText, Label: name})
+		item.native.Send(sel("addSubview:"), text.native)
+		list.native.Send(sel("addSubview:"), item.native)
+		items, texts = append(items, item), append(texts, text)
+	}
+	if got := roles(panel); got != [2]string{"AXGroup", "AXTabPanel"} {
+		t.Errorf("a tab panel is %q", got)
+	}
+	if got := roles(list); got != [2]string{"AXList", "AXContentList"} {
+		t.Errorf("a list is %q", got)
+	}
+	children := func(v *view) []objc.ID {
+		kids := v.native.Send(sel("accessibilityChildren"))
+		var out []objc.ID
+		for i := range objc.Send[int](kids, sel("count")) {
+			out = append(out, kids.Send(sel("objectAtIndex:"), i))
+		}
+		return out
+	}
+	if got := children(list); len(got) != 3 || got[0] != items[0].native || got[2] != items[2].native {
+		t.Errorf("a list of 3 items has children %v", got)
+	}
+	if got := roles(items[1]); got != [2]string{"AXGroup", ""} {
+		t.Errorf("a list item is %q", got)
+	}
+	if got := children(items[1]); len(got) != 1 || got[0] != texts[1].native {
+		t.Errorf("a list item's children are %v, want its text", got)
+	}
+}

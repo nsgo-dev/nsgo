@@ -1714,6 +1714,11 @@ const (
 	RoleTreeGrid
 	// RoleRowHeader is a row's cell that names it, ARIA's rowheader.
 	RoleRowHeader
+	// RoleTabPanel is the content a RoleTab shows, ARIA's tabpanel: a tab that lists it in Controls names it unless it has a name of its own.
+	RoleTabPanel
+	// RoleList holds RoleListItems, ARIA's list and listitem, which screen readers announce with their count; unlike RoleListbox its items are not picked.
+	RoleList
+	RoleListItem
 )
 
 // ScrollConfig configures a scroll view.

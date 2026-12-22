@@ -59,13 +59,17 @@ func watchAccessOf(kind driver.ViewKind, p *driver.ViewProps, events driver.Even
 	a.value = watchSpokenValue(p)
 
 	role := p.Role
-	if role == driver.RoleStatus && kind == driver.KindText {
+	switch {
+	case role == driver.RoleStatus && kind == driver.KindText:
 		role = driver.RoleText
+	case role == driver.RoleListItem:
+		// SwiftUI has no list item; one is a plain view, whose contents VoiceOver reads one by one.
+		role = driver.RoleNone
 	}
 	switch role {
 	case driver.RoleRadioGroup, driver.RoleTabList, driver.RoleMenu, driver.RoleDialog, driver.RoleAlertDialog, driver.RoleAlert, driver.RoleStatus,
 		driver.RoleTable, driver.RoleGrid, driver.RoleTreeGrid, driver.RoleRowGroup, driver.RoleRow, driver.RoleListbox, driver.RoleGroup,
-		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar:
+		driver.RoleRegion, driver.RoleNavigation, driver.RoleTree, driver.RoleToolbar, driver.RoleTabPanel, driver.RoleList:
 		if p.Role == driver.RoleTabList {
 			a.traits |= traitTabBar
 		}
@@ -103,7 +107,7 @@ func watchAccessOf(kind driver.ViewKind, p *driver.ViewProps, events driver.Even
 		a.traits |= traitUpdatesFrequently
 	}
 
-	element := p.Role != driver.RoleNone || kind == driver.KindText || pressable || a.label != "" || p.Accessible == driver.AccessibleYes
+	element := role != driver.RoleNone || kind == driver.KindText || pressable || a.label != "" || p.Accessible == driver.AccessibleYes
 	if p.Accessible == driver.AccessibleNo || p.Role == driver.RoleTextField || kind == driver.KindInput {
 		element = false
 	}

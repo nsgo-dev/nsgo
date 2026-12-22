@@ -150,6 +150,7 @@ const (
 	ctHeaderItem  = 50035
 	ctTable       = 50036
 	ctWindow      = 50032
+	ctPane        = 50033
 
 	eventFocusChanged     = 20005
 	eventLiveRegionChange = 20024
@@ -430,6 +431,8 @@ var uiaControls = [...]int32{
 	driver.RoleNavigation: ctGroup, driver.RoleTree: ctTree, driver.RoleTreeItem: ctTreeItem,
 	driver.RoleToolbar: ctToolBar, driver.RoleMenuItemCheckbox: ctMenuItem, driver.RoleMenuItemRadio: ctMenuItem,
 	driver.RoleAlertDialog: ctWindow, driver.RoleStatus: ctStatusBar, driver.RoleSearchField: ctEdit,
+	// A tab panel is a pane, as browsers map ARIA's tabpanel.
+	driver.RoleTabPanel: ctPane, driver.RoleList: ctList, driver.RoleListItem: ctListItem,
 }
 
 // groups reports whether role groups the texts and images inside it.
@@ -524,6 +527,10 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 	if p.Role == driver.RoleSearchField {
 		// UIA has no search control type: an edit says what it is, as browsers name ARIA's searchbox, in the language the app shows. A status bar's own type is the system's, in its language.
 		s.localizedType = locales.In(e.language()).RoleSearchBox()
+	}
+	if p.Role == driver.RoleTabPanel {
+		// A tab panel is a pane that says what it is, in the language the app shows, as a search field's edit does.
+		s.localizedType = locales.In(e.language()).RoleTabPanel()
 	}
 	pressable := takesPresses(v)
 	switch {

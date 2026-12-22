@@ -133,6 +133,8 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 }}
 ```
 
+A tab's `Controls` lists the view that shows its content; with `core.RoleTabPanel`, that view is named by the tab ([Accessibility](../accessibility.md#lists-and-tab-panels)).
+
 The arrow keys move between tabs. `Axis` picks one pair, Left and Right for a row or Up and Down for a column, and leaves the other to the page, such as a scroll view around the list: `Axis: new(base.Horizontal)`.
 
 ## Dialog

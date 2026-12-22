@@ -28,6 +28,9 @@ type Tab struct {
 	Hint               string
 	HintFunc           func() string
 	TestID             string
+	// Controls lists the content the tab shows, as a core.View's: a view with core.RoleTabPanel listed here is named by the tab unless it has a name of its own.
+	Controls     []*core.Ref
+	ControlsFunc func() []*core.Ref
 	// OnLayout, OnFocusIn, OnFocusOut and Tooltip are its view's, as a core.View's.
 	OnLayout              func(core.Bounds)
 	OnFocusIn, OnFocusOut func()
@@ -41,7 +44,7 @@ func (t Tab) Render(cx *core.Scope) core.Node {
 		press = func(core.PressEvent) {}
 	}
 	return rovingView(cx, core.View{Class: t.Class, Style: t.Style, StyleFunc: t.StyleFunc, Role: core.RoleTab, Label: t.Label, LabelFunc: t.LabelFunc, Hint: t.Hint, HintFunc: t.HintFunc, TestID: t.TestID, OnLayout: t.OnLayout, OnFocusIn: t.OnFocusIn, OnFocusOut: t.OnFocusOut, Tooltip: t.Tooltip,
-		AccessibilityValue: t.AccessibilityValue, Disabled: t.Disabled, Invalid: t.Invalid, Selected: t.Selected, OnPress: press, Children: t.Children}, t.Selected, func() { press(core.PressEvent{}) })
+		AccessibilityValue: t.AccessibilityValue, Controls: t.Controls, ControlsFunc: t.ControlsFunc, Disabled: t.Disabled, Invalid: t.Invalid, Selected: t.Selected, OnPress: press, Children: t.Children}, t.Selected, func() { press(core.PressEvent{}) })
 }
 
 // tabsIndicator is how a tab list's indicator moves to another tab:
@@ -53,7 +56,7 @@ var tabsIndicator = core.LayoutTransition{Curve: core.LayoutSpring, Response: 28
 // tab, else the first enabled one. Left and Up, Right and Down move to the
 // previous and next enabled tab, around the ends, or only the pair Axis
 // picks, Home and End to the first and last, and the tab reached reports a
-// press. It holds no value and no content.
+// press. It holds no value and no content: the app shows the selected tab's beside it, in a view with core.RoleTabPanel that the tab lists in Controls.
 type Tabs struct {
 	// Axis is the direction the list runs, which picks the arrow keys that
 	// move between its tabs: Horizontal Left and Right, mirrored right to

@@ -166,6 +166,9 @@ roleLink:
 roleTab:
   message: "tab"
   description: What Android's screen reader announces a tab of a tab list as.
+roleTabPanel:
+  message: "tab panel"
+  description: What Windows' screen readers announce the content a tab shows as, in place of a pane.
 roleSearchBox:
   message: "search box"
   description: What Android's and Windows' screen readers announce a search field as, in place of a text field.

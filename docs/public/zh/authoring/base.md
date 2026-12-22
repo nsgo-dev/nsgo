@@ -131,6 +131,8 @@ base.Tabs{Label: "分区", IndicatorStyle: core.Style{Height: core.Pt(2), Backgr
 }}
 ```
 
+标签的 `Controls` 列出显示其内容的视图；该视图设为 `core.RoleTabPanel` 时以这个标签命名（见[无障碍](../accessibility.md)）。
+
 方向键在标签之间移动。`Axis` 只取其中一对：横排用左右键，竖排用上下键，另一对留给页面，比如包着标签列表的滚动视图：`Axis: new(base.Horizontal)`。
 
 ## Dialog

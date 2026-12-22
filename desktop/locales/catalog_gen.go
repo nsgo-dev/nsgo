@@ -151,6 +151,7 @@ const (
 	textSpeech
 	textRoleLink
 	textRoleTab
+	textRoleTabPanel
 	textRoleSearchBox
 	textRoleStatus
 	textRoleMenu
@@ -249,6 +250,7 @@ var keyOfText = [numTexts]string{
 	"speech",
 	"roleLink",
 	"roleTab",
+	"roleTabPanel",
 	"roleSearchBox",
 	"roleStatus",
 	"roleMenu",
@@ -291,47 +293,47 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelOKScan CodeTake PhotoDragCopy App PathCopiedCopy FailedIn the chooser, press ⇧⌘G and paste.AccessibilityDevice Control and Data AccessSystem & App Protection OverrideScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelpFileViewSpeechlinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
+var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelOKScan CodeTake PhotoDragCopy App PathCopiedCopy FailedIn the chooser, press ⇧⌘G and paste.AccessibilityDevice Control and Data AccessSystem & App Protection OverrideScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelpFileViewSpeechlinktabtab panelsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
 	[]uint16{
 		4, 6, 5, 4, 11, 8, 4, 4, 4, 3, 4, 5, 6, 10, 8, 4,
 		18, 17, 16, 5, 6, 2, 9, 10, 4, 13, 6, 11, 40, 13, 30, 32,
 		16, 31, 16, 16, 14, 15, 9, 19, 46, 21, 14, 13, 18, 20, 8, 4,
-		4, 4, 6, 4, 3, 10, 6, 4, 9, 6, 5, 5, 4, 3, 13, 4,
-		9, 10, 11, 8, 6, 9, 5, 6, 10, 4, 9, 7, 17, 8, 9, 7,
-		4, 2, 5, 3, 3, 9, 3, 4, 3, 4, 4, 5,
+		4, 4, 6, 4, 3, 9, 10, 6, 4, 9, 6, 5, 5, 4, 3, 13,
+		4, 9, 10, 11, 8, 6, 9, 5, 6, 10, 4, 9, 7, 17, 8, 9,
+		7, 4, 2, 5, 3, 3, 9, 3, 4, 3, 4, 4, 5,
 	})
 
 // textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("編集ウィンドウこのアプリについて隠すほかを隠すすべてを表示終了取り消すやり直すカットコピーペースト削除すべてを選択しまう拡大/縮小フルスクリーンの切り替えフルスクリーンにするフルスクリーンを解除閉じるキャンセルOKコードをスキャン写真を撮るドラッグアプリのパスをコピーコピー済みコピー失敗ファイル選択画面で ⇧⌘G を押してパスをペーストします。アクセシビリティデバイスコントロールとデータアクセスシステムとアプリの保護の上書き画面収録画面収録とシステムオーディオ録音入力監視フルディスクアクセスアプリ管理デベロッパツールBluetoothメディアとApple Musicこのページを閉じてアプリに戻ることができます。ペーストしてスタイルを合わせる読み上げを開始読み上げを停止すべてを手前に移動アップデートを確認…サービスヘルプファイル表示スピーチリンクタブ検索ボックスステータスメニューメニュー項目ダイアログアラート表グリッド行列見出しセルツリーグリッド行見出しスピンボタンリストボックスオプションコンボボックスグループ領域ナビゲーションツリーツリー項目ツールバー一部選択済み展開済み折りたたみ済み押下状態処理中、EnterEscTabBackspaceDelHomeEndPgUpPgDnスペース",
+var textsJa = i18n.NewTexts("編集ウィンドウこのアプリについて隠すほかを隠すすべてを表示終了取り消すやり直すカットコピーペースト削除すべてを選択しまう拡大/縮小フルスクリーンの切り替えフルスクリーンにするフルスクリーンを解除閉じるキャンセルOKコードをスキャン写真を撮るドラッグアプリのパスをコピーコピー済みコピー失敗ファイル選択画面で ⇧⌘G を押してパスをペーストします。アクセシビリティデバイスコントロールとデータアクセスシステムとアプリの保護の上書き画面収録画面収録とシステムオーディオ録音入力監視フルディスクアクセスアプリ管理デベロッパツールBluetoothメディアとApple Musicこのページを閉じてアプリに戻ることができます。ペーストしてスタイルを合わせる読み上げを開始読み上げを停止すべてを手前に移動アップデートを確認…サービスヘルプファイル表示スピーチリンクタブタブパネル検索ボックスステータスメニューメニュー項目ダイアログアラート表グリッド行列見出しセルツリーグリッド行見出しスピンボタンリストボックスオプションコンボボックスグループ領域ナビゲーションツリーツリー項目ツールバー一部選択済み展開済み折りたたみ済み押下状態処理中、EnterEscTabBackspaceDelHomeEndPgUpPgDnスペース",
 	[]uint16{
 		6, 15, 27, 6, 15, 18, 6, 12, 12, 9, 9, 12, 6, 18, 9, 13,
 		36, 30, 30, 9, 15, 2, 24, 15, 12, 30, 15, 15, 81, 24, 54, 45,
 		12, 48, 12, 30, 15, 24, 9, 26, 69, 45, 21, 21, 27, 30, 12, 9,
-		12, 6, 12, 9, 6, 18, 15, 12, 18, 15, 12, 3, 12, 3, 12, 6,
-		21, 12, 18, 21, 15, 21, 12, 6, 21, 9, 15, 15, 18, 12, 21, 12,
-		9, 3, 5, 3, 3, 9, 3, 4, 3, 4, 4, 12,
+		12, 6, 12, 9, 6, 15, 18, 15, 12, 18, 15, 12, 3, 12, 3, 12,
+		6, 21, 12, 18, 21, 15, 21, 12, 6, 21, 9, 15, 15, 18, 12, 21,
+		12, 9, 3, 5, 3, 3, 9, 3, 4, 3, 4, 4, 12,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消好扫码拍照拖移拷贝 App 路径已拷贝拷贝失败在文件选取窗口中按 ⇧⌘G，粘贴路径。辅助功能设备控制和数据访问系统与App保护覆盖录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助文件显示语音链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
+var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消好扫码拍照拖移拷贝 App 路径已拷贝拷贝失败在文件选取窗口中按 ⇧⌘G，粘贴路径。辅助功能设备控制和数据访问系统与App保护覆盖录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助文件显示语音链接标签页标签页面板搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
 	[]uint16{
 		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 9, 6,
 		15, 15, 15, 6, 6, 3, 6, 6, 6, 17, 9, 12, 53, 12, 27, 24,
 		6, 21, 12, 24, 9, 15, 6, 20, 45, 21, 12, 12, 18, 15, 6, 6,
-		6, 6, 6, 6, 9, 9, 6, 6, 9, 9, 6, 6, 6, 3, 9, 9,
-		12, 9, 12, 9, 6, 9, 6, 6, 6, 12, 9, 9, 12, 9, 9, 9,
-		6, 3, 6, 3, 3, 6, 6, 4, 3, 4, 4, 6,
+		6, 6, 6, 6, 9, 15, 9, 6, 6, 9, 9, 6, 6, 6, 3, 9,
+		9, 12, 9, 12, 9, 6, 9, 6, 6, 6, 12, 9, 9, 12, 9, 9,
+		9, 6, 3, 6, 3, 3, 6, 6, 4, 3, 4, 4, 6,
 	})
 
 // textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("編輯視窗關於隱藏隱藏其他顯示全部結束還原重做剪下複製貼上刪除全選縮到最小縮放切換全螢幕進入全螢幕離開全螢幕關閉取消好掃描條碼拍照拖移拷貝 App 路徑已拷貝拷貝失敗在檔案選擇視窗中按 ⇧⌘G，貼上路徑。輔助使用裝置控制與資料取用覆蓋系統與App防護螢幕錄製螢幕與系統音訊錄製輸入監控完整磁碟取用權App 管理開發者工具藍牙媒體與 Apple Music你現在可以關閉此頁面並返回應用程式。貼上並符合樣式開始朗讀停止朗讀將全部視窗移至最前檢查更新…服務輔助說明檔案顯示方式語音連結分頁搜尋方塊狀態選單選單項目對話框警示表格網格列欄標題儲存格樹狀網格列標題微調按鈕清單方塊選項組合方塊群組區域導覽樹狀檢視樹狀項目工具列部分勾選已展開已收合已按下忙碌中，EnterEscTabBackspaceDelHomeEndPgUpPgDn空白鍵",
+var textsZhHant = i18n.NewTexts("編輯視窗關於隱藏隱藏其他顯示全部結束還原重做剪下複製貼上刪除全選縮到最小縮放切換全螢幕進入全螢幕離開全螢幕關閉取消好掃描條碼拍照拖移拷貝 App 路徑已拷貝拷貝失敗在檔案選擇視窗中按 ⇧⌘G，貼上路徑。輔助使用裝置控制與資料取用覆蓋系統與App防護螢幕錄製螢幕與系統音訊錄製輸入監控完整磁碟取用權App 管理開發者工具藍牙媒體與 Apple Music你現在可以關閉此頁面並返回應用程式。貼上並符合樣式開始朗讀停止朗讀將全部視窗移至最前檢查更新…服務輔助說明檔案顯示方式語音連結分頁分頁面板搜尋方塊狀態選單選單項目對話框警示表格網格列欄標題儲存格樹狀網格列標題微調按鈕清單方塊選項組合方塊群組區域導覽樹狀檢視樹狀項目工具列部分勾選已展開已收合已按下忙碌中，EnterEscTabBackspaceDelHomeEndPgUpPgDn空白鍵",
 	[]uint16{
 		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 12, 6,
 		15, 15, 15, 6, 6, 3, 12, 6, 6, 17, 9, 12, 53, 12, 27, 24,
 		12, 27, 12, 21, 10, 15, 6, 21, 54, 21, 12, 12, 27, 15, 6, 12,
-		6, 12, 6, 6, 6, 12, 6, 6, 12, 9, 6, 6, 6, 3, 9, 9,
-		12, 9, 12, 12, 6, 12, 6, 6, 6, 12, 12, 9, 12, 9, 9, 9,
-		9, 3, 5, 3, 3, 9, 3, 4, 3, 4, 4, 9,
+		6, 12, 6, 6, 6, 12, 12, 6, 6, 12, 9, 6, 6, 6, 3, 9,
+		9, 12, 9, 12, 12, 6, 12, 6, 6, 6, 12, 12, 9, 12, 9, 9,
+		9, 9, 3, 5, 3, 3, 9, 3, 4, 3, 4, 4, 9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1571,6 +1573,15 @@ func RoleTab(cx *core.Scope) string { return textFor(cx, textRoleTab) }
 
 // RoleTab is the package's RoleTab in the language of msgs.
 func (msgs Messages) RoleTab() string { return msgs.text(textRoleTab) }
+
+// RoleTabPanel says "tab panel"
+// in the language the app shows under cx.
+//
+// What Windows' screen readers announce the content a tab shows as, in place of a pane.
+func RoleTabPanel(cx *core.Scope) string { return textFor(cx, textRoleTabPanel) }
+
+// RoleTabPanel is the package's RoleTabPanel in the language of msgs.
+func (msgs Messages) RoleTabPanel() string { return msgs.text(textRoleTabPanel) }
 
 // RoleSearchBox says "search box"
 // in the language the app shows under cx.

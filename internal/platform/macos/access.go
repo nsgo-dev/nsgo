@@ -298,6 +298,10 @@ var roles = map[driver.Role][2]string{
 	driver.RoleOption:   {"AXStaticText", ""},
 	driver.RoleTreeItem: {"AXStaticText", ""},
 	driver.RoleGroup:    {"AXGroup", ""},
+	// ARIA's list, listitem and tabpanel, as WebKit and Chromium map them: VoiceOver reads a content list with the number of items in it.
+	driver.RoleList:     {"AXList", "AXContentList"},
+	driver.RoleListItem: {"AXGroup", ""},
+	driver.RoleTabPanel: {"AXGroup", "AXTabPanel"},
 	// ARIA's landmark subroles, as WebKit maps them.
 	driver.RoleRegion:           {"AXGroup", "AXLandmarkRegion"},
 	driver.RoleNavigation:       {"AXGroup", "AXLandmarkNavigation"},

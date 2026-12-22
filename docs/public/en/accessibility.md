@@ -53,6 +53,20 @@ return core.View{Children: []core.Node{
 
 `LabelledBy` names a control from several elements.
 
+## Lists and tab panels
+
+`RoleList` holds `RoleListItem`s, which screen readers announce with their count, as a leaderboard or a shop's rows. A view with `RoleTabPanel` that a tab lists in `Controls` is named by that tab, and by the selected one when several tabs share it:
+
+```go
+panel := new(core.Ref)
+base.Tabs{Children: []core.Node{base.Tab{Label: "Candy", Controls: []*core.Ref{panel}, Selected: candy}}}
+core.View{Ref: panel, Role: core.RoleTabPanel, Children: []core.Node{
+	core.View{Role: core.RoleList, Children: rows}, // each row a core.View with RoleListItem
+}}
+```
+
+Tests find them as `role:list`, `role:listitem` and `role:tabpanel`.
+
 ## Active descendant and controlled elements
 
 When keyboard focus stays on a search field or combobox while arrow keys move through popup suggestions, `ActiveDescendant` (`ActiveDescendantFunc`) identifies the highlighted option and `Controls` (`ControlsFunc`) lists the elements the control owns, in declared order:

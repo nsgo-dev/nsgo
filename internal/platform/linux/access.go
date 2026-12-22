@@ -236,6 +236,7 @@ var roleNicks = [...]string{
 	driver.RoleMenuItemCheckbox: "menu-item-checkbox", driver.RoleMenuItemRadio: "menu-item-radio",
 	driver.RoleStatus: "status", driver.RoleSearchField: "search-box",
 	driver.RoleTreeGrid: "tree-grid", driver.RoleRowHeader: "row-header",
+	driver.RoleTabPanel: "tab-panel", driver.RoleList: "list", driver.RoleListItem: "list-item",
 }
 
 // roleNick returns the GTK role of a view: its Role's, else a text's
