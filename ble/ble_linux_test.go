@@ -48,6 +48,55 @@ func TestLEScanResultConversion(t *testing.T) {
 	}
 }
 
+func TestLinuxScanTransportSelection(t *testing.T) {
+	discovery := []struct {
+		name      string
+		transport Transport
+		want      string
+	}{
+		{"LE", TransportLE, "le"},
+		{"Classic", TransportClassic, "bredr"},
+		{"All", TransportAll, "auto"},
+	}
+	for _, tc := range discovery {
+		t.Run("discovery "+tc.name, func(t *testing.T) {
+			if got := scanDiscoveryFilter(tc.transport); got != tc.want {
+				t.Fatalf("scanDiscoveryFilter(%v) = %q, want %q", tc.transport, got, tc.want)
+			}
+		})
+	}
+	classicProps := map[string]dbus.Variant{"Class": dbus.MakeVariant(uint32(0x005a020c))}
+	leProps := map[string]dbus.Variant{"Address": dbus.MakeVariant("12:34:56:78:9A:BC")}
+	results := []struct {
+		name      string
+		transport Transport
+		props     map[string]dbus.Variant
+		connected bool
+		initial   bool
+		want      Transport
+		wantOK    bool
+	}{
+		{"LE event even with Class", TransportLE, classicProps, false, false, TransportLE, true},
+		{"LE initial requires connected", TransportLE, leProps, false, true, 0, false},
+		{"LE initial connected", TransportLE, leProps, true, true, TransportLE, true},
+		{"Classic event", TransportClassic, classicProps, false, false, TransportClassic, true},
+		{"Classic ignores non-classic", TransportClassic, leProps, false, false, 0, false},
+		{"All Classic initial", TransportAll, classicProps, false, true, TransportClassic, true},
+		{"All LE initial connected", TransportAll, leProps, true, true, TransportLE, true},
+		{"All LE initial disconnected", TransportAll, leProps, false, true, 0, false},
+		{"All LE event", TransportAll, leProps, false, false, TransportLE, true},
+		{"All Classic event", TransportAll, classicProps, false, false, TransportClassic, true},
+	}
+	for _, tc := range results {
+		t.Run("result "+tc.name, func(t *testing.T) {
+			got, ok := scanResultTransport(tc.transport, tc.props, tc.connected, tc.initial)
+			if got != tc.want || ok != tc.wantOK {
+				t.Fatalf("scanResultTransport(%v) = %v, %v; want %v, %v", tc.transport, got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
 func TestLinuxBlueZAdapterState(t *testing.T) {
 	bus, err := dbus.ConnectSystemBus()
 	if err != nil {

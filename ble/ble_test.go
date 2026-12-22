@@ -892,6 +892,17 @@ func TestScanTransportValidationAndForwarding(t *testing.T) {
 	}
 }
 
+func TestScanTransportValidation(t *testing.T) {
+	for _, transport := range []Transport{TransportLE, TransportClassic, TransportAll} {
+		if err := validateScanOptions(ScanOptions{Transport: transport}); err != nil {
+			t.Errorf("validateScanOptions(Transport %v) = %v", transport, err)
+		}
+	}
+	if err := validateScanOptions(ScanOptions{Transport: Transport(9)}); !errors.Is(err, ErrInvalidOptions) {
+		t.Fatalf("invalid transport err = %v, want ErrInvalidOptions", err)
+	}
+}
+
 func TestConnectTransportValidationAndForwarding(t *testing.T) {
 	fb := &fakeBackend{supportedFlag: true}
 	var got Transport
@@ -901,14 +912,19 @@ func TestConnectTransportValidationAndForwarding(t *testing.T) {
 	}
 	app, root := startTest(t, fb)
 	var badErr error
+	var allErr error
 	var conn *Connection
 	app.PostTest(func() {
 		_, badErr = Connect(root, "ble1:dev", ConnectionOptions{Transport: Transport(9)})
+		_, allErr = Connect(root, "ble1:dev", ConnectionOptions{Transport: TransportAll})
 		conn, _ = Connect(root, "ble1:dev", ConnectionOptions{Transport: TransportClassic})
 	})
 	app.Settle()
 	if !errors.Is(badErr, ErrInvalidOptions) {
 		t.Fatalf("invalid connection transport err = %v, want ErrInvalidOptions", badErr)
+	}
+	if !errors.Is(allErr, ErrInvalidOptions) {
+		t.Fatalf("TransportAll connection err = %v, want ErrInvalidOptions", allErr)
 	}
 	if got != TransportClassic {
 		t.Fatalf("backend connect transport = %v, want Classic", got)

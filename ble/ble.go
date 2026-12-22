@@ -162,7 +162,8 @@ func (u UUID) String() string {
 // or treat it as a MAC address.
 type DeviceID string
 
-// Transport selects the radio transport for scanning. The zero value is BLE.
+// Transport selects the radio transport for scanning and connections. The zero
+// value is BLE.
 type Transport uint8
 
 const (
@@ -170,6 +171,9 @@ const (
 	TransportLE Transport = iota
 	// TransportClassic scans BR/EDR (Classic Bluetooth) devices.
 	TransportClassic
+	// TransportAll scans both BLE and Classic Bluetooth where supported. It is
+	// valid for scans only; each ScanResult reports the transport it came from.
+	TransportAll
 )
 
 // ManufacturerData is manufacturer-specific advertisement data.
@@ -201,7 +205,8 @@ const (
 // service UUID to match; ManufacturerData requires at least one filter to
 // match; Name optionally filters by advertised name.
 type ScanOptions struct {
-	// Transport selects BLE (the default) or Classic Bluetooth discovery.
+	// Transport selects BLE (the default), Classic Bluetooth or TransportAll
+	// where supported.
 	Transport        Transport
 	Services         []UUID
 	ManufacturerData []ManufacturerFilter
@@ -641,7 +646,7 @@ func requestBluetooth(cx *core.Scope, ready func(), fail func(error)) {
 }
 
 func validateScanOptions(opts ScanOptions) error {
-	if opts.Transport != TransportLE && opts.Transport != TransportClassic {
+	if opts.Transport != TransportLE && opts.Transport != TransportClassic && opts.Transport != TransportAll {
 		return fmt.Errorf("%w: invalid transport", ErrInvalidOptions)
 	}
 	for _, f := range opts.ManufacturerData {
@@ -712,7 +717,8 @@ func cloneScanResult(r ScanResult) ScanResult {
 	return out
 }
 
-// StartScan starts a BLE scan. It returns ErrBusy if a scan is already active.
+// StartScan starts a scan for opts.Transport, defaulting to BLE. It returns
+// ErrBusy if a scan is already active.
 func StartScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (*Scan, error) {
 	return startScan(cx, opts, onResult, onEnded, false)
 }

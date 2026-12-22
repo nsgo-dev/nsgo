@@ -71,6 +71,8 @@ The experimental `github.com/nsgo-dev/nsgo/ble` package uses BlueZ on Linux. Che
 
 Use `ble.StartScan` for Low Energy or set `ScanOptions.Transport` to `ble.TransportClassic` for Classic Bluetooth. A second scan returns `ble.ErrBusy`. Stop the first with `Scan.Stop` or replace it with `ble.ReplaceScan`. Pass the result's opaque `DeviceID` to `ble.Connect` and set `ConnectionOptions.Transport` to the result's transport. Classic supports discovery and connection only.
 
+Set `ScanOptions.Transport` to `ble.TransportAll` to scan Low Energy and Classic Bluetooth together on Linux; each result reports its transport. Backends without Classic ignore it.
+
 For Low Energy, discover services and characteristics on the connection, then read, write or subscribe. Check `Connection.MaxWriteLength` before writing. Oversized writes return `ble.ErrPayloadTooLarge`. To act as a peripheral, register local characteristics with `ble.StartServer` and advertise with `ble.StartAdvertising`. Wait for the server's ready callback before calling `LocalCharacteristic.Notify`.
 
 Use these handles on the engine goroutine. Disposing the owning scope closes them. Scans, connections and subscriptions have no background or restoration guarantees.
