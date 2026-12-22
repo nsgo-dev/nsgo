@@ -112,7 +112,7 @@ func resolveSpans(n int, folds []foldRange, blocks []blockSpec) []hideSpan {
 }
 
 // layoutChunk builds the dispChunk for source lines [startLine, endLine).
-func layoutChunk(r *rope, spans []hideSpan, blocks []blockSpec, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay, startLine, endLine int) dispChunk {
+func layoutChunk(r *rope, spans []hideSpan, blocks []blockSpec, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay, wideCols float32, startLine, endLine int) dispChunk {
 	count := endLine - startLine
 	ch := dispChunk{
 		lines: count,
@@ -204,7 +204,7 @@ func layoutChunk(r *rope, spans []hideSpan, blocks []blockSpec, wrap, tab int, l
 			if inlays != nil {
 				in = inlays(line)
 			}
-			for _, w := range wrapLineAppend(wrapBuf[:0], text, wcols, tab, in) {
+			for _, w := range wrapLineAppendWith(wrapBuf[:0], text, wcols, tab, in, wideCols) {
 				ch.rows = append(ch.rows, chunkRow{relLine: line - startLine, start: w[0], end: w[1], blockIdx: -1})
 			}
 		}
@@ -221,6 +221,10 @@ func layoutChunk(r *rope, spans []hideSpan, blocks []blockSpec, wrap, tab int, l
 // non-nil) with the columns of each line's inlays, when inlays is
 // non-nil.
 func layout(r *rope, folds []foldRange, blocks []blockSpec, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay) *display {
+	return layoutWith(r, folds, blocks, wrap, tab, lineWrap, inlays, 0)
+}
+
+func layoutWith(r *rope, folds []foldRange, blocks []blockSpec, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay, wideCols float32) *display {
 	n := r.lines()
 	if len(folds) == 0 && len(blocks) == 0 && wrap <= 0 {
 		return &display{identity: true, lines: n}
@@ -237,7 +241,7 @@ func layout(r *rope, folds []foldRange, blocks []blockSpec, wrap, tab int, lineW
 	}
 	for start := 0; start < n; start += dispChunkLines {
 		end := min(start+dispChunkLines, n)
-		d.chunks = append(d.chunks, layoutChunk(r, d.spans, d.blocks, wrap, tab, lineWrap, inlays, start, end))
+		d.chunks = append(d.chunks, layoutChunk(r, d.spans, d.blocks, wrap, tab, lineWrap, inlays, wideCols, start, end))
 	}
 	d.reindex(0)
 	return d
@@ -277,6 +281,10 @@ func (d *display) chunkOfRow(row int) int {
 // it updates only the affected line or chunk(s) instead of rebuilding all N
 // lines.
 func (d *display) patch(r *rope, changes []change, folds []foldRange, blocks []blockSpec, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay) (*display, rowEdit) {
+	return d.patchWith(r, changes, folds, blocks, wrap, tab, lineWrap, inlays, 0)
+}
+
+func (d *display) patchWith(r *rope, changes []change, folds []foldRange, blocks []blockSpec, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay, wideCols float32) (*display, rowEdit) {
 	n := r.lines()
 	if len(folds) == 0 && len(blocks) == 0 && wrap <= 0 {
 		if d != nil && d.identity {
@@ -295,7 +303,7 @@ func (d *display) patch(r *rope, changes []change, folds []foldRange, blocks []b
 		return &display{identity: true, lines: n}, rowEdit{full: true}
 	}
 	if d == nil || d.identity || len(d.chunks) == 0 || len(changes) == 0 {
-		return layout(r, folds, blocks, wrap, tab, lineWrap, inlays), rowEdit{full: true}
+		return layoutWith(r, folds, blocks, wrap, tab, lineWrap, inlays, wideCols), rowEdit{full: true}
 	}
 
 	// Multi-cursor single-line edits (all line-preserving) with unchanged folds/blocks.
@@ -311,7 +319,7 @@ func (d *display) patch(r *rope, changes []change, folds []foldRange, blocks []b
 			var combined rowEdit
 			changedCount := 0
 			for _, c := range changes {
-				re := d.patchSingleLine(r, c.from.line, wrap, tab, lineWrap, inlays)
+				re := d.patchSingleLine(r, c.from.line, wrap, tab, lineWrap, inlays, wideCols)
 				if !re.empty() {
 					changedCount++
 					combined = re
@@ -322,7 +330,7 @@ func (d *display) patch(r *rope, changes []change, folds []foldRange, blocks []b
 			}
 			return d, combined
 		}
-		return layout(r, folds, blocks, wrap, tab, lineWrap, inlays), rowEdit{full: true}
+		return layoutWith(r, folds, blocks, wrap, tab, lineWrap, inlays, wideCols), rowEdit{full: true}
 	}
 
 	// Single change fast paths.
@@ -331,22 +339,22 @@ func (d *display) patch(r *rope, changes []change, folds []foldRange, blocks []b
 	newFrom, newTo := c.from.line, c.newEnd.line+1
 	lineDelta := (newTo - newFrom) - (oldTo - oldFrom)
 	if d.lines+lineDelta != n {
-		return layout(r, folds, blocks, wrap, tab, lineWrap, inlays), rowEdit{full: true}
+		return layoutWith(r, folds, blocks, wrap, tab, lineWrap, inlays, wideCols), rowEdit{full: true}
 	}
 
 	// Single-line edit (no line count change): fastest path.
 	if lineDelta == 0 && oldTo-oldFrom == 1 {
 		if !slices.Equal(d.folds, folds) || !slices.Equal(d.blocks, blocks) {
-			return layout(r, folds, blocks, wrap, tab, lineWrap, inlays), rowEdit{full: true}
+			return layoutWith(r, folds, blocks, wrap, tab, lineWrap, inlays, wideCols), rowEdit{full: true}
 		}
-		re := d.patchSingleLine(r, oldFrom, wrap, tab, lineWrap, inlays)
+		re := d.patchSingleLine(r, oldFrom, wrap, tab, lineWrap, inlays, wideCols)
 		return d, re
 	}
 
 	// Multi-line edit: patch only the touched chunk(s) if folds and blocks shifted
 	// cleanly and the replaced span is bounded.
 	if newTo-newFrom > 4096 || !foldsShiftedCleanly(d.folds, folds, c) || !blocksShiftedCleanly(d.blocks, blocks, c) {
-		return layout(r, folds, blocks, wrap, tab, lineWrap, inlays), rowEdit{full: true}
+		return layoutWith(r, folds, blocks, wrap, tab, lineWrap, inlays, wideCols), rowEdit{full: true}
 	}
 
 	d.folds = slices.Clone(folds)
@@ -377,7 +385,7 @@ func (d *display) patch(r *rope, changes []change, folds []foldRange, blocks []b
 			if p < rem {
 				sz++
 			}
-			ch := layoutChunk(r, d.spans, d.blocks, wrap, tab, lineWrap, inlays, pos, pos+sz)
+			ch := layoutChunk(r, d.spans, d.blocks, wrap, tab, lineWrap, inlays, wideCols, pos, pos+sz)
 			newRows += len(ch.rows)
 			replacement = append(replacement, ch)
 			pos += sz
@@ -391,7 +399,7 @@ func (d *display) patch(r *rope, changes []change, folds []foldRange, blocks []b
 
 // patchSingleLine updates a single modified source line in place within its
 // chunk, returning the rowEdit if its wrapped row count changed.
-func (d *display) patchSingleLine(r *rope, line, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay) rowEdit {
+func (d *display) patchSingleLine(r *rope, line, wrap, tab int, lineWrap func(int) int, inlays func(int) []inlay, wideCols float32) rowEdit {
 	if line < 0 || line >= d.lines {
 		return rowEdit{}
 	}
@@ -436,7 +444,7 @@ func (d *display) patchSingleLine(r *rope, line, wrap, tab int, lineWrap func(in
 		if inlays != nil {
 			in = inlays(line)
 		}
-		segs = wrapLineAppend(wrapBuf[:0], text, wcols, tab, in)
+		segs = wrapLineAppendWith(wrapBuf[:0], text, wcols, tab, in, wideCols)
 	}
 
 	newCount := len(segs)
@@ -517,7 +525,53 @@ func wrapLine(text string, wrap, tab int, inlays []inlay) [][2]int {
 }
 
 func wrapLineAppend(out [][2]int, text string, wrap, tab int, inlays []inlay) [][2]int {
+	return wrapLineAppendWith(out, text, wrap, tab, inlays, 2)
+}
+
+func wrapLineAppendWith(out [][2]int, text string, wrap, tab int, inlays []inlay, wideCols float32) [][2]int {
+	if wideCols <= 0 {
+		wideCols = 2
+	}
+	if isASCII(text) {
+		start, col, lastSpace, ii := 0, 0, -1, 0
+		group := func(i int) int {
+			for ii < len(inlays) && inlays[ii].at < i {
+				ii++
+			}
+			n := 0
+			for k := ii; k < len(inlays) && inlays[k].at == i; k++ {
+				n += inlays[k].cols
+			}
+			return n
+		}
+		for i := range len(text) {
+			r := rune(text[i])
+			g := group(i)
+			w := runeCols(r, col+g, tab)
+			if col+g+w > wrap && i > start {
+				cut := i
+				if lastSpace > start {
+					cut = lastSpace
+				}
+				out = append(out, [2]int{start, cut})
+				start, lastSpace = cut, -1
+				col = rowCols(text, start, i, tab, inlays)
+				w = runeCols(r, col+g, tab)
+			}
+			col += g + w
+			if r == ' ' || r == '\t' {
+				lastSpace = i + 1
+			}
+		}
+		if g := group(len(text)); g > 0 && col+g > wrap && len(text) > start {
+			out = append(out, [2]int{start, len(text)})
+			start = len(text)
+		}
+		return append(out, [2]int{start, len(text)})
+	}
+	limit := float32(wrap)
 	start, col, lastSpace, ii := 0, 0, -1, 0
+	var width float32
 	group := func(i int) int {
 		for ii < len(inlays) && inlays[ii].at < i {
 			ii++
@@ -528,29 +582,112 @@ func wrapLineAppend(out [][2]int, text string, wrap, tab int, inlays []inlay) []
 		}
 		return n
 	}
+	runeW := func(r rune, c int) float32 {
+		switch {
+		case r == '\t':
+			return float32(tab - c%tab)
+		case wide(r):
+			return wideCols
+		}
+		return 1
+	}
 	for i, r := range text {
 		g := group(i)
 		w := runeCols(r, col+g, tab)
-		if col+g+w > wrap && i > start {
+		rw := runeW(r, col+g)
+		if width+float32(g)+rw > limit && i > start {
 			cut := i
 			if lastSpace > start {
 				cut = lastSpace
 			}
 			out = append(out, [2]int{start, cut})
 			start, lastSpace = cut, -1
-			col = rowCols(text, start, i, tab, inlays)
+			col, width = rowWidthCols(text, start, i, tab, inlays, wideCols)
 			w = runeCols(r, col+g, tab)
+			rw = runeW(r, col+g)
 		}
 		col += g + w
+		width += float32(g) + rw
 		if r == ' ' || r == '\t' {
 			lastSpace = i + 1
 		}
 	}
-	if g := group(len(text)); g > 0 && col+g > wrap && len(text) > start {
+	if g := group(len(text)); g > 0 && width+float32(g) > limit && len(text) > start {
 		out = append(out, [2]int{start, len(text)})
 		start = len(text)
 	}
 	return append(out, [2]int{start, len(text)})
+}
+
+func rowWidthCols(text string, start, end, tab int, inlays []inlay, wideCols float32) (int, float32) {
+	col, ii := 0, 0
+	var width float32
+	for i, r := range text[start:end] {
+		for ii < len(inlays) && inlays[ii].at < start+i {
+			ii++
+		}
+		for ; ii < len(inlays) && inlays[ii].at == start+i; ii++ {
+			col += inlays[ii].cols
+			width += float32(inlays[ii].cols)
+		}
+		switch {
+		case r == '\t':
+			n := tab - col%tab
+			col += n
+			width += float32(n)
+		case wide(r):
+			col += 2
+			width += wideCols
+		default:
+			col++
+			width++
+		}
+	}
+	return col, width
+}
+
+// isASCII reports whether s contains only single-byte ASCII characters.
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// utf16RuneLen returns the number of UTF-16 code units r encodes to.
+func utf16RuneLen(r rune) int {
+	if r >= 0x10000 {
+		return 2
+	}
+	return 1
+}
+
+// lineMeasure returns line l's display column count and estimated width in
+// points, using cw for ASCII/narrow runes and tab spaces and ww for wide runes.
+func lineMeasure(l string, tab int, cw, ww float32) (cols int, px float32) {
+	col, wideCount := 0, 0
+	for i := 0; i < len(l); {
+		if b := l[i]; b < utf8.RuneSelf {
+			if b == '\t' {
+				col += tab - col%tab
+			} else {
+				col++
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(l[i:])
+		if wide(r) {
+			col += 2
+			wideCount++
+		} else {
+			col++
+		}
+		i += size
+	}
+	return col, float32(col-2*wideCount)*cw + float32(wideCount)*ww
 }
 
 // rowCols is the columns text takes from byte start to end on a row

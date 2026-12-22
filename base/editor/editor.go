@@ -133,10 +133,12 @@ type ed struct {
 	// decorations, matchRev counts search matches, and compRev counts the
 	// completion list. slotRevs invalidates only edited mounted row slots on
 	// row-local edits.
-	textRev, editRev, selRev, hlRev, marksRev, matchRev, compRev *core.Signal[int]
-	slotRevs                                                     map[int]*core.Signal[int]
-	// slotRefs are the row slots' texts, which the accessibility document places its rows on.
+	textRev, editRev, selRev, hlRev, marksRev, matchRev, compRev, geoRev *core.Signal[int]
+	slotRevs                                                             map[int]*core.Signal[int]
+	// slotRefs are the row slots' texts, which the accessibility document and
+	// non-ASCII row geometry queries read from.
 	slotRefs             map[int]*core.Ref
+	slotGeo              map[int]slotGeoState
 	winRange             *core.Memo[[2]int]
 	rowSlots             rowSlots
 	scrollX, scrollY     *core.Signal[core.Points]
@@ -151,7 +153,8 @@ type ed struct {
 	sinkRef, vs, hs, box *core.Ref
 	win                  *window.Rows
 	font                 core.Font
-	charW, lh            float32
+	charW, wideW, lh     float32
+	preservesSpaces      bool
 	widest               int
 	widestPx             float32
 	// The last text OnChange/Value synced, to know its echo when Value != nil,
@@ -247,7 +250,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 	}
 	e := &ed{p: p, cx: cx, st: newState(text), reported: reported, echoSeed: maphash.MakeSeed(), looks: stylesMemo(cx, p.Under, p.Styles, p.StylesFunc),
 		textRev: core.NewSignal(cx, 0), editRev: core.NewSignal(cx, 0), selRev: core.NewSignal(cx, 0), hlRev: core.NewSignal(cx, 0),
-		marksRev: core.NewSignal(cx, 0), matchRev: core.NewSignal(cx, 0), compRev: core.NewSignal(cx, 0),
+		marksRev: core.NewSignal(cx, 0), matchRev: core.NewSignal(cx, 0), compRev: core.NewSignal(cx, 0), geoRev: core.NewSignal(cx, 0),
 		scrollX: core.NewSignal(cx, core.Points(0)), scrollY: core.NewSignal(cx, core.Points(0)),
 		viewport: core.NewSignal(cx, core.Size{}), focused: core.NewSignal(cx, false),
 		composing: core.NewSignal(cx, ""), sink: core.NewSignal(cx, ""),
@@ -273,6 +276,9 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		e.lh = 20
 	}
 	e.charW = max(cx.MeasureText("0000000000", e.font).Width/10, 1)
+	e.wideW = max(cx.MeasureText("中中中中中中中中中中", e.font).Width/10, 1)
+	e.preservesSpaces = cx.MeasureText("a   a", e.font).Width > cx.MeasureText("a a", e.font).Width+e.charW*0.5
+	e.st.wideCols = e.wideW / e.charW
 	e.st.lineInlays = e.inlaysIn
 	e.setLanguage(initialLang, false)
 	if p.Ref != nil {
@@ -713,21 +719,18 @@ func (e *ed) measure() {
 	w := 0
 	var wpx float32
 	for i := range r.lines() {
-		cols := colAt(r.line(i), len(r.line(i)), e.st.tab)
+		cw := e.lineCharW(i)
+		cols, px := lineMeasure(r.line(i), e.st.tab, cw, e.lineWideW(i))
 		if e.hasInlays {
-			cols += e.inlaySum(i)
+			in := e.inlaySum(i)
+			cols += in
+			px += float32(in) * cw
 		}
 		w = max(w, cols)
-		if e.lineMetrics != nil {
-			wpx = max(wpx, float32(cols)*e.lineCharW(i))
-		}
+		wpx = max(wpx, px)
 	}
 	e.widest = w
-	if e.lineMetrics == nil {
-		e.widestPx = float32(w) * e.charW
-	} else {
-		e.widestPx = wpx
-	}
+	e.widestPx = wpx
 }
 
 func hasNonSpaceBefore(line string, col int) bool {
@@ -774,9 +777,15 @@ func (e *ed) measureChanged(changes []change) bool {
 	}
 	for _, c := range changes {
 		for l := c.from.line; l <= c.newEnd.line && l < r.lines(); l++ {
-			cols := e.lineCols(l)
+			cw := e.lineCharW(l)
+			cols, px := lineMeasure(r.line(l), e.st.tab, cw, e.lineWideW(l))
+			if e.hasInlays {
+				in := e.inlaySum(l)
+				cols += in
+				px += float32(in) * cw
+			}
 			e.widest = max(e.widest, cols)
-			e.widestPx = max(e.widestPx, float32(cols)*e.lineCharW(l))
+			e.widestPx = max(e.widestPx, px)
 		}
 	}
 	return e.widest != oldW || e.widestPx != oldPx
@@ -1287,11 +1296,14 @@ func (e *ed) xOf(p pos) float32 {
 	if e.st.disp.count() == 0 {
 		return pad
 	}
-	d := e.st.disp.row(e.st.disp.rowOf(p), e.st.r())
+	row := e.st.disp.rowOf(p)
+	r := e.st.r()
+	d := e.st.disp.row(row, r)
 	if d.block != nil {
 		return pad
 	}
-	return pad + float32(e.colAtEdge(p.line, p.col, edgeCaret)-e.colAtEdge(p.line, d.start, edgeStart))*e.lineCharW(p.line)
+	l := r.line(d.line)
+	return e.rowXAt(row, d, l, e.shapesIn(d.line), e.inlaysIn(d.line), p.col, edgeCaret)
 }
 
 // posAt is the place at pt in the rows' box.
@@ -1307,23 +1319,38 @@ func (e *ed) posAt(pt core.Point) pos {
 	if row >= n {
 		return e.st.r().end()
 	}
-	d := e.st.disp.row(row, e.st.r())
+	r := e.st.r()
+	d := e.st.disp.row(row, r)
 	if d.block != nil {
-		line := min(max(d.block.startLine, 0), e.st.r().lines()-1)
+		line := min(max(d.block.startLine, 0), r.lines()-1)
 		return pos{line, 0}
 	}
-	l := e.st.line(d.line)
-	end := d.end
+	l := r.line(d.line)
+	rowEnd := min(d.end, len(l))
+	start := min(max(d.start, 0), rowEnd)
+	end := rowEnd
 	if row+1 < n {
-		next := e.st.disp.row(row+1, e.st.r())
-		if next.block == nil && next.line == d.line && end > d.start {
+		next := e.st.disp.row(row+1, r)
+		if next.block == nil && next.line == d.line && end > start {
 			_, w := utf8.DecodeLastRuneInString(l[:end])
 			end -= w
 		}
 	}
 	cw := e.lineCharW(d.line)
-	col := e.colAtEdge(d.line, d.start, edgeStart) + int((float32(pt.X)-pad+cw/2)/cw)
-	return pos{d.line, e.byteAtShownCol(d.line, d.start, end, col)}
+	shapes := e.shapesIn(d.line)
+	if rowIsRenderedASCII(l, start, rowEnd, shapes) {
+		col := e.colAtEdge(d.line, start, edgeStart) + int((float32(pt.X)-pad+cw/2)/cw)
+		return pos{d.line, e.byteAtShownCol(d.line, start, end, col)}
+	}
+	inlays := e.inlaysIn(d.line)
+	owns := e.ownsEnd(row)
+	if ref := e.mountedRowRef(row, d, l); ref != nil {
+		rh := e.rowHeight(row)
+		if u, _, ok := ref.TextCaretAt(core.Point{X: core.Points(float32(pt.X) - pad), Y: core.Points(rh / 2)}); ok {
+			return pos{d.line, rowByteAtUTF16(l, d, end, shapes, inlays, e.st.tab, owns, u)}
+		}
+	}
+	return pos{d.line, rowByteAtXFallback(l, d, end, shapes, inlays, e.st.tab, owns, float32(pt.X)-pad, cw, e.lineWideW(d.line))}
 }
 
 func (e *ed) gutterWidth() float32 {

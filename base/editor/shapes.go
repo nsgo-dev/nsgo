@@ -264,9 +264,9 @@ func (e *ed) byteAtShownCol(line, from, to, target int) int {
 
 // replacement is a Decoration.Replace drawn in its range's columns on a row.
 type replacement struct {
-	deco          *Decoration
-	row, line     int
-	leftCol, cols int
+	deco      *Decoration
+	row, line int
+	x, w      float32
 }
 
 // replacementList is the replacements of the rows made, in order. A range
@@ -274,6 +274,7 @@ type replacement struct {
 func (e *ed) replacementList() []replacement {
 	e.textRev.Get()
 	e.marksRev.Get()
+	e.geoRev.Get()
 	if !e.hasShapes {
 		return nil
 	}
@@ -296,6 +297,10 @@ func (e *ed) replacementList() []replacement {
 		if len(shapes) == 0 {
 			continue
 		}
+		rowEnd := min(dr.end, len(l))
+		start := min(max(dr.start, 0), rowEnd)
+		ascii := rowIsRenderedASCII(l, start, rowEnd, shapes)
+		cw := e.lineCharW(dr.line)
 		inlays := e.inlaysIn(dr.line)
 		base := -1
 		for _, sh := range shapes {
@@ -303,7 +308,7 @@ func (e *ed) replacementList() []replacement {
 				continue
 			}
 			// A range split by soft wrap hides its text and shows no view.
-			if sh.from < dr.start || sh.to > dr.end {
+			if sh.from < start || sh.to > rowEnd {
 				continue
 			}
 			left := colOf(l, shapes, inlays, e.st.tab, sh.from, edgeChar)
@@ -311,16 +316,21 @@ func (e *ed) replacementList() []replacement {
 			if cols <= 0 {
 				continue
 			}
-			if base < 0 {
-				base = colOf(l, shapes, inlays, e.st.tab, dr.start, edgeStart)
+			var x float32
+			if ascii {
+				if base < 0 {
+					base = colOf(l, shapes, inlays, e.st.tab, start, edgeStart)
+				}
+				x = pad + float32(left-base)*cw
+			} else {
+				x = e.rowXAt(row, dr, l, shapes, inlays, sh.from, edgeChar)
 			}
-			leftCol := left - base
 			out = append(out, replacement{
-				deco:    sh.deco,
-				row:     row,
-				line:    dr.line,
-				leftCol: leftCol,
-				cols:    cols,
+				deco: sh.deco,
+				row:  row,
+				line: dr.line,
+				x:    x,
+				w:    float32(cols) * cw,
 			})
 		}
 	}
@@ -337,8 +347,7 @@ func (e *ed) replacementLayer() core.Node {
 			StyleFunc: func() core.Style {
 				e.textRev.Get()
 				r := rep()
-				cw := e.lineCharW(r.line)
-				return merge(at(pad+float32(r.leftCol)*cw, e.rowTop(r.row), float32(r.cols)*cw, e.rowHeight(r.row)),
+				return merge(at(r.x, e.rowTop(r.row), r.w, e.rowHeight(r.row)),
 					core.Style{Overflow: core.Hidden, Cursor: core.CursorDefault})
 			},
 			Children: []core.Node{deco.Replace},

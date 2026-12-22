@@ -37,6 +37,7 @@ type state struct {
 	disp                  *display
 	lastRowEdit           rowEdit
 	wrap                  int
+	wideCols              float32
 	blocks                []blockSpec
 	lineWrap              func(int) int
 	// lineInlays is each line's inlays, which soft wrap gives their columns.
@@ -62,7 +63,7 @@ func (s *state) primary() selection { return s.sels[len(s.sels)-1] }
 
 // relayout lays the text out again.
 func (s *state) relayout() {
-	s.disp = layout(s.r(), outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap, s.lineInlays)
+	s.disp = layoutWith(s.r(), outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap, s.lineInlays, s.wideCols)
 	s.lastRowEdit = rowEdit{full: true}
 }
 
@@ -489,7 +490,7 @@ func (s *state) afterEdit(changes []change) {
 		}
 	}
 	s.candOK = false
-	s.disp, s.lastRowEdit = s.disp.patch(s.r(), changes, outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap, s.lineInlays)
+	s.disp, s.lastRowEdit = s.disp.patchWith(s.r(), changes, outermost(s.folded), s.blocks, s.wrap, s.tab, s.lineWrap, s.lineInlays, s.wideCols)
 }
 
 // shiftBlocks shifts non-overlapping block line numbers through changes when
