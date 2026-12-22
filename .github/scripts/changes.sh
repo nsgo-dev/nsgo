@@ -1,5 +1,5 @@
 #!/bin/bash
-# Decides what a change can affect, for changes.yml, which documents each answer, and for the jobs that skip changes.yml on a pull request so as not to wait for a second runner (check.yml's Build and vet and test.yml's test), which run it in a step of their own. It writes each answer as key=value to $GITHUB_OUTPUT, or prints it when that is unset, and as NSGO_CHANGES_KEY=value to $GITHUB_ENV, for scoped.sh in the steps after it, from the change EVENT names: a pull_request's merge commit against its first parent, a merge_group's GROUP_BASE..GROUP_HEAD, and true for everything else.
+# Decides what a change can affect, for changes.yml, which documents each answer, and for the jobs that do not wait for changes.yml's runner (check.yml's primary and test.yml's test), which run it in a step of their own. It writes each answer as key=value to $GITHUB_OUTPUT, or prints it when that is unset, and as NSGO_CHANGES_KEY=value to $GITHUB_ENV, for scoped.sh in the steps after it, from the change EVENT names: a pull_request's merge commit against its first parent, a merge_group's GROUP_BASE..GROUP_HEAD, and true for everything else.
 set -euo pipefail
 : "${GITHUB_OUTPUT:=/dev/stdout}"
 : "${EVENT:=}"
@@ -42,11 +42,11 @@ apple=false
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   case "$path" in
-    # Apple's own code wins over the directories below, so a _darwin.go or .m anywhere runs the jobs.
+    # Apple's own code wins over the directories below, so a _darwin.go anywhere runs the jobs.
     internal/platform/macos/* | internal/platform/ios/* | internal/platform/apple/* | internal/platform/tvos/* | internal/platform/watchos/* | internal/platform/objcblock/* | \
-      *_darwin.go | *_darwin_*.go | *_ios.go | *_ios_*.go | *.m | *.h | *.swift)
+      *_darwin.go | *_darwin_*.go | *_ios.go | *_ios_*.go)
       apple=true ;;
-    # Code that only other platforms run, Android's Java and runtime included, and the docs. The untagged Go in these directories still compiles for macOS in check.yml's Build and vet job.
+    # Code that only other platforms run, Android's Java and runtime included, and the docs. The untagged Go in these directories still compiles for macOS in check.yml's vets.
     internal/platform/android/* | internal/platform/windows/* | internal/platform/linux/* | internal/platform/web/* | internal/platform/harmonyos/* | internal/platform/miniprogram/* | \
       docs/* | changelog.d/* | *.md)
       ;;
@@ -69,7 +69,7 @@ while IFS= read -r path; do
     # Windows's own code wins over the directories below, and cmd/nsgo, which the windows job tests, imports internal/platform/android/runtime.
     internal/platform/windows/* | internal/platform/android/runtime/* | *_windows.go | *_windows_*.go)
       windows=true ;;
-    # Code that only other platforms run, Android's Java and runtime included, and the docs. The untagged Go in these directories still compiles for Windows in check.yml's Build and vet job.
+    # Code that only other platforms run, Android's Java and runtime included, and the docs. The untagged Go in these directories still compiles for Windows in check.yml's vets.
     internal/platform/macos/* | internal/platform/ios/* | internal/platform/apple/* | internal/platform/tvos/* | internal/platform/watchos/* | internal/platform/objcblock/* | \
       internal/platform/android/* | internal/platform/linux/* | internal/platform/web/* | internal/platform/harmonyos/* | internal/platform/miniprogram/* | \
       docs/* | changelog.d/* | *.md)
@@ -114,18 +114,31 @@ if [ "$windows_ime" = false ]; then
 fi
 answer windows_ime "$windows_ime"
 
-# owners prints the platforms a path belongs to alone, docs for a docs file, and nothing for code that every platform shares: android, web and linux below are false only when every changed file is a docs file or another platform's alone. The tool embeds Android's runtime on every system, and a _linux.go file also builds for Android.
+# owners prints the platforms a path belongs to alone, docs for a docs file, and nothing for code that every platform shares: android, web and linux below are false only when every changed file is a docs file or another platform's alone.
+# Only a platform's directory or a file name the go command itself constrains, _GOOS, _GOOS_GOARCH or either with _test at its end, makes a file one platform's. No other extension does: internal/purego's and nativeext's headers serve several platforms, and steam_linux_runtime.go builds everywhere. The tool, whose cmd/ runs on one system to build for all of them and embeds Swift, Java and JavaScript, and the Android runtime it embeds are shared whatever their names. A _linux.go file also builds for Android.
 owners() {
   case "$1" in
-    "" | docs/* | changelog.d/* | *.md) echo docs ;;
-    internal/platform/android/runtime/*) ;;
-    internal/platform/macos/* | internal/platform/ios/* | internal/platform/apple/* | internal/platform/tvos/* | internal/platform/watchos/* | internal/platform/objcblock/* | \
-      *_darwin.go | *_darwin_*.go | *_ios.go | *_ios_*.go | *.m | *.h | *.swift)
-      echo apple ;;
-    internal/platform/windows/* | *_windows.go | *_windows_*.go) echo windows ;;
-    internal/platform/android/* | *_android.go | *_android_*.go) echo android ;;
-    internal/platform/linux/* | *_linux.go | *_linux_*.go) echo linux android ;;
-    internal/platform/web/* | internal/platform/miniprogram/* | internal/platform/harmonyos/* | *_js.go | *_js_*.go | *_wasm.go | *_wasm_*.go) echo web ;;
+    "" | docs/* | changelog.d/* | *.md) echo docs; return ;;
+    cmd/* | internal/platform/android/runtime/*) return ;;
+    internal/platform/macos/* | internal/platform/ios/* | internal/platform/apple/* | internal/platform/tvos/* | internal/platform/watchos/* | internal/platform/objcblock/*) echo apple; return ;;
+    internal/platform/windows/*) echo windows; return ;;
+    internal/platform/android/*) echo android; return ;;
+    internal/platform/linux/*) echo linux android; return ;;
+    internal/platform/web/* | internal/platform/miniprogram/* | internal/platform/harmonyos/*) echo web; return ;;
+    *.go) ;;
+    *) return ;;
+  esac
+  local name=${1%.go}
+  name=${name%_test}
+  if [[ $name =~ ^(.+)_(386|amd64|arm|arm64|loong64|ppc64|ppc64le|riscv64|s390x)$ ]]; then
+    name=${BASH_REMATCH[1]}
+  fi
+  case "$name" in
+    *_darwin | *_ios) echo apple ;;
+    *_windows) echo windows ;;
+    *_android) echo android ;;
+    *_linux) echo linux android ;;
+    *_js | *_wasm) echo web ;;
   esac
 }
 for platform in android web linux; do
