@@ -24,10 +24,10 @@ type packageOptions struct {
 
 func bindPackageFlags(fs *flag.FlagSet) *packageOptions {
 	o := &packageOptions{app: bindAppFlags(fs)}
-	fs.StringVar(&o.target, "target", "", "package for this `target` (supported: windows_x64, windows_arm64; default: the desktop target GOOS and GOARCH name)")
-	fs.StringVar(&o.from, "from", "", "packaged application `directory` containing the built executable and files")
-	fs.StringVar(&o.out, "o", "", "write the installer to this `file` (default: <slug>-<version>-windows-<arch>-setup.exe in the current directory)")
-	fs.StringVar(&o.exe, "exe", "", "executable `file` inside -from (default: <name>.exe)")
+	fs.StringVar(&o.target, "target", "", "package for this `target` (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64; default: the desktop target GOOS and GOARCH name)")
+	fs.StringVar(&o.from, "from", "", "packaged application `directory` (for macOS, an existing .app bundle; for Windows, the directory containing the built executable and files)")
+	fs.StringVar(&o.out, "o", "", "write the installer to this `file` (default: <slug>-<version>-macos-<arch>.dmg or <slug>-<version>-windows-<arch>-setup.exe in the current directory)")
+	fs.StringVar(&o.exe, "exe", "", "executable `file` inside -from on Windows (default: <name>.exe)")
 	return o
 }
 
@@ -53,8 +53,18 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 		return "", err
 	}
 	system, arch, _ := strings.Cut(target, "_")
-	if system != "windows" || (arch != "x64" && arch != "arm64") {
-		return "", fmt.Errorf("package: target %s is not supported (supported: windows_x64, windows_arm64)", target)
+	switch system {
+	case "macos":
+		if arch != "arm64" && arch != "x64" && arch != "universal" {
+			return "", fmt.Errorf("package: target %s is not supported (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64)", target)
+		}
+		return packageMacDMG(ctx, dir, fromDir, arch, o)
+	case "windows":
+		if arch != "x64" && arch != "arm64" {
+			return "", fmt.Errorf("package: target %s is not supported (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64)", target)
+		}
+	default:
+		return "", fmt.Errorf("package: target %s is not supported (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64)", target)
 	}
 	p, err := load(dir)
 	if err != nil {
@@ -127,6 +137,44 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 		detailIn(ctx, "signed %s", filepath.Base(setup))
 	}
 	return setup, nil
+}
+
+func packageMacDMG(ctx context.Context, dir, fromDir, arch string, o *packageOptions) (string, error) {
+	if o.exe != "" {
+		return "", errors.New("package: -exe applies only to Windows targets")
+	}
+	if !strings.EqualFold(filepath.Ext(fromDir), ".app") {
+		return "", fmt.Errorf("package: -from %q must be a macOS .app bundle directory", o.from)
+	}
+	plistPath := filepath.Join(fromDir, "Contents", "Info.plist")
+	if info, err := os.Stat(plistPath); err != nil || info.IsDir() {
+		return "", fmt.Errorf("package: -from %q is not a macOS .app bundle (missing Contents/Info.plist)", o.from)
+	}
+	p, err := load(dir)
+	if err != nil {
+		return "", err
+	}
+	p.Release = true
+	if o.app != nil {
+		if err := o.app.apply(p); err != nil {
+			return "", err
+		}
+	}
+	outPath := o.out
+	if outPath == "" {
+		outPath = dmgName(p, arch)
+	}
+	outPath, err = filepath.Abs(outPath)
+	if err != nil {
+		return "", err
+	}
+	if _, ok := pathInside(fromDir, outPath); ok {
+		return "", fmt.Errorf("package: -o %q cannot be inside -from %q", o.out, o.from)
+	}
+	if err := buildDMGTo(ctx, p, fromDir, outPath); err != nil {
+		return "", err
+	}
+	return outPath, nil
 }
 
 // pathInside returns path relative to root when path lies inside it. It compares directories as files rather than spellings, so a path that names root in another case on a case-insensitive file system, or through a link, still counts.

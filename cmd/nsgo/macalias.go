@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/binary"
-	"path/filepath"
+	"path"
 	"strings"
 	"unicode/utf16"
 )
@@ -88,7 +88,7 @@ func macAlias(a macAliasInfo) []byte {
 	extra(14, unicode(a.fileName))
 	extra(15, unicode(a.volume))
 	extra(18, []byte(a.path))
-	extra(19, []byte(filepath.Join("/Volumes", a.volume)))
+	extra(19, []byte(path.Join("/Volumes", a.volume)))
 	b = be.AppendUint16(b, 0xffff) // the end
 	b = be.AppendUint16(b, 0)
 	be.PutUint16(b[4:], uint16(len(b)))
