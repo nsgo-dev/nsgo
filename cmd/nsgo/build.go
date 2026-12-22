@@ -76,6 +76,7 @@ func buildAll(ctx context.Context, p *project) error {
 	if slices.ContainsFunc(buildTargets, androidTarget) {
 		warnAndroidRuntimeDrift(ctx, p)
 	}
+	warnFourthVersionNumber(ctx, p, buildTargets)
 	if p.buildAll {
 		// Say what all left out that the build does not add.
 		var out []string

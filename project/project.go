@@ -1379,8 +1379,7 @@ func (c *Config) VersionCode() int {
 	return VersionCode(c.Version)
 }
 
-// VersionCode turns a version like 1.2.3 into Android's integer code, 10203. A
-// version that is not dotted numbers codes as 1.
+// VersionCode turns a version like 1.2.3 into Android's integer code, 10203. It leaves out a fourth number. A version that is not dotted numbers codes as 1.
 func VersionCode(version string) int {
 	parts := strings.Split(version, ".")
 	if len(parts) > 3 {
