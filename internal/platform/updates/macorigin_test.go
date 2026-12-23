@@ -70,6 +70,56 @@ func TestMacOriginReportsTheBundleAndWhetherItMayBeReplaced(t *testing.T) {
 	}
 }
 
+func TestMacOriginNamesNix(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := "/nix/store/0c8x1m-hello-1.0/Applications/Hello.app"
+	for exe, path := range map[string]string{
+		app + "/Contents/MacOS/Hello":           app,
+		"/nix/store/0c8x1m-hello-1.0/bin/hello": "/nix/store/0c8x1m-hello-1.0/bin/hello",
+	} {
+		want := driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "Nix", Package: "hello-1.0", Path: path}
+		if got := MacOrigin(exe); got != want {
+			t.Errorf("MacOrigin(%q) = %+v, want %+v", exe, got, want)
+		}
+	}
+	// nix-darwin and Home Manager copy apps out of the store, Home Manager into a folder the user can write.
+	for _, folder := range []string{"Nix Apps", "Home Manager Apps"} {
+		exe := macApp(t, filepath.Join(dir, "Applications", folder))
+		want := driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "Nix", Writable: true, Path: filepath.Join(dir, "Applications", folder, "Hello.app")}
+		if got := MacOrigin(exe); got != want {
+			t.Errorf("%s: MacOrigin = %+v, want %+v", folder, got, want)
+		}
+	}
+	// Another folder of the user's stays a bundle the app replaces.
+	if got := MacOrigin(macApp(t, filepath.Join(dir, "Applications", "Tools"))); got.Kind != driver.UpdateOriginBundle || !got.Writable {
+		t.Errorf("a bundle in the user's folder: %+v", got)
+	}
+}
+
+func TestResolveMacLeavesNixCopiesToNix(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := macApp(t, filepath.Join(dir, "Applications", "Home Manager Apps"))
+	direct := Config{Channel: "direct", Manifest: "https://example.com/nsgo-update.yaml", ManifestKey: "key", Target: "macos_universal"}
+	none := func(driver.UpdateOrigin) driver.UpdateAction { return driver.UpdateActionNone }
+	for _, c := range []Config{direct, {Channel: "none"}} {
+		c = ResolveMac(c, exe, none)
+		if s := c.State(false); s.Managed != driver.UpdateManagedStore || s.Store != "Nix" || c.Checks(false) {
+			t.Errorf("%s channel: %+v, checks %v", c.Channel, s, c.Checks(false))
+		}
+	}
+	// A policy cannot have the app replace a bundle Nix owns, writable or not.
+	c := ResolveMac(direct, exe, func(driver.UpdateOrigin) driver.UpdateAction { return driver.UpdateActionReplace })
+	if c.Action != driver.UpdateActionPage || !c.PageOnly {
+		t.Errorf("replacing Nix's copy: %+v", c)
+	}
+}
+
 func TestResolveMacAsksThePolicyOnlyForBuildsReadingTheManifest(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

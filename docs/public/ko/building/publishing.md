@@ -168,7 +168,7 @@ Linux, Windows, macOS, Android는 `nsgo-update.yaml`과 그 패키지를 먼저 
 | `steam` | Steam | Steam이 업데이트([디포](stores.md#steam-디포)) |
 | `none` | Linux 배포판과 다시 패키징하는 사람 | 아무것도 안 함 |
 
-직접 배포 빌드를 스토어에 올리지 마세요. 직접 배포 릴리스는 `dist/releases`에 Homebrew cask와 winget 매니페스트도 씁니다. 스토어, Flatpak, TestFlight가 설치한 앱은 업데이트를 그쪽에 맡깁니다.
+직접 배포 빌드를 스토어에 올리지 마세요. 직접 배포 릴리스는 `dist/releases`에 Homebrew cask와 winget 매니페스트도 씁니다. 스토어, Flatpak, Nix, TestFlight가 설치한 앱은 업데이트를 그쪽에 맡깁니다.
 
 ### Linux의 사본
 

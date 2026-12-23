@@ -34,8 +34,8 @@ type Config struct {
 	PageOnly bool
 	// Store is what installed the app and updates it in nsgo.yaml's
 	// place, as the backend finds as the app starts: Google Play or
-	// another store on Android, on Linux and Windows the package manager, sandbox or setup the
-	// update policy leaves the copy to (ResolveLinux, ResolveWindows), TestFlight on
+	// another store on Android, on Linux, Windows and macOS the package manager, sandbox or setup the
+	// update policy leaves the copy to (ResolveLinux, ResolveWindows, ResolveMac), TestFlight on
 	// iOS. Store installs read no release manifest; Google Play supports manual native checks.
 	Store string
 	// Origin is what Linux and Windows found out about where the copy came from, and

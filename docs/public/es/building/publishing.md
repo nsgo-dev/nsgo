@@ -168,7 +168,7 @@ El canal decide quién actualiza la app. `-channel` sustituye a `updates.channel
 | `steam` | Steam | Steam ([depots](stores.md#depots-de-steam)) |
 | `none` | Distribuciones de Linux y reempaquetadores | Nada |
 
-Nunca subas una compilación directa a una tienda. Las versiones directas también escriben un cask de Homebrew y un manifiesto de winget en `dist/releases`. Una app instalada por una tienda, Flatpak o TestFlight deja las actualizaciones en sus manos.
+Nunca subas una compilación directa a una tienda. Las versiones directas también escriben un cask de Homebrew y un manifiesto de winget en `dist/releases`. Una app instalada por una tienda, Flatpak, Nix o TestFlight deja las actualizaciones en sus manos.
 
 ### Copias en Linux
 

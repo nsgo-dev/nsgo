@@ -35,13 +35,8 @@ func linuxOriginOf(exe, appImage, sandbox string) (in driver.UpdateOrigin, known
 		in.Kind, in.Path, in.Writable = driver.UpdateOriginAppImage, appImage, dirWritable(appImage)
 		return in, true
 	}
-	for _, store := range []struct{ prefix, manager string }{{"/nix/store/", "Nix"}, {"/gnu/store/", "Guix"}} {
-		if rest, ok := strings.CutPrefix(exe, store.prefix); ok {
-			dir, _, _ := strings.Cut(rest, "/")
-			_, name, _ := strings.Cut(dir, "-")
-			in.Kind, in.Manager, in.Package = driver.UpdateOriginPackage, store.manager, name
-			return in, true
-		}
+	if in, ok := storeOriginOf(exe); ok {
+		return in, true
 	}
 	if before, rest, ok := strings.Cut(exe, "/Cellar/"); ok && strings.Contains(before, "linuxbrew") {
 		name, _, _ := strings.Cut(rest, "/")
@@ -50,6 +45,18 @@ func linuxOriginOf(exe, appImage, sandbox string) (in driver.UpdateOrigin, known
 		return in, true
 	}
 	return in, false
+}
+
+// storeOriginOf is the copy at path in the read-only store of Nix or Guix, or ok false when path lies in neither.
+func storeOriginOf(path string) (in driver.UpdateOrigin, ok bool) {
+	for _, store := range []struct{ prefix, manager string }{{"/nix/store/", "Nix"}, {"/gnu/store/", "Guix"}} {
+		if rest, ok := strings.CutPrefix(path, store.prefix); ok {
+			dir, _, _ := strings.Cut(rest, "/")
+			_, name, _ := strings.Cut(dir, "-")
+			return driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: store.manager, Package: name, Path: path}, true
+		}
+	}
+	return driver.UpdateOrigin{}, false
 }
 
 // dirWritable reports whether this process may create and rename files in the directory holding path (or its symlink target, which ReplaceAppImage replaces in place).

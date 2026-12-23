@@ -168,7 +168,7 @@ Kênh quyết định ai cập nhật ứng dụng. `-channel` ghi đè `updates
 | `steam` | Steam | Steam lo ([depot](stores.md#depot-steam)) |
 | `none` | Bản phân phối Linux và người đóng gói lại | Không gì |
 
-Đừng bao giờ tải bản build trực tiếp lên cửa hàng. Bản phát hành trực tiếp cũng ghi Homebrew cask và manifest winget vào `dist/releases`. Ứng dụng được cài bởi cửa hàng, Flatpak hoặc TestFlight để việc cập nhật cho chúng.
+Đừng bao giờ tải bản build trực tiếp lên cửa hàng. Bản phát hành trực tiếp cũng ghi Homebrew cask và manifest winget vào `dist/releases`. Ứng dụng được cài bởi cửa hàng, Flatpak, Nix hoặc TestFlight để việc cập nhật cho chúng.
 
 ### Bản trên Linux
 

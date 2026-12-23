@@ -168,7 +168,7 @@ Linux、Windows、macOS、Android は `nsgo-update.yaml` とそのパッケー�
 | `steam` | Steam | Steam が更新（[デポ](stores.md#steam-デポ)） |
 | `none` | Linux ディストリビューションと再パッケージ化する人 | 何もしない |
 
-直接配布のビルドをストアにアップロードしないでください。直接配布のリリースは `dist/releases` に Homebrew の cask と winget のマニフェストも書きます。ストア、Flatpak、TestFlight がインストールしたアプリは、更新をそれらに任せます。
+直接配布のビルドをストアにアップロードしないでください。直接配布のリリースは `dist/releases` に Homebrew の cask と winget のマニフェストも書きます。ストア、Flatpak、Nix、TestFlight がインストールしたアプリは、更新をそれらに任せます。
 
 ### Linux のコピー
 

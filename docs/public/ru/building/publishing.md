@@ -168,7 +168,7 @@ Linux, Windows, macOS и Android читают `nsgo-update.yaml` и его па�
 | `steam` | Steam | Steam ([депо](stores.md#депо-steam)) |
 | `none` | Дистрибутивы Linux и перепаковщики | Ничего |
 
-Никогда не загружайте прямую сборку в магазин. Прямые выпуски также пишут Homebrew cask и манифест winget в `dist/releases`. Приложение, установленное магазином, Flatpak или TestFlight, оставляет обновления им.
+Никогда не загружайте прямую сборку в магазин. Прямые выпуски также пишут Homebrew cask и манифест winget в `dist/releases`. Приложение, установленное магазином, Flatpak, Nix или TestFlight, оставляет обновления им.
 
 ### Копии в Linux
 

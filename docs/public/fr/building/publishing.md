@@ -168,7 +168,7 @@ Le canal décide qui met à jour l'application. `-channel` remplace `updates.cha
 | `steam` | Steam | Steam s'en charge ([dépôts](stores.md#dépôts-steam)) |
 | `none` | Distributions Linux et réempaqueteurs | Rien |
 
-Ne téléversez jamais une compilation directe sur un store. Les publications directes écrivent aussi un cask Homebrew et un manifeste winget dans `dist/releases`. Une application installée par un store, Flatpak ou TestFlight lui laisse les mises à jour.
+Ne téléversez jamais une compilation directe sur un store. Les publications directes écrivent aussi un cask Homebrew et un manifeste winget dans `dist/releases`. Une application installée par un store, Flatpak, Nix ou TestFlight lui laisse les mises à jour.
 
 ### Copies sous Linux
 

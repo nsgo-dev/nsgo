@@ -169,7 +169,7 @@ Linux、Windows、macOS 和 Android 先通过 `updates.mirrors` 读取 `nsgo-upd
 | `steam` | Steam | 由 Steam 更新（[depot](stores.md#steam-depot)） |
 | `none` | Linux 发行版和重新打包者 | 不检查更新 |
 
-不要把直接分发的构建上传到商店。直接发布还会在 `dist/releases` 中写出 Homebrew cask 和 winget 清单。由商店、Flatpak 或 TestFlight 安装的应用会把更新交给它们。
+不要把直接分发的构建上传到商店。直接发布还会在 `dist/releases` 中写出 Homebrew cask 和 winget 清单。由商店、Flatpak、Nix 或 TestFlight 安装的应用会把更新交给它们。
 
 ### Linux 上的副本
 

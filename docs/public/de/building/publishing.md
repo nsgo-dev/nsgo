@@ -168,7 +168,7 @@ Der Kanal entscheidet, wer die App aktualisiert. `-channel` überschreibt `updat
 | `steam` | Steam | Steam ([Depots](stores.md#steam-depots)) |
 | `none` | Linux-Distributionen und Neupaketierer | Nichts |
 
-Lade nie einen Direkt-Build in einen Store hoch. Direkt-Releases schreiben auch einen Homebrew-Cask und ein winget-Manifest nach `dist/releases`. Eine App, die ein Store, Flatpak oder TestFlight installiert hat, überlässt ihm die Updates.
+Lade nie einen Direkt-Build in einen Store hoch. Direkt-Releases schreiben auch einen Homebrew-Cask und ein winget-Manifest nach `dist/releases`. Eine App, die ein Store, Flatpak, Nix oder TestFlight installiert hat, überlässt ihm die Updates.
 
 ### Linux-Kopien
 

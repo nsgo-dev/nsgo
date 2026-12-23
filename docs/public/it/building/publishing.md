@@ -168,7 +168,7 @@ Il canale decide chi aggiorna l'app. `-channel` sostituisce `updates.channel`:
 | `steam` | Steam | Steam ([depot](stores.md#depot-di-steam)) |
 | `none` | Distribuzioni Linux e reimpacchettatori | Nulla |
 
-Non caricare mai una build diretta su uno store. Le release dirette scrivono anche un cask Homebrew e un manifest winget in `dist/releases`. Un'app installata da uno store, Flatpak o TestFlight lascia a loro gli aggiornamenti.
+Non caricare mai una build diretta su uno store. Le release dirette scrivono anche un cask Homebrew e un manifest winget in `dist/releases`. Un'app installata da uno store, Flatpak, Nix o TestFlight lascia a loro gli aggiornamenti.
 
 ### Copie su Linux
 

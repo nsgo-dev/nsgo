@@ -168,7 +168,7 @@ Kanal menentukan siapa yang memperbarui aplikasi. `-channel` menimpa `updates.ch
 | `steam` | Steam | Steam yang mengurus ([depot](stores.md#depot-steam)) |
 | `none` | Distribusi Linux dan pengemas ulang | Tidak ada |
 
-Jangan pernah mengunggah build langsung ke toko. Rilis langsung juga menulis cask Homebrew dan manifest winget ke `dist/releases`. Aplikasi yang dipasang toko, Flatpak, atau TestFlight menyerahkan pembaruan kepada mereka.
+Jangan pernah mengunggah build langsung ke toko. Rilis langsung juga menulis cask Homebrew dan manifest winget ke `dist/releases`. Aplikasi yang dipasang toko, Flatpak, Nix, atau TestFlight menyerahkan pembaruan kepada mereka.
 
 ### Salinan di Linux
 

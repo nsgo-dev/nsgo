@@ -178,7 +178,7 @@ The channel decides who updates the app. `-channel` overrides `updates.channel`:
 | `steam` | Steam | Steam does ([depots](stores.md#steam-depots)) |
 | `none` | Linux distributions and repackagers | Nothing |
 
-Never upload a direct build to a store. Direct releases also write a Homebrew cask and a winget manifest into `dist/releases`. An app installed by a store, Flatpak or TestFlight leaves updates to it.
+Never upload a direct build to a store. Direct releases also write a Homebrew cask and a winget manifest into `dist/releases`. An app installed by a store, Flatpak, Nix or TestFlight leaves updates to it.
 
 ### Linux copies
 

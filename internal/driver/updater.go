@@ -40,7 +40,7 @@ type UpdateOrigin struct {
 	Kind UpdateOriginKind
 	// Manager names what owns the copy: dpkg, pacman, rpm, Nix, Guix, Homebrew, Flatpak or Snap, as each spells itself, or setup, NSGo's Windows setup; "" when nothing does, or nothing is known.
 	Manager string
-	// Package is the owning package's name, "" with no Manager: the app's ID for NSGo's Windows setup, the name of the key it registers the installation under.
+	// Package is the owning package's name, "" with no Manager or for a macOS app copied out of Nix's store: the app's ID for NSGo's Windows setup, the name of the key it registers the installation under.
 	Package string
 	// Direct reports that the owning package carries NSGo's direct-release marker, which nsgo build writes into the metadata of the direct channel's Debian and Arch packages and which a package rebuilt from their files does not inherit, and that NSGo's Windows setup, the direct channel's installer, installed the copy.
 	Direct bool

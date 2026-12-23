@@ -168,7 +168,7 @@ Kanal, uygulamayı kimin güncelleyeceğine karar verir. `-channel`, `updates.ch
 | `steam` | Steam | Steam günceller ([depolar](stores.md#steam-depoları)) |
 | `none` | Linux dağıtımları ve yeniden paketleyiciler | Hiçbir şey |
 
-Doğrudan bir derlemeyi asla bir mağazaya yüklemeyin. Doğrudan sürümler ayrıca `dist/releases` içine bir Homebrew cask'ı ve bir winget manifesti yazar. Bir mağaza, Flatpak veya TestFlight tarafından kurulan bir uygulama güncellemeleri ona bırakır.
+Doğrudan bir derlemeyi asla bir mağazaya yüklemeyin. Doğrudan sürümler ayrıca `dist/releases` içine bir Homebrew cask'ı ve bir winget manifesti yazar. Bir mağaza, Flatpak, Nix veya TestFlight tarafından kurulan bir uygulama güncellemeleri ona bırakır.
 
 ### Linux kopyaları
 
