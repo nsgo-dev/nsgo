@@ -46,6 +46,9 @@ type decor struct {
 	// inside the box; cover is the fill layer of an unshaped one.
 	covered bool
 	cover   objc.ID
+	// rimmed says layoutShape replaced layer's borderColor with the
+	// rim-blended color over the background.
+	rimmed bool
 	// covers is the color cover shows; recolor is the transition that
 	// fades it to a new one, while a new style draws.
 	covers  driver.Color
@@ -413,6 +416,9 @@ func coversShadows(layer objc.ID, vs *driver.ViewStyle, e *driver.Effects, bound
 // radius covers them, else a fill shape and a clip mask.
 func (d *decor) layoutShape(layer objc.ID, w, h float64, radii driver.Corners) {
 	vs := &d.vs
+	hadSublayerFill := d.fill != 0 || d.cover != 0
+	wasRimmed := d.rimmed
+	d.rimmed = false
 	if !d.shaped {
 		drop(&d.fill)
 		d.dropClip(layer)
@@ -435,13 +441,22 @@ func (d *decor) layoutShape(layer objc.ID, w, h float64, radii driver.Corners) {
 			d.covers = vs.Background
 			layer.Send(selSetBackgroundColor, uintptr(0))
 			if rimmed {
+				d.rimmed = true
 				c := CGColor(rim)
 				layer.Send(selSetBorderColor, c)
 				Release(c)
+			} else if wasRimmed {
+				setLayerColor(layer, selSetBorderColor, vs.BorderColor)
 			}
 		} else {
 			drop(&d.cover)
 			d.covers = vs.Background
+			if hadSublayerFill {
+				setLayerColor(layer, selSetBackgroundColor, vs.Background)
+			}
+			if wasRimmed {
+				setLayerColor(layer, selSetBorderColor, vs.BorderColor)
+			}
 		}
 		return
 	}

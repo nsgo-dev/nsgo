@@ -751,3 +751,102 @@ func TestInsertSublayerOrdered(t *testing.T) {
 		}
 	}
 }
+
+func TestRestyleRestoresLayerColorsAfterDecorSublayerDropped(t *testing.T) {
+	assertColor := func(t *testing.T, label string, got objc.ID, want driver.Color) {
+		t.Helper()
+		expected := CGColor(want)
+		defer Release(expected)
+		if got == 0 || !objc.Send[bool](got, sel("isEqual:"), expected) {
+			t.Errorf("%s = %#x, want %#x", label, got, want)
+		}
+	}
+	newLayer := func(t *testing.T) objc.ID {
+		t.Helper()
+		l := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+		t.Cleanup(func() {
+			ForgetDecor(l)
+			ForgetTransform(l)
+			l.Send(selRelease)
+		})
+		l.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 120, Height: 80}})
+		return l
+	}
+
+	bg := driver.RGB(0xfafafa)
+
+	t.Run("rimmed border removed", func(t *testing.T) {
+		layer := newLayer(t)
+		rimmed := driver.ViewStyle{Opacity: 1, Background: bg, BorderWidth: 1, BorderColor: driver.RGB(0xd0d0d0), CornerRadius: 14}
+		plain := driver.ViewStyle{Opacity: 1, Background: bg}
+
+		StyleLayer(layer, nil, &rimmed, 0)
+		if d := decors[layer]; d == nil || d.cover == 0 {
+			t.Fatal("expected rimmed style to use a cover sublayer")
+		}
+		if layer.Send(sel("backgroundColor")) != 0 {
+			t.Fatal("expected rimmed style to clear the host layer backgroundColor")
+		}
+
+		StyleLayer(layer, &rimmed, &plain, 0)
+		if d := decors[layer]; d != nil && d.cover != 0 {
+			t.Fatal("cover sublayer was not dropped after removing rim border")
+		}
+		assertColor(t, "layer.backgroundColor", layer.Send(sel("backgroundColor")), bg)
+	})
+
+	t.Run("outer shadow removed", func(t *testing.T) {
+		layer := newLayer(t)
+		shadowed := driver.ViewStyle{
+			Opacity: 1, Background: bg, CornerRadius: 12,
+			Effects: &driver.Effects{Shadows: []driver.BoxShadow{{Blur: 12, Color: driver.RGBA(0, 0.2)}}},
+		}
+		plain := driver.ViewStyle{Opacity: 1, Background: bg}
+
+		StyleLayer(layer, nil, &shadowed, 0)
+		if d := decors[layer]; d == nil || d.cover == 0 {
+			t.Fatal("expected outer shadow with opaque background to use a cover sublayer")
+		}
+
+		StyleLayer(layer, &shadowed, &plain, 0)
+		if d := decors[layer]; d != nil && d.cover != 0 {
+			t.Fatal("cover sublayer was not dropped after removing outer shadow")
+		}
+		assertColor(t, "layer.backgroundColor", layer.Send(sel("backgroundColor")), bg)
+	})
+
+	t.Run("shaped mixed corners removed", func(t *testing.T) {
+		layer := newLayer(t)
+		shaped := driver.ViewStyle{Opacity: 1, Background: bg, Corners: driver.Corners{TopLeft: 12, BottomRight: 4}}
+		plain := driver.ViewStyle{Opacity: 1, Background: bg}
+
+		StyleLayer(layer, nil, &shaped, 0)
+		if d := decors[layer]; d == nil || d.fill == 0 {
+			t.Fatal("expected mixed corners to use a shape fill sublayer")
+		}
+
+		StyleLayer(layer, &shaped, &plain, 0)
+		if d := decors[layer]; d != nil && d.fill != 0 {
+			t.Fatal("fill sublayer was not dropped after clearing mixed corners")
+		}
+		assertColor(t, "layer.backgroundColor", layer.Send(sel("backgroundColor")), bg)
+	})
+
+	t.Run("rim border color restored when corners flatten", func(t *testing.T) {
+		layer := newLayer(t)
+		border := driver.RGBA(0x000000, 0.25)
+		rimmed := driver.ViewStyle{Opacity: 1, Background: bg, BorderWidth: 1, BorderColor: border, CornerRadius: 14}
+		flat := driver.ViewStyle{Opacity: 1, Background: bg, BorderWidth: 1, BorderColor: border}
+
+		StyleLayer(layer, nil, &rimmed, 0)
+		rim, _, ok := rimmed.Rim()
+		if !ok {
+			t.Fatal("expected rimmed style to activate rim blending")
+		}
+		assertColor(t, "rimmed layer.borderColor", layer.Send(sel("borderColor")), rim)
+
+		StyleLayer(layer, &rimmed, &flat, 0)
+		assertColor(t, "flat layer.backgroundColor", layer.Send(sel("backgroundColor")), bg)
+		assertColor(t, "flat layer.borderColor", layer.Send(sel("borderColor")), border)
+	})
+}
