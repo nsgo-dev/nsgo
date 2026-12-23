@@ -8,10 +8,9 @@ import (
 	"net"
 )
 
-// useDNS sends the app's DNS queries to the servers the runtime reports. Android has no resolv.conf, so Go without cgo would ask localhost. Linked only into builds that use Go's net package (cmd/nsgo adds nsgo_android_dns when the app imports net).
+// useDNS sends the queries Go's resolver makes to the servers the runtime reports, as Android has no resolv.conf and Go's resolver would ask localhost. With cgo, Go resolves host names through bionic's getaddrinfo instead, which follows Private DNS and a VPN's DNS; SRV, TXT and other records, which Go always resolves itself, still reach these servers. Linked only into builds that use Go's net package (cmd/nsgo adds nsgo_android_dns when the app imports net).
 func useDNS() {
 	net.DefaultResolver = &net.Resolver{
-		PreferGo: true,
 		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
 			servers := dnsServers.Load()
 			if servers == nil || len(*servers) == 0 {
