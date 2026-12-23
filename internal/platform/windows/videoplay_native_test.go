@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -24,7 +26,37 @@ import (
 //go:embed testdata/video-controls.mp4
 var videoControlsClip []byte
 
+// warmMediaFoundation makes and closes a media engine before the app makes its own. A process's first engine loads Media Foundation, which on a loaded runner can outlast mediaCallWait, and the app then gives the video up.
+func warmMediaFoundation(t *testing.T) {
+	t.Helper()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := initCOM(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mfStarted(); err != nil {
+		t.Skip(err)
+	}
+	var attributes *comObject
+	if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attributes)), 2); failed(hr) || attributes == nil {
+		t.Fatal(hresultError("no media attributes", hr))
+	}
+	defer attributes.release()
+	notify := newNotify(&iidMediaEngineNotify, func(_, _, _ uintptr) {})
+	defer notify.release()
+	attributes.call(attributesSetUnknown, uintptr(unsafe.Pointer(&mfMediaEngineCallback)), notify.ptr())
+	attributes.call(attributesSetUINT32, uintptr(unsafe.Pointer(&mfMediaEngineOutputFormat)), dxgiFormatBGRA)
+	start := time.Now()
+	engine, err := newMediaEngineOn(0, attributes, 30*time.Second)
+	if err != nil {
+		t.Fatalf("the first media engine, after %v: %v", time.Since(start), err)
+	}
+	engine.close()
+	t.Logf("the first media engine took %v", time.Since(start))
+}
+
 func TestVideoControlsReportAndHoldPlayback(t *testing.T) {
+	warmMediaFoundation(t)
 	source := filepath.Join(t.TempDir(), "controls.mp4")
 	if err := os.WriteFile(source, videoControlsClip, 0600); err != nil {
 		t.Fatal(err)
