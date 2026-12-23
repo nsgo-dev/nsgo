@@ -1574,14 +1574,19 @@ func (w inlineView) Render(cx *core.Scope) core.Node {
 			}
 		},
 	}
-	view := core.View{OnPress: func(core.PressEvent) {
-		st := v.s.State()
+	press := func(core.PressEvent) {
 		if pos := w.pos(); pos >= 0 && isNodeSelectable(w.leaf) {
 			v.sinkRef.Focus()
-			v.s.Dispatch(st.Tr().SetSelection(NodeSelectionAt(st.Doc, pos)))
+			v.pressNode(pos, w.leaf)
 		}
-	}, Children: []core.Node{f(cx, props)}}
-	if !core.Untracked(cx, cx.Env().Desktop) {
+	}
+	view := core.View{Children: []core.Node{f(cx, props)}}
+	if core.Untracked(cx, cx.Env().Desktop) {
+		// On the press, not its release: a pointer that moves in between
+		// is the content's drag.
+		view.OnPressDown = press
+	} else {
+		view.OnPress = press
 		view.OnLongPress = func(core.PressEvent) {
 			st := v.s.State()
 			if pos := w.pos(); pos >= 0 && isNodeSelectable(w.leaf) {

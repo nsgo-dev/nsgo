@@ -19,7 +19,8 @@ const (
 	edgeRamp         = 80.0
 )
 
-// pressState is a drag's: where it started and by what unit.
+// pressState is a drag's: where it started and by what unit, 0 while no
+// press selects, such as one a plugin took.
 type pressState struct {
 	dragging bool
 	unit     int
@@ -27,7 +28,10 @@ type pressState struct {
 	// from and to are what the press selected, for a drag by words or
 	// blocks.
 	from, to int
-	last     core.Point
+	// node says the press selected the node from from to to, which stays
+	// selected until the pointer gets past it.
+	node bool
+	last core.Point
 	// mod held, a drag across blocks covers them whole on release.
 	mod bool
 }
@@ -240,17 +244,22 @@ func (v *rv) flushSink(composed bool) {
 	st := v.s.State()
 	sel := st.Selection
 	mapped := v.held && st.Doc == v.sinkDoc && held == v.sinkText
-	from, to := 0, 0
+	from, to, found := sel.From(), sel.To(), true
 	if mapped {
 		// An edit of an inline object's text, such as a mention's, takes
 		// the whole object.
 		from, to = v.sinkPos(utf16Len(held[:start]), false), v.sinkPos(utf16Len(held[:len(held)-end]), true)
+	} else if removed != "" {
+		from, found = v.beforeCaret(removed)
 	}
 	switch {
-	case !mapped:
-		for range utf8.RuneCountInString(removed) {
-			v.s.HandleKey("Backspace")
+	// The document never held what the sink lost, such as text it refused:
+	// a deletion is the user's Backspace all the same.
+	case !found:
+		if added == "" {
+			v.backspace()
 		}
+	case !mapped && removed == "":
 	// A Backspace of one character is the keymap's first, which may undo
 	// an input rule.
 	case added == "" && utf8.RuneCountInString(removed) == 1 && sel.Empty() && sel.Head() == to && v.s.HandleKey("Backspace"):
@@ -286,6 +295,23 @@ func (v *rv) flushSink(composed bool) {
 	if !reported {
 		v.fieldSel = caret
 	}
+}
+
+// beforeCaret is where removed, which the sink lost, starts in the document
+// when it is what stands before the caret there.
+func (v *rv) beforeCaret(removed string) (int, bool) {
+	sel, ok := v.s.State().Selection.(*TextSelection)
+	if !ok || sel.Cursor() == nil {
+		return 0, false
+	}
+	r := sel.Cursor()
+	text, atoms := inlineText(r.Parent(), spokenInline)
+	text = editsink.Sanitize(text, v.cx.Env().OS())
+	at := atoms.textOffset(r.ParentOffset)
+	if !strings.HasSuffix(text[:byteAt(text, at)], removed) {
+		return 0, false
+	}
+	return r.Start(r.Depth) + atoms.docOffset(at-utf16Len(removed)), true
 }
 
 // sinkBlock places a textblock in the sink's text: the UTF-16 offset of
@@ -951,6 +977,7 @@ func (v *rv) pressDown(pt core.Point, clicks int, mods core.Modifiers) {
 	// Focus is applied after layout. Queue it during the press, while
 	// the click still lets a confined editor take focus.
 	defer v.sinkRef.Focus()
+	v.press = pressState{}
 	x, y := float64(pt.X), float64(pt.Y)
 	pos, ok := v.PosAtCoords(x, y)
 	if !ok {
@@ -973,7 +1000,7 @@ func (v *rv) pressDown(pt core.Point, clicks int, mods core.Modifiers) {
 		}
 	}
 	if l := v.leafAt(x, y); l != nil && isNodeSelectable(l.nowNode) {
-		v.s.Dispatch(st.Tr().SetSelection(NodeSelectionAt(st.Doc, l.pos)))
+		v.pressNode(l.pos, l.nowNode)
 		return
 	}
 	r := st.Doc.Resolve(pos)
@@ -998,15 +1025,52 @@ func (v *rv) pressDown(pt core.Point, clicks int, mods core.Modifiers) {
 	v.dispatchPointerSelection(st, sel)
 }
 
+// pressNode selects the node n at pos, which a press landed on.
+func (v *rv) pressNode(pos int, n *Node) {
+	st := v.s.State()
+	v.press = pressState{unit: 1, anchor: pos, from: pos, to: pos + n.NodeSize(), node: true}
+	v.s.Dispatch(st.Tr().SetSelection(NodeSelectionAt(st.Doc, pos)))
+}
+
+// onPressedNode reports whether a drag at pt, by the caret pos, has not got
+// past the node its press selected: a pointer that wobbles between a press
+// and its release leaves the node selected.
+func (v *rv) onPressedNode(pt core.Point, pos int) bool {
+	if !v.press.node {
+		return false
+	}
+	n := v.s.State().Doc.NodeAt(v.press.from)
+	if n == nil || !isNodeSelectable(n) || n.NodeSize() != v.press.to-v.press.from {
+		// An edit during the drag took it away.
+		v.press.node = false
+		return false
+	}
+	if n.IsInline() {
+		return pos >= v.press.from && pos <= v.press.to
+	}
+	l := v.leafAt(float64(pt.X), float64(pt.Y))
+	return l != nil && l.pos == v.press.from
+}
+
 func (v *rv) extendTo(pt core.Point) {
 	pos, ok := v.PosAtCoords(float64(pt.X), float64(pt.Y))
 	if !ok {
 		return
 	}
 	st := v.s.State()
+	if v.onPressedNode(pt, pos) {
+		if sel := NodeSelectionAt(st.Doc, v.press.from); !sel.Eq(st.Selection) {
+			v.s.Dispatch(st.Tr().SetSelection(sel))
+		}
+		return
+	}
 	r := st.Doc.Resolve(pos)
 	from, to := v.press.from, v.press.to
 	anchor, head := v.press.anchor, pos
+	if v.press.node {
+		// Text selected from the node covers it whichever way it goes.
+		anchor, head = sweepSelection(from, to, pos, pos)
+	}
 	if v.press.unit > 1 && r.Parent().InlineContent() {
 		a, z := r.Start(r.Depth), r.End(r.Depth)
 		if v.press.unit == 2 {
@@ -1023,6 +1087,9 @@ func (v *rv) extendTo(pt core.Point) {
 // dragMove extends the selection to pt and, near or past the viewport's
 // edges, scrolls on a timer and extends it again, faster the farther out.
 func (v *rv) dragMove(pt core.Point) {
+	if v.press.unit == 0 {
+		return
+	}
 	v.press.dragging, v.press.last = true, pt
 	v.extendTo(pt)
 	if v.stop == nil && v.edgeSpeed() != 0 {
