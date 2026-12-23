@@ -79,6 +79,11 @@ type NodeView func(cx *core.Scope, props NodeProps) core.Node
 // scroll view, the app styling every part (Classes, Styles), with typing,
 // input methods composing in the line, selections by press and drag, keys
 // through the session's keymaps, and tables' handles while they can be edited.
+//
+// Without a height in its style it is as tall as its document, growing and
+// shrinking with each edit: MaxHeight stops it there, the document scrolling
+// inside from then on, and MinHeight keeps it at least that tall. A height or
+// FlexGrow gives it a fixed box the document scrolls in.
 type View struct {
 	// Editor is the session it shows; without one it makes its own of
 	// StarterKit and TableKit from Markdown.
@@ -107,6 +112,21 @@ type View struct {
 	OnSelectionChange func(s Selection)
 	// OnPasteFiles receives pasted files and images, which insert nothing.
 	OnPasteFiles func(paths []string)
+	// OnFileDrop, OnFileDragEnter and OnFileDragLeave are its view's, as a
+	// core.View's: files dropped on it, which insert nothing.
+	OnFileDrop      func(uris []string)
+	OnFileDragEnter func()
+	OnFileDragLeave func()
+	// OnTableMenu receives a press of a table's grip let go without a drag,
+	// after it selected its column or row, for the app's own menu there.
+	OnTableMenu func(TableMenu)
+	// OnScroll receives where the document is as it scrolls inside the
+	// editor, as a core.Scroll's.
+	OnScroll func(core.ScrollEvent)
+	// OnContentSizeChange receives the size of the laid-out document, without
+	// the Content part's padding, after a layout that changed it. It does not
+	// follow the editor's own height.
+	OnContentSizeChange func(core.Size)
 	// ScrollMargin keeps a revealed selection or position this far clear
 	// of the viewport's edges, such as below a header floating over the
 	// editor, as ProseMirror's scrollMargin; it never moves the content.
@@ -121,14 +141,17 @@ type View struct {
 	AutoCapitalize core.AutoCapitalize
 	// NoAutoCorrect turns the system's autocorrection off, as core.Input's.
 	NoAutoCorrect bool
-	Label         string
-	Classes       Classes
-	Styles        Styles
-	StylesFunc    func() Styles
-	Class         string
-	Style         core.Style
-	StyleFunc     func() core.Style
-	TestID        string
+	// InputAccessoryViewID names the InputAccessoryView shown above the
+	// software keyboard while the editor has the focus, as core.Input's.
+	InputAccessoryViewID string
+	Label                string
+	Classes              Classes
+	Styles               Styles
+	StylesFunc           func() Styles
+	Class                string
+	Style                core.Style
+	StyleFunc            func() core.Style
+	TestID               string
 	// OnLayout and Tooltip are its view's, as a core.View's.
 	OnLayout func(core.Bounds)
 	Tooltip  core.Node
@@ -177,13 +200,46 @@ func (r *Ref) Blur() {
 	}
 }
 
-// RevealPosition scrolls pos into view; to the vertical middle of the
-// viewport when center is true, else to the nearest edge.
-func (r *Ref) RevealPosition(pos int, center bool) {
+// RevealPosition scrolls the document to pos, and the scroll views around the
+// editor to show it there, once layout settles: to where align says, the start
+// when it is core.ScrollAlignDefault, as Reveal's vertical alignment.
+func (r *Ref) RevealPosition(pos int, align core.ScrollAlignment, animated bool) {
 	if r == nil || r.v == nil {
 		return
 	}
-	r.v.scheduleReveal(revealReq{pending: true, pos: pos, center: center})
+	if align == core.ScrollAlignDefault {
+		align = core.ScrollAlignStart
+	}
+	r.v.scheduleReveal(revealReq{kind: revealPos, pos: pos, align: align, animated: animated})
+}
+
+// ScrollOffset is how far the document is scrolled inside the editor, which
+// ScrollTo takes back.
+func (r *Ref) ScrollOffset() core.Point {
+	if r == nil || r.v == nil {
+		return core.Point{}
+	}
+	return core.Point{Y: r.v.scrollY.GetUntracked()}
+}
+
+// ScrollTo scrolls the document so its offset is at, as far as it goes, once
+// layout settles.
+func (r *Ref) ScrollTo(at core.Point, animated bool) {
+	if r == nil || r.v == nil {
+		return
+	}
+	r.v.scheduleReveal(revealReq{kind: revealOffsetY, y: at.Y, animated: animated})
+}
+
+// TableMenu is a press of a table's grip (View.OnTableMenu).
+type TableMenu struct {
+	// Table is the position before the table, which the table commands take.
+	Table int
+	// Row or Column is the grip's, the other -1.
+	Row, Column int
+	// Bounds is the grip's box in the surface, for an Overlay's
+	// AnchorBounds or Scope.PopupMenu.
+	Bounds core.Bounds
 }
 
 // block is a document's block as the view holds it: a view keyed by id,
@@ -413,32 +469,44 @@ func (p View) Render(cx *core.Scope) core.Node {
 		v.geo.Get()
 		v.viewport.Get()
 		cx.Untrack(func() {
-			if v.revealReq.pending && !v.revealScheduled {
+			if v.revealReq.kind != revealNone && !v.revealScheduled {
 				v.applyReveal()
 			}
 		})
 	})
+	v.followShrinks()
+	v.reportContentSize()
 	role, label := core.RoleGroup, p.Label
 	if v.access != nil {
 		// Only the focused field speaks the document.
 		role, label = core.RoleNone, ""
 	}
+	style, styleFunc := rootStyle(p)
 	return core.View{
-		Class: p.Class, Style: core.Style{Overflow: core.Hidden}.Merge(p.Style), StyleFunc: p.StyleFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
+		Class: p.Class, Style: style, StyleFunc: styleFunc, TestID: p.TestID, OnLayout: p.OnLayout, Tooltip: p.Tooltip,
 		Role: role, Label: label,
+		OnFileDrop: p.OnFileDrop, OnFileDragEnter: p.OnFileDragEnter, OnFileDragLeave: p.OnFileDragLeave,
 		Children: []core.Node{
-			v.sinkView(),
-			// A tap in the editor's text is the editor's: its own scroll view keeps the software keyboard the editor shows, which the default would put away and the editor bring back.
-			core.Scroll{Ref: v.vs, TestID: "rich-editor-scroll", Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: core.KeyboardTapsAlways},
-				Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-				OnScroll: func(e core.ScrollEvent) {
-					if !e.Stale {
-						v.scrollY.Set(e.Offset.Y)
-						v.link.hide()
-					}
-				},
-				OnLayout: func(b core.Bounds) { v.viewport.Set(b.Size) },
-				Children: []core.Node{v.contentBox()}},
+			// The box in the editor's padding: as tall as the document until the editor's style says else. It takes the width it is given and asks for none, so a long line never widens the editor. The sink stands in it, over the text it follows.
+			core.View{Style: core.Style{Position: core.Relative, FlexGrow: 1, Width: core.Pt(0), MinWidth: core.Pct(100)}, Children: []core.Node{
+				v.sinkView(),
+				// A tap in the editor's text is the editor's: its own scroll view keeps the software keyboard the editor shows, which the default would put away and the editor bring back.
+				core.Scroll{Ref: v.vs, TestID: "rich-editor-scroll", Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: core.KeyboardTapsAlways},
+					Style: core.Style{FlexGrow: 1},
+					OnScroll: func(e core.ScrollEvent) {
+						if !e.Stale {
+							v.scrollY.Set(e.Offset.Y)
+							v.link.hide()
+						}
+						if p.OnScroll != nil {
+							p.OnScroll(e)
+						}
+					},
+					// The user's scroll wins over a reveal still waiting for its place.
+					OnScrollDragStart: func(core.ScrollEvent) { v.revealReq = revealReq{} },
+					OnLayout:          func(b core.Bounds) { v.viewport.Set(b.Size) },
+					Children:          []core.Node{v.contentBox()}},
+			}},
 			v.bubbleMenu(),
 			v.linkHint(),
 			core.Show{When: func() bool { return v.focused.Get() && v.composing.Get() == "" }, Then: func(cx *core.Scope) core.Node {
@@ -447,6 +515,24 @@ func (p View) Render(cx *core.Scope) core.Node {
 			}},
 		},
 	}
+}
+
+// rootStyle is the editor's own box: one that grows starts from nothing
+// unless it says else, so its document never takes a share of the room from
+// what grows beside it.
+func rootStyle(p View) (core.Style, func() core.Style) {
+	style := core.Style{Overflow: core.Hidden}.Merge(p.Style)
+	grown := func(st core.Style) core.Style {
+		if st.FlexGrow > 0 && st.FlexBasis.IsAuto() && style.FlexBasis.IsAuto() {
+			st.FlexBasis = core.Pt(0)
+		}
+		return st
+	}
+	style = grown(style)
+	if p.StyleFunc == nil {
+		return style, nil
+	}
+	return style, func() core.Style { return grown(p.StyleFunc()) }
 }
 
 func (v *rv) newBlock(n *Node, parent *block) *block {
@@ -942,7 +1028,7 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 		v.touchFollow()
 	})
 	if scrolled {
-		v.scheduleReveal(revealReq{pending: true, follow: true})
+		v.scheduleReveal(revealReq{kind: revealHead, align: core.ScrollAlignNearest})
 	}
 	if v.p.OnChange != nil && st.Doc != v.lastDoc {
 		v.p.OnChange(st.Revision)
@@ -1626,7 +1712,7 @@ func (v *rv) contentBox() core.Node {
 	desktop := core.Untracked(v.cx, v.cx.Env().Desktop)
 	box := core.View{Ref: v.content, TestID: "rich-editor-content", Class: v.p.Classes.Content, NoFocus: true,
 		StyleFunc: func() core.Style {
-			return core.Style{Position: core.Relative, MinHeight: core.Pt(v.viewport.Get().Height), Cursor: core.CursorText}.Merge(v.looks.Get().Content)
+			return core.Style{Position: core.Relative, FlexGrow: 1, Cursor: core.CursorText}.Merge(v.looks.Get().Content)
 		},
 		OnLayout: func(core.Bounds) { v.geo.Update(func(i int) int { return i + 1 }) },
 	}

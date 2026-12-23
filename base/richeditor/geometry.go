@@ -503,14 +503,30 @@ func (v *rv) SelectionRect() (Rect2, bool) {
 	return Rect2{x0, y0, x1 - x0, y1 - y0}, true
 }
 
-// revealReq describes a pending vertical scroll reveal in the editor's scroll
-// view: either following the selection head (from Transaction.ScrollIntoView)
-// or targeting an explicit document position (from Ref.RevealPosition).
+// revealKind is what a pending scroll shows.
+type revealKind uint8
+
+const (
+	revealNone revealKind = iota
+	// revealHead is the selection's head, wherever it is by then.
+	revealHead
+	// revealPos is the document position pos.
+	revealPos
+	// revealOffsetY is the scroll offset y.
+	revealOffsetY
+)
+
+// revealReq is a pending scroll of the editor's scroll view, and of the ones
+// around it unless inside says else: following the selection's head (from
+// Transaction.ScrollIntoView), or to a position or offset (from
+// Ref.RevealPosition and Ref.ScrollTo).
 type revealReq struct {
-	pending bool
-	follow  bool
-	pos     int
-	center  bool
+	kind     revealKind
+	pos      int
+	y        core.Points
+	align    core.ScrollAlignment
+	animated bool
+	inside   bool
 }
 
 // scheduleReveal records req and schedules applyReveal after the next layout
@@ -531,11 +547,102 @@ func (v *rv) scheduleReveal(req revealReq) {
 	})
 }
 
+// followShrinks keeps the caret in view as the editor's box gets shorter, as
+// when the software keyboard opens over the page, but never brings back a
+// caret the user scrolled out of view. It leaves the scroll views around the
+// editor alone: an editor as tall as its document gets shorter with every
+// line deleted, wherever the user reads.
+func (v *rv) followShrinks() {
+	last := core.Points(0)
+	v.cx.Effect(func() {
+		height := v.viewport.Get().Height
+		before := last
+		last = height
+		if height <= 0 || height >= before {
+			return
+		}
+		v.cx.Untrack(func() {
+			if !v.focused.Get() || v.revealReq.kind != revealNone {
+				return
+			}
+			r, ok := v.CoordsAtPos(v.s.State().Selection.Head())
+			top := v.contentTop() + r.Y - float64(v.scrollY.Get())
+			if ok && top+r.Height > 0 && top < float64(before) {
+				v.scheduleReveal(revealReq{kind: revealHead, align: core.ScrollAlignNearest, inside: true})
+			}
+		})
+	})
+}
+
+// reportContentSize gives OnContentSizeChange the document's size: the width
+// it is laid out at, to the end of its last block, as the content box itself
+// is at least as tall as the viewport.
+func (v *rv) reportContentSize() {
+	if v.p.OnContentSizeChange == nil {
+		return
+	}
+	last := core.Size{}
+	report := func() {
+		inner, ok := v.content.ContentBox()
+		kids := v.root.kids.Get()
+		if !ok || len(kids) == 0 {
+			return
+		}
+		end, ok := v.boxOf(kids[len(kids)-1])
+		if !ok {
+			return
+		}
+		size := core.Size{Width: inner.Size.Width, Height: max(core.Points(end.Y+end.Height)-inner.Origin.Y, 0)}
+		if size.Width > 0 && size != last {
+			last = size
+			v.p.OnContentSizeChange(size)
+		}
+	}
+	v.cx.Effect(func() {
+		v.geo.Get()
+		v.cx.Untrack(report)
+	})
+	v.cx.Effect(func() {
+		// A change is laid out by the next commit; one that only takes a
+		// block away moves nothing that reports it.
+		v.rev.Get()
+		v.cx.Untrack(func() {
+			v.content.Measure(func(_, _ core.Bounds, ok bool) {
+				if ok {
+					v.cx.Untrack(report)
+				}
+			})
+		})
+	})
+}
+
 func (v *rv) viewportHeight() float64 {
 	if f, ok := v.vs.Frame(); ok && f.Size.Height > 0 {
 		return float64(f.Size.Height)
 	}
 	return float64(v.viewport.GetUntracked().Height)
+}
+
+// contentTop is where the content box starts in its scroll view.
+func (v *rv) contentTop() float64 {
+	f, _ := v.content.Frame()
+	return float64(f.Origin.Y)
+}
+
+// scrollInside scrolls the document to y, as far as it goes, and returns
+// where that is.
+func (v *rv) scrollInside(y, height float64, animated bool) float64 {
+	if f, ok := v.content.Frame(); ok {
+		y = min(y, float64(f.Origin.Y+f.Size.Height)-height)
+	}
+	to := core.Points(max(y, 0))
+	if to != v.scrollY.GetUntracked() {
+		v.vs.ScrollTo(core.Point{Y: to}, animated)
+		if !animated {
+			v.scrollY.Set(to)
+		}
+	}
+	return float64(to)
 }
 
 // revealRect returns the content-space rectangle for pos, clamping out-of-range
@@ -562,15 +669,21 @@ func (v *rv) revealRect(pos int) (Rect2, bool) {
 
 // applyReveal scrolls the pending reveal target into view once layout has settled.
 func (v *rv) applyReveal() {
-	if !v.revealReq.pending {
+	req := v.revealReq
+	if req.kind == revealNone {
 		return
 	}
 	height := v.viewportHeight()
 	if height <= 0 {
 		return
 	}
-	pos := v.revealReq.pos
-	if v.revealReq.follow {
+	if req.kind == revealOffsetY {
+		v.revealReq = revealReq{}
+		v.scrollInside(float64(req.y), height, req.animated)
+		return
+	}
+	pos := req.pos
+	if req.kind == revealHead {
 		pos = v.s.State().Selection.Head()
 	}
 	r, ok := v.revealRect(pos)
@@ -580,38 +693,45 @@ func (v *rv) applyReveal() {
 		}
 		return
 	}
-	center := v.revealReq.center
 	v.revealReq = revealReq{}
 
-	cf, haveContent := v.content.Frame()
-	top := r.Y
-	if haveContent {
-		top += float64(cf.Origin.Y)
-	}
-	cur := v.scrollY.GetUntracked()
+	top := v.contentTop() + r.Y
+	at := float64(v.scrollY.GetUntracked())
 	m := v.p.ScrollMargin
-	to, ok := revealOffset(float64(cur), height, top, r.Height, center, float64(m.Top), float64(m.Bottom))
-	if !ok {
-		return
+	if to, ok := revealOffset(at, height, top, r.Height, req.align, float64(m.Top), float64(m.Bottom)); ok {
+		at = v.scrollInside(to, height, req.animated)
 	}
-	if haveContent {
-		to = min(to, max(float64(cf.Origin.Y+cf.Size.Height)-height, 0))
+	if !req.inside {
+		v.revealAround(r, top-at, height, req)
 	}
-	to = max(to, 0)
-	target := core.Points(to)
-	if target == cur {
-		return
-	}
-	v.vs.ScrollTo(core.Point{Y: target}, false)
-	v.scrollY.Set(target)
 }
 
+// revealAround scrolls the scroll views around the editor to r, now at top in
+// its own, so an editor as tall as its document follows its caret in the page.
+func (v *rv) revealAround(r Rect2, top, height float64, req revealReq) {
+	// Of several views of the session, the page follows the one with the
+	// focus, not each in turn.
+	if req.kind == revealHead && !v.focused.GetUntracked() && len(v.s.views) > 1 {
+		return
+	}
+	y0, y1 := max(top-revealClear, 0), min(top+r.Height+revealClear, height)
+	if y1 <= y0 {
+		return
+	}
+	v.vs.RevealBox(core.Bounds{Origin: core.Point{X: core.Points(r.X), Y: core.Points(y0)}, Size: core.Size{Width: core.Points(r.Width), Height: core.Points(y1 - y0)}},
+		core.RevealOptions{Vertical: req.align, Horizontal: core.ScrollAlignNearest, Animated: req.animated})
+}
+
+// revealClear is how far clear of the viewport's edges a reveal leaves what it
+// shows.
+const revealClear = 4
+
 // revealOffset is where a viewport height tall at y scrolls to show the box
-// from top, h tall: to its middle when center is true, else to the nearest
-// edge, four points clear of it, with marginTop and marginBottom kept clear
+// from top, h tall: to its start, middle or end as align says, else to the
+// nearest edge, revealClear of it, with marginTop and marginBottom kept clear
 // on top of that. Margins larger than the room the box leaves shrink in
-// proportion. ok is false when the box is in view already.
-func revealOffset(y, height, top, h float64, center bool, marginTop, marginBottom float64) (to float64, ok bool) {
+// proportion. ok is false when the box is where align says already.
+func revealOffset(y, height, top, h float64, align core.ScrollAlignment, marginTop, marginBottom float64) (to float64, ok bool) {
 	mt, mb := max(marginTop, 0), max(marginBottom, 0)
 	if room := max(height-h, 0); mt+mb > room {
 		scale := room / (mt + mb)
@@ -619,22 +739,26 @@ func revealOffset(y, height, top, h float64, center bool, marginTop, marginBotto
 	}
 	// Within the margins, as with none.
 	y, height = y+mt, height-mt-mb
-	const margin = 4
-	switch {
-	case center:
+	start, end := top-revealClear, top+h+revealClear-height
+	switch align {
+	case core.ScrollAlignStart:
+		to = start
+	case core.ScrollAlignCenter:
 		to = top + h/2 - height/2
-	case top-margin < y:
-		to = top - margin
-	case top+h+margin > y+height:
-		if h+2*margin > height {
-			to = top - margin
-		} else {
-			to = top + h + margin - height
-		}
+	case core.ScrollAlignEnd:
+		to = end
 	default:
-		return 0, false
+		switch {
+		case start < y:
+			to = start
+		case end > y:
+			// Taller than the viewport: its start.
+			to = min(start, end)
+		default:
+			return 0, false
+		}
 	}
-	return to - mt, true
+	return to - mt, to != y
 }
 
 // eachBlock calls f on every block under b in document order, until f

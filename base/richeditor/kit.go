@@ -692,6 +692,11 @@ type TableOptions struct {
 	CellMinWidth float64
 	// NotResizable keeps tables from resizing by their handles.
 	NotResizable, LastColumnNotResizable bool
+	// FullWidth keeps a table at least as wide as the text around it once
+	// every column has a width of its own: the last one takes the room the
+	// others leave. Without it such a table is as wide as its columns; one
+	// with a column of no width always fills the room.
+	FullWidth bool
 }
 
 // TableKit is tables with their commands and keys, outside StarterKit.

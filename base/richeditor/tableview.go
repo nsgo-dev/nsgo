@@ -38,6 +38,12 @@ func tableOptions(b *block) TableOptions {
 	return o.orDefault()
 }
 
+// stretchedColumn reports whether column i takes the room the others leave in
+// a full-width table: the last one, all the others sized.
+func stretchedColumn(o TableOptions, widths []float64, i int) bool {
+	return o.FullWidth && i == len(widths)-1 && !slices.Contains(widths[:i], 0)
+}
+
 // gridTracks are the table's columns: as wide as the cells say, at least the
 // least a cell takes, else a share; a resize in progress is previewed.
 func (v *rv) gridTracks(b *block) (core.GridTracks, core.GridTracks, bool) {
@@ -51,9 +57,13 @@ func (v *rv) gridTracks(b *block) (core.GridTracks, core.GridTracks, bool) {
 	cols := make([]string, len(widths))
 	fixed := true
 	for i, w := range widths {
-		if w > 0 {
+		switch {
+		case w > 0 && stretchedColumn(o, widths, i):
+			cols[i] = fmt.Sprintf("minmax(%gpx, 1fr)", max(w, o.CellMinWidth))
+			fixed = false
+		case w > 0:
 			cols[i] = fmt.Sprintf("%gpx", max(w, o.CellMinWidth))
-		} else {
+		default:
 			cols[i] = fmt.Sprintf("minmax(%gpx, 1fr)", o.CellMinWidth)
 			fixed = false
 		}
@@ -290,6 +300,11 @@ func (v *rv) resizeBand(b *block, geometry *core.Memo[tableGeometry], col bool, 
 					return
 				}
 				if col {
+					widths := ColumnWidths(b.nowNode)
+					if d.size <= start && d.index < len(widths) && stretchedColumn(o, widths, d.index) && start > max(widths[d.index], o.CellMinWidth)+0.5 {
+						// Drawn wider than its width to fill the table, it showed no narrower.
+						return
+					}
 					v.s.Run(SetColumnWidth(d.index, d.size, b.pos))
 				} else {
 					v.s.Run(SetRowHeight(d.index, d.size, b.pos))
@@ -336,8 +351,23 @@ func (v *rv) grip(b *block, geometry *core.Memo[tableGeometry], col bool, i func
 			v.s.Dispatch(st.Tr().SetSelection(RowSelection(r, r)))
 		}
 	}
-	grip := core.View{NoFocus: true, TestID: "rich-editor-table-grip", Class: v.p.Classes.TableGrip,
-		OnPress: func(core.PressEvent) { selectLine() },
+	ref := new(core.Ref)
+	menu := func() {
+		m, box := TableMenu{Table: b.pos, Row: -1, Column: -1}, TableMapOf(b.nowNode)
+		// What the selection's change appended may have taken its line.
+		lines, line := box.Height, &m.Row
+		if col {
+			lines, line = box.Width, &m.Column
+		}
+		bounds, ok := ref.Bounds()
+		if v.p.OnTableMenu == nil || !ok || i() >= lines || !slices.Contains(v.tables, b) {
+			return
+		}
+		*line, m.Bounds = i(), bounds
+		v.p.OnTableMenu(m)
+	}
+	grip := core.View{Ref: ref, NoFocus: true, TestID: "rich-editor-table-grip", Class: v.p.Classes.TableGrip,
+		OnPress: func(core.PressEvent) { selectLine(); menu() },
 		StyleFunc: func() core.Style {
 			g := geometry.Get()
 			if i() >= len(g.cols) && col || i() >= len(g.rows) && !col {

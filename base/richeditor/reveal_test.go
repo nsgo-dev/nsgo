@@ -58,12 +58,12 @@ func coordsAt(app *nsgotest.App, s *richeditor.Session, pos int) richeditor.Rect
 
 func TestRevealPositionNilAndUnmounted(t *testing.T) {
 	var nilRef *richeditor.Ref
-	nilRef.RevealPosition(1, true)
-	nilRef.RevealPosition(-5, false)
+	nilRef.RevealPosition(1, core.ScrollAlignCenter, false)
+	nilRef.RevealPosition(-5, core.ScrollAlignNearest, false)
 
 	var empty richeditor.Ref
-	empty.RevealPosition(1, true)
-	empty.RevealPosition(999, false)
+	empty.RevealPosition(1, core.ScrollAlignCenter, false)
+	empty.RevealPosition(999, core.ScrollAlignNearest, false)
 }
 
 func TestRevealPositionCenterAndClamping(t *testing.T) {
@@ -97,7 +97,7 @@ func TestRevealPositionCenterAndClamping(t *testing.T) {
 		t.Fatal("failed to find a paragraph visible near the bottom of the viewport")
 	}
 
-	app.Post(func() { ref.RevealPosition(nearBottom, true) })
+	app.Post(func() { ref.RevealPosition(nearBottom, core.ScrollAlignCenter, false) })
 	app.Settle()
 
 	if y := app.Find("id:rich-editor-scroll").Offset.Y; y <= 0 {
@@ -128,7 +128,7 @@ func TestRevealPositionCenterAndClamping(t *testing.T) {
 		t.Fatal("failed to find a paragraph visible near the top of the viewport")
 	}
 
-	app.Post(func() { ref.RevealPosition(nearTop, true) })
+	app.Post(func() { ref.RevealPosition(nearTop, core.ScrollAlignCenter, false) })
 	app.Settle()
 
 	if y := app.Find("id:rich-editor-scroll").Offset.Y; y >= scrollBefore {
@@ -141,7 +141,7 @@ func TestRevealPositionCenterAndClamping(t *testing.T) {
 
 	// Outline jump: passing a heading's block-start boundary position centers it.
 	headingStart, headingInside := blockPositions(s.State().Doc, 20)
-	app.Post(func() { ref.RevealPosition(headingStart, true) })
+	app.Post(func() { ref.RevealPosition(headingStart, core.ScrollAlignCenter, false) })
 	app.Settle()
 	gotCenter = pageCenterY(app, &ref, headingInside)
 	if math.Abs(gotCenter-vpCenter) > 1.5 {
@@ -149,14 +149,14 @@ func TestRevealPositionCenterAndClamping(t *testing.T) {
 	}
 
 	// Out-of-bounds negative position clamps cleanly to top scroll limit (0).
-	app.Post(func() { ref.RevealPosition(-50, true) })
+	app.Post(func() { ref.RevealPosition(-50, core.ScrollAlignCenter, false) })
 	app.Settle()
 	if y := app.Find("id:rich-editor-scroll").Offset.Y; y != 0 {
 		t.Fatalf("negative pos clamped offset.Y=%v, want 0", y)
 	}
 
 	// Out-of-bounds large position clamps cleanly to bottom scroll limit.
-	app.Post(func() { ref.RevealPosition(999999, true) })
+	app.Post(func() { ref.RevealPosition(999999, core.ScrollAlignCenter, false) })
 	app.Settle()
 	sv := app.Find("id:rich-editor-scroll")
 	maxY := max(sv.Content.Height-sv.Frame.Size.Height, 0)
@@ -182,7 +182,7 @@ func TestRevealPositionShortDocAndUnmount(t *testing.T) {
 	}, desktop())
 	app.Settle()
 
-	app.Post(func() { ref.RevealPosition(1, true) })
+	app.Post(func() { ref.RevealPosition(1, core.ScrollAlignCenter, false) })
 	app.Settle()
 	if y := app.Find("id:rich-editor-scroll").Offset.Y; y != 0 {
 		t.Fatalf("short doc scrolled to offset.Y=%v, want 0", y)
@@ -191,7 +191,7 @@ func TestRevealPositionShortDocAndUnmount(t *testing.T) {
 	// Unmounting the view turns subsequent RevealPosition calls into no-ops.
 	app.Post(func() { show.Set(false) })
 	app.Settle()
-	app.Post(func() { ref.RevealPosition(1, true) })
+	app.Post(func() { ref.RevealPosition(1, core.ScrollAlignCenter, false) })
 	app.Settle()
 }
 
@@ -226,7 +226,7 @@ func TestRevealPositionNearestEdge(t *testing.T) {
 
 	beforeOffset := app.Find("id:rich-editor-scroll").Offset.Y
 	beforeCmds := len(app.Find("id:rich-editor-scroll").Scrolls)
-	app.Post(func() { ref.RevealPosition(visibleNearBottom, false) })
+	app.Post(func() { ref.RevealPosition(visibleNearBottom, core.ScrollAlignNearest, false) })
 	app.Settle()
 	afterView := app.Find("id:rich-editor-scroll")
 	if afterView.Offset.Y != beforeOffset || len(afterView.Scrolls) != beforeCmds {
@@ -236,7 +236,7 @@ func TestRevealPositionNearestEdge(t *testing.T) {
 
 	// Offscreen below: reveals at the bottom edge (not centered).
 	_, farBelow := blockPositions(s.State().Doc, 28)
-	app.Post(func() { ref.RevealPosition(farBelow, false) })
+	app.Post(func() { ref.RevealPosition(farBelow, core.ScrollAlignNearest, false) })
 	app.Settle()
 	pb := pageBounds(app, &ref, farBelow)
 	bottomGap := (vpTop + vpHeight) - float64(pb.Origin.Y+pb.Size.Height)
@@ -246,7 +246,7 @@ func TestRevealPositionNearestEdge(t *testing.T) {
 
 	// Offscreen above: reveals at the top edge (not centered).
 	_, farAbove := blockPositions(s.State().Doc, 3)
-	app.Post(func() { ref.RevealPosition(farAbove, false) })
+	app.Post(func() { ref.RevealPosition(farAbove, core.ScrollAlignNearest, false) })
 	app.Settle()
 	pb = pageBounds(app, &ref, farAbove)
 	topGap := float64(pb.Origin.Y) - vpTop
@@ -279,7 +279,7 @@ func TestRevealPositionAfterHeightChanges(t *testing.T) {
 			tr := s.State().Tr().InsertText(longInsert, p5, p5)
 			s.Dispatch(tr)
 			targetAfter = tr.Mapping.Map(targetBefore, 1)
-			ref.RevealPosition(targetAfter, true)
+			ref.RevealPosition(targetAfter, core.ScrollAlignCenter, false)
 		})
 		app.Settle()
 
@@ -299,7 +299,7 @@ func TestRevealPositionAfterHeightChanges(t *testing.T) {
 		if wrappedEndCoords.Y <= p5StartCoords.Y+20 {
 			t.Fatalf("inserted text did not wrap onto later lines: startY=%v endY=%v", p5StartCoords.Y, wrappedEndCoords.Y)
 		}
-		app.Post(func() { ref.RevealPosition(wrappedEnd, true) })
+		app.Post(func() { ref.RevealPosition(wrappedEnd, core.ScrollAlignCenter, false) })
 		app.Settle()
 		gotCenter = pageCenterY(app, &ref, wrappedEnd)
 		if math.Abs(gotCenter-vpCenter) > 1.5 {
@@ -340,7 +340,7 @@ func TestRevealPositionAfterHeightChanges(t *testing.T) {
 
 		app.Post(func() {
 			imgHeight.Set(260)
-			ref.RevealPosition(targetPos, true)
+			ref.RevealPosition(targetPos, core.ScrollAlignCenter, false)
 		})
 		app.Settle()
 
@@ -362,7 +362,7 @@ func TestRevealPositionAfterHeightChanges(t *testing.T) {
 			v.AutoFocus = true
 			v.Styles.Content = core.Style{Padding: core.Symmetric(12, 16), Gap: 8}
 			v.OnChange = func(int) {
-				ref.RevealPosition(s.State().Selection.Head(), true)
+				ref.RevealPosition(s.State().Selection.Head(), core.ScrollAlignCenter, false)
 			}
 		}), desktop())
 		app.Settle()
@@ -383,7 +383,7 @@ func TestRevealPositionAfterHeightChanges(t *testing.T) {
 
 		gotCenter := pageCenterY(app, &ref, s.State().Selection.Head())
 		if math.Abs(gotCenter-vpCenter) > 1.5 {
-			t.Fatalf("after typing with OnChange RevealPosition(head, true), center=%v, want ~%v", gotCenter, vpCenter)
+			t.Fatalf("after typing with OnChange RevealPosition(head, core.ScrollAlignCenter, false), center=%v, want ~%v", gotCenter, vpCenter)
 		}
 	})
 }
@@ -402,7 +402,7 @@ func TestRevealPositionPreservesSelectionFocusUndoAndComposition(t *testing.T) {
 		t.Fatal("editor started focused unexpectedly")
 	}
 	_, farPos := blockPositions(s.State().Doc, 22)
-	app.Post(func() { ref.RevealPosition(farPos, true) })
+	app.Post(func() { ref.RevealPosition(farPos, core.ScrollAlignCenter, false) })
 	app.Settle()
 	if app.Find("role:textbox").Focused {
 		t.Fatal("RevealPosition focused an unfocused editor")
@@ -429,7 +429,7 @@ func TestRevealPositionPreservesSelectionFocusUndoAndComposition(t *testing.T) {
 	app.Settle()
 
 	_, otherPos := blockPositions(s.State().Doc, 18)
-	app.Post(func() { ref.RevealPosition(otherPos, true) })
+	app.Post(func() { ref.RevealPosition(otherPos, core.ScrollAlignCenter, false) })
 	app.Settle()
 
 	if !app.Find("role:textbox").Focused {
@@ -464,7 +464,7 @@ func TestRevealPositionPreservesSelectionFocusUndoAndComposition(t *testing.T) {
 	textDuringCompose := s.Text()
 
 	_, composeJump := blockPositions(s.State().Doc, 25)
-	app.Post(func() { ref.RevealPosition(composeJump, true) })
+	app.Post(func() { ref.RevealPosition(composeJump, core.ScrollAlignCenter, false) })
 	app.Settle()
 
 	if got := s.Text(); got != textDuringCompose {
@@ -507,7 +507,7 @@ func TestRevealPositionKeepsTheScrollMargin(t *testing.T) {
 	if under == 0 {
 		t.Fatal("failed to find a paragraph under the header")
 	}
-	app.Post(func() { ref.RevealPosition(under, false) })
+	app.Post(func() { ref.RevealPosition(under, core.ScrollAlignNearest, false) })
 	app.Settle()
 	if top := float64(pageBounds(app, &ref, under).Origin.Y); math.Abs(top-(vpTop+header+4)) > 1.5 {
 		t.Fatalf("revealed paragraph's top = %v, want %v, %d points below the viewport's top", top, vpTop+header+4, header+4)

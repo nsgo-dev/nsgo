@@ -36,7 +36,7 @@ type pressState struct {
 // methods, as the code Editor's.
 func (v *rv) sinkView() core.Node {
 	clear := core.RGBA(0xffffff, 0)
-	field := core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, AutoCapitalize: v.p.AutoCapitalize, NoAutoCorrect: v.p.NoAutoCorrect, Value: v.sink.Get, HideCaret: true,
+	field := core.Input{Ref: v.sinkRef, Label: v.p.Label, AutoFocus: v.p.AutoFocus, AutoCapitalize: v.p.AutoCapitalize, NoAutoCorrect: v.p.NoAutoCorrect, InputAccessoryViewID: v.p.InputAccessoryViewID, Value: v.sink.Get, HideCaret: true,
 		PasteBehavior: core.PasteReport, SubmitBehavior: core.SubmitBehaviorSubmit,
 		ReadonlyFunc: func() bool { v.rev.Get(); return !v.s.Editable() },
 		OnPaste:      v.pasted, OnEditAction: v.editAction, OnTextCommand: v.textCommand, OnChange: v.sinkChanged,
@@ -1043,6 +1043,10 @@ func (v *rv) edgeTick() {
 		y = min(y, float64(box.Size.Height)-float64(v.viewport.GetUntracked().Height))
 	}
 	y = max(y, 0)
+	if core.Points(y) == v.scrollY.GetUntracked() {
+		// At the document's end, or all of it shows: the next move starts it again.
+		return
+	}
 	v.vs.ScrollTo(core.Point{Y: core.Points(y)}, false)
 	v.press.last.Y += core.Points(y) - v.scrollY.GetUntracked()
 	v.scrollY.Set(core.Points(y))

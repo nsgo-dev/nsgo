@@ -42,8 +42,9 @@ type handleDrag struct {
 	anchor core.Point
 	// origin is the finger at grant, in the surface.
 	origin core.Point
-	// scroll is scrollY at grant (text moves under the finger as it scrolls).
-	scroll core.Points
+	// top is where the content box was in the surface at grant, as the editor
+	// and the page around it scroll text under the finger.
+	top core.Points
 }
 
 type menuKind uint8
@@ -498,11 +499,12 @@ func (v *rv) beginHandleDrag(edge handleEdge, page core.Point) {
 		fixed = SelectionNear(doc.Resolve(from), 1).Head()
 	}
 	v.closeEditMenu()
+	box, _ := v.content.Bounds()
 	v.touch.drag = &handleDrag{
 		fixed:  fixed,
 		anchor: core.Point{X: core.Points(caret.X), Y: core.Points(caret.Y + caret.Height/2)},
 		origin: page,
-		scroll: v.scrollY.GetUntracked(),
+		top:    box.Origin.Y,
 	}
 	v.bumpTouch()
 }
@@ -512,7 +514,8 @@ func (v *rv) handleDragTo(page core.Point) {
 		return
 	}
 	drag := *v.touch.drag
-	scrolled := v.scrollY.GetUntracked() - drag.scroll
+	box, _ := v.content.Bounds()
+	scrolled := drag.top - box.Origin.Y
 	at := core.Point{
 		X: drag.anchor.X + (page.X - drag.origin.X),
 		Y: drag.anchor.Y + (page.Y - drag.origin.Y) + scrolled,
