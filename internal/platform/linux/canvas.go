@@ -674,39 +674,6 @@ func (p *canvasPlayer) shadowed(draw func(cr uintptr)) {
 	draw(p.cr)
 }
 
-// boxBlur blurs an alpha mask with three box blurs each way, close to a
-// Gaussian of deviation sigma.
-func boxBlur(buf []byte, w, h, stride int, sigma float64) {
-	if sigma < 0.5 {
-		return
-	}
-	// Three boxes of width sqrt(12σ²/3 + 1) make a Gaussian of σ.
-	r := max(int(math.Round((math.Sqrt(4*sigma*sigma+1)-1)/2)), 1)
-	line := make([]int, max(w, h))
-	pass := func(get func(i int) byte, set func(i int, v byte), n int) {
-		for i := range n {
-			line[i] = int(get(i))
-		}
-		sum := 0
-		for i := -r; i <= r; i++ {
-			sum += line[min(max(i, 0), n-1)]
-		}
-		for i := range n {
-			set(i, byte(sum/(2*r+1)))
-			sum += line[min(i+r+1, n-1)] - line[max(i-r, 0)]
-		}
-	}
-	for range 3 {
-		for y := range h {
-			row := buf[y*stride:]
-			pass(func(i int) byte { return row[i] }, func(i int, v byte) { row[i] = v }, w)
-		}
-		for x := range w {
-			pass(func(i int) byte { return buf[i*stride+x] }, func(i int, v byte) { buf[i*stride+x] = v }, h)
-		}
-	}
-}
-
 // text draws one line of text at the op's point, moved by its alignment,
 // leaving the current path as it was.
 func (p *canvasPlayer) text(op *driver.DrawOp) {
