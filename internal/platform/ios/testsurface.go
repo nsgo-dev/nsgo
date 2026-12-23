@@ -1705,9 +1705,8 @@ func layersAnimating(layer objc.ID) bool {
 					}
 				}
 			}
-			// A caret's blink repeats "forever" as a huge count.
-			repeat, duration := objc.Send[float32](a, sel("repeatCount")), objc.Send[float64](a, sel("duration"))
-			if repeat < 1e6 && duration < 1e6 && !math.IsInf(duration, 0) {
+			// A caret's blink repeats "forever" as a huge count, and Core Animation can retain completed animations in animationKeys until the next commit.
+			if apple.AnimationEnding(layer, a) {
 				return true
 			}
 		}

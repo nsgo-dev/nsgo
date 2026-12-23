@@ -86,3 +86,68 @@ func TestSettleBoundsAnAppThatKeepsChanging(t *testing.T) {
 		t.Fatalf("Settle took %s over %d updates, want the five-second bound", elapsed, updates.Load())
 	}
 }
+
+func TestSecondWindowDoesNotStallAnimationSettling(t *testing.T) {
+	var dlgOpen *core.Signal[bool]
+	var count *core.Signal[int]
+	var win *core.Window
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		dlgOpen = core.NewSignal(cx, false)
+		count = core.NewSignal(cx, 0)
+		return core.View{
+			Style: core.Style{Padding: core.All(16), Gap: 8},
+			Children: []core.Node{
+				ui.Button{
+					TestID: "open-second",
+					Label:  "Open Second",
+					OnPress: func() {
+						win = cx.OpenWindow(core.WindowOptions{Title: "Second Window", Width: 480, Height: 360}, func(*core.Scope) core.Node {
+							return core.View{
+								Style:    core.Style{Padding: core.All(16)},
+								Children: []core.Node{core.Text{Content: "Secondary"}},
+							}
+						})
+					},
+				},
+				ui.Button{
+					TestID: "toggle-dlg",
+					Label:  "Dialog",
+					OnPress: func() {
+						dlgOpen.Set(!dlgOpen.Get())
+					},
+				},
+				ui.Button{
+					TestID: "bump",
+					Label:  "Bump",
+					OnPress: func() {
+						count.Set(count.Get() + 1)
+					},
+				},
+				ui.Dialog{
+					TestID:       "second-win-dlg",
+					Open:         dlgOpen.Get,
+					OnOpenChange: func(o bool, _ base.Reason) { dlgOpen.Set(o) },
+					Title:        "Confirm",
+				},
+			},
+		}
+	}, nsgotest.Size(600, 480))
+	t.Cleanup(func() {
+		if win != nil {
+			app.Post(func() { win.Close() })
+		}
+	})
+
+	app.Press("id:open-second")
+
+	start := time.Now()
+	app.Press("id:toggle-dlg")
+	app.Key("Escape")
+	app.Press("id:bump")
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("post-OpenWindow dialog + UI update stalled settling for %v", elapsed)
+	}
+	if app.Exists("id:second-win-dlg") {
+		t.Fatal("dialog stayed open after Escape")
+	}
+}

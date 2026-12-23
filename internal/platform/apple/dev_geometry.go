@@ -69,11 +69,74 @@ func LayerGeometryAnimating(layer objc.ID) bool { return layerGeometryAnimating(
 // LayerGeometryEnding reports finite geometry animations that an app test waits for, leaving endless keyframes out of its settling barrier.
 func LayerGeometryEnding(layer objc.ID) bool { return layerGeometryAnimating(layer, true) }
 
+// AnimationEnding reports whether animation on layer is a finite Core Animation
+// that has not yet passed its active duration in layer's local media time.
+// Core Animation can retain completed removedOnCompletion animations in
+// animationKeys on occluded or background windows until a later display commit;
+// checking local media time against beginTime + activeDuration avoids treating
+// already-finished animations as still running.
+func AnimationEnding(layer, animation objc.ID) bool {
+	return animationRunning(layer, animation, true)
+}
+
+func animationEndless(animation objc.ID) bool {
+	repeat := objc.Send[float32](animation, Sel("repeatCount"))
+	duration := objc.Send[float64](animation, Sel("duration"))
+	repeatDuration := objc.Send[float64](animation, Sel("repeatDuration"))
+	return repeat >= 1e6 || duration >= 1e6 || repeatDuration >= 1e6 ||
+		math.IsInf(float64(repeat), 0) || math.IsInf(duration, 0) || math.IsInf(repeatDuration, 0)
+}
+
+func animationRunning(layer, animation objc.ID, finite bool) bool {
+	if layer == 0 || animation == 0 {
+		return false
+	}
+	repeat := objc.Send[float32](animation, Sel("repeatCount"))
+	duration := objc.Send[float64](animation, Sel("duration"))
+	repeatDuration := objc.Send[float64](animation, Sel("repeatDuration"))
+	endless := repeat >= 1e6 || duration >= 1e6 || repeatDuration >= 1e6 ||
+		math.IsInf(float64(repeat), 0) || math.IsInf(duration, 0) || math.IsInf(repeatDuration, 0)
+	if finite && endless {
+		return false
+	}
+	if !endless {
+		begin := objc.Send[float64](animation, Sel("beginTime"))
+		speed := objc.Send[float32](animation, Sel("speed"))
+		if begin > 0 && speed > 0 && !math.IsNaN(begin) {
+			layerTime := objc.Send[float64](layer, Sel("convertTime:fromLayer:"), caCurrentMediaTime(), objc.ID(0))
+			active := repeatDuration
+			if active <= 0 {
+				dur := duration
+				if dur <= 0 {
+					// Core Animation's implicit default duration (kCATransactionAnimationDuration).
+					dur = 0.25
+				}
+				reps := float64(repeat)
+				if reps <= 0 {
+					reps = 1
+				}
+				active = dur * reps
+				if objc.Send[bool](animation, Sel("autoreverses")) {
+					active *= 2
+				}
+			}
+			if !math.IsNaN(layerTime) && !math.IsNaN(active) && layerTime >= begin+active/float64(speed) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func layerGeometryAnimating(layer objc.ID, finite bool) bool {
+	if layer == 0 {
+		return false
+	}
 	keys := layer.Send(Sel("animationKeys"))
 	for i, count := uint(0), keys.Send(Sel("count")); i < uint(count); i++ {
 		key := keys.Send(Sel("objectAtIndex:"), i)
-		if geometryAnimation(layer.Send(Sel("animationForKey:"), key), finite) {
+		anim := layer.Send(Sel("animationForKey:"), key)
+		if animationRunning(layer, anim, finite) && geometryAnimation(anim, finite) {
 			return true
 		}
 	}
@@ -81,21 +144,19 @@ func layerGeometryAnimating(layer objc.ID, finite bool) bool {
 }
 
 func geometryAnimation(animation objc.ID, finite bool) bool {
-	if finite {
-		repeat := objc.Send[float32](animation, Sel("repeatCount"))
-		duration := objc.Send[float64](animation, Sel("duration"))
-		repeatDuration := objc.Send[float64](animation, Sel("repeatDuration"))
-		if repeat >= 1e6 || duration >= 1e6 || repeatDuration >= 1e6 || math.IsInf(float64(repeat), 0) || math.IsInf(duration, 0) || math.IsInf(repeatDuration, 0) {
-			return false
-		}
+	if animation == 0 {
+		return false
 	}
-	if animation.Send(Sel("respondsToSelector:"), Sel("keyPath")) != 0 {
+	if finite && animationEndless(animation) {
+		return false
+	}
+	if objc.Send[bool](animation, Sel("respondsToSelector:"), Sel("keyPath")) {
 		path := GoString(animation.Send(Sel("keyPath")))
 		if strings.HasPrefix(path, "transform") || strings.HasPrefix(path, "position") || strings.HasPrefix(path, "bounds") || strings.HasPrefix(path, "anchorPoint") {
 			return true
 		}
 	}
-	if animation.Send(Sel("respondsToSelector:"), Sel("animations")) != 0 {
+	if objc.Send[bool](animation, Sel("respondsToSelector:"), Sel("animations")) {
 		children := animation.Send(Sel("animations"))
 		for i, count := uint(0), children.Send(Sel("count")); i < uint(count); i++ {
 			if geometryAnimation(children.Send(Sel("objectAtIndex:"), i), finite) {
