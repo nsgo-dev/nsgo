@@ -1,1 +1,3 @@
-- Added disk-backed `Scope.PickMedia` for picking images, videos, or mixed media from the photo library (#5168).
+### Added
+
+- Add disk-backed `Scope.PickMedia` for picking photos, videos, or mixed media. (#5168 by @rxliuli)
