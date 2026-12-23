@@ -214,8 +214,9 @@ type surface struct {
 	splits map[*splitView]bool
 	// commitPool drains Objective-C autoreleased objects created on the engine
 	// goroutine during each commit (BeginCommit/EndCommit).
-	commitPool apple.CommitPool
-	viewDrop   bool
+	commitPool     apple.CommitPool
+	viewDrop       bool
+	fileDropTarget *view
 	// shareWake schedules the App Group inbox when the containing app activates.
 	shareWake func()
 
@@ -2599,6 +2600,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemEvents:
 			v.events = it.Events
 			v.setViewDrag(it.Events.Has(driver.EventViewDrag))
+			if it.Events.Has(driver.EventFileDrop) {
+				s.ensureDropInteraction()
+			} else if s.fileDropTarget == v {
+				s.setFileDropTarget(nil)
+			}
 			if v.input != nil {
 				v.input.fs.Events = it.Events
 			}
@@ -2839,6 +2845,9 @@ func (s *surface) create(kind driver.ViewKind, id driver.NodeID) *view {
 
 // delete releases v; kept leaves its native where it is, going away.
 func (s *surface) delete(v *view, kept bool) {
+	if s.fileDropTarget == v {
+		s.setFileDropTarget(nil)
+	}
 	if ch := canvases.Load(); ch != nil {
 		ch.releaseView(v)
 	}

@@ -365,6 +365,9 @@ func (v *view) setEditor(multiline bool) {
 		tv.Send(sel("setTextContainerInset:"), edgeInsets{})
 		tv.Send(sel("textContainer")).Send(sel("setLineFragmentPadding:"), 0.0)
 		tv.Send(selSetDeleg, v.native)
+		if d := textDropDelegate(); d != 0 && objc.Send[bool](tv, sel("respondsToSelector:"), sel("setTextDropDelegate:")) {
+			tv.Send(sel("setTextDropDelegate:"), d)
+		}
 		label := objc.ID(apple.Class("UILabel")).Send(selNew)
 		label.Send(sel("setNumberOfLines:"), 0)
 		label.Send(selSetHidden, true)
@@ -375,6 +378,9 @@ func (v *view) setEditor(multiline bool) {
 	} else {
 		f := objc.ID(classField).Send(selNew)
 		f.Send(selSetDeleg, v.native)
+		if d := textDropDelegate(); d != 0 && objc.Send[bool](f, sel("respondsToSelector:"), sel("setTextDropDelegate:")) {
+			f.Send(sel("setTextDropDelegate:"), d)
+		}
 		const editingChanged = 1 << 17
 		f.Send(sel("addTarget:action:forControlEvents:"), v.native, selChanged, uint(editingChanged))
 		in.field = f
