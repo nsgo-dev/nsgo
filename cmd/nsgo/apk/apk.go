@@ -4,11 +4,15 @@
 // comes prebuilt from platform/android/runtime.
 package apk
 
-import "io"
+import (
+	"errors"
+	"io"
+)
 
-// Write writes a signed APK to w: template's manifest with m filled in,
+// Write writes an APK to w: template's manifest with m filled in,
 // then files, and the resource table the system expects, which holds the
 // launcher icon, app names, network policy and launch screen when m has them.
+// It signs the APK with key, or leaves it unsigned when key is nil.
 func Write(w io.Writer, template []byte, m Manifest, files []File, key *Key) error {
 	manifest, err := EncodeManifest(template, m)
 	if err != nil {
@@ -37,6 +41,13 @@ func Write(w io.Writer, template []byte, m Manifest, files []File, key *Key) err
 	all = append(all, File{Name: "resources.arsc", Data: resources(m), Stored: true})
 	zip, err := archive(all)
 	if err != nil {
+		return err
+	}
+	if key == nil {
+		if m.InstallChannel != "" {
+			return errors.New("an unsigned APK has no signing block to hold its install channel")
+		}
+		_, err = w.Write(zip)
 		return err
 	}
 	signed, err := signWithChannel(zip, key, m.InstallChannel)

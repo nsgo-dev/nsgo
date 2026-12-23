@@ -13,7 +13,7 @@ import (
 )
 
 // packageOptions configures nsgo package, which packages an already-built
-// application directory into a platform installer without rebuilding the app.
+// application directory into a platform's package without rebuilding the app.
 type packageOptions struct {
 	app    *appFlags
 	target string
@@ -24,15 +24,15 @@ type packageOptions struct {
 
 func bindPackageFlags(fs *flag.FlagSet) *packageOptions {
 	o := &packageOptions{app: bindAppFlags(fs)}
-	fs.StringVar(&o.target, "target", "", "package for this `target` (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64; default: the desktop target GOOS and GOARCH name)")
-	fs.StringVar(&o.from, "from", "", "packaged application `directory` (for macOS, an existing .app bundle; for Windows, the directory containing the built executable and files)")
-	fs.StringVar(&o.out, "o", "", "write the installer to this `file` (default: <slug>-<version>-macos-<arch>.dmg or <slug>-<version>-windows-<arch>-setup.exe in the current directory)")
-	fs.StringVar(&o.exe, "exe", "", "executable `file` inside -from on Windows (default: <name>.exe)")
+	fs.StringVar(&o.target, "target", "", "package for this `target` (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64, android_arm64, android_x64; default: the desktop target GOOS and GOARCH name)")
+	fs.StringVar(&o.from, "from", "", "packaged application `directory` (for macOS, an existing .app bundle; for Windows and Android, the directory containing the built executable and files)")
+	fs.StringVar(&o.out, "o", "", "write the package to this `file` (default: <slug>-<version>-macos-<arch>.dmg, <slug>-<version>-windows-<arch>-setup.exe or <slug>-<version>-android-<arch>.apk in the current directory)")
+	fs.StringVar(&o.exe, "exe", "", "executable `file` inside -from on Windows or Android (default: <name>.exe, or <name> for Android)")
 	return o
 }
 
-// packageCommand packages the prebuilt files in o.from into a platform
-// installer using the metadata in dir's nsgo.yaml (and any flag overrides).
+// packageCommand packages the prebuilt files in o.from into a macOS disk image,
+// a Windows installer or an Android APK using the metadata in dir's nsgo.yaml (and any flag overrides).
 func packageCommand(ctx context.Context, dir string, o *packageOptions) (string, error) {
 	if strings.TrimSpace(o.from) == "" {
 		return "", errors.New("package: -from is required")
@@ -53,18 +53,22 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 		return "", err
 	}
 	system, arch, _ := strings.Cut(target, "_")
+	const supported = "macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64, android_arm64, android_x64"
 	switch system {
 	case "macos":
 		if arch != "arm64" && arch != "x64" && arch != "universal" {
-			return "", fmt.Errorf("package: target %s is not supported (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64)", target)
+			return "", fmt.Errorf("package: target %s is not supported (supported: %s)", target, supported)
 		}
 		return packageMacDMG(ctx, dir, fromDir, arch, o)
-	case "windows":
+	case "windows", "android":
 		if arch != "x64" && arch != "arm64" {
-			return "", fmt.Errorf("package: target %s is not supported (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64)", target)
+			return "", fmt.Errorf("package: target %s is not supported (supported: %s)", target, supported)
 		}
 	default:
-		return "", fmt.Errorf("package: target %s is not supported (supported: macos_arm64, macos_x64, macos_universal, windows_x64, windows_arm64)", target)
+		return "", fmt.Errorf("package: target %s is not supported (supported: %s)", target, supported)
+	}
+	if o.exe == "." || o.exe == ".." || strings.ContainsAny(o.exe, "/\\\x00") {
+		return "", fmt.Errorf("package: -exe %q must be a filename in -from", o.exe)
 	}
 	p, err := load(dir)
 	if err != nil {
@@ -76,6 +80,9 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 			return "", err
 		}
 	}
+	if system == "android" {
+		return packageAndroid(ctx, p, fromDir, arch, o.exe, o.out)
+	}
 	if err := p.checkSigningWindows([]string{target}); err != nil {
 		return "", err
 	}
@@ -84,9 +91,6 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 		return "", err
 	}
 	if o.exe != "" {
-		if o.exe == "." || o.exe == ".." || strings.ContainsAny(o.exe, "/\\\x00") {
-			return "", fmt.Errorf("package: -exe %q must be a filename in -from", o.exe)
-		}
 		if err := validateWindowsFileName(o.exe); err != nil {
 			return "", fmt.Errorf("package: -exe: %w", err)
 		}
@@ -144,7 +148,7 @@ func packageCommand(ctx context.Context, dir string, o *packageOptions) (string,
 
 func packageMacDMG(ctx context.Context, dir, fromDir, arch string, o *packageOptions) (string, error) {
 	if o.exe != "" {
-		return "", errors.New("package: -exe applies only to Windows targets")
+		return "", errors.New("package: -exe applies only to Windows and Android targets")
 	}
 	if !strings.EqualFold(filepath.Ext(fromDir), ".app") {
 		return "", fmt.Errorf("package: -from %q must be a macOS .app bundle directory", o.from)

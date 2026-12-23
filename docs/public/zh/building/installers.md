@@ -19,6 +19,7 @@ order: 83
 - macOS 磁盘映像和 Windows 安装程序只用 Go 就能构建，无需挂载或 Xcode。Windows 安装程序支持应用的语言，接受 `/S` 静默安装和 `/D=<folder>` 指定目录。设置 `SOURCE_DATE_EPOCH` 时，相同输入生成完全一致的安装程序。
 - Windows 安装程序既不检查也不安装 WebView2 Runtime；网页视图需要它，Windows 11 自带。没有它时应用仍能启动，[网页视图会报告 `core.ErrWebEngineMissing`](../web-views.md#网页视图)。
 - `nsgo package -from DIR [dir]` 可以直接从其他方式（例如 Nix 或 `go build`）产出的目录打包 macOS `.dmg` 或 Windows `-setup.exe`，无需重新编译：`-target` 支持 `macos_arm64`、`macos_x64`、`macos_universal`、`windows_x64` 或 `windows_arm64`（默认跟随 `GOOS` 和 `GOARCH`），`-o` 指定输出路径。打包 macOS 目标时，`-from` 指向已有的 `.app` 包，可在 macOS、Linux 和 Windows 上运行，保留原 `.app` 及其代码签名不变，并应用与 `nsgo build` 相同的 Finder 窗口布局、`macos.dmg_background` 和 `macos.dmg_icon`。打包 Windows 目标时，`-exe` 指定可执行文件名（默认为 `<name>.exe`），配置[签名](signing.md#为-windows-包签名)后会在副本中签名而不改动 `DIR`。
+- `nsgo package -target android_arm64 -from DIR [dir]` 为同样方式构建的 Android 应用（或 `android_x64`）写出 APK：`DIR` 仅放可执行文件（默认为 `<name>`，或用 `-exe` 指定）、它加载的 `lib*.so` 库以及 `nsgo licenses -target android_arm64` 写出的 `THIRD_PARTY_NOTICES.txt`；应用的资源来自项目目录。用 `GOOS=android` 构建可执行文件，用到 Go 的 `net` 包时加上 `nsgo build` 会自动附加的 `-tags nsgo_android_dns`。`-build-number` 用作 `versionCode`。设置 `sign.keystore` 时为 APK [签名](signing.md)，未设置时保留未签名以便在别处用 `apksigner` 签名；相同输入生成一致的未签名 APK。
 - AppImage 需要 FUSE，并内嵌供 AppImageUpdate 使用的更新定位信息；请把它的 `.zsync` 一并上传。`linux.appimage_update` 可以指向别处。
 
 ## 图片与元数据
