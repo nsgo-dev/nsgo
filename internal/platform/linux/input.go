@@ -238,7 +238,7 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 		w.lastClick = target
 		clicks -= w.clickSkip
 	}
-	w.down = driver.Event{Modifiers: modifiers(state), Count: uint32(max(clicks, 1)), Page: at}
+	w.down = driver.Event{Modifiers: modifiers(state), Count: uint32(max(clicks, 1)), Page: at, Pointer: panPointerKind(touch, device)}
 	braked := false
 	if touch {
 		braked = w.touchDown(at)
@@ -273,6 +273,15 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 		w.contextMenu(at)
 		w.pressConsumed = true
 		return
+	}
+	if button == 1 && touch {
+		if w.touchSelectDown(at) {
+			w.cancelTouches()
+			w.pressConsumed = true
+			w.touching = nil
+			w.panning = nil
+			return
+		}
 	}
 	if button == 1 && !touch {
 		if took, onPress := w.selectPress(at, w.down.Modifiers, clicks); took || onPress {
@@ -417,6 +426,7 @@ func (w *window) pointerUp(at driver.Point) {
 	}
 	w.windowMove, w.dragOut.from = nil, nil // a press released short of GTK's drag threshold drags nothing later
 	w.selectUp()
+	w.touchSelectUp()
 	w.touch(w.fingers.Up(at))
 	w.cancelLongPress()
 	if w.pressedDown {
@@ -508,6 +518,10 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 	}
 	if w != nil && math.Hypot(offsetX, offsetY) > longPressSlop {
 		w.cancelLongPress()
+		w.cancelTouchSelect()
+	}
+	if w != nil && w.touchSelectDrag(driver.Point{X: w.down.Page.X + driver.Points(offsetX), Y: w.down.Page.Y + driver.Points(offsetY)}) {
+		return
 	}
 	if w != nil && w.selectDrag(driver.Point{X: w.down.Page.X + driver.Points(offsetX), Y: w.down.Page.Y + driver.Points(offsetY)}) {
 		return
@@ -549,6 +563,7 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 		g.active = true
 		w.pressConsumed = true
 		w.cancelLongPress()
+		w.cancelTouchSelect()
 		if w.pressedDown {
 			w.pressedDown = false
 			w.pressEdge(driver.EventPressUp, now)
@@ -579,6 +594,7 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 	w.endFloatingDrag()
 	w.windowMove = nil
 	w.selectUp()
+	w.touchSelectUp()
 	if w != nil && w.touchUp() {
 		return
 	}
@@ -613,6 +629,7 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 		g.active = true
 		w.pressConsumed = true
 		w.cancelLongPress()
+		w.cancelTouchSelect()
 		if w.pressedDown {
 			w.pressedDown = false
 			w.pressEdge(driver.EventPressUp, now)
