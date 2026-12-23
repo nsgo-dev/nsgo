@@ -35,6 +35,7 @@ type headlessGPU struct {
 	fbo, color, depth uint32
 	msaa              glgpu.SwapchainMSAA
 	width, height     int32
+	lost              bool // whether it reported GPUEventDeviceLost
 }
 
 var _ driver.GPUHeadless = (*headlessGPU)(nil)
@@ -344,12 +345,27 @@ func (h *headlessGPU) makeSurface(cfg driver.GPUViewConfig) error {
 		gl.BindTexture(glgpu.GLTexture2D, 0)
 		return t
 	}
+	outOfMemory := func() error {
+		if h.gl.RanOutOfMemory() {
+			return fmt.Errorf("OpenGL ran out of memory making the %dx%d surface", h.width, h.height)
+		}
+		return nil
+	}
+	if !h.gl.HasMemory() {
+		return outOfMemory()
+	}
 	h.color = texture(driver.GPUFormatRGBA8Unorm)
+	if err := outOfMemory(); err != nil {
+		return err
+	}
 	h.fbo = gl.GenFramebuffer()
 	gl.BindFramebuffer(glgpu.GLFramebuffer, h.fbo)
 	gl.FramebufferTexture2D(glgpu.GLFramebuffer, glgpu.GLColorAttachment0, glgpu.GLTexture2D, h.color, 0)
 	if depth.IsDepth() {
 		h.depth = texture(depth)
+		if err := outOfMemory(); err != nil {
+			return err
+		}
 		attach := uint32(glgpu.GLDepthAttachment)
 		if depth == driver.GPUFormatDepth24PlusStencil8 {
 			attach = glgpu.GLDepthStencilAttach
@@ -360,10 +376,10 @@ func (h *headlessGPU) makeSurface(cfg driver.GPUViewConfig) error {
 		return fmt.Errorf("OpenGL could not make the %dx%d surface (framebuffer status %#x)", h.width, h.height, status)
 	}
 	if cfg.SampleCount == 4 && h.gl.Features().MSAA4x {
-		_ = h.msaa.Ensure(gl, h.width, h.height, 4, driver.GPUFormatRGBA8Unorm, depth)
+		_ = h.msaa.Ensure(h.gl, h.width, h.height, 4, driver.GPUFormatRGBA8Unorm, depth)
 		gl.BindFramebuffer(glgpu.GLFramebuffer, h.fbo)
 	}
-	return nil
+	return outOfMemory()
 }
 
 // stop lets every OpenGL object and the context go, on the render goroutine.
@@ -433,6 +449,10 @@ func (h *headlessGPU) run(frame driver.GPUFrame) {
 	}
 	for _, rb := range readbacks {
 		h.emit(&driver.GPUEvent{Kind: driver.GPUEventReadback, Generation: h.gl.Generation(), ReadbackID: rb.ID, Pixels: rb.Pixels, Message: rb.ErrMsg})
+	}
+	if !h.lost && h.gl.RanOutOfMemory() {
+		h.lost = true
+		h.emit(&driver.GPUEvent{Kind: driver.GPUEventDeviceLost, Generation: h.gl.Generation(), LostReason: driver.GPULostOutOfMemory, Message: "OpenGL ran out of memory"})
 	}
 	for _, batch := range h.gl.DrainTimings(false) {
 		h.emit(&driver.GPUEvent{Kind: driver.GPUEventPassTimings, Generation: h.gl.Generation(), PassTimings: batch})

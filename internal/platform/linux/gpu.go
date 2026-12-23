@@ -116,7 +116,6 @@ var (
 	glDrawElementsIndirect            func(mode uint32, typ uint32, offset uintptr)
 	glGetIntegerv                     func(pname uint32, data *int32)
 	glGetString                       func(name uint32) uintptr
-	glGetError                        func() uint32
 	glGetGraphicsResetStatus          func() uint32
 	glGetGraphicsResetStatusARB       func() uint32
 	glGetGraphicsResetStatusEXT       func() uint32
@@ -264,7 +263,6 @@ func loadGPUFuncs() bool {
 			fn(&glDrawElementsInstanced, "glDrawElementsInstanced")
 			fn(&glGetIntegerv, "glGetIntegerv")
 			fn(&glGetString, "glGetString")
-			fn(&glGetError, "glGetError")
 
 			// API-specific depth range / base-vertex entry points.
 			opt(&glClearDepth, "glClearDepth")
@@ -1350,6 +1348,10 @@ func (g *glGPUView) ensureHDRTarget(pw, ph int) uint32 {
 	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMinFit, glgpu.GLNearest)
 	gl.TexParameteri(glgpu.GLTexture2D, glgpu.GLTextureMagFit, glgpu.GLNearest)
 	gl.BindTexture(glgpu.GLTexture2D, 0)
+	if g.ctx.RanOutOfMemory() {
+		gl.DeleteTexture(tex)
+		return 0
+	}
 
 	fbo := gl.GenFramebuffer()
 	gl.BindFramebuffer(glgpu.GLFramebuffer, fbo)
@@ -1411,6 +1413,11 @@ func gpuResizeCallback(area uintptr, width, height int32, data uintptr) {
 // cleanup, clears dead GL state, and emits GPUEventDeviceLost (when realized)
 // or GPUEventError (before first realization).
 func (w *window) handleGPURenderError(v *view, g *glGPUView, msg string) {
+	w.loseGPU(v, g, driver.GPULostReset, msg)
+}
+
+// loseGPU is handleGPURenderError for a device lost for reason.
+func (w *window) loseGPU(v *view, g *glGPUView, reason driver.GPUDeviceLostReason, msg string) {
 	frames := g.frames
 	g.frames = nil
 	completeGPUFrames(frames)
@@ -1428,7 +1435,7 @@ func (w *window) handleGPURenderError(v *view, g *glGPUView, msg string) {
 		linuxDispatchGPUEvent(w, v.id, &driver.GPUEvent{
 			Kind:       driver.GPUEventDeviceLost,
 			Generation: g.generation,
-			LostReason: driver.GPULostReset,
+			LostReason: reason,
 			Message:    msg,
 		})
 	} else {
@@ -1436,9 +1443,17 @@ func (w *window) handleGPURenderError(v *view, g *glGPUView, msg string) {
 	}
 }
 
-// checkGPUGraphicsReset polls glGetGraphicsResetStatus (when supported by the
-// active context) and transitions the view to device-lost on a non-zero status.
+// checkGPUGraphicsReset transitions the view to device-lost when OpenGL ran out of memory, or when
+// glGetGraphicsResetStatus (when supported by the active context) returns a non-zero status.
 func (w *window) checkGPUGraphicsReset(v *view, g *glGPUView) bool {
+	if g.ctx != nil && g.ctx.RanOutOfMemory() {
+		// The context lives on, so what the view holds in it goes first.
+		g.releaseHDRTarget()
+		g.msaa.Release(g.ctx.GL())
+		g.ctx.DestroyAll()
+		w.loseGPU(v, g, driver.GPULostOutOfMemory, "OpenGL ran out of memory")
+		return true
+	}
 	if g.resetStatus == nil {
 		return false
 	}
@@ -1495,7 +1510,7 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 	}
 	drawFBO := singleFBO
 	if g.cfg.SampleCount == 4 && g.ctx.Features().MSAA4x {
-		if msaaFBO := g.msaa.Ensure(g.ctx.GL(), int32(pw), int32(ph), 4, g.surfaceFormat, g.cfg.DepthFormat); msaaFBO != 0 {
+		if msaaFBO := g.msaa.Ensure(g.ctx, int32(pw), int32(ph), 4, g.surfaceFormat, g.cfg.DepthFormat); msaaFBO != 0 {
 			drawFBO = msaaFBO
 		}
 	} else if g.msaa.FBO() != 0 {
@@ -1550,6 +1565,10 @@ func gpuRenderCallback(area, context, data uintptr) uintptr {
 				},
 			})
 		}
+	}
+	if g.ctx.RanOutOfMemory() {
+		w.checkGPUGraphicsReset(v, g)
+		return 0
 	}
 	if g.hasRendered {
 		if drawFBO != singleFBO && !wroteSwapchain && !resolvedMSAA {

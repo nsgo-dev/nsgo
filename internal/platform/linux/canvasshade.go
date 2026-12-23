@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"runtime"
@@ -63,6 +64,7 @@ type canvasGLState struct {
 	programs map[*driver.ShaderProgram]*canvasGLProgram
 	textures map[*picture]*canvasGLTexture
 	pass     uint64
+	starved  bool // the last pass ran out of memory
 }
 
 var (
@@ -93,7 +95,7 @@ type canvasGLJob struct {
 
 type canvasGLReply struct {
 	rgba []byte
-	ok   bool
+	err  error
 }
 
 // More of GL's enumerations.
@@ -125,6 +127,7 @@ type canvasGLTexture struct {
 	used uint64
 }
 
+// init makes the objects every pass uses, in the context current.
 func (s *canvasGLState) init(es bool) {
 	s.es = es
 	s.programs = map[*driver.ShaderProgram]*canvasGLProgram{}
@@ -140,6 +143,25 @@ func (s *canvasGLState) init(es bool) {
 	}
 	glGenBuffers(1, &s.ubo)
 	glGenFramebuffers(1, &s.fbo)
+}
+
+// release lets go of what s holds in its context: the next pass starts
+// afresh.
+func (s *canvasGLState) release() {
+	for _, p := range s.programs {
+		if p != nil {
+			glDeleteProgram(p.prog)
+		}
+	}
+	for _, t := range s.textures {
+		glDeleteTextures(1, &t.id)
+	}
+	glDeleteTextures(1, &s.draw)
+	glDeleteFramebuffers(1, &s.fbo)
+	glDeleteBuffers(1, &s.ubo)
+	glDeleteBuffers(1, &s.vbo)
+	glDeleteVertexArrays(1, &s.vao)
+	*s = canvasGLState{es: s.es, starved: s.starved}
 }
 
 // canvasGL makes the display's context current once it exists, making it
@@ -228,8 +250,8 @@ func startHeadlessCanvasGL() chan canvasGLJob {
 			state.init(es)
 			started <- true
 			for job := range ch {
-				rgba, ok := state.renderPass(job.prog, job.w, job.h, job.vertices, job.vertexCount, job.pass, job.sources, false)
-				job.reply <- canvasGLReply{rgba: rgba, ok: ok}
+				rgba, err := state.renderPass(job.prog, job.w, job.h, job.vertices, job.vertexCount, job.pass, job.sources, false)
+				job.reply <- canvasGLReply{rgba: rgba, err: err}
 			}
 		}()
 		if <-started {
@@ -503,14 +525,29 @@ func (st *canvasGLState) trimTextures() {
 }
 
 // renderPass runs one canvas shader pass in st's current GL context and
-// returns its w by h premultiplied RGBA pixels.
-func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, vertices []float32, vertexCount int, pass *canvasshade.Pass, sources []*shadeSource, cacheTextures bool) ([]byte, bool) {
+// returns its w by h premultiplied RGBA pixels: none when it cannot, with
+// an error when OpenGL ran out of memory, which leaves st empty.
+func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, vertices []float32, vertexCount int, pass *canvasshade.Pass, sources []*shadeSource, cacheTextures bool) (rgba []byte, err error) {
 	if w <= 0 || h <= 0 || len(vertices) == 0 || vertexCount == 0 {
-		return nil, false
+		return nil, nil
+	}
+	if st.vao == 0 {
+		st.init(st.es)
+	}
+	outOfMemory := func() bool {
+		st.starved = glRanOutOfMemory()
+		if st.starved {
+			glBindFramebuffer(glFramebuffer, 0)
+			st.release()
+		}
+		return st.starved
 	}
 	prog := st.program(progDef)
 	if prog == nil {
-		return nil, false
+		if outOfMemory() {
+			return nil, errGLOutOfMemory
+		}
+		return nil, nil
 	}
 	st.pass++
 	sizes := make([][2]float64, prog.count)
@@ -531,8 +568,14 @@ func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, v
 	buf := make([]byte, max(prog.size, 16))
 	shaderir.PutLanes(buf, prog.offsets, prog.types, lanes, 4)
 
-	glBindFramebuffer(glFramebuffer, st.fbo)
-	if st.draw == 0 || st.w < w || st.h < h {
+	// Everything the pass allocates comes first, so that one question
+	// answers for all of it before anything is attached or drawn.
+	glBindBuffer(glUniformBuffer, st.ubo)
+	glBufferData(glUniformBuffer, len(buf), unsafe.Pointer(&buf[0]), glDynamicDraw)
+	glBindBuffer(glArrayBuffer, st.vbo)
+	glBufferData(glArrayBuffer, len(vertices)*4, unsafe.Pointer(&vertices[0]), glStreamDraw)
+	grown := st.draw == 0 || st.w < w || st.h < h
+	if grown {
 		if st.draw != 0 {
 			glDeleteTextures(1, &st.draw)
 		}
@@ -543,11 +586,17 @@ func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, v
 		glTexImage2D(glTexture2D, 0, glRGBA, st.w, st.h, 0, glRGBA, glUnsignedByte, nil)
 		glTexParameteri(glTexture2D, glMinFilter, glNearest)
 		glTexParameteri(glTexture2D, glMagFilter, glNearest)
+	}
+	if outOfMemory() {
+		return nil, errGLOutOfMemory
+	}
+	glBindFramebuffer(glFramebuffer, st.fbo)
+	if grown {
 		glFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, st.draw, 0)
 	}
 	if glCheckFramebufferStatus(glFramebuffer) != glFramebufferComplete {
 		glBindFramebuffer(glFramebuffer, 0)
-		return nil, false
+		return nil, nil
 	}
 	glViewport(0, 0, w, h)
 	glDisable(glScissorTest)
@@ -557,21 +606,21 @@ func (st *canvasGLState) renderPass(progDef *driver.ShaderProgram, w, h int32, v
 	glEnable(glBlend)
 	glBlendFuncSeparate(glOne, glOneMinusSrcAlpha, glOne, glOneMinusSrcAlpha)
 	glUseProgram(prog.prog)
-	glBindBuffer(glUniformBuffer, st.ubo)
-	glBufferData(glUniformBuffer, len(buf), unsafe.Pointer(&buf[0]), glDynamicDraw)
 	glBindBufferBase(glUniformBuffer, 0, st.ubo)
 	glBindVertexArray(st.vao)
-	glBindBuffer(glArrayBuffer, st.vbo)
-	glBufferData(glArrayBuffer, len(vertices)*4, unsafe.Pointer(&vertices[0]), glStreamDraw)
 	glDrawArrays(glTriangles, 0, int32(vertexCount))
 	glPixelStorei(glPackAlignment, 4)
-	rgba := make([]byte, int(w)*int(h)*4)
+	rgba = make([]byte, int(w)*int(h)*4)
 	glReadPixels(0, 0, w, h, glRGBA, glUnsignedByte, unsafe.Pointer(&rgba[0]))
+	// A driver may take memory only as it draws.
+	if outOfMemory() {
+		return nil, errGLOutOfMemory
+	}
 	glBindFramebuffer(glFramebuffer, 0)
 	if cacheTextures {
 		st.trimTextures()
 	}
-	return rgba, true
+	return rgba, nil
 }
 
 var (
@@ -655,9 +704,16 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 		sources[i] = src
 	}
 	vertices := pass.Pack(nil, true)
-	var rgba []byte
+	var (
+		rgba []byte
+		err  error
+	)
 	if p.w != nil {
-		rgba, ok = gdkCanvasGL.renderPass(sh.Program, w, h, vertices, len(pass.Vertices), &pass, sources, true)
+		starved := gdkCanvasGL.starved
+		rgba, err = gdkCanvasGL.renderPass(sh.Program, w, h, vertices, len(pass.Vertices), &pass, sources, true)
+		if err != nil && !starved {
+			logging.Errorf("nsgo: canvas shader: %v", err)
+		}
 	} else {
 		reply := make(chan canvasGLReply, 1)
 		headlessCh <- canvasGLJob{
@@ -671,9 +727,12 @@ func (p *canvasPlayer) shade(op *driver.DrawOp) bool {
 			reply:       reply,
 		}
 		res := <-reply
-		rgba, ok = res.rgba, res.ok
+		rgba, err = res.rgba, res.err
+		if err != nil && p.fail != nil {
+			p.fail(fmt.Errorf("linux: canvas shader: %w", err))
+		}
 	}
-	if !ok {
+	if rgba == nil {
 		return false
 	}
 

@@ -228,6 +228,7 @@ type canvasPlayer struct {
 	textContext      uintptr
 	resolveImage     func(driver.ImageSource) *imageSlot
 	resolveOffscreen func(*driver.OffscreenCanvas) *offscreenEntry
+	fail             func(error) // fails a windowless render
 	st               canvasState
 	stack            []canvasState
 	waited           bool

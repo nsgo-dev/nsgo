@@ -156,3 +156,40 @@ func TestLinuxGPUGraphicsResetStatusTriggersDeviceLost(t *testing.T) {
 		t.Errorf("reset message = %q, want mention of guilty context reset", emitted[0].Message)
 	}
 }
+
+// noMemoryGL is an OpenGL whose context has run out of memory. It has only what losing that context calls.
+type noMemoryGL struct {
+	glgpu.API
+	deleted []uint32
+}
+
+func (*noMemoryGL) GetError() uint32              { return 0x0505 }
+func (*noMemoryGL) GetIntegerv(uint32) int32      { return 0 }
+func (g *noMemoryGL) DeleteFramebuffer(id uint32) { g.deleted = append(g.deleted, id) }
+func (g *noMemoryGL) DeleteTexture(id uint32)     { g.deleted = append(g.deleted, id) }
+
+// TestLinuxGPUOutOfMemoryLosesTheDevice checks that a view whose OpenGL ran out of memory reports its device lost for that and frees what it held (#5489).
+func TestLinuxGPUOutOfMemoryLosesTheDevice(t *testing.T) {
+	var emitted []*driver.GPUEvent
+	prevDispatch := linuxDispatchGPUEvent
+	linuxDispatchGPUEvent = func(_ *window, _ driver.NodeID, ev *driver.GPUEvent) { emitted = append(emitted, ev) }
+	t.Cleanup(func() { linuxDispatchGPUEvent = prevDispatch })
+
+	gl := &noMemoryGL{}
+	g := &glGPUView{
+		ctx:        glgpu.NewContext(gl, true, 5, driver.DefaultGPULimits(), driver.GPUFeatures{}),
+		generation: 5,
+		realized:   true,
+		hdrFBO:     7,
+		hdrTex:     8,
+	}
+	if !(&window{}).checkGPUGraphicsReset(&view{id: 7}, g) {
+		t.Fatal("checkGPUGraphicsReset returned false for an OpenGL out of memory")
+	}
+	if g.realized || g.ctx != nil || len(gl.deleted) != 2 {
+		t.Errorf("realized %v, ctx %v, deleted %v, want the context dropped and 7 and 8 deleted", g.realized, g.ctx, gl.deleted)
+	}
+	if len(emitted) != 1 || emitted[0].Kind != driver.GPUEventDeviceLost || emitted[0].Generation != 5 || emitted[0].LostReason != driver.GPULostOutOfMemory {
+		t.Errorf("emitted %+v, want the device of generation 5 lost out of memory", emitted)
+	}
+}

@@ -3,6 +3,7 @@
 package linux
 
 import (
+	"errors"
 	"image"
 	"math"
 	"slices"
@@ -53,6 +54,8 @@ type glShaderView struct {
 	// small is where a RenderScale below 1 draws, fbo with its texture,
 	// before a linear blit stretches it over the area.
 	small smallTarget
+	// allocated is whether the current draw uploaded a new texture, and starved whether the last draw that allocated ran out of memory.
+	allocated, starved bool
 }
 
 // smallTarget is a framebuffer over a texture of w by h pixels.
@@ -62,12 +65,11 @@ type smallTarget struct {
 }
 
 // bind makes t w by h pixels and binds it to draw into, reporting whether
-// it is complete.
-func (t *smallTarget) bind(w, h int32) bool {
+// it is complete. When memory runs out it deletes t and binds nothing.
+func (t *smallTarget) bind(w, h int32) (ok, outOfMemory bool) {
 	if t.fbo == 0 {
 		glGenFramebuffers(1, &t.fbo)
 	}
-	glBindFramebuffer(glFramebuffer, t.fbo)
 	if t.tex == 0 || t.w != w || t.h != h {
 		if t.tex != 0 {
 			glDeleteTextures(1, &t.tex)
@@ -78,9 +80,15 @@ func (t *smallTarget) bind(w, h int32) bool {
 		glTexImage2D(glTexture2D, 0, glRGBA, w, h, 0, glRGBA, glUnsignedByte, nil)
 		glTexParameteri(glTexture2D, glMinFilter, glNearest)
 		glTexParameteri(glTexture2D, glMagFilter, glNearest)
+		if glRanOutOfMemory() {
+			t.delete()
+			return false, true
+		}
+		glBindFramebuffer(glFramebuffer, t.fbo)
 		glFramebufferTexture2D(glFramebuffer, glColorAttachment0, glTexture2D, t.tex, 0)
 	}
-	return glCheckFramebufferStatus(glFramebuffer) == glFramebufferComplete
+	glBindFramebuffer(glFramebuffer, t.fbo)
+	return glCheckFramebufferStatus(glFramebuffer) == glFramebufferComplete, false
 }
 
 func (t *smallTarget) delete() {
@@ -146,6 +154,7 @@ var (
 	glTexImage2D         func(target uint32, level, internal, w, h, border int32, format, typ uint32, data unsafe.Pointer)
 	glTexSubImage2D      func(target uint32, level, x, y, w, h int32, format, typ uint32, data unsafe.Pointer)
 	glTexParameteri      func(target, name uint32, v int32)
+	glGetError           func() uint32
 
 	gtkGLAreaNew            func() uintptr
 	gtkGLAreaQueueRender    func(uintptr)
@@ -177,6 +186,7 @@ const (
 	glClampToEdge    = 0x812F
 	glInvalidIndex   = 0xFFFFFFFF
 	glLinear         = 0x2601
+	glOutOfMemory    = 0x0505
 
 	glReadFramebuffer        = 0x8CA8
 	glDrawFramebuffer        = 0x8CA9
@@ -267,6 +277,7 @@ func loadGLFuncs() bool {
 			fn(&glTexImage2D, "glTexImage2D")
 			fn(&glTexSubImage2D, "glTexSubImage2D")
 			fn(&glTexParameteri, "glTexParameteri")
+			fn(&glGetError, "glGetError")
 			if !ok {
 				logging.Errorf("nsgo: shader: libepoxy lacks GL functions")
 				return false
@@ -275,6 +286,29 @@ func loadGLFuncs() bool {
 		}()
 	})
 	return loadGLFuncsVal
+}
+
+// errGLOutOfMemory is why a canvas or a shader view is not drawn.
+var errGLOutOfMemory = errors.New("OpenGL ran out of memory")
+
+// glRanOutOfMemory reports whether the current context ran out of memory
+// since it was last asked. What the allocations left is then undefined, and
+// NVIDIA's driver crashes drawing with it (#5489), so ask after allocating
+// and before drawing; asking waits for nothing but is a call, so not where
+// nothing was allocated.
+func glRanOutOfMemory() bool {
+	ran := false
+	// GL keeps one flag for each kind of error, and a lost context may
+	// report an error without end.
+	for range 8 {
+		switch glGetError() {
+		case 0:
+			return ran
+		case glOutOfMemory:
+			ran = true
+		}
+	}
+	return ran
 }
 
 // glVertexSource is a triangle covering the area.
@@ -403,7 +437,14 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 		return
 	}
 	g.es = gdkGLContextGetUseES(context) != 0
-	if g.program != g.shader.Program && !g.link(g.shader.Program) || g.failed {
+	if g.program != g.shader.Program {
+		g.link(g.shader.Program)
+		if glRanOutOfMemory() {
+			w.starveShader(g, id)
+			return
+		}
+	}
+	if g.failed {
 		glClearColor(0, 0, 0, 0)
 		glClear(glColorBuffer)
 		return
@@ -417,7 +458,12 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 	var area int32
 	if scale != full && loadGPUFuncs() {
 		glGetIntegerv(glDrawFramebufferBinding, &area)
-		if !g.small.bind(max(int32(math.Ceil(width*scale)), 1), max(int32(math.Ceil(height*scale)), 1)) {
+		ok, outOfMemory := g.small.bind(max(int32(math.Ceil(width*scale)), 1), max(int32(math.Ceil(height*scale)), 1))
+		if outOfMemory {
+			w.starveShader(g, id)
+			return
+		}
+		if !ok {
 			glBindFramebuffer(glFramebuffer, uint32(area))
 			scale = full
 		}
@@ -434,11 +480,13 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 	w.animator.ShaderLanes(id, g.lanes[bridge:])
 	g.lanes[0], g.lanes[1], g.lanes[2] = width, height, scale
 	g.bound = g.bound[:0]
+	g.allocated = false
 	for i := range g.count {
 		glActiveTexture(glTexture0 + uint32(i))
 		var t glTexture
 		if slot := g.shader.PictureSlot(i); slot >= 0 {
 			if pic := g.pictures[slot]; pic != nil {
+				g.allocated = g.allocated || pic.tex == 0 || pic.fresh
 				t = pic.texture()
 			}
 		} else if i < len(g.shader.Images) && !g.shader.Images[i].Empty() {
@@ -456,6 +504,14 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 		glBindTexture(glTexture2D, t.id)
 		g.lanes[3+2*i], g.lanes[4+2*i] = t.w, t.h
 	}
+	if g.allocated && glRanOutOfMemory() {
+		if scale != full {
+			glBindFramebuffer(glFramebuffer, uint32(area))
+		}
+		w.starveShader(g, id)
+		return
+	}
+	g.starved = false
 	// A program reading fewer images leaves the others' textures unused.
 	for i := g.count; i < len(g.pixels); i++ {
 		if p := &g.pixels[i]; p.id != 0 {
@@ -492,6 +548,22 @@ func (w *window) drawGL(g *glShaderView, id driver.NodeID, context uintptr) {
 		glBindFramebuffer(glFramebuffer, uint32(area))
 	}
 	g.textures.endPass(w.isCanvasImageKept)
+}
+
+// starveShader lets go of what g, view id's, holds in its context, which
+// ran out of memory, says so once and leaves the area transparent: the next
+// draw starts afresh.
+func (w *window) starveShader(g *glShaderView, id driver.NodeID) {
+	g.deleteGL()
+	if !g.starved {
+		g.starved = true
+		logging.Errorf("nsgo: shader: %v", errGLOutOfMemory)
+		if v := w.view(id); v != nil {
+			w.report(v, driver.Event{Kind: driver.EventError, ID: id, Text: errGLOutOfMemory.Error()})
+		}
+	}
+	glClearColor(0, 0, 0, 0)
+	glClear(glColorBuffer)
 }
 
 func (g *glShaderView) initTextures(w *window) {
@@ -555,6 +627,7 @@ func (w *window) shaderTexture(g *glShaderView, v *view, src driver.ImageSource)
 	}
 	pic := s.pic
 	rgba := pic.rgbaPix()
+	g.allocated = true
 	t := glTexture{w: float64(pic.width), h: float64(pic.height)}
 	glGenTextures(1, &t.id)
 	glBindTexture(glTexture2D, t.id)
@@ -581,6 +654,7 @@ func (g *glShaderView) pixelTexture(i int, px *image.RGBA) glTexture {
 		p.id = 0
 	}
 	if p.id == 0 {
+		g.allocated = true
 		glGenTextures(1, &p.id)
 		glBindTexture(glTexture2D, p.id)
 		glTexImage2D(glTexture2D, 0, glRGBA, int32(w), int32(h), 0, glRGBA, glUnsignedByte, unsafe.Pointer(&px.Pix[0]))
@@ -596,9 +670,9 @@ func (g *glShaderView) pixelTexture(i int, px *image.RGBA) glTexture {
 	return p.glTexture
 }
 
-// link translates p for the area's GL and links it, reporting whether it
-// can draw.
-func (g *glShaderView) link(p *driver.ShaderProgram) bool {
+// link translates p for the area's GL and links it, leaving g failed when
+// it cannot draw.
+func (g *glShaderView) link(p *driver.ShaderProgram) {
 	g.deleteGL()
 	g.program, g.failed = p, true
 	ir := p.IR
@@ -627,7 +701,7 @@ func (g *glShaderView) link(p *driver.ShaderProgram) bool {
 	}
 	vs, fs := compile(glVertexShader, head+glVertexSource), compile(glFragmentShader, src)
 	if vs == 0 || fs == 0 {
-		return false
+		return
 	}
 	prog := glCreateProgram()
 	glAttachShader(prog, vs)
@@ -643,7 +717,7 @@ func (g *glShaderView) link(p *driver.ShaderProgram) bool {
 		glGetProgramInfoLog(prog, int32(len(buf)), &n, &buf[0])
 		logging.Errorf("nsgo: shader: GL: %s", buf[:max(n, 0)])
 		glDeleteProgram(prog)
-		return false
+		return
 	}
 	g.prog = prog
 	g.height = glGetUniformLocation(prog, cstr("nsgoHeight"))
@@ -663,5 +737,4 @@ func (g *glShaderView) link(p *driver.ShaderProgram) bool {
 	glBufferData(glUniformBuffer, max(g.size, 16), nil, glDynamicDraw)
 	glGenVertexArrays(1, &g.vao)
 	g.failed = false
-	return true
 }

@@ -49,6 +49,8 @@ const (
 	gpuGLUnsignedInt248      = 0x84FA
 	gpuGLUnsignedInt2101010R = 0x8368
 
+	gpuGLOutOfMemory = 0x0505
+
 	// Textures and pixel storage.
 	gpuGLTexture2D            = 0x0DE1
 	gpuGLTexture3D            = 0x806F
@@ -445,6 +447,9 @@ type glGPUReadback struct {
 
 // glGPUContext owns all retained OpenGL objects and executes driver.GPUFrame batches within one GtkGLArea's GL context.
 type glGPUContext struct {
+	// outOfMemory is whether OpenGL ran out of memory (ranOutOfMemory), and memoryReported whether a frame said so.
+	outOfMemory, memoryReported bool
+
 	gl              glAPI
 	compute         glComputeAPI
 	indexed         glIndexedBlendAPI // nil when the context has no blend state per draw buffer
@@ -567,8 +572,9 @@ func (m *glSwapchainMSAA) release(gl glAPI) {
 	m.reset()
 }
 
-func (m *glSwapchainMSAA) ensure(gl glAPI, width, height int32, samples int, colorFmt, depthFmt driver.GPUTextureFormat) uint32 {
-	if gl == nil || samples <= 1 || width <= 0 || height <= 0 {
+func (m *glSwapchainMSAA) ensure(c *glGPUContext, width, height int32, samples int, colorFmt, depthFmt driver.GPUTextureFormat) uint32 {
+	gl := c.gl
+	if samples <= 1 || width <= 0 || height <= 0 {
 		m.release(gl)
 		return 0
 	}
@@ -596,6 +602,13 @@ func (m *glSwapchainMSAA) ensure(gl glAPI, width, height int32, samples int, col
 		}
 	}
 	gl.BindRenderbuffer(gpuGLRenderbuffer, 0)
+	if c.ranOutOfMemory() {
+		gl.DeleteRenderbuffer(colorRB)
+		if depthRB != 0 {
+			gl.DeleteRenderbuffer(depthRB)
+		}
+		return 0
+	}
 
 	fbo := gl.GenFramebuffer()
 	gl.BindFramebuffer(gpuGLFramebuffer, fbo)
@@ -798,6 +811,9 @@ func (c *glGPUContext) executeFrame(frame driver.GPUFrame, defaultFBO uint32, su
 // (for example, a 4x MSAA framebuffer) and resolves into single-sampled
 // resolveFBO before any surface readback and at frame end.
 func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, resolveFBO uint32, surfaceW, surfaceH int32) ([]glGPUReadback, []glGPUError) {
+	if c.outOfMemory {
+		return c.refuseFrame(frame, nil)
+	}
 	c.pollTimings(false)
 	var (
 		readbacks      []glGPUReadback
@@ -812,6 +828,9 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 		}
 		if err := c.applyOp(op); err != nil {
 			errs = append(errs, *err)
+		}
+		if opAllocates(op.Kind) && c.ranOutOfMemory() {
+			return c.refuseFrame(frame, errs)
 		}
 	}
 	var (
@@ -867,6 +886,9 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 		if passErr != nil {
 			errs = append(errs, *passErr)
 		}
+		if c.ranOutOfMemory() {
+			return c.refuseFrame(frame, errs)
+		}
 	}
 	if len(timedFrame) > 0 {
 		if len(c.pendingTimings) >= glMaxPendingTimingFrames {
@@ -881,6 +903,8 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 			c.pendingTimings = append(c.pendingTimings, glPendingTimingFrame{passes: timedFrame})
 		}
 	}
+	// Each pass answered for itself, copies before it included.
+	unchecked := copyIdx < len(frame.Copies) || len(pendingRead) > 0
 	for ; copyIdx < len(frame.Copies); copyIdx++ {
 		if err := c.execCopy(frame.Copies[copyIdx], drawFBO); err != nil {
 			errs = append(errs, *err)
@@ -901,6 +925,9 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 			readbacks = append(readbacks, c.execReadback(rop, resolveFBO, surfaceW, surfaceH))
 		}
 	}
+	if unchecked && c.ranOutOfMemory() {
+		return c.refuseFrame(frame, errs)
+	}
 	c.pollTimings(false)
 	// Restore clean default framebuffer, VAO/program, and mask/scissor state for GTK.
 	c.gl.BindVertexArray(0)
@@ -909,6 +936,48 @@ func (c *glGPUContext) executeFrameResolved(frame driver.GPUFrame, drawFBO, reso
 	c.gl.Disable(gpuGLScissorTest)
 	c.gl.ColorMask(true, true, true, true)
 	c.gl.DepthMask(true)
+	return readbacks, errs
+}
+
+// ranOutOfMemory reports whether OpenGL ran out of memory at any time so far. What its objects then hold is undefined and NVIDIA's driver crashes drawing with them (#5489), so c draws nothing from there on and its host reports the device lost. Asking costs a call into the driver, about 130 ns on an RTX 5080: it is for allocations and passes, never each draw or buffer write.
+func (c *glGPUContext) ranOutOfMemory() bool {
+	if c.gl == nil {
+		return c.outOfMemory
+	}
+	// OpenGL keeps one flag for each kind of error, and a lost context may report an error without end.
+	for range 8 {
+		switch c.gl.GetError() {
+		case 0:
+			return c.outOfMemory
+		case gpuGLOutOfMemory:
+			c.outOfMemory = true
+		}
+	}
+	return c.outOfMemory
+}
+
+// opAllocates is whether an op of kind takes GPU memory that what follows it draws with.
+func opAllocates(kind driver.GPUResourceOpKind) bool {
+	switch kind {
+	case driver.GPUOpCreateBuffer, driver.GPUOpCreateTexture, driver.GPUOpWriteTexture, driver.GPUOpImportTexture, driver.GPUOpCreatePipeline, driver.GPUOpCreateComputePipeline:
+		return true
+	}
+	return false
+}
+
+// refuseFrame fails the readbacks of a frame that OpenGL has no memory for and, once, adds the reason to errs.
+func (c *glGPUContext) refuseFrame(frame driver.GPUFrame, errs []glGPUError) ([]glGPUReadback, []glGPUError) {
+	const message = "OpenGL ran out of memory"
+	if !c.memoryReported {
+		c.memoryReported = true
+		errs = append(errs, glGPUError{code: driver.GPUErrorOutOfMemory, message: message})
+	}
+	var readbacks []glGPUReadback
+	for _, op := range frame.Ops {
+		if op.Kind == driver.GPUOpReadTexture || op.Kind == driver.GPUOpReadBuffer {
+			readbacks = append(readbacks, glGPUReadback{id: op.ReadbackID, errMsg: message})
+		}
+	}
 	return readbacks, errs
 }
 

@@ -158,6 +158,19 @@ func (c *glGPUContext) ExecuteFrameResolved(frame driver.GPUFrame, drawFBO, reso
 	return outRB, outErr
 }
 
+// RanOutOfMemory reports whether OpenGL ran out of memory at any time so far, in a frame or in what the host allocated itself. c draws nothing from there on, so the host reports the device lost.
+func (c *glGPUContext) RanOutOfMemory() bool { return c.ranOutOfMemory() }
+
+// HasMemory reports whether OpenGL has memory left, by filling a small buffer. A host asks before making a new context's first framebuffer: without any, NVIDIA's driver reports no error for a texture and crashes attaching it (#5489).
+func (c *glGPUContext) HasMemory() bool {
+	buf := c.gl.GenBuffer()
+	c.gl.BindBuffer(gpuGLArrayBuffer, buf)
+	c.gl.BufferData(gpuGLArrayBuffer, len(glZeroBytes), glZeroBytes[:], gpuGLStaticDraw)
+	c.gl.BindBuffer(gpuGLArrayBuffer, 0)
+	c.gl.DeleteBuffer(buf)
+	return !c.ranOutOfMemory()
+}
+
 func (c *glGPUContext) DrainTimings(force bool) [][]driver.GPUPassTiming {
 	return c.drainTimings(force)
 }
@@ -169,8 +182,8 @@ func (c *glGPUContext) DestroyAll() {
 func (m *glSwapchainMSAA) FBO() uint32    { return m.fbo }
 func (m *glSwapchainMSAA) Reset()         { m.reset() }
 func (m *glSwapchainMSAA) Release(gl API) { m.release(gl) }
-func (m *glSwapchainMSAA) Ensure(gl API, width, height int32, samples int, colorFmt, depthFmt driver.GPUTextureFormat) uint32 {
-	return m.ensure(gl, width, height, samples, colorFmt, depthFmt)
+func (m *glSwapchainMSAA) Ensure(c *Context, width, height int32, samples int, colorFmt, depthFmt driver.GPUTextureFormat) uint32 {
+	return m.ensure(c, width, height, samples, colorFmt, depthFmt)
 }
 func (m *glSwapchainMSAA) ResolveTo(gl API, dstFBO uint32, width, height int32) {
 	m.resolveTo(gl, dstFBO, width, height)

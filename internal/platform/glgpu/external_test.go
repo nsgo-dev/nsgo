@@ -107,6 +107,12 @@ func TestGLGPUImportTextureBindsAndReleasesEGLImage(t *testing.T) {
 		t.Fatalf("leak after destroyAll: images %v, textures %v", imp.live, gl.liveTextures)
 	}
 
+	// Running out of memory importing loses the device, as any allocation does.
+	gl.glError = gpuGLOutOfMemory
+	if _, errs := ctx.executeFrame(driver.GPUFrame{Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpImportTexture, ID: 3, External: luma}}}, 0, 8, 8); !ctx.outOfMemory || len(errs) != 2 || errs[1].code != driver.GPUErrorOutOfMemory {
+		t.Fatalf("import without memory: errors %+v, out of memory %v", errs, ctx.outOfMemory)
+	}
+
 	// Without an EGL importer, imports are unsupported.
 	plain := newGLGPUContext(newMockGL(), false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
 	if err := plain.importTexture(1, luma); err == nil || err.code != driver.GPUErrorUnsupported {
@@ -291,6 +297,12 @@ func TestGLGPUImportCUDAUnwindsFailures(t *testing.T) {
 	}
 	if len(gl.liveTextures) != 0 || len(cu.registered) != 0 || ctx.cudaPool.Len() != 0 || len(ctx.textures) != 0 {
 		t.Fatalf("after a failed copy: GL textures %v, %d registered, %d free", gl.liveTextures, len(cu.registered), ctx.cudaPool.Len())
+	}
+	// Running out of memory allocating a CUDA texture loses the device, as DMA-BUF import does.
+	cu.fail = ""
+	gl.glError = gpuGLOutOfMemory
+	if _, errs := ctx.executeFrame(driver.GPUFrame{Ops: []driver.GPUResourceOp{{Kind: driver.GPUOpImportTexture, ID: 3, External: luma}}}, 0, 8, 8); !ctx.outOfMemory || len(errs) != 2 || errs[1].code != driver.GPUErrorOutOfMemory {
+		t.Fatalf("CUDA import without memory: errors %+v, out of memory %v", errs, ctx.outOfMemory)
 	}
 }
 
