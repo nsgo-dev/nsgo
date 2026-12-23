@@ -71,6 +71,20 @@ func windowSurface(w objc.ID) *surface {
 	return nil
 }
 
+// keyWindowSurface returns the surface hosted in window w, whether w is an
+// app-owned NsgoWindow or hosts an embedded NewView.
+func keyWindowSurface(w objc.ID) *surface {
+	if s := windowSurface(w); s != nil {
+		return s
+	}
+	if w != 0 {
+		if v := views[w.Send(sel("contentView"))]; v != nil {
+			return v.surface
+		}
+	}
+	return nil
+}
+
 // classPanel is the class of panels: borderless windows that take the keyboard without activating the app; classStillPanel that of panels that never take it (SurfaceConfig.NoActivate), so the app the user types in keeps its key window and caret.
 var classPanel, classStillPanel objc.Class
 

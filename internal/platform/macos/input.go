@@ -61,6 +61,8 @@ type input struct {
 	lastScrollMax     driver.Points
 	lastScrollApplied uint32
 	scrollReported    bool
+	wheelState        inputWheelState
+	pendingBegan      objc.ID
 }
 
 var (
@@ -154,6 +156,12 @@ func registerInput() {
 				}
 			})
 		}},
+		{Cmd: sel("acceptsFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
+			if v := views[self]; v != nil && v.surface != nil && v.surface.suppressImplicitFocus && self.Send(selWindow) == v.surface.window {
+				return false
+			}
+			return apple.SendSuper[bool](self, cmd)
+		}},
 		{Cmd: sel("becomeFirstResponder"), Fn: fieldFocused},
 		{Cmd: selControlCommand, Fn: func(self objc.ID, _ objc.SEL, _, tv objc.ID, cmd objc.SEL) bool {
 			return inputOf(self).command(tv, cmd)
@@ -206,6 +214,12 @@ func registerInput() {
 					in.keyMods = 0
 				}
 			}},
+			{Cmd: sel("acceptsFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
+				if v := views[self]; v != nil && v.surface != nil && v.surface.suppressImplicitFocus && self.Send(selWindow) == v.surface.window {
+					return false
+				}
+				return apple.SendSuper[bool](self, cmd)
+			}},
 			{Cmd: sel("becomeFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 				ok := apple.SendSuper[bool](self, cmd)
 				if ok {
@@ -247,8 +261,17 @@ func registerInput() {
 				}
 			}},
 			{Cmd: sel("validateUserInterfaceItem:"), Fn: validatePaste},
+			{Cmd: sel("scrollWheel:"), Fn: inputScrollWheel},
 			{Cmd: selInputDidScroll, Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputOf(self).didScroll() }},
 		}, contextMenuMethods(inputOf)))
+	// Overriding scrollWheel: on an NSView subclass disables AppKit's
+	// responsive scrolling on its enclosing NSScrollView unless the class
+	// opts back in via +isCompatibleWithResponsiveScrolling.
+	objc.ID(classTextView).Class().AddMethod(
+		sel("isCompatibleWithResponsiveScrolling"),
+		objc.NewIMP(func(objc.ID, objc.SEL) bool { return true }),
+		"B@:",
+	)
 }
 
 // editorCursor keeps a text view from setting the cursor, which is the
@@ -320,6 +343,7 @@ func (v *view) setEditor(multiline, masked bool) {
 	if in.field != 0 {
 		text = in.text()
 		in.stopObservingScroll()
+		in.clearPendingBegan()
 		in.host.Send(selRemoveFromSuperview)
 		delete(views, in.field)
 		delete(views, in.host)

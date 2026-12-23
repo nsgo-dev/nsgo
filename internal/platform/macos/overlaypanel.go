@@ -294,6 +294,9 @@ func (p *overlayPanel) close() {
 	// Detach from overlayPanels before AppKit calls (makeKeyWindow, orderOut:)
 	// that synchronously post window notifications and re-enter syncOverlayPanels.
 	overlayPanels = slices.DeleteFunc(overlayPanels, func(q *overlayPanel) bool { return q == p })
+	prevSuppress := s.suppressImplicitFocus
+	s.suppressImplicitFocus = true
+	defer func() { s.suppressImplicitFocus = prevSuppress }()
 	isKey := objc.Send[bool](panel, sel("isKeyWindow"))
 	if focused || isKey {
 		// The keyboard focus in it goes back to the window.
@@ -606,7 +609,10 @@ func (s *surface) makeFirstResponder(n objc.ID) bool {
 	case into != s.window && windowEditingIn(into):
 		into.Send(sel("makeKeyWindow"))
 	case into != s.window || !objc.Send[bool](s.window, sel("isKeyWindow")):
+		prev := s.suppressImplicitFocus
+		s.suppressImplicitFocus = true
 		s.window.Send(sel("makeKeyWindow"))
+		s.suppressImplicitFocus = prev
 	}
 	return ok
 }

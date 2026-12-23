@@ -25,7 +25,13 @@ func focusMethods() []objc.MethodDef {
 		// Only the view itself takes the focus: the holder of its children (an effect's or a clip's container) is no second Tab stop.
 		{Cmd: sel("acceptsFirstResponder"), Fn: func(self objc.ID, _ objc.SEL) bool {
 			v := views[self]
-			return v != nil && v.native == self && v.focusable() && (v.surface.focusRequest || !v.surface.clicking())
+			if v == nil || v.native != self || !v.focusable() {
+				return false
+			}
+			if v.surface.suppressImplicitFocus && self.Send(selWindow) == v.surface.window {
+				return false
+			}
+			return v.surface.focusRequest || !v.surface.clicking()
 		}},
 		{Cmd: sel("canBecomeKeyView"), Fn: func(self objc.ID, _ objc.SEL) bool {
 			v := views[self]

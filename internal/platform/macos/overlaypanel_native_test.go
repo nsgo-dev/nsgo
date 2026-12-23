@@ -687,3 +687,168 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 		t.Fatal("the panel stayed after its overlay closed")
 	}
 }
+
+// Closing an overlay panel whose focused input made the panel key returns key
+// status to the owner window (which has autorecalculatesKeyViewLoop enabled)
+// without spontaneously focusing an off-screen NSTextField near the top of an
+// enclosing Scroll view or jumping its scroll offset back to the top. Explicit
+// focus on that top text field still reveals it into view.
+func TestOverlayPanelCloseDoesNotFocusTopInputOrScrollToTop(t *testing.T) {
+	onMain(func() { overlayPanelCloseDoesNotFocusTopInputOrScrollToTop(t) })
+}
+
+func overlayPanelCloseDoesNotFocusTopInputOrScrollToTop(t *testing.T) {
+	loadAppKit()
+	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	defer pool.Send(sel("drain"))
+	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(200, 400, 320, 220), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	window.Send(sel("setAutorecalculatesKeyViewLoop:"), true)
+	defer func() {
+		window.Send(sel("close"))
+		window.Send(selRelease)
+	}()
+
+	var (
+		scope           *core.Scope
+		open            *core.Signal[bool]
+		scrollRef       core.Ref
+		topFieldRef     core.Ref
+		triggerRef      core.Ref
+		topFieldFocused atomic.Int32
+		panelFocused    atomic.Int32
+	)
+	ev := NewView(func(cx *core.Scope) core.Node {
+		scope = cx
+		open = core.NewSignal(cx, false)
+		return core.Scroll{
+			Ref: &scrollRef, TestID: "scroll",
+			Style: core.Style{Width: core.Pt(320), Height: core.Pt(220)},
+			Children: []core.Node{
+				core.Input{
+					Ref: &topFieldRef, TestID: "top-field", DefaultValue: "Top",
+					OnFocus: func() { topFieldFocused.Add(1) },
+					Style:   core.Style{Width: core.Pt(260), Height: core.Pt(30), Margin: core.Edges{Top: 10, Left: 20}},
+				},
+				core.View{Style: core.Style{Height: core.Pt(460)}},
+				core.View{
+					Ref: &triggerRef, TestID: "trigger", Role: core.RoleButton,
+					OnPress: func(core.PressEvent) { open.Set(true) },
+					Style:   core.Style{Width: core.Pt(100), Height: core.Pt(30), Margin: core.Edges{Left: 20}},
+				},
+				core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+					return core.Overlay{
+						Anchor: &triggerRef, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "dropdown",
+						Style: core.Style{Width: core.Pt(180), Height: core.Pt(160), Background: core.RGB(0xeeeeee)},
+						Children: []core.Node{
+							core.Input{
+								AutoFocus: true, TestID: "panel-search",
+								OnFocus: func() { panelFocused.Add(1) },
+								Style:   core.Style{Width: core.Pt(160), Height: core.Pt(30)},
+							},
+						},
+					}
+				}},
+				core.View{Style: core.Style{Height: core.Pt(400)}},
+			},
+		}
+	}, Options{Width: 320, Height: 220})
+	defer ev.Close()
+	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
+	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+
+	pump := func(cond func() bool) bool {
+		app := nsApp()
+		mode := apple.NSString("kCFRunLoopDefaultMode")
+		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+			if cond() {
+				return true
+			}
+			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
+				app.Send(sel("sendEvent:"), e)
+			}
+		}
+		return cond()
+	}
+	drain := func(d time.Duration) {
+		app := nsApp()
+		mode := apple.NSString("kCFRunLoopDefaultMode")
+		for deadline := time.Now().Add(d); time.Now().Before(deadline); {
+			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
+				app.Send(sel("sendEvent:"), e)
+			}
+		}
+	}
+	find := func(id string) *view {
+		for _, v := range ev.s.views {
+			if v != nil && v.viewProps().TestID == id {
+				return v
+			}
+		}
+		return nil
+	}
+
+	if !pump(func() bool { return find("scroll") != nil && find("top-field") != nil }) {
+		t.Fatal("scroll or top-field did not mount")
+	}
+	window.Send(sel("recalculateKeyViewLoop"))
+	window.Send(sel("setInitialFirstResponder:"), find("top-field").input.field)
+
+	// Scroll down so top-field is off-screen above the viewport and trigger enters sight.
+	scope.Post(func() { scrollRef.ScrollTo(core.Point{Y: 380}, false) })
+	if !pump(func() bool { return find("scroll").pos() >= 379 && find("trigger") != nil }) {
+		t.Fatalf("scroll did not move to 380 or trigger did not mount (at %v, trigger=%v)", find("scroll").pos(), find("trigger") != nil)
+	}
+	// Ensure no spontaneous focus happened on window show.
+	if topFieldFocused.Load() != 0 {
+		t.Fatalf("top-field spontaneously focused %d times before opening overlay", topFieldFocused.Load())
+	}
+
+	// Open the dropdown overlay panel and focus its search input.
+	scope.Post(func() { open.Set(true) })
+	if !pump(func() bool {
+		return find("dropdown") != nil && overlayPanelOf(find("dropdown")) != nil && panelFocused.Load() >= 1
+	}) {
+		t.Fatalf("dropdown panel did not open/focus (panelFocused=%d)", panelFocused.Load())
+	}
+	p := overlayPanelOf(find("dropdown"))
+	if !objc.Send[bool](p.panel, sel("isKeyWindow")) {
+		p.focused = true
+		p.panel.Send(sel("makeKeyWindow"))
+	}
+	// Owner window has no first responder while panel is key.
+	window.Send(selMakeFirstResponer, objc.ID(0))
+
+	// Close the overlay panel and restore focus to the trigger.
+	scope.Post(func() {
+		open.Set(false)
+		triggerRef.Focus()
+	})
+	if !pump(func() bool { return len(overlayPanels) == 0 }) {
+		t.Fatal("dropdown overlay panel did not close")
+	}
+	drain(100 * time.Millisecond)
+
+	if topFieldFocused.Load() != 0 {
+		t.Errorf("closing overlay panel spontaneously focused top-field %d times, want 0", topFieldFocused.Load())
+	}
+	sc := find("scroll")
+	if sc.sc.phase.kind == easing {
+		t.Errorf("closing overlay panel started unexpected scroll animation to %v", sc.sc.phase.to)
+	}
+	if got := sc.pos(); got < 375 || got > 385 {
+		t.Errorf("closing overlay panel jumped scroll offset to %v, want ~380", got)
+	}
+
+	// Explicit focus on top-field must still work and reveal it back into view.
+	scope.Post(topFieldRef.Focus)
+	if !pump(func() bool { return topFieldFocused.Load() == 1 }) {
+		t.Fatal("explicit Focus on top-field did not focus it")
+	}
+	if !pump(func() bool { return sc.pos() < 50 || (sc.sc.phase.kind == easing && sc.sc.phase.to < 50) }) {
+		t.Errorf("explicit Focus on top-field did not reveal it (pos=%v, phase=%+v)", sc.pos(), sc.sc.phase)
+	}
+}

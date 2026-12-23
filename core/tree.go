@@ -333,9 +333,13 @@ type Tree struct {
 	// focusByKeyboard is whether the keyboard moved the focus where it
 	// is (keyboardMovesFocus), decided as it moves and kept whatever is
 	// typed meanwhile; focusHint is the node whose tooltip that focus
-	// shows (updateFocusHint).
+	// shows (updateFocusHint). focusNoReveal is the target of the latest
+	// programmatic ItemFocus (Ref.Focus, AutoFocus, Remount, LabelFor),
+	// which suppresses automatic keyboard-traversal scroll reveal when its
+	// EventFocus arrives.
 	focusByKeyboard bool
 	focusHint       *node
+	focusNoReveal   *node
 	// activated is the owner of the view the user's input last landed on, a press, a touch or a menu chosen, until the commit after it, which lets a confined owner move the focus (mayMoveFocus).
 	activated *Scope
 	// frames are the views other than the root and modals that host a confined owner's overlays (Scope.Confine), which layout places after the root's.
@@ -2183,6 +2187,9 @@ func (t *Tree) discard(n *node) {
 	if t.focusHint == n {
 		t.focusHint = nil
 	}
+	if t.focusNoReveal == n {
+		t.focusNoReveal = nil
+	}
 	if t.peeking == n {
 		t.peeking = nil
 	}
@@ -2683,8 +2690,12 @@ func (t *Tree) focusReported(n *node, focused bool) {
 	}
 	if t.focus != n {
 		gone := t.focus
+		noReveal := n != nil && t.focusNoReveal == n
+		if n != nil {
+			t.focusNoReveal = nil
+		}
 		t.focusByKeyboard = n != nil && t.keyboardMovesFocus()
-		if t.focusByKeyboard {
+		if t.focusByKeyboard && !noReveal {
 			// A stop the keyboard reaches scrolls into view.
 			t.reveals = append(t.reveals, reveal{n: n, opts: RevealOptions{Vertical: ScrollAlignNearest, Horizontal: ScrollAlignNearest}})
 		}
@@ -2698,8 +2709,13 @@ func (t *Tree) focusReported(n *node, focused bool) {
 			// The focused view went in this pass, before a commit noticed: its blur runs now, before the OnFocus of the view the platform reports, as a move between two views that stay runs them.
 			t.blurRemoved(gone, true)
 		}
-	} else if n != nil && (t.focusVisibleOn == n) != t.focusVisible {
-		t.focusMoved, t.changed = true, true
+	} else {
+		if n != nil && t.focusNoReveal == n {
+			t.focusNoReveal = nil
+		}
+		if n != nil && (t.focusVisibleOn == n) != t.focusVisible {
+			t.focusMoved, t.changed = true, true
+		}
 	}
 }
 

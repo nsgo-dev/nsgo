@@ -42,6 +42,7 @@ func (t *Tree) Remount() {
 	t.waiting = t.waiting[:0]
 	t.directionSent = false
 	if t.focus != nil && !t.focus.deleted {
+		t.focusNoReveal = t.focus
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemFocus, ID: t.focus.id})
 	}
 	t.remounting = true

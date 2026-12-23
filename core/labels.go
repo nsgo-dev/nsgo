@@ -455,6 +455,7 @@ func (t *Tree) pressLabel(n *node, ev driver.Event) {
 		!t.labelActive(n) || !t.labelActive(target) || !t.mayMoveFocus(n.owner) || !t.mayMoveFocus(target.owner) {
 		return
 	}
+	t.focusNoReveal = target
 	t.command(driver.ItemFocus, target)
 	if nn := target.native; nn != nil && nn.component == driver.SwitchComponent {
 		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemNativeCommand, ID: target.id, Value: "activate"})

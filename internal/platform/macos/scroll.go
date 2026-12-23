@@ -1147,8 +1147,9 @@ func (v *view) reveal() {
 	// Content the views inside moved, which rectangles measured now do not
 	// show yet.
 	var moved driver.Point
+	win := apple.Msg(v.native, selWindow)
 	for n := v.up; n != nil; n = n.up {
-		if !s.alive(n) || apple.Msg(n.native, selWindow) == 0 {
+		if !s.alive(n) || win == 0 || apple.Msg(n.native, selWindow) != win {
 			continue
 		}
 		r := objc.Send[apple.CGRect](v.native, sel("convertRect:toView:"), objc.Send[apple.CGRect](v.native, selBounds), n.native)

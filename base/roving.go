@@ -202,6 +202,7 @@ func (g *rovingGroup) move(s step) {
 	g.focus.Set(item)
 	g.last.Set(item)
 	item.ref.Focus()
+	item.ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignNearest, Horizontal: core.ScrollAlignNearest})
 	if item.activate != nil {
 		item.activate()
 	}

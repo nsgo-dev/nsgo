@@ -206,3 +206,101 @@ func TestRevealStopsAtAnOverlay(t *testing.T) {
 		t.Errorf("outer offset %v, want 0", y)
 	}
 }
+
+// Programmatic Ref.Focus (such as returning focus to a trigger when closing an
+// overlay with Escape) must not scroll an enclosing Scroll view even in
+// keyboard modality, while keeping focus-visible and preserving scroll-reveal
+// for keyboard Tab traversal and core.MoveFocus.
+func TestProgrammaticFocusDoesNotScrollEnclosingScroll(t *testing.T) {
+	var (
+		scrollRef  core.Ref
+		triggerRef core.Ref
+		belowRef   core.Ref
+		open       *core.Signal[bool]
+		scope      *core.Scope
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		open = core.NewSignal(cx, false)
+		return core.Scroll{Ref: &scrollRef, TestID: "scroll", Style: core.Style{Height: core.Pt(200)}, Children: []core.Node{
+			core.View{Style: core.Style{Height: core.Pt(50)}},
+			core.View{
+				Ref: &triggerRef, TestID: "trigger",
+				Focusable: func() bool { return true },
+				OnPress:   func(core.PressEvent) { open.Set(true) },
+				Style:     core.Style{Height: core.Pt(40), FocusVisible: &core.Style{Background: core.RGB(0x222222)}},
+			},
+			core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+				return core.Overlay{
+					Anchor: &triggerRef, Placement: core.PlaceBottom, TestID: "popup",
+					OnCancel: func() {
+						open.Set(false)
+						triggerRef.Focus()
+					},
+					Children: []core.Node{
+						core.Input{TestID: "search", AutoFocus: true, Style: core.Style{Width: core.Pt(120), Height: core.Pt(30)}},
+					},
+				}
+			}},
+			core.View{Style: core.Style{Height: core.Pt(400)}},
+			core.View{
+				Ref: &belowRef, TestID: "below",
+				Focusable: func() bool { return true },
+				OnPress:   func(core.PressEvent) {},
+				Style:     core.Style{Height: core.Pt(40)},
+			},
+			core.View{Style: core.Style{Height: core.Pt(300)}},
+		}}
+	}, nsgotest.Size(200, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// Scroll down so the trigger (Y=50..90) is above the viewport (Y=250..450).
+	scrollRef.ScrollTo(core.Point{Y: 250}, false)
+	app.Settle()
+	if y := app.Find("id:scroll").Offset.Y; y != 250 {
+		t.Fatalf("initial scroll offset = %v, want 250", y)
+	}
+
+	// Open the overlay (AutoFocus focuses search); AutoFocus must not jump the scroll.
+	app.Post(func() { open.Set(true) })
+	app.Settle()
+	if !app.Find("id:search").Focused {
+		t.Fatal("overlay AutoFocus input did not focus")
+	}
+	if y := app.Find("id:scroll").Offset.Y; y != 250 {
+		t.Fatalf("AutoFocus scrolled outer Scroll to %v, want 250", y)
+	}
+
+	// Close the overlay with Escape (keyboard modality), restoring focus via triggerRef.Focus().
+	app.Key("escape")
+	app.Settle()
+	if !app.Find("id:trigger").Focused {
+		t.Fatal("Escape did not restore focus to trigger")
+	}
+	if app.Find("id:trigger").Style.Background != core.RGB(0x222222) {
+		t.Errorf("trigger lost focus-visible style after Escape (Background=%x, want 222222)", app.Find("id:trigger").Style.Background)
+	}
+	if y := app.Find("id:scroll").Offset.Y; y != 250 {
+		t.Errorf("programmatic Ref.Focus on Escape jumped scroll offset from 250 to %v", y)
+	}
+
+	// Legitimate keyboard Tab traversal must still reveal the next stop below the viewport.
+	app.Key("tab")
+	app.Settle()
+	if !app.Find("id:below").Focused {
+		t.Fatal("Tab did not move focus to below")
+	}
+	// below is at Y=490..530; ScrollAlignNearest in a 200pt viewport lands at 330.
+	if y := app.Find("id:scroll").Offset.Y; y != 330 {
+		t.Errorf("Tab did not reveal below: offset = %v, want 330", y)
+	}
+
+	// Directional core.MoveFocus back up to trigger must still reveal it into view.
+	app.Post(func() { core.MoveFocus(scope, core.FocusDirPrev, false) })
+	app.Settle()
+	if !app.Find("id:trigger").Focused {
+		t.Fatal("MoveFocus(Prev) did not move focus back to trigger")
+	}
+	if y := app.Find("id:scroll").Offset.Y; y != 50 {
+		t.Errorf("MoveFocus(Prev) did not reveal trigger: offset = %v, want 50", y)
+	}
+}

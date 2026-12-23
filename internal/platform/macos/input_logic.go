@@ -1,6 +1,7 @@
 package macos
 
 import (
+	"math"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -289,4 +290,106 @@ func buildMarkedClauses(runs []markedClauseRun, n int) []driver.CompositionClaus
 		appendClause(driver.CompositionClause{Range: driver.TextRange{Start: at, End: n}}, segmentKey{})
 	}
 	return clauses
+}
+
+type inputWheelState uint8
+
+const (
+	inputWheelIdle inputWheelState = iota
+	inputWheelOwned
+	inputWheelPassed
+)
+
+// NSEventPhase bitmask values shared with macOS multiline wheel routing.
+const (
+	nsEventPhaseBegan     uint = 1
+	nsEventPhaseChanged   uint = 4
+	nsEventPhaseEnded     uint = 8
+	nsEventPhaseCancelled uint = 16
+	nsEventPhaseMayBegin  uint = 32
+)
+
+// inputCanScrollVertical reports whether a multiline input with current
+// vertical offset offsetY and scrollable range maxY (> 0 when overflowing) can
+// consume a wheel delta (dx, dy), where positive dy scrolls downward.
+func inputCanScrollVertical(offsetY, maxY, dx, dy float64) bool {
+	if maxY <= 0.5 {
+		return false
+	}
+	if math.Abs(dx) > math.Abs(dy) {
+		return false
+	}
+	if dy > 0 {
+		return offsetY < maxY-0.5
+	}
+	if dy < 0 {
+		return offsetY > 0.5
+	}
+	return false
+}
+
+// decideInputWheel decides whether a multiline input consumes a scroll wheel or
+// trackpad event (returning true) or lets it bubble to an enclosing scroll view
+// (returning false), updating state across a trackpad gesture and its momentum.
+// outerLatched reports whether an enclosing scroll view currently holds a
+// mouse-wheel latch for this stream.
+func decideInputWheel(state *inputWheelState, offsetY, maxY, dx, dy float64, phase, momentum uint, outerLatched bool) bool {
+	if momentum != 0 {
+		owned := *state == inputWheelOwned
+		if momentum&(nsEventPhaseEnded|nsEventPhaseCancelled) != 0 {
+			*state = inputWheelIdle
+		}
+		return owned
+	}
+	if phase == 0 {
+		*state = inputWheelIdle
+		if outerLatched {
+			return false
+		}
+		return inputCanScrollVertical(offsetY, maxY, dx, dy)
+	}
+	if phase&nsEventPhaseMayBegin != 0 {
+		if *state == inputWheelOwned {
+			*state = inputWheelIdle
+			return true
+		}
+		if maxY <= 0.5 {
+			*state = inputWheelPassed
+		} else {
+			*state = inputWheelIdle
+		}
+		return false
+	}
+	if phase&nsEventPhaseBegan != 0 {
+		*state = inputWheelIdle
+	}
+	if phase&(nsEventPhaseBegan|nsEventPhaseChanged) != 0 {
+		switch *state {
+		case inputWheelOwned:
+			return true
+		case inputWheelPassed:
+			return false
+		}
+		if maxY <= 0.5 {
+			*state = inputWheelPassed
+			return false
+		}
+		if dx == 0 && dy == 0 {
+			return false
+		}
+		if inputCanScrollVertical(offsetY, maxY, dx, dy) {
+			*state = inputWheelOwned
+			return true
+		}
+		*state = inputWheelPassed
+		return false
+	}
+	if phase&(nsEventPhaseEnded|nsEventPhaseCancelled) != 0 {
+		owned := *state == inputWheelOwned
+		if phase&nsEventPhaseCancelled != 0 || !owned {
+			*state = inputWheelIdle
+		}
+		return owned
+	}
+	return false
 }

@@ -162,6 +162,7 @@ func (t *Tree) focusStopNode(target *node) {
 		Idiom: env.idiom.GetUntracked(),
 	}).FocusesViews()
 	if focusesViews || target.kind == driver.KindInput {
+		t.focusNoReveal = nil
 		t.command(driver.ItemFocus, target)
 		return
 	}

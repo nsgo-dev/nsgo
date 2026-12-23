@@ -227,3 +227,111 @@ func TestBuildMarkedClauses(t *testing.T) {
 		}
 	}
 }
+
+func TestInputCanScrollVertical(t *testing.T) {
+	cases := []struct {
+		name          string
+		offsetY, maxY float64
+		dx, dy        float64
+		want          bool
+	}{
+		{"no overflow down", 0, 0, 0, 20, false},
+		{"no overflow up", 0, 0, 0, -20, false},
+		{"at top scrolling up bubbles", 0, 120, 0, -20, false},
+		{"at top scrolling down consumes", 0, 120, 0, 20, true},
+		{"in middle scrolling up consumes", 60, 120, 0, -20, true},
+		{"in middle scrolling down consumes", 60, 120, 0, 20, true},
+		{"at bottom scrolling down bubbles", 120, 120, 0, 20, false},
+		{"at bottom scrolling up consumes", 120, 120, 0, -20, true},
+		{"horizontal scroll bubbles", 60, 120, 30, 5, false},
+		{"zero delta bubbles", 60, 120, 0, 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := inputCanScrollVertical(tc.offsetY, tc.maxY, tc.dx, tc.dy); got != tc.want {
+				t.Fatalf("inputCanScrollVertical(%v, %v, %v, %v) = %v, want %v",
+					tc.offsetY, tc.maxY, tc.dx, tc.dy, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDecideInputWheel(t *testing.T) {
+	// Mouse wheel respects overflow, edges, and outer latch.
+	var st inputWheelState
+	if decideInputWheel(&st, 0, 0, 0, 40, 0, 0, false) {
+		t.Fatal("non-overflowing textarea consumed mouse wheel")
+	}
+	if !decideInputWheel(&st, 0, 100, 0, 40, 0, 0, false) {
+		t.Fatal("overflowing textarea at top did not consume downward mouse wheel")
+	}
+	if decideInputWheel(&st, 0, 100, 0, 40, 0, 0, true) {
+		t.Fatal("textarea hijacked mouse wheel while outer scroll was latched")
+	}
+	if decideInputWheel(&st, 0, 100, 0, -40, 0, 0, false) {
+		t.Fatal("textarea at top consumed upward mouse wheel")
+	}
+	if decideInputWheel(&st, 100, 100, 0, 40, 0, 0, false) {
+		t.Fatal("textarea at bottom consumed downward mouse wheel")
+	}
+
+	// Trackpad gesture over non-overflowing textarea passes every phase and momentum.
+	st = inputWheelIdle
+	for _, ev := range []struct {
+		dy              float64
+		phase, momentum uint
+	}{
+		{0, nsEventPhaseMayBegin, 0},
+		{0, nsEventPhaseBegan, 0},
+		{12, nsEventPhaseChanged, 0},
+		{0, nsEventPhaseEnded, 0},
+		{8, 0, nsEventPhaseBegan},
+		{0, 0, nsEventPhaseEnded},
+	} {
+		if decideInputWheel(&st, 0, 0, 0, ev.dy, ev.phase, ev.momentum, false) {
+			t.Fatalf("non-overflowing textarea consumed trackpad event phase=%d mom=%d", ev.phase, ev.momentum)
+		}
+	}
+
+	// Trackpad gesture at top swiping up passes the whole gesture to outer scroll.
+	st = inputWheelIdle
+	if decideInputWheel(&st, 0, 100, 0, 0, nsEventPhaseMayBegin, 0, false) {
+		t.Fatal("phaseMayBegin should wait for first delta")
+	}
+	if decideInputWheel(&st, 0, 100, 0, 0, nsEventPhaseBegan, 0, false) {
+		t.Fatal("zero-delta phaseBegan should wait for first delta")
+	}
+	if decideInputWheel(&st, 0, 100, 0, -10, nsEventPhaseChanged, 0, false) {
+		t.Fatal("upward swipe at top should bubble to outer scroll")
+	}
+	if decideInputWheel(&st, 0, 100, 0, 10, nsEventPhaseChanged, 0, false) {
+		t.Fatal("passed gesture should stay with outer scroll")
+	}
+	if decideInputWheel(&st, 0, 100, 0, 0, nsEventPhaseEnded, 0, false) {
+		t.Fatal("ended passed gesture should bubble")
+	}
+
+	// Trackpad gesture at top swiping down claims the gesture and its momentum.
+	st = inputWheelIdle
+	if decideInputWheel(&st, 0, 100, 0, 0, nsEventPhaseBegan, 0, false) {
+		t.Fatal("zero-delta phaseBegan should wait")
+	}
+	if !decideInputWheel(&st, 0, 100, 0, 12, nsEventPhaseChanged, 0, false) {
+		t.Fatal("downward swipe at top should be consumed by overflowing textarea")
+	}
+	if !decideInputWheel(&st, 100, 100, 0, 8, nsEventPhaseChanged, 0, false) {
+		t.Fatal("active owned gesture should stay on textarea")
+	}
+	if !decideInputWheel(&st, 100, 100, 0, 0, nsEventPhaseEnded, 0, false) {
+		t.Fatal("owned gesture end should go to textarea")
+	}
+	if !decideInputWheel(&st, 100, 100, 0, 5, 0, nsEventPhaseBegan, false) {
+		t.Fatal("momentum of owned gesture should stay on textarea")
+	}
+	if !decideInputWheel(&st, 100, 100, 0, 0, 0, nsEventPhaseEnded, false) {
+		t.Fatal("momentum end of owned gesture should go to textarea")
+	}
+	if st != inputWheelIdle {
+		t.Fatalf("wheelState after momentum end = %d, want idle", st)
+	}
+}

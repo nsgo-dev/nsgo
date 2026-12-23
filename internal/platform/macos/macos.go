@@ -408,10 +408,11 @@ type surface struct {
 	auxControl bool
 
 	// What a batch touched, finished once its frames are set.
-	images, presenting []*view
-	modals             []*view // the modals shown, oldest first, for the keyboard focus
-	focusRequest       bool    // an explicit focus command may run during a click
-	fieldEditor        objc.ID // NSGo's field editor of the window, made as a field first edits
+	images, presenting    []*view
+	modals                []*view // the modals shown, oldest first, for the keyboard focus
+	focusRequest          bool    // an explicit focus command may run during a click
+	suppressImplicitFocus bool    // suppresses AppKit's automatic key-view focus when the window becomes key or orders on screen
+	fieldEditor           objc.ID // NSGo's field editor of the window, made as a field first edits
 	// content tracks live content layers, viewport-clipped text slices, and
 	// views deferred until visible.
 	content apple.ContentTracker[*view]
@@ -675,6 +676,51 @@ func loadAppKit() {
 					}
 				}
 			}
+		},
+	}, {
+		// Becoming key or ordering on screen with firstResponder == self makes
+		// AppKit walk the key view loop (autorecalculatesKeyViewLoop) and focus
+		// the first focusable child, such as an off-screen NSTextField near the
+		// top of a scrolled page. Suppress that implicit focus so only explicit
+		// focus requests, AutoFocus, clicks or keyboard traversal move focus.
+		Cmd: sel("orderWindow:relativeTo:"),
+		Fn: func(self objc.ID, cmd objc.SEL, place int, other int) {
+			if place != 0 {
+				if s := keyWindowSurface(self); s != nil {
+					prev := s.suppressImplicitFocus
+					s.suppressImplicitFocus = true
+					defer func() { s.suppressImplicitFocus = prev }()
+				}
+			}
+			apple.Super(self, cmd, place, other)
+		},
+	}, {
+		Cmd: sel("makeKeyWindow"),
+		Fn: func(self objc.ID, cmd objc.SEL) {
+			if s := keyWindowSurface(self); s != nil {
+				prev := s.suppressImplicitFocus
+				s.suppressImplicitFocus = true
+				defer func() { s.suppressImplicitFocus = prev }()
+			}
+			apple.Super(self, cmd)
+		},
+	}, {
+		Cmd: sel("becomeKeyWindow"),
+		Fn: func(self objc.ID, cmd objc.SEL) {
+			if s := keyWindowSurface(self); s != nil {
+				prev := s.suppressImplicitFocus
+				s.suppressImplicitFocus = true
+				defer func() { s.suppressImplicitFocus = prev }()
+			}
+			apple.Super(self, cmd)
+		},
+	}, {
+		Cmd: sel("makeFirstResponder:"),
+		Fn: func(self objc.ID, cmd objc.SEL, responder objc.ID) bool {
+			if s := keyWindowSurface(self); s != nil && s.suppressImplicitFocus && responder != 0 && responder != self && responder != self.Send(selFirstResponder) {
+				return false
+			}
+			return apple.SendSuper[bool](self, cmd, responder)
 		},
 	}, {
 		Cmd: sel("layoutIfNeeded"),
@@ -4177,6 +4223,7 @@ func (s *surface) delete(v *view, kept bool) {
 	delete(views, v.native)
 	if in := v.input; in != nil {
 		in.stopObservingScroll()
+		in.clearPendingBegan()
 		delete(views, in.field)
 		delete(views, in.host)
 	}

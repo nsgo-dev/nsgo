@@ -641,7 +641,37 @@ func (t *Tree) commitRound() {
 		t.nav.emitHeaderViews(t)
 	}
 	t.checkPointerLock()
+	var pendingNoReveal *node
+	if n := t.focusNoReveal; n != nil {
+		for _, it := range t.commands {
+			if it.Kind == driver.ItemFocus && it.ID == n.id {
+				pendingNoReveal = n
+				break
+			}
+		}
+	}
 	t.makeCommanded()
+	if pendingNoReveal != nil && t.focusNoReveal == pendingNoReveal {
+		kept := false
+		for _, it := range t.commands {
+			if it.Kind == driver.ItemFocus && it.ID == pendingNoReveal.id {
+				kept = true
+				break
+			}
+		}
+		if !kept {
+			deferred := false
+			for p := pendingNoReveal; p != nil; p = p.parent {
+				if h := p.hoist; h != nil && h.anchorSample != nil && !h.anchorSample.ready {
+					deferred = true
+					break
+				}
+			}
+			if !deferred {
+				t.focusNoReveal = nil
+			}
+		}
+	}
 	t.lap(phaseCommands)
 	t.batchLayoutTexts(t.view)
 	t.lap(phaseText)
@@ -1708,6 +1738,7 @@ func (t *Tree) emitParts(n *node) bool {
 			t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemSelection, ID: n.id, Selection: sel})
 		}
 		if first && !t.remounting && in.autoFocus && !n.hidden && t.mayMoveFocus(n.owner) {
+			t.focusNoReveal = n
 			t.command(driver.ItemFocus, n)
 		}
 		t.reportContentSize(n)

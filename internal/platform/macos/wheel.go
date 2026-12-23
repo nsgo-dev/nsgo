@@ -3,6 +3,7 @@
 package macos
 
 import (
+	"math"
 	"slices"
 	"time"
 
@@ -85,20 +86,149 @@ func scrollWheel(self objc.ID, cmd objc.SEL, event objc.ID) {
 	if s.wheelTaken(event) {
 		return
 	}
-	for p := v.up; p != nil; p = p.up {
-		if p.input != nil && p.input.multiline && p.input.host != 0 {
-			p.input.host.Send(cmd, event)
-			return
-		}
-		if p.sc != nil {
-			break
-		}
+	if in := s.multilineInputAt(v, event); in != nil && in.shouldConsumeWheel(s, event) {
+		in.sendWheelToHost(cmd, event)
+		return
 	}
 	s.wheels.chain = s.scrollsAt(event)
 	if !s.wheelEvent(event) {
 		// What no view takes goes to the host's views around the surface.
 		s.forwardScroll(cmd, event)
 	}
+}
+
+// inputScrollWheel routes a wheel or trackpad event arriving at a multiline
+// input's NSTextView ahead of its plain NSScrollView (leaving NSScrollView
+// unsubclassed so AppKit's responsive trackpad scrolling stays intact): events
+// the input can consume go to its NSScrollView, while events on a
+// non-overflowing input, at an edge in that direction, or along the horizontal
+// axis bubble to enclosing scroll views.
+func inputScrollWheel(self objc.ID, cmd objc.SEL, event objc.ID) {
+	v := views[self]
+	if v == nil || v.input == nil || v.surface == nil || v.surface.engine == nil {
+		apple.Super(self, cmd, event)
+		return
+	}
+	in := v.input
+	s := v.surface
+	defer s.measuring(true)()
+	if s.wheelTaken(event) {
+		return
+	}
+	if in.shouldConsumeWheel(s, event) {
+		in.sendWheelToHost(cmd, event)
+		return
+	}
+	s.wheels.chain = s.scrollsAt(event)
+	if !s.wheelEvent(event) {
+		s.forwardScroll(cmd, event)
+	}
+}
+
+func (in *input) clearPendingBegan() {
+	if in != nil && in.pendingBegan != 0 {
+		in.pendingBegan.Send(selRelease)
+		in.pendingBegan = 0
+	}
+}
+
+// sendWheelToHost hands event to the multiline input's plain NSScrollView,
+// replaying any deferred zero-delta phaseBegan event first so AppKit's
+// trackpad tracking loop processes the gesture in order.
+func (in *input) sendWheelToHost(cmd objc.SEL, event objc.ID) {
+	if saved := in.pendingBegan; saved != 0 {
+		in.pendingBegan = 0
+		app := nsApp()
+		app.Send(sel("postEvent:atStart:"), event, true)
+		in.host.Send(cmd, saved)
+		saved.Send(selRelease)
+		const scrollWheelMask = uint64(1 << 22)
+		mode := apple.NSString("kCFRunLoopDefaultMode")
+		past := objc.ID(apple.Class("NSDate")).Send(sel("distantPast"))
+		if app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), scrollWheelMask, past, mode, false) == event {
+			app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), scrollWheelMask, past, mode, true)
+			in.host.Send(cmd, event)
+		}
+		return
+	}
+	in.host.Send(cmd, event)
+}
+
+// multilineInputAt returns the innermost multiline input over event's pointer
+// (or enclosing v) ahead of any scroll view, or nil when none applies.
+func (s *surface) multilineInputAt(v *view, event objc.ID) *input {
+	for p := v.up; p != nil; p = p.up {
+		if p.input != nil && p.input.multiline && p.input.host != 0 {
+			return p.input
+		}
+		if p.sc != nil {
+			break
+		}
+	}
+	for _, hit := range s.viewsAt(event) {
+		if hit.sc != nil {
+			break
+		}
+		if hit.input != nil && hit.input.multiline && hit.input.host != 0 {
+			return hit.input
+		}
+	}
+	return nil
+}
+
+// wheelLatched reports whether an enclosing scroll view currently holds a
+// mouse-wheel latch along horizontal at time at for event's pointer location.
+func (s *surface) wheelLatched(event objc.ID, horizontal bool, at time.Duration) bool {
+	w := &s.wheels
+	v := w.latch
+	return s.alive(v) && w.horizontal == horizontal && at-w.last < wheelLatch && slices.Contains(s.scrollsAt(event), v)
+}
+
+// shouldConsumeWheel reports whether multiline input in should consume event
+// rather than letting it bubble to an enclosing scroll view.
+func (in *input) shouldConsumeWheel(s *surface, event objc.ID) bool {
+	if in == nil || !in.multiline || in.host == 0 || in.field == 0 {
+		return false
+	}
+	if in.text() != "" {
+		if clip := in.host.Send(sel("contentView")); clip != 0 {
+			clipH := objc.Send[apple.CGRect](clip, selBounds).Size.Height
+			docFrame := objc.Send[apple.CGRect](in.field, selFrame)
+			if docFrame.Size.Height <= clipH+0.5 {
+				ensureTextLayout(in.field)
+			}
+		}
+	}
+	offset, maxY := in.scrollMetrics()
+	if maxY > 0.5 {
+		if clip := in.host.Send(sel("contentView")); clip != 0 {
+			clipH := objc.Send[apple.CGRect](clip, selBounds).Size.Height
+			docFrame := objc.Send[apple.CGRect](in.field, selFrame)
+			if needH := clipH + float64(maxY); docFrame.Size.Height < needH {
+				in.field.Send(sel("setFrameSize:"), apple.CGSize{Width: docFrame.Size.Width, Height: needH})
+			}
+		}
+	}
+	dx := -objc.Send[float64](event, sel("scrollingDeltaX"))
+	dy := -objc.Send[float64](event, sel("scrollingDeltaY"))
+	phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
+	outerLatched := false
+	if phase == 0 && momentum == 0 {
+		outerLatched = s.wheelLatched(event, math.Abs(dx) > math.Abs(dy), eventTime(event))
+	}
+	consume := decideInputWheel(&in.wheelState, float64(offset.Y), float64(maxY), dx, dy, phase, momentum, outerLatched)
+	if consume {
+		s.endGesture(false)
+		s.wheels.latch = nil
+		return true
+	}
+	if momentum == 0 && phase&phaseBegan != 0 && dx == 0 && dy == 0 && maxY > 0.5 {
+		in.clearPendingBegan()
+		in.pendingBegan = event.Send(sel("retain"))
+	} else if momentum != 0 || phase == 0 || phase&(phaseMayBegin|phaseEnded|phaseCancelled) != 0 || in.wheelState == inputWheelPassed {
+		in.clearPendingBegan()
+	}
+	return false
 }
 
 // forwardScroll passes a scroll event this surface did not take up the responder chain past its root view, so an enclosing host view scrolls.

@@ -78,6 +78,7 @@ func (l *menuLevel) enabled() []*menuItem {
 func (l *menuLevel) focus(i *menuItem) {
 	l.current = i
 	i.ref.Focus()
+	i.ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignNearest, Horizontal: core.ScrollAlignNearest})
 }
 
 // opened focuses the first item once the level's items are there, if
