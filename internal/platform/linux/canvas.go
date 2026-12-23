@@ -208,8 +208,8 @@ type canvasState struct {
 	shadow               driver.DrawOp // DrawShadow, or zero for none
 }
 
-// cachedPangoFont holds a PangoFontDescription and optional PangoAttrList
-// cached for one driver.FontKey across a single canvasPlayer replay.
+// cachedPangoFont holds a PangoFontDescription and the PangoAttrList of what
+// it cannot carry, the language and OpenType features, cached for one driver.FontKey across a single canvasPlayer replay.
 type cachedPangoFont struct {
 	desc  uintptr
 	attrs uintptr
@@ -930,8 +930,11 @@ func (p *canvasPlayer) sharedTextLayout(text string, font driver.Font, precise b
 				p.hasUIFamily = true
 			}
 			cf.desc = fontDescription(font, p.uiFamily)
+			cf.attrs = pangoAttrListNew()
+			if font.Language != "" {
+				pangoAttrListInsert(cf.attrs, pangoAttrLanguageNew(pangoLanguageFromString(cstr(font.Language))))
+			}
 			if f := driver.FontPangoFeatures(font); f != "" {
-				cf.attrs = pangoAttrListNew()
 				pangoAttrListInsert(cf.attrs, pangoAttrFontFeaturesNew(cstr(f)))
 			}
 			if p.fontCache == nil {
@@ -945,6 +948,7 @@ func (p *canvasPlayer) sharedTextLayout(text string, font driver.Font, precise b
 		*hasFontSlot = true
 	}
 	pangoLayoutSetTextStr(l, text)
+	alignRuns(l, nil)
 	return l
 }
 

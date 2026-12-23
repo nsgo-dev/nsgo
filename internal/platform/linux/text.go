@@ -128,9 +128,10 @@ type pangoGlyphString struct {
 }
 
 type pangoGlyphItem struct {
-	_      structs.HostLayout
-	item   *pangoItem
-	glyphs *pangoGlyphString
+	_       structs.HostLayout
+	item    *pangoItem
+	glyphs  *pangoGlyphString
+	yOffset int32 // up from the line's baseline
 }
 
 // shapedRun is one shaped Pango glyph run ready to become a GskTextNode on the
@@ -671,6 +672,7 @@ func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 	} else {
 		pangoLayoutSetWidth(p.layout, limit)
 	}
+	alignRuns(p.layout, &p.textSource)
 	var w, h int32
 	pangoLayoutGetSize(p.layout, &w, &h)
 	if spaced := p.spacedWidth(limit); spaced > w {
@@ -997,10 +999,7 @@ func (p *preparedText) placeRuns(l *textLayout) {
 	if p.text == "" || p.hasHidden() || p.pangoDecorated() || (p.maxLines > 0 && p.ellipsize == driver.EllipsizeClip) {
 		return
 	}
-	const (
-		pangoAnalysisFlagIsEllipsis = 1 << 1
-		pangoGlyphVisAttrMask       = 0b11
-	)
+	const pangoGlyphVisAttrMask = 0b11
 	iter := pangoLayoutGetIter(p.layout)
 	defer pangoLayoutIterFree(iter)
 	for more := true; more; more = pangoLayoutIterNextRun(iter) != 0 {
@@ -1013,7 +1012,7 @@ func (p *preparedText) placeRuns(l *textLayout) {
 			continue
 		}
 		offset, length := int(gi.item.offset), int(gi.item.length)
-		ellipsis := gi.item.analysis.flags&pangoAnalysisFlagIsEllipsis != 0
+		ellipsis := gi.item.analysis.flags&pangoAnalysisIsEllipsis != 0
 		if !ellipsis && p.isAttachment(offset, length) {
 			continue
 		}
@@ -1044,7 +1043,7 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		}
 		var logical pangoRectangle
 		pangoLayoutIterGetRunExtents(iter, nil, &logical)
-		baseline := pangoLayoutIterGetBaseline(iter)
+		baseline := pangoLayoutIterGetRunBaseline(iter)
 		color := style.Color
 		if color&0xff == 0 {
 			continue
@@ -1123,6 +1122,7 @@ func (l *textLayout) caretLinesLocked(w *window) driver.CaretLayout {
 	pl := pangoLayoutNew(w.measureContext(l.style.RTL))
 	defer gObjectUnref(pl)
 	applyLayout(pl, &l.textSource, l.width, true)
+	alignRuns(pl, &l.textSource)
 	text := l.text
 	units := make([]int, len(text)+1) // UTF-16 offsets by byte offset
 	for k, r := range text {
@@ -1644,13 +1644,12 @@ func (p *preparedText) Release() {
 
 // ensure makes the PangoLayout the main thread draws, once, within cr.
 func (l *textLayout) ensure(cr uintptr) {
-	if l.layout != 0 {
-		pangoCairoUpdateLayout(cr, l.layout)
-		return
+	if l.layout == 0 {
+		l.layout = pangoCairoCreateLayout(cr)
+		applyLayout(l.layout, &l.textSource, l.width, true)
 	}
-	l.layout = pangoCairoCreateLayout(cr)
-	applyLayout(l.layout, &l.textSource, l.width, true)
 	pangoCairoUpdateLayout(cr, l.layout)
+	alignRuns(l.layout, &l.textSource)
 }
 
 // snapshotBackgrounds paints the span boxes before the selection.
@@ -1878,10 +1877,8 @@ func (l *textLayout) maskNode(x, y driver.Points) uintptr {
 			src.spans[i].Style = maskStyle(src.spans[i].Style)
 		}
 	}
-	layout := pangoCairoCreateLayout(scratchCairo())
-	applyLayout(layout, &src, l.width, true)
-	pangoCairoUpdateLayout(scratchCairo(), layout)
-	ml := &textLayout{textSource: src, width: l.width, height: l.height, layout: layout}
+	ml := &textLayout{textSource: src, width: l.width, height: l.height}
+	ml.ensure(scratchCairo())
 	snap := gtkSnapshotNew()
 	if src.hasHidden() {
 		// Draw the visible runs only, as the text itself does.
@@ -1896,13 +1893,13 @@ func (l *textLayout) maskNode(x, y driver.Points) uintptr {
 			gtkSnapshotTranslate(snap, &pt)
 		}
 		black := gdkRGBA{a: 1}
-		gtkSnapshotAppendLayout(snap, layout, &black)
+		gtkSnapshotAppendLayout(snap, ml.layout, &black)
 		if x != 0 || y != 0 {
 			gtkSnapshotRestore(snap)
 		}
 	}
 	node := gtkSnapshotFreeToNode(snap)
-	gObjectUnref(layout)
+	gObjectUnref(ml.layout)
 	l.mask, l.maskX, l.maskY, l.maskReady = node, x, y, true
 	return node
 }
@@ -2008,16 +2005,15 @@ func (l *textLayout) drawRuns(cr uintptr, x, y driver.Points) {
 	cText := pangoLayoutGetText(l.layout)
 	iter := pangoLayoutGetIter(l.layout)
 	defer pangoLayoutIterFree(iter)
-	const isEllipsis = 1 << 2 // PANGO_ANALYSIS_FLAG_IS_ELLIPSIS
 	for {
 		if run := pangoLayoutIterGetRun(iter); run != 0 {
 			item := *(**pangoItem)(cPointer(run))
 			offset, length := int(item.offset), int(item.length)
-			ellipsis := item.analysis.flags&isEllipsis != 0
+			ellipsis := item.analysis.flags&pangoAnalysisIsEllipsis != 0
 			if ellipsis || (!l.isHidden(offset) && !l.isAttachment(offset, length)) {
 				var logical pangoRectangle
 				pangoLayoutIterGetRunExtents(iter, nil, &logical)
-				baseline := pangoLayoutIterGetBaseline(iter)
+				baseline := pangoLayoutIterGetRunBaseline(iter)
 				color := l.style.Color
 				if !ellipsis {
 					color = l.styleAt(offset).Color

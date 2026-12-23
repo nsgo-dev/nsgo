@@ -346,7 +346,7 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		gtkTextViewSetJustification(tv, justify)
 		gtkLabelSetText(v.hint, cstr(in.Placeholder))
 		gtkLabelSetXalign(v.hint, x)
-		setWidgetLanguage(v.hint, in.Style.Font.Language, in.Placeholder, true)
+		setWidgetAttributes(v.hint, in, in.Placeholder, w.runRises(in, in.Placeholder, textViewWidth(in)), true)
 		text := w.editorText(v)
 		w.applyBufferStyle(v, text)
 		w.updateEditorPlaceholder(v)
@@ -358,7 +358,10 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		gtkEditableSetEditable(v.entry, editable)
 		gtkEntrySetInputPurpose(v.entry, purpose)
 		gtkEntrySetInputHints(v.entry, hints)
-		setWidgetLanguage(v.entry, in.Style.Font.Language, "", false)
+		w.styleEntryText(v, w.editorText(v), true)
+		if label := entryPlaceholder(v.entry); label != 0 {
+			setWidgetAttributes(label, in, in.Placeholder, w.runRises(in, in.Placeholder, driver.Auto), true)
+		}
 		switch in.Style.Align {
 		case driver.TextAlignCenter:
 			gtkEntrySetAlignment(v.entry, 0.5)
@@ -565,35 +568,64 @@ func (w *window) dropEditor(v *view) {
 	v.editorPlaceholder.reset()
 }
 
-// setWidgetLanguage sets or clears a PangoAttrList carrying language (and, for Korean multiline placeholder labels, keep-all word breaks) on a GtkLabel or GtkEntry.
-func setWidgetLanguage(widget uintptr, language, text string, label bool) {
-	if language == "" {
-		if label {
-			gtkLabelSetAttributes(widget, 0)
-		} else {
-			gtkEntrySetAttributes(widget, 0)
-		}
+// setWidgetAttributes gives a GtkLabel or GtkEntry showing text in in's style the attributes its CSS does not carry: the language, a Korean label's keep-all word breaks, and rises.
+func setWidgetAttributes(widget uintptr, in *driver.InputConfig, text string, rises []runRise, label bool) {
+	set := gtkEntrySetAttributes
+	if label {
+		set = gtkLabelSetAttributes
+	}
+	language := in.Style.Font.Language
+	if language == "" && len(rises) == 0 {
+		set(widget, 0)
 		return
 	}
 	list := pangoAttrListNew()
-	if attr := pangoAttrLanguageNew(pangoLanguageFromString(cstr(language))); attr != 0 {
-		setAttributeRange(attr, 0, ^uint32(0))
-		pangoAttrListInsert(list, attr)
+	add := func(attr uintptr, start, end uint32) {
+		if attr != 0 {
+			setAttributeRange(attr, start, end)
+			pangoAttrListInsert(list, attr)
+		}
+	}
+	if language != "" {
+		add(pangoAttrLanguageNew(pangoLanguageFromString(cstr(language))), 0, ^uint32(0))
 	}
 	if label && driver.KeepAllWords(language) && text != "" {
 		for _, r := range driver.KeepAllWordRanges(text) {
-			if attr := pangoAttrAllowBreaksNew(0); attr != 0 {
-				setAttributeRange(attr, uint32(r[0]), uint32(r[1]))
-				pangoAttrListInsert(list, attr)
-			}
+			add(pangoAttrAllowBreaksNew(0), uint32(r[0]), uint32(r[1]))
 		}
 	}
-	if label {
-		gtkLabelSetAttributes(widget, list)
-	} else {
-		gtkEntrySetAttributes(widget, list)
+	for _, r := range rises {
+		add(pangoAttrRiseNew(r.rise), uint32(r.start), uint32(r.end))
 	}
+	set(widget, list)
 	pangoAttrListUnref(list)
+}
+
+// styleEntryText gives a single-line editor holding text its attributes; without a restyle, for an edit, only when it has or had rises, which alone depend on the text.
+func (w *window) styleEntryText(v *view, text string, restyle bool) {
+	in := v.inputConfig()
+	var rises []runRise
+	if !in.Masked { // it shows bullets
+		rises = w.runRises(in, text, driver.Auto)
+	}
+	if restyle || v.entryRises || len(rises) > 0 {
+		setWidgetAttributes(v.entry, in, text, rises, false)
+	}
+	v.entryRises = len(rises) > 0
+}
+
+// entryPlaceholder is the label a GtkEntry's GtkText shows its placeholder in, or 0.
+func entryPlaceholder(entry uintptr) uintptr {
+	text := gtkEditableGetDelegate(entry)
+	if text == 0 {
+		return 0
+	}
+	for c := gtkWidgetGetFirstChild(text); c != 0; c = gtkWidgetGetNextSibling(c) {
+		if gTypeIsA(c, gtkLabelGetType()) != 0 {
+			return c
+		}
+	}
+	return 0
 }
 
 // applyBufferStyle updates language, word breaks and baselines after edits and reflow.
@@ -934,6 +966,8 @@ func (w *window) edited(v *view) {
 	if v.buffer != 0 {
 		w.applyBufferStyle(v, text)
 		v.showHint(text)
+	} else {
+		w.styleEntryText(v, text, false)
 	}
 	if v.setting {
 		return

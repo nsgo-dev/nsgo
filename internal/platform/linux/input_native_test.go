@@ -211,6 +211,101 @@ func TestMultilineInputSharesTextBaseline(t *testing.T) {
 	}
 }
 
+// Single-line and multiline inputs and their placeholders keep a line's scripts on one baseline as a Text does, whatever the line starts with, and follow edits (#5490).
+func TestInputsKeepTheBaselineOfAnyFirstScript(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	const row, column = 88, 240
+	title := "nsgo-input-first-script"
+	style := core.Style{Width: driver.Pt(column), Height: driver.Pt(row), FontSize: 42, Color: driver.RGB(0), TextAlignVertical: core.TextAlignVerticalTop}
+	// The first starts in Latin, which moves nothing.
+	samples := []string{"E中        E", "中文        E", "1中        E"}
+	app := func(cx *core.Scope) core.Node {
+		cx.SetTitle(title)
+		var columns []core.Node
+		for _, s := range samples {
+			columns = append(columns, core.View{Children: []core.Node{
+				core.Text{Content: s, Style: style},
+				core.Input{DefaultValue: s, HideCaret: true, Style: style},
+				core.Input{Placeholder: s, HideCaret: true, Style: style},
+				core.Input{Multiline: true, DefaultValue: s, HideCaret: true, Style: style},
+				core.Input{Multiline: true, Placeholder: s, HideCaret: true, Style: style},
+			}})
+		}
+		return core.View{Style: core.Style{FlexGrow: 1, Direction: core.Row, Background: driver.RGB(0xffffff)}, Children: columns}
+	}
+	w := startTestWindow(t, app, Options{Title: title, Width: 3 * column, Height: 5*row + 60})
+	waitForTitle(t, w, title)
+	names := []string{"text", "input", "placeholder", "multiline input", "multiline placeholder"}
+	bottom := func(p pixels, y0, x0, x1 int) int {
+		for y := row - 1; y >= 0; y-- {
+			for x := x0; x < x1; x++ {
+				if p.at(x, y+y0)[1] < 200 { // a placeholder is half as dark
+					return y
+				}
+			}
+		}
+		return -1
+	}
+	// How far each Han character's ink ends below the letter's, by row.
+	var deltas [3][5]int
+	waitPixels(t, w, "both scripts in every row", func(p pixels) bool {
+		if p.width < 3*column || p.height < 5*row || p.at(0, 0)[1] < 240 {
+			return false
+		}
+		for c := range deltas {
+			for r := range deltas[c] {
+				han, latin := bottom(p, row*r, column*c, column*c+110), bottom(p, row*r, column*c+110, column*c+column)
+				if han < 0 || latin < 0 {
+					return false
+				}
+				deltas[c][r] = han - latin
+			}
+		}
+		return true
+	})
+	drawn := false
+	w.onLoop(t, func() { drawn = fontsDraw(w, driver.TextStyle{Font: driver.Font{Size: 42}}, "E1中文") })
+	if !drawn {
+		t.Log("no font draws the Han characters")
+	}
+	for c := range deltas {
+		for r, got := range deltas[c] {
+			if want := deltas[0][0]; drawn && (got < want-1 || got > want+1) {
+				t.Errorf("%s of %q: Han ink ends %d px below the letter's, want %d", names[r], samples[c], got, want)
+			}
+		}
+	}
+
+	w.onLoop(t, func() {
+		for _, v := range w.entries {
+			if v.kind != driver.KindInput || v.entry == 0 || v.textView != 0 {
+				continue
+			}
+			// Only where the system's fonts differ does Pango shift a line's runs.
+			for _, text := range []string{"E", "中E", "E中", "1中E", "E"} {
+				w.setText(v, text)
+				want := pangoShiftsRuns(w, v.inputConfig().Style, text)
+				t.Logf("%q: Pango shifts its runs: %v", text, want)
+				if v.entryRises != want {
+					t.Errorf("a field edited to %q: rises %v, want %v", text, v.entryRises, want)
+				}
+			}
+			// The bullets of a password take none.
+			in := *v.inputConfig()
+			in.Masked = true
+			v.input = &in
+			w.setText(v, "中E")
+			if v.entryRises {
+				t.Error("a masked field has rises")
+			}
+			return
+		}
+		t.Error("no single-line input")
+	})
+}
+
 // A software snapshot can miss a clipped cap in the GPU glyph cache.
 // Compare the same letter rendered by the window's renderer at 150%.
 func TestMultilineInputKeepsCapHeight(t *testing.T) {

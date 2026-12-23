@@ -91,6 +91,7 @@ type view struct {
 	entry, textView, buffer, hint, vadj uintptr
 	langTag, keepAllTag                 uintptr
 	riseTags                            map[int32]uintptr
+	entryRises                          bool // whether entry's attributes hold runRises
 	editorPlaceholder                   editorPlaceholderState
 	provider                            uintptr // the editor's CSS, for the display
 	editorNum                           uint64  // names the editor's widgets for its CSS (editorName)

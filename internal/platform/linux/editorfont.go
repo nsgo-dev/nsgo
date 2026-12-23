@@ -4,9 +4,6 @@ package linux
 
 import (
 	"math"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/ebitengine/purego"
 
@@ -72,58 +69,24 @@ func (w *window) snapshotEditor(parent, c, snap uintptr) {
 	gskRenderNodeUnref(result)
 }
 
-// Pango aligns fallback fonts to the first script on each line. On a
-// Han-first line that can raise Latin letters above the shared baseline
-// used by placeRuns. Cancel that shift in the editor's own layout so the
-// caret, selection and line height follow the glyphs.
+// alignBuffer undoes in the text view's own layout, as alignRuns does in a Text's, the shifts Pango gives runs by their line's first script, so the caret, selection and line height follow the glyphs.
 func (w *window) alignBuffer(v *view, text string, start, end *textIter) {
 	for _, tag := range v.riseTags {
 		gtkTextBufferRemoveTag(v.buffer, tag, start, end)
 	}
-	if !strings.ContainsFunc(text, func(r rune) bool {
-		return r >= 0x1100 && unicode.In(r, unicode.Han, unicode.Hangul, unicode.Hiragana, unicode.Katakana)
-	}) || !strings.ContainsFunc(text, latinOrDigit) {
-		return
-	}
-
-	// Match allocateNative's whole-pixel width and the text view's margins.
-	p := v.inputConfig().Padding
-	width := math.Ceil(float64(editorBounds(v.inputConfig()).Size.Width)) - math.Round(float64(p.Left)) - math.Round(float64(p.Right))
-	s := textSource{text: text, style: v.inputConfig().Style, ui: uiFontFamily()}
-	layout := newLayout(w.measureContext(s.style.RTL), &s, driver.Points(width))
-	defer gObjectUnref(layout)
-	pangoLayoutSetWrap(layout, pangoWrapWordChar)
-	iter := pangoLayoutGetIter(layout)
-	defer pangoLayoutIterFree(iter)
-	for more := true; more; more = pangoLayoutIterNextRun(iter) != 0 {
-		rise := pangoLayoutIterGetRunBaseline(iter) - pangoLayoutIterGetBaseline(iter)
-		if rise == 0 {
-			continue
-		}
-		run := pangoLayoutIterGetRun(iter)
-		if run == 0 {
-			continue
-		}
-		item := (*pangoGlyphItem)(cPointer(run)).item
-		if !strings.ContainsFunc(text[item.offset:item.offset+item.length], latinOrDigit) {
-			continue
-		}
-		// GTK counts characters. Before Pango 1.54 only byte offsets are available.
-		i := int32(-1)
-		if pangoItemGetCharOffset != nil {
-			i = pangoItemGetCharOffset(item)
-		}
-		if i < 0 {
-			i = int32(utf8.RuneCountInString(text[:item.offset]))
-		}
+	for _, r := range w.runRises(v.inputConfig(), text, textViewWidth(v.inputConfig())) {
 		var a, b textIter
-		gtkTextBufferGetIterAtOffset(v.buffer, &a, i)
-		gtkTextBufferGetIterAtOffset(v.buffer, &b, i+item.numChars)
-		gtkTextBufferApplyTag(v.buffer, v.riseTag(rise), &a, &b)
+		gtkTextBufferGetIterAtOffset(v.buffer, &a, r.startChar)
+		gtkTextBufferGetIterAtOffset(v.buffer, &b, r.startChar+r.charCount)
+		gtkTextBufferApplyTag(v.buffer, v.riseTag(r.rise), &a, &b)
 	}
 }
 
-func latinOrDigit(r rune) bool { return unicode.Is(unicode.Latin, r) || unicode.IsDigit(r) }
+// textViewWidth is the width a multiline input's text wraps at: allocateNative's whole pixels less the text view's margins.
+func textViewWidth(in *driver.InputConfig) driver.Points {
+	p := in.Padding
+	return driver.Points(math.Ceil(float64(editorBounds(in).Size.Width)) - math.Round(float64(p.Left)) - math.Round(float64(p.Right)))
+}
 
 func (v *view) riseTag(rise int32) uintptr {
 	if tag := v.riseTags[rise]; tag != 0 {

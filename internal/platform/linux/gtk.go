@@ -386,6 +386,8 @@ var (
 	pangoFontMetricsStrikeThick        func(uintptr) int32
 	pangoLayoutGetExtents              func(uintptr, *pangoRectangle, *pangoRectangle)
 	pangoLayoutGetIter                 func(uintptr) uintptr
+	pangoLayoutGetLines                func(uintptr) uintptr
+	pangoLayoutGetLinesReadonly        func(uintptr) uintptr
 	pangoLayoutIterFree                func(uintptr)
 	pangoLayoutIterNextLine            func(uintptr) int32
 	pangoLayoutIterNextRun             func(uintptr) int32
@@ -849,6 +851,8 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoFontMetricsStrikeThick, pangoLib, "pango_font_metrics_get_strikethrough_thickness")
 	bindSyscall(&pangoLayoutGetExtents, pangoLib, "pango_layout_get_extents")
 	bindSyscall(&pangoLayoutGetIter, pangoLib, "pango_layout_get_iter")
+	bindSyscall(&pangoLayoutGetLines, pangoLib, "pango_layout_get_lines")
+	bindSyscall(&pangoLayoutGetLinesReadonly, pangoLib, "pango_layout_get_lines_readonly")
 	bindSyscall(&pangoLayoutIterFree, pangoLib, "pango_layout_iter_free")
 	bindSyscall(&pangoLayoutIterNextLine, pangoLib, "pango_layout_iter_next_line")
 	bindSyscall(&pangoLayoutIterNextRun, pangoLib, "pango_layout_iter_next_run")
