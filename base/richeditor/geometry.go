@@ -36,7 +36,11 @@ func (v *rv) textblockAt(pos int) *block {
 }
 
 // CoordsAtPos implements Geometry.
-func (v *rv) CoordsAtPos(pos int) (Rect2, bool) {
+func (v *rv) CoordsAtPos(pos, side int) (Rect2, bool) { return v.coordsAtPos(pos, side < 0) }
+
+// caretAt is the box a caret at pos draws at: the selection's head keeps
+// its side of a soft line break, and other positions start the line after.
+func (v *rv) caretAt(pos int) (Rect2, bool) {
 	return v.coordsAtPos(pos, v.lineUpstream && pos == v.s.State().Selection.Head())
 }
 
@@ -477,8 +481,8 @@ func (v *rv) SelectionRect() (Rect2, bool) {
 		}
 		if len(boxes) == 0 {
 			// An inline node's selection reaches across the atom.
-			if a, ok := v.CoordsAtPos(s.From()); ok {
-				z, have := v.CoordsAtPos(s.To())
+			if a, ok := v.caretAt(s.From()); ok {
+				z, have := v.caretAt(s.To())
 				if !have || z.Y != a.Y {
 					z = a
 				}
@@ -488,7 +492,7 @@ func (v *rv) SelectionRect() (Rect2, bool) {
 	default:
 		boxes = v.selectionRects()
 		if len(boxes) == 0 {
-			if r, ok := v.CoordsAtPos(s.Head()); ok {
+			if r, ok := v.caretAt(s.Head()); ok {
 				boxes = []Rect2{r}
 			}
 		}
@@ -565,7 +569,7 @@ func (v *rv) followShrinks() {
 			if !v.focused.Get() || v.revealReq.kind != revealNone {
 				return
 			}
-			r, ok := v.CoordsAtPos(v.s.State().Selection.Head())
+			r, ok := v.caretAt(v.s.State().Selection.Head())
 			top := v.contentTop() + r.Y - float64(v.scrollY.Get())
 			if ok && top+r.Height > 0 && top < float64(before) {
 				v.scheduleReveal(revealReq{kind: revealHead, align: core.ScrollAlignNearest, inside: true})
@@ -651,11 +655,11 @@ func (v *rv) scrollInside(y, height float64, animated bool) float64 {
 func (v *rv) revealRect(pos int) (Rect2, bool) {
 	doc := v.s.State().Doc
 	pos = max(0, min(pos, doc.Content.Size))
-	if r, ok := v.CoordsAtPos(pos); ok {
+	if r, ok := v.caretAt(pos); ok {
 		return r, true
 	}
 	if sel := SelectionNear(doc.Resolve(pos), 1); sel != nil {
-		if r, ok := v.CoordsAtPos(sel.Head()); ok {
+		if r, ok := v.caretAt(sel.Head()); ok {
 			return r, true
 		}
 	}

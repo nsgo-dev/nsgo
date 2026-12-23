@@ -256,7 +256,7 @@ func TestViewWordBoundariesMixedCJKAndCode(t *testing.T) {
 	doubleClick := func(docPos int, dx float64) string {
 		t.Helper()
 		app.Advance(time.Second)
-		c, ok := s.CoordsAtPos(docPos)
+		c, ok := s.CoordsAtPos(docPos, 1)
 		if !ok {
 			t.Fatalf("no coords for pos %d", docPos)
 		}
@@ -531,7 +531,7 @@ func TestViewDragsABlockByAHandle(t *testing.T) {
 	if _, ok := s.PosAtPageCoords(0, 0); !ok {
 		t.Fatal("no page geometry")
 	}
-	start, ok := s.PageCoordsAtPos(2)
+	start, ok := s.PageCoordsAtPos(2, 1)
 	if !ok {
 		t.Fatal("no page coordinates")
 	}
@@ -544,7 +544,7 @@ func TestViewDragsABlockByAHandle(t *testing.T) {
 			t.Error("the drag did not start")
 		}
 		end := s.State().Doc.Content.Size - 1
-		last, _ := s.PageCoordsAtPos(end)
+		last, _ := s.PageCoordsAtPos(end, 1)
 		drop = last
 		s.DragTo(last.X-20, last.Y+last.Height-1)
 	})

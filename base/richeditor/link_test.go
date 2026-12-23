@@ -62,11 +62,11 @@ func lastRune(s string) string {
 
 func glyphPoint(t *testing.T, s *richeditor.Session, from, to int, fraction float64) core.Point {
 	t.Helper()
-	a, ok := s.CoordsAtPos(from)
+	a, ok := s.CoordsAtPos(from, 1)
 	if !ok {
 		t.Fatalf("no coords at %d", from)
 	}
-	z, ok := s.CoordsAtPos(to)
+	z, ok := s.CoordsAtPos(to, 1)
 	if !ok {
 		t.Fatalf("no coords at %d", to)
 	}
@@ -113,11 +113,11 @@ func TestLinkClicksIgnoreSpaceOutsideGlyphs(t *testing.T) {
 			tailStart := p2Start + unitLen("body ")
 			tailEnd := tailStart + unitLen("tail")
 
-			leadC, ok := s.CoordsAtPos(leadStart)
+			leadC, ok := s.CoordsAtPos(leadStart, 1)
 			if !ok {
 				t.Fatal("no coords for the leading link")
 			}
-			tailEndC, ok := s.CoordsAtPos(tailEnd)
+			tailEndC, ok := s.CoordsAtPos(tailEnd, 1)
 			if !ok {
 				t.Fatal("no coords for the trailing link end")
 			}
@@ -252,11 +252,11 @@ func TestLinkClicksOnWrappedGlyphs(t *testing.T) {
 			s := linkSession(t, "[one two](https://wrap.test)\n", tc.readOnly, &opened)
 			app := startLinkApp(t, s, core.Style{FontSize: 20, Width: core.Pt(80)})
 
-			line1, ok := s.CoordsAtPos(2)
+			line1, ok := s.CoordsAtPos(2, 1)
 			if !ok {
 				t.Fatal("no coords on line 1")
 			}
-			line2, ok := s.CoordsAtPos(6)
+			line2, ok := s.CoordsAtPos(6, 1)
 			if !ok {
 				t.Fatal("no coords on line 2")
 			}
@@ -276,7 +276,7 @@ func TestLinkClicksOnWrappedGlyphs(t *testing.T) {
 			pressLink(t, app, glyphPoint(t, s, 7, 8, 0.75), tc.mods)
 			expectOpened(t, "line 2 last character trailing half", opened, "https://wrap.test")
 
-			line1End, ok := s.CoordsAtPos(4)
+			line1End, ok := s.CoordsAtPos(4, 1)
 			if !ok {
 				t.Fatal("no coords at the end of line 1")
 			}
@@ -284,7 +284,7 @@ func TestLinkClicksOnWrappedGlyphs(t *testing.T) {
 			pressLink(t, app, core.Point{X: core.Points(line1End.X + 80), Y: core.Points(line1End.Y + line1End.Height/2)}, tc.mods)
 			expectOpened(t, "space right of line 1", opened)
 
-			line2End, ok := s.CoordsAtPos(8)
+			line2End, ok := s.CoordsAtPos(8, 1)
 			if !ok {
 				t.Fatal("no coords at the end of line 2")
 			}
@@ -304,7 +304,7 @@ func TestLinkClicksPreserveCaretAndWordSelection(t *testing.T) {
 	s := linkSession(t, "alpha\n", false, &opened)
 	app := startLinkApp(t, s, core.Style{FontSize: 20})
 	end := 1 + unitLen("alpha")
-	endC, ok := s.CoordsAtPos(end)
+	endC, ok := s.CoordsAtPos(end, 1)
 	if !ok {
 		t.Fatal("no coords at paragraph end")
 	}
@@ -348,11 +348,11 @@ func TestClickReportsCaretAndGlyphPositions(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := startLinkApp(t, s, core.Style{FontSize: 20})
-	first, ok := s.CoordsAtPos(1)
+	first, ok := s.CoordsAtPos(1, 1)
 	if !ok {
 		t.Fatal("no coords at the start of the paragraph")
 	}
-	end, ok := s.CoordsAtPos(6)
+	end, ok := s.CoordsAtPos(6, 1)
 	if !ok {
 		t.Fatal("no coords at the end of the paragraph")
 	}

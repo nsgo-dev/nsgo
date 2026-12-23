@@ -468,7 +468,7 @@ func (v *rv) endCaret(edge handleEdge) (Rect2, bool) {
 	} else {
 		pos = v.hiddenRanges().shown(SelectionNear(doc.Resolve(to), -1).To())
 	}
-	return v.CoordsAtPos(pos)
+	return v.caretAt(pos)
 }
 
 func (v *rv) handleAt(edge handleEdge) (Rect2, bool) {
@@ -587,7 +587,7 @@ func (v *rv) openEditMenu() {
 		}
 		menu = editMenuState{kind: menuSelection, from: sel.From(), to: sel.To()}
 	} else {
-		bounds, ok = v.CoordsAtPos(sel.Head())
+		bounds, ok = v.caretAt(sel.Head())
 		menu = editMenuState{kind: menuCaret, from: sel.Head()}
 	}
 	origin, have := v.content.Bounds()

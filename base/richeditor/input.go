@@ -89,10 +89,10 @@ func (v *rv) sinkView() core.Node {
 			v.composing.Get()
 			v.compRev.Get()
 			st := v.s.State()
-			r, ok := v.CoordsAtPos(st.Selection.Head())
+			r, ok := v.caretAt(st.Selection.Head())
 			if !ok {
 				if pos, found := nonTextHead(st.Doc, st.Selection, 1, false); found {
-					r, _ = v.CoordsAtPos(pos)
+					r, _ = v.caretAt(pos)
 				}
 			}
 			y := core.Points(r.Y) - v.scrollY.Get()
@@ -561,7 +561,7 @@ func (v *rv) caretDragged(d core.CaretDrag) {
 	st := v.s.State()
 	switch d.Phase {
 	case core.GestureBegan:
-		r, ok := v.CoordsAtPos(st.Selection.Head())
+		r, ok := v.caretAt(st.Selection.Head())
 		v.dragging, v.dragX, v.dragY = ok, r.X, r.Y+r.Height/2
 	case core.GestureChanged:
 		if !v.dragging {

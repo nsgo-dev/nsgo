@@ -100,7 +100,8 @@ type TextView struct {
 	// gives a reason.
 	SpoilerTooltip func(reason string) core.Node
 	// LinkHint, when set, draws the hint of where a link goes that shows
-	// while the pointer rests on the link or an image in it.
+	// while the pointer rests on the link or an image in it, none for a
+	// link it returns nil for.
 	LinkHint func(base.LinkHint) core.Node
 	// LinkMenu makes the menu a secondary click on a link, or on an image
 	// in one, opens: given the link's URL and the built-in items, Open Link

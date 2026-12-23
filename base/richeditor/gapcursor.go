@@ -198,12 +198,12 @@ func (v *Session) endOfTextblock(axis string, dir int) bool {
 	if axis == "horiz" || head.Pos == edge {
 		return head.Pos == edge
 	}
-	g := v.geometry()
-	if g == nil {
+	h := v.view()
+	if h == nil {
 		return false
 	}
-	at, ok1 := g.CoordsAtPos(head.Pos)
-	end, ok2 := g.CoordsAtPos(edge)
+	at, ok1 := h.caretAt(head.Pos)
+	end, ok2 := h.caretAt(edge)
 	if !ok1 || !ok2 {
 		return false
 	}

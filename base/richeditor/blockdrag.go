@@ -122,8 +122,8 @@ func (v *rv) pageOrigin() (float64, float64, bool) {
 }
 
 // PageCoordsAtPos implements pageGeometry: CoordsAtPos in surface points.
-func (v *rv) PageCoordsAtPos(pos int) (Rect2, bool) {
-	r, ok := v.CoordsAtPos(pos)
+func (v *rv) PageCoordsAtPos(pos, side int) (Rect2, bool) {
+	r, ok := v.CoordsAtPos(pos, side)
 	x, y, have := v.pageOrigin()
 	if !ok || !have {
 		return Rect2{}, false

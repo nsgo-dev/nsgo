@@ -106,7 +106,8 @@ type View struct {
 	BubbleMenuOffset    core.Points
 	// LinkHint, when set, draws the hint of where a link goes that shows
 	// above the link mark's text while the pointer rests on it, on
-	// desktops, until it leaves, presses or scrolls.
+	// desktops, until it leaves, presses or scrolls. None shows for a link
+	// it returns nil for, as an app with a link card of its own does.
 	LinkHint func(base.LinkHint) core.Node
 	// DetailsMarker, when set, draws what the button before a fold's
 	// summary line shows in place of a triangle, following open.
@@ -184,7 +185,7 @@ func (r *Ref) PageBounds(pos int) core.Bounds {
 	r.v.rev.Get()
 	r.v.geo.Get()
 	r.v.compRev.Get()
-	c, ok := r.v.CoordsAtPos(pos)
+	c, ok := r.v.caretAt(pos)
 	origin, have := r.v.content.Bounds()
 	if !ok || !have {
 		return core.Bounds{}
@@ -468,7 +469,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 	v.root = v.newBlock(s.State().Doc, nil)
 	v.sync(s.State())
 	v.lastSel, v.lastDoc = s.State().Selection, s.State().Doc
-	h := &viewHandle{focus: v.sinkRef.Focus, blur: v.sinkRef.Blur, geometry: v, page: v,
+	h := &viewHandle{focus: v.sinkRef.Focus, blur: v.sinkRef.Blur, geometry: v, caretAt: v.caretAt, page: v,
 		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag, nextWord: v.cx.NextWord,
 		hidden: v.hiddenRanges, unfold: v.unfold}
 	s.views = append(s.views, h)
@@ -1841,7 +1842,7 @@ func (v *rv) caret() core.Node {
 				v.geo.Get()
 				v.composing.Get()
 				v.compRev.Get()
-				r, _ := v.CoordsAtPos(v.s.State().Selection.Head())
+				r, _ := v.caretAt(v.s.State().Selection.Head())
 				return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(core.Points(r.Y)),
 					Width: core.Pt(2), Height: core.Pt(core.Points(r.Height))}.Merge(v.looks.Get().Caret)
 			}}

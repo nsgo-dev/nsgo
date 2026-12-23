@@ -276,11 +276,11 @@ func TestDetailsViewGeometryWithPadding(t *testing.T) {
 	})
 	for _, text := range []string{"title", "body text", "deep text", "two"} {
 		pos, frame := posOf(t, s, text), pageFrame(app.Find("text:"+text))
-		box, ok := s.CoordsAtPos(pos)
+		box, ok := s.CoordsAtPos(pos, 1)
 		if !ok {
 			t.Fatalf("no box at %q", text)
 		}
-		page, _ := s.PageCoordsAtPos(pos)
+		page, _ := s.PageCoordsAtPos(pos, 1)
 		inset := 0.0
 		if text == "title" {
 			inset = 9 // Its own padding and border.
@@ -288,7 +288,7 @@ func TestDetailsViewGeometryWithPadding(t *testing.T) {
 		if math.Abs(page.X-inset-float64(frame.Origin.X)) > 1 || page.Y+page.Height/2 < float64(frame.Origin.Y) || page.Y+page.Height/2 > float64(frame.Origin.Y+frame.Size.Height) {
 			t.Fatalf("%q is drawn at %+v, its caret at %+v", text, frame, page)
 		}
-		last, _ := s.CoordsAtPos(pos + 3)
+		last, _ := s.CoordsAtPos(pos+3, 1)
 		if got, ok := s.PosAtCoords(last.X, box.Y+box.Height/2); !ok || got != pos+3 {
 			t.Fatalf("a press in %q goes to %d, want %d", text, got, pos+3)
 		}
@@ -302,22 +302,22 @@ func TestDetailsViewGeometryWithPadding(t *testing.T) {
 		}
 	}
 	// A press beside the content's text stays in it.
-	body, _ := s.CoordsAtPos(posOf(t, s, "body text"))
+	body, _ := s.CoordsAtPos(posOf(t, s, "body text"), 1)
 	if got, _ := s.PosAtCoords(body.X-10, body.Y+2); got != posOf(t, s, "body text") {
 		t.Fatalf("beside the text: %d", got)
 	}
 	// What follows a fold moves up when it closes, and its geometry with it.
-	before, _ := s.CoordsAtPos(posOf(t, s, "two"))
+	before, _ := s.CoordsAtPos(posOf(t, s, "two"), 1)
 	app.Press(foldMarker + " >> nth=0")
 	app.Settle()
-	now, _ := s.CoordsAtPos(posOf(t, s, "two"))
+	now, _ := s.CoordsAtPos(posOf(t, s, "two"), 1)
 	if now.Y >= before.Y {
 		t.Fatalf("two stays at %v", now.Y)
 	}
 	if got, _ := s.PosAtCoords(now.X, now.Y+2); got != posOf(t, s, "two") {
 		t.Fatalf("a press on it goes to %d", got)
 	}
-	if _, ok := s.CoordsAtPos(posOf(t, s, "body text")); ok {
+	if _, ok := s.CoordsAtPos(posOf(t, s, "body text"), 1); ok {
 		t.Fatal("hidden text has a box")
 	}
 }
@@ -445,12 +445,12 @@ func TestDetailsViewDragsFolds(t *testing.T) {
 	drag := func(from, to string, after bool) {
 		t.Helper()
 		app.Post(func() {
-			start, _ := s.PageCoordsAtPos(posOf(t, s, from))
+			start, _ := s.PageCoordsAtPos(posOf(t, s, from), 1)
 			if !s.DragBlock(posOf(t, s, from), start.X-10, start.Y+2) {
 				t.Error("the drag did not start")
 				return
 			}
-			end, _ := s.PageCoordsAtPos(posOf(t, s, to))
+			end, _ := s.PageCoordsAtPos(posOf(t, s, to), 1)
 			y := end.Y + 1
 			if after {
 				y = end.Y + end.Height - 1
@@ -663,7 +663,7 @@ func TestDetailsViewLinesUpWhenScrolled(t *testing.T) {
 		t.Fatalf("the readers' button is at %+v, the marker at %+v", button, marker)
 	}
 	at := posOf(t, s, "in01") + 2
-	box, _ := s.PageCoordsAtPos(at)
+	box, _ := s.PageCoordsAtPos(at, 1)
 	if text := app.Find("text:in01").Bounds(); box.Y < float64(text.Origin.Y) || box.Y+box.Height > float64(text.Origin.Y+text.Size.Height) {
 		t.Fatalf("the text is at %+v, its caret at %+v", text, box)
 	}

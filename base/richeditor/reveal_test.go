@@ -51,7 +51,7 @@ func pageCenterY(app *nsgotest.App, ref *richeditor.Ref, pos int) float64 {
 
 func coordsAt(app *nsgotest.App, s *richeditor.Session, pos int) richeditor.Rect2 {
 	var r richeditor.Rect2
-	app.Post(func() { r, _ = s.CoordsAtPos(pos) })
+	app.Post(func() { r, _ = s.CoordsAtPos(pos, 1) })
 	app.Settle()
 	return r
 }

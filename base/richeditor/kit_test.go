@@ -2,13 +2,14 @@ package richeditor
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func kitSession(t *testing.T, c SessionConfig, extra ...Extension) *Session {
 	t.Helper()
-	c.Extensions = append(StarterKit(StarterOptions{}), TableKit(TableOptions{}), Mention(MentionOptions{Suggestion: SuggestionOptions{Class: "suggest", CaptureKeys: []string{"ArrowDown", "Enter"}}}))
+	c.Extensions = append(StarterKit(StarterOptions{}), TableKit(TableOptions{}), Mention(MentionOptions{Suggestion: SuggestionOptions{Class: "suggest"}}))
 	c.Extensions = append(c.Extensions, extra...)
 	s, err := NewSession(c)
 	if err != nil {
@@ -227,9 +228,6 @@ func TestMentionSuggestion(t *testing.T) {
 	st := SuggestionStateOf(s.State(), "mention")
 	if st == nil || !st.Active || st.Query != "al" || st.From != 4 || st.To != 7 {
 		t.Fatalf("state %+v", st)
-	}
-	if !s.HandleKey("ArrowDown") || SuggestionStateOf(s.State(), "mention").KeyCount != 1 {
-		t.Fatal("a captured key")
 	}
 	if !s.RunNamed("insertMention", Attrs{"id": "1", "label": "Alice"}) {
 		t.Fatal("insert")
@@ -607,5 +605,39 @@ func TestPasteCodeFences(t *testing.T) {
 	s.Paste("~~~go\nx\n~~~", "")
 	if got := s.State().Doc.FirstChild().TextContent(); got != "~~~go\nx\n~~~old" {
 		t.Errorf("paste into code: %q", got)
+	}
+}
+
+// TestSuggestionGivesKeysBack presses Enter with rows in the app's list and
+// with none: the list takes the first, and the second starts a new line.
+func TestSuggestionGivesKeysBack(t *testing.T) {
+	var heard []string
+	rows := 1
+	s, err := NewSession(SessionConfig{Extensions: append(StarterKit(StarterOptions{}), Mention(MentionOptions{Suggestion: SuggestionOptions{
+		OnKey: func(key string) bool {
+			heard = append(heard, key)
+			return rows > 0 && (key == "Enter" || key == "ArrowDown")
+		}}}))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.HandleKey("Enter")
+	if len(heard) != 0 {
+		t.Fatalf("an idle suggestion heard %q", heard)
+	}
+	typeAll(s, "@al")
+	blocks := s.State().Doc.ChildCount()
+	if !s.HandleKey("ArrowDown") || !s.HandleKey("Enter") || s.State().Doc.ChildCount() != blocks {
+		t.Fatalf("a list with rows did not keep Enter: %s", s.State().Doc)
+	}
+	rows = 0
+	if !s.HandleKey("Enter") || s.State().Doc.ChildCount() != blocks+1 {
+		t.Fatalf("Enter on an empty list started no line: %s", s.State().Doc)
+	}
+	if SuggestionStateOf(s.State(), "mention").Active {
+		t.Fatal("the suggestion followed the caret to a new line")
+	}
+	if want := []string{"ArrowDown", "Enter", "Enter"}; !slices.Equal(heard, want) {
+		t.Fatalf("heard %q, want %q", heard, want)
 	}
 }

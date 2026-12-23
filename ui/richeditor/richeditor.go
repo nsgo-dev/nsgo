@@ -19,7 +19,7 @@ import (
 // colors, the accent for the caret and links, tables on hairlines with a
 // recessed header, images shown, a chevron that turns before folds, and
 // ui.LinkHint over links, unless the app's DetailsMarker or LinkHint draws
-// them. The app's Styles or StylesFunc merge over
+// them, or LinkHint returns nil to show none. The app's Styles or StylesFunc merge over
 // ui's, part by part, and its NodeViews over the images'.
 type View richeditor.View
 

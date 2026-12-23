@@ -47,6 +47,7 @@ type Session struct {
 type viewHandle struct {
 	focus, blur func()
 	geometry    Geometry
+	caretAt     func(pos int) (Rect2, bool)
 	page        pageGeometry
 	dragBlock   func(pos int, x, y float64) bool
 	dragTo      func(x, y float64)
@@ -58,15 +59,16 @@ type viewHandle struct {
 
 // pageGeometry answers Geometry's questions in surface points.
 type pageGeometry interface {
-	PageCoordsAtPos(pos int) (Rect2, bool)
+	PageCoordsAtPos(pos, side int) (Rect2, bool)
 	PosAtPageCoords(x, y float64) (int, bool)
 }
 
 // Geometry answers where positions are, from the last view mounted.
 type Geometry interface {
-	// CoordsAtPos is the caret's box at pos in the content box, the box
-	// that scrolls.
-	CoordsAtPos(pos int) (Rect2, bool)
+	// CoordsAtPos is the box of a caret at pos in the content box, the box
+	// that scrolls. Where pos falls on a soft line break, a side below 0 is
+	// the end of the line before, else the start of the line after.
+	CoordsAtPos(pos, side int) (Rect2, bool)
 	// PosAtCoords is the position nearest a point of the content box.
 	PosAtCoords(x, y float64) (int, bool)
 	// SelectionRect is the box over the selection's lines.
@@ -252,12 +254,14 @@ func (v *Session) geometry() Geometry {
 	return nil
 }
 
-// CoordsAtPos is the caret's box at pos in the view's content box, false
+// CoordsAtPos is the box of a caret at pos in the view's content box, false
 // with no view; it panics on a position outside the document, as Resolve.
-func (v *Session) CoordsAtPos(pos int) (Rect2, bool) {
+// Where pos falls on a soft line break, a side below 0 is the end of the
+// line before, else the start of the line after, as ProseMirror's.
+func (v *Session) CoordsAtPos(pos, side int) (Rect2, bool) {
 	v.state.Doc.Resolve(pos)
 	if g := v.geometry(); g != nil {
-		return g.CoordsAtPos(pos)
+		return g.CoordsAtPos(pos, side)
 	}
 	return Rect2{}, false
 }
@@ -287,10 +291,10 @@ func (v *Session) view() *viewHandle {
 
 // PageCoordsAtPos is CoordsAtPos in the surface's points, for what the app
 // places outside the editor, such as a block's handle.
-func (v *Session) PageCoordsAtPos(pos int) (Rect2, bool) {
+func (v *Session) PageCoordsAtPos(pos, side int) (Rect2, bool) {
 	v.state.Doc.Resolve(pos)
 	if h := v.view(); h != nil {
-		return h.page.PageCoordsAtPos(pos)
+		return h.page.PageCoordsAtPos(pos, side)
 	}
 	return Rect2{}, false
 }

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -333,10 +332,10 @@ type SuggestionOptions struct {
 	Allow func(s *State, from, to int) bool
 	// Class goes on the active range.
 	Class string
-	// CaptureKeys are taken while it is active, for the app's list.
-	CaptureKeys []string
-	// OnKey hears keys while it is active, and those it returns true for
-	// are taken.
+	// OnKey hears the keys pressed while it is active but Escape, which
+	// dismisses it, and says whether it took each, such as an arrow moving
+	// through the app's list. A key it returns false for goes on to the
+	// editor, as Enter should when the list is empty, to start a new line.
 	OnKey func(key string) bool
 }
 
@@ -350,16 +349,9 @@ type SuggestionState struct {
 	// dismissedFrom is the range Escape closed, until the trigger moves or
 	// white space is typed.
 	dismissedFrom int
-	// LastKey and KeyCount say what was captured, for an app reading them
-	// after the fact.
-	LastKey  string
-	KeyCount int
 }
 
 const suggestionExit metaKey = "suggestionExit"
-
-// suggestionKey is the meta key of a captured key.
-type suggestionKey struct{ key string }
 
 func findSuggestion(r *ResolvedPos, o SuggestionOptions) (from, to int, query, text string, ok bool) {
 	parent := r.Parent()
@@ -395,12 +387,9 @@ func Suggestion(o SuggestionOptions) *Plugin {
 		Init: func(*State) any { return &SuggestionState{dismissedFrom: -1} },
 		Apply: func(tr *Transaction, v any, _, n *State) any {
 			prev := v.(*SuggestionState)
-			next := &SuggestionState{dismissedFrom: prev.dismissedFrom, LastKey: prev.LastKey, KeyCount: prev.KeyCount}
+			next := &SuggestionState{dismissedFrom: prev.dismissedFrom}
 			if next.dismissedFrom >= 0 {
 				next.dismissedFrom = tr.Mapping.Map(next.dismissedFrom, 1)
-			}
-			if k, ok := tr.Meta(suggestionKey{o.Key}).(string); ok {
-				next.LastKey, next.KeyCount = k, prev.KeyCount+1
 			}
 			if tr.Meta(suggestionExit) == o.Key {
 				next.dismissedFrom = prev.From
@@ -434,14 +423,7 @@ func Suggestion(o SuggestionOptions) *Plugin {
 				v.Dispatch(v.State().Tr().SetMeta(suggestionExit, o.Key).SetMeta(addToHistory, false))
 				return true
 			}
-			if o.OnKey != nil && o.OnKey(key) {
-				return true
-			}
-			if slices.Contains(o.CaptureKeys, key) {
-				v.Dispatch(v.State().Tr().SetMeta(suggestionKey{o.Key}, key))
-				return true
-			}
-			return false
+			return o.OnKey != nil && o.OnKey(key)
 		},
 		Decorations: func(s *State) []Decoration {
 			st, _ := s.PluginState(o.Key).(*SuggestionState)

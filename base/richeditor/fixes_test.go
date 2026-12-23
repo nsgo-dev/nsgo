@@ -235,8 +235,8 @@ func TestLineEndAndKillStayOnCurrentHardLine(t *testing.T) {
 	if got := s.State().Selection.Head(); got != 4 {
 		t.Fatalf("initial head = %d, want 4", got)
 	}
-	line0, _ := s.CoordsAtPos(1)
-	middleBefore, _ := s.CoordsAtPos(4)
+	line0, _ := s.CoordsAtPos(1, 1)
+	middleBefore, _ := s.CoordsAtPos(4, 1)
 	if middleBefore.Y <= line0.Y {
 		t.Fatalf("middle line Y = %.2f, want below line 0 Y %.2f", middleBefore.Y, line0.Y)
 	}
@@ -250,7 +250,7 @@ func TestLineEndAndKillStayOnCurrentHardLine(t *testing.T) {
 	if ref.v.lineUpstream {
 		t.Fatal("after mod+right on empty hard-break line, lineUpstream = true, want false")
 	}
-	middleAfter, _ := s.CoordsAtPos(4)
+	middleAfter, _ := s.CoordsAtPos(4, 1)
 	if middleAfter.Y != middleBefore.Y {
 		t.Fatalf("after mod+right Y = %.2f, want %.2f", middleAfter.Y, middleBefore.Y)
 	}
@@ -279,13 +279,13 @@ func TestLineEndAndKillStayOnCurrentHardLine(t *testing.T) {
 		s2.Dispatch(st.Tr().SetSelection(TextSelectionAt(st.Doc, 1, 1)))
 	})
 	app2.Settle()
-	wrapLine0, _ := s2.CoordsAtPos(1)
+	wrapLine0, _ := s2.CoordsAtPos(1, 1)
 	app2.Key("end")
 	app2.Settle()
 	if !ref2.v.lineUpstream {
 		t.Fatal("End on soft-wrapped line 0 did not preserve upstream affinity")
 	}
-	atEnd, _ := s2.CoordsAtPos(s2.State().Selection.Head())
+	atEnd, _ := ref2.v.caretAt(s2.State().Selection.Head())
 	if atEnd.Y != wrapLine0.Y {
 		t.Fatalf("End on soft-wrapped line 0 moved to Y=%.2f, want line 0 Y=%.2f", atEnd.Y, wrapLine0.Y)
 	}
@@ -542,7 +542,7 @@ func TestPressAndTapOnCaretKeepStoredMarks(t *testing.T) {
 		app.Key("mod+b")
 		app.Settle()
 
-		endCoords, ok := s.CoordsAtPos(6)
+		endCoords, ok := s.CoordsAtPos(6, 1)
 		if !ok {
 			t.Fatal("missing coords at pos 6")
 		}
@@ -568,7 +568,7 @@ func TestPressAndTapOnCaretKeepStoredMarks(t *testing.T) {
 		// Turning bold off and clicking on caret keeps explicit empty StoredMarks.
 		app.Key("mod+b")
 		app.Settle()
-		endCoords, _ = s.CoordsAtPos(7)
+		endCoords, _ = s.CoordsAtPos(7, 1)
 		pastEnd = core.Point{X: core.Points(endCoords.X + 40), Y: core.Points(endCoords.Y + endCoords.Height/2)}
 		app.Post(func() { ref.v.pressDown(pastEnd, 1, core.Modifiers{}) })
 		app.Settle()
@@ -580,7 +580,7 @@ func TestPressAndTapOnCaretKeepStoredMarks(t *testing.T) {
 		// Clicking a different position still clears stored marks.
 		app.Key("mod+b")
 		app.Settle()
-		startCoords, _ := s.CoordsAtPos(1)
+		startCoords, _ := s.CoordsAtPos(1, 1)
 		app.Post(func() {
 			ref.v.pressDown(core.Point{X: core.Points(startCoords.X), Y: core.Points(startCoords.Y + startCoords.Height/2)}, 1, core.Modifiers{})
 		})
@@ -604,7 +604,7 @@ func TestPressAndTapOnCaretKeepStoredMarks(t *testing.T) {
 		app.Post(func() { s.RunNamed("toggleBold", nil) })
 		app.Settle()
 
-		endCoords, _ := s.CoordsAtPos(6)
+		endCoords, _ := s.CoordsAtPos(6, 1)
 		pastEnd := core.Point{X: core.Points(endCoords.X + 40), Y: core.Points(endCoords.Y + endCoords.Height/2)}
 		app.Post(func() { ref.v.tap(pastEnd, pastEnd, core.Modifiers{}, 1) })
 		app.Settle()
@@ -765,5 +765,42 @@ func TestMarkdownListItemsFollowSchema(t *testing.T) {
 	}
 	if _, err := ParseMarkdown(strictSchema, "- plain\n"); err != nil {
 		t.Fatalf("strict paragraph+ schema rejected plain item: %v", err)
+	}
+}
+
+// TestCoordsAtPosPicksASideOfASoftBreak asks for both places of a position
+// on a soft line break, whichever of them the caret is at, and for the one
+// place of the others.
+func TestCoordsAtPosPicksASideOfASoftBreak(t *testing.T) {
+	s := testFullSession(t, "aaaaabbbbb\n")
+	var ref Ref
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return View{Editor: s, Ref: &ref, AutoFocus: true,
+			Styles: Styles{Nodes: map[string]core.Style{"paragraph": {Width: core.Pt(62), FontSize: 20}}},
+			Style:  core.Style{Width: core.Pt(300), Height: core.Pt(300)}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(TextSelectionAt(s.State().Doc, 1, 1))) })
+	app.Settle()
+	for _, where := range []string{"at the start", "at the soft break"} {
+		first, _ := s.CoordsAtPos(5, 1)
+		before, ok1 := s.CoordsAtPos(6, -1)
+		after, ok2 := s.CoordsAtPos(6, 1)
+		zero, _ := s.CoordsAtPos(6, 0)
+		if !ok1 || !ok2 || before.Y != first.Y || before.X <= first.X || after.Y <= first.Y || after.X >= first.X || zero != after {
+			t.Fatalf("caret %s: before %+v, after %+v, zero %+v, inside line 1 %+v", where, before, after, zero, first)
+		}
+		pageBefore, _ := s.PageCoordsAtPos(6, -1)
+		pageAfter, _ := s.PageCoordsAtPos(6, 1)
+		if pageAfter.Y-pageBefore.Y != after.Y-before.Y || pageBefore.X-pageAfter.X != before.X-after.X {
+			t.Fatalf("caret %s: page before %+v, after %+v", where, pageBefore, pageAfter)
+		}
+		if other, _ := s.CoordsAtPos(5, -1); other != first {
+			t.Fatalf("caret %s: inside a line %+v, want %+v", where, other, first)
+		}
+		app.Key("end")
+		app.Settle()
+	}
+	if !ref.v.lineUpstream {
+		t.Fatal("End left the soft break's line")
 	}
 }

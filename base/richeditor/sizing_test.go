@@ -481,7 +481,7 @@ func TestTouchHandleFollowsTheFingerAsThePageScrolls(t *testing.T) {
 	app := nsgotest.Start(t, inPage(sized(s, "rich", core.Style{})), phone(core.OSAndroid))
 	app.Settle()
 	app.LongPressAt("id:rich-editor-content", core.Point{X: 5, Y: 10})
-	caret, _ := s.PageCoordsAtPos(s.State().Selection.To())
+	caret, _ := s.PageCoordsAtPos(s.State().Selection.To(), 1)
 	handle := pageBox(app, "id:rich-editor-selection-handle-end")
 	down := core.Point{X: handle.Size.Width / 2, Y: handle.Size.Height / 2}
 	finger := app.Touch("id:rich-editor-selection-handle-end", down)

@@ -17,7 +17,7 @@ func phone(os core.OS) nsgotest.Option {
 
 func contentPoint(t *testing.T, app *nsgotest.App, s *richeditor.Session, pos int) core.Point {
 	t.Helper()
-	r, ok := s.PageCoordsAtPos(pos)
+	r, ok := s.PageCoordsAtPos(pos, 1)
 	if !ok {
 		t.Fatalf("no page coords for pos %d", pos)
 	}
@@ -126,7 +126,7 @@ func TestTouchDoubleAndTripleTapSelectWithHandlesAndMenu(t *testing.T) {
 				t.Fatalf("edit menu items = %v, want %v", got, wantItems)
 			}
 			// Edit menu bounds must clear the handles' knobs above and below the selection.
-			selRect, ok := s.PageCoordsAtPos(7)
+			selRect, ok := s.PageCoordsAtPos(7, 1)
 			if !ok {
 				t.Fatal("no page coords")
 			}
@@ -219,8 +219,8 @@ func TestTouchDragHandlesAcrossBlocksAndCrossing(t *testing.T) {
 	}
 
 	// Drag end handle right into "gamma".
-	endPos, _ := s.PageCoordsAtPos(s.State().Selection.To())
-	gammaPos, _ := s.PageCoordsAtPos(17) // end of "gamma"
+	endPos, _ := s.PageCoordsAtPos(s.State().Selection.To(), 1)
+	gammaPos, _ := s.PageCoordsAtPos(17, 1) // end of "gamma"
 	dx := core.Points(gammaPos.X - endPos.X)
 	app.Drag("id:rich-editor-selection-handle-end", core.Point{X: dx, Y: 0})
 	if got := selected(s); got != "beta gamma" {
@@ -231,16 +231,16 @@ func TestTouchDragHandlesAcrossBlocksAndCrossing(t *testing.T) {
 	}
 
 	// Drag start handle left to the start of "alpha".
-	startPos, _ := s.PageCoordsAtPos(s.State().Selection.From())
-	alphaPos, _ := s.PageCoordsAtPos(1)
+	startPos, _ := s.PageCoordsAtPos(s.State().Selection.From(), 1)
+	alphaPos, _ := s.PageCoordsAtPos(1, 1)
 	app.Drag("id:rich-editor-selection-handle-start", core.Point{X: core.Points(alphaPos.X - startPos.X), Y: 0})
 	if got := selected(s); got != "alpha beta gamma" {
 		t.Fatalf("after dragging start handle left: %q, want %q", got, "alpha beta gamma")
 	}
 
 	// Drag end handle down into the second paragraph ("delta epsilon").
-	endPos, _ = s.PageCoordsAtPos(s.State().Selection.To())
-	deltaEnd, _ := s.PageCoordsAtPos(24) // inside second paragraph after "delta"
+	endPos, _ = s.PageCoordsAtPos(s.State().Selection.To(), 1)
+	deltaEnd, _ := s.PageCoordsAtPos(24, 1) // inside second paragraph after "delta"
 	app.Drag("id:rich-editor-selection-handle-end", core.Point{X: core.Points(deltaEnd.X - endPos.X), Y: core.Points(deltaEnd.Y - endPos.Y)})
 	got := selected(s)
 	if !strings.HasPrefix(got, "alpha beta gamma\n") || !strings.Contains(got, "delta") {
@@ -248,9 +248,9 @@ func TestTouchDragHandlesAcrossBlocksAndCrossing(t *testing.T) {
 	}
 
 	// Cross handles: drag start handle past the end handle into "epsilon".
-	startPos, _ = s.PageCoordsAtPos(s.State().Selection.From())
+	startPos, _ = s.PageCoordsAtPos(s.State().Selection.From(), 1)
 	endDoc := s.State().Doc.Content.Size - 1
-	epsEnd, _ := s.PageCoordsAtPos(endDoc)
+	epsEnd, _ := s.PageCoordsAtPos(endDoc, 1)
 	app.Drag("id:rich-editor-selection-handle-start", core.Point{X: core.Points(epsEnd.X - startPos.X), Y: core.Points(epsEnd.Y - startPos.Y)})
 	if s.State().Selection.Empty() {
 		t.Fatal("crossing handles collapsed selection to empty")
@@ -284,8 +284,8 @@ func TestTouchDragHandleAcrossInlineLeaf(t *testing.T) {
 	}
 
 	// Drag start handle left across the mention inline leaf to pos 1 (start of paragraph).
-	startPos, _ := s.PageCoordsAtPos(s.State().Selection.From())
-	paraStart, _ := s.PageCoordsAtPos(1)
+	startPos, _ := s.PageCoordsAtPos(s.State().Selection.From(), 1)
+	paraStart, _ := s.PageCoordsAtPos(1, 1)
 	app.Drag("id:rich-editor-selection-handle-start", core.Point{X: core.Points(paraStart.X - startPos.X), Y: 0})
 	if s.State().Selection.From() != 1 {
 		t.Fatalf("selection from = %d, want 1 (covering inline leaf)", s.State().Selection.From())

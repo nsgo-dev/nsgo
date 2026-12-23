@@ -57,7 +57,7 @@ func TestRichEditorNativeTouchEditMenu(t *testing.T) {
 	var word richeditor.Rect2
 	app.WaitUntil(wait, func() bool {
 		var ok bool
-		onGraph(func() { word, ok = s.PageCoordsAtPos(6) })
+		onGraph(func() { word, ok = s.PageCoordsAtPos(6, 1) })
 		return ok
 	})
 	content := app.Find("id:rich-editor-content").Bounds()
@@ -79,8 +79,8 @@ func TestRichEditorNativeTouchEditMenu(t *testing.T) {
 	var end, target richeditor.Rect2
 	var endOK, targetOK bool
 	onGraph(func() {
-		end, endOK = s.PageCoordsAtPos(8)
-		target, targetOK = s.PageCoordsAtPos(14)
+		end, endOK = s.PageCoordsAtPos(8, 1)
+		target, targetOK = s.PageCoordsAtPos(14, 1)
 	})
 	if !endOK || !targetOK {
 		t.Fatal("native selection endpoints have no geometry")

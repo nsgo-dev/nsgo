@@ -25,15 +25,14 @@ const richDoc = "# Release notes\n\n" +
 
 var richPeople = []string{"Ada Lovelace", "Alan Turing", "Grace Hopper", "Katherine Johnson", "Linus Torvalds", "Margaret Hamilton"}
 
-// richKeys are the keys the mention list takes while it shows.
-var richKeys = []string{"ArrowUp", "ArrowDown", "Enter", "Tab"}
-
 func richEditorDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
+	// mentionKey is the mention list's keys, set once the list is made.
+	var mentionKey func(key string) bool
 	exts := append(richeditor.StarterKit(richeditor.StarterOptions{Link: richeditor.LinkOptions{Open: func(href string) { cx.OpenURL(href, nil) }}}),
 		richeditor.TableKit(richeditor.TableOptions{}),
 		richeditor.Details(),
-		richeditor.Mention(richeditor.MentionOptions{Suggestion: richeditor.SuggestionOptions{CaptureKeys: richKeys}}),
+		richeditor.Mention(richeditor.MentionOptions{Suggestion: richeditor.SuggestionOptions{OnKey: func(key string) bool { return mentionKey(key) }}}),
 		richeditor.CharacterCount(richeditor.CharacterCountOptions{}))
 	session, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: exts, Markdown: richDoc})
 	if err != nil {
@@ -110,29 +109,25 @@ func richEditorDemo(cx *core.Scope) core.Node {
 		session.RunNamed("insertMention", richeditor.Attrs{"id": name, "label": name})
 		picked.Set(0)
 	}
-	// What the list captured reaches it through the plugin's state.
-	keys := 0
-	cx.Effect(func() {
-		s := suggestion()
-		if s == nil || s.KeyCount == keys {
-			return
+	// With no one to list, the keys stay the editor's.
+	mentionKey = func(key string) bool {
+		list := core.Untracked(cx, matches)
+		if len(list) == 0 {
+			return false
 		}
-		keys = s.KeyCount
-		cx.Untrack(func() {
-			list := matches()
-			if len(list) == 0 {
-				return
-			}
-			switch s.LastKey {
-			case "ArrowDown":
-				picked.Set((picked.Get() + 1) % len(list))
-			case "ArrowUp":
-				picked.Set((picked.Get() + len(list) - 1) % len(list))
-			default:
-				insert(list[min(picked.Get(), len(list)-1)])
-			}
-		})
-	})
+		at := min(picked.GetUntracked(), len(list)-1)
+		switch key {
+		case "ArrowDown":
+			picked.Set((at + 1) % len(list))
+		case "ArrowUp":
+			picked.Set((at + len(list) - 1) % len(list))
+		case "Enter", "Tab":
+			insert(list[at])
+		default:
+			return false
+		}
+		return true
+	}
 	mentions := core.Show{When: func() bool { return len(matches()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Overlay{Placement: core.PlaceBottom, Offset: 4, TestID: "rich-mentions",
 			AnchorBounds: func() core.Bounds {

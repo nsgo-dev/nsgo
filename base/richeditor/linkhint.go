@@ -62,7 +62,7 @@ func (v *rv) hoverLink(pt core.Point) {
 				if m.Type.Name == "link" {
 					now.href, _ = m.Attrs["href"].(string)
 					now.title, _ = m.Attrs["title"].(string)
-					now.box, _ = v.CoordsAtPos(over)
+					now.box, _ = v.CoordsAtPos(over, 1)
 				}
 			}
 		}
@@ -85,22 +85,26 @@ func (v *rv) linkHint() core.Node {
 	}
 	v.link = linkHover{cx: v.cx, at: core.NewSignal(v.cx, linkAt{}), shown: core.NewSignal(v.cx, false)}
 	return core.Show{When: v.link.shown.Get, Then: func(cx *core.Scope) core.Node {
-		return core.Overlay{Placement: core.PlaceTop, Offset: 4, Margin: 4, PointerEvents: core.PointerEventsNone,
-			AnchorBounds: func() core.Bounds {
-				r := v.link.at.Get().box
-				origin, ok := v.content.Bounds()
-				if !ok {
-					return core.Bounds{}
-				}
-				return core.Bounds{Origin: core.Point{X: origin.Origin.X + core.Points(r.X), Y: origin.Origin.Y + core.Points(r.Y)},
-					Size: core.Size{Width: core.Points(r.Width), Height: core.Points(r.Height)}}
-			},
-			Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-				at := v.link.at.Get()
-				if h, ok := base.LinkHintOf(at.href, at.title); ok {
-					return v.p.LinkHint(h)
-				}
+		return core.Dynamic(func(*core.Scope) core.Node {
+			at := v.link.at.Get()
+			h, ok := base.LinkHintOf(at.href, at.title)
+			if !ok {
 				return nil
-			})}}
+			}
+			hint := v.p.LinkHint(h)
+			if hint == nil {
+				return nil
+			}
+			return core.Overlay{Placement: core.PlaceTop, Offset: 4, Margin: 4, PointerEvents: core.PointerEventsNone,
+				AnchorBounds: func() core.Bounds {
+					origin, ok := v.content.Bounds()
+					if !ok {
+						return core.Bounds{}
+					}
+					return core.Bounds{Origin: core.Point{X: origin.Origin.X + core.Points(at.box.X), Y: origin.Origin.Y + core.Points(at.box.Y)},
+						Size: core.Size{Width: core.Points(at.box.Width), Height: core.Points(at.box.Height)}}
+				},
+				Children: []core.Node{hint}}
+		})
 	}}
 }

@@ -2154,6 +2154,13 @@ func TestRichEditorDemo(t *testing.T) {
 	if app.Exists("id:rich-editor-content >> text:@Alan Turing") {
 		t.Fatal("undo left the mention")
 	}
+	// With no one to list, Enter is the editor's.
+	app.Press("id:rich-editor-content >> text:Release notes")
+	app.Key("end")
+	app.Type("id:rich >> role:textbox", " @zz")
+	app.Key("enter")
+	app.Type("id:rich >> role:textbox", "next line")
+	app.Find(`id:rich-editor-content >> text:"next line"`)
 }
 
 func TestRichEditorDemoFolds(t *testing.T) {
