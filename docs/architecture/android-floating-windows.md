@@ -1,6 +1,6 @@
 # System floating windows on Android
 
-This is the design of issue [#53](https://github.com/nsgo-dev/nsgo/issues/53), windows over other apps, which `core`, `mobile`, `nsgotest` and the Android runtime implement; the runtime tests and device checks it needs are on the [roadmap](../roadmap.md#application-and-windows). An Android system overlay is a window owned by `WindowManager`, outside the app's activity, and is distinct from a core overlay inside an NSGo surface.
+This is the design of issue [#53](https://github.com/nsgo-dev/nsgo/issues/53), windows over other apps, which `core`, `mobile`, `nsgotest` and the Android runtime implement; the runtime tests and device checks it needs are tracked in [#5665](https://github.com/nsgo-dev/nsgo/issues/5665). An Android system overlay is a window owned by `WindowManager`, outside the app's activity, and is distinct from a core overlay inside an NSGo surface.
 
 It builds on the engine that outlives its view in [#12](https://github.com/nsgo-dev/nsgo/issues/12)'s first stage and shares foreground-service decisions with long recording in [#38](https://github.com/nsgo-dev/nsgo/issues/38).
 
