@@ -1,1 +1,3 @@
-- iOS: support external file and image drag-and-drop (`OnFileDrop`) via `UIDropInteraction` with temporary staging and `UITextDropDelegate` fallthrough (#5169)
+### Added
+
+- Support external file and image drag-and-drop (`OnFileDrop`) on iOS. (#5169 by @rxliuli)
