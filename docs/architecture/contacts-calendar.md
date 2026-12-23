@@ -1,6 +1,6 @@
 # Contacts and calendar
 
-This is the design for issue [#57](https://github.com/nsgo-dev/nsgo/issues/57). It is not an implemented API, and the questions it waits on are in [ARCHITECTURE.md](../../ARCHITECTURE.md#open-questions). Contacts and calendar are separate services because their stores, permissions and user expectations differ, even though both are personal data on a phone.
+This is the design for issue [#57](https://github.com/nsgo-dev/nsgo/issues/57) (tracked for implementation in [#5562](https://github.com/nsgo-dev/nsgo/issues/5562)). It is not an implemented API, and the questions it waits on are in [ARCHITECTURE.md](../../ARCHITECTURE.md#open-questions). Contacts and calendar are separate services because their stores, permissions and user expectations differ, even though both are personal data on a phone.
 
 ## Scope
 
@@ -79,7 +79,7 @@ The implementation is complete only when these checks exist:
 - `nsgotest` fakes the permissions in `Permissions` and `PermissionAnswers`, as it does every permission, and the picker's and the editor's answers and the stores, as it does `PickImages`, and the gallery's System page checks each service with it;
 - `cmd/nsgo` tests check the macOS entitlements each usage description brings;
 - target tests use fixture stores containing no real personal data and verify that a denied request produces no observable record metadata; and
-- `docs/architecture/services.md`, `docs/public/en/services.md` and the roadmap describe what was built.
+- `docs/architecture/services.md` and `docs/public/en/services.md` describe what was built.
 
 ## Open decisions
 

@@ -217,20 +217,6 @@ What Windows and Linux still lack of what macOS opens for an app, and Android of
 | Save destination refusal in the Linux desktop portal | [#1086](https://github.com/nsgo-dev/nsgo/issues/1086) | Keep the portal chooser available for another choice after `core.SaveOptions.Accept` refuses a destination. The portal currently returns the destination only after its chooser closes. |
 | Panels of windows out of sight on macOS | `macos.md`, #1488, [#1395](https://github.com/nsgo-dev/nsgo/issues/1395) | Native open/save/alert regressions now cover visible, hidden, minimized, offscreen and windowless owners, cancellation on close and queued standalone alerts while the main dispatch queue continues; application hiding and foreground activation remain unverified in the SSH session |
 
-## Foldable displays
-
-What NSGo's issue [#49](https://github.com/nsgo-dev/nsgo/issues/49) asks for foldable and dual-screen phones, which NSH has no equivalent of ([foldable displays](architecture/foldable.md)). Android and iOS 27.1 report a surface's regions and obstructions with its size, each obstruction's occlusion, separation and state apart. Android's reports and the gallery's explicit panes are checked on an API 35 Pixel Fold emulator; iOS still relies on recorded observations.
-
-| Item | Reference | Done when |
-| --- | --- | --- |
-| Fold geometry | `androidx.window.extensions`' `WindowLayoutComponent`; UIKit's `reservedRegionsOfKind:` and `UIHingeInteraction` (iOS 27.1), [#1432](https://github.com/nsgo-dev/nsgo/issues/1432) | Run the gallery's `TestFoldGeometryOnDevice` on an iOS 27.1-or-later fold simulator or device to confirm its hinge, reserved regions and vertical bar; Android passes open, half-open, closed and rotated-half-open probes with native pane presses on a Pixel Fold emulator, and components still choose adaptive layout explicitly |
-| Scoped interface orientation on phones | [#968](https://github.com/nsgo-dev/nsgo/issues/968), [#2696](https://github.com/nsgo-dev/nsgo/issues/2696) | Verify `RequestOrientation` and `Env.InterfaceOrientation` through all four orientations on a physical iPhone (including held upright with rotation lock on) and an Android phone, and in mobile Chrome. The iOS simulator rotates, restores its prior orientation and honors a modal's mask, and a Pixel 3 XL rotates and restores the Activity's original policy. |
-| iOS multitasking | #564, `UIApplicationSupportsMultipleScenes`, [#1434](https://github.com/nsgo-dev/nsgo/issues/1434) | `apple.requires_full_screen: false` writes `UIRequiresFullScreen` false with all four iPad orientations, and `apple.multiple_scenes: true` writes `UIApplicationSupportsMultipleScenes` true, each further scene showing the main view in a tree of its own ([application](architecture/application.md#ios)); an iPad build of the gallery is still to run in Split View at each width, Slide Over and a Stage Manager window, relaying out without a stretched frame as the divider moves, with the safe area and the keyboard's inset right in each, and an archive App Store Connect validates; native `UIWindow` viewport resize, safe-area/capture/input and controlled keyboard-frame regressions run through `nsgo test -target ios_simulator`, without arranging system multitasking |
-
-## Android embedding and process lifetime
-An `NsgoEngine` a host keeps runs the app on while its one `NsgoView` is detached ([embedding](architecture/embedding.md)). Detach now releases native widgets, and same-view reattachment reconstructs the current graph behind a generation barrier, checked through three cycles on a Pixel. [#1378](https://github.com/nsgo-dev/nsgo/issues/1378) tracks a fresh Activity's view showing a running engine and several surfaces sharing one process, which recording, floating windows and push delivery depend on; the design and staged protocol work are in [Android engine and view lifetime](architecture/android-lifecycle.md).
-| Android engine and view lifetime | #12, [Android engine and view lifetime](architecture/android-lifecycle.md), [#1378](https://github.com/nsgo-dev/nsgo/issues/1378) | A host retains one `NsgoEngine` in its Application or foreground service, Activities attach and detach `NsgoView` surfaces without killing the Go process, two surfaces share one process with independent trees, and explicit engine destruction closes the process once |
-
 ## Games
 
 The [games plan (#1047)](https://github.com/nsgo-dev/nsgo/issues/1047) targets macOS, iOS, Windows, Linux, Android and the web. The first stage aims for a playable 2D game with a fixed-step loop, keyboard, mouse, touch and gamepad input, sprites, tilemaps and sound, drawn into one view with native NSGo views for its HUD and menus. The second stage would add 3D drawing while sharing input actions, sound and scene switching. The goals below cover NSGo's shared primitives. The separate game layer is planned in [nsgo-dev/game](https://github.com/nsgo-dev/game) using NSGo's public API.
@@ -432,18 +418,6 @@ What updates ([updates](architecture/updates.md)) still lack, on the direct chan
 | Published mini-program updates | `wx.getUpdateManager`, [#1423](https://github.com/nsgo-dev/nsgo/issues/1423) | Published vendor clients complete check/download/confirmation/apply against an actual newer mini program; the retained runtime/Go bridge has fixture coverage, and Chromium verifies a standalone web app's confirmed reload into a newer published build |
 | Where a copy came from on every desktop | [#4718](https://github.com/nsgo-dev/nsgo/issues/4718), [updates](architecture/updates.md#origins-and-the-update-policy) | Windows tells winget, Scoop or an MSIX from its setup or a portable executable, and macOS a Homebrew cask from its app bundle, as Linux tells its package managers; a real pacman 6.1 or later reads the Arch marker, so far checked against its source and fake package managers, and dpkg's on Ubuntu 26.04 (2026-12-15) |
 | Release channels end to end | [updates](architecture/updates.md#release-channels-and-phased-rollouts), [#2983](https://github.com/nsgo-dev/nsgo/issues/2983) | A real app offers a channel's release only after `updater.SetChannel` and holds a phased release for a later group, and switches channel without a restart; so far headless tests cover the Linux, Windows, macOS and Android reader, the tool's legacy appcasts and the preference |
-
-## Contacts and calendar
-
-What NSGo's own [#57](https://github.com/nsgo-dev/nsgo/issues/57) asks for, which NSH has not; [its design](architecture/contacts-calendar.md) waits on its [open questions](../ARCHITECTURE.md#open-questions).
-
-| Item | Reference | Done when |
-| --- | --- | --- |
-| Contacts and calendar | [Contacts and calendar](architecture/contacts-calendar.md), [#57](https://github.com/nsgo-dev/nsgo/issues/57) | On an iPhone with iOS 18 and an Android phone, the picker returns the contacts the user chose and the system's editor adds an event, neither asking for a permission; with the permission, a query reads the contacts, all of them or the ones iOS's limited access shares, and a week's occurrences, and the same queries work in a notarized and a Mac App Store build on a Mac; each permission reads without asking, `Env` says where none exists, and `nsgotest` and the gallery's System page check each service |
-
-## Automation
-
-What `nsgo dev -automation` and `nsgo mcp` still lack ([tool](architecture/tool.md#automation)). NSH has no counterpart; MyGo's `plugins/automation` is the reference. They drive every target `nsgo dev` runs but `tui`. App-defined MCP tools share this transport, so they reach each target when its automation does.
 
 ## Finish the existing platforms
 
