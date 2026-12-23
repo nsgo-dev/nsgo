@@ -540,6 +540,12 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 		}
 		screen = w.panScreenPoint(now, gesture)
 		g.active = true
+		w.pressConsumed = true
+		w.cancelLongPress()
+		if w.pressedDown {
+			w.pressedDown = false
+			w.pressEdge(driver.EventPressUp, now)
+		}
 		g.lastPage = now
 		g.lastScreen = screen
 		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Pointer: g.pointer})
@@ -597,8 +603,15 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 	screen := w.panScreenPoint(now, gesture)
 	if !g.active {
 		g.active = true
+		w.pressConsumed = true
+		w.cancelLongPress()
+		if w.pressedDown {
+			w.pressedDown = false
+			w.pressEdge(driver.EventPressUp, now)
+		}
 		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Pointer: g.pointer})
 	}
+	w.pressConsumed = true
 	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: g.velocity, Pointer: g.pointer})
 }
 

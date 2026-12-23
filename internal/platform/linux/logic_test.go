@@ -184,6 +184,79 @@ func TestPanActivation(t *testing.T) {
 	}
 }
 
+func TestPanConsumesPressOnChildAfterDragEnd(t *testing.T) {
+	origGetSource := gdkDeviceGetSource
+	origQueueDraw := gtkWidgetQueueDraw
+	gdkDeviceGetSource = func(uintptr) int32 { return gdkSourceTouchscreen }
+	gtkWidgetQueueDraw = func(uintptr) {}
+	t.Cleanup(func() {
+		gdkDeviceGetSource = origGetSource
+		gtkWidgetQueueDraw = origQueueDraw
+	})
+
+	var events []driver.Event
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		Event: func(_ uint32, ev driver.Event) { events = append(events, ev) },
+	})
+	t.Cleanup(eng.Close)
+
+	visible := driver.ViewStyle{Opacity: 1}
+	row := &view{
+		id:     1,
+		kind:   driver.KindView,
+		style:  new(visible),
+		frame:  driver.Bounds{Size: driver.Size{Width: 400, Height: 200}},
+		events: 1 << driver.EventPan,
+		props:  &driver.ViewProps{PanActivation: driver.PanActivation{ActiveOffsetX: 10, FailOffsetY: 12}},
+	}
+	media := &view{
+		id:     2,
+		kind:   driver.KindView,
+		parent: row,
+		style:  new(visible),
+		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: driver.Size{Width: 300, Height: 160}},
+		events: 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventPressUp,
+	}
+	row.children = []*view{media}
+
+	w := &window{
+		win:      1,
+		surface:  2,
+		kind:     driver.SurfaceWindow,
+		engine:   eng,
+		root:     row.id,
+		views:    []*view{nil, row, media},
+		animator: driver.NewAnimator(func(driver.Event) {}),
+		ticking:  true,
+	}
+	handle := registerWindow(w)
+	w.handle = handle
+	t.Cleanup(func() { windowHandles.Delete(handle) })
+
+	// Finger goes down on the wide media child, drags left past PanActivation,
+	// lifts while still over the media child (GTK delivers drag-end before click released).
+	start := driver.Point{X: 200, Y: 100}
+	w.pointerDown(start, 1, 1, 0, 1)
+	dragUpdateCallback(0, -30, 0, handle)
+	dragEndCallback(0, -60, 0, handle)
+	w.pointerUp(driver.Point{X: 140, Y: 100})
+
+	for _, ev := range events {
+		if ev.Kind == driver.EventPress {
+			t.Fatalf("unexpected EventPress after active pan ended: %+v", ev)
+		}
+	}
+	var sawPanEnded bool
+	for _, ev := range events {
+		if ev.Kind == driver.EventPan && ev.Phase == driver.GestureEnded {
+			sawPanEnded = true
+		}
+	}
+	if !sawPanEnded {
+		t.Fatalf("expected EventPan GestureEnded, got events: %+v", events)
+	}
+}
+
 func TestMixMovesOnlyThePropertiesAsked(t *testing.T) {
 	from := driver.ViewStyle{Opacity: 0, Background: driver.RGB(0xff0000), BorderWidth: 0,
 		Transform: driver.Transform{TranslateX: 0}, ShadowRadius: 0}
