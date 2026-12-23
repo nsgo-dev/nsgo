@@ -1,5 +1,11 @@
 package core
 
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
+
 // ScrollAlignment is where Reveal puts a view along a scroll view's axis.
 type ScrollAlignment uint8
 
@@ -89,11 +95,19 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 		if sc == nil || p.deleted {
 			continue
 		}
-		// box is in p's content: scroll p so it shows, then follow it
+		z := Points(zoomOr(sc.zoom, 1))
+		box.Origin.X *= z
+		box.Origin.Y *= z
+		box.Size.Width *= z
+		box.Size.Height *= z
+		// box is in p's zoomed content: scroll p so it shows, then follow it
 		// into p's own box.
-		to := sc.Offset
-		in := sc.config.Behavior.ContentInset
+		in := t.scrollInsets(p)
 		size, content := p.frame.Size, sc.content
+		xLo, xHi := scrollAxisRange(content.Width, size.Width, in.Left, in.Right, float32(z))
+		yLo, yHi := scrollAxisRange(content.Height, size.Height, in.Top, in.Bottom, float32(z))
+		at := t.projectedScrollOffset(p, xLo, xHi, yLo, yHi)
+		to := at
 		shown := box
 		if p == outer {
 			m := opts.Margin
@@ -101,14 +115,14 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 				Size: Size{Width: box.Size.Width + m.Left + m.Right, Height: box.Size.Height + m.Top + m.Bottom}}
 		}
 		if sc.config.Horizontal || sc.config.Zooms() {
-			to.X = revealAt(shown.Origin.X, shown.Size.Width, sc.Offset.X, size.Width, content.Width, in.Left, in.Right,
+			to.X = revealAtRange(shown.Origin.X, shown.Size.Width, at.X, size.Width, xLo, xHi,
 				orDefault(opts.Horizontal, ScrollAlignNearest))
 		}
 		if !sc.config.Horizontal || sc.config.Zooms() {
-			to.Y = revealAt(shown.Origin.Y, shown.Size.Height, sc.Offset.Y, size.Height, content.Height, in.Top, in.Bottom,
+			to.Y = revealAtRange(shown.Origin.Y, shown.Size.Height, at.Y, size.Height, yLo, yHi,
 				orDefault(opts.Vertical, ScrollAlignStart))
 		}
-		if to != sc.Offset {
+		if to != at {
 			t.scrollTo(p, to, opts.Animated)
 		}
 		if len(t.scrollAnchors) > 0 {
@@ -119,6 +133,33 @@ func (t *Tree) revealNode(n *node, box Bounds, opts RevealOptions) {
 	}
 }
 
+// projectedScrollOffset returns the offset scroll view p will reach after any
+// pending ScrollTo in this commit (clamped to [xLo, xHi] / [yLo, yHi]), else
+// p's current offset.
+func (t *Tree) projectedScrollOffset(p *node, xLo, xHi, yLo, yHi Points) Point {
+	for _, c := range slices.Backward(t.commands) {
+		if c.Kind == driver.ItemScrollTo && c.ID == p.id {
+			return Point{
+				X: min(max(c.Point.X, xLo), xHi),
+				Y: min(max(c.Point.Y, yLo), yHi),
+			}
+		}
+	}
+	if sc := p.scroll; sc.to != nil {
+		return Point{
+			X: min(max(sc.to.Point.X, xLo), xHi),
+			Y: min(max(sc.to.Point.Y, yLo), yHi),
+		}
+	}
+	if target, ok := p.scroll.LastTo(); ok {
+		return Point{
+			X: min(max(target.X, xLo), xHi),
+			Y: min(max(target.Y, yLo), yHi),
+		}
+	}
+	return p.scroll.Offset
+}
+
 func orDefault(a, or ScrollAlignment) ScrollAlignment {
 	if a == ScrollAlignDefault {
 		return or
@@ -126,10 +167,11 @@ func orDefault(a, or ScrollAlignment) ScrollAlignment {
 	return a
 }
 
-// revealAt is the offset along one axis that puts the span at start,
+// revealAtRange is the offset along one axis that puts the span at start,
 // length long, where align says in a viewport size long scrolled to at,
-// its content length long with insets before and after.
-func revealAt(start, length, at, size, content, before, after Points, align ScrollAlignment) Points {
+// clamped to [lo, hi] when the view moves. When already in place it stays
+// unclamped so platform-only insets are preserved.
+func revealAtRange(start, length, at, size, lo, hi Points, align ScrollAlignment) Points {
 	var to Points
 	switch align {
 	case ScrollAlignStart:
@@ -148,5 +190,8 @@ func revealAt(start, length, at, size, content, before, after Points, align Scro
 			to = start + length - size
 		}
 	}
-	return max(min(to, content-size+after), -before)
+	if to == at {
+		return at
+	}
+	return min(max(to, lo), hi)
 }

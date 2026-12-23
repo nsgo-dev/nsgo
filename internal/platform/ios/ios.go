@@ -2531,6 +2531,13 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.native.Send(sel("setContentOffset:animated:"), to, it.Animated)
 			if !it.Animated && v.sc != nil {
 				v.sc.at = driver.Point{X: driver.Points(to.X), Y: driver.Points(to.Y)}
+				if to != at {
+					v.scrollEvent(driver.EventScrollEnd)
+					s.animator.Settle(v.id)
+					if s.animator.Running() {
+						s.startTicking()
+					}
+				}
 			}
 			if flushedPrior && to == at && v.sc != nil {
 				v.scrollEvent(driver.EventScroll)

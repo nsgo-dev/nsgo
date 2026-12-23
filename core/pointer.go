@@ -222,10 +222,15 @@ func mouseDefaults(s PointerState, down bool) PointerState {
 	return s
 }
 
+// clipsHits reports whether n clips pointer hit testing to its own bounds.
+func (n *node) clipsHits() bool {
+	x, y := n.style.overflow()
+	return n.scroll != nil || n.confines || x == Hidden || y == Hidden || x == OverflowScroll || y == OverflowScroll
+}
+
 // overflowArea returns the area n's children cover outside its bounds, in its own coordinates and holding them, or zero Bounds when they stay inside or n clips them: UIKit, AppKit and Android look for a touch's target only inside a view's bounds, so platforms look in the children of a view with an area too. Their own areas count by layout frames; transformed reports a child, or one of theirs, drawn transformed, which may show anywhere.
 func (n *node) overflowArea(kids []*node) (area Bounds, transformed bool) {
-	x, y := n.style.overflow()
-	if n.scroll != nil || n.confines || x == Hidden || y == Hidden || x == OverflowScroll || y == OverflowScroll || len(kids) == 0 {
+	if n.clipsHits() || len(kids) == 0 {
 		return Bounds{}, false
 	}
 	w, h := n.frame.Size.Width, n.frame.Size.Height
@@ -257,6 +262,85 @@ func (n *node) overflowArea(kids []*node) (area Bounds, transformed bool) {
 		return Bounds{}, transformed
 	}
 	return Bounds{Origin: Point{X: x0, Y: y0}, Size: Size{Width: x1 - x0, Height: y1 - y0}}, transformed
+}
+
+// queueParentOverflow schedules child's native parent for an ItemOverflow
+// refresh when child was created outside a relayout walk (pacing/culling),
+// reclaimed, or changed its HitSlop. Common children that fit inside a parent
+// with no existing overflow area are skipped without extra work.
+func (t *Tree) queueParentOverflow(child *node) {
+	if child == nil || child.deleted || child.hoist != nil || child.isRoot {
+		return
+	}
+	p := child.nativeParent()
+	if p == nil || !p.created || p.deleted || p.clipsHits() {
+		return
+	}
+	if p == t.view && t.overlayRoom == nil && p.sent.overflow == (Bounds{}) {
+		return
+	}
+	if p.sent.overflow == (Bounds{}) && !p.sent.transformed && !child.transformed && !child.sent.transformed {
+		w, h := p.frame.Size.Width, p.frame.Size.Height
+		f := child.frame
+		s := child.props.HitSlop
+		fits := func(b Bounds) bool {
+			const epsilon = 0.5
+			return b.Origin.X >= -epsilon && b.Origin.Y >= -epsilon &&
+				b.Origin.X+b.Size.Width <= w+epsilon && b.Origin.Y+b.Size.Height <= h+epsilon
+		}
+		slopped := Bounds{
+			Origin: Point{X: f.Origin.X - s.Left, Y: f.Origin.Y - s.Top},
+			Size:   Size{Width: f.Size.Width + s.Left + s.Right, Height: f.Size.Height + s.Top + s.Bottom},
+		}
+		if fits(slopped) {
+			a := child.sent.overflow
+			if a.Size.Width <= 0 || fits(Bounds{Origin: Point{X: f.Origin.X + a.Origin.X, Y: f.Origin.Y + a.Origin.Y}, Size: a.Size}) {
+				return
+			}
+		}
+	}
+	t.pendingOverflow = append(t.pendingOverflow, p)
+}
+
+func nodeDepth(n *node) int {
+	d := 0
+	for p := n.nativeParent(); p != nil; p = p.nativeParent() {
+		d++
+	}
+	return d
+}
+
+// flushOverflow recomputes ItemOverflow bottom-up (deepest parents first) for
+// parents queued outside a relayout walk, propagating upward only while a
+// parent's overflow area or transformed flag actually changes.
+func (t *Tree) flushOverflow() {
+	for len(t.pendingOverflow) > 0 {
+		batch := t.pendingOverflow
+		t.pendingOverflow = nil
+		slices.SortFunc(batch, func(a, b *node) int {
+			da, db := nodeDepth(a), nodeDepth(b)
+			if da != db {
+				return db - da
+			}
+			return int(a.id) - int(b.id)
+		})
+		var prev *node
+		for _, n := range batch {
+			if n == prev || n == nil || n.deleted || !n.created {
+				continue
+			}
+			prev = n
+			if n == t.view && t.overlayRoom == nil && n.sent.overflow == (Bounds{}) {
+				continue
+			}
+			kids := n.nativeChildrenWith(t.hasStacked)
+			if area, transformed := n.overflowArea(kids); area != n.sent.overflow || transformed != n.sent.transformed {
+				n.sent.overflow, n.sent.transformed = area, transformed
+				t.items = append(t.items, driver.MountItem{Kind: driver.ItemOverflow, ID: n.id, Frame: area, Transformed: transformed})
+				t.queueParentOverflow(n)
+			}
+		}
+	}
 }
 
 // mayTransform reports whether what n was last sent can draw it away from its frame: a transform, keyframes or a bound transform.

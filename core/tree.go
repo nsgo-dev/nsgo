@@ -332,6 +332,12 @@ type Tree struct {
 	// anchoredScrolls are the Scrolls with AnchorContent, and scrollAnchors what each keeps in place through a round's layout (scrollanchor.go).
 	anchoredScrolls []*node
 	scrollAnchors   []scrollAnchor
+	// edgePinned are plain vertical scroll views pinned to an edge while
+	// estimated content settles (edgepin.go).
+	edgePinned []*node
+	// pendingOverflow holds parents whose children's hit areas changed outside
+	// a layout walk (late pacing/culling creation, reclaim, or HitSlop updates).
+	pendingOverflow []*node
 	// pointerStyled is set once a style has named PointerEvents, as apps
 	// without one skip their walk; pointersMoved asks the next commit
 	// for it (updatePointerEvents).
@@ -1291,10 +1297,23 @@ type scrollNode struct {
 	dependents []*listNode
 	sticky     []stickyRange
 	// reported is when OnScroll last ran, latest the offset it runs with
-	// next, and waiting whether a timer waits for the throttle to pass.
-	reported time.Time
-	latest   Point
-	waiting  bool
+	// next, waiting whether a timer waits for the throttle to pass, and
+	// waitStop cancels that timer when a subscribed phase boundary flushes
+	// early.
+	reported      time.Time
+	latest        Point
+	waiting       bool
+	waitStop      func() bool
+	appDragging   bool
+	hasAppDragEnd bool
+	appDragEndSeq uint32
+	// edge pins a vertical scroll view to start or end while estimated content
+	// settles after a jump or desktop Home/End key (edgepin.go).
+	edge              *edgePin
+	lastStep          Point
+	keyScrollPending  bool
+	keyScrollAnimated bool
+	keyScrollTo       Point
 	// effects are the edge effects it asks for, and edges what its bars
 	// measured (markEdgeScrolls).
 	effects EdgeEffects
@@ -2910,6 +2929,7 @@ func (t *Tree) mountView(cx *Scope, parent *node, v *View) {
 		cx.renderEffect(func() {
 			if e := hitSlop(); e != p.HitSlop {
 				p.HitSlop = e
+				t.queueParentOverflow(n)
 				t.touch(n)
 			}
 		})
@@ -4162,15 +4182,40 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 	case driver.EventScrollDragStart, driver.EventScrollDragEnd, driver.EventMomentumStart, driver.EventMomentumEnd,
 		driver.EventScrollEnd, driver.EventRefresh:
+		if n.scroll != nil && ev.Kind == driver.EventScrollEnd {
+			sc := n.scroll
+			if sc.appDragging {
+				// An app-owned drag (BeginScrollDrag, e.g. base.Scrollbar) drives
+				// the scroll view with instant ScrollTo calls while the thumb is
+				// held; suppress platform scroll-end reports until EndScrollDrag.
+				return
+			}
+			if sc.hasAppDragEnd {
+				diff := int32(ev.Count - sc.appDragEndSeq)
+				if diff >= 0 {
+					sc.hasAppDragEnd = false
+				}
+				if diff <= 0 {
+					// Suppress the deferred platform scroll-end from an instant
+					// ScrollTo issued just before EndScrollDrag (e.g. Escape).
+					return
+				}
+			}
+		}
 		if devtools.Available && t.record != nil && ev.Kind == driver.EventScrollEnd {
 			t.devFlushScrolls()
 		}
 		if n.scroll != nil {
+			t.flushPendingScrollForPhase(n, ev.Kind)
 			t.scrolled(n, ev)
 			if devtools.Available && t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
 				t.devDrawnScrollEnd(n)
 			}
 			t.dispatchScroll(n, ev)
+		}
+	case driver.EventKeyScroll:
+		if n.scroll != nil {
+			t.keyScrolled(n, driver.KeyMove{Kind: ev.Index, Delta: ev.Value}, ev.Finished)
 		}
 	case driver.EventVirtualScroll:
 		if n.scroll != nil {
@@ -4181,10 +4226,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.devRecordScroll(n, ev.Point)
 		}
 		if n.scroll != nil {
-			t.scrolled(n, ev)
 			if ev.Value > 0 {
 				n.scroll.zoom = ev.Value
 			}
+			t.scrolled(n, ev)
 			if devtools.Available && t.devDrawn != nil {
 				t.devDrawnScroll(n, ev.Point)
 			}
@@ -4925,8 +4970,8 @@ func (n *node) events() driver.EventMask {
 	if n.scroll != nil {
 		m |= n.scroll.events()
 	}
-	if n.list != nil && n.list.st.animateFollowEnd {
-		m |= maskOf(driver.EventScrollDragStart, driver.EventScrollEnd)
+	if n.list != nil && n.list.st.watchesScrollOwnership() {
+		m |= maskOf(driver.EventScrollDragStart, driver.EventScrollDragEnd, driver.EventMomentumStart, driver.EventScrollEnd)
 	}
 	return m
 }

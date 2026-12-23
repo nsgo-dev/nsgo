@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
 // apple reports whether "mod" is Command here.
@@ -272,4 +273,39 @@ func (s *surface) shortcut(e js.Value) {
 	if id != 0 {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 	}
+}
+
+// notifyKeyScroll reports a browser-handled scroll key to core after the
+// browser moves, so an own List follows End while its rows measure and relative
+// keys release pending edge pins.
+func (s *surface) notifyKeyScroll(e js.Value) {
+	if e.Get("defaultPrevented").Bool() || e.Get("isComposing").Bool() {
+		return
+	}
+	el := s.doc.Get("activeElement")
+	if editing(el) {
+		return
+	}
+	mods := keyModifiers(e)
+	_, m, ok := scrollbar.WebKeyMove(e.Get("key").String(), mods.Shift, mods.Control, mods.Alt, mods.Platform)
+	if !ok {
+		return
+	}
+	var target *view
+	for cur := el; cur.Truthy(); cur = cur.Get("parentElement") {
+		if v := s.viewOf(cur); v != nil && v.kind == driver.KindScroll && v.sc != nil && !v.sc.config.Behavior.NoScroll {
+			target = v
+			break
+		}
+	}
+	if target == nil {
+		return
+	}
+	s.engine.Dispatch(driver.Event{
+		Kind:     driver.EventKeyScroll,
+		ID:       target.id,
+		Index:    m.Kind,
+		Value:    m.Delta,
+		Finished: true,
+	})
 }

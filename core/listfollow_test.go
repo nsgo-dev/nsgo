@@ -339,27 +339,36 @@ func TestListAnimateFollowEndEarlyScrollEndCancels(t *testing.T) {
 	}
 }
 
-// Inverted lists and lists with AnimateFollowEnd off neither request extra
-// scroll lifecycle events nor animate follow-end jumps.
+// Inverted lists and non-following lists neither request extra scroll
+// lifecycle events nor animate follow-end jumps; non-inverted lists following
+// their end mount scroll lifecycle events for gesture ownership even when
+// AnimateFollowEnd is off.
 func TestListAnimateFollowEndDisabledAndInverted(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		inverted bool
-		animate  bool
+		name      string
+		inverted  bool
+		animate   bool
+		follow    bool
+		wantWatch bool
 	}{
-		{"opt-out", false, false},
-		{"inverted", true, true},
+		{"plain", false, false, false, false},
+		{"opt-out", false, false, true, true},
+		{"inverted", true, true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var count *Signal[int]
 			h := newHost(t, Size{Width: 400, Height: 600}, func(cx *Scope) Node {
 				count = NewSignal(cx, 20)
+				var mv *VisibleContentPosition
+				if tc.follow {
+					mv = &VisibleContentPosition{AutoscrollToBottomThreshold: 20}
+				}
 				return List{
 					TestID:                         "list",
 					Style:                          Style{FlexGrow: 1},
 					Inverted:                       tc.inverted,
 					EstimatedSize:                  50,
-					MaintainVisibleContentPosition: &VisibleContentPosition{AutoscrollToBottomThreshold: 20},
+					MaintainVisibleContentPosition: mv,
 					AnimateFollowEnd:               tc.animate,
 					Count:                          count.Get,
 					Row: func(cx *Scope, r ListRow) Node {
@@ -369,12 +378,19 @@ func TestListAnimateFollowEndDisabledAndInverted(t *testing.T) {
 			})
 			b := h.commit()
 			list := h.find("list")
+			var mask driver.EventMask
 			for _, it := range b.Items {
 				if it.Kind == driver.ItemEvents && it.ID == list.id {
-					if it.Events.Has(driver.EventScrollDragStart) || it.Events.Has(driver.EventScrollEnd) {
-						t.Fatalf("%s unexpectedly subscribed to drag/scroll-end events: %v", tc.name, it.Events)
-					}
+					mask = it.Events
 				}
+			}
+			watched := mask.Has(driver.EventScrollDragStart) && mask.Has(driver.EventScrollDragEnd) &&
+				mask.Has(driver.EventMomentumStart) && mask.Has(driver.EventScrollEnd)
+			if watched != tc.wantWatch {
+				t.Fatalf("%s scroll ownership watch = %v (mask=%v), want %v", tc.name, watched, mask, tc.wantWatch)
+			}
+			if !tc.wantWatch && (mask.Has(driver.EventScrollDragStart) || mask.Has(driver.EventScrollEnd)) {
+				t.Fatalf("%s unexpectedly subscribed to drag/scroll-end events: %v", tc.name, mask)
 			}
 			if list.list.st.animateFollowEnd {
 				t.Fatalf("%s unexpectedly enabled animateFollowEnd", tc.name)

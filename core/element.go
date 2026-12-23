@@ -1081,6 +1081,7 @@ func (r *Ref) ScrollTo(at Point, animated bool) {
 	if !r.placed() {
 		return
 	}
+	r.t.cancelKeyEdge(r.scroller())
 	r.dropScrollBy()
 	if ln := r.n.list; ln != nil {
 		r.t.listCommand(ln, listCommand{to: at, animated: animated})
@@ -1148,12 +1149,27 @@ func (r *Ref) dropScrollBy() {
 // Scroll or List, through a control drawn over it, such as
 // base.Scrollbar's thumb: its OnScrollDragStart runs, as for a finger or
 // the platform's scroll bar.
-func (r *Ref) BeginScrollDrag() { r.reportScrollDrag(driver.EventScrollDragStart) }
+func (r *Ref) BeginScrollDrag() {
+	if r.placed() {
+		if n := r.scroller(); n != nil {
+			n.scroll.appDragging = true
+			n.scroll.hasAppDragEnd = false
+		}
+	}
+	r.reportScrollDrag(driver.EventScrollDragStart)
+}
 
 // EndScrollDrag reports that the user let go of what BeginScrollDrag
 // took: OnScrollDragEnd runs, then OnScrollEnd, as for the platform's
 // scroll bar let go where nothing moves on.
 func (r *Ref) EndScrollDrag() {
+	if r.placed() {
+		if n := r.scroller(); n != nil {
+			n.scroll.appDragging = false
+			n.scroll.hasAppDragEnd = !n.scroll.Settled()
+			n.scroll.appDragEndSeq = n.scroll.Issued()
+		}
+	}
 	r.reportScrollDrag(driver.EventScrollDragEnd)
 	r.reportScrollDrag(driver.EventScrollEnd)
 }
@@ -1163,6 +1179,7 @@ func (r *Ref) reportScrollDrag(kind driver.EventKind) {
 		return
 	}
 	if n := r.scroller(); n != nil {
+		r.t.flushPendingScrollForPhase(n, kind)
 		r.t.dispatchScroll(n, driver.Event{Kind: kind, ID: n.id, Point: n.scroll.Offset})
 	}
 }
@@ -1173,18 +1190,16 @@ func (r *Ref) ScrollToEnd(animated bool) {
 	if !r.placed() {
 		return
 	}
+	r.t.cancelKeyEdge(r.scroller())
 	r.dropScrollBy()
 	if ln := r.n.list; ln != nil {
 		r.t.listCommand(ln, listCommand{pin: &listPin{end: true}, animated: animated})
 		return
 	}
-	if sc := r.n.scroll; sc != nil {
-		d := sc.config.Behavior.ContentInset
-		end := Point{X: max(sc.content.Width-r.n.frame.Size.Width+d.Right, -d.Left)}
-		if !sc.config.Horizontal {
-			end = Point{Y: max(sc.content.Height-r.n.frame.Size.Height+d.Bottom, -d.Top)}
+	if r.n.scroll != nil {
+		if end, ok := r.t.scrollEndOffset(r.n); ok {
+			r.t.scrollTo(r.n, end, animated)
 		}
-		r.t.scrollTo(r.n, end, animated)
 		return
 	}
 	if in := r.n.input; in != nil && in.config.Multiline {
@@ -1201,6 +1216,7 @@ func (r *Ref) ZoomTo(scale float32, center *Point, animated bool) {
 	if !r.placed() || r.n.scroll == nil {
 		return
 	}
+	r.t.cancelKeyEdge(r.n)
 	z := &driver.ZoomRequest{Scale: r.n.scroll.config.ClampZoom(zoomOr(scale, 1))}
 	if center != nil {
 		c := *center
@@ -1225,6 +1241,7 @@ func (r *Ref) ScrollToIndexAt(index int, viewPosition float32, viewOffset Points
 	if !r.placed() || r.n.list == nil {
 		return
 	}
+	r.t.cancelKeyEdge(r.scroller())
 	r.dropScrollBy()
 	r.t.listCommand(r.n.list, listCommand{pin: &listPin{index: max(index, 0), viewPosition: viewPosition, viewOffset: viewOffset},
 		animated: animated})

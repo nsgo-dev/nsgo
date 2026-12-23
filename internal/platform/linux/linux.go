@@ -2419,8 +2419,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.interruptScroll(v)
 			if it.Animated {
 				w.scrollAnimated(v, it.Point)
-			} else {
-				w.scrollTo(v, it.Point)
+			} else if w.scrollTo(v, it.Point) {
+				w.restScroll(v)
 			}
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemZoomTo:

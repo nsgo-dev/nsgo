@@ -2249,6 +2249,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		if s.keyToOverlayPanel(event) {
 			return 0
 		}
+		if s.keyScroll(event) {
+			return 0
+		}
 	case typeLeftDown:
 		s.setLastDragEvent(event)
 		s.engine.InputModality(driver.ModalityPointer)

@@ -7,10 +7,11 @@ import (
 )
 
 // OffsetAnimation is a scroll toward an offset. A user snap ends momentum
-// when it finishes. The toolkit chooses the timing curve.
+// when it finishes. Duration is optional; zero uses the backend's default.
 type OffsetAnimation struct {
 	From, To driver.Point
 	Start    time.Time
+	Duration time.Duration
 	Momentum bool
 }
 

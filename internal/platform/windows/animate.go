@@ -330,7 +330,9 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 // user turned animation effects off.
 func (w *window) scrollAnimated(v *view, offset driver.Point) {
 	if w.motionReduced() {
-		w.scrollTo(v, offset)
+		if w.scrollTo(v, offset) {
+			w.restScroll(v)
+		}
 		return
 	}
 	v.scrolling = &scrollbar.OffsetAnimation{From: v.offset, To: offset, Start: time.Now()}
@@ -675,7 +677,11 @@ func (w *window) tick(now time.Time, frame frameTick) {
 			}
 		}
 		if sc := v.scrolling; sc != nil && !v.deleted {
-			x := min(float64(now.Sub(sc.Start))/float64(scrollDuration), 1)
+			dur := sc.Duration
+			if dur <= 0 {
+				dur = scrollDuration
+			}
+			x := min(float64(now.Sub(sc.Start))/float64(dur), 1)
 			e := driver.Points(driver.EaseInOut.At(x))
 			at := driver.Point{X: sc.From.X + (sc.To.X-sc.From.X)*e, Y: sc.From.Y + (sc.To.Y-sc.From.Y)*e}
 			w.scrollTo(v, at)

@@ -2499,8 +2499,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.interruptScroll(v)
 			if it.Animated {
 				w.scrollAnimated(v, it.Point)
-			} else {
-				w.scrollTo(v, it.Point)
+			} else if w.scrollTo(v, it.Point) {
+				w.restScroll(v)
 			}
 		case driver.ItemZoomTo:
 			w.zoomTo(v, it.Zoom(), it.Animated)
@@ -4081,6 +4081,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 		if wParam == vkTab && !keyDown(vkControl) && !keyDown(vkMenu) && w.tab(keyDown(vkShift)) {
+			return 0
+		}
+		if w.focusedField() == nil && w.focusedWeb() == nil && w.keyScroll(wParam, lParam) {
 			return 0
 		}
 	case wmChar:

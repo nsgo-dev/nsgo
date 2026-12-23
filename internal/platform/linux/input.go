@@ -979,6 +979,9 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		}
 		return 1
 	}
+	if w.focusedWeb() == nil && w.focus == nil && w.keyScroll(keyval, state) {
+		return 1
+	}
 	return 0
 }
 

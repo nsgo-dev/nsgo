@@ -61,6 +61,41 @@ const (
 	RefreshSpace Points = 56
 )
 
+// Desktop keyboard scrolling constants, shared by core and desktop backends.
+const (
+	// KeyScrollLine is the distance an arrow key scrolls in points.
+	KeyScrollLine Points = 40
+	// KeyScrollPage is the share of the viewport a page key scrolls.
+	KeyScrollPage float32 = 0.875
+	// KeyJumpPages is how many viewports away Home and End jump rather than animate.
+	KeyJumpPages float32 = 3
+)
+
+// KeyMove describes a keyboard scroll step along one axis (EventKeyScroll).
+type KeyMove struct {
+	Kind  int
+	Delta float32
+}
+
+// Sign returns the scroll direction of m: 1 toward the end, -1 toward the start,
+// or 0 for a zero delta.
+func (m KeyMove) Sign() float32 {
+	switch m.Kind {
+	case KeyMoveStart:
+		return -1
+	case KeyMoveEnd:
+		return 1
+	default:
+		switch {
+		case m.Delta > 0:
+			return 1
+		case m.Delta < 0:
+			return -1
+		}
+		return 0
+	}
+}
+
 // RefreshThreshold is how far past the top a released pull refreshes:
 // the app's indicator's height, or the spinner's distance.
 func (b *ScrollBehavior) RefreshThreshold() Points {

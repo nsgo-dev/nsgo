@@ -297,6 +297,9 @@ type listNode struct {
 	byIndex map[int]*listCell
 	free    []*listCell
 	cmds    []listCommand
+	// keyScrolls holds the indices in cmds of queued keyboard document keys
+	// so a relative scroll key before updateList cancels them.
+	keyScrolls []int
 	// loadAt and loadAtStart are the counts OnLoadMore and
 	// OnLoadMoreAtStart last ran for, -1 for none.
 	loadAt, loadAtStart int
@@ -675,7 +678,8 @@ func (ln *listNode) along(d Points) Point {
 type outerInput struct {
 	view                   *node
 	start, offset          Points
-	viewport, maxOffset    Points
+	viewport               Points
+	minOffset, maxOffset   Points
 	settled, scrolls, seen bool
 }
 
@@ -720,12 +724,18 @@ func (t *Tree) outer(ln *listNode) (outerInput, bool) {
 	in := outerInput{view: o, start: start, viewport: ln.main(o.frame.Size), settled: true}
 	if sc := o.scroll; sc != nil {
 		in.scrolls = true
-		at := sc.main(sc.Offset)
-		if sc.to != nil && !sc.to.Animated {
+		at := sc.main(sc.edgeOffset())
+		if sc.keyScrollPending && !sc.keyScrollAnimated {
+			at = sc.main(sc.keyScrollTo)
+		} else if sc.to != nil && !sc.to.Animated {
 			at = sc.main(sc.to.Point)
 		}
 		in.offset = at + sc.main(sc.by)
-		in.maxOffset = max(ln.main(sc.content)-in.viewport, 0)
+		if lo, hi, ok := t.scrollBounds(o); ok {
+			in.minOffset, in.maxOffset = lo, hi
+		} else {
+			in.maxOffset = max(ln.main(sc.content)-in.viewport, 0)
+		}
 		in.settled = sc.settled()
 	} else {
 		in.maxOffset = max(ln.main(o.frame.Size)-in.viewport, 0)
@@ -742,6 +752,7 @@ func (t *Tree) updateList(v *node) bool {
 	ln.reusedInPass = 0
 	ln.newCellNodes = 0
 	st := &ln.st
+	now := t.rt.clock.Now()
 	var outer outerInput
 	if st.parent {
 		o, ok := t.outer(ln)
@@ -749,11 +760,18 @@ func (t *Tree) updateList(v *node) bool {
 			return false
 		}
 		outer = o
-		st.setOuter(o.start, o.offset, o.viewport, o.maxOffset, o.settled)
+		st.setOuter(o.start, o.offset, o.viewport, o.minOffset, o.maxOffset, o.settled, now)
 		if sc := o.view.scroll; sc != nil && !slices.Contains(sc.dependents, ln) {
 			sc.dependents = append(sc.dependents, ln)
 		}
 		ln.outer = o.view
+	} else if v.scroll != nil {
+		in := t.scrollInsets(v)
+		if ln.spec.Horizontal {
+			st.inset = [2]Points{in.Left, in.Right}
+		} else {
+			st.inset = [2]Points{in.Top, in.Bottom}
+		}
 	}
 	changed := false
 	ps, b := v.style.Padding, v.style.borders()
@@ -819,13 +837,23 @@ func (t *Tree) updateList(v *node) bool {
 		}
 	}
 	if !st.parent {
-		st.viewport = ln.main(v.frame.Size)
+		vp := ln.main(v.frame.Size)
+		if st.viewport > 0 && vp != st.viewport {
+			st.resized = true
+			st.resizedCommit = t.commits
+		}
+		st.viewport = vp
 	}
 	cross := ln.cross(v.frame.Size) - ln.cross(Size{Width: b.Left + b.Right, Height: b.Top + b.Bottom})
+	if st.hasCross && cross != st.crossSize {
+		st.resized = true
+		st.resizedCommit = t.commits
+	}
+	st.crossSize, st.hasCross = cross, true
 	anchor += st.takeSpliceAnchor()
 	beforeAnchor := anchor
 	reduceMotion := t.root.Env().reduce.GetUntracked()
-	endBy, endTo, endHasTo, endAnim := st.anchorEndStep(t.commits, beforeAnchor, !reduceMotion)
+	endBy, endTo, endHasTo, endAnim := st.anchorEndStep(t.commits, beforeAnchor, !reduceMotion, now)
 	anchor += endBy
 	var retarget *Points
 	by, to, re := st.followPin(anchor)
@@ -846,8 +874,10 @@ func (t *Tree) updateList(v *node) bool {
 
 	// Scroll commands, now that sizes are known: the window follows a
 	// jump in this same update.
+	ln.keyScrolls = ln.keyScrolls[:0]
 	var outerTo *driver.MountItem
 	for _, cmd := range ln.cmds {
+		st.commandScrolled(cmd.pin != nil && cmd.pin.end)
 		var offset Points
 		if cmd.pin != nil {
 			offset = st.targetOffset(cmd.pin)
@@ -915,8 +945,7 @@ func (t *Tree) updateList(v *node) bool {
 	// An offset past the content, after rows went, is where the platform
 	// is about to clamp it.
 	if !st.parent {
-		in := v.scroll.config.Behavior.ContentInset
-		st.offset = min(st.offset, max(st.contentLen()-st.viewport, 0)+ln.main(Size{Width: in.Right, Height: in.Bottom}))
+		st.offset = min(st.offset, st.ownEnd())
 	}
 
 	// The window, then cells freed outside it and bound inside it.
@@ -1088,7 +1117,7 @@ func (t *Tree) updateList(v *node) bool {
 				sc.to = outerTo
 				t.mark(outer.view)
 			}
-			if anchor != 0 {
+			if anchor != 0 && !(sc.edge != nil && sc.edge.hasTarget) {
 				d := ln.along(anchor)
 				sc.by.X += d.X
 				sc.by.Y += d.Y
@@ -1636,6 +1665,7 @@ func (t *Tree) listCommand(ln *listNode, c listCommand) {
 
 // scrollTo sends scroll view n to p, counting the scroll.
 func (t *Tree) scrollTo(n *node, p Point, animated bool) {
+	t.edgeReleased(n)
 	n.scroll.Issue(true, animated, p)
 	t.cullScrolled(n)
 	if devtools.Available && t.devDrawn != nil {
@@ -1679,9 +1709,13 @@ func (t *Tree) cullMoved(n *node) {
 // lists that scroll with it.
 func (t *Tree) scrolled(n *node, ev driver.Event) {
 	sc := n.scroll
+	prev := sc.Offset
 	if !sc.Report(ev.Point, ev.Count) {
 		return
 	}
+	step := Point{X: sc.Offset.X - prev.X, Y: sc.Offset.Y - prev.Y}
+	sc.lastStep = step
+	t.edgeReported(n, ev.Count, step)
 	t.cullScrolled(n)
 	if !t.views.off && t.cullScope(n) == n {
 		// A native scroll moves the content without changing the tree; ask
@@ -1689,7 +1723,7 @@ func (t *Tree) scrolled(n *node, ev driver.Event) {
 		t.changed = true
 	}
 	if ln := n.list; ln != nil && !ln.st.parent {
-		ln.st.movedTo(sc.main(sc.Offset), sc.settled())
+		ln.st.movedTo(sc.main(sc.Offset), sc.settled(), t.rt.clock.Now())
 		t.changed = true
 	}
 	if len(sc.dependents) > 0 {
@@ -1711,6 +1745,7 @@ func (t *Tree) emitScrollBy(n *node, before bool) {
 	}
 	d := sc.by
 	sc.by = Point{}
+	sc.syncCullTarget()
 	// A scroll to an offset not sent yet moves with it instead: it goes
 	// out after this batch's items.
 	for i := len(t.commands) - 1; i >= 0; i-- {
@@ -1744,7 +1779,10 @@ func (t *Tree) emitScrollTo(n *node) {
 	}
 	it := *sc.to
 	sc.to = nil
-	lo, hi := Points(0), max(sc.main(Point{X: sc.content.Width, Y: sc.content.Height})-sc.main(Point{X: n.frame.Size.Width, Y: n.frame.Size.Height}), 0)
+	lo, hi, ok := t.scrollBounds(n)
+	if !ok {
+		lo, hi = 0, max(sc.main(Point{X: sc.content.Width, Y: sc.content.Height})-sc.main(Point{X: n.frame.Size.Width, Y: n.frame.Size.Height}), 0)
+	}
 	if sc.config.Horizontal {
 		it.Point.X = min(max(it.Point.X, lo), hi)
 	} else {

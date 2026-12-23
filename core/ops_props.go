@@ -1395,6 +1395,7 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 			return 0
 		}
 		n.ownProps().HitSlop = e
+		t.queueParentOverflow(n)
 		return edTouch
 	case epDelayLongPress:
 		d := time.Duration(prop.num)

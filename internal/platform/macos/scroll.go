@@ -936,7 +936,11 @@ func (v *view) scrollTo(p driver.Point, animated bool) {
 	} else if animated && !draggingVirtual {
 		v.animateTo(to, scrollbar.Animation, false, true)
 	} else {
+		moved := v.pos() != to
 		v.moveTo(to)
+		if moved {
+			v.scrollEnded()
+		}
 	}
 	v.reportScroll()
 }
@@ -1051,6 +1055,144 @@ func (v *view) wheelDelta(dx, dy driver.Points) driver.Points {
 		return dx
 	}
 	return dy
+}
+
+// keyScroll scrolls the innermost scroll view around the focused view (or under
+// the pointer / window center) that can move in the key's direction. Vertical
+// Home and End on non-zooming scroll views are delegated to core before moving
+// so destination rows and the scroll command mount together in one batch.
+func (s *surface) keyScroll(event objc.ID) bool {
+	flags := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
+	code := objc.Send[uint16](event, sel("keyCode"))
+	horizontal, m, ok := scrollbar.MacOSKeyMove(code, flags.Shift, flags.Platform, flags.Alt, flags.Control)
+	if !ok {
+		return false
+	}
+	first := s.firstResponder()
+	var from *view
+	if first != 0 && first != s.native && first != s.window {
+		v := views[first]
+		if v == nil || v.surface != s || v.input != nil || v.web != nil {
+			// A text input, hosted web view, or another surface owns the keys.
+			return false
+		}
+		from = v
+	}
+	sign := driver.Points(m.Sign())
+	dx, dy := driver.Points(0), sign
+	if horizontal {
+		dx, dy = sign, 0
+	}
+	target := s.keyScrollTargetFrom(from, horizontal, dx, dy)
+	if target == nil {
+		loc := objc.Send[apple.CGPoint](s.window, sel("mouseLocationOutsideOfEventStream"))
+		frame := objc.Send[apple.CGRect](s.native, selBounds)
+		inView := objc.Send[apple.CGPoint](s.native, sel("convertPoint:fromView:"), loc, objc.ID(0))
+		if inView.X < 0 || inView.Y < 0 || inView.X >= frame.Size.Width || inView.Y >= frame.Size.Height {
+			loc = objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: frame.Size.Width / 2, Y: frame.Size.Height / 2}, objc.ID(0))
+		}
+		hit := s.hitTestAt(loc, true)
+		if hit != 0 {
+			target = s.keyScrollTargetFrom(views[hit], horizontal, dx, dy)
+		}
+	}
+	if target == nil {
+		return false
+	}
+	v := target
+	zooms := v.zooms()
+	axisHoriz := v.sc.config.Horizontal
+	if zooms {
+		axisHoriz = horizontal
+	}
+	var base, lo, hi, vp driver.Points
+	if zooms {
+		lo, hi = v.axisLimits(axisHoriz, v.sc.zoom)
+		if axisHoriz {
+			base, vp = v.sc.at.X, v.frame.Size.Width
+		} else {
+			base, vp = v.sc.at.Y, v.frame.Size.Height
+		}
+	} else {
+		lo, hi = v.limits()
+		base = v.pos()
+		if v.sc.phase.kind == easing {
+			base = v.sc.phase.to
+		}
+		vp = v.viewport()
+	}
+	scrollbar.DesktopKeyScroll(scrollbar.DesktopKeyScrollHost{
+		Horizontal:   axisHoriz,
+		Zooms:        zooms,
+		ReduceMotion: s.env.ReduceMotion,
+		Base:         base,
+		Viewport:     vp,
+		Lo:           lo,
+		Hi:           hi,
+		Interrupt:    func() { v.interrupt() },
+		MoveTo: func(to driver.Points) bool {
+			if zooms {
+				at := v.sc.at
+				if axisHoriz {
+					at.X = to
+				} else {
+					at.Y = to
+				}
+				at = v.clampAt(at, v.sc.zoom)
+				moved := at != v.sc.at
+				v.moveZoom(at, v.sc.zoom)
+				return moved
+			}
+			moved := v.pos() != to
+			v.moveTo(to)
+			return moved
+		},
+		AnimateTo: func(to driver.Points, d time.Duration) {
+			if zooms {
+				at := v.sc.at
+				if axisHoriz {
+					at.X = to
+				} else {
+					at.Y = to
+				}
+				v.panTo(v.clampAt(at, v.sc.zoom), true)
+				return
+			}
+			v.animateTo(to, d, false, true)
+		},
+		Rest:   func() { v.scrollEnded() },
+		Report: func() { v.reportScroll() },
+		KeyScrolled: func(move driver.KeyMove, postMove bool) {
+			if s.engine != nil {
+				s.engine.Dispatch(driver.Event{
+					Kind:     driver.EventKeyScroll,
+					ID:       v.id,
+					Index:    move.Kind,
+					Value:    move.Delta,
+					Finished: postMove,
+				})
+			}
+		},
+	}, m, false)
+	return true
+}
+
+func (s *surface) keyScrollTargetFrom(from *view, horizontal bool, dx, dy driver.Points) *view {
+	var chain []*view
+	for v := from; v != nil; v = v.up {
+		if s.alive(v) && v.canScroll(dx, dy) {
+			chain = append(chain, v)
+		}
+	}
+	for _, v := range chain {
+		if v.sc.config.Horizontal == horizontal || v.zooms() {
+			return v
+		}
+	}
+	if len(chain) > 0 {
+		return chain[0]
+	}
+	return nil
 }
 
 func (v *view) pinSticky() {

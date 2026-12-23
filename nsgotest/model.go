@@ -1038,6 +1038,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			v.Applied++
 			v.Scrolls = append(v.Scrolls, ScrollCommand{Point: it.Point, By: it.Kind == driver.ItemScrollBy, Animated: it.Animated})
+			prev := v.Offset
 			if it.Kind == driver.ItemScrollBy {
 				v.Offset.X += it.Point.X
 				v.Offset.Y += it.Point.Y
@@ -1045,16 +1046,19 @@ func (a *App) apply(b *driver.MountBatch) {
 				v.Offset = v.clamp(it.Point)
 			}
 			a.anim.Scroll(v.ID, v.Offset)
-			// A platform reports where a scroll lands, and that an animated
-			// one came to rest.
+			// A platform reports where a scroll lands, and ends a programmatic
+			// ScrollTo with EventScrollEnd when animated or when the offset changed.
 			id, at, n := it.ID, v.Offset, v.Applied
 			ev := driver.Event{Kind: driver.EventScroll, ID: id, Point: at, Count: n}
 			if v.Kind == KindInput && v.Input.Multiline {
 				ev.Size = v.Content
 			}
 			a.post(ev)
-			if it.Animated && v.Events.Has(driver.EventScrollEnd) {
-				a.post(driver.Event{Kind: driver.EventScrollEnd, ID: id, Point: at, Count: n})
+			if it.Kind == driver.ItemScrollTo && (it.Animated || at != prev) {
+				a.anim.Settle(v.ID)
+				if v.Events.Has(driver.EventScrollEnd) {
+					a.post(driver.Event{Kind: driver.EventScrollEnd, ID: id, Point: at, Count: n})
+				}
 			}
 		case driver.ItemStickyCells:
 			v.Sticky = stickyCells(it.Sticky())

@@ -3,9 +3,24 @@ package core
 import (
 	"math"
 	"slices"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
+
+// scrollOwnership tracks whether a user gesture owns the scroll of a
+// non-inverted own-viewport list that follows its end.
+type scrollOwnership uint8
+
+const (
+	ownershipIdle scrollOwnership = iota
+	ownershipDragging
+	ownershipSettling
+)
+
+// settleQuiet is how long ownershipSettling waits without motion before
+// returning to ownershipIdle in case a platform never delivers ScrollEnd.
+const settleQuiet = 500 * time.Millisecond
 
 // listState is a list's bookkeeping, as NSH's ListState: item sizes, row
 // offsets, the window, anchoring, sticky rows, viewability and pinned
@@ -57,13 +72,25 @@ type listState struct {
 	followCommitOffset Points
 	followCommitBy     Points
 	followCommitActive bool
-	sticky             []int // sorted
-	stickyOffset       Points
-	stickyNode         uint32 // the animated node stickyOffset follows, if any
-	viewability        ViewabilityConfig
+	// resized tracks a viewport or cross-axis resize so AnimateFollowEnd
+	// follows reflowed rows at once rather than animating after layout settles.
+	resized       bool
+	resizedCommit int
+	crossSize     Points
+	hasCross      bool
+	// ownership tracks an active drag or settling release on an end-following
+	// list so anchorEndStep pauses while a gesture owns the scroll.
+	ownership    scrollOwnership
+	settleSince  time.Time
+	sticky       []int // sorted
+	stickyOffset Points
+	stickyNode   uint32 // the animated node stickyOffset follows, if any
+	viewability  ViewabilityConfig
 	// offset is the main-axis scroll offset in content coordinates;
-	// viewport the viewport's length.
+	// viewport the viewport's length; inset the scroll view's leading and
+	// trailing content insets.
 	offset, viewport Points
+	inset            [2]Points
 	// anchoredEnd is contentLen - viewport when the offset was last
 	// anchored to the end (inverted lists and followEnd); NaN before.
 	anchoredEnd  Points
@@ -206,13 +233,24 @@ func (s *listState) blocks() listBlocks {
 }
 
 // contentLen is the content's length along the main axis; an inverted
-// list fills its viewport so its rows sit at the bottom.
+// list fills what the content insets leave of its viewport so short content
+// sits between them, and an end-aligned list fills its viewport.
 func (s *listState) contentLen() Points {
 	total := s.blocks().total
-	if s.inverted || s.endAligned {
+	if s.inverted {
+		return max(total, max(s.viewport-s.inset[0]-s.inset[1], 0))
+	}
+	if s.endAligned {
 		return max(total, s.viewport)
 	}
 	return total
+}
+
+// ownEnd is the end offset of a list in its own scroll view: the content's
+// end plus the trailing inset at the viewport's end, clamped at the negative
+// leading inset for content too short to scroll.
+func (s *listState) ownEnd() Points {
+	return max(s.contentLen()+s.inset[1]-s.viewport, -s.inset[0])
 }
 
 // lead is the room before the content of an end-aligned list shorter
@@ -235,11 +273,12 @@ func (s *listState) toContent(at, size Points) Points {
 // naturalOffset is the viewport's start in natural coordinates. For an
 // inverted list that has been anchored, s.offset is relative to
 // s.anchoredEnd until anchorEnd reconciles contentLen changes, so
-// anchoredEnd - offset stays invariant across uncommitted content changes.
+// anchoredEnd - inset[1] - offset stays invariant across uncommitted content
+// changes and equals -inset[1] at rest.
 func (s *listState) naturalOffset() Points {
 	if s.inverted {
 		if !isNaN(s.anchoredEnd) {
-			return s.anchoredEnd - s.offset
+			return s.anchoredEnd - s.inset[1] - s.offset
 		}
 		return s.contentLen() - s.offset - s.viewport
 	}
@@ -370,7 +409,7 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 		if s.inverted {
 			// anchorEnd brings the natural offset back to what it was;
 			// the visible rows need it moved as far as they did.
-			d := max(s.itemAt(moved)-fromTop, 0) - naturalBefore
+			d := max(s.itemAt(moved)-fromTop, -s.inset[1]) - naturalBefore
 			s.offset -= d
 			s.spliceAnchor -= d
 		} else {
@@ -385,9 +424,10 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 // visible rows in place: always for a list that is not inverted. An
 // inverted one keeps its distance from the end (the bottom) unless it
 // loads at its start and is laid out and scrolled away from it: at its
-// start it keeps showing item 0, a chat's newest message.
+// start (naturalOffset == -inset[1]) it keeps showing item 0, a chat's newest
+// message.
 func (s *listState) keepsVisibleRows() bool {
-	return !s.inverted || s.loadsAtStart && !isNaN(s.anchoredEnd) && s.naturalOffset() > pinSlack
+	return !s.inverted || s.loadsAtStart && !isNaN(s.anchoredEnd) && s.naturalOffset()+s.inset[1] > pinSlack
 }
 
 // beforeViewportChanged is the scroll that keeps the visible rows in
@@ -399,7 +439,7 @@ func (s *listState) beforeViewportChanged(keep bool, d, natural Points) Points {
 	case !keep:
 		return 0
 	case s.inverted:
-		return -max(d, -natural)
+		return -max(d, -(natural + s.inset[1]))
 	}
 	return d
 }
@@ -422,7 +462,12 @@ func (s *listState) measured(i int, size Points) Points {
 	before := s.rowSize(row)
 	start := s.itemAt(i)
 	natural := s.naturalOffset()
-	keep := start < natural && start+before <= natural && s.keepsVisibleRows()
+	unseen := isNaN(s.sizes[i])
+	// An inverted list lays its rows out from the bottom, but each row still
+	// reads from its top: an already-measured row ending below the viewport's
+	// top keeps its top in place so the rows above it stay put.
+	readFromTop := s.inverted && !unseen && start+before <= natural+s.viewport
+	keep := ((start < natural && start+before <= natural) || readFromTop) && s.keepsVisibleRows()
 	if s.spliceRow != 0 {
 		keep = row+1 < s.spliceRow
 	}
@@ -556,11 +601,70 @@ func (s *listState) measureBatch(items []measuredItem, extras [3]Points, hasExtr
 	return anchor
 }
 
+// watchesScrollOwnership reports whether the list mounts scroll lifecycle
+// events for itself to pause following its end while a user gesture owns the
+// scroll: non-inverted own-viewport lists that follow their end.
+func (s *listState) watchesScrollOwnership() bool {
+	return !s.parent && !s.inverted && s.followEnd >= 0
+}
+
+// scrollLifecycle updates gesture ownership for a scroll lifecycle event.
+func (s *listState) scrollLifecycle(kind driver.EventKind, now time.Time) {
+	switch kind {
+	case driver.EventScrollDragStart:
+		s.ownership = ownershipDragging
+		s.pin = nil
+		s.cancelFollowAnim()
+	case driver.EventScrollDragEnd:
+		if s.ownership == ownershipDragging {
+			s.ownership = ownershipSettling
+			s.settleSince = now
+		}
+	case driver.EventMomentumStart:
+		if s.ownership != ownershipDragging {
+			s.ownership = ownershipSettling
+			s.settleSince = now
+		}
+		s.pin = nil
+	case driver.EventScrollEnd:
+		if s.ownership != ownershipDragging {
+			s.ownership = ownershipIdle
+		}
+	}
+}
+
+// commandScrolled lets a programmatic scroll command reclaim scroll ownership:
+// ScrollToEnd reclaims even mid-drag; ScrollTo and ScrollToIndex clear only a
+// settling release while leaving an active drag intact.
+func (s *listState) commandScrolled(toEnd bool) {
+	if toEnd || s.ownership == ownershipSettling {
+		s.ownership = ownershipIdle
+	}
+}
+
+// userOwnsScroll reports whether an active drag or settling release owns the
+// scroll, healing a quiet settling release after settleQuiet.
+func (s *listState) userOwnsScroll(now time.Time) bool {
+	switch s.ownership {
+	case ownershipIdle:
+		return false
+	case ownershipDragging:
+		return true
+	case ownershipSettling:
+		if !now.IsZero() && now.Sub(s.settleSince) >= settleQuiet {
+			s.ownership = ownershipIdle
+			return false
+		}
+		return true
+	}
+	return false
+}
+
 // anchorEnd keeps an inverted list's distance from the end of its
 // content, starting at the end, and keeps a list that follows its end at
 // it while within the threshold. It returns how far to scroll.
 func (s *listState) anchorEnd() Points {
-	by, _, _, _ := s.anchorEndStep(0, 0, false)
+	by, _, _, _ := s.anchorEndStep(0, 0, false, time.Time{})
 	return by
 }
 
@@ -570,15 +674,17 @@ func (s *listState) anchorEnd() Points {
 // list without an active pin, a single commit moving the end forward by at
 // least a quarter of the viewport returns an animated destination to
 // (hasTo && animated) instead of snapping immediately, and further growth
-// while animating retargets it. If an in-flight animation from an earlier
-// commit must stop immediately (reduced motion enabled or content shrank past
-// offset), it returns a non-animated destination (hasTo && !animated) so the
-// platform cancels the active ease.
-func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate bool) (by, to Points, hasTo, animated bool) {
+// while animating retargets it. Steps caused by the list's own resize follow
+// immediately without animating. While a user gesture owns the scroll,
+// anchorEndStep records the new anchoredEnd and returns without moving.
+func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate bool, now time.Time) (by, to Points, hasTo, animated bool) {
+	resized := s.resized || (commit != 0 && s.resizedCommit == commit)
+	s.resized = false
 	if s.viewport <= 0 {
+		s.ownership = ownershipIdle
 		return 0, 0, false, false
 	}
-	end := max(s.contentLen()-s.viewport, 0)
+	end := s.ownEnd()
 	if !s.inverted {
 		if s.followEnd < 0 {
 			return 0, 0, false, false
@@ -589,6 +695,10 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 			s.followCommit = commit
 			s.followCommitActive = false
 			s.followCommitBy = 0
+			return 0, 0, false, false
+		}
+		if s.userOwnsScroll(now) {
+			s.cancelFollowAnim()
 			return 0, 0, false, false
 		}
 		if beforeAnchor != 0 {
@@ -606,7 +716,7 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 			s.cancelFollowAnim()
 			return 0, 0, false, false
 		}
-		canAnimate := allowAnimate && s.animateFollowEnd
+		canAnimate := allowAnimate && s.animateFollowEnd && !resized
 		if s.followAnim {
 			if commit != 0 && s.followAnimCommit == commit {
 				// Still inside the commit that tentatively started followAnim:
@@ -711,7 +821,7 @@ func (s *listState) jump(offset Points) {
 	s.cancelFollowAnim()
 	s.offset = offset
 	if s.inverted {
-		s.anchoredEnd = max(s.contentLen()-s.viewport, 0)
+		s.anchoredEnd = s.ownEnd()
 	}
 }
 
@@ -721,7 +831,7 @@ func (s *listState) offsetLimits() (Points, Points) {
 	if s.parent {
 		return s.limits[0], s.limits[1]
 	}
-	return 0, max(s.contentLen()-s.viewport, 0)
+	return -s.inset[0], s.ownEnd()
 }
 
 func (s *listState) clamped(offset Points) Points {
@@ -748,11 +858,11 @@ func (s *listState) offsetForIndex(index int, viewPosition float32, viewOffset P
 func (s *listState) endOffset() Points {
 	switch {
 	case s.inverted:
-		return 0
+		return -s.inset[0]
 	case s.parent:
 		return min(max(s.contentLen()-s.viewport, s.limits[0]), s.limits[1])
 	}
-	return max(s.contentLen()-s.viewport, 0)
+	return s.ownEnd()
 }
 
 func (s *listState) targetOffset(p *listPin) Points {
@@ -765,8 +875,11 @@ func (s *listState) targetOffset(p *listPin) Points {
 // movedTo records the offset the platform reports, with every scroll the
 // core issued applied when settled: a pinned target the list is away
 // from then was left by the user.
-func (s *listState) movedTo(at Points, settled bool) {
+func (s *listState) movedTo(at Points, settled bool, now time.Time) {
 	if step := at - s.offset; step != 0 {
+		if s.ownership == ownershipSettling && !now.IsZero() {
+			s.settleSince = now
+		}
 		if s.inverted {
 			step = -step
 		}
@@ -837,16 +950,16 @@ func (s *listState) viewportMeasured() bool {
 
 // setOuter places a list in its parent's viewport: its content starts at
 // start of the view's content, which is at offset with a viewport that
-// long and scrolls as far as maxOffset.
-func (s *listState) setOuter(start, offset, viewport, maxOffset Points, settled bool) {
+// long and scrolls between minOffset and maxOffset.
+func (s *listState) setOuter(start, offset, viewport, minOffset, maxOffset Points, settled bool, now time.Time) {
 	if shift := start - s.outerStart; shift != 0 && !isNaN(shift) && s.pin != nil {
 		// The list moving in its view is no scroll of the user's.
 		s.pin.at -= shift
 	}
 	s.outerStart = start
-	s.limits = [2]Points{-start, max(maxOffset-start, -start)}
+	s.limits = [2]Points{minOffset - start, max(maxOffset-start, minOffset-start)}
 	s.viewport = viewport
-	s.movedTo(offset-start, settled)
+	s.movedTo(offset-start, settled, now)
 }
 
 // --- Window ---
@@ -862,6 +975,11 @@ func (s *listState) itemsIn(start, end Points) (first, last int, ok bool) {
 		return 0, 0, false
 	}
 	firstRow := min(s.rows.find(max(start-body, 0)), s.rowCount()-1)
+	// Rows of zero stride share their offset with the following row; walk back
+	// so a row measured at zero height stays in the render window.
+	for firstRow > 0 && s.rows.sum(firstRow-1) == s.rows.sum(firstRow) {
+		firstRow--
+	}
 	lastRow := min(s.rows.find(max(end-body, 0)), s.rowCount()-1)
 	return firstRow * s.columns, min((lastRow+1)*s.columns-1, s.count-1), true
 }

@@ -612,7 +612,11 @@ final class Scrolling {
             host.scrollApplied(1);
             target = Math.min(target, end);
             if (animated) ease(target, ANIMATION, false);
-            else move(target);
+            else {
+                int before = pos();
+                move(target);
+                if (pos() != before) event(Protocol.EVENT_SCROLL_END);
+            }
         }
 
         private boolean shrinking() {
@@ -624,8 +628,10 @@ final class Scrolling {
             int target = Math.min(resizeTarget, range());
             boolean finished = target == resizeTarget || !shrinking();
             if (finished) finishResize();
-            if (pos() != target) move(target);
-            else if (finished) host.scrolled(offsetX(), offsetY(), 1);
+            if (pos() != target) {
+                move(target);
+                if (finished) event(Protocol.EVENT_SCROLL_END);
+            } else if (finished) host.scrolled(offsetX(), offsetY(), 1);
         }
 
         private void finishResize() {
@@ -1696,7 +1702,11 @@ final class Scrolling {
         @Override
         public void scrollToPoints(float x, float y, boolean animated) {
             host.scrollApplied(1);
+            int beforeX = getScrollX(), beforeY = getScrollY();
             moveTo(Math.round((x + config.insetLeft) * density), Math.round((y + config.insetTop) * density));
+            if (getScrollX() != beforeX || getScrollY() != beforeY) {
+                event(Protocol.EVENT_SCROLL_END);
+            }
         }
 
         @Override

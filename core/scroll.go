@@ -172,11 +172,86 @@ func zoomOr(z, or float32) float32 {
 	return or
 }
 
+// scrollAxisRange returns the offset range [lo, hi] platforms scroll over along
+// one axis: from minus the leading inset to the zoomed content plus the
+// trailing inset less the viewport, clamped at the leading inset.
+func scrollAxisRange(content, viewport, lead, trail Points, zoom float32) (Points, Points) {
+	z := Points(zoomOr(zoom, 1))
+	lo := -lead
+	hi := max(content*z+trail-viewport, lo)
+	return lo, hi
+}
+
+// scrollInsets returns n's effective content insets, adding any navigation
+// header inset on top.
+func (t *Tree) scrollInsets(n *node) Edges {
+	in := n.scroll.config.Behavior.ContentInset
+	if t.nav != nil {
+		in.Top += t.nav.headerInset(t, n)
+	}
+	return in
+}
+
+// scrollBounds returns n's main-axis scroll range [lo, hi], accounting for
+// zoom and content insets. Unmeasured content counts as the viewport at scale 1.
+func (t *Tree) scrollBounds(n *node) (Points, Points, bool) {
+	sc := n.scroll
+	if sc == nil {
+		return 0, 0, false
+	}
+	in := t.scrollInsets(n)
+	var lead, trail, viewport, content Points
+	if sc.config.Horizontal {
+		lead, trail, viewport, content = in.Left, in.Right, n.frame.Size.Width, sc.content.Width
+	} else {
+		lead, trail, viewport, content = in.Top, in.Bottom, n.frame.Size.Height, sc.content.Height
+	}
+	if isNaN(viewport) || viewport <= 0 {
+		return 0, 0, false
+	}
+	zoom := sc.zoom
+	if sc.content == (Size{}) {
+		content, zoom = viewport, 1
+	}
+	lo, hi := scrollAxisRange(content, viewport, lead, trail, zoom)
+	return lo, hi, true
+}
+
+// scrollEndOffset returns where ScrollToEnd scrolls n: the end of its zoomed
+// content plus its trailing inset, clamped at the negative leading inset, while
+// preserving the cross-axis offset.
+func (t *Tree) scrollEndOffset(n *node) (Point, bool) {
+	sc := n.scroll
+	if sc == nil {
+		return Point{}, false
+	}
+	in := t.scrollInsets(n)
+	var lead, trail, viewport, content Points
+	if sc.config.Horizontal {
+		lead, trail, viewport, content = in.Left, in.Right, n.frame.Size.Width, sc.content.Width
+	} else {
+		lead, trail, viewport, content = in.Top, in.Bottom, n.frame.Size.Height, sc.content.Height
+	}
+	if isNaN(viewport) {
+		return Point{}, false
+	}
+	_, end := scrollAxisRange(content, viewport, lead, trail, sc.zoom)
+	if sc.config.Horizontal {
+		return Point{X: end, Y: sc.Offset.Y}, true
+	}
+	return Point{X: sc.Offset.X, Y: end}, true
+}
+
 // reportScroll hands scroll view n's offset p to its OnScroll, at most
-// once per its throttle: an offset that comes sooner waits, and the
-// latest one is reported once the throttle has passed since the last.
+// once per its throttle within a scroll phase: an offset that comes sooner
+// waits, and the latest one is reported once the throttle has passed since
+// the last or before a subscribed drag, momentum or scroll-end boundary on
+// the same view.
 func (t *Tree) reportScroll(n *node, p Point) {
 	sc := n.scroll
+	if sc.on.onScroll == nil {
+		return
+	}
 	d := sc.on.throttle
 	if d <= 0 {
 		t.within(n.owner, func() { n.h.scroll(p) })
@@ -190,10 +265,15 @@ func (t *Tree) reportScroll(n *node, p Point) {
 	now := clock.Now()
 	if wait := sc.reported.Add(d).Sub(now); !sc.reported.IsZero() && wait > 0 {
 		sc.waiting = true
-		clock.AfterFunc(wait, func() {
+		sc.waitStop = clock.AfterFunc(wait, func() {
 			n.owner.Post(func() {
-				sc.waiting, sc.reported = false, clock.Now()
-				if n.h.scroll != nil {
+				if n.deleted || !sc.waiting {
+					return
+				}
+				sc.waiting = false
+				sc.waitStop = nil
+				sc.reported = clock.Now()
+				if n.h.scroll != nil && sc.on.onScroll != nil {
 					n.h.scroll(sc.latest)
 				}
 			})
@@ -201,6 +281,44 @@ func (t *Tree) reportScroll(n *node, p Point) {
 		return
 	}
 	sc.reported = now
+	t.within(n.owner, func() { n.h.scroll(p) })
+}
+
+// listensPhase reports whether the app subscribed to scroll phase-boundary
+// event kind on this scroll view.
+func (sc *scrollNode) listensPhase(kind driver.EventKind) bool {
+	switch kind {
+	case driver.EventScrollDragStart:
+		return sc.on.onDragStart != nil
+	case driver.EventScrollDragEnd:
+		return sc.on.onDragEnd != nil
+	case driver.EventMomentumStart:
+		return sc.on.onMomentum != nil
+	case driver.EventMomentumEnd:
+		return sc.on.onMomentumEnd != nil
+	case driver.EventScrollEnd:
+		return sc.on.onScrollEnd != nil
+	}
+	return false
+}
+
+// flushPendingScrollForPhase delivers a scroll view's pending throttled
+// OnScroll before a subscribed drag, momentum or scroll-end callback on the
+// same view so movement never crosses a phase boundary or gets overwritten by
+// the next phase. Other views keep their pending updates, and unsubscribed
+// boundaries do not flush early.
+func (t *Tree) flushPendingScrollForPhase(n *node, kind driver.EventKind) {
+	sc := n.scroll
+	if !sc.waiting || !sc.listensPhase(kind) || sc.on.onScroll == nil || n.h.scroll == nil {
+		return
+	}
+	if sc.waitStop != nil {
+		sc.waitStop()
+		sc.waitStop = nil
+	}
+	sc.waiting = false
+	sc.reported = n.owner.rt.clock.Now()
+	p := sc.latest
 	t.within(n.owner, func() { n.h.scroll(p) })
 }
 
@@ -223,6 +341,9 @@ func (t *Tree) dispatchScroll(n *node, ev driver.Event) {
 			t.within(n.owner, func() { fn(e) })
 		}
 	}
+	if ln := n.list; ln != nil && ln.st.watchesScrollOwnership() {
+		ln.st.scrollLifecycle(ev.Kind, n.owner.rt.clock.Now())
+	}
 	switch ev.Kind {
 	case driver.EventScrollDragStart:
 		if ln := n.list; ln != nil && !ln.st.parent {
@@ -236,7 +357,7 @@ func (t *Tree) dispatchScroll(n *node, ev driver.Event) {
 	case driver.EventMomentumEnd:
 		call(sc.on.onMomentumEnd)
 	case driver.EventScrollEnd:
-		if ln := n.list; ln != nil && !ln.st.parent && sc.settled() {
+		if ln := n.list; ln != nil && !ln.st.parent && sc.settled() && ln.st.ownership != ownershipDragging {
 			ln.st.endFollowAnim()
 		}
 		call(sc.on.onScrollEnd)

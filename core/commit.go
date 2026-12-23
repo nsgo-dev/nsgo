@@ -120,6 +120,9 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 			}
 		}
 	}
+	// Commands and late culling/reclaim may have queued parent overflow updates.
+	t.flushOverflow()
+	t.emitKeyEdgeScrolls()
 	// The user's input let its owner move the focus until what it caused was committed.
 	t.activated = nil
 	if t.blurredHidden != nil && (t.focus != t.blurredHidden || !t.blurredHidden.hidden || t.blurredHidden.deleted) {
@@ -468,6 +471,7 @@ func (t *Tree) commitRound() {
 		len(t.fastTexts) > 0 && len(t.stacks) == 0 && len(t.canvases) == 0 &&
 		len(t.deleted) == 0 && len(t.commands) == 0 && len(t.classParents) == 0 && len(t.containerReaders) == 0 &&
 		len(t.peerParents) == 0 && len(t.anchoredScrolls) == 0 &&
+		len(t.edgePinned) == 0 && len(t.pendingOverflow) == 0 &&
 		len(t.scrollAnchors) == 0 && len(t.labels) == 0 && len(t.tooltips) == 0 &&
 		len(t.scrollTargets) == 0 &&
 		len(t.view.hosted) == 0 && len(t.frames) == 0 && !t.keysChanged &&
@@ -539,6 +543,9 @@ func (t *Tree) commitRound() {
 	if t.flushListsFn != nil {
 		t.flushListsFn()
 	}
+	if len(t.edgePinned) > 0 {
+		t.keepEdgePins()
+	}
 	t.updateTooltipDescriptions()
 	// System headers cover what the stacks' places decide.
 	for range 2 {
@@ -582,6 +589,12 @@ func (t *Tree) commitRound() {
 	t.syncPaced()
 	t.emitMoves()
 	t.syncCulled()
+	for _, id := range t.released {
+		if n := t.nodes[id]; n != nil {
+			t.queueParentOverflow(n)
+		}
+	}
+	t.flushOverflow()
 	for _, n := range t.transits {
 		n.transit = false
 	}
@@ -1493,6 +1506,7 @@ func (t *Tree) emitParts(n *node) bool {
 		n.created, n.pace = true, 0
 		t.views.made++
 		t.cullMadeOutside(n)
+		t.queueParentOverflow(n)
 	}
 	// What goes into an item is a copy made only when it is sent: the
 	// comparison alone would otherwise put both values on the heap for
