@@ -3429,6 +3429,11 @@ func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing
 		t.Fatal("view inside transparent ancestor was allowed to complete press")
 	}
 	parent.style.Opacity = 1
+	parent.animated = driver.AnimatedValues{Set: 1 << driver.PropOpacity, Opacity: 0}
+	if w.canReleasePress(btn) {
+		t.Fatal("view inside animated zero-opacity ancestor was allowed to complete press")
+	}
+	parent.animated = driver.AnimatedValues{}
 
 	// PointerEventsNone on self/ancestor, PointerEventsBoxOnly on ancestor.
 	btn.props.PointerEvents = driver.PointerEventsNone
@@ -3458,6 +3463,11 @@ func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing
 	if !w.canReleasePress(modalBtn) {
 		t.Fatal("view inside active modal was rejected")
 	}
+	modal.style.Opacity = 0
+	if !w.canReleasePress(modalBtn) {
+		t.Fatal("view inside fading-in zero-opacity modal was rejected")
+	}
+	modal.style.Opacity = 1
 	root.children = []*view{parent}
 
 	// Detached or deleted view.

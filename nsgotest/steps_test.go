@@ -2331,4 +2331,36 @@ func TestResponderBlockNativeSuppressesEnclosingPan(t *testing.T) {
 			t.Fatalf("OnPan-claim responder log = %v, want [grant release]", responderLog)
 		}
 	})
+
+	t.Run("TouchStart blocking responder keeps its own OnPan while suppressing enclosing OnPan", func(t *testing.T) {
+		var outerPan, innerPan []core.GesturePhase
+		app := Start(t, func(*core.Scope) core.Node {
+			return core.View{
+				TestID:        "outer",
+				Style:         core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+				PanActivation: core.PanActivation{ActiveOffsetX: 2},
+				OnPan:         func(e core.PanEvent) { outerPan = append(outerPan, e.Phase) },
+				Children: []core.Node{
+					core.View{
+						TestID:        "inner",
+						Style:         core.Style{Width: core.Pt(100), Height: core.Pt(50)},
+						PanActivation: core.PanActivation{ActiveOffsetX: 4},
+						OnPan:         func(e core.PanEvent) { innerPan = append(innerPan, e.Phase) },
+						Responder: &core.Responder{
+							Keep:   true,
+							Claims: []core.TouchClaim{{}},
+						},
+					},
+				},
+			}
+		}, Size(200, 100))
+
+		app.DragAt("id:inner", core.Point{X: 10, Y: 10}, core.Point{X: 40, Y: 0})
+		if len(outerPan) != 0 {
+			t.Fatalf("enclosing OnPan fired: %v", outerPan)
+		}
+		if len(innerPan) < 2 || innerPan[0] != core.GestureBegan || innerPan[len(innerPan)-1] != core.GestureEnded {
+			t.Fatalf("responder's own OnPan phases = %v, want GestureBegan ... GestureEnded", innerPan)
+		}
+	})
 }

@@ -3254,6 +3254,9 @@ func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing
 	checkSuppressed("disabled ancestor", func() { parent.props.Disabled = true }, func() { parent.props.Disabled = false })
 	checkSuppressed("hidden self", func() { btn.style.Hidden = true }, func() { btn.style.Hidden = false })
 	checkSuppressed("hidden ancestor", func() { parent.style.Hidden = true }, func() { parent.style.Hidden = false })
+	checkSuppressed("animated zero-opacity ancestor",
+		func() { parent.animated = &driver.AnimatedValues{Set: 1 << driver.PropOpacity, Opacity: 0} },
+		func() { parent.animated = nil })
 	checkSuppressed("pointer-events none self", func() { btn.props.PointerEvents = driver.PointerEventsNone }, func() { btn.props.PointerEvents = driver.PointerEventsAuto })
 	checkSuppressed("pointer-events box-only ancestor", func() { parent.props.PointerEvents = driver.PointerEventsBoxOnly }, func() { parent.props.PointerEvents = driver.PointerEventsAuto })
 	checkSuppressed("detached", func() { btn.parent = nil; parent.children = nil }, func() { btn.parent = parent; parent.children = []*view{btn} })
@@ -3271,6 +3274,11 @@ func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing
 	if !w.canReleasePress(modalBtn) {
 		t.Fatal("view inside active modal was rejected")
 	}
+	modal.style.Opacity = 0
+	if !w.canReleasePress(modalBtn) {
+		t.Fatal("view inside fading-in zero-opacity modal was rejected")
+	}
+	modal.style.Opacity = 1
 }
 
 func TestBlockNativeCancelsOtherPanAndPreservesOwnPan(t *testing.T) {

@@ -152,15 +152,27 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 	setCapture.Call(w.hwnd)
 }
 
+// releasePanCapture drops the mouse capture panDown acquired without
+// letting the synchronous WM_CAPTURECHANGED cancel an active touch responder
+// or press.
+func (w *window) releasePanCapture() {
+	if w.hwnd == 0 {
+		return
+	}
+	if cap, _, _ := getCapture.Call(); cap == w.hwnd {
+		w.releasingPanCapture = true
+		releaseCapture.Call()
+		w.releasingPanCapture = false
+	}
+}
+
 // setBlockNative updates the active blocking touch responder (ItemBlockNative),
 // cancelling any pending or active pan owned by another view.
 func (w *window) setBlockNative(id driver.NodeID) {
 	w.blockNative = id
 	if id != 0 && w.pan != nil && w.pan.v.id != id {
 		w.panLost()
-		if w.hwnd != 0 {
-			releaseCapture.Call()
-		}
+		w.releasePanCapture()
 	}
 }
 
@@ -170,7 +182,7 @@ func (w *window) endPan() {
 		return
 	}
 	w.pan = nil
-	releaseCapture.Call()
+	w.releasePanCapture()
 }
 
 // panMove follows the drag to p: it decides whether the pan activates,
@@ -186,9 +198,7 @@ func (w *window) panMove(p driver.Point) {
 	}
 	if w.blockNative != 0 && g.v.id != w.blockNative {
 		w.panLost()
-		if w.hwnd != 0 {
-			releaseCapture.Call()
-		}
+		w.releasePanCapture()
 		return
 	}
 	d := driver.Point{X: p.X - g.start.X, Y: p.Y - g.start.Y}

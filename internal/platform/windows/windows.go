@@ -755,6 +755,10 @@ type window struct {
 	// blockNative is the touch responder keeping scroll views and enclosing
 	// pans from the touches (ItemBlockNative).
 	blockNative driver.NodeID
+	// releasingPanCapture suppresses WM_CAPTURECHANGED cleanup while pan
+	// teardown releases the capture panDown acquired, so an active touch
+	// responder or press is not cancelled when an enclosing pan yields.
+	releasingPanCapture bool
 	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
 	treeOrders map[*view][]driver.NodeID
 	// uia are the UI Automation elements made for the views (uia.go).
@@ -3974,6 +3978,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmCaptureChanged:
+		if w.releasingPanCapture {
+			return 0
+		}
 		if lParam != hwnd && clientCaptionButton(w.chrome.pressed) {
 			w.chrome.pressed = 0
 			w.setHover(0)

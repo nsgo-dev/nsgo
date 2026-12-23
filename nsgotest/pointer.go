@@ -441,6 +441,18 @@ func (a *App) fingerMoved(f *finger, at driver.Point) {
 // innermost scroll view it runs along that can move that way.
 func (a *App) startDrag(f *finger, t driver.Point) {
 	if a.blockedBy != 0 {
+		for _, v := range f.chain {
+			if v.ID == a.blockedBy && v.Events.Has(driver.EventPan) {
+				switch v.Props.PanActivation.Decide(t) {
+				case 1:
+					f.mode, f.view = dragPan, v
+					a.pan(f, driver.GestureBegan, t)
+					return
+				case 0:
+					return
+				}
+			}
+		}
 		f.mode = dragFree
 		return
 	}
