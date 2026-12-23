@@ -9051,6 +9051,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int live = n.liveRegion == 2 || n.role == Protocol.ROLE_ALERT ? View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
                 : n.liveRegion == 1 ? View.ACCESSIBILITY_LIVE_REGION_POLITE : View.ACCESSIBILITY_LIVE_REGION_NONE;
         view.setAccessibilityLiveRegion(live);
+        // A hidden canvas leaves its importance as set here, rather than make itself important for its parts.
+        if (n.canvas != null) n.canvas.setAccessibilityHidden(n.hidden);
         if (n.hidden) {
             view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         } else if (n.accessibleMode == Protocol.ACCESSIBLE_NO) {

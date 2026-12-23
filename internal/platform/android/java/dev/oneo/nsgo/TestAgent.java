@@ -214,7 +214,8 @@ final class TestAgent {
                     .put("visibleHeight", visible.height() / d).put("x", (at[0] - origin[0]) / d).put("y", (at[1] - origin[1]) / d)
                     .put("width", target.getWidth() / d).put("height", target.getHeight() / d)
                     .put("alpha", alpha).put("visible", target.isShown())
-                    .put("paddingBottom", target.getPaddingBottom() / d).put("paddingTop", target.getPaddingTop() / d);
+                    .put("paddingBottom", target.getPaddingBottom() / d).put("paddingTop", target.getPaddingTop() / d)
+                    .put("important", target.isImportantForAccessibility()).put("virtualViews", virtualViews(target));
             if (target instanceof android.widget.TextView) {
                 android.widget.TextView text = (android.widget.TextView) target;
                 android.graphics.Typeface font = text.getTypeface();
@@ -233,6 +234,14 @@ final class TestAgent {
             ViewGroup group = (ViewGroup) target;
             for (int i = 0; i < group.getChildCount(); i++) viewMetrics(group.getChildAt(i), query, origin, out);
         }
+    }
+
+    /** Counts the virtual views assistive technology reaches inside v, such as a canvas's nodes. */
+    private static int virtualViews(View v) {
+        android.view.accessibility.AccessibilityNodeProvider provider = v.getAccessibilityNodeProvider();
+        if (provider == null) return 0;
+        android.view.accessibility.AccessibilityNodeInfo host = provider.createAccessibilityNodeInfo(View.NO_ID);
+        return host == null ? 0 : host.getChildCount();
     }
 
     /** x, y of the surface's points, in the window's pixels. */
