@@ -71,7 +71,26 @@ type SearchState struct {
 	Err     error
 
 	re *regexp.Regexp
-	// captures stays parallel to Matches: one per match.
+	// blocks are the document's textblocks in order, holding what each
+	// matched, and scanned how many of them were searched to make this
+	// state rather than taken from the one before.
+	blocks  []searchBlock
+	scanned int
+}
+
+// searchBlock is a textblock's part of a search. Nodes do not change, so it
+// holds for as long as the document has the node and the range searched cuts
+// it the same.
+type searchBlock struct {
+	node *Node
+	// start is the position of its content, and first the index of its first
+	// match in Matches.
+	start, first int
+	// from and to are the range searched in it, from start, a position past
+	// its content where the range is.
+	from, to int
+	// matches, from start, and captures are parallel.
+	matches  []SearchRange
 	captures []searchCapture
 }
 
@@ -111,7 +130,7 @@ func Search(o SearchOptions) Extension {
 					}
 					st.re, st.Err = st.Query.compile()
 					if st.re != nil {
-						st.scan(s.Doc)
+						st.scan(s.Doc, nil)
 					}
 					return st
 				},
@@ -122,17 +141,18 @@ func Search(o SearchOptions) Extension {
 						return prev
 					}
 					var st SearchState
+					var known []searchBlock
 					if change != nil {
 						st = *change
 						st.re, st.Err = st.Query.compile()
 					} else {
-						st.Query, st.re, st.Err = prev.Query, prev.re, prev.Err
+						st.Query, st.re, st.Err, known = prev.Query, prev.re, prev.Err, prev.blocks
 						if r := prev.Range; r != nil {
 							st.Range = &SearchRange{tr.Mapping.Map(r.From, -1), tr.Mapping.Map(r.To, 1)}
 						}
 					}
 					if st.re != nil {
-						st.scan(next.Doc)
+						st.scan(next.Doc, known)
 					}
 					return &st
 				},
@@ -251,25 +271,78 @@ func parseSearchArgs(a Attrs) (SearchQuery, *SearchRange, bool) {
 	return q, r, true
 }
 
-func (st *SearchState) scan(doc *Node) {
+// scan searches doc, taking from known, the textblocks of the same query's
+// last search, what an edit left as it was: an edit searches the textblocks
+// it touched and those the range now cuts elsewhere.
+func (st *SearchState) scan(doc *Node, known []searchBlock) {
+	st.blocks = make([]searchBlock, 0, len(known))
 	doc.Descendants(func(n *Node, pos int, _ *Node, _ int) bool {
 		if !n.IsTextblock() {
 			return true
 		}
-		var text strings.Builder
-		start := pos + 1
-		for _, child := range n.Content.Content {
-			if child.IsText() {
-				text.WriteString(child.Text)
-				continue
-			}
-			st.scanRun(text.String(), start)
-			start += utf16Len(text.String()) + child.NodeSize()
-			text.Reset()
+		b := searchBlock{node: n, start: pos + 1, from: -1, to: n.Content.Size + 1}
+		if r := st.Range; r != nil {
+			b.from = min(max(r.From-b.start, b.from), b.to)
+			b.to = min(max(r.To-b.start, -1), b.to)
 		}
-		st.scanRun(text.String(), start)
+		st.blocks = append(st.blocks, b)
 		return false
 	})
+	// Most edits change the blocks in one place: the ones around it line up
+	// from both ends, and the few between go by their nodes.
+	head := 0
+	for head < len(known) && head < len(st.blocks) && known[head].node == st.blocks[head].node {
+		head++
+	}
+	tail := 0
+	for tail < len(known)-head && tail < len(st.blocks)-head && known[len(known)-1-tail].node == st.blocks[len(st.blocks)-1-tail].node {
+		tail++
+	}
+	moved := make(map[*Node]int, len(known)-head-tail)
+	for i := head; i < len(known)-tail; i++ {
+		moved[known[i].node] = i
+	}
+	total := 0
+	for i := range st.blocks {
+		b := &st.blocks[i]
+		was, ok := i, true
+		switch {
+		case i < head:
+		case i >= len(st.blocks)-tail:
+			was = i - len(st.blocks) + len(known)
+		default:
+			was, ok = moved[b.node]
+		}
+		if ok && known[was].from == b.from && known[was].to == b.to {
+			b.matches, b.captures = known[was].matches, known[was].captures
+		} else {
+			st.scanBlock(b)
+			st.scanned++
+		}
+		b.first = total
+		total += len(b.matches)
+	}
+	st.Matches = make([]SearchRange, 0, total)
+	for _, b := range st.blocks {
+		for _, m := range b.matches {
+			st.Matches = append(st.Matches, SearchRange{b.start + m.From, b.start + m.To})
+		}
+	}
+}
+
+func (st *SearchState) scanBlock(b *searchBlock) {
+	var text strings.Builder
+	start := 0
+	for _, child := range b.node.Content.Content {
+		if child.IsText() {
+			text.WriteString(child.Text)
+			continue
+		}
+		st.scanRun(b, text.String(), start)
+		start += utf16Len(text.String()) + child.NodeSize()
+		text.Reset()
+	}
+	st.scanRun(b, text.String(), start)
 }
 
 // unquote reads \n, \r, \t and \\ as the characters they stand for.
@@ -371,19 +444,14 @@ func isWord(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.Is(unicode.Other_Alphabetic, r)
 }
 
-func (st *SearchState) scanRun(text string, start int) {
-	if text == "" {
+// scanRun searches text, a run of b's text from start in its content.
+func (st *SearchState) scanRun(b *searchBlock, text string, start int) {
+	if text == "" || b.to < start || b.from > b.to || b.from > start+utf16Len(text) {
 		return
 	}
 	// Start the scan inside the scope so an earlier match cannot hide one overlapping the boundary. Keep the surrounding text for whole-word checks.
-	left, right := 0, len(text)
-	if r := st.Range; r != nil {
-		if r.To < start || r.From > r.To || r.From > start+utf16Len(text) {
-			return
-		}
-		left, right = byteAt(text, r.From-start), byteAt(text, r.To-start)
-		start += utf16Len(text[:left])
-	}
+	left, right := byteAt(text, b.from-start), byteAt(text, b.to-start)
+	start += utf16Len(text[:left])
 	run := text[left:right]
 	// Advance through each byte once to translate regexp offsets to document positions.
 	prev := 0
@@ -391,14 +459,14 @@ func (st *SearchState) scanRun(text string, start int) {
 		from := start + utf16Len(run[prev:m[0]])
 		to := from + utf16Len(run[m[0]:m[1]])
 		start, prev = to, m[1]
-		if scope := st.Range; scope != nil && (from < scope.From || to > scope.To) {
+		if from < b.from || to > b.to {
 			continue
 		}
 		if st.Query.WholeWord && !isWholeWord(text, left+m[0], left+m[1]) {
 			continue
 		}
-		st.Matches = append(st.Matches, SearchRange{from, to})
-		st.captures = append(st.captures, searchCapture{run, m})
+		b.matches = append(b.matches, SearchRange{from, to})
+		b.captures = append(b.captures, searchCapture{run, m})
 	}
 }
 
@@ -529,7 +597,10 @@ func (st *SearchState) replacement(i int) string {
 	if !st.Query.Literal {
 		replace = unquote(replace)
 	}
-	return expandReplacement(replace, st.captures[i].groups())
+	// The last block starting at i or before holds it, as those before it
+	// with no match of their own start there too.
+	b := st.blocks[sort.Search(len(st.blocks), func(k int) bool { return st.blocks[k].first > i })-1]
+	return expandReplacement(replace, b.captures[i-b.first].groups())
 }
 
 func replaceSearchMatch(tr *Transaction, s *State, m SearchRange, replacement string) bool {
