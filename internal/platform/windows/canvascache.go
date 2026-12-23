@@ -49,6 +49,7 @@ type canvasCache struct {
 	lowW, lowH uint32
 	scale      float32
 	generation uint64
+	paramsGen  uint64
 	// last are the ops as the bound arguments last changed them, for the
 	// damage of the next change; spare is the buffer it was before.
 	last, spare []driver.DrawOp
@@ -136,9 +137,10 @@ func (w *window) canvasListKey(v *view, width, height, scale float32, low bool) 
 // sharedCanvas returns a reference of the caller's own to what the window
 // keeps for k, or nil.
 func (w *window) sharedCanvas(k canvasListKey) *comObject {
-	if w.canvasListsGen != gfxGeneration {
+	gen := gfxGeneration ^ (renderingParamsGeneration() << 32)
+	if w.canvasListsGen != gen {
 		w.canvasLists.Clear()
-		w.canvasListsGen = gfxGeneration
+		w.canvasListsGen = gen
 	}
 	o, ok := w.canvasLists.Get(k)
 	if !ok {
@@ -154,9 +156,10 @@ func (w *window) shareCanvas(k canvasListKey, o *comObject, pixels int) {
 	if o == nil {
 		return
 	}
-	if w.canvasListsGen != gfxGeneration {
+	gen := gfxGeneration ^ (renderingParamsGeneration() << 32)
+	if w.canvasListsGen != gen {
 		w.canvasLists.Clear()
-		w.canvasListsGen = gfxGeneration
+		w.canvasListsGen = gen
 	}
 	if w.canvasLists == nil {
 		w.canvasLists = driver.NewRasterCache[canvasListKey]((*comObject).release)
@@ -209,9 +212,10 @@ func (p *painter) canvas(v *view, width, height float32) {
 	if c.mixes {
 		scale = offscreenScale(width, height, p.scale, p.m)
 	}
-	if c.scale != scale || c.generation != gfxGeneration {
+	paramsGen := renderingParamsGeneration()
+	if c.scale != scale || c.generation != gfxGeneration || c.paramsGen != paramsGen {
 		c.release()
-		c.scale, c.generation = scale, gfxGeneration
+		c.scale, c.generation, c.paramsGen = scale, gfxGeneration, paramsGen
 	}
 	ops := p.w.animator.CanvasOps(v.id, v.drawing)
 	if c.shaded || c.atlas && !atlasListTransform(p.m, p.scale) {
@@ -283,6 +287,7 @@ func (p *painter) recordCanvas(v *view, ops []driver.DrawOp, split driver.Canvas
 	}
 	rec.call(dcSetTarget, list.ptr())
 	rec.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+	setTextRenderingParams(rec, p.windowHWND(), scale)
 	rec.call(rtBeginDraw)
 	// The brush is the device's, which any of its contexts draws with.
 	r := &painter{w: p.w, g: p.g, dc: rec, scale: scale, m: identity, alpha: 1, brush: p.brush}
@@ -327,9 +332,10 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 	if pw == 0 || ph == 0 || uint64(pw)*uint64(ph) > 1<<24 {
 		return false
 	}
-	if c.scale != scale || c.generation != gfxGeneration || c.lowW != pw || c.lowH != ph {
+	paramsGen := renderingParamsGeneration()
+	if c.scale != scale || c.generation != gfxGeneration || c.paramsGen != paramsGen || c.lowW != pw || c.lowH != ph {
 		c.release()
-		c.scale, c.generation, c.lowW, c.lowH = scale, gfxGeneration, pw, ph
+		c.scale, c.generation, c.paramsGen, c.lowW, c.lowH = scale, gfxGeneration, paramsGen, pw, ph
 	}
 	shared := c.sharesCanvas()
 	var key canvasListKey
@@ -355,6 +361,7 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 			p.dc.call(dcSetTarget, c.low.ptr())
 			// The context keeps its DPI, the window's, across targets.
 			p.dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+			setTextRenderingParams(p.dc, p.windowHWND(), scale)
 			pushed, split, pscale := p.pushed, p.split, p.scale
 			p.pushed, p.split, p.scale = nil, nil, scale
 			p.setTransform(identity)
@@ -369,6 +376,7 @@ func (p *painter) lowCanvas(v *view, width, height float32) bool {
 			}
 			p.pushed, p.split, p.scale = pushed, split, pscale
 			p.dc.callF(rtSetDpi, 0b11, f32(96*pscale), f32(96*pscale))
+			setTextRenderingParams(p.dc, p.windowHWND(), pscale)
 			p.dc.call(dcSetTarget, target.ptr())
 			target.release()
 		})

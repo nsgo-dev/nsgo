@@ -231,9 +231,15 @@ func TestRichEditFormatsAndRTL(t *testing.T) {
 		},
 	}
 
-	cf := buildCharFormat2W(cfg, "Segoe UI")
+	cf := buildCharFormat2W(cfg, "Segoe UI", 0)
 	if cf.cbSize != 116 {
 		t.Fatalf("cbSize = %d, want 116", cf.cbSize)
+	}
+	if cf.charSet != ansiCharSet {
+		t.Errorf("charSet = %d, want ANSI_CHARSET (%d)", cf.charSet, ansiCharSet)
+	}
+	if cf.mask&cfmLCID != 0 {
+		t.Errorf("zero LCID unexpectedly set CFM_LCID: mask=%#x", cf.mask)
 	}
 	if cf.yHeight != 240 { // 16 DIPs * 15 twips/DIP
 		t.Errorf("yHeight = %d, want 240", cf.yHeight)
@@ -257,9 +263,13 @@ func TestRichEditFormatsAndRTL(t *testing.T) {
 	}
 
 	// Long font family name truncates safely with trailing NUL.
-	longCF := buildCharFormat2W(cfg, "AVeryLongFontFamilyNameThatExceedsThirtyTwoChars")
+	longCF := buildCharFormat2W(cfg, "AVeryLongFontFamilyNameThatExceedsThirtyTwoChars", 0x0804)
 	if longCF.faceName[31] != 0 {
 		t.Errorf("long faceName not NUL-terminated: last=%#x", longCF.faceName[31])
+	}
+	if longCF.mask&cfmLCID == 0 || longCF.lcid != 0x0804 || longCF.charSet != ansiCharSet {
+		t.Errorf("CJK LCID format = (mask=%#x, lcid=%#x, charSet=%d), want CFM_LCID, 0x0804, ANSI_CHARSET",
+			longCF.mask, longCF.lcid, longCF.charSet)
 	}
 
 	pf := buildParaFormat2(cfg)
@@ -494,6 +504,56 @@ func TestRichEditLayoutWidth(t *testing.T) {
 	} {
 		if got := richEditLayoutWidth(tc.cfg, tc.w); got != tc.want {
 			t.Errorf("%s: richEditLayoutWidth(%v) = %v, want %v", tc.name, tc.w, got, tc.want)
+		}
+	}
+}
+
+func TestBuildLCIDFormatsKeepsANSICharSet(t *testing.T) {
+	allCF, defCF := buildLCIDFormats(0x0804)
+	if allCF.cbSize != 116 || allCF.mask != cfmLCID || allCF.lcid != 0x0804 {
+		t.Fatalf("allCF = (cbSize=%d, mask=%#x, lcid=%#x), want (116, CFM_LCID, 0x0804)", allCF.cbSize, allCF.mask, allCF.lcid)
+	}
+	if allCF.mask&cfmCharSet != 0 {
+		t.Fatal("allCF must not set CFM_CHARSET so existing bound CJK runs keep their charset")
+	}
+	if defCF.cbSize != 116 || defCF.mask != (cfmLCID|cfmCharSet) || defCF.charSet != ansiCharSet || defCF.lcid != 0x0804 {
+		t.Fatalf("defCF = (cbSize=%d, mask=%#x, charSet=%d, lcid=%#x), want (116, CFM_LCID|CFM_CHARSET, ANSI_CHARSET, 0x0804)",
+			defCF.cbSize, defCF.mask, defCF.charSet, defCF.lcid)
+	}
+}
+
+func TestSplitRichEditTypedRuns(t *testing.T) {
+	if got := splitRichEditTypedRuns(""); len(got) != 0 {
+		t.Fatalf("empty input returned %+v, want nil", got)
+	}
+	cases := []struct {
+		in   string
+		want []richEditTypedRun
+	}{
+		{"hello café", []richEditTypedRun{{text: "hello café", ansi: true}}},
+		{"诊断信息", []richEditTypedRun{{text: "诊断信息", ansi: false}}},
+		{"a诊断b信c", []richEditTypedRun{
+			{text: "a", ansi: true},
+			{text: "诊断", ansi: false},
+			{text: "b", ansi: true},
+			{text: "信", ansi: false},
+			{text: "c", ansi: true},
+		}},
+		{"hi 👍🏽!", []richEditTypedRun{
+			{text: "hi ", ansi: true},
+			{text: "👍🏽", ansi: false},
+			{text: "!", ansi: true},
+		}},
+	}
+	for _, tc := range cases {
+		got := splitRichEditTypedRuns(tc.in)
+		if len(got) != len(tc.want) {
+			t.Fatalf("splitRichEditTypedRuns(%q) = %+v, want %+v", tc.in, got, tc.want)
+		}
+		for i := range got {
+			if got[i] != tc.want[i] {
+				t.Fatalf("splitRichEditTypedRuns(%q)[%d] = %+v, want %+v", tc.in, i, got[i], tc.want[i])
+			}
 		}
 	}
 }

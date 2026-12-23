@@ -20,23 +20,27 @@ var (
 )
 
 var (
-	iidDXGIDevice         = parseGUID("54ec77fa-1377-44e6-8c32-88fd5f44c84c")
-	iidDXGIDevice1        = parseGUID("77db970f-6276-48ba-ba28-070143b4392c")
-	iidDXGIFactory2       = parseGUID("50c83a1c-e072-4c48-87b0-3630fa36a6d0")
-	iidDXGISurface        = parseGUID("cafcb56c-6ac3-4889-bf47-9e23bbd260ec")
-	iidD3D11Multithread   = parseGUID("9b7e4e00-342c-4106-a19f-4f2704f689f0")
-	iidD2D1Factory1       = parseGUID("bb12d362-daee-4b9a-aa1d-14ba401cfa1f")
-	iidD2D1DeviceContext3 = parseGUID("235a7496-8351-414c-bcd4-6672ab2d8e00")
-	iidDWriteFactory      = parseGUID("b859ee5a-d838-4b5b-a2e8-1adc7d93db48")
-	iidDWriteFactory2     = parseGUID("0439fc60-ca44-4994-8dee-3a9af7b732ec")
-	iidDWriteTextFormat1  = parseGUID("5f174b49-0d8b-4cfb-8bca-f1cce9d06c67")
-	iidDWriteTextFormat3  = parseGUID("6d3b5641-e550-430d-a85b-b7bf48a93427")
-	iidDWriteTextLayout1  = parseGUID("9064d822-80a7-465c-a986-df65f78b8feb")
-	iidDWriteTextLayout4  = parseGUID("05a9bf42-223f-4441-b5fb-8263685f55e9")
-	iidDWriteInline       = parseGUID("8339fde3-106f-47ab-8373-1c6295eb10b3")
-	clsidGaussianBlur     = parseGUID("1feb6d69-2fe6-4ac9-8c58-1d7f93e7a6a5")
-	clsidBorder           = parseGUID("2a2d49c0-4acf-43c7-8c6a-7c4a27874d27")
-	clsidShadow           = parseGUID("c67ea361-1863-4e69-89db-695d3e9a5b6b")
+	iidDXGIDevice             = parseGUID("54ec77fa-1377-44e6-8c32-88fd5f44c84c")
+	iidDXGIDevice1            = parseGUID("77db970f-6276-48ba-ba28-070143b4392c")
+	iidDXGIFactory2           = parseGUID("50c83a1c-e072-4c48-87b0-3630fa36a6d0")
+	iidDXGISurface            = parseGUID("cafcb56c-6ac3-4889-bf47-9e23bbd260ec")
+	iidD3D11Multithread       = parseGUID("9b7e4e00-342c-4106-a19f-4f2704f689f0")
+	iidD2D1Factory1           = parseGUID("bb12d362-daee-4b9a-aa1d-14ba401cfa1f")
+	iidD2D1DeviceContext3     = parseGUID("235a7496-8351-414c-bcd4-6672ab2d8e00")
+	iidDWriteFactory          = parseGUID("b859ee5a-d838-4b5b-a2e8-1adc7d93db48")
+	iidDWriteFactory1         = parseGUID("30572f99-dac6-41db-a16e-0486307e606a")
+	iidDWriteFactory2         = parseGUID("0439fc60-ca44-4994-8dee-3a9af7b732ec")
+	iidDWriteRenderingParams  = parseGUID("2f0da53a-2add-47cd-82ee-d9ec34688e75")
+	iidDWriteRenderingParams1 = parseGUID("94413cf4-a6fc-4248-8b50-6674348fcad3")
+	iidDWriteRenderingParams2 = parseGUID("f9d711c3-9777-40ae-87e8-3e5af9bf0948")
+	iidDWriteTextFormat1      = parseGUID("5f174b49-0d8b-4cfb-8bca-f1cce9d06c67")
+	iidDWriteTextFormat3      = parseGUID("6d3b5641-e550-430d-a85b-b7bf48a93427")
+	iidDWriteTextLayout1      = parseGUID("9064d822-80a7-465c-a986-df65f78b8feb")
+	iidDWriteTextLayout4      = parseGUID("05a9bf42-223f-4441-b5fb-8263685f55e9")
+	iidDWriteInline           = parseGUID("8339fde3-106f-47ab-8373-1c6295eb10b3")
+	clsidGaussianBlur         = parseGUID("1feb6d69-2fe6-4ac9-8c58-1d7f93e7a6a5")
+	clsidBorder               = parseGUID("2a2d49c0-4acf-43c7-8c6a-7c4a27874d27")
+	clsidShadow               = parseGUID("c67ea361-1863-4e69-89db-695d3e9a5b6b")
 )
 
 // Vtable indexes.
@@ -73,28 +77,30 @@ const (
 	d2dDeviceCreateDeviceContext = 4
 
 	// ID2D1RenderTarget
-	rtCreateSolidColorBrush = 8
-	rtDrawRectangle         = 16
-	rtFillRectangle         = 17
-	rtDrawRoundedRectangle  = 18
-	rtFillRoundedRectangle  = 19
-	rtDrawGeometry          = 22
-	rtFillEllipse           = 21
-	rtFillGeometry          = 23
-	rtDrawBitmap            = 26
-	rtDrawText              = 27
-	rtDrawTextLayout        = 28
-	rtDrawGlyphRun          = 29
-	rtSetTransform          = 30
-	rtSetAntialiasMode      = 32
-	rtGetAntialiasMode      = 33
-	rtPopLayer              = 41
-	rtPushAxisAlignedClip   = 45
-	rtPopAxisAlignedClip    = 46
-	rtClear                 = 47
-	rtBeginDraw             = 48
-	rtEndDraw               = 49
-	rtSetDpi                = 51
+	rtCreateSolidColorBrush  = 8
+	rtDrawRectangle          = 16
+	rtFillRectangle          = 17
+	rtDrawRoundedRectangle   = 18
+	rtFillRoundedRectangle   = 19
+	rtDrawGeometry           = 22
+	rtFillEllipse            = 21
+	rtFillGeometry           = 23
+	rtDrawBitmap             = 26
+	rtDrawText               = 27
+	rtDrawTextLayout         = 28
+	rtDrawGlyphRun           = 29
+	rtSetTransform           = 30
+	rtSetAntialiasMode       = 32
+	rtGetAntialiasMode       = 33
+	rtSetTextRenderingParams = 36
+	rtGetTextRenderingParams = 37
+	rtPopLayer               = 41
+	rtPushAxisAlignedClip    = 45
+	rtPopAxisAlignedClip     = 46
+	rtClear                  = 47
+	rtBeginDraw              = 48
+	rtEndDraw                = 49
+	rtSetDpi                 = 51
 
 	// ID2D1DeviceContext
 	dcCreateBitmap                = 57
@@ -133,16 +139,32 @@ const (
 	effectGetOutput = 18
 
 	// IDWriteFactory
-	dwGetSystemFontCollection    = 3
-	dwCreateTextFormat           = 15
-	dwCreateTypography           = 16
-	dwCreateTextLayout           = 18
-	dwCreateEllipsisTrimmingSign = 20
+	dwGetSystemFontCollection      = 3
+	dwCreateRenderingParams        = 10
+	dwCreateMonitorRenderingParams = 11
+	dwCreateCustomRenderingParams  = 12
+	dwCreateTextFormat             = 15
+	dwCreateTypography             = 16
+	dwCreateTextLayout             = 18
+	dwCreateEllipsisTrimmingSign   = 20
+
+	// IDWriteFactory1
+	dw1CreateCustomRenderingParams = 25
 
 	// IDWriteFactory2
-	dw2GetSystemFontFallback     = 26
-	dw2CreateFontFallbackBuilder = 27
-	dw2TranslateColorGlyphRun    = 28
+	dw2GetSystemFontFallback       = 26
+	dw2CreateFontFallbackBuilder   = 27
+	dw2TranslateColorGlyphRun      = 28
+	dw2CreateCustomRenderingParams = 29
+
+	// IDWriteRenderingParams, IDWriteRenderingParams1, IDWriteRenderingParams2
+	rpGetGamma                      = 3
+	rpGetEnhancedContrast           = 4
+	rpGetClearTypeLevel             = 5
+	rpGetPixelGeometry              = 6
+	rpGetRenderingMode              = 7
+	rp1GetGrayscaleEnhancedContrast = 8
+	rp2GetGridFitMode               = 9
 
 	// IDWriteColorGlyphRunEnumerator
 	colorEnumMoveNext      = 3

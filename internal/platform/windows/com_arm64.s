@@ -48,3 +48,18 @@ TEXT doublecall<>(SB),NOSPLIT|NOFRAME,$0
 
 GLOBL	·doubleCallAddr(SB), RODATA, $8
 DATA	·doubleCallAddr+0(SB)/8, $doublecall<>(SB)
+
+TEXT float32call<>(SB),NOSPLIT|NOFRAME,$0
+	SUB	$16, RSP
+	STP	(R19, R30), (RSP)
+	MOVD	R0, R19
+	MOVD	8(R19), R0
+	MOVD	0(R19), R9
+	CALL	(R9)
+	FMOVS	F0, 16(R19)
+	LDP	(RSP), (R19, R30)
+	ADD	$16, RSP
+	RET
+
+GLOBL	·float32CallAddr(SB), RODATA, $8
+DATA	·float32CallAddr+0(SB)/8, $float32call<>(SB)

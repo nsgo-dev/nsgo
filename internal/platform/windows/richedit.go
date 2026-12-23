@@ -16,12 +16,17 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
 var (
 	msftedit                 = syscall.NewLazyDLL("msftedit.dll")
 	createTextServicesProc   = msftedit.NewProc("CreateTextServices")
 	shutdownTextServicesProc = msftedit.NewProc("ShutdownTextServices")
+
+	coIncrementMTAUsage = ole32.NewProc("CoIncrementMTAUsage")
+	resolveLocaleName   = kernel32.NewProc("ResolveLocaleName")
+	localeNameToLCID    = kernel32.NewProc("LocaleNameToLCID")
 
 	richEditGetDC       = user32.NewProc("GetDC")
 	richEditReleaseDC   = user32.NewProc("ReleaseDC")
@@ -32,6 +37,7 @@ var (
 	iidTextServices2 = parseGUID(iidTextServices2Str)
 	iidTextHost      = parseGUID(iidTextHostStr)
 	iidTextHost2     = parseGUID(iidTextHost2Str)
+	iidTextDocument  = parseGUID(iidTextDocumentStr)
 )
 
 // richEditTimerBase is the first Win32 timer ID reserved on a window for RichEdit's TxSetTimer callbacks (window's own timers use 1..5).
@@ -44,9 +50,13 @@ type richEditTimerEntry struct {
 }
 
 // richEditAvailable reports whether this process can host 64-bit windowless RichEdit via msftedit.dll's CreateTextServices. On 32-bit x86, ITextHost and ITextServices use __thiscall (this in ECX), so 32-bit falls back cleanly.
+// Once msftedit.dll loads, it also holds a process-lifetime COM MTA usage
+// cookie via CoIncrementMTAUsage so the last COM apartment ending cannot unload
+// DLLs backing RichEdit's process-wide COM objects (such as its spell checker).
 var (
 	richEditAvailableOnce sync.Once
 	richEditAvailableVal  bool
+	richEditMTACookie     uintptr
 )
 
 func richEditAvailable() bool {
@@ -55,10 +65,46 @@ func richEditAvailable() bool {
 			if unsafe.Sizeof(uintptr(0)) != 8 {
 				return false
 			}
-			return createTextServicesProc.Find() == nil
+			if createTextServicesProc.Find() != nil {
+				return false
+			}
+			if coIncrementMTAUsage.Find() == nil {
+				if hr, _, _ := coIncrementMTAUsage.Call(uintptr(unsafe.Pointer(&richEditMTACookie))); failed(hr) {
+					logging.Warnf("windows: COM may unload RichEdit's components: %#08x", uint32(hr))
+				}
+			}
+			return true
 		}()
 	})
 	return richEditAvailableVal
+}
+
+const localeCustomUnspecified uint32 = 0x1000
+
+// localeToLCID maps a BCP 47 language tag (such as "zh-CN" or "ja") to a
+// concrete Win32 LCID for RichEdit's CHARFORMAT2W.lcid, resolving neutral tags
+// first so RichEdit receives a specific LCID rather than
+// LOCALE_CUSTOM_UNSPECIFIED.
+func localeToLCID(lang string) uint32 {
+	if lang == "" {
+		return 0
+	}
+	w := wide(lang)
+	var resolved [85]uint16
+	var lcid uintptr
+	if resolveLocaleName.Find() == nil {
+		if n, _, _ := resolveLocaleName.Call(uintptr(unsafe.Pointer(w)), uintptr(unsafe.Pointer(&resolved[0])), uintptr(len(resolved))); n > 0 {
+			lcid, _, _ = localeNameToLCID.Call(uintptr(unsafe.Pointer(&resolved[0])), 0)
+		}
+	}
+	if lcid == 0 && localeNameToLCID.Find() == nil {
+		lcid, _, _ = localeNameToLCID.Call(uintptr(unsafe.Pointer(w)), 0)
+	}
+	id := uint32(lcid)
+	if id == 0 || id == localeCustomUnspecified {
+		return 0
+	}
+	return id
 }
 
 // richEditHost implements ITextHost and ITextHost2 for one textInput. Its first field MUST be vtbl so its address is a valid COM interface pointer.
@@ -71,8 +117,9 @@ type richEditHost struct {
 	unk *comObject // IUnknown returned by CreateTextServices
 	ts2 *comObject // ITextServices2 queried from unk
 
-	cf charFormat2W
-	pf paraFormat2
+	cf   charFormat2W
+	pf   paraFormat2
+	lcid uint32
 
 	width, height float32 // content box size in DIPs
 	yOffset       float32 // vertical alignment offset in DIPs (centering + half-leading - line0Top)
@@ -178,7 +225,8 @@ func newRichEditHost(in *textInput) *richEditHost {
 		width:  richEditLayoutWidth(in.config, in.width),
 		height: max(in.height, 1),
 	}
-	h.cf = buildCharFormat2W(in.config, fontName(in.config.Style.Font.Family))
+	h.lcid = localeToLCID(in.config.Style.Font.Language)
+	h.cf = buildCharFormat2W(in.config, fontName(in.config.Style.Font.Family), h.lcid)
 	h.pf = buildParaFormat2(in.config)
 	h.refs.Store(1)
 	h.pin.Pin(h)
@@ -380,12 +428,94 @@ func (h *richEditHost) focusLose() {
 	h.ts2.call(tsOnTxUIDeactivate)
 }
 
+// withoutUndo suspends RichEdit's undo recording (tomSuspend/tomResume) while
+// fn runs so programmatic formatting or LCID updates do not pollute the user's
+// undo stack.
+func (h *richEditHost) withoutUndo(fn func()) {
+	if h == nil || h.ts2 == nil {
+		return
+	}
+	doc := h.ts2.query(&iidTextDocument)
+	if doc != nil {
+		var ignored int32
+		doc.call(tdUndo, uintptr(tomSuspend), uintptr(unsafe.Pointer(&ignored)))
+	}
+	fn()
+	if doc != nil {
+		var ignored int32
+		doc.call(tdUndo, uintptr(tomResume), uintptr(unsafe.Pointer(&ignored)))
+		doc.release()
+	}
+}
+
+// applyLCID updates RichEdit's LCID on existing runs first (CFM_LCID only,
+// leaving bound CJK charsets untouched) and then on SCF_DEFAULT with
+// CFM_LCID | CFM_CHARSET (ANSI_CHARSET) so CJK-capable UI faces like
+// Microsoft YaHei UI do not switch typed ASCII runs to Calibri.
+func (h *richEditHost) applyLCID(lcid uint32) {
+	if h == nil || h.ts2 == nil {
+		return
+	}
+	allCF, defCF := buildLCIDFormats(lcid)
+	h.withoutUndo(func() {
+		h.sendMessage(emSetCharFormat, scfAll|scfNoKBUpdate, uintptr(unsafe.Pointer(&allCF)))
+		h.sendMessage(emSetCharFormat, scfDefault|scfNoKBUpdate, uintptr(unsafe.Pointer(&defCF)))
+	})
+}
+
+// setRangeLCID sets the language ID on UTF-16 range [start, end) via TOM
+// without disturbing the selection, keyboard layout, or undo stack.
+func (h *richEditHost) setRangeLCID(start, end int, lcid uint32) {
+	if h == nil || h.ts2 == nil || lcid == 0 || start >= end {
+		return
+	}
+	doc := h.ts2.query(&iidTextDocument)
+	if doc == nil {
+		return
+	}
+	defer doc.release()
+	h.withoutUndo(func() {
+		var rng *comObject
+		if failed(doc.call(tdRange, uintptr(int32(start)), uintptr(int32(end)), uintptr(unsafe.Pointer(&rng)))) || rng == nil {
+			return
+		}
+		defer rng.release()
+		var font *comObject
+		if failed(rng.call(trGetFont, uintptr(unsafe.Pointer(&font)))) || font == nil {
+			return
+		}
+		defer font.release()
+		font.call(tfSetLanguageID, uintptr(int32(lcid)))
+	})
+}
+
+// typeText sends typed text to RichEdit: characters covered by ANSI_CHARSET
+// (<= U+00FF) go as WM_CHAR, and non-ANSI runs (> U+00FF) go as undoable
+// EM_REPLACESEL so RichEdit binds a font with glyphs for CJK and other scripts
+// and inserts surrogate pairs together.
+func (h *richEditHost) typeText(text string) {
+	if h == nil || h.ts2 == nil || text == "" {
+		return
+	}
+	for _, run := range splitRichEditTypedRuns(text) {
+		if run.ansi {
+			for _, r := range run.text {
+				h.sendMessage(wmChar, uintptr(r), 1)
+			}
+		} else {
+			h.replaceSel(run.text, true)
+		}
+	}
+}
+
 func (h *richEditHost) applyAllConfig(initial bool) {
 	if h == nil || h.ts2 == nil || h.in == nil {
 		return
 	}
 	cfg := h.in.config
-	h.cf = buildCharFormat2W(cfg, fontName(cfg.Style.Font.Family))
+	lcid := localeToLCID(cfg.Style.Font.Language)
+	h.lcid = lcid
+	h.cf = buildCharFormat2W(cfg, fontName(cfg.Style.Font.Family), lcid)
 	h.pf = buildParaFormat2(cfg)
 	h.line0Top = 0
 	h.line0TopValid = false
@@ -411,8 +541,11 @@ func (h *richEditHost) applyAllConfig(initial bool) {
 	h.sendMessage(emSetLangOptions, 0, uintptr(richEditLangOptions(cfg)))
 	h.sendMessage(emExLimitText, 0, uintptr(richEditMaxLength(cfg)))
 	h.sendMessage(emSetPasswordChar, uintptr(richEditPasswordChar(cfg)), 0)
-	h.sendMessage(emSetCharFormat, scfDefault, uintptr(unsafe.Pointer(&h.cf)))
-	h.sendMessage(emSetCharFormat, scfAll, uintptr(unsafe.Pointer(&h.cf)))
+	h.withoutUndo(func() {
+		h.sendMessage(emSetCharFormat, scfAll|scfNoKBUpdate, uintptr(unsafe.Pointer(&h.cf)))
+		h.sendMessage(emSetCharFormat, scfDefault|scfNoKBUpdate, uintptr(unsafe.Pointer(&h.cf)))
+	})
+	h.applyLCID(lcid)
 	h.sendMessage(emSetParaFormat, 0, uintptr(unsafe.Pointer(&h.pf)))
 	h.sendMessage(emSetEventMask, 0, uintptr(enmChange|enmSelChange|enmScroll|enmRequestResize))
 	h.ts2.call(tsOnTxPropertyBitsChange, uintptr(txtBitCharFormatChange|txtBitParaFormatChange|txtBitScrollBarChange|txtBitMaxLengthChange|txtBitBackStyleChange),
@@ -427,10 +560,23 @@ func (h *richEditHost) configure(old, cur driver.InputConfig) {
 	h.suppressNotify++
 	defer func() { h.suppressNotify-- }()
 
-	if !old.Style.Equal(cur.Style) || old.Multiline != cur.Multiline || old.Masked != cur.Masked ||
+	oldNoLang, curNoLang := old.Style, cur.Style
+	oldNoLang.Font.Language, curNoLang.Font.Language = "", ""
+	nonLangChanged := !oldNoLang.Equal(curNoLang) || old.Multiline != cur.Multiline || old.Masked != cur.Masked ||
 		old.Readonly != cur.Readonly || old.Disabled != cur.Disabled ||
-		old.MaxLength != cur.MaxLength || old.NoAutoCorrect != cur.NoAutoCorrect || old.HideCaret != cur.HideCaret {
+		old.MaxLength != cur.MaxLength || old.NoAutoCorrect != cur.NoAutoCorrect || old.HideCaret != cur.HideCaret
+	if nonLangChanged {
 		h.applyAllConfig(false)
+	} else if old.Style.Font.Language != cur.Style.Font.Language {
+		lcid := localeToLCID(cur.Style.Font.Language)
+		h.lcid = lcid
+		h.cf.lcid = lcid
+		if lcid != 0 {
+			h.cf.mask |= cfmLCID
+		} else {
+			h.cf.mask &^= cfmLCID
+		}
+		h.applyLCID(lcid)
 	}
 	h.resize(float32(cur.Content.Size.Width), float32(cur.Content.Size.Height))
 }
@@ -496,7 +642,10 @@ func (h *richEditHost) setText(text string) {
 	w := wide(nsgoToRichEditText(text))
 	h.sendMessage(emSetTextEx, uintptr(unsafe.Pointer(&st)), uintptr(unsafe.Pointer(w)))
 	h.sendMessage(emEmptyUndoBuffer, 0, 0)
-	h.sendMessage(emSetCharFormat, scfAll, uintptr(unsafe.Pointer(&h.cf)))
+	h.sendMessage(emSetCharFormat, scfAll|scfNoKBUpdate, uintptr(unsafe.Pointer(&h.cf)))
+	if h.lcid != 0 {
+		h.applyLCID(h.lcid)
+	}
 	h.sendMessage(emSetParaFormat, 0, uintptr(unsafe.Pointer(&h.pf)))
 	h.syncYOffset(false)
 }

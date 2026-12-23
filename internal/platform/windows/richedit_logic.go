@@ -9,12 +9,24 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 )
 
-// Windowless RichEdit (msftedit.dll) COM GUID strings from textserv.h.
+// Windowless RichEdit (msftedit.dll) COM GUID strings from textserv.h and tom.h.
 const (
 	iidTextServicesStr  = "8d33f740-cf58-11ce-a89d-00aa006cadc5"
 	iidTextServices2Str = "8d33f741-cf58-11ce-a89d-00aa006cadc5"
 	iidTextHostStr      = "13e670f4-1a5a-11cf-abeb-00aa00b65ea1"
 	iidTextHost2Str     = "13e670f5-1a5a-11cf-abeb-00aa00b65ea1"
+	iidTextDocumentStr  = "8cc497c0-a1df-11ce-8098-00aa0047be5d"
+)
+
+// TOM vtable slots (tom.h) for suspending undo and retargeting LCID on ranges.
+const (
+	tdUndo          = 22 // ITextDocument::Undo
+	tdRange         = 24 // ITextDocument::Range
+	trGetFont       = 18 // ITextRange::GetFont
+	tfSetLanguageID = 35 // ITextFont::SetLanguageID
+
+	tomSuspend uint32 = 0xFF676985 // int32(-9999995)
+	tomResume  uint32 = 0xFF676986 // int32(-9999994)
 )
 
 // Vtable slot indexes for ITextServices / ITextServices2 (textserv.h).
@@ -260,6 +272,7 @@ const (
 	cfmStrikeOut uint32 = 0x00000008
 	cfmSpacing   uint32 = 0x00200000
 	cfmWeight    uint32 = 0x00400000
+	cfmLCID      uint32 = 0x02000000
 	cfmCharSet   uint32 = 0x08000000
 	cfmFace      uint32 = 0x20000000
 	cfmColor     uint32 = 0x40000000
@@ -271,9 +284,10 @@ const (
 	cfeStrikeOut uint32 = 0x00000008
 	cfeAutoColor uint32 = 0x40000000
 
-	scfDefault   uintptr = 0x0000
-	scfSelection uintptr = 0x0001
-	scfAll       uintptr = 0x0004
+	scfDefault    uintptr = 0x0000
+	scfSelection  uintptr = 0x0001
+	scfAll        uintptr = 0x0004
+	scfNoKBUpdate uintptr = 0x0020
 
 	// PARAFORMAT2 masks, effects, alignment, and line spacing rules.
 	pfmAlignment   uint32 = 0x00000008
@@ -324,7 +338,9 @@ const (
 	sysColorHighlightText int32 = 14
 	sysColorGrayText      int32 = 17
 
-	// Default character set (DEFAULT_CHARSET).
+	// Character sets (ANSI_CHARSET keeps RichEdit's IMF_DUALFONT from
+	// substituting Calibri for typed ASCII runs on CJK-capable UI faces).
+	ansiCharSet    byte = 0
 	defaultCharSet byte = 1
 )
 
@@ -620,8 +636,11 @@ func richEditPasswordChar(cfg driver.InputConfig) uint16 {
 	return 0
 }
 
-// buildCharFormat2W builds the default CHARFORMAT2W from cfg and the resolved Windows font family name.
-func buildCharFormat2W(cfg driver.InputConfig, faceName string) charFormat2W {
+// buildCharFormat2W builds the default CHARFORMAT2W from cfg, the resolved
+// Windows font family name, and an optional Win32 LCID (0 when unset).
+// It uses ANSI_CHARSET so RichEdit's IMF_DUALFONT does not switch typed ASCII
+// runs on CJK-capable UI faces (such as Microsoft YaHei UI) to Calibri.
+func buildCharFormat2W(cfg driver.InputConfig, faceName string, lcid uint32) charFormat2W {
 	s := cfg.Style
 	size := max(float64(s.Font.Size), 1)
 	weight := uint16(400)
@@ -641,15 +660,20 @@ func buildCharFormat2W(cfg driver.InputConfig, faceName string) charFormat2W {
 	if s.Decoration&driver.TextDecorationLineThrough != 0 {
 		effects |= cfeStrikeOut
 	}
+	mask := cfmFace | cfmSize | cfmWeight | cfmBold | cfmItalic | cfmUnderline | cfmStrikeOut | cfmColor | cfmCharSet | cfmSpacing
+	if lcid != 0 {
+		mask |= cfmLCID
+	}
 	cf := charFormat2W{
 		cbSize:    116, // sizeof(CHARFORMAT2W)
-		mask:      cfmFace | cfmSize | cfmWeight | cfmBold | cfmItalic | cfmUnderline | cfmStrikeOut | cfmColor | cfmCharSet | cfmSpacing,
+		mask:      mask,
 		effects:   effects,
 		yHeight:   dipsToTwips(size),
 		textColor: colorToColorRef(s.Color),
-		charSet:   defaultCharSet,
+		charSet:   ansiCharSet,
 		weight:    weight,
 		spacing:   int16(dipsToTwips(float64(s.LetterSpacing))),
+		lcid:      lcid,
 	}
 	if faceName != "" {
 		u := utf16.Encode([]rune(faceName))
@@ -659,6 +683,63 @@ func buildCharFormat2W(cfg driver.InputConfig, faceName string) charFormat2W {
 		copy(cf.faceName[:], u)
 	}
 	return cf
+}
+
+// buildLCIDFormats returns the CHARFORMAT2W payloads for applying lcid to
+// existing runs (allCF: CFM_LCID only, keeping bound CJK charsets intact) and
+// to SCF_DEFAULT (defCF: CFM_LCID | CFM_CHARSET with ANSI_CHARSET, applied
+// second so RichEdit does not rewrite SCF_DEFAULT to a CJK charset and switch
+// typed ASCII runs to Calibri).
+func buildLCIDFormats(lcid uint32) (allCF, defCF charFormat2W) {
+	allCF = charFormat2W{
+		cbSize: 116,
+		mask:   cfmLCID,
+		lcid:   lcid,
+	}
+	defCF = charFormat2W{
+		cbSize:  116,
+		mask:    cfmLCID | cfmCharSet,
+		charSet: ansiCharSet,
+		lcid:    lcid,
+	}
+	return allCF, defCF
+}
+
+// richEditTypedRun is a contiguous slice of typed text routed to RichEdit
+// either as WM_CHAR messages (ansi == true, <= U+00FF) or as an undoable
+// EM_REPLACESEL (ansi == false, > U+00FF).
+type richEditTypedRun struct {
+	text string
+	ansi bool
+}
+
+// splitRichEditTypedRuns splits typed text into runs of characters covered by
+// RichEdit's ANSI default format (<= U+00FF, sent via WM_CHAR) and non-ANSI
+// runs (> U+00FF, sent via EM_REPLACESEL so RichEdit font-binds CJK and other
+// scripts and inserts surrogate pairs together).
+func splitRichEditTypedRuns(text string) []richEditTypedRun {
+	if text == "" {
+		return nil
+	}
+	var runs []richEditTypedRun
+	start := 0
+	var curANSI bool
+	first := true
+	for i, r := range text {
+		isANSI := r <= 0xFF
+		if first {
+			curANSI = isANSI
+			first = false
+			continue
+		}
+		if isANSI != curANSI {
+			runs = append(runs, richEditTypedRun{text: text[start:i], ansi: curANSI})
+			start = i
+			curANSI = isANSI
+		}
+	}
+	runs = append(runs, richEditTypedRun{text: text[start:], ansi: curANSI})
+	return runs
 }
 
 // buildParaFormat2 builds the default PARAFORMAT2 from cfg.

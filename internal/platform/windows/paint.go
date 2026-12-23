@@ -217,6 +217,23 @@ type painter struct {
 	emojiView       *view
 }
 
+func (p *painter) windowHWND() uintptr {
+	if p != nil && p.w != nil {
+		return p.w.hwnd
+	}
+	return 0
+}
+
+func (p *painter) snapTextMatrix(refX, refY float32) (matrix, bool) {
+	e, f, ok := snapAxisAlignedTranslation(p.m.a, p.m.b, p.m.c, p.m.d, p.m.e, p.m.f, p.scale, refX, refY)
+	if !ok {
+		return p.m, false
+	}
+	m := p.m
+	m.e, m.f = e, f
+	return m, true
+}
+
 // composed is a web view or HDR GPU view a pass reached.
 type composed struct {
 	web *webView
@@ -600,6 +617,7 @@ func (w *window) frame() {
 	dc := g.dc
 	dc.call(dcSetTarget, target.ptr())
 	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+	setTextRenderingParams(dc, w.hwnd, scale)
 	dc.call(rtBeginDraw)
 	p := newPainter(w, g)
 	p.targetWidth, p.targetHeight, p.targetAlpha = w.swap.width, w.swap.height, w.swap.composed

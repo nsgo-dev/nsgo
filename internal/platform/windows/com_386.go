@@ -90,3 +90,21 @@ func (o *comObject) getDouble(method int) float64 {
 	syscall.SyscallN(doubleCallAddr, uintptr(unsafe.Pointer(f)))
 	return f.result
 }
+
+// float32CallAddr is float32call's address (com_386.s).
+var float32CallAddr uintptr
+
+// float32Frame is what float32call reads and writes: the method, its
+// object and the float32 it returned.
+type float32Frame struct {
+	fn, this uintptr
+	result   float32
+}
+
+// getFloat calls method, which takes no arguments and returns a float32
+// in ST(0), which SyscallN does not return: float32call stores it.
+func (o *comObject) getFloat(method int) float32 {
+	f := &float32Frame{fn: o.vtbl[method], this: uintptr(unsafe.Pointer(o))}
+	syscall.SyscallN(float32CallAddr, uintptr(unsafe.Pointer(f)))
+	return f.result
+}

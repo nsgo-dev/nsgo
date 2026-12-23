@@ -1220,6 +1220,11 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		l.emojiText = pt.plain
 		layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&l.emojiMetrics)))
 		layout.call(layoutGetOverhangMetrics, uintptr(unsafe.Pointer(&l.emojiOverhang)))
+		l.lineLeft = l.emojiMetrics.left
+	} else if len(l.lines) == 1 {
+		var m textMetrics
+		layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+		l.lineLeft = m.left
 	}
 	return l
 }
@@ -1379,6 +1384,9 @@ type textLayout struct {
 	emojiText     string
 	emojiMetrics  textMetrics
 	emojiOverhang overhangMetrics
+	// lineLeft is the leftmost glyph x for single-line layouts, used to snap
+	// horizontal line origins to whole device pixels under grayscale rendering.
+	lineLeft float32
 }
 
 // HitTest implements driver.TextHitTester.
@@ -1608,11 +1616,26 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 	if l.shadow.Color != 0 {
 		l.drawShadow(p, x, y)
 	}
+	// Under axis-aligned transforms, snap the layout's horizontal line origin
+	// and vertical baseline onto whole device pixels by adjusting the world
+	// transform directly so fractional layout offsets and non-power-of-two DPIs
+	// (such as 1.5x) do not introduce float32 cancellation jitter or split
+	// 1 px stems across two gray columns.
+	lineLeft := x + l.lineLeft
+	saved := p.m
 	for _, g := range l.groups {
 		clip := len(l.groups) > 1
 		if clip {
 			first, last := l.lines[g.from], l.lines[g.to-1]
 			p.pushClipRect(rectF{-unbounded, y + first.top, unbounded, y + last.top + last.height})
+		}
+		refY := y + g.shift
+		if g.from < len(l.lines) {
+			refY = y + l.lines[g.from].baseline
+		}
+		snappedM, snapped := p.snapTextMatrix(lineLeft, refY)
+		if snapped {
+			p.setTransform(snappedM)
 		}
 		if l.hasHidden || len(l.shifts) != 0 {
 			ctx := textDrawContext{shifts: l.shifts, dc: p.dc, defaultBrush: p.solid(l.color), scale: float32(p.scale), colorFont: true}
@@ -1622,6 +1645,9 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 			// Drawn from the GPU color emoji atlas (or fast COLRv0 while deferred).
 		} else {
 			p.dc.callPoint(rtDrawTextLayout, x, y+g.shift, l.layout.ptr(), p.solid(l.color).ptr(), d2dDrawTextEnableColorFont)
+		}
+		if snapped {
+			p.setTransform(saved)
 		}
 		if clip {
 			p.pop()
@@ -1652,6 +1678,7 @@ func (l *textLayout) drawShadow(p *painter, x, y float32) {
 		}
 		bake.call(dcSetTarget, l.shadowList.ptr())
 		bake.callF(rtSetDpi, 0b11, f32(96*p.scale), f32(96*p.scale))
+		setTextRenderingParams(bake, p.windowHWND(), p.scale)
 		bake.call(rtBeginDraw)
 		t := identity.d2d()
 		bake.call(rtSetTransform, uintptr(unsafe.Pointer(&t)))

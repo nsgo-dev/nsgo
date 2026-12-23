@@ -108,6 +108,7 @@ func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (*image.R
 
 	g.dc.call(dcSetTarget, target.ptr())
 	g.dc.callF(rtSetDpi, 0b11, f32(96*fscale), f32(96*fscale))
+	setTextRenderingParams(g.dc, 0, fscale)
 	g.dc.call(rtBeginDraw)
 	clearCol := colorF{}
 	g.dc.call(rtClear, uintptr(unsafe.Pointer(&clearCol)))
@@ -263,6 +264,7 @@ func (r *drawingRenderer) offscreen(off *driver.OffscreenCanvas) *offscreenEntry
 		p.dc.call(dcGetTarget, uintptr(unsafe.Pointer(&prevTarget)))
 		p.dc.call(dcSetTarget, bmp.ptr())
 		p.dc.callF(rtSetDpi, 0b11, f32(96*fscale), f32(96*fscale))
+		setTextRenderingParams(p.dc, 0, fscale)
 		pushed, split := p.pushed, p.split
 		p.pushed, p.split = nil, nil
 		p.scale = fscale
@@ -279,6 +281,7 @@ func (r *drawingRenderer) offscreen(off *driver.OffscreenCanvas) *offscreenEntry
 		p.scale = oldScale
 		p.dc.call(dcSetTarget, prevTarget.ptr())
 		p.dc.callF(rtSetDpi, 0b11, f32(96*oldScale), f32(96*oldScale))
+		setTextRenderingParams(p.dc, 0, oldScale)
 		prevTarget.release()
 	})
 	delete(r.visiting, off)

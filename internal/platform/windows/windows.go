@@ -3685,6 +3685,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if isTimeZoneSettingChange(lParam) {
 			refreshTimeZone()
 		}
+		invalidateRenderingParams()
 		w.updateEnvironment()
 	case wmDwmColorChanged:
 		w.updateEnvironment()
@@ -3701,6 +3702,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.updateEnvironment()
 	case wmDisplayChange:
 		resetDisplayModes()
+		invalidateRenderingParams()
 		for _, other := range windows {
 			if other.engine != nil {
 				other.updateEnvironment()

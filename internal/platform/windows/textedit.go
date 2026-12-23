@@ -1,5 +1,3 @@
-//go:build windows
-
 package windows
 
 // The editing model of a drawn text input, as nsh-core's text_edit.rs,
@@ -264,18 +262,21 @@ func (m *editModel) display() string {
 	return m.text
 }
 
+// displayUnits returns the length of s in shown units (masked: one bullet
+// per rune, otherwise UTF-16 code units).
+func displayUnits(s string, masked bool) int {
+	if masked {
+		return utf8.RuneCountInString(s)
+	}
+	return utf16Len(s)
+}
+
 // toDisplay returns the UTF-16 offset in the shown text (masked: one
 // bullet per character) of text offset at.
 func (m *editModel) toDisplay(at int, masked bool) uint32 {
-	units := func(s string) int {
-		if masked {
-			return utf8.RuneCountInString(s)
-		}
-		return utf16Len(s)
-	}
-	u := units(m.text[:min(at, len(m.text))])
+	u := displayUnits(m.text[:floorChar(m.text, at)], masked)
 	if m.composition != nil && at > m.caret {
-		u += units(m.composition.text)
+		u += displayUnits(m.composition.text, masked)
 	}
 	return uint32(u)
 }
@@ -286,10 +287,7 @@ func (m *editModel) textAt(u uint32, masked bool) int {
 	at := int(u)
 	if m.composing() {
 		start := int(m.toDisplay(m.caret, masked))
-		n := utf16Len(m.composition.text)
-		if masked {
-			n = utf8.RuneCountInString(m.composition.text)
-		}
+		n := displayUnits(m.composition.text, masked)
 		if at >= start+n {
 			at -= n
 		} else if at > start {
@@ -314,7 +312,8 @@ func (m *editModel) textAt(u uint32, masked bool) int {
 func (m *editModel) displayCaret(masked bool) uint32 {
 	base := m.toDisplay(m.caret, masked)
 	if c := m.composition; c != nil {
-		base += uint32(utf16Len(c.text[:min(c.cursor, len(c.text))]))
+		prefix := c.text[:floorChar(c.text, c.cursor)]
+		base += uint32(displayUnits(prefix, masked))
 	}
 	return base
 }
@@ -419,6 +418,24 @@ func classOf(c rune) charClass {
 	return classPunct
 }
 
+// classAt returns the class of rune c at byte offset at in s. A mark,
+// variation selector or emoji modifier belongs to the base character before
+// it, so a word boundary never falls inside a cluster (classOf alone calls
+// every mark part of a word, even one on an emoji or a punctuation sign).
+func classAt(s string, at int, c rune) charClass {
+	if !extends(c) {
+		return classOf(c)
+	}
+	for i := at; i > 0; {
+		b, n := utf8.DecodeLastRuneInString(s[:i])
+		if !extends(b) {
+			return classOf(b)
+		}
+		i -= n
+	}
+	return classWord
+}
+
 // ideograph reports CJK ideographs, kana and Hangul: a run of them is one
 // word, as Windows' editors have no dictionary either.
 func ideograph(c rune) bool {
@@ -428,16 +445,17 @@ func ideograph(c rune) bool {
 
 // wordRight is Control+Right: past the word at at and the spaces after it.
 func wordRight(s string, at int) int {
+	at = floorChar(s, at)
 	if at >= len(s) {
 		return len(s)
 	}
 	c, _ := utf8.DecodeRuneInString(s[at:])
-	first := classOf(c)
+	first := classAt(s, at, c)
 	i := at
 	if first != classSpace {
 		for i < len(s) {
 			c, n := utf8.DecodeRuneInString(s[i:])
-			if classOf(c) != first {
+			if classAt(s, i, c) != first {
 				break
 			}
 			i += n
@@ -445,7 +463,7 @@ func wordRight(s string, at int) int {
 	}
 	for i < len(s) {
 		c, n := utf8.DecodeRuneInString(s[i:])
-		if c == '\n' && first != classSpace || classOf(c) != classSpace {
+		if c == '\n' && first != classSpace || classAt(s, i, c) != classSpace {
 			return i
 		}
 		i += n
@@ -456,10 +474,10 @@ func wordRight(s string, at int) int {
 // wordLeft is Control+Left: back over spaces, then to the start of the
 // word before.
 func wordLeft(s string, at int) int {
-	i := at
+	i := floorChar(s, at)
 	for i > 0 {
 		c, n := utf8.DecodeLastRuneInString(s[:i])
-		if classOf(c) != classSpace {
+		if classAt(s, i-n, c) != classSpace {
 			break
 		}
 		i -= n
@@ -467,11 +485,11 @@ func wordLeft(s string, at int) int {
 	if i == 0 {
 		return 0
 	}
-	c, _ := utf8.DecodeLastRuneInString(s[:i])
-	kind := classOf(c)
+	c, n := utf8.DecodeLastRuneInString(s[:i])
+	kind := classAt(s, i-n, c)
 	for i > 0 {
 		c, n := utf8.DecodeLastRuneInString(s[:i])
-		if classOf(c) != kind {
+		if classAt(s, i-n, c) != kind {
 			break
 		}
 		i -= n
@@ -495,11 +513,11 @@ func wordAt(s string, at int) (int, int) {
 	if c == '\n' {
 		return probe, probe
 	}
-	kind := classOf(c)
+	kind := classAt(s, probe, c)
 	start := probe
 	for start > 0 {
 		c, n := utf8.DecodeLastRuneInString(s[:start])
-		if classOf(c) != kind || c == '\n' {
+		if classAt(s, start-n, c) != kind || c == '\n' {
 			break
 		}
 		start -= n
@@ -507,7 +525,7 @@ func wordAt(s string, at int) (int, int) {
 	end := probe
 	for end < len(s) {
 		c, n := utf8.DecodeRuneInString(s[end:])
-		if classOf(c) != kind || c == '\n' {
+		if classAt(s, end, c) != kind || c == '\n' {
 			break
 		}
 		end += n

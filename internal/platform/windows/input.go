@@ -201,7 +201,7 @@ func (in *textInput) editable() bool { return !in.config.Readonly && !in.config.
 func (in *textInput) masked() bool { return in.config.Masked && !in.config.Multiline }
 
 func (in *textInput) isComposing() bool {
-	return (in.re != nil && in.re.composing) || in.model.composing()
+	return (in.re != nil && in.re.isComposing()) || in.model.composing()
 }
 
 func (in *textInput) canUndo() bool {
@@ -485,7 +485,7 @@ func (in *textInput) textLayout() *comObject {
 		in.toLayout, in.fromLayout = nil, nil
 		var units []uint16
 		if in.masked() {
-			for range in.model.text {
+			for range in.model.display() {
 				units = append(units, bullet)
 			}
 		} else if in.multiline() && driver.KeepAllWords(in.config.Style.Font.Language) {
@@ -1075,11 +1075,20 @@ func (w *window) focusedField() *textInput {
 	if in == nil || !in.v.deleted {
 		return in
 	}
+	// Clear focus and composition state before cancelling IME or losing
+	// RichEdit focus so synchronous WM_IME_ENDCOMPOSITION cannot re-enter
+	// or emit spurious events for the removed field.
+	wasComposing := in.isComposing() || in.model.composition != nil
+	w.focus = nil
+	in.focused = false
+	in.drag = dragNone
+	in.model.composition = nil
+	if wasComposing {
+		w.notifyComposition(cpsCancel)
+	}
 	if in.re != nil {
 		in.re.focusLose()
 	}
-	in.focused = false
-	w.focus = nil
 	w.updateIME()
 	w.updateBlink()
 	return nil
@@ -1781,8 +1790,14 @@ func (in *textInput) insert(text string) {
 		in.syncFromRichEdit()
 		s, e := in.model.selection()
 		if kept, ok, _ := in.fs.Insert(in.model.text, driver.UTF16Len(in.model.text[s:e]), text); ok {
+			startU, _ := re.getSel()
 			re.suppressNotify++
 			re.replaceSel(kept, true)
+			if re.lcid != 0 {
+				if _, endU := re.getSel(); endU > startU {
+					re.setRangeLCID(startU, endU, re.lcid)
+				}
+			}
 			re.suppressNotify--
 			changed, _ := in.syncFromRichEdit()
 			in.afterEdit(changed)
@@ -1879,6 +1894,11 @@ func (in *textInput) insertText(text string) {
 		}
 		re.stopGroupTyping()
 		re.replaceSel(edit.Text, true)
+		if re.lcid != 0 {
+			if _, endU := re.getSel(); endU > edit.Start {
+				re.setRangeLCID(edit.Start, endU, re.lcid)
+			}
+		}
 		re.stopGroupTyping()
 		re.suppressNotify--
 		changed, _ := in.syncFromRichEdit()
@@ -2001,12 +2021,24 @@ func (in *textInput) configure(c *driver.InputConfig) {
 		}
 	}
 	releaseAll(&in.hint)
-	// A field that stops taking text, disabled or read-only, first commits what the IME composes in it, while its old config still lets the result in, as the blur below would for an editable field; the browser and AppKit keep that text too.
-	if in.focused && in.editable() && (c.Disabled || c.Readonly) {
-		in.w.notifyComposition(cpsComplete)
+	// A field that stops taking text, disabled or read-only, first commits what the IME composes in it, while its old config still lets the result in, as the blur below would for an editable field; turning a focused composing field masked cancels the composition before detaching IME.
+	becomingMasked := !old.Masked && richEditMasked(*c)
+	if in.focused && (in.editable() && (c.Disabled || c.Readonly) || becomingMasked && (in.isComposing() || in.model.composition != nil)) {
+		action := uintptr(cpsComplete)
+		if becomingMasked {
+			action = cpsCancel
+		}
+		in.w.notifyComposition(action)
 		if in.re != nil {
 			in.re.terminateTSFComposition()
 			in.applyTSFComposition(true)
+		}
+		if becomingMasked {
+			in.model.composition = nil
+			if in.re != nil {
+				in.re.composing = false
+			}
+			in.compose()
 		}
 	}
 	if in.re != nil && in.editable() && (c.Disabled || c.Readonly) {
@@ -2306,13 +2338,17 @@ func (w *window) fieldChar(unit uint16) {
 			in.reportRichEditText()
 			return
 		}
+		startU, _ := re.getSel()
 		re.suppressNotify++
 		if whole {
-			for _, u := range units {
-				re.sendMessage(wmChar, uintptr(u), 1)
-			}
+			re.typeText(kept)
 		} else {
 			re.replaceSel(kept, true)
+		}
+		if re.lcid != 0 {
+			if _, endU := re.getSel(); endU > startU {
+				re.setRangeLCID(startU, endU, re.lcid)
+			}
 		}
 		re.suppressNotify--
 		changed, _ := in.syncFromRichEdit()
@@ -2382,6 +2418,16 @@ func (w *window) editKey(vk uintptr, ctrl, shift, alt bool) bool {
 		}
 		in.afterEdit(m.delete(unit, vk == vkDelete))
 		return true
+	case vk == vkEscape:
+		if in.isComposing() || m.composition != nil {
+			w.notifyComposition(cpsCancel)
+			m.composition = nil
+			in.relayout()
+			in.compose()
+			w.invalidate()
+			return true
+		}
+		return false
 	case vk == vkReturn:
 		if m.composing() {
 			// The IME takes the return that commits a composition; one that
@@ -2523,6 +2569,18 @@ func (w *window) richEditKey(in *textInput, re *richEditHost, vk uintptr, ctrl, 
 			return forward(wmKeyDown, vkBack)
 		}
 		return forward(wmKeyDown, vkDelete)
+	case vk == vkEscape:
+		if in.isComposing() || re.isComposing() || m.composition != nil {
+			w.notifyComposition(cpsCancel)
+			re.terminateTSFComposition()
+			in.applyTSFComposition(true)
+			re.composing = false
+			m.composition = nil
+			in.compose()
+			w.invalidate()
+			return true
+		}
+		return false
 	case vk == vkReturn:
 		if in.isComposing() || re.isComposing() {
 			w.notifyComposition(cpsComplete)

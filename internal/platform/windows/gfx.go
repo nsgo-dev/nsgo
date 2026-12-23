@@ -81,6 +81,7 @@ func deviceLost() {
 		g.release()
 		mainGfx = nil
 	}
+	invalidateRenderingParams()
 	gfxGeneration++
 }
 
@@ -94,6 +95,7 @@ func releaseMainGfx() {
 	g := mainGfx
 	mainGfx = nil
 	g.release()
+	invalidateRenderingParams()
 	gfxGeneration++
 }
 

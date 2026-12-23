@@ -142,6 +142,7 @@ func (p *painter) offscreenBitmap(v *view, off *driver.OffscreenCanvas) *offscre
 	defer dc.release()
 	dc.call(dcSetTarget, bmp.ptr())
 	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+	setTextRenderingParams(dc, w.hwnd, scale)
 	dc.call(rtBeginDraw)
 	op := &painter{w: p.w, g: p.g, dc: dc, scale: scale, m: identity, alpha: 1, brush: p.brush}
 	op.setTransform(identity)

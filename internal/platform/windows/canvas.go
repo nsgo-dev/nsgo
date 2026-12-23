@@ -230,6 +230,7 @@ func (p *painter) canvasOffscreen(v *view, ops []driver.DrawOp, width, height, s
 	defer dc.release()
 	dc.call(dcSetTarget, off.ptr())
 	dc.callF(rtSetDpi, 0b11, f32(96*scale), f32(96*scale))
+	setTextRenderingParams(dc, p.windowHWND(), scale)
 	dc.call(rtBeginDraw)
 	op := &painter{w: p.w, g: p.g, dc: dc, scale: scale, m: identity, alpha: 1, brush: p.brush}
 	op.setTransform(identity)
@@ -848,6 +849,7 @@ func (c *canvasPlayer) record(draw func(dc *comObject, base matrix)) *comObject 
 	}
 	bake.call(dcSetTarget, list.ptr())
 	bake.callF(rtSetDpi, 0b11, f32(96*c.p.scale), f32(96*c.p.scale))
+	setTextRenderingParams(bake, c.p.windowHWND(), c.p.scale)
 	bake.call(rtBeginDraw)
 	draw(bake, identity)
 	hr := bake.call(rtEndDraw, 0, 0)
