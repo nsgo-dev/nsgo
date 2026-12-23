@@ -125,8 +125,8 @@ type pasteboardWrite struct {
 // generalWrite is the general pasteboard's, on the main thread, shared by every window as the pasteboard is.
 var generalWrite pasteboardWrite
 
-// setClipboard answers an ItemSetClipboard: the text, and for a sensitive one the concealed and transient markers, kept on this Mac. It fails when the pasteboard refuses the text.
-func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool) error {
+// setClipboard answers an ItemSetClipboard: the text, its HTML unless "", and for a sensitive one the concealed and transient markers, kept on this Mac. It fails when the pasteboard refuses the text.
+func (w *pasteboardWrite) setClipboard(pb objc.ID, text, html string, sensitive bool) error {
 	var ok bool
 	if !sensitive {
 		ok = setClipboardText(pb, text)
@@ -136,6 +136,9 @@ func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool) 
 		empty := objc.ID(apple.Class("NSData")).Send(sel("data"))
 		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardConcealed))
 		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardTransient))
+	}
+	if ok && html != "" {
+		pb.Send(sel("setString:forType:"), apple.NSString(html), apple.NSString("public.html"))
 	}
 	*w = pasteboardWrite{text: text, count: pasteboardChangeCount(pb)}
 	if !ok {

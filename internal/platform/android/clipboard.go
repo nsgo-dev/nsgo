@@ -8,9 +8,12 @@ const (
 	clipboardClear byte = 2
 )
 
-// writeClipboard is extClipboard's payload: the operation, whether the text is sensitive, and the text.
-func writeClipboard(w *writer, op byte, text string, sensitive bool) {
+// writeClipboard is extClipboard's payload: the operation, whether the text is sensitive and has HTML, the text, and its HTML when it has one, which a runtime built before it leaves unread.
+func writeClipboard(w *writer, op byte, text, html string, sensitive bool) {
 	w.byte(op)
-	w.flags(sensitive)
+	w.flags(sensitive, html != "")
 	w.str(text)
+	if html != "" {
+		w.str(html)
+	}
 }

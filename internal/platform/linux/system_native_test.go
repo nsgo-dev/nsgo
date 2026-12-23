@@ -175,6 +175,15 @@ func TestServicesReachGTK(t *testing.T) {
 		t.Errorf("text = %s", got)
 	}
 
+	// HTML goes beside the text, which plain readers still get.
+	cx.Post(func() { cx.SetClipboard("bold", core.ClipboardOptions{HTML: "<b>bold</b>"}) })
+	if got := ask(func(say func(string)) { cx.ReadClipboard(say) }); got != "bold" {
+		t.Errorf("text beside HTML = %q", got)
+	}
+	wait("the HTML's format", func() bool {
+		return gdkContentFormatsContainMimeType(gdkClipboardGetFormats(displayClipboard()), cstr("text/html")) != 0
+	})
+
 	// Files written to the clipboard read back as their file: URLs, offered to file managers as text/uri-list and GNOME's copy.
 	file := filepath.Join(t.TempDir(), "clip probe #1.txt")
 	if err := os.WriteFile(file, []byte("clipboard fixture"), 0o600); err != nil {

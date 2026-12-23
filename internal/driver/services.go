@@ -1045,7 +1045,11 @@ func (c *MemoryClipboard) Take(it *MountItem) (ev Event, answer, taken bool) {
 			break
 		}
 		c.Text, c.Image, c.Files = it.Value, nil, nil
-		c.Items = []ClipboardItem{{Representations: []ClipboardRepresentation{{Type: "public.utf8-plain-text", Data: []byte(it.Value)}}}}
+		reps := []ClipboardRepresentation{{Type: "public.utf8-plain-text", Data: []byte(it.Value)}}
+		if html := it.HTML(); html != "" {
+			reps = append(reps, ClipboardRepresentation{Type: "public.html", Data: []byte(html)})
+		}
+		c.Items = []ClipboardItem{{Representations: reps}}
 		c.Sensitive = it.On
 		c.ChangeCount++
 		c.Written = c.ChangeCount

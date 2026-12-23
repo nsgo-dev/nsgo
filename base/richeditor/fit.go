@@ -247,7 +247,11 @@ func (f *fitter) placeNodes(fit *fittable) bool {
 	cur := fragment
 	for range openEndCount {
 		node := cur.LastChild()
-		f.frontier = append(f.frontier, frontierLevel{node.Type, node.contentMatchAt(node.ChildCount())})
+		match := matchOpenStart(node)
+		if match == nil {
+			return false
+		}
+		f.frontier = append(f.frontier, frontierLevel{node.Type, match})
 		cur = node.Content
 	}
 	switch {
@@ -402,6 +406,20 @@ func closeNodeStart(node *Node, openStart, openEnd int) *Node {
 		}
 	}
 	return node.Copy(frag)
+}
+
+// matchOpenStart is what may follow node's content, which closeNodeStart gives
+// the start it may lack, as a fold cut after its summary does. It is nil for
+// content the type never holds.
+func matchOpenStart(node *Node) *ContentMatch {
+	start := node.Type.ContentMatch
+	if m := start.MatchFragment(node.Content, 0, -1); m != nil {
+		return m
+	}
+	if before := start.FillBefore(node.Content, false, 0); before != nil {
+		return start.MatchFragment(before.Append(node.Content), 0, -1)
+	}
+	return nil
 }
 
 func contentAfterFits(to *ResolvedPos, depth int, t *NodeType, match *ContentMatch, open bool) *Fragment {

@@ -2324,6 +2324,25 @@ func (a *App) applyClipboard(it *driver.MountItem) {
 	}
 }
 
+// clipboardHTML is the HTML on the test's clipboard beside its text, as a paste reports it, "" once a test sets another text.
+func (a *App) clipboardHTML() string {
+	for _, item := range a.ClipboardItems {
+		var text, html string
+		for _, rep := range item.Representations {
+			switch rep.Type {
+			case "public.utf8-plain-text", "text/plain":
+				text = string(rep.Data)
+			case "public.html", "text/html":
+				html = string(rep.Data)
+			}
+		}
+		if html != "" && text == a.Clipboard {
+			return html
+		}
+	}
+	return ""
+}
+
 // copyAsUser applies a copy the user made, as a step's mod+c does, which a platform does not take for the app's own write: an expiry of the app's leaves it.
 func (a *App) copyAsUser(it *driver.MountItem) {
 	a.applyClipboard(it)
@@ -2463,7 +2482,7 @@ func (a *App) editCommand(v *View, act core.EditAction) {
 			a.insertText(v, "")
 		}
 	case core.EditPaste:
-		p := driver.PasteEvent{Text: a.Clipboard}
+		p := driver.PasteEvent{Text: a.Clipboard, HTML: a.clipboardHTML()}
 		if v.Events.Has(driver.EventPaste) {
 			a.post(driver.Event{Kind: driver.EventPaste, ID: v.ID, Data: &p})
 		}

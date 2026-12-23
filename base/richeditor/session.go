@@ -382,7 +382,9 @@ func (v *Session) Paste(text, html string) {
 	}
 	var slice *Slice
 	if html != "" && !r.Parent().Type.Spec.Code {
-		if doc, err := ParseHTML(st.Schema, html); err == nil && doc.Content.Size > 0 {
+		if s, ok := clipboardSlice(st.Schema, html); ok {
+			slice = s
+		} else if doc, err := ParseHTML(st.Schema, html); err == nil && doc.Content.Size > 0 {
 			slice = MaxOpen(doc.Content, false)
 		}
 	}
@@ -425,7 +427,9 @@ var markdownHint = regexp.MustCompile("(?m)^(#{1,6} |> |[-*+] |\\d+\\. | {0,3}(`
 
 func looksLikeMarkdown(text string) bool { return markdownHint.MatchString(text) }
 
-// Copy is the selection as text and HTML, as it goes to the clipboard.
+// Copy is the selection as text and HTML, as it goes to the clipboard. The
+// HTML also holds the slice itself, in an attribute other apps leave alone,
+// so that pasting it in an editor of the same nodes and marks keeps them all.
 func (v *Session) Copy() (text, html string) {
 	slice := v.state.Selection.Content()
 	serialize := SliceToText
@@ -435,7 +439,7 @@ func (v *Session) Copy() (text, html string) {
 			break
 		}
 	}
-	return serialize(slice), WriteHTML(&Node{Type: v.state.Schema.TopNode, Content: slice.Content})
+	return serialize(slice), clipboardHTML(v.state.Schema, slice)
 }
 
 // Cut copies and deletes the selection.

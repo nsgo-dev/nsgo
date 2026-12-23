@@ -190,3 +190,23 @@ func TestParseCFHTML(t *testing.T) {
 		}
 	})
 }
+
+// TestEncodeCFHTML holds the offsets encodeCFHTML writes to what they name, and reads the fragment back.
+func TestEncodeCFHTML(t *testing.T) {
+	for _, html := range []string{"<b>hello</b>", "<p>こんにちは 🎉 café</p>\r\n<p>two</p>", "<p><!--EndFragment--></p>"} {
+		raw := encodeCFHTML(html)
+		if got := parseCFHTML(raw); got != html {
+			t.Errorf("read back %q, want %q", got, html)
+		}
+		var startHTML, endHTML, start, end int
+		if _, err := fmt.Sscanf(string(raw), "Version:0.9\r\nStartHTML:%d\r\nEndHTML:%d\r\nStartFragment:%d\r\nEndFragment:%d\r\n", &startHTML, &endHTML, &start, &end); err != nil {
+			t.Fatal(err)
+		}
+		if doc := string(raw[startHTML:endHTML]); !strings.HasPrefix(doc, "<html>") || !strings.HasSuffix(doc, "</html>") || endHTML != len(raw) {
+			t.Errorf("StartHTML..EndHTML is %q", doc)
+		}
+		if string(raw[start:end]) != html {
+			t.Errorf("StartFragment..EndFragment is %q", raw[start:end])
+		}
+	}
+}

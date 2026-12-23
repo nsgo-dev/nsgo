@@ -39,12 +39,15 @@ type pasteboardWrite struct {
 
 var generalWrite pasteboardWrite
 
-// setClipboard answers an ItemSetClipboard. A sensitive write stays on this device, kept from Universal Clipboard (UIPasteboardOptionLocalOnly), and an expiring one carries its expiration (UIPasteboardOptionExpirationDate), which UIKit honors even once the app is suspended or gone.
-func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool, expire time.Duration) {
-	if !sensitive && expire <= 0 {
+// setClipboard answers an ItemSetClipboard: the text, and its HTML unless "". A sensitive write stays on this device, kept from Universal Clipboard (UIPasteboardOptionLocalOnly), and an expiring one carries its expiration (UIPasteboardOptionExpirationDate), which UIKit honors even once the app is suspended or gone.
+func (w *pasteboardWrite) setClipboard(pb objc.ID, text, html string, sensitive bool, expire time.Duration) {
+	if !sensitive && expire <= 0 && html == "" {
 		pb.Send(sel("setString:"), apple.NSString(text))
 	} else {
-		item := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), apple.NSString(text), apple.NSString("public.utf8-plain-text"))
+		item := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionaryWithObject:forKey:"), apple.NSString(text), apple.NSString("public.utf8-plain-text"))
+		if html != "" {
+			item.Send(sel("setObject:forKey:"), apple.NSData([]byte(html)), apple.NSString("public.html"))
+		}
 		items := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), item)
 		options := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
 		if key := apple.Global(uikitPath, "UIPasteboardOptionLocalOnly"); sensitive && key != 0 {

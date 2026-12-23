@@ -686,8 +686,8 @@ func (v *rv) copy() {
 	if v.s.State().Selection.Empty() {
 		return
 	}
-	text, _ := v.s.Copy()
-	v.cx.SetClipboard(text)
+	text, html := v.s.Copy()
+	v.cx.SetClipboard(text, core.ClipboardOptions{HTML: html})
 }
 
 func (v *rv) cut() {
@@ -695,9 +695,9 @@ func (v *rv) cut() {
 		v.copy()
 		return
 	}
-	text, _ := v.s.Cut()
-	if text != "" {
-		v.cx.SetClipboard(text)
+	text, html := v.s.Cut()
+	if text != "" || html != "" {
+		v.cx.SetClipboard(text, core.ClipboardOptions{HTML: html})
 	}
 }
 

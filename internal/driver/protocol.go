@@ -170,6 +170,7 @@ const (
 	payloadBytes
 	payloadClipboardItems
 	payloadStrings
+	payloadStringOptional
 	payloadUint32Optional
 	payloadDragSessionConfig
 )
@@ -281,7 +282,7 @@ var itemSpecs = [256]itemSpec{
 	// Service domain: clipboard, pickers, files, alerts, notifications, audio, speech, sensors, etc.
 	ItemAlert:                  {DomainService, payloadAlertConfig},
 	ItemAnnounce:               {DomainService, payloadNone},
-	ItemSetClipboard:           {DomainService, payloadNone},
+	ItemSetClipboard:           {DomainService, payloadStringOptional},
 	ItemReadClipboard:          {DomainService, payloadNone},
 	ItemClearClipboard:         {DomainService, payloadNone},
 	ItemSetClipboardImage:      {DomainService, payloadBytes},
@@ -724,6 +725,12 @@ func validatePayload(m *MountItem, pk payloadKind) error {
 	case payloadStrings:
 		if _, ok := p.([]string); !ok {
 			return payloadMismatch(m.Kind, "[]string", p)
+		}
+	case payloadStringOptional:
+		if p != nil {
+			if _, ok := p.(string); !ok {
+				return payloadMismatch(m.Kind, "nil or string", p)
+			}
 		}
 	case payloadUint32Optional:
 		if p != nil {

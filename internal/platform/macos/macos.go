@@ -3340,7 +3340,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemSetClipboard:
-			err := generalWrite.setClipboard(generalPasteboard(), it.Value, it.On)
+			err := generalWrite.setClipboard(generalPasteboard(), it.Value, it.HTML(), it.On)
 			if it.Count != 0 {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
 			}

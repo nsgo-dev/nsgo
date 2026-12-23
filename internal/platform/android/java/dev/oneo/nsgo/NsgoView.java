@@ -1578,12 +1578,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                                 }
                                 case Protocol.EXT_CLIPBOARD: {
                                     int op = message.readUnsignedByte();
-                                    boolean sensitive = (message.readUnsignedByte() & 1) != 0;
+                                    int flags = message.readUnsignedByte();
                                     String text = Protocol.readString(message);
+                                    String html = (flags & 2) != 0 ? Protocol.readString(message) : null;
                                     main.post(() -> {
                                         ClipboardManager cm = appContext.getSystemService(ClipboardManager.class);
                                         if (op == Protocol.CLIPBOARD_SET) {
-                                            Services.setClipboardText(cm, text, sensitive);
+                                            Services.setClipboardText(cm, text, html, (flags & 1) != 0);
                                         } else if (op == Protocol.CLIPBOARD_CLEAR) {
                                             Services.clearClipboardText(cm, text);
                                         }
@@ -2242,11 +2243,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             case Protocol.EXT_CLIPBOARD: {
                 int op = message.readUnsignedByte();
-                boolean sensitive = (message.readUnsignedByte() & 1) != 0;
+                int flags = message.readUnsignedByte();
                 String text = Protocol.readString(message);
+                String html = (flags & 2) != 0 ? Protocol.readString(message) : null;
                 ui.post(() -> {
                     if (op == Protocol.CLIPBOARD_SET) {
-                        Services.setClipboardText(clipboard(), text, sensitive);
+                        Services.setClipboardText(clipboard(), text, html, (flags & 1) != 0);
                     } else if (op == Protocol.CLIPBOARD_CLEAR) {
                         Services.clearClipboardText(clipboard(), text);
                     }

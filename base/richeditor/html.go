@@ -49,7 +49,11 @@ func writeHTMLInline(b *strings.Builder, n *Node, escape func(string) string) {
 		}
 		b.WriteString(">")
 	case n.Type.Spec.LeafText != nil:
-		fmt.Fprintf(b, `<span data-type="%s" data-id="%s">%s</span>`, n.Type.Name, html.EscapeString(n.AttrStr("id")), html.EscapeString(n.Type.Spec.LeafText(n)))
+		fmt.Fprintf(b, `<span data-type="%s" data-id="%s"`, n.Type.Name, html.EscapeString(n.AttrStr("id")))
+		if label := n.AttrStr("label"); label != "" {
+			fmt.Fprintf(b, ` data-label="%s"`, html.EscapeString(label))
+		}
+		b.WriteString(">" + html.EscapeString(n.Type.Spec.LeafText(n)) + "</span>")
 	}
 	for _, m := range slices.Backward(n.Marks) {
 		if m.Type.Name == "link" {
@@ -379,6 +383,15 @@ func (h *htmlReader) inlineOf(n *nethtml.Node, marks []*Mark) []*Node {
 		name = "superscript"
 	case "a":
 		name, attrs = "link", linkAttrs(h.s, attrOf(n, "href"), attrOf(n, "title"))
+	case "span":
+		// A mention, as WriteHTML and Tiptap write it.
+		if t := h.s.Nodes[attrOf(n, "data-type")]; t != nil && t.Spec.LeafText != nil && attrOf(n, "data-id") != "" {
+			attrs := Attrs{"id": attrOf(n, "data-id")}
+			if label := attrOf(n, "data-label"); label != "" {
+				attrs["label"] = label
+			}
+			return []*Node{t.Create(attrs, nil, marks)}
+		}
 	case "br":
 		if t := h.s.Nodes["hardBreak"]; t != nil {
 			return []*Node{t.Create(nil, nil, marks)}

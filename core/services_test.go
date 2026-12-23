@@ -106,6 +106,20 @@ func TestClipboardReads(t *testing.T) {
 	}
 }
 
+func TestSetClipboardCarriesHTML(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+	cx.SetClipboard("bold", ClipboardOptions{HTML: "<b>bold</b>"})
+	if it := command(h.commit(), driver.ItemSetClipboard); it == nil || it.Value != "bold" || it.HTML() != "<b>bold</b>" {
+		t.Fatalf("write with HTML = %+v", it)
+	}
+	cx.SetClipboard("plain")
+	if it := command(h.commit(), driver.ItemSetClipboard); it == nil || it.Payload != nil {
+		t.Fatalf("plain write = %+v", it)
+	}
+}
+
 func TestSetClipboardReportsItsWrite(t *testing.T) {
 	var cx *Scope
 	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })

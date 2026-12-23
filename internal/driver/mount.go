@@ -132,7 +132,7 @@ const (
 	// ItemCanvas replaces a canvas's drawing (Drawing), in the view's
 	// coordinates.
 	ItemCanvas
-	// ItemSetClipboard puts Value on the clipboard, or on the primary selection when Primary is set. On marks it sensitive, a secret the platform keeps out of clipboard history, managers, other devices and its own previews where it can; Time, when positive, is how long until it expires, which platforms with a native expiration (iOS) set as well, while core sends ItemClearClipboard after it on every platform. When Count is nonzero, which core sends only where Environment.ClipboardWriteResult, EventClipboard reports the outcome. Primary is sent only where Environment.PrimarySelection is set.
+	// ItemSetClipboard puts Value on the clipboard, or on the primary selection when Primary is set. On marks it sensitive, a secret the platform keeps out of clipboard history, managers, other devices and its own previews where it can; Time, when positive, is how long until it expires, which platforms with a native expiration (iOS) set as well, while core sends ItemClearClipboard after it on every platform. When Count is nonzero, which core sends only where Environment.ClipboardWriteResult, EventClipboard reports the outcome. Primary is sent only where Environment.PrimarySelection is set. Payload, when set, is the same content as HTML (HTML()), which goes on the clipboard beside the text where the platform takes one.
 	ItemSetClipboard
 	// ItemReadClipboard asks for what Clipboard names, from the primary selection when Primary is set; the platform answers with EventClipboard carrying Count. Primary is sent only where Environment.PrimarySelection is set.
 	ItemReadClipboard
@@ -767,6 +767,7 @@ func (m MountItem) PictureInPicture() *PictureInPictureConfig {
 func (m MountItem) Video() *VideoConfig           { v, _ := m.Payload.(*VideoConfig); return v }
 func (m MountItem) Native() *NativeConfig         { v, _ := m.Payload.(*NativeConfig); return v }
 func (m MountItem) Data() any                     { return m.Payload }
+func (m MountItem) HTML() string                  { v, _ := m.Payload.(string); return v }
 func (m MountItem) Animation() []AnimationOp      { v, _ := m.Payload.([]AnimationOp); return v }
 func (m MountItem) Zoom() *ZoomRequest            { v, _ := m.Payload.(*ZoomRequest); return v }
 func (m MountItem) Sticky() []StickyCell          { v, _ := m.Payload.([]StickyCell); return v }

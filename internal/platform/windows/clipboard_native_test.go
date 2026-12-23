@@ -236,7 +236,7 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 	w := &window{hwnd: privateClipboardWindow(t)}
 	defer destroyWindow.Call(w.hwnd)
 
-	if err := w.writeClipboardText("s3cret", true); err != nil {
+	if err := w.writeClipboardText("s3cret", "", true); err != nil {
 		t.Fatalf("the sensitive write failed: %v", err)
 	}
 	if got := w.clipboard(); got != "s3cret" {
@@ -263,7 +263,7 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 		t.Errorf("the expired secret stayed as %q", got)
 	}
 
-	if err := w.writeClipboardText("s3cret", true); err != nil {
+	if err := w.writeClipboardText("s3cret", "", true); err != nil {
 		t.Fatalf("the second sensitive write failed: %v", err)
 	}
 	w.setClipboard("the user's copy")
@@ -289,7 +289,7 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 		close(release)
 		t.Fatal("another thread cannot open the clipboard")
 	}
-	if err := w.writeClipboardText("s3cret", false); err == nil {
+	if err := w.writeClipboardText("s3cret", "", false); err == nil {
 		t.Error("a write the clipboard refused reported it written")
 	}
 	close(release)
@@ -298,4 +298,18 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 	if got := w.clipboard(); got != "the user's copy" {
 		t.Errorf("the expiry of a failed write cleared another app's copy: %q", got)
 	}
+
+	if err := w.writeClipboardText("bold é", "<b>bold é</b>", false); err != nil {
+		t.Fatalf("the write with HTML failed: %v", err)
+	}
+	if got := w.clipboard(); got != "bold é" {
+		t.Errorf("text beside HTML = %q", got)
+	}
+	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+		t.Fatalf("open clipboard: %v", err)
+	}
+	if got := clipboardHTML(); got != "<b>bold é</b>" {
+		t.Errorf("HTML = %q", got)
+	}
+	closeClipboard.Call()
 }

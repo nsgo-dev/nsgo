@@ -2,6 +2,7 @@ package windows
 
 import (
 	"bytes"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,6 +16,16 @@ const (
 )
 
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+// encodeCFHTML wraps a fragment of HTML as Windows' CF_HTML, which Office, browsers and other apps paste: a header of byte offsets, zero-padded so that they do not move the text they count, before a document with the fragment between its markers.
+func encodeCFHTML(html string) []byte {
+	const header = "Version:0.9\r\nStartHTML:%010d\r\nEndHTML:%010d\r\nStartFragment:%010d\r\nEndFragment:%010d\r\n"
+	const before, after = "<html><body>\r\n" + cfHTMLStartFragmentMarker, cfHTMLEndFragmentMarker + "\r\n</body></html>"
+	start := len(fmt.Sprintf(header, 0, 0, 0, 0))
+	fragment := start + len(before)
+	end := fragment + len(html)
+	return []byte(fmt.Sprintf(header, start, end+len(after), fragment, end) + before + html + after)
+}
 
 // parseCFHTML extracts the pasted HTML from a Windows CF_HTML ("HTML Format") clipboard buffer. CF_HTML wraps UTF-8 HTML with an ASCII header whose byte offsets name the HTML document (StartHTML..EndHTML) and the pasted fragment (StartFragment..EndFragment). Trailing NUL padding from GlobalSize is trimmed before slicing, malformed or non-UTF-8-aligned offsets fall back to the fragment comment markers, StartHTML..EndHTML, or the body after the header, and raw HTML without a CF_HTML header is returned as-is.
 func parseCFHTML(raw []byte) string {

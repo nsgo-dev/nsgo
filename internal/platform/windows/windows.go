@@ -1908,7 +1908,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.setBlockNative(it.ID)
 			continue
 		case driver.ItemSetClipboard:
-			err := w.writeClipboardText(it.Value, it.On)
+			err := w.writeClipboardText(it.Value, it.HTML(), it.On)
 			if it.Count != 0 {
 				w.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: err}})
 			}

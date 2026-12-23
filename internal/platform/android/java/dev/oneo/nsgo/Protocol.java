@@ -307,7 +307,7 @@ final class Protocol {
     static final int EXT_ENGINE_HANDSHAKE = 21;
     /** Carries an in-app purchase request as JSON to the embedded host's NsgoBillingBridge (purchases.go, Purchases), answered by PURCHASE_REPLY. */
     static final int EXT_PURCHASE = 22;
-    /** Puts text on the clipboard, marked sensitive or not, or clears it if it still holds the text this runtime last put there (Services.setClipboardText, clipboard.go); sent where FEAT_CLIPBOARD was negotiated. */
+    /** Puts text on the clipboard, with its HTML or not, marked sensitive or not, or clears it if it still holds the text this runtime last put there (Services.setClipboardText, clipboard.go); sent where FEAT_CLIPBOARD was negotiated. */
     static final int EXT_CLIPBOARD = 23;
     /** EXT_CLIPBOARD's operations (clipboardSet and clipboardClear in clipboard.go). */
     static final int CLIPBOARD_SET = 1;

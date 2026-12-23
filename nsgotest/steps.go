@@ -1596,7 +1596,7 @@ func (a *App) editField(v *View, role driver.MenuRole) {
 		if a.Clipboard == "" {
 			return
 		}
-		a.send(v, driver.Event{Kind: driver.EventPaste, Data: &driver.PasteEvent{Text: a.Clipboard}})
+		a.send(v, driver.Event{Kind: driver.EventPaste, Data: &driver.PasteEvent{Text: a.Clipboard, HTML: a.clipboardHTML()}})
 		if v.Input.PasteBehavior != driver.PasteInsert {
 			return
 		}

@@ -2042,7 +2042,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemSetClipboard:
 			if pasteboard := generalPasteboard(); pasteboard != 0 {
-				generalWrite.setClipboard(pasteboard, it.Value, it.On, it.Time)
+				generalWrite.setClipboard(pasteboard, it.Value, it.HTML(), it.On, it.Time)
 			} else if it.Count != 0 {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: errNoPasteboard}})
 			}

@@ -214,7 +214,7 @@ const (
 	extEngineHandshake = 21
 	// extPurchase sends an in-app purchase request as JSON to the embedded host's NsgoBillingBridge (purchases.go, Purchases.java), answered by msgPurchaseReply.
 	extPurchase = 22
-	// extClipboard puts text on the clipboard, marked sensitive or not, or clears it if it still holds the text this runtime last put there (clipboard.go, Services.java), where the runtime negotiated featClipboard.
+	// extClipboard puts text on the clipboard, with its HTML or not, marked sensitive or not, or clears it if it still holds the text this runtime last put there (clipboard.go, Services.java), where the runtime negotiated featClipboard.
 	extClipboard = 23
 	// extBackgroundRefresh is a JSON command for BackgroundRefreshService: a schedule, its cancel, a notification shown without a view or a run's end (background.go), answered by msgBackgroundRefresh.
 	extBackgroundRefresh = 24
@@ -2677,7 +2677,7 @@ func (s *surface) sendClipboardItem(it driver.MountItem) {
 	if it.Kind == driver.ItemClearClipboard {
 		op, sensitive = clipboardClear, false
 	}
-	if err := s.sendExtended(extClipboard, func(w *writer) { writeClipboard(w, op, it.Value, sensitive) }); err != nil {
+	if err := s.sendExtended(extClipboard, func(w *writer) { writeClipboard(w, op, it.Value, it.HTML(), sensitive) }); err != nil {
 		logging.Errorf("nsgo: clipboard: %v", err)
 	}
 }

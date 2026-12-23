@@ -24,8 +24,8 @@ var clipboardWrite struct {
 	content uintptr
 }
 
-// writeClipboardText answers an ItemSetClipboard. A sensitive text goes with x-kde-passwordManagerHint set to secret, which KDE's Klipper and other clipboard managers read as a password manager's and leave out of their history. With primary set it replaces the primary selection instead.
-func (w *window) writeClipboardText(text string, sensitive, primary bool) {
+// writeClipboardText answers an ItemSetClipboard, with its HTML unless "". A sensitive text goes with x-kde-passwordManagerHint set to secret, which KDE's Klipper and other clipboard managers read as a password manager's and leave out of their history. With primary set its text replaces the primary selection instead.
+func (w *window) writeClipboardText(text, html string, sensitive, primary bool) {
 	if primary {
 		clip := displayPrimaryClipboard()
 		if clip == 0 {
@@ -43,12 +43,16 @@ func (w *window) writeClipboardText(text string, sensitive, primary bool) {
 		return
 	}
 	forgetClipboardWrite()
-	if !sensitive {
+	reps := []driver.ClipboardRepresentation{{Type: "text/plain", Data: []byte(text)}}
+	if html != "" {
+		reps = append(reps, driver.ClipboardRepresentation{Type: "text/html", Data: []byte(html)})
+	}
+	if sensitive {
+		reps = append(reps, driver.ClipboardRepresentation{Type: "x-kde-passwordManagerHint", Data: []byte("secret")})
+	}
+	if len(reps) == 1 {
 		gdkClipboardSetText(clip, cstr(text))
-	} else if !w.setClipboardItem(driver.ClipboardItem{Representations: []driver.ClipboardRepresentation{
-		{Type: "text/plain", Data: []byte(text)},
-		{Type: "x-kde-passwordManagerHint", Data: []byte("secret")},
-	}}) {
+	} else if !w.setClipboardItem(driver.ClipboardItem{Representations: reps}) {
 		return
 	}
 	// GDK answers the provider while this process owns the clipboard; the reference keeps its address from being reused by another.

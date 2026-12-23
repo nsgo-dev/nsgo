@@ -73,7 +73,7 @@ func (s *surface) editCommand(v *view, act driver.EditAction) {
 	case driver.EditCut, driver.EditCopy:
 		value := el.Get("value").String()
 		start, end := el.Get("selectionStart").Int(), el.Get("selectionEnd").Int()
-		s.setClipboard(value[driver.UTF16Offset(value, min(start, end)):driver.UTF16Offset(value, max(start, end))], nil)
+		s.setClipboard(value[driver.UTF16Offset(value, min(start, end)):driver.UTF16Offset(value, max(start, end))], "", nil)
 		if act == driver.EditCut {
 			s.insertInput(v, "")
 		}

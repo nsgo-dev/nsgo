@@ -31,7 +31,7 @@ func TestBrowserClipboardWriteReportsItsResult(t *testing.T) {
 		return doc;`)
 	write := func(s *surface, text string) error {
 		got := make(chan error, 1)
-		s.setClipboard(text, func(err error) { got <- err })
+		s.setClipboard(text, "", func(err error) { got <- err })
 		select {
 		case err := <-got:
 			return err
@@ -66,5 +66,60 @@ func TestBrowserClipboardWriteReportsItsResult(t *testing.T) {
 	}
 	if copies := s.doc.Get("copies"); copies.Length() != 2 || copies.Index(0).String() != "c" || copies.Index(1).String() != "d" {
 		t.Errorf("the copy command copied %v", copies)
+	}
+}
+
+// TestBrowserClipboardWritesHTMLBesideText writes text with its HTML through the Clipboard API as one item, and where the page has none through the copy command's event.
+func TestBrowserClipboardWritesHTMLBesideText(t *testing.T) {
+	g := js.Global()
+	navigator, obj := g.Get("Navigator").Get("prototype"), g.Get("Object")
+	initial := obj.Call("getOwnPropertyDescriptor", navigator, "clipboard")
+	t.Cleanup(func() {
+		if initial.Type() == js.TypeUndefined {
+			g.Get("navigator").Delete("clipboard")
+		} else {
+			obj.Call("defineProperty", navigator, "clipboard", initial)
+		}
+	})
+	written := make(chan [2]string, 1)
+	api := g.Get("Function").New("got", `return {write: async (items) => {
+		const read = async (type) => await (await items[0].getType(type)).text();
+		got(await read("text/plain"), await read("text/html"));
+	}}`).Invoke(js.FuncOf(func(_ js.Value, args []js.Value) any {
+		written <- [2]string{args[0].String(), args[1].String()}
+		return nil
+	}))
+	use := func(api js.Value) {
+		obj.Call("defineProperty", navigator, "clipboard", map[string]any{"get": js.FuncOf(func(js.Value, []js.Value) any { return api }), "configurable": true})
+	}
+	doc := g.Get("Function").New(`
+		const doc = {activeElement: null, data: {}, body: {appendChild() {}}};
+		let copy;
+		doc.createElement = () => ({style: {setProperty() {}}, select() {}, remove() {}, addEventListener(type, fn) { if (type === "copy") copy = fn }});
+		doc.execCommand = () => { copy({clipboardData: {setData(type, text) { doc.data[type] = text }}, preventDefault() { doc.prevented = true }}); return true };
+		return doc;`).Invoke()
+	s := &surface{doc: doc}
+	write := func() {
+		t.Helper()
+		done := make(chan error, 1)
+		s.setClipboard("bold", "<b>bold</b>", func(err error) { done <- err })
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("the write failed: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the write was never answered")
+		}
+	}
+	use(api)
+	write()
+	if got := <-written; got != [2]string{"bold", "<b>bold</b>"} {
+		t.Errorf("the Clipboard API took %q", got)
+	}
+	use(js.Undefined())
+	write()
+	if data := doc.Get("data"); data.Get("text/plain").String() != "bold" || data.Get("text/html").String() != "<b>bold</b>" || !doc.Get("prevented").Bool() {
+		t.Errorf("the copy command took %s", g.Get("JSON").Call("stringify", data).String())
 	}
 }

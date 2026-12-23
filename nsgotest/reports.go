@@ -729,7 +729,7 @@ func (a *App) ChooseEditAction(action core.EditAction) {
 		if !hasClip {
 			a.t.Fatalf("nsgotest: edit menu Paste is hidden while clipboard is empty")
 		}
-		p := driver.PasteEvent{Text: a.Clipboard, URIs: slices.Clone(a.ClipboardFiles)}
+		p := driver.PasteEvent{Text: a.Clipboard, HTML: a.clipboardHTML(), URIs: slices.Clone(a.ClipboardFiles)}
 		if len(a.ClipboardImage) > 0 {
 			p.Files = []driver.PastedFile{{MIME: "image/png", Data: bytes.Clone(a.ClipboardImage)}}
 		}

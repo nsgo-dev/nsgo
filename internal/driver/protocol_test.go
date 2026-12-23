@@ -167,6 +167,7 @@ func TestItemSpecsExhaustive(t *testing.T) {
 		"Video":            {NewVideoItem(1, &VideoConfig{Source: "v"}), func(m MountItem) bool { return m.Video() != nil }},
 		"Native":           {NewNativeItem(1, &NativeConfig{Component: "c"}), func(m MountItem) bool { return m.Native() != nil }},
 		"Data":             {NewSetClipboardImageItem([]byte{1, 2}), func(m MountItem) bool { b, ok := m.Data().([]byte); return ok && len(b) == 2 }},
+		"HTML":             {MountItem{Kind: ItemSetClipboard, Value: "x", Payload: "<b>x</b>"}, func(m MountItem) bool { return m.HTML() == "<b>x</b>" }},
 		"Animation":        {NewAnimationItem([]AnimationOp{{}}), func(m MountItem) bool { return len(m.Animation()) == 1 }},
 		"Zoom":             {NewZoomToItem(1, &ZoomRequest{Scale: 2}, false), func(m MountItem) bool { return m.Zoom() != nil }},
 		"Sticky":           {NewStickyCellsItem(1, []StickyCell{{Cell: 1}}), func(m MountItem) bool { return len(m.Sticky()) == 1 }},
@@ -399,6 +400,8 @@ func validSampleFor(k ItemKind) MountItem {
 		return NewSetClipboardItemsItem(1, []ClipboardItem{{}})
 	case payloadStrings:
 		return NewSetClipboardFilesItem(1, []string{"/tmp/a"})
+	case payloadStringOptional:
+		return MountItem{Kind: ItemSetClipboard, Value: "x", Payload: "<b>x</b>"}
 	case payloadUint32Optional:
 		return NewSavePreflightAnswerItem(1, 2, true, "")
 	default:

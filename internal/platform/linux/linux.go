@@ -1742,7 +1742,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.setBlockNative(it.ID)
 			continue
 		case driver.ItemSetClipboard:
-			w.writeClipboardText(it.Value, it.On, it.Primary)
+			w.writeClipboardText(it.Value, it.HTML(), it.On, it.Primary)
 			continue
 		case driver.ItemClearClipboard:
 			w.clearClipboard(it.Value)

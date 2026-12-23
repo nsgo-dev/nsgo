@@ -158,11 +158,11 @@ final class Services {
     private static boolean clipboardClearPending;
 
     /**
-     * Puts text on the clipboard. A sensitive one carries ClipDescription.EXTRA_IS_SENSITIVE, by its key as Android's docs ask before Android 13, so the system's copy preview and keyboards' clipboard suggestions hide it.
+     * Puts text on the clipboard, with its HTML unless null. A sensitive one carries ClipDescription.EXTRA_IS_SENSITIVE, by its key as Android's docs ask before Android 13, so the system's copy preview and keyboards' clipboard suggestions hide it.
      */
-    static void setClipboardText(ClipboardManager cm, String text, boolean sensitive) {
+    static void setClipboardText(ClipboardManager cm, String text, String html, boolean sensitive) {
         if (cm == null) return;
-        ClipData clip = ClipData.newPlainText("", text);
+        ClipData clip = html == null ? ClipData.newPlainText("", text) : ClipData.newHtmlText("", text, html);
         if (sensitive) {
             PersistableBundle extras = new PersistableBundle();
             extras.putBoolean("android.content.extra.IS_SENSITIVE", true);

@@ -186,7 +186,7 @@ func TestClipboardTextSerializer(t *testing.T) {
 	stock := kitSession(t, config)
 	selectLines(stock)
 	text, html := stock.Copy()
-	if text != "a\n\n\n\nb" || html != "<p>a</p><p></p><p>b</p>" {
+	if text != "a\n\n\n\nb" || plainHTML(t, html) != "<p>a</p><p></p><p>b</p>" {
 		t.Fatalf("default copy = %q, %q", text, html)
 	}
 	config.Plugins = []*Plugin{
@@ -523,7 +523,7 @@ func TestLinkHrefValidationAndSafeReaders(t *testing.T) {
 		}
 		s.Dispatch(s.State().Tr().SetSelection(TextSelectionAt(s.State().Doc, 1, 3)))
 		text, htmlOut := s.Copy()
-		if text != "hi" || htmlOut != `<p><a href="https://x.dev">hi</a></p>` {
+		if text != "hi" || plainHTML(t, htmlOut) != `<p><a href="https://x.dev">hi</a></p>` {
 			t.Fatalf("Copy = %q, %q", text, htmlOut)
 		}
 		clicked := false

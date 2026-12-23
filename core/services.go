@@ -187,6 +187,8 @@ func (cx *Scope) ClearTextSelection() {
 
 // ClipboardOptions say how SetClipboard puts its text on the clipboard.
 type ClipboardOptions struct {
+	// HTML is the same content with its formatting, which goes on the clipboard beside the text, for the apps pasted into to take the one they can: a rich text editor the HTML and a plain field the text. HarmonyOS, mini programs and the terminal put the text alone.
+	HTML string
 	// Sensitive marks the text a secret, such as a password or a token: clipboard history, clipboard managers, other devices and the system's previews of it leave it out where the platform has a way to say so. iOS keeps it on the device (UIPasteboard's local-only option); macOS marks it concealed and transient (nspasteboard.org's types) and keeps it off other devices (Universal Clipboard); Android marks it sensitive (ClipDescription.EXTRA_IS_SENSITIVE, which Android 13 and later honor); Windows keeps it out of the clipboard's history, its cloud sync and clipboard monitors; Linux sets x-kde-passwordManagerHint, which KDE's Klipper and other managers honor. The web, HarmonyOS and mini programs put it on the clipboard unmarked.
 	Sensitive bool
 	// Expire, when positive, empties the clipboard that long after the write if it still holds the text, so whatever was copied since stays, and the app's next clipboard write, of the same text too, cancels it. The engine does it while the app runs, whichever of its windows copied; on Android, which lets an app check the clipboard only while one of its windows has the input focus, an expiry that falls while the app is in the background empties it once the app returns to the foreground. No platform but iOS expires an item itself; on iOS the item also carries the expiration (UIPasteboard's expiration date), which holds if the app is suspended or ends.
@@ -238,6 +240,9 @@ func (cx *Scope) SetClipboard(text string, opts ...ClipboardOptions) {
 		expire = 0
 	}
 	item := driver.MountItem{Kind: driver.ItemSetClipboard, Value: text, On: o.Sensitive, Time: expire}
+	if o.HTML != "" {
+		item.Payload = o.HTML
+	}
 	// A platform that does not answer the write hears it as a command, and Done hears it requested at once, so no write is left waiting.
 	answered := o.Done != nil && cx.Env().clipboardWriteResult.Get()
 	if answered {

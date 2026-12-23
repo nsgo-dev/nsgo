@@ -23,7 +23,7 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 		text := func() string { return apple.GoString(pb.Send(sel("string"))) }
 
 		var w pasteboardWrite
-		w.setClipboard(pb, "s3cret", true, time.Hour)
+		w.setClipboard(pb, "s3cret", "", true, time.Hour)
 		if got := text(); got != "s3cret" {
 			t.Errorf("text = %q", got)
 		}
@@ -32,11 +32,17 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 			t.Errorf("the expired secret stayed as %q", got)
 		}
 
-		w.setClipboard(pb, "s3cret", true, 0)
+		w.setClipboard(pb, "s3cret", "", true, 0)
 		pb.Send(sel("setString:"), apple.NSString("the user's copy"))
 		w.clearClipboard(pb, "s3cret")
 		if got := text(); got != "the user's copy" {
 			t.Errorf("the expiry cleared a later copy: %q", got)
+		}
+
+		w.setClipboard(pb, "bold", "<b>bold</b>", false, 0)
+		html := string(apple.Bytes(pb.Send(sel("dataForPasteboardType:"), apple.NSString("public.html"))))
+		if got := text(); got != "bold" || html != "<b>bold</b>" {
+			t.Errorf("text %q beside html %q", got, html)
 		}
 	})
 }

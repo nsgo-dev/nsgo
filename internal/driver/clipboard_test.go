@@ -73,3 +73,16 @@ func TestMemoryClipboardPrimarySelection(t *testing.T) {
 		t.Fatalf("clearing primary selection changed regular clipboard: %+v", c)
 	}
 }
+
+func TestMemoryClipboardHoldsHTMLBesideText(t *testing.T) {
+	var c MemoryClipboard
+	c.Take(&MountItem{Kind: ItemSetClipboard, Value: "bold", Payload: "<b>bold</b>"})
+	reps := c.Items[0].Representations
+	if c.Text != "bold" || len(reps) != 2 || reps[1].Type != "public.html" || string(reps[1].Data) != "<b>bold</b>" {
+		t.Fatalf("text %q items %+v", c.Text, c.Items)
+	}
+	c.Take(&MountItem{Kind: ItemSetClipboard, Value: "plain"})
+	if len(c.Items[0].Representations) != 1 {
+		t.Fatalf("a plain write kept the HTML: %+v", c.Items)
+	}
+}

@@ -375,12 +375,18 @@ func TestAndroidWebAndVideoCheckpointRestore(t *testing.T) {
 	})
 }
 
-// TestClipboardPayload pins extClipboard's layout, which NsgoView reads: the operation, the flags with sensitive as bit 0, and the text.
+// TestClipboardPayload pins extClipboard's layout, which NsgoView reads: the operation, the flags with sensitive as bit 0 and HTML as bit 1, the text, and the HTML.
 func TestClipboardPayload(t *testing.T) {
 	var w writer
-	writeClipboard(&w, clipboardSet, "s3cret", true)
+	writeClipboard(&w, clipboardSet, "s3cret", "", true)
 	r := reader{buf: w.buf}
 	if op, flags, text := r.byte(), r.byte(), r.str(); op != clipboardSet || flags != 1 || text != "s3cret" || len(r.buf) != 0 {
 		t.Errorf("payload = op %d flags %d text %q, %d bytes left", op, flags, text, len(r.buf))
+	}
+	w = writer{}
+	writeClipboard(&w, clipboardSet, "bold", "<b>bold</b>", false)
+	r = reader{buf: w.buf}
+	if op, flags, text, html := r.byte(), r.byte(), r.str(), r.str(); op != clipboardSet || flags != 2 || text != "bold" || html != "<b>bold</b>" || len(r.buf) != 0 {
+		t.Errorf("payload = op %d flags %d text %q html %q, %d bytes left", op, flags, text, html, len(r.buf))
 	}
 }
