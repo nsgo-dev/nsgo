@@ -178,3 +178,31 @@ func TestViewForwardsAutoCapitalizeAndNoAutoCorrect(t *testing.T) {
 		})
 	}
 }
+
+// TestViewDrawsFolds draws a fold's content under its summary's text, and
+// closes it from the chevron.
+func TestViewDrawsFolds(t *testing.T) {
+	s, err := richeditor.NewSession(richeditor.SessionConfig{
+		Extensions: append(richeditor.StarterKit(richeditor.StarterOptions{}), richeditor.Details()),
+		Markdown:   "<details open>\n<summary>More</summary>\n\nbody\n\n</details>\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(core.DefaultTheme())
+		return uirich.View{Editor: s, Label: "Doc", Style: core.Style{Width: core.Pt(360), Height: core.Pt(400)}}
+	})
+	app.Settle()
+	line, ok := s.CoordsAtPos(2)
+	body, ok2 := s.CoordsAtPos(9)
+	if !ok || !ok2 || line.X != body.X || body.Y <= line.Y {
+		t.Fatalf("the summary's text is at %+v, the content's at %+v", line, body)
+	}
+	if marker := app.Find("id:rich-editor-details-marker").Frame; float64(marker.Size.Height) != 22 || marker.Size.Width != 24 {
+		t.Fatalf("the marker is %+v", marker)
+	}
+	app.Press("id:rich-editor-details-marker")
+	if app.Exists("text:body") {
+		t.Fatal("the chevron does not close the fold")
+	}
+}

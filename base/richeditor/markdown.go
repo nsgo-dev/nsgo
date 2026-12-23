@@ -114,6 +114,8 @@ type mdReader struct {
 	s   *Schema
 	src []byte
 	err error
+	// closings are where the folds HTML blocks start with close.
+	closings map[*ast.HTMLBlock]foldClosing
 }
 
 func (m *mdReader) block(name string, attrs Attrs, kids ...*Node) *Node {
@@ -143,9 +145,12 @@ func (m *mdReader) filledBlock(name string, attrs Attrs, kids ...*Node) *Node {
 	return node
 }
 
-func (m *mdReader) blocks(parent ast.Node) []*Node {
+func (m *mdReader) blocks(parent ast.Node) []*Node { return m.siblings(parent.FirstChild(), nil) }
+
+// siblings reads the blocks from first to before end, nil for all.
+func (m *mdReader) siblings(first, end ast.Node) []*Node {
 	var out []*Node
-	for c := parent.FirstChild(); c != nil; c = c.NextSibling() {
+	for c := first; c != end; c = c.NextSibling() {
 		switch n := c.(type) {
 		case *ast.Paragraph, *ast.TextBlock:
 			out = append(out, m.splitBlocks("paragraph", nil, m.inline(c, nil))...)
@@ -164,19 +169,16 @@ func (m *mdReader) blocks(parent ast.Node) []*Node {
 		case *ast.ThematicBreak:
 			out = append(out, m.block("horizontalRule", nil))
 		case *ast.HTMLBlock:
-			var b bytes.Buffer
-			for i := range n.Lines().Len() {
-				l := n.Lines().At(i)
-				b.Write(l.Value(m.src))
+			if fold, last := m.details(n, end); fold != nil {
+				out, c = append(out, fold...), last
+				continue
 			}
-			if n.HasClosure() {
-				b.Write(n.ClosureLine.Value(m.src))
-			}
-			html := strings.TrimSpace(b.String())
+			source := m.htmlSource(n)
+			html := strings.TrimSpace(source)
 			if br := m.hardBreak(nil); br != nil && htmlBreak.MatchString(html) {
 				out = append(out, m.block("paragraph", nil, br))
 			} else if strings.HasPrefix(html, "<table") {
-				if doc, err := ParseHTML(m.s, b.String()); err == nil {
+				if doc, err := ParseHTML(m.s, source); err == nil {
 					out = append(out, doc.Content.Content...)
 				}
 			}

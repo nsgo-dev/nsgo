@@ -10,9 +10,11 @@ import (
 
 // The native input only holds an editable window around the caret. The spoken document instead keeps every displayed line and maps the editor's positions through inline objects such as mentions.
 type spokenDocument struct {
-	doc  *Node
-	text string
-	runs []spokenRun
+	doc *Node
+	// hidden is what closed folds leave out.
+	hidden hiddenRanges
+	text   string
+	runs   []spokenRun
 }
 
 type spokenRun struct {
@@ -40,11 +42,11 @@ func spokenInline(n *Node) string {
 	return "\ufffc"
 }
 
-func (d *spokenDocument) read(doc *Node) {
-	if d.doc == doc {
+func (d *spokenDocument) read(doc *Node, hidden hiddenRanges) {
+	if d.doc == doc && slices.Equal(d.hidden, hidden) {
 		return
 	}
-	d.doc = doc
+	d.doc, d.hidden = doc, hidden
 	d.runs = d.runs[:0]
 	var b strings.Builder
 	units := 0
@@ -55,6 +57,9 @@ func (d *spokenDocument) read(doc *Node) {
 		units = end
 	}
 	doc.Descendants(func(n *Node, pos int, _ *Node, _ int) bool {
+		if _, ok := hidden.at(pos + 1); ok {
+			return false
+		}
 		var leaf string
 		if !n.IsTextblock() {
 			if !n.IsLeaf() {
@@ -107,7 +112,7 @@ func (v *rv) accessibleDocument() core.AccessibilityDocument {
 	v.geo.Get()
 	s := v.s.State()
 	d := v.access
-	d.read(s.Doc)
+	d.read(s.Doc, v.hiddenRanges())
 	sel := core.TextRange{Start: d.offset(s.Selection.From()), End: d.offset(s.Selection.To())}
 	return core.AccessibilityDocument{Text: d.text, Selection: sel, Value: v.sinkSpan(d, s.Doc, sel), Runs: v.spokenRuns(d)}
 }
@@ -137,6 +142,9 @@ func (v *rv) spokenRuns(d *spokenDocument) []core.AccessibilityRun {
 	}
 	for _, b := range v.textblocks {
 		start := b.pos + 1
+		if _, ok := d.hidden.at(start); ok {
+			continue
+		}
 		before := len(out)
 		for _, r := range b.runs {
 			if r.docLen > 0 {

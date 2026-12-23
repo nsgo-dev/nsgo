@@ -39,6 +39,8 @@ type Session struct {
 	views               []*viewHandle
 	killParts           []*Slice
 	killAppend          bool
+	// showing is set while showSelection moves the selection.
+	showing bool
 }
 
 // viewHandle is what a mounted view gives its session.
@@ -50,6 +52,8 @@ type viewHandle struct {
 	dragTo      func(x, y float64)
 	endDrag     func() bool
 	nextWord    func(text string, offset, dir int) int
+	hidden      func() hiddenRanges
+	unfold      func(from, to int)
 }
 
 // pageGeometry answers Geometry's questions in surface points.
@@ -154,6 +158,7 @@ func (v *Session) Apply(tr *Transaction) error {
 		v.killAppend = killed
 		v.state = n
 		v.notify(trs)
+		v.showSelection()
 	}
 	return nil
 }
@@ -164,6 +169,7 @@ func (v *Session) UpdateState(s *State) {
 		v.killAppend = false
 		v.state = s
 		v.notify(nil)
+		v.showSelection()
 	}
 }
 
@@ -461,13 +467,13 @@ func (v *Session) charFrom(r *ResolvedPos, dir int, extend bool) int {
 	}
 	if dir < 0 {
 		if r.ParentOffset == 0 {
-			return SelectionPosNext(r, -1)
+			return v.nextTextPos(r, -1)
 		}
 		text := r.Parent().TextBetween(0, r.ParentOffset, "", "￼")
 		return r.Pos - clusterBefore(text, utf16Len(text))
 	}
 	if r.ParentOffset == r.Parent().Content.Size {
-		return SelectionPosNext(r, 1)
+		return v.nextTextPos(r, 1)
 	}
 	text := r.Parent().TextBetween(r.ParentOffset, r.Parent().Content.Size, "", "￼")
 	return r.Pos + clusterAfter(text)
@@ -532,11 +538,11 @@ func (v *Session) MoveWord(dir int, extend bool) {
 	}
 	parent := r.Parent()
 	if dir < 0 && r.ParentOffset == 0 {
-		v.setHead(SelectionPosNext(r, -1), extend, dir)
+		v.setHead(v.nextTextPos(r, -1), extend, dir)
 		return
 	}
 	if dir > 0 && r.ParentOffset == parent.Content.Size {
-		v.setHead(SelectionPosNext(r, 1), extend, dir)
+		v.setHead(v.nextTextPos(r, 1), extend, dir)
 		return
 	}
 	text, atoms := wordText(parent)

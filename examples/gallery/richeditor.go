@@ -20,6 +20,7 @@ const richDoc = "# Release notes\n\n" +
 	"## Details\n\n" +
 	"| Key | In a table |\n| --- | --- |\n| Tab | The next cell, a new row after the last |\n| Shift-Tab | The previous cell |\n\n" +
 	"Drag a column's or row's border to resize it, and the grips on the table's edges to select and move rows and columns.\n\n" +
+	"<details>\n<summary>What a fold hides</summary>\n\nPress the arrow before a summary line to open or close it. Folds hold any blocks:\n\n- lists\n- tables, and other folds\n\n</details>\n\n" +
 	"---\n\n```\nsession, _ := richeditor.NewSession(richeditor.SessionConfig{Markdown: text})\n```\n"
 
 var richPeople = []string{"Ada Lovelace", "Alan Turing", "Grace Hopper", "Katherine Johnson", "Linus Torvalds", "Margaret Hamilton"}
@@ -31,6 +32,7 @@ func richEditorDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	exts := append(richeditor.StarterKit(richeditor.StarterOptions{Link: richeditor.LinkOptions{Open: func(href string) { cx.OpenURL(href, nil) }}}),
 		richeditor.TableKit(richeditor.TableOptions{}),
+		richeditor.Details(),
 		richeditor.Mention(richeditor.MentionOptions{Suggestion: richeditor.SuggestionOptions{CaptureKeys: richKeys}}),
 		richeditor.CharacterCount(richeditor.CharacterCountOptions{}))
 	session, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: exts, Markdown: richDoc})

@@ -143,6 +143,9 @@ func (t *Transform) ReplaceRange(from, to int, slice *Slice) *Transform {
 	if slice.Size() == 0 {
 		return t.DeleteRange(from, to)
 	}
+	if t.replaceInSummary(from, to, slice) {
+		return t
+	}
 	f, r := t.Doc.Resolve(from), t.Doc.Resolve(to)
 	if fitsTrivially(f, r, slice) {
 		return t.Step(&ReplaceStep{From: from, To: to, Slice: slice})
@@ -257,7 +260,7 @@ func (t *Transform) ReplaceRangeWith(from, to int, node *Node) *Transform {
 	if t.Err != nil {
 		return t
 	}
-	if !node.IsInline() && from == to && t.Doc.Resolve(from).Parent().Content.Size > 0 {
+	if r := t.Doc.Resolve(from); !node.IsInline() && from == to && r.Parent().Content.Size > 0 && !inSummary(r) {
 		if point := InsertPoint(t.Doc, from, node.Type); point >= 0 {
 			from, to = point, point
 		}

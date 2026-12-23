@@ -123,6 +123,11 @@ func blockMarkdown(n *Node, alternate bool, in mdNesting, first bool) string {
 		return listMarkdown(n, alternate)
 	case "table":
 		return tableMarkdown(n)
+	case "details":
+		// Half of one, as a copied slice holds, is its blocks.
+		if n.ChildCount() == 2 {
+			return detailsMarkdown(n, min(in, mdWithin))
+		}
 	}
 	switch {
 	case n.IsTextblock() && in == mdDirect && first:

@@ -6,17 +6,20 @@ package richeditor
 
 import (
 	"maps"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/richeditor"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // View is richeditor.View in ui's look: reading text on the theme's
 // colors, the accent for the caret and links, tables on hairlines with a
-// recessed header, images shown, and ui.LinkHint over links unless the app's
-// LinkHint draws it. The app's Styles or StylesFunc merge over
+// recessed header, images shown, a chevron that turns before folds, and
+// ui.LinkHint over links, unless the app's DetailsMarker or LinkHint draws
+// them. The app's Styles or StylesFunc merge over
 // ui's, part by part, and its NodeViews over the images'.
 type View richeditor.View
 
@@ -25,6 +28,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 	out := richeditor.View(v)
 	if out.LinkHint == nil {
 		out.LinkHint = func(h base.LinkHint) core.Node { return ui.LinkHint(h) }
+	}
+	if out.DetailsMarker == nil {
+		out.DetailsMarker = chevron
 	}
 	out.NodeViews = maps.Clone(v.NodeViews)
 	if out.NodeViews == nil {
@@ -45,6 +51,33 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return merge(styles(cx), app)
 	})
 	return out
+}
+
+// chevron points along the reading direction before a closed fold, and turns
+// down as it opens.
+func chevron(cx *core.Scope, open func() bool) core.Node {
+	env := cx.Env()
+	s := core.Style{}
+	if !ui.ReduceMotion(cx) {
+		s.Transition = core.Transition{Duration: 200 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionTransform}
+	}
+	return core.View{Style: s, StyleFunc: func() core.Style {
+		var degrees float32
+		if open() {
+			degrees = 90
+			if env.RTL() {
+				degrees = -90
+			}
+		}
+		return core.Style{Transform: core.Transform{Rotate: degrees}}
+	}, Children: []core.Node{core.Icon{
+		SVGFunc: func() *core.SVG {
+			if env.RTL() {
+				return lucide.ChevronLeft()
+			}
+			return lucide.ChevronRight()
+		},
+		Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.ColorTextMuted}}}}
 }
 
 // image is a block image's view, or an inline one's when its node is inline:
@@ -101,6 +134,9 @@ func styles(cx *core.Scope) richeditor.Styles {
 			"taskList":         list,
 			"listItem":         {Gap: 4},
 			"taskItem":         {Gap: 4},
+			"details":          {Gap: 4},
+			"detailsSummary":   {FontWeight: core.FontWeightMedium},
+			"detailsContent":   {Padding: core.Edges{Left: 24}, Gap: 8},
 			"horizontalRule":   {Height: core.Pt(1), Background: c.Line, Margin: core.Symmetric(4, 0)},
 			"table":            {Borders: core.Edges{Top: 1, Left: 1}, BorderColor: c.Line},
 			"tableCell":        cellBorders,
@@ -130,6 +166,8 @@ func styles(cx *core.Scope) richeditor.Styles {
 		ListMarker:      core.Style{Color: c.Muted},
 		TaskCheckbox: core.Style{Width: core.Pt(14), Height: core.Pt(14), Top: core.Pt(4), Left: core.Pt(-21), BorderWidth: 1, BorderColor: c.Border, CornerRadius: 3,
 			Selected: &core.Style{Background: c.Accent, BorderColor: c.Accent}},
+		// As tall as a line of the content, and as wide as its indent.
+		DetailsMarker:      core.Style{Width: core.Pt(24), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		TableResizeHandle:  core.Style{Background: c.Accent},
 		TableGrip:          core.Style{Background: c.Muted, CornerRadius: 3},
 		TableDropIndicator: core.Style{Background: c.Accent},
@@ -152,6 +190,7 @@ func merge(base, app richeditor.Styles) richeditor.Styles {
 	base.SelectionHandle = base.SelectionHandle.Merge(app.SelectionHandle)
 	base.ListMarker = base.ListMarker.Merge(app.ListMarker)
 	base.TaskCheckbox = base.TaskCheckbox.Merge(app.TaskCheckbox)
+	base.DetailsMarker = base.DetailsMarker.Merge(app.DetailsMarker)
 	base.TableResizeHandle = base.TableResizeHandle.Merge(app.TableResizeHandle)
 	base.TableGrip = base.TableGrip.Merge(app.TableGrip)
 	base.TableDropIndicator = base.TableDropIndicator.Merge(app.TableDropIndicator)

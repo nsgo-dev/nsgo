@@ -33,6 +33,9 @@ type Styles struct {
 	// ListMarker is the marker a list's item shows; TaskCheckbox a task
 	// item's box, whose Selected state is its check.
 	ListMarker, TaskCheckbox core.Style
+	// DetailsMarker is the button before a fold's summary line, 20 points
+	// wide unless it gives a width.
+	DetailsMarker core.Style
 	// TableResizeHandle is the line of a column or row being resized;
 	// TableGrip a table's grip over a column or beside a row;
 	// TableDropIndicator the line where one dragged will land.
@@ -48,7 +51,7 @@ type Classes struct {
 	GapCursor, DropCursor                            string
 	SelectedNode, SelectedCell                       string
 	SelectionHandle                                  string
-	ListMarker, TaskCheckbox                         string
+	ListMarker, TaskCheckbox, DetailsMarker          string
 	TableResizeHandle, TableGrip, TableDropIndicator string
 }
 
@@ -105,6 +108,9 @@ type View struct {
 	// above the link mark's text while the pointer rests on it, on
 	// desktops, until it leaves, presses or scrolls.
 	LinkHint func(base.LinkHint) core.Node
+	// DetailsMarker, when set, draws what the button before a fold's
+	// summary line shows in place of a triangle, following open.
+	DetailsMarker func(cx *core.Scope, open func() bool) core.Node
 	// OnChange receives the revision after a change of the document,
 	// and OnSelectionChange after a move of the selection: read them from
 	// the session.
@@ -202,7 +208,8 @@ func (r *Ref) Blur() {
 
 // RevealPosition scrolls the document to pos, and the scroll views around the
 // editor to show it there, once layout settles: to where align says, the start
-// when it is core.ScrollAlignDefault, as Reveal's vertical alignment.
+// when it is core.ScrollAlignDefault, as Reveal's vertical alignment. It opens
+// the closed folds around pos.
 func (r *Ref) RevealPosition(pos int, align core.ScrollAlignment, animated bool) {
 	if r == nil || r.v == nil {
 		return
@@ -210,6 +217,7 @@ func (r *Ref) RevealPosition(pos int, align core.ScrollAlignment, animated bool)
 	if align == core.ScrollAlignDefault {
 		align = core.ScrollAlignStart
 	}
+	r.v.unfold(pos, pos)
 	r.v.scheduleReveal(revealReq{kind: revealPos, pos: pos, align: align, animated: animated})
 }
 
@@ -270,6 +278,9 @@ type block struct {
 	// the space-joined classes of node decorations at pos.
 	selected  *core.Signal[bool]
 	decoClass *core.Signal[string]
+	// open is a fold's state, and marker its button; nil for other types.
+	open   *core.Signal[bool]
+	marker *core.Ref
 	// Incremental reconcile state: built is true after the first reconcile;
 	// hadTextState / hadNodeDeco track whether this block's last render had
 	// composition/inline/widget decorations or node decorations; subHas* track
@@ -348,6 +359,12 @@ type rv struct {
 	// leaves are the blocks that are atoms, in document order.
 	leaves []*block
 	tables []*block
+	// details are the folds in document order, one before those inside it.
+	details []*block
+	// foldsWere and syncing are, during a sync, the folds' states before it
+	// and its transactions.
+	foldsWere map[*Node]bool
+	syncing   []*Transaction
 	// tableList is tables as a signal, for their handles.
 	tableList *core.Signal[[]*block]
 	nextID    int
@@ -452,7 +469,8 @@ func (p View) Render(cx *core.Scope) core.Node {
 	v.sync(s.State())
 	v.lastSel, v.lastDoc = s.State().Selection, s.State().Doc
 	h := &viewHandle{focus: v.sinkRef.Focus, blur: v.sinkRef.Blur, geometry: v, page: v,
-		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag, nextWord: v.cx.NextWord}
+		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag, nextWord: v.cx.NextWord,
+		hidden: v.hiddenRanges, unfold: v.unfold}
 	s.views = append(s.views, h)
 	stop := s.Subscribe(func(st *State, trs []*Transaction) { v.changed(st, trs) })
 	cx.Cleanup(func() {
@@ -505,7 +523,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 					// The user's scroll wins over a reveal still waiting for its place.
 					OnScrollDragStart: func(core.ScrollEvent) { v.revealReq = revealReq{} },
 					OnLayout:          func(b core.Bounds) { v.viewport.Set(b.Size) },
-					Children:          []core.Node{v.contentBox()}},
+					Children:          []core.Node{v.contentBox(), v.detailsButtons()}},
 			}},
 			v.bubbleMenu(),
 			v.linkHint(),
@@ -537,10 +555,14 @@ func rootStyle(p View) (core.Style, func() core.Style) {
 
 func (v *rv) newBlock(n *Node, parent *block) *block {
 	v.nextID++
-	return &block{id: v.nextID, typ: n.Type, node: core.NewSignalFunc(v.cx, n, func(a, b *Node) bool { return a == b }), nowNode: n, parent: parent,
+	b := &block{id: v.nextID, typ: n.Type, node: core.NewSignalFunc(v.cx, n, func(a, b *Node) bool { return a == b }), nowNode: n, parent: parent,
 		kids: core.NewSignalFunc(v.cx, []*block(nil), slices.Equal[[]*block]), ref: new(core.Ref), textRev: core.NewSignal(v.cx, 0),
 		rect: core.NewSignal(v.cx, Rect{}), listIndex: core.NewSignal(v.cx, 0),
 		selected: core.NewSignal(v.cx, false), decoClass: core.NewSignal(v.cx, ""), lastCompAt: -1}
+	if detailsRole(n.Type) == "details" {
+		b.open, b.marker = core.NewSignal(v.cx, v.firstFold(n)), new(core.Ref)
+	}
+	return b
 }
 
 // entry is a node and where it is.
@@ -767,6 +789,9 @@ func (v *rv) shiftAndCollect(b *block, delta int) {
 			if tableRole(k.typ) == "table" {
 				v.tables = append(v.tables, k)
 			}
+			if k.open != nil {
+				v.details = append(v.details, k)
+			}
 			v.shiftAndCollect(k, delta)
 		}
 	}
@@ -776,6 +801,9 @@ func (v *rv) reconcile(b *block, n *Node, pos int) {
 	sameNode := b.built && b.nowNode == n
 	delta := pos - b.pos
 	moved := b.built && delta != 0
+	if b.built && !sameNode && b.open != nil {
+		v.refold(b, n)
+	}
 	b.nowNode, b.pos = n, pos
 	if !sameNode {
 		b.node.Set(n)
@@ -831,6 +859,9 @@ func (v *rv) reconcile(b *block, n *Node, pos int) {
 	}
 	if tableRole(n.Type) == "table" {
 		v.tables = append(v.tables, b)
+	}
+	if b.open != nil {
+		v.details = append(v.details, b)
 	}
 	lo, hi := pos+1, pos+1+n.Content.Size
 	if sameNode && !b.subHasTextState && !b.subHasNodeDeco &&
@@ -991,7 +1022,7 @@ func (v *rv) sync(st *State) {
 		v.syncSelectedNode(st)
 		return
 	}
-	v.textblocks, v.leaves, v.tables = v.textblocks[:0], v.leaves[:0], v.tables[:0]
+	v.textblocks, v.leaves, v.tables, v.details = v.textblocks[:0], v.leaves[:0], v.tables[:0], v.details[:0]
 	v.reconcile(v.root, st.Doc, -1)
 	if !slices.Equal(v.tableList.GetUntracked(), v.tables) {
 		v.tableList.Set(slices.Clone(v.tables))
@@ -1012,7 +1043,9 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 	}
 	scrolled := false
 	v.cx.Batch(func() {
+		synced := v.noteFolds(trs)
 		v.sync(st)
+		synced()
 		v.rev.Update(func(n int) int { return n + 1 })
 		for _, tr := range trs {
 			if tr.ScrolledIntoView() {
@@ -1660,6 +1693,8 @@ func (v *rv) innerView(b *block) core.Node {
 			OnLayout:      bump, OnTextLayout: func([]core.TextLine) { v.geo.Update(func(i int) int { return i + 1 }) }}
 	case tableRole(b.typ) == "table":
 		return v.tableView(b, look, class)
+	case b.open != nil:
+		return v.detailsView(b, look, class, bump)
 	case b.typ.IsAtom():
 		return core.View{Ref: b.ref, StyleFunc: look, ClassFunc: class, OnLayout: bump}
 	}

@@ -254,6 +254,9 @@ func (v *rv) flushSink(composed bool) {
 	// A Backspace of one character is the keymap's first, which may undo
 	// an input rule.
 	case added == "" && utf8.RuneCountInString(removed) == 1 && sel.Empty() && sel.Head() == to && v.s.HandleKey("Backspace"):
+	case added == "" && crossesFold(st.Doc, from, to):
+		// The sink takes back the line break it lost.
+		v.dirty = true
 	default:
 		if sel.From() != from || sel.To() != to {
 			v.s.Dispatch(st.Tr().SetSelection(TextSelectionAt(st.Doc, from, to)))
@@ -370,8 +373,9 @@ func nextTextblock(r *ResolvedPos) (*Node, int, bool) {
 
 // sinkWindowOf joins a local window of textblocks around r.Parent() (immediate
 // previous textblock, active textblock, and immediate next textblock) and
-// preserves UTF-16 offsets within each one.
-func sinkWindowOf(r *ResolvedPos, os core.OS) (string, []sinkBlock) {
+// preserves UTF-16 offsets within each one. It stops at what a closed fold
+// hides, which no line after stands for.
+func sinkWindowOf(r *ResolvedPos, hidden hiddenRanges, os core.OS) (string, []sinkBlock) {
 	separator, replacer := editsink.Replacer(os)
 	type windowBlock struct {
 		node *Node
@@ -380,13 +384,13 @@ func sinkWindowOf(r *ResolvedPos, os core.OS) (string, []sinkBlock) {
 	var items [3]windowBlock
 	n := 0
 	cur := r.Start(r.Depth)
-	if prev, pos, ok := prevTextblock(r); ok && !spokenBetween(r.Doc(), pos+prev.Content.Size, cur) {
+	if prev, pos, ok := prevTextblock(r); ok && hidden.shown(pos) == pos && !spokenBetween(r.Doc(), pos+prev.Content.Size, cur) {
 		items[n] = windowBlock{prev, pos}
 		n++
 	}
 	items[n] = windowBlock{r.Parent(), cur}
 	n++
-	if next, pos, ok := nextTextblock(r); ok && !spokenBetween(r.Doc(), cur+r.Parent().Content.Size, pos) {
+	if next, pos, ok := nextTextblock(r); ok && hidden.shown(pos) == pos && !spokenBetween(r.Doc(), cur+r.Parent().Content.Size, pos) {
 		items[n] = windowBlock{next, pos}
 		n++
 	}
@@ -504,7 +508,7 @@ func (v *rv) syncSink() {
 		if st.Doc != v.sinkDoc || center != v.sinkCenter {
 			v.sinkDoc = st.Doc
 			v.sinkCenter = center
-			v.sinkText, v.sinkBlocks = sinkWindowOf(r, v.cx.Env().OS())
+			v.sinkText, v.sinkBlocks = sinkWindowOf(r, v.hiddenRanges(), v.cx.Env().OS())
 		}
 		text = v.sinkText
 		at := v.sinkAt(st.Selection.Head())
@@ -678,6 +682,10 @@ func (v *rv) deleteWord(dir int) {
 		return
 	}
 	v.s.MoveWord(dir, true)
+	if crossesFold(v.s.State().Doc, before.Head(), v.s.State().Selection.Head()) {
+		v.s.Dispatch(v.s.State().Tr().SetSelection(before))
+		return
+	}
 	v.s.Run(DeleteSelection)
 }
 

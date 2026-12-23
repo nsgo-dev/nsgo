@@ -14,7 +14,7 @@ import (
 // DragSource is what a handle at pos carries, from to to: the siblings the
 // selection covers when pos is in a selection over several, else the block
 // at pos, a defining parent standing for its first child, as a list item for
-// its paragraph. ok is false where there is no block.
+// its paragraph and a fold for its summary line. ok is false where there is no block.
 func DragSource(s *State, pos int) (from, to int, ok bool) {
 	r := s.Doc.Resolve(pos)
 	depth := r.Depth
@@ -24,9 +24,15 @@ func DragSource(s *State, pos int) (from, to int, ok bool) {
 	if depth == 0 {
 		return 0, 0, false
 	}
-	for depth > 1 && r.Index(depth-1) == 0 {
+	for depth > 1 {
 		parent := r.Node(depth - 1)
-		if !parent.Type.Spec.Defining || parent.Type.Spec.Isolating || tableRole(parent.Type) != "" {
+		role := detailsRole(parent.Type)
+		if role == "details" {
+			// Its parts go nowhere without it.
+			depth--
+			continue
+		}
+		if r.Index(depth-1) != 0 || role == "content" || !parent.Type.Spec.Defining || parent.Type.Spec.Isolating || tableRole(parent.Type) != "" {
 			break
 		}
 		depth--

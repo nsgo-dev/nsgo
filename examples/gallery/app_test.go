@@ -2156,6 +2156,18 @@ func TestRichEditorDemo(t *testing.T) {
 	}
 }
 
+func TestRichEditorDemoFolds(t *testing.T) {
+	app := startDesktop(t)
+	open(app, "RichEditor")
+	const line = `id:rich-editor-content >> text:"Press the arrow before a summary line to open or close it. Folds hold any blocks:"`
+	app.Find("id:rich-editor-content >> text:What a fold hides")
+	if app.Exists(line) {
+		t.Fatal("a closed fold shows its content")
+	}
+	app.Press("id:rich-editor-details-marker")
+	app.Find(line)
+}
+
 func TestRichEditorDemoDragsBlocks(t *testing.T) {
 	app := startDesktop(t)
 	open(app, "RichEditor")

@@ -620,7 +620,11 @@ func InsertTable(rows, cols int, withHeader bool) Command {
 		}
 		table := types.table.Create(nil, FragmentFrom(kids...), nil)
 		tr := s.Tr().ReplaceSelectionWith(table, false)
-		at := tr.Mapping.Map(s.Selection.From(), -1)
+		at := s.Selection.From()
+		if r := s.Selection.FromPos(); inSummary(r) {
+			at = r.After(-1)
+		}
+		at = tr.Mapping.Map(at, -1)
 		tr.SetSelection(SelectionFindFromOrNear(tr.Doc.Resolve(at), 1))
 		dispatch(tr.ScrollIntoView())
 		return true

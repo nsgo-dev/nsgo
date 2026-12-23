@@ -141,6 +141,15 @@ editor.Run(richeditor.FindNext)
 
 `FindNext` and `FindPrev` wrap, and the `NoWrap` forms stop at the ends. `ReplaceNext` replaces the selected match and selects the next one, or selects the next match when none is selected; `ReplaceNextNoWrap` does not wrap. `ReplaceCurrent` replaces an exactly selected match and keeps its replacement selected. `ReplaceAll` takes one undo step. Run the same commands by name with `Session.RunNamed`: `setSearchState` takes a `query` (a `SearchQuery` or an object with `search`, `replace`, `caseSensitive`, `wholeWord`, `regexp` and `literal`) and an optional `range` (a `SearchRange`, a pointer to one, or an object with `from` and `to`), beside `findNext`, `findNextNoWrap`, `findPrev`, `findPrevNoWrap`, `replaceNext`, `replaceNextNoWrap`, `replaceCurrent` and `replaceAll`. Pass a `*richeditor.SearchRange` instead of `nil` to search part of the document. An empty query clears the highlights. Search ignores case unless `CaseSensitive` is set. Unless `Literal` is set, `\n`, `\r`, `\t` and `\\` in a plain query and in `Replace` are those characters. A plain query reads `\r\n` and `\r` as `\n`. With `Regexp`, Go's regular expression syntax applies. `Replace` expands `$&` (the match) and `$$` always; only `$1`..`$9` take capture groups with `Regexp`, not Go's `${name}` or `$10`. Read `Matches` and `Err` from `richeditor.SearchStateOf(editor.State())`, and call `q.Err()` or `q.Valid()` on a query.
 
+Add `richeditor.Details()` for blocks that fold away behind a summary line, which read and write as HTML's `<details>` in HTML and Markdown. The `open` attribute, true by default, is how a fold is first drawn. From then on a press on its marker opens and closes it, in a read-only editor too, without changing the document or its undo history. Finding text in a closed fold opens it. Insert one as any node:
+
+```go
+fold := editor.State().Schema.Nodes["details"].CreateAndFill(nil, nil, nil)
+editor.Dispatch(editor.State().Tr().ReplaceSelectionWith(fold, false))
+```
+
+`Styles.Nodes` styles its parts, `details`, `detailsSummary` and `detailsContent`, `Styles.DetailsMarker` the marker's button, and `View.DetailsMarker` draws what the button shows.
+
 Without a height the editor is as tall as its document and grows and shrinks with it. `MaxHeight` stops it there and scrolls the document inside, and `MinHeight` keeps it at least that tall, so a message composer is an editor with a `MaxHeight`:
 
 ```go
@@ -150,7 +159,7 @@ richeditor.View{Editor: session, Placeholder: "Message", Style: core.Style{MaxHe
 A `Height` or `FlexGrow` gives it a fixed box that the document scrolls in. Typing and moving the caret keep the caret in view, in the scroll views around the editor too, and so does the box getting shorter, as when the software keyboard opens, unless the user scrolled away from the caret.
 
 - **Scrolling**: `OnScroll` reports the offset as a `core.Scroll`'s does, and `OnContentSizeChange` the laid-out document's size without the `Content` part's padding. `Ref.ScrollOffset` reads the offset and `Ref.ScrollTo(at, animated)` sets it, to restore a reading position.
-- **Revealing**: `Ref.RevealPosition(pos, align, animated)` scrolls a document position to the start, center or end of the editor and of the scroll views around it, or the least that shows it with `core.ScrollAlignNearest`, once layout settles. It leaves the selection, focus, undo history and an active composition alone. `ScrollMargin` keeps what it and the selection reveal that far clear of the editor's top and bottom, such as below a header floating over it.
+- **Revealing**: `Ref.RevealPosition(pos, align, animated)` scrolls a document position to the start, center or end of the editor and of the scroll views around it, or the least that shows it with `core.ScrollAlignNearest`, once layout settles. It opens the folds around the position and leaves the selection, focus, undo history and an active composition alone. `ScrollMargin` keeps what it and the selection reveal that far clear of the editor's top and bottom, such as below a header floating over it.
 - **Files**: `OnPasteFiles` receives pasted files and images, and `OnFileDrop`, `OnFileDragEnter` and `OnFileDragLeave` files dropped on the editor, as a `core.View`'s do. The editor inserts nothing for them.
 - **Tables**: `OnTableMenu` receives the table, row or column and box of a grip pressed without a drag, to open a menu there. `TableOptions.FullWidth` keeps a table as wide as the text around it after every column is resized.
 - **Keyboard bar**: `InputAccessoryViewID` names the `core.InputAccessoryView` shown above iOS's keyboard while the editor has the focus.

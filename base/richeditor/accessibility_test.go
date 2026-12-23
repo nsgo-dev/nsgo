@@ -5,7 +5,7 @@ import "testing"
 func TestSpokenDocument(t *testing.T) {
 	v := kitSession(t, SessionConfig{JSON: `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"🚲 "},{"type":"mention","attrs":{"id":"7","label":"Alice"}},{"type":"text","text":" now"}]},{"type":"paragraph"},{"type":"paragraph","content":[{"type":"text","text":"next"},{"type":"hardBreak"},{"type":"text","text":"line"}]}]}`})
 	var d spokenDocument
-	d.read(v.State().Doc)
+	d.read(v.State().Doc, nil)
 	if d.text != "🚲 @Alice now\n\nnext\nline" {
 		t.Fatalf("spoken text %q", d.text)
 	}
@@ -15,7 +15,7 @@ func TestSpokenDocument(t *testing.T) {
 		}
 	}
 	v.Dispatch(v.State().Tr().InsertText("new ", 1, 1))
-	d.read(v.State().Doc)
+	d.read(v.State().Doc, nil)
 	if d.offset(9) != 13 || d.text != "new 🚲 @Alice now\n\nnext\nline" {
 		t.Fatalf("after insertion %q, offset %d", d.text, d.offset(9))
 	}

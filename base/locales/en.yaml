@@ -211,3 +211,6 @@ splitViewShowSidebar:
 splitViewHideSidebar:
   message: "Hide Sidebar"
   description: The button of iOS's split view that hides its sidebar.
+richEditorDetails:
+  message: "Details"
+  description: What screen readers call the button that folds a block of a rich text away, when its summary line is empty.

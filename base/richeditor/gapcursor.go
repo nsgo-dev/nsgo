@@ -168,8 +168,15 @@ func gapArrow(v *Session, axis string, dir int) bool {
 			start = st.Doc.Resolve(start.Before(start.Depth))
 		}
 	}
+	hidden := v.hidden()
+	if h, ok := hidden.at(start.Pos + 1); ok && dir > 0 {
+		start = st.Doc.Resolve(h.to)
+	}
 	found := FindGapCursorFrom(start, dir, mustMove)
 	if found == nil {
+		return false
+	}
+	if _, ok := hidden.at(found.Pos); ok {
 		return false
 	}
 	v.Dispatch(st.Tr().SetSelection(NewGapCursor(found)).ScrollIntoView())

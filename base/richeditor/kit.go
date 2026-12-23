@@ -518,6 +518,9 @@ func StarterKit(o StarterOptions) []Extension {
 			Rules: func(s *Schema) []InputRule {
 				t := s.Nodes["horizontalRule"]
 				return []InputRule{{Match: levelRe(`^(?:---|—-|___\s|\*\*\*\s)$`), Handler: func(st *State, _ []string, start, end int) *Transaction {
+					if inSummary(st.Doc.Resolve(start)) {
+						return nil
+					}
 					return insertBlock(st, t, start, end)
 				}}}
 			},
@@ -606,7 +609,7 @@ func insertBlock(s *State, t *NodeType, start, end int) *Transaction {
 	tr := s.Tr()
 	r := s.Doc.Resolve(start)
 	node := t.Create(nil, nil, nil)
-	if r.ParentOffset == 0 && r.Depth > 0 && end == r.End(r.Depth) {
+	if r.ParentOffset == 0 && r.Depth > 0 && end == r.End(r.Depth) && !inSummary(r) {
 		before := r.Before(r.Depth)
 		tr.ReplaceRangeWith(before, r.After(r.Depth), node)
 	} else {

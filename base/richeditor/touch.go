@@ -464,9 +464,9 @@ func (v *rv) endCaret(edge handleEdge) (Rect2, bool) {
 	doc := v.s.State().Doc
 	var pos int
 	if edge == edgeStart {
-		pos = SelectionNear(doc.Resolve(from), 1).From()
+		pos = v.hiddenRanges().shown(SelectionNear(doc.Resolve(from), 1).From())
 	} else {
-		pos = SelectionNear(doc.Resolve(to), -1).To()
+		pos = v.hiddenRanges().shown(SelectionNear(doc.Resolve(to), -1).To())
 	}
 	return v.CoordsAtPos(pos)
 }
@@ -494,7 +494,7 @@ func (v *rv) beginHandleDrag(edge handleEdge, page core.Point) {
 	doc := v.s.State().Doc
 	var fixed int
 	if edge == edgeStart {
-		fixed = SelectionNear(doc.Resolve(to), -1).Head()
+		fixed = v.hiddenRanges().shown(SelectionNear(doc.Resolve(to), -1).Head())
 	} else {
 		fixed = SelectionNear(doc.Resolve(from), 1).Head()
 	}
