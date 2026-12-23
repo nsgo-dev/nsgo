@@ -1,8 +1,10 @@
-//go:build ios && !tvos
+//go:build ios && !tvos && !nsgo_nodownloads
 
 package ios
 
 import (
+	"github.com/ebitengine/purego/objc"
+
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 )
 
@@ -13,4 +15,8 @@ func configureDownloads() {
 	}
 	data, _, _ := appDirs(runner.id, runner.host.DataDir)
 	apple.ConfigureDownloads(data, runner.id, true)
+}
+
+func handleDownloadEvents(identifier, completion objc.ID) bool {
+	return apple.HandleDownloadEvents(apple.GoString(identifier), completion)
 }

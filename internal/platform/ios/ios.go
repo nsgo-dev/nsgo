@@ -630,7 +630,7 @@ func loadUIKit() {
 				apple.ForEach(sessions, func(session objc.ID) { discardScene(sessionID(session)) })
 			}},
 			{Cmd: sel("application:handleEventsForBackgroundURLSession:completionHandler:"), Fn: func(_ objc.ID, _ objc.SEL, _, identifier, completion objc.ID) {
-				if !apple.HandleDownloadEvents(apple.GoString(identifier), completion) {
+				if !handleDownloadEvents(identifier, completion) {
 					apple.CallBlock(completion)
 				}
 			}},

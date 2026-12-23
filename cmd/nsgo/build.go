@@ -979,6 +979,9 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 		if !feats.imageDecode {
 			tags = append(tags, "nsgo_noimagedecode")
 		}
+		if !feats.downloads {
+			tags = append(tags, "nsgo_nodownloads")
+		}
 	}
 	if p.Release && !p.devClient && !p.testBinary && len(p.Plugins) == 0 && bundlesGhosttyFile(extra.target, listed) {
 		// The tool stages libghostty-vt beside the executable, which the
@@ -1170,6 +1173,7 @@ type coreFeatureUsage struct {
 	webView         bool
 	glass           bool
 	imageDecode     bool
+	downloads       bool
 }
 
 // listedPackagesCoreFeatures scans non-standard NSGo-importing packages in pkgs
@@ -1281,6 +1285,23 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		[]byte("ProgressRing"),
 		[]byte("Shader"),
 	}
+	downloadNeedles := [][]byte{
+		[]byte(".Download"),
+		[]byte("OnDownloadUpdate"),
+		[]byte("DownloadRequest"),
+		[]byte("DownloadOptions"),
+		[]byte("DownloadTask"),
+		[]byte("DownloadState"),
+		[]byte("DownloadProgress"),
+		[]byte("ErrDownloadUnavailable"),
+		[]byte("DownloadQueued"),
+		[]byte("DownloadRunning"),
+		[]byte("DownloadPaused"),
+		[]byte("DownloadCompleted"),
+		[]byte("DownloadFailed"),
+		[]byte("DownloadCanceled"),
+		[]byte("DownloadInterrupted"),
+	}
 	containsAny := func(data []byte, needles [][]byte) bool {
 		for _, n := range needles {
 			if bytes.Contains(data, n) {
@@ -1316,9 +1337,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 	allSet := func() bool {
 		return out.selectionFormat && out.tailwind && out.customCursor &&
 			out.shaders && out.kageCompile && out.grid && out.scanCode && out.buttonBusy && out.hostBridge &&
-			out.authSession && out.speak && out.webView && out.glass && out.imageDecode
+			out.authSession && out.speak && out.webView && out.glass && out.imageDecode && out.downloads
 	}
-	scanFile := func(path string, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg bool) {
+	scanFile := func(path string, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg, checkDownloads bool) {
 		if (!checkSel || out.selectionFormat) &&
 			(!checkTW || out.tailwind) &&
 			(!checkCur || out.customCursor) &&
@@ -1332,7 +1353,8 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 			(!checkSpeak || out.speak) &&
 			(!checkWebView || out.webView) &&
 			(!checkGlass || out.glass) &&
-			(!checkImg || out.imageDecode) {
+			(!checkImg || out.imageDecode) &&
+			(!checkDownloads || out.downloads) {
 			return
 		}
 		data, err := os.ReadFile(path)
@@ -1379,6 +1401,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 			if checkImg {
 				out.imageDecode = true
 			}
+			if checkDownloads {
+				out.downloads = true
+			}
 			return
 		}
 		if checkSel && !out.selectionFormat && containsAny(data, selNeedles) {
@@ -1422,6 +1447,9 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		}
 		if checkImg && !out.imageDecode && containsAny(data, imageDecodeNeedles) {
 			out.imageDecode = true
+		}
+		if checkDownloads && !out.downloads && containsAny(data, downloadNeedles) {
+			out.downloads = true
 		}
 	}
 	for _, pkg := range pkgs {
@@ -1473,6 +1501,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		checkWebView := !inFramework
 		checkGlass := !inFramework
 		checkImg := !inFramework
+		checkDownloads := !inFramework
 		for _, name := range slices.Concat(pkg.GoFiles, pkg.CgoFiles) {
 			fSel := checkSel
 			if p == nsgoModule+"/ui" && name == "textview.go" {
@@ -1484,14 +1513,14 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 					path = mapped
 				}
 			}
-			scanFile(path, fSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
+			scanFile(path, fSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg, checkDownloads)
 		}
 		if !pkg.DepOnly {
 			for name, mapped := range overlayFiles {
 				if !strings.HasSuffix(name, ".go") {
 					continue
 				}
-				scanFile(mapped, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg)
+				scanFile(mapped, checkSel, checkTW, checkCur, checkShader, checkKage, importsCore, importsGPU, checkGrid, checkScan, checkBusy, checkHost, checkAuth, checkSpeak, checkWebView, checkGlass, checkImg, checkDownloads)
 			}
 		}
 	}

@@ -142,6 +142,7 @@ var serviceSymbols = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.(*Audio).Handle",
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.HandleSpeech",
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.(*Sensors).Handle",
+		"github.com/nsgo-dev/nsgo/internal/platform/apple.ConfigureDownloads",
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.generateVideoFrame",
 		"github.com/nsgo-dev/nsgo/internal/platform/apple.imageDecodeHost.ReadRaster",
 	},
@@ -915,6 +916,73 @@ func TestIOSPrivateAutomationLookupsAreGated(t *testing.T) {
 	_, watchTest := listFiles("./internal/platform/watchos", "nsgowatch,nsgotest")
 	if !slices.Contains(watchTest, "testhost.go") || !slices.Contains(watchTest, "testsurface.go") || slices.Contains(watchTest, "automation.go") {
 		t.Errorf("watchos test files = %v", watchTest)
+	}
+}
+
+// TestIOSDownloadsLinkOnUse verifies that iOS cold-start download journal
+// restoration (apple.ConfigureDownloads and apple.HandleDownloadEvents, with
+// encoding/json) compiles into internal/platform/ios only when nsgo_nodownloads
+// and tvos are absent, so release builds without download usage and all tvOS
+// builds leave the download host unlinked while apps that use downloads keep
+// cold-start background session reattachment.
+func TestIOSDownloadsLinkOnUse(t *testing.T) {
+	listFiles := func(tags string) (dir string, files []string) {
+		t.Helper()
+		ctx := build.Default
+		ctx.GOOS, ctx.GOARCH, ctx.CgoEnabled = "ios", "arm64", true
+		ctx.BuildTags = nil
+		if tags != "" {
+			ctx.BuildTags = strings.Split(tags, ",")
+		}
+		dir = filepath.Join(moduleRoot, "internal", "platform", "ios")
+		p, err := ctx.ImportDir(dir, 0)
+		if err != nil {
+			t.Fatalf("ImportDir(internal/platform/ios, tags=%q): %v", tags, err)
+		}
+		return p.Dir, p.GoFiles
+	}
+
+	downloadSymbols := []string{"ConfigureDownloads", "HandleDownloadEvents"}
+	for _, tags := range []string{"", "nsgodev"} {
+		dir, files := listFiles(tags)
+		if !slices.Contains(files, "download.go") {
+			t.Errorf("ios tags=%q did not compile download.go", tags)
+		}
+		if slices.Contains(files, "download_off.go") {
+			t.Errorf("ios tags=%q compiled download_off.go", tags)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "download.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(data)
+		for _, sym := range downloadSymbols {
+			if !strings.Contains(src, "apple."+sym) {
+				t.Errorf("ios tags=%q download.go missing apple.%s", tags, sym)
+			}
+		}
+	}
+
+	for _, tags := range []string{"nsgo_nodownloads", "tvos", "tvos,nsgo_nodownloads"} {
+		dir, files := listFiles(tags)
+		if slices.Contains(files, "download.go") {
+			t.Errorf("ios tags=%q compiled download.go", tags)
+		}
+		if !slices.Contains(files, "download_off.go") {
+			t.Errorf("ios tags=%q did not compile download_off.go", tags)
+		}
+		for _, name := range files {
+			data, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := string(data)
+			for _, sym := range downloadSymbols {
+				if strings.Contains(src, sym) {
+					t.Errorf("ios tags=%q file %s references %s", tags, name, sym)
+				}
+			}
+		}
 	}
 }
 
