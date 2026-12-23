@@ -144,6 +144,12 @@ import org.json.JSONObject;
  * itself and draw edge to edge, as NsgoActivity does.
  */
 public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
+    static {
+        NsgoEngine.memoryTrimHook = () -> {
+            if (Looper.myLooper() == Looper.getMainLooper()) CanvasShadows.clearCaches();
+        };
+    }
+
     private final PlayUpdates playUpdates = new PlayUpdates();
 
     private static final String TAG = "nsgo";
@@ -2279,6 +2285,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 ui.post(() -> {
                     if (hostStopped) return;
                     canvasImages.trim();
+                    CanvasShadows.clearCaches();
                 });
                 break;
             case Protocol.EXT_AUDIO_OBSERVE: {
@@ -5002,7 +5009,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 n.up = parent;
                 detach(n.view);
                 ViewGroup group = parent.children;
-                group.addView(n.view, before == null ? -1 : group.indexOfChild(before.view));
+                int index = before == null ? -1 : group.indexOfChild(before.view);
+                // Give a newly created view its FrameLayout.LayoutParams before it joins so
+                // FrameLayout.addView does not allocate MATCH_PARENT defaults that ITEM_FRAME
+                // immediately replaces.
+                if (n.view.getLayoutParams() == null && group instanceof FrameLayout) {
+                    group.addView(n.view, index, new LayoutParams(0, 0, Gravity.LEFT | Gravity.TOP));
+                } else {
+                    group.addView(n.view, index);
+                }
                 if (!backdropNodes.isEmpty()) updateBackdropAncestors();
                 float parentScale = ancestorRasterScale(n.view);
                 if (parentScale != n.inheritedRasterStep) {
@@ -5902,6 +5917,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             ViewParent p = n.view.getParent();
             redrawBackdrops(p);
         }
+        if (BackdropWatch.any()) {
+            BackdropWatch.changed(this, n.view, false);
+        }
     }
 
     /**
@@ -6020,7 +6038,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private ShaderEffect shaderEffect(Node node) {
         if (node.effect == null) {
             if (node.shader == null) node.shader = new ShaderNode(getContext(), canvasImages);
-            node.effect = new ShaderEffect(node.view, node.shader, () -> rootView);
+            node.effect = new ShaderEffect(node.view, node.shader, () -> rootView, this);
             if (effects.isEmpty() && isAttachedToWindow()) getViewTreeObserver().addOnPreDrawListener(drawEffects);
             effects.add(node.effect);
         }
@@ -6038,11 +6056,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     @Override
     public void onDescendantInvalidated(View child, View target) {
         super.onDescendantInvalidated(child, target);
-        // A sibling or the background can change without invalidating the effect's host.
-        if (!(target instanceof ShaderNode)) {
-            for (ShaderEffect effect : effects) {
-                if (target != effect.host && (effect.shader.reads & (1 << ShaderNode.BACKDROP)) != 0) effect.stale = true;
-            }
+        // Notify backdrop-reading shaders only when something that may show behind them invalidated.
+        if (!(target instanceof ShaderNode) && BackdropWatch.any()) {
+            boolean inside = backdropAncestors.isEmpty() && target != null
+                    && (target instanceof CanvasNode || target instanceof ImageNode
+                            || (target instanceof BoundedLayout && !(target instanceof TextNode)
+                                    && ((BoundedLayout) target).containsInk()));
+            BackdropWatch.changed(this, target, inside);
         }
     }
 
@@ -8595,7 +8615,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         look.continuous = Protocol.flag(flags, 2);
         look.backfaceHidden = Protocol.flag(flags, 3);
         readDecor(look, in);
-        Keyframes keyframes = Keyframes.read(in);
+        Keyframes keyframes = Keyframes.read(in, engine != null && engine.hasFeature(Protocol.FEAT_KEYFRAME_FRAME_RATE));
 
         if (n.image != null) n.image.setTint(Text.argb(tint));
         // Clipping the render node would cut off its own shadows and outline.
@@ -8758,7 +8778,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         a.setStartDelay(keyframes.delay);
         a.setInterpolator(new LinearInterpolator());
         a.setRepeatCount(keyframes.iterations > 0 ? keyframes.iterations - 1 : ValueAnimator.INFINITE);
-        a.addUpdateListener(v -> paint(n));
+        long[] shown = {Long.MIN_VALUE};
+        Keyframes active = keyframes;
+        a.addUpdateListener(v -> {
+            if (!active.shouldUpdate(android.view.animation.AnimationUtils.currentAnimationTimeMillis(),
+                    v.getAnimatedFraction(), shown)) {
+                return;
+            }
+            paint(n);
+        });
         if (keyframes.fades()) a.addListener(settled(n, a, () -> {}));
         n.keyframer = a;
         a.start();
@@ -9113,7 +9141,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 return PixelFormat.TRANSLUCENT;
             }
         };
-        RippleDrawable drawable = new RippleDrawable(
+        RippleDrawable drawable = new Ripple(
                 ColorStateList.valueOf(color != 0 ? Text.argb(color) : themeHighlight()), null, mask);
         if (radius > 0) drawable.setRadius(px(radius));
         if ((flags & 4) != 0) {
@@ -9314,7 +9342,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         @Override
         public void onDescendantInvalidated(View child, View target) {
             super.onDescendantInvalidated(child, target);
-            if (effect != null && target != effect.shader) effect.stale = true;
+            if (effect != null && target != effect.shader) effect.contentDirty();
         }
 
         @Override

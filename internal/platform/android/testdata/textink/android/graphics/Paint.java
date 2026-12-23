@@ -38,9 +38,11 @@ public class Paint {
     public float shadowRadius, shadowDx, shadowDy;
     public int shadowColor;
 
-    public Paint() {}
+    public static int created;
 
-    public Paint(int flags) {}
+    public Paint() { created++; }
+
+    public Paint(int flags) { created++; }
 
     public void set(Paint p) {
         flags = p.flags;

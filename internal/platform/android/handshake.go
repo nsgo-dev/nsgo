@@ -47,6 +47,8 @@ const (
 	featCommitComposition uint64 = 1 << 14
 	// featSelectionHighlight marks a runtime that reads an input's highlight color after its padding (InputField.configure), apart from its caret color.
 	featSelectionHighlight uint64 = 1 << 15
+	// featKeyframeFrameRate marks a runtime that reads KeyframeAnimation.FrameRate after the keyframe steps (Keyframes.read) and paces ValueAnimator updates to that rate.
+	featKeyframeFrameRate uint64 = 1 << 16
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -63,7 +65,8 @@ const (
 		featAssetPacks |
 		featPopupMenu |
 		featCommitComposition |
-		featSelectionHighlight
+		featSelectionHighlight |
+		featKeyframeFrameRate
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -190,8 +193,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu, commit-composition or selection-highlight extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight
+		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu, commit-composition, selection-highlight or keyframe-frame-rate extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

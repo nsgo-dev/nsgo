@@ -359,10 +359,12 @@ final class Protocol {
     static final long FEAT_COMMIT_COMPOSITION = 1L << 14;
     /** Reads an input's highlight color after its padding (InputField.configure; featSelectionHighlight in handshake.go). */
     static final long FEAT_SELECTION_HIGHLIGHT = 1L << 15;
+    /** Reads KeyframeAnimation.FrameRate after the keyframe steps (Keyframes.read; featKeyframeFrameRate in handshake.go). */
+    static final long FEAT_KEYFRAME_FRAME_RATE = 1L << 16;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
-            | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT;
+            | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT | FEAT_KEYFRAME_FRAME_RATE;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {

@@ -11,6 +11,7 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.graphics.drawable.Animatable;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -246,6 +247,18 @@ class ImageNode extends FrameLayout {
             image.setFilterBitmap(!nearest);
             image.invalidateSelf();
         }
+    }
+
+    /**
+     * Whether this node currently plays an animated image: an AnimatedImageDrawable on a
+     * hardware canvas advances on the RenderThread without UI-thread invalidations
+     * ({@link BackdropWatch}).
+     */
+    boolean playsAnimation() {
+        Drawable s = source.getDrawable();
+        if (s instanceof Animatable && ((Animatable) s).isRunning()) return true;
+        Drawable p = placeholder.getDrawable();
+        return p instanceof Animatable && ((Animatable) p).isRunning();
     }
 
     /** Recolors the opaque pixels with argb, or keeps their colors for 0. */

@@ -54,6 +54,8 @@ public final class NsgoEngine {
     static long destroyForceMs = 500;
     /** Running engines by lifetime token, so embedded apps never receive one another's actions. */
     private static final ConcurrentHashMap<String, NsgoEngine> liveActions = new ConcurrentHashMap<>();
+    /** UI-side hook run when Android reports memory pressure (registered by NsgoView). */
+    static volatile Runnable memoryTrimHook;
     private final String liveActionToken = UUID.randomUUID().toString();
     /** Stable engine identifier exchanged in the startup protocol handshake. */
     private final String engineId = UUID.randomUUID().toString();
@@ -416,7 +418,11 @@ public final class NsgoEngine {
             @Override
             public void onTrimMemory(int level) {
                 int pressure = Protocol.memoryPressureOfTrim(level);
-                if (pressure != 0) memoryPressure(pressure);
+                if (pressure != 0) {
+                    Runnable trim = memoryTrimHook;
+                    if (trim != null) trim.run();
+                    memoryPressure(pressure);
+                }
             }
 
             @Override
@@ -424,6 +430,8 @@ public final class NsgoEngine {
 
             @Override
             public void onLowMemory() {
+                Runnable trim = memoryTrimHook;
+                if (trim != null) trim.run();
                 memoryPressure(Protocol.MEMORY_PRESSURE_CRITICAL);
             }
         };

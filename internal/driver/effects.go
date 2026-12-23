@@ -533,6 +533,9 @@ type KeyframeAnimation struct {
 	Delay      time.Duration
 	Easing     Curve
 	Iterations int
+	// FrameRate caps how many times a second the animation updates its view,
+	// on platforms that can lower it; 0 runs at the display's rate.
+	FrameRate float64
 }
 
 // Active reports whether a runs a keyframe animation.
@@ -574,7 +577,7 @@ func StyleSettleTime(s *ViewStyle) time.Duration {
 // Equal reports whether a and o describe the same keyframe animation.
 func (a KeyframeAnimation) Equal(o KeyframeAnimation) bool {
 	return a.Duration == o.Duration && a.Delay == o.Delay && a.Easing == o.Easing &&
-		a.Iterations == o.Iterations && a.Keyframes.Equal(o.Keyframes)
+		a.Iterations == o.Iterations && a.FrameRate == o.FrameRate && a.Keyframes.Equal(o.Keyframes)
 }
 
 // Keyframe is one step of a keyframe animation: at Offset of each cycle

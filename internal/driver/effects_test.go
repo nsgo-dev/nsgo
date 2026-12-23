@@ -180,6 +180,14 @@ func TestKeyframesRunTheirCycles(t *testing.T) {
 	if k, _ := bounce.At(0); k.TranslateY != -0.25 {
 		t.Errorf("bounce starts at %+v", k)
 	}
+	r30 := KeyframeAnimation{Keyframes: KeyframesPing, FrameRate: 30}
+	r60 := KeyframeAnimation{Keyframes: KeyframesPing, FrameRate: 60}
+	if !r30.Equal(KeyframeAnimation{Keyframes: KeyframesPing, FrameRate: 30}) {
+		t.Error("equal FrameRate animations reported unequal")
+	}
+	if r30.Equal(r60) || r30.Equal(KeyframeAnimation{Keyframes: KeyframesPing}) {
+		t.Error("different FrameRate animations reported equal")
+	}
 }
 
 func TestCustomKeyframesCycleAtAndNormalize(t *testing.T) {

@@ -15,7 +15,7 @@ abstract class BoundedLayout extends FrameLayout {
         return super.dispatchTouchEvent(e);
     }
 
-    private final RectF frame = new RectF();
+    private RectF frame;
     private HashSet<View> outside;
 
     BoundedLayout(Context context) {
@@ -36,6 +36,7 @@ abstract class BoundedLayout extends FrameLayout {
             return false;
         }
         if (Box.clips(this)) return true;
+        if (frame == null) frame = new RectF();
         frame.set(0, 0, child.getWidth(), child.getHeight());
         child.getMatrix().mapRect(frame);
         frame.offset(child.getLeft() - getScrollX(), child.getTop() - getScrollY());

@@ -43,12 +43,13 @@ class TextNode extends BoundedLayout {
     private boolean overflows;
     /** Where the last touch went down, NaN once a press has used it. */
     private float downX = Float.NaN, downY;
-    private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF backgroundRect = new RectF();
-    private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path wave = new Path();
-    private final RectF ink = new RectF();
-    private final Paint tintPaint = new Paint();
+    // Made on first use: most texts are plain, unstyled, unselected, untinted and unscaled.
+    private Paint backgroundPaint;
+    private RectF backgroundRect;
+    private Paint linePaint;
+    private Path wave;
+    private RectF ink;
+    private Paint tintPaint;
     /** Whether the text selects, as driver.Selectable, and its highlight's color, 0 for the theme's. */
     int selectable;
     /** Whether this text continues the previous text in a selection area (driver.ViewProps.ContinuesText). */
@@ -57,14 +58,19 @@ class TextNode extends BoundedLayout {
     private int selectionColor;
     /** The UTF-16 range a selection highlights, and its outline. */
     private int selStart, selEnd;
-    private final Path selection = new Path();
-    private final Paint selectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Path selection;
+    private Paint selectionPaint;
     /** Stepped raster scale (>1 when inside a scaled view or zooming scroll). */
     private float rasterScale = 1f;
     private Bitmap backing;
     private boolean backingDirty = true;
-    private final RectF backingDst = new RectF();
-    private final Paint backingPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private RectF backingDst;
+    private Paint backingPaint;
+
+    private RectF ink() {
+        if (ink == null) ink = new RectF();
+        return ink;
+    }
 
     TextNode(Context context) {
         super(context);
@@ -298,11 +304,12 @@ class TextNode extends BoundedLayout {
         if (layout == null) return;
         if (rasterScale > 1f) {
             // The backing holds the view's box and the ink reaching past it: decorations and shadows.
-            inkBounds(ink);
-            int ox = Math.min(0, (int) Math.floor(ink.left));
-            int oy = Math.min(0, (int) Math.floor(ink.top));
-            int right = Math.max(getWidth(), (int) Math.ceil(ink.right));
-            int bottom = Math.max(getHeight(), (int) Math.ceil(ink.bottom));
+            RectF bounds = ink();
+            inkBounds(bounds);
+            int ox = Math.min(0, (int) Math.floor(bounds.left));
+            int oy = Math.min(0, (int) Math.floor(bounds.top));
+            int right = Math.max(getWidth(), (int) Math.ceil(bounds.right));
+            int bottom = Math.max(getHeight(), (int) Math.ceil(bounds.bottom));
             int cw = right - ox, ch = bottom - oy;
             float eff = RasterScale.boundedScale(cw, ch, rasterScale);
             if (eff > 1f) {
@@ -321,6 +328,8 @@ class TextNode extends BoundedLayout {
                     drawContent(bmCanvas, true);
                     backingDirty = false;
                 }
+                if (backingDst == null) backingDst = new RectF();
+                if (backingPaint == null) backingPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                 backingDst.set(ox, oy, right, bottom);
                 canvas.drawBitmap(backing, null, backingDst, backingPaint);
                 return;
@@ -338,9 +347,11 @@ class TextNode extends BoundedLayout {
         try {
             // A bound color paints over the whole text, in a layer grown to hold decorations and shadows that reach past the view's box.
             int tinted = -1;
+            RectF tintBounds = null;
             if (tint != 0) {
-                inkBounds(ink);
-                tinted = canvas.saveLayer(ink.left, ink.top, ink.right, ink.bottom, null);
+                tintBounds = ink();
+                inkBounds(tintBounds);
+                tinted = canvas.saveLayer(tintBounds.left, tintBounds.top, tintBounds.right, tintBounds.bottom, null);
             }
             canvas.save();
             canvas.translate(x, y);
@@ -358,6 +369,8 @@ class TextNode extends BoundedLayout {
                     color = !getContext().getTheme().resolveAttribute(android.R.attr.textColorHighlight, v, true) ? 0x6633b5e5
                             : v.resourceId != 0 ? getContext().getColor(v.resourceId) : v.data;
                 }
+                if (selectionPaint == null) selectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                if (selection == null) selection = new Path();
                 selectionPaint.setColor(color);
                 layout.getSelectionPath(selStart, Math.min(selEnd, layout.getText().length()), selection);
                 canvas.drawPath(selection, selectionPaint);
@@ -376,9 +389,10 @@ class TextNode extends BoundedLayout {
             drawDecorations(canvas, cut, shownHeight);
             canvas.restore();
             if (tinted >= 0) {
+                if (tintPaint == null) tintPaint = new Paint();
                 tintPaint.setColor(tint);
                 tintPaint.setXfermode(TINT_MODE);
-                canvas.drawRect(ink, tintPaint);
+                canvas.drawRect(tintBounds, tintPaint);
                 canvas.restoreToCount(tinted);
             }
         } finally {
@@ -407,8 +421,9 @@ class TextNode extends BoundedLayout {
             float textH = clipped ? layout.getLineTop(clipLines) : layout.getHeight();
             return x < 0 || y < 0 || x + layout.getWidth() > getWidth() || y + textH > getHeight();
         }
-        inkBounds(ink);
-        return ink.left < 0 || ink.top < 0 || ink.right > getWidth() || ink.bottom > getHeight();
+        RectF bounds = ink();
+        inkBounds(bounds);
+        return bounds.left < 0 || bounds.top < 0 || bounds.right > getWidth() || bounds.bottom > getHeight();
     }
 
     /**
@@ -567,13 +582,16 @@ class TextNode extends BoundedLayout {
         CharSequence text = layout.getText();
         if (!(text instanceof Spanned)) return;
         Spanned spanned = (Spanned) text;
+        Text.Decoration[] decorations = spanned.getSpans(0, text.length(), Text.Decoration.class);
+        if (decorations.length == 0) return;
+        if (linePaint == null) linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         int lines = layout.getLineCount();
         if (shadow != null) {
             linePaint.setShadowLayer(Math.max(0.01f, shadow.radius), shadow.dx, shadow.dy, shadow.color);
         } else {
             linePaint.clearShadowLayer();
         }
-        for (Text.Decoration d : spanned.getSpans(0, text.length(), Text.Decoration.class)) {
+        for (Text.Decoration d : decorations) {
             int start = spanned.getSpanStart(d), end = spanned.getSpanEnd(d);
             linePaint.setColor(d.color);
             for (int line = layout.getLineForOffset(start); line < lines; line++) {
@@ -602,11 +620,11 @@ class TextNode extends BoundedLayout {
         }
     }
 
-    /** The paint {@link #underlineBelow} measures with, apart from the layout's, which it leaves alone. */
-    private static final TextPaint DESCENDER_PAINT = new TextPaint();
-    private static final Rect DESCENDER_BOUNDS = new Rect();
+    /** The paint {@link #underlineBelow} measures with, apart from the layout's, which it leaves alone (made on first use). */
+    private static TextPaint descenderPaint;
+    private static Rect descenderBounds;
     /** How far the ink of {@code g j p q y} reaches below the baseline, by typeface, size and style. */
-    private static final HashMap<DescenderKey, Float> DESCENDERS = new HashMap<>();
+    private static HashMap<DescenderKey, Float> descenders;
 
     /** What the descender of {@link #underlineBelow} depends on: the run's typeface, size, synthetic bold or slant, variations and features. */
     private static final class DescenderKey {
@@ -648,10 +666,11 @@ class TextNode extends BoundedLayout {
      * {@code driver.UnderlineTop} places it.
      */
     private float underlineBelow(Spanned spanned, int a, int b, Text.Decoration d) {
+        if (descenderPaint == null) descenderPaint = new TextPaint();
         float descender = 0;
         for (int at = a; at < b; ) {
             int next = spanned.nextSpanTransition(at, b, MetricAffectingSpan.class);
-            TextPaint tp = DESCENDER_PAINT;
+            TextPaint tp = descenderPaint;
             tp.set(layout.getPaint());
             for (MetricAffectingSpan span : spanned.getSpans(at, next, MetricAffectingSpan.class)) {
                 span.updateMeasureState(tp);
@@ -673,13 +692,15 @@ class TextNode extends BoundedLayout {
 
     /** How far the ink of {@code g j p q y} in {@code tp}'s font reaches below the baseline: measured once per font. */
     private static float descender(TextPaint tp) {
+        if (descenders == null) descenders = new HashMap<>();
         DescenderKey key = new DescenderKey(tp);
-        Float descender = DESCENDERS.get(key);
+        Float descender = descenders.get(key);
         if (descender == null) {
-            if (DESCENDERS.size() >= 64) DESCENDERS.clear();
-            tp.getTextBounds("gjpqy", 0, 5, DESCENDER_BOUNDS);
-            descender = (float) DESCENDER_BOUNDS.bottom;
-            DESCENDERS.put(key, descender);
+            if (descenders.size() >= 64) descenders.clear();
+            if (descenderBounds == null) descenderBounds = new Rect();
+            tp.getTextBounds("gjpqy", 0, 5, descenderBounds);
+            descender = (float) descenderBounds.bottom;
+            descenders.put(key, descender);
         }
         return descender;
     }
@@ -717,6 +738,7 @@ class TextNode extends BoundedLayout {
             }
             case Protocol.DECORATION_WAVY: {
                 if (x2 <= x1) break;
+                if (wave == null) wave = new Path();
                 float amp = waveAmplitude(t, d.density);
                 float step = 3 * amp;
                 wave.rewind();
@@ -740,6 +762,7 @@ class TextNode extends BoundedLayout {
             }
             case Protocol.DECORATION_ZIGZAG: {
                 if (x2 <= x1) break;
+                if (wave == null) wave = new Path();
                 float amp = waveAmplitude(t, d.density);
                 float step = 2 * amp;
                 wave.rewind();
@@ -778,6 +801,11 @@ class TextNode extends BoundedLayout {
         if (!(text instanceof Spanned)) return;
         Spanned spanned = (Spanned) text;
         Text.Background[] backgrounds = spanned.getSpans(0, text.length(), Text.Background.class);
+        if (backgrounds.length == 0) return;
+        if (backgroundPaint == null) {
+            backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            backgroundRect = new RectF();
+        }
         int lines = layout.getLineCount();
         for (Text.Background bg : backgrounds) {
             int start = spanned.getSpanStart(bg), end = spanned.getSpanEnd(bg);

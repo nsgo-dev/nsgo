@@ -21,20 +21,23 @@ import dev.oneo.nsgo.NsgoView.Group;
 final class ShaderEffect {
     final ShaderNode shader;
     Group host;
-    boolean stale = true;
+    boolean contentStale = true;
 
     private final View owner;
     private final Supplier<View> root;
+    private final View observer;
     private final ShaderPicture[] inputs = new ShaderPicture[4];
+    private BackdropWatch backdropWatch;
     private ShaderPicture before;
     private int margin = -1;
     private int width, height;
     private boolean needsDraw;
 
-    ShaderEffect(View owner, ShaderNode shader, Supplier<View> root) {
+    ShaderEffect(View owner, ShaderNode shader, Supplier<View> root, View observer) {
         this.owner = owner;
         this.shader = shader;
         this.root = root;
+        this.observer = observer;
     }
 
     private Group target() {
@@ -83,8 +86,32 @@ final class ShaderEffect {
     }
 
     void dirty() {
-        stale = true;
+        contentStale = true;
+        if (backdropWatch != null) backdropWatch.invalidate();
         if (host != null) shader.postInvalidateOnAnimation();
+    }
+
+    /** Marks only the host's own content stale; changes inside host never show in its backdrop. */
+    void contentDirty() {
+        contentStale = true;
+    }
+
+    private void syncBackdropWatch() {
+        boolean want = host != null && host.effect == this && host.isAttachedToWindow()
+                && (required() & (1 << ShaderNode.BACKDROP)) != 0;
+        if (want) {
+            if (backdropWatch == null) backdropWatch = new BackdropWatch(host, observer);
+            backdropWatch.ensureStarted(host);
+        } else {
+            stopBackdropWatch();
+        }
+    }
+
+    private void stopBackdropWatch() {
+        if (backdropWatch != null) {
+            backdropWatch.stop();
+            backdropWatch = null;
+        }
     }
 
     private void attach() {
@@ -110,29 +137,54 @@ final class ShaderEffect {
             shader.pictureShown = () -> {
                 if (host != null) host.invalidate();
             };
-            stale = true;
+            contentStale = true;
+            if (backdropWatch != null) backdropWatch.invalidate();
         }
     }
 
     void capture() {
-        if (!shader.available() || transition() && !shader.running) return;
+        if (!shader.available() || transition() && !shader.running) {
+            stopBackdropWatch();
+            return;
+        }
         attach();
         if (host == null || host.effect != this || !host.isAttachedToWindow() || !host.isHardwareAccelerated()
-                || host.getWidth() <= 0 || host.getHeight() <= 0) return;
+                || host.getWidth() <= 0 || host.getHeight() <= 0) {
+            stopBackdropWatch();
+            return;
+        }
+        syncBackdropWatch();
         if (width != host.getWidth() || height != host.getHeight()) {
             width = host.getWidth();
             height = host.getHeight();
             shader.resetEffectFrame();
-            stale = true;
+            contentStale = true;
+            if (backdropWatch != null) backdropWatch.invalidate();
         }
         int required = required();
-        if (stale) {
-            int fixed = transition() ? frozenSide() : -1;
-            stale = false;
-            for (int i = 0; i < inputs.length; i++) {
-                if (i == fixed || (required & (1 << i)) == 0) continue;
-                ShaderPicture picture = inputs[i];
-                if (picture != null && (picture.width != width + 2 * margin || picture.height != height + 2 * margin)) {
+        int fixed = transition() ? frozenSide() : -1;
+        int pw = width + 2 * margin, ph = height + 2 * margin;
+        boolean captureContent = contentStale;
+        contentStale = false;
+        for (int i = 0; i < inputs.length; i++) {
+            if (i == fixed || (required & (1 << i)) == 0) continue;
+            ShaderPicture picture = inputs[i];
+            boolean resized = picture == null || picture.width != pw || picture.height != ph;
+            if (i == ShaderNode.BACKDROP) {
+                boolean due = resized || backdropWatch == null || backdropWatch.due(pw, ph, margin);
+                if (!due) continue;
+                if (picture != null && (picture.width != pw || picture.height != ph)) {
+                    picture.close();
+                    picture = null;
+                }
+                // Mark taken before recording: any change reported while drawing makes the next frame due.
+                if (backdropWatch != null) backdropWatch.taken(pw, ph, margin);
+                ShaderPicture captured = take(picture, host, margin, i, false);
+                if (inputs[i] != captured) needsDraw = true;
+                inputs[i] = captured;
+            } else {
+                if (!captureContent && !resized) continue;
+                if (picture != null && (picture.width != pw || picture.height != ph)) {
                     picture.close();
                     picture = null;
                 }
@@ -152,7 +204,9 @@ final class ShaderEffect {
             if (picture == null) {
                 picture = new ShaderPicture(view.getWidth() + 2 * padding, view.getHeight() + 2 * padding, () -> {
                     shader.draw();
-                    if (stale && host != null) shader.postInvalidateOnAnimation();
+                    if ((contentStale || (backdropWatch != null && backdropWatch.isStale())) && host != null) {
+                        shader.postInvalidateOnAnimation();
+                    }
                 });
             }
             boolean recorded = picture.take(canvas -> {
@@ -164,11 +218,18 @@ final class ShaderEffect {
                 picture.close();
                 return null;
             }
-            if (!recorded) stale = true;
+            if (!recorded) {
+                if (slot == ShaderNode.BACKDROP) {
+                    if (backdropWatch != null) backdropWatch.invalidate();
+                } else {
+                    contentStale = true;
+                }
+            }
             return picture;
         } catch (RuntimeException e) {
             Log.w("nsgo", "shader picture capture", e);
             if (picture != null) picture.close();
+            if (slot == ShaderNode.BACKDROP && backdropWatch != null) backdropWatch.invalidate();
             return null;
         }
     }
@@ -181,6 +242,7 @@ final class ShaderEffect {
     }
 
     private void removeOutput() {
+        stopBackdropWatch();
         if (host != null && host.effect == this) {
             host.effect = null;
             host.invalidate();

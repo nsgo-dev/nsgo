@@ -77,6 +77,10 @@ public final class TextInkCheck {
     public static void main(String[] args) {
         Context ctx = new Context();
         View parent = new View(ctx);
+        StaticLayout plain = new StaticLayout("hello", 80, 20, 1, 15);
+        int paintsBefore = android.graphics.Paint.created;
+        int pathsBefore = android.graphics.Path.created;
+        int rectsBefore = RectF.created;
         TextNode node = new TextNode(ctx);
         node.parent = parent;
         node.size(80, 20);
@@ -85,9 +89,17 @@ public final class TextInkCheck {
         check(!node.clipChildren, "TextNode must disable clipChildren");
         check(!node.clipToPadding, "TextNode must disable clipToPadding");
 
-        // 1. Plain text inside box does not overflow and does not invalidate parent.
-        StaticLayout plain = new StaticLayout("hello", 80, 20, 1, 15);
+        // 1. Plain text inside box paints without allocating TextNode's lazy paints, paths or rects,
+        // does not overflow, and does not invalidate parent.
         node.setLayout(plain, 0, 0, 0, null);
+        Canvas cPlain = new Canvas();
+        node.onDraw(cPlain);
+        check(android.graphics.Paint.created == paintsBefore,
+                "plain TextNode allocated " + (android.graphics.Paint.created - paintsBefore) + " Paint(s)");
+        check(android.graphics.Path.created == pathsBefore,
+                "plain TextNode allocated " + (android.graphics.Path.created - pathsBefore) + " Path(s)");
+        check(RectF.created == rectsBefore,
+                "plain TextNode allocated " + (RectF.created - rectsBefore) + " RectF(s)");
         check(parent.invalidations == 0, "plain text should not invalidate parent, got " + parent.invalidations);
         RectF ink = new RectF();
         node.inkBounds(ink);

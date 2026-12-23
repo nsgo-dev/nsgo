@@ -14,11 +14,17 @@ import java.util.Arrays;
 final class Keyframes {
     long duration, delay;
     int iterations;
+    /** Maximum update rate in Hz (KeyframeAnimation.FrameRate); 0 runs at the display's rate. */
+    float frameRate;
     /** Each step: offset, opacity, scale, rotate, translateX, translateY, then its easing's x1, y1, x2, y2. */
     float[][] steps = new float[0][];
     private PathInterpolator[] easings = new PathInterpolator[0];
 
     static Keyframes read(DataInputStream in) throws IOException {
+        return read(in, true);
+    }
+
+    static Keyframes read(DataInputStream in, boolean readFrameRate) throws IOException {
         Keyframes k = new Keyframes();
         k.duration = in.readInt() & 0xffffffffL;
         k.delay = in.readInt() & 0xffffffffL;
@@ -31,7 +37,30 @@ final class Keyframes {
             boolean linear = s[6] == 0 && s[7] == 0 && s[8] == 0 && s[9] == 0;
             k.easings[i] = linear ? null : new PathInterpolator(s[6], s[7], s[8], s[9]);
         }
+        k.frameRate = readFrameRate ? in.readFloat() : 0f;
         return k;
+    }
+
+    /**
+     * Period index of animation clock time nowMs (milliseconds) at rate hz, counted from 0
+     * in double precision so rates not dividing the display refresh keep their average cadence
+     * and large uptime values do not lose precision in float multiplication.
+     */
+    static long period(long nowMs, float hz) {
+        return (long) Math.floor(nowMs * (double) hz / 1000.0);
+    }
+
+    /**
+     * Whether a ValueAnimator tick at nowMs and animated fraction should update the view.
+     * Leaves the view untouched between periods so nothing invalidates and no frame draws;
+     * the final frame (fraction >= 1) always shows.
+     */
+    boolean shouldUpdate(long nowMs, float fraction, long[] lastPeriod) {
+        if (!(frameRate > 0f) || Float.isInfinite(frameRate)) return true;
+        long p = period(nowMs, frameRate);
+        if (p == lastPeriod[0] && fraction < 1f) return false;
+        lastPeriod[0] = p;
+        return true;
     }
 
     /** A translated or resized view can return under its own motion. Only suspend it when the containing viewport is also hidden. */
@@ -75,11 +104,12 @@ final class Keyframes {
         if (!(o instanceof Keyframes)) return false;
         Keyframes k = (Keyframes) o;
         return duration == k.duration && delay == k.delay && iterations == k.iterations
+                && Float.compare(frameRate, k.frameRate) == 0
                 && Arrays.deepEquals(steps, k.steps);
     }
 
     @Override
     public int hashCode() {
-        return Arrays.deepHashCode(steps);
+        return 31 * Arrays.deepHashCode(steps) + Float.floatToIntBits(frameRate);
     }
 }

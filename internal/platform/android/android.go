@@ -2263,7 +2263,8 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.protocolFeatures.Load()&featSelectionHighlight != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			feats := s.protocolFeatures.Load()
+			encodeBatchWithFeatures(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2793,8 +2794,8 @@ func readMessageInto(r *bufio.Reader, scratch *[]byte) (byte, []byte, error) {
 }
 
 var (
-	defaultsOnce [16]sync.Once
-	defaultsVal  [16][]byte
+	defaultsOnce [32]sync.Once
+	defaultsVal  [32][]byte
 )
 
 // defaults are a new view's style and props as writeViewStyle and
@@ -2806,6 +2807,10 @@ func defaults(sendScrollTarget, sendPanScrollHandoff bool) []byte {
 }
 
 func defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument bool) []byte {
+	return defaultsWithFeatures(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, false)
+}
+
+func defaultsWithFeatures(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate bool) []byte {
 	idx := 0
 	if sendScrollTarget {
 		idx |= 1
@@ -2819,10 +2824,13 @@ func defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, 
 	if sendDocument {
 		idx |= 8
 	}
+	if sendKeyframeFrameRate {
+		idx |= 16
+	}
 	defaultsOnce[idx].Do(func() {
 		style, props := driver.DefaultViewStyle, driver.ViewProps{}
 		var sw, pw writer
-		writeViewStyle(&sw, &style)
+		writeViewStyleWith(&sw, &style, sendKeyframeFrameRate)
 		writeViewPropsFull(&pw, &props, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument)
 		var w writer
 		w.u32(uint32(len(sw.buf)))
@@ -2852,11 +2860,15 @@ func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 }
 
 func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+	encodeBatchWithFeatures(w, b, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, false, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
+}
+
+func encodeBatchWithFeatures(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
 	if first {
-		w.buf = append(w.buf, defaultsWith(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument)...)
+		w.buf = append(w.buf, defaultsWithFeatures(sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendKeyframeFrameRate)...)
 	}
 	w.u32(uint32(len(b.Items)))
 	for i := range b.Items {
@@ -2891,7 +2903,7 @@ func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 			w.u32(uint32(it.Uncovered))
 			w.u32(uint32(it.Scrim))
 		case driver.ItemViewStyle:
-			writeViewStyle(w, it.ViewStyle)
+			writeViewStyleWith(w, it.ViewStyle, sendKeyframeFrameRate)
 		case driver.ItemText:
 			t := it.Text
 			var layout uint32
@@ -3417,6 +3429,10 @@ func canvasImageFlags(unavailable bool, from byte) byte {
 // writeDecor writes what a view style draws past React Native's styles,
 // after the rest, in the order NsgoView.style reads it.
 func writeDecor(w *writer, v *driver.ViewStyle) {
+	writeDecorWith(w, v, false)
+}
+
+func writeDecorWith(w *writer, v *driver.ViewStyle, sendKeyframeFrameRate bool) {
 	c := v.Corners
 	w.points(c.TopLeft)
 	w.points(c.TopRight)
@@ -3495,11 +3511,16 @@ func writeDecor(w *writer, v *driver.ViewStyle) {
 	} else {
 		w.byte(0)
 	}
-	writeKeyframes(w, v.Animation)
+	writeKeyframesWith(w, v.Animation, sendKeyframeFrameRate)
 }
 
-// writeViewStyle writes a view's style as NsgoView.style reads it.
+// writeViewStyle writes a view's style as NsgoView.style reads it (without
+// featKeyframeFrameRate, for pre-handshake callers).
 func writeViewStyle(w *writer, v *driver.ViewStyle) {
+	writeViewStyleWith(w, v, false)
+}
+
+func writeViewStyleWith(w *writer, v *driver.ViewStyle, sendKeyframeFrameRate bool) {
 	w.u32(uint32(v.Background))
 	w.points(v.CornerRadius)
 	w.points(v.BorderWidth)
@@ -3542,7 +3563,7 @@ func writeViewStyle(w *writer, v *driver.ViewStyle) {
 	w.float(tn.Easing.Y2)
 	w.byte(byte(tn.Properties))
 	w.flags(v.Clip, v.Hidden, v.ContinuousCorners, v.BackfaceHidden)
-	writeDecor(w, v)
+	writeDecorWith(w, v, sendKeyframeFrameRate)
 }
 
 func fillDeviceHints(env *driver.Environment) {

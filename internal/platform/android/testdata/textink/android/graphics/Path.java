@@ -1,8 +1,11 @@
 package android.graphics;
 
 public class Path {
+    public static int created;
     public float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
     public float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+
+    public Path() { created++; }
 
     public void rewind() {
         minX = Float.POSITIVE_INFINITY;
