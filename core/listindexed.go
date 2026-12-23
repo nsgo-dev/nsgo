@@ -300,9 +300,10 @@ func (s *listState) reorderIndexed(d *indexedDiff) {
 	s.pin = nil
 	s.spliceRow = 0
 	// The row to keep in place: the first visible row that stayed, as
-	// NSH's reorder_anchor.
+	// NSH's reorder_anchor. Non-inverted lists resting at their start skip
+	// reorder anchoring so top reorders show instead of drifting downward.
 	anchor, moved, fromTop, anchored := 0, 0, Points(0), false
-	if s.keepsVisibleRows() && s.count > 0 && s.viewport > 0 && (!s.parent || s.offset > 0) {
+	if s.keepsVisibleRows() && s.count > 0 && s.viewport > 0 && (!s.parent || s.offset > 0) && (s.inverted || s.naturalOffset()+s.inset[0] > pinSlack) {
 		top := s.naturalOffset()
 		bottom := top + s.viewport
 		row := s.rows.find(max(top-s.blocks().body, 0))

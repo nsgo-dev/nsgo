@@ -377,17 +377,50 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 	replaced := s.endAligned && removed == s.count && len(kept) == 0 && inserted > 0
 	s.pin = nil
 	s.spliceRow = 0
-	// The first visible item and where it is in the viewport. An inverted
-	// list at its start (item 0 in view at the bottom) keeps its distance
-	// from the end instead, so what arrives there shows. In its parent's
-	// viewport, only while the list's start is scrolled past.
-	anchor, fromTop, anchored := 0, Points(0), false
-	if !replaced && s.keepsVisibleRows() && s.count > 0 && s.viewport > 0 && (!s.parent || s.offset > 0) {
+	// The first visible item that kept its place among its neighbors, and
+	// where it is in the viewport. Non-inverted lists resting at their
+	// start (offset at -inset[0], within pinSlack) skip splice anchoring so
+	// top reorders or prepends show instead of drifting downward. An
+	// inverted list at its start (item 0 in view at the bottom) keeps its
+	// distance from the end instead, so what arrives there shows. In its
+	// parent's viewport, only while the list's start is scrolled past.
+	oldCount := s.count
+	newIndex := func(i int) (int, bool) {
+		if i < 0 || i >= oldCount {
+			return 0, false
+		}
+		if i < at {
+			return i, true
+		}
+		if i >= at+removed {
+			return i - removed + inserted, true
+		}
+		to, ok := kept[i]
+		return to, ok
+	}
+	spliceStayed := func(i int) (int, bool) {
+		to, ok := newIndex(i)
+		if !ok {
+			return 0, false
+		}
+		before, beforeOK := newIndex(i - 1)
+		after, afterOK := newIndex(i + 1)
+		if (beforeOK && before >= to) || (afterOK && after <= to) {
+			return 0, false
+		}
+		return to, true
+	}
+	anchor, moved, fromTop, anchored := 0, 0, Points(0), false
+	if !replaced && s.keepsVisibleRows() && s.count > 0 && s.viewport > 0 && (!s.parent || s.offset > 0) && (s.inverted || s.naturalOffset()+s.inset[0] > pinSlack) {
 		top := s.naturalOffset()
+		bottom := top + s.viewport
 		row := s.rows.find(max(top-s.blocks().body, 0))
-		anchor = min(row*s.columns, s.count-1)
-		fromTop = s.itemAt(anchor) - top
-		anchored = true
+		for i := min(row*s.columns, s.count-1); i < s.count && s.itemAt(i) < bottom; i++ {
+			if to, ok := spliceStayed(i); ok {
+				anchor, moved, fromTop, anchored = i, to, s.itemAt(i)-top, true
+				break
+			}
+		}
 	}
 	naturalBefore := s.naturalOffset()
 	fresh := make([]Points, inserted)
@@ -404,11 +437,7 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 		// A new dataset starts at the end, as when the list opened.
 		s.pin = &listPin{end: true}
 	}
-	moved, stays := anchor-removed+inserted, anchor >= at+removed
-	if to, ok := kept[anchor]; ok {
-		moved, stays = to, true
-	}
-	if anchored && stays {
+	if anchored {
 		if !s.inverted && fromTop > 0 && moved > anchor {
 			s.spliceRow = s.rowOf(moved) + 1
 		}

@@ -715,3 +715,71 @@ func TestListFitCross(t *testing.T) {
 		t.Fatalf("clamped row width = %v, want 292 (MaxWidth - padding)", got)
 	}
 }
+
+// Reordering rows while a non-inverted keyed list rests at the top keeps offset
+// at 0 instead of drifting downward, and promoting the first visible row while
+// scrolled down anchors on a visible neighbor that stayed in place (#5468).
+func TestKeyedListReorderDoesNotDriftOrChasePromotedAnchor(t *testing.T) {
+	t.Run("AtTopOffset0", func(t *testing.T) {
+		var items *core.Signal[[]string]
+		a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			items = core.NewSignalFunc(cx, []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J"}, nil)
+			return core.List{
+				TestID:        "list",
+				Style:         core.Style{Height: core.Pt(400)},
+				Count:         func() int { return len(items.Get()) },
+				Key:           func(i int) any { return items.Get()[i] },
+				EstimatedSize: 60,
+				Row: func(cx *core.Scope, r core.ListRow) core.Node {
+					return core.View{
+						Style:    core.Style{Height: core.Pt(60)},
+						Children: []core.Node{core.Text{ContentFunc: func() string { return items.Get()[r.Index()] }}},
+					}
+				},
+			}
+		}, nsgotest.Size(300, 400))
+
+		items.Set([]string{"B", "A", "C", "D", "E", "F", "G", "H", "I", "J"})
+		a.Settle()
+		if got := a.Find("id:list").Offset.Y; got != 0 {
+			t.Fatalf("after swap 1: offset.Y = %v, want 0", got)
+		}
+
+		items.Set([]string{"C", "B", "A", "D", "E", "F", "G", "H", "I", "J"})
+		a.Settle()
+		if got := a.Find("id:list").Offset.Y; got != 0 {
+			t.Fatalf("after swap 2: offset.Y = %v, want 0", got)
+		}
+	})
+
+	t.Run("AnchorPromotedToTop", func(t *testing.T) {
+		base := []string{"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"}
+		var items *core.Signal[[]string]
+		a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			items = core.NewSignalFunc(cx, base, nil)
+			return core.List{
+				TestID:        "list",
+				Style:         core.Style{Height: core.Pt(400)},
+				Count:         func() int { return len(items.Get()) },
+				Key:           func(i int) any { return items.Get()[i] },
+				EstimatedSize: 60,
+				Row: func(cx *core.Scope, r core.ListRow) core.Node {
+					return core.View{
+						Style:    core.Style{Height: core.Pt(60)},
+						Children: []core.Node{core.Text{ContentFunc: func() string { return items.Get()[r.Index()] }}},
+					}
+				},
+			}
+		}, nsgotest.Size(300, 400))
+
+		a.ScrollTo("id:list", core.Point{Y: 300})
+		a.Settle()
+		// Promote first visible row "F" (index 5) to index 0; neighbor "G" stays at index 6.
+		items.Set([]string{"F", "A", "B", "C", "D", "E", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T"})
+		a.Settle()
+		list := a.Find("id:list")
+		if list.Offset.Y != 300 {
+			t.Fatalf("after promoting F to 0: offset.Y = %v, want 300", list.Offset.Y)
+		}
+	})
+}
