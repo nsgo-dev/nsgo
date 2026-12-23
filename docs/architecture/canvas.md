@@ -116,7 +116,7 @@ Android uses `Canvas.drawVertices` with a bitmap shader. Apple, Linux, Windows, 
 
 | Target | Plays into | Composites | Shadows | Conic gradients | Stroked text |
 | --- | --- | --- | --- | --- | --- |
-| macOS, iOS | Core Graphics | Blend modes; operators that clear outside the shape draw in a transparency layer | Core Graphics's | `CGContextDrawConicGradient` from macOS 14 and iOS 17, wedges before | CoreText in the stroke drawing mode |
+| macOS, iOS | Core Graphics | Blend modes; operators that clear outside the shape draw in a transparency layer | Core Graphics's, whose lengths are the context's base space: points in a content layer, pixels in a bitmap or `CGLayer` | `CGContextDrawConicGradient` from macOS 14 and iOS 17, wedges before | CoreText in the stroke drawing mode |
 | Web | A 2D `<canvas>` | `globalCompositeOperation` | The canvas's, scaled to its pixels | `createConicGradient` | `strokeText` |
 | Windows | Direct2D, through an offscreen bitmap when the drawing composites or clears | Direct2D's composite and blend effects | A command list through the shadow effect | A bitmap brush of the sweep | DirectWrite outlines, through a text renderer written in Go |
 | Linux | Cairo | Cairo's operators | An alpha mask blurred with a box blur | A mesh pattern | Pango's layout path |

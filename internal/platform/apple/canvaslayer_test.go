@@ -31,7 +31,7 @@ func TestCanvasLayerDrawsWhatAFullReplayDoes(t *testing.T) {
 				ctx, img := bitmap(s.Width, s.Height)
 				defer Release(ctx)
 				DrawTopDown(ctx, h, true, func(baseUp bool) {
-					host := CanvasHost{Ratio: canvastest.Scale, BaseUp: baseUp}
+					host := CanvasHost{Ratio: canvastest.Scale, BaseUp: baseUp, shadowScale: canvastest.Scale}
 					if !over {
 						Play(ctx, d, d.Ops, host)
 						return

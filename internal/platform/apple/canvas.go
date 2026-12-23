@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"cmp"
 	"context"
 	"image"
 	"math"
@@ -264,6 +265,11 @@ type CanvasHost struct {
 	Redraw func()
 	Owner  any
 	BaseUp bool
+	// shadowScale is the units of the context's base space a point, which
+	// Core Graphics measures shadows in whatever the transform: 0 for 1, as
+	// Core Animation scales a content layer's base space to points, and the
+	// pixels a point in a bitmap or CGLayer, whose base space is its pixels.
+	shadowScale float64
 	// image resolves a windowless render's images without the view cache.
 	image func(driver.ImageSource, float64) *loadedImage
 }
@@ -567,7 +573,8 @@ func (p *player) play(at int) {
 			cgContextSetBlendMode(ctx, blendModes[op.Composite])
 		}
 	case driver.DrawShadow:
-		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X), f(op.Y), p.host.BaseUp), f(op.R), p.cgColor(op.Color))
+		k := cmp.Or(p.host.shadowScale, 1)
+		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X)*k, f(op.Y)*k, p.host.BaseUp), f(op.R)*k, p.cgColor(op.Color))
 		p.st().shadow = op.Color&0xff != 0
 	case driver.DrawClear:
 		cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))

@@ -64,10 +64,10 @@ func NewCanvasLayer(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split d
 		Release(ref)
 		return nil
 	}
-	// Top down, in points; the layer's base space points up.
+	// Top down, in points; the layer's base space points up, in pixels.
 	cgContextTranslateCTM(lc, 0, float64(ph))
 	cgContextScaleCTM(lc, scale, -scale)
-	host.BaseUp = true
+	host.BaseUp, host.shadowScale = true, scale
 	p := newPlayer(lc, d, ops[:split.At], driver.CanvasSplit{}, host)
 	p.run()
 	if p.waited {

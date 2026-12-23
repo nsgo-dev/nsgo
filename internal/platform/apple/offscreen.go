@@ -123,7 +123,7 @@ func offscreenImage(src driver.ImageSource, host CanvasHost) (img uintptr, width
 	if off.Drawing != nil {
 		ops = off.Drawing.Ops
 	}
-	subHost := CanvasHost{Ratio: scale, Redraw: host.Redraw, Owner: host.Owner, BaseUp: true}
+	subHost := CanvasHost{Ratio: scale, Redraw: host.Redraw, Owner: host.Owner, BaseUp: true, shadowScale: scale}
 	p := newPlayer(ctx, off.Drawing, ops, driver.CanvasSplit{}, subHost)
 	p.run()
 	offscreenRenders.Add(1)
@@ -205,7 +205,7 @@ func RasterizeDrawing(d *driver.Drawing, width, height, scale float64) uintptr {
 	// Top down in logical points; the bitmap context's base space points up.
 	cgContextTranslateCTM(ctx, 0, float64(ph))
 	cgContextScaleCTM(ctx, float64(pw)/width, -float64(ph)/height)
-	p := newPlayer(ctx, d, d.Ops, driver.CanvasSplit{}, CanvasHost{Ratio: scale, BaseUp: true})
+	p := newPlayer(ctx, d, d.Ops, driver.CanvasSplit{}, CanvasHost{Ratio: scale, BaseUp: true, shadowScale: scale})
 	p.run()
 	img := cgBitmapContextCreateImage(ctx)
 	Release(ctx)
