@@ -437,9 +437,14 @@ type window struct {
 	// windowMove is a press on a window drag region that has not moved the window yet (input.go).
 	windowMove *windowMove
 	// selecting is the selection of an area, and selected the texts
-	// that highlight a part of it (selection.go).
-	selecting *textselect.Selection
-	selected  []*view
+	// that highlight a part of it (selection.go). selectingActive records
+	// whether the root window has been active since the drag started, so
+	// losing focus ends the drag while initial X11 state notifications before
+	// focus arrives do not abort it.
+	selecting           *textselect.Selection
+	selected            []*view
+	selectionAutoScroll *selectionAutoScroll
+	selectingActive     bool
 	// forced is the appearance an embedded view's app forces, scoped the
 	// one its controls show in, by schemeProvider under the surface's
 	// name (scheme.go).
@@ -1512,6 +1517,7 @@ func (w *window) shutdown(forced bool) {
 		fn(w)
 	}
 	w.closeDockMenu()
+	w.stopSelectionAutoScroll()
 	w.stopDeadline()
 	if w.ticking {
 		gtkWidgetRemoveTickCallback(w.surface, w.tickID)
@@ -1563,6 +1569,7 @@ func (w *window) releaseSurface() {
 	}
 	w.releasing = true
 	w.closing.Store(true)
+	w.stopSelectionAutoScroll()
 	w.clearDragOut()
 	w.clearValueDropController()
 	w.stopMemoryPressure()
@@ -2635,6 +2642,14 @@ func (w *window) delete(v *view) {
 	}
 	if w.wheelTaker == v {
 		w.wheelTaker = nil
+	}
+	if s := w.selectionAutoScroll; s != nil {
+		if s.active == v {
+			s.active = nil
+		}
+		if s.source == v {
+			w.stopSelectionAutoScroll()
+		}
 	}
 	v.detach()
 	for _, c := range v.children {

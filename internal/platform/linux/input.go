@@ -576,6 +576,15 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: g.velocity, Pointer: g.pointer})
 }
 
+func dragCancelCallback(gesture, sequence, data uintptr) {
+	w := windowOf(data)
+	if w == nil || w.ignoreTestInput() {
+		return
+	}
+	w.windowMove = nil
+	w.selectUp()
+}
+
 // cancelPan cancels an in-progress pan when the window loses focus, reporting
 // GestureCancelled if the pan had already activated.
 func (w *window) cancelPan() {
@@ -1043,6 +1052,7 @@ func (w *window) setupPointerInputs(widget, handle uintptr) {
 	gSignalConnect(drag, "drag-begin", cbDragBegin, handle)
 	gSignalConnect(drag, "drag-update", cbDragUpdate, handle)
 	gSignalConnect(drag, "drag-end", cbDragEnd, handle)
+	gSignalConnect(drag, "cancel", cbDragCancel, handle)
 	gtkWidgetAddController(widget, drag)
 
 	zoom := gtkGestureZoomNew()
@@ -2043,6 +2053,7 @@ const (
 	gdkButtonPress   = 2
 	gdkButtonRelease = 3
 	gdkScrollEvent   = 15
+	gdkGrabBroken    = 16
 	gdkTouchBegin    = 17
 	gdkTouchpadHold  = 28
 	gdkScrollSmooth  = 4
@@ -2086,6 +2097,10 @@ func (w *window) shield(event uintptr) bool {
 
 func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 	typ := gdkEventGetEventType(event)
+	if typ == gdkGrabBroken {
+		w.selectUp()
+		return false
+	}
 	if typ == gdkTouchBegin {
 		w.engine.InputModality(driver.ModalityPointer)
 		w.shieldScroll.reset()

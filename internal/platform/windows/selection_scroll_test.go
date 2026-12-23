@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
 )
 
 func selectionScrollFixture() (*window, *view, *view) {
@@ -151,11 +152,11 @@ func TestSelectionScrollClippedPort(t *testing.T) {
 }
 
 func TestSelectionEdgeSpeed(t *testing.T) {
-	if selectionEdgeSpeed(50, 100) != 0 || selectionEdgeSpeed(0, 0) != 0 || selectionEdgeSpeed(0, -1) != 0 {
+	if textselect.EdgeSpeed(50, 100) != 0 || textselect.EdgeSpeed(0, 0) != 0 || textselect.EdgeSpeed(0, -1) != 0 {
 		t.Error("interior or empty viewport has edge speed")
 	}
-	near, far := selectionEdgeSpeed(-1, 100), selectionEdgeSpeed(-1000, 100)
-	if near >= 0 || far >= near || far != -4000 || selectionEdgeSpeed(101, 100) != -near {
-		t.Errorf("edge ramp: near=%g far=%g opposite=%g", near, far, selectionEdgeSpeed(101, 100))
+	near, far := textselect.EdgeSpeed(-1, 100), textselect.EdgeSpeed(-1000, 100)
+	if near >= 0 || far >= near || far != -4000 || textselect.EdgeSpeed(101, 100) != -near {
+		t.Errorf("edge ramp: near=%g far=%g opposite=%g", near, far, textselect.EdgeSpeed(101, 100))
 	}
 }

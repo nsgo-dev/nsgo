@@ -556,6 +556,9 @@ func (w *window) tick(at time.Time, fromFrameClock bool) {
 	if w.stepCaption(now) {
 		running = true
 	}
+	if w.stepSelectionAutoScroll(now) {
+		running = true
+	}
 	if w.frameWanted.Swap(false) && w.engine != nil {
 		w.engine.FrameAt(at)
 	}

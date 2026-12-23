@@ -95,6 +95,9 @@ func (w *window) listSelection() {
 	sl := w.selecting
 	area := w.view(sl.Area)
 	sl.Texts = sl.Texts[:0]
+	if area == nil {
+		return
+	}
 	var walk func(v *view)
 	walk = func(v *view) {
 		if v.viewStyle().Hidden {
@@ -127,7 +130,9 @@ func (w *window) showSelection() {
 	for _, v := range w.selected {
 		if _, ok := ranges[v.id]; !ok && !v.deleted {
 			v.selStart, v.selEnd = 0, 0
-			gtkWidgetQueueDraw(v.widget)
+			if v.widget != 0 {
+				gtkWidgetQueueDraw(v.widget)
+			}
 		}
 	}
 	w.selected = w.selected[:0]
@@ -135,7 +140,9 @@ func (w *window) showSelection() {
 		if v := w.view(id); v != nil {
 			if v.selStart != r.Start || v.selEnd != r.End {
 				v.selStart, v.selEnd = r.Start, r.End
-				gtkWidgetQueueDraw(v.widget)
+				if v.widget != 0 {
+					gtkWidgetQueueDraw(v.widget)
+				}
 			}
 			w.selected = append(w.selected, v)
 		}
@@ -170,6 +177,9 @@ func (w *window) selectPress(p driver.Point, mods driver.Modifiers, clicks int) 
 	}
 	w.listSelection()
 	w.selecting.Press(p, clicks, mods.Shift, onLink)
+	w.stopSelectionAutoScroll()
+	w.selectingActive = windowActive(w.rootWindow())
+	w.selectionAutoScroll = &selectionAutoScroll{source: w.selectionSourceAt(p), point: p}
 	w.showSelection()
 	return !w.selecting.OnLink, w.selecting.OnLink
 }
@@ -194,6 +204,7 @@ func (w *window) selectDrag(p driver.Point) bool {
 	}
 	if selects {
 		w.showSelection()
+		w.autoScrollSelection(p)
 	}
 	return true
 }
@@ -201,6 +212,8 @@ func (w *window) selectDrag(p driver.Point) bool {
 // selectUp ends a selection's drag; the release of a press on a link that
 // never dragged goes on to the link.
 func (w *window) selectUp() {
+	w.selectingActive = false
+	w.stopSelectionAutoScroll()
 	if w.selecting != nil {
 		w.selecting.Release()
 	}
@@ -263,6 +276,12 @@ func (w *window) refreshSelection() {
 	w.listSelection()
 	sl.Model.TextsChanged(sl)
 	w.showSelection()
+	if s := w.selectionAutoScroll; s != nil && s.ticking {
+		if v, _ := w.selectionScrollTarget(s.source, s.point, textselect.AutoScrollProbeInterval); v == nil {
+			s.ticking = false
+			w.setSelectionAutoScrollActive(nil)
+		}
+	}
 }
 
 // surfaceBoundsOf is surfaceBounds for a view that may be gone.
@@ -274,6 +293,8 @@ func (w *window) surfaceBoundsOf(v *view) (driver.Bounds, bool) {
 }
 
 func (w *window) clearSelection() {
+	w.selectingActive = false
+	w.stopSelectionAutoScroll()
 	if w.selecting == nil {
 		return
 	}

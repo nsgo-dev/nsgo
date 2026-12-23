@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/textselect"
 )
 
 // selectionAutoScroll belongs to one press. Keep its original view so an area
@@ -36,7 +37,7 @@ func (w *window) autoScrollSelection(p driver.Point) {
 			s.ticking = false
 			return false
 		}
-		dt := min(now.Sub(last), 50*time.Millisecond)
+		dt := min(now.Sub(last), textselect.AutoScrollMaxDelta)
 		last = now
 		if dt <= 0 {
 			return true
@@ -58,76 +59,29 @@ func (w *window) autoScrollSelection(p driver.Point) {
 	})
 }
 
+func (w *window) selectionScrollTree() textselect.ScrollTree[*view] {
+	return textselect.ScrollTree[*view]{
+		Parent:        func(v *view) (*view, bool) { return v.parent, v.parent != nil },
+		Deleted:       func(v *view) bool { return v.deleted },
+		IsScroll:      func(v *view) bool { return v.kind == driver.KindScroll },
+		Style:         func(v *view) *driver.ViewStyle { return v.viewStyle() },
+		Config:        func(v *view) *driver.ScrollConfig { return v.scrollConfig() },
+		Offset:        func(v *view) driver.Point { return v.offset },
+		ClampOffset:   func(v *view, offset driver.Point) driver.Point { return v.clampOffset(offset, false) },
+		SurfaceBounds: w.surfaceBounds,
+	}
+}
+
 // selectionScrollTarget chooses the innermost ancestor that can move toward
 // the pointer. A clipped inner view uses its visible port, and an exhausted
 // one leaves an outer scroll view a chance to move at its own edge.
 func (w *window) selectionScrollTarget(source *view, p driver.Point, dt time.Duration) (*view, driver.Point) {
-	for v := source; v != nil; v = v.parent {
-		if v.deleted || v.viewStyle().Hidden {
-			return nil, driver.Point{}
-		}
-		if v.kind != driver.KindScroll || v.scrollConfig().Behavior.NoScroll {
-			continue
-		}
-		port, ok := w.selectionScrollPort(v)
-		if !ok {
-			continue
-		}
-		to := v.offset
-		seconds := float32(dt.Seconds())
-		if v.scrollConfig().Horizontal || v.scrollConfig().Zooms() {
-			to.X += driver.Points(selectionEdgeSpeed(float32(p.X)-port.left, port.right-port.left) * seconds)
-		}
-		if !v.scrollConfig().Horizontal || v.scrollConfig().Zooms() {
-			to.Y += driver.Points(selectionEdgeSpeed(float32(p.Y)-port.top, port.bottom-port.top) * seconds)
-		}
-		if to == v.offset {
-			continue
-		}
-		to = v.clampOffset(to, false)
-		if to != v.offset {
-			return v, to
-		}
-	}
-	return nil, driver.Point{}
+	return w.selectionScrollTree().ScrollTarget(source, p, dt)
 }
 
 // selectionScrollPort clips the viewport to the window and clipping ancestors.
 // Its coordinates match the surface-space text boxes used by listSelection.
 func (w *window) selectionScrollPort(v *view) (rectF, bool) {
-	b, attached := w.surfaceBounds(v)
-	if !attached {
-		return rectF{}, false
-	}
-	r := rectF{float32(b.Origin.X), float32(b.Origin.Y), float32(b.Origin.X + b.Size.Width), float32(b.Origin.Y + b.Size.Height)}
-	for a := v; a != nil; a = a.parent {
-		if a.deleted || a.viewStyle().Hidden {
-			return rectF{}, false
-		}
-		if a != v && a.parent != nil && a.kind != driver.KindScroll && !a.viewStyle().Clip {
-			continue
-		}
-		b, _ := w.surfaceBounds(a)
-		x, y, width, height, _ := a.viewStyle().ClipBox(b.Size)
-		left, top := float32(b.Origin.X)+float32(x), float32(b.Origin.Y)+float32(y)
-		r = r.intersect(rectF{left, top, left + float32(width), top + float32(height)})
-	}
-	return r, !r.empty()
-}
-
-// selectionEdgeSpeed follows the editor's edge-scroll shape: a 16-point band,
-// increasing from 12 to 64 points per 16 ms tick, expressed per second so it
-// follows the native frame clock independently of the display's refresh rate.
-func selectionEdgeSpeed(at, length float32) float32 {
-	if length <= 0 {
-		return 0
-	}
-	inner := min(float32(16), length/4)
-	past, direction := inner-at, float32(-1)
-	if at > length-inner {
-		past, direction = at-(length-inner), 1
-	} else if at >= inner {
-		return 0
-	}
-	return direction * (12 + min(past/(inner+80), 1)*52) * (1000 / 16.0)
+	port, ok := w.selectionScrollTree().ScrollPort(v)
+	return rectF{float32(port.Left), float32(port.Top), float32(port.Right), float32(port.Bottom)}, ok
 }

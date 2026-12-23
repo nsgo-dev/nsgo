@@ -730,9 +730,11 @@ func (w *window) hoverBars(at driver.Point) {
 }
 
 // showsBar reports whether v's scroll bar shows: while the pointer is
-// over v or drags the bar.
+// over v, drags the bar or autoscrolls a text selection.
 func (w *window) showsBar(v *view) bool {
-	return !v.scrollConfig().HideIndicator && (w.barDrag != nil && w.barDrag.v == v || slices.Contains(w.bars, v))
+	return !v.scrollConfig().HideIndicator && (w.barDrag != nil && w.barDrag.v == v ||
+		w.selectionAutoScroll != nil && w.selectionAutoScroll.active == v ||
+		slices.Contains(w.bars, v))
 }
 
 // pressBar starts dragging the scroll bar under at, if there is one.

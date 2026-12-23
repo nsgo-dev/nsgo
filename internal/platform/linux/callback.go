@@ -33,6 +33,7 @@ var (
 	cbDragBegin        uintptr
 	cbDragUpdate       uintptr
 	cbDragEnd          uintptr
+	cbDragCancel       uintptr
 	cbZoomChanged      uintptr
 	cbRotateChanged    uintptr
 	cbGestureEnd       uintptr
@@ -159,6 +160,7 @@ func init() {
 	cbDragBegin = newCallback(dragBeginCallback)
 	cbDragUpdate = newCallback(dragUpdateCallback)
 	cbDragEnd = newCallback(dragEndCallback)
+	cbDragCancel = newCallback(dragCancelCallback)
 	cbZoomChanged = newCallback(zoomChangedCallback)
 	cbRotateChanged = newCallback(rotateChangedCallback)
 	cbGestureEnd = newCallback(gestureEndCallback)

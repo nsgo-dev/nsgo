@@ -713,14 +713,20 @@ func activityCallback(object, pspec, data uintptr) {
 				w.pressBeyond()
 			}
 			// Keys and mouse buttons held come up in another window once this one is no longer active: an embedded surface's is the host's.
-			if !windowActive(w.rootWindow()) {
+			rootActive := windowActive(w.rootWindow())
+			if !rootActive {
 				w.releaseKeys()
 				w.aux.Cancel()
 				if !hasActiveValueDrag() {
 					w.releaseMouseButtons()
 					w.cancelPan()
 				}
-				w.selectUp()
+				if w.selectingActive {
+					w.selectingActive = false
+					w.selectUp()
+				}
+			} else {
+				w.selectingActive = true
 			}
 			if w.kind == driver.SurfacePanel && w.hideOnBlur && w.visible && w.focused && !active {
 				w.visible = false
