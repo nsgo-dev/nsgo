@@ -43,7 +43,7 @@ type Keybind struct {
 	Amount core.Points
 }
 
-// RightClickAction is what the view does on a secondary click. A program that captures the mouse takes it before these UI actions.
+// RightClickAction is what the view does on a secondary click. A program that captures the mouse takes it before these UI actions, unless MouseReportingBypass yields the click.
 type RightClickAction uint8
 
 const (

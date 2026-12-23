@@ -71,7 +71,7 @@ To encode or send named keystrokes programmatically (such as `"ctrl+shift+left"`
 
 ## Mouse and menus
 
-- Programs that ask for the mouse get clicks and drags; Shift still selects. `MouseReporting` returning false keeps the mouse for selection.
+- Programs that ask for the mouse get clicks and drags; Shift bypasses capture by default for selection and secondary-click actions. `MouseReporting` returning false disables mouse capture reactively, and `MouseReportingBypass` customizes which button events yield to the view and enclosing menus while capture is active.
 - `ReadOnly: true` shows the program's output without sending it keys, pastes, the mouse or the focus; selecting, copying, searching and scrolling still work.
 - Right-click opens Copy, Paste, Select All and Clear. `RightClickAction` changes it.
 - Programs can show images with the Kitty protocol; `Options.ImageLimit` caps their memory.

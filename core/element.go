@@ -81,7 +81,9 @@ type View struct {
 	// the app calling the function returned by Ref.LockPointer: Escape, focus
 	// loss, a refused request, or the view becoming hidden or detached.
 	OnPointerUnlock func()
-	// OnContextMenu receives a secondary click in the view.
+	// OnContextMenu receives a secondary click in the view. Calling
+	// ContextMenuEvent.Decline passes the event to the next enclosing view
+	// with OnContextMenu.
 	OnContextMenu func(ContextMenuEvent)
 	// OnTouch hears the fingers on the surface while one that went down
 	// on the view or inside it is down, from the innermost view out, after
@@ -476,7 +478,7 @@ type Text struct {
 	// 500 ms.
 	OnLongPress func(PressEvent)
 	// OnContextMenu receives a secondary click in the text, when no span under
-	// the pointer handles it itself.
+	// the pointer handles it itself or declines it.
 	OnContextMenu func(ContextMenuEvent)
 	OnLayout      func(Bounds)
 	// OnTextLayout receives the text's lines each time it is laid out

@@ -514,3 +514,33 @@ func TestStyledTerminalForwardsLabelFunc(t *testing.T) {
 		t.Fatalf("sink after update = id:%v (was %v) label:%q focused:%v", after.ID, before.ID, after.Props.Label, after.Focused)
 	}
 }
+
+func TestStyledTerminalForwardsMouseReportingBypass(t *testing.T) {
+	conn := newPipeConn()
+	term := newTestTerminal(t, conn)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return uiterminal.View{
+			Terminal: term,
+			TestID:   "term",
+			MouseReportingBypass: func(e core.MouseButtonEvent) bool {
+				return e.Button == core.MouseButtonRight && e.Modifiers.Control
+			},
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+		}
+	}, nsgotest.Size(480, 240), nsgotest.Environment(desktopLight))
+	term.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	app.WaitUntil(5*time.Second, func() bool {
+		v := app.Find("id:term-screen")
+		return v.Events.Has(nsgotest.EventContextMenu)
+	})
+
+	app.RightClick("id:term-screen")
+	if len(app.Query("role:menuitem")) != 0 {
+		t.Fatal("plain right-click opened menu while mouse tracking active")
+	}
+
+	app.KeyDown("ctrl")
+	app.RightClick("id:term-screen")
+	app.KeyUp("ctrl")
+	app.Find("role:menuitem Copy")
+}

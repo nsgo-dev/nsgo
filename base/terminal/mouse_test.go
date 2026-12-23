@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/terminal/internal/vt"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -674,4 +675,261 @@ func TestViewMouseTrackingDefaultCursor(t *testing.T) {
 	if got := app.Find(screen).ID; got != id {
 		t.Fatalf("hitView remounted during mouse tracking cursor updates: id=%d, want %d", got, id)
 	}
+}
+
+func TestMouseReportingSecondaryClickAndEnclosingContextMenu(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless regression coverage for mouse reporting bypass and context menu forwarding")
+	}
+
+	rightClickWith := func(app *nsgotest.App, point core.Point, key string, mods core.Modifiers) {
+		if key != "" {
+			app.KeyDown(key)
+		}
+		app.MouseDownAtWith("id:terminal-screen", point, core.MouseButtonRight, mods)
+		app.RightClickAt("id:terminal-screen", point)
+		app.MouseUpAtWith("id:terminal-screen", point, core.MouseButtonRight, mods)
+		if key != "" {
+			app.KeyUp(key)
+		}
+	}
+
+	t.Run("default Shift bypasses mouse reporting to enclosing base.ContextMenu", func(t *testing.T) {
+		conn := newRecordingConn()
+		term := newTerminal(t, Options{Conn: conn})
+		ref := &Ref{}
+		var outerEvents []core.ContextMenuEvent
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{
+				Style:         core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				OnContextMenu: func(e core.ContextMenuEvent) { outerEvents = append(outerEvents, e) },
+				Children: []core.Node{
+					base.ContextMenu{
+						Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+						Trigger: View{
+							Terminal: term, Ref: ref, TestID: "terminal",
+							RightClickAction: RightClickIgnore,
+							Style:            core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+						},
+						Children: []core.Node{
+							base.MenuItem{Label: "Enclosing menu", Children: []core.Node{core.Text{Content: "Enclosing menu"}}},
+						},
+					},
+				},
+			}
+		}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+		app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:terminal-screen")) == 1 && ref.v.cols > 0 })
+		point := mouseAt(app, ref, 4, 2)
+
+		// Mouse tracking off: plain right-click opens enclosing menu normally.
+		rightClickWith(app, point, "", core.Modifiers{})
+		app.Find("role:menuitem Enclosing menu")
+		mouseInput(t, app, term, conn, "")
+		app.Key("escape")
+		app.Settle()
+
+		// Enable mouse tracking: plain right-click goes to PTY and suppresses enclosing menu.
+		mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)
+		rightClickWith(app, point, "", core.Modifiers{})
+		mouseInput(t, app, term, conn, "\x1b[<2;5;3M\x1b[<2;5;3m")
+		if len(app.Query("role:menuitem")) != 0 || len(outerEvents) != 0 {
+			t.Fatalf("plain right-click under mouse tracking opened menu: items=%d outer=%d", len(app.Query("role:menuitem")), len(outerEvents))
+		}
+
+		// Shift+right-click skips PTY mouse reporting and opens enclosing base.ContextMenu.
+		rightClickWith(app, point, "shift", core.Modifiers{Shift: true})
+		app.Find("role:menuitem Enclosing menu")
+		mouseInput(t, app, term, conn, "")
+	})
+
+	t.Run("default Shift bypasses mouse reporting to enclosing core.View.OnContextMenu", func(t *testing.T) {
+		conn := newRecordingConn()
+		term := newTerminal(t, Options{Conn: conn})
+		ref := &Ref{}
+		var outerEvents []core.ContextMenuEvent
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{
+				Style:         core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				OnContextMenu: func(e core.ContextMenuEvent) { outerEvents = append(outerEvents, e) },
+				Children: []core.Node{
+					View{
+						Terminal: term, Ref: ref, TestID: "terminal",
+						RightClickAction: RightClickIgnore,
+						Style:            core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+					},
+				},
+			}
+		}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+		app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:terminal-screen")) == 1 && ref.v.cols > 0 })
+		mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)
+		point := mouseAt(app, ref, 3, 1)
+
+		rightClickWith(app, point, "", core.Modifiers{})
+		mouseInput(t, app, term, conn, "\x1b[<2;4;2M\x1b[<2;4;2m")
+		if len(outerEvents) != 0 {
+			t.Fatalf("plain right-click reached outer OnContextMenu: %+v", outerEvents)
+		}
+
+		rightClickWith(app, point, "shift", core.Modifiers{Shift: true})
+		mouseInput(t, app, term, conn, "")
+		if len(outerEvents) != 1 || !outerEvents[0].Modifiers.Shift {
+			t.Fatalf("Shift+right-click outer events = %+v, want 1 with Shift", outerEvents)
+		}
+	})
+
+	t.Run("default Shift bypasses mouse reporting to terminal RightClickAction", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			action RightClickAction
+		}{
+			{"context menu", RightClickContextMenu},
+			{"paste", RightClickPaste},
+			{"copy", RightClickCopy},
+			{"copy or paste", RightClickCopyOrPaste},
+			{"ignore without enclosing menu", RightClickIgnore},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				conn := newRecordingConn()
+				term := newTerminal(t, Options{Conn: conn})
+				term.Feed([]byte("hello world"))
+				ref := &Ref{}
+				var scope *core.Scope
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					scope = cx
+					return View{
+						Terminal: term, Ref: ref, TestID: "terminal",
+						RightClickAction: tc.action,
+						Style:            core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+					}
+				}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+				app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:terminal-screen")) == 1 && ref.v.cols > 0 })
+				app.Post(func() { scope.SetClipboard("pasted-text") })
+				app.Settle()
+
+				if tc.action == RightClickCopy {
+					app.Post(ref.SelectAll)
+					app.Settle()
+				}
+				mouseMode(app, term, "\x1b[?1000h\x1b[?1006h", true)
+				point := mouseAt(app, ref, 2, 0)
+
+				// Non-bypassed plain right-click goes strictly to PTY.
+				rightClickWith(app, point, "", core.Modifiers{})
+				mouseInput(t, app, term, conn, "\x1b[<2;3;1M\x1b[<2;3;1m")
+				if len(app.Query("role:menuitem")) != 0 {
+					t.Fatal("plain right-click opened terminal menu while mouse tracking active")
+				}
+
+				if tc.action == RightClickCopy {
+					// Mouse press cleared selection; re-select before bypassed copy.
+					app.Post(ref.SelectAll)
+					app.Settle()
+				}
+
+				// Bypassed Shift+right-click performs the configured RightClickAction.
+				rightClickWith(app, point, "shift", core.Modifiers{Shift: true})
+				switch tc.action {
+				case RightClickContextMenu:
+					app.Find("role:menuitem Copy")
+					mouseInput(t, app, term, conn, "")
+				case RightClickPaste, RightClickCopyOrPaste:
+					mouseInput(t, app, term, conn, "pasted-text")
+					if len(app.Query("role:menuitem")) != 0 {
+						t.Fatal("paste action also opened menu")
+					}
+				case RightClickCopy:
+					mouseInput(t, app, term, conn, "")
+					if !strings.Contains(app.Clipboard, "hello") {
+						t.Fatalf("bypassed RightClickCopy clipboard = %q, want hello", app.Clipboard)
+					}
+				case RightClickIgnore:
+					mouseInput(t, app, term, conn, "")
+					if len(app.Query("role:menuitem")) != 0 {
+						t.Fatal("RightClickIgnore without enclosing menu opened a menu")
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("custom MouseReportingBypass controls PTY delivery, motion, selection and enclosing menu", func(t *testing.T) {
+		conn := newRecordingConn()
+		term := newTerminal(t, Options{Conn: conn})
+		term.Feed([]byte("hello world"))
+		ref := &Ref{}
+		var seen []core.MouseButtonEvent
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.ContextMenu{
+				Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				Trigger: View{
+					Terminal: term, Ref: ref, TestID: "terminal",
+					RightClickAction: RightClickIgnore,
+					MouseReportingBypass: func(e core.MouseButtonEvent) bool {
+						// Verify Terminal lock is not held while calling the callback.
+						_ = term.Modes()
+						seen = append(seen, e)
+						return (e.Button == core.MouseButtonRight && e.Modifiers.Control) ||
+							(e.Button == core.MouseButtonLeft && e.Modifiers.Alt)
+					},
+					Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				},
+				Children: []core.Node{
+					base.MenuItem{Label: "Custom menu", Children: []core.Node{core.Text{Content: "Custom menu"}}},
+				},
+			}
+		}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+		app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:terminal-screen")) == 1 && ref.v.cols > 0 })
+		mouseMode(app, term, "\x1b[?1002h\x1b[?1006h", true)
+		point := mouseAt(app, ref, 2, 0)
+		moved := mouseAt(app, ref, 6, 0)
+
+		// Plain right-click: callback returns false -> goes to PTY, suppresses menu.
+		rightClickWith(app, point, "", core.Modifiers{})
+		mouseInput(t, app, term, conn, "\x1b[<2;3;1M\x1b[<2;3;1m")
+		if len(app.Query("role:menuitem")) != 0 {
+			t.Fatal("plain right-click opened menu")
+		}
+
+		// Shift+right-click: custom callback returns false -> Shift is NOT hardcoded; goes to PTY (code 6 = right|shift) and suppresses menu.
+		rightClickWith(app, point, "shift", core.Modifiers{Shift: true})
+		mouseInput(t, app, term, conn, "\x1b[<6;3;1M\x1b[<6;3;1m")
+		if len(app.Query("role:menuitem")) != 0 {
+			t.Fatal("Shift+right-click opened menu when custom MouseReportingBypass returned false")
+		}
+
+		// Ctrl+right-click with drag: callback returns true -> zero press/motion/release PTY reports and opens enclosing menu.
+		app.KeyDown("ctrl")
+		app.MouseDownAtWith("id:terminal-screen", point, core.MouseButtonRight, core.Modifiers{Control: true})
+		app.HoverAt("id:terminal-screen", moved)
+		app.RightClickAt("id:terminal-screen", point)
+		app.MouseUpAtWith("id:terminal-screen", moved, core.MouseButtonRight, core.Modifiers{Control: true})
+		app.KeyUp("ctrl")
+		app.Find("role:menuitem Custom menu")
+		mouseInput(t, app, term, conn, "")
+		app.Key("escape")
+		app.Settle()
+
+		// Left-click with Shift: custom callback returns false -> reported to PTY, does not select.
+		app.PressAtWith("id:terminal-screen", point, core.Modifiers{Shift: true})
+		app.PressAtWith("id:terminal-screen", point, core.Modifiers{Shift: true})
+		var selected bool
+		app.Post(func() { selected = ref.Selected() })
+		app.Settle()
+		if selected {
+			t.Fatal("Shift+left selected even though custom MouseReportingBypass returned false")
+		}
+
+		// Left-click with Alt: custom callback returns true -> bypasses PTY and selects text.
+		app.PressAtWith("id:terminal-screen", point, core.Modifiers{Alt: true})
+		app.PressAtWith("id:terminal-screen", point, core.Modifiers{Alt: true})
+		mouseInput(t, app, term, conn, "")
+		app.Post(func() { selected = ref.Selected() })
+		app.Settle()
+		if !selected {
+			t.Fatal("Alt+left did not select when custom MouseReportingBypass returned true")
+		}
+		if len(seen) == 0 {
+			t.Fatal("MouseReportingBypass was never invoked")
+		}
+	})
 }

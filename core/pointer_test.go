@@ -198,11 +198,130 @@ func TestPointerEventsCarryPositionsAndModifiers(t *testing.T) {
 		t.Fatalf("moves = %+v", moves)
 	}
 	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: n.id, Point: Point{X: 7, Y: 8}, Page: Point{X: 7, Y: 48}, Modifiers: Modifiers{Control: true}})
-	if len(menus) != 1 || menus[0] != (ContextMenuEvent{Point{X: 7, Y: 8}, Point{X: 7, Y: 48}, Modifiers{Control: true}}) {
+	if len(menus) != 1 || menus[0].Position != (Point{X: 7, Y: 8}) || menus[0].PagePosition != (Point{X: 7, Y: 48}) || menus[0].Modifiers != (Modifiers{Control: true}) {
 		t.Fatalf("menus = %+v", menus)
 	}
 	if !(driver.Event{Kind: driver.EventMouseMove}).Mergeable() {
 		t.Fatal("mouse moves do not merge")
+	}
+}
+
+func TestContextMenuDeclineBubblesToEnclosingViews(t *testing.T) {
+	// Zero-value ContextMenuEvent.Decline is a safe no-op.
+	(ContextMenuEvent{}).Decline()
+
+	type hit struct {
+		who string
+		pos Point
+		pg  Point
+		mod Modifiers
+	}
+	var hits []hit
+	declineInner := true
+	declineMid := true
+	declineSpan := true
+	declineText := true
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		record := func(who string, decline *bool) func(ContextMenuEvent) {
+			return func(e ContextMenuEvent) {
+				hits = append(hits, hit{who: who, pos: e.Position, pg: e.PagePosition, mod: e.Modifiers})
+				if decline != nil && *decline {
+					e.Decline()
+				}
+			}
+		}
+		return View{
+			TestID:        "outer",
+			Style:         Style{Padding: All(10)},
+			OnContextMenu: record("outer", nil),
+			Children: []Node{
+				View{
+					TestID:        "mid",
+					Style:         Style{Padding: All(15)},
+					OnContextMenu: record("mid", &declineMid),
+					Children: []Node{
+						View{
+							TestID:   "disabled-mid",
+							Disabled: func() bool { return true },
+							// Disabled intermediate ancestor is skipped when bubbling from an enabled child if ever reached;
+							// here we place a sibling enabled view below to test disabled skip separately.
+						},
+						View{
+							TestID:        "inner",
+							Style:         Style{Height: Pt(40)},
+							OnContextMenu: record("inner", &declineInner),
+						},
+					},
+				},
+				Text{
+					TestID:        "para",
+					OnContextMenu: record("text", &declineText),
+					Spans: []Span{
+						{Content: "see "},
+						{Content: "link", OnContextMenu: record("span", &declineSpan)},
+					},
+				},
+				Overlay{
+					Children: []Node{
+						View{
+							TestID:        "overlay-inner",
+							Style:         Style{Width: Pt(50), Height: Pt(50)},
+							OnContextMenu: record("overlay-inner", &declineInner),
+						},
+					},
+				},
+			},
+		}
+	})
+	h.commit()
+
+	// Inner declines -> mid declines -> outer handles, converting Position to each ancestor's space.
+	inner := h.find("inner")
+	mods := Modifiers{Shift: true}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: inner.id, Point: Point{X: 5, Y: 6}, Page: Point{X: 30, Y: 31}, Modifiers: mods})
+	if len(hits) != 3 || hits[0].who != "inner" || hits[1].who != "mid" || hits[2].who != "outer" {
+		t.Fatalf("decline chain hits = %+v, want inner -> mid -> outer", hits)
+	}
+	if hits[0].pos != (Point{X: 5, Y: 6}) || hits[1].pos != (Point{X: 20, Y: 21}) || hits[2].pos != (Point{X: 30, Y: 31}) {
+		t.Fatalf("converted local positions = %+v", hits)
+	}
+	for _, h := range hits {
+		if h.pg != (Point{X: 30, Y: 31}) || h.mod != mods {
+			t.Fatalf("bubbled event lost page/modifiers: %+v", h)
+		}
+	}
+
+	// Mid handles without declining -> stops before outer.
+	hits = nil
+	declineMid = false
+	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: inner.id, Point: Point{X: 5, Y: 6}, Page: Point{X: 30, Y: 31}, Modifiers: mods})
+	if len(hits) != 2 || hits[0].who != "inner" || hits[1].who != "mid" {
+		t.Fatalf("mid-handled hits = %+v, want inner -> mid", hits)
+	}
+
+	// Inner handles without declining -> stops immediately.
+	hits = nil
+	declineInner = false
+	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: inner.id, Point: Point{X: 5, Y: 6}, Page: Point{X: 30, Y: 31}})
+	if len(hits) != 1 || hits[0].who != "inner" {
+		t.Fatalf("inner-handled hits = %+v, want inner only", hits)
+	}
+
+	// Span declines -> Text.OnContextMenu -> declines -> outer handles.
+	hits = nil
+	para := h.find("para")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: para.id, Index: 5, Point: Point{X: 12, Y: 4}, Page: Point{X: 22, Y: 54}})
+	if len(hits) != 3 || hits[0].who != "span" || hits[1].who != "text" || hits[2].who != "outer" {
+		t.Fatalf("span decline chain hits = %+v, want span -> text -> outer", hits)
+	}
+
+	// Declining inside a hoisted overlay does not leak to outer views behind the overlay.
+	hits = nil
+	declineInner = true
+	overlayInner := h.find("overlay-inner")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: overlayInner.id, Point: Point{X: 4, Y: 4}, Page: Point{X: 4, Y: 4}})
+	if len(hits) != 1 || hits[0].who != "overlay-inner" {
+		t.Fatalf("overlay decline leaked to background: %+v", hits)
 	}
 }
 

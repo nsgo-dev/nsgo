@@ -25,6 +25,13 @@ func (v *view) mouseEnabled() bool {
 	return !v.p.ReadOnly && (v.p.MouseReporting == nil || v.p.MouseReporting())
 }
 
+func (v *view) mouseBypass(e core.MouseButtonEvent) bool {
+	if v.p.MouseReportingBypass != nil {
+		return v.p.MouseReportingBypass(e)
+	}
+	return e.Modifiers.Shift
+}
+
 type wheelTarget uint8
 
 const (
@@ -139,8 +146,8 @@ func (v *view) hitView() core.Node {
 			props.OnWheel = v.wheel
 			props.WheelNotchesOnly = st.wheel == wheelScrollback
 			if st.wheel == wheelMouse {
-				// A program's right click must not also open an app menu.
-				props.OnContextMenu = func(core.ContextMenuEvent) {}
+				// A program's right click must not also open a menu unless bypassed.
+				props.OnContextMenu = v.contextMenu
 			}
 			element.Set(props)
 		})
@@ -214,12 +221,46 @@ func (v *view) reportMouse(action vt.MouseAction, button int, mods core.Modifier
 	return false
 }
 
+func (v *view) contextMenu(e core.ContextMenuEvent) {
+	t := v.t
+	if t == nil || !v.mouseEnabled() {
+		e.Decline()
+		return
+	}
+	t.mu.Lock()
+	tracking := t.term != nil && t.term.MouseTracking()
+	t.mu.Unlock()
+	if !tracking {
+		e.Decline()
+		return
+	}
+	btn := core.MouseButtonEvent{
+		Position:     e.Position,
+		PagePosition: e.PagePosition,
+		Modifiers:    e.Modifiers,
+		Button:       core.MouseButtonRight,
+		Clicks:       1,
+		Pointer:      core.PointerMouse,
+		Pressure:     0.5,
+	}
+	if v.mouseBypass(btn) {
+		e.Decline()
+	}
+}
+
 func (v *view) mouseDown(e core.MouseButtonEvent) {
 	enabled := v.mouseEnabled()
 	t := v.t
-	if t == nil || !enabled || e.Modifiers.Shift {
+	if t == nil || !enabled {
 		return
 	}
+	t.mu.Lock()
+	tracking := t.term != nil && t.term.MouseTracking()
+	t.mu.Unlock()
+	if !tracking {
+		return
+	}
+	bypassed := v.mouseBypass(e)
 	var dropped bool
 	defer func() {
 		if dropped {
@@ -231,11 +272,22 @@ func (v *view) mouseDown(e core.MouseButtonEvent) {
 	if t.term == nil || !t.term.MouseTracking() {
 		return
 	}
+	if bypassed {
+		if e.Button < 8 {
+			v.mouseBypassed |= 1 << e.Button
+		}
+		return
+	}
+	if e.Button < 8 {
+		v.mouseBypassed &^= 1 << e.Button
+	}
 	col, row, _, _ := v.cellAt(e.Position)
 	if e.Button == core.MouseButtonLeft && v.opensLinks(e.Modifiers) && v.linkAt(col, row).url != "" {
 		return
 	}
-	v.mouseHeld |= 1 << e.Button
+	if e.Button < 8 {
+		v.mouseHeld |= 1 << e.Button
+	}
 	dropped = v.reportMouse(vt.MousePress, mouseButton(e.Button), e.Modifiers, e.Position)
 	if v.setSelectionLocked(nil) {
 		t.redraw()
@@ -255,7 +307,10 @@ func (v *view) mouseUp(e core.MouseButtonEvent) {
 	}()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if v.mouseHeld&(1<<e.Button) == 0 {
+	if e.Button < 8 {
+		v.mouseBypassed &^= 1 << e.Button
+	}
+	if e.Button >= 8 || v.mouseHeld&(1<<e.Button) == 0 {
 		return
 	}
 	v.mouseHeld &^= 1 << e.Button
@@ -265,21 +320,43 @@ func (v *view) mouseUp(e core.MouseButtonEvent) {
 func (v *view) reportMotion(e core.MouseEvent) {
 	enabled := v.mouseEnabled()
 	t := v.t
-	if t == nil || !enabled || e.Modifiers.Shift {
+	if t == nil || !enabled {
+		return
+	}
+	t.mu.Lock()
+	tracking := t.term != nil && t.term.MouseTracking()
+	held := v.mouseHeld
+	bypassedMask := v.mouseBypassed
+	t.mu.Unlock()
+	if !tracking {
+		return
+	}
+	button := e.PressedButton
+	if button != core.MouseButtonNone {
+		if button < 8 && bypassedMask&(1<<button) != 0 {
+			return
+		}
+	} else if bypassedMask != 0 {
+		return
+	}
+	if button == core.MouseButtonNone {
+		for b := core.MouseButtonLeft; b <= core.MouseButtonForward; b++ {
+			if held&(1<<b) != 0 {
+				button = b
+				break
+			}
+		}
+	}
+	alreadyHeld := button != core.MouseButtonNone && button < 8 && held&(1<<button) != 0
+	if !alreadyHeld && v.mouseBypass(core.MouseButtonEvent{
+		Position: e.Position, PagePosition: e.PagePosition, Modifiers: e.Modifiers,
+		Button: button, PointerState: e.PointerState,
+	}) {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.term != nil && t.term.MouseTracking() {
-		button := e.PressedButton
-		if button == core.MouseButtonNone {
-			for b := core.MouseButtonLeft; b <= core.MouseButtonForward; b++ {
-				if v.mouseHeld&(1<<b) != 0 {
-					button = b
-					break
-				}
-			}
-		}
 		v.reportMouse(vt.MouseMotion, mouseButton(button), e.Modifiers, e.Position)
 	}
 }

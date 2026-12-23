@@ -107,8 +107,10 @@ type View struct {
 	MenuItemStyle     core.Style
 	MenuItemStyleFunc func() core.Style
 	MenuItemLeading   func(cx *core.Scope, action Action) core.Node
-	// MouseReporting allows programs to capture the mouse when they request it; nil means true. Turning it off leaves selection and scrolling to the view. Shift also bypasses mouse capture for selection.
+	// MouseReporting allows programs to capture the mouse when they request it; nil means true. Turning it off leaves selection and scrolling to the view. Shift also bypasses mouse capture unless MouseReportingBypass overrides it.
 	MouseReporting func() bool
+	// MouseReportingBypass, when set, reports whether a mouse button event is handled by the terminal view or an enclosing menu instead of being reported to the program while mouse reporting is active. When nil, Shift bypasses mouse reporting.
+	MouseReportingBypass func(core.MouseButtonEvent) bool
 	// MouseScrollMultiplier scales wheel reports and alternate-screen arrow keys, separately for touchpads and discrete wheels, and the scrollback lines a wheel's notch moves (Discrete). A touchpad scrolls the scrollback natively.
 	MouseScrollMultiplier MouseScrollMultiplier
 	// Class is Tailwind CSS classes, as core.View's, under Style.
@@ -362,8 +364,10 @@ type view struct {
 	// Guarded by the terminal's mu.
 	keys  *vt.KeyEncoder
 	mouse *vt.MouseEncoder
-	// mouseHeld are the buttons whose press was reported to the program.
+	// mouseHeld are the buttons whose press was reported to the program;
+	// mouseBypassed are the buttons whose press bypassed mouse reporting.
 	mouseHeld      uint8
+	mouseBypassed  uint8
 	wheelX, wheelY float64
 	gesture        *vt.Gesture
 	selecting      bool
@@ -1561,6 +1565,17 @@ func (v *view) pressDown(e core.PressEvent) {
 	if t == nil {
 		return
 	}
+	tracking := false
+	if enabled {
+		t.mu.Lock()
+		tracking = t.term != nil && t.term.MouseTracking()
+		t.mu.Unlock()
+	}
+	bypassed := tracking && v.mouseBypass(core.MouseButtonEvent{
+		Position: e.Position, PagePosition: e.PagePosition, Modifiers: e.Modifiers,
+		Button: core.MouseButtonLeft, Clicks: e.Clicks,
+		Pointer: core.PointerMouse, Pressure: 0.5,
+	})
 	needMain, needOverlay, selChanged, anySel := false, false, false, false
 	t.mu.Lock()
 	if t.term != nil {
@@ -1569,7 +1584,7 @@ func (v *view) pressDown(e core.PressEvent) {
 		switch {
 		case v.opensLinks(e.Modifiers) && v.linkAt(col, row).url != "":
 			v.pressedLink = v.linkAt(col, row).target()
-		case enabled && t.term.MouseTracking() && !e.Modifiers.Shift:
+		case enabled && t.term.MouseTracking() && !bypassed:
 		case e.Modifiers.Alt && !e.Modifiers.Control && !e.Modifiers.Platform && !e.Modifiers.Shift && !v.p.ReadOnly:
 			if _, _, inside := v.promptCell(e.Position); inside {
 				if _, ok := t.promptDistance(col, row); ok {

@@ -186,6 +186,15 @@ type ContextMenuEvent struct {
 	Position     Point
 	PagePosition Point
 	Modifiers    Modifiers
+	declined     *bool
+}
+
+// Decline leaves the context menu request unhandled so the next enclosing
+// view with OnContextMenu receives it.
+func (e ContextMenuEvent) Decline() {
+	if e.declined != nil {
+		*e.declined = true
+	}
 }
 
 func pressOf(e driver.Event) PressEvent {

@@ -4112,20 +4112,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	case driver.EventWheel:
 		t.wheel(n, ev)
 	case driver.EventContextMenu:
-		if in := n.input; in != nil {
-			in.edits = EditAction(ev.Count)
-		}
-		if !n.labelProps().Disabled {
-			if tn := n.text; tn != nil && len(tn.spans) > 0 {
-				if sp := tn.spanAt(ev.Index); sp != nil && sp.contextMenu != nil && sp.style.Visibility != VisibilityHidden {
-					t.within(n.owner, func() { sp.contextMenu(ContextMenuEvent{ev.Point, ev.Page, ev.Modifiers}) })
-					break
-				}
-			}
-			if h.contextMenu != nil {
-				t.within(n.owner, func() { h.contextMenu(ContextMenuEvent{ev.Point, ev.Page, ev.Modifiers}) })
-			}
-		}
+		t.dispatchContextMenu(n, ev)
 	case driver.EventPressOutside:
 		if n.hoist != nil && t.overlayOps != nil {
 			t.overlayOps.pressOutside(t, n, ev.Point)
@@ -4451,6 +4438,61 @@ func (t *Tree) wheel(n *node, ev driver.Event) bool {
 	}
 	e := WheelEvent{Position: ev.Point, Delta: ev.Delta, Modifiers: ev.Modifiers, Touchpad: ev.Precise, Phase: ev.Phase, Velocity: ev.Velocity}
 	return t.within2(n, func() bool { return fn(e) })
+}
+
+// dispatchContextMenu delivers EventContextMenu ev to n (checking any hit span
+// first) and, whenever a handler calls ContextMenuEvent.Decline, continues out
+// through enabled enclosing views with OnContextMenu up to any hoist boundary.
+func (t *Tree) dispatchContextMenu(n *node, ev driver.Event) {
+	if in := n.input; in != nil {
+		in.edits = EditAction(ev.Count)
+	}
+	if n.disabledInTree() {
+		return
+	}
+	declined := false
+	if tn := n.text; tn != nil && len(tn.spans) > 0 {
+		if sp := tn.spanAt(ev.Index); sp != nil && sp.contextMenu != nil && sp.style.Visibility != VisibilityHidden {
+			e := ContextMenuEvent{Position: ev.Point, PagePosition: ev.Page, Modifiers: ev.Modifiers, declined: &declined}
+			t.within(n.owner, func() { sp.contextMenu(e) })
+			if !declined {
+				return
+			}
+			if !n.alive() || n.disabledInTree() {
+				return
+			}
+		}
+	}
+	if fn := n.h.contextMenu; fn != nil {
+		declined = false
+		e := ContextMenuEvent{Position: ev.Point, PagePosition: ev.Page, Modifiers: ev.Modifiers, declined: &declined}
+		t.within(n.owner, func() { fn(e) })
+		if !declined {
+			return
+		}
+	} else if !declined {
+		return
+	}
+	if n.hoist != nil {
+		return
+	}
+	for p := n.nativeParent(); p != nil; p = p.nativeParent() {
+		if !p.alive() {
+			return
+		}
+		if !p.disabledInTree() && p.h.contextMenu != nil {
+			declined = false
+			e := ContextMenuEvent{Position: p.surfacePoint(ev.Page), PagePosition: ev.Page, Modifiers: ev.Modifiers, declined: &declined}
+			fn := p.h.contextMenu
+			t.within(p.owner, func() { fn(e) })
+			if !declined {
+				return
+			}
+		}
+		if p.hoist != nil {
+			return
+		}
+	}
 }
 
 func (t *Tree) keyDown(ev driver.Event) bool {

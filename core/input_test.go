@@ -546,7 +546,7 @@ func TestInputContextMenuReplacesThePlatformsOnlyWhenSet(t *testing.T) {
 	own := h.find("own")
 	h.tree.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: own.id, Point: Point{X: 3, Y: 4}, Page: Point{X: 3, Y: 34},
 		Count: uint32(EditCopy | EditPaste | EditUndo)})
-	if len(menus) != 1 || menus[0] != (ContextMenuEvent{Position: Point{X: 3, Y: 4}, PagePosition: Point{X: 3, Y: 34}}) {
+	if len(menus) != 1 || menus[0].Position != (Point{X: 3, Y: 4}) || menus[0].PagePosition != (Point{X: 3, Y: 34}) || menus[0].Modifiers != (Modifiers{}) {
 		t.Fatalf("menus = %+v", menus)
 	}
 	if got := ref.EditActions(); got != EditCopy|EditPaste|EditUndo {

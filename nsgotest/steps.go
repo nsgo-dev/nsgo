@@ -450,6 +450,7 @@ func (a *App) half(selector string, kind driver.EventKind) {
 	ev.Kind = kind
 	if kind == driver.EventContextMenu {
 		ev.Count = 0
+		ev.Modifiers = a.mergeHeldModifiers(ev.Modifiers)
 		if v == match && v.Kind == KindText {
 			ev.Index = index
 		}
@@ -624,6 +625,7 @@ func (a *App) RightClickAt(selector string, at driver.Point) {
 	ev := a.pressEvent(v, page)
 	ev.Kind = driver.EventContextMenu
 	ev.Count = 0
+	ev.Modifiers = a.mergeHeldModifiers(ev.Modifiers)
 	if v.Kind == KindText && len(v.Spans) > 0 {
 		ev.Index = idx
 	}
