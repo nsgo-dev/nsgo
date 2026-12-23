@@ -462,6 +462,9 @@ func (d *decor) layoutShape(layer objc.ID, w, h float64, radii driver.Corners) {
 	}
 	drop(&d.cover)
 	d.covers = vs.Background
+	if wasRimmed {
+		setLayerColor(layer, selSetBorderColor, vs.BorderColor)
+	}
 	// Shapes draw the corners: the layer's own background and border
 	// would show square corners.
 	layer.Send(selSetCornerRadius, 0.0)
