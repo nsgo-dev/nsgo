@@ -403,13 +403,19 @@ func (c *codeCursor) outside(i int) bool {
 // \[…\]) too, and the start and length of an opening backtick run nothing
 // closes, its start -1 when there is none.
 func inlineCode(text string, tex bool) (spans [][2]int, open, openLen int) {
+	var texCache texEndCache
+	if tex {
+		texCache = newTexEndCache()
+	}
 	for i := 0; i < len(text); {
 		switch text[i] {
 		case '\\':
-			if end, ok := texEnd(text, i); tex && ok {
-				spans = append(spans, [2]int{i, end})
-				i = end
-				continue
+			if tex {
+				if end, ok := texCache.end(text, i); ok {
+					spans = append(spans, [2]int{i, end})
+					i = end
+					continue
+				}
 			}
 			i += 2
 			continue
@@ -444,7 +450,11 @@ func inlineCode(text string, tex bool) (spans [][2]int, open, openLen int) {
 // closeTeX closes a TeX formula left open (`\(x`, `\[` and lines of
 // it), or removes its opener while nothing follows it.
 func closeTeX(text string) string {
+	if !strings.Contains(text, `\(`) && !strings.Contains(text, `\[`) {
+		return text
+	}
 	code := newCodeCursor(text, false)
+	texCache := newTexEndCache()
 	for i := 0; i < len(text); {
 		if !code.outside(i) || text[i] != '\\' {
 			i++
@@ -454,7 +464,7 @@ func closeTeX(text string) string {
 			i += 2
 			continue
 		}
-		if end, ok := texEnd(text, i); ok {
+		if end, ok := texCache.end(text, i); ok {
 			i = end
 			continue
 		}
@@ -490,6 +500,9 @@ func closeTeX(text string) string {
 // `[text](partial`, as their text, and removes images and footnote
 // references not finished.
 func removeLinks(text string) string {
+	if strings.IndexByte(text, '[') < 0 {
+		return text
+	}
 	code := newCodeCursor(text, true)
 	var remove [][2]int
 	var brackets []int
@@ -607,6 +620,9 @@ func removeTag(text string) string {
 // marker with nothing after it yet is removed instead. `$5` opens
 // nothing.
 func closeMarkers(text string) string {
+	if strings.IndexAny(text, "*_~$`") < 0 {
+		return text
+	}
 	code := newCodeCursor(text, true)
 	openCode, openLen := code.open, code.openLen
 	// A run of markers at the end after a space opens nothing yet (`a **`):

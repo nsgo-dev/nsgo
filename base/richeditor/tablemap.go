@@ -1,6 +1,7 @@
 package richeditor
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -94,6 +95,12 @@ type TableMap struct {
 	Width, Height int
 	Map           []int
 	problems      []tableProblem
+	// rects is each unique cell in row-major first-sight order; rectsByPos
+	// is sorted by Pos (aliased to rects when already sorted, the common case).
+	rects      []CellRect
+	rectsByPos []CellRect
+	colWidths  []float64
+	hasColW    bool
 }
 
 var (
@@ -139,26 +146,28 @@ func TableMapOf(table *Node) *TableMap {
 }
 
 func findWidth(table *Node) int {
+	height := table.ChildCount()
 	width := 0
-	hasRowSpan := false
-	for row := range table.ChildCount() {
-		rowNode := table.Child(row)
-		rowWidth := 0
-		if hasRowSpan {
-			for j := range row {
-				prev := table.Child(j)
-				for i := range prev.ChildCount() {
-					if cell := prev.Child(i); j+rowspan(cell) > row {
-						rowWidth += colspan(cell)
-					}
-				}
-			}
+	var carryDiff []int
+	activeCarry := 0
+	for row := range height {
+		if carryDiff != nil {
+			activeCarry += carryDiff[row]
 		}
+		rowNode := table.Child(row)
+		rowWidth := activeCarry
 		for i := range rowNode.ChildCount() {
 			cell := rowNode.Child(i)
-			rowWidth += colspan(cell)
-			if rowspan(cell) > 1 {
-				hasRowSpan = true
+			cs := colspan(cell)
+			rowWidth += cs
+			if rs := rowspan(cell); rs > 1 && row+1 < height {
+				if carryDiff == nil {
+					carryDiff = make([]int, height+1)
+				}
+				carryDiff[row+1] += cs
+				if end := row + rs; end < height {
+					carryDiff[end] -= cs
+				}
 			}
 		}
 		width = max(width, rowWidth)
@@ -172,6 +181,9 @@ func computeMap(table *Node) *TableMap {
 	mapPos := 0
 	var problems []tableProblem
 	colWidths := make([]float64, max(width, 0)*2)
+	cachedWidths := make([]float64, max(width, 0))
+	var rects []CellRect
+	hasCollision := false
 	pos := 0
 	for row := range height {
 		rowNode := table.Child(row)
@@ -185,6 +197,11 @@ func computeMap(table *Node) *TableMap {
 			}
 			cell := rowNode.Child(i)
 			cs, rs, cw := colspan(cell), rowspan(cell), colwidth(cell)
+			cellLeft := 0
+			if width > 0 {
+				cellLeft = mapPos % width
+			}
+			cellBottom := min(row+rs, height)
 			for h := range rs {
 				if h+row >= height {
 					problems = append(problems, tableProblem{kind: "overlong_rowspan", pos: pos, n: rs - h})
@@ -195,6 +212,7 @@ func computeMap(table *Node) *TableMap {
 					if start+w < len(grid) && grid[start+w] == 0 {
 						grid[start+w] = pos
 					} else {
+						hasCollision = true
 						problems = append(problems, tableProblem{kind: "collision", row: row, pos: pos, n: cs - w})
 					}
 					if w < len(cw) && cw[w] != 0 {
@@ -205,6 +223,15 @@ func computeMap(table *Node) *TableMap {
 						} else if prev == cw[w] {
 							colWidths[index+1]++
 						}
+					}
+				}
+			}
+			if !hasCollision && width > 0 && cellBottom > row {
+				right := min(cellLeft+cs, width)
+				rects = append(rects, CellRect{Pos: pos, Rect: Rect{Left: cellLeft, Top: row, Right: right, Bottom: cellBottom}})
+				for w := 0; w < right-cellLeft && w < len(cw); w++ {
+					if cw[w] != 0 {
+						cachedWidths[cellLeft+w] = cw[w]
 					}
 				}
 			}
@@ -225,6 +252,14 @@ func computeMap(table *Node) *TableMap {
 		pos++
 	}
 	m := &TableMap{Width: width, Height: height, Map: grid, problems: problems}
+	if !hasCollision {
+		m.rects = rects
+		m.rectsByPos = rects
+		m.colWidths = cachedWidths
+		m.hasColW = true
+	} else {
+		m.buildCollisionIndex(table)
+	}
 	bad := false
 	for i := 0; i < len(colWidths); i += 2 {
 		if colWidths[i] != 0 && int(colWidths[i+1]) < height {
@@ -235,6 +270,59 @@ func computeMap(table *Node) *TableMap {
 		findBadWidths(m, colWidths, table)
 	}
 	return m
+}
+
+func (m *TableMap) buildCollisionIndex(table *Node) {
+	if m.Width <= 0 || m.Height <= 0 {
+		m.colWidths = make([]float64, max(m.Width, 0))
+		m.hasColW = true
+		return
+	}
+	seen := make(map[int]struct{}, len(m.Map))
+	var rects []CellRect
+	for i, pos := range m.Map {
+		if _, ok := seen[pos]; ok {
+			continue
+		}
+		seen[pos] = struct{}{}
+		left, top := i%m.Width, i/m.Width
+		right, bottom := left+1, top+1
+		for right < m.Width && m.Map[i+right-left] == pos {
+			right++
+		}
+		for bottom < m.Height && m.Map[i+m.Width*(bottom-top)] == pos {
+			bottom++
+		}
+		rects = append(rects, CellRect{Pos: pos, Rect: Rect{Left: left, Top: top, Right: right, Bottom: bottom}})
+	}
+	m.rects = rects
+	sorted := true
+	for i := 1; i < len(rects); i++ {
+		if rects[i].Pos < rects[i-1].Pos {
+			sorted = false
+			break
+		}
+	}
+	if sorted {
+		m.rectsByPos = rects
+	} else {
+		byPos := slices.Clone(rects)
+		slices.SortFunc(byPos, func(a, b CellRect) int { return cmp.Compare(a.Pos, b.Pos) })
+		m.rectsByPos = byPos
+	}
+	out := make([]float64, m.Width)
+	for _, c := range rects {
+		if node := table.NodeAt(c.Pos); node != nil {
+			widths := colwidth(node)
+			for i := 0; i < c.Rect.Right-c.Rect.Left && i < len(widths); i++ {
+				if widths[i] != 0 {
+					out[c.Rect.Left+i] = widths[i]
+				}
+			}
+		}
+	}
+	m.colWidths = out
+	m.hasColW = true
 }
 
 func findBadWidths(m *TableMap, colWidths []float64, table *Node) {
@@ -278,6 +366,14 @@ func findBadWidths(m *TableMap, colWidths []float64, table *Node) {
 
 // FindCell is the rectangle of the cell at offset pos.
 func (m *TableMap) FindCell(pos int) Rect {
+	if len(m.rectsByPos) > 0 {
+		if i, ok := slices.BinarySearchFunc(m.rectsByPos, pos, func(c CellRect, target int) int {
+			return cmp.Compare(c.Pos, target)
+		}); ok {
+			return m.rectsByPos[i].Rect
+		}
+		panic("richeditor: no cell at offset in table")
+	}
 	for i, p := range m.Map {
 		if p != pos {
 			continue
@@ -297,6 +393,14 @@ func (m *TableMap) FindCell(pos int) Rect {
 
 // ColCount is the column the cell at pos starts in.
 func (m *TableMap) ColCount(pos int) int {
+	if len(m.rectsByPos) > 0 {
+		if i, ok := slices.BinarySearchFunc(m.rectsByPos, pos, func(c CellRect, target int) int {
+			return cmp.Compare(c.Pos, target)
+		}); ok {
+			return m.rectsByPos[i].Rect.Left
+		}
+		panic("richeditor: no cell at offset in table")
+	}
 	for i, p := range m.Map {
 		if p == pos {
 			return i % m.Width
@@ -378,6 +482,9 @@ func (m *TableMap) PositionAt(row, col int, table *Node) int {
 
 // Cells are each cell's offset with its rectangle, row by row.
 func (m *TableMap) Cells() []CellRect {
+	if m.hasColW {
+		return slices.Clone(m.rects)
+	}
 	var out []CellRect
 	seen := map[int]bool{}
 	for _, pos := range m.Map {
@@ -398,6 +505,9 @@ type CellRect struct {
 // ColumnWidths are a table's widths by column, 0 for none.
 func ColumnWidths(table *Node) []float64 {
 	m := TableMapOf(table)
+	if m.hasColW {
+		return slices.Clone(m.colWidths)
+	}
 	out := make([]float64, m.Width)
 	for _, c := range m.Cells() {
 		widths := colwidth(table.NodeAt(c.Pos))

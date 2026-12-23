@@ -1,7 +1,9 @@
 package editor
 
 import (
+	"cmp"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -1270,22 +1272,26 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 	}
 	// The cuts: token bounds, line spans, marks' bounds and shapes' bounds
 	// within the row.
-	shapes := e.shapesIn(d.line)
+	allShapes := e.shapesIn(d.line)
+	shapes := allShapes
 	var cutsBuf [32]int
 	cuts := append(cutsBuf[:0], d.start, d.end)
 	toks := e.hl.line(d.line)
 	if e.p.NoHighlighting {
 		toks = nil
 	}
-	for _, t := range toks {
-		if t.End <= d.start || t.Start >= d.end {
-			continue
+	if len(toks) > 0 {
+		// Slice sorted disjoint tokens to those overlapping [d.start, d.end).
+		lo := sort.Search(len(toks), func(i int) bool { return toks[i].End > d.start })
+		hi := lo + sort.Search(len(toks)-lo, func(i int) bool { return toks[lo+i].Start >= d.end })
+		toks = toks[lo:hi]
+		for _, t := range toks {
+			cuts = append(cuts, max(t.Start, d.start), min(t.End, d.end))
 		}
-		cuts = append(cuts, max(t.Start, d.start), min(t.End, d.end))
 	}
 	type clampedSpan struct {
-		start, end int
-		sp         *StyledSpan
+		start, end, order int
+		sp                *StyledSpan
 	}
 	var lineSpansBuf [16]clampedSpan
 	lineSpans := lineSpansBuf[:0]
@@ -1298,30 +1304,57 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 				continue
 			}
 			a, b = max(a, d.start), min(b, d.end)
-			lineSpans = append(lineSpans, clampedSpan{start: a, end: b, sp: sp})
+			lineSpans = append(lineSpans, clampedSpan{start: a, end: b, order: len(lineSpans), sp: sp})
 			cuts = append(cuts, a, b)
 		}
+		if len(lineSpans) > 1 {
+			slices.SortFunc(lineSpans, func(a, b clampedSpan) int {
+				return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.order, b.order))
+			})
+		}
 	}
-	var marksBuf [8]mark
+	type clampedMark struct {
+		start, end, order int
+		m                 mark
+	}
+	var marksBuf [8]clampedMark
 	marks := marksBuf[:0]
 	e.visitLineMarks(d.line, func(m *mark) {
 		if m.diag == nil && (m.deco.Inlay != "" || m.deco.Style.IsZero() && m.deco.Class == "" && m.deco.Token == "") {
 			return
 		}
-		marks = append(marks, *m)
+		ms := d.start
 		if m.from.line == d.line {
-			cuts = append(cuts, m.from.col)
+			ms = max(ms, m.from.col)
 		}
+		me := d.end
 		if m.to.line == d.line {
-			cuts = append(cuts, m.to.col)
+			me = min(me, m.to.col)
 		}
+		if ms >= me {
+			return
+		}
+		marks = append(marks, clampedMark{start: ms, end: me, order: len(marks), m: *m})
+		cuts = append(cuts, ms, me)
 	})
-	for _, s := range shapes {
-		cuts = append(cuts, s.from, s.to)
+	if len(marks) > 1 {
+		slices.SortFunc(marks, func(a, b clampedMark) int {
+			return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.order, b.order))
+		})
+	}
+	if len(shapes) > 0 {
+		lo := sort.Search(len(shapes), func(i int) bool { return shapes[i].to > d.start })
+		hi := lo + sort.Search(len(shapes)-lo, func(i int) bool { return shapes[lo+i].from >= d.end })
+		shapes = shapes[lo:hi]
+		for _, s := range shapes {
+			cuts = append(cuts, max(s.from, d.start), min(s.to, d.end))
+		}
 	}
 	inlays := e.inlaysIn(d.line)
 	for _, in := range inlays {
-		cuts = append(cuts, in.at)
+		if in.at >= d.start && in.at <= d.end {
+			cuts = append(cuts, in.at)
+		}
 	}
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
@@ -1335,7 +1368,10 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 		}
 		units += n
 	}
-	col := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
+	col := 0
+	if d.start > 0 {
+		col = colOf(l, allShapes, inlays, e.st.tab, d.start, edgeStart)
+	}
 	// Each inlay's columns, as spaces its view draws over.
 	ii := 0
 	inlaysAt := func(at int) {
@@ -1351,13 +1387,20 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 			col += w
 		}
 	}
+	ti, si, lsi, mi := 0, 0, 0, 0
+	var activeLS []clampedSpan
+	var activeMarks []clampedMark
 	for i := 0; i+1 < len(cuts); i++ {
 		a, b := cuts[i], cuts[i+1]
 		if a < d.start || b > d.end || a >= b {
 			continue
 		}
 		inlaysAt(a)
-		if s, ok := shapeAt(shapes, a); ok {
+		for si < len(shapes) && shapes[si].to <= a {
+			si++
+		}
+		if si < len(shapes) && shapes[si].from <= a {
+			s := shapes[si]
 			b = min(b, s.to)
 			if s.hidden {
 				// Its columns collapse, so nothing follows them.
@@ -1377,20 +1420,65 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 		}
 		var style core.Style
 		var class string
-		for _, t := range toks {
-			if t.Start <= a && b <= t.End {
-				style = palette[t.Kind]
-			}
+		for ti < len(toks) && toks[ti].End <= a {
+			ti++
 		}
-		for _, ls := range lineSpans {
-			if ls.start <= a && b <= ls.end {
+		if ti < len(toks) && toks[ti].Start <= a && b <= toks[ti].End {
+			style = palette[toks[ti].Kind]
+		}
+		if len(lineSpans) > 0 {
+			k := 0
+			for _, ls := range activeLS {
+				if ls.end > a {
+					activeLS[k] = ls
+					k++
+				}
+			}
+			activeLS = activeLS[:k]
+			for lsi < len(lineSpans) && lineSpans[lsi].start <= a {
+				ls := lineSpans[lsi]
+				lsi++
+				if ls.end <= a {
+					continue
+				}
+				pos := len(activeLS)
+				for pos > 0 && activeLS[pos-1].order > ls.order {
+					pos--
+				}
+				activeLS = append(activeLS, clampedSpan{})
+				copy(activeLS[pos+1:], activeLS[pos:])
+				activeLS[pos] = ls
+			}
+			for _, ls := range activeLS {
 				style = merge(style, ls.sp.Style)
 				class = joinClasses(class, ls.sp.Class)
 			}
 		}
-		for _, m := range marks {
-			from, to := m.from, m.to
-			if (from.line < d.line || from.col <= a) && (to.line > d.line || b <= to.col) {
+		if len(marks) > 0 {
+			k := 0
+			for _, cm := range activeMarks {
+				if cm.end > a {
+					activeMarks[k] = cm
+					k++
+				}
+			}
+			activeMarks = activeMarks[:k]
+			for mi < len(marks) && marks[mi].start <= a {
+				cm := marks[mi]
+				mi++
+				if cm.end <= a {
+					continue
+				}
+				pos := len(activeMarks)
+				for pos > 0 && activeMarks[pos-1].order > cm.order {
+					pos--
+				}
+				activeMarks = append(activeMarks, clampedMark{})
+				copy(activeMarks[pos+1:], activeMarks[pos:])
+				activeMarks[pos] = cm
+			}
+			for _, cm := range activeMarks {
+				m := cm.m
 				switch {
 				case m.deco != nil:
 					if k := syntax.KindNamed(string(m.deco.Token)); k != syntax.Plain {
@@ -1404,18 +1492,28 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 				}
 			}
 		}
+		seg := l[a:b]
+		if strings.IndexByte(seg, '\t') < 0 {
+			for _, c := range seg {
+				col += runeCols(c, col, e.st.tab)
+			}
+			emit(core.Span{Content: seg, Class: class, Style: style}, a, b)
+			continue
+		}
 		// Tabs to the next stop, as spaces, each a run of its own.
 		var text strings.Builder
-		plain, shown := a, units
-		for i, c := range l[a:b] {
+		text.Grow(len(seg) + e.st.tab)
+		plain, shown, textUnits := a, units, 0
+		for i, c := range seg {
 			if c != '\t' {
 				text.WriteRune(c)
 				col += runeCols(c, col, e.st.tab)
+				textUnits += utf16RuneLen(c)
 				continue
 			}
 			n := e.st.tab - col%e.st.tab
 			if runs != nil {
-				at := units + utf16Len(text.String())
+				at := units + textUnits
 				if plain < a+i {
 					*runs = append(*runs, rowRun{plain, a + i, shown, at})
 				}
@@ -1424,9 +1522,10 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 			}
 			text.WriteString(strings.Repeat(" ", n))
 			col += n
+			textUnits += n
 		}
 		if runs != nil && plain < b {
-			*runs = append(*runs, rowRun{plain, b, shown, units + utf16Len(text.String())})
+			*runs = append(*runs, rowRun{plain, b, shown, units + textUnits})
 		}
 		emit(core.Span{Content: text.String(), Class: class, Style: style}, 0, 0)
 	}

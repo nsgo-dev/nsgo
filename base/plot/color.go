@@ -81,6 +81,72 @@ func (s ColorScale) equal(o ColorScale) bool {
 		s.pivot == o.pivot && slices.Equal(s.categories, o.categories) && slices.Equal(s.colors, o.colors)
 }
 
+// ordinalIndex caches category -> first-seen index lookups for an ordinal
+// ColorScale so coloring thousands of rows across marks stays O(1) per row.
+// Small explicit domains (<= 4 entries with no implicit categories yet) keep
+// a zero-allocation linear fast path.
+type ordinalIndex struct {
+	scale ColorScale
+	has   bool
+	met   []string
+	index map[string]int
+}
+
+func (o *ordinalIndex) reset(scale ColorScale) {
+	if o.has && o.scale.equal(scale) {
+		return
+	}
+	o.scale = scale
+	o.has = true
+	o.met = nil
+	o.index = nil
+	if len(scale.categories) > 4 {
+		o.index = make(map[string]int, len(scale.categories))
+		for i, c := range scale.categories {
+			if _, exists := o.index[c]; !exists {
+				o.index[c] = i
+			}
+		}
+	}
+}
+
+func (o *ordinalIndex) colorOf(category string) core.Color {
+	if category == "" || len(o.scale.colors) == 0 {
+		return 0
+	}
+	at := func(i int) core.Color { return o.scale.colors[i%len(o.scale.colors)] }
+	if o.index != nil {
+		if i, ok := o.index[category]; ok {
+			return at(i)
+		}
+		if o.scale.unknown != 0 {
+			return o.scale.unknown
+		}
+		i := len(o.scale.categories) + len(o.met)
+		o.met = append(o.met, category)
+		o.index[category] = i
+		return at(i)
+	}
+	for i, c := range o.scale.categories {
+		if c == category {
+			return at(i)
+		}
+	}
+	if o.scale.unknown != 0 {
+		return o.scale.unknown
+	}
+	o.index = make(map[string]int, len(o.scale.categories)+8)
+	for i, c := range o.scale.categories {
+		if _, exists := o.index[c]; !exists {
+			o.index[c] = i
+		}
+	}
+	i := len(o.scale.categories)
+	o.met = append(o.met, category)
+	o.index[category] = i
+	return at(i)
+}
+
 // colorOf is the color of category, 0 for none: its place in the domain
 // and then among met, the categories outside the domain met so far, where
 // it goes when new; unknown instead when set. An empty category has none.

@@ -97,11 +97,13 @@ func (v *rv) cellView(b *block) core.Node {
 			return false
 		}
 		start := c.AnchorCell.Start(-1)
-		m := TableMapOf(c.AnchorCell.Node(-1))
 		if b.pos < start || b.pos >= c.AnchorCell.End(-1) {
 			return false
 		}
-		return slices.Contains(m.CellsInRect(m.RectBetween(c.AnchorCell.Pos-start, c.HeadCell.Pos-start)), b.pos-start)
+		m := TableMapOf(c.AnchorCell.Node(-1))
+		sel := m.RectBetween(c.AnchorCell.Pos-start, c.HeadCell.Pos-start)
+		r := m.FindCell(b.pos - start)
+		return r.Left >= sel.Left && r.Left < sel.Right && r.Top >= sel.Top && r.Top < sel.Bottom
 	}
 	return core.View{Ref: b.ref,
 		OnLayout: func(core.Bounds) { v.geo.Update(func(i int) int { return i + 1 }) },

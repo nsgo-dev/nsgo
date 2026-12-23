@@ -14,15 +14,11 @@ type foldRange struct{ start, end int }
 // (a closing bracket) stays visible.
 func indentFolds(r *rope, tab int) []foldRange {
 	n := r.lines()
-	indent := make([]int, n)
-	for i := range n {
-		indent[i] = indentOf(r.line(i), tab)
-	}
 	var out []foldRange
 	// open holds the lines whose fold is still open, by indentation.
 	type opened struct{ line, indent int }
 	var open []opened
-	last := -1 // the last non-blank line
+	last, lastIndent := -1, -1 // the last non-blank line and its indentation
 	closeTo := func(level int) {
 		for len(open) > 0 && open[len(open)-1].indent >= level {
 			o := open[len(open)-1]
@@ -33,15 +29,16 @@ func indentFolds(r *rope, tab int) []foldRange {
 		}
 	}
 	for i := range n {
-		if indent[i] < 0 {
+		ind := indentOf(r.line(i), tab)
+		if ind < 0 {
 			continue
 		}
-		closeTo(indent[i])
+		closeTo(ind)
 		// A line deeper than the last one opens a fold at the last one.
-		if last >= 0 && indent[i] > indent[last] && (len(open) == 0 || open[len(open)-1].line != last) {
-			open = append(open, opened{last, indent[last]})
+		if last >= 0 && ind > lastIndent && (len(open) == 0 || open[len(open)-1].line != last) {
+			open = append(open, opened{last, lastIndent})
 		}
-		last = i
+		last, lastIndent = i, ind
 	}
 	closeTo(-1)
 	slices.SortFunc(out, func(a, b foldRange) int { return cmp.Compare(a.start, b.start) })
@@ -66,6 +63,73 @@ func indentFoldStartsAt(r *rope, tab, line int) bool {
 		}
 	}
 	return false
+}
+
+// indentFoldStartingAt returns the indentation fold starting at line, if any,
+// scanning only down to the end of its block.
+func indentFoldStartingAt(r *rope, tab, line int) (foldRange, bool) {
+	n := r.lines()
+	if line < 0 || line+1 >= n {
+		return foldRange{}, false
+	}
+	base := indentOf(r.line(line), tab)
+	if base < 0 {
+		return foldRange{}, false
+	}
+	last := line
+	for k := line + 1; k < n; k++ {
+		ind := indentOf(r.line(k), tab)
+		if ind < 0 {
+			continue
+		}
+		if ind <= base {
+			break
+		}
+		last = k
+	}
+	if last > line {
+		return foldRange{line, last}, true
+	}
+	return foldRange{}, false
+}
+
+// indentFoldFor returns the indentation fold starting on line, or else the
+// innermost indentation fold containing line, scanning only locally.
+func indentFoldFor(r *rope, tab, line int) (foldRange, bool) {
+	n := r.lines()
+	if line < 0 || line >= n {
+		return foldRange{}, false
+	}
+	if f, ok := indentFoldStartingAt(r, tab, line); ok {
+		return f, true
+	}
+	minInd := indentOf(r.line(line), tab)
+	if minInd < 0 {
+		// A blank line lies inside a fold iff a following non-blank line is
+		// still deeper than the fold's opening line.
+		for k := line + 1; k < n; k++ {
+			if ind := indentOf(r.line(k), tab); ind >= 0 {
+				minInd = ind
+				break
+			}
+		}
+		if minInd <= 0 {
+			return foldRange{}, false
+		}
+	}
+	if minInd == 0 {
+		return foldRange{}, false
+	}
+	for k := line - 1; k >= 0; k-- {
+		ind := indentOf(r.line(k), tab)
+		if ind < 0 {
+			continue
+		}
+		if ind < minInd {
+			return indentFoldStartingAt(r, tab, k)
+		}
+	}
+	return foldRange{}, false
 }
 
 // indentOf is text's indentation in columns, -1 for a blank line.

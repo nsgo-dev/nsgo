@@ -1113,13 +1113,13 @@ func countCompleteLines(s string) (count, bytes int) {
 // --- Incremental edit/append state for documents with definitions ---
 
 type editSpan struct {
-	startOff    int
-	endOff      int
-	blockEnd    int
-	headingEnd  int
-	noteEnd     int
-	isParagraph bool
-	isDef       bool
+	startOff   int
+	endOff     int
+	blockEnd   int
+	headingEnd int
+	noteEnd    int
+	cleanAfter bool
+	isDef      bool
 }
 
 // editState records top-level block spans for a document containing link
@@ -1132,10 +1132,34 @@ type editState struct {
 	footnotes     []Footnote
 	definitions   string
 	defCount      int
+	onlyLinkDefs  bool
 	headings      []string
 	notes         []string
 	fnOrder       []string
 	notedHeadings bool
+}
+
+func isCleanBoundaryBlock(b mdBlock) bool {
+	switch b.kind {
+	case mdKindParagraph, mdKindHeading, mdKindFencedCode, mdKindTable, mdKindRule, mdKindMath:
+		return true
+	}
+	return false
+}
+
+func blockHasBlockquote(b mdBlock) bool {
+	if b.kind == mdKindBlockquote {
+		return true
+	}
+	if slices.ContainsFunc(b.children, blockHasBlockquote) {
+		return true
+	}
+	for _, it := range b.items {
+		if slices.ContainsFunc(it.children, blockHasBlockquote) {
+			return true
+		}
+	}
+	return false
 }
 
 func readEditState(p *mdParser, source string, rawBlocks []mdBlock, lineStarts, lineEnds []int) (parsedDoc, *editState, bool) {
@@ -1144,16 +1168,21 @@ func readEditState(p *mdParser, source string, rawBlocks []mdBlock, lineStarts, 
 	}
 
 	type topItem struct {
-		startLine int
-		endLine   int
-		blockIdx  int // -1 for definition
+		startLine  int
+		endLine    int
+		blockIdx   int // -1 for definition
+		isFootnote bool
 	}
 	items := make([]topItem, 0, len(rawBlocks)+len(p.topDefs))
 	for i, b := range rawBlocks {
 		items = append(items, topItem{startLine: b.startLine, endLine: b.endLine, blockIdx: i})
 	}
+	onlyLinkDefs := len(p.fnDefs) == 0
 	for _, d := range p.topDefs {
-		items = append(items, topItem{startLine: d.startLine, endLine: d.endLine, blockIdx: -1})
+		if d.isFootnote {
+			onlyLinkDefs = false
+		}
+		items = append(items, topItem{startLine: d.startLine, endLine: d.endLine, blockIdx: -1, isFootnote: d.isFootnote})
 	}
 	slices.SortFunc(items, func(a, b topItem) int {
 		if a.startLine < b.startLine {
@@ -1172,29 +1201,41 @@ func readEditState(p *mdParser, source string, rawBlocks []mdBlock, lineStarts, 
 
 	var blocks []*sharedBlock
 	spans := make([]editSpan, 0, len(items))
+	dirtyQuote := false
 	for _, it := range items {
 		if it.startLine < 0 || it.endLine <= it.startLine || it.endLine > len(lineEnds) {
 			return parsedDoc{}, nil, false
 		}
 		startOff := lineStarts[it.startLine]
 		endOff := lineEnds[it.endLine-1]
+		cleanAfter := false
 		if it.blockIdx < 0 {
 			defs.WriteString(source[startOff:endOff])
 			defs.WriteString("\n\n")
+			cleanAfter = !dirtyQuote && !it.isFootnote
 		} else {
+			b := rawBlocks[it.blockIdx]
+			if b.kind == mdKindParagraph {
+				dirtyQuote = false
+				cleanAfter = true
+			} else if blockHasBlockquote(b) {
+				dirtyQuote = true
+			} else if !dirtyQuote && isCleanBoundaryBlock(b) {
+				cleanAfter = true
+			}
 			rendered := p.renderBlocks(rawBlocks[it.blockIdx : it.blockIdx+1])
-			for _, b := range rendered {
-				blocks = append(blocks, &sharedBlock{block: b})
+			for _, blk := range rendered {
+				blocks = append(blocks, &sharedBlock{block: blk})
 			}
 		}
 		spans = append(spans, editSpan{
-			startOff:    startOff,
-			endOff:      endOff,
-			blockEnd:    len(blocks),
-			headingEnd:  len(headings),
-			noteEnd:     len(notes),
-			isParagraph: it.blockIdx >= 0 && rawBlocks[it.blockIdx].kind == mdKindParagraph,
-			isDef:       it.blockIdx < 0,
+			startOff:   startOff,
+			endOff:     endOff,
+			blockEnd:   len(blocks),
+			headingEnd: len(headings),
+			noteEnd:    len(notes),
+			cleanAfter: cleanAfter,
+			isDef:      it.blockIdx < 0,
 		})
 	}
 
@@ -1211,6 +1252,7 @@ func readEditState(p *mdParser, source string, rawBlocks []mdBlock, lineStarts, 
 		footnotes:     footnotes,
 		definitions:   defs.String(),
 		defCount:      len(p.topDefs),
+		onlyLinkDefs:  onlyLinkDefs,
 		headings:      headings,
 		notes:         notes,
 		fnOrder:       fnOrder,
@@ -1254,7 +1296,7 @@ func (e *editState) apply(text string, opts Options, ext []Extension) (parsedDoc
 		if i == 0 {
 			return true
 		}
-		return spans[i-1].isParagraph && hasBlankLineBetween(old[spans[i-1].endOff:spans[i].startOff])
+		return spans[i-1].cleanAfter && hasBlankLineBetween(old[spans[i-1].endOff:spans[i].startOff])
 	}
 
 	first := 0
@@ -1295,19 +1337,33 @@ func (e *editState) apply(text string, opts Options, ext []Extension) (parsedDoc
 		}
 	}
 
+	// When appending at EOF on a document whose definitions are link
+	// references only (no container footnote definitions), prepend the
+	// definitions before the tail so an unclosed fenced code block at EOF
+	// cannot swallow them and force a whole-document re-parse.
+	prependDefs := e.onlyLinkDefs && last == len(spans) && at > 0
 	var regionBuf strings.Builder
 	regionBody := prepared[at:newEnd]
-	regionBuf.Grow(len(regionBody) + 2 + len(e.definitions))
-	regionBuf.WriteString(regionBody)
-	if last == len(spans) && !strings.HasSuffix(regionBody, "\n\n") {
-		if strings.HasSuffix(regionBody, "\n") {
-			regionBuf.WriteByte('\n')
-		} else {
-			regionBuf.WriteString("\n\n")
+	prefixLen := 0
+	definedAt := 0
+	if prependDefs {
+		prefixLen = len(e.definitions)
+		regionBuf.Grow(prefixLen + len(regionBody))
+		regionBuf.WriteString(e.definitions)
+		regionBuf.WriteString(regionBody)
+	} else {
+		regionBuf.Grow(len(regionBody) + 2 + len(e.definitions))
+		regionBuf.WriteString(regionBody)
+		if last == len(spans) && !strings.HasSuffix(regionBody, "\n\n") {
+			if strings.HasSuffix(regionBody, "\n") {
+				regionBuf.WriteByte('\n')
+			} else {
+				regionBuf.WriteString("\n\n")
+			}
 		}
+		definedAt = regionBuf.Len()
+		regionBuf.WriteString(e.definitions)
 	}
-	definedAt := regionBuf.Len()
-	regionBuf.WriteString(e.definitions)
 	region := regionBuf.String()
 
 	p := newMDParser(opts, ext)
@@ -1316,31 +1372,56 @@ func (e *editState) apply(text string, opts Options, ext []Extension) (parsedDoc
 	if p.nestedDef || len(p.topDefs) != e.defCount {
 		return parsedDoc{}, nil, false
 	}
-	for _, d := range p.topDefs {
-		if d.startLine >= len(lineStarts) || lineStarts[d.startLine] < definedAt {
+	if prependDefs {
+		for _, d := range p.topDefs {
+			if d.isFootnote || d.endLine <= 0 || d.endLine > len(lineEnds) || lineEnds[d.endLine-1] > prefixLen {
+				return parsedDoc{}, nil, false
+			}
+		}
+		for _, b := range rawBlocks {
+			if b.kind == mdKindHTML || b.startLine >= len(lineStarts) || lineStarts[b.startLine] < prefixLen || b.endLine <= 0 || b.endLine > len(lineEnds) {
+				return parsedDoc{}, nil, false
+			}
+		}
+	} else {
+		for _, d := range p.topDefs {
+			if d.startLine >= len(lineStarts) || lineStarts[d.startLine] < definedAt {
+				return parsedDoc{}, nil, false
+			}
+		}
+		insideCount := 0
+		for _, b := range rawBlocks {
+			if b.startLine >= len(lineStarts) {
+				return parsedDoc{}, nil, false
+			}
+			if lineStarts[b.startLine] >= definedAt {
+				break
+			}
+			if b.kind == mdKindHTML || b.endLine <= 0 || b.endLine > len(lineEnds) || lineEnds[b.endLine-1] > definedAt {
+				return parsedDoc{}, nil, false
+			}
+			insideCount++
+		}
+		if insideCount != len(rawBlocks) {
+			// Definitions section parsed into non-definition blocks.
 			return parsedDoc{}, nil, false
 		}
 	}
-	insideCount := 0
-	for _, b := range rawBlocks {
-		if b.startLine >= len(lineStarts) {
-			return parsedDoc{}, nil, false
+	inside := rawBlocks
+	insideClean := make([]bool, len(inside))
+	dirtyQuote := false
+	for i, b := range inside {
+		if b.kind == mdKindParagraph {
+			dirtyQuote = false
+			insideClean[i] = true
+		} else if blockHasBlockquote(b) {
+			dirtyQuote = true
+		} else if !dirtyQuote && isCleanBoundaryBlock(b) {
+			insideClean[i] = true
 		}
-		if lineStarts[b.startLine] >= definedAt {
-			break
-		}
-		if b.kind == mdKindHTML || b.endLine <= 0 || b.endLine > len(lineEnds) || lineEnds[b.endLine-1] > definedAt {
-			return parsedDoc{}, nil, false
-		}
-		insideCount++
 	}
-	if insideCount != len(rawBlocks) {
-		// Definitions section parsed into non-definition blocks.
-		return parsedDoc{}, nil, false
-	}
-	inside := rawBlocks[:insideCount]
 	if last < len(spans) {
-		if len(inside) == 0 || inside[len(inside)-1].kind != mdKindParagraph {
+		if len(inside) == 0 || !insideClean[len(inside)-1] {
 			return parsedDoc{}, nil, false
 		}
 		endOff := lineEnds[inside[len(inside)-1].endLine-1]
@@ -1386,12 +1467,12 @@ func (e *editState) apply(text string, opts Options, ext []Extension) (parsedDoc
 			readBlocks = append(readBlocks, &sharedBlock{block: blk})
 		}
 		regionSpans = append(regionSpans, editSpan{
-			startOff:    at + lineStarts[b.startLine],
-			endOff:      at + lineEnds[b.endLine-1],
-			blockEnd:    keptBlocks + len(readBlocks),
-			headingEnd:  keptHeadings + len(tracedHeadings),
-			noteEnd:     keptNotes + len(tracedNotes),
-			isParagraph: b.kind == mdKindParagraph,
+			startOff:   at + lineStarts[b.startLine] - prefixLen,
+			endOff:     at + lineEnds[b.endLine-1] - prefixLen,
+			blockEnd:   keptBlocks + len(readBlocks),
+			headingEnd: keptHeadings + len(tracedHeadings),
+			noteEnd:    keptNotes + len(tracedNotes),
+			cleanAfter: insideClean[i],
 		})
 	}
 
@@ -1435,6 +1516,7 @@ func (e *editState) apply(text string, opts Options, ext []Extension) (parsedDoc
 		footnotes:     e.footnotes,
 		definitions:   e.definitions,
 		defCount:      e.defCount,
+		onlyLinkDefs:  e.onlyLinkDefs,
 		headings:      nextHeadings,
 		notes:         e.notes,
 		fnOrder:       e.fnOrder,

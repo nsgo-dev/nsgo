@@ -369,11 +369,14 @@ type dv struct {
 	decoNew     []decoPiece
 	hasLineDeco *core.Signal[bool]
 	noHighlight bool
-	// tops is every row's top, and the rows' height last; geo counts
-	// moves of the rows; wrapCols is the columns lines wrap at.
-	tops     []float32
-	geo      *core.Signal[int]
-	wrapCols int
+	// rowGeo holds every row's height in a Fenwick tree; geo counts moves
+	// of the rows; wrapCols is the columns lines wrap at.
+	rowGeo          rowGeometry
+	geo             *core.Signal[int]
+	geoPending      bool
+	geoBumpCount    int
+	layoutRowsCount int
+	wrapCols        int
 	// oldRow and newRow are the row showing each line, -1 for none;
 	// hunkRow is the first row showing each change, -1 when hidden.
 	oldRow, newRow []int
@@ -395,12 +398,13 @@ type dv struct {
 	hoverStop   func() bool
 	annotations []Annotation
 	annH        map[string]float32
-	// annTops is each annotation's top after the last layout, -1 while its
-	// line hides.
-	annTops    []float32
-	lang       string
-	unified    bool
-	unifiedSig *core.Signal[bool]
+	annIdx      map[string]int
+	annRow      []int
+	annRelOff   []float32
+	rowAnns     map[int][]int
+	lang        string
+	unified     bool
+	unifiedSig  *core.Signal[bool]
 }
 
 // Render implements core.Node.
@@ -454,7 +458,8 @@ func (p DiffView) Render(cx *core.Scope) core.Node {
 		cx.Effect(func() {
 			list := p.Annotations()
 			cx.Untrack(func() {
-				v.annotations, v.annTops = list, nil
+				v.annotations = list
+				v.annRow = nil
 				if v.rows != nil {
 					v.relayout()
 				}
@@ -1374,11 +1379,29 @@ func (v *dv) followWidth() {
 	})
 }
 
-// relayout places the rows again: wrapping or an annotation's height
-// moved them.
+// relayout places the rows again: wrapping or the annotation list changed.
 func (v *dv) relayout() {
+	v.geoPending = false
 	v.layoutRows()
+	v.geoBumpCount++
 	v.geo.Update(func(n int) int { return n + 1 })
+}
+
+// scheduleGeoBump coalesces incremental annotation height updates within one
+// layout pass into a single geo signal bump.
+func (v *dv) scheduleGeoBump() {
+	if v.geoPending {
+		return
+	}
+	v.geoPending = true
+	v.cx.Post(func() {
+		if !v.geoPending {
+			return
+		}
+		v.geoPending = false
+		v.geoBumpCount++
+		v.geo.Update(func(n int) int { return n + 1 })
+	})
 }
 
 func (v *dv) box() core.Node {
@@ -1429,7 +1452,7 @@ func (v *dv) rowsOf(piece func(i int, r row) core.Node) core.Node {
 
 // place is row i's box in a column: its top and its lines' height.
 func (v *dv) place(i int, r row) core.Style {
-	return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(v.tops[i])),
+	return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(v.rowTop(i))),
 		Height: core.Pt(core.Points(float32(v.lineCount(r)) * v.lh))}
 }
 
@@ -1721,7 +1744,7 @@ func (v *dv) textPiece(i int, r row, side int) core.Node {
 		}
 	}
 	if line < 0 {
-		texts = []core.Node{v.hatching(v.tops[i])}
+		texts = []core.Node{v.hatching(v.rowTop(i))}
 	}
 	view := core.View{
 		Class:     joinClasses(class, c.Content),
@@ -1867,8 +1890,8 @@ func (v *dv) bands() core.Node {
 // press toggling the file or showing the gap's lines.
 func (v *dv) band(cx *core.Scope, i int, r row) core.Node {
 	s, c := v.styles, &v.p.Classes
-	place := core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(v.tops[i])),
-		Bottom: core.Pt(core.Points(v.height() - v.tops[i+1])), Direction: core.Row, AlignItems: core.AlignCenter}
+	place := core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(v.rowTop(i))),
+		Bottom: core.Pt(core.Points(v.height() - v.rowBottom(i))), Direction: core.Row, AlignItems: core.AlignCenter}
 	if r.kind == rowFile {
 		seg := v.segs[r.file]
 		f := seg.file
@@ -2086,8 +2109,8 @@ func (v *dv) actions() core.Node {
 				v.geo.Get()
 				top := float32(0)
 				if hi := h(); hi >= 0 && hi < len(v.hunkRow) {
-					if row := v.hunkRow[hi]; row >= 0 && row < len(v.tops) {
-						top = v.tops[row]
+					if row := v.hunkRow[hi]; row >= 0 && row < v.rowGeo.n {
+						top = v.rowTop(row)
 					}
 				}
 				return merge(core.Style{Position: core.Absolute, Left: core.Pt(0), Width: core.Pt(core.Points(v.viewWidth() - 8)),
@@ -2155,15 +2178,16 @@ type nav struct {
 // goTo scrolls row i to the top, as far as the rows go, going to change
 // hunk (-1 for none).
 func (v *dv) goTo(i, hunk int) {
+	rowTop := v.rowTop(i)
 	if v.p.FitContent {
 		v.nav = nil
 		if hunk >= 0 {
-			v.nav = &nav{hunk: hunk, y: v.tops[i], reached: true}
+			v.nav = &nav{hunk: hunk, y: rowTop, reached: true}
 		}
 		v.revealRow(i)
 		return
 	}
-	y := min(v.tops[i], max(v.height()-float32(v.viewport.GetUntracked().Height), 0))
+	y := min(rowTop, max(v.height()-float32(v.viewport.GetUntracked().Height), 0))
 	y = max(y, 0)
 	v.nav = nil
 	if hunk >= 0 {
@@ -2177,12 +2201,13 @@ func (v *dv) goTo(i, hunk int) {
 // has none of its own, and reports the row's offset in the rows, which
 // ScrollOffset and OnScroll follow.
 func (v *dv) revealRow(i int) {
-	if i < 0 || i+1 >= len(v.tops) {
+	if i < 0 || i >= v.rowGeo.n {
 		return
 	}
-	box := core.Bounds{Origin: core.Point{Y: core.Points(v.tops[i])}, Size: core.Size{Width: 1, Height: core.Points(v.tops[i+1] - v.tops[i])}}
+	top, bottom := v.rowTop(i), v.rowBottom(i)
+	box := core.Bounds{Origin: core.Point{Y: core.Points(top)}, Size: core.Size{Width: 1, Height: core.Points(bottom - top)}}
 	v.vs.RevealBox(box, core.RevealOptions{Vertical: core.ScrollAlignStart})
-	v.scrollY.Set(core.Points(v.tops[i]))
+	v.scrollY.Set(core.Points(top))
 }
 
 // scrolledTo follows the view to y: a change gone to was reached, or the
@@ -2210,15 +2235,19 @@ type span struct {
 // hunkSpans are the shown changes' spans, in order.
 func (v *dv) hunkSpans() []span {
 	var out []span
+	y := 0.0
 	for i, r := range v.rows {
+		top := float32(y)
+		y += float64(v.rowGeo.base[i]) + float64(v.rowGeo.extra[i])
 		if r.hunk < 0 || r.kind == rowSeparator || r.kind == rowFile {
 			continue
 		}
+		bottom := float32(y)
 		if n := len(out); n > 0 && out[n-1].hunk == r.hunk {
-			out[n-1].bottom = v.tops[i+1]
+			out[n-1].bottom = bottom
 			continue
 		}
-		out = append(out, span{r.hunk, v.tops[i], v.tops[i+1]})
+		out = append(out, span{r.hunk, top, bottom})
 	}
 	return out
 }

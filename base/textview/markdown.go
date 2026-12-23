@@ -260,8 +260,9 @@ type mdBlock struct {
 }
 
 type mdDefSpan struct {
-	startLine int
-	endLine   int
+	startLine  int
+	endLine    int
+	isFootnote bool
 }
 
 type mdListItem struct {
@@ -497,7 +498,7 @@ func (p *mdParser) parseBlockLines(lines []string) []mdBlock {
 			if p.depth > 0 {
 				p.nestedDef = true
 			} else {
-				p.topDefs = append(p.topDefs, mdDefSpan{startLine: startLine, endLine: i})
+				p.topDefs = append(p.topDefs, mdDefSpan{startLine: startLine, endLine: i, isFootnote: true})
 			}
 			continue
 		}

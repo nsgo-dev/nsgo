@@ -438,17 +438,18 @@ func (s *state) run(p plan) []change {
 	if len(changes) == 0 {
 		return nil
 	}
+	cm := newChangeMapper(changes)
 	next := make([]selection, len(s.sels))
 	for i, sel := range s.sels {
 		e := p.edits[min(i, len(p.edits)-1)]
 		if i < len(p.keep) && p.keep[i] != [2]int{} {
-			at := mapThrough(changes, e.from, true)
+			at := cm.mapPos(e.from, true)
 			next[i] = selection{anchor: pos{at.line, at.col + p.keep[i][0]}, head: pos{at.line, at.col + p.keep[i][1]}, goal: -1}
 			continue
 		}
-		head := mapThrough(changes, sel.head, false)
+		head := cm.mapPos(sel.head, false)
 		if i < len(p.back) && p.back[i] > 0 {
-			head = advance(mapThrough(changes, e.from, true), e.text[:len(e.text)-p.back[i]])
+			head = advance(cm.mapPos(e.from, true), e.text[:len(e.text)-p.back[i]])
 		}
 		next[i] = caret(head)
 	}
@@ -692,9 +693,10 @@ func (s *state) eachLine(f func(line int, text string) (edit, bool)) []change {
 	}
 	before := slices.Clone(s.sels)
 	changes := s.buf.apply(p.edits)
+	cm := newChangeMapper(changes)
 	next := make([]selection, len(s.sels))
 	for i, sel := range s.sels {
-		next[i] = selection{anchor: mapThrough(changes, sel.anchor, sel.rev()), head: mapThrough(changes, sel.head, !sel.rev()), goal: -1}
+		next[i] = selection{anchor: cm.mapPos(sel.anchor, sel.rev()), head: cm.mapPos(sel.head, !sel.rev()), goal: -1}
 		if sel.empty() {
 			next[i].anchor = next[i].head
 		}
@@ -851,10 +853,11 @@ func (s *state) duplicateLines(up bool) []change {
 	}
 	before := slices.Clone(s.sels)
 	changes := s.buf.apply(p.edits)
+	cm := newChangeMapper(changes)
 	next := make([]selection, len(s.sels))
 	for i, sel := range s.sels {
-		a := mapThrough(changes, sel.anchor, true)
-		h := mapThrough(changes, sel.head, true)
+		a := cm.mapPos(sel.anchor, true)
+		h := cm.mapPos(sel.head, true)
 		d := shift[sel.start().line]
 		next[i] = selection{anchor: pos{a.line + d, sel.anchor.col}, head: pos{h.line + d, sel.head.col}, goal: -1}
 	}
@@ -972,9 +975,10 @@ func (s *state) trimTrailing() []change {
 	}
 	before := slices.Clone(s.sels)
 	changes := s.buf.apply(edits)
+	cm := newChangeMapper(changes)
 	next := make([]selection, len(s.sels))
 	for i, sel := range s.sels {
-		next[i] = selection{anchor: mapThrough(changes, sel.anchor, false), head: mapThrough(changes, sel.head, false), goal: -1}
+		next[i] = selection{anchor: cm.mapPos(sel.anchor, false), head: cm.mapPos(sel.head, false), goal: -1}
 	}
 	s.afterEdit(changes)
 	s.setSels(next)
@@ -1017,9 +1021,10 @@ func (s *state) replaceText(text string, recorded bool) []change {
 	from, to := s.offsetPos(pre), s.offsetPos(len(old)-suf)
 	before := slices.Clone(s.sels)
 	changes := s.buf.apply([]edit{{from: from, to: to, text: text[pre : len(text)-suf]}})
+	cm := newChangeMapper(changes)
 	next := make([]selection, len(s.sels))
 	for i, sel := range s.sels {
-		next[i] = selection{anchor: mapThrough(changes, sel.anchor, false), head: mapThrough(changes, sel.head, false), goal: -1}
+		next[i] = selection{anchor: cm.mapPos(sel.anchor, false), head: cm.mapPos(sel.head, false), goal: -1}
 	}
 	s.afterEdit(changes)
 	s.setSels(next)

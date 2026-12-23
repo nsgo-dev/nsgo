@@ -933,10 +933,26 @@ func drawnField(field func(core.Input) core.Node, in core.Input) core.Node {
 // selectedTitles is a trigger's value: the titles of values' items in
 // values' order, joined by ", "; none while no item is.
 func selectedTitles(items []SelectItem, values []string) core.AccessibilityValue {
-	var titles []string
-	for _, v := range values {
+	if len(values) == 0 {
+		return core.AccessibilityValue{}
+	}
+	if len(values) == 1 {
+		v := values[0]
 		if i := slices.IndexFunc(items, func(it SelectItem) bool { return it.Value == v }); i >= 0 {
-			titles = append(titles, items[i].Title)
+			return core.AccessibilityValue{Text: items[i].Title}
+		}
+		return core.AccessibilityValue{}
+	}
+	byValue := make(map[string]string, len(items))
+	for _, it := range items {
+		if _, exists := byValue[it.Value]; !exists {
+			byValue[it.Value] = it.Title
+		}
+	}
+	titles := make([]string, 0, len(values))
+	for _, v := range values {
+		if title, ok := byValue[v]; ok {
+			titles = append(titles, title)
 		}
 	}
 	return core.AccessibilityValue{Text: strings.Join(titles, ", ")}

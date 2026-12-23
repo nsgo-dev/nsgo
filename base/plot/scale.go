@@ -450,11 +450,23 @@ func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 // unique is domain without the categories written again.
 func unique(domain []string) []string {
-	var out []string
-	seen := make(map[string]bool, len(domain))
+	if len(domain) == 0 {
+		return nil
+	}
+	if len(domain) <= 8 {
+		out := make([]string, 0, len(domain))
+		for _, c := range domain {
+			if !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	out := make([]string, 0, len(domain))
+	seen := make(map[string]struct{}, len(domain))
 	for _, c := range domain {
-		if !seen[c] {
-			seen[c] = true
+		if _, ok := seen[c]; !ok {
+			seen[c] = struct{}{}
 			out = append(out, c)
 		}
 	}

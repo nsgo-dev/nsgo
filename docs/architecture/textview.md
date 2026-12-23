@@ -23,7 +23,7 @@ Highlighting is its own package because chroma's lexers add about 4.5 MB to a bi
 - Heading anchors are GitHub's slugs, made unique per document.
 - Formulas are always on, as NSH's default: `$…$` and `$$…$$` in text, a `$$` fence on lines of its own and ```` ```math ```` fences read as `Math`.
 - A pair of single dollars stays prose unless its TeX, one space dropped inside each end, neither starts nor ends with a space and no digit follows it, so prices stay text.
-- TeX's own `\(…\)` and `\[…\]` are rewritten as dollars before parsing, outside code, as NSH's `latex.rs` does.
+- TeX's own `\(…\)` and `\[…\]` are rewritten as dollars before parsing, outside code, as NSH's `latex.rs` does, with monotonic search caches (`searchCursor`, `texEndCache`, `displayEnd`) so repeated unmatched delimiters stay linear.
 - Escapes and character references in text resolve as goldmark's HTML output resolves them.
 - Emphasis and strikethrough flanking relaxes CommonMark's punctuation restriction for unambiguous CJK characters and punctuation, while keeping strict CommonMark rules for ASCII and Western text and for `_` intraword delimiters.
 - HTML inside reads as `ParseHTML` reads it.
@@ -36,7 +36,7 @@ Highlighting is its own package because chroma's lexers add about 4.5 MB to a bi
 - Incremental parsing (`incrementalParser`, exposed for apps editing `Document` directly via `NewMarkdownStream(opts, ext...)` / `MarkdownStream.Update` / `Reset`) re-reads only the tail after settled top-level blocks on append-only growth, returning the exact `Document` that `ParseWith` produces:
   - A strict top-level fenced code block checkpoints its opening line (parsed once so info/meta unescaping, `math` conversion and `Language` extensions stay exact) and completed content lines, scanning only newly appended bytes on each update;
   - A strict top-level GFM pipe table checkpoints its header, alignments and completed `|`-prefixed body rows, parsing only newly appended rows;
-  - A document containing link reference or footnote definitions keeps top-level block spans (`editState`), re-parsing only the changed region with the document's definitions attached and splicing unchanged `*sharedBlock` pointers around edits and appends;
+  - A document containing link reference or footnote definitions keeps top-level block spans (`editState`), settling clean non-paragraph boundaries too, prepending link-only definitions ahead of EOF appends so unclosed fences do not swallow them, re-parsing only the changed region and splicing unchanged `*sharedBlock` pointers around edits and appends;
   - Long static documents (> 64 KB) advance in 32 KB steps so parsing stays linear; `Options.MDX` and `:::` container extensions fall back to whole-document parsing.
 - An `Extension` makes `Custom` nodes from a regular expression in text (`Pattern`), a fenced code language (`Language`), a `:::name` container (`Container`) or an HTML element (`Tag`).
 - Containers are a goldmark block parser, so their content parses as the document does. A container inside another closes with fewer colons.

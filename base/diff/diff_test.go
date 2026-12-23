@@ -197,7 +197,7 @@ func TestDiffViewSelectsLinesAndAnnotates(t *testing.T) {
 	if got := ref.SelectedText(); got != "\ty := 2\n\tfmt.Println(y)" {
 		t.Fatalf("selected %q", got)
 	}
-	top := func() float32 { return ref.v.tops[ref.v.rowOfLine(New, 8)] }
+	top := func() float32 { return ref.v.rowTop(ref.v.rowOfLine(New, 8)) }
 	below := top()
 	app.Press("label:Add note")
 	app.Find("text:Note on n1")
@@ -346,7 +346,7 @@ func TestDiffViewWrapsLongLines(t *testing.T) {
 	if n := len(app.Query("text:word word")); n < 3 {
 		t.Errorf("the long line in %d rows", n)
 	}
-	if y := ref.v.tops[ref.v.rowOfLine(New, 2)]; y < 80 {
+	if y := ref.v.rowTop(ref.v.rowOfLine(New, 2)); y < 80 {
 		t.Errorf("the line after the wrapped one at %v", y)
 	}
 }
@@ -1157,7 +1157,7 @@ func TestAnnotationTopsStackInOrder(t *testing.T) {
 	if row < 0 {
 		t.Fatal("the annotation's line hides")
 	}
-	base := v.tops[row] + float32(v.lineCount(v.rows[row]))*v.lh
+	base := v.rowTop(row) + float32(v.lineCount(v.rows[row]))*v.lh
 	first, ok := v.annotationTop(0)
 	if !ok || first != base {
 		t.Fatalf("first top = %v %v, want %v", first, ok, base)
@@ -1481,7 +1481,7 @@ func TestDiffViewWithViewPacingScrollsWithoutBlankGaps(t *testing.T) {
 					if r.kind == rowSeparator || r.kind == rowFile {
 						continue
 					}
-					if v.tops[i+1] <= topY || v.tops[i] >= botY {
+					if v.rowBottom(i) <= topY || v.rowTop(i) >= botY {
 						continue
 					}
 					checked++

@@ -10,17 +10,22 @@ import (
 )
 
 func utf16Len(s string) int {
-	n := 0
 	for i := range len(s) {
-		c := s[i]
-		switch {
-		case c < 0x80, c >= 0xC0 && c < 0xF0:
-			n++
-		case c >= 0xF0:
-			n += 2
+		if s[i] >= utf8.RuneSelf {
+			n := i
+			for ; i < len(s); i++ {
+				c := s[i]
+				switch {
+				case c < 0x80, c >= 0xC0 && c < 0xF0:
+					n++
+				case c >= 0xF0:
+					n += 2
+				}
+			}
+			return n
 		}
 	}
-	return n
+	return len(s)
 }
 
 // byteAt is the byte of s at UTF-16 offset at; one inside a surrogate pair
@@ -29,18 +34,26 @@ func byteAt(s string, at int) int {
 	if at <= 0 {
 		return 0
 	}
-	n := 0
-	for i, r := range s {
+	limit := min(at, len(s))
+	i := 0
+	for i < limit && s[i] < utf8.RuneSelf {
+		i++
+	}
+	if i == at || i == len(s) {
+		return i
+	}
+	n := i
+	for j, r := range s[i:] {
 		w := utf16.RuneLen(r)
 		if w < 0 {
 			w = 1
 		}
 		if n+w > at {
-			return i
+			return i + j
 		}
 		n += w
 		if n == at {
-			return i + utf8.RuneLen(r)
+			return i + j + utf8.RuneLen(r)
 		}
 	}
 	return len(s)
@@ -48,7 +61,11 @@ func byteAt(s string, at int) int {
 
 // cut16 is s from UTF-16 offset from to to.
 func cut16(s string, from, to int) string {
-	return s[byteAt(s, from):byteAt(s, to)]
+	if to <= from || from >= len(s) {
+		return s[byteAt(s, from):byteAt(s, to)]
+	}
+	a := byteAt(s, from)
+	return s[a : a+byteAt(s[a:], to-from)]
 }
 
 // Node is a node of a document, never changed once made; a text node holds

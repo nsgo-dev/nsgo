@@ -97,9 +97,10 @@ func (e *ed) applyEdits(edits []Edit, recorded bool) {
 		}
 		// A caret goes after what is inserted at it; a selection grows over
 		// what is inserted at its ends.
+		cm := newChangeMapper(changes)
 		next := make([]selection, len(e.st.sels))
 		for i, sel := range e.st.sels {
-			start, end := mapThrough(changes, sel.start(), !sel.empty()), mapThrough(changes, sel.end(), false)
+			start, end := cm.mapPos(sel.start(), !sel.empty()), cm.mapPos(sel.end(), false)
 			if sel.head.less(sel.anchor) {
 				start, end = end, start
 			}
