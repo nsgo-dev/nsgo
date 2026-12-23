@@ -4040,6 +4040,13 @@ func (v *view) drawnStyle() *driver.ViewStyle {
 	return v.drawn
 }
 
+func (v *view) shownOpacity() float32 {
+	if v.animated.Has(driver.PropOpacity) {
+		return v.animated.Opacity
+	}
+	return v.viewStyle().Opacity
+}
+
 func (v *view) viewProps() *driver.ViewProps {
 	if v.props == nil {
 		return &driver.ZeroViewProps
@@ -4385,7 +4392,8 @@ func (v *view) canReleasePress() bool {
 		if int(cur.id) >= len(s.views) || s.views[cur.id] != cur {
 			return false
 		}
-		if cur.disabled || cur.viewProps().Disabled || cur.viewStyle().Hidden || cur.nsHidden {
+		if cur.disabled || cur.viewProps().Disabled || cur.viewStyle().Hidden || cur.nsHidden ||
+			(cur.kind != driver.KindModal && cur.shownOpacity() <= 0) {
 			return false
 		}
 		pe := cur.viewProps().PointerEvents

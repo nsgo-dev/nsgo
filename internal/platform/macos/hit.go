@@ -106,7 +106,7 @@ func pickSurface(s *surface, p apple.CGPoint) (*view, apple.CGPoint, bool) {
 // and NSH's root_hit say. It follows no AppKit hitTest: into Go views, so a
 // pick crosses into Go once.
 func pickView(v *view, p apple.CGPoint) (*view, apple.CGPoint, bool) {
-	if v.viewStyle().Hidden || v.nsHidden {
+	if v.viewStyle().Hidden || v.nsHidden || (v.kind != driver.KindModal && v.shownOpacity() <= 0) {
 		return nil, apple.CGPoint{}, false
 	}
 	frame := v.nativeFrame()

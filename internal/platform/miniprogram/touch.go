@@ -352,7 +352,7 @@ func (m *mounter) hitView(v *view, p driver.Point) *view {
 		return nil
 	}
 	st := m.shownStyle(v)
-	if st.Hidden {
+	if st.Hidden || (v.kind != driver.KindModal && st.Opacity <= 0) {
 		return nil
 	}
 	f := m.shownFrame(v)

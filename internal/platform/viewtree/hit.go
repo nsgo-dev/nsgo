@@ -27,7 +27,8 @@ func Hit[V Node[V]](v V, p driver.Point, match func(V) bool) V {
 
 func hitIn[V Node[V]](v V, p driver.Point, match func(V) bool) (V, bool) {
 	var none V
-	if hidden, _ := v.PointerVisibility(); hidden {
+	hidden, transparent := v.PointerVisibility()
+	if hidden || transparent {
 		return none, false
 	}
 	local, self, children := v.PointerReach(p)

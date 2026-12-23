@@ -33,7 +33,7 @@ func (v *testNode) PointerChildren(local driver.Point) (driver.Point, []*testNod
 
 func (v *testNode) ScrollbarContains(local driver.Point) bool { return v.bar.Contains(local) }
 
-func TestHitSkipsUnmatchedViewsAndCanReachTransparentViews(t *testing.T) {
+func TestHitSkipsUnmatchedHiddenAndTransparentViews(t *testing.T) {
 	back, front := &testNode{}, &testNode{}
 	root := &testNode{children: []*testNode{back, front}}
 	p := driver.Point{X: 10, Y: 10}
@@ -43,9 +43,10 @@ func TestHitSkipsUnmatchedViewsAndCanReachTransparentViews(t *testing.T) {
 		t.Fatal("unmatched front view blocked the press")
 	}
 	front.transparent = true
-	if got := Hit(root, p, always); got != front {
-		t.Fatal("transparent front view could not take the press")
+	if got := Hit(root, p, always); got != back {
+		t.Fatalf("transparent front view took the hit: got %p, want back %p", got, back)
 	}
+	front.transparent = false
 	front.hidden = true
 	if got := Hit(root, p, always); got != back {
 		t.Fatal("hidden front view blocked the press")

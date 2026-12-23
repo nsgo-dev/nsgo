@@ -381,7 +381,7 @@ func (a *App) viewAt(p driver.Point, ok func(*View) bool) *View {
 	var visit func(*View, driver.Point) *View
 	visit = func(v *View, at driver.Point) *View {
 		s := v.Animated.Apply(v.Style)
-		if s.Hidden || v.Node != nil {
+		if s.Hidden || (v.Kind != KindModal && s.Opacity <= 0) || v.Node != nil {
 			return nil
 		}
 		local, mapped := driver.IntoView(v.placed(), v.pointerMatrix(), at)

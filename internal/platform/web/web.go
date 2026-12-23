@@ -387,6 +387,7 @@ type view struct {
 	props     *driver.ViewProps
 	grouped   bool
 	a11yFocus bool
+	opZero    bool
 
 	// style is the view's own, which its animated values draw over;
 	// layoutAnim the layout animation moving it, appearAnim the one
@@ -2595,9 +2596,15 @@ func (s *surface) setViewStyle(v *view, vs *driver.ViewStyle) {
 // setLook gives v the class of its view style, at its size.
 func (s *surface) setLook(v *view) {
 	c := s.css[:0]
-	viewCSS(&c, v.viewStyle(), v.size, v.kind, v.glassActive, s.shownDark())
+	vs := v.viewStyle()
+	viewCSS(&c, vs, v.size, v.kind, v.glassActive, s.shownDark())
 	s.setClass(v.el, &v.look, c)
 	s.css = c
+	op := vs.Opacity
+	if v.animated.Has(driver.PropOpacity) {
+		op = v.animated.Opacity
+	}
+	s.setZeroOpacityPointer(v, op <= 0)
 }
 
 // viewCSS appends the CSS of view style vs at size. A scroll view's
@@ -3018,11 +3025,29 @@ func setViewProps(v *view, p *driver.ViewProps) {
 // subtree out, box-none the view alone, box-only its children; a slop is
 // a pseudo-element around the view, whose events are the view's.
 const pointerCSS = `.nsgo-pe-none, .nsgo-pe-none * { pointer-events: none !important; }
+.nsgo-op-zero, .nsgo-op-zero * { pointer-events: none !important; }
 .nsgo-pe-box-none { pointer-events: none; }
 :where(.nsgo-pe-box-none > *) { pointer-events: auto; }
 .nsgo-pe-box-only * { pointer-events: none !important; }
 .nsgo-slop::before { content: ""; position: absolute; top: var(--nsgo-slop-top); right: var(--nsgo-slop-right);
   bottom: var(--nsgo-slop-bottom); left: var(--nsgo-slop-left); }`
+
+// setZeroOpacityPointer disables pointer hit-testing for views at Opacity <= 0
+// so the web matches native backends' transparent pass-through rule.
+func (s *surface) setZeroOpacityPointer(v *view, zero bool) {
+	if v.kind == driver.KindModal {
+		zero = false
+	}
+	if v.opZero == zero {
+		return
+	}
+	v.opZero = zero
+	if zero && !s.pointerCSS {
+		s.pointerCSS = true
+		pageStyle(s.doc, "nsgo-pointer", pointerCSS)
+	}
+	v.el.Get("classList").Call("toggle", "nsgo-op-zero", zero)
+}
 
 var pointerClasses = map[driver.PointerEvents]string{
 	driver.PointerEventsNone: "nsgo-pe-none", driver.PointerEventsBoxNone: "nsgo-pe-box-none",

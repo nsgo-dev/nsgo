@@ -2202,3 +2202,22 @@ func TestMultiStrokeShortcutsEndToEnd(t *testing.T) {
 		t.Fatalf("sequence survived modal open/close: %v", log)
 	}
 }
+
+func TestPressAtPassesThroughZeroOpacityView(t *testing.T) {
+	underPresses, overPresses := 0, 0
+	app := Start(t, func(*core.Scope) core.Node {
+		fill := core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
+		return core.View{
+			TestID: "stage",
+			Style:  core.Style{Width: core.Pt(100), Height: core.Pt(100)},
+			Children: []core.Node{
+				core.View{TestID: "under", Style: fill, OnPress: func(core.PressEvent) { underPresses++ }},
+				core.View{TestID: "over", Style: fill.Merge(core.Style{Opacity: core.Alpha(0)}), OnPress: func(core.PressEvent) { overPresses++ }},
+			},
+		}
+	}, Size(100, 100))
+	app.PressAt("id:stage", core.Point{X: 50, Y: 50})
+	if underPresses != 1 || overPresses != 0 {
+		t.Fatalf("under=%d over=%d, want 1/0", underPresses, overPresses)
+	}
+}

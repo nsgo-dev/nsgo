@@ -1178,3 +1178,64 @@ func TestDockControlledLayoutKeepsContainerIDsAndRefillsEmptyCenter(t *testing.T
 		t.Errorf("input-b text = %q, want typed", got)
 	}
 }
+
+func TestDockTabDragCancelsPendingPress(t *testing.T) {
+	ref := new(dock.AreaRef)
+	outerPresses := 0
+	var activeChanges []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID:  "host",
+			Style:   core.Style{Width: core.Pt(600), Height: core.Pt(400)},
+			OnPress: func(core.PressEvent) { outerPresses++ },
+			Children: []core.Node{
+				dock.Area{
+					TestID: "dock",
+					Ref:    ref,
+					Style:  core.Style{FlexGrow: 1},
+					DefaultLayout: dock.Layout{
+						Center: dock.Tabs("a", "b"),
+					},
+					RenderPanel: func(_ *core.Scope, key string) core.Node {
+						return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+					},
+					OnPanelActiveChange: func(key string, on bool) {
+						if on {
+							activeChanges = append(activeChanges, key)
+						}
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(600, 400), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	activePanel := func() string {
+		g := ref.Layout().Center
+		for len(g.Panels) == 0 && len(g.Children) > 0 {
+			g = g.Children[0]
+		}
+		return g.Panels[g.Active]
+	}
+
+	// Dragging inactive tab "b" past drag slop, cancelling with Escape, and lifting back over tab "b"
+	// must not fire tab "b"'s OnPress or the enclosing host's OnPress.
+	tabB := app.Find("label:b")
+	mid := core.Point{X: tabB.Frame.Size.Width / 2, Y: tabB.Frame.Size.Height / 2}
+	f := app.Touch("label:b", mid)
+	f.Move(core.Point{X: mid.X + 25, Y: mid.Y})
+	app.Key("escape")
+	f.Move(mid)
+	f.Lift()
+	if got := activePanel(); got != "a" {
+		t.Fatalf("cancelled drag of tab b activated %q via OnPress, want \"a\"", got)
+	}
+	if outerPresses != 0 || len(activeChanges) != 0 {
+		t.Fatalf("cancelled drag leaked events: outerPresses=%d activeChanges=%v, want 0/[]", outerPresses, activeChanges)
+	}
+
+	// Plain click on tab "b" still activates it normally.
+	app.Press("label:b")
+	if got := activePanel(); got != "b" {
+		t.Fatalf("plain click on tab b: active panel = %q, want \"b\"", got)
+	}
+}

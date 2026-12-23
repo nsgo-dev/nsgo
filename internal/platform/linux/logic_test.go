@@ -281,13 +281,19 @@ func TestImageFadesIn(t *testing.T) {
 }
 
 func TestHitFindsTheTopmostMatchAndSkipsHiddenViews(t *testing.T) {
-	below := &view{id: 2, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 50, Height: 50}}}
-	above := &view{id: 3, kind: driver.KindView, frame: driver.Bounds{Origin: driver.Point{X: 20}, Size: driver.Size{Width: 50, Height: 50}}}
-	root := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{below, above}}
+	visible := driver.ViewStyle{Opacity: 1}
+	below := &view{id: 2, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 50, Height: 50}}}
+	above := &view{id: 3, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Origin: driver.Point{X: 20}, Size: driver.Size{Width: 50, Height: 50}}}
+	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}}, children: []*view{below, above}}
 	all := func(*view) bool { return true }
 	if got := hit(root, driver.Point{X: 30, Y: 30}, all); got != above {
 		t.Fatalf("hit = %p, want the later child %p", got, above)
 	}
+	above.ownStyle().Opacity = 0
+	if got := hit(root, driver.Point{X: 30, Y: 30}, all); got != below {
+		t.Fatalf("zero-opacity child = %p, want %p", got, below)
+	}
+	above.ownStyle().Opacity = 1
 	above.ownStyle().Hidden = true
 	if got := hit(root, driver.Point{X: 30, Y: 30}, all); got != below {
 		t.Fatalf("hidden child = %p, want %p", got, below)
@@ -295,9 +301,9 @@ func TestHitFindsTheTopmostMatchAndSkipsHiddenViews(t *testing.T) {
 	if got := hit(root, driver.Point{X: 300, Y: 300}, all); got != nil {
 		t.Fatalf("outside = %+v", got)
 	}
-	scroll := &view{id: 4, kind: driver.KindScroll, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}},
+	scroll := &view{id: 4, kind: driver.KindScroll, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 100}},
 		offset: driver.Point{Y: 40}, children: []*view{{
-			id: 5, kind: driver.KindView, frame: driver.Bounds{Origin: driver.Point{Y: 60}, Size: driver.Size{Width: 20, Height: 20}},
+			id: 5, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Origin: driver.Point{Y: 60}, Size: driver.Size{Width: 20, Height: 20}},
 		}}}
 	if got := hit(scroll, driver.Point{X: 10, Y: 30}, all); got == nil || got.id != 5 {
 		t.Fatalf("scrolled hit = %+v", got)

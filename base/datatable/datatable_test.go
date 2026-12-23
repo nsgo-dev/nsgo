@@ -1413,3 +1413,42 @@ func TestDataTableTabEdgesRecomputeWhenRowsOrColumnsChange(t *testing.T) {
 		t.Fatalf("after disabling CellSelect and Tab: next=%d, want 5", next)
 	}
 }
+
+func TestDataTableHeaderDragCancelsEnclosingPress(t *testing.T) {
+	outerPresses := 0
+	sorts := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID:  "wrap",
+			Style:   core.Style{Width: core.Pt(400), Height: core.Pt(200)},
+			OnPress: func(core.PressEvent) { outerPresses++ },
+			Children: []core.Node{
+				datatable.DataTable{
+					TestID: "table",
+					Columns: func() []datatable.Column {
+						return []datatable.Column{
+							{Key: "a", Title: "ColA", Width: 100, Sortable: true},
+							{Key: "b", Title: "ColB", Width: 100, Sortable: true},
+							{Key: "c", Title: "ColC", Width: 100, Sortable: true},
+						}
+					},
+					RowCount:     func() int { return 3 },
+					Text:         func(row, col int) string { return fmt.Sprintf("R%dC%d", row, col) },
+					OnSortChange: func(datatable.Sort) { sorts++ },
+					Style:        core.Style{Width: core.Pt(350), Height: core.Pt(160)},
+				},
+			},
+		}
+	}, nsgotest.Size(400, 200), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// Dragging a movable column header out past moveSlop and back must not fire OnSort or enclosing OnPress.
+	hdr := app.Find("text:ColA")
+	mid := core.Point{X: hdr.Frame.Size.Width / 2, Y: hdr.Frame.Size.Height / 2}
+	f := app.Touch("text:ColA", mid)
+	f.Move(core.Point{X: mid.X + 20, Y: mid.Y})
+	f.Move(mid)
+	f.Lift()
+	if outerPresses != 0 || sorts != 0 {
+		t.Fatalf("header drag leaked presses: outerPresses=%d sorts=%d, want 0/0", outerPresses, sorts)
+	}
+}

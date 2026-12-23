@@ -252,3 +252,42 @@ func TestSliderThumbsReportTheAxis(t *testing.T) {
 		}
 	}
 }
+
+func TestSliderDragCancelsEnclosingPressable(t *testing.T) {
+	var value float64
+	cardPresses := 0
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.View{
+			TestID:  "card",
+			Style:   core.Style{Width: core.Pt(240), Height: core.Pt(80), Padding: core.All(10)},
+			OnPress: func(core.PressEvent) { cardPresses++ },
+			Children: []core.Node{
+				slider(base.Slider{
+					DefaultValue: base.SingleValue(20),
+					OnChange:     func(v base.SliderValue) { value = v.End },
+				}),
+			},
+		}
+	}, nsgotest.Size(260, 100), sliderDesktop)
+
+	// Pressing or dragging the slider inside a pressable card must not fire card.OnPress on release.
+	app.PressAt("id:slider", core.Point{X: 120, Y: 10})
+	if cardPresses != 0 {
+		t.Fatalf("tapping slider fired enclosing card OnPress %d times, want 0", cardPresses)
+	}
+	if value < 55 || value > 65 {
+		t.Fatalf("slider value after tap = %v, want ~60", value)
+	}
+	app.DragAt("id:slider", core.Point{X: 120, Y: 10}, core.Point{X: 40})
+	if cardPresses != 0 {
+		t.Fatalf("dragging slider fired enclosing card OnPress %d times, want 0", cardPresses)
+	}
+	if value < 75 || value > 85 {
+		t.Fatalf("slider value after drag = %v, want ~80", value)
+	}
+	// Tapping the card outside the slider still fires OnPress normally.
+	app.PressAt("id:card", core.Point{X: 10, Y: 65})
+	if cardPresses != 1 {
+		t.Fatalf("tapping card outside slider fired OnPress %d times, want 1", cardPresses)
+	}
+}

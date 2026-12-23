@@ -14,6 +14,7 @@ import android.view.View;
 import android.widget.FrameLayout;
 
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * Outer frame of a scroll node: holds the scroll view (VScroll, HScroll or
@@ -27,10 +28,17 @@ import java.util.function.Consumer;
  * to the unblurred translucent gradient scrim and hairline.
  */
 final class ScrollEdges extends FrameLayout {
-    /** A touch going down where the clip path cuts the view away reaches neither it nor its children. */
+    Predicate<android.view.MotionEvent> touchAllowed;
+
+    /** A touch going down where the clip path cuts the view away or occluded by a front sibling reaches neither it nor its children. */
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && Box.cutsOut(this, e.getX(), e.getY())) return false;
+        if (touchAllowed != null && !touchAllowed.test(e)) return false;
+        int action = e.getActionMasked();
+        if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_POINTER_DOWN) {
+            int idx = e.getActionIndex();
+            if (Box.cutsOut(this, e.getX(idx), e.getY(idx))) return false;
+        }
         return super.dispatchTouchEvent(e);
     }
 

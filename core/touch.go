@@ -621,8 +621,10 @@ func (t *Tree) claims(n *node, move, capture bool, about Touch, e *TouchEvent) (
 	return false, false
 }
 
-// grant makes n the responder; the gesture starts again there. It stays
-// pressed, for its Active style, until the touches end.
+// grant makes n the responder; the gesture starts again there. Any pending
+// press on, inside, or enclosing n is cancelled so a drag or touch claim does
+// not also fire OnPress on release, while n itself stays pressed for its
+// Active style until the touches end.
 func (t *Tree) grant(n *node, block bool, about Touch, e *TouchEvent) {
 	if !n.alive() || n.responder == nil {
 		return
@@ -631,6 +633,7 @@ func (t *Tree) grant(n *node, block bool, about Touch, e *TouchEvent) {
 	if s.responder.alive() {
 		t.setState(s.responder, statePressed, false)
 	}
+	t.cancelPress(n)
 	s.responder = n
 	s.gesture = beginGesture(e)
 	t.setState(n, statePressed, true)
@@ -761,6 +764,9 @@ func (t *Tree) dropCancelledPress(ev driver.Event) bool {
 		}
 		return false
 	case driver.EventPressDown:
+		if t.touches.responder != nil {
+			return t.pressCancelled(t.node(ev.ID))
+		}
 		t.touches.cancelled = nil
 		return false
 	case driver.EventInputModality:

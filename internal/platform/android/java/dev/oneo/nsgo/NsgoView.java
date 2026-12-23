@@ -4253,6 +4253,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (!inputGate.allowInput()) return true;
         boolean down = e.getActionMasked() == MotionEvent.ACTION_DOWN;
+        boolean pointerDown = e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN;
         if (down) {
             modality(Protocol.MODALITY_POINTER);
             keyMatcher.reset();
@@ -4277,7 +4278,19 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         } else if (gestures.handoffForwards()) {
             handled = gestures.dispatchHandoffScroll(e);
         } else {
-            handled = super.dispatchTouchEvent(e);
+            Node prevHit = downHit;
+            boolean prevCheck = checkingDownHit;
+            if (down || pointerDown) {
+                int idx = e.getActionIndex();
+                downHit = touchHit(this, e.getX(idx), e.getY(idx));
+                checkingDownHit = true;
+            }
+            try {
+                handled = super.dispatchTouchEvent(e);
+            } finally {
+                downHit = prevHit;
+                checkingDownHit = prevCheck;
+            }
         }
         if (down) gestures.down(e);
         else gestures.afterDispatch(e);
@@ -4595,9 +4608,35 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return true;
     }
 
-    /** Native hit testing, including ancestor transforms, clipping and NSGo's pointer policy. */
+    /** The frontmost node hit on the current ACTION_DOWN / ACTION_POINTER_DOWN while dispatching it. */
+    private Node downHit;
+    private boolean checkingDownHit;
+
+    /** Whether view lies on the frontmost pointer path for the current down event. */
+    private boolean onDownHitPath(View view) {
+        if (!checkingDownHit) return true;
+        if (downHit == null) return false;
+        for (View cur = downHit.view; cur != null; ) {
+            if (cur == view) return true;
+            ViewParent p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        return false;
+    }
+
+    /** Whether a non-Group mounted view (Text, Image, Canvas, ScrollEdges) may dispatch e. */
+    private boolean allowLeafDispatch(View view, MotionEvent e) {
+        Node n = byView.get(view);
+        int action = e.getActionMasked();
+        boolean isDown = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
+        return TouchOcclusion.canDispatch(n == null ? 0 : n.pointerEvents, view instanceof Layer,
+                view.getAlpha(), isDown, onDownHitPath(view), false);
+    }
+
+    /** Native hit testing, including ancestor transforms, clipping, opacity and NSGo's pointer policy. */
     private Node touchHit(View view, float x, float y) {
-        if (view.getVisibility() != VISIBLE || Box.cutsOut(view, x, y)) return null;
+        if (view.getVisibility() != VISIBLE || !TouchOcclusion.isOpaqueForHit(view instanceof Layer, view.getAlpha())
+                || Box.cutsOut(view, x, y)) return null;
         Node n = byView.get(view);
         if (n != null && n.pointerEvents == Protocol.POINTER_EVENTS_NONE) return null;
         boolean inside = x >= 0 && y >= 0 && x < view.getWidth() && y < view.getHeight();
@@ -4617,7 +4656,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
             }
         }
-        return n != null && (inside || slop) && n.pointerEvents != Protocol.POINTER_EVENTS_BOX_NONE ? n : null;
+        return n != null && (inside || slop)
+                && (n.pointerEvents != Protocol.POINTER_EVENTS_BOX_NONE || view instanceof Layer) ? n : null;
     }
 
     /** The surface point in a descendant's viewport, using its current native matrices. */
@@ -8269,18 +8309,30 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // A scroll view leaves clipping its content to its parent, so a
         // scroll node clips it.
         View view = kind == Protocol.KIND_TEXT ? new TextNode(context) {
+                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                        return allowLeafDispatch(this, e) && super.dispatchTouchEvent(e);
+                    }
+
                     @Override public void draw(Canvas canvas) {
                         int save = Box.begin(canvas, this);
                         super.draw(canvas);
                         Box.end(canvas, this, save);
                     }
                 } : kind == Protocol.KIND_IMAGE ? new ImageNode(context) {
+                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                        return allowLeafDispatch(this, e) && super.dispatchTouchEvent(e);
+                    }
+
                     @Override public void draw(Canvas canvas) {
                         int save = Box.begin(canvas, this);
                         super.draw(canvas);
                         Box.end(canvas, this, save);
                     }
                 } : kind == Protocol.KIND_CANVAS ? new CanvasNode(context, () -> spoken) {
+                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                        return allowLeafDispatch(this, e) && super.dispatchTouchEvent(e);
+                    }
+
                     @Override public void draw(Canvas canvas) {
                         int save = Box.begin(canvas, this);
                         super.draw(canvas);
@@ -8289,7 +8341,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 } : kind == Protocol.KIND_SCROLL ? new ScrollEdges(context, density)
                 : kind == Protocol.KIND_MODAL ? new Layer(context) : new Group(context);
         Node n = new Node(id, view);
-        if (view instanceof ScrollEdges) ((ScrollEdges) view).backdropHost = backdropHost;
+        if (view instanceof ScrollEdges) {
+            ScrollEdges edges = (ScrollEdges) view;
+            edges.backdropHost = backdropHost;
+            edges.touchAllowed = e -> allowLeafDispatch(edges, e);
+        }
         // Styles can arrive before Android lays the view out. Its pivot and height-relative keyframes depend on actual size, so refresh only when they are active.
         view.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if ((r - l != oldR - oldL || b - t != oldB - oldT)
@@ -9393,8 +9449,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         @Override
         public boolean dispatchTouchEvent(MotionEvent e) {
             int action = e.getActionMasked();
-            if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_NONE) return false;
-            if (action == MotionEvent.ACTION_DOWN && Box.cutsOut(this, e.getX(), e.getY())) return false;
+            boolean isDown = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
+            int idx = isDown ? e.getActionIndex() : 0;
+            if (!TouchOcclusion.canDispatch(node == null ? 0 : node.pointerEvents, false, getAlpha(),
+                    isDown, onDownHitPath(this), isDown && Box.cutsOut(this, e.getX(idx), e.getY(idx)))) {
+                return false;
+            }
             if (action == MotionEvent.ACTION_DOWN) routed = route(e);
             if (routed != null) {
                 if (action != MotionEvent.ACTION_DOWN) deliver(routed, e);
@@ -9424,7 +9484,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_BOX_ONLY) return null;
             for (int i = getChildCount() - 1; i >= 0; i--) {
                 View child = getChildAt(i);
-                if (child.getVisibility() != VISIBLE || effect != null && child == effect.shader) continue;
+                if (child.getVisibility() != VISIBLE || !TouchOcclusion.isOpaqueForHit(child instanceof Layer, child.getAlpha())
+                        || effect != null && child == effect.shader) continue;
                 float[] point = intoChild(this, child, e.getX(), e.getY());
                 if (point == null) continue;
                 float x = point[0], y = point[1];
@@ -9559,6 +9620,17 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return super.onInterceptTouchEvent(e);
         }
 
+        /** Whether an enclosing view takes presses on its own and needs this touch to bubble. */
+        private boolean hasPressAncestor() {
+            for (ViewParent p = getParent(); p instanceof View; p = p.getParent()) {
+                View v = (View) p;
+                if (v == NsgoView.this) break;
+                if (v instanceof Group && !((Group) v).ownTouch()) continue;
+                if (v.isClickable() || v.isLongClickable()) return true;
+            }
+            return false;
+        }
+
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             if (scrollTargetForwarding && scrollTargetView != null) {
@@ -9618,7 +9690,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     scrollTargetForwarding = false;
                 }
             }
-            return handled || node != null && node.followsGestures();
+            return TouchOcclusion.shouldConsumeGroupTouch(ownTouch(), handled,
+                    node != null && node.followsGestures(), hasPressAncestor());
         }
     }
 

@@ -638,3 +638,167 @@ func TestMouseEventsNameTheirPointerAndCarryAPensState(t *testing.T) {
 		t.Fatalf("a hovering mouse = %+v", moves[1])
 	}
 }
+
+func TestPressAtRespectsSiblingOcclusionPointerEventsModalHoistAndZeroOpacity(t *testing.T) {
+	t.Run("foreground sibling occludes lower button and bubbles to pressable parent", func(t *testing.T) {
+		var presses []string
+		var parentPressable *Signal[bool]
+		var coverPE *Signal[PointerEvents]
+		var coverOpacity *Signal[float32]
+		var coverRef, underRef Ref
+		h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+			parentPressable = NewSignal(cx, false)
+			coverPE = NewSignal(cx, PointerEventsAuto)
+			coverOpacity = NewSignal(cx, float32(1))
+			fill := Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pt(100), Height: Pt(100)}
+			return Dynamic(func(*Scope) Node {
+				parent := View{
+					TestID: "parent",
+					Style:  Style{Width: Pt(100), Height: Pt(100)},
+					Children: []Node{
+						View{
+							Ref:     &underRef,
+							TestID:  "under",
+							Style:   fill,
+							OnPress: func(PressEvent) { presses = append(presses, "under") },
+						},
+						View{
+							Ref:           &coverRef,
+							TestID:        "cover",
+							PointerEvents: coverPE.Get(),
+							Style:         fill.Merge(Style{Opacity: Alpha(coverOpacity.Get())}),
+							Children: []Node{
+								View{
+									TestID:  "cover-child",
+									Style:   Style{Width: Pt(40), Height: Pt(40)},
+									OnPress: func(PressEvent) { presses = append(presses, "cover-child") },
+								},
+							},
+						},
+					},
+				}
+				if parentPressable.Get() {
+					parent.OnPress = func(PressEvent) { presses = append(presses, "parent") }
+				}
+				return parent
+			})
+		})
+		h.commit()
+		at := Point{X: 70, Y: 70}
+		// Plain foreground sibling (PointerEventsAuto) occludes "under".
+		if got := h.tree.HitTest(at); got != 0 {
+			t.Fatalf("HitTest over occluding sibling = %d, want 0", got)
+		}
+		h.tree.PressAt(driver.Event{Page: at})
+		if len(presses) != 0 {
+			t.Fatalf("PressAt punched through occluding sibling: %v", presses)
+		}
+		// When parent is pressable, cover still occludes "under" and bubbles to parent.
+		parentPressable.Set(true)
+		h.commit()
+		h.tree.PressAt(driver.Event{Page: at})
+		if !slices.Equal(presses, []string{"parent"}) {
+			t.Fatalf("PressAt with pressable parent = %v, want [parent]", presses)
+		}
+		// PointerEventsNone lets presses pass through to "under".
+		presses = nil
+		coverPE.Set(PointerEventsNone)
+		h.commit()
+		h.tree.PressAt(driver.Event{Page: at})
+		if !slices.Equal(presses, []string{"under"}) {
+			t.Fatalf("PressAt through PointerEventsNone = %v, want [under]", presses)
+		}
+		// PointerEventsBoxNone passes through outside its child, and hits child inside.
+		presses = nil
+		coverPE.Set(PointerEventsBoxNone)
+		h.commit()
+		h.tree.PressAt(driver.Event{Page: at})
+		h.tree.PressAt(driver.Event{Page: Point{X: 20, Y: 20}})
+		if !slices.Equal(presses, []string{"under", "cover-child"}) {
+			t.Fatalf("PressAt through PointerEventsBoxNone = %v, want [under cover-child]", presses)
+		}
+		// PointerEventsBoxOnly blocks cover-child and occludes under (bubbling to parent).
+		presses = nil
+		coverPE.Set(PointerEventsBoxOnly)
+		h.commit()
+		h.tree.PressAt(driver.Event{Page: Point{X: 20, Y: 20}})
+		if !slices.Equal(presses, []string{"parent"}) {
+			t.Fatalf("PressAt on PointerEventsBoxOnly = %v, want [parent]", presses)
+		}
+		// Opacity: 0 passes through to "under" in PressAt, HitTest, and Ref.HitTest.
+		presses = nil
+		coverPE.Set(PointerEventsAuto)
+		coverOpacity.Set(0)
+		h.commit()
+		if _, ok := coverRef.HitTest(at); ok {
+			t.Fatal("zero-opacity cover matched Ref.HitTest")
+		}
+		if _, ok := underRef.HitTest(at); !ok {
+			t.Fatal("under did not match Ref.HitTest behind zero-opacity cover")
+		}
+		h.tree.PressAt(driver.Event{Page: at})
+		if !slices.Equal(presses, []string{"under"}) {
+			t.Fatalf("PressAt through Opacity: 0 = %v, want [under]", presses)
+		}
+	})
+
+	t.Run("modal and hoist boundaries stop PressAt", func(t *testing.T) {
+		var presses []string
+		var showModal *Signal[bool]
+		h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+			showModal = NewSignal(cx, false)
+			return View{
+				OnPress: func(PressEvent) { presses = append(presses, "root") },
+				Children: []Node{
+					View{
+						TestID:  "behind",
+						Style:   Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pt(200), Height: Pt(200)},
+						OnPress: func(PressEvent) { presses = append(presses, "behind") },
+					},
+					Overlay{
+						Style: Style{Position: Absolute, Left: Pt(10), Top: Pt(10), Width: Pt(60), Height: Pt(60)},
+						Children: []Node{
+							View{TestID: "popover-panel", Style: Style{Width: Pt(60), Height: Pt(60)}},
+						},
+					},
+					Show{When: showModal.Get, Then: func(*Scope) Node {
+						return Modal{
+							Children: []Node{
+								View{
+									TestID: "modal-card",
+									Style:  Style{Position: Absolute, Left: Pt(20), Top: Pt(20), Width: Pt(80), Height: Pt(80)},
+									Children: []Node{
+										View{
+											TestID:  "modal-btn",
+											Style:   Style{Width: Pt(40), Height: Pt(40)},
+											OnPress: func(PressEvent) { presses = append(presses, "modal-btn") },
+										},
+									},
+								},
+							},
+						}
+					}},
+				},
+			}
+		})
+		h.commit()
+		// Pressing a non-pressable panel inside a hoisted Overlay must not bubble to root.OnPress or punch through to "behind".
+		h.tree.PressAt(driver.Event{Page: Point{X: 30, Y: 30}})
+		if len(presses) != 0 {
+			t.Fatalf("PressAt on non-pressable Overlay leaked to %v, want none", presses)
+		}
+		// With a Modal open, pressing behind the modal card or on the modal backdrop does not reach "behind" or "root".
+		showModal.Set(true)
+		h.commit()
+		h.tree.PressAt(driver.Event{Page: Point{X: 150, Y: 150}})
+		h.tree.PressAt(driver.Event{Page: Point{X: 80, Y: 80}})
+		if len(presses) != 0 {
+			t.Fatalf("PressAt outside/on-backdrop of Modal leaked to %v, want none", presses)
+		}
+		// Pressing the button inside the Modal succeeds.
+		h.tree.PressAt(driver.Event{Page: Point{X: 30, Y: 30}})
+		if !slices.Equal(presses, []string{"modal-btn"}) {
+			t.Fatalf("PressAt inside Modal = %v, want [modal-btn]", presses)
+		}
+	})
+}

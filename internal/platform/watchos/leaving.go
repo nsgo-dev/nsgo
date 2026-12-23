@@ -912,13 +912,16 @@ func (t *watchTree) hitNode(n *watchNode, p driver.Point, now time.Time, match f
 	if n == nil || n.viewStyle().Hidden || n.deleted {
 		return nil
 	}
+	shown := n.shownStyle()
+	if n.kind != driver.KindModal && shown.Opacity <= 0 {
+		return nil
+	}
 	f := t.placedFrame(n)
 	local, mapped := driver.IntoView(f, n.pointerMatrixAt(now), p)
 	if !mapped {
 		return nil
 	}
 	area, transformed := n.overflow, n.transformedKids
-	shown := n.shownStyle()
 	if shown.Clip || n.kind == driver.KindScroll {
 		area, transformed = driver.Bounds{}, false
 	}

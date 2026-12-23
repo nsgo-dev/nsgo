@@ -306,7 +306,7 @@ func (s *touchScene) hit(n *touchNode, p driver.Point) *touchNode {
 		return nil
 	}
 	st := s.shownStyle(n)
-	if st.Hidden {
+	if st.Hidden || (n.kind != driver.KindModal && st.Opacity <= 0) {
 		return nil
 	}
 	f := n.shownFrame()

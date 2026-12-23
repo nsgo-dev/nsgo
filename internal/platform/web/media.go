@@ -267,6 +267,11 @@ func (s *surface) writeAnimatedStyle(v *view, at time.Duration, displayFrame boo
 		inline["background-color"] = "transparent"
 	}
 	v.css().set(inline)
+	op := base.Opacity
+	if v.animated.Has(driver.PropOpacity) {
+		op = v.animated.Opacity
+	}
+	s.setZeroOpacityPointer(v, op <= 0)
 }
 
 func (s *surface) stepLayoutMotions(stamp time.Duration, displayFrame bool) {

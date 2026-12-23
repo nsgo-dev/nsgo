@@ -4474,10 +4474,10 @@ func (tn *textNode) spanAt(i int) *spanNode {
 	return nil
 }
 
-// HitTest returns the innermost pressable view at p in surface points,
-// for platforms that draw their own views.
+// HitTest returns the innermost pressable view along the frontmost reachable
+// pointer path at p in surface points, for platforms that draw their own views.
 func (t *Tree) HitTest(p Point) NodeID {
-	id, _ := hit(t.view, p)
+	id, _ := t.pressHit(p)
 	return id
 }
 
@@ -4697,17 +4697,35 @@ func (t *Tree) mouseButton(ev driver.Event, down bool) {
 	t.within(n.owner, func() { fn(e) })
 }
 
-// PressAt dispatches ev as a press on the innermost pressable view at its
-// Page, in surface points, with its Point in that view.
+// PressAt dispatches ev as a press on the nearest pressable or input view
+// along the frontmost reachable pointer path at ev.Page, in surface points,
+// with its Point in that view.
 func (t *Tree) PressAt(ev driver.Event) {
-	if id, local := hit(t.view, ev.Page); id != 0 {
+	if id, local := t.pressHit(ev.Page); id != 0 {
 		ev.Kind, ev.ID, ev.Point = driver.EventPress, id, local
 		t.Dispatch(ev)
 	}
 }
 
-func hit(n *node, p Point) (NodeID, Point) {
-	return hitWith(n, p, func(n *node) bool { return n.h.press != nil || n.kind == driver.KindInput })
+// pressHit resolves the frontmost reachable leaf at p and walks up its native
+// ancestor chain for the nearest pressable or input target, respecting
+// PointerEvents, opacity, sibling occlusion, and modal/hoist boundaries.
+func (t *Tree) pressHit(p Point) (NodeID, Point) {
+	if t.view == nil {
+		return 0, Point{}
+	}
+	for n := t.hitLeafAt(p); n != nil; n = n.nativeParent() {
+		if !t.labelActive(n) {
+			return 0, Point{}
+		}
+		if n.props.PointerEvents != PointerEventsBoxNone && (n.h.press != nil || n.kind == driver.KindInput) {
+			return n.id, n.surfacePoint(p)
+		}
+		if n.hoist != nil {
+			return 0, Point{}
+		}
+	}
+	return 0, Point{}
 }
 
 // hitWith returns the innermost view at p in n's parent that ok accepts,
@@ -4718,8 +4736,9 @@ func hitWith(n *node, p Point, ok func(*node) bool) (NodeID, Point) {
 		return 0, Point{}
 	}
 	self, inside := driver.ReachView(n.frame.Size, n.props, n.sent.overflow, n.sent.transformed, n.sent.viewStyle.ClipPath(), local)
-	if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden || !self && !inside ||
-		(n.attach != nil && n.attach.cut) {
+	if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden || n.hidden ||
+		(n.kind != driver.KindModal && n.sent.viewStyle != nil && n.sent.viewStyle.Opacity <= 0) ||
+		!self && !inside || (n.attach != nil && n.attach.cut) {
 		return 0, Point{}
 	}
 	at := local

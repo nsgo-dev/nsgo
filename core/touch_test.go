@@ -693,3 +693,134 @@ func TestCancelPressLifecycleAcrossMultiTouchNewTouchKeyboardAndDiscard(t *testi
 		t.Fatal("discarding cancelled node did not clear touches.cancelled")
 	}
 }
+
+func TestResponderGrantAutoCancelsPendingPress(t *testing.T) {
+	t.Run("OnMove responder cancels pending self and enclosing press once drag claims", func(t *testing.T) {
+		var log []string
+		h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+			return View{
+				TestID:      "card",
+				Style:       Style{Width: Pt(200), Height: Pt(100), Active: &Style{Opacity: Alpha(0.5)}},
+				OnPressDown: func(PressEvent) { log = append(log, "card-down") },
+				OnPressUp:   func(PressEvent) { log = append(log, "card-up") },
+				OnPress:     func(PressEvent) { log = append(log, "card-press") },
+				Children: []Node{
+					View{
+						TestID:      "drag",
+						Style:       Style{Width: Pt(100), Height: Pt(60), Active: &Style{Opacity: Alpha(0.8)}},
+						OnPressDown: func(PressEvent) { log = append(log, "drag-down") },
+						OnPressUp:   func(PressEvent) { log = append(log, "drag-up") },
+						OnPress:     func(PressEvent) { log = append(log, "drag-press") },
+						OnLongPress: func(PressEvent) { log = append(log, "drag-long") },
+						Responder: &Responder{
+							Keep: true,
+							Claims: []TouchClaim{{OnMove: true, Ask: func(e ResponderEvent) bool {
+								return e.Gesture.Delta.X >= 10
+							}}},
+							OnGrant:   func(ResponderEvent) { log = append(log, "grant") },
+							OnRelease: func(ResponderEvent) { log = append(log, "release") },
+						},
+					},
+				},
+			}
+		})
+		h.commit()
+		card, drag := h.find("card"), h.find("drag")
+
+		// Sub-threshold tap does not claim responder, so OnPress still fires.
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: drag.id})
+		h.tree.Dispatch(finger(GestureChanged, Point{X: 24, Y: 20}, 16))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 24, Y: 20}, 32))
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: drag.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: drag.id})
+		if !slices.Equal(log, []string{"drag-down", "drag-up", "drag-press"}) {
+			t.Fatalf("sub-threshold tap log = %v, want [drag-down drag-up drag-press]", log)
+		}
+
+		// Dragging past threshold grants responder, clears pending press state on card, keeps responder pressed, and drops release/press/longpress.
+		log = nil
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 100))
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: card.id})
+		if card.states&statePressed == 0 {
+			t.Fatal("card did not enter statePressed on PressDown")
+		}
+		h.tree.Dispatch(finger(GestureChanged, Point{X: 40, Y: 20}, 116))
+		if card.states&statePressed != 0 {
+			t.Fatal("Responder grant did not clear enclosing card statePressed")
+		}
+		if drag.states&statePressed == 0 {
+			t.Fatal("Responder did not retain its own statePressed after grant")
+		}
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 40, Y: 20}, 132))
+		if drag.states&statePressed != 0 {
+			t.Fatal("Responder remained pressed after TouchEnd")
+		}
+		h.tree.Dispatch(driver.Event{Kind: driver.EventLongPress, ID: drag.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: card.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: card.id})
+		if !slices.Equal(log, []string{"card-down", "grant", "release"}) {
+			t.Fatalf("drag log = %v, want [card-down grant release]", log)
+		}
+
+		// Subsequent tap runs normally.
+		log = nil
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 150, Y: 20}, 200))
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: card.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: card.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: card.id})
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 150, Y: 20}, 216))
+		if !slices.Equal(log, []string{"card-down", "card-up", "card-press"}) {
+			t.Fatalf("subsequent tap log = %v, want [card-down card-up card-press]", log)
+		}
+	})
+
+	t.Run("TouchStart responder drops trailing PressDown and Press on enclosing pressable", func(t *testing.T) {
+		var log []string
+		h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+			return View{
+				Children: []Node{
+					View{
+						TestID:      "card",
+						Style:       Style{Width: Pt(200), Height: Pt(80)},
+						OnPressDown: func(PressEvent) { log = append(log, "card-down") },
+						OnPressUp:   func(PressEvent) { log = append(log, "card-up") },
+						OnPress:     func(PressEvent) { log = append(log, "card-press") },
+						Children: []Node{
+							View{
+								TestID: "slider",
+								Style:  Style{Width: Pt(100), Height: Pt(40)},
+								Responder: &Responder{
+									Keep:      true,
+									Claims:    []TouchClaim{{}},
+									OnGrant:   func(ResponderEvent) { log = append(log, "slider-grant") },
+									OnRelease: func(ResponderEvent) { log = append(log, "slider-release") },
+								},
+							},
+						},
+					},
+					View{
+						TestID:  "sibling",
+						Style:   Style{Width: Pt(200), Height: Pt(40)},
+						OnPress: func(PressEvent) { log = append(log, "sibling-press") },
+					},
+				},
+			}
+		})
+		h.commit()
+		card, sibling := h.find("card"), h.find("sibling")
+
+		// Platform sends TouchStart (granting slider) BEFORE PressDown(card) on the same down gesture.
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: card.id})
+		// An unrelated sibling press while responder is held still works without clearing card cancellation.
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: sibling.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: sibling.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: card.id})
+		h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: card.id})
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 16))
+		if !slices.Equal(log, []string{"slider-grant", "sibling-press", "slider-release"}) {
+			t.Fatalf("TouchStart responder log = %v, want [slider-grant sibling-press slider-release]", log)
+		}
+	})
+}
