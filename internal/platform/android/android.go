@@ -174,6 +174,8 @@ const (
 	msgVideoFrameReply = 54
 	// msgAssetPacks lists the asset packs Play's Asset Delivery SDK has placed in the app's storage, each a name and its assets directory, after extAssetPacks asks to watch them, whenever one completes and, naming the pack, whenever Play fails or cancels a download (assetpacks_play.go, AssetPacks.java).
 	msgAssetPacks = 55
+	// msgImageDecodeReply answers extImageDecode: its request ID, an error ("" for none), the image's upright size, then the decoded pixels' width, height and row stride and their premultiplied RGBA rows, none for a probe (imagedecode.go). It comes in bulk fragments when it is longer than one.
+	msgImageDecodeReply = 56
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -230,6 +232,8 @@ const (
 	extVideoFrame = 29
 	// extAssetPacks asks the runtime's Play Asset Delivery hook (AssetPacks.java) to watch the downloaded packs, answered by msgAssetPacks, or to fetch one, where the runtime negotiated featAssetPacks (assetpacks_play.go).
 	extAssetPacks = 30
+	// extImageDecode asks the runtime's ImageDecoder (ImageDecode.java) to decode or probe an image for core.DecodeImage and core.ProbeImage: request ID, flags (probe, from a file), maximum edge, maximum source pixels, then the file's path or the image's bytes, answered by msgImageDecodeReply (imagedecode.go).
+	extImageDecode = 31
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -515,6 +519,7 @@ func connect(opts Options) *surface {
 		}
 	})
 	videoFrames.surface.Store(s)
+	imageDecodes.surface.Store(s)
 	driver.ConnectDownloads(func(command driver.DownloadCommand) error {
 		msg := marshalDownloadCommandJSON(command)
 		err := s.sendExtended(extDownload, func(w *writer) { w.buf = append(w.buf, msg...) })
@@ -568,7 +573,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 	stopBattery := watchBattery(s.batteryChanged)
 	defer stopBattery()
 	in := bufio.NewReader(s.in)
-	bulk := bulkReader{accept: func(kind byte) bool { return kind == msgFolderReply || kind == msgFetched }}
+	bulk := bulkReader{accept: func(kind byte) bool {
+		return kind == msgFolderReply || kind == msgFetched || kind == msgImageDecodeReply
+	}}
 	var readScratch []byte
 	for {
 		kind, payload, err := readMessageInto(in, &readScratch)
@@ -966,7 +973,9 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 		case msgAttestReport:
 			driver.ReportAttest(slices.Clone(payload))
 		case msgVideoFrameReply:
-			videoFrames.deliver(slices.Clone(payload))
+			deliverVideoFrame(slices.Clone(payload))
+		case msgImageDecodeReply:
+			deliverImageDecode(payload)
 		case msgAssetPacks:
 			playPacks.report(payload)
 		case msgGPUEvent:

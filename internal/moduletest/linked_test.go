@@ -182,6 +182,7 @@ var serviceSymbols = map[string][]string{
 		"github.com/nsgo-dev/nsgo/internal/platform/android.(*surface).trackImages",
 		"github.com/nsgo-dev/nsgo/internal/platform/android.(*surface).stageAudio",
 		"github.com/nsgo-dev/nsgo/internal/platform/android.videoFrameHost.ExtractVideoFrame",
+		"github.com/nsgo-dev/nsgo/internal/platform/android.imageDecodeHost.ReadRaster",
 	},
 	"js": {
 		"github.com/nsgo-dev/nsgo/internal/platform/web.(*surface).authSession",

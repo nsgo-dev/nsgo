@@ -36,7 +36,8 @@ type DecodedImage struct {
 
 // DecodeImage reads a raster image with the linked backend's native decoder.
 // It needs no view and may be called from any goroutine. Apple uses ImageIO,
-// Linux uses glycin and Windows uses WIC. Linux and Windows also try Go codecs.
+// Linux uses glycin, Windows uses WIC and Android the runtime's ImageDecoder.
+// Linux and Windows also try Go codecs.
 // A failure to decode wraps ImageDecode, and one to read a file ImageNetwork, as image loading's errors do; ErrImageDecodeUnsupported and ErrImageTooLarge still match with errors.Is.
 func DecodeImage(ctx context.Context, data []byte, opts DecodeImageOptions) (DecodedImage, error) {
 	host, err := imageDecoder(ctx)

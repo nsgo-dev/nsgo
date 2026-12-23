@@ -622,7 +622,7 @@ public final class NsgoEngine {
                 bulkPriority.writeLock().unlock();
             }
         } else if (bulkReady && payload.length > Protocol.BULK_CHUNK &&
-                (kind == Protocol.FOLDER_REPLY || kind == Protocol.FETCHED)) {
+                (kind == Protocol.FOLDER_REPLY || kind == Protocol.FETCHED || kind == Protocol.IMAGE_DECODE_REPLY)) {
             synchronized (bulkTransfer) {
                 for (int offset = 0; offset < payload.length; ) {
                     int length = Math.min(Protocol.BULK_CHUNK, payload.length - offset);

@@ -48,12 +48,12 @@ func TestVideoFrameReplies(t *testing.T) {
 	}
 	videoFrames.waiting[77] = ch
 	videoFrames.mu.Unlock()
-	videoFrames.deliver(reply(77, "", 1920, 1080, pic.Bytes()))
+	deliverVideoFrame(reply(77, "", 1920, 1080, pic.Bytes()))
 	got := <-ch
 	if got.err != "" || got.width != 1920 || got.height != 1080 || got.duration != 2500*time.Millisecond || !bytes.Equal(got.png, pic.Bytes()) {
 		t.Errorf("reply %+v", got)
 	}
-	videoFrames.deliver(reply(78, "no video", 0, 0, nil))
+	deliverVideoFrame(reply(78, "no video", 0, 0, nil))
 	videoFrames.mu.Lock()
 	_, left := videoFrames.waiting[77]
 	videoFrames.mu.Unlock()
