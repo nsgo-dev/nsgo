@@ -410,6 +410,7 @@ type rv struct {
 	sinkBlocks      []sinkBlock
 	sinkSel         core.TextRange
 	fieldSel        core.TextRange // selection reported by the field or expected with its latest edit
+	fieldSent       bool           // fieldSel is one the editor sent, which the field has yet to report
 	edits           int
 	flushing, dirty bool
 	// dragging is a keyboard's caret control moving the caret, from

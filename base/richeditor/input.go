@@ -282,7 +282,8 @@ func (v *rv) flushSink(composed bool) {
 		v.s.TypeText(added, comp)
 	}
 	caret := core.TextRange{Start: diff.Caret, End: diff.Caret}
-	reported := v.fieldSel == caret
+	// A selection the editor sent says nothing of where the field is.
+	reported := v.fieldSel == caret && !v.fieldSent
 	v.typed, v.sinkSel = text, caret
 	v.edits++
 	v.flushing = false
@@ -293,7 +294,7 @@ func (v *rv) flushSink(composed bool) {
 	// document. Unless the field already reported the edit's caret (e.g.
 	// during composition), its next report may still be in the old text.
 	if !reported {
-		v.fieldSel = caret
+		v.fieldSel, v.fieldSent = caret, false
 	}
 }
 
@@ -480,7 +481,7 @@ func (v *rv) sinkMoved(r core.TextRange) {
 		return
 	}
 	echo := r == v.fieldSel
-	v.fieldSel = r
+	v.fieldSel, v.fieldSent = r, false
 	edits, doc, center := v.edits, v.sinkDoc, v.sinkCenter
 	v.cx.Post(func() {
 		st := v.s.State()
@@ -490,7 +491,7 @@ func (v *rv) sinkMoved(r core.TextRange) {
 		if echo {
 			// Restore the caret in the new window, not the document position
 			// that happens to have the old offset in it.
-			v.fieldSel = v.sinkSel
+			v.fieldSel, v.fieldSent = v.sinkSel, true
 			v.sinkRef.SetSelection(v.sinkSel.Start, v.sinkSel.End)
 			return
 		}
@@ -550,7 +551,7 @@ func (v *rv) syncSink() {
 	} else if sel == v.sinkSel {
 		return
 	}
-	v.sinkSel = sel
+	v.sinkSel, v.fieldSent = sel, true
 	v.sinkRef.SetSelection(sel.Start, sel.End)
 }
 
