@@ -586,6 +586,66 @@ func TestPickFiles(t *testing.T) {
 	}
 }
 
+func TestPickMedia(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.commit()
+	var got []File
+	var gotErr error
+	answered := 0
+	pick := func(files []File, err error) { got, gotErr = files, err; answered++ }
+
+	cx.PickMedia(PickMediaOptions{Multiple: true, Limit: 2, Kind: MediaVideos, Title: "Choose clips", Button: "Select", Start: "/clips"}, pick)
+	it := command(h.commit(), driver.ItemPickMedia)
+	if it == nil || it.Media() == nil || it.Media().Limit != 2 || it.Media().Kind != MediaVideos ||
+		it.Media().Title != "Choose clips" || it.Media().Button != "Select" || it.Media().Start != "/clips" {
+		t.Fatalf("pick media = %+v", it)
+	}
+	if types := it.Media().FilesRequest().Types; !slices.Equal(types, []string{"video/*"}) {
+		t.Fatalf("MediaVideos FilesRequest().Types = %v, want [video/*]", types)
+	}
+	dir := t.TempDir()
+	vid := filepath.Join(dir, "clip.mp4")
+	if err := os.WriteFile(vid, []byte("ftypisom1234"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: []driver.File{
+		{Path: vid, Temporary: true},
+		{Name: "photo.jpg", Path: filepath.Join(dir, "missing.jpg"), Temporary: true},
+		{Name: "third.mov"},
+	}})
+	if answered != 1 || gotErr != nil || len(got) != 2 {
+		t.Fatalf("media = %+v, %v", got, gotErr)
+	}
+	if f := got[0]; f.Name != "clip.mp4" || f.MIME != "video/mp4" || f.Size != 12 || !f.Temporary || f.Modified.IsZero() {
+		t.Fatalf("video file = %+v", f)
+	}
+	if f := got[1]; f.Name != "photo.jpg" || f.MIME != "image/jpeg" || !f.Temporary {
+		t.Fatalf("second file = %+v", f)
+	}
+
+	// Default single pick with MediaAll.
+	cx.PickMedia(PickMediaOptions{Limit: 5}, pick)
+	it = command(h.commit(), driver.ItemPickMedia)
+	if it == nil || it.Media().Limit != 1 || it.Media().Kind != MediaAll {
+		t.Fatalf("single media pick = %+v", it)
+	}
+	if types := it.Media().FilesRequest().Types; !slices.Equal(types, []string{"image/*", "video/*"}) {
+		t.Fatalf("MediaAll FilesRequest().Types = %v, want [image/* video/*]", types)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: "picker unavailable"})
+	if answered != 2 || gotErr == nil || gotErr.Error() != "picker unavailable" || got != nil {
+		t.Fatalf("failed media pick = %+v, %v", got, gotErr)
+	}
+
+	// MediaImages maps to image/*.
+	cx.PickMedia(PickMediaOptions{Kind: MediaImages}, nil)
+	it = command(h.commit(), driver.ItemPickMedia)
+	if types := it.Media().FilesRequest().Types; !slices.Equal(types, []string{"image/*"}) {
+		t.Fatalf("MediaImages FilesRequest().Types = %v, want [image/*]", types)
+	}
+}
+
 func TestPickDirectories(t *testing.T) {
 	var cx *Scope
 	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })

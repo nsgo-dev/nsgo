@@ -1,0 +1,1 @@
+- Added disk-backed `Scope.PickMedia` for picking images, videos, or mixed media from the photo library (#5168).

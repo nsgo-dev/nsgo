@@ -266,6 +266,8 @@ func (t *tree) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemPickFiles:
 			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count})
+		case driver.ItemPickMedia:
+			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count})
 		case driver.ItemPickDirectories:
 			t.emit(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDirectoryPicker})
 		case driver.ItemPickImages:

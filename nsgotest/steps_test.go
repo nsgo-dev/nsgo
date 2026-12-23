@@ -1527,6 +1527,48 @@ func TestPicksRecordTheirHints(t *testing.T) {
 	}
 }
 
+func TestPickMediaRecordsOptionsAndReturnsFiles(t *testing.T) {
+	if Target() != "" {
+		t.Skip("checks the headless model")
+	}
+	clip := filepath.Join(t.TempDir(), "clip.mp4")
+	if err := os.WriteFile(clip, []byte("ftypisom"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got []core.File
+	var pickErr error
+	app := Start(t, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "pick", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
+			cx.PickMedia(core.PickMediaOptions{
+				Kind:     core.MediaVideos,
+				Multiple: true,
+				Limit:    3,
+				Title:    "Choose videos",
+				Button:   "Import",
+				Start:    "/movies",
+			}, func(files []core.File, err error) {
+				got, pickErr = files, err
+			})
+		}}
+	})
+	app.PickMedia = func(r MediaPick) []core.File {
+		return []core.File{{Name: "clip.mp4", Path: clip, Temporary: true}}
+	}
+	app.Press("id:pick")
+	if pickErr != nil {
+		t.Fatalf("PickMedia error: %v", pickErr)
+	}
+	if len(app.MediaPicks) != 1 {
+		t.Fatalf("recorded %d media picks, want 1", len(app.MediaPicks))
+	}
+	if m := app.MediaPicks[0]; m.Kind != core.MediaVideos || m.Limit != 3 || m.Title != "Choose videos" || m.Button != "Import" || m.Start != "/movies" {
+		t.Errorf("media pick = %+v, want videos/3/Choose videos/Import//movies", m)
+	}
+	if len(got) != 1 || got[0].Name != "clip.mp4" || got[0].Path != clip || !got[0].Temporary {
+		t.Fatalf("picked files = %+v", got)
+	}
+}
+
 func TestPersistentDirectoryLifecycle(t *testing.T) {
 	if Target() != "" {
 		t.Skip("checks the headless model")

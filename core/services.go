@@ -1022,6 +1022,73 @@ func (cx *Scope) PickFiles(o PickFilesOptions, done func(files []File, err error
 	})
 }
 
+// MediaKind selects which media types PickMedia offers.
+type MediaKind = driver.MediaKind
+
+const (
+	// MediaAll offers both images and videos.
+	MediaAll MediaKind = driver.MediaAll
+	// MediaImages offers only images.
+	MediaImages MediaKind = driver.MediaImages
+	// MediaVideos offers only videos.
+	MediaVideos MediaKind = driver.MediaVideos
+)
+
+// PickMediaOptions say which media items PickMedia offers.
+type PickMediaOptions struct {
+	// Multiple lets the user pick several items, at most Limit (0: up to
+	// MaxPicked).
+	Multiple bool
+	Limit    int
+	// Kind selects whether images, videos, or both (the zero value, MediaAll)
+	// are offered.
+	Kind MediaKind
+	// Title, Button and Start are dialog hints used on desktop targets as in
+	// PickFilesOptions; mobile photo-library pickers ignore them.
+	Title  string
+	Button string
+	Start  string
+}
+
+func (o PickMediaOptions) request() driver.MediaRequest {
+	return driver.MediaRequest{
+		Limit:  pickLimit(o.Multiple, o.Limit),
+		Kind:   o.Kind,
+		Title:  o.Title,
+		Button: o.Button,
+		Start:  o.Start,
+	}
+}
+
+// PickMedia shows the system's photo-library media picker (images, videos,
+// or both) and calls done with the picked items as disk-backed Files (or
+// streaming Files on the web), or none when cancelled; err says what failed.
+// Unlike PickImages, which buffers and re-encodes images in memory, PickMedia
+// stages media on disk so large videos can be streamed via File.Open or
+// played directly by core.Video. On iOS (PHPickerViewController) and Android,
+// each File is a copy in the app's storage (File.Temporary) that is the app's
+// to delete; on desktops it opens the file dialog filtered to the requested
+// media types. The pickers need no photo-library permission.
+func (cx *Scope) PickMedia(o PickMediaOptions, done func(files []File, err error)) {
+	t := cx.tree()
+	if t == nil || cx.denied(servicePicker, "") {
+		return
+	}
+	r := o.request()
+	enableService(t, driver.FilePickerEnabler.EnableFilePickers)
+	t.request(cx, driver.NewPickMediaItem(0, &r), func(ev driver.Event) {
+		if done == nil {
+			return
+		}
+		if ev.Text != "" {
+			done(nil, filesError(ev.Text))
+			return
+		}
+		files, _ := ev.Data.([]driver.File)
+		done(driver.FinishFiles(r.FilesRequest(), files), nil)
+	})
+}
+
 // PickScreenColor lets the user pick a color anywhere on the screen and
 // calls done with it, or with false when they cancel or the platform has
 // no way to (Env.CanPickScreenColor). base.ColorEyeDropper is its button.

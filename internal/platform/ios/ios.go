@@ -2171,7 +2171,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemCheckForUpdates:
 			s.checkForUpdates(it.Count)
 			continue
-		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+		case driver.ItemPickImages, driver.ItemPickMedia, driver.ItemPickFiles, driver.ItemPickDirectories,
 			driver.ItemOpenDirectory, driver.ItemReleaseDirectory, driver.ItemOpenFile,
 			driver.ItemShare, driver.ItemSaveFile:
 			if handle, ok := filePickers.Get(); ok {

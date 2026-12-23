@@ -437,6 +437,15 @@ func (a *App) targetOptions(t *target) testhost.Options {
 			done(files)
 		})
 	}
+	pickMedia := func(r driver.MediaRequest, done func([]driver.File)) {
+		a.PostTest(func() {
+			var files []driver.File
+			if a.PickMedia != nil {
+				files = a.PickMedia(mediaPick(r))
+			}
+			done(files)
+		})
+	}
 	pickDirectories := func(r driver.DirectoriesRequest, done func([]driver.Directory)) {
 		a.PostTest(func() {
 			var dirs []driver.Directory
@@ -492,6 +501,7 @@ func (a *App) targetOptions(t *target) testhost.Options {
 		FrameRate:       t.observeFrameRate,
 		PickImages:      pickImages,
 		PickFiles:       pickFiles,
+		PickMedia:       pickMedia,
 		PickDirectories: pickDirectories,
 		SaveFile:        saveFile,
 		TakePhoto:       takePhoto,

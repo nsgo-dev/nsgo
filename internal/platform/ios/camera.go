@@ -136,7 +136,7 @@ func (s *surface) presentCamera(r driver.PickRequest, id uint32) {
 	defer picker.Send(selRelease)
 	picker.Send(sel("setSourceType:"), sourceCamera)
 	delegate := objc.ID(classCamera).Send(selNew)
-	cameraRequests[delegate] = pickRequest{r, id}
+	cameraRequests[delegate] = pickRequest{r: r, id: id}
 	picker.Send(sel("setDelegate:"), delegate)
 	s.topController().Send(sel("presentViewController:animated:completion:"), picker, true, objc.ID(0))
 }

@@ -686,6 +686,12 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 			limit = it.Files().Limit
 		}
 		m.s.bridge.Call("pickfiles", int(it.Count), limit)
+	case driver.ItemPickMedia:
+		limit := 1
+		if it.Media() != nil && it.Media().Limit > 0 {
+			limit = it.Media().Limit
+		}
+		m.s.bridge.Call("pickfiles", int(it.Count), limit)
 	case driver.ItemPickDirectories:
 		limit := 1
 		if it.Directories() != nil && it.Directories().Limit > 0 {

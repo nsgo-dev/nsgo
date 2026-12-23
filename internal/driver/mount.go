@@ -504,6 +504,10 @@ const (
 	// ItemHoldBackgroundTime asks the system to keep the app running after it leaves the screen, as hold Count, for the reason Value; ItemReleaseBackgroundTime ends hold Count, and does nothing for one that ended. A platform that grants no such time ignores both; one that does reports EventBackgroundTimeExpired when it refuses the hold or takes the time back, and by then ends it itself.
 	ItemHoldBackgroundTime
 	ItemReleaseBackgroundTime
+	// ItemPickMedia shows the system's photo-library media picker (images,
+	// videos, or both) for Media; the platform answers with EventFiles
+	// carrying Count.
+	ItemPickMedia
 )
 
 // EditAction is an editing action of an input's edit menus (ItemEditMenu, EventEditAction, ItemEditCommand), and a bitmask of them, such as the actions an input's EventContextMenu reports it can take.
@@ -795,6 +799,7 @@ func (m MountItem) Permission() *PermissionRequest { v, _ := m.Payload.(*Permiss
 func (m MountItem) Awake() *KeepAwake              { v, _ := m.Payload.(*KeepAwake); return v }
 func (m MountItem) Progress() *TaskProgress        { v, _ := m.Payload.(*TaskProgress); return v }
 func (m MountItem) Files() *FilesRequest           { v, _ := m.Payload.(*FilesRequest); return v }
+func (m MountItem) Media() *MediaRequest           { v, _ := m.Payload.(*MediaRequest); return v }
 func (m MountItem) Save() *SaveRequest             { v, _ := m.Payload.(*SaveRequest); return v }
 func (m MountItem) Directories() *DirectoriesRequest {
 	v, _ := m.Payload.(*DirectoriesRequest)

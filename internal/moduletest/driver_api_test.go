@@ -37,7 +37,7 @@ func allowedPublicDriverType(name string) bool {
 		"LineJoin", "LiveRegion", "LocaleSettings", "LocationFix",
 		"LocationOptions", "LowPowerMode", "Matrix3D", "MemoryPressure", "MemorySecrets", "MenuBarMode",
 		"MenuIcon", "MenuRole", "ModalAnimation", "ModalPresentation", "Modifiers",
-		"MotionOptions", "MotionSample", "MotionSensors", "MouseButton",
+		"MediaKind", "MotionOptions", "MotionSample", "MotionSensors", "MouseButton",
 		"StepSample", "ActivityKinds", "ActivityConfidence", "ActivitySample",
 		"PressureSample", "GeofenceRegion", "GeofenceState", "GeofenceOptions", "GeofenceSample", "BackgroundMotionOptions",
 		"NativeComponent", "NativeComponents", "NativeContext", "NativeFactory", "NativeFocusDirection", "NativeFocuser", "NativeHandle", "NativeHandleKind", "Network",

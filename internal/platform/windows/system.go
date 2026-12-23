@@ -533,6 +533,17 @@ func (w *window) pickImages(r driver.PickRequest, id uint32) {
 	})
 }
 
+// pickMedia queues a pick of the media r offers.
+func (w *window) pickMedia(r driver.MediaRequest, id uint32) {
+	if t := w.opts.test; t != nil && t.options.PickMedia != nil {
+		t.options.PickMedia(r, func(files []driver.File) {
+			w.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: files})
+		})
+		return
+	}
+	w.pickFiles(r.FilesRequest(), id)
+}
+
 // pickFiles queues a pick of the files r offers.
 func (w *window) pickFiles(r driver.FilesRequest, id uint32) {
 	if t := w.opts.test; t != nil && t.options.PickFiles != nil {

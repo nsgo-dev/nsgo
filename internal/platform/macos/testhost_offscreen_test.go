@@ -37,7 +37,7 @@ func TestOffscreenBatches(t *testing.T) {
 	endDrag := []driver.MountItem{{Kind: driver.ItemHistory}, {Kind: driver.ItemBlockNative}}
 	for _, it := range []driver.MountItem{
 		driver.NewAlertItem(&driver.AlertConfig{}),
-		{Kind: driver.ItemSaveFile}, {Kind: driver.ItemPickFiles}, {Kind: driver.ItemPopupMenu},
+		{Kind: driver.ItemSaveFile}, {Kind: driver.ItemPickMedia}, {Kind: driver.ItemPickFiles}, {Kind: driver.ItemPopupMenu},
 		{Kind: driver.ItemTray}, {Kind: driver.ItemSetClipboard}, {Kind: driver.ItemOpenURL},
 		{Kind: driver.ItemCreate, View: driver.KindNative},
 		driver.NewViewPropsItem(1, &driver.ViewProps{BeyondWindow: true}),

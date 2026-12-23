@@ -2914,6 +2914,9 @@ func encodeBatchWithAllFeatures(w *writer, b *driver.MountBatch, first, sendScro
 			// Existing runtimes safely consume and ignore this native command.
 			kind = driver.ItemNativeCommand
 		}
+		if kind == driver.ItemPickMedia {
+			kind = driver.ItemPickFiles
+		}
 		w.byte(byte(kind))
 		w.u32(uint32(it.ID))
 		switch it.Kind {
@@ -3165,6 +3168,15 @@ func encodeBatchWithAllFeatures(w *writer, b *driver.MountBatch, first, sendScro
 			types, _ := it.Files().MIMETypes()
 			w.u32(it.Count)
 			w.u32(uint32(it.Files().Limit))
+			w.u32(uint32(len(types)))
+			for _, t := range types {
+				w.str(t)
+			}
+		case driver.ItemPickMedia:
+			f := it.Media().FilesRequest()
+			types, _ := f.MIMETypes()
+			w.u32(it.Count)
+			w.u32(uint32(f.Limit))
 			w.u32(uint32(len(types)))
 			for _, t := range types {
 				w.str(t)

@@ -275,6 +275,8 @@ func (s *surface) handleFilePicker(it *driver.MountItem) {
 	switch it.Kind {
 	case driver.ItemPickImages:
 		s.pickImages(*it.Pick(), it.Count)
+	case driver.ItemPickMedia:
+		s.pickMedia(*it.Media(), it.Count)
 	case driver.ItemPickFiles:
 		s.pickFiles(*it.Files(), it.Count)
 	case driver.ItemPickDirectories:

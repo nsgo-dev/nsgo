@@ -174,6 +174,7 @@ func TestItemSpecsExhaustive(t *testing.T) {
 		"StatusBar":        {NewStatusBarItem(&StatusBarConfig{}), func(m MountItem) bool { return m.StatusBar() != nil }},
 		"Screen":           {NewScreenItem(1, &ScreenConfig{Title: "s"}), func(m MountItem) bool { return m.Screen() != nil }},
 		"Pick":             {NewPickImagesItem(1, &PickRequest{}), func(m MountItem) bool { return m.Pick() != nil }},
+		"Media":            {NewPickMediaItem(1, &MediaRequest{}), func(m MountItem) bool { return m.Media() != nil }},
 		"Scan":             {NewScanCodeItem(1, &ScanRequest{}), func(m MountItem) bool { return m.Scan() != nil }},
 		"Discovery":        {NewDiscoveryItem(1, &DiscoveryRequest{}), func(m MountItem) bool { return m.Discovery() != nil }},
 		"Sensor":           {NewSensorItem(1, &SensorRequest{}), func(m MountItem) bool { return m.Sensor() != nil }},
@@ -336,6 +337,8 @@ func validSampleFor(k ItemKind) MountItem {
 		return NewScreenItem(1, &ScreenConfig{})
 	case payloadPickRequest:
 		return MountItem{Kind: k, Count: 1, Payload: &PickRequest{}}
+	case payloadMediaRequest:
+		return NewPickMediaItem(1, &MediaRequest{})
 	case payloadScanRequest:
 		return NewScanCodeItem(1, &ScanRequest{})
 	case payloadDiscoveryRequest:
@@ -661,6 +664,7 @@ func TestTypedConstructors(t *testing.T) {
 		NewHotKeysItem(nil),
 		NewSystemGesturesItem(&SystemGestureOptions{}),
 		NewPickImagesItem(1, &PickRequest{}),
+		NewPickMediaItem(1, &MediaRequest{}),
 		NewTakePhotoItem(1, &PickRequest{}),
 		NewScanCodeItem(1, &ScanRequest{}),
 		NewPickFilesItem(1, &FilesRequest{}),

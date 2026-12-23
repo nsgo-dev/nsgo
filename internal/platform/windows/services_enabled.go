@@ -215,6 +215,8 @@ func (*window) EnableFilePickers() {
 		switch it.Kind {
 		case driver.ItemPickImages:
 			w.pickImages(*it.Pick(), it.Count)
+		case driver.ItemPickMedia:
+			w.pickMedia(*it.Media(), it.Count)
 		case driver.ItemPickFiles:
 			w.pickFiles(*it.Files(), it.Count)
 		case driver.ItemPickDirectories:

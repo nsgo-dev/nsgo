@@ -70,6 +70,7 @@ var gated = map[string]service{
 	"TakePhoto":                     servicePicker,
 	"ScanCode":                      servicePicker,
 	"PickFiles":                     servicePicker,
+	"PickMedia":                     servicePicker,
 	"PickDirectories":               servicePicker,
 	"OpenDirectory":                 servicePicker,
 	"ReleaseDirectory":              servicePicker,

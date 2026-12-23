@@ -2040,7 +2040,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				fn(w, it)
 			}
 			continue
-		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+		case driver.ItemPickImages, driver.ItemPickMedia, driver.ItemPickFiles, driver.ItemPickDirectories,
 			driver.ItemOpenDirectory, driver.ItemPickScreenColor, driver.ItemOpenFile,
 			driver.ItemRevealFile, driver.ItemTrashFile, driver.ItemShare, driver.ItemSaveFile:
 			if fn, ok := winFilePickers.Get(); ok {

@@ -39,6 +39,55 @@ type FilesRequest struct {
 	Types []string
 }
 
+// MediaKind selects which media types a photo-library pick offers.
+type MediaKind uint8
+
+const (
+	// MediaAll offers both images and videos.
+	MediaAll MediaKind = iota
+	// MediaImages offers only images.
+	MediaImages
+	// MediaVideos offers only videos.
+	MediaVideos
+)
+
+// MediaRequest is a disk-backed photo-library pick (images, videos, or both)
+// as the platform carries it out. The platform answers with EventFiles.
+type MediaRequest struct {
+	// Limit is the most media items the user picks: 1 for a single pick, at
+	// most MaxPicked.
+	Limit int
+	// Kind selects whether images, videos, or both are offered.
+	Kind MediaKind
+	// Title is the dialog's title or message where the target has one.
+	Title string
+	// Button is the dialog's accept button label where the target has one.
+	Button string
+	// Start is the folder the dialog opens in where the target uses a file dialog.
+	Start string
+}
+
+// FilesRequest returns the equivalent file-picker request for platforms
+// without a separate photo-library picker (desktops, web, Android).
+func (r MediaRequest) FilesRequest() FilesRequest {
+	var types []string
+	switch r.Kind {
+	case MediaImages:
+		types = []string{"image/*"}
+	case MediaVideos:
+		types = []string{"video/*"}
+	default:
+		types = []string{"image/*", "video/*"}
+	}
+	return FilesRequest{
+		Limit:  r.Limit,
+		Title:  r.Title,
+		Button: r.Button,
+		Start:  r.Start,
+		Types:  types,
+	}
+}
+
 // File is a file the user picked.
 type File struct {
 	// Name is its name as the user saw it.

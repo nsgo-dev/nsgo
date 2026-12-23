@@ -562,7 +562,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: errors.New(errUnsupported)}})
 			}
 			continue
-		case driver.ItemReadClipboard, driver.ItemPickImages, driver.ItemTakePhoto, driver.ItemPickFiles,
+		case driver.ItemReadClipboard, driver.ItemPickImages, driver.ItemPickMedia, driver.ItemTakePhoto, driver.ItemPickFiles,
 			driver.ItemPickDirectories, driver.ItemOpenFile, driver.ItemRevealFile, driver.ItemTrashFile, driver.ItemShare, driver.ItemSaveFile:
 			s.unsupported(it)
 			continue

@@ -51,6 +51,22 @@ func filePick(r driver.FilesRequest) FilePick {
 	}
 }
 
+// MediaPick records the app's options for picking media from the photo library
+// or system file dialog.
+type MediaPick struct {
+	Limit  int
+	Kind   core.MediaKind
+	Title  string
+	Button string
+	Start  string
+}
+
+func mediaPick(r driver.MediaRequest) MediaPick {
+	return MediaPick{
+		Limit: r.Limit, Kind: r.Kind, Title: r.Title, Button: r.Button, Start: r.Start,
+	}
+}
+
 // DirectoryPick records the app's options for picking directories.
 type DirectoryPick struct {
 	Limit   int

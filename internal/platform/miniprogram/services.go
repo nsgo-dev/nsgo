@@ -94,7 +94,7 @@ func (s *surface) service(it *driver.MountItem) {
 		// the clipboard for the user to paste, as the platforms' own pages do.
 		s.call("setClipboardData", map[string]any{"data": it.Value}, nil)
 		s.engine.Dispatch(driver.Event{Kind: driver.EventOpenURL, Count: it.Count})
-	case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemOpenFile:
+	case driver.ItemPickImages, driver.ItemPickMedia, driver.ItemPickFiles, driver.ItemOpenFile:
 		if handle, ok := mpFilePickers.Get(); ok {
 			handle(s, it)
 		}
@@ -342,6 +342,43 @@ func (s *surface) pickImages(r driver.PickRequest, count uint32, source string) 
 			files = append(files, pf)
 		}
 		answer(driver.FinishPick(r, files, nil), "")
+	})
+}
+
+// pickMedia shows the platform's media picker for images, videos, or both
+// from the album, returning disk-backed File handles.
+func (s *surface) pickMedia(r driver.MediaRequest, count uint32) {
+	answer := func(files []driver.File) {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: count, Data: files})
+	}
+	mediaType := []any{"image", "video"}
+	switch r.Kind {
+	case driver.MediaImages:
+		mediaType = []any{"image"}
+	case driver.MediaVideos:
+		mediaType = []any{"video"}
+	}
+	s.call("chooseMedia", map[string]any{"count": max(r.Limit, 1), "mediaType": mediaType,
+		"sourceType": []any{"album"}}, func(res js.Value, ok bool) {
+		if !ok {
+			answer(nil)
+			return
+		}
+		var files []driver.File
+		list := res.Get("tempFiles")
+		for i := range list.Length() {
+			f := list.Index(i)
+			p := f.Get("tempFilePath").String()
+			name := path.Base(p)
+			files = append(files, driver.File{
+				Name:      name,
+				MIME:      driver.MIMEForName(name),
+				Size:      int64(f.Get("size").Float()),
+				Path:      p,
+				Temporary: true,
+			})
+		}
+		answer(files)
 	})
 }
 

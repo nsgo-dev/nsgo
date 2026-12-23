@@ -186,6 +186,7 @@ func TestApplyAnswersUnsupportedServiceItems(t *testing.T) {
 		{Kind: driver.ItemPopupMenu, Count: 23},
 		{Kind: driver.ItemTrayMenu, Count: 24},
 		{Kind: driver.ItemCheckForUpdates, Count: 25},
+		{Kind: driver.ItemPickMedia, Count: 26, Payload: &driver.MediaRequest{Limit: 1}},
 	}
 
 	tr.apply(&driver.MountBatch{Items: items})
@@ -262,4 +263,5 @@ func TestApplyAnswersUnsupportedServiceItems(t *testing.T) {
 		u, ok := e.Data.(*driver.Update)
 		return e.Kind == driver.EventUpdate && ok && u.Err != ""
 	}, "ItemCheckForUpdates")
+	expect(26, func(e driver.Event) bool { return e.Kind == driver.EventFiles && e.Data == nil && e.Text == "" }, "ItemPickMedia")
 }

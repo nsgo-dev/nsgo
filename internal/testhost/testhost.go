@@ -89,6 +89,8 @@ type Options struct {
 	PickImages func(driver.PickRequest, func([]driver.PickedFile))
 	// PickFiles, when set, answers the file picks the app asks for in place of the system's picker: done takes the files picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
 	PickFiles func(driver.FilesRequest, func([]driver.File))
+	// PickMedia, when set, answers the media picks the app asks for in place of the system's picker: done takes the files picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
+	PickMedia func(driver.MediaRequest, func([]driver.File))
 	// PickDirectories, when set, answers the folder picks the app asks for in place of the system's picker: done takes the folders picked, none when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their picker.
 	PickDirectories func(driver.DirectoriesRequest, func([]driver.Directory))
 	// SaveFile, when set, answers the saves the app asks for in place of the system's save dialog: done takes the destination, "" when the user cancels, and may be called on any goroutine. macOS, Windows and Linux use it; the other targets show their dialog.

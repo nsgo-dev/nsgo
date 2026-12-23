@@ -428,6 +428,13 @@ type App struct {
 	// other targets the system's picker shows and PickFiles is not asked.
 	FilePicks []FilePick
 	PickFiles func(r FilePick) []core.File
+	// MediaPicks are the media picks the app asked for, oldest first.
+	// PickMedia answers each with the files the user picks; with none
+	// the user cancels. It answers headless and under `nsgo test -target`
+	// macos, windows and linux, in place of the system's picker; on the
+	// other targets the system's picker shows and PickMedia is not asked.
+	MediaPicks []MediaPick
+	PickMedia  func(r MediaPick) []core.File
 	// DirectoryPicks are the folder picks the app asked for, oldest first. PickDirectories answers each with the folders the user picks; with none the user cancels. It answers headless and under `nsgo test -target` macos, windows and linux, in place of the system's picker; on the other targets the system's picker shows and PickDirectories is not asked. Answer a pick with a temporary folder, core.Directory{Path: t.TempDir()}, and the app writes into it when it asked with PickDirectoriesOptions.Write (DirectoryPick.Write), as into the user's folder.
 	DirectoryPicks  []DirectoryPick
 	PickDirectories func(r DirectoryPick) []core.Directory

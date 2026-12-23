@@ -1341,6 +1341,18 @@ func (a *App) apply(b *driver.MountBatch) {
 				files = a.PickFiles(pick)
 			}
 			a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: files})
+		case driver.ItemPickMedia:
+			pick := mediaPick(*it.Media())
+			a.MediaPicks = append(a.MediaPicks, pick)
+			if a.target != nil {
+				// The target's engine asks targetOptions' PickMedia.
+				break
+			}
+			var files []driver.File
+			if a.PickMedia != nil {
+				files = a.PickMedia(pick)
+			}
+			a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Data: files})
 		case driver.ItemPickDirectories:
 			pick := directoryPick(*it.Directories())
 			a.DirectoryPicks = append(a.DirectoryPicks, pick)

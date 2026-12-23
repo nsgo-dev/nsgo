@@ -1945,7 +1945,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 				fn(s, it.Count, *it.Permission())
 			}
 			continue
-		case driver.ItemPickImages, driver.ItemPickFiles, driver.ItemPickDirectories,
+		case driver.ItemPickImages, driver.ItemPickMedia, driver.ItemPickFiles, driver.ItemPickDirectories,
 			driver.ItemPickScreenColor, driver.ItemShare, driver.ItemSaveFile:
 			if fn, ok := webFilePickers.Get(); ok {
 				fn(s, it)

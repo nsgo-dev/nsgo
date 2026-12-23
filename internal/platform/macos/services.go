@@ -293,6 +293,18 @@ func (s *surface) pickImages(r driver.PickRequest, id uint32) {
 	})
 }
 
+// pickMedia shows an open panel filtered to the requested media types,
+// answering with the chosen files' paths.
+func (s *surface) pickMedia(r driver.MediaRequest, id uint32) {
+	if s.test != nil && s.test.options.PickMedia != nil {
+		s.test.options.PickMedia(r, func(files []driver.File) {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: files})
+		})
+		return
+	}
+	s.pickFiles(r.FilesRequest(), id)
+}
+
 // pickFiles shows an open panel for the files r offers and answers with their paths.
 func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
 	if s.test != nil && s.test.options.PickFiles != nil {
