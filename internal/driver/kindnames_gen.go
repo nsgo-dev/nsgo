@@ -307,6 +307,7 @@ var eventKindNames = map[EventKind]string{
 	EventSystemWake:            "EventSystemWake",
 	EventLaunchData:            "EventLaunchData",
 	EventKeyScroll:             "EventKeyScroll",
+	EventWebDownloadStart:      "EventWebDownloadStart",
 }
 
 // String returns the kind's name, as a log or an event prints it.

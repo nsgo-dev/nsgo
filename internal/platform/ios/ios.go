@@ -2960,7 +2960,7 @@ func (v *view) report(e driver.Event) {
 	if (e.Kind == driver.EventFocus || e.Kind == driver.EventBlur) && v.surface != nil {
 		v.surface.keyMatcher.Reset()
 	}
-	if v.events.Has(e.Kind) {
+	if e.Kind == driver.EventWebDownloadStart || v.events.Has(e.Kind) {
 		e.ID = v.id
 		// Values bound to the gesture move before it is reported, so they
 		// are drawn in the frame that shows the move.

@@ -3,11 +3,14 @@
 package apple
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
 func TestFileURLPathAndScope(t *testing.T) {
@@ -117,7 +120,8 @@ func TestClosingWebCancelsItsDownloads(t *testing.T) {
 	defer mine.Send(sel("release"))
 	defer theirs.Send(sel("release"))
 	delegates[mine], delegates[theirs] = closing, other
-	downloads[mine], downloads[theirs] = &driver.WebDownload{ID: "mine"}, &driver.WebDownload{ID: "theirs"}
+	downloads[mine] = &appleDownload{item: driver.WebDownload{ID: "mine"}}
+	downloads[theirs] = &appleDownload{item: driver.WebDownload{ID: "theirs"}}
 	defer delete(downloads, theirs)
 
 	(&Web{handler: closing}).cancelDownloads()
@@ -127,6 +131,120 @@ func TestClosingWebCancelsItsDownloads(t *testing.T) {
 	if _, ok := downloads[theirs]; !ok || cancelled[theirs] {
 		t.Error("a closing web view cancelled another view's download")
 	}
+}
+
+func TestAppleWebDownloadDecisionAndCloseCleanup(t *testing.T) {
+	WithPool(func() {
+		delegates := map[objc.ID]objc.ID{}
+		cancelled := map[objc.ID]bool{}
+		cls := RegisterClass("NsgoTestWebDownloadDecide", Class("NSObject"), nil, []objc.MethodDef{
+			{Cmd: sel("delegate"), Fn: func(self objc.ID, _ objc.SEL) objc.ID { return delegates[self] }},
+			{Cmd: sel("setDelegate:"), Fn: func(self objc.ID, _ objc.SEL, d objc.ID) { delegates[self] = d }},
+			{Cmd: sel("cancel:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { cancelled[self] = true }},
+		})
+		handler := objc.ID(Class("NSObject")).Send(sel("new"))
+		defer handler.Send(sel("release"))
+
+		var events []driver.Event
+		w := &Web{
+			handler:  handler,
+			config:   driver.WebConfig{DownloadStart: true},
+			Dispatch: func(ev driver.Event) { events = append(events, ev) },
+		}
+
+		// 1. Accepting a destination passes a sibling stage file URL and reports started with the target path.
+		dir := t.TempDir()
+		dest := filepath.Join(dir, "chosen.pdf")
+		var gotURL string
+		var calls int
+		blk := objcblock.New(func(_ objc.Block, url objc.ID) {
+			calls++
+			if url != 0 {
+				gotURL = GoString(url.Send(sel("path")))
+			}
+		})
+		d1 := objc.ID(cls).Send(sel("new"))
+		d1.Send(sel("retain"))
+		defer d1.Send(sel("release"))
+		delegates[d1] = handler
+		downloads[d1] = &appleDownload{
+			item:  driver.WebDownload{ID: "dl-1", URL: "https://example.com/a.pdf", Filename: "a.pdf"},
+			done:  objc.ID(blk).Send(sel("copy")),
+			owner: w,
+		}
+		blk.Release()
+
+		w.decideDownload(driver.WebDownloadDecision{ID: "dl-1", Path: dest})
+		if calls != 1 || gotURL == "" || gotURL == dest || filepath.Dir(gotURL) != dir {
+			t.Fatalf("accept decision: calls=%d gotURL=%q dest=%q", calls, gotURL, dest)
+		}
+		if len(events) != 1 || events[0].Kind != driver.EventDownload {
+			t.Fatalf("events = %+v, want started event", events)
+		}
+		if dl, ok := events[0].Data.(*driver.WebDownload); !ok || dl.Path != dest || dl.State != driver.WebDownloadStarted {
+			t.Fatalf("started payload = %+v", events[0].Data)
+		}
+		delete(downloads, d1)
+		d1.Send(sel("release"))
+
+		// 2. Cancelling passes nil URL and emits no download events.
+		events = nil
+		var cancelCalls int
+		var cancelArg objc.ID = 1
+		blk2 := objcblock.New(func(_ objc.Block, url objc.ID) {
+			cancelCalls++
+			cancelArg = url
+		})
+		d2 := objc.ID(cls).Send(sel("new"))
+		d2.Send(sel("retain"))
+		defer d2.Send(sel("release"))
+		delegates[d2] = handler
+		downloads[d2] = &appleDownload{
+			item:  driver.WebDownload{ID: "dl-2"},
+			done:  objc.ID(blk2).Send(sel("copy")),
+			owner: w,
+		}
+		blk2.Release()
+
+		w.decideDownload(driver.WebDownloadDecision{ID: "dl-2", Path: ""})
+		if cancelCalls != 1 || cancelArg != 0 || len(events) != 0 {
+			t.Fatalf("cancel decision: calls=%d arg=%#x events=%+v", cancelCalls, cancelArg, events)
+		}
+		if _, ok := downloads[d2]; ok {
+			t.Fatal("cancelled download remained in map")
+		}
+
+		// 3. Closing while a decision is still pending invokes the completion handler with nil and removes stage file.
+		var closeCalls int
+		var closeArg objc.ID = 1
+		blk3 := objcblock.New(func(_ objc.Block, url objc.ID) {
+			closeCalls++
+			closeArg = url
+		})
+		d3 := objc.ID(cls).Send(sel("new"))
+		d3.Send(sel("retain"))
+		defer d3.Send(sel("release"))
+		delegates[d3] = handler
+		stageFile := filepath.Join(dir, ".pending.part")
+		if err := os.WriteFile(stageFile, []byte("partial"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		downloads[d3] = &appleDownload{
+			item:      driver.WebDownload{ID: "dl-3"},
+			stagePath: stageFile,
+			done:      objc.ID(blk3).Send(sel("copy")),
+			owner:     w,
+		}
+		blk3.Release()
+
+		w.cancelDownloads()
+		if closeCalls != 1 || closeArg != 0 || !cancelled[d3] {
+			t.Fatalf("close pending download: calls=%d arg=%#x cancelled=%v", closeCalls, closeArg, cancelled[d3])
+		}
+		if _, err := os.Stat(stageFile); !os.IsNotExist(err) {
+			t.Fatalf("stage file was not cleaned up on close: %v", err)
+		}
+	})
 }
 
 func TestWebFailedNavClearsOwnHTMLNavAndStateQueueGeneration(t *testing.T) {

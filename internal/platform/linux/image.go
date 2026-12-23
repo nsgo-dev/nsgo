@@ -430,9 +430,9 @@ func (s *imageSlot) refit(pic *picture) {
 	}
 }
 
-// report dispatches ev when v still exists and its events hold ev's kind.
+// report dispatches ev when v still exists and its events hold ev's kind (or ev is enabled by view config).
 func (w *window) report(v *view, ev driver.Event) {
-	if !v.deleted && v.events.Has(ev.Kind) {
+	if !v.deleted && (ev.Kind == driver.EventWebDownloadStart || v.events.Has(ev.Kind)) {
 		w.engine.Dispatch(ev)
 	}
 }

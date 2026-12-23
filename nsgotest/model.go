@@ -7,6 +7,8 @@ import (
 	"image"
 	"maps"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -275,11 +277,13 @@ const (
 	WebSendInput
 	WebLoad
 	WebSnapshot
+	WebDecideDownload
 )
 
 // WebCommand records what the app asked a web view to do. Value is a
 // message or script. WebLoad's Data is a *core.WebSource, WebSendInput's
-// a *core.WebInput and WebSnapshot's a *core.WebSnapshot.
+// a *core.WebInput, WebSnapshot's a *core.WebSnapshot and
+// WebDecideDownload's a *driver.WebDownloadDecision.
 type WebCommand struct {
 	Command WebCommandKind
 	Value   string
@@ -296,6 +300,67 @@ var webCommandKinds = map[driver.WebCommand]WebCommandKind{
 	driver.WebSendInput:        WebSendInput,
 	driver.WebLoad:             WebLoad,
 	driver.WebSnapshotPage:     WebSnapshot,
+	driver.WebDecideDownload:   WebDecideDownload,
+}
+
+type simWebDownload struct {
+	viewID driver.NodeID
+	req    core.WebDownloadRequest
+	body   []byte
+}
+
+func writeSimulatedWebDownload(dest, id string, body []byte) error {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	stage := driver.WebDownloadStagePath(dest, id)
+	if err := os.WriteFile(stage, body, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(stage, dest); err != nil {
+		os.Remove(stage)
+		return err
+	}
+	return nil
+}
+
+func (a *App) completeWebDownload(v *View, dec driver.WebDownloadDecision) {
+	sim := a.webDownloads[dec.ID]
+	if sim == nil || sim.viewID != v.ID {
+		return
+	}
+	delete(a.webDownloads, dec.ID)
+	if dec.Path == "" {
+		return
+	}
+	if err := writeSimulatedWebDownload(dec.Path, sim.req.ID, sim.body); err != nil {
+		if v.Events.Has(driver.EventDownload) {
+			dl := core.WebDownload{
+				State:    core.WebDownloadFailed,
+				ID:       sim.req.ID,
+				URL:      sim.req.URL,
+				Filename: filepath.Base(dec.Path),
+				Path:     dec.Path,
+				Message:  err.Error(),
+			}
+			a.post(driver.Event{Kind: driver.EventDownload, ID: v.ID, Data: &dl})
+		}
+		return
+	}
+	if v.Events.Has(driver.EventDownload) {
+		started := core.WebDownload{
+			State:    core.WebDownloadStarted,
+			ID:       sim.req.ID,
+			URL:      sim.req.URL,
+			Filename: filepath.Base(dec.Path),
+			Path:     dec.Path,
+		}
+		finished := started
+		finished.State = core.WebDownloadFinished
+		finished.Bytes = int64(len(sim.body))
+		a.post(driver.Event{Kind: driver.EventDownload, ID: v.ID, Data: &started})
+		a.post(driver.Event{Kind: driver.EventDownload, ID: v.ID, Data: &finished})
+	}
 }
 
 // animate steps the animator and any running layout motions to the clock and records the values they moved.
@@ -715,6 +780,11 @@ func (a *App) apply(b *driver.MountBatch) {
 				}
 			}
 			a.anim.Forget(it.ID)
+			for id, sim := range a.webDownloads {
+				if sim.viewID == it.ID {
+					delete(a.webDownloads, id)
+				}
+			}
 			delete(a.gpuViews, it.ID)
 			delete(a.views, it.ID)
 			delete(a.edits, it.ID)
@@ -907,6 +977,11 @@ func (a *App) apply(b *driver.MountBatch) {
 					a.post(driver.CaptureResult(it.Count, data, err))
 				} else {
 					a.post(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoWebSnapshot})
+				}
+			}
+			if it.WebCommand == driver.WebDecideDownload && a.target == nil {
+				if dec, ok := it.Data().(*driver.WebDownloadDecision); ok && dec != nil {
+					a.completeWebDownload(v, *dec)
 				}
 			}
 		case driver.ItemVideo:

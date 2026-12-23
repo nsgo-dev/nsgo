@@ -758,6 +758,11 @@ func validateWebCommandPayload(m *MountItem) error {
 			return payloadMismatch(m.Kind, "*driver.WebSnapshot", p)
 		}
 		return nil
+	case WebDecideDownload:
+		if v, ok := p.(*WebDownloadDecision); !ok || v == nil {
+			return payloadMismatch(m.Kind, "*driver.WebDownloadDecision", p)
+		}
+		return nil
 	default:
 		return fmt.Errorf("%s: unknown WebCommand(%d)", m.Kind, m.WebCommand)
 	}
@@ -930,6 +935,11 @@ func NewWebSendInputItem(id NodeID, in *WebInput) MountItem {
 // NewWebSnapshotItem builds an ItemWebCommand(WebSnapshotPage) mount item.
 func NewWebSnapshotItem(id NodeID, count uint32, opts *WebSnapshot) MountItem {
 	return MountItem{Kind: ItemWebCommand, ID: id, Count: count, WebCommand: WebSnapshotPage, Payload: opts}
+}
+
+// NewWebDownloadDecisionItem builds an ItemWebCommand(WebDecideDownload) mount item.
+func NewWebDownloadDecisionItem(id NodeID, decision *WebDownloadDecision) MountItem {
+	return MountItem{Kind: ItemWebCommand, ID: id, WebCommand: WebDecideDownload, Payload: decision}
 }
 
 // NewVideoItem builds an ItemVideo mount item.

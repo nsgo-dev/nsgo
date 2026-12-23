@@ -2,8 +2,10 @@ package driver
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWebOrigin(t *testing.T) {
@@ -201,4 +203,58 @@ func TestWebProcessGoneEvent(t *testing.T) {
 	if ev := WebProcessGoneEvent("", "", 0, ""); ev.Text != ErrWebProcessGone.Error() {
 		t.Fatalf("text %q without a reason", ev.Text)
 	}
+}
+
+func TestSanitizeWebDownloadFilename(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                                 "download",
+		".":                                "download",
+		"..":                               "download",
+		"/":                                "download",
+		`\`:                                "download",
+		`C:\`:                              "download",
+		"C:":                               "download",
+		"/etc/passwd":                      "passwd",
+		"../a/b.txt":                       "b.txt",
+		`C:\Users\me\Downloads\report.pdf`: "report.pdf",
+		`..\..\secret.txt`:                 "secret.txt",
+		"my report.pdf":                    "my report.pdf",
+		"bad\x00name.txt":                  "download",
+	} {
+		if got := SanitizeWebDownloadFilename(raw); got != want {
+			t.Errorf("SanitizeWebDownloadFilename(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestWebDownloadStagePath(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "report.pdf")
+	stage := WebDownloadStagePath(dest, "dl-1")
+	if filepath.Dir(stage) != filepath.Dir(dest) {
+		t.Fatalf("stage dir = %q, want %q", filepath.Dir(stage), filepath.Dir(dest))
+	}
+	if stage == dest || !strings.HasPrefix(filepath.Base(stage), ".") || !strings.HasSuffix(stage, ".part") {
+		t.Fatalf("stage path = %q, want hidden sibling .part file", stage)
+	}
+}
+
+func TestWebDownloadDecisions(t *testing.T) {
+	var d WebDownloadDecisions
+	gotPath, ok := d.Wait("dl-1", time.Second, func() {
+		go func() {
+			d.Answer(WebDownloadDecision{ID: "dl-1", Path: "/tmp/out.pdf"})
+			// Second answer for the same ID is a safe no-op.
+			d.Answer(WebDownloadDecision{ID: "dl-1", Path: "/tmp/other.pdf"})
+		}()
+	})
+	if !ok || gotPath != "/tmp/out.pdf" {
+		t.Fatalf("Wait = (%q, %v), want (/tmp/out.pdf, true)", gotPath, ok)
+	}
+
+	gotPath, ok = d.Wait("dl-timeout", 20*time.Millisecond, func() {})
+	if ok || gotPath != "" {
+		t.Fatalf("Wait timeout = (%q, %v), want (\"\", false)", gotPath, ok)
+	}
+	// Late answer after timeout must not block.
+	d.Answer(WebDownloadDecision{ID: "dl-timeout", Path: "/tmp/late.pdf"})
 }

@@ -428,6 +428,11 @@ const (
 	// keys and the web report after moving so lists can follow or release their
 	// target. It has no EventMask bit.
 	EventKeyScroll
+	// EventWebDownloadStart asks the engine where to save (or whether to cancel)
+	// a download starting in web view ID whose WebConfig.DownloadStart is set
+	// (Data, a *WebDownloadRequest), answered by ItemWebCommand(WebDecideDownload).
+	// It has no EventMask bit.
+	EventWebDownloadStart
 )
 
 // KeyMoveKind describes how a scroll key moves along a scroll view's axis

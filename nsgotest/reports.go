@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -1146,6 +1147,77 @@ func (a *App) EndWebProcess(selector string) {
 		ev.ID = v.ID
 		a.dispatch(ev)
 	}
+}
+
+// StartWebDownload simulates a download starting in the web view selector
+// matches in headless tests. When the view has OnDownloadStart, it delivers
+// EventWebDownloadStart and waits for the app's decision: a non-empty path
+// writes body to that destination (staged beside it and atomically renamed)
+// and reports WebDownloadStarted and WebDownloadFinished to OnDownload (when
+// set), while "" cancels without writing. Without OnDownloadStart, when
+// OnDownload is set, it writes body under DownloadDir/<id>/<filename> and
+// reports started and finished; with neither it cancels and writes nothing.
+// It returns the download's ID (req.ID when set, or a generated ID).
+func (a *App) StartWebDownload(selector string, req core.WebDownloadRequest, body []byte) string {
+	a.t.Helper()
+	a.step("startWebDownload(%s, %q)", selector, req.URL)
+	v := a.FindMounted(selector)
+	if v.Kind != KindWeb {
+		a.t.Fatalf("nsgotest: %q is not a web view", selector)
+	}
+	if a.target != nil {
+		a.t.Skipf("nsgotest: the test reports what a platform would (%s): it runs headless only", a.stepName)
+	}
+	if req.ID == "" {
+		a.webDownloadSeq++
+		req.ID = "dl-" + strconv.Itoa(a.webDownloadSeq)
+	}
+	req.SuggestedFilename = driver.SanitizeWebDownloadFilename(req.SuggestedFilename)
+	if req.TotalBytes == 0 && len(body) > 0 {
+		req.TotalBytes = int64(len(body))
+	}
+	if v.Web.DownloadStart {
+		if a.webDownloads == nil {
+			a.webDownloads = map[string]*simWebDownload{}
+		}
+		a.webDownloads[req.ID] = &simWebDownload{viewID: v.ID, req: req, body: slices.Clone(body)}
+		r := req
+		a.dispatch(driver.Event{Kind: driver.EventWebDownloadStart, ID: v.ID, Data: &r})
+		return req.ID
+	}
+	if v.Web.DownloadDir == "" {
+		return req.ID
+	}
+	dest := filepath.Join(v.Web.DownloadDir, req.ID, req.SuggestedFilename)
+	if err := writeSimulatedWebDownload(dest, req.ID, body); err != nil {
+		if v.Events.Has(driver.EventDownload) {
+			dl := core.WebDownload{
+				State:    core.WebDownloadFailed,
+				ID:       req.ID,
+				URL:      req.URL,
+				Filename: req.SuggestedFilename,
+				Path:     dest,
+				Message:  err.Error(),
+			}
+			a.dispatch(driver.Event{Kind: driver.EventDownload, ID: v.ID, Data: &dl})
+		}
+		return req.ID
+	}
+	if v.Events.Has(driver.EventDownload) {
+		started := core.WebDownload{
+			State:    core.WebDownloadStarted,
+			ID:       req.ID,
+			URL:      req.URL,
+			Filename: req.SuggestedFilename,
+			Path:     dest,
+		}
+		finished := started
+		finished.State = core.WebDownloadFinished
+		finished.Bytes = int64(len(body))
+		a.dispatch(driver.Event{Kind: driver.EventDownload, ID: v.ID, Data: &started})
+		a.dispatch(driver.Event{Kind: driver.EventDownload, ID: v.ID, Data: &finished})
+	}
+	return req.ID
 }
 
 // PostMessage reports that the page the web view selector matches loaded posted data, from its top frame: at its Src, its HTML's BaseURL, or about:blank for HTML without one. The web view need only be mounted, as Navigate's.

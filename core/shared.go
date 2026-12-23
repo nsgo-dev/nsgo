@@ -355,6 +355,9 @@ type (
 	WebDownload = driver.WebDownload
 	// WebDownloadState is how far a WebDownload got.
 	WebDownloadState = driver.WebDownloadState
+	// WebDownloadRequest describes a download a web view is about to start,
+	// before its body is written (WebView.OnDownloadStart).
+	WebDownloadRequest = driver.WebDownloadRequest
 	// WebInput is input a web view's page takes as the user's own (Ref.SendInput): WebClick, WebText, WebKey, WebMove, WebDown, WebUp or WebWheel, whose Button, Clicks and Modifiers say more.
 	WebInput = driver.WebInput
 	// WebInputKind is what a WebInput gives.

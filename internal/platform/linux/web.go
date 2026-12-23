@@ -63,10 +63,13 @@ var (
 	webkitNetworkProxySettingsFree                 func(uintptr)
 	webkitDownloadGetWebView                       func(uintptr) uintptr
 	webkitDownloadGetRequest                       func(uintptr) uintptr
+	webkitDownloadGetResponse                      func(uintptr) uintptr
 	webkitDownloadSetDestination                   func(uintptr, *byte)
 	webkitDownloadGetDestination                   func(uintptr) uintptr
 	webkitDownloadGetReceivedDataLength            func(uintptr) uint64
 	webkitDownloadCancel                           func(uintptr)
+	webkitURIResponseGetMIMEType                   func(uintptr) uintptr
+	webkitURIResponseGetContentLength              func(uintptr) uint64
 	webkitCookieManagerSetPersistent               func(uintptr, *byte, int32)
 	webkitWebViewGetUserContentManager             func(uintptr) uintptr
 	webkitWebViewGetSettings                       func(uintptr) uintptr
@@ -200,10 +203,13 @@ func bindWebKit(webkit, jsc, soup uintptr) {
 	reg(&webkitNetworkProxySettingsFree, "webkit_network_proxy_settings_free")
 	reg(&webkitDownloadGetWebView, "webkit_download_get_web_view")
 	reg(&webkitDownloadGetRequest, "webkit_download_get_request")
+	reg(&webkitDownloadGetResponse, "webkit_download_get_response")
 	reg(&webkitDownloadSetDestination, "webkit_download_set_destination")
 	reg(&webkitDownloadGetDestination, "webkit_download_get_destination")
 	reg(&webkitDownloadGetReceivedDataLength, "webkit_download_get_received_data_length")
 	reg(&webkitDownloadCancel, "webkit_download_cancel")
+	reg(&webkitURIResponseGetMIMEType, "webkit_uri_response_get_mime_type")
+	reg(&webkitURIResponseGetContentLength, "webkit_uri_response_get_content_length")
 	reg(&webkitCookieManagerSetPersistent, "webkit_cookie_manager_set_persistent_storage")
 	reg(&webkitWebViewGetUserContentManager, "webkit_web_view_get_user_content_manager")
 	reg(&webkitFilterStoreNew, "webkit_user_content_filter_store_new")
@@ -373,14 +379,16 @@ var webSchemes = map[uintptr]map[string]bool{}
 
 // webDownload is a download a view saves, which holds a reference to its WebKitDownload until it ends or the view closes.
 type webDownload struct {
-	window *window
-	view   *view
-	item   driver.WebDownload
+	window    *window
+	view      *view
+	stagePath string
+	item      driver.WebDownload
 }
 
 var (
-	webDownloads      = map[uintptr]*webDownload{}
-	webDownloadSerial uint64
+	webDownloads               = map[uintptr]*webDownload{}
+	webDownloadSerial          uint64
+	webDownloadDecisionTimeout = driver.WebDownloadDecisionTimeout
 )
 
 // report reports dl as it is now. The engine reads the event after the backend has gone on, so it gets a copy rather than the item later signals change.
@@ -798,7 +806,7 @@ func finishWebSchemeError(request uintptr, code int32, message string) {
 // webDownloadStartedCallback takes a download a network session started for the view whose page asked for it, when the view saves downloads, and cancels it otherwise.
 func webDownloadStartedCallback(_, download, _ uintptr) {
 	w, v := webPageOf(webkitDownloadGetWebView(download))
-	if v == nil || v.web.terminated || v.web.config.DownloadDir == "" {
+	if v == nil || v.web.terminated || (v.web.config.DownloadDir == "" && !v.web.config.DownloadStart) {
 		webkitDownloadCancel(download)
 		return
 	}
@@ -827,8 +835,12 @@ func forgetDownload(download uintptr) {
 
 // cancelDownload cancels download and forgets it first, so the failed signal the cancellation emits finds nothing to report.
 func cancelDownload(download uintptr) {
-	_, followed := webDownloads[download]
+	dl, followed := webDownloads[download]
 	delete(webDownloads, download)
+	if followed && dl != nil && dl.stagePath != "" {
+		os.Remove(dl.stagePath)
+		dl.stagePath = ""
+	}
 	webkitDownloadCancel(download)
 	if followed {
 		gObjectUnref(download)
@@ -844,6 +856,14 @@ func cancelDownloads(v *view) {
 	}
 }
 
+func (w *window) waitDownloadDecision(v *view, req *driver.WebDownloadRequest) (string, bool) {
+	w.waitingDownloadDecision.Add(1)
+	defer w.waitingDownloadDecision.Add(-1)
+	return w.downloadDecisions.Wait(req.ID, webDownloadDecisionTimeout, func() {
+		w.report(v, driver.Event{Kind: driver.EventWebDownloadStart, ID: v.id, Data: req})
+	})
+}
+
 func webDownloadDestinationCallback(download, suggested, _ uintptr) int32 {
 	dl := webDownloads[download]
 	if dl == nil || dl.view.web == nil {
@@ -852,6 +872,46 @@ func webDownloadDestinationCallback(download, suggested, _ uintptr) int32 {
 		return 1
 	}
 	name := webDownloadFilename(goString(suggested))
+	if dl.view.web.config.DownloadStart {
+		mimeType := ""
+		totalBytes := int64(-1)
+		if resp := webkitDownloadGetResponse(download); resp != 0 {
+			mimeType = goString(webkitURIResponseGetMIMEType(resp))
+			if n := webkitURIResponseGetContentLength(resp); n > 0 {
+				totalBytes = int64(n)
+			}
+		}
+		req := &driver.WebDownloadRequest{
+			ID:                dl.item.ID,
+			URL:               dl.item.URL,
+			SuggestedFilename: name,
+			MIMEType:          mimeType,
+			TotalBytes:        totalBytes,
+		}
+		dest, ok := dl.window.waitDownloadDecision(dl.view, req)
+		if !ok {
+			logging.Warnf("nsgo: WebView.OnDownloadStart timed out waiting for a decision on Linux (WebKitGTK decide-destination is synchronous; decide programmatically or cancel and hand off to Scope.ChooseSaveDestination and Scope.Download)")
+			cancelDownload(download)
+			return 1
+		}
+		if dest == "" {
+			cancelDownload(download)
+			return 1
+		}
+		dl.item.Filename = filepath.Base(dest)
+		dl.item.Path = dest
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
+			dl.report()
+			cancelDownload(download)
+			return 1
+		}
+		stagePath := driver.WebDownloadStagePath(dest, dl.item.ID)
+		dl.stagePath = stagePath
+		webkitDownloadSetDestination(download, cstr(stagePath))
+		dl.report()
+		return 1
+	}
 	dir := filepath.Join(dl.view.web.config.DownloadDir, dl.item.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
@@ -867,11 +927,7 @@ func webDownloadDestinationCallback(download, suggested, _ uintptr) int32 {
 }
 
 func webDownloadFilename(suggested string) string {
-	name := filepath.Base(suggested)
-	if name == "." || name == ".." || name == string(filepath.Separator) || name == "" {
-		return "download"
-	}
-	return name
+	return driver.SanitizeWebDownloadFilename(suggested)
 }
 
 func webDownloadReceivedCallback(download, _ uint64, _ uintptr) {
@@ -884,11 +940,21 @@ func webDownloadFinishedCallback(download, _ uintptr) {
 	if dl == nil {
 		return
 	}
-	dl.item.State = driver.WebDownloadFinished
 	dl.item.Bytes = int64(webkitDownloadGetReceivedDataLength(download))
-	if dest := webkitDownloadGetDestination(download); dest != 0 {
+	if dl.stagePath != "" {
+		if err := os.Rename(dl.stagePath, dl.item.Path); err != nil {
+			os.Remove(dl.stagePath)
+			dl.stagePath = ""
+			dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
+			dl.report()
+			forgetDownload(download)
+			return
+		}
+		dl.stagePath = ""
+	} else if dest := webkitDownloadGetDestination(download); dest != 0 {
 		dl.item.Path = goString(dest)
 	}
+	dl.item.State = driver.WebDownloadFinished
 	dl.report()
 	forgetDownload(download)
 }
@@ -897,6 +963,10 @@ func webDownloadFailedCallback(download, gerr, _ uintptr) {
 	dl := webDownloads[download]
 	if dl == nil {
 		return
+	}
+	if dl.stagePath != "" {
+		os.Remove(dl.stagePath)
+		dl.stagePath = ""
 	}
 	dl.item.State = driver.WebDownloadFailed
 	if gerr != 0 {

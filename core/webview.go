@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -96,6 +97,19 @@ type WebView struct {
 	// OnMessage receives what the page posted, as a string, and OnMessageFrom with the origin of the page that posted it.
 	OnMessage     func(data string)
 	OnMessageFrom func(WebMessage)
+	// OnDownloadStart runs before a download's body is written, on Apple
+	// platforms (WKWebView), Windows (WebView2) and Linux (WebKitGTK). Call
+	// decide with an absolute file path to write the download there (staged
+	// beside the destination and atomically renamed on completion), or "" to
+	// cancel it before writing the body. decide may be called asynchronously
+	// (such as from Scope.ChooseSaveDestination on Apple and Windows), at most
+	// once; later calls do nothing, and abandoning decide or unmounting the
+	// view cancels the download. On Linux, WebKitGTK's decide-destination
+	// signal is synchronous with a bounded wait, so decide programmatically or
+	// cancel and hand off to Scope.ChooseSaveDestination and Scope.Download.
+	// When OnDownloadStart is set, downloads never auto-save into the app's
+	// data directory; OnDownload still observes accepted transfers.
+	OnDownloadStart func(WebDownloadRequest, func(path string))
 	// OnDownload follows what the page downloads, which only a web view
 	// with one saves, to downloads/<id>/ in the app's data directory:
 	// files WebKit cannot show and links that ask for a download, on
@@ -155,7 +169,10 @@ type webNode struct {
 	openWindow                  func(WebWindowRequest)
 	message                     func(string)
 	messageFrom                 func(WebMessage)
+	downloadStart               func(WebDownloadRequest, func(path string))
 	download                    func(WebDownload)
+	// pendingDownloads are undecided OnDownloadStart requests, keyed by download ID.
+	pendingDownloads map[string]*webPendingDownload
 	// origins are MessageOrigins, as WebOrigin writes them; dropped is whether a message they refused was logged.
 	origins []string
 	dropped bool
@@ -272,7 +289,8 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 			Mobile: w.Mobile,
 			Media:  w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources), PreserveState: w.PreserveState},
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,
-		loadError: w.OnError, openWindow: w.OnOpenWindow, message: w.OnMessage, messageFrom: w.OnMessageFrom, download: w.OnDownload,
+		loadError: w.OnError, openWindow: w.OnOpenWindow, message: w.OnMessage, messageFrom: w.OnMessageFrom,
+		downloadStart: w.OnDownloadStart, download: w.OnDownload,
 		origins: messageOrigins(w.MessageOrigins),
 	}
 	if w.AllowNavigation != nil {
@@ -280,7 +298,9 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 		wn.hosts = allowNavigation(w.AllowNavigation)
 		wn.config.Restricted, wn.config.Hosts, wn.config.Schemes = true, strings.Join(wn.hosts, " "), strings.Join(driver.PageSchemes, " ")
 	}
-	if w.OnDownload != nil && cx.rt.dataDir != "" {
+	if w.OnDownloadStart != nil {
+		n.web.config.DownloadStart = true
+	} else if w.OnDownload != nil && cx.rt.dataDir != "" {
 		n.web.config.DownloadDir = filepath.Join(cx.rt.dataDir, "downloads")
 	}
 	if w.SourceFunc != nil {
@@ -365,7 +385,7 @@ func (t *Tree) restrictWeb(n *node, c *driver.WebConfig) {
 			c.Source.BaseURL = canon
 		}
 	}
-	c.Restricted, c.Hosts, c.Schemes, c.DownloadDir = true, wn.navigationHosts(a), strings.Join(webSchemes(a), " "), ""
+	c.Restricted, c.Hosts, c.Schemes, c.DownloadDir, c.DownloadStart = true, wn.navigationHosts(a), strings.Join(webSchemes(a), " "), "", false
 	for _, m := range webMediaNames {
 		if c.Media&m.media != 0 && !a.Allows(AccessRequest{Permission: AccessWebView, Resource: m.name, Method: AccessMedia}) {
 			c.Media &^= m.media
@@ -459,6 +479,19 @@ func (t *Tree) dispatchWeb(n *node, ev driver.Event) {
 		if d, ok := ev.Data.(*WebDownload); ok && wn.download != nil {
 			t.within(n.owner, func() { wn.download(*d) })
 		}
+	case driver.EventWebDownloadStart:
+		var req WebDownloadRequest
+		switch r := ev.Data.(type) {
+		case *WebDownloadRequest:
+			if r != nil {
+				req = *r
+			}
+		case WebDownloadRequest:
+			req = r
+		default:
+			return
+		}
+		t.startWebDownload(n, req)
 	case driver.EventMessage:
 		if t.answerEval(n, ev.Text) {
 			return
@@ -962,8 +995,144 @@ func (t *Tree) answerEval(n *node, text string) bool {
 	return wn.consumeRetiredEval(marker)
 }
 
+type webPendingDownload struct {
+	t       *Tree
+	n       *node
+	id      string
+	settled atomic.Bool
+	cleanup goruntime.Cleanup
+}
+
+func cancelAbandonedWebDownload(p *webPendingDownload) {
+	if p.settled.CompareAndSwap(false, true) {
+		p.deliver("")
+	}
+}
+
+func (p *webPendingDownload) deliver(dest string) {
+	if rt := p.t.rt; rt != nil && rt.post != nil {
+		rt.post(func() { p.sendOnEngine(dest) })
+		return
+	}
+	p.sendOnEngine(dest)
+}
+
+func (p *webPendingDownload) sendOnEngine(dest string) {
+	if wn := p.n.web; wn != nil && wn.pendingDownloads != nil {
+		if cur, ok := wn.pendingDownloads[p.id]; ok && cur == p {
+			delete(wn.pendingDownloads, p.id)
+			if len(wn.pendingDownloads) == 0 {
+				wn.pendingDownloads = nil
+			}
+		}
+	}
+	p.t.sendWebDownloadDecision(p.n, p.id, dest)
+}
+
+func (t *Tree) sendWebDownloadDecision(n *node, id, dest string) {
+	if n == nil || n.deleted || n.web == nil {
+		return
+	}
+	t.commands = append(t.commands, driver.NewWebDownloadDecisionItem(n.id, &driver.WebDownloadDecision{ID: id, Path: dest}))
+	t.changed = true
+}
+
+func normalizeWebDownloadPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	if strings.ContainsRune(path, 0) || !filepath.IsAbs(path) {
+		logging.Warnf("nsgo: WebView.OnDownloadStart: destination %q must be an absolute file path; cancelling download", path)
+		return ""
+	}
+	clean := filepath.Clean(path)
+	if clean == string(filepath.Separator) || clean == filepath.VolumeName(clean)+string(filepath.Separator) {
+		logging.Warnf("nsgo: WebView.OnDownloadStart: destination %q must name a file; cancelling download", path)
+		return ""
+	}
+	return clean
+}
+
+func (t *Tree) startWebDownload(n *node, req WebDownloadRequest) {
+	wn := n.web
+	if wn == nil || wn.downloadStart == nil || n.deleted || (n.owner != nil && n.owner.Disposed()) {
+		t.sendWebDownloadDecision(n, req.ID, "")
+		return
+	}
+	p := &webPendingDownload{t: t, n: n, id: req.ID}
+	if wn.pendingDownloads == nil {
+		wn.pendingDownloads = map[string]*webPendingDownload{}
+	}
+	wn.pendingDownloads[req.ID] = p
+
+	// Attach a cleanup to a sentinel reachable only through decide so that
+	// abandoning decide without calling it cancels the native download rather
+	// than leaking completion handlers or deferrals.
+	token := new(byte)
+	p.cleanup = goruntime.AddCleanup(token, cancelAbandonedWebDownload, p)
+
+	var (
+		mu       sync.Mutex
+		inSync   = true
+		syncDone bool
+		syncDest string
+	)
+	decide := func(path string) {
+		goruntime.KeepAlive(token)
+		if !p.settled.CompareAndSwap(false, true) {
+			return
+		}
+		p.cleanup.Stop()
+		dest := normalizeWebDownloadPath(path)
+		mu.Lock()
+		if inSync {
+			syncDone = true
+			syncDest = dest
+			mu.Unlock()
+			return
+		}
+		mu.Unlock()
+		p.deliver(dest)
+	}
+
+	cb := wn.downloadStart
+	returned := false
+	t.within(n.owner, func() {
+		cb(req, decide)
+		returned = true
+	})
+
+	mu.Lock()
+	inSync = false
+	decided := syncDone
+	dest := syncDest
+	mu.Unlock()
+	if decided {
+		p.sendOnEngine(dest)
+	} else if !returned && p.settled.CompareAndSwap(false, true) {
+		p.cleanup.Stop()
+		p.sendOnEngine("")
+	}
+}
+
+// endDownloads retires undecided download-start requests when n unmounts.
+func (t *Tree) endDownloads(n *node) {
+	wn := n.web
+	if wn == nil || len(wn.pendingDownloads) == 0 {
+		return
+	}
+	for _, p := range wn.pendingDownloads {
+		p.settled.Store(true)
+		p.cleanup.Stop()
+	}
+	wn.pendingDownloads = nil
+}
+
 // endEvals ends the Evaluates n waits for with err, in call order.
 func (t *Tree) endEvals(n *node, err error) {
+	if err == ErrWebViewClosed {
+		t.endDownloads(n)
+	}
 	wn := n.web
 	if wn == nil || len(wn.evals) == 0 {
 		return

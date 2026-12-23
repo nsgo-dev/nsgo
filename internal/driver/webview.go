@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // WebSource is what a web view shows: the page at Src, or HTML, whose relative links resolve against BaseURL, instead when it is set. With neither Src nor HTML it loads about:blank, with the usual load events (ResolveWebSource).
@@ -130,6 +133,98 @@ const (
 	WebDownloadFailed
 )
 
+// WebDownloadRequest describes a download a web view is about to start, before
+// its body is written (EventWebDownloadStart, core.WebView.OnDownloadStart).
+// TotalBytes is the expected content length in bytes, or negative when unknown.
+type WebDownloadRequest struct {
+	ID                string
+	URL               string
+	SuggestedFilename string
+	MIMEType          string
+	TotalBytes        int64
+}
+
+// WebDownloadDecision is the Payload of ItemWebCommand(WebDecideDownload):
+// Path is the absolute file path where download ID should be saved, or "" to
+// cancel the download before writing its body.
+type WebDownloadDecision struct {
+	ID   string
+	Path string
+}
+
+// SanitizeWebDownloadFilename strips directory components from suggested and
+// falls back to "download" when empty or traversal-only.
+func SanitizeWebDownloadFilename(suggested string) string {
+	s := strings.ReplaceAll(suggested, "\\", "/")
+	if i := strings.LastIndexByte(s, '/'); i >= 0 {
+		s = s[i+1:]
+	}
+	if len(s) == 2 && s[1] == ':' && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
+		return "download"
+	}
+	if strings.TrimSpace(s) == "" || s == "." || s == ".." || strings.ContainsRune(s, 0) {
+		return "download"
+	}
+	return s
+}
+
+// WebDownloadStagePath returns a sibling temporary path in dest's directory
+// used to stage an in-progress download before atomically renaming it onto
+// dest once complete.
+func WebDownloadStagePath(dest, id string) string {
+	cleanID := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			return r
+		}
+		return '_'
+	}, id)
+	if cleanID == "" {
+		cleanID = "dl"
+	}
+	return filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+".nsgo-"+cleanID+".part")
+}
+
+// WebDownloadDecisionTimeout bounds how long a synchronous platform signal
+// (such as WebKitGTK's decide-destination) waits for the engine to answer
+// EventWebDownloadStart before cancelling the download.
+const WebDownloadDecisionTimeout = 5 * time.Second
+
+// WebDownloadDecisions holds pending synchronous download-destination waits
+// for a surface (such as Linux WebKitGTK's decide-destination signal) and
+// delivers answers arriving in MountCommitErr from the engine goroutine.
+type WebDownloadDecisions struct {
+	pending sync.Map // download ID (string) -> chan WebDownloadDecision
+}
+
+// Wait registers id, calls dispatch to emit EventWebDownloadStart, and waits
+// up to timeout (defaulting to WebDownloadDecisionTimeout when <= 0) for
+// Answer to deliver the decision. It returns the chosen path ("" to cancel)
+// and whether an answer arrived before timeout.
+func (d *WebDownloadDecisions) Wait(id string, timeout time.Duration, dispatch func()) (path string, ok bool) {
+	if timeout <= 0 {
+		timeout = WebDownloadDecisionTimeout
+	}
+	reply := make(chan WebDownloadDecision, 1)
+	d.pending.Store(id, reply)
+	defer d.pending.Delete(id)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	dispatch()
+	select {
+	case dec := <-reply:
+		return dec.Path, true
+	case <-timer.C:
+		return "", false
+	}
+}
+
+// Answer delivers dec to a waiting download decision at most once.
+func (d *WebDownloadDecisions) Answer(dec WebDownloadDecision) {
+	if reply, ok := d.pending.LoadAndDelete(dec.ID); ok {
+		reply.(chan WebDownloadDecision) <- dec
+	}
+}
+
 // WebSchemeRequest is a request for a URL of a scheme the app serves (WebConfig.SchemeHandlers).
 type WebSchemeRequest struct {
 	URL string
@@ -223,8 +318,13 @@ type WebConfig struct {
 	// Mobile presents the page as a phone sees it on desktop platforms: a phone's user agent unless UserAgent is set, touch support and touches from the mouse. Platforms load the source again when it changes.
 	Mobile bool
 	// DownloadDir is where the view saves what its pages download, a
-	// directory of its own for each (<id>/<file name>); "" saves nothing.
+	// directory of its own for each (<id>/<file name>); "" saves nothing
+	// unless DownloadStart is set.
 	DownloadDir string
+	// DownloadStart asks the engine where to save (or whether to cancel)
+	// each download via EventWebDownloadStart before writing its body,
+	// answered by ItemWebCommand(WebDecideDownload).
+	DownloadStart bool
 	// Restricted has the platform refuse the top-level navigations
 	// Navigable refuses, as they start, reporting EventError.
 	Restricted bool
@@ -674,6 +774,8 @@ const (
 	WebLoad
 	// WebSnapshotPage renders the page to a PNG, as Data, a *WebSnapshot, asks, and answers Count with EventFiles (CaptureResult), or with NoWebSnapshot where the platform cannot.
 	WebSnapshotPage
+	// WebDecideDownload answers an EventWebDownloadStart request with Data, a *WebDownloadDecision, naming the destination file path or "" to cancel before writing the body.
+	WebDecideDownload
 )
 
 // WebSnapshot is what a WebSnapshot command renders: the page's whole document when FullPage is set, else its viewport, either at the surface's pixel scale.

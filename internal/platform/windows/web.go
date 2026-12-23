@@ -151,9 +151,12 @@ type webView struct {
 }
 
 type webDownload struct {
-	view *webView
-	op   *comObject
-	item driver.WebDownload
+	view      *webView
+	op        *comObject
+	args      *comObject
+	deferral  *comObject
+	stagePath string
+	item      driver.WebDownload
 }
 
 var webDownloadSerial atomic.Uint64
@@ -220,7 +223,7 @@ func (wv *webView) unavailable() {
 }
 
 func (wv *webView) report(e driver.Event) {
-	if wv.v.events.Has(e.Kind) {
+	if e.Kind == driver.EventWebDownloadStart || wv.v.events.Has(e.Kind) {
 		e.ID = wv.v.id
 		if wv.dispatch != nil {
 			wv.dispatch(e)
@@ -396,7 +399,7 @@ func (wv *webView) downloadStarted(args *comObject) {
 		return
 	}
 	wv.aborted = 0 // the navigation that ended aborted became this download
-	if wv.config.DownloadDir == "" {
+	if !wv.config.DownloadStart && wv.config.DownloadDir == "" {
 		args.call(downloadArgsPutCancel, 1)
 		return
 	}
@@ -411,10 +414,45 @@ func (wv *webView) downloadStarted(args *comObject) {
 	}
 	id := strconv.FormatInt(time.Now().UnixMilli(), 36) + "-" +
 		strconv.FormatUint(webDownloadSerial.Add(1), 36)
+	uri := op.getString(downloadGetURI)
+	if wv.config.DownloadStart {
+		var deferral *comObject
+		if failed(args.call(downloadArgsGetDeferral, uintptr(unsafe.Pointer(&deferral)))) || deferral == nil {
+			args.call(downloadArgsPutCancel, 1)
+			op.release()
+			return
+		}
+		args.addRef()
+		mimeType := op.getString(downloadGetMIMEType)
+		totalBytes := int64(-1)
+		var total int64
+		if !failed(op.call(downloadGetTotalBytes, uintptr(unsafe.Pointer(&total)))) {
+			totalBytes = total
+		}
+		dl := &webDownload{
+			view:     wv,
+			op:       op,
+			args:     args,
+			deferral: deferral,
+			item:     driver.WebDownload{State: driver.WebDownloadStarted, ID: id, URL: uri, Filename: name},
+		}
+		wv.downloads = append(wv.downloads, dl)
+		wv.report(driver.Event{
+			Kind: driver.EventWebDownloadStart,
+			Data: &driver.WebDownloadRequest{
+				ID:                id,
+				URL:               uri,
+				SuggestedFilename: name,
+				MIMEType:          mimeType,
+				TotalBytes:        totalBytes,
+			},
+		})
+		return
+	}
 	dir := filepath.Join(wv.config.DownloadDir, id)
 	path := filepath.Join(dir, name)
 	dl := &webDownload{view: wv, op: op, item: driver.WebDownload{State: driver.WebDownloadStarted,
-		ID: id, URL: op.getString(downloadGetURI), Filename: name, Path: path}}
+		ID: id, URL: uri, Filename: name, Path: path}}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		args.call(downloadArgsPutCancel, 1)
 		dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
@@ -443,6 +481,107 @@ func (wv *webView) downloadStarted(args *comObject) {
 	}))
 }
 
+func (wv *webView) decideDownload(dec driver.WebDownloadDecision) {
+	var dl *webDownload
+	for _, active := range wv.downloads {
+		if active.item.ID == dec.ID && active.deferral != nil {
+			dl = active
+			break
+		}
+	}
+	if dl == nil {
+		return
+	}
+	args, deferral := dl.args, dl.deferral
+	dl.args, dl.deferral = nil, nil
+	finish := func() {
+		deferral.call(deferralComplete)
+		deferral.release()
+		args.release()
+	}
+	if dec.Path == "" {
+		args.call(downloadArgsPutCancel, 1)
+		args.call(downloadArgsPutHandled, 1)
+		finish()
+		wv.removeDownload(dl)
+		return
+	}
+	dl.item.Path = dec.Path
+	dl.item.Filename = filepath.Base(dec.Path)
+	if err := os.MkdirAll(filepath.Dir(dec.Path), 0o755); err != nil {
+		args.call(downloadArgsPutCancel, 1)
+		dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
+		finish()
+		wv.reportDownload(dl)
+		wv.removeDownload(dl)
+		return
+	}
+	stagePath := driver.WebDownloadStagePath(dec.Path, dl.item.ID)
+	if hr := args.call(downloadArgsPutResultPath, uintptr(unsafe.Pointer(wide(stagePath)))); failed(hr) {
+		args.call(downloadArgsPutCancel, 1)
+		dl.item.State, dl.item.Message = driver.WebDownloadFailed, hresultError("WebView2 could not set the download destination", hr).Error()
+		finish()
+		wv.reportDownload(dl)
+		wv.removeDownload(dl)
+		return
+	}
+	if hr := args.call(downloadArgsPutHandled, 1); failed(hr) {
+		args.call(downloadArgsPutCancel, 1)
+		dl.item.State, dl.item.Message = driver.WebDownloadFailed, hresultError("WebView2 could not handle the download", hr).Error()
+		finish()
+		wv.reportDownload(dl)
+		wv.removeDownload(dl)
+		return
+	}
+	dl.stagePath = stagePath
+	dl.item.State = driver.WebDownloadStarted
+	dl.op.subscribe(downloadAddStateChanged, newHandler(&iidDownloadStateChanged, func(uintptr, unsafe.Pointer) {
+		wv.downloadStateChanged(dl)
+	}))
+	wv.reportDownload(dl)
+	finish()
+}
+
+func (wv *webView) removeDownload(dl *webDownload) {
+	if dl.op != nil {
+		dl.op.release()
+		dl.op = nil
+	}
+	for i, active := range wv.downloads {
+		if active == dl {
+			wv.downloads = append(wv.downloads[:i], wv.downloads[i+1:]...)
+			break
+		}
+	}
+}
+
+func (wv *webView) cancelDownloads(cancelOps bool) {
+	for _, dl := range wv.downloads {
+		if dl.deferral != nil {
+			if dl.args != nil {
+				dl.args.call(downloadArgsPutCancel, 1)
+				dl.args.release()
+				dl.args = nil
+			}
+			dl.deferral.call(deferralComplete)
+			dl.deferral.release()
+			dl.deferral = nil
+		}
+		if dl.stagePath != "" {
+			os.Remove(dl.stagePath)
+			dl.stagePath = ""
+		}
+		if dl.op != nil {
+			if cancelOps {
+				dl.op.call(downloadCancel)
+			}
+			dl.op.release()
+			dl.op = nil
+		}
+	}
+	wv.downloads = nil
+}
+
 // reportDownload reports dl as it is now. The engine reads the event after the backend has gone on, so it gets a copy rather than the item later state changes overwrite.
 func (wv *webView) reportDownload(dl *webDownload) {
 	item := dl.item
@@ -459,14 +598,31 @@ func (wv *webView) downloadStateChanged(dl *webDownload) {
 	}
 	switch state {
 	case 2: // COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
-		dl.item.State = driver.WebDownloadFinished
 		var bytes int64
-		if !failed(dl.op.call(downloadGetBytes, uintptr(unsafe.Pointer(&bytes)))) {
+		hasBytes := !failed(dl.op.call(downloadGetBytes, uintptr(unsafe.Pointer(&bytes))))
+		if dl.stagePath != "" {
+			if err := os.Rename(dl.stagePath, dl.item.Path); err != nil {
+				os.Remove(dl.stagePath)
+				dl.stagePath = ""
+				dl.item.State = driver.WebDownloadFailed
+				dl.item.Message = err.Error()
+				wv.reportDownload(dl)
+				wv.removeDownload(dl)
+				return
+			}
+			dl.stagePath = ""
+		}
+		dl.item.State = driver.WebDownloadFinished
+		if hasBytes {
 			dl.item.Bytes = bytes
 		} else if info, err := os.Stat(dl.item.Path); err == nil {
 			dl.item.Bytes = info.Size()
 		}
 	case 1: // COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED
+		if dl.stagePath != "" {
+			os.Remove(dl.stagePath)
+			dl.stagePath = ""
+		}
 		dl.item.State = driver.WebDownloadFailed
 		dl.item.Message = "The download was interrupted."
 		var reason int32
@@ -477,22 +633,11 @@ func (wv *webView) downloadStateChanged(dl *webDownload) {
 		return
 	}
 	wv.reportDownload(dl)
-	dl.op.release()
-	dl.op = nil
-	for i, active := range wv.downloads {
-		if active == dl {
-			wv.downloads = append(wv.downloads[:i], wv.downloads[i+1:]...)
-			break
-		}
-	}
+	wv.removeDownload(dl)
 }
 
 func webDownloadFilename(path string) string {
-	name := filepath.Base(path)
-	if name == "." || name == ".." || name == string(filepath.Separator) || name == "" {
-		return "download"
-	}
-	return name
+	return driver.SanitizeWebDownloadFilename(path)
 }
 
 // listen reports the page's navigations and messages.
@@ -858,13 +1003,7 @@ func (wv *webView) remake(overrideSource *driver.WebSource) {
 	if wv.focused {
 		wv.focusWindow()
 	}
-	for _, dl := range wv.downloads {
-		if dl.op != nil {
-			dl.op.release()
-			dl.op = nil
-		}
-	}
-	wv.downloads = nil
+	wv.cancelDownloads(false)
 	forgetWebEnvironment(folder, wv.env)
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
@@ -1496,6 +1635,10 @@ func (wv *webView) command(c driver.WebCommand, value string, data any) {
 		if req, ok := data.(*webSnapshotRequest); ok {
 			wv.snapshot(req)
 		}
+	case driver.WebDecideDownload:
+		if dec, ok := data.(*driver.WebDownloadDecision); ok && dec != nil {
+			wv.decideDownload(*dec)
+		}
 	}
 }
 
@@ -1709,14 +1852,7 @@ func (wv *webView) close() {
 	wv.commands = nil
 	wv.ownEntries = nil
 	wv.historySource = nil
-	for _, dl := range wv.downloads {
-		if dl.op != nil {
-			dl.op.call(downloadCancel)
-			dl.op.release()
-			dl.op = nil
-		}
-	}
-	wv.downloads = nil
+	wv.cancelDownloads(true)
 	if wv.controller != nil {
 		wv.controller.call(controllerClose)
 	}

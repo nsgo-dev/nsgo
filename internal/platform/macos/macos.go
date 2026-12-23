@@ -4314,7 +4314,7 @@ func (v *view) report(e driver.Event) {
 	if kind == driver.EventMouseUp {
 		kind = driver.EventMouseDown // one mask bit subscribes to both
 	}
-	if v.events.Has(kind) {
+	if kind == driver.EventWebDownloadStart || v.events.Has(kind) {
 		e.ID = v.id
 		// Values bound to the gesture move before it is reported, so they
 		// are drawn in the frame that shows the move.

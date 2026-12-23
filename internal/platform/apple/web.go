@@ -328,7 +328,7 @@ func loadWebKit() {
 						}
 					}
 				}
-				if w := webHandlers[self]; w != nil && w.config.DownloadDir != "" &&
+				if w := webHandlers[self]; w != nil && w.allowsDownloads() &&
 					objc.Send[bool](action, sel("respondsToSelector:"), sel("shouldPerformDownload")) && objc.Send[bool](action, sel("shouldPerformDownload")) {
 					policy = download
 				}
@@ -337,7 +337,7 @@ func loadWebKit() {
 			{Cmd: sel("webView:decidePolicyForNavigationResponse:decisionHandler:"), Fn: func(self objc.ID, _ objc.SEL, _, response, decide objc.ID) {
 				const allow, download = 1, 2 // WKNavigationResponsePolicy
 				policy := uintptr(allow)
-				if w := webHandlers[self]; w != nil && w.config.DownloadDir != "" && objc.Send[bool](response, sel("isForMainFrame")) &&
+				if w := webHandlers[self]; w != nil && w.allowsDownloads() && objc.Send[bool](response, sel("isForMainFrame")) &&
 					(!objc.Send[bool](response, sel("canShowMIMEType")) || attachment(response.Send(sel("response")))) {
 					policy = download
 				}
@@ -346,39 +346,81 @@ func loadWebKit() {
 			{Cmd: sel("webView:navigationAction:didBecomeDownload:"), Fn: becameDownload},
 			{Cmd: sel("webView:navigationResponse:didBecomeDownload:"), Fn: becameDownload},
 			{Cmd: sel("download:decideDestinationUsingResponse:suggestedFilename:completionHandler:"),
-				Fn: func(self objc.ID, _ objc.SEL, d, _, name, done objc.ID) {
+				Fn: func(self objc.ID, _ objc.SEL, d, response, name, done objc.ID) {
 					w, dl := webHandlers[self], downloads[d]
 					if w == nil || dl == nil {
 						CallBlock(done, 0)
 						return
 					}
-					dl.Filename = filepath.Base(GoString(name))
-					if dl.Filename == "." || dl.Filename == string(filepath.Separator) {
-						dl.Filename = "download"
+					dl.item.Filename = driver.SanitizeWebDownloadFilename(GoString(name))
+					if dl.item.URL == "" && response != 0 {
+						dl.item.URL = GoString(response.Send(sel("URL")).Send(sel("absoluteString")))
 					}
-					dir := filepath.Join(w.config.DownloadDir, dl.ID)
+					if w.config.DownloadStart {
+						mimeType := ""
+						totalBytes := int64(-1)
+						if response != 0 {
+							mimeType = GoString(response.Send(sel("MIMEType")))
+							totalBytes = objc.Send[int64](response, sel("expectedContentLength"))
+						}
+						dl.done = done.Send(sel("copy"))
+						w.Dispatch(driver.Event{
+							Kind: driver.EventWebDownloadStart,
+							Data: &driver.WebDownloadRequest{
+								ID:                dl.item.ID,
+								URL:               dl.item.URL,
+								SuggestedFilename: dl.item.Filename,
+								MIMEType:          mimeType,
+								TotalBytes:        totalBytes,
+							},
+						})
+						return
+					}
+					if w.config.DownloadDir == "" {
+						delete(downloads, d)
+						CallBlock(done, 0)
+						d.Send(sel("setDelegate:"), objc.ID(0))
+						d.Send(sel("release"))
+						return
+					}
+					dir := filepath.Join(w.config.DownloadDir, dl.item.ID)
 					if err := os.MkdirAll(dir, 0o755); err != nil {
-						dl.State, dl.Message = driver.WebDownloadFailed, err.Error()
+						dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
 						w.download(d, dl)
 						CallBlock(done, 0)
 						return
 					}
-					dl.Path = filepath.Join(dir, dl.Filename)
-					w.download(d, &driver.WebDownload{State: driver.WebDownloadStarted, ID: dl.ID, URL: dl.URL, Filename: dl.Filename, Path: dl.Path})
-					CallBlock(done, uintptr(objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(dl.Path))))
+					dl.item.Path = filepath.Join(dir, dl.item.Filename)
+					dl.item.State = driver.WebDownloadStarted
+					w.download(d, dl)
+					CallBlock(done, uintptr(objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(dl.item.Path))))
 				}},
 			{Cmd: sel("downloadDidFinish:"), Fn: func(self objc.ID, _ objc.SEL, d objc.ID) {
 				if w, dl := webHandlers[self], downloads[d]; w != nil && dl != nil {
-					dl.State = driver.WebDownloadFinished
-					if info, err := os.Stat(dl.Path); err == nil {
-						dl.Bytes = info.Size()
+					if dl.stagePath != "" {
+						if err := os.Rename(dl.stagePath, dl.item.Path); err != nil {
+							os.Remove(dl.stagePath)
+							dl.stagePath = ""
+							dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
+							w.download(d, dl)
+							return
+						}
+						dl.stagePath = ""
+					}
+					dl.item.State = driver.WebDownloadFinished
+					if info, err := os.Stat(dl.item.Path); err == nil {
+						dl.item.Bytes = info.Size()
 					}
 					w.download(d, dl)
 				}
 			}},
 			{Cmd: sel("download:didFailWithError:resumeData:"), Fn: func(self objc.ID, _ objc.SEL, d, err, _ objc.ID) {
 				if w, dl := webHandlers[self], downloads[d]; w != nil && dl != nil {
-					dl.State, dl.Message = driver.WebDownloadFailed, GoString(err.Send(sel("localizedDescription")))
+					if dl.stagePath != "" {
+						os.Remove(dl.stagePath)
+						dl.stagePath = ""
+					}
+					dl.item.State, dl.item.Message = driver.WebDownloadFailed, GoString(err.Send(sel("localizedDescription")))
 					w.download(d, dl)
 				}
 			}},
@@ -423,12 +465,23 @@ func (w *Web) mayCapture(want driver.WebMedia) bool {
 	return true
 }
 
+type appleDownload struct {
+	item      driver.WebDownload
+	stagePath string
+	done      objc.ID // retained completionHandler block while waiting for WebDecideDownload
+	owner     *Web
+}
+
 // downloads are the downloads running, by their WKDownload, each
 // retained until it ends or its web view closes.
 var (
-	downloads   = map[objc.ID]*driver.WebDownload{}
+	downloads   = map[objc.ID]*appleDownload{}
 	downloadSeq int
 )
+
+func (w *Web) allowsDownloads() bool {
+	return w.config.DownloadDir != "" || w.config.DownloadStart
+}
 
 // becameDownload follows a navigation that became download d, which the
 // web view's handler then delegates.
@@ -438,12 +491,57 @@ func becameDownload(self objc.ID, _ objc.SEL, _, _, d objc.ID) {
 		return
 	}
 	downloadSeq++
-	dl := &driver.WebDownload{ID: strconv.FormatInt(time.Now().UnixMilli(), 36) + "-" + strconv.Itoa(downloadSeq)}
+	dl := &appleDownload{
+		item:  driver.WebDownload{ID: strconv.FormatInt(time.Now().UnixMilli(), 36) + "-" + strconv.Itoa(downloadSeq)},
+		owner: w,
+	}
 	if request := d.Send(sel("originalRequest")); request != 0 {
-		dl.URL = GoString(request.Send(sel("URL")).Send(sel("absoluteString")))
+		dl.item.URL = GoString(request.Send(sel("URL")).Send(sel("absoluteString")))
 	}
 	downloads[d.Send(sel("retain"))] = dl
 	d.Send(sel("setDelegate:"), w.handler)
+}
+
+// decideDownload answers a pending download's WKDownload destination completion
+// handler on the main thread, staging to a sibling temp path before atomic
+// rename on completion, or passing nil to cancel before writing the body.
+func (w *Web) decideDownload(dec driver.WebDownloadDecision) {
+	var target objc.ID
+	var dl *appleDownload
+	for d, cur := range downloads {
+		if cur.owner == w && cur.item.ID == dec.ID && cur.done != 0 {
+			target, dl = d, cur
+			break
+		}
+	}
+	if dl == nil {
+		return
+	}
+	done := dl.done
+	dl.done = 0
+	defer done.Send(sel("release"))
+	if dec.Path == "" {
+		delete(downloads, target)
+		CallBlock(done, 0)
+		target.Send(sel("setDelegate:"), objc.ID(0))
+		target.Send(sel("release"))
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(dec.Path), 0o755); err != nil {
+		dl.item.Path = dec.Path
+		dl.item.Filename = filepath.Base(dec.Path)
+		dl.item.State, dl.item.Message = driver.WebDownloadFailed, err.Error()
+		w.download(target, dl)
+		CallBlock(done, 0)
+		return
+	}
+	stagePath := driver.WebDownloadStagePath(dec.Path, dl.item.ID)
+	dl.stagePath = stagePath
+	dl.item.Path = dec.Path
+	dl.item.Filename = filepath.Base(dec.Path)
+	dl.item.State = driver.WebDownloadStarted
+	w.download(target, dl)
+	CallBlock(done, uintptr(objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(stagePath))))
 }
 
 // attachment reports whether an HTTP response asks to be saved
@@ -457,11 +555,12 @@ func attachment(response objc.ID) bool {
 }
 
 // download reports dl, letting download d go once it ended.
-func (w *Web) download(d objc.ID, dl *driver.WebDownload) {
-	report := *dl
+func (w *Web) download(d objc.ID, dl *appleDownload) {
+	report := dl.item
 	w.Dispatch(driver.Event{Kind: driver.EventDownload, Data: &report})
-	if dl.State != driver.WebDownloadStarted {
+	if dl.item.State != driver.WebDownloadStarted {
 		delete(downloads, d)
+		d.Send(sel("setDelegate:"), objc.ID(0))
 		d.Send(sel("release"))
 	}
 }
@@ -469,9 +568,19 @@ func (w *Web) download(d objc.ID, dl *driver.WebDownload) {
 // cancelDownloads cancels and lets go the downloads w's handler
 // delegates, as w closes: once the handler goes, nothing would end them.
 func (w *Web) cancelDownloads() {
-	for d := range downloads {
-		if d.Send(sel("delegate")) == w.handler {
+	for d, dl := range downloads {
+		if dl.owner == w || (w.handler != 0 && d.Send(sel("delegate")) == w.handler) {
 			delete(downloads, d)
+			if dl.done != 0 {
+				done := dl.done
+				dl.done = 0
+				CallBlock(done, 0)
+				done.Send(sel("release"))
+			}
+			if dl.stagePath != "" {
+				os.Remove(dl.stagePath)
+				dl.stagePath = ""
+			}
 			d.Send(sel("setDelegate:"), objc.ID(0))
 			d.Send(sel("cancel:"), objc.ID(0))
 			d.Send(sel("release"))
@@ -903,6 +1012,10 @@ func (w *Web) Command(c driver.WebCommand, value string, data any) {
 		if src, ok := data.(*driver.WebSource); ok && src != nil {
 			w.recovery.Loaded()
 			w.load(*src)
+		}
+	case driver.WebDecideDownload:
+		if dec, ok := data.(*driver.WebDownloadDecision); ok && dec != nil {
+			w.decideDownload(*dec)
 		}
 	}
 }

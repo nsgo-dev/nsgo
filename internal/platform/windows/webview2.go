@@ -169,10 +169,16 @@ const (
 	downloadArgsGetResultPath = 6
 	downloadArgsPutResultPath = 7
 	downloadArgsPutHandled    = 9
+	downloadArgsGetDeferral   = 10
+
+	// ICoreWebView2Deferral.
+	deferralComplete = 3
 
 	// ICoreWebView2DownloadOperation.
 	downloadAddStateChanged = 7
 	downloadGetURI          = 9
+	downloadGetMIMEType     = 11
+	downloadGetTotalBytes   = 12
 	downloadGetBytes        = 13
 	downloadGetState        = 16
 	downloadGetInterrupt    = 17

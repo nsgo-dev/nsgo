@@ -470,6 +470,12 @@ func (s *Surface) EndWebProcess(selector string) {
 	s.open().EndWebProcess(selector)
 }
 
+// StartWebDownload delegates to App.StartWebDownload in this surface.
+func (s *Surface) StartWebDownload(selector string, req core.WebDownloadRequest, body []byte) string {
+	s.app.t.Helper()
+	return s.open().StartWebDownload(selector, req, body)
+}
+
 // PostMessage delegates to App.PostMessage in this surface.
 func (s *Surface) PostMessage(selector, data string) {
 	s.app.t.Helper()

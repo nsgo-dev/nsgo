@@ -494,6 +494,7 @@ func TestValidateItemRejectsInvalid(t *testing.T) {
 	var nilWebSrc *WebSource
 	var nilWebIn *WebInput
 	var nilWebSnap *WebSnapshot
+	var nilWebDec *WebDownloadDecision
 
 	invalidCases := []struct {
 		name string
@@ -538,6 +539,11 @@ func TestValidateItemRejectsInvalid(t *testing.T) {
 		{"web send input typed-nil payload", MountItem{Kind: ItemWebCommand, ID: 1, WebCommand: WebSendInput, Payload: nilWebIn}},
 		{"web snapshot missing payload", MountItem{Kind: ItemWebCommand, ID: 1, WebCommand: WebSnapshotPage}},
 		{"web snapshot typed-nil payload", MountItem{Kind: ItemWebCommand, ID: 1, WebCommand: WebSnapshotPage, Payload: nilWebSnap}},
+		{"web decide download missing payload", MountItem{Kind: ItemWebCommand, ID: 1, WebCommand: WebDecideDownload}},
+		{"web decide download typed-nil payload", MountItem{Kind: ItemWebCommand, ID: 1, WebCommand: WebDecideDownload, Payload: nilWebDec}},
+	}
+	if err := ValidateItem(NewWebDownloadDecisionItem(1, &WebDownloadDecision{ID: "dl-1", Path: "/tmp/out.pdf"})); err != nil {
+		t.Errorf("ValidateItem(NewWebDownloadDecisionItem) = %v, want nil", err)
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {

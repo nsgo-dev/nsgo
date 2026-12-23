@@ -99,6 +99,8 @@ type fakeDownloadOp struct {
 	vtbl         *[19]uintptr
 	refs         int32
 	uri          string
+	mimeType     string
+	totalBytes   int64
 	state        int32
 	bytes        int64
 	bytesFail    bool
@@ -107,9 +109,17 @@ type fakeDownloadOp struct {
 	stateHandler *comObject
 }
 
+type fakeDeferral struct {
+	vtbl      *[4]uintptr
+	refs      int32
+	completed bool
+}
+
 type fakeDownloadArgs struct {
-	vtbl           *[10]uintptr
+	vtbl           *[11]uintptr
+	refs           int32
 	op             *fakeDownloadOp
+	deferral       *fakeDeferral
 	defaultPath    string
 	resultPath     string
 	putPathFail    bool
@@ -125,22 +135,75 @@ var (
 		comRelease:              syscall.NewCallback(fakeDownloadOpRelease),
 		downloadAddStateChanged: syscall.NewCallback(fakeDownloadOpAddStateChanged),
 		downloadGetURI:          syscall.NewCallback(fakeDownloadOpGetURI),
+		downloadGetMIMEType:     syscall.NewCallback(fakeDownloadOpGetMIMEType),
+		downloadGetTotalBytes:   syscall.NewCallback(fakeDownloadOpGetTotalBytes),
 		downloadGetBytes:        syscall.NewCallback(fakeDownloadOpGetBytes),
 		downloadGetState:        syscall.NewCallback(fakeDownloadOpGetState),
 		downloadGetInterrupt:    syscall.NewCallback(fakeDownloadOpGetInterrupt),
 		downloadCancel:          syscall.NewCallback(fakeDownloadOpCancel),
 	}
-	fakeDownloadArgsVtbl = [10]uintptr{
+	fakeDeferralVtbl = [4]uintptr{
+		comQueryInterface: syscall.NewCallback(func(*fakeDeferral, *guid, *unsafe.Pointer) uintptr { return eNoInterface }),
+		comAddRef:         syscall.NewCallback(fakeDeferralAddRef),
+		comRelease:        syscall.NewCallback(fakeDeferralRelease),
+		deferralComplete:  syscall.NewCallback(fakeDeferralComplete),
+	}
+	fakeDownloadArgsVtbl = [11]uintptr{
 		comQueryInterface:         syscall.NewCallback(func(*fakeDownloadArgs, *guid, *unsafe.Pointer) uintptr { return eNoInterface }),
-		comAddRef:                 syscall.NewCallback(func(*fakeDownloadArgs) uintptr { return 1 }),
-		comRelease:                syscall.NewCallback(func(*fakeDownloadArgs) uintptr { return 1 }),
+		comAddRef:                 syscall.NewCallback(fakeDownloadArgsAddRef),
+		comRelease:                syscall.NewCallback(fakeDownloadArgsRelease),
 		downloadArgsGetOperation:  syscall.NewCallback(fakeDownloadArgsGetOperation),
 		downloadArgsPutCancel:     syscall.NewCallback(fakeDownloadArgsPutCancel),
 		downloadArgsGetResultPath: syscall.NewCallback(fakeDownloadArgsGetResultPath),
 		downloadArgsPutResultPath: syscall.NewCallback(fakeDownloadArgsPutResultPath),
 		downloadArgsPutHandled:    syscall.NewCallback(fakeDownloadArgsPutHandled),
+		downloadArgsGetDeferral:   syscall.NewCallback(fakeDownloadArgsGetDeferral),
 	}
 )
+
+func fakeDeferralAddRef(d *fakeDeferral) uintptr {
+	d.refs++
+	return uintptr(d.refs)
+}
+
+func fakeDeferralRelease(d *fakeDeferral) uintptr {
+	d.refs--
+	return uintptr(d.refs)
+}
+
+func fakeDeferralComplete(d *fakeDeferral) uintptr {
+	d.completed = true
+	return sOK
+}
+
+func fakeDownloadArgsAddRef(a *fakeDownloadArgs) uintptr {
+	a.refs++
+	return uintptr(a.refs)
+}
+
+func fakeDownloadArgsRelease(a *fakeDownloadArgs) uintptr {
+	a.refs--
+	return uintptr(a.refs)
+}
+
+func fakeDownloadOpGetMIMEType(op *fakeDownloadOp, out *uintptr) uintptr {
+	return putString(out, op.mimeType)
+}
+
+func fakeDownloadOpGetTotalBytes(op *fakeDownloadOp, out *int64) uintptr {
+	*out = op.totalBytes
+	return sOK
+}
+
+func fakeDownloadArgsGetDeferral(a *fakeDownloadArgs, out **comObject) uintptr {
+	if a.deferral == nil {
+		*out = nil
+		return eFail
+	}
+	a.deferral.refs++
+	*out = (*comObject)(unsafe.Pointer(a.deferral))
+	return sOK
+}
 
 func fakeDownloadOpAddRef(op *fakeDownloadOp) uintptr {
 	op.refs++
@@ -398,6 +461,128 @@ func TestWebDownloadLifecycle(t *testing.T) {
 		handler.call(3, uintptr(unsafe.Pointer(op)), 0)
 		if len(events) != 1 {
 			t.Fatalf("events after close = %+v", events)
+		}
+	})
+}
+
+func TestWebDownloadStartDeferral(t *testing.T) {
+	newInterceptView := func(starts *[]driver.WebDownloadRequest, events *[]driver.WebDownload) *webView {
+		w := &window{webs: map[*webView]bool{}}
+		v := &view{id: 9, events: driver.EventMask(1 << driver.EventDownload)}
+		wv := &webView{
+			w:      w,
+			v:      v,
+			ready:  true,
+			config: driver.WebConfig{DownloadStart: true},
+			dispatch: func(e driver.Event) {
+				switch e.Kind {
+				case driver.EventWebDownloadStart:
+					if req, ok := e.Data.(*driver.WebDownloadRequest); ok && req != nil {
+						*starts = append(*starts, *req)
+					}
+				case driver.EventDownload:
+					if dl, ok := e.Data.(*driver.WebDownload); ok && dl != nil {
+						*events = append(*events, *dl)
+					}
+				}
+			},
+		}
+		w.webs[wv] = true
+		return wv
+	}
+
+	t.Run("accepts custom destination with staging and atomic rename", func(t *testing.T) {
+		var starts []driver.WebDownloadRequest
+		var events []driver.WebDownload
+		wv := newInterceptView(&starts, &events)
+
+		dir := t.TempDir()
+		dest := filepath.Join(dir, "chosen.pdf")
+		if err := os.WriteFile(dest, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		op := &fakeDownloadOp{
+			vtbl:       &fakeDownloadOpVtbl,
+			uri:        "https://example.com/report.pdf",
+			mimeType:   "application/pdf",
+			totalBytes: 9,
+			bytes:      9,
+		}
+		def := &fakeDeferral{vtbl: &fakeDeferralVtbl}
+		args := &fakeDownloadArgs{
+			vtbl:        &fakeDownloadArgsVtbl,
+			op:          op,
+			deferral:    def,
+			defaultPath: `C:\Users\me\Downloads\report.pdf`,
+		}
+		wv.downloadStarted((*comObject)(unsafe.Pointer(args)))
+		if len(starts) != 1 || starts[0].URL != op.uri || starts[0].SuggestedFilename != "report.pdf" ||
+			starts[0].MIMEType != "application/pdf" || starts[0].TotalBytes != 9 {
+			t.Fatalf("starts = %+v", starts)
+		}
+		if def.completed || args.cancelled || len(events) != 0 {
+			t.Fatalf("expected deferred wait before decision: completed=%v cancelled=%v events=%+v", def.completed, args.cancelled, events)
+		}
+
+		wv.command(driver.WebDecideDownload, "", &driver.WebDownloadDecision{ID: starts[0].ID, Path: dest})
+		if !def.completed || args.cancelled || !args.handled || def.refs != 0 || args.refs != 0 {
+			t.Fatalf("after decision: completed=%v cancelled=%v handled=%v defRefs=%d argsRefs=%d", def.completed, args.cancelled, args.handled, def.refs, args.refs)
+		}
+		if args.resultPath == "" || args.resultPath == dest || filepath.Dir(args.resultPath) != dir {
+			t.Fatalf("expected sibling stage path, got %q (dest %q)", args.resultPath, dest)
+		}
+		if len(events) != 1 || events[0].State != driver.WebDownloadStarted || events[0].Path != dest || events[0].Filename != "chosen.pdf" {
+			t.Fatalf("started event = %+v", events)
+		}
+
+		// Simulate WebView2 writing to the staged file and completing.
+		if err := os.WriteFile(args.resultPath, []byte("new-bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		op.state = 2 // COMPLETED
+		op.fireStateChanged()
+		if len(events) != 2 || events[1].State != driver.WebDownloadFinished || events[1].Path != dest || events[1].Bytes != 9 {
+			t.Fatalf("finished events = %+v", events)
+		}
+		data, err := os.ReadFile(dest)
+		if err != nil || string(data) != "new-bytes" {
+			t.Fatalf("dest content = %q, err=%v", data, err)
+		}
+		if _, err := os.Stat(args.resultPath); !os.IsNotExist(err) {
+			t.Fatalf("stage file still exists: err=%v", err)
+		}
+	})
+
+	t.Run("cancel via empty path completes deferral without writing", func(t *testing.T) {
+		var starts []driver.WebDownloadRequest
+		var events []driver.WebDownload
+		wv := newInterceptView(&starts, &events)
+
+		op := &fakeDownloadOp{vtbl: &fakeDownloadOpVtbl, uri: "https://example.com/skip.bin"}
+		def := &fakeDeferral{vtbl: &fakeDeferralVtbl}
+		args := &fakeDownloadArgs{vtbl: &fakeDownloadArgsVtbl, op: op, deferral: def, defaultPath: `C:\Downloads\skip.bin`}
+		wv.downloadStarted((*comObject)(unsafe.Pointer(args)))
+		wv.command(driver.WebDecideDownload, "", &driver.WebDownloadDecision{ID: starts[0].ID, Path: ""})
+		if !args.cancelled || !def.completed || op.refs != 0 || args.refs != 0 || def.refs != 0 || len(events) != 0 || len(wv.downloads) != 0 {
+			t.Fatalf("cancelled=%v completed=%v opRefs=%d argsRefs=%d defRefs=%d events=%+v active=%d",
+				args.cancelled, def.completed, op.refs, args.refs, def.refs, events, len(wv.downloads))
+		}
+	})
+
+	t.Run("close completes pending deferral and cancels", func(t *testing.T) {
+		var starts []driver.WebDownloadRequest
+		var events []driver.WebDownload
+		wv := newInterceptView(&starts, &events)
+
+		op := &fakeDownloadOp{vtbl: &fakeDownloadOpVtbl, uri: "https://example.com/abandon.bin"}
+		def := &fakeDeferral{vtbl: &fakeDeferralVtbl}
+		args := &fakeDownloadArgs{vtbl: &fakeDownloadArgsVtbl, op: op, deferral: def, defaultPath: `C:\Downloads\abandon.bin`}
+		wv.downloadStarted((*comObject)(unsafe.Pointer(args)))
+		wv.close()
+		if !args.cancelled || !def.completed || op.refs != 0 || args.refs != 0 || def.refs != 0 || len(wv.downloads) != 0 {
+			t.Fatalf("after close: cancelled=%v completed=%v opRefs=%d argsRefs=%d defRefs=%d active=%d",
+				args.cancelled, def.completed, op.refs, args.refs, def.refs, len(wv.downloads))
 		}
 	})
 }

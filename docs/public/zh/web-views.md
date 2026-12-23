@@ -26,7 +26,8 @@ tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false�
 - **页面能加载什么**：`Subresources` 限制脚本、图片和请求，比如对不是你写的 HTML 用 `&core.WebSubresources{Schemes: []string{"data"}}`。
 - **页面能去哪里**：`AllowNavigation` 把一个视图限制在 `[]string{"example.com", "*.example.com"}` 这样的主机上：它的来源、`Ref.Load` 以及顶层导航到的页面。在有 `Access` 的作用域中，它收窄作用域授予的主机，从不放宽；空列表拒绝所有网页。列表未包含的基础 URL 会从 HTML 中去掉；在 `WebViewCapabilities().FilterNavigation` 为 false 的目标（Web）上，除非列表是 `"*"`，URL 来源会以 `core.ErrWebRestrictionUnsupported` 失败关闭。
 - **弹窗**：`OnOpenWindow` 接收新窗口请求，由你打开 URL 或忽略。
-- **下载**：`OnDownload` 把文件保存到应用的数据目录；没有它时下载会被取消。
+- **下载**：`OnDownloadStart` 在下载正文写入前运行，接收 `core.WebDownloadRequest` 和一次性 `decide(path string)` 回调：传入绝对文件路径会通过同目录临时文件原子重命名保存，传入 `""` 则在写入前取消（丢弃 `decide` 或卸载视图也会安全取消）。在 macOS、iOS（`WKWebView`）和 Windows（`WebView2`）上可异步搭配 `Scope.ChooseSaveDestination`；在 Linux（`WebKitGTK`）上，`decide-destination` 是有超时上限的同步信号，应以程序化方式决定路径，或先 `decide("")` 取消后交由 `Scope.ChooseSaveDestination` 与 `Scope.Download` 处理。未设置 `OnDownloadStart` 时，`OnDownload` 将文件保存到应用数据目录的 `downloads/<id>/`；两者都未设置时下载会被取消。无头测试可用 `nsgotest` 的 `App.StartWebDownload`。
+- **代理与请求/响应头**：`Proxy`（`core.WebProxy`）在 macOS 14+、iOS 17+、Windows 和 Linux 上通过 HTTP、HTTPS 或 SOCKS5 代理路由流量。`WebView.Headers` 仅作用于初始 URL 请求；由于 `WKWebView` 禁止注册 `http`/`https` 协议处理器且无法通过 `WKContentRuleList` 或导航策略回调改写子资源/`fetch`/XHR 请求头、`WebKitGTK 6.0` 在 UI 进程无法改写请求/响应头、Android 的 `shouldInterceptRequest` 不提供 `POST` 请求体，NSGo 不提供跨平台的子资源请求/响应头改写钩子。需要完整改写请求或响应头时，请将 `WebView.Proxy` 与应用自建的本地 Go HTTP 代理搭配使用。
 - **声音**：`Muted` 让页面静音。
 - **手机布局**：`Mobile` 在桌面上以手机的方式显示页面。
 
