@@ -1814,9 +1814,12 @@ func (t *Tree) SetEnvironment(env Environment) {
 			st.notifyOtherAudio(otherAudioVal)
 		}
 	}
-	// Modals, anchored overlays and system headers are placed by the safe area and keyboard inset.
-	if e.safe.GetUntracked() != safe || e.keyboard.GetUntracked() != kb || e.headers != headers {
+	// Modals and system headers are placed by the safe area.
+	if e.safe.GetUntracked() != safe || e.headers != headers {
 		t.markLayout(t.view)
+	} else if e.keyboard.GetUntracked() != kb && t.overlayOps != nil {
+		// The room beside a stationary anchor can change without moving any view.
+		t.overlayOps.followAnchoredOverlays(t)
 	}
 	// Resolving and emitting read parts of the environment directly, such as an image's scale; views that held back pixels send their latest version once the surface shows.
 	if environmentNeedsFullRound(previous, env) || t.pixelsHeld && env.Lifecycle != LifecycleBackground {

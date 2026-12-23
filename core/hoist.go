@@ -789,27 +789,27 @@ func (t *Tree) placeOverlay(n *node, host *node, hostSize Size) {
 		}
 		origin = t.onPixel(origin)
 	} else {
-		safe := t.root.Env().safe.GetUntracked()
-		kb := max(t.root.Env().keyboard.GetUntracked(), 0)
-		safe.Bottom = max(safe.Bottom, kb)
-		switch {
-		case host.kind == driver.KindModal || host != t.view && t.modalHost(host).kind == driver.KindModal:
-			safe = Edges{}
-			if kb > 0 {
-				m := host
-				if m.kind != driver.KindModal {
-					m = t.modalHost(host)
-				}
-				if m.hoist == nil || m.hoist.reported == nil {
-					safe.Bottom = kb
-				}
-			}
-		case host != t.view:
-			// A frame keeps clear of the part of the safe area it covers.
+		env := t.root.Env()
+		safe := env.safe.GetUntracked()
+		keyboard := max(env.keyboard.GetUntracked(), 0)
+		// The keyboard and bottom safe inset both start at the surface edge.
+		safe.Bottom = max(safe.Bottom, keyboard)
+		if host != t.view {
 			hb := t.surfaceBounds(host)
-			safe = Edges{Top: max(safe.Top-hb.Origin.Y, 0), Left: max(safe.Left-hb.Origin.X, 0),
-				Bottom: max(safe.Bottom-(t.size.Height-hb.Origin.Y-hb.Size.Height), 0),
-				Right:  max(safe.Right-(t.size.Width-hb.Origin.X-hb.Size.Width), 0)}
+			if sample := n.hoist.anchorSample; sample != nil {
+				hb.Origin.Y += sample.hostShift.Y
+			}
+			// A modal handles its own safe area. Only count keyboard overlap there.
+			if t.modalHost(host) != t.view {
+				safe = Edges{}
+				if keyboard > 0 {
+					safe.Bottom = max(hb.Origin.Y+h-(t.size.Height-keyboard), 0)
+				}
+			} else {
+				safe = Edges{Top: max(safe.Top-hb.Origin.Y, 0), Left: max(safe.Left-hb.Origin.X, 0),
+					Bottom: max(hb.Origin.Y+h-(t.size.Height-safe.Bottom), 0),
+					Right:  max(safe.Right-(t.size.Width-hb.Origin.X-hb.Size.Width), 0)}
+			}
 		}
 		area := Bounds{
 			Origin: Point{X: safe.Left + o.Margin, Y: safe.Top + o.Margin},
