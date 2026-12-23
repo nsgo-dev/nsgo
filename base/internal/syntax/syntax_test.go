@@ -2,6 +2,7 @@ package syntax_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/alecthomas/chroma/v2"
 
@@ -159,10 +160,12 @@ func TestEditorAndDiffUseThemeSyntaxColors(t *testing.T) {
 		return out
 	}
 
-	got := findKeywordColors()
-	if len(got) < 2 {
-		t.Fatalf("expected themed keyword spans from both Editor and DiffView, got %d: %+v", len(got), got)
-	}
+	// Editor and DiffView highlight on goroutines of their own, which Settle does not wait for.
+	var got []spanLook
+	app.WaitUntil(5*time.Second, func() bool {
+		got = findKeywordColors()
+		return len(got) >= 2
+	})
 	for i, st := range got {
 		if st.color != core.RGB(0xaa1122) || st.weight != 700 {
 			t.Errorf("span %d = %+v, want color #aa1122 weight 700", i, st)
