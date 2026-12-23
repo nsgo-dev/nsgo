@@ -687,6 +687,7 @@ build:
 		if err != nil {
 			t.Fatal(err)
 		}
+		uni.Sign.Identity = "-"
 		outDir := t.TempDir()
 		if err := buildMacUniversal(t.Context(), uni, outDir); err != nil {
 			t.Fatalf("buildMacUniversal: %v", err)

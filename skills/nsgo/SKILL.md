@@ -49,7 +49,7 @@ Inspect copied components with `nsgo diff [-stat] [-exit-code] [name | dir][@ver
 
 Use `-template <module>[@version][#<name>]` to scaffold from a module's published [template directory](https://nsgo.dev/docs/getting-started.md#templates-from-go-modules), or `-list` to list a module's templates.
 
-With hot reload, saving a Go file or a file embedded in a Go-only app rebuilds and restarts it. [Running and debugging](https://nsgo.dev/docs/debugging.md#run)
+With hot reload, saving a Go file or a file embedded in a Go-only app rebuilds and restarts it; skip paths with `dev.ignore` in `nsgo.yaml` or repeatable `-ignore` on `nsgo dev`. App icons accept SVG (`icon.svg` or `.svg` in per-target slots) rasterized in pure Go. [Running and debugging](https://nsgo.dev/docs/debugging.md#run), [nsgo.yaml](https://nsgo.dev/docs/building/configuration.md#icons)
 
 `nsgo.yaml`'s `dev.services` (`name`, `run`, `ready`, `watch`) are processes `nsgo dev` starts beside the app, such as a database and the app's server, in order once each `ready` host:port, URL or command answers, and stops when it ends; `dev.env` reaches the app on every target but mini programs (built into phone and web dev builds, with `localhost` URLs reaching this machine), and `-services=false` skips both. The server templates use them to run Postgres and `cmd/server`. [Services](https://nsgo.dev/docs/debugging.md#services)
 

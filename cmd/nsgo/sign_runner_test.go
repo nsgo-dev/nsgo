@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -44,19 +43,204 @@ func TestSignMacAppSignsLibrariesBeforeBundle(t *testing.T) {
 	}
 }
 
-func TestReadProfileSendsCMSToSecurity(t *testing.T) {
-	calls := 0
+// berTLV builds a definite-length DER/BER TLV element.
+func berTLV(tag byte, content []byte) []byte {
+	var out []byte
+	out = append(out, tag)
+	n := len(content)
+	switch {
+	case n < 0x80:
+		out = append(out, byte(n))
+	case n <= 0xff:
+		out = append(out, 0x81, byte(n))
+	case n <= 0xffff:
+		out = append(out, 0x82, byte(n>>8), byte(n))
+	default:
+		out = append(out, 0x84, byte(n>>24), byte(n>>16), byte(n>>8), byte(n))
+	}
+	return append(out, content...)
+}
+
+// berIndefinite builds an indefinite-length BER constructed TLV element.
+func berIndefinite(tag byte, parts ...[]byte) []byte {
+	out := []byte{tag, 0x80}
+	for _, p := range parts {
+		out = append(out, p...)
+	}
+	return append(out, 0x00, 0x00)
+}
+
+// buildTestCMSDefinite wraps payload in a valid definite-length CMS SignedData
+// DER structure (RFC 5652) matching Apple provisioning profiles.
+func buildTestCMSDefinite(payload []byte) []byte {
+	idSignedData := berTLV(0x06, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02})
+	idData := berTLV(0x06, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01})
+	version := berTLV(0x02, []byte{0x01})
+	digestAlgs := berTLV(0x31, nil)
+	eContent := berTLV(0xa0, berTLV(0x04, payload))
+	encap := berTLV(0x30, append(idData, eContent...))
+	signedData := berTLV(0x30, append(append(version, digestAlgs...), encap...))
+	return berTLV(0x30, append(idSignedData, berTLV(0xa0, signedData)...))
+}
+
+// buildTestCMSIndefinite wraps payload chunks in an indefinite-length BER CMS
+// SignedData with a constructed OCTET STRING (as streaming encoders emit).
+func buildTestCMSIndefinite(chunks ...[]byte) []byte {
+	idSignedData := berTLV(0x06, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02})
+	idData := berTLV(0x06, []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01})
+	version := berTLV(0x02, []byte{0x01})
+	digestAlgs := berTLV(0x31, nil)
+	var parts [][]byte
+	for _, c := range chunks {
+		parts = append(parts, berTLV(0x04, c))
+	}
+	eContent := berIndefinite(0xa0, berIndefinite(0x24, parts...))
+	encap := berIndefinite(0x30, idData, eContent)
+	signedData := berIndefinite(0x30, version, digestAlgs, encap)
+	return berIndefinite(0x30, idSignedData, berIndefinite(0xa0, signedData))
+}
+
+func TestReadProfileDecodesCMSWithoutSecurity(t *testing.T) {
 	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
-		data, err := io.ReadAll(cmd.stdin)
-		if cmd.name != "security" || !slices.Equal(cmd.args, []string{"cms", "-D"}) || string(data) != "CMS fixture" || err != nil {
-			t.Fatalf("decoding invoked %s %q with an unexpected stdin", cmd.name, cmd.args)
-		}
-		calls++
-		return encodePlist(map[string]any{"Name": "Fixture"}), nil
+		t.Fatalf("readProfile must not shell out to %s %q", cmd.name, cmd.args)
+		return nil, nil
 	})
-	profile, err := readProfile(ctx, []byte("CMS fixture"))
-	if err != nil || profile["Name"] != "Fixture" || calls != 1 {
-		t.Fatalf("profile = %v, %v after %d commands", profile, err, calls)
+	xmlPlist := encodePlist(map[string]any{
+		"Name": "Fixture",
+		"Entitlements": map[string]any{
+			"application-identifier": "ABCDE12345.dev.example.fixture",
+		},
+	})
+
+	t.Run("definite length CMS SignedData", func(t *testing.T) {
+		profile, err := readProfile(ctx, buildTestCMSDefinite(xmlPlist))
+		if err != nil {
+			t.Fatalf("readProfile definite: %v", err)
+		}
+		if profile["Name"] != "Fixture" {
+			t.Fatalf("Name = %v, want Fixture", profile["Name"])
+		}
+	})
+
+	t.Run("indefinite length CMS with constructed OCTET STRING parts", func(t *testing.T) {
+		mid := len(xmlPlist) / 2
+		cms := buildTestCMSIndefinite(xmlPlist[:17], nil, xmlPlist[17:mid], xmlPlist[mid:])
+		profile, err := readProfile(ctx, cms)
+		if err != nil {
+			t.Fatalf("readProfile indefinite: %v", err)
+		}
+		if profile["Name"] != "Fixture" {
+			t.Fatalf("Name = %v, want Fixture", profile["Name"])
+		}
+	})
+
+	t.Run("nested constructed OCTET STRING parts are joined in order", func(t *testing.T) {
+		nested := berTLV(0x24, append(
+			berTLV(0x04, []byte("hello ")),
+			berTLV(0x24, append(berTLV(0x04, nil), berTLV(0x04, []byte("world"))...))...,
+		))
+		var out []byte
+		if !berOctetString(nested, 0, &out) || string(out) != "hello world" {
+			t.Fatalf("berOctetString = %q, want %q", out, "hello world")
+		}
+	})
+
+	t.Run("plain XML plist", func(t *testing.T) {
+		profile, err := readProfile(ctx, xmlPlist)
+		if err != nil || profile["Name"] != "Fixture" {
+			t.Fatalf("plain XML profile = %v, %v", profile, err)
+		}
+	})
+
+	t.Run("invalid and bounded nesting inputs fail cleanly", func(t *testing.T) {
+		deepIndef := make([]byte, 0, 200)
+		for range 40 {
+			deepIndef = append(deepIndef, 0x30, 0x80)
+		}
+		for range 40 {
+			deepIndef = append(deepIndef, 0x00, 0x00)
+		}
+		deepOctet := berTLV(0x04, []byte("x"))
+		for range 40 {
+			deepOctet = berTLV(0x24, deepOctet)
+		}
+		definite := buildTestCMSDefinite(xmlPlist)
+		indefinite := buildTestCMSIndefinite(xmlPlist[:20], xmlPlist[20:])
+		for _, bad := range [][]byte{
+			nil,
+			[]byte("not CMS"),
+			definite[:len(definite)-10],
+			indefinite[:len(indefinite)-4],
+			{0x30, 0x89, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09}, // length wider than 8 bytes
+			{0x30, 0x7f, 0x01}, // length past end
+			deepIndef,
+		} {
+			if _, err := readProfile(ctx, bad); err == nil {
+				t.Errorf("readProfile accepted invalid input len=%d", len(bad))
+			}
+		}
+		var out []byte
+		if berOctetString(deepOctet, 0, &out) {
+			t.Error("berOctetString accepted nesting deeper than maxBERDepth")
+		}
+	})
+}
+
+func TestSignMacAppUnsignedLeavesBundleUnsignedAndWritesEntitlements(t *testing.T) {
+	dir := t.TempDir()
+	app := filepath.Join(dir, "Fixture.app")
+	frameworks := filepath.Join(app, "Contents", "Frameworks")
+	if err := os.MkdirAll(frameworks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(frameworks, "fixture.dylib"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
+		t.Fatalf("unsigned macOS build must not invoke %s %q", cmd.name, cmd.args)
+		return nil, nil
+	})
+	p := &project{Name: "Fixture", ID: "dev.example.fixture"}
+	p.MacOS.Entitlements = map[string]any{
+		"com.apple.security.files.downloads.read-write": true,
+	}
+	p.Widgets = []widgetKind{{Kind: "counter", Name: "Counter"}}
+
+	var err error
+	stderr := captureStderr(t, func() {
+		err = signMacApp(ctx, p, app)
+	})
+	if err != nil {
+		t.Fatalf("signMacApp unsigned: %v", err)
+	}
+	if !strings.Contains(stderr, "unsigned:") {
+		t.Errorf("stderr %q missing unsigned notice", stderr)
+	}
+	appEntsPath := filepath.Join(dir, "Fixture.entitlements")
+	rawAppEnts, err := os.ReadFile(appEntsPath)
+	if err != nil {
+		t.Fatalf("missing app entitlements file: %v", err)
+	}
+	decoded, err := decodePlist(rawAppEnts)
+	if err != nil {
+		t.Fatalf("decode app entitlements: %v", err)
+	}
+	if got := decoded.(map[string]any)["com.apple.security.files.downloads.read-write"]; got != true {
+		t.Fatalf("app entitlements = %#v", decoded)
+	}
+	widgetEntsPath := filepath.Join(dir, "dev.example.fixture.widgets.entitlements")
+	if _, err := os.Stat(widgetEntsPath); err != nil {
+		t.Fatalf("missing widget entitlements file: %v", err)
+	}
+
+	// Clearing macos.entitlements removes stale Fixture.entitlements.
+	p.MacOS.Entitlements = nil
+	p.Widgets = nil
+	if err := signMacApp(ctx, p, app); err != nil {
+		t.Fatalf("signMacApp unsigned without entitlements: %v", err)
+	}
+	if _, err := os.Stat(appEntsPath); !os.IsNotExist(err) {
+		t.Errorf("stale %s was not removed: err=%v", appEntsPath, err)
 	}
 }
 
@@ -305,12 +489,13 @@ func TestSignUniversalAdHocAppliesMacOSEntitlements(t *testing.T) {
 		}
 		return nil, nil
 	})
+	p.Sign.Identity = "-"
 	var err error
 	stderr := captureStderr(t, func() {
-		err = signUniversalAdHoc(ctx, p, app)
+		err = signMacApp(ctx, p, app)
 	})
 	if err != nil {
-		t.Fatalf("signUniversalAdHoc: %v", err)
+		t.Fatalf("signMacApp: %v", err)
 	}
 	want := map[string]any{
 		"com.apple.security.hypervisor":        true,

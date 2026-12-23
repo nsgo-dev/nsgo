@@ -3,13 +3,46 @@ package driver
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"math/bits"
 	"sort"
+
+	"github.com/nsgo-dev/nsgo/internal/brotli"
 )
+
+// WOFFChunkName is the lazy WebAssembly chunk name carrying the WOFF/WOFF2
+// font decoder and RFC 7932 Brotli static dictionary on web release builds
+// that do not ship a WOFF font at startup.
+const WOFFChunkName = "woff"
+
+// SetWOFF2Dictionary installs the RFC 7932 static Brotli dictionary fetched on
+// demand alongside the lazy WOFF WebAssembly chunk.
+func SetWOFF2Dictionary(data []byte) {
+	brotli.SetDictionary(data)
+}
+
+// ensureWOFFDecoder loads the on-demand WOFF/WOFF2 decoder chunk when running
+// under a split web build that kept it out of the primary module. On native
+// targets and builds that embed the decoder, it returns nil immediately.
+//
+//go:noinline
+func ensureWOFFDecoder() error {
+	loader, ok := ChunkHost.(ChunkLoader)
+	if !ok {
+		return nil
+	}
+	if checker, ok := loader.(ChunkReadyChecker); ok && checker.ChunkReady(WOFFChunkName) {
+		return nil
+	}
+	if err := loader.LoadChunk(context.Background(), WOFFChunkName); err != nil {
+		return fmt.Errorf("woff: web WOFF decoder failed to load: %w", err)
+	}
+	return nil
+}
 
 const (
 	woff1Signature     = 0x774F4646 // "wOFF"
@@ -338,9 +371,15 @@ func NormalizeFontData(data []byte) ([]byte, error) {
 		return nil, errors.New("font: empty font data")
 	}
 	if IsWOFF1(data) {
+		if err := ensureWOFFDecoder(); err != nil {
+			return nil, err
+		}
 		return DecodeWOFF(data)
 	}
 	if IsWOFF2(data) {
+		if err := ensureWOFFDecoder(); err != nil {
+			return nil, err
+		}
 		return decodeWOFF2(data)
 	}
 	if err := ValidateSFNT(data); err != nil {

@@ -274,6 +274,7 @@ func TestSignUniversalAdHocSignsCommands(t *testing.T) {
 	app := filepath.Join(t.TempDir(), "App.app")
 	writeFiles(t, app, map[string]string{"Contents/MacOS/App": "app", "Contents/MacOS/tool": "tool"})
 	p := &project{Name: "App", ID: "dev.example.app"}
+	p.Sign.Identity = "-"
 	p.Commands = []command{{Name: "tool", Package: "./cmd/tool"}}
 	var order []string
 	var signed [][]string
@@ -285,7 +286,7 @@ func TestSignUniversalAdHocSignsCommands(t *testing.T) {
 		order = append(order, filepath.Base(cmd.args[len(cmd.args)-1]))
 		return nil, nil
 	})
-	if err := signUniversalAdHoc(ctx, p, app); err != nil {
+	if err := signMacApp(ctx, p, app); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"tool", "App.app"}; !slices.Equal(order, want) {

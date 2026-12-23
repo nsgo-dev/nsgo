@@ -73,7 +73,7 @@ func addSteamLinuxRuntime(p *project, dir string) error {
 			return err
 		}
 	}
-	launch := strings.NewReplacer("@RUNTIME@", steamLinuxRuntimeDir, "@APP@", shQuote(p.Name)).Replace(steamLinuxLaunch)
+	launch := strings.NewReplacer("@RUNTIME@", steamLinuxRuntimeDir, "@APP@", shQuote(p.outputStem())).Replace(steamLinuxLaunch)
 	return writeNewFile(filepath.Join(dir, steamLinuxLauncher), []byte(launch), 0o755)
 }
 

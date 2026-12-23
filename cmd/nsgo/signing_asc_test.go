@@ -1123,9 +1123,8 @@ func TestDecodeProfilePlistPureAndHelpers(t *testing.T) {
 			"application-identifier": "TEAM123456.dev.example.hello",
 		},
 	})
-	// Simulate CMS SignedData DER bytes wrapping the XML plist.
-	cmsWrapped := append([]byte{0x30, 0x82, 0x01, 0x00, 0x06, 0x09}, xmlPlist...)
-	cmsWrapped = append(cmsWrapped, []byte{0x01, 0x02, 0x03, 0x04}...)
+	// Wrap the XML plist in valid CMS SignedData DER bytes.
+	cmsWrapped := buildTestCMSDefinite(xmlPlist)
 
 	decoded, err := decodeProfilePlistPure(cmsWrapped)
 	if err != nil {

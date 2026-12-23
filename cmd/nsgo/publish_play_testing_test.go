@@ -799,7 +799,7 @@ google_play:
 			t.Fatalf("dry-run failed: %v", runErr)
 		}
 		for _, want := range []string{
-			"dry run: would commit",
+			"Dry run: would commit",
 			"version code 25",
 			"track closed-beta",
 			"release notes: 1 locale(s)",
@@ -820,7 +820,7 @@ google_play:
 		if runErr != nil {
 			t.Fatalf("rollout dry-run failed: %v", runErr)
 		}
-		if !strings.Contains(out, "dry run: would halt Google Play rollout on track production") {
+		if !strings.Contains(out, "Dry run: would halt Google Play rollout on track production") {
 			t.Fatalf("rollout dry-run output = %q", out)
 		}
 	})
@@ -833,7 +833,7 @@ google_play:
 		if runErr != nil {
 			t.Fatalf("internal sharing text dry-run failed: %v", runErr)
 		}
-		if !strings.Contains(out, "dry run: would upload") || !strings.Contains(out, "Internal App Sharing") {
+		if !strings.Contains(out, "Dry run: would upload") || !strings.Contains(out, "Internal App Sharing") {
 			t.Fatalf("internal sharing dry-run output = %q", out)
 		}
 

@@ -38,18 +38,18 @@ The floors are macOS 13.0, iOS 15.0, tvOS 17.0 and watchOS 26.0. Raise them with
 
 ## Icons
 
-- `icon.png` covers every target without its own.
-- An iPhone or iPad icon taken from `icon.png` is made full bleed, since iOS draws transparent pixels black: a tile inset on transparent corners, as macOS draws it, is cropped to the tile, and artwork on a transparent background is laid on white. For other artwork, give `icon.apple` an `.icon`.
+- `icon.png` or `icon.svg` covers every target without its own (set one, not both). SVG icons are rasterized in pure Go via `image/svg` onto a centered 1024×1024 canvas without external tools.
+- An iPhone or iPad icon taken from `icon.png` or `icon.svg` is made full bleed, since iOS draws transparent pixels black: a tile inset on transparent corners, as macOS draws it, is cropped to the tile, and artwork on a transparent background is laid on white. For other artwork, give `icon.apple` an `.icon`.
 - `icon.apple` takes an Icon Composer `.icon` (Xcode 26) or `.icns`.
-- `icon.windows` and `icon.linux` take square PNGs.
-- `icon.tvos` takes a `.brandassets` or a wide image; `icon.watchos` a circle-ready `.icon` or square PNG.
-- `icon.android.foreground` and `background` make an adaptive icon: a 432 px layer with the logo in the center 264 px. `monochrome` is the shape Android 13 tints.
+- `icon.windows` and `icon.linux` take square PNGs or SVGs.
+- `icon.tvos` takes a `.brandassets` or a wide PNG/SVG; `icon.watchos` a circle-ready `.icon` or square PNG/SVG.
+- `icon.android.foreground` and `background` make an adaptive icon: a 432 px layer with the logo in the center 264 px (PNG or SVG). `monochrome` is the shape Android 13 tints.
 
-Files named `assets/IconWindows.png`, `assets/AppIconTV.*` and so on are picked up by default. `dev.icon` sets a separate icon for development builds.
+Files named `assets/Icon.png`, `assets/Icon.svg`, `assets/IconWindows.png`, `assets/AppIconTV.*` and so on are picked up by default. `dev.icon` sets a separate icon for development builds.
 
-### Generating an icon from SVG
+### Generating PNG assets from SVG
 
-Keep `assets/logo.svg` as the source and `icon.png: assets/Icon.png` as the build input. Add `//go:generate go run ./cmd/genicon` on its own line in the app's `main.go`, then save this as `cmd/genicon/main.go`:
+For apps that want a direct SVG app icon without generated files, set `icon.svg: assets/logo.svg` (or place `assets/Icon.svg`) directly in `nsgo.yaml`. If you also need to rasterize SVG assets to PNG from Go code, use `github.com/nsgo-dev/nsgo/image/svg`:
 
 ```go
 package main
@@ -82,7 +82,7 @@ func main() {
 }
 ```
 
-Run `go generate .` from the app directory before `go tool nsgo build`, including in CI. Commit the SVG and generator and ignore `assets/Icon.png`. The build still takes a PNG, not an SVG, and makes the target sizes and the full-bleed iOS icon as usual.
+Run `go generate .` from the app directory when you need a standalone PNG file.
 
 Use a square `viewBox` for a square logo. `svg.Rasterize` fits it by `preserveAspectRatio` (centered by default), with transparent margins and black for `currentColor` unless the SVG sets `color`. It reads paths, basic shapes, groups, local references, transforms, solid strokes, gradients, markers, user-space clips and simple CSS selectors. Convert text and dashed strokes to paths. Unsupported features such as images, masks, patterns, filters and animation return errors. The limit is 16 MiB of SVG after decompression, 8192 pixels per side and 16,777,216 pixels in all.
 
@@ -189,7 +189,8 @@ build:
 # android: { play_games: { server_client_id: 1234567890-abc.apps.googleusercontent.com } }  # OAuth 2.0 web client ID for gameservices.IdentityProof on Android
 # android: { channels: { appgallery: { app_id: "100123456" }, xiaomi: { min_sdk: 29, exclude_resources: [play-only/] }, oppo: {}, vivo: {}, taptap: {} } }  # per-store Android APK channels for -android-channel and mobile.InstallChannel
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app: see Commands
-# macos: { entitlements: { com.apple.security.hypervisor: true } }  # macOS entitlements applied in nsgo dev, nsgo test -target macos, and nsgo build (ad hoc, Developer ID, and Mac App Store; see Signing)
+# macos: { entitlements: { com.apple.security.hypervisor: true } }  # macOS entitlements applied in nsgo dev, nsgo test -target macos, and signed nsgo build (or written beside unsigned .app; see Signing)
+# dev: { ignore: [../shared, generated] }  # files or directories nsgo dev skips when watching for hot reload
 # windows: { command_line: true }  # add <name>.com, a console companion that forwards arguments and streams to <name>.exe; not in store builds
 # windows: { path: true }  # the installer puts the app's folder on the user's Path, so consoles find its commands
 # windows: { publisher: Example Ltd }  # the company the Windows executable's details, its installer and the uninstall entry name; else windows.store.publisher_name

@@ -267,10 +267,10 @@ func macConfigInputs(p *project) string {
 		fmt.Fprintf(&b, "nsgo.yaml %x\n", sha256.Sum256(data))
 	}
 	var paths []string
-	for _, name := range []string{"AppIcon.icon", "AppIcon-dev.icon", "Icon.icns", "Icon-dev.icns", "Icon.png", "Icon-dev.png"} {
+	for _, name := range []string{"AppIcon.icon", "AppIcon-dev.icon", "Icon.icns", "Icon-dev.icns", "Icon.png", "Icon-dev.png", "Icon.svg", "Icon-dev.svg"} {
 		paths = append(paths, filepath.Join(p.Dir, assetsDir, name))
 	}
-	for _, path := range []string{p.Icon.Apple, p.Icon.PNG} {
+	for _, path := range []string{p.Icon.Apple, p.Icon.PNG, p.Icon.SVG} {
 		if path != "" {
 			paths = append(paths, path)
 		}

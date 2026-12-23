@@ -495,8 +495,9 @@ func msixManifest(p *project, arch string) ([]byte, error) {
 }
 
 func msixManifestWithWarn(p *project, arch string, warn func(string)) ([]byte, error) {
-	if err := validateWindowsFileName(p.Name); err != nil {
-		return nil, fmt.Errorf("MSIX executable %q: %w", p.Name+".exe", err)
+	stem := p.outputStem()
+	if err := validateWindowsFileName(stem); err != nil {
+		return nil, fmt.Errorf("MSIX executable %q: %w", stem+".exe", err)
 	}
 	identity, err := msixIdentityName(p)
 	if err != nil {
@@ -510,7 +511,7 @@ func msixManifestWithWarn(p *project, arch string, warn func(string)) ([]byte, e
 		Arch:          msixArch[arch],
 		Name:          msixAppDisplayName,
 		Description:   msixAppDisplayName,
-		Exe:           p.Name + ".exe",
+		Exe:           stem + ".exe",
 		StartupTask:   appstartup.WindowsTaskID,
 
 		DeviceCapabilities: p.Windows.DeviceCapabilities,

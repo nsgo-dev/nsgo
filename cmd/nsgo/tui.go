@@ -73,7 +73,7 @@ func tuiBinary(p *project, dir, target string) string {
 	if strings.Contains(target, "_windows_") {
 		extension = ".exe"
 	}
-	return filepath.Join(dir, p.Name+extension)
+	return filepath.Join(dir, p.outputStem()+extension)
 }
 
 // buildTUI makes a console executable and its resources, with no GUI

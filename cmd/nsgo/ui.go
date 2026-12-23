@@ -26,6 +26,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // terminal says how much stderr can be decorated, decided once.
@@ -148,9 +150,20 @@ func headerLine(tool, name, version, what string) string {
 	return line
 }
 
-// done prints "✓ message": a step that finished.
+// sentence returns message with its first letter capitalized when it starts
+// with a lowercase letter ("building web" -> "Building web"); lines starting
+// with a path, a code span, a bracket or a number stay as they are.
+func sentence(message string) string {
+	r, size := utf8.DecodeRuneInString(message)
+	if size == 0 || !unicode.IsLower(r) {
+		return message
+	}
+	return string(unicode.ToUpper(r)) + message[size:]
+}
+
+// done prints "✓ Message": a step that finished.
 func done(format string, args ...any) {
-	line(green("✓") + " " + fmt.Sprintf(format, args...))
+	line(green("✓") + " " + sentence(fmt.Sprintf(format, args...)))
 }
 
 // note prints "→ message": where to find something.
@@ -430,7 +443,7 @@ func (o *screen) writeSteps(buf *bytes.Buffer, prevRows int) {
 }
 
 func formatStepLine(spinner string, s *Step, maxCols int) string {
-	label := clipRunes(s.label, 64)
+	label := clipRunes(sentence(s.label), 64)
 	elapsed := ""
 	if d := time.Since(s.start); d >= time.Second {
 		elapsed = fmt.Sprintf("%ds", int(d.Seconds()))
@@ -573,7 +586,7 @@ func begin(format string, args ...any) *Step {
 		spin()
 	} else {
 		// Without a spinner, a line says the step has begun, even when it holds its other lines, so a slow or interrupted run still names it.
-		line(s.label + "…")
+		line(sentence(s.label) + "…")
 	}
 	return s
 }
@@ -613,7 +626,7 @@ func stage(ctx context.Context, format string, args ...any) {
 
 // doneIn is done, said in the step ctx carries.
 func doneIn(ctx context.Context, format string, args ...any) {
-	lineIn(ctx, green("✓")+" "+fmt.Sprintf(format, args...))
+	lineIn(ctx, green("✓")+" "+sentence(fmt.Sprintf(format, args...)))
 }
 
 // detailIn is detail, said in the step ctx carries.
@@ -642,14 +655,14 @@ func lineIn(ctx context.Context, text string) {
 	line(text)
 }
 
-// done ends the step with "✓ message (time, note)", without the note when
+// done ends the step with "✓ Message (time, note)", without the note when
 // it is empty, under the lines it held.
 func (s *Step) done(message, extra string) {
 	elapsed := formatDuration(time.Since(s.start))
 	if extra != "" {
 		elapsed += ", " + extra
 	}
-	s.finish(margin + green("✓") + " " + message + " " + dim("("+elapsed+")"))
+	s.finish(margin + green("✓") + " " + sentence(message) + " " + dim("("+elapsed+")"))
 }
 
 // fail ends a step that failed, without a line of its own: only the lines

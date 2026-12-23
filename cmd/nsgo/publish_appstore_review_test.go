@@ -707,7 +707,7 @@ attachments:
 	if len(st.canceledIDs) != 1 || st.canceledIDs[0] != "sub-1" {
 		t.Errorf("canceledIDs = %v, want [sub-1]", st.canceledIDs)
 	}
-	if !strings.Contains(cancelOut, "cancelled App Store review submission sub-1") {
+	if !strings.Contains(cancelOut, "Cancelled App Store review submission sub-1") {
 		t.Errorf("cancel output = %q", cancelOut)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -288,3 +290,96 @@ func TestWebFilesServesAddressRoutesAndDeploymentBase(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteWebWasmCopiesRunsEncodingsInParallel(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "app.wasm")
+	raw := bytes.Repeat([]byte("parallel-precompression-payload-"), 1024)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Synchronize both encodings with a rendezvous barrier: if writeWebWasmCopies
+	// ran .br and .gz serially, the first call would block until the timeout.
+	orig := wasmEncodings
+	t.Cleanup(func() { wasmEncodings = orig })
+	entered := make(chan string, len(wasmEncodings))
+	release := make(chan struct{})
+	for i := range wasmEncodings {
+		base := orig[i].compress
+		name := orig[i].name
+		wasmEncodings[i].compress = func(w io.Writer) io.WriteCloser {
+			entered <- name
+			select {
+			case <-release:
+			case <-time.After(5 * time.Second):
+				panic("encodings did not run in parallel")
+			}
+			return base(w)
+		}
+	}
+	go func() {
+		seen := map[string]bool{}
+		for len(seen) < len(wasmEncodings) {
+			seen[<-entered] = true
+		}
+		close(release)
+	}()
+
+	copies, err := writeWebWasmCopies(path, "gzip")
+	if err != nil {
+		t.Fatalf("writeWebWasmCopies: %v", err)
+	}
+	if copies.gzipPath != "app.wasm.gzip" || copies.gzipSize <= 0 {
+		t.Fatalf("copies = %+v", copies)
+	}
+	// Verify both .br and .gz sidecars round-trip cleanly.
+	brRaw, err := os.ReadFile(path + ".br")
+	if err != nil {
+		t.Fatalf("read .br: %v", err)
+	}
+	brDec, err := io.ReadAll(brotli.NewReader(bytes.NewReader(brRaw)))
+	if err != nil || !bytes.Equal(brDec, raw) {
+		t.Fatalf(".br round-trip failed: err=%v len=%d", err, len(brDec))
+	}
+	gzRaw, err := os.ReadFile(path + ".gz")
+	if err != nil {
+		t.Fatalf("read .gz: %v", err)
+	}
+	gzr, err := gzip.NewReader(bytes.NewReader(gzRaw))
+	if err != nil {
+		t.Fatalf("gzip.NewReader: %v", err)
+	}
+	gzDec, err := io.ReadAll(gzr)
+	_ = gzr.Close()
+	if err != nil || !bytes.Equal(gzDec, raw) {
+		t.Fatalf(".gz round-trip failed: err=%v len=%d", err, len(gzDec))
+	}
+}
+
+func TestPrecompressWebFilesCleansUpOnError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "chunk.wasm")
+	raw := bytes.Repeat([]byte("cleanup-on-error-payload-"), 512)
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := wasmEncodings
+	t.Cleanup(func() { wasmEncodings = orig })
+	wasmEncodings[1].compress = func(w io.Writer) io.WriteCloser {
+		return failingWriteCloser{err: errors.New("boom")}
+	}
+	if _, err := precompressWebFiles([]string{path}, "gzip"); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("precompressWebFiles error = %v, want boom", err)
+	}
+	for _, ext := range []string{".br", ".gz", ".gzip", ".brotli"} {
+		if _, err := os.Stat(path + ext); !os.IsNotExist(err) {
+			t.Errorf("leftover sidecar %s after failed precompression", path+ext)
+		}
+	}
+}
+
+type failingWriteCloser struct{ err error }
+
+func (f failingWriteCloser) Write([]byte) (int, error) { return 0, f.err }
+func (f failingWriteCloser) Close() error              { return f.err }

@@ -47,7 +47,7 @@ func TestPlayPromoteStagedToProduction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publishPlayPromote failed: %v", err)
 	}
-	for _, want := range []string{"promoted " + testPlayApp + " version code 19", "internal to production", "staged rollout at 0.1"} {
+	for _, want := range []string{"Promoted " + testPlayApp + " version code 19", "internal to production", "staged rollout at 0.1"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stderr = %q, want %q", out, want)
 		}
@@ -448,7 +448,7 @@ func TestPlayPromoteDryRun(t *testing.T) {
 		t.Fatalf("dry-run failed: %v", err)
 	}
 	for _, want := range []string{
-		"dry run: would promote " + testPlayApp,
+		"Dry run: would promote " + testPlayApp,
 		"internal to production",
 		"staged rollout at 0.15",
 		"1 locales",
@@ -473,7 +473,7 @@ func TestPlayPromoteDryRun(t *testing.T) {
 		if err != nil {
 			t.Fatalf("dry-run without listings failed: %v", err)
 		}
-		for _, want := range []string{"dry run: would promote " + testPlayApp, "full rollout, 100%", "keep source track's notes"} {
+		for _, want := range []string{"Dry run: would promote " + testPlayApp, "full rollout, 100%", "keep source track's notes"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("stderr = %q, want %q", out, want)
 			}
@@ -642,7 +642,7 @@ func TestPlayPromoteCommand(t *testing.T) {
 		{[]string{"promote", "-from", "internal", "-to", "internal"}, "must be different tracks", false},
 		{[]string{"promote", "-from", "internal", "-to", "production", "-rollout", "1"}, "strictly between 0 and 1", false},
 		{[]string{"promote", "-from", "internal", "-to", "production", "-rollout", "NaN"}, "strictly between 0 and 1", false},
-		{[]string{"promote", "-from", "internal", "-to", "production", "-dry-run", projectDir}, "dry run: would promote " + testPlayApp, true},
+		{[]string{"promote", "-from", "internal", "-to", "production", "-dry-run", projectDir}, "Dry run: would promote " + testPlayApp, true},
 	} {
 		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--", "publish"}, tc.args...)...)
 		cmd.Dir = t.TempDir()

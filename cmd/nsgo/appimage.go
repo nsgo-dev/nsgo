@@ -105,7 +105,7 @@ func appDirEntries(p *project, dir string) ([]linuxPackageEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries = append(entries, linuxPackageEntry{name: "AppRun", link: p.Name, mode: 0o777})
+	entries = append(entries, linuxPackageEntry{name: "AppRun", link: p.outputStem(), mode: 0o777})
 	_, definitions, err := p.linuxFileTypes()
 	if err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func linuxDirEntries(p *project, dir string) ([]linuxPackageEntry, error) {
 			return err
 		}
 		mode := int64(0o644)
-		if rel == p.Name || info.Mode()&0o111 != 0 {
+		if rel == p.outputStem() || info.Mode()&0o111 != 0 {
 			mode = 0o755
 		}
 		entries = append(entries, linuxPackageEntry{name: rel, data: data, mode: mode})

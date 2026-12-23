@@ -674,6 +674,32 @@ function applyDataBlob(memory, buf) {
   }
 }
 
+async function fetchBinaryAsset(file, gzip, brotli, at, expectedRawSize) {
+  const candidates = [];
+  if (brotli && supportsDecompression("br")) candidates.push({ url: at(brotli), encoding: "br" });
+  if (gzip && supportsDecompression("gzip")) candidates.push({ url: at(gzip), encoding: "gzip" });
+  candidates.push({ url: at(file), encoding: "" });
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    try {
+      const resp = await fetch(c.url);
+      if (!resp.ok) {
+        const err = new Error(`${c.url} could not be loaded (HTTP ${resp.status})`);
+        err.httpStatus = resp.status;
+        throw err;
+      }
+      let bytes = new Uint8Array(await resp.arrayBuffer());
+      if (c.encoding && !(expectedRawSize > 0 && bytes.byteLength === expectedRawSize)) {
+        const decoded = new Response(bytes).body.pipeThrough(new DecompressionStream(c.encoding));
+        bytes = new Uint8Array(await new Response(decoded).arrayBuffer());
+      }
+      return bytes;
+    } catch (err) {
+      if (i === candidates.length - 1) throw err;
+    }
+  }
+}
+
 async function fetchDataChunk(entry, at) {
   const candidates = [];
   if (entry.brotli && supportsDecompression("br")) candidates.push({ url: at(entry.brotli), encoding: "br" });
@@ -719,7 +745,8 @@ async function classifyChunkLoadError(name, entry, config, descriptorURL, err) {
       !latestEntry ||
       latestEntry.wasm !== entry.wasm ||
       (latestEntry.wasmBrotli ?? "") !== (entry.wasmBrotli ?? "") ||
-      (latestEntry.wasmGzip ?? "") !== (entry.wasmGzip ?? "");
+      (latestEntry.wasmGzip ?? "") !== (entry.wasmGzip ?? "") ||
+      (latestEntry.dict ?? "") !== (entry.dict ?? "");
     const releaseChanged =
       (typeof latest.wasm === "string" && latest.wasm !== config.wasm) ||
       (typeof latest.version === "string" &&
@@ -760,16 +787,28 @@ async function initSplitChunks(config, at, descriptorURL, baseImports, primary) 
   if (!chunks.lazy || Object.keys(chunks.lazy).length === 0) return null;
   const loaded = new Set();
   const inflight = new Map();
+  let woffDictBytes = null;
   return {
     chunkReady(name) {
       return !chunks.lazy[name] || loaded.has(name);
+    },
+    woffDict() {
+      return woffDictBytes;
     },
     loadChunk(name) {
       const entry = chunks.lazy[name];
       if (!entry || loaded.has(name)) return Promise.resolve();
       if (!inflight.has(name)) {
         const noopTimings = { fetchStart: 0, responseEnd: 0, compileEnd: 0 };
-        const p = instantiateWasm(entry, at, secImports, null, noopTimings).then(
+        const tasks = [instantiateWasm(entry, at, secImports, null, noopTimings)];
+        if (entry.dict) {
+          tasks.push(
+            fetchBinaryAsset(entry.dict, entry.dictGzip, entry.dictBrotli, at, 122784).then((bytes) => {
+              woffDictBytes = bytes;
+            }),
+          );
+        }
+        const p = Promise.all(tasks).then(
           () => {
             loaded.add(name);
             inflight.delete(name);

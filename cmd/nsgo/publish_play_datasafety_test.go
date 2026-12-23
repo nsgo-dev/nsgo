@@ -334,7 +334,7 @@ func TestPlayPublishBundleUploadsDataSafetyAndIsIdempotent(t *testing.T) {
 			t.Fatalf("first publishPlay: %v", err)
 		}
 	})
-	if !strings.Contains(out, "updated Google Play Data safety declaration") {
+	if !strings.Contains(out, "Updated Google Play Data safety declaration") {
 		t.Fatalf("first publish output = %q, want Data safety update confirmation", out)
 	}
 	if len(uploadedLabels) != 1 || uploadedLabels[0] != sampleValidPlayDataSafetyCSV {
@@ -457,7 +457,7 @@ func TestPlayStoreListingsUploadWithDataSafety(t *testing.T) {
 				t.Fatalf("dry-run failed: %v", err)
 			}
 		})
-		if !strings.Contains(out, "validated Google Play Data safety declaration") {
+		if !strings.Contains(out, "Validated Google Play Data safety declaration") {
 			t.Fatalf("dry-run output = %q", out)
 		}
 
@@ -565,7 +565,7 @@ func TestPlayPublishStandaloneDataSafety(t *testing.T) {
 			t.Fatalf("standalone dry-run: %v", err)
 		}
 	})
-	if !strings.Contains(out, "validated Google Play Data safety declaration for "+testPlayApp) {
+	if !strings.Contains(out, "Validated Google Play Data safety declaration for "+testPlayApp) {
 		t.Fatalf("dry-run output = %q", out)
 	}
 
@@ -844,7 +844,7 @@ func TestPlayDataSafetyCLIFlags(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestCLIProcess$", "--", "publish", "-data-safety", "store/data_safety.csv", "-dry-run", dir)
 	cmd.Env = append(os.Environ(), "NSGO_CLI_PROCESS=1", googlePlayServiceAccountEnvVar+"=")
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "validated Google Play Data safety declaration") {
+	if err != nil || !strings.Contains(string(out), "Validated Google Play Data safety declaration") {
 		t.Fatalf("CLI -data-safety -dry-run failed: err=%v out=%s", err, out)
 	}
 

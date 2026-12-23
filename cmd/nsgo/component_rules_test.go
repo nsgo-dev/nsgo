@@ -87,7 +87,7 @@ var Label = locales.Hello
 	if err != nil {
 		t.Fatalf("valid component failed nsgo check: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "checked components") {
+	if !strings.Contains(out, "Checked components") {
 		t.Errorf("expected checked components step in output:\n%s", out)
 	}
 	if strings.Contains(out, "warn") {
@@ -121,7 +121,7 @@ func TestCheckModuleWithoutComponentsUnchanged(t *testing.T) {
 		if err != nil {
 			t.Fatalf("check without components failed: %v\n%s", err, out)
 		}
-		if strings.Contains(out, "checking components") {
+		if strings.Contains(out, "Checking components") {
 			t.Errorf("module without components should not run component check:\n%s", out)
 		}
 	})

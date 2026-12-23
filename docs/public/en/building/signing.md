@@ -11,7 +11,7 @@ Name your signing files in `nsgo.yaml`:
 
 ```yaml
 sign:
-  identity: "Apple Development: you@example.com (ABCDE12345)"  # signs the macOS app, else ad hoc
+  identity: "Apple Development: you@example.com (ABCDE12345)"  # signs the macOS app; omit to leave unsigned, or pass -sign - for ad hoc
   profile: assets/AppStore.mobileprovision  # signs the iOS, tvOS or watchOS stub IPA
   keystore: assets/release.p12              # signs APKs, with key_alias
   certificate: assets/codesign.pfx          # signs the Windows app and its installer
@@ -24,7 +24,8 @@ sign:
 ```
 
 - Passwords come from the environment: `NSGO_KEYSTORE_PASSWORD`, `NSGO_KEY_PASSWORD` and `NSGO_CERTIFICATE_PASSWORD`.
-- `-team` signs an iPhone build; `-profile`, `-macos-profile` and the other `-…-profile` flags override the profiles.
+- `-team` signs an iPhone build; `-profile`, `-macos-profile` and the other `-…-profile` flags override the profiles. Provisioning profiles are decoded in Go without invoking `security cms` or importing signer certificates, so locked CI keychains do not block profile reads.
+- Non-store macOS `nsgo build` packages stay unsigned when `sign.identity` and `-sign` are unset (writing `<App>.entitlements` beside the `.app` for external signing); pass `-sign -` for ad hoc signing.
 - iOS, tvOS, watchOS and their extensions sign with explicit `keychain-access-groups` (`<TEAM>.<bundle id>` by default, plus any entries in `apple.keychain_access_groups`), never copying a provisioning profile's `<TEAM>.*` wildcard; development builds signed through Xcode and distribution IPAs signed with a profile claim the same groups, validated against the profile.
 - An Apple Watch app builds as a watch-only IPA; give the watch app its own profile with `sign.watch_profile`, or use a wildcard profile.
 
@@ -93,9 +94,10 @@ macos:
 | Build | Signing | Entitlements applied |
 | --- | --- | --- |
 | `nsgo dev`, `nsgo test -target macos` | Ad hoc | `macos.entitlements` (retained across hot reloads) |
-| `nsgo build` without `sign.identity` (or `-sign -`) | Ad hoc | `macos.entitlements` |
+| `nsgo build` without `sign.identity` or `-sign` | Unsigned | Written to `<App>.entitlements` (and extension `.entitlements`) beside `.app` for external signing |
+| `nsgo build -sign -` | Ad hoc | `macos.entitlements` |
 | `nsgo build` with `sign.identity` (Developer ID / Apple Development) | Configured identity | `macos.entitlements` (including `keychain-access-groups`), merged on top of hardened-runtime entitlements from `apple.info` when notarizing |
 | `nsgo build -channel store` | Mac App Store (`sign.macos_profile`, else ad hoc) | App Sandbox, network, user-selected files, `apple.info` permissions, and `macos.entitlements` |
 
 - Entitlements that macOS only permits with an embedded provisioning profile — such as `com.apple.developer.*`, `aps-environment`, `application-identifier`, `com.apple.application-identifier`, `com.apple.vm.networking`, `com.apple.vm.device-access`, `inter-app-audio`, `com.apple.external-accessory.wireless-configuration`, and `com.apple.private.*` — are omitted with a warning outside store builds (`sign.macos_profile`), so AMFI does not kill the app at launch.
-- `keychain-access-groups` requires a signing identity (`sign.identity`) or provisioning profile; ad hoc builds omit it with a warning.
+- `keychain-access-groups` requires a signing identity (`sign.identity`) or provisioning profile; unsigned and ad hoc builds omit it with a warning.

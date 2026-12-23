@@ -30,7 +30,7 @@ type signFlags struct {
 }
 
 func (f *signFlags) bind(fs *flag.FlagSet) {
-	f.identity = stringFlag(fs, "sign", "the macOS and iOS codesign `identity` (default: nsgo.yaml's sign.identity, else ad hoc on macOS and the profile's in the keychain on iOS)")
+	f.identity = stringFlag(fs, "sign", "the macOS and iOS codesign `identity` (default: nsgo.yaml's sign.identity; without it macOS stays unsigned — pass - for ad hoc signing — and iOS uses the profile's in the keychain)")
 	f.profile = stringFlag(fs, "profile", "the iOS, tvOS or watchOS provisioning `profile` (default: nsgo.yaml's sign.profile)")
 	f.watchProfile = stringFlag(fs, "watch-profile", "the watchOS app's provisioning `profile` inside a watch-only IPA (default: nsgo.yaml's sign.watch_profile)")
 	f.widgetsProfile = stringFlag(fs, "widgets-profile", "the iOS or Mac App Store widget extension's provisioning `profile` (default: nsgo.yaml's sign.widgets_profile)")
@@ -111,16 +111,20 @@ func releaseKey(ctx context.Context, p *project) (*apk.Key, error) {
 	return key, nil
 }
 
-// signMacApp signs a macOS package with sign.identity, its libraries,
-// widgets and commands first so the app's signature seals them.
-// macOS keeps the permissions it grants a program signed by an identity
-// across builds, and loses them with each new ad hoc signature, which
-// stays without an identity.
+// signMacApp signs a macOS package with sign.identity (including "-" for ad
+// hoc signing), signing its libraries, extensions and commands first so the
+// app's signature seals them. Without sign.identity, the bundle is left
+// unsigned and any entitlements are written beside the .app for external
+// signing.
 func signMacApp(ctx context.Context, p *project, app string) error {
 	warnMacNonStoreFeatures(ctx, p)
 	ents, skippedProfile, skippedAdHoc := p.macEntitlements(p.Sign.Identity)
 	warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
 	if p.Sign.Identity == "" {
+		if err := writeUnsignedMacEntitlements(p, app, ents); err != nil {
+			return err
+		}
+		detailIn(ctx, "unsigned: pass -sign - for ad hoc signing or -sign <identity> to sign")
 		return nil
 	}
 	detailIn(ctx, "sign with %s", p.Sign.Identity)
@@ -155,6 +159,38 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 		args = append(args[:len(args)-1], "--entitlements", path, app)
 	}
 	return run(ctx, "codesign", args...)
+}
+
+// writeUnsignedMacEntitlements writes entitlements plists beside an unsigned
+// macOS .app for external signing, and removes a stale app entitlements file
+// when the app claims none.
+func writeUnsignedMacEntitlements(p *project, app string, ents map[string]any) error {
+	dir := filepath.Dir(app)
+	base := strings.TrimSuffix(filepath.Base(app), ".app")
+	if base == "" {
+		base = p.Name
+	}
+	appEntsPath := filepath.Join(dir, base+".entitlements")
+	if len(ents) > 0 {
+		if err := os.WriteFile(appEntsPath, encodePlist(ents), 0o644); err != nil {
+			return err
+		}
+	} else if err := os.Remove(appEntsPath); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if len(p.Widgets) > 0 {
+		widgetEnts := p.macWidgetsEntitlements()
+		if err := os.WriteFile(filepath.Join(dir, p.ID+".widgets.entitlements"), encodePlist(widgetEnts), 0o644); err != nil {
+			return err
+		}
+	}
+	for _, ext := range p.quickLookExtensions() {
+		qlEnts := map[string]any{"com.apple.security.app-sandbox": true}
+		if err := os.WriteFile(filepath.Join(dir, ext.ID+".entitlements"), encodePlist(qlEnts), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // signMacAppBundleAdHoc signs app ad hoc, attaching any ad-hoc-safe
@@ -602,27 +638,182 @@ func (p *project) claimAppAttest(ents, granted map[string]any) error {
 	return nil
 }
 
-// readProfile decodes a provisioning profile: CMS-signed XML, which
-// security verifies and opens. A plain plist reads as it is.
-func readProfile(ctx context.Context, data []byte) (map[string]any, error) {
-	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("<?xml")) {
-		out, err := execute(ctx, processCommand{
-			name: "security", args: []string{"cms", "-D"}, stdin: bytes.NewReader(data),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("security cms cannot read the provisioning profile: %w", err)
-		}
-		data = out
+// readProfile decodes a provisioning profile's XML property list directly in
+// Go from either a plain plist or CMS SignedData (RFC 5652), without invoking
+// macOS's `security cms -D`, which imports signer certificates into the default
+// keychain and fails when that keychain is locked.
+func readProfile(_ context.Context, data []byte) (map[string]any, error) {
+	return decodeProfilePlistPure(data)
+}
+
+// cmsSignedContent extracts the encapsulated eContent bytes of a CMS
+// SignedData structure (RFC 5652) using a bounded X.690 BER walk. It accepts
+// definite and indefinite lengths as well as primitive and constructed OCTET
+// STRINGs, imports nothing, and never panics on malformed input.
+func cmsSignedContent(file []byte) ([]byte, bool) {
+	// id-signedData (1.2.840.113549.1.7.2), DER-encoded OID value.
+	idSignedData := []byte{0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02}
+	const (
+		tagOID       = 0x06
+		tagSequence  = 0x30
+		tagExplicit0 = 0xa0
+	)
+	// ContentInfo ::= SEQUENCE { contentType OID, [0] EXPLICIT content }
+	tag, contentInfo, _, ok := berElement(file, 0)
+	if !ok || tag != tagSequence {
+		return nil, false
 	}
-	v, err := decodePlist(data)
-	if err != nil {
-		return nil, err
+	tag, contentType, rest, ok := berElement(contentInfo, 0)
+	if !ok || tag != tagOID || !bytes.Equal(contentType, idSignedData) {
+		return nil, false
 	}
-	m, ok := v.(map[string]any)
+	tag, content, _, ok := berElement(rest, 0)
+	if !ok || tag != tagExplicit0 {
+		return nil, false
+	}
+	// SignedData ::= SEQUENCE { version, digestAlgorithms, encapContentInfo, ... }
+	tag, signedData, _, ok := berElement(content, 0)
+	if !ok || tag != tagSequence {
+		return nil, false
+	}
+	_, _, rest, ok = berElement(signedData, 0) // version
 	if !ok {
-		return nil, errors.New("the provisioning profile is not a dictionary")
+		return nil, false
 	}
-	return m, nil
+	_, _, rest, ok = berElement(rest, 0) // digestAlgorithms
+	if !ok {
+		return nil, false
+	}
+	// EncapsulatedContentInfo ::= SEQUENCE { eContentType OID, [0] EXPLICIT eContent OCTET STRING OPTIONAL }
+	tag, encap, _, ok := berElement(rest, 0)
+	if !ok || tag != tagSequence {
+		return nil, false
+	}
+	tag, _, rest, ok = berElement(encap, 0) // eContentType
+	if !ok || tag != tagOID {
+		return nil, false
+	}
+	tag, eContent, _, ok := berElement(rest, 0)
+	if !ok || tag != tagExplicit0 {
+		return nil, false
+	}
+	var out []byte
+	if !berOctetString(eContent, 0, &out) {
+		return nil, false
+	}
+	return out, true
+}
+
+const maxBERDepth = 32
+
+// berElement reads one X.690 BER TLV element from data, returning its leading
+// tag byte, its content slice, and the remaining bytes after the element.
+func berElement(data []byte, depth int) (tag byte, value, rest []byte, ok bool) {
+	if depth > maxBERDepth || len(data) < 2 {
+		return 0, nil, nil, false
+	}
+	tag = data[0]
+	i := 1
+	if tag&0x1f == 0x1f {
+		// High-tag-number form: subsequent octets carry bit 7 set until the last.
+		for {
+			if i >= len(data) {
+				return 0, nil, nil, false
+			}
+			b := data[i]
+			i++
+			if b&0x80 == 0 {
+				break
+			}
+		}
+	}
+	if i >= len(data) {
+		return 0, nil, nil, false
+	}
+	lenByte := data[i]
+	i++
+	afterLen := data[i:]
+	switch {
+	case lenByte < 0x80:
+		n := int(lenByte)
+		if n > len(afterLen) {
+			return 0, nil, nil, false
+		}
+		return tag, afterLen[:n], afterLen[n:], true
+	case lenByte == 0x80:
+		// Indefinite length is valid only for constructed encodings (bit 5 set).
+		if tag&0x20 == 0 {
+			return 0, nil, nil, false
+		}
+		cur := afterLen
+		for {
+			if len(cur) < 2 {
+				return 0, nil, nil, false
+			}
+			if cur[0] == 0x00 && cur[1] == 0x00 {
+				consumed := len(afterLen) - len(cur)
+				return tag, afterLen[:consumed], cur[2:], true
+			}
+			_, _, next, childOK := berElement(cur, depth+1)
+			if !childOK {
+				return 0, nil, nil, false
+			}
+			cur = next
+		}
+	default:
+		numBytes := int(lenByte & 0x7f)
+		if numBytes == 0 || numBytes > 8 || numBytes > len(afterLen) {
+			return 0, nil, nil, false
+		}
+		var n uint64
+		for _, b := range afterLen[:numBytes] {
+			n = (n << 8) | uint64(b)
+		}
+		body := afterLen[numBytes:]
+		if n > uint64(len(body)) {
+			return 0, nil, nil, false
+		}
+		return tag, body[:int(n)], body[int(n):], true
+	}
+}
+
+// berOctetString appends the contents of a primitive (0x04) or constructed
+// (0x24) BER OCTET STRING to out, ensuring no trailing bytes follow.
+func berOctetString(data []byte, depth int, out *[]byte) bool {
+	if depth > maxBERDepth {
+		return false
+	}
+	tag, val, rest, ok := berElement(data, depth)
+	if !ok || len(rest) != 0 {
+		return false
+	}
+	return berOctetStringContent(tag, val, depth, out)
+}
+
+func berOctetStringContent(tag byte, val []byte, depth int, out *[]byte) bool {
+	if depth > maxBERDepth {
+		return false
+	}
+	switch tag {
+	case 0x04:
+		*out = append(*out, val...)
+		return true
+	case 0x24:
+		cur := val
+		for len(cur) > 0 {
+			childTag, childVal, next, ok := berElement(cur, depth+1)
+			if !ok {
+				return false
+			}
+			if !berOctetStringContent(childTag, childVal, depth+1, out) {
+				return false
+			}
+			cur = next
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 // profileIdentity finds the keychain's codesign identity for one of the

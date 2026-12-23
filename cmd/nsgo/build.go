@@ -24,6 +24,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/harmony"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/wasmsplit"
+	"github.com/nsgo-dev/nsgo/internal/brotli"
 )
 
 // buildAll writes one directory per target: <output>/<name>-<version>-<target>.
@@ -143,7 +144,7 @@ func buildAll(ctx context.Context, p *project) error {
 
 // packageDir is the output directory of one built target.
 func (p *project) packageDir(target string) string {
-	return filepath.Join(p.Build.Output, fmt.Sprintf("%s-%s-%s", p.Name, p.Version, target))
+	return filepath.Join(p.Build.Output, fmt.Sprintf("%s-%s-%s", p.outputStem(), p.Version, target))
 }
 
 // buildPackages builds each target's package into its directory, up to
@@ -662,14 +663,8 @@ func buildMacUniversal(ctx context.Context, p *project, dir string) error {
 		}
 		return releaseMacStorePackage(ctx, p, app, dir, "universal")
 	}
-	if p.Sign.Identity != "" {
-		if err := signMacApp(ctx, p, app); err != nil {
-			return err
-		}
-	} else {
-		if err := signUniversalAdHoc(ctx, p, app); err != nil {
-			return err
-		}
+	if err := signMacApp(ctx, p, app); err != nil {
+		return err
 	}
 	dmg := ""
 	if p.installers("macos") {
@@ -709,37 +704,6 @@ func lipoMacBinaries(ctx context.Context, app, other string) error {
 		}
 		return run(ctx, "lipo", "-create", path, otherPath, "-output", path)
 	})
-}
-
-// signUniversalAdHoc signs the joined bundle ad hoc again without sign.identity, as buildMacApp signed each architecture's, since lipo broke the signatures of what it joined.
-func signUniversalAdHoc(ctx context.Context, p *project, app string) error {
-	warnMacNonStoreFeatures(ctx, p)
-	_, skippedProfile, skippedAdHoc := p.macEntitlements("-")
-	warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
-	if appex := macWidgetsAppex(app); len(p.Widgets) > 0 {
-		if err := signMacWidgets(ctx, p, appex, "-"); err != nil {
-			return err
-		}
-	}
-	if err := signMacQuickLooks(ctx, p, app, "-"); err != nil {
-		return err
-	}
-	if err := signMacKeyboard(ctx, p, app, "-"); err != nil {
-		return err
-	}
-	err := filepath.WalkDir(filepath.Join(app, "Contents"), func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil || entry.IsDir() || !strings.HasSuffix(path, ".dylib") {
-			return walkErr
-		}
-		return run(ctx, "codesign", "--force", "--sign", "-", path)
-	})
-	if err != nil {
-		return err
-	}
-	if err := p.signMacCommands(ctx, app, adHocSignArgs); err != nil {
-		return err
-	}
-	return p.signMacAppBundleAdHoc(ctx, app)
 }
 
 // adHocSignArgs are codesign's arguments signing path ad hoc.
@@ -1756,10 +1720,13 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	if err := p.addCommands(ctx, "macos_"+goArchName(arch), filepath.Join(app, "Contents", "MacOS")); err != nil {
 		return "", err
 	}
-	stage(ctx, "signing")
 	if err := addMacLibraries(ctx, p, app, arch); err != nil {
 		return "", err
 	}
+	if p.Release {
+		return app, nil
+	}
+	stage(ctx, "signing")
 	if err := p.signMacCommands(ctx, app, adHocSignArgs); err != nil {
 		return "", err
 	}
@@ -1767,8 +1734,9 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 }
 
 func compileWindowsExe(ctx context.Context, p *project, dir, arch string) ([]byte, error) {
-	if err := validateWindowsFileName(p.Name); err != nil {
-		return nil, fmt.Errorf("windows executable %q: %w", p.Name+".exe", err)
+	stem := p.outputStem()
+	if err := validateWindowsFileName(stem); err != nil {
+		return nil, fmt.Errorf("windows executable %q: %w", stem+".exe", err)
 	}
 	syso, err := windowsAppObject(ctx, p, arch)
 	if err != nil {
@@ -1783,7 +1751,7 @@ func compileWindowsExe(ctx context.Context, p *project, dir, arch string) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	err = goBuildWith(ctx, p, filepath.Join(dir, p.Name+".exe"),
+	err = goBuildWith(ctx, p, filepath.Join(dir, stem+".exe"),
 		env,
 		buildExtra{target: target, files: files}, "-H=windowsgui")
 	return syso, err
@@ -1822,7 +1790,7 @@ func buildLinux(ctx context.Context, p *project, dir, arch string) error {
 	if err != nil {
 		return err
 	}
-	if err := goBuildWith(ctx, p, filepath.Join(dir, p.Name),
+	if err := goBuildWith(ctx, p, filepath.Join(dir, p.outputStem()),
 		env, buildExtra{target: "linux_" + goArchName(arch)}); err != nil {
 		return err
 	}
@@ -2070,9 +2038,17 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		defer func() { p.site, p.pluginWeb = false, nil }()
 	}
 	lazySpecs, _ := wasmLazySpecs(ctx, p, env, nil)
+	lazyWOFF := !dev && p.Wasm.Split != "off" && !webHasShippedWOFF(p) && !hasLazyChunkSpec(lazySpecs, woffChunkName)
+	if lazyWOFF {
+		lazySpecs = append(lazySpecs, woffLazyChunkSpec())
+	}
 	wantSplit := shouldSplitWeb(p, lazySpecs)
 	if wantSplit {
-		if err := goBuildWith(ctx, p, wasm, env, buildExtra{}, "-s=false"); err != nil {
+		var extra buildExtra
+		if lazyWOFF {
+			extra.tags = []string{"nsgo_lazy_woff"}
+		}
+		if err := goBuildWith(ctx, p, wasm, env, extra, "-s=false"); err != nil {
 			return err
 		}
 	} else {
@@ -2087,12 +2063,17 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		if err != nil {
 			return err
 		}
+		var loadChunkFuncs []string
+		if lazyWOFF {
+			loadChunkFuncs = []string{"github.com/nsgo-dev/nsgo/internal/driver.ensureWOFFDecoder"}
+		}
 		splitRes, err = wasmsplit.Split(raw, wasmsplit.Options{
 			Mode:            wasmSplitMode(p.Wasm),
 			MaxWasmBytes:    p.Wasm.MaxChunkBytes,
 			ExternalizeData: p.Wasm.ExternalizeData,
 			KeepNames:       dev,
 			LazyChunks:      lazySpecs,
+			LoadChunkFuncs:  loadChunkFuncs,
 		})
 		if err != nil {
 			return err
@@ -2119,6 +2100,9 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	js, err := os.ReadFile(filepath.Join(goroot, "lib", "wasm", "wasm_exec.js"))
 	if err != nil {
 		return err
+	}
+	if splitRes != nil && (len(splitRes.BootChunks) > 0 || len(splitRes.LazyChunks) > 0) {
+		js = wasmExecWithSplitFallback(js)
 	}
 	img, err := p.iconImage()
 	if err != nil {
@@ -2184,6 +2168,11 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		}
 		page["Host"] = app.Host
 	}
+	type pendingCompress struct {
+		path  string
+		apply func(wasmCopies)
+	}
+	var toCompress []pendingCompress
 	if dev {
 		if err := copyResources(p, dir); err != nil {
 			return err
@@ -2197,14 +2186,14 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 		if err := os.Rename(wasm, path); err != nil {
 			return err
 		}
-		stage(ctx, "compressing the web module")
-		copies, err := writeWebWasmCopies(path, p.Web.Compress)
-		if err != nil {
-			return err
-		}
-		app.WasmGzip, app.WasmGzipSize = copies.gzipPath, copies.gzipSize
-		app.WasmBrotli, app.WasmBrotliSize = copies.brotliPath, copies.brotliSize
-		cacheCompressed(app.Wasm, app.WasmGzip, app.WasmBrotli, true)
+		toCompress = append(toCompress, pendingCompress{
+			path: path,
+			apply: func(copies wasmCopies) {
+				app.WasmGzip, app.WasmGzipSize = copies.gzipPath, copies.gzipSize
+				app.WasmBrotli, app.WasmBrotliSize = copies.brotliPath, copies.brotliSize
+				cacheCompressed(app.Wasm, app.WasmGzip, app.WasmBrotli, true)
+			},
+		})
 		if app.Resources, err = copyHashedResources(p, dir); err != nil {
 			return err
 		}
@@ -2221,44 +2210,82 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 	}
 	if splitRes != nil && (len(splitRes.BootChunks) > 0 || len(splitRes.LazyChunks) > 0 || len(splitRes.DataChunks) > 0) {
 		chunks := &webWasmChunks{Mode: string(splitRes.Mode), Traps: wasmTrapMap(splitRes.UnloadedTraps)}
-		writeChunkWasm := func(baseName string, raw []byte, precache bool) (webWasmChunkFile, error) {
+		writeChunkWasm := func(baseName string, raw []byte) (string, string, error) {
 			name := baseName
 			if !dev {
 				name = hashedName(baseName, raw)
 			}
 			full := filepath.Join(dir, name)
 			if err := os.WriteFile(full, raw, 0o644); err != nil {
-				return webWasmChunkFile{}, err
+				return "", "", err
 			}
-			entry := webWasmChunkFile{Wasm: name, WasmSize: int64(len(raw))}
-			if !dev {
-				copies, err := writeWebWasmCopies(full, p.Web.Compress)
-				if err != nil {
-					return webWasmChunkFile{}, err
-				}
-				entry.WasmGzip, entry.WasmBrotli = copies.gzipPath, copies.brotliPath
-				cacheCompressed(entry.Wasm, entry.WasmGzip, entry.WasmBrotli, precache)
-			}
-			return entry, nil
+			return name, full, nil
 		}
-		for _, bc := range splitRes.BootChunks {
-			entry, err := writeChunkWasm(bc.Name+".wasm", bc.Bytes, true)
+		chunks.Boot = make([]webWasmChunkFile, len(splitRes.BootChunks))
+		for i, bc := range splitRes.BootChunks {
+			name, full, err := writeChunkWasm(bc.Name+".wasm", bc.Bytes)
 			if err != nil {
 				return err
 			}
-			chunks.Boot = append(chunks.Boot, entry)
+			chunks.Boot[i] = webWasmChunkFile{Wasm: name, WasmSize: int64(len(bc.Bytes))}
+			if !dev {
+				idx := i
+				toCompress = append(toCompress, pendingCompress{
+					path: full,
+					apply: func(copies wasmCopies) {
+						chunks.Boot[idx].WasmGzip, chunks.Boot[idx].WasmBrotli = copies.gzipPath, copies.brotliPath
+						cacheCompressed(chunks.Boot[idx].Wasm, copies.gzipPath, copies.brotliPath, true)
+					},
+				})
+			}
 		}
 		if len(splitRes.LazyChunks) > 0 {
 			chunks.Lazy = make(map[string]webWasmChunkFile, len(splitRes.LazyChunks))
 			for _, lc := range splitRes.LazyChunks {
-				entry, err := writeChunkWasm("chunk-"+lc.Name+".wasm", lc.Bytes, p.Web.Offline.Precaches("chunks/"+lc.Name))
+				name, full, err := writeChunkWasm("chunk-"+lc.Name+".wasm", lc.Bytes)
 				if err != nil {
 					return err
 				}
+				entry := webWasmChunkFile{Wasm: name, WasmSize: int64(len(lc.Bytes))}
+				precache := p.Web.Offline.Precaches("chunks/" + lc.Name)
+				var dictFull string
+				if lazyWOFF && lc.Name == woffChunkName {
+					dictBytes := brotli.DictionaryBytes()
+					dictName := hashedName("woff-dict.bin", dictBytes)
+					dictFull = filepath.Join(dir, dictName)
+					if err := os.WriteFile(dictFull, dictBytes, 0o644); err != nil {
+						return err
+					}
+					entry.Dict = dictName
+				}
 				chunks.Lazy[lc.Name] = entry
+				if !dev {
+					chunkKey := lc.Name
+					toCompress = append(toCompress, pendingCompress{
+						path: full,
+						apply: func(copies wasmCopies) {
+							e := chunks.Lazy[chunkKey]
+							e.WasmGzip, e.WasmBrotli = copies.gzipPath, copies.brotliPath
+							chunks.Lazy[chunkKey] = e
+							cacheCompressed(e.Wasm, copies.gzipPath, copies.brotliPath, precache)
+						},
+					})
+					if dictFull != "" {
+						toCompress = append(toCompress, pendingCompress{
+							path: dictFull,
+							apply: func(copies wasmCopies) {
+								e := chunks.Lazy[chunkKey]
+								e.DictGzip, e.DictBrotli = copies.gzipPath, copies.brotliPath
+								chunks.Lazy[chunkKey] = e
+								cacheCompressed(e.Dict, copies.gzipPath, copies.brotliPath, precache)
+							},
+						})
+					}
+				}
 			}
 		}
-		for _, dc := range splitRes.DataChunks {
+		chunks.Data = make([]webDataChunkFile, len(splitRes.DataChunks))
+		for i, dc := range splitRes.DataChunks {
 			name := dc.Name + ".nsgd"
 			if !dev {
 				name = hashedName(name, dc.Bytes)
@@ -2267,18 +2294,33 @@ func buildWeb(ctx context.Context, p *project, dir string, dev bool) error {
 			if err := os.WriteFile(full, dc.Bytes, 0o644); err != nil {
 				return err
 			}
-			entry := webDataChunkFile{File: name, Size: int64(len(dc.Bytes))}
+			chunks.Data[i] = webDataChunkFile{File: name, Size: int64(len(dc.Bytes))}
 			if !dev {
-				copies, err := writeWebWasmCopies(full, p.Web.Compress)
-				if err != nil {
-					return err
-				}
-				entry.Gzip, entry.Brotli = copies.gzipPath, copies.brotliPath
-				cacheCompressed(entry.File, entry.Gzip, entry.Brotli, true)
+				idx := i
+				toCompress = append(toCompress, pendingCompress{
+					path: full,
+					apply: func(copies wasmCopies) {
+						chunks.Data[idx].Gzip, chunks.Data[idx].Brotli = copies.gzipPath, copies.brotliPath
+						cacheCompressed(chunks.Data[idx].File, copies.gzipPath, copies.brotliPath, true)
+					},
+				})
 			}
-			chunks.Data = append(chunks.Data, entry)
 		}
 		app.WasmChunks = chunks
+	}
+	if len(toCompress) > 0 {
+		stage(ctx, "compressing the web module")
+		paths := make([]string, len(toCompress))
+		for i, item := range toCompress {
+			paths[i] = item.path
+		}
+		allCopies, err := precompressWebFiles(paths, p.Web.Compress)
+		if err != nil {
+			return err
+		}
+		for i, item := range toCompress {
+			item.apply(allCopies[i])
+		}
 	}
 	switch {
 	case app.WasmGzip != "":

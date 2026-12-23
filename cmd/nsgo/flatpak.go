@@ -197,7 +197,7 @@ func (p *project) writeFlatpakManifest(targets []string) error {
 	}
 	var out bytes.Buffer
 	err := flatpakManifest.Execute(&out, map[string]any{
-		"ID": p.ID, "Slug": p.packageSlug(), "Command": p.Name, "Runtime": runtime, "Sources": sources,
+		"ID": p.ID, "Slug": p.packageSlug(), "Command": p.outputStem(), "Runtime": runtime, "Sources": sources,
 	})
 	if err != nil {
 		return err

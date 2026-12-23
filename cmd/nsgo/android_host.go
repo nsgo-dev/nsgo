@@ -193,7 +193,10 @@ func androidHostInputs(p *project) string {
 	}
 	add(filepath.Join(p.Dir, assetsDir, "Icon.png"))
 	add(filepath.Join(p.Dir, assetsDir, "Icon-dev.png"))
+	add(filepath.Join(p.Dir, assetsDir, "Icon.svg"))
+	add(filepath.Join(p.Dir, assetsDir, "Icon-dev.svg"))
 	add(p.Icon.PNG)
+	add(p.Icon.SVG)
 	if a := p.Icon.Android; a != nil {
 		add(a.PNG)
 		add(a.Foreground)

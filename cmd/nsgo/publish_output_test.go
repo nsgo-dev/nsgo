@@ -801,7 +801,7 @@ func TestPublishCLIProcessExitCodesAndStreams(t *testing.T) {
 		if stdout != "" {
 			t.Fatalf("stdout without -json must be empty, got %q", stdout)
 		}
-		if !strings.Contains(stderr, "validated 2 store listing locale(s)") {
+		if !strings.Contains(stderr, "Validated 2 store listing locale(s)") {
 			t.Fatalf("unexpected human stderr: %q", stderr)
 		}
 	})
@@ -818,7 +818,7 @@ func TestPublishCLIProcessExitCodesAndStreams(t *testing.T) {
 		if !got.OK || !got.DryRun || got.SchemaVersion != 1 {
 			t.Fatalf("unexpected JSON: %+v", got)
 		}
-		if !strings.Contains(stderr, "validated 2 store listing locale(s)") {
+		if !strings.Contains(stderr, "Validated 2 store listing locale(s)") {
 			t.Fatalf("expected progress on stderr, got %q", stderr)
 		}
 	})

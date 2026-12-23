@@ -104,11 +104,20 @@ func TestWindowsPackagingRefusesReservedDeviceNames(t *testing.T) {
 		}
 	})
 
-	t.Run("releaseWindowsPortable refuses reserved name", func(t *testing.T) {
+	t.Run("releaseWindowsPortable uses safe stem for reserved app name", func(t *testing.T) {
 		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{"_NUL.exe": "exe"})
 		p := &project{Dir: dir, Name: "NUL", ID: "dev.example.app", Version: "1.0.0"}
-		if _, err := releaseWindowsPortable(p, dir, "x64"); err == nil || !strings.Contains(err.Error(), "reserved Windows device name") {
-			t.Fatalf("releaseWindowsPortable error = %v", err)
+		p.Build.Output = t.TempDir()
+		if err := os.MkdirAll(p.releaseDir(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		got, err := releaseWindowsPortable(p, dir, "x64")
+		if err != nil {
+			t.Fatalf("releaseWindowsPortable: %v", err)
+		}
+		if _, err := os.Stat(got); err != nil {
+			t.Fatalf("portable release missing at %s: %v", got, err)
 		}
 	})
 }
@@ -285,5 +294,113 @@ func TestMSIXFileTypeLimitsAndWarnings(t *testing.T) {
 	}
 	if _, err := msixManifest(pBad, "amd64"); err == nil {
 		t.Error("msixManifest accepted 257-character FileTypeAssociation DisplayName")
+	}
+}
+
+func TestOutputStemSanitizesUnsafeAndReservedNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+	}{
+		{"My App", "My App"},
+		{"C:escape", "Cescape"},
+		{"NUL", "_NUL"},
+		{"Com1", "_Com1"},
+		{"aux.v2", "_aux.v2"},
+		{"Console", "Console"},
+		{"COM10", "COM10"},
+		{"AC DC: Live..", "AC DC Live"},
+		{"My?App", "MyApp"},
+		{"...", "App"},
+		{":::", "App"},
+		{"..", "App"},
+		{"", "App"},
+		{"a/b\\c\x00d", "abcd"},
+	} {
+		if got := outputStem(tc.name); got != tc.want {
+			t.Errorf("outputStem(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCrossPlatformOutputPathsUseSafeStem(t *testing.T) {
+	for _, tc := range []struct {
+		name, stem string
+	}{
+		{"AC DC: Live..", "AC DC Live"},
+		{"NUL", "_NUL"},
+		{"My?App", "MyApp"},
+		{"My App", "My App"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := t.TempDir()
+			p := &project{Dir: t.TempDir(), Name: tc.name, ID: "dev.example.app", Version: "1.0.0"}
+			p.Build.Output = out
+
+			if got, want := p.packageDir("web"), filepath.Join(out, tc.stem+"-1.0.0-web"); got != want {
+				t.Errorf("packageDir(web) = %q, want %q", got, want)
+			}
+			if got, want := tuiBinary(p, out, "tui_windows_x64"), filepath.Join(out, tc.stem+".exe"); got != want {
+				t.Errorf("tuiBinary(windows) = %q, want %q", got, want)
+			}
+			if got, want := tuiBinary(p, out, "tui_linux_x64"), filepath.Join(out, tc.stem); got != want {
+				t.Errorf("tuiBinary(linux) = %q, want %q", got, want)
+			}
+
+			// Windows installer keeps display name in Name and uses safe stem for Exe.
+			winDir := t.TempDir()
+			writeFiles(t, winDir, map[string]string{tc.stem + ".exe": "exe"})
+			plan, err := windowsInstallerPlan(t.Context(), p, winDir, "x64")
+			if err != nil {
+				t.Fatalf("windowsInstallerPlan: %v", err)
+			}
+			if plan.Name != tc.name || plan.Exe != tc.stem+".exe" {
+				t.Errorf("windowsInstallerPlan Name=%q Exe=%q, want Name=%q Exe=%q", plan.Name, plan.Exe, tc.name, tc.stem+".exe")
+			}
+
+			// MSIX manifest uses safe stem for Executable while accepting the display name.
+			manifest, err := msixManifest(p, "amd64")
+			if err != nil {
+				t.Fatalf("msixManifest: %v", err)
+			}
+			if !strings.Contains(string(manifest), `Executable="`+tc.stem+`.exe"`) {
+				t.Errorf("msixManifest missing safe Executable %q:\n%s", tc.stem+".exe", manifest)
+			}
+
+			// Linux desktop entry keeps display name in Name= and uses safe stem in Exec=.
+			linuxDir := t.TempDir()
+			writeFiles(t, linuxDir, map[string]string{tc.stem: "bin"})
+			if err := writeLinuxIcon(p, linuxDir); err != nil {
+				t.Fatalf("writeLinuxIcon: %v", err)
+			}
+			desktopBytes, err := os.ReadFile(filepath.Join(linuxDir, p.ID+".desktop"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			desktop := string(desktopBytes)
+			if !strings.Contains(desktop, "Name="+tc.name+"\n") {
+				t.Errorf("desktop missing display Name=%q:\n%s", tc.name, desktop)
+			}
+			if !strings.Contains(desktop, `Exec="`+tc.stem+`"`) {
+				t.Errorf("desktop missing safe Exec=%q:\n%s", tc.stem, desktop)
+			}
+
+			// AppImage AppRun links to the safe stem.
+			entries, err := appDirEntries(p, linuxDir)
+			if err != nil {
+				t.Fatalf("appDirEntries: %v", err)
+			}
+			foundAppRun := false
+			for _, e := range entries {
+				if e.name == "AppRun" {
+					foundAppRun = true
+					if e.link != tc.stem {
+						t.Errorf("AppRun link = %q, want %q", e.link, tc.stem)
+					}
+				}
+			}
+			if !foundAppRun {
+				t.Error("appDirEntries missing AppRun")
+			}
+		})
 	}
 }

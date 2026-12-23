@@ -152,7 +152,7 @@ func TestInitServerTemplateIntoAnEnclosingModule(t *testing.T) {
 		t.Fatalf("init: %v\n%s", err, out)
 	}
 	for _, module := range []string{"github.com/gin-gonic/gin", "gorm.io/gorm", "gorm.io/driver/postgres", "github.com/ncruces/go-sqlite3"} {
-		if !strings.Contains(out, "require "+module+" ") {
+		if !strings.Contains(out, "Require "+module+" ") {
 			t.Errorf("init printed\n%s\nwant it to report requiring %s", out, module)
 		}
 	}

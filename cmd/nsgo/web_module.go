@@ -9,8 +9,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/andybalholm/brotli"
 )
@@ -47,37 +49,129 @@ type wasmCopies struct {
 // writeWebWasmCopies leaves smaller representations beside the original
 // module: .br and .gz for servers that negotiate content encoding, and
 // .gzip or .brotli for static hosts where the loader decodes the response.
-// The module streams from path, so a large one is not held in memory.
+// Brotli and gzip run in parallel, streaming from path so large modules are
+// not held in memory.
 func writeWebWasmCopies(path, compress string) (wasmCopies, error) {
-	var copies wasmCopies
-	info, err := os.Stat(path)
+	copies, err := precompressWebFiles([]string{path}, compress)
 	if err != nil {
 		return wasmCopies{}, err
 	}
-	base := filepath.Base(path)
-	for _, encoding := range wasmEncodings {
-		static := ""
-		switch {
-		case encoding.name == "gzip" && (compress == "" || compress == "gzip"):
-			static = path + ".gzip"
-		case encoding.name == "br" && compress == "brotli":
-			static = path + ".brotli"
-		}
-		size, err := compressFile(path, info.Size(), path+encoding.extension, static, encoding.compress)
+	return copies[0], nil
+}
+
+// precompressWebFiles precompresses every file in paths with both Brotli and
+// gzip (and any configured static .gzip/.brotli copy) using a bounded worker
+// pool where each (file, encoding) pair is an independent job. On error, all
+// workers finish and any files written by this call are removed cleanly.
+func precompressWebFiles(paths []string, compress string) ([]wasmCopies, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	sizes := make([]int64, len(paths))
+	for i, path := range paths {
+		info, err := os.Stat(path)
 		if err != nil {
-			return wasmCopies{}, err
+			return nil, err
 		}
-		switch {
-		case size == 0:
-		case encoding.name == "gzip" && static != "":
-			copies.gzipPath = base + ".gzip"
-			copies.gzipSize = size
-		case encoding.name == "br" && static != "":
-			copies.brotliPath = base + ".brotli"
-			copies.brotliSize = size
+		sizes[i] = info.Size()
+	}
+
+	type compressJob struct {
+		fileIdx  int
+		encIdx   int
+		path     string
+		size     int64
+		dst      string
+		static   string
+		encoding wasmEncoding
+	}
+	jobs := make([]compressJob, 0, len(paths)*len(wasmEncodings))
+	for i, path := range paths {
+		for j, encoding := range wasmEncodings {
+			static := ""
+			switch {
+			case encoding.name == "gzip" && (compress == "" || compress == "gzip"):
+				static = path + ".gzip"
+			case encoding.name == "br" && compress == "brotli":
+				static = path + ".brotli"
+			}
+			jobs = append(jobs, compressJob{
+				fileIdx:  i,
+				encIdx:   j,
+				path:     path,
+				size:     sizes[i],
+				dst:      path + encoding.extension,
+				static:   static,
+				encoding: encoding,
+			})
 		}
 	}
-	return copies, nil
+
+	type jobResult struct {
+		size    int64
+		err     error
+		written []string
+	}
+	results := make([]jobResult, len(jobs))
+	workers := min(max(runtime.GOMAXPROCS(0), 2), len(jobs))
+	work := make(chan int, len(jobs))
+	for i := range jobs {
+		work <- i
+	}
+	close(work)
+
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			for idx := range work {
+				job := jobs[idx]
+				sz, err := compressFile(job.path, job.size, job.dst, job.static, job.encoding.compress)
+				res := jobResult{size: sz, err: err}
+				if err == nil && sz > 0 {
+					res.written = append(res.written, job.dst)
+					if job.static != "" {
+						res.written = append(res.written, job.static)
+					}
+				}
+				results[idx] = res
+			}
+		})
+	}
+	wg.Wait()
+
+	var firstErr error
+	for _, res := range results {
+		if res.err != nil {
+			firstErr = res.err
+			break
+		}
+	}
+	if firstErr != nil {
+		for _, res := range results {
+			for _, p := range res.written {
+				_ = os.Remove(p)
+			}
+		}
+		return nil, firstErr
+	}
+
+	out := make([]wasmCopies, len(paths))
+	for idx, job := range jobs {
+		sz := results[idx].size
+		if sz == 0 || job.static == "" {
+			continue
+		}
+		base := filepath.Base(job.path)
+		switch job.encoding.name {
+		case "gzip":
+			out[job.fileIdx].gzipPath = base + ".gzip"
+			out[job.fileIdx].gzipSize = sz
+		case "br":
+			out[job.fileIdx].brotliPath = base + ".brotli"
+			out[job.fileIdx].brotliSize = sz
+		}
+	}
+	return out, nil
 }
 
 // compressFile compresses src into dst, and into static when it is not
@@ -159,6 +253,9 @@ func webFiles(dir string) http.Handler {
 		}
 		for _, chunk := range chunks.Lazy {
 			chunkFiles[chunk.Wasm] = struct{}{}
+			if chunk.Dict != "" {
+				chunkFiles[chunk.Dict] = struct{}{}
+			}
 		}
 		for _, chunk := range chunks.Data {
 			chunkFiles[chunk.File] = struct{}{}
@@ -229,7 +326,11 @@ func serveEncodedWasm(w http.ResponseWriter, r *http.Request, root http.Dir) boo
 			file.Close()
 			continue
 		}
-		w.Header().Set("Content-Type", "application/wasm")
+		contentType := "application/wasm"
+		if !strings.HasSuffix(r.URL.Path, ".wasm") {
+			contentType = "application/octet-stream"
+		}
+		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Encoding", encoding.name)
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 		http.ServeContent(w, r, r.URL.Path, info.ModTime(), file)

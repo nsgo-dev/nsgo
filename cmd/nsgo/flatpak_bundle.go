@@ -35,20 +35,21 @@ func buildFlatpakBundle(ctx context.Context, p *project, dir, arch string) (stri
 		if dest != "" {
 			exported := e.data
 			if e.name == p.ID+".desktop" {
-				exported = flatpakExportedDesktop(e.data, p.ID, flatpakArch[goArchName(arch)], p.Name)
+				exported = flatpakExportedDesktop(e.data, p.ID, flatpakArch[goArchName(arch)], p.outputStem())
 			}
 			files = append(files, flatpak.Entry{Name: "files/" + dest, Data: e.data, Mode: 0o644})
 			files = append(files, flatpak.Entry{Name: "export/" + dest, Data: exported, Mode: 0o644})
 		}
 	}
-	files = append(files, flatpak.Entry{Name: "files/bin/" + p.Name, Link: "../lib/" + p.packageSlug() + "/" + p.Name, Mode: 0o777})
+	stem := p.outputStem()
+	files = append(files, flatpak.Entry{Name: "files/bin/" + stem, Link: "../lib/" + p.packageSlug() + "/" + stem, Mode: 0o777})
 	runtime := p.Linux.FlatpakRuntime
 	if runtime == "" {
 		runtime = flatpakRuntime
 	}
 	// Keyfile lists are semicolon-terminated. The bundle grants the same display/audio/network permissions as the generated builder manifest.
-	metadata := fmt.Sprintf("[Application]\nname=%s\nruntime=org.gnome.Platform/%s/%s\nsdk=org.gnome.Sdk/%s/%s\ncommand=%s\n\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;pulseaudio;\ndevices=dri;\n", flatpakKeyfileValue(p.ID), flatpakArch[goArchName(arch)], flatpakKeyfileValue(runtime), flatpakArch[goArchName(arch)], flatpakKeyfileValue(runtime), flatpakKeyfileValue(p.Name))
-	if strings.ContainsAny(p.ID+runtime+p.Name, "\x00\r\n") {
+	metadata := fmt.Sprintf("[Application]\nname=%s\nruntime=org.gnome.Platform/%s/%s\nsdk=org.gnome.Sdk/%s/%s\ncommand=%s\n\n[Context]\nshared=network;ipc;\nsockets=wayland;fallback-x11;pulseaudio;\ndevices=dri;\n", flatpakKeyfileValue(p.ID), flatpakArch[goArchName(arch)], flatpakKeyfileValue(runtime), flatpakArch[goArchName(arch)], flatpakKeyfileValue(runtime), flatpakKeyfileValue(stem))
+	if strings.ContainsAny(p.ID+runtime+stem, "\x00\r\n") {
 		return "", fmt.Errorf("Flatpak metadata contains a line break")
 	}
 	data, err := flatpak.Write(flatpak.Bundle{ID: p.ID, Arch: flatpakArch[goArchName(arch)], Branch: "stable", Metadata: metadata, Timestamp: uint64(time.Now().Unix())}, files)

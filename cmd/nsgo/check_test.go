@@ -224,7 +224,7 @@ func TestCheckAllWithMissingWatchSDK(t *testing.T) {
 		t.Fatalf("check with only watchOS missing: %v\n%s", err, out)
 	}
 	for _, name := range []string{"ios", "ios_simulator", "tvos", "tvos_simulator", "android_arm64", "web"} {
-		if !strings.Contains(out, "vetted for "+name) {
+		if !strings.Contains(out, "Vetted for "+name) {
 			t.Errorf("did not vet available %s:\n%s", name, out)
 		}
 	}
@@ -246,7 +246,7 @@ func TestCheckAllWithoutXcode(t *testing.T) {
 		t.Fatalf("check all without Xcode: %v\n%s", err, out)
 	}
 	for _, name := range []string{"macos_arm64", "macos_x64", "windows_arm64", "windows_x64", "linux_arm64", "linux_x64", "android_arm64", "web"} {
-		if !strings.Contains(out, "vetted for "+name) {
+		if !strings.Contains(out, "Vetted for "+name) {
 			t.Errorf("did not vet %s:\n%s", name, out)
 		}
 	}
@@ -275,7 +275,7 @@ func TestCheckExplicitAppleWithoutXcode(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "Xcode") {
 				t.Fatalf("explicit Apple target: %v\n%s", err, out)
 			}
-			if strings.Contains(target, "all") && !strings.Contains(out, "vetted for web") {
+			if strings.Contains(target, "all") && !strings.Contains(out, "Vetted for web") {
 				t.Errorf("an explicit unavailable target prevented later checks:\n%s", out)
 			}
 			if target == "ios,tvos" && (!strings.Contains(err.Error(), "iOS") || !strings.Contains(err.Error(), "tvOS")) {
@@ -310,7 +310,7 @@ func TestCheckTargetFailuresContinue(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "missingWindowsValue") || !strings.Contains(err.Error(), "windows_arm64") {
 			t.Fatalf("-jobs %d: target vet error was lost: %v\n%s", jobs, err, out)
 		}
-		if !strings.Contains(out, "vetted for web") {
+		if !strings.Contains(out, "Vetted for web") {
 			t.Errorf("-jobs %d: a failed vet prevented the following target:\n%s", jobs, out)
 		}
 	}
@@ -327,20 +327,20 @@ func TestCheckTargetEmptyPackageSets(t *testing.T) {
 	}{
 		{
 			name: "mixed", targets: "linux,web", web: noPackages,
-			wantLines: []string{"vetted for linux_arm64", "vetted for linux_x64", "skipped web: no packages match ./... under the build constraints"},
-			neverSays: "vetted for web",
+			wantLines: []string{"Vetted for linux_arm64", "Vetted for linux_x64", "skipped web: no packages match ./... under the build constraints"},
+			neverSays: "Vetted for web",
 		},
 		{
 			name: "all empty", targets: "web,linux", linux: noPackages, web: noPackages,
 			wantError: "nothing was vetted",
 			wantLines: []string{"skipped web, linux_arm64, linux_x64: no packages match ./... under the build constraints"},
-			neverSays: "vetted for ",
+			neverSays: "Vetted for ",
 		},
 		{
 			name: "additional diagnostic", targets: "web,linux_arm64",
 			web:       noPackages + "broken.go:4:9: undefined: missing\n",
 			wantError: "web: go vet failed\n" + noPackages + "broken.go:4:9: undefined: missing",
-			wantLines: []string{"vetted for linux_arm64"}, neverSays: "skipped web",
+			wantLines: []string{"Vetted for linux_arm64"}, neverSays: "skipped web",
 		},
 		{
 			name: "missing SDKs and empty web", targets: "web,all", web: noPackages, noXcode: true,
@@ -349,7 +349,7 @@ func TestCheckTargetEmptyPackageSets(t *testing.T) {
 				"skipped ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator:",
 				"Xcode",
 			},
-			neverSays: "vetted for web",
+			neverSays: "Vetted for web",
 		},
 	}
 	for _, tc := range tests {
@@ -384,7 +384,7 @@ func TestCheckTargetEmptyPackageSets(t *testing.T) {
 			}
 			rest := out
 			for _, want := range tc.wantLines {
-				if strings.HasPrefix(want, "vetted for ") {
+				if strings.HasPrefix(want, "Vetted for ") {
 					if !strings.Contains(out, want) {
 						t.Fatalf("missing %q:\n%s", want, out)
 					}
@@ -414,7 +414,7 @@ func TestCheckTargetSkipsRealBuildConstraints(t *testing.T) {
 	})
 	var err error
 	out := captureStderr(t, func() { err = check(t.Context(), p, "linux,web", 0) })
-	if err != nil || !strings.Contains(out, "vetted for linux_arm64") || !strings.Contains(out, "skipped web: no packages match ./...") {
+	if err != nil || !strings.Contains(out, "Vetted for linux_arm64") || !strings.Contains(out, "skipped web: no packages match ./...") {
 		t.Fatalf("check did not vet the Linux-only package and skip web: %v\n%s", err, out)
 	}
 }
@@ -433,7 +433,7 @@ func TestCheckBareOSTarget(t *testing.T) {
 			t.Fatalf("check %q: %v\n%s", target, err, out)
 		}
 		for _, name := range []string{target + "_arm64", target + "_x64"} {
-			if !strings.Contains(out, "vetted for "+name) {
+			if !strings.Contains(out, "Vetted for "+name) {
 				t.Errorf("check %q did not vet %s:\n%s", target, name, out)
 			}
 		}
@@ -459,7 +459,7 @@ func TestCheckTargetSkipsTheHostVet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("check -target web vetted the host: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "vetted for web") || strings.Contains(out, "✓ vetted\n") {
+	if !strings.Contains(out, "Vetted for web") || strings.Contains(out, "✓ Vetted\n") {
 		t.Errorf("check -target web did not vet web alone:\n%s", out)
 	}
 }

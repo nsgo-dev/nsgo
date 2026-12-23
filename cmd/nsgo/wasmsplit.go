@@ -114,6 +114,75 @@ type webWasmChunkFile struct {
 	WasmSize   int64  `json:"wasmSize"`
 	WasmGzip   string `json:"wasmGzip,omitempty"`
 	WasmBrotli string `json:"wasmBrotli,omitempty"`
+	Dict       string `json:"dict,omitempty"`
+	DictGzip   string `json:"dictGzip,omitempty"`
+	DictBrotli string `json:"dictBrotli,omitempty"`
+}
+
+const woffChunkName = "woff"
+
+// woffLazyChunkSpec describes the automatic on-demand WebAssembly chunk
+// holding NSGo's WOFF/WOFF2 font decoder and Brotli decompressor when a web
+// app ships no WOFF font at startup.
+func woffLazyChunkSpec() wasmsplit.LazyChunkSpec {
+	return wasmsplit.LazyChunkSpec{
+		Name:     woffChunkName,
+		Packages: []string{"github.com/nsgo-dev/nsgo/internal/brotli"},
+		Symbols: []string{
+			"github.com/nsgo-dev/nsgo/internal/driver.DecodeWOFF",
+			"github.com/nsgo-dev/nsgo/internal/driver.decodeWOFF2",
+			"github.com/nsgo-dev/nsgo/internal/driver.buildWOFF2Font",
+			"github.com/nsgo-dev/nsgo/internal/driver.reconstructWOFF2Glyf",
+			"github.com/nsgo-dev/nsgo/internal/driver.reconstructWOFF2Hmtx",
+			"github.com/nsgo-dev/nsgo/internal/driver.woff2Trailer",
+			"github.com/nsgo-dev/nsgo/internal/driver.woff2Read255UInt16",
+			"github.com/nsgo-dev/nsgo/internal/driver.woff2ReadBase128",
+		},
+	}
+}
+
+func hasLazyChunkSpec(specs []wasmsplit.LazyChunkSpec, name string) bool {
+	for _, s := range specs {
+		if s.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// webHasShippedWOFF reports whether p's resources directory contains a WOFF 1.0
+// or WOFF2 font (detected by extension or "wOFF"/"wOF2" signature). Apps that
+// ship a WOFF font keep the decoder in their primary module so startup needs
+// no extra round trip.
+func webHasShippedWOFF(p *project) bool {
+	if p == nil || p.Dir == "" {
+		return false
+	}
+	root := p.resourceRoot()
+	found := false
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		switch strings.ToLower(filepath.Ext(d.Name())) {
+		case ".woff", ".woff2":
+			found = true
+			return fs.SkipAll
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+		var hdr [4]byte
+		n, _ := f.Read(hdr[:])
+		_ = f.Close()
+		if n == 4 && (string(hdr[:]) == "wOFF" || string(hdr[:]) == "wOF2") {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 type webDataChunkFile struct {
@@ -373,6 +442,36 @@ func shouldSplitWeb(p *project, lazySpecs []wasmsplit.LazyChunkSpec) bool {
 		return true
 	}
 	return len(lazySpecs) > 0 || p.Wasm.MaxChunkBytes > 0 || p.Wasm.ExternalizeData
+}
+
+// wasmExecWithSplitFallback extends Go's wasm_exec.js so hosts that instantiate
+// a split primary module directly with go.importObject (without nsgo.js, such
+// as loaderless hosts and dedicated web workers) supply the __nsgo.unloadedTrap
+// import required by the split primary module. nsgo.js still overrides __nsgo
+// with the full trap-table diagnostic handler when it mounts the app.
+func wasmExecWithSplitFallback(js []byte) []byte {
+	const suffix = `
+;(() => {
+	const BaseGo = globalThis.Go;
+	if (typeof BaseGo !== "function") return;
+	globalThis.Go = class extends BaseGo {
+		constructor(...args) {
+			super(...args);
+			if (this.importObject && !this.importObject.__nsgo) {
+				this.importObject.__nsgo = {
+					unloadedTrap(slot) {
+						console.error("nsgo: called function in unloaded wasm chunk (slot " + slot + ")");
+					},
+				};
+			}
+		}
+	};
+})();
+`
+	out := make([]byte, 0, len(js)+len(suffix))
+	out = append(out, js...)
+	out = append(out, suffix...)
+	return out
 }
 
 // shouldSplitMiniProgram reports whether a mini program build should split

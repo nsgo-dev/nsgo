@@ -505,3 +505,86 @@ func TestDevServerHeadersOnTheAppOnly(t *testing.T) {
 		t.Errorf("GET / after nsgo.yaml dropped dev.headers: Content-Security-Policy %q", got)
 	}
 }
+
+func TestDevIgnoreWatchPaths(t *testing.T) {
+	root := t.TempDir()
+	appDir := filepath.Join(root, "app")
+	sharedDir := filepath.Join(root, "shared")
+	shared2Dir := filepath.Join(root, "shared2")
+	for _, d := range []string{appDir, sharedDir, shared2Dir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	canonRoot := normalizeWatchPath(root)
+	ignored := ignoredWatchPaths([]string{"../shared", "../generated/types"}, appDir)
+	want := []string{
+		filepath.Join(canonRoot, "shared"),
+		filepath.Join(canonRoot, "generated", "types"),
+	}
+	if !slices.Equal(ignored, want) {
+		t.Fatalf("ignoredWatchPaths = %q, want %q", ignored, want)
+	}
+
+	writeFiles(t, appDir, map[string]string{"main.go": "package main\n"})
+	writeFiles(t, sharedDir, map[string]string{"lib.go": "package shared\n"})
+	writeFiles(t, shared2Dir, map[string]string{"keep.go": "package shared2\n"})
+
+	dirs := []string{appDir, sharedDir, shared2Dir}
+	before := scanWithIgnore(dirs, ignored)
+	beforeStats := scanFileStatsWithIgnore(dirs, ignored)
+	if _, ok := beforeStats[filepath.Join(sharedDir, "lib.go")]; ok {
+		t.Fatal("ignored sibling file appeared in scanFileStatsWithIgnore")
+	}
+	if _, ok := beforeStats[filepath.Join(shared2Dir, "keep.go")]; !ok {
+		t.Fatal("shared2 sibling was falsely ignored by ../shared prefix")
+	}
+
+	// Mutating an ignored sibling does not change the scan fingerprint.
+	writeFiles(t, sharedDir, map[string]string{"lib.go": "package shared\n// updated\n"})
+	if after := scanWithIgnore(dirs, ignored); after != before {
+		t.Fatalf("ignored sibling edit changed fingerprint:\nbefore: %s\nafter:  %s", before, after)
+	}
+
+	// Creating a file inside a previously non-existent ignored directory stays ignored.
+	genDir := filepath.Join(root, "generated", "types")
+	if err := os.MkdirAll(genDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, genDir, map[string]string{"gen.go": "package types\n"})
+	if after := scanWithIgnore(append(dirs, genDir), ignored); after != before {
+		t.Fatalf("newly created ignored dir changed fingerprint:\nbefore: %s\nafter:  %s", before, after)
+	}
+
+	// Editing an unignored file changes the fingerprint.
+	writeFiles(t, shared2Dir, map[string]string{"keep.go": "package shared2\n// edited\n"})
+	if after := scanWithIgnore(dirs, ignored); after == before {
+		t.Fatal("unignored sibling edit did not change fingerprint")
+	}
+
+	// embedMatchesWithIgnore skips ignored files.
+	embedDir := filepath.Join(appDir, "assets")
+	if err := os.MkdirAll(embedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, embedDir, map[string]string{"keep.txt": "a", "skip.txt": "b"})
+	embedIgnored := ignoredWatchPaths([]string{"assets/skip.txt"}, appDir)
+	gotEmbed := embedMatchesWithIgnore([]string{filepath.Join(embedDir, "*")}, embedIgnored)
+	if !strings.Contains(gotEmbed, "keep.txt") || strings.Contains(gotEmbed, "skip.txt") {
+		t.Fatalf("embedMatchesWithIgnore = %q", gotEmbed)
+	}
+
+	// CLI -ignore flag appends to dev.ignore and rejects empty entries.
+	fs := flag.NewFlagSet("dev", flag.ContinueOnError)
+	f := bindDevFlags(fs)
+	if err := fs.Parse([]string{"-ignore", sharedDir, "-ignore", genDir}); err != nil {
+		t.Fatal(err)
+	}
+	p := &project{Dir: appDir, Name: "Demo"}
+	if err := f.apply(p); err != nil {
+		t.Fatalf("apply -ignore: %v", err)
+	}
+	if len(p.Dev.Ignore) != 2 {
+		t.Fatalf("Dev.Ignore = %q, want 2 entries", p.Dev.Ignore)
+	}
+}

@@ -21,6 +21,19 @@ func writeYAML(t *testing.T, dir, content string) {
 	}
 }
 
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		full := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func testPublicKey(t *testing.T) string {
 	t.Helper()
 	key, err := updatekey.Generate(updatekey.Ed25519)
@@ -1571,5 +1584,116 @@ func TestAndroidIconBackgroundColorErrorNamesKey(t *testing.T) {
 				t.Fatalf("Load error = %q, want prefix %q", err.Error(), "nsgo.yaml: "+tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadSVGIcons(t *testing.T) {
+	const sampleSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#c00"/></svg>`
+
+	t.Run("explicit icon.svg and per-target SVG icons", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"assets/logo.svg":    sampleSVG,
+			"assets/win.svg":     sampleSVG,
+			"assets/linux.svg":   sampleSVG,
+			"assets/tv.svg":      sampleSVG,
+			"assets/watch.svg":   sampleSVG,
+			"assets/android.svg": sampleSVG,
+			"assets/dev.svg":     sampleSVG,
+			"assets/dmg.svg":     sampleSVG,
+			"assets/setup.svg":   sampleSVG,
+			"assets/doc.svg":     sampleSVG,
+		})
+		writeYAML(t, dir, `name: Demo
+icon:
+  svg: assets/logo.svg
+  windows: assets/win.svg
+  linux: assets/linux.svg
+  tvos: assets/tv.svg
+  watchos: assets/watch.svg
+  android:
+    png: assets/android.svg
+dev:
+  icon:
+    svg: assets/dev.svg
+macos:
+  dmg_icon: assets/dmg.svg
+windows:
+  installer_icon: assets/setup.svg
+file_types:
+  - name: Doc
+    extensions: [doc]
+    icon: assets/doc.svg
+`)
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got, want := cfg.Icon.SVG, filepath.Join(dir, "assets", "logo.svg"); got != want {
+			t.Errorf("Icon.SVG = %q, want %q", got, want)
+		}
+		if cfg.Icon.PNG != "" {
+			t.Errorf("Icon.PNG = %q, want empty", cfg.Icon.PNG)
+		}
+		if got, want := cfg.Dev.Icon.SVG, filepath.Join(dir, "assets", "dev.svg"); got != want {
+			t.Errorf("Dev.Icon.SVG = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("auto-discovers assets/Icon.svg when Icon.png is absent", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{"assets/Icon.svg": sampleSVG})
+		writeYAML(t, dir, "name: Demo\n")
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got, want := cfg.Icon.SVG, filepath.Join(dir, "assets", "Icon.svg"); got != want {
+			t.Errorf("Icon.SVG = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("rejects setting both png and svg", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"assets/Icon.png": "png",
+			"assets/Icon.svg": sampleSVG,
+		})
+		writeYAML(t, dir, "name: Demo\nicon:\n  png: assets/Icon.png\n  svg: assets/Icon.svg\n")
+		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "set png or svg, not both") {
+			t.Fatalf("Load error = %v, want conflict error", err)
+		}
+	})
+
+	t.Run("rejects non-svg extension in icon.svg", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{"assets/Icon.png": "png"})
+		writeYAML(t, dir, "name: Demo\nicon:\n  svg: assets/Icon.png\n")
+		if _, err := project.Load(dir); err == nil || !strings.Contains(err.Error(), "is not an .svg") {
+			t.Fatalf("Load error = %v, want .svg error", err)
+		}
+	})
+}
+
+func TestLoadDevIgnore(t *testing.T) {
+	root := t.TempDir()
+	appDir := filepath.Join(root, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	absPath := filepath.Join(root, "external")
+	writeYAML(t, appDir, "name: Demo\ndev:\n  ignore:\n    - ../shared\n    - "+absPath+"\n")
+	cfg, err := project.Load(appDir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []string{filepath.Join(root, "shared"), absPath}
+	if !slices.Equal(cfg.Dev.Ignore, want) {
+		t.Fatalf("Dev.Ignore = %q, want %q", cfg.Dev.Ignore, want)
+	}
+
+	writeYAML(t, appDir, "name: Demo\ndev:\n  ignore:\n    - \"  \"\n")
+	if _, err := project.Load(appDir); err == nil || !strings.Contains(err.Error(), "dev.ignore entry 1 is empty") {
+		t.Fatalf("empty dev.ignore error = %v", err)
 	}
 }

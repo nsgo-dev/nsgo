@@ -25,6 +25,7 @@ import (
 	"text/template"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	"github.com/nsgo-dev/nsgo/image/svg"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
@@ -46,6 +47,11 @@ func (p *project) useDevIcons() {
 	}
 	if p.Dev.Icon.PNG != "" {
 		p.Icon.PNG = p.Dev.Icon.PNG
+		p.Icon.SVG = ""
+	}
+	if p.Dev.Icon.SVG != "" {
+		p.Icon.SVG = p.Dev.Icon.SVG
+		p.Icon.PNG = ""
 	}
 	if p.Dev.Icon.TVOS != "" {
 		p.Icon.TVOS = p.Dev.Icon.TVOS
@@ -58,9 +64,17 @@ func (p *project) useDevIcons() {
 	}
 }
 
-// iconImage decodes the project's PNG icon, nil when it has none.
+// defaultIconPath returns the project's shared PNG or SVG icon path, or "".
+func (p *project) defaultIconPath() string {
+	if p.Icon.PNG != "" {
+		return p.Icon.PNG
+	}
+	return p.Icon.SVG
+}
+
+// iconImage decodes the project's shared PNG or SVG icon, nil when it has none.
 func (p *project) iconImage() (image.Image, error) {
-	return readOptionalIcon(p.Icon.PNG)
+	return readOptionalIcon(p.defaultIconPath())
 }
 
 func (p *project) windowsIconImage() (image.Image, error) {
@@ -168,9 +182,21 @@ func readSquareIcon(path string) (image.Image, error) {
 	return img, nil
 }
 
-// readIcon decodes a PNG icon of any shape, such as the wide art an Apple
-// TV's icon fills with.
+// readIcon decodes a PNG or SVG icon of any shape, such as the wide art an
+// Apple TV's icon fills with. SVG icons are rasterized in pure Go onto a
+// 1024×1024 canvas, centered uniformly without stretching and preserving alpha.
 func readIcon(path string) (image.Image, error) {
+	if strings.EqualFold(filepath.Ext(path), ".svg") {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		img, err := svg.Rasterize(src, 1024, 1024)
+		if err != nil {
+			return nil, fmt.Errorf("icon %s: %w", rel(path), err)
+		}
+		return img, nil
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -202,6 +228,9 @@ func scaled(img image.Image, size int) *image.NRGBA {
 // It reads the common formats directly, so a pixel does not allocate.
 func premultipliedAt(img image.Image, x, y int) (r, g, b, a uint32) {
 	switch m := img.(type) {
+	case *image.RGBA:
+		i := m.PixOffset(x, y)
+		return color.RGBA{R: m.Pix[i], G: m.Pix[i+1], B: m.Pix[i+2], A: m.Pix[i+3]}.RGBA()
 	case *image.NRGBA:
 		i := m.PixOffset(x, y)
 		return color.NRGBA{R: m.Pix[i], G: m.Pix[i+1], B: m.Pix[i+2], A: m.Pix[i+3]}.RGBA()
@@ -277,9 +306,9 @@ func writeMacIcon(ctx context.Context, p *project, resources string) (string, er
 			return "", err
 		}
 		if img == nil {
-			return "", fmt.Errorf("the Icon Composer app icon needs Xcode 26 or later; provide %s or a PNG icon", rel(fallback))
+			return "", fmt.Errorf("the Icon Composer app icon needs Xcode 26 or later; provide %s or a PNG/SVG icon", rel(fallback))
 		}
-		warnIn(ctx, "Xcode's actool does not support Icon Composer icons; using %s instead of %s", rel(p.Icon.PNG), rel(p.Icon.Apple))
+		warnIn(ctx, "Xcode's actool does not support Icon Composer icons; using %s instead of %s", rel(p.defaultIconPath()), rel(p.Icon.Apple))
 		return iconFilePlist, os.WriteFile(filepath.Join(resources, "AppIcon.icns"), icns(img), 0o644)
 	case ".icns":
 		data, err := os.ReadFile(p.Icon.Apple)
@@ -456,7 +485,7 @@ func writeTVOSIcon(ctx context.Context, p *project, app, sdk string) (string, er
 	}
 	icon := p.Icon.TVOS
 	if icon == "" {
-		icon = p.Icon.PNG
+		icon = p.defaultIconPath()
 	}
 	switch filepath.Ext(icon) {
 	case "":
@@ -928,7 +957,7 @@ func writeLinuxIcon(p *project, dir string) error {
 			return err
 		}
 	}
-	desktop, err := p.linuxDesktopEntry(p.Name, types)
+	desktop, err := p.linuxDesktopEntry(p.outputStem(), types)
 	if err != nil {
 		return err
 	}

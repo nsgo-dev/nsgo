@@ -23,7 +23,7 @@ func windowsPortableName(p *project, arch string) string {
 
 // releaseWindowsPortable copies the app's executable from dir, its package, into the releases directory as windowsPortableName, for a copy run where the user put it to update itself from. The package must be the executable alone: a portable copy has nothing beside it. Its license notices are inside it (buildOverlayWith).
 func releaseWindowsPortable(p *project, dir, arch string) (string, error) {
-	exe := p.Name + ".exe"
+	exe := p.outputStem() + ".exe"
 	if err := validateWindowsFileName(exe); err != nil {
 		return "", err
 	}
@@ -77,13 +77,13 @@ func windowsInstallerPlan(_ context.Context, p *project, dir, arch string) (*win
 		return nil, err
 	}
 	d := &windowsInstallerData{
-		Name: name, Version: p.Version, Exe: p.Name + ".exe", Output: windowsSetupName(p, arch),
+		Name: name, Version: p.Version, Exe: p.outputStem() + ".exe", Output: windowsSetupName(p, arch),
 		UninstallKey: `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + p.ID,
 		Publisher:    p.windowsPublisher(),
 		ARM64:        arch == "arm64",
 		Command:      p.windowsCommandLine() || p.windowsPath(),
 		// An earlier build's NSIS script and this app's setups stay out; the app's own programs named *-setup.exe go in.
-		Excludes: []string{p.Name + ".nsi", p.packageSlug() + "-*-windows-*-setup.exe"},
+		Excludes: []string{p.outputStem() + ".nsi", p.packageSlug() + "-*-windows-*-setup.exe"},
 	}
 	d.URLSchemes = p.URLSchemes
 	for _, f := range p.FileTypes {

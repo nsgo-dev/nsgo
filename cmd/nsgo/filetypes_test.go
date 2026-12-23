@@ -68,7 +68,7 @@ func TestFileTypesAreChecked(t *testing.T) {
 		"- name: Flow":                                                      "extensions is required",
 		"- extensions: [flow]":                                              "name is required",
 		"- name: Flow\n  extensions: [flow]\n  role: owner":                 "role is \"owner\"",
-		"- name: Flow\n  extensions: [flow]\n  icon: flow.svg":              "neither an .icns nor a .png",
+		"- name: Flow\n  extensions: [flow]\n  icon: flow.gif":              "neither an .icns, a .png nor an .svg",
 		"- name: A\n  extensions: [flow]\n- name: B\n  extensions: [flow]":  "listed twice",
 		"- name: Flow\n  extensions: [flow]\n  mime: [video/*]":             "not a media type",
 		"- name: Flow\n  extensions: [flow]\n  mime: ['video/mp4;foo=bar']": "not a media type",

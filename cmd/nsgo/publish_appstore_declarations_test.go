@@ -698,7 +698,7 @@ func TestAppStoreDeclarationsOfflineDryRunNeedsNoCredentials(t *testing.T) {
 			t.Fatalf("offline dry-run with listings + declarations failed: %v", err)
 		}
 	})
-	if !strings.Contains(out, "validated App Store declarations") {
+	if !strings.Contains(out, "Validated App Store declarations") {
 		t.Errorf("expected declarations validation summary in output:\n%s", out)
 	}
 }

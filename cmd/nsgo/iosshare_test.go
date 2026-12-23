@@ -249,14 +249,13 @@ func TestIOSShareProfileMustGrantItsBundleAndGroup(t *testing.T) {
 			}
 			p := &project{ID: "dev.example.app"}
 			p.Sign.ShareProfile = filepath.Join(t.TempDir(), "Share.mobileprovision")
-			if err := os.WriteFile(p.Sign.ShareProfile, []byte("fixture profile"), 0o600); err != nil {
+			profileXML := encodePlist(map[string]any{"Entitlements": map[string]any{"application-identifier": tc.id, "com.apple.security.application-groups": tc.groups}})
+			if err := os.WriteFile(p.Sign.ShareProfile, buildTestCMSDefinite(profileXML), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			signed := false
 			ctx := withProcessRunner(t, func(_ context.Context, c processCommand) ([]byte, error) {
 				switch c.name {
-				case "security":
-					return encodePlist(map[string]any{"Entitlements": map[string]any{"application-identifier": tc.id, "com.apple.security.application-groups": tc.groups}}), nil
 				case "codesign":
 					signed = true
 					if !tc.valid {

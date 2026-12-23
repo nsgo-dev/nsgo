@@ -1299,18 +1299,16 @@ func applyAppleSigningPlan(ctx context.Context, p *project, plan *appleSigningPl
 
 // decodeProfilePlistPure extracts and decodes the XML property list from
 // either a plain XML plist or a CMS-signed Apple provisioning profile without
-// shelling out to macOS's security command, so profile inspection runs on
-// Linux and Windows as well as macOS.
+// shelling out to macOS's security command or importing signer certificates,
+// so profile inspection runs on Linux, Windows and locked-keychain macOS hosts.
 func decodeProfilePlistPure(data []byte) (map[string]any, error) {
-	trimmed := bytes.TrimSpace(data)
-	plistBytes := trimmed
-	if !bytes.HasPrefix(trimmed, []byte("<?xml")) {
-		start := bytes.Index(data, []byte("<?xml"))
-		end := bytes.LastIndex(data, []byte("</plist>"))
-		if start < 0 || end < start {
-			return nil, errors.New("provisioning profile contains no XML property list")
+	plistBytes := bytes.TrimSpace(data)
+	if !bytes.HasPrefix(plistBytes, []byte("<?xml")) {
+		content, ok := cmsSignedContent(data)
+		if !ok {
+			return nil, errors.New("cannot read provisioning profile: invalid CMS SignedData")
 		}
-		plistBytes = data[start : end+len("</plist>")]
+		plistBytes = content
 	}
 	v, err := decodePlist(plistBytes)
 	if err != nil {

@@ -275,9 +275,10 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 			}
 			dirs, watched = p.pluginWatches(ctx, dirs)
 		}
-		goFP := scan(dirs) + embedMatches(globs)
+		ignored := ignoredWatchPaths(p.Dev.Ignore, p.Dir)
+		goFP := scanWithIgnore(dirs, ignored) + embedMatchesWithIgnore(globs, ignored)
 		scanBuild := func() string {
-			files := scan(dirs) + embedMatches(globs)
+			files := scanWithIgnore(dirs, ignored) + embedMatchesWithIgnore(globs, ignored)
 			if s.watch != nil {
 				files += s.watch(p)
 			}
@@ -436,7 +437,7 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 			}
 		}
 		first = false
-		nextTrigger, reason := waitForChange(ctx, p, srv, scanBuild, watched, fingerprint, proc.exited)
+		nextTrigger, reason := waitForChange(ctx, p, srv, scanBuild, watched, ignored, fingerprint, proc.exited)
 		if reason != nil {
 			return *reason
 		}
@@ -550,12 +551,12 @@ func checkDevAppArgs(p *project, opts devOptions) error {
 //
 // A change of the files a plugin reloads alone builds no Go: the plugin
 // gives the running apps what changed (reloadPlugin).
-func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild func() string, watched []*watchedPlugin, fingerprint string, exited chan error) (devReloadTrigger, *error) {
+func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild func() string, watched []*watchedPlugin, ignored []string, fingerprint string, exited chan error) (devReloadTrigger, *error) {
 	tick := time.NewTicker(75 * time.Millisecond)
 	defer tick.Stop()
 	last := make([]string, len(watched))
 	for i, w := range watched {
-		last[i] = scan(w.files)
+		last[i] = scanWithIgnore(w.files, ignored)
 	}
 	for {
 		select {
@@ -578,8 +579,8 @@ func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild fu
 				return devReloadTrigger{kind: "file", detectedAt: detected, settledAt: time.Now()}, nil
 			}
 			for i, w := range watched {
-				if now := scan(w.files); now != last[i] {
-					last[i] = settled(w.files, now)
+				if now := scanWithIgnore(w.files, ignored); now != last[i] {
+					last[i] = settledWithIgnore(w.files, ignored, now)
 					if changed := w.changed(); len(changed) > 0 {
 						p.reloadPlugin(ctx, srv, w, changed)
 					}
@@ -592,9 +593,13 @@ func waitForChange(ctx context.Context, p *project, srv *devServer, scanBuild fu
 // settled waits until the files listed stop changing, as an editor or a
 // copy writes them, and returns their fingerprint then.
 func settled(files []string, last string) string {
+	return settledWithIgnore(files, nil, last)
+}
+
+func settledWithIgnore(files, ignored []string, last string) string {
 	for range 20 {
 		time.Sleep(100 * time.Millisecond)
-		now := scan(files)
+		now := scanWithIgnore(files, ignored)
 		if now == last {
 			break
 		}
@@ -1256,12 +1261,101 @@ func embedGlobs(pkgs []goPackage) []string {
 	return globs
 }
 
+// normalizeWatchPath cleans path and resolves symlinks on the longest existing
+// ancestor prefix, keeping any tail components that do not exist yet. That lets
+// ignored sibling or generated paths match canonical watcher paths even before
+// they are created on disk.
+func normalizeWatchPath(path string) string {
+	cleaned := filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return resolved
+	}
+	var tail []string
+	cur := cleaned
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return cleaned
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for _, t := range slices.Backward(tail) {
+				resolved = filepath.Join(resolved, t)
+			}
+			return resolved
+		}
+	}
+}
+
+// ignoredWatchPaths returns normalized absolute paths for ignore entries:
+// relative entries resolve against dir (the app's directory), including
+// siblings reached with "..", and absolute entries normalize as they are.
+func ignoredWatchPaths(ignore []string, dir string) []string {
+	if len(ignore) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ignore))
+	for _, entry := range ignore {
+		if strings.TrimSpace(entry) == "" {
+			continue
+		}
+		path := entry
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		norm := normalizeWatchPath(path)
+		if !slices.Contains(out, norm) {
+			out = append(out, norm)
+		}
+	}
+	return out
+}
+
+func watchPathHasPrefix(path, prefix string) bool {
+	if runtime.GOOS == "windows" {
+		if strings.EqualFold(path, prefix) {
+			return true
+		}
+		if len(path) <= len(prefix) {
+			return false
+		}
+		return strings.EqualFold(path[:len(prefix)], prefix) &&
+			(path[len(prefix)] == filepath.Separator || path[len(prefix)] == '/')
+	}
+	if path == prefix {
+		return true
+	}
+	if strings.HasSuffix(prefix, string(filepath.Separator)) {
+		return strings.HasPrefix(path, prefix)
+	}
+	return strings.HasPrefix(path, prefix+string(filepath.Separator))
+}
+
+func isWatchPathIgnored(path string, ignored []string) bool {
+	if len(ignored) == 0 {
+		return false
+	}
+	cleaned := filepath.Clean(path)
+	norm := normalizeWatchPath(cleaned)
+	for _, ign := range ignored {
+		if watchPathHasPrefix(cleaned, ign) || (norm != cleaned && watchPathHasPrefix(norm, ign)) {
+			return true
+		}
+	}
+	return false
+}
+
 // embedMatches returns the names of the files the globs match now, which
 // scan's listing of the files embedded at the last build misses when a
 // new one appears: a directory matched holds its tree, but for names
 // starting with . or _ unless the pattern starts with all:, as go:embed
 // reads them.
 func embedMatches(globs []string) string {
+	return embedMatchesWithIgnore(globs, nil)
+}
+
+func embedMatchesWithIgnore(globs, ignored []string) string {
 	var b strings.Builder
 	for _, glob := range globs {
 		glob, all := strings.CutPrefix(glob, "all:")
@@ -1269,6 +1363,12 @@ func embedMatches(globs []string) string {
 		for _, match := range matches {
 			filepath.WalkDir(match, func(path string, d os.DirEntry, err error) error {
 				if err != nil {
+					return nil
+				}
+				if isWatchPathIgnored(path, ignored) {
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
 					return nil
 				}
 				if name := d.Name(); path != match && !all && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
@@ -1292,8 +1392,15 @@ func embedMatches(globs []string) string {
 // each file listed. Test files are left out, as no build of the app reads
 // them: writing one, as nsgo mcp's export does, restarts nothing.
 func scan(dirs []string) string {
+	return scanWithIgnore(dirs, nil)
+}
+
+func scanWithIgnore(dirs, ignored []string) string {
 	var b strings.Builder
 	for _, dir := range dirs {
+		if isWatchPathIgnored(dir, ignored) {
+			continue
+		}
 		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
 			fmt.Fprintf(&b, "%s %d %d\n", dir, info.Size(), info.ModTime().UnixNano())
 			continue
@@ -1302,6 +1409,10 @@ func scan(dirs []string) string {
 		for _, e := range entries {
 			name := e.Name()
 			if e.IsDir() || strings.HasSuffix(name, "_test.go") || !(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".yaml") || name == "go.mod" || name == "go.sum") {
+				continue
+			}
+			full := filepath.Join(dir, name)
+			if isWatchPathIgnored(full, ignored) {
 				continue
 			}
 			if info, err := e.Info(); err == nil {
@@ -1339,9 +1450,10 @@ type devGraphSnapshot struct {
 
 func devProjectMeta(p *project) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%q\x00%q\x00%q\x00%q\x00%q\x00%q\x00%t\x00%t\x00%t\x00%t\x00",
+	fmt.Fprintf(&b, "%q\x00%q\x00%q\x00%q\x00%q\x00%q\x00%q\x00%t\x00%t\x00%t\x00%t\x00",
 		p.Dir, p.Dev.Target, p.I18n.Dir, p.I18n.Source, p.I18n.Coverage,
-		strings.Join(p.Build.Tags, ","), p.Release, p.devDebug, p.devAutomation, hasCatalogs(p.I18n.Dir))
+		strings.Join(p.Build.Tags, ","), strings.Join(p.Dev.Ignore, "\x00"),
+		p.Release, p.devDebug, p.devAutomation, hasCatalogs(p.I18n.Dir))
 	if data, err := os.ReadFile(filepath.Join(p.Dir, manifestFileName)); err == nil {
 		sum := sha256.Sum256(data)
 		b.WriteString(hex.EncodeToString(sum[:]))
@@ -1350,8 +1462,15 @@ func devProjectMeta(p *project) string {
 }
 
 func scanFileStats(dirs []string) map[string]fileStatEntry {
+	return scanFileStatsWithIgnore(dirs, nil)
+}
+
+func scanFileStatsWithIgnore(dirs, ignored []string) map[string]fileStatEntry {
 	stats := make(map[string]fileStatEntry, len(dirs)*4)
 	for _, dir := range dirs {
+		if isWatchPathIgnored(dir, ignored) {
+			continue
+		}
 		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
 			stats[dir] = fileStatEntry{size: info.Size(), modTime: info.ModTime().UnixNano()}
 			continue
@@ -1362,8 +1481,12 @@ func scanFileStats(dirs []string) map[string]fileStatEntry {
 			if e.IsDir() || strings.HasSuffix(name, "_test.go") || !(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".yaml") || name == "go.mod" || name == "go.sum") {
 				continue
 			}
+			full := filepath.Join(dir, name)
+			if isWatchPathIgnored(full, ignored) {
+				continue
+			}
 			if info, err := e.Info(); err == nil {
-				stats[filepath.Join(dir, name)] = fileStatEntry{size: info.Size(), modTime: info.ModTime().UnixNano()}
+				stats[full] = fileStatEntry{size: info.Size(), modTime: info.ModTime().UnixNano()}
 			}
 		}
 	}
@@ -1411,7 +1534,8 @@ func goFileHeaderDigest(path string, st fileStatEntry, cache map[fileStatKey]str
 }
 
 func newDevGraphSnapshot(p *project, s session, pkgs []goPackage, dirs, globs []string, watched []*watchedPlugin, headerCache map[fileStatKey]string) *devGraphSnapshot {
-	stats := scanFileStats(dirs)
+	ignored := ignoredWatchPaths(p.Dev.Ignore, p.Dir)
+	stats := scanFileStatsWithIgnore(dirs, ignored)
 	headers := make(map[string]string, len(stats))
 	for path, st := range stats {
 		if strings.HasSuffix(path, ".go") {
@@ -1429,7 +1553,7 @@ func newDevGraphSnapshot(p *project, s session, pkgs []goPackage, dirs, globs []
 		dirs:        dirs,
 		globs:       globs,
 		watched:     watched,
-		embedFP:     embedMatches(globs),
+		embedFP:     embedMatchesWithIgnore(globs, ignored),
 		targetWatch: tw,
 		projectMeta: devProjectMeta(p),
 		fileStats:   stats,
@@ -1446,10 +1570,11 @@ func (g *devGraphSnapshot) canReuse(p *project, opts devOptions, s session, head
 	if devProjectMeta(p) != g.projectMeta {
 		return false
 	}
-	if embedMatches(g.globs) != g.embedFP {
+	ignored := ignoredWatchPaths(p.Dev.Ignore, p.Dir)
+	if embedMatchesWithIgnore(g.globs, ignored) != g.embedFP {
 		return false
 	}
-	cur := scanFileStats(g.dirs)
+	cur := scanFileStatsWithIgnore(g.dirs, ignored)
 	if len(cur) != len(g.fileStats) {
 		return false
 	}
@@ -1479,8 +1604,9 @@ func (g *devGraphSnapshot) canReuse(p *project, opts devOptions, s session, head
 }
 
 func (g *devGraphSnapshot) refreshStats(dirs []string, p *project, s session) {
-	g.fileStats = scanFileStats(dirs)
-	g.embedFP = embedMatches(g.globs)
+	ignored := ignoredWatchPaths(p.Dev.Ignore, p.Dir)
+	g.fileStats = scanFileStatsWithIgnore(dirs, ignored)
+	g.embedFP = embedMatchesWithIgnore(g.globs, ignored)
 	if s.watch != nil {
 		g.targetWatch = s.watch(p)
 	}
@@ -1565,7 +1691,7 @@ func windowsSession(opts devOptions) session {
 		start: func(ctx context.Context, p *project) (app, error) {
 			dir := built
 			stage.claimDir(dir)
-			bin := filepath.Join(dir, p.Name+".exe")
+			bin := filepath.Join(dir, p.outputStem()+".exe")
 			a, err := startDesktopDev(p, opts, dir, bin)
 			if err != nil {
 				stage.retireDir(dir)
@@ -1600,7 +1726,7 @@ func linuxSession(opts devOptions) session {
 		},
 		start: func(ctx context.Context, p *project) (app, error) {
 			dir := opts.desktopBuildDir(p, "linux")
-			bin := filepath.Join(dir, p.Name)
+			bin := filepath.Join(dir, p.outputStem())
 			a, err := startDesktopDev(p, opts, dir, bin)
 			if err != nil {
 				return app{}, err

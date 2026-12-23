@@ -593,6 +593,7 @@ func TestPackageNativesMacUniversalE2E(t *testing.T) {
 		nativeManifestName: fmt.Sprintf("version: 1\nlibraries:\n  macos_arm64:\n    - name: libfixture.dylib\n      path: lib/libfixture.dylib\n      sha256: %s\n      licenses: [legal/native.txt]\n  macos_x64:\n    - name: libfixture.dylib\n      path: lib/intel.dylib\n      sha256: %s\n      licenses: [legal/native.txt]\n", nativeDigest(arm), nativeDigest(intel)),
 	})
 	p.Release = true
+	p.Sign.Identity = "-"
 	p.Build.Output = filepath.Join(t.TempDir(), "build")
 	out := t.TempDir()
 	if err := buildMacUniversal(t.Context(), p, out); err != nil {

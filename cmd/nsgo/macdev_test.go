@@ -438,11 +438,13 @@ macos:
 		t.Fatalf("dev updated entitlements = %#v, want %#v", got, wantUpdated)
 	}
 
-	// 5. Plain ad-hoc nsgo build applies macos.entitlements and warns on restricted keys.
+	// 5. Plain ad-hoc nsgo build (-sign -) applies macos.entitlements and warns on restricted keys.
 	bp, err := load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
+	bp.Release = true
+	bp.Sign.Identity = "-"
 	noInstallers := false
 	bp.Build.Installers = &noInstallers
 	buildDir := filepath.Join(t.TempDir(), "build")

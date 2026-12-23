@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"path/filepath"
@@ -150,6 +151,7 @@ type devFlags struct {
 	clip        string
 	layout      layoutFlag
 	services    bool
+	ignore      *[]string
 }
 
 // layoutFlag is -layout: alone bounds, or what DevTools' layout audit starts showing, joined by commas: bounds, grid and grid=N, N from 4 to 1000000 points (-layout=bounds,grid=4). It holds the parts without spaces, as the dev client reads them (the root package's parseDevLayout).
@@ -212,6 +214,7 @@ func bindDevFlags(fs *flag.FlagSet) *devFlags {
 	fs.StringVar(&f.team, "team", "", "the Apple developer `team` the iOS target signs with (default: the team Xcode last used)")
 	fs.BoolVar(&f.services, "services", true, "start nsgo.yaml's dev.services before the app and give the apps this machine starts dev.env; -services=false runs the app alone")
 	fs.StringVar(&f.clip, "clip", "", "with -target ios or ios_simulator, run nsgo.yaml's App Clip alone, opened from this `url`, in place of the app")
+	f.ignore = stringListFlag(fs, "ignore", "ignore changes under this `path` when watching for hot reload (relative to cwd, or absolute); repeat for more (added to nsgo.yaml's dev.ignore)")
 	return f
 }
 
@@ -232,6 +235,18 @@ func (f *devFlags) apply(p *project) error {
 	}
 	f.panel.replace(&p.Dev.Panel)
 	f.strictPort.replace(&p.Dev.StrictPort)
+	for _, raw := range *f.ignore {
+		if strings.TrimSpace(raw) == "" {
+			return errors.New("dev: -ignore path is empty")
+		}
+		path := raw
+		if !filepath.IsAbs(path) {
+			if abs, err := filepath.Abs(path); err == nil {
+				path = abs
+			}
+		}
+		p.Dev.Ignore = append(p.Dev.Ignore, filepath.Clean(path))
+	}
 	return nil
 }
 

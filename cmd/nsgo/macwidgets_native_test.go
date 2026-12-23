@@ -26,6 +26,9 @@ func TestMacStoreWidgetBundleUsesSharedContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	appex := macWidgetsAppex(app)
+	if err := signMacWidgets(t.Context(), p, appex, "-"); err != nil {
+		t.Fatal(err)
+	}
 	data, err := os.ReadFile(filepath.Join(appex, "Contents", "Info.plist"))
 	if err != nil {
 		t.Fatal(err)

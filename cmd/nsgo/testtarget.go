@@ -1128,7 +1128,7 @@ func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOpt
 		if err := buildWindows(ctx, p, dir, runtime.GOARCH); err != nil {
 			return targetRunner{}, err
 		}
-		return local(filepath.Join(dir, p.Name+".exe")), nil
+		return local(filepath.Join(dir, p.outputStem()+".exe")), nil
 	case "linux":
 		if runtime.GOOS != "linux" {
 			return targetRunner{}, fmt.Errorf("the linux target runs on Linux")
@@ -1136,7 +1136,7 @@ func buildTargetRunner(ctx context.Context, p *project, dir string, opts testOpt
 		if err := buildLinux(ctx, p, dir, runtime.GOARCH); err != nil {
 			return targetRunner{}, err
 		}
-		return local(filepath.Join(dir, p.Name)), nil
+		return local(filepath.Join(dir, p.outputStem())), nil
 	case "web":
 		return webTestRunner(ctx, p, dir)
 	case "ios":

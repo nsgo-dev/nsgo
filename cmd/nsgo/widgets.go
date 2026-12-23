@@ -706,6 +706,9 @@ func addMacWidgets(ctx context.Context, p *project, app, arch string) error {
 	if err := copyLibrary(w.lib, dylib); err != nil {
 		return err
 	}
+	if p.Release {
+		return nil
+	}
 	if err := run(ctx, "codesign", "--force", "--sign", "-", dylib); err != nil {
 		return err
 	}
@@ -717,15 +720,19 @@ func macWidgetsAppex(app string) string {
 	return filepath.Join(app, "Contents", "PlugIns", widgetsAppex)
 }
 
-// signMacWidgets signs a macOS bundle's widget extension, which WidgetKit runs in the App Sandbox, using a home-directory read exception for direct/development builds or the shared group of a store build, which signMacStoreWidgets later authorizes with a profile. It signs before the app, whose signature seals it, and the app is signed without --deep, which would sign it again without these entitlements.
-func signMacWidgets(ctx context.Context, p *project, appex, identity string) error {
+func (p *project) macWidgetsEntitlements() map[string]any {
 	values := map[string]any{"com.apple.security.app-sandbox": true}
 	if p.macWidgetsUseAppGroup() {
 		values["com.apple.security.application-groups"] = []any{p.appGroup()}
 	} else {
 		values["com.apple.security.temporary-exception.files.home-relative-path.read-only"] = []any{"/" + filepath.ToSlash(p.macWidgetsPath()) + "/"}
 	}
-	ents, err := writeEntitlements(values)
+	return values
+}
+
+// signMacWidgets signs a macOS bundle's widget extension, which WidgetKit runs in the App Sandbox, using a home-directory read exception for direct/development builds or the shared group of a store build, which signMacStoreWidgets later authorizes with a profile. It signs before the app, whose signature seals it, and the app is signed without --deep, which would sign it again without these entitlements.
+func signMacWidgets(ctx context.Context, p *project, appex, identity string) error {
+	ents, err := writeEntitlements(p.macWidgetsEntitlements())
 	if err != nil {
 		return err
 	}

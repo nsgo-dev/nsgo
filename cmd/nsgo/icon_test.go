@@ -705,11 +705,76 @@ func TestPremultipliedAtMatchesAt(t *testing.T) {
 
 func TestPremultipliedAtDoesNotAllocate(t *testing.T) {
 	for _, img := range []image.Image{
+		image.NewRGBA(image.Rect(0, 0, 1, 1)),
 		image.NewNRGBA(image.Rect(0, 0, 1, 1)),
 		image.NewNRGBA64(image.Rect(0, 0, 1, 1)),
 	} {
 		if n := testing.AllocsPerRun(100, func() { premultipliedAt(img, 0, 0) }); n != 0 {
 			t.Errorf("%T allocates %v per pixel", img, n)
 		}
+	}
+}
+
+func TestSVGAppIconRasterization(t *testing.T) {
+	dir := t.TempDir()
+	// Wide 2:1 translucent red SVG: centered vertically on 1024x1024 with
+	// transparent padding above and below and half alpha preserved.
+	wideSVG := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect x="0" y="0" width="200" height="100" fill="#ff0000" fill-opacity="0.5"/></svg>`
+	svgPath := filepath.Join(dir, "logo.svg")
+	if err := os.WriteFile(svgPath, []byte(wideSVG), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &project{Dir: dir, Name: "Demo", ID: "dev.example.demo", Version: "1.0.0"}
+	p.Icon.SVG = svgPath
+
+	img, err := p.iconImage()
+	if err != nil {
+		t.Fatalf("iconImage(svg): %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != 1024 || b.Dy() != 1024 {
+		t.Fatalf("SVG icon bounds = %v, want 1024x1024", b)
+	}
+	// Top margin should be transparent; center pixel should be translucent red.
+	if _, _, _, a := img.At(512, 10).RGBA(); a != 0 {
+		t.Errorf("top transparent margin alpha = %d, want 0", a)
+	}
+	r, g, b, a := img.At(512, 512).RGBA()
+	if a == 0 || a == 0xffff || r == 0 || g != 0 || b != 0 {
+		t.Errorf("center pixel RGBA = (%d,%d,%d,%d), want translucent red", r, g, b, a)
+	}
+
+	// Downstreams (macOS .icns, iOS full-bleed, Linux 512px PNG) all work from SVG.
+	if got := icns(img); !bytes.HasPrefix(got, []byte("icns")) {
+		t.Errorf("icns(svg) missing magic header")
+	}
+	bleed := fullBleedIcon(img)
+	if _, _, _, ba := bleed.At(0, 0).RGBA(); ba != 0xffff {
+		t.Errorf("fullBleedIcon corner alpha = %d, want opaque", ba)
+	}
+	linuxOut := t.TempDir()
+	if err := writeLinuxIcon(p, linuxOut); err != nil {
+		t.Fatalf("writeLinuxIcon(svg): %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(linuxOut, "dev.example.demo.png")); err != nil {
+		t.Fatalf("missing Linux PNG generated from SVG: %v", err)
+	}
+
+	// useDevIcons replaces PNG with dev.icon.svg cleanly.
+	p2 := &project{Dir: dir}
+	p2.Icon.PNG = filepath.Join(dir, "unused.png")
+	p2.Dev.Icon.SVG = svgPath
+	p2.useDevIcons()
+	if p2.Icon.PNG != "" || p2.Icon.SVG != svgPath {
+		t.Fatalf("useDevIcons() -> PNG=%q SVG=%q", p2.Icon.PNG, p2.Icon.SVG)
+	}
+
+	// Unsupported SVG feature (<text>) reports a clear error naming the file.
+	badSVG := filepath.Join(dir, "bad.svg")
+	if err := os.WriteFile(badSVG, []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><text>hi</text></svg>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSquareIcon(badSVG); err == nil || !strings.Contains(err.Error(), "bad.svg") {
+		t.Fatalf("unsupported SVG error = %v, want error naming bad.svg", err)
 	}
 }

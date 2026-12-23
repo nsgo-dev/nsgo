@@ -82,10 +82,10 @@ func desktopConfigInputs(p *project, system string) string {
 		fmt.Fprintf(&b, "nsgo.yaml %x\n", sha256.Sum256(data))
 	}
 	var paths []string
-	for _, name := range []string{"Icon.png", "Icon-dev.png", "Icon.ico", "Icon-dev.ico"} {
+	for _, name := range []string{"Icon.png", "Icon-dev.png", "Icon.svg", "Icon-dev.svg", "Icon.ico", "Icon-dev.ico"} {
 		paths = append(paths, filepath.Join(p.Dir, assetsDir, name))
 	}
-	for _, iconPath := range []string{p.Icon.PNG, p.Icon.Windows, p.Icon.Linux} {
+	for _, iconPath := range []string{p.Icon.PNG, p.Icon.SVG, p.Icon.Windows, p.Icon.Linux} {
 		if iconPath != "" {
 			paths = append(paths, iconPath)
 		}
@@ -286,7 +286,7 @@ func (s *linuxDevStage) build(ctx context.Context, p *project, dir, arch string)
 	s.cleanupRetired()
 	configInputs := desktopConfigInputs(p, "linux")
 	resourcesInputs := desktopResourcesInputs(p)
-	bin := filepath.Join(dir, p.Name)
+	bin := filepath.Join(dir, p.outputStem())
 	sameMeta := s.dir == dir && s.name == p.Name && s.id == p.ID && s.arch == arch &&
 		s.configInputs == configInputs && desktopBinaryReady(bin)
 
@@ -385,7 +385,7 @@ func (s *linuxDevStage) cleanupRetired() {
 // inside dir and atomically renames it over <dir>/<name> so a running process
 // continues executing on its previous inode during overlap handoff.
 func updateLinuxDevBinary(ctx context.Context, p *project, dir, arch string) error {
-	bin := filepath.Join(dir, p.Name)
+	bin := filepath.Join(dir, p.outputStem())
 	tmp, err := os.CreateTemp(dir, ".nsgo-bin-*")
 	if err != nil {
 		return err
@@ -448,7 +448,7 @@ func (s *windowsDevStage) build(ctx context.Context, p *project, opts devOptions
 
 	configInputs := desktopConfigInputs(p, "windows")
 	resourcesInputs := desktopResourcesInputs(p)
-	prevBin := filepath.Join(s.lastDir, p.Name+".exe")
+	prevBin := filepath.Join(s.lastDir, p.outputStem()+".exe")
 	sameMeta := s.lastDir != "" && s.name == p.Name && s.id == p.ID && s.arch == arch &&
 		s.configInputs == configInputs && desktopBinaryReady(prevBin)
 
@@ -482,7 +482,7 @@ func (s *windowsDevStage) build(ctx context.Context, p *project, opts devOptions
 
 		// Go-only fast path: reuse sibling DLLs/resources from previous stage and compile only the Go exe.
 		if sameNative && len(p.Commands) == 0 && !p.windowsCommandLine() && resourcesInputs == s.resourcesInputs {
-			skip := map[string]bool{p.Name + ".exe": true}
+			skip := map[string]bool{p.outputStem() + ".exe": true}
 			if err := copyDirExcept(s.lastDir, dir, skip); err == nil {
 				if _, err := compileWindowsExe(ctx, p, dir, arch); err != nil {
 					_ = removeStagedDir(dir)

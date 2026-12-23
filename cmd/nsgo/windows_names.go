@@ -7,6 +7,39 @@ import (
 	"strings"
 )
 
+// outputStem returns a Windows-safe file stem derived from an app's display
+// name so cross-platform packaged outputs (output directories, Windows
+// executables/installers, Linux binaries/packages, Android packages, and TUI
+// binaries) have identical safe paths on every host while the app's display
+// name stays verbatim in manifests, metadata, and UI.
+//
+// It drops characters Windows forbids (< > : " / \ | ? *) and ASCII control
+// characters, trims trailing dots and spaces, prefixes "_" for Windows
+// reserved device names (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-9, LPT1-9,
+// and their superscript forms), and falls back to "App" when nothing remains.
+func outputStem(name string) string {
+	var b strings.Builder
+	b.Grow(len(name))
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`<>:"/\|?*`, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	stem := strings.TrimRight(b.String(), ". ")
+	if stem == "" || stem == "." || stem == ".." {
+		return "App"
+	}
+	if isWindowsReservedDeviceName(stem) {
+		return "_" + stem
+	}
+	return stem
+}
+
+func (p *project) outputStem() string {
+	return outputStem(p.Name)
+}
+
 // isWindowsReservedDeviceName reports whether Windows treats name as a
 // reserved device name (CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM1-COM9,
 // LPT1-LPT9, and the ISO-8859-1 superscript ports COM¹-COM³, LPT¹-LPT³):

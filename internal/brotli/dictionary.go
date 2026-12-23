@@ -1,3 +1,5 @@
+//go:build !nsgo_lazy_woff
+
 package brotli
 
 /* Copyright 2013 Google Inc. All Rights Reserved.
@@ -23,8 +25,20 @@ const minDictionaryWordLength = 4
 
 const maxDictionaryWordLength = 24
 
+// DictionarySize is the byte length of the RFC 7932 static Brotli dictionary.
+const DictionarySize = 122784
+
 //go:embed dict.bin
 var kBrotliDictionaryData []byte
+
+// DictionaryBytes returns the RFC 7932 static Brotli dictionary bytes.
+func DictionaryBytes() []byte { return kBrotliDictionaryData }
+
+// HasDictionary reports whether the RFC 7932 static Brotli dictionary is loaded.
+func HasDictionary() bool { return len(kBrotliDictionaryData) == DictionarySize }
+
+// SetDictionary is a no-op when the static dictionary is embedded in the binary.
+func SetDictionary([]byte) {}
 
 var (
 	kBrotliDictionaryOnce sync.Once

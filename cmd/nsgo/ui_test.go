@@ -118,7 +118,7 @@ func TestStepHoldsItsLinesUntilItEnds(t *testing.T) {
 	if during != "" {
 		t.Fatalf("the step printed %q while it ran", during)
 	}
-	want := "    no widgets on tvOS: they are left out\n  warn the App Clip is left out\n  ✓ built ios ("
+	want := "    no widgets on tvOS: they are left out\n  warn the App Clip is left out\n  ✓ Built ios ("
 	if !strings.HasPrefix(got, want) {
 		t.Fatalf("the step ended with %q, want it to start %q", got, want)
 	}
@@ -142,7 +142,7 @@ func TestStepPrintsItsStartWhenStderrIsRedirected(t *testing.T) {
 	}
 	var s *Step
 	started := captureStderr(t, func() { s = begin("vetting for android_arm64") })
-	if want := "  vetting for android_arm64…\n"; started != want {
+	if want := "  Vetting for android_arm64…\n"; started != want {
 		t.Fatalf("begin wrote %q, want %q", started, want)
 	}
 	if got := captureStderr(t, s.fail); got != "" {
@@ -158,7 +158,7 @@ func TestStepPrintsItsStartWhenStderrIsRedirected(t *testing.T) {
 		t.Fatalf("a holding step began with %q, want %q", held, want)
 	}
 	ended := captureStderr(t, func() { s.done("built ios", "") })
-	if want := "    no widgets on tvOS\n  ✓ built ios ("; !strings.HasPrefix(ended, want) {
+	if want := "    no widgets on tvOS\n  ✓ Built ios ("; !strings.HasPrefix(ended, want) {
 		t.Fatalf("the step ended with %q, want it to start %q", ended, want)
 	}
 }
@@ -191,7 +191,7 @@ func TestScreenUpdatesInPlaceAtomically(t *testing.T) {
 	if strings.Contains(w0, "\x1b[2K") {
 		t.Fatalf("first draw blanked lines with CSI 2K instead of in-place overwrite: %q", w0)
 	}
-	if !strings.Contains(w0, "building windows") || !strings.Contains(w0, "building web") || s.drawn != 2 {
+	if !strings.Contains(w0, "Building windows") || !strings.Contains(w0, "Building web") || s.drawn != 2 {
 		t.Fatalf("first draw = %q (drawn=%d), want both steps", w0, s.drawn)
 	}
 
@@ -225,7 +225,7 @@ func TestScreenUpdatesInPlaceAtomically(t *testing.T) {
 	if !strings.HasPrefix(w2, syncBegin+"\r\x1b[1A") || !strings.HasSuffix(w2, syncEnd) {
 		t.Fatalf("emit = %q, want synchronized atomic update", w2)
 	}
-	if !strings.Contains(w2, "✓ built windows (1.2s)\x1b[K\n") || !strings.Contains(w2, "building web") || s.drawn != 1 {
+	if !strings.Contains(w2, "✓ built windows (1.2s)\x1b[K\n") || !strings.Contains(w2, "Building web") || s.drawn != 1 {
 		t.Fatalf("emit = %q (drawn=%d), want done line above remaining spinner", w2, s.drawn)
 	}
 
@@ -252,5 +252,37 @@ func TestFormatStepLineFitsTerminalWidth(t *testing.T) {
 	}
 	if !strings.HasSuffix(line, "…") {
 		t.Fatalf("clipped line %q should end with ellipsis", line)
+	}
+}
+
+func TestSentenceCapitalizesFirstLowercaseLetter(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"downloading nsgo 0.10.0", "Downloading nsgo 0.10.0"},
+		{"built app", "Built app"},
+		{"Built app", "Built app"},
+		{"[2/5] building ios", "[2/5] building ios"},
+		{"/tmp/out/App", "/tmp/out/App"},
+		{"`nsgo` added", "`nsgo` added"},
+		{"2 targets", "2 targets"},
+		{"", ""},
+	} {
+		if got := sentence(tc.in); got != tc.want {
+			t.Errorf("sentence(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	gotDone := captureStderr(t, func() { done("built %s", "web") })
+	if gotDone != "  ✓ Built web\n" {
+		t.Errorf("done output = %q, want %q", gotDone, "  ✓ Built web\n")
+	}
+	gotWarn := captureStderr(t, func() { warn("stay lowercase") })
+	if gotWarn != "  warn stay lowercase\n" {
+		t.Errorf("warn output = %q, want %q", gotWarn, "  warn stay lowercase\n")
+	}
+	gotFail := captureStderr(t, func() { fail("stay lowercase") })
+	if gotFail != "  error stay lowercase\n" {
+		t.Errorf("fail output = %q, want %q", gotFail, "  error stay lowercase\n")
 	}
 }

@@ -162,7 +162,7 @@ func buildWindowsCommand(ctx context.Context, p *project, dir, arch string, syso
 			return err
 		}
 	}
-	output := filepath.Join(dir, p.Name+".com")
+	output := filepath.Join(dir, p.outputStem()+".com")
 	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=false", "-o", output, ".")
 	cmd.Dir = temp
 	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off")

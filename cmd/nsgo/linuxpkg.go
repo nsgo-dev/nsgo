@@ -189,7 +189,7 @@ func linuxPackageFiles(p *project, dir string) ([]linuxPackageEntry, error) {
 			return err
 		}
 		mode := int64(0o644)
-		if rel == p.Name || info.Mode()&0o111 != 0 {
+		if rel == p.outputStem() || info.Mode()&0o111 != 0 {
 			mode = 0o755
 		}
 		add(name, data, mode)
@@ -199,7 +199,7 @@ func linuxPackageFiles(p *project, dir string) ([]linuxPackageEntry, error) {
 		return nil, err
 	}
 	mkdir("usr/bin")
-	files = append(files, linuxPackageEntry{name: "usr/bin/" + slug, link: "/" + opt + "/" + p.Name, mode: 0o777})
+	files = append(files, linuxPackageEntry{name: "usr/bin/" + slug, link: "/" + opt + "/" + p.outputStem(), mode: 0o777})
 	// The packages own the links, so removing them removes the links too.
 	for _, path := range p.commandFiles(dir, "linux") {
 		name := filepath.Base(path)
@@ -218,7 +218,7 @@ func linuxPackageFiles(p *project, dir string) ([]linuxPackageEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	desktop, err := p.linuxDesktopEntry("/"+opt+"/"+p.Name, types)
+	desktop, err := p.linuxDesktopEntry("/"+opt+"/"+p.outputStem(), types)
 	if err != nil {
 		return nil, err
 	}

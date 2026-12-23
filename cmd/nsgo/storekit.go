@@ -96,6 +96,9 @@ func addMacStoreKit(ctx context.Context, p *project, app, arch string) error {
 	if err := copyLibrary(lib, dylib); err != nil {
 		return err
 	}
+	if p.Release {
+		return nil
+	}
 	return run(ctx, "codesign", "--force", "--sign", "-", dylib)
 }
 

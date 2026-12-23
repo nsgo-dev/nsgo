@@ -114,9 +114,9 @@ func (p *project) itchTarget(target string) (channel, marker string) {
 	case "macos":
 		return "osx-" + arch, filepath.Join(p.Name+".app", "Contents", "MacOS", p.Name)
 	case "windows":
-		return "windows-" + arch, p.Name + ".exe"
+		return "windows-" + arch, p.outputStem() + ".exe"
 	case "linux":
-		return "linux-" + arch, p.Name
+		return "linux-" + arch, p.outputStem()
 	}
 	return "", ""
 }

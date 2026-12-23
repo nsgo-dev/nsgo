@@ -41,10 +41,14 @@ quicklook:
 		t.Fatal(err)
 	}
 	p.Release = true
+	p.Sign.Identity = "-"
 
 	app, err := buildMacApp(t.Context(), p, t.TempDir(), runtime.GOARCH)
 	if err != nil {
 		t.Fatalf("buildMacApp: %v", err)
+	}
+	if err := signMacApp(t.Context(), p, app); err != nil {
+		t.Fatalf("signMacApp: %v", err)
 	}
 	appex := macQuickLookAppex(app)
 	bin := filepath.Join(appex, "Contents", "MacOS", quickLookExec)
@@ -200,6 +204,7 @@ quicklook_thumbnail:
 		t.Fatal(err)
 	}
 	p.Release = true
+	p.Sign.Identity = "-"
 	outDir := t.TempDir()
 	if err := buildMacUniversal(t.Context(), p, outDir); err != nil {
 		t.Fatalf("buildMacUniversal: %v", err)

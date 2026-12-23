@@ -120,6 +120,9 @@ func addMacKeyboard(ctx context.Context, p *project, app, arch string) error {
 	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), macKeyboardInfo(p, minimum), 0o644); err != nil {
 		return err
 	}
+	if p.Release {
+		return nil
+	}
 	return signMacKeyboard(ctx, p, app, "-")
 }
 

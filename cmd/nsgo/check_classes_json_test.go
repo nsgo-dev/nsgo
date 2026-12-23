@@ -203,7 +203,7 @@ func main() {
 			t.Error("report.Root is empty")
 		}
 		// Progress stays on stderr, never stdout.
-		if strings.Contains(stdout, "checking") {
+		if strings.Contains(strings.ToLower(stdout), "checking") {
 			t.Errorf("progress leaked into stdout: %s", stdout)
 		}
 	})

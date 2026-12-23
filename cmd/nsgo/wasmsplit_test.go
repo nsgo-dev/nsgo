@@ -249,3 +249,117 @@ func TestMiniProgramRuntimeSplitHelpers(t *testing.T) {
 		t.Fatalf("runtime.js missing split chunk helpers")
 	}
 }
+
+func TestWebHasShippedWOFF(t *testing.T) {
+	t.Run("no fonts or TTF only", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"resources/fonts/Body.ttf": "\x00\x01\x00\x00ttf-data",
+			"resources/readme.txt":     "hello",
+		})
+		if webHasShippedWOFF(&project{Dir: dir}) {
+			t.Fatal("webHasShippedWOFF = true for TTF-only resources, want false")
+		}
+	})
+
+	t.Run("woff2 extension", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"resources/fonts/Brand.woff2": "wOF2rest",
+		})
+		if !webHasShippedWOFF(&project{Dir: dir}) {
+			t.Fatal("webHasShippedWOFF = false for .woff2 asset, want true")
+		}
+	})
+
+	t.Run("woff magic header without extension", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFiles(t, dir, map[string]string{
+			"resources/fonts/custom.bin": "wOFFrest",
+		})
+		if !webHasShippedWOFF(&project{Dir: dir}) {
+			t.Fatal("webHasShippedWOFF = false for wOFF magic bytes, want true")
+		}
+	})
+}
+
+func TestWebLazyWOFFLoaderAndSplit(t *testing.T) {
+	// Verify nsgo.js exposes woffDict() and fetches entry.dict alongside lazy chunks.
+	if !bytes.Contains(loaderJS, []byte("function fetchBinaryAsset(")) ||
+		!bytes.Contains(loaderJS, []byte("woffDict()")) ||
+		!bytes.Contains(loaderJS, []byte("if (entry.dict)")) {
+		t.Fatal("nsgo.js missing lazy WOFF dictionary fetch support")
+	}
+
+	fullmatrix.Needs(t, "js/wasm")
+	t.Parallel()
+
+	// Compile a small js/wasm module that calls driver.NormalizeFontData (as
+	// NSGo's web backend does) with nsgo_lazy_woff and verify wasmsplit carves
+	// DecodeWOFF / decodeWOFF2 / internal/brotli into a lazy "woff" chunk.
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	// Build a package inside the repo? No, internal/driver is internal to
+	// github.com/nsgo-dev/nsgo, so compile a tiny main under cmd/nsgo/testdata
+	// or verify via wasmsplit on a real built example if available; instead
+	// compile examples/hello for js/wasm with and without nsgo_lazy_woff!
+	helloDir := filepath.Join(repoRoot, "examples", "hello")
+	wasmNormal := filepath.Join(tmp, "normal.wasm")
+	wasmLazy := filepath.Join(tmp, "lazy.wasm")
+
+	runGo := func(out string, tags string) {
+		args := []string{"build", "-ldflags=-s=false", "-o", out}
+		if tags != "" {
+			args = append(args, "-tags", tags)
+		}
+		args = append(args, ".")
+		cmd := exec.Command("go", args...)
+		cmd.Dir = helloDir
+		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
+		if o, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go build (%s): %v\n%s", tags, err, o)
+		}
+	}
+	runGo(wasmNormal, "")
+	runGo(wasmLazy, "nsgo_lazy_woff")
+
+	rawNormal, err := os.ReadFile(wasmNormal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawLazy, err := os.ReadFile(wasmLazy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := wasmsplit.Split(rawLazy, wasmsplit.Options{
+		Mode:           wasmsplit.ModeShared,
+		LazyChunks:     []wasmsplit.LazyChunkSpec{woffLazyChunkSpec()},
+		LoadChunkFuncs: []string{"github.com/nsgo-dev/nsgo/internal/driver.ensureWOFFDecoder"},
+	})
+	if err != nil {
+		t.Fatalf("wasmsplit.Split(woff): %v", err)
+	}
+	if len(res.LazyChunks) != 1 || res.LazyChunks[0].Name != woffChunkName {
+		t.Fatalf("LazyChunks = %d, want 1 named %q", len(res.LazyChunks), woffChunkName)
+	}
+	if res.LazyChunks[0].FuncCount == 0 {
+		t.Fatal("woff lazy chunk has 0 functions")
+	}
+	if len(res.Primary) >= len(rawNormal) {
+		t.Errorf("split primary (%d B) did not shrink below unsplit normal (%d B)", len(res.Primary), len(rawNormal))
+	}
+}
+
+func TestWasmExecWithSplitFallback(t *testing.T) {
+	base := []byte("globalThis.Go = class { constructor() { this.importObject = { gojs: {} }; } };\n")
+	wrapped := wasmExecWithSplitFallback(base)
+	if !bytes.HasPrefix(wrapped, base) {
+		t.Fatal("wasmExecWithSplitFallback did not preserve original wasm_exec.js prefix")
+	}
+	if !bytes.Contains(wrapped, []byte("this.importObject.__nsgo")) || !bytes.Contains(wrapped, []byte("unloadedTrap(slot)")) {
+		t.Fatalf("wasmExecWithSplitFallback missing __nsgo.unloadedTrap fallback:\n%s", wrapped)
+	}
+}

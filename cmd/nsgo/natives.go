@@ -73,6 +73,9 @@ func addMacLibraries(ctx context.Context, p *project, app, arch string) error {
 	if err := p.addNativeLibraries(ctx, "macos_"+goArchName(arch), frameworks); err != nil {
 		return err
 	}
+	if p.Release {
+		return nil
+	}
 	libs, err := filepath.Glob(filepath.Join(frameworks, "*.dylib"))
 	if err != nil {
 		return err

@@ -168,7 +168,7 @@ func buildAndroidNativeSymbolsZip(ctx context.Context, p *project, dir string, b
 			entries = append(entries, apk.File{Name: abi + "/libghostty-vt.so", Data: ghostty.Data})
 		}
 	}
-	path := filepath.Join(dir, p.Name+"-symbols.zip")
+	path := filepath.Join(dir, p.outputStem()+"-symbols.zip")
 	if err := writeNativeSymbolsZipFile(path, entries); err != nil {
 		return "", err
 	}
@@ -335,7 +335,7 @@ func writeAndroidPackage(ctx context.Context, p *project, dir, ext string, files
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, p.Name+ext)
+	path := filepath.Join(dir, p.outputStem()+ext)
 	f, err := os.Create(path)
 	if err != nil {
 		return "", err
@@ -657,7 +657,7 @@ func androidSession(opts devOptions) session {
 				}
 				reversed = append(reversed, spec)
 			}
-			path := filepath.Join(p.cache("dev", "android"), p.Name+".apk")
+			path := filepath.Join(p.cache("dev", "android"), p.outputStem()+".apk")
 			event("install on %s", d.serial)
 			if err := d.run(ctx, "install", "-r", path); err != nil {
 				removeReverse()

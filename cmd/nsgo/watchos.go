@@ -177,7 +177,7 @@ func writeWatchIcon(ctx context.Context, p *project, app string, simulator bool)
 		if filepath.Ext(p.Icon.Apple) == ".icon" {
 			icon = p.Icon.Apple
 		} else {
-			icon = p.Icon.PNG
+			icon = p.defaultIconPath()
 		}
 	}
 	switch filepath.Ext(icon) {

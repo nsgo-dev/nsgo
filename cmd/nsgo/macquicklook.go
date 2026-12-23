@@ -155,6 +155,9 @@ func (ext quickLookExtension) add(ctx context.Context, p *project, app, arch, mi
 	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), ext.info(p, minimum), 0o644); err != nil {
 		return err
 	}
+	if p.Release {
+		return nil
+	}
 	return signMacQuickLook(ctx, p, appex, "-")
 }
 

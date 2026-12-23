@@ -52,6 +52,15 @@ func (wasmChunkLoader) LoadChunk(ctx context.Context, name string) error {
 	case err := <-done:
 		onResolve.Release()
 		onReject.Release()
+		if err == nil && name == driver.WOFFChunkName {
+			if fn := wasmhost.Field("woffDict"); fn.Type() == js.TypeFunction {
+				if dict := fn.Invoke(); dict.Type() == js.TypeObject && dict.Get("byteLength").Type() == js.TypeNumber {
+					buf := make([]byte, dict.Get("byteLength").Int())
+					js.CopyBytesToGo(buf, dict)
+					driver.SetWOFF2Dictionary(buf)
+				}
+			}
+		}
 		return err
 	case <-ctx.Done():
 		go func() {

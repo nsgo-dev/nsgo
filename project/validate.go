@@ -694,8 +694,8 @@ func (c *Config) validateFileTypes() error {
 		}
 		if f.Icon != "" {
 			f.Icon = c.Resolve(f.Icon)
-			if ext := filepath.Ext(f.Icon); ext != ".icns" && ext != ".png" {
-				return fmt.Errorf("%s.icon: %s is neither an .icns nor a .png", key, rel(f.Icon))
+			if ext := strings.ToLower(filepath.Ext(f.Icon)); ext != ".icns" && ext != ".png" && ext != ".svg" {
+				return fmt.Errorf("%s.icon: %s is neither an .icns, a .png nor an .svg", key, rel(f.Icon))
 			}
 			if _, err := os.Stat(f.Icon); err != nil {
 				return fmt.Errorf("%s.icon: %w", key, err)
@@ -1002,6 +1002,12 @@ func (c *Config) validateDevServices() error {
 		if name == "" || strings.ContainsAny(name, "=\x00") {
 			return fmt.Errorf("dev.env: %q is not an environment variable's name", name)
 		}
+	}
+	for i, path := range c.Dev.Ignore {
+		if strings.TrimSpace(path) == "" {
+			return fmt.Errorf("dev.ignore entry %d is empty", i+1)
+		}
+		c.Dev.Ignore[i] = c.Resolve(path)
 	}
 	return c.validateDevHeaders()
 }
@@ -1583,31 +1589,52 @@ func (c *Config) resolveIconSet(set *Icons, key, suffix string) error {
 	if ext := filepath.Ext(set.Apple); set.Apple != "" && ext != ".icon" && ext != ".icns" {
 		return fmt.Errorf("%s.apple: %s is neither an .icon nor an .icns", key, rel(set.Apple))
 	}
-	if set.PNG, err = c.iconPath(key, set.PNG, "Icon"+suffix+".png"); err != nil {
+	if set.PNG != "" && set.SVG != "" {
+		return fmt.Errorf("%s: set png or svg, not both", key)
+	}
+	if set.SVG != "" {
+		if set.SVG, err = c.iconPath(key+".svg", set.SVG); err != nil {
+			return err
+		}
+		if !strings.EqualFold(filepath.Ext(set.SVG), ".svg") {
+			return fmt.Errorf("%s.svg: %s is not an .svg", key, rel(set.SVG))
+		}
+	} else if set.PNG != "" {
+		if set.PNG, err = c.iconPath(key+".png", set.PNG); err != nil {
+			return err
+		}
+	} else {
+		if set.PNG, err = c.iconPath(key, "", "Icon"+suffix+".png"); err != nil {
+			return err
+		}
+		if set.PNG == "" {
+			if set.SVG, err = c.iconPath(key, "", "Icon"+suffix+".svg"); err != nil {
+				return err
+			}
+		}
+	}
+	if set.TVOS, err = c.iconPath(key, set.TVOS, "AppIconTV"+suffix+".brandassets", "AppIconTV"+suffix+".png", "AppIconTV"+suffix+".svg"); err != nil {
 		return err
 	}
-	if set.TVOS, err = c.iconPath(key, set.TVOS, "AppIconTV"+suffix+".brandassets", "AppIconTV"+suffix+".png"); err != nil {
-		return err
-	}
-	switch ext := filepath.Ext(set.TVOS); ext {
-	case "", ".png":
+	switch ext := strings.ToLower(filepath.Ext(set.TVOS)); ext {
+	case "", ".png", ".svg":
 	case ".brandassets":
 		if info, err := os.Stat(set.TVOS); err != nil || !info.IsDir() {
 			return fmt.Errorf("%s.tvos: %s is not a .brandassets folder", key, rel(set.TVOS))
 		}
 	default:
-		return fmt.Errorf("%s.tvos: %s is neither a .brandassets nor a .png", key, rel(set.TVOS))
+		return fmt.Errorf("%s.tvos: %s is neither a .brandassets, a .png nor an .svg", key, rel(set.TVOS))
 	}
-	if set.WatchOS, err = c.iconPath(key, set.WatchOS, "AppIconWatch"+suffix+".icon", "AppIconWatch"+suffix+".png"); err != nil {
+	if set.WatchOS, err = c.iconPath(key, set.WatchOS, "AppIconWatch"+suffix+".icon", "AppIconWatch"+suffix+".png", "AppIconWatch"+suffix+".svg"); err != nil {
 		return err
 	}
-	if ext := filepath.Ext(set.WatchOS); set.WatchOS != "" && ext != ".icon" && ext != ".png" {
-		return fmt.Errorf("%s.watchos: %s is neither an .icon nor a .png", key, rel(set.WatchOS))
+	if ext := strings.ToLower(filepath.Ext(set.WatchOS)); set.WatchOS != "" && ext != ".icon" && ext != ".png" && ext != ".svg" {
+		return fmt.Errorf("%s.watchos: %s is neither an .icon, a .png nor an .svg", key, rel(set.WatchOS))
 	}
-	if set.Windows, err = c.iconPath(key+".windows", set.Windows, "IconWindows"+suffix+".png"); err != nil {
+	if set.Windows, err = c.iconPath(key+".windows", set.Windows, "IconWindows"+suffix+".png", "IconWindows"+suffix+".svg"); err != nil {
 		return err
 	}
-	if set.Linux, err = c.iconPath(key+".linux", set.Linux, "IconLinux"+suffix+".png"); err != nil {
+	if set.Linux, err = c.iconPath(key+".linux", set.Linux, "IconLinux"+suffix+".png", "IconLinux"+suffix+".svg"); err != nil {
 		return err
 	}
 	if set.Android != nil {
@@ -1676,9 +1703,9 @@ func (c *Config) resolveInstallerFiles() error {
 		exts []string
 	}{
 		{"macos.dmg_background", &c.MacOS.DMGBackground, []string{".png"}},
-		{"macos.dmg_icon", &c.MacOS.DMGIcon, []string{".icns", ".png"}},
-		{"windows.installer_icon", &c.Windows.InstallerIcon, []string{".ico", ".png"}},
-		{"windows.uninstaller_icon", &c.Windows.UninstallerIcon, []string{".ico", ".png"}},
+		{"macos.dmg_icon", &c.MacOS.DMGIcon, []string{".icns", ".png", ".svg"}},
+		{"windows.installer_icon", &c.Windows.InstallerIcon, []string{".ico", ".png", ".svg"}},
+		{"windows.uninstaller_icon", &c.Windows.UninstallerIcon, []string{".ico", ".png", ".svg"}},
 	} {
 		if *f.path == "" {
 			continue

@@ -244,8 +244,11 @@ type Icons struct {
 	// an icon of its own, or an .icns for macOS.
 	Apple string `yaml:"apple"`
 	// PNG is the shared square-image fallback for targets without their own
-	// artwork, including Apple targets Apple does not cover.
+	// artwork, including Apple targets Apple does not cover. It accepts PNG or SVG.
 	PNG string `yaml:"png"`
+	// SVG is an SVG fallback rasterized in pure Go for targets without their own
+	// artwork. Set PNG or SVG, not both.
+	SVG string `yaml:"svg"`
 	// Windows and Linux replace PNG for their packages, store assets and installers.
 	Windows string `yaml:"windows"`
 	Linux   string `yaml:"linux"`
@@ -289,6 +292,10 @@ type DevConfig struct {
 	StrictPort bool `yaml:"strict_port"`
 	// Headers, by name, go on every response of the dev server that serves the app, its page, modules, chunks, worker and resources, for policies only a header sets, such as a Content-Security-Policy with frame-ancestors; the dev server's own endpoints under /_nsgo/ keep theirs.
 	Headers map[string]string `yaml:"headers"`
+	// Ignore lists files or directories nsgo dev skips when watching for hot reload.
+	// Relative entries resolve from the directory containing nsgo.yaml, including
+	// sibling directories such as ../shared, and may name paths not created yet.
+	Ignore []string `yaml:"ignore"`
 }
 
 // DevService is one of nsgo.yaml's dev.services.

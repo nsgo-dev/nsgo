@@ -608,7 +608,7 @@ func buildAndroidAAR(ctx context.Context, p *project, dir, goarch string) error 
 		return err
 	}
 	stage(ctx, "packaging the AAR")
-	f, err := os.Create(filepath.Join(dir, p.Name+".aar"))
+	f, err := os.Create(filepath.Join(dir, p.outputStem()+".aar"))
 	if err != nil {
 		return err
 	}
