@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 var pageModuleScript = regexp.MustCompile(`<script type="module" src="([^"]+)"></script>`)
@@ -34,8 +36,9 @@ func pageModules(t *testing.T, dir string) map[string]string {
 
 // TestWebMountManualBuild checks that web.mount: manual leaves out every module that mounts the app, in release and dev builds, while nsgo.json still describes the app, and that the default page still mounts it.
 func TestWebMountManualBuild(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	for _, mount := range []string{"", "manual"} {
 		dir := t.TempDir()
 		yaml := "name: Portal Game\n"
@@ -114,6 +117,7 @@ func TestWebMountManualBuild(t *testing.T) {
 
 // TestWebMountManualHostMounts builds an app with web.mount: manual and runs it in a browser, where only the app's own module, a web.head script from public/, mounts it with nsgo.json, after doing its own work first.
 func TestWebMountManualHostMounts(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a web app and runs a headless browser")
 	}
@@ -169,7 +173,7 @@ func main() {
 }
 `,
 	})
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(appDir)
 	if err != nil {

@@ -156,8 +156,8 @@ func main(){var manifest Manifest;if err:=json.Unmarshal(manifestBytes,&manifest
 		}
 		command := exec.CommandContext(ctx, "go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w -H=windowsgui", "-o", output, ".")
 		command.Dir = temp
-		// -mod=mod and an empty -tags after the user's GOFLAGS keep an outer -mod=vendor or the app's build tags from breaking this standalone stdlib-only installer module; the rest of them apply, so it shares their build cache.
-		command.Env = append(os.Environ(), "GOOS=windows", "GOARCH="+goarch, "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -mod=mod -tags="))
+		// -mod=mod and empty -tags and -modfile after the user's GOFLAGS keep an outer -mod=vendor, relative -modfile or the app's build tags from breaking this standalone stdlib-only installer module; the rest of them apply, so it shares their build cache.
+		command.Env = append(os.Environ(), "GOOS=windows", "GOARCH="+goarch, "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -mod=mod -tags= -modfile="))
 		if out, err := command.CombinedOutput(); err != nil {
 			return fmt.Errorf("building Windows installer: %w\n%s", err, out)
 		}

@@ -535,7 +535,7 @@ func assertMachOMinos(t *testing.T, f *macho.File, want string) {
 }
 
 func TestMacOSCgoBuildCheckAndTest(t *testing.T) {
-	fullmatrix.Needs(t, "darwin/amd64")
+	fullmatrix.Needs(t, "darwin/amd64", "darwin/arm64")
 	if runtime.GOOS != "darwin" {
 		t.Skip("real macOS cgo compilation needs macOS with Xcode")
 	}

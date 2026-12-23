@@ -164,3 +164,15 @@ func TestWindowsInstallerPreservesICOAttributes(t *testing.T) {
 		t.Fatalf("ICO attributes changed: %x", group)
 	}
 }
+
+// The installer builds in a temporary directory, so an outer relative -modfile in GOFLAGS must not break it.
+func TestWindowsInstallerIgnoresRelativeModfileInGOFLAGS(t *testing.T) {
+	fullmatrix.Needs(t, "windows/amd64")
+	t.Setenv("GOFLAGS", goFlagsWith("-modfile=nonexistent.mod"))
+	dir := t.TempDir()
+	p := &project{Dir: dir, Name: "App", ID: "dev.nsgo.installermodfile", Version: "1.0.0", Release: true}
+	writeFiles(t, dir, map[string]string{"App.exe": "synthetic app payload"})
+	if _, err := buildWindowsInstaller(t.Context(), p, dir, "x64"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -171,7 +171,7 @@ quicklook_thumbnail:
 }
 
 func TestBuildMacUniversalEmbedsUniversalQuickLookExtension(t *testing.T) {
-	fullmatrix.Needs(t, "darwin/amd64")
+	fullmatrix.Needs(t, "darwin/amd64", "darwin/arm64")
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS universal build needs darwin lipo and codesign")
 	}
