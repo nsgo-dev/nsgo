@@ -794,10 +794,10 @@ func (s *surface) orderFront() {
 	}
 	defer s.syncChildWindows()
 	w := s.window
-	if objc.Send[bool](w, sel("isMiniaturized")) {
-		w.Send(sel("deminiaturize:"), objc.ID(0))
-	}
 	if s.test != nil {
+		if objc.Send[bool](w, sel("isMiniaturized")) {
+			w.Send(sel("deminiaturize:"), objc.ID(0))
+		}
 		// In front, as a user sees it, but without taking the keyboard from the app the user works in.
 		w.Send(sel("orderFrontRegardless"))
 		w.Send(sel("makeKeyWindow"))
@@ -806,7 +806,26 @@ func (s *surface) orderFront() {
 	}
 	nsApp().Send(sel("unhide:"), objc.ID(0))
 	activateApp()
+	if objc.Send[bool](w, sel("isMiniaturized")) {
+		// Ordering the window front now would show it at once, without its animation out of the Dock, so restored does it as that ends.
+		s.restoring = true
+		w.Send(sel("deminiaturize:"), objc.ID(0))
+		return
+	}
 	w.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+}
+
+// restored brings the window orderFront restored to the front once it is out of the Dock. An app in the background may not have become active before, as it had no window on screen.
+func (s *surface) restored() {
+	if !s.restoring {
+		return
+	}
+	s.restoring = false
+	if s.closed || !objc.Send[bool](s.window, sel("isVisible")) {
+		return
+	}
+	activateApp()
+	s.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
 }
 
 // osVersion returns macOS's version.

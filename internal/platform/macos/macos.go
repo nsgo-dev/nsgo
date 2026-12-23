@@ -276,6 +276,7 @@ type surface struct {
 	childShown       bool
 	childAttached    bool
 	windowFullScreen bool
+	restoring        bool // orderFront's restore out of the Dock is under way (restored)
 
 	batch       uint64 // batches applied
 	devGeometry driver.GeometryObserver
@@ -1445,8 +1446,9 @@ func finish() {
 
 // activateApp makes the app active. activateIgnoringOtherApps: is
 // deprecated but still the request the system honors soonest, and
-// macOS 14's replacement, activate, is asynchronous.
-func activateApp() {
+// macOS 14's replacement, activate, is asynchronous. Tests replace it, to
+// leave the user's app in front.
+var activateApp = func() {
 	app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
 	if objc.Send[bool](app, sel("respondsToSelector:"), sel("activateIgnoringOtherApps:")) {
 		app.Send(sel("activateIgnoringOtherApps:"), true)
@@ -2054,6 +2056,9 @@ func (s *surface) observe() {
 		s.stops = append(s.stops, apple.Observe(center, apple.Global(appKitPath, name), func(note objc.ID) {
 			if note.Send(sel("object")) != s.window {
 				return
+			}
+			if name == "NSWindowDidDeminiaturizeNotification" {
+				s.restored()
 			}
 			s.childWindowEvent(name)
 			if len(overlayPanels) != 0 || s.overlayAreaSent {
