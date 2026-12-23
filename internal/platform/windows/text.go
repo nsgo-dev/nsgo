@@ -30,6 +30,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -620,6 +621,13 @@ func (*window) NextWord(text string, offset int, dir int) int {
 
 // Prepare implements core.TextEngine on the engine goroutine.
 func (w *window) Prepare(t *driver.AttributedText) driver.PreparedText {
+	if gp := w.prepareGrown(t); gp != nil {
+		return gp
+	}
+	return w.prepareAlone(t)
+}
+
+func (w *window) prepareAlone(t *driver.AttributedText) *preparedText {
 	pt := &preparedText{w: w, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize, shadow: t.Shadow, hasHidden: t.HasHidden()}
 	if len(t.Spans) == 0 && len(t.Attachments) == 0 && !pt.hasHidden && pt.shadow.Color == 0 && driver.IsEmojiOnly(t.Text) {
 		pt.plain = t.Text
@@ -1032,13 +1040,66 @@ func (w *window) textScale() float64 {
 	return w.scale
 }
 
+func (pt *preparedText) byteLen() int {
+	if len(pt.offsets) == 0 {
+		return 0
+	}
+	return pt.offsets[len(pt.offsets)-1]
+}
+
+// measurePiece measures a finished paragraph piece (whose text ends with a
+// paragraph break), dropping DirectWrite's empty trailing line after the break.
+func (pt *preparedText) measurePiece(maxWidth driver.Points) (grownPieceMeasure, bool) {
+	if pt.layout == nil {
+		pt.layout = pt.build()
+		if pt.layout == nil {
+			return grownPieceMeasure{}, false
+		}
+	}
+	limit := float32(unbounded)
+	if !maxWidth.IsAuto() {
+		limit = max(float32(maxWidth), 0)
+	}
+	pt.layout.callF(layoutSetMaxHeight, 1, f32(unboundedHeight))
+	pt.layout.callF(layoutSetMaxWidth, 1, f32(limit))
+	raw := lineMetricsOf(pt.layout)
+	boxes := pt.stack(raw)
+	if len(boxes) > 1 && boxes[len(boxes)-1].start == boxes[len(boxes)-1].end {
+		boxes = boxes[:len(boxes)-1]
+	}
+	var height float32
+	for _, b := range boxes {
+		height += b.height
+	}
+	var m textMetrics
+	pt.layout.call(layoutGetMetrics, uintptr(unsafe.Pointer(&m)))
+	firstTrimmed := len(raw) > 0 && raw[0].trimmed != 0
+	width := singlePassMeasureWidth(m.widthWithTrailing, limit, limit < unbounded, false, firstTrimmed)
+	return grownPieceMeasure{height: height, left: 0, right: width}, true
+}
+
+// layoutPiece lays out a finished paragraph piece at width, dropping the
+// empty trailing line after its final paragraph break.
+func (pt *preparedText) layoutPiece(width driver.Points) (*textLayout, float32, bool) {
+	l := pt.layoutFinal(driver.Size{Width: width, Height: unboundedHeight}, true)
+	if l.layout == nil {
+		return nil, 0, false
+	}
+	var height float32
+	if len(l.lines) > 0 {
+		last := l.lines[len(l.lines)-1]
+		height = last.top + last.height
+	}
+	return l, height, true
+}
+
 // Layout lays the text out at size in a layout of its own, which the
 // main thread draws and releases.
 func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 	// The most characters that fit around the ellipsis, as a text of
 	// their own.
 	fits := func(c *driver.AttributedText) bool {
-		p := pt.w.Prepare(c)
+		p := pt.w.prepareAlone(c)
 		defer p.Release()
 		return p.Measure(driver.Auto).Width <= size.Width+0.01
 	}
@@ -1049,7 +1110,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		// The lines before the last as they wrap, the rest cut.
 		whole := *pt.cut
 		whole.MaxLines = 0
-		p := pt.w.Prepare(&whole)
+		p := pt.w.prepareAlone(&whole)
 		l := p.Layout(size).(*textLayout)
 		lines := l.TextLines()
 		l.Release()
@@ -1061,7 +1122,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		cut = pt.cut.CutToFit(fits)
 	}
 	if cut.Text != "" {
-		p := pt.w.Prepare(&cut)
+		p := pt.w.prepareAlone(&cut)
 		defer p.Release()
 		l := p.Layout(size).(*textLayout)
 		// Attachments by the app's indices: those cut out are hidden.
@@ -1076,7 +1137,11 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		}
 		return l
 	}
-	l := &textLayout{color: pt.style.Color, offsets: pt.offsets, origUTF16: pt.origUTF16, attachments: make([]attachmentBox, len(pt.attachments)),
+	return pt.layoutFinal(size, false)
+}
+
+func (pt *preparedText) layoutFinal(size driver.Size, trimTrailingEmpty bool) *textLayout {
+	l := &textLayout{w: pt.w, color: pt.style.Color, offsets: pt.offsets, origUTF16: pt.origUTF16, attachments: make([]attachmentBox, len(pt.attachments)),
 		shadow: pt.shadow, hasHidden: pt.hasHidden, runs: pt.runs, style: pt.style}
 	layout := pt.layout
 	if layout != nil {
@@ -1104,6 +1169,9 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		layout.callF(layoutSetMaxHeight, 1, f32(h+0.01))
 	}
 	l.lines = boxes[:shown]
+	if trimTrailingEmpty && len(l.lines) > 1 && l.lines[len(l.lines)-1].start == l.lines[len(l.lines)-1].end {
+		l.lines = l.lines[:len(l.lines)-1]
+	}
 	if pt.maxLines > 0 && pt.ellipsize == driver.EllipsizeClip && len(l.lines) > 0 {
 		last := l.lines[len(l.lines)-1]
 		l.clip = rectF{0, 0, float32(size.Width), last.top + last.height}
@@ -1345,6 +1413,9 @@ type lineGroup struct {
 // textLayout is text laid out at its final size, drawn on the main
 // thread.
 type textLayout struct {
+	w           *window
+	extraRefs   atomic.Int32
+	drawThread  atomic.Uint32
 	layout      *comObject
 	color       driver.Color
 	offsets     []int
@@ -1488,8 +1559,30 @@ func (l *textLayout) Attachment(i int) (driver.Bounds, bool) {
 	return l.attachments[i].box, l.attachments[i].shown
 }
 
-// Release implements core.TextLayout on the main thread.
+// Retain implements driver.SharedTextLayout so equal texts across commits
+// and growing-text paragraph pieces can share a layout safely.
+func (l *textLayout) Retain() {
+	l.extraRefs.Add(1)
+}
+
+// Release implements core.TextLayout; when D2D resources were created on the
+// main thread and the final drop happens off-thread, teardown is posted back
+// to the window's main thread.
 func (l *textLayout) Release() {
+	if l.extraRefs.Add(-1) >= 0 {
+		return
+	}
+	if drawTID := l.drawThread.Load(); drawTID != 0 && l.w != nil && l.w.hwnd != 0 && !l.w.isClosed() {
+		tid, _, _ := getCurrentThreadID.Call()
+		if uint32(tid) != drawTID {
+			l.w.post(l.freeNow)
+			return
+		}
+	}
+	l.freeNow()
+}
+
+func (l *textLayout) freeNow() {
 	l.carets.Drop()
 	releaseAll(&l.layout, &l.shadowImage, &l.shadowEffect, &l.shadowList)
 	for i := range l.brushes {
@@ -1502,6 +1595,10 @@ func (l *textLayout) Release() {
 func (l *textLayout) effects(p *painter) {
 	if l.generation == gfxGeneration && len(l.brushes) == len(l.colors) {
 		return
+	}
+	if len(l.colors) > 0 && l.drawThread.Load() == 0 {
+		tid, _, _ := getCurrentThreadID.Call()
+		l.drawThread.Store(uint32(tid))
 	}
 	for i := range l.brushes {
 		releaseAll(&l.brushes[i])
@@ -1644,6 +1741,10 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 // Graphics blurs.
 func (l *textLayout) drawShadow(p *painter, x, y float32) {
 	if l.shadowImage == nil || l.shadowGeneration != gfxGeneration {
+		if l.drawThread.Load() == 0 {
+			tid, _, _ := getCurrentThreadID.Call()
+			l.drawThread.Store(uint32(tid))
+		}
 		releaseAll(&l.shadowImage, &l.shadowEffect, &l.shadowList)
 		l.shadowGeneration = gfxGeneration
 		bake := p.g.bake

@@ -313,25 +313,26 @@ func (e *CycleError) Error() string {
 type runtime struct {
 	graphOwner
 	causalState
-	workObserved     bool
-	workSuspended    bool
-	activeWork       *workObserver
-	automation       automationToolRegistry
-	aborted          bool // fault recovery must never schedule another computation
-	disposing        bool // true while root.Dispose tears down the entire graph
-	checkCommits     bool
-	classCache       parse.Cache[classSource, *classList]
-	resolvedClasses  parse.Cache[resolvedClassKey, *nodeClasses]
-	templates        parse.Cache[GridTracks, *gridTemplate]
-	reported         parse.Cache[string, bool]
-	styles           styleIntern
-	layoutStyles     layoutStyleIntern
-	viewStyles       parse.Cache[driver.ViewStyle, *driver.ViewStyle]
-	textFieldCache   parse.Cache[textFields, *textFields]
-	iconDrawings     parse.Cache[iconDrawingKey, *driver.Drawing]
-	textIconDrawings parse.Cache[textIconDrawingKey, *driver.Drawing]
-	symbolNames      map[string]bool // whether the system has each SF Symbol asked for
-	tokenSets        uint64          // the host token sets given so far, which number them
+	workObserved      bool
+	workSuspended     bool
+	activeWork        *workObserver
+	activeLayoutStats any
+	automation        automationToolRegistry
+	aborted           bool // fault recovery must never schedule another computation
+	disposing         bool // true while root.Dispose tears down the entire graph
+	checkCommits      bool
+	classCache        parse.Cache[classSource, *classList]
+	resolvedClasses   parse.Cache[resolvedClassKey, *nodeClasses]
+	templates         parse.Cache[GridTracks, *gridTemplate]
+	reported          parse.Cache[string, bool]
+	styles            styleIntern
+	layoutStyles      layoutStyleIntern
+	viewStyles        parse.Cache[driver.ViewStyle, *driver.ViewStyle]
+	textFieldCache    parse.Cache[textFields, *textFields]
+	iconDrawings      parse.Cache[iconDrawingKey, *driver.Drawing]
+	textIconDrawings  parse.Cache[textIconDrawingKey, *driver.Drawing]
+	symbolNames       map[string]bool // whether the system has each SF Symbol asked for
+	tokenSets         uint64          // the host token sets given so far, which number them
 
 	owner        *Scope       // the owner of what running code creates
 	observer     *computation // the computation reads subscribe

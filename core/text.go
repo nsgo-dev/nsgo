@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -41,6 +42,10 @@ var (
 	approxTextPool   = sync.Pool{New: func() any { return &approxText{} }}
 	approxLayoutPool = sync.Pool{New: func() any { return &ApproxLayout{} }}
 )
+
+// DrawsColorsFromText implements driver.TextColorAtDraw: ApproxLayout stores
+// only geometry and lines, never foreground colors.
+func (ApproxTextEngine) DrawsColorsFromText() bool { return true }
 
 // Prepare implements TextEngine.
 func (ApproxTextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
@@ -78,7 +83,8 @@ type ApproxLayout struct {
 	lineBoxBuf  [1]TextLine
 	// pooled marks a layout handed out by approxText.Layout so Release
 	// returns it to approxLayoutPool at most once.
-	pooled bool
+	pooled    bool
+	extraRefs atomic.Int32
 }
 
 type approxBox struct {
@@ -86,12 +92,26 @@ type approxBox struct {
 	shown bool
 }
 
+// Retain implements driver.SharedTextLayout.
+func (l *ApproxLayout) Retain() {
+	if l != nil {
+		l.extraRefs.Add(1)
+	}
+}
+
 // Release implements TextLayout.
 func (l *ApproxLayout) Release() {
-	if l == nil || !l.pooled {
+	if l == nil {
+		return
+	}
+	if l.extraRefs.Add(-1) >= 0 {
+		return
+	}
+	if !l.pooled {
 		return
 	}
 	l.pooled = false
+	l.extraRefs.Store(0)
 	l.Size = Size{}
 	l.carets = nil
 	l.caretsReady = false
@@ -606,6 +626,7 @@ func (a *approxText) Measure(maxWidth Points) Size {
 func (a *approxText) Layout(size Size) driver.TextLayout {
 	l := approxLayoutPool.Get().(*ApproxLayout)
 	l.pooled = true
+	l.extraRefs.Store(0)
 	if line, ok := a.singleLine(size.Width + 0.01); ok {
 		l.Size = size
 		l.srcText = a.t.Text

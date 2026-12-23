@@ -186,9 +186,15 @@ func (m *mounter) mount(b *driver.MountBatch) {
 		u := b.LayoutAnimation.Update
 		m.o.op("la", 0).num(float64((u.End() - u.Delay).Milliseconds())).num(float64(u.Curve))
 	}
+	var detached driver.DetachBatch[touchNode]
 	for i := range b.Items {
-		m.item(b, &b.Items[i])
+		it := &b.Items[i]
+		if it.Kind != driver.ItemRemove && it.Kind != driver.ItemDelete {
+			detached.Flush((*touchNode).compactDetached)
+		}
+		m.itemWithDetach(b, it, &detached)
 	}
+	detached.Flush((*touchNode).compactDetached)
 	m.applyAnimated()
 	m.flush()
 	if len(m.pending) > 0 {
@@ -438,10 +444,16 @@ func (m *mounter) applyAnimated() bool {
 	return changed
 }
 
-// item applies one mount item.
+// item applies one mount item standalone.
 func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
+	m.itemWithDetach(b, it, nil)
+}
+
+// itemWithDetach applies one mount item, optionally deferring touch-tree
+// parent child compaction into detached for batch mounts.
+func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, detached *driver.DetachBatch[touchNode]) {
 	if m.scene != nil {
-		m.scene.applyItem(b.Root, it)
+		m.scene.applyItemBatched(b.Root, it, detached)
 	}
 	switch it.Kind {
 	case driver.ItemCreate:

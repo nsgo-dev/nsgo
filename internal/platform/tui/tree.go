@@ -207,14 +207,32 @@ func detach(v *view) {
 func (t *tree) apply(b *driver.MountBatch) {
 	t.root = b.Root
 	var detached driver.DetachBatch[view]
+	var deletedModals map[*view]struct{}
 	var presented []*view
 	var dismissed []cover
 	compact := func(p *view) {
 		p.children = slices.DeleteFunc(p.children, func(c *view) bool { return c.parent != p })
 	}
+	flushCovers := func() {
+		if len(deletedModals) == 0 {
+			return
+		}
+		kept := t.covers[:0]
+		for _, c := range t.covers {
+			if _, gone := deletedModals[c.modal]; gone {
+				dismissed = append(dismissed, c)
+				continue
+			}
+			kept = append(kept, c)
+		}
+		clear(t.covers[len(kept):])
+		t.covers = kept
+		clear(deletedModals)
+	}
 	for _, it := range b.Items {
 		if it.Kind != driver.ItemRemove && it.Kind != driver.ItemDelete {
 			detached.Flush(compact)
+			flushCovers()
 		}
 		v := t.views[it.ID]
 		switch it.Kind {
@@ -353,9 +371,11 @@ func (t *tree) apply(b *driver.MountBatch) {
 				if t.hovered == v {
 					t.hovered = nil
 				}
-				if i := slices.IndexFunc(t.covers, func(c cover) bool { return c.modal == v }); i >= 0 {
-					dismissed = append(dismissed, t.covers[i])
-					t.covers = slices.Delete(t.covers, i, i+1)
+				if v.kind == driver.KindModal && len(t.covers) > 0 {
+					if deletedModals == nil {
+						deletedModals = map[*view]struct{}{}
+					}
+					deletedModals[v] = struct{}{}
 				}
 				detached.Detach(&v.parent)
 				if v.text != nil && v.text.Layout != nil {
@@ -454,6 +474,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 		}
 	}
 	detached.Flush(compact)
+	flushCovers()
 	if t.focus != nil && !enabled(t.focus) {
 		t.setFocus(nil)
 	}

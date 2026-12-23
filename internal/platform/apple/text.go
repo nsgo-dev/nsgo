@@ -9,6 +9,7 @@ import (
 	"strings"
 	"structs"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 	"unsafe"
 
@@ -932,53 +933,96 @@ type TextEngine struct{}
 func (TextEngine) RegisterFont(data []byte) error { return RegisterFont(data) }
 
 // Prepare implements core.TextEngine. It is safe off the main thread.
-func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
+func (e TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	var p *prepared
 	WithPool(func() {
-		plainASCII := isASCIILine(t.Text)
-		var laid string
-		var toUTF16, toUTF8, pads []int
-		var decos []decoration
-		var fonts []driver.FontExtent
-		if len(t.Attachments) > 0 {
-			fonts = make([]driver.FontExtent, len(t.Attachments))
-			for i, at := range t.Attachments {
-				fonts[i] = fontExtent(placeholderStyle(t, at.Offset))
-			}
+		p = e.prepareInPool(t)
+	})
+	return p
+}
+
+// PrepareBatch implements driver.TextPreparer. Batches of at least
+// prepareBatchMin texts are prepared concurrently on up to prepareThreads
+// worker goroutines, each inside a single autorelease pool.
+func (e TextEngine) PrepareBatch(texts []*driver.AttributedText) []driver.PreparedText {
+	out := make([]driver.PreparedText, len(texts))
+	ranges := planPrepareBatch(len(texts), runtime.GOMAXPROCS(0))
+	if len(ranges) <= 1 {
+		if len(texts) == 0 {
+			return out
 		}
-		if plainASCII && len(t.Spans) == 0 && len(t.Attachments) == 0 {
-			laid = t.Text
-			if t.Style.Decoration != 0 {
-				_, toUTF16, toUTF8, _ = utf16Offsets(t.Text)
-				decos = decorations(t, toUTF16)
+		WithPool(func() {
+			for i, t := range texts {
+				out[i] = e.prepareInPool(t)
 			}
-		} else {
-			laid, toUTF16, toUTF8, pads = utf16Offsets(t.Text)
-			decos = decorations(t, toUTF16)
-		}
-		str := attributed(t, laid, toUTF16, fonts)
-		utf16Len := cfAttributedStringLength(str)
-		strut := fontStrut(t.Style.Font)
-		if t.Style.LineHeight > 0 {
-			strut.minLineHeight = float64(t.Style.LineHeight)
-			if !canGrow(t) {
-				strut.maxLineHeight = float64(t.Style.LineHeight)
-			}
-		}
-		p = &prepared{str: str, utf16Len: utf16Len, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize,
-			shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), antialiased: antialiased(t), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
-			toUTF16: toUTF16, pads: pads, decos: decos, atts: t.Attachments, fonts: fonts}
-		p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0 && t.Style.Indent <= 0
-		if p.oneLine || p.maxLines > 0 && p.ellipsize != driver.EllipsizeClip {
-			p.flush = flushOf(t.Style)
-		}
-		if len(laid) == 0 {
-			p.emptyHeight = strut.ascent + strut.descent + strut.leading
-			if t.Style.LineHeight > 0 {
-				p.emptyHeight = float64(t.Style.LineHeight)
-			}
+		})
+		return out
+	}
+	var wg sync.WaitGroup
+	for _, r := range ranges[1:] {
+		wg.Add(1)
+		go func(start, end int) {
+			defer wg.Done()
+			WithPool(func() {
+				for i := start; i < end; i++ {
+					out[i] = e.prepareInPool(texts[i])
+				}
+			})
+		}(r[0], r[1])
+	}
+	WithPool(func() {
+		for i := ranges[0][0]; i < ranges[0][1]; i++ {
+			out[i] = e.prepareInPool(texts[i])
 		}
 	})
+	wg.Wait()
+	return out
+}
+
+func (TextEngine) prepareInPool(t *driver.AttributedText) *prepared {
+	plainASCII := isASCIILine(t.Text)
+	var laid string
+	var toUTF16, toUTF8, pads []int
+	var decos []decoration
+	var fonts []driver.FontExtent
+	if len(t.Attachments) > 0 {
+		fonts = make([]driver.FontExtent, len(t.Attachments))
+		for i, at := range t.Attachments {
+			fonts[i] = fontExtent(placeholderStyle(t, at.Offset))
+		}
+	}
+	if plainASCII && len(t.Spans) == 0 && len(t.Attachments) == 0 {
+		laid = t.Text
+		if t.Style.Decoration != 0 {
+			_, toUTF16, toUTF8, _ = utf16Offsets(t.Text)
+			decos = decorations(t, toUTF16)
+		}
+	} else {
+		laid, toUTF16, toUTF8, pads = utf16Offsets(t.Text)
+		decos = decorations(t, toUTF16)
+	}
+	str := attributed(t, laid, toUTF16, fonts)
+	utf16Len := cfAttributedStringLength(str)
+	strut := fontStrut(t.Style.Font)
+	if t.Style.LineHeight > 0 {
+		strut.minLineHeight = float64(t.Style.LineHeight)
+		if !canGrow(t) {
+			strut.maxLineHeight = float64(t.Style.LineHeight)
+		}
+	}
+	p := &prepared{str: str, utf16Len: utf16Len, style: t.Style, maxLines: t.MaxLines, ellipsize: t.Ellipsize,
+		shadow: t.Shadow, strut: strut, hasHidden: t.HasHidden(), antialiased: antialiased(t), plainASCII: plainASCII, text: t.Text, toUTF8: toUTF8,
+		toUTF16: toUTF16, pads: pads, decos: decos, atts: t.Attachments, fonts: fonts}
+	p.oneLine = oneLineFast && (plainASCII || len(t.Spans) == 0 && isSingleLine(t.Text)) && len(t.Attachments) == 0 && len(p.decos) == 0 && t.Style.LineHeight == 0 && t.Style.Indent <= 0
+	if p.oneLine || p.maxLines > 0 && p.ellipsize != driver.EllipsizeClip {
+		p.flush = flushOf(t.Style)
+	}
+	if len(laid) == 0 {
+		p.emptyHeight = strut.ascent + strut.descent + strut.leading
+		if t.Style.LineHeight > 0 {
+			p.emptyHeight = float64(t.Style.LineHeight)
+		}
+	}
 	return p
 }
 
@@ -1475,7 +1519,9 @@ func (p *prepared) Release() {
 // Layout is text CoreText laid out on the engine goroutine, drawn on the
 // main thread.
 type Layout struct {
-	frame uintptr
+	// extraRefs counts additional owners beyond the initial one (Retain/Release).
+	extraRefs atomic.Int32
+	frame     uintptr
 	// str, box and made make frame when first asked (laid), on whichever
 	// goroutine asks, with a framesetter of its own: prepared's stays on
 	// the engine goroutine.
@@ -1732,9 +1778,19 @@ func runClusters(run uintptr, line cfRange, base int, x float64, out []driver.Ca
 // HasBackgrounds reports whether l has any inline span background boxes.
 func (l *Layout) HasBackgrounds() bool { return l != nil && len(l.under) > 0 }
 
+// Retain implements driver.SharedTextLayout.
+func (l *Layout) Retain() {
+	if l != nil {
+		l.extraRefs.Add(1)
+	}
+}
+
 // Release implements core.TextLayout.
 func (l *Layout) Release() {
 	if l == nil {
+		return
+	}
+	if l.extraRefs.Add(-1) >= 0 {
 		return
 	}
 	l.carets.Drop()

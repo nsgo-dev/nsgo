@@ -82,6 +82,7 @@ func NewElementOf(cx *Scope, kind ElementKind) *Element {
 	case ElementScroll:
 		n = t.newNode(driver.KindScroll, nil, owner)
 		sc := &scrollNode{}
+		sc.Epoch = &t.pageEpoch
 		sc.config.MinZoomScale = 1
 		sc.config.MaxZoomScale = 1
 		sc.config.ZoomScale = 1

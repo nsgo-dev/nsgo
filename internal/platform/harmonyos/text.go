@@ -45,6 +45,7 @@ func (p *prepared) Release() {}
 // layout is text left to the render layer to draw.
 type layout struct{ size driver.Size }
 
+func (l *layout) Retain()  {}
 func (l *layout) Release() {}
 
 // measure asks the host for the size of text in style, wrapped at maxWidth.

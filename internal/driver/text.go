@@ -396,6 +396,44 @@ func (a TextSpan) Equal(b TextSpan) bool {
 		ClipboardItemEqual(a.CopyItem, b.CopyItem)
 }
 
+// SameButColors reports whether a and b lay out and draw the same except for
+// foreground, decoration, span-background and shadow colors. Decorations
+// themselves (line kind, style, thickness, offset) are still compared because
+// engines bake them into layouts.
+func (a *AttributedText) SameButColors(b *AttributedText) bool {
+	if a.Text != b.Text || !a.Style.SameButColors(b.Style) || a.MaxLines != b.MaxLines ||
+		a.Ellipsize != b.Ellipsize || a.Shadow.Offset != b.Shadow.Offset || a.Shadow.Radius != b.Shadow.Radius ||
+		len(a.Spans) != len(b.Spans) || len(a.Attachments) != len(b.Attachments) {
+		return false
+	}
+	for i := range a.Spans {
+		if !a.Spans[i].SameButColors(b.Spans[i]) {
+			return false
+		}
+	}
+	for i := range a.Attachments {
+		if a.Attachments[i] != b.Attachments[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// SameButColors reports whether a and b describe the same span ignoring colors.
+func (a TextSpan) SameButColors(b TextSpan) bool {
+	return a.Start == b.Start && a.End == b.End && a.Style.SameButColors(b.Style) &&
+		a.Cursor == b.Cursor && a.Link == b.Link && a.ContextMenu == b.ContextMenu && a.Hidden == b.Hidden && a.Padded == b.Padded &&
+		a.Background.Radius == b.Background.Radius && a.Background.Top == b.Background.Top && a.Background.Bottom == b.Background.Bottom &&
+		a.Copy == b.Copy && ClipboardItemEqual(a.CopyItem, b.CopyItem)
+}
+
+// SameButColors reports whether a and b are equal ignoring Color and DecorationColor.
+func (a TextStyle) SameButColors(b TextStyle) bool {
+	a.Color, a.DecorationColor = 0, 0
+	b.Color, b.DecorationColor = 0, 0
+	return a.Equal(b)
+}
+
 // UnderlineTop returns the top edge below the baseline in the same units as the font metrics. An explicit offset always wins. Otherwise leave a stroke of space below descending glyphs, including the upper stroke of double lines and the peaks of waves and zigzags.
 func (s TextStyle) UnderlineTop(fontTop, thickness, descent float64) float64 {
 	if off, ok := s.UnderlineOffset.Points(); ok {

@@ -389,6 +389,7 @@ func (t *Tree) placeFrames() {
 func (t *Tree) hoist(n *node, h *hoistNode) {
 	h.host = t.hostOf(n)
 	n.ownExtra().hoist = h
+	t.invalidatePageOrigins()
 	addHosted(h.host, n)
 	t.addFrame(h.host)
 	t.reorder(h.host)
@@ -1207,22 +1208,6 @@ func (t *Tree) contentBounds(n *node) Bounds {
 		return t.surfaceBounds(n)
 	}
 	return box
-}
-
-// surfaceBounds returns n's frame in surface points: its native
-// ancestors' frames added, their scroll offsets taken off.
-func (t *Tree) surfaceBounds(n *node) Bounds {
-	b := n.frame
-	for p := n.nativeParent(); p != nil; p = p.nativeParent() {
-		b.Origin.X += p.frame.Origin.X
-		b.Origin.Y += p.frame.Origin.Y
-		if p.scroll != nil {
-			offset := t.visibleScrollOffset(p)
-			b.Origin.X -= offset.X
-			b.Origin.Y -= offset.Y
-		}
-	}
-	return b
 }
 
 // place puts an overlay of size beside anchor inside area, as NSH does:

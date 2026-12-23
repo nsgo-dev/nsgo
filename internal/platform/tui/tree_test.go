@@ -448,3 +448,43 @@ func TestControlCharacterInInputDrawsOneBlankCellWithExactCaretAndSelection(t *t
 		t.Fatalf("masked input cells = [%q, %q, %q]", g.at(0, 0).text, g.at(1, 0).text, g.at(2, 0).text)
 	}
 }
+
+func TestBulkDeleteMixedModalsAndViewsCompactsCoversOnce(t *testing.T) {
+	tr := newTree(nil)
+	init := []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindModal},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindModal},
+		{Kind: driver.ItemInsert, ID: 3, Parent: 1},
+		{Kind: driver.ItemCreate, ID: 4, View: driver.KindModal},
+		{Kind: driver.ItemInsert, ID: 4, Parent: 1},
+	}
+	for id := driver.NodeID(10); id < 210; id++ {
+		init = append(init,
+			driver.MountItem{Kind: driver.ItemCreate, ID: id, View: driver.KindView},
+			driver.MountItem{Kind: driver.ItemInsert, ID: id, Parent: 1},
+		)
+	}
+	tr.apply(&driver.MountBatch{Root: 1, Items: init})
+	if len(tr.covers) != 3 {
+		t.Fatalf("initial covers = %d, want 3", len(tr.covers))
+	}
+
+	// Delete 2 of the 3 modals plus 200 ordinary views in one batch.
+	del := make([]driver.MountItem, 0, 202)
+	del = append(del,
+		driver.MountItem{Kind: driver.ItemDelete, ID: 2},
+		driver.MountItem{Kind: driver.ItemDelete, ID: 4},
+	)
+	for id := driver.NodeID(10); id < 210; id++ {
+		del = append(del, driver.MountItem{Kind: driver.ItemDelete, ID: id})
+	}
+	tr.apply(&driver.MountBatch{Root: 1, Items: del})
+	if len(tr.covers) != 1 || tr.covers[0].modal.id != 3 {
+		t.Fatalf("remaining covers = %v, want only modal 3", tr.covers)
+	}
+	if len(tr.views[1].children) != 1 || tr.views[1].children[0].id != 3 {
+		t.Fatalf("remaining root children = %v, want only modal 3", tr.views[1].children)
+	}
+}

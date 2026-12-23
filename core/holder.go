@@ -135,6 +135,7 @@ func (t *Tree) rehost(n *node) {
 				t.reorder(old)
 				t.markLayout(old)
 				hn.host = host
+				t.invalidatePageOrigins()
 				addHosted(host, c)
 				t.addFrame(host)
 				t.reorder(host)

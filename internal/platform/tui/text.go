@@ -86,6 +86,7 @@ func (textEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 }
 
 func (*preparedText) Release()                     {}
+func (*textLayout) Retain()                        {}
 func (*textLayout) Release()                       {}
 func (l *textLayout) TextLines() []driver.TextLine { return append([]driver.TextLine(nil), l.lines...) }
 

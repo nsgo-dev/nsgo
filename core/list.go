@@ -473,8 +473,10 @@ func (t *Tree) mountList(cx *Scope, parent *node, l List) {
 		if on := l.OnScroll; on != nil {
 			h.scroll = func(p Point) { on(v.scrollEvent(p)) }
 		}
-		v.ownExtra().scroll = &scrollNode{config: driver.ScrollConfig{Horizontal: l.Horizontal, HideIndicator: l.HideIndicator},
+		sc := &scrollNode{config: driver.ScrollConfig{Horizontal: l.Horizontal, HideIndicator: l.HideIndicator},
 			ownBar: l.Bar, hideIndicator: l.HideIndicator}
+		sc.Epoch = &t.pageEpoch
+		v.ownExtra().scroll = sc
 		t.bindScrollSpec(cx, v, scrollSpec{behavior: l.Behavior, behaviorFunc: l.BehaviorFunc,
 			refreshing: l.Refreshing, onRefresh: l.OnRefresh, onScroll: l.OnScroll, throttle: l.ScrollEventThrottle,
 			onDragStart: l.OnScrollDragStart, onDragEnd: l.OnScrollDragEnd,
@@ -1005,6 +1007,7 @@ func (t *Tree) updateList(v *node) bool {
 			c.key, c.hasKey = Untracked(ln.owner, func() any { return ln.spec.Key(i) }), true
 		}
 		ln.byIndex[i] = c
+		t.work.ListBinds++
 	}
 	// What shows binds now: the viewport, just ahead of it and the sticky
 	// rows. The rest of the window waits, and binds nearest the leading
@@ -1214,6 +1217,7 @@ func (t *Tree) restick(ln *listNode, c *listCell, sticky bool) {
 	from.children = slices.DeleteFunc(from.children, func(n *node) bool { return n == c.node })
 	addChild(to, c.node)
 	c.node.parent = to
+	t.invalidatePageOrigins()
 	t.carry(c.node)
 	t.childrenChanged(from)
 }

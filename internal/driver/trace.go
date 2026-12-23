@@ -29,6 +29,10 @@ type Causes struct {
 	Memos, Renders, Effects int
 	// App is how long the app's code ran before the commit, its handlers, timers and effects, and Layout how long the commit laid the tree out; a trace's took is the commit's whole.
 	App, Layout time.Duration
+	// Phases splits the commit into consecutive named phases when phase timing is enabled.
+	Phases *CommitPhases `json:",omitempty"`
+	// Work reports layout, text, class-style and list cache hit/miss counts for this commit.
+	Work *WorkCounts `json:",omitempty"`
 	// Ran are the computations that ran, by kind and the line that made them, the longest first; they are named only while DevTools record sites (devtools.Enabled).
 	Ran []Ran
 	// Triggers links signal writes to the computations they ran during this commit; populated only in nsgodev builds.
@@ -87,6 +91,12 @@ func (c *Causes) write(s *strings.Builder) {
 	fmt.Fprintf(s, "   ran %d bindings, %d effects, %d memos\n", c.Renders, c.Effects, c.Memos)
 	if c.App > 0 || c.Layout > 0 {
 		fmt.Fprintf(s, "   app %.2f ms before, layout %.2f ms\n", ms(c.App), ms(c.Layout))
+	}
+	if c.Phases != nil {
+		fmt.Fprintf(s, "   phases %s\n", c.Phases.FormatLine())
+	}
+	if c.Work != nil {
+		fmt.Fprintf(s, "   work %s\n", c.Work.FormatLine())
 	}
 	if len(c.Ran) > 0 {
 		s.WriteString("   longest")

@@ -62,6 +62,10 @@ func newTouchScene(anim *driver.Animator) *touchScene {
 	return &touchScene{nodes: map[driver.NodeID]*touchNode{}, anim: anim}
 }
 
+func (n *touchNode) compactDetached() {
+	n.children = slices.DeleteFunc(n.children, func(c *touchNode) bool { return c.parent != n })
+}
+
 func (s *touchScene) detach(n *touchNode) {
 	p := n.parent
 	if p == nil {
@@ -78,20 +82,29 @@ func (s *touchScene) detach(n *touchNode) {
 
 // applyBatch applies a whole mount batch, including animation bindings, for unit tests and standalone callers.
 func (s *touchScene) applyBatch(b *driver.MountBatch) {
+	var detached driver.DetachBatch[touchNode]
 	for i := range b.Items {
 		it := &b.Items[i]
+		if it.Kind != driver.ItemRemove && it.Kind != driver.ItemDelete {
+			detached.Flush((*touchNode).compactDetached)
+		}
 		if it.Kind == driver.ItemAnimation {
 			if s.anim != nil {
 				s.anim.Apply(it.Animation())
 			}
 			continue
 		}
-		s.applyItem(b.Root, it)
+		s.applyItemBatched(b.Root, it, &detached)
 	}
+	detached.Flush((*touchNode).compactDetached)
 }
 
 // applyItem records the view-tree and presentation geometry effects of it.
 func (s *touchScene) applyItem(root driver.NodeID, it *driver.MountItem) {
+	s.applyItemBatched(root, it, nil)
+}
+
+func (s *touchScene) applyItemBatched(root driver.NodeID, it *driver.MountItem, detached *driver.DetachBatch[touchNode]) {
 	switch it.Kind {
 	case driver.ItemCreate:
 		n := &touchNode{
@@ -127,11 +140,19 @@ func (s *touchScene) applyItem(root driver.NodeID, it *driver.MountItem) {
 		n.parent = parent
 	case driver.ItemRemove:
 		if n := s.nodes[it.ID]; n != nil {
-			s.detach(n)
+			if detached != nil {
+				detached.Detach(&n.parent)
+			} else {
+				s.detach(n)
+			}
 		}
 	case driver.ItemDelete:
 		if n := s.nodes[it.ID]; n != nil {
-			s.detach(n)
+			if detached != nil {
+				detached.Detach(&n.parent)
+			} else {
+				s.detach(n)
+			}
 			for _, c := range n.children {
 				c.parent = nil
 			}

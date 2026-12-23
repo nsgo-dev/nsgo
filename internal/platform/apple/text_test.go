@@ -1676,3 +1676,42 @@ func TestCloseInterRunGap(t *testing.T) {
 		t.Fatalf("BiDi boundary bridged: prev=%+v cur=%+v", bidiPrev, bidiCur)
 	}
 }
+
+func TestPrepareBatchMatchesSequentialPrepare(t *testing.T) {
+	eng := TextEngine{}
+	texts := make([]*driver.AttributedText, 64)
+	for i := range texts {
+		texts[i] = &driver.AttributedText{
+			Text: fmt.Sprintf("CoreText concurrent batch item #%02d — hello world", i),
+			Style: driver.TextStyle{
+				Font: driver.Font{Size: driver.Points(12 + i%5)},
+			},
+		}
+	}
+	batch := eng.PrepareBatch(texts)
+	if len(batch) != len(texts) {
+		t.Fatalf("PrepareBatch len = %d, want %d", len(batch), len(texts))
+	}
+	for i, pt := range batch {
+		seq := eng.Prepare(texts[i])
+		gotM := pt.Measure(200)
+		wantM := seq.Measure(200)
+		if gotM != wantM {
+			t.Fatalf("item %d Measure(200) = %v, want %v", i, gotM, wantM)
+		}
+		gotL := pt.Layout(gotM)
+		wantL := seq.Layout(wantM)
+		if gotL == nil || wantL == nil {
+			t.Fatalf("item %d Layout nil: got=%v want=%v", i, gotL, wantL)
+		}
+		// Verify Retained shared layout releases cleanly.
+		if sl, ok := gotL.(driver.SharedTextLayout); ok {
+			sl.Retain()
+			sl.Release()
+		}
+		gotL.Release()
+		wantL.Release()
+		pt.Release()
+		seq.Release()
+	}
+}

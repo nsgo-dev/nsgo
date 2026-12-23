@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	coretext "github.com/nsgo-dev/nsgo/core/internal/text"
 	"github.com/nsgo-dev/nsgo/internal/devtools"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/layout"
@@ -47,6 +48,14 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	prevCommitting := t.rt.committing
 	t.rt.committing = true
 	defer func() { t.rt.committing = prevCommitting }()
+	prevLayoutStats := t.rt.activeLayoutStats
+	t.rt.activeLayoutStats = &t.layoutStats
+	defer func() { t.rt.activeLayoutStats = prevLayoutStats }()
+	var workBefore driver.WorkCounts
+	if driver.TraceCauses {
+		workBefore = t.WorkCounts()
+	}
+	t.startLaps()
 	if t.remounting {
 		defer func() { t.remounting = false }()
 	}
@@ -137,6 +146,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		}
 	}
 	t.emitOrientation()
+	t.lap(phaseCommands)
 	t.markShaderInputs()
 	if len(t.shaderStarts) > 0 {
 		// The platform pictures what a transition starts from before it
@@ -152,6 +162,8 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	}
 	t.paceLater()
 	t.timeTransitionEnds()
+	t.measures.ClearSharedPrepared()
+	t.endLaps(phaseMount)
 	if t.rt.checkCommits && !t.changed {
 		freshFull := firstFull && rounds == 1 && t.layoutRuns == 1 && !hadDeletes &&
 			len(t.pips) == 0 && len(t.accessories) == 0 && len(t.headerViews) == 0 && len(t.inputBars) == 0
@@ -165,6 +177,18 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	}
 	if len(t.items) == 0 && (!devtools.Available || t.devNative == nil || !t.devNative.pending) {
 		return nil
+	}
+	if len(t.items) > 0 {
+		t.work.Commits++
+		t.work.MountItems += uint64(len(t.items))
+	}
+	if causes != nil {
+		if t.phaseClock.on {
+			ph := t.phaseClock.phases
+			causes.Phases = &ph
+		}
+		wk := t.WorkCounts().Since(workBefore)
+		causes.Work = &wk
 	}
 	if devtools.Available && t.syncDevDrawnFn != nil {
 		t.syncDevDrawnFn(t.commitStart)
@@ -361,6 +385,20 @@ func (t *Tree) shrinkItems(n int) {
 func (t *Tree) checkCommit(needLayout bool) {
 	t.checking = true
 	defer func() { t.checking = false }()
+	prevLayoutStats := t.rt.activeLayoutStats
+	t.rt.activeLayoutStats = nil
+	savedWork := t.work
+	savedMeasures, savedHits := t.measures.Measures, t.measures.Hits
+	savedPrepares, savedPreparedHits, savedLaidShared := t.measures.Prepares, t.measures.PreparedHits, t.measures.LaidShared
+	savedTiming, savedTypeset := t.measures.Timing, t.measures.Typeset
+	t.measures.Timing = false
+	defer func() {
+		t.rt.activeLayoutStats = prevLayoutStats
+		t.work = savedWork
+		t.measures.Measures, t.measures.Hits = savedMeasures, savedHits
+		t.measures.Prepares, t.measures.PreparedHits, t.measures.LaidShared = savedPrepares, savedPreparedHits, savedLaidShared
+		t.measures.Timing, t.measures.Typeset = savedTiming, savedTypeset
+	}()
 	if resume := t.rt.suspendWork(); resume != nil {
 		defer resume()
 	}
@@ -452,6 +490,12 @@ func (t *Tree) commitRound() {
 		// layout is laid out again.
 		t.ratio = ratio
 		t.fullRound = true
+		t.measures.Clear()
+		for _, n := range t.nodes {
+			if n != nil && n.text != nil {
+				n.text.releaseLaid()
+			}
+		}
 		t.relayoutAll()
 	}
 	rtl, lang, forced := env.rtl.GetUntracked(), t.shownLanguage(), env.forced.GetUntracked() != ""
@@ -505,16 +549,21 @@ func (t *Tree) commitRound() {
 		t.tooltipsDirty = true
 		t.resolve(t.view, textFields{Language: lang}, false)
 	}
+	t.flushPrepareQueue()
 	if len(t.anchoredScrolls) > 0 {
 		t.anchorScrolls()
 	}
+	t.lap(phaseFlush)
 	t.timeLayout()
 	t.layoutContainers(lang)
+	t.lap(phaseLayout)
 	// Lists fill their windows from the layout, which may need another.
 	for range 4 {
 		if t.updateListsFn == nil || !t.updateListsFn() {
+			t.lap(phaseLists)
 			break
 		}
+		t.lap(phaseLists)
 		t.updatePeerStyles()
 		t.updateClassKids()
 		t.updateContainerReaders()
@@ -523,8 +572,11 @@ func (t *Tree) commitRound() {
 			t.tooltipsDirty = true
 			t.resolve(t.view, textFields{Language: lang}, false)
 		}
+		t.flushPrepareQueue()
+		t.lap(phaseFlush)
 		t.timeLayout()
 		t.layoutContainers(lang)
+		t.lap(phaseLayout)
 	}
 	// Attachments take their texts' new widths: a text whose attachments
 	// change size is built and laid out again before it is sent.
@@ -533,15 +585,21 @@ func (t *Tree) commitRound() {
 			break
 		}
 		t.resolve(t.view, textFields{Language: lang}, false)
+		t.flushPrepareQueue()
+		t.lap(phaseFlush)
 		t.timeLayout()
 		t.layoutContainers(lang)
+		t.lap(phaseLayout)
 	}
 	if t.updateListsFn != nil && t.updateLabels() {
 		t.tooltipsDirty = true
 		t.resolve(t.view, textFields{Language: lang}, false)
+		t.flushPrepareQueue()
+		t.lap(phaseFlush)
 	}
 	if t.flushListsFn != nil {
 		t.flushListsFn()
+		t.lap(phaseLists)
 	}
 	if len(t.edgePinned) > 0 {
 		t.keepEdgePins()
@@ -574,6 +632,7 @@ func (t *Tree) commitRound() {
 		t.fitAttachmentTexts(t.view)
 	}
 	t.sizeCanvases()
+	t.lap(phaseLayout)
 	clear(t.laidOut)
 	t.laidOut = t.laidOut[:0]
 	t.emitPictureInPictures()
@@ -583,11 +642,16 @@ func (t *Tree) commitRound() {
 	}
 	t.checkPointerLock()
 	t.makeCommanded()
+	t.lap(phaseCommands)
 	t.batchLayoutTexts(t.view)
+	t.lap(phaseText)
 	t.emitPageMotions()
 	t.emit(t.view)
+	t.lap(phaseMount)
 	t.syncPaced()
+	t.lap(phaseCull)
 	t.emitMoves()
+	t.lap(phaseMount)
 	t.syncCulled()
 	for _, id := range t.released {
 		if n := t.nodes[id]; n != nil {
@@ -595,12 +659,14 @@ func (t *Tree) commitRound() {
 		}
 	}
 	t.flushOverflow()
+	t.lap(phaseCull)
 	for _, n := range t.transits {
 		n.transit = false
 	}
 	clear(t.transits)
 	t.transits = t.transits[:0]
 	t.emitAnimation()
+	t.lap(phaseMount)
 	if t.keysChanged {
 		t.keysChanged = false
 		t.items = append(t.items, driver.MountItem{Kind: driver.ItemKeymap, Payload: t.keymap(), HeldKeys: t.heldKeys, HeldMouseButtons: t.heldMouse})
@@ -615,6 +681,7 @@ func (t *Tree) commitRound() {
 	t.emitHistory()
 	t.keepShownMenu()
 	t.flushCommands()
+	t.lap(phaseCommands)
 	t.emitMatches()
 	t.emitReleased()
 	t.emitDeletes()
@@ -634,6 +701,7 @@ func (t *Tree) commitRound() {
 		t.free = append(t.free, id)
 	}
 	t.deleted = t.deleted[:0]
+	t.lap(phaseMount)
 	for _, n := range t.laidOut {
 		if !n.deleted && n.h.layout != nil {
 			frame := n.frame
@@ -657,6 +725,7 @@ func (t *Tree) commitRound() {
 			t.within(r.owner.owner, r.fn)
 		}
 	}
+	t.lap(phaseComponents)
 }
 
 // clearFastTexts resets the fast-text tracking list before a normal commit round.
@@ -675,7 +744,8 @@ func (t *Tree) commitFastTexts() bool {
 	if t.rt.workObserved {
 		return false
 	}
-	for i, n := range t.fastTexts {
+	var fastChanged []prepPending
+	for _, n := range t.fastTexts {
 		if n.deleted || !n.created || n.hasFlag(flagPartsDirty) || n.text == nil || n.passed == nil {
 			return false
 		}
@@ -687,7 +757,7 @@ func (t *Tree) commitFastTexts() bool {
 		if tn.ratio != t.ratio {
 			tn.ratio, tn.minWidth = t.ratio, -1
 		}
-		tn.engine, tn.measures = t.text, &t.measures
+		tn.engine, tn.measures, tn.colorAtDraw = t.text, &t.measures, t.textColorAtDraw
 		scale := tn.fontMultiplier(t.fontScale)
 		pal := n.palette()
 		ts := scaleText(inherited.textStyleWithPalette(pal), scale)
@@ -695,7 +765,7 @@ func (t *Tree) commitFastTexts() bool {
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		shadow := inherited.textShadowWithPalette(pal)
 		fontChanged := tn.fonts != t.fonts || tn.fontStale
-		if tn.stale || tn.prepared == nil || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
+		if tn.stale || !tn.resolved || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
 			at := driver.AttributedText{Text: inherited.TextTransform.Apply(tn.content), Style: ts, MaxLines: lines,
 				Ellipsize: ellipsize, Shadow: shadow}
@@ -704,32 +774,47 @@ func (t *Tree) commitFastTexts() bool {
 			}
 			driver.UprightEmoji(&at)
 			tn.stale = false
-			if tn.prepared == nil || !at.Equal(&tn.text) || fontChanged {
+			if !tn.resolved || !at.Equal(&tn.text) || fontChanged {
 				tn.dropTextLayout()
-				if tn.prepared != nil {
-					tn.prepared.Release()
+				if tn.laid != nil && !fontChanged {
+					t.measures.PutLaid(tn.laid.hash, tn.laid.box, &tn.laid.text, tn.laid.layout)
 				}
+				tn.releaseLaid()
+				hadPrev := tn.resolved
+				oldHash := tn.hash
+				tn.releasePrepared()
 				tn.text = at
 				h := t.measures.Hash(&tn.text)
-				same := tn.prepared != nil && h == tn.hash && !fontChanged
-				tn.hash, tn.fonts, tn.fontStale = h, t.fonts, false
-				tn.prepared = t.text.Prepare(&tn.text)
+				same := hadPrev && h == oldHash && !fontChanged
+				tn.hash, tn.fonts, tn.fontStale, tn.resolved = h, t.fonts, false, true
 				t.setTextFontDeps(n)
 				tn.minWidth = -1
 				tn.resent = true
-				if !same && !layout.MeasuresAsBefore(n) {
-					t.markLayout(n)
-					// Mark previously processed fast texts clean, leave i..end for normal round.
-					for j := range i {
-						t.fastTexts[j].flags &^= flagFastText
-					}
-					return false
-				}
+				fastChanged = append(fastChanged, prepPending{n: n, same: same})
 			}
 		}
 	}
+	if t.textPreparer != nil && len(fastChanged) >= prepareMinBatch {
+		t.prepQueue = append(t.prepQueue, fastChanged...)
+		t.flushPrepareQueue()
+	}
+	needsLayout := false
+	for _, item := range fastChanged {
+		if !item.same && !layout.MeasuresAsBefore(item.n) {
+			t.markLayout(item.n)
+			needsLayout = true
+		}
+	}
+	if needsLayout {
+		for _, n := range t.fastTexts {
+			n.flags &^= flagFastText
+		}
+		return false
+	}
+	t.lap(phaseFlush)
 	// All fast texts measured as before: emit directly and clear dirty/resolve marks.
 	t.batchLayoutFastTexts(t.fastTexts)
+	t.lap(phaseText)
 	for _, n := range t.fastTexts {
 		n.unresolved = false
 		n.dirty = false
@@ -741,18 +826,20 @@ func (t *Tree) commitFastTexts() bool {
 			p.dirtyKids = false
 		}
 		tn := n.text
-		if tn.prepared != nil && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
+		if tn.resolved && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
 			tn.resent = false
 			tn.sentBox = tn.box
 			t.emitText(n)
 		}
 	}
+	t.lap(phaseMount)
 	t.emitStatusBar()
 	t.emitPageHead()
 	if len(t.commands) > 0 {
 		t.keepShownMenu()
 		t.flushCommands()
 	}
+	t.lap(phaseCommands)
 	clear(t.fastTexts)
 	t.fastTexts = t.fastTexts[:0]
 	t.fastTextsOverflow = false
@@ -934,7 +1021,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		if tn.ratio != t.ratio {
 			tn.ratio, tn.minWidth = t.ratio, -1
 		}
-		tn.engine, tn.measures = t.text, &t.measures
+		tn.engine, tn.measures, tn.colorAtDraw = t.text, &t.measures, t.textColorAtDraw
 		if inherited.TextAlignVertical != tn.alignV {
 			tn.alignV = inherited.TextAlignVertical
 			tn.dropTextLayout()
@@ -947,7 +1034,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		sized := tn.attachments > 0 && t.sizeAttachments(n, inherited, scale, kids)
 		shadow := inherited.textShadowWithPalette(pal)
 		fontChanged := tn.fonts != t.fonts || tn.fontStale
-		if tn.stale || sized || tn.prepared == nil || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
+		if tn.stale || sized || !tn.resolved || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
 			at := driver.AttributedText{Text: inherited.TextTransform.Apply(tn.content), Style: ts, MaxLines: lines,
 				Ellipsize: ellipsize, Shadow: shadow}
@@ -1019,24 +1106,29 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 			}
 			driver.UprightEmoji(&at)
 			tn.stale = false
-			if tn.prepared == nil || !at.Equal(&tn.text) || fontChanged {
+			if !tn.resolved || !at.Equal(&tn.text) || fontChanged {
 				tn.dropTextLayout()
-				if tn.prepared != nil {
-					tn.prepared.Release()
+				if tn.laid != nil && !fontChanged {
+					t.measures.PutLaid(tn.laid.hash, tn.laid.box, &tn.laid.text, tn.laid.layout)
 				}
+				tn.releaseLaid()
+				hadPrev := tn.resolved
+				oldHash := tn.hash
+				tn.releasePrepared()
 				// A text that lays out as before, its colors aside, or
 				// that measures as before, lays nothing out: only its own
 				// lines change. Attachments are placed by them.
 				// Prepared from tn.text, at stays on the stack.
 				tn.text = at
 				h := t.measures.Hash(&tn.text)
-				same := tn.prepared != nil && h == tn.hash && !fontChanged
-				tn.hash, tn.fonts, tn.fontStale = h, t.fonts, false
-				tn.prepared = t.text.Prepare(&tn.text)
+				same := hadPrev && h == oldHash && !fontChanged
+				tn.hash, tn.fonts, tn.fontStale, tn.resolved = h, t.fonts, false, true
 				t.setTextFontDeps(n)
 				tn.minWidth = -1
 				tn.resent = true
-				if tn.attachments > 0 || !same && !layout.MeasuresAsBefore(n) {
+				if t.textPreparer != nil && tn.attachments == 0 {
+					t.prepQueue = append(t.prepQueue, prepPending{n: n, same: same})
+				} else if tn.attachments > 0 || !same && !layout.MeasuresAsBefore(n) {
 					t.markLayout(n)
 				}
 			}
@@ -1281,7 +1373,7 @@ func (t *Tree) firstTextBaseline(n *node) (Points, bool) {
 	if n.style.Display == DisplayNone || n.style.Visibility == VisibilityHidden {
 		return 0, false
 	}
-	if tn := n.text; tn != nil && tn.prepared != nil && tn.text.Text != "" {
+	if tn := n.text; tn != nil && tn.resolved && tn.text.Text != "" {
 		if tn.baseline == nil {
 			tn.pending = t.layoutText(n)
 			t.mark(n)
@@ -1487,7 +1579,7 @@ func (t *Tree) emitParts(n *node) bool {
 		n.text.attachments == 0 && !n.text.text.HasHidden() &&
 		n.style.Animated == nil && n.nodeExtra == &zeroExtra {
 		tn := n.text
-		if tn.prepared != nil && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
+		if tn.resolved && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
 			tn.resent = false
 			tn.sentBox = tn.box
 			t.emitText(n)
@@ -1593,7 +1685,7 @@ func (t *Tree) emitParts(n *node) bool {
 		}
 	case n.text != nil:
 		tn := n.text
-		if tn.prepared != nil && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
+		if tn.resolved && (tn.pending != nil || tn.resent || tn.box != tn.sentBox) {
 			tn.resent = false
 			tn.sentBox = tn.box
 			t.emitText(n)
@@ -1774,7 +1866,7 @@ func (t *Tree) layoutText(n *node) *driver.TextContent {
 			box.Size.Height = h
 		}
 	}
-	prepared, text := tn.prepared, &tn.text
+	text := &tn.text
 	if fs := tn.fitState; fs != nil && fs.fitted != nil {
 		fs.fitted.Release()
 		fs.fitted = nil
@@ -1782,15 +1874,55 @@ func (t *Tree) layoutText(n *node) *driver.TextContent {
 	if tn.fit {
 		if fitted, ok := fitText(t.text, text, box.Size, tn.minScale, nil); ok {
 			fs := tn.ensureFitState()
-			fs.fitted = t.text.Prepare(&fitted)
-			prepared, text = fs.fitted, &fitted
+			t.measures.Prepares++
+			if t.measures.Timing {
+				started := time.Now()
+				fs.fitted = t.text.Prepare(&fitted)
+				t.measures.RecordTypeset(time.Since(started))
+			} else {
+				fs.fitted = t.text.Prepare(&fitted)
+			}
+			prepared := fs.fitted
+			text = &fitted
+			if tn.noWrap {
+				box.Size.Width = max(box.Size.Width, ceil(prepared.Measure(Auto).Width, t.ratio))
+			}
+			return t.makeTimedTextContent(text, prepared, box)
 		}
 	}
 	if tn.noWrap {
 		// Unwrapped lines overflow the box.
-		box.Size.Width = max(box.Size.Width, ceil(prepared.Measure(Auto).Width, t.ratio))
+		box.Size.Width = max(box.Size.Width, ceil(tn.size(Auto).Width, t.ratio))
 	}
-	return makeTextContent(text, prepared, box)
+	shareable := t.canShareLayout(tn)
+	if shareable {
+		if shared := t.measures.LaidOut(tn.hash, box.Size, text, t.textColorAtDraw); shared != nil {
+			tn.setLaid(tn.hash, box.Size, text, shared)
+			return &driver.TextContent{
+				Text: text.Text, Layout: shared, Content: box, Style: text.Style, Spans: text.Spans, Shadow: text.Shadow,
+				MaxLines: text.MaxLines, Ellipsize: text.Ellipsize,
+			}
+		}
+	}
+	prepared := tn.ensurePrepared()
+	content := t.makeTimedTextContent(text, prepared, box)
+	if shareable {
+		if sl, ok := content.Layout.(driver.SharedTextLayout); ok {
+			t.measures.PutLaid(tn.hash, box.Size, text, sl)
+			tn.setLaid(tn.hash, box.Size, text, sl)
+		}
+	}
+	return content
+}
+
+func (t *Tree) makeTimedTextContent(text *driver.AttributedText, prepared driver.PreparedText, box Bounds) *driver.TextContent {
+	if !t.measures.Timing {
+		return makeTextContent(text, prepared, box)
+	}
+	started := time.Now()
+	c := makeTextContent(text, prepared, box)
+	t.measures.RecordTypeset(time.Since(started))
+	return c
 }
 
 func makeTextContent(text *driver.AttributedText, prepared driver.PreparedText, box Bounds) *driver.TextContent {
@@ -2421,4 +2553,127 @@ func fadeSpan(span *driver.TextSpan, o float32) {
 	st.Color = st.Color.Faded(o)
 	st.DecorationColor = st.DecorationColor.Faded(o)
 	span.Background.Color = span.Background.Color.Faded(o)
+}
+
+// prepareMinBatch is the smallest number of new texts that justifies calling
+// driver.TextPreparer.PrepareBatch instead of preparing lazily on demand.
+const prepareMinBatch = 8
+
+type prepPending struct {
+	n    *node
+	same bool
+}
+
+// flushPrepareQueue prepares newly resolved texts queued during resolveNode.
+// When the engine implements driver.TextPreparer and at least prepareMinBatch
+// texts are queued, distinct texts are deduplicated and sent in one
+// PrepareBatch call (CoreText prepares batches of >= 32 across threads) and
+// shared via MeasureCache's per-commit SharedPrepared cache.
+func (t *Tree) flushPrepareQueue() {
+	if len(t.prepQueue) == 0 {
+		return
+	}
+	queue := t.prepQueue
+	t.prepQueue = queue[:0]
+	if t.textPreparer == nil || len(queue) < prepareMinBatch {
+		for _, item := range queue {
+			n := item.n
+			if n.deleted || n.text == nil || !n.text.resolved {
+				continue
+			}
+			tn := n.text
+			if tn.attachments > 0 || !item.same && !layout.MeasuresAsBefore(n) {
+				t.markLayout(n)
+			}
+		}
+		clear(queue)
+		return
+	}
+	type distinctEntry struct {
+		hash uint64
+		text *driver.AttributedText
+	}
+	type takeEntry struct {
+		n    *node
+		same bool
+		idx  int
+	}
+	var distinct []distinctEntry
+	var reqs []*driver.AttributedText
+	first := make(map[uint64]int, len(queue))
+	takes := make([]takeEntry, 0, len(queue))
+
+	for _, item := range queue {
+		n := item.n
+		if n.deleted || n.text == nil || !n.text.resolved {
+			continue
+		}
+		tn := n.text
+		if tn.prepLease != nil {
+			if tn.attachments > 0 || !item.same && !layout.MeasuresAsBefore(n) {
+				t.markLayout(n)
+			}
+			continue
+		}
+		if t.canShareLayout(tn) && tn.box.Size.Width > 0 && t.measures.HasLaid(tn.hash, tn.box.Size, &tn.text, t.textColorAtDraw) {
+			if !item.same && !layout.MeasuresAsBefore(n) {
+				t.markLayout(n)
+			}
+			continue
+		}
+		if lease := t.measures.GetSharedPrepared(tn.hash, &tn.text, t.textColorAtDraw); lease != nil {
+			tn.setPrepared(lease)
+			if tn.attachments > 0 || !item.same && !layout.MeasuresAsBefore(n) {
+				t.markLayout(n)
+			}
+			continue
+		}
+		idx := -1
+		if existing, ok := first[tn.hash]; ok {
+			d := distinct[existing].text
+			if t.textColorAtDraw && d.SameButColors(&tn.text) || !t.textColorAtDraw && d.Equal(&tn.text) {
+				idx = existing
+				t.measures.PreparedHits++
+			}
+		}
+		if idx < 0 {
+			idx = len(distinct)
+			if _, exists := first[tn.hash]; !exists {
+				first[tn.hash] = idx
+			}
+			distinct = append(distinct, distinctEntry{hash: tn.hash, text: &tn.text})
+			reqs = append(reqs, &tn.text)
+		}
+		takes = append(takes, takeEntry{n: n, same: item.same, idx: idx})
+	}
+	clear(queue)
+	if len(reqs) == 0 {
+		return
+	}
+	var prepared []driver.PreparedText
+	if t.measures.Timing {
+		started := time.Now()
+		prepared = t.textPreparer.PrepareBatch(reqs)
+		t.measures.RecordTypeset(time.Since(started))
+	} else {
+		prepared = t.textPreparer.PrepareBatch(reqs)
+	}
+	t.measures.Prepares += uint64(len(prepared))
+	leases := make([]*coretext.PreparedLease, len(prepared))
+	for i, p := range prepared {
+		l := coretext.NewPreparedLease(p)
+		leases[i] = l
+		t.measures.PutSharedPrepared(distinct[i].hash, distinct[i].text, l)
+	}
+	for _, tk := range takes {
+		if tk.idx < len(leases) && leases[tk.idx] != nil {
+			tk.n.text.setPrepared(leases[tk.idx].Retain())
+		}
+		if tk.n.text.attachments > 0 || !tk.same && !layout.MeasuresAsBefore(tk.n) {
+			t.markLayout(tk.n)
+		}
+	}
+	for _, l := range leases {
+		l.Release()
+	}
 }

@@ -52,34 +52,37 @@ type Tree struct {
 	closed          bool
 	animationFrames frameQueue
 	// menuOrder is the sequence in which this tree last sent an application menu, including a nil menu that restores the default.
-	menuOrder    uint64
-	rt           *runtime
-	text         driver.TextEngine
-	textBatcher  driver.TextBatcher
-	nodes        []*node // index is NodeID; 0 is unused
-	free         []NodeID
-	nodesCreated uint64 // monotonic count of native view nodes allocated
-	view         *node  // the surface's root view
-	touches      touchState
-	size         Size
-	changed      bool
-	deleted      []NodeID // retired nodes kept for command cancellation, created or not
-	released     []NodeID // views culled far from a scroll viewport, their Go nodes kept
-	commands     []driver.MountItem
-	hapticActive bool
-	moves        []move
-	items        []driver.MountItem
-	syncSeq      []int
-	syncStay     []bool
-	syncPrev     []int
-	syncTails    []int
-	checkFrames  []Bounds
-	layoutRuns   int
-	laidOut      []*node
-	transits     []*node // nodes whose next frame their layout transition moves
-	ending       []*node // nodes with OnTransitionEnd restyled since the last commit
-	reports      []report
-	stacks       []*node
+	menuOrder       uint64
+	rt              *runtime
+	text            driver.TextEngine
+	textBatcher     driver.TextBatcher
+	textPreparer    driver.TextPreparer
+	textColorAtDraw bool
+	prepQueue       []prepPending
+	nodes           []*node // index is NodeID; 0 is unused
+	free            []NodeID
+	nodesCreated    uint64 // monotonic count of native view nodes allocated
+	view            *node  // the surface's root view
+	touches         touchState
+	size            Size
+	changed         bool
+	deleted         []NodeID // retired nodes kept for command cancellation, created or not
+	released        []NodeID // views culled far from a scroll viewport, their Go nodes kept
+	commands        []driver.MountItem
+	hapticActive    bool
+	moves           []move
+	items           []driver.MountItem
+	syncSeq         []int
+	syncStay        []bool
+	syncPrev        []int
+	syncTails       []int
+	checkFrames     []Bounds
+	layoutRuns      int
+	laidOut         []*node
+	transits        []*node // nodes whose next frame their layout transition moves
+	ending          []*node // nodes with OnTransitionEnd restyled since the last commit
+	reports         []report
+	stacks          []*node
 
 	// overlayRoom is where the platform shows the root view's anchored
 	// overlays past the window (EventOverlayArea), nil while they stay
@@ -271,6 +274,16 @@ type Tree struct {
 	commits     int
 	commitStart time.Time
 	paceStop    func()
+	// work, layoutStats and phaseClock track cumulative work counts and
+	// optional per-phase commit timings (phases.go).
+	work        driver.WorkCounts
+	layoutStats layout.Stats
+	phaseClock  phaseClock
+	// pageEpoch, pageOrigins and pageOriginWalk cache surfaceBounds origins
+	// per node epoch (page_origin.go).
+	pageEpoch      uint64
+	pageOrigins    []pageOrigin
+	pageOriginWalk []*node
 	// views and waiting pace views over frames (pace.go): waiting are the
 	// views not made yet whose parents are.
 	views   viewPace
@@ -869,13 +882,17 @@ type textFitState struct {
 }
 
 type textNode struct {
-	content  string
-	lines    func([]TextLine) // OnTextLayout
-	spans    []spanNode
-	text     driver.AttributedText // what was prepared
-	prepared driver.PreparedText
+	content   string
+	lines     func([]TextLine) // OnTextLayout
+	spans     []spanNode
+	text      driver.AttributedText // what was prepared
+	prepLease *coretext.PreparedLease
 	// layout is the layout sent last, which Ref's text queries read.
 	layout driver.TextLayout
+	// laid retains the last shareable final layout for this node so that when
+	// the text changes (e.g. rows moving in a ticking table) the outgoing
+	// layout can be returned to Tree.measures for another node to reuse.
+	laid *laidTextState
 	// fitState holds fit-to-box state, allocated lazily only when fit is used.
 	fitState *textFitState
 	// An attachment reads the line's baseline before the text is sent. Keep that layout for emission, and its baseline for later commits.
@@ -899,6 +916,8 @@ type textNode struct {
 	// minScale is the least fit shrinks the text to.
 	minScale float32
 	maxScale float32
+	// ratio is the device pixels per point its sizes round up to.
+	ratio float32
 	// attachWidth is the content width its attachments are laid out in,
 	// its box's in its last layout, once attachLaid says it has one; until
 	// then they take their max-content width. settledWidth is the width a
@@ -906,11 +925,9 @@ type textNode struct {
 	// which fits them no more.
 	attachWidth, settledWidth Points
 	minWidth                  Points
-	// ratio is the device pixels per point its sizes round up to.
-	ratio    float32
-	box      Bounds
-	sentBox  Bounds
-	shownBox Bounds // where the layout went: box, moved by its vertical alignment
+	box                       Bounds
+	sentBox                   Bounds
+	shownBox                  Bounds // where the layout went: box, moved by its vertical alignment
 
 	ellipsize EllipsizeMode
 	alignV    TextAlignVertical
@@ -925,8 +942,10 @@ type textNode struct {
 	fontStale bool // a font family this text depends on changed
 	resent    bool // a new prepared text needs a new layout
 	// noWrap keeps the lines unwrapped (WhiteSpaceNoWrap).
-	noWrap     bool
-	attachLaid bool
+	noWrap      bool
+	attachLaid  bool
+	resolved    bool // tn.text has been resolved at least once (prepared may be lazy)
+	colorAtDraw bool // engine draws foreground colors from TextContent
 }
 
 func (tn *textNode) ensureFitState() *textFitState {
@@ -936,12 +955,49 @@ func (tn *textNode) ensureFitState() *textFitState {
 	return tn.fitState
 }
 
+// ensurePrepared returns tn's PreparedText, taking a shared state from the
+// current commit's SharedPrepared cache or preparing tn.text on demand.
+func (tn *textNode) ensurePrepared() driver.PreparedText {
+	if tn.prepLease != nil {
+		return tn.prepLease.Prepared()
+	}
+	if tn.engine == nil {
+		return nil
+	}
+	if tn.measures != nil {
+		if lease := tn.measures.GetSharedPrepared(tn.hash, &tn.text, tn.colorAtDraw); lease != nil {
+			tn.setPrepared(lease)
+			return lease.Prepared()
+		}
+		tn.measures.Prepares++
+		var p driver.PreparedText
+		if tn.measures.Timing {
+			started := time.Now()
+			p = tn.engine.Prepare(&tn.text)
+			tn.measures.RecordTypeset(time.Since(started))
+		} else {
+			p = tn.engine.Prepare(&tn.text)
+		}
+		lease := coretext.NewPreparedLease(p)
+		tn.measures.PutSharedPrepared(tn.hash, &tn.text, lease)
+		tn.setPrepared(lease)
+		return p
+	}
+	p := tn.engine.Prepare(&tn.text)
+	tn.prepLease = coretext.NewPreparedLease(p)
+	return p
+}
+
 // size returns what the prepared text measures wrapped at width.
 func (tn *textNode) size(width Points) Size {
 	if tn.measures == nil {
-		return tn.prepared.Measure(width)
+		p := tn.ensurePrepared()
+		if p == nil {
+			return Size{}
+		}
+		return p.Measure(width)
 	}
-	return tn.measures.Size(tn.hash, tn.prepared, width)
+	return tn.measures.SizeWith(tn.hash, width, tn.ensurePrepared)
 }
 
 // attachmentSpace is the space its attachments are laid out in, as CSS
@@ -968,7 +1024,7 @@ func (tn *textNode) attachmentAvailable() layout.Size[layout.AvailableSpace] {
 // narrower still, and it breaks its words in that. A text that fits in
 // room unbroken has its words left unmeasured.
 func (tn *textNode) fitContent(room Points, limit layout.Opt) Points {
-	if tn.prepared == nil || tn.size(Auto).Width <= room {
+	if !tn.resolved || tn.size(Auto).Width <= room {
 		return room
 	}
 	// Rounded up as a measured width is: in exactly its natural width, a
@@ -1157,13 +1213,69 @@ func (tn *textNode) dropTextLayout() {
 	tn.baseline = nil
 }
 
+// setPrepared replaces tn's prepared state with lease (taking ownership of
+// one reference on lease).
+func (tn *textNode) setPrepared(lease *coretext.PreparedLease) {
+	tn.releasePrepared()
+	tn.prepLease = lease
+}
+
+// releasePrepared drops tn's reference to its prepared text.
+func (tn *textNode) releasePrepared() {
+	if tn.prepLease != nil {
+		tn.prepLease.Release()
+		tn.prepLease = nil
+	}
+}
+
+// LayoutStats implements layout.StatsNode so layout.Compute and layout.Relayout
+// attribute cache hits and misses directly to the active tree.
+func (n *node) LayoutStats() *layout.Stats {
+	if n.owner == nil || n.owner.rt == nil {
+		return nil
+	}
+	s, _ := n.owner.rt.activeLayoutStats.(*layout.Stats)
+	return s
+}
+
+// laidTextState holds a node's outgoing shareable layout out-of-line so
+// textNode stays compact.
+type laidTextState struct {
+	layout driver.SharedTextLayout
+	hash   uint64
+	box    Size
+	text   driver.AttributedText
+}
+
+// setLaid retains layout as tn's outgoing shareable layout.
+func (tn *textNode) setLaid(hash uint64, box Size, text *driver.AttributedText, layout driver.SharedTextLayout) {
+	if layout != nil {
+		layout.Retain()
+	}
+	tn.releaseLaid()
+	if layout != nil {
+		tn.laid = &laidTextState{
+			layout: layout,
+			hash:   hash,
+			box:    box,
+			text:   *text,
+		}
+	}
+}
+
+// releaseLaid drops tn's retained reference to its outgoing shareable layout.
+func (tn *textNode) releaseLaid() {
+	if tn.laid != nil {
+		tn.laid.layout.Release()
+		tn.laid = nil
+	}
+}
+
 // release frees the text's prepared texts and any unsent layout.
 func (tn *textNode) release() {
 	tn.dropTextLayout()
-	if tn.prepared != nil {
-		tn.prepared.Release()
-		tn.prepared = nil
-	}
+	tn.releasePrepared()
+	tn.releaseLaid()
 	if fs := tn.fitState; fs != nil {
 		if fs.fitted != nil {
 			fs.fitted.Release()
@@ -1392,18 +1504,26 @@ func NewTree(root *Scope, text driver.TextEngine) *Tree {
 	return t
 }
 
-// resetMeasureCache replaces the tree's text measurement cache with a fresh one.
+// resetMeasureCache clears the tree's text measurement, shared prepared, and
+// shared final layout caches while preserving cumulative WorkCounts.
 func (t *Tree) resetMeasureCache() {
-	t.measures = coretext.NewMeasureCache()
+	t.measures.Clear()
 	t.measures.Batcher = t.textBatcher
 }
 
 // newTree returns an empty tree under root, numbered id, which becomes the graph's first unless one is.
 func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
-	t := &Tree{root: root, rt: root.rt, id: id, text: text, nodes: []*node{nil}, measures: coretext.NewMeasureCache(), ratio: 1}
-	if tb, ok := unwrapPlatform(text).(driver.TextBatcher); ok {
+	t := &Tree{root: root, rt: root.rt, id: id, text: text, nodes: []*node{nil}, measures: coretext.NewMeasureCache(), ratio: 1, pageEpoch: 1}
+	unwrapped := unwrapPlatform(text)
+	if tb, ok := unwrapped.(driver.TextBatcher); ok {
 		t.textBatcher = tb
 		t.measures.Batcher = tb
+	}
+	if tp, ok := unwrapped.(driver.TextPreparer); ok {
+		t.textPreparer = tp
+	}
+	if tc, ok := unwrapped.(driver.TextColorAtDraw); ok && tc.DrawsColorsFromText() {
+		t.textColorAtDraw = true
 	}
 	t.anim.t = t
 	if root.rt.onPaletteScope == nil {
@@ -1434,7 +1554,10 @@ func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 		}
 	})
 	// Prepared texts belong to this tree even when its platform will receive no final commit, as when an embedded engine stops.
-	root.addCleanup(func() { t.discard(t.view) })
+	root.addCleanup(func() {
+		t.discard(t.view)
+		t.measures.Clear()
+	})
 	if devtools.Available && root.rt.dev != nil {
 		// An app the automation agent drives makes every view its steps reach, below a scroll view's fold too: the agent keeps a model of the views the platform received (nsgotest's Batch), which a culled row has none of. NSH's test agent turns content culling off for the same reason (nsh-testing agent.rs, engine_started).
 		if devtools.Automation != nil {
@@ -1767,6 +1890,9 @@ func (t *Tree) newNode(kind driver.ViewKind, parent *node, owner *Scope) *node {
 			n.id = t.free[k-1]
 			t.free = t.free[:k-1]
 			t.nodes[n.id] = n
+			if int(n.id) < len(t.pageOrigins) {
+				t.pageOrigins[n.id].epoch = 0
+			}
 		} else {
 			n.id = NodeID(len(t.nodes))
 			t.nodes = append(t.nodes, n)
@@ -1822,6 +1948,7 @@ func (n *node) inFlow() bool {
 }
 
 func (t *Tree) childrenChanged(n *node) {
+	t.invalidatePageOrigins()
 	for n != nil && n.kind == 0 {
 		n = n.parent
 	}
@@ -1997,6 +2124,7 @@ func (t *Tree) discard(n *node) {
 	if n.deleted {
 		return
 	}
+	t.invalidatePageOrigins()
 	if n.hasFlag(flagElement) {
 		// An element only leaves; its owner releases it.
 		n.parent = nil
@@ -3193,7 +3321,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 					spans[i].Style = sp.Style.Merge(sp.StyleFunc())
 				}
 			}
-			same := len(spans) == len(n.text.spans) && n.text.prepared != nil
+			same := len(spans) == len(n.text.spans) && n.text.resolved
 			for i := 0; same && i < len(spans); i++ {
 				old := &n.text.spans[i]
 				own := old.style
@@ -3293,7 +3421,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 	}
 	if contentFn := v.ContentFunc; contentFn != nil {
 		cx.renderEffect(func() {
-			if s := contentFn(); s != n.text.content || n.text.prepared == nil {
+			if s := contentFn(); s != n.text.content || !n.text.resolved {
 				n.text.content = s
 				n.text.stale = true
 				t.markTextResolve(n) // which lays it out unless it measures as before
@@ -3503,8 +3631,10 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 	}
 	t.setRef(n, v.Ref)
 	t.scrolls = append(t.scrolls, n)
-	n.ownExtra().scroll = &scrollNode{config: driver.ScrollConfig{Horizontal: v.Horizontal, HideIndicator: v.HideIndicator}, effects: v.EdgeEffects,
+	sc := &scrollNode{config: driver.ScrollConfig{Horizontal: v.Horizontal, HideIndicator: v.HideIndicator}, effects: v.EdgeEffects,
 		ownBar: v.Bar, hideIndicator: v.HideIndicator}
+	sc.Epoch = &t.pageEpoch
+	n.ownExtra().scroll = sc
 	t.bindScrollSpec(cx, n, scrollSpec{behavior: v.Behavior, behaviorFunc: v.BehaviorFunc, offset: v.ContentOffset,
 		refreshing: v.Refreshing, onRefresh: v.OnRefresh, onScroll: v.OnScroll, throttle: v.ScrollEventThrottle,
 		onDragStart: v.OnScrollDragStart, onDragEnd: v.OnScrollDragEnd,
@@ -3728,11 +3858,13 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		return
 	case driver.EventScreenHeader:
 		if n := t.node(ev.ID); n != nil && n.screen != nil {
+			t.invalidatePageOrigins()
 			t.screenHeader(n, Points(ev.Value), ev.Size.Width)
 		}
 		return
 	case driver.EventScreenInsets:
 		if n := t.node(ev.ID); n != nil && n.screen != nil {
+			t.invalidatePageOrigins()
 			if r := n.screen.reported.GetUntracked(); r == nil || *r != ev.Insets {
 				in := ev.Insets
 				t.within(n.owner, func() { n.screen.reported.Set(&in) })
@@ -4261,6 +4393,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 		if n.scroll != nil {
 			t.flushPendingScrollForPhase(n, ev.Kind)
+			t.invalidatePageOrigins()
 			t.scrolled(n, ev)
 			if devtools.Available && t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
 				t.devDrawnScrollEnd(n)
@@ -4280,6 +4413,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.devRecordScroll(n, ev.Point)
 		}
 		if n.scroll != nil {
+			t.invalidatePageOrigins()
 			if ev.Value > 0 {
 				n.scroll.zoom = ev.Value
 			}

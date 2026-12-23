@@ -557,3 +557,86 @@ func TestPerfMonitorMarkIsolatesGCAndBoundsShortPhaseRate(t *testing.T) {
 		t.Errorf("short-phase flushed GC cycles/s = %v, want in [1, 5] (bounded by perfRateWindow)", snap.GC.CyclesPerSec)
 	}
 }
+
+func TestPerfMonitorCommitPhasesAndWorkOverWindow(t *testing.T) {
+	monitor := NewPerfMonitor()
+	for i := range perfWarmup + 4 {
+		ph := driver.CommitPhases{
+			Apply:      time.Duration(i+1) * 100 * time.Microsecond,
+			Components: 200 * time.Microsecond,
+			Flush:      150 * time.Microsecond,
+			Layout:     400 * time.Microsecond,
+			Cull:       50 * time.Microsecond,
+			Lists:      80 * time.Microsecond,
+			Text:       300 * time.Microsecond,
+			Commands:   60 * time.Microsecond,
+			Mount:      120 * time.Microsecond,
+		}
+		work := driver.WorkCounts{
+			Commits:          1,
+			MountItems:       10,
+			Layouts:          4,
+			LayoutCacheHits:  20,
+			TextMeasures:     3,
+			TextCacheHits:    9,
+			TextPrepares:     2,
+			TextPreparedHits: 5,
+			TextLayoutShared: 7,
+			StyleCacheHits:   12,
+			StyleCacheMisses: 3,
+			ListBinds:        2,
+		}
+		monitor.RecordCommit(CommitTiming{
+			App:    ms(1),
+			Core:   ms(2),
+			Items:  10,
+			Phases: ph,
+			Work:   work,
+		})
+	}
+	snap := monitor.Snapshot()
+	if snap.Commits != 4 {
+		t.Fatalf("Commits = %v, want 4", snap.Commits)
+	}
+	if snap.Phases.Layout.Mean != 400*time.Microsecond || snap.Phases.Text.P95 != 300*time.Microsecond {
+		t.Fatalf("Phases = %+v", snap.Phases)
+	}
+	if snap.Work.Layouts != 16 || snap.Work.LayoutCacheHits != 80 ||
+		snap.Work.TextMeasures != 12 || snap.Work.TextCacheHits != 36 ||
+		snap.Work.TextPrepares != 8 || snap.Work.TextPreparedHits != 20 ||
+		snap.Work.TextLayoutShared != 28 || snap.Work.StyleCacheHits != 48 ||
+		snap.Work.StyleCacheMisses != 12 || snap.Work.ListBinds != 8 {
+		t.Fatalf("Work = %+v", snap.Work)
+	}
+	summary := snap.String()
+	if !strings.Contains(summary, "phases") || !strings.Contains(summary, "layout") || !strings.Contains(summary, "work") {
+		t.Fatalf("PerfSnapshot.String() missing phases/work: %q", summary)
+	}
+}
+
+func TestPerfMonitorSteadyFPSReadsWholeAcrossRefreshAndDropsAfterTwoRefreshes(t *testing.T) {
+	monitor := NewPerfMonitor()
+	period := time.Second / 120
+	start := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	var last time.Time
+	for i := range perfWarmup + 120 {
+		last = start.Add(time.Duration(i) * period)
+		monitor.RecordWork(time.Millisecond, true)
+		monitor.Vsync(last, period)
+	}
+
+	// Sampled anywhere within two refreshes of the last frame (0, 1/4, 1/2,
+	// 9/10, and 2x refresh period), the steady 120 Hz reading stays whole.
+	for _, frac := range []time.Duration{0, period / 4, period / 2, period * 9 / 10, 2 * period} {
+		snap := monitor.snapshotAt(last.Add(frac))
+		if snap.FPS < 119 || snap.FPS > 121 {
+			t.Errorf("FPS at +%v = %.2f, want ~120", frac, snap.FPS)
+		}
+	}
+
+	// Past two refreshes without a new frame (e.g. 500ms stall), the reading drops.
+	stalled := monitor.snapshotAt(last.Add(500 * time.Millisecond))
+	if stalled.FPS >= 90 {
+		t.Errorf("FPS after 500ms without a frame = %.2f, want < 90", stalled.FPS)
+	}
+}

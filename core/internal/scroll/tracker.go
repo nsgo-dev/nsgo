@@ -34,6 +34,10 @@ type Tracker struct {
 	// Offset is the last reported offset with unacknowledged instant/relative
 	// scroll commands replayed over it.
 	Offset driver.Point
+	// Epoch, when non-nil, is incremented whenever the tracker's offset or
+	// pending command state changes so Tree.surfaceBounds can invalidate
+	// cached page origins without scanning scroll views.
+	Epoch *uint64
 	// issued counts ItemScrollTo and ItemScrollBy commands sent; applied is the
 	// latest sequence number acknowledged by the platform.
 	issued  uint32
@@ -73,8 +77,15 @@ func (st *Tracker) PendingLen() int { return len(st.pending) }
 // Settled reports whether every issued scroll command has been acknowledged.
 func (st *Tracker) Settled() bool { return len(st.pending) == 0 }
 
+func (st *Tracker) bumpEpoch() {
+	if st.Epoch != nil {
+		*st.Epoch++
+	}
+}
+
 // Issue records a programmatic scroll command sent to the platform.
 func (st *Tracker) Issue(to, animated bool, p driver.Point) {
+	st.bumpEpoch()
 	st.issued++
 	cmd := Pending{N: st.issued, To: to, Animated: animated, Point: p, Before: st.Offset}
 	if len(st.pending) >= MaxPending {
@@ -108,6 +119,7 @@ func (st *Tracker) CancelLast() {
 	st.pending[last] = Pending{}
 	st.pending = st.pending[:last]
 	st.issued--
+	st.bumpEpoch()
 	if len(st.pending) == 0 && cap(st.pending) > CompactCap {
 		st.pending = nil
 	}
@@ -120,6 +132,7 @@ func (st *Tracker) Reset() {
 	st.pending = nil
 	st.issued = 0
 	st.applied = 0
+	st.bumpEpoch()
 }
 
 // UpdateLastTo updates the target point of the most recent pending ScrollTo
@@ -128,6 +141,7 @@ func (st *Tracker) UpdateLastTo(p driver.Point) bool {
 	for k := len(st.pending) - 1; k >= 0; k-- {
 		if st.pending[k].To {
 			st.pending[k].Point = p
+			st.bumpEpoch()
 			return true
 		}
 	}
@@ -170,6 +184,7 @@ func (st *Tracker) Report(p driver.Point, applied uint32) bool {
 		}
 	}
 	st.Offset = p
+	st.bumpEpoch()
 	return true
 }
 

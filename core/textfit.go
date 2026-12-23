@@ -20,7 +20,7 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 	if tn := n.text; tn != nil && tn.attachments == 0 && tn.fitState != nil && len(tn.fitState.fitTrees) > 0 {
 		tn.fitState.fitTrees, tn.fitState.fitText, tn.fitState.fitStale = nil, driver.AttributedText{}, false
 	}
-	if tn := n.text; tn != nil && tn.fit && tn.attachments > 0 && tn.prepared != nil {
+	if tn := n.text; tn != nil && tn.fit && tn.attachments > 0 && tn.resolved {
 		fs := tn.ensureFitState()
 		if fs.fitStale || tn.resent || tn.box != tn.sentBox || tn.pending != nil {
 			fs.fitStale = false
@@ -44,7 +44,7 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 				}
 				return at
 			}
-			text, prepared := &tn.text, tn.prepared
+			text, prepared := &tn.text, tn.ensurePrepared()
 			fitted, ok := fitText(t.text, text, tn.box.Size, tn.minScale, measure)
 			if ok {
 				text = &fitted
@@ -192,7 +192,7 @@ func (f *fittedAttachmentNode) firstBaseline() (Points, bool) {
 	if f.n.style.Display == DisplayNone || f.n.style.Visibility == VisibilityHidden {
 		return 0, false
 	}
-	if tn := f.n.text; tn != nil && tn.prepared != nil && tn.text.Text != "" {
+	if tn := f.n.text; tn != nil && tn.resolved && tn.text.Text != "" {
 		box := contentBox(&f.state.Rounded)
 		if fraction := tn.alignV.fraction(); fraction > 0 {
 			if height := tn.size(box.Size.Width).Height; height < box.Size.Height {
@@ -200,7 +200,7 @@ func (f *fittedAttachmentNode) firstBaseline() (Points, bool) {
 				box.Size.Height = height
 			}
 		}
-		shown := tn.prepared.Layout(box.Size)
+		shown := tn.ensurePrepared().Layout(box.Size)
 		defer shown.Release()
 		baseline, ok := firstLineBaseline(shown)
 		return box.Origin.Y + baseline, ok

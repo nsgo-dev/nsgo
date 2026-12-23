@@ -727,6 +727,7 @@ type surface struct {
 	p           Platform
 	commit      func() *driver.MountBatch
 	remount     []func()
+	perfWork    driver.WorkCounts
 }
 
 // destroyed is the batch that tells an opened surface's platform that its
@@ -1028,6 +1029,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				defer lc.EndCommit()
 			}
 			if perf == nil && trace == nil {
+				s.tree.SetPhaseTiming(false)
 				if b := s.commit(); b != nil {
 					if err := mount(s, b); err != nil {
 						return err
@@ -1036,13 +1038,30 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 				}
 				return nil
 			}
+			s.tree.SetPhaseTiming(true)
+			workBefore := s.perfWork
+			if perf == nil {
+				workBefore = s.tree.WorkCounts()
+			}
 			coreStart := time.Now()
 			b := s.commit()
 			coreDur := time.Since(coreStart)
+			phases := s.tree.TakeCommitPhases()
+			workNow := s.tree.WorkCounts()
+			workDelta := workNow.Since(workBefore)
+			if perf != nil {
+				s.perfWork = workNow
+			}
 			if b != nil && trace != nil {
-				if b.Causes != nil && !start.IsZero() {
-					// The app's code ran from the wake-up to the commit.
-					b.Causes.App = max(coreStart.Sub(start), 0)
+				if b.Causes != nil {
+					if !start.IsZero() {
+						// The app's code ran from the wake-up to the commit.
+						b.Causes.App = max(coreStart.Sub(start), 0)
+					}
+					ph := phases
+					wk := workDelta
+					b.Causes.Phases = &ph
+					b.Causes.Work = &wk
 				}
 				trace(b, coreDur)
 			}
@@ -1058,7 +1077,7 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 			if b != nil {
 				app := max(time.Since(start)-coreDur, 0)
 				b.Sent = time.Now()
-				perf.RecordCommit(CommitTiming{App: app, Core: coreDur, Items: len(b.Items)})
+				perf.RecordCommit(CommitTiming{App: app, Core: coreDur, Items: len(b.Items), Phases: phases, Work: workDelta})
 				if err := mount(s, b); err != nil {
 					return err
 				}

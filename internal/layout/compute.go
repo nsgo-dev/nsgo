@@ -241,8 +241,18 @@ func computeNodeLayout(n Node, in layoutInput, bctx *blockContext) layoutOutput 
 		return computeHiddenLayout(n)
 	}
 
+	var stats *Stats
+	if sn, ok := n.(StatsNode); ok {
+		stats = sn.LayoutStats()
+	}
+	if stats != nil {
+		stats.Lookups++
+	}
 	out, ok := st.cache.get(&in)
 	if !ok {
+		if stats != nil {
+			stats.Computed++
+		}
 		out = computeUncachedLayout(n, st, in, bctx)
 		if in.runMode == performLayout {
 			st.performed = passes.Load()

@@ -58,11 +58,13 @@ func (rt *runtime) trimMemory(level MemoryPressure) {
 	rt.audio.trimMemory()
 	item := driver.MountItem{Kind: driver.ItemTrimMemory, Count: uint32(level)}
 	if rt.tree != nil {
+		rt.tree.measures.Clear()
 		rt.tree.commands = append(rt.tree.commands, item)
 		rt.tree.changed = true
 	}
 	for _, s := range rt.surfaces {
 		if s != nil && s != rt.tree && !s.closed {
+			s.measures.Clear()
 			s.commands = append(s.commands, item)
 			s.changed = true
 		}

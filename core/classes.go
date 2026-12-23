@@ -80,8 +80,10 @@ type nodeClasses struct {
 func (t *Tree) resolveSharedClasses(l *classList, env *classEnv) *nodeClasses {
 	key := resolvedClassKeyOf(l, env)
 	if cached, ok := t.rt.resolvedClasses.Get(key); ok {
+		t.work.StyleCacheHits++
 		return cached
 	}
+	t.work.StyleCacheMisses++
 	e := *env
 	e.position = 0
 	e.peer = nil
@@ -386,6 +388,9 @@ func (t *Tree) resolveClassesAt(n *node, position uint8) {
 		return
 	}
 	c := n.ownClasses()
+	if c.list != nil && len(c.list.rules) > 0 {
+		t.work.StyleCacheMisses++
+	}
 	c.position = position
 	env := c.env
 	if c.list.peerDependent {

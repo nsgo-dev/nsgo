@@ -35,6 +35,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // Samples kept for the distributions (frames, commits).
@@ -58,6 +60,70 @@ type CommitTiming struct {
 	Core time.Duration
 	// Items are the mount items the commit produced.
 	Items int
+	// Phases splits Core by commit phase when phase timing is enabled.
+	Phases driver.CommitPhases
+	// Work is the core's layout, text, class-style and list cache hit/miss
+	// counts for the commit.
+	Work driver.WorkCounts
+}
+
+// NamedPhaseStat pairs a commit phase name with its Stat distribution.
+type NamedPhaseStat struct {
+	Name string
+	Stat Stat
+}
+
+// PhaseStats holds the Stat distribution of each commit phase over the
+// retained commits.
+type PhaseStats struct {
+	Apply      Stat
+	Components Stat
+	Flush      Stat
+	Layout     Stat
+	Cull       Stat
+	Lists      Stat
+	Text       Stat
+	Commands   Stat
+	Mount      Stat
+}
+
+// Named returns the phase distributions with their names in commit order.
+func (p PhaseStats) Named() [9]NamedPhaseStat {
+	return [9]NamedPhaseStat{
+		{Name: "apply", Stat: p.Apply},
+		{Name: "components", Stat: p.Components},
+		{Name: "flush", Stat: p.Flush},
+		{Name: "layout", Stat: p.Layout},
+		{Name: "cull", Stat: p.Cull},
+		{Name: "lists", Stat: p.Lists},
+		{Name: "text", Stat: p.Text},
+		{Name: "commands", Stat: p.Commands},
+		{Name: "mount", Stat: p.Mount},
+	}
+}
+
+func phaseStatsOf(commits []commit) PhaseStats {
+	if len(commits) == 0 {
+		return PhaseStats{}
+	}
+	buf := make([]time.Duration, len(commits))
+	stat := func(get func(driver.CommitPhases) time.Duration) Stat {
+		for i, c := range commits {
+			buf[i] = get(c.timing.Phases)
+		}
+		return statOf(buf)
+	}
+	return PhaseStats{
+		Apply:      stat(func(p driver.CommitPhases) time.Duration { return p.Apply }),
+		Components: stat(func(p driver.CommitPhases) time.Duration { return p.Components }),
+		Flush:      stat(func(p driver.CommitPhases) time.Duration { return p.Flush }),
+		Layout:     stat(func(p driver.CommitPhases) time.Duration { return p.Layout }),
+		Cull:       stat(func(p driver.CommitPhases) time.Duration { return p.Cull }),
+		Lists:      stat(func(p driver.CommitPhases) time.Duration { return p.Lists }),
+		Text:       stat(func(p driver.CommitPhases) time.Duration { return p.Text }),
+		Commands:   stat(func(p driver.CommitPhases) time.Duration { return p.Commands }),
+		Mount:      stat(func(p driver.CommitPhases) time.Duration { return p.Mount }),
+	}
 }
 
 // Stat is the mean, median, 95th percentile, 99th percentile and maximum of a
@@ -157,6 +223,10 @@ type PerfSnapshot struct {
 	App Stat
 	// Core is the core's work per commit.
 	Core Stat
+	// Phases splits Core by commit phase over the retained commits.
+	Phases PhaseStats
+	// Work sums the core's work and cache hits over the retained commits.
+	Work driver.WorkCounts
 	// TextRoundTrip is the cost of a request to the native text engine, where measured.
 	TextRoundTrip *Stat
 	// Items is the mean mount items per commit.
@@ -215,10 +285,11 @@ type perfInner struct {
 	pending time.Duration
 	dirty   bool
 	// Shown frames: when, and their main-thread cost.
-	frames      []frame
-	frameWarmup int
-	refresh     float32
-	hasRefresh  bool
+	frames        []frame
+	frameWarmup   int
+	refresh       float32
+	refreshPeriod time.Duration
+	hasRefresh    bool
 	// The previous refresh, and the gaps between refreshes as they were
 	// delivered (a late or skipped one shows as a long gap).
 	lastVsync time.Time
@@ -339,8 +410,10 @@ func (m *PerfMonitor) Vsync(at time.Time, interval time.Duration) {
 		// Smoothed: a link's period is exact, a measured one jitters.
 		if inner.hasRefresh && abs32(inner.refresh-rate) < inner.refresh*0.1 {
 			inner.refresh += (rate - inner.refresh) * 0.1
+			inner.refreshPeriod += (interval - inner.refreshPeriod) / 10
 		} else {
 			inner.refresh = rate
+			inner.refreshPeriod = interval
 		}
 		inner.hasRefresh = true
 	}
@@ -518,7 +591,11 @@ func (m *PerfMonitor) snapshotForLog() PerfSnapshot {
 
 // Snapshot returns the readings as of now.
 func (m *PerfMonitor) Snapshot() PerfSnapshot {
-	now := time.Now()
+	return m.snapshotAt(time.Now())
+}
+
+// snapshotAt returns the readings as of now (used by Snapshot and deterministic tests).
+func (m *PerfMonitor) snapshotAt(now time.Time) PerfSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.inner.snapshotLocked(now)
@@ -528,23 +605,33 @@ func (inner *perfInner) snapshotLocked(now time.Time) PerfSnapshot {
 	recent := func(at time.Time) bool {
 		return now.Sub(at) <= perfRateWindow
 	}
-	// n frames span n - 1 intervals: the rate is measured over the span they
-	// cover, which keeps it right before the window fills.
+	// n frames span n - 1 intervals up to the last one. While frames keep
+	// coming, the partial interval since the last frame is excluded so a steady
+	// rate does not flicker downward late in a refresh. Once two refreshes pass
+	// without a frame, the span runs to now so an idle app drops instead of
+	// holding its last burst.
 	shown := make([]time.Time, 0, len(inner.frames))
 	for _, f := range inner.frames {
 		if recent(f.at) {
 			shown = append(shown, f.at)
 		}
 	}
+	refreshPeriod := time.Second / 60
+	if inner.hasRefresh && inner.refreshPeriod > 0 {
+		refreshPeriod = inner.refreshPeriod
+	} else if inner.hasRefresh && inner.refresh > 0 {
+		refreshPeriod = time.Duration(float64(time.Second) / float64(inner.refresh))
+	}
 	var fps float32
 	if len(shown) >= 2 && shown[len(shown)-1].After(shown[0]) {
-		// The span to now when the frames stopped: an app that went idle
-		// reads as fewer frames, not as its last burst.
-		span := now.Sub(shown[0])
-		if last := shown[len(shown)-1].Sub(shown[0]); last > span {
-			span = last
+		last := shown[len(shown)-1]
+		end := last
+		if now.Sub(last) > 2*refreshPeriod {
+			end = now
 		}
-		fps = float32(len(shown)-1) / float32(span.Seconds())
+		if span := end.Sub(shown[0]); span > 0 {
+			fps = float32(len(shown)-1) / float32(span.Seconds())
+		}
 	}
 	costs := make([]time.Duration, len(inner.frames))
 	for i, f := range inner.frames {
@@ -588,10 +675,13 @@ func (inner *perfInner) snapshotLocked(now time.Time) PerfSnapshot {
 	}
 	appSamples := make([]time.Duration, len(inner.commits))
 	coreSamples := make([]time.Duration, len(inner.commits))
+	var workSum driver.WorkCounts
 	for i, c := range inner.commits {
 		appSamples[i] = c.timing.App
 		coreSamples[i] = c.timing.Core
+		workSum = workSum.Add(c.timing.Work)
 	}
+	phaseStats := phaseStatsOf(inner.commits)
 	frameIntervals := make([]time.Duration, 0, len(inner.frames))
 	for i := 1; i < len(inner.frames); i++ {
 		frameIntervals = append(frameIntervals, inner.frames[i].at.Sub(inner.frames[i-1].at))
@@ -640,6 +730,8 @@ func (inner *perfInner) snapshotLocked(now time.Time) PerfSnapshot {
 		Commits:             float32(commits),
 		App:                 statOf(appSamples),
 		Core:                statOf(coreSamples),
+		Phases:              phaseStats,
+		Work:                workSum,
 		TextRoundTrip:       text,
 		Items:               items,
 		Latency:             statOf(inner.latencies),
@@ -712,6 +804,12 @@ func (s PerfSnapshot) String() string {
 	if s.TextRoundTrip != nil {
 		line += fmt.Sprintf(" text round trip %s p95 %s", ms(s.TextRoundTrip.Mean), ms(s.TextRoundTrip.P95))
 	}
+	if phasesLine := formatPhaseStats(s.Phases); phasesLine != "" {
+		line += " phases " + phasesLine
+	}
+	if workLine := s.Work.FormatLine(); workLine != "" {
+		line += " work " + workLine
+	}
 	if c := s.Process.CPU; c != nil {
 		line += fmt.Sprintf(" cpu %.0f%%", *c)
 	}
@@ -725,4 +823,15 @@ func (s PerfSnapshot) String() string {
 		line += fmt.Sprintf(" phase %d", s.Phase)
 	}
 	return line
+}
+
+func formatPhaseStats(p PhaseStats) string {
+	var parts []string
+	for _, item := range p.Named() {
+		if item.Stat.Mean == 0 && item.Stat.P95 == 0 {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s %.2fms", item.Name, float64(item.Stat.Mean.Microseconds())/1000))
+	}
+	return strings.Join(parts, " ")
 }

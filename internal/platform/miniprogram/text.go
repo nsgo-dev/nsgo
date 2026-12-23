@@ -952,6 +952,7 @@ func (p *prepared) carets(lines []line, boxes []driver.TextLine) driver.CaretLay
 }
 
 // Release implements driver.TextLayout.
+func (*TextLayout) Retain()  {}
 func (*TextLayout) Release() {}
 
 // TextLines implements core.LineLayout.

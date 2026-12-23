@@ -508,6 +508,8 @@ type window struct {
 	rtl bool
 	// damage is what the next frame draws again (damage.go).
 	damage damage
+	// grown caches recent long texts' finished paragraph pieces (text_grown.go).
+	grown atomic.Pointer[grownCache[*preparedText, *textLayout]]
 	// swapRetry tracks per-window bounded backoff retries for recoverable
 	// transient swap-chain setup, resize, draw, and present failures.
 	swapRetry swapRetryState
@@ -4309,6 +4311,9 @@ func (w *window) onDestroy(hwnd uintptr) {
 	// resources so OnQuit and Dispose finish cleanly without racing against
 	// destroyed HWNDs, and queued batches can be drained deterministically.
 	w.closeEngine()
+	if g := w.grown.Swap(nil); g != nil {
+		g.clear()
+	}
 	if w.hostWindow == nil {
 		w.destroySecondaryWindows()
 	}

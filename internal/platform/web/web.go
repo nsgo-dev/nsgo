@@ -1088,6 +1088,7 @@ type attachmentBox struct {
 }
 
 // Release implements core.TextLayout.
+func (*textLayout) Retain()  {}
 func (*textLayout) Release() {}
 
 // Attachment implements core.AttachmentLayout.

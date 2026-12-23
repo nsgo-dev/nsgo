@@ -1774,6 +1774,32 @@ type TextBatcher interface {
 	LayoutBatch(reqs []TextLayoutRequest) []TextLayout
 }
 
+// TextPreparer is an optional TextEngine interface for backends that prepare
+// a batch of distinct texts together (for example CoreText preparing across
+// worker goroutines). PrepareBatch returns one PreparedText per entry in
+// texts, index for index.
+type TextPreparer interface {
+	PrepareBatch(texts []*AttributedText) []PreparedText
+}
+
+// TextColorAtDraw is an optional TextEngine interface for engines whose
+// prepared state and final layout do not bake foreground colors (drawing
+// colors from the AttributedText/TextContent instead), so texts differing
+// only in color can share one PreparedText and final TextLayout.
+type TextColorAtDraw interface {
+	DrawsColorsFromText() bool
+}
+
+// SharedTextLayout is an optional TextLayout interface for layouts that
+// support atomic reference counting so core's MeasureCache can retain and
+// share one final layout across equal text nodes and across commits. Each
+// Retain must be paired with a Release; underlying resources are freed only
+// when all owners have released.
+type SharedTextLayout interface {
+	TextLayout
+	Retain()
+}
+
 // PreparedText is text a TextEngine shaped.
 type PreparedText interface {
 	// Measure returns the size of the text wrapped at maxWidth (Auto: no

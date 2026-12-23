@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"structs"
+	"sync/atomic"
 	"unicode/utf8"
 	"unsafe"
 
@@ -58,6 +59,7 @@ type textSource struct {
 // Pango shapes and lays it out on the GTK main thread using GTK's default font
 // map; in windowless mode it runs under headlessPangoMu.
 type textLayout struct {
+	extraRefs atomic.Int32
 	textSource
 	w      *window
 	width  driver.Points
@@ -1961,10 +1963,20 @@ func (l *textLayout) glyphAt(x, y driver.Points) int {
 // Height returns the height the text laid out at.
 func (l *textLayout) Height() driver.Points { return l.height }
 
+// Retain implements driver.SharedTextLayout.
+func (l *textLayout) Retain() {
+	if l != nil {
+		l.extraRefs.Add(1)
+	}
+}
+
 // Release implements core.TextLayout. It may be called on the GTK main thread
 // (when a mounted view drops its layout) or on another goroutine (when a
 // pending or fitted layout is discarded before mounting).
 func (l *textLayout) Release() {
+	if l == nil || l.extraRefs.Add(-1) >= 0 {
+		return
+	}
 	node := l.node
 	layout := l.layout
 	runs := l.runs

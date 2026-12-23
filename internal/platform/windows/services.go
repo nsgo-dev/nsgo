@@ -659,11 +659,15 @@ func (w *window) pressOn(v *view, at driver.Point) {
 	w.engine.Dispatch(ev)
 }
 
-func textOf(v *view) (*textLayout, bool) {
+type indexedText interface {
+	indexAt(x, y float32) int
+}
+
+func textOf(v *view) (indexedText, bool) {
 	if v == nil || v.kind != driver.KindText {
 		return nil, false
 	}
-	l, ok := v.text.(*textLayout)
+	l, ok := v.text.(indexedText)
 	return l, ok
 }
 

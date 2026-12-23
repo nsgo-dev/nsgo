@@ -22,6 +22,18 @@ type Node interface {
 	LayoutState() *State
 }
 
+// Stats counts layout cache lookups and uncached computations for a tree.
+type Stats struct {
+	Lookups  uint64
+	Computed uint64
+}
+
+// StatsNode is an optional Node interface for trees that record per-tree
+// layout cache lookups and computations without global state.
+type StatsNode interface {
+	LayoutStats() *Stats
+}
+
 // stateExtra holds layout state needed only by nodes with out-of-flow
 // children, grids, leaf measurement tracking, or work attribution.
 type stateExtra struct {
