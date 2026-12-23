@@ -151,6 +151,15 @@ services:
 help:
   message: "Help"
   description: The title of the menu of the help items.
+file:
+  message: "File"
+  description: The title of the menu of the items that create, open and close documents or windows.
+view:
+  message: "View"
+  description: The title of the menu of the items that change what the window shows.
+speech:
+  message: "Speech"
+  description: The title of the Edit menu's submenu of the Start Speaking and Stop Speaking items.
 roleLink:
   message: "link"
   description: What Android's screen reader announces a link as.
