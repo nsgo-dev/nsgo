@@ -3,6 +3,7 @@ package android
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -32,16 +33,25 @@ func writeGPUViewConfig(w *writer, c *driver.GPUViewConfig) {
 var glslCompilePipeline = glsl.CompilePipeline
 
 // compiledGLESFromArtifacts reconstructs glsl.PipelineSource directly from desc.CachedArtifacts without invoking glsl.CompilePipeline.
-func compiledGLESFromArtifacts(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, bool) {
+func compiledGLESFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion) (glsl.PipelineSource, bool) {
 	if desc == nil || desc.CachedArtifacts == nil {
 		return glsl.PipelineSource{}, false
 	}
+	wantHeader := "#version 300 es"
+	if version == glsl.GLSLVersionES310 {
+		wantHeader = "#version 310 es"
+	} else if version != glsl.GLSLVersionES300 {
+		return glsl.PipelineSource{}, false
+	}
 	art := desc.CachedArtifacts
-	if art.GLESVertexSource == "" {
+	if art.GLESVertexSource == "" || !strings.HasPrefix(art.GLESVertexSource, wantHeader) {
 		return glsl.PipelineSource{}, false
 	}
 	wantFrag := desc.Fragment.IR != nil || (desc.Vertex.IR == nil && art.GLESFragmentSource != "")
-	if wantFrag && art.GLESFragmentSource == "" {
+	if wantFrag && (art.GLESFragmentSource == "" || !strings.HasPrefix(art.GLESFragmentSource, wantHeader)) {
+		return glsl.PipelineSource{}, false
+	}
+	if (programUsesStorage(desc.Vertex.IR) || programUsesStorage(desc.Fragment.IR)) && len(art.GLESStorageBuffers) == 0 && len(art.GLESStorageImages) == 0 {
 		return glsl.PipelineSource{}, false
 	}
 	out := glsl.PipelineSource{
@@ -58,6 +68,30 @@ func compiledGLESFromArtifacts(desc *driver.GPUPipelineDesc) (glsl.PipelineSourc
 				Binding:   u.Binding,
 				BlockName: u.BlockName,
 				Slot:      u.Slot,
+			}
+		}
+	}
+	if len(art.GLESStorageBuffers) > 0 {
+		out.StorageBuffers = make([]glsl.StorageBufferSlot, len(art.GLESStorageBuffers))
+		for i, sb := range art.GLESStorageBuffers {
+			out.StorageBuffers[i] = glsl.StorageBufferSlot{
+				Group:     sb.Group,
+				Binding:   sb.Binding,
+				BlockName: sb.BlockName,
+				Slot:      sb.Slot,
+				ReadOnly:  sb.ReadOnly,
+			}
+		}
+	}
+	if len(art.GLESStorageImages) > 0 {
+		out.StorageImages = make([]glsl.StorageImageSlot, len(art.GLESStorageImages))
+		for i, si := range art.GLESStorageImages {
+			out.StorageImages[i] = glsl.StorageImageSlot{
+				Group:   si.Group,
+				Binding: si.Binding,
+				Name:    si.Name,
+				Slot:    si.Slot,
+				Access:  shaderir.StorageAccess(si.Access),
 			}
 		}
 	}
@@ -93,25 +127,23 @@ func programUsesStorage(p *shaderir.Program) bool {
 	return false
 }
 
-// compileGPUPipeline compiles a GPUPipelineDesc's shaderir stages into GLSL ES 3.00 (or ES 3.10 when storage bindings are used) vertex and fragment sources plus flattened resource binding tables for Android's GpuView.java, bypassing IR translation whenever desc.CachedArtifacts carries valid GLSL ES 3.00 sources.
+// compileGPUPipeline compiles a GPUPipelineDesc's shaderir stages into GLSL ES 3.00 (or ES 3.10 when storage bindings are used) vertex and fragment sources plus flattened resource binding tables for Android's GpuView.java, bypassing IR translation whenever desc.CachedArtifacts carries valid sources for the required GLSL ES version.
 func compileGPUPipeline(desc *driver.GPUPipelineDesc) (glsl.PipelineSource, error) {
 	if desc == nil {
 		return glsl.PipelineSource{}, fmt.Errorf("android gpu: nil pipeline descriptor")
 	}
 	needsES31 := programUsesStorage(desc.Vertex.IR) || programUsesStorage(desc.Fragment.IR)
-	if !needsES31 {
-		if compiled, ok := compiledGLESFromArtifacts(desc); ok {
-			return compiled, nil
-		}
-	}
-	if desc.Vertex.IR == nil {
-		return glsl.PipelineSource{}, fmt.Errorf("android gpu: pipeline missing vertex shader IR")
-	}
 	ver := glsl.GLSLVersionES300
 	verName := "GLSL ES 3.00"
 	if needsES31 {
 		ver = glsl.GLSLVersionES310
 		verName = "GLSL ES 3.10"
+	}
+	if compiled, ok := compiledGLESFromArtifacts(desc, ver); ok {
+		return compiled, nil
+	}
+	if desc.Vertex.IR == nil {
+		return glsl.PipelineSource{}, fmt.Errorf("android gpu: pipeline missing vertex shader IR")
 	}
 	// Common case: single WGSL module containing both @vertex and @fragment.
 	if desc.Fragment.IR == nil || desc.Fragment.IR == desc.Vertex.IR {

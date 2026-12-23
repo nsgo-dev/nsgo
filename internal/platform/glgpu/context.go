@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -1548,31 +1549,64 @@ var glslCompilePipeline = glsl.CompilePipeline
 
 // compiledGLSLFromArtifacts reconstructs glsl.PipelineSource directly from desc.CachedArtifacts without invoking glsl.CompilePipeline.
 func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion) (glsl.PipelineSource, bool) {
-	if desc == nil || desc.CachedArtifacts == nil || version == glsl.GLSLVersion430 || version == glsl.GLSLVersionES310 {
+	if desc == nil || desc.CachedArtifacts == nil {
+		return glsl.PipelineSource{}, false
+	}
+	// Cached artifacts are translated with default fast math; PreciseMath on GLSL 4.30 needs the precise qualifier.
+	if desc.PreciseMath && version == glsl.GLSLVersion430 {
 		return glsl.PipelineSource{}, false
 	}
 	art := desc.CachedArtifacts
 	var (
 		vsSrc, fsSrc string
 		ubs          []driver.GPUPipelineUniformBlock
+		sbs          []driver.GPUPipelineStorageBuffer
+		sis          []driver.GPUPipelineStorageImage
 		sps          []driver.GPUPipelineSamplerPair
+		wantHeader   string
 	)
-	if version == glsl.GLSLVersionES300 {
+	switch version {
+	case glsl.GLSLVersionES310:
 		vsSrc = art.GLESVertexSource
 		fsSrc = art.GLESFragmentSource
 		ubs = art.GLESUniformBlocks
+		sbs = art.GLESStorageBuffers
+		sis = art.GLESStorageImages
 		sps = art.GLESSamplerPairs
-	} else {
+		wantHeader = "#version 310 es"
+	case glsl.GLSLVersionES300:
+		vsSrc = art.GLESVertexSource
+		fsSrc = art.GLESFragmentSource
+		ubs = art.GLESUniformBlocks
+		sbs = art.GLESStorageBuffers
+		sis = art.GLESStorageImages
+		sps = art.GLESSamplerPairs
+		wantHeader = "#version 300 es"
+	case glsl.GLSLVersion430:
 		vsSrc = art.GLSLVertexSource
 		fsSrc = art.GLSLFragmentSource
 		ubs = art.GLSLUniformBlocks
+		sbs = art.GLSLStorageBuffers
+		sis = art.GLSLStorageImages
 		sps = art.GLSLSamplerPairs
+		wantHeader = "#version 430 core"
+	default:
+		vsSrc = art.GLSLVertexSource
+		fsSrc = art.GLSLFragmentSource
+		ubs = art.GLSLUniformBlocks
+		sbs = art.GLSLStorageBuffers
+		sis = art.GLSLStorageImages
+		sps = art.GLSLSamplerPairs
+		wantHeader = "#version 330 core"
 	}
-	if vsSrc == "" {
+	if vsSrc == "" || !strings.HasPrefix(vsSrc, wantHeader) {
 		return glsl.PipelineSource{}, false
 	}
 	wantFrag := desc.Fragment.IR != nil || (desc.Vertex.IR == nil && fsSrc != "")
-	if wantFrag && fsSrc == "" {
+	if wantFrag && (fsSrc == "" || !strings.HasPrefix(fsSrc, wantHeader)) {
+		return glsl.PipelineSource{}, false
+	}
+	if (programUsesStorage(desc.Vertex.IR) || programUsesStorage(desc.Fragment.IR)) && len(sbs) == 0 && len(sis) == 0 {
 		return glsl.PipelineSource{}, false
 	}
 	out := glsl.PipelineSource{
@@ -1589,6 +1623,30 @@ func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVe
 				Binding:   u.Binding,
 				BlockName: u.BlockName,
 				Slot:      u.Slot,
+			}
+		}
+	}
+	if len(sbs) > 0 {
+		out.StorageBuffers = make([]glsl.StorageBufferSlot, len(sbs))
+		for i, sb := range sbs {
+			out.StorageBuffers[i] = glsl.StorageBufferSlot{
+				Group:     sb.Group,
+				Binding:   sb.Binding,
+				BlockName: sb.BlockName,
+				Slot:      sb.Slot,
+				ReadOnly:  sb.ReadOnly,
+			}
+		}
+	}
+	if len(sis) > 0 {
+		out.StorageImages = make([]glsl.StorageImageSlot, len(sis))
+		for i, si := range sis {
+			out.StorageImages[i] = glsl.StorageImageSlot{
+				Group:   si.Group,
+				Binding: si.Binding,
+				Name:    si.Name,
+				Slot:    si.Slot,
+				Access:  shaderir.StorageAccess(si.Access),
 			}
 		}
 	}
@@ -1611,7 +1669,7 @@ func compiledGLSLFromArtifacts(desc *driver.GPUPipelineDesc, version glsl.GLSLVe
 	return out, true
 }
 
-// compilePipelineGLSL emits GLSL 3.30 Core or GLSL ES 3.00 sources and binding tables from desc, bypassing IR translation whenever desc.CachedArtifacts carries valid sources for version.
+// compilePipelineGLSL emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 sources and binding tables from desc, bypassing IR translation whenever desc.CachedArtifacts carries valid sources for version.
 func compilePipelineGLSL(desc *driver.GPUPipelineDesc, version glsl.GLSLVersion) (glsl.PipelineSource, error) {
 	if compiled, ok := compiledGLSLFromArtifacts(desc, version); ok {
 		return compiled, nil

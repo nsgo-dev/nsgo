@@ -930,6 +930,106 @@ fn sample_it() {
 					}
 				}
 			})
+
+			t.Run("render_pipeline_storage_buffer_with_pipeline_cache", func(t *testing.T) {
+				const storageRenderWGSL = `
+@group(0) @binding(0) var<storage, read> palette: array<vec4<f32>>;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	var pos = array<vec2<f32>, 3>(
+		vec2<f32>(-1.0, -1.0),
+		vec2<f32>(3.0, -1.0),
+		vec2<f32>(-1.0, 3.0),
+	);
+	return vec4<f32>(pos[vid], 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return palette[0];
+}
+`
+				cacheDir := t.TempDir()
+				mod := gpu.MustCompileWGSL(storageRenderWGSL)
+
+				renderWithCache := func(t *testing.T, renderer *gpu.HardwareRenderer, cache *gpu.PipelineCache, wantHits, wantComps uint64, rgba [4]float32) color.RGBA {
+					t.Helper()
+					d := renderer.Device()
+					d.SetPipelineCache(cache)
+					t.Cleanup(func() { d.SetPipelineCache(nil) })
+
+					buf, err := d.CreateBuffer(nil, gpu.BufferDesc{
+						Usage: gpu.UsageStorage,
+						Data:  packF32(rgba[0], rgba[1], rgba[2], rgba[3]),
+					})
+					if err != nil {
+						t.Fatalf("CreateBuffer: %v", err)
+					}
+					bgl, err := d.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+						{Binding: 0, Visibility: gpu.StageFragment, Type: gpu.BindingTypeReadOnlyStorageBuffer},
+					})
+					if err != nil {
+						t.Fatalf("CreateBindGroupLayout: %v", err)
+					}
+					bg, err := d.CreateBindGroup(nil, bgl, []gpu.BindGroupEntry{{Binding: 0, Buffer: buf}})
+					if err != nil {
+						t.Fatalf("CreateBindGroup: %v", err)
+					}
+					pipe, err := d.CreatePipeline(nil, gpu.PipelineDesc{
+						Label:    "storage-render-cached",
+						Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+						Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+						Layouts:  []*gpu.BindGroupLayout{bgl},
+						Targets:  []gpu.ColorTargetState{{Format: d.SurfaceFormat()}},
+					})
+					if err != nil {
+						t.Fatalf("CreatePipeline with PipelineCache: %v", err)
+					}
+					if st := cache.CacheStats(); st.Hits != wantHits || st.Compilations != wantComps {
+						t.Fatalf("cache stats = %+v, want Hits=%d Compilations=%d", st, wantHits, wantComps)
+					}
+
+					enc := d.BeginEncoder()
+					rp := enc.BeginRenderPass(gpu.RenderPassDesc{})
+					rp.ClearColor(core.RGB(0x000000))
+					rp.SetPipeline(pipe)
+					rp.SetBindGroup(0, bg)
+					rp.Draw(3, 0)
+					rp.End()
+					d.Submit(enc.Finish())
+					renderer.WaitIdle()
+					if err := renderer.LastError(); err != nil {
+						t.Fatalf("device error: %v", err)
+					}
+					img, err := renderer.Image()
+					if err != nil {
+						t.Fatalf("Image: %v", err)
+					}
+					return img.RGBAAt(16, 16)
+				}
+
+				// Launch 1: cold compile populates GLSL 4.30 / GLES 3.10 artifacts and storage slots on disk.
+				cache1, err := gpu.NewPipelineCache(cacheDir)
+				if err != nil {
+					t.Fatalf("NewPipelineCache 1: %v", err)
+				}
+				got1 := renderWithCache(t, r, cache1, 0, 1, [4]float32{0.2, 0.8, 0.4, 1.0})
+				if got1.R < 45 || got1.R > 57 || got1.G < 198 || got1.G > 210 || got1.B < 96 || got1.B > 108 || got1.A != 255 {
+					t.Fatalf("cold cached storage render pixel = %+v, want ~(51, 204, 102, 255)", got1)
+				}
+
+				// Launch 2: warm disk-reloaded cache hits cached GLSL 4.30 / GLES 3.10 artifacts and binds SSBO properly.
+				cache2, err := gpu.NewPipelineCache(cacheDir)
+				if err != nil {
+					t.Fatalf("NewPipelineCache 2: %v", err)
+				}
+				r2 := newTestGLRenderer(t, 32, 32, tc.forceES)
+				got2 := renderWithCache(t, r2, cache2, 1, 0, [4]float32{0.8, 0.2, 0.6, 1.0})
+				if got2.R < 198 || got2.R > 210 || got2.G < 45 || got2.G > 57 || got2.B < 147 || got2.B > 159 || got2.A != 255 {
+					t.Fatalf("warm cached storage render pixel = %+v, want ~(204, 51, 153, 255)", got2)
+				}
+			})
 		})
 	}
 }

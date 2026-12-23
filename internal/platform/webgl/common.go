@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -492,9 +493,9 @@ func compileWebGL2Shaders(vs, fs driver.GPUShaderStage) (glsl.PipelineSource, er
 
 // compileWebGL2ShadersWithCache resolves WebGL 2 GLSL ES 3.00 sources and binding tables, bypassing glsl.CompilePipeline whenever art carries valid pre-translated GLSL ES 3.00 artifacts.
 func compileWebGL2ShadersWithCache(vs, fs driver.GPUShaderStage, art *driver.GPUPipelineArtifacts) (glsl.PipelineSource, error) {
-	if art != nil && art.GLESVertexSource != "" {
+	if art != nil && strings.HasPrefix(art.GLESVertexSource, "#version 300 es") && len(art.GLESStorageBuffers) == 0 && len(art.GLESStorageImages) == 0 {
 		wantFrag := fs.IR != nil || (vs.IR == nil && art.GLESFragmentSource != "")
-		if !wantFrag || art.GLESFragmentSource != "" {
+		if !wantFrag || strings.HasPrefix(art.GLESFragmentSource, "#version 300 es") {
 			fragSrc := art.GLESFragmentSource
 			if !wantFrag || fragSrc == "" {
 				fragSrc = webgl2EmptyFragSource

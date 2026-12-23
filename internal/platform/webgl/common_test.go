@@ -543,4 +543,23 @@ func TestCompileWebGL2ShadersCachedArtifactsFastPath(t *testing.T) {
 	if compileCalls != 0 || warmDepth.FragmentSource != webgl2EmptyFragSource || warmDepth.VertexSource != cold.VertexSource {
 		t.Fatalf("warm depth unexpected result: calls=%d got=%+v", compileCalls, warmDepth)
 	}
+
+	// ES 3.10 / storage-buffer artifacts must not be accepted as WebGL 2 ES 3.00 shaders.
+	compileCalls = 0
+	es31Art := &driver.GPUPipelineArtifacts{
+		GLESVertexSource:   strings.Replace(cold.VertexSource, "#version 300 es", "#version 310 es", 1),
+		GLESFragmentSource: strings.Replace(cold.FragmentSource, "#version 300 es", "#version 310 es", 1),
+		GLESStorageBuffers: []driver.GPUPipelineStorageBuffer{{Group: 0, Binding: 0, BlockName: "SB0", Slot: 0, ReadOnly: true}},
+	}
+	gotES30, err := compileWebGL2ShadersWithCache(
+		driver.GPUShaderStage{IR: ir, EntryPoint: "vs_main"},
+		driver.GPUShaderStage{IR: ir, EntryPoint: "fs_main"},
+		es31Art,
+	)
+	if err != nil {
+		t.Fatalf("es31 fallback compileWebGL2ShadersWithCache: %v", err)
+	}
+	if compileCalls != 1 || !strings.HasPrefix(gotES30.VertexSource, "#version 300 es") {
+		t.Fatalf("expected ES 3.10 artifact rejection and ES 3.00 recompile, got calls=%d vs=%q", compileCalls, gotES30.VertexSource)
+	}
 }

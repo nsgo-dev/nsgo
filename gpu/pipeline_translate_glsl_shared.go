@@ -11,6 +11,22 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
 
+func programNeedsGLSLComputeVersion(p *shaderir.Program) bool {
+	if p == nil {
+		return false
+	}
+	if p.ComputeFunc.Block != nil || len(p.Workgroups) > 0 {
+		return true
+	}
+	for _, b := range p.Bindings {
+		switch b.Kind {
+		case shaderir.BindingStorageBufferRead, shaderir.BindingStorageBufferReadWrite, shaderir.BindingStorageTexture:
+			return true
+		}
+	}
+	return false
+}
+
 func compileGLSLStages(vs, fs *shaderir.Program, version glsl.GLSLVersion) (glsl.PipelineSource, error) {
 	if fs == nil || vs == nil || vs == fs {
 		prog := vs
@@ -61,6 +77,24 @@ func compileGLSLStages(vs, fs *shaderir.Program, version glsl.GLSLVersion) (glsl
 		nextUnit++
 		out.SamplerPairs = append(out.SamplerPairs, sp)
 	}
+	seenSB := map[string]bool{}
+	for _, sb := range append(slices.Clone(vSrc.StorageBuffers), fSrc.StorageBuffers...) {
+		key := fmt.Sprintf("%d:%d:%s", sb.Group, sb.Binding, sb.BlockName)
+		if seenSB[key] {
+			continue
+		}
+		seenSB[key] = true
+		out.StorageBuffers = append(out.StorageBuffers, sb)
+	}
+	seenSI := map[string]bool{}
+	for _, si := range append(slices.Clone(vSrc.StorageImages), fSrc.StorageImages...) {
+		key := fmt.Sprintf("%d:%d:%s", si.Group, si.Binding, si.Name)
+		if seenSI[key] {
+			continue
+		}
+		seenSI[key] = true
+		out.StorageImages = append(out.StorageImages, si)
+	}
 	return out, nil
 }
 
@@ -75,6 +109,40 @@ func convertGLSLUniformBlocks(in []glsl.UniformBlockSlot) []driver.GPUPipelineUn
 			Binding:   u.Binding,
 			BlockName: u.BlockName,
 			Slot:      u.Slot,
+		}
+	}
+	return out
+}
+
+func convertGLSLStorageBuffers(in []glsl.StorageBufferSlot) []driver.GPUPipelineStorageBuffer {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]driver.GPUPipelineStorageBuffer, len(in))
+	for i, sb := range in {
+		out[i] = driver.GPUPipelineStorageBuffer{
+			Group:     sb.Group,
+			Binding:   sb.Binding,
+			BlockName: sb.BlockName,
+			Slot:      sb.Slot,
+			ReadOnly:  sb.ReadOnly,
+		}
+	}
+	return out
+}
+
+func convertGLSLStorageImages(in []glsl.StorageImageSlot) []driver.GPUPipelineStorageImage {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]driver.GPUPipelineStorageImage, len(in))
+	for i, si := range in {
+		out[i] = driver.GPUPipelineStorageImage{
+			Group:   si.Group,
+			Binding: si.Binding,
+			Name:    si.Name,
+			Slot:    si.Slot,
+			Access:  uint8(si.Access),
 		}
 	}
 	return out

@@ -24,7 +24,7 @@ const (
 	// pipelineCacheTranslatorVersion is bumped whenever a shader translator changes
 	// its emitted backend source or metadata so persisted caches never serve stale
 	// pre-fix artifacts across upgrades.
-	pipelineCacheTranslatorVersion = 4
+	pipelineCacheTranslatorVersion = 5
 )
 
 var (
@@ -81,7 +81,7 @@ type pipelineCacheRecord struct {
 	Artifacts         *driver.GPUPipelineArtifacts `json:"artifacts"`
 }
 
-// PipelineCache persists compiled GPU pipeline target artifacts (MSL, HLSL, GLSL 3.30, GLSL ES 3.00, WGSL, and optional backend PSO/binary archive blobs) across launches so subsequent runs reuse cached pipelines without shader recompilation or first-draw hitches.
+// PipelineCache persists compiled GPU pipeline target artifacts (MSL, HLSL, GLSL 3.30/4.30, GLSL ES 3.00/3.10, WGSL, and optional backend PSO/binary archive blobs) across launches so subsequent runs reuse cached pipelines without shader recompilation or first-draw hitches.
 //
 // Metadata and portable shader artifacts are stored as deterministic, versioned JSON files (never encoding/gob). PipelineCache is safe for concurrent use by asynchronous precompilation goroutines.
 type PipelineCache struct {
@@ -558,7 +558,7 @@ func computeComputePipelineCacheKey(desc ComputePipelineDesc, dd driver.GPUCompu
 // compilePipelineArtifactsHook optionally intercepts compilePipelineArtifacts in package-internal tests.
 var compilePipelineArtifactsHook func(driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error)
 
-// compileOrLoadPipelineArtifacts returns dd's native shader artifacts from cache, or compiles and stores them. A device that runs the IR itself (runsIR) never uses them, so when no translator linked into the build accepts dd, such as a storage-buffer shader in a Linux build that links only GLSL 3.30 and ES 3.00, it gets none instead of an error (#3686).
+// compileOrLoadPipelineArtifacts returns dd's native shader artifacts from cache, or compiles and stores them. A device that runs the IR itself (runsIR) never uses them, so when no translator linked into the build accepts dd, such as a ray-query shader in a Linux build that links only GLSL and GLSL ES, it gets none instead of an error (#3686).
 func compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.GPUPipelineDesc, runsIR bool) (*driver.GPUPipelineArtifacts, error) {
 	if cache != nil {
 		if art, ok := cache.lookup(key); ok {

@@ -5,8 +5,8 @@ import (
 )
 
 // PipelineSources holds translated GPU shader sources and per-backend errors
-// produced for a ShaderModule or render pipeline across MSL, HLSL, GLSL 3.30,
-// GLSL ES 3.00, and WGSL.
+// produced for a ShaderModule or render pipeline across MSL, HLSL,
+// GLSL 3.30/4.30, GLSL ES 3.00/3.10, and WGSL.
 type PipelineSources struct {
 	MSL          string
 	HLSLVertex   string

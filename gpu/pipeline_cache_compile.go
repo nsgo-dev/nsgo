@@ -12,11 +12,11 @@ import (
 // TranslateShaderModule translates m's default entry points for the shader
 // backends linked into this build without opening a GPU device: the target
 // platform's native backends in app builds (MSL on Apple, HLSL on Windows,
-// GLSL 3.30 and GLSL ES 3.00 on Linux, GLSL ES 3.00 on Android and mini games,
-// and GLSL ES 3.00 and WGSL on the web), or all backends under nsgotest,
-// nsgocheck (nsgo test), or nsgo_allshaders. Any translator error or recovered
-// panic is recorded on the returned PipelineSources and included in the
-// returned error with the backend name.
+// GLSL 3.30/4.30 and GLSL ES 3.00/3.10 on Linux, GLSL ES 3.00/3.10 on Android
+// and mini games, and GLSL ES 3.00/3.10 and WGSL on the web), or all backends
+// under nsgotest, nsgocheck (nsgo test), or nsgo_allshaders. Any translator
+// error or recovered panic is recorded on the returned PipelineSources and
+// included in the returned error with the backend name.
 func TranslateShaderModule(m *ShaderModule) (PipelineSources, error) {
 	if m == nil || m.ir == nil {
 		return PipelineSources{}, Error{Code: ErrShaderCompile, Message: "missing shader IR for pipeline translation"}

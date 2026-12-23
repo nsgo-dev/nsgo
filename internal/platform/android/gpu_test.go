@@ -1184,6 +1184,68 @@ func TestCompileGPUPipelineCachedArtifactsFastPath(t *testing.T) {
 	if compileCalls != 0 || warmDepth.FragmentSource != "" || warmDepth.VertexSource != cold.VertexSource {
 		t.Fatalf("warm depth-only unexpected result: calls=%d got=%+v", compileCalls, warmDepth)
 	}
+
+	// ES 3.10 storage-buffer render pipeline hits CachedArtifacts with 0 IR translations and preserves storage slots.
+	const storageWGSL = `
+@group(0) @binding(0) var<storage, read> palette: array<vec4<f32>>;
+@group(0) @binding(1) var outImg: texture_storage_2d<rgba8unorm, write>;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	let c = palette[0];
+	textureStore(outImg, vec2<i32>(0, 0), c);
+	return c;
+}
+`
+	sProg, err := wgsl.CompilePipeline(storageWGSL)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline(storage): %v", err)
+	}
+	compileCalls = 0
+	coldES31, err := compileGPUPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: sProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: sProg.IR, EntryPoint: "fs_main"},
+	})
+	if err != nil {
+		t.Fatalf("cold ES 3.10 compileGPUPipeline: %v", err)
+	}
+	if compileCalls != 1 || !strings.HasPrefix(coldES31.VertexSource, "#version 310 es") {
+		t.Fatalf("cold ES 3.10 unexpected: calls=%d vs=%q", compileCalls, coldES31.VertexSource)
+	}
+	sbs := make([]driver.GPUPipelineStorageBuffer, len(coldES31.StorageBuffers))
+	for i, sb := range coldES31.StorageBuffers {
+		sbs[i] = driver.GPUPipelineStorageBuffer{Group: sb.Group, Binding: sb.Binding, BlockName: sb.BlockName, Slot: sb.Slot, ReadOnly: sb.ReadOnly}
+	}
+	sis := make([]driver.GPUPipelineStorageImage, len(coldES31.StorageImages))
+	for i, si := range coldES31.StorageImages {
+		sis[i] = driver.GPUPipelineStorageImage{Group: si.Group, Binding: si.Binding, Name: si.Name, Slot: si.Slot, Access: uint8(si.Access)}
+	}
+	compileCalls = 0
+	warmES31, err := compileGPUPipeline(&driver.GPUPipelineDesc{
+		Vertex:   driver.GPUShaderStage{IR: sProg.IR, EntryPoint: "vs_main"},
+		Fragment: driver.GPUShaderStage{IR: sProg.IR, EntryPoint: "fs_main"},
+		CachedArtifacts: &driver.GPUPipelineArtifacts{
+			GLESVertexSource:   coldES31.VertexSource,
+			GLESFragmentSource: coldES31.FragmentSource,
+			GLESStorageBuffers: sbs,
+			GLESStorageImages:  sis,
+		},
+	})
+	if err != nil {
+		t.Fatalf("warm ES 3.10 compileGPUPipeline: %v", err)
+	}
+	if compileCalls != 0 {
+		t.Fatalf("warm ES 3.10 compileCalls = %d, want 0", compileCalls)
+	}
+	if warmES31.VertexSource != coldES31.VertexSource || warmES31.FragmentSource != coldES31.FragmentSource ||
+		!slices.Equal(warmES31.StorageBuffers, coldES31.StorageBuffers) || !slices.Equal(warmES31.StorageImages, coldES31.StorageImages) {
+		t.Fatalf("warm ES 3.10 mismatch:\n got  %+v\n want %+v", warmES31, coldES31)
+	}
 }
 
 func TestGPUComputeEncodingAndDeviceReadyLimits(t *testing.T) {

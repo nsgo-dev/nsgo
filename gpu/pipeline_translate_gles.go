@@ -14,7 +14,11 @@ const pipelineGLESEnabled = true
 
 func translatePipelineGLES(vs, fs *shaderir.Program, art *driver.GPUPipelineArtifacts, ps *PipelineSources) {
 	ps.GLESError = runPipelineBackend("GLES", func() error {
-		glesSrc, err := compileGLSLStages(vs, fs, glsl.GLSLVersionES300)
+		ver := glsl.GLSLVersionES300
+		if programNeedsGLSLComputeVersion(vs) || programNeedsGLSLComputeVersion(fs) {
+			ver = glsl.GLSLVersionES310
+		}
+		glesSrc, err := compileGLSLStages(vs, fs, ver)
 		if err != nil {
 			return err
 		}
@@ -27,6 +31,8 @@ func translatePipelineGLES(vs, fs *shaderir.Program, art *driver.GPUPipelineArti
 		art.GLESVertexSource = glesSrc.VertexSource
 		art.GLESFragmentSource = glesSrc.FragmentSource
 		art.GLESUniformBlocks = convertGLSLUniformBlocks(glesSrc.UniformBlocks)
+		art.GLESStorageBuffers = convertGLSLStorageBuffers(glesSrc.StorageBuffers)
+		art.GLESStorageImages = convertGLSLStorageImages(glesSrc.StorageImages)
 		art.GLESSamplerPairs = convertGLSLSamplerPairs(glesSrc.SamplerPairs)
 		return nil
 	})
