@@ -4,11 +4,13 @@ package backend
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/android"
 )
 
 func run(root engine.App, app func(*core.Scope), o Options) {
+	driver.RuntimeReporter = android.RuntimeInfo
 	updates := updateConfig()
 	updates.Store = android.InstalledBy()
 	root, app = withUpdateChecks(root, app, updates, false)

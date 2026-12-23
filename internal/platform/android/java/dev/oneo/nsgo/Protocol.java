@@ -334,7 +334,7 @@ final class Protocol {
     static final int ASSET_PACKS_FETCH = 1;
     /** Asks ImageDecoder (ImageDecode) to decode or probe an image for core.DecodeImage and core.ProbeImage: request ID, flags (probe, from a file), maximum edge, maximum source pixels, then the file's path or the image's bytes, answered by IMAGE_DECODE_REPLY. */
     static final int EXT_IMAGE_DECODE = 31;
-    /** Asks for MediaCodecList's decoders (Decoders) for core.CanPlayMedia and core.MediaDecoders: request ID, answered by DECODERS_REPLY. */
+    /** Asks for MediaCodecList's decoders and the types ImageDecoder reads (Decoders) for core.CanPlayMedia, core.MediaDecoders and core.NativeRuntime: request ID, answered by DECODERS_REPLY. */
     static final int EXT_DECODERS = 32;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
@@ -661,7 +661,7 @@ final class Protocol {
     static final int ASSET_PACKS = 55;
     /** Answers EXT_IMAGE_DECODE: request ID, error ("" for none), upright width and height, then the pixels' width, height and row stride and their premultiplied RGBA rows, none for a probe (ImageDecode, imagedecode.go); in bulk fragments when longer than one. */
     static final int IMAGE_DECODE_REPLY = 56;
-    /** Answers EXT_DECODERS: request ID, error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes (Decoders, mediasupport.go). */
+    /** Answers EXT_DECODERS: request ID, error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes, then the types ImageDecoder reads (Decoders, mediasupport.go). */
     static final int DECODERS_REPLY = 57;
 
     // MemoryPressure levels, matching driver.MemoryPressure.

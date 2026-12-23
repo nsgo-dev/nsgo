@@ -81,10 +81,11 @@ func (mediaSupportHost) MediaDecoders(t driver.MediaType) []string {
 	return names
 }
 
-// decoderList is a msgDecodersReply: MediaCodecList's decoders, each with the MediaCodec types it decodes.
+// decoderList is a msgDecodersReply: MediaCodecList's decoders, each with the MediaCodec types it decodes, and the types ImageDecoder reads.
 type decoderList struct {
 	err      string
 	decoders []mediaDecoder
+	images   []string
 }
 
 type mediaDecoder struct {
@@ -116,7 +117,7 @@ var decoders struct {
 	list *decoderList
 }
 
-// decodersWait bounds the runtime's answer, as core.CanPlayMedia's callers have no context. MediaCodecList reads the device's codec list in milliseconds.
+// decodersWait bounds the runtime's answer, as core.CanPlayMedia's and core.NativeRuntime's callers have no context. MediaCodecList reads the device's codec list in milliseconds.
 const decodersWait = 5 * time.Second
 
 // runtimeDecoders asks the runtime for its decoders once, and again after a request that failed.
@@ -151,6 +152,9 @@ func deliverDecoders(payload []byte) {
 			d.types = append(d.types, strings.ToLower(rd.str()))
 		}
 		l.decoders = append(l.decoders, d)
+	}
+	for range min(int(rd.u32()), len(rd.buf)/4) {
+		l.images = append(l.images, rd.str())
 	}
 	decoderLists.deliver(id, l)
 }

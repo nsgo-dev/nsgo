@@ -11,11 +11,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// TestMediaSupportFromDecoders checks the request for the runtime's decoders, its reply and the answers made from it.
+// TestMediaSupportFromDecoders checks the request for the runtime's decoders, its reply and the answers and runtime info made from it.
 func TestMediaSupportFromDecoders(t *testing.T) {
-	old := decoderLists.surface.Load()
+	old, oldImages := decoderLists.surface.Load(), imageDecodes.surface.Load()
 	t.Cleanup(func() {
 		decoderLists.surface.Store(old)
+		imageDecodes.surface.Store(oldImages)
 		decoders.list = nil
 	})
 	host := mediaSupportHost{}
@@ -33,8 +34,9 @@ func TestMediaSupportFromDecoders(t *testing.T) {
 	defer pw.Close()
 	s := &surface{out: pw}
 	s.extendedMessages.Store(true)
-	s.protocolFeatures.Store(featDecoders)
+	s.protocolFeatures.Store(featDecoders | featImageDecode)
 	decoderLists.surface.Store(s)
+	imageDecodes.surface.Store(s)
 	go func() {
 		kind, payload, err := readMessage(bufio.NewReader(pr))
 		if err != nil || kind != msgExtended || payload[0] != extDecoders {
@@ -57,6 +59,9 @@ func TestMediaSupportFromDecoders(t *testing.T) {
 				w.str(t)
 			}
 		}
+		w.u32(2)
+		w.str("image/jpeg")
+		w.str("image/heic")
 		deliverDecoders(w.buf)
 	}()
 
@@ -77,5 +82,9 @@ func TestMediaSupportFromDecoders(t *testing.T) {
 	got := host.MediaDecoders(driver.MediaType{Type: "video/mp4", Codecs: []string{"avc1.42E01E", "avc3", "mp4a.40.2"}})
 	if want := []string{"c2.qti.avc.decoder", "c2.android.avc.decoder", "c2.android.aac.decoder"}; !slices.Equal(got, want) {
 		t.Errorf("MediaDecoders = %v, want %v", got, want)
+	}
+	info := RuntimeInfo()
+	if len(info.Images) != 1 || info.Images[0].Name != "imagedecoder" || !slices.Equal(info.Images[0].MIMETypes, []string{"image/jpeg", "image/heic"}) {
+		t.Errorf("RuntimeInfo = %+v", info)
 	}
 }

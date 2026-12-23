@@ -176,7 +176,7 @@ const (
 	msgAssetPacks = 55
 	// msgImageDecodeReply answers extImageDecode: its request ID, an error ("" for none), the image's upright size, then the decoded pixels' width, height and row stride and their premultiplied RGBA rows, none for a probe (imagedecode.go). It comes in bulk fragments when it is longer than one.
 	msgImageDecodeReply = 56
-	// msgDecodersReply answers extDecoders: its request ID, an error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes (mediasupport.go).
+	// msgDecodersReply answers extDecoders: its request ID, an error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes, then the types ImageDecoder reads (mediasupport.go).
 	msgDecodersReply = 57
 )
 
@@ -236,7 +236,7 @@ const (
 	extAssetPacks = 30
 	// extImageDecode asks the runtime's ImageDecoder (ImageDecode.java) to decode or probe an image for core.DecodeImage and core.ProbeImage: request ID, flags (probe, from a file), maximum edge, maximum source pixels, then the file's path or the image's bytes, answered by msgImageDecodeReply (imagedecode.go).
 	extImageDecode = 31
-	// extDecoders asks the runtime for MediaCodecList's decoders (Decoders.java) for core.CanPlayMedia and core.MediaDecoders: request ID, answered by msgDecodersReply (mediasupport.go).
+	// extDecoders asks the runtime for MediaCodecList's decoders and the types ImageDecoder reads (Decoders.java) for core.CanPlayMedia, core.MediaDecoders and core.NativeRuntime: request ID, answered by msgDecodersReply (mediasupport.go).
 	extDecoders = 32
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
