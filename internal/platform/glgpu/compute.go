@@ -410,9 +410,6 @@ func (c *glGPUContext) bindStorageImages(imgs []glStorageImageSlot, bindGroups m
 		}
 		// A 3D texture binds layered so the shader addresses every depth slice.
 		c.compute.BindImageTexture(si.Slot, tex.glID, 0, tex.dim == driver.GPUDim3D, 0, access, tex.internalFmt)
-		if access != gpuGLReadOnly {
-			tex.rendered = false
-		}
 	}
 }
 

@@ -56,13 +56,43 @@ func hardwareTarget(t testing.TB, width, height int) (computeTarget, bool) {
 	}, true
 }
 
-// forEachComputeTarget runs fn as a subtest on the software device and, where the host's hardware GPU runs compute, on it too, so each backend is held to the same results.
+// computeRendererTarget runs compute on the device gpu.NewComputeRenderer picks, reporting false where the host has none.
+func computeRendererTarget(t testing.TB) (computeTarget, bool) {
+	t.Helper()
+	r, err := gpu.NewComputeRenderer()
+	if errors.Is(err, gpu.ErrUnsupported) {
+		return computeTarget{}, false
+	}
+	if err != nil {
+		t.Fatalf("NewComputeRenderer: %v", err)
+	}
+	t.Cleanup(r.Close)
+	return computeTarget{
+		name:      string(r.Device().Adapter().API),
+		dev:       r.Device(),
+		wait:      r.WaitIdle,
+		lastError: r.LastError,
+		image:     r.Image,
+	}, true
+}
+
+// forEachComputeTarget runs fn as a subtest on the software device and, where the host's hardware GPU runs compute, on it too, so each backend is held to the same results. One of a 1 by 1 surface, which needs none, runs on the device for compute alone as well, where that is another one.
 func forEachComputeTarget(t *testing.T, width, height int, fn func(t *testing.T, ct computeTarget)) {
 	t.Run("software", func(t *testing.T) { fn(t, softwareTarget(t, width, height)) })
 	t.Run("hardware", func(t *testing.T) {
 		ct, ok := hardwareTarget(t, width, height)
 		if !ok {
 			t.Skip("no hardware GPU that runs compute")
+		}
+		fn(t, ct)
+	})
+	if width != 1 || height != 1 {
+		return
+	}
+	t.Run("compute", func(t *testing.T) {
+		ct, ok := computeRendererTarget(t)
+		if !ok || ct.dev.SupportsRenderPasses() {
+			t.Skip("no hardware GPU device for compute alone")
 		}
 		fn(t, ct)
 	})

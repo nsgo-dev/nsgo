@@ -287,7 +287,7 @@ func TestComputeRayTriangleMatchesSoftware(t *testing.T) {
 	if hit < len(want)/10 || hit == len(want) {
 		t.Fatalf("software device hit %d of %d rays, want a scene that hits some and misses some", hit, len(want))
 	}
-	ct, ok := hardwareTarget(t, 1, 1)
+	ct, ok := computeRendererTarget(t)
 	if !ok {
 		t.Skip("no hardware GPU that runs compute")
 	}
@@ -835,7 +835,7 @@ func BenchmarkComputeRayTriangle(b *testing.B) {
 func benchmarkComputeTargets(b *testing.B, fn func(b *testing.B, ct computeTarget)) {
 	b.Run("software", func(b *testing.B) { fn(b, softwareTarget(b, 1, 1)) })
 	b.Run("hardware", func(b *testing.B) {
-		ct, ok := hardwareTarget(b, 1, 1)
+		ct, ok := computeRendererTarget(b)
 		if !ok {
 			b.Skip("no hardware GPU that runs compute")
 		}

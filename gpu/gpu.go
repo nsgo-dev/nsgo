@@ -968,6 +968,8 @@ const (
 
 // Features reports optional capabilities supported by the active GPU device.
 type Features struct {
+	// ComputeOnly reports that the device runs compute passes and copies but no render passes, so it makes no render pipelines either (Device.SupportsRenderPasses). Only a device NewComputeRenderer made can be.
+	ComputeOnly            bool
 	StorageBuffers         bool
 	StorageTextures        bool
 	Compute                bool
@@ -1048,6 +1050,7 @@ type DeviceCapabilities struct {
 
 func featuresFromDriver(f driver.GPUFeatures) Features {
 	return Features{
+		ComputeOnly:            f.ComputeOnly,
 		StorageBuffers:         f.StorageBuffers,
 		StorageTextures:        f.StorageTextures,
 		Compute:                f.Compute,

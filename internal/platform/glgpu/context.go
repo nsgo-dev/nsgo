@@ -380,8 +380,6 @@ type glGPUTexture struct {
 	depth       uint32
 	layers      uint32
 	mipLevels   uint32
-	// rendered records whether the texture's current contents came from an FBO render pass (OpenGL Y-up) rather than a top-row-first WriteTexture upload.
-	rendered bool
 	// eglImage is the EGLImage an imported texture is bound to.
 	eglImage uintptr
 }
@@ -419,6 +417,7 @@ type glSamplerPair struct {
 type glGPUPipeline struct {
 	prog           uint32
 	vao            uint32
+	rowsLoc        int32 // glsl.RowsUniform's location
 	desc           driver.GPUPipelineDesc
 	uniformBlocks  []glUniformBlockSlot
 	storageBuffers []glStorageBufferSlot
@@ -1404,7 +1403,6 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 			c.gl.CompressedTexSubImage2D(gpuGLTexture2D, int32(dst.MipLevel), int32(dst.OriginX), int32(dst.OriginY), int32(uploadW), int32(uploadH), uint32(internalFmt), int32(len(packed)), packed)
 		}
 		c.gl.BindTexture(t.target, 0)
-		t.rendered = false
 		return nil
 	}
 	uploadW := mipW - dst.OriginX
@@ -1461,7 +1459,6 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 			c.gl.PixelStorei(gpuGLUnpackImageHeight, 0)
 		}
 		c.gl.BindTexture(t.target, 0)
-		t.rendered = false
 		return nil
 	}
 	pixels, rowLen := prepareTextureUpload(data, t.format, uploadW, uploadH, layout)
@@ -1485,7 +1482,6 @@ func (c *glGPUContext) writeTexture(id driver.GPUID, dst driver.GPUTextureCopy, 
 		c.gl.PixelStorei(gpuGLUnpackRowLength, 0)
 	}
 	c.gl.BindTexture(t.target, 0)
-	t.rendered = false
 	return nil
 }
 
@@ -1931,6 +1927,7 @@ func (c *glGPUContext) createPipeline(id driver.GPUID, desc *driver.GPUPipelineD
 	c.pipelines[id] = &glGPUPipeline{
 		prog:           prog,
 		vao:            vao,
+		rowsLoc:        c.gl.GetUniformLocation(prog, glsl.RowsUniform),
 		desc:           *desc,
 		uniformBlocks:  blocks,
 		storageBuffers: ssbos,
@@ -2025,7 +2022,6 @@ func (c *glGPUContext) execCopy(op driver.GPUCopyOp, defaultFBO uint32) *glGPUEr
 		}
 		c.gl.BindTexture(dst.target, 0)
 		c.gl.BindBuffer(gpuGLPixelUnpackBuffer, 0)
-		dst.rendered = false
 
 	case driver.GPUCopyTextureToTexture:
 		src, okS := c.textures[op.SrcID]
@@ -2056,7 +2052,6 @@ func (c *glGPUContext) execCopy(op driver.GPUCopyOp, defaultFBO uint32) *glGPUEr
 				gpuGLColorBufferBit, gpuGLNearest,
 			)
 		}
-		dst.rendered = src.rendered
 		c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
 	}
 	return nil
@@ -2168,6 +2163,17 @@ func glFlipYRect(y, h, targetH int32) int32 {
 	return targetH - (y + h)
 }
 
+// glRowsDown is the glsl.RowsUniform of a pass that draws into a texture. Every texture holds its top row first, whether a pass drew it or an upload or a compute pass wrote it, so sampling, texel loads, copies and readbacks need not tell them apart. The surface's framebuffer keeps OpenGL's order, bottom row first, as whoever shows it expects.
+const glRowsDown = -1
+
+// glWindowY is the window y of a rect (y, h) counted from the top of the target whose glsl.RowsUniform is rows.
+func glWindowY(y, h, rows int32) int32 {
+	if rows == glRowsDown {
+		return y
+	}
+	return glFlipYRect(y, h, rows)
+}
+
 type boundBuffer struct {
 	id     driver.GPUID
 	offset uint64
@@ -2246,7 +2252,6 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 			}
 			attach := gpuGLColorAttachment0 + uint32(i)
 			c.attachTextureToFBO(gpuGLFramebuffer, attach, t, ca.MipLevel, ca.ArrayLayer)
-			t.rendered = true
 			drawBufs = append(drawBufs, attach)
 			if !firstSize {
 				targetW = int32(max(t.width>>ca.MipLevel, 1))
@@ -2289,6 +2294,11 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 		}
 	}
 
+	rows := targetH
+	if isOffscreen {
+		rows = glRowsDown
+	}
+
 	// Default full-target viewport and unclipped clears.
 	c.gl.Disable(gpuGLScissorTest)
 	c.gl.Viewport(0, 0, targetW, targetH)
@@ -2328,12 +2338,12 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 		switch cmd.Kind {
 		case driver.GPUCmdSetViewport:
 			vx, vy, vw, vh := int32(cmd.F0), int32(cmd.F1), int32(cmd.F2), int32(cmd.F3)
-			c.gl.Viewport(vx, glFlipYRect(vy, vh, targetH), vw, vh)
+			c.gl.Viewport(vx, glWindowY(vy, vh, rows), vw, vh)
 			c.gl.DepthRangef(cmd.F4, cmd.F5)
 
 		case driver.GPUCmdSetScissor:
 			c.gl.Enable(gpuGLScissorTest)
-			c.gl.Scissor(cmd.I0, glFlipYRect(cmd.I1, cmd.I3, targetH), cmd.I2, cmd.I3)
+			c.gl.Scissor(cmd.I0, glWindowY(cmd.I1, cmd.I3, rows), cmd.I2, cmd.I3)
 
 		case driver.GPUCmdSetPipeline:
 			p, ok := c.pipelines[cmd.ID]
@@ -2341,7 +2351,7 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 				return &glGPUError{code: driver.GPUErrorInvalidDescriptor, message: fmt.Sprintf("unknown pipeline %d", cmd.ID)}
 			}
 			state.pipe = p
-			c.applyPipelineState(p)
+			c.applyPipelineState(p, rows)
 
 		case driver.GPUCmdSetBindGroup:
 			state.bindGroups[cmd.Slot] = cmd.ID
@@ -2475,7 +2485,6 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 			srcW := int32(max(src.width>>ca.MipLevel, 1))
 			srcH := int32(max(src.height>>ca.MipLevel, 1))
 			c.gl.BlitFramebuffer(0, 0, srcW, srcH, 0, 0, int32(dst.width), int32(dst.height), gpuGLColorBufferBit, gpuGLNearest)
-			dst.rendered = true
 		}
 		c.gl.BindFramebuffer(gpuGLFramebuffer, defaultFBO)
 	}
@@ -2489,11 +2498,13 @@ func glIndexType(f driver.GPUIndexFormat) (glType uint32, elemBytes uint64) {
 	return gpuGLUnsignedShort, 2
 }
 
-func (c *glGPUContext) applyPipelineState(p *glGPUPipeline) {
+// applyPipelineState makes p current in a pass whose target's glsl.RowsUniform is rows.
+func (c *glGPUContext) applyPipelineState(p *glGPUPipeline, rows int32) {
 	c.gl.UseProgram(p.prog)
+	c.gl.Uniform1i(p.rowsLoc, rows)
 
-	// Primitive winding & culling.
-	if p.desc.Primitive.FrontFace == driver.GPUFrontCW {
+	// Primitive winding & culling. Mirroring y reverses the winding.
+	if (p.desc.Primitive.FrontFace == driver.GPUFrontCW) != (rows == glRowsDown) {
 		c.gl.FrontFace(gpuGLCW)
 	} else {
 		c.gl.FrontFace(gpuGLCCW)
@@ -2664,7 +2675,7 @@ func (c *glGPUContext) execReadback(op driver.GPUResourceOp, defaultFBO uint32, 
 	c.flushComputeBarrier()
 	reg := op.ReadbackRegion
 	var targetW, targetH uint32
-	flipY := true
+	flipY := op.ReadbackSurface
 
 	if op.ReadbackSurface {
 		targetW = uint32(max(surfaceW, 0))
@@ -2688,7 +2699,6 @@ func (c *glGPUContext) execReadback(op driver.GPUResourceOp, defaultFBO uint32, 
 		}
 		c.attachTextureToFBO(gpuGLReadFramebuffer, gpuGLColorAttachment0, t, reg.MipLevel, layer)
 		c.gl.ReadBuffer(gpuGLColorAttachment0)
-		flipY = t.rendered
 	}
 
 	if reg.X >= targetW || reg.Y >= targetH {
@@ -2727,17 +2737,12 @@ func (c *glGPUContext) execReadback(op driver.GPUResourceOp, defaultFBO uint32, 
 		bpp := driver.GPUReadbackBytesPerPixel(format)
 		pixels = make([]byte, int(w*h)*bpp)
 		for i := range int(w * h) {
-			src := i
-			if flipY {
-				src = (int(h)-1-i/int(w))*int(w) + i%int(w)
-			}
 			var px [4]float32
 			for ch := range px {
-				px[ch] = math.Float32frombits(binary.LittleEndian.Uint32(floats[src*16+ch*4:]))
+				px[ch] = math.Float32frombits(binary.LittleEndian.Uint32(floats[i*16+ch*4:]))
 			}
 			driver.EncodeGPUReadbackPixel(pixels[i*bpp:(i+1)*bpp], format, px)
 		}
-		flipY = false
 	case driver.GPUFormatRGB10A2Unorm:
 		pixels = make([]byte, int(w*h*4))
 		c.gl.ReadPixels(int32(reg.X), glY, int32(w), int32(h), gpuGLRGBA, gpuGLUnsignedInt2101010R, pixels)

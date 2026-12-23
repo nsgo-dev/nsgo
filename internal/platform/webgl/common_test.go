@@ -90,6 +90,16 @@ func TestDescriptorMappingsAndPixelHelpers(t *testing.T) {
 	if y := glScissorY(0, 100, 100); y != 0 {
 		t.Errorf("glScissorY(0, 100, 100) = %d, want 0", y)
 	}
+	// A pass that draws into a texture mirrors y in the vertex stage, so its rects stay as they are and its winding turns over.
+	if y := glViewportY(10, 30, glRowsDown); y != 10 {
+		t.Errorf("glViewportY(10, 30, glRowsDown) = %d, want 10", y)
+	}
+	if y := glScissorY(7, 20, glRowsDown); y != 7 {
+		t.Errorf("glScissorY(7, 20, glRowsDown) = %d, want 7", y)
+	}
+	if ccw, cw := glFrontFace(driver.GPUFrontCCW, 100), glFrontFace(driver.GPUFrontCCW, glRowsDown); ccw != glCCW || cw != glCW {
+		t.Errorf("glFrontFace(CCW) = %#x on the canvas and %#x in a texture, want %#x and %#x", ccw, cw, glCCW, glCW)
+	}
 
 	// Row flip helper (2x2 RGBA).
 	pix := []byte{
@@ -213,7 +223,7 @@ func TestCompileShaders(t *testing.T) {
 	if !strings.Contains(glSrc.VertexSource, "#version 300 es") {
 		t.Errorf("GLSL vertex missing #version 300 es:\n%s", glSrc.VertexSource)
 	}
-	if !strings.Contains(glSrc.VertexSource, "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;") {
+	if !strings.Contains(glSrc.VertexSource, "gl_Position = vec4(gl_Position.x, nsgo_rows < 0 ? -gl_Position.y : gl_Position.y, gl_Position.z * 2.0 - gl_Position.w, gl_Position.w);") {
 		t.Errorf("GLSL vertex missing [0,1]->[-1,1] depth remap:\n%s", glSrc.VertexSource)
 	}
 	if len(glSrc.UniformBlocks) != 1 || glSrc.UniformBlocks[0].BlockName != "UB0" || glSrc.UniformBlocks[0].Group != 0 || glSrc.UniformBlocks[0].Binding != 0 {

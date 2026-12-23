@@ -201,18 +201,53 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	if err != nil {
 		t.Fatalf("CompilePipeline(430): %v", err)
 	}
-	if !strings.Contains(desktop.FragmentSource, "layout(origin_upper_left) in vec4 gl_FragCoord;") {
-		t.Errorf("desktop GLSL missing origin_upper_left:\n%s", desktop.FragmentSource)
-	}
-	if !strings.Contains(desktop.FragmentSource, "(-dFdy(") {
-		t.Errorf("desktop GLSL missing negated dFdy:\n%s", desktop.FragmentSource)
-	}
 	es, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersionES300)
 	if err != nil {
 		t.Fatalf("CompilePipeline(ES300): %v", err)
 	}
-	if strings.Contains(es.FragmentSource, "origin_upper_left") {
-		t.Errorf("GLSL ES should not emit origin_upper_left:\n%s", es.FragmentSource)
+	// Both count the position and dpdy from the target's top, in either row order glsl.RowsUniform tells.
+	for name, src := range map[string]string{"desktop": desktop.FragmentSource, "ES": es.FragmentSource} {
+		for _, want := range []string{
+			"uniform int nsgo_rows;",
+			"nsgo_rows > 0 ? float(nsgo_rows) - gl_FragCoord.y : gl_FragCoord.y",
+			"(dFdy(",
+			" * (nsgo_rows < 0 ? 1.0 : -1.0))",
+		} {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s GLSL missing %q:\n%s", name, want, src)
+			}
+		}
+		if strings.Contains(src, "origin_upper_left") {
+			t.Errorf("%s GLSL counts gl_FragCoord from the top itself:\n%s", name, src)
+		}
+	}
+}
+
+func TestCompilePipelineZeroValueStruct(t *testing.T) {
+	const src = `
+struct Inner { v: vec2<f32>, }
+struct Outer { n: u32, inner: Inner, list: array<f32, 2>, }
+
+@group(0) @binding(0) var<storage, read_write> out: array<u32>;
+
+@compute @workgroup_size(1)
+fn main() {
+	var cur = Outer(1u, Inner(vec2<f32>(1.0)), array<f32, 2>(1.0, 2.0));
+	cur = Outer();
+	out[0] = cur.n;
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	out, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersion430)
+	if err != nil {
+		t.Fatalf("CompilePipeline(430): %v", err)
+	}
+	// GLSL has no constructor without arguments.
+	if want := "S1(0u, S0(vec2(0.0)), float[2](0.0, 0.0))"; !strings.Contains(out.ComputeSource, want) {
+		t.Errorf("GLSL missing %q:\n%s", want, out.ComputeSource)
 	}
 }
 

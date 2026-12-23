@@ -67,7 +67,7 @@ func TestGPUPipelineCompilesGLSLES300AndSamplerTable(t *testing.T) {
 	if !strings.HasPrefix(src.VertexSource, "#version 300 es\n") {
 		t.Errorf("vertex source missing #version 300 es header:\n%s", src.VertexSource)
 	}
-	if !strings.Contains(src.VertexSource, "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;") {
+	if !strings.Contains(src.VertexSource, "gl_Position = vec4(gl_Position.x, nsgo_rows < 0 ? -gl_Position.y : gl_Position.y, gl_Position.z * 2.0 - gl_Position.w, gl_Position.w);") {
 		t.Errorf("vertex source missing OpenGL clip-space Z remap:\n%s", src.VertexSource)
 	}
 	if !strings.HasPrefix(src.FragmentSource, "#version 300 es\n") {

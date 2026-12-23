@@ -120,7 +120,7 @@ func (h *Headless) Submit(frame driver.GPUFrame) {
 		if p.IsCompute {
 			h.execComputePass(fc, p)
 		} else {
-			h.execRenderPass(p)
+			h.execRenderPass()
 		}
 	}
 	runBefore(-1)
@@ -309,29 +309,9 @@ func (h *Headless) execCopyOp(fc *frameCtx, cp *driver.GPUCopyOp) {
 	}
 }
 
-func (h *Headless) execRenderPass(p *driver.GPUPass) {
-	// Support simple clear-only surface passes (no draws) for basic ReadSurface compatibility;
-	// report ErrUnsupported if actual graphics draws are recorded.
-	if len(p.Commands) > 0 {
-		for _, c := range p.Commands {
-			switch c.Kind {
-			case driver.GPUCmdDraw, driver.GPUCmdDrawIndexed, driver.GPUCmdDrawInstanced,
-				driver.GPUCmdDrawIndexedInstanced, driver.GPUCmdDrawIndirect, driver.GPUCmdDrawIndexedIndirect:
-				h.fail(driver.GPUErrorUnsupported, "graphics render passes are not supported on the headless Vulkan compute device")
-				return
-			}
-		}
-	}
-	if len(p.ColorAttachments) > 0 && p.ColorAttachments[0].Texture == 0 && p.ColorAttachments[0].LoadOp == driver.GPULoadClear {
-		c := uint32(p.ColorAttachments[0].ClearColor)
-		r, g, b, a := byte(c>>24), byte(c>>16), byte(c>>8), byte(c)
-		for i := 0; i+3 < len(h.surfaceRGBA); i += 4 {
-			h.surfaceRGBA[i] = r
-			h.surfaceRGBA[i+1] = g
-			h.surfaceRGBA[i+2] = b
-			h.surfaceRGBA[i+3] = a
-		}
-	}
+// execRenderPass refuses a render pass, which gpu.Device records none of on a device whose features say ComputeOnly.
+func (h *Headless) execRenderPass() {
+	h.fail(driver.GPUErrorUnsupported, "render passes are not supported on the headless Vulkan compute device")
 }
 
 func (h *Headless) execComputePass(fc *frameCtx, p *driver.GPUPass) {

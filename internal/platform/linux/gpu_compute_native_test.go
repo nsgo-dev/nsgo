@@ -35,6 +35,13 @@ func newTestGLRenderer(t *testing.T, width, height int, forceES bool) *gpu.Hardw
 		t.Skipf("EGL context unavailable (forceES=%v): %v", forceES, err)
 	}
 	t.Cleanup(r.Close)
+	return r
+}
+
+// newTestGLComputeRenderer is newTestGLRenderer on a context that runs compute passes.
+func newTestGLComputeRenderer(t *testing.T, width, height int, forceES bool) *gpu.HardwareRenderer {
+	t.Helper()
+	r := newTestGLRenderer(t, width, height, forceES)
 	if !r.Device().SupportsCompute() {
 		t.Skipf("%s (%s) does not support compute", r.Device().Adapter().API, r.Device().Adapter().Description)
 	}
@@ -96,7 +103,7 @@ func TestLinuxOpenGLComputeParity(t *testing.T) {
 		{"opengles", true, gpu.APIOpenGLES},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newTestGLRenderer(t, 32, 32, tc.forceES)
+			r := newTestGLComputeRenderer(t, 32, 32, tc.forceES)
 			dev := r.Device()
 			t.Logf("running compute on %s (%s / %s), limits=%+v", dev.Adapter().API, dev.Adapter().Vendor, dev.Adapter().Description, dev.Limits())
 			if tc.forceES && dev.Adapter().API != gpu.APIOpenGLES {

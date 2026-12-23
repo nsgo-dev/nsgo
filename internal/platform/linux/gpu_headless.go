@@ -44,19 +44,19 @@ func init() { driver.GPUHeadlessHost = headlessHost{} }
 type headlessHost struct{}
 
 func (headlessHost) NewGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.GPUEvent)) (driver.GPUHeadless, error) {
-	// For compute-only 1x1 headless sessions without a depth buffer, prefer hardware
-	// Vulkan 1.2+ compute (and VK_KHR_ray_query / VK_KHR_acceleration_structure when
-	// present), falling back cleanly to EGL OpenGL 4.3+ / ES 3.1 (#4695).
-	if width == 1 && height == 1 && cfg.DepthFormat == driver.GPUFormatUndefined {
-		if vk, err := vkgpu.NewHeadless(cfg, width, height, emit); err == nil {
-			return vk, nil
-		}
-	}
 	h, err := newGPUHeadless(cfg, width, height, emit)
 	if err != nil {
 		return nil, err
 	}
 	return h, nil
+}
+
+// NewGPUHeadlessCompute prefers hardware Vulkan 1.2+ compute, with VK_KHR_ray_query and VK_KHR_acceleration_structure where present, and falls back to the device that draws (#4695).
+func (h headlessHost) NewGPUHeadlessCompute(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) (driver.GPUHeadless, error) {
+	if vk, err := vkgpu.NewHeadless(cfg, 1, 1, emit); err == nil {
+		return vk, nil
+	}
+	return h.NewGPUHeadless(cfg, 1, 1, emit)
 }
 
 // EGL's names, as egl.h and its extensions give them.

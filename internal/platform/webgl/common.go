@@ -319,8 +319,12 @@ func glPrimitiveMode(t driver.GPUPrimitiveTopology) uint32 {
 	}
 }
 
-func glFrontFace(f driver.GPUFrontFace) uint32 {
-	if f == driver.GPUFrontCW {
+// glRowsDown is the glsl.RowsUniform of a pass that draws into a texture. Every texture holds its top row first, whether a pass drew it or an upload wrote it; the canvas's framebuffer keeps WebGL's order, bottom row first.
+const glRowsDown = -1
+
+// glFrontFace returns the winding of f in a target whose glsl.RowsUniform is rows: mirroring y reverses it.
+func glFrontFace(f driver.GPUFrontFace, rows int) uint32 {
+	if (f == driver.GPUFrontCW) != (rows == glRowsDown) {
 		return glCW
 	}
 	return glCCW
@@ -450,14 +454,20 @@ func glIndexType(f driver.GPUIndexFormat) (glType uint32, elemBytes uint64) {
 	return glUnsignedShort, 2
 }
 
-// glViewportY converts a top-left-origin viewport Y + height into OpenGL's bottom-left-origin viewport Y.
-func glViewportY(y, height float32, targetH int) int {
-	return targetH - int(math.Round(float64(y+height)))
+// glViewportY is the window y of a viewport counted from the top of the target whose glsl.RowsUniform is rows.
+func glViewportY(y, height float32, rows int) int {
+	if rows == glRowsDown {
+		return int(math.Round(float64(y)))
+	}
+	return rows - int(math.Round(float64(y+height)))
 }
 
-// glScissorY converts a top-left-origin scissor Y + height into OpenGL's bottom-left-origin scissor Y.
-func glScissorY(y, height int32, targetH int) int {
-	return targetH - int(y+height)
+// glScissorY is the window y of a scissor counted from the top of the target whose glsl.RowsUniform is rows.
+func glScissorY(y, height int32, rows int) int {
+	if rows == glRowsDown {
+		return int(y)
+	}
+	return rows - int(y+height)
 }
 
 // glFlipRowsRGBA flips an RGBA image vertically in place (converting bottom-up WebGL readPixels output into top-down image.RGBA order).

@@ -933,6 +933,11 @@ func (d *Device) SupportsCompute() bool {
 	return d != nil && d.features.Compute
 }
 
+// SupportsRenderPasses reports whether the active device draws: whether it makes render pipelines and runs render passes. Every View's device does, and every NewHardwareRenderer's; a NewComputeRenderer's may run compute passes only.
+func (d *Device) SupportsRenderPasses() bool {
+	return d != nil && !d.features.ComputeOnly
+}
+
 // SupportsTexture3D reports whether the active device supports Dim3D (volume) textures.
 func (d *Device) SupportsTexture3D() bool {
 	return d != nil && d.features.Texture3D && d.limits.MaxTextureDimension3D > 0
@@ -3141,9 +3146,15 @@ func renderPipelineIR(vertex, fragment ShaderStage) (vs, fs *shaderir.Program, e
 	return vs, fs, err
 }
 
+// errComputeOnly is what drawing on a device that runs no render passes comes to.
+var errComputeOnly = Error{Code: ErrUnsupported, Message: "this device runs compute passes only: draw on one from NewHardwareRenderer or NewSoftwareRenderer"}
+
 func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc, string, error) {
 	if !d.alive() {
 		return driver.GPUPipelineDesc{}, "", Error{Code: ErrDeviceLost, Message: "device is lost or disposed"}
+	}
+	if !d.SupportsRenderPasses() {
+		return driver.GPUPipelineDesc{}, "", errComputeOnly
 	}
 	if desc.Vertex.Module == nil || !desc.Vertex.Module.HasVertexEntry(desc.Vertex.EntryPoint) {
 		return driver.GPUPipelineDesc{}, "", Error{Code: ErrInvalidDescriptor, Message: "pipeline requires a valid Vertex shader stage"}
@@ -3363,7 +3374,7 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 	return dd, key, nil
 }
 
-// CreatePipeline compiles and validates an immutable render pipeline scoped to cx. When a PipelineCache is attached to d, compiled target shader artifacts are reused across launches without recompilation.
+// CreatePipeline compiles and validates an immutable render pipeline scoped to cx. Returns ErrUnsupported on a device where SupportsRenderPasses() is false. When a PipelineCache is attached to d, compiled target shader artifacts are reused across launches without recompilation.
 func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, error) {
 	dd, key, err := d.preparePipelineDesc(desc)
 	if err != nil {
@@ -4305,9 +4316,15 @@ func (e *Encoder) PopDebugGroup() { e.popDebugGroup() }
 // InsertDebugMarker inserts an instantaneous debug marker into GPU captures. It is a zero-cost no-op in release builds (without nsgodev or nsgotest).
 func (e *Encoder) InsertDebugMarker(label string) { e.insertDebugMarker(label) }
 
-// BeginRenderPass starts a render pass on e. Call RenderPass.End when done.
+// BeginRenderPass starts a render pass on e. Call RenderPass.End when done. On a device without render passes (Device.SupportsRenderPasses) the pass records nothing, and the renderer's LastError says so.
 func (e *Encoder) BeginRenderPass(desc RenderPassDesc) *RenderPass {
 	invalid := e == nil || e.finished || e.dev == nil || !e.dev.alive() || e.epoch != e.dev.generation
+	if !invalid && !e.dev.SupportsRenderPasses() {
+		invalid = true
+		if e.dev.onError != nil {
+			e.dev.onError(errComputeOnly)
+		}
+	}
 	var cas []driver.GPUColorAttachment
 	if len(desc.ColorAttachments) == 0 && desc.DepthStencil == nil {
 		cas = []driver.GPUColorAttachment{{

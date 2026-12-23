@@ -158,6 +158,10 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     static final int FRONT_CCW = 0;
     static final int FRONT_CW = 1;
 
+    // ROWS_UNIFORM is glsl.RowsUniform, and ROWS_DOWN its value in a pass that draws into a texture: every texture holds its top row first, whether a pass drew it or an upload or a compute pass wrote it, while the surface keeps OpenGL's order, bottom row first.
+    private static final String ROWS_UNIFORM = "nsgo_rows";
+    private static final int ROWS_DOWN = -1;
+
     // driver.GPUCullMode
     static final int CULL_NONE = 0;
     static final int CULL_FRONT = 1;
@@ -338,7 +342,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final boolean isDepth;
         final boolean isCompressed;
         final boolean isRenderbuffer;
-        boolean rendered;
 
         TextureObj(int glId, int target, int width, int height, int layers, int mipLevels, int sampleCount,
                 int format, int internalFormat, int pixelFormat, int pixelType, int bpp,
@@ -543,6 +546,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private static final class PipelineObj {
         final int program;
         final int vao;
+        final int rowsLoc;
         final UniformBlockSlot[] uniformBlocks;
         final StorageBufferSlot[] storageBuffers;
         final StorageImageSlot[] storageImages;
@@ -558,13 +562,14 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final float depthBiasSlopeScale;
         final ColorTarget[] targets;
 
-        PipelineObj(int program, int vao, UniformBlockSlot[] uniformBlocks, StorageBufferSlot[] storageBuffers,
+        PipelineObj(int program, int vao, int rowsLoc, UniformBlockSlot[] uniformBlocks, StorageBufferSlot[] storageBuffers,
                 StorageImageSlot[] storageImages, SamplerPair[] samplerPairs,
                 VertexBufferLayout[] vertexBuffers, int glTopology, int glFrontFace, int cullMode,
                 boolean depthEnabled, boolean depthWrite, int glDepthCompare, int depthBias, float depthBiasSlopeScale,
                 ColorTarget[] targets) {
             this.program = program;
             this.vao = vao;
+            this.rowsLoc = rowsLoc;
             this.uniformBlocks = uniformBlocks;
             this.storageBuffers = storageBuffers;
             this.storageImages = storageImages;
@@ -1292,7 +1297,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                         }
                         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0);
                         GLES30.glBindTexture(tex.target, 0);
-                        tex.rendered = false;
                     }
                 }
                 break;
@@ -1583,7 +1587,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
 
         int[] vaos = new int[1];
         GLES30.glGenVertexArrays(1, vaos, 0);
-        PipelineObj pipe = new PipelineObj(prog, vaos[0], ubs, sbs, sis, sps, vbs,
+        PipelineObj pipe = new PipelineObj(prog, vaos[0], GLES30.glGetUniformLocation(prog, ROWS_UNIFORM), ubs, sbs, sis, sps, vbs,
                 mapTopology(topology),
                 frontFace == FRONT_CW ? GLES30.GL_CW : GLES30.GL_CCW,
                 cullMode, depthEnabled, depthWrite, glDepthCompare, depthBias, depthBiasSlope,
@@ -1710,7 +1714,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             int mipLevel, int arrayLayer, int rx, int ry, int rw, int rh) {
         flushComputeBarrier();
         int srcW, srcH;
-        boolean flipY = true;
+        // A texture holds its top row first, the surface its bottom row.
+        boolean flipY = readSurface;
         int floatFormat = FORMAT_UNDEFINED;
         if (readSurface) {
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
@@ -1731,7 +1736,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, readFbo);
             attachTextureToFbo(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, tex, mipLevel, arrayLayer);
-            flipY = tex.rendered;
             if (tex.format == FORMAT_RGBA16_FLOAT || tex.format == FORMAT_RG11B10_FLOAT
                     || tex.format == FORMAT_R32_FLOAT || tex.format == FORMAT_RGBA32_FLOAT) {
                 floatFormat = tex.format;
@@ -1910,7 +1914,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                         GLES30.glBlitFramebuffer(cp.sx, cp.sy, cp.sx + cp.w, cp.sy + cp.h, cp.dx, cp.dy, cp.dx + cp.w, cp.dy + cp.h,
                                 mask, GLES30.GL_NEAREST);
                     }
-                    dst.rendered = src.rendered;
                     GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
                 }
                 break;
@@ -2057,7 +2060,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 if (tex != null) {
                     attachTextureToFbo(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0 + i,
                             tex, colorMips[i], colorLayers[i]);
-                    tex.rendered = true;
                     drawBufs[i] = GLES30.GL_COLOR_ATTACHMENT0 + i;
                     attachedColors++;
                     if (i == 0) {
@@ -2096,6 +2098,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 }
             }
         }
+
+        int rows = offscreen ? ROWS_DOWN : passH;
 
         // Default pass viewport, scissor, and clear ops.
         GLES30.glViewport(0, 0, passW, passH);
@@ -2163,7 +2167,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     float vh = in.readFloat();
                     float minD = in.readFloat();
                     float maxD = in.readFloat();
-                    int glY = Math.round(passH - (vy + vh));
+                    int glY = Math.round(offscreen ? vy : passH - (vy + vh));
                     GLES30.glViewport(Math.round(vx), glY, Math.round(vw), Math.round(vh));
                     GLES30.glDepthRangef(minD, maxD);
                     break;
@@ -2173,7 +2177,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     int sy = in.readInt();
                     int sw = in.readInt();
                     int sh = in.readInt();
-                    int glY = passH - (sy + sh);
+                    int glY = offscreen ? sy : passH - (sy + sh);
                     GLES30.glEnable(GLES30.GL_SCISSOR_TEST);
                     GLES30.glScissor(sx, glY, Math.max(sw, 0), Math.max(sh, 0));
                     break;
@@ -2182,7 +2186,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     long pipeId = in.readLong();
                     activePipe = pipelines.get(pipeId);
                     if (activePipe != null) {
-                        applyPipelineState(activePipe);
+                        applyPipelineState(activePipe, rows);
                         bindingsDirty = true;
                         vertexDirty = true;
                     }
@@ -2378,17 +2382,19 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 attachTextureToFbo(GLES30.GL_DRAW_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, dst, 0, 0);
                 GLES30.glBlitFramebuffer(0, 0, passW, passH, 0, 0, dst.width, dst.height,
                         GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST);
-                dst.rendered = true;
             }
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         }
         return maxUnitUsed;
     }
 
-    private void applyPipelineState(PipelineObj p) {
+    private void applyPipelineState(PipelineObj p, int rows) {
         GLES30.glUseProgram(p.program);
+        GLES30.glUniform1i(p.rowsLoc, rows);
         GLES30.glBindVertexArray(p.vao);
-        GLES30.glFrontFace(p.glFrontFace);
+        // Mirroring y reverses the winding.
+        boolean clockwise = (p.glFrontFace == GLES30.GL_CW) != (rows == ROWS_DOWN);
+        GLES30.glFrontFace(clockwise ? GLES30.GL_CW : GLES30.GL_CCW);
         if (p.cullMode == CULL_NONE) {
             GLES30.glDisable(GLES30.GL_CULL_FACE);
         } else {
@@ -2600,7 +2606,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 // A 3D texture binds layered so the shader addresses every depth slice.
                 boolean layered = tex.target == GLES30.GL_TEXTURE_3D;
                 GLES31.glBindImageTexture(si.slot, tex.glId, 0, layered, 0, access, tex.internalFormat);
-                if (access != GLES31.GL_READ_ONLY) tex.rendered = false;
             }
         }
         int maxUnits = 0;

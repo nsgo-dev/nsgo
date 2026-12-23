@@ -544,7 +544,7 @@ func TestRayQueryMatchesSoftware(t *testing.T) {
 	want := soft.trace(t)
 	checkRaySceneHits(t, want, ints)
 
-	ct, ok := hardwareTarget(t, 1, 1)
+	ct, ok := computeRendererTarget(t)
 	if !ok || !ct.dev.SupportsRayQuery() {
 		t.Skip("no hardware GPU that runs ray queries")
 	}
@@ -655,7 +655,7 @@ func compareRayHits(t *testing.T, name string, got, want []queryHit, ints []uint
 }
 
 func TestRayQueryHardwareFlag(t *testing.T) {
-	ct, ok := hardwareTarget(t, 1, 1)
+	ct, ok := computeRendererTarget(t)
 	if !ok {
 		t.Skip("no hardware GPU that runs compute")
 	}
@@ -673,7 +673,7 @@ func TestRayQueryHardwareFlag(t *testing.T) {
 }
 
 func TestRayQueryUnsupportedDevice(t *testing.T) {
-	ct, ok := hardwareTarget(t, 1, 1)
+	ct, ok := computeRendererTarget(t)
 	if !ok {
 		t.Skip("no hardware GPU that runs compute")
 	}

@@ -42,10 +42,31 @@ func TestLinksHardwareBackend(t *testing.T) {
 	}
 }
 
-// hasBackend reports whether the package links a headless backend for this target.
+// TestLinksComputeBackend is TestLinksHardwareBackend for gpu.NewComputeRenderer.
+func TestLinksComputeBackend(t *testing.T) {
+	r, err := gpu.NewComputeRenderer()
+	if err != nil {
+		var e gpu.Error
+		linked := !errors.As(err, &e) || e.Cause != nil
+		switch {
+		case !errors.Is(err, gpu.ErrUnsupported):
+			t.Fatalf("NewComputeRenderer: %v", err)
+		case !linked && (hasBackend() || runtime.GOOS == "android"):
+			t.Fatalf("NewComputeRenderer on %s found no backend: %v", runtime.GOOS, err)
+		default:
+			t.Skipf("no hardware GPU: %v", err)
+		}
+	}
+	defer r.Close()
+	if !r.Device().SupportsCompute() {
+		t.Error("NewComputeRenderer made a device that runs no compute passes")
+	}
+}
+
+// hasBackend reports whether the package links a headless backend that draws for this target. Android's only computes.
 func hasBackend() bool {
 	switch runtime.GOOS {
-	case "darwin", "ios", "windows", "linux", "android":
+	case "darwin", "ios", "windows", "linux":
 		return true
 	}
 	return false

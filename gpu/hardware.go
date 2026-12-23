@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// HardwareRenderer hosts a hardware GPU device with no window, for offscreen rendering and readback in a process that mounts no View: Metal on macOS and iOS, Direct3D 11 on Windows, OpenGL on Linux. Like SoftwareRenderer, it needs no core.Scope and no engine: create resources on its Device with a nil scope and close them, or the renderer, yourself.
+// HardwareRenderer hosts a hardware GPU device with no window, for offscreen rendering and readback in a process that mounts no View: Metal on macOS and iOS, OpenGL or Direct3D 11 on Windows, OpenGL on Linux. NewComputeRenderer makes one for compute passes and ray queries, which may run on Vulkan and draw nothing. Like SoftwareRenderer, it needs no core.Scope and no engine: create resources on its Device with a nil scope and close them, or the renderer, yourself.
 //
 // A renderer and its Device belong to one goroutine at a time, as a view's Device belongs to the engine goroutine. To draw on several goroutines at once, make a renderer for each: every renderer has its own queue on the GPU.
 //
@@ -31,6 +31,8 @@ type HardwareRenderer struct {
 }
 
 // NewHardwareRenderer creates a hardware GPU renderer whose surface is width by height pixels of FormatRGBA8Unorm, with an optional depthFormat (such as FormatDepth24Plus) and DefaultFramesInFlight ring-buffer slots. The program must link the host's backend: NSGo apps and nsgotest do, and any other program imports package gpu/headless for its side effect. On a machine with no hardware GPU, or a target with no headless backend, it returns an Error with ErrUnsupported: fall back to NewSoftwareRenderer.
+//
+// Its Device always runs render passes. Ray queries run on it only where the drawing API has them: for those, or for compute alone, NewComputeRenderer picks the device that computes best.
 func NewHardwareRenderer(width, height int, depthFormat TextureFormat) (*HardwareRenderer, error) {
 	if width <= 0 || height <= 0 {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("renderer size %dx%d must be positive", width, height)}
@@ -38,21 +40,57 @@ func NewHardwareRenderer(width, height int, depthFormat TextureFormat) (*Hardwar
 	if depthFormat != FormatUndefined && !depthFormat.IsDepth() {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("%s is not a depth format", depthFormat)}
 	}
+	host, ok := driver.GPUHeadlessHost.(driver.GPUHeadlessMaker)
+	if !ok {
+		return nil, noHeadlessHost("draws")
+	}
 	r := &HardwareRenderer{}
-	cfg := driver.GPUViewConfig{
+	backend, err := host.NewGPUHeadless(headlessConfig(depthFormat), width, height, r.receive)
+	if err != nil {
+		return nil, Error{Code: ErrUnsupported, Message: "no hardware GPU device: " + err.Error(), Cause: err}
+	}
+	r.attach(backend, depthFormat)
+	return r, nil
+}
+
+// NewComputeRenderer creates a hardware GPU renderer for compute passes and ray queries, which has no surface to draw into. It takes the API that computes best on the host, which may not draw: Metal on macOS and iOS; Vulkan on Windows and Linux, with ray queries where the GPU traces them, falling back to the device NewHardwareRenderer makes; Vulkan on Android. Its Device's SupportsRenderPasses and SupportsRayQuery tell which it got. A program links the host's backend as for NewHardwareRenderer. On a machine with no hardware GPU that runs compute passes, or a target with no headless backend, it returns an Error with ErrUnsupported: fall back to NewSoftwareRenderer.
+func NewComputeRenderer() (*HardwareRenderer, error) {
+	host, ok := driver.GPUHeadlessHost.(driver.GPUHeadlessComputeMaker)
+	if !ok {
+		return nil, noHeadlessHost("computes")
+	}
+	r := &HardwareRenderer{}
+	backend, err := host.NewGPUHeadlessCompute(headlessConfig(FormatUndefined), r.receive)
+	if err != nil {
+		return nil, Error{Code: ErrUnsupported, Message: "no hardware GPU device: " + err.Error(), Cause: err}
+	}
+	if ready := backend.Ready(); !ready.Features.Compute {
+		backend.Release()
+		return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("the hardware GPU runs no compute passes on %s", ready.Adapter.API)}
+	}
+	r.attach(backend, FormatUndefined)
+	return r, nil
+}
+
+// noHeadlessHost is the error of a program whose backend, if it links one, makes no device of no view that does what is asked.
+func noHeadlessHost(does string) Error {
+	if driver.GPUHeadlessHost != nil {
+		return Error{Code: ErrUnsupported, Message: "this target has no hardware GPU device without a view that " + does}
+	}
+	return Error{Code: ErrUnsupported, Message: "the program links no GPU backend: import github.com/nsgo-dev/nsgo/gpu/headless"}
+}
+
+func headlessConfig(depthFormat TextureFormat) driver.GPUViewConfig {
+	return driver.GPUViewConfig{
 		ColorFormat:    driver.GPUFormatRGBA8Unorm,
 		DepthFormat:    driver.GPUTextureFormat(depthFormat),
 		SampleCount:    1,
 		FramesInFlight: DefaultFramesInFlight,
 	}
-	host, ok := driver.GPUHeadlessHost.(driver.GPUHeadlessMaker)
-	if !ok {
-		return nil, Error{Code: ErrUnsupported, Message: "the program links no GPU backend: import github.com/nsgo-dev/nsgo/gpu/headless"}
-	}
-	backend, err := host.NewGPUHeadless(cfg, width, height, r.receive)
-	if err != nil {
-		return nil, Error{Code: ErrUnsupported, Message: "no hardware GPU device: " + err.Error(), Cause: err}
-	}
+}
+
+// attach makes r's Device of backend's.
+func (r *HardwareRenderer) attach(backend driver.GPUHeadless, depthFormat TextureFormat) {
 	ready := backend.Ready()
 	dev := newDevice(
 		nil,
@@ -74,7 +112,6 @@ func NewHardwareRenderer(width, height int, depthFormat TextureFormat) (*Hardwar
 	dev.onError = r.fail
 	dev.submitFn = backend.Submit
 	r.backend, r.dev = backend, dev
-	return r, nil
 }
 
 // receive keeps what the backend reports, from any goroutine, for WaitIdle to deliver; a finished frame releases its FrameFence at once.

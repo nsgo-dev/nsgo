@@ -117,6 +117,7 @@ var layers = []struct {
 	{"internal/platform/field", []string{"internal/driver"}},
 	{"internal/platform/finger", []string{"internal/driver"}},
 	{"internal/platform/fontfile", []string{"internal/driver"}},
+	{"internal/platform/gputest", []string{"gpu"}},
 	{"internal/platform/hover", []string{"internal/driver"}},
 	{"internal/platform/icu", []string{"internal/driver"}},
 	{"internal/platform/imagedecode", []string{"internal/driver", "internal/platform/svgdecode"}},

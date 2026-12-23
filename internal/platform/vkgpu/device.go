@@ -682,6 +682,7 @@ func (h *Headless) buildReadyEvent(cfg driver.GPUViewConfig) *driver.GPUEvent {
 	}
 
 	feat := driver.GPUFeatures{
+		ComputeOnly:      true,
 		StorageBuffers:   true,
 		StorageTextures:  true,
 		Compute:          true,

@@ -119,6 +119,7 @@ type mockGL struct {
 	unpackRowLen   int32
 	enabledCaps    map[uint32]bool
 	viewport       [4]int32
+	rows           int32 // glsl.RowsUniform
 	depthRange     [2]float32
 	scissor        [4]int32
 	cullFace       uint32
@@ -222,12 +223,23 @@ func (m *mockGL) GetProgramiv(prog, pname uint32) int32 {
 func (m *mockGL) GetProgramInfoLog(uint32) string { return "mock link error" }
 func (m *mockGL) DeleteProgram(prog uint32)       { delete(m.livePrograms, prog) }
 func (m *mockGL) UseProgram(prog uint32)          { m.boundProg = prog }
+
+// mockRowsLoc is where every program of mockGL has glsl.RowsUniform.
+const mockRowsLoc = 1000
+
 func (m *mockGL) GetUniformLocation(prog uint32, name string) int32 {
+	if name == glsl.RowsUniform {
+		return mockRowsLoc
+	}
 	// Return deterministic non-negative location for each sampler name.
 	m.samplerUniforms[name] = -1
 	return int32(len(m.samplerUniforms))
 }
 func (m *mockGL) Uniform1i(loc, v int32) {
+	if loc == mockRowsLoc {
+		m.rows = v
+		return
+	}
 	for k, cur := range m.samplerUniforms {
 		if cur == -1 {
 			m.samplerUniforms[k] = v
@@ -684,7 +696,7 @@ func TestGLGPUUniformBlocksAndCombinedSamplerPairs(t *testing.T) {
 				t.Fatalf("shader sources did not start with %q: %+v", tc.wantVersion, gl.shaderSources)
 			}
 			// Verify clip-space Z remap is present in vertex shader.
-			if !strings.Contains(gl.shaderSources[0], "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;") {
+			if !strings.Contains(gl.shaderSources[0], "gl_Position = vec4(gl_Position.x, nsgo_rows < 0 ? -gl_Position.y : gl_Position.y, gl_Position.z * 2.0 - gl_Position.w, gl_Position.w);") {
 				t.Errorf("vertex shader missing OpenGL clip-space Z remap:\n%s", gl.shaderSources[0])
 			}
 			// Uniform block UB0 must be bound to slot 0.
@@ -817,6 +829,53 @@ func TestGLGPUVertexAttributeLayoutFloatIntUnormAndInstancing(t *testing.T) {
 	}
 }
 
+// TestGLGPUDrawsTexturesTopRowFirst checks the state a pass sets for the same rects and winding in the surface, whose rows go up, and in a texture, whose rows go down as an upload's do (#5488).
+func TestGLGPUDrawsTexturesTopRowFirst(t *testing.T) {
+	ir := compileTestWGSL(t, testTexturedLitWGSL)
+	for _, tc := range []struct {
+		name              string
+		texture           driver.GPUID
+		viewport, scissor [4]int32
+		rows              int32
+		frontFace         uint32
+	}{
+		{"surface", 0, [4]int32{10, 70, 100, 60}, [4]int32{12, 86, 50, 40}, 150, gpuGLCW},
+		{"texture", 2, [4]int32{10, 20, 100, 60}, [4]int32{12, 24, 50, 40}, -1, gpuGLCCW},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gl := newMockGL()
+			ctx := newGLGPUContext(gl, false, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+			_, errs := ctx.executeFrame(driver.GPUFrame{
+				Generation: 1,
+				Ops: []driver.GPUResourceOp{
+					{Kind: driver.GPUOpCreateTexture, ID: 2, Texture: &driver.GPUTextureDesc{Width: 200, Height: 150, Format: driver.GPUFormatRGBA8Unorm, Usage: driver.GPUTextureRenderAttachment}},
+					{Kind: driver.GPUOpCreatePipeline, ID: 1, Pipeline: &driver.GPUPipelineDesc{
+						Vertex:    driver.GPUShaderStage{IR: ir},
+						Fragment:  driver.GPUShaderStage{IR: ir},
+						Primitive: driver.GPUPrimitiveState{FrontFace: driver.GPUFrontCW, CullMode: driver.GPUCullBack},
+						Targets:   []driver.GPUColorTargetState{{Format: driver.GPUFormatRGBA8Unorm}},
+					}},
+				},
+				Passes: []driver.GPUPass{{
+					ColorAttachments: []driver.GPUColorAttachment{{Texture: tc.texture, LoadOp: driver.GPULoadClear}},
+					Commands: []driver.GPUCommand{
+						{Kind: driver.GPUCmdSetViewport, F0: 10, F1: 20, F2: 100, F3: 60, F5: 1},
+						{Kind: driver.GPUCmdSetScissor, I0: 12, I1: 24, I2: 50, I3: 40},
+						{Kind: driver.GPUCmdSetPipeline, ID: 1},
+						{Kind: driver.GPUCmdDraw, U0: 3},
+					},
+				}},
+			}, 9, 200, 150)
+			if len(errs) != 0 {
+				t.Fatalf("errs: %+v", errs)
+			}
+			if gl.viewport != tc.viewport || gl.scissor != tc.scissor || gl.rows != tc.rows || gl.frontFace != tc.frontFace {
+				t.Errorf("viewport %v, scissor %v, rows %d, front face %#x, want %v, %v, %d, %#x", gl.viewport, gl.scissor, gl.rows, gl.frontFace, tc.viewport, tc.scissor, tc.rows, tc.frontFace)
+			}
+		})
+	}
+}
+
 func TestGLGPURenderStateDepthCullBlendViewportScissor(t *testing.T) {
 	ir := compileTestWGSL(t, testTexturedLitWGSL)
 	gl := newMockGL()
@@ -929,11 +988,10 @@ func TestGLGPUOffscreenFBOAndReadback(t *testing.T) {
 	if len(rbs) != 3 {
 		t.Fatalf("readbacks len = %d, want 3", len(rbs))
 	}
-	// Offscreen color texture (ID 1) was rendered to -> flipY reverses bottom-to-top rows so top row is red!
-	if !bytes.Equal(rbs[0].pixels[:4], []byte{255, 0, 0, 255}) || !bytes.Equal(rbs[0].pixels[8:12], []byte{0, 0, 255, 255}) {
-		t.Errorf("rendered texture readback not flipped to top-row-first: %v", rbs[0].pixels)
+	// Drawn (ID 1) and uploaded (ID 3) textures both hold their top row first, so neither flips.
+	if !bytes.Equal(rbs[0].pixels[:4], []byte{0, 0, 255, 255}) || !bytes.Equal(rbs[0].pixels[8:12], []byte{255, 0, 0, 255}) {
+		t.Errorf("rendered texture readback unexpectedly flipped: %v", rbs[0].pixels)
 	}
-	// Uploaded-only texture (ID 3) kept top-row-first layout -> no flip!
 	if !bytes.Equal(rbs[1].pixels[:4], []byte{0, 0, 255, 255}) {
 		t.Errorf("uploaded texture readback unexpectedly flipped: %v", rbs[1].pixels)
 	}
@@ -1230,7 +1288,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 		if err != nil {
 			t.Fatalf("version %v compilePipelineGLSL: %v", ver, err)
 		}
-		if !strings.Contains(src.VertexSource, "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;") {
+		if !strings.Contains(src.VertexSource, "gl_Position = vec4(gl_Position.x, nsgo_rows < 0 ? -gl_Position.y : gl_Position.y, gl_Position.z * 2.0 - gl_Position.w, gl_Position.w);") {
 			t.Errorf("version %v vertex shader missing Z remap:\n%s", ver, src.VertexSource)
 		}
 		if !strings.Contains(src.FragmentSource, "texture(") || !strings.Contains(src.FragmentSource, "normalize(") {
@@ -1347,9 +1405,6 @@ func TestGLGPUCopyPassInterleavedOrder(t *testing.T) {
 		if sc {
 			t.Errorf("blit %d ran with GL_SCISSOR_TEST enabled", i)
 		}
-	}
-	if !ctx.textures[4].rendered || !ctx.textures[6].rendered {
-		t.Errorf("copied render-target textures should inherit rendered=true, got dst4=%v dst6=%v", ctx.textures[4].rendered, ctx.textures[6].rendered)
 	}
 }
 
@@ -1553,8 +1608,8 @@ func TestGLGPUReadbackFloatAndPackedFormats(t *testing.T) {
 			return driver.GPUPass{ColorAttachments: []driver.GPUColorAttachment{{Texture: id, LoadOp: driver.GPULoadClear}}}
 		}
 
-		// glReadPixels returns rows bottom first: the bottom pixel (0.5, 1, 2.5, 1), the top (-2, 0.25, 0, 0.5).
-		gl.readPixelsSource = packFloats(0.5, 1, 2.5, 1, -2, 0.25, 0, 0.5)
+		// glReadPixels returns a texture's rows as it holds them: the top pixel (-2, 0.25, 0, 0.5), the bottom (0.5, 1, 2.5, 1).
+		gl.readPixelsSource = packFloats(-2, 0.25, 0, 0.5, 0.5, 1, 2.5, 1)
 		frame := driver.GPUFrame{Generation: 1, Ops: append(rendered(1, driver.GPUFormatRGBA16Float),
 			driver.GPUResourceOp{Kind: driver.GPUOpReadTexture, ID: 1, ReadbackID: 1}), Passes: []driver.GPUPass{pass(1)}}
 		rbs, errs := ctx.executeFrame(frame, 0, 1, 2)
@@ -1577,7 +1632,7 @@ func TestGLGPUReadbackFloatAndPackedFormats(t *testing.T) {
 		if len(errs) != 0 || len(rbs) != 1 {
 			t.Fatalf("es=%v RGB10A2Unorm: readbacks %+v, errs %+v", es, rbs, errs)
 		}
-		if want := []byte{5, 6, 7, 8, 1, 2, 3, 4}; !bytes.Equal(rbs[0].pixels, want) {
+		if want := []byte{1, 2, 3, 4, 5, 6, 7, 8}; !bytes.Equal(rbs[0].pixels, want) {
 			t.Errorf("es=%v RGB10A2Unorm readback = %v, want %v", es, rbs[0].pixels, want)
 		}
 		if got := gl.readPixelsTypes[len(gl.readPixelsTypes)-1]; got != [2]uint32{gpuGLRGBA, gpuGLUnsignedInt2101010R} {
@@ -2003,8 +2058,8 @@ func TestGLOffscreenMSAA4xRenderTargetAndResolve(t *testing.T) {
 	if !msaaColor.isRB || msaaColor.sampleCount != 4 || !msaaDepth.isRB || msaaDepth.sampleCount != 4 {
 		t.Fatalf("expected MSAA color and depth to use 4x renderbuffers: color=%+v depth=%+v", msaaColor, msaaDepth)
 	}
-	if resolveTex.isRB || !resolveTex.rendered {
-		t.Fatalf("expected resolve texture to be single-sampled texture with rendered=true: %+v", resolveTex)
+	if resolveTex.isRB {
+		t.Fatalf("expected resolve texture to be a single-sampled texture: %+v", resolveTex)
 	}
 	if len(gl.liveRenderbuffers) != 2 || len(gl.liveTextures) != 1 {
 		t.Fatalf("liveRenderbuffers=%d liveTextures=%d, want 2 and 1", len(gl.liveRenderbuffers), len(gl.liveTextures))

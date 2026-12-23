@@ -62,6 +62,14 @@ type PipelineSource struct {
 	SamplerPairs   []SamplerPair
 }
 
+// RowsUniform names the int uniform a render pipeline's stages read to give every target WebGPU's orientation, the top row first, though OpenGL's window y counts up. A backend sets it whenever it makes the program current:
+//
+//   - -1 in a pass that draws into a texture: the vertex stage mirrors y, so the first row OpenGL writes is the top one and a drawn texture holds its rows as an uploaded one does. Mirroring reverses the winding, so the backend sets the opposite front face, which also corrects front_facing; its viewports, scissors, copies and readbacks count from the top as WebGPU's do.
+//   - the target's height in a pass that draws into the window's framebuffer, whose rows go up, so its viewports and scissors are measured from the bottom.
+//
+// It is 0, drawing rows that go up at window coordinates that do too, in a program whose backend sets nothing.
+const RowsUniform = "nsgo_rows"
+
 // PipelineOptions configures GLSL pipeline compilation.
 type PipelineOptions struct {
 	// PreciseMath disables FMA contraction and enforces IEEE-754 evaluation order
@@ -69,7 +77,7 @@ type PipelineOptions struct {
 	PreciseMath bool
 }
 
-// CompilePipeline emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 vertex, fragment, and/or compute shaders for a 3D GPU pipeline program. Vertex shaders automatically remap canonical WebGPU [0, 1] clip-space depth to OpenGL [-1, 1] before exit. Compute shaders and read/write storage buffers require GLSLVersion430 or GLSLVersionES310.
+// CompilePipeline emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 vertex, fragment, and/or compute shaders for a 3D GPU pipeline program. Vertex shaders automatically remap canonical WebGPU [0, 1] clip-space depth to OpenGL [-1, 1] before exit, and mirror y as RowsUniform tells. Compute shaders and read/write storage buffers require GLSLVersion430 or GLSLVersionES310.
 func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, error) {
 	return CompilePipelineWithOptions(p, version, PipelineOptions{})
 }
@@ -292,6 +300,9 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 		if w.computeIntImmZero {
 			lines = append(lines, "uint nsgo_zu = 0u;")
 		}
+		if stage != "compute" {
+			lines = append(lines, "uniform int "+RowsUniform+";")
+		}
 		lines = append(lines, "")
 		switch stage {
 		case "vertex":
@@ -310,10 +321,6 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				lines = append(lines, fmt.Sprintf("%sout %s;", qual, w.declVar(v, fmt.Sprintf("v%d", i))))
 			}
 		case "fragment":
-			if version != GLSLVersionES300 && version != GLSLVersionES310 {
-				// Match canonical WebGPU/Metal/D3D11 top-left @builtin(position) origin (GLSL 3.30+ core).
-				lines = append(lines, "layout(origin_upper_left) in vec4 gl_FragCoord;")
-			}
 			for i, v := range p.Varyings {
 				qual := ""
 				if i < len(p.VaryingMeta) && p.VaryingMeta[i].Interpolation == shaderir.InterpFlat {
@@ -742,10 +749,17 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 	return lines
 }
 
+const (
+	// vertexExit takes the position from WebGPU's clip space to OpenGL's, in every place a vertex stage returns.
+	vertexExit = "gl_Position = vec4(gl_Position.x, " + RowsUniform + " < 0 ? -gl_Position.y : gl_Position.y, gl_Position.z * 2.0 - gl_Position.w, gl_Position.w);"
+	// fragmentPosition is @builtin(position), whose y counts from the target's top.
+	fragmentPosition = "vec4(gl_FragCoord.x, " + RowsUniform + " > 0 ? float(" + RowsUniform + ") - gl_FragCoord.y : gl_FragCoord.y, gl_FragCoord.zw)"
+)
+
 func (w *pipeWriter) emitVertex() []string {
 	lines := []string{"void main() {"}
 	lines = append(lines, w.emitBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex", nil)...)
-	lines = append(lines, "\tgl_Position.z = gl_Position.z * 2.0 - gl_Position.w;")
+	lines = append(lines, "\t"+vertexExit)
 	lines = append(lines, "}", "")
 	return lines
 }
@@ -893,7 +907,7 @@ func (w *pipeWriter) localName(stage string, idx int) string {
 		no := len(w.p.FragmentOutputs)
 		switch {
 		case idx == 0:
-			return "gl_FragCoord"
+			return fragmentPosition
 		case idx < nv+1:
 			return fmt.Sprintf("v%d", idx-1)
 		case idx-nv-1 == w.p.FragDepthOutput():
@@ -1092,7 +1106,7 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 		case shaderir.Return:
 			switch stage {
 			case "vertex":
-				lines = append(lines, indent+"gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;")
+				lines = append(lines, indent+vertexExit)
 				lines = append(lines, indent+"return;")
 			case "fragment":
 				if len(s.Exprs) > 0 {
@@ -1134,7 +1148,7 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		case shaderir.BuiltinFrontFacing:
 			return "gl_FrontFacing"
 		case shaderir.BuiltinPosition:
-			return "gl_FragCoord"
+			return fragmentPosition
 		case shaderir.BuiltinGlobalInvocationID:
 			return "gl_GlobalInvocationID"
 		case shaderir.BuiltinLocalInvocationID:
@@ -1147,6 +1161,10 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			return "gl_LocalInvocationIndex"
 		}
 	case shaderir.StructConstruct:
+		if len(e.Exprs) == 0 {
+			// WGSL's T() is T's zero value; a GLSL constructor takes every member.
+			return w.zeroExpr(*e.StructType)
+		}
 		name := w.typeStr(*e.StructType)
 		args := make([]string, len(e.Exprs))
 		for i, a := range e.Exprs {
@@ -1343,8 +1361,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 			var cc compileContext
 			if callee.BuiltinFunc == shaderir.Dfdy || callee.BuiltinFunc == shaderir.DfdyCoarse || callee.BuiltinFunc == shaderir.DfdyFine {
-				// OpenGL window Y counts upward whereas canonical WGSL/Metal/D3D11 framebuffer Y counts downward.
-				return fmt.Sprintf("(-%s(%s))", cc.builtinFuncString(callee.BuiltinFunc), strings.Join(args, ", "))
+				// The window's y counts up, whereas WGSL's counts down, unless the vertex stage mirrored it.
+				return fmt.Sprintf("(%s(%s) * (%s < 0 ? 1.0 : -1.0))", cc.builtinFuncString(callee.BuiltinFunc), strings.Join(args, ", "), RowsUniform)
 			}
 			return fmt.Sprintf("%s(%s)", cc.builtinFuncString(callee.BuiltinFunc), strings.Join(args, ", "))
 		}

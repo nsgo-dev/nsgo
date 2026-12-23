@@ -102,7 +102,7 @@ func TestCompilePipelineAndEmitters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("glsl.CompilePipeline: %v", err)
 	}
-	if !strings.Contains(glslOut.VertexSource, "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;") {
+	if !strings.Contains(glslOut.VertexSource, "gl_Position = vec4(gl_Position.x, nsgo_rows < 0 ? -gl_Position.y : gl_Position.y, gl_Position.z * 2.0 - gl_Position.w, gl_Position.w);") {
 		t.Errorf("GLSL VS missing depth remap:\n%s", glslOut.VertexSource)
 	}
 	if !strings.Contains(glslOut.VertexSource, "layout(location = 0) in vec3 a0;") {
