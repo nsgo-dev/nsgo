@@ -16,7 +16,7 @@ Headless tests exercise the public contract, including scope disposal and buffer
 
 ## Apple and Android design
 
-The rest of this document describes proposed backends for [#58](https://github.com/nsgo-dev/nsgo/issues/58). Background scanning and connections depend on the Android engine/view lifetime work in [#12](https://github.com/nsgo-dev/nsgo/issues/12).
+The rest of this document describes proposed backends for [#58](https://github.com/nsgo-dev/nsgo/issues/58) (remaining implementation tracked in [#5616](https://github.com/nsgo-dev/nsgo/issues/5616) and [#5148](https://github.com/nsgo-dev/nsgo/issues/5148)). Background scanning and connections depend on the Android engine/view lifetime work in [#12](https://github.com/nsgo-dev/nsgo/issues/12).
 
 ### Layers
 
@@ -34,11 +34,11 @@ Every operation is asynchronous. A backend never blocks the engine goroutine whi
 | --- | --- |
 | iOS, macOS | `internal/platform/apple`; the Info.plist declares `NSBluetoothAlwaysUsageDescription` (`apple.info`) |
 | Android | The Java runtime, with `classes.dex` rebuilt |
-| tvOS, watchOS, Windows, the web, mini programs | Unavailable, recorded in the [roadmap](../roadmap.md#finish-the-existing-platforms) |
+| tvOS, watchOS, Windows, the web, mini programs | Unavailable (tracked in [#5148](https://github.com/nsgo-dev/nsgo/issues/5148) and [#5616](https://github.com/nsgo-dev/nsgo/issues/5616)) |
 
 `ble.Supported` reports availability. Windows could use `Windows.Devices.Bluetooth`. The web's Web Bluetooth picks one device in the browser's own chooser after a user gesture rather than scanning with the app's filters, so it would need an API of its own; mini programs' Bluetooth is each host's.
 
-A Mac App Store build is sandboxed and needs `com.apple.security.device.bluetooth`. `sandboxEntitlements` (`cmd/nsgo/macstore.go`) adds only the microphone and camera entitlements from `apple.info`, so the tool should add Bluetooth's where the Info.plist declares `NSBluetoothAlwaysUsageDescription`; until then an app adds it through `macos.entitlements`.
+A Mac App Store build is sandboxed and needs `com.apple.security.device.bluetooth`; `sandboxEntitlements` (`cmd/nsgo/macstore.go`) adds it automatically when `apple.info` declares `NSBluetoothAlwaysUsageDescription`.
 
 ### Identity and handles
 
@@ -66,7 +66,7 @@ Each backend should report its maximum write size through `Connection.MaxWriteLe
 
 The permission is `core.PermissionBluetooth` ([permissions](services.md#permissions)), so the service adds no permission API of its own: `Scope.PermissionStatus` reads it without asking, and `RequestPermission` asks without scanning, through the manager `internal/platform/privacy` already creates on Apple platforms with the power alert off, which the service shares. The API reports the radio's availability separately from the permission and from a scan or connection error. As the other services do, the first scan or connection asks with the system's prompt when the permission is not determined yet, as `TakePhoto` asks for the camera and a speech session for the microphone. A denied permission fails the scan or connection with a permission error and asks no more.
 
-Apple packages that use the service declare `NSBluetoothAlwaysUsageDescription` in their Info.plist; without it a request fails, since the system would end the app as it asks. Background central activity needs the `bluetooth-central` background mode, an array entry in `UIBackgroundModes` that `apple.info`, which holds strings only, cannot write yet, and remains subject to Apple's restoration and scheduling rules. The backend may restore a connection, but it cannot promise a scan or notification at an exact time while the app is suspended, and iOS scans in the background only with service-UUID filters, so manufacturer data and names find nothing there.
+Apple packages that use the service declare `NSBluetoothAlwaysUsageDescription` in their Info.plist; without it a request fails, since the system would end the app as it asks. Background central activity needs the `bluetooth-central` entry in `UIBackgroundModes` (`apple.info` encodes YAML arrays as plist arrays) and remains subject to Apple's restoration and scheduling rules. The backend may restore a connection, but it cannot promise a scan or notification at an exact time while the app is suspended, and iOS scans in the background only with service-UUID filters, so manufacturer data and names find nothing there.
 
 Android 12 and later require the `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` runtime permissions; advertising would additionally require `BLUETOOTH_ADVERTISE`. The runtime's `minSdkVersion` is 28, and on API 28 to 30 BLE needs the install-time `BLUETOOTH` and `BLUETOOTH_ADMIN`, declared with `android:maxSdkVersion="30"`, and scans need `ACCESS_FINE_LOCATION` granted and find nothing while location is off. An app whose scans never derive location marks `BLUETOOTH_SCAN` with `android:usesPermissionFlags="neverForLocation"` and caps `ACCESS_FINE_LOCATION` at `maxSdkVersion` 30; that is a package policy choice, not something the core can add silently. The declarations belong in `nsgo.yaml` and the generated manifest, while the user prompt belongs to the Android host and its answer comes back through `permissionResult`, as the camera's does. Today `android.permissions` (`cmd/nsgo/project.go`) takes names only and `cmd/nsgo/apk/axml.go` writes only `android:name`, with neither `maxSdkVersion` nor `usesPermissionFlags` in its attribute table, so the tool must take those attributes before an app can declare these.
 

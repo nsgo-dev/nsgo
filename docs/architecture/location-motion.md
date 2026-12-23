@@ -1,6 +1,6 @@
 # Location and motion sensors
 
-`core.Scope` owns location requests and motion streams (#56). Apple uses Core Location and Core Motion through purego; Android uses the framework's LocationManager and SensorManager, without Google Play services. The approved contract is fresh one-shot fixes by default, explicit cached age, opt-in background location, raw and fused motion, separate capabilities and latest-value delivery with drop counts (decided by the user, 2026-11-15). NSH v0.6.1 has no corresponding sensor service; NSGo follows its scoped service and capability boundaries with its own protocol and tests.
+`core.Scope` owns location requests and motion streams (#56). Apple uses Core Location and Core Motion through purego; Android uses the framework's LocationManager and SensorManager, without Google Play services; Windows uses WinRT `Geolocator`, Linux uses GeoClue 2 over D-Bus, and the web uses the Geolocation and `DeviceMotionEvent`/`DeviceOrientationEvent` APIs. The approved contract is fresh one-shot fixes by default, explicit cached age, opt-in background location, raw and fused motion, separate capabilities and latest-value delivery with drop counts (decided by the user, 2026-11-15). NSH v0.6.1 has no corresponding sensor service; NSGo follows its scoped service and capability boundaries with its own protocol and tests.
 
 ## API and ownership
 
@@ -19,8 +19,10 @@ Foreground streams keep running while inactive and pause in background. A paused
 | macOS | Core Location fixes and streams | Unavailable |
 | tvOS | One-shot `requestLocation`; streams unavailable | Unavailable |
 | Android | API 31+ framework fused provider when enabled; otherwise GPS with precise permission or network, with coarse accuracy preferring network; API 30+ `getCurrentLocation`, older `requestSingleUpdate` | SensorManager accelerometer, gyroscope, magnetometer and rotation vector with gravity, linear acceleration and gyro readings |
-| Web | Unavailable | `DeviceMotionEvent` and `DeviceOrientationEvent` in secure mobile browser contexts, with acceleration, rotation and fused readings where supplied |
-| Windows, Linux, HarmonyOS, mini programs | Unavailable | Unavailable |
+| Web | Geolocation API (`navigator.geolocation`) foreground fixes and streams; background unavailable | `DeviceMotionEvent` and `DeviceOrientationEvent` in secure mobile browser contexts, with acceleration, rotation and fused readings where supplied |
+| Windows | WinRT `Windows.Devices.Geolocation.Geolocator` foreground fixes and streams; background unavailable | Unavailable |
+| Linux | GeoClue 2 over D-Bus foreground fixes and streams; background unavailable | Unavailable |
+| HarmonyOS, mini programs | Unavailable | Unavailable |
 
 `LocationOptions` chooses desired accuracy in meters, minimum distance, interval, cache age, timeout and background policy. Providers may give a worse accuracy or slower interval; samples carry actual accuracy and motion intervals. Apple does not offer a minimum-time location filter. The API neither geocodes nor infers place names. Missing sensors fail explicitly; fused motion requires its companion sensors on Android. Android serves an app with approximate location alone a coarse fix it refreshes at most every ten minutes: `getCurrentLocation` answers it nothing, so a `Locate` without `MaxAge` fails there, while one with `MaxAge` gets the coarse fix as `Cached` and `Approximate` (Pixel 3 XL, Android 12, 2026-11-16), and a stream's fixes come as seldom.
 
@@ -60,13 +62,11 @@ Android declares `ACCESS_COARSE_LOCATION`, optional `ACCESS_FINE_LOCATION`, and 
 
 ## Verification and remaining acceptance
 
-Core tests cover separate grants, scope cancellation, one-shot completion, inactive/background transitions, generation rejection, resume gaps, timeout pause and rate validation. Driver tests exercise concurrent latest-value delivery and drop accounting; Android tests cover wire values, per-sensor coalescing and JVM provider/cache/rate fixtures. Apple tests use constructed CLLocation fixtures, never live positions, and check struct returns, cache rejection, missing values, acceleration units and frame conversion. The gallery keeps the permissions in `nsgotest`'s `Permissions` and `PermissionAnswers`, as every permission's, with `LocationCache`, `FeedLocation` and `FeedMotion`.
+Core, driver, Apple (constructed `CLLocation` and Objective-C provider fixtures) and Android (wire/JVM provider, cache and rate fixtures) tests cover grants, scope cancellation, one-shot completion, lifecycle transitions, generation rejection, resume gaps, drop accounting and unit/frame conversion. `nsgotest` models permissions (`Permissions`, `PermissionAnswers`) alongside `LocationCache`, `FeedLocation` and `FeedMotion`.
 
-Sensor settings navigation (2026-11-23) ran through `OpenPermissionSettings` for all three sensor keys: on macOS, scoped accessibility inspection confirmed Location Services for foreground/background location and Motion & Fitness for motion; on an isolated Android API 35 emulator, the resumed Settings activity named the owned test package and its App info page showed that app with no permissions requested. The Android runtime was rebuilt from the Java under test. `internal/testhost/testdata/sensorsettings` keeps the opt-in fixture and observation steps. No permission was requested or changed.
+Opt-in native fixtures cover settings navigation (`internal/testhost/testdata/sensorsettings`, macOS and Android API 35 emulator) and injected-location phone providers (`internal/testhost/testdata/phonesensors`, iOS simulator and Android emulator). Android API 35 emulator runs also verified injected pressure and a 3 s `shortService` surviving Home and expiring cleanly; Linux tests against a private GeoClue stand-in verified fixes, streams and denial; and Windows tests with location off verified denied status, error completion and handler lifecycle. Tests must use injected or recorded locations, never a user's live position.
 
-`internal/testhost/testdata/phonesensors` runs the native providers against an injected location on an iOS simulator and an Android emulator: a granted fix and stream, a denied fix and the accelerometer, which simulators answer unavailable (2026-11-26).
-
-Device acceptance remains necessary for native authorization changes, reduced accuracy, service notifications, Activity destruction/reopening, suspended Apple delivery and sensor calibration/rates on actual hardware. Tests must use injected simulator locations or recorded fixtures, never a user's live location. Constructed Objective-C providers exercise native steps/activity/pressure blocks, region ownership, precise-authorization completion and early/finite execution-lease cleanup. An owned Android API 35 emulator with injected pressure runs real SensorManager samples and a three-second shortService, observed still active after Home and removed at expiry. These fixtures do not prove physical fitness accuracy, real region wake-up or suspended Apple execution; those remain in the roadmap.
+Remaining device and live-source acceptance is tracked in [#5613](https://github.com/nsgo-dev/nsgo/issues/5613) (physical phones, geofences and fitness), [#5614](https://github.com/nsgo-dev/nsgo/issues/5614) (signed macOS/tvOS and live Windows/Linux sources) and [#5615](https://github.com/nsgo-dev/nsgo/issues/5615) (mobile browser motion).
 
 ## Scoped fitness and region services
 
