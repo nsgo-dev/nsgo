@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The Ebitengine Authors
-//go:build android && arm64
+//go:build android && arm64 && !cgo
 
 package purego
 
