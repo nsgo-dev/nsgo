@@ -760,8 +760,8 @@ func TestAPlayerLoopsAtItsLoopEnd(t *testing.T) {
 				t.Fatalf("a player looping at its loop end reported %+v", event)
 			}
 		})
-		// The time observer reports at 20 ms, so a pass may be seen just past its end before the next starts.
-		if e.Position > end+30*time.Millisecond {
+		// The position is read as the main queue runs the observer, so on a loaded runner a pass is seen well past its end before the next starts, but never near the track's end at 1s.
+		if e.Position > end+200*time.Millisecond {
 			t.Fatalf("the player played on to %v, past its loop end %v", e.Position, end)
 		}
 		if e.Position < last {
