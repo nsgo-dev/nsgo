@@ -126,6 +126,8 @@ type overlayPopup struct {
 	width, height int32
 	// marginX and marginY are the room around the frame the popup has.
 	marginX, marginY float32
+	// inputRect is the frame in the popup's surface as it was last placed (syncInputRegion).
+	inputRect cairoRectInt
 	// request is the box and side the popup was last placed against, and
 	// the overlay's size then: placed again only when they or margins change.
 	request      driver.Bounds
@@ -673,16 +675,25 @@ func (p *overlayPopup) placed(surface uintptr) {
 		w.engine.Dispatch(ev)
 	}
 	// The shadow lets the pointer through: only the frame takes it.
-	r := cairoRectInt{int32(math.Round(px + float64(painterAt.x+p.marginX))), int32(math.Round(py + float64(painterAt.y+p.marginY))),
+	p.inputRect = cairoRectInt{int32(math.Round(px + float64(painterAt.x+p.marginX))), int32(math.Round(py + float64(painterAt.y+p.marginY))),
 		int32(math.Ceil(float64(f.Size.Width))), int32(math.Ceil(float64(f.Size.Height)))}
-	if p.v.viewProps().PointerEvents == driver.PointerEventsNone {
-		r.width, r.height = 0, 0
-	}
+	p.syncInputRegion()
+}
+
+// syncInputRegion has p's surface take the pointer over its frame, or
+// nowhere while the pointer passes through its overlay: as it was last
+// placed, and as the overlay's pointer events change in place, as they do
+// while it closes.
+func (p *overlayPopup) syncInputRegion() {
 	h := p.handle
-	w.post(func() {
+	p.w.post(func() {
 		q := overlayPopups[h]
 		if q == nil {
 			return
+		}
+		r := q.inputRect
+		if q.v.viewProps().PointerEvents == driver.PointerEventsNone {
+			r.width, r.height = 0, 0
 		}
 		native := gtkWidgetGetNative(q.popover)
 		if native == 0 {

@@ -2341,6 +2341,9 @@ func (w *window) apply(b *driver.MountBatch) {
 				w.setValueDropProps(v, oldAcceptsValue)
 				if v.viewProps().PointerEvents != oldPE {
 					w.syncPickTarget(v)
+					if p := w.popupOf(v); p != nil && p.toldSet {
+						p.syncInputRegion()
+					}
 					pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 				}
 				w.accessChanged(v)

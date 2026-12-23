@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ebitengine/purego"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -554,5 +556,81 @@ func TestOverlayPopupUnflippedShadowMenuStaysBelowAnchor(t *testing.T) {
 	}
 	if frame.Origin.X < anchor.Origin.X-6 || frame.Origin.X > anchor.Origin.X+6 {
 		t.Fatalf("unflipped menu X = %v, want near %v (frame=%+v)", frame.Origin.X, anchor.Origin.X, frame)
+	}
+}
+
+// TestOverlayPopupInputRegionFollowsPointerEvents checks that a popover lets
+// the pointer through as its overlay starts to close in place, and takes it
+// again as the overlay opens once more before it is gone: neither moves or
+// sizes it, so no layout of the popover follows.
+func TestOverlayPopupInputRegionFollowsPointerEvents(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	var scope *core.Scope
+	var closing *core.Signal[bool]
+	app := func(cx *core.Scope) core.Node {
+		scope, closing = cx, core.NewSignal(cx, false)
+		var trigger core.Ref
+		return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200), Background: driver.RGB(0xffffff)}, Children: []core.Node{
+			core.View{Ref: &trigger, Style: core.Style{Position: core.Absolute, Left: core.Pt(20), Top: core.Pt(150),
+				Width: core.Pt(80), Height: core.Pt(30), Background: driver.RGB(0xcccccc)}},
+			core.Overlay{Anchor: &trigger, Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "menu",
+				Style: core.Style{Width: core.Pt(120), Height: core.Pt(150), Background: driver.RGB(0x2244aa)},
+				StyleFunc: func() core.Style {
+					if closing.Get() {
+						return core.Style{PointerEvents: core.PointerEventsNone}
+					}
+					return core.Style{}
+				}},
+		}}
+	}
+	w := startTestWindow(t, app, Options{Title: "nsgo-overlay-input-region", Width: 300, Height: 200})
+	var popup *overlayPopup
+	composited := true
+	for deadline := time.Now().Add(5 * time.Second); popup == nil && composited; time.Sleep(20 * time.Millisecond) {
+		w.onLoop(t, func() {
+			composited = popupsEnabled(w.surface)
+			if len(w.overlayPopups) == 1 && w.overlayPopups[0].toldSet {
+				popup = w.overlayPopups[0]
+			}
+		})
+		if time.Now().After(deadline) {
+			t.Fatal("the compositor placed no popover")
+		}
+	}
+	if !composited {
+		t.Skip("no compositor to show popovers")
+	}
+	var isEmpty func(region uintptr) int32
+	purego.RegisterLibFunc(&isEmpty, cairoLib, "cairo_region_is_empty")
+	// takes is whether the region last set on the popover's surface takes the pointer.
+	var takes, set bool
+	setRegion := gdkSurfaceSetInputRegion
+	w.onLoop(t, func() {
+		surface := gtkNativeGetSurface(gtkWidgetGetNative(popup.popover))
+		gdkSurfaceSetInputRegion = func(s, region uintptr) {
+			if s == surface {
+				takes, set = region == 0 || isEmpty(region) == 0, true
+			}
+			setRegion(s, region)
+		}
+	})
+	defer w.onLoop(t, func() { gdkSurfaceSetInputRegion = setRegion })
+	for _, close := range []bool{true, false} {
+		// Past the layouts of the popover's own appearing.
+		time.Sleep(300 * time.Millisecond)
+		w.onLoop(t, func() { set = false })
+		scope.Post(func() { closing.Set(close) })
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			var ok bool
+			w.onLoop(t, func() { ok = set && takes == !close })
+			if ok {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("closing %v: the popover's input region is set %v, takes the pointer %v, want %v", close, set, takes, !close)
+			}
+		}
 	}
 }
