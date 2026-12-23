@@ -48,6 +48,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkInt("ENGINE_HANDSHAKE", 48)
 	checkInt("EXT_ENGINE_HANDSHAKE", 21)
 	checkInt("TEXT_BATCH", uint32(textBatch))
+	checkInt("TEXT_WORD_BREAK", uint32(textWordBreak))
 
 	checkBit := func(name string, want uint64) {
 		t.Helper()
@@ -79,6 +80,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_COMMIT_COMPOSITION", featCommitComposition)
 	checkBit("FEAT_SELECTION_HIGHLIGHT", featSelectionHighlight)
 	checkBit("FEAT_KEYFRAME_FRAME_RATE", featKeyframeFrameRate)
+	checkBit("FEAT_WORD_BREAK", featWordBreak)
 	checkInt("ASSET_PACKS_WATCH", assetPacksWatch)
 	checkInt("ASSET_PACKS_FETCH", assetPacksFetch)
 }
@@ -338,6 +340,7 @@ func TestAndroidHandshakeAndMultiSurfaceLifecycle(t *testing.T) {
 		"java/dev/oneo/nsgo/NsgoBillingBridge.java",
 		"java/dev/oneo/nsgo/NsgoEngine.java",
 		"java/dev/oneo/nsgo/TextCache.java",
+		"java/dev/oneo/nsgo/WordBreak.java",
 		"java/dev/oneo/nsgo/ViewAttachment.java",
 		"java/dev/oneo/nsgo/NativeStateStore.java",
 	}

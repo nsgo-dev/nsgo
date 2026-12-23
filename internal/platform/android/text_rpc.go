@@ -21,6 +21,7 @@ const (
 	textLines
 	textCarets
 	textBatch
+	textWordBreak
 )
 
 const (
@@ -72,6 +73,8 @@ func textOperation(kind byte) string {
 		return "carets"
 	case textBatch:
 		return "batch"
+	case textWordBreak:
+		return "word_break"
 	default:
 		return fmt.Sprintf("operation %d", kind)
 	}

@@ -59,6 +59,26 @@ public final class TextCacheCheck {
         check(lineWidth(cache, 31, 0) == 20, "closing the overlay disposed first-surface text");
 
         verifyBatch(cache, firstPrepare);
+        verifyWordBreak(cache);
+    }
+
+    private static void verifyWordBreak(TextCache cache) throws IOException {
+        ByteArrayOutputStream req = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(req);
+        out.writeLong(88);
+        out.writeByte(Protocol.TEXT_WORD_BREAK);
+        Protocol.writeString(out, "hello world");
+        DataInputStream in = reply(cache.request(req.toByteArray()), 88, Protocol.TEXT_WORD_BREAK);
+        int count = in.readInt();
+        check(count >= 4, "word break boundary count");
+        int prev = -1;
+        for (int i = 0; i < count; i++) {
+            int b = in.readInt();
+            check(i == 0 ? b == 0 : b > prev, "strictly increasing word boundaries");
+            prev = b;
+        }
+        check(prev == "hello world".length(), "word break ends at UTF-16 length");
+        check(in.read() == -1, "trailing word break bytes");
     }
 
     private static void verifyBatch(TextCache cache, byte[] firstPrepare) throws IOException {

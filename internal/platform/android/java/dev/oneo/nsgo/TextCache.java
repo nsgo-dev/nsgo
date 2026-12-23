@@ -200,6 +200,12 @@ final class TextCache {
     }
 
     private void operation(int kind, DataInputStream in, DataOutputStream out, byte[] payload) throws IOException {
+        if (kind == Protocol.TEXT_WORD_BREAK) {
+            int[] bounds = WordBreak.boundaries(Protocol.readString(in));
+            out.writeInt(bounds.length);
+            for (int b : bounds) out.writeInt(b);
+            return;
+        }
         int id = in.readInt();
         switch (kind) {
             case Protocol.TEXT_PREPARE:

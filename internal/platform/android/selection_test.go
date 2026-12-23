@@ -61,7 +61,7 @@ func runSelectionFixture(t *testing.T, host, area driver.Point, nodes selectionF
 		input.byte(step.op)
 		input.floats(float32(step.x), float32(step.y))
 	}
-	return runJavaAlgorithm(t, "selection", "SelectionCheck", input.buf, "Selection", "Protocol", "TextCopy", "SelectionColors")
+	return runJavaAlgorithm(t, "selection", "SelectionCheck", input.buf, "Selection", "WordBreak", "Protocol", "TextCopy", "SelectionColors")
 }
 
 type selectionFixture struct {
@@ -79,6 +79,17 @@ func (f selectionFixtures) Key(i int) uint64          { return uint64(i + 1) }
 func (f selectionFixtures) OffsetAt(i int, p driver.Point) int {
 	// The JVM fixture lays one UTF-16 code unit in ten points.
 	return int(math.Round(float64(p.X-f[i].frame.Origin.X) / 10))
+}
+
+// RangeRects implements driver.SelectionCharacters matching the ten-point grid.
+func (f selectionFixtures) RangeRects(i, start, end int, out []driver.Bounds) []driver.Bounds {
+	if end <= start {
+		return out
+	}
+	return append(out, driver.Bounds{
+		Origin: driver.Point{X: driver.Points(start * 10), Y: 0},
+		Size:   driver.Size{Width: driver.Points((end - start) * 10), Height: f[i].frame.Size.Height},
+	})
 }
 
 func TestSelectionMatchesJava(t *testing.T) {
@@ -202,7 +213,7 @@ func TestSelectionRefreshReportsChanges(t *testing.T) {
 }
 
 func TestSelectionProcessTextToolbar(t *testing.T) {
-	out := runJavaAlgorithm(t, "selection", "ProcessTextCheck", nil, "Selection", "Protocol", "TextCopy", "SelectionColors")
+	out := runJavaAlgorithm(t, "selection", "ProcessTextCheck", nil, "Selection", "WordBreak", "Protocol", "TextCopy", "SelectionColors")
 	r := reader{out}
 
 	if action, mime, flags := r.str(), r.str(), r.u32(); action != "android.intent.action.PROCESS_TEXT" || mime != "text/plain" || flags != 0 {
@@ -290,6 +301,96 @@ func TestSelectionProcessTextToolbar(t *testing.T) {
 	}
 	if !slices.Equal(launched, wantLaunched) {
 		t.Fatalf("launched intents =\n  %+v\nwant\n  %+v", launched, wantLaunched)
+	}
+	if len(r.buf) != 0 {
+		t.Errorf("Java wrote %d unexpected bytes", len(r.buf))
+	}
+}
+
+func TestSelectionWordBoundariesAndCharacterUnderPress(t *testing.T) {
+	fixture := func(content string, x, y driver.Points) selectionFixture {
+		return selectionFixture{content, driver.Bounds{
+			Origin: driver.Point{X: x, Y: y},
+			Size:   driver.Size{Width: driver.Points(len(utf16.Encode([]rune(content))) * 10), Height: 20},
+		}}
+	}
+	nodes := selectionFixtures{
+		fixture("alpha   beta", 0, 0),
+		fixture("https://git.demo.io/org/sample-tool", 0, 30),
+		fixture("composer_rich.go pi=3.14 don't", 0, 60),
+		fixture("scheme:name a🚀b next\uFFFCrow", 0, 90),
+	}
+	steps := []selectionStep{
+		// Trailing half of final 'a' in "alpha" (index 4: [40,50)); nearest caret is 5 (' '), must still select "alpha".
+		{"trailing half of word", selectionWord, 48, 5},
+		// Leading half of first space (index 5: [50,60)); must select the whole horizontal space run "   ".
+		{"horizontal space run", selectionWord, 51, 5},
+		// Trailing half of 'd' in "demo" inside URL (index 12..16).
+		{"url domain segment", selectionWord, 128, 35},
+		// Trailing half of "https" before ':' (index 4: [40,50)).
+		{"url scheme before colon", selectionWord, 48, 35},
+		// Colon itself (index 5: [50,60)).
+		{"url colon", selectionWord, 54, 35},
+		// Filename stem before '.' ("composer_rich", index 0..13).
+		{"filename stem", selectionWord, 128, 65},
+		// Filename extension after '.' ("go", index 14..16).
+		{"filename ext", selectionWord, 148, 65},
+		// Decimal stays whole ("3.14", index 20..24; '.' is at index 21: [210,220)).
+		{"decimal dot stays whole", selectionWord, 214, 65},
+		// Contraction stays whole ("don't", index 25..30).
+		{"contraction stays whole", selectionWord, 285, 65},
+		// Colon split in "scheme:name" ("scheme" 0..6, ":" 6..7, "name" 7..11).
+		{"colon left", selectionWord, 58, 95},
+		{"colon right", selectionWord, 78, 95},
+		// Trailing half of surrogate-pair emoji 🚀 (UTF-16 13..15, box [130,150)).
+		{"trailing half of emoji", selectionWord, 148, 95},
+		// Inline attachment rune U+FFFC (UTF-16 21..22, box [210,220)).
+		{"inline attachment", selectionWord, 218, 95},
+		// Word immediately after attachment ("row", UTF-16 22..25).
+		{"word after attachment", selectionWord, 228, 95},
+	}
+	wantText := []string{
+		"alpha",
+		"   ",
+		"demo",
+		"https",
+		":",
+		"composer_rich",
+		"go",
+		"3.14",
+		"don't",
+		"scheme",
+		"name",
+		"🚀",
+		"", // attachment with no Copy text copies as empty string, though range is [21,22)
+		"row",
+	}
+	out := runSelectionFixture(t, driver.Point{X: 4, Y: 8}, driver.Point{X: 10, Y: 20}, nodes, steps)
+	r := reader{out}
+	var model driver.SelectionModel
+	for i, step := range steps {
+		model.SelectWordAt(nodes, driver.Point{X: step.x, Y: step.y})
+		empty, copied := r.byte() != 0, r.str()
+		var ranges []driver.SelectionRange
+		for j := range nodes {
+			from, to := int(r.u32()), int(r.u32())
+			if from < to {
+				ranges = append(ranges, driver.SelectionRange{Text: j, Start: from, End: to})
+			}
+		}
+		_ = readSelectionReports(&r)
+		if want := model.IsEmpty(); empty != want {
+			t.Errorf("%s: Java empty %t, Go %t", step.name, empty, want)
+		}
+		if want := model.Text(nodes); copied != want {
+			t.Errorf("%s: Java copied %q, Go %q", step.name, copied, want)
+		}
+		if copied != wantText[i] {
+			t.Errorf("%s: copied %q, want %q", step.name, copied, wantText[i])
+		}
+		if want := model.Ranges(nodes); !slices.Equal(ranges, want) {
+			t.Errorf("%s: Java ranges %v, Go %v", step.name, ranges, want)
+		}
 	}
 	if len(r.buf) != 0 {
 		t.Errorf("Java wrote %d unexpected bytes", len(r.buf))

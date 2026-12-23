@@ -22,7 +22,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -190,23 +189,51 @@ final class Selection {
         return new Position(count - 1, content(count - 1).length());
     }
 
+    /** The position for selecting a word at x, y: the character directly under x, y when the nearest caret stands after it. */
+    private Position hitWord(float x, float y) {
+        Position p = hit(x, y);
+        if (p == null || p.offset <= 0) return p;
+        CharSequence c = content(p.text);
+        if (p.offset > c.length()) return p;
+        int before = p.offset - Character.charCount(Character.codePointBefore(c, p.offset));
+        Rect b = boxes.get(p.text);
+        float localX = x - b.left;
+        float localY = y - b.top;
+        Layout l = texts.get(p.text).layout();
+        int line = l.getLineForOffset(before);
+        float top = l.getLineTop(line);
+        float bottom = l.getLineBottom(line);
+        if (localY < top || localY >= bottom) return p;
+        float x0 = l.getPrimaryHorizontal(before);
+        float x1;
+        if (p.offset == l.getLineEnd(line) && line < l.getLineCount() - 1) {
+            float startX = l.getPrimaryHorizontal(l.getLineStart(line));
+            float w = l.getLineWidth(line);
+            x1 = l.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT ? startX - w : startX + w;
+        } else {
+            float primary = l.getPrimaryHorizontal(p.offset);
+            float secondary = l.getSecondaryHorizontal(p.offset);
+            if (primary != secondary && secondary != x0 && Math.abs(secondary - x0) < Math.abs(primary - x0)) {
+                x1 = secondary;
+            } else {
+                x1 = primary;
+            }
+        }
+        float left = Math.min(x0, x1);
+        float right = Math.max(x0, x1);
+        if (localX >= left && localX < right) {
+            return new Position(p.text, before);
+        }
+        return p;
+    }
+
     /** Selects the word at x, y, as a long press does; false when nothing is there. */
     boolean selectWordAt(float x, float y) {
         list();
-        Position p = hit(x, y);
+        Position p = hitWord(x, y);
         if (p == null) return false;
-        CharSequence c = content(p.text);
-        BreakIterator words = BreakIterator.getWordInstance();
-        words.setText(c.toString());
-        int s = p.offset, e = p.offset;
-        if (c.length() > 0) {
-            int at = Math.min(p.offset, c.length() - 1);
-            e = words.following(at);
-            s = words.preceding(e);
-            if (s == BreakIterator.DONE) s = 0;
-            if (e == BreakIterator.DONE) e = c.length();
-        }
-        set(new Position(p.text, s), new Position(p.text, e));
+        int[] range = WordBreak.wordRange(content(p.text), p.offset);
+        set(new Position(p.text, range[0]), new Position(p.text, range[1]));
         return true;
     }
 

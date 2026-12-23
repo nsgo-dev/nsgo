@@ -37,6 +37,20 @@ func TestWordRangeDictionary(t *testing.T) {
 		t.Errorf("WordRange(%q, 3) = %q, want NSGo", mixed, got)
 	}
 
+	// Japanese dictionary segmentation produces multi-character words rather than single characters.
+	ja := "東京都渋谷区"
+	s, e = WordRange(ja, 0)
+	firstJaEnd := e
+	if s != 0 || e < 2 || e >= len([]rune(ja)) {
+		t.Errorf("WordRange(%q, 0) = %q (%d..%d), want a multi-character word", ja, utf16Slice(ja, s, e), s, e)
+	}
+	if got, fallback := NextWord(ja, 0, 1), driver.NextWord(ja, 0, 1); got != firstJaEnd || got <= fallback {
+		t.Errorf("NextWord(%q, 0, +1) = %d (fallback %d), want %d", ja, got, fallback, firstJaEnd)
+	}
+	if got := NextWord(ja, firstJaEnd, -1); got != 0 || got == driver.NextWord(ja, firstJaEnd, -1) {
+		t.Errorf("NextWord(%q, %d, -1) = %d, want 0 (distinct from fallback)", ja, firstJaEnd, got)
+	}
+
 	// The hard boundaries and code splits of driver.WordRange stay.
 	for _, tc := range []struct {
 		text string
@@ -44,9 +58,11 @@ func TestWordRangeDictionary(t *testing.T) {
 		want string
 	}{
 		{"https://git.demo.io/org/sample-tool", 12, "demo"},
+		{"composer_rich.go", 3, "composer_rich"},
 		{"don't stop", 2, "don't"},
 		{"pi=3.14", 4, "3.14"},
 		{"hello ￼ world", 6, "￼"},
+		{"a😀b", 1, "😀"},
 	} {
 		a, b := WordRange(tc.text, tc.off)
 		if got := utf16Slice(tc.text, a, b); got != tc.want {
@@ -59,6 +75,12 @@ func TestWordRangeDictionary(t *testing.T) {
 	}
 	if got := NextWord(zh, 4, -1); got != 2 {
 		t.Errorf("NextWord(%q, 4, -1) = %d, want 2", zh, got)
+	}
+	if got := NextWord("a😀b", 1, 1); got != 3 {
+		t.Errorf("NextWord(%q, 1, +1) = %d, want 3", "a😀b", got)
+	}
+	if got := NextWord("hello 😀🎉", 10, -1); got != 8 {
+		t.Errorf("NextWord(%q, 10, -1) = %d, want 8", "hello 😀🎉", got)
 	}
 }
 

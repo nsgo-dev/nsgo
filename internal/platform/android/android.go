@@ -265,6 +265,7 @@ type surface struct {
 	ids         atomic.Uint32 // the last prepared text or layout id
 	textRPC     *textRPC
 	textCache   *textCache
+	wordCache   wordBreakCache
 	textKeyPool sync.Pool
 	engine      *engine.Engine
 	boundEngine atomic.Pointer[engine.Engine]
