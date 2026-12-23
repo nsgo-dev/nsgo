@@ -2166,6 +2166,16 @@ func TestRichEditorDemoFolds(t *testing.T) {
 	}
 	app.Press("id:rich-editor-details-marker")
 	app.Find(line)
+	// The handle that drags the caret's block leaves the marker, and a
+	// task's checkbox, free to press.
+	for text, id := range map[string]string{"What a fold hides": "id:rich-editor-details-marker", "Undo groups what you type by time": "role:checkbox >> nth=0"} {
+		app.Press("id:rich-editor-content >> text:" + text)
+		app.Settle()
+		handle, target := pageBounds(app.Find("role:button Drag to move the block")), pageBounds(app.Query(id)[0])
+		if handle.Origin.X+handle.Size.Width > target.Origin.X || handle.Origin.Y+handle.Size.Height < target.Origin.Y || handle.Origin.Y > target.Origin.Y+target.Size.Height {
+			t.Fatalf("the handle at %+v is not beside %s at %+v", handle, id, target)
+		}
+	}
 }
 
 func TestRichEditorDemoDragsBlocks(t *testing.T) {
@@ -2461,4 +2471,14 @@ func TestListsTabsAndSidebarSearchKeepHeight(t *testing.T) {
 	if got := app.Find("id:grid").Frame.Size.Height; got < 300 {
 		t.Fatalf("Lists grid height = %v, want >= 300", got)
 	}
+}
+
+// pageBounds is where v is in the window.
+func pageBounds(v *nsgotest.View) core.Bounds {
+	b := v.Frame
+	for p := v.Parent; p != nil; p = p.Parent {
+		b.Origin.X += p.Frame.Origin.X - p.Offset.X
+		b.Origin.Y += p.Frame.Origin.Y - p.Offset.Y
+	}
+	return b
 }

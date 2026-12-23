@@ -172,7 +172,9 @@ func richEditorDemo(cx *core.Scope) core.Node {
 			return ui.Toolbar{Label: tr.RichToolbar(), Children: marks()}
 		}}
 	// On desktops a handle beside the block holding the selection drags it
-	// to another place, which the editor's drop cursor shows.
+	// to another place, which the editor's drop cursor shows. It stands in
+	// the editor's margin, clear of a task's checkbox and a fold's marker.
+	box := new(core.Ref)
 	handle := core.Show{When: func() bool { return core.Untracked(cx, cx.Env().Desktop) }, Then: func(cx *core.Scope) core.Node {
 		at := func() int {
 			rev.Get()
@@ -205,7 +207,11 @@ func richEditorDemo(cx *core.Scope) core.Node {
 		return core.Overlay{Placement: core.PlaceLeft, Offset: 2, TestID: "rich-drag-handle",
 			AnchorBounds: func() core.Bounds {
 				if pos := at(); pos >= 0 {
-					return ref.PageBounds(pos)
+					b := ref.PageBounds(pos)
+					if in, ok := box.Bounds(); ok {
+						b.Origin.X = in.Origin.X + 17 // Its border and padding.
+					}
+					return b
 				}
 				return core.Bounds{}
 			},
@@ -226,10 +232,9 @@ func richEditorDemo(cx *core.Scope) core.Node {
 	return stagePage(cx, core.VStack(
 		core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
 		bar,
-		core.VStack(
-			core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
-			editor,
-		),
+		core.View{Ref: box,
+			Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
+			Children: []core.Node{editor}},
 		// Without a height it grows with its text, up to its MaxHeight.
 		core.VStack(
 			core.Style{FlexShrink: core.NoShrink, CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
