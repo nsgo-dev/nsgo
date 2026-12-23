@@ -484,8 +484,8 @@ func TestPastePlainTextUsesStoredMarks(t *testing.T) {
 	s.Dispatch(s.State().Tr().SetSelection(SelectionAtEnd(s.State().Doc)))
 	s.RunNamed("toggleBold", nil)
 	s.Paste(" world", "")
-	if got := s.Markdown(); got != "hello** world**\n" {
-		t.Fatalf("bold stored mark paste = %q, want %q", got, "hello** world**\n")
+	if got := s.Markdown(); got != "hello **world**\n" {
+		t.Fatalf("bold stored mark paste = %q, want %q", got, "hello **world**\n")
 	}
 	if !s.IsActive("bold", nil) {
 		t.Fatal("bold should remain active after pasting bold text")

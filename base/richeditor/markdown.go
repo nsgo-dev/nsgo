@@ -3,8 +3,11 @@ package richeditor
 import (
 	"bytes"
 	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -14,13 +17,16 @@ import (
 	"github.com/yuin/goldmark/util"
 )
 
-var markdownParser = goldmark.New(goldmark.WithExtensions(extension.GFM))
+// markdownParser is GFM's, with the email addresses GFM links: goldmark's own
+// take asterisks and backticks for part of one.
+var markdownParser = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList,
+	extension.NewLinkify(extension.WithLinkifyEmailRegexp(regexp.MustCompile(`^[a-zA-Z0-9.+_-]+@[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]*[a-zA-Z0-9])+`)))))
 
 // ParseMarkdown reads CommonMark and GFM into a document of the starter's
 // names, keeping what the schema has: task items as taskItem, pipe tables as
 // tables, the first row header cells.
 func ParseMarkdown(s *Schema, source string) (*Node, error) {
-	src := []byte(source)
+	src := []byte(lineEndings.Replace(source))
 	root := markdownParser.Parser().Parse(text.NewReader(src))
 	m := &mdReader{s: s, src: src}
 	nodes := m.blocks(root)
@@ -35,6 +41,73 @@ func ParseMarkdown(s *Schema, source string) (*Node, error) {
 		return nil, fmt.Errorf("richeditor: the Markdown does not fit the schema")
 	}
 	return doc, nil
+}
+
+var lineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// htmlBreak is the one HTML tag read inline: a hard break where Markdown has
+// no other, in headings, table cells and at a paragraph's end.
+var htmlBreak = regexp.MustCompile(`(?i)^<br\s*/?>$`)
+
+// unescapeMarkdown reads the backslash escapes and character references of
+// text, destinations, titles and info strings.
+func unescapeMarkdown(raw []byte) string { return decodeMarkdown(raw, true) }
+
+func decodeMarkdown(raw []byte, escapes bool) string {
+	if bytes.IndexByte(raw, '&') < 0 && (!escapes || bytes.IndexByte(raw, '\\') < 0) {
+		return string(raw)
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for i := 0; i < len(raw); {
+		switch {
+		case raw[i] == '\\' && escapes && i+1 < len(raw) && util.IsPunct(raw[i+1]):
+			b.WriteByte(raw[i+1])
+			i += 2
+			continue
+		case raw[i] == '&':
+			if text, n := characterReference(raw[i:]); n > 0 {
+				b.WriteString(text)
+				i += n
+				continue
+			}
+		}
+		b.WriteByte(raw[i])
+		i++
+	}
+	return b.String()
+}
+
+// maxReference is the length of the longest character reference,
+// &CounterClockwiseContourIntegral;.
+const maxReference = 33
+
+// characterReference is the text of the character reference raw starts with
+// and its length, 0 for none.
+func characterReference(raw []byte) (string, int) {
+	end := bytes.IndexByte(raw[:min(len(raw), maxReference)], ';')
+	if end < 2 {
+		return "", 0
+	}
+	name := string(raw[1:end])
+	if name[0] != '#' {
+		if e, ok := util.LookUpHTML5EntityByName(name); ok {
+			return string(e.Characters), end + 1
+		}
+		return "", 0
+	}
+	digits, base, most := name[1:], 10, 7
+	if hex := strings.TrimLeft(digits, "xX"); len(hex) == len(digits)-1 {
+		digits, base, most = hex, 16, 6
+	}
+	n, err := strconv.ParseUint(digits, base, 32)
+	if err != nil || len(digits) > most {
+		return "", 0
+	}
+	if r := rune(n); n != 0 && utf8.ValidRune(r) {
+		return string(r), end + 1
+	}
+	return string(utf8.RuneError), end + 1
 }
 
 type mdReader struct {
@@ -70,22 +143,20 @@ func (m *mdReader) filledBlock(name string, attrs Attrs, kids ...*Node) *Node {
 	return node
 }
 
-func (m *mdReader) paragraph(kids []*Node) *Node { return m.block("paragraph", nil, kids...) }
-
 func (m *mdReader) blocks(parent ast.Node) []*Node {
 	var out []*Node
 	for c := parent.FirstChild(); c != nil; c = c.NextSibling() {
 		switch n := c.(type) {
 		case *ast.Paragraph, *ast.TextBlock:
-			out = append(out, m.splitBlocks(m.inline(c, nil))...)
+			out = append(out, m.splitBlocks("paragraph", nil, m.inline(c, nil))...)
 		case *ast.Heading:
-			out = append(out, m.block("heading", Attrs{"level": n.Level}, m.inline(c, nil)...))
+			out = append(out, m.splitBlocks("heading", Attrs{"level": n.Level}, m.inline(c, nil))...)
 		case *ast.Blockquote:
-			out = append(out, m.block("blockquote", nil, m.blocks(c)...))
+			out = append(out, m.filledBlock("blockquote", nil, m.blocks(c)...))
 		case *ast.FencedCodeBlock:
 			var attrs Attrs
 			if lang := n.Language(m.src); len(lang) > 0 {
-				attrs = Attrs{"language": string(lang)}
+				attrs = Attrs{"language": unescapeMarkdown(lang)}
 			}
 			out = append(out, m.code(c, attrs))
 		case *ast.CodeBlock:
@@ -101,7 +172,10 @@ func (m *mdReader) blocks(parent ast.Node) []*Node {
 			if n.HasClosure() {
 				b.Write(n.ClosureLine.Value(m.src))
 			}
-			if strings.HasPrefix(strings.TrimSpace(b.String()), "<table") {
+			html := strings.TrimSpace(b.String())
+			if br := m.hardBreak(nil); br != nil && htmlBreak.MatchString(html) {
+				out = append(out, m.block("paragraph", nil, br))
+			} else if strings.HasPrefix(html, "<table") {
 				if doc, err := ParseHTML(m.s, b.String()); err == nil {
 					out = append(out, doc.Content.Content...)
 				}
@@ -121,13 +195,13 @@ func (m *mdReader) blocks(parent ast.Node) []*Node {
 	return kept
 }
 
-// splitBlocks makes a paragraph of inline content, a block among it, such
+// splitBlocks makes a textblock of inline content, a block among it, such
 // as the starter's images, breaking it.
-func (m *mdReader) splitBlocks(inline []*Node) []*Node {
+func (m *mdReader) splitBlocks(name string, attrs Attrs, inline []*Node) []*Node {
 	var out, run []*Node
 	flush := func() {
 		if len(run) > 0 {
-			out = append(out, m.paragraph(run))
+			out = append(out, m.block(name, attrs, run...))
 			run = nil
 		}
 	}
@@ -141,7 +215,7 @@ func (m *mdReader) splitBlocks(inline []*Node) []*Node {
 	}
 	flush()
 	if len(out) == 0 {
-		out = []*Node{m.paragraph(nil)}
+		out = []*Node{m.block(name, attrs)}
 	}
 	return out
 }
@@ -187,7 +261,7 @@ func (m *mdReader) list(l *ast.List) []*Node {
 			out = append(out, m.block("taskList", nil, run...))
 		case l.IsOrdered():
 			var attrs Attrs
-			if l.Start > 1 {
+			if l.Start != 1 {
 				attrs = Attrs{"start": l.Start}
 			}
 			out = append(out, m.block("orderedList", attrs, run...))
@@ -232,10 +306,10 @@ func (m *mdReader) table(t *east.Table) *Node {
 		}
 		var cells []*Node
 		for c := r.FirstChild(); c != nil; c = c.NextSibling() {
-			cells = append(cells, m.block(name, nil, m.paragraph(m.inline(c, nil))))
+			cells = append(cells, m.block(name, nil, m.splitBlocks("paragraph", nil, m.inline(c, nil))...))
 		}
 		for len(cells) < width {
-			cells = append(cells, m.block(name, nil, m.paragraph(nil)))
+			cells = append(cells, m.block(name, nil, m.block("paragraph", nil)))
 		}
 		rows = append(rows, m.block("tableRow", nil, cells...))
 	}
@@ -259,20 +333,25 @@ func (m *mdReader) inline(parent ast.Node, marks []*Mark) []*Node {
 	for c := parent.FirstChild(); c != nil; c = c.NextSibling() {
 		switch n := c.(type) {
 		case *ast.Text:
-			value := n.Value(m.src)
-			if !n.IsRaw() {
-				value = util.UnescapePunctuations(value)
-			}
-			add(string(value))
+			add(unescapeMarkdown(n.Value(m.src)))
 			if n.HardLineBreak() {
-				if t := m.s.Nodes["hardBreak"]; t != nil {
-					out = append(out, t.Create(nil, nil, marks))
+				if br := m.hardBreak(marks); br != nil {
+					out = append(out, br)
 				}
 			} else if n.SoftLineBreak() {
 				add(" ")
 			}
 		case *ast.String:
 			add(string(n.Value))
+		case *ast.RawHTML:
+			var tag bytes.Buffer
+			for i := range n.Segments.Len() {
+				s := n.Segments.At(i)
+				tag.Write(s.Value(m.src))
+			}
+			if br := m.hardBreak(marks); br != nil && htmlBreak.Match(tag.Bytes()) {
+				out = append(out, br)
+			}
 		case *ast.Emphasis:
 			name := "italic"
 			if n.Level == 2 {
@@ -289,22 +368,20 @@ func (m *mdReader) inline(parent ast.Node, marks []*Mark) []*Node {
 				}
 			}
 			if b.Len() > 0 {
-				out = append(out, m.s.Text(b.String(), m.mark("code", nil, marks)...))
+				code := strings.ReplaceAll(b.String(), "\n", " ")
+				out = append(out, m.s.Text(code, m.mark("code", nil, marks)...))
 			}
 		case *ast.Link:
-			out = append(out, m.inline(c, m.mark("link", Attrs{"href": string(n.Destination)}, marks))...)
+			out = append(out, m.inline(c, m.mark("link", linkAttrs(m.s, unescapeMarkdown(n.Destination), unescapeMarkdown(n.Title)), marks))...)
 		case *ast.AutoLink:
-			label := string(n.Label(m.src))
-			out = append(out, m.s.Text(label, m.mark("link", Attrs{"href": string(n.URL(m.src))}, marks)...))
-		case *ast.Image:
-			attrs := Attrs{"src": string(n.Destination), "title": nilIfEmpty(string(n.Title))}
-			var alt bytes.Buffer
-			for k := c.FirstChild(); k != nil; k = k.NextSibling() {
-				if tx, ok := k.(*ast.Text); ok {
-					alt.Write(tx.Value(m.src))
-				}
+			href := decodeMarkdown(n.URL(m.src), false)
+			if n.AutoLinkType == ast.AutoLinkEmail && !strings.HasPrefix(strings.ToLower(href), "mailto:") {
+				href = "mailto:" + href
 			}
-			attrs["alt"] = alt.String()
+			out = append(out, m.s.Text(decodeMarkdown(n.Label(m.src), false), m.mark("link", Attrs{"href": href}, marks)...))
+		case *ast.Image:
+			attrs := Attrs{"src": unescapeMarkdown(n.Destination), "title": nilIfEmpty(unescapeMarkdown(n.Title)),
+				"alt": nilIfEmpty(textOfInline(m.inline(c, nil)))}
 			// An image inline in a schema that names one stays in its
 			// paragraph when text stands around it; else the block's.
 			t := m.s.Nodes["image"]
@@ -322,6 +399,40 @@ func (m *mdReader) inline(parent ast.Node, marks []*Mark) []*Node {
 		}
 	}
 	return out
+}
+
+func (m *mdReader) hardBreak(marks []*Mark) *Node {
+	if t := m.s.Nodes["hardBreak"]; t != nil {
+		return t.Create(nil, nil, marks)
+	}
+	return nil
+}
+
+// linkAttrs are a link's destination and, where the schema's links have one,
+// its title.
+func linkAttrs(s *Schema, href, title string) Attrs {
+	attrs := Attrs{"href": href}
+	if t := s.Marks["link"]; t != nil && title != "" && slices.ContainsFunc(t.Spec.Attrs, func(a AttrSpec) bool { return a.Name == "title" }) {
+		attrs["title"] = title
+	}
+	return attrs
+}
+
+// textOfInline is an image's description: the text of what stands in its
+// brackets, an image there giving its own.
+func textOfInline(nodes []*Node) string {
+	var b strings.Builder
+	for _, n := range nodes {
+		switch {
+		case n.IsText():
+			b.WriteString(n.Text)
+		case n.Type.Spec.LeafText != nil:
+			b.WriteString(n.Type.Spec.LeafText(n))
+		default:
+			b.WriteString(n.AttrStr("alt"))
+		}
+	}
+	return b.String()
 }
 
 // inlineAround says non-blank inline content stands beside n anywhere in
@@ -357,251 +468,4 @@ func nilIfEmpty(s string) any {
 		return nil
 	}
 	return s
-}
-
-// WriteMarkdown writes a document as Markdown: GFM's task items and pipe
-// tables, and a table a pipe table cannot hold as its HTML on one line,
-// which reads back as it was.
-func WriteMarkdown(doc *Node) string {
-	var b strings.Builder
-	writeBlocks(&b, doc.Content, "")
-	return strings.TrimRight(b.String(), "\n") + "\n"
-}
-
-// imageMarkdown writes the raw title using double-quote delimiters.
-func imageMarkdown(n *Node) string {
-	alt, src, title := n.AttrStr("alt"), n.AttrStr("src"), n.AttrStr("title")
-	if title == "" {
-		return "![" + alt + "](" + src + ")"
-	}
-	var out strings.Builder
-	out.Grow(len(alt) + len(src) + len(title) + len(`![]( "")`))
-	out.WriteString("![")
-	out.WriteString(alt)
-	out.WriteString("](")
-	out.WriteString(src)
-	out.WriteString(` "`)
-	start, escaped := 0, false
-	for i := range len(title) {
-		if title[i] == '"' && !escaped {
-			out.WriteString(title[start:i])
-			out.WriteByte('\\')
-			start = i
-		}
-		escaped = title[i] == '\\' && !escaped
-	}
-	out.WriteString(title[start:])
-	out.WriteString(`")`)
-	return out.String()
-}
-
-func writeBlocks(b *strings.Builder, f *Fragment, indent string) {
-	for i, n := range f.Content {
-		if i > 0 {
-			b.WriteString(indent + "\n")
-		}
-		writeBlock(b, n, indent)
-	}
-}
-
-func writeBlock(b *strings.Builder, n *Node, indent string) {
-	switch n.Type.Name {
-	case "heading":
-		b.WriteString(indent + strings.Repeat("#", max(int(n.AttrNum("level")), 1)) + " " + inlineMarkdown(n) + "\n")
-	case "blockquote":
-		var inner strings.Builder
-		writeBlocks(&inner, n.Content, "")
-		for line := range strings.SplitSeq(strings.TrimRight(inner.String(), "\n"), "\n") {
-			b.WriteString(strings.TrimRight(indent+"> "+line, " ") + "\n")
-		}
-	case "codeBlock":
-		body, lang := n.TextContent(), n.AttrStr("language")
-		fence := "```"
-		// A backtick fence cannot have a backtick in its info string.
-		if strings.Contains(lang, "`") {
-			fence, lang = "~~~", " "+lang
-		}
-		fence = codeFence(body, fence)
-		b.WriteString(indent + fence + lang + "\n")
-		for line := range strings.SplitSeq(body, "\n") {
-			b.WriteString(indent + line + "\n")
-		}
-		b.WriteString(indent + fence + "\n")
-	case "horizontalRule":
-		b.WriteString(indent + "---\n")
-	case "image":
-		b.WriteString(indent + imageMarkdown(n) + "\n")
-	case "bulletList", "orderedList", "taskList":
-		for i, item := range n.Content.Content {
-			prefix := "- "
-			switch n.Type.Name {
-			case "orderedList":
-				prefix = strconv.Itoa(max(int(n.AttrNum("start")), 1)+i) + ". "
-			case "taskList":
-				prefix = "- [ ] "
-				if c, _ := item.Attrs["checked"].(bool); c {
-					prefix = "- [x] "
-				}
-			}
-			var inner strings.Builder
-			for j, c := range item.Content.Content {
-				// A list right under the item's text keeps it tight.
-				if j > 0 && !isListType(c.Type) {
-					inner.WriteString("\n")
-				}
-				writeBlock(&inner, c, "")
-			}
-			pad := strings.Repeat(" ", len(prefix))
-			for j, line := range strings.Split(strings.TrimRight(inner.String(), "\n"), "\n") {
-				if j == 0 {
-					b.WriteString(indent + prefix + line + "\n")
-				} else if line == "" {
-					b.WriteString("\n")
-				} else {
-					b.WriteString(indent + pad + line + "\n")
-				}
-			}
-		}
-	case "table":
-		writeTable(b, n, indent)
-	default:
-		if n.IsTextblock() {
-			b.WriteString(indent + inlineMarkdown(n) + "\n")
-		}
-	}
-}
-
-func writeTable(b *strings.Builder, n *Node, indent string) {
-	pipe := n.ChildCount() > 0
-	for r, row := range n.Content.Content {
-		for _, cell := range row.Content.Content {
-			simple := colspan(cell) == 1 && rowspan(cell) == 1 && cell.ChildCount() == 1 && cell.FirstChild().Type.Name == "paragraph"
-			if !simple || (r == 0) != (tableRole(cell.Type) == "header_cell") {
-				pipe = false
-			}
-		}
-	}
-	if !pipe {
-		b.WriteString(indent + strings.ReplaceAll(WriteHTML(n), "\n", "") + "\n")
-		return
-	}
-	line := func(cells []string) { b.WriteString(indent + "| " + strings.Join(cells, " | ") + " |\n") }
-	for r, row := range n.Content.Content {
-		cells := make([]string, row.ChildCount())
-		for i, cell := range row.Content.Content {
-			cells[i] = strings.ReplaceAll(inlineMarkdown(cell.FirstChild()), "|", `\|`)
-		}
-		line(cells)
-		if r == 0 {
-			rule := make([]string, len(cells))
-			for i := range rule {
-				rule[i] = "---"
-			}
-			line(rule)
-		}
-	}
-}
-
-// codeFence extends the delimiter past the longest run of its character in text.
-func codeFence(text, fence string) string {
-	width, run := len(fence), 0
-	for i := range len(text) {
-		if text[i] == fence[0] {
-			run++
-			width = max(width, run+1)
-		} else {
-			run = 0
-		}
-	}
-	if width == len(fence) {
-		return fence
-	}
-	return strings.Repeat(fence[:1], width)
-}
-
-func writeCodeSpan(b *strings.Builder, text string) {
-	fence := codeFence(text, "`")
-	// Separate edge backticks from the fence. CommonMark strips one space
-	// from each end if both are spaces and the span isn't entirely spaces.
-	pad := strings.HasPrefix(text, "`") || strings.HasSuffix(text, "`") ||
-		strings.HasPrefix(text, " ") && strings.HasSuffix(text, " ") && strings.Trim(text, " ") != ""
-	b.WriteString(fence)
-	if pad {
-		b.WriteByte(' ')
-	}
-	b.WriteString(text)
-	if pad {
-		b.WriteByte(' ')
-	}
-	b.WriteString(fence)
-}
-
-var markFences = map[string][2]string{"bold": {"**", "**"}, "italic": {"*", "*"}, "strike": {"~~", "~~"}}
-
-func escapeMarkdown(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `*`, `\*`, `_`, `\_`, "`", "\\`", `[`, `\[`, `~`, `\~`).Replace(s)
-}
-
-// inlineMarkdown is a textblock's marks as fences that stay open across
-// nodes sharing them.
-func inlineMarkdown(n *Node) string {
-	var b strings.Builder
-	var open []*Mark
-	closeTo := func(keep int) {
-		for i := len(open) - 1; i >= keep; i-- {
-			m := open[i]
-			if m.Type.Name == "link" {
-				href, _ := m.Attrs["href"].(string)
-				b.WriteString("](" + href + ")")
-			} else {
-				b.WriteString(markFences[m.Type.Name][1])
-			}
-		}
-		open = open[:keep]
-	}
-	for _, c := range n.Content.Content {
-		var want []*Mark
-		code := false
-		for _, m := range c.Marks {
-			if m.Type.Name == "code" {
-				code = true
-			} else if _, ok := markFences[m.Type.Name]; ok || m.Type.Name == "link" {
-				want = append(want, m)
-			}
-		}
-		keep := 0
-		for keep < len(open) && keep < len(want) && open[keep].Eq(want[keep]) {
-			keep++
-		}
-		closeTo(keep)
-		for _, m := range want[keep:] {
-			if m.Type.Name == "link" {
-				if s := b.String(); strings.HasSuffix(s, "!") {
-					b.Reset()
-					b.WriteString(s[:len(s)-1])
-					b.WriteString(`\!`)
-				}
-				b.WriteString("[")
-			} else {
-				b.WriteString(markFences[m.Type.Name][0])
-			}
-			open = append(open, m)
-		}
-		switch {
-		case c.IsText():
-			if code {
-				writeCodeSpan(&b, c.Text)
-			} else {
-				b.WriteString(escapeMarkdown(c.Text))
-			}
-		case c.Type.Name == "hardBreak":
-			b.WriteString("  \n")
-		case c.Type.Spec.LeafText != nil:
-			b.WriteString(c.Type.Spec.LeafText(c))
-		case c.Type.Name == "inlineImage":
-			b.WriteString(imageMarkdown(c))
-		}
-	}
-	closeTo(0)
-	return b.String()
 }

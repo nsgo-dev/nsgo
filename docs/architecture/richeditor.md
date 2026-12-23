@@ -16,7 +16,8 @@
 | `gapcursor.go` | prosemirror-gapcursor: `GapCursor`, `FindGapCursorFrom` and its plugin |
 | `kit.go`, `link.go` | `Extension`, `Build`, `StarterKit`, `TableKit`, `Link`, `CharacterCount`, `Suggestion`, `Mention` |
 | `search.go` | The `Search` extension, its plugin and named commands, match decorations, navigation and replacement commands |
-| `format.go`, `markdown.go`, `html.go` | JSON, plain text, Markdown and HTML |
+| `format.go`, `html.go` | JSON, plain text and HTML |
+| `markdown.go`, `markdownwriter.go`, `markdowninline.go` | Markdown: the reader over goldmark, the writer's blocks, and its textblocks with their marks and escapes |
 | `session.go` | `Session`: the one live editor a view and the app share |
 | `view.go`, `geometry.go`, `input.go`, `touch.go`, `contextmenu.go`, `tableview.go`, `blockdrag.go` | The view: blocks and spans, positions to points and back, typing, keys and presses, touch selection with handles and system edit menus, the right click's edit menu, tables' grids and handles, blocks a handle drags |
 
@@ -37,6 +38,17 @@ A session belongs to the engine goroutine, as the reactive graph does, so it tak
 Pasted cells follow prosemirror-tables: over a cell selection they repeat or are cut to fill it, other content filling each cell, and in a cell they land with their top left there, the table growing and the cells crossing the area's edges split (`PastedCells`, `ClipCells`, `InsertCells`). The gap cursor stands between closed blocks whose parent takes a textblock there, as before a table that starts the document; arrows and presses reach it, and typing, or an input method starting to compose (`Session.OpenGap`), fills it with that textblock.
 
 Markdown uses an `inlineImage` leaf when the schema defines it and an image shares a text block with other inline content. The node takes `src`, `alt`, and `title` like the block `image`, retains its marks, and writes back to Markdown as an image. `ui/richeditor` provides compact rendering for this optional node.
+
+## Markdown
+
+`WriteMarkdown` writes what `ParseMarkdown` and other CommonMark and GFM parsers read back as the same document, so saving it again changes nothing. A new block, mark or leaf needs a row in `TestMarkdownKeepsDocuments`, whose documents are built from the schema, and in the generator of `TestMarkdownKeepsRandomDocuments`.
+
+- goldmark leaves text, destinations, titles and info strings raw, and the reader decodes their backslashes and character references. The writer escapes only what would read as markup where it stands, so `file_name` and `AT&T` stay as typed: a backslash before punctuation, else a character reference (`&#32;` for white space at a line's edge, `&#10;` for a newline).
+- `mdInline` holds a textblock as characters, text apart from markup, and settles escapes once all are there, since what a character means depends on its neighbors across marks. Marks shared by neighboring runs stay open, the longest outermost, whatever the schema's order, and a link is never split. White space at a mark's edge leaves the mark, as in NSH.
+- A delimiter opens or closes by the characters beside it. Where it would not, such as bold ending in `)` before a letter, italics fall back to `_`, else the character beside it becomes a reference. GitHub looks past `~` for that character and CommonMark does not, so a delimiter holds under both readings.
+- A list following one of its kind takes the other marker (`-` and `+`, `1.` and `1)`), since blank lines do not part them.
+
+Lost: empty paragraphs, text alignment, and marks and attributes without Markdown syntax, such as underline and highlight. A newline in inline code becomes a space, and goldmark drops the spaces of a blank code line within a list item. `- [ ]` with no text is a task here but plain text to GFM.
 
 ## The view
 
@@ -68,6 +80,7 @@ Where screen readers read documents (`Env.ReadsAccessibilityDocuments`: macOS, i
 | `Arc<Mutex<…>>` sessions used from any thread | A session on the engine goroutine | The graph has the same rule; a lock would guard nothing else |
 | Transforms return errors at each step | `Transform.Err` holds the first, after which it takes no more | Commands chain steps, and a failed transaction refuses to apply whole |
 | Paste rules | Pasted text with Markdown's syntax reads as Markdown | One parser for the same marks |
+| Setext headings for a heading's line breaks, and spaces for a cell's | `<br>`, there and where a paragraph ends in a break, read back as a break | Reads back at any heading level and in a cell, which take one line |
 | Keymaps resolve `Mod` | The view does, through `core`'s `mod` | The kernel stays free of the platform, and the web's platform is the page's |
 | `ProseMirror` plugins after the keymap | Extensions' plugins before it | A suggestion's list and a cell selection take Enter and Backspace before they edit |
 | JS hooks called only in the app's own calls, input posted to JS | Hooks called in place, on the engine goroutine | Posting would split one key's handling across turns |

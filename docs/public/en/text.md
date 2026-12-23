@@ -129,6 +129,8 @@ On macOS, iOS, Windows, Linux (GTK 4.14 and later), Android and the web a screen
 
 Set `ClipboardTextSerializer` on a `base/richeditor` plugin to choose the plain text for Copy and Cut. For a source editor that stores each line in a paragraph, return `slice.Content.TextBetween(0, slice.Content.Size, "\n", "")` to preserve line breaks and blank lines.
 
+`richeditor.ParseMarkdown` and `WriteMarkdown` read and write a document as GitHub Flavored Markdown. What is written reads back as the same document, in other Markdown parsers too, with text escaped only where it would read as markup: `file_name` stays as typed. Markdown has no syntax for empty paragraphs, text alignment, or marks such as underline and highlight, so store the document as JSON (`DocJSONString`) when those matter. To copy a selection as Markdown, return `richeditor.WriteMarkdown(schema.TopNode.Create(nil, slice.Content, nil))` from `ClipboardTextSerializer`.
+
 For find and replace, add `richeditor.Search(richeditor.SearchOptions{MatchClass: "bg-amber-300/50", ActiveMatchClass: "bg-amber-400"})` to `SessionConfig.Extensions` with the other extensions. `SearchOptions` also takes `InitialQuery` and `InitialRange` to start with a query and range. The classes highlight matches without changing the document; an empty `ActiveMatchClass` uses `MatchClass`, and an empty class draws nothing. Matches cross formatting changes but stop at inline objects and paragraph boundaries.
 
 ```go

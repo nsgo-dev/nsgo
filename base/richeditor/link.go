@@ -105,7 +105,7 @@ func validateStringAttr(v any) error {
 // it.
 func Link(o LinkOptions) Extension {
 	return Extension{Name: "link",
-		Marks: []MarkSpec{{Name: "link", NotInclusive: true, Attrs: []AttrSpec{{Name: "href", Validate: validateStringAttr}, {Name: "target", HasDefault: true}, {Name: "rel", HasDefault: true}, {Name: "class", HasDefault: true}}}},
+		Marks: []MarkSpec{{Name: "link", NotInclusive: true, Attrs: []AttrSpec{{Name: "href", Validate: validateStringAttr}, {Name: "title", HasDefault: true}, {Name: "target", HasDefault: true}, {Name: "rel", HasDefault: true}, {Name: "class", HasDefault: true}}}},
 		Plugins: func(s *Schema) []*Plugin {
 			t := s.Marks["link"]
 			plugin := &Plugin{Key: "link",

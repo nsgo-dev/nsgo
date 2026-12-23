@@ -207,7 +207,7 @@ func TestClipboardTextSerializer(t *testing.T) {
 func TestAutolink(t *testing.T) {
 	s := kitSession(t, SessionConfig{})
 	typeAll(s, "see https://x.dev/a. ")
-	if got := s.Markdown(); got != "see [https://x.dev/a](https://x.dev/a). \n" && got != "see [https://x.dev/a.](https://x.dev/a.) \n" {
+	if got := s.Markdown(); got != "see [https://x.dev/a](https://x.dev/a).&#32;\n" {
 		t.Fatalf("autolink %q", got)
 	}
 	if ls := FindLinks("(a.io) me@b.dev www.c.org, not.a.link"); len(ls) != 3 || ls[0].Href != "https://a.io" || ls[1].Href != "mailto:me@b.dev" {

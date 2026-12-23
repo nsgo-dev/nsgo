@@ -28,7 +28,11 @@ func writeHTMLNode(b *strings.Builder, n *Node) {
 		for _, m := range n.Marks {
 			if m.Type.Name == "link" {
 				href, _ := m.Attrs["href"].(string)
-				fmt.Fprintf(b, `<a href="%s">`, html.EscapeString(href))
+				fmt.Fprintf(b, `<a href="%s"`, html.EscapeString(href))
+				if title, _ := m.Attrs["title"].(string); title != "" {
+					fmt.Fprintf(b, ` title="%s"`, html.EscapeString(title))
+				}
+				b.WriteString(">")
 			} else if tag := htmlMarks[m.Type.Name]; tag != "" {
 				b.WriteString("<" + tag + ">")
 			}
@@ -346,7 +350,7 @@ func (h *htmlReader) inlineOf(n *nethtml.Node, marks []*Mark) []*Node {
 	case "sup":
 		name = "superscript"
 	case "a":
-		name, attrs = "link", Attrs{"href": attrOf(n, "href")}
+		name, attrs = "link", linkAttrs(h.s, attrOf(n, "href"), attrOf(n, "title"))
 	case "br":
 		if t := h.s.Nodes["hardBreak"]; t != nil {
 			return []*Node{t.Create(nil, nil, marks)}
