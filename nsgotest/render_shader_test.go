@@ -5,6 +5,7 @@ package nsgotest
 import (
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
 	"io/fs"
 	"path/filepath"
@@ -95,6 +96,44 @@ func TestWindowlessShaderImage(t *testing.T) {
 	}
 	if c := img.RGBAAt(1, 1); c.A != 0 {
 		t.Errorf("shaded disc corner = %v, want transparent", c)
+	}
+}
+
+// TestWindowlessSubImages draws a buffer whose rows are longer than the picture is wide: Render packs it as the core does (#5648).
+func TestWindowlessSubImages(t *testing.T) {
+	requireWindowlessHost(t)
+	whole := image.NewRGBA(image.Rect(0, 0, 5, 5))
+	for y := range 5 {
+		for x := range 5 {
+			whole.SetRGBA(x, y, color.RGBA{R: uint8(50 * x), G: uint8(50 * y), B: 255, A: 255})
+		}
+	}
+	part := whole.SubImage(image.Rect(1, 1, 4, 5)).(*image.RGBA)
+	src := core.ImageSource{Pixels: part}
+	copyShader := core.MustCompileShader(`//kage:unit pixels
+package main
+
+func Fragment(dst vec4, pos vec2) vec4 { return image0At(pos) }
+`)
+	for name, draw := range map[string]func(*core.Drawing){
+		"image":        func(d *core.Drawing) { d.DrawImage(src, 0, 0) },
+		"shader image": func(d *core.Drawing) { d.DrawShader(copyShader.Paint(nil, src), 0, 0, 3, 4) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &core.Drawing{}
+			draw(d)
+			img, err := Render(d, core.Size{Width: 3, Height: 4}, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for y := range 4 {
+				for x := range 3 {
+					if got, want := img.RGBAAt(x, y), part.RGBAAt(x+1, y+1); got != want {
+						t.Errorf("pixel %d,%d = %v, want %v", x, y, got, want)
+					}
+				}
+			}
+		})
 	}
 }
 

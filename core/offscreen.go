@@ -293,7 +293,7 @@ func copyDrawingFrames(d *Drawing, prev map[pixelKey]*image.RGBA) (*Drawing, map
 		img.Pixels = c
 	}
 	if hasShaderPixels {
-		eachShaderImage(&out, func(img *ImageSource) {
+		driver.EachShaderImage(&out, func(img *ImageSource) {
 			if img.Pixels != nil && !img.Pixels.Rect.Empty() {
 				frame(img)
 			}

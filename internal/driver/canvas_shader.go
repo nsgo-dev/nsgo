@@ -115,6 +115,34 @@ func (d *Drawing) bindLanes(s *Shader) {
 // Shaded reports whether an op of the drawing shades with a program.
 func (d *Drawing) Shaded() bool { return d.shaded }
 
+// EachShaderImage calls fn with each image the shaders of d's ops read,
+// in copies of the shaders that d's ops then name: ops sharing a shader
+// (SetShader) share its copy.
+func EachShaderImage(d *Drawing, fn func(*ImageSource)) {
+	var copies map[*Shader]*Shader
+	for i := range d.Ops {
+		op := &d.Ops[i]
+		from := PaintShader(op.Shader)
+		if from == nil || len(from.Images) == 0 {
+			continue
+		}
+		c := copies[from]
+		if c == nil {
+			s := *from
+			s.Images = slices.Clone(s.Images)
+			for j := range s.Images {
+				fn(&s.Images[j])
+			}
+			if copies == nil {
+				copies = map[*Shader]*Shader{}
+			}
+			c = &s
+			copies[from] = c
+		}
+		op.Shader = NewShaderPaint(c)
+	}
+}
+
 // setLane returns op with its shader's lane set to v, the shader copied.
 func setLane(op DrawOp, lane int, v float64) DrawOp {
 	if op.Shader.s == nil || lane < 0 || lane >= len(op.Shader.s.Lanes) {

@@ -3,6 +3,8 @@
 package nsgotest
 
 import (
+	"image"
+	"slices"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -63,9 +65,38 @@ var defaultLightPalette = sync.OnceValue(func() *core.Palette {
 })
 
 func resolveStandaloneDrawing(d *core.Drawing) *core.Drawing {
+	d = packDrawingPixels(d)
 	if d == nil || !driver.DrawingHasDeferredColors(d) || len(d.ViewPaints) != 0 {
 		return d
 	}
 	p := defaultLightPalette()
 	return driver.PaintDrawing(d, &driver.PaintStyle{}, p.Text, (*standalonePaletteLookup)(p))
+}
+
+// packDrawingPixels returns d with the Pixels of its images and its shaders' images packed, as platforms expect them: Render bypasses core, which packs them otherwise.
+func packDrawingPixels(d *core.Drawing) *core.Drawing {
+	if d == nil || len(d.Images) == 0 && !d.Shaded() {
+		return d
+	}
+	copies := map[*image.RGBA]*image.RGBA{}
+	pack := func(img *core.ImageSource) {
+		from := img.Pixels
+		if from == nil || driver.Packed(from) {
+			return
+		}
+		if copies[from] == nil {
+			copies[from] = driver.CopyPixels(from)
+		}
+		img.Pixels = copies[from]
+	}
+	out := *d
+	out.Images = slices.Clone(d.Images)
+	for i := range out.Images {
+		pack(&out.Images[i])
+	}
+	if out.Shaded() {
+		out.Ops = slices.Clone(d.Ops)
+		driver.EachShaderImage(&out, pack)
+	}
+	return &out
 }

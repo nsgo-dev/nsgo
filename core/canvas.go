@@ -424,39 +424,11 @@ func (t *Tree) pickDrawingScales(d *Drawing) {
 		}
 	}
 	if d.Shaded() {
-		eachShaderImage(d, func(img *ImageSource) {
+		driver.EachShaderImage(d, func(img *ImageSource) {
 			if img.Scales != 0 {
 				*img = t.pickScale(*img)
 			}
 		})
-	}
-}
-
-// eachShaderImage calls fn with each image the shaders of d's ops read,
-// in copies of the shaders that d's ops then name: ops sharing a shader
-// (SetShader) share its copy.
-func eachShaderImage(d *Drawing, fn func(*ImageSource)) {
-	var copies map[*driver.Shader]*driver.Shader
-	for i := range d.Ops {
-		op := &d.Ops[i]
-		from := driver.PaintShader(op.Shader)
-		if from == nil || len(from.Images) == 0 {
-			continue
-		}
-		c := copies[from]
-		if c == nil {
-			s := *from
-			s.Images = slices.Clone(s.Images)
-			for j := range s.Images {
-				fn(&s.Images[j])
-			}
-			if copies == nil {
-				copies = map[*driver.Shader]*driver.Shader{}
-			}
-			c = &s
-			copies[from] = c
-		}
-		op.Shader = driver.NewShaderPaint(c)
 	}
 }
 
@@ -471,7 +443,7 @@ func (t *Tree) refuseDrawingImagesOwner(owner *Scope, d *Drawing) {
 		t.refuseImageOwner(owner, &d.Images[i])
 	}
 	if d.Shaded() {
-		eachShaderImage(d, func(img *ImageSource) { t.refuseImageOwner(owner, img) })
+		driver.EachShaderImage(d, func(img *ImageSource) { t.refuseImageOwner(owner, img) })
 	}
 }
 
