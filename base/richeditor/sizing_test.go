@@ -278,7 +278,13 @@ func TestScrollAndContentSizeReachTheApp(t *testing.T) {
 	var ref richeditor.Ref
 	var events []core.ScrollEvent
 	var sizes []core.Size
-	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+	var app *nsgotest.App
+	offset := func() (at core.Points) {
+		app.Post(func() { at = ref.ScrollOffset().Y })
+		app.Settle()
+		return at
+	}
+	app = nsgotest.Start(t, func(*core.Scope) core.Node {
 		return sized(s, "rich", core.Style{Width: core.Pt(300), Height: core.Pt(100)}, func(v *richeditor.View) {
 			v.Ref = &ref
 			v.Styles.Content = core.Style{Padding: core.Symmetric(10, 15)}
@@ -292,8 +298,8 @@ func TestScrollAndContentSizeReachTheApp(t *testing.T) {
 	}
 	app.ScrollTo("id:rich-editor-scroll", core.Point{Y: 50})
 	app.Settle()
-	if len(events) == 0 || events[len(events)-1].Offset.Y != 50 || events[len(events)-1].ContentSize.Height != 420 || ref.ScrollOffset() != (core.Point{Y: 50}) {
-		t.Fatalf("events %+v, offset %v", events, ref.ScrollOffset())
+	if len(events) == 0 || events[len(events)-1].Offset.Y != 50 || events[len(events)-1].ContentSize.Height != 420 || offset() != 50 {
+		t.Fatalf("events %+v, offset %v", events, offset())
 	}
 	if len(sizes) != 1 {
 		t.Fatalf("scrolling reported sizes %v", sizes)
@@ -305,8 +311,8 @@ func TestScrollAndContentSizeReachTheApp(t *testing.T) {
 		ref.ScrollTo(core.Point{Y: 450}, false)
 	})
 	app.Settle()
-	if got := app.Find("id:rich-editor-scroll").Offset.Y; got != 450 || ref.ScrollOffset().Y != 450 {
-		t.Fatalf("scrolled to %v (%v), want 450", got, ref.ScrollOffset())
+	if got := app.Find("id:rich-editor-scroll").Offset.Y; got != 450 || offset() != 450 {
+		t.Fatalf("scrolled to %v (%v), want 450", got, offset())
 	}
 	app.Post(func() { ref.ScrollTo(core.Point{Y: 1e6}, false) })
 	app.Settle()
@@ -480,7 +486,9 @@ func TestTouchHandleFollowsTheFingerAsThePageScrolls(t *testing.T) {
 	down := core.Point{X: handle.Size.Width / 2, Y: handle.Size.Height / 2}
 	finger := app.Touch("id:rich-editor-selection-handle-end", down)
 	// Past the page's bottom edge, where each move scrolls it on.
-	to := func(y float64) core.Point { return core.Point{X: down.X, Y: down.Y + core.Points(y-caret.Y-caret.Height/2)} }
+	to := func(y float64) core.Point {
+		return core.Point{X: down.X, Y: down.Y + core.Points(y-caret.Y-caret.Height/2)}
+	}
 	for i := range 6 {
 		finger.Move(to(140 + float64(i)))
 	}

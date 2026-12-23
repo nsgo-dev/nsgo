@@ -37,6 +37,10 @@ func richEditorDemo(cx *core.Scope) core.Node {
 	if err != nil {
 		return core.Text{Content: err.Error()}
 	}
+	reply, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: richeditor.StarterKit(richeditor.StarterOptions{})})
+	if err != nil {
+		return core.Text{Content: err.Error()}
+	}
 	rev := core.NewSignal(cx, 0)
 	stop := session.Subscribe(func(*richeditor.State, []*richeditor.Transaction) { rev.Update(func(n int) int { return n + 1 }) })
 	cx.Cleanup(stop)
@@ -223,6 +227,11 @@ func richEditorDemo(cx *core.Scope) core.Node {
 		core.VStack(
 			core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
 			editor,
+		),
+		// Without a height it grows with its text, up to its MaxHeight.
+		core.VStack(
+			core.Style{FlexShrink: core.NoShrink, CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
+			uirich.View{Editor: reply, TestID: "rich-reply", Label: tr.RichPlaceholder(), Placeholder: tr.RichPlaceholder(), Style: core.Style{MaxHeight: core.Pt(120)}},
 		),
 		mentions,
 		handle,

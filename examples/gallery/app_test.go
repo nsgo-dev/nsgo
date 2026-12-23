@@ -2143,7 +2143,7 @@ func TestRichEditorDemo(t *testing.T) {
 	app.Find("id:rich-editor-content >> text:Release notes")
 	app.Find("role:toolbar Formatting")
 	app.Press("id:rich-editor-content >> text:Release notes")
-	app.Type("role:textbox", " @al")
+	app.Type("id:rich >> role:textbox", " @al")
 	app.Find("role:menuitem >> nth=0")
 	app.Key("enter")
 	if app.Exists("role:menuitem") {
@@ -2180,11 +2180,34 @@ func TestRichEditorDemoOnPhones(t *testing.T) {
 	app := startPhone(t)
 	openPhone(app, "RichEditor")
 	app.Find("id:rich-editor-content >> text:Release notes")
-	app.Find("id:rich-editor-content")
+	app.Find("id:rich >> id:rich-editor-content")
 	app.Press("id:rich-editor-content >> text:Release notes")
-	app.Type("role:textbox", "!")
+	app.Type("id:rich >> role:textbox", "!")
 	if !strings.Contains(strings.Join(app.Texts(), "\n"), "!") {
 		t.Fatal("what was typed does not show")
+	}
+}
+
+func TestRichEditorDemoGrowsWithItsText(t *testing.T) {
+	app := startDesktop(t)
+	open(app, "RichEditor")
+	height := func() core.Points { return app.Find("id:rich-reply").Frame.Size.Height }
+	empty := height()
+	app.Press("id:rich-reply >> id:rich-editor-content")
+	app.Type("id:rich-reply >> role:textbox", "one")
+	if got := height(); got != empty || got > 60 {
+		t.Fatalf("one line is %v tall, empty %v", got, empty)
+	}
+	app.Key("enter")
+	app.Type("id:rich-reply >> role:textbox", "two")
+	if got := height(); got <= empty {
+		t.Fatalf("two lines are %v tall, one %v", got, empty)
+	}
+	for range 6 {
+		app.Key("enter")
+	}
+	if got := height(); got != 120 {
+		t.Fatalf("eight lines are %v tall, want the 120 it stops at", got)
 	}
 }
 
