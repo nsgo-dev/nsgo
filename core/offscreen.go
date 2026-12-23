@@ -249,7 +249,7 @@ func (o *OffscreenImage) Release() {
 // drawingFramesStale reports whether d draws pixels that prev holds no copy of, which copyDrawingFrames would copy.
 func drawingFramesStale(d *Drawing, prev map[pixelKey]*image.RGBA) bool {
 	stale := func(img ImageSource) bool {
-		return img.Pixels != nil && !img.Pixels.Rect.Empty() && prev[pixelKey{img.Pixels, img.Version}] == nil
+		return img.Pixels != nil && !img.Pixels.Rect.Empty() && !(img.Frozen && driver.Packed(img.Pixels)) && prev[pixelKey{img.Pixels, img.Version}] == nil
 	}
 	if slices.ContainsFunc(d.Images, stale) {
 		return true
@@ -263,7 +263,7 @@ func drawingFramesStale(d *Drawing, prev map[pixelKey]*image.RGBA) bool {
 	})
 }
 
-// copyDrawingFrames returns d with any Pixels image sources copied once per (buffer, version), reusing entries from prev for unchanged frames.
+// copyDrawingFrames returns d with any Pixels image sources copied once per (buffer, version), reusing entries from prev for unchanged frames. A frozen, packed buffer is drawn itself.
 func copyDrawingFrames(d *Drawing, prev map[pixelKey]*image.RGBA) (*Drawing, map[pixelKey]*image.RGBA) {
 	hasImgPixels := slices.ContainsFunc(d.Images, func(img ImageSource) bool { return img.Pixels != nil })
 	hasShaderPixels := d.Shaded() && slices.ContainsFunc(d.Ops, func(op driver.DrawOp) bool {
@@ -282,6 +282,9 @@ func copyDrawingFrames(d *Drawing, prev map[pixelKey]*image.RGBA) (*Drawing, map
 	}
 	frames := map[pixelKey]*image.RGBA{}
 	frame := func(img *ImageSource) {
+		if img.Frozen && driver.Packed(img.Pixels) {
+			return
+		}
 		k := pixelKey{img.Pixels, img.Version}
 		c := frames[k]
 		if c == nil {

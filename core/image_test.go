@@ -291,6 +291,55 @@ func TestCanvasCopiesThePixelsItDraws(t *testing.T) {
 	}
 }
 
+func TestCanvasDrawsFrozenPixelsThemselves(t *testing.T) {
+	prog := MustCompileShader(testShader)
+	frame := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	sub := frame.SubImage(image.Rect(1, 1, 3, 3)).(*image.RGBA)
+	src := ImageSource{Pixels: frame, Version: 1, Frozen: true}
+	draw := func(d *Drawing, _ Size) {
+		d.DrawImageIn(src, 0, 0, 10, 10)
+		d.DrawImageIn(ImageSource{Pixels: sub, Version: 1, Frozen: true}, 0, 0, 10, 10)
+		d.DrawShader(prog.Paint(nil, src), 0, 0, 10, 10)
+	}
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		return Group{Canvas{Style: Style{Height: Pt(40)}, Draw: draw}, Canvas{Style: Style{Height: Pt(40)}, Draw: draw}}
+	})
+	canvases := 0
+	for _, it := range h.commit().Items {
+		if it.Kind != driver.ItemCanvas {
+			continue
+		}
+		canvases++
+		images := 0
+		for i := range it.Drawing.Ops {
+			op := &it.Drawing.Ops[i]
+			if s := driver.PaintShader(op.Shader); s != nil {
+				if s.Images[0].Pixels != frame {
+					t.Error("a shader reads a copy, want the frozen buffer itself")
+				}
+				continue
+			}
+			if op.Kind != driver.DrawImage {
+				continue
+			}
+			got := it.Drawing.Image(op).Pixels
+			if images == 0 && got != frame {
+				t.Error("drew a copy, want the frozen buffer itself")
+			}
+			if images == 1 && (got == sub || got.Rect != image.Rect(0, 0, 2, 2)) {
+				t.Errorf("drew %v, want a packed copy of the frozen sub-image", got.Rect)
+			}
+			images++
+		}
+		if images != 2 {
+			t.Errorf("drew %d images, want 2", images)
+		}
+	}
+	if canvases != 2 {
+		t.Errorf("sent %d canvases, want 2", canvases)
+	}
+}
+
 func TestImageSizeAnswersPixelsAtOnce(t *testing.T) {
 	var got []string
 	var root *Scope

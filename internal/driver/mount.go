@@ -1900,7 +1900,7 @@ type ImageSource struct {
 	Compressed *CompressedImage
 	// Pixels, when set, is the image itself, premultiplied as image.RGBA is: nothing loads or decodes, and the view fires no load events and fades nothing in. The core copies it when the commit that carries a new Pixels or Version runs, so the app may write the next frame into the same buffer from then on, from its next RequestAnimationFrame callback for one. Without Size it measures its pixels in points. An Image's Source, a canvas's images and a Shader's Images take pixels; a Placeholder, which shows while a source loads, ignores them.
 	Pixels *image.RGBA
-	// Frozen promises the app never writes Pixels again, as for a decoded image it caches: the core then sends the buffer itself instead of a copy each time a view mounts it, unless its rows need packing at the origin.
+	// Frozen promises the app never writes Pixels again, as for a decoded image it caches: the core then sends the buffer itself instead of a copy each time a view mounts it or a canvas draws it, unless its rows need packing at the origin.
 	Frozen bool
 	// Offscreen, when set, is a recorded 2D drawing that platforms render once into a retained offscreen surface keyed by (ID, Version) and reuse across frames without re-executing its drawing operations. Like Pixels, it loads nothing and fires no load events.
 	Offscreen *OffscreenCanvas
