@@ -36,7 +36,7 @@ func (s MediaSupport) String() string {
 // mediaSupport caches CanPlayMedia's answers by the type's canonical spelling, as probing can start a player.
 var mediaSupport sync.Map
 
-// CanPlayMedia reports whether Video and audio's players can play media of mimeType, such as video/mp4 or video/webm; codecs="vp9,opus", as a browser's canPlayType does. GStreamer answers on Linux, Media Foundation on Windows, AVFoundation on Apple platforms and the browser on the web; elsewhere every well-formed type is MediaMaybe. A malformed type is MediaUnsupported. It may load libraries and start a player, so call it off the hot path; answers are kept for the process.
+// CanPlayMedia reports whether Video and audio's players can play media of mimeType, such as video/mp4 or video/webm; codecs="vp9,opus", as a browser's canPlayType does. GStreamer answers on Linux, Media Foundation on Windows, AVFoundation on Apple platforms, the browser on the web and MediaCodecList's decoders on Android; elsewhere every well-formed type is MediaMaybe. A malformed type is MediaUnsupported. It may load libraries and start a player, so call it off the hot path; answers are kept for the process.
 func CanPlayMedia(mimeType string) MediaSupport {
 	t, ok := parseMediaType(mimeType)
 	if !ok {
@@ -55,7 +55,7 @@ func CanPlayMedia(mimeType string) MediaSupport {
 	return s
 }
 
-// MediaDecoders names what decodes media of mimeType for Video and audio's players, for an app's diagnostics. Linux names GStreamer's decoders of each codec in the type's codecs parameter, in the order it tries them, and none for a type without codecs. The other platforms do not say which decoder they pick, so they name their player: "mediafoundation" on Windows, "avfoundation" on Apple platforms and "browser" on the web. It is empty for a type CanPlayMedia answers MediaUnsupported, and on Android. Like CanPlayMedia, call it off the hot path.
+// MediaDecoders names what decodes media of mimeType for Video and audio's players, for an app's diagnostics. Linux names GStreamer's decoders of each codec in the type's codecs parameter, in the order it tries them, and Android MediaCodecList's, in the order MediaPlayer tries them; both name none for a type without codecs. The other platforms do not say which decoder they pick, so they name their player: "mediafoundation" on Windows, "avfoundation" on Apple platforms and "browser" on the web. It is empty for a type CanPlayMedia answers MediaUnsupported. Like CanPlayMedia, call it off the hot path.
 func MediaDecoders(mimeType string) []string {
 	if CanPlayMedia(mimeType) == MediaUnsupported {
 		return nil

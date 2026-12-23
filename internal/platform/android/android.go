@@ -176,6 +176,8 @@ const (
 	msgAssetPacks = 55
 	// msgImageDecodeReply answers extImageDecode: its request ID, an error ("" for none), the image's upright size, then the decoded pixels' width, height and row stride and their premultiplied RGBA rows, none for a probe (imagedecode.go). It comes in bulk fragments when it is longer than one.
 	msgImageDecodeReply = 56
+	// msgDecodersReply answers extDecoders: its request ID, an error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes (mediasupport.go).
+	msgDecodersReply = 57
 )
 
 // Extended Go-to-Java message kinds, the sub-kind byte of a msgExtended message, kept in sync with Protocol.java's EXT_* constants (TestJavaExtendedKindsMatchGo). Each is extName = n, with n from 1 up: 0 is never a kind, so a msgExtended message whose sub-kind was left out is refused rather than read as one.
@@ -234,6 +236,8 @@ const (
 	extAssetPacks = 30
 	// extImageDecode asks the runtime's ImageDecoder (ImageDecode.java) to decode or probe an image for core.DecodeImage and core.ProbeImage: request ID, flags (probe, from a file), maximum edge, maximum source pixels, then the file's path or the image's bytes, answered by msgImageDecodeReply (imagedecode.go).
 	extImageDecode = 31
+	// extDecoders asks the runtime for MediaCodecList's decoders (Decoders.java) for core.CanPlayMedia and core.MediaDecoders: request ID, answered by msgDecodersReply (mediasupport.go).
+	extDecoders = 32
 	// extDownload carries a process-wide background download command as JSON, which NsgoEngine hands to BackgroundDownloadService.
 	extDownload = 5
 	// extGPUFrame submits an off-commit 3D GPU frame to GpuView.java, gpu.go's encoding.
@@ -520,6 +524,7 @@ func connect(opts Options) *surface {
 	})
 	videoFrames.surface.Store(s)
 	imageDecodes.surface.Store(s)
+	decoderLists.surface.Store(s)
 	driver.ConnectDownloads(func(command driver.DownloadCommand) error {
 		msg := marshalDownloadCommandJSON(command)
 		err := s.sendExtended(extDownload, func(w *writer) { w.buf = append(w.buf, msg...) })
@@ -976,6 +981,8 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 			deliverVideoFrame(slices.Clone(payload))
 		case msgImageDecodeReply:
 			deliverImageDecode(payload)
+		case msgDecodersReply:
+			deliverDecoders(payload)
 		case msgAssetPacks:
 			playPacks.report(payload)
 		case msgGPUEvent:

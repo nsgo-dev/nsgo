@@ -195,6 +195,8 @@ final class Protocol {
                 return true;
             case EXT_IMAGE_DECODE:
                 return true;
+            case EXT_DECODERS:
+                return true;
             default:
                 return false;
         }
@@ -332,6 +334,8 @@ final class Protocol {
     static final int ASSET_PACKS_FETCH = 1;
     /** Asks ImageDecoder (ImageDecode) to decode or probe an image for core.DecodeImage and core.ProbeImage: request ID, flags (probe, from a file), maximum edge, maximum source pixels, then the file's path or the image's bytes, answered by IMAGE_DECODE_REPLY. */
     static final int EXT_IMAGE_DECODE = 31;
+    /** Asks for MediaCodecList's decoders (Decoders) for core.CanPlayMedia and core.MediaDecoders: request ID, answered by DECODERS_REPLY. */
+    static final int EXT_DECODERS = 32;
 
     // Engine protocol version handshake constants (kept in sync with handshake.go).
     static final int PROTOCOL_VERSION = 2;
@@ -369,11 +373,13 @@ final class Protocol {
     static final long FEAT_WORD_BREAK = 1L << 17;
     /** Reads EXT_IMAGE_DECODE and answers with IMAGE_DECODE_REPLY (featImageDecode in handshake.go). */
     static final long FEAT_IMAGE_DECODE = 1L << 18;
+    /** Reads EXT_DECODERS and answers with DECODERS_REPLY (featDecoders in handshake.go). */
+    static final long FEAT_DECODERS = 1L << 19;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
             | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT | FEAT_KEYFRAME_FRAME_RATE
-            | FEAT_WORD_BREAK | FEAT_IMAGE_DECODE;
+            | FEAT_WORD_BREAK | FEAT_IMAGE_DECODE | FEAT_DECODERS;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -655,6 +661,8 @@ final class Protocol {
     static final int ASSET_PACKS = 55;
     /** Answers EXT_IMAGE_DECODE: request ID, error ("" for none), upright width and height, then the pixels' width, height and row stride and their premultiplied RGBA rows, none for a probe (ImageDecode, imagedecode.go); in bulk fragments when longer than one. */
     static final int IMAGE_DECODE_REPLY = 56;
+    /** Answers EXT_DECODERS: request ID, error ("" for none), then MediaCodecList's decoders, each a name and the MediaCodec types it decodes (Decoders, mediasupport.go). */
+    static final int DECODERS_REPLY = 57;
 
     // MemoryPressure levels, matching driver.MemoryPressure.
     static final int MEMORY_PRESSURE_WARNING = 1;

@@ -1562,6 +1562,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                                 case Protocol.EXT_IMAGE_DECODE:
                                     ImageDecode.handle(payload, 1, reply -> engine.write(Protocol.IMAGE_DECODE_REPLY, reply));
                                     return true;
+                                case Protocol.EXT_DECODERS:
+                                    Decoders.handle(message.readInt(), reply -> engine.write(Protocol.DECODERS_REPLY, reply));
+                                    return true;
                                 case Protocol.EXT_AGE_SIGNALS:
                                     AgeSignals.handle(appContext, Arrays.copyOfRange(payload, 1, payload.length),
                                             report -> engine.write(Protocol.AGE_SIGNALS_REPLY, report));
