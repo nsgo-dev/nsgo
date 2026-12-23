@@ -10,8 +10,8 @@ import (
 )
 
 func TestHoverAtCarriesHeldButton(t *testing.T) {
-	if target := nsgotest.Target(); target != "" && target != "macos" {
-		t.Skip("checks AppKit's scripted drag against headless input")
+	if target := nsgotest.Target(); target != "" && target != "macos" && target != "windows" && target != "linux" {
+		t.Skip("checks desktop scripted drag against headless input")
 	}
 	type move struct {
 		view   string
@@ -44,7 +44,7 @@ func TestHoverAtCarriesHeldButton(t *testing.T) {
 			t.Fatalf("moves = %v, want %v", moves, want)
 		}
 	}
-	for _, b := range []core.MouseButton{core.MouseButtonLeft, core.MouseButtonRight} {
+	for _, b := range []core.MouseButton{core.MouseButtonLeft, core.MouseButtonRight, core.MouseButtonMiddle, core.MouseButtonBack, core.MouseButtonForward} {
 		app.MouseDownAt("drag", core.Point{X: 120, Y: 120}, b)
 		hover(b)
 		app.MouseUpAt("drag", core.Point{X: 250, Y: 250}, b)
@@ -53,6 +53,13 @@ func TestHoverAtCarriesHeldButton(t *testing.T) {
 		}
 		hover(core.MouseButtonNone)
 	}
+	app.MouseDownAt("drag", core.Point{X: 120, Y: 120}, core.MouseButtonRight)
+	app.MouseDownAt("drag", core.Point{X: 120, Y: 120}, core.MouseButtonLeft)
+	hover(core.MouseButtonLeft)
+	app.MouseUpAt("drag", core.Point{X: 250, Y: 250}, core.MouseButtonLeft)
+	hover(core.MouseButtonRight)
+	app.MouseUpAt("drag", core.Point{X: 250, Y: 250}, core.MouseButtonRight)
+	hover(core.MouseButtonNone)
 	app.MouseDown("drag", core.MouseButtonLeft)
 	app.BlurWindow()
 	hover(core.MouseButtonNone)

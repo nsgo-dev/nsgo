@@ -656,10 +656,6 @@ func (w *window) listensTouches() bool {
 	return false
 }
 
-// mouseButtons are a pointer state's button bits: GDK's second button is
-// the middle one, and it has none for back and forward.
-var mouseButtons = [5]uint32{gdkButton1, gdkButton3, gdkButton2}
-
 // mouseMoved reports the pointer's move to the views under it that
 // follow moves, innermost first.
 func (w *window) mouseMoved(mods driver.Modifiers) {

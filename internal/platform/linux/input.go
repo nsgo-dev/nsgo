@@ -427,6 +427,13 @@ func motionCallback(controller uintptr, x, y float64, data uintptr) {
 		state = gtkEventControllerGetCurrentEventState(controller)
 		w.noteDevice(gtkEventControllerGetCurrentEvent(controller), at)
 	}
+	w.motionAt(at, state)
+}
+
+func (w *window) motionAt(at driver.Point, state uint32) {
+	if w.ignoreTestInput() || lockedPointer.owner == w {
+		return
+	}
 	w.aux.Move(at)
 	w.movePointer(at, state)
 	if w.barDrag == nil {

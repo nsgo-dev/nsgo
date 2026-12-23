@@ -28,6 +28,8 @@ type testSurface struct {
 	held map[uintptr]bool
 	// heldCodes are the physical positions KeyCodeDown holds, with the virtual keys of each; the window's thread reads and writes it.
 	heldCodes map[string]heldCode
+	// heldButtons are the Win32 MK_* bits of the mouse buttons MouseDown holds; the window's thread reads and writes it.
+	heldButtons uintptr
 }
 
 // heldCode is a position KeyCodeDown holds: the virtual key the window hears for it, the one GetKeyState reads for both sides of a modifier, and its sided virtual key, which GetKeyState reads for that side alone.
@@ -246,50 +248,46 @@ func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods d
 
 func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton, mods driver.Modifiers, down bool) error {
 	var msg uintptr
-	var wParam uintptr
-	if mods.Shift {
-		wParam |= 0x0004 // MK_SHIFT
-	}
-	if mods.Control {
-		wParam |= 0x0008 // MK_CONTROL
-	}
+	var hiWord uint16
 	switch button {
 	case driver.MouseButtonLeft:
 		if down {
-			msg, wParam = wmLButtonDown, wParam|mkLButton
+			msg = wmLButtonDown
 		} else {
 			msg = wmLButtonUp
 		}
 	case driver.MouseButtonRight:
 		if down {
-			msg, wParam = wmRButtonDown, wParam|mkRButton
+			msg = wmRButtonDown
 		} else {
 			msg = wmRButtonUp
 		}
 	case driver.MouseButtonMiddle:
 		if down {
-			msg, wParam = wmMButtonDown, wParam|mkMButton
+			msg = wmMButtonDown
 		} else {
 			msg = wmMButtonUp
 		}
 	case driver.MouseButtonBack:
+		hiWord = 1
 		if down {
-			msg, wParam = wmXButtonDown, wParam|mkXButton1|(1<<16)
+			msg = wmXButtonDown
 		} else {
 			msg = wmXButtonUp
-			wParam = 1 << 16
 		}
 	case driver.MouseButtonForward:
+		hiWord = xButtonForward
 		if down {
-			msg, wParam = wmXButtonDown, wParam|mkXButton2|(xButtonForward<<16)
+			msg = wmXButtonDown
 		} else {
 			msg = wmXButtonUp
-			wParam = xButtonForward << 16
 		}
 	default:
 		return fmt.Errorf("unsupported mouse button %s", button)
 	}
 	t.scripted(func() {
+		t.heldButtons, _ = updateWinHeldButtons(t.heldButtons, button, down)
+		wParam := winMouseWParam(t.heldButtons, mods.Shift || t.holds(vkShift), mods.Control || t.holds(vkControl), hiWord)
 		var saved [256]byte
 		hostGetKeyboardState.Call(uintptr(unsafe.Pointer(&saved)))
 		state := saved
@@ -313,6 +311,8 @@ func (t *testSurface) BlurWindow() error {
 	t.onMain(func() {
 		t.w.releaseKeys()
 		if !hasActiveWinValueDrag() {
+			t.heldButtons = 0
+			t.w.held &^= winAllMouseButtonBits
 			t.w.releaseMouseButtons()
 		}
 	})
@@ -496,7 +496,10 @@ func (t *testSurface) Hover(at driver.Point) error {
 		})
 		return nil
 	}
-	t.send(wmMouseMove, 0, at)
+	t.scripted(func() {
+		wParam := winMouseWParam(t.heldButtons, t.holds(vkShift), t.holds(vkControl), 0)
+		hostSendMessage.Call(t.w.hwnd, wmMouseMove, wParam, t.lParam(at))
+	})
 	return nil
 }
 

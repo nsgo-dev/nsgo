@@ -38,6 +38,8 @@ type testSurface struct {
 	heldNames map[uint32]bool
 	// heldCodes are the physical positions KeyCodeDown holds, with the keyval and name each went down with.
 	heldCodes map[string]heldPosition
+	// heldButtons are the pointer-state bits of the mouse buttons MouseDown holds; the GTK loop thread reads and writes it.
+	heldButtons uint32
 }
 
 // heldPosition is a position KeyCodeDown holds: the keyval and key name it went down with, which its up carries again.
@@ -169,7 +171,11 @@ func (t *testSurface) RightClick(at driver.Point) error {
 
 // MouseDown implements testhost.MouseButtonSurface for all five mouse buttons.
 func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error {
+	if _, ok := scriptedButtonBit(button); !ok {
+		return fmt.Errorf("unsupported mouse button %s", button)
+	}
 	t.scripted(func() {
+		t.heldButtons, _ = updateScriptedButtonMask(t.heldButtons, button, true)
 		t.w.engine.InputModality(driver.ModalityPointer)
 		t.w.pressAux(button, 0, at)
 		t.w.mouseButtonDown(button, at, mods)
@@ -179,7 +185,11 @@ func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods
 
 // MouseUp implements testhost.MouseButtonSurface for all five mouse buttons.
 func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods driver.Modifiers) error {
+	if _, ok := scriptedButtonBit(button); !ok {
+		return fmt.Errorf("unsupported mouse button %s", button)
+	}
 	t.scripted(func() {
+		t.heldButtons, _ = updateScriptedButtonMask(t.heldButtons, button, false)
 		t.w.mouseButtonUp(button, at, mods)
 		t.w.releaseAux(button, 0, at, mods)
 	})
@@ -189,6 +199,8 @@ func (t *testSurface) MouseUp(at driver.Point, button driver.MouseButton, mods d
 // BlurWindow implements testhost.BlurWindowSurface, releasing held keys and mouse buttons as window focus loss does.
 func (t *testSurface) BlurWindow() error {
 	t.onLoop(func() {
+		t.heldButtons = 0
+		t.w.pointerState &^= linuxAllMouseButtonBits
 		t.w.releaseKeys()
 		t.w.aux.Cancel()
 		t.w.releaseMouseButtons()
@@ -361,7 +373,7 @@ func (t *testSurface) Hover(at driver.Point) error {
 			leaveCallback(0, t.w.handle)
 			return
 		}
-		motionCallback(0, float64(at.X), float64(at.Y), t.w.handle)
+		t.w.motionAt(at, scriptedMotionState(t.mods, t.heldButtons))
 	})
 	return nil
 }
