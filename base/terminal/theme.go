@@ -6,8 +6,8 @@ import (
 )
 
 // Theme is the colors of a terminal, which programs may change (OSC 4,
-// 10, 11, 12) until the terminal resets. GhosttyTheme returns Ghostty's
-// themes. A zero color is unset.
+// 10, 11, 12) until the terminal resets. GhosttyTheme and BundledTheme
+// return Ghostty's themes. A zero color is unset.
 type Theme struct {
 	Foreground, Background core.Color
 	// Cursor colors the cursor: the foreground when unset. CursorText

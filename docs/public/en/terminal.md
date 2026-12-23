@@ -32,7 +32,7 @@ return terminal.View{
 
 ## Look and grid size
 
-- `Font`, `Theme` and `DarkTheme` set the font and colors.
+- `Font`, `Theme` and `DarkTheme` set the font and colors. `GhosttyTheme` and `GhosttyThemes` resolve user Ghostty themes ahead of NSGo's embedded catalog, `BundledTheme` and `BundledThemes` read only the embedded catalog, and `ParseGhosttyTheme` parses theme files from app-owned directories.
 - `MinimumContrast: 4.5` keeps text readable on any background.
 - `Padding` and `PaddingColor` set the space around the grid.
 - `Options.Cursor` and `CursorBlink` set the initial cursor; `Terminal.SetCursor` and `Terminal.SetCursorBlink` update them on a running terminal.

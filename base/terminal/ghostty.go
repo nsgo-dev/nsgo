@@ -36,14 +36,47 @@ func GhosttyTheme(name string) (*Theme, error) {
 			return th, err
 		}
 	}
+	th, ok := lookupBundledTheme(name)
+	if !ok {
+		return nil, fmt.Errorf("terminal: Ghostty has no theme %q", name)
+	}
+	return th, nil
+}
+
+// BundledTheme returns one of the bundled Ghostty themes this package
+// ships by name, matching case-insensitively without reading Ghostty's
+// user themes directory or filesystem paths. Each call returns a new
+// Theme.
+func BundledTheme(name string) (*Theme, error) {
+	if name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		return nil, fmt.Errorf("terminal: %q names no bundled theme", name)
+	}
+	th, ok := lookupBundledTheme(name)
+	if !ok {
+		return nil, fmt.Errorf("terminal: no bundled theme %q", name)
+	}
+	return th, nil
+}
+
+func lookupBundledTheme(name string) (*Theme, bool) {
 	i := slices.IndexFunc(ghosttyThemes[:], func(t ghosttyTheme) bool { return t.name == name })
 	if i < 0 {
 		i = slices.IndexFunc(ghosttyThemes[:], func(t ghosttyTheme) bool { return strings.EqualFold(t.name, name) })
 	}
 	if i < 0 {
-		return nil, fmt.Errorf("terminal: Ghostty has no theme %q", name)
+		return nil, false
 	}
-	return ghosttyThemes[i].theme(), nil
+	return ghosttyThemes[i].theme(), true
+}
+
+// BundledThemes returns the sorted names of the bundled Ghostty themes
+// this package ships, without reading Ghostty's user themes directory.
+func BundledThemes() []string {
+	names := make([]string, len(ghosttyThemes))
+	for i, t := range ghosttyThemes {
+		names[i] = t.name
+	}
+	return sortThemeNames(names)
 }
 
 // GhosttyThemes returns the names GhosttyTheme takes, sorted: those of the
@@ -61,6 +94,10 @@ func GhosttyThemes() []string {
 			}
 		}
 	}
+	return sortThemeNames(names)
+}
+
+func sortThemeNames(names []string) []string {
 	slices.SortFunc(names, func(a, b string) int {
 		if c := strings.Compare(strings.ToLower(a), strings.ToLower(b)); c != 0 {
 			return c

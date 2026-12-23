@@ -118,6 +118,99 @@ func TestGhosttyTheme(t *testing.T) {
 	}
 }
 
+func TestBundledTheme(t *testing.T) {
+	config := ""
+	if runtime.GOOS != "js" {
+		config = t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", config)
+	}
+
+	mocha, err := BundledTheme("Catppuccin Mocha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mocha.Background != core.RGB(0x1e1e2e) || mocha.Foreground != core.RGB(0xcdd6f4) || mocha.Palette[1] != core.RGB(0xf38ba8) ||
+		mocha.Cursor != core.RGB(0xf5e0dc) || mocha.SelectionText != core.RGB(0x1e1e2e) || !mocha.dark() {
+		t.Errorf("Catppuccin Mocha is %+v", mocha)
+	}
+	if th, err := BundledTheme("catppuccin mocha"); err != nil || *th != *mocha {
+		t.Errorf("names of another case: %+v, %v", th, err)
+	}
+	if th, _ := BundledTheme("Catppuccin Mocha"); th == mocha {
+		t.Error("two calls returned the same theme")
+	}
+	for _, bad := range []string{"", "No Such Theme", "../Dracula", ".", ".."} {
+		if _, err := BundledTheme(bad); err == nil {
+			t.Errorf("%q found a bundled theme", bad)
+		}
+	}
+
+	bundledDracula, err := BundledTheme("Dracula")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := BundledThemes()
+	if !slices.Contains(names, "Catppuccin Latte") || !slices.Contains(names, "Dracula") || len(names) != len(ghosttyThemes) {
+		t.Errorf("BundledThemes = %d names, want %d", len(names), len(ghosttyThemes))
+	}
+	if !slices.Equal(names, GhosttyThemes()) {
+		t.Error("BundledThemes differs from GhosttyThemes when no user themes exist")
+	}
+	names[0] = "Mutated"
+	if got := BundledThemes(); got[0] == "Mutated" {
+		t.Error("BundledThemes returned a shared slice")
+	}
+
+	if runtime.GOOS == "js" {
+		return
+	}
+
+	// User themes in Ghostty's directory must not shadow BundledTheme or appear in BundledThemes.
+	dir := filepath.Join(config, "ghostty", "themes")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Mine"), []byte("background = #102030\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dracula"), []byte("background = #010203\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Broken"), []byte("background = nope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if th, err := GhosttyTheme("Dracula"); err != nil || th.Background != hexColor("#010203") {
+		t.Fatalf("GhosttyTheme(Dracula) = %+v, %v; want user override", th, err)
+	}
+	for _, query := range []string{"Dracula", "dracula"} {
+		th, err := BundledTheme(query)
+		if err != nil {
+			t.Fatalf("BundledTheme(%q) failed: %v", query, err)
+		}
+		if *th != *bundledDracula || th.Background == hexColor("#010203") {
+			t.Errorf("BundledTheme(%q) = %+v, want bundled %+v", query, th, bundledDracula)
+		}
+	}
+	for _, excluded := range []string{"Mine", "Broken", filepath.Join(dir, "Mine"), filepath.Join(dir, "Dracula")} {
+		if _, err := BundledTheme(excluded); err == nil {
+			t.Errorf("BundledTheme(%q) unexpectedly succeeded", excluded)
+		}
+	}
+
+	after := BundledThemes()
+	if len(after) != len(ghosttyThemes) {
+		t.Errorf("BundledThemes with user files = %d names, want %d", len(after), len(ghosttyThemes))
+	}
+	if slices.Contains(after, "Mine") || slices.Contains(after, "Broken") {
+		t.Errorf("BundledThemes included user-only themes")
+	}
+	if len(slices.Compact(slices.Clone(after))) != len(after) {
+		t.Errorf("BundledThemes returned duplicate names")
+	}
+}
+
 func hexColor(s string) core.Color {
 	c, _ := parseHexColor(s)
 	return c
