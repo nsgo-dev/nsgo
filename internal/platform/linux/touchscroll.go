@@ -88,7 +88,7 @@ func (w *window) touchHost() scrollbar.TouchHost[*view] {
 				Content: v.size, Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
 		},
 		Interrupt: w.interruptScroll, Move: w.moveOffset,
-		Blocked: w.panning != nil && w.panning.active || w.blockNative,
+		Blocked: w.panning != nil && w.panning.active || w.blockNative != 0,
 		Begin: func(v *view, braked bool) {
 			if !braked {
 				w.cancelTouches()

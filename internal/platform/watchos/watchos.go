@@ -100,10 +100,11 @@ type surface struct {
 	// focused is the field the system's text input edits.
 	focused *view
 
-	touch   touchState
-	fingers responderTouches
-	crown   crownRouter
-	blocked []*view // the scroll views a touch responder locked (ItemBlockNative)
+	touch     touchState
+	fingers   responderTouches
+	crown     crownRouter
+	blockView *view   // the touch responder blocking scroll views and enclosing pans (ItemBlockNative)
+	blocked   []*view // the scroll views a touch responder locked (ItemBlockNative)
 }
 
 func init() {

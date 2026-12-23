@@ -494,7 +494,10 @@ type surface struct {
 	test *testWindow
 
 	// The gestures in progress.
-	pan             *panTrack
+	pan *panTrack
+	// blockNative is the touch responder keeping enclosing pans from the
+	// touches (ItemBlockNative).
+	blockNative     driver.NodeID
 	pinch, rotation *gestureTrack
 	selecting       *selection
 	selHelper       objc.ID // hidden non-editable NSTextView backing the selection's secondary-click menu
@@ -3240,6 +3243,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if s.hasKeys() {
 				s.window.Send(selMakeFirstResponer, objc.ID(0))
 			}
+			continue
+		case driver.ItemBlockNative:
+			s.setBlockNative(it.ID)
 			continue
 		case driver.ItemInputSource:
 			setInputSource(it.Value)

@@ -98,12 +98,12 @@ func TestTouchMovePreventDefaultSync(t *testing.T) {
 	}
 
 	// ItemBlockNative still blocks touchmove even on a plain view or axis-locked pan.
-	s.touch.blocked = true
+	s.touch.blocked = 1
 	if !dispatchTouchMove(plain.el) {
-		t.Error("touchmove was not prevented while s.touch.blocked is true")
+		t.Error("touchmove was not prevented while s.touch.blocked is non-zero")
 	}
 	if !dispatchTouchMove(axisPan.el) {
-		t.Error("touchmove on axis-locked pan was not prevented while s.touch.blocked is true")
+		t.Error("touchmove on axis-locked pan was not prevented while s.touch.blocked is non-zero")
 	}
-	s.touch.blocked = false
+	s.touch.blocked = 0
 }

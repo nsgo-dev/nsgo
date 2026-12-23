@@ -751,9 +751,9 @@ type App struct {
 	// voice is the per-app fake full-duplex voice backend for headless tests (voice.go).
 	voice *fakeVoice
 
-	// blocked is set while the touch responder keeps native drags from
-	// starting (ItemBlockNative).
-	blocked bool
+	// blockedBy is the node ID of the touch responder keeping native
+	// drags and enclosing pans from starting or continuing (ItemBlockNative).
+	blockedBy driver.NodeID
 	// nextFingerID numbers fingers put down by Touch, starting at 1.
 	nextFingerID int
 	// fingers holds the fingers Touch currently has down, in the order they went down.

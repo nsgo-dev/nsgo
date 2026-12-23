@@ -4462,8 +4462,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private String fingers = "";
     /** Listening paths retained until the last finger lifts, including a former finger's responder. */
     private final LinkedHashSet<Node> touchViews = new LinkedHashSet<>();
-    /** Whether the runtime itself is stopping the scroll views, for the touch responder. */
+    /** Whether the runtime itself is stopping scroll views and enclosing pans for the touch responder. */
     private boolean blockingNative;
+    /** Node ID of the touch responder currently blocking native scroll views and enclosing pans (ITEM_BLOCK_NATIVE). */
+    private int blockNativeId;
 
     /**
      * Reports the fingers of e as EventTouch while a node listens: each as
@@ -5728,11 +5730,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
             case Protocol.ITEM_BLOCK_NATIVE:
-                // The touch responder stops the scroll views around it.
-                if (n != null && n.view.getParent() != null) {
-                    blockingNative = true;
-                    n.view.getParent().requestDisallowInterceptTouchEvent(true);
-                    blockingNative = false;
+                // The touch responder stops the scroll views and enclosing pans around it.
+                blockNativeId = n != null ? n.id : 0;
+                if (n != null) {
+                    gestures.blockBy(n.id);
+                    if (n.view.getParent() != null) {
+                        blockingNative = true;
+                        n.view.getParent().requestDisallowInterceptTouchEvent(true);
+                        blockingNative = false;
+                    }
                 }
                 break;
             case Protocol.ITEM_KEYMAP: {
@@ -9543,9 +9549,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 return;
             }
-            // A descendant, such as a scroll view, took the touch first.
+            // A descendant, such as a scroll view or blocking responder, took the touch first.
             if (disallow && !gestures.claiming) touchesTaken();
-            if (disallow && node != null && !gestures.claiming) gestures.lost(node, false);
+            if (disallow && node != null && !gestures.claiming) gestures.lost(node, blockingNative);
             super.requestDisallowInterceptTouchEvent(disallow);
         }
 
@@ -9768,6 +9774,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         void reset() {
             candidates.clear();
             collecting = true;
+            blockNativeId = 0;
             pan = pinch = rotation = null;
             panState = rotationState = 0;
             panTookPress = pinchTookPress = rotationTookPress = false;
@@ -9855,6 +9862,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
         private void trackPan(MotionEvent e, int action) {
             if (pan == null || panState < 0) return;
+            if (blockNativeId != 0 && pan.id != blockNativeId) {
+                lost(pan, true);
+                return;
+            }
             int i = e.findPointerIndex(panPointer);
             boolean lifted = action == MotionEvent.ACTION_UP
                     || action == MotionEvent.ACTION_POINTER_UP && e.getPointerId(e.getActionIndex()) == panPointer;
@@ -10096,6 +10107,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
         void forget(Node n) {
             if (n == null) return;
+            if (n.id == blockNativeId) blockNativeId = 0;
             if (n == pan) {
                 pan = null;
                 panState = -1;
@@ -10372,6 +10384,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             getLocationInWindow(root);
             n.view.getLocationInWindow(at);
             return new float[] {(d.getFocusX() - at[0] + root[0]) / density, (d.getFocusY() - at[1] + root[1]) / density};
+        }
+
+        /** Stops any pending or active pan not owned by the blocking touch responder. */
+        void blockBy(int responderId) {
+            if (responderId != 0 && pan != null && pan.id != responderId) {
+                lost(pan, true);
+            }
         }
 
         /**

@@ -444,6 +444,16 @@ func gateMoved(self objc.ID, _ objc.SEL, _, _ objc.ID) {
 	if state != statePossible && state != stateBegan && state != stateChanged {
 		return
 	}
+	if g.view != nil && g.view.surface != nil {
+		if bv := g.view.surface.fingers.blockView; bv != nil && bv != g.view {
+			if state == statePossible {
+				self.Send(selSetState, stateFailed)
+			} else {
+				self.Send(selSetState, stateCancelled)
+			}
+			return
+		}
+	}
 	at := objc.Send[apple.CGPoint](g.finger, selLocationInView, objc.ID(0))
 	d := driver.Point{X: driver.Points(at.X - g.start.X), Y: driver.Points(at.Y - g.start.Y)}
 	now := objc.Send[float64](g.finger, selTimestamp)

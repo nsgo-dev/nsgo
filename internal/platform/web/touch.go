@@ -18,8 +18,8 @@ import (
 type fingers struct {
 	geometry driver.TouchTracker
 	down     []driver.Touch
-	blocked  bool  // the responder stops the browser's scrolling
-	handled  []int // touch identifiers started in a touch-handling view
+	blocked  driver.NodeID // the responder stopping browser scrolling and enclosing pans
+	handled  []int         // touch identifiers started in a touch-handling view
 }
 
 func (s *surface) listenTouches(ls *listeners) {
@@ -88,7 +88,7 @@ func (s *surface) touchEnd(e js.Value) {
 }
 
 func (s *surface) shouldPreventTouchMove(e js.Value) bool {
-	if s.touch.blocked || len(s.touch.handled) > 0 {
+	if s.touch.blocked != 0 || len(s.touch.handled) > 0 {
 		return true
 	}
 	if touches := e.Get("touches"); touches.Truthy() && touches.Length() > 0 {

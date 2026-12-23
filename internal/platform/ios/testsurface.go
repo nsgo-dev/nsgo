@@ -842,6 +842,25 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 				t.dispatchSyntheticTouch(touchID, driver.GestureChanged, curSurface)
 			}
 			if panView != nil && int(panView.id) < len(t.s.views) && t.s.views[panView.id] == panView {
+				if bv := t.s.fingers.blockView; bv != nil && bv != panView {
+					if panning {
+						d := driver.Point{X: curSurface.X - startSurface.X, Y: curSurface.Y - startSurface.Y}
+						local, page := t.viewPointAndPage(w, panView, pt)
+						panView.report(driver.Event{
+							Kind:           driver.EventPan,
+							Phase:          driver.GestureCancelled,
+							Point:          d,
+							Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
+							PagePosition:   driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
+							ScreenPosition: pt,
+							Pointer:        driver.PointerTouch,
+						})
+					}
+					panning = false
+					panView = nil
+				}
+			}
+			if panView != nil && int(panView.id) < len(t.s.views) && t.s.views[panView.id] == panView {
 				d := driver.Point{X: curSurface.X - startSurface.X, Y: curSurface.Y - startSurface.Y}
 				if !panning {
 					switch panView.viewProps().PanActivation.Decide(d) {

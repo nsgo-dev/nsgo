@@ -133,8 +133,8 @@ func offscreenRefusal(it *driver.MountItem) string {
 		}
 		return ""
 	case driver.ItemHistory, driver.ItemBlockNative:
-		// A drag claims the touch and shows a cancellable overlay. The
-		// macOS surface ignores both notifications.
+		// History is a no-op on macOS, and ItemBlockNative only updates the
+		// surface's pan-blocking state; both are safe offscreen.
 		return ""
 	case driver.ItemInsert, driver.ItemRemove, driver.ItemDelete, driver.ItemFrame, driver.ItemViewStyle,
 		driver.ItemText, driver.ItemEvents, driver.ItemScrollConfig, driver.ItemScrollContent, driver.ItemImage,

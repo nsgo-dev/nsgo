@@ -70,9 +70,10 @@ type View struct {
 	// over the view or a view inside it, with no context menu, link or
 	// back navigation of the platform's taking it. It comes after
 	// OnMouseUp and bubbles from the innermost view the press and the
-	// release share out to every enabled view hearing it; moving farther,
-	// the window losing the focus or the pressed view going, even in
-	// OnMouseUp, ends the click.
+	// release share out to every enabled view hearing it until one calls
+	// AuxClickEvent.StopPropagation; moving farther, the window losing
+	// the focus or the pressed view going, even in OnMouseUp, ends the
+	// click.
 	OnAuxClick func(AuxClickEvent)
 	// OnPointerDelta hears relative movement to the right and down while
 	// the view holds a pointer lock (Ref.LockPointer).
@@ -88,7 +89,8 @@ type View struct {
 	// OnTouch hears the fingers on the surface while one that went down
 	// on the view or inside it is down, from the innermost view out, after
 	// OnTouchCapture from the outermost in, as the DOM's events capture
-	// and bubble; TouchEvent.StopPropagation ends the round. Responder
+	// and bubble; TouchEvent.StopPropagation ends the round and bounds
+	// Responder negotiation to the views already reached. Responder
 	// makes the view take part in the touch responder.
 	OnTouch        func(TouchEvent)
 	OnTouchCapture func(TouchEvent)

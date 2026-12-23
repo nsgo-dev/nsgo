@@ -232,3 +232,116 @@ func TestFloatingWindowStandaloneWithoutStack(t *testing.T) {
 		t.Fatalf("expected standalone drag offset near (40,-20), got %v", moved)
 	}
 }
+
+func TestFloatingWindowIsolatesWheelWhileInnerScrollStillScrolls(t *testing.T) {
+	outerWheels := 0
+	var stack *base.WindowStack
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		stack = base.NewWindowStack(cx)
+		return core.View{
+			TestID: "viewport",
+			Style:  core.Style{Width: core.Pt(800), Height: core.Pt(600)},
+			OnWheel: func(core.WheelEvent) bool {
+				outerWheels++
+				return true
+			},
+			Children: []core.Node{
+				core.View{
+					TestID: "canvas-corner",
+					Style:  core.Style{Position: core.Absolute, Left: core.Pt(10), Top: core.Pt(10), Width: core.Pt(80), Height: core.Pt(80)},
+				},
+				base.FloatingWindow{
+					ID:          "panel",
+					TestID:      "panel-layer",
+					Stack:       stack,
+					DefaultSize: core.Size{Width: 300, Height: 240},
+					Style:       core.Style{Width: core.Pt(300), Height: core.Pt(240)},
+					Children: []core.Node{
+						core.View{
+							TestID: "panel-body",
+							Style:  core.Style{Height: core.Pt(80)},
+							Children: []core.Node{
+								core.Text{Content: "Static body"},
+							},
+						},
+						core.Scroll{
+							TestID: "panel-scroll",
+							Style:  core.Style{Height: core.Pt(120)},
+							Children: []core.Node{
+								core.View{
+									TestID: "panel-scroll-content",
+									Style:  core.Style{Height: core.Pt(500)},
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(800, 600))
+	app.Settle()
+
+	// Wheel over non-scrolling body inside FloatingWindow must not leak to enclosing OnWheel.
+	app.Wheel("id:panel-body", core.Point{Y: -60}, core.Modifiers{})
+	if outerWheels != 0 {
+		t.Fatalf("wheel over FloatingWindow body leaked to enclosing OnWheel %d times", outerWheels)
+	}
+	app.TouchpadScroll("id:panel-body", core.Point{}, core.Point{Y: -20}, core.Point{Y: -20})
+	if outerWheels != 0 {
+		t.Fatalf("touchpad scroll over FloatingWindow body leaked to enclosing OnWheel %d times", outerWheels)
+	}
+
+	// Inner Scroll inside FloatingWindow still scrolls normally and does not leak outward.
+	app.Wheel("id:panel-scroll", core.Point{Y: -80}, core.Modifiers{})
+	if y := app.Find("id:panel-scroll").Offset.Y; y != 80 {
+		t.Fatalf("inner scroll offset Y = %v, want 80", y)
+	}
+	if outerWheels != 0 {
+		t.Fatalf("wheel over inner Scroll leaked to enclosing OnWheel %d times", outerWheels)
+	}
+
+	// Wheel outside FloatingWindow still reaches the enclosing OnWheel.
+	app.Wheel("id:canvas-corner", core.Point{Y: -60}, core.Modifiers{})
+	if outerWheels != 1 {
+		t.Fatalf("wheel outside FloatingWindow reached enclosing OnWheel %d times, want 1", outerWheels)
+	}
+}
+
+func TestFloatingWindowHeaderSliderDoesNotDragWindow(t *testing.T) {
+	var stack *base.WindowStack
+	var sliderVal float64
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		stack = base.NewWindowStack(cx)
+		return core.View{
+			Style: core.Style{Width: core.Pt(600), Height: core.Pt(400)},
+			Children: []core.Node{
+				base.FloatingWindow{
+					ID:           "win",
+					Stack:        stack,
+					DefaultSize:  core.Size{Width: 300, Height: 160},
+					Style:        core.Style{Width: core.Pt(300), Height: core.Pt(160)},
+					HeaderTestID: "win-header",
+					HeaderStyle:  core.Style{Height: core.Pt(40)},
+					Header: base.Slider{
+						TestID:         "header-slider",
+						DefaultValue:   base.SingleValue(50),
+						Style:          core.Style{Width: core.Pt(200), Height: core.Pt(24)},
+						TrackStyle:     core.Style{Height: core.Pt(24)},
+						IndicatorStyle: core.Style{Height: core.Pt(24)},
+						OnChange:       func(v base.SliderValue) { sliderVal = v.End },
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(600, 400))
+	app.Settle()
+
+	app.DragAt("id:header-slider", core.Point{X: 100, Y: 12}, core.Point{X: 50, Y: 0})
+	app.Settle()
+	if sliderVal < 70 || sliderVal > 80 {
+		t.Fatalf("header slider value = %v, want ~75", sliderVal)
+	}
+	if off := stack.Offset("win"); off != (core.Point{}) {
+		t.Fatalf("dragging slider inside header moved FloatingWindow to %v, want {0 0}", off)
+	}
+}

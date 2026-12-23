@@ -148,7 +148,7 @@ func (a *App) dragAfter(v *View, start driver.Point, path []driver.Point, hold t
 		f.chain = append(f.chain, p)
 	}
 	// A finger going down ends what a responder held before.
-	a.blocked = false
+	a.blockedBy = 0
 	if !a.tryGrabScrollHandle(f, start) {
 		inScroll := false
 		for _, p := range f.chain {
@@ -225,7 +225,7 @@ func (a *App) TouchWith(selector string, at driver.Point, device core.PointerSta
 		f.chain = append(f.chain, p)
 	}
 	if len(a.fingers) == 0 {
-		a.blocked = false
+		a.blockedBy = 0
 	}
 	if a.tryGrabScrollHandle(f, start) {
 		f.reporting = false
@@ -418,7 +418,11 @@ func (a *App) fingerMoved(f *finger, at driver.Point) {
 		a.send(f.press, ev)
 	}
 	// The touch responder heard the move above: a claim blocks native
-	// drags before one starts.
+	// drags before one starts and cancels an active enclosing pan.
+	if f.mode == dragPan && a.blockedBy != 0 && f.view != nil && f.view.ID != a.blockedBy {
+		a.pan(f, driver.GestureCancelled, t)
+		f.mode, f.view = dragFree, nil
+	}
 	if f.mode == dragIdle {
 		a.startDrag(f, t)
 	}
@@ -436,7 +440,7 @@ func (a *App) fingerMoved(f *finger, at driver.Point) {
 // once it passes the slop: the innermost pan it activates, else the
 // innermost scroll view it runs along that can move that way.
 func (a *App) startDrag(f *finger, t driver.Point) {
-	if a.blocked {
+	if a.blockedBy != 0 {
 		f.mode = dragFree
 		return
 	}

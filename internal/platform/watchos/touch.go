@@ -104,6 +104,15 @@ func (s *surface) touchMove(at driver.Point, t float64) {
 		g.long++
 	}
 	if p := g.pan; p != nil && !p.deleted {
+		if s.blockView != nil && s.blockView != p {
+			if g.panning {
+				d := driver.Point{X: at.X - g.start.X, Y: at.Y - g.start.Y}
+				p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureCancelled, Point: d, Position: s.local(p, at), PagePosition: at, ScreenPosition: at})
+			}
+			g.pan, g.panning = nil, false
+		}
+	}
+	if p := g.pan; p != nil && !p.deleted {
 		if !g.panning {
 			switch p.viewProps().PanActivation.Decide(d) {
 			case 1:
@@ -305,11 +314,20 @@ func (s *surface) unlockScrolls() {
 	s.touch.locked = nil
 }
 
-// blockNative locks the scroll views around v while v holds the touch responder, or unlocks them when v is nil.
+// blockNative locks the scroll views around v and cancels any other view's pan
+// while v holds the touch responder, or unlocks them when v is nil.
 func (s *surface) blockNative(v *view) {
 	prev := s.blocked
 	s.blocked = nil
+	s.blockView = v
 	if v != nil && !v.deleted {
+		if p := s.touch.pan; p != nil && p != v {
+			if s.touch.panning && !p.deleted {
+				d := driver.Point{X: s.touch.last.X - s.touch.start.X, Y: s.touch.last.Y - s.touch.start.Y}
+				p.report(driver.Event{Kind: driver.EventPan, Phase: driver.GestureCancelled, Point: d, Position: s.local(p, s.touch.last), PagePosition: s.touch.last, ScreenPosition: s.touch.last})
+			}
+			s.touch.pan, s.touch.panning = nil, false
+		}
 		for pn := v.parent; pn != nil; pn = pn.parent {
 			p := viewOf(pn)
 			if p != nil && p.kind == driver.KindScroll && !slices.Contains(s.blocked, p) {

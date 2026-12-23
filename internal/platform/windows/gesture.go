@@ -145,11 +145,23 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 		return
 	}
 	v := viewAt(root, p, func(v *view) bool { return v.events.Has(driver.EventPan) || v.dragsFiles() })
-	if v == nil {
+	if v == nil || (w.blockNative != 0 && v.id != w.blockNative) {
 		return
 	}
 	w.pan = &pan{v: v, start: p, pointer: pointer, lastTime: time.Now(), activation: v.viewProps().PanActivation}
 	setCapture.Call(w.hwnd)
+}
+
+// setBlockNative updates the active blocking touch responder (ItemBlockNative),
+// cancelling any pending or active pan owned by another view.
+func (w *window) setBlockNative(id driver.NodeID) {
+	w.blockNative = id
+	if id != 0 && w.pan != nil && w.pan.v.id != id {
+		w.panLost()
+		if w.hwnd != 0 {
+			releaseCapture.Call()
+		}
+	}
 }
 
 // endPan stops following the drag; the window lets the mouse go.
@@ -170,6 +182,13 @@ func (w *window) panMove(p driver.Point) {
 	}
 	if g.v.deleted {
 		w.endPan()
+		return
+	}
+	if w.blockNative != 0 && g.v.id != w.blockNative {
+		w.panLost()
+		if w.hwnd != 0 {
+			releaseCapture.Call()
+		}
 		return
 	}
 	d := driver.Point{X: p.X - g.start.X, Y: p.Y - g.start.Y}

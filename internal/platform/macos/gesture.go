@@ -93,7 +93,7 @@ func gestureView(native objc.ID, kind driver.EventKind) *view {
 func (s *surface) startPan(native, event objc.ID) {
 	s.pan = nil
 	v := panView(native)
-	if v == nil {
+	if v == nil || (s.blockNative != 0 && v.id != s.blockNative) {
 		return
 	}
 	t := &panTrack{view: v, start: eventLocation(event),
@@ -104,11 +104,23 @@ func (s *surface) startPan(native, event objc.ID) {
 	s.pan = t
 }
 
+// setBlockNative updates the active blocking touch responder (ItemBlockNative),
+// cancelling any pending or active pan owned by another view.
+func (s *surface) setBlockNative(id driver.NodeID) {
+	s.blockNative = id
+	if id != 0 && s.pan != nil && s.pan.view.id != id {
+		s.cancelPan()
+	}
+}
+
 func mouseDragged(self objc.ID, cmd objc.SEL, event objc.ID) {
 	v := views[self]
 	if v != nil {
 		v.surface.dragMoved(event)
 		v.surface.touch(event, func(s *surface, p driver.Point) (driver.Event, bool) { return s.mouse.Move(p) })
+	}
+	if v != nil && v.surface.pan != nil && v.surface.blockNative != 0 && v.surface.pan.view.id != v.surface.blockNative {
+		v.surface.cancelPan()
 	}
 	if v == nil || v.surface.pan == nil {
 		apple.Super(self, cmd, event)

@@ -450,8 +450,9 @@ type window struct {
 	fingers finger.Fingers
 	// touching is the touch that may drag a scroll view (touchscroll.go).
 	touching *touchScroll
-	// blockNative is set while the touch responder keeps the scroll views from the touches (ItemBlockNative).
-	blockNative bool
+	// blockNative is the touch responder keeping scroll views and enclosing
+	// pans from the touches (ItemBlockNative).
+	blockNative driver.NodeID
 	// wheeled is the scroll view the last wheel turn moved, wheelMotion
 	// its glide after the touchpad's fingers lifted.
 	wheeled     *view
@@ -1713,7 +1714,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			focus = append(focus, focusChange{})
 			continue
 		case driver.ItemBlockNative:
-			w.blockNative = it.ID != 0
+			w.setBlockNative(it.ID)
 			continue
 		case driver.ItemSetClipboard:
 			w.writeClipboardText(it.Value, it.On)

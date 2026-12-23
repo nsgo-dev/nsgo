@@ -3471,3 +3471,43 @@ func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing
 		t.Fatal("deleted view was allowed to complete press")
 	}
 }
+
+func TestBlockNativeCancelsOtherPanAndPreservesOwnPan(t *testing.T) {
+	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	t.Cleanup(eng.Close)
+
+	visible := &driver.ViewStyle{Opacity: 1}
+	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}}
+	outer := &view{id: 2, kind: driver.KindView, parent: root, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}, events: 1 << driver.EventPan}
+	root.children = []*view{outer}
+	w := &window{
+		engine:   eng,
+		root:     root.id,
+		views:    []*view{nil, root, outer},
+		animator: driver.NewAnimator(func(driver.Event) {}),
+	}
+	root.window, outer.window = w, w
+
+	// Pending pan on outer is cleared when another node (3) blocks native.
+	w.pan = &pan{v: outer, start: driver.Point{X: 20, Y: 20}, pointer: driver.PointerMouse}
+	w.setBlockNative(3)
+	if w.pan != nil {
+		t.Fatal("setBlockNative(3) did not clear pending pan on outer")
+	}
+	// panDown skips outer while blockNative == 3.
+	w.panDown(driver.Point{X: 20, Y: 20}, driver.PointerMouse)
+	if w.pan != nil {
+		t.Fatal("panDown started pan on outer while blockNative == 3")
+	}
+	// Own ID (2) preserves active pan; other ID (3) cancels it.
+	w.setBlockNative(0)
+	w.pan = &pan{v: outer, start: driver.Point{X: 20, Y: 20}, active: true, last: driver.Point{X: 20, Y: 0}, lastPage: driver.Point{X: 40, Y: 20}, pointer: driver.PointerMouse}
+	w.setBlockNative(outer.id)
+	if w.pan == nil || !w.pan.active {
+		t.Fatal("setBlockNative(outer.id) cancelled outer's own pan")
+	}
+	w.setBlockNative(3)
+	if w.pan != nil {
+		t.Fatal("setBlockNative(3) did not cancel active pan on outer")
+	}
+}

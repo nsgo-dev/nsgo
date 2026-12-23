@@ -752,8 +752,9 @@ type window struct {
 	selectionAutoScroll *selectionAutoScroll
 	// touching is the touch that may drag a scroll view (touchscroll.go).
 	touching *touchScroll
-	// blockNative is set while the touch responder keeps the scroll views from the touches (ItemBlockNative).
-	blockNative bool
+	// blockNative is the touch responder keeping scroll views and enclosing
+	// pans from the touches (ItemBlockNative).
+	blockNative driver.NodeID
 	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
 	treeOrders map[*view][]driver.NodeID
 	// uia are the UI Automation elements made for the views (uia.go).
@@ -1898,7 +1899,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			focus = append(focus, focusChange{})
 			continue
 		case driver.ItemBlockNative:
-			w.blockNative = it.ID != 0
+			w.setBlockNative(it.ID)
 			continue
 		case driver.ItemSetClipboard:
 			err := w.writeClipboardText(it.Value, it.On)

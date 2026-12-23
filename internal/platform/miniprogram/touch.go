@@ -436,6 +436,13 @@ func (m *mounter) movePan(p *pointer) {
 	if v == nil || p.panState < 0 || m.view(v.id) != v || m.touches.two != nil {
 		return
 	}
+	if m.blocking != nil && v != m.blocking {
+		if p.panState == 1 {
+			m.send(v, m.panEvent(p, driver.GestureCancelled))
+		}
+		p.pan, p.panState = nil, -1
+		return
+	}
 	d := driver.Point{X: p.at.X - p.start.X, Y: p.at.Y - p.start.Y}
 	if p.panState == 0 {
 		p.panState = v.viewProps().PanActivation.Decide(d)

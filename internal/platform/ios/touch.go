@@ -22,12 +22,13 @@ var classTracker objc.Class
 
 // fingers are the touches down, in order, with the ids reported.
 type fingers struct {
-	geometry driver.TouchTracker
-	down     []objc.ID
-	ids      []int
-	next     int
-	touching bool
-	blocked  []objc.ID // the pan recognizers the responder disabled
+	geometry  driver.TouchTracker
+	down      []objc.ID
+	ids       []int
+	next      int
+	touching  bool
+	blockView *view     // the touch responder blocking native scroll views and pans
+	blocked   []objc.ID // the pan recognizers the responder disabled
 }
 
 func registerTouches() {
@@ -201,8 +202,8 @@ func (s *surface) captureTouches(e *driver.Event) {
 	})
 }
 
-// blockNative disables the pans of the scroll views around v, the touch
-// responder, or enables them again with nil.
+// blockNative disables the pans of the scroll views and ancestor pan
+// recognizers around v, the touch responder, or enables them again with nil.
 func (s *surface) blockNative(v *view) {
 	f := &s.fingers
 	for _, pan := range f.blocked {
@@ -210,6 +211,7 @@ func (s *surface) blockNative(v *view) {
 		pan.Send(selRelease)
 	}
 	f.blocked = nil
+	f.blockView = v
 	if v == nil {
 		return
 	}
@@ -218,6 +220,20 @@ func (s *surface) blockNative(v *view) {
 			pan := n.Send(sel("panGestureRecognizer"))
 			pan.Send(sel("setEnabled:"), false)
 			f.blocked = append(f.blocked, pan.Send(sel("retain")))
+		}
+		if anc := views[n]; anc != nil && anc.pan != 0 {
+			anc.pan.Send(sel("setEnabled:"), false)
+			f.blocked = append(f.blocked, anc.pan.Send(sel("retain")))
+		}
+	}
+	for r, g := range gates {
+		if g != nil && g.view != nil && g.view.surface == s && g.view != v && g.finger != 0 {
+			switch objc.Send[int](r, selState) {
+			case statePossible:
+				r.Send(selSetState, stateFailed)
+			case stateBegan, stateChanged:
+				r.Send(selSetState, stateCancelled)
+			}
 		}
 	}
 }

@@ -18,8 +18,8 @@ const defaultFloatingZBase = 100
 
 // WindowStack coordinates a group of non-blocking in-viewport FloatingWindows
 // sharing one container: remembered drag positions, dynamic Z-order stacking,
-// pointer hit occlusion against an underlying canvas or GPU surface, and
-// topmost-first Escape dismissal.
+// viewport-point hit queries (ContainsPoint), and topmost-first Escape
+// dismissal.
 type WindowStack struct {
 	// ZBase is the base ZIndex assigned to windows in this stack. Zero defaults
 	// to 100.
@@ -264,9 +264,11 @@ func (s *WindowStack) TopID() string {
 }
 
 // ContainsPoint reports whether p, in viewport coordinates, lies inside any
-// currently open window in the stack. Underlying canvases or 3D GPU views can
-// consult this in OnMouseDown/OnWheel to keep floating windows non-blocking
-// without leaking pointer events through them.
+// currently open window in the stack. Sibling FloatingWindows already occlude
+// pointer, press, touch, and wheel events against views behind them natively;
+// ContainsPoint remains useful when a FloatingWindow is mounted inside a
+// parent interactive container or when a host polls global input (such as
+// core.MouseButtonsDown or a custom canvas/GPU loop).
 func (s *WindowStack) ContainsPoint(p core.Point) bool {
 	for _, e := range s.entries {
 		if !e.open || e.w <= 0 || e.h <= 0 {
@@ -540,6 +542,9 @@ func (w FloatingWindow) Render(cx *core.Scope) core.Node {
 			Role:      role,
 			OnMouseDown: func(core.MouseButtonEvent) {
 				stack.BringToFront(id)
+			},
+			OnWheel: func(core.WheelEvent) bool {
+				return true
 			},
 			OnLayout: func(b core.Bounds) {
 				if b.Size.Width > 0 && b.Size.Height > 0 && (e.w != b.Size.Width || e.h != b.Size.Height) {

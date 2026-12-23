@@ -1582,8 +1582,8 @@ func (a *App) apply(b *driver.MountBatch) {
 				a.alertSurfaces = append(a.alertSurfaces, a.target.applying)
 			}
 		case driver.ItemBlockNative:
-			// The touch responder keeps native drags from starting.
-			a.blocked = it.ID != 0
+			// The touch responder keeps native drags and enclosing pans from starting or continuing.
+			a.blockedBy = it.ID
 		case driver.ItemBackPreview:
 			a.backPreview = BackPreview{Moving: it.ID, Uncovered: it.Uncovered, Scrim: it.Scrim}
 		case driver.ItemBackUnhandled:

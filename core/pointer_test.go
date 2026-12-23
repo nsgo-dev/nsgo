@@ -802,3 +802,90 @@ func TestPressAtRespectsSiblingOcclusionPointerEventsModalHoistAndZeroOpacity(t 
 		}
 	})
 }
+
+func TestAuxClickStopPropagation(t *testing.T) {
+	// Zero-value StopPropagation is a safe no-op.
+	(AuxClickEvent{}).StopPropagation()
+
+	var log []string
+	stopInner, stopMid := false, false
+	h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+		return View{
+			TestID: "outer",
+			Style:  Style{Padding: All(10)},
+			OnAuxClick: func(e AuxClickEvent) {
+				log = append(log, "outer:"+e.Button.String())
+			},
+			Children: []Node{
+				View{
+					TestID: "mid",
+					Style:  Style{Padding: All(10)},
+					OnAuxClick: func(e AuxClickEvent) {
+						log = append(log, "mid:"+e.Button.String())
+						if stopMid {
+							e.StopPropagation()
+						}
+					},
+					Children: []Node{
+						View{
+							TestID: "inner",
+							Style:  Style{Height: Pt(40)},
+							OnAuxClick: func(e AuxClickEvent) {
+								log = append(log, "inner:"+e.Button.String())
+								if stopInner {
+									e.StopPropagation()
+								}
+							},
+						},
+					},
+				},
+			},
+		}
+	})
+	h.commit()
+	inner := h.find("inner")
+	click := func(btn MouseButton) {
+		h.tree.Dispatch(driver.Event{
+			Kind:   driver.EventAuxClick,
+			ID:     inner.id,
+			Index:  int(inner.id),
+			Page:   Point{X: 30, Y: 30},
+			Button: btn,
+		})
+		h.commit()
+	}
+
+	// Unstopped click bubbles inner -> mid -> outer.
+	click(MouseButtonMiddle)
+	if want := []string{"inner:middle", "mid:middle", "outer:middle"}; !slices.Equal(log, want) {
+		t.Fatalf("unstopped auxclick = %v, want %v", log, want)
+	}
+
+	// Inner calls StopPropagation -> mid and outer do not hear it.
+	log = nil
+	stopInner = true
+	click(MouseButtonRight)
+	if want := []string{"inner:right"}; !slices.Equal(log, want) {
+		t.Fatalf("inner-stopped auxclick = %v, want %v", log, want)
+	}
+
+	// Mid calls StopPropagation -> inner and mid hear it, outer does not.
+	log = nil
+	stopInner = false
+	stopMid = true
+	click(MouseButtonBack)
+	if want := []string{"inner:back", "mid:back"}; !slices.Equal(log, want) {
+		t.Fatalf("mid-stopped auxclick = %v, want %v", log, want)
+	}
+
+	// Stopping one queued click does not suppress a second queued click in the same commit.
+	log = nil
+	stopInner = true
+	stopMid = false
+	h.tree.Dispatch(driver.Event{Kind: driver.EventAuxClick, ID: inner.id, Index: int(inner.id), Page: Point{X: 30, Y: 30}, Button: MouseButtonMiddle})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventAuxClick, ID: inner.id, Index: int(inner.id), Page: Point{X: 30, Y: 30}, Button: MouseButtonForward})
+	h.commit()
+	if want := []string{"inner:middle", "inner:forward"}; !slices.Equal(log, want) {
+		t.Fatalf("two queued stopped auxclicks = %v, want %v", log, want)
+	}
+}

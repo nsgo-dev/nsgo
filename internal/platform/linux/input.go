@@ -503,6 +503,10 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 		w.panning = nil
 		return
 	}
+	if w.blockNative != 0 && g.v.id != w.blockNative {
+		w.cancelPan()
+		return
+	}
 	from := g.start
 	now := driver.Point{X: from.X + driver.Points(offsetX), Y: from.Y + driver.Points(offsetY)}
 	d := driver.Point{X: now.X - from.X, Y: now.Y - from.Y}
@@ -559,6 +563,10 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 		return
 	}
 	g := w.panning
+	if w.blockNative != 0 && g.v.id != w.blockNative {
+		w.cancelPan()
+		return
+	}
 	w.panning = nil
 	if g.failed || g.v.deleted {
 		return
@@ -1097,7 +1105,19 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 		w.dragOut.from = v // the surface's drag source takes it past GTK's drag threshold
 		return
 	}
+	if w.blockNative != 0 && v.id != w.blockNative {
+		return
+	}
 	w.panning = &pan{v: v, start: p, pointer: pointer, last: p, lastTime: time.Now(), activation: v.viewProps().PanActivation}
+}
+
+// setBlockNative updates the active blocking touch responder (ItemBlockNative),
+// cancelling any pending or active pan owned by another view.
+func (w *window) setBlockNative(id driver.NodeID) {
+	w.blockNative = id
+	if id != 0 && w.panning != nil && w.panning.v.id != id {
+		w.cancelPan()
+	}
 }
 
 // reportGesture moves the animated values bound to a pan, pinch or

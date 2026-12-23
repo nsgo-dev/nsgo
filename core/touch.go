@@ -44,7 +44,7 @@ type TouchEvent struct {
 }
 
 // StopPropagation keeps the views after this one on the path from
-// hearing the event.
+// hearing the event or negotiating the touch responder.
 func (e TouchEvent) StopPropagation() {
 	if e.stopped != nil {
 		*e.stopped = true
@@ -296,26 +296,36 @@ func (t *Tree) touched(ev driver.Event) {
 			}
 		}
 	}
-	// Capture from the outermost view in, then bubble out.
+	// Capture from the outermost view in, then bubble out. Stopping
+	// propagation also bounds responder negotiation to the portion of
+	// path already reached (outermost down to stopNode on capture, or
+	// leaf up to stopNode on bubble).
 	stopped := false
-	hear := func(n *node, f func(TouchEvent)) {
+	negotiatePath := path
+	hear := func(n *node, f func(TouchEvent)) bool {
 		if f != nil && n.alive() && !stopped {
 			local := t.localTouches(n, &e)
 			local.stopped = &stopped
 			t.within(n.owner, func() { f(local) })
+			return stopped
+		}
+		return false
+	}
+	for i := len(path) - 1; i >= 0 && !stopped; i-- {
+		if hear(path[i], path[i].h.touchCapture) {
+			negotiatePath = path[i:]
 		}
 	}
-	for _, p := range slices.Backward(path) {
-		hear(p, p.h.touchCapture)
-	}
-	for _, n := range path {
-		hear(n, n.h.touch)
+	for i := 0; i < len(path) && !stopped; i++ {
+		if hear(path[i], path[i].h.touch) {
+			negotiatePath = path[:i+1]
+		}
 	}
 	switch e.Phase {
 	case TouchStart:
-		t.negotiate(false, path, about, &e)
+		t.negotiate(false, negotiatePath, about, &e)
 	case TouchMove:
-		t.negotiate(true, path, about, &e)
+		t.negotiate(true, negotiatePath, about, &e)
 	}
 	r := s.responder
 	if r == nil {

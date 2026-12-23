@@ -291,3 +291,41 @@ func TestSliderDragCancelsEnclosingPressable(t *testing.T) {
 		t.Fatalf("tapping card outside slider fired OnPress %d times, want 1", cardPresses)
 	}
 }
+
+func TestSliderDragDoesNotActivateEnclosingPan(t *testing.T) {
+	var panPhases []core.GesturePhase
+	var value float64
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID:        "canvas",
+			Style:         core.Style{Width: core.Pt(240), Height: core.Pt(120)},
+			PanActivation: core.PanActivation{ActiveOffsetX: 2, ActiveOffsetY: 2},
+			OnPan: func(e core.PanEvent) {
+				panPhases = append(panPhases, e.Phase)
+			},
+			Children: []core.Node{
+				base.Slider{
+					TestID:         "slider",
+					DefaultValue:   base.SingleValue(50),
+					Style:          core.Style{Width: core.Pt(200), Height: core.Pt(24)},
+					TrackStyle:     core.Style{Height: core.Pt(24)},
+					IndicatorStyle: core.Style{Height: core.Pt(24)},
+					OnChange:       func(v base.SliderValue) { value = v.End },
+				},
+			},
+		}
+	}, nsgotest.Size(240, 120))
+
+	app.DragAt("id:slider", core.Point{X: 100, Y: 12}, core.Point{X: 40, Y: 0})
+	if len(panPhases) != 0 {
+		t.Fatalf("dragging slider activated enclosing OnPan: %v", panPhases)
+	}
+	if value < 65 || value > 75 {
+		t.Fatalf("slider value after drag = %v, want ~70", value)
+	}
+	// Dragging the canvas outside the slider still pans normally.
+	app.DragAt("id:canvas", core.Point{X: 20, Y: 80}, core.Point{X: 30, Y: 10})
+	if len(panPhases) == 0 || panPhases[0] != core.GestureBegan {
+		t.Fatalf("dragging canvas outside slider did not pan: %v", panPhases)
+	}
+}

@@ -824,3 +824,274 @@ func TestResponderGrantAutoCancelsPendingPress(t *testing.T) {
 		}
 	})
 }
+
+func TestTouchStopPropagationBoundsResponderNegotiation(t *testing.T) {
+	t.Run("capture stop blocks descendant capture, bubble, and responder claims while allowing stopNode and ancestors", func(t *testing.T) {
+		var log []string
+		outerClaims, midClaims := false, false
+		h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+			return View{
+				TestID: "outer",
+				OnTouchCapture: func(TouchEvent) {
+					log = append(log, "outer-cap")
+				},
+				OnTouch: func(TouchEvent) {
+					log = append(log, "outer-bub")
+				},
+				Responder: &Responder{
+					Claims:  []TouchClaim{{Ask: func(ResponderEvent) bool { return outerClaims }}},
+					OnGrant: func(ResponderEvent) { log = append(log, "outer-grant") },
+				},
+				Children: []Node{
+					View{
+						TestID: "mid",
+						OnTouchCapture: func(e TouchEvent) {
+							log = append(log, "mid-cap")
+							e.StopPropagation()
+						},
+						OnTouch: func(TouchEvent) {
+							log = append(log, "mid-bub")
+						},
+						Responder: &Responder{
+							Claims:  []TouchClaim{{Ask: func(ResponderEvent) bool { return midClaims }}},
+							OnGrant: func(ResponderEvent) { log = append(log, "mid-grant") },
+						},
+						Children: []Node{
+							View{
+								TestID: "inner",
+								Style:  Style{Height: Pt(60)},
+								OnTouchCapture: func(TouchEvent) {
+									log = append(log, "inner-cap")
+								},
+								OnTouch: func(TouchEvent) {
+									log = append(log, "inner-bub")
+								},
+								Responder: &Responder{
+									Claims:  []TouchClaim{{Capture: true}, {}},
+									OnGrant: func(ResponderEvent) { log = append(log, "inner-grant") },
+								},
+							},
+						},
+					},
+				},
+			}
+		})
+		h.commit()
+
+		// Neither outer nor mid claims; inner wants to claim, but mid stopped capture so inner cannot claim.
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 16))
+		if want := []string{"outer-cap", "mid-cap", "outer-cap", "mid-cap"}; !slices.Equal(log, want) {
+			t.Fatalf("capture stop with no outer/mid claim: log = %v, want %v", log, want)
+		}
+		if h.tree.touches.responder != nil {
+			t.Fatalf("inner claimed despite capture stop: responder = %v", h.tree.touches.responder)
+		}
+
+		// Mid itself (stopNode) CAN still claim.
+		log = nil
+		midClaims = true
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 32))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 48))
+		if want := []string{"outer-cap", "mid-cap", "mid-grant", "outer-cap", "mid-cap"}; !slices.Equal(log, want) {
+			t.Fatalf("capture stop with mid claim: log = %v, want %v", log, want)
+		}
+
+		// Outer (enclosing stopNode) CAN still claim.
+		log = nil
+		midClaims = false
+		outerClaims = true
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 64))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 80))
+		if want := []string{"outer-cap", "mid-cap", "outer-grant", "outer-cap", "mid-cap"}; !slices.Equal(log, want) {
+			t.Fatalf("capture stop with outer claim: log = %v, want %v", log, want)
+		}
+	})
+
+	t.Run("bubble stop blocks enclosing bubble and responder claims while allowing leaf up to stopNode", func(t *testing.T) {
+		var log []string
+		stopAtMid := true
+		innerClaims, midClaims := false, false
+		h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+			return View{
+				TestID:         "outer",
+				OnTouchCapture: func(TouchEvent) { log = append(log, "outer-cap") },
+				OnTouch:        func(TouchEvent) { log = append(log, "outer-bub") },
+				Responder: &Responder{
+					Claims:  []TouchClaim{{Capture: true}, {}},
+					OnGrant: func(ResponderEvent) { log = append(log, "outer-grant") },
+				},
+				Children: []Node{
+					View{
+						TestID: "mid",
+						OnTouch: func(e TouchEvent) {
+							log = append(log, "mid-bub")
+							if stopAtMid {
+								e.StopPropagation()
+							}
+						},
+						Responder: &Responder{
+							Claims:  []TouchClaim{{Ask: func(ResponderEvent) bool { return midClaims }}},
+							OnGrant: func(ResponderEvent) { log = append(log, "mid-grant") },
+						},
+						Children: []Node{
+							View{
+								TestID:  "inner",
+								Style:   Style{Height: Pt(60)},
+								OnTouch: func(TouchEvent) { log = append(log, "inner-bub") },
+								Responder: &Responder{
+									Claims:  []TouchClaim{{Ask: func(ResponderEvent) bool { return innerClaims }}},
+									OnGrant: func(ResponderEvent) { log = append(log, "inner-grant") },
+								},
+							},
+						},
+					},
+				},
+			}
+		})
+		h.commit()
+
+		// Mid stops bubble: outer does not hear OnTouch and outer's Responder (even Capture: true) cannot claim.
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 16))
+		if want := []string{"outer-cap", "inner-bub", "mid-bub", "outer-cap", "inner-bub", "mid-bub"}; !slices.Equal(log, want) {
+			t.Fatalf("bubble stop with no inner/mid claim: log = %v, want %v", log, want)
+		}
+
+		// Mid (stopNode) CAN still claim.
+		log = nil
+		midClaims = true
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 32))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 48))
+		if want := []string{"outer-cap", "inner-bub", "mid-bub", "mid-grant", "outer-cap", "inner-bub", "mid-bub"}; !slices.Equal(log, want) {
+			t.Fatalf("bubble stop with mid claim: log = %v, want %v", log, want)
+		}
+
+		// Inner (inside stopNode) CAN still claim.
+		log = nil
+		midClaims = false
+		innerClaims = true
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 64))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 80))
+		if want := []string{"outer-cap", "inner-bub", "mid-bub", "inner-grant", "outer-cap", "inner-bub", "mid-bub"}; !slices.Equal(log, want) {
+			t.Fatalf("bubble stop with inner claim: log = %v, want %v", log, want)
+		}
+
+		// Without StopPropagation, outer's Capture claim wins as usual.
+		log = nil
+		stopAtMid = false
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 96))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 20, Y: 20}, 112))
+		if want := []string{"outer-cap", "inner-bub", "mid-bub", "outer-bub", "outer-grant", "outer-cap", "inner-bub", "mid-bub", "outer-bub"}; !slices.Equal(log, want) {
+			t.Fatalf("unstopped negotiation: log = %v, want %v", log, want)
+		}
+	})
+
+	t.Run("active responder interaction with bubble and capture stops on move", func(t *testing.T) {
+		var log []string
+		stopBubbleAtMid := true
+		stopCaptureAtMid := false
+		midSteals := false
+		h := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+			return View{
+				TestID: "outer",
+				Responder: &Responder{
+					Claims:    []TouchClaim{{OnMove: true, Capture: true}},
+					OnGrant:   func(ResponderEvent) { log = append(log, "outer-grant") },
+					OnMove:    func(ResponderEvent) { log = append(log, "outer-move") },
+					OnRelease: func(ResponderEvent) { log = append(log, "outer-release") },
+				},
+				Children: []Node{
+					View{
+						TestID: "mid",
+						OnTouchCapture: func(e TouchEvent) {
+							if e.Phase == TouchMove && stopCaptureAtMid {
+								e.StopPropagation()
+							}
+						},
+						OnTouch: func(e TouchEvent) {
+							if e.Phase == TouchMove && stopBubbleAtMid {
+								e.StopPropagation()
+							}
+						},
+						Responder: &Responder{
+							Claims:    []TouchClaim{{OnMove: true, Ask: func(ResponderEvent) bool { return midSteals }}},
+							OnGrant:   func(ResponderEvent) { log = append(log, "mid-grant") },
+							OnMove:    func(ResponderEvent) { log = append(log, "mid-move") },
+							OnRelease: func(ResponderEvent) { log = append(log, "mid-release") },
+						},
+						Children: []Node{
+							View{
+								TestID: "inner",
+								Style:  Style{Height: Pt(60)},
+								Responder: &Responder{
+									Claims:      []TouchClaim{{}},
+									OnGrant:     func(ResponderEvent) { log = append(log, "inner-grant") },
+									OnMove:      func(ResponderEvent) { log = append(log, "inner-move") },
+									OnTerminate: func(ResponderEvent) { log = append(log, "inner-terminate") },
+									OnRelease:   func(ResponderEvent) { log = append(log, "inner-release") },
+								},
+							},
+						},
+					},
+				},
+			}
+		})
+		h.commit()
+
+		// Inner is granted on start; mid stops bubble on move -> outer cannot steal, inner keeps receiving moves & release.
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+		h.tree.Dispatch(finger(GestureChanged, Point{X: 30, Y: 20}, 16))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 30, Y: 20}, 32))
+		if want := []string{"inner-grant", "inner-move", "inner-release"}; !slices.Equal(log, want) {
+			t.Fatalf("bubble stop prevented outer steal: log = %v, want %v", log, want)
+		}
+
+		// When mid stops capture on move, outer (enclosing mid) CAN still steal from inner.
+		log = nil
+		stopBubbleAtMid = false
+		stopCaptureAtMid = true
+		h.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 48))
+		h.tree.Dispatch(finger(GestureChanged, Point{X: 30, Y: 20}, 64))
+		h.tree.Dispatch(finger(GestureEnded, Point{X: 30, Y: 20}, 80))
+		if want := []string{"inner-grant", "inner-terminate", "outer-grant", "outer-move", "outer-release"}; !slices.Equal(log, want) {
+			t.Fatalf("capture stop allowed outer steal: log = %v, want %v", log, want)
+		}
+
+		// Already-active enclosing responder continues receiving OnMove/OnRelease even if a child stops OnTouch bubble.
+		log = nil
+		stopBubbleAtMid = true
+		stopCaptureAtMid = false
+		midSteals = false
+		var outerActiveLog []string
+		h2 := newHost(t, Size{Width: 200, Height: 200}, func(*Scope) Node {
+			return View{
+				TestID: "outer",
+				Responder: &Responder{
+					Claims:    []TouchClaim{{Capture: true}},
+					OnGrant:   func(ResponderEvent) { outerActiveLog = append(outerActiveLog, "outer-grant") },
+					OnMove:    func(ResponderEvent) { outerActiveLog = append(outerActiveLog, "outer-move") },
+					OnRelease: func(ResponderEvent) { outerActiveLog = append(outerActiveLog, "outer-release") },
+				},
+				Children: []Node{
+					View{
+						TestID: "inner",
+						Style:  Style{Height: Pt(60)},
+						OnTouch: func(e TouchEvent) {
+							if e.Phase == TouchMove {
+								e.StopPropagation()
+							}
+						},
+					},
+				},
+			}
+		})
+		h2.commit()
+		h2.tree.Dispatch(finger(GestureBegan, Point{X: 20, Y: 20}, 0))
+		h2.tree.Dispatch(finger(GestureChanged, Point{X: 30, Y: 20}, 16))
+		h2.tree.Dispatch(finger(GestureEnded, Point{X: 30, Y: 20}, 32))
+		if want := []string{"outer-grant", "outer-move", "outer-release"}; !slices.Equal(outerActiveLog, want) {
+			t.Fatalf("active outer responder with child bubble stop: log = %v, want %v", outerActiveLog, want)
+		}
+	})
+}

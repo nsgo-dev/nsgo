@@ -61,3 +61,25 @@ func TestTouchAction(t *testing.T) {
 		})
 	}
 }
+
+func TestBlockNativeCancelsOtherPanAndPreservesOwnPan(t *testing.T) {
+	outer := &view{id: 2, events: 1 << driver.EventPan}
+	p := &pointer{id: 1, pan: outer, panState: 0}
+	s := &surface{gestures: gestures{pointers: []*pointer{p}}}
+
+	// Blocking by outer's own ID preserves outer's pan (OnPan-based TouchClaim).
+	s.setBlockNative(outer.id)
+	if p.pan != outer || p.panState != 0 {
+		t.Fatalf("setBlockNative(outer.id) cleared outer's own pan: pan=%v state=%d", p.pan, p.panState)
+	}
+
+	// Blocking by another node (3) clears outer's pending pan.
+	s.setBlockNative(3)
+	if p.pan != nil || p.panState != -1 {
+		t.Fatalf("setBlockNative(3) did not clear outer's pan: pan=%v state=%d", p.pan, p.panState)
+	}
+	s.setBlockNative(0)
+	if s.touch.blocked != 0 {
+		t.Fatalf("s.touch.blocked = %d after unblock, want 0", s.touch.blocked)
+	}
+}

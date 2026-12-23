@@ -102,7 +102,7 @@ func (w *window) touchHost() scrollbar.TouchHost[*view] {
 				Content: v.size, Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
 		},
 		Interrupt: w.interruptScroll, Move: w.moveOffset,
-		Blocked: w.pan != nil && w.pan.active || w.blockNative,
+		Blocked: w.pan != nil && w.pan.active || w.blockNative != 0,
 		Show:    w.showBar,
 		Begin: func(v *view, braked bool) {
 			if !braked {

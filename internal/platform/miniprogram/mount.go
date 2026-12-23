@@ -430,6 +430,14 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			if next := m.view(it.ID); next != nil {
 				m.blocking = next
 				m.sendEvents(next)
+				for _, p := range m.touches.pointers {
+					if p.pan != nil && p.pan != next {
+						if p.panState == 1 {
+							m.send(p.pan, m.panEvent(p, driver.GestureCancelled))
+						}
+						p.pan, p.panState = nil, -1
+					}
+				}
 			}
 		}
 		return

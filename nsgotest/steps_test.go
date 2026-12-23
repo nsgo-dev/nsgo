@@ -2221,3 +2221,114 @@ func TestPressAtPassesThroughZeroOpacityView(t *testing.T) {
 		t.Fatalf("under=%d over=%d, want 1/0", underPresses, overPresses)
 	}
 }
+
+func TestResponderBlockNativeSuppressesEnclosingPan(t *testing.T) {
+	t.Run("blocking TouchStart responder prevents enclosing OnPan while LetNative allows it", func(t *testing.T) {
+		var panPhases []core.GesturePhase
+		var moves int
+		letNative := false
+		app := Start(t, func(*core.Scope) core.Node {
+			return core.View{
+				TestID:        "outer",
+				Style:         core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+				PanActivation: core.PanActivation{ActiveOffsetX: 2, ActiveOffsetY: 2},
+				OnPan: func(e core.PanEvent) {
+					panPhases = append(panPhases, e.Phase)
+				},
+				Children: []core.Node{
+					core.View{
+						TestID: "control",
+						Style:  core.Style{Width: core.Pt(100), Height: core.Pt(50)},
+						Responder: &core.Responder{
+							Keep:        true,
+							Claims:      []core.TouchClaim{{}},
+							BlockNative: func(core.ResponderEvent) bool { return !letNative },
+							OnMove:      func(core.ResponderEvent) { moves++ },
+						},
+					},
+				},
+			}
+		}, Size(200, 100))
+
+		app.DragAt("id:control", core.Point{X: 10, Y: 10}, core.Point{X: 40, Y: 0})
+		if moves == 0 {
+			t.Fatal("blocking responder received no OnMove events")
+		}
+		if len(panPhases) != 0 {
+			t.Fatalf("enclosing OnPan fired despite blocking responder: %v", panPhases)
+		}
+
+		// With LetNative (BlockNative returning false), the enclosing OnPan still activates.
+		moves = 0
+		letNative = true
+		app.DragAt("id:control", core.Point{X: 10, Y: 10}, core.Point{X: 40, Y: 0})
+		if len(panPhases) == 0 || panPhases[0] != core.GestureBegan {
+			t.Fatalf("enclosing OnPan did not activate with LetNative: %v", panPhases)
+		}
+	})
+
+	t.Run("OnMove blocking responder cancels already-active enclosing OnPan", func(t *testing.T) {
+		var panPhases []core.GesturePhase
+		var granted bool
+		app := Start(t, func(*core.Scope) core.Node {
+			return core.View{
+				TestID:        "outer",
+				Style:         core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+				PanActivation: core.PanActivation{ActiveOffsetX: 2},
+				OnPan: func(e core.PanEvent) {
+					panPhases = append(panPhases, e.Phase)
+				},
+				Children: []core.Node{
+					core.View{
+						TestID: "inner",
+						Style:  core.Style{Width: core.Pt(100), Height: core.Pt(50)},
+						Responder: &core.Responder{
+							Keep: true,
+							Claims: []core.TouchClaim{{OnMove: true, Ask: func(e core.ResponderEvent) bool {
+								return e.Gesture.Delta.X >= 15
+							}}},
+							OnGrant: func(core.ResponderEvent) { granted = true },
+						},
+					},
+				},
+			}
+		}, Size(200, 100))
+
+		app.DragAt("id:inner", core.Point{X: 10, Y: 10}, core.Point{X: 40, Y: 0})
+		if !granted {
+			t.Fatal("OnMove responder was not granted")
+		}
+		if len(panPhases) < 2 || panPhases[0] != core.GestureBegan || panPhases[len(panPhases)-1] != core.GestureCancelled {
+			t.Fatalf("enclosing OnPan phases = %v, want GestureBegan ... GestureCancelled", panPhases)
+		}
+	})
+
+	t.Run("OnPan-based TouchClaim keeps its own pan running while blocking native drags", func(t *testing.T) {
+		var panPhases []core.GesturePhase
+		var responderLog []string
+		app := Start(t, func(*core.Scope) core.Node {
+			return core.View{
+				TestID:        "swipe",
+				Style:         core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+				PanActivation: core.PanActivation{ActiveOffsetX: 4},
+				OnPan: func(e core.PanEvent) {
+					panPhases = append(panPhases, e.Phase)
+				},
+				Responder: &core.Responder{
+					Keep:      true,
+					Claims:    []core.TouchClaim{{OnPan: true}},
+					OnGrant:   func(core.ResponderEvent) { responderLog = append(responderLog, "grant") },
+					OnRelease: func(core.ResponderEvent) { responderLog = append(responderLog, "release") },
+				},
+			}
+		}, Size(200, 100))
+
+		app.DragAt("id:swipe", core.Point{X: 10, Y: 10}, core.Point{X: 40, Y: 0})
+		if len(panPhases) < 2 || panPhases[0] != core.GestureBegan || panPhases[len(panPhases)-1] != core.GestureEnded {
+			t.Fatalf("OnPan-claim view pan phases = %v, want GestureBegan ... GestureEnded", panPhases)
+		}
+		if !slices.Equal(responderLog, []string{"grant", "release"}) {
+			t.Fatalf("OnPan-claim responder log = %v, want [grant release]", responderLog)
+		}
+	})
+}

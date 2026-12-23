@@ -90,10 +90,17 @@ func TestCancelPanClearsPendingAndCancelsActive(t *testing.T) {
 			screen:    driver.Point{X: 235, Y: 172},
 			hasScreen: true,
 		}
-		s.cancelPan()
-		if s.pan != nil {
-			t.Fatal("cancelPan did not clear active panTrack")
+		// ItemBlockNative for the pan's own node preserves the active pan (OnPan-based TouchClaim).
+		s.setBlockNative(v.id)
+		if s.pan == nil || !s.pan.active {
+			t.Fatal("setBlockNative(v.id) cancelled v's own active pan")
 		}
+		// ItemBlockNative for another node cancels the active pan and emits GestureCancelled.
+		s.setBlockNative(99)
+		if s.pan != nil {
+			t.Fatal("setBlockNative(99) did not cancel active panTrack")
+		}
+		s.setBlockNative(0)
 	})
 
 	select {

@@ -98,6 +98,14 @@ type AuxClickEvent struct {
 	// the named buttons: the DOM's button, AppKit's buttonNumber or GDK's
 	// button.
 	NativeButton int
+	stopped      *bool
+}
+
+// StopPropagation keeps enclosing views from hearing the click.
+func (e AuxClickEvent) StopPropagation() {
+	if e.stopped != nil {
+		*e.stopped = true
+	}
 }
 
 // MouseButtonsDown returns the mouse buttons currently held on cx's window, in
@@ -438,13 +446,17 @@ func (t *Tree) deliverAuxClicks() {
 				hearing = append(hearing, n)
 			}
 		}
+		stopped := false
 		for _, n := range hearing {
+			if stopped {
+				break
+			}
 			fn := n.h.auxClick
 			if fn == nil || !n.alive() || n.disabledInTree() {
 				continue
 			}
 			e := AuxClickEvent{Position: n.surfacePoint(c.ev.Page), PagePosition: c.ev.Page, Modifiers: c.ev.Modifiers,
-				Button: c.ev.Button, NativeButton: int(c.ev.Count)}
+				Button: c.ev.Button, NativeButton: int(c.ev.Count), stopped: &stopped}
 			t.within(n.owner, func() { fn(e) })
 		}
 	}

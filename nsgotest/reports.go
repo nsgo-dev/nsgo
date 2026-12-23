@@ -143,9 +143,10 @@ func (a *App) Pinch(selector string, scales ...float32) {
 func (a *App) Wheel(selector string, delta driver.Point, mods driver.Modifiers) {
 	a.t.Helper()
 	a.step("wheel(%s, %v)", selector, delta)
-	v := a.gestureView(selector, driver.EventWheel)
+	m := a.Find(selector)
+	v := a.wheelView(selector, m)
 	if a.target != nil {
-		page := a.target.reveal(v)
+		page := a.target.reveal(m)
 		// The surface takes the scroll-offset delta, opposite to content movement, matching Scroll.
 		offset := driver.Point{X: -delta.X, Y: -delta.Y}
 		if err := a.target.surface.Wheel(page, offset, mods); errors.Is(err, testhost.ErrNoMouse) {
@@ -157,7 +158,7 @@ func (a *App) Wheel(selector string, delta driver.Point, mods driver.Modifiers) 
 		a.done()
 		return
 	}
-	_, page := v.center()
+	_, page := m.center()
 	if a.wheelTaker(v, page, driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Delta: delta, Modifiers: mods}) == nil {
 		a.wheelScroll(v, delta)
 	}
@@ -208,8 +209,9 @@ func (a *App) wheelScroll(v *View, delta driver.Point) bool {
 // platform's trackpad gesture by the deltas' sum, without momentum.
 func (a *App) TouchpadScroll(selector string, velocity driver.Point, deltas ...driver.Point) {
 	a.t.Helper()
-	v := a.gestureView(selector, driver.EventWheel)
-	_, page := v.center()
+	m := a.Find(selector)
+	v := a.wheelView(selector, m)
+	_, page := m.center()
 	if a.target != nil {
 		// The platform's trackpad gesture, by the deltas' sum, its offset
 		// against the content's way.
@@ -239,6 +241,29 @@ func (a *App) TouchpadScroll(selector string, velocity driver.Point, deltas ...d
 	}
 	ev.Phase, ev.Delta, ev.Velocity = driver.GestureEnded, driver.Point{}, velocity
 	a.dispatch(ev)
+}
+
+// wheelView returns the view that handles wheel/touchpad scrolling at m's
+// center: walking up from the frontmost hit view (falling back to m itself if
+// off-screen), an inner KindScroll takes precedence over an enclosing
+// EventWheel, matching platform wheelTargets.
+func (a *App) wheelView(selector string, m *View) *View {
+	a.t.Helper()
+	if m != nil {
+		_, at := m.center()
+		for p := a.viewAt(at, func(*View) bool { return true }); p != nil; p = p.Parent {
+			if p.Kind == KindScroll || p.Events.Has(driver.EventWheel) {
+				return p
+			}
+		}
+		for p := m; p != nil; p = p.Parent {
+			if p.Kind == KindScroll || p.Events.Has(driver.EventWheel) {
+				return p
+			}
+		}
+	}
+	a.t.Fatalf("nsgotest: no wheel view at %q", selector)
+	return nil
 }
 
 // Rotate rotates the view selector matches, or the one around it with a

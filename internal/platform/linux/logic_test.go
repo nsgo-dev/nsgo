@@ -3272,3 +3272,62 @@ func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing
 		t.Fatal("view inside active modal was rejected")
 	}
 }
+
+func TestBlockNativeCancelsOtherPanAndPreservesOwnPan(t *testing.T) {
+	var panPhases []driver.GesturePhase
+	p := portalTestPlatform{}
+	eng := engine.Start(p, func(*core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)},
+			OnPan: func(e core.PanEvent) { panPhases = append(panPhases, e.Phase) },
+		}
+	}, engine.Options{})
+	t.Cleanup(eng.Close)
+	eng.Resize(driver.Size{Width: 200, Height: 200}, driver.Geometry{})
+
+	visible := &driver.ViewStyle{Opacity: 1}
+	root := &view{id: 1, kind: driver.KindView, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}}
+	outer := &view{id: 2, kind: driver.KindView, parent: root, style: visible, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}, events: 1 << driver.EventPan}
+	root.children = []*view{outer}
+	w := &window{
+		engine:   eng,
+		root:     root.id,
+		views:    []*view{nil, root, outer},
+		animator: driver.NewAnimator(func(driver.Event) {}),
+	}
+	outer.win = w
+	root.win = w
+
+	// 1. Pending pan on outer is cleared silently when another node (3) blocks native.
+	w.panDown(driver.Point{X: 20, Y: 20}, driver.PointerMouse)
+	if w.panning == nil || w.panning.v != outer {
+		t.Fatalf("panDown did not start pending pan on outer: %+v", w.panning)
+	}
+	w.setBlockNative(3)
+	if w.panning != nil {
+		t.Fatal("setBlockNative(3) did not clear pending pan on outer (id=2)")
+	}
+
+	// 2. While blockNative == 3, panDown does not start a new pan on outer (id=2).
+	w.panDown(driver.Point{X: 20, Y: 20}, driver.PointerMouse)
+	if w.panning != nil {
+		t.Fatal("panDown started pan on outer while another node held blockNative")
+	}
+
+	// 3. Clearing blockNative allows panDown again; own ID (2) preserves active pan, other ID (3) cancels it.
+	w.setBlockNative(0)
+	w.panDown(driver.Point{X: 20, Y: 20}, driver.PointerMouse)
+	if w.panning == nil {
+		t.Fatal("panDown failed after setBlockNative(0)")
+	}
+	w.panning.active = true
+	w.panning.lastPage = driver.Point{X: 40, Y: 20}
+	w.setBlockNative(outer.id)
+	if w.panning == nil || !w.panning.active {
+		t.Fatal("setBlockNative(outer.id) cancelled outer's own pan")
+	}
+	w.setBlockNative(3)
+	if w.panning != nil {
+		t.Fatal("setBlockNative(3) did not cancel active pan on outer")
+	}
+}

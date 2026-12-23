@@ -189,7 +189,9 @@ func (s *surface) gestureDown(e js.Value) {
 	p.readScreen(e)
 	// A drag in a text field selects; the first pointer alone pans.
 	if !editing(target) && len(g.pointers) == 0 {
-		p.pan = s.gestureView(target, driver.EventPan)
+		if v := s.gestureView(target, driver.EventPan); v != nil && (s.touch.blocked == 0 || v.id == s.touch.blocked) {
+			p.pan = v
+		}
 	}
 	p.pinch = s.gestureView(target, driver.EventPinch, driver.EventRotation)
 	g.pointers = append(g.pointers, p)
@@ -216,6 +218,14 @@ func (s *surface) gestureMove(e js.Value) {
 	if v == nil || p.panState < 0 || s.view(v.id) != v {
 		return
 	}
+	if s.touch.blocked != 0 && v.id != s.touch.blocked {
+		if p.panState == 1 {
+			s.send(v, s.panEvent(p, driver.GestureCancelled))
+		}
+		p.pan = nil
+		p.panState = -1
+		return
+	}
 	d := driver.Point{X: driver.Points(p.x - p.startX), Y: driver.Points(p.y - p.startY)}
 	if p.panState == 0 {
 		p.panState = v.panActivation.Decide(d)
@@ -230,6 +240,24 @@ func (s *surface) gestureMove(e js.Value) {
 	}
 	e.Call("preventDefault")
 	s.send(v, s.panEvent(p, driver.GestureChanged))
+}
+
+// setBlockNative updates the active blocking touch responder (ItemBlockNative),
+// cancelling any pending or active pan owned by another view.
+func (s *surface) setBlockNative(id driver.NodeID) {
+	s.touch.blocked = id
+	if id == 0 {
+		return
+	}
+	for _, p := range s.gestures.pointers {
+		if p.pan != nil && p.pan.id != id {
+			if p.panState == 1 {
+				s.send(p.pan, s.panEvent(p, driver.GestureCancelled))
+			}
+			p.pan = nil
+			p.panState = -1
+		}
+	}
 }
 
 func (s *surface) gestureUp(e js.Value, cancelled bool) {

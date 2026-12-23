@@ -88,7 +88,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` 读取物理位置，与键盘布局无关；`core.KeyCodeLabel` 给出它在用户键盘上的标签。
 - `View.OnMouseDown` 和 `OnMouseUp` 在桌面和 Web 上报告每个鼠标按键；`core.MouseButtonHeld` 轮询它们。
-- `View.OnAuxClick` 在 `OnMouseUp` 之后收到右键、中键、后退、前进或其他按键的单击，除非上下文菜单接管。
+- `View.OnAuxClick` 在 `OnMouseUp` 之后收到右键、中键、后退、前进或其他按键的单击，除非上下文菜单接管；调用 `AuxClickEvent.StopPropagation()` 可阻止外层监听器继续收到该事件。
 
 ## 指针锁定
 
