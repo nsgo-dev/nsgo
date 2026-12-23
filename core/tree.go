@@ -1240,6 +1240,8 @@ type inputNode struct {
 	measuredDirty   bool // measured is deferred while layout is independent of the value
 	reported        Size // the content size last reported
 	reportedOK      bool
+	composing       bool // an input method composition is active
+	composedSize    bool // reported was measured while composing
 	// Multiline scrolling and app-drawn scroll bar (scrollbars.go).
 	ownBar            ScrollbarMaker
 	hideIndicator     bool
@@ -4001,17 +4003,29 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.within(n.owner, func() { in.keyPress(ev.Text) })
 		}
 	case driver.EventCompositionChange:
-		if in := n.input; in != nil && in.composition != nil {
+		if in := n.input; in != nil {
+			wasComposing := in.composing
+			in.composing = !ev.Finished
+			if ev.Finished && wasComposing && in.composedSize {
+				// Re-report the settled content size once a composition ends,
+				// even when the committed or cancelled text measures the same
+				// as the composition did.
+				t.markResolve(n)
+			}
 			c := Composition{Composing: !ev.Finished, Text: ev.Text, Clauses: ev.Clauses}
 			if ev.Finished {
 				c.Text, c.Clauses = "", nil
 			}
-			t.within(n.owner, func() {
-				if s := in.suggest; s != nil {
-					s.compose(c.Composing)
-				}
-				in.composition(c)
-			})
+			if in.suggest != nil || in.composition != nil {
+				t.within(n.owner, func() {
+					if s := in.suggest; s != nil {
+						s.compose(c.Composing)
+					}
+					if in.composition != nil {
+						in.composition(c)
+					}
+				})
+			}
 		}
 	case driver.EventCaretMove:
 		if in := n.input; in != nil && in.caret != nil {
@@ -4888,7 +4902,7 @@ func (n *node) events() driver.EventMask {
 		bit(driver.EventScroll, in.config.Multiline)
 		bit(driver.EventSelectionChange, in.selection != nil)
 		bit(driver.EventKeyPress, in.keyPress != nil)
-		bit(driver.EventCompositionChange, in.composition != nil)
+		bit(driver.EventCompositionChange, in.composition != nil || in.contentSize != nil)
 		bit(driver.EventCaretMove, in.caret != nil)
 		bit(driver.EventPaste, in.paste != nil)
 	}

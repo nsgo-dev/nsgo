@@ -74,6 +74,11 @@ func registerOverlayPanels() {
 	classOverlayPanel = register("NsgoOverlayPanel", panelSuper, nil, []objc.MethodDef{
 		{Cmd: sel("canBecomeKeyWindow"), Fn: yes},
 		{Cmd: sel("canBecomeMainWindow"), Fn: func(objc.ID, objc.SEL) bool { return false }},
+		// Keep the owner window's key appearance (colored title-bar buttons)
+		// while this child panel is key, matching AppKit's own _NSPopoverWindow.
+		// AppKit queries this private method; NSGo only overrides it and never
+		// sends it.
+		{Cmd: sel("_sharesParentKeyState"), Fn: yes},
 		// Ordering a panel whose firstResponder is still itself makes AppKit
 		// walk the key view loop and focus the first focusable child. Suppress
 		// that implicit focus so only explicit focus requests, AutoFocus,
@@ -223,7 +228,7 @@ func (s *surface) openOverlayPanel(root, v *view) {
 	host.Send(selRelease)
 	p := &overlayPanel{s: s, v: v, owner: s.window, panel: panel, host: host}
 	// A view of the overlay that has the focus already, focused as it
-	// opened, keeps it in the panel.
+	// opened, keeps it in the panel (along with its selection for inputs).
 	focused := s.firstResponder()
 	if objc.Send[bool](focused, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
 		objc.Send[bool](focused, sel("isFieldEditor")) {
@@ -231,6 +236,11 @@ func (s *surface) openOverlayPanel(root, v *view) {
 	}
 	if !isViewIn(focused, v.native) {
 		focused = 0
+	}
+	var savedSel driver.TextRange
+	hasSavedSel := false
+	if fv := views[focused]; fv != nil && fv.input != nil {
+		savedSel, hasSavedSel = fv.input.selection()
 	}
 	overlayPanels = append(overlayPanels, p)
 	p.place()
@@ -246,6 +256,21 @@ func (s *surface) openOverlayPanel(root, v *view) {
 		s.focusRequest = true
 		s.makeFirstResponder(focused)
 		s.focusRequest = prev
+		if fv := views[focused]; fv != nil && fv.input != nil && !fv.input.multiline {
+			if e := fv.input.editor(); e != 0 {
+				prevApplying := fv.input.applying
+				fv.input.applying = true
+				if hasSavedSel {
+					fv.input.selectRange(savedSel)
+					fv.input.fs.SetSelection(savedSel)
+				} else if fv.input.pendingSelection == nil {
+					caretToEnd(e)
+					n := int(objc.Send[uint](e.Send(selString), selLength))
+					fv.input.fs.SetSelection(driver.TextRange{Start: n, End: n})
+				}
+				fv.input.applying = prevApplying
+			}
+		}
 	}
 }
 

@@ -37,23 +37,29 @@ func newSwitch(cx *driver.NativeContext) driver.NativeComponent {
 	if classSwitch == 0 {
 		classSwitch = register("NsgoSwitch", apple.Class("NSSwitch"), nil, []objc.MethodDef{
 			{Cmd: sel("accessibilityAttributeNames"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
-				names := apple.SendSuper[objc.ID](self, cmd)
-				if nsSwitches[self] == nil || names == 0 {
-					return names
-				}
-				return axAddAttr(names, axAttrInvalid)
+				return accessOnMainID(func() objc.ID {
+					names := apple.SendSuper[objc.ID](self, cmd)
+					if nsSwitches[self] == nil || names == 0 {
+						return names
+					}
+					return axAddAttr(names, axAttrInvalid)
+				})
 			}},
 			{Cmd: sel("accessibilityAttributeValue:"), Fn: func(self objc.ID, cmd objc.SEL, name objc.ID) objc.ID {
-				if s := nsSwitches[self]; s != nil && apple.GoString(name) == axAttrInvalid {
-					return axInvalidValue(s.invalid)
-				}
-				return apple.SendSuper[objc.ID](self, cmd, name)
+				return accessOnMainID(func() objc.ID {
+					if s := nsSwitches[self]; s != nil && apple.GoString(name) == axAttrInvalid {
+						return axInvalidValue(s.invalid)
+					}
+					return apple.SendSuper[objc.ID](self, cmd, name)
+				})
 			}},
 			{Cmd: sel("accessibilityIsAttributeSettable:"), Fn: func(self objc.ID, cmd objc.SEL, name objc.ID) bool {
-				if nsSwitches[self] != nil && apple.GoString(name) == axAttrInvalid {
-					return false
-				}
-				return apple.SendSuper[bool](self, cmd, name)
+				return accessOnMain(func() bool {
+					if nsSwitches[self] != nil && apple.GoString(name) == axAttrInvalid {
+						return false
+					}
+					return apple.SendSuper[bool](self, cmd, name)
+				})
 			}},
 		})
 	}

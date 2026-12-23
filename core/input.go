@@ -271,10 +271,11 @@ func (t *Tree) reportContentSize(n *node) {
 		m := in.sized.prepared.Measure(width)
 		size = Size{Width: ceil(m.Width, t.ratio), Height: ceil(m.Height, t.ratio)}
 	}
-	if in.reportedOK && size == in.reported {
+	if in.reportedOK && size == in.reported && (in.composing || !in.composedSize) {
 		return
 	}
 	in.reported, in.reportedOK = size, true
+	in.composedSize = in.composing
 	fn := in.contentSize
 	t.after(n, func() { fn(size) })
 }

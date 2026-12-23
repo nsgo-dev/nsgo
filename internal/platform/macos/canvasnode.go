@@ -217,121 +217,139 @@ func (n axNode) dispatchAction(name string) bool {
 }
 
 func canvasNodeIncrement(self objc.ID, _ objc.SEL) bool {
-	n, ok := axNodes[self]
-	return ok && n.dispatchAction(driver.ActionIncrement)
+	return accessOnMain(func() bool {
+		n, ok := axNodes[self]
+		return ok && n.dispatchAction(driver.ActionIncrement)
+	})
 }
 
 func canvasNodeDecrement(self objc.ID, _ objc.SEL) bool {
-	n, ok := axNodes[self]
-	return ok && n.dispatchAction(driver.ActionDecrement)
+	return accessOnMain(func() bool {
+		n, ok := axNodes[self]
+		return ok && n.dispatchAction(driver.ActionDecrement)
+	})
 }
 
 func canvasNodeCancel(self objc.ID, _ objc.SEL) bool {
-	n, ok := axNodes[self]
-	return ok && n.dispatchAction(driver.ActionDismiss)
+	return accessOnMain(func() bool {
+		n, ok := axNodes[self]
+		return ok && n.dispatchAction(driver.ActionDismiss)
+	})
 }
 
 func canvasNodeCustomAction(self objc.ID, _ objc.SEL, action objc.ID) bool {
-	n, ok := axNodes[self]
-	if !ok {
+	return accessOnMain(func() bool {
+		n, ok := axNodes[self]
+		if !ok {
+			return false
+		}
+		if apple.GoString(action.Send(sel("name"))) == driver.ActionScroll {
+			return n.dispatchAction(driver.ActionScroll)
+		}
 		return false
-	}
-	if apple.GoString(action.Send(sel("name"))) == driver.ActionScroll {
-		return n.dispatchAction(driver.ActionScroll)
-	}
-	return false
+	})
 }
 
 func canvasNodeSelectorAllowed(self objc.ID, cmd objc.SEL, selector objc.SEL) bool {
-	n, ok := axNodes[self]
-	if !ok {
-		return apple.SendSuper[bool](self, cmd, selector)
-	}
-	actions := n.node.EffectiveActions()
-	switch selector {
-	case sel("accessibilityPerformIncrement"):
-		return actions.Has(driver.CanvasActionIncrement)
-	case sel("accessibilityPerformDecrement"):
-		return actions.Has(driver.CanvasActionDecrement)
-	case sel("accessibilityPerformCancel"):
-		return actions.Has(driver.CanvasActionDismiss)
-	case sel("accessibilityPerformPress"):
-		if n.node.Disabled {
-			return false
+	return accessOnMain(func() bool {
+		n, ok := axNodes[self]
+		if !ok {
+			return apple.SendSuper[bool](self, cmd, selector)
 		}
-		return actions.Has(driver.CanvasActionActivate) || n.v.events.Has(driver.EventPress)
-	case sel("accessibilityExpanded"):
-		return n.node.Expanded != driver.ExpandedUnset
-	case sel("accessibilityMinValue"), sel("accessibilityMaxValue"):
-		return n.node.HasRange() || n.node.Role == driver.RoleAdjustable || n.node.Role == driver.RoleProgressBar
-	}
-	return apple.SendSuper[bool](self, cmd, selector)
+		actions := n.node.EffectiveActions()
+		switch selector {
+		case sel("accessibilityPerformIncrement"):
+			return actions.Has(driver.CanvasActionIncrement)
+		case sel("accessibilityPerformDecrement"):
+			return actions.Has(driver.CanvasActionDecrement)
+		case sel("accessibilityPerformCancel"):
+			return actions.Has(driver.CanvasActionDismiss)
+		case sel("accessibilityPerformPress"):
+			if n.node.Disabled {
+				return false
+			}
+			return actions.Has(driver.CanvasActionActivate) || n.v.events.Has(driver.EventPress)
+		case sel("accessibilityExpanded"):
+			return n.node.Expanded != driver.ExpandedUnset
+		case sel("accessibilityMinValue"), sel("accessibilityMaxValue"):
+			return n.node.HasRange() || n.node.Role == driver.RoleAdjustable || n.node.Role == driver.RoleProgressBar
+		}
+		return apple.SendSuper[bool](self, cmd, selector)
+	})
 }
 
 func canvasNodeAttributeNames(self objc.ID, cmd objc.SEL) objc.ID {
-	names := apple.SendSuper[objc.ID](self, cmd)
-	if n, ok := axNodes[self]; ok && n.node.Busy && names != 0 {
-		return axAddAttr(names, "AXElementBusy")
-	}
-	return names
+	return accessOnMainID(func() objc.ID {
+		names := apple.SendSuper[objc.ID](self, cmd)
+		if n, ok := axNodes[self]; ok && n.node.Busy && names != 0 {
+			return axAddAttr(names, "AXElementBusy")
+		}
+		return names
+	})
 }
 
 func canvasNodeAttributeValue(self objc.ID, cmd objc.SEL, name objc.ID) objc.ID {
-	if n, ok := axNodes[self]; ok && n.node.Busy && apple.GoString(name) == "AXElementBusy" {
-		return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true)
-	}
-	return apple.SendSuper[objc.ID](self, cmd, name)
+	return accessOnMainID(func() objc.ID {
+		if n, ok := axNodes[self]; ok && n.node.Busy && apple.GoString(name) == "AXElementBusy" {
+			return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true)
+		}
+		return apple.SendSuper[objc.ID](self, cmd, name)
+	})
 }
 
 // canvasNodeFrame is the node's bounds on screen, converted through the canvas when asked, as the canvas is flipped, moves with its window and changes size: NSAccessibilityElement's frame in its parent's space counts from the parent's bottom-left corner whether the parent is flipped or not, and is fixed when set.
 func canvasNodeFrame(self objc.ID, cmd objc.SEL) apple.CGRect {
-	n, ok := axNodes[self]
-	if !ok {
-		return apple.SendSuper[apple.CGRect](self, cmd)
-	}
-	if n.v == nil || n.v.native == 0 {
-		return apple.CGRect{}
-	}
-	w := n.v.native.Send(selWindow)
-	if w == 0 {
-		return apple.CGRect{}
-	}
-	inWindow := objc.Send[apple.CGRect](n.v.native, sel("convertRect:toView:"), apple.BoundsRect(n.node.Bounds), objc.ID(0))
-	return objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), inWindow)
+	return accessOnMain(func() apple.CGRect {
+		n, ok := axNodes[self]
+		if !ok {
+			return apple.SendSuper[apple.CGRect](self, cmd)
+		}
+		if n.v == nil || n.v.native == 0 {
+			return apple.CGRect{}
+		}
+		w := n.v.native.Send(selWindow)
+		if w == 0 {
+			return apple.CGRect{}
+		}
+		inWindow := objc.Send[apple.CGRect](n.v.native, sel("convertRect:toView:"), apple.BoundsRect(n.node.Bounds), objc.ID(0))
+		return objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), inWindow)
+	})
 }
 
 func canvasNodePress(self objc.ID, _ objc.SEL) bool {
-	n, ok := axNodes[self]
-	if !ok || n.v.surface.views == nil || n.node.Disabled {
+	return accessOnMain(func() bool {
+		n, ok := axNodes[self]
+		if !ok || n.v.surface.views == nil || n.node.Disabled {
+			return false
+		}
+		if n.dispatchAction(driver.ActionActivate) {
+			return true
+		}
+		v, b := n.v, n.node.Bounds
+		center := apple.CGPoint{X: float64(b.Origin.X + b.Size.Width/2), Y: float64(b.Origin.Y + b.Size.Height/2)}
+		loc := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"), center, objc.ID(0))
+		s := v.surface
+		up := s.native.Send(selSuperview)
+		if up == 0 {
+			return false
+		}
+		hit := s.native.Send(sel("hitTest:"), objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0)))
+		for ; hit != 0 && hit != up; hit = hit.Send(selSuperview) {
+			w := views[hit]
+			if w == nil || w.native != hit || int(w.id) >= len(s.views) || s.views[w.id] != w {
+				continue
+			}
+			if !w.events.Has(driver.EventPress) && !w.events.Has(driver.EventPressDown) {
+				continue
+			}
+			p := fromWindow(w.native, loc)
+			e := driver.Event{Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, Page: w.page(loc), Count: 1}
+			for _, k := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
+				e.Kind = k
+				w.report(e)
+			}
+			return true
+		}
 		return false
-	}
-	if n.dispatchAction(driver.ActionActivate) {
-		return true
-	}
-	v, b := n.v, n.node.Bounds
-	center := apple.CGPoint{X: float64(b.Origin.X + b.Size.Width/2), Y: float64(b.Origin.Y + b.Size.Height/2)}
-	loc := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"), center, objc.ID(0))
-	s := v.surface
-	up := s.native.Send(selSuperview)
-	if up == 0 {
-		return false
-	}
-	hit := s.native.Send(sel("hitTest:"), objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0)))
-	for ; hit != 0 && hit != up; hit = hit.Send(selSuperview) {
-		w := views[hit]
-		if w == nil || w.native != hit || int(w.id) >= len(s.views) || s.views[w.id] != w {
-			continue
-		}
-		if !w.events.Has(driver.EventPress) && !w.events.Has(driver.EventPressDown) {
-			continue
-		}
-		p := fromWindow(w.native, loc)
-		e := driver.Event{Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, Page: w.page(loc), Count: 1}
-		for _, k := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
-			e.Kind = k
-			w.report(e)
-		}
-		return true
-	}
-	return false
+	})
 }

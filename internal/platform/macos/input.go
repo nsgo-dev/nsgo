@@ -216,6 +216,13 @@ func registerInput() {
 				}
 				return ok
 			}},
+			{Cmd: sel("setMarkedText:selectedRange:replacementRange:"), Fn: func(self objc.ID, cmd objc.SEL, str objc.ID, selected, replacement apple.NSRange) {
+				if !objc.Send[bool](self, selHasMarkedText) {
+					commitScrollAncestors(self)
+				}
+				apple.Super(self, cmd, str, selected, replacement)
+			}},
+			{Cmd: sel("viewportBoundsForTextViewportLayoutController:"), Fn: textViewViewportBounds},
 			{Cmd: selUnmarkText, Fn: func(self objc.ID, cmd objc.SEL) {
 				apple.Super(self, cmd)
 				inputOf(self).compositionChanged()
@@ -673,10 +680,21 @@ func (s *surface) commitMarked() {
 	pasteInput(fr).commitMarked(fr)
 }
 
-// firstRectForCharacterRange answers AppKit's candidate-window and caret geometry query. When the input is a point-wide sink (as code, rich text and terminal editors place at the caret), or when AppKit returns an empty rectangle because the range is clipped outside the view's visible box, return the input's own screen rectangle instead so macOS opens the candidate window beside the caret rather than at the screen's corner.
+// firstRectForCharacterRange answers AppKit's candidate-window and caret geometry query.
+// Before querying AppKit on a multiline text view, commit any ancestor scroll
+// offsets still held in layer transforms (a focused keyboard sink rides the
+// layer while not composing). When the input is a point-wide sink (as code,
+// rich text and terminal editors place at the caret), or when AppKit returns a
+// zero-height rectangle for an in-range query (such as a clipped range or
+// degenerate TextKit 2 rect), return the input's visible screen rectangle and
+// report the queried range in actualRange so macOS opens the candidate window
+// beside the editor rather than at the screen's corner.
 func firstRectForCharacterRange(self objc.ID, cmd objc.SEL, r apple.NSRange, actual unsafe.Pointer) apple.CGRect {
-	rect := apple.SendSuper[apple.CGRect](self, cmd, r, actual)
 	in := pasteInput(self)
+	if in != nil && in.multiline {
+		commitScrollAncestors(self)
+	}
+	rect := apple.SendSuper[apple.CGRect](self, cmd, r, actual)
 	if in == nil {
 		return rect
 	}
@@ -684,10 +702,15 @@ func firstRectForCharacterRange(self objc.ID, cmd objc.SEL, r apple.NSRange, act
 	if w == 0 {
 		return rect
 	}
-	if !isPointWide(in) && rect.Size.Height > 0 {
+	textLen := objc.Send[uint](self.Send(selString), selLength)
+	pointWide := isPointWide(in)
+	if !shouldFallbackCaretRect(rect.Size.Height, r.Location, r.Length, textLen, pointWide) {
 		return rect
 	}
 	if fallback, ok := fallbackCaretScreenRect(self, in, w); ok {
+		if actual != nil {
+			*(*apple.NSRange)(actual) = r
+		}
 		return fallback
 	}
 	return rect
@@ -703,11 +726,15 @@ func isPointWide(in *input) bool {
 
 // fallbackCaretScreenRect returns the input's screen-coordinate caret box for firstRectForCharacterRange:actualRange: when AppKit's layout geometry cannot place a range (point-wide sinks or clipped ranges).
 func fallbackCaretScreenRect(self objc.ID, in *input, w objc.ID) (apple.CGRect, bool) {
+	pointWide := isPointWide(in)
 	var anchor objc.ID
 	var local apple.CGRect
 	if in.multiline {
 		anchor = self
 		local = objc.Send[apple.CGRect](self, sel("visibleRect"))
+		if !pointWide && (local.Size.Width <= 0 || local.Size.Height <= 0) {
+			return apple.CGRect{}, false
+		}
 		if local.Size.Height <= 0 && in.host != 0 {
 			anchor = in.host
 			local = objc.Send[apple.CGRect](in.host, selBounds)
@@ -745,6 +772,93 @@ func fallbackCaretScreenRect(self objc.ID, in *input, w objc.ID) (apple.CGRect, 
 	winRect := objc.Send[apple.CGRect](anchor, sel("convertRect:toView:"), local, objc.ID(0))
 	screen := objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), winRect)
 	return screen, screen.Size.Height > 0
+}
+
+// textViewViewportBounds overrides -[NSTextView viewportBoundsForTextViewportLayoutController:]
+// so TextKit 2 lays out the lines visible in the text area's own NSScrollView
+// even while an outer NSGo scroll view moves by layer transform instead of bounds.
+func textViewViewportBounds(self objc.ID, cmd objc.SEL, controller objc.ID) apple.CGRect {
+	var own apple.CGRect
+	ownValid := objc.Send[bool](objc.ID(apple.Class("NSTextView")), sel("instancesRespondToSelector:"), cmd)
+	if ownValid {
+		own = apple.SendSuper[apple.CGRect](self, cmd, controller)
+	}
+	var shown apple.CGRect
+	shownValid := false
+	if sv := self.Send(sel("enclosingScrollView")); sv != 0 {
+		shown = objc.Send[apple.CGRect](sv, sel("documentVisibleRect"))
+		shownValid = true
+	}
+	if x, y, w, h, ok := unionViewportBounds(
+		ownValid, own.Origin.X, own.Origin.Y, own.Size.Width, own.Size.Height,
+		shownValid, shown.Origin.X, shown.Origin.Y, shown.Size.Width, shown.Size.Height,
+	); ok {
+		return apple.Rect(x, y, w, h)
+	}
+	return objc.Send[apple.CGRect](self, sel("visibleRect"))
+}
+
+// commitScrollAncestors commits any uncommitted scroll-layer offsets on scroll
+// views around tv before an input method reads geometry or starts composing.
+func commitScrollAncestors(tv objc.ID) {
+	v := views[tv]
+	if v == nil {
+		return
+	}
+	for p := v.up; p != nil; p = p.up {
+		if p.sc != nil && p.sc.shift != (driver.Point{}) {
+			p.commit()
+		}
+	}
+}
+
+// isIdleSink reports whether in is a caretless multiline keyboard sink with no
+// active IME composition.
+func (in *input) isIdleSink() bool {
+	if in == nil || !in.multiline || !in.fs.Config.HideCaret || in.field == 0 {
+		return false
+	}
+	hasMarked := objc.Send[bool](in.field, selHasMarkedText)
+	return isIdleKeyboardSink(in.multiline, in.fs.Config.HideCaret, hasMarked)
+}
+
+// sameVisibleWindow reports whether moving v into parentView's childHost keeps
+// v inside the same visible NSWindow so AppKit's addSubview: transfers it in
+// place without losing first responder, field editors, or active IME sessions.
+func sameVisibleWindow(v, parentView *view, parent objc.ID) bool {
+	if v == nil || parentView == nil || v.native == 0 || parent == 0 {
+		return false
+	}
+	fromWin := v.native.Send(selWindow)
+	if fromWin == 0 {
+		return false
+	}
+	toWin := parent.Send(selWindow)
+	if toWin == 0 || fromWin != toWin {
+		return false
+	}
+	if parentView.viewStyle().Hidden || objc.Send[bool](parent, sel("isHiddenOrHasHiddenAncestor")) {
+		return false
+	}
+	return true
+}
+
+// unfocusLeavingInputs unfocuses any inputs in v's subtree (including v
+// itself) before v leaves its window or moves into a hidden parent, so AppKit
+// commits any active IME marked text and reports OnChange, OnCompositionChange
+// and OnBlur while keeping each input's in-tree pad unhidden.
+func (v *view) unfocusLeavingInputs() {
+	if v == nil || v.surface == nil || len(v.surface.inputs) == 0 {
+		return
+	}
+	for iv := range v.surface.inputs {
+		if iv == nil || iv.input == nil {
+			continue
+		}
+		if iv == v || iv.inside(v) {
+			iv.input.unfocus()
+		}
+	}
 }
 
 // textKit2 returns tv's TextKit 2 layout manager, or 0 for a text view on
@@ -1035,12 +1149,9 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 	case selInsertTabIgnore:
 		return !in.multiline
 	case selInsertTab, selInsertBacktab:
-		for n := in.host; n != 0; n = n.Send(selSuperview) {
-			if v := views[n]; v != nil {
-				if v.surface != nil && v.surface.tabInFocusScope(v, cmd == selInsertBacktab) {
-					return true
-				}
-				break
+		if v := views[in.field]; v != nil && v.surface != nil {
+			if v.surface.tab(tv, cmd == selInsertBacktab) {
+				return true
 			}
 		}
 		// Tab moves the focus out of a text view too.
@@ -1064,6 +1175,9 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 
 func (in *input) unfocus() {
 	if !in.focused {
+		if e := in.editor(); e != 0 && objc.Send[bool](e, selHasMarkedText) {
+			in.commitMarked(e)
+		}
 		return
 	}
 	if w := in.field.Send(selWindow); w != 0 && (in.stillEditing() || w.Send(selFirstResponder) == in.field) {
@@ -1079,7 +1193,37 @@ func (in *input) unfocus() {
 // the focus.
 func (in *input) focus() {
 	w := in.field.Send(selWindow)
-	if w == 0 || in.focused && in.stillEditing() {
+	if w == 0 {
+		return
+	}
+	pending := in.pendingSelection != nil
+	if in.focused && in.stillEditing() {
+		// AppKit can start editing in an overlay panel before AutoFocus runs,
+		// leaving the surface's keyboard focus on the owner window. Hand focus
+		// to the active editor through the panel focus path without asking the
+		// field to begin editing again (which would report a spurious blur).
+		if p := overlayPanelOfWindow(w); p != nil {
+			ownerKey := p.s.window != 0 && objc.Send[bool](p.s.window, sel("isKeyWindow"))
+			panelKey := objc.Send[bool](w, sel("isKeyWindow"))
+			if p.s.focusWindow() != w || (ownerKey && !panelKey) {
+				if e := in.editor(); e != 0 {
+					prev := p.s.focusRequest
+					p.s.focusRequest = true
+					p.s.makeFirstResponder(e)
+					p.s.focusRequest = prev
+				}
+				if e := in.editor(); e != 0 && !in.multiline && !pending {
+					n := objc.Send[uint](e.Send(selString), selLength)
+					if r, ok := in.selection(); !ok || r.Start != int(n) || r.End != int(n) {
+						prevApplying := in.applying
+						in.applying = true
+						e.Send(selSetSelRange, apple.NSRange{Location: n})
+						in.applying = prevApplying
+						in.fs.SetSelection(driver.TextRange{Start: int(n), End: int(n)})
+					}
+				}
+			}
+		}
 		return
 	}
 	if in.focused {
@@ -1093,7 +1237,6 @@ func (in *input) focus() {
 	if v := views[in.field]; v != nil && v.native != 0 {
 		v.native.Send(sel("layoutSubtreeIfNeeded"))
 	}
-	pending := in.pendingSelection != nil
 	if !in.multiline && !pending {
 		in.caretAtEnd = true
 		defer func() { in.caretAtEnd = false }()

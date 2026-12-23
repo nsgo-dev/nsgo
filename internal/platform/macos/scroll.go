@@ -341,10 +341,12 @@ func (v *view) placeZoom(at driver.Point, z float64, showIndicator bool) {
 
 // applyOffset shows the offset as the container layer's translation from
 // its bounds: the pixels move without AppKit's geometry changing, which
-// commit then catches up with. A new zoom commits at once.
+// commit then catches up with. A new zoom or a scroll view holding an edited
+// (non-sink) input commits at once so AppKit's caret and IME geometry stay
+// aligned with the field.
 func (v *view) applyOffset() {
 	s := v.sc
-	if s.zoom != s.zoomed {
+	if s.zoom != s.zoomed || v.needsLiveBounds() {
 		v.commit()
 		return
 	}
@@ -362,17 +364,42 @@ func (v *view) applyOffset() {
 	}
 }
 
-// drawInputsInSight commits the offset while the translation shows a
-// text input where AppKit's geometry does not: AppKit draws a field's or
-// a text view's text only within the visible rect its bounds give, so
-// one the translation brings into sight would show without its text
-// until the commit.
+// needsLiveBounds reports whether scroll view v must move its container's
+// bounds live on every step rather than riding sublayerTransform: only when an
+// input inside v is currently being edited and is not an idle caretless
+// multiline keyboard sink (which draws no caret and commits scroll ancestors on
+// IME geometry queries or composition start).
+func (v *view) needsLiveBounds() bool {
+	if v.surface == nil || len(v.surface.inputs) == 0 {
+		return false
+	}
+	first := v.surface.firstResponder()
+	if first == 0 || !objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSTextView")) {
+		return false
+	}
+	in := pasteInput(first)
+	if in == nil {
+		return false
+	}
+	iv := views[in.field]
+	if iv == nil || !iv.inside(v) {
+		return false
+	}
+	return !in.isIdleSink()
+}
+
+// drawInputsInSight commits the offset once when the layer translation brings
+// a single-line NSTextField into sight beyond AppKit's last visible rect:
+// AppKit skips drawing a single-line field whose visibleRect was empty, so one
+// commit draws its backing store and subsequent scroll steps keep riding
+// sublayerTransform. Multiline text views lay out via
+// viewportBoundsForTextViewportLayoutController: without committing bounds.
 func (v *view) drawInputsInSight() {
 	if v.sc.shift == (driver.Point{}) {
 		return
 	}
 	for in := range v.surface.inputs {
-		if !in.inside(v) {
+		if in.input == nil || in.input.multiline || !in.inside(v) {
 			continue
 		}
 		part, ok := in.shownPart()
@@ -387,6 +414,14 @@ func (v *view) drawInputsInSight() {
 	}
 }
 
+// holds reports whether r holds b, give or take half a point.
+func holds(r apple.CGRect, b driver.Bounds) bool {
+	const slop = 0.5
+	return float64(b.Origin.X) >= r.Origin.X-slop && float64(b.Origin.Y) >= r.Origin.Y-slop &&
+		float64(b.Origin.X+b.Size.Width) <= r.Origin.X+r.Size.Width+slop &&
+		float64(b.Origin.Y+b.Size.Height) <= r.Origin.Y+r.Size.Height+slop
+}
+
 // inside reports whether v is in scroll view sc's content.
 func (v *view) inside(sc *view) bool {
 	for n := v.up; n != nil; n = n.up {
@@ -395,14 +430,6 @@ func (v *view) inside(sc *view) bool {
 		}
 	}
 	return false
-}
-
-// holds reports whether r holds b, give or take half a point.
-func holds(r apple.CGRect, b driver.Bounds) bool {
-	const slop = 0.5
-	return float64(b.Origin.X) >= r.Origin.X-slop && float64(b.Origin.Y) >= r.Origin.Y-slop &&
-		float64(b.Origin.X+b.Size.Width) <= r.Origin.X+r.Size.Width+slop &&
-		float64(b.Origin.Y+b.Size.Height) <= r.Origin.Y+r.Size.Height+slop
 }
 
 // armCommit commits the offset to the container's bounds commitDelay

@@ -589,7 +589,12 @@ func loadAppKit() {
 	common := []objc.MethodDef{
 		{Cmd: sel("makeBackingLayer"), Fn: makeBackingLayer},
 		{Cmd: sel("isFlipped"), Fn: apple.AnswerYes},
-		{Cmd: sel("clipsToBounds"), Fn: func(self objc.ID, _ objc.SEL) bool { return clipsBounds(views[self], self) }},
+		{Cmd: sel("clipsToBounds"), Fn: func(self objc.ID, _ objc.SEL) bool {
+			if !apple.IsMainThread() {
+				return false
+			}
+			return clipsBounds(views[self], self)
+		}},
 		{Cmd: sel("mouseDown:"), Fn: mouseDown},
 		{Cmd: sel("mouseUp:"), Fn: mouseUp},
 		{Cmd: sel("mouseDragged:"), Fn: mouseDragged},
@@ -608,6 +613,17 @@ func loadAppKit() {
 		{Cmd: sel("acceptsFirstMouse:"), Fn: apple.AnswerYes},
 		// The surface moves the window from its drag handles, not AppKit.
 		{Cmd: sel("mouseDownCanMoveWindow"), Fn: apple.AnswerNo},
+		// Edit menu and Services responder methods live on every NSGo view so a
+		// focused button or custom view handles bindings and active selections.
+		{Cmd: sel("copy:"), Fn: surfaceCopy},
+		{Cmd: sel("selectAll:"), Fn: surfaceSelectAll},
+		{Cmd: sel("cut:"), Fn: surfaceCut},
+		{Cmd: sel("paste:"), Fn: surfacePaste},
+		{Cmd: sel("undo:"), Fn: surfaceUndo},
+		{Cmd: sel("redo:"), Fn: surfaceRedo},
+		{Cmd: sel("validateMenuItem:"), Fn: surfaceValidateMenuItem},
+		{Cmd: sel("validRequestorForSendType:returnType:"), Fn: surfaceValidRequestor},
+		{Cmd: sel("writeSelectionToPasteboard:types:"), Fn: surfaceWriteSelection},
 	}
 	common = append(common, accessMethods()...)
 	common = append(common, axScrollMethods()...)
@@ -705,12 +721,7 @@ func loadAppKit() {
 				v.surface.tabFromSurface(objc.Send[uint](event, sel("modifierFlags"))&shift != 0)
 			}
 		}},
-		objc.MethodDef{Cmd: sel("copy:"), Fn: surfaceCopy},
-		objc.MethodDef{Cmd: sel("selectAll:"), Fn: surfaceSelectAll},
 		objc.MethodDef{Cmd: sel("nsgoSelectionAction:"), Fn: surfaceSelectionAction},
-		objc.MethodDef{Cmd: sel("validateMenuItem:"), Fn: surfaceValidateMenuItem},
-		objc.MethodDef{Cmd: sel("validRequestorForSendType:returnType:"), Fn: surfaceValidRequestor},
-		objc.MethodDef{Cmd: sel("writeSelectionToPasteboard:types:"), Fn: surfaceWriteSelection},
 		objc.MethodDef{Cmd: selTick, Fn: surfaceTick},
 		objc.MethodDef{Cmd: selWatch, Fn: surfaceWatch},
 		objc.MethodDef{Cmd: selStallTick, Fn: surfaceStallTick},
@@ -3589,6 +3600,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: v.id})
 			}
 		case driver.ItemRemove:
+			v.unfocusLeavingInputs()
 			v.up = nil
 			if p := overlayPanelOf(v); p != nil {
 				p.close()
@@ -3596,8 +3608,18 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.repick = true
 			apple.Msg(v.native, selRemoveFromSuperview)
 		case driver.ItemInsert:
-			v.up = s.views[it.Parent]
-			parent := s.views[it.Parent].childHost()
+			parentView := s.views[it.Parent]
+			parent := parentView.childHost()
+			// When a subtree holding inputs moves to another visible parent in
+			// the same NSWindow, addSubview: transfers it in place so focus,
+			// the field editor and active IME compositions survive. Moves out
+			// of the window or into a hidden parent unfocus first so AppKit
+			// commits marked text and emits OnChange/OnCompositionChange/OnBlur
+			// while keeping the in-tree pad unhidden.
+			if !sameVisibleWindow(v, parentView, parent) {
+				v.unfocusLeavingInputs()
+			}
+			v.up = parentView
 			// An overlay shown past the window is in its panel, over what
 			// the window shows; a pinned scroll bar host is lifted out of
 			// scroll v.content into v.native, so check superview match.

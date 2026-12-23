@@ -49,15 +49,19 @@ func focusMethods() []objc.MethodDef {
 			const tab, shift = 48, 1 << 17
 			if v != nil && objc.Send[uint16](event, sel("keyCode")) == tab {
 				// The surface around takes the keys that reach it; Tab moves
-				// the focus here.
+				// the focus here across focus scopes and popover panels.
 				back := objc.Send[uint](event, sel("modifierFlags"))&shift != 0
-				if v.surface.tabInFocusScope(v, back) {
+				if v.surface.tab(self, back) {
 					return
 				}
+				w := self.Send(selWindow)
+				if w == 0 {
+					w = v.surface.window
+				}
 				if back {
-					v.surface.window.Send(sel("selectPreviousKeyView:"), self)
+					w.Send(sel("selectPreviousKeyView:"), self)
 				} else {
-					v.surface.window.Send(sel("selectNextKeyView:"), self)
+					w.Send(sel("selectNextKeyView:"), self)
 				}
 				return
 			}
@@ -97,9 +101,51 @@ func (v *view) inFocusScope() bool {
 	}
 	if n := len(v.surface.modals); n > 0 {
 		top := v.surface.modals[n-1]
-		return objc.Send[bool](v.native, sel("isDescendantOf:"), top.native)
+		return v.isLogicalDescendantOf(top)
 	}
 	return true
+}
+
+// isLogicalDescendantOf reports whether v is ancestor or lies below ancestor in
+// NSGo's logical view tree (including overlays adopted into overlay panels).
+func (v *view) isLogicalDescendantOf(ancestor *view) bool {
+	if v == nil || ancestor == nil {
+		return false
+	}
+	for p := v; p != nil; p = p.up {
+		if p == ancestor {
+			return true
+		}
+	}
+	return false
+}
+
+// nsViewInLogicalScope reports whether native view n lies inside scope
+// logically (handling views in overlay panels whose logical parent is in the
+// owner window).
+func (s *surface) nsViewInLogicalScope(n objc.ID, scope *view) bool {
+	if n == 0 || scope == nil || scope.native == 0 {
+		return false
+	}
+	if objc.Send[bool](n, sel("isDescendantOf:"), scope.native) {
+		return true
+	}
+	for cur := n; cur != 0; cur = cur.Send(selSuperview) {
+		if v := views[cur]; v != nil && v.surface == s {
+			return v.isLogicalDescendantOf(scope)
+		}
+	}
+	return false
+}
+
+// isDisabledInTree reports whether v or any logical ancestor is disabled.
+func (v *view) isDisabledInTree() bool {
+	for p := v; p != nil; p = p.up {
+		if p.viewProps().Disabled {
+			return true
+		}
+	}
+	return false
 }
 
 func (v *view) isTabStop() bool {
@@ -140,35 +186,46 @@ func (s *surface) focusScopeOf(v *view) (*view, bool) {
 	return scope, ancestorDisabled
 }
 
-// tabInFocusScope confines Tab and Shift+Tab to the innermost enclosing FocusScope around current when one exists, returning false to leave Tab to AppKit's normal key view loop otherwise.
+// tabInFocusScope confines Tab and Shift+Tab to the innermost enclosing FocusScope around current when one exists, returning false to leave Tab to the joined key view loop otherwise.
 func (s *surface) tabInFocusScope(current *view, backward bool) bool {
 	scope, ancestorDisabled := s.focusScopeOf(current)
 	if scope == nil {
 		return false
 	}
 	var stops []*view
-	var collect func(nsView objc.ID, disabled bool)
-	collect = func(nsView objc.ID, disabled bool) {
-		if nsView == 0 || objc.Send[bool](nsView, sel("isHidden")) {
+	var collect func(v *view, disabled bool)
+	collect = func(v *view, disabled bool) {
+		if v == nil || v.native == 0 || objc.Send[bool](v.native, sel("isHidden")) {
 			return
 		}
-		dis := disabled
-		if v := views[nsView]; v != nil && v.native == nsView {
-			if v != scope && v.kind == driver.KindModal {
-				return
-			}
-			dis = dis || v.viewProps().Disabled
-			if !dis && v.isTabStop() {
-				stops = append(stops, v)
-			}
+		if v != scope && v.kind == driver.KindModal {
+			return
 		}
-		subs := nsView.Send(selSubviews)
+		dis := disabled || v.viewProps().Disabled
+		if !dis && v.isTabStop() {
+			stops = append(stops, v)
+		}
+		// Collect native children plus any adopted overlay panels whose logical
+		// parent is v, splicing TabAfter overlays immediately after their trigger.
+		var kids []*view
+		subs := v.childHost().Send(selSubviews)
 		n := objc.Send[uint](subs, sel("count"))
 		for i := range n {
-			collect(subs.Send(sel("objectAtIndex:"), i), dis)
+			sub := subs.Send(sel("objectAtIndex:"), i)
+			if c := views[sub]; c != nil && c.native == sub && c.up == v {
+				kids = append(kids, c)
+			}
+		}
+		for _, p := range overlayPanels {
+			if p.s == s && p.v != nil && p.v.up == v && !slices.Contains(kids, p.v) {
+				kids = append(kids, p.v)
+			}
+		}
+		for _, c := range kids {
+			collect(c, dis)
 		}
 	}
-	collect(scope.native, ancestorDisabled)
+	collect(scope, ancestorDisabled)
 	if len(stops) == 0 {
 		return true
 	}
@@ -187,18 +244,188 @@ func (s *surface) tabInFocusScope(current *view, backward bool) bool {
 	return true
 }
 
-// tabFromSurface enters AppKit's key view loop from the app's root. The content view can hold a text selection but is no Tab stop; clearing it to the window and selecting next would select that content view again.
+// buildKeyLoop joins AppKit's per-window key view loops (the owner window plus
+// any open overlay panels) and repositions in-window overlays with TabAfter
+// right after their trigger for one Tab traversal without mutating AppKit's
+// own links.
+func (s *surface) buildKeyLoop(activeWindow objc.ID) *keyLoop[objc.ID] {
+	if activeWindow != 0 {
+		activeWindow.Send(sel("recalculateKeyViewLoop"))
+	}
+	if s.window != 0 && s.window != activeWindow {
+		s.window.Send(sel("recalculateKeyViewLoop"))
+	}
+	root := s.rootView()
+	if root == nil {
+		return &keyLoop[objc.ID]{rawNext: rawKeyViewNext}
+	}
+	var panels []*view
+	for _, p := range overlayPanels {
+		if p.s == s && p.v != nil && p.panel != 0 {
+			if p.panel != activeWindow && p.panel != s.window {
+				p.panel.Send(sel("recalculateKeyViewLoop"))
+			}
+			panels = append(panels, p.v)
+		}
+	}
+	order := &keyLoop[objc.ID]{rawNext: rawKeyViewNext}
+	// Collect visible overlays with TabAfter: both in-window overlays under root
+	// (or topmost modal) and overlays adopted into overlay panels.
+	scope := root
+	if n := len(s.modals); n > 0 {
+		scope = s.modals[n-1]
+	}
+	var overlays []*view
+	subs := scope.childHost().Send(selSubviews)
+	for i := range objc.Send[uint](subs, sel("count")) {
+		sub := subs.Send(sel("objectAtIndex:"), i)
+		if v := views[sub]; v != nil && v.native == sub && v.up == scope && v.viewProps().TabAfter != 0 && !v.viewStyle().Hidden {
+			overlays = append(overlays, v)
+		}
+	}
+	for _, v := range panels {
+		if v.isLogicalDescendantOf(scope) && v.viewProps().TabAfter != 0 && !v.viewStyle().Hidden && !slices.Contains(overlays, v) {
+			overlays = append(overlays, v)
+		}
+	}
+	// Splice in reverse order so overlays sharing the same predecessor keep
+	// their relative order.
+	for _, overlay := range slices.Backward(overlays) {
+		after := s.tabPredecessor(overlay)
+		if after == 0 || after == overlay.native || objc.Send[bool](after, sel("isDescendantOf:"), overlay.native) {
+			continue
+		}
+		if overlayPanelOf(overlay) != nil {
+			order.spliceDisjoint(after, overlay.native)
+			continue
+		}
+		// In-window overlay: find the last view in overlay's subtree along the loop.
+		last := overlay.native
+		for range 1 << 16 {
+			next, ok := order.next(last, false)
+			if !ok || next == overlay.native || !objc.Send[bool](next, sel("isDescendantOf:"), overlay.native) {
+				break
+			}
+			last = next
+		}
+		order.spliceSameLoop(after, overlay.native, last)
+	}
+	return order
+}
+
+func rawKeyViewNext(at objc.ID, backward bool) (objc.ID, bool) {
+	if at == 0 {
+		return 0, false
+	}
+	var next objc.ID
+	if backward {
+		next = at.Send(sel("previousKeyView"))
+	} else {
+		next = at.Send(sel("nextKeyView"))
+	}
+	return next, next != 0
+}
+
+// tabPredecessor returns the NSView immediately before overlay in the key view
+// loop according to overlay's ViewProps.TabAfter.
+func (s *surface) tabPredecessor(overlay *view) objc.ID {
+	id := overlay.viewProps().TabAfter
+	if id == 0 || int(id) >= len(s.views) {
+		return 0
+	}
+	v := s.views[id]
+	if v == nil || v.native == 0 {
+		return 0
+	}
+	if v.input != nil && v.input.field != 0 {
+		return v.input.field
+	}
+	return v.native
+}
+
+// tab moves keyboard focus from from (an NSView, field editor, or input) to
+// the next or previous Tab stop in logical Tab order (honoring FocusScope,
+// topmost modal, and popover TabAfter across overlay panels).
+func (s *surface) tab(from objc.ID, backward bool) bool {
+	if s == nil || s.closed || from == 0 {
+		return false
+	}
+	start := from
+	if objc.Send[bool](start, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
+		objc.Send[bool](start, sel("isFieldEditor")) {
+		if del := start.Send(sel("delegate")); del != 0 && objc.Send[bool](del, sel("isKindOfClass:"), apple.Class("NSView")) {
+			start = del
+		}
+	}
+	if cur := views[start]; cur != nil && cur.surface == s {
+		if s.tabInFocusScope(cur, backward) {
+			return true
+		}
+	}
+	w := start.Send(selWindow)
+	if w == 0 {
+		return false
+	}
+	scope := s.rootView()
+	if n := len(s.modals); n > 0 {
+		scope = s.modals[n-1]
+	}
+	if scope == nil {
+		return false
+	}
+	order := s.buildKeyLoop(w)
+	at := start
+	for range 1 << 16 {
+		next, ok := order.next(at, backward)
+		if !ok || next == start {
+			return false
+		}
+		at = next
+		if next == from || objc.Send[bool](from, sel("isDescendantOf:"), next) || objc.Send[bool](start, sel("isDescendantOf:"), next) {
+			continue
+		}
+		if objc.Send[bool](next, sel("isHiddenOrHasHiddenAncestor")) || !s.nsViewInLogicalScope(next, scope) {
+			continue
+		}
+		if v := views[next]; v != nil && v.surface == s {
+			if v.input != nil {
+				if next != v.input.field || v.isDisabledInTree() || !v.isTabStop() {
+					continue
+				}
+				v.focus()
+				return true
+			}
+			if next != v.native || v.isDisabledInTree() || !v.focusable() {
+				continue
+			}
+			v.focus()
+			return true
+		}
+		if objc.Send[bool](next, sel("canBecomeKeyView")) {
+			s.makeFirstResponder(next)
+			return true
+		}
+	}
+	return false
+}
+
+// tabFromSurface enters the key view loop from the app's root. The content view
+// can hold a text selection but is no Tab stop; clearing it to the window and
+// selecting next would select that content view again.
 func (s *surface) tabFromSurface(backward bool) {
-	root := s.views[s.root]
+	root := s.rootView()
 	if root == nil {
 		return
 	}
-	// AppKit may not yet have recalculated a background window's loop.
-	s.window.Send(sel("recalculateKeyViewLoop"))
 	if !backward && root.focusable() {
-		s.window.Send(sel("makeFirstResponder:"), root.native)
+		root.focus()
 		return
 	}
+	if s.tab(root.native, backward) {
+		return
+	}
+	// Fallback when no overlays or stops matched through s.tab.
+	s.window.Send(sel("recalculateKeyViewLoop"))
 	action := "selectKeyViewFollowingView:"
 	if backward {
 		action = "selectKeyViewPrecedingView:"

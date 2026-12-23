@@ -1060,53 +1060,8 @@ func (s *surface) name() string {
 	return s.appName
 }
 
-// AppKit's function key characters of the keys core.NormalizeKey names.
-var keyEquivalents = map[string]rune{
-	"enter": '\r', "escape": 0x1b, "tab": '\t', "space": ' ', "backspace": 0x08, "delete": 0xF728,
-	"up": 0xF700, "down": 0xF701, "left": 0xF702, "right": 0xF703, "insert": 0xF727,
-	"home": 0xF729, "end": 0xF72B, "pageup": 0xF72C, "pagedown": 0xF72D, "printscreen": 0xF738,
-	"plus": '=', "minus": '-',
-}
-
-// keyEquivalent returns a normalized shortcut's key equivalent and its
-// modifier mask; mod is Command.
-func keyEquivalent(shortcut string) (string, uint) {
-	if shortcut == "" {
-		return "", 0
-	}
-	modifiers, name := driver.SplitKeyStroke(shortcut)
-	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
-	var mods uint
-	for _, m := range modifiers {
-		switch m {
-		case "mod", "meta":
-			mods |= command
-		case "ctrl":
-			mods |= control
-		case "alt":
-			mods |= option
-		case "shift":
-			mods |= shift
-		}
-	}
-	key := name
-	if r, ok := keyEquivalents[name]; ok {
-		key = string(r)
-	} else if len(name) > 1 && name[0] == 'f' {
-		n := 0
-		for _, c := range name[1:] {
-			if c < '0' || c > '9' {
-				n = -1
-				break
-			}
-			n = n*10 + int(c-'0')
-		}
-		if n >= 1 && n <= 35 {
-			key = string(rune(0xF704 + n - 1))
-		}
-	}
-	return key, mods
-}
+// keyEquivalents and keyEquivalent live in input_logic.go so unit tests can
+// verify macOS shortcut mappings on every host.
 
 // menuTargets are the surfaces of the menu items' targets.
 var menuTargets = map[objc.ID]*surface{}
@@ -1318,7 +1273,7 @@ func (s *surface) edits(action objc.SEL) bool {
 		return true
 	}
 	sl := s.selecting
-	if sl == nil || s.window.Send(sel("firstResponder")) != s.native {
+	if sl == nil {
 		return false
 	}
 	return action == sel("selectAll:") || action == sel("copy:") && !sl.model.IsEmpty()
