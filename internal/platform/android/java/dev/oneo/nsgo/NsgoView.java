@@ -4471,6 +4471,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void clearSelection() {
+        if (selectLater != null) {
+            removeCallbacks(selectLater);
+            selectLater = null;
+        }
         if (selection == null) return;
         selection.clear();
         selection = null;

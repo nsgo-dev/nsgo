@@ -3870,7 +3870,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			if !touchMouse() {
 				w.mouseButtonDown(driver.MouseButtonLeft, at, uint32(clicks))
 			}
-			w.down = driver.Event{Modifiers: modifiers(), Count: uint32(clicks)}
+			w.down = driver.Event{Modifiers: modifiers(), Count: uint32(clicks), Pointer: mousePointerKind()}
 			if w.fieldDown(at, clicks, wParam&mkShift != 0) {
 				w.clearSelection()
 				return 0
