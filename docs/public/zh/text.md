@@ -118,7 +118,7 @@ search.Open()
 
 ## 富文本编辑
 
-`ui/richeditor.View` 以主题外观编辑富文本；`base/richeditor` 是无样式形式。在手机上，长按选择文字，系统编辑菜单提供复制、剪切和粘贴。复制和剪切同时写入选区的文本和 HTML，格式可以粘贴到其他应用，标记、提及和应用自己的节点则可以粘贴到另一个富文本编辑器。
+`ui/richeditor.View` 以主题外观编辑富文本；`base/richeditor` 是无样式形式。在手机上，长按选择文字，系统编辑菜单提供复制、剪切和粘贴。复制和剪切同时写入选区的文本和 HTML，格式可以粘贴到其他应用，标记、提及和应用自己的节点则可以粘贴到另一个富文本编辑器。指向 `javascript:`、`vbscript:` 和 `data:` 地址的链接，从 HTML 和 Markdown 读入时只保留文字，也不会写出。
 
 `Mention` 或 `Suggestion` 通过 `SuggestionStateOf` 告诉应用正在输入什么；应用显示列表，并在 `SuggestionOptions.OnKey` 里移动选中项，对自己处理的按键返回 true。没有匹配项时返回 false，回车就会另起一行。
 

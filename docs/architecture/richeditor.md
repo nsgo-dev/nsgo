@@ -32,7 +32,7 @@ A session belongs to the engine goroutine, as the reactive graph does, so it tak
 
 ## Extensions
 
-`Session.Copy` and `Session.Cut` pass the selected `Slice` to the first plugin with a `ClipboardTextSerializer`, falling back to `SliceToText`. The session derives HTML from the same slice with `WriteHTML`, and every copy, by key or menu, writes both (`core.ClipboardOptions.HTML`). HTML alone loses what only the schema knows, so its first element holds the slice as JSON in `data-richeditor-slice` (`clipboard.go`); `Session.Paste` reads that where the schema takes it and each node is whole but at the open ends, else the HTML.
+`Session.Copy` and `Session.Cut` pass the selected `Slice` to the first plugin with a `ClipboardTextSerializer`, falling back to `SliceToText`. The session derives HTML from the same slice with `WriteHTML`, and every copy, by key or menu, writes both (`core.ClipboardOptions.HTML`). HTML alone loses what only the schema knows, so its first element holds the slice as JSON in `data-richeditor-slice` (`clipboard.go`); `Session.Paste` reads that where the schema takes it and each node is whole but at the open ends, else the HTML. A fold the selection cuts into goes in as its HTML has it (`closeFolds`): whole where it holds some of both parts, else the blocks of the one it holds. Links to `javascript:`, `vbscript:` and `data:` stay out of HTML and Markdown both ways, and out of the slice, their text kept (`isScriptLink` in `link.go`); an app's own document may hold one.
 
 `Search` keeps each textblock's matches by its node, from the block's start (`SearchState.scan`). Nodes do not change, so an edit searches the textblocks it made and those the range now cuts elsewhere, and only places the others' matches again.
 
@@ -95,6 +95,7 @@ Where screen readers read documents (`Env.ReadsAccessibilityDocuments`: macOS, i
 | `scrollOffset()` and `setScrollOffset(offset)`; `onScroll` also after the first layout and when a size changes | `Ref.ScrollOffset` and `Ref.ScrollTo(at, animated)`; `OnScroll` as it scrolls, sizes through `OnLayout` and `OnContentSizeChange` | The names and events are `core.Ref`'s and `core.Scroll`'s |
 | Columns without a width fit their content, or share the room with `fullWidth` | They share the room always; `TableOptions.FullWidth` stretches the last column once all have widths | NSGo's tables filled the editor before the option |
 | The clipboard's HTML carries `data-pm-slice`'s open depths, its nodes read back from the HTML | It carries the slice's JSON | An app's own nodes and attributes have no HTML reader here |
+| HTML written for a link to a script is an `<a>` without `href` | No `<a>` | The reader would take a bare `<a>` for a link again |
 | `link({ hint: false })` turns the link hint off | `LinkHint` returns nil | The app already gives the hint, and may drop it for some links |
 | Paste rules | Pasted text with Markdown's syntax reads as Markdown | One parser for the same marks |
 | Setext headings for a heading's line breaks, and spaces for a cell's | `<br>`, there and where a paragraph ends in a break, read back as a break | Reads back at any heading level and in a cell, which take one line |

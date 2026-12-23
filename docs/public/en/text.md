@@ -127,7 +127,7 @@ On macOS, iOS, Windows, Linux (GTK 4.14 and later), Android and the web a screen
 
 `ui/richeditor.View` edits rich text with the theme's look; `base/richeditor` has the unstyled form. On phones, a long press selects and the system's edit menu offers Copy, Cut and Paste. On macOS, Windows and Linux a right click opens the same edit menu at the pointer, keeping a selection it falls inside; a `base.ContextMenu` around the editor opens its own menu instead. Set `AutoCapitalize` (such as `core.AutoCapitalizeNone` for literal or source text) and `NoAutoCorrect` on `View` to control the editor's hidden input; their zero values match `core.Input`.
 
-Copy and Cut write the selection's text and HTML, so formatting survives a paste into another app, and marks, mentions and an app's own nodes one into another rich editor. Set `ClipboardTextSerializer` on a `base/richeditor` plugin to choose the plain text for Copy and Cut. For a source editor that stores each line in a paragraph, return `slice.Content.TextBetween(0, slice.Content.Size, "\n", "")` to preserve line breaks and blank lines.
+Copy and Cut write the selection's text and HTML, so formatting survives a paste into another app, and marks, mentions and an app's own nodes one into another rich editor. Links to `javascript:`, `vbscript:` and `data:` addresses are read from HTML and Markdown as plain text, and written to neither. Set `ClipboardTextSerializer` on a `base/richeditor` plugin to choose the plain text for Copy and Cut. For a source editor that stores each line in a paragraph, return `slice.Content.TextBetween(0, slice.Content.Size, "\n", "")` to preserve line breaks and blank lines.
 
 A `Mention` or `Suggestion` tells the app what is being typed through `SuggestionStateOf`; the app shows the list and moves through it in `SuggestionOptions.OnKey`, returning true for each key it takes. Return false when nothing matches, so that Enter starts a new line:
 
@@ -137,7 +137,7 @@ richeditor.Mention(richeditor.MentionOptions{Suggestion: richeditor.SuggestionOp
 }})
 ```
 
-`Session.CoordsAtPos(pos, side)` answers where a caret at a position is, and `PageCoordsAtPos` the same in the window, for what the app places by the text: where a line wraps at the position, a `side` below 0 is the end of the line before and otherwise the start of the line after. Resting the pointer on a link shows where it goes; an app with a link card of its own returns nil from `View.LinkHint` to show none.
+`Session.CoordsAtPos(pos, side)` answers where a caret at a position is, and `PageCoordsAtPos` the same in the window, for what the app places by the text: where a line wraps at the position, a `side` below 0 is the end of the line before and otherwise the start of the line after. Neither has an answer for text a closed fold hides. Resting the pointer on a link shows where it goes; an app with a link card of its own returns nil from `View.LinkHint` to show none.
 
 `richeditor.ParseMarkdown` and `WriteMarkdown` read and write a document as GitHub Flavored Markdown. What is written reads back as the same document, in other Markdown parsers too, with text escaped only where it would read as markup: `file_name` stays as typed. Markdown has no syntax for empty paragraphs, text alignment, or marks such as underline and highlight, so store the document as JSON (`DocJSONString`) when those matter. To copy a selection as Markdown, return `richeditor.WriteMarkdown(schema.TopNode.Create(nil, slice.Content, nil))` from `ClipboardTextSerializer`.
 

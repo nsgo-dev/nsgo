@@ -320,7 +320,7 @@ func (m *mdReader) table(t *east.Table) *Node {
 
 func (m *mdReader) mark(name string, attrs Attrs, marks []*Mark) []*Mark {
 	if t := m.s.Marks[name]; t != nil {
-		return t.Create(attrs).AddToSet(marks)
+		return addReadMark(t, attrs, marks)
 	}
 	return marks
 }

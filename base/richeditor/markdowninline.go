@@ -60,7 +60,7 @@ func mdRuns(nodes []*Node) []mdRun {
 	}
 	for _, n := range nodes {
 		var marks []*Mark
-		for _, m := range n.Marks {
+		for _, m := range withoutScriptLinks(n.Marks) {
 			if mdDelims[m.Type.Name] != "" {
 				marks = append(marks, m)
 			}

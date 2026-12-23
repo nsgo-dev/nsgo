@@ -25,7 +25,8 @@ var htmlMarks = map[string]string{"bold": "strong", "italic": "em", "strike": "s
 
 // writeHTMLInline writes inline content, escape its text.
 func writeHTMLInline(b *strings.Builder, n *Node, escape func(string) string) {
-	for _, m := range n.Marks {
+	marks := withoutScriptLinks(n.Marks)
+	for _, m := range marks {
 		if m.Type.Name == "link" {
 			href, _ := m.Attrs["href"].(string)
 			fmt.Fprintf(b, `<a href="%s"`, html.EscapeString(href))
@@ -55,7 +56,7 @@ func writeHTMLInline(b *strings.Builder, n *Node, escape func(string) string) {
 		}
 		b.WriteString(">" + html.EscapeString(n.Type.Spec.LeafText(n)) + "</span>")
 	}
-	for _, m := range slices.Backward(n.Marks) {
+	for _, m := range slices.Backward(marks) {
 		if m.Type.Name == "link" {
 			b.WriteString("</a>")
 		} else if tag := htmlMarks[m.Type.Name]; tag != "" {
@@ -404,7 +405,7 @@ func (h *htmlReader) inlineOf(n *nethtml.Node, marks []*Mark) []*Node {
 		return nil
 	}
 	if t := h.s.Marks[name]; t != nil {
-		marks = t.Create(attrs).AddToSet(marks)
+		marks = addReadMark(t, attrs, marks)
 	}
 	return h.inline(n, marks)
 }

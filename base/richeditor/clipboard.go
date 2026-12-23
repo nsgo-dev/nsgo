@@ -19,6 +19,7 @@ type sliceJSON struct {
 
 // clipboardHTML is slice as HTML for any app, and as it is for an editor.
 func clipboardHTML(s *Schema, slice *Slice) string {
+	slice = NewSlice(withoutScriptLinksIn(slice.Content), slice.OpenStart, slice.OpenEnd)
 	out := WriteHTML(&Node{Type: s.TopNode, Content: slice.Content})
 	if out == "" {
 		return ""
@@ -132,11 +133,20 @@ func clipboardSlice(s *Schema, source string) (*Slice, bool) {
 		}
 		nodes = append(nodes, n)
 	}
-	content := FragmentFrom(nodes...)
+	content := withoutScriptLinksIn(FragmentFrom(nodes...))
 	if len(nodes) == 0 || !validOpen(content, held.OpenStart, held.OpenEnd) {
 		return nil, false
 	}
 	return NewSlice(content, held.OpenStart, held.OpenEnd), true
+}
+
+// withoutScriptLinksIn is f without its script links, their text kept.
+func withoutScriptLinksIn(f *Fragment) *Fragment {
+	nodes := make([]*Node, len(f.Content))
+	for i, n := range f.Content {
+		nodes[i] = n.Copy(withoutScriptLinksIn(n.Content)).Mark(withoutScriptLinks(n.Marks))
+	}
+	return FragmentFrom(nodes...)
 }
 
 // validOpen reports whether the nodes of f are whole but for those open at

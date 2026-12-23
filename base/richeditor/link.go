@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -67,12 +68,7 @@ func FindLinks(text string) []FoundLink {
 
 // IsAllowedURI is Tiptap's check of a link's address.
 func IsAllowedURI(href string, protocols []string) bool {
-	clean := strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, href)
+	clean := withoutLinkSpace(href)
 	for _, p := range protocols {
 		p = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(p)), ":")
 		if p != "" && strings.HasPrefix(strings.ToLower(clean), p+":") {
@@ -80,6 +76,46 @@ func IsAllowedURI(href string, protocols []string) bool {
 		}
 	}
 	return clean == "" || allowedURI.MatchString(clean)
+}
+
+// withoutLinkSpace is href without the white space and control characters
+// that can hide its scheme.
+func withoutLinkSpace(href string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsControl(r) || r == '\u180e' || r >= '\u2000' && r <= '\u2029' {
+			return -1
+		}
+		return r
+	}, href)
+}
+
+// isScriptLink reports whether m links to a script or to data of its own,
+// which HTML, Markdown and the clipboard are read and written without. Other
+// schemes, an app's included, stay.
+func isScriptLink(m *Mark) bool {
+	if m.Type.Name != "link" {
+		return false
+	}
+	href, _ := m.Attrs["href"].(string)
+	scheme, _, ok := strings.Cut(withoutLinkSpace(href), ":")
+	return ok && slices.Contains([]string{"javascript", "vbscript", "data"}, strings.ToLower(scheme))
+}
+
+// withoutScriptLinks is marks without the links isScriptLink tells.
+func withoutScriptLinks(marks []*Mark) []*Mark {
+	if !slices.ContainsFunc(marks, isScriptLink) {
+		return marks
+	}
+	return slices.DeleteFunc(slices.Clone(marks), isScriptLink)
+}
+
+// addReadMark is marks with one of t read from HTML or Markdown, unless it is
+// a script's link.
+func addReadMark(t *MarkType, attrs Attrs, marks []*Mark) []*Mark {
+	if m := t.Create(attrs); !isScriptLink(m) {
+		return m.AddToSet(marks)
+	}
+	return marks
 }
 
 // SetLink links the selection.
