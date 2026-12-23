@@ -730,3 +730,20 @@ func TestListDropsNonFinitePadding(t *testing.T) {
 		t.Fatalf("row 19 at %v, want 160", got)
 	}
 }
+
+func TestListInItsParentsViewportDropsNonFiniteBorders(t *testing.T) {
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Scroll{TestID: "page", Style: core.Style{Height: core.Pt(400)}, Children: []core.Node{
+			core.View{Style: core.Style{Height: core.Pt(300)}},
+			core.List{TestID: "list", Viewport: core.ListViewportParent, Count: func() int { return 1000 },
+				Style: core.Style{Borders: core.Edges{Top: core.Auto}}, Row: rows(fixed(50))},
+		}}
+	})
+	if _, ok := cell(a, 0); !ok {
+		t.Fatalf("row 0 is not mounted\n%s", a.Dump())
+	}
+	a.ScrollTo("id:page", core.Point{Y: 300 + 2000})
+	if _, ok := cell(a, 40); !ok {
+		t.Error("row 40 is not mounted after scrolling the page to it")
+	}
+}

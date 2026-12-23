@@ -756,7 +756,7 @@ func (t *Tree) updateList(v *node) bool {
 		ln.outer = o.view
 	}
 	changed := false
-	ps, b := laidOutEdges(v.style.Padding, false), laidOutEdges(v.style.borders(), false)
+	ps, b := laidOutEdges(v.style.Padding, false), v.style.borders()
 	if ln.spec.Horizontal {
 		st.padStart, st.padEnd, st.crossStart, st.crossEnd = ps.Left, ps.Right, ps.Top, ps.Bottom
 	} else {

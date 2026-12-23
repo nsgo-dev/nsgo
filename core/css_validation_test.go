@@ -459,3 +459,19 @@ func TestInlineSpanDropsNonFinitePadding(t *testing.T) {
 		t.Errorf("padded span frame = %+v, want %+v", got, want)
 	}
 }
+
+func TestFollowerDropsNonFiniteMargins(t *testing.T) {
+	var r *Ref
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		r = new(Ref)
+		return View{Style: Style{Direction: Row, Height: Pt(40)}, Children: []Node{
+			View{Ref: r, Style: Style{Width: Pt(60), Height: Pt(40)}},
+			View{TestID: "row", Follow: func() *Ref { return r },
+				Style: Style{Position: Absolute, Bottom: Pt(0), Height: Pt(4), Margin: Edges{Left: Auto, Right: Points(math.Inf(1))}}},
+		}}
+	})
+	h.commit()
+	if got, want := h.find("row").frame, (Bounds{Origin: Point{Y: 36}, Size: Size{Width: 60, Height: 4}}); got != want {
+		t.Errorf("follower frame = %+v, want %+v", got, want)
+	}
+}

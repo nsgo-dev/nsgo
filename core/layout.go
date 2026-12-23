@@ -30,15 +30,17 @@ func ceil(p Points, ratio float32) Points {
 	return Points(up)
 }
 
-// borders returns the border widths layout uses.
+// borders returns the border widths layout uses and the view draws, a
+// side that is negative or not finite as 0 (see edgeLength).
 func (s *Style) borders() Edges {
 	if s.BorderStyle == BorderNone || s.BorderStyle == BorderHidden {
 		return Edges{}
 	}
-	if s.Borders != (Edges{}) {
-		return s.Borders
+	w := s.Borders
+	if w == (Edges{}) {
+		w = All(s.BorderWidth)
 	}
-	return All(s.BorderWidth)
+	return laidOutEdges(w, false)
 }
 
 // The layout.Node methods.

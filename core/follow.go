@@ -74,7 +74,7 @@ func (t *Tree) placeFollower(n *node) {
 	if target := f.target; target != nil && target.n != nil && !target.n.deleted && target.n != n {
 		if span, ok := frameIn(target.n, parent); ok {
 			at = target.n
-			margin := n.style.Margin
+			margin := laidOutEdges(n.style.Margin, true)
 			if row := parent.style.Direction == Row || parent.style.Direction == RowReverse; row {
 				start, end := margin.Left, margin.Right
 				if n.rtl {
