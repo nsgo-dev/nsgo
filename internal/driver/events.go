@@ -420,6 +420,23 @@ const (
 	// nsgo.LaunchData (Data, a []byte) on first launch and desktop
 	// single-instance handoffs. It names no view and has no EventMask bit.
 	EventLaunchData
+	// EventKeyScroll reports a scroll key on scroll view ID: Index is a
+	// KeyMoveKind (KeyMovePoints, KeyMovePages, KeyMoveStart, KeyMoveEnd) and
+	// Value is the signed distance in points or pages. Native desktops send
+	// vertical Home and End before moving a non-zooming scroll view so the core
+	// can mount the destination edge and move the offset in one batch; other
+	// keys and the web report after moving so lists can follow or release their
+	// target. It has no EventMask bit.
+	EventKeyScroll
+)
+
+// KeyMoveKind describes how a scroll key moves along a scroll view's axis
+// (EventKeyScroll.Index).
+const (
+	KeyMovePoints = iota
+	KeyMovePages
+	KeyMoveStart
+	KeyMoveEnd
 )
 
 // BackEdge values carried in Index of predictive back events

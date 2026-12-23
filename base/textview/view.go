@@ -366,9 +366,23 @@ func joinClasses(a, b string) string {
 }
 
 func (r *renderer) blocks(cx *core.Scope, blocks []Block, depth int, in TextRef) []core.Node {
+	return r.blocksWithTask(cx, blocks, depth, in, false)
+}
+
+func (r *renderer) blocksWithTask(cx *core.Scope, blocks []Block, depth int, in TextRef, taskDone bool) []core.Node {
 	out := make([]core.Node, len(blocks))
 	for i, b := range blocks {
-		out[i] = r.block(cx, b, i == 0, depth, in.child(i))
+		n := r.block(cx, b, i == 0, depth, in.child(i))
+		if taskDone {
+			if _, isList := b.(List); !isList {
+				n = core.View{
+					Class:     r.class(PartTaskDone),
+					StyleFunc: func() core.Style { return r.style(PartTaskDone) },
+					Children:  []core.Node{n},
+				}
+			}
+		}
+		out[i] = n
 	}
 	return out
 }
@@ -377,7 +391,7 @@ func (r *renderer) blocksAt(cx *core.Scope, blocks []Block, live func() []Block,
 	if live == nil {
 		return r.blocks(cx, blocks, depth, in)
 	}
-	return r.liveBlocks(cx, live, depth, caret, in)
+	return r.liveBlocks(cx, live, depth, caret, in, nil, nil)
 }
 
 // liveSharedBlocks is liveBlocks for top-level blocks backed by *sharedBlock,
@@ -411,7 +425,10 @@ func (r *renderer) liveSharedBlocks(cx *core.Scope, live func() []*sharedBlock, 
 }
 
 // liveBlocks gives each block its own frame, so a change of shape only makes that block again.
-func (r *renderer) liveBlocks(cx *core.Scope, live func() []Block, depth int, caret func() bool, in TextRef) []core.Node {
+// When task and done are set (inside a list item), non-List blocks are wrapped in a reactive
+// PartTaskDone view while task() is true so toggling done updates styling in place without
+// cascading into nested lists.
+func (r *renderer) liveBlocks(cx *core.Scope, live func() []Block, depth int, caret func() bool, in TextRef, task, done func() bool) []core.Node {
 	rows := func() []row {
 		blocks := live()
 		out := make([]row, len(blocks))
@@ -428,7 +445,12 @@ func (r *renderer) liveBlocks(cx *core.Scope, live func() []Block, depth int, ca
 			last := tailCaret(cx, caret, index, count.Get)
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				frame.Get()
-				return r.blockAt(cx, block.GetUntracked(), block.Get, index() == 0, depth, last, in.child(index()))
+				b := block.GetUntracked()
+				n := r.blockAt(cx, b, block.Get, index() == 0, depth, last, in.child(index()))
+				if _, isList := b.(List); !isList && task != nil && task() {
+					return r.taskDoneView(done, n)
+				}
+				return n
 			})
 		})}
 	if caret != nil {
@@ -436,6 +458,24 @@ func (r *renderer) liveBlocks(cx *core.Scope, live func() []Block, depth int, ca
 			Then: func(*core.Scope) core.Node { return r.caret }})
 	}
 	return blocks
+}
+
+func (r *renderer) taskDoneView(done func() bool, child core.Node) core.Node {
+	return core.View{
+		ClassFunc: func() string {
+			if done() {
+				return r.class(PartTaskDone)
+			}
+			return ""
+		},
+		StyleFunc: func() core.Style {
+			if done() {
+				return r.style(PartTaskDone)
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{child},
+	}
 }
 
 func tailCaret(cx *core.Scope, caret func() bool, index, count func() int) func() bool {
@@ -906,11 +946,16 @@ func (r *renderer) listItem(cx *core.Scope, l List, item ListItem, live func() L
 	if live == nil {
 		marker = makeMarker(cx)
 	}
-	contentParts := func() []Part {
-		if task := state(); task.task && task.done {
-			return []Part{PartListItemContent, PartTaskDone}
-		}
-		return []Part{PartListItemContent}
+	var body []core.Node
+	if live == nil {
+		body = r.blocksWithTask(cx, item.Children, depth+1, at, item.Task && item.Done)
+	} else {
+		task := core.NewMemo(cx, func() bool { return state().task }).Get
+		done := core.NewMemo(cx, func() bool {
+			t := state()
+			return t.task && t.done
+		}).Get
+		body = r.liveBlocks(cx, children, depth+1, caret, at, task, done)
 	}
 	return core.View{Class: r.class(PartListItem), StyleFunc: func() core.Style { return r.style(PartListItem) },
 		SelectionBlockFunc: func() *core.SelectionBlock {
@@ -919,9 +964,9 @@ func (r *renderer) listItem(cx *core.Scope, l List, item ListItem, live func() L
 		},
 		Children: []core.Node{
 			marker,
-			core.View{ClassFunc: func() string { return r.class(contentParts()...) },
-				StyleFunc: func() core.Style { return r.style(contentParts()...) },
-				Children:  r.blocksAt(cx, item.Children, children, depth+1, caret, at)},
+			core.View{Class: r.class(PartListItemContent),
+				StyleFunc: func() core.Style { return r.style(PartListItemContent) },
+				Children:  body},
 		}}
 }
 
@@ -1283,14 +1328,22 @@ const tableGridChunk = 32
 
 type tableTracks struct {
 	tracks string
+	shrink string
 	total  core.Points
 }
 
+func (t tableTracks) columns(noScroll bool) string {
+	if noScroll {
+		return t.shrink
+	}
+	return t.tracks
+}
+
 // columnFloorEm is a column's minimum width in ems from its widest line's
-// estimated width: narrow columns stay whole, medium ones wrap at 10 em,
-// and wide ones cap at 30 em.
+// estimated width: narrow columns stay whole, medium ones wrap at 8 em,
+// and wide ones cap at 14 em.
 func columnFloorEm(content float64) float64 {
-	return min(content+2, min(max(content/2, 10), 30))
+	return min(content+2, min(max(content/2, 8), 14))
 }
 
 // columnShareEm is a column's estimated unwrapped width in ems (widest line
@@ -1303,8 +1356,9 @@ func columnShareEm(content, floorEm float64) float64 {
 // width. Each column is minmax(floor, share fr), sharing spare width in
 // proportion to estimated content rather than measured auto max-content so
 // growing cells and re-measured rows never shift columns on every update.
+// shrink drops each column's floor to 0px for NoTableScroll tables.
 func formatTableTracks(content []float64, em core.Points) tableTracks {
-	var tracks strings.Builder
+	var tracks, shrink strings.Builder
 	var total float64
 	for i, c := range content {
 		floorEm := columnFloorEm(c)
@@ -1313,10 +1367,12 @@ func formatTableTracks(content []float64, em core.Points) tableTracks {
 		total += floorPx
 		if i > 0 {
 			tracks.WriteByte(' ')
+			shrink.WriteByte(' ')
 		}
 		fmt.Fprintf(&tracks, "minmax(%.2fpx, %.2ffr)", floorPx, share)
+		fmt.Fprintf(&shrink, "minmax(0px, %.2ffr)", share)
 	}
-	return tableTracks{tracks: tracks.String(), total: core.Points(total)}
+	return tableTracks{tracks: tracks.String(), shrink: shrink.String(), total: core.Points(total)}
 }
 
 func tableGridTracks(t Table, em core.Points) tableTracks {
@@ -1550,7 +1606,7 @@ func (r *renderer) table(cx *core.Scope, t Table, live func() Table, caret func(
 				StyleFunc: func() core.Style {
 					return core.Style{
 						Display:             core.DisplayGrid,
-						GridTemplateColumns: core.GridTracks(tracks.Get().tracks),
+						GridTemplateColumns: core.GridTracks(tracks.Get().columns(r.tv.NoTableScroll)),
 						Width:               core.Pct(100),
 					}
 				},
@@ -1624,7 +1680,7 @@ func (r *renderer) staticTable(cx *core.Scope, t Table, em core.Points, caret fu
 			col += c.span()
 		}
 	}
-	grid := core.Style{Display: core.DisplayGrid, GridTemplateColumns: core.GridTracks(tr.tracks), Width: core.Pct(100)}
+	grid := core.Style{Display: core.DisplayGrid, GridTemplateColumns: core.GridTracks(tr.columns(r.tv.NoTableScroll)), Width: core.Pct(100)}
 	var body core.Node
 	if r.tv.NoTableScroll {
 		body = core.View{Style: grid, Children: children}

@@ -142,10 +142,13 @@ func (t *testSurface) Drag(path []driver.Point) error {
 	return t.onLoop(func() { t.w.tree.mouseUp(path[len(path)-1], driver.Modifiers{}) })
 }
 func (t *testSurface) Scroll(at, delta driver.Point) error {
-	return t.onLoop(func() { t.w.tree.wheel(at, delta) })
+	return t.onLoop(func() { t.w.tree.wheel(at, delta, driver.Modifiers{}) })
 }
-func (*testSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error {
-	return testhost.ErrNoMouse
+func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error {
+	return t.onLoop(func() {
+		t.w.engine.InputModality(driver.ModalityPointer)
+		t.w.tree.wheel(at, delta, mods)
+	})
 }
 func (t *testSurface) Hover(at driver.Point) error {
 	return t.onLoop(func() { t.w.tree.hover(at, driver.Modifiers{}) })

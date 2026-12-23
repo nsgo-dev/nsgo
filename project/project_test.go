@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/project"
+	"github.com/nsgo-dev/nsgo/targets"
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 )
 
@@ -703,6 +704,20 @@ func TestLoadValidationErrors(t *testing.T) {
 				t.Fatalf("Load error = %v, want substring %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadRejectsUnknownDevTarget(t *testing.T) {
+	dir := t.TempDir()
+	writeYAML(t, dir, "name: App\ndev:\n  target: amiga\n")
+	_, err := project.Load(dir)
+	if err == nil || !strings.Contains(err.Error(), "dev.target") {
+		t.Fatalf("Load error = %v, want a dev.target error", err)
+	}
+	for _, name := range targets.DevNames() {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("Load error %q does not name %s", err, name)
+		}
 	}
 }
 

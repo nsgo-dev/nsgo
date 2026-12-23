@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## Döngüdeki ses
 
-`audio.Voice.Loop` bir sesi tekrarlar. Girişi olan müzik için `audio.PlayerOptions.LoopStart`'ı ayarlayın ve `SetLoop(true)` çağırın: sonraki turlar oradan başlar. `LoopEnd` her turu daha erken bitirir, örneğin kodlayıcının sonuna dolgu eklediği AAC veya MP3 müziğin asıl sonunda. Çoğu platform boşluksuz döngü yapar.
+`audio.Voice.Loop` bir sesi tekrarlar, Voice'un `LoopStart` ve `LoopEnd` alanları ise yalnızca o bölümü tekrarlar, örneğin AAC veya MP3 kodlayıcısının eklediği sessizlikten önce dönen bir efekt (Android sesin tamamını tekrarlar). Girişi olan müzik için `audio.PlayerOptions.LoopStart`'ı ayarlayın ve `SetLoop(true)` çağırın: sonraki turlar oradan başlar. `LoopEnd` her turu daha erken bitirir, örneğin kodlayıcının sonuna dolgu eklediği AAC veya MP3 müziğin asıl sonunda. Çoğu platform boşluksuz döngü yapar.
 
 ## Ses zamanlaması
 

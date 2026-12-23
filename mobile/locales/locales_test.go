@@ -13,6 +13,7 @@ func TestTraditionalChineseCatalogResolution(t *testing.T) {
 			name, got, want string
 		}{
 			{"TabBadgeNew", m.TabBadgeNew(), "有新內容"},
+			{"HeaderBadgeNew", m.HeaderBadgeNew(), "有新項目"},
 			{"ShareSaved", m.ShareSaved("Clips"), "已儲存。開啟Clips以繼續。"},
 			{"ShareFailed", m.ShareFailed("Clips"), "Clips無法接收此內容，請再分享一次。"},
 			{"ShareTooLarge", m.ShareTooLarge(), "一次分享的內容過多。請分享較少或較小的項目。"},

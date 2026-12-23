@@ -173,6 +173,7 @@ type view struct {
 	frame       driver.Bounds
 	layerGeom   apple.TransformGeometry
 	shift       driver.Point // a sticky cell's, from frame
+	pinnedBar   bool         // lifted out of scroll v.content into v.native
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	transformTr *driver.StyleTransition
@@ -213,8 +214,10 @@ type view struct {
 	kind      driver.ViewKind
 	animation driver.ModalAnimation // a modal's
 	axValKind uint8
-	// selectable is a text view's selection mode.
+	// selectable is a text view's selection mode; continues marks a wrapped
+	// continuation of the previous text.
 	selectable driver.Selectable
+	continues  bool
 	pressing   atomic.Bool
 	longFired  atomic.Bool
 	// clipHeld says content clips the children in place of the view's own layer, which keeps its shadow and outline (clipsInHolder).
@@ -431,9 +434,10 @@ type surface struct {
 	// pace is the rate the link is slowed to, 0 for the screen's highest.
 	pace float64
 	// watcher checks that the link ticks, stall ticks in its place while
-	// it does not; ticked is when a frame last ticked.
-	watcher, stall objc.ID
-	ticked         time.Time
+	// it does not; deadlineTimer wakes suppressed finite animations on time.
+	watcher, stall, deadlineTimer objc.ID
+	deadlineAt                    time.Duration
+	ticked                        time.Time
 	// waiting are the batches a frame did not get to; live the scroll
 	// views on the frame clock, armed those whose offsets wait to be
 	// committed to their bounds.
@@ -585,7 +589,12 @@ func loadAppKit() {
 	common := []objc.MethodDef{
 		{Cmd: sel("makeBackingLayer"), Fn: makeBackingLayer},
 		{Cmd: sel("isFlipped"), Fn: apple.AnswerYes},
-		{Cmd: sel("clipsToBounds"), Fn: func(self objc.ID, _ objc.SEL) bool { return clipsBounds(views[self], self) }},
+		{Cmd: sel("clipsToBounds"), Fn: func(self objc.ID, _ objc.SEL) bool {
+			if !apple.IsMainThread() {
+				return false
+			}
+			return clipsBounds(views[self], self)
+		}},
 		{Cmd: sel("mouseDown:"), Fn: mouseDown},
 		{Cmd: sel("mouseUp:"), Fn: mouseUp},
 		{Cmd: sel("mouseDragged:"), Fn: mouseDragged},
@@ -604,6 +613,17 @@ func loadAppKit() {
 		{Cmd: sel("acceptsFirstMouse:"), Fn: apple.AnswerYes},
 		// The surface moves the window from its drag handles, not AppKit.
 		{Cmd: sel("mouseDownCanMoveWindow"), Fn: apple.AnswerNo},
+		// Edit menu and Services responder methods live on every NSGo view so a
+		// focused button or custom view handles bindings and active selections.
+		{Cmd: sel("copy:"), Fn: surfaceCopy},
+		{Cmd: sel("selectAll:"), Fn: surfaceSelectAll},
+		{Cmd: sel("cut:"), Fn: surfaceCut},
+		{Cmd: sel("paste:"), Fn: surfacePaste},
+		{Cmd: sel("undo:"), Fn: surfaceUndo},
+		{Cmd: sel("redo:"), Fn: surfaceRedo},
+		{Cmd: sel("validateMenuItem:"), Fn: surfaceValidateMenuItem},
+		{Cmd: sel("validRequestorForSendType:returnType:"), Fn: surfaceValidRequestor},
+		{Cmd: sel("writeSelectionToPasteboard:types:"), Fn: surfaceWriteSelection},
 	}
 	common = append(common, accessMethods()...)
 	common = append(common, axScrollMethods()...)
@@ -701,15 +721,11 @@ func loadAppKit() {
 				v.surface.tabFromSurface(objc.Send[uint](event, sel("modifierFlags"))&shift != 0)
 			}
 		}},
-		objc.MethodDef{Cmd: sel("copy:"), Fn: surfaceCopy},
-		objc.MethodDef{Cmd: sel("selectAll:"), Fn: surfaceSelectAll},
 		objc.MethodDef{Cmd: sel("nsgoSelectionAction:"), Fn: surfaceSelectionAction},
-		objc.MethodDef{Cmd: sel("validateMenuItem:"), Fn: surfaceValidateMenuItem},
-		objc.MethodDef{Cmd: sel("validRequestorForSendType:returnType:"), Fn: surfaceValidRequestor},
-		objc.MethodDef{Cmd: sel("writeSelectionToPasteboard:types:"), Fn: surfaceWriteSelection},
 		objc.MethodDef{Cmd: selTick, Fn: surfaceTick},
 		objc.MethodDef{Cmd: selWatch, Fn: surfaceWatch},
 		objc.MethodDef{Cmd: selStallTick, Fn: surfaceStallTick},
+		objc.MethodDef{Cmd: selDeadline, Fn: surfaceDeadline},
 		objc.MethodDef{Cmd: sel("draggingEntered:"), Fn: draggingEntered},
 		objc.MethodDef{Cmd: sel("draggingUpdated:"), Fn: draggingUpdated},
 		objc.MethodDef{Cmd: sel("draggingExited:"), Fn: draggingExited},
@@ -1893,8 +1909,13 @@ func (s *surface) refresh() {
 		rescale := env.PixelRatio != s.env.PixelRatio
 		darkChanged := env.Dark != s.env.Dark
 		redock := s.dock.Edge != driver.WindowPlaceDefault && !slices.Equal(env.Displays, s.env.Displays)
+		lifecycleChanged := env.Lifecycle != s.env.Lifecycle
 		s.env = env
 		s.engine.SetEnvironment(env)
+		if lifecycleChanged && env.Lifecycle == driver.LifecycleActive && s.tracksAppActivation() {
+			// Overlays shown in the background waited for their panels.
+			s.syncOverlayPanels()
+		}
 		if darkChanged && s.selecting != nil {
 			s.selecting.recolor()
 		}
@@ -2237,6 +2258,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 		if s.keyToOverlayPanel(event) {
+			return 0
+		}
+		if s.keyScroll(event) {
 			return 0
 		}
 	case typeLeftDown:
@@ -3172,6 +3196,17 @@ func (s *surface) apply(b *driver.MountBatch) {
 			apple.EndTransaction()
 		}()
 	}
+	wasSuppressed := s.animator.Running() && !s.animatorWantsFrames()
+	preStepped := false
+	if wasSuppressed {
+		for i := range b.Items {
+			if b.Items[i].Kind == driver.ItemAnimation {
+				s.animator.Step(s.clock())
+				preStepped = true
+				break
+			}
+		}
+	}
 	for i := range b.Items {
 		it := &b.Items[i]
 		switch it.Kind {
@@ -3443,6 +3478,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			continue
 		case driver.ItemTrayMenu:
+			if tm := it.TrayMenu(); tm != nil && tm.Update {
+				continue
+			}
 			if fn, ok := trayMenus.Get(); ok {
 				fn(s, it.Tray().ID, it.Menu(), it.Count)
 			}
@@ -3568,6 +3606,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: v.id})
 			}
 		case driver.ItemRemove:
+			v.unfocusLeavingInputs()
 			v.up = nil
 			if p := overlayPanelOf(v); p != nil {
 				p.close()
@@ -3575,11 +3614,22 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.repick = true
 			apple.Msg(v.native, selRemoveFromSuperview)
 		case driver.ItemInsert:
-			v.up = s.views[it.Parent]
-			parent := s.views[it.Parent].childHost()
+			parentView := s.views[it.Parent]
+			parent := parentView.childHost()
+			// When a subtree holding inputs moves to another visible parent in
+			// the same NSWindow, addSubview: transfers it in place so focus,
+			// the field editor and active IME compositions survive. Moves out
+			// of the window or into a hidden parent unfocus first so AppKit
+			// commits marked text and emits OnChange/OnCompositionChange/OnBlur
+			// while keeping the in-tree pad unhidden.
+			if !sameVisibleWindow(v, parentView, parent) {
+				v.unfocusLeavingInputs()
+			}
+			v.up = parentView
 			// An overlay shown past the window is in its panel, over what
-			// the window shows.
-			if it.Before == 0 || adopted(s.views[it.Before]) {
+			// the window shows; a pinned scroll bar host is lifted out of
+			// scroll v.content into v.native, so check superview match.
+			if it.Before == 0 || adopted(s.views[it.Before]) || objc.ID(apple.Msg(s.views[it.Before].native, selSuperview)) != parent {
 				apple.Msg(parent, selAddSubview, uintptr(v.native))
 			} else {
 				const below = ^uintptr(0) // NSWindowBelow (-1)
@@ -3727,7 +3777,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				}
 				s.overlayDirty = true
 			}
-			v.windowDrag, v.activation, v.area, v.selectable = p.WindowDrag, p.PanActivation, p.SelectionArea, p.Selectable
+			v.windowDrag, v.activation, v.area, v.selectable, v.continues = p.WindowDrag, p.PanActivation, p.SelectionArea, p.Selectable, p.ContinuesText
 			v.scrollTarget = p.ScrollTarget
 			v.selActions = p.SelectionActionList()
 			v.disabled = p.Disabled
@@ -3871,16 +3921,23 @@ func (s *surface) apply(b *driver.MountBatch) {
 			s.contentMoved(false)
 		}
 	}
+	s.animator.InvalidateVisibility()
+	if wasSuppressed && s.animatorWantsFrames() {
+		if !preStepped {
+			s.animator.Step(s.clock())
+		}
+		s.animator.MarkBoundDirty()
+	}
 	if lb != nil || s.animator.HasPending() || len(s.stickyBound) > 0 {
 		if s.inTransaction {
 			if lb != nil {
-				s.stepMotions(s.clock())
+				s.stepMotions(s.clock(), false)
 			}
 			s.applyAnimated()
 		} else {
 			apple.WithoutAnimation(func() {
 				if lb != nil {
-					s.stepMotions(s.clock())
+					s.stepMotions(s.clock(), false)
 				}
 				s.applyAnimated()
 			})
@@ -3892,9 +3949,10 @@ func (s *surface) apply(b *driver.MountBatch) {
 	if sh := shaders.Load(); sh != nil {
 		sh.drawShaders(s)
 	}
-	if s.animator.Running() || len(s.transitions) > 0 {
+	if s.animatorWantsFrames() || len(s.transitions) > 0 {
 		s.startTicking()
 	}
+	s.syncDeadline()
 	s.reshadow()
 	if s.showFirst {
 		s.showFirst = false
@@ -4589,6 +4647,17 @@ func cursorUpdate(self objc.ID, _ objc.SEL, _ objc.ID) {
 	}
 }
 
+// Panels can be nonactivating. Tests drive their own pointer, and embedded
+// views leave window activation to their host.
+func (s *surface) tracksAppActivation() bool {
+	return s.ownWindow() && s.test == nil
+}
+
+// backgroundWindow reports whether the window's app is not the active one: hovers still follow the pointer there, but no overlay takes a panel of its own.
+func (s *surface) backgroundWindow() bool {
+	return s.tracksAppActivation() && s.env.Lifecycle != driver.LifecycleActive
+}
+
 // pick follows what is under the mouse at loc, a point of the window: the views hovered and the cursor. AppKit's tracking areas and cursor rects would find a view through the overlays above it; the hit test does not. moving is true when AppKit is about to deliver the mouse move itself.
 func (s *surface) pick(loc apple.CGPoint, always, moving bool) {
 	up := objc.ID(apple.Msg(s.native, selSuperview))
@@ -4886,8 +4955,17 @@ func tracks(v *view, loc apple.CGPoint) bool {
 // updateCursor shows the cursor over hit, as Windows answers WM_SETCURSOR, while the app is active: macOS shows a background app's window with the active app's cursor, and the cursor area sets it as the app becomes active. A move sets it always, as the pointer may come from another app or the window's edge; otherwise it is set only when the app shows another, as -[NSCursor set] costs milliseconds with a customized pointer, and not while a button is down: a drag keeps the cursor it began with.
 func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) {
 	app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-	if !objc.Send[bool](app, sel("isActive")) ||
-		!always && objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0 {
+	if !objc.Send[bool](app, sel("isActive")) {
+		return
+	}
+	if s.thumb != nil {
+		c := nsCursor(driver.CursorDefault)
+		if always || objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+			apple.Msg(c, selSetCursor)
+		}
+		return
+	}
+	if !always && objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0 {
 		return
 	}
 	cursor, custom, own := cursorAt(hit, up, loc)
@@ -4916,6 +4994,30 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 func cursorAt(hit, up objc.ID, loc apple.CGPoint) (cursor driver.Cursor, custom *driver.CustomCursor, own bool) {
 	if hit == 0 {
 		return driver.CursorAuto, nil, false
+	}
+	// A hosted native view under the pointer keeps its own cursor.
+	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
+		v := views[n]
+		if v == nil {
+			continue
+		}
+		if v.native != n && (v.kind == driver.KindWeb || v.kind == driver.KindVideo) {
+			return driver.CursorAuto, nil, false
+		}
+		if v.kind == driver.KindNative && n != hit {
+			return driver.CursorAuto, nil, false
+		}
+	}
+	// Over a scroll bar thumb a press would grab, show the arrow cursor
+	// whatever the content's cursor is (such as CursorText / selectable text).
+	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
+		v := views[n]
+		if v != nil && v.sc != nil && v.native == n {
+			p := fromWindow(v.native, loc)
+			if v.grabsThumb(driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}) {
+				return driver.CursorDefault, nil, true
+			}
+		}
 	}
 	for n := hit; n != 0 && n != up; n = objc.ID(apple.Msg(n, selSuperview)) {
 		v := views[n]

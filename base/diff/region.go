@@ -128,11 +128,11 @@ func (v *dv) region() core.Node {
 		StyleFunc: func() core.Style {
 			a := active.Get()
 			v.geo.Get()
-			if a.first < 0 || a.last+1 >= len(v.tops) {
+			if a.first < 0 || a.last >= v.rowGeo.n {
 				return core.Style{Display: core.DisplayNone}
 			}
-			return merge(core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(v.tops[a.first])),
-				Bottom: core.Pt(core.Points(v.height() - v.tops[a.last+1]))}, v.styles().Region)
+			return merge(core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(core.Points(v.rowTop(a.first))),
+				Bottom: core.Pt(core.Points(v.height() - v.rowBottom(a.last)))}, v.styles().Region)
 		},
 	}
 	actions := core.Dynamic(func(cx *core.Scope) core.Node {
@@ -147,13 +147,13 @@ func (v *dv) region() core.Node {
 		return core.View{
 			StyleFunc: func() core.Style {
 				v.geo.Get()
-				if a.last+1 >= len(v.tops) {
+				if a.last >= v.rowGeo.n {
 					return core.Style{Display: core.DisplayNone}
 				}
-				top := v.tops[a.first]
+				top := v.rowTop(a.first)
 				if !v.p.FitContent {
 					// Kept in the view of the view's own scroll.
-					top = max(top, min(float32(v.scrollY.Get()), v.tops[a.last+1]-v.lh))
+					top = max(top, min(float32(v.scrollY.Get()), v.rowBottom(a.last)-v.lh))
 				}
 				return core.Style{Position: core.Absolute, Right: core.Pt(8), Top: core.Pt(core.Points(top + 4))}
 			},

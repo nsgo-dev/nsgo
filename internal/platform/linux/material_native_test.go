@@ -11,13 +11,11 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// TestWindowMaterialFollowsCompositing verifies that Linux applies WindowMaterial
-// via a per-window CSS provider orthogonal to transparency when the display
-// composites, reports the active material in Environment.WindowMaterial, keeps
-// window decorations and hidden-titlebar caption buttons intact, restores an
-// opaque window on WindowMaterialNone, and degrades cleanly to opaque with
-// WindowMaterialNone when no compositor is present (#3750).
-func TestWindowMaterialFollowsCompositing(t *testing.T) {
+// TestWindowMaterialStaysOpaqueOnLinux verifies that Linux keeps windows opaque
+// and reports WindowMaterialNone when an app asks for a WindowMaterial, rather
+// than applying an unblurred translucent CSS background that makes sidebars
+// transparent on composited displays.
+func TestWindowMaterialStaysOpaqueOnLinux(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
 	}
@@ -34,7 +32,7 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 	w := startTestWindow(t, func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(160)}}
 	}, Options{
-		Title:    "nsgo-material",
+		Title:    "nsgo-material-opaque",
 		Width:    240,
 		Height:   160,
 		TitleBar: driver.TitleBarHidden,
@@ -42,10 +40,11 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 	})
 
 	w.onLoop(t, func() {
-		// Material must remain orthogonal to transparency: decorations and
-		// hidden-titlebar caption buttons stay active.
 		if w.transparent || hasCSSClass(w.win, cstr("nsgo-transparent")) != 0 {
 			t.Error("WindowMaterial unexpectedly toggled transparent mode")
+		}
+		if hasCSSClass(w.win, cstr("nsgo-material")) != 0 {
+			t.Error("WindowMaterial unexpectedly installed nsgo-material CSS class")
 		}
 		if getDecorated(w.win) == 0 {
 			t.Error("WindowMaterial undecorated the window")
@@ -53,39 +52,22 @@ func TestWindowMaterialFollowsCompositing(t *testing.T) {
 		if !w.captionButtons() {
 			t.Error("WindowMaterial hid hidden-titlebar caption buttons")
 		}
-
-		composited := displayComposites()
-		env := w.environment()
-		if !composited {
-			if env.WindowMaterial != driver.WindowMaterialNone {
-				t.Errorf("non-compositing display reported WindowMaterial = %v, want None", env.WindowMaterial)
-			}
-			if w.materialProvider != 0 || hasCSSClass(w.win, cstr("nsgo-material")) != 0 {
-				t.Error("non-compositing display installed material CSS provider or class")
-			}
-			return
+		if got := w.environment().WindowMaterial; got != driver.WindowMaterialNone {
+			t.Errorf("initial WindowMaterial = %v, want None", got)
 		}
 
-		if env.WindowMaterial != driver.WindowMaterialSidebar {
-			t.Errorf("WindowMaterial = %v, want Sidebar", env.WindowMaterial)
-		}
-		if w.materialProvider == 0 || hasCSSClass(w.win, cstr("nsgo-material")) == 0 {
-			t.Error("composited material window lacks material CSS provider or class")
-		}
-
-		// Runtime change via WindowSetMaterial.
+		// Runtime WindowSetMaterial requests also stay opaque and report None.
 		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetMaterial, Material: driver.WindowMaterialAcrylic})
-		if got := w.environment().WindowMaterial; got != driver.WindowMaterialAcrylic {
-			t.Errorf("after WindowSetMaterial(Acrylic), WindowMaterial = %v, want Acrylic", got)
+		if got := w.environment().WindowMaterial; got != driver.WindowMaterialNone {
+			t.Errorf("after WindowSetMaterial(Acrylic), WindowMaterial = %v, want None", got)
+		}
+		if hasCSSClass(w.win, cstr("nsgo-material")) != 0 {
+			t.Error("WindowSetMaterial(Acrylic) installed nsgo-material CSS class")
 		}
 
-		// Clearing to WindowMaterialNone removes provider and restores opaque state.
 		w.windowCommand(&driver.WindowCommand{Action: driver.WindowSetMaterial, Material: driver.WindowMaterialNone})
 		if got := w.environment().WindowMaterial; got != driver.WindowMaterialNone {
 			t.Errorf("after WindowSetMaterial(None), WindowMaterial = %v, want None", got)
-		}
-		if w.materialProvider != 0 || hasCSSClass(w.win, cstr("nsgo-material")) != 0 {
-			t.Error("WindowMaterialNone left material CSS provider or class installed")
 		}
 	})
 }

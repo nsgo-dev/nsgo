@@ -100,13 +100,14 @@ type view struct {
 	sticky             []driver.StickyCell
 	presented          bool
 	// An image view's source, its pixels once decoded and its load; a
-	// canvas's drawing and its dots once played.
+	// canvas's drawing and its dots once played; a native view's component.
 	image    *driver.ImageConfig
 	pixels   *pixels
 	loading  context.CancelFunc
 	imageGen int
 	drawing  *driver.Drawing
 	dots     *dots
+	native   *component
 }
 
 var (
@@ -163,8 +164,10 @@ type tree struct {
 	aux            driver.AuxClicks
 	heldKeys       bool
 	send           func(driver.Event)
+	dispatchWheel  func(driver.Event) bool
 	quit           func()
 	title          func(string)
+	components     driver.NativeComponents
 	clipboard      driver.MemoryClipboard
 	system         systemClipboard
 	clipboardWaits []func()
@@ -282,6 +285,9 @@ func (t *tree) apply(b *driver.MountBatch) {
 		case driver.ItemPopupMenu:
 			t.openPopup(it.Count, it.Menu(), it.Point)
 		case driver.ItemTrayMenu:
+			if tm := it.TrayMenu(); tm != nil && tm.Update {
+				continue
+			}
 			// A terminal has no tray to show it at.
 			t.emit(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 		case driver.ItemCheckForUpdates:
@@ -356,6 +362,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 					v.text.Layout.Release()
 				}
 				t.stopImage(v)
+				t.closeNative(v)
 				v.drawing.Release()
 				v.drawing = nil
 				t.animator.Forget(v.id)
@@ -382,6 +389,10 @@ func (t *tree) apply(b *driver.MountBatch) {
 					slots = v.drawing.Slots
 				}
 				t.animator.BindCanvas(v.id, slots)
+			case driver.ItemNative:
+				t.configureNative(v, it.Native())
+			case driver.ItemNativeCommand:
+				t.commandNative(v, it.Value, it.Payload)
 			case driver.ItemViewStyle:
 				if it.ViewStyle != nil {
 					v.style = it.ViewStyle
@@ -462,14 +473,14 @@ func (t *tree) close() {
 			v.text.Layout.Release()
 		}
 		t.stopImage(v)
+		t.closeNative(v)
 		v.drawing.Release()
 	}
 	clear(t.views)
 }
 
 func (t *tree) scrollTo(v *view, p driver.Point) {
-	p.X = min(max(p.X, -v.scrollConfig().Behavior.ContentInset.Left), max(-v.scrollConfig().Behavior.ContentInset.Left, v.content.Width-v.frame.Size.Width+v.scrollConfig().Behavior.ContentInset.Right))
-	p.Y = min(max(p.Y, -v.scrollConfig().Behavior.ContentInset.Top), max(-v.scrollConfig().Behavior.ContentInset.Top, v.content.Height-v.frame.Size.Height+v.scrollConfig().Behavior.ContentInset.Bottom))
+	p = clampScroll(v, p)
 	v.offset = p
 	t.emit(driver.Event{Kind: driver.EventScroll, ID: v.id, Point: p, Count: v.scrollCount, Value: 1})
 }
@@ -621,7 +632,9 @@ func (t *tree) render(width, height int) *grid {
 		if v.kind == driver.KindCanvas && v.dots != nil {
 			drawCanvasTexts(g, v, matrix, clips)
 		}
-		if hosted(v) {
+		if v.kind == driver.KindNative && v.native != nil && v.native.renderer != nil {
+			drawNative(g, v, matrix, clips)
+		} else if hosted(v) {
 			drawAlternative(g, v, matrix, clips)
 		}
 		if st.Clip || v.kind == driver.KindScroll {
@@ -672,10 +685,16 @@ func (t *tree) render(width, height int) *grid {
 				end := p
 				end.X += driver.Points(glyph.width-1) * cellWidth
 				if inside(clips, p) && inside(clips, end) {
-					if v.kind == driver.KindInput && glyph.units < max(v.selection.Start, v.selection.End) && glyph.units+driver.UTF16Len(glyph.text) > min(v.selection.Start, v.selection.End) {
-						for x := cx; x < cx+glyph.width; x++ {
-							if c := g.at(x, cy); c != nil {
-								c.bg = v.inputConfig().Highlight().Over(c.bg)
+					if v.kind == driver.KindInput {
+						ul := glyph.unitLen
+						if ul == 0 {
+							ul = driver.UTF16Len(glyph.text)
+						}
+						if glyph.units < max(v.selection.Start, v.selection.End) && glyph.units+ul > min(v.selection.Start, v.selection.End) {
+							for x := cx; x < cx+glyph.width; x++ {
+								if c := g.at(x, cy); c != nil {
+									c.bg = v.inputConfig().Highlight().Over(c.bg)
+								}
 							}
 						}
 					}
@@ -691,7 +710,12 @@ func (t *tree) render(width, height int) *grid {
 			if t.focus == v && v.kind == driver.KindInput && !v.inputConfig().HideCaret {
 				if box, ok := layout.CaretRect(driver.Caret{Offset: v.selection.End}); ok {
 					x, y := textMatrix.Apply(float64(box.Origin.X), float64(box.Origin.Y))
-					g.cursorX, g.cursorY = int(x/float64(cellWidth)), int(y/float64(cellHeight))
+					cx, cy := int(x/float64(cellWidth)), int(y/float64(cellHeight))
+					if cx >= 0 && cx < g.width && cy >= 0 && cy < g.height {
+						g.cursorX, g.cursorY = cx, cy
+					} else {
+						g.cursorX, g.cursorY = -1, -1
+					}
 				}
 			}
 		}

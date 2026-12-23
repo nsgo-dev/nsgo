@@ -208,6 +208,13 @@ type canvasState struct {
 	shadow               driver.DrawOp // DrawShadow, or zero for none
 }
 
+// cachedPangoFont holds a PangoFontDescription and optional PangoAttrList
+// cached for one driver.FontKey across a single canvasPlayer replay.
+type cachedPangoFont struct {
+	desc  uintptr
+	attrs uintptr
+}
+
 // canvasPlayer replays a drawing into a Cairo context, as the web's 2D
 // context does.
 type canvasPlayer struct {
@@ -224,6 +231,38 @@ type canvasPlayer struct {
 	st               canvasState
 	stack            []canvasState
 	waited           bool
+	pathNonEmpty     bool
+	uiFamily         string
+	hasUIFamily      bool
+	fontCache        map[driver.FontKey]cachedPangoFont
+	normalLayout     uintptr
+	preciseLayout    uintptr
+	normalCTM        cairoMatrix
+	preciseCTM       cairoMatrix
+	normalFontKey    driver.FontKey
+	preciseFontKey   driver.FontKey
+	hasNormalFont    bool
+	hasPreciseFont   bool
+}
+
+func (p *canvasPlayer) cleanup() {
+	if p.normalLayout != 0 {
+		gObjectUnref(p.normalLayout)
+		p.normalLayout = 0
+	}
+	if p.preciseLayout != 0 {
+		gObjectUnref(p.preciseLayout)
+		p.preciseLayout = 0
+	}
+	for _, cf := range p.fontCache {
+		if cf.desc != 0 {
+			pangoFontDescriptionFree(cf.desc)
+		}
+		if cf.attrs != 0 {
+			pangoAttrListUnref(cf.attrs)
+		}
+	}
+	clear(p.fontCache)
 }
 
 // changedNatives hands components the animated props that changed.
@@ -270,6 +309,7 @@ func (w *window) playCanvasOps(v *view, d *driver.Drawing, cr uintptr, r rect, o
 	for range p.stack {
 		cairoRestore(cr)
 	}
+	p.cleanup()
 	cairoRestore(cr)
 	return p.waited
 }
@@ -308,17 +348,22 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 		}
 	case driver.DrawBeginPath:
 		cairoNewPath(cr)
+		p.pathNonEmpty = false
 	case driver.DrawMoveTo:
 		cairoMoveTo(cr, f(op.X), f(op.Y))
+		p.pathNonEmpty = true
 	case driver.DrawLineTo:
 		cairoLineTo(cr, f(op.X), f(op.Y))
+		p.pathNonEmpty = true
 	case driver.DrawQuadTo:
 		var x0, y0 float64
 		cairoGetCurrentPoint(cr, &x0, &y0)
 		cairoCurveTo(cr, x0+2*(f(op.X1)-x0)/3, y0+2*(f(op.Y1)-y0)/3,
 			f(op.X)+2*(f(op.X1)-f(op.X))/3, f(op.Y)+2*(f(op.Y1)-f(op.Y))/3, f(op.X), f(op.Y))
+		p.pathNonEmpty = true
 	case driver.DrawCubicTo:
 		cairoCurveTo(cr, f(op.X1), f(op.Y1), f(op.X2), f(op.Y2), f(op.X), f(op.Y))
+		p.pathNonEmpty = true
 	case driver.DrawArc:
 		r := max(f(op.R), 0)
 		a0, a1 := f(op.A0), f(op.A1)
@@ -334,11 +379,14 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 		} else {
 			cairoArc(cr, f(op.X), f(op.Y), r, a0, a1)
 		}
+		p.pathNonEmpty = true
 	case driver.DrawRect:
 		cairoRectangle(cr, f(op.X), f(op.Y), f(op.W), f(op.H))
 		cairoMoveTo(cr, f(op.X), f(op.Y))
+		p.pathNonEmpty = true
 	case driver.DrawRoundRect:
 		roundRect(cr, rect{x: f(op.X), y: f(op.Y), w: f(op.W), h: f(op.H), r: f(op.R)})
+		p.pathNonEmpty = true
 	case driver.DrawEllipse:
 		if op.R > 0 && op.RY > 0 {
 			cairoNewSubPath(cr)
@@ -348,9 +396,11 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 			cairoArc(cr, 0, 0, 1, 0, 2*math.Pi)
 			cairoRestore(cr)
 			cairoClosePath(cr)
+			p.pathNonEmpty = true
 		}
 	case driver.DrawClosePath:
 		cairoClosePath(cr)
+		p.pathNonEmpty = true
 	case driver.DrawFill:
 		p.shadowed(func(cr uintptr) {
 			cairoSetFillRule(cr, fillRule(op.EvenOdd))
@@ -665,17 +715,20 @@ func (p *canvasPlayer) text(op *driver.DrawOp) {
 	}
 	cr := p.cr
 	precise := op.TextRendering == driver.TextRenderingGeometricPrecision
-	l := p.textLayout(op.Text, op.Font, precise)
-	defer gObjectUnref(l)
+	l := p.sharedTextLayout(op.Text, op.Font, precise)
 	baseline := float64(pangoLayoutGetBaseline(l)) / pangoScale
 	x, y := float64(op.X+op.X1), float64(op.Y+op.Y1)-baseline
-	saved := cairoCopyPath(cr)
-	defer func() {
+	if p.pathNonEmpty {
+		saved := cairoCopyPath(cr)
+		defer func() {
+			cairoNewPath(cr)
+			cairoAppendPath(cr, saved)
+			cairoPathDestroy(saved)
+		}()
 		cairoNewPath(cr)
-		cairoAppendPath(cr, saved)
-		cairoPathDestroy(saved)
-	}()
-	cairoNewPath(cr)
+	} else {
+		defer cairoNewPath(cr)
+	}
 	stroke := op.Kind == driver.DrawStrokeText
 	// Cairo shows glyphs at whole pixels down, where their outlines
 	// fill exactly.
@@ -850,46 +903,81 @@ func (p *canvasPlayer) fillMixedTextRuns(l uintptr, runs []textRun) {
 	})
 }
 
-// textLayout returns text in font as a Pango layout for p.cr, using p.textContext
-// when set so windowless or off-main-thread renders never touch the default font map.
-// A precise layout neither hints nor rounds its glyphs' positions, in a
-// context of its own.
-func (p *canvasPlayer) textLayout(text string, font driver.Font, precise bool) uintptr {
+// sharedTextLayout reuses a per-player PangoLayout and cached
+// PangoFontDescription/PangoAttrList across text ops within one play pass.
+// The returned layout is owned by p and released in p.cleanup.
+func (p *canvasPlayer) sharedTextLayout(text string, font driver.Font, precise bool) uintptr {
 	if font.Size == 0 {
 		font.Size = driver.DefaultFontSize
 	}
-	var l uintptr
-	switch {
-	case p.textContext != 0 && precise:
-		ctx := pangoFontMapCreateContext(pangoContextGetFontMap(p.textContext))
-		pangoContextSetBaseDir(ctx, pangoContextGetBaseDir(p.textContext))
-		geometricContext(ctx)
-		pangoCairoUpdateContext(p.cr, ctx)
-		l = pangoLayoutNew(ctx)
-		gObjectUnref(ctx) // the layout keeps it
-	case p.textContext != 0:
-		pangoCairoUpdateContext(p.cr, p.textContext)
-		l = pangoLayoutNew(p.textContext)
-	default:
-		l = pangoCairoCreateLayout(p.cr) // in a context of its own
+	layoutSlot := &p.normalLayout
+	ctmSlot := &p.normalCTM
+	fontSlot := &p.normalFontKey
+	hasFontSlot := &p.hasNormalFont
+	if precise {
+		layoutSlot = &p.preciseLayout
+		ctmSlot = &p.preciseCTM
+		fontSlot = &p.preciseFontKey
+		hasFontSlot = &p.hasPreciseFont
+	}
+	var cur cairoMatrix
+	cairoGetMatrix(p.cr, &cur)
+	l := *layoutSlot
+	if l == 0 {
+		switch {
+		case p.textContext != 0 && precise:
+			ctx := pangoFontMapCreateContext(pangoContextGetFontMap(p.textContext))
+			pangoContextSetBaseDir(ctx, pangoContextGetBaseDir(p.textContext))
+			geometricContext(ctx)
+			pangoCairoUpdateContext(p.cr, ctx)
+			l = pangoLayoutNew(ctx)
+			gObjectUnref(ctx) // the layout keeps it
+		case p.textContext != 0:
+			pangoCairoUpdateContext(p.cr, p.textContext)
+			l = pangoLayoutNew(p.textContext)
+		default:
+			l = pangoCairoCreateLayout(p.cr) // in a context of its own
+			if precise {
+				geometricContext(pangoLayoutGetContext(l))
+			} else {
+				pangoContextSetRoundGlyphPositions(pangoLayoutGetContext(l), false)
+			}
+			pangoLayoutContextChanged(l)
+		}
+		*layoutSlot = l
+		*ctmSlot = cur
+	} else if cur != *ctmSlot {
+		pangoCairoUpdateLayout(p.cr, l)
 		if precise {
 			geometricContext(pangoLayoutGetContext(l))
-		} else {
-			pangoContextSetRoundGlyphPositions(pangoLayoutGetContext(l), false)
+			pangoLayoutContextChanged(l)
 		}
-		pangoLayoutContextChanged(l)
+		*ctmSlot = cur
 	}
-	desc := fontDescription(font, uiFontFamily())
-	defer pangoFontDescriptionFree(desc)
-	pangoLayoutSetFontDescription(l, desc)
-	// A description has no OpenType features; an attribute carries them.
-	if f := driver.FontPangoFeatures(font); f != "" {
-		attrs := pangoAttrListNew()
-		pangoAttrListInsert(attrs, pangoAttrFontFeaturesNew(cstr(f)))
-		pangoLayoutSetAttributes(l, attrs)
-		pangoAttrListUnref(attrs)
+	fk := driver.FontKeyOf(font)
+	if !*hasFontSlot || *fontSlot != fk {
+		cf, ok := p.fontCache[fk]
+		if !ok {
+			if !p.hasUIFamily {
+				p.uiFamily = uiFontFamily()
+				p.hasUIFamily = true
+			}
+			cf.desc = fontDescription(font, p.uiFamily)
+			if f := driver.FontPangoFeatures(font); f != "" {
+				cf.attrs = pangoAttrListNew()
+				pangoAttrListInsert(cf.attrs, pangoAttrFontFeaturesNew(cstr(f)))
+			}
+			if p.fontCache == nil {
+				p.fontCache = make(map[driver.FontKey]cachedPangoFont, 4)
+			}
+			p.fontCache[fk] = cf
+		}
+		pangoLayoutSetFontDescription(l, cf.desc)
+		pangoLayoutSetAttributes(l, cf.attrs)
+		*fontSlot = fk
+		*hasFontSlot = true
 	}
-	pangoLayoutSetText(l, cstr(text), int32(len(text)))
+	pangoLayoutSetTextStr(l, text)
 	return l
 }
 

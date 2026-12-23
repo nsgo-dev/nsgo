@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
@@ -33,7 +34,7 @@ func cgoAppFixture(t *testing.T, source string) *project {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	t.Setenv("GOEXPERIMENT", "")
 	t.Setenv("GOTOOLCHAIN", "local")
 	dir := t.TempDir()
@@ -123,7 +124,7 @@ quicklook:
 
 func TestCgoBuildSQLiteTargetMatrix(t *testing.T) {
 	p := cgoAppFixture(t, "package main\nfunc main() {}\n")
-	t.Setenv("GOFLAGS", "-tags=database")
+	t.Setenv("GOFLAGS", goFlagsWith("-tags=database"))
 	extraDir := t.TempDir()
 	writeFiles(t, extraDir, map[string]string{
 		"db.go": "//go:build database && driver\n\npackage main\n\nimport _ \"" + fixtureDialector + "\"\n",
@@ -188,6 +189,7 @@ func assertSQLiteRefusal(t *testing.T, target string, err error) {
 }
 
 func TestCgoBuildAndCheckKeepPureGoFallback(t *testing.T) {
+	fullmatrix.Needs(t, "linux/amd64")
 	p := cgoAppFixture(t, "package main\nimport \""+fixtureOptionalCgo+"\"\nfunc main() { var _ [optional.Value-2]byte }\n")
 	writeFiles(t, p.Dir, map[string]string{
 		"go.mod":         "module " + fixtureApp + "\n\ngo 1.27.5\n\nrequire (\n" + fixtureOptionalCgo + " v1.0.0\n" + mattnSQLite + " v1.0.0 // indirect\n)\nreplace " + fixtureOptionalCgo + " => ./dep\nreplace " + mattnSQLite + " => ./sqlite\n",
@@ -533,6 +535,7 @@ func assertMachOMinos(t *testing.T, f *macho.File, want string) {
 }
 
 func TestMacOSCgoBuildCheckAndTest(t *testing.T) {
+	fullmatrix.Needs(t, "darwin/amd64", "darwin/arm64")
 	if runtime.GOOS != "darwin" {
 		t.Skip("real macOS cgo compilation needs macOS with Xcode")
 	}

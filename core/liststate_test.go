@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 )
 
 // These follow NSH's ListState tests (crates/nsh-core/src/core/list.rs).
@@ -143,16 +144,16 @@ func TestListStateSplicesAndPins(t *testing.T) {
 	if _, to, re := l.followPin(0); !re || to != 4640 {
 		t.Errorf("retarget %v %v", re, to)
 	}
-	l.movedTo(3000, true)
+	l.movedTo(3000, true, time.Time{})
 	if l.pin == nil {
 		t.Fatal("in flight, the pin ended")
 	}
-	l.movedTo(4640, true)
+	l.movedTo(4640, true, time.Time{})
 	l.measured(98, 60)
 	if by, _, _ := l.followPin(0); by != 10 || l.offset != 4650 {
 		t.Errorf("follows by %v to %v", by, l.offset)
 	}
-	l.movedTo(4000, true)
+	l.movedTo(4000, true, time.Time{})
 	if l.pin != nil {
 		t.Error("the user scrolled away and the pin stayed")
 	}
@@ -190,7 +191,7 @@ func TestListStateInItsParentsViewport(t *testing.T) {
 	page := func(start, offset, max Points) *listState {
 		l := testList(100, 50, 0)
 		l.parent = true
-		l.setOuter(start, offset, 400, max, true)
+		l.setOuter(start, offset, 400, 0, max, true, time.Time{})
 		return l
 	}
 	l := page(100, 0, 4700)
@@ -399,7 +400,7 @@ func TestListStateAnimateFollowEndThresholdAndRetarget(t *testing.T) {
 	l := testList(20, 50, 600)
 	l.followEnd = 20
 	l.animateFollowEnd = true
-	if by, to, hasTo, anim := l.anchorEndStep(1, 0, true); by != 0 || to != 0 || hasTo || anim {
+	if by, to, hasTo, anim := l.anchorEndStep(1, 0, true, time.Time{}); by != 0 || to != 0 || hasTo || anim {
 		t.Fatalf("initial anchorEndStep = (%v, %v, %v, %v), want (0, 0, false, false)", by, to, hasTo, anim)
 	}
 	// Move to the end (1000 - 600 = 400).
@@ -407,45 +408,45 @@ func TestListStateAnimateFollowEndThresholdAndRetarget(t *testing.T) {
 
 	// 20pt growth: immediate follow.
 	l.measured(19, 70)
-	if by, to, hasTo, anim := l.anchorEndStep(2, 0, true); by != 20 || to != 0 || hasTo || anim || l.offset != 420 {
+	if by, to, hasTo, anim := l.anchorEndStep(2, 0, true, time.Time{}); by != 20 || to != 0 || hasTo || anim || l.offset != 420 {
 		t.Fatalf("20pt growth = (%v, %v, %v, %v) offset=%v, want (20, 0, false, false) offset=420", by, to, hasTo, anim, l.offset)
 	}
 
 	// 149pt growth (< 150pt): immediate follow.
 	l.measured(19, 219)
-	if by, to, hasTo, anim := l.anchorEndStep(3, 0, true); by != 149 || to != 0 || hasTo || anim || l.offset != 569 {
+	if by, to, hasTo, anim := l.anchorEndStep(3, 0, true, time.Time{}); by != 149 || to != 0 || hasTo || anim || l.offset != 569 {
 		t.Fatalf("149pt growth = (%v, %v, %v, %v) offset=%v, want (149, 0, false, false) offset=569", by, to, hasTo, anim, l.offset)
 	}
 
 	// Exact 150pt boundary: animated follow.
 	l.measured(19, 369)
-	if by, to, hasTo, anim := l.anchorEndStep(4, 0, true); by != 0 || to != 719 || !hasTo || !anim || l.offset != 569 || !l.followAnim {
+	if by, to, hasTo, anim := l.anchorEndStep(4, 0, true, time.Time{}); by != 0 || to != 719 || !hasTo || !anim || l.offset != 569 || !l.followAnim {
 		t.Fatalf("150pt growth = (%v, %v, %v, %v) offset=%v followAnim=%v, want (0, 719, true, true) offset=569", by, to, hasTo, anim, l.offset, l.followAnim)
 	}
 
 	// Platform progresses partway to 630, then 20pt arrives mid-animation -> retargets to 739.
-	l.movedTo(630, true)
+	l.movedTo(630, true, time.Time{})
 	if !l.followAnim {
 		t.Fatal("followAnim ended while moving forward toward target")
 	}
 	l.measured(19, 389)
-	if by, to, hasTo, anim := l.anchorEndStep(5, 0, true); by != 0 || to != 739 || !hasTo || !anim || l.offset != 630 {
+	if by, to, hasTo, anim := l.anchorEndStep(5, 0, true, time.Time{}); by != 0 || to != 739 || !hasTo || !anim || l.offset != 630 {
 		t.Fatalf("mid-animation growth = (%v, %v, %v, %v) offset=%v, want (0, 739, true, true) offset=630", by, to, hasTo, anim, l.offset)
 	}
 
 	// Platform reaches 739 -> animation completes; next 20pt follows immediately.
-	l.movedTo(739, true)
+	l.movedTo(739, true, time.Time{})
 	if l.followAnim {
 		t.Fatal("followAnim stayed active after reaching target")
 	}
 	l.measured(19, 409)
-	if by, to, hasTo, anim := l.anchorEndStep(6, 0, true); by != 20 || to != 0 || hasTo || anim || l.offset != 759 {
+	if by, to, hasTo, anim := l.anchorEndStep(6, 0, true, time.Time{}); by != 20 || to != 0 || hasTo || anim || l.offset != 759 {
 		t.Fatalf("post-landing 20pt growth = (%v, %v, %v, %v) offset=%v, want (20, 0, false, false) offset=759", by, to, hasTo, anim, l.offset)
 	}
 
 	// Reduced motion (allowAnimate=false) snaps a 240pt jump immediately.
 	l.measured(19, 649)
-	if by, to, hasTo, anim := l.anchorEndStep(7, 0, false); by != 240 || to != 0 || hasTo || anim || l.offset != 999 {
+	if by, to, hasTo, anim := l.anchorEndStep(7, 0, false, time.Time{}); by != 240 || to != 0 || hasTo || anim || l.offset != 999 {
 		t.Fatalf("reduced-motion 240pt = (%v, %v, %v, %v) offset=%v, want (240, 0, false, false) offset=999", by, to, hasTo, anim, l.offset)
 	}
 }
@@ -454,7 +455,7 @@ func TestListStateAnimateFollowEndPrependAndCancel(t *testing.T) {
 	l := testList(20, 50, 600)
 	l.followEnd = 20
 	l.animateFollowEnd = true
-	l.anchorEndStep(1, 0, true)
+	l.anchorEndStep(1, 0, true, time.Time{})
 	l.offset = 400
 
 	// Prepending 250pt of older rows at the end keeps visible rows anchored without animating.
@@ -463,7 +464,7 @@ func TestListStateAnimateFollowEndPrependAndCancel(t *testing.T) {
 	if before != 250 || l.offset != 650 {
 		t.Fatalf("prepend splice: anchor=%v offset=%v, want 250, 650", before, l.offset)
 	}
-	if by, to, hasTo, anim := l.anchorEndStep(2, before, true); by != 0 || to != 0 || hasTo || anim || l.offset != 650 {
+	if by, to, hasTo, anim := l.anchorEndStep(2, before, true, time.Time{}); by != 0 || to != 0 || hasTo || anim || l.offset != 650 {
 		t.Fatalf("prepend at end = (%v, %v, %v, %v) offset=%v, want (0, 0, false, false) offset=650", by, to, hasTo, anim, l.offset)
 	}
 
@@ -471,24 +472,24 @@ func TestListStateAnimateFollowEndPrependAndCancel(t *testing.T) {
 	l.offset = 350 // end is 650, distance is 300 > followEnd(20)
 	l.splice(0, 0, 8, nil)
 	before = l.takeSpliceAnchor()
-	if by, to, hasTo, anim := l.anchorEndStep(3, before, true); by != 0 || to != 0 || hasTo || anim || l.offset != 750 {
+	if by, to, hasTo, anim := l.anchorEndStep(3, before, true, time.Time{}); by != 0 || to != 0 || hasTo || anim || l.offset != 750 {
 		t.Fatalf("prepend scrolled up = (%v, %v, %v, %v) offset=%v, want (0, 0, false, false) offset=750", by, to, hasTo, anim, l.offset)
 	}
 
 	// Return to end (1050), trigger 240pt animation, then scroll backward (cancel).
 	l.offset = 1050
 	l.measured(32, 290)
-	if _, to, hasTo, anim := l.anchorEndStep(4, 0, true); !hasTo || !anim || to != 1290 {
+	if _, to, hasTo, anim := l.anchorEndStep(4, 0, true, time.Time{}); !hasTo || !anim || to != 1290 {
 		t.Fatalf("240pt growth = (%v, %v, %v), want (1290, true, true)", to, hasTo, anim)
 	}
-	l.movedTo(1120, true)
-	l.movedTo(1080, true) // moved backward -> cancels
+	l.movedTo(1120, true, time.Time{})
+	l.movedTo(1080, true, time.Time{}) // moved backward -> cancels
 	if l.followAnim {
 		t.Fatal("backward scroll did not cancel followAnim")
 	}
 	// Further 240pt append leaves reading position alone.
 	l.measured(32, 530)
-	if by, to, hasTo, anim := l.anchorEndStep(5, 0, true); by != 0 || to != 0 || hasTo || anim || l.offset != 1080 {
+	if by, to, hasTo, anim := l.anchorEndStep(5, 0, true, time.Time{}); by != 0 || to != 0 || hasTo || anim || l.offset != 1080 {
 		t.Fatalf("append after cancel = (%v, %v, %v, %v) offset=%v, want (0, 0, false, false) offset=1080", by, to, hasTo, anim, l.offset)
 	}
 }
@@ -497,23 +498,104 @@ func TestListStateAnimateFollowEndOverscrollAndStopInFlight(t *testing.T) {
 	l := testList(20, 50, 600)
 	l.followEnd = 20
 	l.animateFollowEnd = true
-	l.anchorEndStep(1, 0, true)
+	l.anchorEndStep(1, 0, true, time.Time{})
 	// Simulate rubber-band overscroll 10pt past the bottom (end = 400).
 	l.offset = 410
 	l.measured(19, 290) // +240pt -> end = 640
-	if by, to, hasTo, anim := l.anchorEndStep(2, 0, true); by != 0 || to != 640 || !hasTo || !anim || !l.followAnim {
+	if by, to, hasTo, anim := l.anchorEndStep(2, 0, true, time.Time{}); by != 0 || to != 640 || !hasTo || !anim || !l.followAnim {
 		t.Fatalf("overscroll start = (%v, %v, %v, %v) followAnim=%v, want (0, 640, true, true)", by, to, hasTo, anim, l.followAnim)
 	}
 	// First animation frame settles from 400 -> 405; must not cancel as backward scroll.
-	l.movedTo(405, true)
+	l.movedTo(405, true, time.Time{})
 	if !l.followAnim {
 		t.Fatal("frame 1 after bottom overscroll falsely cancelled followAnim")
 	}
 	// Mid-animation, content shrinks past current offset (450 -> end 430):
 	// must emit a non-animated ScrollTo to cancel the active ease cleanly.
-	l.movedTo(450, true)
+	l.movedTo(450, true, time.Time{})
 	l.measured(19, 80) // end = 430 <= offset 450
-	if by, to, hasTo, anim := l.anchorEndStep(3, 0, true); by != 0 || to != 430 || !hasTo || anim || l.followAnim || l.offset != 430 {
+	if by, to, hasTo, anim := l.anchorEndStep(3, 0, true, time.Time{}); by != 0 || to != 430 || !hasTo || anim || l.followAnim || l.offset != 430 {
 		t.Fatalf("shrink past offset = (%v, %v, %v, %v) followAnim=%v offset=%v, want (0, 430, true, false) false 430", by, to, hasTo, anim, l.followAnim, l.offset)
+	}
+}
+
+func TestListStateOverscanCapAndPrefetch(t *testing.T) {
+	// Tall desktop viewport (3300 pt) caps overscan to 1000 pt per side.
+	tall := testList(300, 26, 3300)
+	if got := tall.overscan(); got != listMaxOverscan {
+		t.Fatalf("tall overscan = %v, want %v", got, listMaxOverscan)
+	}
+	tall.offset = 300*26 - 3300
+	first, last, ok, _ := tall.window()
+	if !ok || last != 299 {
+		t.Fatalf("tall window = (%d, %d, %v), want last=299", first, last, ok)
+	}
+	if n := last - first + 1; n < 160 || n > 180 {
+		t.Fatalf("tall window at end = %d rows (first=%d last=%d), want ~166 (3300+1000 pt)", n, first, last)
+	}
+	// Ordinary 800 pt viewport keeps a full viewport of overscan per side.
+	normal := testList(200, 50, 800)
+	if got := normal.overscan(); got != 800 {
+		t.Fatalf("normal overscan = %v, want 800", got)
+	}
+
+	// Prefetch lookahead: 6 rows past render window in direction of travel.
+	l := testList(200, 50, 400)
+	collect := func() [][2]int {
+		r, n := l.prefetch()
+		return r[:n]
+	}
+	_, wLast, _, _ := l.window()
+	if got, want := collect(), [][2]int{{wLast + 1, wLast + 6}}; !slices.Equal(got, want) {
+		t.Fatalf("initial prefetch = %v, want %v", got, want)
+	}
+	// Idle list reports nothing further.
+	if got := collect(); len(got) != 0 {
+		t.Fatalf("idle prefetch = %v, want empty", got)
+	}
+	// Scrolling forward within the lookahead reports only newly entered rows.
+	l.movedTo(150, true, time.Time{})
+	_, nextLast, _, _ := l.window()
+	if got, want := collect(), [][2]int{{wLast + 7, nextLast + 6}}; !slices.Equal(got, want) {
+		t.Fatalf("forward prefetch = %v, want %v", got, want)
+	}
+	// Jumping past the previous lookahead reports the full 6-row lookahead at the new window.
+	l.movedTo(600, true, time.Time{})
+	_, jumpLast, _, _ := l.window()
+	if got, want := collect(), [][2]int{{jumpLast + 1, jumpLast + 6}}; !slices.Equal(got, want) {
+		t.Fatalf("jump prefetch = %v, want %v", got, want)
+	}
+	// Scrolling far down then back up reports rows before the window.
+	l.movedTo(3000, true, time.Time{})
+	collect()
+	l.movedTo(2800, true, time.Time{})
+	wFirst, _, _, _ := l.window()
+	if got, want := collect(), [][2]int{{wFirst - 6, wFirst - 1}}; !slices.Equal(got, want) {
+		t.Fatalf("backward prefetch = %v, want %v", got, want)
+	}
+	// Shrinking count resets the lookahead.
+	l.setCount(150)
+	wFirst, _, _, _ = l.window()
+	if got, want := collect(), [][2]int{{wFirst - 6, wFirst - 1}}; !slices.Equal(got, want) {
+		t.Fatalf("post-shrink prefetch = %v, want %v", got, want)
+	}
+	// Non-append splice resets lookahead.
+	l.splice(0, 5, 5, nil)
+	wFirst, _, _, _ = l.window()
+	if got, want := collect(), [][2]int{{wFirst - 6, wFirst - 1}}; !slices.Equal(got, want) {
+		t.Fatalf("post-splice prefetch = %v, want %v", got, want)
+	}
+	// Pure append at end keeps existing lookahead (no duplicate report).
+	l.splice(l.count, 0, 10, nil)
+	if got := collect(); len(got) != 0 {
+		t.Fatalf("pure append prefetch = %v, want empty", got)
+	}
+	// Multi-column reports whole rows of columns (6 rows * 3 columns = 18 items).
+	grid := testList(200, 50, 400)
+	grid.setColumns(3)
+	_, gLast, _, _ := grid.window()
+	r, n := grid.prefetch()
+	if want := [][2]int{{gLast + 1, gLast + 18}}; !slices.Equal(r[:n], want) {
+		t.Fatalf("grid prefetch = %v, want %v", r[:n], want)
 	}
 }

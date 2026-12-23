@@ -43,6 +43,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 - `go vet`이나 `go test`를 직접 쓰지 말고 항상 `go tool nsgo`를 거치세요.
 - 변경이 닿는 플랫폼은 한 명령으로 검사합니다: `check -target web,android -jobs 2`. CI는 모든 타깃을 검사합니다.
+- 로컬에서 `check`와 `test`는 이 머신용으로만 빌드합니다. 링크 테스트와 개발 클라이언트 검사처럼 다른 타깃과 태그 조합의 빌드는 CI에서 실행됩니다. 로컬에서도 실행하려면 `NSGO_FULL_MATRIX=1`을 설정합니다.
 - 이 저장소에서 `check`는 Git이 추적하는 Go 파일의 `gofmt` 형식을 검사하고 `go fix -diff`를 실행합니다. `go.mod`에 명시된 Go 버전을 사용하세요.
 - HarmonyOS와 미니 프로그램 백엔드 테스트는 WebAssembly에서 실행됩니다.
 

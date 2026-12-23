@@ -130,6 +130,17 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		return own.Get()
 	}
 	current := core.NewMemoFunc(cx, value, slices.Equal[[]string])
+	selectedSet := core.NewMemoFunc(cx, func() map[string]struct{} {
+		vals := current.Get()
+		if len(vals) <= 1 {
+			return nil
+		}
+		set := make(map[string]struct{}, len(vals))
+		for _, v := range vals {
+			set[v] = struct{}{}
+		}
+		return set
+	}, nil)
 	// The value as the user last left it: what toggles start from and what
 	// closing confirms, ahead of an app's that follows a turn later.
 	var latest []string
@@ -253,9 +264,19 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 			asked := how
 			how = openedByPress
 			selected := current.GetUntracked()
+			selSet := selectedSet.GetUntracked()
 			lb.opened(func(shown *listShown, items []SelectItem) int {
 				for i, it := range items {
-					if !it.Disabled && slices.Contains(selected, it.Value) && shown.rowOf(i) >= 0 {
+					if it.Disabled {
+						continue
+					}
+					var match bool
+					if selSet != nil {
+						_, match = selSet[it.Value]
+					} else {
+						match = len(selected) == 1 && selected[0] == it.Value
+					}
+					if match && shown.rowOf(i) >= 0 {
 						return i
 					}
 				}
@@ -282,7 +303,14 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		controlKey{key: "down", run: opener(openedByDown)}, controlKey{key: "up", run: opener(openedByUp)})
 	confirmKey := bindWhile(shown, core.KeyAlways, false, controlKey{key: "mod+enter", run: func() { change(false, ReasonSelect) }})
 	hooks := listHooks{open: shown, choose: pick, dismiss: dismiss,
-		selected: func(v string) bool { return slices.Contains(current.Get(), v) },
+		selected: func(v string) bool {
+			if set := selectedSet.Get(); set != nil {
+				_, ok := set[v]
+				return ok
+			}
+			vals := current.Get()
+			return len(vals) == 1 && vals[0] == v
+		},
 		shown: func(shown bool) {
 			if shown {
 				if c.OnOpen != nil {

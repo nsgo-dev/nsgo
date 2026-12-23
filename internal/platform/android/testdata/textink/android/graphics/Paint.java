@@ -19,8 +19,18 @@ public class Paint {
         FILL, STROKE
     }
 
+    public enum Cap {
+        BUTT, ROUND, SQUARE
+    }
+
+    public enum Join {
+        MITER, ROUND, BEVEL
+    }
+
     public int color;
     public Style style = Style.FILL;
+    public Cap strokeCap = Cap.BUTT;
+    public Join strokeJoin = Join.MITER;
     public float strokeWidth;
     public PathEffect pathEffect;
     public Xfermode xfermode;
@@ -74,6 +84,14 @@ public class Paint {
 
     public void setStrokeWidth(float width) {
         this.strokeWidth = width;
+    }
+
+    public void setStrokeCap(Cap cap) {
+        this.strokeCap = cap;
+    }
+
+    public void setStrokeJoin(Join join) {
+        this.strokeJoin = join;
     }
 
     public void setPathEffect(PathEffect effect) {

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"text/template"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestApplePackageMinimums(t *testing.T) {
@@ -167,6 +169,7 @@ func TestMacCatalystMinimumIncludesItsGoRuntime(t *testing.T) {
 }
 
 func TestMacOSPackageMinimumMatchesItsBinary(t *testing.T) {
+	fullmatrix.Needs(t, "darwin/arm64")
 	if runtime.GOOS != "darwin" {
 		t.Skip("bundles a Mac app, which codesign signs")
 	}

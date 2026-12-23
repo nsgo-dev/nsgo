@@ -57,6 +57,10 @@ var holders struct {
 	held [Dictation + 1]int
 	// applied is the level the session is at, 0 for none; it stays at the last level held until the deactivation runs.
 	applied Level
+	// interrupted records that iOS deactivated the shared AVAudioSession
+	// externally (such as a phone call or route change), so the next settle
+	// must re-apply and reactivate the session even if want == applied.
+	interrupted bool
 	// route is the preferred voice-call output route.
 	route OutputRoute
 	// deactivation is the deactivation arranged, nil for none: a hold stops its timer, and one whose timer already fired finds it is no longer the one arranged.
@@ -83,6 +87,17 @@ func Hold(level Level) (release func(), err error) {
 	}), nil
 }
 
+// MarkInterrupted notes that the system interrupted or deactivated the shared
+// audio session externally so the next Hold or level transition re-configures
+// and reactivates AVAudioSession instead of assuming applied is still active.
+func MarkInterrupted() {
+	holders.Lock()
+	defer holders.Unlock()
+	if holders.applied != 0 {
+		holders.interrupted = true
+	}
+}
+
 // settle sets the session to the highest level held, or arranges its deactivation when none is.
 func settle() error {
 	want := wanted()
@@ -98,13 +113,14 @@ func settle() error {
 		holders.deactivation.timer.Stop()
 		holders.deactivation = nil
 	}
-	if want == holders.applied {
+	if want == holders.applied && !holders.interrupted {
 		return nil
 	}
 	if err := apply(holders.applied, want); err != nil {
 		return err
 	}
 	holders.applied = want
+	holders.interrupted = false
 	if holders.route != RouteDefault {
 		_ = applyRoute(holders.applied, holders.route)
 	}
@@ -158,4 +174,5 @@ func deactivate(d *deactivation) {
 	// Going to none cannot fail: restore logs what it cannot give back.
 	apply(holders.applied, 0)
 	holders.applied = 0
+	holders.interrupted = false
 }

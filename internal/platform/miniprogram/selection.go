@@ -77,11 +77,12 @@ func (m *mounter) listSelection(sl *textselect.Selection) {
 				box.Origin.X += o.X
 				box.Origin.Y += o.Y
 				sl.Texts = append(sl.Texts, textselect.Text{
-					ID:      v.id,
-					Content: v.text.Text,
-					Spans:   v.text.Spans,
-					Box:     box,
-					Layout:  v.layout,
+					ID:        v.id,
+					Content:   v.text.Text,
+					Spans:     v.text.Spans,
+					Box:       box,
+					Layout:    v.layout,
+					Continues: v.viewProps().ContinuesText,
 				})
 			}
 			return

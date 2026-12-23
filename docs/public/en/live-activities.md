@@ -48,6 +48,8 @@ widget.ActivityContent{
 }
 ```
 
+On iOS 17 and later, use [widget effects and transitions](widgets.md#views) when the activity changes, such as `widget.Text{Content: steps, Transition: widget.NumericText}` for a step count. From iOS 16.1, `widget.Gauge{Start: departure, End: arrival}` fills as time passes without calls to `Update`. On Android, set the activity's `Progress` and `ShowProgress` for the notification.
+
 `URL` opens the app on a tap.
 
 ## Presses

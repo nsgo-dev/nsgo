@@ -15,11 +15,12 @@ import (
 // its content box in the coordinates the selection is driven in, and its
 // layout.
 type Text struct {
-	ID      driver.NodeID
-	Content string
-	Spans   []driver.TextSpan
-	Box     driver.Bounds
-	Layout  driver.TextHitTester
+	ID        driver.NodeID
+	Content   string
+	Spans     []driver.TextSpan
+	Box       driver.Bounds
+	Layout    driver.TextHitTester
+	Continues bool
 }
 
 // Selection is the selection of one area: the model over the area's
@@ -124,6 +125,9 @@ func (s *Selection) Content(i int) string { return s.Texts[i].Content }
 
 // Spans implements driver.SelectionSpans.
 func (s *Selection) Spans(i int) []driver.TextSpan { return s.Texts[i].Spans }
+
+// Continues implements driver.SelectionContinuations.
+func (s *Selection) Continues(i int) bool { return s.Texts[i].Continues }
 
 // Frame implements driver.SelectionTexts.
 func (s *Selection) Frame(i int) driver.Bounds { return s.Texts[i].Box }

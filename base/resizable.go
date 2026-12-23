@@ -220,6 +220,16 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		}
 		return out
 	}, slices.Equal)
+	shownPos := core.NewMemoFunc(cx, func() []int {
+		pos := make([]int, n)
+		for i := range pos {
+			pos[i] = -1
+		}
+		for k, i := range shown.Get() {
+			pos[i] = k
+		}
+		return pos
+	}, slices.Equal)
 	wanted := func(i int) (core.Points, bool) {
 		if u := user[i].Get(); !isNaN(u) {
 			return u, true
@@ -231,6 +241,14 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		}
 		return 0, false
 	}
+	allSized := core.NewMemo(cx, func() bool {
+		for _, j := range shown.Get() {
+			if _, ok := wanted(j); !ok {
+				return false
+			}
+		}
+		return true
+	})
 	// scale cuts every minimum by one ratio when the group is too short
 	// for them together.
 	scale := core.NewMemo(cx, func() float32 {
@@ -254,12 +272,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				return core.Style{Display: core.DisplayNone}
 			}
 			lo, hi := ranged(i)
-			all := true
-			for _, j := range shown.Get() {
-				if _, ok := wanted(j); !ok {
-					all = false
-				}
-			}
+			all := allSized.Get()
 			var s core.Style
 			if w, ok := wanted(i); ok {
 				w = min(max(w, lo), hi)
@@ -420,7 +433,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 
 	// handle is the handle before panel i.
 	handle := func(cx *core.Scope, i int) core.Node {
-		at := func() int { return slices.Index(shown.GetUntracked(), i) - 1 }
+		at := func() int { return shownPos.GetUntracked()[i] - 1 }
 		pan := func(e core.PanEvent) {
 			if disabled() {
 				if drag != nil {
@@ -499,8 +512,8 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		}
 		value := func() core.AccessibilityValue {
 			vis := shown.Get()
-			k := slices.Index(vis, i) - 1
-			if k < 0 {
+			k := shownPos.Get()[i] - 1
+			if k < 0 || k >= len(vis) {
 				return core.AccessibilityValue{}
 			}
 			before := vis[k]
@@ -519,7 +532,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		var content core.Node
 		if g.RenderHandle != nil {
 			content = core.Dynamic(func(cx *core.Scope) core.Node {
-				return g.RenderHandle(cx, ResizeHandleContext{Index: slices.Index(shown.Get(), i) - 1, Axis: g.Axis, State: state.Get()})
+				return g.RenderHandle(cx, ResizeHandleContext{Index: shownPos.Get()[i] - 1, Axis: g.Axis, State: state.Get()})
 			})
 		}
 		spec := handleBandSpec{horizontal: horizontal, thickness: parts.HandleBand, line: parts.Of(g.HandleClass, g.HandleStyle, g.HandleStyleFunc),
@@ -571,7 +584,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		if i > 0 {
 			// The handle before panel i, shown while a visible panel is on
 			// either side of it.
-			children = append(children, core.Show{When: func() bool { return slices.Index(shown.Get(), i) > 0 },
+			children = append(children, core.Show{When: func() bool { return shownPos.Get()[i] > 0 },
 				Then: func(cx *core.Scope) core.Node { return handle(cx, i) }})
 		}
 		children = append(children, core.View{Class: p.Class, Style: p.Style, StyleFunc: panelStyle(i), TestID: p.TestID, Tooltip: p.Tooltip,
@@ -649,18 +662,19 @@ func (s *resizeState) resizeAtHandle(ix int, size core.Points) {
 	if len(old) == 0 || ix >= len(old)-1 {
 		return
 	}
-	moved := size - old[ix]
+	oldMain := old[ix]
+	moved := size - oldMain
 	if moved == 0 {
 		return
 	}
 	lo, hi := s.ranges[ix][0], s.ranges[ix][1]
 	next := min(max(size, lo), hi)
 	main := ix
-	sizes := slices.Clone(old)
+	sizes := old
 	if moved > 0 {
-		changed := next - old[ix]
+		changed := next - oldMain
 		sizes[ix] = next
-		for changed > 0 && ix < len(old)-1 {
+		for changed > 0 && ix < len(sizes)-1 {
 			ix++
 			if s.fixed[ix] && ix != main+1 {
 				continue
@@ -681,7 +695,7 @@ func (s *resizeState) resizeAtHandle(ix int, size core.Points) {
 			changed -= take
 			sizes[ix] -= take
 		}
-		sizes[main+1] += old[main] - size - changed
+		sizes[main+1] += oldMain - size - changed
 	}
 	var total core.Points
 	for _, x := range sizes {

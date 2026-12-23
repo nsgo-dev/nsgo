@@ -197,7 +197,7 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 		return nil
 	}
 
-	waitCond := func(desc string, cond func() bool) {
+	waitCond := func(desc string, cond func() bool, dump ...func() string) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
@@ -205,6 +205,9 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 				return
 			}
 			time.Sleep(15 * time.Millisecond)
+		}
+		if len(dump) > 0 && dump[0] != nil {
+			t.Fatalf("timed out waiting for %s: %s", desc, dump[0]())
 		}
 		t.Fatalf("timed out waiting for %s", desc)
 	}
@@ -341,6 +344,19 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		return slices.Equal(multiChanges, []string{"Hi 👋 🎉 world"})
+	}, func() string {
+		mu.Lock()
+		changes := slices.Clone(multiChanges)
+		mu.Unlock()
+		var text string
+		w.onLoop(t, func() {
+			if v := findField("multi"); v != nil {
+				text = w.editorText(v)
+			} else {
+				text = "<multi editor not found>"
+			}
+		})
+		return fmt.Sprintf("multiChanges=%q multiText=%q", changes, text)
 	})
 	w.onLoop(t, func() {
 		v := findField("multi")

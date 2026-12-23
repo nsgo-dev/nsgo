@@ -34,7 +34,8 @@ func TestASoundPlaysOnATap(t *testing.T) {
 		})
 		return core.View{TestID: "pad", Class: "size-12", OnPress: func(core.PressEvent) {
 			click.Play(audio.Voice{})
-			click.Play(audio.Voice{Volume: 0.5, Rate: 1.2, Loop: true})
+			// The loop repeats 10 to 60 ms of the click, before the padding an encoder left after it.
+			click.Play(audio.Voice{Volume: 0.5, Rate: 1.2, Loop: true, LoopStart: 10 * time.Millisecond, LoopEnd: 60 * time.Millisecond})
 		}}
 	}, playsAudio, func(a *nsgotest.App) {
 		a.AudioDurations = map[string]time.Duration{"asset:sounds/click.wav": 80 * time.Millisecond, "asset:sounds/long.wav": time.Minute}
@@ -47,7 +48,7 @@ func TestASoundPlaysOnATap(t *testing.T) {
 		t.Fatalf("%d sounds decoded", len(app.Sounds))
 	}
 	s := app.Sounds[0]
-	if s.Source.URI != "asset:sounds/click.wav" || !slices.Equal(s.Plays, []audio.Voice{{Volume: 1, Rate: 1}, {Volume: 0.5, Rate: 1.2, Loop: true}}) {
+	if s.Source.URI != "asset:sounds/click.wav" || !slices.Equal(s.Plays, []audio.Voice{{Volume: 1, Rate: 1}, {Volume: 0.5, Rate: 1.2, Loop: true, LoopStart: 10 * time.Millisecond, LoopEnd: 60 * time.Millisecond}}) {
 		t.Fatalf("plays %+v", s)
 	}
 	if !app.Sounds[1].Unloaded {
@@ -650,6 +651,51 @@ func TestSoundPlaybackPauseResumeEvictionAndMono(t *testing.T) {
 	app.Settle()
 	if app.AudioMono {
 		t.Fatal("SetMonoOutput(false) did not reach the backend")
+	}
+}
+
+func TestMonoOutputReadsTheSetMonoOutputSetting(t *testing.T) {
+	var appScope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		appScope = cx
+		return core.View{}
+	}, playsAudio)
+	var nilScope *core.Scope
+	if audio.MonoOutput(nilScope) || nilScope.AudioMonoOutput() || audio.MonoOutput(appScope) || appScope.AudioMonoOutput() {
+		t.Fatal("mono output defaults on")
+	}
+	audio.SetMonoOutput(appScope, true)
+	app.Settle()
+	if !audio.MonoOutput(appScope) || !appScope.AudioMonoOutput() {
+		t.Fatal("MonoOutput is false after SetMonoOutput(true)")
+	}
+	audio.SetMonoOutput(appScope, false)
+	app.Settle()
+	if audio.MonoOutput(appScope) || appScope.AudioMonoOutput() {
+		t.Fatal("MonoOutput is true after SetMonoOutput(false)")
+	}
+
+	// Concurrent reads and writes on a fresh scope must not race on lazy audioState init.
+	var freshScope *core.Scope
+	fresh := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		freshScope = cx
+		return core.View{}
+	}, playsAudio)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 100 {
+			audio.MonoOutput(freshScope)
+		}
+	}()
+	for i := range 100 {
+		audio.SetMonoOutput(freshScope, i%2 == 0)
+	}
+	<-done
+	audio.SetMonoOutput(freshScope, false)
+	fresh.Settle()
+	if audio.MonoOutput(freshScope) {
+		t.Fatal("MonoOutput is true after the final SetMonoOutput(false)")
 	}
 }
 

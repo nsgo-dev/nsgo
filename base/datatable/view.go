@@ -82,8 +82,7 @@ func (p DataTable) Render(cx *core.Scope) core.Node {
 				t.strip(),
 				t.overlays(),
 				core.Show{When: t.focused.Get, Then: func(cx *core.Scope) core.Node {
-					t.keys(cx)
-					return core.Group{}
+					return t.keys(cx)
 				}},
 			},
 		}},
@@ -134,6 +133,7 @@ func (t *dataTable) hitLayer() core.Node {
 		// keyboard and does not select again.
 		if t.cellDrag.moved {
 			t.cellDrag.moved = false
+			t.hasLastPress = false
 			t.focusRef.Focus()
 			t.focused.Set(true)
 			return
@@ -364,11 +364,11 @@ func (t *dataTable) windows(cx *core.Scope) tableWindows {
 	w.scrollCols = core.NewMemoFunc(cx, cols.Get, slices.Equal)
 	w.colSlots = newTableSlots(cx, func() [2]int {
 		defs := w.scrollCols.Get()
-		if len(defs) == 0 {
+		if len(defs) == 0 || !t.st.columns.hasDef(defs[0]) {
 			return [2]int{}
 		}
 		first := t.st.columns.displayOf(defs[0])
-		return [2]int{first, first + len(defs)}
+		return [2]int{first, min(first+len(defs), t.st.columns.len())}
 	})
 	w.fixedCols = core.NewMemoFunc(cx, func() []int {
 		t.layoutRev.Get()
@@ -386,6 +386,9 @@ func (t *dataTable) windows(cx *core.Scope) tableWindows {
 		from := c.startOf(w.colOrigin.Get())
 		end := 0.0
 		for _, def := range w.scrollCols.Get() {
+			if !c.hasDef(def) {
+				continue
+			}
 			d := c.displayOf(def)
 			end = math.Max(end, c.start(d)+float64(c.displayWidth(d)))
 		}
@@ -805,7 +808,7 @@ func (t *dataTable) bodyRow(cx *core.Scope, row *core.Memo[int], which tableRegi
 		// and tests; a pointer reaches the hit layer.
 		OnPress: func(e core.PressEvent) {
 			if r := row.GetUntracked(); r >= 0 {
-				t.press(t.rowHit(r, which, e.Position.X, w), max(e.Clicks, 1), e.Modifiers)
+				t.press(t.rowHit(r, which, e.Position.X, w), e.Clicks, e.Modifiers)
 			}
 		},
 		// A row's cells ask for their own menus.
@@ -1033,6 +1036,9 @@ func (t *dataTable) groupCells(scroll bool, window []int, origin int) []groupCel
 	fixed, n := c.fixed, c.len()
 	first, last := -1, -1
 	for _, def := range window {
+		if !c.hasDef(def) {
+			continue
+		}
 		d := c.displayOf(def)
 		if first < 0 {
 			first = d
@@ -1213,6 +1219,9 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 			}
 		},
 		OnMove: func(e core.ResponderEvent) {
+			if !t.st.columns.hasDef(def) {
+				return
+			}
 			g := t.untrackedGeo()
 			at := t.viewX(t.st.columns.displayOf(def), g)
 			t.moveTo(at+float32(e.Position.X), float32(e.Gesture.Delta.X))
@@ -1323,7 +1332,7 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 				moved = false
 				return
 			}
-			t.headerPress(def, max(e.Clicks, 1))
+			t.headerPress(def, e.Clicks)
 		},
 		OnContextMenu: func(e core.ContextMenuEvent) { t.contextMenu(tableHit{row: -1, col: def}, e.PagePosition) },
 		Responder:     responder,

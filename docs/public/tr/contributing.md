@@ -43,6 +43,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 - Her zaman `go tool nsgo` üzerinden gidin, asla doğrudan `go vet` veya `go test` kullanmayın.
 - Bir değişikliğin dokunduğu platformları tek komutta denetleyin: `check -target web,android -jobs 2`. CI her hedefi denetler.
+- Yerelde `check` ve `test` yalnızca bu makine için derler; bağlama testleri ve geliştirme istemcisinin denetimleri gibi diğer hedef ve etiket birleşimlerinin derlemeleri CI'da çalışır. Bunları da çalıştırmak için `NSGO_FULL_MATRIX=1` ayarlayın.
 - Bu depoda `check`, Git tarafından izlenen Go dosyalarının `gofmt` biçimini denetler ve `go fix -diff` çalıştırır. `go.mod` içinde belirtilen Go sürümünü kullanın.
 - HarmonyOS ve mini program arka uçlarının testleri WebAssembly altında çalışır:
 

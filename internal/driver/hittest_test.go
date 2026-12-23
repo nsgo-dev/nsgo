@@ -70,6 +70,86 @@ func TestCaretLayoutsSplitRangesByDirection(t *testing.T) {
 	}
 }
 
+func TestCaretLayoutsMergeInterRunSpacingGaps(t *testing.T) {
+	// LTR line with 1.8125pt and 3pt inter-run spacing gaps (as CoreText adds
+	// at CJK-to-Latin boundaries at 14.5pt and 24pt): visually adjacent
+	// selected clusters merge into one rect regardless of gap width.
+	ltr := CaretLayout{{
+		Start: 0, End: 5, Box: rangeBox(0, 0, 74.8125),
+		Clusters: []CaretCluster{
+			{Start: 0, End: 1, Left: 0, Right: 14.5},
+			{Start: 1, End: 2, Left: 14.5, Right: 29},
+			{Start: 2, End: 3, Left: 30.8125, Right: 40.8125}, // +1.8125pt gap
+			{Start: 3, End: 4, Left: 40.8125, Right: 55.8125},
+			{Start: 4, End: 5, Left: 58.8125, Right: 74.8125}, // +3pt gap
+		},
+	}}
+	if got, want := ltr.RangeRects(0, 5, nil), []Bounds{rangeBox(0, 0, 74.8125)}; !slices.Equal(got, want) {
+		t.Fatalf("full LTR range across gaps = %v, want %v", got, want)
+	}
+	if got, want := ltr.RangeRects(1, 3, nil), []Bounds{rangeBox(14.5, 0, 40.8125-14.5)}; !slices.Equal(got, want) {
+		t.Fatalf("partial LTR range across gap = %v, want %v", got, want)
+	}
+
+	// RTL line with an inter-run gap merges selected clusters in visual order.
+	rtl := CaretLayout{{
+		Start: 0, End: 3, RTL: true, Box: rangeBox(0, 0, 32),
+		Clusters: []CaretCluster{
+			{Start: 0, End: 1, Left: 22, Right: 32, RTL: true},
+			{Start: 1, End: 2, Left: 10, Right: 20, RTL: true}, // 2pt gap before [22, 32]
+			{Start: 2, End: 3, Left: 0, Right: 10, RTL: true},
+		},
+	}}
+	if got, want := rtl.RangeRects(0, 2, nil), []Bounds{rangeBox(10, 0, 22)}; !slices.Equal(got, want) {
+		t.Fatalf("RTL range across gap = %v, want %v", got, want)
+	}
+
+	// BiDi line with an inter-run gap inside the LTR run still splits around an
+	// unselected RTL cluster visually between selected clusters.
+	bidi := CaretLayout{{
+		Start: 0, End: 5, Box: rangeBox(0, 0, 52),
+		Clusters: []CaretCluster{
+			{Start: 0, End: 1, Left: 0, Right: 10},
+			{Start: 1, End: 2, Left: 12, Right: 22},            // 2pt LTR gap
+			{Start: 2, End: 3, Left: 22, Right: 32},            // LTR
+			{Start: 3, End: 4, Left: 42, Right: 52, RTL: true}, // RTL visually last
+			{Start: 4, End: 5, Left: 32, Right: 42, RTL: true}, // RTL visually between 2 and 3
+		},
+	}}
+	if got, want := bidi.RangeRects(0, 4, nil), []Bounds{rangeBox(0, 0, 32), rangeBox(42, 0, 10)}; !slices.Equal(got, want) {
+		t.Fatalf("BiDi range with LTR gap and unselected middle RTL = %v, want %v", got, want)
+	}
+	if got, want := bidi.RangeRects(0, 5, nil), []Bounds{rangeBox(0, 0, 52)}; !slices.Equal(got, want) {
+		t.Fatalf("full BiDi range with LTR gap = %v, want %v", got, want)
+	}
+
+	// Narrow unselected cluster (< 0.5pt) visually between selected clusters
+	// must still split them, while a zero-width unselected cluster does not.
+	narrow := CaretLayout{{
+		Start: 0, End: 3, Box: rangeBox(0, 0, 20.25),
+		Clusters: []CaretCluster{
+			{Start: 0, End: 1, Left: 0, Right: 10},
+			{Start: 1, End: 2, Left: 10.25, Right: 20.25, RTL: true},
+			{Start: 2, End: 3, Left: 10, Right: 10.25, RTL: true},
+		},
+	}}
+	if got, want := narrow.RangeRects(0, 2, nil), []Bounds{rangeBox(0, 0, 10), rangeBox(10.25, 0, 10)}; !slices.Equal(got, want) {
+		t.Fatalf("narrow unselected BiDi cluster = %v, want %v", got, want)
+	}
+
+	zeroWidth := CaretLayout{{
+		Start: 0, End: 3, Box: rangeBox(0, 0, 20),
+		Clusters: []CaretCluster{
+			{Start: 0, End: 1, Left: 0, Right: 10},
+			{Start: 1, End: 2, Left: 10, Right: 20, RTL: true},
+			{Start: 2, End: 3, Left: 10, Right: 10, RTL: true},
+		},
+	}}
+	if got, want := zeroWidth.RangeRects(0, 2, nil), []Bounds{rangeBox(0, 0, 20)}; !slices.Equal(got, want) {
+		t.Fatalf("zero-width unselected cluster = %v, want %v", got, want)
+	}
+}
+
 // TestLazyCaretsDetachedReadLetsAnotherThreadAsk reads lines whose read
 // waits on another goroutine that asks for the same lines meanwhile, as
 // Linux's waits on the GTK main thread while it draws a selection: the

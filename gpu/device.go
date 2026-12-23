@@ -98,6 +98,10 @@ type Device struct {
 	// onError receives the validation errors found while recording, such as a pipeline refused by SetPipeline: ViewProps.OnError for a view, LastError for a SoftwareRenderer. reportedMismatches holds the pipeline mismatches already reported, so a mistake repeated every frame is reported once.
 	onError            func(Error)
 	reportedMismatches map[pipelineMismatch]struct{}
+
+	// waker schedules a demand-driven frame on the owning gpu.View from any
+	// goroutine (Device.Waker). Nil on standalone renderers.
+	waker *Waker
 }
 
 // pipelineMismatch is a pipeline SetPipeline refused and why, the key that reports each refusal once.
@@ -5297,8 +5301,35 @@ func (f *Frame) FrameIndex() uint64 { return f.frameIndex }
 // FrameSlot returns this frame's ring-buffer slot index [0, FramesInFlight).
 func (f *Frame) FrameSlot() int { return f.frameSlot }
 
+// Waker returns a goroutine-safe Waker for the gpu.View owning d. Calling
+// Waker.Wake() from any goroutine schedules a single OnFrame pass on views
+// configured with ViewProps.OnDemand (coalescing concurrent wakes). On
+// standalone renderers or a lost/nil Device, Waker returns a valid no-op Waker.
+func (d *Device) Waker() *Waker {
+	if d == nil || d.waker == nil {
+		return &Waker{}
+	}
+	return d.waker
+}
+
 // Fence returns the FrameFence signaled when the GPU finishes executing f.
 func (f *Frame) Fence() *FrameFence { return f.fence }
+
+// OnDone registers fn to run once when the GPU finishes executing f's submitted
+// commands (or immediately if f has no GPU work, is dropped, or is already
+// complete). Safe to call multiple times per frame; ideal for releasing
+// externally imported GPU textures (IOSurface, DMA-BUF, DXGI) once the GPU is
+// done sampling them. Callbacks may run on the backend's completion goroutine.
+func (f *Frame) OnDone(fn func()) {
+	if fn == nil {
+		return
+	}
+	if f == nil || f.fence == nil {
+		fn()
+		return
+	}
+	f.fence.OnDone(fn)
+}
 
 // BeginRenderPass starts a RenderPass recorded into this frame.
 func (f *Frame) BeginRenderPass(desc RenderPassDesc) *RenderPass {

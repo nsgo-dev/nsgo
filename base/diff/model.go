@@ -198,9 +198,59 @@ type model struct {
 // maxSteps bounds the line diff's work.
 const maxSteps = 20_000
 
+// StatsOptions configures StatsOf, matching the DiffView props that change
+// what differs.
+type StatsOptions struct {
+	// IgnoreWhitespace ignores ASCII spaces, tabs, form feeds and \r when
+	// comparing lines, while still counting a missing final line break as a
+	// change.
+	IgnoreWhitespace bool
+}
+
+// stripWhitespace removes ASCII spaces, tabs, form feeds and \r from line,
+// keeping any trailing \n so a missing final line break stays a change.
+func stripWhitespace(line string) string {
+	for i := range len(line) {
+		switch line[i] {
+		case ' ', '\t', '\f', '\r':
+			var b strings.Builder
+			b.Grow(len(line))
+			b.WriteString(line[:i])
+			for j := i + 1; j < len(line); j++ {
+				switch line[j] {
+				case ' ', '\t', '\f', '\r':
+				default:
+					b.WriteByte(line[j])
+				}
+			}
+			return b.String()
+		}
+	}
+	return line
+}
+
+func diffLineOps(old, new []string, ignoreWhitespace bool) []op {
+	if !ignoreWhitespace {
+		return myers(old, new, maxSteps)
+	}
+	oldKey := make([]string, len(old))
+	for i, l := range old {
+		oldKey[i] = stripWhitespace(l)
+	}
+	newKey := make([]string, len(new))
+	for i, l := range new {
+		newKey[i] = stripWhitespace(l)
+	}
+	return myers(oldKey, newKey, maxSteps)
+}
+
 func newModel(oldText, newText string) *model {
+	return newModelWith(oldText, newText, false)
+}
+
+func newModelWith(oldText, newText string, ignoreWhitespace bool) *model {
 	m := &model{old: splitLines(oldText), new: splitLines(newText)}
-	ops := myers(m.old, m.new, maxSteps)
+	ops := diffLineOps(m.old, m.new, ignoreWhitespace)
 	i, j := 0, 0
 	for k := 0; k < len(ops); {
 		if ops[k] == opEqual {
@@ -221,6 +271,28 @@ func newModel(oldText, newText string) *model {
 		m.hunks = append(m.hunks, h)
 	}
 	return m
+}
+
+func (m *model) stats() Stats {
+	st := Stats{Hunks: len(m.hunks)}
+	for _, h := range m.hunks {
+		st.Added += h.newEnd - h.newStart
+		st.Deleted += h.oldEnd - h.oldStart
+	}
+	return st
+}
+
+// StatsOf returns the lines added, lines deleted and hunk count between
+// oldText and newText without mounting a DiffView, using the same diff model
+// as DiffView's Ref.Stats and OnStatsChange.
+func StatsOf(oldText, newText string, opts ...StatsOptions) Stats {
+	ignoreWS := false
+	for _, o := range opts {
+		if o.IgnoreWhitespace {
+			ignoreWS = true
+		}
+	}
+	return newModelWith(oldText, newText, ignoreWS).stats()
 }
 
 // pair pairs each deleted line with the added line most like it, in

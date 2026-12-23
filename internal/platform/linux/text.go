@@ -1458,7 +1458,7 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 }
 
 // bounds returns the area d paints in the content box, with room for
-// double lines, waves and antialiasing.
+// double lines, waves, zigzags and antialiasing.
 func (d decorationLine) bounds() (x0, y0, x1, y1 float64) {
 	pad := 0.0
 	hpad := 1.0
@@ -1466,7 +1466,13 @@ func (d decorationLine) bounds() (x0, y0, x1, y1 float64) {
 	case driver.DecorationDouble:
 		pad = d.t
 	case driver.DecorationWavy:
-		pad = max(1.5*d.t, 2)
+		amp, _ := driver.DecorationWaveMetrics(driver.DecorationWavy, d.t)
+		pad = amp
+		hpad = max(d.t/2, 1) + 1
+	case driver.DecorationZigzag:
+		amp, _ := driver.DecorationWaveMetrics(driver.DecorationZigzag, d.t)
+		// Extra 0.25*t covers the 90° miter tip (t*(sqrt(2)-1)/2 ≈ 0.207*t).
+		pad = amp + 0.25*d.t
 		hpad = max(d.t/2, 1) + 1
 	}
 	return d.x - hpad, d.y - pad - 1, d.x + d.w + hpad, d.y + d.t + pad + 1
@@ -1514,8 +1520,8 @@ func (l *textLayout) contentBounds(x, y, width, height float32) grapheneRect {
 }
 
 // draw draws the line with the content box's top left at x, y: a box,
-// two boxes a thickness apart, or a dotted, dashed or wavy stroke along
-// its middle.
+// two boxes a thickness apart, or a dotted, dashed, wavy or zigzag
+// stroke along its middle.
 func (d decorationLine) draw(cr uintptr, x, y float64) {
 	x0, top, t := x+d.x, y+d.y, d.t
 	x1, mid := x0+d.w, top+t/2
@@ -1543,22 +1549,34 @@ func (d decorationLine) draw(cr uintptr, x, y float64) {
 		cairoLineTo(cr, x1, mid)
 		cairoStroke(cr)
 	case driver.DecorationWavy:
-		amp := max(1.5*t, 2)
-		step := 2 * amp
-		cairoSetLineWidth(cr, t)
-		cairoMoveTo(cr, x0, mid)
-		up := true
-		for cx := x0; cx < x1; cx += step {
-			nx := min(cx+step, x1)
-			peak := mid + amp
-			if up {
-				peak = mid - amp
+		segs := driver.DecorationWavySegments(x0, x1, mid, t)
+		if len(segs) > 0 {
+			cairoSetLineWidth(cr, t)
+			cairoSetLineCap(cr, int32(driver.CapButt))
+			cairoSetLineJoin(cr, int32(driver.JoinMiter))
+			cx, cy := x0, mid
+			cairoMoveTo(cr, cx, cy)
+			for _, s := range segs {
+				// Degree-elevate the quadratic Bézier (cx,cy)-(s.CX,s.CY)-(s.X,s.Y) to cubic.
+				c1x, c1y := cx+2*(s.CX-cx)/3, cy+2*(s.CY-cy)/3
+				c2x, c2y := s.X+2*(s.CX-s.X)/3, s.Y+2*(s.CY-s.Y)/3
+				cairoCurveTo(cr, c1x, c1y, c2x, c2y, s.X, s.Y)
+				cx, cy = s.X, s.Y
 			}
-			// The quadratic through peak, as a cubic.
-			cairoCurveTo(cr, cx+2*((cx+nx)/2-cx)/3, mid+2*(peak-mid)/3, nx+2*((cx+nx)/2-nx)/3, mid+2*(peak-mid)/3, nx, mid)
-			up = !up
+			cairoStroke(cr)
 		}
-		cairoStroke(cr)
+	case driver.DecorationZigzag:
+		pts := driver.DecorationZigzagPoints(x0, x1, mid, t)
+		if len(pts) >= 2 {
+			cairoSetLineWidth(cr, t)
+			cairoSetLineCap(cr, int32(driver.CapButt))
+			cairoSetLineJoin(cr, int32(driver.JoinMiter))
+			cairoMoveTo(cr, pts[0][0], pts[0][1])
+			for _, p := range pts[1:] {
+				cairoLineTo(cr, p[0], p[1])
+			}
+			cairoStroke(cr)
+		}
 	default:
 		cairoRectangle(cr, x0, top, d.w, t)
 		cairoFill(cr)

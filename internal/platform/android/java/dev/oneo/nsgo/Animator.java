@@ -2,8 +2,10 @@ package dev.oneo.nsgo;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -571,6 +573,22 @@ final class Animator {
         return o;
     }
 
+    /** Reusable scratch buffers for depth-bounded BFS and snap stepping. */
+    private final ArrayDeque<Integer> dependsQueue = new ArrayDeque<>();
+    private final HashSet<Integer> dependsSeen = new HashSet<>();
+    private final ArrayList<ANode> snapBuf = new ArrayList<>();
+    private static final int MAX_DEPENDS_DEPTH = 64;
+
+    private void replaceNode(int id, ANode n) {
+        ANode old = nodes.get(id);
+        if (old != null) {
+            interrupt(old);
+            settling.remove(old);
+        }
+        nodes.put(id, n);
+        touch();
+    }
+
     /** Applies one change to the graph. */
     void apply(Op o) {
         switch (o.kind) {
@@ -578,8 +596,7 @@ final class Animator {
                 ANode n = new ANode();
                 n.kind = o.kind;
                 n.value = o.value;
-                nodes.put(o.node, n);
-                touch();
+                replaceNode(o.node, n);
                 break;
             }
             case CREATE_INTERPOLATE:
@@ -589,8 +606,7 @@ final class Animator {
                 ANode n = new ANode();
                 n.kind = o.kind;
                 n.op = o;
-                nodes.put(o.node, n);
-                touch();
+                replaceNode(o.node, n);
                 break;
             }
             case SET:
@@ -801,7 +817,11 @@ final class Animator {
             }
         }
         if (!settling.isEmpty()) {
-            for (ANode n : new ArrayList<>(settling)) {
+            snapBuf.clear();
+            snapBuf.addAll(settling);
+            for (int i = 0; i < snapBuf.size(); i++) {
+                ANode n = snapBuf.get(i);
+                if (!settling.contains(n)) continue;
                 // Settling starts with the first frame after the rest.
                 if (n.settleStarted < 0) n.settleStarted = now;
                 double p = (now - n.settleStarted) / SETTLE;
@@ -814,6 +834,7 @@ final class Animator {
                 }
                 touch();
             }
+            snapBuf.clear();
         }
     }
 
@@ -838,22 +859,55 @@ final class Animator {
         }
     }
 
-    /** Whether node id reads one of the values ids. */
+    /**
+     * Whether node id reads one of the values ids via a shortest path of at
+     * most MAX_DEPENDS_DEPTH + 1 (65) edges, using level-by-level BFS so
+     * diamond Math DAGs and cycles run in O(V + E) time.
+     */
     private boolean dependsOn(int id, int[] ids) {
         if (id == 0) return false;
         if (id == ids[0] || id == ids[1]) return true;
-        ANode n = nodes.get(id);
-        if (n == null) return false;
-        switch (n.kind) {
-            case CREATE_INTERPOLATE:
-            case CREATE_DIFF_CLAMP:
-            case CREATE_RUBBER_BAND:
-                return dependsOn(n.op.input, ids);
-            case CREATE_MATH:
-                return dependsOn(n.op.aNode, ids) || dependsOn(n.op.bNode, ids);
-            default:
-                return false;
+        dependsQueue.clear();
+        dependsSeen.clear();
+        dependsSeen.add(id);
+        dependsQueue.add(id);
+        for (int depth = 0; depth <= MAX_DEPENDS_DEPTH && !dependsQueue.isEmpty(); depth++) {
+            int levelSize = dependsQueue.size();
+            for (int k = 0; k < levelSize; k++) {
+                ANode n = nodes.get(dependsQueue.poll());
+                if (n == null) continue;
+                int a = 0, b = 0;
+                switch (n.kind) {
+                    case CREATE_INTERPOLATE:
+                    case CREATE_DIFF_CLAMP:
+                    case CREATE_RUBBER_BAND:
+                        a = n.op.input;
+                        break;
+                    case CREATE_MATH:
+                        a = n.op.aNode;
+                        b = n.op.bNode;
+                        break;
+                    default:
+                        break;
+                }
+                if (a != 0) {
+                    if (a == ids[0] || a == ids[1]) {
+                        dependsQueue.clear();
+                        return true;
+                    }
+                    if (dependsSeen.add(a)) dependsQueue.add(a);
+                }
+                if (b != 0) {
+                    if (b == ids[0] || b == ids[1]) {
+                        dependsQueue.clear();
+                        return true;
+                    }
+                    if (dependsSeen.add(b)) dependsQueue.add(b);
+                }
+            }
         }
+        dependsQueue.clear();
+        return false;
     }
 
     /** Node id's output now, or NaN without one. */

@@ -101,6 +101,7 @@ func (e *ed) glyphs() core.Node {
 	list := core.NewMemoFunc(e.cx, func() []glyph {
 		e.textRev.Get()
 		e.marksRev.Get()
+		e.geoRev.Get()
 		s, end := e.windowRows()
 		r := e.st.r()
 		var out []glyph
@@ -110,29 +111,36 @@ func (e *ed) glyphs() core.Node {
 				continue
 			}
 			l := r.line(d.line)
+			rowEnd := min(d.end, len(l))
+			start := min(max(d.start, 0), rowEnd)
 			shapes, inlays := e.shapesIn(d.line), e.inlaysIn(d.line)
 			y, rh := e.rowTop(row), e.rowHeight(row)
 			cw, fs := e.lineCharW(d.line), e.lineFontSize(d.line)
-			base := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
+			ascii := rowIsRenderedASCII(l, start, rowEnd, shapes)
+			base := colOf(l, shapes, inlays, e.st.tab, start, edgeStart)
 			col := base
-			run, runCol := 0, 0
+			run, runCol, runByte := 0, 0, 0
 			flush := func() {
 				if run > 0 {
-					out = append(out, glyph{pad + float32(runCol-base)*cw, y, rh, fs, strings.Repeat("·", run)})
+					x := pad + float32(runCol-base)*cw
+					if !ascii {
+						x = e.rowXAt(row, d, l, shapes, inlays, runByte, edgeChar)
+					}
+					out = append(out, glyph{x, y, rh, fs, strings.Repeat("·", run)})
 					run = 0
 				}
 			}
 			ii := 0
-			for i, c := range l[d.start:min(d.end, len(l))] {
+			for i, c := range l[start:rowEnd] {
 				// An inlay ends a run of spaces.
-				for ii < len(inlays) && inlays[ii].at < d.start+i {
+				for ii < len(inlays) && inlays[ii].at < start+i {
 					ii++
 				}
-				for ; ii < len(inlays) && inlays[ii].at == d.start+i; ii++ {
+				for ; ii < len(inlays) && inlays[ii].at == start+i; ii++ {
 					flush()
 					col += inlays[ii].cols
 				}
-				if sh, ok := shapeAt(shapes, d.start+i); ok {
+				if sh, ok := shapeAt(shapes, start+i); ok {
 					if sh.hidden {
 						continue
 					}
@@ -144,11 +152,16 @@ func (e *ed) glyphs() core.Node {
 				case ' ':
 					if run == 0 {
 						runCol = col
+						runByte = start + i
 					}
 					run++
 				case '\t':
 					flush()
-					out = append(out, glyph{pad + float32(col-base)*cw, y, rh, fs, "→"})
+					x := pad + float32(col-base)*cw
+					if !ascii {
+						x = e.rowXAt(row, d, l, shapes, inlays, start+i, edgeChar)
+					}
+					out = append(out, glyph{x, y, rh, fs, "→"})
 				default:
 					flush()
 				}
@@ -195,6 +208,7 @@ func (e *ed) inlineView() core.Node {
 			e.selRev.Get()
 			e.textRev.Get()
 			e.marksRev.Get()
+			e.geoRev.Get()
 			h := e.st.primary().head
 			row := e.st.disp.rowOf(h)
 			top, rh := e.rowTop(row), e.rowHeight(row)

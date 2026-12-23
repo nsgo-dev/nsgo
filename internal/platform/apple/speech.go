@@ -4,6 +4,7 @@ package apple
 
 import (
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -30,10 +31,16 @@ type speechRun struct {
 	interim               bool
 	engine, request, task objc.ID
 	recognizer            objc.ID
+	stopObservers         func()
 	leave                 func()
+	stopTimer             *time.Timer
 	text                  string
+	stopping              bool
+	tapInstalled          bool
 	done                  bool
 }
+
+const speechStopTimeout = 3 * time.Second
 
 const (
 	speechPath    = "/System/Library/Frameworks/Speech.framework/Speech"
@@ -96,15 +103,21 @@ func HandleSpeech(id uint32, r driver.SpeechRequest, dispatch func(driver.Event)
 	case driver.SpeechStop:
 		run := s.run
 		switch {
-		case run == nil || run.id != id:
+		case run == nil || run.id != id || run.done:
+		case run.stopping:
+			// Already stopping: do not remove the tap or arm the timeout twice.
 		case run.engine == 0:
 			// Still asking for permission: it ends with nothing heard.
 			s.finish(run, "")
 		default:
 			// The recognizer finishes with what it heard: a final result,
-			// or an error when it heard nothing.
+			// or an error when it heard nothing (or times out on iOS).
+			run.stopping = true
 			s.stopAudio(run)
 			run.request.Send(sel("endAudio"))
+			run.stopTimer = time.AfterFunc(speechStopTimeout, func() {
+				OnMain(func() { s.stopTimeout(run) })
+			})
 		}
 	case driver.SpeechAbort:
 		if run := s.run; run != nil && run.id == id {
@@ -187,6 +200,17 @@ func (s *speechState) begin(run *speechRun, lang string) {
 	}
 	run.leave = leave
 	run.engine = objc.ID(Class("AVAudioEngine")).Send(sel("new"))
+	run.stopObservers = observeSpeechCapture(run.engine, func() {
+		markSpeechInterrupted()
+		// Engine notifications can fire on an internal audio queue; hop to the
+		// main queue and check session identity so a late callback cannot end a
+		// newer recording.
+		OnMain(func() {
+			if !run.done && s.run == run {
+				s.finish(run, driver.SpeechAudioCapture)
+			}
+		})
+	})
 	input := run.engine.Send(sel("inputNode"))
 	format := input.Send(sel("outputFormatForBus:"), uint(0))
 	if input == 0 || format == 0 || objc.Send[float64](format, sel("sampleRate")) == 0 {
@@ -200,6 +224,7 @@ func (s *speechState) begin(run *speechRun, lang string) {
 	tap := objcblock.New(func(_ objc.Block, buffer, _ objc.ID) { request.Send(sel("appendAudioPCMBuffer:"), buffer) })
 	input.Send(sel("installTapOnBus:bufferSize:format:block:"), uint(0), uint32(speechBufSize), format, tap)
 	tap.Release()
+	run.tapInstalled = true
 	run.engine.Send(sel("prepare"))
 	if !objc.Send[bool](run.engine, sel("startAndReturnError:"), objc.ID(0)) {
 		s.finish(run, driver.SpeechAudioCapture)
@@ -208,13 +233,15 @@ func (s *speechState) begin(run *speechRun, lang string) {
 	handler := objcblock.New(func(_ objc.Block, result, failure objc.ID) {
 		// Read what the objects say here, as they are gone by the time
 		// the main thread runs.
-		var text, code string
+		var text, domain string
+		var errCode int
 		final := false
 		if result != 0 {
 			text = GoString(result.Send(sel("bestTranscription")).Send(sel("formattedString")))
 			final = objc.Send[bool](result, sel("isFinal"))
 		} else if failure != 0 {
-			code = speechError(GoString(failure.Send(sel("domain"))), objc.Send[int](failure, sel("code")))
+			domain = GoString(failure.Send(sel("domain")))
+			errCode = objc.Send[int](failure, sel("code"))
 		}
 		OnMain(func() {
 			if run.done || s.run != run {
@@ -228,40 +255,32 @@ func (s *speechState) begin(run *speechRun, lang string) {
 				}
 				return
 			}
+			code := speechErrorForPlatform(domain, errCode, run.stopping, speechIsIOS)
+			if code == "" && !speechIsIOS && run.stopping && run.text != "" {
+				s.report(run, driver.SpeechEvent{Phase: driver.SpeechResult, Text: run.text, Final: true})
+			}
 			s.finish(run, code)
 		})
 	})
-	run.task = run.recognizer.Send(sel("recognitionTaskWithRequest:resultHandler:"), run.request, handler).Send(sel("retain"))
+	task := run.recognizer.Send(sel("recognitionTaskWithRequest:resultHandler:"), run.request, handler)
 	handler.Release()
+	if task == 0 {
+		s.finish(run, driver.SpeechFailed)
+		return
+	}
+	run.task = task.Send(sel("retain"))
 	s.report(run, driver.SpeechEvent{Phase: driver.SpeechStarted})
 }
 
-// speechError names an error of the recognizer as the Web Speech API
-// does, "" for a request that was cancelled.
-func speechError(domain string, code int) string {
-	switch domain {
-	case "kAFAssistantErrorDomain":
-		switch code {
-		case 203, 1110: // nothing recognized, no speech detected
-			return driver.SpeechNoSpeech
-		case 216, 209: // cancelled
-			return ""
-		case 1700: // dictation is off
-			return driver.SpeechNotAllowed
-		}
-	case "kLSRErrorDomain":
-		switch code {
-		case 301: // cancelled
-			return ""
-		case 102: // the language's assets are missing
-			return driver.SpeechLanguageUnsupported
-		case 201: // Siri and Dictation are off
-			return driver.SpeechNotAllowed
-		}
-	case "NSURLErrorDomain":
-		return driver.SpeechNetwork
+func (s *speechState) stopTimeout(run *speechRun) {
+	if run.done || s.run != run {
+		return
 	}
-	return driver.SpeechFailed
+	code := speechStopTimeoutError(speechIsIOS)
+	if code == "" && run.text != "" {
+		s.report(run, driver.SpeechEvent{Phase: driver.SpeechResult, Text: run.text, Final: true})
+	}
+	s.finish(run, code)
 }
 
 func (s *speechState) report(run *speechRun, e driver.SpeechEvent) {
@@ -278,15 +297,24 @@ func (s *speechState) finish(run *speechRun, code string) {
 	s.report(run, driver.SpeechEvent{Phase: driver.SpeechEnded, Text: run.text, Error: code})
 }
 
-// stopAudio stops the microphone, once.
+// stopAudio removes capture observers first, stops the microphone and removes
+// its tap at most once, then releases the shared audio session last.
 func (s *speechState) stopAudio(run *speechRun) {
-	if run.engine == 0 {
-		return
+	if run.stopObservers != nil {
+		run.stopObservers()
+		run.stopObservers = nil
 	}
-	run.engine.Send(sel("stop"))
-	run.engine.Send(sel("inputNode")).Send(sel("removeTapOnBus:"), uint(0))
-	run.engine.Send(sel("release"))
-	run.engine = 0
+	if run.engine != 0 {
+		if objc.Send[bool](run.engine, sel("isRunning")) {
+			run.engine.Send(sel("stop"))
+		}
+		if run.tapInstalled {
+			run.engine.Send(sel("inputNode")).Send(sel("removeTapOnBus:"), uint(0))
+			run.tapInstalled = false
+		}
+		run.engine.Send(sel("release"))
+		run.engine = 0
+	}
 	if run.leave != nil {
 		run.leave()
 		run.leave = nil
@@ -295,6 +323,10 @@ func (s *speechState) stopAudio(run *speechRun) {
 
 // teardown lets the session's objects go, cancelling the recognizer.
 func (s *speechState) teardown(run *speechRun) {
+	if run.stopTimer != nil {
+		run.stopTimer.Stop()
+		run.stopTimer = nil
+	}
 	s.stopAudio(run)
 	if run.task != 0 {
 		run.task.Send(sel("cancel"))

@@ -160,14 +160,14 @@ func TestModalSlidesIn(t *testing.T) {
 			t.Errorf("the modal starts at %v, want below %v", shown, rest)
 		}
 		start, duration := modal.layout.moveStart, modalSlide.Duration
-		if !w.stepLayout(start.Add(duration / 2)) {
+		if !w.stepLayout(start.Add(duration/2), false) {
 			t.Error("the modal stopped moving before its midpoint")
 		}
 		shown = modal.shownFrame()
 		if shown.Origin.Y <= rest.Origin.Y || shown.Origin.Y >= rest.Origin.Y+rest.Size.Height {
 			t.Errorf("the modal's midpoint is %v, want between its start and %v", shown, rest)
 		}
-		if w.stepLayout(start.Add(duration)) {
+		if w.stepLayout(start.Add(duration), false) {
 			t.Error("the modal keeps animating after its duration")
 		}
 		if shown = modal.shownFrame(); shown != rest {

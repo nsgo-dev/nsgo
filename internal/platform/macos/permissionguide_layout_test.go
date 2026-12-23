@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -82,6 +83,108 @@ func TestSensorPrivacyPanes(t *testing.T) {
 				t.Error("sensor pane must list apps that requested access, without a drag")
 			}
 		})
+	}
+}
+
+// TestGuideStyleByMacOSVersion checks PermissionFlow's macOS 27.3 change: the panes that took a dragged app show picker instructions from 27.3, and earlier versions keep the drag card.
+func TestGuideStyleByMacOSVersion(t *testing.T) {
+	panes := []string{
+		driver.PermissionAccessibility, driver.PermissionScreenRecording, driver.PermissionInputMonitoring,
+		driver.PermissionFullDiskAccess, driver.PermissionAppManagement, driver.PermissionDeveloperTools,
+		driver.PermissionBluetooth, driver.PermissionMediaLibrary,
+	}
+	before := driver.OSVersion{Major: 27, Minor: 2}
+	from := driver.OSVersion{Major: 27, Minor: 3}
+	later := driver.OSVersion{Major: 28}
+	for _, name := range panes {
+		if got := guideStyleFor(name, before); got != guideDrag {
+			t.Errorf("%s on macOS %s: style = %v, want drag", name, before, got)
+		}
+		if got := guideStyleFor(name, from); got != guidePicker {
+			t.Errorf("%s on macOS %s: style = %v, want picker", name, from, got)
+		}
+		if got := guideStyleFor(name, later); got != guidePicker {
+			t.Errorf("%s on macOS %s: style = %v, want picker", name, later, got)
+		}
+	}
+	for _, name := range []string{driver.PermissionCamera, driver.PermissionMicrophone, driver.PermissionPhotos} {
+		for _, version := range []driver.OSVersion{before, from} {
+			if got := guideStyleFor(name, version); got != guideNone {
+				t.Errorf("%s on macOS %s: style = %v, want none", name, version, got)
+			}
+		}
+	}
+}
+
+// TestPaneTitlesByMacOSVersion checks the names System Settings gives the Accessibility pane, which changed again on macOS 27.3.
+func TestPaneTitlesByMacOSVersion(t *testing.T) {
+	msgs := locales.In("en")
+	for _, tc := range []struct {
+		version driver.OSVersion
+		want    string
+	}{
+		{driver.OSVersion{Major: 26, Minor: 4}, "Accessibility"},
+		{driver.OSVersion{Major: 27}, "Device Control and Data Access"},
+		{driver.OSVersion{Major: 27, Minor: 2}, "Device Control and Data Access"},
+		{driver.OSVersion{Major: 27, Minor: 3}, "System & App Protection Override"},
+		{driver.OSVersion{Major: 28}, "System & App Protection Override"},
+	} {
+		if got := paneTitle(msgs, driver.PermissionAccessibility, tc.version); got != tc.want {
+			t.Errorf("accessibility title on macOS %s = %q, want %q", tc.version, got, tc.want)
+		}
+	}
+	if got := paneTitle(msgs, driver.PermissionScreenRecording, driver.OSVersion{Major: 14}); got != "Screen Recording" {
+		t.Errorf("screen recording title on macOS 14 = %q", got)
+	}
+	if got := paneTitle(msgs, driver.PermissionScreenRecording, driver.OSVersion{Major: 15}); got != "Screen & System Audio Recording" {
+		t.Errorf("screen recording title on macOS 15 = %q", got)
+	}
+	if got := paneTitle(msgs, driver.PermissionCamera, driver.OSVersion{Major: 27, Minor: 3}); got != "" {
+		t.Errorf("camera title = %q, want none", got)
+	}
+}
+
+// TestPickerGuideMessages checks each pane that shows picker guidance on macOS 27.3 has its own words, with the app named by guideAppMarker.
+func TestPickerGuideMessages(t *testing.T) {
+	msgs := locales.In("en")
+	want := map[string]string{
+		driver.PermissionAccessibility:   "Click + in System & App Protection Override. Select " + guideAppMarker + " under Recently Requested or click Choose App…",
+		driver.PermissionAppManagement:   "Turn on " + guideAppMarker + " in App Management. If it’s missing, click + to add it.",
+		driver.PermissionBluetooth:       "Turn on " + guideAppMarker + " in Bluetooth. If it’s missing, click + to add it.",
+		driver.PermissionDeveloperTools:  "Turn on " + guideAppMarker + " in Developer Tools. If it’s missing, click + to add it.",
+		driver.PermissionFullDiskAccess:  "Open Full Disk Access if needed. Select " + guideAppMarker + " or click + to add it.",
+		driver.PermissionInputMonitoring: "Turn on " + guideAppMarker + " in Input Monitoring. If it’s missing, click + to add it.",
+		driver.PermissionMediaLibrary:    "Turn on " + guideAppMarker + " in Media & Apple Music. If it’s missing, click + to add it.",
+		driver.PermissionScreenRecording: "For screen recording, turn on " + guideAppMarker + " in the upper list. Use the upper + to add it.",
+	}
+	for name, text := range want {
+		if got := pickerGuideMessage(msgs, name); got != text {
+			t.Errorf("picker guide for %s = %q, want %q", name, got, text)
+		}
+		if runs := splitRuns(text, runMarker{guideAppMarker, "MyApp"}); len(runs) != 3 || !runs[1].bold || runs[1].text != "MyApp" {
+			t.Errorf("picker guide runs for %s = %+v", name, runs)
+		}
+	}
+	for _, name := range []string{driver.PermissionCamera, driver.PermissionMicrophone, driver.PermissionPhotos} {
+		if got := pickerGuideMessage(msgs, name); got != "" {
+			t.Errorf("picker guide for %s = %q, want none", name, got)
+		}
+	}
+}
+
+// TestPickerHintBeside checks the hint sits beside the copy button when the row fits and would stack only when it does not.
+func TestPickerHintBeside(t *testing.T) {
+	if !pickerHintBeside(90, 180, 412) {
+		t.Error("a 180 pt hint beside a 90 pt button should fit a 412 pt column")
+	}
+	if pickerHintBeside(90, 330, 412) {
+		t.Error("a 330 pt hint beside a 90 pt button should not fit a 412 pt column")
+	}
+	if !pickerHintBeside(90, 314, 412) {
+		t.Error("a hint exactly filling the row should sit beside the button")
+	}
+	if pickerHintBeside(90, 315, 412) {
+		t.Error("a hint past the row should stack")
 	}
 }
 

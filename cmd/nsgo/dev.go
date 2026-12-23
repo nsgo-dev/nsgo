@@ -27,6 +27,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	buildtargets "github.com/nsgo-dev/nsgo/targets"
 )
 
 // session is how dev builds and shows one target. start runs after each successful build and returns the running app; close, when set, cleans up session-wide resources such as an automation browser when dev ends.
@@ -1214,8 +1216,7 @@ func sessionFor(p *project, opts devOptions) (session, error) {
 		if mg, ok := miniGamePlatformOf(p.Dev.Target); ok {
 			return minigameSession(mg, opts), nil
 		}
-		return session{}, fmt.Errorf("unknown dev target %q; use native, tui, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android or %s",
-			p.Dev.Target, strings.Join(slices.Concat(miniProgramTargets(), miniGameTargets()), ", "))
+		return session{}, fmt.Errorf("unknown dev target %q; use %s", p.Dev.Target, strings.Join(buildtargets.DevNames(), ", "))
 	}
 }
 

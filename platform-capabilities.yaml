@@ -133,8 +133,8 @@ domains:
         notes: Full DOM view tree, browser history (ItemHistory), document head (ItemPageHead), modals, images, and native HTMLElement hosting; mobile-only status bar/orientation/App Clip items are intentional no-ops.
       tui:
         status: partial
-        notes: Mounts cell-grid views, text, borders, modals, and titles; images, frame-clock animations, shadows, rounded corners, and native widget hosting are outside terminal cell capabilities.
-        fallback: Image, animation, match, and native-component items degrade to safe no-ops or plain cell boxes without panicking.
+        notes: Mounts cell-grid views, text, borders, images (half-blocks), frame-clock animations, modals, titles, and registered TerminalRenderer native components; shadows, rounded corners, and OS-window widgets are outside terminal cell capabilities.
+        fallback: Unregistered native components and unsupported chrome items degrade to safe no-ops or labelled cell boxes without panicking.
       miniprogram:
         status: partial
         notes: Commits views, images, modals, and styles to the mini-program render layer via setData; native widget hosting, system headers, and platform-specific chrome items are unavailable.

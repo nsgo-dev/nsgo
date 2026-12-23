@@ -3,7 +3,11 @@
 // package initializers.
 package scroll
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 const (
 	// MaxPending bounds unacknowledged programmatic scrolls retained per
@@ -35,6 +39,26 @@ type Tracker struct {
 	issued  uint32
 	applied uint32
 	pending []Pending
+	// cullTarget, when hasCullTarget is true, overrides Offset for culling
+	// while a desktop Home/End jump or edge pin is mounting destination rows.
+	cullTarget    driver.Point
+	hasCullTarget bool
+}
+
+// CullOffset returns the scroll offset culling should observe: the pending
+// edge target when set, otherwise Offset.
+func (st *Tracker) CullOffset() driver.Point {
+	if st.hasCullTarget {
+		return st.cullTarget
+	}
+	return st.Offset
+}
+
+// SetCullTarget sets or clears the pending destination offset observed by
+// culling before the native scroll view moves.
+func (st *Tracker) SetCullTarget(p driver.Point, active bool) {
+	st.cullTarget = p
+	st.hasCullTarget = active
 }
 
 // Issued returns the latest issued command sequence number.
@@ -108,6 +132,17 @@ func (st *Tracker) UpdateLastTo(p driver.Point) bool {
 		}
 	}
 	return false
+}
+
+// LastTo returns the target point of the most recent unacknowledged ScrollTo
+// command, if any.
+func (st *Tracker) LastTo() (driver.Point, bool) {
+	for _, v := range slices.Backward(st.pending) {
+		if v.To {
+			return v.Point, true
+		}
+	}
+	return driver.Point{}, false
 }
 
 // Report records an offset reported by the platform after applying commands up

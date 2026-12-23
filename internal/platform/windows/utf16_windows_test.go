@@ -38,6 +38,8 @@ func TestTrayDataHandlesNUL(t *testing.T) {
 		{name: "leading_nul", tooltip: "\x00hidden", want: ""},
 		{name: "trailing_nul", tooltip: "Ready\x00", want: "Ready"},
 		{name: "long_with_nul", tooltip: strings.Repeat("a", 200) + "\x00tail", want: strings.Repeat("a", 127)},
+		{name: "long_surrogate_boundary", tooltip: strings.Repeat("a", 126) + "\U0001F600tail", want: strings.Repeat("a", 126)},
+		{name: "long_surrogate_fits", tooltip: strings.Repeat("a", 125) + "\U0001F600tail", want: strings.Repeat("a", 125) + "\U0001F600"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := w.trayData(driver.TrayConfig{ID: 7, Tooltip: tc.tooltip}, 0)

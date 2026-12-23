@@ -38,7 +38,9 @@ cx.AnimateLayout(core.LayoutAnimation{
 open.Set(!open.Get())
 ```
 
-`core.LayoutEaseInEaseOutPreset` and the other presets cover the common curves.
+`core.LayoutEaseInEaseOutPreset` and the other presets cover the common curves. Set `OnEnd` on `LayoutAnimation` to run a callback once the longest configured phase completes (delays, durations and spring settling times included).
+
+Use `ref.TransitionTime()` to query the longest style transition or finite keyframe animation duration on a mounted element (`View.OnTransitionEnd` waits for the same duration).
 
 ## Animated values
 

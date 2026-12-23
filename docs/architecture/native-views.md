@@ -136,6 +136,7 @@ An app registers its own platform views by name, as NSH's embedding apps do (`ns
 | Linux | A `GtkWidget` pointer | A widget hosted in the view's widget, as web views and videos are |
 | Web | A DOM element (`js.Value`) | A child element filling the view |
 | Android | The name of a `View` class | Built by reflection in the Java runtime, props set through its one-argument `set` methods and commands through its methods; the Go process cannot make views |
+| Terminal | A `core.TerminalRenderer` (or implemented on the component with `View()` returning nil) | Draws clipped cells into a `*core.TerminalGrid` on each frame; reserved `nsgo/` names are rejected |
 
 On Android the runtime also installs a listener on each `setOn…Listener` method the view's own class declares and reports its callbacks as events named after them, their arguments as a JSON array. A component may implement `android.PropMapper` to turn a prop into ordered setter calls, and `android.EventMapper` to receive those callbacks itself, as the gallery's `SeekBar` does.
 

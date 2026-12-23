@@ -128,9 +128,8 @@ func (v *view) showEdges() bool {
 	return changed
 }
 
-// fadeContent fades the content where the effects shown fade it, over the
-// viewport (fadeBounds): where the background it scrolls over is not
-// opaque, so no tint can match it.
+// fadeContent fades the content where EdgeEffects or Behavior.FadingEdge
+// fade it, over the viewport (fadeBounds).
 func (v *view) fadeContent() {
 	s := v.sc
 	var k [4]float32
@@ -141,7 +140,26 @@ func (v *view) fadeContent() {
 	if s.config.Horizontal {
 		length = v.frame.Size.Width
 	}
-	stops := driver.FadeStops(&s.config.Edges, k, length, s.config.Horizontal)
+	edgeStops := driver.FadeStops(&s.config.Edges, k, length, s.config.Horizontal)
+	var fadingStops []driver.GradientStop
+	if !s.config.Behavior.FadingEdge.IsNone() && length > 0 {
+		in := s.config.Behavior.ContentInset
+		z := driver.Points(s.zoom)
+		if z <= 0 {
+			z = 1
+		}
+		var total, offset driver.Points
+		if s.config.Horizontal {
+			total = s.content.Width*z + in.Left + in.Right
+			offset = s.at.X + in.Left
+		} else {
+			total = s.content.Height*z + in.Top + in.Bottom
+			offset = s.at.Y + in.Top
+		}
+		start, end := driver.FadingEdges(s.config.Behavior.FadingEdge, length, total, offset)
+		fadingStops = driver.FadingEdgeStops(start, end, length)
+	}
+	stops := driver.CombineFadeStops(edgeStops, fadingStops)
 	apple.FadeHolder(objc.ID(apple.Msg(v.content, selLayer)), stops, s.config.Horizontal, v.fadeBounds())
 }
 

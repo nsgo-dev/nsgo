@@ -22,7 +22,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 ```
 
 - `audio.Voice` sets each playback's `Volume`, `Rate` and `Pan`. `Play` returns an `audio.Playback` handle to adjust settings, `Pause`, `Resume` or `Stop` that playback, and observe `Paused` and `Ended`.
-- `audio.SetMonoOutput(cx, true)` mixes sounds, players and `audio.Output` down to mono, summing left and right equally to both channels and ignoring voice pan. On Android, a player decodes its source itself while mono is on, so a stream reports no buffering, and a source that decoder cannot open plays in stereo.
+- `audio.SetMonoOutput(cx, true)` mixes sounds, players and `audio.Output` down to mono, summing left and right equally to both channels and ignoring voice pan, and `audio.MonoOutput(cx)` reports whether mono output is on. On Android, a player decodes its source itself while mono is on, so a stream reports no buffering, and a source that decoder cannot open plays in stereo.
 - `audio.NewPlayer` streams long audio, with `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` and `SetMuted`. `PlayerOptions.OnPause` and `Player.PauseReason()` distinguish an app pause (`audio.PauseApp`) from a system pause (`audio.PauseSystem`, such as a phone call or leaving the foreground).
 - WAV, AAC and MP3 play on Apple platforms, Windows, Android and the web; Linux uses GStreamer. `cx.Env().CanPlayAudio()` says whether audio works.
 - Browsers play only after the user presses something: load ahead, then check `audio.Allowed(cx)` or wait for `audio.OnAllowed(cx, fn)` (true at once outside the web; runs once after the first trusted gesture on the web).
@@ -39,7 +39,7 @@ On native targets, `stream.Open` from `github.com/nsgo-dev/nsgo/audio/stream` pr
 
 ## Looping audio
 
-`audio.Voice.Loop` repeats a sound. For music with an intro, set `audio.PlayerOptions.LoopStart` and call `SetLoop(true)`: later passes start there. `LoopEnd` ends each pass early, such as at the musical end of AAC or MP3 music, which the encoder pads. Most platforms loop without a gap.
+`audio.Voice.Loop` repeats a sound, and the voice's `LoopStart` and `LoopEnd` repeat only that part of it, such as a looping effect before the silence its AAC or MP3 encoder added (Android repeats the whole sound). For music with an intro, set `audio.PlayerOptions.LoopStart` and call `SetLoop(true)`: later passes start there. `LoopEnd` ends each pass early, such as at the musical end of AAC or MP3 music, which the encoder pads. Most platforms loop without a gap.
 
 ## Audio timing
 

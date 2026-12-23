@@ -90,7 +90,7 @@ func (c Column) title() string {
 
 func (c Column) spec() columnSpec {
 	or := func(v core.Points, d float32) float32 {
-		if v == 0 {
+		if v == 0 || math.IsNaN(float64(v)) {
 			return d
 		}
 		return float32(v)
@@ -603,8 +603,12 @@ type dataTable struct {
 	viewport           *core.Signal[core.Size]
 	hover              *core.Signal[int]
 	focused            *core.Signal[bool]
-	focusRef           *core.Ref
-	drag               *core.Signal[tableDrag]
+	// tabEdges reports whether Tab ([0]) and Shift+Tab ([1]) have no cell to
+	// move to (tableNav.tab), so they are left unbound and focus leaves the
+	// table.
+	tabEdges *core.Signal[[2]bool]
+	focusRef *core.Ref
+	drag     *core.Signal[tableDrag]
 	// cellDrag is a mouse drag selecting a range of cells.
 	cellDrag tableCellDrag
 	// tip is the cell whose tooltip shows, tipAt the cell under the pointer it waits on and tipStop that wait.
@@ -621,6 +625,12 @@ type dataTable struct {
 	resizeFrom       float32
 	handleTap        int
 	handleTapAt      time.Time
+	// lastPress is what the last pointer press of a row, cell or title hit,
+	// and its counted clicks: platforms count presses in a row wherever they
+	// land, so a press of another target starts over at 1 (clicksOn).
+	hasLastPress    bool
+	lastPress       tableHit
+	lastPressClicks int
 	// hlead is which of the horizontal strip (true) and the horizontal
 	// scroll view moved last.
 	hlead tableLead
@@ -641,7 +651,7 @@ func newDataTable(cx *core.Scope, p DataTable) *dataTable {
 		layoutRev: core.NewSignal(cx, 0), dataRev: core.NewSignal(cx, 0),
 		scrollX: core.NewSignal(cx, core.Points(0)), scrollY: core.NewSignal(cx, core.Points(0)),
 		originX: core.NewSignal(cx, 0.0), originY: core.NewSignal(cx, 0.0),
-		viewport: core.NewSignal(cx, core.Size{}), hover: core.NewSignal(cx, -1), tip: core.NewSignal(cx, noHit), tipAt: noHit, focused: core.NewSignal(cx, false), focusRef: &core.Ref{},
+		viewport: core.NewSignal(cx, core.Size{}), hover: core.NewSignal(cx, -1), tip: core.NewSignal(cx, noHit), tipAt: noHit, focused: core.NewSignal(cx, false), tabEdges: core.NewSignal(cx, [2]bool{true, true}), focusRef: &core.Ref{},
 		drag: core.NewSignal(cx, tableDrag{from: -1}), vscroll: &core.Ref{}, hscroll: &core.Ref{},
 		stripRef: &core.Ref{},
 		colsWin:  window.New(1, 3), resizing: -1, handleTap: -1}
@@ -1288,15 +1298,55 @@ func (t *dataTable) keyMoveRows(m tableMove, extend bool) {
 	t.revealRow(row)
 }
 
+func (t *dataTable) tabNav() tableNav {
+	return tableNav{
+		sel:     core.Untracked(t.cx, t.selectable),
+		rows:    core.Untracked(t.cx, t.rowCount),
+		columns: t.selectableColumns(),
+		page:    1,
+		wrap:    !t.p.NoLoopSelection,
+	}
+}
+
+func (t *dataTable) tabMove(forward bool) {
+	if next, ok := t.tabNav().tab(t.st.sel, forward); ok {
+		t.setSelection(next, true)
+		t.revealSelection()
+	}
+}
+
+func (t *dataTable) updateTabEdges() {
+	if !t.focused.GetUntracked() {
+		return
+	}
+	nav := t.tabNav()
+	from := t.st.sel
+	_, canFwd := nav.tab(from, true)
+	_, canBack := nav.tab(from, false)
+	edges := [2]bool{!canFwd, !canBack}
+	if t.tabEdges.GetUntracked() != edges {
+		t.tabEdges.Set(edges)
+	}
+}
+
 // keys binds the table's keys while it has the keyboard.
-func (t *dataTable) keys(cx *core.Scope) {
+func (t *dataTable) keys(cx *core.Scope) core.Node {
+	// Keep tabEdges up to date whenever rows, columns, selection or
+	// CellSelect change while focused, without rebinding Tab unless an edge
+	// flips.
+	cx.Effect(func() {
+		t.cellSelect()
+		t.rowCount()
+		t.layoutRev.Get()
+		t.dataRev.Get()
+		cx.Untrack(t.updateTabEdges)
+	})
 	moves := []struct {
 		key    string
 		m      tableMove
 		repeat bool
 	}{{"up", moveUp, true}, {"down", moveDown, true}, {"left", moveLeft, true}, {"right", moveRight, true},
-		{"shift+tab", moveLeft, false}, {"tab", moveRight, false}, {"pageup", movePageUp, true},
-		{"pagedown", movePageDown, true}, {"home", moveFirst, true}, {"end", moveLast, true}}
+		{"pageup", movePageUp, true}, {"pagedown", movePageDown, true}, {"home", moveFirst, true}, {"end", moveLast, true}}
 	for _, k := range moves {
 		cx.OnKeyWith(k.key, core.KeyOptions{When: core.KeyNotEditing, Repeat: k.repeat}, func() { t.keyMove(k.m) })
 	}
@@ -1326,12 +1376,28 @@ func (t *dataTable) keys(cx *core.Scope) {
 			t.st.anchorRow = -1
 			t.setSelection(tableSel{}, false)
 		} else if t.st.sel.kind == selNone || t.multiRows() {
+			if t.focusRef.HoldsFocus() {
+				t.focusRef.Blur()
+			}
 			t.focused.Set(false)
 		} else {
 			t.setSelection(tableSel{}, true)
 		}
 	})
 	cx.OnKeyWith("mod+c", core.KeyOptions{When: core.KeyNotEditing}, t.copySelection)
+	// Tab and Shift+Tab step cells when cells select and stay unbound at the
+	// first and last cell (and whenever cells do not select) so focus leaves
+	// the table.
+	return core.Group{
+		core.Show{When: func() bool { return !t.tabEdges.Get()[0] }, Then: func(cx *core.Scope) core.Node {
+			cx.OnKeyWith("tab", core.KeyOptions{When: core.KeyNotEditing}, func() { t.tabMove(true) })
+			return nil
+		}},
+		core.Show{When: func() bool { return !t.tabEdges.Get()[1] }, Then: func(cx *core.Scope) core.Node {
+			cx.OnKeyWith("shift+tab", core.KeyOptions{When: core.KeyNotEditing}, func() { t.tabMove(false) })
+			return nil
+		}},
+	}
 }
 
 func (t *dataTable) revealSelection() {
@@ -1423,10 +1489,34 @@ func (t *dataTable) scrollToColumn(key string, animated bool) {
 }
 
 // tableHit is what a press landed on: a row and a column (-1 for none),
-// or a row number.
+// a row number, or a column title.
 type tableHit struct {
 	row, col int
 	lead     bool
+	header   bool
+}
+
+// streakClicks is the clicks of a press of hit that the platform counted
+// clicks (one or more), after the last press: a press of the same target
+// continues the streak, another starts over at 1.
+func streakClicks(hasLast bool, last tableHit, lastClicks int, hit tableHit, clicks int) int {
+	if hasLast && clicks > 1 && last == hit {
+		return min(lastClicks+1, clicks)
+	}
+	return 1
+}
+
+// clicksOn returns the click count for a press of hit that the platform
+// counted clicks: a streak counts only presses of the same target, so a
+// quick press of another row, cell or title is a first press. Presses not
+// from a pointer (clicks <= 0) leave the streak alone.
+func (t *dataTable) clicksOn(hit tableHit, clicks int) int {
+	if clicks <= 0 {
+		return 0
+	}
+	counted := streakClicks(t.hasLastPress, t.lastPress, t.lastPressClicks, hit, clicks)
+	t.hasLastPress, t.lastPress, t.lastPressClicks = true, hit, counted
+	return counted
 }
 
 // hitAt is what is at p in the hit layer's scrolled content.
@@ -1458,6 +1548,7 @@ func (t *dataTable) selectsOn(mods core.Modifiers) bool {
 // row when rows select, of a press of its number or of a row whose cells
 // do not select.
 func (t *dataTable) press(h tableHit, clicks int, mods core.Modifiers) {
+	clicks = t.clicksOn(h, clicks)
 	t.hideTip()
 	t.focusRef.Focus()
 	t.focused.Set(true)
@@ -1576,6 +1667,7 @@ func (t *dataTable) leave() {
 // headerPress selects the column def when columns select (sorting is the
 // sort button's).
 func (t *dataTable) headerPress(def, clicks int) {
+	clicks = t.clicksOn(tableHit{row: -1, col: def, header: true}, clicks)
 	t.focusRef.Focus()
 	t.focused.Set(true)
 	if core.Untracked(t.cx, t.selectable).columns && t.colSelectable(def) {
@@ -1697,7 +1789,11 @@ func (t *dataTable) fit(def int) float32 {
 			}
 		}
 	})
-	return t.setWidth(def, float32(math.Ceil(float64(widest+max(float32(column.FitPadding), 0)))), true)
+	pad := float32(0)
+	if column.FitPadding > 0 {
+		pad = float32(column.FitPadding)
+	}
+	return t.setWidth(def, float32(math.Ceil(float64(widest+pad))), true)
 }
 
 func (t *dataTable) moveStart(display int) {

@@ -216,6 +216,9 @@ final class LayoutTransition {
         return f;
     }
 
+    private static final long FIRST_FRAME_STALL_NS = 50_000_000L;
+    private static final long FIRST_FRAME_STEP_NS = 16_666_667L;
+
     /**
      * Tracks a view's frame moving under a LayoutTransition, preserving
      * current position and velocity across mid-flight spring retargets, as
@@ -224,6 +227,7 @@ final class LayoutTransition {
     static final class Motion {
         LayoutTransition tr;
         long start;
+        boolean firstFrame;
         final double[] from = new double[4];
         final double[] vel0 = new double[4];
         final double[] to = new double[4];
@@ -247,6 +251,7 @@ final class LayoutTransition {
                 if (fromFrame[i] != toFrame[i]) same = false;
             }
             m.done = same;
+            m.firstFrame = !same && tr.curve != KEYBOARD;
             return m;
         }
 
@@ -263,6 +268,7 @@ final class LayoutTransition {
             start = now;
             writeShown(from);
             done = false;
+            firstFrame = next.curve != KEYBOARD;
             if (next.curve == SPRING) {
                 double[] params = next.springParams();
                 double w0 = 2.0 * Math.PI / params[0];
@@ -285,8 +291,22 @@ final class LayoutTransition {
             }
         }
 
+        /** Advances for a display frame, shifting start once if the first frame stalled past 50 ms. */
+        boolean stepFrame(long now) {
+            if (done) return true;
+            if (firstFrame && now > start) {
+                firstFrame = false;
+                long gap = now - start;
+                if (gap > FIRST_FRAME_STALL_NS) {
+                    start += gap - FIRST_FRAME_STEP_NS;
+                }
+            }
+            return step(now);
+        }
+
         boolean step(long now) {
             if (done) return true;
+            if (now > start) firstFrame = false;
             long elapsed = now - start;
             if (tr.curve == SPRING) {
                 if (elapsed <= tr.delay) {

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/andybalholm/brotli"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 var (
@@ -24,11 +26,12 @@ func addTestMainCleanup(fn func()) {
 	testMainCleanupsMu.Unlock()
 }
 
-// TestMain has this test binary stand in for nsgo as the -exec of the js/wasm runs the tests start.
+// TestMain has this test binary stand in for nsgo as the -exec of the js/wasm runs the tests start, and keeps the tests' builds to the targets the run builds (fullmatrix).
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == wasmExecCommand {
 		os.Exit(runWasmExec(os.Args[2:]))
 	}
+	finish := fullmatrix.Guard()
 	// Release web tests compress multi-megabyte Wasm modules to verify content
 	// encoding and asset serving, not compression ratio; fast levels keep valid
 	// streams while avoiding tens of seconds of pure-Go Brotli-9 CPU per test.
@@ -42,7 +45,7 @@ func TestMain(m *testing.M) {
 	for _, cleanup := range slices.Backward(cleanups) {
 		cleanup()
 	}
-	os.Exit(code)
+	os.Exit(finish(code))
 }
 
 func TestWasmEnvKeepsWhatGoAndTheRunNeed(t *testing.T) {
@@ -100,6 +103,7 @@ func TestRunTestsStartsJSWasmUnderALargeEnvironment(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go test")
 	}
+	fullmatrix.Needs(t, "js/wasm")
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("no node to run js/wasm tests with")
 	}
@@ -120,7 +124,7 @@ func TestRunTestsStartsJSWasmUnderALargeEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := filepath.Join(t.TempDir(), "mark")
-	env := []string{"GOOS=js", "GOARCH=wasm", "GOWORK=off", "GOFLAGS=", "WASM_PROBE=set", "WASM_MARK=" + mark}
+	env := []string{"GOOS=js", "GOARCH=wasm", "GOWORK=off", "GOFLAGS=" + goFlagsWith(), "WASM_PROBE=set", "WASM_MARK=" + mark}
 	if err := runTests(t.Context(), p, testOptions{args: []string{"-count=1"}, env: env}); err != nil {
 		t.Fatalf("runTests: %v", err)
 	}

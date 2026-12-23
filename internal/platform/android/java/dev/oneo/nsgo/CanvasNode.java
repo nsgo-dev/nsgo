@@ -289,11 +289,11 @@ class CanvasNode extends View {
         hovered = CanvasPart.reconcile(prev, parts, hovered);
         clickedPart = CanvasPart.reconcile(prev, parts, clickedPart);
         if (clickedPart < 0) removeCallbacks(settleClick);
-        if (changed) {
+        if (changed && !accessibilityHidden) {
             setImportantForAccessibility(parts.length > 0 ? IMPORTANT_FOR_ACCESSIBILITY_YES
                     : IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         }
-        if (accessibilityOn()) {
+        if (!accessibilityHidden && accessibilityOn()) {
             if ((parts.length > 0 || prev.length > 0) && CanvasPart.structureChanged(prev, parts)) {
                 AccessibilityEvent e = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
                 e.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
@@ -494,15 +494,23 @@ class CanvasNode extends View {
 
     // Assistive technology sees the parts as virtual views.
 
+    /** ElementsHidden on the canvas: it and its parts are hidden from assistive technology, so the importance the props set stays and no part has a virtual view or sends an event. */
+    private boolean accessibilityHidden;
+
+    /** Hides the canvas and its parts from assistive technology, or shows them again; the caller sets the view's importance. */
+    void setAccessibilityHidden(boolean hidden) {
+        accessibilityHidden = hidden;
+    }
+
     @Override
     public AccessibilityNodeProvider getAccessibilityNodeProvider() {
-        if (parts.length == 0) return super.getAccessibilityNodeProvider();
+        if (parts.length == 0 || accessibilityHidden) return super.getAccessibilityNodeProvider();
         return provider;
     }
 
     @Override
     public boolean dispatchHoverEvent(MotionEvent e) {
-        if (parts.length == 0) return super.dispatchHoverEvent(e);
+        if (parts.length == 0 || accessibilityHidden) return super.dispatchHoverEvent(e);
         float density = getResources().getDisplayMetrics().density;
         int at = -1;
         if (e.getAction() != MotionEvent.ACTION_HOVER_EXIT) {
@@ -535,7 +543,7 @@ class CanvasNode extends View {
     }
 
     private void dispatchPartEvent(AccessibilityEvent e) {
-        if (getParent() != null && accessibilityOn()) getParent().requestSendAccessibilityEvent(this, e);
+        if (!accessibilityHidden && getParent() != null && accessibilityOn()) getParent().requestSendAccessibilityEvent(this, e);
     }
 
     /** Reports whether assistive technology listens: AccessibilityManager throws on the main thread when an event is sent while it is off. */

@@ -18,7 +18,7 @@ type (
 	Playback = core.Playback
 	// SoundLimits bounds a sound's encoded bytes and decoded length, the sounds loaded and their decoded bytes, and the playbacks at once; a zero field takes the default limit.
 	SoundLimits = core.SoundLimits
-	// Voice is how a playback of a Sound plays: Volume from 0 to 1 and Rate from 0.25 to 4, with 0 as 1 for both, and Pan from -1 (full left) to 1 (full right), with 0 centered; other values are clamped, and NaN takes the default. Loop repeats this playback until stopped, and Muted starts it at zero volume.
+	// Voice is how a playback of a Sound plays: Volume from 0 to 1 and Rate from 0.25 to 4, with 0 as 1 for both, and Pan from -1 (full left) to 1 (full right), with 0 centered; other values are clamped, and NaN takes the default. Loop repeats this playback until stopped, from LoopStart once it reaches LoopEnd, and Muted starts it at zero volume.
 	Voice = core.SoundVoice
 	// Player plays long audio, as a Video without a picture. It loads nothing until Play or Preload; Pause, Seek (clamped to the duration), SetVolume, SetRate and SetLoop are commands in the batch, and a seek while paused or before the duration is known applies once the platform can seek, Play starting from there. Position, Duration (0 until loaded) and State are what core kept from the platform's events, so reading them asks no platform. GTK's Linux player plays at 1×. Close stops it and releases the platform's player, as the owner that made it does as it goes, so a window or an embedded view that closes stops its audio.
 	Player = core.AudioPlayer
@@ -130,6 +130,9 @@ func SetSoundLimits(cx *core.Scope, limits SoundLimits) error { return cx.SetSou
 
 // SetMonoOutput mixes the engine's audio output down to mono when on is true, summing left and right channels equally to both outputs and ignoring voice pan across sounds, players and audio.Output.
 func SetMonoOutput(cx *core.Scope, on bool) { cx.SetAudioMonoOutput(on) }
+
+// MonoOutput reports whether SetMonoOutput has turned the engine's audio output to mono.
+func MonoOutput(cx *core.Scope) bool { return cx.AudioMonoOutput() }
 
 // LoadSound has the platform read and decode src into memory once, and calls done with the sound or why not, an Error. A source this engine already holds, the same URI or bytes of the same digest, shares the decoded sound, which goes with the last Sound over it. The sound belongs to cx itself rather than the running owner, so loading with the app's scope from a handler keeps it until cx goes or Close is called.
 func LoadSound(cx *core.Scope, src Source, done func(*Sound, error)) { cx.LoadSound(src, done) }

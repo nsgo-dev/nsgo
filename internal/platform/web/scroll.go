@@ -84,6 +84,10 @@ type scrollState struct {
 	glide  *glide
 	driven int
 	ownEnd *[2]float64
+	// Cached CSS fading-edge mask properties on v.content so unchanged
+	// frames avoid DOM style writes.
+	fadeImage, fadeSize, fadePos string
+	fadeActive                   bool
 }
 
 // newScroll sets scroll view v up.
@@ -194,6 +198,7 @@ func (v *view) placeContent() {
 		setStyle(sc.spinner, map[string]string{"top": webstyle.Px((driver.RefreshSpace-22)/2 - b.Top)})
 	}
 	v.snapMarkers()
+	v.updateFadingEdge()
 }
 
 // snapMarkers marks the view's snap points for CSS scroll snapping.
@@ -336,6 +341,7 @@ func (s *surface) scrolled(v *view) {
 		s.applyAnimated()
 	}
 	s.requestGlassPaint()
+	v.updateFadingEdge()
 	// The user's moves show the bar; the core's and its smooth scrolls only
 	// move it.
 	quiet := sc.smooth != nil || sc.quiet != nil && sc.quiet[0] == v.el.Get("scrollLeft").Float() && sc.quiet[1] == v.el.Get("scrollTop").Float()

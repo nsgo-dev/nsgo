@@ -77,6 +77,7 @@ const (
 	DecorationDotted
 	DecorationDashed
 	DecorationWavy
+	DecorationZigzag
 )
 
 // DefaultFontSize is the font size of text no ancestor sizes: 14, as

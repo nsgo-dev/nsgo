@@ -32,34 +32,63 @@ type Animator struct {
 	report func(Event)
 	gen    uint64 // bumped when any value changes
 	// changed are the views Changed reports next, and viewsStale says
-	// every bound view may have: a value changing marks them all with a
-	// flag, as setting each in the map every frame cost most of a frame
-	// of the gallery's Animations page.
+	// every bound view may have (used after MarkBoundDirty).
 	changed    map[NodeID]bool
 	viewsStale bool
 	now        float64 // seconds of the last step
 	finished   []Event
 
-	// shaders are the shader views with bound lanes; shadersStale says
-	// values changed since ChangedShaders last looked.
+	// shaders are the shader views with bound lanes; dirtyShaders holds
+	// views affected since ChangedShaders last looked.
 	shaders      map[NodeID]*ashader
+	dirtyShaders map[NodeID]bool
 	shadersStale bool
 
-	// canvases are the canvas views with bound drawing arguments, and
-	// canvasesStale says values changed since ChangedCanvases looked.
+	// canvases are the canvas views with bound drawing arguments.
 	canvases      map[NodeID]*acanvas
+	dirtyCanvases map[NodeID]bool
 	canvasesStale bool
 
-	// natives are the native views with bound props, and nativesStale
-	// says values changed since ChangedNatives looked.
+	// natives are the native views with bound props.
 	natives      map[NodeID]*anative
+	dirtyNatives map[NodeID]bool
 	nativesStale bool
+
+	// stickies tracks sticky scroll views' bound node IDs for visibility
+	// reachability (WantsFrames).
+	stickies map[NodeID][]uint32
+
+	// Reverse indices from graph nodes to derived nodes and bound consumers
+	// so steady-state ticks evaluate only affected consumers and WantsFrames
+	// checks reachability without mirroring the view tree.
+	deps        map[uint32][]uint32
+	viewUsers   map[uint32][]NodeID
+	shaderUsers map[uint32][]NodeID
+	canvasUsers map[uint32][]NodeID
+	nativeUsers map[uint32][]NodeID
+	stickyUsers map[uint32][]NodeID
 
 	// runStarts are where the values each run moves were as it started,
 	// for a reset; settling are the snapping diff clamps easing to a
-	// bound.
-	runStarts map[uint32][]valueStart
-	settling  map[*anode]bool
+	// bound; driversEpoch increments whenever runs or settling changes.
+	runStarts    map[uint32][]valueStart
+	settling     map[*anode]bool
+	driversEpoch uint64
+
+	// Epoch-keyed cache for WantsFrames.
+	wantsCacheValid bool
+	wantsCacheEpoch uint64
+	wantsCacheVal   bool
+
+	// Reusable scratch buffers for zero-allocation BFS and snap stepping.
+	dependsQueue []uint32
+	dependsSeen  map[uint32]struct{}
+	dirtyQueue   []uint32
+	dirtySeen    map[uint32]struct{}
+	reachQueue   []uint32
+	reachSeen    map[uint32]struct{}
+	snapBuf      []*anode
+	valScratch   []uint32
 }
 
 // valueStart is a value as a run found it.
@@ -71,15 +100,42 @@ type valueStart struct {
 // NewAnimator returns an animator that reports finished runs and reads
 // through report, for the backend to dispatch to the engine.
 func NewAnimator(report func(Event)) *Animator {
-	return &Animator{nodes: map[uint32]*anode{}, runs: map[uint32]*arun{}, views: map[NodeID]*aview{},
-		pans: map[NodeID][2]uint32{}, scrolls: map[NodeID][2]uint32{}, report: report, changed: map[NodeID]bool{},
-		pinches: map[NodeID]uint32{}, rotations: map[NodeID]uint32{}, pulls: map[NodeID]uint32{}, starts: map[NodeID][4]float64{},
-		shaders: map[NodeID]*ashader{}, canvases: map[NodeID]*acanvas{}, natives: map[NodeID]*anative{}, runStarts: map[uint32][]valueStart{},
-		settling: map[*anode]bool{}}
+	return &Animator{
+		nodes:         map[uint32]*anode{},
+		runs:          map[uint32]*arun{},
+		views:         map[NodeID]*aview{},
+		pans:          map[NodeID][2]uint32{},
+		scrolls:       map[NodeID][2]uint32{},
+		report:        report,
+		changed:       map[NodeID]bool{},
+		pinches:       map[NodeID]uint32{},
+		rotations:     map[NodeID]uint32{},
+		pulls:         map[NodeID]uint32{},
+		starts:        map[NodeID][4]float64{},
+		shaders:       map[NodeID]*ashader{},
+		dirtyShaders:  map[NodeID]bool{},
+		canvases:      map[NodeID]*acanvas{},
+		dirtyCanvases: map[NodeID]bool{},
+		natives:       map[NodeID]*anative{},
+		dirtyNatives:  map[NodeID]bool{},
+		stickies:      map[NodeID][]uint32{},
+		deps:          map[uint32][]uint32{},
+		viewUsers:     map[uint32][]NodeID{},
+		shaderUsers:   map[uint32][]NodeID{},
+		canvasUsers:   map[uint32][]NodeID{},
+		nativeUsers:   map[uint32][]NodeID{},
+		stickyUsers:   map[uint32][]NodeID{},
+		runStarts:     map[uint32][]valueStart{},
+		settling:      map[*anode]bool{},
+		dependsSeen:   map[uint32]struct{}{},
+		dirtySeen:     map[uint32]struct{}{},
+		reachSeen:     map[uint32]struct{}{},
+	}
 }
 
 // anode is a node of the graph.
 type anode struct {
+	id     uint32
 	kind   AnimationOpKind // the op that made it
 	value  float64         // a value's
 	offset float64
@@ -215,11 +271,9 @@ func (a *Animator) Apply(ops []AnimationOp) {
 func (a *Animator) apply(o *AnimationOp) {
 	switch o.Kind {
 	case AnimCreateValue:
-		a.nodes[o.Node] = &anode{kind: o.Kind, value: o.Value}
-		a.touch()
+		a.replaceNode(o.Node, &anode{id: o.Node, kind: o.Kind, value: o.Value})
 	case AnimCreateInterpolate, AnimCreateMath, AnimCreateDiffClamp, AnimCreateRubberBand:
-		a.nodes[o.Node] = &anode{kind: o.Kind, op: *o}
-		a.touch()
+		a.replaceNode(o.Node, &anode{id: o.Node, kind: o.Kind, op: *o})
 	case AnimSet, AnimSetOffset, AnimFlattenOffset, AnimExtractOffset, AnimStopValue:
 		n := a.value(o.Node)
 		if n == nil {
@@ -240,7 +294,7 @@ func (a *Animator) apply(o *AnimationOp) {
 			n.offset += n.value
 			n.value = 0
 		}
-		a.touch()
+		a.touchNode(o.Node)
 	case AnimRead:
 		v := 0.0
 		if n := a.nodes[o.Node]; n != nil {
@@ -260,6 +314,7 @@ func (a *Animator) apply(o *AnimationOp) {
 		}
 		a.runStarts[o.ID] = starts
 		a.runs[o.ID] = r
+		a.driversEpoch++
 		r.root.bind(r)
 		r.root.start(a, -1)
 	case AnimStop:
@@ -274,9 +329,9 @@ func (a *Animator) apply(o *AnimationOp) {
 			if n := a.value(st.node); n != nil {
 				a.interrupt(n)
 				n.value, n.vel = st.value, 0
+				a.touchNode(st.node)
 			}
 		}
-		a.touch()
 	case AnimForgetRun:
 		delete(a.runStarts, o.ID)
 	case AnimBind:
@@ -288,7 +343,17 @@ func (a *Animator) apply(o *AnimationOp) {
 			v = &aview{}
 			a.views[o.View] = v
 		}
-		v.nodes[o.Prop] = o.Node
+		oldNode := v.nodes[o.Prop]
+		if oldNode != o.Node {
+			v.nodes[o.Prop] = o.Node
+			if oldNode != 0 && !slices.Contains(v.nodes[:], oldNode) {
+				removeUser(a.viewUsers, oldNode, o.View)
+			}
+			if o.Node != 0 {
+				addUser(a.viewUsers, o.Node, o.View)
+			}
+			a.wantsCacheValid = false
+		}
 		a.changed[o.View] = true
 		if v.nodes == ([PropCount]uint32{}) {
 			delete(a.views, o.View)
@@ -306,20 +371,255 @@ func (a *Animator) apply(o *AnimationOp) {
 	case AnimRelease:
 		if n := a.nodes[o.Node]; n != nil {
 			a.interrupt(n)
-			delete(a.settling, n)
+			a.removeSnap(n)
+			a.unlinkDeps(n)
 			delete(a.nodes, o.Node)
-			a.touch()
+			a.wantsCacheValid = false
+			a.touchNode(o.Node)
 		}
 	}
 }
 
-// touch notes that values changed, so bound views are evaluated again.
-func (a *Animator) touch() {
+func (a *Animator) replaceNode(id uint32, n *anode) {
+	if old := a.nodes[id]; old != nil {
+		a.interrupt(old)
+		a.removeSnap(old)
+		a.unlinkDeps(old)
+	}
+	a.nodes[id] = n
+	a.linkDeps(n)
+	a.wantsCacheValid = false
+	a.touchNode(id)
+}
+
+func (a *Animator) removeSnap(n *anode) {
+	if a.settling[n] {
+		delete(a.settling, n)
+		a.driversEpoch++
+	}
+}
+
+func (a *Animator) linkDeps(n *anode) {
+	switch n.kind {
+	case AnimCreateInterpolate, AnimCreateDiffClamp, AnimCreateRubberBand:
+		if n.op.Input != 0 {
+			addDep(a.deps, n.op.Input, n.id)
+		}
+	case AnimCreateMath:
+		if n.op.A.Node != 0 {
+			addDep(a.deps, n.op.A.Node, n.id)
+		}
+		if n.op.B.Node != 0 && n.op.B.Node != n.op.A.Node {
+			addDep(a.deps, n.op.B.Node, n.id)
+		}
+	}
+}
+
+func (a *Animator) unlinkDeps(n *anode) {
+	switch n.kind {
+	case AnimCreateInterpolate, AnimCreateDiffClamp, AnimCreateRubberBand:
+		if n.op.Input != 0 {
+			removeDep(a.deps, n.op.Input, n.id)
+		}
+	case AnimCreateMath:
+		if n.op.A.Node != 0 {
+			removeDep(a.deps, n.op.A.Node, n.id)
+		}
+		if n.op.B.Node != 0 && n.op.B.Node != n.op.A.Node {
+			removeDep(a.deps, n.op.B.Node, n.id)
+		}
+	}
+}
+
+func addDep(m map[uint32][]uint32, from, to uint32) {
+	if !slices.Contains(m[from], to) {
+		m[from] = append(m[from], to)
+	}
+}
+
+func removeDep(m map[uint32][]uint32, from, to uint32) {
+	s := m[from]
+	for i, v := range s {
+		if v == to {
+			s[i] = s[len(s)-1]
+			s = s[:len(s)-1]
+			if len(s) == 0 {
+				delete(m, from)
+			} else {
+				m[from] = s
+			}
+			return
+		}
+	}
+}
+
+func addUser(m map[uint32][]NodeID, node uint32, view NodeID) {
+	if !slices.Contains(m[node], view) {
+		m[node] = append(m[node], view)
+	}
+}
+
+func removeUser(m map[uint32][]NodeID, node uint32, view NodeID) {
+	s := m[node]
+	for i, v := range s {
+		if v == view {
+			s[i] = s[len(s)-1]
+			s = s[:len(s)-1]
+			if len(s) == 0 {
+				delete(m, node)
+			} else {
+				m[node] = s
+			}
+			return
+		}
+	}
+}
+
+// touchNode notes that node id changed and marks only consumers reachable
+// from id as dirty, avoiding full scans of unrelated idle views.
+func (a *Animator) touchNode(id uint32) {
 	a.gen++
-	a.viewsStale = true
-	a.shadersStale = true
-	a.canvasesStale = true
-	a.nativesStale = true
+	if id == 0 {
+		return
+	}
+	clear(a.dirtySeen)
+	q := a.dirtyQueue[:0]
+	a.dirtySeen[id] = struct{}{}
+	q = append(q, id)
+	for head := 0; head < len(q); head++ {
+		cur := q[head]
+		for _, v := range a.viewUsers[cur] {
+			a.changed[v] = true
+		}
+		for _, v := range a.shaderUsers[cur] {
+			a.dirtyShaders[v] = true
+		}
+		for _, v := range a.canvasUsers[cur] {
+			a.dirtyCanvases[v] = true
+		}
+		for _, v := range a.nativeUsers[cur] {
+			a.dirtyNatives[v] = true
+		}
+		for _, next := range a.deps[cur] {
+			if _, ok := a.dirtySeen[next]; !ok {
+				a.dirtySeen[next] = struct{}{}
+				q = append(q, next)
+			}
+		}
+	}
+	a.dirtyQueue = q[:0]
+}
+
+// MarkBoundDirty marks every bound view, shader, canvas and native binding
+// dirty so the next Changed* calls refresh them (used when a suppressed
+// animation becomes visible again).
+func (a *Animator) MarkBoundDirty() {
+	a.gen++
+	if len(a.views) > 0 {
+		a.viewsStale = true
+	}
+	if len(a.shaders) > 0 {
+		a.shadersStale = true
+	}
+	if len(a.canvases) > 0 {
+		a.canvasesStale = true
+	}
+	if len(a.natives) > 0 {
+		a.nativesStale = true
+	}
+}
+
+// InvalidateVisibility invalidates the cached WantsFrames result. Call after
+// applying a batch or changing a view's visibility or attachment state.
+func (a *Animator) InvalidateVisibility() {
+	a.wantsCacheValid = false
+}
+
+// DriversEpoch is a monotonic counter incremented only when active drivers
+// (running animations or settling snapping DiffClamps) are added or removed.
+func (a *Animator) DriversEpoch() uint64 { return a.driversEpoch }
+
+// WantsFrames reports whether any currently running animation or settling
+// DiffClamp reaches a consumer whose view is visible according to visible.
+// Results are cached per DriversEpoch until InvalidateVisibility or a
+// structural graph/binding change occurs.
+func (a *Animator) WantsFrames(visible func(NodeID) bool) bool {
+	if !a.Running() {
+		return false
+	}
+	if visible == nil {
+		return true
+	}
+	if a.wantsCacheValid && a.wantsCacheEpoch == a.driversEpoch {
+		return a.wantsCacheVal
+	}
+	clear(a.reachSeen)
+	q := a.reachQueue[:0]
+	enqueue := func(id uint32) {
+		if id == 0 {
+			return
+		}
+		if _, ok := a.reachSeen[id]; !ok {
+			a.reachSeen[id] = struct{}{}
+			q = append(q, id)
+		}
+	}
+	for _, r := range a.runs {
+		a.valScratch = r.root.values(a.valScratch[:0])
+		for _, id := range a.valScratch {
+			enqueue(id)
+		}
+	}
+	for n := range a.settling {
+		enqueue(n.id)
+	}
+	found := false
+	for head := 0; head < len(q); head++ {
+		cur := q[head]
+		if slices.ContainsFunc(a.viewUsers[cur], visible) ||
+			slices.ContainsFunc(a.shaderUsers[cur], visible) ||
+			slices.ContainsFunc(a.canvasUsers[cur], visible) ||
+			slices.ContainsFunc(a.nativeUsers[cur], visible) ||
+			slices.ContainsFunc(a.stickyUsers[cur], visible) {
+			found = true
+			break
+		}
+		for _, next := range a.deps[cur] {
+			enqueue(next)
+		}
+	}
+	a.reachQueue = q[:0]
+	a.wantsCacheValid = true
+	a.wantsCacheEpoch = a.driversEpoch
+	a.wantsCacheVal = found
+	return found
+}
+
+// BindSticky registers the animated node IDs driving sticky cell insets inside
+// scroll view view, so WantsFrames counts visible sticky scroll views as
+// animated consumers. Passing an empty slice unbinds view.
+func (a *Animator) BindSticky(view NodeID, nodes []uint32) {
+	if old := a.stickies[view]; len(old) > 0 {
+		for _, nid := range old {
+			removeUser(a.stickyUsers, nid, view)
+		}
+		delete(a.stickies, view)
+		a.wantsCacheValid = false
+	}
+	if len(nodes) == 0 {
+		return
+	}
+	cp := make([]uint32, 0, len(nodes))
+	for _, nid := range nodes {
+		if nid != 0 && !slices.Contains(cp, nid) {
+			cp = append(cp, nid)
+			addUser(a.stickyUsers, nid, view)
+		}
+	}
+	if len(cp) > 0 {
+		a.stickies[view] = cp
+		a.wantsCacheValid = false
+	}
 }
 
 func (a *Animator) value(id uint32) *anode {
@@ -341,7 +641,10 @@ func (a *Animator) interrupt(n *anode) {
 
 // end finishes run r, reporting whether it ran to its end.
 func (a *Animator) end(r *arun, finished bool) {
-	delete(a.runs, r.id)
+	if _, ok := a.runs[r.id]; ok {
+		delete(a.runs, r.id)
+		a.driversEpoch++
+	}
 	r.root.stop(a)
 	a.report(Event{Kind: EventAnimation, Count: r.id, Finished: finished})
 }
@@ -350,10 +653,13 @@ func (a *Animator) end(r *arun, finished bool) {
 // settles, so the backend keeps its frame callback.
 func (a *Animator) Running() bool { return len(a.runs) > 0 || len(a.settling) > 0 }
 
-// HasPending reports whether any bound view, canvas, or native prop has
+// HasPending reports whether any bound view, canvas, shader or native prop has
 // changes waiting to be applied.
 func (a *Animator) HasPending() bool {
-	return len(a.changed) > 0 || a.viewsStale || a.canvasesStale || a.nativesStale
+	return len(a.changed) > 0 || a.viewsStale ||
+		len(a.dirtyCanvases) > 0 || a.canvasesStale ||
+		len(a.dirtyNatives) > 0 || a.nativesStale ||
+		len(a.dirtyShaders) > 0 || a.shadersStale
 }
 
 // Ending reports whether something runs that ends on its own: an
@@ -372,6 +678,50 @@ func (a *Animator) Ending() bool {
 	return false
 }
 
+const checkSeconds = 0.1
+
+// Deadline returns the earliest monotonic time at which a finite running
+// animation or settling diff clamp next needs a step (with 1 ms slack past a
+// future end), or false when only endless animations (or none) are active.
+// Backends schedule one timer at this deadline while WantsFrames is false so
+// hidden finite animations still finish on time without display frames.
+func (a *Animator) Deadline(now time.Duration) (time.Duration, bool) {
+	if !a.Running() {
+		return 0, false
+	}
+	nowSec := now.Seconds()
+	var best float64
+	has := false
+	consider := func(at float64) {
+		if !has || at < best {
+			best = at
+			has = true
+		}
+	}
+	for _, r := range a.runs {
+		if r.forever {
+			continue
+		}
+		if at, ok := r.root.deadline(nowSec); ok {
+			consider(at)
+		}
+	}
+	for n := range a.settling {
+		if n.settleStarted < 0 {
+			consider(nowSec)
+		} else {
+			consider(n.settleStarted + settleDuration)
+		}
+	}
+	if !has {
+		return 0, false
+	}
+	if best <= nowSec {
+		return now, true
+	}
+	return time.Duration(math.Ceil(best*float64(time.Second))) + time.Millisecond, true
+}
+
 // FrameRate returns the frames a second the running animations need, 0
 // when one needs every frame the display has, for a backend to slow its
 // frame clock.
@@ -387,6 +737,22 @@ func (a *Animator) FrameRate() float64 {
 		rate = max(rate, r.rate)
 	}
 	return rate
+}
+
+// StepFrame advances the running animations for a display frame at now: an
+// animation whose first display frame stalled past 50 ms (e.g. commit/layout
+// work held the UI thread) shifts its start once so it begins from about this
+// frame instead of skipping its beginning. Deadline steps and headless tests
+// use Step to keep exact real time.
+func (a *Animator) StepFrame(now time.Duration) {
+	nowSec := now.Seconds()
+	for _, r := range a.runs {
+		if a.runs[r.id] != r {
+			continue
+		}
+		r.root.commitFirstFrame(nowSec, r.rate)
+	}
+	a.Step(now)
 }
 
 // Step advances the running animations to now, a monotonic time. A run
@@ -408,21 +774,32 @@ func (a *Animator) Step(now time.Duration) {
 			a.end(r, true)
 		}
 	}
-	for n := range a.settling {
-		if n.settleStarted < 0 {
-			// Settling starts with the first frame after the rest.
-			n.settleStarted = a.now
+	if len(a.settling) > 0 {
+		buf := a.snapBuf[:0]
+		for n := range a.settling {
+			buf = append(buf, n)
 		}
-		p := (a.now - n.settleStarted) / settleDuration
-		if p >= 1 {
-			n.last = n.settleTo
-			delete(a.settling, n)
-		} else {
-			// Easing out, as NSH's settle does.
-			e := 1 - math.Pow(1-max(p, 0), 3)
-			n.last = n.settleFrom + (n.settleTo-n.settleFrom)*e
+		for _, n := range buf {
+			if !a.settling[n] {
+				continue
+			}
+			if n.settleStarted < 0 {
+				// Settling starts with the first frame after the rest.
+				n.settleStarted = a.now
+			}
+			p := (a.now - n.settleStarted) / settleDuration
+			if p >= 1 {
+				n.last = n.settleTo
+				a.removeSnap(n)
+			} else {
+				// Easing out, as NSH's settle does.
+				e := 1 - math.Pow(1-max(p, 0), 3)
+				n.last = n.settleFrom + (n.settleTo-n.settleFrom)*e
+			}
+			a.touchNode(n.id)
 		}
-		a.touch()
+		clear(buf)
+		a.snapBuf = buf[:0]
 	}
 }
 
@@ -434,6 +811,10 @@ const frameSlack = 0.002
 // settleDuration is how long a snapping diff clamp takes to its bound,
 // in seconds.
 const settleDuration = 0.2
+
+// maxDependsDepth bounds dependsOn's BFS to at most maxDependsDepth+1 (65)
+// edges, matching NSH's MAX_DEPTH + 1.
+const maxDependsDepth = 64
 
 // Settle starts the snapping diff clamps that follow scroll view view's
 // values toward their nearer bound, as the view comes to rest: the
@@ -459,11 +840,16 @@ func (a *Animator) Settle(view NodeID) {
 			continue
 		}
 		n.settleFrom, n.settleTo, n.settleStarted = n.last, to, -1
-		a.settling[n] = true
+		if !a.settling[n] {
+			a.settling[n] = true
+			a.driversEpoch++
+		}
 	}
 }
 
-// dependsOn reports whether node id reads one of the values ids.
+// dependsOn reports whether node id reads one of the values ids via a
+// shortest path of at most maxDependsDepth+1 (65) edges, using level-by-level
+// BFS so diamond Math DAGs and cycles run in O(V + E) time.
 func (a *Animator) dependsOn(id uint32, ids [2]uint32) bool {
 	if id == 0 {
 		return false
@@ -471,16 +857,50 @@ func (a *Animator) dependsOn(id uint32, ids [2]uint32) bool {
 	if id == ids[0] || id == ids[1] {
 		return true
 	}
-	n := a.nodes[id]
-	if n == nil {
-		return false
+	clear(a.dependsSeen)
+	q := a.dependsQueue[:0]
+	a.dependsSeen[id] = struct{}{}
+	q = append(q, id)
+	head := 0
+	for depth := 0; depth <= maxDependsDepth && head < len(q); depth++ {
+		levelEnd := len(q)
+		for ; head < levelEnd; head++ {
+			n := a.nodes[q[head]]
+			if n == nil {
+				continue
+			}
+			var nexts [2]uint32
+			var count int
+			switch n.kind {
+			case AnimCreateInterpolate, AnimCreateDiffClamp, AnimCreateRubberBand:
+				if n.op.Input != 0 {
+					nexts[0] = n.op.Input
+					count = 1
+				}
+			case AnimCreateMath:
+				if n.op.A.Node != 0 {
+					nexts[count] = n.op.A.Node
+					count++
+				}
+				if n.op.B.Node != 0 {
+					nexts[count] = n.op.B.Node
+					count++
+				}
+			}
+			for i := range count {
+				next := nexts[i]
+				if next == ids[0] || next == ids[1] {
+					a.dependsQueue = q[:0]
+					return true
+				}
+				if _, seen := a.dependsSeen[next]; !seen {
+					a.dependsSeen[next] = struct{}{}
+					q = append(q, next)
+				}
+			}
+		}
 	}
-	switch n.kind {
-	case AnimCreateInterpolate, AnimCreateDiffClamp, AnimCreateRubberBand:
-		return a.dependsOn(n.op.Input, ids)
-	case AnimCreateMath:
-		return a.dependsOn(n.op.A.Node, ids) || a.dependsOn(n.op.B.Node, ids)
-	}
+	a.dependsQueue = q[:0]
 	return false
 }
 
@@ -628,6 +1048,10 @@ func (a *Animator) Gesture(ev *Event) bool {
 		if began || ev.Phase == GestureEnded || ev.Phase == GestureCancelled {
 			ev.Values = Point{Points(current(ids[0], 0)), Points(current(ids[1], 0))}
 		}
+		a.starts[view] = s
+		a.touchNode(ids[0])
+		a.touchNode(ids[1])
+		return true
 	case EventPinch:
 		id, ok := a.pinches[view]
 		if !ok {
@@ -637,6 +1061,9 @@ func (a *Animator) Gesture(ev *Event) bool {
 			s[2] = current(id, 1)
 		}
 		set(id, s[2]*float64(ev.Value))
+		a.starts[view] = s
+		a.touchNode(id)
+		return true
 	case EventRotation:
 		id, ok := a.rotations[view]
 		if !ok {
@@ -646,12 +1073,12 @@ func (a *Animator) Gesture(ev *Event) bool {
 			s[3] = current(id, 0)
 		}
 		set(id, s[3]+float64(ev.Value))
+		a.starts[view] = s
+		a.touchNode(id)
+		return true
 	default:
 		return false
 	}
-	a.starts[view] = s
-	a.touch()
-	return true
 }
 
 // Scroll sets the values bound to scroll view view to its offset.
@@ -662,13 +1089,14 @@ func (a *Animator) Scroll(view NodeID, offset Point) bool {
 // Pull sets the value bound to scroll view view's pull to distance, how
 // far it is pulled past its top.
 func (a *Animator) Pull(view NodeID, distance Points) bool {
-	n := a.value(a.pulls[view])
+	id := a.pulls[view]
+	n := a.value(id)
 	if n == nil || n.value == float64(distance) {
 		return false
 	}
 	a.interrupt(n)
 	n.value = float64(distance)
-	a.touch()
+	a.touchNode(id)
 	return true
 }
 
@@ -691,9 +1119,14 @@ func (a *Animator) drive(m map[NodeID][2]uint32, view NodeID, p Point) bool {
 	}
 	// Scrolling again ends the settling where it is.
 	maps.DeleteFunc(a.settling, func(n *anode, _ bool) bool {
-		return a.dependsOn(n.op.Input, ids)
+		if a.dependsOn(n.op.Input, ids) {
+			a.driversEpoch++
+			return true
+		}
+		return false
 	})
-	a.touch()
+	a.touchNode(ids[0])
+	a.touchNode(ids[1])
 	return true
 }
 
@@ -701,12 +1134,27 @@ func (a *Animator) drive(m map[NodeID][2]uint32, view NodeID, p Point) bool {
 // what it bound before (Shader.Nodes). ChangedShaders reports the view
 // next.
 func (a *Animator) BindShader(view NodeID, nodes []ShaderNode) {
+	if old := a.shaders[view]; old != nil {
+		for _, b := range old.nodes {
+			if b.Node != 0 {
+				removeUser(a.shaderUsers, b.Node, view)
+			}
+		}
+	}
 	if len(nodes) == 0 {
 		delete(a.shaders, view)
+		delete(a.dirtyShaders, view)
+		a.wantsCacheValid = false
 		return
 	}
 	a.shaders[view] = &ashader{nodes: nodes}
-	a.shadersStale = true
+	for _, b := range nodes {
+		if b.Node != 0 {
+			addUser(a.shaderUsers, b.Node, view)
+		}
+	}
+	a.dirtyShaders[view] = true
+	a.wantsCacheValid = false
 }
 
 // ShaderLanes writes the values of view's bound lanes into lanes, which
@@ -726,11 +1174,7 @@ func (a *Animator) ShaderLanes(view NodeID, lanes []float64) {
 // ChangedShaders calls fn with each shader view whose bound lanes
 // changed since the last call, for the backend to draw again.
 func (a *Animator) ChangedShaders(fn func(view NodeID)) {
-	if !a.shadersStale {
-		return
-	}
-	a.shadersStale = false
-	for id, sh := range a.shaders {
+	check := func(id NodeID, sh *ashader) {
 		changed := len(sh.sent) != len(sh.nodes)
 		if changed {
 			sh.sent = make([]float64, len(sh.nodes))
@@ -748,18 +1192,47 @@ func (a *Animator) ChangedShaders(fn func(view NodeID)) {
 			fn(id)
 		}
 	}
+	if a.shadersStale {
+		a.shadersStale = false
+		clear(a.dirtyShaders)
+		for id, sh := range a.shaders {
+			check(id, sh)
+		}
+		return
+	}
+	for id := range a.dirtyShaders {
+		delete(a.dirtyShaders, id)
+		if sh := a.shaders[id]; sh != nil {
+			check(id, sh)
+		}
+	}
 }
 
 // BindCanvas has nodes drive the arguments of canvas view's drawing that
 // slots name, replacing what it bound before (Drawing.Slots).
 // ChangedCanvases reports the view next.
 func (a *Animator) BindCanvas(view NodeID, slots []DrawSlot) {
+	if old := a.canvases[view]; old != nil {
+		for _, s := range old.slots {
+			if s.Node != 0 {
+				removeUser(a.canvasUsers, s.Node, view)
+			}
+		}
+	}
 	if len(slots) == 0 {
 		delete(a.canvases, view)
+		delete(a.dirtyCanvases, view)
+		a.wantsCacheValid = false
 		return
 	}
 	a.canvases[view] = &acanvas{slots: slots, nums: make([]float64, len(slots)), cols: make([]Color, len(slots))}
-	a.canvasesStale = true
+	for _, s := range slots {
+		if s.Node != 0 {
+			addUser(a.canvasUsers, s.Node, view)
+		}
+	}
+	a.dirtyCanvases[view] = true
+	a.wantsCacheValid = false
 }
 
 // CanvasBound reports whether view's drawing has bound arguments.
@@ -768,11 +1241,7 @@ func (a *Animator) CanvasBound(view NodeID) bool { return a.canvases[view] != ni
 // ChangedCanvases calls fn with each canvas view whose bound arguments
 // changed since the last call, for the backend to draw again.
 func (a *Animator) ChangedCanvases(fn func(view NodeID)) {
-	if !a.canvasesStale {
-		return
-	}
-	a.canvasesStale = false
-	for id, c := range a.canvases {
+	check := func(id NodeID, c *acanvas) {
 		changed := !c.sent
 		c.sent = true
 		for i, s := range c.slots {
@@ -787,6 +1256,20 @@ func (a *Animator) ChangedCanvases(fn func(view NodeID)) {
 		}
 		if changed {
 			fn(id)
+		}
+	}
+	if a.canvasesStale {
+		a.canvasesStale = false
+		clear(a.dirtyCanvases)
+		for id, c := range a.canvases {
+			check(id, c)
+		}
+		return
+	}
+	for id := range a.dirtyCanvases {
+		delete(a.dirtyCanvases, id)
+		if c := a.canvases[id]; c != nil {
+			check(id, c)
 		}
 	}
 }
@@ -821,24 +1304,35 @@ func (a *Animator) CanvasOps(view NodeID, d *Drawing) []DrawOp {
 // replacing what it bound before (NativeConfig.Bindings). ChangedNatives
 // hands every bound value over next.
 func (a *Animator) BindNative(view NodeID, bindings []NativeBinding) {
+	if old := a.natives[view]; old != nil {
+		for _, b := range old.bindings {
+			if b.Node != 0 {
+				removeUser(a.nativeUsers, b.Node, view)
+			}
+		}
+	}
 	if len(bindings) == 0 {
 		delete(a.natives, view)
+		delete(a.dirtyNatives, view)
+		a.wantsCacheValid = false
 		return
 	}
 	n := len(bindings)
 	a.natives[view] = &anative{bindings: bindings, nums: make([]float64, n), cols: make([]Color, n), sent: make([]bool, n)}
-	a.nativesStale = true
+	for _, b := range bindings {
+		if b.Node != 0 {
+			addUser(a.nativeUsers, b.Node, view)
+		}
+	}
+	a.dirtyNatives[view] = true
+	a.wantsCacheValid = false
 }
 
 // ChangedNatives calls fn with each bound prop of a native view whose
 // value changed since it last handed it over: a number, or a color when
 // the binding's node outputs one. Backends pass them to SetAnimatedProp.
 func (a *Animator) ChangedNatives(fn func(view NodeID, b NativeBinding, num float64, col Color)) {
-	if !a.nativesStale {
-		return
-	}
-	a.nativesStale = false
-	for id, nv := range a.natives {
+	check := func(id NodeID, nv *anative) {
 		for i, b := range nv.bindings {
 			var num float64
 			var col Color
@@ -852,14 +1346,64 @@ func (a *Animator) ChangedNatives(fn func(view NodeID, b NativeBinding, num floa
 			fn(id, b, num, col)
 		}
 	}
+	if a.nativesStale {
+		a.nativesStale = false
+		clear(a.dirtyNatives)
+		for id, nv := range a.natives {
+			check(id, nv)
+		}
+		return
+	}
+	for id := range a.dirtyNatives {
+		delete(a.dirtyNatives, id)
+		if nv := a.natives[id]; nv != nil {
+			check(id, nv)
+		}
+	}
 }
 
 // Forget drops what is bound to a deleted view.
 func (a *Animator) Forget(view NodeID) {
-	delete(a.canvases, view)
-	delete(a.shaders, view)
-	delete(a.natives, view)
-	delete(a.views, view)
+	if c := a.canvases[view]; c != nil {
+		for _, s := range c.slots {
+			if s.Node != 0 {
+				removeUser(a.canvasUsers, s.Node, view)
+			}
+		}
+		delete(a.canvases, view)
+		delete(a.dirtyCanvases, view)
+		a.wantsCacheValid = false
+	}
+	if sh := a.shaders[view]; sh != nil {
+		for _, b := range sh.nodes {
+			if b.Node != 0 {
+				removeUser(a.shaderUsers, b.Node, view)
+			}
+		}
+		delete(a.shaders, view)
+		delete(a.dirtyShaders, view)
+		a.wantsCacheValid = false
+	}
+	if nv := a.natives[view]; nv != nil {
+		for _, b := range nv.bindings {
+			if b.Node != 0 {
+				removeUser(a.nativeUsers, b.Node, view)
+			}
+		}
+		delete(a.natives, view)
+		delete(a.dirtyNatives, view)
+		a.wantsCacheValid = false
+	}
+	if vw := a.views[view]; vw != nil {
+		for _, nid := range vw.nodes {
+			if nid != 0 {
+				removeUser(a.viewUsers, nid, view)
+			}
+		}
+		delete(a.views, view)
+		a.wantsCacheValid = false
+	}
+	a.BindSticky(view, nil)
 	delete(a.pans, view)
 	delete(a.scrolls, view)
 	delete(a.pulls, view)
@@ -1163,6 +1707,11 @@ type astep interface {
 	// step advances to now and reports whether the step is done and when
 	// it ended.
 	step(a *Animator, now float64) (done bool, end float64)
+	// commitFirstFrame shifts the start of an active step forward once when
+	// the display frame after its first step stalled.
+	commitFirstFrame(now, rate float64)
+	// deadline returns the earliest finite end time in seconds for this step.
+	deadline(now float64) (float64, bool)
 	// stop releases the values it moves.
 	stop(a *Animator)
 	// bind gives the leaves their run, so an interruption ends it.
@@ -1205,13 +1754,14 @@ func (a *Animator) build(an *Animation) astep {
 
 // aleaf moves one value.
 type aleaf struct {
-	spec    *Animation
-	run     *arun
-	node    *anode
-	from    float64
-	vel     float64 // initial velocity, units per second
-	t0      float64
-	started bool // has its start time
+	spec       *Animation
+	run        *arun
+	node       *anode
+	from       float64
+	vel        float64 // initial velocity, units per second
+	t0         float64
+	started    bool // has its start time
+	firstFrame bool // only stepped at t0 so far
 	// decay segments: a bounce starts a new one at a bound.
 	segFrom, segVel, segT0 float64
 	done                   bool
@@ -1244,7 +1794,7 @@ func (l *aleaf) start(a *Animator, at float64) {
 			l.vel = v
 		}
 	}
-	l.t0, l.started = at, at >= 0
+	l.t0, l.started, l.firstFrame = at, at >= 0, false
 	l.segFrom, l.segVel, l.segT0 = l.from, l.vel, at
 }
 
@@ -1253,6 +1803,52 @@ func (l *aleaf) stop(a *Animator) {
 		l.node.driver = nil
 		l.node.vel = 0
 	}
+}
+
+func (l *aleaf) commitFirstFrame(now, rate float64) {
+	if !l.firstFrame || !l.started || l.done {
+		return
+	}
+	if now <= l.t0 {
+		return
+	}
+	l.firstFrame = false
+	if shift, ok := FirstFrameStall(time.Duration(l.t0*float64(time.Second)), time.Duration(now*float64(time.Second)), rate); ok {
+		by := shift.Seconds()
+		l.t0 += by
+		l.segT0 += by
+	}
+}
+
+func (l *aleaf) deadline(now float64) (float64, bool) {
+	if l.done || l.node == nil {
+		return now, true
+	}
+	if !l.started {
+		return now, true
+	}
+	switch l.spec.Kind {
+	case AnimationTiming:
+		c := &l.spec.Timing
+		return l.t0 + c.Delay.Seconds() + c.Duration.Seconds(), true
+	case AnimationSpring:
+		return now + checkSeconds, true
+	case AnimationDecay:
+		c := &l.spec.Decay
+		if c.Clamp {
+			return now + checkSeconds, true
+		}
+		k := 1 - c.Deceleration
+		v := math.Abs(l.segVel) / 1000
+		const restSpeed = 0.0005
+		if k <= 0 || v < restSpeed {
+			return now, true
+		}
+		dt := math.Log(v/restSpeed) / k / 1000
+		end := l.segT0 + min(max(dt, 0), 60)
+		return max(end, now), true
+	}
+	return now, true
 }
 
 func (l *aleaf) step(a *Animator, now float64) (bool, float64) {
@@ -1265,7 +1861,9 @@ func (l *aleaf) step(a *Animator, now float64) (bool, float64) {
 		return true, now
 	}
 	if !l.started {
-		l.t0, l.segT0, l.started = now, now, true
+		l.t0, l.segT0, l.started, l.firstFrame = now, now, true, true
+	} else if now > l.t0 {
+		l.firstFrame = false
 	}
 	var v, vel float64
 	var done bool
@@ -1281,7 +1879,7 @@ func (l *aleaf) step(a *Animator, now float64) (bool, float64) {
 		end = now
 	}
 	n.value, n.vel = v, vel
-	a.touch()
+	a.touchNode(n.id)
 	if done {
 		l.done = true
 		n.driver = nil
@@ -1373,11 +1971,12 @@ func (l *aleaf) decay(now float64) (pos, vel float64, done bool) {
 
 // adelay waits.
 type adelay struct {
-	d, t0   float64
-	started bool
+	d, t0      float64
+	started    bool
+	firstFrame bool
 }
 
-func (d *adelay) start(a *Animator, at float64) { d.t0, d.started = at, at >= 0 }
+func (d *adelay) start(a *Animator, at float64) { d.t0, d.started, d.firstFrame = at, at >= 0, false }
 
 func (d *adelay) stop(*Animator) {}
 
@@ -1385,9 +1984,28 @@ func (d *adelay) bind(*arun) {}
 
 func (d *adelay) values(out []uint32) []uint32 { return out }
 
+func (d *adelay) commitFirstFrame(now, rate float64) {
+	if !d.firstFrame || !d.started || now <= d.t0 {
+		return
+	}
+	d.firstFrame = false
+	if shift, ok := FirstFrameStall(time.Duration(d.t0*float64(time.Second)), time.Duration(now*float64(time.Second)), rate); ok {
+		d.t0 += shift.Seconds()
+	}
+}
+
+func (d *adelay) deadline(now float64) (float64, bool) {
+	if !d.started {
+		return now, true
+	}
+	return d.t0 + d.d, true
+}
+
 func (d *adelay) step(a *Animator, now float64) (bool, float64) {
 	if !d.started {
-		d.t0, d.started = now, true
+		d.t0, d.started, d.firstFrame = now, true, true
+	} else if now > d.t0 {
+		d.firstFrame = false
 	}
 	end := d.t0 + d.d
 	return now >= end-1e-9, end
@@ -1423,6 +2041,19 @@ func (s *aseq) values(out []uint32) []uint32 {
 		out = st.values(out)
 	}
 	return out
+}
+
+func (s *aseq) commitFirstFrame(now, rate float64) {
+	if s.i < len(s.steps) {
+		s.steps[s.i].commitFirstFrame(now, rate)
+	}
+}
+
+func (s *aseq) deadline(now float64) (float64, bool) {
+	if s.i >= len(s.steps) {
+		return now, true
+	}
+	return s.steps[s.i].deadline(now)
 }
 
 func (s *aseq) step(a *Animator, now float64) (bool, float64) {
@@ -1475,6 +2106,28 @@ func (p *apar) values(out []uint32) []uint32 {
 	return out
 }
 
+func (p *apar) commitFirstFrame(now, rate float64) {
+	for i, st := range p.steps {
+		if i < len(p.done) && !p.done[i] {
+			st.commitFirstFrame(now, rate)
+		}
+	}
+}
+
+func (p *apar) deadline(now float64) (float64, bool) {
+	var best float64
+	has := false
+	for i, st := range p.steps {
+		if i < len(p.done) && p.done[i] {
+			continue
+		}
+		if at, ok := st.deadline(now); ok && (!has || at < best) {
+			best, has = at, true
+		}
+	}
+	return best, has
+}
+
 func (p *apar) step(a *Animator, now float64) (bool, float64) {
 	all, end := true, 0.0
 	for i, st := range p.steps {
@@ -1512,9 +2165,9 @@ func (l *aloop) startAt(a *Animator, at float64) {
 		for k, id := range l.ids {
 			if n := a.value(id); n != nil {
 				n.value = l.initial[k]
+				a.touchNode(id)
 			}
 		}
-		a.touch()
 	}
 	l.body.start(a, at)
 }
@@ -1553,6 +2206,19 @@ func (l *aloop) values(out []uint32) []uint32 {
 		return out
 	}
 	return l.body.values(out)
+}
+
+func (l *aloop) commitFirstFrame(now, rate float64) {
+	if l.body != nil {
+		l.body.commitFirstFrame(now, rate)
+	}
+}
+
+func (l *aloop) deadline(now float64) (float64, bool) {
+	if l.n == 0 || l.body == nil {
+		return 0, false
+	}
+	return l.body.deadline(now)
 }
 
 func (l *aloop) step(a *Animator, now float64) (bool, float64) {

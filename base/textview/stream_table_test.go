@@ -207,12 +207,12 @@ func TestTextViewStreamsTableUpdatesColumnTracksOnFontSizeChange(t *testing.T) {
 	head1 := app.Find("text:ColOneHeader20Chars!")
 	row1 := app.Find("text:AlphaValueTwentyChar")
 	grid := row1.Parent
-	if got := grid.Frame.Size.Width; got != 200 {
-		t.Fatalf("initial grid width at 10pt = %v, want 200", got)
+	if got := grid.Frame.Size.Width; got != 160 {
+		t.Fatalf("initial grid width at 10pt = %v, want 160", got)
 	}
 
 	// Grow PartTableCell font size from 10pt to 20pt and stream a short row:
-	// column track floors must recompute (200pt -> 400pt) while mounted views stay in place.
+	// column track floors must recompute (160pt -> 320pt) while mounted views stay in place.
 	app.Post(func() {
 		fontSize.Set(20)
 		md.Set(initial + "\n| x | y |")
@@ -228,8 +228,8 @@ func TestTextViewStreamsTableUpdatesColumnTracksOnFontSizeChange(t *testing.T) {
 	if row1.Parent != grid {
 		t.Fatal("table grid remounted on font size change")
 	}
-	if got := grid.Frame.Size.Width; got != 400 {
-		t.Fatalf("updated grid width at 20pt = %v, want 400", got)
+	if got := grid.Frame.Size.Width; got != 320 {
+		t.Fatalf("updated grid width at 20pt = %v, want 320", got)
 	}
 
 	// Resetting font size to 0 falls back to core.DefaultFontSize without remounting.
@@ -238,7 +238,7 @@ func TestTextViewStreamsTableUpdatesColumnTracksOnFontSizeChange(t *testing.T) {
 	if got := app.Find("text:AlphaValueTwentyChar"); got != row1 || got.ID != row1.ID {
 		t.Fatalf("row1 cell remounted on default font size fallback: %d -> %d", row1.ID, got.ID)
 	}
-	wantDefault := 20 * core.DefaultFontSize
+	wantDefault := 16 * core.DefaultFontSize
 	if got := grid.Frame.Size.Width; got != wantDefault {
 		t.Fatalf("default font size grid width = %v, want %v", got, wantDefault)
 	}
@@ -352,5 +352,109 @@ func TestTextViewTableColumnsShareWidthByEstimatedContent(t *testing.T) {
 	}
 	if staticID != streamID || staticDesc != streamDesc {
 		t.Errorf("streaming tracks (%v, %v) differ from static (%v, %v)", streamID, streamDesc, staticID, staticDesc)
+	}
+}
+
+func TestTextViewTableDesktopFitMobileScrollAndNoTableScroll(t *testing.T) {
+	const tableMD = "| File | Purpose | Implementation Notes |\n" +
+		"| :--- | :--- | :--- |\n" +
+		"| `handlers_session.go` | Handles session creation, snapshot pagination, model selection, and live turn queues across reconnects | Coordinates optimistic updates with transcript watcher offsets so reconnecting clients never duplicate or drop streaming steps |\n" +
+		"| `transcript_watcher.go` | Watches incremental JSONL append events and broadcasts deltas to connected WebSocket clients | Tracks byte offsets per conversation file and coalesces rapid writes into bounded frames without blocking request dispatch |"
+
+	styles := func(p textview.Part) core.Style {
+		switch p {
+		case textview.PartTable:
+			return core.Style{BorderWidth: 1, Overflow: core.Hidden}
+		case textview.PartTableCell:
+			return core.Style{FontSize: 13, Padding: core.Symmetric(8, 12)}
+		}
+		return core.Style{}
+	}
+
+	// Test both the streaming/live path (top-level table) and the staticTable path
+	// (table inside an open <details> disclosure, where live == nil).
+	for _, mode := range []struct {
+		name      string
+		md        string
+		streaming bool
+	}{
+		{"streaming", tableMD, true},
+		{"top_level_static", tableMD, false},
+		{"details_static", "<details open><summary>Tables</summary>\n\n" + tableMD + "\n\n</details>", false},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			run := func(width core.Points, noScroll bool) (*nsgotest.App, *nsgotest.View, *nsgotest.View, *nsgotest.View) {
+				t.Helper()
+				app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					return textview.TextView{
+						Markdown:      mode.md,
+						Options:       textview.Options{Streaming: mode.streaming},
+						NoTableScroll: noScroll,
+						StyleOf:       styles,
+					}
+				}, nsgotest.Offscreen(), nsgotest.Size(width, 400))
+				return app, app.Find("text:File"), app.Find("text:Purpose"), app.Find("text:Implementation Notes")
+			}
+
+			// 1. Desktop 748px with NoTableScroll=false fits without horizontal overflow.
+			_, c0, c1, c2 := run(748, false)
+			grid := c0.Parent
+			var scroll *nsgotest.View
+			for v := grid.Parent; v != nil; v = v.Parent {
+				if v.Kind == nsgotest.KindScroll {
+					scroll = v
+					break
+				}
+			}
+			if scroll == nil || !scroll.Scroll.Horizontal {
+				t.Fatalf("NoTableScroll=false missing horizontal scroll ancestor")
+			}
+			if right := c2.Frame.Origin.X + c2.Frame.Size.Width; right > 748 {
+				t.Errorf("desktop 748px overflowed: rightEdge=%v gridW=%v cols=[%v, %v, %v]",
+					right, grid.Frame.Size.Width, c0.Frame.Size.Width, c1.Frame.Size.Width, c2.Frame.Size.Width)
+			}
+			if scroll.Content.Width > scroll.Frame.Size.Width {
+				t.Errorf("desktop 748px unexpectedly scrolled: content=%v > frame=%v", scroll.Content.Width, scroll.Frame.Size.Width)
+			}
+
+			// 2. Narrow mobile 360px with NoTableScroll=false scrolls horizontally at the floor sum.
+			_, mc0, _, _ := run(360, false)
+			mgrid := mc0.Parent
+			var mscroll *nsgotest.View
+			for v := mgrid.Parent; v != nil; v = v.Parent {
+				if v.Kind == nsgotest.KindScroll {
+					mscroll = v
+					break
+				}
+			}
+			if mscroll == nil || !mscroll.Scroll.Horizontal {
+				t.Fatalf("mobile 360px missing horizontal scroll ancestor")
+			}
+			if mscroll.Content.Width <= mscroll.Frame.Size.Width {
+				t.Errorf("mobile 360px did not scroll: content=%v <= frame=%v", mscroll.Content.Width, mscroll.Frame.Size.Width)
+			}
+
+			// 3. NoTableScroll=true shrinks cleanly at both 748px and 360px without clipping or scrolling.
+			for _, w := range []core.Points{748, 360} {
+				_, sc0, sc1, sc2 := run(w, true)
+				sgrid := sc0.Parent
+				for v := sgrid.Parent; v != nil; v = v.Parent {
+					if v.Kind == nsgotest.KindScroll {
+						t.Fatalf("NoTableScroll=true at %vpx unexpectedly wrapped in Scroll", w)
+					}
+				}
+				if sgrid.Frame.Size.Width > w {
+					t.Errorf("NoTableScroll=true at %vpx grid width %v > %v", w, sgrid.Frame.Size.Width, w)
+				}
+				if right := sc2.Bounds().Origin.X + sc2.Bounds().Size.Width; right > w {
+					t.Errorf("NoTableScroll=true at %vpx clipped right column: rightEdge=%v > %v (cols=%v/%v/%v)",
+						w, right, w, sc0.Frame.Size.Width, sc1.Frame.Size.Width, sc2.Frame.Size.Width)
+				}
+				if sc0.Frame.Size.Width <= 0 || sc1.Frame.Size.Width <= 0 || sc2.Frame.Size.Width <= 0 {
+					t.Errorf("NoTableScroll=true at %vpx collapsed column width: cols=[%v, %v, %v]",
+						w, sc0.Frame.Size.Width, sc1.Frame.Size.Width, sc2.Frame.Size.Width)
+				}
+			}
+		})
 	}
 }

@@ -89,7 +89,19 @@ public class View {
         }
     }
 
-    protected void onScrollChanged(int l, int t, int oldl, int oldt) {}
+    public interface OnScrollChangeListener {
+        void onScrollChange(View v, int x, int y, int oldX, int oldY);
+    }
+
+    private OnScrollChangeListener scrollListener;
+
+    public void setOnScrollChangeListener(OnScrollChangeListener listener) {
+        scrollListener = listener;
+    }
+
+    protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+        if (scrollListener != null) scrollListener.onScrollChange(this, l, t, oldl, oldt);
+    }
 
     public void setPadding(int l, int t, int r, int b) {
         padL = l;

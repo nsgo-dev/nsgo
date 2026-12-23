@@ -459,6 +459,12 @@ type Text struct {
 	// Selectable lets the user select and copy the text; the highlight is
 	// the style's SelectionColor.
 	Selectable Selectable
+	// ContinuesText marks a text that continues the one before it in a
+	// Selectable view, such as a soft-wrapped line's later rows: copying
+	// joins them with nothing between, triple-clicking selects every part of
+	// the line together, and dragging past a continued part's right edge
+	// includes the whitespace it wrapped at.
+	ContinuesText bool
 	// SelectionBlock and SelectionBlockFunc describe this text's semantic block and inline structure for serializing a TextSelection to Markdown and HTML; base/textview sets them on its texts.
 	SelectionBlock     *SelectionBlock
 	SelectionBlockFunc func() *SelectionBlock
@@ -775,6 +781,7 @@ type Scroll struct {
 	VirtualRange    func() ScrollRange
 	OnVirtualScroll func(float64)
 	OnLayout        func(Bounds)
+	Tooltip         Node
 	Ref             *Ref
 	// Role and Label are what it is for assistive technology, as a list
 	// box's, and Busy says it is still loading.
@@ -970,6 +977,17 @@ func (r *Ref) Frame() (Bounds, bool) {
 	return r.n.frame, true
 }
 
+// TransitionTime returns how long the element's style transitions (delay plus
+// duration) and finite keyframe animation (delay plus iterations times cycle
+// duration; endless animations count 0) run, whichever ends last, or 0 while
+// the element is not mounted.
+func (r *Ref) TransitionTime() time.Duration {
+	if r == nil || r.n == nil || r.n.deleted {
+		return 0
+	}
+	return styleSettleTime(r.n.style)
+}
+
 // Focus moves keyboard focus to a text field or, on desktops, the web, Android and iOS/tvOS, an enabled pressable or Focusable view. Plain, hidden and NoFocus views and views below a modal do not take focus. Under a confined owner it does only as Scope.Confine allows. It does nothing in unplaced Holder content, with no focus deferred until it is placed again.
 func (r *Ref) Focus() {
 	if r.placed() && r.t.mayMoveFocus(r.n.owner) {
@@ -1063,6 +1081,7 @@ func (r *Ref) ScrollTo(at Point, animated bool) {
 	if !r.placed() {
 		return
 	}
+	r.t.cancelKeyEdge(r.scroller())
 	r.dropScrollBy()
 	if ln := r.n.list; ln != nil {
 		r.t.listCommand(ln, listCommand{to: at, animated: animated})
@@ -1130,12 +1149,27 @@ func (r *Ref) dropScrollBy() {
 // Scroll or List, through a control drawn over it, such as
 // base.Scrollbar's thumb: its OnScrollDragStart runs, as for a finger or
 // the platform's scroll bar.
-func (r *Ref) BeginScrollDrag() { r.reportScrollDrag(driver.EventScrollDragStart) }
+func (r *Ref) BeginScrollDrag() {
+	if r.placed() {
+		if n := r.scroller(); n != nil {
+			n.scroll.appDragging = true
+			n.scroll.hasAppDragEnd = false
+		}
+	}
+	r.reportScrollDrag(driver.EventScrollDragStart)
+}
 
 // EndScrollDrag reports that the user let go of what BeginScrollDrag
 // took: OnScrollDragEnd runs, then OnScrollEnd, as for the platform's
 // scroll bar let go where nothing moves on.
 func (r *Ref) EndScrollDrag() {
+	if r.placed() {
+		if n := r.scroller(); n != nil {
+			n.scroll.appDragging = false
+			n.scroll.hasAppDragEnd = !n.scroll.Settled()
+			n.scroll.appDragEndSeq = n.scroll.Issued()
+		}
+	}
 	r.reportScrollDrag(driver.EventScrollDragEnd)
 	r.reportScrollDrag(driver.EventScrollEnd)
 }
@@ -1145,6 +1179,7 @@ func (r *Ref) reportScrollDrag(kind driver.EventKind) {
 		return
 	}
 	if n := r.scroller(); n != nil {
+		r.t.flushPendingScrollForPhase(n, kind)
 		r.t.dispatchScroll(n, driver.Event{Kind: kind, ID: n.id, Point: n.scroll.Offset})
 	}
 }
@@ -1155,18 +1190,16 @@ func (r *Ref) ScrollToEnd(animated bool) {
 	if !r.placed() {
 		return
 	}
+	r.t.cancelKeyEdge(r.scroller())
 	r.dropScrollBy()
 	if ln := r.n.list; ln != nil {
 		r.t.listCommand(ln, listCommand{pin: &listPin{end: true}, animated: animated})
 		return
 	}
-	if sc := r.n.scroll; sc != nil {
-		d := sc.config.Behavior.ContentInset
-		end := Point{X: max(sc.content.Width-r.n.frame.Size.Width+d.Right, -d.Left)}
-		if !sc.config.Horizontal {
-			end = Point{Y: max(sc.content.Height-r.n.frame.Size.Height+d.Bottom, -d.Top)}
+	if r.n.scroll != nil {
+		if end, ok := r.t.scrollEndOffset(r.n); ok {
+			r.t.scrollTo(r.n, end, animated)
 		}
-		r.t.scrollTo(r.n, end, animated)
 		return
 	}
 	if in := r.n.input; in != nil && in.config.Multiline {
@@ -1183,6 +1216,7 @@ func (r *Ref) ZoomTo(scale float32, center *Point, animated bool) {
 	if !r.placed() || r.n.scroll == nil {
 		return
 	}
+	r.t.cancelKeyEdge(r.n)
 	z := &driver.ZoomRequest{Scale: r.n.scroll.config.ClampZoom(zoomOr(scale, 1))}
 	if center != nil {
 		c := *center
@@ -1207,6 +1241,7 @@ func (r *Ref) ScrollToIndexAt(index int, viewPosition float32, viewOffset Points
 	if !r.placed() || r.n.list == nil {
 		return
 	}
+	r.t.cancelKeyEdge(r.scroller())
 	r.dropScrollBy()
 	r.t.listCommand(r.n.list, listCommand{pin: &listPin{index: max(index, 0), viewPosition: viewPosition, viewOffset: viewOffset},
 		animated: animated})

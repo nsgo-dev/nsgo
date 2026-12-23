@@ -101,6 +101,18 @@ func (t *tree) tab(back bool) {
 	t.setFocus(stops[i])
 }
 
+func isBareCtrlC(name string, mods driver.Modifiers) bool {
+	return name == "c" && mods.Control && !mods.Alt && !mods.Shift && !mods.Platform
+}
+
+func (t *tree) copyFieldSelection(v *view) {
+	if v.inputConfig().Masked {
+		return
+	}
+	from, to := driver.UTF16Offset(v.value, min(v.selection.Start, v.selection.End)), driver.UTF16Offset(v.value, max(v.selection.Start, v.selection.End))
+	t.copyText(v.value[from:to])
+}
+
 func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 	if t.overlay() {
 		t.overlayKey(name, text, mods)
@@ -113,7 +125,14 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 	} else {
 		v = nil
 	}
-	if id, taken := t.keyMatcher.Match(chordNames(name, mods), use, repeat, time.Now()); taken {
+	now := time.Now()
+	// Bare Ctrl+C copies a non-empty field selection before app shortcuts
+	// (such as interrupt bindings), unless completing a multi-stroke chord.
+	if v != nil && v.kind == driver.KindInput && v.selection.Start != v.selection.End && isBareCtrlC(name, mods) && !t.keyMatcher.Pending(now) {
+		t.copyFieldSelection(v)
+		return true
+	}
+	if id, taken := t.keyMatcher.Match(chordNames(name, mods), use, repeat, now); taken {
 		if id != 0 {
 			t.emit(driver.Event{Kind: driver.EventKey, Count: id})
 		}
@@ -193,13 +212,18 @@ func (t *tree) editKey(v *view, name, text string, mods driver.Modifiers) bool {
 		case "a":
 			t.selection(v, 0, length)
 			return true
-		case "c", "x":
-			if v.inputConfig().Masked {
+		case "c":
+			if v.selection.Start == v.selection.End {
+				return false
+			}
+			t.copyFieldSelection(v)
+			return true
+		case "x":
+			if v.selection.Start == v.selection.End {
 				return true
 			}
-			from, to := driver.UTF16Offset(v.value, min(v.selection.Start, v.selection.End)), driver.UTF16Offset(v.value, max(v.selection.Start, v.selection.End))
-			t.copyText(v.value[from:to])
-			if name == "x" {
+			t.copyFieldSelection(v)
+			if !v.inputConfig().Masked {
 				t.replace(v, "")
 			}
 			return true
@@ -405,15 +429,89 @@ func (t *tree) hover(p driver.Point, mods driver.Modifiers) {
 	}
 }
 
-func (t *tree) wheel(p, delta driver.Point) {
+func (t *tree) wheelAnswer(ev driver.Event) bool {
+	if t.dispatchWheel != nil {
+		return t.dispatchWheel(ev)
+	}
+	t.emit(ev)
+	return true
+}
+
+func clampScroll(v *view, p driver.Point) driver.Point {
+	inset := v.scrollConfig().Behavior.ContentInset
+	p.X = min(max(p.X, -inset.Left), max(-inset.Left, v.content.Width-v.frame.Size.Width+inset.Right))
+	p.Y = min(max(p.Y, -inset.Top), max(-inset.Top, v.content.Height-v.frame.Size.Height+inset.Bottom))
+	return p
+}
+
+// wheel dispatches a mouse wheel turn at page point p with scroll-offset delta
+// (positive scrolling right/down) and modifiers mods. It walks the hit path
+// within the active modal from innermost out: enabled EventWheel listeners see
+// the original unswapped delta (negated as content movement) and modifiers
+// first, stopping when one consumes the event, and otherwise falling through
+// to outer listeners and native scroll views (where Shift turns vertical
+// notches sideways and Control does not scroll regular scroll views).
+func (t *tree) wheel(p, delta driver.Point, mods driver.Modifiers) bool {
 	if t.overlay() {
-		return
+		return false
 	}
-	v := t.hit(p, func(v *view) bool { return v.kind == driver.KindScroll && !v.scrollConfig().Behavior.NoScroll })
-	if v != nil {
-		t.scrollTo(v, snapStep(v, delta))
-		t.emit(driver.Event{Kind: driver.EventScrollEnd, ID: v.id, Point: v.offset, Count: v.scrollCount, Value: 1})
+	top := t.topModal()
+	var visit func(*view, driver.Point) bool
+	visit = func(v *view, at driver.Point) bool {
+		if !visible(v) {
+			return false
+		}
+		st := t.styleOf(v)
+		if st.Opacity < .03 {
+			return false
+		}
+		local, ok := driver.IntoView(v.frame, st.Matrix(v.frame.Size), at)
+		if !ok {
+			return false
+		}
+		self, children := driver.ReachView(v.frame.Size, v.viewProps(), v.overflow, v.transformed, st.ClipPath(), local)
+		if (st.Clip || v.kind == driver.KindScroll) && !(driver.Bounds{Size: v.frame.Size}).Contains(local) {
+			children = false
+		}
+		if children {
+			for _, child := range slices.Backward(v.children) {
+				if visit(child, driver.Point{X: local.X + v.offset.X, Y: local.Y + v.offset.Y}) {
+					return true
+				}
+			}
+		}
+		if !self || (top != nil && !within(v, top)) {
+			return false
+		}
+		if enabled(v) && driver.TakesWheel(v.events, v.viewProps(), false) {
+			ev := driver.Event{
+				Kind:      driver.EventWheel,
+				ID:        v.id,
+				Point:     local,
+				Page:      p,
+				Delta:     driver.Point{X: -delta.X, Y: -delta.Y},
+				Phase:     driver.GestureChanged,
+				Modifiers: mods,
+			}
+			if t.wheelAnswer(ev) {
+				return true
+			}
+		}
+		if !mods.Control && v.kind == driver.KindScroll && !v.scrollConfig().Behavior.NoScroll {
+			sd := delta
+			if mods.Shift && sd.X == 0 && sd.Y != 0 {
+				sd.X, sd.Y = sd.Y, 0
+			}
+			target := clampScroll(v, snapStep(v, sd))
+			if target != v.offset {
+				t.scrollTo(v, target)
+				t.emit(driver.Event{Kind: driver.EventScrollEnd, ID: v.id, Point: v.offset, Count: v.scrollCount, Value: 1})
+				return true
+			}
+		}
+		return false
 	}
+	return visit(t.views[t.root], p)
 }
 
 func (t *tree) contextMenu(p driver.Point, mods driver.Modifiers) {

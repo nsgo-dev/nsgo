@@ -723,7 +723,6 @@ func main() {
 		t.Helper()
 		bin := filepath.Join(tmp, "app-"+strings.ReplaceAll(tags, ",", "_"))
 		cmd := exec.Command("go", "build", "-tags", tags, "-o", bin, mainFile)
-		cmd.Env = append(os.Environ(), "GOFLAGS=")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go build -tags %s: %v\n%s", tags, err, out)
 		}

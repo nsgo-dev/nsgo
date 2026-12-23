@@ -84,7 +84,7 @@ func TestActivityChecks(t *testing.T) {
 }
 
 func TestStartActivity(t *testing.T) {
-	_, err := StartActivity("delivery", ActivityContent{Title: "a"})
+	_, err := StartActivity("delivery", ActivityContent{Title: "a", LockScreen: Symbol{Name: "star", Effect: Bounce}})
 	switch runtime.GOOS {
 	case "darwin":
 		// Live Activities are iOS's alone.

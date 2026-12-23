@@ -1,6 +1,9 @@
 package plot
 
 import (
+	"math"
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -182,6 +185,236 @@ func reach(points []core.Point, curve Curve, height float32) float32 {
 	return over
 }
 
+// seg is one recorded segment of a screen-resolution reduced edge.
+type seg struct {
+	cubic  bool
+	c1, c2 core.Point
+	to     core.Point
+}
+
+func (s seg) record(d *core.Drawing) {
+	if s.cubic {
+		d.CubicTo(float32(s.c1.X), float32(s.c1.Y), float32(s.c2.X), float32(s.c2.Y), float32(s.to.X), float32(s.to.Y))
+		return
+	}
+	d.LineTo(float32(s.to.X), float32(s.to.Y))
+}
+
+func (s seg) recordBack(d *core.Drawing, from core.Point) {
+	if s.cubic {
+		d.CubicTo(float32(s.c2.X), float32(s.c2.Y), float32(s.c1.X), float32(s.c1.Y), float32(from.X), float32(from.Y))
+		return
+	}
+	d.LineTo(float32(from.X), float32(from.Y))
+}
+
+// reducedEdge holds the decimated segments of a dense edge and its precomputed
+// vertical extent (controls included) so reach() is O(1).
+type reducedEdge struct {
+	segs   []seg
+	extent [2]float32 // [minY, maxY]
+}
+
+// edge is the path a Line strokes or an Area fills along, decimated to the
+// screen's device pixel columns when dense and kept whole otherwise.
+type edge struct {
+	points  []core.Point
+	curve   Curve
+	reduced *reducedEdge
+}
+
+// lineEdges holds a series's top edge and optional band bottom edge.
+type lineEdges struct {
+	top    edge
+	bottom edge
+}
+
+func (e edge) isEmpty() bool { return len(e.points) == 0 }
+
+func (e edge) start() core.Point { return e.points[0] }
+
+func (e edge) end() core.Point { return e.points[len(e.points)-1] }
+
+func (e edge) trace(d *core.Drawing) {
+	if e.reduced == nil {
+		trace(d, e.points, e.curve)
+		return
+	}
+	for _, s := range e.reduced.segs {
+		s.record(d)
+	}
+}
+
+func (e edge) traceBack(d *core.Drawing) {
+	if e.reduced == nil {
+		traceBack(d, e.points, e.curve)
+		return
+	}
+	segs := e.reduced.segs
+	for i, seg := range slices.Backward(segs) {
+		from := e.points[0]
+		if i > 0 {
+			from = segs[i-1].to
+		}
+		seg.recordBack(d, from)
+	}
+}
+
+func (e edge) reach(height float32) float32 {
+	if e.reduced != nil {
+		return max(float32(0), -e.reduced.extent[0], e.reduced.extent[1]-height)
+	}
+	return reach(e.points, e.curve, height)
+}
+
+func (e edge) yBounds() (lo, hi float32, ok bool) {
+	if len(e.points) == 0 {
+		return 0, 0, false
+	}
+	if e.reduced != nil {
+		return e.reduced.extent[0], e.reduced.extent[1], true
+	}
+	lo, hi = float32(e.points[0].Y), float32(e.points[0].Y)
+	for _, q := range e.points[1:] {
+		y := float32(q.Y)
+		lo, hi = min(lo, y), max(hi, y)
+	}
+	return lo, hi, true
+}
+
+type keptPoint struct {
+	index  int
+	joined bool
+}
+
+// reducePoints returns the subset of indices in points (and lows, when non-empty)
+// that cover the same pixels at columns device columns per point, or nil when
+// the series is sparse or not monotonic along x.
+func reducePoints(points, lows []core.Point, columns float32) []keptPoint {
+	n := len(points)
+	if n < 3 || math.IsNaN(float64(columns)) || math.IsInf(float64(columns), 0) || columns <= 0 {
+		return nil
+	}
+	col := func(q core.Point) float64 { return math.Floor(float64(q.X) * float64(columns)) }
+	span := math.Abs(col(points[n-1])-col(points[0])) + 1
+	capPerCol := 4
+	if len(lows) > 0 {
+		capPerCol = 6
+	}
+	if float64(n) <= span*float64(capPerCol) {
+		return nil
+	}
+	rising := points[n-1].X >= points[0].X
+	for i := 1; i < n; i++ {
+		if rising {
+			if points[i].X < points[i-1].X {
+				return nil
+			}
+		} else {
+			if points[i].X > points[i-1].X {
+				return nil
+			}
+		}
+	}
+	est := min(int(span)*capPerCol, n)
+	kept := make([]keptPoint, 0, est)
+	for start := 0; start < n; {
+		at := col(points[start])
+		end := start
+		for end+1 < n && col(points[end+1]) == at {
+			end++
+		}
+		if end-start < capPerCol {
+			for i := start; i <= end; i++ {
+				kept = append(kept, keptPoint{index: i, joined: i > start})
+			}
+			start = end + 1
+			continue
+		}
+		var picksBuf [6]int
+		picks := picksBuf[:2]
+		picks[0], picks[1] = start, end
+		addExtremes := func(ys []core.Point) {
+			if len(ys) == 0 {
+				return
+			}
+			lo, hi := start, start
+			for i := start + 1; i <= end; i++ {
+				if ys[i].Y < ys[lo].Y {
+					lo = i
+				}
+				if ys[i].Y > ys[hi].Y {
+					hi = i
+				}
+			}
+			picks = append(picks, lo, hi)
+		}
+		addExtremes(points)
+		if len(lows) == n {
+			addExtremes(lows)
+		}
+		slices.Sort(picks)
+		last := -1
+		for _, idx := range picks {
+			if idx != last {
+				kept = append(kept, keptPoint{index: idx, joined: last >= 0})
+				last = idx
+			}
+		}
+		start = end + 1
+	}
+	if len(kept)*4 >= n*3 {
+		return nil
+	}
+	return kept
+}
+
+func buildReduced(points []core.Point, kept []keptPoint, curve Curve) *reducedEdge {
+	segs := make([]seg, 0, len(kept)*2)
+	n := len(points)
+	for i := 1; i < len(kept); i++ {
+		a, b, joined := kept[i-1].index, kept[i].index, kept[i].joined
+		p1, p2 := points[a], points[b]
+		switch {
+		case curve == CurveLinear || (curve == CurveNatural && joined):
+			segs = append(segs, seg{to: p2})
+		case curve == CurveStepAfter:
+			segs = append(segs, seg{to: core.Point{X: p2.X, Y: p1.Y}}, seg{to: p2})
+		default:
+			p0, p3 := points[max(a-1, 0)], points[min(b+1, n-1)]
+			c1 := core.Point{X: p1.X + (p2.X-p0.X)/6, Y: p1.Y + (p2.Y-p0.Y)/6}
+			c2 := core.Point{X: p2.X - (p3.X-p1.X)/6, Y: p2.Y - (p3.Y-p1.Y)/6}
+			segs = append(segs, seg{cubic: true, c1: c1, c2: c2, to: p2})
+		}
+	}
+	first := points[kept[0].index]
+	minY, maxY := float32(first.Y), float32(first.Y)
+	take := func(q core.Point) {
+		y := float32(q.Y)
+		minY, maxY = min(minY, y), max(maxY, y)
+	}
+	for _, s := range segs {
+		if s.cubic {
+			take(s.c1)
+			take(s.c2)
+		}
+		take(s.to)
+	}
+	return &reducedEdge{segs: segs, extent: [2]float32{minY, maxY}}
+}
+
+func buildEdges(points, lows []core.Point, curve Curve, columns float32) lineEdges {
+	kept := reducePoints(points, lows, columns)
+	makeEdge := func(pts []core.Point) edge {
+		e := edge{points: pts, curve: curve}
+		if len(kept) > 0 && len(pts) > 0 {
+			e.reduced = buildReduced(pts, kept, curve)
+		}
+		return e
+	}
+	return lineEdges{top: makeEdge(points), bottom: makeEdge(lows)}
+}
+
 // Line is a series of a Plot drawn as a line through its points, as
 // gpui-base's Line: one point per row with a value, placed by the plot's
 // scales, a smooth curve unless Curve says otherwise. It strokes with its
@@ -226,15 +459,20 @@ func (l Line) Render(cx *core.Scope) core.Node {
 	plot := plotOf(cx, "Line")
 	l.Curve = l.Curve.or(CurveNatural)
 	var series plotSeries
+	var edges *core.Memo[lineEdges]
 	if plot != nil {
 		series = newSeries(cx, plot, l.X, l.Y, nil, l.Scale)
 		series.join(cx, plot, func() (float64, bool) { return 0, false }, parts.Of(l.HoverDotClass, l.HoverDotStyle, l.HoverDotStyleFunc))
+		edges = series.edges(cx, plot, l.Curve)
 	}
 	bleed := func() float32 {
 		if plot == nil {
 			return strokeRoom
 		}
 		e, height := series.drawn.Get(), float32(plot.size.Get().Height)
+		if !e.moving {
+			return bleedPast(edges.Get().top.reach(height), height)
+		}
 		return bleedPast(max(reach(e.top, l.Curve, height), reach(e.wasTop, l.Curve, height)), height)
 	}
 	children := []core.Node{markCanvas(plot, bleed, part{}, func(d *core.Drawing, plot *plotState, b float32) {
@@ -249,10 +487,19 @@ func (l Line) Render(cx *core.Scope) core.Node {
 		t := series.progress(e)
 		plot.clip(d, b)
 		d.BeginPath()
-		plot.traced(d, true, l.Scale, func() {
-			startMoving(d, e.wasTop, e.top, t, false)
-			traceMoving(d, e.wasTop, e.top, t, l.Curve, false)
-		})
+		if t == nil {
+			top := edges.Get().top
+			start := top.start()
+			plot.traced(d, true, l.Scale, func() {
+				d.MoveTo(float32(start.X), float32(start.Y))
+				top.trace(d)
+			})
+		} else {
+			plot.traced(d, true, l.Scale, func() {
+				startMoving(d, e.wasTop, e.top, t, false)
+				traceMoving(d, e.wasTop, e.top, t, l.Curve, false)
+			})
+		}
 		d.Stroke()
 	})}
 	if l.Dot && plot != nil {

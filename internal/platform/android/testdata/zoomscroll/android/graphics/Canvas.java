@@ -1,9 +1,15 @@
 package android.graphics;
 
 public class Canvas {
+    public void drawRect(float left, float top, float right, float bottom, Paint paint) {}
+
     public void drawRoundRect(RectF rect, float rx, float ry, Paint paint) {}
 
     public int save() {
+        return 1;
+    }
+
+    public int saveLayer(float left, float top, float right, float bottom, Paint paint) {
         return 1;
     }
 

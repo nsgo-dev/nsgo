@@ -485,6 +485,12 @@ func TestTextDecorationsAndShadow(t *testing.T) {
 	if _, r := inked(img, img.Rect); r < 10 {
 		t.Errorf("a wavy red underline drew %d red pixels", r)
 	}
+	zigzag := driver.AttributedText{Text: "Zigzag", Style: driver.TextStyle{Font: driver.Font{Size: 20, Weight: 400}, Color: driver.RGB(0x000000),
+		Decoration: driver.TextDecorationUnderline, DecorationStyle: driver.DecorationZigzag, DecorationColor: red, DecorationThickness: 0.7}}
+	img, _ = render(t, &zigzag, driver.Size{Width: 90, Height: 30})
+	if _, r := inked(img, img.Rect); r < 10 {
+		t.Errorf("a sub-1pt zigzag red underline drew %d red pixels", r)
+	}
 	plain := driver.AttributedText{Text: "Shadow", Style: driver.TextStyle{Font: driver.Font{Size: 20, Weight: 400}, Color: driver.RGB(0xffffff)}}
 	img, _ = render(t, &plain, driver.Size{Width: 90, Height: 30})
 	if d, _ := inked(img, img.Rect); d != 0 {
@@ -1469,5 +1475,204 @@ func TestAntialiasedTextDrawsWithoutFontSmoothing(t *testing.T) {
 		Spans: []driver.TextSpan{{Start: 0, End: start, Style: style}, {Start: start, End: 2*start - 1, Style: plain}}})
 	if ml != l || mr >= r {
 		t.Errorf("a half antialiased text inks %d, %d, want %d and less than %d", ml, mr, l, r)
+	}
+}
+
+func TestCJKToLatinSelectionAndCaretContinuity(t *testing.T) {
+	cases := []struct {
+		name  string
+		text  string
+		style driver.TextStyle
+	}{
+		{
+			name:  "mixed CJK Latin 14.5pt default",
+			text:  "测试demo样本bug",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400}, Color: driver.RGB(0)},
+		},
+		{
+			name:  "mixed CJK Latin 14.5pt lh22",
+			text:  "测试demo样本bug",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400}, LineHeight: 22, Color: driver.RGB(0)},
+		},
+		{
+			name:  "mixed CJK Latin 14.5pt bold",
+			text:  "测试demo样本bug",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 700}, Color: driver.RGB(0)},
+		},
+		{
+			name:  "mixed CJK Latin 24pt",
+			text:  "测试demo样本bug",
+			style: driver.TextStyle{Font: driver.Font{Size: 24, Weight: 400}, Color: driver.RGB(0)},
+		},
+		{
+			name:  "mixed CJK Latin zh-Hans",
+			text:  "测试demo样本bug",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400, Language: "zh-Hans"}, Color: driver.RGB(0)},
+		},
+		{
+			name:  "mixed Japanese Latin ja",
+			text:  "テストdemoサンプルbug",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400, Language: "ja"}, Color: driver.RGB(0)},
+		},
+		{
+			name:  "CJK digits",
+			text:  "版本123测试",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400}, Color: driver.RGB(0)},
+		},
+		{
+			name:  "CJK ascii punctuation",
+			text:  "测试(demo)测试",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400}, Color: driver.RGB(0)},
+		},
+		{
+			name:  "Latin to CJK",
+			text:  "demo测试",
+			style: driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400}, Color: driver.RGB(0)},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l, lines := caretLayoutFor(t, tc.text, tc.style)
+			if len(lines) != 1 {
+				t.Fatalf("got %d lines, want 1", len(lines))
+			}
+			units := l.utf16Units()
+			rects := l.RangeRects(0, units, nil)
+			if len(rects) != 1 {
+				t.Fatalf("RangeRects(0, %d) returned %d rects %+v, want 1 continuous rect", units, len(rects), rects)
+			}
+			for off := 1; off < units; off++ {
+				up, okUp := l.CaretRect(driver.Caret{Offset: off, Affinity: driver.Upstream})
+				down, okDown := l.CaretRect(driver.Caret{Offset: off, Affinity: driver.Downstream})
+				if !okUp || !okDown {
+					t.Fatalf("offset %d: CaretRect ok=(%v, %v), want both true", off, okUp, okDown)
+				}
+				if diff := up.Origin.X - down.Origin.X; diff < -0.001 || diff > 0.001 {
+					t.Errorf("offset %d: CaretRect(Upstream).X=%v != CaretRect(Downstream).X=%v (diff=%v)",
+						off, up.Origin.X, down.Origin.X, diff)
+				}
+				left := l.RangeRects(0, off, nil)
+				right := l.RangeRects(off, units, nil)
+				if len(left) != 1 || len(right) != 1 {
+					t.Fatalf("offset %d: split ranges gave left=%+v right=%+v, want 1 rect each", off, left, right)
+				}
+				leftEnd := left[0].Origin.X + left[0].Size.Width
+				if gap := right[0].Origin.X - leftEnd; gap < -0.001 || gap > 0.001 {
+					t.Errorf("offset %d: gap %v between [0,%d) end %v and [%d,%d) start %v",
+						off, gap, off, leftEnd, off, units, right[0].Origin.X)
+				}
+			}
+		})
+	}
+
+	t.Run("BiDi CJK and Hebrew preserves split and full merge", func(t *testing.T) {
+		style := driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400}, Color: driver.RGB(0)}
+		l, _ := caretLayoutFor(t, "测试אבגdemo", style)
+		units := l.utf16Units()
+		if got := l.RangeRects(0, units, nil); len(got) != 1 {
+			t.Fatalf("full BiDi range = %+v, want 1 continuous rect", got)
+		}
+		// Selecting through the first Hebrew character leaves the remaining
+		// Hebrew characters visually between "测试" and that character, so
+		// RangeRects must stay split into 2 boxes.
+		if got := l.RangeRects(0, 3, nil); len(got) != 2 {
+			t.Fatalf("partial BiDi range [0,3) = %+v, want 2 boxes", got)
+		}
+	})
+
+	t.Run("ellipsized CJK to Latin keeps continuous highlight and background without bridging middle ellipsis", func(t *testing.T) {
+		style := driver.TextStyle{Font: driver.Font{Size: 14.5, Weight: 400}, Color: driver.RGB(0)}
+		red := driver.RGB(0xff0000)
+		text := "测试demo样本bug"
+		pFull := TextEngine{}.Prepare(&driver.AttributedText{Text: text, Style: style})
+		fullW := pFull.Measure(driver.Auto).Width
+		pFull.Release()
+
+		// Tail truncation keeping "测试demo…": selection and span background stay 1 box.
+		atTail := &driver.AttributedText{
+			Text: text, Style: style, MaxLines: 1, Ellipsize: driver.EllipsizeTail,
+			Spans: []driver.TextSpan{{
+				Start: 0, End: len(text), Style: style,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		_, lt := render(t, atTail, driver.Size{Width: fullW * 0.72, Height: 24})
+		if rects := lt.RangeRects(0, lt.utf16Units(), nil); len(rects) != 1 {
+			t.Fatalf("tail-ellipsized CJK+Latin RangeRects = %+v, want 1 continuous box", rects)
+		}
+		if len(lt.under) != 1 {
+			t.Fatalf("tail-ellipsized CJK+Latin background boxes = %+v, want 1 continuous box", lt.under)
+		}
+		up, _ := lt.CaretRect(driver.Caret{Offset: 2, Affinity: driver.Upstream})
+		down, _ := lt.CaretRect(driver.Caret{Offset: 2, Affinity: driver.Downstream})
+		if diff := up.Origin.X - down.Origin.X; diff < -0.001 || diff > 0.001 {
+			t.Errorf("tail-ellipsized offset 2: Upstream.X=%v != Downstream.X=%v", up.Origin.X, down.Origin.X)
+		}
+
+		// Middle truncation leaves an ellipsis between prefix and suffix:
+		// individual clusters before and after the ellipsis must not stretch across it.
+		atMid := &driver.AttributedText{
+			Text: text, Style: style, MaxLines: 1, Ellipsize: driver.EllipsizeMiddle,
+			Spans: []driver.TextSpan{{
+				Start: 0, End: len(text), Style: style,
+				Background: driver.TextBackground{Color: red},
+			}},
+		}
+		_, lm := render(t, atMid, driver.Size{Width: fullW * 0.6, Height: 24})
+		if len(lm.under) != 2 {
+			t.Fatalf("middle-ellipsized background boxes = %+v, want 2 around ellipsis", lm.under)
+		}
+		lines := lm.caretLines()
+		if len(lines) != 1 || len(lines[0].Clusters) < 2 {
+			t.Fatalf("middle-ellipsized caret lines = %+v, want 1 line with kept prefix and suffix", lines)
+		}
+		foundGap := false
+		for k := 1; k < len(lines[0].Clusters); k++ {
+			prev, cur := lines[0].Clusters[k-1], lines[0].Clusters[k]
+			if cur.Start > prev.End {
+				foundGap = true
+				if cur.Left-prev.Right < 4 {
+					t.Errorf("middle ellipsis gap between clusters %+v and %+v collapsed to %v", prev, cur, cur.Left-prev.Right)
+				}
+			}
+		}
+		if !foundGap {
+			t.Fatalf("middle-ellipsized clusters %+v missing omitted offset range", lines[0].Clusters)
+		}
+	})
+}
+
+func TestCloseInterRunGap(t *testing.T) {
+	// LTR consecutive runs close positive gap onto following run's leading edge.
+	prev := []driver.CaretCluster{{Start: 0, End: 1, Left: 0, Right: 14.5}, {Start: 1, End: 2, Left: 14.5, Right: 29}}
+	cur := []driver.CaretCluster{{Start: 2, End: 3, Left: 30.8125, Right: 39.5}}
+	closeInterRunGap(prev, cfRange{Location: 0, Length: 2}, cur, cfRange{Location: 2, Length: 1})
+	if cur[0].Left != 29 || prev[1].Right != 29 {
+		t.Fatalf("LTR gap close: prev=%+v cur=%+v, want cur[0].Left=29", prev, cur)
+	}
+
+	// RTL consecutive runs (prev is visually left with higher offsets) close
+	// positive gap onto following (visually left) run's leading (Right) edge.
+	rtlPrev := []driver.CaretCluster{{Start: 2, End: 3, Left: 0, Right: 10, RTL: true}}
+	rtlCur := []driver.CaretCluster{{Start: 1, End: 2, Left: 12, Right: 22, RTL: true}}
+	closeInterRunGap(rtlPrev, cfRange{Location: 2, Length: 1}, rtlCur, cfRange{Location: 1, Length: 1})
+	if rtlPrev[0].Right != 12 || rtlCur[0].Left != 12 {
+		t.Fatalf("RTL gap close: prev=%+v cur=%+v, want rtlPrev[0].Right=12", rtlPrev, rtlCur)
+	}
+
+	// Non-consecutive runs (e.g. middle ellipsis) and direction changes stay untouched.
+	gapPrev := []driver.CaretCluster{{Start: 0, End: 1, Left: 0, Right: 14.5}}
+	gapCur := []driver.CaretCluster{{Start: 8, End: 9, Left: 30, Right: 39}}
+	closeInterRunGap(gapPrev, cfRange{Location: 0, Length: 1}, gapCur, cfRange{Location: 8, Length: 1})
+	if gapCur[0].Left != 30 {
+		t.Fatalf("non-consecutive runs bridged: cur=%+v", gapCur)
+	}
+
+	bidiPrev := []driver.CaretCluster{{Start: 0, End: 2, Left: 0, Right: 29, RTL: false}}
+	bidiCur := []driver.CaretCluster{{Start: 2, End: 4, Left: 31, Right: 50, RTL: true}}
+	closeInterRunGap(bidiPrev, cfRange{Location: 0, Length: 2}, bidiCur, cfRange{Location: 2, Length: 2})
+	if bidiCur[0].Left != 31 || bidiPrev[0].Right != 29 {
+		t.Fatalf("BiDi boundary bridged: prev=%+v cur=%+v", bidiPrev, bidiCur)
 	}
 }

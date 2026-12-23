@@ -317,7 +317,7 @@ func (v *view) placeZoom(at driver.Point, z float64, showIndicator bool) {
 			v.updateOverlay()
 		})
 	}
-	if v.showEdges() {
+	if v.showEdges() || !s.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 	scrolled := sf.animator.Scroll(v.id, v.reported())
@@ -341,10 +341,12 @@ func (v *view) placeZoom(at driver.Point, z float64, showIndicator bool) {
 
 // applyOffset shows the offset as the container layer's translation from
 // its bounds: the pixels move without AppKit's geometry changing, which
-// commit then catches up with. A new zoom commits at once.
+// commit then catches up with. A new zoom or a scroll view holding an edited
+// (non-sink) input commits at once so AppKit's caret and IME geometry stay
+// aligned with the field.
 func (v *view) applyOffset() {
 	s := v.sc
-	if s.zoom != s.zoomed {
+	if s.zoom != s.zoomed || v.needsLiveBounds() {
 		v.commit()
 		return
 	}
@@ -362,17 +364,42 @@ func (v *view) applyOffset() {
 	}
 }
 
-// drawInputsInSight commits the offset while the translation shows a
-// text input where AppKit's geometry does not: AppKit draws a field's or
-// a text view's text only within the visible rect its bounds give, so
-// one the translation brings into sight would show without its text
-// until the commit.
+// needsLiveBounds reports whether scroll view v must move its container's
+// bounds live on every step rather than riding sublayerTransform: only when an
+// input inside v is currently being edited and is not an idle caretless
+// multiline keyboard sink (which draws no caret and commits scroll ancestors on
+// IME geometry queries or composition start).
+func (v *view) needsLiveBounds() bool {
+	if v.surface == nil || len(v.surface.inputs) == 0 {
+		return false
+	}
+	first := v.surface.firstResponder()
+	if first == 0 || !objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSTextView")) {
+		return false
+	}
+	in := pasteInput(first)
+	if in == nil {
+		return false
+	}
+	iv := views[in.field]
+	if iv == nil || !iv.inside(v) {
+		return false
+	}
+	return !in.isIdleSink()
+}
+
+// drawInputsInSight commits the offset once when the layer translation brings
+// a single-line NSTextField into sight beyond AppKit's last visible rect:
+// AppKit skips drawing a single-line field whose visibleRect was empty, so one
+// commit draws its backing store and subsequent scroll steps keep riding
+// sublayerTransform. Multiline text views lay out via
+// viewportBoundsForTextViewportLayoutController: without committing bounds.
 func (v *view) drawInputsInSight() {
 	if v.sc.shift == (driver.Point{}) {
 		return
 	}
 	for in := range v.surface.inputs {
-		if !in.inside(v) {
+		if in.input == nil || in.input.multiline || !in.inside(v) {
 			continue
 		}
 		part, ok := in.shownPart()
@@ -387,6 +414,14 @@ func (v *view) drawInputsInSight() {
 	}
 }
 
+// holds reports whether r holds b, give or take half a point.
+func holds(r apple.CGRect, b driver.Bounds) bool {
+	const slop = 0.5
+	return float64(b.Origin.X) >= r.Origin.X-slop && float64(b.Origin.Y) >= r.Origin.Y-slop &&
+		float64(b.Origin.X+b.Size.Width) <= r.Origin.X+r.Size.Width+slop &&
+		float64(b.Origin.Y+b.Size.Height) <= r.Origin.Y+r.Size.Height+slop
+}
+
 // inside reports whether v is in scroll view sc's content.
 func (v *view) inside(sc *view) bool {
 	for n := v.up; n != nil; n = n.up {
@@ -395,14 +430,6 @@ func (v *view) inside(sc *view) bool {
 		}
 	}
 	return false
-}
-
-// holds reports whether r holds b, give or take half a point.
-func holds(r apple.CGRect, b driver.Bounds) bool {
-	const slop = 0.5
-	return float64(b.Origin.X) >= r.Origin.X-slop && float64(b.Origin.Y) >= r.Origin.Y-slop &&
-		float64(b.Origin.X+b.Size.Width) <= r.Origin.X+r.Size.Width+slop &&
-		float64(b.Origin.Y+b.Size.Height) <= r.Origin.Y+r.Size.Height+slop
 }
 
 // armCommit commits the offset to the container's bounds commitDelay
@@ -852,6 +879,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 	}
 	s.report = s.report || in != old || c.Zooms() != zoomed
 	apple.WithoutAnimation(v.applyOffset)
+	v.pinSticky()
 	v.setRefreshing(c.Refreshing && !c.Horizontal)
 	// A refresh in progress keeps the room of the indicator now showing.
 	if c.Behavior.RefreshIndicator != indicator && s.refreshing && !c.Horizontal && !(s.phase.kind == wheeling && s.phase.gesture) &&
@@ -880,7 +908,7 @@ func (v *view) setContent(size driver.Size) {
 		v.tickOn()
 	}
 	v.updateOverlay()
-	if v.showEdges() {
+	if v.showEdges() || !v.sc.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 }
@@ -935,7 +963,11 @@ func (v *view) scrollTo(p driver.Point, animated bool) {
 	} else if animated && !draggingVirtual {
 		v.animateTo(to, scrollbar.Animation, false, true)
 	} else {
+		moved := v.pos() != to
 		v.moveTo(to)
+		if moved {
+			v.scrollEnded()
+		}
 	}
 	v.reportScroll()
 }
@@ -1052,12 +1084,197 @@ func (v *view) wheelDelta(dx, dy driver.Points) driver.Points {
 	return dy
 }
 
+// keyScroll scrolls the innermost scroll view around the focused view (or under
+// the pointer / window center) that can move in the key's direction. Vertical
+// Home and End on non-zooming scroll views are delegated to core before moving
+// so destination rows and the scroll command mount together in one batch.
+func (s *surface) keyScroll(event objc.ID) bool {
+	flags := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
+	code := objc.Send[uint16](event, sel("keyCode"))
+	horizontal, m, ok := scrollbar.MacOSKeyMove(code, flags.Shift, flags.Platform, flags.Alt, flags.Control)
+	if !ok {
+		return false
+	}
+	first := s.firstResponder()
+	var from *view
+	if first != 0 && first != s.native && first != s.window {
+		v := views[first]
+		if v == nil || v.surface != s || v.input != nil || v.web != nil {
+			// A text input, hosted web view, or another surface owns the keys.
+			return false
+		}
+		from = v
+	}
+	sign := driver.Points(m.Sign())
+	dx, dy := driver.Points(0), sign
+	if horizontal {
+		dx, dy = sign, 0
+	}
+	target := s.keyScrollTargetFrom(from, horizontal, dx, dy)
+	if target == nil {
+		loc := objc.Send[apple.CGPoint](s.window, sel("mouseLocationOutsideOfEventStream"))
+		frame := objc.Send[apple.CGRect](s.native, selBounds)
+		inView := objc.Send[apple.CGPoint](s.native, sel("convertPoint:fromView:"), loc, objc.ID(0))
+		if inView.X < 0 || inView.Y < 0 || inView.X >= frame.Size.Width || inView.Y >= frame.Size.Height {
+			loc = objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: frame.Size.Width / 2, Y: frame.Size.Height / 2}, objc.ID(0))
+		}
+		hit := s.hitTestAt(loc, true)
+		if hit != 0 {
+			target = s.keyScrollTargetFrom(views[hit], horizontal, dx, dy)
+		}
+	}
+	if target == nil {
+		return false
+	}
+	v := target
+	zooms := v.zooms()
+	axisHoriz := v.sc.config.Horizontal
+	if zooms {
+		axisHoriz = horizontal
+	}
+	var base, lo, hi, vp driver.Points
+	if zooms {
+		lo, hi = v.axisLimits(axisHoriz, v.sc.zoom)
+		if axisHoriz {
+			base, vp = v.sc.at.X, v.frame.Size.Width
+		} else {
+			base, vp = v.sc.at.Y, v.frame.Size.Height
+		}
+	} else {
+		lo, hi = v.limits()
+		base = v.pos()
+		if v.sc.phase.kind == easing {
+			base = v.sc.phase.to
+		}
+		vp = v.viewport()
+	}
+	scrollbar.DesktopKeyScroll(scrollbar.DesktopKeyScrollHost{
+		Horizontal:   axisHoriz,
+		Zooms:        zooms,
+		ReduceMotion: s.env.ReduceMotion,
+		Base:         base,
+		Viewport:     vp,
+		Lo:           lo,
+		Hi:           hi,
+		Interrupt:    func() { v.interrupt() },
+		MoveTo: func(to driver.Points) bool {
+			if zooms {
+				at := v.sc.at
+				if axisHoriz {
+					at.X = to
+				} else {
+					at.Y = to
+				}
+				at = v.clampAt(at, v.sc.zoom)
+				moved := at != v.sc.at
+				v.moveZoom(at, v.sc.zoom)
+				return moved
+			}
+			moved := v.pos() != to
+			v.moveTo(to)
+			return moved
+		},
+		AnimateTo: func(to driver.Points, d time.Duration) {
+			if zooms {
+				at := v.sc.at
+				if axisHoriz {
+					at.X = to
+				} else {
+					at.Y = to
+				}
+				v.panTo(v.clampAt(at, v.sc.zoom), true)
+				return
+			}
+			v.animateTo(to, d, false, true)
+		},
+		Rest:   func() { v.scrollEnded() },
+		Report: func() { v.reportScroll() },
+		KeyScrolled: func(move driver.KeyMove, postMove bool) {
+			if s.engine != nil {
+				s.engine.Dispatch(driver.Event{
+					Kind:     driver.EventKeyScroll,
+					ID:       v.id,
+					Index:    move.Kind,
+					Value:    move.Delta,
+					Finished: postMove,
+				})
+			}
+		},
+	}, m, false)
+	return true
+}
+
+func (s *surface) keyScrollTargetFrom(from *view, horizontal bool, dx, dy driver.Points) *view {
+	var chain []*view
+	for v := from; v != nil; v = v.up {
+		if s.alive(v) && v.canScroll(dx, dy) {
+			chain = append(chain, v)
+		}
+	}
+	for _, v := range chain {
+		if v.sc.config.Horizontal == horizontal || v.zooms() {
+			return v
+		}
+	}
+	if len(chain) > 0 {
+		return chain[0]
+	}
+	return nil
+}
+
 func (v *view) pinSticky() {
 	v.sc.sticky.Pin(v.sc.at, v.sc.config.Horizontal, v.surface.animator, v.surface.placeSticky)
 }
 
 func (v *view) setSticky(cells []driver.StickyCell) {
+	pinned := make(map[driver.NodeID]bool)
+	for _, c := range cells {
+		if c.Pinned {
+			pinned[c.Cell] = true
+		}
+	}
+	// Return previously lifted pinned bars that are no longer pinned back
+	// into v.content.
+	for _, old := range v.sc.sticky {
+		if old.Pinned && !pinned[old.Cell] {
+			if child := v.surface.viewOf(old.Cell); child != nil && child.pinnedBar && child.up == v {
+				child.pinnedBar = false
+				apple.Msg(v.content, selAddSubview, uintptr(child.native))
+				if child.framed {
+					child.place(child.frame)
+				}
+			}
+		}
+	}
+	// Lift pinned built-in scroll bar hosts out of v.content into v.native
+	// so they stay pinned in viewport coordinates without sublayerTransform
+	// drift and are never masked by v.content's FadingEdge / EdgeEffects.
+	for _, c := range cells {
+		if !c.Pinned {
+			continue
+		}
+		if child := v.surface.viewOf(c.Cell); child != nil && child.up == v && !child.pinnedBar {
+			child.pinnedBar = true
+			child.shift = driver.Point{}
+			if v.sc.overlay != 0 {
+				const below = ^uintptr(0) // NSWindowBelow (-1)
+				apple.Msg(v.native, selAddSubviewPositioned, uintptr(child.native), below, uintptr(v.sc.overlay))
+			} else {
+				apple.Msg(v.native, selAddSubview, uintptr(child.native))
+			}
+			if child.framed {
+				child.place(child.frame)
+			}
+		}
+	}
 	v.surface.stickyBound.Replace(v, v.id, &v.sc.sticky, cells, v.surface.placeSticky, (*view).pinSticky)
+	var nodes []uint32
+	for _, c := range cells {
+		if c.Node != 0 {
+			nodes = append(nodes, c.Node)
+		}
+	}
+	v.surface.animator.BindSticky(v.id, nodes)
 }
 
 func (s *surface) repinBound() {
@@ -1070,10 +1287,15 @@ func (s *surface) repinBound() {
 }
 
 func (s *surface) placeSticky(id driver.NodeID, shift driver.Point) {
-	if v := s.viewOf(id); v != nil && shift != v.shift {
-		v.shift = shift
-		if v.framed {
-			v.place(v.frame)
+	if v := s.viewOf(id); v != nil {
+		if v.pinnedBar {
+			shift = driver.Point{}
+		}
+		if shift != v.shift {
+			v.shift = shift
+			if v.framed {
+				v.place(v.frame)
+			}
 		}
 	}
 }

@@ -154,7 +154,11 @@ func (v *rv) moveParagraphEnd(dir int, extend bool) {
 		r = sel.ToPos()
 	}
 	if !r.Parent().InlineContent() {
-		return
+		pos, ok := nonTextHead(st.Doc, sel, dir, extend)
+		if !ok {
+			return
+		}
+		r = st.Doc.Resolve(pos)
 	}
 	target := r.Start(r.Depth)
 	if dir > 0 {
@@ -235,11 +239,36 @@ func (v *rv) killRange(from, to int, prepend bool) {
 	v.s.Dispatch(tr)
 }
 
+func (v *rv) killSelection(prepend bool) {
+	st := v.s.State()
+	sel := st.Selection
+	if sel.Empty() {
+		return
+	}
+	var slice *Slice
+	if _, ok := sel.(*TextSelection); ok {
+		slice = st.Doc.Slice(sel.From(), sel.To(), false)
+	} else {
+		slice = sel.Content()
+	}
+	tr := st.Tr().DeleteSelection().ScrollIntoView()
+	if !tr.DocChanged() && !tr.SelectionSet() {
+		return
+	}
+	if tr.DocChanged() {
+		tr.SetMeta(killPartMeta, killPart{slice, prepend})
+	}
+	tr.Origin = OriginInput
+	CloseHistory(tr)
+	v.s.Dispatch(tr)
+}
+
 func (v *rv) killToParagraphEnd() {
 	st := v.s.State()
 	sel := st.Selection
 	from, toPos := sel.From(), sel.ToPos()
 	if !toPos.Parent().InlineContent() {
+		v.killSelection(false)
 		return
 	}
 	to := toPos.End(toPos.Depth)
@@ -258,6 +287,7 @@ func (v *rv) killToParagraphStart() {
 	sel := st.Selection
 	fromPos, to := sel.FromPos(), sel.To()
 	if !fromPos.Parent().InlineContent() {
+		v.killSelection(true)
 		return
 	}
 	from := fromPos.Start(fromPos.Depth)
@@ -270,7 +300,7 @@ func (v *rv) killToLineEnd() {
 	st := v.s.State()
 	sel := st.Selection
 	if !sel.Empty() {
-		v.killRange(sel.From(), sel.To(), false)
+		v.killSelection(false)
 		return
 	}
 	head := sel.Head()
@@ -287,7 +317,7 @@ func (v *rv) killToLineStart() {
 	st := v.s.State()
 	sel := st.Selection
 	if !sel.Empty() {
-		v.killRange(sel.From(), sel.To(), true)
+		v.killSelection(true)
 		return
 	}
 	head := sel.Head()

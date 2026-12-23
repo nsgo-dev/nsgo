@@ -43,6 +43,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 - Selalu lewat `go tool nsgo`, jangan langsung `go vet` atau `go test`.
 - Periksa platform yang disentuh perubahan dalam satu perintah: `check -target web,android -jobs 2`. CI memeriksa setiap target.
+- Secara lokal, `check` dan `test` hanya membangun untuk mesin ini; build untuk target dan kombinasi tag lain, seperti milik tes tautan dan pemeriksaan klien dev, berjalan di CI. Setel `NSGO_FULL_MATRIX=1` untuk menjalankannya juga.
 - Di repositori ini, `check` memeriksa format `gofmt` pada berkas Go yang dilacak Git dan menjalankan `go fix -diff`. Gunakan versi Go dalam `go.mod`.
 - Tes backend HarmonyOS dan mini program berjalan di bawah WebAssembly:
 

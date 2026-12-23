@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
 func webPublicFixture(t *testing.T, web string) *project {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"nsgo.yaml": "name: Public\nversion: 1.0.0\n" + web,
@@ -37,6 +39,7 @@ func webPublicFixture(t *testing.T, web string) *project {
 }
 
 func TestWebPublicPackagedFiles(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	p := webPublicFixture(t, "")
 	p.Release = true
 	out := p.packageDir("web")
@@ -71,6 +74,7 @@ func TestWebPublicPackagedFiles(t *testing.T) {
 }
 
 func TestWebPublicDevHTTP(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	p := webPublicFixture(t, "web:\n  base: /app/\n  public: assets/site\n")
 	site := filepath.Join(p.Dir, "assets", "site")
 	writeFiles(t, p.Dir, map[string]string{"public/ignored.txt": "wrong directory"})
@@ -141,6 +145,7 @@ func TestWebPublicDevHTTP(t *testing.T) {
 }
 
 func TestWebPublicGeneratedCollisions(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	p := webPublicFixture(t, "web:\n  offline: true\n")
 	p.Release = true
 	writeFiles(t, p.Dir, map[string]string{

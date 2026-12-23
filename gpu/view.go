@@ -35,7 +35,13 @@ type ViewProps struct {
 	OnReady func(dev *Device)
 	// OnFrame, when set, runs on every display frame via RequestAnimationFrame
 	// once the device is ready and not suspended, submitting commands off-commit with zero UI view-tree commits per frame.
+	// When OnDemand is true, OnFrame runs only once on ready, resize, resume,
+	// and each coalesced Device.Waker().Wake() call instead of every display refresh.
 	OnFrame func(frame *Frame)
+	// OnDemand, when true, pauses the continuous display-refresh loop for
+	// OnFrame and renders frames only when ready, resized, resumed, or woken
+	// from any goroutine via Device.Waker().Wake().
+	OnDemand bool
 	// OnResize runs when the drawable size in physical pixels changes.
 	OnResize func(width, height int)
 	// OnDeviceLost runs if the underlying GPU context or device is lost; all
@@ -111,6 +117,7 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 		suspended bool
 		everReady bool
 		wasLost   bool
+		wstate    = &wakerState{}
 	)
 
 	stopLoop := func() {
@@ -120,17 +127,73 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 		}
 	}
 
+	var requestDemandFrame func(dev *Device)
+	requestDemandFrame = func(dev *Device) {
+		if props.OnFrame == nil || dev == nil || activeDev != dev || suspended || !dev.alive() || dev.IsSuspended() || cx.Disposed() {
+			return
+		}
+		if stopFrame != nil {
+			return
+		}
+		var tick func(at time.Time)
+		tick = func(at time.Time) {
+			stopFrame = nil
+			if activeDev != dev || !dev.alive() || suspended || dev.IsSuspended() || cx.Disposed() {
+				return
+			}
+			wstate.dirty.Store(false)
+			f := dev.BeginFrame(at)
+			if !lastAt.IsZero() && at.After(lastAt) {
+				f.delta = at.Sub(lastAt)
+			}
+			lastAt = at
+			props.OnFrame(f)
+			dev.EndFrame(f)
+			if activeDev == dev && dev.alive() && !suspended && !dev.IsSuspended() && !cx.Disposed() && wstate.dirty.Load() {
+				stopFrame = cx.RequestAnimationFrame(tick)
+			}
+		}
+		cx.Run(func() {
+			stopFrame = cx.RequestAnimationFrame(tick)
+		})
+	}
+
+	wstate.post = cx.Post
+	wstate.onWake = func() {
+		wstate.posted.Store(false)
+		if wstate.closed.Load() || cx.Disposed() {
+			return
+		}
+		if !wstate.dirty.Load() {
+			return
+		}
+		if activeDev == nil || !activeDev.alive() || suspended || activeDev.IsSuspended() {
+			return
+		}
+		if props.OnDemand {
+			requestDemandFrame(activeDev)
+		} else if stopFrame == nil && props.OnFrame != nil {
+			requestDemandFrame(activeDev)
+		}
+	}
+
 	startLoop := func(dev *Device) {
 		stopLoop()
 		if props.OnFrame == nil || dev == nil || suspended || !dev.alive() {
 			return
 		}
 		lastAt = time.Time{}
+		if props.OnDemand {
+			requestDemandFrame(dev)
+			return
+		}
 		var tick func(at time.Time)
 		tick = func(at time.Time) {
+			stopFrame = nil
 			if activeDev != dev || !dev.alive() || suspended || dev.IsSuspended() || cx.Disposed() {
 				return
 			}
+			wstate.dirty.Store(false)
 			f := dev.BeginFrame(at)
 			if !lastAt.IsZero() && at.After(lastAt) {
 				f.delta = at.Sub(lastAt)
@@ -179,6 +242,8 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 	})
 
 	cx.Cleanup(func() {
+		wstate.closed.Store(true)
+		wstate.gen.Add(1)
 		stopLoop()
 		if activeDev != nil {
 			activeDev.invalidate(LostDestroyed, "view unmounted")
@@ -246,6 +311,9 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 				dev.surfaceDepth = props.DepthFormat
 				dev.cache = props.PipelineCache
 				dev.onError = props.OnError
+				wgen := wstate.gen.Add(1)
+				wstate.dirty.Store(false)
+				dev.waker = &Waker{state: wstate, gen: wgen}
 				if suspended {
 					dev.setSuspended(true)
 				}
@@ -276,8 +344,13 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 				if props.OnResize != nil {
 					props.OnResize(ev.Width, ev.Height)
 				}
+				if props.OnDemand && activeDev != nil && !suspended && activeDev.alive() {
+					requestDemandFrame(activeDev)
+				}
 
 			case driver.GPUEventDeviceLost:
+				wstate.gen.Add(1)
+				wstate.dirty.Store(false)
 				stopLoop()
 				wasLost = true
 				if activeDev != nil && (ev.Generation == 0 || activeDev.generation == ev.Generation) {

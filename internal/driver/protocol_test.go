@@ -199,6 +199,7 @@ func TestItemSpecsExhaustive(t *testing.T) {
 		"Share":            {NewShareItem(1, &ShareRequest{}), func(m MountItem) bool { return m.Share() != nil }},
 		"Surface":          {NewOpenSurfaceItem(&SurfaceConfig{ID: 1}), func(m MountItem) bool { return m.Surface() != nil }},
 		"Tray":             {NewTrayItem(&TrayConfig{ID: 1}), func(m MountItem) bool { return m.Tray() != nil }},
+		"TrayMenu":         {MountItem{Kind: ItemTrayMenu, Count: 1, Payload: &TrayMenu{Tray: &TrayConfig{ID: 1}, Menu: []MenuEntry{{Label: "Quit"}}}}, func(m MountItem) bool { return m.TrayMenu() != nil && m.TrayMenu().Tray.ID == 1 }},
 		"UpdatePreference": {NewUpdatePreferenceItem(&UpdatePreference{}), func(m MountItem) bool { return m.UpdatePreference() != nil }},
 		"Update":           {NewUpdateCheckItem(1, false, &UpdateRequest{}), func(m MountItem) bool { return m.Update() != nil }},
 		"RenderDrawing":    {NewRenderDrawingItem(1, &RenderDrawingRequest{}), func(m MountItem) bool { return m.RenderDrawing() != nil }},

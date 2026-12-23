@@ -16,7 +16,7 @@ func TestMiniProgramBackendBuildGating(t *testing.T) {
 	list := func(pkg, tags string) (files, deps []string) {
 		t.Helper()
 		cmd := exec.Command("go", "list", "-tags="+tags, "-json=GoFiles,Deps", pkg)
-		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOFLAGS=")
+		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("go list -tags=%s %s: %v\n%s", tags, pkg, err, out)

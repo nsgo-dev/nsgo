@@ -132,3 +132,80 @@ func TestDeviceLostBackoffProgressionAndReset(t *testing.T) {
 		t.Fatalf("first failure after reset: delay = %v, want 0", got)
 	}
 }
+
+func TestSwapFailureClassificationAndRetryBudget(t *testing.T) {
+	for _, hr := range []uint32{
+		d2dHRErrRecreateTarget,
+		dxgiHRErrDeviceRemoved,
+		dxgiHRErrDeviceReset,
+		dxgiHRErrDeviceHung,
+		dxgiHRErrDriverInternalError,
+	} {
+		if got := classifySwapHR(uintptr(hr)); got != swapFailureDeviceLost {
+			t.Errorf("classifySwapHR(0x%x) = %v, want swapFailureDeviceLost", hr, got)
+		}
+		if isTransientRecoverableHR(uintptr(hr)) {
+			t.Errorf("isTransientRecoverableHR(0x%x) = true, want false", hr)
+		}
+	}
+
+	for _, hr := range []uint32{
+		winHRErrOutOfMemory,
+		dxgiHRErrNotCurrentlyAvailable,
+		dxgiHRErrModeChangeInProgress,
+	} {
+		if got := classifySwapHR(uintptr(hr)); got != swapFailureTransient {
+			t.Errorf("classifySwapHR(0x%x) = %v, want swapFailureTransient", hr, got)
+		}
+		// Sign-extended 64-bit HRESULT must classify identically.
+		signExt := uintptr(int64(int32(hr)))
+		if got := classifySwapHR(signExt); got != swapFailureTransient {
+			t.Errorf("classifySwapHR(sign-ext 0x%x) = %v, want swapFailureTransient", hr, got)
+		}
+		if got := classifySwapErr(hrError{what: "swap", hr: hr}); got != swapFailureTransient {
+			t.Errorf("classifySwapErr(0x%x) = %v, want swapFailureTransient", hr, got)
+		}
+	}
+
+	for _, hr := range []uint32{
+		0x80004005, // E_FAIL
+		0x80070057, // E_INVALIDARG
+		0x887A0001, // DXGI_ERROR_INVALID_CALL
+		0x887A000A, // DXGI_ERROR_WAS_STILL_DRAWING
+		0x887A0026, // DXGI_ERROR_ACCESS_LOST
+	} {
+		if got := classifySwapHR(uintptr(hr)); got != swapFailurePermanent {
+			t.Errorf("classifySwapHR(0x%x) = %v, want swapFailurePermanent", hr, got)
+		}
+	}
+
+	var total time.Duration
+	for _, d := range swapRetryDelays {
+		total += d
+	}
+	if total < 2*time.Second {
+		t.Fatalf("bounded swap retry budget %v must span a ~2 s GPU TDR", total)
+	}
+
+	var st swapRetryState
+	for i, want := range swapRetryDelays {
+		got, ok := st.nextDelay()
+		if !ok || got != want {
+			t.Fatalf("attempt %d: nextDelay = (%v, %v), want (%v, true)", i, got, ok, want)
+		}
+		if !st.armed || st.pending != (want > 0) {
+			t.Fatalf("attempt %d: state = %+v", i, st)
+		}
+		st.disarm()
+	}
+	if !st.exhausted() {
+		t.Fatal("expected retry state to be exhausted after consuming all slots")
+	}
+	if d, ok := st.nextDelay(); ok || d != 0 || st.armed || st.pending {
+		t.Fatalf("after exhaustion: nextDelay = (%v, %v), state = %+v", d, ok, st)
+	}
+	st.reset()
+	if st.exhausted() || st.attempts != 0 {
+		t.Fatalf("after reset: state = %+v", st)
+	}
+}

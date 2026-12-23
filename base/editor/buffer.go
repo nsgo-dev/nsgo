@@ -65,6 +65,102 @@ func mapThrough(changes []change, p pos, before bool) pos {
 	return p
 }
 
+// changeMapper carries many positions through one batch of changes in
+// O(log E) per lookup when changes are in the descending non-overlapping
+// order buffer.apply produces, falling back to mapThrough otherwise.
+type changeMapper struct {
+	changes  []change
+	asc      []change
+	newStart []pos
+	newEnd   []pos
+}
+
+func newChangeMapper(changes []change) changeMapper {
+	m := changeMapper{changes: changes}
+	n := len(changes)
+	if n <= 4 {
+		return m
+	}
+	for i := 1; i < n; i++ {
+		if changes[i-1].from.less(changes[i].oldEnd) {
+			return m
+		}
+	}
+	asc := make([]change, n)
+	newStart := make([]pos, n)
+	newEnd := make([]pos, n)
+	for i := range n {
+		c := changes[n-1-i]
+		asc[i] = c
+		var start pos
+		if i == 0 {
+			start = c.from
+		} else {
+			prevOld := asc[i-1].oldEnd
+			prevNew := newEnd[i-1]
+			if c.from.line == prevOld.line {
+				start = pos{prevNew.line, prevNew.col + c.from.col - prevOld.col}
+			} else {
+				start = pos{c.from.line + prevNew.line - prevOld.line, c.from.col}
+			}
+		}
+		var end pos
+		if c.newEnd.line == c.from.line {
+			end = pos{start.line, start.col + c.newEnd.col - c.from.col}
+		} else {
+			end = pos{start.line + c.newEnd.line - c.from.line, c.newEnd.col}
+		}
+		newStart[i] = start
+		newEnd[i] = end
+	}
+	m.asc = asc
+	m.newStart = newStart
+	m.newEnd = newEnd
+	return m
+}
+
+func (m changeMapper) mapPos(p pos, before bool) pos {
+	if len(m.asc) == 0 {
+		return mapThrough(m.changes, p, before)
+	}
+	n := len(m.asc)
+	var idx int
+	if before {
+		// Last change with asc[idx].from < p.
+		idx = sort.Search(n, func(i int) bool { return !m.asc[i].from.less(p) }) - 1
+	} else {
+		// Last change with asc[idx].from <= p.
+		idx = sort.Search(n, func(i int) bool { return p.less(m.asc[i].from) }) - 1
+	}
+	if idx < 0 {
+		return p
+	}
+	c := m.asc[idx]
+	if before && (p.less(c.oldEnd) || (p == c.oldEnd && c.newEnd == c.from)) {
+		cur := c.from
+		for idx > 0 && m.asc[idx-1].oldEnd == cur {
+			prev := m.asc[idx-1]
+			if prev.from == prev.oldEnd {
+				idx--
+			} else if prev.newEnd == prev.from {
+				cur = prev.from
+				idx--
+			} else {
+				break
+			}
+		}
+		return m.newStart[idx]
+	}
+	if p.less(c.oldEnd) {
+		return m.newEnd[idx]
+	}
+	end := m.newEnd[idx]
+	if p.line == c.oldEnd.line {
+		return pos{end.line, end.col + p.col - c.oldEnd.col}
+	}
+	return pos{p.line + end.line - c.oldEnd.line, p.col}
+}
+
 // editKind groups undo steps: runs of typing at one place, or of
 // deleting, merge into one step.
 type editKind uint8
@@ -330,9 +426,10 @@ func rebaseSels(changes []change, sels []selection) []selection {
 	if len(sels) == 0 {
 		return sels
 	}
+	cm := newChangeMapper(changes)
 	out := make([]selection, len(sels))
 	for i, sel := range sels {
-		out[i] = selection{anchor: mapThrough(changes, sel.anchor, false), head: mapThrough(changes, sel.head, false), goal: -1}
+		out[i] = selection{anchor: cm.mapPos(sel.anchor, false), head: cm.mapPos(sel.head, false), goal: -1}
 	}
 	return out
 }

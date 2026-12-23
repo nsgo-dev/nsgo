@@ -28,6 +28,6 @@ func NotifyKeyboardFrameForTest(frame core.Bounds) {
 		value := objc.ID(apple.Class("NSValue")).Send(sel("valueWithCGRect:"), screen)
 		info := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), value, apple.Global(uikitPath, "UIKeyboardFrameEndUserInfoKey"))
 		note := objc.ID(apple.Class("NSNotification")).Send(sel("notificationWithName:object:userInfo:"), apple.Global(uikitPath, "UIKeyboardWillChangeFrameNotification"), objc.ID(0), info)
-		runner.keyboardMoved(note, frame.Size.Width <= 0 || frame.Size.Height <= 0)
+		runner.keyboardChanged(note, false, frame.Size.Width <= 0 || frame.Size.Height <= 0)
 	})
 }

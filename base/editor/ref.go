@@ -97,9 +97,10 @@ func (e *ed) applyEdits(edits []Edit, recorded bool) {
 		}
 		// A caret goes after what is inserted at it; a selection grows over
 		// what is inserted at its ends.
+		cm := newChangeMapper(changes)
 		next := make([]selection, len(e.st.sels))
 		for i, sel := range e.st.sels {
-			start, end := mapThrough(changes, sel.start(), !sel.empty()), mapThrough(changes, sel.end(), false)
+			start, end := cm.mapPos(sel.start(), !sel.empty()), cm.mapPos(sel.end(), false)
 			if sel.head.less(sel.anchor) {
 				start, end = end, start
 			}
@@ -377,16 +378,17 @@ func (e *ed) charAt(pt core.Point) (pos, bool) {
 	if pt.X < 0 || row < 0 || row >= e.st.disp.count() {
 		return pos{}, false
 	}
-	d := e.st.disp.row(row, e.st.r())
+	r := e.st.r()
+	d := e.st.disp.row(row, r)
 	if d.block != nil {
 		return pos{}, false
 	}
 	near := e.posAt(pt)
-	shapes := e.shapesIn(d.line)
+	l := r.line(d.line)
+	shapes, inlays := e.shapesIn(d.line), e.inlaysIn(d.line)
 	// A press on inlays is on no character.
-	cw, base := e.lineCharW(d.line), e.colAtEdge(d.line, d.start, edgeStart)
-	xStart := pad + float32(e.colAtEdge(d.line, near.col, edgeStart)-base)*cw
-	xChar := pad + float32(e.colAtEdge(d.line, near.col, edgeChar)-base)*cw
+	xStart := e.rowXAt(row, d, l, shapes, inlays, near.col, edgeStart)
+	xChar := e.rowXAt(row, d, l, shapes, inlays, near.col, edgeChar)
 	if xStart <= float32(pt.X) && float32(pt.X) < xChar {
 		return near, false
 	}

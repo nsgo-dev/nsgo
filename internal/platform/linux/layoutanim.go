@@ -18,11 +18,10 @@ type layoutAnim struct {
 	move      *driver.LayoutMotion // nil while the frame stands
 	moveStart time.Time
 
-	fade       *driver.LayoutTransition // nil once the view is in
-	fadeStart  time.Time
-	out        bool    // leaving: the view is dying
-	presenting bool    // modal entrance: reports EventModalShown when finished
-	shownPart  float64 // how much of the view shows, 0 to 1
+	fade       *driver.LayoutPhase // nil once the view is in
+	out        bool                // leaving: the view is dying
+	presenting bool                // modal entrance: reports EventModalShown when finished
+	shownPart  float64             // how much of the view shows, 0 to 1
 }
 
 // layoutBatch is what applying a commit with a LayoutAnimation keeps.
@@ -51,7 +50,7 @@ func (v *view) shownFrame() driver.Bounds {
 
 // layoutOpacity is what appearing or leaving multiplies v's opacity by.
 func (v *view) layoutOpacity() float32 {
-	if l := v.layout; l != nil && l.fade != nil && l.fade.Property == driver.LayoutOpacity {
+	if l := v.layout; l != nil && l.fade != nil && l.fade.Transition().Property == driver.LayoutOpacity {
 		return float32(min(max(l.shownPart, 0), 1))
 	}
 	return 1
@@ -59,7 +58,7 @@ func (v *view) layoutOpacity() float32 {
 
 // layoutScale is how much appearing or leaving scales v.
 func (v *view) layoutScale() float32 {
-	if l := v.layout; l != nil && l.fade != nil && l.fade.Property == driver.LayoutScale {
+	if l := v.layout; l != nil && l.fade != nil && l.fade.Transition().Property == driver.LayoutScale {
 		// GSK cannot invert a zero scale, which picking needs.
 		return float32(max(l.shownPart, 1e-3))
 	}
@@ -96,7 +95,8 @@ func (w *window) present(v *view) {
 		l.move, l.moveStart, l.presenting = &lm, now, true
 	case driver.ModalFade:
 		l := w.layoutOf(v)
-		l.fade, l.fadeStart, l.out, l.shownPart, l.presenting = &modalFade, now, false, 0, true
+		ph := driver.StartLayoutPhase(modalFade, w.monotonic(now))
+		l.fade, l.out, l.shownPart, l.presenting = &ph, false, 0, true
 	default:
 		if w.engine != nil {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventModalShown, ID: v.id})
@@ -162,7 +162,8 @@ func (w *window) inserted(v, parent *view, lb *layoutBatch) {
 		return
 	}
 	l := w.layoutOf(v)
-	l.fade, l.fadeStart, l.out, l.shownPart = lb.anim.Create, lb.at, false, 0
+	ph := driver.StartLayoutPhase(*lb.anim.Create, w.monotonic(lb.at))
+	l.fade, l.out, l.shownPart = &ph, false, 0
 	w.moved(v)
 	w.redrawCanvasesUnder(v)
 }
@@ -229,7 +230,8 @@ func (w *window) retire(v *view, lb *layoutBatch) {
 	w.retireInner(v)
 	gtkWidgetSetCanTarget(v.widget, 0)
 	l := w.layoutOf(v)
-	l.fade, l.fadeStart, l.out = lb.anim.Delete, lb.at, true
+	ph := driver.StartLayoutPhase(*lb.anim.Delete, w.monotonic(lb.at))
+	l.fade, l.out = &ph, true
 }
 
 // retireInner deletes v, a view leaving or inside one, keeping what it
@@ -299,7 +301,8 @@ func (w *window) dropLayout(v *view) {
 
 // stepLayout moves the layout animations to now, and reports whether any
 // still runs.
-func (w *window) stepLayout(now time.Time) bool {
+func (w *window) stepLayout(now time.Time, displayFrame bool) bool {
+	nowDur := w.monotonic(now)
 	live := w.layouts[:0]
 	for _, v := range w.layouts {
 		l := v.layout
@@ -309,7 +312,12 @@ func (w *window) stepLayout(now time.Time) bool {
 		inv := invalidateNone
 		if l.move != nil {
 			old := l.move.Shown()
-			_, done := l.move.Step(w.monotonic(now))
+			var done bool
+			if displayFrame {
+				_, done = l.move.StepFrame(nowDur)
+			} else {
+				_, done = l.move.Step(nowDur)
+			}
 			if done {
 				l.move = nil
 			}
@@ -320,8 +328,14 @@ func (w *window) stepLayout(now time.Time) bool {
 			}
 		}
 		if l.fade != nil {
-			prop := l.fade.Property
-			p, done := l.fade.At(now.Sub(l.fadeStart))
+			prop := l.fade.Transition().Property
+			var p float64
+			var done bool
+			if displayFrame {
+				p, done = l.fade.StepFrame(nowDur)
+			} else {
+				p, done = l.fade.Step(nowDur)
+			}
 			if l.out {
 				l.shownPart = 1 - p
 				if done {

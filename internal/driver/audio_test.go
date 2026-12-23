@@ -3,6 +3,7 @@ package driver
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 func TestAudioType(t *testing.T) {
@@ -50,6 +51,51 @@ func TestAudioPanGains(t *testing.T) {
 		l, r := AudioPanGains(tc.pan)
 		if math.Abs(float64(l-tc.left)) > 1e-6 || math.Abs(float64(r-tc.right)) > 1e-6 {
 			t.Errorf("AudioPanGains(%v) = (%v, %v), want (%v, %v)", tc.pan, l, r, tc.left, tc.right)
+		}
+	}
+}
+
+// TestAudioLoopFrames keeps a sound's loop region inside its buffer of 48000 frames a second as a player's loop is kept inside its track: zero values, a start at or past the end, and an end at or before the start or at or past the end fall back to the buffer's start and end.
+func TestAudioLoopFrames(t *testing.T) {
+	const total, rate = 48000, 48000
+	for _, c := range []struct {
+		start, end time.Duration
+		from, to   int
+	}{
+		{0, 0, 0, total},
+		{0, 500 * time.Millisecond, 0, 24000},
+		{250 * time.Millisecond, 750 * time.Millisecond, 12000, 36000},
+		{250 * time.Millisecond, 0, 12000, total},
+		{250 * time.Millisecond, 250 * time.Millisecond, 12000, total},
+		{250 * time.Millisecond, 100 * time.Millisecond, 12000, total},
+		{250 * time.Millisecond, time.Second, 12000, total},
+		{250 * time.Millisecond, 2 * time.Second, 12000, total},
+		{time.Second, 500 * time.Millisecond, 0, 24000},
+		{-time.Second, -time.Second, 0, total},
+		// A region shorter than a frame rounds to none and loops the rest of the buffer.
+		{250 * time.Millisecond, 250*time.Millisecond + time.Microsecond, 12000, total},
+		{time.Hour, time.Hour + time.Second, 0, total},
+	} {
+		if from, to := AudioLoopFrames(c.start, c.end, total, rate); from != c.from || to != c.to {
+			t.Errorf("AudioLoopFrames(%v, %v) = %d, %d, want %d, %d", c.start, c.end, from, to, c.from, c.to)
+		}
+	}
+}
+
+// TestAudioLoopAt plays a loop from 0 through its first pass, then around its region.
+func TestAudioLoopAt(t *testing.T) {
+	for _, c := range []struct{ pos, start, end, want float64 }{
+		{0.1, 0.25, 0.75, 0.1},
+		{0.5, 0.25, 0.75, 0.5},
+		{0.75, 0.25, 0.75, 0.25},
+		{1.1, 0.25, 0.75, 0.6},
+		{1.6, 0, 0.5, 0.1},
+		{36000, 12000, 36000, 12000},
+		{36000 + 24000*3 + 7, 12000, 36000, 12007},
+		{2, 0.5, 0.5, 0.5},
+	} {
+		if got := AudioLoopAt(c.pos, c.start, c.end); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("AudioLoopAt(%v, %v, %v) = %v, want %v", c.pos, c.start, c.end, got, c.want)
 		}
 	}
 }

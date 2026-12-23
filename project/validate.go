@@ -76,6 +76,20 @@ var (
 	}
 
 	linuxReservedCategories = []string{"Screensaver", "TrayIcon", "Applet", "Shell"}
+
+	linuxDesktopKeyPattern = regexp.MustCompile(`^[A-Za-z0-9-]+(?:\[[A-Za-z0-9_@.-]+\])?$`)
+
+	linuxDesktopReservedKeys = []string{
+		"Type",
+		"Name",
+		"Exec",
+		"Icon",
+		"Terminal",
+		"MimeType",
+		"StartupWMClass",
+		"Categories",
+		"X-Flatpak",
+	}
 )
 
 // AppleVersion parses a 1-to-3-part numeric Apple OS version string.
@@ -228,6 +242,29 @@ func ValidateLinuxMaintainer(field, maintainer string) error {
 		return (unicode.IsControl(r) && r != '\t') || r == '\u2028' || r == '\u2029'
 	}) >= 0 {
 		return fmt.Errorf("%s %q contains a control character, which would add fields to the packages' metadata", field, maintainer)
+	}
+	return nil
+}
+
+// ValidateLinuxDesktop checks linux.desktop keys and values: each key must
+// match the freedesktop Desktop Entry key grammar, must not override a key
+// NSGo emits itself (including localized variants), and values must contain no
+// control characters or line breaks.
+func ValidateLinuxDesktop(entries map[string]string) error {
+	for _, key := range slices.Sorted(maps.Keys(entries)) {
+		if !linuxDesktopKeyPattern.MatchString(key) {
+			return fmt.Errorf("linux.desktop: key %q is not a valid freedesktop Desktop Entry key", key)
+		}
+		base, _, _ := strings.Cut(key, "[")
+		if slices.Contains(linuxDesktopReservedKeys, base) {
+			return fmt.Errorf("linux.desktop: key %q is managed by NSGo", key)
+		}
+		value := entries[key]
+		if strings.IndexFunc(value, func(r rune) bool {
+			return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+		}) >= 0 {
+			return fmt.Errorf("linux.desktop.%s: value %q contains a control character or line break", key, value)
+		}
 	}
 	return nil
 }

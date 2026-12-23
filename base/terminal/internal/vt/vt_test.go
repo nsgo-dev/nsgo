@@ -261,7 +261,38 @@ func TestSelection(t *testing.T) {
 	if text, _ := term.SelectionText(); text != "hello world\nsecond" {
 		t.Errorf("all = %q", text)
 	}
+	if cur, ok := term.Selection(); !ok || cur != all || cur.Rectangle() {
+		t.Errorf("Selection() = %+v, %v", cur, ok)
+	}
+	aEnd, bEnd := all.Ends()
+	x0, y0, ok0 := term.ScreenPoint(aEnd)
+	x1, y1, ok1 := term.ScreenPoint(bEnd)
+	if !ok0 || !ok1 || x0 != 0 || y0 != 0 || y1 < 1 || x1 < 5 {
+		t.Errorf("ScreenPoint = (%d,%d,%v) .. (%d,%d,%v)", x0, y0, ok0, x1, y1, ok1)
+	}
+	// Extending to the same end cell is a no-op that does not re-dirty a clean RenderState.
+	rs, err := NewRenderState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs.Free()
+	if err := rs.Update(term); err != nil {
+		t.Fatal(err)
+	}
+	rs.Clean()
+	if !term.ExtendSelection(*bEnd) {
+		t.Fatal("ExtendSelection returned false")
+	}
+	if err := rs.Update(term); err != nil {
+		t.Fatal(err)
+	}
+	if rs.Dirty() != Clean {
+		t.Errorf("unchanged ExtendSelection dirtied RenderState: %v", rs.Dirty())
+	}
 	term.SetSelection(nil)
+	if _, ok := term.Selection(); ok {
+		t.Error("Selection() still ok after clearing")
+	}
 	if _, ok := term.SelectionText(); ok {
 		t.Error("selection after clearing it")
 	}

@@ -44,6 +44,22 @@ func TestExpand(t *testing.T) {
 	}
 }
 
+func TestDevNames(t *testing.T) {
+	names := DevNames()
+	if len(names) == 0 {
+		t.Fatal("DevNames is empty")
+	}
+	for i, name := range names {
+		if slices.Contains(names[:i], name) {
+			t.Errorf("DevNames names %q twice", name)
+		}
+	}
+	names[0] = "changed"
+	if DevNames()[0] == "changed" {
+		t.Fatal("DevNames returned the table itself")
+	}
+}
+
 func TestMiniGameLimits(t *testing.T) {
 	want := map[string]MiniGamePackageLimits{
 		"wechat":          {Main: 4 << 20, Total: 30 << 20, Subpackage: 0},

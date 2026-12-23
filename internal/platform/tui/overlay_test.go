@@ -206,3 +206,72 @@ func TestCellPopupMenuKeepsOnScreen(t *testing.T) {
 		t.Fatalf("menu off screen:\n%s", screenText(g))
 	}
 }
+
+func TestNarrowTerminalAlertsMenusAndGridSurvive(t *testing.T) {
+	// Alerts and sheets across every width from 1 to 22 columns and short heights
+	// must fit completely inside the viewport and never panic.
+	for _, sheet := range []bool{false, true} {
+		for width := 1; width <= 22; width++ {
+			for _, height := range []int{1, 2, 3, 5, 9} {
+				tr, _ := fixture()
+				tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemAlert, Payload: &driver.AlertConfig{
+					ID: 1, Title: "Confirm deletion", Message: "This cannot be undone.", Sheet: sheet, Cancelable: true,
+					Actions: []driver.AlertAction{{Label: "Delete", Role: driver.AlertDestructive}, {Label: "Cancel", Role: driver.AlertCancel}},
+				}}}})
+				a := tr.alerts[0]
+				l := a.layout(width, height)
+				if l.box.x < 0 || l.box.y < 0 || l.box.x+l.box.w > width || l.box.y+l.box.h > height {
+					t.Fatalf("sheet=%v %dx%d: box %+v overflows screen", sheet, width, height, l.box)
+				}
+				g := tr.render(width, height)
+				if g.width != width || g.height != height {
+					t.Fatalf("grid size = %dx%d, want %dx%d", g.width, g.height, width, height)
+				}
+				tr.mouseDown(cellPoint(0, 0), driver.Modifiers{})
+				tr.mouseUp(cellPoint(0, 0), driver.Modifiers{})
+			}
+		}
+	}
+
+	// Popup menus with separators, checkmarks, submenus and shortcuts survive 1..15 columns.
+	menu := []driver.MenuEntry{
+		{ID: 1, Label: "Open", Shortcut: "mod+o"},
+		{Separator: true},
+		{ID: 2, Label: "Check", Checkable: true, Checked: true},
+		{ID: 3, Label: "Sub", Items: []driver.MenuEntry{{ID: 31, Label: "Leaf"}}},
+	}
+	for width := 1; width <= 15; width++ {
+		for _, height := range []int{1, 2, 3, 5} {
+			tr, _ := fixture()
+			tr.render(width, height)
+			tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemPopupMenu, Count: 1, Point: cellPoint(0, 0), Payload: menu}}})
+			if l := tr.menu.levels[0]; l.box.x < 0 || l.box.y < 0 || l.box.x+l.box.w > width || l.box.y+l.box.h > height {
+				t.Fatalf("menu %dx%d: box %+v overflows screen", width, height, l.box)
+			}
+			_ = tr.render(width, height)
+		}
+	}
+
+	// Wide hosted alternative label and focused input cursor in 1..4 column grids must not panic.
+	tr, _ := contentTree(driver.KindWeb, driver.Size{Width: 160, Height: 48}, driver.MountItem{Kind: driver.ItemAccessibilityLabel, ID: 2, Value: "Wide Hosted View"})
+	for width := 1; width <= 4; width++ {
+		_ = tr.render(width, 2)
+	}
+	tr2, _ := fixture()
+	v := tr2.views[2]
+	tr2.setFocus(v)
+	tr2.pasteText(v, "abcdefghij")
+	g := tr2.render(1, 1)
+	if g.cursorX >= g.width || g.cursorY >= g.height {
+		t.Fatalf("cursor (%d, %d) escaped 1x1 grid", g.cursorX, g.cursorY)
+	}
+	// Wide glyphs rendered into a 1x1 grid must not panic.
+	wideText := (textEngine{}).Prepare(&driver.AttributedText{Text: "界界"}).Layout(driver.Size{Width: 32})
+	tr2.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 5, View: driver.KindText},
+		{Kind: driver.ItemInsert, ID: 5, Parent: 1},
+		{Kind: driver.ItemFrame, ID: 5, Frame: driver.Bounds{Size: driver.Size{Width: 32, Height: 16}}},
+		{Kind: driver.ItemText, ID: 5, Text: &driver.TextContent{Layout: wideText}},
+	}})
+	_ = tr2.render(1, 1)
+}

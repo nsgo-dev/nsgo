@@ -132,7 +132,7 @@ Packages import only downward, which `internal/moduletest/layering_test.go` chec
 - Targets name an OS and an architecture (`macos_arm64`, `windows_x64`). Universal macOS apps and dual-ABI Android App Bundles combine their architecture builds in one package.
 - Plugins, Go tools the app's module pins and its `nsgo.yaml` enables, join `build`, `dev`, `check` and `test` ([plugins](docs/architecture/tool.md#plugins)), such as nsgo-tsx's, which compiles an app's TSX ahead into its package, so the tool links none of it.
 - A package's catalogs compile to Go committed beside them, so apps parse no catalog and `go build` needs no tool.
-- Desktop installers are written in Go: Linux packages, the native Windows setup and uninstaller, and disk images' layouts, with `hdiutil` for the image ([installers](docs/architecture/tool.md#installers)).
+- Desktop installers are written in Go: Linux packages, the native Windows setup and uninstaller, and macOS disk images ([installers](docs/architecture/tool.md#installers)).
 
 ## Core flows
 

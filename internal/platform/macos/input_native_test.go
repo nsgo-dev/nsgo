@@ -299,6 +299,14 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 			syncMain(func() {
 				v := viewByTestID("sink")
 				e := v.input.editor()
+				if objc.Send[bool](e, sel("isContinuousSpellCheckingEnabled")) {
+					rectErr = fmt.Errorf("HideCaret sink unexpectedly enabled continuous spell checking")
+					return
+				}
+				if !objc.Send[bool](e, sel("isAutomaticSpellingCorrectionEnabled")) {
+					rectErr = fmt.Errorf("HideCaret sink with NoAutoCorrect=false disabled automatic spelling correction")
+					return
+				}
 				e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
 					apple.NSString(message), apple.NSRange{Location: n}, apple.NSRange{Location: nsNotFound})
 				e.Send(sel("scrollRangeToVisible:"), apple.NSRange{Location: n})

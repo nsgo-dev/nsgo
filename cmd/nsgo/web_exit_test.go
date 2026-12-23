@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // exitApp is a js/wasm program that draws its first frame through the loader's shown, then returns from main, exits with 3, or panics in a js callback the page calls, as its --nsgo-case flag says.
@@ -39,6 +41,7 @@ func main() {
 
 // TestWebLoaderReportsExitAndPanic runs a real Go program through nsgo.js and Go's wasm_exec.js, and checks that onPanic and onExit, from the mount options or the host module, hear its panic and exit codes, and that without them the console and the launch screen behave as before.
 func TestWebLoaderReportsExitAndPanic(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a js/wasm program")
 	}
@@ -68,7 +71,7 @@ export function onExit(code) { globalThis.events.push(["exit", code]); }
 	}
 	build := exec.CommandContext(ctx, "go", "build", "-o", "app.wasm", ".")
 	build.Dir = dir
-	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=")
+	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS="+goFlagsWith())
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

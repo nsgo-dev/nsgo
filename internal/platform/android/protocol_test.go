@@ -883,7 +883,7 @@ func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 		},
 	}
 	var w writer
-	writeScrollConfig(&w, cfg)
+	writeScrollConfig(&w, cfg, false)
 	r := reader{w.buf}
 	// Skip header fields up to HeaderInset to verify full stream alignment.
 	_, _, _ = r.byte(), r.byte(), r.byte() // flags
@@ -926,6 +926,18 @@ func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 	}
 	if len(r.buf) != 0 {
 		t.Fatalf("%d unexpected trailing bytes", len(r.buf))
+	}
+
+	// With capScrollFadingAndPin enabled, FadingEdge.Start and FadingEdge.End follow barLeft.
+	cfg.Behavior.FadingEdge = driver.FadingEdge{Start: 12, End: 24}
+	var w2 writer
+	writeScrollConfig(&w2, cfg, true)
+	if len(w2.buf) != len(w.buf)+8 {
+		t.Fatalf("fading edge config len = %d, want %d", len(w2.buf), len(w.buf)+8)
+	}
+	tail := reader{w2.buf[len(w.buf):]}
+	if fs, fe := tail.points(), tail.points(); fs != 12 || fe != 24 {
+		t.Fatalf("fading edge = (%v, %v), want (12, 24)", fs, fe)
 	}
 }
 
@@ -1405,5 +1417,30 @@ func TestWriteViewPropsSendsTheHighlight(t *testing.T) {
 		if !bytes.Contains(w.buf, be(c.want)) || c.set != c.want && bytes.Contains(w.buf, be(c.set)) {
 			t.Errorf("props of %08x do not send its highlight %08x", uint32(c.set), uint32(c.want))
 		}
+	}
+}
+
+func TestWriteDecorationZigzagAndSubPointThickness(t *testing.T) {
+	st := driver.TextStyle{
+		Decoration:          driver.TextDecorationUnderline,
+		DecorationStyle:     driver.DecorationZigzag,
+		DecorationColor:     driver.RGB(0xdd2222),
+		DecorationThickness: 0.7,
+		UnderlineOffset:     driver.Pt(2),
+	}
+	var w writer
+	writeDecoration(&w, &st)
+	r := reader{w.buf}
+	if got := driver.TextDecorationStyle(r.byte()); got != driver.DecorationZigzag || byte(got) != 6 {
+		t.Fatalf("decoration style = %d, want %d (DECORATION_ZIGZAG)", got, driver.DecorationZigzag)
+	}
+	if got := driver.Color(r.u32()); got != driver.RGB(0xdd2222) {
+		t.Fatalf("decoration color = %#x, want %#x", uint32(got), uint32(driver.RGB(0xdd2222)))
+	}
+	if got := r.points(); got != 0.7 {
+		t.Fatalf("decoration thickness = %v, want 0.7", got)
+	}
+	if got := r.points(); got != 2 {
+		t.Fatalf("underline offset = %v, want 2", got)
 	}
 }

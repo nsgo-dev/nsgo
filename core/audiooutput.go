@@ -168,11 +168,11 @@ func (cx *Scope) NewAudioOutput(conf AudioOutputConfig) (*AudioOutput, error) {
 	}
 	render := conf.Render
 	if conf.Channels == 2 {
-		st := cx.rt.audioState()
+		rt := cx.rt
 		orig := conf.Render
 		render = func(buf []float32) int {
 			n := orig(buf)
-			if st.mono.Load() {
+			if rt.audioMono.Load() {
 				limit := min(n*2, len(buf))
 				for i := 0; i+1 < limit; i += 2 {
 					m := 0.5 * (buf[i] + buf[i+1])

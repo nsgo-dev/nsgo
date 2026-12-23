@@ -26,6 +26,8 @@ type SoundVoice struct {
 	StartAt time.Time
 	// Loop repeats this playback until its Playback or the sound stops, or the sound closes.
 	Loop bool
+	// LoopStart and LoopEnd are the part of the sound a looping playback repeats, such as a looping effect up to the padding an AAC or MP3 encoder added after it: the first pass plays from the start to LoopEnd, and each after it from LoopStart. Zero repeats the whole sound; a LoopStart at or past its end loops from its start, and a LoopEnd at or before LoopStart or at or past its end loops at its end. Android's SoundPool cannot loop a part and repeats the whole sound.
+	LoopStart, LoopEnd time.Duration
 	// Muted starts the playback at zero volume, which its Playback's SetVolume can raise.
 	Muted bool
 }
@@ -254,8 +256,7 @@ type audioState struct {
 	// sounds and players are what the platform may report of, by ID.
 	sounds  map[uint32]*soundBuffer
 	players map[uint32]*AudioPlayer
-	// mono mixes sounds, players and pull PCM outputs down to mono across the engine; monoTrees tracks which surfaces have been synced.
-	mono      atomic.Bool
+	// monoTrees tracks which surfaces have been synced with runtime.audioMono.
 	monoTrees map[*Tree]bool
 	// observed tracks which surfaces have been asked to report system audio events.
 	observed map[*Tree]bool
@@ -314,8 +315,8 @@ func (cx *Scope) SetAudioMonoOutput(on bool) {
 	if cx == nil || cx.rt == nil || cx.denied(serviceAudio, "") {
 		return
 	}
+	cx.rt.audioMono.Store(on)
 	st := cx.rt.audioState()
-	st.mono.Store(on)
 	if t := cx.tree(); t != nil && Untracked(cx, cx.Env().CanPlayAudio) {
 		st.sendMono(t, on)
 	}
@@ -326,11 +327,19 @@ func (cx *Scope) SetAudioMonoOutput(on bool) {
 	}
 }
 
+// AudioMonoOutput implements audio.MonoOutput: it reports whether the engine's audio output is mono.
+func (cx *Scope) AudioMonoOutput() bool {
+	if cx == nil || cx.rt == nil || cx.denied(serviceAudio, "") {
+		return false
+	}
+	return cx.rt.audioMono.Load()
+}
+
 func (st *audioState) syncMono(t *Tree) {
 	if t == nil || t.root.Disposed() {
 		return
 	}
-	on := st.mono.Load()
+	on := st.rt.audioMono.Load()
 	sent, ok := st.monoTrees[t]
 	if !ok {
 		if st.monoTrees == nil {
@@ -1004,7 +1013,7 @@ func (s *Sound) Play(v SoundVoice) *Playback {
 		}
 		b.playbacks[p.id] = p
 	}
-	req := driver.AudioRequest{Command: driver.AudioPlay, Playback: p.id, Volume: volume, Rate: rate, Pan: pan, StartAt: v.StartAt, Loop: v.Loop,
+	req := driver.AudioRequest{Command: driver.AudioPlay, Playback: p.id, Volume: volume, Rate: rate, Pan: pan, StartAt: v.StartAt, Loop: v.Loop, LoopStart: v.LoopStart, LoopEnd: v.LoopEnd,
 		MaxPlaybacks: b.rt.audioState().limits.MaxPlaybacks, Restricted: b.key.restricted}
 	if b.evicted || b.reloading {
 		if b.evicted {

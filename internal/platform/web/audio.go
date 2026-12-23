@@ -48,9 +48,11 @@ type webSoundVoice struct {
 	ended                        js.Func
 	volume, rate, pan            float32
 	loop                         bool
-	startedAt, offset            float64
-	pendingDelay                 float64
-	paused                       bool
+	// loopStart and loopEnd are the region a looping voice repeats, in seconds of its buffer.
+	loopStart, loopEnd float64
+	startedAt, offset  float64
+	pendingDelay       float64
+	paused             bool
 	// restricted marks a playback of a scope held to core.Access, which counts against driver.MaxSoundVoices among the restricted voices whatever the engine's limit.
 	restricted bool
 }
@@ -442,16 +444,14 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 		a.endVoice(a.voices[evict], true)
 	}
 	source, gain := a.output.Call("createBufferSource"), a.output.Call("createGain")
-	source.Set("buffer", sound.buffer)
-	// A looping source repeats the whole decoded buffer and fires onended only once stopped.
-	source.Set("loop", r.Loop)
-	source.Get("playbackRate").Set("value", r.Rate)
-	gain.Get("gain").Set("value", r.Volume)
-	source.Call("connect", gain)
 	voice := &webSoundVoice{
 		sound: id, playback: r.Playback, buffer: sound.buffer, source: source, gain: gain,
 		volume: r.Volume, rate: r.Rate, pan: r.Pan, loop: r.Loop, restricted: r.Restricted,
 	}
+	voice.loopStart, voice.loopEnd = loopRegion(sound.buffer, r.LoopStart, r.LoopEnd)
+	voice.setSource(source)
+	gain.Get("gain").Set("value", r.Volume)
+	source.Call("connect", gain)
 	dest := a.destination()
 	// Browsers without StereoPannerNode play every voice centered.
 	if a.output.Get("createStereoPanner").Type() == js.TypeFunction {
@@ -511,14 +511,36 @@ func (a *webAudio) outputLatency() time.Duration {
 	return time.Duration(seconds * float64(time.Second))
 }
 
+// loopRegion is the region of buffer a looping voice repeats, in seconds: from start to end as driver.AudioLoopFrames keeps them inside it.
+func loopRegion(buffer js.Value, start, end time.Duration) (float64, float64) {
+	rate := buffer.Get("sampleRate").Float()
+	if !(rate > 0) {
+		return 0, buffer.Get("duration").Float()
+	}
+	from, to := driver.AudioLoopFrames(start, end, buffer.Get("length").Int(), int(rate))
+	return float64(from) / rate, float64(to) / rate
+}
+
+// setSource plays the voice's buffer on source, a new AudioBufferSourceNode, repeating its region when it loops. The region is set whole, as a loopStart with a loopEnd of 0 would loop the whole buffer from 0.
+func (v *webSoundVoice) setSource(source js.Value) {
+	source.Set("buffer", v.buffer)
+	// A looping source fires onended only once stopped.
+	source.Set("loop", v.loop)
+	if v.loop {
+		source.Set("loopStart", v.loopStart)
+		source.Set("loopEnd", v.loopEnd)
+	}
+	source.Get("playbackRate").Set("value", v.rate)
+}
+
 func (v *webSoundVoice) position(now float64) float64 {
 	if v.paused || now <= v.startedAt {
 		return v.offset
 	}
 	pos := v.offset + (now-v.startedAt)*float64(v.rate)
 	dur := v.buffer.Get("duration").Float()
-	if v.loop && dur > 0 {
-		return math.Mod(pos, dur)
+	if v.loop && v.loopEnd > v.loopStart {
+		return driver.AudioLoopAt(pos, v.loopStart, v.loopEnd)
 	}
 	if dur > 0 && pos > dur {
 		return dur
@@ -568,9 +590,7 @@ func (a *webAudio) resumeVoice(voice *webSoundVoice) {
 		return
 	}
 	source := a.output.Call("createBufferSource")
-	source.Set("buffer", voice.buffer)
-	source.Set("loop", voice.loop)
-	source.Get("playbackRate").Set("value", voice.rate)
+	voice.setSource(source)
 	source.Call("connect", voice.gain)
 	voice.source = source
 	voice.paused = false

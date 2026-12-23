@@ -103,6 +103,9 @@ func (s *selection) Content(i int) string { return s.texts[i].plain }
 // Spans implements driver.SelectionSpans.
 func (s *selection) Spans(i int) []driver.TextSpan { return s.texts[i].spans }
 
+// Continues implements driver.SelectionContinuations.
+func (s *selection) Continues(i int) bool { return s.texts[i].continues }
+
 // Frame implements core.SelectionTexts.
 func (s *selection) Frame(i int) driver.Bounds { return s.frames[i] }
 
@@ -397,12 +400,12 @@ func (s *surface) selectUp() bool {
 	return took
 }
 
-// selectKey answers the keys of a selection while the surface holds it:
-// Cmd-C copies, Cmd-A selects the area and Escape clears. It reports
-// whether it took the key. The Edit menu's Copy and Select All reach the
-// same methods; keys go here first, so menus without them work too.
+// selectKey answers the keys of a selection while no text field or web page
+// holds the keyboard: Cmd-C copies, Cmd-A selects the area and Escape clears.
+// It reports whether it took the key. The Edit menu's Copy and Select All reach
+// the same methods; keys go here first, so menus without them work too.
 func (s *surface) selectKey(event objc.ID) bool {
-	if s.selecting == nil || s.window.Send(sel("firstResponder")) != s.native {
+	if s.selecting == nil || s.editing() {
 		return false
 	}
 	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
@@ -410,9 +413,9 @@ func (s *surface) selectKey(event objc.ID) bool {
 	mods := objc.Send[uint](event, sel("modifierFlags")) & (shift | control | option | command)
 	switch key := apple.GoString(event.Send(sel("charactersIgnoringModifiers"))); {
 	case mods == command && key == "c":
-		surfaceCopy(s.native, 0, 0)
+		s.copySelection()
 	case mods == command && key == "a":
-		surfaceSelectAll(s.native, 0, 0)
+		s.selectAllSelection()
 	case mods == 0 && objc.Send[uint16](event, sel("keyCode")) == escape && !s.selecting.model.IsEmpty():
 		s.clearSelection()
 	default:
@@ -448,10 +451,43 @@ func (s *surface) clearSelection() {
 	s.selecting = nil
 }
 
-// surfaceCopy is the surface's copy:, which copies the selection.
-func surfaceCopy(self objc.ID, _ objc.SEL, _ objc.ID) {
-	s := views[self].surface
-	if s.selecting == nil || s.selecting.model.IsEmpty() {
+func surfaceOfView(self objc.ID) *surface {
+	if v := views[self]; v != nil {
+		return v.surface
+	}
+	return nil
+}
+
+func keyDownInFlight() bool {
+	e := panelMenuKeyEvent
+	if e == 0 {
+		e = nsApp().Send(sel("currentEvent"))
+	}
+	return e != 0 && objc.Send[uint](e, sel("type")) == evKeyDown
+}
+
+// menuBinding checks or invokes the key binding matching Edit menu role where
+// focus currently is. While a keyDown is in flight, filterEvent has already
+// offered the key to the keymap, so fire does nothing to avoid double-firing.
+func (s *surface) menuBinding(role driver.MenuRole, fire bool) bool {
+	if s == nil || s.closed || s.engine == nil {
+		return false
+	}
+	if fire && keyDownInFlight() {
+		return false
+	}
+	id, ok := matchEditMenuBinding(s.keys, role, s.focusKeyUse(), s.composing())
+	if !ok {
+		return false
+	}
+	if fire && id != 0 {
+		s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
+	}
+	return true
+}
+
+func (s *surface) copySelection() {
+	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() {
 		return
 	}
 	s.selecting.list()
@@ -464,10 +500,8 @@ func surfaceCopy(self objc.ID, _ objc.SEL, _ objc.ID) {
 	setClipboardText(pb, s.selecting.model.Text(s.selecting))
 }
 
-// surfaceSelectAll is the surface's selectAll:, which selects the area.
-func surfaceSelectAll(self objc.ID, _ objc.SEL, _ objc.ID) {
-	s := views[self].surface
-	if s.selecting == nil {
+func (s *surface) selectAllSelection() {
+	if s == nil || s.selecting == nil {
 		return
 	}
 	s.selecting.list()
@@ -477,25 +511,107 @@ func surfaceSelectAll(self objc.ID, _ objc.SEL, _ objc.ID) {
 	s.selecting.show()
 }
 
-// surfaceResign clears the selection as another view takes the focus.
+// surfaceCopy handles copy: on any NSGo view: the focused view's mod+c binding
+// when chosen from the menu, else the active text selection.
+func surfaceCopy(self objc.ID, _ objc.SEL, _ objc.ID) {
+	s := surfaceOfView(self)
+	if s == nil {
+		return
+	}
+	if !s.menuBinding(driver.MenuCopy, true) {
+		s.copySelection()
+	}
+}
+
+// surfaceSelectAll handles selectAll: on any NSGo view: the focused view's
+// mod+a binding when chosen from the menu, else the active selection area.
+func surfaceSelectAll(self objc.ID, _ objc.SEL, _ objc.ID) {
+	s := surfaceOfView(self)
+	if s == nil {
+		return
+	}
+	if !s.menuBinding(driver.MenuSelectAll, true) {
+		s.selectAllSelection()
+	}
+}
+
+// surfaceCut handles cut: on any NSGo view via the focused view's mod+x binding.
+func surfaceCut(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if s := surfaceOfView(self); s != nil {
+		s.menuBinding(driver.MenuCut, true)
+	}
+}
+
+// surfacePaste handles paste: on any NSGo view via the focused view's mod+v binding.
+func surfacePaste(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if s := surfaceOfView(self); s != nil {
+		s.menuBinding(driver.MenuPaste, true)
+	}
+}
+
+// surfaceUndo handles undo: on any NSGo view: the focused view's mod+z binding
+// when one matches, else forwarding along nextResponder (e.g. to the window's
+// NSUndoManager for a focused text field).
+func surfaceUndo(self objc.ID, cmd objc.SEL, sender objc.ID) {
+	historyMenuCommand(self, driver.MenuUndo, cmd, sender)
+}
+
+// surfaceRedo handles redo: on any NSGo view, mirroring surfaceUndo.
+func surfaceRedo(self objc.ID, cmd objc.SEL, sender objc.ID) {
+	historyMenuCommand(self, driver.MenuRedo, cmd, sender)
+}
+
+func historyMenuCommand(self objc.ID, role driver.MenuRole, action objc.SEL, sender objc.ID) {
+	if s := surfaceOfView(self); s != nil && s.menuBinding(role, true) {
+		return
+	}
+	if next := self.Send(sel("nextResponder")); next != 0 {
+		next.Send(sel("tryToPerform:with:"), action, sender)
+	}
+}
+
+// nextValidatesMenuItem asks the first responder above self that answers
+// action whether item is enabled, matching AppKit's nil-targeted validation.
+func nextValidatesMenuItem(self, item objc.ID, action objc.SEL) bool {
+	for next := self.Send(sel("nextResponder")); next != 0; next = next.Send(sel("nextResponder")) {
+		if objc.Send[bool](next, sel("respondsToSelector:"), action) {
+			if !objc.Send[bool](next, sel("respondsToSelector:"), sel("validateMenuItem:")) {
+				return true
+			}
+			return objc.Send[bool](next, sel("validateMenuItem:"), item)
+		}
+	}
+	return false
+}
+
+// surfaceResign keeps any active read-only text selection when another control
+// (such as a selection toolbar button) takes first responder; presses outside,
+// Escape and ClearTextSelection clear it instead.
 func surfaceResign(self objc.ID, cmd objc.SEL) bool {
-	views[self].surface.clearSelection()
 	return true
 }
 
-// surfaceValidateMenuItem enables Copy while the selection is non-empty and
-// Select All while an area is active.
+// surfaceValidateMenuItem enables Edit menu items backed by active key bindings,
+// active text selections, or (for Undo/Redo) a responder higher in the chain.
 func surfaceValidateMenuItem(self objc.ID, _ objc.SEL, item objc.ID) bool {
-	v := views[self]
-	if v == nil || v.surface == nil {
+	s := surfaceOfView(self)
+	if s == nil {
 		return false
 	}
-	s := v.surface
-	switch objc.Send[objc.SEL](item, sel("action")) {
+	action := objc.Send[objc.SEL](item, sel("action"))
+	switch action {
 	case sel("copy:"):
-		return s.selecting != nil && !s.selecting.model.IsEmpty()
+		return s.menuBinding(driver.MenuCopy, false) || (s.selecting != nil && !s.selecting.model.IsEmpty())
 	case sel("selectAll:"):
-		return s.selecting != nil
+		return s.menuBinding(driver.MenuSelectAll, false) || s.selecting != nil
+	case sel("cut:"):
+		return s.menuBinding(driver.MenuCut, false)
+	case sel("paste:"):
+		return s.menuBinding(driver.MenuPaste, false)
+	case sel("undo:"):
+		return s.menuBinding(driver.MenuUndo, false) || nextValidatesMenuItem(self, item, action)
+	case sel("redo:"):
+		return s.menuBinding(driver.MenuRedo, false) || nextValidatesMenuItem(self, item, action)
 	case sel("nsgoSelectionAction:"):
 		return s.selectionActionName(item) != ""
 	}
@@ -550,12 +666,13 @@ func hasTextPasteboardType(types objc.ID) bool {
 }
 
 // surfaceValidRequestor implements NSServicesMenuRequestor's negotiation on
-// the surface so macOS Services (in both context menus and the app's Services
-// submenu) see the active read-only selection as plain text.
+// NSGo views so macOS Services (in both context menus and the app's Services
+// submenu) see the active read-only selection as plain text even when a focused
+// child view (such as a button or overlay control) is first responder.
 func surfaceValidRequestor(self objc.ID, cmd objc.SEL, sendType, returnType objc.ID) objc.ID {
 	if returnType == 0 && isTextPasteboardType(sendType) {
-		if v := views[self]; v != nil && v.surface != nil && v.surface.selecting != nil && !v.surface.selecting.model.IsEmpty() {
-			return self
+		if s := surfaceOfView(self); s != nil && s.selecting != nil && !s.selecting.model.IsEmpty() {
+			return s.native
 		}
 	}
 	return apple.SendSuper[objc.ID](self, cmd, sendType, returnType)

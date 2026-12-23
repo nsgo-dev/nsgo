@@ -209,9 +209,13 @@ func (e *ed) measureInlays() {
 			continue
 		}
 		last = m.from.line
-		cols := e.lineCols(last)
+		cw := e.lineCharW(last)
+		cols, px := lineMeasure(e.st.line(last), e.st.tab, cw, e.lineWideW(last))
+		in := e.inlaySum(last)
+		cols += in
+		px += float32(in) * cw
 		e.widest = max(e.widest, cols)
-		e.widestPx = max(e.widestPx, float32(cols)*e.lineCharW(last))
+		e.widestPx = max(e.widestPx, px)
 	}
 }
 
@@ -264,15 +268,16 @@ func (e *ed) ownsEnd(row int) bool {
 
 // inlayBox is an inlay drawn in its columns on a row.
 type inlayBox struct {
-	deco          *Decoration
-	row, line     int
-	leftCol, cols int
+	deco      *Decoration
+	row, line int
+	x, w      float32
 }
 
 // inlayList is the inlays of the rows made, in order.
 func (e *ed) inlayList() []inlayBox {
 	e.textRev.Get()
 	e.marksRev.Get()
+	e.geoRev.Get()
 	if !e.hasInlays {
 		return nil
 	}
@@ -289,19 +294,34 @@ func (e *ed) inlayList() []inlayBox {
 			continue
 		}
 		l := r.line(d.line)
+		rowEnd := min(d.end, len(l))
+		start := min(max(d.start, 0), rowEnd)
 		shapes := e.shapesIn(d.line)
-		base := colOf(l, shapes, in, e.st.tab, d.start, edgeStart)
+		cw := e.lineCharW(d.line)
+		ascii := rowIsRenderedASCII(l, start, rowEnd, shapes)
+		base := colOf(l, shapes, in, e.st.tab, start, edgeStart)
 		owns := e.ownsEnd(row)
 		at, col := -1, 0
+		var curX float32
 		for _, x := range in {
-			if x.at < d.start || x.at > d.end || x.at == d.end && !owns {
+			if x.at < start || x.at > rowEnd || x.at == rowEnd && !owns {
+				continue
+			}
+			w := float32(x.cols) * cw
+			if ascii {
+				if x.at != at {
+					at, col = x.at, colOf(l, shapes, in, e.st.tab, x.at, edgeStart)
+				}
+				out = append(out, inlayBox{deco: x.deco, row: row, line: d.line, x: pad + float32(col-base)*cw, w: w})
+				col += x.cols
 				continue
 			}
 			if x.at != at {
-				at, col = x.at, colOf(l, shapes, in, e.st.tab, x.at, edgeStart)
+				at = x.at
+				curX = e.rowXAt(row, d, l, shapes, in, x.at, edgeStart)
 			}
-			out = append(out, inlayBox{deco: x.deco, row: row, line: d.line, leftCol: col - base, cols: x.cols})
-			col += x.cols
+			out = append(out, inlayBox{deco: x.deco, row: row, line: d.line, x: curX, w: w})
+			curX += w
 		}
 	}
 	return out
@@ -333,8 +353,7 @@ func (e *ed) inlayLayer() core.Node {
 				if !ok {
 					return core.Style{Display: core.DisplayNone}
 				}
-				cw := e.lineCharW(b.line)
-				return merge(at(pad+float32(b.leftCol)*cw, e.rowTop(b.row), float32(b.cols)*cw, e.rowHeight(b.row)),
+				return merge(at(b.x, e.rowTop(b.row), b.w, e.rowHeight(b.row)),
 					core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter})
 			},
 			Children: []core.Node{core.Text{

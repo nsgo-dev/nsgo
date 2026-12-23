@@ -239,7 +239,11 @@ func (w *window) settle(v *view, velocity float32) {
 func (w *window) releaseBar() {
 	d := w.barDrag
 	w.barDrag = nil
-	if d == nil || d.v.deleted {
+	if d == nil {
+		return
+	}
+	w.refreshCursor()
+	if d.v.deleted {
 		return
 	}
 	d.v.barShown = time.Now()
@@ -318,6 +322,13 @@ func scrollMoveShowsIndicator(v *view) bool {
 // sticky go back to their frames.
 func (w *window) setSticky(v *view, cells []driver.StickyCell) {
 	w.stickyBound.Replace(v, v.id, &v.sticky, cells, w.placeSticky, w.pinSticky)
+	var nodes []uint32
+	for _, c := range cells {
+		if c.Node != 0 {
+			nodes = append(nodes, c.Node)
+		}
+	}
+	w.animator.BindSticky(v.id, nodes)
 	w.redrawView(v)
 }
 
@@ -346,4 +357,158 @@ func (w *window) stick(v *view, shift driver.Point) {
 
 func (w *window) repinBound() {
 	w.stickyBound.Repin(w.view, w.pinSticky)
+}
+
+// keyScroll scrolls the innermost scroll view around the focused view (or under
+// the pointer / window center) that can move in the key's direction. Vertical
+// Home and End on non-zooming scroll views are delegated to core before moving
+// so destination rows and the scroll command mount together in one batch.
+func (w *window) keyScroll(vk, lParam uintptr) bool {
+	horizontal, m, ok := scrollbar.WindowsKeyMove(vk, keyDown(vkShift), keyDown(vkControl), keyMessageAlt(lParam), keyDown(vkLWin) || keyDown(vkRWin))
+	if !ok {
+		return false
+	}
+	root := w.view(w.root)
+	if root == nil {
+		return false
+	}
+	sign := driver.Points(m.Sign())
+	var target *view
+	if focused := w.focusedView(); focused != nil && focused != root {
+		var chain []*view
+		for p := focused; p != nil; p = p.parent {
+			if p.kind == driver.KindScroll {
+				chain = append(chain, p)
+			}
+		}
+		target = pickKeyScrollView(chain, horizontal, sign, true)
+	}
+	if target == nil {
+		at := driver.Point{X: root.frame.Size.Width / 2, Y: root.frame.Size.Height / 2}
+		if w.pointerIn {
+			at = w.pointer
+		}
+		under := scrollsAt(root, at, nil)
+		target = pickKeyScrollView(under, horizontal, sign, false)
+	}
+	if target == nil {
+		return false
+	}
+	v := target
+	c := v.scrollConfig()
+	zooms := c.Zooms()
+	axisHoriz := c.Horizontal
+	if zooms {
+		axisHoriz = horizontal
+	}
+	basePt := v.offset
+	if v.scrolling != nil {
+		basePt = v.scrolling.To
+	} else if v.wheeling != nil {
+		basePt = v.wheeling.To
+	}
+	lo, hi, base, vp := scrollAxisMetrics(v, axisHoriz, basePt)
+	scrollbar.DesktopKeyScroll(scrollbar.DesktopKeyScrollHost{
+		Horizontal:   axisHoriz,
+		Zooms:        zooms,
+		ReduceMotion: w.motionReduced(),
+		Base:         base,
+		Viewport:     vp,
+		Lo:           lo,
+		Hi:           hi,
+		Interrupt:    func() { w.interruptScroll(v) },
+		MoveTo: func(to driver.Points) bool {
+			at := v.offset
+			if axisHoriz {
+				at.X = to
+			} else {
+				at.Y = to
+			}
+			return w.scrollTo(v, at)
+		},
+		AnimateTo: func(to driver.Points, d time.Duration) {
+			at := v.offset
+			if axisHoriz {
+				at.X = to
+			} else {
+				at.Y = to
+			}
+			v.scrolling = &scrollbar.OffsetAnimation{From: v.offset, To: at, Start: time.Now(), Duration: d}
+			w.animate(v)
+		},
+		Rest: func() { w.restScroll(v) },
+		Report: func() {
+			w.reportScroll(driver.Event{Kind: driver.EventScroll, ID: v.id, Point: v.clampOffset(v.offset, false), Value: v.zoomValue(), Count: v.applied})
+		},
+		KeyScrolled: func(move driver.KeyMove, postMove bool) {
+			if w.engine != nil {
+				w.engine.Dispatch(driver.Event{
+					Kind:     driver.EventKeyScroll,
+					ID:       v.id,
+					Index:    move.Kind,
+					Value:    move.Delta,
+					Finished: postMove,
+				})
+			}
+		},
+	}, m, false)
+	return true
+}
+
+func scrollAxisMetrics(v *view, horizontal bool, basePt driver.Point) (lo, hi, base, vp driver.Points) {
+	c := v.scrollConfig()
+	if c.Zooms() {
+		loPt := v.clampOffset(driver.Point{X: -1e9, Y: -1e9}, false)
+		hiPt := v.clampOffset(driver.Point{X: 1e9, Y: 1e9}, false)
+		if horizontal {
+			return loPt.X, hiPt.X, basePt.X, v.frame.Size.Width
+		}
+		return loPt.Y, hiPt.Y, basePt.Y, v.frame.Size.Height
+	}
+	lo, hi = scrollbar.Limits(c, v.frame.Size, v.size, false)
+	if c.Horizontal {
+		return lo, hi, basePt.X, v.frame.Size.Width
+	}
+	return lo, hi, basePt.Y, v.frame.Size.Height
+}
+
+func canKeyScrollView(v *view, horizontal bool, sign driver.Points) bool {
+	c := v.scrollConfig()
+	if c.Behavior.NoScroll {
+		return false
+	}
+	if !c.Zooms() && horizontal && !c.Horizontal {
+		return false
+	}
+	axisHoriz := c.Horizontal
+	if c.Zooms() {
+		axisHoriz = horizontal
+	}
+	lo, hi, at, _ := scrollAxisMetrics(v, axisHoriz, v.offset)
+	if hi <= lo {
+		return false
+	}
+	return sign > 0 && at < hi-0.5 || sign < 0 && at > lo+0.5
+}
+
+func pickKeyScrollView(chain []*view, horizontal bool, sign driver.Points, innermostFirst bool) *view {
+	var fallback *view
+	n := len(chain)
+	for i := range n {
+		v := chain[i]
+		if !innermostFirst {
+			v = chain[n-1-i]
+		}
+		if !canKeyScrollView(v, horizontal, sign) {
+			continue
+		}
+		c := v.scrollConfig()
+		if c.Horizontal == horizontal || c.Zooms() {
+			return v
+		}
+		if fallback == nil {
+			fallback = v
+		}
+	}
+	return fallback
 }

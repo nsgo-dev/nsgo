@@ -26,13 +26,19 @@ type moveState[P any] struct {
 // moves from while a move runs, and how far that has gone, on the
 // platform's frame clock. A change while a move runs moves on from where
 // the mark is drawn then: the move stops, the platform tells how far it
-// had gone, and the next one starts from the pose drawn there. The changes
-// of one batch make one move in the same flush as the scales, and a pose
-// laid out in points for a new size shows at once.
+// had gone, and the next one starts from the pose drawn there. The pose
+// updates synchronously in a memo in the same pass as the scales, so each
+// mark canvas records once per data update rather than once with stale
+// values and again after a user effect.
 type moves[P pose[P]] struct {
 	cx       *core.Scope
-	shown    *core.Signal[moveState[P]]
+	shown    *core.Memo[moveVersion[P]]
 	progress *core.AnimatedValue
+}
+
+type moveVersion[P pose[P]] struct {
+	seq   uint64
+	state moveState[P]
 }
 
 // newMoves follows what read returns, moving to each new pose. sized says
@@ -47,79 +53,152 @@ func newValueMoves(cx *core.Scope, plot *plotState, read func() (valuePose, bool
 	return watchMoves(cx, plot, false, valuePose.unmatched, read)
 }
 
-// watchMoves applies a batch's pose in the same flush as the scales. A
-// distinct target owns its animation and any pending progress read, so an
-// equal pose leaves both alone and a newer one cancels both.
+// watchMoves tracks a pose synchronously in a memo so render bindings read
+// the new pose (and started move) in the same pass as the scales, avoiding
+// extra canvas recordings.
 func watchMoves[P pose[P]](cx *core.Scope, plot *plotState, sized bool, jump func(P, P) bool, read func() (P, bool)) *moves[P] {
-	m := &moves[P]{cx: cx, shown: core.NewSignalFunc(cx, moveState[P]{}, nil), progress: core.NewAnimatedValue(cx, 1)}
 	type target struct {
 		to   P
 		has  bool
 		size core.Size
 	}
-	var lastSize core.Size
-	core.WatchFunc(cx, func() target {
+	type midPose struct {
+		gen   uint64
+		from  P
+		ready bool
+	}
+	m := &moves[P]{cx: cx, progress: core.NewAnimatedValue(cx, 1)}
+	done := core.NewSignal[uint64](cx, 0)
+	mid := core.NewSignalFunc(cx, midPose{}, nil)
+
+	var (
+		hasTarget     bool
+		lastTarget    target
+		lastSize      core.Size
+		cur           moveState[P]
+		seq           uint64
+		gen           uint64
+		anim          *core.AnimationRun
+		pendingTo     P
+		pendingTiming core.TimingConfig
+	)
+
+	stopAnim := func() {
+		if anim != nil {
+			anim.Stop()
+			anim = nil
+		}
+	}
+
+	startAnim := func(animGen uint64, timing core.TimingConfig) {
+		stopAnim()
+		m.progress.Set(0)
+		cx.Run(func() {
+			cx.Untrack(func() {
+				anim = cx.StartAnimation(core.Timing(m.progress, 1, timing), func(finished bool) {
+					if finished && gen == animGen {
+						anim = nil
+						done.Set(animGen)
+					}
+				})
+			})
+		})
+	}
+
+	m.shown = core.NewMemoFunc(cx, func() moveVersion[P] {
 		to, ok := read()
 		next := target{to: to, has: ok}
 		if sized {
 			next.size = plot.size.Get()
 		}
-		return next
-	}, func(a, b target) bool {
-		return a.has == b.has && (!a.has || a.size == b.size && a.to.same(b.to))
-	}, func(next target) {
-		now := m.shown.GetUntracked()
-		resized := lastSize != next.size
-		lastSize = next.size
-		if !next.has {
-			if now.has {
-				m.shown.Set(moveState[P]{})
-			}
-			if now.moving {
-				m.progress.Set(1)
-			}
-			return
-		}
-		to := next.to
-		timing := plot.updateTiming()
-		if !now.has || timing == nil || resized || jump != nil && jump(now.to, to) {
-			m.shown.Set(moveState[P]{to: to, has: true})
-			if now.moving {
-				m.progress.Set(1)
-			}
-			return
-		}
-		if !now.moving {
-			m.run(now.to, to, *timing)
-			return
-		}
-		// The previous watch scope stopped the run at its displayed pose.
-		m.progress.Read(cx, func(t float64) {
-			m.run(now.from.lerp(now.to, float32(t)), to, *timing)
-		})
-	})
-	return m
-}
+		doneGen := done.Get()
+		midSnap := mid.Get()
 
-func (m *moves[P]) run(from, to P, timing core.TimingConfig) {
-	m.shown.Set(moveState[P]{to: to, from: from, has: true, moving: true})
-	m.progress.Set(0)
-	// Stopped by a newer change: that one ends it.
-	m.cx.StartAnimation(core.Timing(m.progress, 1, timing), func(finished bool) {
-		if finished {
-			m.shown.Update(func(s moveState[P]) moveState[P] {
-				s.moving = false
-				return s
-			})
+		same := hasTarget && lastTarget.has == next.has &&
+			(!next.has || lastTarget.size == next.size && lastTarget.to.same(next.to))
+
+		if same {
+			if midSnap.ready && midSnap.gen == gen {
+				gen++
+				animGen := gen
+				cur = moveState[P]{to: pendingTo, from: midSnap.from, has: true, moving: true}
+				seq++
+				startAnim(animGen, pendingTiming)
+				return moveVersion[P]{seq: seq, state: cur}
+			}
+			if cur.moving && doneGen == gen {
+				cur.moving = false
+				cur.from = cur.to
+				seq++
+			}
+			return moveVersion[P]{seq: seq, state: cur}
 		}
-	})
+
+		resized := hasTarget && lastSize != next.size
+		hasTarget = true
+		lastTarget = next
+		lastSize = next.size
+		gen++
+		curGen := gen
+
+		if !next.has {
+			if cur.moving {
+				stopAnim()
+				m.progress.Stop()
+				m.progress.Set(1)
+			}
+			if cur.has {
+				cur = moveState[P]{}
+				seq++
+			}
+			return moveVersion[P]{seq: seq, state: cur}
+		}
+
+		timing := plot.updateTiming()
+		if !cur.has || timing == nil || resized || jump != nil && jump(cur.to, next.to) {
+			if cur.moving {
+				stopAnim()
+				m.progress.Stop()
+				m.progress.Set(1)
+			}
+			cur = moveState[P]{to: next.to, has: true}
+			seq++
+			return moveVersion[P]{seq: seq, state: cur}
+		}
+
+		if !cur.moving {
+			cur = moveState[P]{to: next.to, from: cur.to, has: true, moving: true}
+			seq++
+			startAnim(curGen, *timing)
+			return moveVersion[P]{seq: seq, state: cur}
+		}
+
+		// Interrupt an in-flight move: stop it, read its displayed progress,
+		// and start the next move from that interpolated pose.
+		prevFrom, prevTo := cur.from, cur.to
+		pendingTo = next.to
+		pendingTiming = *timing
+		stopAnim()
+		m.progress.Stop()
+		cx.Run(func() {
+			cx.Untrack(func() {
+				m.progress.Read(cx, func(t float64) {
+					if gen == curGen {
+						mid.Set(midPose{gen: curGen, from: prevFrom.lerp(prevTo, float32(t)), ready: true})
+					}
+				})
+			})
+		})
+		return moveVersion[P]{seq: seq, state: cur}
+	}, func(a, b moveVersion[P]) bool { return a.seq == b.seq })
+	return m
 }
 
 // between is a place moving from from to to with the move that runs.
 func (m *moves[P]) between(from, to float32) num { return lerpNum(m.progress, from, to) }
 
 // now is what it draws.
-func (m *moves[P]) now() moveState[P] { return m.shown.Get() }
+func (m *moves[P]) now() moveState[P] { return m.shown.Get().state }
 
 // left is how much of the move that runs is left, 0 at rest.
 func (m *moves[P]) left() core.AnimatedNode {

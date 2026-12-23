@@ -12,9 +12,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestPublishedSiteLoadsFromACDNAndOpensRealLinks(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a published web app")
 	}

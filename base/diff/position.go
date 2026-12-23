@@ -16,11 +16,14 @@ type HunkBounds struct {
 // hunkBounds is every change's box across width.
 func (v *dv) hunkBounds(width core.Points) []HunkBounds {
 	var out []HunkBounds
+	y := 0.0
 	for i, r := range v.rows {
+		top := core.Points(float32(y))
+		y += float64(v.rowGeo.base[i]) + float64(v.rowGeo.extra[i])
 		if r.hunk < 0 {
 			continue
 		}
-		top, bottom := core.Points(v.tops[i]), core.Points(v.tops[i+1])
+		bottom := core.Points(float32(y))
 		if n := len(out) - 1; n >= 0 && out[n].Index == r.hunk {
 			out[n].Bounds.Size.Height = bottom - out[n].Bounds.Origin.Y
 			continue

@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## Audio en boucle
 
-`audio.Voice.Loop` répète un son. Pour une musique avec introduction, fixez `audio.PlayerOptions.LoopStart` et appelez `SetLoop(true)` : les passages suivants commencent là. `LoopEnd` termine chaque passage plus tôt, par exemple à la fin musicale d'un AAC ou d'un MP3, que l'encodeur complète de silence. La plupart des plateformes bouclent sans blanc.
+`audio.Voice.Loop` répète un son, et `LoopStart` et `LoopEnd` de la voix n'en répètent que cette partie, par exemple un effet en boucle avant le silence ajouté par son encodeur AAC ou MP3 (Android répète le son entier). Pour une musique avec introduction, fixez `audio.PlayerOptions.LoopStart` et appelez `SetLoop(true)` : les passages suivants commencent là. `LoopEnd` termine chaque passage plus tôt, par exemple à la fin musicale d'un AAC ou d'un MP3, que l'encodeur complète de silence. La plupart des plateformes bouclent sans blanc.
 
 ## Synchronisation audio
 

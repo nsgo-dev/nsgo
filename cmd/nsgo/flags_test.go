@@ -9,7 +9,29 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	buildtargets "github.com/nsgo-dev/nsgo/targets"
 )
+
+func TestDevTargetFlagUsageMatchesTargetsDevNames(t *testing.T) {
+	fs := flag.NewFlagSet("dev", flag.ContinueOnError)
+	bindDevFlags(fs)
+	usage := fs.Lookup("target").Usage
+	const prefix = "`target` to use: "
+	const suffix = " (default: nsgo.yaml's dev.target)"
+	if !strings.HasPrefix(usage, prefix) || !strings.HasSuffix(usage, suffix) {
+		t.Fatalf("-target usage = %q", usage)
+	}
+	got := strings.Split(strings.TrimSuffix(strings.TrimPrefix(usage, prefix), suffix), ", ")
+	if want := buildtargets.DevNames(); !slices.Equal(got, want) {
+		t.Fatalf("-target usage names %v, buildtargets.DevNames() = %v", got, want)
+	}
+	for _, name := range slices.Concat(miniProgramTargets(), miniGameTargets()) {
+		if !slices.Contains(buildtargets.DevNames(), name) {
+			t.Errorf("targets.DevNames does not include %s", name)
+		}
+	}
+}
 
 func TestLoadAndOverride(t *testing.T) {
 	dir := t.TempDir()

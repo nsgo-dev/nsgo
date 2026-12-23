@@ -188,5 +188,28 @@ public final class TextInkCheck {
         node.inkBounds(ink);
         // Underline bottom: baseline 15 + under 18 + vpad 3 = 36; shadow dy 4 + blur 5 = 45.
         check(ink.bottom >= 45f, "clipped underline shadow inkBounds bottom = " + ink.bottom + ", want >= 45");
+
+        // 8. Zigzag underline and partial wavy underline stay strictly within [x1, x2] (no overshoot)
+        // and sub-1pt zigzag keeps its 1pt amplitude floor scaled by density.
+        SimpleSpanned zigText = new SimpleSpanned("hello");
+        zigText.add(new Text.Decoration(true, false, Protocol.DECORATION_ZIGZAG, 0xffff0000, 14f, 0f, 0.7f, 0, 0f, false, 1f), 0, 5);
+        StaticLayout zigLayout = new StaticLayout(zigText, 80, 20, 1, 15);
+        node.setLayout(zigLayout, 0, 0, 0, null);
+        Canvas cz = new Canvas();
+        node.onDraw(cz);
+        check(cz.drawnPaths.size() == 1, "expected 1 zigzag path");
+        RectF zp = cz.drawnPaths.get(0);
+        check(zp.left == 0f && zp.right <= 80f, "zigzag path x = " + zp.left + ".." + zp.right + ", want within 0..80");
+        check(zp.top == 28f && zp.bottom == 30f, "sub-1pt zigzag y = " + zp.top + ".." + zp.bottom + ", want 28..30");
+
+        SimpleSpanned shortWavy = new SimpleSpanned("a");
+        shortWavy.add(new Text.Decoration(true, false, Protocol.DECORATION_WAVY, 0xff0000ff, 14f, 0f, 1f, 0, 0f, false, 1f), 0, 1);
+        StaticLayout shortWavyLayout = new StaticLayout(shortWavy, 1, 20, 1, 15);
+        node.setLayout(shortWavyLayout, 0, 0, 0, null);
+        Canvas cw = new Canvas();
+        node.onDraw(cw);
+        check(cw.drawnPaths.size() == 1, "expected 1 short wavy path");
+        RectF wp = cw.drawnPaths.get(0);
+        check(wp.left >= 0f && wp.right <= 1f, "short wavy path overshot x2=1: " + wp.left + ".." + wp.right);
     }
 }

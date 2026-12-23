@@ -138,3 +138,23 @@ func TestInputTintColor(t *testing.T) {
 		})
 	}
 }
+
+func TestInputSpellCheckingType(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  driver.InputConfig
+		want int
+	}{
+		{name: "default uses UIKit default", cfg: driver.InputConfig{}, want: 0},
+		{name: "NoAutoCorrect disables spell checking", cfg: driver.InputConfig{NoAutoCorrect: true}, want: 1},
+		{name: "HideCaret disables spell checking", cfg: driver.InputConfig{HideCaret: true}, want: 1},
+		{name: "HideCaret and NoAutoCorrect disables spell checking", cfg: driver.InputConfig{HideCaret: true, NoAutoCorrect: true}, want: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := inputSpellCheckingType(tc.cfg); got != tc.want {
+				t.Fatalf("inputSpellCheckingType(%+v) = %d, want %d", tc.cfg, got, tc.want)
+			}
+		})
+	}
+}

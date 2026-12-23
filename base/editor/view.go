@@ -1,7 +1,9 @@
 package editor
 
 import (
+	"cmp"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -424,6 +426,7 @@ func (e *ed) textArea() core.Node {
 				}
 				if e.slotRefs[sidx] == text {
 					delete(e.slotRefs, sidx)
+					e.clearSlotGeo(sidx)
 				}
 			})
 			textRow := core.NewMemo(cx, func() int {
@@ -456,9 +459,20 @@ func (e *ed) textArea() core.Node {
 						rev.Get()
 						r := textRow.Get()
 						if r < 0 {
+							e.clearSlotGeo(sidx)
 							return nil
 						}
-						return e.rowSpans(r)
+						return e.rowSpansForSlot(sidx, r)
+					},
+					OnLayout: func(b core.Bounds) {
+						e.rowSlotLaidOut(sidx, float32(b.Size.Width), true)
+					},
+					OnTextLayout: func(lines []core.TextLine) {
+						var w float32
+						if len(lines) > 0 {
+							w = float32(lines[0].Bounds.Size.Width)
+						}
+						e.rowSlotLaidOut(sidx, w, false)
 					},
 					StyleFunc: func() core.Style {
 						e.textRev.Get()
@@ -536,6 +550,433 @@ func (e *ed) spanRects(a, b pos, style *core.Style, class string, out []rect) []
 	return e.rowRects(a, b, s, end, style, class, out)
 }
 
+// slotGeoState tracks the row text most recently sent to a mounted row slot's
+// core.Text so non-ASCII geometry queries only read layouts that match current text.
+type slotGeoState struct {
+	row             int
+	line            int
+	start           int
+	end             int
+	marksRev        int
+	tab             int
+	text            string
+	laidWidth       float32
+	nonASCII        bool
+	pending         bool
+	collapsedSpaces bool
+}
+
+// rowIsRenderedASCII reports whether all rendered bytes of l[start:end]
+// (excluding hidden and replaced shapes, which emit nothing or ASCII spaces)
+// are single-byte ASCII.
+func rowIsRenderedASCII(l string, start, end int, shapes []shape) bool {
+	if isASCII(l[start:end]) {
+		return true
+	}
+	if len(shapes) == 0 {
+		return false
+	}
+	i, si := start, 0
+	for i < end {
+		for si < len(shapes) && shapes[si].to <= i {
+			si++
+		}
+		if si < len(shapes) && shapes[si].from <= i {
+			i = min(shapes[si].to, end)
+			continue
+		}
+		if l[i] >= utf8.RuneSelf {
+			return false
+		}
+		i++
+	}
+	return true
+}
+
+func spansHaveCollapsedSpaces(spans []core.Span) bool {
+	started := false
+	prevSpace := false
+	for _, sp := range spans {
+		s := sp.Content
+		for i := range len(s) {
+			if s[i] == ' ' {
+				if !started || prevSpace {
+					return true
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+			started = true
+		}
+	}
+	return prevSpace
+}
+
+func (e *ed) clearSlotGeo(sidx int) {
+	if e.slotGeo != nil {
+		delete(e.slotGeo, sidx)
+	}
+}
+
+func (e *ed) rowSpansForSlot(sidx, row int) []core.Span {
+	spans := e.rowSpans(row)
+	rd := e.st.r()
+	if row < 0 || row >= e.st.disp.count() {
+		e.clearSlotGeo(sidx)
+		return spans
+	}
+	d := e.st.disp.row(row, rd)
+	if d.block != nil {
+		e.clearSlotGeo(sidx)
+		return spans
+	}
+	l := rd.line(d.line)
+	end := min(d.end, len(l))
+	start := min(max(d.start, 0), end)
+	seg := l[start:end]
+	if rowIsRenderedASCII(l, start, end, e.shapesIn(d.line)) {
+		e.clearSlotGeo(sidx)
+		return spans
+	}
+	mr := e.marksRev.GetUntracked()
+	collapsed := !e.preservesSpaces && spansHaveCollapsedSpaces(spans)
+	next := slotGeoState{
+		row:             row,
+		line:            d.line,
+		start:           start,
+		end:             end,
+		marksRev:        mr,
+		tab:             e.st.tab,
+		text:            seg,
+		nonASCII:        true,
+		pending:         true,
+		collapsedSpaces: collapsed,
+	}
+	if e.slotGeo == nil {
+		e.slotGeo = make(map[int]slotGeoState, 32)
+	}
+	if prev, ok := e.slotGeo[sidx]; ok && !prev.pending &&
+		prev.row == next.row && prev.line == next.line && prev.start == next.start && prev.end == next.end &&
+		prev.marksRev == next.marksRev && prev.tab == next.tab && prev.text == next.text && prev.collapsedSpaces == next.collapsedSpaces {
+		return spans
+	}
+	e.slotGeo[sidx] = next
+	return spans
+}
+
+func (e *ed) rowSlotLaidOut(sidx int, w float32, fromFrame bool) {
+	sg, ok := e.slotGeo[sidx]
+	if !ok || !sg.nonASCII {
+		return
+	}
+	if fromFrame {
+		if !sg.pending && w == sg.laidWidth {
+			return
+		}
+		sg.laidWidth = w
+	} else if !sg.pending {
+		return
+	}
+	sg.pending = false
+	e.slotGeo[sidx] = sg
+	if !e.p.SoftWrap && w > e.widestPx+0.5 {
+		e.widestPx = w
+		e.textRev.Update(inc)
+	}
+	e.geoRev.Update(inc)
+}
+
+// mountedRowRef returns the laid-out Text ref for row when it is mounted in
+// the visible row-slot pool and its layout matches the current row text.
+func (e *ed) mountedRowRef(row int, d dispRow, l string) *core.Ref {
+	if len(e.slotRefs) == 0 || e.rowSlots.window == nil || e.rowSlots.count == nil {
+		return nil
+	}
+	w := e.rowSlots.window.GetUntracked()
+	count := e.rowSlots.count.GetUntracked()
+	if count <= 0 || row < w[0] || row >= w[1] {
+		return nil
+	}
+	sidx := row % count
+	sg, ok := e.slotGeo[sidx]
+	if !ok || sg.pending || sg.collapsedSpaces || sg.row != row || sg.line != d.line || sg.start != d.start || sg.end != min(d.end, len(l)) ||
+		sg.tab != e.st.tab || sg.marksRev != e.marksRev.GetUntracked() || sg.text != l[min(max(d.start, 0), len(l)):min(d.end, len(l))] {
+		return nil
+	}
+	return e.slotRefs[sidx]
+}
+
+// rowUTF16 maps byte offset targetByte at edge on display row d to its UTF-16
+// code unit offset in the row's rendered core.Text, matching rowSpansRuns.
+func rowUTF16(l string, d dispRow, shapes []shape, inlays []inlay, tab int, ownsEnd bool, targetByte int, edge colEdge) int {
+	end := min(d.end, len(l))
+	start := min(max(d.start, 0), end)
+	targetByte = min(max(targetByte, start), end)
+	col := colOf(l, shapes, inlays, tab, start, edgeStart)
+	u, i, si, ii := 0, start, 0, 0
+	for {
+		if i < end || ownsEnd {
+			for ii < len(inlays) && inlays[ii].at < i {
+				ii++
+			}
+			for ; ii < len(inlays) && inlays[ii].at == i; ii++ {
+				if i == targetByte && (edge == edgeStart || edge == edgeCaret && !inlays[ii].before) {
+					return u
+				}
+				u += inlays[ii].cols
+				col += inlays[ii].cols
+			}
+		}
+		if i >= targetByte {
+			return u
+		}
+		for si < len(shapes) && shapes[si].to <= i {
+			si++
+		}
+		if si < len(shapes) && shapes[si].from <= i {
+			sh := shapes[si]
+			stop := min(sh.to, targetByte)
+			if sh.hidden {
+				i = stop
+				continue
+			}
+			for i < stop {
+				c, n := utf8.DecodeRuneInString(l[i:stop])
+				w := runeCols(c, col, tab)
+				col += w
+				u += w
+				i += n
+			}
+			continue
+		}
+		c, n := utf8.DecodeRuneInString(l[i:targetByte])
+		if c == '\t' {
+			w := tab - col%tab
+			col += w
+			u += w
+		} else {
+			col += runeCols(c, col, tab)
+			u += utf16RuneLen(c)
+		}
+		i += n
+	}
+}
+
+// rowByteAtUTF16 maps a UTF-16 offset in the row's rendered core.Text back to
+// the corresponding byte offset in l within [d.start, end].
+func rowByteAtUTF16(l string, d dispRow, end int, shapes []shape, inlays []inlay, tab int, ownsEnd bool, targetU int) int {
+	rowEnd := min(d.end, len(l))
+	start := min(max(d.start, 0), rowEnd)
+	end = min(max(end, start), rowEnd)
+	col := colOf(l, shapes, inlays, tab, start, edgeStart)
+	u, i, si, ii := 0, start, 0, 0
+	for {
+		if i < rowEnd || ownsEnd {
+			for ii < len(inlays) && inlays[ii].at < i {
+				ii++
+			}
+			for ; ii < len(inlays) && inlays[ii].at == i; ii++ {
+				u += inlays[ii].cols
+				col += inlays[ii].cols
+			}
+		}
+		if i >= end {
+			return end
+		}
+		if targetU < u {
+			return i
+		}
+		for si < len(shapes) && shapes[si].to <= i {
+			si++
+		}
+		if si < len(shapes) && shapes[si].from <= i {
+			sh := shapes[si]
+			if sh.hidden {
+				i = min(sh.to, end)
+				continue
+			}
+			c, n := utf8.DecodeRuneInString(l[i:end])
+			w := runeCols(c, col, tab)
+			if targetU < u+(w+1)/2 {
+				return i
+			}
+			col += w
+			u += w
+			i += n
+			continue
+		}
+		c, n := utf8.DecodeRuneInString(l[i:end])
+		if c == '\t' {
+			w := tab - col%tab
+			if targetU < u+(w+1)/2 {
+				return i
+			}
+			col += w
+			u += w
+			i += n
+			continue
+		}
+		w := utf16RuneLen(c)
+		if targetU < u+w {
+			return i
+		}
+		col += runeCols(c, col, tab)
+		u += w
+		i += n
+	}
+}
+
+// rowWidthFallback estimates the X offset (without pad) of targetByte at edge
+// on row d using cw and ww when the row's Text is not mounted or laid out yet.
+func rowWidthFallback(l string, d dispRow, shapes []shape, inlays []inlay, tab int, ownsEnd bool, targetByte int, edge colEdge, cw, ww float32) float32 {
+	end := min(d.end, len(l))
+	start := min(max(d.start, 0), end)
+	targetByte = min(max(targetByte, start), end)
+	col := colOf(l, shapes, inlays, tab, start, edgeStart)
+	var x float32
+	i, si, ii := start, 0, 0
+	for {
+		if i < end || ownsEnd {
+			for ii < len(inlays) && inlays[ii].at < i {
+				ii++
+			}
+			for ; ii < len(inlays) && inlays[ii].at == i; ii++ {
+				if i == targetByte && (edge == edgeStart || edge == edgeCaret && !inlays[ii].before) {
+					return x
+				}
+				col += inlays[ii].cols
+				x += float32(inlays[ii].cols) * cw
+			}
+		}
+		if i >= targetByte {
+			return x
+		}
+		for si < len(shapes) && shapes[si].to <= i {
+			si++
+		}
+		if si < len(shapes) && shapes[si].from <= i {
+			sh := shapes[si]
+			stop := min(sh.to, targetByte)
+			if sh.hidden {
+				i = stop
+				continue
+			}
+			for i < stop {
+				c, n := utf8.DecodeRuneInString(l[i:stop])
+				w := runeCols(c, col, tab)
+				col += w
+				x += float32(w) * cw
+				i += n
+			}
+			continue
+		}
+		c, n := utf8.DecodeRuneInString(l[i:targetByte])
+		switch {
+		case c == '\t':
+			w := tab - col%tab
+			col += w
+			x += float32(w) * cw
+		case wide(c):
+			col += 2
+			x += ww
+		default:
+			col++
+			x += cw
+		}
+		i += n
+	}
+}
+
+// rowByteAtXFallback finds the byte offset in [d.start, end] nearest targetX
+// (without pad) when a non-ASCII row is not mounted or laid out yet.
+func rowByteAtXFallback(l string, d dispRow, end int, shapes []shape, inlays []inlay, tab int, ownsEnd bool, targetX, cw, ww float32) int {
+	rowEnd := min(d.end, len(l))
+	start := min(max(d.start, 0), rowEnd)
+	end = min(max(end, start), rowEnd)
+	col := colOf(l, shapes, inlays, tab, start, edgeStart)
+	var x float32
+	i, si, ii := start, 0, 0
+	for {
+		xBefore := x
+		if i < rowEnd || ownsEnd {
+			for ii < len(inlays) && inlays[ii].at < i {
+				ii++
+			}
+			for ; ii < len(inlays) && inlays[ii].at == i; ii++ {
+				col += inlays[ii].cols
+				x += float32(inlays[ii].cols) * cw
+			}
+		}
+		if i >= end {
+			return end
+		}
+		if x > xBefore && targetX < x {
+			return i
+		}
+		for si < len(shapes) && shapes[si].to <= i {
+			si++
+		}
+		if si < len(shapes) && shapes[si].from <= i {
+			sh := shapes[si]
+			if sh.hidden {
+				i = min(sh.to, end)
+				continue
+			}
+			c, n := utf8.DecodeRuneInString(l[i:end])
+			w := runeCols(c, col, tab)
+			px := float32(w) * cw
+			if targetX < x+px/2 {
+				return i
+			}
+			col += w
+			x += px
+			i += n
+			continue
+		}
+		c, n := utf8.DecodeRuneInString(l[i:end])
+		var px float32
+		switch {
+		case c == '\t':
+			w := tab - col%tab
+			col += w
+			px = float32(w) * cw
+		case wide(c):
+			col += 2
+			px = ww
+		default:
+			col++
+			px = cw
+		}
+		if targetX < x+px/2 {
+			return i
+		}
+		x += px
+		i += n
+	}
+}
+
+// rowXAt returns the X coordinate in the rows' box (including pad) of byteCol
+// at edge on display row row. Pure-ASCII rows use O(1) column multiplication;
+// non-ASCII rows query their laid-out core.Text ref when mounted.
+func (e *ed) rowXAt(row int, d dispRow, l string, shapes []shape, inlays []inlay, byteCol int, edge colEdge) float32 {
+	end := min(d.end, len(l))
+	start := min(max(d.start, 0), end)
+	cw := e.lineCharW(d.line)
+	if rowIsRenderedASCII(l, start, end, shapes) {
+		base := colOf(l, shapes, inlays, e.st.tab, start, edgeStart)
+		return pad + float32(colOf(l, shapes, inlays, e.st.tab, byteCol, edge)-base)*cw
+	}
+	owns := e.ownsEnd(row)
+	if ref := e.mountedRowRef(row, d, l); ref != nil {
+		u := rowUTF16(l, d, shapes, inlays, e.st.tab, owns, byteCol, edge)
+		if box, ok := ref.TextCaretBox(u, false); ok {
+			return pad + float32(box.Origin.X)
+		}
+	}
+	return pad + rowWidthFallback(l, d, shapes, inlays, e.st.tab, owns, byteCol, edge, cw, e.lineWideW(d.line))
+}
+
 // rowRects is the boxes of the text from a to b on rows from to to.
 func (e *ed) rowRects(a, b pos, from, to int, style *core.Style, class string, out []rect) []rect {
 	if e.st.disp.count() == 0 || from >= to {
@@ -558,28 +999,96 @@ func (e *ed) rowRects(a, b pos, from, to int, style *core.Style, class string, o
 			continue
 		}
 		l := r.line(d.line)
+		rowEnd := min(d.end, len(l))
+		start := min(max(d.start, 0), rowEnd)
 		cw := e.lineCharW(d.line)
 		shapes, inlays := e.shapesIn(d.line), e.inlaysIn(d.line)
-		base := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
-		// Measure on this row: a wrapped row's end is the next row's start,
-		// whose inlays show on the next row. The boxes pass behind the
-		// inlays inside the range and leave out those at its ends.
+		owns := e.ownsEnd(row)
+		if rowIsRenderedASCII(l, start, rowEnd, shapes) {
+			base := colOf(l, shapes, inlays, e.st.tab, start, edgeStart)
+			// Measure on this row: a wrapped row's end is the next row's start,
+			// whose inlays show on the next row. The boxes pass behind the
+			// inlays inside the range and leave out those at its ends.
+			xAt := func(col int, edge colEdge) float32 {
+				return pad + float32(colOf(l, shapes, inlays, e.st.tab, col, edge)-base)*cw
+			}
+			x0 := float32(pad)
+			if a.line == d.line && a.col >= start {
+				x0 = xAt(a.col, edgeChar)
+			}
+			var x1 float32
+			switch {
+			case b.line == d.line && b.col <= rowEnd:
+				x1 = xAt(b.col, edgeStart)
+			case !owns:
+				x1 = xAt(rowEnd, edgeStart)
+			default:
+				x1 = xAt(rowEnd, edgeChar)
+				if rowEnd == len(l) {
+					x1 += cw / 2
+				}
+			}
+			if x1 > x0 {
+				out = append(out, rect{x0, y, x1 - x0, h, style, class})
+			}
+			continue
+		}
+		if ref := e.mountedRowRef(row, d, l); ref != nil {
+			u0 := 0
+			if a.line == d.line && a.col >= start {
+				u0 = rowUTF16(l, d, shapes, inlays, e.st.tab, owns, a.col, edgeChar)
+			}
+			var u1 int
+			trailing := false
+			switch {
+			case b.line == d.line && b.col <= rowEnd:
+				u1 = rowUTF16(l, d, shapes, inlays, e.st.tab, owns, b.col, edgeStart)
+			case !owns:
+				u1 = rowUTF16(l, d, shapes, inlays, e.st.tab, owns, rowEnd, edgeStart)
+			default:
+				u1 = rowUTF16(l, d, shapes, inlays, e.st.tab, owns, rowEnd, edgeChar)
+				trailing = rowEnd == len(l)
+			}
+			if u1 > u0 {
+				if boxes := ref.TextRangeBoxes(u0, u1); len(boxes) > 0 {
+					for i, bx := range boxes {
+						rx := pad + float32(bx.Origin.X)
+						rw := float32(bx.Size.Width)
+						if trailing && i == len(boxes)-1 {
+							rw += cw / 2
+						}
+						if rw > 0 {
+							out = append(out, rect{rx, y, rw, h, style, class})
+						}
+					}
+					continue
+				}
+			} else if trailing {
+				if bx, ok := ref.TextCaretBox(u0, false); ok {
+					out = append(out, rect{pad + float32(bx.Origin.X), y, cw / 2, h, style, class})
+					continue
+				}
+			} else {
+				continue
+			}
+		}
+		ww := e.lineWideW(d.line)
 		xAt := func(col int, edge colEdge) float32 {
-			return pad + float32(colOf(l, shapes, inlays, e.st.tab, col, edge)-base)*cw
+			return pad + rowWidthFallback(l, d, shapes, inlays, e.st.tab, owns, col, edge, cw, ww)
 		}
 		x0 := float32(pad)
-		if a.line == d.line && a.col >= d.start {
+		if a.line == d.line && a.col >= start {
 			x0 = xAt(a.col, edgeChar)
 		}
 		var x1 float32
 		switch {
-		case b.line == d.line && b.col <= d.end:
+		case b.line == d.line && b.col <= rowEnd:
 			x1 = xAt(b.col, edgeStart)
-		case !e.ownsEnd(row):
-			x1 = xAt(d.end, edgeStart)
+		case !owns:
+			x1 = xAt(rowEnd, edgeStart)
 		default:
-			x1 = xAt(d.end, edgeChar)
-			if d.end == len(l) {
+			x1 = xAt(rowEnd, edgeChar)
+			if rowEnd == len(l) {
 				x1 += cw / 2
 			}
 		}
@@ -640,6 +1149,7 @@ func (e *ed) lineRects() []rect {
 func (e *ed) matchRects() []rect {
 	e.matchRev.Get()
 	e.selRev.Get()
+	e.geoRev.Get()
 	if len(e.matches) == 0 || e.st.disp.count() == 0 {
 		return nil
 	}
@@ -670,6 +1180,7 @@ func (e *ed) matchRects() []rect {
 func (e *ed) selectionRects() []rect {
 	e.selRev.Get()
 	e.marksRev.Get()
+	e.geoRev.Get()
 	var out []rect
 	for _, sel := range e.st.sels {
 		if !sel.empty() {
@@ -682,6 +1193,7 @@ func (e *ed) selectionRects() []rect {
 func (e *ed) bracketRects() []rect {
 	e.selRev.Get()
 	e.marksRev.Get()
+	e.geoRev.Get()
 	if !e.focused.Get() || e.styles().MatchingBracket.IsZero() && e.p.Classes.MatchingBracket == "" {
 		return nil
 	}
@@ -705,6 +1217,7 @@ func (e *ed) linkRects() []rect {
 		return nil
 	}
 	e.marksRev.Get()
+	e.geoRev.Get()
 	l := e.link.Get()
 	var out []rect
 	for _, r := range e.spanRects(l.from, l.to, &e.styles().DefinitionLink, e.p.Classes.DefinitionLink, nil) {
@@ -716,6 +1229,7 @@ func (e *ed) linkRects() []rect {
 func (e *ed) caretRects() []rect {
 	e.selRev.Get()
 	e.marksRev.Get()
+	e.geoRev.Get()
 	if !e.focused.Get() || e.composing.Get() != "" || e.st.disp.count() == 0 {
 		return nil
 	}
@@ -758,22 +1272,26 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 	}
 	// The cuts: token bounds, line spans, marks' bounds and shapes' bounds
 	// within the row.
-	shapes := e.shapesIn(d.line)
+	allShapes := e.shapesIn(d.line)
+	shapes := allShapes
 	var cutsBuf [32]int
 	cuts := append(cutsBuf[:0], d.start, d.end)
 	toks := e.hl.line(d.line)
 	if e.p.NoHighlighting {
 		toks = nil
 	}
-	for _, t := range toks {
-		if t.End <= d.start || t.Start >= d.end {
-			continue
+	if len(toks) > 0 {
+		// Slice sorted disjoint tokens to those overlapping [d.start, d.end).
+		lo := sort.Search(len(toks), func(i int) bool { return toks[i].End > d.start })
+		hi := lo + sort.Search(len(toks)-lo, func(i int) bool { return toks[lo+i].Start >= d.end })
+		toks = toks[lo:hi]
+		for _, t := range toks {
+			cuts = append(cuts, max(t.Start, d.start), min(t.End, d.end))
 		}
-		cuts = append(cuts, max(t.Start, d.start), min(t.End, d.end))
 	}
 	type clampedSpan struct {
-		start, end int
-		sp         *StyledSpan
+		start, end, order int
+		sp                *StyledSpan
 	}
 	var lineSpansBuf [16]clampedSpan
 	lineSpans := lineSpansBuf[:0]
@@ -786,30 +1304,57 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 				continue
 			}
 			a, b = max(a, d.start), min(b, d.end)
-			lineSpans = append(lineSpans, clampedSpan{start: a, end: b, sp: sp})
+			lineSpans = append(lineSpans, clampedSpan{start: a, end: b, order: len(lineSpans), sp: sp})
 			cuts = append(cuts, a, b)
 		}
+		if len(lineSpans) > 1 {
+			slices.SortFunc(lineSpans, func(a, b clampedSpan) int {
+				return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.order, b.order))
+			})
+		}
 	}
-	var marksBuf [8]mark
+	type clampedMark struct {
+		start, end, order int
+		m                 mark
+	}
+	var marksBuf [8]clampedMark
 	marks := marksBuf[:0]
 	e.visitLineMarks(d.line, func(m *mark) {
 		if m.diag == nil && (m.deco.Inlay != "" || m.deco.Style.IsZero() && m.deco.Class == "" && m.deco.Token == "") {
 			return
 		}
-		marks = append(marks, *m)
+		ms := d.start
 		if m.from.line == d.line {
-			cuts = append(cuts, m.from.col)
+			ms = max(ms, m.from.col)
 		}
+		me := d.end
 		if m.to.line == d.line {
-			cuts = append(cuts, m.to.col)
+			me = min(me, m.to.col)
 		}
+		if ms >= me {
+			return
+		}
+		marks = append(marks, clampedMark{start: ms, end: me, order: len(marks), m: *m})
+		cuts = append(cuts, ms, me)
 	})
-	for _, s := range shapes {
-		cuts = append(cuts, s.from, s.to)
+	if len(marks) > 1 {
+		slices.SortFunc(marks, func(a, b clampedMark) int {
+			return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(a.order, b.order))
+		})
+	}
+	if len(shapes) > 0 {
+		lo := sort.Search(len(shapes), func(i int) bool { return shapes[i].to > d.start })
+		hi := lo + sort.Search(len(shapes)-lo, func(i int) bool { return shapes[lo+i].from >= d.end })
+		shapes = shapes[lo:hi]
+		for _, s := range shapes {
+			cuts = append(cuts, max(s.from, d.start), min(s.to, d.end))
+		}
 	}
 	inlays := e.inlaysIn(d.line)
 	for _, in := range inlays {
-		cuts = append(cuts, in.at)
+		if in.at >= d.start && in.at <= d.end {
+			cuts = append(cuts, in.at)
+		}
 	}
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
@@ -823,7 +1368,10 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 		}
 		units += n
 	}
-	col := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
+	col := 0
+	if d.start > 0 {
+		col = colOf(l, allShapes, inlays, e.st.tab, d.start, edgeStart)
+	}
 	// Each inlay's columns, as spaces its view draws over.
 	ii := 0
 	inlaysAt := func(at int) {
@@ -839,13 +1387,20 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 			col += w
 		}
 	}
+	ti, si, lsi, mi := 0, 0, 0, 0
+	var activeLS []clampedSpan
+	var activeMarks []clampedMark
 	for i := 0; i+1 < len(cuts); i++ {
 		a, b := cuts[i], cuts[i+1]
 		if a < d.start || b > d.end || a >= b {
 			continue
 		}
 		inlaysAt(a)
-		if s, ok := shapeAt(shapes, a); ok {
+		for si < len(shapes) && shapes[si].to <= a {
+			si++
+		}
+		if si < len(shapes) && shapes[si].from <= a {
+			s := shapes[si]
 			b = min(b, s.to)
 			if s.hidden {
 				// Its columns collapse, so nothing follows them.
@@ -865,20 +1420,65 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 		}
 		var style core.Style
 		var class string
-		for _, t := range toks {
-			if t.Start <= a && b <= t.End {
-				style = palette[t.Kind]
-			}
+		for ti < len(toks) && toks[ti].End <= a {
+			ti++
 		}
-		for _, ls := range lineSpans {
-			if ls.start <= a && b <= ls.end {
+		if ti < len(toks) && toks[ti].Start <= a && b <= toks[ti].End {
+			style = palette[toks[ti].Kind]
+		}
+		if len(lineSpans) > 0 {
+			k := 0
+			for _, ls := range activeLS {
+				if ls.end > a {
+					activeLS[k] = ls
+					k++
+				}
+			}
+			activeLS = activeLS[:k]
+			for lsi < len(lineSpans) && lineSpans[lsi].start <= a {
+				ls := lineSpans[lsi]
+				lsi++
+				if ls.end <= a {
+					continue
+				}
+				pos := len(activeLS)
+				for pos > 0 && activeLS[pos-1].order > ls.order {
+					pos--
+				}
+				activeLS = append(activeLS, clampedSpan{})
+				copy(activeLS[pos+1:], activeLS[pos:])
+				activeLS[pos] = ls
+			}
+			for _, ls := range activeLS {
 				style = merge(style, ls.sp.Style)
 				class = joinClasses(class, ls.sp.Class)
 			}
 		}
-		for _, m := range marks {
-			from, to := m.from, m.to
-			if (from.line < d.line || from.col <= a) && (to.line > d.line || b <= to.col) {
+		if len(marks) > 0 {
+			k := 0
+			for _, cm := range activeMarks {
+				if cm.end > a {
+					activeMarks[k] = cm
+					k++
+				}
+			}
+			activeMarks = activeMarks[:k]
+			for mi < len(marks) && marks[mi].start <= a {
+				cm := marks[mi]
+				mi++
+				if cm.end <= a {
+					continue
+				}
+				pos := len(activeMarks)
+				for pos > 0 && activeMarks[pos-1].order > cm.order {
+					pos--
+				}
+				activeMarks = append(activeMarks, clampedMark{})
+				copy(activeMarks[pos+1:], activeMarks[pos:])
+				activeMarks[pos] = cm
+			}
+			for _, cm := range activeMarks {
+				m := cm.m
 				switch {
 				case m.deco != nil:
 					if k := syntax.KindNamed(string(m.deco.Token)); k != syntax.Plain {
@@ -892,18 +1492,28 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 				}
 			}
 		}
+		seg := l[a:b]
+		if strings.IndexByte(seg, '\t') < 0 {
+			for _, c := range seg {
+				col += runeCols(c, col, e.st.tab)
+			}
+			emit(core.Span{Content: seg, Class: class, Style: style}, a, b)
+			continue
+		}
 		// Tabs to the next stop, as spaces, each a run of its own.
 		var text strings.Builder
-		plain, shown := a, units
-		for i, c := range l[a:b] {
+		text.Grow(len(seg) + e.st.tab)
+		plain, shown, textUnits := a, units, 0
+		for i, c := range seg {
 			if c != '\t' {
 				text.WriteRune(c)
 				col += runeCols(c, col, e.st.tab)
+				textUnits += utf16RuneLen(c)
 				continue
 			}
 			n := e.st.tab - col%e.st.tab
 			if runs != nil {
-				at := units + utf16Len(text.String())
+				at := units + textUnits
 				if plain < a+i {
 					*runs = append(*runs, rowRun{plain, a + i, shown, at})
 				}
@@ -912,9 +1522,10 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 			}
 			text.WriteString(strings.Repeat(" ", n))
 			col += n
+			textUnits += n
 		}
 		if runs != nil && plain < b {
-			*runs = append(*runs, rowRun{plain, b, shown, units + utf16Len(text.String())})
+			*runs = append(*runs, rowRun{plain, b, shown, units + textUnits})
 		}
 		emit(core.Span{Content: text.String(), Class: class, Style: style}, 0, 0)
 	}
@@ -1049,6 +1660,7 @@ func (e *ed) sinkView() core.Node {
 			e.selRev.Get()
 			e.textRev.Get()
 			e.marksRev.Get()
+			e.geoRev.Get()
 			h := e.st.primary().head
 			row := e.st.disp.rowOf(h)
 			rh := e.rowHeight(row)
@@ -1169,9 +1781,14 @@ func (e *ed) completionList() core.Node {
 			AnchorBounds: func() core.Bounds {
 				e.selRev.Get()
 				e.marksRev.Get()
+				e.geoRev.Get()
 				b := e.caretPage()
-				q := len(e.query())
-				b.Origin.X -= core.Points(float32(q) * e.lineCharW(e.st.primary().head.line))
+				h := e.st.primary().head
+				if e.comp.id != 0 && h.line == e.comp.start.line && h.col > e.comp.start.col &&
+					e.st.disp.rowOf(e.comp.start) == e.st.disp.rowOf(h) {
+					box, _ := e.box.Bounds()
+					b.Origin.X = box.Origin.X + core.Points(e.xOf(e.comp.start))
+				}
 				return b
 			},
 			Placement: core.PlaceBottom, Align: core.AlignStart, Offset: 2, Margin: 4,
@@ -1292,6 +1909,7 @@ func (e *ed) handles() core.Node {
 				StyleFunc: func() core.Style {
 					e.selRev.Get()
 					e.marksRev.Get()
+					e.geoRev.Get()
 					p := end()
 					row := e.st.disp.rowOf(p)
 					rh := e.rowHeight(row)

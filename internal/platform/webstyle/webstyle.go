@@ -7,6 +7,7 @@
 package webstyle
 
 import (
+	"encoding/base64"
 	"fmt"
 	"math"
 	"strconv"
@@ -367,10 +368,97 @@ func TextShadow(s driver.TextShadow) string {
 	return fmt.Sprintf("%s %s %s %s", Px(s.Offset.X), Px(s.Offset.Y), Px(s.Radius), Color(s.Color))
 }
 
-// DecorationStyles are the CSS of the decoration styles.
+// DecorationStyles are the CSS of the decoration styles. DecorationZigzag maps
+// to "wavy" as a fallback for CSS-only renderers (such as mini programs); the
+// browser backend draws a crisp 45° SVG zigzag via ApplyZigzagDecoration.
 var DecorationStyles = map[driver.TextDecorationStyle]string{
 	0: "solid", driver.DecorationSolid: "solid", driver.DecorationDouble: "double", driver.DecorationDotted: "dotted",
-	driver.DecorationDashed: "dashed", driver.DecorationWavy: "wavy",
+	driver.DecorationDashed: "dashed", driver.DecorationWavy: "wavy", driver.DecorationZigzag: "wavy",
+}
+
+// HasZigzagDecoration reports whether t draws an underline or strikethrough in
+// DecorationZigzag, which CSS text-decoration-style cannot express natively.
+func HasZigzagDecoration(t driver.TextStyle) bool {
+	return t.DecorationStyle == driver.DecorationZigzag &&
+		t.Decoration&(driver.TextDecorationUnderline|driver.TextDecorationLineThrough) != 0
+}
+
+// ZigzagDecorationSVG returns a seamlessly tiling base64 SVG data-URI URL and
+// its CSS pixel dimensions for a 45° triangular zigzag stroke in color and
+// thickness (honoring sub-1pt thicknesses while keeping the 1pt minimum amplitude).
+func ZigzagDecorationSVG(color driver.Color, thickness driver.Points) (url string, width, height float64) {
+	t := float64(thickness)
+	if t <= 0 {
+		t = 1
+	}
+	amp, _ := driver.DecorationWaveMetrics(driver.DecorationZigzag, t)
+	width = 4 * amp
+	halfH := amp + t*math.Sqrt2/2 + 0.25
+	height = 2 * halfH
+	mid := halfH
+	stroke := Color(color)
+	if color == 0 {
+		stroke = "rgba(0,0,0,1)"
+	}
+	// Extend one segment past [0, width] on both sides so horizontal tiling
+	// crosses x=0 and x=width seamlessly at 45° with unclipped 90° miter peaks.
+	f := func(v float64) string { return strconv.FormatFloat(v, 'g', -1, 32) }
+	svg := fmt.Sprintf(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s" viewBox="0 0 %s %s"><polyline fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="miter" stroke-linecap="butt" points="%s,%s %s,%s %s,%s %s,%s"/></svg>`,
+		f(width), f(height), f(width), f(height), stroke, f(t),
+		f(-amp), f(mid+amp),
+		f(amp), f(mid-amp),
+		f(3*amp), f(mid+amp),
+		f(5*amp), f(mid-amp),
+	)
+	return "url(data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg)) + ")", width, height
+}
+
+// ApplyZigzagDecoration adds repeating SVG background layer(s) to css for a
+// DecorationZigzag underline and/or strikethrough, composing cleanly on top of
+// any existing background-image layer (such as an inset span background) and
+// cloning across wrapped inline fragments.
+func ApplyZigzagDecoration(css map[string]string, t driver.TextStyle) {
+	if !HasZigzagDecoration(t) {
+		return
+	}
+	col := t.DecorationColor
+	if col == 0 {
+		col = t.Color
+	}
+	thick := t.DecorationThickness
+	if thick <= 0 {
+		thick = max(t.Font.Size/14, 1)
+	}
+	img, w, h := ZigzagDecorationSVG(col, thick)
+	size := fmt.Sprintf("%gpx %gpx", w, h)
+	var imgs, sizes, repeats, positions []string
+	if t.Decoration&driver.TextDecorationUnderline != 0 {
+		imgs = append(imgs, img)
+		sizes = append(sizes, size)
+		repeats = append(repeats, "repeat-x")
+		positions = append(positions, "left bottom")
+	}
+	if t.Decoration&driver.TextDecorationLineThrough != 0 {
+		imgs = append(imgs, img)
+		sizes = append(sizes, size)
+		repeats = append(repeats, "repeat-x")
+		positions = append(positions, "left 55%")
+	}
+	prepend := func(key string, vals []string) {
+		joined := strings.Join(vals, ", ")
+		if existing := css[key]; existing != "" && existing != "none" {
+			css[key] = joined + ", " + existing
+		} else {
+			css[key] = joined
+		}
+	}
+	prepend("background-image", imgs)
+	prepend("background-size", sizes)
+	prepend("background-repeat", repeats)
+	prepend("background-position", positions)
+	css["box-decoration-break"] = "clone"
+	css["-webkit-box-decoration-break"] = "clone"
 }
 
 // Decoration is CSS's text-decoration-line of d, "none" for none.

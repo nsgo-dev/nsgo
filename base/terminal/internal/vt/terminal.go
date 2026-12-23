@@ -713,6 +713,12 @@ func (t *Terminal) Hyperlink(ref GridRef) string {
 	return string(buf[:n])
 }
 
+// Selection returns the current selection, if any.
+func (t *Terminal) Selection() (Selection, bool) {
+	var s Selection
+	return s, t.get(dataSelection, unsafe.Pointer(&s)) == nil
+}
+
 // SetSelection selects s, or nothing when s is nil.
 func (t *Terminal) SetSelection(s *Selection) {
 	t.set(optSelection, unsafe.Pointer(s))
@@ -725,6 +731,9 @@ func (t *Terminal) ExtendSelection(ref GridRef) bool {
 	var s Selection
 	if t.get(dataSelection, unsafe.Pointer(&s)) != nil {
 		return false
+	}
+	if s.end == ref && !s.rectangle {
+		return true
 	}
 	s.end, s.rectangle = ref, false
 	return t.set(optSelection, unsafe.Pointer(&s)) == nil

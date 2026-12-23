@@ -447,3 +447,57 @@ func TestWinFirstShowHeldWhilePlaced(t *testing.T) {
 		t.Fatal("release showed a window destroyed while it was held")
 	}
 }
+
+func TestTrayMenuShapeAndCommandOrder(t *testing.T) {
+	tick := func(n uint32) ([]winMenuItem, []menuRef) {
+		var refs []menuRef
+		items := []driver.MenuEntry{
+			{ID: n*10 + 1, Label: "Tick", Checked: n%2 == 0},
+			{Separator: true},
+			{ID: n*10 + 2, Label: "Settings"},
+		}
+		return buildWinMenuTree(items, "en", mfString, false, winMenuIconLook{size: 16}, &refs), refs
+	}
+
+	oldTree, _ := tick(1)
+	newTree, newRefs := tick(2)
+	if !slices.Equal(trayMenuShape(oldTree), trayMenuShape(newTree)) {
+		t.Fatalf("same-shape tray menu update changed shape: %v vs %v", trayMenuShape(oldTree), trayMenuShape(newTree))
+	}
+	var cmds []*winMenuItem
+	trayMenuCommands(newTree, &cmds)
+	if len(cmds) != 2 || len(newRefs) != 2 || newRefs[0].id != 21 || newRefs[1].id != 22 || cmds[0].commandID != 1 || cmds[1].commandID != 2 {
+		t.Fatalf("unexpected commands/refs: cmds=%+v refs=%+v", cmds, newRefs)
+	}
+
+	// Separators do not change command IDs or menu shape.
+	var noSepRefs []menuRef
+	noSep := buildWinMenuTree([]driver.MenuEntry{
+		{ID: 31, Label: "Tick"},
+		{ID: 32, Label: "Settings"},
+	}, "en", mfString, false, winMenuIconLook{size: 16}, &noSepRefs)
+	if !slices.Equal(trayMenuShape(oldTree), trayMenuShape(noSep)) {
+		t.Fatalf("separator difference changed shape: %v vs %v", trayMenuShape(oldTree), trayMenuShape(noSep))
+	}
+
+	// Adding an item changes shape.
+	var moreRefs []menuRef
+	more := buildWinMenuTree([]driver.MenuEntry{
+		{ID: 31, Label: "Tick"},
+		{ID: 32, Label: "Settings"},
+		{ID: 99, Label: "Quit"},
+	}, "en", mfString, false, winMenuIconLook{size: 16}, &moreRefs)
+	if slices.Equal(trayMenuShape(oldTree), trayMenuShape(more)) {
+		t.Fatalf("extra item kept identical shape: %v", trayMenuShape(more))
+	}
+
+	// Moving an item into a submenu changes shape.
+	var nestedRefs []menuRef
+	nested := buildWinMenuTree([]driver.MenuEntry{
+		{ID: 1, Label: "Tick"},
+		{Label: "More", Items: []driver.MenuEntry{{ID: 2, Label: "Settings"}}},
+	}, "en", mfString, false, winMenuIconLook{size: 16}, &nestedRefs)
+	if slices.Equal(trayMenuShape(oldTree), trayMenuShape(nested)) {
+		t.Fatalf("nested submenu kept identical shape: %v", trayMenuShape(nested))
+	}
+}

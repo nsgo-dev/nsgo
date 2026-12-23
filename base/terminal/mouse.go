@@ -237,8 +237,9 @@ func (v *view) mouseDown(e core.MouseButtonEvent) {
 	}
 	v.mouseHeld |= 1 << e.Button
 	dropped = v.reportMouse(vt.MousePress, mouseButton(e.Button), e.Modifiers, e.Position)
-	t.term.SetSelection(nil)
-	t.redraw()
+	if v.setSelectionLocked(nil) {
+		t.redraw()
+	}
 }
 
 func (v *view) mouseUp(e core.MouseButtonEvent) {
@@ -329,7 +330,9 @@ func (v *view) wheel(e core.WheelEvent) bool {
 		}
 		return true
 	}
-	t.term.SetSelection(nil)
+	if v.setSelectionLocked(nil) {
+		t.redraw()
+	}
 	if mode == wheelMouse {
 		for range abs(y) {
 			button := vt.WheelDown

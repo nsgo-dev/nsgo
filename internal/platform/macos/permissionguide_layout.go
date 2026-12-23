@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// What the permission guide computes without AppKit, after PermissionFlow (https://github.com/jaywcjlove/PermissionFlow) through MyGo's port: the panes, which take an app dragged into their list, and where the panel goes.
+// What the permission guide computes without AppKit, after PermissionFlow (https://github.com/jaywcjlove/PermissionFlow) through MyGo's port: the panes and how each version guides them, and where the panel goes.
 
 // privacyAnchors are the anchors of the panes of System Settings' Privacy & Security, which x-apple.systempreferences:com.apple.preference.security?anchor opens.
 var privacyAnchors = map[string]string{
@@ -51,7 +51,12 @@ func privacySettingsURL(name string) string {
 	return "x-apple.systempreferences:com.apple.preference.security?" + anchor
 }
 
-// takesDrag says the list of the permission's pane takes an app dragged into it; the others list only the apps that asked with the system's prompt.
+// pickerHintBeside says whether a picker guide's hint fits on the copy button's row, in the text column of width textW. PermissionFlow lays them side by side when they fit and stacks them otherwise.
+func pickerHintBeside(buttonW, hintW, textW float64) bool {
+	return buttonW+guidePickerGap+hintW <= textW
+}
+
+// takesDrag says the list of the permission's pane takes an app dragged into it; the others list only the apps that asked with the system's prompt. macOS 27.3 stopped taking a drag in these panes' lists, so guideStyleFor guides them through the app picker from that version on.
 func takesDrag(name string) bool {
 	switch name {
 	case driver.PermissionAccessibility, driver.PermissionScreenRecording, driver.PermissionInputMonitoring,
@@ -60,6 +65,29 @@ func takesDrag(name string) bool {
 		return true
 	}
 	return false
+}
+
+// guideStyle is how a privacy pane's guide asks the user to allow the app.
+type guideStyle uint8
+
+const (
+	// guideNone shows no panel: the pane takes only the apps that asked with the system's prompt.
+	guideNone guideStyle = iota
+	// guideDrag holds the app out for the user to drag into the pane's list.
+	guideDrag
+	// guidePicker tells the user to add the app with the pane's + picker, where macOS 27.3 stopped taking a drag.
+	guidePicker
+)
+
+// guideStyleFor says how System Settings version guides the user to give name, after PermissionFlow's macOS 27.3 fix (jaywcjlove/PermissionFlow#14): from 27.3 the eight panes that took a drag take the app only through their + picker.
+func guideStyleFor(name string, version driver.OSVersion) guideStyle {
+	if !takesDrag(name) {
+		return guideNone
+	}
+	if version.AtLeast(27, 3) {
+		return guidePicker
+	}
+	return guideDrag
 }
 
 // appDisplayName is what the panel calls the app at path: its file's name without its extension.

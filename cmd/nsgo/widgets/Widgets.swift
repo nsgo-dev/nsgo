@@ -99,7 +99,8 @@ final class WNode: Decodable {
     let cover: Bool?
     let date: Double?
     let dateStyle: String?
-    let value: Double?
+    let effect, transition: String?
+    let value, start, end: Double?
     let children: [WNode]?
     let gap: Double?
     let items, justify: String?
@@ -431,13 +432,13 @@ struct NodeView: View {
     @ViewBuilder var content: some View {
         switch node.t {
         case "text":
-            Text(node.text ?? "")
+            text(Text(node.text ?? ""))
         case "symbol":
-            Image(systemName: node.symbol ?? "questionmark")
+            symbol
         case "image":
             ImageNode(url: dir.flatMap { d in node.image.map { d.appendingPathComponent($0) } }, cover: node.cover == true)
         case "date":
-            dateText
+            text(dateText)
         case "column", "button":
             VStack(alignment: alignment(node.items).0, spacing: gap) {
                 ForEach(children.indices, id: \.self) { NodeView(node: children[$0], dir: dir) }
@@ -458,14 +459,60 @@ struct NodeView: View {
             RoundedRectangle(cornerRadius: CGFloat(node.radius ?? 0), style: .continuous)
                 .fill(node.color?.color(scheme) ?? .clear)
         case "progress":
-            ProgressBar(value: node.value ?? 0)
+            progress
                 .frame(height: node.height == nil ? 4 : nil)
         case "gauge":
-            ProgressRing(value: node.value ?? 0)
+            progress
                 .frame(width: node.width == nil && node.fillW != true ? 44 : nil,
                        height: node.height == nil && node.fillH != true ? 44 : nil)
         default:
             EmptyView()
+        }
+    }
+
+    @ViewBuilder func text(_ content: Text) -> some View {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            switch node.transition {
+            case "numericText": content.contentTransition(.numericText())
+            case "interpolate": content.contentTransition(.interpolate)
+            default: content
+            }
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder var symbol: some View {
+        let name = node.symbol ?? "questionmark"
+        let image = Image(systemName: name)
+        if #available(iOS 17.0, macOS 14.0, *) {
+            switch node.effect {
+            case "pulse": image.symbolEffect(.pulse)
+            case "variableColor": image.symbolEffect(.variableColor.iterative)
+            case "bounce": image.symbolEffect(.bounce, value: name)
+            case "replace": image.contentTransition(.symbolEffect(.replace))
+            default: image
+            }
+        } else {
+            image
+        }
+    }
+
+    @ViewBuilder var progress: some View {
+        if #available(iOS 16.1, macOS 13.0, *), let start = node.start, let end = node.end, start < end {
+            let interval = Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: end)
+            let timer = ProgressView(timerInterval: interval, countsDown: false)
+                .labelsHidden()
+                .tint(node.color?.color(scheme) ?? .primary)
+            if node.t == "gauge" {
+                timer.progressViewStyle(.circular)
+            } else {
+                timer.progressViewStyle(.linear)
+            }
+        } else if node.t == "gauge" {
+            ProgressRing(value: node.value ?? 0)
+        } else {
+            ProgressBar(value: node.value ?? 0)
         }
     }
 

@@ -25,6 +25,8 @@ type FrameFence struct {
 	done       chan struct{}
 	once       sync.Once
 	signaled   atomic.Bool
+	cbMu       sync.Mutex
+	callbacks  []func()
 }
 
 func newFrameFence(id, frameIndex uint64, slot int) *FrameFence {
@@ -95,13 +97,45 @@ func (f *FrameFence) WaitTimeout(d time.Duration) bool {
 	}
 }
 
+// OnDone registers fn to run once when the GPU finishes executing the frame
+// guarded by f. If f is nil or already signaled, fn runs immediately.
+// Callbacks run in registration order and may be invoked from the backend's
+// render/completion goroutine, so they must not touch reactive UI state
+// directly (use core.Scope.Post for UI updates).
+func (f *FrameFence) OnDone(fn func()) {
+	if fn == nil {
+		return
+	}
+	if f == nil || f.signaled.Load() {
+		fn()
+		return
+	}
+	f.cbMu.Lock()
+	if f.signaled.Load() {
+		f.cbMu.Unlock()
+		fn()
+		return
+	}
+	f.callbacks = append(f.callbacks, fn)
+	f.cbMu.Unlock()
+}
+
 func (f *FrameFence) signal() {
 	if f == nil {
 		return
 	}
 	f.once.Do(func() {
+		f.cbMu.Lock()
 		f.signaled.Store(true)
+		cbs := f.callbacks
+		f.callbacks = nil
+		f.cbMu.Unlock()
 		close(f.done)
+		for _, cb := range cbs {
+			if cb != nil {
+				cb()
+			}
+		}
 	})
 }
 

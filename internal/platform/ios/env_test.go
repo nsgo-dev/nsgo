@@ -136,3 +136,38 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 		t.Error("IdiomMac: HardwareKeyboard = false, want true")
 	}
 }
+
+func TestPublishedEnvironmentRetainsForegroundColorSchemeInBackground(t *testing.T) {
+	lightActive := driver.Environment{Lifecycle: driver.LifecycleActive, Dark: false}
+	darkBG := driver.Environment{Lifecycle: driver.LifecycleBackground, Dark: true}
+	if got := publishedEnvironment(darkBG, lightActive, true); got.Dark {
+		t.Error("background snapshot flipped Dark to true, want previous foreground false")
+	}
+
+	darkActive := driver.Environment{Lifecycle: driver.LifecycleActive, Dark: true}
+	lightBG := driver.Environment{Lifecycle: driver.LifecycleBackground, Dark: false}
+	if got := publishedEnvironment(lightBG, darkActive, true); !got.Dark {
+		t.Error("background snapshot flipped Dark to false, want previous foreground true")
+	}
+
+	// Returning to foreground publishes the live trait collection again.
+	if got := publishedEnvironment(darkActive, lightActive, true); !got.Dark {
+		t.Error("foreground return did not publish live Dark = true")
+	}
+	// Before any prior environment is published, keep the live value.
+	if got := publishedEnvironment(darkBG, driver.Environment{}, false); !got.Dark {
+		t.Error("initial background environment should keep live Dark = true")
+	}
+}
+
+func TestShouldAnchorActionSheetPopover(t *testing.T) {
+	if shouldAnchorActionSheetPopover(driver.IdiomPhone) {
+		t.Error("iPhone action sheet should not be anchored as a popover (iOS 26 hides Cancel)")
+	}
+	if !shouldAnchorActionSheetPopover(driver.IdiomTablet) {
+		t.Error("iPad action sheet must be anchored as a popover")
+	}
+	if !shouldAnchorActionSheetPopover(driver.IdiomMac) {
+		t.Error("Mac Catalyst action sheet must be anchored as a popover")
+	}
+}

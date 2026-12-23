@@ -263,3 +263,23 @@ func TestVirtualBarIndicatorThumbAndDrag(t *testing.T) {
 		t.Fatalf("overscrolled virtual indicator height = %v, want < 148", topInd.Size.Height)
 	}
 }
+
+func TestBarOnThumbAndOnIndicatorThumb(t *testing.T) {
+	b := Bar{
+		Frame:   driver.Size{Width: 200, Height: 200},
+		Content: driver.Size{Width: 200, Height: 1000},
+		Offset:  driver.Point{},
+	}
+	// Over content: neither thumb nor indicator thumb.
+	if b.OnThumb(driver.Point{X: 50, Y: 10}, 4) || b.OnIndicatorThumb(driver.Point{X: 50, Y: 10}, 4) {
+		t.Fatal("content point matched scroll bar thumb")
+	}
+	// Over the thumb near the top edge.
+	if !b.OnThumb(driver.Point{X: 195, Y: 15}, 4) || !b.OnIndicatorThumb(driver.Point{X: 195, Y: 15}, 4) {
+		t.Fatal("point over thumb did not match OnThumb / OnIndicatorThumb")
+	}
+	// Track below the thumb must not match OnThumb / OnIndicatorThumb.
+	if b.OnThumb(driver.Point{X: 195, Y: 150}, 4) || b.OnIndicatorThumb(driver.Point{X: 195, Y: 150}, 4) {
+		t.Fatal("point on track below thumb matched OnThumb / OnIndicatorThumb")
+	}
+}

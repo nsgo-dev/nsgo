@@ -1208,6 +1208,7 @@ func (t areaTexts) Frame(i int) driver.Bounds          { return t[i].frame }
 func (t areaTexts) OffsetAt(i int, _ driver.Point) int { return 0 }
 func (t areaTexts) Key(i int) uint64                   { return uint64(t[i].v.ID) }
 func (t areaTexts) Spans(i int) []driver.TextSpan      { return t[i].v.Spans }
+func (t areaTexts) Continues(i int) bool               { return t[i].v.Props.ContinuesText }
 
 // HoverOut moves the mouse out of the surface: every view hovered hears
 // MouseLeave.

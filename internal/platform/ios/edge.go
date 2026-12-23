@@ -108,6 +108,12 @@ func (v *view) placeEdges() {
 			v.fitHolder(&clip)
 		}
 	}
+	if !s.config.Behavior.FadingEdge.IsNone() && v.container == 0 {
+		v.surface.container(v)
+		clip := *v.drawnStyle()
+		clip.Clip = v.clipHeld
+		v.fitHolder(&clip)
+	}
 	v.followEdges()
 }
 
@@ -180,9 +186,8 @@ func (v *view) showEdges() bool {
 	return changed
 }
 
-// fadeContent fades the content in the container where the effects shown
-// fade it, over the viewport its bounds show: where the background it
-// scrolls over is not opaque, so no tint can match it.
+// fadeContent fades the content in the container where EdgeEffects or
+// Behavior.FadingEdge fade it, over the viewport its bounds show.
 func (v *view) fadeContent() {
 	if v.container == 0 {
 		return
@@ -196,13 +201,37 @@ func (v *view) fadeContent() {
 	if s.config.Horizontal {
 		length = v.frame.Size.Width
 	}
-	stops := driver.FadeStops(&s.config.Edges, k, length, s.config.Horizontal)
+	edgeStops := driver.FadeStops(&s.config.Edges, k, length, s.config.Horizontal)
+	var fadingStops []driver.GradientStop
+	if !s.config.Behavior.FadingEdge.IsNone() && length > 0 {
+		n := v.native
+		at := objc.Send[apple.CGPoint](n, selContentOffset)
+		size := objc.Send[apple.CGSize](n, sel("contentSize"))
+		in := objc.Send[edgeInsets](n, sel("adjustedContentInset"))
+		seen := objc.Send[apple.CGRect](n, selBounds).Size
+		var viewport, total, offset driver.Points
+		if s.config.Horizontal {
+			viewport = driver.Points(seen.Width)
+			total = driver.Points(size.Width + in.Left + in.Right)
+			offset = driver.Points(at.X + in.Left)
+		} else {
+			viewport = driver.Points(seen.Height)
+			total = driver.Points(size.Height + in.Top + in.Bottom)
+			offset = driver.Points(at.Y + in.Top)
+		}
+		start, end := driver.FadingEdges(s.config.Behavior.FadingEdge, viewport, total, offset)
+		fadingStops = driver.FadingEdgeStops(start, end, viewport)
+	}
+	stops := driver.CombineFadeStops(edgeStops, fadingStops)
 	apple.FadeHolder(v.container.Send(selLayer), stops, s.config.Horizontal, objc.Send[apple.CGRect](v.container, selBounds))
 }
 
-// hasEdges reports whether the scroll view draws effects of its own that
-// follow its offset.
+// hasEdges reports whether the scroll view draws effects or fading edges
+// that follow its offset.
 func (v *view) hasEdges() bool {
+	if !v.sc.config.Behavior.FadingEdge.IsNone() {
+		return true
+	}
 	for i := range v.sc.edges {
 		if v.sc.edges[i].holder != 0 {
 			return true

@@ -17,6 +17,10 @@ func TestScrollKeyboardTaps(t *testing.T) {
 	runScrollCheck(t, "ScrollKeyboardCheck")
 }
 
+func TestScrollFollowsShrinkingViewport(t *testing.T) {
+	runScrollCheck(t, "ScrollResizeCheck")
+}
+
 func TestNestedScrollBeforePan(t *testing.T) {
 	runScrollCheck(t, "NestedScrollCheck")
 }
@@ -131,6 +135,7 @@ func runScrollCheck(t *testing.T, name string) {
 	args := append([]string{"-d", classes,
 		filepath.Join("java", "dev", "oneo", "nsgo", "Protocol.java"),
 		filepath.Join("java", "dev", "oneo", "nsgo", "ScrollPhysics.java"),
+		filepath.Join("java", "dev", "oneo", "nsgo", "FadingEdges.java"),
 		filepath.Join("java", "dev", "oneo", "nsgo", "Scrolling.java"),
 		filepath.Join("testdata", "zoomscroll", "dev", "oneo", "nsgo", name+".java"),
 	}, stubs...)

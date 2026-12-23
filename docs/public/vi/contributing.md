@@ -43,6 +43,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 - Luôn đi qua `go tool nsgo`, không bao giờ gọi trực tiếp `go vet` hay `go test`.
 - Kiểm tra các nền tảng mà thay đổi chạm tới trong một lệnh: `check -target web,android -jobs 2`. CI kiểm tra mọi target.
+- Ở máy cục bộ, `check` và `test` chỉ build cho máy này; các bản build cho target và tổ hợp tag khác, như của các bài kiểm tra liên kết và phần kiểm tra dev client, chạy trên CI. Đặt `NSGO_FULL_MATRIX=1` để chạy cả chúng.
 - Trong kho mã này, `check` kiểm tra định dạng `gofmt` của các tệp Go do Git theo dõi và chạy `go fix -diff`. Hãy dùng phiên bản Go ghi trong `go.mod`.
 - Kiểm thử của backend HarmonyOS và mini program chạy dưới WebAssembly:
 

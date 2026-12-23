@@ -451,3 +451,59 @@ func testCanvasNodeScreenFrame(t *testing.T) {
 	window.Send(sel("setFrameOrigin:"), apple.CGPoint{X: 100, Y: 120})
 	check("after the window moves", top, apple.Rect(170, 520-50-60-32, 180, 32))
 }
+
+// A canvas whose elements are hidden (core.Canvas.ElementsHidden) is no element in an NSWindow's accessibility tree, nor are its CanvasNodes, until it shows them again (#5408).
+func TestCanvasElementsHiddenWindowTree(t *testing.T) {
+	onMain(func() { testCanvasElementsHiddenWindowTree(t) })
+}
+
+func testCanvasElementsHiddenWindowTree(t *testing.T) {
+	loadAppKit()
+	eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	defer eng.Close()
+
+	window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+		apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
+	window.Send(sel("setReleasedWhenClosed:"), false)
+	defer window.Send(selRelease)
+
+	surfNative := objc.ID(classSurface).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 300, 200))
+	window.Send(sel("contentView")).Send(selAddSubview, surfNative)
+	defer surfNative.Send(selRelease)
+
+	s := &surface{native: surfNative, engine: eng, animator: driver.NewAnimator(func(driver.Event) {})}
+	views[surfNative] = &view{surface: s, native: surfNative, content: surfNative}
+	canvasNative := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 240, 120))
+	surfNative.Send(selAddSubview, canvasNative)
+
+	v := &view{id: 1, kind: driver.KindCanvas, surface: s, native: canvasNative}
+	s.views = []*view{nil, v}
+	views[canvasNative] = v
+	defer func() {
+		v.releaseCanvasNodes()
+		delete(views, canvasNative)
+		delete(views, surfNative)
+		canvasNative.Send(selRelease)
+	}()
+
+	// The props core sends for Canvas{Label: "Stage", ElementsHidden: true}.
+	hidden := driver.ViewProps{Role: driver.RoleImage, Label: "Stage", Accessible: driver.AccessibleNo, ElementsHidden: true}
+	v.setProps(&hidden)
+	v.setCanvasNodes([]driver.CanvasNode{{
+		ID:     "door",
+		Bounds: driver.Bounds{Origin: driver.Point{X: 20, Y: 10}, Size: driver.Size{Width: 60, Height: 40}},
+		Role:   driver.RoleButton,
+		Label:  "Door",
+	}})
+	if findAX(window, axIs("AXImage", "Stage")) != 0 {
+		t.Error("a hidden canvas is an image in the window's accessibility tree")
+	}
+	if findAX(window, axIs("AXButton", "Door")) != 0 {
+		t.Error("a hidden canvas's node is in the window's accessibility tree")
+	}
+
+	v.setProps(&driver.ViewProps{Role: driver.RoleImage, Label: "Stage"})
+	if findAX(window, axIs("AXButton", "Door")) == 0 {
+		t.Error("a shown canvas's node is not in the window's accessibility tree")
+	}
+}

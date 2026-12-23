@@ -98,3 +98,27 @@ func TestCanvasNodeAccessibilityActionsAndFocus(t *testing.T) {
 		t.Fatalf("empty SetAccessibilityFocusNode emitted %v", k)
 	}
 }
+
+// A canvas with ElementsHidden is no image to assistive technology, with a label that follows a signal too, and one without it stays an image (#5408).
+func TestCanvasElementsHidden(t *testing.T) {
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		label := NewSignal(cx, "Stage")
+		scene := func(d *Drawing, _ Size) {
+			d.Node(CanvasNode{ID: "door", Bounds: Bounds{Size: Size{Width: 20, Height: 20}}, Role: RoleButton, Label: "Door"})
+		}
+		return View{Children: []Node{
+			Canvas{TestID: "scene", ElementsHidden: true, Draw: scene},
+			Canvas{TestID: "labelled-scene", ElementsHidden: true, LabelFunc: label.Get, Draw: scene},
+			Canvas{TestID: "chart", Label: "Sales", Draw: scene},
+		}}
+	})
+	props := propsOf(h.commit())
+	for _, id := range []string{"scene", "labelled-scene"} {
+		if p := props[h.find(id).id]; !p.ElementsHidden || p.Accessible != driver.AccessibleNo {
+			t.Errorf("%s props = %+v, want its elements hidden", id, p)
+		}
+	}
+	if p := props[h.find("chart").id]; p.ElementsHidden || p.Role != RoleImage || p.Label != "Sales" {
+		t.Errorf("chart props = %+v, want a labelled image", p)
+	}
+}

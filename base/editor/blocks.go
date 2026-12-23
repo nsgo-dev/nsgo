@@ -34,14 +34,16 @@ type blockPosKey struct {
 type lineMetric struct {
 	height    float32
 	charW     float32
+	wideW     float32
 	font      core.Font
 	textStyle core.Style
 }
 
-// fontWidthEntry caches the single-column width measured for a custom font.
+// fontWidthEntry caches the narrow and wide character widths measured for a custom font.
 type fontWidthEntry struct {
 	font  core.Font
 	width float32
+	wideW float32
 }
 
 // blockPlacement is a visible Block decoration rendered in blockLayer.
@@ -564,9 +566,9 @@ func (e *ed) collectLineMetrics() map[int]lineMetric {
 		if len(st.FontFeatures) > 0 {
 			font.Features = maps.Clone(st.FontFeatures)
 		}
-		cw := e.charW
+		cw, ww := e.charW, e.wideW
 		if !font.Equal(e.font) {
-			cw = e.measureFontCharW(font)
+			cw, ww = e.measureFontWidths(font)
 		}
 		h := e.lh
 		switch {
@@ -576,21 +578,22 @@ func (e *ed) collectLineMetrics() map[int]lineMetric {
 			h = max(e.lh*float32(st.FontSize)/float32(e.font.Size), float32(st.FontSize))
 		}
 		st.LineHeight = core.Points(h)
-		out[l] = lineMetric{height: h, charW: cw, font: font, textStyle: st}
+		out[l] = lineMetric{height: h, charW: cw, wideW: ww, font: font, textStyle: st}
 	}
 	return out
 }
 
-// measureFontCharW caches the single-column width for a custom line font.
-func (e *ed) measureFontCharW(font core.Font) float32 {
+// measureFontWidths caches the narrow and representative wide-glyph widths for a custom line font.
+func (e *ed) measureFontWidths(font core.Font) (float32, float32) {
 	for _, entry := range e.fontWidths {
 		if entry.font.Equal(font) {
-			return entry.width
+			return entry.width, entry.wideW
 		}
 	}
-	w := max(e.cx.MeasureText("0000000000", font).Width/10, 1)
-	e.fontWidths = append(e.fontWidths, fontWidthEntry{font: font, width: w})
-	return w
+	cw := max(e.cx.MeasureText("0000000000", font).Width/10, 1)
+	ww := max(e.cx.MeasureText("中中中中中中中中中中", font).Width/10, 1)
+	e.fontWidths = append(e.fontWidths, fontWidthEntry{font: font, width: cw, wideW: ww})
+	return cw, ww
 }
 
 // lineCharW returns the single-column width in points for line.
@@ -601,6 +604,16 @@ func (e *ed) lineCharW(line int) float32 {
 		}
 	}
 	return e.charW
+}
+
+// lineWideW returns the representative wide-glyph advance in points for line.
+func (e *ed) lineWideW(line int) float32 {
+	if e.lineMetrics != nil {
+		if lm, ok := e.lineMetrics[line]; ok {
+			return lm.wideW
+		}
+	}
+	return e.wideW
 }
 
 // lineFontSize returns the font size in points for line.
@@ -794,7 +807,7 @@ func lineMetricsShiftedCleanly(oldM, newM map[int]lineMetric, changes []change) 
 			// Line inside edited range: must keep exact same metric at k.
 		}
 		vb, ok := newM[nk]
-		if !ok || va.height != vb.height || va.charW != vb.charW || !va.font.Equal(vb.font) ||
+		if !ok || va.height != vb.height || va.charW != vb.charW || va.wideW != vb.wideW || !va.font.Equal(vb.font) ||
 			va.textStyle.Color != vb.textStyle.Color || va.textStyle.FontStyle != vb.textStyle.FontStyle {
 			return false
 		}
@@ -833,7 +846,7 @@ func mapsEqualLineMetric(a, b map[int]lineMetric) bool {
 	}
 	for k, va := range a {
 		vb, ok := b[k]
-		if !ok || va.height != vb.height || va.charW != vb.charW || !va.font.Equal(vb.font) ||
+		if !ok || va.height != vb.height || va.charW != vb.charW || va.wideW != vb.wideW || !va.font.Equal(vb.font) ||
 			va.textStyle.Color != vb.textStyle.Color || va.textStyle.FontStyle != vb.textStyle.FontStyle {
 			return false
 		}

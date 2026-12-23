@@ -1,8 +1,11 @@
 package plot
 
 import (
+	"cmp"
 	"math"
 	"slices"
+	"sort"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -31,23 +34,223 @@ type plotMark struct {
 	extent     *core.Memo[plotExtent]
 	axis       func() axis
 	points     *core.Memo[[]core.Point]
+	index      *core.Memo[pointIndex]
 	dotX, dotY *core.AnimatedValue
 	dot        *part
 }
 
-// near is the mark's point nearest to x along the x axis.
-func (m *plotMark) near(x float32) (core.Point, bool) {
-	if m.points == nil {
-		return core.Point{}, false
+type xOrder uint8
+
+const (
+	xAscending xOrder = iota
+	xDescending
+	xUnsorted
+)
+
+type xEntry struct {
+	x     float32
+	index int
+}
+
+// pointIndex indexes a mark's points along x for O(log N) hover lookups with
+// exact first-index tie-breaking. Monotonic series binary-search directly on
+// points with zero extra allocation.
+type pointIndex struct {
+	points []core.Point
+	order  xOrder
+	sorted []xEntry
+}
+
+func newPointIndex(points []core.Point) pointIndex {
+	n := len(points)
+	if n == 0 {
+		return pointIndex{}
 	}
-	var best core.Point
-	ok, d := false, math.Inf(1)
-	for _, q := range m.points.GetUntracked() {
-		if e := math.Abs(float64(float32(q.X) - x)); e < d {
-			best, ok, d = q, true, e
+	asc, desc, allFinite := true, true, true
+	var prev float32
+	for i, q := range points {
+		x := float32(q.X)
+		if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
+			allFinite = false
+			break
+		}
+		if i > 0 {
+			if x < prev {
+				asc = false
+			}
+			if x > prev {
+				desc = false
+			}
+		}
+		prev = x
+	}
+	if allFinite && asc {
+		return pointIndex{points: points, order: xAscending}
+	}
+	if allFinite && desc {
+		return pointIndex{points: points, order: xDescending}
+	}
+	entries := make([]xEntry, 0, n)
+	for i, q := range points {
+		x := float32(q.X)
+		if !math.IsNaN(float64(x)) && !math.IsInf(float64(x), 0) {
+			entries = append(entries, xEntry{x: x, index: i})
 		}
 	}
-	return best, ok
+	slices.SortFunc(entries, func(a, b xEntry) int {
+		return cmp.Or(cmp.Compare(a.x, b.x), cmp.Compare(a.index, b.index))
+	})
+	return pointIndex{points: points, order: xUnsorted, sorted: entries}
+}
+
+// rowIndex indexes a plot's rowsAt slice for O(log N) nearest-row hover lookups.
+type rowIndex struct {
+	xs     []float32
+	order  xOrder
+	sorted []xEntry
+}
+
+func newRowIndex(xs []float32) rowIndex {
+	n := len(xs)
+	if n == 0 {
+		return rowIndex{}
+	}
+	asc, desc, allFinite := true, true, true
+	var prev float32
+	for i, x := range xs {
+		if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
+			allFinite = false
+			break
+		}
+		if i > 0 {
+			if x < prev {
+				asc = false
+			}
+			if x > prev {
+				desc = false
+			}
+		}
+		prev = x
+	}
+	if allFinite && asc {
+		return rowIndex{xs: xs, order: xAscending}
+	}
+	if allFinite && desc {
+		return rowIndex{xs: xs, order: xDescending}
+	}
+	entries := make([]xEntry, 0, n)
+	for i, x := range xs {
+		if !math.IsNaN(float64(x)) && !math.IsInf(float64(x), 0) {
+			entries = append(entries, xEntry{x: x, index: i})
+		}
+	}
+	slices.SortFunc(entries, func(a, b xEntry) int {
+		return cmp.Or(cmp.Compare(a.x, b.x), cmp.Compare(a.index, b.index))
+	})
+	return rowIndex{xs: xs, order: xUnsorted, sorted: entries}
+}
+
+func nearestByX(n int, xAt func(int) float32, order xOrder, sorted []xEntry, at float32) int {
+	if math.IsNaN(float64(at)) {
+		return -1
+	}
+	dist := func(v float32) float64 { return math.Abs(float64(v - at)) }
+	switch order {
+	case xAscending:
+		if n == 0 {
+			return -1
+		}
+		k := sort.Search(n, func(i int) bool { return xAt(i) >= at })
+		lIdx, rIdx := -1, -1
+		lDist, rDist := math.Inf(1), math.Inf(1)
+		if k > 0 {
+			lDist = dist(xAt(k - 1))
+			lIdx = sort.Search(k, func(i int) bool { return dist(xAt(i)) <= lDist })
+		}
+		if k < n {
+			rIdx = k
+			rDist = dist(xAt(k))
+		}
+		if lIdx >= 0 && (rIdx < 0 || lDist <= rDist) {
+			return lIdx
+		}
+		return rIdx
+	case xDescending:
+		if n == 0 {
+			return -1
+		}
+		k := sort.Search(n, func(i int) bool { return xAt(i) <= at })
+		lIdx, rIdx := -1, -1
+		lDist, rDist := math.Inf(1), math.Inf(1)
+		if k > 0 {
+			lDist = dist(xAt(k - 1))
+			lIdx = sort.Search(k, func(i int) bool { return dist(xAt(i)) <= lDist })
+		}
+		if k < n {
+			rIdx = k
+			rDist = dist(xAt(k))
+		}
+		if lIdx >= 0 && (rIdx < 0 || lDist <= rDist) {
+			return lIdx
+		}
+		return rIdx
+	default:
+		m := len(sorted)
+		if m == 0 {
+			return -1
+		}
+		k := sort.Search(m, func(i int) bool { return sorted[i].x >= at })
+		bestDist := math.Inf(1)
+		if k > 0 {
+			bestDist = min(bestDist, dist(sorted[k-1].x))
+		}
+		if k < m {
+			bestDist = min(bestDist, dist(sorted[k].x))
+		}
+		bestIdx := -1
+		for j := k - 1; j >= 0 && dist(sorted[j].x) == bestDist; {
+			xv := sorted[j].x
+			lo := sort.Search(j+1, func(i int) bool { return sorted[i].x >= xv })
+			if bestIdx < 0 || sorted[lo].index < bestIdx {
+				bestIdx = sorted[lo].index
+			}
+			j = lo - 1
+		}
+		for j := k; j < m && dist(sorted[j].x) == bestDist; {
+			xv := sorted[j].x
+			if bestIdx < 0 || sorted[j].index < bestIdx {
+				bestIdx = sorted[j].index
+			}
+			j += sort.Search(m-j, func(off int) bool { return sorted[j+off].x > xv })
+		}
+		return bestIdx
+	}
+}
+
+func (p pointIndex) near(at float32) (core.Point, bool) {
+	if len(p.points) == 0 {
+		return core.Point{}, false
+	}
+	i := nearestByX(len(p.points), func(k int) float32 { return float32(p.points[k].X) }, p.order, p.sorted, at)
+	if i < 0 {
+		return core.Point{}, false
+	}
+	return p.points[i], true
+}
+
+func (r rowIndex) near(at float32) int {
+	if len(r.xs) == 0 {
+		return -1
+	}
+	return nearestByX(len(r.xs), func(k int) float32 { return r.xs[k] }, r.order, r.sorted, at)
+}
+
+// near is the mark's point nearest to x along the x axis.
+func (m *plotMark) near(x float32) (core.Point, bool) {
+	if m.index == nil {
+		return core.Point{}, false
+	}
+	return m.index.GetUntracked().near(x)
 }
 
 // valueMark adds a mark with no points and no dot.
@@ -61,6 +264,7 @@ func (s *plotState) valueMark(cx *core.Scope, extent *core.Memo[plotExtent], alo
 // band the points of its bottom edge, one under each.
 type plotSeries struct {
 	points *core.Memo[[]core.Point]
+	index  *core.Memo[pointIndex]
 	lows   *core.Memo[[]core.Point]
 	ys     func() []float64
 	low    func() []float64
@@ -222,11 +426,29 @@ func newSeries(cx *core.Scope, plot *plotState, x, y, low func() []float64, scal
 		}
 		return e
 	}, nil)
+	pts := core.NewMemoFunc(cx, func() []core.Point { return all.Get().top }, slices.Equal)
+	idx := core.NewMemoFunc(cx, func() pointIndex { return newPointIndex(pts.Get()) }, nil)
 	return plotSeries{
-		points: core.NewMemoFunc(cx, func() []core.Point { return all.Get().top }, slices.Equal),
+		points: pts,
+		index:  idx,
 		lows:   core.NewMemoFunc(cx, func() []core.Point { return all.Get().bottom }, slices.Equal),
 		ys:     ys, low: low, scale: scale, moves: moves, drawn: drawn,
 	}
+}
+
+// edges memoizes the screen-resolution reduced path of s for curve, rebuilt
+// only when its drawn points, curve, or columns per point change.
+func (s plotSeries) edges(cx *core.Scope, plot *plotState, curve Curve) *core.Memo[lineEdges] {
+	return core.NewMemoFunc(cx, func() lineEdges {
+		e := s.drawn.Get()
+		if e.moving {
+			return lineEdges{
+				top:    edge{points: e.top, curve: curve},
+				bottom: edge{points: e.bottom, curve: curve},
+			}
+		}
+		return buildEdges(e.top, e.bottom, curve, plot.columnsPerPoint())
+	}, nil)
 }
 
 // progress is what its points move with while Motion.Update moves them,
@@ -251,7 +473,7 @@ func (s plotSeries) join(cx *core.Scope, plot *plotState, also func() (float64, 
 		}
 		return e
 	})
-	plot.add(cx, &plotMark{extent: extent, axis: func() axis { return axisOf(s.scale) }, points: s.points,
+	plot.add(cx, &plotMark{extent: extent, axis: func() axis { return axisOf(s.scale) }, points: s.points, index: s.index,
 		dotX: core.NewAnimatedValue(cx, 0), dotY: core.NewAnimatedValue(cx, 0), dot: &dot})
 }
 
@@ -301,12 +523,18 @@ func markLayer(p part, testID string, children ...core.Node) core.Node {
 	}
 }
 
+var (
+	nextMarkCanvasID atomic.Int64
+	markDrawObserver func(canvasID int64)
+)
+
 // markCanvas is a mark's canvas: the plot's area and bleed() points around
 // it, for half its strokes and its curves' swing past the plot's edges,
 // its drawing in the plot's coordinates. Before the plot's first layout
 // draw gets a nil plot. own is the canvas's own part, over its place.
 func markCanvas(plot *plotState, bleed func() float32, own part,
 	draw func(d *core.Drawing, plot *plotState, bleed float32)) core.Canvas {
+	id := nextMarkCanvasID.Add(1)
 	return core.Canvas{
 		Class: own.Class,
 		Style: core.Style{Position: core.Absolute},
@@ -322,6 +550,9 @@ func markCanvas(plot *plotState, bleed func() float32, own part,
 			if plot == nil || !plot.sized() {
 				draw(d, nil, 0)
 				return
+			}
+			if obs := markDrawObserver; obs != nil {
+				obs(id)
 			}
 			b := bleed()
 			d.Translate(b, b)

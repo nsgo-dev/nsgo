@@ -166,7 +166,8 @@ type Padding struct{ X, Y core.Points }
 // Render implements core.Node.
 func (p View) Render(cx *core.Scope) core.Node {
 	v := &view{p: p, t: p.Terminal, cx: cx,
-		rev: core.NewSignal(cx, 0), sink: core.NewSignal(cx, ""), composing: core.NewSignal(cx, ""),
+		rev: core.NewSignal(cx, 0), selRev: core.NewSignal(cx, 0), selCanvasRev: core.NewSignal(cx, 0),
+		sink: core.NewSignal(cx, ""), composing: core.NewSignal(cx, ""),
 		clauses: core.NewSignalFunc(cx, []core.CompositionClause(nil), slices.Equal),
 		focused: core.NewSignal(cx, false), content: core.NewSignal(cx, core.Points(0)),
 		caret: core.NewSignal(cx, core.Bounds{Size: core.Size{Width: 8, Height: 16}}), sinkRef: &core.Ref{}, scrollRef: &core.Ref{},
@@ -175,6 +176,9 @@ func (p View) Render(cx *core.Scope) core.Node {
 		fontSize: core.NewSignal(cx, configuredFontSize(p.Font)),
 		gridSize: core.NewSignal(cx, [2]int{clampGridDim(p.Cols), clampGridDim(p.Rows)}),
 		bounds:   core.NewSignal(cx, core.Bounds{}), rootRef: &core.Ref{}}
+	v.selOffscreen = cx.NewOffscreenImage(core.Size{}, 0, func(d *core.Drawing) {
+		v.paintSelectedScreen(d, v.lastSize, 0, len(v.rowCache)-1)
+	})
 	v.cursorBlink()
 	if p.Ref != nil {
 		p.Ref.v = v
@@ -219,6 +223,8 @@ func (p View) Render(cx *core.Scope) core.Node {
 	}
 	style.Overflow = core.Hidden
 	fill := core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
+	selFill := fill
+	selFill.PointerEvents = core.PointerEventsNone
 	return core.View{
 		Class: p.Class, Style: style, TestID: p.TestID, Ref: v.rootRef,
 		OnLayout: func(core.Bounds) {
@@ -233,6 +239,10 @@ func (p View) Render(cx *core.Scope) core.Node {
 			}, Children: []core.Node{
 				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Position: core.Relative, Overflow: core.Hidden}, Children: []core.Node{
 					core.Canvas{Style: fill, Draw: v.draw},
+					v.selectionRectView(0),
+					v.selectionRectView(1),
+					v.selectionRectView(2),
+					core.Canvas{Style: selFill, Draw: v.drawSelection},
 					core.Scroll{
 						Ref: v.scrollRef, Style: fill, TestID: v.testID("scroll"), OnScroll: v.scrolled, Behavior: keepKeyboard,
 						HideIndicator: p.HideIndicator,
@@ -265,10 +275,14 @@ type view struct {
 	t  *Terminal
 	cx *core.Scope
 	// rev changes when the terminal asks for a frame; pending is a frame
-	// asked for and not yet posted.
-	rev       *core.Signal[int]
-	pending   atomic.Bool
-	clipboard *clipboardHost
+	// asked for and not yet posted. selRev drives the 3 pooled native
+	// selection rectangles (selOverlayRect); selCanvasRev drives the selection
+	// overlay canvas (selOverlayOffscreen).
+	rev          *core.Signal[int]
+	selRev       *core.Signal[int]
+	selCanvasRev *core.Signal[int]
+	pending      atomic.Bool
+	clipboard    *clipboardHost
 	// sink is what the sink holds, composing what an input method
 	// composes in it, and sent the sink's text the program has.
 	sink, composing *core.Signal[string]
@@ -318,6 +332,29 @@ type view struct {
 	rowCache    []cachedRow
 	cacheKey    rowCacheKey
 	rowsRebuilt int
+	// Decoupled selection overlay state and last main-frame snapshot.
+	selMode           selectionMode
+	selSpans          []selSpan
+	selSpanScratch    []selSpan
+	selRects          []selRect
+	selOffscreen      *core.OffscreenImage
+	selOffscreenDirty bool
+	nativeSelActive   bool
+	canvasSelActive   bool
+	lastColors        vt.Colors
+	lastTheme         *Theme
+	lastMetrics       core.TextMetrics
+	lastFonts         [2][2]core.Font
+	lastCursor        vt.Cursor
+	lastCursorRun     cursorCell
+	lastFocused       bool
+	lastComposing     string
+	lastClauses       []core.CompositionClause
+	lastContentGen    uint64
+	lastScrollbar     vt.Scrollbar
+	hasLastFrame      bool
+	mainDraws         int
+	selDraws          int
 	// paintHook, when non-nil in tests, runs inside draw after t.mu is
 	// released and before painting finishes.
 	paintHook func()
@@ -408,6 +445,7 @@ func (v *view) layout(d *core.Drawing, size core.Size) core.TextMetrics {
 // draw draws the terminal's screen as the render state has it.
 func (v *view) draw(d *core.Drawing, size core.Size) {
 	v.rev.Get()
+	v.mainDraws++
 	cx := v.cx
 	now := cx.Now()
 	dark := cx.Env().Dark()
@@ -448,6 +486,7 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	held := t.held
 	altScreen := t.term.AltScreen()
 	sb := t.term.Scrollbar()
+	contentGen := t.contentGen
 	updated := false
 	var gsnap graphicsSnapshot
 	var animDelay time.Duration
@@ -479,9 +518,11 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 	if v.paintHook != nil {
 		v.paintHook()
 	}
+	hadOverlaySel := v.selMode != selInline && len(v.selRects) > 0
 	fr := frame{
 		v: v, d: d, rs: t.rs, th: th, metrics: metrics,
 		focused: focused, composing: composing, clauses: clauses, altScreen: altScreen,
+		contentGen: contentGen, sb: sb, updated: updated,
 	}
 	fr.paint(size)
 	t.rs.Clean()
@@ -518,6 +559,7 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 			v.rev.Update(func(n int) int { return n + 1 })
 		})
 	}
+	hasOverlaySel := v.selMode != selInline && len(v.selRects) > 0
 	cx.Untrack(func() {
 		if fr.cursor != v.cursor.GetUntracked() {
 			v.cursor.Set(fr.cursor)
@@ -527,6 +569,9 @@ func (v *view) draw(d *core.Drawing, size core.Size) {
 		}
 		if sel := fr.anySel; sel != v.selected.GetUntracked() {
 			v.selected.Set(sel)
+		}
+		if hadOverlaySel || hasOverlaySel || v.nativeSelActive || v.canvasSelActive {
+			v.bumpSelectionOverlay()
 		}
 		v.syncScroll(size, sb, resized)
 	})
@@ -636,7 +681,9 @@ func (v *view) scrolled(e core.ScrollEvent) {
 		v.dragTo(v.lastMouse)
 	}
 	t.mu.Unlock()
-	t.redraw()
+	if moved {
+		t.redraw()
+	}
 }
 
 type bgSpan struct {
@@ -646,7 +693,7 @@ type bgSpan struct {
 
 type deco struct {
 	x0, x1, kind int
-	c            core.Color
+	c, selC      core.Color
 }
 
 type cachedRow struct {
@@ -677,6 +724,7 @@ type rowCacheKey struct {
 	minContrast       float64
 	selection         core.Color
 	selectionText     core.Color
+	selMode           selectionMode
 	search            core.Color
 	searchText        core.Color
 	searchSelected    core.Color
@@ -687,20 +735,23 @@ type rowCacheKey struct {
 
 // frame draws one frame.
 type frame struct {
-	v         *view
-	d         *core.Drawing
-	rs        *vt.RenderState
-	th        *Theme
-	metrics   core.TextMetrics
-	fonts     [2][2]core.Font
-	colors    vt.Colors
-	matchRows map[int][]matchSpan
-	focused   bool
-	altScreen bool
-	anySel    bool
-	cursor    vt.Cursor
-	caret     core.Bounds
-	hasCaret  bool
+	v          *view
+	d          *core.Drawing
+	rs         *vt.RenderState
+	th         *Theme
+	metrics    core.TextMetrics
+	fonts      [2][2]core.Font
+	colors     vt.Colors
+	matchRows  map[int][]matchSpan
+	focused    bool
+	altScreen  bool
+	anySel     bool
+	contentGen uint64
+	sb         vt.Scrollbar
+	updated    bool
+	cursor     vt.Cursor
+	caret      core.Bounds
+	hasCaret   bool
 	// cursorNext is how soon a CursorPainter asked to draw again.
 	cursorNext time.Duration
 	// composing is what an input method composes.
@@ -759,19 +810,12 @@ type run struct {
 	text         []rune
 	str          string
 	graphic      rune
-	fg           core.Color
+	fg, selFg    core.Color
 	bold, italic bool
 }
 
 func (f *frame) fontOf(bold, italic bool) core.Font {
-	b, it := 0, 0
-	if bold {
-		b = 1
-	}
-	if italic {
-		it = 1
-	}
-	return f.fonts[b][it]
+	return fontFrom(f.fonts, bold, italic)
 }
 
 func (f *frame) paint(size core.Size) {
@@ -796,20 +840,10 @@ func (f *frame) paint(size core.Size) {
 		d.SetFillColor(bg).FillRect(0, 0, float32(size.Width), float32(size.Height))
 	}
 	f.paintGraphics(0, 0)
-	selection := f.th.Selection
-	if selection == 0 {
-		selection = color(f.colors.Foreground).Faded(0.3)
-	}
+	selection := v.selectionColor(f.th, f.colors)
+	selMode := v.selectionModeFor(f.th, selection)
 	cur := rs.Cursor()
 	f.cursor = cur
-	cursorColor := color(f.colors.Foreground)
-	if f.colors.HasCursor {
-		cursorColor = color(f.colors.Cursor)
-	}
-	cursorText := f.th.CursorText
-	if cursorText == 0 {
-		cursorText = bg
-	}
 	var cursorRun cursorCell
 	def := resolved{fg: color(f.colors.Foreground), bg: bg}
 	cols, rows := rs.Size()
@@ -819,12 +853,16 @@ func (f *frame) paint(size core.Size) {
 		ratio: v.ratio, size: size, colors: f.colors,
 		transparent: v.p.Transparent, paddingColor: v.p.PaddingColor,
 		altScreen: f.altScreen, minContrast: v.p.MinimumContrast,
-		selection: selection, selectionText: f.th.SelectionText,
+		selection: selection, selectionText: f.th.SelectionText, selMode: selMode,
 		search: f.th.Search, searchText: f.th.SearchText,
 		searchSelected: f.th.SearchSelected, searchSelectedTxt: f.th.SearchSelectedText,
 		noLinkHighlight: v.p.NoLinkHighlight, armed: v.armed,
 	}
-	fullRebuild := dirty == vt.Full || key != v.cacheKey || len(v.rowCache) != rows
+	// libghostty-vt reports vt.Full after SetSelection even when no terminal
+	// cells or scroll position changed. Only treat vt.Full as a full row-cache
+	// invalidation when terminal content or scrollbar state actually changed.
+	contentChanged := !v.hasLastFrame || (f.updated && (f.contentGen != v.lastContentGen || f.sb != v.lastScrollbar))
+	fullRebuild := (dirty == vt.Full && contentChanged) || key != v.cacheKey || len(v.rowCache) != rows
 	if fullRebuild {
 		if cap(v.rowCache) < rows {
 			v.rowCache = make([]cachedRow, rows)
@@ -837,90 +875,111 @@ func (f *frame) paint(size core.Size) {
 		v.cacheKey = key
 	}
 	v.rowsRebuilt = 0
+	selSpans := v.selSpans[:0]
 	var buf []rune
 	rs.Rows()
 	for y := 0; rs.NextRow(); y++ {
 		if y >= rows {
 			break
 		}
-		ry := oy + float32(y)*ch
 		selA, selB, sel := rs.RowSelection()
+		if sel {
+			f.anySel = true
+			selSpans = append(selSpans, selSpan{y: y, x0: selA, x1: selB})
+		}
 		linkA, linkB, linked := v.link.cells(y)
 		rowMatches := f.matchRows[y]
 		onCursorRow := cur.Visible && cur.InView && cur.Y == y
+		vtRowDirty := contentChanged && dirty != vt.Clean && rs.RowDirty()
+		selRowDirty := selMode == selInline && (v.rowCache[y].hasSel != sel || (sel && (v.rowCache[y].selA != selA || v.rowCache[y].selB != selB)))
+		cursorRowDirty := onCursorRow && (vtRowDirty || fullRebuild || !v.rowCache[y].valid || !v.hasLastFrame || cur != v.lastCursor)
 
 		cr := &v.rowCache[y]
-		rowDirty := fullRebuild || !cr.valid || onCursorRow ||
-			(dirty != vt.Clean && rs.RowDirty()) ||
-			cr.hasSel != sel || (sel && (cr.selA != selA || cr.selB != selB)) ||
+		rowDirty := fullRebuild || !cr.valid || cursorRowDirty || vtRowDirty || selRowDirty ||
 			cr.hasLink != linked || (linked && (cr.linkA != linkA || cr.linkB != linkB)) ||
 			!slices.Equal(cr.matches, rowMatches)
 
 		if rowDirty {
 			v.rowsRebuilt++
-			f.buildRow(cr, y, rows, cols, size, selA, selB, sel, linkA, linkB, linked, rowMatches, def, bg, selection, cur, &cursorRun, &buf)
+			f.buildRow(cr, y, rows, cols, size, selMode, selA, selB, sel, linkA, linkB, linked, rowMatches, def, bg, selection, cur, &cursorRun, &buf)
+		} else if onCursorRow {
+			cursorRun = v.lastCursorRun
 		}
-		f.emitRow(cr, y, ry, cw, ch, ox, base, m.Ascent, selection)
+	}
+	v.selMode = selMode
+	v.selSpans = selSpans
+	v.selRects = coalesceSelectionSpans(selSpans, v.selRects)
+	v.selOffscreenDirty = true
+
+	// Emit row backgrounds & negative-Z graphics, then coalesced inline
+	// selection rectangles (only in selInline mode), then search matches,
+	// text runs and decorations.
+	for y := 0; y < rows && y < len(v.rowCache); y++ {
+		cr := &v.rowCache[y]
+		if !cr.valid {
+			continue
+		}
+		ry := oy + float32(y)*ch
+		for _, pr := range cr.padRects {
+			pixelRect(d, pr.c, pr.x, pr.y, pr.w, pr.h, v.ratio)
+		}
+		for _, sp := range cr.bgSpans {
+			pixelRect(d, sp.c, ox+float32(sp.x0)*cw, ry, float32(sp.x1-sp.x0)*cw, ch, v.ratio)
+		}
+		f.paintGraphics(1, y)
+	}
+	if selMode == selInline && len(v.selRects) > 0 {
+		v.addSelectionRectsPath(d, v.selRects)
+		d.SetFillColor(selection).Fill()
+	}
+	for y := 0; y < rows && y < len(v.rowCache); y++ {
+		cr := &v.rowCache[y]
+		if !cr.valid {
+			continue
+		}
+		ry := oy + float32(y)*ch
+		f.paintMatches(y)
+		for _, r := range cr.runs {
+			x := ox + float32(r.x)*cw
+			if r.graphic != 0 {
+				drawGraphics(d, r.graphic, x, ry, cw, ch, v.ratio, r.fg)
+				continue
+			}
+			d.SetFillColor(r.fg).FillText(r.str, x, ry+base, f.fontOf(r.bold, r.italic))
+		}
+		v.paintRowDecos(d, cr.decos, ry, cw, base, m.Ascent, false)
 	}
 	f.paintGraphics(2, 0)
+
 	if cur.Visible && cur.InView {
-		cursorCol := cur.X
-		cursorW := cw
-		if cursorRun.width > 0 {
-			cursorCol = cursorRun.col
-			cursorW = cw * float32(cursorRun.width)
-		}
-		x, y := ox+float32(cursorCol)*cw, oy+float32(cur.Y)*ch
-		if paint := v.p.CursorPainter; paint != nil {
-			f.cursorNext = f.paintCursor(paint, cur, &cursorRun, x, y, cursorW, base, cursorColor, cursorText)
-		} else {
-			d.Save()
-			if f.focused && cur.Blinking && f.composing == "" {
-				d.SetAlpha(1).Bind(core.ArgA, v.cursorAlpha)
-			}
-			d.SetFillColor(cursorColor)
-			switch {
-			case !f.focused || cur.Style == vt.CursorBlockHollow:
-				d.SetStrokeColor(cursorColor).SetLineWidth(1).StrokeRect(x+0.5, y+0.5, cursorW-1, ch-1)
-			case cur.Style == vt.CursorBar:
-				barX := ox + float32(cur.X)*cw
-				d.FillRect(barX, y, max(1, cw/8), ch)
-			case cur.Style == vt.CursorUnderline:
-				d.FillRect(x, y+ch-2, cursorW, 2)
-			default:
-				d.FillRect(x, y, cursorW, ch)
-				if len(cursorRun.text) > 0 && cursorRun.text[0] != ' ' {
-					if len(cursorRun.text) != 1 || !drawGraphics(d, cursorRun.text[0], x, y, cw, ch, v.ratio, cursorText) {
-						d.SetFillColor(cursorText).FillText(string(cursorRun.text), x, y+base, f.fontOf(cursorRun.bold, cursorRun.italic))
-					}
-				}
-			}
-			d.Restore()
-		}
-		f.caret, f.hasCaret = core.Bounds{
-			Origin: core.Point{X: core.Points(x), Y: core.Points(y)},
-			Size:   core.Size{Width: core.Points(cw), Height: core.Points(ch)},
-		}, true
-		// What an input method composes shows at the cursor, over the
-		// cells it will take: the sink shows nothing.
-		if text := f.composing; text != "" {
-			font := f.fonts[0][0]
-			w := d.MeasureText(text, font)
-			d.SetFillColor(bg).FillRect(x, y, w, ch)
-			if len(f.clauses) == 0 {
-				d.SetFillColor(cursorColor).FillText(text, x, y+base, font)
-				d.FillRect(x, y+ch-1, w, 1)
-			} else {
-				drawClauses(d, text, f.clauses, x, y, ch, base, font, cursorColor)
-			}
-		}
+		f.caret, f.cursorNext = v.paintCursorAndComposition(
+			d, cur, &cursorRun, f.colors, f.th, m, f.fonts, f.focused, f.composing, f.clauses, true, true,
+		)
+		f.hasCaret = true
 	}
+
+	// Snapshot main-frame state for decoupled selection overlay redraws.
+	v.lastColors = f.colors
+	v.lastTheme = f.th
+	v.lastMetrics = m
+	v.lastFonts = f.fonts
+	v.lastCursor = cur
+	v.lastCursorRun = cursorRun
+	v.lastFocused = f.focused
+	v.lastComposing = f.composing
+	v.lastClauses = slices.Clone(f.clauses)
+	if f.updated {
+		v.lastContentGen = f.contentGen
+		v.lastScrollbar = f.sb
+	}
+	v.hasLastFrame = true
 }
 
 func (f *frame) buildRow(
 	cr *cachedRow,
 	y, rows, cols int,
 	size core.Size,
+	selMode selectionMode,
 	selA, selB int, sel bool,
 	linkA, linkB int, linked bool,
 	rowMatches []matchSpan,
@@ -941,17 +1000,29 @@ func (f *frame) buildRow(
 		styles[c.Style] = r
 		return r
 	}
+	adjustContrast := func(fg, cellBg core.Color) core.Color {
+		key := [2]core.Color{fg, cellBg}
+		if f.contrast == nil {
+			f.contrast = make(map[[2]core.Color]core.Color)
+		}
+		if adjusted, ok := f.contrast[key]; ok {
+			return adjusted
+		}
+		adjusted := minimumContrast(fg, cellBg, v.p.MinimumContrast)
+		f.contrast[key] = adjusted
+		return adjusted
+	}
 	cr.padRects = f.paddingRow(cr.padRects[:0], y, rows, cols, cells, styleOf, size)
 	cr.bgSpans = cr.bgSpans[:0]
 	runs := cr.runs[:0]
 	var cur0 *run
 	decos := cr.decos[:0]
-	addDeco := func(x0, x1, kind int, c core.Color) {
-		if n := len(decos); n > 0 && decos[n-1].x1 == x0 && decos[n-1].kind == kind && decos[n-1].c == c {
+	addDeco := func(x0, x1, kind int, c, selC core.Color) {
+		if n := len(decos); n > 0 && decos[n-1].x1 == x0 && decos[n-1].kind == kind && decos[n-1].c == c && decos[n-1].selC == selC {
 			decos[n-1].x1 = x1
 			return
 		}
-		decos = append(decos, deco{x0, x1, kind, c})
+		decos = append(decos, deco{x0: x0, x1: x1, kind: kind, c: c, selC: selC})
 	}
 	spanX, spanEnd, spanC := 0, 0, core.Color(0)
 	flushSpan := func() {
@@ -960,6 +1031,7 @@ func (f *frame) buildRow(
 		}
 		spanEnd = spanX
 	}
+	needSelFg := selMode != selOverlayRect
 	for x := 0; x < len(cells) && x < cols; x++ {
 		c := cells[x]
 		if c.Wide == vt.SpacerTail || c.Wide == vt.SpacerHead {
@@ -985,49 +1057,46 @@ func (f *frame) buildRow(
 				spanX, spanEnd, spanC = x, x+w, st.bg
 			}
 		}
-		if sel && x >= selA && x <= selB && f.th.SelectionText != 0 {
-			st.fg = f.th.SelectionText
+		baseFg := st.fg
+		selFg := st.fg
+		if needSelFg && f.th.SelectionText != 0 {
+			selFg = f.th.SelectionText
 		}
 		if v.p.MinimumContrast > 1 && !graphicsRune(c.Codepoint) && !emojiRune(c.Codepoint) {
-			background := st.bg
-			if sel && x >= selA && x <= selB {
-				background = compositeColor(selection, background)
+			baseFg = adjustContrast(baseFg, st.bg)
+			if needSelFg {
+				selFg = adjustContrast(selFg, compositeColor(selection, st.bg))
 			}
-			key := [2]core.Color{st.fg, background}
-			if f.contrast == nil {
-				f.contrast = make(map[[2]core.Color]core.Color)
-			}
-			adjusted, ok := f.contrast[key]
-			if !ok {
-				adjusted = minimumContrast(st.fg, background, v.p.MinimumContrast)
-				f.contrast[key] = adjusted
-			}
-			st.fg = adjusted
 		}
-		if _, fg, matched := f.searchColors(x, y); matched {
-			st.fg = fg
+		if _, matchFg, matched := f.searchColors(x, y); matched {
+			baseFg = matchFg
+			selFg = matchFg
+		}
+		fg := baseFg
+		if selMode == selInline && sel && x >= selA && x <= selB {
+			fg = selFg
 		}
 		if c.Codepoint == kittyPlaceholder {
 			continue
 		}
 		if st.underline != 0 {
-			ul := st.fg
+			ul, selUl := fg, selFg
 			if st.hasUl {
-				ul = st.ul
+				ul, selUl = st.ul, st.ul
 			}
-			addDeco(x, x+w, st.underline, ul)
+			addDeco(x, x+w, st.underline, ul, selUl)
 		} else if !v.p.NoLinkHighlight && linked && x >= linkA && x <= linkB {
-			ul := st.fg
+			ul, selUl := fg, selFg
 			if !v.armed {
-				ul = ul.Faded(0.5)
+				ul, selUl = ul.Faded(0.5), selUl.Faded(0.5)
 			}
-			addDeco(x, x+w, vt.UnderlineSingle, ul)
+			addDeco(x, x+w, vt.UnderlineSingle, ul, selUl)
 		}
 		if st.strike {
-			addDeco(x, x+w, decoStrike, st.fg)
+			addDeco(x, x+w, decoStrike, fg, selFg)
 		}
 		if st.overline {
-			addDeco(x, x+w, decoOverline, st.fg)
+			addDeco(x, x+w, decoOverline, fg, selFg)
 		}
 		*buf = (*buf)[:0]
 		if c.Codepoint != 0 && !st.invisible {
@@ -1045,14 +1114,14 @@ func (f *frame) buildRow(
 		// ASCII joins a run of its style; anything else, which a
 		// fallback font may draw wider, stands in its own cells.
 		ascii := len(*buf) == 1 && (*buf)[0] < 0x7f && w == 1
-		if cur0 != nil && ascii && cur0.fg == st.fg && cur0.bold == st.bold && cur0.italic == st.italic {
+		if cur0 != nil && ascii && cur0.fg == fg && (!needSelFg || cur0.selFg == selFg) && cur0.bold == st.bold && cur0.italic == st.italic {
 			for len(cur0.text) < x-cur0.x {
 				cur0.text = append(cur0.text, ' ')
 			}
 			cur0.text = append(cur0.text, (*buf)[0])
 			continue
 		}
-		runs = append(runs, run{x: x, text: append([]rune(nil), *buf...), fg: st.fg, bold: st.bold, italic: st.italic})
+		runs = append(runs, run{x: x, text: append([]rune(nil), *buf...), fg: fg, selFg: selFg, bold: st.bold, italic: st.italic})
 		cur0 = nil
 		if ascii {
 			cur0 = &runs[len(runs)-1]
@@ -1071,48 +1140,14 @@ func (f *frame) buildRow(
 	}
 	cr.runs = runs
 	cr.decos = decos
-	cr.selA, cr.selB, cr.hasSel = selA, selB, sel
+	if selMode == selInline {
+		cr.selA, cr.selB, cr.hasSel = selA, selB, sel
+	} else {
+		cr.selA, cr.selB, cr.hasSel = 0, 0, false
+	}
 	cr.linkA, cr.linkB, cr.hasLink = linkA, linkB, linked
 	cr.matches = append(cr.matches[:0], rowMatches...)
 	cr.valid = true
-}
-
-func (f *frame) emitRow(cr *cachedRow, y int, ry, cw, ch, ox, base, ascent float32, selection core.Color) {
-	v, d := f.v, f.d
-	for _, pr := range cr.padRects {
-		pixelRect(d, pr.c, pr.x, pr.y, pr.w, pr.h, v.ratio)
-	}
-	for _, sp := range cr.bgSpans {
-		pixelRect(d, sp.c, ox+float32(sp.x0)*cw, ry, float32(sp.x1-sp.x0)*cw, ch, v.ratio)
-	}
-	f.paintGraphics(1, y)
-	if cr.hasSel {
-		f.anySel = true
-		d.SetFillColor(selection).FillRect(ox+float32(cr.selA)*cw, ry, float32(cr.selB-cr.selA+1)*cw, ch)
-	}
-	f.paintMatches(y)
-	for _, r := range cr.runs {
-		x := ox + float32(r.x)*cw
-		if r.graphic != 0 {
-			drawGraphics(d, r.graphic, x, ry, cw, ch, v.ratio, r.fg)
-			continue
-		}
-		d.SetFillColor(r.fg).FillText(r.str, x, ry+base, f.fontOf(r.bold, r.italic))
-	}
-	for _, dc := range cr.decos {
-		x0, x1 := ox+float32(dc.x0)*cw, ox+float32(dc.x1)*cw
-		d.SetFillColor(dc.c)
-		switch dc.kind {
-		case decoStrike:
-			d.FillRect(x0, ry+base-ascent*0.3, x1-x0, 1)
-		case decoOverline:
-			d.FillRect(x0, ry, x1-x0, 1)
-		case vt.UnderlineDouble:
-			d.FillRect(x0, ry+base+1, x1-x0, 1).FillRect(x0, ry+base+3, x1-x0, 1)
-		default:
-			d.FillRect(x0, ry+base+1, x1-x0, 1)
-		}
-	}
 }
 
 const (
@@ -1183,7 +1218,8 @@ func (v *view) sinkView() core.Node {
 		StyleFunc: func() core.Style {
 			c := v.caret.Get()
 			return core.Style{Position: core.Absolute, Left: core.Pt(c.Origin.X), Top: core.Pt(c.Origin.Y),
-				Width: core.Pt(1), Height: core.Pt(c.Size.Height), Color: clear, Background: clear,
+				Width: core.Pt(1), Height: core.Pt(c.Size.Height), Overflow: core.Hidden,
+				Color: clear, Background: clear,
 				SelectionColor: clear, FontSize: v.font(false, false).Size, Padding: core.Edges{}, BorderWidth: 0,
 				PointerEvents: core.PointerEventsNone}
 		},
@@ -1323,7 +1359,6 @@ func (v *view) focusReport(gained bool) {
 	if dropped {
 		t.notifyInputDropped()
 	}
-	t.redraw()
 }
 
 // bindKeys binds the keys the sink must not take while the view has the
@@ -1492,13 +1527,18 @@ func (v *view) selectAll() {
 		return
 	}
 	t.mu.Lock()
+	changed := false
 	if t.term != nil {
 		if s, ok := t.term.SelectAll(); ok {
-			t.term.SetSelection(&s)
+			changed = v.setSelectionLocked(&s)
 		}
 	}
+	needMain, needOverlay, selChanged, anySel := false, false, false, false
+	if changed {
+		needMain, needOverlay, selChanged, anySel = v.syncSelectionLocked()
+	}
 	t.mu.Unlock()
-	t.redraw()
+	v.finishSelectionUpdate(needMain, needOverlay, selChanged, anySel)
 }
 
 // cellAt returns the cell under a point of the scroll layer's content, and
@@ -1521,51 +1561,55 @@ func (v *view) pressDown(e core.PressEvent) {
 	if t == nil {
 		return
 	}
+	needMain, needOverlay, selChanged, anySel := false, false, false, false
 	t.mu.Lock()
-	defer t.redraw()
-	defer t.mu.Unlock()
-	if t.term == nil {
-		return
-	}
-	col, row, px, py := v.cellAt(e.Position)
-	v.promptPressed, v.promptDragged = false, false
-	if v.opensLinks(e.Modifiers) {
-		if l := v.linkAt(col, row); l.url != "" {
-			v.pressedLink = l.target()
-			return
-		}
-	}
-	if enabled && t.term.MouseTracking() && !e.Modifiers.Shift {
-		return
-	}
-	if e.Modifiers.Alt && !e.Modifiers.Control && !e.Modifiers.Platform && !e.Modifiers.Shift && !v.p.ReadOnly {
-		if _, _, inside := v.promptCell(e.Position); inside {
-			if _, ok := t.promptDistance(col, row); ok {
-				v.promptPress, v.promptPressed = gridCell{col, row}, true
-				return
+	if t.term != nil {
+		col, row, px, py := v.cellAt(e.Position)
+		v.promptPressed, v.promptDragged = false, false
+		switch {
+		case v.opensLinks(e.Modifiers) && v.linkAt(col, row).url != "":
+			v.pressedLink = v.linkAt(col, row).target()
+		case enabled && t.term.MouseTracking() && !e.Modifiers.Shift:
+		case e.Modifiers.Alt && !e.Modifiers.Control && !e.Modifiers.Platform && !e.Modifiers.Shift && !v.p.ReadOnly:
+			if _, _, inside := v.promptCell(e.Position); inside {
+				if _, ok := t.promptDistance(col, row); ok {
+					v.promptPress, v.promptPressed = gridCell{col, row}, true
+					break
+				}
+			}
+			fallthrough
+		default:
+			v.hovered = false
+			if v.findLink() {
+				needMain = true
+			}
+			if v.ensureGesture() {
+				if ref, ok := t.term.CellAt(col, row); ok {
+					v.selecting, v.lastMouse = true, e.Position
+					prevSel, hadPrev := t.term.Selection()
+					v.extending = e.Modifiers.Shift && t.term.ExtendSelection(ref)
+					changed := false
+					if v.extending {
+						v.gesture.Reset(t.term)
+						curSel, hasCur := t.term.Selection()
+						changed = hasCur != hadPrev || (hasCur && curSel != prevSel)
+					} else if s, ok := v.gesture.Press(t.term, ref, px, py, uint64(time.Now().UnixNano())); ok {
+						changed = v.setSelectionLocked(&s)
+					} else {
+						changed = v.setSelectionLocked(nil)
+					}
+					if changed {
+						m, o, sc, as := v.syncSelectionLocked()
+						needMain = needMain || m
+						needOverlay = needOverlay || o
+						selChanged, anySel = sc, as
+					}
+				}
 			}
 		}
 	}
-	v.hovered = false
-	v.findLink()
-	if !v.ensureGesture() {
-		return
-	}
-	ref, ok := t.term.CellAt(col, row)
-	if !ok {
-		return
-	}
-	v.selecting, v.lastMouse = true, e.Position
-	v.extending = e.Modifiers.Shift && t.term.ExtendSelection(ref)
-	if v.extending {
-		v.gesture.Reset(t.term)
-		return
-	}
-	if s, ok := v.gesture.Press(t.term, ref, px, py, uint64(time.Now().UnixNano())); ok {
-		t.term.SetSelection(&s)
-	} else {
-		t.term.SetSelection(nil)
-	}
+	t.mu.Unlock()
+	v.finishSelectionUpdate(needMain, needOverlay, selChanged, anySel)
 }
 
 func (v *view) mouseMove(e core.MouseEvent) {
@@ -1582,9 +1626,13 @@ func (v *view) mouseMove(e core.MouseEvent) {
 	if v.selecting {
 		v.lastMouse = e.Position
 		t.mu.Lock()
-		v.dragTo(e.Position)
+		changed := v.dragTo(e.Position)
+		needMain, needOverlay, selChanged, anySel := false, false, false, false
+		if changed {
+			needMain, needOverlay, selChanged, anySel = v.syncSelectionLocked()
+		}
 		t.mu.Unlock()
-		t.redraw()
+		v.finishSelectionUpdate(needMain, needOverlay, selChanged, anySel)
 		return
 	}
 	col, row, _, _ := v.cellAt(e.Position)
@@ -1649,25 +1697,31 @@ func (v *view) findLink() bool {
 	return true
 }
 
-// dragTo extends the selection the press started to p; t.mu is held.
-func (v *view) dragTo(p core.Point) {
+// dragTo extends the selection the press started to p and reports whether the
+// terminal's selection changed; t.mu is held.
+func (v *view) dragTo(p core.Point) bool {
 	t := v.t
 	if t.term == nil || v.gesture == nil {
-		return
+		return false
 	}
 	col, row, px, py := v.cellAt(p)
 	ref, ok := t.term.CellAt(col, row)
 	if !ok {
-		return
+		return false
 	}
 	if v.extending {
-		t.term.ExtendSelection(ref)
-		return
+		prev, hadPrev := t.term.Selection()
+		if !t.term.ExtendSelection(ref) {
+			return false
+		}
+		cur, hasCur := t.term.Selection()
+		return hasCur != hadPrev || (hasCur && cur != prev)
 	}
 	geo := vt.Geometry{Columns: v.cols, CellWidth: int(v.cellW * v.ratio), Height: int(float32(v.rows) * v.cellH * v.ratio)}
 	if s, ok := v.gesture.Drag(t.term, ref, px, py, geo, false); ok {
-		t.term.SetSelection(&s)
+		return v.setSelectionLocked(&s)
 	}
+	return false
 }
 
 func (v *view) pressUp(e core.PressEvent) {
@@ -1698,6 +1752,7 @@ func (v *view) pressUp(e core.PressEvent) {
 	if !v.selecting || t == nil {
 		return
 	}
+	needMain, needOverlay, selChanged, anySel := false, false, false, false
 	t.mu.Lock()
 	v.selecting = false
 	if t.term != nil && v.gesture != nil {
@@ -1711,9 +1766,10 @@ func (v *view) pressUp(e core.PressEvent) {
 				v.gesture.Release(t.term, nil)
 			}
 		}
+		needMain, needOverlay, selChanged, anySel = v.syncSelectionLocked()
 	}
 	t.mu.Unlock()
-	t.redraw()
+	v.finishSelectionUpdate(needMain, needOverlay, selChanged, anySel)
 }
 
 func (v *view) openLink(l Link) {

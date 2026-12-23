@@ -214,26 +214,15 @@ func linuxPackageFiles(p *project, dir string) ([]linuxPackageEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	n, err := p.appNames()
-	if err != nil {
-		return nil, err
-	}
 	types, definitions, err := p.linuxFileTypes()
 	if err != nil {
 		return nil, err
 	}
-	entry := desktopData{Name: p.Name, Exec: "/" + opt + "/" + p.Name, ID: p.ID, MIMETypes: types, URLSchemes: p.URLSchemes, Categories: p.linuxCategories()}
-	if n != nil {
-		entry.Name = n.names[n.source]
-		for _, lang := range n.languages()[1:] {
-			entry.Names = append(entry.Names, [2]string{desktopLocale(lang), n.names[lang]})
-		}
-	}
-	var desktop bytes.Buffer
-	if err := desktopEntry.Execute(&desktop, entry); err != nil {
+	desktop, err := p.linuxDesktopEntry("/"+opt+"/"+p.Name, types)
+	if err != nil {
 		return nil, err
 	}
-	add("usr/share/applications/"+p.ID+".desktop", desktop.Bytes(), 0o644)
+	add("usr/share/applications/"+p.ID+".desktop", desktop, 0o644)
 	if len(definitions) > 0 {
 		add("usr/share/mime/packages/"+p.ID+".xml", definitions, 0o644)
 	}

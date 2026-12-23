@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestWalkMobileResourcesLeavesOutExcludedPaths(t *testing.T) {
@@ -35,8 +37,9 @@ func TestWalkMobileResourcesLeavesOutExcludedPaths(t *testing.T) {
 }
 
 func TestPackagedResourceSafety(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	files := map[string]string{
 		"launch":                  "executable fixture",
 		".env":                    "unshipped fixture",

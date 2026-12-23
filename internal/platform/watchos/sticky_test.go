@@ -46,10 +46,19 @@ func decodeStickyOps(t *testing.T, buf []byte) []decodedStickyOp {
 		n := int(readU32())
 		cells := make([]watchStickyCell, n)
 		for i := range n {
+			cell := driver.NodeID(readU32())
+			start := readF64()
+			end := readF64()
+			if pos >= len(buf) {
+				t.Fatalf("truncated pinned byte at %d of %d", pos, len(buf))
+			}
+			pinned := buf[pos] != 0
+			pos++
 			cells[i] = watchStickyCell{
-				cell:  driver.NodeID(readU32()),
-				start: readF64(),
-				end:   readF64(),
+				cell:   cell,
+				start:  start,
+				end:    end,
+				pinned: pinned,
 			}
 		}
 		ops = append(ops, decodedStickyOp{scrollID: scrollID, cells: cells})
@@ -113,6 +122,20 @@ func TestWatchStickyCellsWireFormatAndClear(t *testing.T) {
 	}
 	if len(w.buf) != 0 {
 		t.Fatalf("second clear wrote %d bytes, want 0", len(w.buf))
+	}
+
+	// Pinned cells round-trip their pinned flag and shift in 2D across negative overscroll.
+	w.buf = w.buf[:0]
+	pinned := []driver.StickyCell{{Cell: 20, Pinned: true}}
+	if !tracker.set(5, pinned, driver.Point{X: -12, Y: -30}, false, nil, &w) {
+		t.Fatal("pinned set reported no change")
+	}
+	ops = decodeStickyOps(t, w.buf)
+	if len(ops) != 1 || len(ops[0].cells) != 1 || !ops[0].cells[0].pinned {
+		t.Fatalf("pinned op = %+v, want pinned=true", ops)
+	}
+	if got := tracker.shift(20); got != (driver.Point{X: -12, Y: -30}) {
+		t.Fatalf("pinned 2D shift = %v, want (-12, -30)", got)
 	}
 }
 

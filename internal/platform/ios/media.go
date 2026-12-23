@@ -19,7 +19,9 @@ import (
 
 var (
 	selTick     = sel("nsgoTick:")
+	selDeadline = sel("nsgoDeadline:")
 	selDuration = sel("duration")
+	selIsHidden = sel("isHidden")
 )
 
 func (s *surface) clock() time.Duration {
@@ -102,7 +104,7 @@ func (s *surface) applyFrameRate() {
 	}
 	rate := apple.CAFrameRateRange{}
 	fps := -1
-	if s.preferredRate.Preferred > 0 && !s.animator.Running() && len(s.motions) == 0 &&
+	if s.preferredRate.Preferred > 0 && !s.animatorWantsFrames() && len(s.motions) == 0 &&
 		len(s.ghosts) == 0 && len(s.borrowedFrames) == 0 && s.selecting == nil && s.perf == nil {
 		maximum := s.screenRate()
 		if maximum == 0 {
@@ -156,7 +158,89 @@ func (s *surface) setPace() {
 // the main thread (RequestFrame).
 func (s *surface) publishPace() { s.fullRate.Store(s.ticking && s.pace == 0) }
 
+func (s *surface) viewVisible(id driver.NodeID) bool {
+	if int(id) >= len(s.views) {
+		return false
+	}
+	v := s.views[id]
+	if v == nil || v.native == 0 {
+		return false
+	}
+	cur := v.native
+	for steps := 0; cur != 0 && steps < 4096; steps++ {
+		if objc.Send[bool](cur, selIsHidden) {
+			return false
+		}
+		if vw := views[cur]; vw != nil && vw.viewStyle().Hidden {
+			return false
+		}
+		if cur == s.native {
+			return true
+		}
+		parent := cur.Send(selSuperview)
+		if parent == 0 {
+			return cur.Send(sel("window")) != 0
+		}
+		cur = parent
+	}
+	return false
+}
+
+func (s *surface) animatorWantsFrames() bool {
+	return s.animator.WantsFrames(s.viewVisible)
+}
+
+func (s *surface) stopDeadline() {
+	if s.deadlineTimer != 0 {
+		s.deadlineTimer.Send(sel("invalidate"))
+		s.deadlineTimer.Send(selRelease)
+		s.deadlineTimer = 0
+	}
+	s.deadlineAt = 0
+}
+
+func (s *surface) syncDeadline() {
+	if s.closed || s.ticking || !s.animator.Running() || s.animatorWantsFrames() {
+		s.stopDeadline()
+		return
+	}
+	now := s.clock()
+	at, ok := s.animator.Deadline(now)
+	if !ok {
+		s.stopDeadline()
+		return
+	}
+	if s.deadlineTimer != 0 && at >= s.deadlineAt && at-s.deadlineAt < 2*time.Millisecond {
+		return
+	}
+	s.stopDeadline()
+	delay := max(at-now, time.Millisecond)
+	s.deadlineAt = at
+	t := objc.ID(apple.Class("NSTimer")).Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
+		delay.Seconds(), s.native, selDeadline, objc.ID(0), false).Send(sel("retain"))
+	objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), t, apple.CommonModes())
+	s.deadlineTimer = t
+}
+
+func surfaceDeadline(self objc.ID, _ objc.SEL, _ objc.ID) {
+	if v := views[self]; v != nil {
+		s := v.surface
+		s.stopDeadline()
+		if s.animator.Running() {
+			s.animator.Step(s.clock())
+			apple.WithoutAnimation(func() {
+				s.applyAnimated()
+			})
+		}
+		if s.animatorWantsFrames() {
+			s.startTicking()
+		}
+		s.syncDeadline()
+	}
+}
+
 func (s *surface) stopTicking() {
+	s.stopDeadline()
 	if s.ticking {
 		s.ticking = false
 		s.publishPace()
@@ -174,21 +258,24 @@ func (s *surface) tick() {
 	defer s.reportGeometry()
 	if s.perf != nil {
 		s.perf.Vsync(time.Now(), time.Duration(apple.MsgFloat64(s.link, selDuration)*float64(time.Second)))
-		defer s.measuring(s.animator.Running() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || s.frameWanted.Load())()
+		defer s.measuring(s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || s.frameWanted.Load())()
 	}
 	now := s.clock()
-	contentAnimated := s.animator.Running() || len(s.motions) > 0 || len(s.transitions) > 0
+	contentAnimated := s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0
 	if s.animator.Running() {
-		s.animator.Step(now)
+		s.animator.StepFrame(now)
 	}
 	apple.WithoutAnimation(func() {
-		s.stepMotions(now)
-		s.stepTransitions(now)
+		s.stepMotions(now, true)
+		s.stepTransitions(now, true)
 		s.pullBackResizedScrolls()
 		s.applyAnimated()
 	})
+	if s.windowBackdrop.showsLaunchColor() {
+		s.followWindowBackdrop()
+	}
 	if sh := shaders.Load(); sh != nil {
-		if s.animator.Running() || len(s.motions) > 0 || len(s.transitions) > 0 {
+		if s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 {
 			sh.staleEffects(s)
 		}
 		sh.drawShaders(s)
@@ -216,8 +303,9 @@ func (s *surface) tick() {
 	}
 	apple.YieldFrame()
 	// A monitor closes a frame at every refresh.
-	if !s.pipFramePending && !s.animator.Running() && len(s.motions) == 0 && len(s.transitions) == 0 && len(s.ghosts) == 0 && !s.frameWanted.Load() && s.perf == nil && !s.geometryAnimating() {
+	if !s.pipFramePending && !s.animatorWantsFrames() && len(s.motions) == 0 && len(s.transitions) == 0 && len(s.ghosts) == 0 && !s.frameWanted.Load() && s.perf == nil && !s.geometryAnimating() {
 		s.stopTicking()
+		s.syncDeadline()
 		// The app asked for a frame as the clock stopped, seeing it still
 		// ticking.
 		if s.frameWanted.Load() {
@@ -302,13 +390,13 @@ func (v *view) updateEffectTransition(prev driver.ViewStyle) {
 }
 
 // stepTransitions advances active frame-stepped transitions.
-func (s *surface) stepTransitions(now time.Duration) {
+func (s *surface) stepTransitions(now time.Duration, displayFrame bool) {
 	for v := range s.transitions {
 		if int(v.id) >= len(s.views) || s.views[v.id] != v || v.transformTr == nil && v.effectTr == nil {
 			delete(s.transitions, v)
 			continue
 		}
-		v.restyleAt(false, now)
+		v.restyleAt(false, now, displayFrame)
 	}
 }
 
@@ -316,7 +404,7 @@ func (s *surface) stepTransitions(now time.Duration) {
 func (v *view) restyle() { v.restyleWith(false) }
 
 // restyleWith draws v's style with its animated values and layout appearance animation. When transition is true (from ItemViewStyle), unbound properties run v.style.Transition.
-func (v *view) restyleWith(transition bool) { v.restyleAt(transition, v.surface.clock()) }
+func (v *view) restyleWith(transition bool) { v.restyleAt(transition, v.surface.clock(), false) }
 
 // shownClipPath is the clip path v shows now, which a running clip path transition moves ahead of its style, so a press hits what is drawn.
 func (v *view) shownClipPath() *driver.ClipPath {
@@ -327,7 +415,7 @@ func (v *view) shownClipPath() *driver.ClipPath {
 	return v.viewStyle().ClipPath()
 }
 
-func (v *view) restyleAt(transition bool, now time.Duration) {
+func (v *view) restyleAt(transition bool, now time.Duration, displayFrame bool) {
 	style := v.viewStyle()
 	bound := v.animated.Set
 	m := v.surface.motions[v]
@@ -339,7 +427,11 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 	base := *style
 	if v.transformTr != nil {
 		var done bool
-		base, done = v.transformTr.At(now)
+		if displayFrame {
+			base, done = v.transformTr.StepFrame(now)
+		} else {
+			base, done = v.transformTr.At(now)
+		}
 		if done {
 			v.transformTr = nil
 			if v.effectTr == nil {
@@ -348,7 +440,13 @@ func (v *view) restyleAt(transition bool, now time.Duration) {
 		}
 	}
 	if v.effectTr != nil {
-		shown, done := v.effectTr.At(now)
+		var shown driver.ViewStyle
+		var done bool
+		if displayFrame {
+			shown, done = v.effectTr.StepFrame(now)
+		} else {
+			shown, done = v.effectTr.At(now)
+		}
 		base.Effects = shown.Effects
 		if done {
 			v.effectTr = nil
@@ -556,7 +654,13 @@ func (s *surface) inGhost(native objc.ID) bool {
 }
 
 // stepMotions moves the layout animations to now.
-func (s *surface) stepMotions(now time.Duration) {
+func (s *surface) stepMotions(now time.Duration, displayFrame bool) {
+	if displayFrame {
+		s.ghosts = apple.StepLayoutMotionsFrame(now, s.motions, s.ghosts, func(v *view) bool {
+			return s.views[v.id] == v
+		}, (*view).place, (*view).restyle)
+		return
+	}
 	s.ghosts = apple.StepLayoutMotions(now, s.motions, s.ghosts, func(v *view) bool {
 		return s.views[v.id] == v
 	}, (*view).place, (*view).restyle)

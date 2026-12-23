@@ -521,7 +521,6 @@ var (
 	})
 	// Use a runner stub for go vet so the test does not fail on //go:wasmimport
 	// on non-wasm hosts while still running the full check() pipeline.
-	t.Setenv("GOEXPERIMENT", "nojsonv2")
 	ctx := withProcessRunner(t, func(_ context.Context, cmd processCommand) ([]byte, error) {
 		if cmd.name == "go" && len(cmd.args) > 0 && (cmd.args[0] == "vet" || cmd.args[0] == "env") {
 			return nil, nil

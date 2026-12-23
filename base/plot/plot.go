@@ -237,10 +237,8 @@ type plotState struct {
 	bandAxis *core.Memo[axis]
 	colors   func() ColorScale
 	hasColor bool
-	// met is the categories outside the color scale's domain the marks
-	// have met, and metOf the scale they were met for.
-	met         []string
-	metOf       ColorScale
+	// ordinal caches category color lookups for the active ordinal ColorScale.
+	ordinal     ordinalIndex
 	cells       *core.Signal[[]*cellEntry]
 	xCategories *core.Memo[[]string]
 	yCategories *core.Memo[[]string]
@@ -256,6 +254,19 @@ func (s *plotState) sized() bool {
 
 // still reports whether the user asks for reduced motion.
 func (s *plotState) still() bool { return core.Untracked(s.cx, s.cx.Env().ReduceMotion) }
+
+// columnsPerPoint is the device pixel columns per layout point (tracked so
+// moving to a display with another ratio rebuilds dense series edges).
+func (s *plotState) columnsPerPoint() float32 {
+	if s.ratio == nil {
+		return 1
+	}
+	r := s.ratio()
+	if math.IsNaN(float64(r)) || math.IsInf(float64(r), 0) || r <= 0 {
+		return 1
+	}
+	return r
+}
 
 // yMapOf places values along the y scale scale names.
 func (s *plotState) yMapOf(scale ValueScale) axisMap {
@@ -342,12 +353,10 @@ func (s *plotState) categoryColors(categories []string) ([]core.Color, bool) {
 	if scale.kind != colorOrdinal {
 		return nil, false
 	}
-	if !scale.equal(s.metOf) {
-		s.metOf, s.met = scale, nil
-	}
+	s.ordinal.reset(scale)
 	out := make([]core.Color, len(categories))
 	for i, c := range categories {
-		out[i] = scale.colorOf(&s.met, c)
+		out[i] = s.ordinal.colorOf(c)
 	}
 	return out, true
 }
@@ -630,19 +639,21 @@ func (p Plot) Render(cx *core.Scope) core.Node {
 		}
 		return axisX
 	})
-	// Where each row is along the axis the hover finds rows along.
+	// Where each row is along the axis the hover finds rows along, and its
+	// O(log N) hover index.
 	rowsAt := core.NewMemoFunc(cx, func() []float32 {
 		if hoverAxis.Get() == axisX {
 			return xs.Get()
 		}
 		return yMap.Get().ticks(rows(), nil)
 	}, nil)
+	rowsIdx := core.NewMemoFunc(cx, func() rowIndex { return newRowIndex(rowsAt.Get()) }, nil)
 
 	place := newTooltipPlace(cx, p.TooltipPlacement, p.TooltipOffset)
 	bars := core.NewSignalFunc(cx, []*barEntry(nil), nil)
 	hits := core.NewSignalFunc(cx, []*plotHit(nil), nil)
 	state := &plotState{cx: cx, rows: rows, y: y, x: p.X, xMap: xMap, xs: xs, yMap: yMap, y2Map: y2Map, size: size, marks: marks,
-		xTween: newTween(cx), yTween: newTween(cx), y2Tween: newTween(cx),
+		xTween: newTween(cx, xMap, p.Motion.Update), yTween: newTween(cx, yMap, p.Motion.Update), y2Tween: newTween(cx, y2Map, p.Motion.Update),
 		appear:    appear{time: core.NewAnimatedValue(cx, 1), easing: core.NewSignalFunc(cx, core.Easing{}, nil)},
 		appearing: core.NewSignal(cx, false), motion: p.Motion, ratio: cx.Env().PixelRatio,
 		bars: bars, barLayout: newBarLayout(cx, bars), crossX: place.x, crossY: core.NewAnimatedValue(cx, 0),
@@ -695,10 +706,10 @@ func (p Plot) Render(cx *core.Scope) core.Node {
 		})
 	}
 
-	// The linear axes' moves to new domains, over Motion.Update.
-	cx.Effect(func() { state.xTween.follow(xMap.Get(), p.Motion.Update) })
-	cx.Effect(func() { state.yTween.follow(yMap.Get(), p.Motion.Update) })
-	cx.Effect(func() { state.y2Tween.follow(y2Map.Get(), p.Motion.Update) })
+	// Keep the domain-move memos observed even when no mark reads them yet.
+	cx.Effect(func() { state.xTween.moving.Get() })
+	cx.Effect(func() { state.yTween.moving.Get() })
+	cx.Effect(func() { state.y2Tween.moving.Get() })
 
 	// The hover: where its parts are and how far they have faded in.
 	crossX, crossY, fade, hovered := place.x, state.crossY, state.fade, state.hovered
@@ -1040,12 +1051,7 @@ func (p Plot) Render(cx *core.Scope) core.Node {
 			place.rowAt(px)
 			at = py
 		}
-		nearest, best := -1, float32(math.Inf(1))
-		for i, x := range rowsAt.GetUntracked() {
-			if d := float32(math.Abs(float64(x - at))); d < best {
-				nearest, best = i, d
-			}
-		}
+		nearest := rowsIdx.GetUntracked().near(at)
 		follow(nearest, 0, false, false)
 	}
 	view.OnMouseLeave = func(core.MouseEvent) {

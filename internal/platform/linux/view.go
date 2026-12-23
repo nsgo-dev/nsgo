@@ -196,7 +196,7 @@ func (v *view) hasOwnExtraTransform() bool {
 	if v.animated != nil && v.animated.Set&driver.AnimatedTransformMask != 0 {
 		return true
 	}
-	if l := v.layout; l != nil && l.fade != nil && l.fade.Property == driver.LayoutScale {
+	if l := v.layout; l != nil && l.fade != nil && l.fade.Transition().Property == driver.LayoutScale {
 		return true
 	}
 	if p := v.parent; p != nil {
@@ -475,6 +475,7 @@ func viewAt(v *view, p driver.Point, match func(*view) bool) *view {
 func (w *window) movePointer(at driver.Point, state uint32) {
 	w.lastPointer, w.pointerIn, w.pointerState = at, true, state
 	if w.barDrag != nil {
+		w.updatePointerCursor()
 		return
 	}
 	w.captionMotion(at)
@@ -486,47 +487,68 @@ func (w *window) movePointer(at driver.Point, state uint32) {
 	}
 }
 
-// updatePointerCursor shows the resize-edge cursor, view cursor, text-span
-// cursor, or selectable-text I-beam under the pointer, restoring a widget's own
-// cursor as the pointer leaves an edge, span, or glyph: GTK shows the cursor of
-// the deepest picked widget.
+// onBarThumb reports whether p (surface coordinates) lies over a visible
+// scroll bar thumb that a press would grab.
+func (w *window) onBarThumb(root *view, p driver.Point) bool {
+	if root == nil {
+		return false
+	}
+	v, local := barAt(root, p)
+	if v == nil || !w.showsBar(v) {
+		return false
+	}
+	return v.bar().OnThumb(local, 4)
+}
+
+// updatePointerCursor shows the resize-edge cursor, scroll-bar thumb arrow,
+// view cursor, text-span cursor, or selectable-text I-beam under the pointer,
+// restoring a widget's own cursor as the pointer leaves an edge, thumb, span,
+// or glyph: GTK shows the cursor of the deepest picked widget.
 func (w *window) updatePointerCursor() {
-	if !w.pointerIn && w.cursorText == nil && w.cursorEdge == nil {
+	if !w.pointerIn && w.cursorText == nil && w.cursorEdge == nil && w.barDrag == nil {
 		return
 	}
 	root := w.view(w.root)
-	if w.pointerIn {
+	overrideCursor := ""
+	if w.barDrag != nil {
+		overrideCursor = driver.CursorDefault.Name()
+	} else if w.pointerIn {
 		if _, edgeCursor, ok := w.resizeEdge(w.lastPointer); ok {
-			key := "edge:" + edgeCursor
-			if !w.surfaceCursorSet || w.surfaceCursorKey != key {
-				gtkWidgetSetCursorFromName(w.surface, cstr(edgeCursor))
-				w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = driver.CursorAuto, key, true
+			overrideCursor = edgeCursor
+		} else if w.onBarThumb(root, w.lastPointer) {
+			overrideCursor = driver.CursorDefault.Name()
+		}
+	}
+	if overrideCursor != "" {
+		key := "override:" + overrideCursor
+		if !w.surfaceCursorSet || w.surfaceCursorKey != key {
+			gtkWidgetSetCursorFromName(w.surface, cstr(overrideCursor))
+			w.surfaceCursor, w.surfaceCursorKey, w.surfaceCursorSet = driver.CursorAuto, key, true
+		}
+		var target *view
+		if root != nil {
+			if v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil && v.widget != 0 {
+				target = v
 			}
-			var target *view
-			if root != nil {
-				if v := hit(root, w.lastPointer, func(*view) bool { return true }); v != nil && v.widget != 0 {
-					target = v
-				}
-			}
-			if old := w.cursorText; old != nil {
-				w.cursorText = nil
-				if old != target {
-					w.setCursor(old)
-				}
-			}
-			if old := w.cursorEdge; old != nil && old != target {
-				w.cursorEdge = nil
+		}
+		if old := w.cursorText; old != nil {
+			w.cursorText = nil
+			if old != target {
 				w.setCursor(old)
 			}
-			if target != nil {
-				if !target.cursorSet || target.cursorKey != key {
-					gtkWidgetSetCursorFromName(target.widget, cstr(edgeCursor))
-					target.cursor, target.cursorKey, target.cursorSet = driver.CursorAuto, key, true
-				}
-				w.cursorEdge = target
-			}
-			return
 		}
+		if old := w.cursorEdge; old != nil && old != target {
+			w.cursorEdge = nil
+			w.setCursor(old)
+		}
+		if target != nil {
+			if !target.cursorSet || target.cursorKey != key {
+				gtkWidgetSetCursorFromName(target.widget, cstr(overrideCursor))
+				target.cursor, target.cursorKey, target.cursorSet = driver.CursorAuto, key, true
+			}
+			w.cursorEdge = target
+		}
+		return
 	}
 	if old := w.cursorEdge; old != nil {
 		w.cursorEdge = nil
@@ -726,6 +748,7 @@ func (w *window) pressBar(at driver.Point) bool {
 	w.barDrag = &barDrag{v: v, from: at, origin: driver.Point{X: at.X - local.X, Y: at.Y - local.Y}, drag: v.bar().Press(local)}
 	w.interruptScroll(v)
 	w.scrollEvent(v, driver.EventScrollDragStart)
+	w.updatePointerCursor()
 	w.dragBar(at)
 	return true
 }

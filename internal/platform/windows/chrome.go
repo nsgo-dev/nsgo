@@ -399,6 +399,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			showWindow.Call(w.hwnd, w.firstShowCommand(swShowNA))
 		}
 	case driver.WindowHide:
+		w.cancelSwapRetry()
 		w.cancelPanelFrame()
 		w.visible = false
 		w.blurTray = 0

@@ -143,6 +143,9 @@ type Tree struct {
 	orientationErrors []*screenErrorHandler
 	anim              animations
 	layoutAnim        *LayoutAnimation
+	layoutAnimOwner   *Scope
+	layoutEnds        map[uint64]func() bool
+	layoutEndSeq      uint64
 	fontScale         float32
 	// ratio is the device pixels per point layout rounds to.
 	ratio      float32
@@ -251,13 +254,15 @@ type Tree struct {
 	bumpAudit   func()
 	tickAudit   func()
 	// devDrawn tracks drawn geometry (transforms, animations, transitions, sticky shifts) while DevTools or their overlay read bounds; nil in release builds.
-	devDrawn       *devDrawn
-	syncDevDrawnFn func(time.Time)
-	devNative      *devGeometryState
-	devSource      func(func(driver.GeometrySnapshot))
-	webDispatch    func(*Tree, *node, driver.Event)
-	updateListsFn  func() bool
-	nav            *navHooks
+	devDrawn           *devDrawn
+	syncDevDrawnFn     func(time.Time)
+	devNative          *devGeometryState
+	devSource          func(func(driver.GeometrySnapshot))
+	webDispatch        func(*Tree, *node, driver.Event)
+	updateListsFn      func() bool
+	flushListsFn       func()
+	listContentChanged []*node
+	nav                *navHooks
 	// edgeBars are the views that are bars over a scroll view's side, and
 	// edgeScrolls the scroll views they last reached into.
 	edgeBars, edgeScrolls []*node
@@ -327,6 +332,12 @@ type Tree struct {
 	// anchoredScrolls are the Scrolls with AnchorContent, and scrollAnchors what each keeps in place through a round's layout (scrollanchor.go).
 	anchoredScrolls []*node
 	scrollAnchors   []scrollAnchor
+	// edgePinned are plain vertical scroll views pinned to an edge while
+	// estimated content settles (edgepin.go).
+	edgePinned []*node
+	// pendingOverflow holds parents whose children's hit areas changed outside
+	// a layout walk (late pacing/culling creation, reclaim, or HitSlop updates).
+	pendingOverflow []*node
 	// pointerStyled is set once a style has named PointerEvents, as apps
 	// without one skip their walk; pointersMoved asks the next commit
 	// for it (updatePointerEvents).
@@ -1000,6 +1011,19 @@ func (tn *textNode) minContent() Points {
 	// paragraph adds.
 	indent := tn.text.Style.Indent
 	base.Style.Indent = 0
+	widen := func(w Points, first bool) {
+		if first {
+			w += indent
+		}
+		if w > 0 {
+			tn.minWidth = max(tn.minWidth, ceil(w, tn.ratio))
+		}
+	}
+	// The words a TextBatcher measures together, and which of them are the
+	// first of their paragraphs.
+	batch := tn.measures != nil && tn.measures.Batcher != nil
+	var words []driver.AttributedText
+	var firsts []bool
 	var seenPlain map[string]struct{}
 	var seenStyled map[uint64]struct{}
 	var seed maphash.Seed
@@ -1064,19 +1088,20 @@ func (tn *textNode) minContent() Points {
 			}
 			seenStyled[h] = struct{}{}
 		}
-		var w Points
-		if tn.measures != nil {
-			w = tn.measures.Word(tn.engine, &at)
-		} else {
+		switch {
+		case batch:
+			words, firsts = append(words, at), append(firsts, first)
+		case tn.measures != nil:
+			widen(tn.measures.Word(tn.engine, &at), first)
+		default:
 			p := tn.engine.Prepare(&at)
-			w = p.Measure(Auto).Width
+			widen(p.Measure(Auto).Width, first)
 			p.Release()
 		}
-		if first {
-			w += indent
-		}
-		if w > 0 {
-			tn.minWidth = max(tn.minWidth, ceil(w, tn.ratio))
+	}
+	if batch {
+		for i, w := range tn.measures.Words(tn.engine, words) {
+			widen(w, firsts[i])
 		}
 	}
 	return tn.minWidth
@@ -1235,6 +1260,8 @@ type inputNode struct {
 	measuredDirty   bool // measured is deferred while layout is independent of the value
 	reported        Size // the content size last reported
 	reportedOK      bool
+	composing       bool // an input method composition is active
+	composedSize    bool // reported was measured while composing
 	// Multiline scrolling and app-drawn scroll bar (scrollbars.go).
 	ownBar            ScrollbarMaker
 	hideIndicator     bool
@@ -1286,10 +1313,23 @@ type scrollNode struct {
 	dependents []*listNode
 	sticky     []stickyRange
 	// reported is when OnScroll last ran, latest the offset it runs with
-	// next, and waiting whether a timer waits for the throttle to pass.
-	reported time.Time
-	latest   Point
-	waiting  bool
+	// next, waiting whether a timer waits for the throttle to pass, and
+	// waitStop cancels that timer when a subscribed phase boundary flushes
+	// early.
+	reported      time.Time
+	latest        Point
+	waiting       bool
+	waitStop      func() bool
+	appDragging   bool
+	hasAppDragEnd bool
+	appDragEndSeq uint32
+	// edge pins a vertical scroll view to start or end while estimated content
+	// settles after a jump or desktop Home/End key (edgepin.go).
+	edge              *edgePin
+	lastStep          Point
+	keyScrollPending  bool
+	keyScrollAnimated bool
+	keyScrollTo       Point
 	// effects are the edge effects it asks for, and edges what its bars
 	// measured (markEdgeScrolls).
 	effects EdgeEffects
@@ -1355,6 +1395,7 @@ func NewTree(root *Scope, text driver.TextEngine) *Tree {
 // resetMeasureCache replaces the tree's text measurement cache with a fresh one.
 func (t *Tree) resetMeasureCache() {
 	t.measures = coretext.NewMeasureCache()
+	t.measures.Batcher = t.textBatcher
 }
 
 // newTree returns an empty tree under root, numbered id, which becomes the graph's first unless one is.
@@ -1362,6 +1403,7 @@ func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 	t := &Tree{root: root, rt: root.rt, id: id, text: text, nodes: []*node{nil}, measures: coretext.NewMeasureCache(), ratio: 1}
 	if tb, ok := unwrapPlatform(text).(driver.TextBatcher); ok {
 		t.textBatcher = tb
+		t.measures.Batcher = tb
 	}
 	t.anim.t = t
 	if root.rt.onPaletteScope == nil {
@@ -1566,6 +1608,9 @@ func (t *Tree) SetEnvironment(env Environment) {
 		env.Lazy &^= keep
 	}
 	t.reported = env
+	if env.KeyboardCues != previous.KeyboardCues {
+		t.keyboardCuesChanged()
+	}
 	if env.Locale != previous.Locale || t.reportedLocale.Load() == nil {
 		loc := env.Locale
 		t.reportedLocale.Store(&loc)
@@ -1673,6 +1718,7 @@ func environmentNeedsFullRound(previous, env Environment) bool {
 	previous.NotificationImage = env.NotificationImage
 	previous.CanQuickLook = env.CanQuickLook
 	previous.ScreenColor = env.ScreenColor
+	previous.KeyboardCues = env.KeyboardCues
 	previous.DiscoverServices = env.DiscoverServices
 	previous.DeviceName = env.DeviceName
 	previous.DeviceModel = env.DeviceModel
@@ -2544,23 +2590,43 @@ func (t *Tree) inputModality(m uint32) {
 
 // focusShows reports whether the focus coming to n shows (focus-visible:),
 // as CSS's :focus-visible decides: an input that edits always shows it,
-// as it takes typing, and any other view unless the last input was a
-// pointer. So Tab, a group's arrows and a shortcut show it, a press or a
-// tap does not, and a move the app makes shows it after a key and not
-// after a press. Before any input it shows, as a browser's autofocus.
+// as it takes typing; when the system's keyboard cues setting is on every
+// focus shows it; otherwise any view shows it when the keyboard moved the
+// focus. Before any input it shows, as a browser's autofocus, except where
+// the system hides keyboard cues until a key (KeyboardCuesOff, Windows'
+// UISF_HIDEFOCUS start).
 func (t *Tree) focusShows(n *node) bool {
 	edits := n.kind == driver.KindInput && n.input != nil && !n.input.config.Readonly && !n.input.config.Disabled
-	return edits || t.keyboardMovesFocus()
+	return edits || t.reported.KeyboardCues == driver.KeyboardCuesOn || t.keyboardMovesFocus()
 }
 
 // keyboardMovesFocus reports whether the focus moving now is the
-// keyboard's, by the surface's last input: unless that was a pointer.
-// focus-visible: (focusShows) and the tooltips the focus shows
-// (updateFocusHint) follow it, the tooltips with no exception for an
-// input that edits, so a click into a field leaves its tooltip to the
-// pointer.
+// keyboard's, by the surface's last input: keyboard input shows it, pointer
+// input does not, and before any input it counts unless the system hides
+// keyboard cues until a key (KeyboardCuesOff). focus-visible: (focusShows)
+// and the tooltips the focus shows (updateFocusHint) follow it, the
+// tooltips with no exception for an input that edits, so a click into a
+// field leaves its tooltip to the pointer.
 func (t *Tree) keyboardMovesFocus() bool {
-	return t.modality != driver.ModalityPointer
+	if t.modality == 0 {
+		return t.reported.KeyboardCues != driver.KeyboardCuesOff
+	}
+	return t.modality == driver.ModalityKeyboard
+}
+
+// keyboardCuesChanged re-evaluates whether the currently focused view shows
+// focus-visible: when Environment.KeyboardCues changes, without waiting for
+// focus to move.
+func (t *Tree) keyboardCuesChanged() {
+	if t.focus == nil {
+		return
+	}
+	shows := t.focusShows(t.focus)
+	if shows != t.focusVisible {
+		t.focusVisible = shows
+		t.focusMoved = true
+		t.changed = true
+	}
 }
 
 // updateFocusHint shows the tooltip of the view the keyboard moved the
@@ -2905,6 +2971,7 @@ func (t *Tree) mountView(cx *Scope, parent *node, v *View) {
 		cx.renderEffect(func() {
 			if e := hitSlop(); e != p.HitSlop {
 				p.HitSlop = e
+				t.queueParentOverflow(n)
 				t.touch(n)
 			}
 		})
@@ -3052,7 +3119,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 		role = RoleText
 	}
 	n.setProps(driver.ViewProps{Role: role, Label: v.Label, Hint: v.Hint, LiveRegion: liveRegion(v.Role, v.LiveRegion), TestID: v.TestID,
-		Selectable: v.Selectable, PointerEvents: v.PointerEvents})
+		Selectable: v.Selectable, ContinuesText: v.ContinuesText, PointerEvents: v.PointerEvents})
 	n.ownPointer = v.PointerEvents
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, hintFunc: v.HintFunc})
 	if v.TestIDFunc != nil {
@@ -3424,6 +3491,9 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 		h.scroll = func(p Point) { on(n.scrollEvent(p)) }
 	}
 	n.setHandlers(h)
+	if v.Tooltip != nil {
+		t.mountTooltip(cx, n, v.Tooltip)
+	}
 	n.setProps(driver.ViewProps{Role: v.Role, Label: v.Label, TestID: v.TestID})
 	if v.LabelFunc != nil {
 		t.bindAccessibilityText(cx, n, &n.ownProps().Label, v.LabelFunc)
@@ -3993,17 +4063,29 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.within(n.owner, func() { in.keyPress(ev.Text) })
 		}
 	case driver.EventCompositionChange:
-		if in := n.input; in != nil && in.composition != nil {
+		if in := n.input; in != nil {
+			wasComposing := in.composing
+			in.composing = !ev.Finished
+			if ev.Finished && wasComposing && in.composedSize {
+				// Re-report the settled content size once a composition ends,
+				// even when the committed or cancelled text measures the same
+				// as the composition did.
+				t.markResolve(n)
+			}
 			c := Composition{Composing: !ev.Finished, Text: ev.Text, Clauses: ev.Clauses}
 			if ev.Finished {
 				c.Text, c.Clauses = "", nil
 			}
-			t.within(n.owner, func() {
-				if s := in.suggest; s != nil {
-					s.compose(c.Composing)
-				}
-				in.composition(c)
-			})
+			if in.suggest != nil || in.composition != nil {
+				t.within(n.owner, func() {
+					if s := in.suggest; s != nil {
+						s.compose(c.Composing)
+					}
+					if in.composition != nil {
+						in.composition(c)
+					}
+				})
+			}
 		}
 	case driver.EventCaretMove:
 		if in := n.input; in != nil && in.caret != nil {
@@ -4154,15 +4236,40 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		}
 	case driver.EventScrollDragStart, driver.EventScrollDragEnd, driver.EventMomentumStart, driver.EventMomentumEnd,
 		driver.EventScrollEnd, driver.EventRefresh:
+		if n.scroll != nil && ev.Kind == driver.EventScrollEnd {
+			sc := n.scroll
+			if sc.appDragging {
+				// An app-owned drag (BeginScrollDrag, e.g. base.Scrollbar) drives
+				// the scroll view with instant ScrollTo calls while the thumb is
+				// held; suppress platform scroll-end reports until EndScrollDrag.
+				return
+			}
+			if sc.hasAppDragEnd {
+				diff := int32(ev.Count - sc.appDragEndSeq)
+				if diff >= 0 {
+					sc.hasAppDragEnd = false
+				}
+				if diff <= 0 {
+					// Suppress the deferred platform scroll-end from an instant
+					// ScrollTo issued just before EndScrollDrag (e.g. Escape).
+					return
+				}
+			}
+		}
 		if devtools.Available && t.record != nil && ev.Kind == driver.EventScrollEnd {
 			t.devFlushScrolls()
 		}
 		if n.scroll != nil {
+			t.flushPendingScrollForPhase(n, ev.Kind)
 			t.scrolled(n, ev)
 			if devtools.Available && t.devDrawn != nil && ev.Kind == driver.EventScrollEnd {
 				t.devDrawnScrollEnd(n)
 			}
 			t.dispatchScroll(n, ev)
+		}
+	case driver.EventKeyScroll:
+		if n.scroll != nil {
+			t.keyScrolled(n, driver.KeyMove{Kind: ev.Index, Delta: ev.Value}, ev.Finished)
 		}
 	case driver.EventVirtualScroll:
 		if n.scroll != nil {
@@ -4173,10 +4280,10 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			t.devRecordScroll(n, ev.Point)
 		}
 		if n.scroll != nil {
-			t.scrolled(n, ev)
 			if ev.Value > 0 {
 				n.scroll.zoom = ev.Value
 			}
+			t.scrolled(n, ev)
 			if devtools.Available && t.devDrawn != nil {
 				t.devDrawnScroll(n, ev.Point)
 			}
@@ -4880,7 +4987,7 @@ func (n *node) events() driver.EventMask {
 		bit(driver.EventScroll, in.config.Multiline)
 		bit(driver.EventSelectionChange, in.selection != nil)
 		bit(driver.EventKeyPress, in.keyPress != nil)
-		bit(driver.EventCompositionChange, in.composition != nil)
+		bit(driver.EventCompositionChange, in.composition != nil || in.contentSize != nil)
 		bit(driver.EventCaretMove, in.caret != nil)
 		bit(driver.EventPaste, in.paste != nil)
 	}
@@ -4917,8 +5024,8 @@ func (n *node) events() driver.EventMask {
 	if n.scroll != nil {
 		m |= n.scroll.events()
 	}
-	if n.list != nil && n.list.st.animateFollowEnd {
-		m |= maskOf(driver.EventScrollDragStart, driver.EventScrollEnd)
+	if n.list != nil && n.list.st.watchesScrollOwnership() {
+		m |= maskOf(driver.EventScrollDragStart, driver.EventScrollDragEnd, driver.EventMomentumStart, driver.EventScrollEnd)
 	}
 	return m
 }

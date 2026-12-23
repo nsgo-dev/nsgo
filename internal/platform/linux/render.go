@@ -231,6 +231,7 @@ func (r *drawingRenderer) renderSurface(d *driver.Drawing, size driver.Size, sca
 	for range p.stack {
 		cairoRestore(cr)
 	}
+	p.cleanup()
 	cairoDestroy(cr)
 	if r.err != nil {
 		cairoSurfaceDestroy(surf)

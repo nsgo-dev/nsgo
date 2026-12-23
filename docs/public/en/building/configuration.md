@@ -142,7 +142,7 @@ icon:
     background: "#1F1F1F"                 # a color or a square PNG
     monochrome: assets/IconMonochrome.png  # optional: the shape Android 13's themed icons tint
 dev:
-  target: native        # native, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, harmonyos, miniprogram_<platform> or minigame_<platform>
+  target: native        # native, tui, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android, miniprogram_<platform> or minigame_<platform>
   hot_reload: true      # false builds once, watching no files
   # services: [{name: db, run: docker compose up db, ready: 127.0.0.1:5432}]  # processes dev runs beside the app (debugging.md#services)
   # env: { SERVER_URL: http://localhost:8080 }  # what the app gets in its environment under dev, built into phone and web dev builds (debugging.md#services)
@@ -198,6 +198,7 @@ build:
 # windows: { portable: true }  # also release the executable alone, which updates itself where the user put it; the package must hold nothing else
 # linux: { maintainer: "Jane Doe <jane@example.com>" }  # the Linux packages' maintainer, else the app's name
 # linux: { categories: [Office, Dictionary] }  # the freedesktop menu categories of the app's desktop entry, at least one a main category such as Office, Utility or Game, else menus file it under Other; your own start with X-
+# linux: { desktop: { DBusActivatable: "true", Implements: org.freedesktop.Terminal1, X-TerminalArgExec: "-e" } }  # extra freedesktop Desktop Entry keys emitted across staged, deb, Arch, AppImage and Flatpak .desktop files; NSGo-owned keys are refused
 # linux: { share: packaging/share }  # files the .deb and Arch package install under /usr/share and the AppImage in its usr/share, such as metainfo/<id>.metainfo.xml or bash-completion/completions/<command>
 # linux: { depends: { deb: [gstreamer1.0-plugins-good], arch: [gst-plugins-good] }, recommends: { deb: [gstreamer1.0-libav], arch: ["gst-libav: H.264 and AAC video"] } }  # packages the .deb and Arch package also depend on and recommend, after GTK 4 and WebKitGTK 6, each as dpkg or pacman writes it
 # linux: { packages: [deb, appimage] }  # the Linux installers to write: deb, arch and appimage; all when omitted

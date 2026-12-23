@@ -176,7 +176,7 @@ func offlineAdd(t *testing.T, proxy string) {
 	}
 	t.Setenv("GOPROXY", "file://"+filepath.ToSlash(proxy))
 	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" -modcacherw")
+	t.Setenv("GOFLAGS", goFlagsWith("-modcacherw"))
 	t.Setenv("GOTOOLCHAIN", "local")
 	t.Setenv("GONOPROXY", "")
 	t.Setenv("GONOSUMDB", "")
@@ -222,7 +222,7 @@ func nsgoApp(t *testing.T) string {
 		cmd.Env = append(os.Environ(),
 			"GOPROXY=file://"+filepath.ToSlash(base),
 			"GOSUMDB=off",
-			"GOFLAGS="+os.Getenv("GOFLAGS")+" -modcacherw",
+			"GOFLAGS="+goFlagsWith("-modcacherw"),
 			"GOTOOLCHAIN=local",
 			"GONOPROXY=",
 			"GONOSUMDB=",

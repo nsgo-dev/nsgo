@@ -64,7 +64,7 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 	if inline("opacity") != "" {
 		t.Errorf("unbound opacity written inline = %q", inline("opacity"))
 	}
-	s.stepTransitions(s.clock() + 100*time.Millisecond)
+	s.stepTransitions(s.clock()+100*time.Millisecond, false)
 	if tf := inline("transform"); !strings.Contains(tf, "12px") || strings.Contains(tf, "scale(0.5, 0.5)") || strings.Contains(tf, "scale(1, 1)") {
 		t.Errorf("mid-transition transform = %q, want translate 12px and intermediate scale", tf)
 	}

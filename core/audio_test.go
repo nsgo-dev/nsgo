@@ -286,6 +286,34 @@ func TestAudioHeldToAccess(t *testing.T) {
 	}
 }
 
+func TestAudioMonoOutputReportsMonoSetting(t *testing.T) {
+	var cx *Scope
+	newAudioHost(t, func(c *Scope) Node { cx = c; return View{} })
+	var nilScope *Scope
+	if nilScope.AudioMonoOutput() {
+		t.Fatal("nil scope reports mono output")
+	}
+	if cx.AudioMonoOutput() {
+		t.Fatal("mono output defaults on")
+	}
+	if cx.rt.audio != nil {
+		t.Fatal("AudioMonoOutput initialized audioState")
+	}
+	cx.SetAudioMonoOutput(true)
+	if !cx.AudioMonoOutput() {
+		t.Fatal("mono output is off after SetAudioMonoOutput(true)")
+	}
+	denied := cx.Child()
+	denied.ProvideAccess(audioAccess{})
+	if denied.AudioMonoOutput() {
+		t.Fatal("restricted scope without audio access read mono output")
+	}
+	cx.SetAudioMonoOutput(false)
+	if cx.AudioMonoOutput() {
+		t.Fatal("mono output is on after SetAudioMonoOutput(false)")
+	}
+}
+
 func TestRestrictedSoundLimitsKeepTheirOwnQuota(t *testing.T) {
 	var cx *Scope
 	h := newAudioHost(t, func(c *Scope) Node { cx = c; return View{} })

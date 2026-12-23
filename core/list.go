@@ -123,6 +123,17 @@ type List struct {
 	// scroll command moved the list.
 	OnLoadMoreAtStart        func()
 	LoadMoreAtStartThreshold float32
+	// OnPrefetch runs after a commit when rows enter the 6-row lookahead
+	// past the render window in the direction of travel, reporting
+	// inclusive item indices first..last so the app can warm images or
+	// parse data ahead of rendering. Each row is reported once as it
+	// enters; an idle list reports nothing, and non-append item changes
+	// start over.
+	OnPrefetch func(first, last int)
+	// OnContentSizeChange runs at most once per commit when the list's
+	// laid-out content size changes, after visible rows finish measuring.
+	// Works for both own-viewport and ListViewportParent lists.
+	OnContentSizeChange func(Size)
 	// Viewport is what the list scrolls in: a scroll view of its own, or
 	// with ListViewportParent the nearest scroll view around it on its
 	// axis (or its screen, modal or overlay), which scrolls it with what
@@ -286,6 +297,9 @@ type listNode struct {
 	byIndex map[int]*listCell
 	free    []*listCell
 	cmds    []listCommand
+	// keyScrolls holds the indices in cmds of queued keyboard document keys
+	// so a relative scroll key before updateList cancels them.
+	keyScrolls []int
 	// loadAt and loadAtStart are the counts OnLoadMore and
 	// OnLoadMoreAtStart last ran for, -1 for none.
 	loadAt, loadAtStart int
@@ -310,6 +324,12 @@ type listNode struct {
 	// anchorEndStep in the current commit, tracked by pointer so clearing or
 	// updating it never clobbers a child ListViewportParent list's outerTo.
 	followTo *driver.MountItem
+	// contentSize and reportedContentSize track committed content size for
+	// OnContentSizeChange.
+	contentSize         Size
+	hasContentSize      bool
+	reportedContentSize Size
+	hasReportedSize     bool
 }
 
 // Paced binding, as NSH's: a fast scroll or a jump asks for a screen of
@@ -398,6 +418,7 @@ type listCommand struct {
 
 func (t *Tree) mountList(cx *Scope, parent *node, l List) {
 	t.updateListsFn = t.updateLists
+	t.flushListsFn = t.flushLists
 	ln := &listNode{spec: listSpec(l), owner: cx, byIndex: map[int]*listCell{}, loadAt: -1, loadAtStart: -1, st: newListState(),
 		viewable: [2]int{-1, -1}, latest: [2]int{-1, -1}}
 	if ln.spec.EstimatedSize <= 0 {
@@ -657,7 +678,8 @@ func (ln *listNode) along(d Points) Point {
 type outerInput struct {
 	view                   *node
 	start, offset          Points
-	viewport, maxOffset    Points
+	viewport               Points
+	minOffset, maxOffset   Points
 	settled, scrolls, seen bool
 }
 
@@ -702,12 +724,18 @@ func (t *Tree) outer(ln *listNode) (outerInput, bool) {
 	in := outerInput{view: o, start: start, viewport: ln.main(o.frame.Size), settled: true}
 	if sc := o.scroll; sc != nil {
 		in.scrolls = true
-		at := sc.main(sc.Offset)
-		if sc.to != nil && !sc.to.Animated {
+		at := sc.main(sc.edgeOffset())
+		if sc.keyScrollPending && !sc.keyScrollAnimated {
+			at = sc.main(sc.keyScrollTo)
+		} else if sc.to != nil && !sc.to.Animated {
 			at = sc.main(sc.to.Point)
 		}
 		in.offset = at + sc.main(sc.by)
-		in.maxOffset = max(ln.main(sc.content)-in.viewport, 0)
+		if lo, hi, ok := t.scrollBounds(o); ok {
+			in.minOffset, in.maxOffset = lo, hi
+		} else {
+			in.maxOffset = max(ln.main(sc.content)-in.viewport, 0)
+		}
 		in.settled = sc.settled()
 	} else {
 		in.maxOffset = max(ln.main(o.frame.Size)-in.viewport, 0)
@@ -724,6 +752,7 @@ func (t *Tree) updateList(v *node) bool {
 	ln.reusedInPass = 0
 	ln.newCellNodes = 0
 	st := &ln.st
+	now := t.rt.clock.Now()
 	var outer outerInput
 	if st.parent {
 		o, ok := t.outer(ln)
@@ -731,11 +760,18 @@ func (t *Tree) updateList(v *node) bool {
 			return false
 		}
 		outer = o
-		st.setOuter(o.start, o.offset, o.viewport, o.maxOffset, o.settled)
+		st.setOuter(o.start, o.offset, o.viewport, o.minOffset, o.maxOffset, o.settled, now)
 		if sc := o.view.scroll; sc != nil && !slices.Contains(sc.dependents, ln) {
 			sc.dependents = append(sc.dependents, ln)
 		}
 		ln.outer = o.view
+	} else if v.scroll != nil {
+		in := t.scrollInsets(v)
+		if ln.spec.Horizontal {
+			st.inset = [2]Points{in.Left, in.Right}
+		} else {
+			st.inset = [2]Points{in.Top, in.Bottom}
+		}
 	}
 	changed := false
 	ps, b := v.style.Padding, v.style.borders()
@@ -801,13 +837,23 @@ func (t *Tree) updateList(v *node) bool {
 		}
 	}
 	if !st.parent {
-		st.viewport = ln.main(v.frame.Size)
+		vp := ln.main(v.frame.Size)
+		if st.viewport > 0 && vp != st.viewport {
+			st.resized = true
+			st.resizedCommit = t.commits
+		}
+		st.viewport = vp
 	}
 	cross := ln.cross(v.frame.Size) - ln.cross(Size{Width: b.Left + b.Right, Height: b.Top + b.Bottom})
+	if st.hasCross && cross != st.crossSize {
+		st.resized = true
+		st.resizedCommit = t.commits
+	}
+	st.crossSize, st.hasCross = cross, true
 	anchor += st.takeSpliceAnchor()
 	beforeAnchor := anchor
 	reduceMotion := t.root.Env().reduce.GetUntracked()
-	endBy, endTo, endHasTo, endAnim := st.anchorEndStep(t.commits, beforeAnchor, !reduceMotion)
+	endBy, endTo, endHasTo, endAnim := st.anchorEndStep(t.commits, beforeAnchor, !reduceMotion, now)
 	anchor += endBy
 	var retarget *Points
 	by, to, re := st.followPin(anchor)
@@ -828,8 +874,10 @@ func (t *Tree) updateList(v *node) bool {
 
 	// Scroll commands, now that sizes are known: the window follows a
 	// jump in this same update.
+	ln.keyScrolls = ln.keyScrolls[:0]
 	var outerTo *driver.MountItem
 	for _, cmd := range ln.cmds {
+		st.commandScrolled(cmd.pin != nil && cmd.pin.end)
 		var offset Points
 		if cmd.pin != nil {
 			offset = st.targetOffset(cmd.pin)
@@ -897,8 +945,7 @@ func (t *Tree) updateList(v *node) bool {
 	// An offset past the content, after rows went, is where the platform
 	// is about to clamp it.
 	if !st.parent {
-		in := v.scroll.config.Behavior.ContentInset
-		st.offset = min(st.offset, max(st.contentLen()-st.viewport, 0)+ln.main(Size{Width: in.Right, Height: in.Bottom}))
+		st.offset = min(st.offset, st.ownEnd())
 	}
 
 	// The window, then cells freed outside it and bound inside it.
@@ -907,7 +954,7 @@ func (t *Tree) updateList(v *node) bool {
 	held := t.heldRows(ln, count)
 	keepFirst, keepLast, keepRows := first, last, ok
 	if ln.spec.RetainNearbyRows && st.viewport > 0 {
-		at, margin := st.naturalOffset(), st.viewport*(listOverscan+listRetain)
+		at, margin := st.naturalOffset(), st.overscan()+st.viewport*listRetain
 		keepFirst, keepLast, keepRows = st.itemsIn(at-margin, at+st.viewport+margin)
 	}
 	spares := len(ln.free)
@@ -927,7 +974,12 @@ func (t *Tree) updateList(v *node) bool {
 	sameLayout := !v.dirty && !v.dirtyKids && len(ln.measured) == 0 && hasExtra == [3]bool{} && !ln.spec.FitCross
 	sameRows := ok && len(ln.byIndex)-retained == last-first+1 && len(ln.free) == spares &&
 		len(held) == 0 && len(st.sticky) == 0 && len(ln.waiting) == 0
+	contentSize := Size{Width: cross, Height: st.contentLen()}
+	if ln.spec.Horizontal {
+		contentSize = Size{Width: st.contentLen(), Height: cross}
+	}
 	if sameLayout && sameRows && !changed && !st.parent && anchor == 0 {
+		t.noteListContentSize(v, contentSize)
 		t.loadMore(ln, v)
 		t.reportViewable(ln)
 		return false
@@ -1051,6 +1103,11 @@ func (t *Tree) updateList(v *node) bool {
 		t.relayout(ln.spacer)
 		changed = true
 	}
+	contentSize = Size{Width: cross, Height: st.contentLen()}
+	if ln.spec.Horizontal {
+		contentSize = Size{Width: st.contentLen(), Height: cross}
+	}
+	t.noteListContentSize(v, contentSize)
 
 	// The anchoring scroll, sent with the content size; in its parent's
 	// viewport the view around it scrolls.
@@ -1060,7 +1117,7 @@ func (t *Tree) updateList(v *node) bool {
 				sc.to = outerTo
 				t.mark(outer.view)
 			}
-			if anchor != 0 {
+			if anchor != 0 && !(sc.edge != nil && sc.edge.hasTarget) {
 				d := ln.along(anchor)
 				sc.by.X += d.X
 				sc.by.Y += d.Y
@@ -1349,6 +1406,102 @@ func (t *Tree) updateLists() bool {
 	return changed
 }
 
+// noteListContentSize records list v's laid-out content size and queues an
+// OnContentSizeChange check when a listener is attached.
+func (t *Tree) noteListContentSize(v *node, size Size) {
+	if isNaN(size.Width) || isNaN(size.Height) {
+		return
+	}
+	ln := v.list
+	if ln.hasContentSize && ln.contentSize == size {
+		return
+	}
+	ln.contentSize, ln.hasContentSize = size, true
+	if ln.spec.OnContentSizeChange != nil && !slices.Contains(t.listContentChanged, v) {
+		t.listContentChanged = append(t.listContentChanged, v)
+	}
+}
+
+// listHasPendingRows reports whether list v or a nested ListViewportParent
+// list inside v still has bound cells awaiting layout measurement.
+func (t *Tree) listHasPendingRows(v *node) bool {
+	affects := func(l *node) bool {
+		if l == v {
+			return true
+		}
+		if l.list == nil || !l.list.st.parent {
+			return false
+		}
+		for cur := l.parent; cur != nil; cur = cur.parent {
+			if cur == v {
+				return true
+			}
+			if cur.scroll != nil || (cur.list != nil && !cur.list.st.parent) || cur.isRoot {
+				return false
+			}
+		}
+		return false
+	}
+	for _, l := range t.lists {
+		if l.deleted || !affects(l) {
+			continue
+		}
+		for _, c := range l.list.byIndex {
+			if c.node.layoutDirty {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// flushLists runs post-layout list callbacks once per commit: OnPrefetch
+// for settled windows and OnContentSizeChange for lists whose laid-out
+// content size changed and whose visible rows have finished measuring.
+func (t *Tree) flushLists() {
+	for _, l := range t.lists {
+		if l.deleted || t.detached(l) || l.hidden {
+			continue
+		}
+		ln := l.list
+		if on := ln.spec.OnPrefetch; on != nil {
+			ranges, n := ln.st.prefetch()
+			for i := range n {
+				first, last := ranges[i][0], ranges[i][1]
+				t.after(l, func() { on(first, last) })
+			}
+		}
+	}
+	if len(t.listContentChanged) == 0 {
+		return
+	}
+	pending := t.listContentChanged
+	write := 0
+	for _, l := range pending {
+		if l.deleted || l.list == nil || l.list.spec.OnContentSizeChange == nil {
+			continue
+		}
+		if t.listHasPendingRows(l) {
+			pending[write] = l
+			write++
+			continue
+		}
+		ln := l.list
+		if !ln.hasContentSize {
+			continue
+		}
+		size := ln.contentSize
+		if ln.hasReportedSize && ln.reportedContentSize == size {
+			continue
+		}
+		ln.reportedContentSize, ln.hasReportedSize = size, true
+		on := ln.spec.OnContentSizeChange
+		t.after(l, func() { on(size) })
+	}
+	clear(pending[write:])
+	t.listContentChanged = pending[:write]
+}
+
 // runListUpdate runs updateList inside its batch and, once the batch flushes,
 // warns once if reusing cells rebuilt subtrees instead of updating in place.
 func (t *Tree) runListUpdate(l *node) bool {
@@ -1512,6 +1665,7 @@ func (t *Tree) listCommand(ln *listNode, c listCommand) {
 
 // scrollTo sends scroll view n to p, counting the scroll.
 func (t *Tree) scrollTo(n *node, p Point, animated bool) {
+	t.edgeReleased(n)
 	n.scroll.Issue(true, animated, p)
 	t.cullScrolled(n)
 	if devtools.Available && t.devDrawn != nil {
@@ -1555,9 +1709,13 @@ func (t *Tree) cullMoved(n *node) {
 // lists that scroll with it.
 func (t *Tree) scrolled(n *node, ev driver.Event) {
 	sc := n.scroll
+	prev := sc.Offset
 	if !sc.Report(ev.Point, ev.Count) {
 		return
 	}
+	step := Point{X: sc.Offset.X - prev.X, Y: sc.Offset.Y - prev.Y}
+	sc.lastStep = step
+	t.edgeReported(n, ev.Count, step)
 	t.cullScrolled(n)
 	if !t.views.off && t.cullScope(n) == n {
 		// A native scroll moves the content without changing the tree; ask
@@ -1565,7 +1723,7 @@ func (t *Tree) scrolled(n *node, ev driver.Event) {
 		t.changed = true
 	}
 	if ln := n.list; ln != nil && !ln.st.parent {
-		ln.st.movedTo(sc.main(sc.Offset), sc.settled())
+		ln.st.movedTo(sc.main(sc.Offset), sc.settled(), t.rt.clock.Now())
 		t.changed = true
 	}
 	if len(sc.dependents) > 0 {
@@ -1587,6 +1745,7 @@ func (t *Tree) emitScrollBy(n *node, before bool) {
 	}
 	d := sc.by
 	sc.by = Point{}
+	sc.syncCullTarget()
 	// A scroll to an offset not sent yet moves with it instead: it goes
 	// out after this batch's items.
 	for i := len(t.commands) - 1; i >= 0; i-- {
@@ -1620,7 +1779,10 @@ func (t *Tree) emitScrollTo(n *node) {
 	}
 	it := *sc.to
 	sc.to = nil
-	lo, hi := Points(0), max(sc.main(Point{X: sc.content.Width, Y: sc.content.Height})-sc.main(Point{X: n.frame.Size.Width, Y: n.frame.Size.Height}), 0)
+	lo, hi, ok := t.scrollBounds(n)
+	if !ok {
+		lo, hi = 0, max(sc.main(Point{X: sc.content.Width, Y: sc.content.Height})-sc.main(Point{X: n.frame.Size.Width, Y: n.frame.Size.Height}), 0)
+	}
 	if sc.config.Horizontal {
 		it.Point.X = min(max(it.Point.X, lo), hi)
 	} else {

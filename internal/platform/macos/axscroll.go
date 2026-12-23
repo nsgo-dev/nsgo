@@ -26,11 +26,13 @@ var classAXScrollBar objc.Class
 func axScrollMethods() []objc.MethodDef {
 	bar := func(horizontal bool) func(objc.ID, objc.SEL) objc.ID {
 		return func(self objc.ID, _ objc.SEL) objc.ID {
-			v := views[self]
-			if v == nil || v.sc == nil || v.sc.config.Horizontal != horizontal {
-				return 0
-			}
-			return v.axScrollBar()
+			return accessOnMainID(func() objc.ID {
+				v := views[self]
+				if v == nil || v.sc == nil || v.sc.config.Horizontal != horizontal {
+					return 0
+				}
+				return v.axScrollBar()
+			})
 		}
 	}
 	return []objc.MethodDef{
@@ -65,30 +67,32 @@ func (v *view) axScrollBar() objc.ID {
 // axScrollBarFrame answers even a client that has held the bar through a
 // resize or a direction change, without requiring another scroll report.
 func axScrollBarFrame(self objc.ID, _ objc.SEL) apple.CGRect {
-	native := self.Send(sel("accessibilityParent"))
-	v := views[native]
-	if v == nil || v.axBar != self || v.sc == nil {
-		return apple.CGRect{}
-	}
-	window := native.Send(selWindow)
-	if window == 0 {
-		return apple.CGRect{}
-	}
-	r := objc.Send[apple.CGRect](native, selBounds)
-	if v.sc.config.Horizontal {
-		// The scroll view is flipped: the drawn bar is at its bottom.
-		height := min(r.Size.Height, axBarWidth)
-		r.Origin.Y += r.Size.Height - height
-		r.Size.Height = height
-	} else {
-		width := min(r.Size.Width, axBarWidth)
-		if !v.scrollRTL() {
-			r.Origin.X += r.Size.Width - width
+	return accessOnMain(func() apple.CGRect {
+		native := self.Send(sel("accessibilityParent"))
+		v := views[native]
+		if v == nil || v.axBar != self || v.sc == nil {
+			return apple.CGRect{}
 		}
-		r.Size.Width = width
-	}
-	r = objc.Send[apple.CGRect](native, sel("convertRect:toView:"), r, objc.ID(0))
-	return objc.Send[apple.CGRect](window, sel("convertRectToScreen:"), r)
+		window := native.Send(selWindow)
+		if window == 0 {
+			return apple.CGRect{}
+		}
+		r := objc.Send[apple.CGRect](native, selBounds)
+		if v.sc.config.Horizontal {
+			// The scroll view is flipped: the drawn bar is at its bottom.
+			height := min(r.Size.Height, axBarWidth)
+			r.Origin.Y += r.Size.Height - height
+			r.Size.Height = height
+		} else {
+			width := min(r.Size.Width, axBarWidth)
+			if !v.scrollRTL() {
+				r.Origin.X += r.Size.Width - width
+			}
+			r.Size.Width = width
+		}
+		r = objc.Send[apple.CGRect](native, sel("convertRect:toView:"), r, objc.ID(0))
+		return objc.Send[apple.CGRect](window, sel("convertRectToScreen:"), r)
+	})
 }
 
 // axScrolled is where v is scrolled to along its axis: 0 at the

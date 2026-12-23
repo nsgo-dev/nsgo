@@ -43,6 +43,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 - Geh immer über `go tool nsgo`, nie direkt über `go vet` oder `go test`.
 - Prüfe die Plattformen, die eine Änderung berührt, in einem Befehl: `check -target web,android -jobs 2`. CI prüft jedes Ziel.
+- Lokal bauen `check` und `test` nur für diese Maschine; die Builds für andere Ziele und Tag-Kombinationen, etwa die der Link-Tests und die Prüfungen des Dev-Clients, laufen in der CI. Mit `NSGO_FULL_MATRIX=1` laufen sie auch lokal.
 - In diesem Git-Checkout prüft `check` die von Git erfassten Go-Dateien mit `gofmt` und führt `go fix -diff` aus. Verwende die in `go.mod` angegebene Go-Version.
 - Die Tests der Backends für HarmonyOS und Miniprogramme laufen unter WebAssembly:
 

@@ -115,6 +115,27 @@ final class Selection {
         return texts.get(i).layout().getText();
     }
 
+    private boolean continues(int i) {
+        return i > 0 && i < texts.size() && texts.get(i).continuesText;
+    }
+
+    private boolean continuesFrom(int prev, int cur) {
+        if (prev < 0 || cur <= prev) return false;
+        for (int j = prev + 1; j <= cur; j++) {
+            if (!continues(j)) return false;
+        }
+        return true;
+    }
+
+    private static boolean isTrailingLineSpace(CharSequence c, int from) {
+        if (from >= c.length()) return false;
+        for (int i = from; i < c.length(); i++) {
+            char ch = c.charAt(i);
+            if (!Character.isWhitespace(ch) || ch == '\n') return false;
+        }
+        return true;
+    }
+
     /** The offset nearest the point x, y in text i's box, clamped into it. */
     private int offsetAt(int i, float x, float y) {
         Rect b = boxes.get(i);
@@ -124,6 +145,9 @@ final class Selection {
         int offset = l.getOffsetForHorizontal(l.getLineForVertical((int) py), px);
         CharSequence c = l.getText();
         if (offset > 0 && offset < c.length() && Character.isLowSurrogate(c.charAt(offset))) offset--;
+        if (x > b.right && continues(i + 1) && isTrailingLineSpace(c, offset)) {
+            return c.length();
+        }
         return offset;
     }
 
@@ -311,18 +335,22 @@ final class Selection {
         if (listener != null) listener.onSelectionChange(selected, x, y, width, height);
     }
 
-    /** The selected text: texts on one row joined by a tab, others by a line break; attachments as their copy text. */
+    /** The selected text: continued texts joined directly, texts on one row joined by a tab, others by a line break; attachments as their copy text. */
     String text() {
         if (start == null) return "";
         StringBuilder out = new StringBuilder();
         Rect previous = null;
+        int prevIndex = -1;
         for (int i = start.text; i <= end.text; i++) {
             CharSequence c = content(i);
             int from = i == start.text ? start.offset : 0, to = i == end.text ? end.offset : c.length();
             if (from >= to) continue;
             Rect f = boxes.get(i);
-            if (previous != null) out.append(previous.top < f.bottom && f.top < previous.bottom ? '\t' : '\n');
+            if (previous != null && !continuesFrom(prevIndex, i)) {
+                out.append(previous.top < f.bottom && f.top < previous.bottom ? '\t' : '\n');
+            }
             previous = f;
+            prevIndex = i;
             out.append(texts.get(i).copy.text(c, from, to));
         }
         return out.toString();

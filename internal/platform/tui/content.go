@@ -187,7 +187,7 @@ func drawCanvasTexts(g *grid, v *view, matrix driver.Matrix3D, clips []clip) {
 		}
 		clear(cx - 1)
 		x := cx
-		for _, gr := range splitGraphemes(tx.text) {
+		for _, gr := range splitGraphemes(safeLine(tx.text)) {
 			w := max(cellWidthOf(gr), 1)
 			p := driver.Point{X: (driver.Points(x) + .5) * cellWidth, Y: (driver.Points(cy) + .5) * cellHeight}
 			q, ok := matrix.Unproject(p)
@@ -209,6 +209,9 @@ func drawAlternative(g *grid, v *view, matrix driver.Matrix3D, clips []clip) {
 		return
 	}
 	cols := int(v.frame.Size.Width / cellWidth)
+	if cols <= 0 {
+		return
+	}
 	if w := cellWidthOf(text); w > cols {
 		cut := driver.AttributedText{Text: text, MaxLines: 1}
 		l := (textEngine{}).Prepare(&cut).Layout(driver.Size{Width: driver.Points(cols) * cellWidth}).(*textLayout)
@@ -227,7 +230,9 @@ func drawAlternative(g *grid, v *view, matrix driver.Matrix3D, clips []clip) {
 		p := driver.Point{X: (driver.Points(x) + .5) * cellWidth, Y: (driver.Points(cy) + .5) * cellHeight}
 		if q, ok := matrix.Unproject(p); ok && box.Contains(q) && inside(clips, p) {
 			g.put(x, cy, gr, w, driver.TextStyle{})
-			g.at(x, cy).dim = true
+			if c := g.at(x, cy); c != nil {
+				c.dim = true
+			}
 		}
 		x += w
 	}

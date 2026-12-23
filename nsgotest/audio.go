@@ -25,17 +25,18 @@ type Sound struct {
 
 // AudioPlayback is one play of a Sound in the headless audio model.
 type AudioPlayback struct {
-	// Volume, Rate and Pan are its current settings, Loop whether it repeats until stopped, and Paused whether it is suspended. Ended reports all ways it stopped. Restricted says a restricted scope's sound played it, which the platform holds to the restricted playbacks' share of the output's voices.
-	Volume, Rate, Pan float32
-	Loop              bool
-	Paused            bool
-	Ended             bool
-	Restricted        bool
-	id                uint32
-	sound             *Sound
-	remaining         time.Duration
-	startAt           time.Time
-	pausedAt          time.Time
+	// Volume, Rate and Pan are its current settings, Loop whether it repeats until stopped, from LoopStart once it reaches LoopEnd as the app asked them, and Paused whether it is suspended. Ended reports all ways it stopped. Restricted says a restricted scope's sound played it, which the platform holds to the restricted playbacks' share of the output's voices.
+	Volume, Rate, Pan  float32
+	Loop               bool
+	LoopStart, LoopEnd time.Duration
+	Paused             bool
+	Ended              bool
+	Restricted         bool
+	id                 uint32
+	sound              *Sound
+	remaining          time.Duration
+	startAt            time.Time
+	pausedAt           time.Time
 }
 
 // AudioPlayer is a player the app opened.
@@ -110,7 +111,7 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 		s := a.Sounds[i]
 		switch r.Command {
 		case driver.AudioPlay:
-			s.Plays = append(s.Plays, core.SoundVoice{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, StartAt: r.StartAt, Loop: r.Loop})
+			s.Plays = append(s.Plays, core.SoundVoice{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, StartAt: r.StartAt, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd})
 			if r.Playback != 0 {
 				a.startPlayback(s, r)
 			}
@@ -262,7 +263,7 @@ func (a *App) startPlayback(s *Sound, r driver.AudioRequest) {
 		a.endPlayback(a.audioPlaybacks[evict])
 		a.audioPlaybacks = slices.Delete(a.audioPlaybacks, evict, evict+1)
 	}
-	p := &AudioPlayback{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, Loop: r.Loop, Restricted: r.Restricted, id: r.Playback, sound: s, remaining: s.Duration, startAt: r.StartAt}
+	p := &AudioPlayback{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd, Restricted: r.Restricted, id: r.Playback, sound: s, remaining: s.Duration, startAt: r.StartAt}
 	s.Playbacks = append(s.Playbacks, p)
 	a.audioPlaybacks = append(a.audioPlaybacks, p)
 }

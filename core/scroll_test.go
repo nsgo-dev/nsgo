@@ -572,3 +572,109 @@ func TestScrollVirtualRangeConfigEventsAndBar(t *testing.T) {
 		t.Fatal("updating VirtualRange origin did not emit ItemScrollConfig")
 	}
 }
+
+func TestScrollBehaviorFadingEdgeReachesConfig(t *testing.T) {
+	var fade *Signal[FadingEdge]
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		fade = NewSignal(cx, FadingEdge{Start: 12, End: 24})
+		return Scroll{
+			TestID:       "s",
+			Style:        Style{FlexGrow: 1},
+			BehaviorFunc: func() ScrollBehavior { return ScrollBehavior{FadingEdge: fade.Get()} },
+			Children:     []Node{View{Style: Style{Height: Pt(800)}}},
+		}
+	})
+	b := h.commit()
+	sc := h.find("s")
+	var got FadingEdge
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemScrollConfig && it.ID == sc.id {
+			got = it.Scroll().Behavior.FadingEdge
+		}
+	}
+	if got != (FadingEdge{Start: 12, End: 24}) {
+		t.Fatalf("initial FadingEdge = %+v, want {12 24}", got)
+	}
+	fade.Set(FadingEdge{})
+	b = h.commit()
+	found := false
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemScrollConfig && it.ID == sc.id && it.Scroll().Behavior.FadingEdge.IsNone() {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("clearing FadingEdge did not emit ItemScrollConfig")
+	}
+}
+
+type pinnedTestBar struct{}
+
+func (pinnedTestBar) Scrollbar(_ *Scope, _ *Ref, _ bool) Node {
+	return View{TestID: "built-in-bar", Style: Style{Width: Pt(8), Height: Pct(100)}}
+}
+
+func TestBuiltInScrollbarPins2DAndExcludesZoom(t *testing.T) {
+	maker := pinnedTestBar{}
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		cx.SetScrollbars(maker)
+		return View{Style: Style{FlexGrow: 1}, Children: []Node{
+			Scroll{
+				TestID:   "plain",
+				Style:    Style{Height: Pt(100)},
+				Children: []Node{View{Style: Style{Height: Pt(600)}}},
+			},
+			Scroll{
+				TestID:       "zoomable",
+				MinZoomScale: 1,
+				MaxZoomScale: 3,
+				Style:        Style{Height: Pt(100)},
+				Children:     []Node{View{Style: Style{Height: Pt(600)}}},
+			},
+		}}
+	})
+	b := h.commit()
+	plain := h.find("plain")
+	zoomable := h.find("zoomable")
+	if plain.scroll.barHost == nil {
+		t.Fatal("plain scroll view did not mount barHost")
+	}
+	if zoomable.scroll.barHost != nil {
+		t.Fatal("zoomable scroll view mounted a single-axis barHost")
+	}
+	var pinnedFound bool
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemStickyCells && it.ID == plain.id {
+			for _, c := range it.Sticky() {
+				if c.Cell == plain.scroll.barHost.id && c.Pinned && c.Start == 0 && c.End == 0 {
+					pinnedFound = true
+				}
+			}
+		}
+	}
+	if !pinnedFound {
+		t.Fatal("barHost did not emit StickyCell{Pinned: true}")
+	}
+	// Toggling MaxZoomScale dynamically on an ElementScroll updates the bar.
+	var scr *Element
+	h2 := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		cx.SetScrollbars(maker)
+		scr = NewElementOf(cx, ElementScroll)
+		scr.SetProps(
+			PropTestID("dyn"),
+			PropSharedStyle(ShareStyle(Style{Height: Pt(100)})),
+			PropMaxZoomScale(3),
+		)
+		return scr
+	})
+	h2.commit()
+	zNode := h2.find("dyn")
+	if zNode.scroll.bar != nil && zNode.scroll.bar.GetUntracked() != nil {
+		t.Fatal("dynamically zoomable scroll kept built-in bar")
+	}
+	scr.SetProps(PropMaxZoomScale(1))
+	h2.commit()
+	if zNode.scroll.barHost == nil || zNode.scroll.bar.GetUntracked() == nil {
+		t.Fatal("disabling zoom did not restore built-in bar")
+	}
+}

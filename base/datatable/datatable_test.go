@@ -45,8 +45,11 @@ func TestDataTableIsOneTabStop(t *testing.T) {
 	if !app.Find("id:table").Focused {
 		t.Fatal("Tab did not focus the table's grid")
 	}
-	// The table takes Tab itself to move between cells, so reach it backwards from the next control: Shift+Tab lands on the grid, not on the hit layer after it in tree order.
-	app.Focus("id:after")
+	// Without CellSelect, Tab leaves the table for the next control, and Shift+Tab lands back on the grid, not on the hit layer after it in tree order.
+	app.Key("tab")
+	if !app.Find("id:after").Focused {
+		t.Fatal("Tab from a non-cell-selectable table did not move focus to the next control")
+	}
 	app.Key("shift+tab")
 	if !app.Find("id:table").Focused {
 		t.Fatal("Shift+Tab from the next control did not reach the table's grid")
@@ -1119,5 +1122,294 @@ func TestDataTableSelectsCellRanges(t *testing.T) {
 	app.Key("mod+c")
 	if want := "a0\tb0\tc0\td0"; app.Clipboard != want {
 		t.Errorf("copied %q, want %q", app.Clipboard, want)
+	}
+}
+
+func TestDataTableDoublePressCountsOnlySameTarget(t *testing.T) {
+	var (
+		presses []datatable.Press
+		doubles [][2]int
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return datatable.DataTable{
+			TestID:      "table",
+			NoRowHeader: true,
+			RowHeight:   32,
+			Columns: func() []datatable.Column {
+				return []datatable.Column{
+					{Key: "a", Title: "A", Width: 100},
+					{Key: "b", Title: "B", Width: 100},
+				}
+			},
+			RowCount:      func() int { return 4 },
+			Text:          func(row, col int) string { return fmt.Sprintf("%c%d", 'a'+col, row) },
+			Style:         core.Style{Width: core.Pt(240), Height: core.Pt(200)},
+			OnRowPress:    func(p datatable.Press) { presses = append(presses, p) },
+			OnDoublePress: func(row, col int) { doubles = append(doubles, [2]int{row, col}) },
+		}
+	}, nsgotest.Size(300, 260), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// Quickly pressing row 0 then adjacent row 1 within the platform click
+	// distance must restart at Clicks=1 and not fire OnDoublePress.
+	app.PressAt("id:data-table-hit", driver.Point{X: 50, Y: 31})
+	app.PressAt("id:data-table-hit", driver.Point{X: 50, Y: 33})
+	if len(presses) != 2 || presses[0].Row != 0 || presses[0].Clicks != 1 || presses[1].Row != 1 || presses[1].Clicks != 1 {
+		t.Fatalf("cross-row presses = %+v, want row 0 (1) then row 1 (1)", presses)
+	}
+	if len(doubles) != 0 {
+		t.Fatalf("cross-row quick press fired OnDoublePress: %v", doubles)
+	}
+	// A third quick press on row 1 is row 1's second click and fires OnDoublePress.
+	app.PressAt("id:data-table-hit", driver.Point{X: 50, Y: 33})
+	if len(presses) != 3 || presses[2].Row != 1 || presses[2].Column != 0 || presses[2].Clicks != 2 {
+		t.Fatalf("second press on row 1 = %+v, want clicks=2", presses)
+	}
+	if !slices.Equal(doubles, [][2]int{{1, 0}}) {
+		t.Fatalf("doubles = %v, want [[1 0]]", doubles)
+	}
+	// Quickly pressing across a column boundary on the same row restarts at 1.
+	app.Advance(time.Second)
+	presses, doubles = nil, nil
+	app.PressAt("id:data-table-hit", driver.Point{X: 99, Y: 16})
+	app.PressAt("id:data-table-hit", driver.Point{X: 101, Y: 16})
+	if len(presses) != 2 || presses[0].Column != 0 || presses[0].Clicks != 1 || presses[1].Column != 1 || presses[1].Clicks != 1 {
+		t.Fatalf("cross-column presses = %+v, want col 0 (1) then col 1 (1)", presses)
+	}
+	if len(doubles) != 0 {
+		t.Fatalf("cross-column quick press fired OnDoublePress: %v", doubles)
+	}
+	// Double-pressing a column header still reports (-1, def).
+	app.Advance(time.Second)
+	app.DoublePress("text:B")
+	if !slices.Equal(doubles, [][2]int{{-1, 1}}) {
+		t.Fatalf("header double press = %v, want [[-1 1]]", doubles)
+	}
+}
+
+func TestDataTableIgnoresNaNColumnWidth(t *testing.T) {
+	var (
+		ref     datatable.Ref
+		resized []string
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return datatable.DataTable{
+			TestID: "table",
+			Ref:    &ref,
+			Columns: func() []datatable.Column {
+				return []datatable.Column{
+					{Key: "a", Title: "A", Width: core.Points(math.NaN())},
+					{Key: "b", Title: "B", Width: 90},
+				}
+			},
+			RowCount:       func() int { return 2 },
+			Text:           func(row, col int) string { return fmt.Sprintf("%d:%d", row, col) },
+			Style:          core.Style{Width: core.Pt(300), Height: core.Pt(160)},
+			OnColumnResize: func(key string, w core.Points) { resized = append(resized, fmt.Sprint(key, " ", w)) },
+		}
+	}, nsgotest.Size(320, 200))
+
+	widths := ref.ColumnWidths()
+	if len(widths) != 2 || widths[0] != 120 || widths[1] != 90 {
+		t.Fatalf("initial widths with NaN = %v, want [120 90]", widths)
+	}
+	ref.SetColumnWidth("b", core.Points(math.NaN()))
+	app.Settle()
+	if got := ref.ColumnWidths(); !slices.Equal(got, widths) || len(resized) != 0 {
+		t.Fatalf("after SetColumnWidth(NaN): widths=%v resized=%v, want unchanged %v", got, resized, widths)
+	}
+}
+
+func TestDataTableTabStepsCellsAndLeavesAtEdges(t *testing.T) {
+	var (
+		sel  datatable.Selection
+		next int
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			datatable.DataTable{
+				TestID:     "table",
+				CellSelect: func() bool { return true },
+				Columns: func() []datatable.Column {
+					return []datatable.Column{{Key: "symbol", Title: "Symbol"}, {Key: "last", Title: "Last"}}
+				},
+				RowCount:          func() int { return 2 },
+				Text:              func(row, col int) string { return fmt.Sprintf("r%dc%d", row, col) },
+				Style:             core.Style{Width: core.Pt(320), Height: core.Pt(140)},
+				OnSelectionChange: func(s datatable.Selection) { sel = s },
+			},
+			core.View{
+				TestID:    "next",
+				Role:      core.RoleButton,
+				Label:     "Next",
+				Focusable: func() bool { return true },
+				OnPress:   func(core.PressEvent) {},
+				OnFocus:   func() { next++ },
+				Style:     core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+			},
+		}}
+	}, nsgotest.Size(400, 260), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+
+	// Forward Tab steps along the row, onto the next row, then leaves after the last cell.
+	app.Press("text:r0c0")
+	if sel != (datatable.Selection{Row: 0, Column: 0}) || next != 0 {
+		t.Fatalf("after press: sel=%+v next=%d", sel, next)
+	}
+	for _, want := range []datatable.Selection{{Row: 0, Column: 1}, {Row: 1, Column: 0}, {Row: 1, Column: 1}} {
+		app.Key("tab")
+		if sel != want || next != 0 {
+			t.Fatalf("after tab: sel=%+v next=%d, want %+v", sel, next, want)
+		}
+	}
+	app.Key("tab")
+	if next != 1 || !app.Find("id:next").Focused {
+		t.Fatalf("Tab past last cell did not leave table: next=%d focused=%v", next, app.Find("id:next").Focused)
+	}
+
+	// Backward Shift+Tab steps back across rows and leaves before the first cell.
+	app.Press("text:r1c1")
+	for _, want := range []datatable.Selection{{Row: 1, Column: 0}, {Row: 0, Column: 1}, {Row: 0, Column: 0}} {
+		app.Key("shift+tab")
+		if sel != want || next != 1 {
+			t.Fatalf("after shift+tab: sel=%+v next=%d, want %+v", sel, next, want)
+		}
+	}
+	app.Key("shift+tab")
+	if next != 2 || !app.Find("id:next").Focused {
+		t.Fatalf("Shift+Tab before first cell did not leave table: next=%d focused=%v", next, app.Find("id:next").Focused)
+	}
+
+	// Escape clears selection, then releases focus so Shift+Tab moves without re-entering.
+	app.Press("text:r0c0")
+	app.Key("escape")
+	app.Key("escape")
+	if app.Find("id:table").Focused {
+		t.Fatal("second Escape did not blur the table")
+	}
+}
+
+func TestDataTableTabEdgesRecomputeWhenRowsOrColumnsChange(t *testing.T) {
+	var (
+		rowCount   *core.Signal[int]
+		colMode    *core.Signal[int]
+		cellSelect *core.Signal[bool]
+		sel        datatable.Selection
+		next       int
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		rowCount = core.NewSignal(cx, 2)
+		colMode = core.NewSignal(cx, 0)
+		cellSelect = core.NewSignal(cx, true)
+		return core.View{Children: []core.Node{
+			datatable.DataTable{
+				TestID:     "table",
+				CellSelect: cellSelect.Get,
+				Columns: func() []datatable.Column {
+					id := datatable.Column{Key: "id", Title: "ID", NoSelect: colMode.Get() != 3}
+					switch colMode.Get() {
+					case 1:
+						// Append a selectable trailing column.
+						return []datatable.Column{id, {Key: "symbol", Title: "Symbol"}, {Key: "last", Title: "Last"}, {Key: "change", Title: "Change"}}
+					case 2:
+						// Make the trailing column non-selectable.
+						return []datatable.Column{id, {Key: "symbol", Title: "Symbol"}, {Key: "last", Title: "Last"}, {Key: "change", Title: "Change", NoSelect: true}}
+					default:
+						return []datatable.Column{id, {Key: "symbol", Title: "Symbol"}, {Key: "last", Title: "Last"}}
+					}
+				},
+				RowCount: rowCount.Get,
+				Text: func(row, col int) string {
+					return fmt.Sprintf("R%dC%d", row, col)
+				},
+				Style:             core.Style{Width: core.Pt(520), Height: core.Pt(160)},
+				OnSelectionChange: func(s datatable.Selection) { sel = s },
+			},
+			core.View{
+				TestID:    "next",
+				Role:      core.RoleButton,
+				Label:     "Next",
+				Focusable: func() bool { return true },
+				OnPress:   func(core.PressEvent) {},
+				OnFocus:   func() { next++ },
+				Style:     core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+			},
+		}}
+	}, nsgotest.Size(560, 260), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+
+	// Columns are [id (NoSelect), symbol (1), last (2)]; focus last cell (1, 2).
+	app.Press("text:R1C2")
+	if sel != (datatable.Selection{Row: 1, Column: 2}) {
+		t.Fatalf("sel = %+v, want (1, 2)", sel)
+	}
+	// Growing rows re-binds Tab to reach the new row.
+	app.Post(func() { rowCount.Set(3) })
+	app.Settle()
+	app.Key("tab")
+	if sel != (datatable.Selection{Row: 2, Column: 1}) || next != 0 {
+		t.Fatalf("after growing rows and Tab: sel=%+v next=%d, want (2, 1)", sel, next)
+	}
+	// Stepping back to (1, 2) and shrinking rows back to 2 unbinds Tab so focus leaves.
+	app.Key("shift+tab")
+	app.Post(func() { rowCount.Set(2) })
+	app.Settle()
+	app.Key("tab")
+	if next != 1 {
+		t.Fatalf("after shrinking rows and Tab: next=%d, want 1", next)
+	}
+
+	// Re-focus last cell (1, 2), append a selectable column (3): Tab enters column 3.
+	app.Press("text:R1C2")
+	app.Post(func() { colMode.Set(1) })
+	app.Settle()
+	app.Key("tab")
+	if sel != (datatable.Selection{Row: 1, Column: 3}) || next != 1 {
+		t.Fatalf("after appending column and Tab: sel=%+v next=%d, want (1, 3)", sel, next)
+	}
+	// Step back to (1, 2) and make trailing column NoSelect: Tab leaves.
+	app.Key("shift+tab")
+	app.Post(func() { colMode.Set(2) })
+	app.Settle()
+	app.Key("tab")
+	if next != 2 {
+		t.Fatalf("after marking trailing column NoSelect and Tab: next=%d, want 2", next)
+	}
+
+	// Restore default columns, focus first selectable cell (0, 1), then make leading
+	// column id (0) selectable: Shift+Tab enters column 0 instead of leaving.
+	app.Post(func() { colMode.Set(0) })
+	app.Settle()
+	app.Press("text:R0C1")
+	app.Post(func() { colMode.Set(3) })
+	app.Settle()
+	app.Key("shift+tab")
+	if sel != (datatable.Selection{Row: 0, Column: 0}) || next != 2 {
+		t.Fatalf("after enabling leading column and Shift+Tab: sel=%+v next=%d, want (0, 0)", sel, next)
+	}
+	// Move back to column 1 (Symbol) and mark leading column NoSelect again: Shift+Tab leaves.
+	app.Key("tab")
+	app.Post(func() { colMode.Set(0) })
+	app.Settle()
+	app.Key("shift+tab")
+	if next != 3 {
+		t.Fatalf("after disabling leading column and Shift+Tab: next=%d, want 3", next)
+	}
+
+	// Shrinking RowCount to 0 while focused unbinds Tab so focus leaves.
+	app.Press("text:R0C1")
+	app.Post(func() { rowCount.Set(0) })
+	app.Settle()
+	app.Key("tab")
+	if next != 4 {
+		t.Fatalf("after shrinking rows to 0 and Tab: next=%d, want 4", next)
+	}
+
+	// Turning CellSelect off while focused on (0, 1) unbinds Tab so focus leaves.
+	app.Post(func() { rowCount.Set(2) })
+	app.Settle()
+	app.Press("text:R0C1")
+	app.Post(func() { cellSelect.Set(false) })
+	app.Settle()
+	app.Key("tab")
+	if next != 5 {
+		t.Fatalf("after disabling CellSelect and Tab: next=%d, want 5", next)
 	}
 }

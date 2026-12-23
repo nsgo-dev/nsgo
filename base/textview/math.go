@@ -118,6 +118,7 @@ func rewriteTeXBlanks(src string, onBlank func(srcAt, outAt int)) string {
 	text := -1
 	var fence byte
 	var fenceLen int
+	noDisplayEnd := 0
 	for i := 0; i < len(lines); {
 		l := lines[i]
 		content := stripContainers(src[l.start:l.end])
@@ -140,7 +141,7 @@ func rewriteTeXBlanks(src string, onBlank func(srcAt, outAt int)) string {
 			fence, fenceLen = ch, n
 		} else {
 			if display {
-				if last, ok := displayEnd(src, lines, i); ok {
+				if last, ok := displayEnd(src, lines, i, &noDisplayEnd); ok {
 					displayFormula(&out, src, lines, i, last)
 					i = last + 1
 					continue
@@ -215,25 +216,39 @@ func sourceLines(src string) []sourceLine {
 }
 
 // displayEnd returns the line that ends the display formula line first
-// opens: the first ending with \], before a blank line.
-func displayEnd(src string, lines []sourceLine, first int) (int, bool) {
-	for i := first; i < len(lines); i++ {
+// opens: the first ending with \], before a blank line. noEnd caches the
+// furthest line index known to contain no closing \] before a blank line or
+// EOF, avoiding O(K^2) rescans across repeated unclosed \[ lines.
+func displayEnd(src string, lines []sourceLine, first int, noEnd *int) (int, bool) {
+	firstContent := strings.TrimRightFunc(stripContainers(src[lines[first].start:lines[first].end]), unicode.IsSpace)
+	if len(firstContent) < 2 {
+		return 0, false
+	}
+	rest := firstContent[2:]
+	// \[x\] and more: a formula in text. Do not poison noEnd for single-line rejections.
+	if strings.Contains(rest, `\]`) && !strings.HasSuffix(rest, `\]`) {
+		return 0, false
+	}
+	if strings.HasSuffix(rest, `\]`) && !strings.HasSuffix(rest, `\\]`) {
+		return first, true
+	}
+	if noEnd != nil && first < *noEnd {
+		return 0, false
+	}
+	for i := first + 1; i < len(lines); i++ {
 		content := strings.TrimRightFunc(stripContainers(src[lines[i].start:lines[i].end]), unicode.IsSpace)
-		if i == first {
-			if len(content) < 2 {
-				return 0, false
+		if content == "" {
+			if noEnd != nil && i > *noEnd {
+				*noEnd = i
 			}
-			content = content[2:]
-			// \[x\] and more: a formula in text.
-			if strings.Contains(content, `\]`) && !strings.HasSuffix(content, `\]`) {
-				return 0, false
-			}
-		} else if content == "" {
 			return 0, false
 		}
 		if strings.HasSuffix(content, `\]`) && !strings.HasSuffix(content, `\\]`) {
 			return i, true
 		}
+	}
+	if noEnd != nil && len(lines) > *noEnd {
+		*noEnd = len(lines)
 	}
 	return 0, false
 }
@@ -281,9 +296,17 @@ func displayFormula(out *strings.Builder, src string, lines []sourceLine, first,
 }
 
 // inlineTeX writes text, lines of a block, with its formulas \(…\) and
-// \[…\] as $$…$$.
+// \[…\] as $$…$$. Monotonic search cursors keep unclosed or rejected openers
+// linear in len(text).
 func inlineTeX(out *strings.Builder, text string) {
+	if !strings.Contains(text, `\(`) && !strings.Contains(text, `\[`) {
+		out.WriteString(text)
+		return
+	}
 	code := newCodeCursor(text, false)
+	texCache := newTexEndCache()
+	dollarCur := newSearchCursor("$")
+	blankCur := newSearchCursor("\n\n")
 	copied := 0
 	for i := 0; i < len(text); {
 		if sp, ok := code.spanAt(i); ok && sp[0] == i {
@@ -297,21 +320,88 @@ func inlineTeX(out *strings.Builder, text string) {
 			i++
 			continue
 		}
-		if end, ok := texEnd(text, i); ok {
-			body := text[i+2 : end-2]
+		if end, ok := texCache.end(text, i); ok {
+			bodyStart, bodyEnd := i+2, end-2
+			d := dollarCur.findFrom(text, bodyStart)
+			hasDollar := d >= 0 && d < bodyEnd
+			bl := blankCur.findFrom(text, bodyStart)
+			hasBlank := bl >= 0 && bl < bodyEnd
 			// Dollars inside would end the formula early; a blank line
 			// ends the paragraph.
-			if strings.TrimSpace(body) != "" && !strings.Contains(body, "$") && !strings.Contains(body, "\n\n") {
-				out.WriteString(text[copied:i])
-				out.WriteString("$$" + body + "$$")
-				copied, i = end, end
-				continue
+			if !hasDollar && !hasBlank {
+				body := text[bodyStart:bodyEnd]
+				if strings.TrimSpace(body) != "" {
+					out.WriteString(text[copied:i])
+					out.WriteString("$$" + body + "$$")
+					copied, i = end, end
+					continue
+				}
 			}
 		}
 		// An escape: the escaped character is no delimiter.
 		i += 2
 	}
 	out.WriteString(text[copied:])
+}
+
+// searchCursor caches the next occurrence of needle at or after a monotonic
+// scan offset so repeated forward scans stay O(N) total.
+type searchCursor struct {
+	needle string
+	from   int
+	found  int // -2 uninitialized, -1 not found at or after from
+}
+
+func newSearchCursor(needle string) searchCursor {
+	return searchCursor{needle: needle, found: -2}
+}
+
+func (c *searchCursor) findFrom(text string, at int) int {
+	if c.found != -2 && at >= c.from {
+		if c.found < 0 || c.found >= at {
+			return c.found
+		}
+	}
+	c.from = at
+	if i := strings.Index(text[at:], c.needle); i >= 0 {
+		c.found = at + i
+	} else {
+		c.found = -1
+	}
+	return c.found
+}
+
+// texEndCache memoizes monotonic forward searches for \) and \] closers.
+type texEndCache struct {
+	paren   searchCursor
+	bracket searchCursor
+}
+
+func newTexEndCache() texEndCache {
+	return texEndCache{
+		paren:   newSearchCursor(`\)`),
+		bracket: newSearchCursor(`\]`),
+	}
+}
+
+func (c *texEndCache) end(text string, at int) (int, bool) {
+	if at+1 >= len(text) {
+		return 0, false
+	}
+	var cur *searchCursor
+	switch text[at+1] {
+	case '(':
+		cur = &c.paren
+	case '[':
+		cur = &c.bracket
+	default:
+		return 0, false
+	}
+	i := cur.findFrom(text, at+2)
+	if i < 0 {
+		return 0, false
+	}
+	return i + 2, true
 }
 
 // texEnd returns the end, after its closer, of the TeX formula that \(

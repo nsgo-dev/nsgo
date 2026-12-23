@@ -1478,12 +1478,7 @@ func (m *mounter) stick(v *view) {
 		if cell == nil {
 			continue
 		}
-		var shift driver.Point
-		if v.scrollHorizontal() {
-			shift.X = c.StickyShift(v.offset.X)
-		} else {
-			shift.Y = c.StickyShift(v.offset.Y)
-		}
+		shift := c.Shift(v.offset, v.scrollHorizontal(), 0)
 		if shift != cell.shift {
 			cell.shift = shift
 			m.animatedStyle(cell)

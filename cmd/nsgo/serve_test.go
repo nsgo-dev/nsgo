@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // startServe serves the web build in dir as nsgo serve does, on a free loopback port, until the test ends.
@@ -216,6 +218,7 @@ func TestServeSendsHeadersWithEveryResponse(t *testing.T) {
 
 // A release served by nsgo serve under a strict policy runs as the dev server runs the same build.
 func TestServedWebBuildRunsAsTheDevServerRunsIt(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a published web app")
 	}

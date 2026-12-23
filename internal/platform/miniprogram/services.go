@@ -119,7 +119,12 @@ func (s *surface) service(it *driver.MountItem) {
 	case driver.ItemSaveFile, driver.ItemCanInstallPackages, driver.ItemInstallSettings,
 		driver.ItemPickScreenColor:
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count})
-	case driver.ItemPopupMenu, driver.ItemTrayMenu:
+	case driver.ItemPopupMenu:
+		s.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
+	case driver.ItemTrayMenu:
+		if tm := it.TrayMenu(); tm != nil && tm.Update {
+			return
+		}
 		s.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 	case driver.ItemLaunchAtLogin:
 		s.engine.Dispatch(driver.Event{Kind: driver.EventLaunchAtLogin, Count: it.Count})

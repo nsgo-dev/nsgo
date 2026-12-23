@@ -199,7 +199,7 @@ func TestAutomationEndToEnd(t *testing.T) {
 
 // TestSimulatorAutomationEndToEnd builds testdata/automation for ios_simulator as nsgo dev -target ios_simulator -automation does, launches it with SIMCTL_CHILD_ environment variables and drives it through the automation hub.
 //
-//	NSGO_SIMULATOR_E2E=1 go tool nsgo test -run TestSimulatorAutomationEndToEnd ./cmd/nsgo
+//	NSGO_FULL_MATRIX=ios NSGO_SIMULATOR_E2E=1 go tool nsgo test -run TestSimulatorAutomationEndToEnd ./cmd/nsgo
 func TestSimulatorAutomationEndToEnd(t *testing.T) {
 	if runtime.GOOS != "darwin" || os.Getenv("NSGO_SIMULATOR_E2E") != "1" {
 		t.Skip("set NSGO_SIMULATOR_E2E=1 on an Apple silicon Mac to drive the iOS simulator through automation")

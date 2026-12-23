@@ -505,6 +505,8 @@ final class Protocol {
     static final int CAP_ALERT_INPUT = 32;
     /** The environment's seventh capability byte's bit for a runtime that reads a custom editor's document after ViewProps.Controls: 0 for none, else 1, its text, its selection's start and end, and its runs, five ints each (capAccessibilityDocument and writeDocument in protocol.go). */
     static final int CAP_ACCESSIBILITY_DOCUMENT = 64;
+    /** The environment's seventh capability byte's bit for a runtime that reads FadingEdge.Start and FadingEdge.End at the end of ITEM_SCROLL_CONFIG and the Pinned flag on each ITEM_STICKY_CELLS entry (capScrollFadingAndPin in protocol.go). */
+    static final int CAP_SCROLL_FADING_AND_PIN = 128;
     /** What follows the seventh capability byte, ending the environment: no dynamic colors, Material 3's roles in light and dark (Android 14 and later), or the five tonal palettes they come from (Android 12 and 13), as DynamicColors writes them (dynamicColors* in protocol.go). */
     static final int DYNAMIC_COLORS_NONE = 0;
     static final int DYNAMIC_COLORS_ROLES = 1;
@@ -1355,6 +1357,7 @@ final class Protocol {
     static final int DECORATION_DOTTED = 3;
     static final int DECORATION_DASHED = 4;
     static final int DECORATION_WAVY = 5;
+    static final int DECORATION_ZIGZAG = 6;
 
     // Border and outline styles, as in driver/effects.go; 0 is solid.
     static final int BORDER_SOLID = 0;

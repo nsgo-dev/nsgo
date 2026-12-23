@@ -52,7 +52,7 @@ func (s *surface) container(host *view) objc.ID {
 	}
 	c := apple.NewChildContainer(host.native, objc.ID(classContainer), false, func(sub objc.ID) bool {
 		w := views[sub]
-		return w != nil && w != host || sub == host.componentView ||
+		return w != nil && w != host && !w.pinnedBar || sub == host.componentView ||
 			host.input != nil && (sub == host.input.field || sub == host.input.label) ||
 			host.sc != nil && sub == host.sc.zoom
 	})

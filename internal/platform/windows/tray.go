@@ -170,6 +170,7 @@ func (w *window) trayData(cfg driver.TrayConfig, icon uintptr) notifyIconData {
 }
 
 func (w *window) removeTray(tr *trayIcon) {
+	w.trayRemoved(tr.cfg.ID)
 	d := w.trayData(tr.cfg, tr.icon)
 	d.Size = uint32(unsafe.Sizeof(d))
 	if tr.added {

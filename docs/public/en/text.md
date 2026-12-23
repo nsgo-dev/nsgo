@@ -38,7 +38,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 ```
 
 - Set a span's `VerticalAlign` to `core.VerticalAlignSub` or `core.VerticalAlignSuper` (`align-sub`, `align-super`) for subscripts and superscripts. Set its font size separately. For an exact position use `BaselineShift: core.Pt(3)` to raise it three points or `core.Pct(-20)` to lower it by a fifth of its line height.
-- Horizontal `Padding` on a text span stays with its text as it wraps. Native underlines clear the descenders of each run's font in a mixed-font line unless you set `TextUnderlineOffset`, and keep the underline of a line cut by `MaxLines` with `EllipsizeClip` whole.
+- Horizontal `Padding` on a text span stays with its text as it wraps. Native underlines clear the descenders of each run's font in a mixed-font line unless you set `TextUnderlineOffset`, and keep the underline of a line cut by `MaxLines` with `EllipsizeClip` whole. Set `TextDecorationStyle: core.DecorationZigzag` (or class `decoration-zigzag`) for crisp 45° diagnostic underlines; explicit sub-1pt `TextDecorationThickness` values (such as `core.Pt(0.7)`) are preserved on HiDPI displays.
 - `SpansFunc` rebuilds spans as signals change, updating only what differs.
 - A span's `Background` and `CornerRadius` draw a box behind its words.
 - A span's `Style.Hover`, `OnMouseEnter`, `OnMouseLeave` and `Tooltip` follow the mouse on its words, as one run across the lines it wraps onto.

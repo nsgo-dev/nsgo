@@ -16,10 +16,15 @@ final class Text {
     static final class Decoration {
         final boolean underline, strike, autoUnder;
         final int style, color, shift;
-        final float under, through, thickness, sizePx;
+        final float under, through, thickness, sizePx, density;
 
         Decoration(boolean underline, boolean strike, int style, int color, float under, float through, float thickness,
                    int shift, float sizePx, boolean autoUnder) {
+            this(underline, strike, style, color, under, through, thickness, shift, sizePx, autoUnder, 1f);
+        }
+
+        Decoration(boolean underline, boolean strike, int style, int color, float under, float through, float thickness,
+                   int shift, float sizePx, boolean autoUnder, float density) {
             this.underline = underline;
             this.strike = strike;
             this.style = style;
@@ -30,6 +35,7 @@ final class Text {
             this.shift = shift;
             this.sizePx = sizePx;
             this.autoUnder = autoUnder;
+            this.density = density > 0 ? density : 1f;
         }
     }
 

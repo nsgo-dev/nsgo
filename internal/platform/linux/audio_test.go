@@ -1400,3 +1400,109 @@ func TestLinuxAudioMixerPauseResumeAndMono(t *testing.T) {
 		t.Fatal("resumed Linux voice did not finish")
 	}
 }
+
+// TestLinuxAudioSoundLoopsARegion records a looping sound playback in the mixed output: a 100 ms intro at one level, a 200 ms body at another and 100 ms of silence after it, the padding an encoder leaves, looped from 100 to 300 ms. The output plays the intro once, then the body over and over, with no silence at the repeats, and a pause resumes inside the loop.
+func TestLinuxAudioSoundLoopsARegion(t *testing.T) {
+	w, _ := audioTestWindow(t)
+	const loopStart, loopEnd = 100 * time.Millisecond, 300 * time.Millisecond
+	pcm := make([]byte, 4*soundRate/10*soundFrameBytes)
+	for frame := range len(pcm) / soundFrameBytes {
+		level := float32(0)
+		switch {
+		case frame < soundRate/10:
+			level = 0.5
+		case frame < 3*soundRate/10:
+			level = 0.25
+		}
+		binary.LittleEndian.PutUint32(pcm[frame*soundFrameBytes:], math.Float32bits(level))
+		binary.LittleEndian.PutUint32(pcm[frame*soundFrameBytes+4:], math.Float32bits(level))
+	}
+	var sink uintptr
+	w.onLoop(t, func() {
+		mixer := soundMixerTo("appsink name=output max-buffers=0")
+		if mixer == nil {
+			return
+		}
+		sink = gstBinGetByName(mixer.pipeline, cstr("output"))
+		w.audio = &linuxAudio{root: w, sounds: map[uint32]*linuxSound{1: {owner: w, pcm: pcm}}, players: map[uint32]*linuxPlayer{}, mixer: mixer}
+		w.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 1, Rate: 1, Loop: true, LoopStart: loopStart, LoopEnd: loopEnd})
+	})
+	if sink == 0 {
+		t.Fatal("the native mixer did not open its test output")
+	}
+	defer w.onLoop(t, func() {
+		gstObjectUnref(sink)
+		if w.audio.mixer != nil {
+			w.audio.mixer.close()
+			w.audio.mixer = nil
+		}
+	})
+
+	// Each run is a stretch of contiguous output buffers, from the first sound on.
+	var runs [][]float32
+	var next uint64
+	recorded := 0
+	data := make([]byte, 0, 4096)
+	for deadline := time.Now().Add(8 * time.Second); recorded < 2*soundRate && time.Now().Before(deadline); {
+		sample := gstAppSinkTryPullSample(sink, uint64(20*time.Millisecond))
+		if sample == 0 {
+			continue
+		}
+		b := gstSampleGetBuffer(sample)
+		timing := (*gstSoundBuffer)(cPointer(b))
+		data = data[:gstBufferGetSize(b)]
+		if len(data) > 0 {
+			gstBufferExtract(b, 0, unsafe.Pointer(&data[0]), uintptr(len(data)))
+		}
+		pts, duration := timing.pts, timing.duration
+		gstMiniObjectUnref(sample)
+		if len(runs) == 0 || pts != next {
+			runs = append(runs, nil)
+		}
+		next = pts + duration
+		for frame := 0; frame+soundFrameBytes <= len(data); frame += soundFrameBytes {
+			run := &runs[len(runs)-1]
+			if v := math.Float32frombits(binary.LittleEndian.Uint32(data[frame:])); recorded > 0 || math.Abs(float64(v)) > 0.05 {
+				*run = append(*run, v)
+				recorded++
+			}
+		}
+	}
+	if recorded < 2*soundRate {
+		t.Fatalf("recorded %v of the loop, want 2 s", trackTime(int64(recorded)))
+	}
+	longest, introAgain, played := 0, false, 0
+	for _, run := range runs {
+		quiet := 0
+		for _, v := range run {
+			played++
+			level := math.Abs(float64(v))
+			switch {
+			case level <= 0.05:
+				quiet++
+				longest = max(longest, quiet)
+				continue
+			case level > 0.35 && played > soundRate/10+soundRate/100:
+				// 10 ms past the intro, so this is the intro again.
+				introAgain = true
+			}
+			quiet = 0
+		}
+	}
+	t.Logf("recorded %v of the loop in %d runs, longest silence %v", trackTime(int64(recorded)), len(runs), trackTime(int64(longest)))
+	if gap := trackTime(int64(longest)); gap >= 5*time.Millisecond {
+		t.Fatalf("the loop fell silent for %v, want under 5 ms", gap)
+	}
+	if introAgain {
+		t.Fatal("a repeat played the intro again instead of starting at the loop start")
+	}
+
+	w.onLoop(t, func() {
+		w.audio.mixer.control(1, &driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 1})
+		if v := w.audio.mixer.voices; len(v) != 1 || !v[0].paused {
+			t.Error("the looping voice did not pause")
+		} else if skip := v[0].play.skip; skip < soundRate/10 || skip >= 3*soundRate/10 {
+			t.Errorf("the voice paused at frame %d, want inside its loop of %d to %d", skip, soundRate/10, 3*soundRate/10)
+		}
+	})
+}

@@ -396,7 +396,7 @@ func (a TextSpan) Equal(b TextSpan) bool {
 		ClipboardItemEqual(a.CopyItem, b.CopyItem)
 }
 
-// UnderlineTop returns the top edge below the baseline in the same units as the font metrics. An explicit offset always wins. Otherwise leave a stroke of space below descending glyphs, including the upper stroke of double lines and the peaks of waves.
+// UnderlineTop returns the top edge below the baseline in the same units as the font metrics. An explicit offset always wins. Otherwise leave a stroke of space below descending glyphs, including the upper stroke of double lines and the peaks of waves and zigzags.
 func (s TextStyle) UnderlineTop(fontTop, thickness, descent float64) float64 {
 	if off, ok := s.UnderlineOffset.Points(); ok {
 		return float64(off)
@@ -408,10 +408,95 @@ func (s TextStyle) UnderlineTop(fontTop, thickness, descent float64) float64 {
 	switch s.DecorationStyle {
 	case DecorationDouble:
 		clearance += thickness
-	case DecorationWavy:
-		clearance += max(1.5*thickness, 2)
+	case DecorationWavy, DecorationZigzag:
+		amp, _ := DecorationWaveMetrics(s.DecorationStyle, thickness)
+		clearance += amp
 	}
 	return max(fontTop, descent+clearance)
+}
+
+// DecorationWaveMetrics returns the half-amplitude (distance from centerline
+// to crest or trough) and half-wavelength step for DecorationWavy and
+// DecorationZigzag strokes of thickness t. Sub-1pt thicknesses keep a 1pt
+// minimum amplitude so the wave stays legible instead of collapsing.
+func DecorationWaveMetrics(style TextDecorationStyle, t float64) (amp, step float64) {
+	amp = max(t, 1)
+	switch style {
+	case DecorationZigzag:
+		// 45° triangular wave: peak-to-trough horizontal run is 2*amp (period 4*amp).
+		return amp, 2 * amp
+	case DecorationWavy:
+		// Smooth wave: half-wavelength 3*amp (period 6*amp) keeps crests open at any thickness.
+		return amp, 3 * amp
+	default:
+		return 0, 0
+	}
+}
+
+// QuadCurve is one quadratic Bézier segment from the previous point through
+// (CX, CY) to (X, Y).
+type QuadCurve struct {
+	CX, CY, X, Y float64
+}
+
+// DecorationWavySegments returns the quadratic Bézier segments of a wavy
+// decoration line from x0 to x1 centered on y with stroke thickness t. A
+// partial trailing half-wave is subdivided at x1 by de Casteljau's algorithm
+// so control points and endpoints stay within [x0, x1].
+func DecorationWavySegments(x0, x1, y, t float64) []QuadCurve {
+	if x1 <= x0 {
+		return nil
+	}
+	amp, step := DecorationWaveMetrics(DecorationWavy, t)
+	segs := make([]QuadCurve, 0, int(math.Ceil((x1-x0)/step)))
+	up := true
+	for i := 0; ; i++ {
+		x := x0 + float64(i)*step
+		if x >= x1 || (i > 0 && x1-x <= 1e-9) {
+			break
+		}
+		nx := min(x+step, x1)
+		u := (nx - x) / step
+		dy := amp
+		if up {
+			dy = -amp
+		}
+		segs = append(segs, QuadCurve{
+			CX: x + u*step/2,
+			CY: y + 2*u*dy,
+			X:  nx,
+			Y:  y + 4*u*(1-u)*dy,
+		})
+		up = !up
+	}
+	return segs
+}
+
+// DecorationZigzagPoints returns the vertices of a 45° triangular zigzag
+// decoration line from x0 to x1 centered on y with stroke thickness t. The
+// final segment is linearly interpolated at x1 so the path never overshoots.
+func DecorationZigzagPoints(x0, x1, y, t float64) [][2]float64 {
+	if x1 <= x0 {
+		return nil
+	}
+	amp, step := DecorationWaveMetrics(DecorationZigzag, t)
+	pts := make([][2]float64, 0, int((x1-x0)/step)+3)
+	pts = append(pts, [2]float64{x0, y})
+	cx, cy := x0, y
+	for i := 0; ; i++ {
+		nx := x0 + amp + float64(i)*step
+		ny := y + amp
+		if i%2 == 0 {
+			ny = y - amp
+		}
+		if nx >= x1 {
+			f := (x1 - cx) / (nx - cx)
+			pts = append(pts, [2]float64{x1, cy + f*(ny-cy)})
+			return pts
+		}
+		pts = append(pts, [2]float64{nx, ny})
+		cx, cy = nx, ny
+	}
 }
 
 // DecorationDashes fits complete three-stroke dashes to both ends by varying the gap as little as possible. Short lines use a single solid stroke.

@@ -32,6 +32,20 @@ var names = []string{
 // Names returns every target nsgo build accepts, in build order.
 func Names() []string { return slices.Clone(names) }
 
+// devNames are the targets nsgo dev accepts, in flag help order.
+var devNames = []string{
+	"native", "tui", "web",
+	"ios", "ios_simulator",
+	"tvos", "tvos_simulator",
+	"watchos", "watchos_simulator",
+	"android",
+	"miniprogram_wechat", "miniprogram_qq", "miniprogram_alipay", "miniprogram_douyin",
+	"minigame_wechat", "minigame_douyin",
+}
+
+// DevNames returns every target nsgo dev accepts, in flag help order.
+func DevNames() []string { return slices.Clone(devNames) }
+
 // GoAndXcode returns the packages a Mac with Go and Xcode can build, which is what all stands for. android_x64 is omitted: Go links android/amd64 only with cgo, so it needs an NDK; macos_universal, which joins the two macOS targets' builds; the experimental harmonyos, and the mini programs and mini games, which only some apps fit.
 func GoAndXcode() []string {
 	var out []string

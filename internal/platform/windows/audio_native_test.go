@@ -274,6 +274,72 @@ func TestWindowsAudioOverlapsAndStopsVoices(t *testing.T) {
 	}
 }
 
+// TestWindowsSoundLoopsARegion submits a looping sound's buffer with XAudio2's loop region at its LoopStart and LoopEnd, a LoopLength of 0 looping on to the buffer's end, and has a real voice take it: XAudio2 refuses a region outside the buffer, and the voice plays on past the buffer's length without going idle.
+func TestWindowsSoundLoopsARegion(t *testing.T) {
+	const frames = testAudioRate * 4 / 10
+	region := func(sound *winSound, start, end time.Duration) [3]uint32 {
+		var b xaBuffer
+		b.loop(sound, start, end)
+		return [3]uint32{binary.LittleEndian.Uint32(b.tail[8:]), binary.LittleEndian.Uint32(b.tail[12:]), binary.LittleEndian.Uint32(b.tail[16:])}
+	}
+	stereo := &winSound{format: soundFormat{channels: 2, rate: testAudioRate}, size: frames * 8}
+	for _, c := range []struct {
+		start, end time.Duration
+		want       [3]uint32
+	}{
+		{100 * time.Millisecond, 300 * time.Millisecond, [3]uint32{testAudioRate / 10, testAudioRate / 5, 255}},
+		{0, 300 * time.Millisecond, [3]uint32{0, testAudioRate * 3 / 10, 255}},
+		{100 * time.Millisecond, 0, [3]uint32{testAudioRate / 10, 0, 255}},
+		{0, 0, [3]uint32{0, 0, 255}},
+		{time.Second, 2 * time.Second, [3]uint32{0, 0, 255}},
+	} {
+		if got := region(stereo, c.start, c.end); got != c.want {
+			t.Errorf("a loop from %v to %v submits LoopBegin, LoopLength and LoopCount %v, want %v", c.start, c.end, got, c.want)
+		}
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	a := &windowAudio{sounds: map[uint32]*winSound{}}
+	const n = frames * 4
+	buf := coAlloc(n)
+	if buf == nil {
+		t.Fatal("cannot allocate audio fixture")
+	}
+	defer coTaskMemFree.Call(uintptr(buf))
+	defer a.closeOutput()
+	pcm := unsafe.Slice((*float32)(buf), frames)
+	for i := range pcm {
+		pcm[i] = float32(0.03 * math.Sin(float64(i)*2*math.Pi*440/testAudioRate))
+	}
+	a.sounds[1] = &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: n}
+	var err error
+	a.output, err = openSoundOutput()
+	if err != nil {
+		t.Skip(err)
+	}
+	a.play(1, &driver.AudioRequest{Volume: 0.05, Rate: 1, Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond})
+	if a.output == nil || len(a.output.voices) != 1 {
+		t.Fatal("XAudio2 did not take the looping region")
+	}
+	v := a.output.voices[0]
+	const pointerBytes = unsafe.Sizeof(uintptr(0))
+	for started := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		var state [pointerBytes + 12]byte
+		v.voice.call(xaVoiceState, uintptr(unsafe.Pointer(&state)), 0)
+		if binary.LittleEndian.Uint32(state[pointerBytes:]) == 0 {
+			t.Fatal("the looping voice went idle")
+		}
+		if binary.LittleEndian.Uint64(state[pointerBytes+4:]) > 2*frames {
+			break
+		}
+		if time.Since(started) > 5*time.Second {
+			t.Fatal("XAudio2 did not play the loop past the buffer's length")
+		}
+	}
+	a.stop(1)
+}
+
 func TestWindowsAudioPlayerState(t *testing.T) {
 	// No output is opened by the app until an operation needs it. Probe
 	// the runner here so an endpoint-less machine can still test decoding.

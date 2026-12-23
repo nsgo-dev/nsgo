@@ -82,7 +82,45 @@ func (v *view) pinSticky() {
 }
 
 func (v *view) setSticky(cells []driver.StickyCell) {
+	pinned := make(map[driver.NodeID]bool)
+	for _, c := range cells {
+		if c.Pinned {
+			pinned[c.Cell] = true
+		}
+	}
+	for _, old := range v.sc.sticky {
+		if old.Pinned && !pinned[old.Cell] {
+			if child := v.surface.viewOf(old.Cell); child != nil && child.pinnedBar && child.up == v {
+				child.pinnedBar = false
+				child.native.Send(selLayer).Send(sel("setZPosition:"), 0.0)
+				if host := v.children(); host != v.native {
+					host.Send(selAddSubview, child.native)
+				}
+			}
+		}
+	}
+	for _, c := range cells {
+		if !c.Pinned {
+			continue
+		}
+		if child := v.surface.viewOf(c.Cell); child != nil && child.up == v && !child.pinnedBar {
+			child.pinnedBar = true
+			if child.native.Send(selSuperview) != v.native {
+				v.native.Send(selAddSubview, child.native)
+			}
+			// Keep pinned built-in scroll bars above v.container (masked content)
+			// and edge effects.
+			child.native.Send(selLayer).Send(sel("setZPosition:"), 1001.0)
+		}
+	}
 	v.surface.stickyBound.Replace(v, v.id, &v.sc.sticky, cells, v.surface.placeSticky, (*view).pinSticky)
+	var nodes []uint32
+	for _, c := range cells {
+		if c.Node != 0 {
+			nodes = append(nodes, c.Node)
+		}
+	}
+	v.surface.animator.BindSticky(v.id, nodes)
 }
 
 func (s *surface) repinBound() {
@@ -123,6 +161,7 @@ func behaviorMethods() []objc.MethodDef {
 		{Cmd: selRefreshed, Fn: scrollRefreshed},
 		{Cmd: selDismissKeyboard, Fn: dismissKeyboardTap},
 		{Cmd: selHandleDrag, Fn: scrollHandleAction},
+		{Cmd: selScrollPanned, Fn: scrollPanned},
 		{Cmd: sel("gestureRecognizer:shouldReceiveTouch:"), Fn: scrollTapReceives},
 	}
 }
@@ -144,6 +183,9 @@ func newScroll(v *view) {
 	v.native.Send(sel("addGestureRecognizer:"), tap)
 	tap.Send(selRelease)
 	v.sc.tap = tap
+	// Hand drags past a nested horizontal scroll view's edge on to the
+	// enclosing horizontal scroll view (scrollhandoff.go), after UIKit's move.
+	v.native.Send(selPanRecognizer).Send(sel("addTarget:action:"), v.native, selScrollPanned)
 	initTVScroll(v)
 }
 
@@ -214,6 +256,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 		v.layoutZoom()
 	}
 	v.placeEdges()
+	v.pinSticky()
 	v.updateHandle()
 }
 
@@ -223,7 +266,7 @@ func (v *view) setInset(in driver.Edges) {
 	v.native.Send(sel("setContentInset:"), edgeInsets{Top: float64(in.Top + v.sc.room), Left: float64(in.Left),
 		Bottom: float64(in.Bottom + v.sc.keyboard), Right: float64(in.Right)})
 	v.setBarInset()
-	if v.showEdges() {
+	if v.showEdges() || !v.sc.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 }
@@ -333,7 +376,7 @@ func (v *view) setContent(size driver.Size) {
 		v.native.Send(selSetContentSize, apple.CGSize{Width: float64(size.Width), Height: float64(size.Height)})
 		v.updateHandle()
 	}
-	if v.showEdges() {
+	if v.showEdges() || !v.sc.config.Behavior.FadingEdge.IsNone() {
 		v.fadeContent()
 	}
 }
@@ -566,7 +609,7 @@ func scrollWillDrag(self objc.ID, _ objc.SEL, _ objc.ID) {
 		}
 		v.surface.touchesTaken()
 		// Caught while gliding: the glide ended.
-		if objc.Send[bool](self, sel("isDecelerating")) {
+		if objc.Send[bool](self, sel("isDecelerating")) || v.surface.takeHandoffGlide(v.id) {
 			v.scrollEvent(driver.EventMomentumEnd)
 		}
 		v.scrollEvent(driver.EventScrollDragStart)
@@ -583,7 +626,15 @@ func scrollWillEndDrag(self objc.ID, _ objc.SEL, _ objc.ID, velocity apple.CGPoi
 		return
 	}
 	v := scrollView(self)
-	if v == nil || !v.sc.config.Behavior.Snaps() || target == nil {
+	if v == nil || target == nil {
+		return
+	}
+	if held, ok := v.surface.handoffHolds(v); ok {
+		// Held at its edge while the enclosing scroll view takes the drag on: no glide.
+		*(*apple.CGPoint)(target) = held
+		return
+	}
+	if !v.sc.config.Behavior.Snaps() {
 		return
 	}
 	c := &v.sc.config
@@ -630,9 +681,12 @@ func scrollDidEndGlide(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 // scrollDidEndAnimation follows an animated scroll the core asked for
-// coming to rest.
+// coming to rest, or the glide of a handed-off nested drag.
 func scrollDidEndAnimation(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v := scrollView(self); v != nil {
+		if v.surface.takeHandoffGlide(v.id) {
+			v.scrollEvent(driver.EventMomentumEnd)
+		}
 		v.scrollEvent(driver.EventScrollEnd)
 	}
 }

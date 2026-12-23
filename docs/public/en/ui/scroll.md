@@ -34,6 +34,7 @@ core.Scroll{
 - `MinZoomScale` and `MaxZoomScale` allow pinch zoom.
 - `HideIndicator` hides the scroll bar; `Bar` draws your own.
 - `Behavior.ScrollbarInset` keeps the scroll bar clear of bars floating over the content, which still scrolls under them.
+- `Behavior.FadingEdge` fades the scrolled content (never the indicator or built-in scroll bars) at the start and end of the scroll axis when more content lies beyond each edge (`core.FadingEdgeBoth` sets both ends).
 
 ## Pull to refresh
 

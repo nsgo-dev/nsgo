@@ -154,9 +154,18 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	}
 	if !drawn {
 		w.beginOverlaySnapshot(v)
+		fadeMask := fadingEdgeMask(v)
+		if fadeMask != nil && !w.backdropStopped && width > 0 && height > 0 {
+			gtkSnapshotPushMask(cur, maskAlpha)
+			appendGradient(cur, fadeMask, width, height)
+			gtkSnapshotPop(cur)
+		} else {
+			fadeMask = nil
+		}
+		var pinnedWidgets []uintptr
 		switch {
 		case v.scrollContent != 0 && !blends:
-			w.snapshotScrollLayerChildren(v, cur)
+			pinnedWidgets = w.snapshotScrollLayerChildren(v, cur, fadeMask != nil)
 		case v.plainChildren() && !blends:
 			for _, child := range v.children {
 				if w.backdropStop != nil && child == w.backdropStop {
@@ -170,6 +179,10 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 				// A view inserted since the last layout has no allocation until the next frame's; a snapshot taken between skips it. A tray icon's views are never allocated and draw where their frames are (walkChild).
 				if !w.trayWalk && !child.allocated && child.frame.Size.Width >= 1 && child.frame.Size.Height >= 1 &&
 					gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+					continue
+				}
+				if fadeMask != nil && isPinnedSticky(v.sticky, child.id) {
+					pinnedWidgets = append(pinnedWidgets, c)
 					continue
 				}
 				w.snapshotChildWidget(v, c, cur)
@@ -187,10 +200,16 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 					continue // drawn only while its effect shows
 				}
 				// A view inserted since the last layout has no allocation until the next frame's; a snapshot taken between skips it, unless it draws a tray icon.
-				if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent && !w.trayWalk && !r.v.allocated &&
-					r.v.frame.Size.Width >= 1 && r.v.frame.Size.Height >= 1 &&
-					gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
-					continue
+				if r, ok := lookupWidget(c); ok && r.v != nil && !r.scrollContent {
+					if !w.trayWalk && !r.v.allocated &&
+						r.v.frame.Size.Width >= 1 && r.v.frame.Size.Height >= 1 &&
+						gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
+						continue
+					}
+					if fadeMask != nil && isPinnedSticky(v.sticky, r.v.id) {
+						pinnedWidgets = append(pinnedWidgets, c)
+						continue
+					}
 				}
 				if blends {
 					cur = w.snapshotChild(v, c, cur, clip, &sh)
@@ -199,6 +218,19 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 				}
 				if w.backdropStopped {
 					break
+				}
+			}
+		}
+		if fadeMask != nil {
+			gtkSnapshotPop(cur)
+			for _, c := range pinnedWidgets {
+				if w.backdropStopped {
+					break
+				}
+				if blends {
+					cur = w.snapshotChild(v, c, cur, clip, &sh)
+				} else {
+					w.snapshotChildWidget(v, c, cur)
 				}
 			}
 		}
@@ -264,15 +296,16 @@ func blendingChild(v *view) bool {
 // v.widget. Tray walks and backdrop passes targeting a descendant walk the
 // child list directly so they stop at backdropStop without reusing the cached
 // subtree node.
-func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
+func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr, deferPinned bool) []uintptr {
 	if w.trayWalk {
 		for _, child := range v.children {
 			if child.widget != 0 {
 				w.walkChild(v, child, cur)
 			}
 		}
-		return
+		return nil
 	}
+	var pinned []uintptr
 	limit := min(v.scrollContentSplit, len(v.children))
 	if next := w.backdropPath[v]; next != nil {
 		ox, oy := float32(math.Round(float64(v.offset.X))), float32(math.Round(float64(v.offset.Y)))
@@ -318,7 +351,7 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 		}
 		gtkSnapshotRestore(cur)
 		if w.backdropStopped {
-			return
+			return nil
 		}
 		for i := limit; i < len(v.children); i++ {
 			child := v.children[i]
@@ -334,12 +367,16 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 				gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
 				continue
 			}
+			if deferPinned && isPinnedSticky(v.sticky, child.id) {
+				pinned = append(pinned, c)
+				continue
+			}
 			w.snapshotChildWidget(v, c, cur)
 			if w.backdropStopped {
 				break
 			}
 		}
-		return
+		return pinned
 	}
 	if w.scrollPerf != nil && w.scrollPerf.target == v && w.backdropStop == nil {
 		w.scrollPerf.snaps++
@@ -355,6 +392,10 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 			gtkWidgetGetWidth(c) == 0 && gtkWidgetGetHeight(c) == 0 {
 			continue
 		}
+		if deferPinned && isPinnedSticky(v.sticky, child.id) {
+			pinned = append(pinned, c)
+			continue
+		}
 		w.snapshotChildWidget(v, c, cur)
 	}
 	if v.dyingChildren > 0 {
@@ -367,6 +408,7 @@ func (w *window) snapshotScrollLayerChildren(v *view, cur uintptr) {
 			}
 		}
 	}
+	return pinned
 }
 
 // snapshotScrollContent draws the children hosted inside v.scrollContent.

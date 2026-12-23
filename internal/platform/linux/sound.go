@@ -367,6 +367,8 @@ type soundPlayback struct {
 	// startAt is the Go clock time the voice should start at; zero, or a time sooner than the mixer can reach, starts it at the next mixer block.
 	startAt time.Time
 	loop    bool
+	// loopFrom and loopTo are the frames of pcm a looping playback repeats, after a first copy from skip to loopTo.
+	loopFrom, loopTo int
 	// skip is how many frames of pcm the first copy of a looping playback leaves out, so that a rate change or resume continues the loop where it was.
 	skip int
 	// limit is the engine's playback limit, driver.MaxSoundVoices when 0.
@@ -379,25 +381,34 @@ type soundPlayback struct {
 // soundLoopAhead is how much of a looping voice stays queued past now.
 const soundLoopAhead = 500 * time.Millisecond
 
-// copyEnd is where copy n of a looping voice's sound ends, counted in its input frames so that copies stay sample-contiguous. The first copy is short by play.skip frames.
+// copyEnd is where copy n of a looping voice's sound ends, counted in its input frames so that copies stay sample-contiguous. The first copy runs from play.skip to play.loopTo, and each after it from play.loopFrom to play.loopTo.
 func (v *soundVoice) copyEnd(n int64) time.Duration {
-	frames := max(0, n*int64(len(v.play.pcm)/soundFrameBytes)-int64(v.play.skip))
+	var frames int64
+	if n > 0 {
+		frames = int64(v.play.loopTo-v.play.skip) + (n-1)*int64(v.play.loopTo-v.play.loopFrom)
+	}
 	return time.Duration(frames * int64(time.Second) / int64(v.inputRate))
 }
 
 // fill queues copies of a looping voice's sound until soundLoopAhead past now is queued.
 func (v *soundVoice) fill(now time.Time) bool {
 	for v.copyEnd(v.copies) < now.Sub(v.started)+soundLoopAhead {
-		start, pcm := v.copyEnd(v.copies), v.play.pcm
+		start, from := v.copyEnd(v.copies), v.play.loopFrom
 		if v.copies == 0 {
-			pcm = pcm[v.play.skip*soundFrameBytes:]
+			from = v.play.skip
 		}
+		pcm := v.play.pcm[from*soundFrameBytes : v.play.loopTo*soundFrameBytes]
 		if !pushSoundBuffer(v.appsrc, pcm, uint64(start), v.copyEnd(v.copies+1)-start) {
 			return false
 		}
 		v.copies++
 	}
 	return true
+}
+
+// looped is where a looping playback is in pcm once it played frames from skip: on to loopTo, then around loopFrom to loopTo.
+func (p soundPlayback) looped(frames int) int {
+	return int(driver.AudioLoopAt(float64(p.skip+frames), float64(p.loopFrom), float64(p.loopTo)))
 }
 
 // feed keeps every playing looping voice queued ahead of its playback.
@@ -500,6 +511,10 @@ func (m *soundMixer) setMono(on bool) {
 }
 
 func (m *soundMixer) play(play soundPlayback) {
+	// A loop with no region in its pcm repeats all of it.
+	if total := len(play.pcm) / soundFrameBytes; play.loopTo <= play.loopFrom || play.loopTo > total {
+		play.loopFrom, play.loopTo = 0, total
+	}
 	for len(m.pending) >= play.voices() {
 		evict := max(slices.IndexFunc(m.pending, func(p soundPlayback) bool { return !p.paused }), 0)
 		m.endPlayback(m.pending[evict])

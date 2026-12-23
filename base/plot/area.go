@@ -61,6 +61,7 @@ func (a Area) Render(cx *core.Scope) core.Node {
 	plot := plotOf(cx, "Area")
 	a.Curve = a.Curve.or(CurveNatural)
 	var series plotSeries
+	var edges *core.Memo[lineEdges]
 	if plot != nil {
 		series = newSeries(cx, plot, a.X, a.Y1, a.Lows, a.Scale)
 		series.join(cx, plot, func() (float64, bool) {
@@ -69,6 +70,7 @@ func (a Area) Render(cx *core.Scope) core.Node {
 			}
 			return a.Y0(), true
 		}, parts.Of(a.HoverDotClass, a.HoverDotStyle, a.HoverDotStyleFunc))
+		edges = series.edges(cx, plot, a.Curve)
 	}
 	// Its constant baseline: Y0's value, or the edge of the plot where the
 	// y scale's smallest values are.
@@ -90,6 +92,18 @@ func (a Area) Render(cx *core.Scope) core.Node {
 		}
 		height := float32(plot.size.Get().Height)
 		e := series.drawn.Get()
+		if !e.moving {
+			le := edges.Get()
+			swing := le.top.reach(height)
+			var past float32
+			if !le.bottom.isEmpty() {
+				past = le.bottom.reach(height)
+			} else {
+				floor := base(plot)
+				past = max(-floor, floor-height)
+			}
+			return bleedPast(max(swing, past), height)
+		}
 		swing := max(reach(e.top, a.Curve, height), reach(e.wasTop, a.Curve, height))
 		var past float32
 		if len(e.bottom) > 0 {
@@ -105,8 +119,35 @@ func (a Area) Render(cx *core.Scope) core.Node {
 	// scale's domain; the plot's edge stays.
 	// While Motion.Update moves it, each point moves from where its row's
 	// was.
-	shape := func(d *core.Drawing, plot *plotState, e seriesEdges) {
+	shape := func(d *core.Drawing, plot *plotState, e seriesEdges, le lineEdges) {
 		t := series.progress(e)
+		if t == nil {
+			d.BeginPath()
+			start := le.top.start()
+			plot.traced(d, true, a.Scale, func() {
+				d.MoveTo(float32(start.X), float32(start.Y))
+				le.top.trace(d)
+			})
+			if !le.bottom.isEmpty() {
+				end := le.bottom.end()
+				plot.traced(d, true, a.Scale, func() {
+					d.LineTo(float32(end.X), float32(end.Y))
+					le.bottom.traceBack(d)
+				})
+			} else {
+				scale, floor := noScale, base(plot)
+				if a.Y0 != nil {
+					scale = a.Scale
+				}
+				first, last := le.top.start(), le.top.end()
+				plot.traced(d, true, scale, func() {
+					d.LineTo(float32(last.X), floor)
+					d.LineTo(float32(first.X), floor)
+				})
+			}
+			d.ClosePath()
+			return
+		}
 		points, was := e.top, e.wasTop
 		n := len(points)
 		d.BeginPath()
@@ -126,9 +167,6 @@ func (a Area) Render(cx *core.Scope) core.Node {
 				scale = a.Scale
 			}
 			x := func(i int) num {
-				if t == nil {
-					return constNum(float32(points[i].X))
-				}
 				return lerpNum(t, float32(was[i].X), float32(points[i].X))
 			}
 			plot.traced(d, true, scale, func() {
@@ -154,28 +192,44 @@ func (a Area) Render(cx *core.Scope) core.Node {
 				nothing(d)
 				return
 			}
+			le := edges.Get()
 			// From its highest point to its lowest, the baseline's or the
 			// bottom edge's included.
-			start := float32(points[0].Y)
-			if len(lows) == 0 {
-				start = base(plot)
-			}
-			top, bottom := start, start
-			for _, q := range points {
-				top, bottom = min(top, float32(q.Y)), max(bottom, float32(q.Y))
-			}
-			for _, q := range lows {
-				top, bottom = min(top, float32(q.Y)), max(bottom, float32(q.Y))
-			}
-			// Where it moves from too, so its background spans the move.
-			for _, q := range append(append([]core.Point(nil), e.wasTop...), e.wasBottom...) {
-				top, bottom = min(top, float32(q.Y)), max(bottom, float32(q.Y))
+			var top, bottom float32
+			if !e.moving {
+				tLo, tHi, _ := le.top.yBounds()
+				top, bottom = tLo, tHi
+				if bLo, bHi, ok := le.bottom.yBounds(); ok {
+					top, bottom = min(top, bLo), max(bottom, bHi)
+				} else {
+					floor := base(plot)
+					top, bottom = min(top, floor), max(bottom, floor)
+				}
+			} else {
+				start := float32(points[0].Y)
+				if len(lows) == 0 {
+					start = base(plot)
+				}
+				top, bottom = start, start
+				for _, q := range points {
+					top, bottom = min(top, float32(q.Y)), max(bottom, float32(q.Y))
+				}
+				for _, q := range lows {
+					top, bottom = min(top, float32(q.Y)), max(bottom, float32(q.Y))
+				}
+				// Where it moves from too, so its background spans the move.
+				for _, q := range e.wasTop {
+					top, bottom = min(top, float32(q.Y)), max(bottom, float32(q.Y))
+				}
+				for _, q := range e.wasBottom {
+					top, bottom = min(top, float32(q.Y)), max(bottom, float32(q.Y))
+				}
 			}
 			first, last := points[0], points[len(points)-1]
 			area := core.Bounds{Origin: core.Point{X: first.X, Y: core.Points(top)},
 				Size: core.Size{Width: last.X - first.X, Height: core.Points(bottom - top)}}
 			plot.clip(d, b)
-			shape(d, plot, e)
+			shape(d, plot, e, le)
 			d.FillBackgroundFromView(area)
 		}))
 	}
@@ -192,16 +246,25 @@ func (a Area) Render(cx *core.Scope) core.Node {
 		if len(e.top) == 0 {
 			return
 		}
+		le := edges.Get()
 		plot.clip(d, b)
-		shape(d, plot, e)
+		shape(d, plot, e, le)
 		d.Fill()
 		d.StrokeFromView(core.PaintNone).LineWidthFromView().LineDashFromView()
 		d.BeginPath()
 		t := series.progress(e)
-		plot.traced(d, true, a.Scale, func() {
-			startMoving(d, e.wasTop, e.top, t, false)
-			traceMoving(d, e.wasTop, e.top, t, a.Curve, false)
-		})
+		if t == nil {
+			start := le.top.start()
+			plot.traced(d, true, a.Scale, func() {
+				d.MoveTo(float32(start.X), float32(start.Y))
+				le.top.trace(d)
+			})
+		} else {
+			plot.traced(d, true, a.Scale, func() {
+				startMoving(d, e.wasTop, e.top, t, false)
+				traceMoving(d, e.wasTop, e.top, t, a.Curve, false)
+			})
+		}
 		d.Stroke()
 	}))
 	return markLayer(parts.Of(a.Class, a.Style, a.StyleFunc), a.TestID, children...)

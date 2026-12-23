@@ -220,6 +220,7 @@ func TestTypography(t *testing.T) {
 	want(t, "leading", s.LineHeightMultiple, 1.25)
 	want(t, "underline", s.TextDecoration&TextDecorationUnderline != 0, true)
 	want(t, "wavy", s.TextDecorationStyle, DecorationWavy)
+	want(t, "zigzag", styled(t, "underline decoration-zigzag").TextDecorationStyle, DecorationZigzag)
 	want(t, "decoration color", s.TextDecorationColor, RGB(0xfb2c36))
 	want(t, "align", s.TextAlign, TextAlignCenter)
 	want(t, "tabular", s.FontVariant&FontTabularNums != 0, true)

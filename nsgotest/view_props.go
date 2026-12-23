@@ -92,9 +92,10 @@ type ViewProps struct {
 	// WheelNotchesOnly: OnWheel takes only a mouse wheel's notches
 	// (core.View.WheelNotchesOnly).
 	WheelNotchesOnly bool
-	// SelectionArea is a view's, Selectable and SelectionColor a text's.
+	// SelectionArea is a view's, Selectable, ContinuesText and SelectionColor a text's.
 	SelectionArea    bool
 	Selectable       core.Selectable
+	ContinuesText    bool
 	SelectionColor   core.Color
 	SelectionActions *[]core.SelectionAction
 	// NoFocus keeps a pressable view out of the Tab stops, Focusable
@@ -229,6 +230,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		WheelNotchesOnly: p.WheelNotchesOnly,
 		SelectionArea:    p.SelectionArea,
 		Selectable:       p.Selectable,
+		ContinuesText:    p.ContinuesText,
 		SelectionColor:   p.SelectionColor,
 		SelectionActions: selectionActions,
 		NoFocus:          p.NoFocus,
@@ -290,6 +292,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		WheelNotchesOnly: p.WheelNotchesOnly,
 		SelectionArea:    p.SelectionArea,
 		Selectable:       p.Selectable,
+		ContinuesText:    p.ContinuesText,
 		SelectionColor:   p.SelectionColor,
 		SelectionActions: p.SelectionActions,
 		NoFocus:          p.NoFocus,

@@ -54,12 +54,20 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"AboutApp":         {"app"},
-	"HideApp":          {"app"},
-	"QuitApp":          {"app"},
-	"GuideDrag":        {"app", "permission"},
-	"RoleHeadingLevel": {"level"},
-	"StateLevel":       {"level"},
+	"AboutApp":                   {"app"},
+	"HideApp":                    {"app"},
+	"QuitApp":                    {"app"},
+	"GuideDrag":                  {"app", "permission"},
+	"GuidePickerAccessibility":   {"app"},
+	"GuidePickerAppManagement":   {"app"},
+	"GuidePickerBluetooth":       {"app"},
+	"GuidePickerDeveloperTools":  {"app"},
+	"GuidePickerFullDiskAccess":  {"app"},
+	"GuidePickerInputMonitoring": {"app"},
+	"GuidePickerMediaLibrary":    {"app"},
+	"GuidePickerScreenRecording": {"app"},
+	"RoleHeadingLevel":           {"level"},
+	"StateLevel":                 {"level"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -67,13 +75,21 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts            map[string]string
-	AboutApp         func(app string) string
-	HideApp          func(app string) string
-	QuitApp          func(app string) string
-	GuideDrag        func(app string, permission string) string
-	RoleHeadingLevel func(level string) string
-	StateLevel       func(level string) string
+	Texts                      map[string]string
+	AboutApp                   func(app string) string
+	HideApp                    func(app string) string
+	QuitApp                    func(app string) string
+	GuideDrag                  func(app string, permission string) string
+	GuidePickerAccessibility   func(app string) string
+	GuidePickerAppManagement   func(app string) string
+	GuidePickerBluetooth       func(app string) string
+	GuidePickerDeveloperTools  func(app string) string
+	GuidePickerFullDiskAccess  func(app string) string
+	GuidePickerInputMonitoring func(app string) string
+	GuidePickerMediaLibrary    func(app string) string
+	GuidePickerScreenRecording func(app string) string
+	RoleHeadingLevel           func(level string) string
+	StateLevel                 func(level string) string
 }
 
 var supplyMu sync.Mutex
@@ -107,8 +123,13 @@ const (
 	textScanCode
 	textTakePhoto
 	textGuideDragHint
+	textGuidePickerCopy
+	textGuidePickerCopied
+	textGuidePickerFailed
+	textGuidePickerPaste
 	textPermissionAccessibility
 	textPermissionDeviceControl
+	textPermissionSystemAndAppProtectionOverride
 	textPermissionScreenRecording
 	textPermissionScreenAudioRecording
 	textPermissionInputMonitoring
@@ -197,8 +218,13 @@ var keyOfText = [numTexts]string{
 	"scanCode",
 	"takePhoto",
 	"guideDragHint",
+	"guidePickerCopy",
+	"guidePickerCopied",
+	"guidePickerFailed",
+	"guidePickerPaste",
 	"permissionAccessibility",
 	"permissionDeviceControl",
+	"permissionSystemAndAppProtectionOverride",
 	"permissionScreenRecording",
 	"permissionScreenAudioRecording",
 	"permissionInputMonitoring",
@@ -259,47 +285,47 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelOKScan CodeTake PhotoDragAccessibilityDevice Control and Data AccessScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelplinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
+var textsEn = i18n.NewTexts("EditWindowAboutHideHide OthersShow AllQuitUndoRedoCutCopyPasteDeleteSelect AllMinimizeZoomToggle Full ScreenEnter Full ScreenExit Full ScreenCloseCancelOKScan CodeTake PhotoDragCopy App PathCopiedCopy FailedIn the chooser, press ⇧⌘G and paste.AccessibilityDevice Control and Data AccessSystem & App Protection OverrideScreen RecordingScreen & System Audio RecordingInput MonitoringFull Disk AccessApp ManagementDeveloper ToolsBluetoothMedia & Apple MusicYou can close this page and return to the app.Paste and Match StyleStart SpeakingStop SpeakingBring All to FrontCheck for Updates…ServicesHelplinktabsearch boxstatusmenumenu itemdialogalerttablegridrowcolumn headercelltree gridrow headerspin buttonlist boxoptioncombo boxgroupregionnavigationtreetree itemtoolbarpartially checkedexpandedcollapsedpressedbusy, EnterEscTabBackspaceDelHomeEndPgUpPgDnSpace",
 	[]uint16{
 		4, 6, 5, 4, 11, 8, 4, 4, 4, 3, 4, 5, 6, 10, 8, 4,
-		18, 17, 16, 5, 6, 2, 9, 10, 4, 13, 30, 16, 31, 16, 16, 14,
-		15, 9, 19, 46, 21, 14, 13, 18, 20, 8, 4, 4, 3, 10, 6, 4,
-		9, 6, 5, 5, 4, 3, 13, 4, 9, 10, 11, 8, 6, 9, 5, 6,
-		10, 4, 9, 7, 17, 8, 9, 7, 4, 2, 5, 3, 3, 9, 3, 4,
-		3, 4, 4, 5,
+		18, 17, 16, 5, 6, 2, 9, 10, 4, 13, 6, 11, 40, 13, 30, 32,
+		16, 31, 16, 16, 14, 15, 9, 19, 46, 21, 14, 13, 18, 20, 8, 4,
+		4, 3, 10, 6, 4, 9, 6, 5, 5, 4, 3, 13, 4, 9, 10, 11,
+		8, 6, 9, 5, 6, 10, 4, 9, 7, 17, 8, 9, 7, 4, 2, 5,
+		3, 3, 9, 3, 4, 3, 4, 4, 5,
 	})
 
 // textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("編集ウィンドウこのアプリについて隠すほかを隠すすべてを表示終了取り消すやり直すカットコピーペースト削除すべてを選択しまう拡大/縮小フルスクリーンの切り替えフルスクリーンにするフルスクリーンを解除閉じるキャンセルOKコードをスキャン写真を撮るドラッグアクセシビリティデバイスコントロールとデータアクセス画面収録画面収録とシステムオーディオ録音入力監視フルディスクアクセスアプリ管理デベロッパツールBluetoothメディアとApple Musicこのページを閉じてアプリに戻ることができます。ペーストしてスタイルを合わせる読み上げを開始読み上げを停止すべてを手前に移動アップデートを確認…サービスヘルプリンクタブ検索ボックスステータスメニューメニュー項目ダイアログアラート表グリッド行列見出しセルツリーグリッド行見出しスピンボタンリストボックスオプションコンボボックスグループ領域ナビゲーションツリーツリー項目ツールバー一部選択済み展開済み折りたたみ済み押下状態処理中、EnterEscTabBackspaceDelHomeEndPgUpPgDnスペース",
+var textsJa = i18n.NewTexts("編集ウィンドウこのアプリについて隠すほかを隠すすべてを表示終了取り消すやり直すカットコピーペースト削除すべてを選択しまう拡大/縮小フルスクリーンの切り替えフルスクリーンにするフルスクリーンを解除閉じるキャンセルOKコードをスキャン写真を撮るドラッグアプリのパスをコピーコピー済みコピー失敗ファイル選択画面で ⇧⌘G を押してパスをペーストします。アクセシビリティデバイスコントロールとデータアクセスシステムとアプリの保護の上書き画面収録画面収録とシステムオーディオ録音入力監視フルディスクアクセスアプリ管理デベロッパツールBluetoothメディアとApple Musicこのページを閉じてアプリに戻ることができます。ペーストしてスタイルを合わせる読み上げを開始読み上げを停止すべてを手前に移動アップデートを確認…サービスヘルプリンクタブ検索ボックスステータスメニューメニュー項目ダイアログアラート表グリッド行列見出しセルツリーグリッド行見出しスピンボタンリストボックスオプションコンボボックスグループ領域ナビゲーションツリーツリー項目ツールバー一部選択済み展開済み折りたたみ済み押下状態処理中、EnterEscTabBackspaceDelHomeEndPgUpPgDnスペース",
 	[]uint16{
 		6, 15, 27, 6, 15, 18, 6, 12, 12, 9, 9, 12, 6, 18, 9, 13,
-		36, 30, 30, 9, 15, 2, 24, 15, 12, 24, 54, 12, 48, 12, 30, 15,
-		24, 9, 26, 69, 45, 21, 21, 27, 30, 12, 9, 9, 6, 18, 15, 12,
-		18, 15, 12, 3, 12, 3, 12, 6, 21, 12, 18, 21, 15, 21, 12, 6,
-		21, 9, 15, 15, 18, 12, 21, 12, 9, 3, 5, 3, 3, 9, 3, 4,
-		3, 4, 4, 12,
+		36, 30, 30, 9, 15, 2, 24, 15, 12, 30, 15, 15, 81, 24, 54, 45,
+		12, 48, 12, 30, 15, 24, 9, 26, 69, 45, 21, 21, 27, 30, 12, 9,
+		9, 6, 18, 15, 12, 18, 15, 12, 3, 12, 3, 12, 6, 21, 12, 18,
+		21, 15, 21, 12, 6, 21, 9, 15, 15, 18, 12, 21, 12, 9, 3, 5,
+		3, 3, 9, 3, 4, 3, 4, 4, 12,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消好扫码拍照拖移辅助功能设备控制和数据访问录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
+var textsZhHans = i18n.NewTexts("编辑窗口关于隐藏隐藏其他全部显示退出撤销重做剪切复制粘贴删除全选最小化缩放切换全屏幕进入全屏幕退出全屏幕关闭取消好扫码拍照拖移拷贝 App 路径已拷贝拷贝失败在文件选取窗口中按 ⇧⌘G，粘贴路径。辅助功能设备控制和数据访问系统与App保护覆盖录屏录屏与系统录音输入监控完全磁盘访问权限App管理开发者工具蓝牙媒体与Apple Music现在可以关闭此页面并返回应用。粘贴并匹配样式开始讲话停止讲话前置全部窗口检查更新…服务帮助链接标签页搜索框状态菜单菜单项对话框提醒表格网格行列标题单元格树形网格行标题微调按钮列表框选项组合框分组区域导航树形视图树形项工具栏部分选中已展开已收起已按下忙碌，回车EscTab退格删除HomeEndPgUpPgDn空格",
 	[]uint16{
 		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 9, 6,
-		15, 15, 15, 6, 6, 3, 6, 6, 6, 12, 27, 6, 21, 12, 24, 9,
-		15, 6, 20, 45, 21, 12, 12, 18, 15, 6, 6, 6, 9, 9, 6, 6,
-		9, 9, 6, 6, 6, 3, 9, 9, 12, 9, 12, 9, 6, 9, 6, 6,
-		6, 12, 9, 9, 12, 9, 9, 9, 6, 3, 6, 3, 3, 6, 6, 4,
-		3, 4, 4, 6,
+		15, 15, 15, 6, 6, 3, 6, 6, 6, 17, 9, 12, 53, 12, 27, 24,
+		6, 21, 12, 24, 9, 15, 6, 20, 45, 21, 12, 12, 18, 15, 6, 6,
+		6, 9, 9, 6, 6, 9, 9, 6, 6, 6, 3, 9, 9, 12, 9, 12,
+		9, 6, 9, 6, 6, 6, 12, 9, 9, 12, 9, 9, 9, 6, 3, 6,
+		3, 3, 6, 6, 4, 3, 4, 4, 6,
 	})
 
 // textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("編輯視窗關於隱藏隱藏其他顯示全部結束還原重做剪下複製貼上刪除全選縮到最小縮放切換全螢幕進入全螢幕離開全螢幕關閉取消好掃描條碼拍照拖移輔助使用裝置控制與資料取用螢幕錄製螢幕與系統音訊錄製輸入監控完整磁碟取用權App 管理開發者工具藍牙媒體與 Apple Music你現在可以關閉此頁面並返回應用程式。貼上並符合樣式開始朗讀停止朗讀將全部視窗移至最前檢查更新…服務輔助說明連結分頁搜尋方塊狀態選單選單項目對話框警示表格網格列欄標題儲存格樹狀網格列標題微調按鈕清單方塊選項組合方塊群組區域導覽樹狀檢視樹狀項目工具列部分勾選已展開已收合已按下忙碌中，EnterEscTabBackspaceDelHomeEndPgUpPgDn空白鍵",
+var textsZhHant = i18n.NewTexts("編輯視窗關於隱藏隱藏其他顯示全部結束還原重做剪下複製貼上刪除全選縮到最小縮放切換全螢幕進入全螢幕離開全螢幕關閉取消好掃描條碼拍照拖移拷貝 App 路徑已拷貝拷貝失敗在檔案選擇視窗中按 ⇧⌘G，貼上路徑。輔助使用裝置控制與資料取用覆蓋系統與App防護螢幕錄製螢幕與系統音訊錄製輸入監控完整磁碟取用權App 管理開發者工具藍牙媒體與 Apple Music你現在可以關閉此頁面並返回應用程式。貼上並符合樣式開始朗讀停止朗讀將全部視窗移至最前檢查更新…服務輔助說明連結分頁搜尋方塊狀態選單選單項目對話框警示表格網格列欄標題儲存格樹狀網格列標題微調按鈕清單方塊選項組合方塊群組區域導覽樹狀檢視樹狀項目工具列部分勾選已展開已收合已按下忙碌中，EnterEscTabBackspaceDelHomeEndPgUpPgDn空白鍵",
 	[]uint16{
 		6, 6, 6, 6, 12, 12, 6, 6, 6, 6, 6, 6, 6, 6, 12, 6,
-		15, 15, 15, 6, 6, 3, 12, 6, 6, 12, 27, 12, 27, 12, 21, 10,
-		15, 6, 21, 54, 21, 12, 12, 27, 15, 6, 12, 6, 6, 12, 6, 6,
-		12, 9, 6, 6, 6, 3, 9, 9, 12, 9, 12, 12, 6, 12, 6, 6,
-		6, 12, 12, 9, 12, 9, 9, 9, 9, 3, 5, 3, 3, 9, 3, 4,
-		3, 4, 4, 9,
+		15, 15, 15, 6, 6, 3, 12, 6, 6, 17, 9, 12, 53, 12, 27, 24,
+		12, 27, 12, 21, 10, 15, 6, 21, 54, 21, 12, 12, 27, 15, 6, 12,
+		6, 6, 12, 6, 6, 12, 9, 6, 6, 6, 3, 9, 9, 12, 9, 12,
+		12, 6, 12, 6, 6, 6, 12, 12, 9, 12, 9, 9, 9, 9, 3, 5,
+		3, 3, 9, 3, 4, 3, 4, 4, 9,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -380,6 +406,14 @@ func init() {
 		i18n.MessageSpec{Key: "hideApp", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "quitApp", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "guideDrag", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "permission", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerAccessibility", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerAppManagement", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerBluetooth", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerDeveloperTools", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerFullDiskAccess", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerInputMonitoring", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerMediaLibrary", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "guidePickerScreenRecording", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "roleHeadingLevel", Params: []i18n.Param{{Name: "level", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "stateLevel", Params: []i18n.Param{{Name: "level", Kind: i18n.ParamString}}},
 	)
@@ -426,6 +460,30 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GuideDrag != nil {
 		s.GuideDrag = t.GuideDrag
+	}
+	if t.GuidePickerAccessibility != nil {
+		s.GuidePickerAccessibility = t.GuidePickerAccessibility
+	}
+	if t.GuidePickerAppManagement != nil {
+		s.GuidePickerAppManagement = t.GuidePickerAppManagement
+	}
+	if t.GuidePickerBluetooth != nil {
+		s.GuidePickerBluetooth = t.GuidePickerBluetooth
+	}
+	if t.GuidePickerDeveloperTools != nil {
+		s.GuidePickerDeveloperTools = t.GuidePickerDeveloperTools
+	}
+	if t.GuidePickerFullDiskAccess != nil {
+		s.GuidePickerFullDiskAccess = t.GuidePickerFullDiskAccess
+	}
+	if t.GuidePickerInputMonitoring != nil {
+		s.GuidePickerInputMonitoring = t.GuidePickerInputMonitoring
+	}
+	if t.GuidePickerMediaLibrary != nil {
+		s.GuidePickerMediaLibrary = t.GuidePickerMediaLibrary
+	}
+	if t.GuidePickerScreenRecording != nil {
+		s.GuidePickerScreenRecording = t.GuidePickerScreenRecording
 	}
 	if t.RoleHeadingLevel != nil {
 		s.RoleHeadingLevel = t.RoleHeadingLevel
@@ -832,6 +890,450 @@ func GuideDragHint(cx *core.Scope) string { return textFor(cx, textGuideDragHint
 // GuideDragHint is the package's GuideDragHint in the language of msgs.
 func (msgs Messages) GuideDragHint() string { return msgs.text(textGuideDragHint) }
 
+// GuidePickerAccessibility says "Click + in System & App Protection Override. Select {app} under Recently Requested or click Choose App…"
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Accessibility privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerAccessibility(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerAccessibility(app)
+}
+
+// GuidePickerAccessibility is the package's GuidePickerAccessibility in the language of msgs.
+func (msgs Messages) GuidePickerAccessibility(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerAccessibility(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerAccessibility", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerAccessibility; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerAccessibility", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerAccessibility; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Click + in System & App Protection Override. Select " + msgs.arg(app) + " under Recently Requested or click Choose App…"
+		case "ja":
+			return "「システムとアプリの保護の上書き」で「+」をクリックし、「最近の要求」から " + app + " を選ぶか、「アプリを選択…」を使います。"
+		case "zh-Hans":
+			return "在“系统与App保护覆盖”中点按“+”。从“最近请求”中选择 " + app + "，或点按“选取App…”。"
+		case "zh-Hant":
+			return "在「覆蓋系統與App防護」中按一下「+」。從「最近要求」選取 " + app + "，或按一下「選擇 App⋯」。"
+		}
+	}
+}
+
+// GuidePickerAppManagement says "Turn on {app} in App Management. If it’s missing, click + to add it."
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the App Management privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerAppManagement(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerAppManagement(app)
+}
+
+// GuidePickerAppManagement is the package's GuidePickerAppManagement in the language of msgs.
+func (msgs Messages) GuidePickerAppManagement(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerAppManagement(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerAppManagement", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerAppManagement; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerAppManagement", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerAppManagement; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Turn on " + msgs.arg(app) + " in App Management. If it’s missing, click + to add it."
+		case "ja":
+			return "「アプリ管理」で " + app + " をオンにします。リストにない場合は「+」で追加します。"
+		case "zh-Hans":
+			return "在“App管理”中打开 " + app + " 旁的开关。如果列表中没有此 App，请点按“+”添加。"
+		case "zh-Hant":
+			return "在「App管理」中開啟 " + app + " 旁的開關。若列表中沒有此 App，請按一下「+」加入。"
+		}
+	}
+}
+
+// GuidePickerBluetooth says "Turn on {app} in Bluetooth. If it’s missing, click + to add it."
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Bluetooth privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerBluetooth(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerBluetooth(app)
+}
+
+// GuidePickerBluetooth is the package's GuidePickerBluetooth in the language of msgs.
+func (msgs Messages) GuidePickerBluetooth(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerBluetooth(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerBluetooth", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerBluetooth; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerBluetooth", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerBluetooth; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Turn on " + msgs.arg(app) + " in Bluetooth. If it’s missing, click + to add it."
+		case "ja":
+			return "「Bluetooth」で " + app + " をオンにします。リストにない場合は「+」で追加します。"
+		case "zh-Hans":
+			return "在“蓝牙”中打开 " + app + " 旁的开关。如果列表中没有此 App，请点按“+”添加。"
+		case "zh-Hant":
+			return "在「藍牙」中開啟 " + app + " 旁的開關。若列表中沒有此 App，請按一下「+」加入。"
+		}
+	}
+}
+
+// GuidePickerDeveloperTools says "Turn on {app} in Developer Tools. If it’s missing, click + to add it."
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Developer Tools privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerDeveloperTools(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerDeveloperTools(app)
+}
+
+// GuidePickerDeveloperTools is the package's GuidePickerDeveloperTools in the language of msgs.
+func (msgs Messages) GuidePickerDeveloperTools(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerDeveloperTools(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerDeveloperTools", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerDeveloperTools; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerDeveloperTools", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerDeveloperTools; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Turn on " + msgs.arg(app) + " in Developer Tools. If it’s missing, click + to add it."
+		case "ja":
+			return "「デベロッパツール」で " + app + " をオンにします。リストにない場合は「+」で追加します。"
+		case "zh-Hans":
+			return "在“开发者工具”中打开 " + app + " 旁的开关。如果列表中没有此 App，请点按“+”添加。"
+		case "zh-Hant":
+			return "在「開發者工具」中開啟 " + app + " 旁的開關。若列表中沒有此 App，請按一下「+」加入。"
+		}
+	}
+}
+
+// GuidePickerFullDiskAccess says "Open Full Disk Access if needed. Select {app} or click + to add it."
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Full Disk Access privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerFullDiskAccess(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerFullDiskAccess(app)
+}
+
+// GuidePickerFullDiskAccess is the package's GuidePickerFullDiskAccess in the language of msgs.
+func (msgs Messages) GuidePickerFullDiskAccess(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerFullDiskAccess(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerFullDiskAccess", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerFullDiskAccess; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerFullDiskAccess", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerFullDiskAccess; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open Full Disk Access if needed. Select " + msgs.arg(app) + " or click + to add it."
+		case "ja":
+			return "必要に応じて「フルディスクアクセス」を開き、" + app + " を選ぶか「+」で追加します。"
+		case "zh-Hans":
+			return "如果还在“隐私与安全性”页面，请打开“完全磁盘访问权限”。选择 " + app + "，或点按“+”添加。"
+		case "zh-Hant":
+			return "如有需要，請打開「完全取用磁碟」。選取 " + app + "，或按一下「+」加入。"
+		}
+	}
+}
+
+// GuidePickerInputMonitoring says "Turn on {app} in Input Monitoring. If it’s missing, click + to add it."
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Input Monitoring privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerInputMonitoring(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerInputMonitoring(app)
+}
+
+// GuidePickerInputMonitoring is the package's GuidePickerInputMonitoring in the language of msgs.
+func (msgs Messages) GuidePickerInputMonitoring(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerInputMonitoring(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerInputMonitoring", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerInputMonitoring; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerInputMonitoring", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerInputMonitoring; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Turn on " + msgs.arg(app) + " in Input Monitoring. If it’s missing, click + to add it."
+		case "ja":
+			return "「入力監視」で " + app + " をオンにします。リストにない場合は「+」で追加します。"
+		case "zh-Hans":
+			return "在“输入监控”中打开 " + app + " 旁的开关。如果列表中没有此 App，请点按“+”添加。"
+		case "zh-Hant":
+			return "在「輸入監控」中開啟 " + app + " 旁的開關。若列表中沒有此 App，請按一下「+」加入。"
+		}
+	}
+}
+
+// GuidePickerMediaLibrary says "Turn on {app} in Media & Apple Music. If it’s missing, click + to add it."
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Media & Apple Music privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerMediaLibrary(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerMediaLibrary(app)
+}
+
+// GuidePickerMediaLibrary is the package's GuidePickerMediaLibrary in the language of msgs.
+func (msgs Messages) GuidePickerMediaLibrary(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerMediaLibrary(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerMediaLibrary", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerMediaLibrary; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerMediaLibrary", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerMediaLibrary; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Turn on " + msgs.arg(app) + " in Media & Apple Music. If it’s missing, click + to add it."
+		case "ja":
+			return "「メディアとApple Music」で " + app + " をオンにします。リストにない場合は「+」で追加します。"
+		case "zh-Hans":
+			return "在“媒体与Apple Music”中打开 " + app + " 旁的开关。如果列表中没有此 App，请点按“+”添加。"
+		case "zh-Hant":
+			return "在「媒體與Apple Music」中開啟 " + app + " 旁的開關。若列表中沒有此 App，請按一下「+」加入。"
+		}
+	}
+}
+
+// GuidePickerScreenRecording says "For screen recording, turn on {app} in the upper list. Use the upper + to add it."
+// in the language the app shows under cx.
+//
+// The macOS guide's panel on macOS 27.3 and later, which explains the app picker of the Screen Recording privacy pane instead of a drag; app is the app's name, shown in bold.
+func GuidePickerScreenRecording(cx *core.Scope, app string) string {
+	return For(cx).GuidePickerScreenRecording(app)
+}
+
+// GuidePickerScreenRecording is the package's GuidePickerScreenRecording in the language of msgs.
+func (msgs Messages) GuidePickerScreenRecording(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.GuidePickerScreenRecording(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "guidePickerScreenRecording", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].GuidePickerScreenRecording; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "guidePickerScreenRecording", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].GuidePickerScreenRecording; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "For screen recording, turn on " + msgs.arg(app) + " in the upper list. Use the upper + to add it."
+		case "ja":
+			return "上の画面収録リストで " + app + " をオンにします。リストにない場合は上の「+」で追加します。"
+		case "zh-Hans":
+			return "在上方的录屏列表中打开 " + app + " 旁的开关。如果列表中没有此 App，请点按上方的“+”添加。"
+		case "zh-Hant":
+			return "在上方的螢幕錄製列表中開啟 " + app + " 旁的開關。若列表中沒有此 App，請按一下上方的「+」加入。"
+		}
+	}
+}
+
+// GuidePickerCopy says "Copy App Path"
+// in the language the app shows under cx.
+//
+// The macOS guide's button on macOS 27.3 and later that copies the app's path for the app chooser.
+func GuidePickerCopy(cx *core.Scope) string { return textFor(cx, textGuidePickerCopy) }
+
+// GuidePickerCopy is the package's GuidePickerCopy in the language of msgs.
+func (msgs Messages) GuidePickerCopy() string { return msgs.text(textGuidePickerCopy) }
+
+// GuidePickerCopied says "Copied"
+// in the language the app shows under cx.
+//
+// What the copy button of the macOS guide's picker instructions shows after copying the app's path.
+func GuidePickerCopied(cx *core.Scope) string { return textFor(cx, textGuidePickerCopied) }
+
+// GuidePickerCopied is the package's GuidePickerCopied in the language of msgs.
+func (msgs Messages) GuidePickerCopied() string { return msgs.text(textGuidePickerCopied) }
+
+// GuidePickerFailed says "Copy Failed"
+// in the language the app shows under cx.
+//
+// What the copy button of the macOS guide's picker instructions shows when the pasteboard refused the app's path.
+func GuidePickerFailed(cx *core.Scope) string { return textFor(cx, textGuidePickerFailed) }
+
+// GuidePickerFailed is the package's GuidePickerFailed in the language of msgs.
+func (msgs Messages) GuidePickerFailed() string { return msgs.text(textGuidePickerFailed) }
+
+// GuidePickerPaste says "In the chooser, press ⇧⌘G and paste."
+// in the language the app shows under cx.
+//
+// The hint under the copy button of the macOS guide's picker instructions on macOS 27.3 and later, telling the user how to use the copied path in the app chooser.
+func GuidePickerPaste(cx *core.Scope) string { return textFor(cx, textGuidePickerPaste) }
+
+// GuidePickerPaste is the package's GuidePickerPaste in the language of msgs.
+func (msgs Messages) GuidePickerPaste() string { return msgs.text(textGuidePickerPaste) }
+
 // PermissionAccessibility says "Accessibility"
 // in the language the app shows under cx.
 //
@@ -844,11 +1346,24 @@ func (msgs Messages) PermissionAccessibility() string { return msgs.text(textPer
 // PermissionDeviceControl says "Device Control and Data Access"
 // in the language the app shows under cx.
 //
-// The title of macOS's Accessibility pane from macOS 27, as System Settings shows it.
+// The title of macOS's Accessibility pane on macOS 27.0 through 27.2, as System Settings shows it.
 func PermissionDeviceControl(cx *core.Scope) string { return textFor(cx, textPermissionDeviceControl) }
 
 // PermissionDeviceControl is the package's PermissionDeviceControl in the language of msgs.
 func (msgs Messages) PermissionDeviceControl() string { return msgs.text(textPermissionDeviceControl) }
+
+// PermissionSystemAndAppProtectionOverride says "System & App Protection Override"
+// in the language the app shows under cx.
+//
+// The title of macOS's Accessibility pane from macOS 27.3, as System Settings shows it.
+func PermissionSystemAndAppProtectionOverride(cx *core.Scope) string {
+	return textFor(cx, textPermissionSystemAndAppProtectionOverride)
+}
+
+// PermissionSystemAndAppProtectionOverride is the package's PermissionSystemAndAppProtectionOverride in the language of msgs.
+func (msgs Messages) PermissionSystemAndAppProtectionOverride() string {
+	return msgs.text(textPermissionSystemAndAppProtectionOverride)
+}
 
 // PermissionScreenRecording says "Screen Recording"
 // in the language the app shows under cx.

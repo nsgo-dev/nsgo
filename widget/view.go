@@ -20,17 +20,45 @@ type View interface {
 
 // Text shows a text.
 type Text struct {
-	Content string
-	Style   Style
+	Content    string
+	Transition ContentTransition
+	Style      Style
 }
+
+// ContentTransition is how text changes on supported Apple systems.
+type ContentTransition uint8
+
+const (
+	NoContentTransition ContentTransition = iota
+	// NumericText animates the digits that change.
+	NumericText
+	// Interpolate animates changes to the text's appearance.
+	Interpolate
+)
 
 // Symbol shows one of Apple's SF Symbols by name, as "drop.fill", sized
 // by the font and colored by Style.Color. Android draws common portable
 // glyphs; use Image for other artwork that must show there.
 type Symbol struct {
-	Name  string
-	Style Style
+	Name   string
+	Effect SymbolEffect
+	Style  Style
 }
+
+// SymbolEffect is how a symbol animates on supported Apple systems.
+type SymbolEffect uint8
+
+const (
+	NoSymbolEffect SymbolEffect = iota
+	// Pulse fades the symbol in and out.
+	Pulse
+	// VariableColor animates the symbol's variable color layers.
+	VariableColor
+	// Bounce animates when the symbol's name changes.
+	Bounce
+	// Replace animates the change from one symbol to another.
+	Replace
+)
 
 // Image shows an image of PNG, JPEG, HEIF or any format Apple's systems
 // read: Data, or the file at File, which Update reads. It fits its space
@@ -46,9 +74,10 @@ type Image struct {
 
 // Date shows a time in the language and formats of the system.
 type Date struct {
-	Time   time.Time
-	Format DateFormat
-	Style  Style
+	Time       time.Time
+	Format     DateFormat
+	Transition ContentTransition
+	Style      Style
 }
 
 // DateFormat is how Date shows a time. Relative, Offset and Timer change
@@ -106,14 +135,20 @@ type Rectangle struct {
 // wide as its space.
 type Progress struct {
 	Value float64
-	Style Style
+	// Start and End fill the bar over time on supported Apple systems
+	// when both are set and End is after Start. Elsewhere it shows Value.
+	Start, End time.Time
+	Style      Style
 }
 
 // Gauge shows a ring filled to Value, from 0 to 1, in Style.Color, 44
 // points across unless sized.
 type Gauge struct {
 	Value float64
-	Style Style
+	// Start and End fill the ring over time on supported Apple systems
+	// when both are set and End is after Start. Elsewhere it shows Value.
+	Start, End time.Time
+	Style      Style
 }
 
 // Button stacks its children as a Column does. In widgets from iOS 17 and macOS 14, and in Live Activities from iOS 17, a press runs OnAction with Action without opening the app. On older systems and Android it shows its children alone.

@@ -14,7 +14,8 @@ import (
 // move its content the way the finger goes. One at its edge that way lets
 // its pan fail, so the scroll views around it take the drag, and those
 // wait for the pans of the scroll views inside them to fail, so two never
-// scroll together. A drag keeps the scroll view it began with.
+// scroll together. Horizontal drags that reach an inner scroll view's edge
+// mid-gesture hand off to an enclosing horizontal scroll view (scrollhandoff.go).
 
 var (
 	selPanRecognizer = sel("panGestureRecognizer")

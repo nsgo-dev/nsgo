@@ -1,6 +1,8 @@
 package webstyle
 
 import (
+	"encoding/base64"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -154,5 +156,64 @@ func TestViewTransitionMovesOnlyALoneBlur(t *testing.T) {
 		if strings.Contains(got, "filter") != tc.moves || !strings.Contains(got, "clip-path") || !strings.Contains(got, "opacity") {
 			t.Errorf("filters %v: transition %q, want filter moving %t beside the rest", tc.filters, got, tc.moves)
 		}
+	}
+}
+
+func TestZigzagDecorationSVGAndComposition(t *testing.T) {
+	if DecorationStyles[driver.DecorationZigzag] != "wavy" {
+		t.Errorf("DecorationStyles[DecorationZigzag] = %q, want wavy fallback", DecorationStyles[driver.DecorationZigzag])
+	}
+	if HasZigzagDecoration(driver.TextStyle{DecorationStyle: driver.DecorationZigzag}) {
+		t.Error("HasZigzagDecoration should be false without underline or line-through")
+	}
+
+	// Sub-1pt thickness keeps 4px period (4*amp with amp=1) and exact 0.7 stroke-width.
+	url, w, h := ZigzagDecorationSVG(driver.RGB(0xdd2222), 0.7)
+	if w != 4 || math.Abs(h-(2*(1+0.7*math.Sqrt2/2+0.25))) > 1e-6 {
+		t.Fatalf("ZigzagDecorationSVG(0.7) dims = (%v, %v)", w, h)
+	}
+	const prefix = "url(data:image/svg+xml;base64,"
+	if !strings.HasPrefix(url, prefix) || !strings.HasSuffix(url, ")") {
+		t.Fatalf("unexpected SVG url format: %q", url)
+	}
+	raw, err := base64.StdEncoding.DecodeString(url[len(prefix) : len(url)-1])
+	if err != nil {
+		t.Fatalf("base64 decode failed: %v", err)
+	}
+	svg := string(raw)
+	for _, want := range []string{`stroke="rgba(221,34,34,1)"`, `stroke-width="0.7"`, `stroke-linejoin="miter"`, `stroke-linecap="butt"`, `<polyline `} {
+		if !strings.Contains(svg, want) {
+			t.Errorf("SVG %q missing %q", svg, want)
+		}
+	}
+
+	// Composes cleanly on top of an existing inset span background and supports underline + line-through.
+	css := map[string]string{
+		"background-image":    "linear-gradient(rgba(255,255,0,1),rgba(255,255,0,1))",
+		"background-size":     "100% max(0px, calc(100% - 2px - 2px))",
+		"background-repeat":   "no-repeat",
+		"background-position": "left 50%",
+	}
+	st := driver.TextStyle{
+		Font:                driver.Font{Size: 14},
+		Color:               driver.RGB(0x111111),
+		Decoration:          driver.TextDecorationUnderline | driver.TextDecorationLineThrough,
+		DecorationStyle:     driver.DecorationZigzag,
+		DecorationColor:     driver.RGB(0xff0000),
+		DecorationThickness: 0.75,
+	}
+	ApplyZigzagDecoration(css, st)
+	if got := strings.Count(css["background-image"], "url(data:image/svg+xml;base64,"); got != 2 ||
+		!strings.HasSuffix(css["background-image"], ", linear-gradient(rgba(255,255,0,1),rgba(255,255,0,1))") {
+		t.Errorf("background-image = %q, want 2 SVG zigzag layers over span bg", css["background-image"])
+	}
+	if css["background-repeat"] != "repeat-x, repeat-x, no-repeat" {
+		t.Errorf("background-repeat = %q", css["background-repeat"])
+	}
+	if css["background-position"] != "left bottom, left 55%, left 50%" {
+		t.Errorf("background-position = %q", css["background-position"])
+	}
+	if css["box-decoration-break"] != "clone" || css["-webkit-box-decoration-break"] != "clone" {
+		t.Errorf("box-decoration-break = %q / %q", css["box-decoration-break"], css["-webkit-box-decoration-break"])
 	}
 }

@@ -71,11 +71,11 @@ func TestWebTrustedInputKinds(t *testing.T) {
 	}, nsgotest.Size(240, 160))
 	// failed reports, under mu, that the page failed before it was ready.
 	failed := func() bool { return loadErr != nil && !slices.Contains(messages, "ready") }
-	wait := func(want string) {
+	wait := func(timeout time.Duration, want string) bool {
 		t.Helper()
 		// Give up after a while, so a missing report names what the page did report.
-		deadline := time.Now().Add(10 * time.Second)
-		a.WaitUntil(15*time.Second, func() bool {
+		deadline := time.Now().Add(timeout)
+		a.WaitUntil(timeout+5*time.Second, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
 			return slices.Contains(messages, want) || failed() || time.Now().After(deadline)
@@ -88,9 +88,15 @@ func TestWebTrustedInputKinds(t *testing.T) {
 		}
 		if !slices.Contains(messages, want) {
 			t.Errorf("the page did not report %q; it reported %v", want, messages)
+			return false
 		}
+		return true
 	}
-	wait("ready")
+	// The first load starts the web view's processes, so it gets a longer wait than later reports.
+	if !wait(30*time.Second, "ready") {
+		// Input sent before the page runs its script only adds misleading failures.
+		t.FailNow()
+	}
 	var supported bool
 	a.Post(func() { supported = scope.Env().CanSendInput() })
 	a.Settle()
@@ -113,34 +119,34 @@ func TestWebTrustedInputKinds(t *testing.T) {
 	key := core.WebKey("a")
 	key.Modifiers = core.Modifiers{Control: true, Shift: true}
 	send(key)
-	wait("keydown:true:cs")
+	wait(10*time.Second, "keydown:true:cs")
 
 	// WebKit, as browsers do, moves the hover only in the active window, which a macOS test app run beside other apps is not.
 	if nsgotest.Target() != "macos" {
 		send(core.WebMove(120, 130))
 		send(core.WebMove(120, 50))
-		wait("mouseenter:true:0")
+		wait(10*time.Second, "mouseenter:true:0")
 	}
 
 	secondary := core.WebClick(20, 20)
 	secondary.Button = core.MouseButtonRight
 	send(secondary)
-	wait("contextmenu:true:2")
+	wait(10*time.Second, "contextmenu:true:2")
 
 	middle := core.WebClick(20, 20)
 	middle.Button = core.MouseButtonMiddle
 	send(middle)
-	wait("middle:true:1")
+	wait(10*time.Second, "middle:true:1")
 
 	double := core.WebClick(40, 40)
 	double.Clicks = 2
 	send(double)
-	wait("dblclick:true:2")
+	wait(10*time.Second, "dblclick:true:2")
 
 	shifted := core.WebClick(60, 40)
 	shifted.Modifiers.Shift = true
 	send(shifted)
-	wait("click:true:s")
+	wait(10*time.Second, "click:true:s")
 
 	// The clicks above went down and up too: the drag's must be its own.
 	mu.Lock()
@@ -150,12 +156,12 @@ func TestWebTrustedInputKinds(t *testing.T) {
 	send(core.WebMove(60, 50))
 	send(core.WebMove(100, 50))
 	send(core.WebUp(100, 50))
-	wait("down:true:0")
-	wait("drag:true:0")
-	wait("up:true:0")
+	wait(10*time.Second, "down:true:0")
+	wait(10*time.Second, "drag:true:0")
+	wait(10*time.Second, "up:true:0")
 
 	send(core.WebWheel(120, 130, 0, 80))
-	wait("wheel:true:1")
+	wait(10*time.Second, "wheel:true:1")
 
 	mu.Lock()
 	defer mu.Unlock()

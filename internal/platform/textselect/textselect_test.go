@@ -192,3 +192,23 @@ func TestLinkMultiClickAndShiftExtendTakePress(t *testing.T) {
 		t.Fatal("Shift-click extend release went on to the link")
 	}
 }
+
+func TestSelectionContinuesJoinsWrappedPartsAndKeepsTrailingSpace(t *testing.T) {
+	// monospace is 10pt per UTF-16 unit: "time zone " is 10 units, box 90pt wide (9 units) leaving the trailing space hanging.
+	s := &Selection{
+		Area: 1,
+		Texts: []Text{
+			{ID: 10, Content: "time zone ", Box: driver.Bounds{Size: driver.Size{Width: 90, Height: 20}}, Layout: monospace(len("time zone "))},
+			{ID: 11, Content: "DEFAULT", Box: driver.Bounds{Origin: driver.Point{Y: 20}, Size: driver.Size{Width: 70, Height: 20}}, Layout: monospace(len("DEFAULT")), Continues: true},
+		},
+	}
+	s.Press(driver.Point{X: 10, Y: 10}, 1, false, false)
+	s.Drag(driver.Point{X: 150, Y: 10})
+	if got := s.Model.Text(s); got != "ime zone " {
+		t.Fatalf("drag past right edge = %q, want %q", got, "ime zone ")
+	}
+	s.Drag(driver.Point{X: 70, Y: 30})
+	if got := s.Model.Text(s); got != "ime zone DEFAULT" {
+		t.Fatalf("drag across wrap = %q, want %q", got, "ime zone DEFAULT")
+	}
+}

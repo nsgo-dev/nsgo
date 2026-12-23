@@ -15,6 +15,7 @@ import (
 type watchStickyCell struct {
 	cell       driver.NodeID
 	start, end float64
+	pinned     bool
 }
 
 // resolveStickyCells resolves a scroll view's sticky cells against anim so
@@ -25,6 +26,10 @@ func resolveStickyCells(cells []driver.StickyCell, anim *driver.Animator) []watc
 	}
 	out := make([]watchStickyCell, len(cells))
 	for i, c := range cells {
+		if c.Pinned {
+			out[i] = watchStickyCell{cell: c.Cell, pinned: true}
+			continue
+		}
 		start, end := float64(c.Start), float64(c.End)
 		if c.Node != 0 && anim != nil {
 			if v, _, ok := anim.Value(c.Node); ok {
@@ -41,6 +46,9 @@ func resolveStickyCells(cells []driver.StickyCell, anim *driver.Animator) []watc
 // shift computes the cell's main-axis sticky shift at offset, matching
 // driver.StickyCell.StickyShift and Host.swift's StickyCell.shift(at:).
 func (c watchStickyCell) shift(offset float64) float64 {
+	if c.pinned {
+		return offset
+	}
 	travel := c.end - c.start
 	if math.IsNaN(travel) {
 		return 0
@@ -49,13 +57,14 @@ func (c watchStickyCell) shift(offset float64) float64 {
 }
 
 // stickyCells encodes opStickyCells for scroll view id: id (u32), count (u32),
-// then count tuples of (cell u32, start f64, end f64).
+// then count tuples of (cell u32, start f64, end f64, pinned u8).
 func (w *writer) stickyCells(id driver.NodeID, cells []watchStickyCell) {
 	w.op(opStickyCells, id)
 	w.u32(uint32(len(cells)))
 	for _, c := range cells {
 		w.u32(uint32(c.cell))
 		w.f64(c.start, c.end)
+		w.flag(c.pinned)
 	}
 }
 

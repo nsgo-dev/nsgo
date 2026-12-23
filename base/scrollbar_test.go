@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -190,4 +191,73 @@ func TestScrollbarDragIsTheUsersDragOfItsTarget(t *testing.T) {
 		t.Fatalf("a bar gone mid-drag left the target reporting %q, want %q", got, want)
 	}
 	f.Lift()
+}
+
+func TestScrollbarUnrepresentableIdleDelaysKeepBarVisible(t *testing.T) {
+	for _, idle := range []float64{math.Inf(1), math.MaxFloat64, 1e308} {
+		var ref *core.Ref
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			ref = &core.Ref{}
+			return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(200)}, Children: []core.Node{
+				core.Scroll{
+					Ref:           ref,
+					TestID:        "content",
+					HideIndicator: true,
+					Style:         core.Style{FlexGrow: 1},
+					Children:      []core.Node{core.View{Style: core.Style{Height: core.Pt(1000)}}},
+				},
+				base.Scrollbar{
+					Scroll: func() *core.Ref { return ref },
+					TestID: "bar",
+					Mode:   func() base.ScrollbarMode { return base.ScrollbarScrolling },
+					Motion: func() base.ScrollbarMotion { return base.ScrollbarMotion{Idle: idle} },
+					Style:  core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(16)},
+				},
+			}}
+		}, nsgotest.Size(300, 200))
+
+		app.Scroll("content", 120)
+		app.Advance(50 * time.Millisecond)
+		if op := app.Find("bar").Animated.Opacity; op != 1 {
+			t.Fatalf("idle=%v: bar opacity = %v, want 1 (kept visible)", idle, op)
+		}
+	}
+}
+
+func TestBuiltInScrollbarPinsAcrossOverscrollAndInset(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		base.SetScrollbarTheme(cx, &base.ScrollbarTheme{
+			Mode: base.ScrollbarAlways,
+			Vertical: &base.ScrollbarLook{
+				Style:      core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(12)},
+				ThumbStyle: core.Style{Background: core.RGB(0x444444)},
+				Label:      "Pinned bar",
+			},
+		})
+		return core.Scroll{
+			TestID: "scroll",
+			Behavior: core.ScrollBehavior{
+				ContentInset: core.Edges{Top: 40, Left: 20},
+			},
+			Style:    core.Style{Width: core.Pt(200), Height: core.Pt(200)},
+			Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(1000)}}},
+		}
+	}, nsgotest.Size(200, 200))
+
+	scroll := app.Find("scroll")
+	if len(scroll.Sticky) != 1 || !scroll.Sticky[0].Pinned {
+		t.Fatalf("built-in scrollbar sticky = %+v, want 1 pinned cell", scroll.Sticky)
+	}
+	// At rest with ContentInset (Top: 40, Left: 20), scrolling to (-20, -40)
+	// or overscrolling further negative keeps the pinned bar over the viewport.
+	app.ScrollTo("scroll", core.Point{X: -20, Y: -40})
+	bar := app.Find("label:Pinned bar")
+	if b := bar.Bounds(); b.Origin.X != 188 || b.Origin.Y != 0 {
+		t.Fatalf("pinned bar bounds under 2D ContentInset = %+v, want origin (188, 0)", b)
+	}
+	// Scroll far down: bar stays pinned to the viewport.
+	app.Scroll("scroll", 300)
+	if b := app.Find("label:Pinned bar").Bounds(); b.Origin.X != 188 || b.Origin.Y != 0 {
+		t.Fatalf("pinned bar bounds while scrolled = %+v, want origin (188, 0)", b)
+	}
 }

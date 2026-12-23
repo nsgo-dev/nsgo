@@ -290,8 +290,10 @@ func (a *linuxAudio) play(id uint32, req *driver.AudioRequest) {
 	}
 	a.checkOutput()
 	if mixer := a.openMixer(); mixer != nil {
-		mixer.play(soundPlayback{id: id, playback: req.Playback, pcm: sound.pcm, volume: req.Volume, rate: req.Rate, pan: req.Pan, startAt: req.StartAt, loop: req.Loop,
-			limit: req.MaxPlaybacks, restricted: req.Restricted})
+		play := soundPlayback{id: id, playback: req.Playback, pcm: sound.pcm, volume: req.Volume, rate: req.Rate, pan: req.Pan, startAt: req.StartAt, loop: req.Loop,
+			limit: req.MaxPlaybacks, restricted: req.Restricted}
+		play.loopFrom, play.loopTo = driver.AudioLoopFrames(req.LoopStart, req.LoopEnd, len(sound.pcm)/soundFrameBytes, soundRate)
+		mixer.play(play)
 		a.ensureTick()
 	} else {
 		a.playbackEnded(id, req.Playback)

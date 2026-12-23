@@ -328,6 +328,14 @@ type (
 	// NativeFactory makes a component's view for one Native element, on the
 	// platform's main thread; nil leaves the box empty.
 	NativeFactory = driver.NativeFactory
+	// TerminalCell is one cell drawn by a terminal native component
+	// (TerminalRenderer).
+	TerminalCell = driver.TerminalCell
+	// TerminalGrid is the cell area a terminal native component draws into.
+	TerminalGrid = driver.TerminalGrid
+	// TerminalRenderer is implemented by a NativeComponent (or returned by its
+	// View method) on the terminal backend (nsgotui) to draw cells.
+	TerminalRenderer = driver.TerminalRenderer
 	// NodeID identifies a view of one tree.
 	NodeID = driver.NodeID
 	// OS names the operating system the app runs on.
@@ -388,6 +396,9 @@ type (
 	// ScrollBehavior is how a scroll view scrolls, as NSH's Scrollable props
 	// (React Native's ScrollView props) say: Scroll's Behavior.
 	ScrollBehavior = driver.ScrollBehavior
+	// FadingEdge sets how far a scroll view's content fades at the start
+	// and end of its scroll axis when more content lies past each edge.
+	FadingEdge = driver.FadingEdge
 	// Selectable says whether the user can select a text.
 	Selectable = driver.Selectable
 	// SelectionAction is a custom action added to a selection area's native selection menu;
@@ -1300,6 +1311,7 @@ const (
 	DecorationDotted = driver.DecorationDotted
 	DecorationDashed = driver.DecorationDashed
 	DecorationWavy   = driver.DecorationWavy
+	DecorationZigzag = driver.DecorationZigzag
 )
 
 const (
@@ -1388,6 +1400,10 @@ func ParseColor(s string) (Color, error) { return driver.ParseColor(s) }
 
 // AllColors returns edge colors of the same color on every side.
 func AllColors(c Color) EdgeColors { return driver.AllColors(c) }
+
+// FadingEdgeBoth returns a FadingEdge with length at both ends of a
+// scroll view's axis.
+func FadingEdgeBoth(length Points) FadingEdge { return driver.FadingEdgeBoth(length) }
 
 // CanvasLinear returns a canvas gradient from (x0, y0) to (x1, y1).
 func CanvasLinear(x0, y0, x1, y1 float32, stops ...GradientStop) *CanvasGradient {

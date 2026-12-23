@@ -47,6 +47,8 @@ func setupModalTest(t *testing.T) *modalTestHarness {
 	origAppendPopup := appendPopupMenuFn
 	origDispatch := modalDispatchEventFn
 	origThreadID := currentThreadIDFn
+	origUpdateTrayItem := updateOpenTrayMenuItemFn
+	origInvalidateMenus := invalidateMenuWindowsFn
 
 	modalDialogs.mu.Lock()
 	origQueues := modalDialogs.queues
@@ -70,6 +72,8 @@ func setupModalTest(t *testing.T) *modalTestHarness {
 		appendPopupMenuFn = origAppendPopup
 		modalDispatchEventFn = origDispatch
 		currentThreadIDFn = origThreadID
+		updateOpenTrayMenuItemFn = origUpdateTrayItem
+		invalidateMenuWindowsFn = origInvalidateMenus
 
 		modalDialogs.mu.Lock()
 		modalDialogs.queues = origQueues
@@ -100,6 +104,9 @@ func setupModalTest(t *testing.T) *modalTestHarness {
 	setForegroundWindowFn = func(uintptr) {}
 	appendPopupMenuFn = func(_ *window, _ uintptr, entries []driver.MenuEntry, refs *[]menuRef, _ *[]uintptr) int {
 		for _, e := range entries {
+			if e.Separator {
+				continue
+			}
 			*refs = append(*refs, menuRef{id: e.ID, role: e.Role, notInText: e.NotInText})
 		}
 		return len(entries)
@@ -410,4 +417,166 @@ func TestWindowsPrimaryShutdownCancelsSecondaryQueuedDialogsWithoutSpuriousPosts
 	if modalDialogs.get(77) != nil {
 		t.Fatal("thread modal dialog queue was not pruned after primary shutdown")
 	}
+}
+
+func TestWindowsOpenTrayMenuUpdatesInPlaceAndClosesOnShapeChangeOrRemoval(t *testing.T) {
+	t.Run("same_shape_updates_in_place_and_keeps_menu_open", func(t *testing.T) {
+		h := setupModalTest(t)
+		type itemUpdate struct {
+			menu  uintptr
+			cmdID uint32
+			label string
+			state uint32
+		}
+		var updates []itemUpdate
+		invalidates := 0
+		updateOpenTrayMenuItemFn = func(menu uintptr, cmdID uint32, item *winMenuItem) {
+			updates = append(updates, itemUpdate{menu, cmdID, item.label, item.fState})
+		}
+		invalidateMenuWindowsFn = func() { invalidates++ }
+
+		primary := &window{
+			hwnd:      100,
+			primary:   true,
+			closed:    make(chan struct{}),
+			scale:     1,
+			menuOwner: 900,
+			language:  "en",
+			trays:     map[uint32]*trayIcon{1: {cfg: driver.TrayConfig{ID: 1}}},
+		}
+		windows[primary.hwnd] = primary
+
+		var chosenIDs []uint32
+		// Capture refs updated mid-tracking before TrackPopupMenuEx returns.
+		var refsDuringTrack []menuRef
+		trackPopupMenuExFn = func(menu, flags, x, y, owner, params uintptr) uintptr {
+			primary.trayMenu(1, []driver.MenuEntry{
+				{ID: 21, Label: "Tick 2", Checked: true},
+				{Separator: true},
+				{ID: 22, Label: "Settings", Disabled: true},
+			}, 5, true)
+			if primary.trayOpen != nil {
+				refsDuringTrack = slices.Clone(primary.trayOpen.refs)
+			}
+			// Return 0 so chooseMenu does not touch nil engine; refsDuringTrack verifies
+			// the updated action IDs that showPopup carries out on selection.
+			return 0
+		}
+
+		primary.popups = append(primary.popups, popupRequest{
+			entries: []driver.MenuEntry{
+				{ID: 11, Label: "Tick 1"},
+				{Separator: true},
+				{ID: 12, Label: "Settings"},
+			},
+			at:     driver.Point{X: 50, Y: 60},
+			id:     5,
+			screen: true,
+			tray:   1,
+		})
+		_ = chosenIDs
+		primary.showPopup()
+
+		if h.endMenuHits != 0 {
+			t.Fatalf("same-shape update called EndMenu %d times, want 0", h.endMenuHits)
+		}
+		if invalidates != 1 {
+			t.Fatalf("invalidateMenuWindows calls = %d, want 1", invalidates)
+		}
+		if len(updates) != 2 || updates[0].cmdID != 1 || updates[0].label != "Tick 2" || updates[0].state&mfsChecked == 0 ||
+			updates[1].cmdID != 2 || updates[1].label != "Settings" || updates[1].state&mfsGrayed == 0 {
+			t.Fatalf("unexpected in-place item updates: %+v", updates)
+		}
+		if len(refsDuringTrack) != 2 || refsDuringTrack[0].id != 21 || refsDuringTrack[1].id != 22 {
+			t.Fatalf("open tray refs = %+v, want updated IDs [21, 22]", refsDuringTrack)
+		}
+		if primary.trayOpen != nil {
+			t.Fatal("trayOpen was not cleared after TrackPopupMenuEx returned")
+		}
+	})
+
+	t.Run("shape_change_closes_open_tray_menu", func(t *testing.T) {
+		h := setupModalTest(t)
+		updateOpenTrayMenuItemFn = func(uintptr, uint32, *winMenuItem) {
+			t.Error("shape change must not update items in place")
+		}
+		invalidateMenuWindowsFn = func() {
+			t.Error("shape change must not invalidate menu windows")
+		}
+
+		primary := &window{
+			hwnd:      100,
+			primary:   true,
+			closed:    make(chan struct{}),
+			scale:     1,
+			menuOwner: 900,
+			language:  "en",
+			trays:     map[uint32]*trayIcon{1: {cfg: driver.TrayConfig{ID: 1}}},
+		}
+		windows[primary.hwnd] = primary
+
+		trackPopupMenuExFn = func(menu, flags, x, y, owner, params uintptr) uintptr {
+			primary.trayMenu(1, []driver.MenuEntry{
+				{ID: 21, Label: "Tick 2"},
+				{ID: 22, Label: "Settings"},
+				{ID: 23, Label: "Quit"},
+			}, 5, true)
+			return 0
+		}
+
+		primary.popups = append(primary.popups, popupRequest{
+			entries: []driver.MenuEntry{
+				{ID: 11, Label: "Tick 1"},
+				{ID: 12, Label: "Settings"},
+			},
+			at:     driver.Point{X: 50, Y: 60},
+			id:     5,
+			screen: true,
+			tray:   1,
+		})
+		primary.showPopup()
+
+		if h.endMenuHits != 1 {
+			t.Fatalf("shape change EndMenu calls = %d, want 1", h.endMenuHits)
+		}
+	})
+
+	t.Run("queued_update_and_tray_removal", func(t *testing.T) {
+		h := setupModalTest(t)
+		primary := &window{
+			hwnd:      100,
+			primary:   true,
+			closed:    make(chan struct{}),
+			scale:     1,
+			menuOwner: 900,
+			language:  "en",
+			trays:     map[uint32]*trayIcon{1: {cfg: driver.TrayConfig{ID: 1}}},
+		}
+		windows[primary.hwnd] = primary
+
+		// Updating while queued replaces the queued entries without opening a new menu.
+		primary.popups = append(primary.popups, popupRequest{
+			entries: []driver.MenuEntry{{ID: 11, Label: "Old"}},
+			id:      5,
+			screen:  true,
+			tray:    1,
+		})
+		primary.trayMenu(1, []driver.MenuEntry{{ID: 21, Label: "Fresh"}}, 5, true)
+		if len(primary.popups) != 1 || primary.popups[0].entries[0].ID != 21 || primary.popups[0].entries[0].Label != "Fresh" {
+			t.Fatalf("queued popup after update = %+v", primary.popups)
+		}
+		if len(h.posted) != 0 {
+			t.Fatalf("queued update should not post a second wmPopup: %+v", h.posted)
+		}
+
+		// Removing the tray while its menu is tracking closes it via EndMenu.
+		trackPopupMenuExFn = func(menu, flags, x, y, owner, params uintptr) uintptr {
+			primary.trayRemoved(1)
+			return 0
+		}
+		primary.showPopup()
+		if h.endMenuHits != 1 {
+			t.Fatalf("tray removal EndMenu calls = %d, want 1", h.endMenuHits)
+		}
+	})
 }

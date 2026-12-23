@@ -703,3 +703,94 @@ func textView(t *testing.T, app *nsgotest.App, id, s string) *nsgotest.View {
 	t.Fatalf("the toast %s shows no %q", id, s)
 	return nil
 }
+
+// TestToastsNoCloseOnEscape forwards NoCloseOnEscape to base/toast.Stack so
+// back and Escape reach underlying Scope.OnBackPress handlers on the first
+// event while toasts stay visible until their timeout, and preserves the
+// default close-on-Escape behavior when unset.
+func TestToastsNoCloseOnEscape(t *testing.T) {
+	t.Run("opt-out leaves back and escape to OnBackPress", func(t *testing.T) {
+		each(t, func(t *testing.T, e core.Environment) {
+			var toaster *Toaster
+			backs := 0
+			app, _ := start(t, e, func(cx *core.Scope) core.Node {
+				toaster = NewToaster(cx)
+				cx.OnBackPress(func() bool {
+					backs++
+					return true
+				})
+				return Toasts{Toaster: toaster, NoCloseOnEscape: true, TestID: "toasts"}
+			})
+			toaster.Show(ToastContent{ID: "notice", Title: "Agent finished", Duration: 2 * time.Second})
+			app.Advance(500 * time.Millisecond)
+			if !app.Exists("notice") {
+				t.Fatal("toast is not visible")
+			}
+
+			app.Back()
+			if backs != 1 {
+				t.Fatalf("after Back(): backs = %d, want 1", backs)
+			}
+			app.Advance(500 * time.Millisecond)
+			if !app.Exists("notice") {
+				t.Fatal("Back() dismissed toast when NoCloseOnEscape is true")
+			}
+
+			app.Key("escape")
+			if backs != 2 {
+				t.Fatalf("after Escape: backs = %d, want 2", backs)
+			}
+			app.Advance(500 * time.Millisecond)
+			if !app.Exists("notice") {
+				t.Fatal("Escape dismissed toast when NoCloseOnEscape is true")
+			}
+
+			// The toast still leaves when its timeout expires.
+			app.Advance(2 * time.Second)
+			if app.Exists("notice") {
+				t.Fatal("toast stayed past its timeout")
+			}
+		})
+	})
+
+	t.Run("default closes newest toast on back and escape", func(t *testing.T) {
+		each(t, func(t *testing.T, e core.Environment) {
+			var toaster *Toaster
+			backs := 0
+			app, _ := start(t, e, func(cx *core.Scope) core.Node {
+				toaster = NewToaster(cx)
+				cx.OnBackPress(func() bool {
+					backs++
+					return true
+				})
+				return Toasts{Toaster: toaster, TestID: "toasts"}
+			})
+			toaster.Show(ToastContent{ID: "first", Title: "First", Duration: -1})
+			toaster.Show(ToastContent{ID: "second", Title: "Second", Duration: -1})
+			app.Advance(500 * time.Millisecond)
+
+			app.Back()
+			if backs != 0 {
+				t.Fatalf("Back() reached OnBackPress while toasts showed: backs = %d", backs)
+			}
+			app.Advance(time.Second)
+			if app.Exists("second") || !app.Exists("first") {
+				t.Fatalf("after Back(): first=%v second=%v, want only first", app.Exists("first"), app.Exists("second"))
+			}
+
+			app.Key("escape")
+			if backs != 0 {
+				t.Fatalf("Escape reached OnBackPress while a toast showed: backs = %d", backs)
+			}
+			app.Advance(time.Second)
+			if app.Exists("first") {
+				t.Fatal("Escape did not dismiss the remaining toast")
+			}
+
+			app.Back()
+			if backs != 1 {
+				t.Fatalf("after all toasts closed, Back() backs = %d, want 1", backs)
+			}
+		})
+	})
+}

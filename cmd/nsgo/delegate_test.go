@@ -27,7 +27,7 @@ func goEnv(t *testing.T, proxy string) (string, []string) {
 	if err != nil {
 		t.Skip("go is not on PATH")
 	}
-	return filepath.Dir(gobin), []string{"GOPROXY=" + proxy, "GOSUMDB=off", "GOFLAGS=-mod=mod -modcacherw", "GOTOOLCHAIN=local", "GOMODCACHE=" + t.TempDir(), "GOPRIVATE=", "GONOPROXY=", "GONOSUMDB="}
+	return filepath.Dir(gobin), []string{"GOPROXY=" + proxy, "GOSUMDB=off", "GOFLAGS=" + goFlagsWith("-mod=mod", "-modcacherw"), "GOTOOLCHAIN=local", "GOMODCACHE=" + t.TempDir(), "GOPRIVATE=", "GONOPROXY=", "GONOSUMDB="}
 }
 
 // nsgoProxy writes a module proxy holding a stand-in github.com/nsgo-dev/nsgo at version and returns its file URL.

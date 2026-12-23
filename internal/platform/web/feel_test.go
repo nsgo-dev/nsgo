@@ -7,6 +7,7 @@ import (
 	"syscall/js"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -160,5 +161,76 @@ func TestAlertFieldPutsTheCaretAfterItsText(t *testing.T) {
 	defer a.layer.Call("remove")
 	if start, end := a.input.Get("selectionStart").Int(), a.input.Get("selectionEnd").Int(); start != 5 || end != 5 {
 		t.Fatalf("the caret is at %d to %d, want 5 after the text", start, end)
+	}
+}
+
+// A view that follows raw touches keeps the page's text selection and long-press callout out, as pressable views and views with gestures do, so a finger held on a game's control surface selects nothing; only pressable views drop the tap highlight, a plain view keeps the page's own, and a selection area that hears touches, as a tooltip's view does, still selects text (#5372).
+func TestTouchViewsKeepSelectionAndCalloutOut(t *testing.T) {
+	press := driver.EventMask(1 << driver.EventPress)
+	touch := driver.EventMask(1 << driver.EventTouch)
+	pan := driver.EventMask(1 << driver.EventPan)
+	for _, tc := range []struct {
+		name                    string
+		v                       view
+		noSelect, noHighlighted bool
+	}{
+		{"plain", view{}, false, false},
+		{"touch only", view{events: touch}, true, false},
+		{"pressable", view{events: press}, true, true},
+		{"pan", view{events: pan}, true, false},
+		{"touch selection area", view{events: touch, area: true}, false, false},
+	} {
+		decls := map[string]string{}
+		for d := range strings.SplitSeq(string(tc.v.feelCSS(nil)), ";") {
+			if name, value, ok := strings.Cut(d, ":"); ok {
+				decls[name] = value
+			}
+		}
+		for _, name := range []string{"user-select", "-webkit-user-select", "-webkit-touch-callout"} {
+			if got, want := decls[name] == "none", tc.noSelect; got != want {
+				t.Errorf("%s: %s none %v, want %v (%v)", tc.name, name, got, want, decls)
+			}
+		}
+		if tc.v.area && decls["user-select"] != "text" {
+			t.Errorf("%s: user-select %q, want text (%v)", tc.name, decls["user-select"], decls)
+		}
+		if got := decls["-webkit-tap-highlight-color"] == "transparent"; got != tc.noHighlighted {
+			t.Errorf("%s: tap highlight transparent %v, want %v (%v)", tc.name, got, tc.noHighlighted, decls)
+		}
+	}
+}
+
+// The browser computes the same: an OnTouch-only view and the text in it select nothing, and a plain view and its text keep the page's selection (#5372). Run in a browser: nsgo test -target web.
+func TestTouchOnlyViewComputesNoSelection(t *testing.T) {
+	s, mount := mountTestApp(t, "nsgo-touch-select", 200, 200, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(200), Height: core.Pt(200), Direction: core.Column}, Children: []core.Node{
+			core.View{TestID: "touch", Style: core.Style{Width: core.Pct(100), Height: core.Pt(100)}, OnTouch: func(core.TouchEvent) {},
+				Children: []core.Node{core.Text{Content: "HOLD ANYWHERE"}}},
+			core.View{TestID: "plain", Style: core.Style{Width: core.Pct(100), Height: core.Pt(100)},
+				Children: []core.Node{core.Text{Content: "SELECT ME"}}},
+		}}
+	})
+	touchView, plainView := waitViewByTestID(t, s, mount, "touch"), waitViewByTestID(t, s, mount, "plain")
+	s.engine.Sync()
+	selects := func(el js.Value) (string, string) {
+		cs := js.Global().Call("getComputedStyle", el)
+		return cs.Get("userSelect").String(), cs.Call("getPropertyValue", "-webkit-user-select").String()
+	}
+	textOf := func(v *view) js.Value {
+		text := v.el.Call("querySelector", "*")
+		if !text.Truthy() {
+			t.Fatalf("view %q has no text element", v.viewProps().TestID)
+		}
+		return text
+	}
+	for _, el := range []js.Value{touchView.el, textOf(touchView)} {
+		if us, wus := selects(el); us != "none" || wus != "none" {
+			t.Errorf("OnTouch view: user-select %q, -webkit-user-select %q, want none", us, wus)
+		}
+	}
+	for _, el := range []js.Value{plainView.el, textOf(plainView)} {
+		if us, _ := selects(el); us == "none" {
+			t.Errorf("plain view: user-select %q, want the page's own", us)
+		}
 	}
 }

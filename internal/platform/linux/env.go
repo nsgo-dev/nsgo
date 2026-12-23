@@ -311,9 +311,8 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		CustomCursor:        true,
 		HardwareKeyboard:    true,
 
-		// A window or panel cleared of its background shows through only while the display composites (look.go), and a window material only on a composited own window (material.go).
+		// A window or panel cleared of its background shows through only while the display composites (look.go).
 		WindowTransparent: w.transparent && displayComposites(),
-		WindowMaterial:    w.material,
 		Lazy:              lazyMask,
 	}
 }
@@ -816,8 +815,8 @@ func settingsChangedCallback(settings, pspec, data uintptr) {
 		uiFontChanged()
 	}
 	if w := windowOf(data); w != nil && !w.closing.Load() {
+		w.recoverBrokenTheme()
 		w.updateEnvironment()
-		w.refreshMaterial()
 	}
 }
 

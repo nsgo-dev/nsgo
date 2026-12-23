@@ -12,13 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
-// Text selection is the browser's own. A text with SelectableOn is
-// user-select text and one with SelectableOff none; SelectableAuto
-// keeps the page's default, which selects text outside pressable views.
-// A selection area is user-select text throughout, so the browser's
-// selection, handles and long presses included, runs across its texts.
-// Cmd or Ctrl+A selects the area or text the selection is in, Escape
-// clears it, and ::selection takes each text's SelectionColor.
+// Text selection is the browser's own. A text with SelectableOn is user-select text and one with SelectableOff none; SelectableAuto keeps the page's default, which selects text outside pressable views, views with gestures and views that follow raw touches. A selection area is user-select text throughout, so the browser's selection, handles and long presses included, runs across its texts. Cmd or Ctrl+A selects the area or text the selection is in, Escape clears it, and ::selection takes each text's SelectionColor.
 
 // selectionCSS styles the highlight of texts with a selection color.
 const selectionCSS = `.nsgo-selection::selection, .nsgo-selection *::selection {
@@ -32,6 +26,11 @@ func (s *surface) setSelection(v *view, p *driver.ViewProps) {
 		v.textCSS.set1("user-select", select_)
 		v.textCSS.set1("-webkit-user-select", select_)
 		v.selectable = p.Selectable
+		if p.ContinuesText {
+			setAttr(v.inner, "data-continues", "true")
+		} else {
+			setAttr(v.inner, "data-continues", "")
+		}
 		if p.SelectionColor != v.selColor {
 			v.selColor = p.SelectionColor
 			s.selectionStyle()
@@ -247,6 +246,7 @@ func (s *surface) copySelection(e js.Value) {
 	}
 	var parts []string
 	var rows []js.Value
+	var conts []bool
 	copied := false
 	singleItem := ""
 	multiItem := false
@@ -300,13 +300,14 @@ func (s *surface) copySelection(e js.Value) {
 		}
 		parts = append(parts, text)
 		rows = append(rows, el.Call("getBoundingClientRect"))
+		conts = append(conts, el.Call("hasAttribute", "data-continues").Bool())
 	}
 	if len(parts) < 2 && !copied && singleItem == "" {
 		return // the browser's copy is right
 	}
 	var out strings.Builder
 	for i, p := range parts {
-		if i > 0 {
+		if i > 0 && !conts[i] {
 			a, b := rows[i-1], rows[i]
 			if a.Get("top").Float() < b.Get("bottom").Float() && b.Get("top").Float() < a.Get("bottom").Float() {
 				out.WriteByte('\t')

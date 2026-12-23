@@ -238,7 +238,7 @@ func sightWithin(n *node, over float32) float32 {
 			if sc.config.Zooms() {
 				return float32(far)
 			}
-			off = sc.Offset
+			off = sc.CullOffset()
 			w, h := p.frame.Size.Width, p.frame.Size.Height
 			if w <= 0 || h <= 0 {
 				return float32(far)
@@ -275,7 +275,7 @@ func withinSight(n *node, over float32) bool {
 			if sc.config.Zooms() || w <= 0 || h <= 0 {
 				return true
 			}
-			off = sc.Offset
+			off = sc.CullOffset()
 			ox, oy := Points(over)*w, Points(over)*h
 			if r[0] < off.X-ox || r[1] < off.Y-oy || r[2] > off.X+w+ox || r[3] > off.Y+h+oy {
 				return false
@@ -588,7 +588,7 @@ func findCullColumn(t *Tree, kids []*node, horiz bool) *cullColumn {
 // around origin, and the made ones outside it, each as [from, to).
 func (c *cullColumn) ranges(scope *node, origin Point) [][2]int {
 	sc := scope.scroll
-	off := sc.Offset
+	off := sc.CullOffset()
 	var off0, size0, org Points
 	if c.horiz {
 		off0, size0, org = off.X, scope.frame.Size.Width, origin.X

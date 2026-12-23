@@ -9,7 +9,7 @@ import (
 )
 
 func run(root engine.App, app func(*core.Scope), o Options) {
-	if err := tui.Run(rootOf(root, app), tui.Options{ID: id, Title: name, Appearance: o.Appearance}); err != nil {
+	if err := tui.Run(rootOf(root, app), tui.Options{ID: id, Title: name, Appearance: o.Appearance, Components: o.Components}); err != nil {
 		panic(err)
 	}
 }

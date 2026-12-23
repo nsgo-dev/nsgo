@@ -43,6 +43,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 
 - 始終透過 `go tool nsgo` 執行，不要直接用 `go vet` 或 `go test`。
 - 在一條命令中檢查變更涉及的平台：`check -target web,android -jobs 2`。CI 會檢查所有目標。
+- 在本機，`check` 和 `test` 只為本機平台建置；其他目標和標籤組合的建置（如連結測試和開發用戶端的檢查）在 CI 中執行。設定 `NSGO_FULL_MATRIX=1` 可在本機一併執行。
 - 在本儲存庫中，`check` 會檢查 Git 追蹤的 Go 檔案是否符合 `gofmt` 格式，並執行 `go fix -diff`。請使用 `go.mod` 指定的 Go 版本。
 - 鴻蒙和小程式後端的測試在 WebAssembly 下執行：
 

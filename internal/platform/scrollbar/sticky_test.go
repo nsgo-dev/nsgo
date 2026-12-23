@@ -74,3 +74,20 @@ func TestReplacingStickyCellsRestoresAndPinsInOrder(t *testing.T) {
 		t.Fatal("replacement cells were not pinned")
 	}
 }
+
+func TestStickyCellsPinnedShift2D(t *testing.T) {
+	cells := StickyCells{
+		{Cell: 4, Pinned: true},
+		{Cell: 6, Start: 100, End: 300},
+	}
+	got := make(map[driver.NodeID]driver.Point)
+	place := func(id driver.NodeID, shift driver.Point) { got[id] = shift }
+	origin := driver.Point{X: -24, Y: -60}
+	cells.Pin(origin, false, nil, place)
+	if got[4] != origin {
+		t.Fatalf("pinned cell shift = %v, want %v", got[4], origin)
+	}
+	if got[6] != (driver.Point{}) {
+		t.Fatalf("ordinary sticky cell shift during negative overscroll = %v, want zero", got[6])
+	}
+}

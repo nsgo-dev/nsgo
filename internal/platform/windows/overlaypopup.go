@@ -24,10 +24,12 @@ package windows
 //     the window keeps the keyboard. Over the overlay's frame its mouse,
 //     touch and pen input is the window's at the same point of the root
 //     view (popupProc hands it to wndProc); around it, over its shadow and
-//     the room for motion, the press goes to the window below, of any
-//     process, as on a system menu's shadow (passAround, a layered window
-//     with WS_EX_TRANSPARENT). A press on the window's frame or in another
-//     app is outside the overlays.
+//     the room for motion, WM_NCHITTEST returns HTTRANSPARENT for same-thread
+//     windows, and passAround toggles WS_EX_LAYERED | WS_EX_TRANSPARENT only
+//     while the cursor is over another thread's window so DWM keeps
+//     independent flip while using the popup inside the app. A press on the
+//     window's frame, switching to another window, or another app taking the
+//     foreground is outside the overlays.
 
 import (
 	"math"
@@ -147,6 +149,19 @@ func (w *window) popupOf(v *view) *overlayPopup {
 	return nil
 }
 
+// isOwnPopup reports whether hwnd is one of w's own overlay popup windows.
+func (w *window) isOwnPopup(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	for _, p := range w.overlayPopups {
+		if p.hwnd == hwnd {
+			return true
+		}
+	}
+	return false
+}
+
 // inPopup reports whether v is drawn by a popup rather than its window: an
 // overlay shown past it, or a view in one.
 func (w *window) inPopup(v *view) bool {
@@ -208,17 +223,16 @@ func (w *window) openPopup(v *view) *overlayPopup {
 	}
 	p := &overlayPopup{w: w, v: v}
 	p.rect = p.needed()
-	// Layered: around its overlay it passes the pointer to any window
-	// below it (passAround).
-	ex := uintptr(wsExNoActivate | wsExToolWindow | wsExNoRedirectionBitmap | wsExLayered)
+	// Not layered: only while passing the pointer over its shadow to another
+	// thread's window (passAround), so DWM does not drop independent flip
+	// when a GPU view presents.
+	ex := uintptr(wsExNoActivate | wsExToolWindow | wsExNoRedirectionBitmap)
 	hwnd, _, _ := createWindowExW.Call(ex, uintptr(unsafe.Pointer(popupClass)), 0, wsPopup,
 		uintptr(p.rect.Left), uintptr(p.rect.Top), uintptr(p.rect.Right-p.rect.Left), uintptr(p.rect.Bottom-p.rect.Top),
 		w.hwnd, 0, instance, 0)
 	if hwnd == 0 {
 		return nil
 	}
-	// A layered window shows nothing until it is given an opacity.
-	setLayeredWindowAttributes.Call(hwnd, 0, 255, lwaAlpha)
 	p.hwnd = hwnd
 	if err := p.compose(); err != nil {
 		destroyWindow.Call(hwnd)
@@ -390,9 +404,7 @@ func (p *overlayPopup) draw(g *gfx) bool {
 	if p.swap == nil {
 		s, err := newSwapChain(g, p.hwnd, width, height, true)
 		if err != nil {
-			if isDeviceLostErr(err) {
-				w.lostHR(errHR(err))
-			}
+			p.handleDrawFailure(errHR(err), false)
 			return false
 		}
 		p.swap = s
@@ -400,19 +412,13 @@ func (p *overlayPopup) draw(g *gfx) bool {
 		p.device.call(dcompCommit)
 	}
 	if err := p.swap.resize(width, height); err != nil {
-		if isDeviceLostErr(err) {
-			w.lostHR(errHR(err))
-			return false
-		}
-		p.deviceLost()
+		p.handleDrawFailure(errHR(err), true)
 		return false
 	}
 	scale := float32(w.scale)
 	target, err := p.swap.targetBitmap(g, scale)
 	if err != nil {
-		if isDeviceLostErr(err) {
-			w.lostHR(errHR(err))
-		}
+		p.handleDrawFailure(errHR(err), isDeviceLostErr(err))
 		return false
 	}
 	var origin point
@@ -440,19 +446,27 @@ func (p *overlayPopup) draw(g *gfx) bool {
 	hr := dc.call(rtEndDraw, 0, 0)
 	dc.call(dcSetTarget, 0)
 	if failed(hr) {
-		if isDeviceLostHR(hr) {
-			w.lostHR(uint32(hr))
-		}
+		p.handleDrawFailure(uint32(hr), isDeviceLostHR(hr))
 		return false
 	}
 	if hr := p.swap.present(nil, true); failed(hr) {
-		if isDeviceLostHR(hr) {
-			w.lostHR(uint32(hr))
-		}
+		p.handleDrawFailure(uint32(hr), isDeviceLostHR(hr))
 		return false
 	}
 	p.placeBackdrop(materials, float32(width), float32(height))
 	return true
+}
+
+func (p *overlayPopup) handleDrawFailure(hr uint32, dropSwap bool) {
+	if dropSwap {
+		p.deviceLost()
+	}
+	switch classifySwapHR(uintptr(hr)) {
+	case swapFailureDeviceLost:
+		p.w.lostHR(hr)
+	case swapFailureTransient:
+		p.w.scheduleSwapRetry()
+	}
 }
 
 // placeBackdrop shows the system's blur where the frame drew material
@@ -509,10 +523,12 @@ func (w *window) followPopupPointer() {
 	w.passAround()
 }
 
-// passAround has each popup take the pointer only over its overlay's frame
-// (WS_EX_TRANSPARENT on its layered window elsewhere): a press on its
-// shadow reaches the window below, of any process. A held button keeps
-// what each does, so a press stays with the window it went to.
+// passAround has each popup take the pointer only over its overlay's frame:
+// WM_NCHITTEST's HTTRANSPARENT passes presses on its shadow to windows of this
+// thread, and setPopupCrossing makes the popup WS_EX_LAYERED | WS_EX_TRANSPARENT
+// only while the cursor is over a non-interactive area above another thread's
+// window. A held button keeps what each does, so a press stays with the window
+// it went to.
 func (w *window) passAround() {
 	if mouseButtonDown() {
 		return
@@ -523,14 +539,58 @@ func (w *window) passAround() {
 	}
 	for _, p := range w.overlayPopups {
 		ex, _, _ := getWindowLongPtrW.Call(p.hwnd, gwlExStyle)
-		next := ex &^ wsExTransparent
+		passing := ex&wsExTransparent != 0
 		takes := p.takesPointer(at)
-		if !takes {
-			next |= wsExTransparent
+		setPopupCrossing(p.hwnd, !takes && popupOverOtherThread(p.hwnd, at))
+		if passing && takes {
+			// It passed the pointer until now: forward the move that brought
+			// the pointer back onto the overlay.
+			client := at
+			screenToClient.Call(p.hwnd, uintptr(unsafe.Pointer(&client)))
+			lp := uintptr(uint16(int16(client.X))) | uintptr(uint16(int16(client.Y)))<<16
+			popupProc(p.hwnd, wmMouseMove, 0, lp)
 		}
-		if next != ex {
-			setWindowLongPtrW.Call(p.hwnd, gwlExStyle, next)
-		}
+	}
+}
+
+// popupOverOtherThread reports whether screen pixel at lies inside popup hwnd
+// with a window belonging to another thread under it there — one its
+// HTTRANSPARENT cannot pass the pointer to.
+func popupOverOtherThread(hwnd uintptr, at point) bool {
+	var r rect
+	if ok, _, _ := getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return false
+	}
+	if at.X < r.Left || at.Y < r.Top || at.X >= r.Right || at.Y >= r.Bottom {
+		return false
+	}
+	below, _, _ := windowFromPoint.Call(uintptr(uint64(uint32(at.X)) | uint64(uint32(at.Y))<<32))
+	if below == 0 || below == hwnd {
+		return false
+	}
+	tid, _, _ := getWindowThreadProcessID.Call(below, 0)
+	return tid != 0 && uint32(tid) != currentThreadIDFn()
+}
+
+// setPopupCrossing makes popup hwnd layered and click-through
+// (WS_EX_LAYERED | WS_EX_TRANSPARENT) while passing the pointer to another
+// thread's window, or a plain non-layered window again otherwise.
+func setPopupCrossing(hwnd uintptr, crossing bool) {
+	const bits = wsExLayered | wsExTransparent
+	ex, _, _ := getWindowLongPtrW.Call(hwnd, gwlExStyle)
+	var next uintptr
+	if crossing {
+		next = ex | bits
+	} else {
+		next = ex &^ bits
+	}
+	if next == ex {
+		return
+	}
+	setWindowLongPtrW.Call(hwnd, gwlExStyle, next)
+	if crossing {
+		// A layered window shows nothing until it is given an opacity.
+		setLayeredWindowAttributes.Call(hwnd, 0, 255, lwaAlpha)
 	}
 }
 
@@ -570,7 +630,7 @@ func (w *window) overPopup() bool {
 // and a drag by hand settles.
 func (w *window) popupMessage(message uint32) {
 	switch message {
-	case wmNCLButtonDown, wmNCRButtonDown:
+	case wmNCLButtonDown, wmNCRButtonDown, wmNCLButtonDblClk:
 		w.pressBeyond()
 	case wmExitSizeMove:
 		w.sizeMoving = false

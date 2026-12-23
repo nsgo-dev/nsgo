@@ -244,13 +244,15 @@ func stepAmong(order []rowItem, at int, by listMove) int {
 			k = last
 		}
 	case by.kind == movePageDown:
-		from := before
+		// Off an item, the one before its place is one move back, so one
+		// fewer is left to go (none before the first: before is 0).
+		moves := n
 		if !on {
-			from = max(before-1, 0)
+			moves = n - 1
 		}
-		k = min(from+n, last)
+		k = min(before+moves, last)
 	default:
-		k = max(min(before, last)-n, 0)
+		k = max(before-n, 0)
 	}
 	return order[k].item
 }
@@ -379,16 +381,31 @@ func newListbox(cx *core.Scope, items func() []SelectItem, searchable func() boo
 		lastIndex, lastQuery, lastMatches = x, q, matches
 		return newListShown(x, matches)
 	}, func(a, b *listShown) bool { return a == b })
-	// Other items or rows: the highlight follows its value.
+	// Other items or rows: the highlight follows its value while it is shown
+	// and enabled, else goes to the first enabled item. With no highlight it
+	// stays none (a press opened the list, the pointer left its row), unless
+	// no item was enabled before: items that come to a list with none (a
+	// query that matched nothing until the app's search answered) highlight
+	// the first.
+	wasEmpty := false
+	seen := false
 	cx.Effect(func() {
 		s, x := lb.shown.Get(), lb.index.Get()
 		cx.Untrack(func() {
-			if lb.highlighted == nil {
+			empty := len(s.enabled) == 0
+			was := seen && wasEmpty
+			seen, wasEmpty = true, empty
+			if lb.highlighted == nil && !was {
 				return
 			}
-			next := lb.highlight.GetUntracked()
-			if !s.isEnabled(next) || x.items[next].Value != *lb.highlighted {
-				next = s.follow(x.items, *lb.highlighted)
+			var next int
+			if lb.highlighted == nil {
+				next = s.step(-1, listMove{kind: moveFirst})
+			} else {
+				next = lb.highlight.GetUntracked()
+				if !s.isEnabled(next) || x.items[next].Value != *lb.highlighted {
+					next = s.follow(x.items, *lb.highlighted)
+				}
 			}
 			if next != lb.highlight.GetUntracked() {
 				lb.setHighlight(next, false)
@@ -916,10 +933,26 @@ func drawnField(field func(core.Input) core.Node, in core.Input) core.Node {
 // selectedTitles is a trigger's value: the titles of values' items in
 // values' order, joined by ", "; none while no item is.
 func selectedTitles(items []SelectItem, values []string) core.AccessibilityValue {
-	var titles []string
-	for _, v := range values {
+	if len(values) == 0 {
+		return core.AccessibilityValue{}
+	}
+	if len(values) == 1 {
+		v := values[0]
 		if i := slices.IndexFunc(items, func(it SelectItem) bool { return it.Value == v }); i >= 0 {
-			titles = append(titles, items[i].Title)
+			return core.AccessibilityValue{Text: items[i].Title}
+		}
+		return core.AccessibilityValue{}
+	}
+	byValue := make(map[string]string, len(items))
+	for _, it := range items {
+		if _, exists := byValue[it.Value]; !exists {
+			byValue[it.Value] = it.Title
+		}
+	}
+	titles := make([]string, 0, len(values))
+	for _, v := range values {
+		if title, ok := byValue[v]; ok {
+			titles = append(titles, title)
 		}
 	}
 	return core.AccessibilityValue{Text: strings.Join(titles, ", ")}

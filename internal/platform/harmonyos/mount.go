@@ -609,13 +609,14 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 	case driver.ItemStickyCells:
 		// Each cell's id and the offsets it travels between. The render layer moves it from its frame by driver.StickyShift's signed travel, as Android's runtime does. An animated inset has no value to follow here, so Start already counts it.
 		type cell struct {
-			Cell  driver.NodeID `json:"c"`
-			Start driver.Points `json:"s"`
-			End   driver.Points `json:"e"`
+			Cell   driver.NodeID `json:"c"`
+			Start  driver.Points `json:"s"`
+			End    driver.Points `json:"e"`
+			Pinned bool          `json:"p,omitempty"`
 		}
 		cells := make([]cell, 0, len(it.Sticky()))
 		for _, c := range it.Sticky() {
-			cells = append(cells, cell{Cell: c.Cell, Start: c.Start, End: c.End})
+			cells = append(cells, cell{Cell: c.Cell, Start: c.Start, End: c.End, Pinned: c.Pinned})
 		}
 		if data, err := json.Marshal(cells); err == nil {
 			m.o.op("sticky", it.ID).str(string(data))

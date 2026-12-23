@@ -66,3 +66,23 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	env.CustomCursor = false
 	env.HardwareKeyboard = idiom == driver.IdiomMac || c.hardwareKeyboard
 }
+
+// publishedEnvironment retains the last foreground color scheme while
+// backgrounded: UIKit samples both Light and Dark trait collections when
+// taking app-switcher snapshots, and an asynchronous restyle could otherwise
+// land after UIKit has already switched back.
+func publishedEnvironment(env, previous driver.Environment, hasPrevious bool) driver.Environment {
+	if env.Lifecycle == driver.LifecycleBackground && hasPrevious {
+		env.Dark = previous.Dark
+	}
+	return env
+}
+
+// shouldAnchorActionSheetPopover reports whether an action sheet's
+// UIPopoverPresentationController should be given a sourceView/sourceRect.
+// On iPad and Mac an action sheet is a popover; on iPhone (iOS 26+) UIKit also
+// exposes a popoverPresentationController on action sheets, and anchoring it
+// turns the sheet into a popover that hides its cancel action.
+func shouldAnchorActionSheetPopover(idiom driver.Idiom) bool {
+	return idiom != driver.IdiomPhone
+}

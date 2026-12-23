@@ -10,7 +10,7 @@ import (
 type Permission string
 
 const (
-	// PermissionAccessibility is controlling the computer through the accessibility API, on macOS, which names it Device Control and Data Access from macOS 27.
+	// PermissionAccessibility is controlling the computer through the accessibility API, on macOS, which names it Device Control and Data Access on macOS 27.0–27.2 and System & App Protection Override from macOS 27.3.
 	PermissionAccessibility Permission = driver.PermissionAccessibility
 	// PermissionScreenRecording is capturing the screen and its audio, on macOS, which tells a change only after the app starts again.
 	PermissionScreenRecording Permission = driver.PermissionScreenRecording
@@ -184,7 +184,7 @@ func (p Permission) known() bool {
 
 // PermissionGuideOptions are desktop.GuidePermission's.
 type PermissionGuideOptions struct {
-	// App is the path of the app the user drags into System Settings' list. Empty means this app: its bundle, or its executable outside one, as under nsgo dev, where macOS charges what the app does to the terminal that started it instead. Code under an Access must leave it empty.
+	// App is the path of the app the guide tells the user to allow: dragged into System Settings' list before macOS 27.3, or chosen in its + app picker with the path copied from the guide from macOS 27.3. Empty means this app: its bundle, or its executable outside one, as under nsgo dev, where macOS charges what the app does to the terminal that started it instead. Code under an Access must leave it empty.
 	App string
 	// Name is what the guide calls the app: App's name without its extension when empty.
 	Name string

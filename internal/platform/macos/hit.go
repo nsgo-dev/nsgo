@@ -17,6 +17,13 @@ import (
 // Plain views have no Go hitTest: override, so AppKit's own walk over them
 // stays in C and no view calls Go for each view it tests.
 func rootHitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
+	// AppKit hit-tests views for an in-process AXUIElement client on the
+	// client's background thread while holding its view hierarchy lock (which
+	// the main thread's setFrame: waits for). Never hop to main here; fall
+	// back to AppKit's own hitTest: without touching NSGo's view state.
+	if !apple.IsMainThread() {
+		return apple.SendSuper[objc.ID](self, cmd, p)
+	}
 	v := views[self]
 	if v == nil || v.surface == nil {
 		return self
@@ -52,6 +59,9 @@ func rectContains(r apple.CGRect, p apple.CGPoint) bool {
 // popup is its own window, so AppKit hit-tests its host directly, as it does
 // a surface root (view.rs root_hit serves a surface or a window's root).
 func overlayHostHitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
+	if !apple.IsMainThread() {
+		return apple.SendSuper[objc.ID](self, cmd, p)
+	}
 	var panel *overlayPanel
 	for _, q := range overlayPanels {
 		if q.host == self {

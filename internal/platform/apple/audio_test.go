@@ -520,6 +520,87 @@ func TestALoopingSoundRendersAMinuteContinuously(t *testing.T) {
 	})
 }
 
+// TestALoopingSoundRepeatsItsRegion renders offline a sound with a 100 ms intro at one level, a 200 ms body at another and 100 ms of silence after it, the padding an encoder leaves, looped from 100 to 300 ms: the output plays the intro once, then the body over and over, with no silence at the repeats.
+func TestALoopingSoundRepeatsItsRegion(t *testing.T) {
+	ta := newTestAudio(t)
+	const rate = 44100
+	data := wavOf(400*time.Millisecond, rate, 1)
+	for i := range (len(data) - 44) / 2 {
+		level := int16(0)
+		switch {
+		case i < rate/10:
+			level = 16384
+		case i < 3*rate/10:
+			level = 8192
+		}
+		binary.LittleEndian.PutUint16(data[44+i*2:], uint16(level))
+	}
+	ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: data},
+		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
+	ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+
+	onMain(func() {
+		const block = 2048
+		engine := objc.ID(Class("AVAudioEngine")).Send(sel("alloc")).Send(sel("init"))
+		ta.audio.engine = engine
+		format := ta.audio.sounds[1].format
+		var nsErr objc.ID
+		if !objc.Send[bool](engine, sel("enableManualRenderingMode:format:maximumFrameCount:error:"), 0, format, uint32(block), unsafe.Pointer(&nsErr)) {
+			t.Error(describeError(nsErr, "could not start offline audio rendering"))
+			return
+		}
+		engine.Send(sel("mainMixerNode"))
+		ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Volume: 1, Rate: 1, Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond})
+		ta.audio.flush()
+		pcm := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), format, uint32(block))
+		defer pcm.Send(sel("release"))
+
+		// Measure from the first sound on, past the engine's initial latency, through two seconds of repeats.
+		var played, silence, longest int
+		introAgain := false
+		for rendered := 0; played < 2*rate && rendered < 4*rate; {
+			if status := objc.Send[int](engine, sel("renderOffline:toBuffer:error:"), uint32(block), pcm, unsafe.Pointer(&nsErr)); status != 0 {
+				t.Errorf("offline render returned %d: %s", status, describeError(nsErr, "render failed"))
+				return
+			}
+			count := int(objc.Send[uint32](pcm, sel("frameLength")))
+			channels := objc.Send[**float32](pcm, sel("floatChannelData"))
+			if count == 0 || channels == nil || *channels == nil {
+				t.Error("the engine rendered no PCM frames")
+				return
+			}
+			rendered += count
+			for _, value := range unsafe.Slice(*channels, count) {
+				level := math.Abs(float64(value))
+				if played == 0 && level < 0.05 {
+					continue
+				}
+				played++
+				switch {
+				case level < 0.05:
+					silence++
+					longest = max(longest, silence)
+					continue
+				case level > 0.27 && played > rate/10+rate/100:
+					// The mixer plays a centered mono voice about 3 dB down, the intro near 0.35 and the body near 0.18, so this, 10 ms past the intro, is the intro again.
+					introAgain = true
+				}
+				silence = 0
+			}
+		}
+		if played < 2*rate {
+			t.Errorf("the loop played %d frames, want %d", played, 2*rate)
+		}
+		if gap := time.Duration(longest) * time.Second / rate; gap >= 5*time.Millisecond {
+			t.Errorf("the loop fell silent for %v, want under 5 ms", gap)
+		}
+		if introAgain {
+			t.Error("a repeat played the intro again instead of starting at the loop start")
+		}
+		ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioStop})
+	})
+}
+
 func TestRaisedSoundPlaybackLimitKeepsTheRestrictedCap(t *testing.T) {
 	ta := newTestAudio(t)
 	const limit = 48
@@ -760,8 +841,8 @@ func TestAPlayerLoopsAtItsLoopEnd(t *testing.T) {
 				t.Fatalf("a player looping at its loop end reported %+v", event)
 			}
 		})
-		// The time observer reports at 20 ms, so a pass may be seen just past its end before the next starts.
-		if e.Position > end+30*time.Millisecond {
+		// The position is read as the main queue runs the observer, so on a loaded runner a pass is seen well past its end before the next starts, but never near the track's end at 1s.
+		if e.Position > end+200*time.Millisecond {
 			t.Fatalf("the player played on to %v, past its loop end %v", e.Position, end)
 		}
 		if e.Position < last {

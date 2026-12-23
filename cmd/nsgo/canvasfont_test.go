@@ -7,9 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestWebCanvasFontArrival(t *testing.T) {
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds and runs a canvas font test in a browser")
 	}

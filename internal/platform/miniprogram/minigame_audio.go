@@ -112,10 +112,12 @@ type gameVoice struct {
 	ended                        js.Func
 	volume, rate, pan            float32
 	loop                         bool
-	startedAt, offset            float64
-	pendingDelay                 float64
-	paused                       bool
-	restricted                   bool
+	// loopStart and loopEnd are the region a looping voice repeats, in seconds of its buffer.
+	loopStart, loopEnd float64
+	startedAt, offset  float64
+	pendingDelay       float64
+	paused             bool
+	restricted         bool
 }
 
 // gameAssetFinder is what players need of gameAssets: a resource's package path, and its subpackage loaded before the player's src names it.
@@ -541,15 +543,14 @@ func (a *gameAudio) play(id uint32, r *driver.AudioRequest) {
 		a.endVoice(a.voices[evict], true)
 	}
 	source, gain := a.output.Call("createBufferSource"), a.output.Call("createGain")
-	source.Set("buffer", sound.buffer)
-	source.Set("loop", r.Loop)
-	source.Get("playbackRate").Set("value", r.Rate)
-	gain.Get("gain").Set("value", r.Volume)
-	source.Call("connect", gain)
 	voice := &gameVoice{
 		sound: id, playback: r.Playback, buffer: sound.buffer, source: source, gain: gain,
 		volume: r.Volume, rate: r.Rate, pan: r.Pan, loop: r.Loop, restricted: r.Restricted,
 	}
+	voice.loopStart, voice.loopEnd = gameLoopRegion(sound.buffer, r.LoopStart, r.LoopEnd)
+	voice.setSource(source)
+	gain.Get("gain").Set("value", r.Volume)
+	source.Call("connect", gain)
 	dest := a.destination()
 	// A host without StereoPannerNode plays every voice centered.
 	if a.output.Get("createStereoPanner").Type() == js.TypeFunction {
@@ -608,6 +609,27 @@ func (a *gameAudio) outputLatency() time.Duration {
 	return audioTime(js.ValueOf(seconds))
 }
 
+// gameLoopRegion is the region of buffer a looping voice repeats, in seconds: from start to end as driver.AudioLoopFrames keeps them inside it.
+func gameLoopRegion(buffer js.Value, start, end time.Duration) (float64, float64) {
+	rate := buffer.Get("sampleRate").Float()
+	if !(rate > 0) {
+		return 0, buffer.Get("duration").Float()
+	}
+	from, to := driver.AudioLoopFrames(start, end, buffer.Get("length").Int(), int(rate))
+	return float64(from) / rate, float64(to) / rate
+}
+
+// setSource plays the voice's buffer on source, a new buffer source node, repeating its region when it loops; the region is set whole, as a loopStart with a loopEnd of 0 loops the whole buffer from 0.
+func (v *gameVoice) setSource(source js.Value) {
+	source.Set("buffer", v.buffer)
+	source.Set("loop", v.loop)
+	if v.loop {
+		source.Set("loopStart", v.loopStart)
+		source.Set("loopEnd", v.loopEnd)
+	}
+	source.Get("playbackRate").Set("value", v.rate)
+}
+
 func (v *gameVoice) offsetAt(now float64) float64 {
 	if v.paused || now <= v.startedAt {
 		return v.offset
@@ -618,7 +640,7 @@ func (v *gameVoice) offsetAt(now float64) float64 {
 		return pos
 	}
 	if v.loop {
-		return math.Mod(pos, dur)
+		return driver.AudioLoopAt(pos, v.loopStart, v.loopEnd)
 	}
 	return min(pos, dur)
 }
@@ -656,9 +678,7 @@ func (a *gameAudio) resumeVoice(voice *gameVoice) {
 		return
 	}
 	source := a.output.Call("createBufferSource")
-	source.Set("buffer", voice.buffer)
-	source.Set("loop", voice.loop)
-	source.Get("playbackRate").Set("value", voice.rate)
+	voice.setSource(source)
 	source.Call("connect", voice.gain)
 	voice.source = source
 	voice.paused = false

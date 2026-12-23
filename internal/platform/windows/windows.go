@@ -508,6 +508,9 @@ type window struct {
 	rtl bool
 	// damage is what the next frame draws again (damage.go).
 	damage damage
+	// swapRetry tracks per-window bounded backoff retries for recoverable
+	// transient swap-chain setup, resize, draw, and present failures.
+	swapRetry swapRetryState
 	// hud is the performance panel, when the app shows one (perf.go).
 	hud *hud
 	// embedded is set for a host's child window (NewView): the host owns
@@ -591,7 +594,10 @@ type window struct {
 	popupChoice *uint32
 	// popupShown are the items of the context menu tracking.
 	popupShown []driver.MenuEntry
-	trays      map[uint32]*trayIcon
+	// trayOpen tracks the tray popup menu currently inside TrackPopupMenuEx so
+	// live ItemTrayMenu updates refresh its labels, states, and command IDs in place.
+	trayOpen *openTrayMenu
+	trays    map[uint32]*trayIcon
 	// trayID links a hidden drawn-icon surface to its root's notification icon.
 	trayID          uint32
 	trayDrawPending bool
@@ -610,7 +616,10 @@ type window struct {
 	keyMatcher       driver.KeyMatcher
 	hotKeys          map[uint32]struct{} // the registered global shortcuts
 	animating        []*view
+	hiddenKeyframes  map[*view]bool
 	ticking          bool
+	animDeadlineOn   bool
+	animDeadlineAt   time.Duration
 	clock            *frameClock // made as it first ticks
 	// The engine goroutine sets frameWanted when the app needs a display
 	// frame. A clock already at fullRate serves it without a window message.
@@ -1839,6 +1848,17 @@ func (w *window) apply(b *driver.MountBatch) {
 	compact := func(p *view) {
 		p.children = slices.DeleteFunc(p.children, func(c *view) bool { return c.parent != p })
 	}
+	wasSuppressed := w.animator.Running() && !w.animatorWantsFrames()
+	preStepped := false
+	if wasSuppressed {
+		for i := range b.Items {
+			if b.Items[i].Kind == driver.ItemAnimation {
+				w.animator.Step(w.clockAt(time.Now()))
+				preStepped = true
+				break
+			}
+		}
+	}
 	for i := range b.Items {
 		it := &b.Items[i]
 		// An exit animation records the departing view's current sibling index.
@@ -2059,7 +2079,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemTrayMenu:
 			if fn, ok := winTrayMenu.Get(); ok {
-				fn(w, it.Tray().ID, it.Menu(), it.Count)
+				tm := it.TrayMenu()
+				fn(w, it.Tray().ID, it.Menu(), it.Count, tm != nil && tm.Update)
 			}
 			continue
 		case driver.ItemCursorPoint:
@@ -2382,12 +2403,15 @@ func (w *window) apply(b *driver.MountBatch) {
 			if v.scrollConfig().HideIndicator {
 				v.barAlpha = 0
 				w.redrawView(v)
-			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin {
+			} else if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin ||
+				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge {
 				w.redrawView(v)
 			}
 			w.configureScrollZoom(v, oldCfg)
 			if to != v.offset {
 				w.moveOffset(v, to)
+			} else {
+				w.pinSticky(v)
 			}
 			w.refreshChanged(v)
 			rescroll = append(rescroll, v) // insets change the offsets
@@ -2482,8 +2506,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			w.interruptScroll(v)
 			if it.Animated {
 				w.scrollAnimated(v, it.Point)
-			} else {
-				w.scrollTo(v, it.Point)
+			} else if w.scrollTo(v, it.Point) {
+				w.restScroll(v)
 			}
 		case driver.ItemZoomTo:
 			w.zoomTo(v, it.Zoom(), it.Animated)
@@ -2497,8 +2521,17 @@ func (w *window) apply(b *driver.MountBatch) {
 	w.root = b.Root
 	w.uiaMounting = false
 	w.appear(lb)
+	w.animator.InvalidateVisibility()
+	if wasSuppressed && w.animatorWantsFrames() {
+		if !preStepped {
+			w.animator.Step(w.clockAt(time.Now()))
+		}
+		w.animator.MarkBoundDirty()
+	}
+	w.wakeHiddenKeyframes()
 	// Bindings change with the batch's views.
 	w.animatedChanged()
+	w.updateClock()
 	w.updateDrop()
 	for _, v := range rescroll {
 		// Late commits retain the refresh room even after its animation ends.
@@ -3107,6 +3140,7 @@ func (w *window) pressBar(at driver.Point) bool {
 	w.interruptScroll(v)
 	w.scrollEvent(v, driver.EventScrollDragStart)
 	setCapture.Call(w.hwnd)
+	w.refreshCursor()
 	w.dragBar(at)
 	return true
 }
@@ -3559,8 +3593,15 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.mouseLeft()
 		return 0
 	case wmSetCursor:
-		if lParam&0xffff == htClientArea && w.fullscreenVideo == nil && !w.captionButtonUnderCursor() && (w.hostedCursor() || w.fieldCursor() || w.viewCursor()) {
-			return 1
+		if lParam&0xffff == htClientArea && w.fullscreenVideo == nil && !w.captionButtonUnderCursor() {
+			if w.barDrag != nil {
+				arrow, _, _ := loadCursorW.Call(0, idcArrow)
+				setCursor.Call(arrow)
+				return 1
+			}
+			if w.hostedCursor() || w.fieldCursor() || w.viewCursor() {
+				return 1
+			}
 		}
 	case wmImeSetContext, wmImeStartComposition, wmImeComposition, wmImeEndComposition, wmImeChar, wmImeNotify, wmImeRequest:
 		if r, ok := w.ime(message, wParam, lParam); ok {
@@ -3691,8 +3732,13 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmActivate:
 		if wParam&0xffff == 0 {
-			// WA_INACTIVE: a click under way ends.
+			// WA_INACTIVE: a click under way ends, and activating another
+			// window (same app or another app) dismisses this window's overlay
+			// popups unless the newly active window is one of its own popups.
 			w.aux.Cancel()
+			if !w.isOwnPopup(lParam) {
+				w.pressBeyond()
+			}
 		}
 		if w.engine != nil {
 			w.post(w.reportFrameWindow)
@@ -3702,8 +3748,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			fn(w, lParam)
 		}
 	case wmActivateApp:
-		if wParam == 0 {
-			// Another app took the foreground: a press beyond the overlays.
+		if wParam == 0 && w.embedded {
+			// Top-level windows already receive WM_ACTIVATE(WA_INACTIVE) on
+			// app switch; keep WM_ACTIVATEAPP dismissal for embedded surfaces
+			// only so top-level windows never fire pressBeyond twice.
 			w.pressBeyond()
 		}
 		if wParam == 0 && lockedPointer.owner != nil {
@@ -3732,8 +3780,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.syncEmbeddedRoot()
 		}
 	case wmShowWindow:
-		if wParam == 0 && w.visible {
-			w.cancelPanelFrame()
+		if wParam == 0 {
+			w.cancelSwapRetry()
+			if w.visible {
+				w.cancelPanelFrame()
+			}
 		}
 		if w.embedded {
 			w.syncEmbeddedRoot()
@@ -3746,6 +3797,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 	case wmSize:
 		if wParam == sizeMinimized {
+			w.cancelSwapRetry()
 			w.cancelPanelFrame()
 		}
 		w.post(w.syncOwnedVisibility)
@@ -4017,6 +4069,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.passAround()
 		case deviceLostTimer:
 			w.onDeviceLostTimer()
+		case animDeadlineTimer:
+			w.onAnimDeadline()
+		case swapRetryTimer:
+			w.onSwapRetryTimer()
 		default:
 			w.richEditTimer(wParam)
 		}
@@ -4045,6 +4101,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 		if wParam == vkTab && !keyDown(vkControl) && !keyDown(vkMenu) && w.tab(keyDown(vkShift)) {
+			return 0
+		}
+		if w.focusedField() == nil && w.focusedWeb() == nil && w.keyScroll(wParam, lParam) {
 			return 0
 		}
 	case wmChar:
@@ -4341,6 +4400,7 @@ func (w *window) onDestroy(hwnd uintptr) {
 	if hwnd != 0 {
 		delete(windows, hwnd)
 	}
+	w.cancelSwapRetry()
 	w.cancelDeviceLostTimer(hwnd)
 	w.hwnd = 0
 	if len(windows) == 0 {

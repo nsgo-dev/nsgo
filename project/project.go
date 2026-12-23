@@ -851,6 +851,10 @@ type WindowsStoreConfig struct {
 // LinuxConfig is nsgo.yaml's linux section.
 type LinuxConfig struct {
 	Categories []string `yaml:"categories"`
+	// Desktop holds extra freedesktop Desktop Entry keys emitted in the app's
+	// [Desktop Entry] group across staged, deb, Arch, AppImage and Flatpak
+	// packages, excluding keys NSGo manages itself.
+	Desktop map[string]string `yaml:"desktop"`
 	// Packages are the installer formats the Linux package writes: deb,
 	// arch and appimage. Omitted, it writes all of them.
 	Packages       []string  `yaml:"packages"`
@@ -1188,6 +1192,9 @@ func (c *Config) Validate() error {
 	if c.Dev.Target == "" {
 		c.Dev.Target = "native"
 	}
+	if dev := targets.DevNames(); !slices.Contains(dev, c.Dev.Target) {
+		return fmt.Errorf("nsgo.yaml: dev.target is %q; use %s", c.Dev.Target, strings.Join(dev, ", "))
+	}
 	if c.Build.Output == "" {
 		c.Build.Output = "dist"
 	}
@@ -1316,6 +1323,9 @@ func (c *Config) Validate() error {
 		}
 	}
 	if err := c.validateLinuxCategories(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
+	if err := ValidateLinuxDesktop(c.Linux.Desktop); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	if c.Linux.Share != "" {

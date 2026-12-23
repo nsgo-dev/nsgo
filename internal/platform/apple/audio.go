@@ -933,6 +933,7 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 	}
 	buffer, format := s.buffer, s.format
 	rate, volume, pan, loop, startAt := r.Rate, r.Volume, r.Pan, r.Loop, r.StartAt
+	loopStart, loopEnd := r.LoopStart, r.LoopEnd
 	if a.mono {
 		pan = 0
 	}
@@ -962,13 +963,23 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 				}
 			})
 		})
-		// A looping buffer completes only as the node stops, after finishVoice has let its playback go.
+		// A looping buffer completes only as the node stops, after finishVoice has let its playback go. A loop over a region plays its intro once first, which the node plays on into the loop without a gap.
 		const loops, playedBack = 1, 2 // AVAudioPlayerNodeBufferLoops, AVAudioPlayerNodeCompletionDataPlayedBack
-		options := uint(0)
+		schedule := sel("scheduleBuffer:atTime:options:completionCallbackType:completionHandler:")
+		options, played := uint(0), buffer
 		if loop {
 			options = loops
+			var intro objc.ID
+			intro, played = loopBuffers(buffer, loopStart, loopEnd)
+			if intro != 0 {
+				v.player.Send(schedule, intro, objc.ID(0), uint(0), playedBack, objc.ID(0))
+				intro.Send(sel("release"))
+			}
 		}
-		v.player.Send(sel("scheduleBuffer:atTime:options:completionCallbackType:completionHandler:"), buffer, objc.ID(0), options, playedBack, completed)
+		v.player.Send(schedule, played, objc.ID(0), options, playedBack, completed)
+		if played != buffer {
+			played.Send(sel("release"))
+		}
 		completed.Release()
 		// A drained player still plays, and plays the buffer at once.
 		if at := scheduledAudioTime(startAt); at != 0 {
@@ -977,6 +988,53 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 			v.player.Send(sel("play"))
 		}
 	})
+}
+
+// loopBuffers are what a voice schedules to loop buffer from start to end, as driver.AudioLoopFrames keeps them inside it: intro, the frames before the loop, played once, 0 when the loop starts at the start, and the loop, buffer itself when it is the whole buffer. Those it makes are copies for the caller to release once scheduled, as the player node keeps what it schedules; one it cannot make loops the whole buffer.
+func loopBuffers(buffer objc.ID, start, end time.Duration) (intro, loop objc.ID) {
+	total := int(objc.Send[uint32](buffer, sel("frameLength")))
+	rate := objc.Send[float64](buffer.Send(sel("format")), sel("sampleRate"))
+	from, to := driver.AudioLoopFrames(start, end, total, int(rate))
+	if from == 0 && to == total {
+		return 0, buffer
+	}
+	if loop = pcmFrames(buffer, from, to); loop == 0 {
+		return 0, buffer
+	}
+	if from > 0 {
+		if intro = pcmFrames(buffer, 0, from); intro == 0 {
+			loop.Send(sel("release"))
+			return 0, buffer
+		}
+	}
+	return intro, loop
+}
+
+// pcmFrames is a new float buffer, retained, holding frames from to to of buffer, or 0 when it cannot make one.
+func pcmFrames(buffer objc.ID, from, to int) objc.ID {
+	format := buffer.Send(sel("format"))
+	out := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), format, uint32(to-from))
+	if out == 0 {
+		return 0
+	}
+	out.Send(sel("setFrameLength:"), uint32(to-from))
+	// A deinterleaved buffer has a pointer for each channel, an interleaved one a single pointer to frames of every channel; stride is the floats from one frame to the next.
+	channels := int(objc.Send[uint32](format, sel("channelCount")))
+	if objc.Send[bool](format, sel("isInterleaved")) {
+		channels = 1
+	}
+	stride := int(objc.Send[uint](buffer, sel("stride")))
+	total := int(objc.Send[uint32](buffer, sel("frameLength")))
+	srcData, dstData := objc.Send[**float32](buffer, sel("floatChannelData")), objc.Send[**float32](out, sel("floatChannelData"))
+	if srcData == nil || dstData == nil {
+		out.Send(sel("release"))
+		return 0
+	}
+	src, dst := unsafe.Slice(srcData, channels), unsafe.Slice(dstData, channels)
+	for c := range channels {
+		copy(unsafe.Slice(dst[c], (to-from)*stride), unsafe.Slice(src[c], total*stride)[from*stride:to*stride])
+	}
+	return out
 }
 
 func (a *Audio) controlPlayback(id uint32, r *driver.AudioRequest) {

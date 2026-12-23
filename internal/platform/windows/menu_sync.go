@@ -235,6 +235,42 @@ func releaseWinMenuItem(ops winMenuOps, it *winMenuItem) {
 	releaseWinMenuTree(ops, it.children)
 }
 
+// trayMenuShape encodes the structural shape of items as buildWinMenuTree laid
+// them out: command items (0) and submenu start/end markers (1/2) in order,
+// ignoring separators because open tray menu updates address items by command ID.
+func trayMenuShape(items []winMenuItem) []uint8 {
+	var out []uint8
+	var walk func([]winMenuItem)
+	walk = func(list []winMenuItem) {
+		for i := range list {
+			switch list[i].kind {
+			case winMenuSeparator:
+			case winMenuCommand:
+				out = append(out, 0)
+			case winMenuSubmenu:
+				out = append(out, 1)
+				walk(list[i].children)
+				out = append(out, 2)
+			}
+		}
+	}
+	walk(items)
+	return out
+}
+
+// trayMenuCommands appends every command item in items in the exact order
+// buildWinMenuTree assigned command IDs (1..N).
+func trayMenuCommands(items []winMenuItem, out *[]*winMenuItem) {
+	for i := range items {
+		switch items[i].kind {
+		case winMenuCommand:
+			*out = append(*out, &items[i])
+		case winMenuSubmenu:
+			trayMenuCommands(items[i].children, out)
+		}
+	}
+}
+
 // shortcutLabel shows a normalized shortcut as Windows' menus do, such as "Ctrl+Shift+N".
 func shortcutLabel(key string) string {
 	mods, name := driver.SplitKeyStroke(key)

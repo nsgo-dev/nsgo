@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -17,8 +15,8 @@ import (
 // Applications link: macos.dmg_background, whose size in points sizes the
 // window, else a built-in one, an arrow from the app to Applications that
 // says what to do without words. A Retina screen shows the picture's @2x
-// twin when there is one: tiffutil, which macOS ships, joins both into a
-// TIFF, as Finder picks the resolution from its pages.
+// twin when there is one: encodeHiDPITIFF joins both into a two-IFD TIFF in
+// pure Go, as Finder picks the resolution from its pages.
 
 // dmgDefaultWidth and dmgDefaultHeight size the window with the built-in
 // picture.
@@ -32,8 +30,8 @@ type dmgPicture struct {
 	width, height int
 }
 
-// dmgBackground makes the disk image's background picture in work.
-func dmgBackground(ctx context.Context, p *project, work string) (*dmgPicture, error) {
+// dmgBackground builds the disk image's background picture in memory.
+func dmgBackground(p *project) (*dmgPicture, error) {
 	if path := p.MacOS.DMGBackground; path != "" {
 		img, err := readPNG(path)
 		if err != nil {
@@ -54,35 +52,14 @@ func dmgBackground(ctx context.Context, p *project, work string) (*dmgPicture, e
 			return nil, fmt.Errorf("macos.dmg_background: %s is %dx%d, not twice %s's %dx%d", rel(hidpi), b2.Dx(), b2.Dy(), rel(path), b.Dx(), b.Dy())
 		}
 		pic.name = "background.tiff"
-		pic.data, err = joinHiDPI(ctx, work, path, hidpi)
+		pic.data, err = encodeHiDPITIFF(img, img2)
 		return pic, err
 	}
 	l := layoutFor(dmgDefaultWidth, dmgDefaultHeight)
 	pic := &dmgPicture{name: "background.tiff", width: l.Width, height: l.Height}
-	var paths []string
-	for _, scale := range []int{1, 2} {
-		path := filepath.Join(work, fmt.Sprintf("background-%dx.png", scale))
-		var b bytes.Buffer
-		if err := bestPNGEncoder.Encode(&b, arrowBackground(l, scale)); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
-			return nil, err
-		}
-		paths = append(paths, path)
-	}
 	var err error
-	pic.data, err = joinHiDPI(ctx, work, paths[0], paths[1])
+	pic.data, err = encodeHiDPITIFF(arrowBackground(l, 1), arrowBackground(l, 2))
 	return pic, err
-}
-
-// joinHiDPI joins a picture and its @2x twin into one TIFF.
-func joinHiDPI(ctx context.Context, work, path, hidpi string) ([]byte, error) {
-	out := filepath.Join(work, "background.tiff")
-	if err := run(ctx, "tiffutil", "-cathidpicheck", path, hidpi, "-out", out); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(out)
 }
 
 // readPNG decodes a PNG.

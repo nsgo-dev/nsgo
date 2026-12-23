@@ -30,7 +30,7 @@ func TestSteamBuildChannel(t *testing.T) {
 		{"linux", "amd64", "linux_x64", true},
 		{"android", "arm64", "android_arm64", false},
 	} {
-		env := []string{"GOOS=" + tc.goos, "GOARCH=" + tc.arch, "GOFLAGS="}
+		env := []string{"GOOS=" + tc.goos, "GOARCH=" + tc.arch, "GOFLAGS=" + goFlagsWith()}
 		tags, err := goTags(t.Context(), p, env)
 		if err != nil {
 			t.Fatal(err)

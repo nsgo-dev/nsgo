@@ -628,6 +628,7 @@ func (s *surface) pressScrolls(event objc.ID) bool {
 		if v.grabsThumb(at) {
 			s.thumb = &thumbDrag{view: v, from: at}
 			v.thumbBegin()
+			s.updateCursor(0, 0, loc, true)
 			return true
 		}
 	}
@@ -657,6 +658,7 @@ func (s *surface) releaseScrolls() bool {
 		if s.alive(d.view) {
 			d.view.thumbEnd()
 		}
+		s.pickHere()
 		return true
 	}
 	caught := s.caught

@@ -35,6 +35,7 @@ build:
 # single_instance: strict      # dev builds also claim the single-instance lock (quitting without handoff beside a running copy), startup refuses without the lock, and nsgo dev stops the old process before reloading
 # apple: { info: { NSCameraUsageDescription: Scans receipts. } }
 # linux: { share: packaging/share, packages: [deb, arch, appimage] }  # files installed under /usr/share and Linux package formats to build (default: all three)
+# linux: { desktop: { DBusActivatable: "true", Implements: org.freedesktop.Terminal1, X-TerminalArgExec: "-e" } }  # extra freedesktop Desktop Entry keys emitted across staged, deb, Arch, AppImage and Flatpak .desktop files
 # commands: [{ name: hello-cli, package: ./cmd/hello-cli }]  # command-line programs the desktop packages ship beside the app; windows: { path: true } puts them on Path
 # windows: { before_uninstall: [--restore] }  # the uninstaller runs <name>.exe --restore before it removes the app
 # windows: { remove_on_uninstall: [cache/pages] }  # opt in to deleting named files or subtrees under %APPDATA%\<id> on uninstall
@@ -67,6 +68,7 @@ nsgo build -release-notes notes.md -release-notes zh-Hans=notes.zh-Hans.md  # th
 nsgo licenses -o notices.txt       # the third-party notices build embeds, without building
 nsgo licenses -overlay DIR         # DIR/zz_nsgo_notices.go + overlay.json, for plain go build -overlay
                                    # nsgo-vendor.yaml in hand-copied code attributes it in the notices
+nsgo package -target macos_arm64 -from App.app  # pure-Go mountless DMG on macOS, Linux or Windows; keeps App.app and its signature untouched
 nsgo package -target windows_x64 -from DIR  # the Windows setup for an app built without nsgo build, such as by Nix; sign.* signs a copy of DIR's programs
 ```
 
@@ -84,7 +86,7 @@ Keep secrets out of `resources/` and `mobile.asset_packs`: packaging skips dotfi
 
 The Windows setup and uninstaller quit a running app through a forced quit (`q.Forced()`), so undo system changes in `OnQuit` or `Cleanup`; for an app that crashed or is not running, set `windows.before_uninstall` to the arguments the uninstaller runs it with, and handle them in `main` before `nsgo.Run` within 10 seconds. [Quit and uninstall on Windows](https://nsgo.dev/docs/building/installers.md#quit-and-uninstall-on-windows)
 
-On a headless Mac, set `build.skip_installers: [macos]` or pass `-skip-installers=macos` to keep the signed `.app` and build the other desktop installers without mounting a DMG. Set top-level `package` in `nsgo.yaml` to override `PackageSlug` (installer filenames, `.deb`/Arch package names, `/opt/<slug>` and `/usr/bin/<slug>`) when `name` has no ASCII words or collides with a `commands` entry. [Installers](https://nsgo.dev/docs/building/installers.md)
+Set `build.skip_installers: [macos]` or pass `-skip-installers=macos` to skip installers for one desktop system while keeping the built app bundle. Set top-level `package` in `nsgo.yaml` to override `PackageSlug` (installer filenames, `.deb`/Arch package names, `/opt/<slug>` and `/usr/bin/<slug>`) when `name` has no ASCII words or collides with a `commands` entry. [Installers](https://nsgo.dev/docs/building/installers.md)
 
 Use the raw Git tag prefix in `release.tag_prefix`; generated install scripts encode it for GitHub download URLs. [GitHub releases](https://nsgo.dev/docs/building/publishing.md#publish-on-github)
 

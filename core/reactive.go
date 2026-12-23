@@ -415,6 +415,8 @@ type runtime struct {
 	speaking *utterance
 	// audio is the engine's sounds and players, made with the first.
 	audio *audioState
+	// audioMono mixes sounds, players and pull PCM outputs down to mono across the engine.
+	audioMono atomic.Bool
 	// Now Playing is shared by every surface of the app.
 	nowPlaying    *driver.NowPlayingUpdate
 	mediaHandlers []*mediaHandler

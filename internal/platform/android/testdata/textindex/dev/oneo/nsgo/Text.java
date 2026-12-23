@@ -9,7 +9,7 @@ final class Text {
     static final class Decoration {
         int color, style, shift;
         boolean underline, strike, autoUnder;
-        float thickness, under, through, sizePx;
+        float thickness, under, through, sizePx, density = 1f;
     }
 
     static final class Background {

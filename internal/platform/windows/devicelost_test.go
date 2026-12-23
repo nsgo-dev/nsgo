@@ -70,6 +70,12 @@ func saveDeviceLostGlobals(t *testing.T) {
 	origSetTimer := setTimerFn
 	origKillTimer := killTimerFn
 	origInvalidate := invalidateRectFn
+	origGetClientRect := getClientRectFn
+	origPaintable := isWindowPaintableFn
+	origDevices := devicesFn
+	origNewSwap := newSwapChainFn
+	origResizeSwap := resizeSwapChainFn
+	origTargetBitmap := targetBitmapFn
 	origNow := deviceLostNowFn
 	origDeviceLost := deviceLostFn
 	origGPU := gpus.Load()
@@ -84,6 +90,12 @@ func saveDeviceLostGlobals(t *testing.T) {
 		setTimerFn = origSetTimer
 		killTimerFn = origKillTimer
 		invalidateRectFn = origInvalidate
+		getClientRectFn = origGetClientRect
+		isWindowPaintableFn = origPaintable
+		devicesFn = origDevices
+		newSwapChainFn = origNewSwap
+		resizeSwapChainFn = origResizeSwap
+		targetBitmapFn = origTargetBitmap
 		deviceLostNowFn = origNow
 		deviceLostFn = origDeviceLost
 		gpus.Store(origGPU)
@@ -491,5 +503,131 @@ func TestDeviceLostTimerCleanupAndTransferOnDestroy(t *testing.T) {
 	}
 	if gfxRecovery != (deviceLostBackoff{}) {
 		t.Fatalf("after last window closed, gfxRecovery = %+v, want zero value", gfxRecovery)
+	}
+}
+
+func TestSwapChainSetupFailuresBoundedRetryAndPermanentStop(t *testing.T) {
+	saveDeviceLostGlobals(t)
+
+	var sets [][3]uintptr
+	var kills [][2]uintptr
+	var invalidated []uintptr
+	deviceLostCalls := 0
+	paintable := true
+
+	getClientRectFn = func(uintptr) rect { return rect{Right: 320, Bottom: 200} }
+	isWindowPaintableFn = func(uintptr) bool { return paintable }
+	setTimerFn = func(hwnd, id, elapse uintptr) uintptr {
+		sets = append(sets, [3]uintptr{hwnd, id, elapse})
+		return 1
+	}
+	killTimerFn = func(hwnd, id uintptr) {
+		kills = append(kills, [2]uintptr{hwnd, id})
+	}
+	invalidateRectFn = func(hwnd uintptr) {
+		invalidated = append(invalidated, hwnd)
+	}
+	deviceLostFn = func() {
+		deviceLostCalls++
+		deviceLost()
+	}
+
+	g := &gfx{}
+	mainGfx = g
+	devicesFn = func() (*gfx, error) { return g, nil }
+
+	w := &window{hwnd: 100, primary: true, scale: 1}
+	windows[w.hwnd] = w
+
+	// 1. Permanent error on newSwapChain stops immediately with no timer or device teardown.
+	newSwapChainFn = func(*gfx, uintptr, uint32, uint32, bool) (*swapChain, error) {
+		return nil, hrError{what: "no swap chain", hr: 0x80004005} // E_FAIL
+	}
+	w.frame()
+	if w.swapRetry.armed || w.swapRetry.attempts != 0 || len(sets) != 0 || len(invalidated) != 0 || deviceLostCalls != 0 {
+		t.Fatalf("permanent error armed retry or tore down device: retry=%+v sets=%v inv=%v lost=%d",
+			w.swapRetry, sets, invalidated, deviceLostCalls)
+	}
+
+	// 2. Transient error on newSwapChain uses 0ms immediate retry then bounded SetTimer backoff
+	// without tearing down the shared D3D device, and stops cleanly when exhausted.
+	newSwapChainFn = func(*gfx, uintptr, uint32, uint32, bool) (*swapChain, error) {
+		return nil, hrError{what: "no swap chain", hr: dxgiHRErrNotCurrentlyAvailable}
+	}
+	// Attempt 0: immediate 0ms invalidate, no timer.
+	w.frame()
+	if w.swapRetry.attempts != 1 || !w.swapRetry.armed || w.swapRetry.pending || len(sets) != 0 || !slices.Equal(invalidated, []uintptr{100}) {
+		t.Fatalf("attempt 0 state: retry=%+v sets=%v inv=%v", w.swapRetry, sets, invalidated)
+	}
+	// Attempts 1..len-1: SetTimer with swapRetryDelays[1..].
+	for i := 1; i < len(swapRetryDelays); i++ {
+		invalidated = nil
+		w.frame()
+		if !w.swapRetry.pending || w.swapRetry.attempts != i+1 {
+			t.Fatalf("attempt %d: retry=%+v", i, w.swapRetry)
+		}
+		wantMs := uintptr(swapRetryDelays[i].Milliseconds())
+		if got := sets[len(sets)-1]; got != [3]uintptr{100, swapRetryTimer, wantMs} {
+			t.Fatalf("attempt %d: SetTimer = %v, want [100 %d %d]", i, got, swapRetryTimer, wantMs)
+		}
+		// Stray WM_PAINT while timer is pending must not re-enter setup.
+		w.frame()
+		if w.swapRetry.attempts != i+1 {
+			t.Fatalf("attempt %d: stray frame() advanced retry counter to %d", i, w.swapRetry.attempts)
+		}
+		// Firing swapRetryTimer kills timer and invalidates window for next attempt.
+		w.onSwapRetryTimer()
+		if !slices.Equal(invalidated, []uintptr{100}) {
+			t.Fatalf("attempt %d: onSwapRetryTimer did not invalidate", i)
+		}
+	}
+	// Exhausted: next failure neither invalidates nor arms another timer.
+	setsBefore := len(sets)
+	invalidated = nil
+	w.frame()
+	if w.swapRetry.armed || len(sets) != setsBefore || len(invalidated) != 0 || deviceLostCalls != 0 {
+		t.Fatalf("exhausted budget kept retrying: retry=%+v sets=%v inv=%v lost=%d",
+			w.swapRetry, sets[setsBefore:], invalidated, deviceLostCalls)
+	}
+
+	// 3. Fresh damage resets the retry budget; hiding/cancelling kills an armed timer.
+	w.redrawAll()
+	if w.swapRetry.attempts != 0 {
+		t.Fatalf("fresh damage did not reset retry attempts: %d", w.swapRetry.attempts)
+	}
+	w.frame() // attempt 0 (0ms)
+	w.frame() // attempt 1 (50ms timer armed)
+	kills = nil
+	w.cancelSwapRetry()
+	if w.swapRetry.armed || w.swapRetry.attempts != 0 || !slices.Equal(kills, [][2]uintptr{{100, swapRetryTimer}}) {
+		t.Fatalf("cancelSwapRetry: retry=%+v kills=%v", w.swapRetry, kills)
+	}
+
+	// 4. Transient resize failure drops broken swap chain and retries without device loss;
+	// device-loss resize failure tears down the device.
+	var log []string
+	_, fakeSwapObj := newFakeLostCOM("w1.swap", &log)
+	w.swap = &swapChain{swap: fakeSwapObj, width: 100, height: 100, generation: gfxGeneration}
+	resizeSwapChainFn = func(*swapChain, uint32, uint32) error {
+		return hrError{what: "resize", hr: dxgiHRErrModeChangeInProgress}
+	}
+	invalidated = nil
+	w.frame()
+	if w.swap != nil || deviceLostCalls != 0 || !w.swapRetry.armed || !slices.Equal(invalidated, []uintptr{100}) {
+		t.Fatalf("transient resize: swap=%v lost=%d retry=%+v inv=%v", w.swap, deviceLostCalls, w.swapRetry, invalidated)
+	}
+
+	// Device-loss on targetBitmap triggers full device teardown via lostHR.
+	_, fakeSwapObj2 := newFakeLostCOM("w1.swap2", &log)
+	w.swap = &swapChain{swap: fakeSwapObj2, width: 320, height: 200, generation: gfxGeneration, drawn: true}
+	w.damage.whole = true
+	w.cancelSwapRetry()
+	resizeSwapChainFn = func(*swapChain, uint32, uint32) error { return nil }
+	targetBitmapFn = func(*swapChain, *gfx, float32) (*comObject, error) {
+		return nil, hrError{what: "no back buffer", hr: dxgiHRErrDeviceRemoved}
+	}
+	w.frame()
+	if deviceLostCalls != 1 || w.swap != nil || mainGfx != nil {
+		t.Fatalf("device-loss targetBitmap: lost=%d swap=%v mainGfx=%v", deviceLostCalls, w.swap, mainGfx)
 	}
 }

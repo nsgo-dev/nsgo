@@ -461,8 +461,9 @@ func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 	w.flags(p.SelectionArea)
 	w.byte(byte(p.Selectable))
 	w.u32(uint32(p.SelectionColor.SelectionHighlight(highlightTint)))
-	// WheelNotchesOnly takes the byte's free bit 2, which a runtime that predates it ignores, taking a touchpad's scrolls as before.
-	w.flags(p.Invalid, p.LabelPress, p.WheelNotchesOnly)
+	// WheelNotchesOnly takes bit 2 and ContinuesText takes bit 3 of this byte;
+	// runtimes predating either ignore the bit.
+	w.flags(p.Invalid, p.LabelPress, p.WheelNotchesOnly, p.ContinuesText)
 	w.u32(uint32(p.LabelFor))
 	var labels []driver.NodeID
 	if p.LabelledBy != nil {
@@ -946,6 +947,9 @@ const capAlertInput = 32
 // capAccessibilityDocument is the seventh capability byte's bit for a runtime that reads a custom editor's document after ActiveDescendant and Controls (writeDocument) and reports it as its field's text, selection and character locations (Protocol.CAP_ACCESSIBILITY_DOCUMENT).
 const capAccessibilityDocument = 64
 
+// capScrollFadingAndPin is the seventh capability byte's bit for a runtime that reads FadingEdge.Start and FadingEdge.End at the end of ItemScrollConfig and the Pinned flag on each ItemStickyCells entry (Protocol.CAP_SCROLL_FADING_AND_PIN).
+const capScrollFadingAndPin = 128
+
 // Where a msgImage's or msgCanvasImage's payload comes from, which a runtime with capImageFile reads: OR'd onto msgImage's part byte, and as bits of msgCanvasImage's flags. Neither set: the image's bytes.
 const (
 	imageFromFile  = 0x10 // a verified local file's absolute path
@@ -1413,7 +1417,7 @@ const highlightTint float32 = 0.33
 // for hard, followed when drawn by the bar's extent in points and its tint and
 // hairline colors (RGBA), then the scroll bar's inset (top, right, bottom,
 // left; ScrollBehavior.BarInset).
-func writeScrollConfig(w *writer, c *driver.ScrollConfig) {
+func writeScrollConfig(w *writer, c *driver.ScrollConfig, sendFadingEdge bool) {
 	b := &c.Behavior
 	w.flags(c.Horizontal, c.HideIndicator)
 	w.flags(b.Paging, b.DisableIntervalMomentum, b.NoScroll, b.NoBounces, c.Refreshable, c.Refreshing,
@@ -1458,6 +1462,10 @@ func writeScrollConfig(w *writer, c *driver.ScrollConfig) {
 	w.points(bar.Right)
 	w.points(bar.Bottom)
 	w.points(bar.Left)
+	if sendFadingEdge {
+		w.points(b.FadingEdge.Start)
+		w.points(b.FadingEdge.End)
+	}
 }
 
 // readPaste reads the paste an EventPaste carries in its data: lines of "html\t" and UTF-8 HTML in base64, "uri\t" and a file: URL, or "file\t", a MIME type, a tab and the bytes in base64.

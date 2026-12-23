@@ -38,12 +38,16 @@ func findGoBinary(t *testing.T) string {
 	return ""
 }
 
-// Use go list for both file selection and imports. A host's GOFLAGS (in
-// particular the tags nsgo test sets) must not change the reference graph.
+// Use go list for both file selection and imports, with the tags of its own:
+// the -tags the command line names replaces those of the host's GOFLAGS, whose
+// other flags, such as -trimpath, keep the build cache shared. Core is portable,
+// so the graph is the same on every target: the run lists it for this
+// machine, whose packages its tests have just compiled.
 func loadCoreSources(t *testing.T, fset *gotoken.FileSet) ([]*ast.File, types.Importer) {
 	t.Helper()
+	goos, goarch := goruntime.GOOS, goruntime.GOARCH
 	cmd := exec.Command(findGoBinary(t), "list", "-tags=nsgocheck", "-deps", "-export", "-json=ImportPath,Export,GoFiles,DepOnly", ".")
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOFLAGS=")
+	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

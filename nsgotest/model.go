@@ -151,31 +151,38 @@ func (v *View) clamp(p driver.Point) driver.Point {
 	return p
 }
 
-// placed is v's frame where it shows: its layout frame, moved along its scroll view's main axis while it is a sticky cell pinned there, as the platforms move it.
+// placed is v's frame where it shows: its layout frame, moved by its sticky
+// shift (2D when Pinned) while it is a sticky cell pinned there, as the
+// platforms move it.
 func (v *View) placed() driver.Bounds {
 	b := v.Frame
 	if p := v.Parent; p != nil && p.Kind == KindScroll && len(p.Sticky) > 0 {
-		if shift := p.StickyShift(v.ID); p.Scroll.Horizontal {
-			b.Origin.X += shift
-		} else {
-			b.Origin.Y += shift
-		}
+		shift := p.StickyShiftPoint(v.ID)
+		b.Origin.X += shift.X
+		b.Origin.Y += shift.Y
 	}
 	return b
 }
 
 // StickyShift is how far the sticky cell id of scroll view v moves from
-// its frame at v's offset, as a platform moves it.
+// its frame along the scroll view's main axis at v's offset.
 func (v *View) StickyShift(id driver.NodeID) driver.Points {
+	shift := v.StickyShiftPoint(id)
+	if v.Scroll.Horizontal {
+		return shift.X
+	}
+	return shift.Y
+}
+
+// StickyShiftPoint is the 2D shift of sticky cell id of scroll view v at
+// v's offset, matching driver.Animator.StickyShiftPoint.
+func (v *View) StickyShiftPoint(id driver.NodeID) driver.Point {
 	for _, c := range v.Sticky {
 		if c.Cell == id {
-			if v.Scroll.Horizontal {
-				return v.anim.StickyShift(c.stickyCell(), v.Offset.X)
-			}
-			return v.anim.StickyShift(c.stickyCell(), v.Offset.Y)
+			return v.anim.StickyShiftPoint(c.stickyCell(), v.Offset, v.Scroll.Horizontal)
 		}
 	}
-	return 0
+	return driver.Point{}
 }
 
 // Bindings are the animated values, by node, a view's gestures and
@@ -1031,6 +1038,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 			v.Applied++
 			v.Scrolls = append(v.Scrolls, ScrollCommand{Point: it.Point, By: it.Kind == driver.ItemScrollBy, Animated: it.Animated})
+			prev := v.Offset
 			if it.Kind == driver.ItemScrollBy {
 				v.Offset.X += it.Point.X
 				v.Offset.Y += it.Point.Y
@@ -1038,16 +1046,19 @@ func (a *App) apply(b *driver.MountBatch) {
 				v.Offset = v.clamp(it.Point)
 			}
 			a.anim.Scroll(v.ID, v.Offset)
-			// A platform reports where a scroll lands, and that an animated
-			// one came to rest.
+			// A platform reports where a scroll lands, and ends a programmatic
+			// ScrollTo with EventScrollEnd when animated or when the offset changed.
 			id, at, n := it.ID, v.Offset, v.Applied
 			ev := driver.Event{Kind: driver.EventScroll, ID: id, Point: at, Count: n}
 			if v.Kind == KindInput && v.Input.Multiline {
 				ev.Size = v.Content
 			}
 			a.post(ev)
-			if it.Animated && v.Events.Has(driver.EventScrollEnd) {
-				a.post(driver.Event{Kind: driver.EventScrollEnd, ID: id, Point: at, Count: n})
+			if it.Kind == driver.ItemScrollTo && (it.Animated || at != prev) {
+				a.anim.Settle(v.ID)
+				if v.Events.Has(driver.EventScrollEnd) {
+					a.post(driver.Event{Kind: driver.EventScrollEnd, ID: id, Point: at, Count: n})
+				}
 			}
 		case driver.ItemStickyCells:
 			v.Sticky = stickyCells(it.Sticky())

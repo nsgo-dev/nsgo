@@ -76,9 +76,10 @@ type NativeFactory func(cx *NativeContext) NativeComponent
 type NativeComponent interface {
 	// View is the view that fills the box: an NSView or UIView pointer as
 	// a uintptr on Apple platforms, a child HWND on Windows, a GtkWidget
-	// pointer on Linux, a DOM element (syscall/js.Value) on the web, and
-	// on Android the name of a View class the runtime builds by
-	// reflection.
+	// pointer on Linux, a DOM element (syscall/js.Value) on the web, the
+	// name of a View class the runtime builds by reflection on Android, or
+	// a TerminalRenderer on the terminal backend (nsgotui; the component
+	// itself may also implement TerminalRenderer directly and return nil).
 	View() any
 	// SetProp sets a prop; nil removes it.
 	SetProp(name string, value any)
@@ -194,6 +195,66 @@ type AndroidPropMapper interface {
 // it each callback is emitted as is.
 type AndroidEventMapper interface {
 	ViewEvent(name string, args []any)
+}
+
+// TerminalCell is one cell drawn by a terminal native component
+// (TerminalRenderer). Text is one grapheme; empty or " " leaves a blank cell.
+// Foreground and Background are RGBA colors; 0 keeps the terminal's default.
+type TerminalCell struct {
+	Text       string
+	Foreground Color
+	Background Color
+	Bold       bool
+	Italic     bool
+	Underline  bool
+	Strike     bool
+	Reverse    bool
+	Dim        bool
+}
+
+// TerminalGrid is the cell area a terminal native component draws into
+// (0..Width()-1 by 0..Height()-1, clipped to its view and ancestors).
+type TerminalGrid struct {
+	width, height int
+	set           func(x, y int, cell TerminalCell)
+	write         func(x, y int, text string, style TerminalCell) int
+}
+
+// NewTerminalGrid returns a TerminalGrid of width by height cells backed by
+// set and write.
+func NewTerminalGrid(width, height int, set func(x, y int, cell TerminalCell), write func(x, y int, text string, style TerminalCell) int) *TerminalGrid {
+	return &TerminalGrid{width: max(width, 0), height: max(height, 0), set: set, write: write}
+}
+
+// Width returns the component's width in terminal cells.
+func (g *TerminalGrid) Width() int { return g.width }
+
+// Height returns the component's height in terminal cells.
+func (g *TerminalGrid) Height() int { return g.height }
+
+// Set draws cell at (x, y) within the component's cell area.
+func (g *TerminalGrid) Set(x, y int, cell TerminalCell) {
+	if g == nil || g.set == nil || x < 0 || y < 0 || x >= g.width || y >= g.height {
+		return
+	}
+	g.set(x, y, cell)
+}
+
+// Write draws text starting at (x, y) using style's colors and attributes
+// (ignoring style.Text), advancing by each grapheme's cell width, and returns
+// the column after the last drawn grapheme.
+func (g *TerminalGrid) Write(x, y int, text string, style TerminalCell) int {
+	if g == nil || g.write == nil || y < 0 || y >= g.height {
+		return x
+	}
+	return g.write(x, y, text, style)
+}
+
+// TerminalRenderer is implemented by a NativeComponent (or returned by
+// NativeComponent.View) on the terminal backend (nsgotui) to draw cells into
+// its assigned area on each frame.
+type TerminalRenderer interface {
+	Render(g *TerminalGrid)
 }
 
 // TabBarComponent is the native component iOS and Android register for core.TabBar: the system's tab bar. Its props are "items", a list of {"title", "icon", "drawing"} maps, where "drawing" is an optional *Drawing of the tab's SVG that iOS and Android show when "icon" names no SF Symbol or drawable, "selectedIndex", "edge" ("bottom", "leading" or "trailing"), "labelVisibility" ("visible" or "hidden"), and "tint", the selected tab's Color as a number (0: the system's); it emits "change" with the index the user chose.

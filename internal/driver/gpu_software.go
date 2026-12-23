@@ -6192,8 +6192,8 @@ func sampleSoftLevel(tex *softTexture, desc GPUSamplerDesc, uu, vv float32, offX
 
 	if tex.depth != nil {
 		readDepth := func(x, y int) float32 {
-			x = min(max(x+offX, 0), w-1)
-			y = min(max(y+offY, 0), h-1)
+			x = wrapTexelIdx(x+offX, w, desc.AddressU)
+			y = wrapTexelIdx(y+offY, h, desc.AddressV)
 			return tex.depth[(y*w+x)*samples]
 		}
 		if linear {
@@ -6221,8 +6221,8 @@ func sampleSoftLevel(tex *softTexture, desc GPUSamplerDesc, uu, vv float32, offX
 
 	// Colors are stored as linear floats (sRGB formats were decoded on upload), so sampling reads them directly.
 	readPx := func(x, y int) [4]float32 {
-		x = min(max(x+offX, 0), w-1)
-		y = min(max(y+offY, 0), h-1)
+		x = wrapTexelIdx(x+offX, w, desc.AddressU)
+		y = wrapTexelIdx(y+offY, h, desc.AddressV)
 		off := (y*w + x) * samples * 4
 		return [4]float32{
 			tex.color[off+0],
@@ -6370,8 +6370,8 @@ func (vm *irVM) evalTextureSampleCompare(texIdx, sampIdx int, uv irVal, depthRef
 
 	// Hardware comparison sampling compares depthRef against each sampled texel BEFORE bilinear filtering (percentage-closer filtering / PCF).
 	cmpTexel := func(x, y int) float32 {
-		x = min(max(x+offX, 0), w-1)
-		y = min(max(y+offY, 0), h-1)
+		x = wrapTexelIdx(x+offX, w, desc.AddressU)
+		y = wrapTexelIdx(y+offY, h, desc.AddressV)
 		if compareDepth(cmpFn, depthRef, tex.depth[(y*w+x)*samples]) {
 			return 1.0
 		}

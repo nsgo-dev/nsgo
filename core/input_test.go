@@ -151,6 +151,110 @@ func TestMultilineInputGrowsWithItsText(t *testing.T) {
 	}
 }
 
+func TestInputReportsContentSizeCompositionSettlesAt(t *testing.T) {
+	var heights []Points
+	h := newHost(t, Size{Width: 200, Height: 400}, func(cx *Scope) Node {
+		return View{Style: Style{AlignItems: AlignStart}, Children: []Node{
+			Input{
+				TestID:              "in",
+				Multiline:           true,
+				Style:               Style{Width: Pt(100), FontSize: 10},
+				OnContentSizeChange: func(s Size) { heights = append(heights, s.Height) },
+			},
+		}}
+	})
+	drain := func() []Points {
+		out := append([]Points(nil), heights...)
+		heights = heights[:0]
+		return out
+	}
+	h.commit()
+	in := h.find("in")
+	if !in.events().Has(driver.EventCompositionChange) {
+		t.Fatal("input with OnContentSizeChange does not listen to EventCompositionChange")
+	}
+	init := drain()
+	if len(init) != 1 || init[0] != 12 {
+		t.Fatalf("initial heights = %v, want [12]", init)
+	}
+	line := init[0]
+
+	// 1. A composition wraps to two lines and commits as the same text:
+	// the settled size must be reported once more after composition ends.
+	wrapped := "aaaaaaaaa bbbbbbbbbb"
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: wrapped})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: wrapped, Count: 1})
+	h.commit()
+	two := drain()
+	if len(two) != 1 || two[0] <= line {
+		t.Fatalf("composing heights = %v, want single wrapped height > %v", two, line)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Finished: true})
+	h.commit()
+	if got := drain(); !reflect.DeepEqual(got, two) {
+		t.Fatalf("settled heights on same-size commit = %v, want %v", got, two)
+	}
+	// Once settled, no extra reports fire.
+	h.commit()
+	if got := drain(); len(got) != 0 {
+		t.Fatalf("extra heights after settle = %v, want none", got)
+	}
+
+	// 2. A composition that keeps the current size reports nothing during or after.
+	stillTwo := "aaaaaaaaa cccccccccc"
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: stillTwo})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: stillTwo, Count: 2})
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Finished: true})
+	h.commit()
+	if got := drain(); len(got) != 0 {
+		t.Fatalf("same-size composition reported %v, want none", got)
+	}
+
+	// 3. A composition wraps, shrinks back to one line while composing, and is
+	// cancelled: the settled single-line size must be reported again after cancel.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: "", Count: 3})
+	h.commit()
+	if got := drain(); !reflect.DeepEqual(got, []Points{line}) {
+		t.Fatalf("reset to empty heights = %v, want [%v]", got, line)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: wrapped})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: wrapped, Count: 4})
+	h.commit()
+	_ = drain()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: "xx"})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: "xx", Count: 5})
+	h.commit()
+	if got := drain(); !reflect.DeepEqual(got, []Points{line}) {
+		t.Fatalf("shrunk composing heights = %v, want [%v]", got, line)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: "", Count: 6})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Finished: true})
+	h.commit()
+	if got := drain(); !reflect.DeepEqual(got, []Points{line}) {
+		t.Fatalf("settled heights after cancel = %v, want [%v]", got, line)
+	}
+
+	// 4. A composition wraps and commits to shorter text (single line) in one
+	// batch: the settled size is reported once.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Text: wrapped})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: wrapped, Count: 7})
+	h.commit()
+	if got := drain(); !reflect.DeepEqual(got, two) {
+		t.Fatalf("wrapped composing heights = %v, want %v", got, two)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventChangeText, ID: in.id, Text: "x", Count: 8})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventCompositionChange, ID: in.id, Finished: true})
+	h.commit()
+	if got := drain(); !reflect.DeepEqual(got, []Points{line}) {
+		t.Fatalf("settled heights on shrunk commit = %v, want [%v]", got, line)
+	}
+	h.commit()
+	if got := drain(); len(got) != 0 {
+		t.Fatalf("extra heights after shrunk commit = %v, want none", got)
+	}
+}
+
 func TestInputSelectionKeysAndComposition(t *testing.T) {
 	var sel *Signal[TextRange]
 	var got []TextRange

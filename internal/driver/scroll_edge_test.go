@@ -111,3 +111,63 @@ func TestSoftTintStillReachesTheBandsEnd(t *testing.T) {
 		t.Fatalf("the tint's last stop %v, want clear at the band's end", last)
 	}
 }
+
+func TestFadingEdgesMathAndStops(t *testing.T) {
+	fade := FadingEdge{Start: 12, End: 20}
+	// At the top: nothing above, full fade below.
+	top, bottom := FadingEdges(fade, 100, 300, 0)
+	if top.IsVisible() || top.Strength != 0 {
+		t.Fatalf("at top: start fade = %+v, want invisible", top)
+	}
+	if !bottom.IsVisible() || bottom.Length != 20 || bottom.Strength != 1 || bottom.EdgeOpacity() != 0 {
+		t.Fatalf("at top: end fade = %+v, want length=20 strength=1", bottom)
+	}
+	// 6 points down: start fade half grown in.
+	top, _ = FadingEdges(fade, 100, 300, 6)
+	if top.Strength != 0.5 || top.EdgeOpacity() != 0.5 {
+		t.Fatalf("at offset 6: start fade = %+v, want strength=0.5", top)
+	}
+	// At the end and overscrolled past it: no end fade.
+	_, bottom = FadingEdges(fade, 100, 300, 200)
+	if bottom.IsVisible() {
+		t.Fatalf("at end: end fade = %+v, want invisible", bottom)
+	}
+	_, bottom = FadingEdges(fade, 100, 300, 230)
+	if bottom.IsVisible() {
+		t.Fatalf("overscrolled past end: end fade = %+v, want invisible", bottom)
+	}
+	// Content that fits never fades.
+	top, bottom = FadingEdges(FadingEdgeBoth(12), 100, 80, 0)
+	if top.IsVisible() || bottom.IsVisible() {
+		t.Fatalf("fitting content faded: top=%+v bottom=%+v", top, bottom)
+	}
+	// Length is held to half the viewport.
+	top, bottom = FadingEdges(FadingEdgeBoth(80), 100, 400, 150)
+	if top.Length != 50 || bottom.Length != 50 {
+		t.Fatalf("clamped lengths = (%v, %v), want (50, 50)", top.Length, bottom.Length)
+	}
+	// Stops and combining with another alpha mask.
+	top, bottom = FadingEdges(FadingEdge{Start: 10, End: 40}, 200, 400, 5)
+	stops := FadingEdgeStops(top, bottom, 200)
+	if len(stops) != 4 || stops[0].Offset != 0 || stops[len(stops)-1].Offset != 1 {
+		t.Fatalf("stops = %+v", stops)
+	}
+	if got := opacityAt(stops, 0); math.Abs(float64(got-0.5)) > 0.01 {
+		t.Fatalf("opacity at 0 = %v, want 0.5", got)
+	}
+	if got := opacityAt(stops, 0.5); math.Abs(float64(got-1)) > 0.01 {
+		t.Fatalf("opacity at 0.5 = %v, want 1", got)
+	}
+	if got := opacityAt(stops, 1); math.Abs(float64(got)) > 0.01 {
+		t.Fatalf("opacity at 1 = %v, want 0", got)
+	}
+	// CombineFadeStops multiplies alphas cleanly.
+	halfMask := []GradientStop{{Color: RGBA(0xffffff, 0.5), Offset: 0}, {Color: RGBA(0xffffff, 0.5), Offset: 1}}
+	combined := CombineFadeStops(stops, halfMask)
+	if got := opacityAt(combined, 0); math.Abs(float64(got-0.25)) > 0.02 {
+		t.Fatalf("combined opacity at 0 = %v, want 0.25", got)
+	}
+	if got := opacityAt(combined, 0.5); math.Abs(float64(got-0.5)) > 0.02 {
+		t.Fatalf("combined opacity at 0.5 = %v, want 0.5", got)
+	}
+}

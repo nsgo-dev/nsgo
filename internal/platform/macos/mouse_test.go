@@ -208,3 +208,51 @@ func TestWindowViewLeavesWhenItStopsHearingHovers(t *testing.T) {
 		}
 	})
 }
+
+// A delayed overlay can reach the window after deactivation even if no
+// more pointer events arrive. It must stay in the view tree, not order a panel.
+func TestBackgroundWindowDoesNotOrderOverlay(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		window := newTestNSWindow()
+		defer window.Send(selRelease)
+		defer window.Send(sel("close"))
+		s := newSurface(Options{Width: 200, Height: 100}, false)
+		s.window = window
+		window.Send(sel("setContentView:"), s.native)
+		defer func() {
+			s.close()
+			delete(views, s.native)
+			s.native.Send(selRelease)
+		}()
+		root := s.create(driver.KindView, 1)
+		popup := s.create(driver.KindView, 2)
+		s.views, s.root = []*view{nil, root, popup}, 1
+		defer s.delete(root, false)
+		defer s.delete(popup, false)
+		defer s.closeOverlayPanels()
+		s.native.Send(selAddSubview, root.native)
+		popup.up = root
+		popup.props = &driver.ViewProps{BeyondWindow: true}
+		s.beyondCount = 1
+		root.childHost().Send(selAddSubview, popup.native)
+		for _, lc := range []driver.Lifecycle{driver.LifecycleInactive, driver.LifecycleBackground} {
+			s.env.Lifecycle = lc
+			s.syncOverlayPanels()
+			if overlayPanelOf(popup) != nil || popup.native.Send(selSuperview) != root.childHost() {
+				t.Fatalf("%v: the delayed overlay was promoted to a child panel", lc)
+			}
+		}
+		if !objc.Send[bool](nsApp(), sel("isActive")) {
+			// A batch queued while active can arrive before the resign notification
+			// updates s.env; AppKit's live active state still blocks panel ordering.
+			s.env.Lifecycle = driver.LifecycleActive
+			s.syncOverlayPanels()
+			if overlayPanelOf(popup) != nil || popup.native.Send(selSuperview) != root.childHost() {
+				t.Fatal("in-flight active batch promoted a child panel while NSApp is inactive")
+			}
+		}
+	})
+}

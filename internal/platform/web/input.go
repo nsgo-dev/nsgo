@@ -501,7 +501,7 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 	}
 	setAttr(el, "enterkeyhint", hint)
 	setAttr(el, "autocapitalize", capitalize[c.AutoCapitalize])
-	el.Set("spellcheck", !c.NoAutoCorrect)
+	el.Set("spellcheck", !c.NoAutoCorrect && !c.HideCaret)
 	autocorrect := ""
 	if c.NoAutoCorrect {
 		autocorrect = "off"

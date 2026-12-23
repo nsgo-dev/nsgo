@@ -246,7 +246,7 @@ func TestActionsUsesIndexedHunkRow(t *testing.T) {
 					}
 					if want >= 0 {
 						act := app.Find(fmt.Sprintf("id:act-%d", hi))
-						if gotTop, wantTop := float32(act.Parent.Frame.Origin.Y), v.tops[want]; gotTop != wantTop {
+						if gotTop, wantTop := float32(act.Parent.Frame.Origin.Y), v.rowTop(want); gotTop != wantTop {
 							t.Fatalf("hunk %d action top = %v, want %v", hi, gotTop, wantTop)
 						}
 					}

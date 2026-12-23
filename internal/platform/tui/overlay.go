@@ -94,6 +94,7 @@ func cellWidthOf(s string) int { return displaywidth.String(s) }
 
 // wrap breaks s into lines of at most width cells, at spaces where it can.
 func wrap(s string, width int) []string {
+	width = max(width, 1)
 	var lines []string
 	for para := range strings.SplitSeq(strings.ReplaceAll(s, "\r\n", "\n"), "\n") {
 		para = safeText(strings.ReplaceAll(para, "\t", " "))
@@ -139,7 +140,11 @@ func wrap(s string, width int) []string {
 
 func (a *alert) layout(width, height int) alertLayout {
 	var l alertLayout
-	inner := min(62, max(width-4, 8))
+	width, height = max(width, 1), max(height, 1)
+	innerMax := min(62, width-4)
+	if width < 16 {
+		innerMax = max(width-2, 0)
+	}
 	row := 0
 	for _, i := range a.order {
 		w := cellWidthOf(buttonLabel(a.cfg.Actions[i].Label))
@@ -150,11 +155,11 @@ func (a *alert) layout(width, height int) alertLayout {
 		}
 	}
 	want := max(cellWidthOf(safeLine(a.cfg.Title))+4, row)
-	for _, line := range wrap(a.cfg.Message, inner-2) {
+	for _, line := range wrap(a.cfg.Message, max(innerMax-2, 1)) {
 		want = max(want, cellWidthOf(line)+2)
 	}
-	inner = max(min(inner, want), 12)
-	if a.cfg.Message != "" {
+	inner := min(max(want, 12), innerMax)
+	if a.cfg.Message != "" && inner > 2 {
 		l.lines = wrap(a.cfg.Message, inner-2)
 	}
 	buttonRows := 1
@@ -162,21 +167,43 @@ func (a *alert) layout(width, height int) alertLayout {
 		buttonRows = len(a.order)
 	}
 	h := 2 + len(l.lines) + 1 + buttonRows
-	l.box = rect{x: max((width-inner-2)/2, 0), y: max((height-h)/2, 0), w: inner + 2, h: h}
-	y := l.box.y + l.box.h - 1 - buttonRows
+	boxW := min(inner+2, width)
+	boxH := min(h, height)
+	l.box = rect{x: max((width-boxW)/2, 0), y: max((height-boxH)/2, 0), w: boxW, h: boxH}
+	// Keep message lines above the buttons inside a short terminal.
+	maxLines := max(l.box.h-2-1-buttonRows, 0)
+	if len(l.lines) > maxLines {
+		l.lines = l.lines[:maxLines]
+	}
+	minY := l.box.y + 1
+	maxY := l.box.y + l.box.h - 2
+	y := max(l.box.y+l.box.h-1-buttonRows, minY)
+	rightLimit := l.box.x + l.box.w - 1
 	if a.cfg.Sheet {
 		for k, i := range a.order {
-			w := cellWidthOf(buttonLabel(a.cfg.Actions[i].Label))
-			l.buttons = append(l.buttons, rect{l.box.x + 2, y + k, w, 1})
+			by := y + k
+			if by > maxY || rightLimit <= l.box.x+1 {
+				l.buttons = append(l.buttons, rect{})
+				continue
+			}
+			bx := min(l.box.x+2, rightLimit)
+			w := min(cellWidthOf(buttonLabel(a.cfg.Actions[i].Label)), max(rightLimit-bx, 0))
+			l.buttons = append(l.buttons, rect{bx, by, w, 1})
 		}
 		return l
 	}
 	x := l.box.x + l.box.w - 2
 	l.buttons = make([]rect, len(a.order))
 	for k := len(a.order) - 1; k >= 0; k-- {
+		if y > maxY || rightLimit <= l.box.x+1 {
+			l.buttons[k] = rect{}
+			continue
+		}
 		w := cellWidthOf(buttonLabel(a.cfg.Actions[a.order[k]].Label))
 		x -= w
-		l.buttons[k] = rect{max(x, l.box.x+1), y, w, 1}
+		bx := max(x, l.box.x+1)
+		bw := min(w, max(rightLimit-bx, 0))
+		l.buttons[k] = rect{bx, y, bw, 1}
 		x -= 2
 	}
 	return l
@@ -188,6 +215,9 @@ const destructiveColor driver.Color = 0xe5484dff
 
 // frameBox clears r and draws its rounded line with title in the top one.
 func frameBox(g *grid, r rect, title string) {
+	if r.w <= 0 || r.h <= 0 {
+		return
+	}
 	for y := r.y; y < r.y+r.h; y++ {
 		for x := r.x; x < r.x+r.w; x++ {
 			if c := g.at(x, y); c != nil {
@@ -196,6 +226,9 @@ func frameBox(g *grid, r rect, title string) {
 				c.bg, c.reverse, c.dim = 0, false, false
 			}
 		}
+	}
+	if r.w < 2 || r.h < 2 {
+		return
 	}
 	line := driver.TextStyle{}
 	for x := r.x + 1; x < r.x+r.w-1; x++ {
@@ -217,7 +250,7 @@ func frameBox(g *grid, r rect, title string) {
 			}
 		}
 	}
-	if title = safeLine(title); title != "" {
+	if title = safeLine(title); title != "" && r.w > 4 {
 		g.text(r.x+2, r.y, " "+title+" ", r.x+r.w-2, driver.TextStyle{Font: driver.Font{Weight: driver.FontWeightBold}}, cellAttrs{})
 	}
 }
@@ -253,6 +286,10 @@ func (t *tree) drawAlert(g *grid) {
 		g.text(l.box.x+2, l.box.y+1+k, line, l.box.x+l.box.w-1, driver.TextStyle{}, cellAttrs{})
 	}
 	for k, i := range a.order {
+		b := l.buttons[k]
+		if b.w <= 0 || b.h <= 0 {
+			continue
+		}
 		act := a.cfg.Actions[i]
 		style := driver.TextStyle{}
 		if i == a.defaultAction() {
@@ -261,7 +298,6 @@ func (t *tree) drawAlert(g *grid) {
 		if act.Role == driver.AlertDestructive {
 			style.Color = destructiveColor
 		}
-		b := l.buttons[k]
 		g.text(b.x, b.y, buttonLabel(act.Label), l.box.x+l.box.w-1, style, cellAttrs{reverse: k == a.focus})
 	}
 	g.cursorX, g.cursorY = -1, -1
@@ -388,7 +424,7 @@ func newLevel(items []driver.MenuEntry, x, y, width, height, beside int) *menuLe
 	if l.marks {
 		inner += 2
 	}
-	w, h := min(inner+2, max(width, 4)), min(len(items)+2, max(height, 3))
+	w, h := min(inner+2, max(width, 1)), min(len(items)+2, max(height, 1))
 	if x+w > width {
 		x = max(x-w-beside, 0)
 		if x+w > width {
@@ -614,11 +650,18 @@ func (t *tree) drawMenu(g *grid) {
 			if e.Separator {
 				for x := l.box.x + 1; x < end; x++ {
 					g.put(x, y, "─", 1, driver.TextStyle{})
-					g.at(x, y).dim = true
+					if c := g.at(x, y); c != nil {
+						c.dim = true
+					}
 				}
 				g.put(l.box.x, y, "├", 1, driver.TextStyle{})
 				g.put(end, y, "┤", 1, driver.TextStyle{})
-				g.at(l.box.x, y).dim, g.at(end, y).dim = true, true
+				if c := g.at(l.box.x, y); c != nil {
+					c.dim = true
+				}
+				if c := g.at(end, y); c != nil {
+					c.dim = true
+				}
 				continue
 			}
 			attrs := cellAttrs{reverse: i == l.focus, dim: e.Disabled}
@@ -635,13 +678,15 @@ func (t *tree) drawMenu(g *grid) {
 				case e.Checked:
 					mark = "✓"
 				}
-				if mark != "" {
+				if mark != "" && right-1 > l.box.x {
 					g.text(right-1, y, mark, end, driver.TextStyle{}, attrs)
 				}
 				right -= 2
 			}
 			if s := shortcutLabel(e.Shortcut); s != "" && len(e.Items) == 0 {
-				g.text(right-cellWidthOf(s), y, s, end, driver.TextStyle{}, cellAttrs{reverse: attrs.reverse, dim: true})
+				if sx := right - cellWidthOf(s); sx > l.box.x {
+					g.text(sx, y, s, end, driver.TextStyle{}, cellAttrs{reverse: attrs.reverse, dim: true})
+				}
 			}
 		}
 	}

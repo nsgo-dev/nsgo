@@ -34,5 +34,10 @@ func (t *tree) step(now time.Duration) bool {
 			v.dots = nil
 		}
 	})
+	t.animator.ChangedNatives(func(id driver.NodeID, b driver.NativeBinding, num float64, col driver.Color) {
+		if v := t.views[id]; v != nil && v.native != nil && v.native.comp != nil {
+			driver.SetAnimatedProp(v.native.comp, b, num, col)
+		}
+	})
 	return t.animator.Running()
 }

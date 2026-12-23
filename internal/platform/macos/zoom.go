@@ -127,9 +127,12 @@ func (v *view) easeZoomTo(c, f driver.Point, z float64, animated bool) {
 	s := v.sc
 	at := v.clampAt(offsetFor(c, f, z), z)
 	if !animated || abs(at.X-s.at.X) < 0.5 && abs(at.Y-s.at.Y) < 0.5 && math.Abs(z-s.zoom) < 1e-3 {
+		moved := at != s.at || z != s.zoom
 		s.phase = scrollPhase{}
 		v.moveZoom(at, z)
-		v.scrollEnded()
+		if moved {
+			v.scrollEnded()
+		}
 		return
 	}
 	zf := driver.Points(z)
