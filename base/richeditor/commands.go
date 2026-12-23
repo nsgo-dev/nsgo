@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -1059,6 +1060,31 @@ func clusterBefore(text string, offset int) int {
 		n += utf16Len(text[at-size : at])
 	}
 	return n
+}
+
+// backspaceBefore is the size of what Backspace takes before the end of
+// text: its last cluster, or the last code point alone in a script typed a
+// code point per key, so that Backspace undoes one key (a Tamil vowel sign,
+// a virama, an Arabic haraka) and leaves the letter, as GTK's, Chromium's,
+// Android's and Windows' text fields do there.
+func backspaceBefore(text string) int {
+	end := utf16Len(text)
+	n := clusterBefore(text, end)
+	cluster := text[byteAt(text, end-n):]
+	first, _ := utf8.DecodeRuneInString(cluster)
+	last, size := utf8.DecodeLastRuneInString(cluster)
+	if size < len(cluster) && typedByCodePoint(first) {
+		return utf16.RuneLen(last)
+	}
+	return n
+}
+
+// typedByCodePoint says keyboards build a cluster starting with r a code
+// point per key: Hebrew, Arabic and the scripts beside them, the Indic
+// scripts from Devanagari to Sinhala, Thai, Lao, Tibetan, Myanmar and Khmer,
+// a subset of those Pango sets backspace_deletes_character for.
+func typedByCodePoint(r rune) bool {
+	return r >= 0x0590 && r <= 0x109f || r >= 0x1780 && r <= 0x17ff
 }
 
 func isVariation(r rune) bool {

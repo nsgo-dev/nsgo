@@ -86,12 +86,7 @@ func (v *rv) textCommand(cmd string) {
 			}
 		}
 	case "deleteBackward:", "deleteBackwardByDecomposingPreviousCharacter:":
-		if !v.s.Editable() {
-			return
-		}
-		if !v.s.HandleKey("Backspace") {
-			v.deleteChar(-1)
-		}
+		v.backspace()
 	case "deleteForward:":
 		if !v.s.Editable() {
 			return
@@ -167,6 +162,15 @@ func (v *rv) moveParagraphEnd(dir int, extend bool) {
 	v.s.setHead(target, extend, dir)
 }
 
+// backspace is a press of Backspace: the keymap's, else a character.
+func (v *rv) backspace() {
+	if v.s.Editable() && !v.s.HandleKey("Backspace") {
+		v.deleteChar(-1)
+	}
+}
+
+// deleteChar deletes the selection, or beside the caret a grapheme forward
+// and what Backspace takes (backspaceBefore) backward.
 func (v *rv) deleteChar(dir int) {
 	st := v.s.State()
 	if !st.Selection.Empty() {
@@ -189,7 +193,7 @@ func (v *rv) deleteChar(dir int) {
 		}
 		delSize := before.NodeSize()
 		if before.IsText() {
-			delSize = clusterBefore(before.Text, utf16Len(before.Text))
+			delSize = backspaceBefore(before.Text)
 		}
 		if delSize > 0 {
 			tr := st.Tr().Delete(r.Pos-delSize, r.Pos).ScrollIntoView()
