@@ -605,31 +605,38 @@ func TestSyncSelectionDecoupledFromLayoutRevAndZeroAllocs(t *testing.T) {
 
 func TestShiftRangeSelectionSingleAllocation(t *testing.T) {
 	const totalRows = 100_000
-	var lastReported []int
-	tbl := newTestDataTable(func() int { return totalRows }, nil, func(rows []int) {
-		lastReported = rows
-		// Mutating the callback slice must never corrupt internal state.
-		if len(rows) > 0 {
-			rows[0] = -999
-		}
-	}, 2)
-
-	// Measure heap bytes and allocations for a Shift+End range selection with OnSelectedRowsChange.
+	// Measure heap bytes for a Shift+End range selection with OnSelectedRowsChange.
 	// Previously this allocated 3 dense slices (rowRange + normalizeRows + callback clone) = 24*N bytes;
 	// now it allocates only the single dense slice handed to OnSelectedRowsChange plus one 16-byte span.
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	tbl.setSelectedRows(rangeSelection(0, totalRows-1, totalRows), true)
-	runtime.ReadMemStats(&after)
+	//
+	// TotalAlloc counts the whole process, so what another goroutine or the runtime
+	// allocates during the call counts too (#5676). That only ever adds bytes, so the
+	// smallest of a few measurements, each on a fresh table, is the call's own cost.
+	allocBytes := uint64(math.MaxUint64)
+	for range 5 {
+		var lastReported []int
+		tbl := newTestDataTable(func() int { return totalRows }, nil, func(rows []int) {
+			lastReported = rows
+			// Mutating the callback slice must never corrupt internal state.
+			if len(rows) > 0 {
+				rows[0] = -999
+			}
+		}, 2)
 
-	if len(lastReported) != totalRows {
-		t.Fatalf("reported %d rows, want %d", len(lastReported), totalRows)
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		tbl.setSelectedRows(rangeSelection(0, totalRows-1, totalRows), true)
+		runtime.ReadMemStats(&after)
+
+		if len(lastReported) != totalRows {
+			t.Fatalf("reported %d rows, want %d", len(lastReported), totalRows)
+		}
+		if !tbl.st.selectedRows.contains(0) || tbl.st.selectedRows.len() != totalRows {
+			t.Fatal("mutating callback slice corrupted internal selection")
+		}
+		allocBytes = min(allocBytes, after.TotalAlloc-before.TotalAlloc)
 	}
-	if !tbl.st.selectedRows.contains(0) || tbl.st.selectedRows.len() != totalRows {
-		t.Fatal("mutating callback slice corrupted internal selection")
-	}
-	allocBytes := after.TotalAlloc - before.TotalAlloc
 	singleSliceBytes := uint64(totalRows * 8)
 	if allocBytes > singleSliceBytes+4096 {
 		t.Fatalf("Shift-range with callback allocated %d bytes, want <= %d (single dense slice)", allocBytes, singleSliceBytes+4096)
