@@ -4,6 +4,7 @@ package linux
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -313,6 +314,20 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 			}
 		}
 	}
+	// waitRevisit waits for /doc to load again with its injected script. A web process ended soon after a page set localStorage takes the write with it, so the count may repeat; it is 1 only when the storage is lost.
+	waitRevisit := func() {
+		t.Helper()
+		select {
+		case m := <-msgs:
+			var visits int
+			var injected string
+			if _, err := fmt.Sscanf(m, "loaded:%d:%s", &visits, &injected); err != nil || visits < 2 || injected != "ok" {
+				t.Fatalf("/doc loaded again posted %q, want loaded:<2 or more>:ok", m)
+			}
+		case <-time.After(15 * time.Second):
+			t.Fatal("timed out waiting for /doc to load again")
+		}
+	}
 	waitLoad := func(what string) {
 		t.Helper()
 		select {
@@ -501,7 +516,7 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	}
 
 	root.Post(func() { ref.Reload() })
-	waitMsg("loaded:3:ok")
+	waitRevisit()
 	waitLoad("explicit Ref.Reload recovery")
 
 	// 5. After double termination, explicit Ref.Load recovers to /next.
@@ -513,7 +528,7 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	// 6. After double termination, SourceFunc change recovers to HTML, and a
 	// subsequent termination replays the HTML bytes cleanly.
 	root.Post(func() { ref.Load(core.WebSrc(server.URL + "/doc")) })
-	waitMsg("loaded:4:ok")
+	waitRevisit()
 	waitLoad("reload /doc before SourceFunc test")
 	tripDoubleTermination("before SourceFunc")
 	root.Post(func() {
