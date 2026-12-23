@@ -118,6 +118,10 @@ search.Open()
 
 ## 富文本编辑
 
-`ui/richeditor.View` 以主题外观编辑富文本；`base/richeditor` 是无样式形式。在手机上，长按选择文字，系统编辑菜单提供复制、剪切和粘贴。
+`ui/richeditor.View` 以主题外观编辑富文本；`base/richeditor` 是无样式形式。在手机上，长按选择文字，系统编辑菜单提供复制、剪切和粘贴。复制和剪切同时写入选区的文本和 HTML，格式可以粘贴到其他应用，标记、提及和应用自己的节点则可以粘贴到另一个富文本编辑器。
+
+`Mention` 或 `Suggestion` 通过 `SuggestionStateOf` 告诉应用正在输入什么；应用显示列表，并在 `SuggestionOptions.OnKey` 里移动选中项，对自己处理的按键返回 true。没有匹配项时返回 false，回车就会另起一行。
+
+`Session.CoordsAtPos(pos, side)` 给出光标在某个位置时的坐标，`PageCoordsAtPos` 给出窗口中的坐标：位置正好在自动换行处时，`side` 小于 0 表示上一行末尾，否则表示下一行开头。指针停在链接上会显示它指向哪里；应用有自己的链接卡片时，让 `View.LinkHint` 返回 nil 就不再显示。
 
 自定义文本控件可以用 `Ref.OpenEditMenu` 在聚焦的 `core.Input` 上打开系统编辑菜单。

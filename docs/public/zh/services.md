@@ -53,6 +53,12 @@ cx.SetClipboard(token, core.ClipboardOptions{Sensitive: true, Expire: time.Minut
 ```
 
   iOS 自己让它过期，应用挂起后也有效；其他平台由引擎在应用运行期间清空，无论是应用的哪个窗口复制的。Android 只允许拥有输入焦点的应用检查剪贴板，所以在应用处于后台时到期的内容，会在应用回到前台时清空。再次复制（包括相同文本）会取消之前的过期。Web 没有标记，只在页面已能读取剪贴板时才清空；HarmonyOS 和小程序暂时都不支持。测试用 `App.ClipboardSensitive` 读取标记，`Advance` 越过过期时间后剪贴板为空。
+- `ClipboardOptions.HTML` 把同样内容的带格式版本与文本一起写入，富文本编辑器粘贴前者，纯文本输入框粘贴后者。HarmonyOS、小程序和终端只写入文本：
+
+```go
+cx.SetClipboard("Hello", core.ClipboardOptions{HTML: "<b>Hello</b>"})
+```
+
 - `ClipboardOptions.Done` 告诉应用这次写入的结果：系统会回报的平台（macOS、Windows 和 Web）给出 `ClipboardWritten` 或 `ClipboardFailed`，没有剪贴板的 tvOS 和 watchOS 给出 `ClipboardFailed`，不回报的平台（iOS、Android、Linux、HarmonyOS、小程序和终端）立即给出 `ClipboardRequested`。测试中为 `ClipboardWritten`：
 
 ```go
