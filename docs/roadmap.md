@@ -315,31 +315,6 @@ What `app_clip` lacks of App Clips ([tool](architecture/tool.md#app-clips)).
 | Handing data to the full app | App groups, [#1473](https://github.com/nsgo-dev/nsgo/issues/1473) | Explicit `apple.app_group` shares the clip’s and app’s data and storage; real App Clip replacement by an installed full app remains to be verified with matching App Clip and parent provisioning profiles |
 | Links into the full app | `applinks:`, `CFBundleURLTypes`, [#1474](https://github.com/nsgo-dev/nsgo/issues/1474) | Full iOS apps track scheme and universal-link invocations before mount and on later delivery, with explicit `app_links` hosts in Associated Domains; real scheme routing and native delegate regressions cover it, while signed device/AASA association remains to verify |
 
-## Picture in Picture
-
-The iOS video and independent-tree paths of #54 and macOS video PiP are implemented with native delegate, frame and Mac entry/exit tests ([Picture in Picture](architecture/picture-in-picture.md)); native acceptance and other targets remain. Web video PiP is implemented through the standard browser API and verified in Chromium with trusted input. Other browser engines need acceptance; browsers with only prefixed APIs remain unsupported.
-
-| Item | Reference | Done when |
-| --- | --- | --- |
-| iOS native acceptance | `examples/pip`, [#54](https://github.com/nsgo-dev/nsgo/issues/54) | Verify remaining physical iPhone audio/background cases: `AutoPictureInPicture: false` stays inline when backgrounded, and `AudioSessionMixWithOthers` video and silent custom sessions follow the expected mixing policy while another app plays audio; manual/automatic video PiP, fullscreen restoration, custom redraws and background frame retention passed on an iPhone 17 (iOS 27.2.1, #149), iPad Pro (iOS 27.2) simulator tests pass inline/controlled/`AudioSessionMixWithOthers` video and continuous custom-frame PiP entry/exit, and iPhone 18 Pro (iOS 27.2) simulator tests verify the distinct unsupported state (2026-11-26) |
-| Video with app-drawn captions | `examples/pip`, [#970](https://github.com/nsgo-dev/nsgo/issues/970) | Verify continuous video and changing captions on an iPhone in background PiP, along with play, pause, seek and restoration |
-| PiP on tvOS | `AVPictureInPictureController`, [#1476](https://github.com/nsgo-dev/nsgo/issues/1476) | Verify video entry, stop and restoration on a physical Apple TV; the native player/Now Playing session path is implemented, while custom sample-buffer PiP remains unsupported |
-| macOS visual acceptance | `AVPictureInPictureController`, [#1477](https://github.com/nsgo-dev/nsgo/issues/1477) | Verify changing video pixels and the native return button on a Mac; native entry, exit, duplicate commands and active source replacement pass, but window-scoped captures of the PiP panel return black on the test runner |
-| PiP on Android | `Activity.enterPictureInPictureMode`, [#1478](https://github.com/nsgo-dev/nsgo/issues/1478) | Native video PiP, state callbacks, restoration and system controls are implemented; an owned API 35 emulator verifies entry, animated frames, pause/play controls and expansion, while a physical Android device remains for follow-up |
-
-## Apple TV
-
-tvOS runs on iOS's backend, its remote moving a focus ([keyboard focus](architecture/interaction.md#keyboard-focus)); what it still lacks:
-
-| Item | NSH reference | Done when |
-| --- | --- | --- |
-| A real Apple TV | [#1480](https://github.com/nsgo-dev/nsgo/issues/1480) | `nsgo dev -target tvos` and `nsgo build -target tvos -run` sign, install and run the gallery on a paired Apple TV, as they do on an iPhone; so far it ran in the simulator alone |
-| Sizes for a room | [#1481](https://github.com/nsgo-dev/nsgo/issues/1481) | Apps can read across a room: `ui`'s 28-point controls and 13-point text at 1920×1080 points read small from a couch, so `ui` or the app takes larger sizes there, never `core` or `base`, an [open question](../ARCHITECTURE.md#open-questions) until the user decides |
-| The focus's look | [#1482](https://github.com/nsgo-dev/nsgo/issues/1482) | A focused view lifts as tvOS's do, scaled with a shadow, or keeps `ui.FocusRing` by decision; the ring shows today |
-| Scrolling with the remote's surface | [#1483](https://github.com/nsgo-dev/nsgo/issues/1483) | A scroll view with nothing focusable in it, such as a long text, scrolls as the remote's touch surface swipes; `internal/platform/ios/tvscroll.go` now enables `UITouchTypeIndirect` on `panGestureRecognizer.allowedTouchTypes` and focusability for overflowing non-focusable `Scroll` and `List` views while preserving focus-driven scrolling when focusable children exist, covered by host logic tests and native `tvos_simulator` tests, with tvOS simulator and physical Apple TV remote acceptance remaining |
-| What tvOS has not | [#1484](https://github.com/nsgo-dev/nsgo/issues/1484) | Web views (no WebKit), the camera, the photo picker, speech, recording and the clipboard report `ErrUnsupported` or their platform's refusal on tvOS, each checked by a test on the simulator, as the gallery leaves their demos out there, rather than failing as they reach a missing class |
-| tvOS tests' settling | [#1486](https://github.com/nsgo-dev/nsgo/issues/1486) | A test step on the tvOS simulator settles once a dialog's transition ends, rather than after `settleWait`'s 5 seconds: an `nsgo.opacity` animation stays on its layer there |
-
 ## Apple Watch
 
 watchOS runs in a SwiftUI host, its views nodes Go draws into ([platforms](../ARCHITECTURE.md#platforms)); what it still lacks:
