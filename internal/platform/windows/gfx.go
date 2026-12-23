@@ -43,6 +43,10 @@ type gfx struct {
 	// released lazily by canvasshade.go so apps without canvas shaders link none of it.
 	canvasShade        any
 	releaseCanvasShade func()
+	// releaseShaderPrograms frees compiled Direct3D view/effect shader programs
+	// on device loss or teardown, set lazily by shader.go so apps without shaders
+	// link none of it.
+	releaseShaderPrograms func()
 	// animatedImages tracks image slots holding per-frame bitmap caches
 	// (image_animation.go), released with the device.
 	animatedImages map[*imageSlot]struct{}
@@ -163,6 +167,10 @@ func (g *gfx) release() {
 		g.releaseCanvasShade()
 		g.releaseCanvasShade = nil
 		g.canvasShade = nil
+	}
+	if g.releaseShaderPrograms != nil {
+		g.releaseShaderPrograms()
+		g.releaseShaderPrograms = nil
 	}
 	releaseAll(&g.brush, &g.record, &g.bake, &g.dc, &g.device, &g.factory, &g.d3d)
 	g.brushSet = false

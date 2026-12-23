@@ -75,25 +75,33 @@ float4 nsgoPixel(float4 position : SV_Position) : SV_Target {
 }
 `
 
-// d3dProgram is a program compiled for the device of a generation.
+// d3dProgram is a program's compiled Direct3D 11 shaders and constant buffer.
 type d3dProgram struct {
 	vs, ps, cb *comObject
 	offsets    []int
 	types      []shaderir.BasicType
 	size       int
 	textures   int
-	generation uint64
-	failed     bool
 }
 
-// d3dPrograms are the programs compiled so far, by the program, which
-// apps keep for their lives.
-var d3dPrograms = map[*driver.ShaderProgram]*d3dProgram{}
+// d3dPrograms holds compiled Direct3D shader programs shared across active
+// shader views and effects, releasing COM objects once no view draws them or
+// when the graphics device is lost or torn down.
+var d3dPrograms = d3dProgramPool[d3dProgram]{
+	release: func(p *d3dProgram) {
+		releaseAll(&p.vs, &p.ps, &p.cb)
+	},
+}
+
+func releaseD3DPrograms() {
+	d3dPrograms.releaseResources()
+}
 
 // shaderView is a shader view's Direct3D state.
 type shaderView struct {
-	id     driver.NodeID
-	shader *driver.Shader
+	id        driver.NodeID
+	shader    *driver.Shader
+	progEntry *d3dProgramEntry[d3dProgram]
 	// target is the texture it draws into, rtv its render target view
 	// and bitmap Direct2D's view of it, pw by ph pixels, made in
 	// generation.
@@ -125,7 +133,16 @@ type d3dImage struct {
 	generation uint64
 }
 
-func (sv *shaderView) release() {
+func (sv *shaderView) bindProgram(prog *driver.ShaderProgram) {
+	if sv == nil {
+		return
+	}
+	sv.progEntry = d3dPrograms.bind(sv.progEntry, prog)
+}
+
+// releaseTarget frees the view's render target and bound image textures while
+// keeping its shader program reference (used on resize or target rebuild).
+func (sv *shaderView) releaseTarget() {
 	if sv == nil {
 		return
 	}
@@ -139,13 +156,31 @@ func (sv *shaderView) release() {
 	}
 }
 
+// release frees the view's render target, textures, and shader program
+// reference on view or effect teardown.
+func (sv *shaderView) release() {
+	if sv == nil {
+		return
+	}
+	sv.releaseTarget()
+	sv.bindProgram(nil)
+	sv.shader = nil
+}
+
 // setShader gives v what it draws and binds its animated lanes.
 func (w *window) setShader(v *view, sh *driver.Shader) {
 	if v.shaderView == nil {
 		v.shaderView = &shaderView{id: v.id}
 	}
 	v.shaderView.shader, v.shaderView.dirty = sh, true
-	w.animator.BindShader(v.id, sh.Nodes)
+	var prog *driver.ShaderProgram
+	if sh != nil {
+		prog = sh.Program
+	}
+	v.shaderView.bindProgram(prog)
+	if sh != nil {
+		w.animator.BindShader(v.id, sh.Nodes)
+	}
 	w.redrawView(v)
 }
 
@@ -162,46 +197,45 @@ func (w *window) changedShaders() {
 	})
 }
 
-// program returns prog compiled for the device of g, or nil.
-func (g *gfx) program(prog *driver.ShaderProgram) *d3dProgram {
-	p := d3dPrograms[prog]
-	if p != nil && p.generation == gfxGeneration {
-		if p.failed {
-			return nil
+// programFor returns sv's compiled shader program for the device of g, or nil.
+func (g *gfx) programFor(sv *shaderView) *d3dProgram {
+	if sv == nil || sv.shader == nil || sv.shader.Program == nil {
+		return nil
+	}
+	sv.bindProgram(sv.shader.Program)
+	p, ok := d3dPrograms.ensure(sv.progEntry, gfxGeneration, func(prog *driver.ShaderProgram) (d3dProgram, bool) {
+		var out d3dProgram
+		ir := prog.IR
+		src := hlsl.Fragment(ir, "nsgoShader", 0, 0) + shaderStage
+		vs, ok := compileHLSL(src, "nsgoVertex", "vs_5_0")
+		if !ok {
+			return out, false
 		}
-		return p
-	}
-	if p != nil {
-		releaseAll(&p.vs, &p.ps, &p.cb)
-	}
-	p = &d3dProgram{generation: gfxGeneration, failed: true}
-	d3dPrograms[prog] = p
-	ir := prog.IR
-	src := hlsl.Fragment(ir, "nsgoShader", 0, 0) + shaderStage
-	vs, ok := compileHLSL(src, "nsgoVertex", "vs_5_0")
+		ps, ok := compileHLSL(src, "nsgoPixel", "ps_5_0")
+		if !ok {
+			return out, false
+		}
+		if failed(g.d3d.call(d3dCreateVertexShader, uintptr(unsafe.Pointer(&vs[0])), uintptr(len(vs)), 0,
+			uintptr(unsafe.Pointer(&out.vs)))) ||
+			failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
+				uintptr(unsafe.Pointer(&out.ps)))) {
+			logging.Errorf("nsgo: shader: Direct3D cannot make the shaders")
+			return out, false
+		}
+		out.offsets, out.size = hlsl.UniformLanes(ir)
+		out.types = ir.LaneTypes()
+		out.textures = ir.TextureCount
+		out.size = (max(out.size, 16) + 15) &^ 15
+		desc := struct{ size, usage, bind, cpu, misc, stride uint32 }{size: uint32(out.size), bind: d3dBindConstantBuffer}
+		if failed(g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&out.cb)))) {
+			return out, false
+		}
+		g.releaseShaderPrograms = releaseD3DPrograms
+		return out, true
+	})
 	if !ok {
 		return nil
 	}
-	ps, ok := compileHLSL(src, "nsgoPixel", "ps_5_0")
-	if !ok {
-		return nil
-	}
-	if failed(g.d3d.call(d3dCreateVertexShader, uintptr(unsafe.Pointer(&vs[0])), uintptr(len(vs)), 0,
-		uintptr(unsafe.Pointer(&p.vs)))) ||
-		failed(g.d3d.call(d3dCreatePixelShader, uintptr(unsafe.Pointer(&ps[0])), uintptr(len(ps)), 0,
-			uintptr(unsafe.Pointer(&p.ps)))) {
-		logging.Errorf("nsgo: shader: Direct3D cannot make the shaders")
-		return nil
-	}
-	p.offsets, p.size = hlsl.UniformLanes(ir)
-	p.types = ir.LaneTypes()
-	p.textures = ir.TextureCount
-	p.size = (max(p.size, 16) + 15) &^ 15
-	desc := struct{ size, usage, bind, cpu, misc, stride uint32 }{size: uint32(p.size), bind: d3dBindConstantBuffer}
-	if failed(g.d3d.call(d3dCreateBuffer, uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&p.cb)))) {
-		return nil
-	}
-	p.failed = false
 	return p
 }
 
@@ -235,7 +269,7 @@ func (p *painter) drawShader(v *view, width, height float32) {
 		return
 	}
 	g := p.g
-	prog := g.program(sv.shader.Program)
+	prog := g.programFor(sv)
 	// A RenderScale draws fewer pixels, which DrawBitmap stretches.
 	scale := float32(sv.shader.Ratio(float64(p.scale)))
 	pw, ph := uint32(math.Ceil(float64(width*scale))), uint32(math.Ceil(float64(height*scale)))
@@ -243,7 +277,7 @@ func (p *painter) drawShader(v *view, width, height float32) {
 		return
 	}
 	if sv.target == nil || sv.pw != pw || sv.ph != ph || sv.scale != scale || sv.generation != gfxGeneration {
-		sv.release()
+		sv.releaseTarget()
 		if !sv.makeTarget(p, pw, ph, scale) {
 			return
 		}
@@ -269,12 +303,12 @@ func (sv *shaderView) makeTarget(p *painter, pw, ph uint32, scale float32) bool 
 		return false
 	}
 	if failed(g.d3d.call(d3dCreateRenderTargetView, sv.target.ptr(), 0, uintptr(unsafe.Pointer(&sv.rtv)))) {
-		sv.release()
+		sv.releaseTarget()
 		return false
 	}
 	surface := sv.target.query(&iidDXGISurfaceForShader)
 	if surface == nil {
-		sv.release()
+		sv.releaseTarget()
 		return false
 	}
 	defer surface.release()
@@ -282,7 +316,7 @@ func (sv *shaderView) makeTarget(p *painter, pw, ph uint32, scale float32) bool 
 		dpiY: 96 * scale}
 	if failed(p.dc.call(dcCreateBitmapFromDxgiSurface, surface.ptr(), uintptr(unsafe.Pointer(&props)),
 		uintptr(unsafe.Pointer(&sv.bitmap)))) {
-		sv.release()
+		sv.releaseTarget()
 		return false
 	}
 	sv.pw, sv.ph, sv.scale, sv.generation = pw, ph, scale, gfxGeneration
@@ -375,12 +409,17 @@ func (sv *shaderView) render(p *painter, prog *d3dProgram, width, height, scale 
 		ctx.call(ctxPSSetShaderResources, 0, uintptr(len(srvs)), uintptr(unsafe.Pointer(&srvs[0])))
 	}
 	ctx.call(ctxDraw, 3, 0)
-	// Unbound, the texture is Direct2D's to read.
+	// Unbound, the texture is Direct2D's to read and the immediate context
+	// releases its internal references to the shader objects and buffer.
 	ctx.call(ctxOMSetRenderTargets, 0, 0, 0)
 	if len(srvs) > 0 {
 		clear := make([]uintptr, len(srvs))
 		ctx.call(ctxPSSetShaderResources, 0, uintptr(len(clear)), uintptr(unsafe.Pointer(&clear[0])))
 	}
+	var zero uintptr
+	ctx.call(ctxPSSetConstantBuffers, 0, 1, uintptr(unsafe.Pointer(&zero)))
+	ctx.call(ctxPSSetShader, 0, 0, 0)
+	ctx.call(ctxVSSetShader, 0, 0, 0)
 	sv.images.endPass(w.isCanvasImageKept)
 }
 

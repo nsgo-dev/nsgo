@@ -1330,10 +1330,13 @@ type d3dHLSLInflight struct {
 	diag string
 }
 
+const d3dHLSLCacheMaxEntries = 256
+
 // d3dHLSLCache caches compiled HLSL DXBC bytecode across devices in the same process, deduplicating concurrent compilations of identical shaders and optionally persisting blobs through driver.GPUPipelineBlobCache (#3718, #3828).
 type d3dHLSLCache struct {
 	mu       sync.Mutex
 	entries  map[string][]byte
+	order    []string
 	inflight map[string]*d3dHLSLInflight
 }
 
@@ -1349,7 +1352,20 @@ var globalHLSLCache = newD3DHLSLCache()
 func (c *d3dHLSLCache) Clear() {
 	c.mu.Lock()
 	clear(c.entries)
+	c.order = nil
 	c.mu.Unlock()
+}
+
+func (c *d3dHLSLCache) storeLocked(key string, bc []byte) {
+	if _, exists := c.entries[key]; !exists {
+		if len(c.order) >= d3dHLSLCacheMaxEntries {
+			evict := c.order[0]
+			c.order = c.order[1:]
+			delete(c.entries, evict)
+		}
+		c.order = append(c.order, key)
+	}
+	c.entries[key] = bc
 }
 
 func (c *d3dHLSLCache) Len() int {
@@ -1401,7 +1417,7 @@ func (c *d3dHLSLCache) GetOrCompile(
 		}
 		c.mu.Lock()
 		if diag == "" && len(bc) > 0 {
-			c.entries[key] = bc
+			c.storeLocked(key, bc)
 		}
 		delete(c.inflight, key)
 		in.bc = bc
@@ -1420,7 +1436,7 @@ func (c *d3dHLSLCache) GetOrCompile(
 	}
 	c.mu.Lock()
 	if diag == "" && len(bc) > 0 {
-		c.entries[key] = bc
+		c.storeLocked(key, bc)
 	}
 	delete(c.inflight, key)
 	in.bc = bc

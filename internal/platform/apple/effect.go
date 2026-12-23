@@ -281,6 +281,7 @@ func (fx *Effect) Close() {
 	if fx.layer != nil {
 		fx.layer.Layer.Send(sel("removeFromSuperlayer"))
 		fx.layer.Release()
+		fx.layer = nil
 	}
 	for i := range fx.pics {
 		fx.pics[i].Release()

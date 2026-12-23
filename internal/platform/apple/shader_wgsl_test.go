@@ -43,6 +43,8 @@ func TestWGSLCompilesForMetal(t *testing.T) {
 		}
 		if state, msg := metalPipelineState(msl.Fragment(p.IR, "nsgoShader") + metalStage(p.IR.TextureCount)); state == 0 {
 			t.Errorf("%s: %s", name, msg)
+		} else {
+			state.Send(selRelease)
 		}
 	}
 }

@@ -26,9 +26,9 @@ import (
 // ShaderLayer draws a shader view with Metal: a CAMetalLayer the view's
 // layer holds below its children, drawn when the uniforms, the size or the
 // animated lanes change, never on a timer of its own. Metal loads with the
-// first shader, and each program compiles once for the process on a
-// goroutine of its own, as Metal takes a tenth of a second for a library;
-// the layer draws once it is ready.
+// first shader, and each active program compiles once on a goroutine of its
+// own, as Metal takes a tenth of a second for a library; the layer draws
+// once it is ready, and the pipeline is released once no layer draws it.
 //
 // The main thread only writes the uniforms (Draw); a render goroutine of
 // the layer's own waits for a drawable, encodes and presents. Waiting for
@@ -65,7 +65,7 @@ func (l *ShaderLayer) SetPictures(p [4]*Picture) { l.pictures = p }
 
 // Drawable reports whether the layer has a program ready to draw.
 func (l *ShaderLayer) Drawable() bool {
-	return l.shader != nil && l.pipe != nil && l.pipe.state != 0
+	return l.shader != nil && pipelines.state(l.pipe) != 0
 }
 
 // shaderRender is what the main thread hands a layer's render goroutine:
@@ -98,15 +98,7 @@ func (r *shaderRender) upload(t objc.ID, px *image.RGBA) {
 
 // metalPipeline is a program compiled for Metal: its pipeline state, 0
 // until it is ready or when it failed, and where its uniforms' lanes lie.
-type metalPipeline struct {
-	state    objc.ID
-	ready    bool
-	offsets  []int
-	types    []shaderir.BasicType
-	size     int
-	textures int // the images it reads
-	waiting  []*ShaderLayer
-}
+type metalPipeline = metalPipelineEntry[objc.ID, *ShaderLayer]
 
 // mtlClearColor is Metal's MTLClearColor.
 type mtlClearColor struct {
@@ -138,9 +130,9 @@ var (
 	metalObsOnce        sync.Once
 	metalDeviceObserver objc.ID
 	metalNotifToken     objc.ID
-	// pipelines are the programs compiled so far, by the program, which
-	// apps keep for their lives.
-	pipelines = map[*driver.ShaderProgram]*metalPipeline{}
+	// pipelines holds compiled Metal pipelines shared across active ShaderLayer
+	// views and effects, releasing each pipeline state once no view draws it.
+	pipelines metalPipelinePool[objc.ID, *ShaderLayer]
 
 	selNextDrawable             = sel("nextDrawable")
 	selColorAttachments         = sel("colorAttachments")
@@ -264,6 +256,7 @@ func acquireOrRecreateMetalDevice(failedGen uint64) (objc.ID, uint64) {
 			}
 		}
 		curGen = mtlDeviceGen.Add(1)
+		pipelines.invalidate(curGen)
 	}
 	dev := mtlDevice
 	if dev != 0 {
@@ -364,22 +357,35 @@ func NewShaderLayer(scale float64) *ShaderLayer {
 }
 
 // Set gives the layer what it draws, compiling its program the first time
-// a view shows it.
+// an active view shows it and releasing the previous program if no view
+// draws it anymore.
 func (l *ShaderLayer) Set(sh *driver.Shader) {
 	l.shader = sh
+	if sh == nil || sh.Program == nil {
+		if l.pipe != nil {
+			if drop, ok := pipelines.release(l.pipe, l); ok {
+				drop.Send(selRelease)
+			}
+			l.pipe = nil
+		}
+		l.setImages(nil)
+		return
+	}
 	l.size()
 	l.setImages(sh.Images)
-	p := pipelines[sh.Program]
-	if p == nil {
-		p = compileMetal(sh.Program)
-		pipelines[sh.Program] = p
+	gen := mtlDeviceGen.Load()
+	p, startCompile, drop, hasDrop := pipelines.swap(l.pipe, sh.Program, gen, l, func(e *metalPipeline) {
+		ir := sh.Program.IR
+		e.offsets, e.size = msl.UniformLanes(ir)
+		e.types = ir.LaneTypes()
+		e.textures = ir.TextureCount
+	})
+	l.pipe = p
+	if hasDrop {
+		drop.Send(selRelease)
 	}
-	if l.pipe != p {
-		l.unwait()
-		l.pipe = p
-		if !p.ready {
-			p.waiting = append(p.waiting, l)
-		}
+	if startCompile {
+		compileMetal(p)
 	}
 }
 
@@ -409,7 +415,8 @@ func (l *ShaderLayer) size() {
 // waits.
 func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 	p := l.pipe
-	if l.shader == nil || p == nil || p.state == 0 || l.w <= 0 || l.h <= 0 {
+	state := pipelines.state(p)
+	if l.shader == nil || p == nil || state == 0 || l.w <= 0 || l.h <= 0 || l.render == nil {
 		return
 	}
 	bridge := 3 + 2*p.textures
@@ -449,7 +456,14 @@ func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 	for _, t := range r.textures {
 		t.Send(selRelease)
 	}
-	r.state, r.buf, r.textures, r.fresh = p.state, append(r.buf[:0], l.buf...), textures, true
+	if r.state != 0 {
+		r.state.Send(selRelease)
+	}
+	// Retain the pipeline state for the render goroutine so releasing the last
+	// view on the main thread cannot free the MTLRenderPipelineState while a
+	// frame is queued or encoding.
+	state.Send(selRetain)
+	r.state, r.buf, r.textures, r.fresh = state, append(r.buf[:0], l.buf...), textures, true
 	r.mu.Unlock()
 	select {
 	case r.wake <- struct{}{}:
@@ -466,6 +480,14 @@ func (r *shaderRender) loop() {
 	var last objc.ID
 	defer func() {
 		r.mu.Lock()
+		if r.state != 0 {
+			r.state.Send(selRelease)
+			r.state = 0
+		}
+		for _, t := range r.textures {
+			t.Send(selRelease)
+		}
+		r.textures = nil
 		for t := range r.uploads {
 			t.Send(selRelease)
 		}
@@ -483,7 +505,7 @@ func (r *shaderRender) loop() {
 		r.mu.Lock()
 		state, fresh, textures, uploads := r.state, r.fresh, r.textures, r.uploads
 		buf = append(buf[:0], r.buf...)
-		r.fresh, r.textures, r.uploads = false, nil, nil
+		r.state, r.fresh, r.textures, r.uploads = 0, false, nil, nil
 		r.mu.Unlock()
 		if len(uploads) > 0 {
 			// The GPU reads a texture while its frame runs, so the pixels go in once the last frame finished.
@@ -495,7 +517,7 @@ func (r *shaderRender) loop() {
 				t.Send(selRelease)
 			}
 		}
-		if drawable != 0 && fresh {
+		if drawable != 0 && fresh && state != 0 {
 			cb := encodeShader(drawable, state, buf, textures)
 			if cb != 0 {
 				cb.Send(selRetain)
@@ -504,6 +526,9 @@ func (r *shaderRender) loop() {
 				}
 				last = cb
 			}
+		}
+		if state != 0 {
+			state.Send(selRelease)
 		}
 		for _, t := range textures {
 			t.Send(selRelease)
@@ -559,9 +584,21 @@ func encodeShader(drawable, state objc.ID, buf []byte, textures []objc.ID) objc.
 // Release lets the layer go, with the view holding it, once its render
 // goroutine finished the frame it draws.
 func (l *ShaderLayer) Release() {
-	l.unwait()
+	if l == nil {
+		return
+	}
+	if l.pipe != nil {
+		if drop, ok := pipelines.release(l.pipe, l); ok {
+			drop.Send(selRelease)
+		}
+		l.pipe = nil
+	}
+	l.shader = nil
 	l.setImages(nil)
-	close(l.render.wake)
+	if l.render != nil {
+		close(l.render.wake)
+		l.render = nil
+	}
 	l.Layer = 0
 }
 
@@ -770,17 +807,6 @@ func resetMetalBlank() {
 	}
 }
 
-func (l *ShaderLayer) unwait() {
-	if p := l.pipe; p != nil {
-		for i, w := range p.waiting {
-			if w == l {
-				p.waiting = append(p.waiting[:i], p.waiting[i+1:]...)
-				break
-			}
-		}
-	}
-}
-
 // metalMain is what the program's fragment function becomes the
 // fragment stage of: a triangle covering the drawable, and the position
 // in points from the pixel's; metalTextures adds the textures of a
@@ -812,25 +838,21 @@ func metalStage(n int) string {
 	return strings.NewReplacer("{{params}}", params.String(), "{{args}}", args.String()).Replace(metalMain)
 }
 
-// compileMetal translates prog for Metal and starts compiling it on a
-// goroutine, which hands the pipeline state to the main thread and draws
-// the layers waiting for it.
-func compileMetal(prog *driver.ShaderProgram) *metalPipeline {
-	p := &metalPipeline{}
-	ir := prog.IR
-	p.offsets, p.size = msl.UniformLanes(ir)
-	p.types = ir.LaneTypes()
-	p.textures = ir.TextureCount
-	src := msl.Fragment(ir, "nsgoShader") + metalStage(ir.TextureCount)
+// compileMetal translates p's program for Metal and compiles it on a
+// goroutine, handing the pipeline state back to the main thread to draw
+// waiting layers (or releasing it immediately if all views detached first).
+func compileMetal(p *metalPipeline) {
+	src := msl.Fragment(p.program.IR, "nsgoShader") + metalStage(p.textures)
 	go withPool(func() {
-		state, err := metalPipelineState(src)
+		state, compiledGen, err := metalPipelineStateWithGen(src)
 		if err != "" {
 			logging.Errorf("nsgo: shader: Metal: %s", err)
 		}
 		OnMain(func() {
-			p.state, p.ready = state, true
-			waiting := p.waiting
-			p.waiting = nil
+			waiting, drop, hasDrop := pipelines.complete(p, state, compiledGen)
+			if hasDrop {
+				drop.Send(selRelease)
+			}
 			for _, l := range waiting {
 				if l.Ready != nil {
 					l.Ready()
@@ -838,21 +860,25 @@ func compileMetal(prog *driver.ShaderProgram) *metalPipeline {
 			}
 		})
 	})
-	return p
 }
 
 // metalPipelineState compiles src into a pipeline state, or returns
 // Metal's error.
 func metalPipelineState(src string) (objc.ID, string) {
-	dev, _ := retainMetalDevice()
+	state, _, err := metalPipelineStateWithGen(src)
+	return state, err
+}
+
+func metalPipelineStateWithGen(src string) (objc.ID, uint64, string) {
+	dev, gen := retainMetalDevice()
 	if dev == 0 {
-		return 0, "no Metal device"
+		return 0, 0, "no Metal device"
 	}
 	defer dev.Send(selRelease)
 	var errObj objc.ID
 	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
-		return 0, errorText(errObj)
+		return 0, gen, errorText(errObj)
 	}
 	defer lib.Send(selRelease)
 	vertex := lib.Send(sel("newFunctionWithName:"), NSString("nsgoVertex"))
@@ -867,9 +893,9 @@ func metalPipelineState(src string) (objc.ID, string) {
 	errObj = 0
 	state := dev.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 	if state == 0 {
-		return 0, errorText(errObj)
+		return 0, gen, errorText(errObj)
 	}
-	return state, ""
+	return state, gen, ""
 }
 
 func errorText(err objc.ID) string {

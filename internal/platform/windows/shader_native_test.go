@@ -518,3 +518,110 @@ func Fragment(dst vec4, pos vec2) vec4 {
 		t.Errorf("corner pixel %v, want red: the frame stretched over the view", corner[:4])
 	}
 }
+
+// TestD3DShaderProgramsReleaseWithLastView verifies on real Direct3D 11 that
+// compiled shader programs are shared across active views, survive view
+// resizes, release their COM objects once the last view stops drawing them,
+// and recompile cleanly if drawn again later.
+func TestD3DShaderProgramsReleaseWithLastView(t *testing.T) {
+	g, err := devices()
+	if err != nil {
+		t.Skip(err)
+	}
+	ir1, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return vec4(1, 0, 0, 1)
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ir2, err := shader.CompileFragment([]byte(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	return vec4(0, 1, 0, 1)
+}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p1 := &driver.ShaderProgram{IR: ir1}
+	p2 := &driver.ShaderProgram{IR: ir2}
+
+	w := &window{scale: 1, animator: driver.NewAnimator(nil)}
+	v1 := &view{id: 1}
+	v2 := &view{id: 2}
+	defer func() {
+		v1.shaderView.release()
+		v2.shaderView.release()
+	}()
+
+	draw := func(v *view, width, height float32) {
+		t.Helper()
+		props := bitmapProperties1{format: dxgiFormatBGRA, alphaMode: d2dAlphaPremultiplied, dpiX: 96, dpiY: 96,
+			options: d2dBitmapTarget}
+		var target *comObject
+		if failed(g.dc.callSize(dcCreateBitmap, uint32(width), uint32(height), 0, 0, uintptr(unsafe.Pointer(&props)), uintptr(unsafe.Pointer(&target)))) {
+			t.Fatal("no target bitmap")
+		}
+		defer target.release()
+		g.dc.call(dcSetTarget, target.ptr())
+		g.dc.callF(rtSetDpi, 0b11, f32(96), f32(96))
+		g.dc.call(rtBeginDraw)
+		p := newPainter(w, g)
+		p.setTransform(identity)
+		p.drawShader(v, width, height)
+		p.release()
+		if hr := g.dc.call(rtEndDraw, 0, 0); failed(hr) {
+			t.Fatal(hresultError("EndDraw", hr))
+		}
+		g.dc.call(dcSetTarget, 0)
+	}
+
+	w.setShader(v1, &driver.Shader{Program: p1})
+	w.setShader(v2, &driver.Shader{Program: p1})
+	draw(v1, 8, 8)
+	draw(v2, 8, 8)
+	if got := d3dPrograms.refsOf(p1); got != 2 {
+		t.Fatalf("refsOf(p1) = %d, want 2", got)
+	}
+	// Resize v1 must rebuild its target without dropping its program reference.
+	draw(v1, 16, 16)
+	if got := d3dPrograms.refsOf(p1); got != 2 {
+		t.Fatalf("after resize, refsOf(p1) = %d, want 2", got)
+	}
+
+	// Swap v1 to p2: p1 stays live for v2, p2 compiles for v1.
+	w.setShader(v1, &driver.Shader{Program: p2})
+	draw(v1, 8, 8)
+	if got := d3dPrograms.refsOf(p1); got != 1 {
+		t.Fatalf("after v1 swap, refsOf(p1) = %d, want 1", got)
+	}
+	if got := d3dPrograms.refsOf(p2); got != 1 {
+		t.Fatalf("after v1 swap, refsOf(p2) = %d, want 1", got)
+	}
+
+	// Releasing v2 drops p1 completely.
+	v2.shaderView.release()
+	if got := d3dPrograms.refsOf(p1); got != 0 {
+		t.Fatalf("after v2 release, refsOf(p1) = %d, want 0", got)
+	}
+
+	// Releasing v1 drops p2 completely.
+	v1.shaderView.release()
+	if got := d3dPrograms.refsOf(p2); got != 0 {
+		t.Fatalf("after v1 release, refsOf(p2) = %d, want 0", got)
+	}
+
+	// Re-binding p1 recompiles cleanly after release.
+	w.setShader(v1, &driver.Shader{Program: p1})
+	draw(v1, 8, 8)
+	if got := d3dPrograms.refsOf(p1); got != 1 {
+		t.Fatalf("after recreate, refsOf(p1) = %d, want 1", got)
+	}
+	v1.shaderView.release()
+	if got := d3dPrograms.refsOf(p1); got != 0 {
+		t.Fatalf("after final release, refsOf(p1) = %d, want 0", got)
+	}
+}

@@ -86,6 +86,7 @@ func (w *window) setEffect(v *view, sh *driver.Shader) {
 	was := fx.shader
 	fx.shader = sh
 	fx.sv.shader, fx.sv.dirty = sh, true
+	fx.sv.bindProgram(sh.Program)
 	w.animator.BindShader(v.id, sh.Nodes)
 	if sh.Pictures&driver.PictureBackdrop == 0 {
 		fx.pics[1].release()
@@ -204,7 +205,7 @@ func (p *painter) pictureBackdrop(e, host *view, world matrix) {
 		fx.pics[1].release()
 		return
 	}
-	if p.g.program(sh.Program) == nil {
+	if p.g.programFor(fx.sv) == nil {
 		return
 	}
 	ov := float32(sh.Overflow)
@@ -232,7 +233,7 @@ func (p *painter) drawEffect(e, host *view, world matrix) bool {
 	fx := e.fx
 	sh := fx.shader
 	g := p.g
-	prog := g.program(sh.Program)
+	prog := g.programFor(fx.sv)
 	if prog == nil {
 		return false
 	}
@@ -285,7 +286,7 @@ func (p *painter) drawEffect(e, host *view, world matrix) bool {
 	}
 	sv := fx.sv
 	if sv.target == nil || sv.pw != pw || sv.ph != ph || sv.scale != p.scale || sv.generation != gfxGeneration {
-		sv.release()
+		sv.releaseTarget()
 		if !sv.makeTarget(p, pw, ph, p.scale) {
 			return false
 		}
