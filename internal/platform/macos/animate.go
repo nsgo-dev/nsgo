@@ -116,7 +116,7 @@ func (s *surface) startTicking() {
 // wantedPace is the rate the frame clock need run at: the animations' own
 // when they are all it steps, else the screen's highest.
 func (s *surface) wantedPace() float64 {
-	if s.panelRepickAfter != 0 || s.panelMotion.Active() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || len(s.live) > 0 || s.held() || s.frameWanted.Load() || s.selecting != nil || s.perf != nil {
+	if s.panelRepickAfter != 0 || s.panelMotion.Active() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || len(s.live) > 0 || len(s.scrollFollows) > 0 || s.held() || s.frameWanted.Load() || s.selecting != nil || s.perf != nil {
 		return 0
 	}
 	return s.animator.FrameRate()
@@ -307,7 +307,7 @@ func (s *surface) tick(period time.Duration, linked bool) {
 	defer s.reportGeometry()
 	last := s.ticked
 	s.ticked = time.Now()
-	dirty := s.panelMotion.Active() || s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || len(s.images) > 0 || len(s.live) > 0
+	dirty := s.panelMotion.Active() || s.animatorWantsFrames() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || len(s.images) > 0 || len(s.live) > 0 || len(s.scrollFollows) > 0
 	var start time.Time
 	if s.perf != nil {
 		start = time.Now()
@@ -334,9 +334,10 @@ func (s *surface) tick(period time.Duration, linked bool) {
 			s.animator.Step(now)
 		}
 	}
-	if len(s.motions) > 0 || len(s.transitions) > 0 || s.animator.HasPending() || len(s.stickyBound) > 0 {
+	if len(s.motions) > 0 || len(s.transitions) > 0 || len(s.scrollFollows) > 0 || s.animator.HasPending() || len(s.stickyBound) > 0 {
 		apple.WithoutAnimation(func() {
 			s.stepMotions(now, linked)
+			s.advanceScrollFollows()
 			s.stepTransitions(now, linked)
 			s.applyAnimated()
 		})
@@ -384,7 +385,7 @@ func (s *surface) tick(period time.Duration, linked bool) {
 // animation graph, a layout animation, or a scroll view moving or fading
 // its indicator.
 func (s *surface) animating() bool {
-	return s.animatingWithoutScrolls() || len(s.live) > 0
+	return s.animatingWithoutScrolls() || len(s.live) > 0 || len(s.scrollFollows) > 0
 }
 
 // animatingWithoutScrolls reports whether something other than a scroll

@@ -48,7 +48,7 @@ type scrollState struct {
 	// reported with each offset; follow carries an unclamped non-animated
 	// ItemScrollTo across a shrinking layout motion; sticky are its sticky cells.
 	applied uint32
-	follow  scrollResizeFollow
+	follow  apple.ScrollResizeFollow
 	sticky  scrollbar.StickyCells
 	// tvOS indirect remote-surface scrolling state (tvscroll.go).
 	defaultTouchTypes objc.ID
@@ -395,7 +395,7 @@ func scrollLimits(n objc.ID) (start, end apple.CGPoint) {
 func (s *surface) pullBackResizedScrolls() {
 	resized := len(s.resizedScrolls) > 0
 	for _, v := range s.resizedScrolls {
-		if s.viewOf(v.id) != v || (v.sc != nil && v.sc.follow.active) {
+		if s.viewOf(v.id) != v || (v.sc != nil && v.sc.follow.Active()) {
 			continue
 		}
 		n := v.native
@@ -453,21 +453,21 @@ func (s *surface) scrollMotionSizes(v *view) (motionActive bool, currentSize, ta
 
 func (s *surface) advanceScrollFollows() {
 	for v := range s.scrollFollows {
-		if s.viewOf(v.id) != v || v.sc == nil || !v.sc.follow.active {
+		if s.viewOf(v.id) != v || v.sc == nil || !v.sc.follow.Active() {
 			delete(s.scrollFollows, v)
 			continue
 		}
 		n := v.native
 		if objc.Send[bool](n, sel("isTracking")) || objc.Send[bool](n, sel("isDragging")) ||
 			objc.Send[bool](n, sel("isZooming")) || objc.Send[bool](n, sel("isZoomBouncing")) {
-			v.sc.applied += v.sc.follow.cancel()
+			v.sc.applied += v.sc.follow.Cancel()
 			delete(s.scrollFollows, v)
 			v.scrollEvent(driver.EventScroll)
 			continue
 		}
 		start, end := scrollLimits(n)
 		motionActive, curSize, targetSize := s.scrollMotionSizes(v)
-		applyTo, appliedDelta, active := v.sc.follow.step(
+		applyTo, appliedDelta, active := v.sc.follow.Step(
 			[2]float64{start.X, start.Y}, [2]float64{end.X, end.Y},
 			motionActive, curSize, targetSize,
 		)
@@ -603,7 +603,7 @@ func scrollView(self objc.ID) *view {
 
 func scrollWillDrag(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v := scrollView(self); v != nil {
-		if n := v.sc.follow.cancel(); n > 0 {
+		if n := v.sc.follow.Cancel(); n > 0 {
 			v.sc.applied += n
 			delete(v.surface.scrollFollows, v)
 		}

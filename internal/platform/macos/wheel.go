@@ -670,6 +670,8 @@ func (s *surface) releaseScrolls() bool {
 // which goes away.
 func (s *surface) forgetScroll(v *view) {
 	delete(s.armed, v)
+	delete(s.scrollFollows, v)
+	v.sc.follow.cancel()
 	for i := range v.sc.edges {
 		if v.sc.edges[i].holder != 0 {
 			v.sc.edges[i].paint.Release()

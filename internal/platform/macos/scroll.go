@@ -129,8 +129,10 @@ type scrollState struct {
 	commitAt, restedAt time.Duration
 	armed              bool
 	// applied counts the core's ItemScrollTo and ItemScrollBy items,
-	// reported with each offset; sticky are its sticky cells.
+	// reported with each offset; follow carries an unclamped non-animated
+	// ItemScrollTo across a shrinking layout motion; sticky are its sticky cells.
 	applied uint32
+	follow  macScrollFollow
 	sticky  scrollbar.StickyCells
 }
 
@@ -550,10 +552,12 @@ func (v *view) sizeScroll() {
 	})
 	v.updateOverlay()
 	v.placeEdges()
-	if v.zooms() {
-		v.clampZoom()
-	} else if _, hi := v.limits(); v.pos() > hi+0.5 {
-		v.tickOn() // the frame pulls it back
+	if !s.follow.active() {
+		if v.zooms() {
+			v.clampZoom()
+		} else if _, hi := v.limits(); v.pos() > hi+0.5 {
+			v.tickOn() // the frame pulls it back
+		}
 	}
 }
 
@@ -600,6 +604,9 @@ func (s *surface) tickScrolls(t time.Duration) {
 // scrollsMoving reports whether a scroll view moves on its own or under
 // the user's input, an indicator fading aside.
 func (s *surface) scrollsMoving() bool {
+	if len(s.scrollFollows) > 0 {
+		return true
+	}
 	for v := range s.live {
 		if k := v.sc.phase.kind; v.sc.resampled.Active() || k != atRest && k != onThumb {
 			return true
@@ -676,9 +683,9 @@ func (v *view) tickScroll(t time.Duration) bool {
 			v.surface.wheels.momentum = nil
 		}
 		v.scrollEnded()
-	case p.kind == atRest && v.zooms():
+	case p.kind == atRest && !s.follow.active() && v.zooms():
 		v.clampZoom()
-	case p.kind == atRest && v.pos() > hi+0.5:
+	case p.kind == atRest && !s.follow.active() && v.pos() > hi+0.5:
 		v.moveTo(hi) // the content shrank
 	}
 	v.reportScroll()
@@ -743,13 +750,100 @@ func (v *view) scrollEnded() {
 	}
 }
 
-// interrupt ends the momentum or snap a new input stops.
+// interrupt ends any active resize follow and the momentum or snap a new input stops.
 func (v *view) interrupt() {
+	v.cancelScrollFollow()
+	v.interruptPhase()
+}
+
+func (v *view) interruptPhase() {
 	v.showGoal()
 	p := v.sc.phase
 	v.sc.phase = scrollPhase{}
 	if p.kind == inMomentum || p.kind == bouncing || p.kind == easing && p.momentum {
 		v.emit(driver.EventMomentumEnd)
+	}
+}
+
+func (v *view) scrollFollowLimits() (start, end [2]float64) {
+	if v.zooms() {
+		xlo, xhi := v.axisLimits(true, v.sc.zoom)
+		ylo, yhi := v.axisLimits(false, v.sc.zoom)
+		return scrollFollowLimits(v.sc.config.Horizontal, true, xlo, xhi, ylo, yhi)
+	}
+	lo, hi := v.limits()
+	if v.sc.config.Horizontal {
+		return scrollFollowLimits(true, false, lo, hi, 0, 0)
+	}
+	return scrollFollowLimits(false, false, 0, 0, lo, hi)
+}
+
+func (s *surface) scrollMotionSizes(v *view) (motionActive bool, currentSize, targetSize [2]float64) {
+	m := s.motions[v]
+	if m == nil || m.Frame == nil {
+		return false, [2]float64{}, [2]float64{}
+	}
+	target := m.Frame.Target().Size
+	return true,
+		[2]float64{float64(v.frame.Size.Width), float64(v.frame.Size.Height)},
+		[2]float64{float64(target.Width), float64(target.Height)}
+}
+
+func (v *view) cancelScrollFollow() {
+	if n := v.sc.follow.cancel(); n > 0 {
+		v.sc.applied += n
+		if v.surface != nil {
+			delete(v.surface.scrollFollows, v)
+		}
+		v.sc.report = true
+		v.reportScroll()
+	}
+}
+
+func (s *surface) advanceScrollFollows() {
+	for v := range s.scrollFollows {
+		if !s.alive(v) || !v.sc.follow.active() {
+			delete(s.scrollFollows, v)
+			continue
+		}
+		sc := v.sc
+		userBusy := v.userScrolling() || sc.phase.kind != atRest
+		start, end := v.scrollFollowLimits()
+		motionActive, curSize, targetSize := s.scrollMotionSizes(v)
+		applyTo, appliedDelta, active, cancelled, hadMoved := sc.follow.step(
+			start, end, motionActive, curSize, targetSize, userBusy,
+		)
+		if appliedDelta > 0 {
+			sc.applied += appliedDelta
+		}
+		if !active {
+			delete(s.scrollFollows, v)
+		}
+		if cancelled {
+			if appliedDelta > 0 {
+				sc.report = true
+				v.reportScroll()
+			}
+			continue
+		}
+		var moved bool
+		if v.zooms() {
+			moved = applyTo != sc.at
+			sc.follow.recordMove(moved)
+			v.moveZoom(applyTo, sc.zoom)
+		} else {
+			to := v.main(applyTo)
+			moved = v.pos() != to
+			sc.follow.recordMove(moved)
+			v.moveTo(to)
+		}
+		if appliedDelta > 0 {
+			sc.report = true
+		}
+		v.reportScroll()
+		if !active && (moved || hadMoved) {
+			v.scrollEnded()
+		}
 	}
 }
 
@@ -853,6 +947,9 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 	old := oldCfg.Behavior.ContentInset
 	indicator := oldCfg.Behavior.RefreshIndicator
 	zoomed, scale := oldCfg.Zooms(), oldCfg.ZoomScale
+	if c.Horizontal != oldCfg.Horizontal || c.Zooms() != zoomed {
+		v.cancelScrollFollow()
+	}
 	s.config = *c
 	if !v.indicates() {
 		s.alpha = 0
@@ -874,7 +971,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 	default:
 		s.zoom, s.at.X = 1, -in.Left
 	}
-	if c.Zooms() && s.phase.kind == atRest {
+	if c.Zooms() && s.phase.kind == atRest && !s.follow.active() {
 		s.at = v.clampAt(s.at, s.zoom)
 	}
 	s.report = s.report || in != old || c.Zooms() != zoomed
@@ -888,7 +985,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 	}
 	v.updateOverlay()
 	v.placeEdges()
-	if s.phase.kind == atRest && !s.ticking {
+	if s.phase.kind == atRest && !s.ticking && !s.follow.active() {
 		v.commit() // nothing moves: AppKit may as well know
 	}
 	v.reportScroll()
@@ -902,10 +999,12 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 // (the ItemScrollBy keeping the visible content in place) is applied.
 func (v *view) setContent(size driver.Size) {
 	v.sc.content = size
-	if v.zooms() {
-		v.clampZoom()
-	} else if _, hi := v.limits(); v.pos() > hi+0.5 {
-		v.tickOn()
+	if !v.sc.follow.active() {
+		if v.zooms() {
+			v.clampZoom()
+		} else if _, hi := v.limits(); v.pos() > hi+0.5 {
+			v.tickOn()
+		}
 	}
 	v.updateOverlay()
 	if v.showEdges() || !v.sc.config.Behavior.FadingEdge.IsNone() {
@@ -947,27 +1046,60 @@ func (v *view) pulledToRefresh() {
 }
 
 // scrollTo follows ItemScrollTo: the offset goes to p along the axis,
-// clamped to what the view shows.
+// clamped to what the view shows. When a layout animation is shrinking the
+// viewport and a non-animated target lies past the current end, follow holds
+// the target and advances it as the viewport shrinks instead of stopping at
+// the pre-shrink end.
 func (v *view) scrollTo(p driver.Point, animated bool) {
 	s := v.sc
-	lo, hi := v.limits()
-	to := min(max(v.main(p), lo), hi)
-	s.applied++
-	s.report = true
 	draggingVirtual := s.phase.kind == onThumb && s.phase.virtual
 	if !draggingVirtual {
-		v.interrupt()
+		v.interruptPhase()
 	}
-	if v.zooms() {
-		v.panTo(v.clampAt(p, s.zoom), animated)
-	} else if animated && !draggingVirtual {
-		v.animateTo(to, scrollbar.Animation, false, true)
+	start, end := v.scrollFollowLimits()
+	motionActive, curSize, targetSize := v.surface.scrollMotionSizes(v)
+	applyTo, appliedDelta, active, hadMoved := s.follow.scrollTo(
+		p, animated, draggingVirtual, s.config.Horizontal, v.zooms(),
+		start, end, motionActive, curSize, targetSize,
+	)
+	s.applied += appliedDelta
+	if active {
+		if v.surface.scrollFollows == nil {
+			v.surface.scrollFollows = map[*view]bool{}
+		}
+		v.surface.scrollFollows[v] = true
 	} else {
+		delete(v.surface.scrollFollows, v)
+	}
+	s.report = true
+	if v.zooms() {
+		if animated && !draggingVirtual {
+			v.panTo(applyTo, true)
+		} else {
+			moved := applyTo != s.at
+			if !draggingVirtual {
+				s.phase = scrollPhase{}
+			}
+			s.follow.recordMove(moved)
+			v.moveZoom(applyTo, s.zoom)
+			v.reportScroll()
+			if !active && (moved || hadMoved) {
+				v.scrollEnded()
+			}
+			return
+		}
+	} else if animated && !draggingVirtual {
+		v.animateTo(v.main(applyTo), scrollbar.Animation, false, true)
+	} else {
+		to := v.main(applyTo)
 		moved := v.pos() != to
+		s.follow.recordMove(moved)
 		v.moveTo(to)
-		if moved {
+		v.reportScroll()
+		if !active && (moved || hadMoved) {
 			v.scrollEnded()
 		}
+		return
 	}
 	v.reportScroll()
 }
@@ -977,7 +1109,9 @@ func (v *view) scrollTo(p driver.Point, animated bool) {
 // its content, and carries a gesture or animation in flight along.
 func (v *view) scrollBy(d driver.Point) {
 	s := v.sc
-	s.applied++
+	if !s.follow.scrollBy(d, s.config.Horizontal, v.zooms()) {
+		s.applied++
+	}
 	s.report = true
 	// The cross axis would only push the content out of view.
 	by := v.main(d)

@@ -2510,9 +2510,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			var to apple.CGPoint
 			flushedPrior := false
 			if v.sc != nil {
-				hadFollow := v.sc.follow.active
+				hadFollow := v.sc.follow.Active()
 				motionActive, curSize, targetSize := s.scrollMotionSizes(v)
-				applyTo, appliedDelta, active := v.sc.follow.scrollTo(
+				applyTo, appliedDelta, active := v.sc.follow.ScrollTo(
 					it.Point, it.Animated,
 					[2]float64{start.X, start.Y}, [2]float64{end.X, end.Y},
 					motionActive, curSize, targetSize,
@@ -2544,7 +2544,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemScrollBy:
 			if v.sc != nil {
-				if !v.sc.follow.scrollBy(it.Point) {
+				if !v.sc.follow.ScrollBy(it.Point) {
 					v.sc.applied++
 				}
 				v.scrollBy(it.Point)

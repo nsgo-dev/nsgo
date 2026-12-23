@@ -440,10 +440,12 @@ type surface struct {
 	ticked                        time.Time
 	// waiting are the batches a frame did not get to; live the scroll
 	// views on the frame clock, armed those whose offsets wait to be
-	// committed to their bounds.
-	waiting []queue.Commit
-	live    map[*view]bool
-	armed   map[*view]struct{}
+	// committed to their bounds, and scrollFollows those finishing a
+	// deferred ItemScrollTo across a shrinking layout motion.
+	waiting       []queue.Commit
+	live          map[*view]bool
+	armed         map[*view]struct{}
+	scrollFollows map[*view]bool
 	// What the wheel and the trackpad scroll, the indicator the mouse
 	// drags, and whether a press caught a snap.
 	wheels wheels
@@ -1306,6 +1308,7 @@ func (s *surface) close() {
 		s.wheels.gesture.clearBegan()
 		s.wheels.gesture = nil
 	}
+	clear(s.scrollFollows)
 	s.wheels.momentum = nil
 	s.wheels.momentumSwallowed = false
 	for _, stop := range s.stops {
@@ -3928,17 +3931,19 @@ func (s *surface) apply(b *driver.MountBatch) {
 		}
 		s.animator.MarkBoundDirty()
 	}
-	if lb != nil || s.animator.HasPending() || len(s.stickyBound) > 0 {
+	if lb != nil || len(s.scrollFollows) > 0 || s.animator.HasPending() || len(s.stickyBound) > 0 {
 		if s.inTransaction {
 			if lb != nil {
 				s.stepMotions(s.clock(), false)
 			}
+			s.advanceScrollFollows()
 			s.applyAnimated()
 		} else {
 			apple.WithoutAnimation(func() {
 				if lb != nil {
 					s.stepMotions(s.clock(), false)
 				}
+				s.advanceScrollFollows()
 				s.applyAnimated()
 			})
 		}
