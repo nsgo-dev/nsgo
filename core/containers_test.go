@@ -3,6 +3,7 @@ package core
 import (
 	"slices"
 	"testing"
+	"time"
 )
 
 // inContainer is twEnv inside containers of these content widths, by
@@ -149,5 +150,134 @@ func TestContainerQueriesStopACycle(t *testing.T) {
 	}
 	if c := h.tree.containers[h.find("fit")]; c == nil || !c.isStuck {
 		t.Errorf("the container is not stuck: %+v", c)
+	}
+}
+
+// Resizing a container within the same breakpoint must not restyle its
+// container-query readers, run extra layout passes, or re-arm OnTransitionEnd
+// into a commit loop.
+func TestContainerQueryResizeWithinBreakpointDoesNotRearmTransitionEnd(t *testing.T) {
+	var width *Signal[Points]
+	ended := 0
+	h := newHost(t, Size{Width: 600, Height: 400}, func(cx *Scope) Node {
+		width = NewSignal(cx, Points(520))
+		return View{Class: "items-start", Children: []Node{
+			View{
+				TestID: "box",
+				Class:  "@container",
+				StyleFunc: func() Style {
+					return Style{Width: Pt(width.Get())}
+				},
+				Children: []Node{
+					View{
+						TestID: "reader",
+						Class:  "h-4 p-1 @md:p-4",
+						OnTransitionEnd: func() {
+							ended++
+							// Simulate a transition-end handler that updates sibling/container
+							// width within the same @md breakpoint. Without the no-op restyle
+							// guard in restyleContainerReader, this re-arms OnTransitionEnd
+							// on every commit and spins indefinitely.
+							if ended < 20 {
+								width.Set(520 - Points(ended))
+							}
+						},
+					},
+				},
+			},
+		}}
+	})
+	h.commit()
+	if got := h.find("reader").style.Padding.Left; got != 16 {
+		t.Fatalf("initial reader padding = %v, want 16", got)
+	}
+	h.clock.Advance(time.Second)
+	h.drain()
+	if ended != 0 {
+		t.Fatalf("OnTransitionEnd fired %d times on initial settled mount, want 0", ended)
+	}
+	// Resize container within the same @md (>= 448pt) breakpoint.
+	// Disable checkCommits momentarily to count only real layout runs.
+	h.tree.rt.checkCommits = false
+	width.Set(500)
+	h.commit()
+	if h.tree.layoutRuns != 1 {
+		t.Errorf("layoutRuns = %d for in-breakpoint resize, want 1", h.tree.layoutRuns)
+	}
+	h.tree.rt.checkCommits = true
+	h.clock.Advance(time.Second)
+	h.drain()
+	if ended != 0 {
+		t.Fatalf("OnTransitionEnd fired %d times after in-breakpoint resize, want 0", ended)
+	}
+	// Crossing below @md (448pt) must still restyle and fire OnTransitionEnd once.
+	width.Set(400)
+	h.commit()
+	if got := h.find("reader").style.Padding.Left; got != 4 {
+		t.Fatalf("narrow reader padding = %v, want 4", got)
+	}
+	h.clock.Advance(time.Second)
+	h.drain()
+	if ended != 1 {
+		t.Fatalf("OnTransitionEnd fired %d times after crossing breakpoint, want 1", ended)
+	}
+}
+
+// Rapid open/close cycling of overlays and DisplayNone tabs inside a container
+// with container-query readers and spacing classes converges cleanly without
+// leaving stale reader entries or un-settled commits.
+func TestContainerQueryOverlayAndTabCyclingConverges(t *testing.T) {
+	var tab *Signal[int]
+	var open *Signal[bool]
+	h := newHost(t, Size{Width: 600, Height: 400}, func(cx *Scope) Node {
+		tab = NewSignal(cx, 0)
+		open = NewSignal(cx, false)
+		return View{Class: "@container flex-1", Children: []Node{
+			View{
+				Class: "space-y-2 @md:space-y-4",
+				StyleFunc: func() Style {
+					if tab.Get() != 0 {
+						return Style{Display: DisplayNone}
+					}
+					return Style{}
+				},
+				Children: []Node{
+					View{TestID: "tab0", Class: "h-4 p-1 @md:p-4"},
+					View{Class: "h-4"},
+				},
+			},
+			View{
+				Class: "@container/panel",
+				StyleFunc: func() Style {
+					if tab.Get() != 1 {
+						return Style{Display: DisplayNone}
+					}
+					return Style{}
+				},
+				Children: []Node{
+					View{TestID: "tab1", Class: "h-4 p-1 @md/panel:p-3"},
+				},
+			},
+			Show{When: open.Get, Then: func(*Scope) Node {
+				return Overlay{
+					Class: "@container/ov",
+					Children: []Node{
+						View{TestID: "ov-body", Class: "h-4 p-1 @md:p-4 @sm/ov:p-2"},
+					},
+				}
+			}},
+		}}
+	})
+	h.commit()
+	for i := range 20 {
+		tab.Set(i % 2)
+		open.Set(i%2 == 0)
+		h.commit()
+		if len(h.tree.containerReaders) != 0 {
+			t.Fatalf("cycle %d: %d containerReaders left queued after commit", i, len(h.tree.containerReaders))
+		}
+		if b := h.commit(); len(b.Items) != 0 {
+			t.Fatalf("cycle %d: settled tree emitted %d items on second commit", i, len(b.Items))
+		}
 	}
 }

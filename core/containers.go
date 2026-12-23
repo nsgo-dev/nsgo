@@ -1,6 +1,9 @@
 package core
 
-import "slices"
+import (
+	"math"
+	"slices"
+)
 
 // Container queries (NSH's Core::sync_containers): a view with the class
 // `@container` is a container, and the `@md:` classes of the views in it
@@ -80,6 +83,9 @@ func (t *Tree) beginContainers() {
 // updateContainerReaders resolves the queued readers' classes for the
 // containers they are in now.
 func (t *Tree) updateContainerReaders() {
+	if len(t.containerReaders) == 0 {
+		return
+	}
 	for n := range t.containerReaders {
 		delete(t.containerReaders, n)
 		if !n.deleted {
@@ -88,28 +94,32 @@ func (t *Tree) updateContainerReaders() {
 	}
 }
 
-func (t *Tree) restyleContainerReader(n *node) {
+func (t *Tree) restyleContainerReader(n *node) bool {
 	if n.cls == nil || !n.cls.list.container {
-		return
+		return false
 	}
+	prevNormal, prevImportant, prevSpacing := n.cls.normal, n.cls.important, n.cls.spacing
 	t.resolveClasses(n)
+	if sameStyle(n.cls.normal, prevNormal) && sameStyle(n.cls.important, prevImportant) && n.cls.spacing == prevSpacing {
+		return false
+	}
 	if t.restyle(n) {
 		t.markLayout(n)
 	}
 	t.restyleGroup(n)
+	return true
 }
 
 // syncContainers resolves again what reads each container whose content
 // width, as just laid out, differs from the one its readers were resolved
-// at, and reports whether any was.
+// at, and reports whether any reader's resolved classes changed.
 func (t *Tree) syncContainers() bool {
 	any := false
 	for n, c := range t.containers {
 		if n.deleted || n.cls == nil || len(n.cls.list.containers) == 0 {
 			// No longer a container: what read it reads the next one out.
 			delete(t.containers, n)
-			if !n.deleted {
-				t.restyleContainerReaders(n)
+			if !n.deleted && t.restyleContainerReaders(n) {
 				any = true
 			}
 			continue
@@ -118,6 +128,9 @@ func (t *Tree) syncContainers() bool {
 			continue
 		}
 		w := n.layoutContentBox().Size.Width
+		if math.IsNaN(float64(w)) {
+			continue
+		}
 		if c.known && c.width == w || c.isStuck && c.stuck == w {
 			continue
 		}
@@ -127,22 +140,29 @@ func (t *Tree) syncContainers() bool {
 		}
 		c.seen = append(c.seen, w)
 		c.width, c.known, c.isStuck = w, true, false
-		t.restyleContainerReaders(n)
-		any = true
+		if t.restyleContainerReaders(n) {
+			any = true
+		}
 	}
 	return any
 }
 
 // restyleContainerReaders resolves again the container queries of the
-// views under p.
-func (t *Tree) restyleContainerReaders(p *node) {
+// views under p and reports whether any changed.
+func (t *Tree) restyleContainerReaders(p *node) bool {
+	changed := false
 	for _, n := range p.children {
 		if n.deleted {
 			continue
 		}
-		t.restyleContainerReader(n)
-		t.restyleContainerReaders(n)
+		if t.restyleContainerReader(n) {
+			changed = true
+		}
+		if t.restyleContainerReaders(n) {
+			changed = true
+		}
 	}
+	return changed
 }
 
 // layoutContainers lays the tree out again while containers' widths

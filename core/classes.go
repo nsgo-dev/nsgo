@@ -178,6 +178,9 @@ func (t *Tree) setClasses(n *node, class string) {
 	}
 	n.cls = c
 	n.flags &^= flagClassShared
+	if l.spacing {
+		t.queueClassKids(n)
+	}
 	inFlow := n.inFlow()
 	deferPositional := false
 	if l.positional && (old == nil || !old.list.positional) {
@@ -387,18 +390,19 @@ func (t *Tree) resolveClassesAt(n *node, position uint8) {
 	}
 	c := n.ownClasses()
 	c.position = position
+	prevSpacing := c.spacing
 	env := c.env
 	if c.list.peerDependent {
 		env.peer = func(p classPeer) bool { return t.matchesPeer(n, p) }
-	}
-	if c.list.spacing {
-		t.queueClassKids(n)
 	}
 	if c.list.container {
 		env.container = func(name string) (Points, bool) { return t.containerWidth(n, name) }
 	}
 	if c.related {
 		t.resolveRelationClasses(n)
+		if c.spacing != prevSpacing {
+			t.queueClassKids(n)
+		}
 		return
 	}
 	if len(c.list.rules) > 0 && c.list.relational {
@@ -417,6 +421,9 @@ func (t *Tree) resolveClassesAt(n *node, position uint8) {
 	c.normal = t.internStyle(&t.cnormal)
 	c.important = t.internStyle(&t.cimportant)
 	c.spacing = spacingOf(props)
+	if c.spacing != prevSpacing {
+		t.queueClassKids(n)
+	}
 }
 
 // position returns n's place among the native children of its parent, searched now. Relational selectors read it of the views they match; a node's own positional classes take theirs from its parent's child walk instead.
