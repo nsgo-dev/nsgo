@@ -4072,9 +4072,23 @@ func (t *Tree) Dispatch(ev driver.Event) {
 				// as the composition did.
 				t.markResolve(n)
 			}
-			c := Composition{Composing: !ev.Finished, Text: ev.Text, Clauses: ev.Clauses}
+			c := Composition{
+				Composing:    !ev.Finished,
+				Text:         ev.Text,
+				Selection:    ev.CompositionSelection,
+				HasSelection: ev.HasCompositionSelection,
+				Clauses:      ev.Clauses,
+			}
 			if ev.Finished {
-				c.Text, c.Clauses = "", nil
+				c.Text, c.Selection, c.HasSelection, c.Clauses = "", TextRange{}, false, nil
+			} else if c.HasSelection {
+				n16 := driver.UTF16Len(c.Text)
+				start := min(max(c.Selection.Start, 0), n16)
+				end := min(max(c.Selection.End, 0), n16)
+				if start > end {
+					start, end = end, start
+				}
+				c.Selection = TextRange{Start: start, End: end}
 			}
 			if in.suggest != nil || in.composition != nil {
 				t.within(n.owner, func() {

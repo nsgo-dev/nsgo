@@ -55,13 +55,13 @@ func (v *rv) sinkView() core.Node {
 		OnCompositionChange: func(c core.Composition) {
 			v.resettingComposition = false
 			if c.Composing {
-				v.setComposing(c.Text)
+				v.setComposition(c.Text, c.Selection, c.HasSelection, c.Clauses)
 				return
 			}
 			if v.composing.GetUntracked() == "" {
 				return
 			}
-			v.setComposing("")
+			v.setComposition("", core.TextRange{}, false, nil)
 			v.flushSink(true)
 		},
 		OnFocus: func() {
@@ -83,6 +83,7 @@ func (v *rv) sinkView() core.Node {
 			v.rev.Get()
 			v.geo.Get()
 			v.composing.Get()
+			v.compRev.Get()
 			st := v.s.State()
 			r, ok := v.CoordsAtPos(st.Selection.Head())
 			if !ok {
@@ -126,10 +127,22 @@ func (v *rv) pasted(p core.PasteEvent) {
 }
 
 func (v *rv) setComposing(text string) {
+	v.setComposition(text, core.TextRange{}, false, nil)
+}
+
+func (v *rv) setComposition(text string, sel core.TextRange, hasSel bool, clauses []core.CompositionClause) {
 	starts := v.composing.GetUntracked() == "" && text != ""
 	// Composing first: the sink keeps what the input method composes in
 	// through the selection deletion or the block a gap cursor opens.
 	v.composing.Set(text)
+	if text == "" {
+		v.compSel, v.compHasSel, v.compClauses = core.TextRange{}, false, nil
+	} else {
+		v.compSel = sel
+		v.compHasSel = hasSel
+		v.compClauses = slices.Clone(clauses)
+	}
+	v.compRev.Update(func(n int) int { return n + 1 })
 	if starts {
 		v.compID++
 		v.prepareComposition()
@@ -157,6 +170,8 @@ func (v *rv) endCompositionForApp() {
 	}
 	v.resettingComposition = true
 	v.composing.Set("")
+	v.compSel, v.compHasSel, v.compClauses = core.TextRange{}, false, nil
+	v.compRev.Update(func(n int) int { return n + 1 })
 	// Record what the platform currently holds so syncSink replaces it with the new document's window even if v.typed already matched the new text.
 	v.typed = v.sink.GetUntracked()
 	v.sinkRef.CommitComposition()

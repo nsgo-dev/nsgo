@@ -1079,7 +1079,7 @@ func (w *window) finishPreedit(v *view) {
 	if commit, _ := v.preedit.Finish(); commit != "" {
 		w.commitEditorText(v, commit)
 	}
-	if value, apply := v.fs.Compose(false, "", nil, w.editorText(v)); apply {
+	if value, apply := v.fs.Compose(false, "", nil, nil, w.editorText(v)); apply {
 		w.setText(v, value)
 	}
 	w.updateHint(v)
@@ -1098,12 +1098,12 @@ func preeditCallback(widget uintptr, preedit uintptr, data uintptr) {
 	focused := w.focus != v || w.editorHasFocus(v, widget)
 	switch v.preedit.Changed(text, focused) {
 	case preeditUpdate:
-		if value, apply := v.fs.Compose(true, text, nil, w.editorText(v)); apply {
+		if value, apply := v.fs.Compose(true, text, nil, nil, w.editorText(v)); apply {
 			w.setText(v, value)
 		}
 		w.updateHint(v)
 	case preeditEnd:
-		if value, apply := v.fs.Compose(false, "", nil, w.editorText(v)); apply {
+		if value, apply := v.fs.Compose(false, "", nil, nil, w.editorText(v)); apply {
 			w.setText(v, value)
 		}
 		w.updateHint(v)

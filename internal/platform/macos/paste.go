@@ -42,7 +42,14 @@ func registerPaste() {
 			pasteInput(self).commitMarked(self)
 			return apple.SendSuper[bool](self, cmd)
 		}},
+		{Cmd: sel("setMarkedText:selectedRange:replacementRange:"), Fn: func(self objc.ID, cmd objc.SEL, str objc.ID, selected, replacement apple.NSRange) {
+			handleSetMarkedText(self, cmd, str, selected, replacement, false)
+		}},
 		{Cmd: selUnmarkText, Fn: func(self objc.ID, cmd objc.SEL) {
+			if in := pasteInput(self); in != nil {
+				in.markedClausesText = ""
+				in.markedClauses = nil
+			}
 			apple.Super(self, cmd)
 			pasteInput(self).compositionChanged()
 		}},

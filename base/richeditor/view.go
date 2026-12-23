@@ -154,6 +154,7 @@ func (r *Ref) PageBounds(pos int) core.Bounds {
 	}
 	r.v.rev.Get()
 	r.v.geo.Get()
+	r.v.compRev.Get()
 	c, ok := r.v.CoordsAtPos(pos)
 	origin, have := r.v.content.Bounds()
 	if !ok || !have {
@@ -224,6 +225,7 @@ type block struct {
 	subHasNodeDeco  bool
 	lastComp        string
 	lastCompAt      int
+	lastCompClauses []core.CompositionClause
 	lastDecos       []relDeco
 }
 
@@ -257,7 +259,8 @@ type textRun struct {
 	docAt, docLen, textAt, textLen int
 	atom                           bool
 	// before is a widget's that shows before a cursor at its place.
-	before bool
+	before      bool
+	composition bool
 }
 
 // piece is a span of a textblock.
@@ -266,6 +269,8 @@ type piece struct {
 	marks       []*Mark
 	classes     []string
 	composition bool
+	hasClause   bool
+	clause      core.CompositionClause
 	leaf        *Node
 	widget      *Decoration
 	// attach is a leaf a NodeView renders, a view in place of the piece's
@@ -306,11 +311,14 @@ type rv struct {
 	buildTextCount int
 	// link is the hint of the link under the pointer.
 	link linkHover
-	// rev counts states; geo the layouts they took.
-	rev, geo        *core.Signal[int]
-	focused         *core.Signal[bool]
-	composing, sink *core.Signal[string]
-	typed           string
+	// rev counts states; geo the layouts they took; compRev composition updates.
+	rev, geo, compRev *core.Signal[int]
+	focused           *core.Signal[bool]
+	composing, sink   *core.Signal[string]
+	compSel           core.TextRange
+	compHasSel        bool
+	compClauses       []core.CompositionClause
+	typed             string
 	// Ignore a pending platform commit only until the composition ends. The next ordinary edit may contain exactly the same text.
 	resettingComposition bool
 	// startingComposition suppresses endCompositionForApp during the initial
@@ -375,7 +383,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 			return core.Group{}
 		}
 	}
-	v := &rv{p: p, cx: cx, s: s, rev: core.NewSignal(cx, 0), geo: core.NewSignal(cx, 0), focused: core.NewSignal(cx, false),
+	v := &rv{p: p, cx: cx, s: s, rev: core.NewSignal(cx, 0), geo: core.NewSignal(cx, 0), compRev: core.NewSignal(cx, 0), focused: core.NewSignal(cx, false),
 		composing: core.NewSignal(cx, ""), sink: core.NewSignal(cx, ""), sinkCenter: -1, content: new(core.Ref), vs: new(core.Ref), sinkRef: new(core.Ref),
 		viewport: core.NewSignal(cx, core.Size{}), scrollY: core.NewSignal(cx, core.Points(0)),
 		touch:     touchState{rev: core.NewSignal(cx, 0)},
@@ -700,16 +708,18 @@ func (v *rv) reconcile(b *block, n *Node, pos int) {
 		start, end := pos+1, pos+1+n.Content.Size
 		compAt := -1
 		wantComp := ""
+		var wantClauses []core.CompositionClause
 		if v.compText != "" && v.compHead >= start && v.compHead <= end {
 			compAt = v.compHead - start
 			wantComp = v.compText
+			wantClauses = v.compClauses
 		}
 		hasDecos := v.hasTextDecos(start, end)
 		needsBuild := !sameNode
 		if !needsBuild {
 			if compAt < 0 && !hasDecos && !b.hadTextState {
 				needsBuild = false
-			} else if compAt != b.lastCompAt || wantComp != b.lastComp {
+			} else if compAt != b.lastCompAt || wantComp != b.lastComp || !slices.Equal(wantClauses, b.lastCompClauses) {
 				needsBuild = true
 			} else if !hasDecos && len(b.lastDecos) == 0 {
 				needsBuild = false
@@ -972,7 +982,7 @@ func (v *rv) buildText(b *block) {
 			l = 1
 		}
 		pieces = append(pieces, p)
-		runs = append(runs, textRun{docAt, docLen, textAt, l, atom, p.widget != nil && p.widget.Side < 0})
+		runs = append(runs, textRun{docAt, docLen, textAt, l, atom, p.widget != nil && p.widget.Side < 0, p.composition})
 		textAt += l
 	}
 	widgets := v.widgetsIn(start, end)
@@ -1001,7 +1011,9 @@ func (v *rv) buildText(b *block) {
 		done = at
 		widgetsAt(at, true)
 		if compAt == at {
-			add(piece{text: comp, composition: true}, at, 0, false)
+			for _, cp := range compositionPieces(comp, v.compClauses) {
+				add(cp, at, 0, false)
+			}
 			compAt = -1
 		}
 		widgetsAt(at, false)
@@ -1140,8 +1152,10 @@ func (v *rv) buildText(b *block) {
 	composed(at)
 	if compAtRaw >= 0 {
 		b.lastComp = comp
+		b.lastCompClauses = slices.Clone(v.compClauses)
 	} else {
 		b.lastComp = ""
+		b.lastCompClauses = nil
 	}
 	b.lastCompAt = compAtRaw
 	if len(widgets) == 0 && len(inlines) == 0 {
@@ -1184,8 +1198,84 @@ func (v *rv) buildText(b *block) {
 }
 
 func samePiece(a, b piece) bool {
-	return a.text == b.text && a.composition == b.composition && a.leaf == b.leaf && a.attach == b.attach && marksEqual(a.marks, b.marks) && slices.Equal(a.classes, b.classes) &&
+	return a.text == b.text && a.composition == b.composition && a.hasClause == b.hasClause && (!a.hasClause || a.clause == b.clause) &&
+		a.leaf == b.leaf && a.attach == b.attach && marksEqual(a.marks, b.marks) && slices.Equal(a.classes, b.classes) &&
 		(a.widget == nil) == (b.widget == nil) && (a.widget == nil || a.widget.Key != "" && a.widget.Key == b.widget.Key && a.widget.Side == b.widget.Side)
+}
+
+// compositionPieces splits comp into pieces styled by clauses (in UTF-16 units
+// of comp). Gaps between clauses take the default composition underline, and
+// an empty or non-overlapping clause list falls back to one piece over comp.
+func compositionPieces(comp string, clauses []core.CompositionClause) []piece {
+	if len(clauses) == 0 {
+		return []piece{{text: comp, composition: true}}
+	}
+	n16 := utf16Len(comp)
+	out := make([]piece, 0, len(clauses))
+	at := 0
+	for _, c := range clauses {
+		from := min(max(c.Range.Start, at), n16)
+		to := min(max(c.Range.End, 0), n16)
+		if from >= to {
+			continue
+		}
+		if from > at {
+			out = append(out, piece{text: comp[byteAt(comp, at):byteAt(comp, from)], composition: true})
+		}
+		out = append(out, piece{
+			text:        comp[byteAt(comp, from):byteAt(comp, to)],
+			composition: true,
+			hasClause:   true,
+			clause:      c,
+		})
+		at = to
+	}
+	if len(out) == 0 {
+		return []piece{{text: comp, composition: true}}
+	}
+	if at < n16 {
+		out = append(out, piece{text: comp[byteAt(comp, at):], composition: true})
+	}
+	return out
+}
+
+// clauseStyle turns a CompositionClause into span text styling overlaid on the
+// editor's base composition style.
+func clauseStyle(c core.CompositionClause) core.Style {
+	var st core.Style
+	switch c.Underline {
+	case core.CompositionUnderlineNone:
+		st.TextDecoration = core.TextDecorationNone
+	case core.CompositionUnderlineDotted:
+		st.TextDecoration = core.TextDecorationUnderline
+		st.TextDecorationStyle = core.DecorationDotted
+	case core.CompositionUnderlineDashed:
+		st.TextDecoration = core.TextDecorationUnderline
+		st.TextDecorationStyle = core.DecorationDashed
+	case core.CompositionUnderlineWavy:
+		st.TextDecoration = core.TextDecorationUnderline
+		st.TextDecorationStyle = core.DecorationWavy
+	default:
+		st.TextDecoration = core.TextDecorationUnderline
+		st.TextDecorationStyle = core.DecorationSolid
+	}
+	if c.Underline != core.CompositionUnderlineNone {
+		if c.Thick {
+			st.TextDecorationThickness = core.Pt(2)
+		} else {
+			st.TextDecorationThickness = core.Pt(1)
+		}
+	}
+	if c.Color != 0 {
+		st.Color = c.Color
+	}
+	if c.Background != 0 {
+		st.Background = c.Background
+	}
+	if c.LineColor != 0 {
+		st.TextDecorationColor = c.LineColor
+	}
+	return st
 }
 
 // textOf is the text offset of document offset off: after the widgets
@@ -1253,6 +1343,9 @@ func (v *rv) markStyle(p piece, s *Styles) (core.Style, string) {
 	}
 	if p.composition {
 		st = st.Merge(core.Style{TextDecoration: core.TextDecorationUnderline}).Merge(s.Composition)
+		if p.hasClause {
+			st = st.Merge(clauseStyle(p.clause))
+		}
 		class = append(class, v.p.Classes.Composition)
 	}
 	class = append(class, p.classes...)
@@ -1621,6 +1714,7 @@ func (v *rv) caret() core.Node {
 				v.rev.Get()
 				v.geo.Get()
 				v.composing.Get()
+				v.compRev.Get()
 				r, _ := v.CoordsAtPos(v.s.State().Selection.Head())
 				return core.Style{Position: core.Absolute, Left: core.Pt(core.Points(r.X)), Top: core.Pt(core.Points(r.Y)),
 					Width: core.Pt(2), Height: core.Pt(core.Points(r.Height))}.Merge(v.looks.Get().Caret)
@@ -1683,6 +1777,7 @@ func (v *rv) bubbleMenu() core.Node {
 			AnchorBounds: func() core.Bounds {
 				v.rev.Get()
 				v.geo.Get()
+				v.compRev.Get()
 				r, ok := v.SelectionRect()
 				origin, have := v.content.Bounds()
 				if !ok || !have {

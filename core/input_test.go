@@ -311,6 +311,60 @@ func TestInputSelectionKeysAndComposition(t *testing.T) {
 	}
 }
 
+func TestInputCompositionSelection(t *testing.T) {
+	var comps []Composition
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return Input{TestID: "in", OnCompositionChange: func(c Composition) { comps = append(comps, c) }}
+	})
+	h.commit()
+	in := h.find("in")
+	clauses := []CompositionClause{
+		{Range: TextRange{Start: 0, End: 5}, Underline: CompositionUnderlineSolid, Thick: true},
+		{Range: TextRange{Start: 5, End: 8}, Underline: CompositionUnderlineSolid},
+	}
+	h.tree.Dispatch(driver.Event{
+		Kind:                    driver.EventCompositionChange,
+		ID:                      in.id,
+		Text:                    "zhongwen",
+		CompositionSelection:    TextRange{Start: 5, End: 5},
+		HasCompositionSelection: true,
+		Clauses:                 clauses,
+	})
+	// Caret explicitly at 0 stays distinct from an unset selection.
+	h.tree.Dispatch(driver.Event{
+		Kind:                    driver.EventCompositionChange,
+		ID:                      in.id,
+		Text:                    "zhongwen",
+		CompositionSelection:    TextRange{Start: 0, End: 0},
+		HasCompositionSelection: true,
+	})
+	// Out-of-range and reversed selections normalize to [0, UTF16Len(text)].
+	h.tree.Dispatch(driver.Event{
+		Kind:                    driver.EventCompositionChange,
+		ID:                      in.id,
+		Text:                    "😀a",
+		CompositionSelection:    TextRange{Start: 9, End: -2},
+		HasCompositionSelection: true,
+	})
+	h.tree.Dispatch(driver.Event{
+		Kind:                    driver.EventCompositionChange,
+		ID:                      in.id,
+		Text:                    "😀a",
+		CompositionSelection:    TextRange{Start: 1, End: 1},
+		HasCompositionSelection: true,
+		Finished:                true,
+	})
+	want := []Composition{
+		{Composing: true, Text: "zhongwen", Selection: TextRange{Start: 5, End: 5}, HasSelection: true, Clauses: clauses},
+		{Composing: true, Text: "zhongwen", Selection: TextRange{Start: 0, End: 0}, HasSelection: true},
+		{Composing: true, Text: "😀a", Selection: TextRange{Start: 0, End: 3}, HasSelection: true},
+		{},
+	}
+	if !reflect.DeepEqual(comps, want) {
+		t.Fatalf("compositions = %+v, want %+v", comps, want)
+	}
+}
+
 func TestLimitEditAndUTF16(t *testing.T) {
 	if UTF16Len("a😀") != 3 || driver.ClipUTF16("a😀b", 2) != "a" || driver.ClipUTF16("a😀b", 3) != "a😀" {
 		t.Fatal("utf-16 lengths")

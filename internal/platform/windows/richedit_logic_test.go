@@ -393,7 +393,7 @@ func TestRichEditHeldValueAfterPreedit(t *testing.T) {
 		var s field.State
 		baseline := "start"
 		s.Value(baseline, 0)
-		s.Compose(true, "nihao", nil, baseline)
+		s.Compose(true, "nihao", nil, nil, baseline)
 		s.Value("first", 0)
 		s.Value("external-sync", 0)
 		// A key or selection can mirror the inline text before cancellation.
@@ -401,7 +401,7 @@ func TestRichEditHeldValueAfterPreedit(t *testing.T) {
 			t.Fatal("inline preedit was reported as an edit")
 		}
 		reportRichEditChange(&s, &baseline, end, false)
-		value, apply := s.Compose(false, "", nil, end)
+		value, apply := s.Compose(false, "", nil, nil, end)
 		if end == "start" {
 			if !apply || value != "external-sync" || s.Count != 0 {
 				t.Fatalf("cancel: held value = %q, apply = %v, edits = %d", value, apply, s.Count)

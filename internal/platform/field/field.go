@@ -23,13 +23,15 @@ type State struct {
 
 	// Count is the user's edits reported.
 	Count       uint32
-	known       string // the text last reported or set
 	composing   bool
+	hasCompSel  bool
+	replacing   bool   // Replace has the input method end the composition
+	known       string // the text last reported or set
 	composition string
+	compSel     driver.TextRange
 	clauses     []driver.CompositionClause
 	held        *held // a value the app set during a composition
 	selection   driver.TextRange
-	replacing   bool // Replace has the input method end the composition
 }
 
 type held struct {
@@ -79,18 +81,32 @@ func (s *State) Value(text string, count uint32) bool {
 }
 
 // Compose records the input method's composition (composing false once
-// it ended), with the clauses it styles (nil where the platform does not
-// say), and reports a change. When it ends, it returns a value the app
-// set meanwhile for the backend to set, provided no edit came since and
-// current, the field's text, is what the engine knows.
-func (s *State) Compose(composing bool, text string, clauses []driver.CompositionClause, current string) (value string, apply bool) {
+// it ended), with an optional inner selection sel in UTF-16 units of text
+// (nil where the platform does not report one) and the clauses it styles
+// (nil where the platform does not say), and reports a change. When it
+// ends, it returns a value the app set meanwhile for the backend to set,
+// provided no edit came since and current, the field's text, is what the
+// engine knows.
+func (s *State) Compose(composing bool, text string, sel *driver.TextRange, clauses []driver.CompositionClause, current string) (value string, apply bool) {
+	var compSel driver.TextRange
+	hasSel := false
 	if !composing {
 		text, clauses = "", nil
+	} else if sel != nil {
+		n := driver.UTF16Len(text)
+		start := min(max(sel.Start, 0), n)
+		end := min(max(sel.End, 0), n)
+		if start > end {
+			start, end = end, start
+		}
+		compSel, hasSel = driver.TextRange{Start: start, End: end}, true
 	}
-	if composing == s.composing && text == s.composition && slices.Equal(clauses, s.clauses) {
+	if composing == s.composing && text == s.composition &&
+		hasSel == s.hasCompSel && compSel == s.compSel &&
+		slices.Equal(clauses, s.clauses) {
 		return "", false
 	}
-	s.composing, s.composition, s.clauses = composing, text, slices.Clone(clauses)
+	s.composing, s.composition, s.compSel, s.hasCompSel, s.clauses = composing, text, compSel, hasSel, slices.Clone(clauses)
 	if !composing && s.held != nil {
 		h := s.held
 		s.held = nil
@@ -99,7 +115,14 @@ func (s *State) Compose(composing bool, text string, clauses []driver.Compositio
 			value, apply = h.text, true
 		}
 	}
-	s.send(driver.Event{Kind: driver.EventCompositionChange, Text: text, Finished: !composing, Clauses: s.clauses})
+	s.send(driver.Event{
+		Kind:                    driver.EventCompositionChange,
+		Text:                    text,
+		Finished:                !composing,
+		CompositionSelection:    compSel,
+		HasCompositionSelection: hasSel,
+		Clauses:                 s.clauses,
+	})
 	return value, apply
 }
 
@@ -116,7 +139,7 @@ func (s *State) Replace(end func()) (value string, ok bool) {
 	s.replacing = true
 	end()
 	s.replacing = false
-	s.Compose(false, "", nil, "")
+	s.Compose(false, "", nil, nil, "")
 	s.known = h.text
 	return h.text, true
 }

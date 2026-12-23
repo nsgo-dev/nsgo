@@ -607,6 +607,11 @@ type Event struct {
 	// Clauses are how the input method styles EventCompositionChange's
 	// text, nil where it says nothing.
 	Clauses []CompositionClause
+	// CompositionSelection is the caret or selected range within
+	// EventCompositionChange's text, in UTF-16 units, when
+	// HasCompositionSelection is true.
+	CompositionSelection    TextRange
+	HasCompositionSelection bool
 	// Insets are what system UI covers of a modal (EventModalSize).
 	Insets Edges
 	// Touches are EventTouch's fingers.

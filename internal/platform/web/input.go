@@ -190,13 +190,13 @@ func (s *surface) compose(v *view, composing bool, text string) {
 	el := v.inner
 	if in := v.input; in.doc != nil {
 		// A value the app set meanwhile is the document's, which comes in now.
-		in.fs.Compose(composing, text, nil, in.fs.Known())
+		in.fs.Compose(composing, text, nil, nil, in.fs.Known())
 		if !composing {
 			s.showDocument(v)
 		}
 		return
 	}
-	if value, apply := v.input.fs.Compose(composing, text, nil, el.Get("value").String()); apply && el.Get("value").String() != value {
+	if value, apply := v.input.fs.Compose(composing, text, nil, nil, el.Get("value").String()); apply && el.Get("value").String() != value {
 		el.Set("value", value)
 	}
 }

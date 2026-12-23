@@ -403,12 +403,33 @@ func (in *input) text() string { return apple.GoString(in.field.Send(selText)) }
 
 // markedText is what an input method composes in the editor, if it does.
 func (in *input) markedText() (string, bool) {
-	r := in.field.Send(sel("markedTextRange"))
+	marked, _, ok := in.markedState()
+	return marked, ok
+}
+
+// markedState returns what an input method composes in the editor, its
+// selection relative to the marked range in UTF-16 units (if available), and
+// whether a composition is active.
+func (in *input) markedState() (string, *driver.TextRange, bool) {
+	f := in.field
+	r := f.Send(sel("markedTextRange"))
 	if r == 0 {
-		return "", false
+		return "", nil, false
 	}
-	t := apple.GoString(in.field.Send(sel("textInRange:"), r))
-	return t, t != ""
+	t := apple.GoString(f.Send(sel("textInRange:"), r))
+	if t == "" {
+		return "", nil, false
+	}
+	var selRange *driver.TextRange
+	if sr := f.Send(sel("selectedTextRange")); sr != 0 {
+		mStart := r.Send(sel("start"))
+		n := driver.UTF16Len(t)
+		start := min(max(objc.Send[int](f, sel("offsetFromPosition:toPosition:"), mStart, sr.Send(sel("start"))), 0), n)
+		end := min(max(objc.Send[int](f, sel("offsetFromPosition:toPosition:"), mStart, sr.Send(sel("end"))), start), n)
+		tr := driver.TextRange{Start: start, End: end}
+		selRange = &tr
+	}
+	return t, selRange, true
 }
 
 // selection is the editor's selection in UTF-16 units.
@@ -548,19 +569,19 @@ func (in *input) changed() {
 	if in.applying {
 		return
 	}
-	marked, composing := in.markedText()
+	marked, selRange, composing := in.markedState()
 	if composing {
-		in.compose(true, marked)
+		in.compose(true, marked, selRange)
 	}
 	in.fs.Edited(in.text())
 	if !composing {
-		in.compose(false, "")
+		in.compose(false, "", nil)
 	}
 	in.selectionMoved()
 }
 
-func (in *input) compose(composing bool, marked string) {
-	if value, apply := in.fs.Compose(composing, marked, nil, in.text()); apply {
+func (in *input) compose(composing bool, marked string, selRange *driver.TextRange) {
+	if value, apply := in.fs.Compose(composing, marked, selRange, nil, in.text()); apply {
 		in.replaceText(value)
 	}
 }
@@ -575,8 +596,8 @@ func (in *input) selectionMoved() {
 	if in.text() != in.fs.Known() {
 		return
 	}
-	marked, composing := in.markedText()
-	in.compose(composing, marked)
+	marked, selRange, composing := in.markedState()
+	in.compose(composing, marked, selRange)
 	if r, ok := in.selection(); ok && in.fs.Events.Has(driver.EventSelectionChange) {
 		in.fs.Selected(r)
 	}
@@ -596,7 +617,7 @@ func (in *input) focusChanged(focused bool) {
 		v.surface.keepFocusedClear()
 	} else {
 		in.closeEditMenu()
-		in.compose(false, "")
+		in.compose(false, "", nil)
 		v.dispatch(driver.EventBlur)
 	}
 	v.surface.refreshKeyCommands()
@@ -711,7 +732,7 @@ func (in *input) commitComposition() {
 	in.applying = false
 	in.updatePlaceholder()
 	in.fs.Edited(in.text())
-	in.compose(false, "")
+	in.compose(false, "", nil)
 }
 
 // insertText is ItemInsertText: replaces the current selection (or inserts at

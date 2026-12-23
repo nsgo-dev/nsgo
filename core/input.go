@@ -45,10 +45,17 @@ type Composition struct {
 	Composing bool
 	// Text is what is being composed; empty once it ended.
 	Text string
+	// Selection is the caret or selected range inside Text, in UTF-16
+	// units; Start equals End for a caret. Valid when HasSelection is true;
+	// otherwise the platform did not report an inner selection and views
+	// place the caret at the end of Text.
+	Selection TextRange
+	// HasSelection reports whether the input method reported Selection.
+	HasSelection bool
 	// Clauses are how the input method styles Text, for a view that
-	// draws the composition itself, such as a terminal: nil where the
-	// platform does not say, which draws a solid line under the whole
-	// text. Windows reports them.
+	// draws the composition itself, such as a terminal or rich editor: nil
+	// where the platform does not say, which draws a solid line under the
+	// whole text. Windows and macOS report them.
 	Clauses []CompositionClause
 }
 

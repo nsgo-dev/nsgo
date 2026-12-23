@@ -152,3 +152,141 @@ func matchEditMenuBinding(keys []driver.KeyBinding, role driver.MenuRole, focus 
 	}
 	return 0, false
 }
+
+// AppKit NSUnderlineStyle bitmasks (NSAttributedString.h).
+const (
+	nsUnderlineStyleNone   = 0x00
+	nsUnderlineStyleSingle = 0x01
+	nsUnderlineStyleThick  = 0x02
+	nsUnderlineStyleDouble = 0x09
+
+	nsUnderlineStyleMask   = 0x00FF
+	nsUnderlinePatternMask = 0x0F00
+
+	nsUnderlinePatternSolid      = 0x0000
+	nsUnderlinePatternDot        = 0x0100
+	nsUnderlinePatternDash       = 0x0200
+	nsUnderlinePatternDashDot    = 0x0300
+	nsUnderlinePatternDashDotDot = 0x0400
+)
+
+// relativeMarkedSelection returns the editor selection [selLoc, selLoc+selLen)
+// expressed relative to the marked range [markedLoc, markedLoc+markedLen),
+// clamped to [0, markedLen] in UTF-16 units.
+func relativeMarkedSelection(markedLoc, markedLen, selLoc, selLen int) driver.TextRange {
+	if markedLen <= 0 {
+		return driver.TextRange{}
+	}
+	start := min(max(selLoc-markedLoc, 0), markedLen)
+	end := min(max(selLoc+selLen-markedLoc, start), markedLen)
+	return driver.TextRange{Start: start, End: end}
+}
+
+// markedClauseRun describes one attribute run read from an AppKit
+// NSAttributedString passed to setMarkedText:selectedRange:replacementRange:.
+type markedClauseRun struct {
+	start, end   int
+	underline    int
+	hasUnderline bool
+	segment      int
+	hasSegment   bool
+	color        driver.Color
+	background   driver.Color
+	lineColor    driver.Color
+}
+
+// packSRGBColor packs normalized sRGB components (0..1) into an RGBA
+// driver.Color, returning 0 when fully transparent so unset/clear colors fall
+// back to the field's own styling.
+func packSRGBColor(r, g, b, a float64) driver.Color {
+	part := func(v float64) uint32 {
+		return uint32(max(min(v, 1), 0)*255 + 0.5)
+	}
+	alpha := part(a)
+	if alpha == 0 {
+		return 0
+	}
+	return driver.Color(part(r)<<24 | part(g)<<16 | part(b)<<8 | alpha)
+}
+
+// buildMarkedClauses converts AppKit marked-text attribute runs over a marked
+// string of n UTF-16 units into normalized CompositionClauses covering [0, n)
+// in order. Adjacent runs with identical styling and segment ID coalesce;
+// distinct NSMarkedClauseSegment values stay separate. Returns nil when no run
+// carries composition styling attributes.
+func buildMarkedClauses(runs []markedClauseRun, n int) []driver.CompositionClause {
+	if n <= 0 || len(runs) == 0 {
+		return nil
+	}
+	type segmentKey struct {
+		has bool
+		id  int
+	}
+	var clauses []driver.CompositionClause
+	var keys []segmentKey
+	styled := false
+	at := 0
+	appendClause := func(c driver.CompositionClause, key segmentKey) {
+		if k := len(clauses); k > 0 {
+			prev := clauses[k-1]
+			if prev.Range.End == c.Range.Start &&
+				prev.Underline == c.Underline &&
+				prev.Thick == c.Thick &&
+				prev.Color == c.Color &&
+				prev.Background == c.Background &&
+				prev.LineColor == c.LineColor &&
+				keys[k-1] == key {
+				clauses[k-1].Range.End = c.Range.End
+				return
+			}
+		}
+		clauses = append(clauses, c)
+		keys = append(keys, key)
+	}
+	for _, run := range runs {
+		from := min(max(run.start, at), n)
+		to := min(max(run.end, 0), n)
+		if from >= to {
+			continue
+		}
+		if from > at {
+			appendClause(driver.CompositionClause{Range: driver.TextRange{Start: at, End: from}}, segmentKey{})
+		}
+		c := driver.CompositionClause{
+			Range:      driver.TextRange{Start: from, End: to},
+			Color:      run.color,
+			Background: run.background,
+			LineColor:  run.lineColor,
+		}
+		if run.hasUnderline {
+			styled = true
+			styleBits := run.underline & nsUnderlineStyleMask
+			patternBits := run.underline & nsUnderlinePatternMask
+			if styleBits == nsUnderlineStyleNone {
+				c.Underline = driver.CompositionUnderlineNone
+			} else {
+				c.Thick = styleBits == nsUnderlineStyleThick || styleBits == nsUnderlineStyleDouble
+				switch patternBits {
+				case nsUnderlinePatternDot:
+					c.Underline = driver.CompositionUnderlineDotted
+				case nsUnderlinePatternDash, nsUnderlinePatternDashDot, nsUnderlinePatternDashDotDot:
+					c.Underline = driver.CompositionUnderlineDashed
+				default:
+					c.Underline = driver.CompositionUnderlineSolid
+				}
+			}
+		}
+		if run.hasSegment || run.color != 0 || run.background != 0 || run.lineColor != 0 {
+			styled = true
+		}
+		appendClause(c, segmentKey{has: run.hasSegment, id: run.segment})
+		at = to
+	}
+	if !styled {
+		return nil
+	}
+	if at < n {
+		appendClause(driver.CompositionClause{Range: driver.TextRange{Start: at, End: n}}, segmentKey{})
+	}
+	return clauses
+}

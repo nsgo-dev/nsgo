@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -49,6 +50,11 @@ type input struct {
 	applying, clipping, editing, focusing, caretAtEnd bool
 	keyMods                                           uint // of the key a text view handles
 	pendingSelection                                  *driver.TextRange
+	// markedClauses holds the clauses parsed from the latest
+	// setMarkedText:selectedRange:replacementRange: attributed string, keyed by
+	// markedClausesText so stale attributes are never reported.
+	markedClausesText string
+	markedClauses     []driver.CompositionClause
 	// Multiline scrolling: applied counts ItemScrollTo commands applied; lastScroll* deduplicate bounds-change notifications.
 	scrollApplied     uint32
 	lastScroll        driver.Point
@@ -217,13 +223,14 @@ func registerInput() {
 				return ok
 			}},
 			{Cmd: sel("setMarkedText:selectedRange:replacementRange:"), Fn: func(self objc.ID, cmd objc.SEL, str objc.ID, selected, replacement apple.NSRange) {
-				if !objc.Send[bool](self, selHasMarkedText) {
-					commitScrollAncestors(self)
-				}
-				apple.Super(self, cmd, str, selected, replacement)
+				handleSetMarkedText(self, cmd, str, selected, replacement, true)
 			}},
 			{Cmd: sel("viewportBoundsForTextViewportLayoutController:"), Fn: textViewViewportBounds},
 			{Cmd: selUnmarkText, Fn: func(self objc.ID, cmd objc.SEL) {
+				if in := inputOf(self); in != nil {
+					in.markedClausesText = ""
+					in.markedClauses = nil
+				}
 				apple.Super(self, cmd)
 				inputOf(self).compositionChanged()
 			}},
@@ -451,16 +458,157 @@ func (in *input) text() string {
 
 // markedText is what an input method composes in the editor, if it does.
 func (in *input) markedText() (string, bool) {
+	marked, _, _, ok := in.markedState()
+	return marked, ok
+}
+
+// markedState returns what an input method composes in the editor: the marked
+// text, the selection relative to the marked range in UTF-16 units, any
+// clauses reported by setMarkedText:selectedRange:replacementRange:, and
+// whether a composition is active.
+func (in *input) markedState() (string, *driver.TextRange, []driver.CompositionClause, bool) {
 	e := in.editor()
 	if e == 0 || !objc.Send[bool](e, selHasMarkedText) {
-		return "", false
+		return "", nil, nil, false
 	}
-	r := objc.Send[apple.NSRange](e, selMarkedRange)
+	mr := objc.Send[apple.NSRange](e, selMarkedRange)
 	s := e.Send(selString)
-	if r.Length == 0 || r.Location+r.Length > objc.Send[uint](s, selLength) {
-		return "", false
+	if mr.Location == nsNotFound || mr.Length == 0 || mr.Location+mr.Length > objc.Send[uint](s, selLength) {
+		return "", nil, nil, false
 	}
-	return apple.GoString(s.Send(sel("substringWithRange:"), r)), true
+	marked := apple.GoString(s.Send(sel("substringWithRange:"), mr))
+	var selRange *driver.TextRange
+	sr := objc.Send[apple.NSRange](e, selSelectedRange)
+	if sr.Location != nsNotFound {
+		r := relativeMarkedSelection(int(mr.Location), int(mr.Length), int(sr.Location), int(sr.Length))
+		selRange = &r
+	}
+	var clauses []driver.CompositionClause
+	if in.markedClausesText == marked {
+		clauses = in.markedClauses
+	}
+	return marked, selRange, clauses, true
+}
+
+// handleSetMarkedText captures AppKit's marked-text clause attributes from str
+// before forwarding to super, then reports any selection- or attribute-only
+// composition updates that AppKit did not surface via textDidChange:.
+func handleSetMarkedText(self objc.ID, cmd objc.SEL, str objc.ID, selected, replacement apple.NSRange, commitScroll bool) {
+	if commitScroll && !objc.Send[bool](self, selHasMarkedText) {
+		commitScrollAncestors(self)
+	}
+	in := pasteInput(self)
+	if in != nil {
+		text, clauses := extractMarkedClauses(str, self.Send(sel("effectiveAppearance")))
+		in.markedClausesText = text
+		in.markedClauses = clauses
+	}
+	apple.Super(self, cmd, str, selected, replacement)
+	if in != nil {
+		// AppKit's setMarkedText: may call shouldChangeTextInRange: (setting
+		// in.editing) and skip textDidChange: when only clause attributes or
+		// selection changed. Clear editing once super returns so
+		// compositionChanged reports attribute-only updates.
+		in.editing = false
+		if !objc.Send[bool](self, selHasMarkedText) {
+			in.markedClausesText = ""
+			in.markedClauses = nil
+		}
+		in.compositionChanged()
+	}
+}
+
+// extractMarkedClauses reads the plain string and clause attributes from str,
+// the NSString or NSAttributedString passed to
+// setMarkedText:selectedRange:replacementRange:.
+func extractMarkedClauses(str, appearance objc.ID) (string, []driver.CompositionClause) {
+	if str == 0 {
+		return "", nil
+	}
+	if !objc.Send[bool](str, sel("isKindOfClass:"), apple.Class("NSAttributedString")) {
+		return apple.GoString(str), nil
+	}
+	text := apple.GoString(str.Send(selString))
+	n := int(objc.Send[uint](str, selLength))
+	if n == 0 {
+		return "", nil
+	}
+	a := textAttrs()
+	var runs []markedClauseRun
+	for idx := uint(0); int(idx) < n; {
+		var eff apple.NSRange
+		attrs := str.Send(sel("attributesAtIndex:effectiveRange:"), idx, unsafe.Pointer(&eff))
+		if eff.Length == 0 {
+			break
+		}
+		run := markedClauseRun{start: int(eff.Location), end: int(eff.Location + eff.Length)}
+		if attrs != 0 {
+			if a.underlineStyle != 0 {
+				if v := attrs.Send(sel("objectForKey:"), a.underlineStyle); v != 0 {
+					run.underline = objc.Send[int](v, sel("integerValue"))
+					run.hasUnderline = true
+				}
+			}
+			if a.markedClauseSegment != 0 {
+				if v := attrs.Send(sel("objectForKey:"), a.markedClauseSegment); v != 0 {
+					run.segment = objc.Send[int](v, sel("integerValue"))
+					run.hasSegment = true
+				}
+			}
+			if a.color != 0 {
+				if v := attrs.Send(sel("objectForKey:"), a.color); v != 0 {
+					run.color = resolveNSColor(v, appearance)
+				}
+			}
+			if a.background != 0 {
+				if v := attrs.Send(sel("objectForKey:"), a.background); v != 0 {
+					run.background = resolveNSColor(v, appearance)
+				}
+			}
+			if a.underlineColor != 0 {
+				if v := attrs.Send(sel("objectForKey:"), a.underlineColor); v != 0 {
+					run.lineColor = resolveNSColor(v, appearance)
+				}
+			}
+		}
+		runs = append(runs, run)
+		next := eff.Location + eff.Length
+		if next <= idx {
+			break
+		}
+		idx = next
+	}
+	return text, buildMarkedClauses(runs, n)
+}
+
+// resolveNSColor converts an AppKit NSColor in appearance to sRGB RGBA,
+// returning 0 when color is nil, cannot convert to sRGB, or is transparent.
+func resolveNSColor(color, appearance objc.ID) driver.Color {
+	if color == 0 {
+		return 0
+	}
+	var out driver.Color
+	resolve := func() {
+		srgb := objc.ID(apple.Class("NSColorSpace")).Send(sel("sRGBColorSpace"))
+		c := color.Send(sel("colorUsingColorSpace:"), srgb)
+		if c == 0 {
+			return
+		}
+		out = packSRGBColor(
+			objc.Send[float64](c, sel("redComponent")),
+			objc.Send[float64](c, sel("greenComponent")),
+			objc.Send[float64](c, sel("blueComponent")),
+			objc.Send[float64](c, sel("alphaComponent")),
+		)
+	}
+	if appearance != 0 && objc.Send[bool](appearance, sel("respondsToSelector:"), sel("performAsCurrentDrawingAppearance:")) {
+		blk := objcblock.New(func(_ objc.Block) { resolve() })
+		appearance.Send(sel("performAsCurrentDrawingAppearance:"), blk)
+		blk.Release()
+	} else {
+		resolve()
+	}
+	return out
 }
 
 func (in *input) setText(text string) {
@@ -594,9 +742,9 @@ func (in *input) changed() {
 	if in.applying {
 		return
 	}
-	marked, composing := in.markedText()
+	marked, sel, clauses, composing := in.markedState()
 	if composing {
-		in.compose(true, marked)
+		in.compose(true, marked, sel, clauses)
 	}
 	in.fs.Edited(in.text())
 	if !composing {
@@ -626,12 +774,17 @@ func (in *input) compositionChanged() {
 	if in == nil || in.applying || in.editing || in.fs.Known() != in.text() {
 		return
 	}
-	marked, composing := in.markedText()
-	in.compose(composing, marked)
+	marked, sel, clauses, composing := in.markedState()
+	in.compose(composing, marked, sel, clauses)
 }
 
-func (in *input) compose(composing bool, marked string) {
-	if value, apply := in.fs.Compose(composing, marked, nil, in.text()); apply {
+func (in *input) compose(composing bool, marked string, sel *driver.TextRange, clauses []driver.CompositionClause) {
+	if !composing {
+		in.markedClausesText = ""
+		in.markedClauses = nil
+		sel, clauses = nil, nil
+	}
+	if value, apply := in.fs.Compose(composing, marked, sel, clauses, in.text()); apply {
 		in.replaceText(value)
 	}
 }
@@ -643,6 +796,8 @@ func (in *input) commitMarked(e objc.ID) {
 	}
 	r := objc.Send[apple.NSRange](e, selMarkedRange)
 	in.applying = true
+	in.markedClausesText = ""
+	in.markedClauses = nil
 	e.Send(selUnmarkText)
 	if ic := e.Send(selInputContext); ic != 0 {
 		ic.Send(selDiscardMarkedText)
@@ -657,7 +812,7 @@ func (in *input) commitMarked(e objc.ID) {
 	in.editing = false
 	text := apple.GoString(e.Send(selString))
 	in.fs.Edited(text)
-	in.compose(false, "")
+	in.compose(false, "", nil, nil)
 }
 
 // commitComposition is ItemCommitComposition: the marked text stays in the text, which the engine already knows, and the input method's session ends, so the end applies a value the app set during the composition.
@@ -954,7 +1109,7 @@ func (in *input) focusChanged(focused bool) {
 		in.commitMarked(in.editor())
 		in.editing = false
 		in.fs.Edited(in.text())
-		in.compose(false, "")
+		in.compose(false, "", nil, nil)
 	}
 	if in.focused == focused {
 		return
@@ -1582,18 +1737,21 @@ const nsLineBreakStrategyHangulWordPriority uint = 1 << 1
 // textAttrs are AppKit's attribute names, read on first use.
 var (
 	textAttrsOnce sync.Once
-	textAttrsVal  struct{ font, color, background, paragraph, language objc.ID }
+	textAttrsVal  struct{ font, color, background, paragraph, language, underlineStyle, underlineColor, markedClauseSegment objc.ID }
 )
 
-func textAttrs() struct{ font, color, background, paragraph, language objc.ID } {
+func textAttrs() struct{ font, color, background, paragraph, language, underlineStyle, underlineColor, markedClauseSegment objc.ID } {
 	textAttrsOnce.Do(func() {
-		textAttrsVal = func() (a struct{ font, color, background, paragraph, language objc.ID }) {
+		textAttrsVal = func() (a struct{ font, color, background, paragraph, language, underlineStyle, underlineColor, markedClauseSegment objc.ID }) {
 			const appKit = "/System/Library/Frameworks/AppKit.framework/AppKit"
 			a.font = apple.Global(appKit, "NSFontAttributeName")
 			a.color = apple.Global(appKit, "NSForegroundColorAttributeName")
 			a.background = apple.Global(appKit, "NSBackgroundColorAttributeName")
 			a.paragraph = apple.Global(appKit, "NSParagraphStyleAttributeName")
 			a.language = apple.LanguageAttr()
+			a.underlineStyle = apple.Global(appKit, "NSUnderlineStyleAttributeName")
+			a.underlineColor = apple.Global(appKit, "NSUnderlineColorAttributeName")
+			a.markedClauseSegment = apple.Global(appKit, "NSMarkedClauseSegmentAttributeName")
 			return a
 		}()
 	})

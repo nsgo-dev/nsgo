@@ -1949,12 +1949,16 @@ func (in *textInput) insertText(text string) {
 func (in *textInput) compose() {
 	m := &in.model
 	text := ""
+	var sel *driver.TextRange
 	var clauses []driver.CompositionClause
 	if m.composing() {
 		text, clauses = m.composition.text, m.composition.clauses
+		u := driver.UTF16Units(text, m.composition.cursor)
+		r := driver.TextRange{Start: u, End: u}
+		sel = &r
 	}
 	composing := in.isComposing()
-	if value, apply := in.fs.Compose(composing, text, clauses, m.text); apply {
+	if value, apply := in.fs.Compose(composing, text, sel, clauses, m.text); apply {
 		in.setText(value)
 	}
 }

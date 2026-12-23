@@ -133,3 +133,97 @@ func TestMatchEditMenuBinding(t *testing.T) {
 		t.Fatalf("MenuPaste unbound = (%d, %v), want (0, false)", id, ok)
 	}
 }
+
+func TestRelativeMarkedSelection(t *testing.T) {
+	cases := []struct {
+		name                             string
+		markedLoc, markedLen, selLoc, ln int
+		want                             driver.TextRange
+	}{
+		{"caret at end", 0, 8, 8, 0, driver.TextRange{Start: 8, End: 8}},
+		{"caret inside marked at offset 0", 0, 8, 5, 0, driver.TextRange{Start: 5, End: 5}},
+		{"caret inside marked after prefix", 6, 8, 11, 0, driver.TextRange{Start: 5, End: 5}},
+		{"caret at start of marked", 6, 8, 6, 0, driver.TextRange{Start: 0, End: 0}},
+		{"range inside marked", 6, 8, 8, 3, driver.TextRange{Start: 2, End: 5}},
+		{"clamped before marked", 6, 8, 2, 0, driver.TextRange{Start: 0, End: 0}},
+		{"clamped past marked", 6, 8, 20, 4, driver.TextRange{Start: 8, End: 8}},
+		{"empty marked range", 6, 0, 6, 0, driver.TextRange{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := relativeMarkedSelection(tc.markedLoc, tc.markedLen, tc.selLoc, tc.ln); got != tc.want {
+				t.Fatalf("relativeMarkedSelection(%d,%d,%d,%d) = %+v, want %+v",
+					tc.markedLoc, tc.markedLen, tc.selLoc, tc.ln, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPackSRGBColor(t *testing.T) {
+	if got := packSRGBColor(1, 0, 0, 0); got != 0 {
+		t.Fatalf("transparent color = %#x, want 0", got)
+	}
+	if got := packSRGBColor(1, 0.5, 0, 1); got != 0xff8000ff {
+		t.Fatalf("opaque orange = %#x, want 0xff8000ff", got)
+	}
+	if got := packSRGBColor(0, 0, 1, 0.5); got != 0x0000ff80 {
+		t.Fatalf("half-alpha blue = %#x, want 0x0000ff80", got)
+	}
+}
+
+func TestBuildMarkedClauses(t *testing.T) {
+	if got := buildMarkedClauses(nil, 5); got != nil {
+		t.Fatalf("nil runs = %+v, want nil", got)
+	}
+	if got := buildMarkedClauses([]markedClauseRun{{start: 0, end: 5}}, 5); got != nil {
+		t.Fatalf("unstyled runs = %+v, want nil", got)
+	}
+
+	// Active thick clause + inactive thin clause with segment IDs.
+	got := buildMarkedClauses([]markedClauseRun{
+		{start: 0, end: 5, underline: nsUnderlineStyleThick, hasUnderline: true, segment: 0, hasSegment: true, lineColor: 0x112233ff},
+		{start: 5, end: 8, underline: nsUnderlineStyleSingle, hasUnderline: true, segment: 1, hasSegment: true},
+	}, 8)
+	want := []driver.CompositionClause{
+		{Range: driver.TextRange{Start: 0, End: 5}, Underline: driver.CompositionUnderlineSolid, Thick: true, LineColor: 0x112233ff},
+		{Range: driver.TextRange{Start: 5, End: 8}, Underline: driver.CompositionUnderlineSolid, Thick: false},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("active+inactive clauses = %+v, want %+v", got, want)
+	}
+
+	// Adjacent runs with same style and same segment coalesce; distinct segments stay split.
+	got = buildMarkedClauses([]markedClauseRun{
+		{start: 0, end: 2, underline: nsUnderlineStyleSingle, hasUnderline: true, segment: 0, hasSegment: true},
+		{start: 2, end: 4, underline: nsUnderlineStyleSingle, hasUnderline: true, segment: 0, hasSegment: true},
+		{start: 4, end: 6, underline: nsUnderlineStyleSingle, hasUnderline: true, segment: 1, hasSegment: true},
+	}, 6)
+	if len(got) != 2 || got[0].Range != (driver.TextRange{Start: 0, End: 4}) || got[1].Range != (driver.TextRange{Start: 4, End: 6}) {
+		t.Fatalf("segment coalescing = %+v, want [0..4] and [4..6]", got)
+	}
+
+	// Underline styles, patterns, none, double, and gap filling.
+	got = buildMarkedClauses([]markedClauseRun{
+		{start: 1, end: 3, underline: nsUnderlineStyleSingle | nsUnderlinePatternDot, hasUnderline: true},
+		{start: 3, end: 5, underline: nsUnderlineStyleThick | nsUnderlinePatternDash, hasUnderline: true},
+		{start: 6, end: 7, underline: nsUnderlineStyleNone, hasUnderline: true, background: 0xabcdef40},
+		{start: 7, end: 8, underline: nsUnderlineStyleDouble, hasUnderline: true},
+	}, 10)
+	wantPatterns := []driver.CompositionClause{
+		{Range: driver.TextRange{Start: 0, End: 1}, Underline: driver.CompositionUnderlineSolid},
+		{Range: driver.TextRange{Start: 1, End: 3}, Underline: driver.CompositionUnderlineDotted},
+		{Range: driver.TextRange{Start: 3, End: 5}, Underline: driver.CompositionUnderlineDashed, Thick: true},
+		{Range: driver.TextRange{Start: 5, End: 6}, Underline: driver.CompositionUnderlineSolid},
+		{Range: driver.TextRange{Start: 6, End: 7}, Underline: driver.CompositionUnderlineNone, Background: 0xabcdef40},
+		{Range: driver.TextRange{Start: 7, End: 8}, Underline: driver.CompositionUnderlineSolid, Thick: true},
+		{Range: driver.TextRange{Start: 8, End: 10}, Underline: driver.CompositionUnderlineSolid},
+	}
+	if len(got) != len(wantPatterns) {
+		t.Fatalf("pattern clauses len = %d, want %d: %+v", len(got), len(wantPatterns), got)
+	}
+	for i := range wantPatterns {
+		if got[i] != wantPatterns[i] {
+			t.Fatalf("pattern clause[%d] = %+v, want %+v", i, got[i], wantPatterns[i])
+		}
+	}
+}

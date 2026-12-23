@@ -52,11 +52,11 @@ func (m *mockGTKField) onPreedit(text string, editorHasFocus bool) {
 	focused := !m.focused || editorHasFocus
 	switch m.preedit.Changed(text, focused) {
 	case preeditUpdate:
-		if v, apply := m.fs.Compose(true, text, nil, m.text); apply {
+		if v, apply := m.fs.Compose(true, text, nil, nil, m.text); apply {
 			m.text = v
 		}
 	case preeditEnd:
-		if v, apply := m.fs.Compose(false, "", nil, m.text); apply {
+		if v, apply := m.fs.Compose(false, "", nil, nil, m.text); apply {
 			m.text = v
 		}
 	}
@@ -66,7 +66,7 @@ func (m *mockGTKField) finishPreedit() {
 	if commit, _ := m.preedit.Finish(); commit != "" {
 		m.insert(commit)
 	}
-	if v, apply := m.fs.Compose(false, "", nil, m.text); apply {
+	if v, apply := m.fs.Compose(false, "", nil, nil, m.text); apply {
 		m.text = v
 	}
 }

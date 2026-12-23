@@ -34,12 +34,12 @@ func TestEditsAndStaleValues(t *testing.T) {
 func TestCompositionClauses(t *testing.T) {
 	s, got := newState(driver.EventCompositionChange)
 	dotted := []driver.CompositionClause{{Range: driver.TextRange{End: 2}, Underline: driver.CompositionUnderlineDotted}}
-	s.Compose(true, "ni", dotted, "")
+	s.Compose(true, "ni", nil, dotted, "")
 	// The same text restyled is a change; the same clauses again are not.
 	thick := []driver.CompositionClause{{Range: driver.TextRange{End: 2}, Thick: true}}
-	s.Compose(true, "ni", thick, "")
-	s.Compose(true, "ni", thick, "")
-	s.Compose(false, "", nil, "你")
+	s.Compose(true, "ni", nil, thick, "")
+	s.Compose(true, "ni", nil, thick, "")
+	s.Compose(false, "", nil, nil, "你")
 	if len(*got) != 3 {
 		t.Fatalf("events %+v, want 3", *got)
 	}
@@ -58,20 +58,60 @@ func TestCompositionClauses(t *testing.T) {
 		t.Fatal("the reported clauses alias the caller's")
 	}
 }
+
+func TestCompositionSelection(t *testing.T) {
+	s, got := newState(driver.EventCompositionChange)
+	end := driver.TextRange{Start: 8, End: 8}
+	mid := driver.TextRange{Start: 5, End: 5}
+	start := driver.TextRange{Start: 0, End: 0}
+	outOfRange := driver.TextRange{Start: 20, End: -3}
+
+	// Unset selection reports HasCompositionSelection false; setting {0,0} is a change.
+	s.Compose(true, "zhongwen", nil, nil, "")
+	s.Compose(true, "zhongwen", &start, nil, "")
+	s.Compose(true, "zhongwen", &start, nil, "") // duplicate suppressed
+	s.Compose(true, "zhongwen", &mid, nil, "")
+	s.Compose(true, "zhongwen", &end, nil, "")
+	s.Compose(true, "zhongwen", &outOfRange, nil, "")
+	s.Compose(false, "", &mid, nil, "中文")
+
+	if len(*got) != 6 {
+		t.Fatalf("got %d events, want 6: %+v", len(*got), *got)
+	}
+	if (*got)[0].HasCompositionSelection {
+		t.Fatalf("event 0 unexpectedly set HasCompositionSelection: %+v", (*got)[0])
+	}
+	if !(*got)[1].HasCompositionSelection || (*got)[1].CompositionSelection != start {
+		t.Fatalf("event 1 = %+v, want HasCompositionSelection at 0..0", (*got)[1])
+	}
+	if !(*got)[2].HasCompositionSelection || (*got)[2].CompositionSelection != mid {
+		t.Fatalf("event 2 = %+v, want 5..5", (*got)[2])
+	}
+	if !(*got)[3].HasCompositionSelection || (*got)[3].CompositionSelection != end {
+		t.Fatalf("event 3 = %+v, want 8..8", (*got)[3])
+	}
+	wantClamped := driver.TextRange{Start: 0, End: 8}
+	if !(*got)[4].HasCompositionSelection || (*got)[4].CompositionSelection != wantClamped {
+		t.Fatalf("event 4 = %+v, want clamped %+v", (*got)[4], wantClamped)
+	}
+	if !(*got)[5].Finished || (*got)[5].HasCompositionSelection || (*got)[5].CompositionSelection != (driver.TextRange{}) {
+		t.Fatalf("end event = %+v, want finished with cleared selection", (*got)[5])
+	}
+}
 func TestValueHeldDuringComposition(t *testing.T) {
 	s, got := newState(driver.EventCompositionChange)
-	s.Compose(true, "ni", nil, "")
+	s.Compose(true, "ni", nil, nil, "")
 	if s.Value("X", 0) {
 		t.Fatal("a value was applied during a composition")
 	}
 	s.Edited("你")
 	// The committed text was reported after the value: it is dropped.
-	if _, apply := s.Compose(false, "", nil, "你"); apply {
+	if _, apply := s.Compose(false, "", nil, nil, "你"); apply {
 		t.Fatal("a stale held value was applied")
 	}
-	s.Compose(true, "hao", nil, "你")
+	s.Compose(true, "hao", nil, nil, "你")
 	s.Value("你!", 1)
-	if v, apply := s.Compose(false, "", nil, "你"); !apply || v != "你!" {
+	if v, apply := s.Compose(false, "", nil, nil, "你"); !apply || v != "你!" {
 		t.Fatalf("held value %q %v", v, apply)
 	}
 	n := 0
@@ -87,7 +127,7 @@ func TestValueHeldDuringComposition(t *testing.T) {
 
 func TestHoldsAFreshValue(t *testing.T) {
 	s, _ := newState()
-	s.Compose(true, "ni", nil, "")
+	s.Compose(true, "ni", nil, nil, "")
 	if s.Holds() {
 		t.Fatal("holds with no value set")
 	}
@@ -99,10 +139,10 @@ func TestHoldsAFreshValue(t *testing.T) {
 	if s.Holds() {
 		t.Fatal("holds a value an edit made stale")
 	}
-	s.Compose(false, "", nil, "n")
-	s.Compose(true, "hao", nil, "n")
+	s.Compose(false, "", nil, nil, "n")
+	s.Compose(true, "hao", nil, nil, "n")
 	s.Value("", 1)
-	if v, apply := s.Compose(false, "", nil, "n"); !apply || v != "" || s.Holds() {
+	if v, apply := s.Compose(false, "", nil, nil, "n"); !apply || v != "" || s.Holds() {
 		t.Fatalf("held value %q %v, still holds %v", v, apply, s.Holds())
 	}
 }
@@ -111,7 +151,7 @@ func TestHoldsAFreshValue(t *testing.T) {
 func TestReplaceIgnoresWhatTheInputMethodCommits(t *testing.T) {
 	s, got := newState(driver.EventCompositionChange, driver.EventKeyPress, driver.EventSelectionChange)
 	s.Edited("ni ")
-	s.Compose(true, "hao", nil, "ni ")
+	s.Compose(true, "hao", nil, nil, "ni ")
 	s.Value("", 1)
 	*got = nil
 	value, ok := s.Replace(func() {
@@ -120,7 +160,7 @@ func TestReplaceIgnoresWhatTheInputMethodCommits(t *testing.T) {
 		}
 		s.Edited("ni hao")
 		s.Selected(driver.TextRange{Start: 6, End: 6})
-		s.Compose(false, "", nil, "ni hao")
+		s.Compose(false, "", nil, nil, "ni hao")
 	})
 	if !ok || value != "" || s.Count != 1 || s.Known() != "" || s.Composing() || s.Holds() {
 		t.Fatalf("replace %q %v, count %d, known %q, composing %v", value, ok, s.Count, s.Known(), s.Composing())
@@ -131,7 +171,7 @@ func TestReplaceIgnoresWhatTheInputMethodCommits(t *testing.T) {
 	if s.Edited("x"); s.Count != 2 {
 		t.Fatal("an edit after the replace was not counted")
 	}
-	s.Compose(true, "a", nil, "x")
+	s.Compose(true, "a", nil, nil, "x")
 	s.Value("", 0)
 	if _, ok := s.Replace(func() { t.Error("a stale value ended the composition") }); ok {
 		t.Fatal("replaced with a stale value")

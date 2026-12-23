@@ -64,11 +64,15 @@ func (v *rv) coordsAtPos(pos int, upstream bool) (Rect2, bool) {
 	}
 	off := pos - b.pos - 1
 	text := b.textOf(off)
-	// A composition's caret is after what it composed.
+	// During composition, place the caret at the IME's inner offset within the
+	// composition runs, defaulting to the end when no inner selection was
+	// reported.
 	if st := v.s.State(); v.composing.GetUntracked() != "" && st.Selection.Head() == pos {
-		for _, r := range b.runs {
-			if r.docLen == 0 && r.docAt == off {
-				text = r.textAt + r.textLen
+		if start, length, ok := compositionTextRange(b.runs, off); ok {
+			if v.compHasSel {
+				text = start + min(max(v.compSel.End, 0), length)
+			} else {
+				text = start + length
 			}
 		}
 	}
@@ -77,6 +81,26 @@ func (v *rv) coordsAtPos(pos int, upstream bool) (Rect2, bool) {
 		return Rect2{frame.X, frame.Y, 0, frame.Height}, true
 	}
 	return Rect2{frame.X + float64(box.Origin.X), frame.Y + float64(box.Origin.Y), 0, float64(box.Size.Height)}, true
+}
+
+// compositionTextRange returns the combined UTF-16 text offset and length of
+// the contiguous composition runs at document offset off within a textblock.
+func compositionTextRange(runs []textRun, off int) (start, length int, ok bool) {
+	end := 0
+	for _, r := range runs {
+		if !r.composition || r.docAt != off {
+			continue
+		}
+		if !ok {
+			start = r.textAt
+			ok = true
+		}
+		end = r.textAt + r.textLen
+	}
+	if !ok {
+		return 0, 0, false
+	}
+	return start, end - start, true
 }
 
 func rectDistance(r Rect2, x, y float64) float64 {
