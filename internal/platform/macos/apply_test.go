@@ -301,10 +301,15 @@ func TestApplyQueuedDuringThumbDrag(t *testing.T) {
 		other.frame.Size = driver.Size{Width: 200, Height: 200}
 		other.sc.content = driver.Size{Width: 200, Height: 1000}
 
-		s.views = []*view{{native: root}, scroll, other}
+		// moving is on the surface, so an animation bound to it wants frames.
+		moving := s.create(driver.KindView, 3)
+		s.native.Send(selAddSubview, moving.native)
+
+		s.views = []*view{{native: root}, scroll, other, moving}
 		defer func() {
 			s.stopTicking()
 			s.live = nil
+			s.delete(moving, false)
 			s.delete(scroll, false)
 			s.delete(other, false)
 			s.views = nil
@@ -390,8 +395,9 @@ func TestApplyQueuedDuringThumbDrag(t *testing.T) {
 			t.Fatalf("tick with concurrent easing scroll applied %d batches, want [bConcurrent]", len(applied))
 		}
 
-		// An active animation-graph animation alongside onThumb still holds batches
-		// when the clock runs at full rate (s.pace == 0).
+		// An active animation-graph animation of a visible view alongside onThumb
+		// still holds batches when the clock runs at full rate (s.pace == 0); one
+		// that moves no visible view wants no frames and holds none.
 		applied = nil
 		scroll.sc.phase = scrollPhase{kind: onThumb}
 		s.live = map[*view]bool{scroll: true}
@@ -403,8 +409,12 @@ func TestApplyQueuedDuringThumbDrag(t *testing.T) {
 				Timing: driver.TimingConfig{Duration: 10 * time.Second},
 			}},
 		})
+		if s.holdsBatches() {
+			t.Fatal("s.holdsBatches() = true while the animator moves no view, want false")
+		}
+		s.animator.Apply([]driver.AnimationOp{{Kind: driver.AnimBind, View: moving.id, Prop: driver.PropOpacity, Node: 1}})
 		if !s.holdsBatches() {
-			t.Fatal("s.holdsBatches() = false while animator is running, want true")
+			t.Fatal("s.holdsBatches() = false while the animator moves a visible view, want true")
 		}
 		bAnim := &driver.MountBatch{}
 		s.batches.Push(bAnim)
