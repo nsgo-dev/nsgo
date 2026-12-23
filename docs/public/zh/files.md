@@ -60,6 +60,7 @@ if err := store.SetItem("tab", "library"); err != nil {
 
 - 读取会跟随变化。值会让存储超出配额（默认 5 MiB）时 `SetItem` 失败。
 - `cx.DataDir()` 和 `cx.CacheDir()` 存放较大的文件；`cx.LogsDir()` 存放日志；`cx.ConfigDir()` 存放设置，在 Linux 上位于 `$XDG_CONFIG_HOME`，在其他平台上即数据目录。
+- 在调用 `nsgo.Run` 之前（例如 CLI 子命令），`core.AppDirs(id)` 无需 `Scope` 即可返回这些标准的各平台目录（`Data`、`Cache`、`Logs`、`Config`）。它只读取系统环境变量，不会反映 `nsgo.DataDir`、iOS App Group 或 `nsgotest` 隔离目录等运行时覆盖；在运行中的应用内应优先使用 `Scope.*Dir()`。
 - 在 Web 上存储使用 `localStorage`；设置 [`web.storage: indexeddb`](web.md#web-存储) 可以存更多。
 - 存储不加密：令牌请放进[机密](#机密)。
 

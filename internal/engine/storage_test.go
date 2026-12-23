@@ -33,6 +33,7 @@ func TestAppDirs(t *testing.T) {
 		{"windows", "a:stream", filepath.Join(`C:\r`, "default"), filepath.Join(`C:\l`, "default"), filepath.Join(`C:\l`, "default", "Logs")},
 		{"android", "dev.app", "", "", ""},
 		{"js", "dev.app", "", "", ""},
+		{"wasip1", "dev.app", "", "", ""},
 	} {
 		data, cache, logs := appDirs(c.goos, c.id, get)
 		if data != filepath.FromSlash(c.data) && data != c.data || cache != filepath.FromSlash(c.cache) && cache != c.cache {
@@ -721,9 +722,21 @@ func TestAppConfigDir(t *testing.T) {
 			t.Errorf("%s %v: %q, want %q", c.goos, c.env, got, c.want)
 		}
 	}
-	for _, bad := range []string{"", ".", "..", "../x", "a/b", `a\b`} {
+	for _, bad := range []string{"", ".", "..", "../x", "a/b", `a\b`, "a\x00b", ":", "C:evil", "foo:bar"} {
 		if got := appConfigDir("linux", bad, "/data", func(k string) string { return map[string]string{"HOME": "/h"}[k] }); got != filepath.FromSlash("/h/.config/default") {
 			t.Errorf("an ID naming no directory (%q): %q", bad, got)
+		}
+	}
+}
+
+func TestCoreAppDirsMatchesEngine(t *testing.T) {
+	for _, id := range []string{"dev.app", "io.github.everyx.xtty", "", "..", "C:evil"} {
+		data, cache, logs := AppDirs(id)
+		config := AppConfigDir(id, data)
+		got := core.AppDirs(id)
+		want := core.AppDirectories{Data: data, Cache: cache, Logs: logs, Config: config}
+		if got != want {
+			t.Errorf("core.AppDirs(%q) = %+v, want engine %+v", id, got, want)
 		}
 	}
 }

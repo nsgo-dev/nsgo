@@ -3,6 +3,8 @@ package core
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -581,5 +583,108 @@ func TestStorageWatchKeysBounded(t *testing.T) {
 	stopDrop()
 	if got := len(g2.root.rt.storage.keys); got != 0 {
 		t.Fatalf("g2 storageWatch.keys after disposing reader = %d, want 0", got)
+	}
+}
+
+func TestAppDirs(t *testing.T) {
+	switch goruntime.GOOS {
+	case "js", "wasip1":
+		if got := AppDirs("io.github.everyx.xtty"); got != (AppDirectories{}) {
+			t.Fatalf("AppDirs on %s = %+v, want empty", goruntime.GOOS, got)
+		}
+		return
+	case "android":
+		t.Setenv("NSGO_DATA_DIR", "/app/files")
+		t.Setenv("NSGO_CACHE_DIR", "/app/cache")
+		got := AppDirs("io.github.everyx.xtty")
+		want := AppDirectories{
+			Data:   "/app/files",
+			Cache:  "/app/cache",
+			Logs:   filepath.Join("/app/files", "logs"),
+			Config: "/app/files",
+		}
+		if got != want {
+			t.Fatalf("AppDirs = %+v, want %+v", got, want)
+		}
+		return
+	case "darwin", "ios":
+		t.Setenv("HOME", "/h")
+		got := AppDirs("io.github.everyx.xtty")
+		wantLogs := filepath.Join("/h", "Library", "Logs", "io.github.everyx.xtty")
+		if goruntime.GOOS == "ios" {
+			wantLogs = filepath.Join("/h", "Library", "Application Support", "io.github.everyx.xtty", "logs")
+		}
+		want := AppDirectories{
+			Data:   filepath.Join("/h", "Library", "Application Support", "io.github.everyx.xtty"),
+			Cache:  filepath.Join("/h", "Library", "Caches", "io.github.everyx.xtty"),
+			Logs:   wantLogs,
+			Config: filepath.Join("/h", "Library", "Application Support", "io.github.everyx.xtty"),
+		}
+		if got != want {
+			t.Fatalf("AppDirs = %+v, want %+v", got, want)
+		}
+	case "windows":
+		t.Setenv("APPDATA", `C:\roaming`)
+		t.Setenv("LOCALAPPDATA", `C:\local`)
+		got := AppDirs("io.github.everyx.xtty")
+		want := AppDirectories{
+			Data:   filepath.Join(`C:\roaming`, "io.github.everyx.xtty"),
+			Cache:  filepath.Join(`C:\local`, "io.github.everyx.xtty"),
+			Logs:   filepath.Join(`C:\local`, "io.github.everyx.xtty", "Logs"),
+			Config: filepath.Join(`C:\roaming`, "io.github.everyx.xtty"),
+		}
+		if got != want {
+			t.Fatalf("AppDirs = %+v, want %+v", got, want)
+		}
+	default:
+		t.Setenv("HOME", "/h")
+		t.Setenv("XDG_DATA_HOME", "")
+		t.Setenv("XDG_CACHE_HOME", "")
+		t.Setenv("XDG_STATE_HOME", "")
+		t.Setenv("XDG_CONFIG_HOME", "")
+		got := AppDirs("io.github.everyx.xtty")
+		want := AppDirectories{
+			Data:   filepath.Join("/h", ".local", "share", "io.github.everyx.xtty"),
+			Cache:  filepath.Join("/h", ".cache", "io.github.everyx.xtty"),
+			Logs:   filepath.Join("/h", ".local", "state", "io.github.everyx.xtty"),
+			Config: filepath.Join("/h", ".config", "io.github.everyx.xtty"),
+		}
+		if got != want {
+			t.Fatalf("AppDirs = %+v, want %+v", got, want)
+		}
+
+		// Relative XDG overrides are ignored per the XDG Base Directory spec.
+		t.Setenv("XDG_CONFIG_HOME", "relative/cfg")
+		if got := AppDirs("io.github.everyx.xtty"); got.Config != want.Config {
+			t.Fatalf("relative XDG_CONFIG_HOME: Config = %q, want %q", got.Config, want.Config)
+		}
+		t.Setenv("XDG_CONFIG_HOME", "/custom/cfg")
+		if got := AppDirs("io.github.everyx.xtty"); got.Config != filepath.Join("/custom/cfg", "io.github.everyx.xtty") {
+			t.Fatalf("absolute XDG_CONFIG_HOME: Config = %q", got.Config)
+		}
+	}
+
+	// Invalid IDs (including ':' for Windows drive/ADS safety) normalize to "default".
+	wantDefault := AppDirs("default")
+	for _, bad := range []string{"", ".", "..", "../x", "a/b", `a\b`, "a\x00b", ":", "C:evil", "foo:bar"} {
+		if got := AppDirs(bad); got != wantDefault {
+			t.Errorf("AppDirs(%q) = %+v, want default %+v", bad, got, wantDefault)
+		}
+	}
+
+	// Runtime Scope overrides stay independent of scope-free AppDirs.
+	root := NewRoot(RootOptions{
+		DataDir:   "/override/data",
+		CacheDir:  "/override/cache",
+		LogsDir:   "/override/logs",
+		ConfigDir: "/override/config",
+	})
+	defer root.Dispose()
+	if root.DataDir() != "/override/data" || root.CacheDir() != "/override/cache" ||
+		root.LogsDir() != "/override/logs" || root.ConfigDir() != "/override/config" {
+		t.Fatalf("Scope dirs = (%q, %q, %q, %q), want overrides", root.DataDir(), root.CacheDir(), root.LogsDir(), root.ConfigDir())
+	}
+	if dirs := AppDirs("io.github.everyx.xtty"); dirs.Data == root.DataDir() || dirs.Config == root.ConfigDir() {
+		t.Fatalf("AppDirs unexpectedly saw Scope override: %+v", dirs)
 	}
 }

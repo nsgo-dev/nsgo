@@ -58,6 +58,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `internal/appcast` | — | The update feed format and build ordering shared by the tool and the backends ([updates](docs/architecture/updates.md)) |
 | `internal/updatemanifest` | — | The signed update manifest `nsgo-update.yaml` of a release or a feed of several channels' releases, in a strict YAML subset it reads without a YAML library, and the channel selection and feed merging shared by the tool and the updater to come ([release manifest](docs/architecture/updates.md#release-manifest)) |
 | `internal/updatepatch` | — | Binary patches between two versions of an update package, which the tool writes and a copy that is the earlier package applies ([mirrors](docs/architecture/updates.md#mirrors-and-the-apps-http-client)) |
+| `internal/appdirs` | — | Standard per-OS data, cache, logs and config directory paths shared by `core` and `internal/engine` |
 | `internal/appstartup` | — | Packaged startup identities shared by the tool and native backends without linking the runtime |
 | `internal/processstart` | — | The OS or browser launch timestamp used by `core.ProcessStart`, without a backend |
 | `internal/mimeinfo` | — | Fixed extension/MIME tables shared by packaging and the driver, independent of the host's database |

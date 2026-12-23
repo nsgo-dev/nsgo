@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nsgo-dev/nsgo/internal/appdirs"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
@@ -597,3 +598,46 @@ func (cx *Scope) LogsDir() string { return cx.rt.logsDir }
 
 // ConfigDir returns the directory for the app's settings, which the user may keep or share apart from its data: $XDG_CONFIG_HOME/<id> on Linux (~/.config by default), following the XDG Base Directory specification, and DataDir on the platforms that keep no settings apart from data, macOS, iOS, Windows and Android among them. A host's data directory and nsgotest move it with DataDir. It is "" on the web, which has none.
 func (cx *Scope) ConfigDir() string { return cx.rt.configDir }
+
+// AppDirectories holds the standard per-OS directories for an app ID.
+type AppDirectories struct {
+	Data   string
+	Cache  string
+	Logs   string
+	Config string
+}
+
+// AppDirs returns the standard per-OS directories for app id on this system
+// without requiring a Scope, for pre-nsgo.Run CLI subcommands.
+//
+// It shares the same platform rules and app ID sanitization as Scope.DataDir,
+// Scope.CacheDir, Scope.LogsDir and Scope.ConfigDir:
+//   - macOS: ~/Library/Application Support/<id>, ~/Library/Caches/<id>,
+//     ~/Library/Logs/<id>, and Config equal to Data
+//   - iOS / watchOS: Application Support and Caches under HOME, Logs under
+//     Data/logs, and Config equal to Data
+//   - Windows: %APPDATA%\<id>, %LOCALAPPDATA%\<id>, %LOCALAPPDATA%\<id>\Logs,
+//     and Config equal to Data
+//   - Linux and other XDG systems: $XDG_DATA_HOME/<id> (~/.local/share),
+//     $XDG_CACHE_HOME/<id> (~/.cache), $XDG_STATE_HOME/<id> (~/.local/state),
+//     and $XDG_CONFIG_HOME/<id> (~/.config), ignoring relative XDG or HOME paths
+//   - Android: $NSGO_DATA_DIR, $NSGO_CACHE_DIR, Logs under Data/logs, and
+//     Config equal to Data
+//   - Web (js/wasm): all fields are ""
+//
+// An empty or unsafe app ID (".", "..", or one containing "/", "\\", ":" or
+// NUL) falls back to "default".
+//
+// AppDirs reads only the OS environment and does not see runtime overrides such
+// as nsgo.DataDir, iOS App Group containers, or nsgotest's isolated test
+// directories. Inside a running app, prefer Scope.DataDir, Scope.CacheDir,
+// Scope.LogsDir and Scope.ConfigDir.
+func AppDirs(id string) AppDirectories {
+	d := appdirs.For(id)
+	return AppDirectories{
+		Data:   d.Data,
+		Cache:  d.Cache,
+		Logs:   d.Logs,
+		Config: d.Config,
+	}
+}

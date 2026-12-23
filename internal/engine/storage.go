@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/appdirs"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/filelock"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -33,73 +34,7 @@ func AppGroupDirs(id, container string) (data, cache, logs string) {
 }
 
 func appDirs(goos, id string, env func(string) string) (data, cache, logs string) {
-	home := env("HOME")
-	under := func(dir, rest string) string {
-		if dir == "" {
-			return ""
-		}
-		return filepath.Join(dir, rest)
-	}
-	switch goos {
-	case "android":
-		data, cache = env("NSGO_DATA_DIR"), env("NSGO_CACHE_DIR")
-		return data, cache, under(data, "logs")
-	case "js":
-		return "", "", ""
-	case "darwin", "ios":
-		data, cache = under(home, "Library/Application Support"), under(home, "Library/Caches")
-		if goos == "darwin" {
-			logs = under(home, "Library/Logs")
-		}
-	case "windows":
-		data, cache = env("APPDATA"), env("LOCALAPPDATA")
-	default:
-		// The XDG Base Directory specification has a relative path, which would follow the directory the app starts in, ignored, as is a relative HOME.
-		home = absolutePOSIX(home)
-		data, cache, logs = absolutePOSIX(env("XDG_DATA_HOME")), absolutePOSIX(env("XDG_CACHE_HOME")), absolutePOSIX(env("XDG_STATE_HOME"))
-		if data == "" {
-			data = under(home, ".local/share")
-		}
-		if cache == "" {
-			cache = under(home, ".cache")
-		}
-		if logs == "" {
-			logs = under(home, ".local/state")
-		}
-	}
-	name := appDirName(id)
-	data, cache, logs = under(data, name), under(cache, name), under(logs, name)
-	switch goos {
-	case "windows":
-		// Local, not roaming: logs stay on the machine that wrote them.
-		logs = under(cache, "Logs")
-	case "ios":
-		// Not under Caches, which the system purges.
-		logs = under(data, "logs")
-	}
-	return data, cache, logs
-}
-
-// absolutePOSIX is path, or "" where it is not an absolute POSIX path.
-// Using POSIX rules rather than filepath.IsAbs keeps appDirs("linux", ...)
-// independent of the host OS when tested on Windows.
-func absolutePOSIX(path string) string {
-	if !strings.HasPrefix(path, "/") {
-		return ""
-	}
-	return path
-}
-
-// appDirName is the directory of app id: the id, or "default" for an id
-// that is empty or would leave the directory it is joined to. A colon is
-// refused as in a package's app id: on Windows filepath.Join with "C:x"
-// addresses a drive-relative path and "name:stream" an NTFS alternate
-// data stream.
-func appDirName(id string) string {
-	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\:\x00") {
-		return "default"
-	}
-	return id
+	return appdirs.Base(goos, id, env)
 }
 
 // NewStorage returns a store kept by backend, for platforms that keep the
@@ -515,17 +450,5 @@ func AppConfigDir(id, data string) string {
 }
 
 func appConfigDir(goos, id, data string, env func(string) string) string {
-	switch goos {
-	case "android", "js", "darwin", "ios", "windows", "wasip1":
-		return data
-	}
-	config := absolutePOSIX(env("XDG_CONFIG_HOME"))
-	if config == "" {
-		home := absolutePOSIX(env("HOME"))
-		if home == "" {
-			return ""
-		}
-		config = filepath.Join(home, ".config")
-	}
-	return filepath.Join(config, appDirName(id))
+	return appdirs.Config(goos, id, data, env)
 }
