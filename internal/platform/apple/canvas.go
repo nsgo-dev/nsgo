@@ -235,11 +235,8 @@ var blendModes = [...]int32{
 	driver.CompositeLuminosity:      15,
 }
 
-// CGTextDrawingMode values.
-const (
-	textFill   = 0
-	textStroke = 1
-)
+// textStroke is the CGTextDrawingMode that strokes glyphs.
+const textStroke = 1
 
 // canvasState is what Save keeps besides Core Graphics' own state: the
 // paints, which text and gradients need, and whether a shadow or an
@@ -706,13 +703,13 @@ func (p *player) layered(gradient bool, pt paint, inPath bool, draw func()) {
 	p.draw(st.shadow || st.composite != driver.CompositeSourceOver, func() { cgContextEndTransparency(p.ctx) })
 }
 
-// fillGlyphOutlines fills the glyphs of line, whose origin is x, y, as
+// fillGlyphOutlines fills the glyphs of line, at the context's origin, as
 // their outlines in color, which the path rasterizer covers as it covers
 // the outlines StrokeText draws: at small sizes on 1x screens, Core
 // Graphics' glyph masks move unevenly by up to a tenth of a pixel down, off
 // their stroke. A run in a font of color glyphs, such as emoji, draws as
 // glyphs. The path being built survives the fill.
-func (p *player) fillGlyphOutlines(line uintptr, x, y float64, color driver.Color) {
+func (p *player) fillGlyphOutlines(line uintptr, color driver.Color) {
 	var kept uintptr
 	if !cgContextIsPathEmpty(p.ctx) {
 		kept = cgContextCopyPath(p.ctx)
@@ -737,9 +734,8 @@ func (p *player) fillGlyphOutlines(line uintptr, x, y float64, color driver.Colo
 			continue
 		}
 		for j := range n {
-			// Glyphs stand upright in a context whose y axis points down.
 			// A blank glyph, such as a space's, has no outline.
-			m := affine{A: 1, D: -1, X: x + at[j].X, Y: y - at[j].Y}
+			m := affine{A: 1, D: 1, X: at[j].X, Y: at[j].Y}
 			if path := ctFontCreatePathForGlyph(font, glyphs[j], &m); path != 0 {
 				cgContextAddPath(p.ctx, path)
 				cgPathRelease(path)
@@ -921,29 +917,28 @@ func (p *player) text(op *driver.DrawOp) {
 	defer Release(line)
 	precise := op.TextRendering == driver.TextRenderingGeometricPrecision
 	show := func() {
-		// Glyphs draw upright in a context whose y axis points down.
-		cgContextSetTextMatrix(p.ctx, affine{A: 1, D: -1})
-		cgContextSetTextPosition(p.ctx, float64(op.X+op.X1), float64(op.Y+op.Y1))
+		// Glyphs draw upright in a context whose y axis points up. Flipping the text matrix instead would turn the lean of a font's own matrix, such as syntheticObliqueMatrix, to the left.
+		cgContextSaveGState(p.ctx)
+		defer cgContextRestoreGState(p.ctx)
+		cgContextConcatCTM(p.ctx, affine{A: 1, D: -1, X: float64(op.X + op.X1), Y: float64(op.Y + op.Y1)})
+		cgContextSetTextMatrix(p.ctx, affine{A: 1, D: 1})
+		cgContextSetTextPosition(p.ctx, 0, 0)
 		if stroke {
 			cgContextSetTextDrawingMode(p.ctx, textStroke)
 		}
 		if precise {
 			// Filled glyphs otherwise snap to quarter pixels across and
-			// whole pixels down, where stroked ones never do. The
-			// settings are the graphics state's, which restoring resets.
-			cgContextSaveGState(p.ctx)
+			// whole pixels down, where stroked ones never do.
 			cgContextSetAllowsFontSubpixelQuantization(p.ctx, 0)
 			cgContextSetShouldSubpixelQuantizeFonts(p.ctx, 0)
 			if stroke {
 				ctLineDraw(line, p.ctx)
 			} else {
-				p.fillGlyphOutlines(line, float64(op.X+op.X1), float64(op.Y+op.Y1), color)
+				p.fillGlyphOutlines(line, color)
 			}
-			cgContextRestoreGState(p.ctx)
 		} else {
 			ctLineDraw(line, p.ctx)
 		}
-		cgContextSetTextDrawingMode(p.ctx, textFill)
 	}
 	// Glyphs under a gradient draw in the color, then the gradient blends
 	// over them source-in.
