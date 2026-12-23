@@ -625,20 +625,30 @@ func TestSaveDialogStartsInFolder(t *testing.T) {
 	}
 	// Edit the filename after the first OnFileOk has returned. Typing
 	// through the real edit control lets the shell observe the change.
-	if child, _, _ := findWindowExW.Call(field, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); child != 0 {
-		field = child
-	}
+	// On a loaded runner the dialog may still be setting up its name field,
+	// and what is typed then is lost: find the field again and type once more.
 	name := filepath.Base(path)
-	onMain(t, hwnd, func(*window) {
-		const emSetSel = 0x00B1
-		setFocus.Call(field)
-		sendMessage.Call(field, emSetSel, 0, ^uintptr(0))
-		for _, character := range utf16.Encode([]rune(name)) {
-			sendMessage.Call(field, wmChar, uintptr(character), 1)
+	for deadline := time.Now().Add(dialogTimeout); ; {
+		if child, _, _ := findWindowExW.Call(field, 0, uintptr(unsafe.Pointer(wide("Edit"))), 0); child != 0 {
+			field = child
 		}
-	})
-	if got := windowText(field); got != name {
-		t.Fatalf("the save dialog's name field now reads %q, want %q", got, name)
+		onMain(t, hwnd, func(*window) {
+			const emSetSel = 0x00B1
+			setFocus.Call(field)
+			sendMessage.Call(field, emSetSel, 0, ^uintptr(0))
+			for _, character := range utf16.Encode([]rune(name)) {
+				sendMessage.Call(field, wmChar, uintptr(character), 1)
+			}
+		})
+		got := windowText(field)
+		if got == name {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the save dialog's name field now reads %q, want %q\n%s", got, name, dialogDiagnostics(hwnd))
+		}
+		t.Logf("the save dialog's name field reads %q after typing %q; typing again", got, name)
+		dlg, field = fileDialog(t, hwnd)
 	}
 	submit(path)
 	select {
