@@ -643,12 +643,12 @@ domains:
         fallback: Alpha videos return MediaErrorAlphaUnsupported; unsupported PiP items report unavailable cleanly.
       linux:
         status: partial
-        notes: GStreamer video, PulseAudio/ALSA audio, and speech-dispatcher synthesis; MPRIS Now Playing and PiP are tracked in docs/roadmap.md.
-        fallback: Env.CanShowNowPlaying reports false and unsupported PiP/speech items return clean unavailable responses.
+        notes: GStreamer video, PulseAudio/ALSA audio, MPRIS 2 Now Playing over D-Bus, and speech-dispatcher synthesis; PiP and speech recognition are unavailable.
+        fallback: Unsupported PiP and speech-recognition items return clean unavailable responses; Env.CanShowNowPlaying is false when no session D-Bus is available.
       web:
         status: partial
-        notes: HTMLVideoElement with browser PiP, Web Audio API (gesture-gated via Env.AudioRequiresGesture), and Web Speech where supported; Media Session Now Playing is tracked in docs/roadmap.md.
-        fallback: Audio before user gesture reports NotAllowed; unsupported speech/PiP requests return explicit errors.
+        notes: HTMLVideoElement with browser PiP, Web Audio API (gesture-gated via Env.AudioRequiresGesture), Media Session Now Playing, and Web Speech where supported.
+        fallback: Audio before user gesture reports NotAllowed; Env.CanShowNowPlaying is false without navigator.mediaSession, and unsupported speech/PiP requests return explicit errors.
       tui:
         status: unsupported
         notes: Terminal consoles have no video surface or built-in media/speech backend.

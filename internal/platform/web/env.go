@@ -439,6 +439,7 @@ func (s *surface) environment() driver.Environment {
 		Speak:                speakAvailable(),
 		Gamepads:             nav.Get("getGamepads").Type() == js.TypeFunction,
 		Audio:                webAudioAvailable(),
+		NowPlaying:           webNowPlayingAvailable(g),
 		// AudioBufferSourceNode.start(when) schedules on the output context's clock.
 		AudioSchedule:         webAudioAvailable(),
 		CanLockPointer:        webCanLockPointer(s.doc),

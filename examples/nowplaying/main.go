@@ -1,6 +1,7 @@
 // Command nowplaying demonstrates publishing playback metadata, artwork and
-// transport controls to the system's Now Playing center (macOS Control Center,
-// Windows system media controls and Android MediaSession). Run with:
+// transport controls to the system's Now Playing center (macOS/iOS/tvOS
+// Control Center, Windows SMTC, Linux MPRIS, Android MediaSession and web
+// Media Session). Run with:
 //
 //	go tool nsgo dev examples/nowplaying
 //	go tool nsgo dev -target android examples/nowplaying

@@ -171,6 +171,7 @@ type surface struct {
 	presentRAFFn     js.Func
 	updates          webUpdates
 	audio            *webAudio
+	nowPlaying       *webNowPlaying
 	audioGesture     bool
 	audioAllowedSent bool
 	views            []*view // index is NodeID
@@ -1891,6 +1892,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemAudio:
 			if fn, ok := webAudios.Get(); ok {
 				fn(s, it)
+			}
+			continue
+		case driver.ItemNowPlaying:
+			if fn, ok := webNowPlayings.Get(); ok {
+				fn(s, it.Count, it.NowPlaying())
 			}
 			continue
 		case driver.ItemSpeech:
@@ -3631,6 +3637,9 @@ func (s *surface) closeResources() {
 	s.listeners.release()
 	s.closeUpdates()
 	if fn, ok := webAudioClose.Get(); ok {
+		fn(s)
+	}
+	if fn, ok := webNowPlayingClear.Get(); ok {
 		fn(s)
 	}
 	if fn, ok := webNotificationsClose.Get(); ok {

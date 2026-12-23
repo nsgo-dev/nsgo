@@ -62,6 +62,10 @@ func (p linuxEnvProbe) ProbeEnv(_ uint32, group driver.EnvLazy, env *driver.Envi
 		env.AudioPlaybackControls = ok
 		linuxProbed.Or(uint32(driver.EnvLazyAudio))
 	}
+	if group&driver.EnvLazyMedia != 0 {
+		env.NowPlaying = mprisAvailable()
+		linuxProbed.Or(uint32(driver.EnvLazyMedia))
+	}
 	if group&driver.EnvLazyGPU != 0 {
 		env.GPU = loadGPU()
 		linuxProbed.Or(uint32(driver.EnvLazyGPU))
@@ -180,6 +184,13 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		soundOK = loadSound()
 	}
 
+	var nowPlayingOK bool
+	if lazy && probed&driver.EnvLazyMedia == 0 {
+		lazyMask |= driver.EnvLazyMedia
+	} else {
+		nowPlayingOK = mprisAvailable()
+	}
+
 	var gpuOK bool
 	if lazy && probed&driver.EnvLazyGPU == 0 {
 		lazyMask |= driver.EnvLazyGPU
@@ -278,6 +289,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Gamepads:           true,
 		ClipboardFiles:     true,
 		Audio:              soundOK,
+		NowPlaying:         nowPlayingOK,
 		DiscoverServices:   true,
 		AudioSchedule:      soundOK,
 		GPU:                gpuOK,

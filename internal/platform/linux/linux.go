@@ -223,8 +223,9 @@ type window struct {
 	// language is what the menus say (driver.ItemDirection).
 	language string
 	// loopback are the auth sessions the default browser shows.
-	loopback loopback.Sessions
-	audio    *linuxAudio // the first surface owns its engine's mixer and players
+	loopback   loopback.Sessions
+	audio      *linuxAudio      // the first surface owns its engine's mixer and players
+	nowPlaying *linuxNowPlaying // MPRIS 2 D-Bus media player session for this app
 	// dir is the app's direction (driver.ItemDirection) as GTK's, or 0
 	// before the app has one.
 	dir     int32
@@ -1461,6 +1462,9 @@ func (w *window) shutdown(forced bool) {
 	if fn, ok := linuxAudioClose.Get(); ok {
 		fn(w)
 	}
+	if fn, ok := linuxNowPlayingClear.Get(); ok {
+		fn(w)
+	}
 	if fn, ok := linuxSensorClose.Get(); ok {
 		fn(w)
 	}
@@ -1770,6 +1774,11 @@ func (w *window) apply(b *driver.MountBatch) {
 		case driver.ItemAudio:
 			if fn, ok := linuxAudios.Get(); ok {
 				fn(w, it.Count, it.Audio())
+			}
+			continue
+		case driver.ItemNowPlaying:
+			if fn, ok := linuxNowPlayings.Get(); ok {
+				fn(w, it.Count, it.NowPlaying())
 			}
 			continue
 		case driver.ItemDiscovery:

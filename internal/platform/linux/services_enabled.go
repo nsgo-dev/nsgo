@@ -31,6 +31,8 @@ var (
 	linuxClipboardImages   driver.Service[func([]byte)]
 	linuxAudios            driver.Service[func(*window, uint32, *driver.AudioRequest)]
 	linuxAudioClose        driver.Service[func(*window)]
+	linuxNowPlayings       driver.Service[func(*window, uint32, *driver.NowPlayingUpdate)]
+	linuxNowPlayingClear   driver.Service[func(*window)]
 	linuxPermissions       driver.Service[func(*window, *driver.MountItem)]
 	linuxPermissionClose   driver.Service[func(*window)]
 	linuxSensors           driver.Service[func(*window, *driver.MountItem)]
@@ -121,6 +123,13 @@ func (*window) EnableAudio() {
 	enableHTTP()
 	linuxAudios.Enable((*window).audioCommand)
 	linuxAudioClose.Enable((*window).closeAudio)
+}
+
+// EnableNowPlaying implements driver.NowPlayingEnabler.
+func (*window) EnableNowPlaying() {
+	enableHTTP()
+	linuxNowPlayings.Enable((*window).setNowPlaying)
+	linuxNowPlayingClear.Enable((*window).clearNowPlaying)
 }
 
 // EnablePermissions implements driver.PermissionEnabler.

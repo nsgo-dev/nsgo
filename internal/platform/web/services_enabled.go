@@ -28,6 +28,8 @@ var (
 	webAudios             driver.Service[func(*surface, *driver.MountItem)]
 	webAudioActivate      driver.Service[func(*surface, js.Value)]
 	webAudioClose         driver.Service[func(*surface)]
+	webNowPlayings        driver.Service[func(*surface, uint32, *driver.NowPlayingUpdate)]
+	webNowPlayingClear    driver.Service[func(*surface)]
 	webPermissions        driver.Service[func(*surface, uint32, driver.PermissionRequest)]
 	webSensors            driver.Service[func(*surface, *driver.MountItem)]
 	webSensorsClose       driver.Service[func(*surface)]
@@ -113,6 +115,12 @@ func (*surface) EnableAudio() {
 	})
 	webAudioActivate.Enable((*surface).activateAudio)
 	webAudioClose.Enable((*surface).closeAudio)
+}
+
+// EnableNowPlaying implements driver.NowPlayingEnabler.
+func (*surface) EnableNowPlaying() {
+	webNowPlayings.Enable((*surface).setNowPlaying)
+	webNowPlayingClear.Enable((*surface).clearNowPlaying)
 }
 
 // EnablePermissions implements driver.PermissionEnabler.
