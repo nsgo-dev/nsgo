@@ -474,9 +474,10 @@ func webRestrictedBridge(token string, exposeBridge bool, c *driver.WebConfig, r
   addWinListener("beforeunload", onUncheckedLeave, true);
   if (` + expose + `) {
     window.nsgo = { postMessage(data) { post(String(data)); } };
+    ` + webRun + `
     port.onmessage = (m) => {
       const d = m.data;
-      if (d && d.eval != null) { try { (0, eval)(String(d.eval)); } catch (err) { console.error(err); } }
+      if (d && d.eval != null) run(String(d.eval), d.marker, d.refused);
       else if (d && d.go) history.go(d.go);
     };
   }
@@ -493,6 +494,22 @@ func webRestrictedBridge(token string, exposeBridge bool, c *driver.WebConfig, r
   parent.postMessage(` + strconv.Quote(token) + `, "*", [channel.port2]);
 })();`
 }
+
+// webRun is run, which runs the app's code in a page that has post: by eval or, where the page's Content Security Policy refuses that, as an inline script. An Evaluate's first script, which comes with its marker, leaves the marker's property in the page; without one the page refused both, and the Evaluate gets refused as its answer.
+const webRun = `const run = (code, marker, refused) => {
+    let evals = true;
+    try { (0, eval)("0"); } catch (_) { evals = false; }
+    try {
+      if (evals) (0, eval)(code);
+      else {
+        const s = document.createElement("script");
+        s.textContent = code;
+        (document.head || document.documentElement).appendChild(s);
+        s.remove();
+      }
+    } catch (err) { console.error(err); }
+    if (marker && !window[marker]) post(refused);
+  };`
 
 // buildRestrictedSrcdoc prepares rawHTML for a restricted srcdoc iframe:
 // it strips disallowed <meta http-equiv="refresh"> redirects, neutralizes

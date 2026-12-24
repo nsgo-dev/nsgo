@@ -14,6 +14,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 ```
 
 - Attach a `core.Ref` to call `Load`, `Reload`, `GoBack`, `GoForward`, `Evaluate` and `EvaluateContext` (settling once with `core.ErrWebPageLeft`, `core.ErrWebViewClosed`, `core.ErrWebEvaluateTimeout`, `ctx.Err()` or `errors.ErrUnsupported` if the page leaves, closes, times out or is unavailable).
+- `Evaluate` takes an expression and gives its result as JSON, awaiting a promise; put statements in a function: `(() => { ... })()`. It works whatever the page's Content Security Policy, except on the web, where a policy that refuses both `eval` and inline scripts makes it an error.
 - `OnNavigationStateChange` reports the URL, title and history.
 - `UserAgent` replaces the user agent; `UserAgentSuffix` appends to it.
 - `InjectedJavaScriptBeforeContent` runs a script before the page's own.

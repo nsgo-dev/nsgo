@@ -855,16 +855,9 @@ func (wn *webNode) consumeRetiredEval(marker string) bool {
 	return false
 }
 
-// Evaluate runs script in the web view's page, as an expression, and calls
-// done exactly once on the engine's goroutine with its result as JSON or an
-// error: a promise it returns is awaited, undefined is null, and what JSON
-// cannot hold (a function, a cycle) is an error. The answer comes through the
-// page's channel to the app, as OnMessage's, on every backend with web views.
-// Evaluate settles with an error if the target lacks web views
-// (errors.ErrUnsupported), if NoJavaScript is set, if the page navigates away
-// (ErrWebPageLeft), if the web view closes or unmounts (ErrWebViewClosed), or
-// if no answer arrives within WebEvaluateTimeout (ErrWebEvaluateTimeout).
-// Use EvaluateContext for explicit cancellation or a custom deadline.
+// Evaluate runs script in the web view's page, as an expression, and calls done exactly once on the engine's goroutine with its result as JSON or an error: a promise it returns is awaited, undefined is null, and what JSON cannot hold (a function, a cycle) is an error, as is what does not parse as an expression, such as statements, which go in a function: (() => { ... })(). The page's Content Security Policy does not hold the script back, except on the web, where a page that allows neither eval nor inline scripts refuses it. The answer comes through the page's channel to the app, as OnMessage's, on every backend with web views.
+//
+// Evaluate settles with an error if the target lacks web views (errors.ErrUnsupported), if NoJavaScript is set, if the page navigates away (ErrWebPageLeft), if the web view closes or unmounts (ErrWebViewClosed), or if no answer arrives within WebEvaluateTimeout (ErrWebEvaluateTimeout). Use EvaluateContext for explicit cancellation or a custom deadline.
 func (r *Ref) Evaluate(script string, done func(json string, err error)) {
 	r.EvaluateContext(context.Background(), script, done)
 }
@@ -945,7 +938,9 @@ func (r *Ref) EvaluateContext(ctx context.Context, script string, done func(json
 		ev.setStopTimer(stopTimer)
 	}
 
-	r.webCommand(driver.WebInjectJavaScript, driver.WebEvaluateScript(script, marker))
+	for _, script := range driver.WebEvaluateScripts(script, marker) {
+		r.webCommand(driver.WebInjectJavaScript, script)
+	}
 }
 
 // Snapshot renders the web view's page to a PNG at the surface's pixel scale, the whole document with opts.FullPage, else its viewport, and calls done on the engine's goroutine. The web view renders the page itself rather than the window's pixels, so it works while the view is covered or outside the window; a hidden or zero-sized view's support differs by target (docs/architecture/images.md). Targets that cannot render a page, the web, mini programs, HarmonyOS, watchOS and terminals among them, answer with CodeUnavailable. A web view held to Access or confined, as Scope.Capture's are, is refused.

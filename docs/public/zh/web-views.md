@@ -14,6 +14,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 ```
 
 - 绑定 `core.Ref` 后可以调用 `Load`、`Reload`、`GoBack`、`GoForward` 和 `Evaluate`。
+- `Evaluate` 接受一个表达式，以 JSON 给出结果，并会等待 Promise；语句要放进函数：`(() => { ... })()`。无论页面的内容安全策略如何都能用，只有在 Web 上，同时拒绝 `eval` 和内联脚本的策略会让它报错。
 - `OnNavigationStateChange` 报告 URL、标题和历史记录。
 - `UserAgent` 替换用户代理；`UserAgentSuffix` 在后面追加。
 - `InjectedJavaScriptBeforeContent` 在页面自己的脚本之前运行脚本。

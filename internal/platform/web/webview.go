@@ -40,10 +40,12 @@ type webFrame struct {
 func webBridge(token string) string {
 	return `(() => {
   const channel = new MessageChannel(), port = channel.port1;
+  const post = (data) => port.postMessage(data);
   window.nsgo = { postMessage(data) { port.postMessage(String(data)); } };
+  ` + webRun + `
   port.onmessage = (m) => {
     const d = m.data;
-    if (d && d.eval != null) { try { (0, eval)(String(d.eval)); } catch (err) { console.error(err); } }
+    if (d && d.eval != null) run(String(d.eval), d.marker, d.refused);
     else if (d && d.go) history.go(d.go);
   };
   addEventListener("pagehide", (e) => { if (!e.persisted) port.postMessage(null); });
@@ -440,12 +442,20 @@ func (s *surface) webCommand(v *view, c driver.WebCommand, value string, data an
 			win.Call("postMessage", value, "*")
 		}
 	case driver.WebInjectJavaScript:
-		if viaPort(map[string]any{"eval": value}) {
+		marker, ok := driver.WebEvaluateMarker(value)
+		msg := map[string]any{"eval": value}
+		if ok {
+			msg["marker"] = marker
+			msg["refused"] = driver.WebEvaluateFailure(marker, "nsgo: the page's Content Security Policy refuses scripts from the app")
+		}
+		if viaPort(msg) {
 			break
 		}
-		marker, ok := driver.WebEvaluateMarker(value)
 		if !ok {
-			warn("InjectJavaScript")
+			// What follows an Evaluate's first script has its answer.
+			if !driver.WebEvaluateFollows(value) {
+				warn("InjectJavaScript")
+			}
 			break
 		}
 		// No page answers an Evaluate: the view does, after the batch, as a page whose script threw.

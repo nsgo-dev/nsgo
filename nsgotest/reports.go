@@ -1398,15 +1398,10 @@ func (a *App) AnswerScript(selector, result, errText string) {
 	v := a.Find(selector)
 	for i := v.answered; i < len(v.WebCommands); i++ {
 		c := v.WebCommands[i]
-		at := strings.Index(c.Value, "nsgo-evaluate:")
-		if c.Command != WebInjectJavaScript || at < 0 {
+		marker, ok := driver.WebEvaluateMarker(c.Value)
+		if c.Command != WebInjectJavaScript || !ok {
 			continue
 		}
-		end := strings.IndexByte(c.Value[at+len("nsgo-evaluate:"):], ':')
-		if end < 0 {
-			continue
-		}
-		marker := c.Value[at : at+len("nsgo-evaluate:")+end+1]
 		v.answered = i + 1
 		answer := map[string]string{"json": result}
 		if errText != "" {

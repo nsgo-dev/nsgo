@@ -153,7 +153,7 @@ func ownedHistory(t *testing.T, source core.WebSource) {
 	// Chromium's native history commands skip entries that navigate without
 	// user activation. A stationary native drag touches the web view itself.
 	app.Drag("history")
-	page.evaluate(t, app, fmt.Sprintf("location.href=%q; true", server.URL+"/next"))
+	page.evaluate(t, app, fmt.Sprintf("location.href=%q", server.URL+"/next"))
 	if nav := page.load(t, app, 3, "next"); !nav.CanGoBack {
 		t.Fatal("the next page lost the app-owned history entry")
 	}
@@ -172,7 +172,7 @@ func ownedHistory(t *testing.T, source core.WebSource) {
 
 	// Chromium/WebKit may themselves reject a top-level data URL before the
 	// navigation delegate sees it. Either way it must not replace the document.
-	page.evaluate(t, app, "location.href='data:text/html,<body>refused</body>'; true")
+	page.evaluate(t, app, "location.href='data:text/html,<body>refused</body>'")
 	deadline := time.Now().Add(400 * time.Millisecond)
 	app.WaitUntil(time.Second, func() bool { return time.Now().After(deadline) })
 	page.body(t, app, "owned")
@@ -222,7 +222,7 @@ func TestSameDocumentHistoryGrantsNoNavigation(t *testing.T) {
 	app, page := startHistory(t, core.WebSrc(server.URL+"/owned"))
 	page.load(t, app, 1, "owned")
 	app.Drag("history")
-	page.evaluate(t, app, `addEventListener('popstate', () => { location.href='about:blank' }); history.pushState(null, '', '#step'); true`)
+	page.evaluate(t, app, `(() => { addEventListener('popstate', () => { location.href='about:blank' }); history.pushState(null, '', '#step') })()`)
 	page.scope.Post(page.ref.GoBack)
 	page.refused(t, app, "about:blank")
 	page.body(t, app, "owned")

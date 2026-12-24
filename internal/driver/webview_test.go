@@ -90,9 +90,19 @@ func TestResolveWebSource(t *testing.T) {
 // A backend that has no page to run an Evaluate in answers it itself, from the script's marker.
 func TestWebEvaluateMarker(t *testing.T) {
 	for _, marker := range []string{"nsgo-evaluate:0123abcd:", `odd "quoted\" marker`} {
-		got, ok := WebEvaluateMarker(WebEvaluateScript(`"nsgo-evaluate:ffff:" + 1`, marker))
+		scripts := WebEvaluateScripts(`"nsgo-evaluate:ffff:" + 1`, marker)
+		got, ok := WebEvaluateMarker(scripts[0])
 		if !ok || got != marker {
 			t.Errorf("the marker of a script after %q is %q, %v", marker, got, ok)
+		}
+		if WebEvaluateFollows(scripts[0]) {
+			t.Error("the first script follows itself")
+		}
+		// One answer is enough: the others are known, and have no marker to answer.
+		for _, script := range scripts[1:] {
+			if _, ok := WebEvaluateMarker(script); ok || !WebEvaluateFollows(script) {
+				t.Errorf("%q has a marker (%v) or does not follow the first", script, ok)
+			}
 		}
 		if _, err := WebEvaluateAnswer(WebEvaluateFailure(marker, "no page")[len(marker):]); err == nil || err.Error() != "no page" {
 			t.Errorf("a failure answers %v", err)
@@ -104,6 +114,25 @@ func TestWebEvaluateMarker(t *testing.T) {
 	for _, script := range []string{`window.nsgo.postMessage("nsgo-evaluate:ffff:")`, "", WebMessageScript("x")} {
 		if marker, ok := WebEvaluateMarker(script); ok {
 			t.Errorf("%q has a marker, %q", script, marker)
+		}
+	}
+}
+
+// A page's Content Security Policy may refuse eval, so the script is source in a script of its own, which a comment at its end, a semicolon or invalid UTF-8 leaves whole.
+func TestWebEvaluateScriptsHoldSource(t *testing.T) {
+	for script, want := range map[string]string{
+		"1 // one":          "(() => (\n1 // one\n));",
+		" document.title; ": "(() => (\n document.title\n));",
+		"\"</script>\xff\"": "(() => (\n\"</script>\uFFFD\"\n));",
+	} {
+		scripts := WebEvaluateScripts(script, "m:")
+		if !strings.HasSuffix(scripts[1], want) {
+			t.Errorf("%q runs in %q, want its end %q", script, scripts[1], want)
+		}
+		for _, s := range scripts {
+			if strings.Contains(s, "eval)") || strings.Contains(s, "eval(") {
+				t.Errorf("%q calls eval", s)
+			}
 		}
 	}
 }

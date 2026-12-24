@@ -150,7 +150,7 @@ func TestWebHistoryStepWithinThePageGrantsNothing(t *testing.T) {
 					cx.Quit()
 					return
 				}
-				ref.Evaluate(`addEventListener('popstate', () => { location.href = `+fmt.Sprintf("%q", target)+` }); history.pushState(null, '', '#step'); 1`, func(_ string, err error) {
+				ref.Evaluate(`(() => { addEventListener('popstate', () => { location.href = `+fmt.Sprintf("%q", target)+` }); history.pushState(null, '', '#step') })()`, func(_ string, err error) {
 					if err != nil {
 						t.Errorf("pushState: %v", err)
 						cx.Quit()

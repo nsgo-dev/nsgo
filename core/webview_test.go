@@ -768,7 +768,7 @@ func extractEvalMarker(t *testing.T, batch *driver.MountBatch) string {
 			}
 		}
 	}
-	t.Fatalf("no WebEvaluateScript command in batch %+v", batch.Items)
+	t.Fatalf("no WebEvaluateScripts command in batch %+v", batch.Items)
 	return ""
 }
 

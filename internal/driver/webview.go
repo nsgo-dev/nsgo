@@ -908,31 +908,50 @@ func WebBridge(post string) string {
 	return "window.nsgo = window.nsgo || { postMessage: function (data) { (" + post + ")(String(data)); } };"
 }
 
-// WebEvaluateScript is the script that runs script in a page as an
-// expression and posts its answer through the bridge, marker first: its
-// result as JSON, a promise's once settled, or what it threw (decoded by
-// WebEvaluateAnswer).
-func WebEvaluateScript(script, marker string) string {
-	return webEvaluateHead + JSString(marker) + ` + JSON.stringify(answer)); };
+// WebEvaluateScripts are the scripts that together run script in a page as an expression and post its answer through the bridge, marker first: its result as JSON, a promise's once settled, or what it threw (decoded by WebEvaluateAnswer). They are WebInjectJavaScript commands to run in order.
+//
+// script is in the second as source, never as a string given to eval, which a page's Content Security Policy refuses without 'unsafe-eval' (as Trusted Types do). A script that does not parse runs none of its own code to say so, and platforms do not all report it, so the first leaves in the page what takes the answer, which the second uses up as it runs, and the third, finding it still there, answers with a syntax error. A page left between them has none, and gets no answer.
+func WebEvaluateScripts(script, marker string) [3]string {
+	take := "window[" + JSString(marker) + "]"
+	// The semicolon a statement may end in is no part of its expression. The newline below ends a line comment.
+	source := strings.TrimRight(strings.ToValidUTF8(script, "\uFFFD"), "; \t\r\n")
+	return [3]string{
+		webEvaluateHead + JSString(marker) + ` + JSON.stringify(answer)); };
   var fail = function (e) { send({ error: String(e && e.message !== undefined ? e.message : e) }); };
-  try {
-    Promise.resolve((0, eval)(` + JSString(script) + `)).then(function (v) {
-      var json;
-      try { json = JSON.stringify(v === undefined ? null : v); } catch (e) { fail(e); return; }
-      if (json === undefined) { fail("the result is no JSON value"); return; }
-      send({ json: json });
-    }, fail);
-  } catch (e) { fail(e); }
-})();`
+  ` + take + ` = function (run) {
+    delete ` + take + `;
+    if (!run) { fail(` + JSString(webEvaluateSyntax) + `); return; }
+    try {
+      Promise.resolve(run()).then(function (v) {
+        var json;
+        try { json = JSON.stringify(v === undefined ? null : v); } catch (e) { fail(e); return; }
+        if (json === undefined) { fail("the result is no JSON value"); return; }
+        send({ json: json });
+      }, fail);
+    } catch (e) { fail(e); }
+  };
+})();`,
+		webEvaluateNext + take + " && " + take + "(() => (\n" + source + "\n));",
+		webEvaluateNext + take + " && " + take + "();",
+	}
 }
 
-// webEvaluateHead starts every WebEvaluateScript, up to its marker.
-const webEvaluateHead = `(function () {
+const (
+	// webEvaluateHead starts the first of every WebEvaluateScripts, up to its marker.
+	webEvaluateHead = `(function () {
   var bridge = window.nsgo, post = bridge && bridge.postMessage;
   if (!post) return;
   var send = function (answer) { post.call(bridge, `
+	// webEvaluateNext starts the others.
+	webEvaluateNext = "/* nsgo evaluate */ "
+	// webEvaluateSyntax is the error of a script that does not parse.
+	webEvaluateSyntax = "SyntaxError: the script is not a JavaScript expression (put statements in a function: (() => { ... })())"
+)
 
-// WebEvaluateMarker returns the marker of a script WebEvaluateScript made, for a backend that has no page to run it in and answers it with WebEvaluateFailure instead.
+// WebEvaluateFollows reports whether script follows the first of WebEvaluateScripts, whose answer is also its answer, for a backend that has no page to run it in.
+func WebEvaluateFollows(script string) bool { return strings.HasPrefix(script, webEvaluateNext) }
+
+// WebEvaluateMarker returns the marker of the first script WebEvaluateScripts made, for a backend that has no page to run it in and answers it with WebEvaluateFailure instead.
 func WebEvaluateMarker(script string) (string, bool) {
 	rest, ok := strings.CutPrefix(script, webEvaluateHead)
 	if !ok || !strings.HasPrefix(rest, `"`) {
@@ -970,7 +989,7 @@ func WebEvaluateUnsupported(marker, message string) string {
 	return marker + string(answer)
 }
 
-// WebEvaluateAnswer decodes what WebEvaluateScript posted after its
+// WebEvaluateAnswer decodes what WebEvaluateScripts posted after its
 // marker: the result as JSON, or the error the script threw.
 func WebEvaluateAnswer(answer string) (string, error) {
 	var a struct {

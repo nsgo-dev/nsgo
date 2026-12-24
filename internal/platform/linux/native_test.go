@@ -904,7 +904,7 @@ func TestWebHistoryStepWithinThePageGrantsNothing(t *testing.T) {
 	w := startTestWindow(t, app, Options{ID: "nsgo-test-web-history-step", Title: title, Width: 150, Height: 100})
 	waitForTitle(t, w, fmt.Sprintf("%s|1", title))
 	root.Post(func() {
-		ref.Evaluate(`addEventListener('popstate', () => { location.href = 'about:blank' }); history.pushState(null, '', '#step'); 1`, func(_ string, err error) {
+		ref.Evaluate(`(() => { addEventListener('popstate', () => { location.href = 'about:blank' }); history.pushState(null, '', '#step') })()`, func(_ string, err error) {
 			if err != nil {
 				t.Errorf("pushState: %v", err)
 			}
@@ -1163,7 +1163,7 @@ func TestWebPageNavigationReportsDestinationAtStart(t *testing.T) {
 			root.Post(func() {
 				// A same-document update can be combined with the following load's state. This test checks the full-load events and failing URL.
 				steppingWithinPage = true
-				ref.Evaluate(fmt.Sprintf(`addEventListener('popstate', () => { location.href = %q }); history.pushState(null, '', '#step'); 1`, failed), func(_ string, err error) {
+				ref.Evaluate(fmt.Sprintf(`(() => { addEventListener('popstate', () => { location.href = %q }); history.pushState(null, '', '#step') })()`, failed), func(_ string, err error) {
 					if err != nil {
 						t.Errorf("pushState: %v", err)
 						return
