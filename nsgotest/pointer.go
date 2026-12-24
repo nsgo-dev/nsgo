@@ -305,8 +305,7 @@ func (g *Finger) LiftAt(at driver.Point) {
 	g.a.done()
 }
 
-// Cancel ends the finger as the system does when it takes the touches:
-// no press.
+// Cancel ends the finger as the system does when it takes the touches (touchcancel, UITouchPhaseCancelled, ACTION_CANCEL): no press, a pan it drives hears GestureCancelled rather than GestureEnded, and a scroll view it drags ends the drag without refreshing.
 func (g *Finger) Cancel() {
 	g.a.t.Helper()
 	g.a.step("cancel")
@@ -316,6 +315,21 @@ func (g *Finger) Cancel() {
 		f.reporting = false
 	}
 	g.a.dropFinger(f)
+	switch f.mode {
+	case dragPan:
+		g.a.pan(f, driver.GestureCancelled, driver.Point{X: f.at.X - f.start.X, Y: f.at.Y - f.start.Y})
+	case dragScroll:
+		v := f.view
+		g.a.scrollEvent(v, driver.EventScrollDragEnd)
+		if !v.Scroll.Horizontal && v.Offset.Y < -v.Scroll.Behavior.ContentInset.Top {
+			// Pulled past its top, it springs back.
+			g.a.scrollEvent(v, driver.EventMomentumStart)
+			g.a.scrollView(v, v.clamp(v.Offset))
+			g.a.scrollEvent(v, driver.EventMomentumEnd)
+		}
+		g.a.settle(v)
+	}
+	f.mode, f.view = dragFree, nil
 	if f.pressed && !f.cancelled {
 		f.cancelled = true
 		ev := g.a.pressEvent(f.press, f.start)
