@@ -3064,11 +3064,10 @@ func renderPipelineIR(vertex, fragment ShaderStage) (vs, fs *shaderir.Program, e
 		return vs, fs, nil
 	}
 
-	// For a shared WGSL source the fragment must use the selected vertex's
-	// varying layout, even if the two stages name separately compiled modules.
-	sameSource := vm == fm || (vm.source != "" && vm.source == fm.source) ||
-		(vm.ir != nil && fm != nil && fm.ir != nil && vm.ir.SourceID != (shaderir.SourceID{}) && vm.ir.SourceID == fm.ir.SourceID)
-	if fm != nil && vm.selectEntries != nil && fm.selectEntries != nil && sameSource {
+	// For a shared WGSL source the fragment must use the selected vertex's varying layout, even if the two stages name separately compiled modules. A depth-only pipeline has no fragment module and lowers the selected vertex entry alone.
+	sameSource := fm != nil && (vm == fm || (vm.source != "" && vm.source == fm.source) ||
+		(vm.ir != nil && fm.ir != nil && vm.ir.SourceID != (shaderir.SourceID{}) && vm.ir.SourceID == fm.ir.SourceID))
+	if sameSource && vm.selectEntries != nil && fm.selectEntries != nil {
 		v, f := vertex.EntryPoint, fragment.EntryPoint
 		if v == "" {
 			v = vs.VertexEntry

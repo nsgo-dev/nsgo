@@ -9,7 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/gpu"
+	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
+	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
 func TestWGSLPipelineSourceBudget(t *testing.T) {
@@ -436,6 +439,114 @@ func TestWGSLRenderReservedEntryPointReadback(t *testing.T) {
 				}
 				if cache.CacheStats().Hits < 1 {
 					t.Errorf("%s expected warm pipeline cache hit, stats = %+v", ct.name, cache.CacheStats())
+				}
+			})
+		})
+	}
+}
+
+const depthOnlyEntriesWGSL = `
+fn corner(i: u32, z: f32) -> vec4f {
+  let points = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+  return vec4f(points[i], z, 1);
+}
+@vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return corner(i, 0.75); }
+@vertex fn vs_shadow(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return corner(i, 0.25); }
+@fragment fn fs_main() -> @location(0) vec4f { return vec4f(1.0); }
+`
+
+// TestDepthOnlyAlternateVertexEntry draws a depth-only pass whose pipeline selects one of a module's vertex entries and has no fragment stage (#5532), then probes the depth it wrote with a red triangle at 0.5 that passes CompareLess only where the stored depth is greater.
+func TestDepthOnlyAlternateVertexEntry(t *testing.T) {
+	pp, err := wgsl.CompilePipeline(depthOnlyEntriesWGSL)
+	if err != nil {
+		t.Fatalf("CompilePipeline: %v", err)
+	}
+	shadow, err := pp.SelectEntries("vs_shadow", "", "")
+	if err != nil {
+		t.Fatalf("SelectEntries: %v", err)
+	}
+	irBytes, err := shaderir.MarshalShader(&shaderir.CompiledShader{
+		Kind:            shaderir.KindPipeline,
+		Program:         pp.IR,
+		VertexEntries:   pp.VertexEntries,
+		FragmentEntries: pp.FragmentEntries,
+		Variants:        []shaderir.PipelineVariant{{Vertex: "vs_shadow", Program: shadow}},
+	})
+	if err != nil {
+		t.Fatalf("MarshalShader: %v", err)
+	}
+	probe := gpu.MustCompileWGSL(`
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let points = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+  return vec4f(points[i], 0.5, 1);
+}
+@fragment fn fs() -> @location(0) vec4f { return vec4f(1, 0, 0, 1); }
+`)
+	red, black := color.RGBA{R: 255, A: 255}, color.RGBA{A: 255}
+	for _, load := range []struct {
+		name   string
+		module func() *gpu.ShaderModule
+	}{
+		{"source", func() *gpu.ShaderModule { return gpu.MustCompileWGSL(depthOnlyEntriesWGSL) }},
+		{"ir_codec", func() *gpu.ShaderModule { return gpu.MustLoadShaderIR(irBytes) }},
+	} {
+		t.Run(load.name, func(t *testing.T) {
+			forEachComputeTarget(t, 8, 8, func(t *testing.T, ct computeTarget) {
+				dev := ct.dev
+				mod := load.module()
+				depth, err := dev.CreateRenderTarget(nil, gpu.RenderTargetDesc{Width: 8, Height: 8, DepthFormat: gpu.FormatDepth32Float})
+				if err != nil {
+					t.Fatalf("CreateRenderTarget: %v", err)
+				}
+				defer depth.Close()
+				probePipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+					Vertex:       gpu.ShaderStage{Module: probe},
+					Fragment:     gpu.ShaderStage{Module: probe},
+					Targets:      []gpu.ColorTargetState{{Format: dev.SurfaceFormat()}},
+					DepthStencil: &gpu.DepthStencilState{Format: gpu.FormatDepth32Float, DepthCompare: gpu.CompareLess},
+				})
+				if err != nil {
+					t.Fatalf("CreatePipeline probe: %v", err)
+				}
+				defer probePipe.Close()
+				for _, tc := range []struct {
+					entry string
+					want  color.RGBA
+				}{
+					{"vs_shadow", black},
+					{"vs_main", red},
+					{"", red},
+				} {
+					pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+						Vertex:       gpu.ShaderStage{Module: mod, EntryPoint: tc.entry},
+						DepthStencil: &gpu.DepthStencilState{Format: gpu.FormatDepth32Float, DepthWrite: true, DepthCompare: gpu.CompareAlways},
+					})
+					if err != nil {
+						t.Fatalf("CreatePipeline depth-only %q: %v", tc.entry, err)
+					}
+					enc := dev.BeginEncoder()
+					pass := enc.BeginRenderPass(gpu.RenderPassDesc{DepthStencil: &gpu.DepthStencilAttachment{
+						Texture: depth.Depth, DepthLoadOp: gpu.LoadClear, DepthStoreOp: gpu.StoreStore, ClearDepth: 1,
+					}})
+					pass.SetPipeline(pipe)
+					pass.Draw(3, 0)
+					pass.End()
+					pass = enc.BeginRenderPass(gpu.RenderPassDesc{
+						ColorAttachments: []gpu.ColorAttachment{{LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore, ClearColor: core.RGB(0x000000)}},
+						DepthStencil:     &gpu.DepthStencilAttachment{Texture: depth.Depth, DepthLoadOp: gpu.LoadLoad, DepthStoreOp: gpu.StoreStore},
+					})
+					pass.SetPipeline(probePipe)
+					pass.Draw(3, 0)
+					pass.End()
+					ct.submit(t, enc)
+					pipe.Close()
+					img, err := ct.image()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := img.RGBAAt(4, 4); got != tc.want {
+						t.Errorf("%s entry %q: probe pixel = %v, want %v", ct.name, tc.entry, got, tc.want)
+					}
 				}
 			})
 		})
