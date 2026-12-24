@@ -127,6 +127,26 @@ On macOS, iOS, Windows, Linux (GTK 4.14 and later), Android and the web a screen
 
 `ui/richeditor.View` edits rich text with the theme's look; `base/richeditor` has the unstyled form. On phones, a long press selects and the system's edit menu offers Copy, Cut and Paste. On macOS, Windows and Linux a right click opens the same edit menu at the pointer, keeping a selection it falls inside; a `base.ContextMenu` around the editor opens its own menu instead. Set `AutoCapitalize` (such as `core.AutoCapitalizeNone` for literal or source text) and `NoAutoCorrect` on `View` to control the editor's hidden input; their zero values match `core.Input`.
 
+`richeditor.Toolbar` holds buttons that follow the editor: each shows whether its mark or node is active, is disabled while its command cannot apply, and gives the keyboard back after a press. Put `ToolbarButton`s in it with `ui.ToolbarGroup`, `ui.ToolbarSeparator` and controls of your own. In `View.BubbleMenu`, which shows over a selection while it returns content, the same buttons follow that view and need no `Editor`:
+
+```go
+marks := ui.ToolbarGroup{Children: []core.Node{
+	richeditor.ToolbarButton{Icon: lucide.Bold, Label: "Bold", Command: "toggleBold", Active: "bold"},
+	richeditor.ToolbarButton{Icon: lucide.Italic, Label: "Italic", Command: "toggleItalic", Active: "italic"},
+}}
+return core.VStack(core.Style{Gap: 8},
+	richeditor.Toolbar{Editor: session, Label: "Formatting", Children: []core.Node{marks}},
+	richeditor.View{Editor: session, BubbleMenu: func() core.Node {
+		if !selected.Get() {
+			return nil
+		}
+		return richeditor.Toolbar{Label: "Formatting", Children: []core.Node{marks}}
+	}},
+)
+```
+
+`Run` takes a `Command` of your own and `ActiveFunc` a condition of your own. `Style` on the bar and its buttons merges over the theme's look, and `Draw` on `base/richeditor`'s `ToolbarButton` puts any control on the same behavior. The bubble menu stands above the selection unless `BubbleMenuPlacement` says otherwise, 4 points off it where `BubbleMenuOffset` is 0 (`base/richeditor` leaves no gap). `Styles.BubbleMenu` styles its surface and `Styles.BubbleMenuEnding` what its `Transition` goes to as it leaves, `Styles.TaskCheckbox` a task's box, whose `Selected` state is checked, and `View.TaskCheckbox` draws the mark in it.
+
 Copy and Cut write the selection's text and HTML, so formatting survives a paste into another app, and marks, mentions and an app's own nodes one into another rich editor. Links to `javascript:`, `vbscript:` and `data:` addresses are read from HTML and Markdown as plain text, and written to neither. Set `ClipboardTextSerializer` on a `base/richeditor` plugin to choose the plain text for Copy and Cut. For a source editor that stores each line in a paragraph, return `slice.Content.TextBetween(0, slice.Content.Size, "\n", "")` to preserve line breaks and blank lines.
 
 A `Mention` or `Suggestion` tells the app what is being typed through `SuggestionStateOf`; the app shows the list and moves through it in `SuggestionOptions.OnKey`, returning true for each key it takes. Return false when nothing matches, so that Enter starts a new line:
