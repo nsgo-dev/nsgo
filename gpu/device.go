@@ -3082,6 +3082,12 @@ func (d *Device) CreateBindGroupLayoutDesc(cx *core.Scope, desc BindGroupLayoutD
 		if e.Visibility == StageCompute && !d.features.Compute {
 			return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d targets compute stage, which is unsupported on this device", e.Binding)}
 		}
+		if e.ViewDimension > ViewDim3D {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d has invalid ViewDimension %d", e.Binding, e.ViewDimension)}
+		}
+		if e.ViewDimension != ViewDimAny && e.Type != BindingTexture && e.Type != BindingStorageTexture {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d sets ViewDimension, which only texture and storage texture bindings take", e.Binding)}
+		}
 		vis := e.Visibility
 		if vis == 0 {
 			vis = StageAll
@@ -3108,6 +3114,70 @@ func (d *Device) CreateBindGroupLayoutDesc(cx *core.Scope, desc BindGroupLayoutD
 	l.cleanup = d.bindCleanup(cx, l)
 	keepRetained(&d.retainedMu, &d.retainedLayouts, l)
 	return l, nil
+}
+
+// viewDimensionOf returns the view dimension a texture of dimension dim binds as.
+func viewDimensionOf(dim TextureDimension) TextureViewDimension {
+	switch dim {
+	case Dim2DArray:
+		return ViewDim2DArray
+	case DimCube:
+		return ViewDimCube
+	case Dim3D:
+		return ViewDim3D
+	default:
+		return ViewDim2D
+	}
+}
+
+// shaderViewDimension returns the view dimension a shader texture type declares, or ViewDimAny for one it cannot tell.
+func shaderViewDimension(t shaderir.BasicType) TextureViewDimension {
+	switch t {
+	case shaderir.Texture2D, shaderir.TextureDepth2D, shaderir.TextureMultisampled2D, shaderir.TextureStorage2D:
+		return ViewDim2D
+	case shaderir.Texture2DArray:
+		return ViewDim2DArray
+	case shaderir.TextureCube:
+		return ViewDimCube
+	case shaderir.Texture3D, shaderir.TextureStorage3D:
+		return ViewDim3D
+	default:
+		return ViewDimAny
+	}
+}
+
+// checkTextureViewDimension refuses tex for layout entry le when le declares a ViewDimension that tex's Dimension does not bind as.
+func checkTextureViewDimension(le BindGroupLayoutEntry, tex *Texture) error {
+	if le.ViewDimension == ViewDimAny {
+		return nil
+	}
+	if got := viewDimensionOf(tex.desc.Dimension); got != le.ViewDimension {
+		return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d declares a %s texture but texture %q is %s", le.Binding, le.ViewDimension, tex.desc.Label, got)}
+	}
+	return nil
+}
+
+// checkShaderViewDimensions refuses a pipeline whose shaders declare, at a binding where one of layouts sets a ViewDimension, a texture type of another dimension.
+func checkShaderViewDimensions(layouts []*BindGroupLayout, programs ...*shaderir.Program) error {
+	for _, ir := range programs {
+		if ir == nil {
+			continue
+		}
+		for _, b := range ir.Bindings {
+			if (b.Kind != shaderir.BindingTexture && b.Kind != shaderir.BindingStorageTexture) || int(b.Group) >= len(layouts) {
+				continue
+			}
+			for _, le := range layouts[b.Group].entries {
+				if le.Binding != b.Binding || le.ViewDimension == ViewDimAny {
+					continue
+				}
+				if got := shaderViewDimension(b.Type.Main); got != ViewDimAny && got != le.ViewDimension {
+					return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("@group(%d) @binding(%d) %s is a %s texture in the shader but its BindGroupLayout declares %s", b.Group, b.Binding, b.Name, got, le.ViewDimension)}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // CreateBindGroup binds resources matching layout, scoped to cx.
@@ -3188,12 +3258,18 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 				if e.Texture.desc.Usage&TextureSampled == 0 {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d texture lacks TextureSampled usage", e.Binding)}
 				}
+				if err := checkTextureViewDimension(le, e.Texture); err != nil {
+					return nil, err
+				}
 			case BindingStorageTexture:
 				if e.Texture == nil || e.Texture.closed.Load() || e.Texture.dev.Load() != d {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a live storage Texture", e.Binding)}
 				}
 				if e.Texture.desc.Usage&TextureStorageBinding == 0 {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d texture lacks TextureStorageBinding", e.Binding)}
+				}
+				if err := checkTextureViewDimension(le, e.Texture); err != nil {
+					return nil, err
 				}
 			case BindingSampler:
 				if e.Sampler == nil || e.Sampler.closed.Load() || e.Sampler.dev.Load() != d {
@@ -3485,6 +3561,9 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 
 	vs, fs, err := renderPipelineIR(desc.Vertex, desc.Fragment)
 	if err != nil {
+		return driver.GPUPipelineDesc{}, "", err
+	}
+	if err := checkShaderViewDimensions(desc.Layouts, vs, fs); err != nil {
 		return driver.GPUPipelineDesc{}, "", err
 	}
 	for _, ir := range []*shaderir.Program{vs, fs} {
@@ -4180,6 +4259,9 @@ func (d *Device) prepareComputePipelineDesc(desc ComputePipelineDesc) (driver.GP
 			return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: "compute pipeline BindGroupLayout is nil or invalid"}
 		}
 		layoutIDs[i] = l.id.Load()
+	}
+	if err := checkShaderViewDimensions(desc.Layouts, ir); err != nil {
+		return driver.GPUComputePipelineDesc{}, err
 	}
 	dd := driver.GPUComputePipelineDesc{
 		Label: debugLabel(desc.Label),

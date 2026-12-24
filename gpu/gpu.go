@@ -461,12 +461,43 @@ const (
 	StageAll      ShaderStageFlags = ShaderStageFlags(driver.GPUStageAll)
 )
 
+// TextureViewDimension is the texture dimension a BindingTexture or BindingStorageTexture entry declares: the shader's texture_2d (with its depth, multisampled and storage forms), texture_2d_array, texture_cube, or texture_3d and texture_storage_3d.
+type TextureViewDimension uint8
+
+const (
+	// ViewDimAny declares no dimension, so the entry takes a texture of any Dimension.
+	ViewDimAny TextureViewDimension = iota
+	ViewDim2D
+	ViewDim2DArray
+	ViewDimCube
+	ViewDim3D
+)
+
+func (v TextureViewDimension) String() string {
+	switch v {
+	case ViewDimAny:
+		return "any"
+	case ViewDim2D:
+		return "2D"
+	case ViewDim2DArray:
+		return "2D array"
+	case ViewDimCube:
+		return "cube"
+	case ViewDim3D:
+		return "3D"
+	default:
+		return fmt.Sprintf("TextureViewDimension(%d)", uint8(v))
+	}
+}
+
 // BindGroupLayoutEntry describes one binding slot in a BindGroupLayout.
 type BindGroupLayoutEntry struct {
 	Binding          uint32
 	Visibility       ShaderStageFlags
 	Type             BindingType
 	HasDynamicOffset bool
+	// ViewDimension, for a texture or storage texture binding, makes CreateBindGroup refuse a texture of another Dimension and CreatePipeline or CreateComputePipeline refuse a shader that declares another texture type there.
+	ViewDimension TextureViewDimension
 }
 
 // BindGroupLayoutDesc configures Device.CreateBindGroupLayoutDesc.
