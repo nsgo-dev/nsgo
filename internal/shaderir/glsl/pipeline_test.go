@@ -204,8 +204,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 	if !strings.Contains(desktop.FragmentSource, "layout(origin_upper_left) in vec4 gl_FragCoord;") {
 		t.Errorf("desktop GLSL missing origin_upper_left:\n%s", desktop.FragmentSource)
 	}
-	if !strings.Contains(desktop.FragmentSource, "(-dFdy(") {
-		t.Errorf("desktop GLSL missing negated dFdy:\n%s", desktop.FragmentSource)
+	if !strings.Contains(desktop.FragmentSource, "(dFdy(") || !strings.Contains(desktop.FragmentSource, ") * (nsgo_flipY ? 1.0 : -1.0))") {
+		t.Errorf("desktop GLSL missing dFdy negated unless nsgo_flipY:\n%s", desktop.FragmentSource)
 	}
 	es, err := glsl.CompilePipeline(prog.IR, glsl.GLSLVersionES300)
 	if err != nil {
@@ -298,5 +298,50 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 	}
 	if strings.Contains(out2.ComputeSource, "nsgo_zu") {
 		t.Errorf("compute shader without helper functions should not emit nsgo_zu:\n%s", out2.ComputeSource)
+	}
+}
+
+// TestCompilePipelineFlipYUniform holds the contract a backend drawing into a top-left-origin texture relies on: each vertex exit, early returns included, negates clip-space Y before remapping depth while nsgo_flipY is set, and both stages declare the uniform (#5355).
+func TestCompilePipelineFlipYUniform(t *testing.T) {
+	const src = `
+@vertex
+fn vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+	if (vid == 0u) {
+		return vec4<f32>(-1.0, -1.0, 0.0, 1.0);
+	}
+	return vec4<f32>(1.0, 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+	return vec4<f32>(dpdy(pos.y), 0.0, 0.0, 1.0);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	for _, version := range []glsl.GLSLVersion{glsl.GLSLVersionDefault, glsl.GLSLVersionES300} {
+		out, err := glsl.CompilePipeline(prog.IR, version)
+		if err != nil {
+			t.Fatalf("CompilePipeline(%v): %v", version, err)
+		}
+		decl := "uniform bool " + glsl.FlipYUniform + ";"
+		if !strings.Contains(out.VertexSource, decl) || !strings.Contains(out.FragmentSource, decl) {
+			t.Errorf("version %v: both stages should declare %q:\n%s\n%s", version, decl, out.VertexSource, out.FragmentSource)
+		}
+		flip := "if (nsgo_flipY) { gl_Position.y = -gl_Position.y; }"
+		depth := "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;"
+		if nf, nd := strings.Count(out.VertexSource, flip), strings.Count(out.VertexSource, depth); nf < 2 || nf != nd {
+			t.Errorf("version %v: %d Y flips for %d depth remaps, want one before each of at least two exits:\n%s", version, nf, nd, out.VertexSource)
+		}
+		for rest := out.VertexSource; strings.Contains(rest, depth); {
+			i := strings.Index(rest, depth)
+			if !strings.HasSuffix(strings.TrimRight(rest[:i], " \t\n"), flip) {
+				t.Errorf("version %v: depth remap not preceded by the Y flip:\n%s", version, out.VertexSource)
+				break
+			}
+			rest = rest[i+len(depth):]
+		}
 	}
 }

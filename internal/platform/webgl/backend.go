@@ -65,6 +65,8 @@ type gl2Pipeline struct {
 	desc          driver.GPUPipelineDesc
 	uniformBlocks []gl2UniformBlockSlot
 	samplerPairs  []gl2SamplerPair
+	// flipYLoc is the location of glsl.FlipYUniform, null where the linker dropped it.
+	flipYLoc js.Value
 }
 
 // gl2Blocks copies the writer's block slots into gl2UniformBlockSlot.
@@ -985,6 +987,7 @@ func (b *Backend) createPipeline(id driver.GPUID, desc driver.GPUPipelineDesc) {
 		desc:          desc,
 		uniformBlocks: gl2Blocks(compiled.UniformBlocks),
 		samplerPairs:  gl2Pairs(compiled.SamplerPairs),
+		flipYLoc:      gl.Call("getUniformLocation", prog, glsl.FlipYUniform),
 	}
 }
 
@@ -1114,6 +1117,8 @@ func (b *Backend) attachTextureToFBO(fboTarget, attachment uint32, tex *gl2Textu
 func (b *Backend) execPass(pass driver.GPUPass) {
 	gl := b.gl
 	isSwapchain := isSwapchainPass(pass)
+	// A pass into textures draws upside down in GL (glsl.FlipYUniform), so their first row is the image's top, where uploads put it and WebGPU's v = 0 samples it (#5355). The drawing buffer keeps GL's bottom-left origin, which the page displays upright.
+	topLeft := !isSwapchain
 	targetW, targetH := b.width, b.height
 
 	if isSwapchain {
@@ -1225,12 +1230,12 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 	for _, c := range pass.Commands {
 		switch c.Kind {
 		case driver.GPUCmdSetViewport:
-			gl.Call("viewport", int(c.F0), glViewportY(c.F1, c.F3, targetH), int(c.F2), int(c.F3))
+			gl.Call("viewport", int(c.F0), glViewportY(c.F1, c.F3, targetH, topLeft), int(c.F2), int(c.F3))
 			gl.Call("depthRange", float64(c.F4), float64(c.F5))
 
 		case driver.GPUCmdSetScissor:
 			gl.Call("enable", int(glScissorTest))
-			gl.Call("scissor", int(c.I0), glScissorY(c.I1, c.I3, targetH), int(c.I2), int(c.I3))
+			gl.Call("scissor", int(c.I0), glScissorY(c.I1, c.I3, targetH, topLeft), int(c.I2), int(c.I3))
 
 		case driver.GPUCmdSetPipeline:
 			p, ok := b.pipelines[c.ID]
@@ -1238,7 +1243,7 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 				continue
 			}
 			activePipe = p
-			b.applyPipelineState(p)
+			b.applyPipelineState(p, topLeft)
 
 		case driver.GPUCmdSetBindGroup:
 			boundGroups[c.Slot] = gl2BoundGroup{id: c.ID, dynamicOffsets: c.DynamicOffsets}
@@ -1358,12 +1363,20 @@ func (b *Backend) execPass(pass driver.GPUPass) {
 	gl.Call("bindFramebuffer", int(glFramebuffer), b.target)
 }
 
-func (b *Backend) applyPipelineState(p *gl2Pipeline) {
+// applyPipelineState binds p's program and fixed-function state for a pass; topLeft says the pass draws into textures upside down, which also reverses its triangles' winding.
+func (b *Backend) applyPipelineState(p *gl2Pipeline, topLeft bool) {
 	gl := b.gl
 	gl.Call("useProgram", p.prog)
+	if p.flipYLoc.Truthy() {
+		flip := 0
+		if topLeft {
+			flip = 1
+		}
+		gl.Call("uniform1i", p.flipYLoc, flip)
+	}
 
 	// Face culling and winding order.
-	gl.Call("frontFace", int(glFrontFace(p.desc.Primitive.FrontFace)))
+	gl.Call("frontFace", int(glFrontFace(p.desc.Primitive.FrontFace, topLeft)))
 	if enabled, face := glCullFace(p.desc.Primitive.CullMode); enabled {
 		gl.Call("enable", int(glCullFaceEnable))
 		gl.Call("cullFace", int(face))
@@ -1598,20 +1611,13 @@ func (b *Backend) execReadTexture(op driver.GPUResourceOp) {
 	}
 	b.attachTextureToFBO(glFramebuffer, glColorAttachment0, tex, op.ReadbackRegion.MipLevel, layer)
 
-	isRenderTarget := tex.desc.Usage&driver.GPUTextureRenderAttachment != 0
-	glY := y
-	if isRenderTarget {
-		glY = max(texH-(y+rh), 0)
-	}
+	// Every texture stores its top row first, uploaded or rendered (execPass's topLeft), so its rows read back in image order.
 	arr := js.Global().Get("Uint8Array").New(rw * rh * 4)
-	gl.Call("readPixels", x, glY, rw, rh, int(glRGBA), int(glUnsignedByte), arr)
+	gl.Call("readPixels", x, y, rw, rh, int(glRGBA), int(glUnsignedByte), arr)
 	gl.Call("bindFramebuffer", int(glFramebuffer), b.target)
 
 	pix := make([]byte, rw*rh*4)
 	js.CopyBytesToGo(pix, arr)
-	if isRenderTarget {
-		glFlipRowsRGBA(pix, rw, rh)
-	}
 	b.report(&driver.GPUEvent{
 		Kind:       driver.GPUEventReadback,
 		Generation: gen,

@@ -83,12 +83,32 @@ func TestDescriptorMappingsAndPixelHelpers(t *testing.T) {
 		t.Errorf("glIndexType(Uint16) = 0x%x, %d", typ, sz)
 	}
 
-	// Top-left to bottom-left viewport/scissor Y inversion.
-	if y := glViewportY(10, 30, 100); y != 60 {
-		t.Errorf("glViewportY(10, 30, 100) = %d, want 60", y)
+	// Top-left to bottom-left viewport/scissor Y inversion in the drawing buffer; textures draw with rows from the top (#5355).
+	if y := glViewportY(10, 30, 100, false); y != 60 {
+		t.Errorf("glViewportY(10, 30, 100, false) = %d, want 60", y)
 	}
-	if y := glScissorY(0, 100, 100); y != 0 {
-		t.Errorf("glScissorY(0, 100, 100) = %d, want 0", y)
+	if y := glScissorY(0, 100, 100, false); y != 0 {
+		t.Errorf("glScissorY(0, 100, 100, false) = %d, want 0", y)
+	}
+	if y := glViewportY(10, 30, 100, true); y != 10 {
+		t.Errorf("glViewportY(10, 30, 100, true) = %d, want 10", y)
+	}
+	if y := glScissorY(20, 30, 100, true); y != 20 {
+		t.Errorf("glScissorY(20, 30, 100, true) = %d, want 20", y)
+	}
+	for _, tc := range []struct {
+		f       driver.GPUFrontFace
+		topLeft bool
+		want    uint32
+	}{
+		{driver.GPUFrontCCW, false, glCCW},
+		{driver.GPUFrontCW, false, glCW},
+		{driver.GPUFrontCCW, true, glCW},
+		{driver.GPUFrontCW, true, glCCW},
+	} {
+		if got := glFrontFace(tc.f, tc.topLeft); got != tc.want {
+			t.Errorf("glFrontFace(%v, %v) = 0x%x, want 0x%x", tc.f, tc.topLeft, got, tc.want)
+		}
 	}
 
 	// Row flip helper (2x2 RGBA).

@@ -69,7 +69,18 @@ type PipelineOptions struct {
 	PreciseMath bool
 }
 
-// CompilePipeline emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 vertex, fragment, and/or compute shaders for a 3D GPU pipeline program. Vertex shaders automatically remap canonical WebGPU [0, 1] clip-space depth to OpenGL [-1, 1] before exit. Compute shaders and read/write storage buffers require GLSLVersion430 or GLSLVersionES310.
+// FlipYUniform names the bool uniform every vertex and fragment shader CompilePipeline emits declares: when a backend sets it, the vertex shader negates clip-space Y before exit, so a pass into a texture stores its top row first, at texture coordinate v = 0 as WebGPU samples it, rather than OpenGL's bottom row, and dpdy keeps WebGPU's sign in the window that now counts down. Such a backend also swaps its front-face winding and stops flipping viewport and scissor Y for that pass. Left false, the default, the shaders draw as OpenGL does.
+const FlipYUniform = "nsgo_flipY"
+
+// vertexEpilogue returns the statements a vertex shader runs before each exit: the optional Y flip into a top-left-origin texture, then the remap of WebGPU [0, 1] clip-space depth to OpenGL [-1, 1].
+func vertexEpilogue(indent string) []string {
+	return []string{
+		indent + "if (" + FlipYUniform + ") { gl_Position.y = -gl_Position.y; }",
+		indent + "gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;",
+	}
+}
+
+// CompilePipeline emits GLSL 3.30/4.30 Core or GLSL ES 3.00/3.10 vertex, fragment, and/or compute shaders for a 3D GPU pipeline program. Vertex shaders automatically remap canonical WebGPU [0, 1] clip-space depth to OpenGL [-1, 1] before exit, and negate clip-space Y while FlipYUniform is set. Compute shaders and read/write storage buffers require GLSLVersion430 or GLSLVersionES310.
 func CompilePipeline(p *shaderir.Program, version GLSLVersion) (PipelineSource, error) {
 	return CompilePipelineWithOptions(p, version, PipelineOptions{})
 }
@@ -309,6 +320,7 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				}
 				lines = append(lines, fmt.Sprintf("%sout %s;", qual, w.declVar(v, fmt.Sprintf("v%d", i))))
 			}
+			lines = append(lines, "uniform bool "+FlipYUniform+";")
 		case "fragment":
 			if version != GLSLVersionES300 && version != GLSLVersionES310 {
 				// Match canonical WebGPU/Metal/D3D11 top-left @builtin(position) origin (GLSL 3.30+ core).
@@ -321,6 +333,7 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				}
 				lines = append(lines, fmt.Sprintf("%sin %s;", qual, w.declVar(v, fmt.Sprintf("v%d", i))))
 			}
+			lines = append(lines, "uniform bool "+FlipYUniform+";")
 			if !p.FragmentVoid {
 				if len(p.FragmentOutputs) > 0 {
 					for i, ot := range p.FragmentOutputs {
@@ -728,7 +741,7 @@ func (w *pipeWriter) emitHelper(f shaderir.Func) []string {
 func (w *pipeWriter) emitVertex() []string {
 	lines := []string{"void main() {"}
 	lines = append(lines, w.emitBlock(w.p.VertexFunc.Block, w.p.VertexFunc.Block, 1, "vertex", nil)...)
-	lines = append(lines, "\tgl_Position.z = gl_Position.z * 2.0 - gl_Position.w;")
+	lines = append(lines, vertexEpilogue("\t")...)
 	lines = append(lines, "}", "")
 	return lines
 }
@@ -1073,7 +1086,7 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 		case shaderir.Return:
 			switch stage {
 			case "vertex":
-				lines = append(lines, indent+"gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;")
+				lines = append(lines, vertexEpilogue(indent)...)
 				lines = append(lines, indent+"return;")
 			case "fragment":
 				if len(s.Exprs) > 0 {
@@ -1321,8 +1334,8 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 			}
 			var cc compileContext
 			if callee.BuiltinFunc == shaderir.Dfdy || callee.BuiltinFunc == shaderir.DfdyCoarse || callee.BuiltinFunc == shaderir.DfdyFine {
-				// OpenGL window Y counts upward whereas canonical WGSL/Metal/D3D11 framebuffer Y counts downward.
-				return fmt.Sprintf("(-%s(%s))", cc.builtinFuncString(callee.BuiltinFunc), strings.Join(args, ", "))
+				// OpenGL window Y counts upward whereas canonical WGSL/Metal/D3D11 framebuffer Y counts downward, unless FlipYUniform turned the pass upside down.
+				return fmt.Sprintf("(%s(%s) * (%s ? 1.0 : -1.0))", cc.builtinFuncString(callee.BuiltinFunc), strings.Join(args, ", "), FlipYUniform)
 			}
 			return fmt.Sprintf("%s(%s)", cc.builtinFuncString(callee.BuiltinFunc), strings.Join(args, ", "))
 		}

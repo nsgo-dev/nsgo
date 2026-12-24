@@ -305,8 +305,9 @@ func glPrimitiveMode(t driver.GPUPrimitiveTopology) uint32 {
 	}
 }
 
-func glFrontFace(f driver.GPUFrontFace) uint32 {
-	if f == driver.GPUFrontCW {
+// glFrontFace returns the GL winding of front faces; topLeft passes negate clip-space Y, which mirrors every triangle's winding in the window.
+func glFrontFace(f driver.GPUFrontFace, topLeft bool) uint32 {
+	if (f == driver.GPUFrontCW) != topLeft {
 		return glCW
 	}
 	return glCCW
@@ -436,13 +437,19 @@ func glIndexType(f driver.GPUIndexFormat) (glType uint32, elemBytes uint64) {
 	return glUnsignedShort, 2
 }
 
-// glViewportY converts a top-left-origin viewport Y + height into OpenGL's bottom-left-origin viewport Y.
-func glViewportY(y, height float32, targetH int) int {
+// glViewportY converts a top-left-origin viewport Y + height into the GL viewport Y of a target targetH tall: unchanged in a topLeft pass, whose rows count from the top, and counted from the bottom in the drawing buffer.
+func glViewportY(y, height float32, targetH int, topLeft bool) int {
+	if topLeft {
+		return int(math.Round(float64(y)))
+	}
 	return targetH - int(math.Round(float64(y+height)))
 }
 
-// glScissorY converts a top-left-origin scissor Y + height into OpenGL's bottom-left-origin scissor Y.
-func glScissorY(y, height int32, targetH int) int {
+// glScissorY converts a top-left-origin scissor Y + height into the GL scissor Y of a target targetH tall, as glViewportY does.
+func glScissorY(y, height int32, targetH int, topLeft bool) int {
+	if topLeft {
+		return int(y)
+	}
 	return targetH - int(y+height)
 }
 
