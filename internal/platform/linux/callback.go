@@ -52,7 +52,7 @@ var (
 	cbEntryFocusLeave                       uintptr
 	cbControlFocus                          uintptr
 	cbComponentFocusIn, cbComponentFocusOut uintptr
-	cbAlertChosen                           uintptr
+	cbAlertChosen, cbAlertStays             uintptr
 
 	cbWebLoadChanged         uintptr
 	cbWebLoadFailed          uintptr
@@ -184,6 +184,7 @@ func init() {
 	cbComponentFocusIn = newCallback(componentFocusInCallback)
 	cbComponentFocusOut = newCallback(componentFocusOutCallback)
 	cbAlertChosen = newCallback(alertChosenCallback)
+	cbAlertStays = newCallback(alertStaysCallback)
 
 	cbShield = newCallback(shieldCallback)
 	cbTouch = newCallback(touchCallback)

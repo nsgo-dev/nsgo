@@ -77,6 +77,8 @@ var (
 	gtkPopoverPopdown                         func(popover uintptr)
 	gObjectSetBool                            func(object uintptr, name *byte, value int32, end uintptr)
 	gtkGetMinorVersion                        func() uint32
+	gtkWindowGetToplevels                     func() uintptr
+	gtkWindowGetTransientFor                  func(uintptr) uintptr
 	cbAsync, cbPopoverClosed                  uintptr
 
 	// asyncs are the callbacks of the asynchronous calls in flight, by
@@ -92,6 +94,8 @@ func bindSystem() {
 	purego.RegisterLibFunc(&gListModelGetItem, gioLib, "g_list_model_get_item")
 	purego.RegisterLibFunc(&gObjectSetBool, gobjectLib, "g_object_set")
 	gtk(&gtkGetMinorVersion, "gtk_get_minor_version")
+	gtk(&gtkWindowGetToplevels, "gtk_window_get_toplevels")
+	gtk(&gtkWindowGetTransientFor, "gtk_window_get_transient_for")
 	gtk(&gdkTextureNewFromBytes, "gdk_texture_new_from_bytes")
 	gtk(&gdkClipboardSetTexture, "gdk_clipboard_set_texture")
 	gtk(&gdkClipboardGetContent, "gdk_clipboard_get_content")

@@ -739,22 +739,18 @@ func (t *testSurface) Back() error {
 }
 
 var (
-	hostWindowGetToplevels func() uintptr
-	gtkButtonGetLabel      func(b uintptr) uintptr
-	gtkButtonType          func() uintptr
-	gTypeCheckInstanceIs   func(instance, gtype uintptr) int32
-	hostWindowTransientFor func(uintptr) uintptr
+	gtkButtonGetLabel    func(b uintptr) uintptr
+	gtkButtonType        func() uintptr
+	gTypeCheckInstanceIs func(instance, gtype uintptr) int32
 )
 
 func loadDialogs() {
-	if hostWindowGetToplevels != nil {
+	if gtkButtonType != nil {
 		return
 	}
-	purego.RegisterLibFunc(&hostWindowGetToplevels, gtkLib, "gtk_window_get_toplevels")
 	purego.RegisterLibFunc(&gtkButtonGetLabel, gtkLib, "gtk_button_get_label")
 	purego.RegisterLibFunc(&gtkButtonType, gtkLib, "gtk_button_get_type")
 	purego.RegisterLibFunc(&gTypeCheckInstanceIs, gobjectLib, "g_type_check_instance_is_a")
-	purego.RegisterLibFunc(&hostWindowTransientFor, gtkLib, "gtk_window_get_transient_for")
 }
 
 // findButton finds the button labelled label under widget.
@@ -803,21 +799,17 @@ func (t *testSurface) answer(id uint32, index int) (done bool, err error) {
 				}
 			}
 		}
-		tops := hostWindowGetToplevels()
-		for i := range gListModelGetNItems(tops) {
-			win := gListModelGetItem(tops, i)
-			if hostWindowTransientFor(win) != t.w.toplevel() {
-				gObjectUnref(win)
-				continue
-			}
+		if label == "" && !dismissible(&a) {
+			err = fmt.Errorf("the alert %d closes only by one of its buttons", id)
+			return
+		}
+		for _, win := range t.w.dialogs() {
 			if label == "" {
 				gtkWindowClose(win)
-				gObjectUnref(win)
 				done = true
 				return
 			}
 			b := findButton(win, label)
-			gObjectUnref(win)
 			if b != 0 {
 				gSignalEmitByName(b, cstr("clicked"))
 				done = true

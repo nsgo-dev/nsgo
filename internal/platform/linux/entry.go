@@ -4,6 +4,7 @@ package linux
 
 import (
 	"runtime"
+	"slices"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -176,7 +177,39 @@ func (w *window) nextAlert() {
 			gtkAlertDialogSetCancelButton(dialog, int32(cancel))
 		}
 	}
+	before := w.dialogs()
 	gtkAlertDialogChoose(dialog, w.toplevel(), 0, cbAlertChosen, w.handle)
+	if dismissible(&a) {
+		return
+	}
+	// GTK's alerts close on Escape and the window manager's close with no way to say otherwise, so the window GTK just made for this one refuses to.
+	for _, d := range w.dialogs() {
+		if !slices.Contains(before, d) {
+			gSignalConnect(d, "close-request", cbAlertStays, 0)
+		}
+	}
+}
+
+// dismissible reports whether the user may close a without choosing one of its actions.
+func dismissible(a *driver.AlertConfig) bool {
+	return a.Cancelable || len(a.Actions) == 0 || slices.ContainsFunc(a.Actions, func(act driver.AlertAction) bool { return act.Role == driver.AlertCancel })
+}
+
+// alertStaysCallback keeps an alert open when something other than its buttons would close it.
+func alertStaysCallback(dialog, data uintptr) int32 { return 1 }
+
+// dialogs lists the windows GTK shows over w's.
+func (w *window) dialogs() []uintptr {
+	var out []uintptr
+	tops := gtkWindowGetToplevels()
+	for i := range gListModelGetNItems(tops) {
+		win := gListModelGetItem(tops, i)
+		if gtkWindowGetTransientFor(win) == w.toplevel() {
+			out = append(out, win)
+		}
+		gObjectUnref(win) // GTK holds its toplevels
+	}
+	return out
 }
 
 func alertChosenCallback(dialog uintptr, result uintptr, data uintptr) {

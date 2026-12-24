@@ -27,7 +27,6 @@ var (
 	gtkWidgetActionSetEnabled                func(uintptr, *byte, int32)
 	gdkSurfaceGetWidth, gdkSurfaceGetHeight  func(uintptr) int32
 	gtkWindowGetModal, gtkWindowGetResizable func(uintptr) int32
-	gtkWindowGetTransientFor                 func(uintptr) uintptr
 	gdkToplevelGetCapabilities               func(uintptr) uint32 // GTK 4.20+, optional
 	bindWindowLimits                         = sync.OnceFunc(func() {
 		purego.RegisterLibFunc(&gtkHeaderBarNew, gtkLib, "gtk_header_bar_new")
@@ -39,7 +38,6 @@ var (
 		purego.RegisterLibFunc(&gtkWidgetActionSetEnabled, gtkLib, "gtk_widget_action_set_enabled")
 		purego.RegisterLibFunc(&gtkWindowGetModal, gtkLib, "gtk_window_get_modal")
 		purego.RegisterLibFunc(&gtkWindowGetResizable, gtkLib, "gtk_window_get_resizable")
-		purego.RegisterLibFunc(&gtkWindowGetTransientFor, gtkLib, "gtk_window_get_transient_for")
 		if symbol, err := purego.Dlsym(gtkLib, "gdk_toplevel_get_capabilities"); err == nil {
 			purego.RegisterFunc(&gdkToplevelGetCapabilities, symbol)
 		}
