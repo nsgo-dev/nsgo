@@ -880,7 +880,13 @@ func (s *listState) targetOffset(p *listPin) Points {
 // movedTo records the offset the platform reports, with every scroll the
 // core issued applied when settled: a pinned target the list is away
 // from then was left by the user.
+//
+// A splice moves the offset at once, but its scroll goes out with the next commit, so a report that comes in between lacks it: the offset adds it, while the scrolls already sent are compared with the report itself. Without it an end-following list would seem to be at its end already, and the splice's scroll would then take it away from there. In its parent's viewport the list reads its view's offset anew in each update (setOuter).
 func (s *listState) movedTo(at Points, settled bool, now time.Time) {
+	reported := at
+	if !s.parent {
+		at += s.spliceAnchor
+	}
 	if step := at - s.offset; step != 0 {
 		if s.ownership == ownershipSettling && !now.IsZero() {
 			s.settleSince = now
@@ -898,19 +904,19 @@ func (s *listState) movedTo(at Points, settled bool, now time.Time) {
 	s.offset = at
 	if s.followAnim {
 		switch {
-		case at < s.followProgress-pinSlack:
+		case reported < s.followProgress-pinSlack:
 			s.endFollowAnim()
-		case settled && abs32(at-s.followTarget) <= pinSlack:
+		case settled && abs32(reported-s.followTarget) <= pinSlack:
 			s.endFollowAnim()
-		case at > s.followProgress:
-			s.followProgress = at
+		case reported > s.followProgress:
+			s.followProgress = reported
 		}
 	}
 	p := s.pin
 	if p == nil || !settled {
 		return
 	}
-	if abs32(at-p.at) <= pinSlack {
+	if abs32(reported-p.at) <= pinSlack {
 		p.animating = false
 	} else if !p.animating {
 		s.pin = nil

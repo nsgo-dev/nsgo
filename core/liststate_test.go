@@ -494,6 +494,59 @@ func TestListStateAnimateFollowEndPrependAndCancel(t *testing.T) {
 	}
 }
 
+// A report that comes between a splice and the commit that sends its scroll is taken with that scroll still to come (#5956).
+func TestListStateReportBeforeSpliceIsSent(t *testing.T) {
+	l := testList(20, 50, 600)
+	l.followEnd = 20
+	l.anchorEndStep(1, 0, false, time.Time{})
+	l.offset = 400
+	l.splice(0, 5, 0, nil)
+	l.splice(15, 0, 5, nil)
+	l.movedTo(400, true, time.Time{})
+	if l.offset != 150 || l.moved {
+		t.Fatalf("offset=%v moved=%v after the report, want 150 and false", l.offset, l.moved)
+	}
+	before := l.takeSpliceAnchor()
+	if by, _, _, _ := l.anchorEndStep(2, before, false, time.Time{}); before+by != 0 || l.offset != 400 {
+		t.Fatalf("scrolls by %v to %v, want 0 and 400", before+by, l.offset)
+	}
+
+	// 100 points from the end, past the threshold: the reader's rows stay.
+	l.movedTo(300, true, time.Time{})
+	l.splice(0, 5, 0, nil)
+	l.movedTo(299, true, time.Time{})
+	before = l.takeSpliceAnchor()
+	if by, _, _, _ := l.anchorEndStep(3, before, false, time.Time{}); before != -250 || by != 0 || l.offset != 49 {
+		t.Fatalf("scrolled away: scrolls by %v and %v to %v, want -250, 0 and 49", before, by, l.offset)
+	}
+}
+
+// An animated jump to the end goes on when its report comes between a splice and the commit that sends its scroll.
+func TestListStateReportBeforeSpliceKeepsFollowAnimation(t *testing.T) {
+	l := testList(20, 50, 600)
+	l.followEnd = 20
+	l.animateFollowEnd = true
+	l.anchorEndStep(1, 0, true, time.Time{})
+	l.offset = 400
+	l.measured(19, 290)
+	if _, to, _, anim := l.anchorEndStep(2, 0, true, time.Time{}); !anim || to != 640 {
+		t.Fatalf("240pt growth = (%v, %v), want 640, true", to, anim)
+	}
+	l.movedTo(500, true, time.Time{})
+	l.splice(0, 5, 0, nil)
+	l.movedTo(520, true, time.Time{})
+	if !l.followAnim || l.offset != 270 {
+		t.Fatalf("followAnim=%v offset=%v after the report, want true and 270", l.followAnim, l.offset)
+	}
+	if _, to, hasTo, anim := l.anchorEndStep(3, l.takeSpliceAnchor(), true, time.Time{}); !hasTo || !anim || to != 390 {
+		t.Fatalf("retarget = (%v, %v, %v), want 390, true, true", to, hasTo, anim)
+	}
+	l.movedTo(280, true, time.Time{})
+	if !l.followAnim {
+		t.Fatal("the shifted animation's next frame cancelled it")
+	}
+}
+
 func TestListStateAnimateFollowEndOverscrollAndStopInFlight(t *testing.T) {
 	l := testList(20, 50, 600)
 	l.followEnd = 20
