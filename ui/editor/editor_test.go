@@ -82,3 +82,59 @@ func TestEditorSupportsLineSpans(t *testing.T) {
 		t.Fatalf("LineSpans color = %#x, want %#x", got, kwColor)
 	}
 }
+
+// TestCompletionKindsShowWhole opens a completion list of the common kinds and finds each one whole in its column, with the labels lined up after it, in the approximate font and the platform's.
+func TestCompletionKindsShowWhole(t *testing.T) {
+	kinds := []editor.CompletionKind{"field", "method", "function", "variable", "class", "module", "property", "keyword"}
+	engines := map[string]core.TextEngine{"approximate": core.ApproxTextEngine{}}
+	if native := nsgotest.PlatformTextEngine(); native != nil {
+		engines["platform"] = native
+	}
+	for name, engine := range engines {
+		t.Run(name, func(t *testing.T) {
+			var scope *core.Scope
+			var app *nsgotest.App
+			open := func(styles editor.Styles) []*nsgotest.View {
+				ref := &editor.Ref{}
+				app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+					scope = cx
+					return Editor{Ref: ref, Label: "Code", Completion: true, Styles: styles, Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)},
+						OnCompletionRequest: func(r editor.CompletionRequest) {
+							var items []editor.CompletionItem
+							for _, kind := range kinds {
+								items = append(items, editor.CompletionItem{Label: "x_" + string(kind), Kind: kind})
+							}
+							ref.PresentCompletions(r.ID, items, false)
+						}}
+				}, nsgotest.Size(600, 400), nsgotest.TextEngine(engine))
+				ref.Focus()
+				app.Settle()
+				app.Type("label:Code", "x")
+				rows := app.Query("role:menuitem")
+				if len(rows) != len(kinds) {
+					t.Fatalf("%d items, want %d\n%s", len(rows), len(kinds), app.Dump())
+				}
+				return rows
+			}
+
+			rows := open(editor.Styles{})
+			for _, row := range rows {
+				kind, label := row.Children[0], row.Children[1]
+				var need core.Points
+				app.Post(func() { need = core.Points(scope.MeasureText(kind.Text, kind.TextStyle.Font).Width) })
+				app.Settle()
+				if got := kind.Frame.Size.Width; need <= 0 || got < need {
+					t.Errorf("%q takes %v points and has %v", kind.Text, need, got)
+				}
+				if got, want := label.Frame.Origin.X, rows[0].Children[1].Frame.Origin.X; got != want {
+					t.Errorf("%q starts at %v, want %v as the first label", label.Text, got, want)
+				}
+			}
+
+			rows = open(editor.Styles{CompletionKind: core.Style{Width: core.Pt(90)}})
+			if got := rows[0].Children[0].Frame.Size.Width; got != 90 {
+				t.Errorf("the app's kind column is %v wide, want its 90", got)
+			}
+		})
+	}
+}

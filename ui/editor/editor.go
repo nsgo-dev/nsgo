@@ -41,6 +41,9 @@ func (e Editor) Render(cx *core.Scope) core.Node {
 	return out
 }
 
+// completionKindWidth fits the common kinds, up to eight characters such as "function" and "variable", at 11 points in any platform's font, a monospaced one included. It is one width for every row, so labels start on one line.
+const completionKindWidth core.Points = 56
+
 // Styles are Editor's styles where cx is, for an editor.Editor the app
 // styles further. It reads the palette, so read it where ui.Themed does.
 func Styles(cx *core.Scope) editor.Styles {
@@ -75,7 +78,7 @@ func Styles(cx *core.Scope) editor.Styles {
 		SelectedCompletionItem: core.Style{Background: ui.Alpha(c.Accent, 0.16)},
 		CompletionMatch:        core.Style{FontWeight: ui.Semibold, Color: c.Accent},
 		CompletionDetail:       core.Style{Color: c.Muted, FontSize: 12},
-		CompletionKind:         core.Style{Color: c.Faint, FontSize: 11, Width: core.Pt(30)},
+		CompletionKind:         core.Style{Color: c.Faint, FontSize: 11, Width: core.Pt(completionKindWidth)},
 		CompletionDocumentation: menu.Over(core.Style{CornerRadius: 8, BorderWidth: 1, BorderColor: c.Border,
 			Padding: core.Symmetric(6, 8), Color: c.Text, FontSize: 12}),
 		DefinitionLink:   core.Style{Background: c.Accent},
