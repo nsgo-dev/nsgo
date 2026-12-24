@@ -338,6 +338,7 @@ func (c *decodedImageCache) clear() {
 func TrimBackgroundCaches(canvasImages func()) {
 	decodedCache.clear()
 	TrimCanvasRasters()
+	TrimCanvasShadows()
 	if canvasImages != nil {
 		canvasImages()
 	}

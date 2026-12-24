@@ -935,6 +935,7 @@ type MenuEntry struct {
 	// on iOS and macOS 14.4+; ignored on submenus, separators and other targets.
 	Subtitle  string
 	Icon      MenuIcon
+	Symbol    string
 	Shortcut  string
 	Role      MenuRole
 	Disabled  bool

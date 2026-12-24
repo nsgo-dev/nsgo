@@ -33,7 +33,7 @@ func (m lineMetrics) belowStep() float64 {
 
 const strutEps = 1e-4
 
-// applyLineHeight applies CoreText's minimum/maximum line height adjustment to a line's raw ascent and descent, matching CTFramesetter's half-leading distribution.
+// applyLineHeight applies CoreText's minimum/maximum line height adjustment to a line's raw ascent and descent, matching CTFramesetter's half-leading distribution. When minLH matches the font's natural rounded height (round(rawA) + round(rawD)) and rawA + rawD is shorter, it still expands to (rA, minLH - rA) so CoreText's natural-line-height fast path never under-measures CJK fallback lines.
 func applyLineHeight(rawA, rawD, minLH, maxLH float64) (a, d float64, clamped bool) {
 	rA, rD := math.Round(rawA), math.Round(rawD)
 	h := rA + rD
@@ -41,6 +41,8 @@ func applyLineHeight(rawA, rawD, minLH, maxLH float64) (a, d float64, clamped bo
 	switch {
 	case minLH > 0 && h < minLH:
 		target = minLH
+	case minLH > 0 && math.Abs(h-minLH) <= strutEps && rawA+rawD < minLH-strutEps:
+		return rA, minLH - rA, true
 	case maxLH > 0 && h > maxLH:
 		target = maxLH
 	default:
@@ -88,7 +90,8 @@ func lineMetricsFor(line uintptr, s strutSpec) (eff lineMetrics, width float64, 
 	effRawA := max(rawA, s.ascent)
 	effRawD := max(rawD, s.descent)
 	effRawL := max(rawL, s.leading)
-	if effRawA <= rawA+strutEps && effRawD <= rawD+strutEps && effRawL <= rawL+strutEps {
+	unexpanded := s.minLineHeight > 0 && a+d+l < s.minLineHeight-0.01
+	if !unexpanded && effRawA <= rawA+strutEps && effRawD <= rawD+strutEps && effRawL <= rawL+strutEps {
 		_, _, clamped := applyLineHeight(rawA, rawD, s.minLineHeight, s.maxLineHeight)
 		return lineMetrics{ascent: a, descent: d, leading: l, clamped: clamped}, width, false
 	}
@@ -138,7 +141,14 @@ func stackLines(ctY []float64, eff []lineMetrics, adj []bool) (y []float64, anyA
 		}
 		y[i] = y[i-1] + gap
 	}
-	return y, true, framedHeight(y[n-1] + eff[n-1].descent)
+	moved := false
+	for i := range n {
+		if math.Abs(y[i]-ctY[i]) > strutEps {
+			moved = true
+			break
+		}
+	}
+	return y, moved, framedHeight(y[n-1] + eff[n-1].descent)
 }
 
 // stackFrameLines reads the first n lines of frame (a CTFrame of height frameHeight) and returns their strut-adjusted top-down baseline origins, effective line metrics, whether any line was adjusted by the strut, the total framed height, and the maximum non-trailing-whitespace line width.

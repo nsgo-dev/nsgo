@@ -126,13 +126,13 @@ if desktop.CanLookUp(cx) {
 
 ## 原生菜单图标
 
-`desktop.MenuItem.Icon` 在应用菜单、程序坞菜单、托盘菜单和弹出菜单中显示图标。单色 SVG 跟随菜单的文字颜色。
+`desktop.MenuItem.Icon` 在应用菜单、程序坞菜单、托盘菜单和弹出菜单中显示图标。单色 SVG 跟随菜单的文字颜色。`desktop.MenuItem.Symbol` 在 macOS 和 iOS 上显示指定的 SF Symbol（符号不可用或在其他平台上时回退到 `Icon`）。
 
 ```go
 desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 	Label: "文件",
 	Items: []desktop.MenuItem{
-		{Label: "打开文件夹…", Icon: desktop.MenuIcon{SVG: lucide.Folder()}, OnSelect: openFolder},
+		{Label: "打开文件夹…", Symbol: "folder", Icon: desktop.MenuIcon{SVG: lucide.Folder()}, OnSelect: openFolder},
 		{Label: "导出", Icon: desktop.MenuIcon{Data: exportPNG, Template: true}, OnSelect: exportFile},
 	},
 }})

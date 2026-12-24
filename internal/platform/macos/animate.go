@@ -82,6 +82,9 @@ func (s *surface) applyFrameRate() {
 // menu tracks or a window resizes.
 func (s *surface) startTicking() {
 	defer s.publishPace()
+	if s.native == 0 || !objc.Send[bool](s.native, sel("respondsToSelector:"), selTick) {
+		return
+	}
 	if s.ticking {
 		s.setPace()
 		return
@@ -165,7 +168,7 @@ func invalidate(t *objc.ID) {
 // watch starts the timer that checks, while the link runs, that it ticks.
 func (s *surface) watch() {
 	s.ticked = time.Now()
-	if s.watcher == 0 {
+	if s.watcher == 0 && s.native != 0 && objc.Send[bool](s.native, sel("respondsToSelector:"), selWatch) {
 		s.watcher = repeating(stallAfter.Seconds(), s.native, selWatch)
 	}
 }
@@ -216,6 +219,9 @@ func (s *surface) syncDeadline() {
 		return
 	}
 	if s.deadlineTimer != 0 && at >= s.deadlineAt && at-s.deadlineAt < 2*time.Millisecond {
+		return
+	}
+	if s.native == 0 || !objc.Send[bool](s.native, sel("respondsToSelector:"), selDeadline) {
 		return
 	}
 	invalidate(&s.deadlineTimer)
@@ -327,20 +333,35 @@ func (s *surface) tick(period time.Duration, linked bool) {
 	}
 	selecting := s.autoscrollSelection(min(max(s.ticked.Sub(last), time.Second/240), time.Second/30))
 	now := s.clock()
-	if s.animator.Running() {
+	animWasRunning := s.animator.Running()
+	animEpochBefore := s.animator.DriversEpoch()
+	if animWasRunning {
 		if linked {
 			s.animator.StepFrame(now)
 		} else {
 			s.animator.Step(now)
 		}
 	}
+	repickGeometry := false
 	if len(s.motions) > 0 || len(s.transitions) > 0 || len(s.scrollFollows) > 0 || s.animator.HasPending() || len(s.stickyBound) > 0 {
 		apple.WithoutAnimation(func() {
-			s.stepMotions(now, linked)
+			if s.stepMotions(now, linked) {
+				repickGeometry = true
+			}
 			s.advanceScrollFollows()
-			s.stepTransitions(now, linked)
+			if s.stepTransitions(now, linked) {
+				repickGeometry = true
+			}
 			s.applyAnimated()
 		})
+	}
+	if s.animTransformMoved && (s.animator.DriversEpoch() != animEpochBefore || (animWasRunning && !s.animator.Running())) {
+		s.animTransformMoved = false
+		repickGeometry = true
+	}
+	if repickGeometry {
+		// Re-evaluate hover and cursor once animated geometry lands under a stationary pointer (#6187).
+		s.contentMoved(false)
 	}
 	if sh := shaders.Load(); sh != nil {
 		if dirty || selecting {
@@ -417,6 +438,7 @@ func (s *surface) frameDue() bool { return len(s.waiting) == 0 && s.frameWanted.
 
 // applyAnimated draws the animated values that changed.
 func (s *surface) applyAnimated() {
+	anyTransformMoved := false
 	apple.ApplyAnimated(s.animator, func(id driver.NodeID) *view {
 		if int(id) < len(s.views) {
 			return s.views[id]
@@ -425,6 +447,9 @@ func (s *surface) applyAnimated() {
 	}, func(v *view) *driver.AnimatedValues {
 		return &v.animated
 	}, func(v *view) {
+		if v.animated.Set&driver.AnimatedTransformMask != 0 {
+			anyTransformMoved = true
+		}
 		// A transform transition stepped beside bound transform values ends once none is bound.
 		if v.transformTr != nil && v.animated.Set&driver.AnimatedTransformMask == 0 {
 			v.transformTr = nil
@@ -440,6 +465,9 @@ func (s *surface) applyAnimated() {
 	}, func(v *view) driver.NativeComponent {
 		return v.component
 	}, s.repinBound)
+	if anyTransformMoved && (s.animator.Running() || s.stepping) {
+		s.animTransformMoved = true
+	}
 }
 
 // updateTransformTransition starts, keeps or clears v's frame-stepped transform transition when a transform property is bound alongside an unbound transform change: Core Animation's single transform layer property cannot run a transition and an animated value at once.
@@ -489,15 +517,23 @@ func (v *view) updateEffectTransition(prev driver.ViewStyle) {
 	}
 }
 
-// stepTransitions advances active frame-stepped transitions.
-func (s *surface) stepTransitions(now time.Duration, displayFrame bool) {
+// stepTransitions advances active frame-stepped transitions, reporting whether
+// any geometry transition (transform or clip-path) settled on this tick.
+func (s *surface) stepTransitions(now time.Duration, displayFrame bool) bool {
+	settled := false
 	for v := range s.transitions {
 		if int(v.id) >= len(s.views) || s.views[v.id] != v || v.transformTr == nil && v.effectTr == nil {
 			delete(s.transitions, v)
 			continue
 		}
+		hadTransform := v.transformTr != nil
+		hadEffect := v.effectTr != nil
 		v.restyleAt(false, now, displayFrame)
+		if (hadTransform && v.transformTr == nil) || (hadEffect && v.effectTr == nil) {
+			settled = true
+		}
 	}
+	return settled
 }
 
 // restyle draws v's style with its animated values and what a layout animation does to it, without starting new transitions.
@@ -735,17 +771,30 @@ func (s *surface) inGhost(native objc.ID) bool {
 	return apple.InLayoutGhost(s.ghosts, native)
 }
 
-// stepMotions moves the layout animations to now.
-func (s *surface) stepMotions(now time.Duration, displayFrame bool) {
+// stepMotions moves the layout animations to now, reporting whether any view's
+// frame motion settled on this tick.
+func (s *surface) stepMotions(now time.Duration, displayFrame bool) bool {
+	var frameViews []*view
+	for v, m := range s.motions {
+		if m != nil && m.Frame != nil {
+			frameViews = append(frameViews, v)
+		}
+	}
 	if displayFrame {
 		s.ghosts = apple.StepLayoutMotionsFrame(now, s.motions, s.ghosts, func(v *view) bool {
 			return s.views[v.id] == v
 		}, (*view).place, (*view).restyle)
-		return
+	} else {
+		s.ghosts = apple.StepLayoutMotions(now, s.motions, s.ghosts, func(v *view) bool {
+			return s.views[v.id] == v
+		}, (*view).place, (*view).restyle)
 	}
-	s.ghosts = apple.StepLayoutMotions(now, s.motions, s.ghosts, func(v *view) bool {
-		return s.views[v.id] == v
-	}, (*view).place, (*view).restyle)
+	for _, v := range frameViews {
+		if m := s.motions[v]; m == nil || m.Frame == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // releaseGhosts lets go of the views still fading out as the surface

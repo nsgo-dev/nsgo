@@ -49,13 +49,16 @@ func TestMenuRecordsIncludeIcons(t *testing.T) {
 	data := []byte{0x89, 'P', 'N', 'G', 1, 2}
 	app := StartApp(t, func(cx *core.Scope) {
 		desktop.SetApplicationMenu(cx, []desktop.MenuItem{{Label: "File", Items: []desktop.MenuItem{
-			{Label: "Export", Icon: desktop.MenuIcon{Data: data, Template: true}},
+			{Label: "Export", Symbol: "square.and.arrow.up", Icon: desktop.MenuIcon{Data: data, Template: true}},
 			{Label: "Folder", Icon: desktop.MenuIcon{SVG: svg}},
 		}}})
 		cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
 	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 
 	items := app.Menu[0].Items
+	if items[0].Symbol != "square.and.arrow.up" {
+		t.Fatalf("recorded Export symbol = %q, want square.and.arrow.up", items[0].Symbol)
+	}
 	if !items[0].Icon.Template || len(items[0].Icon.Data) != len(data) || items[0].Icon.Data[0] != 0x89 {
 		t.Fatalf("recorded Export icon = %+v", items[0].Icon)
 	}

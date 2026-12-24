@@ -127,13 +127,13 @@ if desktop.CanLookUp(cx) {
 
 ## Native menu icons
 
-`desktop.MenuItem.Icon` shows an icon in application, Dock, tray and popup menus. A one-color SVG follows the menu's text color.
+`desktop.MenuItem.Icon` shows an icon in application, Dock, tray and popup menus. A one-color SVG follows the menu's text color. `desktop.MenuItem.Symbol` names an SF Symbol on macOS and iOS (falling back to `Icon` if the symbol name is unavailable or on other targets).
 
 ```go
 desktop.SetApplicationMenu(cx, []desktop.MenuItem{{
 	Label: "File",
 	Items: []desktop.MenuItem{
-		{Label: "Open Folder…", Icon: desktop.MenuIcon{SVG: lucide.Folder()}, OnSelect: openFolder},
+		{Label: "Open Folder…", Symbol: "folder", Icon: desktop.MenuIcon{SVG: lucide.Folder()}, OnSelect: openFolder},
 		{Label: "Export", Icon: desktop.MenuIcon{Data: exportPNG, Template: true}, OnSelect: exportFile},
 	},
 }})

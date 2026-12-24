@@ -260,12 +260,20 @@ func menuSections(entries []driver.MenuEntry) [][]driver.MenuEntry {
 	return out
 }
 
+func menuSymbolImage(name string) objc.ID {
+	if name == "" {
+		return 0
+	}
+	return objc.ID(apple.Class("UIImage")).Send(sel("systemImageNamed:"), apple.NSString(name))
+}
+
 func (s *surface) menuSection(entries []driver.MenuEntry) objc.ID {
 	out := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
 	for _, e := range entries {
+		img := menuSymbolImage(e.Symbol)
 		if len(e.Items) > 0 {
 			sub := objc.ID(apple.Class("UIMenu")).Send(sel("menuWithTitle:image:identifier:options:children:"),
-				apple.NSString(e.Label), objc.ID(0), objc.ID(0), uint(0), s.menuElements(e.Items))
+				apple.NSString(e.Label), img, objc.ID(0), uint(0), s.menuElements(e.Items))
 			out.Send(sel("addObject:"), sub)
 			continue
 		}
@@ -276,7 +284,7 @@ func (s *surface) menuSection(entries []driver.MenuEntry) objc.ID {
 			}
 		})
 		action := objc.ID(apple.Class("UIAction")).Send(sel("actionWithTitle:image:identifier:handler:"),
-			apple.NSString(e.Label), objc.ID(0), objc.ID(0), handler)
+			apple.NSString(e.Label), img, objc.ID(0), handler)
 		handler.Release()
 		if e.Subtitle != "" {
 			action.Send(sel("setSubtitle:"), apple.NSString(e.Subtitle))

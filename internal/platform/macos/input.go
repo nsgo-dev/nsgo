@@ -96,7 +96,9 @@ var (
 	selTextStorage         = sel("textStorage")
 	selAddAttribute        = sel("addAttribute:value:range:")
 
-	classField, classSecureField, classTextView, classSecureEditor, classSecureFieldCell, classPlaceholderLabel objc.Class
+	classField, classSecureField, classTextView, classSecureEditor, classSecureFieldCell, classPlaceholderLabel, classPlaceholderCell, classTextFragment objc.Class
+
+	placeholderInputs = map[objc.ID]*input{}
 
 	selResetCursorRects = sel("resetCursorRects")
 	selInputDidScroll   = sel("nsgoInputDidScroll:")
@@ -176,13 +178,45 @@ func registerInput() {
 	delegate := []*objc.Protocol{objc.GetProtocol("NSTextFieldDelegate")}
 	classField = register("NsgoField", apple.Class("NSTextField"), delegate, fieldMethods)
 	classSecureField = register("NsgoSecureField", apple.Class("NSSecureTextField"), delegate, fieldMethods)
+	classPlaceholderCell = register("NsgoPlaceholderCell", apple.Class("NSTextFieldCell"), nil, []objc.MethodDef{
+		{Cmd: sel("drawInteriorWithFrame:inView:"), Fn: func(self objc.ID, cmd objc.SEL, frame apple.CGRect, view objc.ID) {
+			apple.DrawWithFontSmoothing(currentCGContext(), placeholderInputs[view].antialiased(), func() {
+				apple.Super(self, cmd, frame, view)
+			})
+		}},
+	})
 	classPlaceholderLabel = register("NsgoPlaceholderLabel", apple.Class("NSTextField"), nil, []objc.MethodDef{
 		{Cmd: sel("didAddSubview:"), Fn: inheritLayoutDirection},
 	})
+	// Route label drawing through NsgoPlaceholderCell so placeholder glyphs
+	// follow inherited fontSmoothing instead of AppKit's private label subview.
+	apple.ClassOf(objc.ID(classPlaceholderLabel)).AddMethod(sel("cellClass"),
+		objc.NewIMP(func(objc.ID, objc.SEL) objc.Class { return classPlaceholderCell }), "#@:")
 	classSecureEditor = register("NsgoSecureEditor", apple.Class("NSSecureTextView"), nil, slices.Concat(editorCursor(), pasteEditorMethods()))
-	classSecureFieldCell = register("NsgoSecureFieldCell", apple.Class("NSSecureTextFieldCell"), nil, editorAccessMethods(true))
+	classSecureFieldCell = register("NsgoSecureFieldCell", apple.Class("NSSecureTextFieldCell"), nil, append(editorAccessMethods(true), fieldCellDrawMethod()))
+	if superFrag := apple.Class("NSTextLayoutFragment"); superFrag != 0 {
+		classTextFragment = register("NsgoInputTextFragment", superFrag, nil, []objc.MethodDef{
+			{Cmd: sel("drawAtPoint:inContext:"), Fn: func(self objc.ID, cmd objc.SEL, pt apple.CGPoint, ctx uintptr) {
+				apple.DrawWithFontSmoothing(ctx, textFragmentInput(self).antialiased(), func() {
+					apple.Super(self, cmd, pt, ctx)
+				})
+			}},
+		})
+	}
+	tvProtocols := []*objc.Protocol{objc.GetProtocol("NSTextViewDelegate")}
+	if p := objc.GetProtocol("NSTextLayoutManagerDelegate"); p != nil {
+		tvProtocols = append(tvProtocols, p)
+	}
 	classTextView = register("NsgoTextView", apple.Class("NSTextView"),
-		[]*objc.Protocol{objc.GetProtocol("NSTextViewDelegate")}, slices.Concat(editorCursor(), editorAccessMethods(false), []objc.MethodDef{
+		tvProtocols, slices.Concat(editorCursor(), editorAccessMethods(false), []objc.MethodDef{
+			{Cmd: sel("textLayoutManager:textLayoutFragmentForLocation:inTextElement:"), Fn: func(_ objc.ID, _ objc.SEL, _, _, element objc.ID) objc.ID {
+				if classTextFragment == 0 || element == 0 {
+					return 0
+				}
+				rng := element.Send(sel("elementRange"))
+				frag := objc.ID(classTextFragment).Send(selAlloc).Send(sel("initWithTextElement:range:"), element, rng)
+				return frag.Send(sel("autorelease"))
+			}},
 			{Cmd: sel("textDidChange:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputOf(self).changed() }},
 			{Cmd: selShouldChange, Fn: func(self objc.ID, _ objc.SEL, tv objc.ID, r apple.NSRange, repl objc.ID) bool {
 				return inputOf(self).shouldChange(tv, r, repl)
@@ -308,6 +342,76 @@ func (in *input) quietEditor() {
 	}
 }
 
+// currentCGContext returns the Core Graphics context AppKit is currently drawing into.
+func currentCGContext() uintptr {
+	gc := objc.ID(apple.Class("NSGraphicsContext")).Send(sel("currentContext"))
+	if gc == 0 {
+		return 0
+	}
+	return objc.Send[uintptr](gc, sel("CGContext"))
+}
+
+// antialiased reports whether the input draws glyphs without font smoothing.
+func (in *input) antialiased() bool {
+	return in != nil && in.fs.Config.Style.Antialiased
+}
+
+// fieldCellDrawMethod wraps NSCell's drawInteriorWithFrame:inView: so idle
+// single-line fields and placeholders (including masked ones) honor inherited
+// fontSmoothing.
+func fieldCellDrawMethod() objc.MethodDef {
+	return objc.MethodDef{
+		Cmd: sel("drawInteriorWithFrame:inView:"),
+		Fn: func(self objc.ID, cmd objc.SEL, frame apple.CGRect, view objc.ID) {
+			apple.DrawWithFontSmoothing(currentCGContext(), inputOf(view).antialiased(), func() {
+				apple.Super(self, cmd, frame, view)
+			})
+		},
+	}
+}
+
+// textFragmentInput finds the input owning a TextKit 2 NSTextLayoutFragment.
+func textFragmentInput(frag objc.ID) *input {
+	if frag == 0 {
+		return nil
+	}
+	tlm := frag.Send(sel("textLayoutManager"))
+	if tlm == 0 {
+		return nil
+	}
+	tc := tlm.Send(sel("textContainer"))
+	if tc == 0 {
+		return nil
+	}
+	return inputOf(tc.Send(sel("textView")))
+}
+
+// redrawGlyphs invalidates text and placeholder display after fontSmoothing changes.
+func (in *input) redrawGlyphs() {
+	if in == nil || in.field == 0 {
+		return
+	}
+	if in.multiline {
+		if tlm := textKit2(in.field); tlm != 0 {
+			if tcm := tlm.Send(sel("textContentManager")); tcm != 0 {
+				if docRange := tcm.Send(sel("documentRange")); docRange != 0 {
+					tlm.Send(sel("invalidateRenderingAttributesForTextRange:"), docRange)
+				}
+			}
+		} else {
+			in.field.Send(sel("setNeedsDisplay:"), true)
+		}
+		if in.label != 0 {
+			in.label.Send(sel("setNeedsDisplay:"), true)
+		}
+		return
+	}
+	in.field.Send(sel("setNeedsDisplay:"), true)
+	if e := in.field.Send(selCurrentEditor); e != 0 {
+		e.Send(sel("setNeedsDisplay:"), true)
+	}
+}
+
 // inputOf returns the input of a field or text view, or nil.
 func inputOf(editor objc.ID) *input {
 	if v := views[editor]; v != nil {
@@ -348,6 +452,7 @@ func (v *view) setEditor(multiline, masked bool) {
 		delete(views, in.field)
 		delete(views, in.host)
 		if in.label != 0 {
+			delete(placeholderInputs, in.label)
 			in.label.Send(selRemoveFromSuperview)
 			in.label = 0
 		}
@@ -381,6 +486,7 @@ func (v *view) setEditor(multiline, masked bool) {
 		label.Send(sel("cell")).Send(selSetAccessibilityElement, false)
 		label.Send(sel("cell")).Send(sel("setWraps:"), true)
 		addUnder(label)
+		placeholderInputs[label] = in
 		in.field, in.host, in.label = tv, scroll, label
 	} else {
 		class := classField
@@ -449,6 +555,9 @@ func newMultilineEditor() (scroll, tv objc.ID) {
 	container.Send(sel("setLineFragmentPadding:"), 0.0)
 	container.Send(sel("setWidthTracksTextView:"), true)
 	tv.Send(selSetDelegate, tv)
+	if tlm := textKit2(tv); tlm != 0 && classTextFragment != 0 {
+		tlm.Send(selSetDelegate, tv)
+	}
 	scroll.Send(sel("setDocumentView:"), tv)
 	scroll.Send(sel("setDocumentCursor:"), objc.ID(0))
 	tv.Send(selRelease)
@@ -1670,6 +1779,7 @@ func nsTextAlignment(a driver.TextAlign, rtl bool) int {
 // configure is ItemInput.
 func (v *view) configure(c *driver.InputConfig) {
 	in := v.input
+	smoothingChanged := in.fs.Config.Style.Antialiased != c.Style.Antialiased
 	if c.Multiline != in.multiline || !c.Multiline && c.Masked != in.masked {
 		focused := in.focused
 		if focused {
@@ -1746,6 +1856,9 @@ func (v *view) configure(c *driver.InputConfig) {
 		setContentType(in.field, c.AutoComplete, in.masked)
 	}
 	apple.Release(font)
+	if smoothingChanged {
+		in.redrawGlyphs()
+	}
 	if in.focused {
 		in.styleEditor()
 	}

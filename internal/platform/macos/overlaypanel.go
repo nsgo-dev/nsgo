@@ -5,6 +5,7 @@ package macos
 import (
 	"math"
 	"slices"
+	"structs"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -164,16 +165,35 @@ func (p *overlayPanel) keeps(root *view) bool {
 		v.native.Send(selSuperview) == p.host && showsBeyond(v)
 }
 
-// tellOverlayArea gives the root view the visible area of its window's
-// screen, the menu bar and the Dock left out, in its coordinates, or none
-// while it has no screen.
+type nsEdgeInsets struct {
+	_                        structs.HostLayout
+	Top, Left, Bottom, Right float64
+}
+
+// tellOverlayArea gives the root view the part of its window's screen that
+// nothing of the system's covers at the window's level (overlayAreaRect), in
+// its coordinates, or none while it has no screen.
 func (s *surface) tellOverlayArea(root *view) {
 	var area driver.Bounds
 	ok := false
 	if root != nil && s.window != 0 && s.kind != driver.SurfaceTrayIcon && !s.closed {
 		if screen := s.window.Send(sel("screen")); screen != 0 {
+			frame := objc.Send[apple.CGRect](screen, sel("frame"))
 			visible := objc.Send[apple.CGRect](screen, sel("visibleFrame"))
-			in := objc.Send[apple.CGRect](s.window, sel("convertRectFromScreen:"), visible)
+			var safe edgeInsetsBox
+			if objc.Send[bool](screen, sel("respondsToSelector:"), sel("safeAreaInsets")) {
+				ins := objc.Send[nsEdgeInsets](screen, sel("safeAreaInsets"))
+				safe = edgeInsetsBox{Top: ins.Top, Left: ins.Left, Bottom: ins.Bottom, Right: ins.Right}
+			}
+			level := objc.Send[int](s.window, sel("level"))
+			oa := overlayAreaRect(
+				rectBox{X: frame.Origin.X, Y: frame.Origin.Y, W: frame.Size.Width, H: frame.Size.Height},
+				rectBox{X: visible.Origin.X, Y: visible.Origin.Y, W: visible.Size.Width, H: visible.Size.Height},
+				safe,
+				level,
+			)
+			screenRect := apple.Rect(oa.X, oa.Y, oa.W, oa.H)
+			in := objc.Send[apple.CGRect](s.window, sel("convertRectFromScreen:"), screenRect)
 			r := objc.Send[apple.CGRect](root.native, sel("convertRect:fromView:"), in, objc.ID(0))
 			area, ok = cgBounds(r), true
 		}

@@ -128,7 +128,49 @@ func recentFile(path string, clearRecent bool) {
 	}
 }
 
+// command applies a window command, deferring commands whose AppKit call
+// resizes the window synchronously inside the call (and any command queued
+// behind them) to the main queue's next turn outside the mount batch (#5258).
 func (s *surface) command(c *driver.WindowCommand) {
+	if !s.windowCmds.empty() || (s.applying && windowCommandLeavesBatch(c, s.kind)) {
+		if s.windowCmds.enqueue(*c) {
+			apple.OnMain(s.drainWindowCommands)
+		}
+		return
+	}
+	s.applyWindowCommand(c)
+}
+
+func (s *surface) drainWindowCommands() {
+	if s.closed {
+		s.windowCmds.clear()
+		return
+	}
+	if s.applying {
+		apple.OnMain(s.drainWindowCommands)
+		return
+	}
+	for {
+		if s.closed {
+			s.windowCmds.clear()
+			return
+		}
+		if s.applying {
+			apple.OnMain(s.drainWindowCommands)
+			return
+		}
+		cmd, ok := s.windowCmds.front()
+		if !ok {
+			return
+		}
+		// Keep cmd at the front while it applies so any command arriving from
+		// a batch applied inside AppKit's animation run loop queues behind it.
+		s.applyWindowCommand(&cmd)
+		s.windowCmds.pop()
+	}
+}
+
+func (s *surface) applyWindowCommand(c *driver.WindowCommand) {
 	w := s.window
 	switch c.Action {
 	case driver.WindowSetTitleBar:
@@ -542,7 +584,79 @@ func (s *surface) dragWindow(event objc.ID) bool {
 		s.panelFramed = true
 		s.anchor, s.placement = 0, driver.WindowPlaceDefault
 	}
-	s.window.Send(sel("performWindowDragWithEvent:"), event)
+	s.startWindowDrag(event)
+	return true
+}
+
+// panelDrag tracks a pointer drag on a non-activating panel directly via
+// setFrameOrigin:, since the window server ignores performWindowDragWithEvent:
+// on NSWindowStyleMaskNonactivatingPanel windows (#4476).
+type panelDrag struct {
+	surface *surface
+	window  objc.ID
+	origin  apple.CGPoint
+	mouse   apple.CGPoint
+}
+
+func (s *surface) startWindowDrag(event objc.ID) {
+	w := s.window
+	if w == 0 {
+		return
+	}
+	mask := objc.Send[uint](w, selStyleMask)
+	if !followsPointerItself(mask) {
+		w.Send(sel("performWindowDragWithEvent:"), event)
+		return
+	}
+	frame := objc.Send[apple.CGRect](w, sel("frame"))
+	mouse := objc.Send[apple.CGPoint](objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
+	s.panelDrag = &panelDrag{
+		surface: s,
+		window:  w,
+		origin:  frame.Origin,
+		mouse:   mouse,
+	}
+}
+
+func (d *panelDrag) moved() bool {
+	if d == nil || d.window == 0 || d.surface == nil || d.surface.closed {
+		return false
+	}
+	if objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons"))&1 == 0 {
+		return false
+	}
+	mouse := objc.Send[apple.CGPoint](objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
+	frame := objc.Send[apple.CGRect](d.window, sel("frame"))
+	tx := d.origin.X + (mouse.X - d.mouse.X)
+	ty := d.origin.Y + (mouse.Y - d.mouse.Y)
+	var area *rectBox
+	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
+	for i := range objc.Send[uint](screens, sel("count")) {
+		sc := screens.Send(sel("objectAtIndex:"), i)
+		r := objc.Send[apple.CGRect](sc, sel("frame"))
+		if rectContainsPoint(rectBox{X: r.Origin.X, Y: r.Origin.Y, W: r.Size.Width, H: r.Size.Height}, mouse.X, mouse.Y) {
+			vf := objc.Send[apple.CGRect](sc, sel("visibleFrame"))
+			area = &rectBox{X: vf.Origin.X, Y: vf.Origin.Y, W: vf.Size.Width, H: vf.Size.Height}
+			break
+		}
+	}
+	if area == nil {
+		if sc := d.window.Send(sel("screen")); sc != 0 {
+			vf := objc.Send[apple.CGRect](sc, sel("visibleFrame"))
+			area = &rectBox{X: vf.Origin.X, Y: vf.Origin.Y, W: vf.Size.Width, H: vf.Size.Height}
+		}
+	}
+	if area != nil {
+		tx, ty = belowMenuBarOrigin(tx, ty, frame.Size.Width, frame.Size.Height, *area)
+	}
+	target := apple.CGPoint{X: tx, Y: ty}
+	if target != frame.Origin {
+		if d.surface.kind == driver.SurfacePanel {
+			d.surface.panelFramed = true
+			d.surface.anchor, d.surface.placement = 0, driver.WindowPlaceDefault
+		}
+		d.window.Send(selSetFrameOrigin, target)
+	}
 	return true
 }
 
@@ -606,7 +720,7 @@ func (s *surface) setMenu(entries []driver.MenuEntry) {
 			// A top-level action gets a menu of its own.
 			items = []driver.MenuEntry{e}
 		}
-		holder := s.holder(e.Role, menutext.Label(s.language, &e, s.name()), e.Disabled, e.Icon, items)
+		holder := s.holder(e.Role, menutext.Label(s.language, &e, s.name()), e.Disabled, e.Icon, "", items)
 		bar.Send(sel("addItem:"), holder)
 		holder.Send(selRelease)
 	}
@@ -709,7 +823,7 @@ func (s *surface) dockSubmenu(title string, items []driver.MenuEntry) objc.ID {
 			}
 			it.Send(sel("setState:"), state)
 		}
-		applyMenuIcon(it, e.Icon)
+		applyMenuImage(it, e.Symbol, e.Icon)
 		if e.Subtitle != "" && len(e.Items) == 0 && objc.Send[bool](it, sel("respondsToSelector:"), sel("setSubtitle:")) {
 			it.Send(sel("setSubtitle:"), apple.NSString(e.Subtitle))
 		}
@@ -847,8 +961,25 @@ func (s *surface) relabelMenus() {
 // them as it validates the menu.
 var selMenuDisabled = sel("nsgoMenuItemDisabled:")
 
+// applyMenuImage attaches an SF Symbol or custom icon to an NSMenuItem.
+// Symbol takes precedence over icon; an unknown symbol name falls back to icon.
+func applyMenuImage(it objc.ID, symbol string, icon driver.MenuIcon) {
+	if symbol != "" {
+		if img := objc.ID(apple.Class("NSImage")).Send(sel("imageWithSystemSymbolName:accessibilityDescription:"),
+			apple.NSString(symbol), objc.ID(0)); img != 0 {
+			it.Send(sel("setImage:"), img)
+			// AppKit 27’s automatic policy can hide an assigned image.
+			if objc.Send[bool](it, sel("respondsToSelector:"), sel("setPreferredImageVisibility:")) {
+				it.Send(sel("setPreferredImageVisibility:"), 1) // NSMenuItemImageVisibilityVisible
+			}
+			return
+		}
+	}
+	applyMenuIcon(it, icon)
+}
+
 // holder returns a new item holding a submenu of items.
-func (s *surface) holder(role driver.MenuRole, label string, disabled bool, icon driver.MenuIcon, items []driver.MenuEntry) objc.ID {
+func (s *surface) holder(role driver.MenuRole, label string, disabled bool, icon driver.MenuIcon, symbol string, items []driver.MenuEntry) objc.ID {
 	var action objc.SEL
 	if disabled {
 		action = selMenuDisabled
@@ -860,7 +991,7 @@ func (s *surface) holder(role driver.MenuRole, label string, disabled bool, icon
 		// The tag marks the role, which registerMenus finds in the bar shown; a holder's tag is otherwise unused.
 		it.Send(sel("setTag:"), -int(role))
 	}
-	applyMenuIcon(it, icon)
+	applyMenuImage(it, symbol, icon)
 	sub := s.submenu(label, items)
 	it.Send(sel("setSubmenu:"), sub)
 	sub.Send(selRelease)
@@ -938,7 +1069,7 @@ func (s *surface) submenu(title string, items []driver.MenuEntry) objc.ID {
 			}
 			continue
 		case len(e.Items) > 0 || e.Role.HoldsMenu():
-			holder := s.holder(e.Role, menutext.Label(s.language, &e, s.name()), e.Disabled, e.Icon, e.Items)
+			holder := s.holder(e.Role, menutext.Label(s.language, &e, s.name()), e.Disabled, e.Icon, e.Symbol, e.Items)
 			m.Send(sel("addItem:"), holder)
 			holder.Send(selRelease)
 		default:

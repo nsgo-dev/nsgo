@@ -430,11 +430,12 @@ type surface struct {
 	effects apple.Effects[*view]
 
 	// The frame clock and what it animates.
-	animator *driver.Animator
-	epoch    time.Time
-	link     objc.ID // the frame clock's CADisplayLink, made once
-	timer    objc.ID // or its NSTimer while ticking, before macOS 14
-	ticking  bool
+	animator           *driver.Animator
+	animTransformMoved bool
+	epoch              time.Time
+	link               objc.ID // the frame clock's CADisplayLink, made once
+	timer              objc.ID // or its NSTimer while ticking, before macOS 14
+	ticking            bool
 	// pace is the rate the link is slowed to, 0 for the screen's highest.
 	pace float64
 	// watcher checks that the link ticks, stall ticks in its place while
@@ -504,6 +505,10 @@ type surface struct {
 	// blockNative is the touch responder keeping enclosing pans from the
 	// touches (ItemBlockNative).
 	blockNative     driver.NodeID
+	panelDrag       *panelDrag
+	pressedHit      objc.ID
+	pressedViews    []*view
+	windowCmds      windowCmdQueue
 	pinch, rotation *gestureTrack
 	selecting       *selection
 	selHelper       objc.ID // hidden non-editable NSTextView backing the selection's secondary-click menu
@@ -1074,6 +1079,7 @@ func surfaceMoved(self objc.ID, cmd objc.SEL) {
 // startApp makes the process a regular app with NSGo's menu and
 // delegate, in opts' appearance, and returns NSApp.
 func startApp(opts Options, ready func(login bool)) objc.ID {
+	noteLaunch()
 	loadAppKit()
 	clearDockMenu()
 	quitPending = false
@@ -1325,6 +1331,10 @@ func (s *surface) close() {
 	}
 	s.closed = true
 	s.panelMotion.Stop()
+	s.panelDrag = nil
+	s.pressedHit = 0
+	s.pressedViews = nil
+	s.windowCmds.clear()
 	s.closeOverlayPanels()
 	s.stopOutsideClicks()
 	s.closeDialogs()
@@ -1443,6 +1453,31 @@ func finish() {
 		uint(applicationDefined), apple.CGPoint{}, uint(0), float64(0), 0, objc.ID(0), int16(0), 0, 0)
 	if event != 0 {
 		app.Send(sel("postEvent:atStart:"), event, true)
+	}
+}
+
+// appLaunch tracks whether Launch Services launched the app so initial window
+// shows leave activation to Launch Services (#5496).
+var appLaunch launchState
+
+func noteLaunch() {
+	appLaunch.note(os.Getppid() == 1, time.Now())
+}
+
+func launchLeftToSystem(active bool) bool {
+	noteLaunch()
+	return appLaunch.leftToSystem(active, time.Now())
+}
+
+func endLaunch() {
+	if appLaunch.pending {
+		apple.OnMain(func() { appLaunch.end() })
+	}
+}
+
+func launchActivityChanged() {
+	if appLaunch.pending {
+		appLaunch.activityChanged(objc.Send[bool](nsApp(), sel("isActive")), time.Now())
 	}
 }
 
@@ -2125,6 +2160,9 @@ func (s *surface) observe() {
 			s.commitMarked()
 			s.releaseKeys()
 			s.aux.Cancel()
+			s.panelDrag = nil
+			s.pressedHit = 0
+			s.pressedViews = nil
 			if !hasActiveMacValueDrag() {
 				s.releaseMouseButtons()
 				s.cancelPan()
@@ -2190,7 +2228,10 @@ func observeApp() {
 	}
 	for _, name := range []string{"NSApplicationDidBecomeActiveNotification", "NSApplicationDidResignActiveNotification",
 		"NSApplicationDidHideNotification", "NSApplicationDidUnhideNotification"} {
-		apple.Observe(center, apple.Global(appKitPath, name), refresh)
+		apple.Observe(center, apple.Global(appKitPath, name), func(note objc.ID) {
+			launchActivityChanged()
+			refresh(note)
+		})
 	}
 	apple.Observe(center, apple.Global(appKitPath, "NSApplicationDidChangeOcclusionStateNotification"), func(objc.ID) { requestRefresh() })
 	apple.Observe(center, apple.Global(appKitPath, "NSApplicationDidChangeScreenParametersNotification"), func(objc.ID) { requestRefresh() })
@@ -2336,6 +2377,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 	case typeLeftDown:
+		s.panelDrag = nil
+		s.pressedHit = 0
+		s.pressedViews = nil
 		s.setLastDragEvent(event)
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
@@ -2353,6 +2397,15 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	case typeLeftDragged:
 		s.setLastDragEvent(event)
 		s.moveAux(event)
+		if s.panelDrag != nil {
+			// Take the drag out while setFrameOrigin: runs its move observers (#4476).
+			drag := s.panelDrag
+			s.panelDrag = nil
+			if drag.moved() {
+				s.panelDrag = drag
+			}
+			return 0
+		}
 		if s.dragScrolls(event) || s.selectDrag(event) {
 			return 0
 		}
@@ -2361,6 +2414,12 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.dragMoved(event)
 	case typeLeftUp:
 		s.setLastDragEvent(0)
+		s.pressedHit = 0
+		s.pressedViews = nil
+		if s.panelDrag != nil {
+			s.panelDrag = nil
+			return 0
+		}
 		s.mouseButtonUp(driver.MouseButtonLeft, event)
 		if s.auxControl {
 			s.auxControl = false
@@ -4044,7 +4103,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		if s.kind == driver.SurfacePanel {
 			s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
 		} else {
-			s.orderFront()
+			s.orderFrontWindow(false)
 			if s.fullScreenTransition.next != nil {
 				s.finishFullScreenTransition(false)
 			}
@@ -4129,7 +4188,10 @@ func (v *view) shownOpacity() float32 {
 	if v.animated.Has(driver.PropOpacity) {
 		return v.animated.Opacity
 	}
-	return v.viewStyle().Opacity
+	if v.style == nil {
+		return 1
+	}
+	return v.style.Opacity
 }
 
 func (v *view) viewProps() *driver.ViewProps {
@@ -4204,6 +4266,9 @@ func (s *surface) delete(v *view, kept bool) {
 	}
 	if s.clicks.view == v.native {
 		s.clicks.view = 0
+	}
+	if s.pressedHit == v.native {
+		s.pressedHit = 0
 	}
 	if v.input != nil {
 		v.input.commitMarked(v.input.editor())
@@ -4282,6 +4347,9 @@ func (s *surface) delete(v *view, kept bool) {
 		in.clearPendingBegan()
 		delete(views, in.field)
 		delete(views, in.host)
+		if in.label != 0 {
+			delete(placeholderInputs, in.label)
+		}
 	}
 	apple.Msg(v.native, selRelease)
 	delete(s.movers, v)
@@ -4596,8 +4664,17 @@ func mouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 		return
 	}
 	v.pressing.Store(true)
+	loc := eventLocation(event)
+	v.surface.pressedHit = v.surface.hitAt(loc)
+	if v.surface.pressedHit == 0 {
+		v.surface.pressedHit = v.native
+	}
+	v.surface.pressedViews = append(v.surface.pressedViews[:0], v)
 	if v.viewStyle().Interaction != nil && !v.disabled {
 		v.restyleWith(true)
+	}
+	if up := objc.ID(apple.Msg(v.surface.native, selSuperview)); up != 0 {
+		v.surface.updateCursor(v.surface.pressedHit, up, loc, false)
 	}
 	v.longFired.Store(false)
 	ev := v.pointer(driver.EventPressDown, event)
@@ -4650,11 +4727,15 @@ func (s *surface) restartClicks(event objc.ID) objc.ID {
 func mouseUp(self objc.ID, cmd objc.SEL, event objc.ID) {
 	v := views[self]
 	if v != nil {
+		v.surface.pressedHit = 0
+		v.surface.pressedViews = nil
 		v.surface.touch(event, func(s *surface, p driver.Point) (driver.Event, bool) { return s.mouse.Up(p) })
 	}
 	panned := v != nil && v.surface.endPan(event)
 	if v == nil || !v.pressable() {
-		if !panned {
+		if panned {
+			v.surface.pick(eventLocation(event), true, false)
+		} else {
 			apple.Super(self, cmd, event)
 		}
 		return
@@ -4663,11 +4744,15 @@ func mouseUp(self objc.ID, cmd objc.SEL, event objc.ID) {
 	b := objc.Send[apple.CGRect](self, selBounds)
 	pressed := v.pressing.Swap(false)
 	if !pressed {
+		if panned {
+			v.surface.pick(eventLocation(event), true, false)
+		}
 		return // a pan took the press
 	}
 	if v.viewStyle().Interaction != nil && !v.disabled {
 		v.restyleWith(true)
 	}
+	v.surface.pick(eventLocation(event), true, false)
 	v.pressed(driver.EventPressUp)
 	if pressed && !v.longFired.Load() && v.within(p, b) && v.pressAt != nil && v.canReleasePress() {
 		e := *v.pressAt
@@ -5067,7 +5152,34 @@ func (s *surface) updateCursor(hit, up objc.ID, loc apple.CGPoint, always bool) 
 		}
 		return
 	}
-	if !always && objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0 {
+	if !always && (s.pressedHit != 0 || (s.pan != nil && s.pan.active) || objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0) {
+		pressedHasGrabbing := false
+		for _, pv := range s.pressedViews {
+			if s.viewAlive(pv) && pv.viewStyle().Cursor == driver.CursorGrabbing {
+				pressedHasGrabbing = true
+				break
+			}
+		}
+		var pressedTargetCursor driver.Cursor
+		if pressedHasGrabbing && s.pressedHit != 0 {
+			pressedTargetCursor, _, _ = cursorAt(s.pressedHit, up, loc)
+		}
+		panActive := s.pan != nil && s.pan.active && s.pan.view != nil
+		var panViewCursor driver.Cursor
+		if panActive {
+			panViewCursor, _, _ = cursorAt(s.pan.view.native, up, loc)
+		}
+		dragActive := hasActiveMacValueDrag()
+		var hitCursor driver.Cursor
+		if dragActive {
+			hitCursor, _, _ = cursorAt(hit, up, loc)
+		}
+		if shouldShowGrabbingCursor(pressedHasGrabbing, pressedTargetCursor, panActive, panViewCursor, dragActive, hitCursor) {
+			c := nsCursor(driver.CursorGrabbing)
+			if objc.ID(apple.Msg(objc.ID(apple.Class("NSCursor")), selCurrentCursor)) != c {
+				apple.Msg(c, selSetCursor)
+			}
+		}
 		return
 	}
 	cursor, custom, own := cursorAt(hit, up, loc)

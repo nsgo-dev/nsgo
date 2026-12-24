@@ -74,7 +74,7 @@ core.Text{Spans: []core.Span{
 
 文本跟随用户的文字大小，除非设置了 `NoFontScaling`；`MaxFontSizeMultiplier` 限制放大倍数。
 
-`FontSmoothing: core.FontSmoothingAntialiased` 或 `antialiased` 类在 macOS 和 Web 上以灰度抗锯齿绘制更细的字形，如同 CSS 的 `-webkit-font-smoothing: antialiased`，但 macOS 的输入框保持系统的渲染；文本会继承它，`FontSmoothingAuto`（`subpixel-antialiased`）恢复平台的渲染。
+`FontSmoothing: core.FontSmoothingAntialiased` 或 `antialiased` 类在 macOS（含输入框）和 Web 上以灰度抗锯齿绘制更细的字形，如同 CSS 的 `-webkit-font-smoothing: antialiased`；文本与输入框会继承它，`FontSmoothingAuto`（`subpixel-antialiased`）恢复平台的渲染。
 
 ## 选择
 

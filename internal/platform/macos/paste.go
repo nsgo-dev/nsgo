@@ -38,6 +38,11 @@ func registerPaste() {
 		return
 	}
 	classFieldEditor = register("NsgoFieldEditor", apple.Class("NSTextView"), nil, append(append(editorCursor(), []objc.MethodDef{
+		{Cmd: sel("drawRect:"), Fn: func(self objc.ID, cmd objc.SEL, rect apple.CGRect) {
+			apple.DrawWithFontSmoothing(currentCGContext(), pasteInput(self).antialiased(), func() {
+				apple.Super(self, cmd, rect)
+			})
+		}},
 		{Cmd: sel("resignFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 			pasteInput(self).commitMarked(self)
 			return apple.SendSuper[bool](self, cmd)
@@ -55,7 +60,7 @@ func registerPaste() {
 		}},
 		{Cmd: selFirstRectForRange, Fn: firstRectForCharacterRange},
 	}...), pasteEditorMethods()...))
-	classFieldCell = register("NsgoFieldCell", apple.Class("NSTextFieldCell"), nil, append(editorAccessMethods(true), objc.MethodDef{
+	classFieldCell = register("NsgoFieldCell", apple.Class("NSTextFieldCell"), nil, append(editorAccessMethods(true), fieldCellDrawMethod(), objc.MethodDef{
 		Cmd: sel("fieldEditorForView:"),
 		Fn: func(self objc.ID, _ objc.SEL, control objc.ID) objc.ID {
 			v := views[control]

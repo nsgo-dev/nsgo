@@ -246,6 +246,9 @@ type canvasState struct {
 	fillGrad, strokeGrad *driver.CanvasGradient
 	shadow               bool
 	cast                 driver.DrawOp // DrawShadow, for ditheredShadow
+	shadowColor          driver.Color
+	shadowOffset         CGSize
+	shadowBlur           float64
 	clipped              bool
 	alpha                float64
 	composite            driver.CompositeOp
@@ -291,6 +294,7 @@ func PlayOver(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.
 	if ctx == 0 {
 		return
 	}
+	SweepCanvasShadows()
 	newPlayer(ctx, d, ops, split, host).run()
 }
 
@@ -584,7 +588,11 @@ func (p *player) play(at int) {
 	case driver.DrawShadow:
 		k := cmp.Or(p.host.shadowScale, 1)
 		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X)*k, f(op.Y)*k, p.host.BaseUp), f(op.R)*k, p.cgColor(op.Color))
-		p.st().shadow, p.st().cast = op.Color&0xff != 0, *op
+		st := p.st()
+		st.shadow, st.cast = op.Color&0xff != 0, *op
+		st.shadowColor = op.Color
+		st.shadowOffset = CGSize{Width: f(op.X), Height: f(op.Y)}
+		st.shadowBlur = f(op.R)
 	case driver.DrawClear:
 		cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
 	case driver.DrawFillText, driver.DrawStrokeText:
@@ -776,6 +784,33 @@ func fillPaint(color driver.Color, g *driver.CanvasGradient) paint {
 func (p *player) fillPath(evenOdd bool) {
 	st := p.st()
 	g := st.fillGrad
+	if g == nil && st.shadow && st.shadowBlur > 0 &&
+		(st.composite == driver.CompositeSourceOver || st.composite == driver.CompositeLighter) {
+		if path := cgContextCopyPath(p.ctx); path != 0 {
+			drawn := fillCachedShadow(p.ctx, path, p.base, evenOdd, p.cgColor(st.shadowColor), uint8(st.fill&0xff), st.shadowBlur, st.shadowOffset)
+			if drawn {
+				// Fill the shape itself without re-blurring its shadow; p.keep
+				// restores the path afterward when a later op uses it.
+				pt := solid(st.fill)
+				shared := pt == paintShared || st.composite != driver.CompositeSourceOver || (pt == paintOpaque && st.alpha < 1)
+				p.draw(shared, func() {
+					cgContextSaveGState(p.ctx)
+					cgContextSetShadowWithColor(p.ctx, CGSize{}, 0, 0)
+					cgContextBeginPath(p.ctx)
+					cgContextAddPath(p.ctx, path)
+					if evenOdd {
+						cgContextEOFillPath(p.ctx)
+					} else {
+						cgContextFillPath(p.ctx)
+					}
+					cgContextRestoreGState(p.ctx)
+				})
+				Release(path)
+				return
+			}
+			Release(path)
+		}
+	}
 	p.layered(g != nil, fillPaint(st.fill, g), true, func() {
 		if g == nil {
 			if evenOdd {

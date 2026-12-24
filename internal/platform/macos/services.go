@@ -750,6 +750,9 @@ func (s *surface) setLevel(level driver.WindowLevel) {
 	}
 	s.level = level
 	s.applySpaces()
+	if len(overlayPanels) != 0 || s.overlayAreaSent {
+		s.tellOverlayArea(s.rootView())
+	}
 }
 
 // setWorkspaces puts the window on every space or on one (desktop.SetWindowWorkspaces).
@@ -798,7 +801,12 @@ func (s *surface) applySpaces() {
 
 // orderFront shows the window, restored when minimized or the app was
 // hidden, at the front of its level, and activates the app.
-func (s *surface) orderFront() {
+func (s *surface) orderFront() { s.orderFrontWindow(true) }
+
+// orderFrontWindow shows the window; when focus is false (initial launch show)
+// and Launch Services launched the app, activation is left to Launch Services
+// so `open -g` and background relaunches stay behind (#5496).
+func (s *surface) orderFrontWindow(focus bool) {
 	if !s.showChildWindow() {
 		return
 	}
@@ -814,8 +822,14 @@ func (s *surface) orderFront() {
 		s.refresh()
 		return
 	}
-	nsApp().Send(sel("unhide:"), objc.ID(0))
-	activateApp()
+	app := nsApp()
+	active := objc.Send[bool](app, sel("isActive"))
+	launching := !focus && launchLeftToSystem(active)
+	if !launching {
+		app.Send(sel("unhide:"), objc.ID(0))
+		activateApp()
+	}
+	endLaunch()
 	if objc.Send[bool](w, sel("isMiniaturized")) {
 		// Ordering the window front now would show it at once, without its animation out of the Dock, so restored does it as that ends.
 		s.restoring = true
@@ -823,6 +837,9 @@ func (s *surface) orderFront() {
 		return
 	}
 	w.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	if launching && !objc.Send[bool](app, sel("isActive")) {
+		w.Send(sel("orderFrontRegardless"))
+	}
 }
 
 // restored brings the window orderFront restored to the front once it is out of the Dock. An app in the background may not have become active before, as it had no window on screen.

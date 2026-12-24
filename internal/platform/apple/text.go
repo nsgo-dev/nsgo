@@ -64,6 +64,8 @@ var (
 	ctLineOffsetForIndex          func(line uintptr, i int, secondary *float64) float64
 	cfAttributedStringMutable     func(alloc uintptr, max int, str uintptr) uintptr
 	cfAttributedStringSetAttrs    func(str uintptr, loc, length int, attrs uintptr, clear bool)
+	cfAttributedStringSetAttr     func(str uintptr, loc, length int, name, val uintptr)
+	ctFontCopyVariationAxes       func(font uintptr) uintptr
 	ctLineGetGlyphRuns            func(line uintptr) uintptr
 	ctRunGetGlyphCount            func(run uintptr) int
 	ctRunGetStringRange           func(run uintptr) cfRange
@@ -86,6 +88,7 @@ var (
 	attrTraits, attrWeight, attrSymbolic                       uintptr
 	attrFeatureSettings, attrFeatureTag, attrFeatureValue      uintptr
 	attrVariation                                              uintptr
+	attrVariationAxisID                                        uintptr
 	attrCascadeList, attrFamilyName, attrWidth, attrLanguage   uintptr
 	attrMatrix                                                 uintptr
 	attrHidden, attrTruncToken, hiddenAttrVal                  uintptr
@@ -160,6 +163,8 @@ func loadText(cf, cg uintptr) {
 	reg(&ctLineOffsetForIndex, ct, "CTLineGetOffsetForStringIndex")
 	reg(&cfAttributedStringMutable, cf, "CFAttributedStringCreateMutableCopy")
 	reg(&cfAttributedStringSetAttrs, cf, "CFAttributedStringSetAttributes")
+	reg(&cfAttributedStringSetAttr, cf, "CFAttributedStringSetAttribute")
+	reg(&ctFontCopyVariationAxes, ct, "CTFontCopyVariationAxes")
 	registerSyscall(&ctLineGetGlyphRuns, ct, "CTLineGetGlyphRuns")
 	registerSyscall(&ctRunGetGlyphCount, ct, "CTRunGetGlyphCount")
 	reg(&ctRunGetStringRange, ct, "CTRunGetStringRange")
@@ -188,6 +193,7 @@ func loadText(cf, cg uintptr) {
 
 	attrFeatureSettings = constant(ct, "kCTFontFeatureSettingsAttribute")
 	attrVariation = constant(ct, "kCTFontVariationAttribute")
+	attrVariationAxisID = constant(ct, "kCTFontVariationAxisIdentifierKey")
 	attrCascadeList = constant(ct, "kCTFontCascadeListAttribute")
 	attrFamilyName = constant(ct, "kCTFontFamilyNameAttribute")
 	attrWidth = constant(ct, "kCTFontWidthTrait")
@@ -330,11 +336,63 @@ func buildFont(f driver.Font) uintptr {
 		return 0
 	}
 	axes := driver.ResolvedFontAxes(f)
+	if f.Weight > 0 && !hasAxis(axes, "wght") && shouldApplyWeightAxis(primaryFamilyKind(f.Family), f.Weight) && fontHasWeightAxis(font) {
+		axes = append(axes, driver.FontAxis{Tag: "wght", Value: float32(f.Weight)})
+	}
 	features := driver.ResolvedFontFeatures(f)
 	if len(axes) > 0 || len(features) > 0 {
 		font = withVariationsAndFeatures(font, axes, features)
 	}
 	return font
+}
+
+func primaryFamilyKind(family string) driver.FamilyKind {
+	if family == "" {
+		return driver.FamilySystem
+	}
+	if family == driver.FontMonospace {
+		return driver.FamilyMonospace
+	}
+	families := driver.FontFamilies(family)
+	if len(families) == 0 {
+		return driver.FamilySystem
+	}
+	return families[0].Kind
+}
+
+func hasAxis(axes []driver.FontAxis, tag string) bool {
+	for _, a := range axes {
+		if a.Tag == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// fontHasWeightAxis reports whether font declares an OpenType wght variation axis.
+func fontHasWeightAxis(font uintptr) bool {
+	if font == 0 || ctFontCopyVariationAxes == nil || attrVariationAxisID == 0 {
+		return false
+	}
+	axes := ctFontCopyVariationAxes(font)
+	if axes == 0 {
+		return false
+	}
+	defer Release(axes)
+	want := int32(driver.FontTagBE("wght"))
+	for i := range cfArrayGetCount(axes) {
+		axis := cfArrayGetValueAtIndex(axes, i)
+		idNum := cfDictionaryGetValue(axis, attrVariationAxisID)
+		if idNum == 0 {
+			continue
+		}
+		var tag int32
+		const cfNumberSInt32 = 3
+		if cfNumberGetValue(idNum, cfNumberSInt32, unsafe.Pointer(&tag)) && tag == want {
+			return true
+		}
+	}
+	return false
 }
 
 // withVariationsAndFeatures returns a copy of font with the given OpenType
@@ -866,22 +924,52 @@ func canGrow(t *driver.AttributedText) bool {
 	return false
 }
 
+// DrawWithFontSmoothing runs draw with Core Graphics font smoothing turned off
+// when antialiased is true and ctx is non-zero, matching Text drawing on macOS.
+func DrawWithFontSmoothing(ctx uintptr, antialiased bool, draw func()) {
+	if antialiased && ctx != 0 {
+		cgContextSaveGState(ctx)
+		cgContextSetShouldSmoothFonts(ctx, false)
+		defer cgContextRestoreGState(ctx)
+	}
+	draw()
+}
+
 // attributed returns a new CFAttributedString of laid, t's text as
 // utf16Offsets lays it out, its spans styled over its style. The caller
 // releases it.
 func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []driver.FontExtent) uintptr {
 	emojiOnly := len(t.Spans) == 0 && len(t.Attachments) == 0 && t.Style.Font.Family == "" && driver.IsEmojiOnly(laid)
+	var baseLangRanges [][2]int
 	noLang := emojiOnly || !needsLanguageAttr(laid, t.Style.Font.Language)
+	if !noLang {
+		baseLangRanges = cjkLanguageRanges(laid, t.Style.Font.Language)
+		// Apply kCTLanguageAttributeName per range unless a single range covers
+		// the entire string, keeping ranges off mandatory hard breaks (#5833).
+		if len(baseLangRanges) != 1 || baseLangRanges[0][0] != 0 || baseLangRanges[0][1] != utf16LenOf(laid) {
+			noLang = true
+		}
+	}
 	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: canGrow(t), paragraph: true, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
 	str := CFString(laid)
 	out := cfAttributedStringCreate(0, str, attrs)
 	Release(str)
 	Release(attrs)
-	if len(t.Spans) == 0 && len(t.Attachments) == 0 {
+	needBaseRangeTags := noLang && len(baseLangRanges) > 0
+	if !needBaseRangeTags && len(t.Spans) == 0 && len(t.Attachments) == 0 {
 		return out
 	}
 	m := cfAttributedStringMutable(0, 0, out)
 	Release(out)
+	if needBaseRangeTags {
+		langRef := CFString(driver.KeepAllLanguage(t.Style.Font.Language))
+		for _, rng := range baseLangRanges {
+			if rng[1] > rng[0] {
+				cfAttributedStringSetAttr(m, rng[0], rng[1]-rng[0], attrLanguage, langRef)
+			}
+		}
+		Release(langRef)
+	}
 	for _, sp := range t.Spans {
 		start, end := min(max(sp.Start, 0), len(t.Text)), min(max(sp.End, 0), len(t.Text))
 		if end <= start {
@@ -889,10 +977,43 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		}
 		sub := t.Text[start:end]
 		spEmoji := sp.Style.Font.Family == "" && driver.IsEmojiOnly(sub)
-		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noLanguage: spEmoji || !needsLanguageAttr(sub, sp.Style.Font.Language), noFontLanguage: spEmoji}, sp.Style)
+		spNoLang := spEmoji || !needsLanguageAttr(sub, sp.Style.Font.Language)
+		var spLangRanges [][2]int
+		if !spNoLang {
+			spLangRanges = cjkLanguageRanges(sub, sp.Style.Font.Language)
+			if len(spLangRanges) != 1 || spLangRanges[0][0] != 0 || spLangRanges[0][1] != utf16LenOf(sub) {
+				spNoLang = true
+			}
+		}
+		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noLanguage: spNoLang, noFontLanguage: spEmoji}, sp.Style)
 		r := cfRange{Location: toUTF16[start], Length: toUTF16[end] - toUTF16[start]}
 		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
 		Release(a)
+		if spNoLang && len(spLangRanges) > 0 {
+			// Map span UTF-16 ranges into laid string UTF-16 coordinates.
+			laidSub := laid
+			if start < len(toUTF16) && end < len(toUTF16) {
+				// Use laid substring between toUTF16[start] and toUTF16[end] when empty-line pads were inserted.
+				spRanges := cjkLanguageRanges(sub, sp.Style.Font.Language)
+				if r.Length == utf16LenOf(sub) {
+					langRef := CFString(driver.KeepAllLanguage(sp.Style.Font.Language))
+					for _, rng := range spRanges {
+						if rng[1] > rng[0] {
+							cfAttributedStringSetAttr(m, r.Location+rng[0], rng[1]-rng[0], attrLanguage, langRef)
+						}
+					}
+					Release(langRef)
+				} else {
+					_ = laidSub
+					// Span contains empty-line pads inserted between consecutive breaks:
+					// tag per CJK character run in the original text mapped via toUTF16.
+					langRef := CFString(driver.KeepAllLanguage(sp.Style.Font.Language))
+					// Recompute on the exact byte slice using toUTF16 per rune.
+					tagSpanWithPads(m, t.Text, start, end, toUTF16, sp.Style.Font.Language, langRef)
+					Release(langRef)
+				}
+			}
+		}
 	}
 	// An attachment's placeholder is a run of its size that draws nothing.
 	for i, at := range t.Attachments {
@@ -910,6 +1031,41 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		Release(d)
 	}
 	return m
+}
+
+// tagSpanWithPads applies langRef to each CJK range of text[start:end] in m,
+// mapping byte offsets through toUTF16 when empty-line pads were inserted
+// between consecutive mandatory breaks.
+func tagSpanWithPads(m uintptr, text string, start, end int, toUTF16 []int, lang string, langRef uintptr) {
+	sub := text[start:end]
+	ranges := cjkLanguageRanges(sub, lang)
+	if len(ranges) == 0 {
+		return
+	}
+	// Map sub-relative UTF-16 offsets to byte offsets in text.
+	subUTF16ToByte := make([]int, utf16LenOf(sub)+1)
+	u := 0
+	for i := 0; i < len(sub); {
+		r, w := utf8.DecodeRuneInString(sub[i:])
+		subUTF16ToByte[u] = start + i
+		u++
+		if r >= 0x10000 {
+			subUTF16ToByte[u] = start + i
+			u++
+		}
+		i += w
+	}
+	subUTF16ToByte[u] = end
+	for _, rng := range ranges {
+		if rng[1] <= rng[0] || rng[0] < 0 || rng[1] >= len(subUTF16ToByte) {
+			continue
+		}
+		bStart, bEnd := subUTF16ToByte[rng[0]], subUTF16ToByte[rng[1]]
+		loc, endLoc := toUTF16[bStart], toUTF16[bEnd]
+		if endLoc > loc {
+			cfAttributedStringSetAttr(m, loc, endLoc-loc, attrLanguage, langRef)
+		}
+	}
 }
 
 // placeholderStyle is the style of the span at byte offset i: the font an
@@ -1333,10 +1489,25 @@ func withinSlack(width float64, maxWidth driver.Points) driver.Points {
 // framedHeight rounds a height measured outside a framesetter up to a whole point, as a framesetter sizes a frame: CoreText puts lines on whole points, so its heights are whole points while its widths keep their fractions, which the core rounds up to a device pixel. A text cut to its line limit is then as tall as its lines uncut.
 func framedHeight(h float64) float64 { return math.Ceil(h - 1e-3) }
 
-// limitedSize keeps the height of the first maxLines wrapped lines.
+// limitedSize keeps the height of the first maxLines wrapped lines, including
+// any vertical growth introduced when truncating the last line with an ellipsis.
 func (p *prepared) limitedSize(frame, lines uintptr, maxWidth driver.Points) driver.Size {
 	last := cfArrayGetValueAtIndex(lines, p.maxLines-1)
 	_, _, _, height, _ := stackFrameLines(frame, lines, p.maxLines, tall, p.strut)
+	if p.ellipsize != driver.EllipsizeClip {
+		r := ctLineGetStringRange(last)
+		lead := 0.0
+		if p.style.Indent > 0 && p.startsParagraph(r.Location) {
+			lead = float64(p.style.Indent)
+		}
+		limitW := ctLineGetTypographicBounds(last, nil, nil, nil)
+		if !maxWidth.IsAuto() {
+			limitW = max(float64(maxWidth)-lead, 0)
+		}
+		if up, down, _ := p.truncatedLastLineGrowth(last, r.Location, limitW); up > 0 || down > 0 {
+			height = framedHeight(height + up + down)
+		}
+	}
 	h := driver.Points(height)
 	if !maxWidth.IsAuto() && p.ellipsize != driver.EllipsizeClip {
 		r := ctLineGetStringRange(last)
@@ -1353,6 +1524,71 @@ func (p *prepared) limitedSize(frame, lines uintptr, maxWidth driver.Points) dri
 	}
 	w = p.indented(lines, p.maxLines, w)
 	return driver.Size{Width: driver.Points(w), Height: h}
+}
+
+func (p *prepared) truncationKind() uint32 {
+	switch p.ellipsize {
+	case driver.EllipsizeHead:
+		return truncateStart
+	case driver.EllipsizeMiddle:
+		return truncateMiddle
+	default:
+		return truncateEnd
+	}
+}
+
+func lineBounds(line uintptr) (a, d, l float64) {
+	ctLineGetTypographicBounds(line, &a, &d, &l)
+	return a, d, l
+}
+
+func reachesPastLine(line, than uintptr) bool {
+	if line == 0 || than == 0 {
+		return false
+	}
+	a, d, l := lineBounds(line)
+	ta, td, tl := lineBounds(than)
+	return metricsReachPast(a, d, l, ta, td, tl)
+}
+
+// truncationGrowth returns how much extra room above and below the baseline
+// shownLine needs compared to setLine under strut s.
+func truncationGrowth(setLine, shownLine uintptr, s strutSpec) (up, down float64, eff lineMetrics) {
+	if !reachesPastLine(shownLine, setLine) {
+		return 0, 0, lineMetrics{}
+	}
+	// A fixed lineHeight without attachments never grows on truncation.
+	if s.minLineHeight > 0 && s.maxLineHeight > 0 && math.Abs(s.maxLineHeight-s.minLineHeight) <= strutEps {
+		return 0, 0, lineMetrics{}
+	}
+	setM, _, _ := lineMetricsFor(setLine, s)
+	shownM, _, _ := lineMetricsFor(shownLine, s)
+	if s.maxLineHeight > 0 && (setM.descent < 0 || shownM.descent < 0) {
+		return 0, 0, lineMetrics{}
+	}
+	return max(0, shownM.aboveStep()-setM.aboveStep()), max(0, shownM.belowStep()-setM.belowStep()), shownM
+}
+
+func (p *prepared) truncatedLastLineGrowth(setLine uintptr, restStart int, limitW float64) (up, down float64, eff lineMetrics) {
+	totalLen := cfAttributedStringLength(p.str)
+	if restStart >= totalLen {
+		return 0, 0, lineMetrics{}
+	}
+	rest := cfAttributedStringSubstr(0, p.str, restStart, totalLen-restStart)
+	defer Release(rest)
+	restLine := ctLineCreateWithAttrString(rest)
+	defer Release(restLine)
+	token := ellipsisToken(rest, p.style)
+	defer Release(token)
+	if !reachesPastLine(restLine, setLine) && !reachesPastLine(token, setLine) {
+		return 0, 0, lineMetrics{}
+	}
+	shown := ctLineCreateTruncatedLine(restLine, limitW, p.truncationKind(), token)
+	if shown == 0 {
+		return 0, 0, lineMetrics{}
+	}
+	defer Release(shown)
+	return truncationGrowth(setLine, shown, p.strut)
 }
 
 func (p *prepared) frame(size CGSize) uintptr {
@@ -1468,6 +1704,11 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	l.shown, l.restStart = p.maxLines, r.Location
 	l.origins, l.metrics, _, _, _ = stackFrameLines(all, lines, p.maxLines, tall, p.strut)
 	if l.truncated != 0 && p.ellipsize != driver.EllipsizeClip {
+		lastSet := cfArrayGetValueAtIndex(lines, p.maxLines-1)
+		if up, down, eff := truncationGrowth(lastSet, l.truncated, p.strut); up > 0 || down > 0 {
+			l.origins[p.maxLines-1].Y += up
+			l.metrics[p.maxLines-1] = eff
+		}
 		x := ctLinePenOffsetForFlush(l.truncated, p.flush, max(float64(size.Width)-lead, 0))
 		if !p.style.RTL {
 			x += lead
@@ -1491,12 +1732,28 @@ const (
 	truncateMiddle = 2
 )
 
-// ellipsisToken returns a line of "…" in the attributes str starts with, falling back to base when str starts in a hidden span.
+// ellipsisToken returns a line of "…" in the attributes of the first visible,
+// non-attachment character of str, falling back to base when none exists.
 func ellipsisToken(str uintptr, base driver.TextStyle) uintptr {
 	text := CFString("…")
 	defer Release(text)
-	attrs := cfAttributedStringAttrsAt(str, 0, nil)
-	if cfDictionaryGetValue(attrs, attrHidden) != 0 {
+	n := cfAttributedStringLength(str)
+	var attrs uintptr
+	for i := 0; i < n; {
+		var eff cfRange
+		a := cfAttributedStringAttrsAt(str, i, &eff)
+		if cfDictionaryGetValue(a, attrHidden) == 0 && cfDictionaryGetValue(a, attrRunDelegate) == 0 {
+			attrs = a
+			break
+		}
+		next := eff.Location + eff.Length
+		if next <= i {
+			i++
+		} else {
+			i = next
+		}
+	}
+	if attrs == 0 {
 		a := attributes(attrsKey{st: driver.TextStyleKeyOf(base)}, base)
 		defer Release(a)
 		attrs = a

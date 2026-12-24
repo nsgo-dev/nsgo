@@ -30,6 +30,8 @@ func TestPhaselessMouseWheelMovesDirectly(t *testing.T) {
 		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
 		window.Send(sel("setContentView:"), s.native)
 		defer func() {
+			s.stopTicking()
+			invalidate(&s.link)
 			window.Send(sel("close"))
 			window.Send(selRelease)
 			s.native.Send(selRelease)
