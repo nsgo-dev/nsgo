@@ -181,6 +181,9 @@ const (
 	gpuGLNumExtensions            = 0x821D
 	gpuGLExtensions               = 0x1F03
 	gpuGLMaxVertexAttribs         = 0x8869
+	gpuGLMaxDrawBuffers           = 0x8824
+	gpuGLMaxColorAttachments      = 0x8CDF
+	gpuGLColor                    = 0x1800
 	gpuGLMaxUniformBlockSize      = 0x8A30
 	gpuGLUniformBufferOffsetAlign = 0x8A34
 
@@ -301,6 +304,7 @@ type glAPI interface {
 	ClearDepthf(d float32)
 	ClearStencil(s int32)
 	Clear(mask uint32)
+	ClearBufferfv(buffer uint32, drawBuffer int32, value *[4]float32)
 
 	// Draw calls.
 	DrawArrays(mode uint32, first, count int32)
@@ -432,6 +436,7 @@ type glGPUReadback struct {
 type glGPUContext struct {
 	gl              glAPI
 	compute         glComputeAPI
+	indexed         glIndexedBlendAPI // nil when the context has no blend state per draw buffer
 	es              bool
 	hasBaseVertex   bool
 	hasDrawIndirect bool
@@ -465,6 +470,7 @@ func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimi
 	hasIndirect := true
 	hasDisjoint := false
 	var compute glComputeAPI
+	var indexed glIndexedBlendAPI
 	if gl != nil {
 		major := gl.GetIntegerv(gpuGLMajorVersion)
 		minor := gl.GetIntegerv(gpuGLMinorVersion)
@@ -484,10 +490,12 @@ func newGLGPUContext(gl glAPI, es bool, generation uint32, limits driver.GPULimi
 		if comp, ok := gl.(glComputeAPI); ok {
 			limits, features, compute = probeGLComputeFeatures(gl, comp, limits, features)
 		}
+		limits.MaxColorAttachments, indexed = probeGLColorAttachments(gl)
 	}
 	return &glGPUContext{
 		gl:               gl,
 		compute:          compute,
+		indexed:          indexed,
 		es:               es,
 		hasBaseVertex:    !es,
 		hasDrawIndirect:  hasIndirect,
@@ -2274,7 +2282,9 @@ func (c *glGPUContext) execPass(pass driver.GPUPass, defaultFBO uint32, surfaceW
 	c.gl.DepthMask(true)
 
 	var clearMask uint32
-	if len(pass.ColorAttachments) > 0 && pass.ColorAttachments[0].LoadOp == driver.GPULoadClear {
+	if len(pass.ColorAttachments) > 1 {
+		c.clearColorAttachments(pass.ColorAttachments)
+	} else if len(pass.ColorAttachments) > 0 && pass.ColorAttachments[0].LoadOp == driver.GPULoadClear {
 		r, g, b, a := pass.ColorAttachments[0].ClearColor.Components()
 		c.gl.ClearColor(float32(r), float32(g), float32(b), float32(a))
 		clearMask |= gpuGLColorBufferBit
@@ -2501,7 +2511,12 @@ func (c *glGPUContext) applyPipelineState(p *glGPUPipeline) {
 		c.gl.Disable(gpuGLPolygonOffsetFill)
 	}
 
-	// Color write mask and blend state (attachment 0).
+	if len(p.desc.Targets) > 1 && c.indexed != nil {
+		c.applyColorTargets(p.desc.Targets)
+		return
+	}
+
+	// Color write mask and blend state of a single target. These calls set every draw buffer, so they also undo applyColorTargets.
 	mask := driver.GPUColorWriteAll
 	var blend *driver.GPUBlendState
 	if len(p.desc.Targets) > 0 {

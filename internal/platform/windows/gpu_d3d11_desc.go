@@ -381,6 +381,7 @@ func d3d11LimitsForFeatureLevel(featureLevel uint32) driver.GPULimits {
 		MaxTextureArrayLayers:     2048,
 	}
 	if featureLevel >= d3dFeatureLevel11_0 {
+		lim.MaxColorAttachments = d3d11MaxSimultaneousRenderTgts // Feature level 10_0 cannot blend each target its own way.
 		lim.MaxStorageBufferBindingSize = 128 << 20
 		lim.MaxComputeWorkgroupSizeX = d3d11CSThreadGroupMaxX
 		lim.MaxComputeWorkgroupSizeY = d3d11CSThreadGroupMaxY

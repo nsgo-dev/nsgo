@@ -3,6 +3,7 @@ package glgpu
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -505,6 +506,10 @@ func (m *mockGL) ClearStencil(int32)            {}
 func (m *mockGL) Clear(mask uint32) {
 	m.clearMasks = append(m.clearMasks, mask)
 	m.execLog = append(m.execLog, "clear")
+}
+
+func (m *mockGL) ClearBufferfv(buffer uint32, drawBuffer int32, value *[4]float32) {
+	m.execLog = append(m.execLog, fmt.Sprintf("clearBuffer %d %v", drawBuffer, *value))
 }
 
 func (m *mockGL) DrawArrays(mode uint32, first, count int32) {

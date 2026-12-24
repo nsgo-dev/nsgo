@@ -163,6 +163,8 @@ const (
 	glMax3DTextureSize      uint32 = 0x8073
 	glMaxUniformBlockSize   uint32 = 0x8A30
 	glMaxVertexAttribs      uint32 = 0x8869
+	glMaxDrawBuffers        uint32 = 0x8824
+	glMaxColorAttachments   uint32 = 0x8CDF
 	glUniformBufOffsetAlign uint32 = 0x8A34
 	glQueryResult           uint32 = 0x8866
 	glQueryResultAvailable  uint32 = 0x8867
@@ -890,6 +892,9 @@ func ClampLimits(l driver.GPULimits) driver.GPULimits {
 	}
 	if l.MinUniformBufferAlignment == 0 {
 		l.MinUniformBufferAlignment = def.MinUniformBufferAlignment
+	}
+	if l.MaxColorAttachments == 0 {
+		l.MaxColorAttachments = def.MaxColorAttachments
 	}
 	return l
 }

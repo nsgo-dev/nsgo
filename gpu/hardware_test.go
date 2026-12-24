@@ -234,10 +234,12 @@ func TestHardwareRendererMRTFourColorTargets(t *testing.T) {
 	if n := r.Device().Limits().MaxColorAttachments; n < 4 && runtime.GOOS != "darwin" {
 		t.Skipf("this backend reports MaxColorAttachments %d", n)
 	}
-	testMRTFourColorTargets(t, r.Device(), func() error {
+	finish := func() error {
 		r.WaitIdle()
 		return r.LastError()
-	})
+	}
+	testMRTFourColorTargets(t, r.Device(), finish)
+	testMRTPerTargetState(t, r.Device(), finish)
 }
 
 func TestHardwareRendererSurfaceImage(t *testing.T) {

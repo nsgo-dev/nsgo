@@ -1383,13 +1383,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation
 	ew.u32(64)
 	ew.u32(512)
 	ew.u32(65535)
+	ew.u32(8)
 	_, ev := readGPUEvent(&reader{buf: ew.buf})
 	ge := ev.Data.(*driver.GPUEvent)
 	if !ge.Features.Compute || !ge.Features.StorageBuffers || !ge.Features.StorageTextures ||
 		ge.Limits.MaxStorageBufferBindingSize != 512<<20 || ge.Limits.MaxBufferSize != 512<<20 ||
 		ge.Limits.MaxComputeWorkgroupSizeX != 512 || ge.Limits.MaxComputeWorkgroupSizeY != 512 ||
 		ge.Limits.MaxComputeWorkgroupSizeZ != 64 || ge.Limits.MaxComputeInvocationsPerGroup != 512 ||
-		ge.Limits.MaxComputeWorkgroupsPerDim != 65535 {
+		ge.Limits.MaxComputeWorkgroupsPerDim != 65535 || ge.Limits.MaxColorAttachments != 8 {
 		t.Fatalf("DeviceReady ES 3.1 compute fields mismatch: features=%+v limits=%+v", ge.Features, ge.Limits)
 	}
 }

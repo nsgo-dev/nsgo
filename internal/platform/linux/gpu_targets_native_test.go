@@ -1,0 +1,41 @@
+//go:build linux && !android
+
+package linux
+
+import (
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
+	"github.com/nsgo-dev/nsgo/internal/testhost"
+)
+
+func TestLinuxOpenGLColorTargetsKeepTheirOwnState(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(testhost.GPUColorTargetsWGSL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		forceES bool
+	}{{"opengl", false}, {"opengles", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var events []*driver.GPUEvent
+			h, err := newGPUHeadlessWithOptions(driver.GPUViewConfig{SampleCount: 1}, 4, 4, func(ev *driver.GPUEvent) { events = append(events, ev) }, headlessOptions{allowSoftware: true, forceES: tc.forceES})
+			if err != nil {
+				t.Skipf("EGL context unavailable: %v", err)
+			}
+			defer h.Release()
+			ready := h.Ready()
+			t.Logf("%s, %d color attachments", ready.Adapter.Description, ready.Limits.MaxColorAttachments)
+			if ready.Limits.MaxColorAttachments < 3 {
+				t.Skip("this context shares one blend state between draw buffers")
+			}
+			h.Submit(testhost.ColorTargetsFrame(ready.Generation, driver.GPUShaderStage{IR: prog.IR}))
+			h.Wait()
+			if err := testhost.CheckColorTargets(events); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}

@@ -347,6 +347,9 @@ func readWebGPULimits(device js.Value) driver.GPULimits {
 		if v := lim.Get("maxVertexAttributes"); v.Type() == js.TypeNumber {
 			l.MaxVertexAttributes = uint32(v.Int())
 		}
+		if v := lim.Get("maxColorAttachments"); v.Type() == js.TypeNumber {
+			l.MaxColorAttachments = uint32(v.Int())
+		}
 		if v := lim.Get("minUniformBufferOffsetAlignment"); v.Type() == js.TypeNumber {
 			l.MinUniformBufferAlignment = uint32(v.Int())
 		}

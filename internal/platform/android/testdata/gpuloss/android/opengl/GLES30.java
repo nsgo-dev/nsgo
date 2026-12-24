@@ -37,6 +37,8 @@ public final class GLES30 {
     public static final int GL_UNPACK_ROW_LENGTH = 0x0CF2;
     public static final int GL_UNPACK_ALIGNMENT = 0x0CF5;
     public static final int GL_PACK_ALIGNMENT = 0x0D05;
+    public static final int GL_MAX_COLOR_ATTACHMENTS = 0x8CDF;
+    public static final int GL_MAX_DRAW_BUFFERS = 0x8824;
     public static final int GL_MAX_TEXTURE_SIZE = 0x0D33;
     public static final int GL_TEXTURE_2D = 0x0DE1;
     public static final int GL_UNSIGNED_BYTE = 0x1401;

@@ -14,6 +14,8 @@ import android.opengl.EGLDisplay;
 import android.opengl.EGLSurface;
 import android.opengl.GLES30;
 import android.opengl.GLES31;
+import android.opengl.GLES31Ext;
+import android.opengl.GLES32;
 import android.opengl.GLUtils;
 import android.os.Build;
 import android.os.Handler;
@@ -514,6 +516,26 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         }
     }
 
+    /** One color target's write mask and blend state. */
+    private static final class ColorTarget {
+        final int writeMask;
+        final boolean blendEnabled;
+        final int srcColor, dstColor, opColor;
+        final int srcAlpha, dstAlpha, opAlpha;
+
+        ColorTarget(int writeMask, boolean blendEnabled, int srcColor, int dstColor, int opColor,
+                int srcAlpha, int dstAlpha, int opAlpha) {
+            this.writeMask = writeMask;
+            this.blendEnabled = blendEnabled;
+            this.srcColor = srcColor;
+            this.dstColor = dstColor;
+            this.opColor = opColor;
+            this.srcAlpha = srcAlpha;
+            this.dstAlpha = dstAlpha;
+            this.opAlpha = opAlpha;
+        }
+    }
+
     private static final class PipelineObj {
         final int program;
         final int vao;
@@ -530,17 +552,13 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         final int glDepthCompare;
         final int depthBias;
         final float depthBiasSlopeScale;
-        final int writeMask;
-        final boolean blendEnabled;
-        final int srcColor, dstColor, opColor;
-        final int srcAlpha, dstAlpha, opAlpha;
+        final ColorTarget[] targets;
 
         PipelineObj(int program, int vao, UniformBlockSlot[] uniformBlocks, StorageBufferSlot[] storageBuffers,
                 StorageImageSlot[] storageImages, SamplerPair[] samplerPairs,
                 VertexBufferLayout[] vertexBuffers, int glTopology, int glFrontFace, int cullMode,
                 boolean depthEnabled, boolean depthWrite, int glDepthCompare, int depthBias, float depthBiasSlopeScale,
-                int writeMask, boolean blendEnabled, int srcColor, int dstColor, int opColor,
-                int srcAlpha, int dstAlpha, int opAlpha) {
+                ColorTarget[] targets) {
             this.program = program;
             this.vao = vao;
             this.uniformBlocks = uniformBlocks;
@@ -556,14 +574,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             this.glDepthCompare = glDepthCompare;
             this.depthBias = depthBias;
             this.depthBiasSlopeScale = depthBiasSlopeScale;
-            this.writeMask = writeMask;
-            this.blendEnabled = blendEnabled;
-            this.srcColor = srcColor;
-            this.dstColor = dstColor;
-            this.opColor = opColor;
-            this.srcAlpha = srcAlpha;
-            this.dstAlpha = dstAlpha;
-            this.opAlpha = opAlpha;
+            this.targets = targets;
         }
     }
 
@@ -588,6 +599,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     private boolean ready;
     private boolean anisotropySupported;
     private boolean drawIndirectSupported;
+    private int maxColorAttachments = 1;
+    private boolean indexedBlendCore; // OpenGL ES 3.2, rather than GL_EXT_draw_buffers_indexed
     private boolean computeSupported;
     private boolean computeDirty;
     private float maxAnisotropy = 1f;
@@ -699,6 +712,13 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         int glMinor = glInt(GLES30.GL_MINOR_VERSION, 0);
         boolean es31 = glMajor > 3 || (glMajor == 3 && glMinor >= 1);
         drawIndirectSupported = es31;
+        String exts = GLES30.glGetString(GLES30.GL_EXTENSIONS);
+        // A device that shares one blend state between draw buffers draws to one.
+        indexedBlendCore = glMajor > 3 || (glMajor == 3 && glMinor >= 2);
+        boolean indexedBlend = indexedBlendCore
+                || (es31 && exts != null && exts.contains("GL_EXT_draw_buffers_indexed"));
+        maxColorAttachments = indexedBlend ? Math.max(1, Math.min(8, Math.min(
+                glInt(GLES30.GL_MAX_DRAW_BUFFERS, 1), glInt(GLES30.GL_MAX_COLOR_ATTACHMENTS, 1)))) : 1;
         int maxComputeSSBO = es31 ? glInt(GLES31.GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS, 0) : 0;
         int maxComputeImages = es31 ? glInt(GLES31.GL_MAX_COMPUTE_IMAGE_UNIFORMS, 0) : 0;
         int maxImageUnits = es31 ? glInt(GLES31.GL_MAX_IMAGE_UNITS, 0) : 0;
@@ -725,7 +745,6 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             int cz = glIntIndexed(GLES31.GL_MAX_COMPUTE_WORK_GROUP_COUNT, 2, wgCount);
             wgCount = Math.min(cx, Math.min(cy, cz));
         }
-        String exts = GLES30.glGetString(GLES30.GL_EXTENSIONS);
         anisotropySupported = exts != null && exts.contains("GL_EXT_texture_filter_anisotropic");
         if (anisotropySupported) {
             float[] aniso = new float[1];
@@ -746,7 +765,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 maxTex, max3D, maxBuf, maxUbo, 4, 8, maxAttribs, uboAlign,
                 computeSupported, computeSupported, msaa4x, true, anisotropySupported, true,
                 glVendor, glRenderer, compETC2, compASTC, compBC,
-                storageTextures, maxSSBO, wgSizeX, wgSizeY, wgSizeZ, wgInvocations, wgCount);
+                storageTextures, maxSSBO, wgSizeX, wgSizeY, wgSizeZ, wgInvocations, wgCount,
+                maxColorAttachments);
     }
 
     @Override
@@ -1467,10 +1487,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         }
 
         int targetCount = in.readInt();
-        int writeMask = 0x0F;
-        boolean blendEnabled = false;
-        int srcC = GLES30.GL_ONE, dstC = GLES30.GL_ZERO, opC = GLES30.GL_FUNC_ADD;
-        int srcA = GLES30.GL_ONE, dstA = GLES30.GL_ZERO, opA = GLES30.GL_FUNC_ADD;
+        ColorTarget[] targets = new ColorTarget[targetCount];
         for (int i = 0; i < targetCount; i++) {
             in.readUnsignedByte(); // format
             int mask = in.readUnsignedByte();
@@ -1485,12 +1502,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 da = mapBlendFactor(in.readUnsignedByte());
                 oa = mapBlendOp(in.readUnsignedByte());
             }
-            if (i == 0) {
-                writeMask = mask;
-                blendEnabled = hasBlend;
-                srcC = sc; dstC = dc; opC = oc;
-                srcA = sa; dstA = da; opA = oa;
-            }
+            targets[i] = new ColorTarget(mask, hasBlend, sc, dc, oc, sa, da, oa);
         }
         int sampleWord = in.readInt();
         boolean hasStorage = (sampleWord & 0x80000000) != 0;
@@ -1567,7 +1579,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 mapTopology(topology),
                 frontFace == FRONT_CW ? GLES30.GL_CW : GLES30.GL_CCW,
                 cullMode, depthEnabled, depthWrite, glDepthCompare, depthBias, depthBiasSlope,
-                writeMask, blendEnabled, srcC, dstC, opC, srcA, dstA, opA);
+                targets);
         PipelineObj prev = pipelines.put(id, pipe);
         if (prev != null) {
             if (prev.program != 0) GLES30.glDeleteProgram(prev.program);
@@ -2382,14 +2394,53 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             GLES30.glDepthMask(false);
             GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL);
         }
-        GLES30.glColorMask((p.writeMask & 1) != 0, (p.writeMask & 2) != 0,
-                (p.writeMask & 4) != 0, (p.writeMask & 8) != 0);
-        if (p.blendEnabled) {
+        if (p.targets.length > 1 && maxColorAttachments > 1) {
+            applyColorTargets(p.targets);
+            return;
+        }
+        // These calls set every draw buffer, so they also undo applyColorTargets.
+        if (p.targets.length == 0) {
+            GLES30.glColorMask(true, true, true, true);
+            GLES30.glDisable(GLES30.GL_BLEND);
+            return;
+        }
+        ColorTarget t = p.targets[0];
+        GLES30.glColorMask((t.writeMask & 1) != 0, (t.writeMask & 2) != 0,
+                (t.writeMask & 4) != 0, (t.writeMask & 8) != 0);
+        if (t.blendEnabled) {
             GLES30.glEnable(GLES30.GL_BLEND);
-            GLES30.glBlendFuncSeparate(p.srcColor, p.dstColor, p.srcAlpha, p.dstAlpha);
-            GLES30.glBlendEquationSeparate(p.opColor, p.opAlpha);
+            GLES30.glBlendFuncSeparate(t.srcColor, t.dstColor, t.srcAlpha, t.dstAlpha);
+            GLES30.glBlendEquationSeparate(t.opColor, t.opAlpha);
         } else {
             GLES30.glDisable(GLES30.GL_BLEND);
+        }
+    }
+
+    /** Sets the write mask and blend state of each draw buffer from its own target. */
+    private void applyColorTargets(ColorTarget[] targets) {
+        for (int i = 0; i < targets.length; i++) {
+            ColorTarget t = targets[i];
+            if (!indexedBlendCore) {
+                GLES31Ext.glColorMaskiEXT(i, (t.writeMask & 1) != 0, (t.writeMask & 2) != 0,
+                        (t.writeMask & 4) != 0, (t.writeMask & 8) != 0);
+                if (t.blendEnabled) {
+                    GLES31Ext.glEnableiEXT(GLES30.GL_BLEND, i);
+                    GLES31Ext.glBlendFuncSeparateiEXT(i, t.srcColor, t.dstColor, t.srcAlpha, t.dstAlpha);
+                    GLES31Ext.glBlendEquationSeparateiEXT(i, t.opColor, t.opAlpha);
+                } else {
+                    GLES31Ext.glDisableiEXT(GLES30.GL_BLEND, i);
+                }
+                continue;
+            }
+            GLES32.glColorMaski(i, (t.writeMask & 1) != 0, (t.writeMask & 2) != 0,
+                    (t.writeMask & 4) != 0, (t.writeMask & 8) != 0);
+            if (t.blendEnabled) {
+                GLES32.glEnablei(GLES30.GL_BLEND, i);
+                GLES32.glBlendFuncSeparatei(i, t.srcColor, t.dstColor, t.srcAlpha, t.dstAlpha);
+                GLES32.glBlendEquationSeparatei(i, t.opColor, t.opAlpha);
+            } else {
+                GLES32.glDisablei(GLES30.GL_BLEND, i);
+            }
         }
     }
 
@@ -2571,7 +2622,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             int maxTex, int max3D, long maxBuf, long maxUbo, int maxBindGroups, int maxVBs, int maxAttrs, int uboAlign,
             boolean storageBuffers, boolean compute, boolean msaa4x, boolean depth32f, boolean aniso, boolean texture3D,
             String vendor, String renderer, boolean compETC2, boolean compASTC, boolean compBC,
-            boolean storageTextures, long maxSSBO, int wgSizeX, int wgSizeY, int wgSizeZ, int wgInvocations, int wgCount) {
+            boolean storageTextures, long maxSSBO, int wgSizeX, int wgSizeY, int wgSizeZ, int wgInvocations, int wgCount,
+            int maxColorAttachments) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream d = new DataOutputStream(bytes);
         try {
@@ -2604,6 +2656,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             d.writeInt(wgSizeZ);
             d.writeInt(wgInvocations);
             d.writeInt(wgCount);
+            d.writeInt(maxColorAttachments);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

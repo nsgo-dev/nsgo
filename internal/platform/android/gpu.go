@@ -873,6 +873,9 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 			ge.Limits.MaxComputeInvocationsPerGroup = r.u32()
 			ge.Limits.MaxComputeWorkgroupsPerDim = r.u32()
 		}
+		if len(r.buf) >= 4 {
+			ge.Limits.MaxColorAttachments = r.u32()
+		}
 	case driver.GPUEventResize:
 		ge.Width = int(r.u32())
 		ge.Height = int(r.u32())

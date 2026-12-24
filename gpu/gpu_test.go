@@ -2656,6 +2656,118 @@ func TestMRTFourColorTargets(t *testing.T) {
 	testMRTFourColorTargets(t, sr.Device(), func() error { return sr.LastError() })
 }
 
+func TestMRTPerTargetState(t *testing.T) {
+	sr := gpu.NewSoftwareRenderer(4, 4, gpu.FormatUndefined)
+	defer sr.Close()
+	testMRTPerTargetState(t, sr.Device(), func() error { return sr.LastError() })
+}
+
+const mrtStateWGSL = `
+struct Out {
+	@location(0) a: vec4<f32>,
+	@location(1) b: vec4<f32>,
+	@location(2) c: vec4<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let x = f32(i & 1u) * 4.0 - 1.0;
+	let y = f32(i >> 1u) * 4.0 - 1.0;
+	return vec4<f32>(x, y, 0.5, 1.0);
+}
+
+@fragment
+fn fs_main() -> Out {
+	let v = vec4<f32>(0.2, 0.2, 0.2, 1.0);
+	return Out(v, v, v);
+}
+
+@fragment
+fn fs_single() -> @location(0) vec4<f32> {
+	return vec4<f32>(0.2, 0.2, 0.2, 1.0);
+}
+`
+
+// testMRTPerTargetState checks that each color target keeps its own load op, clear color, blend state and write mask, and that a single-target pipeline drawn next does not inherit them.
+func testMRTPerTargetState(t *testing.T, dev *gpu.Device, finish func() error) {
+	t.Helper()
+	mod := gpu.MustCompileWGSL(mrtStateWGSL)
+	var tex [3]*gpu.Texture
+	for i := range tex {
+		var err error
+		if tex[i], err = dev.CreateTexture(nil, gpu.TextureDesc{
+			Width: 4, Height: 4, Format: gpu.FormatRGBA8Unorm,
+			Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc,
+		}); err != nil {
+			t.Fatalf("CreateTexture %d: %v", i, err)
+		}
+	}
+	add := gpu.BlendComponent{SrcFactor: gpu.BlendOne, DstFactor: gpu.BlendOne, Operation: gpu.BlendAdd}
+	pipeline := func(entry string, targets ...gpu.ColorTargetState) *gpu.Pipeline {
+		t.Helper()
+		p, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+			Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+			Fragment: gpu.ShaderStage{Module: mod, EntryPoint: entry},
+			Targets:  targets,
+		})
+		if err != nil {
+			t.Fatalf("CreatePipeline %s: %v", entry, err)
+		}
+		return p
+	}
+	multi := pipeline("fs_main",
+		gpu.ColorTargetState{Format: gpu.FormatRGBA8Unorm},
+		gpu.ColorTargetState{Format: gpu.FormatRGBA8Unorm, Blend: &gpu.BlendState{Color: add, Alpha: add}},
+		gpu.ColorTargetState{Format: gpu.FormatRGBA8Unorm, WriteMask: gpu.ColorWriteNone},
+	)
+	single := pipeline("fs_single", gpu.ColorTargetState{Format: gpu.FormatRGBA8Unorm})
+
+	enc := dev.BeginEncoder()
+	draw := func(pipe *gpu.Pipeline, atts ...gpu.ColorAttachment) {
+		p := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: atts})
+		if pipe != nil {
+			p.SetPipeline(pipe)
+			p.Draw(3, 0)
+		}
+		p.End()
+	}
+	clearTo := func(tex *gpu.Texture, c core.Color) gpu.ColorAttachment {
+		return gpu.ColorAttachment{Texture: tex, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore, ClearColor: c}
+	}
+	draw(nil, clearTo(tex[1], rgbaColor(100, 0, 0, 0)))
+	draw(multi,
+		clearTo(tex[0], rgbaColor(200, 200, 200, 255)),
+		gpu.ColorAttachment{Texture: tex[1], LoadOp: gpu.LoadLoad, StoreOp: gpu.StoreStore},
+		clearTo(tex[2], rgbaColor(10, 20, 30, 255)),
+	)
+	dev.Submit(enc.Finish())
+
+	check := func(i int, want [4]byte) {
+		t.Helper()
+		var got []byte
+		dev.ReadTexture(tex[i], gpu.TextureRegion{Width: 4, Height: 4}, func(data []byte, err error) {
+			if err != nil {
+				t.Errorf("ReadTexture %d: %v", i, err)
+			}
+			got = data
+		})
+		if err := finish(); err != nil {
+			t.Fatalf("renderer: %v", err)
+		}
+		if len(got) < 4 || [4]byte(got[:4]) != want {
+			t.Errorf("target %d = %v, want %v", i, got[:min(len(got), 4)], want)
+		}
+	}
+	check(0, [4]byte{51, 51, 51, 255})  // Replaced.
+	check(1, [4]byte{151, 51, 51, 255}) // Loaded, then added to.
+	check(2, [4]byte{10, 20, 30, 255})  // Its own clear color, nothing written.
+
+	enc = dev.BeginEncoder()
+	draw(single, clearTo(tex[2], rgbaColor(200, 200, 200, 255)))
+	dev.Submit(enc.Finish())
+	check(2, [4]byte{51, 51, 51, 255})
+}
+
 // testMRTFourColorTargets draws to four color targets of different formats in one pass and reads each back. finish waits for the submitted work and returns the renderer's error.
 func testMRTFourColorTargets(t *testing.T, dev *gpu.Device, finish func() error) {
 	t.Helper()

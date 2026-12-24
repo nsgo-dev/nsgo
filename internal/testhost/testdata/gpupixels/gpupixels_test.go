@@ -135,6 +135,126 @@ func TestViewShowsFramesInWindow(t *testing.T) {
 	}
 }
 
+const targetsWGSL = `
+struct Out {
+	@location(0) a: vec4<f32>,
+	@location(1) b: vec4<f32>,
+	@location(2) c: vec4<f32>,
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let x = f32(i & 1u) * 4.0 - 1.0;
+	let y = f32(i >> 1u) * 4.0 - 1.0;
+	return vec4<f32>(x, y, 0.5, 1.0);
+}
+
+@fragment
+fn fs_main() -> Out {
+	let v = vec4<f32>(0.2, 0.2, 0.2, 1.0);
+	return Out(v, v, v);
+}
+`
+
+// TestViewColorTargetsKeepTheirOwnState draws to three targets whose load op, clear color, blend state and write mask all differ, on the device of a view in the app. It is the only such check of Android's renderer, which has no offscreen device.
+func TestViewColorTargetsKeepTheirOwnState(t *testing.T) {
+	mod := gpu.MustCompileWGSL(targetsWGSL)
+	want := [3]color.RGBA{{51, 51, 51, 255}, {151, 51, 51, 255}, {10, 20, 30, 255}}
+	type result struct {
+		target int
+		data   []byte
+		err    error
+	}
+	results := make(chan result, 8)
+	limit := make(chan uint32, 1)
+	var supported bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		supported = cx.Env().SupportsGPU()
+		var draw func(f *gpu.Frame)
+		return gpu.View(cx, gpu.ViewProps{
+			Style: core.Style{Width: core.Pt(50), Height: core.Pt(50)},
+			OnReady: func(dev *gpu.Device) {
+				n := dev.Limits().MaxColorAttachments
+				select {
+				case limit <- n:
+				default:
+					return
+				}
+				if n < 3 {
+					return
+				}
+				var tex [3]*gpu.Texture
+				for i := range tex {
+					var err error
+					if tex[i], err = dev.CreateTexture(cx, gpu.TextureDesc{Width: 4, Height: 4, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc}); err != nil {
+						results <- result{i, nil, err}
+						return
+					}
+				}
+				add := gpu.BlendComponent{SrcFactor: gpu.BlendOne, DstFactor: gpu.BlendOne, Operation: gpu.BlendAdd}
+				pipe, err := dev.CreatePipeline(cx, gpu.PipelineDesc{
+					Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+					Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+					Targets: []gpu.ColorTargetState{
+						{Format: gpu.FormatRGBA8Unorm},
+						{Format: gpu.FormatRGBA8Unorm, Blend: &gpu.BlendState{Color: add, Alpha: add}},
+						{Format: gpu.FormatRGBA8Unorm, WriteMask: gpu.ColorWriteNone},
+					},
+				})
+				if err != nil {
+					results <- result{0, nil, err}
+					return
+				}
+				clearTo := func(tex *gpu.Texture, c core.Color) gpu.ColorAttachment {
+					return gpu.ColorAttachment{Texture: tex, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore, ClearColor: c}
+				}
+				// Drawn from the first frame, because a device drops what is submitted before the app is active.
+				draw = func(f *gpu.Frame) {
+					f.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{clearTo(tex[1], core.RGBA(0x640000, 0))}}).End()
+					p := f.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{
+						clearTo(tex[0], core.RGB(0xc8c8c8)),
+						{Texture: tex[1], LoadOp: gpu.LoadLoad, StoreOp: gpu.StoreStore},
+						clearTo(tex[2], core.RGB(0x0a141e)),
+					}})
+					p.SetPipeline(pipe)
+					p.Draw(3, 0)
+					p.End()
+					f.Submit()
+					for i := range tex {
+						dev.ReadTexture(tex[i], gpu.TextureRegion{Width: 4, Height: 4}, func(data []byte, err error) { results <- result{i, data, err} })
+					}
+				}
+			},
+			OnFrame: func(f *gpu.Frame) {
+				if d := draw; d != nil {
+					draw = nil
+					d(f)
+				}
+			},
+			OnError: func(err gpu.Error) { results <- result{0, nil, err} },
+		})
+	}, nsgotest.Size(300, 200), nsgotest.Measure())
+	if !supported {
+		t.Skip("no GPU device here")
+	}
+	app.WaitUntil(10*time.Second, func() bool { return len(limit) == 1 })
+	n := <-limit
+	t.Logf("%d color attachments", n)
+	if n < 3 {
+		t.Skip("this device shares one blend state between color targets")
+	}
+	for range want {
+		app.WaitUntil(10*time.Second, func() bool { return len(results) > 0 })
+		r := <-results
+		if r.err != nil || len(r.data) < 4 {
+			t.Fatalf("target %d: %d bytes, %v", r.target, len(r.data), r.err)
+		}
+		if got := (color.RGBA{r.data[0], r.data[1], r.data[2], r.data[3]}); got != want[r.target] {
+			t.Errorf("target %d = %v, want %v", r.target, got, want[r.target])
+		}
+	}
+}
+
 func near(a, b color.RGBA) bool {
 	d := func(x, y uint8) bool { return max(x, y)-min(x, y) < 16 }
 	return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B) && d(a.A, b.A)

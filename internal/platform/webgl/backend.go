@@ -124,24 +124,25 @@ type Backend struct {
 	target js.Value
 	shared bool
 
-	width, height   int
-	hasDepth        bool
-	hasStencil      bool
-	anisoExt        js.Value
-	maxAniso        float64
-	compETC         bool
-	compASTC        bool
-	compS3TC        bool
-	compS3TCSRGB    bool
-	compBPTC        bool
-	timerExt        js.Value
-	hasTimerQueries bool
-	timeElapsedEnum int
-	gpuDisjointEnum int
-	pendingTimings  []gl2TimingFrame
-	timingPollTimer js.Value
-	timingPollFunc  js.Func
-	hasTimingPollFn bool
+	width, height      int
+	hasDepth           bool
+	hasStencil         bool
+	anisoExt           js.Value
+	drawBuffersIndexed js.Value // OES_draw_buffers_indexed, null when missing
+	maxAniso           float64
+	compETC            bool
+	compASTC           bool
+	compS3TC           bool
+	compS3TCSRGB       bool
+	compBPTC           bool
+	timerExt           js.Value
+	hasTimerQueries    bool
+	timeElapsedEnum    int
+	gpuDisjointEnum    int
+	pendingTimings     []gl2TimingFrame
+	timingPollTimer    js.Value
+	timingPollFunc     js.Func
+	hasTimingPollFn    bool
 
 	passFBO           js.Value
 	passFBOColorCount int
@@ -255,6 +256,7 @@ func (b *Backend) probeExtensions() {
 	// Enable floating-point color render targets (RGBA16Float) when supported.
 	b.gl.Call("getExtension", "EXT_color_buffer_float")
 	b.gl.Call("getExtension", "EXT_color_buffer_half_float")
+	b.drawBuffersIndexed = b.gl.Call("getExtension", "OES_draw_buffers_indexed")
 	b.anisoExt = b.gl.Call("getExtension", "EXT_texture_filter_anisotropic")
 	if !b.anisoExt.Truthy() {
 		b.anisoExt = b.gl.Call("getExtension", "WEBKIT_EXT_texture_filter_anisotropic")
@@ -307,6 +309,13 @@ func (b *Backend) readLimits() driver.GPULimits {
 	}
 	if v := b.gl.Call("getParameter", int(glUniformBufOffsetAlign)); v.Type() == js.TypeNumber && v.Int() > 0 {
 		l.MinUniformBufferAlignment = uint32(v.Int())
+	}
+	if b.drawBuffersIndexed.Truthy() {
+		bufs := b.gl.Call("getParameter", int(glMaxDrawBuffers))
+		atts := b.gl.Call("getParameter", int(glMaxColorAttachments))
+		if bufs.Type() == js.TypeNumber && atts.Type() == js.TypeNumber {
+			l.MaxColorAttachments = uint32(max(min(bufs.Int(), atts.Int(), 8), 1))
+		}
 	}
 	return ClampLimits(l)
 }
@@ -1388,8 +1397,10 @@ func (b *Backend) applyPipelineState(p *gl2Pipeline) {
 		gl.Call("disable", int(glPolygonOffsetFill))
 	}
 
-	// Blending and color write mask (from target 0 in WebGL 2).
-	if len(p.desc.Targets) > 0 {
+	// Blending and color write mask. The calls without an index set every draw buffer, so they also undo applyColorTargets.
+	if len(p.desc.Targets) > 1 && b.drawBuffersIndexed.Truthy() {
+		b.applyColorTargets(p.desc.Targets)
+	} else if len(p.desc.Targets) > 0 {
 		t0 := p.desc.Targets[0]
 		mask := t0.WriteMask
 		if mask == 0 {
@@ -1419,6 +1430,38 @@ func (b *Backend) applyPipelineState(p *gl2Pipeline) {
 	} else {
 		gl.Call("colorMask", true, true, true, true)
 		gl.Call("disable", int(glBlendEnable))
+	}
+}
+
+// applyColorTargets sets the write mask and blend state of each draw buffer from its own target, through OES_draw_buffers_indexed.
+func (b *Backend) applyColorTargets(targets []driver.GPUColorTargetState) {
+	ext := b.drawBuffersIndexed
+	for i, t := range targets {
+		mask := t.WriteMask
+		if mask == 0 {
+			mask = driver.GPUColorWriteAll
+		}
+		ext.Call("colorMaskiOES", i,
+			mask&driver.GPUColorWriteRed != 0,
+			mask&driver.GPUColorWriteGreen != 0,
+			mask&driver.GPUColorWriteBlue != 0,
+			mask&driver.GPUColorWriteAlpha != 0,
+		)
+		if t.Blend == nil {
+			ext.Call("disableiOES", int(glBlendEnable), i)
+			continue
+		}
+		ext.Call("enableiOES", int(glBlendEnable), i)
+		ext.Call("blendFuncSeparateiOES", i,
+			int(glBlendFactor(t.Blend.Color.SrcFactor)),
+			int(glBlendFactor(t.Blend.Color.DstFactor)),
+			int(glBlendFactor(t.Blend.Alpha.SrcFactor)),
+			int(glBlendFactor(t.Blend.Alpha.DstFactor)),
+		)
+		ext.Call("blendEquationSeparateiOES", i,
+			int(glBlendEq(t.Blend.Color.Operation)),
+			int(glBlendEq(t.Blend.Alpha.Operation)),
+		)
 	}
 }
 

@@ -231,6 +231,12 @@ type wglGL struct {
 	colorMask                      uintptr
 	blendFuncSeparate              uintptr
 	blendEquationSeparate          uintptr
+	clearBufferfv                  uintptr
+	enablei                        uintptr
+	disablei                       uintptr
+	colorMaski                     uintptr
+	blendFuncSeparatei             uintptr
+	blendEquationSeparatei         uintptr
 	blendColor                     uintptr
 	clearColor                     uintptr
 	clearDepthf                    uintptr
@@ -383,6 +389,12 @@ func loadWGLProcs() (*wglGL, error) {
 	req(&g.colorMask, "glColorMask")
 	req(&g.blendFuncSeparate, "glBlendFuncSeparate")
 	req(&g.blendEquationSeparate, "glBlendEquationSeparate")
+	req(&g.clearBufferfv, "glClearBufferfv")
+	req(&g.enablei, "glEnablei")
+	req(&g.disablei, "glDisablei")
+	req(&g.colorMaski, "glColorMaski")
+	req(&g.blendFuncSeparatei, "glBlendFuncSeparatei")
+	req(&g.blendEquationSeparatei, "glBlendEquationSeparatei")
 	req(&g.blendColor, "glBlendColor")
 	req(&g.clearColor, "glClearColor")
 	req(&g.clearDepthf, "glClearDepthf")
@@ -738,6 +750,27 @@ func (g *wglGL) BlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha uint32) {
 }
 func (g *wglGL) BlendEquationSeparate(modeRGB, modeAlpha uint32) {
 	syscall.SyscallN(g.blendEquationSeparate, uintptr(modeRGB), uintptr(modeAlpha))
+}
+func (g *wglGL) ClearBufferfv(buffer uint32, drawBuffer int32, value *[4]float32) {
+	syscall.SyscallN(g.clearBufferfv, uintptr(buffer), uintptr(drawBuffer), uintptr(unsafe.Pointer(value)))
+}
+
+// SupportsIndexedBlend is always true: these are OpenGL 4.0, and this backend requires 4.3.
+func (g *wglGL) SupportsIndexedBlend() bool { return true }
+func (g *wglGL) Enablei(cap, index uint32) {
+	syscall.SyscallN(g.enablei, uintptr(cap), uintptr(index))
+}
+func (g *wglGL) Disablei(cap, index uint32) {
+	syscall.SyscallN(g.disablei, uintptr(cap), uintptr(index))
+}
+func (g *wglGL) ColorMaski(index uint32, r, gr, b, a bool) {
+	syscall.SyscallN(g.colorMaski, uintptr(index), wglBool(r), wglBool(gr), wglBool(b), wglBool(a))
+}
+func (g *wglGL) BlendFuncSeparatei(index, srcRGB, dstRGB, srcAlpha, dstAlpha uint32) {
+	syscall.SyscallN(g.blendFuncSeparatei, uintptr(index), uintptr(srcRGB), uintptr(dstRGB), uintptr(srcAlpha), uintptr(dstAlpha))
+}
+func (g *wglGL) BlendEquationSeparatei(index, modeRGB, modeAlpha uint32) {
+	syscall.SyscallN(g.blendEquationSeparatei, uintptr(index), uintptr(modeRGB), uintptr(modeAlpha))
 }
 func (g *wglGL) BlendColor(r, gr, b, a float32) {
 	callProcF(g.blendColor, 0b1111, f32(r), f32(gr), f32(b), f32(a))

@@ -94,6 +94,12 @@ var (
 	glColorMask                       func(r, g, b, a uint8)
 	glBlendFuncSeparate               func(srcRGB, dstRGB, srcA, dstA uint32)
 	glBlendEquationSeparate           func(modeRGB, modeA uint32)
+	glClearBufferfv                   func(buffer uint32, drawBuffer int32, value *float32)
+	glEnablei                         func(cap, index uint32)
+	glDisablei                        func(cap, index uint32)
+	glColorMaski                      func(index uint32, r, g, b, a uint8)
+	glBlendFuncSeparatei              func(index, srcRGB, dstRGB, srcA, dstA uint32)
+	glBlendEquationSeparatei          func(index, modeRGB, modeA uint32)
 	glBlendColor                      func(r, g, b, a float32)
 	glClearDepth                      func(d float64)
 	glClearDepthf                     func(d float32)
@@ -248,6 +254,7 @@ func loadGPUFuncs() bool {
 			fn(&glColorMask, "glColorMask")
 			fn(&glBlendFuncSeparate, "glBlendFuncSeparate")
 			fn(&glBlendEquationSeparate, "glBlendEquationSeparate")
+			fn(&glClearBufferfv, "glClearBufferfv")
 			fn(&glBlendColor, "glBlendColor")
 			fn(&glClearStencil, "glClearStencil")
 			fn(&glDrawArraysInstanced, "glDrawArraysInstanced")
@@ -274,6 +281,11 @@ func loadGPUFuncs() bool {
 			opt(&glGetQueryObjectuiv, "glGetQueryObjectuiv")
 			opt(&glGetQueryObjectui64v, "glGetQueryObjectui64v")
 			opt(&glGetQueryObjectui64vEXT, "glGetQueryObjectui64vEXT")
+			opt(&glEnablei, "glEnablei")
+			opt(&glDisablei, "glDisablei")
+			opt(&glColorMaski, "glColorMaski")
+			opt(&glBlendFuncSeparatei, "glBlendFuncSeparatei")
+			opt(&glBlendEquationSeparatei, "glBlendEquationSeparatei")
 			opt(&glProgramParameteri, "glProgramParameteri")
 			opt(&glGetProgramBinary, "glGetProgramBinary")
 			opt(&glProgramBinary, "glProgramBinary")
@@ -600,6 +612,33 @@ func (e epoxyGL) BlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha uint32) {
 }
 func (e epoxyGL) BlendEquationSeparate(modeRGB, modeAlpha uint32) {
 	glBlendEquationSeparate(modeRGB, modeAlpha)
+}
+func (e epoxyGL) ClearBufferfv(buffer uint32, drawBuffer int32, value *[4]float32) {
+	glClearBufferfv(buffer, drawBuffer, &value[0])
+}
+
+// SupportsIndexedBlend asks for a version or extension, because libepoxy exports every function and aborts in one the context lacks. It resolves the core names to the extensions' functions.
+func (e epoxyGL) SupportsIndexedBlend() bool {
+	if glEnablei == nil || glDisablei == nil || glColorMaski == nil || glBlendFuncSeparatei == nil || glBlendEquationSeparatei == nil {
+		return false
+	}
+	major := e.GetIntegerv(glgpu.GLMajorVersion)
+	minor := e.GetIntegerv(glgpu.GLMinorVersion)
+	if e.es {
+		return major > 3 || (major == 3 && minor >= 2) || e.hasExtension("GL_OES_draw_buffers_indexed") || e.hasExtension("GL_EXT_draw_buffers_indexed")
+	}
+	return major >= 4 || e.hasExtension("GL_ARB_draw_buffers_blend")
+}
+func (e epoxyGL) Enablei(cap, index uint32)  { glEnablei(cap, index) }
+func (e epoxyGL) Disablei(cap, index uint32) { glDisablei(cap, index) }
+func (e epoxyGL) ColorMaski(index uint32, r, g, b, a bool) {
+	glColorMaski(index, boolU8(r), boolU8(g), boolU8(b), boolU8(a))
+}
+func (e epoxyGL) BlendFuncSeparatei(index, srcRGB, dstRGB, srcAlpha, dstAlpha uint32) {
+	glBlendFuncSeparatei(index, srcRGB, dstRGB, srcAlpha, dstAlpha)
+}
+func (e epoxyGL) BlendEquationSeparatei(index, modeRGB, modeAlpha uint32) {
+	glBlendEquationSeparatei(index, modeRGB, modeAlpha)
 }
 func (e epoxyGL) BlendColor(r, g, b, a float32) { glBlendColor(r, g, b, a) }
 func (e epoxyGL) ClearColor(r, g, b, a float32) { glClearColor(r, g, b, a) }
