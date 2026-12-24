@@ -120,7 +120,7 @@ func TestPasteFromSelectionActionAndKeybind(t *testing.T) {
 			Keybinds: []Keybind{{Key: "shift+insert", Action: PasteFromSelection}},
 			Style:    core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
 	}, nsgotest.Size(640, 300), nsgotest.Environment(primaryEnvironment(true, false)))
-	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:term-screen")) == 1 && ref.v.cols > 0 })
+	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:term-screen")) == 1 && ref.v != nil && ref.v.cols > 0 })
 	app.Post(func() {
 		scope.SetClipboard("from-regular")
 		scope.SetPrimarySelection("from-primary")
@@ -143,13 +143,14 @@ func TestPasteFromSelectionActionAndKeybind(t *testing.T) {
 func TestMiddleClickPastesPrimarySelection(t *testing.T) {
 	term, conn := clipboardTerminal(t)
 	var scope *core.Scope
+	ref := &Ref{}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		scope = cx
-		return View{Terminal: term, TestID: "term", Label: "Terminal",
+		return View{Terminal: term, Ref: ref, TestID: "term", Label: "Terminal",
 			MiddleClickAction: MiddleClickPasteFromSelection,
 			Style:             core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
 	}, nsgotest.Size(640, 300), nsgotest.Environment(primaryEnvironment(true, false)))
-	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:term-screen")) == 1 })
+	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:term-screen")) == 1 && ref.v != nil && ref.v.cols > 0 })
 	app.Post(func() {
 		scope.SetClipboard("from-regular")
 		scope.SetPrimarySelection("from-primary")
@@ -165,11 +166,16 @@ func TestMiddleClickPastesPrimarySelection(t *testing.T) {
 
 	// A program capturing the mouse takes middle click before the UI action.
 	term.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	app.WaitUntil(5*time.Second, func() bool { return term.Modes().MouseTracking && wheelCaptured(app.Find("id:term-screen")) })
 	app.Settle()
 	app.MouseDown("id:term-screen", core.MouseButtonMiddle)
 	app.MouseUp("id:term-screen", core.MouseButtonMiddle)
 	app.Settle()
-	got := conn.take()
+	const marker = "\x00middle-click-barrier\x00"
+	term.Send([]byte(marker))
+	var got string
+	app.WaitUntil(5*time.Second, func() bool { got += conn.take(); return strings.Contains(got, marker) })
+	got = strings.TrimSuffix(got, marker)
 	if !strings.Contains(got, "\x1b[<1;") || strings.Contains(got, "from-primary") {
 		t.Fatalf("middle click during mouse tracking = %q, want SGR middle-button report without paste", got)
 	}
@@ -177,17 +183,19 @@ func TestMiddleClickPastesPrimarySelection(t *testing.T) {
 	// Custom MouseReportingBypass yields middle click back to primary paste.
 	term2, conn2 := clipboardTerminal(t)
 	var scope2 *core.Scope
+	ref2 := &Ref{}
 	app2 := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		scope2 = cx
-		return View{Terminal: term2, TestID: "term", Label: "Terminal",
+		return View{Terminal: term2, Ref: ref2, TestID: "term", Label: "Terminal",
 			MiddleClickAction:    MiddleClickPasteFromSelection,
 			MouseReportingBypass: func(e core.MouseButtonEvent) bool { return e.Button == core.MouseButtonMiddle },
 			Style:                core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
 	}, nsgotest.Size(640, 300), nsgotest.Environment(primaryEnvironment(true, false)))
-	app2.WaitUntil(5*time.Second, func() bool { return len(app2.Query("id:term-screen")) == 1 })
+	app2.WaitUntil(5*time.Second, func() bool { return len(app2.Query("id:term-screen")) == 1 && ref2.v != nil && ref2.v.cols > 0 })
 	app2.Post(func() { scope2.SetPrimarySelection("bypassed-primary") })
 	app2.Settle()
 	term2.Feed([]byte("\x1b[?1000h\x1b[?1006h"))
+	app2.WaitUntil(5*time.Second, func() bool { return term2.Modes().MouseTracking && wheelCaptured(app2.Find("id:term-screen")) })
 	app2.Settle()
 	app2.MouseDown("id:term-screen", core.MouseButtonMiddle)
 	app2.MouseUp("id:term-screen", core.MouseButtonMiddle)
@@ -239,7 +247,7 @@ func TestPrimarySelectionUnavailable(t *testing.T) {
 			Keybinds:          []Keybind{{Key: "shift+insert", Action: PasteFromSelection}},
 			Style:             core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
 	}, nsgotest.Size(640, 300), nsgotest.Environment(primaryEnvironment(false, false)))
-	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:term-screen")) == 1 && ref.v.cols > 0 })
+	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("id:term-screen")) == 1 && ref.v != nil && ref.v.cols > 0 })
 	app.Post(func() {
 		scope.SetClipboard("regular")
 		scope.SetPrimarySelection("ignored")
