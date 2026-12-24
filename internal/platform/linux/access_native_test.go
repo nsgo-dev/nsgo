@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -66,9 +67,84 @@ func runAccessibilityProcess(t *testing.T, cmd *exec.Cmd) {
 
 const accessTestLabel = "NSGo selected and expanded regression"
 
-func probeAccessibilityStates(t *testing.T, want bool) {
+// TestUnselectedStatesReachATSPI checks that a tab that is not selected still says it can be, as aria-selected=false does.
+func TestUnselectedStatesReachATSPI(t *testing.T) {
+	if os.Getenv("NSGO_TEST_ACCESS_PROBE") != "" {
+		node, states, contains, _ := findAccessTestNode(t)
+		defer gObjectUnref(node)
+		// AtspiStateType's stable protocol value.
+		const selectable = 22
+		set := states(node)
+		defer gObjectUnref(set)
+		if contains(set, selectable) == 0 {
+			t.Fatal("AT-SPI does not say the unselected tab is selectable")
+		}
+		return
+	}
+	if os.Getenv("NSGO_TEST_ACCESS_PROCESS") != t.Name() {
+		cmd := exec.Command("dbus-run-session", "--", os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=45s")
+		cmd.Env = append(os.Environ(), "NSGO_TEST_ACCESS_PROCESS="+t.Name(), "GTK_A11Y=atspi")
+		runAccessibilityProcess(t, cmd)
+		return
+	}
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		cx.SetTitle("unselected-states")
+		return core.View{Role: core.RoleTab, Label: accessTestLabel, Selected: func() bool { return false }, OnPress: func(core.PressEvent) {},
+			Style: core.Style{Width: core.Pt(100), Height: core.Pt(100)}}
+	}, Options{Title: "unselected-states", Width: 150, Height: 150})
+	waitForTitle(t, w, "unselected-states")
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=15s")
+	cmd.Env = append(os.Environ(), "NSGO_TEST_ACCESS_PROBE=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Contains(string(out), "--- SKIP:") {
+		t.Skip(string(out))
+	}
+}
+
+// TestRangeWithoutAValueResetsIt checks that a range with no current value, such as an indeterminate progress bar, sets no value-now, as GtkProgressBar does while it pulses.
+func TestRangeWithoutAValueResetsIt(t *testing.T) {
+	var has func(uintptr, int32) bool
+	const title = "nsgo-indeterminate"
+	var set func(bool)
+	w := startTestWindow(t, func(cx *core.Scope) core.Node {
+		loading := core.NewSignal(cx, false)
+		set = func(v bool) { cx.Post(func() { loading.Set(v) }) }
+		cx.Effect(func() { cx.SetTitle(title + "|" + strconv.FormatBool(loading.Get())) })
+		return core.View{TestID: "bar", Role: core.RoleProgressBar, Label: "Loading",
+			AccessibilityValue: func() core.AccessibilityValue { return core.AccessibilityValue{Max: 1, Now: 0.5, NoNow: loading.Get()} }}
+	}, Options{Title: title, Width: 200, Height: 100})
+	waitForTitle(t, w, title+"|false")
+	if sym, err := purego.Dlsym(gtkLib, "gtk_test_accessible_has_property"); err == nil {
+		purego.RegisterFunc(&has, sym)
+	}
+	if has == nil || accEnums.propValueNow < 0 {
+		t.Skip("this GTK cannot say which properties an accessible has")
+	}
+	for _, noNow := range []bool{false, true, false} {
+		set(noNow)
+		waitForTitle(t, w, title+"|"+strconv.FormatBool(noNow))
+		w.onLoop(t, func() {
+			for _, v := range w.views {
+				if v == nil || v.viewProps().TestID != "bar" {
+					continue
+				}
+				if got := has(v.widget, accEnums.propValueNow); got == noNow {
+					t.Errorf("with NoNow %v the bar has a value-now: %v", noNow, got)
+				}
+				return
+			}
+			t.Error("no bar")
+		})
+	}
+}
+
+// findAccessTestNode waits for the view labelled accessTestLabel on the accessibility bus, as a screen reader finds it. The caller releases the node, and stays on the returned node's thread until the test ends.
+func findAccessTestNode(t *testing.T) (node uintptr, states func(uintptr) uintptr, contains func(uintptr, int32) int32, clear func(uintptr)) {
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
+	t.Cleanup(runtime.UnlockOSThread)
 	lib, err := purego.Dlopen("libatspi.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		t.Skip("needs libatspi: ", err)
@@ -78,9 +154,6 @@ func probeAccessibilityStates(t *testing.T, want bool) {
 	var name func(uintptr, *uintptr) uintptr
 	var count func(uintptr, *uintptr) int32
 	var child func(uintptr, int32, *uintptr) uintptr
-	var states func(uintptr) uintptr
-	var contains func(uintptr, int32) int32
-	var clear func(uintptr)
 	var retain func(uintptr) uintptr
 	purego.RegisterLibFunc(&init, lib, "atspi_init")
 	purego.RegisterLibFunc(&desktop, lib, "atspi_get_desktop")
@@ -120,7 +193,6 @@ func probeAccessibilityStates(t *testing.T, want bool) {
 		}
 		return 0
 	}
-	var node uintptr
 	for deadline := time.Now().Add(10 * time.Second); node == 0; time.Sleep(20 * time.Millisecond) {
 		root := desktop(0)
 		node = find(root, 0)
@@ -131,6 +203,11 @@ func probeAccessibilityStates(t *testing.T, want bool) {
 			t.Fatal("the labelled view did not appear on the AT-SPI bus")
 		}
 	}
+	return node, states, contains, clear
+}
+
+func probeAccessibilityStates(t *testing.T, want bool) {
+	node, states, contains, clear := findAccessTestNode(t)
 	defer gObjectUnref(node)
 	// AtspiStateType's stable protocol values.
 	const expandable, expanded, selected = 9, 10, 23

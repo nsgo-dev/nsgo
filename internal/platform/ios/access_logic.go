@@ -36,7 +36,7 @@ func spokenValue(p *driver.ViewProps) string {
 	switch {
 	case val.Text != "":
 		parts = append(parts, val.Text)
-	case val.IsRange():
+	case val.IsRange() && !val.NoNow:
 		parts = append(parts, fmt.Sprintf("%g%%", math.Round(float64((val.Now-val.Min)/(val.Max-val.Min)*100))))
 	}
 	return strings.Join(append(parts, spokenStates(p)...), ", ")

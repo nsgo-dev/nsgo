@@ -451,7 +451,7 @@ func writeViewPropsWithFeatures(w *writer, p *driver.ViewProps, sendScrollTarget
 	w.points(a.FailOffsetY)
 	// Accessibility beyond the role, label and states.
 	w.str(p.HelpText())
-	w.flags(p.Expandable, p.Expanded, p.ElementsHidden, p.Value.IsRange())
+	w.flags(p.Expandable, p.Expanded, p.ElementsHidden, p.Value.IsRange() && !p.Value.NoNow) // RangeInfo has no range without a value
 	w.byte(byte(p.Accessible))
 	w.byte(byte(p.LiveRegion))
 	w.float(p.Value.Min)

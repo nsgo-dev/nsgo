@@ -857,6 +857,15 @@ func accessibilityFollowsChangedProps(t *testing.T) {
 		t.Errorf("cleared value = %q, want nil", apple.GoString(got))
 	}
 
+	set(driver.ViewProps{Role: driver.RoleProgressBar, Label: "Loading", Value: driver.AccessibilityValue{Max: 10, Now: 4}})
+	if n, ok := number(); !ok || n != 4 {
+		t.Errorf("progress value = %d, %v; want 4", n, ok)
+	}
+	set(driver.ViewProps{Role: driver.RoleProgressBar, Label: "Loading", Value: driver.AccessibilityValue{Max: 10, NoNow: true}})
+	if n, ok := number(); ok {
+		t.Errorf("indeterminate progress value = %d, want none", n)
+	}
+
 	set(driver.ViewProps{Role: driver.RoleButton, Label: "More", ElementsHidden: true})
 	if !is("isAccessibilityHidden") || is("isAccessibilityElement") {
 		t.Error("a view hiding its elements is still shown")

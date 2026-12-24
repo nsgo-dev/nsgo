@@ -60,6 +60,18 @@ func TestEditorTraitsAndValue(t *testing.T) {
 	}
 }
 
+// TestRangeWithoutAValueSpeaksNone checks that a range with no current value, such as an indeterminate progress bar, reads no percentage.
+func TestRangeWithoutAValueSpeaksNone(t *testing.T) {
+	p := driver.ViewProps{Role: driver.RoleProgressBar, Value: driver.AccessibilityValue{Max: 1, NoNow: true}}
+	if got := spokenValue(&p); got != "" {
+		t.Errorf("indeterminate: spokenValue = %q, want none", got)
+	}
+	p.Value.NoNow = false
+	if got := spokenValue(&p); got != "0%" {
+		t.Errorf("at 0: spokenValue = %q, want 0%%", got)
+	}
+}
+
 func TestCanvasNodeSpokenValue(t *testing.T) {
 	for _, tc := range []struct {
 		name string

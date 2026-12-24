@@ -2960,7 +2960,7 @@ var liveRegions = [...]string{driver.LiveRegionPolite: "polite", driver.LiveRegi
 var orientations = [...]string{driver.AccessibilityHorizontal: "horizontal", driver.AccessibilityVertical: "vertical"}
 
 // actionKeys are the keys that perform a focused view's standard actions,
-// as ARIA's sliders and dialogs take them.
+// as ARIA's sliders and dialogs take them, without Control, Alt or Meta, whose shortcuts are the browser's and the app's.
 var actionKeys = map[string]string{
 	"ArrowUp": driver.ActionIncrement, "ArrowRight": driver.ActionIncrement,
 	"ArrowDown": driver.ActionDecrement, "ArrowLeft": driver.ActionDecrement,
@@ -3004,7 +3004,7 @@ func setViewProps(v *view, p *driver.ViewProps) {
 	}
 	checked := flag(p.Checked)
 	switch p.Role {
-	case driver.RoleCheckbox, driver.RoleSwitch, driver.RoleRadio:
+	case driver.RoleCheckbox, driver.RoleSwitch, driver.RoleRadio, driver.RoleMenuItemCheckbox, driver.RoleMenuItemRadio:
 		checked = strconv.FormatBool(p.Checked)
 		if p.Indeterminate {
 			checked = "mixed"
@@ -4370,7 +4370,7 @@ func (s *surface) keyDown(e js.Value) {
 		return
 	}
 	if name := actionKeys[k]; name != "" && v.el.Equal(el) && v.viewProps().HasAction(name) &&
-		v.events.Has(driver.EventAccessibilityAction) && !composingKey(e) {
+		v.events.Has(driver.EventAccessibilityAction) && !composingKey(e) && !keyModifiers(e).HoldsShortcut(false) {
 		e.Call("preventDefault")
 		e.Call("stopPropagation")
 		s.send(v, driver.Event{Kind: driver.EventAccessibilityAction, Text: name})

@@ -577,7 +577,8 @@ func (e *uiaElement) spec(v *view) uiaSpec {
 		}
 		s.invoke = s.invoke && p.Role != driver.RoleCheckbox && p.Role != driver.RoleSwitch
 	}
-	if p.Value.IsRange() {
+	// RangeValue has no range without a value: an indeterminate progress bar goes without the pattern, while an adjustable control keeps it for its steps.
+	if p.Value.IsRange() && (!p.Value.NoNow || p.HasAction(driver.ActionIncrement)) {
 		s.ranged, s.min, s.max, s.now = true, p.Value.Min, p.Value.Max, p.Value.Now
 	}
 	s.expandable, s.expanded = p.Expandable, p.Expanded

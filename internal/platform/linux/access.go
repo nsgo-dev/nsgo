@@ -379,7 +379,7 @@ type accessState struct {
 	multiSelectable               bool
 	orientation                   driver.AccessibilityOrientation
 	min, max, now                 float32
-	ranged                        bool
+	ranged, noNow                 bool
 	states                        [8]int8 // disabled, selected, checked, pressed, expanded, hidden, busy, invalid: -1 unset, 0, 1, 2 mixed
 	testID                        string
 	set                           bool
@@ -399,7 +399,7 @@ func (w *window) updateAccess(v *view) bool {
 	old := v.access
 	n := accessState{label: label, description: p.HelpText(), valueText: p.Value.Text, level: max(p.Level, 0), position: p.Position, multiSelectable: p.MultiSelectable, orientation: p.Orientation, set: true, testID: p.TestID}
 	if p.Value.IsRange() {
-		n.ranged, n.min, n.max, n.now = true, p.Value.Min, p.Value.Max, p.Value.Now
+		n.ranged, n.noNow, n.min, n.max, n.now = true, p.Value.NoNow, p.Value.Min, p.Value.Max, p.Value.Now
 	}
 	n.states = [8]int8{-1, -1, -1, -1, -1, -1, -1, -1}
 	bit := func(b bool) int8 {
@@ -409,8 +409,9 @@ func (w *window) updateAccess(v *view) bool {
 		return 0
 	}
 	n.states[0] = bit(p.Disabled)
-	if p.Selected {
-		n.states[1] = 1
+	// An item of a selectable collection, a tab or an option also says when it is not selected, as it could be.
+	if p.Selected || p.SelectionItem || p.Role == driver.RoleTab || p.Role == driver.RoleOption {
+		n.states[1] = bit(p.Selected)
 	}
 	checkable := p.Role == driver.RoleCheckbox || p.Role == driver.RoleSwitch || p.Role == driver.RoleRadio ||
 		p.Role == driver.RoleMenuItemCheckbox || p.Role == driver.RoleMenuItemRadio
@@ -494,14 +495,14 @@ func (w *window) updateAccess(v *view) bool {
 			}
 		}
 	}
-	if n.ranged != old.ranged || n.min != old.min || n.max != old.max || n.now != old.now {
+	if n.ranged != old.ranged || n.noNow != old.noNow || n.min != old.min || n.max != old.max || n.now != old.now {
 		props := [3]int32{accEnums.propValueMin, accEnums.propValueMax, accEnums.propValueNow}
 		vals := [3]float32{n.min, n.max, n.now}
 		for i, prop := range props {
 			if prop < 0 {
 				continue
 			}
-			if !n.ranged {
+			if !n.ranged || n.noNow && prop == accEnums.propValueNow {
 				gtkAccessibleResetProperty(acc, prop)
 				continue
 			}

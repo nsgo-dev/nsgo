@@ -7,6 +7,18 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// TestWatchRangeWithoutAValueSpeaksNone checks that a range with no current value, such as an indeterminate progress bar, reads no percentage.
+func TestWatchRangeWithoutAValueSpeaksNone(t *testing.T) {
+	p := driver.ViewProps{Role: driver.RoleProgressBar, Value: driver.AccessibilityValue{Max: 1, NoNow: true}}
+	if got := watchSpokenValue(&p); got != "" {
+		t.Errorf("indeterminate: value = %q, want none", got)
+	}
+	p.Value.NoNow = false
+	if got := watchSpokenValue(&p); got != "0%" {
+		t.Errorf("at 0: value = %q, want 0%%", got)
+	}
+}
+
 func TestWatchAccessVisibleLabelAndControl(t *testing.T) {
 	// A visible label (Text.LabelFor) has EventPress solely to forward
 	// activation, so LabelPress must prevent inferring a button trait while

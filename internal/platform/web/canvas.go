@@ -1155,6 +1155,9 @@ func (s *surface) canvasNodeKeyDown(e, el js.Value) bool {
 	if n.Disabled || composingKey(e) {
 		return true
 	}
+	if keyModifiers(e).HoldsShortcut(false) {
+		return false // a shortcut of the app or the browser
+	}
 	var action string
 	switch e.Get("key").String() {
 	case "ArrowUp", "ArrowRight":
