@@ -31,6 +31,7 @@ func TestLargeContinuousShapeDrawsThroughOneMask(t *testing.T) {
 		{"fill", func(sh *shape, snap uintptr) { sh.fill(snap, red) }},
 		{"border", func(sh *shape, snap uintptr) { sh.stroke(snap, 1, 2, blue, driver.BorderSolid) }},
 		{"dashed border", func(sh *shape, snap uintptr) { sh.stroke(snap, 2, 4, blue, driver.BorderDashed) }},
+		{"dotted border", func(sh *shape, snap uintptr) { sh.stroke(snap, 2, 4, blue, driver.BorderDotted) }},
 		{"clip", func(sh *shape, snap uintptr) {
 			sh.pushClip(snap)
 			c := rgba(red)
@@ -100,5 +101,74 @@ func TestSmallShapeKeepsPathsToGSK(t *testing.T) {
 	}
 	if len(shapeMasks.entries) != 0 {
 		t.Fatalf("masks = %d, want 0", len(shapeMasks.entries))
+	}
+}
+
+// TestLargeBorderSidesDrawThroughMasks checks that the sides of a border
+// that differ keep a mask each on a box longer than GSK's path cache, and
+// draw as their paths do.
+func TestLargeBorderSidesDrawThroughMasks(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	defer continuousPaths.clear(gskPathUnref)
+	defer shapeMasks.clear(gObjectUnref)
+
+	const w, h = 600, 400
+	red, blue := driver.RGB(0xff0000), driver.RGB(0x0000ff)
+	for _, tc := range []struct {
+		name       string
+		style      driver.BorderStyle
+		continuous bool
+		borders    driver.Edges
+		masks      int
+	}{
+		{"one side", driver.BorderSolid, true, driver.Edges{Bottom: 6}, 1},
+		{"every side", driver.BorderSolid, true, driver.Edges{Top: 2, Right: 4, Bottom: 6, Left: 8}, 4},
+		{"dashed", driver.BorderDashed, true, driver.Edges{Top: 2, Right: 4, Bottom: 6, Left: 8}, 4},
+		{"dotted, round corners", driver.BorderDotted, false, driver.Edges{Top: 4, Bottom: 8}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shapeMasks.clear(gObjectUnref)
+			s := driver.DefaultViewStyle
+			s.CornerRadius, s.ContinuousCorners = 24, tc.continuous
+			s.BorderStyle, s.Borders = tc.style, tc.borders
+			s.BorderColors = driver.EdgeColors{Top: red, Right: blue, Bottom: blue, Left: red}
+			render := func(scale float32) []byte {
+				sh := newShape(&s, w, h)
+				sh.scale = scale
+				snap := gtkSnapshotNew()
+				snapshotBorder(snap, &sh, &s)
+				node := gtkSnapshotFreeToNode(snap)
+				if node == 0 {
+					t.Fatal("no node")
+				}
+				defer gskRenderNodeUnref(node)
+				pix, _ := renderNodePixels(t, node, w, h)
+				return pix
+			}
+			masked := render(1)
+			render(1)
+			if n := len(shapeMasks.entries); n != tc.masks {
+				t.Fatalf("masks after two snapshots = %d, want %d", n, tc.masks)
+			}
+			path := render(0)
+			if len(masked) != len(path) || len(path) == 0 {
+				t.Fatalf("%d masked bytes and %d of paths", len(masked), len(path))
+			}
+			worst, off := 0, 0
+			for i := range masked {
+				diff := int(masked[i]) - int(path[i])
+				worst = max(worst, diff, -diff)
+				if diff != 0 {
+					off++
+				}
+			}
+			t.Logf("%d of %d bytes differ, by up to %d", off, len(path), worst)
+			// The part and the line round apart where both cut a pixel.
+			if worst > 3 {
+				t.Errorf("masked pixels differ from the paths' by up to %d", worst)
+			}
+		})
 	}
 }

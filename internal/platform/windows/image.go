@@ -611,11 +611,6 @@ func (w *window) fadeIn(v *view, s *imageSlot) {
 	})
 }
 
-func (w *window) imageBox(style *driver.ViewStyle, width, height float32) rectF {
-	bw := w.borderEdges(style)
-	return rectF{bw[3], bw[0], width - bw[1], height - bw[2]}
-}
-
 // imageHit uses the alpha of the source or placeholder at p, in the
 // same fitted rectangle and frame that drawImage uses.
 func (w *window) imageHit(v *view, size driver.Size, p driver.Point) bool {
@@ -623,7 +618,7 @@ func (w *window) imageHit(v *view, size driver.Size, p driver.Point) bool {
 	if driver.Painted(driver.KindView, style, 0, 0) {
 		return true
 	}
-	box := w.imageBox(style, float32(size.Width), float32(size.Height))
+	box := rectF{0, 0, float32(size.Width), float32(size.Height)}
 	if box.empty() || float32(p.X) < box.left || float32(p.X) >= box.right ||
 		float32(p.Y) < box.top || float32(p.Y) >= box.bottom {
 		return false

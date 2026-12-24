@@ -78,6 +78,7 @@ func viewCSS(v *view, parent *view) string {
 				images[i] = webstyle.Gradient(&e.Gradients[i], v.frame.Size)
 			}
 			c.add("background-image", strings.Join(images, ", "))
+			c.add("background-origin", "border-box")
 		}
 		if f := webstyle.Filter(e.BackdropFilters); f != "" {
 			c.add("backdrop-filter", f)

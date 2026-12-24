@@ -1193,6 +1193,7 @@ func facingAway(m driver.Matrix3D) bool {
 // and background, gradients and inset shadows, its content and children
 // (clipped to its shape when it clips), then its border and outline.
 func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
+	s = s.SnapBorders(float64(p.scale))
 	size := frameOf(v).Size
 	width, height := float32(size.Width), float32(size.Height)
 	b := newBox(s, width, height)
@@ -1268,7 +1269,7 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 	case driver.KindImage:
 		if own {
 			if draw, ok := winImageDraw.Get(); ok {
-				draw(p, v, s.TintColor, p.w.imageBox(s, width, height))
+				draw(p, v, s.TintColor, bounds)
 			}
 		}
 	case driver.KindCanvas:
@@ -1432,7 +1433,7 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 	}
 	if !own || !hasBorder {
 		// Nothing of its own meets the frame's areas, or no border.
-	} else if dashed := s.BorderStyle == driver.BorderDashed || s.BorderStyle == driver.BorderDotted; dashed || !simple {
+	} else if s.BorderStyle.Dashed() || !simple {
 		p.drawShapedBorder(s, &b)
 	} else {
 		p.drawBorder(s, width, height, radius)
@@ -1451,7 +1452,8 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 // drawShapedBorder draws a dashed or dotted border, or one around corners
 // a rounded rectangle cannot draw: a stroke along the middle of a uniform
 // border, else the ring between the box and its padding box, cut to each
-// side's part where their colors differ. Dashes take the widest side.
+// side's part where their colors differ. Dashed sides that differ are each a
+// stroke cut to its part.
 func (p *painter) drawShapedBorder(s *driver.ViewStyle, b *box) {
 	widths := p.w.borderEdges(s)
 	if widths == ([4]float32{}) || b.w <= 0 || b.h <= 0 {
@@ -1464,9 +1466,14 @@ func (p *painter) drawShapedBorder(s *driver.ViewStyle, b *box) {
 	}
 	uniform := widths[0] == widths[1] && widths[1] == widths[2] && widths[2] == widths[3] &&
 		colors[0] == colors[1] && colors[1] == colors[2] && colors[2] == colors[3]
-	if dashed := s.BorderStyle == driver.BorderDashed || s.BorderStyle == driver.BorderDotted; dashed || uniform {
-		w := max(widths[0], widths[1], widths[2], widths[3])
-		p.strokeBox(b, w/2, w, colors[0], s.BorderStyle)
+	if uniform {
+		p.strokeBox(b, widths[0]/2, widths[0], colors[0], s.BorderStyle)
+		return
+	}
+	if s.BorderStyle.Dashed() {
+		for _, side := range s.DashedSides(driver.Size{Width: driver.Points(b.w), Height: driver.Points(b.h)}) {
+			p.strokeSide(&side, s.BorderStyle)
+		}
 		return
 	}
 	edges := driver.Edges{Top: driver.Points(widths[0]), Right: driver.Points(widths[1]), Bottom: driver.Points(widths[2]),
@@ -1494,6 +1501,33 @@ func (p *painter) drawShapedBorder(s *driver.ViewStyle, b *box) {
 		p.fillGeometry(ring, colors[i])
 		p.pop()
 	}
+}
+
+// strokeSide draws one side of a dashed border, cut to its part of the box.
+func (p *painter) strokeSide(side *driver.BorderSide, style driver.BorderStyle) {
+	if side.Line == nil {
+		return
+	}
+	line := p.pathGeometry(d2dFillWinding, func(sink *comObject) {
+		addSegments(sink, side.Line)
+		sink.call(sinkEndFigure, d2dFigureOpen)
+	})
+	if line == nil {
+		return
+	}
+	defer line.release()
+	var part [4]pointF
+	for i, pt := range side.Part {
+		part[i] = pointF{float32(pt[0]), float32(pt[1])}
+	}
+	clip := p.polygon(part[:])
+	if clip == nil {
+		return
+	}
+	p.pushLayer(1, clip)
+	clip.release()
+	p.dc.callF(rtDrawGeometry, 0b100, line.ptr(), p.solid(side.Color).ptr(), f32(float32(side.Width)), p.dashes(style))
+	p.pop()
 }
 
 // drawIndicator paints a scroll bar's thumb while the scroll view moves,

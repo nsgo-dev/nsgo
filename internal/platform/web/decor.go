@@ -59,6 +59,8 @@ func decorCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, kind driver.Vi
 				images[i] = webstyle.Gradient(&e.Gradients[i], size)
 			}
 			c.add("background-image", strings.Join(images, ", "))
+			// The gradient spans the box, its border included.
+			c.add("background-origin", "border-box")
 		}
 	}
 	c.add("filter", webstyle.Filters(vs))

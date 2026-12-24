@@ -31,7 +31,7 @@ const (
 	zShadow  = -1030
 	zFill    = -1020
 	zInset   = -1000
-	zStroke  = 0
+	zStroke  = 500
 	zOutline = 1000
 )
 
@@ -58,8 +58,10 @@ type decor struct {
 	insets objc.ID
 	// clip and mask are the layer's masks, which d owns: the clip shape,
 	// and a gradient mask over it.
-	clip      objc.ID
-	stroke    objc.ID
+	clip   objc.ID
+	stroke objc.ID
+	// sides are a dashed border's sides where they differ, clockwise from the top.
+	sides     [4]objc.ID
 	outline   objc.ID
 	shadows   []objc.ID
 	gradients []objc.ID
@@ -342,6 +344,7 @@ func (d *decor) follow(at CGPoint) {
 	// The masks under the top one are in its coordinates.
 	m := d.topMask()
 	ls := append([]objc.ID{d.fill, d.cover, d.insets, d.stroke, d.outline, m}, d.gradients...)
+	ls = append(ls, d.sides[:]...)
 	for _, l := range d.shadows {
 		// Inset shadows in the holder move with it.
 		if l.Send(selSuperlayer) != d.insets {
@@ -831,23 +834,23 @@ func paintGradient(g objc.ID, p *driver.GradientPaint, w, h float64) {
 }
 
 // layoutStroke draws a dashed or dotted border, or a solid one around
-// shaped corners, as a stroke over the content.
+// shaped corners, as a stroke over the content. Sides that differ are rings
+// (setBorders) when solid and a stroke each when dashed.
 func (d *decor) layoutStroke(layer objc.ID, w, h float64, radii driver.Corners) {
 	vs := &d.vs
-	dashed := vs.BorderStyle == driver.BorderDashed || vs.BorderStyle == driver.BorderDotted
+	dashed := vs.BorderStyle.Dashed()
+	sides := vs.DashedSides(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
+	d.layoutSides(layer, sides, w, h)
 	width, color := vs.BorderWidth, vs.BorderColor
 	if rim, _, rimmed := vs.Rim(); rimmed {
 		color = rim
 	}
 	if vs.Borders != (driver.Edges{}) {
-		// Sides that differ are rings (setBorders); dashes take the
-		// widest side.
-		if !dashed {
+		if !dashed || sides != nil {
 			drop(&d.stroke)
 			return
 		}
-		b, c := vs.Borders, vs.BorderColors
-		width, color = max(b.Top, b.Right, b.Bottom, b.Left), c.Top
+		width, color = vs.Borders.Top, vs.BorderColors.Top
 	}
 	if width <= 0 || color&0xff == 0 || (!dashed && !d.shaped) {
 		drop(&d.stroke)
@@ -863,6 +866,44 @@ func (d *decor) layoutStroke(layer objc.ID, w, h float64, radii driver.Corners) 
 	strokeShape(d.stroke, w, h, radii, vs.ContinuousCorners, width, width/2, color, vs.BorderStyle)
 }
 
+// layoutSides draws the sides of a dashed border that differ, each a line
+// masked to its part of the box.
+func (d *decor) layoutSides(layer objc.ID, sides []driver.BorderSide, w, h float64) {
+	for i := range d.sides {
+		if sides == nil || sides[i].Line == nil {
+			drop(&d.sides[i])
+			continue
+		}
+		s := &sides[i]
+		if d.sides[i] == 0 {
+			d.sides[i] = newLayer(layer, "CAShapeLayer", zStroke)
+			mask := objc.ID(Class("CAShapeLayer")).Send(selNew)
+			d.sides[i].Send(selSetMask, mask)
+			mask.Send(selRelease)
+		}
+		l := d.sides[i]
+		box := CGRect{Size: CGSize{Width: w, Height: h}}
+		l.Send(selSetFrame, box)
+		line := cgPath(s.Line)
+		l.Send(selSetPath, line)
+		Release(line)
+		strokeLine(l, s.Width, s.Color, d.vs.BorderStyle)
+		mask := l.Send(selMask)
+		mask.Send(selSetFrame, box)
+		part := cgPathCreateMutable()
+		for j, p := range s.Part {
+			if j == 0 {
+				cgPathMoveToPoint(part, 0, p[0], p[1])
+			} else {
+				cgPathAddLineToPoint(part, 0, p[0], p[1])
+			}
+		}
+		cgPathCloseSubpath(part)
+		mask.Send(selSetPath, part)
+		Release(part)
+	}
+}
+
 // strokeShape makes shape layer l stroke a line of width in color along
 // the box inset by inset (outset when negative). The layer's frame holds
 // the line.
@@ -874,6 +915,12 @@ func strokeShape(l objc.ID, w, h float64, radii driver.Corners, continuous bool,
 	path := boxPath(pad+in, pad+in, w-2*in, h-2*in, radii.Inset(inset), continuous)
 	l.Send(selSetPath, path)
 	Release(path)
+	strokeLine(l, width, color, style)
+}
+
+// strokeLine makes shape layer l stroke its path in color, width wide,
+// dashed as style says.
+func strokeLine(l objc.ID, width driver.Points, color driver.Color, style driver.BorderStyle) {
 	l.Send(selSetFill, uintptr(0))
 	c := CGColor(color)
 	l.Send(selSetStrokeColor, c)
