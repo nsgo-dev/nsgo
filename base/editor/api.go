@@ -501,7 +501,7 @@ type Editor struct {
 	// string joins on every keystroke.
 	OnEdit func(EditEvent)
 	// Language is a language's name, alias, extension or file name ("go",
-	// "rs", "main.ts", "Dockerfile"): its comments, brackets, indentation
+	// "rs", "main.ts", "query.sql", "Dockerfile"): its comments, brackets, indentation
 	// and colors. Plain text without one.
 	Language string
 	// LanguageFunc replaces Language and updates highlighting and language

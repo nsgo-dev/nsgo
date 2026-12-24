@@ -61,6 +61,8 @@ var languages = []language{
 		pairs: cPairs, word: "$", tabSize: 2, lexer: "bash"},
 	{name: "ruby", aliases: []string{"rb"}, exts: []string{"rb"}, line: "#", brackets: cBrackets, pairs: cPairs,
 		indentAfter: []string{" do", "do"}, outdent: []string{"end"}, tabSize: 2, lexer: "ruby"},
+	{name: "sql", exts: []string{"sql"}, line: "--", block: [2]string{"/*", "*/"}, brackets: cBrackets,
+		pairs: append(cPairs, [2]string{"`", "`"}), tabSize: 2, lexer: "sql"},
 	{name: "dockerfile", files: []string{"dockerfile"}, line: "#", brackets: cBrackets, pairs: cPairs, tabSize: 4, lexer: "docker"},
 }
 

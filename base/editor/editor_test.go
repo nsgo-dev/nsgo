@@ -607,3 +607,49 @@ func TestRegexReplaceExpandsAgainstFullLine(t *testing.T) {
 		})
 	}
 }
+
+// TestSQLHasItsColorsAndRules picks SQL by its name and by a file's, colors it and takes its comments, pairs and indentation.
+func TestSQLHasItsColorsAndRules(t *testing.T) {
+	const line = "SELECT 'a', 42 -- note"
+	for _, name := range []string{"sql", "SQL", "query.sql", "db/001_init.SQL"} {
+		t.Run(name, func(t *testing.T) {
+			ref := &editor.Ref{}
+			app := nsgotest.Start(t, func(*core.Scope) core.Node {
+				return editor.Editor{Ref: ref, Label: "Code", Language: name, DefaultValue: line, Style: core.Style{Width: core.Pt(400), Height: core.Pt(100)}}
+			})
+			color := func(pattern string) core.Color { return app.SpanStyle("text:/" + pattern + "/ >> nth=0").Color }
+			app.WaitUntil(5*time.Second, func() bool { return color("SELECT") == core.RGB(0x8250df) })
+			for _, tc := range []struct {
+				text string
+				want core.Color
+			}{{"'a'", core.RGB(0x116329)}, {"42", core.RGB(0x953800)}, {"-- note", core.RGB(0x6e7781)}} {
+				if got := color(tc.text); got != tc.want {
+					t.Errorf("%s is %#x, want %#x", tc.text, got, tc.want)
+				}
+			}
+
+			ref.Run(editor.ToggleComment)
+			if got := ref.Value(); got != "-- "+line {
+				t.Fatalf("commented: %q", got)
+			}
+			ref.Run(editor.ToggleComment)
+			if got := ref.Value(); got != line {
+				t.Fatalf("uncommented: %q", got)
+			}
+			ref.Run(editor.Indent)
+			if got := ref.Value(); got != "  "+line {
+				t.Fatalf("indented: %q", got)
+			}
+
+			ref.Focus()
+			for _, pair := range []string{"()", "[]", "{}", "''", `""`, "``"} {
+				ref.SetValue("")
+				app.Settle()
+				app.Type("label:Code", pair[:1])
+				if got := ref.Value(); got != pair {
+					t.Errorf("typed %s: %q, want %q", pair[:1], got, pair)
+				}
+			}
+		})
+	}
+}
