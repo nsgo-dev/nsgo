@@ -23,14 +23,6 @@ Each of NSH's pull requests was compared with NSGo's `main` at `c67303ec0` (2026
 | Web | #6042, #6291, #5285, #5747, #6247, #6243, #6223, #6051, #6006, #5894, #5722, #5704, #5689, #5233, #5128, #5345, `web.md` | A pan yields to an inner scroll view that can still scroll, the live region clears what it read, selection changes avoid full-DOM scans, a back the browser animated leaves the page at once, a fill's backdrop picture scales with its `renderScale`, a faded scroll thumb holds no scroll range, hidden text sinks stay out of composited layers, the launch screen keeps a spinner until the app draws and keeps an error screen, a line's ascender counts its half-leading, alert and action sheet buttons meet contrast, a stalled side module download restarts, a key event reports AltGraph, a failed part loads again when the page is online, sharedBounds fade-out transitions keep their snapshot, measurement uses a contained root, and a web link host refuses empty subdomain labels; selection changes scope to the selected area, the launch screen hides on the first drawn frame, and `moveBefore` keeps an iframe's page on a restack now |
 | Builds and packages | #5609, #6154, #5216, #6308, #5848, #5872, #6002, #5935, `tooling.md` | `nsgo.yaml` takes an SVG app icon, macOS packages stay unsigned without `--sign`, provisioning profiles are read without importing signer certificates, step lines start with a capital letter, packaged outputs use safe file stems, `nsgo dev` takes paths to ignore, the web build loads its WOFF decoder only when a WOFF font loads, and web precompression writes `.br` and `.gz` in parallel; apps make a PNG from SVG with `image/svg` ([#4242](https://github.com/nsgo-dev/nsgo/issues/4242)), macOS signs ad hoc by default, and Brotli quality 8 and gzip best run one after the other now |
 
-## Remote push
-
-NSGo's own, beyond NSH's notifications: a server reaching the app ([remote push](architecture/remote-push.md), [#59](https://github.com/nsgo-dev/nsgo/issues/59)), waiting on its [open question](../ARCHITECTURE.md#open-questions).
-
-| Item | Reference | Done when |
-| --- | --- | --- |
-| Remote push notifications | APNs, Firebase Cloud Messaging, [#59](https://github.com/nsgo-dev/nsgo/issues/59) | An iOS app, a macOS app and an Android app register, report their token and receive a data push and a pressed notification's payload from APNs' sandbox or a test FCM project, through one provider-neutral `core` API |
-
 ## From NSGo's issues
 
 What NSGo's own issues ask for beyond NSH's releases, each issue where its design is discussed.
@@ -158,17 +150,6 @@ What package `widget` lacks of WidgetKit and ActivityKit, and of widgets and Liv
 | Configurations in use | `WidgetCenter.getCurrentConfigurations`, `AppWidgetManager.getAppWidgetIds` | The app learns which configurations placed widgets show, to publish only their timelines rather than one per option |
 | Configurable HarmonyOS cards | `formProvider`, [#1520](https://github.com/nsgo-dev/nsgo/issues/1520) | A card takes a configuration, as `widget.UpdateConfigured` and `widget.SetOptions` report `ErrUnsupported` there today |
 | Android widget symbols and timer fonts | [#1469](https://github.com/nsgo-dev/nsgo/issues/1469) | Cover SF Symbol names beyond the portable glyph subset and native chronometer weight/design/italic styling; Android renders shared timelines, layout, text, images, shapes, progress and native timers through App Widgets |
-
-## App Clips
-
-What `app_clip` lacks of App Clips ([tool](architecture/tool.md#app-clips)).
-
-| Item | Reference | Done when |
-| --- | --- | --- |
-| A clip on an iPhone | `startIOSDeviceClip`, [#1470](https://github.com/nsgo-dev/nsgo/issues/1470) | `nsgo dev -target ios -clip <url>` signs, installs and opens the clip on an iPhone with a paid team, and its QR code opens it through Local Experiences; it is written but unchecked, as only a personal team was at hand |
-| Getting the full app | `SKOverlay.AppClipConfiguration`, [#1472](https://github.com/nsgo-dev/nsgo/issues/1472) | `mobile.ShowAppClipOverlay` makes a scoped purego StoreKit request with scene/engine ownership and cleanup; native configuration and bridge tests cover it, while a real signed App Clip displaying its corresponding App Store offer still needs acceptance |
-| Handing data to the full app | App groups, [#1473](https://github.com/nsgo-dev/nsgo/issues/1473) | Explicit `apple.app_group` shares the clip’s and app’s data and storage; real App Clip replacement by an installed full app remains to be verified with matching App Clip and parent provisioning profiles |
-| Links into the full app | `applinks:`, `CFBundleURLTypes`, [#1474](https://github.com/nsgo-dev/nsgo/issues/1474) | Full iOS apps track scheme and universal-link invocations before mount and on later delivery, with explicit `app_links` hosts in Associated Domains; real scheme routing and native delegate regressions cover it, while signed device/AASA association remains to verify |
 
 ## Finish the existing platforms
 
