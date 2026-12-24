@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -229,7 +228,7 @@ func TestDialogOnCancel(t *testing.T) {
 				}{"swipe", func(app *nsgotest.App) { app.Pan("id:dialog", core.Point{Y: 60}, core.Point{Y: 200}) }, base.ReasonSwipe})
 			}
 			for _, try := range tries {
-				t.Run(fmt.Sprintf("%s keep=%v", try.name, keep), func(t *testing.T) {
+				t.Run(try.name+map[bool]string{true: ", kept open"}[keep], func(t *testing.T) {
 					var log []string
 					app, _ := start(t, e, func(cx *core.Scope) core.Node {
 						open := core.NewSignal(cx, true)
