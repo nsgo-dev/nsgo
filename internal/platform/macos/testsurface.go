@@ -106,6 +106,16 @@ func (t *testSurface) follow() {
 	}
 }
 
+// catchUp begins a step that gives input: like follow, and it applies the updates that wait for a display frame while something animates. The test has seen them in the model already, so its input must not meet the views of before.
+func (t *testSurface) catchUp() {
+	t.follow()
+	onMainSync(func() {
+		if !t.s.closed {
+			t.s.applyBatches(0, true)
+		}
+	})
+}
+
 func (t *testSurface) WindowSurface(id uint32) testhost.Surface {
 	var out *testSurface
 	onMainSync(func() {
@@ -227,7 +237,7 @@ func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Mod
 	if t.offscreen() && mods.Control {
 		return errors.New("macOS control-click is unavailable with -offscreen")
 	}
-	t.follow()
+	t.catchUp()
 	// The view the window's hit testing finds there: a press of another one starts a new click sequence.
 	var target any
 	onMainSync(func() {
@@ -322,7 +332,7 @@ func (t *testSurface) RightClick(at driver.Point) error {
 	if t.offscreen() {
 		return errors.New("macOS secondary clicks are unavailable with -offscreen")
 	}
-	t.follow()
+	t.catchUp()
 	t.mouse(evRightDown, at, 1)
 	t.mouse(evRightUp, at, 1)
 	return nil
@@ -342,7 +352,7 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 	if t.offscreen() && (button != driver.MouseButtonLeft || mods.Control) {
 		return errors.New("macOS -offscreen supports only primary clicks")
 	}
-	t.follow()
+	t.catchUp()
 	if button < driver.MouseButtonLeft || button > driver.MouseButtonForward {
 		return fmt.Errorf("unsupported mouse button %s", button)
 	}
@@ -441,7 +451,7 @@ func (t *testSurface) BlurWindow() error {
 
 // Drag rests where it lands, then moves 10 points a frame, as a hand.
 func (t *testSurface) Drag(path []driver.Point) error {
-	t.follow()
+	t.catchUp()
 	if len(path) == 0 {
 		return errors.New("an empty drag")
 	}
@@ -463,7 +473,7 @@ func (t *testSurface) Drag(path []driver.Point) error {
 // Pinch finds the native view under at and gives its gesture handler
 // the samples AppKit would read from a magnify event.
 func (t *testSurface) Pinch(at driver.Point, scales []float32) error {
-	t.follow()
+	t.catchUp()
 	if len(scales) == 0 {
 		return nil
 	}
@@ -556,7 +566,7 @@ func loadCG() {
 // Scroll is a trackpad gesture: it begins, moves 20 points at most every
 // 16 ms, and ends without momentum.
 func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
-	t.follow()
+	t.catchUp()
 	loadCG()
 	const pixel, scrollPhase, phaseBegan, phaseChanged, phaseEnded = 0, 99, 1, 2, 4
 	// A trackpad's deltas are continuous, in points.
@@ -602,7 +612,7 @@ func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error
 	if delta.X == 0 && delta.Y == 0 {
 		return nil
 	}
-	t.follow()
+	t.catchUp()
 	loadCG()
 	const line = 1 // kCGScrollEventUnitLine
 	linesX := testhost.WheelSteps(-delta.X, wheelLine)
@@ -707,7 +717,7 @@ func (t *testSurface) trackHover(at driver.Point) []objc.ID {
 
 // Hover moves the mouse over at: posted moves reach only the first responder, so the views under it hear what their tracking areas would report. Tracking areas fire whatever a press would hit, so the views under it are found from the deepest one that takes the pointer (hitAt), not from the pressable ancestor hitTest: gives a press: a view inside a button is entered with the button (#3039).
 func (t *testSurface) Hover(at driver.Point) error {
-	t.follow()
+	t.catchUp()
 	onMainSync(func() {
 		if t.s.testPointer != nil {
 			*t.s.testPointer = t.windowPoint(at)
@@ -874,7 +884,7 @@ func (t *testSurface) keyboard() error {
 
 // PrepareKeyboard implements testhost.KeyboardSurface. With the run's opt-in it activates the app and waits up to 2 seconds for it to be active with its window key: AppKit activates asynchronously, so the wait polls from the test goroutine rather than blocking the main thread. Without the opt-in it leaves the user's active app alone and does nothing.
 func (t *testSurface) PrepareKeyboard() error {
-	t.follow()
+	t.catchUp()
 	if !t.activates() || t.s.noActivate {
 		return nil
 	}
@@ -917,7 +927,7 @@ func (t *testSurface) FocusRefusal() error {
 }
 
 func (t *testSurface) Type(text string) error {
-	t.follow()
+	t.catchUp()
 	if err := t.keyboard(); err != nil {
 		return err
 	}
@@ -940,7 +950,7 @@ func (t *testSurface) Type(text string) error {
 // through NSTextInputClient: the field's editor shows it marked and
 // reports it, as it does a keyboard's composition.
 func (t *testSurface) Compose(text string) error {
-	t.follow()
+	t.catchUp()
 	if err := t.keyboard(); err != nil {
 		return err
 	}
@@ -964,7 +974,7 @@ func (t *testSurface) Compose(text string) error {
 // Commit inserts text over what is marked, which ends the composition, as
 // an input method commits.
 func (t *testSurface) Commit(text string) error {
-	t.follow()
+	t.catchUp()
 	if err := t.keyboard(); err != nil {
 		return err
 	}
@@ -982,7 +992,7 @@ func (t *testSurface) Commit(text string) error {
 }
 
 func (t *testSurface) Key(key string) error {
-	t.follow()
+	t.catchUp()
 	if err := t.keyboard(); err != nil {
 		return err
 	}
@@ -1050,7 +1060,7 @@ func (t *testSurface) KeyUp(key string) error { return t.hold(key, false) }
 
 // hold sends key, one key and not a chord, going down or coming up, with the modifiers KeyDown holds.
 func (t *testSurface) hold(key string, down bool) error {
-	t.follow()
+	t.catchUp()
 	if err := t.keyboard(); err != nil {
 		return err
 	}
@@ -1074,7 +1084,7 @@ func (t *testSurface) KeyCodeUp(code, name string) error { return t.holdCode(cod
 
 // holdCode is hold for a physical position: AppKit's key code is the position's, with the characters the current keyboard layout types there, as a real keyboard's key does, or else those of name, the US layout's key there. A modifier's position holds its own side.
 func (t *testSurface) holdCode(code, name string, down bool) error {
-	t.follow()
+	t.catchUp()
 	if err := t.keyboard(); err != nil {
 		return err
 	}
