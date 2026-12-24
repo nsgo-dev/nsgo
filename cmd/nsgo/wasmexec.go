@@ -22,7 +22,10 @@ const (
 )
 
 // wasmEnvKept are the variables a js/wasm test binary keeps whatever the run sets: those Go's runtime and packages read on js/wasm, the home and temporary directories, the locale, and go test's coverage directory.
-var wasmEnvKept = []string{"HOME", "TMPDIR", "TZ", "ZONEINFO", "LANG", "LC_ALL", "GODEBUG", "GOGC", "GOMEMLIMIT", "GOMAXPROCS", "GOTRACEBACK", "GOCOVERDIR"}
+var wasmEnvKept = []string{"HOME", "TMPDIR", "TZ", "ZONEINFO", "LANG", "LC_ALL", "GODEBUG", "GOGC", "GOMEMLIMIT", "GOTRACEBACK", "GOCOVERDIR"}
+
+// wasmEnvDropped are the variables a js/wasm test binary never gets, even when the run sets them: js/wasm has one thread, and a GOMAXPROCS above 1, which build hosts often export, has Go's runtime start another and throw "newosproc: not implemented" (#5916).
+var wasmEnvDropped = []string{"GOMAXPROCS"}
 
 // wasmTestExec returns go test's -exec flag that runs js/wasm test binaries through nsgo with a reduced environment, and the variables the go command needs for it, when goEnv's GOOS and GOARCH are js and wasm and args, the run's go test flags, pass no -exec of their own; nil otherwise. keep names the variables the run sets.
 func wasmTestExec(goEnv map[string]string, args, keep []string) (flags, env []string, err error) {
@@ -75,7 +78,7 @@ func quoteExecWord(path string) string {
 // wasmLauncherTools are the programs Go's launcher, go_js_wasm_exec, a bash script, runs.
 var wasmLauncherTools = []string{"bash", "dirname", "readlink", "node"}
 
-// wasmEnv is the environment a js/wasm test binary runs in, from env: wasmEnvKept, NSGO_ variables but the wrapper's own, the variables keep names, and a PATH holding only the folders of wasmLauncherTools, or env's PATH when one is not found.
+// wasmEnv is the environment a js/wasm test binary runs in, from env: wasmEnvKept, NSGO_ variables but the wrapper's own, the variables keep names but wasmEnvDropped, and a PATH holding only the folders of wasmLauncherTools, or env's PATH when one is not found.
 func wasmEnv(env, keep []string) []string {
 	var out []string
 	path := ""
@@ -85,7 +88,7 @@ func wasmEnv(env, keep []string) []string {
 		case !ok:
 		case name == "PATH":
 			path = value
-		case name == wasmExecLauncherEnv || name == wasmExecKeepEnv:
+		case name == wasmExecLauncherEnv || name == wasmExecKeepEnv, slices.Contains(wasmEnvDropped, name):
 		case slices.Contains(wasmEnvKept, name), strings.HasPrefix(name, "NSGO_"), slices.Contains(keep, name):
 			out = append(out, kv)
 		}

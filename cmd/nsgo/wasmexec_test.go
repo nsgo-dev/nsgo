@@ -58,9 +58,10 @@ func TestWasmEnvKeepsWhatGoAndTheRunNeed(t *testing.T) {
 	env := []string{
 		"PATH=/nowhere" + string(os.PathListSeparator) + bin, "HOME=/home/me", "TMPDIR=/tmp/x", "GODEBUG=x=1",
 		"SHELL_THEME=" + strings.Repeat("x", 9000), "GOOS=js", "NSGO_TEST_RESOURCES=/r", "RUN_VAR=1", "OTHER=2",
-		wasmExecLauncherEnv + "=/go/lib/wasm/go_js_wasm_exec", wasmExecKeepEnv + "=RUN_VAR",
+		wasmExecLauncherEnv + "=/go/lib/wasm/go_js_wasm_exec", wasmExecKeepEnv + "=RUN_VAR", "GOMAXPROCS=3",
 	}
-	got := wasmEnv(env, []string{"RUN_VAR", "GOOS"})
+	// js/wasm has one thread: a GOMAXPROCS the host exports, or the run sets, would crash the binary (#5916).
+	got := wasmEnv(env, []string{"RUN_VAR", "GOOS", "GOMAXPROCS"})
 	want := []string{"HOME=/home/me", "TMPDIR=/tmp/x", "GODEBUG=x=1", "GOOS=js", "NSGO_TEST_RESOURCES=/r", "RUN_VAR=1", "PATH=" + bin}
 	if !slices.Equal(got, want) {
 		t.Fatalf("wasmEnv = %q, want %q", got, want)
@@ -98,7 +99,7 @@ func TestWasmTestExecOnlyForJSWasmWithoutAnExecOfItsOwn(t *testing.T) {
 	}
 }
 
-// A js/wasm run starts under a large environment, which Go's wasm_exec.js refuses past 8 KiB, and its binary keeps the variables the run sets.
+// A js/wasm run starts under a large environment, which Go's wasm_exec.js refuses past 8 KiB, and a GOMAXPROCS above 1, which its one thread cannot honor (#5916), and its binary keeps the variables the run sets.
 func TestRunTestsStartsJSWasmUnderALargeEnvironment(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go test")
@@ -113,6 +114,7 @@ func TestRunTestsStartsJSWasmUnderALargeEnvironment(t *testing.T) {
 		"wasm_test.go": "package wasmenv\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestEnv(t *testing.T) {\n\tif os.Getenv(\"WASM_PROBE\") != \"set\" || os.Getenv(\"WASM_BIG\") != \"\" {\n\t\tt.Fatalf(\"probe %q, big %d bytes\", os.Getenv(\"WASM_PROBE\"), len(os.Getenv(\"WASM_BIG\")))\n\t}\n\tif err := os.WriteFile(os.Getenv(\"WASM_MARK\"), []byte(\"ok\"), 0o644); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
 	})
 	t.Setenv("WASM_BIG", strings.Repeat("x", 10000))
+	t.Setenv("GOMAXPROCS", "4")
 	// Go's launcher on PATH, where go test finds it, as Go's wasm docs set it up.
 	goroot, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
