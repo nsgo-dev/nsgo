@@ -441,7 +441,7 @@ func (v *rv) detailsView(b *block, look func() core.Style, class func() string, 
 		})
 	}
 	line := core.Style{Direction: core.Row, AlignItems: core.AlignStart}
-	summary := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}
+	summary := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	return core.View{Ref: b.ref, StyleFunc: look, ClassFunc: class, OnLayout: bump, Children: []core.Node{
 		core.View{Style: line, OnLayout: bump, Children: []core.Node{
 			v.detailsMarker(b),

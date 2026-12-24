@@ -501,9 +501,9 @@ func (v *rv) previewBlocks(cx *core.Scope, d *blockDrag) []core.Node {
 	}
 	first, _ := v.boxOf(d.blocks[0])
 	room := core.Style{MaxWidth: core.Pt(core.Points(d.width))}
-	// Tables, folds and lines take the room they are given.
+	// Tables and lines take the room they are given.
 	fills := func(t *NodeType) bool {
-		return tableRole(t) != "" || detailsRole(t) != "" || t.IsBlock() && t.IsLeaf() || v.p.NodeViews[t.Name] != nil && t.IsBlock()
+		return tableRole(t) != "" || t.IsBlock() && t.IsLeaf() || v.p.NodeViews[t.Name] != nil && t.IsBlock()
 	}
 	for _, b := range d.blocks {
 		wide := fills(b.typ)

@@ -257,14 +257,14 @@ func TestHandleCarriesBlocks(t *testing.T) {
 	}
 }
 
-// The preview is as wide as its text, and a fold, whose parts share the room
-// they are given, as wide as it was.
+// The preview is as wide as its text, but a table's as wide as it was.
 func TestHandlePreviewFitsWhatItShows(t *testing.T) {
 	for _, tc := range []struct {
 		html string
 		want core.Points
 	}{
-		{"<h1>o‸ne</h1><p>end</p>", 0}, {fold(false, "su‸m", "<p>in</p>") + "<p>end</p>", 420},
+		{"<h1>o‸ne</h1><p>end</p>", 0}, {fold(false, "su‸m", "<p>in</p>") + "<p>end</p>", 0},
+		{"<table><tbody><tr><td><p>c‸1</p></td><td><p>c2</p></td></tr></tbody></table><p>end</p>", 420},
 	} {
 		s := foldSession(t, tc.html)
 		app := startHandle(t, s, handleDesktop)

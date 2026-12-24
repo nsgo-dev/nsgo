@@ -204,7 +204,7 @@ func styles(cx *core.Scope) richeditor.Styles {
 		GapCursor:       core.Style{Background: c.Text},
 		DropCursor:      core.Style{Background: c.Accent},
 		DragSource:      core.Style{Opacity: core.Alpha(0.4)},
-		DragPreview:     core.Style{Padding: core.Symmetric(8, 12), CornerRadius: ui.RadiusControl, BorderWidth: 1}.Merge(ui.FinOf(cx).Menu().Style()),
+		DragPreview:     core.Style{Opacity: core.Alpha(0.7), Padding: core.Symmetric(8, 12), CornerRadius: ui.RadiusControl, BorderWidth: 1}.Merge(ui.FinOf(cx).Menu().Style()), // see-through, for the drop line under it
 		SelectedNode:    core.Style{OutlineWidth: 2, OutlineColor: c.Accent},
 		SelectedCell:    core.Style{Background: ui.Alpha(c.Accent, 0.18)},
 		SelectionHandle: core.Style{CornerRadius: 5, Background: c.Accent},
