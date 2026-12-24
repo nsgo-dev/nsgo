@@ -63,13 +63,12 @@ type Player struct {
 	// fill and stroke are the gradients painting, whose own transforms
 	// apply as they paint, and width the line width; saved and widths
 	// keep them for Restore.
-	fill, stroke           *driver.CanvasGradient
-	saved                  []*driver.CanvasGradient
-	width                  float64
-	widths                 []float64
-	tintSource, tintCanvas js.Value
-	tintColor              driver.Color
-	tintColorSpace         driver.ImageColorSpace
+	fill, stroke *driver.CanvasGradient
+	saved        []*driver.CanvasGradient
+	width        float64
+	widths       []float64
+	// tints keeps the tinted copies of offscreen drawings for this play only (tintsOf).
+	tints tintCache
 	// lang is the language the text ops gave the context.
 	lang canvaslang.Lang
 }
@@ -370,7 +369,7 @@ func (p *Player) image(op *driver.DrawOp) {
 		return
 	}
 	if tinted {
-		img = p.tintedImage(img, int(nw), int(nh), op.Color, effSrc.ColorSpace)
+		img = p.tintedImage(p.tintsOf(effSrc), img, int(nw), int(nh), op.Color, effSrc.ColorSpace)
 		if !img.Truthy() {
 			return
 		}
@@ -388,11 +387,10 @@ func (p *Player) image(op *driver.DrawOp) {
 	p.Ctx.Call("drawImage", img, f(op.X1)*k, f(op.Y1)*k, f(op.X2)*k, f(op.Y2)*k, f(op.X), f(op.Y), w, h)
 }
 
-// tintedImage multiplies source pixels in their own canvas, then draws
-// through the player's current transform, clip and composition state.
-func (p *Player) tintedImage(img js.Value, w, h int, tint driver.Color, cs driver.ImageColorSpace) (canvas js.Value) {
-	if p.tintCanvas.Truthy() && p.tintSource.Equal(img) && p.tintColor == tint && p.tintColorSpace == cs {
-		return p.tintCanvas
+// tintedImage returns img multiplied by tint in a canvas of its own, which the caller draws through the player's current transform, clip and composition state, and keeps the copy in cache for the draws after it.
+func (p *Player) tintedImage(cache *tintCache, img js.Value, w, h int, tint driver.Color, cs driver.ImageColorSpace) (canvas js.Value) {
+	if kept := cache.get(img, w, h, tint, cs); kept.Truthy() {
+		return kept
 	}
 	// A browser raises a JS exception if a source denies pixel access.
 	defer func() {
@@ -423,7 +421,7 @@ func (p *Player) tintedImage(img js.Value, w, h int, tint driver.Color, cs drive
 	driver.TintImagePixels(pixels, pixels, tint, false, false)
 	js.CopyBytesToJS(buf, pixels)
 	ctx.Call("putImageData", data, 0, 0)
-	p.tintSource, p.tintCanvas, p.tintColor, p.tintColorSpace = img, scratch, tint, cs
+	cache.put(img, scratch, w, h, tint, cs)
 	return scratch
 }
 

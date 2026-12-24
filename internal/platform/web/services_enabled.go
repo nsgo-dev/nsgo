@@ -20,6 +20,8 @@ var (
 	webImageTrim          driver.Service[func(*surface)]
 	webCanvasImages       driver.Service[func(*surface, *view) func(driver.ImageSource, bool) (js.Value, float64, bool)]
 	webCanvasTextures     driver.Service[func(*surface, *view) func(driver.ImageSource) canvasmesh.Texture]
+	webTintRelease        driver.Service[func(js.Value)]
+	webTintClear          driver.Service[func()]
 	webRenderDrawings     driver.Service[func(*surface, uint32, *driver.RenderDrawingRequest)]
 	webOffscreenCanvas    driver.Service[func(*surface, *driver.OffscreenCanvas, *view) (js.Value, float64, bool)]
 	webReleaseOffscreens  driver.Service[func(*surface, uint64)]
@@ -61,6 +63,20 @@ func (*surface) EnableImages() {
 	webImageTrim.Enable((*surface).trimImageCaches)
 }
 
+// releaseTints frees the tinted copies canvases keep of img, which the surface lets go (canvas2d.ReleaseTints).
+func releaseTints(img js.Value) {
+	if release, ok := webTintRelease.Get(); ok && img.Truthy() {
+		release(img)
+	}
+}
+
+// clearTints frees every tinted copy canvases keep (canvas2d.ClearTints).
+func clearTints() {
+	if fn, ok := webTintClear.Get(); ok {
+		fn()
+	}
+}
+
 // EnableImageSizes implements driver.ImageSizeEnabler.
 func (*surface) EnableImageSizes() { webImageSizes.Enable((*surface).imageInfo) }
 
@@ -68,6 +84,8 @@ func (*surface) EnableImageSizes() { webImageSizes.Enable((*surface).imageInfo) 
 func (*surface) EnableCanvasImages() {
 	canvas2d.EnableImages()
 	webCanvasImages.Enable((*surface).canvasImageResolver)
+	webTintRelease.Enable(canvas2d.ReleaseTints)
+	webTintClear.Enable(canvas2d.ClearTints)
 	webImageKeep.Enable((*surface).keepCanvasImage)
 	webImageRelease.Enable((*surface).releaseCanvasImage)
 	webImageLimit.Enable((*surface).setImageCacheLimit)

@@ -160,6 +160,7 @@ func (s *surface) trimCanvasFrames(frames, pixels int) {
 	for len(s.canvasFrames) > 0 && s.canvasFrames[0].used <= s.canvasFrameLastPass &&
 		(len(s.canvasFrames)+frames > maxCanvasFrames || s.canvasFramePixels+pixels > maxCanvasFramePixels) {
 		s.canvasFramePixels -= pixelCount(s.canvasFrames[0].pixels)
+		releaseTints(s.canvasFrames[0].image.img)
 		s.canvasFrames = slices.Delete(s.canvasFrames, 0, 1)
 	}
 }

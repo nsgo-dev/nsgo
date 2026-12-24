@@ -143,6 +143,7 @@ func (im *renderWebImage) releaseListeners() {
 
 func (im *renderWebImage) release() {
 	im.releaseListeners()
+	releaseTints(im.img)
 	if im.img.Truthy() {
 		im.img.Call("removeAttribute", "src")
 	}

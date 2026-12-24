@@ -3722,6 +3722,7 @@ func (s *surface) closeResources() {
 	s.offscreenRendering = nil
 	s.canvasFrames = nil
 	s.canvasFramePixels = 0
+	clearTints()
 	if s.measure.Truthy() && s.measure.Get("remove").Type() == js.TypeFunction {
 		s.measure.Call("remove")
 	}

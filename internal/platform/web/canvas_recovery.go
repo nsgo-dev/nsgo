@@ -37,6 +37,8 @@ func (s *surface) listenCanvasRecovery(ls *listeners) {
 func (s *surface) restoreCanvases() {
 	s.canvasFrames, s.canvasFramePixels = nil, 0
 	s.canvasRasters.Clear()
+	// The tinted copies are detached canvases as well.
+	clearTints()
 	for _, e := range s.offscreen {
 		e.version = 0
 	}

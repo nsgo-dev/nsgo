@@ -726,6 +726,7 @@ func (im *canvasImage) release() {
 		return
 	}
 	im.releaseListeners()
+	releaseTints(im.img)
 	if im.img.Truthy() {
 		im.img.Call("removeAttribute", "src")
 	}

@@ -17,6 +17,7 @@ var (
 	mpImageKeep      driver.Service[func(*surface, string)]
 	mpImageRelease   driver.Service[func(*surface, string)]
 	mpImageLimit     driver.Service[func(*surface, int64)]
+	mpTintRelease    driver.Service[func(js.Value)]
 	mpImageSizes     driver.Service[func(*surface, *driver.MountItem)]
 	mpFilePickers    driver.Service[func(*surface, *driver.MountItem)]
 	mpCameras        driver.Service[func(*surface, *driver.MountItem)]
@@ -35,9 +36,17 @@ func (*surface) EnableImages() {
 func (*surface) EnableCanvasImages() {
 	canvas2d.EnableImages()
 	mpCanvasImages.Enable((*surface).canvasImageResolver)
+	mpTintRelease.Enable(canvas2d.ReleaseTints)
 	mpImageKeep.Enable(func(s *surface, key string) { s.images.keep(key) })
 	mpImageRelease.Enable(func(s *surface, key string) { s.images.release(key) })
 	mpImageLimit.Enable(func(s *surface, n int64) { s.images.setLimit(n) })
+}
+
+// releaseTints frees the tinted copies canvases keep of img, which the surface lets go (canvas2d.ReleaseTints).
+func releaseTints(img js.Value) {
+	if release, ok := mpTintRelease.Get(); ok && img.Truthy() {
+		release(img)
+	}
 }
 
 // EnableCanvasVertices implements driver.CanvasVerticesEnabler.

@@ -663,6 +663,7 @@ func (s *surface) canvasPixelFrame(pixels *image.RGBA) js.Value {
 	}
 	for len(s.pixelFrames) > 0 && (len(s.pixelFrames) >= 8 || s.pixelCount+w*h > 1<<23) {
 		s.pixelCount -= len(s.pixelFrames[0].pixels.Pix) / 4
+		releaseTints(s.pixelFrames[0].canvas)
 		s.pixelFrames = slices.Delete(s.pixelFrames, 0, 1)
 	}
 	s.pixelCount += w * h
@@ -709,6 +710,7 @@ func (im *canvasImage) release() {
 		im.onerror.Release()
 		im.onerror = js.Func{}
 	}
+	releaseTints(im.img)
 	if im.img.Truthy() {
 		im.img.Set("onload", js.Null())
 		im.img.Set("onerror", js.Null())

@@ -76,7 +76,7 @@ func (p *Player) atlas(op *driver.DrawOp) {
 		if tintIdx == nil {
 			tintIdx = map[driver.Color]uint32{}
 		}
-		tinted := p.tintedImage(img, nw, nh, rgb, effSrc.ColorSpace)
+		tinted := p.tintedImage(p.tintsOf(effSrc), img, nw, nh, rgb, effSrc.ColorSpace)
 		if !tinted.Truthy() {
 			tintIdx[rgb] = ^uint32(0)
 			return 0, false
