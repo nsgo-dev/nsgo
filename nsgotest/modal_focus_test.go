@@ -10,7 +10,7 @@ import (
 
 // A dialog opened from a focused button gives the focus back to it as it closes, on the desktops, the web and iOS, as their backends do.
 func TestModalGivesTheFocusBack(t *testing.T) {
-	for _, os := range []driver.OS{driver.OSMacOS, driver.OSWindows, driver.OSLinux, driver.OSWeb, driver.OSIOS} {
+	for _, os := range []driver.OS{driver.OSMacOS, driver.OSWindows, driver.OSLinux, driver.OSWeb, driver.OSIOS, driver.OSAndroid} {
 		t.Run(string(os), func(t *testing.T) {
 			var open *core.Signal[bool]
 			var opener, closer core.Ref
@@ -205,33 +205,5 @@ func TestModalClosedUnderAnotherHandsItsFocusOn(t *testing.T) {
 	app.Advance(0)
 	if !app.Find("id:opener").Focused {
 		t.Fatalf("closing the second dialog did not give the focus back to the page\n%s", app.Dump())
-	}
-}
-
-// Android's host takes the focus itself as a focused view leaves the tree, so no view gets it back.
-func TestModalGivesNoFocusBackOnAndroid(t *testing.T) {
-	var open *core.Signal[bool]
-	var opener, closer core.Ref
-	app := Start(t, func(cx *core.Scope) core.Node {
-		open = core.NewSignal(cx, false)
-		return core.View{Children: []core.Node{
-			base.Button{TestID: "opener", Ref: &opener, Children: []core.Node{core.Text{Content: "Open"}}, OnPress: func(core.PressEvent) { open.Set(true) }},
-			core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
-				return base.Dialog{Open: func() bool { return true }, Label: "Paused", Children: []core.Node{
-					base.Button{TestID: "close", Ref: &closer, Children: []core.Node{core.Text{Content: "Close"}}, OnPress: func(core.PressEvent) { open.Set(false) }},
-				}}
-			}},
-		}}
-	}, Environment(driver.Environment{OS: driver.OSAndroid}))
-	app.Post(func() { opener.Focus() })
-	app.Settle()
-	app.Post(func() { open.Set(true) })
-	app.Settle()
-	app.Post(func() { closer.Focus() })
-	app.Settle()
-	app.Press("id:close")
-	app.Advance(0)
-	if app.Find("id:opener").Focused {
-		t.Fatalf("the opener took the focus back on Android\n%s", app.Dump())
 	}
 }

@@ -5196,11 +5196,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         batchActiveChanged.clear();
         batchAnnounced.clear();
         if (typing != null && nodes.get(typing.id) != typing) hideOrphanedKeyboard();
-        // A control hidden, disabled or covered by a modal no longer holds keys.
-        View focused = findFocus();
-        Node focusedNode = focused == null ? null : byView.get(focused);
-        if (focusedNode != null && focusedNode.field == null
-                && (!focusStop(focusedNode) || !inFocusScope(focused))) requestFocus();
+        checkFocus();
         // Bindings and values change in batches too.
         applyAnimated();
         setKeepScreenOn((primary != null || attached) && !displayHolds.isEmpty());
@@ -5555,6 +5551,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             }
             case Protocol.ITEM_FOCUS:
+                coverFocus(n);
                 focusNode(n);
                 break;
             case Protocol.ITEM_BLUR:
@@ -7131,7 +7128,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private void applyFocus(Node n) {
-        if (n == null || nodes.get(n.id) != n) return;
+        if (n == null || nodes.get(n.id) != n || coveredByModal(n.view)) return;
         if (n.field != null && n.field.requestFocus()) {
             EditText field = n.field;
             field.post(() -> ime.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT));
@@ -8173,19 +8170,81 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (modal != null) return modal;
             }
         }
-        return view instanceof Layer ? view : null;
+        // One fading out after it left the tree bounds nothing.
+        return view instanceof Layer && byView.containsKey(view) ? view : null;
     }
 
     private boolean inFocusScope(View view) {
-        if (!view.isShown()) return false;
-        View modal = focusModal(rootView);
-        if (modal == null) return true;
-        for (View v = view; v != null; ) {
-            if (v == modal) return true;
-            android.view.ViewParent parent = v.getParent();
-            v = parent instanceof View ? (View) parent : null;
+        return view.isShown() && !coveredByModal(view);
+    }
+
+    /** Whether view is under the newest visible modal: neither in it nor above it. */
+    private boolean coveredByModal(View view) {
+        // Most batches have no modal: find that out without walking the views.
+        boolean any = false;
+        for (int i = 0; i < nodes.size() && !any; i++) any = nodes.valueAt(i).view instanceof Layer;
+        View modal = any ? focusModal(rootView) : null;
+        return modal != null && !isIn(view, modal) && !isAbove(view, modal);
+    }
+
+    /**
+     * Whether view shows above modal though it is not in it, as a sheet the page opens over a dialog and a Topmost
+     * overlay do: where their paths to the root part, view's branch comes after modal's.
+     */
+    private static boolean isAbove(View view, View modal) {
+        for (View m = modal; m.getParent() instanceof ViewGroup; m = (View) m.getParent()) {
+            ViewGroup up = (ViewGroup) m.getParent();
+            for (View v = view; v != null && v != m; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+                if (v.getParent() == up) return up.indexOfChild(v) > up.indexOfChild(m);
+            }
         }
         return false;
+    }
+
+    /** The fields and controls modals covered while they had the keyboard focus, oldest first. */
+    private final ArrayList<Node> covered = new ArrayList<>();
+
+    /** Whether n may hold the keyboard focus whatever modal shows. */
+    private boolean keyboardStop(Node n) {
+        return nodes.get(n.id) == n && n.view.isShown() && (n.field != null ? n.field.isEnabled() : focusStop(n));
+    }
+
+    /**
+     * Gives the focus of a field or control hidden, disabled or covered by a modal to the host, so the keys and the
+     * software keyboard no longer reach it, and keeps one a modal covers to get it back. A batch runs it before its
+     * focus requests, so a modal that focuses its own field as it comes still gives the focus back to what it covered. The
+     * software keyboard stays up when next, the node about to take the focus, is a field that may.
+     */
+    private void coverFocus(Node next) {
+        View focused = findFocus();
+        Node n = focused == null ? null : focusedInput != null && focusedInput.field == focused ? focusedInput : byView.get(focused);
+        if (n == null) return;
+        boolean stop = keyboardStop(n);
+        if (stop && !coveredByModal(n.view)) return;
+        if (n.field == null || next != null && next.field != null && !coveredByModal(next.view)) requestFocus();
+        else blurInput(n.field);
+        if (stop) covered.add(n);
+    }
+
+    /**
+     * Runs once a batch is in: covered nodes that went, hid or stopped being stops are forgotten, and those a closed
+     * modal uncovered get the focus back if the host has it, the newest first, so modals closing one after another each
+     * give back what they covered. A field gets it without the software keyboard, as after an Android dialog.
+     */
+    private void checkFocus() {
+        coverFocus(null);
+        covered.removeIf(n -> !keyboardStop(n));
+        for (int i = covered.size() - 1; i >= 0 && !coveredByModal(covered.get(i).view); i--) {
+            Node n = covered.remove(i);
+            View focused = findFocus();
+            if (focused != null && focused != this || pendingFocusView != null) continue;
+            if (n.field != null) {
+                n.field.requestFocus();
+            } else {
+                n.view.setFocusableInTouchMode(true);
+                if (!n.view.requestFocus()) n.view.setFocusableInTouchMode(false);
+            }
+        }
     }
 
     /** Native focus is reported independently of presses; touching a control still focuses no view. */

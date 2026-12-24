@@ -2,6 +2,7 @@ package keys_test
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,6 +171,130 @@ func TestAndroidHardwareTabKeepsNativeTraversal(t *testing.T) {
 	app.Key("tab")
 	if !app.Find("id:second").Focused {
 		t.Fatal("a consumed Tab reached native focus traversal")
+	}
+}
+
+// TestAndroidHardwareKeysStayInTheNewestModal holds a modal to take the focus, and so the keys, from the field or control it covers, and to give it back as it goes although its own stop had it.
+func TestAndroidHardwareKeysStayInTheNewestModal(t *testing.T) {
+	if nsgotest.Target() != "android" {
+		t.Skip("checks Android's native focus under a modal")
+	}
+	var open *core.Signal[bool]
+	var inside core.Ref
+	refs := map[string]*core.Ref{"field": new(core.Ref), "control": new(core.Ref)}
+	var presses atomic.Int32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, false)
+		size := core.Style{Width: core.Pt(220), Height: core.Pt(50)}
+		return core.View{Children: []core.Node{
+			core.Input{TestID: "field", Ref: refs["field"], Style: size},
+			core.View{TestID: "control", Ref: refs["control"], Style: size, OnPress: func(core.PressEvent) { presses.Add(1) }},
+			core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+				return core.Modal{Children: []core.Node{core.View{TestID: "inside", Ref: &inside, Style: size, OnPress: func(core.PressEvent) {}}}}
+			}},
+		}}
+	})
+	focused := func(id string) func() bool {
+		return func() bool { return app.Exists("id:"+id) && app.Find("id:"+id).Focused }
+	}
+	set := func(on bool) {
+		app.Post(func() { open.Set(on) })
+		app.Settle()
+	}
+	for _, id := range []string{"field", "control"} {
+		app.Post(refs[id].Focus)
+		app.WaitUntil(5*time.Second, focused(id))
+		set(true)
+		if focused(id)() {
+			t.Errorf("the %s kept the focus under the modal", id)
+		}
+		app.Key("a")
+		app.Key("enter")
+		app.Post(refs[id].Focus)
+		app.Settle()
+		if focused(id)() {
+			t.Errorf("Ref.Focus reached the %s under the modal", id)
+		}
+		app.Post(inside.Focus)
+		app.WaitUntil(5*time.Second, focused("inside"))
+		set(false)
+		if !focused(id)() {
+			t.Errorf("the %s did not get the focus back after the modal\n%s", id, app.Dump())
+		}
+	}
+	if text := app.Find("id:field").Text; text != "" || presses.Load() != 0 {
+		t.Errorf("under the modal the field took %q and the control %d presses", text, presses.Load())
+	}
+}
+
+// TestAndroidHardwareKeysReachWhatIsAboveAModal holds the field and the control of an overlay above a modal, one the page opened after it or a Topmost one, to take the focus and keep it, and the keys, as the app goes on rendering.
+func TestAndroidHardwareKeysReachWhatIsAboveAModal(t *testing.T) {
+	if nsgotest.Target() != "android" {
+		t.Skip("checks Android's native focus over a modal")
+	}
+	var ticks *core.Signal[int]
+	var modal, over *core.Signal[bool]
+	refs := map[string]*core.Ref{}
+	for _, id := range []string{"later field", "later control", "topmost field", "topmost control", "page"} {
+		refs[id] = new(core.Ref)
+	}
+	var presses atomic.Int32
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ticks, modal, over = core.NewSignal(cx, 0), core.NewSignal(cx, false), core.NewSignal(cx, false)
+		size := core.Style{Width: core.Pt(150), Height: core.Pt(50)}
+		overlay := func(name string, topmost bool, top core.Points) core.Node {
+			return core.Overlay{Topmost: topmost, Style: core.Style{Top: core.Pt(top)}, Children: []core.Node{
+				core.Input{TestID: name + " field", Ref: refs[name+" field"], Style: size},
+				core.View{TestID: name + " control", Ref: refs[name+" control"], Style: size, OnPress: func(core.PressEvent) { presses.Add(1) }},
+			}}
+		}
+		return core.View{Children: []core.Node{
+			core.Input{TestID: "page", Ref: refs["page"], Style: size},
+			core.Text{ContentFunc: func() string { return strconv.Itoa(ticks.Get()) }},
+			overlay("topmost", true, 300),
+			core.Show{When: modal.Get, Then: func(*core.Scope) core.Node { return core.Modal{Children: []core.Node{core.Text{Content: "Modal"}}} }},
+			core.Show{When: over.Get, Then: func(*core.Scope) core.Node { return overlay("later", false, 100) }},
+		}}
+	})
+	for _, open := range []*core.Signal[bool]{modal, over} {
+		app.Post(func() { open.Set(true) })
+		app.Settle()
+	}
+	focused := func(id string) bool { return app.Find("id:" + id).Focused }
+	// keeps focuses id and holds it to have the focus after several batches.
+	keeps := func(id string) bool {
+		app.Post(refs[id].Focus)
+		app.Settle()
+		for range 3 {
+			app.Post(func() { ticks.Update(func(n int) int { return n + 1 }) })
+			app.Settle()
+		}
+		if !focused(id) {
+			t.Errorf("the %s above the modal does not keep the focus", id)
+		}
+		return focused(id)
+	}
+	for _, name := range []string{"later", "topmost"} {
+		field := name + " field"
+		app.Type("id:"+field, "a")
+		if keeps(field) {
+			app.Key("b")
+			app.Settle()
+			if text := app.Find("id:" + field).Text; text != "ab" {
+				t.Errorf("the %s took %q, want ab", field, text)
+			}
+		}
+		if keeps(name + " control") {
+			app.Key("enter")
+			if n := presses.Swap(0); n != 1 {
+				t.Errorf("Return pressed the %s control %d times, want 1", name, n)
+			}
+		}
+	}
+	app.Post(refs["page"].Focus)
+	app.Settle()
+	if focused("page") {
+		t.Error("Ref.Focus reached the field under the modal")
 	}
 }
 

@@ -72,3 +72,59 @@ func TestReplacingFocusedInputKeepsKeyboard(t *testing.T) {
 		}
 	}
 }
+
+// A dialog whose field takes the focus from the page's keeps the keyboard up. Closing it while its field is being typed into hides the keyboard and gives the focus back to the field it covered, which does not open the keyboard again.
+func TestIMEStaysHiddenAsAModalGivesTheFocusBack(t *testing.T) {
+	var open *core.Signal[bool]
+	var covered atomic.Uint32
+	var page, dialog atomic.Bool
+	var typed atomic.Value
+	input := func(focused *atomic.Bool, onChange func(string)) core.Node {
+		return core.Input{AutoFocus: true, OnChange: onChange, OnFocus: func() { focused.Store(true) }, OnBlur: func() { focused.Store(false) },
+			Style: core.Style{Width: core.Pt(240), Height: core.Pt(48)}}
+	}
+	opened, err := testhost.Current().Open(func(cx *core.Scope) core.Node {
+		open = core.NewSignal(cx, false)
+		cx.Effect(func() { covered.Store(math.Float32bits(float32(cx.Env().KeyboardHeight()))) })
+		return core.View{Children: []core.Node{
+			input(&page, nil),
+			core.Show{When: open.Get, Then: func(*core.Scope) core.Node {
+				return core.Modal{Children: []core.Node{input(&dialog, func(s string) { typed.Store(s) })}}
+			}},
+		}}
+	}, testhost.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := opened.(*testSurface)
+	height := func() float32 { return math.Float32frombits(covered.Load()) }
+	if !waitKeyboard(func() bool { return page.Load() && height() > 0 }) {
+		t.Skip("the device shows no software keyboard")
+	}
+	open.Set(true)
+	s.Sync()
+	if !waitKeyboard(func() bool { return dialog.Load() && !page.Load() && height() > 0 }) {
+		t.Fatalf("the dialog's field has the focus: %t, the page's: %t, the keyboard covers %v", dialog.Load(), page.Load(), height())
+	}
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if height() == 0 {
+			t.Fatal("the keyboard went although the dialog's field took the focus")
+		}
+	}
+	if err := s.Type("typed"); err != nil {
+		t.Fatal(err)
+	}
+	if !waitKeyboard(func() bool { return typed.Load() == "typed" }) {
+		t.Fatalf("the dialog's field took %v", typed.Load())
+	}
+	open.Set(false)
+	s.Sync()
+	if !waitKeyboard(func() bool { return page.Load() && height() == 0 }) {
+		t.Fatalf("after the dialog the page's field has the focus: %t, and the keyboard covers %v", page.Load(), height())
+	}
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if !page.Load() || height() != 0 {
+			t.Fatalf("the page's field kept the focus: %t, and the keyboard covers %v again", page.Load(), height())
+		}
+	}
+}
