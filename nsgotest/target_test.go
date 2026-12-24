@@ -337,6 +337,39 @@ func (s *recordingSurface) Drag(path []driver.Point) error {
 
 func (s *recordingSurface) Sync() {}
 
+func TestTargetPressesTheCharactersASelectorNames(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Padding: core.All(20)}, Children: []core.Node{
+			core.Text{TestID: "note", Style: core.Style{Width: core.Pt(300)}, Spans: []core.Span{
+				{Content: "See "}, {Content: "the notes", OnPress: func(core.PressEvent) {}, OnLongPress: func(core.PressEvent) {}}, {Content: "."},
+			}},
+		}}
+	}, Size(400, 200))
+	surf := &recordingSurface{}
+	a.target = &target{a: a, surface: surf}
+	defer func() { a.target = nil }()
+
+	v := a.Find("id:note")
+	a.Press("text:the notes")
+	a.Press("text:/notes/")
+	a.Press("id:note")
+	if len(surf.presses) != 3 {
+		t.Fatalf("presses = %v, want three", surf.presses)
+	}
+	link := v.Spans[1]
+	for i, at := range surf.presses[:2] {
+		if got := v.textIndexAt(at); got < link.Start || got >= link.End {
+			t.Errorf("press %d at %v lands on byte %d, outside the link", i, at, got)
+		}
+	}
+	if surf.presses[0].X >= surf.presses[1].X {
+		t.Errorf("presses at %v, want the second on the later word", surf.presses)
+	}
+	if _, middle := v.center(); surf.presses[2] != middle {
+		t.Errorf("a selector that names the view presses %v, want its middle %v", surf.presses[2], middle)
+	}
+}
+
 type pinchRecordingSurface struct {
 	recordingSurface
 	pinchAt     driver.Point

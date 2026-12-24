@@ -1069,6 +1069,26 @@ func TestModifiedPressKeepsItsSpanModifiers(t *testing.T) {
 	}
 }
 
+func TestPressAtReachesTheSpanUnderThePoint(t *testing.T) {
+	link, text := 0, 0
+	app := Start(t, func(*core.Scope) core.Node {
+		return core.Text{TestID: "note", OnPress: func(core.PressEvent) { text++ }, Spans: []core.Span{
+			{Content: "link", OnPress: func(core.PressEvent) { link++ }}, {Content: " and more"},
+		}}
+	}, Size(300, 100))
+	v := app.Find("id:note")
+	in, _ := v.charPoint(1)
+	after, _ := v.charPoint(len("link and"))
+	app.PressAt("id:note", in)
+	if link != 1 || text != 0 {
+		t.Fatalf("a press on the link: link %d, text %d", link, text)
+	}
+	app.PressAt("id:note", after)
+	if link != 1 || text != 1 {
+		t.Fatalf("a press beside the link: link %d, text %d", link, text)
+	}
+}
+
 func TestTabMovesTheFocusBetweenPressablesAndFields(t *testing.T) {
 	var log []string
 	button := func(name string, noFocus bool) core.Node {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -2795,6 +2796,20 @@ func (v *View) localPoint(p driver.Point) driver.Point {
 		return driver.Point{X: driver.Points(math.Inf(1)), Y: driver.Points(math.Inf(1))}
 	}
 	return local
+}
+
+// charPoint returns the middle of the character at byte offset i of text view v, in v's coordinates, and false when its layout does not place characters.
+func (v *View) charPoint(i int) (driver.Point, bool) {
+	if v.textLayout == nil || i < 0 || i >= len(v.Text) {
+		return driver.Point{}, false
+	}
+	_, size := utf8.DecodeRuneInString(v.Text[i:])
+	for _, b := range driver.RangeRects(v.textLayout, driver.UTF16Units(v.Text, i), driver.UTF16Units(v.Text, i+size), nil) {
+		if b.Size.Width > 0 && b.Size.Height > 0 {
+			return driver.Point{X: v.textBox.Origin.X + b.Origin.X + b.Size.Width/2, Y: v.textBox.Origin.Y + b.Origin.Y + b.Size.Height/2}, true
+		}
+	}
+	return driver.Point{}, false
 }
 
 // textIndexAt returns the UTF-8 byte offset of the visible span at surface

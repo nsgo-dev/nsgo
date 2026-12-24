@@ -1021,9 +1021,34 @@ func (t *target) prepareKeyboard() {
 // gesture at a time. It returns where v's middle is then.
 func (t *target) reveal(v *View) driver.Point {
 	t.a.t.Helper()
+	return t.revealPoint(v, func() driver.Point {
+		_, at := v.center()
+		return at
+	})
+}
+
+// revealNamed reveals the characters selector names in text view v, whose spans take presses of their own, as reveal does v. It reveals the middle of v when selector names no characters or the layout cannot place them.
+func (t *target) revealNamed(v *View, selector string) driver.Point {
+	t.a.t.Helper()
+	if v.Kind == KindText && len(v.Spans) > 0 {
+		if i, ok := t.a.charsAt(selector, v); ok {
+			if _, ok := v.charPoint(i); ok {
+				return t.revealPoint(v, func() driver.Point {
+					local, _ := v.charPoint(i)
+					return v.pagePoint(local)
+				})
+			}
+		}
+	}
+	return t.reveal(v)
+}
+
+// revealPoint scrolls the surface point of v that point returns into view, and returns where it is then.
+func (t *target) revealPoint(v *View, point func() driver.Point) driver.Point {
+	t.a.t.Helper()
 	t.a.inBar(v)
 	for range 30 {
-		_, at := v.center()
+		at := point()
 		var hider *View
 		var box driver.Bounds
 		for p := v.Parent; p != nil; p = p.Parent {
@@ -1056,8 +1081,7 @@ func (t *target) reveal(v *View) driver.Point {
 		t.check(t.surface.Scroll(mid, d))
 		t.settle()
 	}
-	_, at := v.center()
-	return at
+	return point()
 }
 
 func (t *target) storage() core.Storage { return t.a.root.Storage() }

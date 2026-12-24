@@ -69,6 +69,8 @@ Headless `Settle` stops after 120 passes if the app stays busy. The test log nam
 
 `PressWith(selector, core.Modifiers{Shift: true})` and `PressAtWith(selector, at, mods)` hold `Shift`, `Control`, `Alt` or `Platform` for that press only, including its down and up events. Plain presses carry no modifiers. These steps use native input on a target; watchOS rejects modified presses.
 
+A selector that names characters of a text with spans, such as `text:the notes`, has `Press`, `LongPress` and `RightClick` act on the span there, headless and on a target; one that names the view, such as `id:note`, acts on the view's middle on a target.
+
 `PressAt` takes viewport points. Headless it hits the frontmost pointer-accepting view or its pressable ancestor, not a control behind it. Pointer picks, visibility and scroll limits include nested and fractional scroll content zoom; `Bounds()` remains the layout frame before transforms.
 
 For trusted events inside a native `WebView`, check `Env.CanSendInput` and call `app.Post(func() { page.SendInput(core.WebClick(12, 16)) })`. Wait for page readiness, and for acknowledged focus before `core.WebText`; Linux needs X11 and XTest. Other buttons, double clicks and modifiers are a `WebClick`'s or `WebKey`'s `Button`, `Clicks` and `Modifiers`; `core.WebMove`, `core.WebDown`, `core.WebUp` and `core.WebWheel` hover, drag and scroll; check each with `Env.CanSendWebInput(in)`, a drag's moves with the button `core.WebDown` pressed, as a move with no `Button` is a hover. [Testing](https://nsgo.dev/docs/testing.md)

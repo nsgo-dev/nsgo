@@ -92,36 +92,36 @@ func (a *App) pressTarget(selector string) (v *View, at driver.Point, index int)
 	// does.
 	_, at = match.center()
 	if a.target != nil {
-		at = a.target.reveal(match)
+		at = a.target.revealNamed(match, selector)
 	}
 	if v == match && v.Kind == KindText && len(v.Spans) > 0 {
-		index = a.charsAt(selector, v)
+		index, _ = a.charsAt(selector, v)
 	}
 	return v, at, index
 }
 
 // charsAt returns the byte offset in text view v of the characters the
-// last part of selector names, or 0.
-func (a *App) charsAt(selector string, v *View) int {
+// last part of selector names, or 0 and false when it names none.
+func (a *App) charsAt(selector string, v *View) (int, bool) {
 	sel, err := parseSelector(selector)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 	p := sel.parts[len(sel.parts)-1]
 	switch {
 	case p.kind != "text" && p.kind != "":
 	case !p.text.matches(v.Text) && v.spanAt(p.text) >= 0:
-		return v.spanAt(p.text)
+		return v.spanAt(p.text), true
 	case p.text.re != nil:
 		if loc := p.text.re.FindStringIndex(v.Text); loc != nil {
-			return loc[0]
+			return loc[0], true
 		}
 	default:
 		if i := strings.Index(v.Text, strings.TrimSpace(p.text.want)); i >= 0 {
-			return i
+			return i, true
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // Press presses the field, pressable or touch-listening view selector names or is inside, as
@@ -183,7 +183,11 @@ func (a *App) PressAtWith(selector string, at driver.Point, mods driver.Modifier
 	if v == nil {
 		a.failWithDumpf("nsgotest: nothing pressable at %v in %q", at, selector)
 	}
-	a.pressAt(v, page, 0, mods)
+	index := 0
+	if v.Kind == KindText && len(v.Spans) > 0 {
+		index = v.textIndexAt(page)
+	}
+	a.pressAt(v, page, index, mods)
 	a.done()
 }
 
@@ -442,7 +446,7 @@ func (a *App) half(selector string, kind driver.EventKind) {
 				return false
 			}
 			if kind == driver.EventContextMenu && v == m && v.Kind == KindText && len(v.Spans) > 0 {
-				i := a.charsAt(selector, v)
+				i, _ := a.charsAt(selector, v)
 				if !driver.ContextMenuAt(v.Spans, i) {
 					return false
 				}
@@ -494,10 +498,14 @@ func (a *App) LongPress(selector string) {
 	_, at := v.center()
 	index := 0
 	if v == match && v.Kind == KindText && len(v.Spans) > 0 {
-		index = a.charsAt(selector, v)
+		index, _ = a.charsAt(selector, v)
 	}
 	if a.target != nil {
-		at = a.target.reveal(v)
+		if v == match {
+			at = a.target.revealNamed(v, selector)
+		} else {
+			at = a.target.reveal(v)
+		}
 	}
 	hold := v.Props.DelayLongPress
 	if hold <= 0 {
@@ -582,11 +590,17 @@ func (a *App) RightClick(selector string) {
 	a.t.Helper()
 	if a.target != nil {
 		a.step("rightClick(%s)", selector)
+		var match *View
 		v := a.pick(selector, "view hearing it", func(m *View) (*View, bool) {
+			match = m
 			t := m.upTo(func(v *View) bool { return v.Events.Has(driver.EventContextMenu) })
 			return t, t != nil
 		})
-		a.target.rightClick(a.target.reveal(v))
+		at := a.target.reveal(v)
+		if v == match {
+			at = a.target.revealNamed(v, selector)
+		}
+		a.target.rightClick(at)
 		a.done()
 		return
 	}
