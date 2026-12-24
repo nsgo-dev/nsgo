@@ -309,17 +309,42 @@ func TestWebAudioSchedulesStarts(t *testing.T) {
 	defer report.Release()
 	tap.Get("port").Set("onmessage", report)
 	defer tap.Get("port").Set("onmessage", js.Null())
-	first := time.Now().Add(300 * time.Millisecond)
-	a.play(2, &driver.AudioRequest{Volume: 1, Rate: 1, StartAt: first})
-	a.voices[len(a.voices)-1].gain.Call("connect", tap)
-	// The second voice is scheduled in a later turn, after the context's clock moved on.
-	time.Sleep(70 * time.Millisecond)
-	a.play(2, &driver.AudioRequest{Volume: 1, Rate: 1, StartAt: first.Add(500 * time.Millisecond)})
-	a.voices[len(a.voices)-1].gain.Call("connect", tap)
-	audioWait(t, "two scheduled starts", func() bool { return len(onsets) >= 2 })
-	if gap := onsets[1] - onsets[0]; math.Abs(gap-0.5) > 0.001 {
-		t.Fatalf("scheduled starts %.4fs apart in the output, want 0.5s within 1ms", gap)
+	// starts schedules two voices 500 ms apart, the second in a later turn after between, and measures their spacing in the output.
+	starts := func(what string, before, between func()) {
+		t.Helper()
+		from := len(onsets)
+		before()
+		first := time.Now().Add(600 * time.Millisecond)
+		a.play(2, &driver.AudioRequest{Volume: 1, Rate: 1, StartAt: first})
+		a.voices[len(a.voices)-1].gain.Call("connect", tap)
+		between()
+		a.play(2, &driver.AudioRequest{Volume: 1, Rate: 1, StartAt: first.Add(500 * time.Millisecond)})
+		a.voices[len(a.voices)-1].gain.Call("connect", tap)
+		audioWait(t, what, func() bool { return len(onsets) >= from+2 })
+		if gap := onsets[from+1] - onsets[from]; math.Abs(gap-0.5) > 0.001 {
+			t.Fatalf("%s %.4fs apart in the output, want 0.5s within 1ms", what, gap)
+		}
 	}
+	currentTime := func() float64 { return a.output.Get("currentTime").Float() }
+	// The second voice is scheduled after the context's clock moved on. Chrome may not have rendered when the first is, as it starts rendering once a source plays, while the context already reports running.
+	starts("scheduled starts", func() {}, func() { time.Sleep(70 * time.Millisecond) })
+	// The first voice is scheduled on a suspended clock that then stays stopped for over 100 ms, past the 50 ms the anchor lets currentTime stray: both starts still land on the Go clock once it runs.
+	starts("starts scheduled on a stopped clock", func() {
+		if _, err := await(a.output.Call("suspend")); err != nil {
+			t.Fatalf("suspend the output: %v", err)
+		}
+	}, func() {
+		// Playing resumed the output: suspend it again for the stop.
+		if _, err := await(a.output.Call("suspend")); err != nil {
+			t.Fatalf("suspend the output: %v", err)
+		}
+		stopped := currentTime()
+		time.Sleep(100 * time.Millisecond)
+		if _, err := await(a.output.Call("resume")); err != nil {
+			t.Fatalf("resume the output: %v", err)
+		}
+		audioWait(t, "the clock to run again", func() bool { return currentTime() > stopped })
+	})
 }
 
 func TestWebAudioPlayer(t *testing.T) {

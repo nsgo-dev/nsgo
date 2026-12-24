@@ -27,9 +27,12 @@ type webAudio struct {
 	sounds                  map[uint32]*webSound
 	voices                  []*webSoundVoice
 	players                 map[uint32]*webAudioPlayer
-	// clockGo and clockAt anchor the output context's currentTime to the Go clock, so that voices scheduled in different turns keep their spacing, which currentTime alone quantizes to its render callbacks.
-	clockGo time.Time
-	clockAt float64
+	// clockGo and clockAt anchor the output context's currentTime to the Go clock, so that voices scheduled in different turns keep their spacing, which currentTime alone quantizes to its render callbacks. clockPending marks an anchor taken while the clock was stopped, which holds until it runs (startClock); clockWatch checks it meanwhile, on clockTimer.
+	clockGo      time.Time
+	clockAt      float64
+	clockPending bool
+	clockWatch   js.Func
+	clockTimer   js.Value
 	// outputStateChange observes AudioContext statechange for "interrupted" transitions.
 	outputStateChange js.Func
 	deviceChange      js.Func
@@ -53,6 +56,9 @@ type webSoundVoice struct {
 	startedAt, offset  float64
 	pendingDelay       float64
 	paused             bool
+	// startAt is the scheduled start on the Go clock, and clockPending marks a start scheduled on a pending anchor, which moves once the clock runs.
+	startAt      time.Time
+	clockPending bool
 	// restricted marks a playback of a scope held to core.Access, which counts against driver.MaxSoundVoices among the restricted voices whatever the engine's limit.
 	restricted bool
 }
@@ -475,21 +481,88 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 	now := a.output.Get("currentTime").Float()
 	if !r.StartAt.IsZero() && time.Until(r.StartAt) > 0 {
 		when := a.contextTime(r.StartAt)
-		voice.startedAt = when
+		voice.startedAt, voice.startAt, voice.clockPending = when, r.StartAt, a.clockPending
 		source.Call("start", when)
+		if a.clockPending {
+			a.watchClock()
+		}
 	} else {
 		voice.startedAt = now
 		source.Call("start")
 	}
 }
 
-// contextTime is the output context's time for t on the Go clock. The anchor moves when currentTime strays from it by more than a render callback, as when the context was suspended or its clock drifted.
+// contextTime is the output context's time for t on the Go clock. The anchor moves when currentTime strays from it by more than a render callback, as when the context was suspended or its clock drifted. A schedule while the clock is stopped takes a pending anchor: the clock's start would look like drift and move the anchor between two schedules, shifting the later start against the earlier one by the time the clock stood still, so the anchor and the starts scheduled on it move together once the clock runs.
 func (a *webAudio) contextTime(t time.Time) float64 {
 	now, current := time.Now(), a.output.Get("currentTime").Float()
-	if a.clockGo.IsZero() || math.Abs(a.clockAt+now.Sub(a.clockGo).Seconds()-current) > 0.05 {
+	switch {
+	case a.clockPending:
+		if !a.clockStopped(current, a.clockAt) {
+			a.startClock(now, current)
+		}
+	case a.clockStopped(current, 0):
+		a.clockGo, a.clockAt, a.clockPending = now, current, true
+	case a.clockGo.IsZero() || math.Abs(a.clockAt+now.Sub(a.clockGo).Seconds()-current) > 0.05:
 		a.clockGo, a.clockAt = now, current
 	}
 	return a.clockAt + t.Sub(a.clockGo).Seconds()
+}
+
+// clockStopped reports whether the output context's clock has not run past since: the context is not running, or it reports running before its first render, which Chrome holds back until a source plays, and its currentTime stays at 0.
+func (a *webAudio) clockStopped(current, since float64) bool {
+	return current <= since || a.output.Get("state").String() != "running"
+}
+
+// startClock anchors the Go clock to the output context's clock once it runs, and moves each start scheduled on the pending anchor that has not come yet to its time on the running clock.
+func (a *webAudio) startClock(now time.Time, current float64) {
+	a.clockGo, a.clockAt, a.clockPending = now, current, false
+	for _, v := range a.voices {
+		if !v.clockPending {
+			continue
+		}
+		v.clockPending = false
+		if v.paused || current >= v.startedAt {
+			continue
+		}
+		// A source starts only once, so the voice moves as a pause and a resume with the new delay.
+		a.pauseVoice(v)
+		if v.paused {
+			v.pendingDelay = max(a.clockAt+v.startAt.Sub(now).Seconds()-current, 0)
+			a.resumeVoice(v)
+		}
+	}
+}
+
+// watchClock checks the output context's clock every few milliseconds while starts wait on a pending anchor, so they move as soon as it runs rather than at the next schedule.
+func (a *webAudio) watchClock() {
+	if a.clockWatch.Truthy() {
+		return
+	}
+	a.clockWatch = js.FuncOf(func(js.Value, []js.Value) any {
+		a.clockTimer = js.Undefined()
+		if a.output.Truthy() && a.clockPending && slices.ContainsFunc(a.voices, func(v *webSoundVoice) bool { return v.clockPending }) {
+			current := a.output.Get("currentTime").Float()
+			if a.clockStopped(current, a.clockAt) {
+				a.clockTimer = js.Global().Call("setTimeout", a.clockWatch, 5)
+				return nil
+			}
+			a.startClock(time.Now(), current)
+		}
+		a.stopClockWatch()
+		return nil
+	})
+	a.clockTimer = js.Global().Call("setTimeout", a.clockWatch, 5)
+}
+
+func (a *webAudio) stopClockWatch() {
+	if a.clockTimer.Truthy() {
+		js.Global().Call("clearTimeout", a.clockTimer)
+		a.clockTimer = js.Undefined()
+	}
+	if a.clockWatch.Truthy() {
+		a.clockWatch.Release()
+		a.clockWatch = js.Func{}
+	}
 }
 
 // outputLatency is the running output's base and output latency, zero when there is no running output or the browser does not report AudioContext.outputLatency.
@@ -734,7 +807,8 @@ func (a *webAudio) close() {
 		a.output.Call("close").Call("catch", ignore)
 	}
 	a.output, a.master, a.decoder = js.Undefined(), js.Undefined(), js.Undefined()
-	a.clockGo = time.Time{}
+	a.stopClockWatch()
+	a.clockGo, a.clockPending = time.Time{}, false
 	a.interrupted = false
 }
 
