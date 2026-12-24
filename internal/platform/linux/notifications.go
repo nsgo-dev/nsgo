@@ -200,6 +200,8 @@ func (w *window) notify(it *driver.MountItem) {
 				cstr(notifyPath), nil, 0, cbNotificationReplied, 0, 0)
 			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("NotificationClosed"),
 				cstr(notifyPath), nil, 0, cbNotificationClosed, 0, 0)
+			gDBusConnectionSignalSubscribe(bus, cstr(notifyName), cstr(notifyIface), cstr("ActivationToken"),
+				cstr(notifyPath), nil, 0, cbNotificationToken, 0, 0)
 		}
 	}
 	notices.mu.Unlock()
@@ -416,13 +418,20 @@ func noticeOf(params uintptr) (uint32, string) {
 	return id, notices.app[id]
 }
 
-// notificationActionCallback hears ActionInvoked: the default action is a press, which brings the window to the front, and another the choice of one of the notification's actions, which leaves it where it is.
+// notificationTokenCallback hears ActivationToken, which servers send ahead of ActionInvoked: the token lets the app take the focus for the user's act on its notification.
+func notificationTokenCallback(conn, sender, path, iface, signal, params, data uintptr) {
+	if _, appID := noticeOf(params); appID != "" {
+		grantActivation(variantString(params, 1))
+	}
+}
+
+// notificationActionCallback hears ActionInvoked: the default action is a press, which reopens the app as a second launch does, so the core shows its main window or runs OnReopen rather than the hidden root an app of its own windows runs on, and another the choice of one of the notification's actions, which leaves its windows where they are.
 func notificationActionCallback(conn, sender, path, iface, signal, params, data uintptr) {
 	key := variantString(params, 1)
 	if key == "default" {
 		if w, appID := takeNotice(params); w != nil {
-			gtkWindowPresent(w.win)
 			w.engine.Dispatch(driver.Event{Kind: driver.EventNotificationPress, Text: appID})
+			w.engine.Dispatch(driver.Event{Kind: driver.EventReopen})
 		}
 	} else if action, ok := strings.CutPrefix(key, notifyActionKey); ok {
 		if w, appID := takeNotice(params); w != nil {

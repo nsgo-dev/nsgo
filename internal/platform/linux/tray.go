@@ -43,6 +43,7 @@ const trayIntrospection = `
     <method name="SecondaryActivate"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
     <method name="ContextMenu"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
     <method name="Scroll"><arg name="delta" type="i" direction="in"/><arg name="orientation" type="s" direction="in"/></method>
+    <method name="ProvideXdgActivationToken"><arg name="token" type="s" direction="in"/></method>
     <signal name="NewTitle"/><signal name="NewIcon"/><signal name="NewAttentionIcon"/><signal name="NewOverlayIcon"/><signal name="NewToolTip"/><signal name="NewStatus"><arg name="status" type="s"/></signal>
     <property name="Category" type="s" access="read"/>
     <property name="Id" type="s" access="read"/>
@@ -420,6 +421,8 @@ func trayMethodCall(conn, sender, path, iface, method, params, invocation, data 
 		return
 	}
 	switch goString(method) {
+	case "ProvideXdgActivationToken":
+		grantActivation(variantString(params, 0))
 	case "Activate":
 		w.clickTray(tr, 0)
 	case "SecondaryActivate", "ContextMenu":

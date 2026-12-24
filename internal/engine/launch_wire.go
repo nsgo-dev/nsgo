@@ -40,6 +40,14 @@ func MarshalLaunchJSON(l Launch, task string) []byte {
 		b = append(b, '"')
 		wrote = true
 	}
+	if l.Token != "" {
+		if wrote {
+			b = append(b, ',')
+		}
+		b = append(b, `"token":`...)
+		b = appendJSONString(b, l.Token)
+		wrote = true
+	}
 	if task != "" {
 		if wrote {
 			b = append(b, ',')
@@ -79,6 +87,8 @@ func UnmarshalLaunchJSON(data []byte) (l Launch, task string, err error) {
 			l.Files, err = p.readStringSlice()
 		case "links":
 			l.Links, err = p.readStringSlice()
+		case "token":
+			l.Token, err = p.readString()
 		case "data":
 			if p.consumeNull() {
 				l.Data = nil

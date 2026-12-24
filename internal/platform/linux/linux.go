@@ -576,6 +576,7 @@ func Run(app engine.App, opts Options) {
 		engine.FailLaunch(err)
 		return
 	}
+	args.Token = launchToken()
 	// One copy runs per app ID; an app without one, a test's window, or a dev build of an app without single_instance: strict runs as many as it is started.
 	instance, alreadyRunning := claimRunInstance(opts, args)
 	if alreadyRunning {
@@ -623,6 +624,7 @@ func claimRunInstance(opts Options, args engine.Launch) (*instance, bool) {
 
 // launched hands the running app what a second launch asked of it: non-empty Data delivers EventLaunchData before any files or links and suppresses EventReopen, a launch to open links alone brings the app's window to the front, as opening a link does on macOS, any other launch reopens the app, and the files and links it names open.
 func (w *window) launched(args engine.Launch) {
+	grantActivation(args.Token)
 	switch {
 	case len(args.Data) > 0:
 		w.engine.Dispatch(driver.Event{Kind: driver.EventLaunchData, Data: args.Data})
@@ -2658,8 +2660,7 @@ func (w *window) presentFirst() {
 		return
 	}
 	w.visible = true
-	gtkWidgetSetVisible(w.win, 1)
-	gtkWindowPresent(w.win)
+	w.presentWindow()
 }
 
 func (w *window) create(id driver.NodeID, kind driver.ViewKind) {
@@ -2843,11 +2844,9 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 			break
 		}
 		w.visible = true
-		if !w.parentVisible() {
-			break
+		if w.parentVisible() {
+			w.showWindow()
 		}
-		gtkWidgetSetVisible(w.win, 1)
-		gtkWindowPresent(w.win)
 	case driver.WindowHide:
 		w.endFloatingDrag()
 		w.visible = false
@@ -2864,7 +2863,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		}
 		w.visible = true
 		if w.parentVisible() {
-			gtkWindowPresent(w.win)
+			w.presentWindow()
 		}
 	case driver.WindowFitSize:
 		if w.kind == driver.SurfacePanel {

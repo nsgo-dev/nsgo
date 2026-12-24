@@ -22,6 +22,7 @@ var (
 	x11MoveResizeWindow       func(display, window uintptr, x, y int32, width, height uint32) int32
 	x11ChangeWindowAttributes func(display, window, mask uintptr, attributes *x11WindowAttributes) int32
 	x11Flush                  func(display uintptr) int32
+	x11RaiseWindow            func(display, window uintptr) int32
 	x11PanelsReady            bool
 	bindX11Panels             = sync.OnceFunc(func() {
 		// GDK's display, not the environment, says whether it draws on X11: an app run with GDK_BACKEND=x11 in a Wayland session has WAYLAND_DISPLAY set and still draws on Xwayland, where its panels can be placed.
@@ -45,6 +46,7 @@ var (
 		purego.RegisterLibFunc(&x11MoveResizeWindow, lib, "XMoveResizeWindow")
 		purego.RegisterLibFunc(&x11ChangeWindowAttributes, lib, "XChangeWindowAttributes")
 		purego.RegisterLibFunc(&x11Flush, lib, "XFlush")
+		purego.RegisterLibFunc(&x11RaiseWindow, lib, "XRaiseWindow")
 		x11PanelsReady = true
 	})
 )
@@ -170,7 +172,7 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align 
 	if w.noActivate {
 		return
 	}
-	gtkWindowPresent(w.win)
+	w.presentWindow()
 	// A window manager places a window it manages as it maps, so this one moves once it shows.
 	if side != driver.WindowPlaceDefault {
 		if !w.placePanel() {

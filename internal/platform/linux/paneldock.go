@@ -103,7 +103,7 @@ func (w *window) showDockedPanel() {
 	w.visible = true
 	gtkWidgetSetVisible(w.win, 1)
 	if !w.noActivate {
-		gtkWindowPresent(w.win)
+		w.presentWindow()
 	}
 	if !w.dockLayer && !w.unmanaged {
 		w.placeDockedPanel()

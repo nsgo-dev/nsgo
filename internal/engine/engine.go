@@ -1782,11 +1782,14 @@ func (e *Engine) InputModality(m uint32) {
 // Launch is what a launch of the app on macOS, Windows or Linux asks it to
 // open, which a second launch hands the running copy over the one-instance
 // claim: app-defined payload bytes (EventLaunchData), files (EventOpenFiles),
-// and links (EventOpenLinks) its command line names.
+// and links (EventOpenLinks) its command line names. Token is the desktop's
+// permission for the running copy to take the focus, which Linux gives the
+// launched process in its environment.
 type Launch struct {
 	Files []string `json:"files,omitempty"`
 	Links []string `json:"links,omitempty"`
 	Data  []byte   `json:"data,omitempty"`
+	Token string   `json:"token,omitempty"`
 }
 
 // Launched returns what this process's command line asks the app to open,

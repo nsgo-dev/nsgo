@@ -175,6 +175,7 @@ func (*window) EnableNotifications() {
 	linuxNotifyCBOnce.Do(func() {
 		cbNotificationAction = newCallback(notificationActionCallback)
 		cbNotificationClosed = newCallback(notificationClosedCallback)
+		cbNotificationToken = newCallback(notificationTokenCallback)
 		cbNotificationReplied = newCallback(notificationRepliedCallback)
 	})
 	linuxNotifications.Enable((*window).notify)

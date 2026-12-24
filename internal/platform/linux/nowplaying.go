@@ -441,7 +441,7 @@ func mprisMethodCall(conn, sender, path, iface, method, params, invocation, data
 	methodName := goString(method)
 	if ifaceName == mprisRootInterface {
 		if methodName == "Raise" && w.win != 0 {
-			gtkWindowPresent(w.win)
+			w.presentWindow()
 		}
 		returnTray(invocation)
 		return

@@ -120,6 +120,7 @@ var (
 	cbNotificationAction    uintptr
 	cbNotificationClosed    uintptr
 	cbNotificationReplied   uintptr
+	cbNotificationToken     uintptr
 	cbGlobalHotKeyResponse  uintptr
 	cbGlobalHotKeyActivated uintptr
 	cbColorPickResponse     uintptr

@@ -347,6 +347,13 @@ func TestTrayServesItsItemAndMenuOverDBus(t *testing.T) {
 			t.Fatal("the submenu's item was not chosen")
 		}
 	}
+	gVariantUnrefNonZero(dbusCall(bus, names[0], trayItemPath, trayItemInterface, "ProvideXdgActivationToken", str("token-of-the-click")))
+	w.onLoop(t, func() {
+		if activation.token != "token-of-the-click" {
+			t.Errorf("a click's activation token is %q", activation.token)
+		}
+		activation.token = ""
+	})
 	reply := call("AboutToShow", gVariantNewInt32(0))
 	if child := gVariantGetChildValue(reply, 0); gVariantGetBoolean(child) == 0 {
 		t.Error("AboutToShow asked for no update")
