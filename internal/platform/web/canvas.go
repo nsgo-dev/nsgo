@@ -1152,7 +1152,7 @@ func (s *surface) canvasNodeKeyDown(e, el js.Value) bool {
 	if cv == nil || n == nil {
 		return false
 	}
-	if n.Disabled || e.Get("isComposing").Bool() {
+	if n.Disabled || composingKey(e) {
 		return true
 	}
 	var action string

@@ -245,7 +245,7 @@ func (s *surface) alertField(a *alert, c *driver.AlertConfig, actions []driver.A
 	enable()
 	a.listeners.on(a.input, "input", func(js.Value) { enable() })
 	a.listeners.on(a.input, "keydown", func(e js.Value) {
-		if e.Get("key").String() != "Enter" || e.Get("isComposing").Bool() || enter < 0 || a.buttons[enter].Get("disabled").Bool() {
+		if e.Get("key").String() != "Enter" || composingKey(e) || enter < 0 || a.buttons[enter].Get("disabled").Bool() {
 			return
 		}
 		e.Call("preventDefault")

@@ -3,15 +3,17 @@
 package web
 
 import (
+	"math"
 	"strings"
 	"syscall/js"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // The caret and pastes of text fields. The caret is found in a hidden
-// copy of the field, with its font, box and wrapping, that holds its text
-// up to the caret, as NSH's web runtime finds it.
+// copy of the field, with its font, box, wrapping and text.
 
 // caretMoved reports where v's caret is, while its field has the focus.
 func (s *surface) caretMoved(v *view) {
@@ -23,8 +25,9 @@ func (s *surface) caretMoved(v *view) {
 	mirror := s.doc.Call("createElement", "div")
 	style := map[string]string{"position": "absolute", "visibility": "hidden", "top": "0", "left": "0",
 		"overflow": "hidden", "box-sizing": "border-box", "white-space": "pre", "overflow-wrap": "normal"}
-	if el.Get("tagName").String() == "TEXTAREA" {
-		style["white-space"], style["overflow-wrap"] = "pre-wrap", "break-word"
+	multiline := el.Get("localName").String() == "textarea"
+	if multiline {
+		style["white-space"], style["overflow-wrap"] = cs.Call("getPropertyValue", "white-space").String(), "break-word"
 	}
 	for _, p := range []string{"font-family", "font-size", "font-weight", "font-style", "font-stretch",
 		"font-variant", "font-feature-settings", "font-variation-settings", "font-kerning", "letter-spacing", "line-height", "padding-top", "padding-right", "padding-bottom",
@@ -40,19 +43,49 @@ func (s *surface) caretMoved(v *view) {
 	if el.Get("selectionDirection").String() == "backward" {
 		end = el.Get("selectionStart").Int()
 	}
-	before := utf16Prefix(value, end)
+	at := driver.UTF16Offset(value, end)
+	before, after := value[:at], value[at:]
 	if el.Get("type").String() == "password" {
-		before = strings.Repeat("•", len([]rune(before)))
+		before, after = strings.Repeat("•", len([]rune(before))), strings.Repeat("•", len([]rune(after)))
 	}
-	mirror.Set("textContent", before)
-	marker := s.doc.Call("createElement", "span")
-	marker.Set("textContent", "​")
-	mirror.Call("appendChild", marker)
+	next := 1
+	if after == "" || after[0] == '\n' {
+		// A character without width marks where the line ends, which changes nothing before it.
+		after = "\u200b" + after
+	} else {
+		r, _ := utf8.DecodeRuneInString(after)
+		next = utf16.RuneLen(r)
+	}
+	mirror.Set("textContent", before+after)
 	s.host.Call("appendChild", mirror)
-	x := marker.Get("offsetLeft").Float() - el.Get("scrollLeft").Float()
-	y := marker.Get("offsetTop").Float() - el.Get("scrollTop").Float()
-	h := marker.Get("offsetHeight").Float()
-	mirror.Call("remove")
+	defer mirror.Call("remove")
+	box := mirror.Call("getBoundingClientRect")
+	node, from := mirror.Get("firstChild"), driver.UTF16Len(before)
+	rect := func(to int) js.Value {
+		r := s.doc.Call("createRange")
+		r.Call("setStart", node, from)
+		r.Call("setEnd", node, to)
+		return r.Call("getBoundingClientRect")
+	}
+	// The character after the caret says its line, also where the text wraps, and the empty range which side of it the caret is on.
+	char, caret := rect(from+next), rect(from)
+	left := char.Get("left").Float()
+	if caret.Get("height").Float() > 0 && math.Abs(caret.Get("top").Float()-char.Get("top").Float()) < 1 {
+		left = caret.Get("left").Float()
+	} else if style["direction"] == "rtl" {
+		left = char.Get("right").Float()
+	}
+	scale := 1.0
+	if w := mirror.Get("offsetWidth").Float(); w > 0 && box.Get("width").Float() > 0 {
+		scale = box.Get("width").Float() / w
+	}
+	x := (left-box.Get("left").Float())/scale - el.Get("scrollLeft").Float()
+	y := (char.Get("top").Float()-box.Get("top").Float())/scale - el.Get("scrollTop").Float()
+	h := char.Get("height").Float() / scale
+	if !multiline {
+		// The browser centers a single line in its field.
+		y += (el.Get("offsetHeight").Float() - mirror.Get("offsetHeight").Float()) / 2
+	}
 	// In the input's view: the field sits at its content box.
 	fr, vr := el.Call("getBoundingClientRect"), v.el.Call("getBoundingClientRect")
 	x += fr.Get("left").Float() - vr.Get("left").Float()
@@ -61,22 +94,17 @@ func (s *surface) caretMoved(v *view) {
 		Size: driver.Size{Width: 2, Height: driver.Points(h)}})
 }
 
-// utf16Prefix returns s up to UTF-16 offset n.
-func utf16Prefix(s string, n int) string {
-	units := 0
-	for i, r := range s {
-		if units >= n {
-			return s[:i]
-		}
-		units += len(string(r))/4 + 1
-	}
-	return s
-}
-
 // pasted reports what the user pastes into v's field, and keeps its text
 // out when the field only reports pastes. Files' bytes are read first, so
 // a paste with files comes after the text it inserts.
 func (s *surface) pasted(v *view, e js.Value) {
+	c := v.input.config
+	if c != nil && c.Readonly {
+		return
+	}
+	if c != nil && c.PasteBehavior == driver.PasteReport {
+		e.Call("preventDefault")
+	}
 	if !v.events.Has(driver.EventPaste) {
 		return
 	}
@@ -85,9 +113,6 @@ func (s *surface) pasted(v *view, e js.Value) {
 		return
 	}
 	p := &driver.PasteEvent{Text: data.Call("getData", "text/plain").String(), HTML: data.Call("getData", "text/html").String()}
-	if c := v.input.config; c != nil && c.PasteBehavior == driver.PasteReport {
-		e.Call("preventDefault")
-	}
 	files := data.Get("files")
 	n := files.Get("length").Int()
 	if n == 0 {

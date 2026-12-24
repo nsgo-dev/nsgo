@@ -64,7 +64,7 @@ func (s *surface) listenFocus(ls *listeners) {
 // FocusScope view when focus is inside one (within the topmost modal, if any),
 // leaving Tab outside every FocusScope to the browser.
 func (s *surface) tabFocusScope(e js.Value) {
-	if e.Get("key").String() != "Tab" || e.Get("defaultPrevented").Bool() || e.Get("isComposing").Bool() ||
+	if e.Get("key").String() != "Tab" || e.Get("defaultPrevented").Bool() || composingKey(e) ||
 		e.Get("ctrlKey").Bool() || e.Get("altKey").Bool() || e.Get("metaKey").Bool() || len(s.alerts) > 0 {
 		return
 	}

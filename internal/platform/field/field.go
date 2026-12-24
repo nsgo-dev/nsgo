@@ -197,7 +197,7 @@ func (s *State) Insert(current string, replaced int, insert string) (kept string
 
 // Return decides what Return does: true when the backend lets the
 // control insert a line break, else it has reported the key and the
-// submit and returns whether to blur. lineBreak is a modifier held
+// submit, a read-only field only the submit, and returns whether to blur. lineBreak is a modifier held
 // (Shift, Option, Alt) that breaks the line of a multiline field that
 // submits.
 func (s *State) Return(text string, lineBreak bool) (insert, blur bool) {
@@ -205,7 +205,9 @@ func (s *State) Return(text string, lineBreak bool) (insert, blur bool) {
 	if b == driver.SubmitBehaviorNewline || s.Config.Multiline && lineBreak {
 		return true, false
 	}
-	s.Key("Enter")
+	if !s.Config.Readonly {
+		s.Key("Enter")
+	}
 	s.send(driver.Event{Kind: driver.EventSubmitEditing, Text: text, Count: s.Count})
 	return false, b == driver.SubmitBehaviorBlurAndSubmit
 }

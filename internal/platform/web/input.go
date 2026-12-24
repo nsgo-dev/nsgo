@@ -60,7 +60,13 @@ type webInput struct {
 	// inserting suppresses the synchronous DOM input event during ItemInsertText
 	// so insertInput reports one change and selection update after any fallback.
 	inserting bool
-	// refocusing is commitComposition taking the focus away and back, which the app does not hear.
+	// soft is whether the last key down named no key, as Android's software keyboards say, whose edits fieldTyped reports as keys.
+	soft bool
+	// deleted is whether the last key down reported a Backspace already.
+	deleted bool
+	// composed is the text the input method composed last.
+	composed string
+	// refocusing is commitComposition or setFieldElement taking the focus away and back, which the app does not hear.
 	refocusing bool
 	// doc is the custom editor's document the field shows in place of its value (docfield.go), nil for none.
 	doc *fieldDoc
@@ -72,12 +78,19 @@ func (s *surface) createInput(v *view) {
 	s.setFieldElement(v, "input")
 }
 
-// setFieldElement makes v's field an element of tag, keeping its text.
+// setFieldElement makes v's field an element of tag, keeping its text and, while it has the focus, the focus and the selection, which the app does not hear.
 func (s *surface) setFieldElement(v *view, tag string) {
 	in := v.input
 	value := ""
+	focused := false
+	var selection [3]any
 	if !v.inner.IsUndefined() && !v.inner.IsNull() {
+		if in.fs.Composing() {
+			s.compose(v, false, "")
+		}
 		value = v.inner.Get("value").String()
+		focused = v.inner.Equal(s.doc.Get("activeElement"))
+		selection = [3]any{v.inner.Get("selectionStart"), v.inner.Get("selectionEnd"), v.inner.Get("selectionDirection")}
 		in.listeners.release()
 		v.inner.Call("remove")
 	}
@@ -113,9 +126,13 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		s.fieldEdited(v)
 		s.fieldSelection(v)
 	})
+	on("beforeinput", func(e js.Value) { s.fieldTyped(v, e) })
 	on("compositionstart", func(e js.Value) { s.compose(v, true, eventData(e)) })
 	on("compositionupdate", func(e js.Value) { s.compose(v, true, eventData(e)) })
-	on("compositionend", func(js.Value) {
+	on("compositionend", func(e js.Value) {
+		if text := eventData(e); !in.soft && text != "" {
+			in.fs.Key(text)
+		}
 		// The committed text goes first; browsers differ in whether its
 		// input event comes before or after this.
 		s.fieldEdited(v)
@@ -123,7 +140,8 @@ func (s *surface) setFieldElement(v *view, tag string) {
 	})
 	on("keydown", func(e js.Value) {
 		key := e.Get("key").String()
-		composing := e.Get("isComposing").Bool() || e.Get("keyCode").Int() == 229
+		composing := composingKey(e)
+		in.soft, in.deleted = key == "Unidentified", false
 		switch {
 		case key == "Enter":
 			if composing {
@@ -132,15 +150,19 @@ func (s *surface) setFieldElement(v *view, tag string) {
 			lineBreak := tag == "textarea" && (e.Get("shiftKey").Bool() || e.Get("altKey").Bool())
 			insert, blur := in.fs.Return(s.fieldText(v), lineBreak)
 			if insert {
-				in.fs.Key("Enter")
+				if !in.fs.Config.Readonly {
+					in.fs.Key("Enter")
+				}
 				return
 			}
 			e.Call("preventDefault")
 			if blur {
 				el.Call("blur")
 			}
-		case key == "Backspace" || key == "Escape" || len([]rune(key)) == 1 && !composing:
+		case (key == "Backspace" || key == "Escape") && !composing && !in.fs.Config.Readonly:
+			// Text comes with beforeinput (fieldTyped), but a Backspace that deletes nothing has only its key.
 			in.fs.Key(key)
+			in.deleted = key == "Backspace"
 		}
 	})
 	for _, name := range []string{"select", "keyup", "pointerup"} {
@@ -177,6 +199,50 @@ func (s *surface) setFieldElement(v *view, tag string) {
 			s.send(v, driver.Event{Kind: driver.EventBlur})
 		}
 	})
+	if focused {
+		if selection[0].(js.Value).Type() == js.TypeNumber {
+			el.Call("setSelectionRange", selection[:]...)
+		}
+		in.refocusing = true
+		el.Call("focus", map[string]any{"preventScroll": true})
+		in.refocusing = false
+	}
+}
+
+// fieldTyped reports the key behind an edit about to happen, which a shortcut and a read-only field never make. An input method's text is one key as it commits (compositionend), except a software keyboard's, which composes each word as it is typed: its keydowns say no key, so each change of the composition is one.
+func (s *surface) fieldTyped(v *view, e js.Value) {
+	in, el := v.input, v.inner
+	if in.inserting || in.fs.Config.Readonly {
+		return
+	}
+	text := eventData(e)
+	composed := in.composed
+	in.composed = ""
+	switch e.Get("inputType").String() {
+	case "insertText":
+		replaced := 0
+		if start := el.Get("selectionStart"); start.Type() == js.TypeNumber {
+			replaced = el.Get("selectionEnd").Int() - start.Int()
+		}
+		if text != "" {
+			in.fs.Insert(el.Get("value").String(), replaced, text)
+		}
+	case "insertCompositionText":
+		in.composed = text
+		if !in.soft {
+			return
+		}
+		if n, was := len([]rune(text)), len([]rune(composed)); n > was {
+			in.fs.Key(string([]rune(text)[was:]))
+		} else if n < was {
+			in.fs.Key("Backspace")
+		}
+	case "deleteContentBackward":
+		if !in.deleted {
+			in.fs.Key("Backspace")
+		}
+		in.deleted = false
+	}
 }
 
 func eventData(e js.Value) string {
@@ -270,7 +336,6 @@ func (s *surface) setFieldDocument(v *view, d *driver.AccessibilityDocument) {
 		}
 		return
 	}
-	focused := v.inner.Truthy() && v.inner.Equal(s.doc.Get("activeElement"))
 	if d == nil {
 		in.doc = nil
 	} else {
@@ -286,11 +351,6 @@ func (s *surface) setFieldDocument(v *view, d *driver.AccessibilityDocument) {
 		v.inner.Call("setSelectionRange", r.Start, r.End)
 	} else {
 		s.showDocument(v)
-	}
-	if focused && !v.inner.Equal(s.doc.Get("activeElement")) {
-		in.refocusing = true
-		v.inner.Call("focus", map[string]any{"preventScroll": true})
-		in.refocusing = false
 	}
 }
 
@@ -475,8 +535,13 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 	if v.kind != driver.KindInput {
 		return
 	}
-	v.input.config = c
 	in := v.input
+	if (c.Readonly || c.Disabled) && in.fs.Composing() {
+		// The browser drops the composition without a word.
+		s.fieldEdited(v)
+		s.compose(v, false, "")
+	}
+	in.config = c
 	tag := "input"
 	if c.Multiline || in.doc != nil {
 		tag = "textarea"

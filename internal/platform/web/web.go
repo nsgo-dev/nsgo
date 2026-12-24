@@ -3267,7 +3267,13 @@ func (s *surface) listenModifiers(ls *listeners) {
 	}
 	ls.on(s.doc, "keydown", changed)
 	ls.on(s.doc, "keyup", changed)
-	ls.on(s.doc, "selectionchange", func(js.Value) { s.selectionChanged() })
+	ls.on(s.doc, "selectionchange", func(js.Value) {
+		s.selectionChanged()
+		if v := s.fieldOf(s.doc.Get("activeElement")); v != nil && !v.input.inserting {
+			s.fieldSelection(v)
+			s.caretMoved(v)
+		}
+	})
 	ls.on(s.doc, "selectstart", s.selectStart)
 	ls.on(s.host, "mousedown", func(e js.Value) {
 		s.mouseButtonDown(e)
@@ -4047,7 +4053,7 @@ func (s *surface) listen() {
 	s.listenViewDrags(ls)
 	// Captured, so shortcuts come before what has focus.
 	ls.add(s.doc, "keydown", true, func(e js.Value) {
-		if !s.watch.hardwareKeyboard && isHardwareKeyDown(e.Get("key").String(), e.Get("code").String(), e.Get("isComposing").Bool(), s.env.KeyboardHeight) {
+		if !s.watch.hardwareKeyboard && isHardwareKeyDown(e.Get("key").String(), e.Get("code").String(), composingKey(e), s.env.KeyboardHeight) {
 			s.watch.hardwareKeyboard = true
 			s.updateEnv()
 		}
@@ -4169,7 +4175,7 @@ func (s *surface) escape(e js.Value) {
 	if len(s.alerts) == 0 && s.selectKey(e) {
 		return
 	}
-	if e.Get("key").String() != "Escape" || e.Get("isComposing").Bool() || e.Get("defaultPrevented").Bool() {
+	if e.Get("key").String() != "Escape" || composingKey(e) || e.Get("defaultPrevented").Bool() {
 		return
 	}
 	if s.scanner != nil {
@@ -4285,7 +4291,7 @@ func (s *surface) keyDown(e js.Value) {
 		return
 	}
 	if name := actionKeys[k]; name != "" && v.el.Equal(el) && v.viewProps().HasAction(name) &&
-		v.events.Has(driver.EventAccessibilityAction) && !e.Get("isComposing").Bool() {
+		v.events.Has(driver.EventAccessibilityAction) && !composingKey(e) {
 		e.Call("preventDefault")
 		e.Call("stopPropagation")
 		s.send(v, driver.Event{Kind: driver.EventAccessibilityAction, Text: name})

@@ -98,7 +98,7 @@ func (s *surface) clearSelection() {
 // Ctrl+A, rather than the page, and clears the selection on Escape. It
 // reports whether it took the key.
 func (s *surface) selectKey(e js.Value) bool {
-	if e.Get("isComposing").Bool() || editing(s.doc.Get("activeElement")) {
+	if composingKey(e) || editing(s.doc.Get("activeElement")) {
 		return false
 	}
 	sel := js.Global().Call("getSelection")
@@ -150,7 +150,7 @@ func (s *surface) selectionChanged() {
 				Origin: driver.Point{X: driver.Points(to.Get("left").Float() - from.Get("left").Float()), Y: driver.Points(to.Get("top").Float() - from.Get("top").Float())},
 				Size:   driver.Size{Width: driver.Points(to.Get("width").Float()), Height: driver.Points(to.Get("height").Float())},
 			}
-			text = sel.Call("toString").String()
+			text, _, _ = s.rangeText(r)
 			ranges = s.selectionRanges(area, r)
 			focus = s.selectionFocus(area, sel, r)
 		}
@@ -285,7 +285,7 @@ func (s *surface) selectionScope(node js.Value) js.Value {
 	return scope
 }
 
-// copySelection writes a selection across texts as core.SelectionModel copies one: each text's selected part, hidden spans left out and an attachment as its copy text (data-copy) or else left out, texts on one row joined by a tab and the others by a line break. The browser would run the absolutely placed texts together, and leave attachments' copy texts out.
+// copySelection writes a selection across texts as rangeText joins it, where the browser would run the absolutely placed texts together and leave attachments' copy texts out.
 func (s *surface) copySelection(e js.Value) {
 	sel := js.Global().Call("getSelection")
 	if !sel.Truthy() || sel.Get("rangeCount").Int() == 0 || sel.Get("isCollapsed").Bool() {
@@ -295,6 +295,24 @@ func (s *surface) copySelection(e js.Value) {
 	if !s.host.Call("contains", r.Get("commonAncestorContainer")).Bool() {
 		return
 	}
+	text, item, plain := s.rangeText(r)
+	if plain {
+		return // the browser's copy is right
+	}
+	cd := e.Get("clipboardData")
+	cd.Call("setData", "text/plain", text)
+	if item != "" {
+		for _, rep := range decodeWebCopyItem(item) {
+			if rep.T != "" && rep.T != "text/plain" {
+				cd.Call("setData", rep.T, rep.V)
+			}
+		}
+	}
+	e.Call("preventDefault")
+}
+
+// rangeText is the text of DOM range r as core.SelectionModel copies a selection: each text's selected part, hidden spans left out and an attachment as its copy text (data-copy) or else left out, texts on one row joined by a tab and the others by a line break. item is the data-copy-item of the one attachment the range holds, "" for more, and plain whether the browser's own copy gives the same.
+func (s *surface) rangeText(r js.Value) (text, item string, plain bool) {
 	var parts []string
 	var rows []js.Value
 	var conts []bool
@@ -352,9 +370,6 @@ func (s *surface) copySelection(e js.Value) {
 		rows = append(rows, el.Call("getBoundingClientRect"))
 		conts = append(conts, el.Call("hasAttribute", "data-continues").Bool())
 	}
-	if len(parts) < 2 && !copied && singleItem == "" {
-		return // the browser's copy is right
-	}
 	var out strings.Builder
 	for i, p := range parts {
 		if i > 0 && !conts[i] {
@@ -367,16 +382,7 @@ func (s *surface) copySelection(e js.Value) {
 		}
 		out.WriteString(p)
 	}
-	cd := e.Get("clipboardData")
-	cd.Call("setData", "text/plain", out.String())
-	if singleItem != "" {
-		for _, rep := range decodeWebCopyItem(singleItem) {
-			if rep.T != "" && rep.T != "text/plain" {
-				cd.Call("setData", rep.T, rep.V)
-			}
-		}
-	}
-	e.Call("preventDefault")
+	return out.String(), singleItem, len(parts) < 2 && !copied && singleItem == ""
 }
 
 type webCopyRep struct {
