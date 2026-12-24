@@ -269,7 +269,8 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 		w.panning = nil
 		return
 	}
-	if button == 1 && w.pressBar(at) {
+	// A finger scrolls the content instead: no bar shows for it to take.
+	if button == 1 && !touch && w.pressBar(at) {
 		w.cancelTouches()
 		w.pressConsumed = true
 		w.pressFrom = nil
@@ -491,7 +492,7 @@ func leaveCallback(controller uintptr, data uintptr) {
 	}
 	w.endFloatingDrag()
 	w.pointerIn = false
-	w.wheelGesture = false
+	w.letWheelGo()
 	w.wheelLast = time.Time{}
 	if w.wheelMotion == nil {
 		w.wheeled = nil
@@ -816,8 +817,17 @@ func scrollEndCallback(_, data uintptr) {
 // next scroll outside the gesture finds its view anew, while keeping
 // wheeled for the decelerate callback that follows.
 func (w *window) wheelEnd() {
-	w.wheelGesture = false
+	w.letWheelGo()
 	w.wheelDeclined = false
+}
+
+// letWheelGo ends the touchpad's hold on the view it scrolls, which settles
+// once its turns rest.
+func (w *window) letWheelGo() {
+	if v := w.wheeled; w.wheelGesture && v != nil && !v.deleted && v.wheel.Turning() {
+		w.animate(v)
+	}
+	w.wheelGesture = false
 }
 
 // scrollDecelerateCallback follows a touchpad's fingers lifting at a

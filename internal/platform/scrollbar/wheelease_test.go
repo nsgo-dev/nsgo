@@ -11,7 +11,7 @@ func TestWheelBaseAccumulatesAndReverses(t *testing.T) {
 	var c driver.ScrollConfig
 	frame, content := driver.Size{Height: 100}, driver.Size{Height: 500}
 	motion := &OffsetAnimation{To: driver.Point{Y: 48}, Start: time.Unix(0, 0)}
-	shown, _ := WheelOffset(motion, motion.Start.Add(16*time.Millisecond))
+	shown, _ := motion.At(motion.Start.Add(16 * time.Millisecond))
 	if shown.Y <= 0 || shown.Y >= 48 {
 		t.Fatalf("first frame offset = %v, want an intermediate offset", shown)
 	}
@@ -59,19 +59,19 @@ func TestWheelOffsetFramesAndRebase(t *testing.T) {
 	motion := &OffsetAnimation{From: driver.Point{X: 10, Y: 20}, To: driver.Point{X: 58, Y: 116}, Start: time.Unix(0, 0)}
 	last := motion.From
 	for elapsed := time.Duration(0); elapsed < Animation; elapsed += 16 * time.Millisecond {
-		at, done := WheelOffset(motion, motion.Start.Add(elapsed))
+		at, done := motion.At(motion.Start.Add(elapsed))
 		if done || at.X < last.X || at.Y < last.Y || at.X >= motion.To.X || at.Y >= motion.To.Y {
 			t.Fatalf("frame at %v = (%v, %v), previous %v", elapsed, at, done, last)
 		}
 		last = at
 	}
-	at, done := WheelOffset(motion, motion.Start.Add(Animation))
+	at, done := motion.At(motion.Start.Add(Animation))
 	if !done || at != motion.To {
 		t.Fatalf("final frame = (%v, %v), want %v", at, done, motion.To)
 	}
-	before, _ := WheelOffset(motion, motion.Start.Add(100*time.Millisecond))
+	before, _ := motion.At(motion.Start.Add(100 * time.Millisecond))
 	RebaseOffset(&driver.ScrollConfig{}, before, driver.Point{Y: 30}, motion, nil)
-	after, _ := WheelOffset(motion, motion.Start.Add(100*time.Millisecond))
+	after, _ := motion.At(motion.Start.Add(100 * time.Millisecond))
 	if d := after.Y - before.Y - 30; after.X != before.X || d > 1e-4 || d < -1e-4 {
 		t.Fatalf("rebase moved %v to %v, want +30 Y", before, after)
 	}

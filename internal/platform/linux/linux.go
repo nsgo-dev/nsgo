@@ -3014,8 +3014,10 @@ func (w *window) wheel(at driver.Point, dx, dy float64, notches bool) {
 	if notches && dx == 0 && wheelSideways(under, dy) {
 		dx, dy = dy, 0
 	}
+	sideways := math.Abs(dx) > math.Abs(dy)
+	along := scrollsAlong(under, sideways)
 	for _, v := range slices.Backward(under) {
-		if v.scrollConfig().Behavior.NoScroll {
+		if v.scrollConfig().Behavior.NoScroll || along && !v.scrollConfig().Zooms() && v.scrollConfig().Horizontal != sideways {
 			continue
 		}
 		offset := v.offset
@@ -3049,16 +3051,12 @@ func (w *window) wheel(at driver.Point, dx, dy float64, notches bool) {
 	}
 }
 
-// wheelLatchGap is the longest pause between wheel notches that keeps them
-// on the view the last one moved, as on macOS.
-const wheelLatchGap = 200 * time.Millisecond
-
 // wheelLatched is the scroll view a wheel turn or touchpad scroll at now
 // stays on, or nil when it finds its view anew among under, innermost
 // last: an active touchpad gesture (between wheelBegin and wheelEnd)
 // stays on the view it moved however long it pauses, while wheel notches
 // (and smooth scrolls outside a gesture) stay on it while they come
-// within wheelLatchGap and the pointer stays over it, matching the wheel
+// within scrollbar.WheelLatchGap and the pointer stays over it, matching the wheel
 // axis for notches, so a view the content brings under the pointer does
 // not take a scroll already going. A latched view at its edge takes the
 // scroll without moving, as no other view moves in the same scroll.
@@ -3070,13 +3068,27 @@ func (w *window) wheelLatched(under []*view, notches, horiz bool, now time.Time)
 	if !notches && w.wheelGesture {
 		return v
 	}
-	if now.Sub(w.wheelLast) > wheelLatchGap || !slices.Contains(under, v) {
+	if !scrollbar.WheelLatched(v, w.wheelLast, under, now) {
 		return nil
 	}
 	if notches && w.wheelHoriz != horiz {
 		return nil
 	}
 	return v
+}
+
+// scrollsAlong reports whether a view in under has room to scroll along the
+// axis, so a scroll a little off it, as fingers on a touchpad make, moves
+// that one and not one across it.
+func scrollsAlong(under []*view, horizontal bool) bool {
+	return slices.ContainsFunc(under, func(v *view) bool {
+		c := v.scrollConfig()
+		if c.Behavior.NoScroll || c.Zooms() || c.Horizontal != horizontal {
+			return false
+		}
+		lo, hi := scrollbar.Limits(c, v.frame.Size, v.size, false)
+		return hi > lo
+	})
 }
 
 // wheelSideways reports whether a mouse wheel's vertical turn of dy moves a

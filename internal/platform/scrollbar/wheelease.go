@@ -1,6 +1,7 @@
 package scrollbar
 
 import (
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -9,7 +10,7 @@ import (
 // WheelBase returns the offset a wheel turn of delta moves on from while
 // motion, the wheel's eased movement of the view, is pending: its
 // destination clamped to the view's current limits, so fast turns keep
-// their distance and pass on to an outer view once it reaches an edge.
+// their distance.
 // A turn against motion is reversed and moves on from the displayed
 // offset, even when it cannot move this view at all. A horizontal view
 // takes a vertical turn only with horizontalFallback.
@@ -37,14 +38,15 @@ func WheelBase(c *driver.ScrollConfig, frame, content driver.Size, zoom float64,
 	return Clamp(c, frame, content, motion.To), false
 }
 
-// WheelOffset returns where motion shows the offset at now, easing out
-// over Animation so a notch responds on the first frame, and whether it
-// arrived.
-func WheelOffset(motion *OffsetAnimation, now time.Time) (driver.Point, bool) {
-	x := min(max(float64(now.Sub(motion.Start))/float64(Animation), 0), 1)
-	e := driver.Points(EaseOut(x))
-	return driver.Point{
-		X: motion.From.X + (motion.To.X-motion.From.X)*e,
-		Y: motion.From.Y + (motion.To.Y-motion.From.Y)*e,
-	}, x >= 1
+// WheelLatchGap is the longest pause between a wheel's turns that keeps them
+// on the view the last one moved, as on macOS and the web.
+const WheelLatchGap = 200 * time.Millisecond
+
+// WheelLatched reports whether a wheel's turn at now stays on v, which the
+// turn at last moved: they come within WheelLatchGap and v is still among
+// under, the views under the pointer. So a view at its edge stops the scroll
+// rather than pass it on, and one the content brings under the pointer does
+// not take a scroll already going.
+func WheelLatched[V comparable](v V, last time.Time, under []V, now time.Time) bool {
+	return now.Sub(last) <= WheelLatchGap && slices.Contains(under, v)
 }

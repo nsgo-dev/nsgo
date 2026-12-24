@@ -7,12 +7,30 @@ import (
 )
 
 // OffsetAnimation is a scroll toward an offset. A user snap ends momentum
-// when it finishes. Duration is optional; zero uses the backend's default.
+// when it finishes. Duration is optional; zero means Animation.
 type OffsetAnimation struct {
 	From, To driver.Point
 	Start    time.Time
 	Duration time.Duration
 	Momentum bool
+}
+
+// At returns where a shows the offset at now, easing out so it responds on
+// the first frame, as macOS's scrolls do, and whether it arrived.
+func (a *OffsetAnimation) At(now time.Time) (driver.Point, bool) {
+	d := a.Duration
+	if d <= 0 {
+		d = Animation
+	}
+	x := min(max(float64(now.Sub(a.Start))/float64(d), 0), 1)
+	if x >= 1 {
+		return a.To, true
+	}
+	e := driver.Points(EaseOut(x))
+	return driver.Point{
+		X: a.From.X + (a.To.X-a.From.X)*e,
+		Y: a.From.Y + (a.To.Y-a.From.Y)*e,
+	}, false
 }
 
 // RebaseOffset carries a scroll or thumb drag along with an unclamped

@@ -24,8 +24,6 @@ const (
 	wmTick            = 0x8000 + 7
 	animDeadlineTimer = 8
 
-	scrollDuration = 300 * time.Millisecond
-
 	allProperties = driver.TransitionDrawn
 )
 
@@ -403,7 +401,8 @@ func (w *window) scrollAnimated(v *view, offset driver.Point) {
 		}
 		return
 	}
-	v.scrolling = &scrollbar.OffsetAnimation{From: v.offset, To: offset, Start: time.Now()}
+	// Within the content, as an offset past it, such as an end the app does not know, would end the way there in a frame or two.
+	v.scrolling = &scrollbar.OffsetAnimation{From: v.offset, To: v.clampOffset(offset, false), Start: time.Now()}
 	w.animate(v)
 }
 
@@ -748,15 +747,9 @@ func (w *window) tick(now time.Time, frame frameTick) {
 			}
 		}
 		if sc := v.scrolling; sc != nil && !v.deleted {
-			dur := sc.Duration
-			if dur <= 0 {
-				dur = scrollDuration
-			}
-			x := min(float64(now.Sub(sc.Start))/float64(dur), 1)
-			e := driver.Points(driver.EaseInOut.At(x))
-			at := driver.Point{X: sc.From.X + (sc.To.X-sc.From.X)*e, Y: sc.From.Y + (sc.To.Y-sc.From.Y)*e}
+			at, done := sc.At(now)
 			w.scrollTo(v, at)
-			if x >= 1 {
+			if done {
 				v.scrolling = nil
 				if sc.Momentum {
 					w.scrollEvent(v, driver.EventMomentumEnd)
@@ -765,7 +758,7 @@ func (w *window) tick(now time.Time, frame frameTick) {
 			}
 		}
 		if sc := v.wheeling; sc != nil && !v.deleted {
-			at, done := scrollbar.WheelOffset(sc, now)
+			at, done := sc.At(now)
 			if v.scrollConfig().Behavior.NoScroll {
 				w.interruptScroll(v)
 			} else {

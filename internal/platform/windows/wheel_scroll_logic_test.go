@@ -11,7 +11,7 @@ import (
 func TestWheelScrollAccumulatesAndReverses(t *testing.T) {
 	c := scrollCandidate{frame: driver.Size{Height: 100}, content: driver.Size{Height: 500}}
 	motion := &scrollbar.OffsetAnimation{To: driver.Point{Y: 48}, Start: time.Unix(0, 0)}
-	c.offset, _ = scrollbar.WheelOffset(motion, motion.Start.Add(16*time.Millisecond))
+	c.offset, _ = motion.At(motion.Start.Add(16 * time.Millisecond))
 	if c.offset.Y <= 0 || c.offset.Y >= 48 {
 		t.Fatalf("first frame offset = %v, want an intermediate offset", c.offset)
 	}

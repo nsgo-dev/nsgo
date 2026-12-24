@@ -455,6 +455,10 @@ type window struct {
 	devFrame     devWindowFrame
 	devGeometry  driver.GeometryObserver
 	wheelLatch   wheelLatch // the answer a precision touchpad's scroll follows
+	// wheeled is the scroll view a wheel's last turn moved, wheelLast when it came and wheelTilt whether it tilted (wheelLatched).
+	wheeled   *view
+	wheelLast time.Time
+	wheelTilt bool
 
 	powerNotification         uintptr
 	batteryNotification       uintptr
@@ -2858,6 +2862,9 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 			Page: p, Delta: evDelta, Modifiers: mods, Precise: precise})
 		return true
 	}
+	if wParam&mkControl == 0 && w.wheelLatched(scrollsAt(root, p, nil), tilt, time.Now()) != nil {
+		return false // a scroll already going stays on its scroll view
+	}
 	var taker *view
 	undecided := false
 	for _, v := range under {
@@ -2871,7 +2878,7 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 		ev := driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
 			Page: p, Delta: evDelta, Modifiers: mods, Precise: precise}
 		if w.wheelAnswer(v, ev) {
-			taker = v
+			taker, w.wheeled = v, nil
 			break
 		}
 	}
@@ -2882,7 +2889,7 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 }
 
 // wheelLatchGap is how long a precision touchpad's turns, which Windows sends with no phases, may pause and still be one scroll, as the web's wheelLockGap.
-const wheelLatchGap = 200 * time.Millisecond
+const wheelLatchGap = scrollbar.WheelLatchGap
 
 // wheelLatch is the answer a precision touchpad's scroll follows: its first turn asks the views with OnWheel, and the rest of it and its momentum, which come while the pointer stays over the same view, go to the view that took that turn unasked, or to the scroll views around when none did, as native scroll views latch a gesture; so they are not waited on and the engine adds them up.
 type wheelLatch struct {
@@ -2896,13 +2903,18 @@ type wheelLatch struct {
 // in the wheel's direction. A wheel goes to the views along its axis, as
 // a browser's does, so a vertical wheel scrolls the page around a
 // horizontal row; horizontal views take a vertical wheel only where none
-// under it is vertical. Tilting scrolls horizontal views only.
+// under it is vertical. Tilting scrolls horizontal views only. Turns that
+// keep coming stay on the view they began on (wheelLatched).
 func (w *window) wheel(at driver.Point, notches driver.Points, tilt bool) {
 	root := w.view(w.root)
 	if root == nil || notches == 0 {
 		return
 	}
-	if !tilt {
+	under := scrollsAt(root, at, nil)
+	now := time.Now()
+	if v := w.wheelLatched(under, tilt, now); v != nil {
+		under, w.wheelLast = []*view{v}, now
+	} else if w.wheeled = nil; !tilt {
 		under, _ := viewsAt(root, at, func(v *view) bool {
 			return v.kind == driver.KindScroll || v.field != nil && v.field.multiline()
 		}, nil)
@@ -2913,11 +2925,11 @@ func (w *window) wheel(at driver.Point, notches driver.Points, tilt bool) {
 		}
 	}
 	smooth := notches == driver.Points(math.Trunc(float64(notches))) && !w.motionReduced()
-	under := scrollsAt(root, at, nil)
 	if !smooth {
 		v, to := wheelTurn(under, notches, tilt)
 		w.stopWheelScrolls(under, v)
 		if v != nil {
+			w.wheeled, w.wheelLast, w.wheelTilt = v, now, tilt
 			w.applyWheelScroll(v, to)
 		}
 		return
@@ -2945,12 +2957,22 @@ func (w *window) wheel(at driver.Point, notches driver.Points, tilt bool) {
 	if v == nil {
 		return
 	}
+	w.wheeled, w.wheelLast, w.wheelTilt = v, now, tilt
 	w.interruptScrollAnimation(v)
 	v.wheeling = &scrollbar.OffsetAnimation{From: v.offset, To: to, Start: time.Now()}
 	w.showBar(v)
 	from := candidates[i].offset
 	w.wheelTurned(v, to.X-from.X+to.Y-from.Y)
 	w.animate(v)
+}
+
+// wheelLatched is the scroll view a wheel's turn at now stays on, or nil when
+// it finds its view anew among under (scrollbar.WheelLatched).
+func (w *window) wheelLatched(under []*view, tilt bool, now time.Time) *view {
+	if v := w.wheeled; v != nil && w.wheelTilt == tilt && scrollbar.WheelLatched(v, w.wheelLast, under, now) {
+		return v
+	}
+	return nil
 }
 
 func (w *window) applyWheelScroll(v *view, to driver.Point) {
@@ -3185,8 +3207,8 @@ func (w *window) pressBar(at driver.Point) bool {
 		return false
 	}
 	v, local := barAt(root, at)
-	if v == nil {
-		return false
+	if v == nil || v.barAlpha <= 0 {
+		return false // a faded bar leaves the press to the content, as macOS's does
 	}
 	if in := v.field; in != nil {
 		box := in.paddingBox()
@@ -3931,7 +3953,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		if message == wmLButtonDown {
 			w.pressFrom = nil
-			if w.pressBar(at) {
+			// A finger scrolls the content instead.
+			if !touchMouse() && w.pressBar(at) {
 				w.pressOutside(int32(x), int32(y))
 				return 0
 			}
