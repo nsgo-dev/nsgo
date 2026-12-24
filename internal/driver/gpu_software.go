@@ -1629,11 +1629,15 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 		activeWorkers := d.beginRasterDraw(ctx, nb, nv, fLocalN)
 		// Also on an error return, so the triangles before it are drawn as a serial raster would have drawn them, and worker draw references are always cleared.
 		defer d.finishRasterDraw(ctx, activeWorkers)
-		raster := func(v0, v1, v2 shadedVertex) {
-			ctx.rasterTriangle(v0, v1, v2)
+		// flushFull hands the batched triangles to the raster workers once there are enough of them.
+		flushFull := func() {
 			if ctx.batch != nil && len(ctx.batch.tris) >= rasterBatchTris {
 				d.rasterPool.flush(ctx, activeWorkers)
 			}
+		}
+		raster := func(v0, v1, v2 shadedVertex) {
+			ctx.rasterTriangle(v0, v1, v2)
+			flushFull()
 		}
 		fetchIndex := func(i uint32) (uint32, error) {
 			if !indexed {
@@ -1657,8 +1661,21 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 		}
 
 		vc := &s.vertex
-		vc.begin(d, ctx, uint64(count)*uint64(instances), vbufs, firstInst, nb, na, nv, vLocalN)
-		// shadeChunk shades the chunk's vertices that no earlier triangle left shaded, sharing them out among the vertex workers when there are enough, then clips and rasterizes its triangles in submission order, so the result does not depend on how they were shared out or which were reused.
+		// per is how many vertices a primitive has, and step how many a draw advances by between primitives: a strip's primitives share all but one.
+		topology := pipe.desc.Primitive.Topology
+		per, step := uint32(3), uint32(3)
+		switch topology {
+		case GPUTopologyTriangleStrip:
+			step = 1
+		case GPUTopologyLineList:
+			per, step = 2, 2
+		case GPUTopologyLineStrip:
+			per, step = 2, 1
+		case GPUTopologyPointList:
+			per, step = 1, 1
+		}
+		vc.begin(d, ctx, uint64(count)*uint64(instances), int(per), vbufs, firstInst, nb, na, nv, vLocalN)
+		// shadeChunk shades the chunk's vertices that no earlier primitive left shaded, sharing them out among the vertex workers when there are enough, then clips and rasterizes its primitives in submission order, so the result does not depend on how they were shared out or which were reused.
 		shadeChunk := func() {
 			n := len(vc.jobs)
 			d.vertexInvocations += uint64(n)
@@ -1669,35 +1686,42 @@ func (d *GPUSoftwareDevice) execPass(pass GPUPass) error {
 				d.rasterPool.shadeVertices(vc, ctx, s.attrs, workers, n)
 			}
 			c := vc.corners
-			for t := 0; t+2 < len(c); t += 3 {
-				raster(vc.out[c[t]], vc.out[c[t+1]], vc.out[c[t+2]])
+			switch per {
+			case 3:
+				for t := 0; t+2 < len(c); t += 3 {
+					raster(vc.out[c[t]], vc.out[c[t+1]], vc.out[c[t+2]])
+				}
+			case 2:
+				for t := 0; t+1 < len(c); t += 2 {
+					ctx.rasterLine(vc.out[c[t]], vc.out[c[t+1]])
+					flushFull()
+				}
+			default:
+				for _, k := range c {
+					ctx.rasterPoint(vc.out[k])
+					flushFull()
+				}
 			}
 			vc.nextChunk()
 		}
-		strip := pipe.desc.Primitive.Topology == GPUTopologyTriangleStrip
-		step := uint32(3)
-		if strip {
-			step = 1
-		}
 		for inst := range instances {
-			for t := uint32(0); t+2 < count; t += step {
-				i0, err := fetchIndex(t)
-				var i1, i2 uint32
-				if err == nil {
-					i1, err = fetchIndex(t + 1)
+			for t := uint32(0); uint64(t)+uint64(per) <= uint64(count); t += step {
+				var idx [3]uint32
+				for k := range per {
+					i, err := fetchIndex(t + k)
+					if err != nil {
+						// The primitives before the bad index are drawn, as a draw that shades as it goes would have drawn them.
+						shadeChunk()
+						return err
+					}
+					idx[k] = i
 				}
-				if err == nil {
-					i2, err = fetchIndex(t + 2)
+				if topology == GPUTopologyTriangleStrip && t%2 == 1 {
+					idx[1], idx[2] = idx[2], idx[1]
 				}
-				if err != nil {
-					// The triangles before the bad index are drawn, as a draw that shades as it goes would have drawn them.
-					shadeChunk()
-					return err
+				for k := range per {
+					vc.corners = append(vc.corners, vc.slot(vertexJob{idx[k], inst}))
 				}
-				if strip && t%2 == 1 {
-					i1, i2 = i2, i1
-				}
-				vc.corners = append(vc.corners, vc.slot(vertexJob{i0, inst}), vc.slot(vertexJob{i1, inst}), vc.slot(vertexJob{i2, inst}))
 				if vc.full() {
 					shadeChunk()
 				}
@@ -2127,8 +2151,10 @@ type vertexCacheEntry struct {
 type vertexChunk struct {
 	// jobs are the chunk's vertices to shade, job j under sequence number chunkSeq+j.
 	jobs []vertexJob
-	// corners holds the ring slot of each corner of the chunk's triangles, three to a triangle.
-	corners  []int32
+	// corners holds the ring slot of each corner of the chunk's primitives, per to a primitive.
+	corners []int32
+	// per is how many corners a primitive of the draw has: three for a triangle, two for a line and one for a point.
+	per      int
 	out      []shadedVertex
 	varyings []irVal
 	table    []vertexCacheEntry
@@ -2150,8 +2176,8 @@ type vertexWorker struct {
 	attrs []irVal
 }
 
-// begin readies vc for a draw of verts assembled vertices on ctx. A draw whose shaders write storage shades every corner, a triangle at a time. On a device set to shade every corner, a draw does so too, in chunks of vertexChunkTris triangles when it has vertex workers. Any other draw reuses vertices, in chunks of up to vertexChunkTris triangles' worth of vertices to shade.
-func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint64, vbufs map[uint32]softVBSlot, firstInst uint32, nb, na, nv, vLocalN int) {
+// begin readies vc for a draw of verts assembled vertices on ctx, whose primitives have per corners each. A draw whose shaders write storage shades every corner, a primitive at a time. On a device set to shade every corner, a draw does so too, in chunks of vertexChunkTris triangles when it has vertex workers. Any other draw reuses vertices, in chunks of up to vertexChunkTris triangles' worth of vertices to shade.
+func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint64, per int, vbufs map[uint32]softVBSlot, firstInst uint32, nb, na, nv, vLocalN int) {
 	workers := d.vertexWorkers
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)
@@ -2179,9 +2205,10 @@ func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint6
 		vc.table = slices.Grow(vc.table[:0], size)[:size]
 		vc.mask = uint32(size - 1)
 	}
-	vc.chunkVerts, vc.chunkCorners = n, n
+	vc.per = per
+	vc.chunkVerts, vc.chunkCorners = n, per*chunkTris
 	if vc.reuse {
-		vc.chunkCorners = 3 * int(min(vertexChunkReuseTris, verts))
+		vc.chunkCorners = per * int(min(vertexChunkReuseTris, verts))
 	}
 	vc.jobs = slices.Grow(vc.jobs[:0], n)
 	vc.corners = slices.Grow(vc.corners[:0], vc.chunkCorners)
@@ -2210,9 +2237,9 @@ func (vc *vertexChunk) begin(d *GPUSoftwareDevice, ctx *softDrawCtx, verts uint6
 	}
 }
 
-// full reports whether the chunk must be shaded before another triangle joins it: its corners are at their limit, or another triangle's three new vertices could overflow its jobs.
+// full reports whether the chunk must be shaded before another primitive joins it: its corners would pass their limit, or the primitive's new vertices could overflow its jobs.
 func (vc *vertexChunk) full() bool {
-	return len(vc.corners) >= vc.chunkCorners || len(vc.jobs)+3 > vc.chunkVerts
+	return len(vc.corners)+vc.per > vc.chunkCorners || len(vc.jobs)+vc.per > vc.chunkVerts
 }
 
 // slot returns the ring slot that holds job's shaded vertex: one a recent triangle of the draw shaded or queued, or a new job's.
@@ -3050,6 +3077,112 @@ func (c *softDrawCtx) rasterTriangle(v0, v1, v2 shadedVertex) {
 	}
 }
 
+// lineEndNudge is how far, in pixels, rasterLine moves a line's ends back along its major axis to settle which line covers a pixel center exactly at an end.
+const lineEndNudge = 1.0 / 64
+
+// lineClipPlanes are the planes a line is clipped against: w >= clipWEps first, as for triangles, then depth, then the guard band, so a line leaving the viewport keeps the pixels its width reaches inside it while its screen coordinates stay small.
+var lineClipPlanes = [7]clipPlaneKind{clipMinW, clipNear, clipFar, clipLeft, clipRight, clipBottom, clipTop}
+
+// lineClipDist is clipPlaneDist with the side planes moved out to the guard band.
+func lineClipDist(kind clipPlaneKind, p [4]float32) float32 {
+	lim := clipGuardBand * p[3]
+	switch kind {
+	case clipLeft:
+		return lim + p[0]
+	case clipRight:
+		return lim - p[0]
+	case clipBottom:
+		return lim + p[1]
+	case clipTop:
+		return lim - p[1]
+	}
+	return clipPlaneDist(kind, p)
+}
+
+// offsetScreen returns clip-space position p moved by (ox, oy) pixels on screen, x right and y down, keeping its depth and w.
+func (c *softDrawCtx) offsetScreen(p [4]float32, ox, oy float32) [4]float32 {
+	p[0] += ox * 2 * p[3] / c.vpW
+	p[1] -= oy * 2 * p[3] / c.vpH
+	return p
+}
+
+// rasterLine rasterizes a 1-pixel line from v0 to v1, as WebGPU's line-list and line-strip topologies draw. After clipping, the line is the parallelogram its endpoints make when moved half a pixel either way along the minor axis, the one it moves less along, so it covers one pixel per column of an x-major line or per row of a y-major one, drawn as two triangles under their coverage rules, and varyings interpolate along it, perspective-correct. A line is never culled and is always front-facing, and takes no depth bias.
+func (c *softDrawCtx) rasterLine(v0, v1 shadedVertex) {
+	if !finitePos4(v0.pos) || !finitePos4(v1.pos) || c.vpW <= 0 || c.vpH <= 0 {
+		return
+	}
+	t0, t1 := float32(0), float32(1)
+	for _, kind := range lineClipPlanes {
+		d0, d1 := lineClipDist(kind, v0.pos), lineClipDist(kind, v1.pos)
+		switch {
+		case d0 < 0 && d1 < 0:
+			return
+		case d0 < 0:
+			t0 = max(t0, d0/(d0-d1))
+		case d1 < 0:
+			t1 = min(t1, d0/(d0-d1))
+		}
+	}
+	if t0 >= t1 {
+		return
+	}
+	nv := len(c.prog.Varyings)
+	c.clipBufA = ensureClipVertexBuf(c.clipBufA, nv)
+	a, b := v0, v1
+	// lerpClipVertex keeps v0's flat varyings, as the line's provoking vertex is its first.
+	if t0 > 0 {
+		c.lerpClipVertex(&c.clipBufA[0], v0, v1, t0)
+		a = c.clipBufA[0]
+	}
+	if t1 < 1 {
+		c.lerpClipVertex(&c.clipBufA[1], v0, v1, t1)
+		b = c.clipBufA[1]
+	}
+	if a.pos[3] <= 0 || b.pos[3] <= 0 {
+		return
+	}
+	// The line's run on screen, x right and y down.
+	dx := (b.pos[0]/b.pos[3] - a.pos[0]/a.pos[3]) * 0.5 * c.vpW
+	dy := (a.pos[1]/a.pos[3] - b.pos[1]/b.pos[3]) * 0.5 * c.vpH
+	if dx == 0 && dy == 0 {
+		return
+	}
+	// Both ends move back along the major axis by lineEndNudge, so a pixel center exactly at an end is covered by the line that starts there and not by the one that ends there, whichever way the line runs, as hardware's diamond-exit rule does: a strip draws the pixel at each of its corners once.
+	ox, oy := float32(0), float32(0.5)
+	nx, ny := -float32(math.Copysign(lineEndNudge, float64(dx))), float32(0)
+	if math.Abs(float64(dy)) > math.Abs(float64(dx)) {
+		ox, oy = 0.5, 0
+		nx, ny = 0, -float32(math.Copysign(lineEndNudge, float64(dy)))
+	}
+	a.pos = c.offsetScreen(a.pos, nx, ny)
+	b.pos = c.offsetScreen(b.pos, nx, ny)
+	// Each triangle starts at a corner of a, so flat varyings take the line's first vertex.
+	a0 := shadedVertex{pos: c.offsetScreen(a.pos, -ox, -oy), varyings: a.varyings}
+	a1 := shadedVertex{pos: c.offsetScreen(a.pos, ox, oy), varyings: a.varyings}
+	b0 := shadedVertex{pos: c.offsetScreen(b.pos, -ox, -oy), varyings: b.varyings}
+	b1 := shadedVertex{pos: c.offsetScreen(b.pos, ox, oy), varyings: b.varyings}
+	c.emitTriangle(a0, b0, b1)
+	c.emitTriangle(a0, b1, a1)
+}
+
+// rasterPoint rasterizes a 1-pixel point at v, as WebGPU's point-list topology draws: a point whose position is outside the clip volume is discarded, and any other covers the samples in the pixel-sized square centered on it, under the triangles' top-left rule, so a point at a pixel's center covers that pixel alone. A point is never culled and is always front-facing, and takes no depth bias.
+func (c *softDrawCtx) rasterPoint(v shadedVertex) {
+	if !finitePos4(v.pos) || c.vpW <= 0 || c.vpH <= 0 {
+		return
+	}
+	for _, kind := range clipPlanes {
+		if clipPlaneDist(kind, v.pos) < 0 {
+			return
+		}
+	}
+	p00 := shadedVertex{pos: c.offsetScreen(v.pos, -0.5, -0.5), varyings: v.varyings}
+	p10 := shadedVertex{pos: c.offsetScreen(v.pos, 0.5, -0.5), varyings: v.varyings}
+	p11 := shadedVertex{pos: c.offsetScreen(v.pos, 0.5, 0.5), varyings: v.varyings}
+	p01 := shadedVertex{pos: c.offsetScreen(v.pos, -0.5, 0.5), varyings: v.varyings}
+	c.emitTriangle(p00, p10, p11)
+	c.emitTriangle(p00, p11, p01)
+}
+
 // emitTriangle rasterizes a clipped triangle now, or batches it for the raster workers when the draw has them.
 func (c *softDrawCtx) emitTriangle(v0, v1, v2 shadedVertex) {
 	if c.batch != nil {
@@ -3086,19 +3219,24 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 	if math.Abs(float64(area)) < 1e-6 {
 		return
 	}
-	isCCW := area < 0
-	frontFacing := isCCW
-	if c.pipe.desc.Primitive.FrontFace == GPUFrontCW {
-		frontFacing = !isCCW
-	}
-	switch c.pipe.desc.Primitive.CullMode {
-	case GPUCullBack:
-		if !frontFacing {
-			return
+	// The triangles a line or a point is drawn as are always front-facing and never culled.
+	isTriangle := c.pipe.desc.Primitive.Topology == GPUTopologyTriangleList || c.pipe.desc.Primitive.Topology == GPUTopologyTriangleStrip
+	frontFacing := true
+	if isTriangle {
+		isCCW := area < 0
+		frontFacing = isCCW
+		if c.pipe.desc.Primitive.FrontFace == GPUFrontCW {
+			frontFacing = !isCCW
 		}
-	case GPUCullFront:
-		if frontFacing {
-			return
+		switch c.pipe.desc.Primitive.CullMode {
+		case GPUCullBack:
+			if !frontFacing {
+				return
+			}
+		case GPUCullFront:
+			if frontFacing {
+				return
+			}
 		}
 	}
 
@@ -3125,9 +3263,9 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 	interpVaryings := c.interpVaryings
 	ds := c.pipe.desc.DepthStencil
 
-	// Per-triangle depth bias (constant + slope-scaled, clamped).
+	// Per-triangle depth bias (constant + slope-scaled, clamped), which WebGPU applies to triangles only.
 	var depthBias float32
-	hasDepthBias := ds != nil && (ds.DepthBias != 0 || ds.DepthBiasSlopeScale != 0)
+	hasDepthBias := isTriangle && ds != nil && (ds.DepthBias != 0 || ds.DepthBiasSlopeScale != 0)
 	if hasDepthBias {
 		dzdx := ((y1-y2)*z0 + (y2-y0)*z1 + (y0-y1)*z2) * invArea
 		dzdy := ((x2-x1)*z0 + (x0-x2)*z1 + (x1-x0)*z2) * invArea
