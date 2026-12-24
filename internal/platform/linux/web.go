@@ -145,22 +145,22 @@ func openWebKit() error {
 	webkitOnce.Do(func() {
 		webkit, err := purego.Dlopen("libwebkitgtk-6.0.so.4", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
-			webkitErr = fmt.Errorf("web views need WebKitGTK 6.0 (libwebkitgtk-6.0.so.4): %w", err)
+			webkitErr = driver.WebEngineMissing(fmt.Errorf("web views need WebKitGTK 6.0 (libwebkitgtk-6.0.so.4): %w", err))
 			return
 		}
 		jsc, err := purego.Dlopen("libjavascriptcoregtk-6.0.so.1", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
-			webkitErr = fmt.Errorf("web views need JavaScriptCore 6.0 (libjavascriptcoregtk-6.0.so.1): %w", err)
+			webkitErr = driver.WebEngineMissing(fmt.Errorf("web views need JavaScriptCore 6.0 (libjavascriptcoregtk-6.0.so.1): %w", err))
 			return
 		}
 		soup, err := purego.Dlopen("libsoup-3.0.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err != nil {
-			webkitErr = fmt.Errorf("web views need libsoup 3 (libsoup-3.0.so.0): %w", err)
+			webkitErr = driver.WebEngineMissing(fmt.Errorf("web views need libsoup 3 (libsoup-3.0.so.0): %w", err))
 			return
 		}
 		defer func() {
 			if r := recover(); r != nil {
-				webkitErr = fmt.Errorf("web views need WebKitGTK 6.0: %v", r)
+				webkitErr = driver.WebEngineMissing(fmt.Errorf("web views need WebKitGTK 6.0: %v", r))
 			}
 		}()
 		if webkitErr = checkWebKitSandbox(webKitUserNSRestriction, "/usr/bin/bwrap"); webkitErr != nil {
@@ -415,6 +415,8 @@ func (w *window) configureWeb(v *view, c *driver.WebConfig) {
 		if err := openWebKit(); err != nil {
 			webWarned.Do(func() { logging.Errorf("nsgo: WebView is not available: %v; it shows a placeholder", err) })
 			w.host(v, &v.web.hosted, webPlaceholder(), false)
+			w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: err.Error(),
+				Data: &driver.WebFailure{Err: err}, Navigation: &driver.WebNavigation{URL: c.Source.Src}})
 			return
 		}
 		w.makeWeb(v)

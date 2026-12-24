@@ -17,6 +17,7 @@ order: 83
 
 - `build.installers: false`（或 `-installers=false`）跳过安装程序；`build.skip_installers: [macos]` 跳过某个系统。
 - macOS 磁盘映像和 Windows 安装程序只用 Go 就能构建，无需挂载或 Xcode。Windows 安装程序支持应用的语言，接受 `/S` 静默安装和 `/D=<folder>` 指定目录。设置 `SOURCE_DATE_EPOCH` 时，相同输入生成完全一致的安装程序。
+- Windows 安装程序既不检查也不安装 WebView2 Runtime；网页视图需要它，Windows 11 自带。没有它时应用仍能启动，[网页视图会报告 `core.ErrWebEngineMissing`](../web-views.md#网页视图)。
 - `nsgo package -from DIR [dir]` 可以直接从其他方式（例如 Nix 或 `go build`）产出的目录打包 macOS `.dmg` 或 Windows `-setup.exe`，无需重新编译：`-target` 支持 `macos_arm64`、`macos_x64`、`macos_universal`、`windows_x64` 或 `windows_arm64`（默认跟随 `GOOS` 和 `GOARCH`），`-o` 指定输出路径。打包 macOS 目标时，`-from` 指向已有的 `.app` 包，可在 macOS、Linux 和 Windows 上运行，保留原 `.app` 及其代码签名不变，并应用与 `nsgo build` 相同的 Finder 窗口布局、`macos.dmg_background` 和 `macos.dmg_icon`。打包 Windows 目标时，`-exe` 指定可执行文件名（默认为 `<name>.exe`），配置[签名](signing.md#为-windows-包签名)后会在副本中签名而不改动 `DIR`。
 - AppImage 需要 FUSE，并内嵌供 AppImageUpdate 使用的更新定位信息；请把它的 `.zsync` 一并上传。`linux.appimage_update` 可以指向别处。
 

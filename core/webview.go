@@ -90,7 +90,7 @@ type WebView struct {
 	// Windows and Linux. It may load the URL in this view or open it
 	// elsewhere. The platform creates no window, even without a callback.
 	OnOpenWindow func(WebWindowRequest)
-	// OnError receives a *WebError. A load cut short, by StopLoading, a new source, another navigation or a download it turned into, is no error. When the engine's process showing the page ends, as when the system reclaims its memory, on the platforms that report it ([web views](https://nsgo.dev/docs/web-views.md)), the error wraps ErrWebProcessGone, pending Evaluates end with it, and the view loads its page again, unless the process ended again before that page finished loading.
+	// OnError receives a *WebError. A load cut short, by StopLoading, a new source, another navigation or a download it turned into, is no error. When the engine's process showing the page ends, as when the system reclaims its memory, on the platforms that report it ([web views](https://nsgo.dev/docs/web-views.md)), the error wraps ErrWebProcessGone, pending Evaluates end with it, and the view loads its page again, unless the process ended again before that page finished loading. Where the system lacks the engine, the error wraps ErrWebEngineMissing.
 	OnError func(err error)
 	// MessageOrigins are the origins whose pages reach OnMessage and OnMessageFrom, written as WebMessage.Origin is ("https://example.com"), or "*" for any. Without them only pages of the source's own origin do: Src's, or for HTML BaseURL's, and "null" for HTML without one. "null" is the origin of every page without one of its own, a data: URL a frame sent the view to as much as the source's HTML, so "null", by default or listed, lets in only the source's page; "*" lets in every page. Only the page posts, never a frame in it, on every platform; a frame reaches the app through the page, with window.parent.postMessage, whose event tells the page the frame's origin.
 	MessageOrigins []string
@@ -153,7 +153,7 @@ type WebError struct {
 	// Domain and Code are the platform's: NSError's domain and code on Apple platforms, the GError domain's name and its code on Linux, COREWEBVIEW2_WEB_ERROR_STATUS and its value, or HRESULT and the HRESULT of a navigation WebView2 refused, on Windows, and android.webkit.WebViewClient and WebResourceError's error code on Android. Both are empty for a source or navigation Access refused or when the platform has no web view host.
 	Domain string
 	Code   int
-	// Err is the underlying error when one applies, such as ErrWebProcessGone when the renderer process ended, errors.ErrUnsupported on targets without a web view host, or ErrWebDataStoreUnsupported / ErrWebRestrictionUnsupported when a requested boundary is unavailable.
+	// Err is the underlying error when one applies, such as ErrWebProcessGone when the renderer process ended, ErrWebEngineMissing when the system has none, errors.ErrUnsupported on targets without a web view host, or ErrWebDataStoreUnsupported / ErrWebRestrictionUnsupported when a requested boundary is unavailable.
 	Err error
 }
 
@@ -717,6 +717,9 @@ var (
 
 	// ErrWebProcessGone is wrapped by the *WebError OnError receives when the engine's process showing the page ended: it crashed, or the system ended it to reclaim memory, as iOS does to background apps' web views. It also ends a pending Ref.Evaluate.
 	ErrWebProcessGone = driver.ErrWebProcessGone
+
+	// ErrWebEngineMissing is wrapped by the *WebError OnError receives, once as the view is made, when the system lacks the engine that shows pages, which the user can install: the WebView2 Runtime on Windows or WebKitGTK 6.0 on Linux. The view shows a placeholder until the app starts again with the engine installed.
+	ErrWebEngineMissing = driver.ErrWebEngineMissing
 
 	errWebNoJS = errors.New("nsgo: the web view runs no JavaScript")
 )

@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` 报告 URL、标题和历史记录。
 - `UserAgent` 替换用户代理；`UserAgentSuffix` 在后面追加。
 - `InjectedJavaScriptBeforeContent` 在页面自己的脚本之前运行脚本。
+- Windows 用 WebView2 Runtime 显示网页，Linux 用 WebKitGTK 6.0。没有安装时，视图显示占位内容，`OnError` 收到一次包装 `core.ErrWebEngineMissing` 的 `*core.WebError`：请提示用户安装并重新启动应用。
 
 tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false，视图会通过 `OnError` 报错。在这些目标上请显示别的内容。
 

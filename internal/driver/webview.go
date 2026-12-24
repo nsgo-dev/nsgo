@@ -672,6 +672,16 @@ func RefusedNavigation(url string) string {
 // ErrWebProcessGone is WebFailure.Err of the EventError a web view reports when the engine's process rendering its page ended, crashed or was killed, as by the system reclaiming memory (core.ErrWebProcessGone).
 var ErrWebProcessGone = errors.New("nsgo: the web view's content process ended")
 
+// ErrWebEngineMissing is WebFailure.Err of the EventError a web view reports when the system lacks the engine that shows pages (core.ErrWebEngineMissing).
+var ErrWebEngineMissing = errors.New("nsgo: the system has no web view engine")
+
+// WebEngineMissing is why, what the system lacks, wrapping ErrWebEngineMissing, whose words it leaves out.
+func WebEngineMissing(why error) error { return webEngineMissing{why} }
+
+type webEngineMissing struct{ error }
+
+func (webEngineMissing) Unwrap() error { return ErrWebEngineMissing }
+
 // WebProcessGoneEvent is the EventError a web view reports when its content process ended: url is the page it showed, domain and code the platform's reason, and reason that reason in words, "" for none.
 func WebProcessGoneEvent(url, domain string, code int, reason string) Event {
 	text := ErrWebProcessGone.Error()

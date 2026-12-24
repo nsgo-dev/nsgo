@@ -237,12 +237,8 @@ func (wv *webView) environmentReady(env *comObject, err error) {
 	if wv.closed {
 		return
 	}
-	if errors.Is(err, errNoWebView2) {
-		// Without the runtime the view is the placeholder, as NSH's.
-		wv.unavailable()
-		return
-	}
 	if err != nil {
+		// Without the runtime (errNoWebView2) too: the user can install it.
 		wv.startFailed(err)
 		return
 	}

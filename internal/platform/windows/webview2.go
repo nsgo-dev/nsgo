@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
@@ -482,7 +483,7 @@ func (o *comObject) subscribe(method int, h *comHandler) {
 	h.release()
 }
 
-var errNoWebView2 = errors.New("the WebView2 runtime is not installed")
+var errNoWebView2 = driver.WebEngineMissing(errors.New("the WebView2 runtime is not installed"))
 
 // evergreenClient is the WebView2 Evergreen runtime's EdgeUpdate client.
 const evergreenClient = `{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`

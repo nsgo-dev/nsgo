@@ -5,6 +5,7 @@ package linux
 import (
 	_ "embed"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -1783,7 +1784,7 @@ func TestVideoShowsWhatIsBehindItsTransparentPixels(t *testing.T) {
 	}
 }
 
-// TestWebViewWithoutWebKitShowsAPlaceholder shows a web view where WebKitGTK 6.0 cannot be loaded, as NSH's Linux backend built without it does. It runs in a process of its own in which WebKit counts as missing, so it runs where WebKit is installed too and never loads it into the test process.
+// TestWebViewWithoutWebKitShowsAPlaceholder shows a web view where WebKitGTK 6.0 cannot be loaded, as NSH's Linux backend built without it does, and hears of it from OnError (#5701). It runs in a process of its own in which WebKit counts as missing, so it runs where WebKit is installed too and never loads it into the test process.
 func TestWebViewWithoutWebKitShowsAPlaceholder(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")
@@ -1800,19 +1801,26 @@ func TestWebViewWithoutWebKitShowsAPlaceholder(t *testing.T) {
 		}
 		return
 	}
-	webkitOnce.Do(func() { webkitErr = fmt.Errorf("WebKitGTK 6.0 is hidden from %s", t.Name()) })
+	webkitOnce.Do(func() { webkitErr = driver.WebEngineMissing(fmt.Errorf("WebKitGTK 6.0 is hidden from %s", t.Name())) })
 	if openWebKit() == nil {
 		t.Fatal("WebKitGTK 6.0 loaded although the test hid it")
 	}
 	title := "nsgo-native-" + t.Name()
 	app := func(cx *core.Scope) core.Node {
-		cx.SetTitle(title)
+		missing := core.NewSignal(cx, "")
+		cx.Effect(func() { cx.SetTitle(title + "|" + missing.Get()) })
 		return core.View{Style: core.Style{Padding: driver.All(10)}, Children: []core.Node{
-			core.WebView{Source: core.WebSrc("https://example.com"), Style: core.Style{Width: driver.Pt(300), Height: driver.Pt(200)}},
+			core.WebView{Source: core.WebSrc("https://example.com"), Style: core.Style{Width: driver.Pt(300), Height: driver.Pt(200)},
+				OnError: func(err error) {
+					e, ok := err.(*core.WebError)
+					missing.Update(func(v string) string {
+						return v + fmt.Sprintf("%t %s;", ok && errors.Is(err, core.ErrWebEngineMissing) && e.URL == "https://example.com", err)
+					})
+				}},
 		}}
 	}
 	w := startTestWindow(t, app, Options{Title: title, Width: 360, Height: 240})
-	waitForTitle(t, w, title)
+	waitForTitle(t, w, title+"|true WebKitGTK 6.0 is hidden from "+t.Name()+";")
 	waitHosted(t, w, func(v *view) bool { return v.web != nil && v.web.widget == 0 },
 		driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 300, Height: 200}})
 }
