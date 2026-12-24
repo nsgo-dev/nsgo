@@ -137,7 +137,7 @@ func (w *window) clearClipboard(text string) {
 	if text == "" || clipboardWrite.text != text || clipboardWrite.count != clipboardChangeCount() {
 		return
 	}
-	if ok, _, _ := openClipboard.Call(w.hwnd); ok == 0 {
+	if w.openClipboard() != nil {
 		return
 	}
 	defer closeClipboard.Call()
@@ -157,7 +157,7 @@ func clipboardChangeCount() int64 {
 }
 
 func (w *window) readClipboardItems() ([]driver.ClipboardItem, error) {
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if err := w.openClipboard(); err != nil {
 		return nil, fmt.Errorf("open clipboard: %w", err)
 	}
 	defer closeClipboard.Call()
@@ -210,7 +210,7 @@ func (w *window) readClipboardItems() ([]driver.ClipboardItem, error) {
 }
 
 func (w *window) clipboardFormats() ([]string, error) {
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if err := w.openClipboard(); err != nil {
 		return nil, fmt.Errorf("open clipboard: %w", err)
 	}
 	defer closeClipboard.Call()
@@ -275,7 +275,7 @@ func (w *window) writeClipboardItems(items []driver.ClipboardItem) error {
 		}
 	}
 
-	if ok, _, err := openClipboard.Call(w.hwnd); ok == 0 {
+	if err := w.openClipboard(); err != nil {
 		return fmt.Errorf("open clipboard: %w", err)
 	}
 	defer closeClipboard.Call()

@@ -41,7 +41,7 @@ func (w *window) pasteEvent(in *textInput) bool {
 		return true
 	}
 	p := &driver.PasteEvent{Text: w.clipboard()}
-	if r, _, _ := openClipboard.Call(w.hwnd); r != 0 {
+	if w.openClipboard() == nil {
 		p.HTML = clipboardHTML()
 		p.URIs, p.Files = clipboardPasteFiles()
 		closeClipboard.Call()
