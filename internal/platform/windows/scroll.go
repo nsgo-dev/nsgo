@@ -36,8 +36,11 @@ func (v *view) zoomValue() float32 {
 	return 0
 }
 
-// clampOffset clamps offset to v's content limits, accounting for scroll zoom and any active refresh room.
+// clampOffset clamps offset to v's content limits, accounting for scroll zoom and any active refresh room. A view hidden with its ancestor has no limits until it is laid out again (scrollbar.Unlaid).
 func (v *view) clampOffset(offset driver.Point, refreshing bool) driver.Point {
+	if scrollbar.Unlaid(v.frame.Size) {
+		return offset
+	}
 	if v.scrollConfig().Zooms() {
 		return scrollbar.ClampZoomOffset(v.scrollConfig(), v.frame.Size, v.size, offset, v.zoomScale())
 	}
@@ -143,12 +146,12 @@ func (w *window) wheelZoom(p driver.Point, delta int16) bool {
 	return false
 }
 
-// scrollEvent reports kind on scroll view v at its offset, if it listens.
+// scrollEvent reports kind on scroll view v at its offset, within the content as moveOffset reports it, if v listens.
 // nsgo:allow-duplicate the Linux and Windows views are distinct types; the body only forwards to the engine and the geometry observer.
 func (w *window) scrollEvent(v *view, kind driver.EventKind) {
 	defer w.reportGeometry()
 	if v.events.Has(kind) {
-		w.engine.Dispatch(driver.Event{Kind: kind, ID: v.id, Point: v.offset, Value: v.zoomValue(), Count: v.applied})
+		w.engine.Dispatch(driver.Event{Kind: kind, ID: v.id, Point: v.clampOffset(v.offset, false), Value: v.zoomValue(), Count: v.applied})
 	}
 }
 
@@ -302,13 +305,12 @@ func (w *window) scrollBy(v *view, d driver.Point) {
 	if v.wheeling != nil {
 		scrollbar.RebaseOffset(v.scrollConfig(), v.offset, d, v.wheeling, nil)
 	}
-	by := scrollbar.Along(v.scrollConfig(), d)
 	if t := w.touching; t != nil {
-		t.Shift(v, by)
+		t.Shift(v, d)
 	}
 	if m := v.glide; m != nil {
-		m.Shift(by)
-		m.Fit(v.scrollConfig(), v.frame.Size, v.size, v.refreshing, time.Now())
+		m.Shift(v.scrollConfig(), d)
+		m.Fit(v.touchView(), time.Now())
 	}
 	w.moveOffset(v, scrollbar.RebaseOffset(v.scrollConfig(), v.offset, d, v.scrolling, drag))
 }

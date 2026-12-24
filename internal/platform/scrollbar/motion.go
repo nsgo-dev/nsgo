@@ -34,6 +34,12 @@ func Rubber(over, dim driver.Points) driver.Points {
 	return (1 - 1/(over*0.55/dim+1)) * dim
 }
 
+// unrubber returns how far over an edge a drag went that Rubber shows as shown.
+func unrubber(shown, dim driver.Points) driver.Points {
+	dim = max(dim, 1)
+	return (1/(1-min(shown/dim, 0.99)) - 1) * dim / 0.55
+}
+
 // Dragged returns where a gesture that took the offset to raw puts it,
 // with lo and hi the offsets it rests within, in a viewport dim long:
 // past them it rubber-bands when bounces, and stops otherwise.

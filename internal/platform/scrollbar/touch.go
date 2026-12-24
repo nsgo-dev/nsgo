@@ -39,6 +39,22 @@ func SetAlong(c *driver.ScrollConfig, p *driver.Point, v driver.Points) {
 	}
 }
 
+// across returns p's coordinate across the view's axis.
+func across(c *driver.ScrollConfig, p driver.Point) driver.Points {
+	if c.Horizontal {
+		return p.Y
+	}
+	return p.X
+}
+
+func setAcross(c *driver.ScrollConfig, p *driver.Point, v driver.Points) {
+	if c.Horizontal {
+		p.Y = v
+	} else {
+		p.X = v
+	}
+}
+
 // Limits returns the offsets along its axis a view of size frame showing
 // content rests within: from its leading content inset to the end of the
 // content and its trailing inset, with the refresh room above the content
@@ -73,18 +89,18 @@ func Refreshes(c *driver.ScrollConfig, offset driver.Point, refreshing bool) boo
 
 // TouchDrag follows a finger on a scroll view from where it went down.
 type TouchDrag struct {
-	down    driver.Point
-	from    driver.Points // the offset along the axis at the down
-	raw     driver.Points // the latest offset before rubber banding
+	down    driver.Point // where the finger went down, then where it took the view
+	at      driver.Point // the finger's latest position
+	from    driver.Point // the offset the finger took the view at, before rubber banding
+	raw     driver.Point // the latest offset before rubber banding
 	start   time.Time
 	claimed bool
 	speed   Velocity
 }
 
-// NewTouchDrag starts following a finger down at at on a view whose offset
-// along its axis is from.
-func NewTouchDrag(at driver.Point, from driver.Points, now time.Time) *TouchDrag {
-	d := &TouchDrag{down: at, from: from, raw: from, start: now}
+// NewTouchDrag starts following a finger down at at.
+func NewTouchDrag(at driver.Point, now time.Time) *TouchDrag {
+	d := &TouchDrag{down: at, at: at, start: now}
 	d.speed.Add(0, at)
 	return d
 }
@@ -92,62 +108,61 @@ func NewTouchDrag(at driver.Point, from driver.Points, now time.Time) *TouchDrag
 // Claimed reports whether the drag took the finger.
 func (d *TouchDrag) Claimed() bool { return d.claimed }
 
-// Claims reports whether a finger now at at drags the view: moved past
-// TouchSlop along its axis, and more along it than across. Once it does,
-// the drag starts from where the finger is, so the content does not jump.
-func (d *TouchDrag) Claims(c *driver.ScrollConfig, at driver.Point) bool {
+// Claims reports whether a finger now at at drags view v: moved past
+// TouchSlop along its axis, and more along it than across. A zooming view
+// goes either way it has room. Once it does, the drag starts from where the
+// finger is and what the view shows, so the content does not jump.
+func (d *TouchDrag) Claims(v *TouchView, at driver.Point) bool {
 	if d.claimed {
 		return true
 	}
-	dx, dy := at.X-d.down.X, at.Y-d.down.Y
-	along, across := dy, dx
-	if c.Horizontal {
-		along, across = dx, dy
-	}
-	if abs(along) < TouchSlop || abs(along) < abs(across) {
+	c := v.Config
+	dx, dy := abs(at.X-d.down.X), abs(at.Y-d.down.Y)
+	if horizontal := dx > dy; max(dx, dy) < TouchSlop || horizontal != c.Horizontal && dx != dy && !v.crosses(horizontal) {
 		return false
 	}
-	d.claimed = true
-	d.down = at
+	d.claimed, d.down, d.at = true, at, at
+	d.from.X, d.from.Y = v.undrag(v.Offset.X, true), v.undrag(v.Offset.Y, false)
+	d.raw = d.from
 	d.speed.Reset()
 	return true
 }
 
-// Move records the finger at at and returns the offset it asks along the
-// axis, before any rubber band.
-func (d *TouchDrag) Move(c *driver.ScrollConfig, at driver.Point, now time.Time) driver.Points {
+// Move records the finger at at and returns the offset it puts v at, rubber-banding past the edges where v bounces.
+func (d *TouchDrag) Move(v *TouchView, at driver.Point, now time.Time) driver.Point {
 	d.speed.Add(now.Sub(d.start), at)
-	d.raw = d.from - (Along(c, at) - Along(c, d.down))
-	return d.raw
+	d.at = at
+	d.raw = driver.Point{X: d.from.X - (at.X - d.down.X), Y: d.from.Y - (at.Y - d.down.Y)}
+	return driver.Point{X: v.drag(d.raw.X, true), Y: v.drag(d.raw.Y, false)}
 }
 
-// Shift carries the drag by along the axis, as an ItemScrollBy moves the
-// content under the finger, so the next move goes on from there.
-func (d *TouchDrag) Shift(by driver.Points) {
-	d.from += by
-	d.raw += by
+// Shift carries the drag by, as an ItemScrollBy moves the content under the
+// finger, so the next move goes on from there.
+func (d *TouchDrag) Shift(by driver.Point) {
+	d.from = shiftOffset(d.from, by)
+	d.raw = shiftOffset(d.raw, by)
 }
 
 // Refreshes reports whether releasing the finger refreshes, using the pull before rubber banding so the threshold does not depend on the viewport's size or whether the content bounces.
 func (d *TouchDrag) Refreshes(c *driver.ScrollConfig, refreshing bool) bool {
-	var offset driver.Point
-	SetAlong(c, &offset, d.raw)
-	return Refreshes(c, offset, refreshing)
+	return Refreshes(c, d.raw, refreshing)
 }
 
-// Velocity returns the offset's speed along the axis as the finger lifts,
-// in points per millisecond: the finger's, reversed.
-func (d *TouchDrag) Velocity(c *driver.ScrollConfig) float32 {
-	x, y := d.speed.Speed()
-	if c.Horizontal {
-		return -x
-	}
-	return -y
+// Velocity returns the offset's speed as the finger lifts at now, in points
+// per millisecond: the finger's, reversed. A finger that rested before it
+// lifted has none.
+func (d *TouchDrag) Velocity(now time.Time) driver.Point {
+	speed := d.speed
+	speed.Add(now.Sub(d.start), d.at)
+	x, y := speed.Speed()
+	return driver.Point{X: -driver.Points(x), Y: -driver.Points(y)}
 }
 
 // Motion is where a released view goes along its axis: an eased move to
 // a point, or a glide that slows by the view's deceleration.
 type Motion struct {
+	// cross is a zooming view's motion along its other axis, nil without one.
+	cross    *Motion
 	from, to driver.Points
 	start    time.Time
 	duration time.Duration
@@ -228,35 +243,74 @@ func (m *Motion) bound() {
 	}
 }
 
-// Shift carries the motion by along its axis, as an ItemScrollBy moves
-// the content under it, so the view goes on from where it was moved to.
-// The content's edges stay where Limit puts them.
-func (m *Motion) Shift(by driver.Points) {
+// Shift carries the motion of a view of config c by, as an ItemScrollBy
+// moves the content under it, so the view goes on from where it was moved
+// to. The content's edges stay where Fit puts them.
+func (m *Motion) Shift(c *driver.ScrollConfig, by driver.Point) {
+	m.shift(Along(c, by))
+	if m.cross != nil {
+		m.cross.shift(across(c, by))
+	}
+}
+
+func (m *Motion) shift(by driver.Points) {
 	m.from += by
 	m.to += by
 	m.edge += by
 }
 
-// Fit bounds a glide by the Limits of a view of size frame showing
-// content as it is now, such as after a Shift for rows inserted above: it
-// stops or bounces at them instead of the edges it was let go within. A
-// glide already bouncing keeps its edge.
-func (m *Motion) Fit(c *driver.ScrollConfig, frame, content driver.Size, refreshing bool, now time.Time) {
-	lo, hi := Limits(c, frame, content, refreshing)
-	if !m.glide || m.lo == lo && m.hi == hi {
+// Fit bounds the motion by v's limits as they are now, such as after a
+// Shift for rows inserted above: a glide stops or bounces at them instead of
+// the edges it was let go within, and a move ends within them. A bounce
+// under way keeps its edge while that is still within them. A hidden view (Unlaid)
+// has no limits to fit: the motion goes on within those it had.
+func (m *Motion) Fit(v TouchView, now time.Time) {
+	if Unlaid(v.Frame) {
+		return
+	}
+	lo, hi := v.limits(v.Config.Horizontal)
+	m.fit(lo, hi, now)
+	if m.cross != nil {
+		lo, hi = v.limits(!v.Config.Horizontal)
+		m.cross.fit(lo, hi, now)
+	}
+}
+
+func (m *Motion) fit(lo, hi driver.Points, now time.Time) {
+	if !m.glide {
+		m.to = min(max(m.to, lo), hi)
+		return
+	}
+	if m.lo == lo && m.hi == hi {
 		return
 	}
 	m.lo, m.hi = lo, hi
 	if m.bounces && now.Sub(m.start) >= m.hits {
+		m.edge = min(max(m.edge, lo), hi)
 		return
 	}
 	m.bound()
 }
 
 // Moves reports whether the motion goes anywhere.
-func (m *Motion) Moves() bool { return m.duration > 0 && (m.to != m.from || m.glide) }
+func (m *Motion) Moves() bool {
+	return m.duration > 0 && (m.to != m.from || m.glide) || m.cross != nil && m.cross.Moves()
+}
 
-// At returns where the view is at now, and whether it came to rest. A
+// Offset returns where the motion has a view of config c at now, one at
+// offset, and whether it came to rest.
+func (m *Motion) Offset(c *driver.ScrollConfig, offset driver.Point, now time.Time) (driver.Point, bool) {
+	at, done := m.At(now)
+	SetAlong(c, &offset, at)
+	if m.cross != nil {
+		at, crossed := m.cross.At(now)
+		setAcross(c, &offset, at)
+		done = done && crossed
+	}
+	return offset, done
+}
+
+// At returns where the view is along its axis at now, and whether it came to rest. A
 // glide bounces at the edge it reaches, or stops there when the view does
 // not bounce.
 func (m *Motion) At(now time.Time) (driver.Points, bool) {

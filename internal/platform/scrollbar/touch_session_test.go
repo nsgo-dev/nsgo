@@ -56,7 +56,9 @@ func TestTouchSessionBrakingPrecedesPanArbitration(t *testing.T) {
 		interrupts, begins := 0, 0
 		config := &driver.ScrollConfig{}
 		host := TouchHost[int]{
-			State:     func(int) TouchView { return TouchView{Config: config, Moving: braked} },
+			State: func(int) TouchView {
+				return TouchView{Config: config, Frame: driver.Size{Width: 100, Height: 100}, Moving: braked}
+			},
 			Interrupt: func(int) { interrupts++ },
 			Begin: func(_ int, got bool) {
 				if got != braked {

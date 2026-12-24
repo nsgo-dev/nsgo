@@ -81,12 +81,15 @@ func (w *window) touchMove(at driver.Point) bool {
 	return handled
 }
 
+// touchView is what a finger on v moves it by.
+func (v *view) touchView() scrollbar.TouchView {
+	return scrollbar.TouchView{Config: v.scrollConfig(), Offset: v.offset, Frame: v.frame.Size, Content: v.size,
+		Zoom: v.zoomScale(), Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
+}
+
 func (w *window) touchHost() scrollbar.TouchHost[*view] {
 	return scrollbar.TouchHost[*view]{
-		State: func(v *view) scrollbar.TouchView {
-			return scrollbar.TouchView{Config: v.scrollConfig(), Offset: v.offset, Frame: v.frame.Size,
-				Content: v.size, Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
-		},
+		State:     (*view).touchView,
 		Interrupt: w.interruptScroll, Move: w.moveOffset,
 		Blocked: w.panning != nil && w.panning.active || w.blockNative != 0,
 		Begin: func(v *view, braked bool) {
@@ -98,41 +101,31 @@ func (w *window) touchHost() scrollbar.TouchHost[*view] {
 			w.panning = nil
 			w.scrollEvent(v, driver.EventScrollDragStart)
 		},
+		End: func(v *view, refresh bool) {
+			if refresh {
+				v.refreshing = true
+				w.scrollEvent(v, driver.EventRefresh)
+			}
+			w.scrollEvent(v, driver.EventScrollDragEnd)
+		},
+		Glide: func(v *view, m scrollbar.Motion) {
+			v.glide = &m
+			w.scrollEvent(v, driver.EventMomentumStart)
+			w.animate(v)
+		},
+		Rest:  w.restScroll,
+		Still: w.motionReduced(),
 	}
 }
 
 // touchUp lets the finger go: the view it dragged glides, snaps or
-// springs back, refreshing when pulled far enough. It reports whether a
-// view had the touch.
+// springs back, refreshing when pulled far enough, and one it only stopped
+// goes back to its edge or snap point. It reports whether a view had the
+// touch.
 func (w *window) touchUp() bool {
 	t := w.touching
 	w.touching = nil
-	if t == nil {
-		return false
-	}
-	if t.Taken == nil || t.Taken.deleted {
-		return t.Braked
-	}
-	v, c := t.Taken, t.Taken.scrollConfig()
-	if t.Drag.Refreshes(c, v.refreshing) {
-		v.refreshing = true
-		w.scrollEvent(v, driver.EventRefresh)
-	}
-	w.scrollEvent(v, driver.EventScrollDragEnd)
-	lo, hi := scrollbar.Limits(c, v.frame.Size, v.size, v.refreshing)
-	velocity := t.Drag.Velocity(c)
-	if w.motionReduced() {
-		velocity = 0
-	}
-	m := scrollbar.Release(c, v.frame.Size, v.size, v.offset, velocity, lo, hi, time.Now())
-	if m.Moves() {
-		v.glide = &m
-		w.scrollEvent(v, driver.EventMomentumStart)
-		w.animate(v)
-	} else {
-		w.restScroll(v)
-	}
-	return true
+	return t.Release(time.Now(), w.touchHost())
 }
 
 // stepGlide moves v along its glide; it reports whether it goes on.
@@ -141,9 +134,7 @@ func (w *window) stepGlide(v *view, now time.Time) bool {
 	if m == nil {
 		return v.refreshing && v.scrollConfig().Behavior.RefreshIndicator == 0 && scrollbar.Pulled(v.scrollConfig(), v.offset) > 0
 	}
-	at, done := m.At(now)
-	offset := v.offset
-	scrollbar.SetAlong(v.scrollConfig(), &offset, at)
+	offset, done := m.Offset(v.scrollConfig(), v.offset, now)
 	w.moveOffset(v, offset)
 	if done {
 		if v.glide == w.wheelMotion {
@@ -167,9 +158,9 @@ func (w *window) refreshChanged(v *view) {
 	v.refreshing = on
 	top := -c.Behavior.ContentInset.Top
 	switch {
-	case on && v.offset.Y <= top+0.5 && w.touching == nil:
+	case on && v.offset.Y <= top+0.5 && !w.touching.Holds(v):
 		w.glideTo(v, top-c.Behavior.RefreshInset())
-	case !on && v.offset.Y < top && (w.touching == nil || w.touching.Taken != v):
+	case !on && v.offset.Y < top && !w.touching.Holds(v):
 		w.glideTo(v, top)
 	}
 	gtkWidgetQueueDraw(v.widget)

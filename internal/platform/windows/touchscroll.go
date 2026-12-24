@@ -58,6 +58,10 @@ func (w *window) touchPointer(message uint32, wParam, lParam uintptr) bool {
 		if w.touching == nil || w.touching.pointer != id {
 			return false
 		}
+		if uint32(wParam>>16&0xffff)&pointerFlagCanceled != 0 {
+			w.touchLost(id)
+			return true
+		}
 		return w.touchUp()
 	}
 	return false
@@ -95,12 +99,15 @@ func (w *window) touchMove(at driver.Point) bool {
 	return handled
 }
 
+// touchView is what a finger on v moves it by.
+func (v *view) touchView() scrollbar.TouchView {
+	return scrollbar.TouchView{Config: v.scrollConfig(), Offset: v.offset, Frame: v.frame.Size, Content: v.size,
+		Zoom: v.zoomScale(), Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
+}
+
 func (w *window) touchHost() scrollbar.TouchHost[*view] {
 	return scrollbar.TouchHost[*view]{
-		State: func(v *view) scrollbar.TouchView {
-			return scrollbar.TouchView{Config: v.scrollConfig(), Offset: v.offset, Frame: v.frame.Size,
-				Content: v.size, Deleted: v.deleted, Moving: v.glide != nil || v.scrolling != nil, Refreshing: v.refreshing}
-		},
+		State:     (*view).touchView,
 		Interrupt: w.interruptScroll, Move: w.moveOffset,
 		Blocked: w.pan != nil && w.pan.active || w.blockNative != 0,
 		Show:    w.showBar,
@@ -113,42 +120,49 @@ func (w *window) touchHost() scrollbar.TouchHost[*view] {
 			}
 			w.scrollEvent(v, driver.EventScrollDragStart)
 		},
+		End: func(v *view, refresh bool) {
+			if refresh {
+				v.refreshing = true
+				w.scrollEvent(v, driver.EventRefresh)
+			}
+			w.scrollEvent(v, driver.EventScrollDragEnd)
+		},
+		Glide: func(v *view, m scrollbar.Motion) {
+			w.scrollEvent(v, driver.EventMomentumStart)
+			w.glide(v, &m, true)
+		},
+		Rest: func(v *view) {
+			w.spin(v)
+			w.restScroll(v)
+		},
+		Still: w.motionReduced(),
 	}
 }
 
 // touchUp lets the finger go: the view it dragged glides, snaps or
-// springs back, refreshing when pulled far enough. It reports whether a
-// view had the touch.
+// springs back, refreshing when pulled far enough, and one it only stopped
+// goes back to its edge or snap point. It reports whether a view had the
+// touch.
 func (w *window) touchUp() bool {
 	t := w.touching
 	w.touching = nil
 	if t == nil {
 		return false
 	}
-	if t.Taken == nil || t.Taken.deleted {
-		return t.Braked
-	}
-	v, c := t.Taken, t.Taken.scrollConfig()
-	if t.Drag.Refreshes(c, v.refreshing) {
-		v.refreshing = true
-		w.scrollEvent(v, driver.EventRefresh)
-	}
-	w.scrollEvent(v, driver.EventScrollDragEnd)
-	lo, hi := scrollbar.Limits(c, v.frame.Size, v.size, v.refreshing)
-	velocity := t.Drag.Velocity(c)
-	if w.motionReduced() {
-		velocity = 0
-	}
-	m := scrollbar.Release(c, v.frame.Size, v.size, v.offset, velocity, lo, hi, time.Now())
-	if m.Moves() {
-		w.scrollEvent(v, driver.EventMomentumStart)
-		w.glide(v, &m, true)
-	} else {
-		w.restScroll(v)
-		w.spin(v)
-	}
-	return true
+	return t.Release(time.Now(), w.touchHost())
 }
+
+// touchLost ends touch id, which Windows took from the window: the view it
+// dragged settles where it is, without gliding on or refreshing.
+func (w *window) touchLost(id uint32) {
+	if t := w.touching; t != nil && t.pointer == id {
+		w.touching = nil
+		t.Cancel(time.Now(), w.touchHost())
+	}
+}
+
+// holds reports whether the finger holds v (scrollbar.TouchSession.Holds).
+func (t *touchScroll) holds(v *view) bool { return t != nil && t.Holds(v) }
 
 // glide moves v along m on the frame clock, reporting its momentum's end
 // when momentum.
@@ -170,9 +184,7 @@ func (w *window) stepGlide(v *view, now time.Time, momentum bool) bool {
 	if v.deleted || m == nil {
 		return false
 	}
-	at, done := m.At(now)
-	offset := v.offset
-	scrollbar.SetAlong(v.scrollConfig(), &offset, at)
+	offset, done := m.Offset(v.scrollConfig(), v.offset, now)
 	w.moveOffset(v, offset)
 	if momentum {
 		// A glide can outlast the indicator's fade; it shows until the glide ends, as the wheel's and a snap's moves keep it.
@@ -218,7 +230,7 @@ func (w *window) refreshChanged(v *view) {
 	}
 	v.refreshing = on
 	top := -c.Behavior.ContentInset.Top
-	held := w.touching != nil && w.touching.Taken == v
+	held := w.touching.holds(v)
 	switch {
 	case on && v.offset.Y <= top+0.5 && !held:
 		w.glideTo(v, top-c.Behavior.RefreshInset())

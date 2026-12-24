@@ -2552,14 +2552,17 @@ func (w *window) apply(b *driver.MountBatch) {
 	w.updateDrop()
 	for _, v := range rescroll {
 		// Late commits retain the refresh room even after its animation ends.
-		// A view hidden with its ancestor keeps its offset.
-		if !v.deleted && !scrollbar.Unlaid(v.frame.Size) {
+		switch m := v.glide; {
+		case v.deleted || scrollbar.Unlaid(v.frame.Size):
+			// A view hidden with its ancestor keeps its offset, a glide or a finger on it included.
+		case m != nil:
+			// A glide stops or bounces at the content's new edges.
+			m.Fit(v.touchView(), time.Now())
+		case w.touching.holds(v):
+			// The finger has it, maybe past an edge, which it goes back to once let go.
+		default:
 			if to := v.clampOffset(v.offset, v.refreshing); to != v.offset {
 				w.moveOffset(v, to)
-			}
-			// A glide stops or bounces at the content's new edges.
-			if m := v.glide; m != nil {
-				m.Fit(v.scrollConfig(), v.frame.Size, v.size, v.refreshing, time.Now())
 			}
 		}
 	}
@@ -3645,6 +3648,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 	case wmPointerCaptureChanged:
 		w.touchFinger(message, wParam, lParam)
+		w.touchLost(uint32(wParam & 0xffff))
 	case wmMouseLeave:
 		if w.overPopup() {
 			// Gone to a popup of its overlays, whose moves are the window's.
