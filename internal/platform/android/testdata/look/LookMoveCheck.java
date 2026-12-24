@@ -26,6 +26,10 @@ public final class LookMoveCheck {
         s.spread = x / 2;
         s.color = 0xff000000 | (int) x;
         l.shadows = new Look.Shadow[] {s};
+        l.shadowRadius = x;
+        l.shadowDx = 2 * x;
+        l.shadowDy = 3 * x;
+        l.elevation = 4 * x;
         return l;
     }
 
@@ -53,7 +57,7 @@ public final class LookMoveCheck {
             return new float[] {l.corners[0], l.corners[1], l.corners[2], l.outline.width, l.outline.offset, l.outline.color & 0xff};
         }
         Look.Shadow s = l.shadows[0];
-        return new float[] {s.dx, s.dy, s.blur, s.spread, s.color & 0xff};
+        return new float[] {s.dx, s.dy, s.blur, s.spread, s.color & 0xff, l.shadowRadius, l.shadowDx, l.shadowDy, l.elevation};
     }
 
     public static void main(String[] args) {

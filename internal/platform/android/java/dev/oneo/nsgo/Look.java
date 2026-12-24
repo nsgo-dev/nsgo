@@ -17,7 +17,9 @@ import android.view.View;
  */
 final class Look {
     int background, borderColor, shadowColor;
-    float radius, border, opacity = 1, shadowRadius;
+    float radius, border, opacity = 1, shadowRadius, shadowDx, shadowDy;
+    /** The view's own elevation, by which Android casts its shadow and orders it among its siblings. */
+    float elevation;
     float translateX, translateY, scaleX = 1, scaleY = 1, rotation;
     /**
      * The style's own Scale, ScaleX and ScaleY, 0 when unset, which
@@ -90,6 +92,9 @@ final class Look {
         border = src.border;
         opacity = src.opacity;
         shadowRadius = src.shadowRadius;
+        shadowDx = src.shadowDx;
+        shadowDy = src.shadowDy;
+        elevation = src.elevation;
         translateX = src.translateX;
         translateY = src.translateY;
         scaleX = src.scaleX;
@@ -144,6 +149,7 @@ final class Look {
                 return false;
             }
         }
+        if (!sameShadow(boxShadow(), o.boxShadow())) return false;
         if (shadows != o.shadows && (shadows.length != 0 || o.shadows.length != 0)) return false;
         if (gradients != o.gradients && (gradients.length != 0 || o.gradients.length != 0)) return false;
         if (mask != o.mask && !sameGradient(mask, o.mask)) return false;
@@ -156,15 +162,32 @@ final class Look {
         if (o == this) return true;
         if (o == null || blur != o.blur || blend != o.blend) return false;
         if (colorMatrix != o.colorMatrix && !java.util.Arrays.equals(colorMatrix, o.colorMatrix)) return false;
-        if (dropShadow != o.dropShadow) {
-            if (dropShadow == null || o.dropShadow == null
-                    || dropShadow.dx != o.dropShadow.dx || dropShadow.dy != o.dropShadow.dy
-                    || dropShadow.blur != o.dropShadow.blur || dropShadow.spread != o.dropShadow.spread
-                    || dropShadow.color != o.dropShadow.color || dropShadow.inset != o.dropShadow.inset) {
-                return false;
-            }
-        }
-        return true;
+        return sameShadow(dropShadow, o.dropShadow) && sameShadow(contentShadow(), o.contentShadow());
+    }
+
+    private static boolean sameShadow(Shadow a, Shadow b) {
+        return a == b || a != null && b != null && a.dx == b.dx && a.dy == b.dy && a.blur == b.blur
+                && a.spread == b.spread && a.color == b.color && a.inset == b.inset;
+    }
+
+    /** The shadow of shadowColor, null for none: of the box when the view has a fill, else of what it draws. */
+    private Shadow styleShadow(boolean box) {
+        if ((shadowColor >>> 24) == 0 || shadowRadius <= 0 && shadowDx == 0 && shadowDy == 0) return null;
+        if (box != ((background >>> 24) != 0 || gradients.length > 0)) return null;
+        Shadow s = new Shadow();
+        s.dx = shadowDx;
+        s.dy = shadowDy;
+        s.blur = 2 * Math.max(shadowRadius, 0);
+        s.color = shadowColor;
+        return s;
+    }
+
+    Shadow boxShadow() {
+        return styleShadow(true);
+    }
+
+    Shadow contentShadow() {
+        return styleShadow(false);
     }
 
     /**
@@ -202,6 +225,9 @@ final class Look {
             }
             l.shadowColor = mix(a.shadowColor, b.shadowColor, t);
             l.shadowRadius = Math.max(0, mix(a.shadowRadius, b.shadowRadius, t));
+            l.shadowDx = mix(a.shadowDx, b.shadowDx, t);
+            l.shadowDy = mix(a.shadowDy, b.shadowDy, t);
+            l.elevation = Math.max(0, mix(a.elevation, b.elevation, t));
         }
         if (has(mask, Protocol.TRANSITION_TRANSFORM)) {
             l.translateX = mix(a.translateX, b.translateX, t);
@@ -296,13 +322,7 @@ final class Look {
         boolean away = backfaceHidden && Math.cos(Math.toRadians(rotationX)) * Math.cos(Math.toRadians(rotationY)) < 0;
         float alpha = away ? 0 : opacity;
         if (prev == null || alpha != bg.appliedAlpha()) view.setAlpha(alpha);
-        boolean shadowed = (shadowColor >>> 24) != 0 && shadowRadius > 0;
-        float elevation = shadowed ? shadowRadius : 0;
-        if (prev == null || elevation != bg.appliedElevation()) view.setElevation(elevation);
-        if (shadowed && (prev == null || !bg.appliedShadowed() || shadowColor != prev.shadowColor)) {
-            view.setOutlineAmbientShadowColor(shadowColor);
-            view.setOutlineSpotShadowColor(shadowColor);
-        }
+        if (prev == null || elevation != prev.elevation) view.setElevation(elevation);
         if (prev == null || translateX != prev.translateX) view.setTranslationX(translateX);
         if (prev == null || translateY != prev.translateY) view.setTranslationY(translateY);
         if (prev == null || scaleX != prev.scaleX) view.setScaleX(scaleX);
@@ -322,7 +342,7 @@ final class Look {
             view.resetPivot();
         }
         if (prev == null || !sameEffects(prev)) effects(view);
-        bg.recordApplied(this, alpha, elevation, shadowed);
+        bg.recordApplied(this, alpha);
     }
 
     /**
@@ -340,9 +360,16 @@ final class Look {
         }
         if (Build.VERSION.SDK_INT >= 31) {
             RenderEffect effect = null;
-            if (filter != null) effect = RenderEffect.createColorFilterEffect(filter);
-            if (blur > 0) {
-                RenderEffect b = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL);
+            // The first of the filters, as it is of what the view draws.
+            Shadow content = contentShadow();
+            if (content != null) effect = dropShadow(null, content);
+            if (filter != null) {
+                effect = effect == null ? RenderEffect.createColorFilterEffect(filter)
+                        : RenderEffect.createColorFilterEffect(filter, effect);
+            }
+            float radius = blurRadius(blur);
+            if (radius > 0) {
+                RenderEffect b = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL);
                 effect = effect == null ? b : RenderEffect.createChainEffect(b, effect);
             }
             if (dropShadow != null && (dropShadow.color >>> 24) != 0) effect = dropShadow(effect, dropShadow);
@@ -367,12 +394,15 @@ final class Look {
         RenderEffect drawn = effect != null ? effect : RenderEffect.createOffsetEffect(0, 0);
         RenderEffect shadow = RenderEffect.createColorFilterEffect(
                 new PorterDuffColorFilter(s.color, PorterDuff.Mode.SRC_IN), drawn);
-        // A box shadow's blur is twice its sigma; RenderEffect's radius
-        // has a sigma of 0.577 radius + 0.5.
-        float radius = Math.max(0, (s.blur / 2 - 0.5f) / 0.57735f);
+        float radius = blurRadius(s.blur / 2);
         if (radius > 0) shadow = RenderEffect.createBlurEffect(radius, radius, shadow, Shader.TileMode.DECAL);
         shadow = RenderEffect.createOffsetEffect(s.dx, s.dy, shadow);
         return RenderEffect.createBlendModeEffect(shadow, drawn, BlendMode.SRC_OVER);
+    }
+
+    /** The radius Android's blurs, RenderEffect's and mask filters', take for a standard deviation of sigma, CSS's measure: theirs is 0.577 radius + 0.5. */
+    static float blurRadius(float sigma) {
+        return Math.max(0, (sigma - 0.5f) / 0.57735f);
     }
 
     /** Android's blend modes in driver.BlendMode's order, normal first. */

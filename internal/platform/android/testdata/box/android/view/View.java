@@ -28,7 +28,10 @@ public class View {
     }
     public float getAlpha() { return alpha; }
     public void setAlpha(float alpha) { this.alpha = alpha; alphaCalls++; }
-    public void setElevation(float elevation) {}
+    public float elevation;
+    public void setElevation(float elevation) { this.elevation = elevation; }
+    public int getScrollX() { return scrollX; }
+    public int getScrollY() { return scrollY; }
     public void setOutlineAmbientShadowColor(int color) {}
     public void setOutlineSpotShadowColor(int color) {}
     public void setTranslationX(float x) { this.translationX = x; }
@@ -45,7 +48,8 @@ public class View {
     public void setPivotY(float y) {}
     public boolean isPivotSet() { return false; }
     public void resetPivot() {}
-    public void setRenderEffect(RenderEffect effect) { renderEffectCalls++; }
+    public RenderEffect effect;
+    public void setRenderEffect(RenderEffect effect) { this.effect = effect; renderEffectCalls++; }
     public int getLayerType() { return layerType; }
     public void setLayerType(int layerType, Paint paint) {}
     public boolean hasOverlappingRendering() { return true; }

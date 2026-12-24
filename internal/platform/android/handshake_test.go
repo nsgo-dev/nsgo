@@ -86,6 +86,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_CLEAR_TEXT_SELECTION", featClearTextSelection)
 	checkBit("FEAT_WHEEL_ACTIVATION", featWheelActivation)
 	checkBit("FEAT_MASK_IMAGE", featMaskImage)
+	checkBit("FEAT_STYLE_SHADOW", featStyleShadow)
 	checkBit("FEAT_MODAL_BACK_PREVIEW", featModalBackPreview)
 	checkBit("FEAT_KEYFRAME_FILL", featKeyframeFill)
 	checkBit("FEAT_SOUND_REGION", featSoundRegion)

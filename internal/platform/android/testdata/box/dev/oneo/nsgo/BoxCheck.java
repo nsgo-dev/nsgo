@@ -288,7 +288,7 @@ public final class BoxCheck {
     private static View boxedView(Look look, Look applied) {
         Box box = new Box();
         box.decorate(look);
-        if (applied != null) box.recordApplied(applied, 1f, 0f, false);
+        if (applied != null) box.recordApplied(applied, 1f);
         View v = new View();
         v.background = box;
         return v;

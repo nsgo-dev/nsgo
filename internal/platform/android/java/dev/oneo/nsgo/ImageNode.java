@@ -63,7 +63,7 @@ class ImageNode extends FrameLayout {
     /** The position on each axis: a fraction of the free space plus pixels. */
     private float xFraction = 0.5f, x, yFraction = 0.5f, y;
     /**
-     * Before Android 12: the blur radius in pixels, and each view's sharp
+     * Before Android 12: the blur's deviation in pixels, and each view's sharp
      * bitmap with the scale and radius its blurred copy was made at.
      */
     private float blur;
@@ -104,7 +104,7 @@ class ImageNode extends FrameLayout {
     }
 
     /**
-     * Applies an ItemImage: the resize mode, the blur radius in pixels and
+     * Applies an ItemImage: the resize mode, the blur's standard deviation in pixels and
      * the fade in milliseconds, 0 for the default. A new request clears the
      * node until its bitmaps arrive.
      */
@@ -117,7 +117,8 @@ class ImageNode extends FrameLayout {
         fade = fadeMillis > 0 ? fadeMillis : DEFAULT_FADE;
         // Blurring a view needs API 31; before it fit blurs the bitmaps.
         if (Build.VERSION.SDK_INT >= 31 && blur != this.blur) {
-            RenderEffect effect = blur > 0 ? RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP) : null;
+            float radius = Look.blurRadius(blur);
+            RenderEffect effect = radius > 0 ? RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) : null;
             placeholder.setRenderEffect(effect);
             source.setRenderEffect(effect);
         }

@@ -383,6 +383,8 @@ final class Protocol {
     static final long FEAT_MASK_IMAGE = 1L << 22;
     /** Reads the trailing modal/sheet preview node ID on ITEM_BACK_PREVIEW (ModalBackPreview; featModalBackPreview in handshake.go). */
     static final long FEAT_MODAL_BACK_PREVIEW = 1L << 23;
+    /** Reads the offset of the style's shadow and the view's elevation after the keyframes in ITEM_VIEW_STYLE (NsgoView.style; featStyleShadow in handshake.go). */
+    static final long FEAT_STYLE_SHADOW = 1L << 24;
     /** Reads KeyframeAnimation.Fill after the keyframe steps and any frame rate (Keyframes.read; featKeyframeFill in handshake.go). */
     static final long FEAT_KEYFRAME_FILL = 1L << 25;
     /** Reads AudioPlay's offset and loop region after its loop flag (Audio.command; featSoundRegion in handshake.go). */
@@ -394,7 +396,8 @@ final class Protocol {
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
             | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT | FEAT_KEYFRAME_FRAME_RATE
             | FEAT_WORD_BREAK | FEAT_IMAGE_DECODE | FEAT_DECODERS | FEAT_CLEAR_TEXT_SELECTION | FEAT_WHEEL_ACTIVATION
-            | FEAT_MASK_IMAGE | FEAT_MODAL_BACK_PREVIEW | FEAT_KEYFRAME_FILL | FEAT_SOUND_REGION | FEAT_GPU_FRAME_DONE;
+            | FEAT_MASK_IMAGE | FEAT_MODAL_BACK_PREVIEW | FEAT_STYLE_SHADOW | FEAT_KEYFRAME_FILL | FEAT_SOUND_REGION
+            | FEAT_GPU_FRAME_DONE;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
