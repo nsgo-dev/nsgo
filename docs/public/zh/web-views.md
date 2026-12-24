@@ -18,6 +18,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `UserAgent` 替换用户代理；`UserAgentSuffix` 在后面追加。
 - `InjectedJavaScriptBeforeContent` 在页面自己的脚本之前运行脚本。
 - Windows 用 WebView2 Runtime 显示网页，Linux 用 WebKitGTK 6.0。没有安装时，视图显示占位内容，`OnError` 收到一次包装 `core.ErrWebEngineMissing` 的 `*core.WebError`：请提示用户安装并重新启动应用。
+- 从第一帧起就处于 `DisplayNone` 下的视图不会创建，首次显示前什么也不加载，用户从未打开的标签页因此不占用网页进程；要提前加载页面，对它的 `Ref` 调用 `Reload`。之后再隐藏的视图会继续运行。Linux 上页面总要等到显示才加载。
 
 tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false，视图会通过 `OnError` 报错。在这些目标上请显示别的内容。
 

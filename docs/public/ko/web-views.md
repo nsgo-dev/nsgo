@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange`는 URL, 제목, 기록을 보고합니다.
 - `UserAgent`는 사용자 에이전트를 바꾸고, `UserAgentSuffix`는 뒤에 덧붙입니다.
 - `InjectedJavaScriptBeforeContent`는 페이지 자체 스크립트보다 먼저 스크립트를 실행합니다.
+- 첫 프레임부터 `DisplayNone` 아래에 있는 뷰는 만들어지지 않고 처음 표시될 때까지 아무것도 로드하지 않으므로, 열지 않은 탭은 웹 프로세스를 쓰지 않습니다. 미리 로드하려면 해당 `Ref`의 `Reload`를 호출하세요. 나중에 숨긴 뷰는 계속 실행됩니다. Linux에서는 페이지가 항상 표시될 때까지 기다립니다.
 
 tvOS와 미니 프로그램에는 웹 뷰가 없습니다. 거기서는 `cx.Env().HasWebView()`가 false이고 뷰는 `OnError`로 오류를 보고하므로, 다른 것을 보여 주세요.
 

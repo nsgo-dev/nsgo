@@ -19,7 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/logging"
 )
 
-// WebView shows a web page in the platform's web view, which fills the view and takes its own pointer, wheel and keyboard input. Pages reach the app with window.nsgo.postMessage(data), which OnMessage and OnMessageFrom receive from the pages MessageOrigins allows; Ref.PostMessage dispatches a MessageEvent on the page's window.
+// WebView shows a web page in the platform's web view, which fills the view and takes its own pointer, wheel and keyboard input. Pages reach the app with window.nsgo.postMessage(data), which OnMessage and OnMessageFrom receive from the pages MessageOrigins allows; Ref.PostMessage dispatches a MessageEvent on the page's window. A view under DisplayNone since it was mounted loads nothing until it first shows, unless Ref.Reload loads it before, which Linux still holds until the page shows; one hidden later keeps running.
 type WebView struct {
 	// Source loads about:blank when neither Src nor HTML is set, clearing the previous page and reporting the usual load and navigation events.
 	Source WebSource
@@ -597,7 +597,7 @@ func (r *Ref) Load(src WebSource) {
 	r.t.changed = true
 }
 
-// Reload loads the web view's page again. On native targets, reloading the page of the app's own source is not held to AccessWebSchemes.
+// Reload loads the web view's page again, or for the first time for a view that is not made yet, such as one hidden since it was mounted. On native targets, reloading the page of the app's own source is not held to AccessWebSchemes.
 func (r *Ref) Reload() { r.webCommand(driver.WebReload, "") }
 
 // GoBack goes back in the web view's history. On native targets, going back to the page of the app's own source is not held to AccessWebSchemes.

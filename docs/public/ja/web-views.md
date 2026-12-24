@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` は URL、タイトル、履歴を報告します。
 - `UserAgent` はユーザーエージェントを置き換え、`UserAgentSuffix` は末尾に追加します。
 - `InjectedJavaScriptBeforeContent` はページ自身のスクリプトより先にスクリプトを実行します。
+- 最初のフレームから `DisplayNone` の下にあるビューは作られず、初めて表示されるまで何も読み込みません。開かれないタブが Web プロセスを消費しないためです。先に読み込むには、その `Ref` の `Reload` を呼びます。後から隠したビューは動き続けます。Linux ではページは必ず表示されるまで待ちます。
 
 tvOS とミニプログラムには Web ビューがありません。そこでは `cx.Env().HasWebView()` が false で、ビューは `OnError` でエラーを報告します。それらのターゲットでは別のものを表示してください。
 

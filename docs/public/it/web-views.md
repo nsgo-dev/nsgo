@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` riporta URL, titolo e cronologia.
 - `UserAgent` sostituisce lo user agent; `UserAgentSuffix` vi aggiunge del testo.
 - `InjectedJavaScriptBeforeContent` esegue uno script prima di quelli della pagina.
+- Una vista che è sotto `DisplayNone` dal primo fotogramma non viene creata e non carica nulla finché non appare per la prima volta, così le schede mai aperte non costano un processo web; chiama `Reload` sulla sua `Ref` per caricare prima la pagina. Se nascosta dopo, continua a funzionare. Su Linux la pagina aspetta sempre di essere mostrata.
 
 tvOS e i miniprogrammi non hanno viste web: lì `cx.Env().HasWebView()` è false, e la vista segnala un errore tramite `OnError`. Mostra altro su questi target.
 

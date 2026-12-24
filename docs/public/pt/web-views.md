@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` informa a URL, o título e o histórico.
 - `UserAgent` substitui o user agent; `UserAgentSuffix` acrescenta a ele.
 - `InjectedJavaScriptBeforeContent` executa um script antes dos da página.
+- Uma view sob `DisplayNone` desde o primeiro quadro não é criada nem carrega nada até aparecer pela primeira vez, então abas nunca abertas não custam um processo web; chame `Reload` na `Ref` dela para carregar a página antes. Ocultada depois, ela continua rodando. No Linux a página sempre espera ser exibida.
 
 tvOS e miniprogramas não têm visualização web: `cx.Env().HasWebView()` é false neles, e a view informa um erro por `OnError`. Mostre outra coisa nesses alvos.
 

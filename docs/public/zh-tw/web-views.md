@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` 報告 URL、標題和歷史記錄。
 - `UserAgent` 替換使用者代理；`UserAgentSuffix` 在後面追加。
 - `InjectedJavaScriptBeforeContent` 在頁面自己的指令碼之前執行指令碼。
+- 從第一幀起就處於 `DisplayNone` 下的檢視不會建立，首次顯示前什麼也不載入，使用者從未開啟的分頁因此不佔用網頁行程；要提前載入頁面，對它的 `Ref` 呼叫 `Reload`。之後再隱藏的檢視會繼續執行。Linux 上頁面總要等到顯示才載入。
 
 tvOS 和小程式沒有網頁檢視：那裡 `cx.Env().HasWebView()` 為 false，檢視會透過 `OnError` 報錯。在這些目標上請顯示別的內容。
 

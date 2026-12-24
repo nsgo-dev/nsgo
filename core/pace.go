@@ -862,6 +862,10 @@ func (t *Tree) makeCommanded() {
 			}
 			if !n.created {
 				t.makeNow(n)
+				// Made, the web view loads its source: reloading it as well would load it twice.
+				if it.Kind == driver.ItemWebCommand && it.WebCommand == driver.WebReload {
+					continue
+				}
 			}
 		}
 		for _, c := range it.Sticky() {

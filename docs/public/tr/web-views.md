@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` URL'yi, başlığı ve geçmişi bildirir.
 - `UserAgent` kullanıcı aracısını değiştirir; `UserAgentSuffix` sonuna ekler.
 - `InjectedJavaScriptBeforeContent`, sayfanın kendi betiklerinden önce bir betik çalıştırır.
+- İlk kareden itibaren `DisplayNone` altında olan bir görünüm oluşturulmaz ve ilk kez gösterilene kadar hiçbir şey yüklemez; böylece hiç açılmayan sekmeler web süreci harcamaz. Sayfayı daha önce yüklemek için `Ref`'inde `Reload` çağırın. Sonradan gizlenirse çalışmaya devam eder. Linux'ta sayfa her zaman gösterilmeyi bekler.
 
 tvOS ve mini programlarda web görünümü yoktur: orada `cx.Env().HasWebView()` false olur ve görünüm `OnError` ile bir hata bildirir. Bu hedeflerde başka bir şey gösterin.
 

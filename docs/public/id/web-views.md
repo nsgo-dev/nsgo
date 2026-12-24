@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` melaporkan URL, judul, dan riwayat.
 - `UserAgent` mengganti user agent; `UserAgentSuffix` menambahkan ke belakangnya.
 - `InjectedJavaScriptBeforeContent` menjalankan skrip sebelum skrip halaman.
+- View yang berada di bawah `DisplayNone` sejak frame pertama tidak dibuat dan tidak memuat apa pun sampai pertama kali tampil, sehingga tab yang tidak pernah dibuka tidak memakan proses web; panggil `Reload` pada `Ref`-nya untuk memuat halaman lebih awal. Jika disembunyikan belakangan, ia tetap berjalan. Di Linux halaman selalu menunggu ditampilkan.
 
 tvOS dan mini program tidak punya tampilan web: di sana `cx.Env().HasWebView()` bernilai false, dan view melaporkan galat lewat `OnError`. Tampilkan hal lain di target tersebut.
 

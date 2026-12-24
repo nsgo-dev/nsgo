@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` báo URL, tiêu đề và lịch sử.
 - `UserAgent` thay user agent; `UserAgentSuffix` nối thêm vào nó.
 - `InjectedJavaScriptBeforeContent` chạy script trước script của trang.
+- View nằm dưới `DisplayNone` ngay từ khung hình đầu sẽ không được tạo và không tải gì cho đến khi hiện lần đầu, nên các tab không bao giờ mở không tốn tiến trình web; gọi `Reload` trên `Ref` của nó để tải trang sớm hơn. Nếu bị ẩn sau đó, nó vẫn chạy. Trên Linux trang luôn chờ đến khi được hiện.
 
 tvOS và mini program không có web view: ở đó `cx.Env().HasWebView()` là false, và view báo lỗi qua `OnError`. Hãy hiển thị thứ khác trên các target này.
 

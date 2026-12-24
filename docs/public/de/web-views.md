@@ -17,6 +17,7 @@ core.WebView{Source: core.WebSource{Src: "https://nsgo.dev"}, Style: core.Style{
 - `OnNavigationStateChange` meldet URL, Titel und Verlauf.
 - `UserAgent` ersetzt den User-Agent; `UserAgentSuffix` hängt etwas an.
 - `InjectedJavaScriptBeforeContent` führt ein Skript vor den Skripten der Seite aus.
+- Eine Ansicht, die ab dem ersten Frame unter `DisplayNone` liegt, wird nicht erstellt und lädt nichts, bis sie zum ersten Mal erscheint; nie geöffnete Tabs kosten so keinen Webprozess. Um die Seite früher zu laden, rufe `Reload` auf ihrer `Ref` auf. Später ausgeblendet läuft sie weiter. Unter Linux wartet die Seite immer auf die Anzeige.
 
 tvOS und Miniprogramme haben keine Webansicht: `cx.Env().HasWebView()` ist dort false, und die View meldet einen Fehler über `OnError`. Zeige auf diesen Zielen etwas anderes.
 

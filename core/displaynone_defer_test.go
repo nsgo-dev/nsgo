@@ -612,3 +612,54 @@ func TestDisplayNoneDynamicChildrenAndHoistedInsideBoundary(t *testing.T) {
 		t.Fatal("new child in re-shown panel was not created")
 	}
 }
+
+// A web view hidden since it was mounted is not made, so its page loads nothing, until it shows or Ref.Reload has it load while hidden, once.
+func TestReloadMakesHiddenWebView(t *testing.T) {
+	var open *Signal[bool]
+	ref := &Ref{}
+	h := newHost(t, Size{Width: 320, Height: 480}, func(cx *Scope) Node {
+		open = NewSignal(cx, false)
+		return View{Children: []Node{
+			View{
+				TestID: "panel",
+				StyleFunc: func() Style {
+					if !open.Get() {
+						return Style{Display: DisplayNone}
+					}
+					return Style{FlexGrow: 1}
+				},
+				Children: []Node{
+					Text{TestID: "beside", Content: "beside"},
+					WebView{TestID: "web", Ref: ref, Source: WebHTML("<p>warm</p>", ""), Style: Style{FlexGrow: 1}},
+				},
+			},
+		}}
+	})
+	defer h.root.Dispose()
+	made := map[NodeID]bool{}
+	commit := func() map[driver.ItemKind]int {
+		t.Helper()
+		b := h.commit()
+		commandViews(t, made, b)
+		return kinds(b)
+	}
+
+	if k := commit(); k[driver.ItemWeb] != 0 || h.find("web").created {
+		t.Fatalf("a web view hidden since it was mounted was made: %v", k)
+	}
+	ref.Reload()
+	if k := commit(); k[driver.ItemWeb] != 1 || k[driver.ItemWebCommand] != 0 {
+		t.Fatalf("reloading a web view not made yet sent %d configurations and %d commands, want its one configuration", k[driver.ItemWeb], k[driver.ItemWebCommand])
+	}
+	if h.find("beside").created {
+		t.Fatal("reloading the hidden web view made its sibling")
+	}
+	ref.Reload()
+	if k := commit(); k[driver.ItemWeb] != 0 || k[driver.ItemWebCommand] != 1 {
+		t.Fatalf("reloading the web view made while hidden sent %v, want one command", k)
+	}
+	open.Set(true)
+	if k := commit(); k[driver.ItemWeb] != 0 || k[driver.ItemWebCommand] != 0 || !h.find("beside").created {
+		t.Fatalf("showing the loaded web view sent %v, want no other load", k)
+	}
+}
