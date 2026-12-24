@@ -17,10 +17,12 @@ import (
 
 // View is richeditor.View in ui's look: reading text on the theme's
 // colors, the accent for the caret and links, tables on hairlines with a
-// recessed header, images shown, a chevron that turns before folds, and
-// ui.LinkHint over links, unless the app's DetailsMarker or LinkHint draws
-// them, or LinkHint returns nil to show none. The app's Styles or StylesFunc merge over
-// ui's, part by part, and its NodeViews over the images'.
+// recessed header, images shown, ui.Checkbox's box and mark before tasks, a
+// chevron that turns before folds, the bubble menu on ui.Popover's surface, and
+// ui.LinkHint over links, unless the app's TaskCheckbox, DetailsMarker or
+// LinkHint draws them, or LinkHint returns nil to show none. A BubbleMenuOffset
+// of 0 is ui.Popover's gap, 4. The app's Styles or StylesFunc merge over ui's,
+// part by part, and its NodeViews over the images'.
 type View richeditor.View
 
 // Render implements core.Node.
@@ -31,6 +33,24 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 	if out.DetailsMarker == nil {
 		out.DetailsMarker = chevron
+	}
+	if out.TaskCheckbox == nil {
+		out.TaskCheckbox = checkMark
+	}
+	if out.BubbleMenuOffset == 0 {
+		out.BubbleMenuOffset = 4 // ui.Popover's.
+	}
+	if v.BubbleMenu != nil {
+		out.BubbleMenu = func() core.Node {
+			menu := v.BubbleMenu()
+			if menu == nil {
+				return nil
+			}
+			return core.Func(func(cx *core.Scope) core.Node {
+				inBubbleMenu.Provide(cx, true)
+				return menu
+			})
+		}
 	}
 	out.NodeViews = maps.Clone(v.NodeViews)
 	if out.NodeViews == nil {
@@ -78,6 +98,24 @@ func chevron(cx *core.Scope, open func() bool) core.Node {
 			return lucide.ChevronRight()
 		},
 		Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.ColorTextMuted}}}}
+}
+
+func checkMark(_ *core.Scope, checked func() bool) core.Node {
+	return core.Show{When: checked, Then: func(*core.Scope) core.Node { return ui.CheckMark{} }}
+}
+
+// menuEnter and menuFade bring the bubble menu in and out as ui.Popover's
+// surface comes and goes.
+var menuFade = core.Transition{Duration: 140 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionOpacity}
+var menuEnter = core.KeyframeAnimation{Duration: 140 * time.Millisecond, Easing: core.EaseOut, Iterations: 1,
+	Keyframes: core.CustomKeyframes(core.KeyframeStep{Offset: 0, Opacity: core.Alpha(0), Scale: 0.96}, core.KeyframeStep{Offset: 1, Opacity: core.Alpha(1), Scale: 1})}
+
+func bubbleMenu(cx *core.Scope) core.Style {
+	s := core.Style{Padding: core.All(4), CornerRadius: ui.RadiusCard, BorderWidth: 1, Color: core.ColorText, Transition: menuFade}
+	if !cx.Env().ReduceMotion() {
+		s.Animation = menuEnter
+	}
+	return ui.FinOf(cx).Menu().Over(s)
 }
 
 // image is a block image's view, or an inline one's when its node is inline:
@@ -164,13 +202,15 @@ func styles(cx *core.Scope) richeditor.Styles {
 		SelectedCell:    core.Style{Background: ui.Alpha(c.Accent, 0.18)},
 		SelectionHandle: core.Style{CornerRadius: 5, Background: c.Accent},
 		ListMarker:      core.Style{Color: c.Muted},
-		TaskCheckbox: core.Style{Width: core.Pt(14), Height: core.Pt(14), Top: core.Pt(4), Left: core.Pt(-21), BorderWidth: 1, BorderColor: c.Border, CornerRadius: 3,
-			Selected: &core.Style{Background: c.Accent, BorderColor: c.Accent}},
+		// Its gap to the text is Checkbox's.
+		TaskCheckbox: ui.CheckboxBox(cx).Merge(core.Style{Left: core.Pt(-24)}),
 		// As tall as a line of the content, and as wide as its indent.
 		DetailsMarker:      core.Style{Width: core.Pt(24), Height: core.Pt(22), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		TableResizeHandle:  core.Style{Background: c.Accent},
 		TableGrip:          core.Style{Background: c.Muted, CornerRadius: 3},
 		TableDropIndicator: core.Style{Background: c.Accent},
+		BubbleMenu:         bubbleMenu(cx),
+		BubbleMenuEnding:   core.Style{Opacity: core.Alpha(0)},
 	}
 }
 
@@ -194,6 +234,8 @@ func merge(base, app richeditor.Styles) richeditor.Styles {
 	base.TableResizeHandle = base.TableResizeHandle.Merge(app.TableResizeHandle)
 	base.TableGrip = base.TableGrip.Merge(app.TableGrip)
 	base.TableDropIndicator = base.TableDropIndicator.Merge(app.TableDropIndicator)
+	base.BubbleMenu = base.BubbleMenu.Merge(app.BubbleMenu)
+	base.BubbleMenuEnding = base.BubbleMenuEnding.Merge(app.BubbleMenuEnding)
 	return base
 }
 

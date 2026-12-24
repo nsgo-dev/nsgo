@@ -47,8 +47,9 @@ func stretchedColumn(o TableOptions, widths []float64, i int) bool {
 }
 
 // gridTracks are the table's columns: as wide as the cells say, at least the
-// least a cell takes, else a share; a resize in progress is previewed.
-func (v *rv) gridTracks(b *block) (core.GridTracks, core.GridTracks, bool) {
+// least a cell takes, else a share; a resize in progress is previewed. least
+// is the columns' width where none has room to grow.
+func (v *rv) gridTracks(b *block) (_, _ core.GridTracks, least float64, fixed bool) {
 	n := b.node.Get()
 	drag := v.tableDrag.Get()
 	widths := ColumnWidths(n)
@@ -57,8 +58,9 @@ func (v *rv) gridTracks(b *block) (core.GridTracks, core.GridTracks, bool) {
 		widths[drag.index] = drag.size
 	}
 	cols := make([]string, len(widths))
-	fixed := true
+	fixed = true
 	for i, w := range widths {
+		least += max(w, o.CellMinWidth)
 		switch {
 		case w > 0 && stretchedColumn(o, widths, i):
 			cols[i] = fmt.Sprintf("minmax(%gpx, 1fr)", max(w, o.CellMinWidth))
@@ -81,7 +83,7 @@ func (v *rv) gridTracks(b *block) (core.GridTracks, core.GridTracks, bool) {
 			rows[i] = fmt.Sprintf("minmax(%gpx, auto)", h)
 		}
 	}
-	return core.GridTracks(strings.Join(cols, " ")), core.GridTracks(strings.Join(rows, " ")), fixed
+	return core.GridTracks(strings.Join(cols, " ")), core.GridTracks(strings.Join(rows, " ")), least, fixed
 }
 
 func (v *rv) tableView(b *block, look func() core.Style, class func() string) core.Node {
@@ -91,12 +93,21 @@ func (v *rv) tableView(b *block, look func() core.Style, class func() string) co
 	return core.View{Ref: b.ref, ClassFunc: class,
 		OnLayout: func(core.Bounds) { v.geo.Update(func(i int) int { return i + 1 }) },
 		StyleFunc: func() core.Style {
-			cols, rows, fixed := v.gridTracks(b)
+			cols, rows, least, fixed := v.gridTracks(b)
 			st := core.Style{Display: core.DisplayGrid, GridTemplateColumns: cols, GridTemplateRows: rows}
 			if fixed {
 				st.AlignSelf = core.AlignStart
 			}
-			return st.Merge(look())
+			st = st.Merge(look())
+			// Its borders go around columns wider than the editor too.
+			if st.MinWidth == (core.Length{}) {
+				edges := st.Borders.Left + st.Borders.Right
+				if st.Borders == (core.Edges{}) {
+					edges = 2 * st.BorderWidth
+				}
+				st.MinWidth = core.Pt(core.Points(least) + edges + st.Padding.Left + st.Padding.Right)
+			}
+			return st
 		},
 		Children: []core.Node{cells}}
 }

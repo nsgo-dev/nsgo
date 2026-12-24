@@ -476,6 +476,43 @@ func TestFullWidthTableFillsTheEditor(t *testing.T) {
 	}
 }
 
+// TestWideTableBordersReachItsLastColumn has a table wider than its editor
+// hold all its columns, so its own borders go as far as its cells'.
+func TestWideTableBordersReachItsLastColumn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		o      richeditor.TableOptions
+		widths []float64
+		want   core.Points
+	}{
+		"full width":       {richeditor.TableOptions{FullWidth: true}, []float64{300, 300}, 601},
+		"a column unsized": {richeditor.TableOptions{}, []float64{600}, 626},
+		"within":           {richeditor.TableOptions{FullWidth: true}, []float64{100, 100}, 500},
+		"all sized":        {richeditor.TableOptions{}, []float64{100, 100}, 201},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, err := richeditor.NewSession(richeditor.SessionConfig{Markdown: "| a | b |\n| --- | --- |\n| c | d |\n",
+				Extensions: append(richeditor.StarterKit(richeditor.StarterOptions{}), richeditor.TableKit(tc.o))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, w := range tc.widths {
+				if !s.Run(richeditor.SetColumnWidth(i, w, 0)) {
+					t.Fatal("width")
+				}
+			}
+			app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+				v.Styles.Nodes = map[string]core.Style{"table": {Borders: core.Edges{Top: 1, Left: 1}, BorderColor: core.RGB(0)}}
+			}), desktop())
+			app.Settle()
+			cell := app.Find("text:b").Parent
+			table := cell.Parent
+			if got := table.Frame.Size.Width; got != tc.want || cell.Frame.Origin.X+cell.Frame.Size.Width != got {
+				t.Fatalf("the table is %v wide, its last cell ends at %v, want %v", got, cell.Frame.Origin.X+cell.Frame.Size.Width, tc.want)
+			}
+		})
+	}
+}
+
 func TestTouchHandleFollowsTheFingerAsThePageScrolls(t *testing.T) {
 	s := session(t, lines(20))
 	app := nsgotest.Start(t, inPage(sized(s, "rich", core.Style{})), phone(core.OSAndroid))
