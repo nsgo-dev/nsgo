@@ -795,17 +795,13 @@ func (in *input) selectRange(r driver.TextRange) bool {
 // app's, not the user's: a selection the app sets with the text lands
 // after it, and reporting this one would undo it.
 func (in *input) replaceText(text string) {
-	old := driver.UTF16Len(in.text())
+	old := in.text()
 	caret, ok := in.selection()
 	in.applying = true
 	in.setText(text)
 	in.styleLines()
 	if ok {
-		n := driver.UTF16Len(text)
-		at := min(caret.End, n)
-		if caret.End >= old {
-			at = n
-		}
+		at := driver.CaretAfter(old, caret.End, text)
 		in.selectRange(driver.TextRange{Start: at, End: at})
 	}
 	in.applying = false

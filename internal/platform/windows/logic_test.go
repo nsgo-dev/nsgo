@@ -1048,7 +1048,12 @@ func TestEditModelEdits(t *testing.T) {
 	eq(m.caret, 11)
 	m.selectRange(2, 2)
 	m.setText("héllo")
-	eq(m.caret, 1)
+	eq(m.caret, 3)
+	// An edit the app rejected or reformatted keeps the caret at the edit.
+	m = editModelOf("12x34")
+	m.selectRange(3, 3)
+	m.setText("1234")
+	eq(m.caret, 2)
 	// Typing and deleting.
 	m = editModelOf("")
 	for _, c := range []string{"a", "b", "c"} {

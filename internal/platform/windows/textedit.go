@@ -90,12 +90,9 @@ func (m *editModel) selected() string {
 func (m *editModel) composing() bool { return m.composition != nil && m.composition.text != "" }
 
 // setText replaces the text without history (a value from the app),
-// keeping the caret where it was, or at the end if it was there.
+// keeping the caret where driver.CaretAfter puts it.
 func (m *editModel) setText(text string) {
-	caret := len(text)
-	if m.caret < len(m.text) {
-		caret = floorChar(text, min(m.caret, len(text)))
-	}
+	caret := driver.UTF16Offset(text, driver.CaretAfter(m.text, driver.UTF16Units(m.text, m.caret), text))
 	m.text = text
 	m.anchor, m.caret = caret, caret
 	// The old history would bring back text the app replaced.

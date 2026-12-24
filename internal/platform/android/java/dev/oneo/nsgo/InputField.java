@@ -763,6 +763,17 @@ final class InputField extends EditText {
         setValue(text, pendingCount);
     }
 
+    /** driver.CaretAfter, a caret's place once the app replaces old by text. */
+    static int caretAfter(String old, int caret, String text) {
+        int at = Math.min(Math.max(caret, 0), old.length());
+        String rest = old.substring(at);
+        if (text.endsWith(rest)) return text.length() - rest.length();
+        if (text.startsWith(old.substring(0, at))) return at;
+        at = Math.min(at, text.length());
+        if (at > 0 && at < text.length() && Character.isSurrogatePair(text.charAt(at - 1), text.charAt(at))) at++;
+        return at;
+    }
+
     /** ItemInputValue: the app's text unless the user typed since it saw count. */
     void setValue(String text, long count) {
         if (inComposition) {
@@ -774,8 +785,7 @@ final class InputField extends EditText {
         if (count < this.count) return;
         this.count = count;
         if (text.contentEquals(getText())) return;
-        int selection = getSelectionEnd();
-        boolean atEnd = selection >= length();
+        int caret = caretAfter(getText().toString(), getSelectionEnd(), text);
         applying = true;
         beginBatchEdit();
         try {
@@ -796,7 +806,7 @@ final class InputField extends EditText {
                 setText(text);
             }
             known = getText().toString();
-            setSelection(atEnd ? length() : Math.min(Math.max(selection, 0), length()));
+            setSelection(Math.min(caret, length()));
         } finally {
             endBatchEdit();
             applying = false;

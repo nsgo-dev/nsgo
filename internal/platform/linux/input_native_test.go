@@ -925,6 +925,15 @@ func TestProgrammaticValuePreservesCaret(t *testing.T) {
 	waitForTitle(t, w, title+"|line|hi|hello world")
 	checkSel("middle-clamped", 2, 2)
 
+	// A value that drops what was typed keeps the caret at the edit.
+	root.Post(func() { lineVal.Set("12x34"); lineRef.SetSelection(3, 3) })
+	waitSel("typed-in-the-middle", 3, 3)
+	root.Post(func() { lineVal.Set("1234") })
+	waitForTitle(t, w, title+"|line|1234|hello world")
+	checkSel("rejected", 2, 2)
+	root.Post(func() { lineRef.SetSelection(4, 4) })
+	waitSel("back-to-the-end", 4, 4)
+
 	// Non-BMP Unicode tracks rune offsets in GTK and UTF-16 units in field state.
 	root.Post(func() { lineVal.Set("a😀b") })
 	waitForTitle(t, w, title+"|line|a😀b|hello world")

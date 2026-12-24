@@ -467,10 +467,9 @@ func (in *input) selectRange(r driver.TextRange) {
 	f.Send(sel("setSelectedTextRange:"), f.Send(sel("textRangeFromPosition:toPosition:"), from, to))
 }
 
-// replaceText sets the text without reporting it, keeping the caret where it was, at the end if it was there. A focused editor replaces only what changed, through UITextInput, and tells the keyboard (programmatic).
+// replaceText sets the text without reporting it, keeping the caret where driver.CaretAfter puts it. A focused editor replaces only what changed, through UITextInput, and tells the keyboard (programmatic).
 func (in *input) replaceText(text string) {
 	current := in.text()
-	old := driver.UTF16Len(current)
 	caret, ok := in.selection()
 	in.applying = true
 	if in.focused {
@@ -479,11 +478,7 @@ func (in *input) replaceText(text string) {
 				in.field.Send(selSetText, apple.NSString(text))
 			}
 			if ok {
-				n := driver.UTF16Len(text)
-				at := min(caret.End, n)
-				if caret.End >= old {
-					at = n
-				}
+				at := driver.CaretAfter(current, caret.End, text)
 				in.selectRange(driver.TextRange{Start: at, End: at})
 			}
 		})

@@ -1,12 +1,17 @@
 package android
 
 import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
@@ -18,6 +23,56 @@ import (
 // Editable.replace selection replacement (InputField.insertText, #4599).
 func TestInputFieldCompositionEndsBeforeBlur(t *testing.T) {
 	runJavaAlgorithm(t, "inputfield", "InputFieldCheck", nil, "Protocol", "InputField", "SelectionColors", "NumberKeys", "NumericChars")
+}
+
+// TestCaretAfterMatchesDriver runs InputField.caretAfter over every caret in
+// texts an app may replace by each other, and wants driver.CaretAfter's answers.
+func TestCaretAfterMatchesDriver(t *testing.T) {
+	texts := []string{"", "1", "1234", "12x34", "1,234", "1294 5678", "1293 4567 8", "aaa", "aa", "AxBCD", "AXBCD", "😀", "x😀", "😀x😀", "你好", "你好😀吗"}
+	var in bytes.Buffer
+	var want []string
+	var count uint32
+	utf := func(s string) {
+		units := utf16.Encode([]rune(s))
+		var b []byte
+		for _, u := range units { // DataInput's modified UTF-8 encodes each half of a pair by itself
+			switch {
+			case u < 0x80:
+				b = append(b, byte(u))
+			case u < 0x800:
+				b = append(b, 0xC0|byte(u>>6), 0x80|byte(u&0x3F))
+			default:
+				b = append(b, 0xE0|byte(u>>12), 0x80|byte(u>>6&0x3F), 0x80|byte(u&0x3F))
+			}
+		}
+		in.Write(binary.BigEndian.AppendUint16(nil, uint16(len(b))))
+		in.Write(b)
+	}
+	for _, old := range texts {
+		for _, text := range texts {
+			for at := 0; at <= len(old); at++ {
+				if at < len(old) && !utf8.RuneStart(old[at]) {
+					continue
+				}
+				caret := driver.UTF16Units(old, at)
+				utf(old)
+				in.Write(binary.BigEndian.AppendUint32(nil, uint32(caret)))
+				utf(text)
+				want = append(want, fmt.Sprintf("%q at %d by %q: %d", old, caret, text, driver.CaretAfter(old, caret, text)))
+				count++
+			}
+		}
+	}
+	input := append(binary.BigEndian.AppendUint32(nil, count), in.Bytes()...)
+	got := strings.Fields(string(runJavaAlgorithm(t, "inputfield", "CaretCheck", input, "Protocol", "InputField", "SelectionColors", "NumberKeys", "NumericChars")))
+	if len(got) != len(want) {
+		t.Fatalf("Java answered %d of %d cases", len(got), len(want))
+	}
+	for i, w := range want {
+		if !strings.HasSuffix(w, ": "+got[i]) {
+			t.Errorf("replacing %s, but Java puts the caret at %s", w, got[i])
+		}
+	}
 }
 
 // TestInsertTextProtocolMatchesDriver verifies that Protocol.java's

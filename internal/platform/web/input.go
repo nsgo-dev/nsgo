@@ -196,9 +196,26 @@ func (s *surface) compose(v *view, composing bool, text string) {
 		}
 		return
 	}
-	if value, apply := v.input.fs.Compose(composing, text, nil, nil, el.Get("value").String()); apply && el.Get("value").String() != value {
-		el.Set("value", value)
+	if value, apply := v.input.fs.Compose(composing, text, nil, nil, el.Get("value").String()); apply {
+		s.setFieldValue(v, value)
 	}
+}
+
+// setFieldValue puts the app's text in v's field, whose caret the browser would move to the end, and keeps a focused field's caret where driver.CaretAfter puts it. Setting the text the field shows would move the caret too.
+func (s *surface) setFieldValue(v *view, text string) {
+	el := v.inner
+	old := el.Get("value").String()
+	if old == text {
+		return
+	}
+	caret := el.Get("selectionEnd")
+	el.Set("value", text)
+	if caret.Type() != js.TypeNumber || !el.Equal(s.doc.Get("activeElement")) {
+		return
+	}
+	at := driver.CaretAfter(old, caret.Int(), text)
+	el.Call("setSelectionRange", at, at)
+	v.input.fs.SetSelection(driver.TextRange{Start: at, End: at})
 }
 
 // fieldSelection reports the selection the user left.
@@ -303,9 +320,8 @@ func (s *surface) inputValue(v *view, text string, count uint32) {
 		}
 		return
 	}
-	// Setting the text the field shows would move the caret.
-	if v.input.fs.Value(text, count) && v.inner.Get("value").String() != text {
-		v.inner.Set("value", text)
+	if v.input.fs.Value(text, count) {
+		s.setFieldValue(v, text)
 	}
 }
 

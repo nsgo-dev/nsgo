@@ -97,3 +97,32 @@ func TestItemInsertTextTraceLine(t *testing.T) {
 		t.Fatalf("TraceLine() = %q", line)
 	}
 }
+
+func TestCaretAfter(t *testing.T) {
+	for _, tt := range []struct {
+		name, old string
+		caret     int
+		text      string
+		want      int
+	}{
+		{"a rejected character", "12x34", 3, "1234", 2},
+		{"a rejected repeat", "aaa", 1, "aa", 0},
+		{"a separator added before the caret", "1923", 2, "1,923", 3},
+		{"a separator removed before the caret", "1,234,67", 6, "123,467", 5},
+		{"a rewritten character", "AxBCD", 2, "AXBCD", 2},
+		{"groups redone behind the caret", "1294 5678", 3, "1294 5678 ", 3},
+		{"digits pushed into the next group", "12934 5678", 3, "1293 4567 8", 3},
+		{"the end stays the end", "hello", 5, "hello world", 11},
+		{"text added behind the caret", "abcd", 2, "abcd!", 2},
+		{"cleared", "abc", 2, "", 0},
+		{"unrelated text keeps the offset", "hello", 2, "good day", 2},
+		{"unrelated shorter text", "hello world", 7, "bye", 3},
+		{"before an emoji", "x😀", 1, "😀", 0},
+		{"behind an emoji", "😀x", 2, "😀", 2},
+		{"never inside an emoji", "abc", 1, "😀😀", 2},
+	} {
+		if got := CaretAfter(tt.old, tt.caret, tt.text); got != tt.want {
+			t.Errorf("%s: CaretAfter(%q, %d, %q) = %d, want %d", tt.name, tt.old, tt.caret, tt.text, got, tt.want)
+		}
+	}
+}

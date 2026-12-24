@@ -442,9 +442,10 @@ func (t *tree) apply(b *driver.MountBatch) {
 					v.input = it.Input()
 				}
 			case driver.ItemInputValue:
-				if it.Count >= v.edits {
+				if it.Count >= v.edits && it.Value != v.value {
+					at := driver.CaretAfter(v.value, v.selection.End, it.Value)
 					v.value = it.Value
-					v.selection = driver.TextRange{Start: driver.UTF16Len(v.value), End: driver.UTF16Len(v.value)}
+					v.selection = driver.TextRange{Start: at, End: at}
 				}
 			case driver.ItemSelection:
 				v.selection = driver.TextRange{Start: min(max(it.Selection.Start, 0), driver.UTF16Len(v.value)), End: min(max(it.Selection.End, 0), driver.UTF16Len(v.value))}

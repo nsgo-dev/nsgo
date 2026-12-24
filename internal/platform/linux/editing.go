@@ -785,13 +785,12 @@ func (w *window) editorText(v *view) string {
 }
 
 // setText sets the editor's text, reporting nothing, keeping the caret
-// where it was, or at the end if it was there.
+// where driver.CaretAfter puts it.
 func (w *window) setText(v *view, text string) {
 	old := w.editorText(v)
 	if old == text {
 		return
 	}
-	oldLen := utf8.RuneCountInString(old)
 	_, oldEnd := w.selection(v)
 	v.setting = true
 	v.deleting = false
@@ -800,11 +799,8 @@ func (w *window) setText(v *view, text string) {
 	} else {
 		gtkEditableSetText(v.entry, cstr(text))
 	}
-	newLen := utf8.RuneCountInString(text)
-	at := min(oldEnd, newLen)
-	if oldEnd >= oldLen {
-		at = newLen
-	}
+	u := driver.CaretAfter(old, unitsOf(old, oldEnd), text)
+	at := utf8.RuneCountInString(text[:driver.UTF16Offset(text, u)])
 	if v.buffer != 0 {
 		var it textIter
 		gtkTextBufferGetIterAtOffset(v.buffer, &it, int32(at))
@@ -814,7 +810,6 @@ func (w *window) setText(v *view, text string) {
 		gtkEditableSelectRegion(v.entry, int32(at), int32(at))
 	}
 	v.setting = false
-	u := unitsOf(text, at)
 	v.fs.SetSelection(driver.TextRange{Start: u, End: u})
 	w.updateHint(v)
 }
