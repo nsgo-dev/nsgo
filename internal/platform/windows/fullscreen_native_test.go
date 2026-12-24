@@ -61,6 +61,57 @@ func TestExplicitFullScreenRestoresWindowFrame(t *testing.T) {
 	})
 }
 
+// TestFullScreenCoversItsMonitorAsItChanges sends a full screen window what Windows does as its display's scale changes, or as it moves to a display of another scale, and as the display's resolution changes, also while it is minimized: it goes on covering its monitor, and leaves full screen for the frame it had.
+func TestFullScreenCoversItsMonitorAsItChanges(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	hwnd := startApp(t, "nsgo-full-screen-monitor", func(*core.Scope) core.Node { return core.View{} }, 320, 220)
+	frame := func() (r rect) {
+		getWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		return r
+	}
+	var before, monitor rect
+	onMain(t, hwnd, func(w *window) {
+		before = frame()
+		w.setFullScreen(true, "")
+		monitor = frame()
+		dpi := w.scale * 96
+		for _, scale := range []float64{1.5, 1} {
+			// The rectangle Windows suggests keeps the window's size in points.
+			suggested := rect{monitor.Left, monitor.Top, monitor.Left + int32(float64(monitor.Right-monitor.Left)*scale), monitor.Top + int32(float64(monitor.Bottom-monitor.Top)*scale)}
+			wndProc(hwnd, wmDPIChanged, uintptr(dpi*scale)|uintptr(dpi*scale)<<16, uintptr(unsafe.Pointer(&suggested)))
+			if got := frame(); got != monitor {
+				t.Errorf("at a scale of %v times the full screen window is %v, want its monitor %v", scale, got, monitor)
+			}
+		}
+		// The size of the display before it grew to monitor.
+		setWindowPos.Call(hwnd, 0, uintptr(monitor.Left), uintptr(monitor.Top), 800, 600, swpNoZOrder|swpNoActivate)
+		wndProc(hwnd, wmDisplayChange, 32, 0)
+		if got := frame(); got != monitor {
+			t.Errorf("at another resolution the full screen window is %v, want its monitor %v", got, monitor)
+		}
+		setWindowPos.Call(hwnd, 0, uintptr(monitor.Left), uintptr(monitor.Top), 800, 600, swpNoZOrder|swpNoActivate)
+		showWindow.Call(hwnd, swMinimize)
+		wndProc(hwnd, wmDisplayChange, 32, 0)
+		if !isIconicWindow(hwnd) {
+			t.Error("a display change restored the minimized window")
+		}
+		showWindow.Call(hwnd, swRestore)
+	})
+	for deadline := time.Now().Add(3 * time.Second); frame() != monitor; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("restored after another resolution the full screen window is %v, want its monitor %v", frame(), monitor)
+		}
+	}
+	onMain(t, hwnd, func(w *window) {
+		w.setFullScreen(false, "")
+		if got := frame(); got != before {
+			t.Errorf("left full screen at %v, want %v", got, before)
+		}
+	})
+}
+
 // TestF11TogglesTheWindowItWentTo opens two windows and a panel on a hidden root, as nsgo.Run does: F11 takes the window it went to in and out of full screen without a menu, and leaves the other alone; in the panel, the hidden root and a minimized window it goes on to the app, and so does the menu's full screen item.
 func TestF11TogglesTheWindowItWentTo(t *testing.T) {
 	if testing.Short() {

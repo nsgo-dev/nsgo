@@ -3771,6 +3771,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		w.updateEnvironment()
 	case wmDisplayChange:
+		w.displayChanged()
 		resetDisplayModes()
 		invalidateRenderingParams()
 		for _, other := range windows {
@@ -3779,14 +3780,16 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			}
 		}
 	case wmDPIChanged:
-		// Under per-monitor awareness Windows leaves the window its pixels: it takes the rect Windows suggests for the new DPI, unless the move is one of the window's own (setWindowPosAt), which chose its pixels already. Either way the engine then lays out the client area in the new points, whether or not a WM_SIZE came before this.
+		// Under per-monitor awareness Windows leaves the window its pixels: it takes the rect Windows suggests for the new DPI, unless the move is one of the window's own (setWindowPosAt), which chose its pixels already, or the window is full screen and covers its monitor. Either way the engine then lays out the client area in the new points, whether or not a WM_SIZE came before this.
 		if dpi := uint32(wParam & 0xffff); dpi != 0 {
 			w.scale = float64(dpi) / 96
 			if g := gpus.Load(); g != nil {
 				g.resize(w)
 			}
 		}
-		if !w.placing && lParam != 0 {
+		if !w.placing && w.chrome.fullScreen {
+			w.displayChanged()
+		} else if !w.placing && lParam != 0 {
 			r := *(**rect)(unsafe.Pointer(&lParam)) // the message's, valid while it is handled
 			setWindowPos.Call(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpNoActivate)
 		}
@@ -3875,6 +3878,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.post(w.syncOwnedVisibility)
 		if w.embedded {
 			w.syncEmbeddedRoot()
+		}
+		if wParam != sizeMinimized && w.chrome.fullScreenStale {
+			w.post(w.displayChanged)
 		}
 		if wParam != sizeMinimized {
 			width, height := int32(lParam&0xffff), int32(lParam>>16&0xffff)
