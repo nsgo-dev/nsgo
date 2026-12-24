@@ -92,6 +92,8 @@ type WebView struct {
 	// Windows and Linux. It may load the URL in this view or open it
 	// elsewhere. The platform creates no window, even without a callback.
 	OnOpenWindow func(WebWindowRequest)
+	// OnFullScreenChange hears that a page put an element in full screen (Element.requestFullscreen, such as a video player's button), and that it left, by document.exitFullscreen, Escape or the system. The element covers the screen in a window of the engine's own on macOS and iOS. On Windows and Linux the app's window goes full screen while the element fills only the view, so make the view fill the window from true to false. On the web the browser shows it. HarmonyOS fills the view with the element and reports nothing, and Android refuses element full screen.
+	OnFullScreenChange func(full bool)
 	// OnError receives a *WebError. A load cut short, by StopLoading, a new source, another navigation or a download it turned into, is no error. When the engine's process showing the page ends, as when the system reclaims its memory, on the platforms that report it ([web views](https://nsgo.dev/docs/web-views.md)), the error wraps ErrWebProcessGone, pending Evaluates end with it, and the view loads its page again, unless the process ended again before that page finished loading. Where the system lacks the engine, the error wraps ErrWebEngineMissing.
 	OnError func(err error)
 	// MessageOrigins are the origins whose pages reach OnMessage and OnMessageFrom, written as WebMessage.Origin is ("https://example.com"), or "*" for any. Without them only pages of the source's own origin do: Src's, or for HTML BaseURL's, and "null" for HTML without one. "null" is the origin of every page without one of its own, a data: URL a frame sent the view to as much as the source's HTML, so "null", by default or listed, lets in only the source's page; "*" lets in every page. Only the page posts, never a frame in it, on every platform; a frame reaches the app through the page, with window.parent.postMessage, whose event tells the page the frame's origin.
@@ -169,6 +171,7 @@ type webNode struct {
 	loadStart, load, navigation func(WebNavigation)
 	loadError                   func(error)
 	openWindow                  func(WebWindowRequest)
+	fullScreen                  func(bool)
 	message                     func(string)
 	messageFrom                 func(WebMessage)
 	downloadStart               func(WebDownloadRequest, func(path string))
@@ -291,7 +294,7 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 			Mobile: w.Mobile, Inspectable: w.Inspectable || inspectWebViews,
 			Media: w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources), PreserveState: w.PreserveState},
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,
-		loadError: w.OnError, openWindow: w.OnOpenWindow, message: w.OnMessage, messageFrom: w.OnMessageFrom,
+		loadError: w.OnError, openWindow: w.OnOpenWindow, fullScreen: w.OnFullScreenChange, message: w.OnMessage, messageFrom: w.OnMessageFrom,
 		downloadStart: w.OnDownloadStart, download: w.OnDownload,
 		origins: messageOrigins(w.MessageOrigins),
 	}
@@ -454,6 +457,10 @@ func (t *Tree) dispatchWeb(n *node, ev driver.Event) {
 		if r, ok := ev.Data.(WebWindowRequest); ok && wn.openWindow != nil {
 			t.within(n.owner, func() { wn.openWindow(r) })
 		}
+	case driver.EventWebFullScreen:
+		if wn.fullScreen != nil {
+			t.within(n.owner, func() { wn.fullScreen(ev.Finished) })
+		}
 	case driver.EventError:
 		failure := driver.WebFailure{}
 		switch f := ev.Data.(type) {
@@ -533,6 +540,7 @@ func (wn *webNode) events() driver.EventMask {
 	bit(driver.EventMessage, wn.message != nil || wn.messageFrom != nil || len(wn.evals) > 0)
 	bit(driver.EventDownload, wn.download != nil)
 	bit(driver.EventWebOpenWindow, wn.openWindow != nil)
+	bit(driver.EventWebFullScreen, wn.fullScreen != nil)
 	return m
 }
 

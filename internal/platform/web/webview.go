@@ -34,6 +34,8 @@ type webFrame struct {
 	url      string
 	title    string
 	warned   bool // that commands do not reach the page
+	// fullScreen is whether the frame is the document's full-screen element, as an element of its page in full screen makes it.
+	fullScreen bool
 }
 
 // webBridge is the script an HTML source starts with: the port it hands the app queues what the page posts until the app takes it. As the page leaves, for a link or a script setting location, it posts null, which postMessage never does, so the app drops the port, whose other end goes with the page.
@@ -62,6 +64,7 @@ func (s *surface) createWeb(v *view) {
 	v.el.Call("appendChild", w.frame)
 	w.frameListeners.on(w.frame, "load", func(js.Value) { s.webLoaded(v) })
 	v.listeners.on(js.Global(), "message", func(e js.Value) { s.webBridged(v, e) })
+	v.listeners.on(js.Global().Get("document"), "fullscreenchange", func(js.Value) { s.webFullScreen(v) })
 }
 
 // replaceWebFrame swaps in a fresh <iframe> so any in-flight navigation on the
@@ -83,6 +86,14 @@ func (s *surface) replaceWebFrame(v *view) {
 	v.inner = fresh
 	old.Call("replaceWith", fresh)
 	w.frameListeners.on(fresh, "load", func(js.Value) { s.webLoaded(v) })
+}
+
+// webFullScreen reports an element of the frame's page entering or leaving full screen.
+func (s *surface) webFullScreen(v *view) {
+	if full := js.Global().Get("document").Get("fullscreenElement").Equal(v.web.frame); full != v.web.fullScreen {
+		v.web.fullScreen = full
+		s.send(v, driver.Event{Kind: driver.EventWebFullScreen, Finished: full})
+	}
 }
 
 // webBridged takes the port an HTML page's bridge hands the app: from the frame's own window, with the page's token.
@@ -249,7 +260,7 @@ func (s *surface) loadFrameWithOriginCheck(v *view, src driver.WebSource, fromBr
 	w.frame.Call("setAttribute", "sandbox", webFrameSandbox(c, src, pageOrigin, isSrcdoc))
 	// The browser asks the user for what the frame may capture and
 	// refuses the rest, from the frame's next page on.
-	var allow []string
+	allow := []string{"fullscreen"}
 	if c.Media&driver.WebMicrophone != 0 {
 		allow = append(allow, "microphone")
 	}

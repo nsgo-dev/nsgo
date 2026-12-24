@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,6 +147,7 @@ func TestCoreViewEventMasksUniqueBits(t *testing.T) {
 // if dispatched with a view's ID or overlapping fields.
 func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
 	var mouseDown, keyDown, dragEnd, videoPause, videoPlay, videoFirstFrame, videoEnd, webOpen int
+	var webFull []bool
 	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
 		return View{Children: []Node{
 			View{
@@ -166,8 +168,9 @@ func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
 				OnEnd:        func() { videoEnd++ },
 			},
 			WebView{
-				TestID:       "web",
-				OnOpenWindow: func(WebWindowRequest) { webOpen++ },
+				TestID:             "web",
+				OnOpenWindow:       func(WebWindowRequest) { webOpen++ },
+				OnFullScreenChange: func(full bool) { webFull = append(webFull, full) },
 			},
 		}}
 	})
@@ -200,6 +203,12 @@ func TestAnswerEventsWithViewIDDoNotTriggerViewHandlers(t *testing.T) {
 	h.tree.Dispatch(driver.Event{Kind: driver.EventFirstFrame, ID: videoID})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventEnd, ID: videoID})
 	h.tree.Dispatch(driver.Event{Kind: driver.EventWebOpenWindow, ID: webID, Data: driver.WebWindowRequest{URL: "https://example.com/popup"}})
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventWebFullScreen, ID: webID, Finished: true})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventWebFullScreen, ID: webID})
+	if !slices.Equal(webFull, []bool{true, false}) {
+		t.Errorf("web full screen changes = %v, want true then false", webFull)
+	}
 
 	if mouseDown != 1 || keyDown != 1 || dragEnd != 1 || videoPause != 1 || videoPlay != 1 || videoFirstFrame != 1 || videoEnd != 1 || webOpen != 1 {
 		t.Fatalf("missing view events: mouseDown=%d keyDown=%d dragEnd=%d videoPause=%d videoPlay=%d videoFirstFrame=%d videoEnd=%d webOpen=%d",

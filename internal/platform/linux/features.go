@@ -163,6 +163,8 @@ func (*window) EnableWebView() {
 		cbWebResourceStarted = newCallback(webResourceStartedCallback)
 		cbWebPolicy = newCallback(webPolicyCallback)
 		cbWebCreate = newCallback(webCreateCallback)
+		cbWebEnterFullScreen = newCallback(webEnterFullScreenCallback)
+		cbWebLeaveFullScreen = newCallback(webLeaveFullScreenCallback)
 		cbWebPermission = newCallback(webPermissionCallback)
 		cbWebMessage = newCallback(webMessageCallback)
 		cbWebMap = newCallback(webMapCallback)

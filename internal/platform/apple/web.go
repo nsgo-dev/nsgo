@@ -72,6 +72,8 @@ type Web struct {
 	// staleNav is the in-flight navigation interrupted by renderer termination so
 	// a late finish, commit or failure callback for it is ignored.
 	staleNav objc.ID
+	// fullScreen is whether an element of the page covers the screen, as last reported.
+	fullScreen bool
 }
 
 var (
@@ -174,8 +176,12 @@ func loadWebKit() {
 			}},
 			{Cmd: sel("webView:didFailNavigation:withError:"), Fn: failed},
 			{Cmd: sel("webView:didFailProvisionalNavigation:withError:"), Fn: failed},
-			{Cmd: sel("observeValueForKeyPath:ofObject:change:context:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, web objc.ID, _ objc.ID, _ uintptr) {
+			{Cmd: sel("observeValueForKeyPath:ofObject:change:context:"), Fn: func(self objc.ID, _ objc.SEL, key objc.ID, web objc.ID, _ objc.ID, _ uintptr) {
 				if w := webHandlers[self]; w != nil && w.web == web {
+					if GoString(key) == webFullScreenState {
+						w.fullScreenChanged()
+						return
+					}
 					w.queueStateChange()
 				}
 			}},
@@ -662,6 +668,7 @@ func (w *Web) make() {
 	// On macOS, only a script with a WebKit user gesture may request a
 	// new window. iOS already uses this pop-up policy.
 	config.Send(sel("preferences")).Send(sel("setJavaScriptCanOpenWindowsAutomatically:"), false)
+	allowWebFullScreen(config)
 	// WebKit appends the application name to its default user agent after a space, and a view reads it only as it is made; iOS's default name, such as Mobile/15E148, stays before the suffix.
 	if suffix := w.config.UserAgentSuffix; suffix != "" {
 		name := GoString(config.Send(sel("applicationNameForUserAgent")))
@@ -706,6 +713,7 @@ func (w *Web) make() {
 	for _, key := range webStateKeys {
 		w.web.Send(sel("addObserver:forKeyPath:options:context:"), w.handler, NSString(key), uint(0), uintptr(0))
 	}
+	w.observeFullScreen()
 	const flexibleSize = 2 | 16 // width and height, in AppKit and UIKit alike
 	w.web.Send(sel("setAutoresizingMask:"), uint(flexibleSize))
 	// WebKit paints white otherwise; on macOS a page without a
@@ -1099,6 +1107,7 @@ func (w *Web) close() {
 		for _, key := range webStateKeys {
 			w.web.Send(sel("removeObserver:forKeyPath:context:"), w.handler, NSString(key), uintptr(0))
 		}
+		w.unobserveFullScreen()
 		delete(webHandlers, w.handler)
 		delete(schemeHandlers, w.handler)
 	}

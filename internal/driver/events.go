@@ -170,6 +170,8 @@ const (
 	// the press has the bit (AuxClicks follows the press); the core hands
 	// it to the views that listen from the innermost one both share out.
 	EventAuxClick
+	// EventWebFullScreen reports that web view ID's page put an element in full screen (Finished true) or left it (false).
+	EventWebFullScreen
 
 	// eventMaskEnd is one past the last view-subscribable EventKind; it
 	// must stay <= 64 so every maskable kind has its own bit in EventMask.

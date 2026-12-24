@@ -62,6 +62,8 @@ var (
 	cbWebResourceStarted     uintptr
 	cbWebPolicy              uintptr
 	cbWebCreate              uintptr
+	cbWebEnterFullScreen     uintptr
+	cbWebLeaveFullScreen     uintptr
 	cbWebPermission          uintptr
 	cbWebMessage             uintptr
 	cbWebMap                 uintptr

@@ -122,6 +122,7 @@ const (
 	EventDockMenu              = driver.EventDockMenu
 	EventMessage               = driver.EventMessage
 	EventNavigationStateChange = driver.EventNavigationStateChange
+	EventWebFullScreen         = driver.EventWebFullScreen
 	EventEnd                   = driver.EventEnd
 	EventBuffer                = driver.EventBuffer
 	EventFileDragEnter         = driver.EventFileDragEnter

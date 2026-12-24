@@ -103,6 +103,8 @@ type webView struct {
 	commands               []webCommand // waiting for the controller
 	userAgent              string       // WebView2's own
 	schemeServing          bool
+	// fullScreen is whether an element of the page is in full screen, and tookFullScreen whether that put the window there too.
+	fullScreen, tookFullScreen bool
 
 	// The document scripts: the app's IDs and the one keeping the page
 	// from scrolling, the generation of each kind, and how many are still
@@ -346,6 +348,7 @@ func (wv *webView) controllerReady(comp *comObject) {
 	wv.addScript(webBridge, func(string) bool { return true })
 	wv.listen()
 	wv.listenDownloads()
+	wv.listenFullScreen()
 	wv.serveSchemes()
 	// After serveSchemes, so a refusal is the last response put on a request for a scheme the app serves.
 	wv.restrictSubresources()
@@ -914,6 +917,7 @@ func (wv *webView) processFailed(args *comObject) {
 		return
 	}
 	wv.terminated = true
+	wv.setFullScreen(false)
 	wv.processGen++
 	wv.loading = false
 	wv.cut = wv.started
@@ -1838,6 +1842,7 @@ func (wv *webView) close() {
 	if wv.focused {
 		wv.focusWindow()
 	}
+	wv.setFullScreen(false)
 	wv.closed = true
 	wv.terminated = false
 	wv.needsRemake = false

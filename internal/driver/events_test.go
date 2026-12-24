@@ -25,6 +25,7 @@ func TestEventMaskDistinctPreviouslySharedKinds(t *testing.T) {
 		EventFirstFrame,
 		EventViewDrag,
 		EventWebOpenWindow,
+		EventWebFullScreen,
 		EventEnd,
 		EventDragFilesEnd,
 	}
