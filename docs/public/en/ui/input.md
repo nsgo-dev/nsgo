@@ -84,6 +84,7 @@ The app owns the rules ([Forms](../forms.md#validation)):
 err := core.NewSignal(cx, "")
 core.VStack(core.Style{Gap: 4},
 	ui.Input{Value: email.Get, OnChange: email.Set, Label: "Email",
+		Invalid: func() bool { return err.Get() != "" },
 		OnSubmit: func(string) {
 			if !strings.Contains(email.Get(), "@") {
 				err.Set("Enter an email address.")
@@ -94,6 +95,8 @@ core.VStack(core.Style{Gap: 4},
 	core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12, Color: core.ColorDanger}},
 )
 ```
+
+`Invalid` tells screen readers and gives the field a red rim, focused or not. An `AriaInvalid` style of your own replaces it. The other `ui` controls that take `Invalid` show it too.
 
 ## Accessibility
 

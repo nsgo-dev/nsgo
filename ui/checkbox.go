@@ -65,7 +65,7 @@ func (c Checkbox) Render(cx *core.Scope) core.Node {
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: quick, Disabled: &core.Style{Opacity: core.Alpha(0.45)},
 		BorderColor: ColorFieldBorder, Background: ColorField,
 		GroupStyle: &core.GroupStyle{Name: selectionGroup, Hover: &core.Style{BorderColor: ColorFaint}},
-		Checked:    on, Indeterminate: on}
+		Checked:    on, Indeterminate: on, AriaInvalid: invalidRim()}
 	label, labelFunc := textBinding(c.Label, c.LabelFunc, c.Text, c.TextFunc)
 	return base.Checkbox{Ref: c.Ref, LabelledBy: c.LabelledBy, Invalid: c.Invalid, Checked: c.Checked, Indeterminate: c.Indeterminate, Disabled: c.Disabled, OnChange: c.OnChange, OnChangeEvent: c.OnChangeEvent,
 		Style:          selectionRow.Merge(core.Style{FocusVisible: FocusRing(2)}).Merge(c.Style),

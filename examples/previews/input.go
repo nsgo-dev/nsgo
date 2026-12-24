@@ -50,6 +50,7 @@ func init() {
 		err := core.NewSignal(cx, "")
 		return form(core.VStack(core.Style{Gap: 4},
 			ui.Input{Value: email.Get, OnChange: email.Set, Label: tr("Email", "邮箱"),
+				Invalid: func() bool { return err.Get() != "" },
 				OnSubmit: func(string) {
 					if !strings.Contains(email.Get(), "@") {
 						err.Set(tr("Enter an email address.", "请输入邮箱地址。"))

@@ -7,7 +7,8 @@ import (
 
 // FormField is a row of a FormSection that edits text: Title, then the
 // Input with no box of its own, filling the rest of the row and aligned
-// to its end. The Input's Label is Title unless it has one.
+// to its end. The Input's Label is Title unless it has one, and Title
+// takes the danger color while the Input is Invalid.
 type FormField struct {
 	Title  string
 	Input  base.Input
@@ -32,6 +33,15 @@ func (f FormField) Render(cx *core.Scope) core.Node {
 		TextAlign: core.TextAlignEnd, Disabled: Dimmed(),
 		Color: core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent}.Merge(in.Style)
 	title := core.Text{Content: f.Title, Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink, Color: core.ColorText}}
+	if in.Invalid != nil {
+		// The field has no rim to show it on.
+		title.StyleFunc = func() core.Style {
+			if in.Invalid() {
+				return core.Style{Color: core.ColorDanger}
+			}
+			return core.Style{}
+		}
+	}
 	return core.View{TestID: f.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap,
 		MinHeight: core.Pt(row), Padding: core.Symmetric(pad, formRowPad)},
 		Children: []core.Node{title, in}}

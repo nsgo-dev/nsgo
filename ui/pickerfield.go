@@ -15,10 +15,13 @@ func pickerStyle(s core.Style) (root, field core.Style) {
 	return core.Style{Width: core.Pt(200), AlignSelf: core.AlignStart}.Merge(s), field
 }
 
+// invalidRim is a field's rim while its Invalid holds, over the pointer's and the focus's.
+func invalidRim() *core.Style { return &core.Style{BorderColor: core.ColorDanger} }
+
 // pickerField is the look of what opens a list or a calendar: a field as
 // tall as an Input with text, an optional leading part, and a mark at its end, with
 // own, the field's part of the picker's Style (pickerStyle), over it. Its
-// rim takes the accent while open says so.
+// rim takes the accent while open says so, and the danger color while the control it is in is invalid.
 func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark func() *core.SVG, open func() bool) core.Node {
 	children := []core.Node{}
 	if leading != nil {
@@ -30,7 +33,7 @@ func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark f
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(fieldHeight(cx)),
 		Padding: core.Edges{Left: 10, Right: 8}, CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1,
 		Background: core.ColorSurface,
-		GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}},
+		GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}, AriaInvalid: invalidRim()},
 		Transition: quick}.Merge(own),
 		StyleFunc: func() core.Style {
 			if open() {

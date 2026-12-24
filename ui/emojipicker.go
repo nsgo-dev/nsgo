@@ -148,6 +148,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			Background:   core.ColorSurface,
 			BorderColor:  core.ColorBorder,
 			FocusVisible: FocusRing(1),
+			AriaInvalid:  invalidRim(),
 			Overflow:     core.Hidden,
 			Disabled:     Dimmed(),
 		}.Merge(p.Style),

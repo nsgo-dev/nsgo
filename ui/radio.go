@@ -40,7 +40,7 @@ func (r Radio) Render(cx *core.Scope) core.Node {
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: quick,
 		BorderColor: ColorFieldBorder, Background: ColorField,
 		GroupStyle: &core.GroupStyle{Name: selectionGroup, Hover: &core.Style{BorderColor: ColorFaint},
-			Checked:  &core.Style{Background: ColorAccentFill, BorderColor: ColorAccentFill},
+			Checked: &core.Style{Background: ColorAccentFill, BorderColor: ColorAccentFill}, AriaInvalid: invalidRim(),
 			Disabled: &core.Style{Opacity: core.Alpha(0.45)}}},
 		StyleFunc: func() core.Style { return core.Style{Shadows: FinOf(cx).Raised().Shadows} },
 		Children:  []core.Node{dot}}

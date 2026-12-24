@@ -133,8 +133,8 @@ func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput 
 	in.Style = core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Height: core.Pt(fieldHeight(cx)), Width: core.Pt(160),
 		CornerRadius: RadiusControl, BorderWidth: 1, Overflow: core.Hidden, Transition: quick,
 		BorderColor: ColorFieldBorder, Background: ColorField,
-		Hover:    &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
-		Focus:    &core.Style{BorderColor: core.ColorAccent},
+		Hover: &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
+		Focus: &core.Style{BorderColor: core.ColorAccent}, AriaInvalid: invalidRim(),
 		Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: ColorInset, BorderColor: core.ColorBorder}}.Merge(n.Style)
 	if n.Leading != nil || n.LeadingText != "" {
 		in.Scrub = n.handle(cx)

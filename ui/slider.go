@@ -182,9 +182,9 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 		StyleFunc:      sizeStyle,
 		TrackStyle:     track,
 		IndicatorStyle: rail,
-		RangeStyle:     core.Style{CornerRadius: sliderTrack / 2, Background: ColorAccentFill},
+		RangeStyle:     core.Style{CornerRadius: sliderTrack / 2, Background: ColorAccentFill, AriaInvalid: &core.Style{Background: core.ColorDanger}},
 		ThumbStyle: core.Style{Width: core.Pt(knobW), Height: core.Pt(knobH), CornerRadius: sliderKnobH / 2,
-			Background: ColorKnob, BorderWidth: 1, BorderColor: core.ColorBorder, FocusVisible: FocusRing(2),
+			Background: ColorKnob, BorderWidth: 1, BorderColor: core.ColorBorder, FocusVisible: FocusRing(2), AriaInvalid: invalidRim(),
 			Active:     &core.Style{Transform: core.Transform{Scale: 1.3, TranslateXPercent: -50, TranslateYPercent: -50}, Shadows: []core.BoxShadow{Shadow(0, 6, 14, -3, Black(0.18))}},
 			Transition: core.Transition{Duration: quick.Duration, Easing: core.EaseOut, Properties: core.TransitionTransform}},
 		ThumbStyleFunc: func() core.Style { return FinOf(cx).Knob().Style() }}

@@ -5,7 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// Input is the platform's text field with base.Input's fields, styled as a text box as tall as a default Button (28 pt, or 44 in the touch form of SetAdapt) with 13 pt text, or Multiline growing from three lines: its rim darker under the pointer and the accent while focused. Its Style and then its StyleFunc merge over that look, so the focus and hover rims stay while neither sets BorderColor or Hover. Its Padding replaces ui's 10 points a side, and core.Zero takes it away.
+// Input is the platform's text field with base.Input's fields, styled as a text box as tall as a default Button (28 pt, or 44 in the touch form of SetAdapt) with 13 pt text, or Multiline growing from three lines: its rim darker under the pointer and the accent while focused, and the danger color while Invalid holds, which an AriaInvalid style replaces. Its Style and then its StyleFunc merge over that look, so the focus and hover rims stay while neither sets BorderColor or Hover. Its Padding replaces ui's 10 points a side, and core.Zero takes it away.
 type Input base.Input
 
 // Render implements core.Node.
@@ -37,7 +37,7 @@ func (f Input) Render(cx *core.Scope) core.Node {
 		s := core.Style{PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent,
 			Color: core.ColorText, Background: ColorField,
 			BorderWidth: 1, BorderColor: ColorFieldBorder, CornerRadius: RadiusControl,
-			Hover: &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)}}
+			Hover: &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)}, AriaInvalid: invalidRim()}
 		if focused.Get() {
 			s.BorderColor, s.Hover = core.ColorAccent, nil
 		}
