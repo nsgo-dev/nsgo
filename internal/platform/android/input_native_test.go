@@ -266,7 +266,7 @@ func TestCompositionEndsBeforeBlur(t *testing.T) {
 	}
 }
 
-// A held touch selects a word in a read-only field as in an editable one, no key changes it, and it takes text once editable again.
+// A held touch selects a word in a read-only field as in an editable one, no key changes it, and it keeps the selection once editable again.
 func TestIMEReadonlyInputSelectsByTouch(t *testing.T) {
 	var readonly *core.Signal[bool]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -293,7 +293,7 @@ func TestIMEReadonlyInputSelectsByTouch(t *testing.T) {
 	app.Settle()
 	app.Focus("id:field")
 	app.Commit("id:field", "!")
-	app.WaitFor("text:Holds !, heard !", 2*time.Second)
+	app.WaitFor("text:Holds ! world, heard !", 2*time.Second)
 }
 
 // Undo after the app formatted an edit leaves a text the field held.

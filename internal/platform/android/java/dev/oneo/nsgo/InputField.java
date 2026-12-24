@@ -627,7 +627,7 @@ final class InputField extends EditText {
         // A read-only field has no key listener, which setting the type gives back.
         boolean typeChanged = inputType != type || this.readonly && !readonly;
         if (lineModeChanged || typeChanged) {
-            int selection = getSelectionEnd();
+            int start = getSelectionStart(), end = getSelectionEnd();
             // Before the input type: setSingleLine replaces a password's
             // transformation, and repeating it while single-line on API 37
             // can re-add TextView's LengthFilter via setText and end IME composition.
@@ -651,7 +651,7 @@ final class InputField extends EditText {
                 }
                 inputType = type;
             }
-            if (selection >= 0 && selection <= length()) setSelection(selection);
+            if (start >= 0 && end >= 0 && Math.max(start, end) <= length()) setSelection(start, end);
             applying = unlimited = false;
         }
         int ime;

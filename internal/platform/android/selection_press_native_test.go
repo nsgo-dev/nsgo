@@ -48,3 +48,23 @@ func TestLongPressSelectsTextWithALink(t *testing.T) {
 	app.WaitFor("text:Selected: Link", time.Second)
 	app.WaitFor("text:Opened once", time.Second)
 }
+
+// A finger that selected a word where no view takes touches goes on to extend the selection, and lets go of it when it lifts.
+func TestLongPressSelectionFollowsTheFinger(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		selected := core.NewSignal(cx, "")
+		return core.View{Style: core.Style{Padding: core.All(40), FontSize: 24}, Children: []core.Node{
+			core.View{Style: core.Style{AlignSelf: core.AlignStart}, Selectable: true, OnTextSelection: func(s core.TextSelection) { selected.Set(s.Text) }, Children: []core.Node{
+				core.Text{TestID: "text", Content: "One two three"},
+			}},
+			core.Text{ContentFunc: func() string { return "Selected: " + selected.Get() }},
+		}}
+	})
+	app.LongPressDrag("id:text", core.Point{X: 200})
+	app.WaitFor("text:Selected: two three", 2*time.Second)
+	// The touch is over, so the next one is its own and only clears the selection.
+	app.Drag("id:text", core.Point{X: 1})
+	app.WaitFor("text:Selected: ", 2*time.Second)
+	app.LongPressDrag("id:text", core.Point{X: -200})
+	app.WaitFor("text:Selected: One ", 2*time.Second)
+}

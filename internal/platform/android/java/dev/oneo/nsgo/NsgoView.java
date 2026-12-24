@@ -4604,8 +4604,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         else gestures.afterDispatch(e);
         // While a node listens, the surface keeps the fingers though no
         // view took the down: a responder that claims on a move, as a
-        // toast's swipe, hears the moves only then.
-        return handled || touching || mouseHandled || heldGlass != null;
+        // toast's swipe, hears the moves only then. A long press on text
+        // waits for them and takes them the same way.
+        return handled || touching || mouseHandled || heldGlass != null || selectLater != null || selectingTouch;
     }
 
     /**
@@ -9341,7 +9342,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         field.setFontFeatureSettings(style.features);
         if (Build.VERSION.SDK_INT >= 26) field.setFontVariationSettings(style.variations);
         field.setPaintFlags(style.paintFlags(field.getPaintFlags()));
-        field.setTextLocale(style.locale != null ? style.locale : Locale.getDefault());
+        // Only on change: it lays the text out again, which ends a selection made by touch.
+        Locale locale = style.locale != null ? style.locale : Locale.getDefault();
+        if (!locale.equals(field.getTextLocale())) field.setTextLocale(locale);
         if (Build.VERSION.SDK_INT >= 33) {
             field.setLineBreakWordStyle(style.keepAll
                     ? LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE

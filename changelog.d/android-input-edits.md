@@ -11,3 +11,5 @@
 - Show a read-only input's text on Android as `Masked` turns off.
 - Keep a paste out of a `PasteReport` input without `OnPaste` on Android.
 - Fit a multi-line input without a height to its text on Android.
+- Let a long press on Android text extend its selection and show the menu where no view takes touches.
+- Keep a selection made by touch in an input on Android as the input updates.
