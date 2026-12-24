@@ -234,8 +234,9 @@ func (t *testSurface) Drag(path []driver.Point) error {
 		at = to
 	}
 	t.scripted(func() {
-		t.w.pointerUp(at)
+		// GTK ends the drag gesture before the click gesture reports the release.
 		dragEndCallback(0, float64(at.X-path[0].X), float64(at.Y-path[0].Y), t.w.handle)
+		t.w.pointerUp(at)
 	})
 	return nil
 }

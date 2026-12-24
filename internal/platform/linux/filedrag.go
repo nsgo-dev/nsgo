@@ -60,12 +60,7 @@ func (w *window) prepareFileDrag(source uintptr, at driver.Point) uintptr {
 		actions |= gdkActionMove
 	}
 	gtkDragSourceSetActions(source, actions)
-	w.cancelLongPress()
-	if w.pressedDown {
-		w.pressedDown = false
-		w.pressEdge(driver.EventPressUp, at)
-	}
-	w.pressConsumed = true
+	w.endPress(at)
 	w.touch(w.fingers.Up(at))
 	w.dragOut.dragging = v
 	w.dragOut.cancelled = false
@@ -84,6 +79,7 @@ func (w *window) endFileDrag(drag uintptr) {
 	cancelled := w.dragOut.cancelled
 	w.dragOut.dragging = nil
 	w.dragOut.cancelled = false
+	w.releaseTaken(w.lastPointer) // the drag kept the button's release from the window
 	if v == nil || v.deleted {
 		return
 	}

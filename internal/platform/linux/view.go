@@ -726,6 +726,40 @@ func (w *window) hoverViews() {
 	}
 }
 
+// repickDelay is how long after a scroll's last step the views hovered and the cursor follow the content under a still pointer, as on macOS: a pick is a hit test of the surface, and a scroll moves content every frame.
+const repickDelay = 120 * time.Millisecond
+
+// scrolledUnderPointer has the views hovered and the cursor follow a scroll once it settles.
+func (w *window) scrolledUnderPointer() {
+	if !w.pointerIn {
+		return
+	}
+	w.repickAt = time.Now().Add(repickDelay)
+	if !w.repicking {
+		w.repicking = true
+		w.repickIn(repickDelay)
+	}
+}
+
+func (w *window) repickIn(wait time.Duration) {
+	time.AfterFunc(wait, func() {
+		w.post(func() {
+			if w.closing.Load() {
+				return
+			}
+			if wait := time.Until(w.repickAt); wait > time.Millisecond {
+				w.repickIn(wait)
+				return
+			}
+			w.repicking = false
+			if w.barDrag == nil {
+				w.hoverViews()
+				w.updatePointerCursor()
+			}
+		})
+	})
+}
+
 // barDrag is the pointer dragging a scroll bar: from is where it pressed
 // and origin the scroll view's, in the surface.
 type barDrag struct {

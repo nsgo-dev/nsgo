@@ -491,15 +491,10 @@ func (w *window) selectTouchWord(area *view, at driver.Point) {
 	w.touchSelDragging = true
 	w.touchSelHandle = driver.HandleEnd
 	w.touchSelGrabOffset = driver.Point{}
-	w.pressConsumed = true
 	w.panning = nil
 	w.touching = nil
-	w.cancelLongPress()
 	w.cancelTouches()
-	if w.pressedDown {
-		w.pressedDown = false
-		w.pressEdge(driver.EventPressUp, at)
-	}
+	w.endPress(at)
 	w.showSelection()
 	if w.surface != 0 && gtkWidgetQueueDraw != nil {
 		gtkWidgetQueueDraw(w.surface)

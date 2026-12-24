@@ -448,6 +448,9 @@ type window struct {
 	pressDownView *view
 	// pressFrom is the press target (pressTarget) under the last press, which its release clicks only over that view.
 	pressFrom *view
+	// repickAt is when the views hovered next follow a scroll under a still pointer, while repicking (view.go).
+	repickAt  time.Time
+	repicking bool
 	// windowMove is a press on a window drag region that has not moved the window yet (input.go).
 	windowMove *windowMove
 	// selecting is the selection of an area, and selected the texts
@@ -2950,6 +2953,7 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 	// The engine sees the offset within the content and its insets, as a
 	// touch pulls it past.
 	w.reportScroll(driver.Event{Kind: driver.EventScroll, ID: v.id, Point: v.clampOffset(offset, false), Value: v.zoomValue(), Count: v.applied})
+	w.scrolledUnderPointer()
 }
 
 // wheel scrolls the innermost scroll view under at that can move in the

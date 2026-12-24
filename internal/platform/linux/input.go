@@ -202,7 +202,10 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 	w.endFloatingDrag()
 	w.shieldScroll.reset()
 	w.lastPointer, w.pressConsumed, w.pressedDown, w.pressDownView, w.windowMove = at, false, false, nil, nil
-	w.pressFrom = w.pressTarget(at)
+	w.pressFrom = nil
+	if button == 1 {
+		w.pressFrom = w.pressTarget(at) // the other buttons press nothing
+	}
 	// Only this press may drag files out: panDown notes its view, and a press that returns before it (a braked touch, a scroll bar, a text selection) leaves none.
 	w.dragOut.from = nil
 	// On X11 the released GTK 4 gives a touch's events the core pointer as their device, whose source is the mouse, so a touch is also known by its event's type.
@@ -443,6 +446,17 @@ func (w *window) pointerUp(at driver.Point) {
 	}
 }
 
+// endPress ends the press in progress as something else takes it at at, such as a pan: the view it went down on hears it go up, and no long press, touch selection or press on its release follows.
+func (w *window) endPress(at driver.Point) {
+	w.cancelLongPress()
+	w.cancelTouchSelect()
+	if w.pressedDown {
+		w.pressedDown = false
+		w.pressEdge(driver.EventPressUp, at)
+	}
+	w.pressConsumed = true
+}
+
 func motionCallback(controller uintptr, x, y float64, data uintptr) {
 	w, x, y := popupInput(data, x, y)
 	if w == nil || w.ignoreTestInput() || lockedPointer.owner == w {
@@ -560,13 +574,7 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 		}
 		screen = w.panScreenPoint(now, gesture)
 		g.active = true
-		w.pressConsumed = true
-		w.cancelLongPress()
-		w.cancelTouchSelect()
-		if w.pressedDown {
-			w.pressedDown = false
-			w.pressEdge(driver.EventPressUp, now)
-		}
+		w.endPress(now)
 		g.lastPage = now
 		g.lastScreen = screen
 		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Pointer: g.pointer})
@@ -626,16 +634,9 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 	screen := w.panScreenPoint(now, gesture)
 	if !g.active {
 		g.active = true
-		w.pressConsumed = true
-		w.cancelLongPress()
-		w.cancelTouchSelect()
-		if w.pressedDown {
-			w.pressedDown = false
-			w.pressEdge(driver.EventPressUp, now)
-		}
+		w.endPress(now)
 		w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Pointer: g.pointer})
 	}
-	w.pressConsumed = true
 	w.reportGesture(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(now), PagePosition: now, ScreenPosition: screen, Velocity: g.velocity, Pointer: g.pointer})
 }
 
@@ -1458,7 +1459,8 @@ func (w *window) beginWindowResize(button uint32, device uintptr, at driver.Poin
 	if surface == 0 {
 		return false
 	}
-	gdkToplevelBeginResize(surface, edge, device, 1, float64(at.X), float64(at.Y), 0)
+	x, y := w.gdkPosition(at)
+	gdkToplevelBeginResize(surface, edge, device, 1, x, y, 0)
 	return true
 }
 
@@ -1501,7 +1503,11 @@ func (w *window) moveWindow() {
 		w.panelSide = driver.WindowPlaceDefault
 	}
 	if surface := gtkNativeGetSurface(gtkWidgetGetNative(w.surface)); surface != 0 {
-		gdkToplevelBeginMove(surface, m.device, 1, float64(m.at.X), float64(m.at.Y), 0)
+		x, y := w.gdkPosition(m.at)
+		gdkToplevelBeginMove(surface, m.device, 1, x, y, 0)
+		w.endPress(m.at)
+		w.touch(w.fingers.Up(m.at))
+		w.releaseTaken(m.at)
 	}
 }
 
@@ -1916,6 +1922,15 @@ func (w *window) mouseButtonUp(btn driver.MouseButton, at driver.Point, mods dri
 	}
 }
 
+// releaseTaken reports the first button coming up at at when its release goes to a drag that took the pointer from the window.
+func (w *window) releaseTaken(at driver.Point) {
+	if _, held := w.mouseHeld[driver.MouseButtonLeft]; held {
+		w.mouseButtonUp(driver.MouseButtonLeft, at, modifiers(w.pointerState))
+	}
+	w.pointerState &^= gdkButton1
+	w.clearGrabCursorWidget()
+}
+
 // releaseMouseButtons reports every held mouse button coming up with zero modifiers and clicks when the window loses focus.
 func (w *window) releaseMouseButtons() {
 	if w.engine == nil {
@@ -2297,6 +2312,7 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 					if !native && w.grabCursorWidget == 0 && picked != 0 && picked != w.surface {
 						w.setGrabCursorWidget(picked)
 					}
+					native = native && !w.entryCovered(picked, at)
 				}
 				absorbed := native
 				if !absorbed && btn == driver.MouseButtonLeft {
@@ -2350,6 +2366,9 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 				shielded = true
 			}
 		}
+	}
+	if !shielded && !fromPopup && typ == gdkButtonPress && len(w.entries) > 0 {
+		shielded = w.entryCovered(gtkWidgetPick(w.surface, float64(at.X), float64(at.Y), gtkPickDefault), at)
 	}
 	switch typ {
 	case gdkTouchpadHold:
@@ -2494,4 +2513,15 @@ func (w *window) eventPointSource(event uintptr) (driver.Point, bool, bool) {
 		return driver.Point{}, false, false
 	}
 	return driver.Point{X: driver.Points(out.x), Y: driver.Points(out.y)}, false, true
+}
+
+// gdkPosition converts surface point at to the native GdkSurface's coordinates, the reverse of eventPointSource: they start outside the window, at the shadow GTK draws around it.
+func (w *window) gdkPosition(at driver.Point) (x, y float64) {
+	native := gtkWidgetGetNative(w.surface)
+	var out graphenePoint
+	if native == 0 || gtkWidgetComputePoint(w.surface, native, &graphenePoint{float32(at.X), float32(at.Y)}, &out) == 0 {
+		return float64(at.X), float64(at.Y)
+	}
+	gtkNativeGetSurfaceTransform(native, &x, &y)
+	return x + float64(out.x), y + float64(out.y)
 }

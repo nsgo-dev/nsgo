@@ -4,6 +4,8 @@ package linux
 
 import (
 	"github.com/ebitengine/purego"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // hosted is a native widget filling a view, as NSH's natives are: a web
@@ -157,6 +159,23 @@ func (w *window) nativeAt(widget uintptr) bool {
 		}
 	}
 	return w.controlAt(widget) != nil
+}
+
+// entryCovered reports whether widget, which GTK picks at surface point at, is in a field while the topmost view there is another one that takes presses, as where that view's HitSlop reaches over the field.
+func (w *window) entryCovered(widget uintptr, at driver.Point) bool {
+	for p := widget; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
+		field, ok := w.entries[p]
+		if !ok {
+			continue
+		}
+		root := w.view(w.root)
+		if root == nil {
+			return false
+		}
+		v := hit(root, at, func(*view) bool { return true })
+		return v != nil && v != field && v.pressesAt(at)
+	}
+	return false
 }
 
 // GTK's enums for hosted widgets.

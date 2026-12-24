@@ -985,7 +985,12 @@ func TestWindowResizeInputPrecedence(t *testing.T) {
 	}
 
 	// 1. Mouse button 1 on the east edge starts WM resize before scrollbar, focus, pressOutside, or fingers.
+	gtkNativeGetSurfaceTransform = func(_ uintptr, sx, sy *float64) { *sx, *sy = 14, 12 }
 	w.pointerDown(east, 1, mouseDev, 0, 1)
+	gtkNativeGetSurfaceTransform = func(_ uintptr, sx, sy *float64) { *sx, *sy = 0, 0 }
+	if len(resizes) == 1 && (resizes[0].x != 812 || resizes[0].y != 312) {
+		t.Errorf("resize from (%v, %v), want the GDK surface's (812, 312), whose shadow is 14 by 12", resizes[0].x, resizes[0].y)
+	}
 	if len(resizes) != 1 || resizes[0].edge != gdkSurfaceEdgeEast || resizes[0].button != 1 || resizes[0].device != mouseDev {
 		t.Fatalf("resizes = %+v, want 1 east mouse resize", resizes)
 	}
@@ -2001,6 +2006,22 @@ func TestTouchBrakingClaimsGlideAndSnap(t *testing.T) {
 	if count(driver.EventPressDown) != 1 || count(driver.EventPressUp) != 1 || count(driver.EventPress) != 1 {
 		t.Errorf("tap at rest events = %+v; want 1 PressDown, 1 PressUp, 1 Press", events)
 	}
+
+	// A touch that starts a scroll ends the press it began.
+	events = nil
+	w.pointerDown(at, 1, touchDevice, 0, 1)
+	if !w.touchMove(driver.Point{X: 100, Y: 150}) {
+		t.Fatal("a move past the slop did not scroll")
+	}
+	if count(driver.EventPressDown) != 1 || count(driver.EventPressUp) != 1 {
+		t.Errorf("a touch taken by the scroll view: %+v; want its press down and up", events)
+	}
+	w.touchUp()
+	w.pointerUp(driver.Point{X: 100, Y: 150})
+	if count(driver.EventPressUp) != 1 || count(driver.EventPress) != 0 {
+		t.Errorf("a touch that scrolled: %+v; want no second up and no press", events)
+	}
+	scroll.glide, scroll.offset = nil, driver.Point{Y: 100}
 
 	// 6. NoScroll leaves touches alone.
 	scroll.ownScroll().Behavior.NoScroll = true
@@ -3731,5 +3752,18 @@ func TestBlockNativeCancelsOtherPanAndPreservesOwnPan(t *testing.T) {
 	w.setBlockNative(3)
 	if w.panning != nil {
 		t.Fatal("setBlockNative(3) did not cancel active pan on outer")
+	}
+}
+
+// TestATakenReleaseEndsTheMirroredCursor ends the cursor shown on the grabbed widget when a drag keeps the button's release from the window.
+func TestATakenReleaseEndsTheMirroredCursor(t *testing.T) {
+	prev := gtkWidgetSetCursor
+	t.Cleanup(func() { gtkWidgetSetCursor = prev })
+	cursors := map[uintptr]uintptr{101: 7}
+	gtkWidgetSetCursor = func(widget, cursor uintptr) { cursors[widget] = cursor }
+	w := &window{surface: 100, grabCursorWidget: 101, pointerState: gdkButton1}
+	w.releaseTaken(driver.Point{})
+	if w.grabCursorWidget != 0 || cursors[101] != 0 || w.pointerState != 0 {
+		t.Errorf("after the release: widget %d, cursor %d, state %d; want none", w.grabCursorWidget, cursors[101], w.pointerState)
 	}
 }
