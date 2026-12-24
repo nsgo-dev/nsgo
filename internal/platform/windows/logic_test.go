@@ -1189,18 +1189,28 @@ func TestFocusFollowsModalsAndTab(t *testing.T) {
 	modal := mk(4, driver.KindModal, root)
 	c := mk(5, driver.KindInput, modal)
 	w.checkFocus()
-	if w.focus != nil || w.restore != b.field {
+	if w.focus != nil || !slices.Equal(w.covered, []*view{b}) {
 		t.Fatalf("the modal left the focus at %v", w.focus)
 	}
 	if !w.tab(false) || w.focus != c.field || !w.tab(false) || w.focus != c.field {
 		t.Fatal("Tab left the modal")
 	}
-	w.setFocus(nil)
-	w.restore = b.field
+	// The modal gives the focus back although it moved inside it, a modal over it included.
+	nested := mk(6, driver.KindModal, root)
+	d := mk(7, driver.KindInput, nested)
+	w.checkFocus()
+	if !w.tab(false) || w.focus != d.field {
+		t.Fatal("Tab did not reach the newest modal's field")
+	}
+	nested.ownStyle().Hidden = true
+	w.checkFocus()
+	if w.focus != c.field {
+		t.Fatal("the first modal's field did not get the focus back after the second")
+	}
 	modal.ownStyle().Hidden = true
 	w.checkFocus()
-	if w.focus != b.field {
-		t.Fatal("the field did not get the focus back after the modal")
+	if w.focus != b.field || len(w.covered) != 0 {
+		t.Fatal("the field did not get the focus back after the modals")
 	}
 }
 

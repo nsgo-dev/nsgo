@@ -735,15 +735,17 @@ type window struct {
 	testPanelPointer    point
 	testPanelPointerSet bool
 
-	// The field with the keyboard focus, the one a modal took it from,
-	// the one a press is selecting in, and whether the window lacks the
-	// keyboard. blinking is set while the caret's timer runs; surrogate
-	// holds the first half of a character typed in two WM_CHARs.
-	focus, restore, selecting    *textInput
-	reTimers                     map[uintptr]richEditTimerEntry
-	nextReTimer                  uintptr
-	imeState                     imeContextTracker
-	controlFocus, restoreControl *view
+	// The field with the keyboard focus, the one a press is selecting in,
+	// and whether the window lacks the keyboard. blinking is set while the
+	// caret's timer runs; surrogate holds the first half of a character
+	// typed in two WM_CHARs.
+	focus, selecting *textInput
+	reTimers         map[uintptr]richEditTimerEntry
+	nextReTimer      uintptr
+	imeState         imeContextTracker
+	controlFocus     *view
+	// covered are the fields and stops modals covered while they had the keyboard focus, oldest first (focus.go).
+	covered []*view
 	// nativeFocus is the native view whose component was asked to take the focus, focusDir the direction Tab moves the focus to a view in now, and adoptingFocus set while a component's window took it by itself (nativefocus.go).
 	nativeFocus   *view
 	focusDir      driver.NativeFocusDirection
@@ -2568,6 +2570,7 @@ func (w *window) apply(b *driver.MountBatch) {
 	if g := gpus.Load(); g != nil && len(gpuConfigured)+len(gpuResized) > 0 {
 		g.sync(w, gpuConfigured, gpuResized)
 	}
+	w.coverFocus()
 	// Focus once the batch placed the fields.
 	for _, f := range focus {
 		switch {
@@ -2581,7 +2584,6 @@ func (w *window) apply(b *driver.MountBatch) {
 		}
 	}
 	w.checkFocus()
-	w.checkControlFocus()
 	w.followCaretIME()
 	// Views that moved, appeared or went under a still pointer.
 	if !w.panelStepping {

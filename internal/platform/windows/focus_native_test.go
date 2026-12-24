@@ -101,3 +101,53 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 		}
 	})
 }
+
+// TestFocusReturnsPastTheModalsOwnFocus holds a closed modal to give the focus back to the field or view it covered although its own stop took the focus as it came, and modals closed one after another to give back what each covered.
+func TestFocusReturnsPastTheModalsOwnFocus(t *testing.T) {
+	for _, from := range []string{"field", "button"} {
+		t.Run(from, func(t *testing.T) {
+			title := "nsgo-modal-focus-" + from
+			var root *core.Scope
+			var dialog, nested *core.Signal[bool]
+			hwnd := startApp(t, title, func(cx *core.Scope) core.Node {
+				root, dialog, nested = cx, core.NewSignal(cx, false), core.NewSignal(cx, false)
+				var opener core.Ref
+				focused := core.NewSignal(cx, "none")
+				cx.Effect(func() { cx.SetTitle(title + "|" + focused.Get()) })
+				cx.Effect(opener.Focus)
+				on := func(id string) func() { return func() { focused.Set(id) } }
+				size := core.Style{Width: core.Pt(100), Height: core.Pt(30)}
+				first := core.Node(core.Input{Ref: &opener, Style: size, OnFocus: on("opener")})
+				if from == "button" {
+					first = core.View{Ref: &opener, Style: size, OnPress: func(core.PressEvent) {}, OnFocus: on("opener")}
+				}
+				return core.View{Children: []core.Node{
+					first,
+					core.Show{When: dialog.Get, Then: func(cx *core.Scope) core.Node {
+						var ok core.Ref
+						cx.Effect(ok.Focus)
+						return core.Modal{Children: []core.Node{
+							core.View{Ref: &ok, Style: size, OnPress: func(core.PressEvent) {}, OnFocus: on("dialog")},
+						}}
+					}},
+					core.Show{When: nested.Get, Then: func(*core.Scope) core.Node {
+						return core.Modal{Children: []core.Node{core.Input{AutoFocus: true, Style: size, OnFocus: on("nested")}}}
+					}},
+				}}
+			}, 240, 240)
+			for _, step := range []struct {
+				set  func()
+				want string
+			}{
+				{func() {}, "opener"},
+				{func() { dialog.Set(true) }, "dialog"},
+				{func() { nested.Set(true) }, "nested"},
+				{func() { nested.Set(false) }, "dialog"},
+				{func() { dialog.Set(false) }, "opener"},
+			} {
+				root.Post(step.set)
+				waitForTitle(t, hwnd, title+"|"+step.want, 5*time.Second)
+			}
+		})
+	}
+}

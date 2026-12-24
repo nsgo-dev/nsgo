@@ -2,7 +2,11 @@
 
 package windows
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 // focusedView is the keyboard's field or ordinary view. Windows gives the native focus to the surface; the backend routes it within the tree.
 func (w *window) focusedView() *view {
@@ -37,7 +41,6 @@ func (w *window) focusView(v *view) {
 	}
 	w.clearCanvasFocus()
 	w.setFocus(nil)
-	w.restore = nil
 	w.controlFocus = v
 	w.keyMatcher.Reset()
 	w.report(v, driver.Event{Kind: driver.EventFocus, ID: v.id})
@@ -57,24 +60,36 @@ func (w *window) blurControl() {
 			w.report(v, driver.Event{Kind: driver.EventBlur, ID: v.id})
 		}
 	}
-	w.restoreControl = nil
 }
 
-// checkControlFocus follows stops hidden, disabled or covered by a modal. A modal gives back the stop it covered when it closes.
-func (w *window) checkControlFocus() {
-	v := w.controlFocus
-	switch {
-	case v != nil && (v.deleted || !w.shown(v) || !v.viewProps().FocusStop(v.events)):
-		w.blurControl()
-	case v != nil && !isAncestor(w.focusScope(), v):
-		w.blurControl()
-		w.restoreControl = v
-	case w.focusedView() == nil && w.restoreControl != nil:
-		r := w.restoreControl
-		if r.deleted || !w.shown(r) || !r.viewProps().FocusStop(r.events) {
-			w.restoreControl = nil
-		} else if w.focusableView(r) {
-			w.focusView(r)
+// keyboardStop reports whether v is a keyboard stop whatever modal shows: in the window, not hidden, an enabled field or a stop view.
+func (w *window) keyboardStop(v *view) bool { return w.focusableIn(v, w.view(w.root)) }
+
+// coverFocus takes the focus off a field or stop that is no longer a keyboard stop. One a modal covers is kept in covered to get it back as the modal goes. A batch runs it before its focus requests, so a modal that focuses its own stop as it comes still gives the focus back to the stop it covered.
+func (w *window) coverFocus() {
+	v := w.focusedView()
+	if v == nil || w.focusableView(v) {
+		return
+	}
+	w.blurAll()
+	if w.keyboardStop(v) {
+		w.covered = append(w.covered, v)
+	}
+}
+
+// checkFocus runs after each batch's focus requests. Covered views that went, hid or stopped being stops are forgotten; one a closed modal uncovered gets the focus back if nothing has it by then, else it is forgotten too. The newest is checked first, so modals closing one after another each give back what they covered.
+func (w *window) checkFocus() {
+	w.coverFocus()
+	if len(w.covered) == 0 {
+		return
+	}
+	w.covered = slices.DeleteFunc(w.covered, func(v *view) bool { return !w.keyboardStop(v) })
+	scope := w.focusScope()
+	for n := len(w.covered); n > 0 && w.focusableIn(w.covered[n-1], scope); n-- {
+		v := w.covered[n-1]
+		w.covered = w.covered[:n-1]
+		if w.focusedView() == nil {
+			w.focusView(v)
 		}
 	}
 }

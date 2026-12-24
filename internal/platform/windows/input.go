@@ -1102,7 +1102,6 @@ func (w *window) setFocus(in *textInput) {
 	if old == in {
 		return
 	}
-	w.restore = nil
 	if old != nil {
 		// Losing the focus commits what the IME composes, as Windows' own edit controls do. ImmNotifyIME delivers the result while old still has the focus, so its change and the composition's end precede the blur.
 		w.notifyComposition(cpsComplete)
@@ -1293,28 +1292,6 @@ func isAncestor(a, v *view) bool {
 		}
 	}
 	return false
-}
-
-// checkFocus runs after each batch: a field that no longer shows loses
-// the focus, one a modal covers gives it up until the modal goes, and
-// then takes it back.
-func (w *window) checkFocus() {
-	in := w.focusedField()
-	scope := w.focusScope()
-	switch {
-	case in != nil && !w.shown(in.v):
-		w.setFocus(nil)
-	case in != nil && scope != nil && !isAncestor(scope, in.v):
-		w.setFocus(nil)
-		w.restore = in
-	case in == nil && w.restore != nil:
-		r := w.restore
-		if r.v.deleted || !r.focusable() {
-			w.restore = nil
-		} else if scope != nil && isAncestor(scope, r.v) && w.shown(r.v) {
-			w.setFocus(r)
-		}
-	}
 }
 
 // revealView scrolls the scroll views around v so that it shows.
