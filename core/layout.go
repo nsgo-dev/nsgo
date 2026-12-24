@@ -507,10 +507,21 @@ func (n *node) layoutStyle() layout.Style {
 
 	// Right to left, left and right swap, as in React Native. A horizontal
 	// scroll view lays its content out left to right with its own sides as
-	// written, and its children's frames are mirrored.
+	// written, and its children's frames are mirrored: that swaps the
+	// children's sides already, so layout gets each on the other one.
 	if n.rtl {
 		l.Margin.Left, l.Margin.Right = mirroredOr(l.Margin.Left, l.Margin.Right, layout.Px(0), s.PhysicalEdges.Margin)
 		l.Inset.Left, l.Inset.Right = mirroredOr(l.Inset.Left, l.Inset.Right, layout.Auto, s.PhysicalEdges.Inset)
+	}
+	if !n.isRoot {
+		if p := n.nativeParent(); p != nil && p.mirrorsContent() {
+			l.Margin.Left, l.Margin.Right = l.Margin.Right, l.Margin.Left
+		}
+		if b := n.insetParent(); b != nil && b.mirrorsContent() {
+			l.Inset.Left, l.Inset.Right = l.Inset.Right, l.Inset.Left
+		}
+	}
+	if n.rtl {
 		if !horizontalScroll {
 			l.Direction = layout.RTL
 			l.Padding.Left, l.Padding.Right = mirroredOr(l.Padding.Left, l.Padding.Right, layout.Px(0), s.PhysicalEdges.Padding)
@@ -828,7 +839,7 @@ func (t *Tree) syncFramesWalk(n *node, ancestorMoved bool) {
 	if n.style.Position != Static {
 		ancestorMoved = false
 	}
-	mirror := n.rtl && n.scroll != nil && n.scroll.config.Horizontal
+	mirror := n.mirrorsContent()
 	for _, c := range n.flatChildren() {
 		l := c.roundedLayout()
 		f := Bounds{
@@ -841,10 +852,17 @@ func (t *Tree) syncFramesWalk(n *node, ancestorMoved bool) {
 		if c.style.Position == Absolute {
 			// Layout placed it in its containing block, past the static
 			// views around it; its frame is in its parent's.
-			for p := n; p.style.Position == Static && !p.isRoot && p.parent != nil; p = p.nativeParent() {
-				f.Origin.X -= p.frame.Origin.X
-				f.Origin.Y -= p.frame.Origin.Y
+			p := n
+			var past Point
+			for ; p.style.Position == Static && !p.isRoot && p.parent != nil; p = p.nativeParent() {
+				past.X += p.frame.Origin.X
+				past.Y += p.frame.Origin.Y
 			}
+			if p != n && p.mirrorsContent() {
+				f.Origin.X = p.scroll.content.Width - f.Origin.X - f.Size.Width
+			}
+			f.Origin.X -= past.X
+			f.Origin.Y -= past.Y
 		}
 		// As NSH's frame walk does, a hidden subtree gets empty frames and
 		// content boxes, whatever its layout kept.
@@ -884,6 +902,24 @@ func (t *Tree) syncFramesWalk(n *node, ancestorMoved bool) {
 		}
 		t.syncFramesWalk(c, ancestorMoved || originMoved)
 	}
+}
+
+// mirrorsContent reports whether n is a horizontal scroll view right to
+// left, whose content layout places left to right and syncFrames mirrors.
+func (n *node) mirrorsContent() bool {
+	return n.rtl && n.scroll != nil && n.scroll.config.Horizontal
+}
+
+// insetParent is the view n's insets are from the sides of: its parent, or
+// for an absolute view its containing block, past the static views around it.
+func (n *node) insetParent() *node {
+	p := n.nativeParent()
+	if n.style.Position == Absolute {
+		for p != nil && p.style.Position == Static && !p.isRoot {
+			p = p.nativeParent()
+		}
+	}
+	return p
 }
 
 // syncContent sets what n's layout decides inside it: where its text goes
@@ -1020,6 +1056,7 @@ const (
 	scrollAxisX     uint8 = 1 << iota // subtree has an unconstrained horizontal Scroll
 	scrollAxisY                       // subtree has an unconstrained vertical Scroll
 	scrollParentRow                   // container's flex main axis was horizontal on last sync
+	scrollMirrored                    // container mirrored its content on last sync
 	scrollSynced                      // scrollAxes has been synced at least once
 )
 
@@ -1047,10 +1084,12 @@ func syncScrollAxes(n *node) uint8 {
 	wasSynced := n.scrollAxes&scrollSynced != 0
 	wasRow := n.scrollAxes&scrollParentRow != 0
 	axisFlipped := wasSynced && row != wasRow
+	mirrored := n.mirrorsContent()
+	mirrorFlipped := mirrored != (n.scrollAxes&scrollMirrored != 0)
 
 	var childAxes uint8
 	for _, c := range n.flatChildren() {
-		if axisFlipped && !c.style.FlexShrink.set && c.lstyle != nil {
+		if (axisFlipped && !c.style.FlexShrink.set || mirrorFlipped) && c.lstyle != nil {
 			c.lstyle = nil
 			c.invalidateLayout()
 		}
@@ -1083,6 +1122,9 @@ func syncScrollAxes(n *node) uint8 {
 	next := own | scrollSynced
 	if row {
 		next |= scrollParentRow
+	}
+	if mirrored {
+		next |= scrollMirrored
 	}
 	if prev := n.scrollAxes & (scrollAxisX | scrollAxisY); prev != own {
 		n.lstyle = nil

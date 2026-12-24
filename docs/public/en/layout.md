@@ -83,7 +83,7 @@ On foldables, `cx.Env().Geometry()` lists the regions a fold divides the window 
 
 ## Right to left
 
-`LayoutDirection` lays a subtree out right to left. Left and right in paddings, margins and positions mean start and end, so they swap; `PhysicalEdges` keeps them fixed.
+`LayoutDirection` lays a subtree out right to left. Left and right in paddings, margins and positions mean start and end, so they swap; `PhysicalEdges` keeps them fixed. A horizontal `List` then starts at the right, with its first row there; scroll offsets still count from the left.
 
 ## Tailwind classes
 

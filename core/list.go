@@ -49,7 +49,9 @@ type List struct {
 	// NumColumns lays that many rows side by side across the list, each
 	// line of rows as long as its longest.
 	NumColumns int
-	// Horizontal lays rows along the x axis.
+	// Horizontal lays rows along the x axis: from the right in a
+	// right-to-left layout, where the list opens at its right end. Offsets
+	// still count from the content's left, as Scroll's do.
 	Horizontal bool
 	// FitCross sizes a single-column list's intrinsic cross-axis extent
 	// from its mounted rows (growing monotonically while mounted so
@@ -755,6 +757,7 @@ func (t *Tree) updateList(v *node) bool {
 	ln.newCellNodes = 0
 	st := &ln.st
 	now := t.rt.clock.Now()
+	st.setMirrored(ln.spec.Horizontal && v.rtl)
 	var outer outerInput
 	if st.parent {
 		o, ok := t.outer(ln)
@@ -1076,7 +1079,7 @@ func (t *Tree) updateList(v *node) bool {
 		size := max(st.rowExtent(i), ln.main(c.node.frame.Size))
 		at := st.toContent(st.itemAt(i), size)
 		x, w := st.column(cross, st.columnOf(i))
-		if t.placeCell(ln, c.node, at, x, w) {
+		if t.placeCell(ln, c.node, at, size, x, w) {
 			changed = true
 		}
 		isSticky := sticky && slices.Contains(st.sticky, i)
@@ -1092,7 +1095,8 @@ func (t *Tree) updateList(v *node) bool {
 			continue
 		}
 		at := [...]Points{blocks.header, blocks.footer, blocks.body}[kind]
-		if t.placeCell(ln, c, st.toContent(at, ln.main(c.frame.Size)), x, w) {
+		size := ln.main(c.frame.Size)
+		if t.placeCell(ln, c, st.toContent(at, size), size, x, w) {
 			changed = true
 		}
 	}
@@ -1176,9 +1180,9 @@ func (t *Tree) heldRows(ln *listNode, count int) []int {
 	return held
 }
 
-// placeCell moves cell c to at along the list and x across it, w wide, and
+// placeCell moves cell c, size long, to at along the list and x across it, w wide, and
 // shows it; it reports whether that changed its layout.
-func (t *Tree) placeCell(ln *listNode, c *node, at, x, w Points) bool {
+func (t *Tree) placeCell(ln *listNode, c *node, at, size, x, w Points) bool {
 	s := c.ownBase()
 	type placed struct {
 		display          Display
@@ -1189,6 +1193,10 @@ func (t *Tree) placeCell(ln *listNode, c *node, at, x, w Points) bool {
 	s.Display = 0
 	s.Position = Absolute
 	if ln.spec.Horizontal {
+		if ln.view.rtl {
+			// Left is then the content's right end, where layout measures from.
+			at = ln.st.contentLen() - at - max(size, 0)
+		}
 		s.Left, s.Top, s.Height, s.Bottom, s.Right = Pt(at), Pt(x), Pt(w), Length{}, Length{}
 		s.Width = Length{}
 	} else {
@@ -1622,6 +1630,9 @@ func pinRange(n *node) (*node, stickyRange, bool) {
 	inset, endInset, viewport := n.style.Top, n.style.Bottom, sv.frame.Size.Height
 	if horizontal {
 		inset, endInset, viewport = n.style.Left, n.style.Right, sv.frame.Size.Width
+		if n.rtl {
+			inset, endInset = mirroredOr(inset, endInset, Length{}, n.style.PhysicalEdges.Inset)
+		}
 	}
 	at := inset.Resolve(viewport)
 	animatedInset := n.style.Animated != nil && n.style.Animated.StickyInset != nil

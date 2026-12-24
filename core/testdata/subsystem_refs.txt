@@ -2008,7 +2008,6 @@ Tree.syncFramesWalk node.layoutDirty
 Tree.syncFramesWalk node.nativeParent
 Tree.syncFramesWalk node.owner
 Tree.syncFramesWalk node.parent
-Tree.syncFramesWalk node.rtl
 Tree.syncFramesWalk node.style
 Tree.syncFramesWalk node.synced
 Tree.syncFramesWalk node.text
@@ -2017,7 +2016,6 @@ Tree.syncFramesWalk nodeExtra.follow
 Tree.syncFramesWalk nodeExtra.hosted
 Tree.syncFramesWalk nodeExtra.input
 Tree.syncFramesWalk nodeExtra.scroll
-Tree.syncFramesWalk scrollNode.config
 Tree.syncFramesWalk scrollNode.content
 Tree.trackClassRelations Tree
 Tree.trackClassRelations Tree.relationScopes
@@ -2229,6 +2227,10 @@ node.flexMainIsRow node
 node.flexMainIsRow node.style
 node.flexMainIsRow nodeExtra.scroll
 node.flexMainIsRow scrollNode.config
+node.insetParent node
+node.insetParent node.isRoot
+node.insetParent node.nativeParent
+node.insetParent node.style
 node.interactionLook PartStates.Disabled
 node.interactionLook node
 node.interactionLook node.color
@@ -2272,6 +2274,10 @@ node.layoutStyle screenNode.titleLaidWidth
 node.layoutStyle screenNode.view
 node.layoutStyle scrollNode.config
 node.layoutStyle scrollNode.contentGrow
+node.mirrorsContent node
+node.mirrorsContent node.rtl
+node.mirrorsContent nodeExtra.scroll
+node.mirrorsContent scrollNode.config
 node.position node
 node.position node.flatChildren
 node.position node.nativeParent

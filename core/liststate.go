@@ -30,7 +30,9 @@ const settleQuiet = 500 * time.Millisecond
 // Positions run along the main axis in natural coordinates: from the
 // start of the content (padding, header, rows, footer). An inverted list
 // lays the same content out from the end (item 0 at the bottom) and keeps
-// its distance from the end as content changes.
+// its distance from the end as content changes. So does a horizontal list
+// right to left, whose item 0 is at the right (setMirrored); it is no chat,
+// and keeps its visible rows as one left to right does.
 type listState struct {
 	count     int
 	estimated Points
@@ -46,6 +48,9 @@ type listState struct {
 	crossStart, crossEnd Points
 	gap, crossGap        Points
 	horizontal, inverted bool
+	// mirrored: a horizontal list right to left, which swaps the end item 0
+	// is at (setMirrored).
+	mirrored bool
 	// endAligned rests the list at its end (ListAlignEnd): content
 	// shorter than the viewport sits at its end, after lead.
 	endAligned bool
@@ -238,11 +243,11 @@ func (s *listState) blocks() listBlocks {
 // sits between them, and an end-aligned list fills its viewport.
 func (s *listState) contentLen() Points {
 	total := s.blocks().total
-	if s.inverted {
-		return max(total, max(s.viewport-s.inset[0]-s.inset[1], 0))
-	}
 	if s.endAligned {
 		return max(total, s.viewport)
+	}
+	if (s.inverted || s.chat()) && !s.parent {
+		return max(total, max(s.viewport-s.inset[0]-s.inset[1], 0))
 	}
 	return total
 }
@@ -266,10 +271,31 @@ func (s *listState) leadRoom() Points {
 // toContent is the content coordinate of a span at natural position at.
 func (s *listState) toContent(at, size Points) Points {
 	if s.inverted {
-		return s.contentLen() - at - size
+		return s.contentLen() - s.leadRoom() - at - size
 	}
 	return at + s.leadRoom()
 }
+
+// setMirrored says whether the list runs right to left along its axis: its
+// items start at the other end. A list already shown keeps its first visible
+// item.
+func (s *listState) setMirrored(mirrored bool) {
+	if mirrored == s.mirrored {
+		return
+	}
+	if s.viewport > 0 && s.pin == nil {
+		if i, _, ok := s.position(); ok {
+			s.pin = &listPin{index: i}
+		}
+	}
+	s.cancelFollowAnim()
+	s.mirrored, s.inverted = mirrored, !s.inverted
+	s.anchoredEnd, s.spliceRow = nan, 0
+}
+
+// chat reports whether the list is List.Inverted, whichever end that puts
+// item 0 at: it keeps showing item 0 while at it.
+func (s *listState) chat() bool { return s.inverted != s.mirrored }
 
 // naturalOffset is the viewport's start in natural coordinates. For an
 // inverted list that has been anchored, s.offset is relative to
@@ -279,9 +305,9 @@ func (s *listState) toContent(at, size Points) Points {
 func (s *listState) naturalOffset() Points {
 	if s.inverted {
 		if !isNaN(s.anchoredEnd) {
-			return s.anchoredEnd - s.inset[1] - s.offset
+			return s.anchoredEnd - s.inset[1] - s.offset - s.leadRoom()
 		}
-		return s.contentLen() - s.offset - s.viewport
+		return s.contentLen() - s.offset - s.viewport - s.leadRoom()
 	}
 	return s.offset - s.leadRoom()
 }
@@ -378,10 +404,10 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 	s.pin = nil
 	s.spliceRow = 0
 	// The first visible item that kept its place among its neighbors, and
-	// where it is in the viewport. Non-inverted lists resting at their
-	// start (offset at -inset[0], within pinSlack) skip splice anchoring so
-	// top reorders or prepends show instead of drifting downward. An
-	// inverted list at its start (item 0 in view at the bottom) keeps its
+	// where it is in the viewport. Lists that are no chat, resting at
+	// their start (naturalOffset at -startInset, within pinSlack), skip
+	// splice anchoring so top reorders or prepends show instead of drifting
+	// downward. A chat at its start (item 0 in view at the bottom) keeps its
 	// distance from the end instead, so what arrives there shows. In its
 	// parent's viewport, only while the list's start is scrolled past.
 	oldCount := s.count
@@ -411,7 +437,7 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 		return to, true
 	}
 	anchor, moved, fromTop, anchored := 0, 0, Points(0), false
-	if !replaced && s.keepsVisibleRows() && s.count > 0 && s.viewport > 0 && (!s.parent || s.offset > 0) && (s.inverted || s.naturalOffset()+s.inset[0] > pinSlack) {
+	if !replaced && s.keepsVisibleRows() && s.count > 0 && s.viewport > 0 && (!s.parent || s.naturalOffset() > 0) && (s.chat() || s.naturalOffset()+s.startInset() > pinSlack) {
 		top := s.naturalOffset()
 		bottom := top + s.viewport
 		row := s.rows.find(max(top-s.blocks().body, 0))
@@ -456,13 +482,23 @@ func (s *listState) splice(at, removed, inserted int, kept map[int]int) {
 }
 
 // keepsVisibleRows reports whether changes before the viewport keep the
-// visible rows in place: always for a list that is not inverted. An
-// inverted one keeps its distance from the end (the bottom) unless it
-// loads at its start and is laid out and scrolled away from it: at its
-// start (naturalOffset == -inset[1]) it keeps showing item 0, a chat's newest
-// message.
+// visible rows in place: always for a list that is no chat. A chat keeps
+// its distance from item 0's end (the bottom) unless it loads at its start
+// and is laid out and scrolled away from it: at its start (naturalOffset ==
+// -startInset) it keeps showing item 0, its newest message.
 func (s *listState) keepsVisibleRows() bool {
-	return !s.inverted || s.loadsAtStart && !isNaN(s.anchoredEnd) && s.naturalOffset()+s.inset[1] > pinSlack
+	if s.inverted && isNaN(s.anchoredEnd) {
+		return false
+	}
+	return !s.chat() || s.loadsAtStart && s.naturalOffset()+s.startInset() > pinSlack
+}
+
+// startInset is the content inset at item 0's end.
+func (s *listState) startInset() Points {
+	if s.inverted {
+		return s.inset[1]
+	}
+	return s.inset[0]
 }
 
 // beforeViewportChanged is the scroll that keeps the visible rows in
@@ -501,7 +537,7 @@ func (s *listState) measured(i int, size Points) Points {
 	// An inverted list lays its rows out from the bottom, but each row still
 	// reads from its top: an already-measured row ending below the viewport's
 	// top keeps its top in place so the rows above it stay put.
-	readFromTop := s.inverted && !unseen && start+before <= natural+s.viewport
+	readFromTop := s.chat() && s.inverted && !unseen && start+before <= natural+s.viewport
 	keep := ((start < natural && start+before <= natural) || readFromTop) && s.keepsVisibleRows()
 	if s.spliceRow != 0 {
 		keep = row+1 < s.spliceRow
@@ -638,9 +674,9 @@ func (s *listState) measureBatch(items []measuredItem, extras [3]Points, hasExtr
 
 // watchesScrollOwnership reports whether the list mounts scroll lifecycle
 // events for itself to pause following its end while a user gesture owns the
-// scroll: non-inverted own-viewport lists that follow their end.
+// scroll: own-viewport lists other than chats that follow their end.
 func (s *listState) watchesScrollOwnership() bool {
-	return !s.parent && !s.inverted && s.followEnd >= 0
+	return !s.parent && !s.chat() && s.followEnd >= 0
 }
 
 // scrollLifecycle updates gesture ownership for a scroll lifecycle event.
@@ -827,7 +863,16 @@ func (s *listState) anchorEndStep(commit int, beforeAnchor Points, allowAnimate 
 	}
 	var d Points
 	if isNaN(s.anchoredEnd) {
+		if s.parent {
+			// The view around it says where it starts.
+			s.anchoredEnd = end
+			return 0, 0, false, false
+		}
 		d = end - s.offset
+	} else if last := s.endOffset(); !s.chat() && s.followEnd >= 0 && s.pin == nil && end != s.anchoredEnd &&
+		!s.userOwnsScroll(now) && s.offset-beforeAnchor-last <= s.followEnd {
+		// Right to left the last item is at the left, which stays where it is as rows arrive there.
+		d = last - s.offset
 	} else {
 		d = end - s.anchoredEnd
 	}
@@ -1188,7 +1233,7 @@ func (s *listState) paceOrder(items []int) {
 }
 
 func (s *listState) stickyEnabled() bool {
-	return len(s.sticky) > 0 && s.columns == 1 && !s.inverted
+	return len(s.sticky) > 0 && s.columns == 1 && !s.chat()
 }
 
 // activeSticky is the sticky item pinned now: the last one starting
@@ -1220,6 +1265,12 @@ func (s *listState) stickyRange(index int, cell NodeID, size Points) stickyRange
 		end = max(s.itemAt(s.sticky[k])-size-s.stickyOffset, start)
 	} else if s.parent {
 		end = max(s.blocks().total-s.padEnd-size-s.stickyOffset, start)
+	}
+	if s.inverted {
+		// Right to left it pins to the viewport's right, as a view does to an end inset.
+		travel := end - start
+		start = s.toContent(s.itemAt(index), size) + size + s.stickyOffset - s.viewport
+		end = start - travel
 	}
 	if s.parent {
 		start += s.outerStart
