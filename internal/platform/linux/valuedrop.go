@@ -137,7 +137,7 @@ func (w *window) valueDropDestination(at driver.Point, valueType string, offered
 	if root == nil {
 		return nil, 0, driver.Point{}, driver.Point{}
 	}
-	scope := topModal(root)
+	scope := w.focusScope()
 	hitPt := at
 	page = at
 	if scope != root {

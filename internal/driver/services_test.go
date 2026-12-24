@@ -127,7 +127,6 @@ func TestPaintedViews(t *testing.T) {
 		{"a gradient", KindView, ViewStyle{Opacity: 1, Effects: &Effects{Gradients: []GradientPaint{{}}}}, 0, WindowDragInherit, true},
 		{"a text", KindText, plain, 0, WindowDragInherit, true},
 		{"an image", KindImage, plain, 0, WindowDragInherit, true},
-		{"an invisible image", KindImage, ViewStyle{}, 0, WindowDragInherit, false},
 		{"a pressable container", KindView, plain, 1 << EventPress, WindowDragInherit, true},
 		{"a context menu's container", KindView, plain, 1 << EventContextMenu, WindowDragInherit, true},
 		{"an invisible pressable", KindView, ViewStyle{Hidden: true}, 1 << EventPress, WindowDragInherit, true},

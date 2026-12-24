@@ -127,8 +127,7 @@ func (w *window) canReleasePress(v *view) bool {
 	inScope := scope == nil || scope == root
 	reachedRoot := false
 	for cur := v; cur != nil; cur = cur.parent {
-		if cur.deleted || cur.viewProps().Disabled || cur.viewStyle().Hidden ||
-			(cur.kind != driver.KindModal && cur.shownStyle().Opacity <= 0) {
+		if hidden, transparent := cur.PointerVisibility(); cur.deleted || cur.viewProps().Disabled || hidden || transparent {
 			return false
 		}
 		pe := cur.viewProps().PointerEvents

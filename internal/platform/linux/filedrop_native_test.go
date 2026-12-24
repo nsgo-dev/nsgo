@@ -557,7 +557,7 @@ func TestFileDropFromX11FileManagerReachesView(t *testing.T) {
 	for {
 		var hasModal bool
 		w.onLoop(t, func() {
-			if root := w.view(w.root); root != nil && topModal(root) != root {
+			if root := w.view(w.root); root != nil && w.focusScope() != root {
 				for _, v := range w.views {
 					if v != nil && !v.deleted && v.viewProps().TestID == "modalZone" && v.frame.Size.Width > 0 {
 						hasModal = true

@@ -632,13 +632,10 @@ func TakesPress(kind ViewKind, events EventMask, props *ViewProps) bool {
 	return kind == KindInput || kind == KindScroll || kind == KindWeb || props.TouchResponder || events&takes != 0 || DragsFiles(events, props)
 }
 
-// Painted reports whether a view takes the pointer in a window that takes it only where it draws something (WindowPointerPainted): a view that hears the pointer or drags the window, of a kind that draws its whole frame, such as a text, an image or an input, or a container whose style fills or edges it. Shadows and outlines, drawn around the frame, do not count. macOS and Windows ask it of the innermost view the pointer reaches, by its pointer events, and of the views that view is in; Linux, which gives its surface an input region rather than following the pointer, of every view, by its bounds within what clips it.
+// Painted reports whether a view takes the pointer in a window that takes it only where it draws something (WindowPointerPainted): a view that hears the pointer or drags the window, of a kind that draws its whole frame, such as a text, an image or an input, or a container whose style fills or edges it. Shadows and outlines, drawn around the frame, do not count. It leaves whether the view shows to the hit test, whose rule for hidden and transparent views decides which ones to ask it of. macOS and Windows ask it of the innermost view the pointer reaches, by its pointer events, and of the views that view is in; Linux, which gives its surface an input region rather than following the pointer, of every view, by its bounds within what clips it.
 func Painted(kind ViewKind, style *ViewStyle, events EventMask, drag WindowDrag) bool {
 	if events&pointerEvents != 0 || drag == WindowDragOn {
 		return true
-	}
-	if style.Hidden || style.Opacity <= 0 {
-		return false
 	}
 	switch kind {
 	case KindView, KindModal, KindScroll:

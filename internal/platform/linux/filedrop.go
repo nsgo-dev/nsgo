@@ -88,7 +88,7 @@ func (w *window) dropDestination(at driver.Point) *view {
 	if root == nil {
 		return nil
 	}
-	scope := topModal(root)
+	scope := w.focusScope()
 	if scope != root {
 		origin := w.frameAt(scope.parent)
 		at = driver.Point{X: at.X - origin.X, Y: at.Y - origin.Y}
@@ -105,25 +105,6 @@ func (w *window) dropDestination(at driver.Point) *view {
 		}
 	}
 	return nil
-}
-
-// topModal returns the newest modal shown under root, else root.
-func topModal(root *view) *view {
-	scope := root
-	var find func(v *view)
-	find = func(v *view) {
-		if v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 {
-			return
-		}
-		if v.kind == driver.KindModal {
-			scope = v
-		}
-		for _, c := range v.children {
-			find(c)
-		}
-	}
-	find(root)
-	return scope
 }
 
 // setDropOver makes v the destination the drag is over, telling the old

@@ -12,7 +12,6 @@ package windows
 
 import (
 	"runtime"
-	"slices"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -39,24 +38,10 @@ const (
 )
 
 // pick returns the innermost view at p, in the coordinates of v's
-// parent's content, drawn on top there; nil when p is outside v.
+// parent's content, that the pointer reaches there; nil when it reaches
+// none.
 func pick(v *view, p driver.Point) *view {
-	if v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 {
-		return nil
-	}
-	self, children := v.reach(p)
-	if children {
-		local := v.contentPoint(v.local(p))
-		for _, v0 := range slices.Backward(v.children) {
-			if h := pick(v0, local); h != nil {
-				return h
-			}
-		}
-	}
-	if self {
-		return v
-	}
-	return nil
+	return hit(v, p, func(*view) bool { return true })
 }
 
 // pickAt returns the view under client pixel x, y.

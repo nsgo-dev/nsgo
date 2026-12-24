@@ -1256,8 +1256,8 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 	return true
 }
 
-// focusScope returns where the focus may go: the newest modal shown, else
-// the root.
+// focusScope returns where the focus and drops may go: the newest modal
+// shown, one still fading in from opacity 0 too, else the root.
 func (w *window) focusScope() *view {
 	root := w.view(w.root)
 	if root == nil {
@@ -1266,7 +1266,7 @@ func (w *window) focusScope() *view {
 	scope := root
 	var find func(v *view)
 	find = func(v *view) {
-		if v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 {
+		if v.viewStyle().Hidden {
 			return
 		}
 		if v.kind == driver.KindModal {
