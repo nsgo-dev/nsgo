@@ -985,6 +985,8 @@ const (
 	mtlPixelFormatBC1RGBASRGB         = 131
 	mtlPixelFormatBC3RGBA             = 134
 	mtlPixelFormatBC3RGBASRGB         = 135
+	mtlPixelFormatBC6HRGBFloat        = 150
+	mtlPixelFormatBC6HRGBUfloat       = 151
 	mtlPixelFormatBC7RGBAUnorm        = 152
 	mtlPixelFormatBC7RGBAUnormSRGB    = 153
 	mtlPixelFormatEACRGBA8            = 178
@@ -1057,6 +1059,10 @@ func gpuPixelFormat(f driver.GPUTextureFormat) uint {
 		return mtlPixelFormatBC3RGBA
 	case driver.GPUFormatBC3RGBAUnormSRGB:
 		return mtlPixelFormatBC3RGBASRGB
+	case driver.GPUFormatBC6HRGBUfloat:
+		return mtlPixelFormatBC6HRGBUfloat
+	case driver.GPUFormatBC6HRGBFloat:
+		return mtlPixelFormatBC6HRGBFloat
 	case driver.GPUFormatBC7RGBAUnorm:
 		return mtlPixelFormatBC7RGBAUnorm
 	case driver.GPUFormatBC7RGBAUnormSRGB:

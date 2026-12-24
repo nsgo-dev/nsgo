@@ -164,6 +164,10 @@ func wgslTextureFormat(f driver.GPUTextureFormat) string {
 		return "bc3-rgba-unorm"
 	case driver.GPUFormatBC3RGBAUnormSRGB:
 		return "bc3-rgba-unorm-srgb"
+	case driver.GPUFormatBC6HRGBUfloat:
+		return "bc6h-rgb-ufloat"
+	case driver.GPUFormatBC6HRGBFloat:
+		return "bc6h-rgb-float"
 	case driver.GPUFormatBC7RGBAUnorm:
 		return "bc7-rgba-unorm"
 	case driver.GPUFormatBC7RGBAUnormSRGB:
@@ -211,6 +215,10 @@ func driverFormatFromWebGPU(s string) driver.GPUTextureFormat {
 		return driver.GPUFormatBC3RGBAUnorm
 	case "bc3-rgba-unorm-srgb":
 		return driver.GPUFormatBC3RGBAUnormSRGB
+	case "bc6h-rgb-ufloat":
+		return driver.GPUFormatBC6HRGBUfloat
+	case "bc6h-rgb-float":
+		return driver.GPUFormatBC6HRGBFloat
 	case "bc7-rgba-unorm":
 		return driver.GPUFormatBC7RGBAUnorm
 	case "bc7-rgba-unorm-srgb":

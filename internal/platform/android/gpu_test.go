@@ -952,6 +952,7 @@ func TestJavaGPUConstantsMatchDriver(t *testing.T) {
 		"FORMAT_ETC2_RGB8_UNORM": int(driver.GPUFormatETC2RGB8Unorm), "FORMAT_ETC2_RGB8_UNORM_SRGB": int(driver.GPUFormatETC2RGB8UnormSRGB),
 		"FORMAT_ETC2_RGBA8_UNORM": int(driver.GPUFormatETC2RGBA8Unorm), "FORMAT_ETC2_RGBA8_UNORM_SRGB": int(driver.GPUFormatETC2RGBA8UnormSRGB),
 		"FORMAT_ASTC_4X4_UNORM": int(driver.GPUFormatASTC4x4Unorm), "FORMAT_ASTC_4X4_UNORM_SRGB": int(driver.GPUFormatASTC4x4UnormSRGB),
+		"FORMAT_BC6H_RGB_UFLOAT": int(driver.GPUFormatBC6HRGBUfloat), "FORMAT_BC6H_RGB_FLOAT": int(driver.GPUFormatBC6HRGBFloat),
 		"DIM_2D": int(driver.GPUDim2D), "DIM_CUBE": int(driver.GPUDimCube), "DIM_2D_ARRAY": int(driver.GPUDim2DArray), "DIM_3D": int(driver.GPUDim3D),
 		"BUF_VERTEX": int(driver.GPUBufferVertex), "BUF_INDEX": int(driver.GPUBufferIndex),
 		"BUF_UNIFORM": int(driver.GPUBufferUniform), "BUF_COPY_DST": int(driver.GPUBufferCopyDst),

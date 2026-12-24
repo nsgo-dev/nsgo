@@ -92,6 +92,8 @@ func TestWebGPUDescriptorMappings(t *testing.T) {
 		{driver.GPUFormatBC3RGBAUnormSRGB, "bc3-rgba-unorm-srgb"},
 		{driver.GPUFormatBC7RGBAUnorm, "bc7-rgba-unorm"},
 		{driver.GPUFormatBC7RGBAUnormSRGB, "bc7-rgba-unorm-srgb"},
+		{driver.GPUFormatBC6HRGBUfloat, "bc6h-rgb-ufloat"},
+		{driver.GPUFormatBC6HRGBFloat, "bc6h-rgb-float"},
 		{driver.GPUFormatETC2RGB8Unorm, "etc2-rgb8unorm"},
 		{driver.GPUFormatETC2RGB8UnormSRGB, "etc2-rgb8unorm-srgb"},
 		{driver.GPUFormatETC2RGBA8Unorm, "etc2-rgba8unorm"},

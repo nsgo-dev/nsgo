@@ -1129,9 +1129,22 @@ func (d *GPUSoftwareDevice) execOp(op GPUResourceOp) (*GPUSoftReadback, error) {
 	return nil, nil
 }
 
-// decodeCompressedIntoTexture decodes a block-compressed upload region to RGBA8 and stores it in tex as linear floats (sRGB variants are decoded to linear like uncompressed sRGB textures).
+// decodeCompressedIntoTexture decodes a block-compressed upload region to RGBA8 and stores it in tex as linear floats (sRGB variants are decoded to linear like uncompressed sRGB textures). BC6H decodes straight to floats, keeping its HDR range.
 func decodeCompressedIntoTexture(tex *softTexture, originX, originY, regionW, regionH uint32, layout GPUDataLayout, data []byte) error {
 	tw := int(tex.desc.Width)
+	if tex.desc.Format.IsBC6H() {
+		texels := make([]float32, tw*int(tex.desc.Height)*4)
+		if err := decodeBC6HToFloats(tex.desc.Format, texels, tex.desc.Width, tex.desc.Height, originX, originY, regionW, regionH, layout, data); err != nil {
+			return err
+		}
+		for y := int(originY); y < int(originY+regionH) && y < int(tex.desc.Height); y++ {
+			for x := int(originX); x < int(originX+regionW) && x < tw; x++ {
+				i := (y*tw + x) * 4
+				tex.storeTexel(y*tw+x, [4]float32(texels[i:i+4]))
+			}
+		}
+		return nil
+	}
 	rgba := make([]byte, tw*int(tex.desc.Height)*4)
 	if err := decodeCompressedToRGBA(tex.desc.Format, rgba, tex.desc.Width, tex.desc.Height, originX, originY, regionW, regionH, layout, data); err != nil {
 		return err

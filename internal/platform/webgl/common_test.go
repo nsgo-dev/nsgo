@@ -34,6 +34,8 @@ func TestDescriptorMappingsAndPixelHelpers(t *testing.T) {
 		{driver.GPUFormatBC3RGBAUnormSRGB, glCompressedSRGBADXT5},
 		{driver.GPUFormatBC7RGBAUnorm, glCompressedRGBABPTC},
 		{driver.GPUFormatBC7RGBAUnormSRGB, glCompressedSRGBABPTC},
+		{driver.GPUFormatBC6HRGBUfloat, glCompressedRGBBPTCUF},
+		{driver.GPUFormatBC6HRGBFloat, glCompressedRGBBPTCSF},
 		{driver.GPUFormatETC2RGB8Unorm, glCompressedRGB8ETC2},
 		{driver.GPUFormatETC2RGB8UnormSRGB, glCompressedSRGB8ETC2},
 		{driver.GPUFormatETC2RGBA8Unorm, glCompressedRGBA8ETC2},

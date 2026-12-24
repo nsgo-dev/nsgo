@@ -52,6 +52,8 @@ const (
 	dxgiFmtBC1UnormSRGB       uint32 = 72
 	dxgiFmtBC3Unorm           uint32 = 77
 	dxgiFmtBC3UnormSRGB       uint32 = 78
+	dxgiFmtBC6HUF16           uint32 = 95
+	dxgiFmtBC6HSF16           uint32 = 96
 	dxgiFmtBC7Unorm           uint32 = 98
 	dxgiFmtBC7UnormSRGB       uint32 = 99
 	dxgiFmtNV12               uint32 = 103
@@ -650,6 +652,10 @@ func d3dTextureFormats(f driver.GPUTextureFormat, sampled bool) (texFmt, srvFmt,
 		return dxgiFmtBC3Unorm, dxgiFmtBC3Unorm, dxgiFmtUnknown, dxgiFmtUnknown
 	case driver.GPUFormatBC3RGBAUnormSRGB:
 		return dxgiFmtBC3UnormSRGB, dxgiFmtBC3UnormSRGB, dxgiFmtUnknown, dxgiFmtUnknown
+	case driver.GPUFormatBC6HRGBUfloat:
+		return dxgiFmtBC6HUF16, dxgiFmtBC6HUF16, dxgiFmtUnknown, dxgiFmtUnknown
+	case driver.GPUFormatBC6HRGBFloat:
+		return dxgiFmtBC6HSF16, dxgiFmtBC6HSF16, dxgiFmtUnknown, dxgiFmtUnknown
 	case driver.GPUFormatBC7RGBAUnorm:
 		return dxgiFmtBC7Unorm, dxgiFmtBC7Unorm, dxgiFmtUnknown, dxgiFmtUnknown
 	case driver.GPUFormatBC7RGBAUnormSRGB:

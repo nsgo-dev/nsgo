@@ -1505,6 +1505,8 @@ func TestGLGPUCompressedTextureFormatsAndUpload(t *testing.T) {
 		{driver.GPUFormatBC3RGBAUnormSRGB, gpuGLCompressedSDXT5},
 		{driver.GPUFormatBC7RGBAUnorm, gpuGLCompressedBPTC},
 		{driver.GPUFormatBC7RGBAUnormSRGB, gpuGLCompressedSBPTC},
+		{driver.GPUFormatBC6HRGBUfloat, gpuGLCompressedBPTCUF},
+		{driver.GPUFormatBC6HRGBFloat, gpuGLCompressedBPTCSF},
 		{driver.GPUFormatETC2RGB8Unorm, gpuGLCompressedETC2RGB},
 		{driver.GPUFormatETC2RGB8UnormSRGB, gpuGLCompressedSETC2R},
 		{driver.GPUFormatETC2RGBA8Unorm, gpuGLCompressedETC2A},

@@ -56,6 +56,8 @@ func TestMetalCompressedPixelFormats(t *testing.T) {
 		driver.GPUFormatBC3RGBAUnormSRGB:   mtlPixelFormatBC3RGBASRGB,
 		driver.GPUFormatBC7RGBAUnorm:       mtlPixelFormatBC7RGBAUnorm,
 		driver.GPUFormatBC7RGBAUnormSRGB:   mtlPixelFormatBC7RGBAUnormSRGB,
+		driver.GPUFormatBC6HRGBUfloat:      mtlPixelFormatBC6HRGBUfloat,
+		driver.GPUFormatBC6HRGBFloat:       mtlPixelFormatBC6HRGBFloat,
 		driver.GPUFormatETC2RGB8Unorm:      mtlPixelFormatETC2RGB8,
 		driver.GPUFormatETC2RGB8UnormSRGB:  mtlPixelFormatETC2RGB8SRGB,
 		driver.GPUFormatETC2RGBA8Unorm:     mtlPixelFormatEACRGBA8,

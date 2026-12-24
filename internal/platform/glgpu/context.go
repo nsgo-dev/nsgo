@@ -100,6 +100,8 @@ const (
 	gpuGLCompressedSDXT5   = 0x8C4F
 	gpuGLCompressedBPTC    = 0x8E8C
 	gpuGLCompressedSBPTC   = 0x8E8D
+	gpuGLCompressedBPTCSF  = 0x8E8E
+	gpuGLCompressedBPTCUF  = 0x8E8F
 	gpuGLCompressedETC2RGB = 0x9274
 	gpuGLCompressedSETC2R  = 0x9275
 	gpuGLCompressedETC2A   = 0x9278
@@ -1091,6 +1093,10 @@ func glTextureFormatInfo(f driver.GPUTextureFormat) (internalFmt int32, pixelFmt
 		return gpuGLCompressedDXT5, 0, 0, false, true
 	case driver.GPUFormatBC3RGBAUnormSRGB:
 		return gpuGLCompressedSDXT5, 0, 0, false, true
+	case driver.GPUFormatBC6HRGBUfloat:
+		return gpuGLCompressedBPTCUF, 0, 0, false, true
+	case driver.GPUFormatBC6HRGBFloat:
+		return gpuGLCompressedBPTCSF, 0, 0, false, true
 	case driver.GPUFormatBC7RGBAUnorm:
 		return gpuGLCompressedBPTC, 0, 0, false, true
 	case driver.GPUFormatBC7RGBAUnormSRGB:

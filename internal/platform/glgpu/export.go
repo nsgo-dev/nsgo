@@ -223,7 +223,7 @@ func ProbeCompressionFeatures(exts map[string]bool, major, minor int32, es bool)
 			}
 		}
 		if hasBPTC {
-			formats = append(formats, driver.GPUFormatBC7RGBAUnorm, driver.GPUFormatBC7RGBAUnormSRGB)
+			formats = append(formats, driver.GPUFormatBC6HRGBUfloat, driver.GPUFormatBC6HRGBFloat, driver.GPUFormatBC7RGBAUnorm, driver.GPUFormatBC7RGBAUnormSRGB)
 		}
 		if etc2 {
 			formats = append(formats,

@@ -1194,6 +1194,8 @@ func TestD3D11CompressedTextureFormatsAndFeatures(t *testing.T) {
 		{driver.GPUFormatBC3RGBAUnormSRGB, dxgiFmtBC3UnormSRGB},
 		{driver.GPUFormatBC7RGBAUnorm, dxgiFmtBC7Unorm},
 		{driver.GPUFormatBC7RGBAUnormSRGB, dxgiFmtBC7UnormSRGB},
+		{driver.GPUFormatBC6HRGBUfloat, dxgiFmtBC6HUF16},
+		{driver.GPUFormatBC6HRGBFloat, dxgiFmtBC6HSF16},
 	}
 	for _, tc := range cases {
 		td, srv, rtv, dsv := d3dTexture2DDescriptor(driver.GPUTextureDesc{

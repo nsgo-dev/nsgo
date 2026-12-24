@@ -213,6 +213,10 @@ const (
 	FormatASTC4x4Unorm        TextureFormat = TextureFormat(driver.GPUFormatASTC4x4Unorm)
 	FormatASTC4x4UnormSRGB    TextureFormat = TextureFormat(driver.GPUFormatASTC4x4UnormSRGB)
 
+	// BC6H compressed HDR formats: RGB half floats in 16-byte 4x4 blocks, unsigned or signed, gated like the other BC formats by Features.TextureCompressionBC. Alpha samples as 1.
+	FormatBC6HRGBUfloat TextureFormat = TextureFormat(driver.GPUFormatBC6HRGBUfloat)
+	FormatBC6HRGBFloat  TextureFormat = TextureFormat(driver.GPUFormatBC6HRGBFloat)
+
 	// Extended formats: accepted only where Features.ExtendedFormats is set (Device.SupportsFormat).
 	FormatBGRA8UnormSRGB TextureFormat = TextureFormat(driver.GPUFormatBGRA8UnormSRGB)
 	FormatRG11B10Float   TextureFormat = TextureFormat(driver.GPUFormatRG11B10Float)

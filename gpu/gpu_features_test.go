@@ -2,10 +2,13 @@ package gpu_test
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,6 +110,8 @@ func TestCompressedFormatMetadataAndCapabilities(t *testing.T) {
 		gpu.FormatBC1RGBAUnormSRGB,
 		gpu.FormatBC3RGBAUnorm,
 		gpu.FormatBC3RGBAUnormSRGB,
+		gpu.FormatBC6HRGBUfloat,
+		gpu.FormatBC6HRGBFloat,
 		gpu.FormatBC7RGBAUnorm,
 		gpu.FormatBC7RGBAUnormSRGB,
 		gpu.FormatETC2RGB8Unorm,
@@ -178,6 +183,9 @@ func TestCompressedFormatMetadataAndCapabilities(t *testing.T) {
 	if !bcOnly.SupportsCompressedFormat(gpu.FormatBC1RGBAUnorm) {
 		t.Errorf("bcOnly should support BC1")
 	}
+	if !bcOnly.SupportsCompressedFormat(gpu.FormatBC6HRGBUfloat) || !bcOnly.SupportsCompressedFormat(gpu.FormatBC6HRGBFloat) {
+		t.Errorf("bcOnly should support BC6H")
+	}
 	if bcOnly.SupportsCompressedFormat(gpu.FormatETC2RGB8Unorm) {
 		t.Errorf("bcOnly should not support ETC2")
 	}
@@ -188,6 +196,18 @@ func TestCompressedFormatMetadataAndCapabilities(t *testing.T) {
 		Width: 4, Height: 4, Format: gpu.FormatETC2RGB8Unorm, Usage: gpu.TextureSampled,
 	}); !errors.Is(err, gpu.ErrUnsupported) {
 		t.Errorf("bcOnly CreateTexture(ETC2) got %v, want ErrUnsupported", err)
+	}
+
+	// A device without BC rejects BC6H as it does BC7.
+	etc2Only := gpu.NewSoftwareRendererWithFeatures(16, 16, gpu.FormatUndefined, gpu.Features{
+		TextureCompressionETC2: true,
+	}).Device()
+	for _, fm := range []gpu.TextureFormat{gpu.FormatBC7RGBAUnorm, gpu.FormatBC6HRGBUfloat, gpu.FormatBC6HRGBFloat} {
+		if _, err := etc2Only.CreateTexture(nil, gpu.TextureDesc{
+			Width: 4, Height: 4, Format: fm, Usage: gpu.TextureSampled,
+		}); !errors.Is(err, gpu.ErrUnsupported) {
+			t.Errorf("etc2Only CreateTexture(%s) got %v, want ErrUnsupported", fm, err)
+		}
 	}
 }
 
@@ -736,6 +756,8 @@ func TestTextureFormatByteSize(t *testing.T) {
 		{"RGBA32Float", gpu.FormatRGBA32Float, 16, 8, 2048},
 		{"BC1_RoundedBlocks", gpu.FormatBC1RGBAUnorm, 5, 5, 2 * 2 * 8},
 		{"BC7_ExactBlocks", gpu.FormatBC7RGBAUnorm, 8, 4, 2 * 1 * 16},
+		{"BC6HUfloat_RoundedBlocks", gpu.FormatBC6HRGBUfloat, 5, 5, 2 * 2 * 16},
+		{"BC6HFloat_ExactBlocks", gpu.FormatBC6HRGBFloat, 8, 4, 2 * 1 * 16},
 	}
 	for _, tc := range otherCases {
 		if got := tc.format.ByteSize(tc.w, tc.h); got != tc.wantBytes {
@@ -814,5 +836,106 @@ func TestCreateTextureFromCompressedImage(t *testing.T) {
 	}
 	if etcTex.Desc().Format != gpu.FormatETC2RGBA8UnormSRGB {
 		t.Fatalf("etcTex format = %s, want ETC2RGBA8UnormSRGB", etcTex.Desc().Format)
+	}
+}
+
+// bc6hBlocks are BC6H blocks with the half-float RGB bit patterns of their texels in raster order, as an Apple GPU decodes them through Metal (internal/driver/testdata/bc6h/reference.txt).
+var bc6hBlocks = []struct {
+	format gpu.TextureFormat
+	block  string
+	texels string
+}{
+	// Mode 11, unsigned: values far above 1.
+	{gpu.FormatBC6HRGBUfloat, "63c666e17f82e3eb9387502c3d672660", "4092577b79ef 216f5c907853 28c35b5e78b4 25195bf77883 443c56e27a1f 31015a067921 15885e8277b5 3bfe583a79b2 11de5f1b7785 385458d37982 28c35b5e78b4 2c6d5ac578e4 2c6d5ac578e4 3bfe583a79b2 443c56e27a1f 2c6d5ac578e4"},
+	// Mode 3, signed: negative red below -1.
+	{gpu.FormatBC6HRGBFloat, "2220e432f2fb95247bc93e1997a9b37f", "dd0a373a21bb dd0a373a21bb dd01373e21d9 dd25372d215c dcf037472216 dd2e3728213d dd01373e21d9 dd25372d215c dd4d36ea213d dd1d3731217a dd25372d215c dcf9374321f8 dddc372c21da dea2378522b1 dd2e3728213d dd0a373a21bb"},
+}
+
+// A BC6H texture written with WriteTexture samples the HDR halves its blocks encode, above 1 and below 0, on the software GPU and the host's hardware one (#5636).
+func TestBC6HTextureSamplesHDR(t *testing.T) {
+	mod := gpu.MustCompileWGSL(`
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let points = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+  return vec4f(points[i], 0, 1);
+}
+@fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
+  return textureSampleLevel(tex, samp, p.xy / 4.0, 0.0);
+}
+`)
+	for _, bc := range bc6hBlocks {
+		t.Run(bc.format.String(), func(t *testing.T) {
+			block, err := hex.DecodeString(bc.block)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Fields(bc.texels)
+			forEachComputeTarget(t, 4, 4, func(t *testing.T, ct computeTarget) {
+				dev := ct.dev
+				if !dev.SupportsCompressedFormat(bc.format) {
+					t.Skipf("%s does not support %s", ct.name, bc.format)
+				}
+				tex, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 4, Height: 4, Format: bc.format, Usage: gpu.TextureSampled | gpu.TextureCopyDst})
+				if err != nil {
+					t.Fatalf("CreateTexture: %v", err)
+				}
+				defer tex.Close()
+				dev.WriteTexture(tex, gpu.TextureCopy{Texture: tex}, block, gpu.DataLayout{})
+				target, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 4, Height: 4, Format: gpu.FormatRGBA16Float, Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc})
+				if err != nil {
+					t.Fatalf("CreateTexture target: %v", err)
+				}
+				defer target.Close()
+				samp, err := dev.CreateSampler(nil, gpu.SamplerDesc{MinFilter: gpu.FilterNearest, MagFilter: gpu.FilterNearest, AddressU: gpu.AddressClampToEdge, AddressV: gpu.AddressClampToEdge})
+				if err != nil {
+					t.Fatalf("CreateSampler: %v", err)
+				}
+				layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+					{Binding: 0, Visibility: gpu.StageFragment, Type: gpu.BindingTexture},
+					{Binding: 1, Visibility: gpu.StageFragment, Type: gpu.BindingSampler},
+				})
+				if err != nil {
+					t.Fatalf("CreateBindGroupLayout: %v", err)
+				}
+				group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{{Binding: 0, Texture: tex}, {Binding: 1, Sampler: samp}})
+				if err != nil {
+					t.Fatalf("CreateBindGroup: %v", err)
+				}
+				pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+					Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs"},
+					Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs"},
+					Layouts:  []*gpu.BindGroupLayout{layout},
+					Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA16Float}},
+				})
+				if err != nil {
+					t.Fatalf("CreatePipeline: %v", err)
+				}
+				defer pipe.Close()
+				enc := dev.BeginEncoder()
+				pass := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{Texture: target, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}}})
+				pass.SetPipeline(pipe)
+				pass.SetBindGroup(0, group)
+				pass.Draw(3, 0)
+				pass.End()
+				ct.submit(t, enc)
+				var (
+					px      []byte
+					readErr error
+				)
+				dev.ReadTexture(target, gpu.TextureRegion{}, func(b []byte, err error) { px, readErr = b, err })
+				ct.wait()
+				if readErr != nil || len(px) != 4*4*8 {
+					t.Fatalf("%s ReadTexture: %d bytes, %v", ct.name, len(px), readErr)
+				}
+				for i := range 16 {
+					p := px[i*8:]
+					got := fmt.Sprintf("%04x%04x%04x", binary.LittleEndian.Uint16(p), binary.LittleEndian.Uint16(p[2:]), binary.LittleEndian.Uint16(p[4:]))
+					if got != want[i] || binary.LittleEndian.Uint16(p[6:]) != 0x3c00 {
+						t.Fatalf("%s texel %d = %s alpha %04x, want %s alpha 3c00", ct.name, i, got, binary.LittleEndian.Uint16(p[6:]), want[i])
+					}
+				}
+			})
+		})
 	}
 }

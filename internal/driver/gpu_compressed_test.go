@@ -114,6 +114,8 @@ func TestGPUTextureFormatMetadata(t *testing.T) {
 		{GPUFormatBC3RGBAUnormSRGB, true, true, 4, 4, 16, 32},
 		{GPUFormatBC7RGBAUnorm, true, false, 4, 4, 16, 32},
 		{GPUFormatBC7RGBAUnormSRGB, true, true, 4, 4, 16, 32},
+		{GPUFormatBC6HRGBUfloat, true, false, 4, 4, 16, 32},
+		{GPUFormatBC6HRGBFloat, true, false, 4, 4, 16, 32},
 		{GPUFormatETC2RGB8Unorm, true, false, 4, 4, 8, 16},
 		{GPUFormatETC2RGB8UnormSRGB, true, true, 4, 4, 8, 16},
 		{GPUFormatETC2RGBA8Unorm, true, false, 4, 4, 16, 32},
