@@ -89,6 +89,7 @@ nsgo
 │   │   ├── appimage                     Identifies an executable's own AppImage
 │   │   ├── picked, fontfile             Shared picked photos and font files
 │   │   ├── codescan                     Codes read in Go from camera frames, where the system reads none (Android, Windows, Linux)
+│   │   ├── glgpu, vkgpu, webgl, cuda    Shared OpenGL, Vulkan compute, WebGL 2 and CUDA texture-interop GPU backends
 │   │   ├── videoplay                    App and platform ownership of video playback
 │   │   ├── queue, perfhud               Shared batches and readings
 │   │   └── canvastest, gputest, imageloadtest    Shared test drawings, GPU scenes and HTTP client checks
