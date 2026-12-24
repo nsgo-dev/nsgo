@@ -22,6 +22,7 @@ type layoutAnim struct {
 	out        bool                // leaving: the view is dying
 	presenting bool                // modal entrance: reports EventModalShown when finished
 	shownPart  float64             // how much of the view shows, 0 to 1
+	from       float64             // how much showed as it started leaving
 }
 
 // layoutBatch is what applying a commit with a LayoutAnimation keeps.
@@ -89,10 +90,8 @@ func (w *window) present(v *view) {
 	switch anim {
 	case driver.ModalSlide:
 		l := w.layoutOf(v)
-		from := v.frame
-		from.Origin.Y += max(v.frame.Size.Height, 1)
-		lm := driver.StartLayoutMotion(from, v.frame, modalSlide, w.monotonic(now))
-		l.move, l.moveStart, l.presenting = &lm, now, true
+		l.moveStart, l.presenting = now, true
+		w.slideModal(v)
 	case driver.ModalFade:
 		l := w.layoutOf(v)
 		ph := driver.StartLayoutPhase(modalFade, w.monotonic(now))
@@ -105,6 +104,14 @@ func (w *window) present(v *view) {
 	}
 	w.moved(v)
 	w.redrawCanvasesUnder(v)
+}
+
+// slideModal slides modal v in to its frame since its entrance began: a modal laid out again meanwhile goes on from where the slide is.
+func (w *window) slideModal(v *view) {
+	from := v.frame
+	from.Origin.Y += max(v.frame.Size.Height, 1)
+	lm := driver.StartLayoutMotion(from, v.frame, modalSlide, w.monotonic(v.layout.moveStart))
+	v.layout.move = &lm
 }
 
 // animatesLayout reports whether a commit's layout animation may move v:
@@ -131,6 +138,11 @@ func (w *window) framed(v *view, it *driver.MountItem, lb *layoutBatch) {
 	}
 	if tr == nil || !animatesLayout(v) {
 		if v.layout != nil && v.layout.move != nil {
+			if v.layout.presenting {
+				w.slideModal(v)
+				v.layout.move.Step(w.monotonic(time.Now()))
+				return
+			}
 			v.layout.move = nil
 			w.dropLayout(v)
 		}
@@ -231,7 +243,7 @@ func (w *window) retire(v *view, lb *layoutBatch) {
 	gtkWidgetSetCanTarget(v.widget, 0)
 	l := w.layoutOf(v)
 	ph := driver.StartLayoutPhase(*lb.anim.Delete, w.monotonic(lb.at))
-	l.fade, l.out = &ph, true
+	l.fade, l.out, l.from = &ph, true, l.shownPart
 }
 
 // retireInner deletes v, a view leaving or inside one, keeping what it
@@ -337,7 +349,7 @@ func (w *window) stepLayout(now time.Time, displayFrame bool) bool {
 				p, done = l.fade.Step(nowDur)
 			}
 			if l.out {
-				l.shownPart = 1 - p
+				l.shownPart = l.from * (1 - p)
 				if done {
 					w.bury(v)
 					continue

@@ -392,6 +392,10 @@ func (s *surface) moveFrame(v *view, it *driver.MountItem, lb *layoutBatch) bool
 			delete(s.layoutMotions, v)
 			v.layoutMotion = nil
 		}
+		if v.layoutAnim.Truthy() {
+			v.layoutAnim.Call("cancel")
+			v.layoutAnim = js.Undefined()
+		}
 		return false
 	}
 	f := it.Frame

@@ -2209,7 +2209,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			case v.track.Truthy():
 				s.dom.flush()
 				s.placeTrack(v)
-			case s.dom.ok && lb == nil && it.Transition() == nil && v.layoutMotion == nil:
+			case s.dom.ok && lb == nil && it.Transition() == nil && v.layoutMotion == nil && !v.layoutAnim.Truthy():
 				s.dom.frame(opFrame, v.id, it.Frame, v.placed, !v.placedOK)
 				v.placed, v.placedOK = it.Frame, true
 			default:
