@@ -28,6 +28,9 @@ type NavState struct {
 	Search      bool
 	// Drawn are the titles of the screens whose views show in a window.
 	Drawn []string
+	// Drop is what UIKit leaves above the bar, and IndicatorGap how far
+	// under the bar's bottom the shown screen's scroll indicator starts.
+	Drop, IndicatorGap float64
 }
 
 // Nav reads the surface's stack.
@@ -67,6 +70,19 @@ func (st *navStack) state() NavState {
 	}
 	if v := st.shown; v != nil && v.bar.searchBar != 0 {
 		n.Search = objc.Send[bool](v.bar.searchBar, selIsDescendant, st.bar)
+	}
+	n.Drop = float64(st.drop)
+	window := func(native objc.ID) apple.CGRect {
+		return objc.Send[apple.CGRect](native, sel("convertRect:toView:"), objc.Send[apple.CGRect](native, sel("bounds")), objc.ID(0))
+	}
+	for _, v := range views {
+		if v.sc == nil || st.shown == nil || v.screenAround() != st.shown {
+			continue
+		}
+		bar := window(st.bar)
+		bounds := window(v.native)
+		n.IndicatorGap = bounds.Origin.Y + objc.Send[edgeInsets](v.native, sel("safeAreaInsets")).Top +
+			objc.Send[edgeInsets](v.native, sel("verticalScrollIndicatorInsets")).Top - (bar.Origin.Y + bar.Size.Height)
 	}
 	for _, v := range st.screens {
 		if v.native.Send(sel("window")) != 0 && !objc.Send[bool](v.native, sel("isHidden")) {

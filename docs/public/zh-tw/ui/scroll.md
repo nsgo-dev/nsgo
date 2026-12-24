@@ -33,7 +33,7 @@ core.Scroll{
 - `Horizontal` 橫向捲動。
 - `MinZoomScale` 和 `MaxZoomScale` 允許雙指縮放。
 - `HideIndicator` 隱藏捲軸；`Bar` 繪製自己的捲軸。
-- `Behavior.ScrollbarInset` 讓捲軸避開浮在內容上方的列，內容仍從列下捲過。
+- `Behavior.ScrollbarInset` 讓捲軸避開浮在內容上方的列，內容仍從列下捲過。在 iOS 上，捲軸已自動避開安全區域、導覽列和鍵盤，這個邊距再加在其外；其他平台從視圖邊緣算起。
 
 ## 下拉重新整理
 

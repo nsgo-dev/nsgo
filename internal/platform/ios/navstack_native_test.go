@@ -262,3 +262,38 @@ func TestHeaderSearchAndLargeTitleFollowScrolling(t *testing.T) {
 	na.do(func() { scroll.ScrollTo(top, false) })
 	na.wait(t, "the header opens again", func(n ios.NavState) bool { return n.Search && n.Frame == open.Frame })
 }
+
+// The scroll indicator starts where the bar ends, and follows the header as
+// it collapses.
+func TestIndicatorStartsUnderTheHeader(t *testing.T) { indicatorUnderHeader(t, false) }
+
+// In a sheet UIKit leaves room above the bar, which counts too.
+func TestIndicatorStartsUnderASheetsHeader(t *testing.T) { indicatorUnderHeader(t, true) }
+
+func indicatorUnderHeader(t *testing.T, sheet bool) {
+	scroll := new(core.Ref)
+	na := &navApp{}
+	na.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		na.nav = base.NewNav(cx, "Home")
+		stack := na.nav.Stack(core.Style{FlexGrow: 1}, func(*core.Scope, string, func() int) base.NavPage {
+			return base.NavPage{Title: "Home", HeaderTransparent: true, HeaderLargeTitle: true,
+				Search: &core.HeaderSearch{Placeholder: "Find", HideWhenScrolling: true},
+				Children: []core.Node{core.Scroll{Ref: scroll, Style: core.Style{FlexGrow: 1},
+					Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(3000)}}}}}}
+		})
+		if sheet {
+			return core.Modal{Presentation: core.ModalPageSheet, Children: []core.Node{stack}}
+		}
+		return stack
+	})
+	clear := func(n ios.NavState) bool { return n.IndicatorGap > -0.5 && n.IndicatorGap < 0.5 }
+	n := na.wait(t, "the indicator starts under the open header", func(n ios.NavState) bool {
+		return n.Search && n.Frame.Size.Height > 120 && clear(n)
+	})
+	t.Logf("open: bar %v, drop %v, gap %v", n.Frame, n.Drop, n.IndicatorGap)
+	na.do(func() { scroll.ScrollTo(core.Point{Y: 400}, false) })
+	n = na.wait(t, "the indicator starts under the collapsed header", func(n ios.NavState) bool {
+		return !n.Search && n.Frame.Size.Height < 60 && clear(n)
+	})
+	t.Logf("collapsed: bar %v, drop %v, gap %v", n.Frame, n.Drop, n.IndicatorGap)
+}

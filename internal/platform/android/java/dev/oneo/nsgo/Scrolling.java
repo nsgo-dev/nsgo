@@ -447,14 +447,16 @@ final class Scrolling {
 
         /**
          * Moves the platform's scroll bar from the track its paddings leave (the content inset and the keyboard's
-         * room) to the one ScrollbarInset leaves, by mapping the canvas along the bar's axis and shifting it across,
-         * so the bar keeps the platform's look. Returns the save count to restore after drawing the bars, or -1 when
-         * the tracks are the same. The mapping scales the thumb's ends too; the inset is small next to the track.
+         * room) to the one ScrollbarInset leaves below the system header, by mapping the canvas along the bar's
+         * axis and shifting it across, so the bar keeps the platform's look. Returns the save count to restore after
+         * drawing the bars, or -1 when the tracks are the same. The mapping scales the thumb's ends too; the inset is
+         * small next to the track.
          */
         int insetBars(Canvas canvas) {
             Config c = config;
             if (!c.barInset()) return -1;
-            int barTop = Math.round(c.barTop * density), barRight = Math.round(c.barRight * density);
+            // The system header covers its part of the content inset still.
+            int barTop = Math.round((c.barTop + c.headerInset) * density), barRight = Math.round(c.barRight * density);
             int barBottom = Math.round(c.barBottom * density), barLeft = Math.round(c.barLeft * density);
             int padStart = horizontal ? view.getPaddingLeft() : view.getPaddingTop();
             int padEnd = horizontal ? view.getPaddingRight() : view.getPaddingBottom();

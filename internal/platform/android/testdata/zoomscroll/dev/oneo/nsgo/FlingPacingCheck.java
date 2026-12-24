@@ -154,6 +154,13 @@ public final class FlingPacingCheck {
         c.insetBottom = 30;
         scroll.configure(c);
         checkTrack("inset over padded content", scroll, 40, 740);
+
+        // The system header's part of that inset still covers the view: the bar starts below it.
+        c.insetTop = 50;
+        c.headerInset = 50;
+        c.barTop = 10;
+        scroll.configure(c);
+        checkTrack("inset below a header", scroll, 100, 740);
     }
 
     /** Checks where insetBars maps the platform's track from..to, in viewport pixels. */

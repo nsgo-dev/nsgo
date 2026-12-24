@@ -33,7 +33,11 @@ type ScrollBehavior struct {
 	ContentInset Edges
 	// ScrollbarInset keeps the scroll bar this far from each edge, clear
 	// of bars floating over the content, which still scrolls under them
-	// (UIKit's scrollIndicatorInsets). Negative values count as 0.
+	// (UIKit's scrollIndicatorInsets). Negative values count as 0. On iOS
+	// it adds to the safe area, the system header and the keyboard, which
+	// the bar keeps clear of by itself: over ui.TabShell's floating bar
+	// give what ui.TabBarInset reaches past core.Insets. Android's bar
+	// keeps clear of the header and the keyboard, not of the safe area.
 	ScrollbarInset Edges
 	// FadingEdge fades the scroll view's content (never its indicator or
 	// built-in scroll bar) at the start and end of its scroll axis when

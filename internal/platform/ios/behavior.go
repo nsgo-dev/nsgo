@@ -153,6 +153,7 @@ func behaviorMethods() []objc.MethodDef {
 		{Cmd: selRefreshed, Fn: scrollRefreshed},
 		{Cmd: selDismissKeyboard, Fn: dismissKeyboardTap},
 		{Cmd: selScrollPanned, Fn: scrollPanned},
+		{Cmd: sel("safeAreaInsetsDidChange"), Fn: scrollSafeAreaChanged},
 		{Cmd: sel("gestureRecognizer:shouldReceiveTouch:"), Fn: scrollTapReceives},
 	}
 }
@@ -256,11 +257,15 @@ func (v *view) setInset(in driver.Edges) {
 	}
 }
 
-// setBarInset keeps the scroll indicators within the behavior's
-// ScrollbarInset, and above the keyboard.
+// setBarInset keeps the scroll indicators clear of the system's header and
+// the keyboard, and within the behavior's ScrollbarInset past those. UIKit
+// adds the safe area to these insets by itself, whatever the content's
+// inset behavior, so only what reaches past it goes in here.
 func (v *view) setBarInset() {
 	bar := v.sc.config.Behavior.BarInset()
-	in := edgeInsets{Top: float64(bar.Top), Left: float64(bar.Left), Bottom: float64(bar.Bottom + v.sc.keyboard), Right: float64(bar.Right)}
+	safe := objc.Send[edgeInsets](v.native, sel("safeAreaInsets"))
+	in := edgeInsets{Top: indicatorInset(bar.Top, v.headerOver(), safe.Top), Left: float64(bar.Left),
+		Bottom: indicatorInset(bar.Bottom, v.sc.keyboard, safe.Bottom), Right: float64(bar.Right)}
 	v.native.Send(sel("setVerticalScrollIndicatorInsets:"), in)
 	v.native.Send(sel("setHorizontalScrollIndicatorInsets:"), in)
 }
@@ -708,6 +713,15 @@ func scrollDidZoom(self objc.ID, _ objc.SEL, _ objc.ID) {
 func scrollRefreshed(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if v := scrollView(self); v != nil {
 		v.scrollEvent(driver.EventRefresh)
+	}
+}
+
+// scrollSafeAreaChanged keeps the indicators where they were over a header
+// or the keyboard, whose insets leave out the safe area.
+func scrollSafeAreaChanged(self objc.ID, cmd objc.SEL) {
+	apple.Super(self, cmd)
+	if v := scrollView(self); v != nil && (v.sc.config.HeaderInset > 0 || v.sc.keyboard > 0) {
+		v.setBarInset()
 	}
 }
 

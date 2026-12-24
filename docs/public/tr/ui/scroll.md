@@ -33,7 +33,7 @@ core.Scroll{
 - `Horizontal` yatay kaydırır.
 - `MinZoomScale` ve `MaxZoomScale` iki parmakla yakınlaştırmaya izin verir.
 - `HideIndicator` kaydırma çubuğunu gizler; `Bar` kendi çubuğunuzu çizer.
-- `Behavior.ScrollbarInset` kaydırma çubuğunu içeriğin üzerinde yüzen çubuklardan uzak tutar; içerik altlarında kaymaya devam eder.
+- `Behavior.ScrollbarInset` kaydırma çubuğunu içeriğin üzerinde yüzen çubuklardan uzak tutar; içerik altlarında kaymaya devam eder. iOS'ta çubuk güvenli alandan, gezinme başlığından ve klavyeden zaten uzak durur, bu boşluk onlara eklenir; diğer platformlarda görünümün kenarlarından sayılır.
 
 ## Yenilemek için çekme
 

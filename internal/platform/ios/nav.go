@@ -724,11 +724,7 @@ func (s *surface) layoutBar(v *view) {
 	}
 	top := s.barTop(v)
 	if onBar {
-		shown := s.barHeight(v) + st.drop
-		if searches {
-			shown += searchExpandedHeight(true, b.config.HeaderHidden, b.searchHeight)
-		}
-		st.placeBar(v, float64(top), float64(shown))
+		st.placeBar(v, float64(top), float64(s.shownBar(v)))
 	}
 	if bar := s.expandedBar(v); !b.config.HeaderHidden && bar != b.reported {
 		b.reported = bar
@@ -809,6 +805,45 @@ func (s *surface) expandedBar(v *view) driver.Points {
 	return h
 }
 
+// screenAround is the screen with a header that v is in, or nil.
+func (v *view) screenAround() *view {
+	for n := v.native.Send(selSuperview); n != 0; n = n.Send(selSuperview) {
+		if up := views[n]; up != nil && up.bar != nil {
+			return up
+		}
+	}
+	return nil
+}
+
+// headerOver is how far the system header covers the top of scroll view v
+// now: less than its HeaderInset, which keeps the room of an expanded
+// header, while the large title or the search bar is collapsed.
+func (v *view) headerOver() driver.Points {
+	over := v.sc.config.HeaderInset
+	if over <= 0 {
+		return 0
+	}
+	screen := v.screenAround()
+	if screen == nil {
+		return over
+	}
+	return max(over-max(v.surface.expandedBar(screen)-v.surface.shownBar(screen), 0), 0)
+}
+
+// shownBar is expandedBar with the large title and the search bar as they
+// are now, collapsed or not.
+func (s *surface) shownBar(v *view) driver.Points {
+	b := v.bar
+	h := s.barHeight(v)
+	if b.searchBar != 0 && !b.searchCollapsed {
+		h += searchExpandedHeight(true, b.config.HeaderHidden, b.searchHeight)
+	}
+	if b.stack != nil {
+		h += b.stack.drop
+	}
+	return h
+}
+
 // barHeight is screen v's navigation bar's own height now (excluding the
 // search bar placed beneath it), barTop how much of the status bar is above it.
 func (s *surface) barHeight(v *view) driver.Points {
@@ -836,13 +871,7 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 	if sv.sc == nil || sv.sc.config.HeaderInset <= 0 {
 		return
 	}
-	var screen *view
-	for n := sv.native.Send(selSuperview); n != 0; n = n.Send(selSuperview) {
-		if v := views[n]; v != nil && v.bar != nil {
-			screen = v
-			break
-		}
-	}
+	screen := sv.screenAround()
 	// An Apple TV has no large titles or header search bars to collapse.
 	if screen == nil || onTV() {
 		return
@@ -879,6 +908,7 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 			st.bar.Send(sel("sizeToFit"))
 			st.nav.Send(sel("view")).Send(sel("layoutIfNeeded"))
 		}
+		sv.setBarInset()
 	})
 	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.25, animations)
 	animations.Release()

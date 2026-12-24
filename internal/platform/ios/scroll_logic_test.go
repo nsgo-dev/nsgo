@@ -1,6 +1,10 @@
 package ios
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 func TestPanYieldsToAncestor(t *testing.T) {
 	type limits struct{ offset, start, end float64 }
@@ -43,5 +47,25 @@ func TestPanYieldsToAncestor(t *testing.T) {
 				t.Errorf("yields to ancestor = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestIndicatorInset(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		app, covered driver.Points
+		safe, want   float64
+	}{
+		{name: "UIKit adds the safe area", safe: 34},
+		{name: "the app's comes on top of it", app: 20, safe: 34, want: 20},
+		{name: "a header reaches past the status bar", covered: 116, safe: 62, want: 54},
+		{name: "a header UIKit counts in the safe area", covered: 116, safe: 116},
+		{name: "the keyboard covers the home indicator", app: 8, covered: 329, safe: 34, want: 303},
+		{name: "away from the safe area", covered: 329, want: 329},
+		{name: "a keyboard over less than the safe area", covered: 10, safe: 34},
+	} {
+		if got := indicatorInset(tc.app, tc.covered, tc.safe); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
