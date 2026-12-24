@@ -1203,6 +1203,10 @@ final class Scrolling {
         // The fingers' spread at the last event, and where a pinch starts from.
         private float lastSpan, pinchFrom;
         private boolean dragging, pinching, momentum, tapping, ownDown;
+        /** The eased zoom or scroll running, until a touch, a scroll or another zoom takes over. */
+        private Runnable motion;
+        // Pixels a ScrollBy moved the view while it eased.
+        private int carryX, carryY;
         private final InheritedBackdrop backdrop = new InheritedBackdrop();
         private final FadingDrawer fader = new FadingDrawer();
 
@@ -1289,7 +1293,19 @@ final class Scrolling {
             host.scrolled(offsetX(), offsetY(), zoom);
         }
 
+        private boolean moving() {
+            return motion != null || momentum || !flinger.isFinished();
+        }
+
+        /** Stops a fling, an eased zoom or an eased scroll where it is. */
+        private void stop() {
+            flinger.forceFinished(true);
+            motion = null;
+            endMomentum();
+        }
+
         void zoomTo(float z, boolean hasCenter, float x, float y, boolean animated) {
+            stop();
             final float target = limit(z, false);
             final float fx = getWidth() / 2f, fy = getHeight() / 2f;
             final float cx = hasCenter ? x * density : (getScrollX() + fx - originX()) / zoom;
@@ -1301,15 +1317,18 @@ final class Scrolling {
             final float z0 = zoom;
             final float x0 = (getScrollX() + fx - originX()) / zoom, y0 = (getScrollY() + fy - originY()) / zoom;
             final long start = SystemClock.uptimeMillis();
-            postOnAnimation(new Runnable() {
+            motion = new Runnable() {
                 @Override
                 public void run() {
+                    if (motion != this) return;
                     float t = Math.min((SystemClock.uptimeMillis() - start) / 250f, 1);
                     float k = 1 - (1 - t) * (1 - t) * (1 - t);
                     zoomCentered(z0 + (target - z0) * k, x0 + (cx - x0) * k, y0 + (cy - y0) * k);
                     if (t < 1) postOnAnimation(this);
+                    else motion = null;
                 }
-            });
+            };
+            postOnAnimation(motion);
         }
 
         /** Zooms to z with content point cx, cy (pixels, unzoomed) in the middle. */
@@ -1346,7 +1365,7 @@ final class Scrolling {
             boolean gliding = false;
             if (action == MotionEvent.ACTION_DOWN) {
                 ownDown = false;
-                gliding = !flinger.isFinished() || momentum;
+                gliding = moving();
                 tapping = !config.noScroll && !gliding;
                 downX = e.getX();
                 downY = e.getY();
@@ -1380,10 +1399,9 @@ final class Scrolling {
                 case MotionEvent.ACTION_DOWN:
                     downX = lastX = e.getX();
                     downY = lastY = e.getY();
-                    // A touch that brakes a fling is the view's, as in VScroll and HScroll: the child under the finger never sees it, so lifting presses nothing and moving pans the view.
-                    if (!flinger.isFinished() || momentum) {
-                        flinger.forceFinished(true);
-                        endMomentum();
+                    // A touch that brakes a fling, a zoom or an eased scroll is the view's, as in VScroll and HScroll: the child under the finger never sees it, so lifting presses nothing and moving pans the view.
+                    if (moving()) {
+                        stop();
                         return true;
                     }
                     nest();
@@ -1496,7 +1514,8 @@ final class Scrolling {
                     if (dragging) {
                         dragging = false;
                         event(Protocol.EVENT_SCROLL_DRAG_END);
-                        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                        // A pinch let go past the zoom limits eases back to them instead.
+                        if (e.getActionMasked() == MotionEvent.ACTION_UP && motion == null) {
                             flinger.fling(getScrollX(), getScrollY(), -Math.round(vx), -Math.round(vy), 0, maxX(), 0, maxY());
                         }
                         if (!flinger.isFinished()) {
@@ -1569,9 +1588,33 @@ final class Scrolling {
         @Override
         public void scrollToPoints(float x, float y, boolean animated) {
             host.scrollApplied(1);
-            int beforeX = getScrollX(), beforeY = getScrollY();
-            moveTo(Math.round((x + config.insetLeft) * density), Math.round((y + config.insetTop) * density));
-            if (getScrollX() != beforeX || getScrollY() != beforeY) {
+            stop();
+            final int fromX = getScrollX(), fromY = getScrollY();
+            final int toX = Math.min(Math.max(Math.round((x + config.insetLeft) * density), 0), maxX());
+            final int toY = Math.min(Math.max(Math.round((y + config.insetTop) * density), 0), maxY());
+            if (animated) {
+                final long start = SystemClock.uptimeMillis();
+                carryX = carryY = 0;
+                motion = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (motion != this) return;
+                        float t = Math.min((SystemClock.uptimeMillis() - start) / (float) ANIMATION, 1);
+                        float k = 1 - (1 - t) * (1 - t) * (1 - t);
+                        moveTo(Math.round(fromX + carryX + (toX - fromX) * k), Math.round(fromY + carryY + (toY - fromY) * k));
+                        if (t < 1) {
+                            postOnAnimation(this);
+                            return;
+                        }
+                        motion = null;
+                        event(Protocol.EVENT_SCROLL_END);
+                    }
+                };
+                postOnAnimation(motion);
+                return;
+            }
+            moveTo(toX, toY);
+            if (getScrollX() != fromX || getScrollY() != fromY) {
                 event(Protocol.EVENT_SCROLL_END);
             }
         }
@@ -1579,6 +1622,8 @@ final class Scrolling {
         @Override
         public void scrollByPoints(float dx, float dy) {
             host.scrollApplied(1);
+            carryX += Math.round(dx * density);
+            carryY += Math.round(dy * density);
             moveTo(getScrollX() + Math.round(dx * density), getScrollY() + Math.round(dy * density));
         }
 

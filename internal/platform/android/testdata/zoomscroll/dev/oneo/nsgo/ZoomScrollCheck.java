@@ -1,6 +1,7 @@
 package dev.oneo.nsgo;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -46,6 +47,13 @@ public final class ZoomScrollCheck {
     static final class Recorder implements Scrolling.Host {
         final List<Integer> events = new ArrayList<>();
         float zoom = 1;
+        /** Touches forwarded as the scroll view's own, which press it unless they scrolled. */
+        int touches;
+
+        @Override
+        public void scrollTouch(MotionEvent e, boolean scrolled) {
+            touches++;
+        }
 
         @Override
         public void scrollEvent(int kind, float x, float y, float zoom) {
@@ -89,6 +97,7 @@ public final class ZoomScrollCheck {
 
     public static void main(String[] args) {
         imageBoundsAndCancelledDrag();
+        easedMovesYield();
         Context ctx = new Context();
         FrameLayout parent = new FrameLayout(ctx);
         Recorder host = new Recorder();
@@ -286,5 +295,71 @@ public final class ZoomScrollCheck {
         int y = scroll.getScrollY();
         for (int i = 0; i < 12; i++) scroll.computeScroll();
         check(scroll.getScrollY() == y && count(host.events, Protocol.EVENT_MOMENTUM_START) == 0, "a cancelled drag started a fling");
+    }
+
+    /** An animated ScrollTo and zoom take their time, and a finger or a ScrollTo takes over from what moves the view. */
+    static void easedMovesYield() {
+        Context ctx = new Context();
+        Recorder host = new Recorder();
+        View content = new View(ctx);
+        content.setSize(1000, 4000);
+        Scrolling.ZoomScroll scroll = new Scrolling.ZoomScroll(ctx, host, 1f, content);
+        scroll.addView(content);
+        scroll.setSize(300, 400);
+        Scrolling.Config config = new Scrolling.Config();
+        config.minZoom = config.zoom = 1;
+        config.maxZoom = 3;
+        scroll.configure(config);
+        host.events.clear();
+
+        SystemClock.now = 1000;
+        scroll.scrollToPoints(0, 9000, true);
+        check(scroll.getScrollY() == 0, "an animated ScrollTo was at " + scroll.getScrollY() + " at once");
+        SystemClock.now = 1100;
+        scroll.stepAnimation();
+        int part = scroll.getScrollY();
+        check(part > 0 && part < 3600, "a third into the animation the view is at " + part);
+        // Content that grows above goes along.
+        scroll.scrollByPoints(0, -100);
+        scroll.stepAnimation();
+        check(scroll.getScrollY() == part - 100, "a ScrollBy on the way left the view at " + scroll.getScrollY());
+        SystemClock.now = 1300;
+        scroll.stepAnimation();
+        check(scroll.getScrollY() == 3500 && !scroll.hasPendingAnimation(), "the ScrollTo rests at " + scroll.getScrollY());
+        check(count(host.events, Protocol.EVENT_SCROLL_END) == 1, "the ScrollTo reported " + host.events);
+
+        scroll.scrollToPoints(0, 0, false);
+        fling(scroll, 2000);
+        scroll.computeScroll();
+        host.events.clear();
+        scroll.scrollToPoints(0, 3000, false);
+        for (int i = 0; i < 12; i++) scroll.computeScroll();
+        check(scroll.getScrollY() == 3000, "the fling took the view from 3000 to " + scroll.getScrollY());
+        check(count(host.events, Protocol.EVENT_MOMENTUM_END) == 1, "the stopped fling reported " + host.events);
+
+        SystemClock.now = 3000;
+        host.touches = 0;
+        scroll.zoomTo(3, false, 0, 0, true);
+        SystemClock.now = 3050;
+        scroll.stepAnimation();
+        float zoom = host.zoom;
+        check(zoom > 1 && zoom < 3, "an animated zoom is at " + zoom);
+        scroll.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 100, 300, 3060));
+        SystemClock.now = 3300;
+        scroll.stepAnimation();
+        check(host.zoom == zoom, "the zoom went on to " + host.zoom + " under a finger");
+        scroll.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 100, 300, 3310));
+        check(host.touches == 0, "the touch that stopped the zoom was forwarded as a press");
+
+        SystemClock.now = 4000;
+        scroll.scrollToPoints(0, 0, true);
+        SystemClock.now = 4050;
+        scroll.stepAnimation();
+        scroll.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 100, 300, 4060));
+        scroll.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 100, 300, 4080));
+        check(host.touches == 0, "the touch that stopped the ScrollTo was forwarded as a press");
+        scroll.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 100, 300, 5000));
+        scroll.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 100, 300, 5020));
+        check(host.touches == 2, "a tap at rest forwarded " + host.touches + " touches, want its down and up");
     }
 }
