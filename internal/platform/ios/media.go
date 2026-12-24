@@ -492,8 +492,10 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	if v.decorFades {
 		drawn.Transition = decorFade
 	}
-	if drawn.Animation.Active() && v.surface != nil && v.surface.motionReduced() {
-		drawn.Animation = driver.KeyframeAnimation{}
+	reduced := v.surface != nil && v.surface.motionReduced()
+	drawn.Animation = v.keyframeGate.Pass(drawn.Animation, reduced)
+	if reduced {
+		drawn.Transition = driver.Transition{}
 	}
 	v.followScale(&drawn)
 	// A view created by an earlier batch shows the default style.

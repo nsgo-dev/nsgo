@@ -92,15 +92,16 @@ func (s *surface) redrawGradients(v *view) {
 	}
 }
 
-// setKeyframes runs v's keyframe animation with the Web Animations API,
-// on the individual transform properties and an additive opacity, so it
-// goes on top of the view's own transform and opacity.
+// setKeyframes runs v's keyframe animation with the Web Animations API, on the individual transform properties and an additive opacity, so it goes on top of the view's own transform and opacity. A new opacity of the view leaves the animation where it is.
 func (s *surface) setKeyframes(v *view, a driver.KeyframeAnimation) {
-	if s.motionReduced() {
-		a = driver.KeyframeAnimation{}
-	}
+	a = v.keyframeGate.Pass(a, s.motionReduced())
 	baseOpacity := v.viewStyle().Opacity
-	if a.Equal(v.keyframes) && (!a.Active() || baseOpacity == v.keyframeOpacity) {
+	d, frames := a.Cycle()
+	if a.Equal(v.keyframes) {
+		if len(v.running) > 0 && baseOpacity != v.keyframeOpacity {
+			v.keyframeOpacity = baseOpacity
+			v.running[1].Get("effect").Call("setKeyframes", keyframeFades(frames, baseOpacity))
+		}
 		return
 	}
 	v.keyframes = a
@@ -110,7 +111,6 @@ func (s *surface) setKeyframes(v *view, a driver.KeyframeAnimation) {
 	}
 	clear(v.running)
 	v.running = v.running[:0]
-	d, frames := a.Cycle()
 	if d <= 0 {
 		return
 	}
@@ -120,21 +120,33 @@ func (s *surface) setKeyframes(v *view, a driver.KeyframeAnimation) {
 	}
 	timing := map[string]any{"duration": float64(d) / 1e6, "delay": float64(a.Delay) / 1e6, "iterations": iterations,
 		"fill": keyframeFill(a.Fill)}
-	var moves, fades []any
+	var moves []any
 	for _, k := range frames {
-		ease := "linear"
-		if c := k.Easing; c != (driver.Curve{}) {
-			ease = fmt.Sprintf("cubic-bezier(%g, %g, %g, %g)", c.X1, c.Y1, c.X2, c.Y2)
-		}
-		moves = append(moves, map[string]any{"offset": k.Offset, "easing": ease,
+		moves = append(moves, map[string]any{"offset": k.Offset, "easing": keyframeEasing(k),
 			"rotate": fmt.Sprintf("%gdeg", k.Rotate), "scale": fmt.Sprint(k.Scale),
 			"translate": fmt.Sprintf("%g%% %g%%", k.TranslateX*100, k.TranslateY*100)})
-		fades = append(fades, map[string]any{"offset": k.Offset, "easing": ease, "opacity": baseOpacity * (k.Opacity - 1)})
 	}
 	v.running = append(v.running, v.el.Call("animate", moves, timing))
 	fade := map[string]any{"composite": "add"}
 	maps.Copy(fade, timing)
-	v.running = append(v.running, v.el.Call("animate", fades, fade))
+	v.running = append(v.running, v.el.Call("animate", keyframeFades(frames, baseOpacity), fade))
+}
+
+// keyframeFades is the additive opacity of frames over a view of opacity base.
+func keyframeFades(frames []driver.Keyframe, base float32) []any {
+	var fades []any
+	for _, k := range frames {
+		fades = append(fades, map[string]any{"offset": k.Offset, "easing": keyframeEasing(k), "opacity": base * (k.Opacity - 1)})
+	}
+	return fades
+}
+
+func keyframeEasing(k driver.Keyframe) string {
+	c := k.Easing
+	if c == (driver.Curve{}) {
+		return "linear"
+	}
+	return fmt.Sprintf("cubic-bezier(%g, %g, %g, %g)", c.X1, c.Y1, c.X2, c.Y2)
 }
 
 // keyframeFill is the Web Animations fill f names.
@@ -156,6 +168,6 @@ func (v *view) stopKeyframes() {
 		anim.Call("cancel")
 	}
 	v.running = nil
-	v.keyframes = driver.KeyframeAnimation{}
+	v.keyframes, v.keyframeGate = driver.KeyframeAnimation{}, driver.KeyframeGate{}
 	v.keyframeOpacity = 0
 }

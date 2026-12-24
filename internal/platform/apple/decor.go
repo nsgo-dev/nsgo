@@ -71,11 +71,12 @@ type decor struct {
 	// (layoutFilters), which a style without them takes off.
 	filtered bool
 	// keyframes is the animation the layer runs, made for a box of
-	// keyframedAt and base opacity keyframedOpacity.
+	// keyframedAt and base opacity keyframedOpacity, begun at keyframedSince on Core Animation's clock.
 	keyframes        driver.KeyframeAnimation
 	keyframed        bool
 	keyframedAt      CGSize
 	keyframedOpacity float32
+	keyframedSince   float64
 	// at is the bounds origin the layers sit at: a scroll view's is its
 	// offset, and the layers stay with the box, not the content.
 	at CGPoint
@@ -327,8 +328,7 @@ func (d *decor) layout(layer objc.ID) {
 	})
 	if d.keyframed && d.keyframedAt != b.Size {
 		// Its steps turn around the center of the old size.
-		d.keyframed = false
-		d.setKeyframes(layer, d.keyframes)
+		d.remakeKeyframes(layer)
 	}
 }
 
@@ -1027,10 +1027,29 @@ func toCA(m driver.Matrix3D) transform3D {
 // transform and its opacity, so it goes on top of them. The transform's
 // steps turn and scale around the center, wherever the anchor point is.
 func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
-	if a.Equal(d.keyframes) && (d.keyframed && d.keyframedOpacity == d.vs.Opacity || !a.Active()) {
+	if a.Equal(d.keyframes) {
+		if d.keyframed && d.keyframedOpacity != d.vs.Opacity {
+			d.remakeKeyframes(layer)
+		}
 		return
 	}
 	d.keyframes = a
+	d.keyframedSince = caCurrentMediaTime()
+	d.addKeyframes(layer, false)
+}
+
+// remakeKeyframes makes the layer's keyframe animation again for its present size and opacity, where it was in time. One that ended stays ended, at its last step when it fills forwards.
+func (d *decor) remakeKeyframes(layer objc.ID) {
+	if total := d.keyframes.TotalDuration(); total > 0 && !d.keyframes.Fill.Forwards() && caCurrentMediaTime()-d.keyframedSince >= total.Seconds() {
+		d.keyframed = false
+		return
+	}
+	d.addKeyframes(layer, true)
+}
+
+// addKeyframes replaces the layer's keyframe animation with d.keyframes, begun at d.keyframedSince when resumed and with this frame otherwise.
+func (d *decor) addKeyframes(layer objc.ID, resumed bool) {
+	a := d.keyframes
 	for _, k := range []string{"transform", "opacity"} {
 		layer.Send(selRemoveAnimation, NSString("nsgo.kf."+k))
 	}
@@ -1081,8 +1100,8 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 		anim.Send(sel("setRepeatCount:"), repeat)
 		anim.Send(sel("setRemovedOnCompletion:"), a.Iterations > 0 && !a.Fill.Forwards())
 		anim.Send(sel("setFillMode:"), NSString(caFillMode(a.Fill)))
-		if a.Delay > 0 {
-			anim.Send(sel("setBeginTime:"), caCurrentMediaTime()+a.Delay.Seconds())
+		if a.Delay != 0 || resumed {
+			anim.Send(sel("setBeginTime:"), d.keyframedSince+a.Delay.Seconds())
 		}
 		layer.Send(selAddAnimation, anim, NSString("nsgo.kf."+kv.key))
 	}

@@ -787,7 +787,11 @@ func (w *window) updateEnvironment() {
 	}
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
 	selectionLookChanged := env.AccentColor != w.env.AccentColor || env.Dark != w.env.Dark
+	wasReduced := w.motionReduced()
 	w.env = env
+	if w.motionReduced() != wasReduced {
+		w.reviseKeyframes()
+	}
 	if selectionLookChanged {
 		for _, v := range w.selected {
 			if !v.deleted && v.widget != 0 {

@@ -276,8 +276,18 @@ func (s *surface) applyEnvChange(env driver.Environment) {
 	}
 	repaint := env.PixelRatio != s.env.PixelRatio
 	darkChanged := env.Dark != s.env.Dark
+	wasReduced := s.motionReduced()
 	s.env = env
+	motionChanged := s.motionReduced() != wasReduced
 	for _, v := range s.views {
+		if motionChanged && v != nil {
+			if vs := v.viewStyle(); vs.Animation.Active() {
+				s.setKeyframes(v, vs.Animation)
+			}
+			if v.viewStyle().Transition.Duration > 0 {
+				s.setLook(v)
+			}
+		}
 		if repaint && v != nil && v.kind == driver.KindCanvas {
 			if ch := canvases.Load(); ch != nil {
 				ch.paint(s, v)

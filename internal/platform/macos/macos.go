@@ -184,7 +184,9 @@ type view struct {
 	// the default style before. born is the batch that created it, whose
 	// style shows at once.
 	drawn *driver.ViewStyle
-	born  uint64
+	// keyframeGate holds the view's keyframes back under reduced motion.
+	keyframeGate driver.KeyframeGate
+	born         uint64
 
 	component     driver.NativeComponent // a native view's
 	componentView objc.ID
@@ -2014,7 +2016,11 @@ func (s *surface) refresh() {
 		darkChanged := env.Dark != s.env.Dark
 		redock := s.dock.Edge != driver.WindowPlaceDefault && !slices.Equal(env.Displays, s.env.Displays)
 		lifecycleChanged := env.Lifecycle != s.env.Lifecycle
+		wasReduced := s.motionReduced()
 		s.env = env
+		if s.motionReduced() != wasReduced {
+			s.reviseKeyframes()
+		}
 		s.engine.SetEnvironment(env)
 		if lifecycleChanged && env.Lifecycle == driver.LifecycleActive && s.tracksAppActivation() {
 			// Overlays shown in the background waited for their panels.
@@ -5707,6 +5713,15 @@ func (s *surface) schedulePresent(seq uint64) {
 	tx.Send(sel("setCompletionBlock:"), block)
 	tx.Send(sel("commit"))
 	block.Release()
+}
+
+// reviseKeyframes stops or resumes the views' keyframes after reduced motion changed.
+func (s *surface) reviseKeyframes() {
+	for _, v := range s.views {
+		if v != nil && v.viewStyle().Animation.Active() {
+			v.restyleWith(false)
+		}
+	}
 }
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.

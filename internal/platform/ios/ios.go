@@ -196,9 +196,11 @@ type view struct {
 	// drawn is the style its layer was last drawn with, once styled, and
 	// the default style before. born is the batch that created it, whose
 	// style shows at once.
-	drawn  *driver.ViewStyle
-	styled bool
-	born   uint64
+	drawn *driver.ViewStyle
+	// keyframeGate holds the view's keyframes back under reduced motion.
+	keyframeGate driver.KeyframeGate
+	styled       bool
+	born         uint64
 
 	component driver.NativeComponent // a native view's
 	// componentView is the component's view, which fills the box: views
@@ -1509,7 +1511,11 @@ func (s *surface) refresh() {
 	if !s.envSet || !env.Equal(s.env) {
 		darkChanged := env.Dark != s.env.Dark
 		rescale := env.PixelRatio != s.env.PixelRatio
+		wasReduced := s.motionReduced()
 		s.env = env
+		if s.motionReduced() != wasReduced {
+			s.reviseKeyframes()
+		}
 		s.envSet = true
 		s.engine.SetEnvironment(env)
 		if rescale {
@@ -3665,6 +3671,15 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 	v.surface.revisit()
 	v.surface.followLargeTitle(v, offset.Y)
 	v.scrollEvent(driver.EventScroll)
+}
+
+// reviseKeyframes stops or resumes the views' keyframes after reduced motion changed.
+func (s *surface) reviseKeyframes() {
+	for _, v := range s.views {
+		if v != nil && v.viewStyle().Animation.Active() {
+			v.restyleWith(false)
+		}
+	}
 }
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.

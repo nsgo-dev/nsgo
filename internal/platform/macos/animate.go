@@ -636,9 +636,13 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		drawn.Background = 0
 		vs = &drawn
 	}
-	if vs.Animation.Active() && v.surface != nil && v.surface.motionReduced() {
+	reduced := v.surface != nil && v.surface.motionReduced()
+	if kf := v.keyframeGate.Pass(vs.Animation, reduced); kf.Active() != vs.Animation.Active() || reduced && vs.Transition.Duration > 0 {
 		drawn := *vs
-		drawn.Animation = driver.KeyframeAnimation{}
+		drawn.Animation = kf
+		if reduced {
+			drawn.Transition = driver.Transition{}
+		}
 		vs = &drawn
 	}
 	v.followScale(vs)

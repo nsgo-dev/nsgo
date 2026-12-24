@@ -663,7 +663,11 @@ func (w *window) updateEnvironment() {
 	dark := w.shownDark()
 	accentChanged := env.AccentColor != w.env.AccentColor
 	redock := w.dock.Edge != driver.WindowPlaceDefault && w.visible && !slices.Equal(env.Displays, w.env.Displays)
+	wasReduced := w.motionReduced()
 	w.env = env
+	if w.motionReduced() != wasReduced {
+		w.reviseKeyframes()
+	}
 	if accentChanged {
 		for _, v := range w.selected {
 			if !v.deleted && v.selEnd > v.selStart {

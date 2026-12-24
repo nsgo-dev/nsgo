@@ -406,6 +406,7 @@ type view struct {
 	// keyframes is the keyframe animation the Web Animations in running
 	// play, scaled to keyframeOpacity.
 	keyframes       driver.KeyframeAnimation
+	keyframeGate    driver.KeyframeGate
 	keyframeOpacity float32
 	running         []js.Value
 	animated        driver.AnimatedValues
@@ -2636,6 +2637,11 @@ func (s *surface) setViewStyle(v *view, vs *driver.ViewStyle) {
 func (s *surface) setLook(v *view) {
 	c := s.css[:0]
 	vs := v.viewStyle()
+	if vs.Transition.Duration > 0 && s.motionReduced() {
+		still := *vs
+		still.Transition = driver.Transition{}
+		vs = &still
+	}
 	viewCSS(&c, vs, v.size, v.kind, v.glassActive, s.shownDark())
 	s.setClass(v.el, &v.look, c)
 	s.css = c

@@ -571,6 +571,30 @@ func (f KeyframeFill) Backwards() bool { return f == FillBackwards || f == FillB
 // Active reports whether a runs a keyframe animation.
 func (a KeyframeAnimation) Active() bool { return a.Keyframes.Active() }
 
+// KeyframeGate stops a view's keyframes under reduced motion for backends whose animations the platform runs: when the setting turns off again an endless one resumes, and a finite one is over, at what its fill holds then, instead of playing late.
+type KeyframeGate struct{ skipped KeyframeAnimation }
+
+// Pass returns the keyframes to run for a style's a, inactive when there are none now.
+func (g *KeyframeGate) Pass(a KeyframeAnimation, reduced bool) KeyframeAnimation {
+	switch {
+	case !a.Active():
+		g.skipped = KeyframeAnimation{}
+	case reduced:
+		g.skipped = a
+		return KeyframeAnimation{}
+	case a.Iterations > 0 && a.Equal(g.skipped):
+		if a.Fill.Forwards() {
+			// Begun so long ago that it has ended.
+			a.Delay = -a.TotalDuration()
+			return a
+		}
+		return KeyframeAnimation{}
+	default:
+		g.skipped = KeyframeAnimation{}
+	}
+	return a
+}
+
 // TotalDuration returns the total duration of a finite keyframe animation
 // (delay plus iterations times cycle duration), or 0 when a is inactive or
 // repeats forever (Iterations <= 0).

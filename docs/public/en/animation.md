@@ -109,7 +109,7 @@ core.View{Style: core.Style{Animation: core.KeyframeAnimation{
 }}}
 ```
 
-Each `KeyframeStep` animates `Opacity` (`core.Alpha`, unset is `1`), `Scale` (unset is `1`), `Rotate` (degrees), `TranslateX` (fraction of width) and `TranslateY` (fraction of height), with an optional per-step `Easing` that overrides `KeyframeAnimation.Easing`. Under reduced motion, keyframe animations do not run.
+Each `KeyframeStep` animates `Opacity` (`core.Alpha`, unset is `1`), `Scale` (unset is `1`), `Rotate` (degrees), `TranslateX` (fraction of width) and `TranslateY` (fraction of height), with an optional per-step `Easing` that overrides `KeyframeAnimation.Easing`. Under reduced motion, keyframe animations do not run; endless ones resume when the setting turns off.
 
 A one-shot animation shows the view's own style during `Delay` and after its last iteration. `Fill` changes that as CSS's `animation-fill-mode` does: `core.FillForwards` keeps the last step, `core.FillBackwards` shows the first step during `Delay`, and `core.FillBoth` does both.
 

@@ -344,20 +344,14 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	// The first style shows at once, unless the view was created by an
 	// earlier batch: then it changes from the default style.
 	styled := v.styled || v.born != w.batch
+	restart := false
 	if !s.Animation.Equal(v.viewStyle().Animation) || !styled {
-		v.keyframeStart = time.Now()
-		if s.Animation.Active() && !w.motionReduced() {
-			if s.Animation.Iterations <= 0 && !w.viewVisible(v.id) {
-				w.parkHiddenKeyframe(v)
-			} else {
-				delete(w.hiddenKeyframes, v)
-				w.animate(v)
-			}
-		} else {
-			delete(w.hiddenKeyframes, v)
-		}
+		v.keyframeStart, restart = time.Now(), true
 	}
 	v.style, v.styled, v.transition = s, true, nil
+	if restart {
+		w.startKeyframes(v)
+	}
 	t := s.Transition
 	if !styled || t.Duration <= 0 || w.motionReduced() {
 		return
@@ -374,6 +368,30 @@ func (w *window) setStyle(v *view, s *driver.ViewStyle) {
 	v.transition = &transition{from: from, to: *s, created: now, start: now.Add(t.Delay), firstFrame: true, duration: t.Duration,
 		curve: t.Easing, props: props, shown: first}
 	w.animate(v)
+}
+
+// startKeyframes ticks v's keyframes, or parks endless ones while v is out of view.
+func (w *window) startKeyframes(v *view) {
+	a := v.viewStyle().Animation
+	switch {
+	case !a.Active() || w.motionReduced():
+		delete(w.hiddenKeyframes, v)
+	case a.Iterations <= 0 && !w.viewVisible(v.id):
+		w.parkHiddenKeyframe(v)
+	default:
+		delete(w.hiddenKeyframes, v)
+		w.animate(v)
+	}
+}
+
+// reviseKeyframes stops or resumes the views' keyframes after reduced motion changed.
+func (w *window) reviseKeyframes() {
+	for _, v := range w.views {
+		if v != nil && !v.deleted && v.viewStyle().Animation.Active() {
+			w.startKeyframes(v)
+			w.redrawView(v)
+		}
+	}
 }
 
 // scrollAnimated scrolls v to offset over a moment, or at once when the
