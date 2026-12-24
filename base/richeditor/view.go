@@ -305,6 +305,9 @@ type block struct {
 	decoClass *core.Signal[string]
 	// carried is true while a drag carries it.
 	carried *core.Signal[bool]
+	// lead marks a drag preview's copy of a carried block, without the
+	// margin that spaces the original in the document.
+	lead bool
 	// open is a fold's state, and marker its button; nil for other types.
 	open   *core.Signal[bool]
 	marker *core.Ref
@@ -1678,6 +1681,9 @@ func (v *rv) nodeLook(b *block, s *Styles) (core.Style, string) {
 	}
 	if dc := b.decoClass.Get(); dc != "" {
 		class = append(class, dc)
+	}
+	if b.lead {
+		st.Margin = core.Edges{}
 	}
 	if v.nodeSelected(b) {
 		st = st.Merge(s.SelectedNode)

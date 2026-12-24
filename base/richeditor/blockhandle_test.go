@@ -92,6 +92,8 @@ func TestHandleDragsLive(t *testing.T) {
 	const doc = "<p>on‸e</p><p>two</p><p>three</p>"
 	s := foldSession(t, doc)
 	app := startHandle(t, s, handleDesktop)
+	// The focused editor has keys of its own.
+	app.PressAt("id:rich-editor-content", driver.Point{X: 50, Y: 18})
 	was, sel := s.State().Doc, s.State().Selection
 	idle := func(when string) {
 		t.Helper()

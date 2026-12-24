@@ -2193,29 +2193,7 @@ func TestRichEditorDemoDragsBlocks(t *testing.T) {
 	below := func() bool {
 		return app.Find("id:rich-editor-content >> text:Release notes").Frame.Origin.Y > app.Find(`id:rich-editor-content >> text:"Type Markdown as you go: # and a space makes a heading, - a list, 1. a numbered one, > a quote, and @ mentions someone."`).Frame.Origin.Y
 	}
-	const handle = "role:button Drag to move the block"
-	pick := func() *nsgotest.Finger {
-		f := app.Touch(handle, core.Point{X: 7, Y: 10})
-		f.Move(core.Point{X: 7, Y: 50})
-		f.Move(core.Point{X: 7, Y: 100})
-		app.Settle()
-		if !app.Exists("id:rich-editor-drag-preview >> text:Release notes") || !app.Exists("id:rich-editor-drop-cursor") {
-			t.Fatal("the drag shows no preview or no line")
-		}
-		return f
-	}
-	f := pick()
-	app.Key("escape")
-	if app.Exists("id:rich-editor-drag-preview") {
-		t.Fatal("Escape leaves the preview")
-	}
-	f.Lift()
-	app.Press("id:rich-editor-content >> text:Release notes")
-	app.Settle()
-	if below() {
-		t.Fatal("a cancelled drag, or a press after it, moved the heading")
-	}
-	pick().Lift()
+	app.Drag("role:button Drag to move the block", core.Point{}, core.Point{Y: 40}, core.Point{Y: 90})
 	app.Settle()
 	if !below() {
 		t.Fatal("the heading did not move below the paragraph after it")
@@ -2224,6 +2202,30 @@ func TestRichEditorDemoDragsBlocks(t *testing.T) {
 	app.Settle()
 	if below() {
 		t.Fatal("undo left the heading below")
+	}
+}
+
+func TestRichEditorDemoDragsBlocksLive(t *testing.T) {
+	app := startDesktop(t)
+	open(app, "RichEditor")
+	const heading = "id:rich-editor-content >> text:Release notes"
+	app.Press(heading)
+	app.Settle()
+	was := app.Find(heading).Frame.Origin.Y
+	f := app.Touch("role:button Drag to move the block", core.Point{X: 7, Y: 10})
+	f.Move(core.Point{X: 7, Y: 50})
+	f.Move(core.Point{X: 7, Y: 100})
+	if !app.Exists("id:rich-editor-drag-preview >> text:Release notes") || !app.Exists("id:rich-editor-drop-cursor") {
+		t.Fatal("the drag shows no preview or no line")
+	}
+	app.Key("escape")
+	if app.Exists("id:rich-editor-drag-preview") {
+		t.Fatal("Escape leaves the preview")
+	}
+	f.Lift()
+	app.Press(heading)
+	if got := app.Find(heading).Frame.Origin.Y; got != was {
+		t.Fatalf("a cancelled drag, or a press after it, moved the heading to %v", got)
 	}
 }
 

@@ -492,14 +492,25 @@ func (v *rv) dragPreview() core.Node {
 	})
 }
 
-// previewBlocks are copies of the blocks d carries, each as wide as it was,
-// an item of a list with the room its marker takes before it.
+// previewBlocks are copies of the blocks d carries, wrapping where they did:
+// as wide as they were, or as their text where that is all they hold, an item
+// of a list with the room its marker takes before it.
 func (v *rv) previewBlocks(cx *core.Scope, d *blockDrag) []core.Node {
 	if len(d.blocks) == 0 {
 		return nil
 	}
 	first, _ := v.boxOf(d.blocks[0])
-	room := core.Style{Width: core.Pt(core.Points(d.width))}
+	room := core.Style{MaxWidth: core.Pt(core.Points(d.width))}
+	for _, b := range d.blocks {
+		wide := b.typ.IsLeaf() || tableRole(b.typ) != ""
+		b.nowNode.Descendants(func(n *Node, _ int, _ *Node, _ int) bool {
+			wide = wide || tableRole(n.Type) != "" || n.IsBlock() && n.IsLeaf()
+			return !wide
+		})
+		if wide {
+			room.Width = room.MaxWidth
+		}
+	}
 	if p := d.blocks[0].parent; isListType(p.typ) {
 		if r, ok := v.boxOf(p); ok {
 			left, right := core.Points(first.X-r.X), core.Points(r.X+r.Width-first.X-first.Width)
@@ -509,6 +520,7 @@ func (v *rv) previewBlocks(cx *core.Scope, d *blockDrag) []core.Node {
 	var kids []core.Node
 	for _, b := range d.blocks {
 		if c := v.copyBlock(b, b.parent, first.Y+previewHeight); c != nil {
+			c.lead = true
 			kids = append(kids, core.View{Style: room, Children: []core.Node{v.blockView(cx, c)}})
 		}
 	}
