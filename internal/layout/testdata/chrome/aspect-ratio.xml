@@ -58,7 +58,7 @@
 <test name="aspect_ratio_max_height_in_column" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="flex" flex-direction="column" align-items="flex-start">
         <div position="relative" display="block" aspect-ratio="1.5" height="300px" max-height="90px"/>
       </div>
@@ -66,7 +66,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="145" height="90">
+    <node x="0" y="0" width="145" height="400">
       <node x="0" y="0" width="135" height="90">
         <node x="0" y="0" width="135" height="90"/>
       </node>
@@ -77,7 +77,7 @@
 <test name="aspect_ratio_min_height_in_column" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="flex" flex-direction="column" align-items="flex-start">
         <div position="relative" display="block" aspect-ratio="1.5" height="60px" min-height="120px" min-width="0px"/>
       </div>
@@ -85,7 +85,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="190" height="120">
+    <node x="0" y="0" width="190" height="400">
       <node x="0" y="0" width="180" height="120">
         <node x="0" y="0" width="180" height="120"/>
       </node>
@@ -96,7 +96,7 @@
 <test name="aspect_ratio_max_height_and_width_in_column" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="flex" flex-direction="column" align-items="flex-start">
         <div position="relative" display="block" aspect-ratio="1.5" height="600px" max-height="200px" max-width="350px"/>
       </div>
@@ -104,7 +104,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="310" height="200">
+    <node x="0" y="0" width="310" height="400">
       <node x="0" y="0" width="300" height="200">
         <node x="0" y="0" width="300" height="200"/>
       </node>
@@ -172,7 +172,7 @@
 <test name="aspect_ratio_max_height_in_row" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="flex" align-items="flex-start">
         <div position="relative" display="block" aspect-ratio="1.5" height="300px" max-height="90px"/>
       </div>
@@ -180,7 +180,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="145" height="90">
+    <node x="0" y="0" width="145" height="400">
       <node x="0" y="0" width="135" height="90">
         <node x="0" y="0" width="135" height="90"/>
       </node>
@@ -191,7 +191,7 @@
 <test name="aspect_ratio_min_height_in_row" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="flex" align-items="flex-start">
         <div position="relative" display="block" aspect-ratio="1.5" height="60px" min-height="120px" min-width="0px"/>
       </div>
@@ -199,7 +199,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="190" height="120">
+    <node x="0" y="0" width="190" height="400">
       <node x="0" y="0" width="180" height="120">
         <node x="0" y="0" width="180" height="120"/>
       </node>
@@ -210,7 +210,7 @@
 <test name="aspect_ratio_max_height_and_width_in_row" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="flex" align-items="flex-start">
         <div position="relative" display="block" aspect-ratio="1.5" height="600px" max-height="200px" max-width="350px"/>
       </div>
@@ -218,7 +218,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="310" height="200">
+    <node x="0" y="0" width="310" height="400">
       <node x="0" y="0" width="300" height="200">
         <node x="0" y="0" width="300" height="200"/>
       </node>
@@ -286,7 +286,7 @@
 <test name="aspect_ratio_max_height_in_block" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="block">
         <div position="relative" display="block" aspect-ratio="1.5" height="300px" max-height="90px"/>
       </div>
@@ -294,7 +294,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="145" height="90">
+    <node x="0" y="0" width="145" height="400">
       <node x="0" y="0" width="135" height="90">
         <node x="0" y="0" width="135" height="90"/>
       </node>
@@ -305,7 +305,7 @@
 <test name="aspect_ratio_min_height_in_block" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="block">
         <div position="relative" display="block" aspect-ratio="1.5" height="60px" min-height="120px" min-width="0px"/>
       </div>
@@ -313,7 +313,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="190" height="120">
+    <node x="0" y="0" width="190" height="400">
       <node x="0" y="0" width="180" height="120">
         <node x="0" y="0" width="180" height="120"/>
       </node>
@@ -324,7 +324,7 @@
 <test name="aspect_ratio_max_height_and_width_in_block" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="block">
         <div position="relative" display="block" aspect-ratio="1.5" height="600px" max-height="200px" max-width="350px"/>
       </div>
@@ -332,7 +332,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="310" height="200">
+    <node x="0" y="0" width="310" height="400">
       <node x="0" y="0" width="300" height="200">
         <node x="0" y="0" width="300" height="200"/>
       </node>
@@ -400,7 +400,7 @@
 <test name="aspect_ratio_max_height_in_grid" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="grid" align-items="start" justify-items="start">
         <div position="relative" display="block" aspect-ratio="1.5" height="300px" max-height="90px"/>
       </div>
@@ -408,7 +408,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="145" height="90">
+    <node x="0" y="0" width="145" height="400">
       <node x="0" y="0" width="135" height="90">
         <node x="0" y="0" width="135" height="90"/>
       </node>
@@ -419,7 +419,7 @@
 <test name="aspect_ratio_min_height_in_grid" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="grid" align-items="start" justify-items="start">
         <div position="relative" display="block" aspect-ratio="1.5" height="60px" min-height="120px" min-width="0px"/>
       </div>
@@ -427,7 +427,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="190" height="120">
+    <node x="0" y="0" width="190" height="400">
       <node x="0" y="0" width="180" height="120">
         <node x="0" y="0" width="180" height="120"/>
       </node>
@@ -438,7 +438,7 @@
 <test name="aspect_ratio_max_height_and_width_in_grid" use-rounding="false">
   <viewport width="max-content" height="max-content"/>
   <input>
-    <div position="absolute" display="flex" align-items="flex-start">
+    <div position="absolute" display="flex" align-items="flex-start" height="400px">
       <div position="relative" display="grid" align-items="start" justify-items="start">
         <div position="relative" display="block" aspect-ratio="1.5" height="600px" max-height="200px" max-width="350px"/>
       </div>
@@ -446,7 +446,7 @@
     </div>
   </input>
   <expectations>
-    <node x="0" y="0" width="310" height="200">
+    <node x="0" y="0" width="310" height="400">
       <node x="0" y="0" width="300" height="200">
         <node x="0" y="0" width="300" height="200"/>
       </node>

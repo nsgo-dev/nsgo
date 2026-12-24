@@ -1025,8 +1025,8 @@ func flexItemKnownDimensionDefiniteness(c *flexConstants, it *flexItem) Size[boo
 // sizing the container under definite or min-content available space.
 func flexItemMainLength(c *flexConstants, child *flexItem) float32 {
 	paddingBorderSum := rectMainSum(rectAdd(child.padding, child.border), c.dir)
-	return fmax(fmaxOpt(child.flexBasis, child.minSize.main(c.dir))+rectMainSum(child.margin, c.dir),
-		paddingBorderSum)
+	return fmax(fclamp(child.flexBasis, child.minSize.main(c.dir), child.maxSize.main(c.dir))+
+		rectMainSum(child.margin, c.dir), paddingBorderSum)
 }
 
 // flexLongestLine is the longest line's length: its items' lengths and
