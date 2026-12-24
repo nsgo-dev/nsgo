@@ -64,11 +64,11 @@ type Popover struct {
 func (p Popover) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, p.Open, p.DefaultOpen, p.OnOpenChange, p.OnOpen, p.OnClose)
 	st.onCancel = p.OnCancel
+	anchor, panel := new(core.Ref), new(core.Ref)
+	st.focusBack(cx, anchor, panel)
 	m := newPopupMotion(cx, st.open, parts.Part{Class: p.StartingClass, Style: p.StartingStyle},
 		parts.Part{Class: p.EndingClass, Style: p.EndingStyle})
 	st.lifecycle(cx, m.shown.Get)
-	anchor, panel := new(core.Ref), new(core.Ref)
-	st.focusBack(cx, anchor, panel)
 	outside := func() { st.cancel(ReasonPressOutside, p.NoCloseOnPressOutside) }
 	around := popupBar(cx)
 	return core.Group{

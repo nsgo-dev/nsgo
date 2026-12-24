@@ -206,3 +206,85 @@ func TestAMenuGoingTakesNoKeys(t *testing.T) {
 		t.Errorf("chosen %v, want Copy once", chosen)
 	}
 }
+
+// startKeyboard starts app on a desktop, whose controls take the keyboard focus.
+func startKeyboard(t *testing.T, app func(cx *core.Scope) core.Node) *nsgotest.App {
+	t.Helper()
+	return nsgotest.Start(t, app, nsgotest.Size(400, 600), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, OS: core.OSMacOS}))
+}
+
+// A menu opened over a field that edits takes its keys from it, and the
+// field gets the focus back as the menu closes; a field inside the menu
+// keeps the keys it edits with.
+func TestMenuKeysWhileAFieldEdits(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		menu func(field core.Node, items []core.Node) core.Node
+		open func(app *nsgotest.App)
+	}{
+		{"menu", func(field core.Node, items []core.Node) core.Node {
+			return core.Group{field, base.Menu{Label: "Menu", NoCloseOnPressOutside: true, Style: core.Style{Height: core.Pt(20)}, Children: items}}
+		}, func(app *nsgotest.App) { app.Press("label:Menu") }},
+		{"context menu", func(field core.Node, items []core.Node) core.Node {
+			return base.ContextMenu{Trigger: field, Children: items}
+		}, func(app *nsgotest.App) { app.RightClick("id:field") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			row := core.Style{Height: core.Pt(30), Width: core.Pt(120)}
+			var chosen []string
+			item := func(label string) core.Node {
+				return base.MenuItem{Label: label, Style: row, OnSelect: func() { chosen = append(chosen, label) }}
+			}
+			app := startKeyboard(t, func(cx *core.Scope) core.Node {
+				return core.View{Children: []core.Node{c.menu(core.Input{TestID: "field", DefaultValue: "text", Style: row}, []core.Node{
+					item("Copy"),
+					base.Submenu{Label: "More", Style: row, Children: []core.Node{item("Sub A"), item("Sub B")}},
+					core.Input{TestID: "filter", DefaultValue: "abc", Style: row},
+				})}}
+			})
+			app.Focus("id:field")
+			c.open(app)
+			for _, s := range []struct{ key, want string }{{"down", "Copy"}, {"down", "More"}, {"right", "Sub A"}, {"down", "Sub B"}, {"left", "More"}, {"up", "Copy"}} {
+				app.Key(s.key)
+				if got := menuFocus(app); got != s.want {
+					t.Fatalf("after %q the focus is on %q, want %q", s.key, got, s.want)
+				}
+			}
+			app.Focus("id:filter")
+			app.Key("home")
+			if !app.Find("id:filter").Focused {
+				t.Fatalf("Home left the menu's own field for %q", menuFocus(app))
+			}
+			app.Key("tab")
+			app.Focus("label:Copy")
+			app.Key("enter")
+			if len(chosen) != 1 || chosen[0] != "Copy" || app.Exists("label:Copy") {
+				t.Fatalf("Return chose %v, the menu open: %v", chosen, app.Exists("label:Copy"))
+			}
+			if c.name == "context menu" && !app.Find("id:field").Focused {
+				t.Error("the field did not get the focus back")
+			}
+		})
+	}
+}
+
+// A submenu opens towards the reading direction's end, where the arrow
+// that enters it points.
+func TestSubmenuOpensToTheLeftRightToLeft(t *testing.T) {
+	row := core.Style{Height: core.Pt(30), Width: core.Pt(100)}
+	app := startKeyboard(t, func(cx *core.Scope) core.Node {
+		cx.SetLocale("ar")
+		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{base.Menu{Label: "Menu", Style: row, Children: []core.Node{
+			base.Submenu{Label: "More", Style: row, Children: []core.Node{base.MenuItem{Label: "Sub A", Style: row}}}}}}}
+	})
+	app.Focus("label:Menu")
+	app.Key("enter")
+	app.Key("left")
+	if got := menuFocus(app); got != "Sub A" {
+		t.Fatalf("Left into the submenu put the focus on %q", got)
+	}
+	more, sub := app.Find("label:More").Bounds(), app.Find("label:Sub A").Bounds()
+	if sub.Origin.X+sub.Size.Width > more.Origin.X {
+		t.Errorf("the submenu's item %v is not left of its trigger %v", sub, more)
+	}
+}

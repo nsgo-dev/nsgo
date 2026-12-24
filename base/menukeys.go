@@ -14,8 +14,10 @@ import (
 // the focus on its first item and Left closes it, the focus back on its
 // trigger. The keys go on from the item the focus is on or the pointer
 // last came over, else from an end, so they reach a menu a press opened.
-// A menu the keyboard opened focuses its first item. A level on its way
-// out takes no keys.
+// A menu the keyboard opened focuses its first item. A text input that
+// had the focus as the menu opened keeps it until a key moves it to an
+// item, and leaves the menu its keys; one inside the menu keeps its own.
+// A level on its way out takes no keys.
 
 // menuItem is an item of a level the keys move through: a MenuItem or a
 // Submenu's trigger.
@@ -36,6 +38,10 @@ type menuLevel struct {
 	scroll, panel *core.Ref
 	// close closes a submenu, the focus back on its trigger.
 	close func()
+	// parent is a submenu's menu's level, nil for a menu's own.
+	parent *menuLevel
+	// under is what had the focus as the menu opened, nil for nothing.
+	under *core.Ref
 	// focusFirst asks the next opening to focus the first item.
 	focusFirst bool
 }
@@ -175,26 +181,35 @@ func (l *menuLevel) page(down bool) {
 // keys binds the level's keys while open holds.
 func (l *menuLevel) keys(open func() bool) core.Node {
 	return core.Show{When: open, Then: func(cx *core.Scope) core.Node {
-		opts := core.KeyOptions{When: core.KeyNotEditing, Repeat: true}
-		env := cx.Env()
-		cx.OnKeyWith("down", opts, func() { l.move(stepNext) })
-		cx.OnKeyWith("up", opts, func() { l.move(stepPrevious) })
-		cx.OnKeyWith("home", opts, func() { l.move(stepFirst) })
-		cx.OnKeyWith("end", opts, func() { l.move(stepLast) })
-		cx.OnKeyWith("pagedown", opts, func() { l.page(true) })
-		cx.OnKeyWith("pageup", opts, func() { l.page(false) })
+		if l.parent != nil {
+			l.under = l.parent.under
+		} else {
+			l.under = core.FocusedRef(cx)
+		}
+		bind := func(key string, run func()) {
+			cx.OnKeyWith(key, core.KeyOptions{When: core.KeyNotEditing, Repeat: true}, run)
+			if l.under != nil {
+				cx.OnKeyWith(key, core.KeyOptions{When: core.KeyAlways, FocusWithin: l.under, Repeat: true}, run)
+			}
+		}
+		bind("down", func() { l.move(stepNext) })
+		bind("up", func() { l.move(stepPrevious) })
+		bind("home", func() { l.move(stepFirst) })
+		bind("end", func() { l.move(stepLast) })
+		bind("pagedown", func() { l.page(true) })
+		bind("pageup", func() { l.page(false) })
 		// Into a submenu and out, mirrored right to left.
 		into, out := "right", "left"
-		if core.Untracked(cx, env.RTL) {
+		if core.Untracked(cx, cx.Env().RTL) {
 			into, out = out, into
 		}
-		cx.OnKeyWith(into, opts, func() {
+		bind(into, func() {
 			if c := l.current; c != nil && c.open != nil && !core.Untracked(l.cx, c.disabled) {
 				c.open()
 			}
 		})
 		if l.close != nil {
-			cx.OnKeyWith(out, opts, l.close)
+			bind(out, l.close)
 		}
 		return nil
 	}}

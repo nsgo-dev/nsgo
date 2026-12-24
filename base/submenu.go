@@ -125,6 +125,7 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 	// the focus back on the trigger.
 	level := newMenuLevel(cx)
 	inner.keys = level
+	level.parent = menu.keys
 	level.close = func() {
 		menu.openSub.Set(0)
 		anchor.Focus()
@@ -166,7 +167,12 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 		t,
 		core.Show{When: m.shown.Get, Then: func(cx *core.Scope) core.Node {
 			menuKey.Provide(cx, &inner)
-			o, part := heldToRoom(core.Overlay{Anchor: anchor, Placement: core.PlaceRight, Align: core.AlignStart,
+			// It opens towards the reading direction's end, as Right or Left enters it.
+			side := core.PlaceRight
+			if core.Untracked(cx, cx.Env().RTL) {
+				side = core.PlaceLeft
+			}
+			o, part := heldToRoom(core.Overlay{Anchor: anchor, Placement: side, Align: core.AlignStart,
 				Children: s.Children, Role: core.RoleMenu, Ref: level.panel,
 				OnCancel: func() { level.close() }}, popup, level)
 			level.opened(cx)

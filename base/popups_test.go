@@ -889,6 +889,21 @@ func TestPopoverGivesTheFocusBackAsItCloses(t *testing.T) {
 	}
 }
 
+// Without an exit the popover and the focus in it go at once, and the trigger still gets the focus.
+func TestPopoverWithoutAnExitGivesTheFocusBack(t *testing.T) {
+	app := startKeyboard(t, func(cx *core.Scope) core.Node {
+		return base.Popover{TestID: "trigger", Trigger: core.Text{Content: "More"}, Children: []core.Node{
+			base.Button{TestID: "inside", OnPress: func(core.PressEvent) {}, Style: core.Style{Width: core.Pt(80), Height: core.Pt(20)}}}}
+	})
+	app.Focus("id:trigger")
+	app.Key("enter")
+	app.Focus("id:inside")
+	app.Key("escape")
+	if app.Exists("id:inside") || !app.Find("id:trigger").Focused {
+		t.Fatalf("Escape left the popover or the focus off its trigger\n%s", app.Dump())
+	}
+}
+
 // A popover's content follows its trigger in the Tab order, before what
 // comes after the trigger.
 func TestPopoverContentFollowsItsTriggerInTheTabOrder(t *testing.T) {

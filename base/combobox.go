@@ -303,6 +303,10 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	closedKeys := bindWhile(func() bool { return focused.Get() && !shown() && !disabled() }, core.KeyAlways, false,
 		controlKey{key: "down", run: opener(openedByDown)}, controlKey{key: "up", run: opener(openedByUp)})
 	confirmKey := bindWhile(shown, core.KeyAlways, false, controlKey{key: "mod+enter", run: func() { change(false, ReasonSelect) }})
+	// Escape closes the list as its layer's does, taken here first, as the platform takes the focus off an input whose Escape nothing binds; an input method composing keeps it.
+	composing := core.NewSignal(cx, false)
+	escapeKey := bindWhile(func() bool { return shown() && !composing.Get() }, core.KeyAlways, false,
+		controlKey{key: "escape", run: func() { dismiss(ReasonCancel) }})
 	hooks := listHooks{open: shown, choose: pick, dismiss: dismiss,
 		selected: func(v string) bool {
 			if set := selectedSet.Get(); set != nil {
@@ -380,7 +384,9 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		OnBlur: func() {
 			byApp = false
 			focused.Set(false)
+			composing.Set(false)
 		},
+		OnCompositionChange: func(e core.Composition) { composing.Set(e.Composing) },
 		OnChange: func(text string) {
 			if core.Untracked(cx, disabled) {
 				return
@@ -454,7 +460,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	if c.Suffix != nil {
 		children = append(children, withDisabled(c.Suffix, c.Disabled))
 	}
-	children = append(children, lb.keys(shown, pick), closedKeys, confirmKey, lb.present(cx, anchor, panel, width, false, false, list, hooks))
+	children = append(children, lb.keys(shown, pick), closedKeys, confirmKey, escapeKey, lb.present(cx, anchor, panel, width, false, false, list, hooks))
 	return core.View{Ref: anchor, Class: c.Class, Style: core.Style{Direction: core.Row}.Merge(c.Style), StyleFunc: c.StyleFunc,
 		Disabled: c.Disabled, TestID: c.TestID, Tooltip: c.Tooltip, Invalid: c.Invalid,
 		OnFocusIn: c.OnFocusIn, OnFocusOut: c.OnFocusOut,

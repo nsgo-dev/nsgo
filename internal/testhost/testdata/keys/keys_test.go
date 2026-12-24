@@ -9,6 +9,7 @@ import (
 	"time"
 
 	_ "github.com/nsgo-dev/nsgo"
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -500,4 +501,28 @@ func TestEscapeInAFieldGoesBack(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestEscapeClosesAComboboxsListOnly holds Escape while a combobox lists its items to close the list and leave the input, which has no other use for the key, the focus, so Down opens it again.
+func TestEscapeClosesAComboboxsListOnly(t *testing.T) {
+	switch nsgotest.Target() {
+	case "watchos_simulator", "ios_simulator", "android":
+		t.Skip("a desktop's keys")
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return base.Combobox{Label: "Fruit", Style: core.Style{Width: core.Pt(200), Height: core.Pt(30)},
+			PopupStyle: core.Style{Width: core.Pt(200)}, Items: func() []base.SelectItem {
+				return []base.SelectItem{{Value: "a", Title: "Apple"}, {Value: "b", Title: "Banana"}}
+			}}
+	}, nsgotest.Size(300, 200))
+	app.Type("label:Fruit", "ban")
+	app.WaitFor("Banana", 5*time.Second)
+	app.Key("escape")
+	app.WaitForGone("Banana", 5*time.Second)
+	app.Settle()
+	if !app.Find("label:Fruit").Focused {
+		t.Fatalf("Escape closed the list and took the focus off the input\n%s", app.Dump())
+	}
+	app.Key("down")
+	app.WaitFor("Banana", 5*time.Second)
 }

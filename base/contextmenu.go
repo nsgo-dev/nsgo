@@ -173,6 +173,8 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, m.Open, false, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
 	anchorBounds := core.NewSignal(cx, core.Bounds{})
+	level := newMenuLevel(cx)
+	st.focusBack(cx, nil, level.panel)
 	reset := core.NewSignal(cx, 0)
 	triggerRef := new(core.Ref)
 	env := cx.Env()
@@ -250,6 +252,6 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 			offset:                m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
 			backdrop: parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
 			starting: parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
-			ending:   parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, newMenuLevel(cx), m.Children),
+			ending:   parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, level, m.Children),
 	}
 }

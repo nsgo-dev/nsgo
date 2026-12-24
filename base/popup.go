@@ -146,7 +146,10 @@ func (p *popup) resetOwn() {
 // focusBack gives the keyboard focus inside the popup back to the
 // trigger as the popup starts to close, not once it is gone, so a key
 // pressed while it goes is the trigger's: Return opens it again. A press
-// outside leaves the focus where it went.
+// outside leaves the focus where it went. It goes before the popup's
+// motion, which without an exit takes the popup, and the focus in it, out
+// of the tree at once. Without a trigger, as a ContextMenu, what had the
+// focus as the popup opened gets it back.
 func (p *popup) focusBack(cx *core.Scope, trigger, popup *core.Ref) {
 	p.focusBackWhen(cx, p.open, nil, trigger, popup)
 }
@@ -154,11 +157,15 @@ func (p *popup) focusBack(cx *core.Scope, trigger, popup *core.Ref) {
 // focusBackWhen is focusBack following open and skipping disabled triggers.
 func (p *popup) focusBackWhen(cx *core.Scope, open, disabled func() bool, trigger, popup *core.Ref) {
 	var was bool
+	back := trigger
 	cx.Effect(func() {
 		isOpen := open()
+		if trigger == nil && isOpen && !was {
+			back = core.FocusedRef(cx)
+		}
 		if was && !isOpen {
 			if p.asked != ReasonPressOutside && !core.Untracked(cx, func() bool { return is(disabled) }) && popup.HoldsFocus() {
-				trigger.Focus()
+				back.Focus()
 			}
 		}
 		was, p.asked = isOpen, 0
