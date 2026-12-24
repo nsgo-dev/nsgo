@@ -37,7 +37,7 @@ func editorWidget(v *view) uintptr {
 
 // inputEdits is the edit actions v's editor can take, which its
 // EventContextMenu reports: Cut and Copy with a selection, Paste with text
-// on the clipboard, Undo and Redo as a text view's buffer has them, or
+// on the clipboard, or files, an image or HTML for one that hears pastes, Undo and Redo as a text view's buffer has them, or
 // whenever a one-line entry is editable, as GtkText does not say what its
 // history holds, and Select All with text.
 func (w *window) inputEdits(v *view) driver.EditAction {
@@ -58,7 +58,11 @@ func (w *window) inputEdits(v *view) driver.EditAction {
 	set(driver.EditCut, start != end && !c.Masked && editable)
 	if clip := gtkWidgetGetClipboard(widget); editable && clip != 0 {
 		formats := gdkClipboardGetFormats(clip)
-		set(driver.EditPaste, formats != 0 && gdkContentFormatsContainGtype(formats, gTypeString))
+		offers := func(typ uintptr) bool { return gdkContentFormatsContainGtype(formats, typ) }
+		set(driver.EditPaste, formats != 0 && (offers(gTypeString) || v.events.Has(driver.EventPaste) &&
+			(offers(gdkFileListGetType()) || offers(gdkTextureGetType()) || hasPasteHTMLFormat(func(mime string) bool {
+				return gdkContentFormatsContainMimeType(formats, cstr(mime)) != 0
+			}))))
 	}
 	if v.buffer != 0 {
 		set(driver.EditUndo, editable && gtkTextBufferGetCanUndo(v.buffer) != 0)

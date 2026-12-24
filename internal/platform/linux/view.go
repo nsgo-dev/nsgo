@@ -89,9 +89,8 @@ type view struct {
 	// GtkEntry, or a GtkScrolledWindow holding the GtkTextView textView
 	// of buffer; hint is a text view's placeholder label.
 	entry, textView, buffer, hint, vadj uintptr
-	langTag, keepAllTag                 uintptr
+	langTag, keepAllTag, alignTag       uintptr
 	riseTags                            map[int32]uintptr
-	entryRises                          bool // whether entry's attributes hold runRises
 	editorPlaceholder                   editorPlaceholderState
 	provider                            uintptr // the editor's CSS, for the display
 	editorNum                           uint64  // names the editor's widgets for its CSS (editorName)
@@ -100,13 +99,18 @@ type view struct {
 	preedit                             preeditState
 	// setting is the window setting the text, not the user; clipping an
 	// insertion cut to maxLength.
-	setting, clipping   bool
-	inputScrollApplied  uint32
-	lastInputScroll     driver.Point
-	lastInputScrollMax  driver.Points
-	lastInputApplied    uint32
-	inputScrollReported bool
-	imagePending        bool // the image waits for its first layout to decode
+	setting, clipping bool
+	// acting is a text view's user action in progress, which changed the
+	// text or not; deleting a deletion not reported yet, replacing one of the
+	// selection, which the text inserted next may replace.
+	acting, changed, deleting, replacing bool
+	entryRises                           bool // whether entry's attributes hold runRises
+	inputScrollApplied                   uint32
+	lastInputScroll                      driver.Point
+	lastInputScrollMax                   driver.Points
+	lastInputApplied                     uint32
+	inputScrollReported                  bool
+	imagePending                         bool // the image waits for its first layout to decode
 
 	// An image view's configuration, source and placeholder.
 	image               *driver.ImageConfig

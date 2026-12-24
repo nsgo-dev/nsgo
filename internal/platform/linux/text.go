@@ -19,8 +19,9 @@ const (
 	pangoAlignCenter = 1
 	pangoAlignRight  = 2
 
-	pangoDirectionLTR = 0
-	pangoDirectionRTL = 1
+	pangoDirectionLTR     = 0
+	pangoDirectionRTL     = 1
+	pangoDirectionNeutral = 6
 
 	pangoWrapWord     = 0
 	pangoWrapChar     = 1

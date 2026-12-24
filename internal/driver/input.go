@@ -2,6 +2,7 @@ package driver
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -324,6 +325,14 @@ func LimitEdit(text string, replaced int, insert string, maxLength int) (kept st
 		kept = ""
 	}
 	return kept, kept != "" || insert == ""
+}
+
+// LineFeeds makes every line break one line feed, as a multiline field holds them.
+func LineFeeds(s string) string {
+	if !strings.Contains(s, "\r") {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
 // SingleLine replaces line breaks with spaces, as a single-line field holds

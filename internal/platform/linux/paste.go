@@ -15,8 +15,9 @@ import (
 
 type gdkRectangle struct{ x, y, w, h int32 }
 
-// pasting is the paste being read.
+// pasting is a paste whose clipboard is being read, or done and waiting for those before it.
 type pasting struct {
+	done    bool
 	v       *view
 	clip    uintptr
 	ev      *driver.PasteEvent
@@ -107,7 +108,8 @@ func (w *window) caretMoved(v *view) {
 // clipboard to report it.
 func pasteClipboardCallback(widget uintptr, data uintptr) {
 	w, v := editorOf(widget, data)
-	if v == nil || !v.events.Has(driver.EventPaste) {
+	// A field that takes no text takes no paste either.
+	if v == nil || !v.events.Has(driver.EventPaste) || v.inputConfig().Readonly || v.inputConfig().Disabled {
 		return
 	}
 	if v.fs.Config.PasteBehavior == driver.PasteReport {
@@ -122,12 +124,12 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 		return gdkContentFormatsContainMimeType(formats, cstr(mime)) != 0
 	})
 	p := &pasting{v: v, clip: clip, ev: &driver.PasteEvent{}, hasHTML: hasHTML}
-	w.paste = p
+	w.pastes = append(w.pastes, p)
 	switch {
 	case formats != 0 && gdkContentFormatsContainGtype(formats, gdkFileListGetType()):
 		gdkClipboardReadValueAsync(clip, gdkFileListGetType(), 0, 0, cbAsync, async(func(source, result uintptr) {
 			value := gdkClipboardReadValueFinish(source, result, 0)
-			if w.closing.Load() || w.paste != p {
+			if w.closing.Load() {
 				return
 			}
 			if value != 0 {
@@ -141,7 +143,7 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 			if texture != 0 {
 				defer gObjectUnref(texture)
 			}
-			if w.closing.Load() || w.paste != p {
+			if w.closing.Load() {
 				return
 			}
 			if texture != 0 {
@@ -158,7 +160,7 @@ func pasteClipboardCallback(widget uintptr, data uintptr) {
 
 // pasteHTMLOrText reads text/html asynchronously when offered, then reads plain text and dispatches EventPaste.
 func (w *window) pasteHTMLOrText(p *pasting) {
-	if w.closing.Load() || w.paste != p {
+	if w.closing.Load() {
 		return
 	}
 	if !p.hasHTML {
@@ -172,7 +174,7 @@ func (w *window) pasteHTMLOrText(p *pasting) {
 			w.readPasteText(p)
 			return
 		}
-		if w.closing.Load() || w.paste != p {
+		if w.closing.Load() {
 			closePasteStream(stream)
 			return
 		}
@@ -191,7 +193,7 @@ func (w *window) readPasteHTMLChunk(p *pasting, stream uintptr) {
 		}
 		var n uintptr
 		ptr := gBytesGetData(b, &n)
-		if w.closing.Load() || w.paste != p {
+		if w.closing.Load() {
 			gBytesUnref(b)
 			closePasteStream(stream)
 			return
@@ -224,7 +226,7 @@ func closePasteStream(stream uintptr) {
 }
 
 func (w *window) readPasteText(p *pasting) {
-	if w.closing.Load() || w.paste != p {
+	if w.closing.Load() {
 		return
 	}
 	gdkClipboardReadTextAsync(p.clip, 0, cbAsync, async(func(source, result uintptr) {
@@ -232,15 +234,19 @@ func (w *window) readPasteText(p *pasting) {
 		if s != 0 {
 			defer gFree(s)
 		}
-		if w.closing.Load() || w.paste != p {
+		if w.closing.Load() {
 			return
 		}
-		w.paste = nil
 		if s != 0 {
 			p.ev.Text = goString(s)
 		}
-		if !p.v.deleted {
-			w.engine.Dispatch(driver.Event{Kind: driver.EventPaste, ID: p.v.id, Data: p.ev})
+		p.done = true
+		for len(w.pastes) > 0 && w.pastes[0].done {
+			first := w.pastes[0]
+			w.pastes = w.pastes[1:]
+			if !first.v.deleted {
+				w.engine.Dispatch(driver.Event{Kind: driver.EventPaste, ID: first.v.id, Data: first.ev})
+			}
 		}
 	}))
 }

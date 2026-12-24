@@ -126,12 +126,8 @@ func TestDirectionMirrorsGTKControls(t *testing.T) {
 	verifyPhase := func(phase string, rtl bool) {
 		t.Helper()
 		wantDir := gtkTextDir(rtl)
-		wantJustify := int32(0)
-		wantXalign := float32(0)
-		if rtl {
-			wantJustify = 1
-			wantXalign = 1
-		}
+		// GTK turns both around for right-to-left text itself (TestInputAlignmentFollowsDirection reads the pixels).
+		wantJustify, wantXalign := int32(justifyLeft), float32(0)
 		wait(phase+" layout and direction", func() bool {
 			if w.dir != wantDir || w.menuBar == 0 || sw == nil {
 				return false
