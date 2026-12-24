@@ -589,6 +589,7 @@ func drawLines(ctx uintptr, lines []box, at CGRect) {
 			cgContextAddLineToPoint(ctx, x1, y)
 			cgContextStrokePath(ctx)
 		case driver.DecorationWavy:
+			ensureCanvas() // cgContextSetLineCap and cgContextSetLineJoin
 			segs := driver.DecorationWavySegments(x0, x1, y, t)
 			if len(segs) > 0 {
 				cgContextSetLineCap(ctx, int32(driver.CapButt))
@@ -600,6 +601,7 @@ func drawLines(ctx uintptr, lines []box, at CGRect) {
 				cgContextStrokePath(ctx)
 			}
 		case driver.DecorationZigzag:
+			ensureCanvas()
 			pts := driver.DecorationZigzagPoints(x0, x1, y, t)
 			if len(pts) >= 2 {
 				cgContextSetLineCap(ctx, int32(driver.CapButt))

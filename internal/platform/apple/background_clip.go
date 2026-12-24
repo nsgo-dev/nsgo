@@ -75,6 +75,7 @@ func PaintClippedBackground(ctx uintptr, l *Layout, box CGRect, background drive
 	if ctx == 0 || l == nil || width <= 0 || height <= 0 || background&0xff == 0 && len(gradients) == 0 {
 		return
 	}
+	ensureCanvas()
 	path := l.GlyphPath(box)
 	defer cgPathRelease(path)
 	cgContextSaveGState(ctx)
