@@ -54,7 +54,7 @@ func richExtensions(open func(href string), key func(key string) bool, fullWidth
 type richKnobs struct {
 	content, placeholder                                        *core.Signal[string]
 	editable, auto, linkHint, fullWidth, toolbar, custom, menus *core.Signal[bool]
-	markdown                                                    *core.Signal[bool]
+	handle, markdown                                            *core.Signal[bool]
 	maxHeight, offset                                           *core.Signal[float64]
 	placement                                                   *core.Signal[core.Placement]
 	docs                                                        map[string]string
@@ -66,7 +66,7 @@ func richEditorDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	on := func(v bool) *core.Signal[bool] { return core.NewSignal(cx, v) }
 	k := &richKnobs{content: core.NewSignal(cx, "document"), placeholder: core.NewSignal(cx, tr.RichPlaceholder()),
-		editable: on(true), auto: on(false), linkHint: on(true), fullWidth: on(true), toolbar: on(true), custom: on(false), menus: on(true), markdown: on(false),
+		editable: on(true), auto: on(false), linkHint: on(true), handle: on(core.Untracked(cx, cx.Env().Desktop)), fullWidth: on(true), toolbar: on(true), custom: on(false), menus: on(true), markdown: on(false),
 		maxHeight: core.NewSignal(cx, 240.0), offset: core.NewSignal(cx, 4.0), placement: core.NewSignal(cx, core.PlaceTop),
 		docs: map[string]string{"document": richSample()}}
 	stage := core.Dynamic(func(*core.Scope) core.Node {
@@ -82,6 +82,7 @@ func richEditorDemo(cx *core.Scope) core.Node {
 			choiceKnob("Height", k.auto, options([]bool{false, true}, tr.RichFill(), tr.RichAuto())...),
 			core.Show{When: k.auto.Get, Then: func(*core.Scope) core.Node { return numberKnob("MaxHeight", k.maxHeight, 60, 600, 20) }},
 			boolKnob("LinkHint", k.linkHint),
+			boolKnob("BlockHandle", k.handle),
 			boolKnob("FullWidth", k.fullWidth),
 			boolKnob("Toolbar", k.toolbar),
 			boolKnob("Styles", k.custom),
@@ -124,8 +125,8 @@ func (k *richKnobs) look() richLook {
 	}
 }
 
-// richEditorStage is the editor on content, with a list of who to mention and
-// a handle that drags blocks, both the app's.
+// richEditorStage is the editor on content, with a list of who to mention, the
+// app's.
 func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth bool) core.Node {
 	tr := locales.For(cx)
 	// mentionKey is the mention list's keys, set once the list is made.
@@ -282,54 +283,11 @@ func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth boo
 		if !k.linkHint.Get() {
 			v.LinkHint = func(base.LinkHint) core.Node { return nil }
 		}
+		if k.handle.Get() {
+			v.BlockHandle = uirich.BlockHandle
+		}
 		return v
 	})
-	// On desktops a handle beside the block holding the selection drags it
-	// to another place, which the editor's drop cursor shows. It stands in
-	// the editor's margin, clear of a task's checkbox and a fold's marker.
-	box := new(core.Ref)
-	handle := core.Show{When: func() bool { return core.Untracked(cx, cx.Env().Desktop) }, Then: func(cx *core.Scope) core.Node {
-		at := func() int {
-			rev.Get()
-			st := session.State()
-			from, _, ok := richeditor.DragSource(st, st.Selection.From())
-			if !ok {
-				return -1
-			}
-			if sel := richeditor.SelectionFindFrom(st.Doc.Resolve(from), 1, true); sel != nil {
-				return sel.Head()
-			}
-			return from
-		}
-		grip := core.View{
-			Label: tr.RichDragBlock(),
-			Role:  core.RoleButton,
-			Style: core.Style{Width: core.Pt(14), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			Children: []core.Node{
-				core.Icon{SVGFunc: lucide.GripVertical, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
-			},
-		}
-		grip.NoFocus = true
-		grip.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}}, Keep: true,
-			OnGrant: func(e core.ResponderEvent) {
-				session.DragBlock(session.State().Selection.From(), float64(e.PagePosition.X), float64(e.PagePosition.Y))
-			},
-			OnMove:      func(e core.ResponderEvent) { session.DragTo(float64(e.PagePosition.X), float64(e.PagePosition.Y)) },
-			OnRelease:   func(core.ResponderEvent) { session.EndDrag() },
-			OnTerminate: func(core.ResponderEvent) { session.DragTo(-1, -1e6); session.EndDrag() }}
-		return core.Overlay{Placement: core.PlaceLeft, Offset: 2, TestID: "rich-drag-handle",
-			AnchorBounds: func() core.Bounds {
-				if pos := at(); pos >= 0 {
-					b := ref.PageBounds(pos)
-					if in, ok := box.Bounds(); ok {
-						b.Origin.X = in.Origin.X + 17 // Its border and padding.
-					}
-					return b
-				}
-				return core.Bounds{}
-			},
-			Children: []core.Node{grip}}
-	}}
 	source := core.Show{When: k.markdown.Get, Then: func(*core.Scope) core.Node {
 		md := core.Text{ContentFunc: func() string { rev.Get(); return session.Markdown() }, Style: ui.TypeCode.Merge(core.Style{Padding: core.All(12), Color: core.ColorText})}
 		md.Selectable = core.SelectableOn
@@ -341,7 +299,7 @@ func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth boo
 	return core.VStack(
 		core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
 		bar,
-		core.View{Ref: box,
+		core.View{
 			Style: core.Style{MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder},
 			StyleFunc: func() core.Style {
 				if k.auto.Get() {
@@ -351,7 +309,6 @@ func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth boo
 			},
 			Children: []core.Node{editor}},
 		mentions,
-		core.Show{When: k.editable.Get, Then: func(*core.Scope) core.Node { return handle }},
 		source,
 	)
 }

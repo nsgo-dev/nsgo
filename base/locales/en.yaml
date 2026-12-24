@@ -214,3 +214,6 @@ splitViewHideSidebar:
 richEditorDetails:
   message: "Details"
   description: What screen readers call the button that folds a block of a rich text away, when its summary line is empty.
+richEditorMoveBlock:
+  message: "Drag to move the block"
+  description: What screen readers call the handle beside a block of a rich text that drags it to another place.

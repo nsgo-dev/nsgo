@@ -39,6 +39,10 @@ type Styles struct {
 	// DetailsMarker is the button before a fold's summary line, 20 points
 	// wide unless it gives a width.
 	DetailsMarker core.Style
+	// BlockHandle is the handle that drags blocks, 14 by 20 points unless it
+	// gives a size; DragSource goes on the blocks being dragged where they
+	// are, and DragPreview on the box by the pointer that shows them.
+	BlockHandle, DragSource, DragPreview core.Style
 	// TableResizeHandle is the line of a column or row being resized;
 	// TableGrip a table's grip over a column or beside a row;
 	// TableDropIndicator the line where one dragged will land.
@@ -61,6 +65,7 @@ type Classes struct {
 	SelectedNode, SelectedCell                       string
 	SelectionHandle                                  string
 	ListMarker, TaskCheckbox, DetailsMarker          string
+	BlockHandle, DragSource, DragPreview             string
 	TableResizeHandle, TableGrip, TableDropIndicator string
 	BubbleMenu, BubbleMenuEnding                     string
 }
@@ -126,6 +131,11 @@ type View struct {
 	// TaskCheckbox, when set, draws what a task item's box shows in place
 	// of a check mark, following checked.
 	TaskCheckbox func(cx *core.Scope, checked func() bool) core.Node
+	// BlockHandle, when set, draws what a handle in the margin shows, beside
+	// the block the selection is in while the document can be edited. Dragging
+	// it carries that block, or the blocks a selection covers, by the pointer
+	// to where the drop cursor shows. The margin is the Content part's padding.
+	BlockHandle func(cx *core.Scope) core.Node
 	// OnChange receives the revision after a change of the document,
 	// and OnSelectionChange after a move of the selection: read them from
 	// the session.
@@ -293,6 +303,8 @@ type block struct {
 	// the space-joined classes of node decorations at pos.
 	selected  *core.Signal[bool]
 	decoClass *core.Signal[string]
+	// carried is true while a drag carries it.
+	carried *core.Signal[bool]
 	// open is a fold's state, and marker its button; nil for other types.
 	open   *core.Signal[bool]
 	marker *core.Ref
@@ -452,7 +464,7 @@ type rv struct {
 	press                pressState
 	touch                touchState
 	tableDrag            *core.Signal[tableDragState]
-	blockDrag            *core.Signal[blockDragState]
+	blockDrag            *core.Signal[*blockDrag]
 	hovered              *core.Signal[string]
 	stop                 func() bool
 }
@@ -482,7 +494,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 		composing: core.NewSignal(cx, ""), sink: core.NewSignal(cx, ""), sinkCenter: -1, content: new(core.Ref), vs: new(core.Ref), sinkRef: new(core.Ref),
 		viewport: core.NewSignal(cx, core.Size{}), scrollY: core.NewSignal(cx, core.Points(0)),
 		touch:     touchState{rev: core.NewSignal(cx, 0)},
-		tableDrag: core.NewSignal(cx, tableDragState{}), blockDrag: core.NewSignal(cx, blockDragState{target: -1}), hovered: core.NewSignal(cx, ""), tableList: core.NewSignalFunc(cx, []*block(nil), slices.Equal[[]*block])}
+		tableDrag: core.NewSignal(cx, tableDragState{}), blockDrag: core.NewSignal[*blockDrag](cx, nil), hovered: core.NewSignal(cx, ""), tableList: core.NewSignalFunc(cx, []*block(nil), slices.Equal[[]*block])}
 	v.looks = core.NewMemoFunc(cx, parseStyles(p), func(a, b *Styles) bool { return false })
 	if core.Untracked(cx, cx.Env().ReadsAccessibilityDocuments) {
 		v.access = &spokenDocument{}
@@ -491,7 +503,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 	v.sync(s.State())
 	v.lastSel, v.lastDoc = s.State().Selection, s.State().Doc
 	h := &viewHandle{focus: v.sinkRef.Focus, blur: v.sinkRef.Blur, geometry: v, caretAt: v.caretAt, page: v,
-		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag, nextWord: v.cx.NextWord,
+		dragBlock: v.dragBlock, dragTo: v.dragTo, endDrag: v.endDrag, cancelDrag: v.cancelDrag, nextWord: v.cx.NextWord,
 		hidden: v.hiddenRanges, unfold: v.unfold}
 	s.views = append(s.views, h)
 	stop := s.Subscribe(func(st *State, trs []*Transaction) { v.changed(st, trs) })
@@ -544,6 +556,9 @@ func (p View) Render(cx *core.Scope) core.Node {
 						if !e.Stale {
 							v.scrollY.Set(e.Offset.Y)
 							v.link.hide()
+							if d := v.blockDrag.GetUntracked(); d != nil {
+								v.aimDrag(d)
+							}
 						}
 						if p.OnScroll != nil {
 							p.OnScroll(e)
@@ -556,6 +571,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 			}},
 			v.bubbleMenu(),
 			v.linkHint(),
+			v.dragPreview(),
 			core.Show{When: func() bool { return v.focused.Get() && v.composing.Get() == "" }, Then: func(cx *core.Scope) core.Node {
 				v.keys(cx)
 				return core.Group{}
@@ -587,7 +603,7 @@ func (v *rv) newBlock(n *Node, parent *block) *block {
 	b := &block{id: v.nextID, typ: n.Type, node: core.NewSignalFunc(v.cx, n, func(a, b *Node) bool { return a == b }), nowNode: n, parent: parent,
 		kids: core.NewSignalFunc(v.cx, []*block(nil), slices.Equal[[]*block]), ref: new(core.Ref), textRev: core.NewSignal(v.cx, 0),
 		rect: core.NewSignal(v.cx, Rect{}), listIndex: core.NewSignal(v.cx, 0),
-		selected: core.NewSignal(v.cx, false), decoClass: core.NewSignal(v.cx, ""), lastCompAt: -1}
+		selected: core.NewSignal(v.cx, false), decoClass: core.NewSignal(v.cx, ""), carried: core.NewSignal(v.cx, false), lastCompAt: -1}
 	if detailsRole(n.Type) == "details" {
 		b.open, b.marker = core.NewSignal(v.cx, v.firstFold(n)), new(core.Ref)
 	}
@@ -1078,6 +1094,7 @@ func (v *rv) changed(st *State, trs []*Transaction) {
 		synced := v.noteFolds(trs)
 		v.sync(st)
 		synced()
+		v.followDrag(trs)
 		v.rev.Update(func(n int) int { return n + 1 })
 		for _, tr := range trs {
 			if tr.ScrolledIntoView() {
@@ -1666,6 +1683,10 @@ func (v *rv) nodeLook(b *block, s *Styles) (core.Style, string) {
 		st = st.Merge(s.SelectedNode)
 		class = append(class, v.p.Classes.SelectedNode)
 	}
+	if b.carried.Get() {
+		st = st.Merge(s.DragSource)
+		class = append(class, v.p.Classes.DragSource)
+	}
 	return st, strings.Join(slices.DeleteFunc(class, func(s string) bool { return s == "" }), " ")
 }
 
@@ -1697,7 +1718,7 @@ func (v *rv) blockView(cx *core.Scope, b *block) core.Node {
 		if !b.typ.IsLeaf() {
 			content = v.innerView(b)
 		}
-		return core.View{Ref: b.ref, Children: []core.Node{f(cx, NodeProps{Node: b.node.Get, Editor: v.s, Content: content,
+		view := core.View{Ref: b.ref, Children: []core.Node{f(cx, NodeProps{Node: b.node.Get, Editor: v.s, Content: content,
 			Pos:      func() int { b.posSignal(v.cx).Get(); return b.pos },
 			Selected: func() bool { return v.nodeSelected(b) },
 			SetAttrs: func(a Attrs) {
@@ -1707,6 +1728,22 @@ func (v *rv) blockView(cx *core.Scope, b *block) core.Node {
 				}
 				v.s.Dispatch(tr)
 			}})}}
+		if b.typ.IsLeaf() {
+			// Others' content has the part itself.
+			view.StyleFunc = func() core.Style {
+				if b.carried.Get() {
+					return v.looks.Get().DragSource
+				}
+				return core.Style{}
+			}
+			view.ClassFunc = func() string {
+				if b.carried.Get() {
+					return v.p.Classes.DragSource
+				}
+				return ""
+			}
+		}
+		return view
 	}
 	return v.innerView(b)
 }
@@ -1903,7 +1940,7 @@ func (v *rv) contentBox() core.Node {
 			OnTerminate: func(core.ResponderEvent) { v.endSweep() },
 		}
 	}
-	box.Children = []core.Node{v.selectionLayer(), v.kidViews(v.root), v.placeholder(), v.caret(), v.gapCursor(), v.dropCursor(), v.tableControls(), v.handles()}
+	box.Children = []core.Node{v.selectionLayer(), v.kidViews(v.root), v.placeholder(), v.caret(), v.gapCursor(), v.dropCursor(), v.tableControls(), v.handles(), v.blockHandle()}
 	return box
 }
 

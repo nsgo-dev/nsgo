@@ -118,6 +118,11 @@ func bubbleMenu(cx *core.Scope) core.Style {
 	return ui.FinOf(cx).Menu().Over(s)
 }
 
+// BlockHandle is the grip a View.BlockHandle shows in the editor's margin.
+func BlockHandle(*core.Scope) core.Node {
+	return core.Icon{SVGFunc: lucide.GripVertical, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}}
+}
+
 // image is a block image's view, or an inline one's when its node is inline:
 // then the picture sits in the line, a line's height and its own width, else
 // square while it loads. A press selects the node, the accent its outline.
@@ -198,6 +203,8 @@ func styles(cx *core.Scope) richeditor.Styles {
 		Composition:     core.Style{TextDecoration: core.TextDecorationUnderline},
 		GapCursor:       core.Style{Background: c.Text},
 		DropCursor:      core.Style{Background: c.Accent},
+		DragSource:      core.Style{Opacity: core.Alpha(0.4)},
+		DragPreview:     core.Style{Padding: core.Symmetric(8, 12), CornerRadius: ui.RadiusControl, BorderWidth: 1}.Merge(ui.FinOf(cx).Menu().Style()),
 		SelectedNode:    core.Style{OutlineWidth: 2, OutlineColor: c.Accent},
 		SelectedCell:    core.Style{Background: ui.Alpha(c.Accent, 0.18)},
 		SelectionHandle: core.Style{CornerRadius: 5, Background: c.Accent},
@@ -225,6 +232,9 @@ func merge(base, app richeditor.Styles) richeditor.Styles {
 	base.Composition = base.Composition.Merge(app.Composition)
 	base.GapCursor = base.GapCursor.Merge(app.GapCursor)
 	base.DropCursor = base.DropCursor.Merge(app.DropCursor)
+	base.BlockHandle = base.BlockHandle.Merge(app.BlockHandle)
+	base.DragSource = base.DragSource.Merge(app.DragSource)
+	base.DragPreview = base.DragPreview.Merge(app.DragPreview)
 	base.SelectedNode = base.SelectedNode.Merge(app.SelectedNode)
 	base.SelectedCell = base.SelectedCell.Merge(app.SelectedCell)
 	base.SelectionHandle = base.SelectionHandle.Merge(app.SelectionHandle)

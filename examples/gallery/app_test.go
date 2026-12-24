@@ -2193,7 +2193,29 @@ func TestRichEditorDemoDragsBlocks(t *testing.T) {
 	below := func() bool {
 		return app.Find("id:rich-editor-content >> text:Release notes").Frame.Origin.Y > app.Find(`id:rich-editor-content >> text:"Type Markdown as you go: # and a space makes a heading, - a list, 1. a numbered one, > a quote, and @ mentions someone."`).Frame.Origin.Y
 	}
-	app.Drag("role:button Drag to move the block", core.Point{}, core.Point{Y: 40}, core.Point{Y: 90})
+	const handle = "role:button Drag to move the block"
+	pick := func() *nsgotest.Finger {
+		f := app.Touch(handle, core.Point{X: 7, Y: 10})
+		f.Move(core.Point{X: 7, Y: 50})
+		f.Move(core.Point{X: 7, Y: 100})
+		app.Settle()
+		if !app.Exists("id:rich-editor-drag-preview >> text:Release notes") || !app.Exists("id:rich-editor-drop-cursor") {
+			t.Fatal("the drag shows no preview or no line")
+		}
+		return f
+	}
+	f := pick()
+	app.Key("escape")
+	if app.Exists("id:rich-editor-drag-preview") {
+		t.Fatal("Escape leaves the preview")
+	}
+	f.Lift()
+	app.Press("id:rich-editor-content >> text:Release notes")
+	app.Settle()
+	if below() {
+		t.Fatal("a cancelled drag, or a press after it, moved the heading")
+	}
+	pick().Lift()
 	app.Settle()
 	if !below() {
 		t.Fatal("the heading did not move below the paragraph after it")
@@ -2287,10 +2309,17 @@ func TestRichEditorDemoOptions(t *testing.T) {
 	if app.Exists(menu) || !app.Find("id:rich-toolbar >> role:button Bold").Props.Disabled {
 		t.Fatal("a read-only editor offers its commands")
 	}
-	if app.Exists("id:rich-drag-handle") {
+	const handle = "id:rich-editor-block-handle"
+	if app.Exists(handle) {
 		t.Fatal("a read-only editor offers to drag its blocks")
 	}
 	app.Press("role:switch Editable")
+	app.Find(handle)
+	app.Press("role:switch BlockHandle")
+	if app.Exists(handle) {
+		t.Fatal("the handle stays when it is off")
+	}
+	app.Press("role:switch BlockHandle")
 
 	radius := func() any { return app.Query("id:rich-editor-task-checkbox")[0].Style.CornerRadius }
 	was := radius()

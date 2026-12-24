@@ -52,6 +52,7 @@ type viewHandle struct {
 	dragBlock   func(pos int, x, y float64) bool
 	dragTo      func(x, y float64)
 	endDrag     func() bool
+	cancelDrag  func()
 	nextWord    func(text string, offset, dir int) int
 	hidden      func() hiddenRanges
 	unfold      func(from, to int)
@@ -307,11 +308,12 @@ func (v *Session) PosAtPageCoords(x, y float64) (int, bool) {
 	return 0, false
 }
 
-// DragBlock starts a handle's drag at a point of the surface: it selects
-// the block at pos, a table too, and carries it, or the siblings a
-// selection over several covers when pos is in it, and says whether it
-// did. DragTo moves the drop cursor, and EndDrag drops them there, as one
-// undo step.
+// DragBlock starts a drag of the app's own handle at a point of the surface,
+// and says whether it did, as View.BlockHandle's does: it carries the block at
+// pos, a table too, or the siblings a selection over several covers when pos
+// is in it. DragTo moves it, the drop cursor showing where the blocks would
+// land, EndDrag drops them there as one undo step, and CancelDrag leaves them
+// where they are, as Escape does.
 func (v *Session) DragBlock(pos int, x, y float64) bool {
 	v.state.Doc.Resolve(pos)
 	h := v.view()
@@ -326,10 +328,18 @@ func (v *Session) DragTo(x, y float64) {
 }
 
 // EndDrag drops what a handle carries where its drop cursor is, and says
-// whether the blocks moved.
+// whether the blocks moved: they stay where no drop cursor shows.
 func (v *Session) EndDrag() bool {
 	h := v.view()
 	return h != nil && h.endDrag()
+}
+
+// CancelDrag ends a handle's drag with the document and the selection as they
+// were, for a drag the system takes away (core.Responder.OnTerminate).
+func (v *Session) CancelDrag() {
+	if h := v.view(); h != nil {
+		h.cancelDrag()
+	}
 }
 
 // TypeText types text as a user does: input rules first, then the stored

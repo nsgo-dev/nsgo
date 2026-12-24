@@ -53,12 +53,26 @@ func TestMoveBlocksIsOneUndoStep(t *testing.T) {
 	}
 }
 
-func TestMoveBlocksRefusesWhatTheParentCannotTake(t *testing.T) {
+func TestMoveBlocksKeepsToWhatParentsTake(t *testing.T) {
 	v := kitSession(t, SessionConfig{Markdown: "- a\n- b\n\nend\n"})
 	doc := v.State().Doc
 	item := doc.Child(0).Child(0)
-	if v.Can(MoveBlocks(1, 1+item.NodeSize(), doc.Content.Size)) {
-		t.Fatal("a list item dropped in the document")
+	// The document takes no list item: it goes in a list of its own.
+	if !v.Run(MoveBlocks(1, 1+item.NodeSize(), doc.Content.Size)) {
+		t.Fatal("not moved out of its list")
+	}
+	if got := v.Markdown(); got != "- b\n\nend\n\n- a\n" {
+		t.Fatalf("moved to %q", got)
+	}
+	if sel, ok := v.State().Selection.(*NodeSelection); !ok || sel.Node.Type.Name != "listItem" {
+		t.Fatalf("selection %T", v.State().Selection)
+	}
+	v.Run(Undo)
+	// Nothing takes a summary but its fold, or a row of cells but a table.
+	folds := foldSession(t, fold(true, "sum", "<p>in</p>")+"<p>end</p>")
+	summary := folds.State().Doc.Child(0).Child(0)
+	if folds.Can(MoveBlocks(1, 1+summary.NodeSize(), folds.State().Doc.Content.Size)) {
+		t.Fatal("a summary dropped in the document")
 	}
 	if !v.Run(MoveBlocks(1, 1+item.NodeSize(), doc.Child(0).NodeSize()-1)) {
 		t.Fatal("not moved within its list")
