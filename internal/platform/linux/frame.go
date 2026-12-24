@@ -194,6 +194,7 @@ func frameChangedCallback(display, event, data uintptr) int32 {
 			w.frameState.refresh = false
 			if !w.closing.Load() {
 				w.updateEnvironment()
+				w.windowMoved()
 			}
 		})
 		return true

@@ -142,6 +142,10 @@ type overlayPopup struct {
 	placedOnce bool
 	// want is where the core put the overlay as it was last placed.
 	want driver.Point
+	// at is where GDK last had the popup on its window's surface, and shadow how far into the surface the window's content started then (shadowAt).
+	at     [2]int32
+	shadow [2]float64
+	atSet  bool
 	// told is where the core was last told the popup went.
 	told    driver.Event
 	toldSet bool
@@ -336,7 +340,23 @@ func (w *window) presentPopups() {
 	}
 	for _, p := range w.overlayPopups {
 		if p.placedOnce && p.popover != 0 {
+			gtkWidgetQueueAllocate(p.popover) // a popover presents only for an allocation it needs
 			gtkPopoverPresent(p.popover)
+		}
+	}
+}
+
+// windowMoved places the open popups again once GDK knows where X11 has the window. A popup GDK places before that, as the window manager puts a window just opened or maximized elsewhere, ends off by that move.
+func (w *window) windowMoved() {
+	w.presentPopups()
+	for _, p := range slices.Clone(w.overlayPopups) {
+		if p.unplaced {
+			continue // its flip lands with a layout of its own, until which it draws nothing
+		}
+		if native := gtkWidgetGetNative(p.popover); native != 0 {
+			if s := gtkNativeGetSurface(native); s != 0 {
+				p.placed(s)
+			}
 		}
 	}
 }
@@ -600,8 +620,10 @@ func (p *overlayPopup) placed(surface uintptr) {
 	if gtkWidgetComputePoint(p.painter, p.popover, &graphenePoint{}, &painterAt) == 0 {
 		return
 	}
-	x := float32(gdkPopupGetPositionX(surface)) + float32(px) + painterAt.x + p.marginX - float32(nx) - rootAt.x
-	y := float32(gdkPopupGetPositionY(surface)) + float32(py) + painterAt.y + p.marginY - float32(ny) - rootAt.y
+	at := [2]int32{gdkPopupGetPositionX(surface), gdkPopupGetPositionY(surface)}
+	nx, ny = p.shadowAt(at, [2]float64{nx, ny}, drawsOnX11())
+	x := float32(at[0]) + float32(px) + painterAt.x + p.marginX - float32(nx) - rootAt.x
+	y := float32(at[1]) + float32(py) + painterAt.y + p.marginY - float32(ny) - rootAt.y
 	f := p.v.frame
 	side, ok := placedSide(p.side, g, p.request, x, y, f.Size)
 	if !ok {
@@ -706,6 +728,14 @@ func (p *overlayPopup) syncInputRegion() {
 			cairoRegionDestroy(region)
 		}
 	})
+}
+
+// shadowAt returns the window's shadow that GDK's position at of the popup on the window's surface counts, given the window's shadow now. On Wayland GDK works the position out as the compositor configures the popup: a window that loses its shadow after that, as it maximizes, takes the popup along with its content, while GDK's position stays as it was.
+func (p *overlayPopup) shadowAt(at [2]int32, now [2]float64, x11 bool) (float64, float64) {
+	if !p.atSet || at != p.at || x11 {
+		p.at, p.shadow, p.atSet = at, now, true
+	}
+	return p.shadow[0], p.shadow[1]
 }
 
 // beginOverlaySnapshot drops each popup's shared Topmost nodes before root

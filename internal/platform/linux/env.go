@@ -738,13 +738,14 @@ func activityCallback(object, pspec, data uintptr) {
 			active := windowActive(w.win)
 			if active {
 				w.focused = true
-			} else if !windowActive(w.rootWindow()) {
-				// Another window or app took the focus: a press beyond the
-				// overlays shown past this window.
-				w.pressBeyond()
 			}
 			// Keys and mouse buttons held come up in another window once this one is no longer active: an embedded surface's is the host's.
 			rootActive := windowActive(w.rootWindow())
+			if w.wasActive && !rootActive {
+				// Another window or app took the focus: a press beyond the overlays shown past this window.
+				w.pressBeyond()
+			}
+			w.wasActive = rootActive
 			if !rootActive {
 				w.releaseKeys()
 				w.aux.Cancel()

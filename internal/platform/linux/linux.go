@@ -467,6 +467,8 @@ type window struct {
 	touchSelHandle      driver.SelectionHandle // HandleStart or HandleEnd
 	touchSelGrabOffset  driver.Point           // offset from finger to caret center when dragging a handle
 	touchSelSeq         uint64                 // long-press timer sequence for touch text selection
+	// wasActive is whether the window had the focus as the active windows last changed.
+	wasActive bool
 	// forced is the appearance an embedded view's app forces, scoped the
 	// one its controls show in, by schemeProvider under the surface's
 	// name (scheme.go).
