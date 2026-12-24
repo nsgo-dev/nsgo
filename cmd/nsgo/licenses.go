@@ -722,8 +722,12 @@ func (source *licenseSource) licenseFiles() (map[string]licenseFile, error) {
 	return files, nil
 }
 
+// isLicenseDocument reports whether a file name is that of a license document, and whether it names a license rather than a notice beside one. A Go file such as kube-openapi's license.go is source, whatever it is called.
 func isLicenseDocument(name string) (primary, include bool) {
 	name = strings.ToUpper(name)
+	if strings.HasSuffix(name, ".GO") {
+		return false, false
+	}
 	prefix, _, _ := strings.Cut(name, ".")
 	prefix, _, _ = strings.Cut(prefix, "-")
 	switch prefix {

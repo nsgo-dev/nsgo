@@ -770,6 +770,38 @@ May you share freely, never taking more than you give.
 	}
 }
 
+// k8s.io/kube-openapi declares the OpenAPI License object in pkg/validation/spec/license.go.
+func TestLicenseIgnoresGoSource(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	apache, err := assets.ReadLicenseFile("License/Apache-2.0/pristine.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const marker = "LicenseProps"
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"LICENSE":         string(apache),
+		"spec/license.go": "package spec\n\ntype " + marker + " struct{ Name string }\n",
+		"spec/NOTICE.go":  "package spec\n\nvar notice" + marker + " string\n",
+	})
+	sources := map[string]*licenseSource{
+		"go.example/mod": {name: "go.example/mod", label: "go.example/mod", root: dir, dirs: map[string]bool{dir: true, filepath.Join(dir, "spec"): true}},
+	}
+	text, err := (&project{}).renderLicenseNotices(t.Context(), sources, nil)
+	if err != nil {
+		t.Fatalf("a Go source file was audited as a license: %v", err)
+	}
+	if !strings.Contains(text, "Apache License") || strings.Contains(text, marker) {
+		t.Errorf("notices should hold the license and no Go source:\n%s", text)
+	}
+	for _, name := range []string{"LICENSE", "LICENSE.md", "license.txt", "LICENSE-GO", "LICENSE-GO.txt", "COPYING.LESSER"} {
+		if primary, include := isLicenseDocument(name); !primary || !include {
+			t.Errorf("%s is no longer a license document", name)
+		}
+	}
+}
+
 func TestLicenseNonLicenseCompanionFiles(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
