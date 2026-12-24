@@ -2089,8 +2089,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			v.unborder(b)
 			if parent.grouped || v.el.Call("hasAttribute", "aria-hidden").Bool() {
-				hidden := parent.grouped || v.viewProps().ElementsHidden && v.kind != driver.KindInput
-				setAttr(v.el, "aria-hidden", map[bool]string{true: "true"}[hidden])
+				v.hideFromReaders()
 			}
 			// A text's children are its attachments, which copying leaves
 			// out.
@@ -2401,7 +2400,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 				s.setFeel(v)
 			}
 			s.setDocumentProps(v, it.ViewProps)
+			wasGrouped := v.grouped
 			setViewProps(v, it.ViewProps)
+			if v.grouped != wasGrouped {
+				s.groupChildren(v)
+			}
 			s.setPointer(v, it.ViewProps)
 			if v.input != nil {
 				v.input.props = it.ViewProps
@@ -3058,17 +3061,42 @@ func setViewProps(v *view, p *driver.ViewProps) {
 		atomic = "true"
 	}
 	setAttr(el, "aria-atomic", atomic)
-	setAttr(el, "aria-hidden", flag(p.ElementsHidden))
+	if v.kind == driver.KindInput {
+		setAttr(el, "aria-hidden", flag(p.ElementsHidden))
+	} else {
+		v.hideFromReaders()
+	}
 	setAttr(el, "data-testid", p.TestID)
 	v.el.Get("style").Set("colorScheme", colorSchemes[p.Appearance])
-	if grouped != v.grouped {
-		// A group's children are read through its label alone.
-		v.grouped = grouped
-		for c := v.content.Get("firstElementChild"); c.Truthy(); c = c.Get("nextElementSibling") {
-			setAttr(c, "aria-hidden", flag(grouped))
+	v.grouped = grouped
+	v.setTabIndex()
+}
+
+// hideFromReaders hides v's element from screen readers while its parent groups its children, which are read through the group's label alone, or v hides itself.
+func (v *view) hideFromReaders() {
+	hidden := v.parent != nil && v.parent.grouped || v.kind != driver.KindInput && v.viewProps().ElementsHidden
+	setAttr(v.el, "aria-hidden", map[bool]string{true: "true"}[hidden])
+}
+
+// groupChildren follows a change of whether v groups its children. An element of v's own that says nothing about itself, such as a page's frame, follows the group too.
+func (s *surface) groupChildren(v *view) {
+	for c := v.content.Get("firstElementChild"); c.Truthy(); c = c.Get("nextElementSibling") {
+		kid := s.viewOf(c)
+		if in := c.Get("firstElementChild"); kid == nil && in.Truthy() {
+			if stuck := s.viewOf(in); stuck != nil && stuck.outer().Equal(c) {
+				kid = stuck // in its sticky track
+			}
+		}
+		if kid != nil {
+			kid.hideFromReaders()
+		} else if v.grouped && !c.Call("hasAttribute", "aria-hidden").Bool() {
+			setAttr(c, "aria-hidden", "true")
+			c.Set("nsgoGrouped", true)
+		} else if !v.grouped && c.Get("nsgoGrouped").Truthy() {
+			setAttr(c, "aria-hidden", "")
+			c.Set("nsgoGrouped", false)
 		}
 	}
-	v.setTabIndex()
 }
 
 // pointerCSS gives pointer events and hit slop their CSS: none takes the
