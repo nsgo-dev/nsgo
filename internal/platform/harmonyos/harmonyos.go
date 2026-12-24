@@ -191,8 +191,7 @@ func (s *surface) touches(args []js.Value) {
 		ev.Touches = append(ev.Touches, driver.Touch{ID: f.ID, Position: p, PagePosition: p, Changed: f.Changed,
 			PointerState: s.devices.state(f, lifted)})
 	}
-	s.m.captureTouches(&ev)
-	s.dispatch(ev)
+	s.m.touch(ev)
 }
 
 // Prepare implements engine.Platform.
@@ -438,13 +437,7 @@ func (s *surface) event(args []js.Value) {
 	pt := driver.Point{X: driver.Points(num(2)), Y: driver.Points(num(3))}
 	switch name {
 	case "tap":
-		s.m.press(id, driver.EventPress, pt, driver.Modifiers{})
-	case "longpress":
-		s.m.press(id, driver.EventLongPress, pt, driver.Modifiers{})
-	case "pressin":
-		s.m.press(id, driver.EventPressDown, pt, driver.Modifiers{})
-	case "pressout":
-		s.m.press(id, driver.EventPressUp, pt, driver.Modifiers{})
+		s.m.presses.clicked(id)
 	case "input":
 		s.m.edited(id, str(4))
 	case "paste":
@@ -468,15 +461,18 @@ func (s *surface) event(args []js.Value) {
 		s.dirty = true
 		s.m.zoomed(id, float32(num(2)), driver.Point{X: driver.Points(num(3)), Y: driver.Points(num(4))})
 	case "dragstart":
+		s.m.presses.dragged(id)
 		s.m.scrollPhase(id, driver.EventScrollDragStart)
 	case "dragend":
 		s.m.scrollPhase(id, driver.EventScrollDragEnd)
 	case "momentumstart":
+		s.m.presses.glides(id, true)
 		s.m.scrollPhase(id, driver.EventMomentumStart)
 	case "momentumend":
+		s.m.presses.glides(id, false)
 		s.m.scrollPhase(id, driver.EventMomentumEnd)
 	case "refresh":
-		s.m.refresh(id)
+		// The host picks the scroll view a pull is on without the views over it, so the touches tell the pull instead (touchInput).
 	case "scrollend":
 		s.m.scrollPhase(id, driver.EventScrollEnd)
 	case "back":

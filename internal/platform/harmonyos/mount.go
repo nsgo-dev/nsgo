@@ -20,15 +20,13 @@ import (
 // applies to its tree of views: it keeps the views' frames, styles and text,
 // as a batch sends what changed, and writes one operation for each.
 type mounter struct {
-	s     *surface
-	views map[driver.NodeID]*view
-	// order counts the inserts, so a press goes to the view drawn last
-	// among those stacked.
-	order uint32
-	root  driver.NodeID
-	o     ops
-	anim  *driver.Animator
-	scene *touchScene
+	s       *surface
+	views   map[driver.NodeID]*view
+	root    driver.NodeID
+	o       ops
+	anim    *driver.Animator
+	scene   *touchScene
+	presses *touchInput
 	// frame is called when a frame the engine asked for begins.
 	frame func()
 	// clock is the time style transitions step on, the surface's
@@ -77,13 +75,9 @@ type mounter struct {
 type view struct {
 	id   driver.NodeID
 	kind driver.ViewKind
-	// parent, frame, order and pressable are what a press at a point needs:
-	// the view's frame in its parent, the order it was inserted in, and
-	// whether it asks for a press.
+	// parent and frame place the view on the page.
 	parent        driver.NodeID
 	frame         driver.Bounds
-	order         uint32
-	pressable     bool
 	disabled      bool
 	readonly      bool
 	masked        bool
@@ -147,7 +141,7 @@ func (m *mounter) imagePixels(it *driver.MountItem) {
 }
 
 func newMounter(s *surface) *mounter {
-	return &mounter{
+	m := &mounter{
 		s:             s,
 		views:         map[driver.NodeID]*view{},
 		scene:         newTouchScene(nil),
@@ -155,14 +149,17 @@ func newMounter(s *surface) *mounter {
 		droppedNative: map[string]bool{},
 		cookieFilters: map[uint32]driver.WebCookieFilter{},
 	}
+	m.presses = newTouchInput(m.scene, func(ev driver.Event) { m.s.dispatch(ev) }, m.refresh)
+	return m
 }
 
-func (m *mounter) captureTouches(e *driver.Event) {
-	if m.scene == nil {
-		return
+// touch handles the fingers the page reports, in ev.
+func (m *mounter) touch(ev driver.Event) {
+	if ev.Phase == driver.GestureBegan {
+		m.keyMatcher.Reset()
 	}
 	m.scene.anim = m.anim
-	m.scene.captureTouches(e)
+	m.presses.touch(ev)
 }
 
 // viewStyle is v's style, read-only.
@@ -469,8 +466,6 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 	case driver.ItemInsert:
 		if v := m.views[it.ID]; v != nil {
 			v.parent = it.Parent
-			m.order++
-			v.order = m.order
 			if v.kind == driver.KindModal && !v.presented {
 				v.presented = true
 				m.pending = append(m.pending, driver.Event{Kind: driver.EventModalShown, ID: v.id})
@@ -489,6 +484,9 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		}
 		delete(m.styling, it.ID)
 		delete(m.views, it.ID)
+		if m.presses != nil {
+			m.presses.forget(it.ID)
+		}
 		m.o.op("d", it.ID)
 		if isModal {
 			m.pending = append(m.pending, driver.Event{Kind: driver.EventModalDismissed, ID: it.ID})
@@ -824,6 +822,9 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		// showed: the render layer starts it at Before's frame and moves
 		// it to its own over the batch's layout animation.
 		m.o.op("match", it.ID).num(float64(it.Before))
+	case driver.ItemBlockNative:
+		// ArkUI cannot be kept from scrolling, but the responder keeps its touches while it does.
+		m.presses.blocking = it.ID
 	case driver.ItemKeymap:
 		m.keys = append([]driver.KeyBinding(nil), it.Keys()...)
 		m.keyMatcher.SetKeymap(m.keys)
@@ -973,9 +974,6 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		bits := it.Events
 		if v := m.views[it.ID]; v != nil {
 			v.events = bits
-			// A field takes a press to focus even when the app asks for
-			// none, as ArkUI's own hit test does.
-			v.pressable = bits.Has(driver.EventPress) || v.kind == driver.KindInput || v.kind == driver.KindWeb
 		}
 		m.o.op("e", it.ID).
 			boolean(bits.Has(driver.EventPress)).
@@ -1301,48 +1299,6 @@ func (m *mounter) selectionChanged(id driver.NodeID, selection driver.TextRange)
 	}
 }
 
-// pressTarget returns the view a press at p goes to: the deepest view that asks for a press and holds p within every scroll view around it, the latest inserted among equally deep ones. A page gets the view from ArkUI's hit test; a test has only the point, so it asks the frames the engine sent. ArkUI's Scroll clips its content, so a row scrolled out of its viewport, such as one under a tab bar below the scroll view, takes no press there.
-func (m *mounter) pressTarget(p driver.Point) driver.NodeID {
-	var best *view
-	bestDepth := -1
-	for _, v := range m.views {
-		if !v.pressable {
-			continue
-		}
-		b, depth := m.surfaceBounds(v)
-		if !holds(b, p) || !m.inScrollViewports(v, p) {
-			continue
-		}
-		if best == nil || depth > bestDepth || (depth == bestDepth && v.order > best.order) {
-			best, bestDepth = v, depth
-		}
-	}
-	if best == nil {
-		return 0
-	}
-	return best.id
-}
-
-// holds reports whether b holds p.
-func holds(b driver.Bounds, p driver.Point) bool {
-	return p.X >= b.Origin.X && p.Y >= b.Origin.Y && p.X < b.Origin.X+b.Size.Width && p.Y < b.Origin.Y+b.Size.Height
-}
-
-// inScrollViewports reports whether p is inside the bounds of every scroll view or Overflow: Hidden clipping ancestor around v.
-func (m *mounter) inScrollViewports(v *view, p driver.Point) bool {
-	seen := map[driver.NodeID]bool{v.id: true}
-	for a := m.views[v.parent]; a != nil && !seen[a.id]; a = m.views[a.parent] {
-		seen[a.id] = true
-		if a.kind != driver.KindScroll && !a.viewStyle().Clip {
-			continue
-		}
-		if b, _ := m.surfaceBounds(a); !holds(b, p) {
-			return false
-		}
-	}
-	return true
-}
-
 // surfaceBounds returns v's frame on the page and how deep it is: its
 // parents' frames added, with each scroll view's offset taken off.
 func (m *mounter) surfaceBounds(v *view) (driver.Bounds, int) {
@@ -1384,14 +1340,6 @@ func (m *mounter) scrollTarget(p driver.Point) driver.NodeID {
 		return 0
 	}
 	return best.id
-}
-
-// press reports a press on id at page.
-func (m *mounter) press(id driver.NodeID, kind driver.EventKind, page driver.Point, mods driver.Modifiers) {
-	if kind == driver.EventPressDown {
-		m.keyMatcher.Reset()
-	}
-	m.s.dispatch(driver.Event{Kind: kind, ID: id, Point: page, Page: page, Modifiers: mods})
 }
 
 // editing says whether a text input or a web view has the keyboard focus,

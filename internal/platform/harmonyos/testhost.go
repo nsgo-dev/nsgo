@@ -23,10 +23,9 @@ import (
 
 // The test host: a test's app runs in the page, with the ArkTS render layer
 // drawing what it mounts, and the host opens it, takes the root view's
-// picture, and sends the test's input into the engine. A press goes to the
-// view the engine's frames put under the point, as ArkUI's hit test names
-// the view a page's press went to, and a field takes the focus the page
-// reports.
+// picture, and sends the test's input into the engine. A press is the touches
+// a finger makes, recognized as the page's are, and a field takes the focus
+// the page reports.
 //
 // Screenshots come back through the bridge: the page snapshots the root
 // FrameNode, packs a PNG and calls nsgoSnapshotReply.
@@ -89,8 +88,7 @@ type testSurface struct {
 func (t *testSurface) touch(phase driver.GesturePhase, at driver.Point, mods driver.Modifiers) {
 	ev := driver.Event{Kind: driver.EventTouch, Phase: phase, Modifiers: mods, Time: time.Since(t.epoch),
 		Touches: []driver.Touch{{ID: 0, Position: at, PagePosition: at, Changed: true}}}
-	t.s.m.captureTouches(&ev)
-	t.s.dispatch(ev)
+	t.s.m.touch(ev)
 }
 
 func (t *testSurface) Press(at driver.Point, hold time.Duration, mods driver.Modifiers) error {
@@ -102,24 +100,6 @@ func (t *testSurface) PressWhile(at driver.Point, hold time.Duration, mods drive
 }
 
 func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Modifiers, during func()) error {
-	// A press goes where the page's own does: to the view under the point,
-	// which a page learns from ArkUI and a test from the frames.
-	if id := t.s.m.pressTarget(at); id != 0 {
-		t.s.m.press(id, driver.EventPress, at, mods)
-		// A field takes the keyboard focus as it does when a finger taps
-		// it, which the page reports from ArkUI's own focus.
-		if v := t.s.m.views[id]; v != nil && (v.kind == driver.KindInput || v.kind == driver.KindWeb) && !v.disabled {
-			t.s.m.reportFocus(id)
-			t.s.m.o.reset()
-			t.s.m.o.op("fo", id)
-			t.s.m.flush()
-		}
-		if during != nil {
-			t.Sync()
-			during()
-		}
-		return nil
-	}
 	t.touch(driver.GestureBegan, at, mods)
 	downAt := time.Now()
 	if during != nil {
@@ -133,7 +113,17 @@ func (t *testSurface) press(at driver.Point, hold time.Duration, mods driver.Mod
 	if rem := hold - time.Since(downAt); rem > 0 {
 		time.Sleep(rem)
 	}
+	leaf := t.s.m.scene.leafAt(at)
 	t.touch(driver.GestureEnded, at, mods)
+	// A field takes the keyboard focus as it does when a finger taps it, which the page reports from ArkUI's own focus.
+	if leaf != nil && (leaf.kind == driver.KindInput || leaf.kind == driver.KindWeb) {
+		if v := t.s.m.views[leaf.id]; v != nil && !v.disabled {
+			t.s.m.reportFocus(v.id)
+			t.s.m.o.reset()
+			t.s.m.o.op("fo", v.id)
+			t.s.m.flush()
+		}
+	}
 	return nil
 }
 

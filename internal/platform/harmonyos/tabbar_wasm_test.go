@@ -154,33 +154,3 @@ func TestMounterTabBarOpsSizesAndSelection(t *testing.T) {
 		t.Fatalf("out-of-range tabselect dispatched %+v", dispatched)
 	}
 }
-
-func TestPressTargetRespectsClipAncestor(t *testing.T) {
-	m := &mounter{views: map[driver.NodeID]*view{}}
-	add := func(id, parent driver.NodeID, x, y, w, h driver.Points, clip, pressable bool) {
-		m.order++
-		m.views[id] = &view{
-			id:        id,
-			parent:    parent,
-			kind:      driver.KindView,
-			order:     m.order,
-			pressable: pressable,
-			style:     &driver.ViewStyle{Opacity: 1, Clip: clip},
-			frame:     driver.Bounds{Origin: driver.Point{X: x, Y: y}, Size: driver.Size{Width: w, Height: h}},
-		}
-	}
-	// Root -> clipped container (0,0 300x100) -> child row spilling past container (0,120 300x40),
-	// and a sibling below the container (0,120 300x40).
-	add(1, 0, 0, 0, 400, 400, false, false)
-	add(2, 1, 0, 0, 300, 100, true, false)
-	add(3, 2, 0, 20, 300, 40, false, true)
-	add(4, 2, 0, 120, 300, 40, false, true)
-	add(5, 1, 0, 120, 300, 40, false, true)
-
-	if got := m.pressTarget(driver.Point{X: 50, Y: 40}); got != 3 {
-		t.Fatalf("inside clipped container went to %d, want 3", got)
-	}
-	if got := m.pressTarget(driver.Point{X: 50, Y: 140}); got != 5 {
-		t.Fatalf("outside clipped container went to %d, want sibling 5 (not clipped child 4)", got)
-	}
-}

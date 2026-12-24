@@ -31,7 +31,7 @@ var unsupportedItems = map[string]string{
 	"platform limits": `ItemPickScreenColor
 		ItemSpeech ItemCanInstallPackages ItemInstallSettings
 		ItemInputSource
-		ItemNativeCommand ItemBlockNative ItemShader ItemShaderInput
+		ItemNativeCommand ItemShader ItemShaderInput
 		ItemShaderTransition ItemGPU`,
 	"accessibility":            `ItemAccessibilityFocus ItemTreeOrder`,
 	"notifications and badges": `ItemBadge ItemCloseNotification ItemHaptic`,
@@ -61,7 +61,7 @@ var unsupportedItems = map[string]string{
 // unsupportedEvents are the events no HarmonyOS code reads or dispatches.
 var unsupportedEvents = map[string]string{
 	"pointers, gestures and drops": `EventMouseDown EventMouseEnter EventMouseLeave EventMouseMove EventMouseUp
-		EventPan EventPinch EventRotation EventWheel EventVirtualScroll EventPressOutside
+		EventPan EventPinch EventRotation EventWheel EventVirtualScroll
 		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop EventDragFilesEnd
 		EventViewDrag EventValueDragEnter EventValueDragMove EventValueDragLeave EventValueDrop EventDragSessionEnd
 		EventPointerDelta EventPointerUnlocked EventAuxClick`,

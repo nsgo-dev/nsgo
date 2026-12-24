@@ -24,9 +24,17 @@ type touchNode struct {
 	zoomMax         float32
 	zoomSet         bool
 	horizontal      bool
-	sticky          []driver.StickyCell
-	shift           driver.Point
-	deleted         bool
+	// content is a scroll view's content size, and refreshable, refreshing and refreshAt its pull to refresh and how far a pull goes for one.
+	content                 driver.Size
+	refreshable, refreshing bool
+	refreshAt               driver.Points
+	// header is how far down a screen its system header covers it.
+	header driver.Points
+	// native says ArkUI's own content takes the touches on it: a text field, a web page, a native component or a video with controls.
+	native  bool
+	sticky  []driver.StickyCell
+	shift   driver.Point
+	deleted bool
 }
 
 func (n *touchNode) viewStyle() *driver.ViewStyle {
@@ -110,6 +118,7 @@ func (s *touchScene) applyItemBatched(root driver.NodeID, it *driver.MountItem, 
 		n := &touchNode{
 			id:      it.ID,
 			kind:    it.View,
+			native:  it.View == driver.KindInput || it.View == driver.KindWeb || it.View == driver.KindNative,
 			style:   &driver.DefaultViewStyle,
 			zoom:    1,
 			zoomMin: 1,
@@ -186,6 +195,8 @@ func (s *touchScene) applyItemBatched(root driver.NodeID, it *driver.MountItem, 
 	case driver.ItemScrollConfig:
 		if n := s.nodes[it.ID]; n != nil && it.Scroll() != nil {
 			n.horizontal = it.Scroll().Horizontal
+			n.refreshable, n.refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
+			n.refreshAt = it.Scroll().Behavior.RefreshThreshold()
 			zmin, zmax := it.Scroll().MinZoomScale, it.Scroll().MaxZoomScale
 			if zmin <= 0 {
 				zmin = 1
@@ -202,6 +213,21 @@ func (s *touchScene) applyItemBatched(root driver.NodeID, it *driver.MountItem, 
 				n.zoom = min(max(n.zoom, zmin), zmax)
 			}
 			s.stick(n)
+		}
+	case driver.ItemScrollContent:
+		if n := s.nodes[it.ID]; n != nil {
+			n.content = it.Size
+		}
+	case driver.ItemVideo:
+		if n := s.nodes[it.ID]; n != nil && it.Video() != nil {
+			n.native = it.Video().Controls
+		}
+	case driver.ItemScreen:
+		if n := s.nodes[it.ID]; n != nil {
+			n.header = 0
+			if c := it.Screen(); c != nil && !c.HeaderHidden {
+				n.header = c.HeaderHeight
+			}
 		}
 	case driver.ItemZoomTo:
 		if it.Zoom() != nil {
