@@ -909,7 +909,11 @@ func (in *textInput) draw(p *painter, world matrix) {
 			}
 		}
 		re.drawD2D(p, world)
-		if in.focused && in.active && in.caretOn && in.editable() && !in.config.HideCaret && (!in.model.hasSelection() || in.isComposing()) {
+		if re.dropCaretShown {
+			s := float32(re.scale())
+			x, y := cx+float32(re.dropCaret.Left)/s, cy+re.yOffset+float32(re.dropCaret.Top)/s
+			p.fillRect(rectF{x, y, x + caretWidth(), y + float32(re.dropCaret.Bottom-re.dropCaret.Top)/s}, in.caretColor())
+		} else if in.focused && in.active && in.caretOn && in.editable() && !in.config.HideCaret && (!in.model.hasSelection() || in.isComposing()) {
 			if x, y, h, ok := re.caretRect(); ok {
 				snap := func(v float32) float32 { return float32(math.Round(float64(v * p.scale))) }
 				px := snap(cx+x) / p.scale

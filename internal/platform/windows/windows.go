@@ -676,6 +676,7 @@ type window struct {
 	drop           *dropTarget
 	drops          map[*view]bool
 	valueDrops     map[*view]bool
+	textDrops      map[*view]bool // the text fields, which take dropped text
 	pendingDrags   []*winDragSession
 	oleInitialized bool
 	sharing        *shareState
@@ -2662,6 +2663,10 @@ func (w *window) create(id driver.NodeID, kind driver.ViewKind) {
 	v := &view{window: w, id: id, kind: kind, style: &driver.DefaultViewStyle, props: &driver.ZeroViewProps, born: w.batch}
 	if kind == driver.KindInput {
 		v.field = newTextInput(w, v)
+		if w.textDrops == nil {
+			w.textDrops = map[*view]bool{}
+		}
+		w.textDrops[v] = true
 	}
 	w.views[id] = v
 }

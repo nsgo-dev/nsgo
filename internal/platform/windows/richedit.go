@@ -144,8 +144,11 @@ type richEditHost struct {
 	// suppressNotify silences re-entrant TxNotify callbacks while NSGo applies programmatic text/selection/config updates to RichEdit.
 	suppressNotify int
 
-	caret  richEditCaretState
-	scroll richEditScrollState
+	caret richEditCaretState
+	// dropCaret is where dragged text would drop, in RichEdit's client pixels, while a drag shows it (dropCaretShown).
+	dropCaret      rect
+	dropCaretShown bool
+	scroll         richEditScrollState
 }
 
 var (
@@ -1511,7 +1514,15 @@ func reHostTxGetWindowStyles(h *richEditHost, pdwStyle, pdwExStyle *uint32) uint
 	return sOK
 }
 
-func reHostTxShowDropCaret(h *richEditHost, fShow, hdc, prc uintptr) uintptr {
+// reHostTxShowDropCaret has the host draw the caret that follows a drag of text over the control.
+func reHostTxShowDropCaret(h *richEditHost, fShow, hdc uintptr, prc *rect) uintptr {
+	h.dropCaretShown = fShow != 0 && prc != nil
+	if h.dropCaretShown {
+		h.dropCaret = *prc
+	}
+	if h.in != nil && h.in.w != nil && h.in.v != nil {
+		h.in.w.redrawView(h.in.v)
+	}
 	return sOK
 }
 

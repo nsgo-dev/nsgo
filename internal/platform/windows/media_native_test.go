@@ -222,6 +222,7 @@ func TestFileDropFindsItsDestinationAndDelivers(t *testing.T) {
 	}
 	// call calls a method of the target with a data object, if any, the
 	// point and the effect, and returns the effect it answered.
+	waitForDropTarget(t, hwnd)
 	call := func(method int, d *fakeData, at point) uint32 {
 		effect := uint32(dropEffectCopy | 2) // Copy or Move
 		var answer uint32
