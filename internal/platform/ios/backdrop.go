@@ -1,6 +1,10 @@
 package ios
 
-import "github.com/nsgo-dev/nsgo/internal/driver"
+import (
+	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 // This file builds on every system, so tests check the backdrop mode, material mapping, and tint target decisions on any host without UIKit.
 
@@ -15,6 +19,8 @@ const (
 	backdropFiltered
 	// backdropGlass is a UIVisualEffectView with UIGlassEffect (iOS 26 and later).
 	backdropGlass
+	// backdropMenuGlass is the glass of the view's menu button, which UIKit morphs into the menu with the content (menubutton.go), in place of a backdrop of the view's own.
+	backdropMenuGlass
 )
 
 // usesTint reports whether mode draws and animates the view's background color on a tint layer above its backdrop (UIVisualEffectView's contentView for backdropMaterial, or the tint view above CABackdropLayer for backdropFiltered).
@@ -106,6 +112,24 @@ func outerLayerStyle(vs *driver.ViewStyle, usesTint bool) driver.ViewStyle {
 	drawn.Background = 0
 	drawn.Transition = withoutBackgroundTransition(drawn.Transition)
 	return drawn
+}
+
+// decorFade eases what a view draws around its content out as its menu opens and back in once the menu has closed.
+var decorFade = driver.Transition{Duration: 100 * time.Millisecond, Properties: driver.TransitionBackground | driver.TransitionBorder | driver.TransitionShadow}
+
+// withoutDecor returns vs without what the view draws around its content: a background, gradients, borders, an outline and shadows, which would stay behind as glass and content morph into the menu.
+func withoutDecor(vs *driver.ViewStyle) driver.ViewStyle {
+	out := *vs
+	out.Background = 0
+	out.BorderWidth, out.BorderColor, out.Borders, out.BorderColors = 0, 0, driver.Edges{}, driver.EdgeColors{}
+	out.Outline = driver.Outline{}
+	out.ShadowColor, out.ShadowOffset, out.ShadowRadius = 0, driver.Point{}, 0
+	if vs.Effects != nil && (len(vs.Effects.Shadows) > 0 || len(vs.Effects.Gradients) > 0) {
+		fx := *vs.Effects
+		fx.Shadows, fx.Gradients = nil, nil
+		out.Effects = &fx
+	}
+	return out
 }
 
 // withoutBackgroundTransition returns tr with TransitionBackground excluded so other transitioning properties (opacity, transform, border, shadow) keep animating on the outer layer while background transitions stay on the tint.

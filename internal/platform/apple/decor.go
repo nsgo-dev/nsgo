@@ -374,14 +374,15 @@ func setCorners(layer objc.ID, r driver.Points, masked uint, continuous bool, w,
 // FitBackdrop lays backdrop, the blur of a view of style vs and size w by
 // h, under the rim, on the view's curve: inside the border by whole points,
 // as a blur on a fraction of a point lands between pixels, the fill closing
-// the seam.
+// the seam. A radius past half its box is held to that, as layers draw it:
+// UIKit's Liquid Glass draws nothing with a larger one.
 func FitBackdrop(backdrop objc.ID, vs *driver.ViewStyle, w, h float64) {
 	in, r := backdropInset(vs)
 	i := float64(in)
 	w, h = max(w-2*i, 0), max(h-2*i, 0)
 	backdrop.Send(selSetFrame, CGRect{Origin: CGPoint{X: i, Y: i}, Size: CGSize{Width: w, Height: h}})
 	layer := backdrop.Send(sel("layer"))
-	setCorners(layer, max(r-in, 0), 1|2|4|8, vs.ContinuousCorners, w, h)
+	setCorners(layer, max(min(r-in, driver.Points(min(w, h)/2)), 0), 1|2|4|8, vs.ContinuousCorners, w, h)
 	layer.Send(selSetMasksToBounds, r > 0)
 }
 
@@ -389,6 +390,12 @@ func FitBackdrop(backdrop objc.ID, vs *driver.ViewStyle, w, h float64) {
 func BackdropRadius(vs *driver.ViewStyle) float64 {
 	in, r := backdropInset(vs)
 	return float64(max(r-in, 0))
+}
+
+// BackdropInset is how far inside its view FitBackdrop lays the backdrop of a view of style vs out.
+func BackdropInset(vs *driver.ViewStyle) float64 {
+	in, _ := backdropInset(vs)
+	return float64(in)
 }
 
 // backdropInset returns how far inside its view a backdrop of style vs lies, whole points inside a rim, and the view's corner radius.

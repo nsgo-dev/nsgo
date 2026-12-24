@@ -52,7 +52,7 @@ A text field in the trigger opens these items in place of the platform's edit me
 
 ## System menus
 
-`base.MenuButton` opens the system's own menu from its content: UIKit's menu on iOS, the popup menu on Android and the context menu on macOS, Windows and Linux. It takes `core.MenuItem`s (including an optional `Subtitle` shown under the label on iOS and macOS 14.4+), as `desktop.PopupMenu` does, and lists them in their order wherever the menu opens. The web shows none, so give it a `ui.Menu` there.
+`base.MenuButton` opens the system's own menu from its content: UIKit's menu on iOS, the popup menu on Android and the context menu on macOS, Windows and Linux. It takes `core.MenuItem`s (including an optional `Subtitle` shown under the label on iOS and macOS 14.4+), as `desktop.PopupMenu` does, and lists them in their order wherever the menu opens. The web shows none, so give it a `ui.Menu` there. With `GlassEffect` in its style, its glass and content morph into the menu on iOS 26 and later, as the system's buttons do, unless content such as a badge reaches outside it.
 
 ```go
 base.MenuButton{Label: "Sort", Children: []core.Node{sortLabel}, Items: func() []core.MenuItem {

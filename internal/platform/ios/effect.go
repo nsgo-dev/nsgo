@@ -58,6 +58,10 @@ func (s *surface) container(host *view) objc.ID {
 	})
 	host.container = c
 	host.holderFit = false
+	if host.menuButton != 0 {
+		// The menu button stays over the content it opens the menu from.
+		host.native.Send(sel("bringSubviewToFront:"), host.menuButton)
+	}
 	for _, l := range host.bgLayers {
 		host.attachContentLayer(l)
 	}
@@ -89,9 +93,11 @@ func (v *view) attachContentLayer(layer objc.ID) {
 	apple.InsertSublayerOrdered(host.Send(selLayer), layer)
 }
 
-// clipsInHolder reports whether v clips what it holds without its own layer, which would clip its own shadow and outline too (apple.NeedsClipHolder): a plain view, text, canvas, shader, hosted native control or scroll viewport in a holder of its children and content, or an image in its own image layer.
+// clipsInHolder reports whether v clips what it holds without its own layer, which would clip its own shadow and outline too (apple.NeedsClipHolder): a plain view, text, canvas, shader, hosted native control or scroll viewport in a holder of its children and content, or an image in its own image layer. So does one whose menu button draws its glass, which leaves the view as it morphs.
 func (v *view) clipsInHolder(vs *driver.ViewStyle) bool {
 	switch {
+	case vs.Clip && v.backdropKind == backdropMenuGlass:
+		return true
 	case !apple.NeedsClipHolder(vs):
 		return false
 	case v.kind == driver.KindImage:
@@ -122,7 +128,7 @@ func (v *view) holdClip(vs *driver.ViewStyle) bool {
 func (v *view) fitHolder(vs *driver.ViewStyle) {
 	v.holderFit = true
 	bounds := objc.Send[apple.CGRect](v.native, selBounds)
-	v.container.Send(selSetFrame, bounds)
+	v.container.Send(selSetFrame, v.holderFrame(bounds))
 	if v.sc != nil {
 		// The viewport stays over the scroll view while its bounds keep children in their content coordinates for UIKit hit testing.
 		v.container.Send(sel("setBounds:"), bounds)

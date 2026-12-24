@@ -470,6 +470,9 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	defer v.syncHitTestClass()
 	prev := v.backdropKind
 	next := chooseBackdrop(vs, hasGlass())
+	if next == backdropGlass && v.menuTakesGlass() {
+		next = backdropMenuGlass
+	}
 	plan := planBackdropTransition(prev, next, vs, v.animated.Has(driver.PropBackground))
 	if plan.handoffToOuter {
 		apple.HandoffBackground(v.tintLayer(), v.native.Send(selLayer))
@@ -480,11 +483,20 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 			v.backdrop.Send(sel("removeFromSuperview"))
 			v.backdrop, v.backdropLayer, v.tintView = 0, 0, 0
 		}
+		if prev == backdropMenuGlass {
+			v.leaveMenuGlass()
+		}
 		v.backdropKind = backdropNone
 		v.glassInteractive = false
 		v.backdropTint.Reset()
 	}
 	if next == backdropNone {
+		return
+	}
+	if next == backdropMenuGlass {
+		v.backdropKind = next
+		v.fitMenuGlass(vs)
+		apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
 		return
 	}
 	const flexible = 2 | 16 // width and height
@@ -549,11 +561,13 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
 }
 
-// borderHost is the layer v's per-side borders go in, above its backdrop and below its children: the glass's own layer, the tint over a filter backdrop, else the blur's content view, which draws the background; zero, v's own layer, without a backdrop.
+// borderHost is the layer v's per-side borders go in, above its backdrop and below its children: the glass's own layer, the content's when the glass is the menu button's, the tint over a filter backdrop, else the blur's content view, which draws the background; zero, v's own layer, without a backdrop.
 func (v *view) borderHost() objc.ID {
 	switch v.backdropKind {
 	case backdropGlass:
 		return objc.ID(apple.Msg(v.backdrop, selLayer))
+	case backdropMenuGlass:
+		return objc.ID(apple.Msg(v.container, selLayer))
 	case backdropFiltered:
 		return objc.ID(apple.Msg(v.tintView, selLayer))
 	case backdropMaterial:

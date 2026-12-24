@@ -50,7 +50,7 @@ ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 
 ## 系统菜单
 
-`base.MenuButton` 从它的内容打开系统自己的菜单：iOS 上是 UIKit 的菜单，Android 上是弹出菜单，macOS、Windows 和 Linux 上是右键菜单。它和 `desktop.PopupMenu` 一样接受 `core.MenuItem`，无论菜单朝哪边打开，都按给定顺序排列。Web 不显示系统菜单，在那里请用 `ui.Menu`。
+`base.MenuButton` 从它的内容打开系统自己的菜单：iOS 上是 UIKit 的菜单，Android 上是弹出菜单，macOS、Windows 和 Linux 上是右键菜单。它和 `desktop.PopupMenu` 一样接受 `core.MenuItem`，无论菜单朝哪边打开，都按给定顺序排列。Web 不显示系统菜单，在那里请用 `ui.Menu`。样式设了 `GlassEffect` 时，在 iOS 26 及以上，按钮的玻璃会连同内容一起变形成菜单，和系统按钮一样；内容（例如角标）超出按钮时除外。
 
 ```go
 base.MenuButton{Label: "排序", Children: []core.Node{sortLabel}, Items: func() []core.MenuItem {

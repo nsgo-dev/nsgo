@@ -69,8 +69,17 @@ type view struct {
 	oversizedText        bool
 	// up is the view the batches inserted v in, nil while v is out of the tree.
 	up *view
-	// menuButton is the clear button over v's content that opens its menu (ItemViewMenu), 0 when it has none.
+	// menuButton is the button over v's content that opens its menu (ItemViewMenu), 0 when it has none: clear, or the glass that holds the content (backdropMenuGlass).
 	menuButton objc.ID
+	// menuGlass is what menuButton's glass was last made of, and menuHolder the view in it that holds v's container.
+	menuGlass  menuGlass
+	menuHolder objc.ID
+	// menuOpen says the menu shows, morphed out of menuButton's glass, so v draws nothing around its content.
+	menuOpen bool
+	// menuShows counts the times the menu showed, so one closing says nothing of one that opened since.
+	menuShows int
+	// decorFades has the restyle under way ease what v draws around its content in or out (setMenuOpen).
+	decorFades bool
 	// transformed is set once the layer has drawn a transform or keyframes,
 	// and stays set while a transition back to identity may still play.
 	transformed bool
@@ -491,6 +500,7 @@ func loadUIKit() {
 	registerNav()
 	registerSelection()
 	registerContent()
+	registerMenuButton()
 	// The rule classes carry the views' methods too, as siblings of the
 	// plain classes: a view changes between them with object_setClass, so
 	// neither is a subclass of the other and a send to super reaches UIKit.
@@ -2342,7 +2352,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 			if p := s.views[it.Parent]; p.menuButton != 0 {
 				// The menu button stays over the content it opens the menu from.
-				parent.Send(sel("bringSubviewToFront:"), p.menuButton)
+				p.native.Send(sel("bringSubviewToFront:"), p.menuButton)
 			}
 			if p := s.views[it.Parent]; p.bar != nil {
 				// The header stays over the screen's content.
@@ -2355,6 +2365,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemOverflow:
 			v.overflow, v.transformedKids = it.Frame, it.Transformed
 			v.syncHitTestClass()
+			if v.menuButton != 0 {
+				v.placeGlass()
+			}
 		case driver.ItemMatch:
 			s.match(v, s.views[it.Before], lb)
 		case driver.ItemFrame:
@@ -2825,7 +2838,7 @@ func (s *surface) delete(v *view, kept bool) {
 		v.input.closeEditMenu()
 		v.input.dropMirror()
 	}
-	v.dropMenu()
+	v.forgetMenu()
 	if v.tsel != nil {
 		v.resignText()
 		v.tsel = nil

@@ -3,6 +3,8 @@
 package ios
 
 import (
+	"time"
+
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -20,7 +22,59 @@ const (
 	autoresizeFill        uint = 1<<1 | 1<<4 // UIViewAutoresizingFlexibleWidth | FlexibleHeight
 )
 
-// setMenu gives v the system's menu of entries (ItemViewMenu), or takes it away when there are none: a clear UIButton over v's content whose primary action is a UIMenu, so UIKit answers the tap itself, draws and places the menu and reports the item chosen as EventMenu.
+// menuReturn is how long a closing menu's glass takes to be back in its button's place.
+const menuReturn = 300 * time.Millisecond
+
+// menuGlass is what a menu button's glass is made of.
+type menuGlass struct {
+	kind   driver.GlassEffect
+	radius float64 // of its corners
+	inset  float64 // from the view's edges, inside its rim
+}
+
+var (
+	classMenuButton objc.Class
+	// menuButtons are the views of the menu buttons.
+	menuButtons = map[objc.ID]*view{}
+)
+
+// registerMenuButton registers the UIButton that says when its menu shows and goes.
+func registerMenuButton() {
+	if onTV() {
+		return
+	}
+	classMenuButton = register("NsgoMenuButton", apple.Class("UIButton"), nil, []objc.MethodDef{
+		{Cmd: sel("contextMenuInteraction:willDisplayMenuForConfiguration:animator:"), Fn: menuWillShow},
+		{Cmd: sel("contextMenuInteraction:willEndForConfiguration:animator:"), Fn: menuWillEnd},
+	})
+}
+
+func menuWillShow(self objc.ID, cmd objc.SEL, interaction, config, animator objc.ID) {
+	apple.Super(self, cmd, interaction, config, animator)
+	if v := menuButtons[self]; v != nil {
+		v.menuShows++
+		v.setMenuOpen(true)
+	}
+}
+
+func menuWillEnd(self objc.ID, cmd objc.SEL, interaction, config, animator objc.ID) {
+	apple.Super(self, cmd, interaction, config, animator)
+	v := menuButtons[self]
+	if v == nil {
+		return
+	}
+	shows := v.menuShows
+	// UIKit says when the animation has settled, long after the glass is back in place.
+	time.AfterFunc(menuReturn, func() {
+		apple.OnMain(func() {
+			if menuButtons[self] == v && v.menuShows == shows {
+				v.setMenuOpen(false)
+			}
+		})
+	})
+}
+
+// setMenu gives v the system's menu of entries (ItemViewMenu), or takes it away when there are none: a UIButton over v's content whose primary action is a UIMenu, so UIKit answers the tap itself, draws and places the menu and reports the item chosen as EventMenu. The button is clear, or v's Liquid Glass with the content in it (backdropMenuGlass).
 func (v *view) setMenu(entries []driver.MenuEntry) {
 	if len(entries) == 0 {
 		v.dropMenu()
@@ -28,30 +82,140 @@ func (v *view) setMenu(entries []driver.MenuEntry) {
 	}
 	if v.menuButton == 0 {
 		const buttonTypeCustom = 0
-		b := objc.ID(apple.Class("UIButton")).Send(sel("buttonWithType:"), buttonTypeCustom)
+		b := objc.ID(classMenuButton).Send(sel("buttonWithType:"), buttonTypeCustom)
 		b.Send(sel("retain"))
-		holder := v.children()
-		b.Send(selSetFrame, objc.Send[apple.CGRect](holder, selBounds))
+		b.Send(selSetFrame, objc.Send[apple.CGRect](v.native, selBounds))
 		b.Send(sel("setAutoresizingMask:"), autoresizeFill)
 		b.Send(sel("setShowsMenuAsPrimaryAction:"), true)
 		keepMenuOrder(b)
 		// VoiceOver reads and activates v; its activation taps the button (accessibilityActivate).
 		b.Send(selSetIsAccessibilityElement, false)
-		holder.Send(selAddSubview, b)
+		v.native.Send(selAddSubview, b)
 		v.menuButton = b
+		menuButtons[b] = v
+		v.placeGlass()
 	}
 	v.menuButton.Send(sel("setMenu:"), v.surface.menuOf(entries))
 }
 
-// dropMenu takes v's menu button away.
+// dropMenu takes v's menu button away, giving v its own glass and content back.
 func (v *view) dropMenu() {
-	if v.menuButton == 0 {
+	b := v.menuButton
+	if b == 0 {
 		return
 	}
-	v.menuButton.Send(sel("setMenu:"), objc.ID(0))
-	v.menuButton.Send(selRemoveFromSuperview)
-	v.menuButton.Send(selRelease)
+	v.forgetMenu()
+	v.placeGlass()
+	b.Send(selRemoveFromSuperview)
+}
+
+// forgetMenu ends v's menu but leaves its button in place, drawing the glass and the content of a view that goes away.
+func (v *view) forgetMenu() {
+	b := v.menuButton
+	if b == 0 {
+		return
+	}
+	delete(menuButtons, b)
 	v.menuButton = 0
+	if i := b.Send(sel("contextMenuInteraction")); i != 0 {
+		i.Send(sel("dismissMenu"))
+	}
+	v.setMenuOpen(false)
+	b.Send(sel("setMenu:"), objc.ID(0))
+	b.Send(sel("setUserInteractionEnabled:"), false)
+	b.Send(selRelease)
+}
+
+// placeGlass moves v's glass to its menu button or back to v as menuTakesGlass now says, and with it what clips v's content (clipsInHolder).
+func (v *view) placeGlass() {
+	was := v.backdropKind
+	v.setBackdrop(v.viewStyle())
+	if v.backdropKind != was {
+		v.restyle()
+	}
+}
+
+// glassConfiguration is the selector of UIButtonConfiguration's glass of kind.
+func glassConfiguration(kind driver.GlassEffect) objc.SEL {
+	if kind == driver.GlassClear {
+		return sel("clearGlassButtonConfiguration")
+	}
+	return sel("glassButtonConfiguration")
+}
+
+// menuTakesGlass reports whether v's Liquid Glass is its menu button's, which UIKit morphs into the menu and back with the content in it. UIKit clips that content to the glass, so a view whose content reaches outside it, such as a badge on its corner, keeps its own glass under a clear button.
+func (v *view) menuTakesGlass() bool {
+	return v.menuButton != 0 && v.sc == nil && v.overflow == (driver.Bounds{}) &&
+		objc.Send[bool](objc.ID(apple.Class("UIButtonConfiguration")), sel("respondsToSelector:"), glassConfiguration(v.viewStyle().Glass))
+}
+
+// fitMenuGlass has v's menu button draw the glass vs asks for with v's content in it. The content is the background's custom view, which UIKit moves, fades and hides with the glass; a plain subview would stay where it is. UIKit lays that view out itself, so v's container goes in a holder of its own. The button's glass answers presses whether vs's does or not, as UIKit's buttons do.
+func (v *view) fitMenuGlass(vs *driver.ViewStyle) {
+	inset, radius := apple.BackdropInset(vs), apple.BackdropRadius(vs)
+	g := menuGlass{kind: vs.Glass, radius: radius, inset: inset}
+	if v.menuHolder != 0 && g == v.menuGlass {
+		return
+	}
+	v.menuGlass = g
+	bounds := objc.Send[apple.CGRect](v.native, selBounds)
+	holder := v.menuHolder
+	fresh := holder == 0
+	if fresh {
+		c := v.surface.container(v)
+		holder = objc.ID(apple.Class("UIView")).Send(selNew)
+		holder.Send(sel("setUserInteractionEnabled:"), false)
+		c.Send(sel("setAutoresizingMask:"), uint(0))
+		holder.Send(selAddSubview, c)
+		v.menuHolder = holder
+	}
+	holder.Send(selSetFrame, apple.Rect(inset, inset, max(float64(bounds.Size.Width)-2*inset, 0), max(float64(bounds.Size.Height)-2*inset, 0)))
+	v.container.Send(selSetFrame, v.holderFrame(bounds))
+	const cornerStyleFixed = -1
+	config := objc.ID(apple.Class("UIButtonConfiguration")).Send(glassConfiguration(g.kind))
+	config.Send(sel("setCornerStyle:"), cornerStyleFixed)
+	background := config.Send(sel("background"))
+	background.Send(sel("setCornerRadius:"), radius)
+	background.Send(sel("setBackgroundInsets:"), edgeInsets{Top: inset, Left: inset, Bottom: inset, Right: inset})
+	background.Send(sel("setCustomView:"), holder)
+	v.menuButton.Send(sel("setConfiguration:"), config)
+	if fresh {
+		holder.Send(selRelease) // the configuration keeps it
+	}
+	v.native.Send(sel("bringSubviewToFront:"), v.menuButton)
+}
+
+// leaveMenuGlass puts v's content back in v, its menu button clear again.
+func (v *view) leaveMenuGlass() {
+	if v.menuHolder == 0 {
+		return
+	}
+	v.native.Send(sel("insertSubview:atIndex:"), v.container, 0)
+	v.container.Send(sel("setAutoresizingMask:"), autoresizeFill)
+	v.container.Send(selSetFrame, objc.Send[apple.CGRect](v.native, selBounds))
+	v.menuHolder, v.menuGlass = 0, menuGlass{}
+	if v.menuButton != 0 {
+		v.menuButton.Send(sel("setConfiguration:"), objc.ID(0))
+	}
+}
+
+// holderFrame is the frame of v's container over bounds, v's own, in the view that holds it.
+func (v *view) holderFrame(bounds apple.CGRect) apple.CGRect {
+	if v.menuHolder != 0 {
+		bounds.Origin.X -= v.menuGlass.inset
+		bounds.Origin.Y -= v.menuGlass.inset
+	}
+	return bounds
+}
+
+// setMenuOpen follows v's menu showing and having gone: while it shows, morphed out of the button's glass, what v draws around its content goes too, rather than stay where the button was.
+func (v *view) setMenuOpen(open bool) {
+	open = open && v.backdropKind == backdropMenuGlass
+	if open == v.menuOpen {
+		return
+	}
+	v.menuOpen, v.decorFades = open, true
+	v.restyle()
+	v.decorFades = false
 }
 
 // keepMenuOrder lists a menu's elements in their order even when it opens upward, where UIKit has the setting (iOS 16 and later).

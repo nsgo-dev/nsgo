@@ -15,7 +15,7 @@ import (
 )
 
 func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
-	if apple.Class("UIGlassEffect") == 0 {
+	if !HasLiquidGlassForTest() {
 		t.Skip("UIGlassEffect requires iOS 26 or later")
 	}
 	var (

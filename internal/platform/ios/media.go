@@ -486,6 +486,12 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		v.native.Send(sel("setClipsToBounds:"), false)
 		drawn.Clip = false
 	}
+	if v.menuOpen {
+		drawn = withoutDecor(&drawn)
+	}
+	if v.decorFades {
+		drawn.Transition = decorFade
+	}
 	if drawn.Animation.Active() && v.surface != nil && v.surface.motionReduced() {
 		drawn.Animation = driver.KeyframeAnimation{}
 	}

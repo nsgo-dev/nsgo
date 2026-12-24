@@ -300,3 +300,26 @@ func TestOuterLayerStyleForBackdropTint(t *testing.T) {
 		t.Errorf("opacity-only transition changed: got %+v, want %+v", gotOpacity.Transition, withOpacity.Transition)
 	}
 }
+
+func TestWithoutDecorLeavesTheRest(t *testing.T) {
+	vs := driver.ViewStyle{
+		Background: driver.RGB(0xffcc00), CornerRadius: 14, BorderWidth: 2, BorderColor: driver.RGB(0x880000),
+		Borders: driver.Edges{Bottom: 1}, Outline: driver.Outline{Width: 1, Color: driver.RGB(0)},
+		ShadowColor: driver.RGB(0), ShadowRadius: 4, ShadowOffset: driver.Point{Y: 2}, Opacity: 0.5, Clip: true, Glass: driver.GlassRegular,
+		Effects: &driver.Effects{
+			Shadows: []driver.BoxShadow{{Blur: 4}}, Gradients: []driver.GradientPaint{{}},
+			Filters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 1}},
+		},
+	}
+	got := withoutDecor(&vs)
+	if e := got.Effects; len(e.Shadows) != 0 || len(e.Gradients) != 0 || len(e.Filters) != 1 {
+		t.Errorf("effects without decor = %+v", *e)
+	}
+	got.Effects = nil
+	if want := (driver.ViewStyle{CornerRadius: 14, Opacity: 0.5, Clip: true, Glass: driver.GlassRegular}); got != want {
+		t.Errorf("style without decor = %+v, want %+v", got, want)
+	}
+	if len(vs.Effects.Shadows) != 1 || len(vs.Effects.Gradients) != 1 {
+		t.Error("the style's own effects changed")
+	}
+}
