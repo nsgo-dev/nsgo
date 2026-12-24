@@ -1187,6 +1187,9 @@ func (m *mounter) scrolled(id driver.NodeID, offset driver.Point) {
 	if m.scene != nil {
 		m.scene.setScrollOffset(id, offset)
 	}
+	if m.presses != nil {
+		m.presses.scrolled(id)
+	}
 	m.s.dispatch(driver.Event{Kind: driver.EventScroll, ID: id, Point: offset, Count: v.applied})
 }
 

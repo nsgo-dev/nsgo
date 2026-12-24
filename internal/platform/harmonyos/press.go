@@ -17,6 +17,8 @@ const (
 	tapEcho = time.Second
 	// glideStop is how long before a finger's report the end of a glide it stopped may come.
 	glideStop = 50 * time.Millisecond
+	// glideSilence is how long a glide lasts without a scroll report. ArkUI reports each frame that scrolls, so six frames at 60 Hz without one mean it rests, though its end was never reported. The reports share an ordered queue with the touches, so a busy engine still hears the last one before the finger that stops it.
+	glideSilence = 100 * time.Millisecond
 )
 
 // touchInput turns the raw touches the page reports into what the views hear: EventTouch, presses, long presses, presses outside overlays and pulls to refresh. ArkUI's own clicks cannot tell these, as its hit test knows neither the engine's pointer events nor its hit slop, so the target is touchScene's. It is plain Go over the scene, so tests drive it with touches.
@@ -38,8 +40,8 @@ type touchInput struct {
 	pull   *pulling
 	// blocking is the responder that keeps its touches while the views around it scroll (driver.ItemBlockNative), 0 for none.
 	blocking driver.NodeID
-	// gliding are the scroll views in a glide, and stopped when each one's last glide ended.
-	gliding map[driver.NodeID]bool
+	// gliding is when each scroll view in a glide last reported, and stopped when each one's last glide ended.
+	gliding map[driver.NodeID]time.Duration
 	stopped map[driver.NodeID]time.Duration
 }
 
@@ -76,7 +78,7 @@ func newTouchInput(scene *touchScene, send func(driver.Event), refresh func(driv
 			t := time.AfterFunc(d, f)
 			return func() { t.Stop() }
 		},
-		gliding: map[driver.NodeID]bool{}, stopped: map[driver.NodeID]time.Duration{}}
+		gliding: map[driver.NodeID]time.Duration{}, stopped: map[driver.NodeID]time.Duration{}}
 }
 
 // touch handles an EventTouch of the page, all its fingers in page points.
@@ -201,7 +203,10 @@ func (in *touchInput) begin(f *fingerDown, ev driver.Event) {
 // stopsGlide reports whether a finger going down on n stopped a scroll view's glide, which is all it does.
 func (in *touchInput) stopsGlide(n *touchNode) bool {
 	for ; n != nil && n.kind != driver.KindModal; n = n.parent {
-		if at, ok := in.stopped[n.id]; in.gliding[n.id] || ok && in.now()-at < glideStop {
+		if at, ok := in.gliding[n.id]; ok && in.now()-at < glideSilence {
+			return true
+		}
+		if at, ok := in.stopped[n.id]; ok && in.now()-at < glideStop {
 			return true
 		}
 	}
@@ -277,6 +282,7 @@ func (in *touchInput) report(p *pressing, kind driver.EventKind) {
 
 // dragged hears scroll view id start following a finger: the press on it ends, and the views stop hearing the fingers inside it, as on the other platforms, unless a responder blocks that.
 func (in *touchInput) dragged(id driver.NodeID) {
+	delete(in.gliding, id)
 	if in.blocking != 0 {
 		return
 	}
@@ -307,11 +313,24 @@ func (in *touchInput) dragged(id driver.NodeID) {
 // glides hears a glide of scroll view id begin or end.
 func (in *touchInput) glides(id driver.NodeID, on bool) {
 	if on {
-		in.gliding[id] = true
+		in.gliding[id] = in.now()
 		return
 	}
 	delete(in.gliding, id)
 	in.stopped[id] = in.now()
+}
+
+// scrolled hears scroll view id move, which keeps a glide under way. One silent for glideSilence is over: its end was missed, and what moves the view now is something else.
+func (in *touchInput) scrolled(id driver.NodeID) {
+	at, ok := in.gliding[id]
+	if !ok {
+		return
+	}
+	if in.now()-at >= glideSilence {
+		delete(in.gliding, id)
+		return
+	}
+	in.gliding[id] = in.now()
 }
 
 // clicked hears a click ArkUI reported on view id. One a finger made was pressed with its touches; the others are a screen reader's activation, which presses the view at its origin.

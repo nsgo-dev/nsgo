@@ -324,6 +324,28 @@ func TestPressRespectsClipAncestor(t *testing.T) {
 	r.wantTap(50, 140, 5)
 }
 
+// TestPressAfterAGlideWithNoEnd keeps a list pressable when ArkUI never reports the end of a glide, while a finger on one that still moves stops it and presses nothing.
+func TestPressAfterAGlideWithNoEnd(t *testing.T) {
+	r := newRig(t, slices.Concat(box(1, 0, driver.KindView, 0, 0, 400, 800, 0), box(2, 1, driver.KindScroll, 0, 0, 400, 800, 0),
+		scrollItems(2, 2000, driver.ScrollConfig{}), box(3, 2, driver.KindView, 0, 0, 400, 2000, pressEvents))...)
+	r.in.glides(2, true)
+	for range 60 {
+		r.wait(16 * time.Millisecond)
+		r.in.scrolled(2)
+	}
+	r.wantTap(100, 640)
+	r.wait(glideSilence)
+	r.wantTap(100, 640, 3)
+	// Scrolls the app makes later are no glide.
+	r.in.scrolled(2)
+	r.wantTap(100, 640, 3)
+
+	// A drag ends the glide before it, though its end was missed.
+	r.in.glides(2, true)
+	r.in.dragged(2)
+	r.wantTap(100, 640, 3)
+}
+
 // TestPressLeavesNativeContent keeps presses off what ArkUI's own content and a screen's header take.
 func TestPressLeavesNativeContent(t *testing.T) {
 	r := newRig(t, slices.Concat(box(1, 0, driver.KindView, 0, 0, 400, 800, pressEvents), box(2, 1, driver.KindInput, 0, 100, 400, 40, 0),
