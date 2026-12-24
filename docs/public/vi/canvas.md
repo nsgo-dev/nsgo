@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## Xuất hình vẽ
 
-`cx.RenderDrawing(d, size, scale, done)` biến hình vẽ thành `image.Image` mà không cần cửa sổ, sẵn sàng lưu PNG. `cx.Env().CanRenderDrawings()` cho biết nền tảng có hỗ trợ không.
+`cx.RenderDrawing(d, size, scale, done)` biến hình vẽ thành `image.Image` mà không cần cửa sổ, sẵn sàng lưu PNG. `cx.Env().CanRenderDrawings()` cho biết nền tảng có hỗ trợ không. Ghi hình vẽ bằng `cx.NewDrawing()`, hàm này đo văn bản bằng phông chữ của nền tảng như canvas, nên văn bản căn giữa và xuống dòng nằm đúng chỗ như trên màn hình.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

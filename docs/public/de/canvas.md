@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## Eine Zeichnung exportieren
 
-`cx.RenderDrawing(d, size, scale, done)` macht aus einer Zeichnung ohne Fenster ein `image.Image`, bereit zum Speichern als PNG. `cx.Env().CanRenderDrawings()` sagt, ob die Plattform es unterstützt.
+`cx.RenderDrawing(d, size, scale, done)` macht aus einer Zeichnung ohne Fenster ein `image.Image`, bereit zum Speichern als PNG. `cx.Env().CanRenderDrawings()` sagt, ob die Plattform es unterstützt. Nimm die Zeichnung mit `cx.NewDrawing()` auf, das Text wie eine Leinwand mit den Schriften der Plattform misst, damit zentrierter und umbrochener Text dort landet, wo er auf dem Bildschirm stünde.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

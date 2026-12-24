@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## 导出绘制
 
-`cx.RenderDrawing(d, size, scale, done)` 不需要窗口就把绘制转成 `image.Image`，可以保存为 PNG。`cx.Env().CanRenderDrawings()` 说明平台是否支持。
+`cx.RenderDrawing(d, size, scale, done)` 不需要窗口就把绘制转成 `image.Image`，可以保存为 PNG。`cx.Env().CanRenderDrawings()` 说明平台是否支持。用 `cx.NewDrawing()` 记录这个绘制，它像画布一样用平台的字体测量文本，居中和换行的文本会落在屏幕上相同的位置。
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

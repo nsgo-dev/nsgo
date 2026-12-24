@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## 描画の書き出し
 
-`cx.RenderDrawing(d, size, scale, done)` はウィンドウなしで描画を `image.Image` にし、PNG で保存できます。`cx.Env().CanRenderDrawings()` で対応状況がわかります。
+`cx.RenderDrawing(d, size, scale, done)` はウィンドウなしで描画を `image.Image` にし、PNG で保存できます。`cx.Env().CanRenderDrawings()` で対応状況がわかります。描画は `cx.NewDrawing()` で記録します。キャンバスと同じくプラットフォームのフォントでテキストを測るので、中央揃えや折り返したテキストが画面上と同じ位置に来ます。
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

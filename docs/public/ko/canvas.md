@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## 그림 내보내기
 
-`cx.RenderDrawing(d, size, scale, done)`은 창 없이 그림을 `image.Image`로 만들어 PNG로 저장할 수 있게 합니다. `cx.Env().CanRenderDrawings()`로 지원 여부를 압니다.
+`cx.RenderDrawing(d, size, scale, done)`은 창 없이 그림을 `image.Image`로 만들어 PNG로 저장할 수 있게 합니다. `cx.Env().CanRenderDrawings()`로 지원 여부를 압니다. 그림은 `cx.NewDrawing()`으로 기록합니다. 캔버스처럼 플랫폼의 글꼴로 텍스트를 재므로, 가운데 정렬하거나 줄바꿈한 텍스트가 화면에서와 같은 자리에 놓입니다.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

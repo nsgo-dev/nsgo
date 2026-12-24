@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## Exportar um desenho
 
-`cx.RenderDrawing(d, size, scale, done)` transforma um desenho em `image.Image` sem janela, pronto para salvar como PNG. `cx.Env().CanRenderDrawings()` diz se a plataforma oferece suporte.
+`cx.RenderDrawing(d, size, scale, done)` transforma um desenho em `image.Image` sem janela, pronto para salvar como PNG. `cx.Env().CanRenderDrawings()` diz se a plataforma oferece suporte. Grave o desenho com `cx.NewDrawing()`, que mede o texto com as fontes da plataforma como um canvas faz, para que o texto centralizado ou quebrado fique onde ficaria na tela.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

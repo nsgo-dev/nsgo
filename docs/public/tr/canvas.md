@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## Bir çizimi dışa aktarmak
 
-`cx.RenderDrawing(d, size, scale, done)` bir çizimi pencere olmadan, PNG olarak kaydetmeye hazır bir `image.Image`'a dönüştürür. `cx.Env().CanRenderDrawings()` platformun bunu destekleyip desteklemediğini söyler.
+`cx.RenderDrawing(d, size, scale, done)` bir çizimi pencere olmadan, PNG olarak kaydetmeye hazır bir `image.Image`'a dönüştürür. `cx.Env().CanRenderDrawings()` platformun bunu destekleyip desteklemediğini söyler. Çizimi `cx.NewDrawing()` ile kaydedin; metni bir tuval gibi platformun yazı tipleriyle ölçer, böylece ortalanmış ve kaydırılmış metin ekranda olacağı yere düşer.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

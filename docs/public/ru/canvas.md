@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## Экспорт рисунка
 
-`cx.RenderDrawing(d, size, scale, done)` превращает рисунок в `image.Image` без окна, готовый к сохранению в PNG. `cx.Env().CanRenderDrawings()` сообщает, поддерживает ли это платформа.
+`cx.RenderDrawing(d, size, scale, done)` превращает рисунок в `image.Image` без окна, готовый к сохранению в PNG. `cx.Env().CanRenderDrawings()` сообщает, поддерживает ли это платформа. Записывайте рисунок через `cx.NewDrawing()`: он измеряет текст шрифтами платформы, как холст, поэтому центрированный и перенесённый текст оказывается там же, где на экране.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```

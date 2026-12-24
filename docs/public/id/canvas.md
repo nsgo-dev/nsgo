@@ -188,4 +188,14 @@ d.ClearShader()
 
 ## Mengekspor gambar
 
-`cx.RenderDrawing(d, size, scale, done)` mengubah gambar menjadi `image.Image` tanpa jendela, siap disimpan sebagai PNG. `cx.Env().CanRenderDrawings()` memberi tahu apakah platform mendukungnya.
+`cx.RenderDrawing(d, size, scale, done)` mengubah gambar menjadi `image.Image` tanpa jendela, siap disimpan sebagai PNG. `cx.Env().CanRenderDrawings()` memberi tahu apakah platform mendukungnya. Rekam gambarnya dengan `cx.NewDrawing()`, yang mengukur teks dengan font platform seperti kanvas, sehingga teks yang dipusatkan dan dibungkus jatuh di tempat yang sama seperti di layar.
+
+```go
+d := cx.NewDrawing()
+d.SetTextAlign(core.TextAlignCenter).FillText("Score 1200", 300, 50, core.Font{Size: 32})
+cx.RenderDrawing(d, core.Size{Width: 600, Height: 100}, 2, func(img image.Image, err error) {
+	if err == nil {
+		saveCard(img)
+	}
+})
+```
