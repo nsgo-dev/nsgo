@@ -26,8 +26,14 @@ public class WebView extends ViewGroup {
     public boolean stopLoadingCalled;
     public WebViewClient clientAtStopLoading;
 
+    public static boolean debugging;
+
     public WebView(Context context) {
         super(context);
+    }
+
+    public static void setWebContentsDebuggingEnabled(boolean enabled) {
+        debugging = enabled;
     }
 
     public WebSettings getSettings() {

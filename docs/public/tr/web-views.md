@@ -29,6 +29,7 @@ tvOS ve mini programlarda web görünümü yoktur: orada `cx.Env().HasWebView()`
 - **İndirmeler**: `OnDownload` dosyaları uygulamanın veri klasörüne kaydeder; o olmadan indirmeler iptal edilir.
 - **Ses**: `Muted` sayfayı sessize alır.
 - **Telefon yerleşimi**: `Mobile`, masaüstünde bir sayfayı telefonda göründüğü gibi gösterir.
+- **Geliştirici araçları**: `nsgo build` sürüm derlemeleri dışında, motorun geliştirici araçları bir sayfayı açabilir: macOS 13.3 ve iOS 16.4 veya sonrası için Safari'nin Geliştir menüsü, Windows ve Linux'ta sayfanın bağlam menüsündeki İncele, Android için `chrome://inspect`. Örneğin test kullanıcıları için bir sürüm derlemesinde de izin vermek üzere `Inspectable`'ı ayarlayın.
 
 ## Video
 

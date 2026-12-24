@@ -1141,6 +1141,7 @@ func (wv *webView) apply() {
 	wv.applied, wv.hasApplied = c, true
 	if s := wv.settings; s != nil {
 		s.call(settingsPutIsScriptEnabled, boolArg(!c.NoJavaScript))
+		s.call(settingsPutAreDevToolsEnabled, boolArg(c.Inspectable))
 		ua := c.UserAgent
 		if ua == "" && c.Mobile {
 			ua = mobileUserAgent(wv.userAgent)

@@ -317,6 +317,12 @@ func TestWebConfigCheckpointWireEncoding(t *testing.T) {
 	if v2Off.buf[len(v2Off.buf)-1] != 0 {
 		t.Fatalf("checkpoint opt-out flag byte = %d, want 0", v2Off.buf[len(v2Off.buf)-1])
 	}
+	cfg.Inspectable = true
+	var inspectable writer
+	writeWebConfigWith(&inspectable, cfg, true)
+	if got := inspectable.buf[len(inspectable.buf)-1]; got != 2 {
+		t.Fatalf("inspectable flag byte = %d, want 2", got)
+	}
 }
 
 // TestAndroidHandshakeAndMultiSurfaceLifecycle compiles and runs the real

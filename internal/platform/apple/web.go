@@ -635,6 +635,10 @@ func (w *Web) Configure(c *driver.WebConfig) {
 	if runtime.GOOS != "ios" {
 		w.web.Send(sel("setAllowsMagnification:"), c.PinchZoom)
 	}
+	// macOS 13.3 and iOS 16.4; Safari's Develop menu lists only such views.
+	if responds(w.web, "setInspectable:") {
+		w.web.Send(sel("setInspectable:"), c.Inspectable)
+	}
 	w.web.Send(sel("configuration")).Send(sel("defaultWebpagePreferences")).
 		Send(sel("setAllowsContentJavaScript:"), !c.NoJavaScript)
 	if runtime.GOOS == "ios" {

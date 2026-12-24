@@ -29,6 +29,7 @@ tvOS und Miniprogramme haben keine Webansicht: `cx.Env().HasWebView()` ist dort 
 - **Downloads**: `OnDownload` speichert Dateien im Datenordner der App; ohne es werden Downloads abgebrochen.
 - **Ton**: `Muted` schaltet die Seite stumm.
 - **Telefon-Layout**: `Mobile` zeigt eine Seite auf Desktops so, wie ein Telefon es täte.
+- **Entwicklertools**: Außer in Release-Builds von `nsgo build` lassen sich Seiten in den Entwicklertools der Engine öffnen: über Safaris Menü „Entwickler“ ab macOS 13.3 und iOS 16.4, über „Untersuchen“ im Kontextmenü der Seite unter Windows und Linux und über `chrome://inspect` für Android. Setze `Inspectable`, um es auch in einem Release-Build zu erlauben, etwa für Tester.
 
 ## Video
 

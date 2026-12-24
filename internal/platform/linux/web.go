@@ -107,6 +107,7 @@ var (
 	webkitSettingsGetUserAgent                     func(uintptr) uintptr
 	webkitSettingsSetBackForwardGestures           func(uintptr, int32)
 	webkitSettingsSetEnableMediaStream             func(uintptr, int32)
+	webkitSettingsSetEnableDeveloperExtras         func(uintptr, int32)
 	webkitUserMediaRequestGetType                  func() uintptr
 	webkitUserMediaIsForAudio                      func(uintptr) int32
 	webkitUserMediaIsForVideo                      func(uintptr) int32
@@ -253,6 +254,7 @@ func bindWebKit(webkit, jsc, soup uintptr) {
 	reg(&webkitSettingsGetUserAgent, "webkit_settings_get_user_agent")
 	reg(&webkitSettingsSetBackForwardGestures, "webkit_settings_set_enable_back_forward_navigation_gestures")
 	reg(&webkitSettingsSetEnableMediaStream, "webkit_settings_set_enable_media_stream")
+	reg(&webkitSettingsSetEnableDeveloperExtras, "webkit_settings_set_enable_developer_extras")
 	reg(&webkitUserMediaRequestGetType, "webkit_user_media_permission_request_get_type")
 	reg(&webkitUserMediaIsForAudio, "webkit_user_media_permission_is_for_audio_device")
 	reg(&webkitUserMediaIsForVideo, "webkit_user_media_permission_is_for_video_device")
@@ -467,6 +469,7 @@ func (w *window) configureWeb(v *view, c *driver.WebConfig) {
 	// WebKitGTK has no setting for pinches, so PinchZoom keeps its own handling.
 	// Pages see no media devices unless they may capture one.
 	webkitSettingsSetEnableMediaStream(settings, boolInt(c.Media != 0))
+	webkitSettingsSetEnableDeveloperExtras(settings, boolInt(c.Inspectable))
 	if first || c.Muted != old.Muted {
 		webkitWebViewSetIsMuted(wv.widget, boolInt(c.Muted))
 	}

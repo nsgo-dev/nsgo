@@ -29,6 +29,7 @@ tvOS dan mini program tidak punya tampilan web: di sana `cx.Env().HasWebView()` 
 - **Unduhan**: `OnDownload` menyimpan file ke folder data aplikasi; tanpanya, unduhan dibatalkan.
 - **Suara**: `Muted` membisukan halaman.
 - **Tata letak ponsel**: `Mobile` menampilkan halaman seperti di ponsel, di desktop.
+- **Alat pengembang**: kecuali pada build rilis `nsgo build`, alat pengembang mesin dapat membuka halaman: menu Develop Safari untuk macOS 13.3 dan iOS 16.4 atau lebih baru, Inspect di menu konteks halaman pada Windows dan Linux, dan `chrome://inspect` untuk Android. Setel `Inspectable` untuk mengizinkannya juga pada build rilis, misalnya untuk penguji.
 
 ## Video
 

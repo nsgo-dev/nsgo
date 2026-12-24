@@ -29,6 +29,7 @@ tvOS 和小程式沒有網頁檢視：那裡 `cx.Env().HasWebView()` 為 false�
 - **下載**：`OnDownload` 把檔案儲存到應用程式的資料目錄；沒有它時下載會被取消。
 - **聲音**：`Muted` 讓頁面靜音。
 - **手機版面配置**：`Mobile` 在桌面上以手機的方式顯示頁面。
+- **開發者工具**：除 `nsgo build` 的發布建置外，都可以用引擎的開發者工具開啟頁面：macOS 13.3、iOS 16.4 及以上用 Safari 的「開發」選單，Windows 和 Linux 用頁面右鍵選單裡的「檢查」，Android 用 `chrome://inspect`。要在發布建置裡也允許，例如給測試人員的版本，設定 `Inspectable`。
 
 ## 影片
 

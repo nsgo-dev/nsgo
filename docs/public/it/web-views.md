@@ -29,6 +29,7 @@ tvOS e i miniprogrammi non hanno viste web: lì `cx.Env().HasWebView()` è false
 - **Download**: `OnDownload` salva i file nella cartella dati dell'app; senza, i download vengono annullati.
 - **Audio**: `Muted` silenzia la pagina.
 - **Layout da telefono**: `Mobile` mostra una pagina come la vedrebbe un telefono, su desktop.
+- **Strumenti di sviluppo**: tranne che nelle build di rilascio di `nsgo build`, gli strumenti di sviluppo del motore possono aprire una pagina: il menu Sviluppo di Safari per macOS 13.3 e iOS 16.4 o successivi, Ispeziona nel menu contestuale della pagina su Windows e Linux e `chrome://inspect` per Android. Imposta `Inspectable` per consentirlo anche in una build di rilascio, ad esempio per i tester.
 
 ## Video
 

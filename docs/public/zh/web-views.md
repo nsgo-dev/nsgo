@@ -30,6 +30,7 @@ tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false�
 - **代理与请求/响应头**：`Proxy`（`core.WebProxy`）在 macOS 14+、iOS 17+、Windows 和 Linux 上通过 HTTP、HTTPS 或 SOCKS5 代理路由流量。`WebView.Headers` 仅作用于初始 URL 请求；由于 `WKWebView` 禁止注册 `http`/`https` 协议处理器且无法通过 `WKContentRuleList` 或导航策略回调改写子资源/`fetch`/XHR 请求头、`WebKitGTK 6.0` 在 UI 进程无法改写请求/响应头、Android 的 `shouldInterceptRequest` 不提供 `POST` 请求体，NSGo 不提供跨平台的子资源请求/响应头改写钩子。需要完整改写请求或响应头时，请将 `WebView.Proxy` 与应用自建的本地 Go HTTP 代理搭配使用。
 - **声音**：`Muted` 让页面静音。
 - **手机布局**：`Mobile` 在桌面上以手机的方式显示页面。
+- **开发者工具**：除 `nsgo build` 的发布构建外，都可以用引擎的开发者工具打开页面：macOS 13.3、iOS 16.4 及以上用 Safari 的“开发”菜单，Windows 和 Linux 用页面右键菜单里的“检查”，Android 用 `chrome://inspect`。要在发布构建里也允许，例如给测试人员的版本，设置 `Inspectable`。
 
 ## 视频
 

@@ -29,6 +29,7 @@ tvOS và mini program không có web view: ở đó `cx.Env().HasWebView()` là 
 - **Tải xuống**: `OnDownload` lưu tệp vào thư mục dữ liệu của ứng dụng; thiếu nó, việc tải xuống bị hủy.
 - **Âm thanh**: `Muted` tắt tiếng trang.
 - **Bố cục điện thoại**: `Mobile` hiển thị trang như trên điện thoại, trên máy tính.
+- **Công cụ nhà phát triển**: trừ bản phát hành của `nsgo build`, công cụ nhà phát triển của engine có thể mở trang: menu Develop của Safari cho macOS 13.3 và iOS 16.4 trở lên, mục Inspect trong menu ngữ cảnh của trang trên Windows và Linux, và `chrome://inspect` cho Android. Đặt `Inspectable` để cho phép cả trong bản phát hành, chẳng hạn bản dành cho người kiểm thử.
 
 ## Video
 

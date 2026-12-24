@@ -683,7 +683,10 @@ final class WebNode {
                 subresourceSchemes = subSchemes;
             }
         }
-        boolean preserveState = readCheckpoint && Protocol.flag(in.readUnsignedByte(), 0);
+        int moreFlags = readCheckpoint ? in.readUnsignedByte() : 0;
+        boolean preserveState = Protocol.flag(moreFlags, 0);
+        // It holds for the whole process, so another view that does not ask for it never turns it off.
+        if (Protocol.flag(moreFlags, 1)) WebView.setWebContentsDebuggingEnabled(true);
 
         boolean reload = !configured || !src.equals(this.src) || !html.equals(this.html)
                 || !baseURL.equals(this.baseURL) || !injected.equals(this.injected)

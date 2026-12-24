@@ -58,6 +58,8 @@ type WebView struct {
 	BackForwardGestures bool
 	// Mobile shows the page as a phone sees it on Windows, macOS and Linux, for sites such as YouTube's Shorts that give their swipe-driven layout only to phones: the page gets a phone's user agent unless UserAgent is set, sees a touch screen without hover (navigator.maxTouchPoints, ontouchstart, and matchMedia's pointer: coarse and hover: none), and a drag with the mouse's primary button reaches it as a finger's touches, as does a wheel or trackpad scroll that nothing under it would scroll. Windows emulates Android Chrome through WebView2's DevTools protocol, as Chrome's device mode does, so stylesheets and native scrolling follow too. macOS, presenting iPhone Safari, and Linux, presenting Android Chrome, run a script before each page's own that makes the touch events, which pages see as untrusted, and pans what a drag the page leaves alone is over; stylesheets' media queries keep the desktop's pointer there. Phones, the web and mini programs show pages as they are.
 	Mobile bool
+	// Inspectable lets a release build's pages be opened in the engine's developer tools, as every other build's can be: Safari's Develop menu on macOS 13.3 and iOS 16.4 or later, Inspect in the page's own menu on Windows and Linux, and chrome://inspect on Android, where one such view makes every web view of the app inspectable. Leave it unset in what you ship: whoever has the device can then read and run scripts in the pages.
+	Inspectable bool
 	// Media is what the pages may capture through getUserMedia:
 	// WebMicrophone, WebCamera or both. The system still asks the user
 	// for each device once, and a page asking for one Media leaves out is
@@ -286,8 +288,8 @@ func (t *Tree) mountWebView(cx *Scope, parent *node, w WebView) {
 			Headers: cloneWebHeaders(w.Headers), Incognito: w.Incognito, DataStore: w.DataStore, Proxy: w.Proxy.Clone(),
 			SchemeHandlers: webSchemesOf(cx),
 			NoScroll:       w.NoScroll, NoJavaScript: w.NoJavaScript, PinchZoom: w.PinchZoom, BackForwardGestures: w.BackForwardGestures,
-			Mobile: w.Mobile,
-			Media:  w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources), PreserveState: w.PreserveState},
+			Mobile: w.Mobile, Inspectable: w.Inspectable || inspectWebViews,
+			Media: w.Media, Muted: w.Muted, Subresources: cloneSubresources(w.Subresources), PreserveState: w.PreserveState},
 		loadStart: w.OnLoadStart, load: w.OnLoad, navigation: w.OnNavigationStateChange,
 		loadError: w.OnError, openWindow: w.OnOpenWindow, message: w.OnMessage, messageFrom: w.OnMessageFrom,
 		downloadStart: w.OnDownloadStart, download: w.OnDownload,

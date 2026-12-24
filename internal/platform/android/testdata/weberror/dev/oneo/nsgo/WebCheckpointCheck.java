@@ -2,6 +2,7 @@ package dev.oneo.nsgo;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.webkit.WebView;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -34,6 +35,19 @@ public final class WebCheckpointCheck {
         hostOptOutClearsAndDeclinesCheckpoints();
         sourceChangeDiscardsStaleCheckpoint();
         failedRestoreFallsBackCleanlyToSource();
+        inspectableViewAllowsDebugging();
+    }
+
+    private static void inspectableViewAllowsDebugging() throws Exception {
+        WebNode plain = new WebNode(new Context(), NOOP_REPORTER);
+        plain.configure(configStream("https://example.com/plain", false, false), true, null, 0, 16);
+        check(!WebView.debugging, "a view that did not ask made the pages inspectable");
+        WebNode asked = new WebNode(new Context(), NOOP_REPORTER);
+        asked.configure(configStream("https://example.com/asked", false, false, true), true, null, 0, 17);
+        plain.configure(configStream("https://example.com/plain", false, false), true, null, 0, 16);
+        check(WebView.debugging, "the inspectable view's debugging is off");
+        asked.destroy();
+        plain.destroy();
     }
 
     private static void defaultOptOutReloadsSource() throws Exception {
@@ -141,6 +155,10 @@ public final class WebCheckpointCheck {
     }
 
     private static DataInputStream configStream(String src, boolean incognito, boolean preserveState) throws IOException {
+        return configStream(src, incognito, preserveState, false);
+    }
+
+    private static DataInputStream configStream(String src, boolean incognito, boolean preserveState, boolean inspectable) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
         Protocol.writeString(out, src);
@@ -156,7 +174,7 @@ public final class WebCheckpointCheck {
         Protocol.writeString(out, "");
         Protocol.writeString(out, "");
         out.writeInt(0);
-        out.writeByte(preserveState ? 1 : 0);
+        out.writeByte((preserveState ? 1 : 0) | (inspectable ? 2 : 0));
         return new DataInputStream(new ByteArrayInputStream(bytes.toByteArray()));
     }
 

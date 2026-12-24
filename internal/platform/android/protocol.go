@@ -1609,11 +1609,11 @@ func writeWebConfig(w *writer, c *driver.WebConfig) {
 }
 
 // writeWebConfigWith encodes an ItemWeb's fields and, when sendCheckpoint is
-// true (protocol feature featNativeCheckpoint), appends the opt-in checkpoint flags.
+// true (protocol feature featNativeCheckpoint), appends the opt-in checkpoint flag and whether the page is inspectable, which a runtime built before the latter does not look at.
 func writeWebConfigWith(w *writer, c *driver.WebConfig, sendCheckpoint bool) {
 	writeWebConfig(w, c)
 	if sendCheckpoint {
-		w.flags(c.PreserveState)
+		w.flags(c.PreserveState, c.Inspectable)
 	}
 }
 

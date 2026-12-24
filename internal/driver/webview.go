@@ -317,6 +317,8 @@ type WebConfig struct {
 	BackForwardGestures bool
 	// Mobile presents the page as a phone sees it on desktop platforms: a phone's user agent unless UserAgent is set, touch support and touches from the mouse. Platforms load the source again when it changes.
 	Mobile bool
+	// Inspectable lets the engine's developer tools open the page: core sets it in all but release builds, and there when the app asks.
+	Inspectable bool
 	// DownloadDir is where the view saves what its pages download, a
 	// directory of its own for each (<id>/<file name>); "" saves nothing
 	// unless DownloadStart is set.

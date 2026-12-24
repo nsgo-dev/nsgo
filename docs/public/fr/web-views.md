@@ -29,6 +29,7 @@ tvOS et les mini-programmes n'ont pas de vue web : `cx.Env().HasWebView()` y vau
 - **Téléchargements** : `OnDownload` enregistre les fichiers dans le dossier de données de l'application ; sans lui, ils sont annulés.
 - **Son** : `Muted` coupe le son de la page.
 - **Mise en page mobile** : `Mobile` affiche une page comme un téléphone, sur ordinateur.
+- **Outils de développement** : sauf dans les builds de production de `nsgo build`, les outils de développement du moteur peuvent ouvrir une page : le menu Développement de Safari pour macOS 13.3 et iOS 16.4 ou ultérieur, Inspecter dans le menu contextuel de la page sous Windows et Linux, et `chrome://inspect` pour Android. Activez `Inspectable` pour l'autoriser aussi dans un build de production, par exemple pour des testeurs.
 
 ## Vidéo
 
