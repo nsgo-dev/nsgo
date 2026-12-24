@@ -784,10 +784,11 @@ type GPUFeatures struct {
 	StencilTest bool
 	// MipmapGeneration reports support for GPUOpGenerateMipmaps (box-filtered mip chains generated on the device).
 	MipmapGeneration bool
-	// ImportD3D11Shared, ImportDMABuf and ImportIOSurface report support for GPUOpImportTexture of each GPUExternalTextureKind.
+	// ImportD3D11Shared, ImportDMABuf, ImportIOSurface and ImportCUDA report support for GPUOpImportTexture of each GPUExternalTextureKind.
 	ImportD3D11Shared bool
 	ImportDMABuf      bool
 	ImportIOSurface   bool
+	ImportCUDA        bool
 	// Texture3D reports support for GPUDim3D (volume) textures.
 	Texture3D bool
 	// RayQuery reports support for acceleration structures (BLAS/TLAS) and ray queries.
@@ -835,6 +836,8 @@ func (f GPUFeatures) SupportsImport(kind GPUExternalTextureKind) bool {
 		return f.ImportDMABuf
 	case GPUExternalIOSurface:
 		return f.ImportIOSurface
+	case GPUExternalCUDA:
+		return f.ImportCUDA
 	default:
 		return false
 	}
@@ -968,6 +971,8 @@ const (
 	GPUExternalDMABuf
 	// GPUExternalIOSurface is an Apple IOSurface, or a CVPixelBuffer backed by one, imported through newTextureWithDescriptor:iosurface:plane:.
 	GPUExternalIOSurface
+	// GPUExternalCUDA is a plane in CUDA device memory, which the backend copies on the GPU into a texture of its own through CUDA's graphics interop.
+	GPUExternalCUDA
 )
 
 // GPUDMABufPlane is one plane of a DMA-BUF: its file descriptor, byte offset and row pitch.
@@ -999,6 +1004,11 @@ type GPUExternalTextureDesc struct {
 	FourCC   uint32
 	Modifier uint64
 	Planes   []GPUDMABufPlane
+
+	// CUDA: the CUcontext that owns DevicePtr, the plane's CUdeviceptr, and its row pitch in bytes.
+	CUDAContext uintptr
+	DevicePtr   uint64
+	Pitch       uint32
 }
 
 // GPUSamplerDesc describes a GPU texture sampler.

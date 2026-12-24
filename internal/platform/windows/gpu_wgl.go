@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/cuda"
 	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 	"github.com/nsgo-dev/nsgo/internal/platform/imagedecode"
 )
@@ -1146,7 +1147,12 @@ func (r *wglRunner) start() error {
 		CompressedFormats:      compFormats,
 		FormatUsages:           glgpu.FormatUsages(api.extensions(), major, minor, false),
 	}
+	cu := cuda.ForCurrentGL()
+	feat.ImportCUDA = cu != nil
 	r.gl = glgpu.NewContext(api, false, 1, lim, feat)
+	if cu != nil {
+		r.gl.SetCUDA(cu)
+	}
 	vendor := api.glString(glgpu.GLVendor)
 	version := api.glString(glgpu.GLVersion)
 	if dc := glgpu.NewDefaultDiskProgramCache(vendor, renderer, version); dc != nil {
