@@ -267,6 +267,32 @@ func (p *Program) callsRayQuery(roots ...*Block) bool {
 	return found
 }
 
+// SampledTextures reports, for each binding, whether p may read it through a sampler. A texture passed to a function counts, because what the function does with it is not followed.
+func (p *Program) SampledTextures() []bool {
+	sampled := make([]bool, len(p.Bindings))
+	var visit func(e *Expr)
+	visit = func(e *Expr) {
+		if e.Type != Call || len(e.Exprs) == 0 {
+			return
+		}
+		if fn := e.Exprs[0]; fn.Type == BuiltinFuncExpr && (fn.BuiltinFunc == TextureLoad || fn.BuiltinFunc == TextureDimensions) {
+			return
+		}
+		for _, arg := range e.Exprs[1:] {
+			if arg.Type == BindingVariable && arg.Index >= 0 && arg.Index < len(sampled) && p.Bindings[arg.Index].Kind == BindingTexture {
+				sampled[arg.Index] = true
+			}
+		}
+	}
+	for _, b := range []*Block{p.VertexFunc.Block, p.FragmentFunc.Block, p.ComputeFunc.Block} {
+		walkExprs(visit, b)
+	}
+	for i := range p.Funcs {
+		walkExprs(visit, p.Funcs[i].Block)
+	}
+	return sampled
+}
+
 // FuncsInCallOrder returns p.Funcs with every function after the functions it calls, otherwise in source order. WGSL lets a function call one declared later, but MSL, HLSL and GLSL need a function declared before its first call, so their pipeline backends emit functions in this order. WGSL forbids recursion; a cycle, which the front end rejects, keeps the order in which it is first reached.
 func (p *Program) FuncsInCallOrder() []Func {
 	pos := make(map[int]int, len(p.Funcs))

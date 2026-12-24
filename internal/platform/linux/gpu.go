@@ -483,11 +483,8 @@ func (e epoxyGL) CompressedTexSubImage3D(target uint32, level, x, y, z, width, h
 	}
 }
 
-// probeGLCompressionFeatures queries the active OpenGL / GLES context for BC, ETC2 and ASTC texture compression support.
-func probeGLCompressionFeatures(api epoxyGL, es bool) (bc, etc2, astc bool, formats []driver.GPUTextureFormat) {
-	if glCompressedTexImage2D == nil || glCompressedTexSubImage2D == nil {
-		return false, false, false, nil
-	}
+// glExtensions are the extensions of the current context.
+func glExtensions(api epoxyGL) map[string]bool {
 	exts := map[string]bool{}
 	if glGetStringi != nil {
 		n := api.GetIntegerv(glgpu.GLNumExtensions)
@@ -497,9 +494,15 @@ func probeGLCompressionFeatures(api epoxyGL, es bool) (bc, etc2, astc bool, form
 			}
 		}
 	}
-	major := api.GetIntegerv(glgpu.GLMajorVersion)
-	minor := api.GetIntegerv(glgpu.GLMinorVersion)
-	return glgpu.ProbeCompressionFeatures(exts, major, minor, es)
+	return exts
+}
+
+// probeGLCompressionFeatures queries the active OpenGL / GLES context for BC, ETC2 and ASTC texture compression support.
+func probeGLCompressionFeatures(api epoxyGL, es bool) (bc, etc2, astc bool, formats []driver.GPUTextureFormat) {
+	if glCompressedTexImage2D == nil || glCompressedTexSubImage2D == nil {
+		return false, false, false, nil
+	}
+	return glgpu.ProbeCompressionFeatures(glExtensions(api), api.GetIntegerv(glgpu.GLMajorVersion), api.GetIntegerv(glgpu.GLMinorVersion), es)
 }
 func (e epoxyGL) TexParameteri(target, pname uint32, param int32) {
 	glTexParameteri(target, pname, param)
@@ -1161,6 +1164,7 @@ func (w *window) initGPUContext(v *view, g *glGPUView, context uintptr) bool {
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
 		CompressedFormats:      compFormats,
+		FormatUsages:           glgpu.FormatUsages(glExtensions(api), api.GetIntegerv(glgpu.GLMajorVersion), api.GetIntegerv(glgpu.GLMinorVersion), es),
 	}
 	importer := newEGLImporter()
 	feat.ImportDMABuf = importer != nil

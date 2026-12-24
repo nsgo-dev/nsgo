@@ -53,6 +53,7 @@ type Device struct {
 	features          Features
 	adapter           AdapterInfo
 	compressedFormats []TextureFormat
+	formatUsages      map[driver.GPUTextureFormat]driver.GPUFormatUsage // the extended formats
 	surfaceFormat     TextureFormat
 	surfaceColorSpace ColorSpace
 	// surfaceSamples is the swapchain's sample count, 1 or 4 once View or a renderer sets it (0, in a device a test builds directly, leaves swapchain passes unchecked), and surfaceDepth its depth format, empty when it has none.
@@ -858,20 +859,57 @@ func (d *Device) SupportsCompressedFormat(format TextureFormat) bool {
 	return slices.Contains(d.compressedFormats, format)
 }
 
-// SupportsFormat reports whether d can create textures in format. Compressed formats follow SupportsCompressedFormat, the import-only FormatR16Unorm and FormatRG16Unorm are never created, and the extended formats (FormatBGRA8UnormSRGB, FormatRG11B10Float, FormatR32Float, FormatRGBA32Float, FormatStencil8) require Features.ExtendedFormats.
+// SupportsFormat reports whether d can create textures in format. Compressed formats follow SupportsCompressedFormat, and the import-only FormatR16Unorm and FormatRG16Unorm are never created. A device may support an extended format (FormatBGRA8UnormSRGB, FormatRG11B10Float, FormatR32Float, FormatRGBA32Float, FormatStencil8) in some usages only, which SupportsFormatUsage tells.
 func (d *Device) SupportsFormat(format TextureFormat) bool {
+	return d.formatUsage(format) != 0
+}
+
+// SupportsFormatUsage reports whether d supports textures of format in every usage given, such as reading a FormatRGBA32Float data texture (FormatUsageSampled), which more devices do than filter or draw to one.
+func (d *Device) SupportsFormatUsage(format TextureFormat, usage FormatUsage) bool {
+	return usage != 0 && d.formatUsage(format)&usage == usage
+}
+
+// formatUsage is what d does with format.
+func (d *Device) formatUsage(format TextureFormat) FormatUsage {
+	f := driver.GPUTextureFormat(format)
 	switch {
-	case d == nil || format == FormatUndefined:
-		return false
+	case d == nil || format == FormatUndefined || f.IsImportOnly() || format.String() == "Unknown":
+		return 0
 	case format.IsCompressed():
-		return d.SupportsCompressedFormat(format)
-	case driver.GPUTextureFormat(format).IsImportOnly():
-		return false
-	case driver.GPUTextureFormat(format).IsExtended():
-		return d.features.ExtendedFormats
-	default:
-		return format.String() != "Unknown"
+		if !d.SupportsCompressedFormat(format) {
+			return 0
+		}
+		return FormatUsageSampled | FormatUsageFilterable
+	case f.IsExtended():
+		return FormatUsage(driver.GPUFeatures{ExtendedFormats: d.features.ExtendedFormats, FormatUsages: d.formatUsages}.ExtendedFormatUsage(f))
 	}
+	usage := FormatUsageSampled | FormatUsageRenderable
+	if !format.IsDepthStencil() {
+		usage |= FormatUsageFilterable | FormatUsageBlendable
+	}
+	if d.features.MSAA4x {
+		usage |= FormatUsageMultisampled
+	}
+	return usage
+}
+
+// missingFormatUsage names the first usage of want that d lacks for format, or "" when it has them all.
+func (d *Device) missingFormatUsage(format TextureFormat, want FormatUsage) string {
+	have := d.formatUsage(format)
+	for _, u := range []struct {
+		usage FormatUsage
+		name  string
+	}{
+		{FormatUsageSampled, "sampled"},
+		{FormatUsageRenderable, "drawn to"},
+		{FormatUsageMultisampled, "multisampled"},
+		{FormatUsageBlendable, "blended into"},
+	} {
+		if want&u.usage != 0 && have&u.usage == 0 {
+			return u.name
+		}
+	}
+	return ""
 }
 
 // SupportsTimestampQueries reports whether d supports per-pass GPU timing queries.
@@ -2394,6 +2432,21 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 	if !d.SupportsFormat(desc.Format) {
 		return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("texture format %s is not supported on this device", desc.Format)}
 	}
+	if driver.GPUTextureFormat(desc.Format).IsExtended() {
+		var want FormatUsage
+		if desc.Usage&TextureSampled != 0 {
+			want |= FormatUsageSampled
+		}
+		if desc.Usage&TextureRenderAttachment != 0 {
+			want |= FormatUsageRenderable
+		}
+		if desc.SampleCount > 1 {
+			want |= FormatUsageMultisampled
+		}
+		if missing := d.missingFormatUsage(desc.Format, want); missing != "" {
+			return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("%s textures cannot be %s on this device", desc.Format, missing)}
+		}
+	}
 	lbl := debugLabel(desc.Label)
 	desc.Label = lbl
 	id := d.nextID()
@@ -3174,6 +3227,15 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 		}
 		if !d.SupportsFormat(fmtVal) {
 			return driver.GPUPipelineDesc{}, "", Error{Code: ErrUnsupported, Message: fmt.Sprintf("color target format %s is not supported on this device", fmtVal)}
+		}
+		if driver.GPUTextureFormat(fmtVal).IsExtended() {
+			want := FormatUsageRenderable
+			if t.Blend != nil {
+				want |= FormatUsageBlendable
+			}
+			if missing := d.missingFormatUsage(fmtVal, want); missing != "" {
+				return driver.GPUPipelineDesc{}, "", Error{Code: ErrUnsupported, Message: fmt.Sprintf("color target %d: %s cannot be %s on this device", i, fmtVal, missing)}
+			}
 		}
 		var blend *driver.GPUBlendState
 		if t.Blend != nil {

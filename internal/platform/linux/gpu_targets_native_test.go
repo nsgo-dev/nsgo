@@ -39,3 +39,30 @@ func TestLinuxOpenGLColorTargetsKeepTheirOwnState(t *testing.T) {
 		})
 	}
 }
+
+func TestLinuxOpenGLFloatTexturesKeepTheirBits(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(testhost.GPUFloatCopyWGSL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		forceES bool
+	}{{"opengl", false}, {"opengles", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var events []*driver.GPUEvent
+			h, err := newGPUHeadlessWithOptions(driver.GPUViewConfig{SampleCount: 1}, 4, 4, func(ev *driver.GPUEvent) { events = append(events, ev) }, headlessOptions{allowSoftware: true, forceES: tc.forceES})
+			if err != nil {
+				t.Skipf("EGL context unavailable: %v", err)
+			}
+			defer h.Release()
+			ready := h.Ready()
+			t.Logf("%s, %v", ready.Adapter.Description, ready.Features.FormatUsages)
+			h.Submit(testhost.FloatCopyFrame(ready.Generation, ready.Features, driver.GPUShaderStage{IR: prog.IR}))
+			h.Wait()
+			if err := testhost.CheckFloatCopies(ready.Features, events); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}

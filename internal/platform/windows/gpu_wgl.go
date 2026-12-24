@@ -1139,6 +1139,7 @@ func (r *wglRunner) start() error {
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
 		CompressedFormats:      compFormats,
+		FormatUsages:           glgpu.FormatUsages(api.extensions(), major, minor, false),
 	}
 	r.gl = glgpu.NewContext(api, false, 1, lim, feat)
 	vendor := api.glString(glgpu.GLVendor)

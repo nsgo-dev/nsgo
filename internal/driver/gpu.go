@@ -766,6 +766,8 @@ type GPUFeatures struct {
 	CompressedFormats []GPUTextureFormat
 	// ExtendedFormats reports support for GPUFormatBGRA8UnormSRGB, GPUFormatRG11B10Float, GPUFormatR32Float, GPUFormatRGBA32Float and GPUFormatStencil8.
 	ExtendedFormats bool
+	// FormatUsages is what the device does with each extended format when ExtendedFormats is false. A format it leaves out is unsupported.
+	FormatUsages map[GPUTextureFormat]GPUFormatUsage
 	// StencilTest reports support for pipeline stencil testing (GPUDepthStencilState stencil faces and masks).
 	StencilTest bool
 	// MipmapGeneration reports support for GPUOpGenerateMipmaps (box-filtered mip chains generated on the device).
@@ -780,6 +782,36 @@ type GPUFeatures struct {
 	RayQuery bool
 	// RayQueryHardware reports that dedicated hardware traces ray queries, rather than shader cores; implies RayQuery.
 	RayQueryHardware bool
+}
+
+// GPUFormatUsage is a set of the ways a device uses textures of a format.
+type GPUFormatUsage uint8
+
+const (
+	// GPUFormatSampled is a texture shaders read with textureLoad.
+	GPUFormatSampled GPUFormatUsage = 1 << iota
+	// GPUFormatFilterable is a texture a sampler reads.
+	GPUFormatFilterable
+	// GPUFormatRenderable is a color, depth or stencil attachment.
+	GPUFormatRenderable
+	// GPUFormatBlendable is a color attachment a pipeline blends into.
+	GPUFormatBlendable
+	// GPUFormatMultisampled is a 4x attachment a pass resolves.
+	GPUFormatMultisampled
+)
+
+// ExtendedFormatUsage reports what the device does with the extended format f.
+func (f GPUFeatures) ExtendedFormatUsage(format GPUTextureFormat) GPUFormatUsage {
+	switch {
+	case !format.IsExtended():
+		return 0
+	case !f.ExtendedFormats:
+		return f.FormatUsages[format]
+	case format == GPUFormatStencil8:
+		return GPUFormatRenderable
+	default:
+		return GPUFormatSampled | GPUFormatFilterable | GPUFormatRenderable | GPUFormatBlendable | GPUFormatMultisampled
+	}
 }
 
 // SupportsImport reports whether f supports GPUOpImportTexture of kind.

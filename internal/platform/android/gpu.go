@@ -2,10 +2,13 @@ package android
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/glgpu"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
@@ -813,6 +816,29 @@ func writeGPUPass(w *writer, pass *driver.GPUPass) {
 	}
 }
 
+// glFormatUsages is what the view's context does with the extended formats, from the float capabilities GpuView.java found.
+func glFormatUsages(caps byte) map[driver.GPUTextureFormat]driver.GPUFormatUsage {
+	return glgpu.FormatUsages(map[string]bool{
+		"GL_OES_texture_float_linear": caps&1 != 0,
+		"GL_EXT_color_buffer_float":   caps&2 != 0,
+		"GL_EXT_float_blend":          caps&4 != 0,
+	}, 3, 0, true)
+}
+
+// packFloatReadback packs raw, four little-endian floats a pixel, as format stores them.
+func packFloatReadback(format driver.GPUTextureFormat, raw []byte) []byte {
+	bpp := driver.GPUReadbackBytesPerPixel(format)
+	out := make([]byte, len(raw)/16*bpp)
+	for i := range len(raw) / 16 {
+		var c [4]float32
+		for ch := range c {
+			c[ch] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*16+ch*4:]))
+		}
+		driver.EncodeGPUReadbackPixel(out[i*bpp:], format, c)
+	}
+	return out
+}
+
 // readGPUEvent decodes a msgGPUEvent sent by GpuView.java into a surface ID and a driver.Event carrying *driver.GPUEvent.
 func readGPUEvent(r *reader) (uint32, driver.Event) {
 	surfID := r.u32()
@@ -876,6 +902,9 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 		if len(r.buf) >= 4 {
 			ge.Limits.MaxColorAttachments = r.u32()
 		}
+		if len(r.buf) >= 1 {
+			ge.Features.FormatUsages = glFormatUsages(r.byte())
+		}
 	case driver.GPUEventResize:
 		ge.Width = int(r.u32())
 		ge.Height = int(r.u32())
@@ -891,6 +920,11 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 		pix := r.bytes()
 		if len(pix) > 0 {
 			ge.Pixels = bytes.Clone(pix)
+		}
+		if len(r.buf) >= 1 {
+			if format := driver.GPUTextureFormat(r.byte()); format.IsFloat() {
+				ge.Pixels = packFloatReadback(format, pix)
+			}
 		}
 	case driver.GPUEventTextureSource:
 		ge.RequestID = r.u64()

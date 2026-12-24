@@ -300,3 +300,36 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 		t.Errorf("compute shader without helper functions should not emit nsgo_zu:\n%s", out2.ComputeSource)
 	}
 }
+
+func TestCompilePipelineESSamplersAreHighPrecision(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var data: texture_2d<f32>;
+@group(0) @binding(1) var sky: texture_cube<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(f32(i), 0.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return textureLoad(data, vec2<i32>(0, 0), 0) + textureSample(sky, samp, vec3<f32>(0.0, 0.0, 1.0));
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []glsl.GLSLVersion{glsl.GLSLVersionES300, glsl.GLSLVersionES310} {
+		out, err := glsl.CompilePipeline(prog.IR, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"precision highp sampler2D;", "precision highp samplerCube;"} {
+			if !strings.Contains(out.FragmentSource, want) {
+				t.Errorf("version %v lacks %q:\n%s", version, want, out.FragmentSource)
+			}
+		}
+	}
+}

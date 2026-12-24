@@ -242,6 +242,17 @@ func TestHardwareRendererMRTFourColorTargets(t *testing.T) {
 	testMRTPerTargetState(t, r.Device(), finish)
 }
 
+func TestHardwareRendererFloatDataTextureLoad(t *testing.T) {
+	r := newHardwareRenderer(t, 8, 8)
+	if runtime.GOOS != "darwin" && !r.Device().SupportsFormatUsage(gpu.FormatRGBA32F, gpu.FormatUsageSampled|gpu.FormatUsageRenderable) {
+		t.Skip("this device does not draw to RGBA32F")
+	}
+	testFloatDataTextureLoad(t, r.Device(), func() error {
+		r.WaitIdle()
+		return r.LastError()
+	})
+}
+
 func TestHardwareRendererSurfaceImage(t *testing.T) {
 	r := newHardwareRenderer(t, 8, 4)
 	dev := r.Device()

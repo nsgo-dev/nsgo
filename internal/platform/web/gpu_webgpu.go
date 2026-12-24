@@ -55,6 +55,7 @@ type webgpuBackend struct {
 	surfaceFormat    driver.GPUTextureFormat
 	surfaceFormatStr string
 	depthFormat      driver.GPUTextureFormat
+	formatUsages     map[driver.GPUTextureFormat]driver.GPUFormatUsage // the extended formats
 	depthFormatStr   string
 	sampleCount      int
 	width, height    int
@@ -112,7 +113,7 @@ func (g *gpuView) initWebGPU() {
 		}
 		var compFeatures []any
 		if af := adapter.Get("features"); af.Truthy() {
-			for _, name := range []string{"texture-compression-bc", "texture-compression-etc2", "texture-compression-astc"} {
+			for _, name := range []string{"texture-compression-bc", "texture-compression-etc2", "texture-compression-astc", "float32-filterable", "float32-blendable", "rg11b10ufloat-renderable"} {
 				if af.Call("has", name).Bool() {
 					compFeatures = append(compFeatures, name)
 				}
@@ -218,6 +219,7 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 		width:            g.ctrl.Width,
 		height:           g.ctrl.Height,
 		timestampQueries: hasTS,
+		formatUsages:     webgpuFormatUsages(device),
 		buffers:          map[driver.GPUID]*webgpuBuffer{},
 		textures:         map[driver.GPUID]*webgpuTexture{},
 		samplers:         map[driver.GPUID]*webgpuSampler{},
@@ -285,6 +287,7 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 		Anisotropy:       true,
 		TimestampQueries: b.timestampQueries,
 		Texture3D:        true,
+		FormatUsages:     b.formatUsages,
 	}
 	if df := device.Get("features"); df.Truthy() {
 		features.TextureCompressionBC = df.Call("has", "texture-compression-bc").Bool()
@@ -295,6 +298,34 @@ func (g *gpuView) finishWebGPUInit(navGPU, adapter, device, ctx js.Value) {
 	if ev := g.ctrl.MarkReady(webgl.BackendWebGPU, surfFmt, limits, features, adapterInfo); ev != nil {
 		g.emitEvent(ev)
 	}
+}
+
+// webgpuFormatUsages is what device does with the extended formats, by the WebGPU specification's texture format capabilities. Stencil8 is left out, because no attachment here is stencil alone.
+func webgpuFormatUsages(device js.Value) map[driver.GPUTextureFormat]driver.GPUFormatUsage {
+	const all = driver.GPUFormatSampled | driver.GPUFormatFilterable | driver.GPUFormatRenderable | driver.GPUFormatBlendable | driver.GPUFormatMultisampled
+	// A pass cannot resolve either 32-bit float format.
+	float32 := driver.GPUFormatSampled | driver.GPUFormatRenderable
+	if webgpuHasFeature(device, "float32-filterable") {
+		float32 |= driver.GPUFormatFilterable
+	}
+	if webgpuHasFeature(device, "float32-blendable") {
+		float32 |= driver.GPUFormatBlendable
+	}
+	rg11b10 := driver.GPUFormatSampled | driver.GPUFormatFilterable
+	if webgpuHasFeature(device, "rg11b10ufloat-renderable") {
+		rg11b10 = all
+	}
+	return map[driver.GPUTextureFormat]driver.GPUFormatUsage{
+		driver.GPUFormatBGRA8UnormSRGB: all,
+		driver.GPUFormatRG11B10Float:   rg11b10,
+		driver.GPUFormatR32Float:       float32,
+		driver.GPUFormatRGBA32Float:    float32,
+	}
+}
+
+// unfilterable reports whether a bind group layout must say that no sampler reads f.
+func (b *webgpuBackend) unfilterable(f driver.GPUTextureFormat) bool {
+	return f.IsExtended() && b.formatUsages[f]&driver.GPUFormatFilterable == 0
 }
 
 func readWebGPUAdapterInfo(adapter js.Value) driver.GPUAdapterInfo {
@@ -889,7 +920,7 @@ func (b *webgpuBackend) buildBindGroup(bg *webgpuBindGroup) {
 				// CreateTextureFromSource); rebuildBindGroupsForTexture will build bg once ready.
 				return
 			}
-			if tex.desc.Dimension != driver.GPUDim2D || tex.desc.Format.IsDepth() || tex.desc.SampleCount > 1 {
+			if tex.desc.Dimension != driver.GPUDim2D || tex.desc.Format.IsDepth() || tex.desc.SampleCount > 1 || b.unfilterable(tex.desc.Format) {
 				deferToPipeline = true
 				break
 			}
@@ -1029,12 +1060,17 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 	hasAutoLayout := true
 	if len(desc.Layouts) > 0 {
 		texTypes := map[[2]uint32]shaderir.BasicType{}
+		sampled := map[[2]uint32]bool{}
 		for _, ir := range []*shaderir.Program{desc.Vertex.IR, desc.Fragment.IR} {
 			if ir == nil {
 				continue
 			}
-			for _, bd := range ir.Bindings {
+			throughSampler := ir.SampledTextures()
+			for i, bd := range ir.Bindings {
 				if bd.Kind == shaderir.BindingTexture {
+					if throughSampler[i] {
+						sampled[[2]uint32{bd.Group, bd.Binding}] = true
+					}
 					texTypes[[2]uint32{bd.Group, bd.Binding}] = bd.Type.Main
 				}
 			}
@@ -1049,7 +1085,7 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 			needSpec := false
 			for _, e := range l.desc.Entries {
 				if e.Type == driver.GPUBindingTexture {
-					if bt, ok := texTypes[[2]uint32{uint32(groupIdx), e.Binding}]; ok && bt != shaderir.Texture2D && bt != shaderir.Texture {
+					if bt, ok := texTypes[[2]uint32{uint32(groupIdx), e.Binding}]; ok && (bt != shaderir.Texture2D && bt != shaderir.Texture || !sampled[[2]uint32{uint32(groupIdx), e.Binding}]) {
 						needSpec = true
 						break
 					}
@@ -1073,6 +1109,10 @@ func (b *webgpuBackend) createPipeline(id driver.GPUID, desc driver.GPUPipelineD
 					entry["buffer"] = map[string]any{"type": "read-only-storage", "hasDynamicOffset": e.HasDynamicOffset}
 				case driver.GPUBindingTexture:
 					viewDim, sampleType := "2d", "float"
+					// A texture only textureLoad reads may then be of any float format, filterable or not.
+					if at := [2]uint32{uint32(groupIdx), e.Binding}; texTypes[at] != 0 && !sampled[at] {
+						sampleType = "unfilterable-float"
+					}
 					multisampled := false
 					switch texTypes[[2]uint32{uint32(groupIdx), e.Binding}] {
 					case shaderir.Texture3D:

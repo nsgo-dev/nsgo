@@ -456,6 +456,34 @@ func appleSupportsCompressedFormat(f driver.GPUTextureFormat) bool {
 	}).SupportsCompressedFormat(f)
 }
 
+// metalFormatUsages is what dev does with the extended formats, by Apple's Metal feature set tables. Stencil8 is left out, because no attachment here is stencil alone.
+func metalFormatUsages(dev objc.ID) map[driver.GPUTextureFormat]driver.GPUFormatUsage {
+	const all = driver.GPUFormatSampled | driver.GPUFormatFilterable | driver.GPUFormatRenderable | driver.GPUFormatBlendable | driver.GPUFormatMultisampled
+	r32 := driver.GPUFormatSampled | driver.GPUFormatRenderable | driver.GPUFormatBlendable
+	rgba32 := driver.GPUFormatSampled | driver.GPUFormatRenderable
+	reports := func(name string) bool {
+		return dev != 0 && objc.Send[bool](dev, sel("respondsToSelector:"), sel(name)) && objc.Send[bool](dev, sel(name))
+	}
+	if reports("supports32BitFloatFiltering") {
+		r32 |= driver.GPUFormatFilterable
+		rgba32 |= driver.GPUFormatFilterable
+	}
+	if reports("supports32BitMSAA") {
+		r32 |= driver.GPUFormatMultisampled
+		rgba32 |= driver.GPUFormatMultisampled
+	}
+	// Apple GPUs do not blend into RGBA32Float unless they are also in the Mac 2 family.
+	if dev != 0 && objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsFamily:")) && objc.Send[bool](dev, sel("supportsFamily:"), int(mtlGPUFamilyMac2)) {
+		rgba32 |= driver.GPUFormatBlendable
+	}
+	return map[driver.GPUTextureFormat]driver.GPUFormatUsage{
+		driver.GPUFormatBGRA8UnormSRGB: all,
+		driver.GPUFormatRG11B10Float:   all,
+		driver.GPUFormatR32Float:       r32,
+		driver.GPUFormatRGBA32Float:    rgba32,
+	}
+}
+
 // readyEvent is the device's GPUEventDeviceReady for a surface of width by height pixels.
 func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	r.mu.Lock()
@@ -496,6 +524,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 		TextureCompressionBC:   bc,
 		TextureCompressionETC2: etc2,
 		TextureCompressionASTC: astc,
+		FormatUsages:           metalFormatUsages(dev),
 		RayQuery:               metalSupportsRayQuery(dev),
 		RayQueryHardware:       metalSupportsHardwareRayQuery(dev),
 	}
@@ -982,7 +1011,10 @@ const (
 	mtlPixelFormatRGB10A2Unorm        = 90
 	mtlPixelFormatRG8Unorm            = 30
 	mtlPixelFormatR8Unorm             = 10
+	mtlPixelFormatR32Float            = 55
+	mtlPixelFormatRG11B10Float        = 92
 	mtlPixelFormatRGBA16Float         = 115
+	mtlPixelFormatRGBA32Float         = 125
 	mtlPixelFormatBC1RGBA             = 130
 	mtlPixelFormatBC1RGBASRGB         = 131
 	mtlPixelFormatBC3RGBA             = 134
@@ -1051,6 +1083,12 @@ func gpuPixelFormat(f driver.GPUTextureFormat) uint {
 		return mtlPixelFormatRGBA16Float
 	case driver.GPUFormatRGB10A2Unorm:
 		return mtlPixelFormatRGB10A2Unorm
+	case driver.GPUFormatRG11B10Float:
+		return mtlPixelFormatRG11B10Float
+	case driver.GPUFormatR32Float:
+		return mtlPixelFormatR32Float
+	case driver.GPUFormatRGBA32Float:
+		return mtlPixelFormatRGBA32Float
 	case driver.GPUFormatBC1RGBAUnorm:
 		return mtlPixelFormatBC1RGBA
 	case driver.GPUFormatBC1RGBAUnormSRGB:

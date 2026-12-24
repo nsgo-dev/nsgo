@@ -50,6 +50,11 @@ public final class GLES30 {
     public static final int GL_COLOR = 0x1800;
     public static final int GL_DEPTH_COMPONENT = 0x1902;
     public static final int GL_RED = 0x1903;
+    public static final int GL_UNSIGNED_INT_10F_11F_11F_REV = 0x8C3B;
+    public static final int GL_RGBA32F = 0x8814;
+    public static final int GL_RGB = 0x1907;
+    public static final int GL_R32F = 0x822E;
+    public static final int GL_R11F_G11F_B10F = 0x8C3A;
     public static final int GL_RGBA = 0x1908;
     public static final int GL_VENDOR = 0x1F00;
     public static final int GL_RENDERER = 0x1F01;

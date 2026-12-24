@@ -68,6 +68,7 @@ func NewHardwareRenderer(width, height int, depthFormat TextureFormat) (*Hardwar
 		compressedFormatsFromDriver(ready.Features),
 		adapterFromDriver(ready.Adapter),
 	)
+	dev.formatUsages = ready.Features.FormatUsages
 	dev.surfaceSamples = 1
 	dev.surfaceDepth = depthFormat
 	dev.onError = r.fail

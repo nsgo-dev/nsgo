@@ -2,6 +2,8 @@ package android
 
 import (
 	"bytes"
+	"encoding/binary"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1384,13 +1386,34 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(local_invocation
 	ew.u32(512)
 	ew.u32(65535)
 	ew.u32(8)
+	ew.byte(2)
 	_, ev := readGPUEvent(&reader{buf: ew.buf})
 	ge := ev.Data.(*driver.GPUEvent)
 	if !ge.Features.Compute || !ge.Features.StorageBuffers || !ge.Features.StorageTextures ||
 		ge.Limits.MaxStorageBufferBindingSize != 512<<20 || ge.Limits.MaxBufferSize != 512<<20 ||
 		ge.Limits.MaxComputeWorkgroupSizeX != 512 || ge.Limits.MaxComputeWorkgroupSizeY != 512 ||
 		ge.Limits.MaxComputeWorkgroupSizeZ != 64 || ge.Limits.MaxComputeInvocationsPerGroup != 512 ||
-		ge.Limits.MaxComputeWorkgroupsPerDim != 65535 || ge.Limits.MaxColorAttachments != 8 {
+		ge.Limits.MaxComputeWorkgroupsPerDim != 65535 || ge.Limits.MaxColorAttachments != 8 ||
+		ge.Features.ExtendedFormatUsage(driver.GPUFormatRGBA32Float) != driver.GPUFormatSampled|driver.GPUFormatRenderable {
 		t.Fatalf("DeviceReady ES 3.1 compute fields mismatch: features=%+v limits=%+v", ge.Features, ge.Limits)
+	}
+}
+
+func TestFloatReadbackIsPackedAsStored(t *testing.T) {
+	w := &writer{}
+	w.u32(1)
+	w.u32(2)
+	w.byte(byte(driver.GPUEventReadback))
+	w.u32(1)
+	w.u64(7)
+	w.str("")
+	raw := make([]byte, 16)
+	binary.LittleEndian.PutUint32(raw, math.Float32bits(6.25))
+	w.u32(uint32(len(raw)))
+	w.buf = append(w.buf, raw...)
+	w.byte(byte(driver.GPUFormatR32Float))
+	_, ev := readGPUEvent(&reader{buf: w.buf})
+	if got := ev.Data.(*driver.GPUEvent).Pixels; !bytes.Equal(got, raw[:4]) {
+		t.Errorf("pixels = %x, want %x", got, raw[:4])
 	}
 }

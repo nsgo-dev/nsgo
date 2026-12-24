@@ -169,6 +169,8 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 			return ""
 		}
 		var lines []string
+		has2D := false
+		hasCube := false
 		hasShadow := false
 		hasArray := false
 		has3D := false
@@ -176,6 +178,11 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 		for _, sp := range w.samplerPairs {
 			if sp.Comparison {
 				hasShadow = true
+			} else if sp.TextureType == shaderir.Texture2D {
+				has2D = true
+			}
+			if sp.TextureType == shaderir.TextureCube {
+				hasCube = true
 			}
 			if sp.TextureType == shaderir.Texture2DArray {
 				hasArray = true
@@ -211,6 +218,13 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				lines = append(lines, "#version 300 es")
 			}
 			lines = append(lines, "precision highp float;", "precision highp int;")
+			// These two default to lowp, which cuts a 32-bit float texel down to 16 bits.
+			if has2D {
+				lines = append(lines, "precision highp sampler2D;")
+			}
+			if hasCube {
+				lines = append(lines, "precision highp samplerCube;")
+			}
 			if hasShadow {
 				lines = append(lines, "precision highp sampler2DShadow;")
 			}

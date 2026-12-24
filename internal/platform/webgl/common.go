@@ -132,6 +132,7 @@ const (
 	glHalfFloat             uint32 = 0x140B
 	glUnsignedInt248        uint32 = 0x84FA
 	glRed                   uint32 = 0x1903
+	glFramebufferComplete   uint32 = 0x8CD5
 	glRG                    uint32 = 0x8227
 	glRGBA                  uint32 = 0x1908
 	glDepthComponent        uint32 = 0x1902
@@ -140,6 +141,11 @@ const (
 	glRGBA8                 uint32 = 0x8058
 	glSRGB8Alpha8           uint32 = 0x8C43
 	glRGBA16F               uint32 = 0x881A
+	glRGBA32F               uint32 = 0x8814
+	glR32F                  uint32 = 0x822E
+	glR11FG11FB10F          uint32 = 0x8C3A
+	glUnsignedInt10F11F11F  uint32 = 0x8C3B
+	glRGB                   uint32 = 0x1907
 	glCompressedRGBADXT1    uint32 = 0x83F1
 	glCompressedSRGBADXT1   uint32 = 0x8C4D
 	glCompressedRGBADXT5    uint32 = 0x83F3
@@ -192,6 +198,12 @@ func glFormatInfo(f driver.GPUTextureFormat) glTextureFormatInfo {
 		return glTextureFormatInfo{glR8, glRed, glUnsignedByte, 1, false, false, false}
 	case driver.GPUFormatRGBA16Float:
 		return glTextureFormatInfo{glRGBA16F, glRGBA, glHalfFloat, 8, false, false, false}
+	case driver.GPUFormatRGBA32Float:
+		return glTextureFormatInfo{glRGBA32F, glRGBA, glFloat, 16, false, false, false}
+	case driver.GPUFormatR32Float:
+		return glTextureFormatInfo{glR32F, glRed, glFloat, 4, false, false, false}
+	case driver.GPUFormatRG11B10Float:
+		return glTextureFormatInfo{glR11FG11FB10F, glRGB, glUnsignedInt10F11F11F, 4, false, false, false}
 	case driver.GPUFormatBC1RGBAUnorm:
 		return glTextureFormatInfo{glCompressedRGBADXT1, 0, 0, 0, false, false, true}
 	case driver.GPUFormatBC1RGBAUnormSRGB:

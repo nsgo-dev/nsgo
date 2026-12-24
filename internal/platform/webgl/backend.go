@@ -3,6 +3,7 @@
 package webgl
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"syscall/js"
@@ -129,6 +130,9 @@ type Backend struct {
 	hasStencil         bool
 	anisoExt           js.Value
 	drawBuffersIndexed js.Value // OES_draw_buffers_indexed, null when missing
+	colorBufferFloat   bool     // EXT_color_buffer_float
+	floatLinear        bool     // OES_texture_float_linear
+	floatBlend         bool     // EXT_float_blend
 	maxAniso           float64
 	compETC            bool
 	compASTC           bool
@@ -254,7 +258,9 @@ func (b *Backend) report(ev *driver.GPUEvent) {
 
 func (b *Backend) probeExtensions() {
 	// Enable floating-point color render targets (RGBA16Float) when supported.
-	b.gl.Call("getExtension", "EXT_color_buffer_float")
+	b.colorBufferFloat = b.gl.Call("getExtension", "EXT_color_buffer_float").Truthy()
+	b.floatLinear = b.gl.Call("getExtension", "OES_texture_float_linear").Truthy()
+	b.floatBlend = b.gl.Call("getExtension", "EXT_float_blend").Truthy()
 	b.gl.Call("getExtension", "EXT_color_buffer_half_float")
 	b.drawBuffersIndexed = b.gl.Call("getExtension", "OES_draw_buffers_indexed")
 	b.anisoExt = b.gl.Call("getExtension", "EXT_texture_filter_anisotropic")
@@ -333,6 +339,7 @@ func (b *Backend) features() driver.GPUFeatures {
 		TextureCompressionBC:   bcAll,
 		TextureCompressionETC2: b.compETC,
 		TextureCompressionASTC: b.compASTC,
+		FormatUsages:           b.formatUsages(),
 	}
 	// If only a subset of BC extensions is present (for instance S3TC without BPTC), enumerate the exact supported compressed formats.
 	if !bcAll && (b.compS3TC || b.compS3TCSRGB || b.compBPTC) {
@@ -358,6 +365,47 @@ func (b *Backend) features() driver.GPUFeatures {
 		f.CompressedFormats = formats
 	}
 	return f
+}
+
+// formatUsages is what the context does with the extended formats. BGRA8UnormSRGB is left out, because WebGL 2 uploads no BGRA pixels, and so are 4x attachments, which a context may refuse for float formats.
+func (b *Backend) formatUsages() map[driver.GPUTextureFormat]driver.GPUFormatUsage {
+	float32 := driver.GPUFormatSampled
+	rg11b10 := driver.GPUFormatSampled | driver.GPUFormatFilterable
+	if b.floatLinear {
+		float32 |= driver.GPUFormatFilterable
+	}
+	if b.colorBufferFloat {
+		rg11b10 |= driver.GPUFormatRenderable | driver.GPUFormatBlendable
+		float32 |= driver.GPUFormatRenderable
+		if b.floatBlend {
+			float32 |= driver.GPUFormatBlendable
+		}
+	}
+	return map[driver.GPUTextureFormat]driver.GPUFormatUsage{
+		driver.GPUFormatRG11B10Float: rg11b10,
+		driver.GPUFormatR32Float:     float32,
+		driver.GPUFormatRGBA32Float:  float32,
+	}
+}
+
+// glPixels copies data into the kind of typed array WebGL takes for pixels of type typ.
+func glPixels(data []byte, typ uint32) js.Value {
+	name, size := "Uint8Array", 1
+	switch typ {
+	case glHalfFloat:
+		name, size = "Uint16Array", 2
+	case glFloat:
+		name, size = "Float32Array", 4
+	case glUnsignedInt, glUnsignedInt248, glUnsignedInt10F11F11F:
+		name, size = "Uint32Array", 4
+	}
+	data = data[:len(data)/size*size]
+	bytes := js.Global().Get("Uint8Array").New(len(data))
+	js.CopyBytesToJS(bytes, data)
+	if size == 1 {
+		return bytes
+	}
+	return js.Global().Get(name).New(bytes.Get("buffer"))
 }
 
 func (b *Backend) readAdapterInfo() driver.GPUAdapterInfo {
@@ -777,8 +825,7 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 		if w == 0 || h == 0 {
 			return
 		}
-		arr := js.Global().Get("Uint8Array").New(len(src))
-		js.CopyBytesToJS(arr, src)
+		arr := glPixels(src, tex.info.Type)
 
 		gl.Call("bindTexture", int(tex.target), tex.glTex)
 		gl.Call("pixelStorei", int(glUnpackFlipYWebGL), 0)
@@ -1646,21 +1693,59 @@ func (b *Backend) execReadTexture(op driver.GPUResourceOp) {
 	if isRenderTarget {
 		glY = max(texH-(y+rh), 0)
 	}
-	arr := js.Global().Get("Uint8Array").New(rw * rh * 4)
-	gl.Call("readPixels", x, glY, rw, rh, int(glRGBA), int(glUnsignedByte), arr)
-	gl.Call("bindFramebuffer", int(glFramebuffer), b.target)
-
-	pix := make([]byte, rw*rh*4)
-	js.CopyBytesToGo(pix, arr)
-	if isRenderTarget {
-		glFlipRowsRGBA(pix, rw, rh)
+	if status := gl.Call("checkFramebufferStatus", int(glFramebuffer)).Int(); status != int(glFramebufferComplete) {
+		gl.Call("bindFramebuffer", int(glFramebuffer), b.target)
+		b.report(&driver.GPUEvent{
+			Kind:       driver.GPUEventReadback,
+			Generation: gen,
+			ReadbackID: op.ReadbackID,
+			Message:    fmt.Sprintf("webgl2: this context cannot read back a %s texture", tex.desc.Format),
+		})
+		return
 	}
+	var pix []byte
+	if tex.desc.Format.IsFloat() {
+		pix = b.readFloatPixels(tex.desc.Format, x, glY, rw, rh, isRenderTarget)
+	} else {
+		arr := js.Global().Get("Uint8Array").New(rw * rh * 4)
+		gl.Call("readPixels", x, glY, rw, rh, int(glRGBA), int(glUnsignedByte), arr)
+		pix = make([]byte, rw*rh*4)
+		js.CopyBytesToGo(pix, arr)
+		if isRenderTarget {
+			glFlipRowsRGBA(pix, rw, rh)
+		}
+	}
+	gl.Call("bindFramebuffer", int(glFramebuffer), b.target)
 	b.report(&driver.GPUEvent{
 		Kind:       driver.GPUEventReadback,
 		Generation: gen,
 		ReadbackID: op.ReadbackID,
 		Pixels:     pix,
 	})
+}
+
+// readFloatPixels reads the bound framebuffer, which WebGL returns as four 32-bit floats for every float format, as format stores it; flip turns the rows over.
+func (b *Backend) readFloatPixels(format driver.GPUTextureFormat, x, y, w, h int, flip bool) []byte {
+	arr := js.Global().Get("Float32Array").New(w * h * 4)
+	b.gl.Call("readPixels", x, y, w, h, int(glRGBA), int(glFloat), arr)
+	raw := make([]byte, w*h*16)
+	js.CopyBytesToGo(raw, js.Global().Get("Uint8Array").New(arr.Get("buffer")))
+	bpp := driver.GPUReadbackBytesPerPixel(format)
+	pix := make([]byte, w*h*bpp)
+	for row := range h {
+		to := row
+		if flip {
+			to = h - 1 - row
+		}
+		for col := range w {
+			var c [4]float32
+			for i := range c {
+				c[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[((row*w+col)*4+i)*4:]))
+			}
+			driver.EncodeGPUReadbackPixel(pix[(to*w+col)*bpp:], format, c)
+		}
+	}
+	return pix
 }
 
 func (b *Backend) clearGLObjectMaps() {

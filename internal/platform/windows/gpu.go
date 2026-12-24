@@ -25,15 +25,17 @@ import (
 // Additional ID3D11Device and ID3D11DeviceContext vtable indexes beyond those already declared in shader.go and video.go (verified against d3d11.h).
 const (
 	// ID3D11Device
-	d3dCreateTexture3D         = 6
-	d3dCreateDepthStencilView  = 10
-	d3dCreateInputLayout       = 11
-	d3dCreateBlendState        = 20
-	d3dCreateDepthStencilState = 21
-	d3dCreateRasterizerState   = 22
-	d3dCreateSamplerState      = 23
-	d3dCreateQuery             = 24
-	d3dGetDeviceRemovedReason  = 39
+	d3dCreateTexture3D               = 6
+	d3dCreateDepthStencilView        = 10
+	d3dCreateInputLayout             = 11
+	d3dCreateBlendState              = 20
+	d3dCreateDepthStencilState       = 21
+	d3dCreateRasterizerState         = 22
+	d3dCreateSamplerState            = 23
+	d3dCreateQuery                   = 24
+	d3dCheckFormatSupport            = 29
+	d3dCheckMultisampleQualityLevels = 30
+	d3dGetDeviceRemovedReason        = 39
 
 	// ID3D11DeviceContext
 	ctxVSSetConstantBuffers         = 7
@@ -1732,7 +1734,7 @@ func (n *d3d11NativeOps) ReadTexture(swapHandle d3dReleaser, swapW, swapH uint32
 	}
 	srcBytes := unsafe.Slice(mapped.pData, int(mapped.rowPitch)*int(h))
 	out := make([]byte, int(w*h*bpp))
-	if srcFmt == driver.GPUFormatBGRA8Unorm {
+	if srcFmt == driver.GPUFormatBGRA8Unorm || srcFmt == driver.GPUFormatBGRA8UnormSRGB {
 		d3dSwizzleBGRAtoRGBA(out, srcBytes, w, h, mapped.rowPitch)
 	} else {
 		d3dCopyPitchedRows(out, srcBytes, w, h, bpp, mapped.rowPitch)
@@ -1752,6 +1754,19 @@ func (n *d3d11NativeOps) createQuery(kind uint32) (*comObject, error) {
 		return nil, hresultError("d3d11: CreateQuery", hr)
 	}
 	return q, nil
+}
+
+func (n *d3d11NativeOps) FormatSupport(dxgi uint32) (flags uint32, msaa4x bool) {
+	g, err := n.devices()
+	if err != nil {
+		return 0, false
+	}
+	if failed(g.d3d.call(d3dCheckFormatSupport, uintptr(dxgi), uintptr(unsafe.Pointer(&flags)))) {
+		return 0, false
+	}
+	var levels uint32
+	hr := g.d3d.call(d3dCheckMultisampleQualityLevels, uintptr(dxgi), 4, uintptr(unsafe.Pointer(&levels)))
+	return flags, !failed(hr) && levels > 0
 }
 
 func (n *d3d11NativeOps) SupportsTimestampQueries() bool {

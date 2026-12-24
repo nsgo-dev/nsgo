@@ -950,6 +950,22 @@ func limitsFromDriver(l driver.GPULimits) Limits {
 	}
 }
 
+// FormatUsage is a set of the ways a device uses textures of a format (Device.SupportsFormatUsage).
+type FormatUsage uint8
+
+const (
+	// FormatUsageSampled lets shaders read the texture with textureLoad. Reading it through a sampler, even a nearest one, needs FormatUsageFilterable, because WebGPU refuses it otherwise.
+	FormatUsageSampled = FormatUsage(driver.GPUFormatSampled)
+	// FormatUsageFilterable lets shaders read the texture through a sampler.
+	FormatUsageFilterable = FormatUsage(driver.GPUFormatFilterable)
+	// FormatUsageRenderable lets a pass draw to the texture.
+	FormatUsageRenderable = FormatUsage(driver.GPUFormatRenderable)
+	// FormatUsageBlendable lets a pipeline blend into the texture.
+	FormatUsageBlendable = FormatUsage(driver.GPUFormatBlendable)
+	// FormatUsageMultisampled lets a pass draw to a 4x texture and resolve it.
+	FormatUsageMultisampled = FormatUsage(driver.GPUFormatMultisampled)
+)
+
 // Features reports optional capabilities supported by the active GPU device.
 type Features struct {
 	StorageBuffers         bool
@@ -962,7 +978,7 @@ type Features struct {
 	TextureCompressionBC   bool
 	TextureCompressionETC2 bool
 	TextureCompressionASTC bool
-	// ExtendedFormats reports support for FormatBGRA8UnormSRGB, FormatRG11B10Float, FormatR32Float, FormatRGBA32Float and FormatStencil8 textures and render targets.
+	// ExtendedFormats reports support for FormatBGRA8UnormSRGB, FormatRG11B10Float, FormatR32Float, FormatRGBA32Float and FormatStencil8 in every usage. Where it is false, a device may still support some of them: ask Device.SupportsFormatUsage.
 	ExtendedFormats bool
 	// StencilTest reports support for pipeline stencil testing (DepthStencilState.StencilFront/StencilBack and the stencil read/write masks).
 	StencilTest bool

@@ -94,6 +94,11 @@ const (
 	gpuGLRGB10A2           = 0x8059
 	gpuGLSRGB8Alpha8       = 0x8C43
 	gpuGLRGBA16F           = 0x881A
+	gpuGLRGBA32F           = 0x8814
+	gpuGLR32F              = 0x822E
+	gpuGLR11FG11FB10F      = 0x8C3A
+	gpuGLUnsignedInt10F11F = 0x8C3B
+	gpuGLRGB               = 0x1907
 	gpuGLCompressedDXT1    = 0x83F1
 	gpuGLCompressedSDXT1   = 0x8C4D
 	gpuGLCompressedDXT5    = 0x83F3
@@ -1089,6 +1094,14 @@ func glTextureFormatInfo(f driver.GPUTextureFormat) (internalFmt int32, pixelFmt
 		return gpuGLR8, gpuGLRed, gpuGLUnsignedByte, false, true
 	case driver.GPUFormatRGBA16Float:
 		return gpuGLRGBA16F, gpuGLRGBA, gpuGLHalfFloat, false, true
+	case driver.GPUFormatBGRA8UnormSRGB:
+		return gpuGLSRGB8Alpha8, gpuGLRGBA, gpuGLUnsignedByte, true, true
+	case driver.GPUFormatRGBA32Float:
+		return gpuGLRGBA32F, gpuGLRGBA, gpuGLFloat, false, true
+	case driver.GPUFormatR32Float:
+		return gpuGLR32F, gpuGLRed, gpuGLFloat, false, true
+	case driver.GPUFormatRG11B10Float:
+		return gpuGLR11FG11FB10F, gpuGLRGB, gpuGLUnsignedInt10F11F, false, true
 	case driver.GPUFormatRGB10A2Unorm:
 		return gpuGLRGB10A2, gpuGLRGBA, gpuGLUnsignedInt2101010R, false, true
 	case driver.GPUFormatBC1RGBAUnorm:
@@ -1254,7 +1267,7 @@ func prepareTextureUpload(data []byte, format driver.GPUTextureFormat, width, he
 	if rowStride == 0 {
 		rowStride = tightRow
 	}
-	needsSwizzle := format == driver.GPUFormatBGRA8Unorm
+	needsSwizzle := format == driver.GPUFormatBGRA8Unorm || format == driver.GPUFormatBGRA8UnormSRGB
 	if needsSwizzle || (rowStride != tightRow && rowStride%bpp != 0) {
 		out := make([]byte, int(tightRow*height))
 		for y := range height {
@@ -1285,7 +1298,7 @@ func prepareTextureUpload3D(src []byte, format driver.GPUTextureFormat, width, h
 		return src, 0, 0
 	}
 	tightRow := width * bpp
-	needsSwizzle := format == driver.GPUFormatBGRA8Unorm
+	needsSwizzle := format == driver.GPUFormatBGRA8Unorm || format == driver.GPUFormatBGRA8UnormSRGB
 	if needsSwizzle || (rowStride != tightRow && rowStride%bpp != 0) {
 		sliceStride := int(rowStride * sliceRows)
 		tightSlice := int(tightRow * height)

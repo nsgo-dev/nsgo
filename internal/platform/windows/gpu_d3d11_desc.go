@@ -32,6 +32,7 @@ const (
 	dxgiFmtR32G32Uint         uint32 = 17
 	dxgiFmtR32G32Sint         uint32 = 18
 	dxgiFmtR10G10B10A2Unorm   uint32 = 24
+	dxgiFmtR11G11B10Float     uint32 = 26
 	dxgiFmtR8G8B8A8Unorm      uint32 = 28
 	dxgiFmtR8G8B8A8UnormSRGB  uint32 = 29
 	dxgiFmtR32Typeless        uint32 = 39
@@ -48,6 +49,7 @@ const (
 	dxgiFmtR16Uint            uint32 = 57
 	dxgiFmtR8Unorm            uint32 = 61
 	dxgiFmtB8G8R8A8Unorm      uint32 = 87
+	dxgiFmtB8G8R8A8UnormSRGB  uint32 = 91
 	dxgiFmtBC1Unorm           uint32 = 71
 	dxgiFmtBC1UnormSRGB       uint32 = 72
 	dxgiFmtBC3Unorm           uint32 = 77
@@ -637,6 +639,10 @@ func d3dTextureFormats(f driver.GPUTextureFormat, sampled bool) (texFmt, srvFmt,
 		return dxgiFmtR8Unorm, dxgiFmtR8Unorm, dxgiFmtR8Unorm, dxgiFmtUnknown
 	case driver.GPUFormatRGBA16Float:
 		return dxgiFmtR16G16B16A16Float, dxgiFmtR16G16B16A16Float, dxgiFmtR16G16B16A16Float, dxgiFmtUnknown
+	case driver.GPUFormatBGRA8UnormSRGB:
+		return dxgiFmtB8G8R8A8UnormSRGB, dxgiFmtB8G8R8A8UnormSRGB, dxgiFmtB8G8R8A8UnormSRGB, dxgiFmtUnknown
+	case driver.GPUFormatRG11B10Float:
+		return dxgiFmtR11G11B10Float, dxgiFmtR11G11B10Float, dxgiFmtR11G11B10Float, dxgiFmtUnknown
 	case driver.GPUFormatR32Float:
 		return dxgiFmtR32Float, dxgiFmtR32Float, dxgiFmtR32Float, dxgiFmtUnknown
 	case driver.GPUFormatRGBA32Float:
@@ -1711,6 +1717,51 @@ func (f *d3dTimestampFrame) release() {
 	}
 }
 
+// d3dFormatOps is implemented by the native ops, which ask the device about a format.
+type d3dFormatOps interface {
+	// FormatSupport returns the format's D3D11_FORMAT_SUPPORT flags and whether the device makes 4x textures of it.
+	FormatSupport(dxgi uint32) (flags uint32, msaa4x bool)
+}
+
+// D3D11_FORMAT_SUPPORT flags (d3d11.h).
+const (
+	d3d11FormatTexture2D          uint32 = 0x20
+	d3d11FormatShaderLoad         uint32 = 0x100
+	d3d11FormatShaderSample       uint32 = 0x200
+	d3d11FormatRenderTarget       uint32 = 0x4000
+	d3d11FormatBlendable          uint32 = 0x8000
+	d3d11FormatMultisampleResolve uint32 = 0x40000
+	d3d11FormatMultisampleTarget  uint32 = 0x200000
+)
+
+// d3dFormatUsages is what the device behind ops does with the extended formats. Stencil8 is left out, because no attachment here is stencil alone.
+func d3dFormatUsages(ops d3dFormatOps) map[driver.GPUTextureFormat]driver.GPUFormatUsage {
+	usages := map[driver.GPUTextureFormat]driver.GPUFormatUsage{}
+	for _, f := range []driver.GPUTextureFormat{driver.GPUFormatBGRA8UnormSRGB, driver.GPUFormatRG11B10Float, driver.GPUFormatR32Float, driver.GPUFormatRGBA32Float} {
+		dxgi, _, _, _ := d3dTextureFormats(f, true)
+		flags, msaa4x := ops.FormatSupport(dxgi)
+		has := func(want uint32) bool { return flags&want == want }
+		if !has(d3d11FormatTexture2D | d3d11FormatShaderLoad) {
+			continue
+		}
+		u := driver.GPUFormatSampled
+		if has(d3d11FormatShaderSample) {
+			u |= driver.GPUFormatFilterable
+		}
+		if has(d3d11FormatRenderTarget) {
+			u |= driver.GPUFormatRenderable
+			if has(d3d11FormatBlendable) {
+				u |= driver.GPUFormatBlendable
+			}
+			if msaa4x && has(d3d11FormatMultisampleTarget|d3d11FormatMultisampleResolve) {
+				u |= driver.GPUFormatMultisampled
+			}
+		}
+		usages[f] = u
+	}
+	return usages
+}
+
 // d3dTimestampOps is implemented by d3d11NativeOps (and test fakes) when the Direct3D 11 device supports D3D11_QUERY_TIMESTAMP and D3D11_QUERY_TIMESTAMP_DISJOINT.
 type d3dTimestampOps interface {
 	SupportsTimestampQueries() bool
@@ -1860,6 +1911,9 @@ func (c *d3dGPUController) MountOrResize(pw, ph uint32) bool {
 			featureLevel = fl.FeatureLevel()
 		}
 		feats := d3d11FeaturesForFeatureLevel(featureLevel)
+		if fo, ok := c.ops.(d3dFormatOps); ok {
+			feats.FormatUsages = d3dFormatUsages(fo)
+		}
 		if ts, ok := c.ops.(d3dTimestampOps); ok && ts.SupportsTimestampQueries() {
 			c.timestampQueries = true
 			feats.TimestampQueries = true

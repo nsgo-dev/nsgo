@@ -1,6 +1,7 @@
 package gpupixels_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -251,6 +252,125 @@ func TestViewColorTargetsKeepTheirOwnState(t *testing.T) {
 		}
 		if got := (color.RGBA{r.data[0], r.data[1], r.data[2], r.data[3]}); got != want[r.target] {
 			t.Errorf("target %d = %v, want %v", r.target, got, want[r.target])
+		}
+	}
+}
+
+const floatWGSL = `
+@group(0) @binding(0) var data: texture_2d<f32>;
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+	let x = f32(i & 1u) * 4.0 - 1.0;
+	let y = f32(i >> 1u) * 4.0 - 1.0;
+	return vec4<f32>(x, y, 0.5, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return textureLoad(data, vec2<i32>(0, 0), 0);
+}
+`
+
+// TestViewFloatTexturesKeepTheirBits copies an RGBA32F data texture with textureLoad to each float format the device of a view draws to, and reads it back. It is the only such check of Android's renderer.
+func TestViewFloatTexturesKeepTheirBits(t *testing.T) {
+	mod := gpu.MustCompileWGSL(floatWGSL)
+	src := make([]byte, 16)
+	for i, v := range []float32{1.0000001, 2.25, 0.5, 1} {
+		binary.LittleEndian.PutUint32(src[i*4:], math.Float32bits(v))
+	}
+	want := map[gpu.TextureFormat][]byte{
+		gpu.FormatRGBA16F:  {0x00, 0x3c, 0x80, 0x40, 0x00, 0x38, 0x00, 0x3c},
+		gpu.FormatR32F:     src[:4],
+		gpu.FormatRGBA32F:  src,
+		gpu.FormatRG11B10F: {0xc0, 0x43, 0x20, 0x70}, // 0x3c0 | 0x408<<11 | 0x1c0<<22
+	}
+	type result struct {
+		format gpu.TextureFormat
+		data   []byte
+		err    error
+	}
+	results := make(chan result, len(want))
+	drawn := make(chan int, 1)
+	var supported bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		supported = cx.Env().SupportsGPU()
+		var draw func(f *gpu.Frame)
+		return gpu.View(cx, gpu.ViewProps{
+			Style:   core.Style{Width: core.Pt(50), Height: core.Pt(50)},
+			OnError: func(err gpu.Error) { t.Errorf("GPU error: %v", err) },
+			OnReady: func(dev *gpu.Device) {
+				if !dev.SupportsFormatUsage(gpu.FormatRGBA32F, gpu.FormatUsageSampled) {
+					t.Error("RGBA32F cannot be sampled")
+					drawn <- 0
+					return
+				}
+				data, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 1, Height: 1, Format: gpu.FormatRGBA32F, Usage: gpu.TextureSampled | gpu.TextureCopyDst})
+				if err != nil {
+					t.Error(err)
+				}
+				dev.WriteTexture(data, gpu.TextureCopy{}, src, gpu.DataLayout{BytesPerRow: 16})
+				bgl, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{{Visibility: gpu.StageFragment, Type: gpu.BindingTexture}})
+				if err != nil {
+					t.Error(err)
+				}
+				group, err := dev.CreateBindGroup(nil, bgl, []gpu.BindGroupEntry{{Texture: data}})
+				if err != nil {
+					t.Error(err)
+				}
+				draw = func(f *gpu.Frame) {
+					targets := map[gpu.TextureFormat]*gpu.Texture{}
+					for format := range want {
+						if !dev.SupportsFormatUsage(format, gpu.FormatUsageRenderable) {
+							t.Logf("%s cannot be drawn to", format)
+							continue
+						}
+						tex, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 1, Height: 1, Format: format, Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc})
+						if err != nil {
+							t.Error(err)
+							continue
+						}
+						pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+							Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
+							Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
+							Layouts:  []*gpu.BindGroupLayout{bgl},
+							Targets:  []gpu.ColorTargetState{{Format: format}},
+						})
+						if err != nil {
+							t.Error(err)
+							continue
+						}
+						p := f.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{Texture: tex, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}}})
+						p.SetPipeline(pipe)
+						p.SetBindGroup(0, group)
+						p.Draw(3, 0)
+						p.End()
+						targets[format] = tex
+					}
+					f.Submit()
+					for format, tex := range targets {
+						dev.ReadTexture(tex, gpu.TextureRegion{Width: 1, Height: 1}, func(data []byte, err error) { results <- result{format, data, err} })
+					}
+					drawn <- len(targets)
+				}
+			},
+			OnFrame: func(f *gpu.Frame) {
+				if d := draw; d != nil {
+					draw = nil
+					d(f)
+				}
+			},
+		})
+	}, nsgotest.Size(300, 200), nsgotest.Measure())
+	if !supported {
+		t.Skip("GPUView does not draw in this environment")
+	}
+	app.WaitUntil(10*time.Second, func() bool { return len(drawn) == 1 })
+	for range <-drawn {
+		app.WaitUntil(10*time.Second, func() bool { return len(results) > 0 })
+		r := <-results
+		if r.err != nil || !bytes.Equal(r.data, want[r.format]) {
+			t.Errorf("%s = %x (%v), want %x", r.format, r.data, r.err, want[r.format])
 		}
 	}
 }

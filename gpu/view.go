@@ -302,6 +302,7 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 					compressedFormatsFromDriver(ev.Features),
 					adapterFromDriver(ev.Adapter),
 				)
+				dev.formatUsages = ev.Features.FormatUsages
 				dev.retainResources = props.RetainResources
 				if props.SampleCount == 4 && dev.features.MSAA4x {
 					dev.surfaceSamples = 4
