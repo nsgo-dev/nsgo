@@ -17,8 +17,13 @@ import (
 // buffers when the layer closes (#3572).
 func TestMetalGPUStagingPoolReusesBuffersZeroSteadyStateAllocs(t *testing.T) {
 	var layer *GPULayer
+	readbacks := make(chan *driver.GPUEvent, 1)
 	withPool(func() {
-		layer = NewGPULayer(driver.GPUViewConfig{SampleCount: 1}, func(*driver.GPUEvent) {})
+		layer = NewGPULayer(driver.GPUViewConfig{SampleCount: 1}, func(ev *driver.GPUEvent) {
+			if ev.Kind == driver.GPUEventReadback {
+				readbacks <- ev
+			}
+		})
 		if layer != nil {
 			layer.Resize(8, 8, 1)
 		}
@@ -107,34 +112,30 @@ func TestMetalGPUStagingPoolReusesBuffersZeroSteadyStateAllocs(t *testing.T) {
 		t.Fatalf("steady-state staging allocations grew from %d to %d", warmedAllocs, got)
 	}
 
-	// Verify the final frame's 250 writes landed at every offset without corruption.
-	verified := make(chan string, 1)
-	r.enqueue(gpuWork{fn: func(run bool) {
-		if !run {
-			verified <- "render stopped before verification"
-			return
+	// Verify the final frame's 250 writes landed at every offset without corruption, reading the buffer back as its contents may be private to the GPU.
+	layer.Submit(driver.GPUFrame{
+		Generation: r.generation.Load(),
+		Ops:        []driver.GPUResourceOp{{Kind: driver.GPUOpReadBuffer, ID: bufID, ReadbackID: 1}},
+	})
+	var raw []byte
+	select {
+	case ev := <-readbacks:
+		if ev.ReadbackID != 1 || ev.Message != "" || len(ev.Pixels) != bufSize {
+			t.Fatalf("readback = id %d, %q, %d bytes; want id 1 with %d bytes", ev.ReadbackID, ev.Message, len(ev.Pixels), bufSize)
 		}
-		b := r.buffers[bufID]
-		if b == 0 {
-			verified <- "destination buffer missing"
-			return
+		raw = ev.Pixels
+	case <-time.After(10 * time.Second):
+		t.Fatal("the buffer readback timed out")
+	}
+	for i := range writeCount {
+		base := i * stride
+		gotFrame := binary.LittleEndian.Uint32(raw[base : base+4])
+		gotIdx := binary.LittleEndian.Uint32(raw[base+4 : base+8])
+		gotCheck := binary.LittleEndian.Uint32(raw[base+stride-4 : base+stride])
+		wantCheck := uint32(12) ^ uint32(i) ^ 0xA5A55A5A
+		if gotFrame != 12 || gotIdx != uint32(i) || gotCheck != wantCheck {
+			t.Fatalf("buffer contents mismatch at slot %d", i)
 		}
-		raw := gpuBytes(b, bufSize)
-		for i := range writeCount {
-			base := i * stride
-			gotFrame := binary.LittleEndian.Uint32(raw[base : base+4])
-			gotIdx := binary.LittleEndian.Uint32(raw[base+4 : base+8])
-			gotCheck := binary.LittleEndian.Uint32(raw[base+stride-4 : base+stride])
-			wantCheck := uint32(12) ^ uint32(i) ^ 0xA5A55A5A
-			if gotFrame != 12 || gotIdx != uint32(i) || gotCheck != wantCheck {
-				verified <- "buffer contents mismatch at slot"
-				return
-			}
-		}
-		verified <- ""
-	}})
-	if msg := <-verified; msg != "" {
-		t.Fatal(msg)
 	}
 
 	// Oversized one-off upload (> mtlMaxPooledStagingChunk) should work and not be retained in the pool.

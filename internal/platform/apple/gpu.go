@@ -1729,6 +1729,46 @@ func gpuBlendFactor(f driver.GPUBlendFactor) uint {
 	}
 }
 
+// mtlResourceStorageModeShared is MTLResourceStorageModeShared, the resource options of memory the CPU and the GPU both reach.
+const mtlResourceStorageModeShared = 0
+
+// gpuBufferStorage is the resource options of dev's buffers. A discrete GPU keeps them private, in its own memory: a shared buffer sits in system memory there, so once a working set outgrows the GPU's cache every access crosses PCIe, about 50 times slower on an AMD Radeon RX 6900 XT (#5675). Unified memory keeps them shared, which costs nothing there and lets a new buffer's contents go in without a blit.
+func gpuBufferStorage(dev objc.ID) uint {
+	if objc.Send[bool](dev, sel("hasUnifiedMemory")) {
+		return mtlResourceStorageModeShared
+	}
+	return mtlResourceStorageModePriv
+}
+
+// uploadPrivateBuffer gives a new private buffer of length bytes, which the CPU cannot write, its first contents: data, through staging and a blit, then zeros to its end, as buffers start zeroed. It reports false when there was no staging memory for data.
+func (f *frameRun) uploadPrivateBuffer(b objc.ID, data []byte, length uint) bool {
+	copyFrom := sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:")
+	// A blit copies whole 4-byte words on macOS, so the last partial word goes through a padded one of its own.
+	words := uint(len(data)) &^ 3
+	if words > 0 {
+		s, off := f.staging(data[:words], mtlBufferStagingAlign)
+		if s == 0 {
+			return false
+		}
+		f.blitter().Send(copyFrom, s, off, b, uint(0), words)
+	}
+	end := words
+	if tail := data[words:]; len(tail) > 0 {
+		var word [4]byte
+		copy(word[:], tail)
+		s, off := f.staging(word[:], 4)
+		if s == 0 {
+			return false
+		}
+		f.blitter().Send(copyFrom, s, off, b, words, uint(4))
+		end += 4
+	}
+	if end < length {
+		f.blitter().Send(sel("fillBuffer:range:value:"), b, nsRange{Location: end, Length: length - end}, uint8(0))
+	}
+	return true
+}
+
 func gpuBytes(buffer objc.ID, length int) []byte {
 	p := objc.Send[unsafe.Pointer](buffer, sel("contents"))
 	return unsafe.Slice((*byte)(p), length)
@@ -1972,13 +2012,21 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		}
 		size := max(op.Buffer.Size, uint64(len(op.Buffer.Data)), 4)
 		// Whole 4-byte words let a blit copy any range of it on macOS (readBuffer).
-		b := r.device.Send(sel("newBufferWithLength:options:"), alignUpUint(uint(size), 4), uint(0))
+		length := alignUpUint(uint(size), 4)
+		storage := gpuBufferStorage(r.device)
+		b := r.device.Send(sel("newBufferWithLength:options:"), length, storage)
 		if b == 0 {
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte buffer", size)
 			return
 		}
-		// Nothing has used the buffer yet, so its first contents go in directly.
-		copy(gpuBytes(b, int(size)), op.Buffer.Data)
+		if storage == mtlResourceStorageModeShared {
+			// Nothing has used the buffer yet, so its first contents go in directly.
+			copy(gpuBytes(b, int(size)), op.Buffer.Data)
+		} else if !f.uploadPrivateBuffer(b, op.Buffer.Data, length) {
+			b.Send(selRelease)
+			r.fail(driver.GPUErrorOutOfMemory, "Metal could not stage the %d-byte contents of a buffer", len(op.Buffer.Data))
+			return
+		}
 		r.replace(r.buffers, op.ID, b)
 		if r.bufferSizes == nil {
 			r.bufferSizes = map[driver.GPUID]uint64{}
