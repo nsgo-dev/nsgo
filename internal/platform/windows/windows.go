@@ -895,6 +895,14 @@ func Run(app engine.App, opts Options) {
 	}
 }
 
+// systemScale is the scale of the primary display as the process started, which stays the system's for it.
+var systemScale = sync.OnceValue(func() float64 {
+	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
+		return float64(dpi) / 96
+	}
+	return 1
+})
+
 // startRun opens app's window and starts its engine, all Run does before its message loop. w is nil when there is no window to serve. end undoes what startRun set up, in reverse order, once the loop serving w has ended it (endMessages); it is due whether or not w is nil.
 func startRun(app engine.App, opts Options) (w *window, end func()) {
 	var undo []func()
@@ -964,9 +972,7 @@ func startRun(app engine.App, opts Options) (w *window, end func()) {
 			w.composeTransparent()
 		}
 	}
-	if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
-		w.scale = float64(dpi) / 96
-	}
+	w.scale = systemScale()
 
 	instance, className := registerClass()
 
