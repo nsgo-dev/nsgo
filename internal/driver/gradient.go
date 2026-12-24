@@ -414,7 +414,7 @@ func MixColors(a, b Color, t float32, space ColorSpace) Color {
 	ar, ag, ab, aa := a.Components()
 	br, bg, bb, ba := b.Components()
 	f := float64(t)
-	lerp := func(x, y float64) float64 { return x + (y-x)*f }
+	lerp := func(x, y float64) float64 { return x + float64((y-x)*f) }
 	if space == blendChannels {
 		return packColor([4]float64{lerp(ar, br), lerp(ag, bg), lerp(ab, bb), lerp(aa, ba)})
 	}
@@ -433,7 +433,8 @@ func MixColors(a, b Color, t float32, space ColorSpace) Color {
 	}
 	var m [3]float64
 	for i := range m {
-		m[i] = (x[i]*aa + (y[i]*ba-x[i]*aa)*f) / alpha
+		xa := float64(x[i] * aa)
+		m[i] = (xa + float64((float64(y[i]*ba)-xa)*f)) / alpha
 	}
 	if space == ColorSpaceOklch {
 		// Hues take the shorter way, without premultiplying.

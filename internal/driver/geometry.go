@@ -243,7 +243,8 @@ func RGB(hex uint32) Color { return Color(hex<<8 | 0xff) }
 
 // RGBA returns a color from 0xRRGGBB and an alpha from 0 to 1.
 func RGBA(hex uint32, alpha float32) Color {
-	a := uint32(min(max(alpha, 0), 1)*255 + 0.5)
+	// The float32 conversion rounds the product before the add, so no target fuses them into one multiply-add and the alpha is the same on every architecture, in RGBA and in each caller it is inlined into (#5297).
+	a := uint32(float32(min(max(alpha, 0), 1)*255) + 0.5)
 	return Color(hex<<8 | a)
 }
 
@@ -256,7 +257,7 @@ func (c Color) Faded(f float32) Color {
 	if c.IsDeferred() {
 		return fadeDeferredColor(c, f)
 	}
-	a := uint32(float32(c&0xff)*min(max(f, 0), 1) + 0.5)
+	a := uint32(float32(float32(c&0xff)*min(max(f, 0), 1)) + 0.5)
 	return Color(uint32(c)&^0xff | a)
 }
 

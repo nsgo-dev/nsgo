@@ -179,7 +179,7 @@ func cssHSL(args []string) (Color, bool, error) {
 func packColor(ch [4]float64) Color {
 	var c uint32
 	for _, v := range ch {
-		c = c<<8 | uint32(min(max(v, 0), 1)*255+0.5)
+		c = c<<8 | uint32(float64(min(max(v, 0), 1)*255)+0.5)
 	}
 	return Color(c)
 }
@@ -636,7 +636,7 @@ func ColorWithAlpha(c Color, a float32) Color {
 		a = 1
 	}
 	if !c.IsDeferred() {
-		return Color(uint32(c)&^0xff | uint32(a*255+0.5))
+		return Color(uint32(c)&^0xff | uint32(float32(a*255)+0.5))
 	}
 	return makeDeferredColor(deferredColor{
 		kind:        deferredSetAlpha,
@@ -722,7 +722,7 @@ func ResolveColor(c, current Color, pal ColorLookup) Color {
 		out = mixScaled(a, b, v.t, v.scale, v.space)
 	case deferredSetAlpha:
 		a := ResolveColor(v.a, current, pal)
-		out = Color(uint32(a)&^0xff | uint32(v.t*255+0.5))
+		out = Color(uint32(a)&^0xff | uint32(float32(v.t*255)+0.5))
 	case deferredOver:
 		a, b := ResolveColor(v.a, current, pal), ResolveColor(v.b, current, pal)
 		out = a.Over(b)
@@ -748,6 +748,6 @@ func fadeColor(c Color, a float32) Color {
 	if a <= 0 || a != a {
 		return Color(uint32(c) &^ 0xff)
 	}
-	alpha := float32(c&0xff) * a
+	alpha := float32(float32(c&0xff) * a)
 	return Color(uint32(c)&^0xff | uint32(alpha+0.5))
 }
