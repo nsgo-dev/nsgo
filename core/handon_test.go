@@ -273,3 +273,48 @@ func TestDynamicKeepsTheHover(t *testing.T) {
 	h.commit()
 	check("a run away from the pointer", 0.5)
 }
+
+func TestDynamicHandsAViewMenuOn(t *testing.T) {
+	menu := func(label string) IOSViewProps {
+		return IOSViewProps{Menu: func() []MenuItem { return []MenuItem{{Label: label, OnSelect: func() {}}} }}
+	}
+	var run *Signal[int]
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		run = NewSignal(cx, 0)
+		return Dynamic(func(cx *Scope) Node {
+			v := View{TestID: "menu"}
+			switch run.Get() {
+			case 1:
+				v.IOS = menu("first")
+			case 2:
+				v.IOS = menu("second")
+			case 4:
+				v.IOS = menu("again")
+			}
+			return v
+		})
+	})
+	defer h.root.Dispose()
+	h.tree.SetEnvironment(Environment{OS: OSIOS})
+	h.commit()
+	id := h.find("menu").id
+	for i, want := range []string{"first", "second", "", "again", "", "none sent"} {
+		run.Set(i + 1)
+		batch := h.commit()
+		if h.find("menu").id != id {
+			t.Fatalf("run %d made the view again", i+1)
+		}
+		got := "none sent"
+		for j := range batch.Items {
+			if it := &batch.Items[j]; it.Kind == driver.ItemViewMenu && it.ID == id {
+				got = ""
+				if m := it.Menu(); len(m) > 0 {
+					got = m[0].Label
+				}
+			}
+		}
+		if got != want {
+			t.Errorf("run %d sent menu %q, want %q", i+1, got, want)
+		}
+	}
+}

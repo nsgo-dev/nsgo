@@ -961,6 +961,18 @@ func (t *Tree) bindViewMenu(cx *Scope, n *node, menu func() []MenuItem) {
 	cx.Cleanup(forget)
 }
 
+// takeViewMenu has n's menu sent to the view it takes from o, whose menu there names items that went with o, or that menu taken away when n has none.
+func takeViewMenu(o, n *node) {
+	had := o.viewMenu != nil && (o.viewMenu.dirty || len(o.viewMenu.entries) > 0)
+	if n.viewMenu == nil {
+		if !had {
+			return
+		}
+		n.ownExtra().viewMenu = &viewMenu{}
+	}
+	n.viewMenu.dirty = had || len(n.viewMenu.entries) > 0
+}
+
 // viewMenuEntries is menuEntries for a view's menu, which shows no icons or shortcuts: leaving them out keeps the desktops' menu icons out of apps that never show a menu.
 func (t *Tree) viewMenuEntries(items []MenuItem, owner *Scope, actions map[uint32]menuAction) []driver.MenuEntry {
 	out := make([]driver.MenuEntry, 0, len(items))

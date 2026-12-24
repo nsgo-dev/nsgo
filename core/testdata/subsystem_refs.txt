@@ -2533,6 +2533,7 @@ Tree.setImage imageNode.config
 Tree.setImage naturalOf
 Tree.sizeCanvases canvasNode.size
 Tree.syncInputFocusHandlers Tree.selectInputSource
+Tree.takeView takeViewMenu
 Tree.updateLabels nativeNode.component
 Tree.updateLabels nativeNode.props
 Tree.valueDropEvent DragSession.actions

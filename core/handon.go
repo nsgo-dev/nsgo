@@ -164,6 +164,7 @@ func (t *Tree) takeView(o, n *node) {
 		t.takeInput(oi, ni)
 		t.markResolve(n) // a multiline field measures its value
 	}
+	takeViewMenu(o, n)
 	t.takeFocus(o, n)
 	if o.states&stateHovered != 0 {
 		// The pointer stays over the view, whose platform reports no

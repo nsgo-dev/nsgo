@@ -108,3 +108,41 @@ func TestMenuButtonCarriesItemSubtitle(t *testing.T) {
 		t.Fatalf("iOS view menu subtitles = %+v", b.Menu)
 	}
 }
+
+func TestMenuButtonInADynamicRunAgainAnswersItsNewMenu(t *testing.T) {
+	var (
+		log  []string
+		run  *core.Signal[int]
+		app  *nsgotest.App
+		last = "none"
+	)
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		run = core.NewSignal(cx, 0)
+		return core.Dynamic(func(*core.Scope) core.Node {
+			n := run.Get()
+			b := MenuButton{TestID: "more", Label: "More", Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)}}
+			if n < 2 {
+				b.Items = func() []core.MenuItem {
+					return []core.MenuItem{{Label: "Rename", OnSelect: func() { log = append(log, last) }}}
+				}
+			}
+			return b
+		})
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS}))
+	id := app.Find("id:more").ID
+	app.Post(func() { last = "second"; run.Set(1) })
+	app.Settle()
+	if app.Find("id:more").ID != id {
+		t.Fatal("the run made the button's view again")
+	}
+	app.Press("id:more")
+	app.ChoosePopup("Rename")
+	if !slices.Equal(log, []string{"second"}) {
+		t.Fatalf("choosing the item after the run ran %q", log)
+	}
+	app.Post(func() { run.Set(2) })
+	app.Settle()
+	if b := app.Find("id:more"); len(b.Menu) != 0 {
+		t.Fatalf("a run with no items left the view's menu %+v", b.Menu)
+	}
+}
