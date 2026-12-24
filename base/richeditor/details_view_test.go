@@ -718,3 +718,187 @@ func TestDetailsViewSearchScrollsToWhatOpens(t *testing.T) {
 		t.Fatalf("the match is at %+v, out of the editor at %+v", line, box)
 	}
 }
+
+func TestDetailsViewSearchReplacesInFolds(t *testing.T) {
+	src := foldHTML(false, "one", "<p>needle a</p>") + "<p>between</p>" + foldHTML(false, "two", foldHTML(false, "in", "<p>needle b</p>")) + foldHTML(false, "needle c", "<p>needle d</p>") + foldHTML(false, "other", "<p>body</p>")
+	query := func(app *nsgotest.App, s *richeditor.Session, run string) {
+		app.Post(func() {
+			// Edits the search follows without reading the document again.
+			s.Dispatch(richeditor.SetSearchState(s.State().Tr(), richeditor.SearchQuery{Text: "needle", Replace: "pin"}, nil))
+			s.Dispatch(s.State().Tr().InsertText("needle ", posOf(t, s, "between"), posOf(t, s, "between")))
+			s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 2, 2)))
+			s.RunNamed(run, nil)
+		})
+		app.Settle()
+	}
+	s, app := foldApp(t, src)
+	query(app, s, "findNext")
+	for i, want := range []string{"a", "between", "b", "c", "d"} {
+		line := "needle " + want
+		if at := posOf(t, s, line); selected(s) != "needle" || s.State().Selection.From() != at || !app.Exists("text:"+line) {
+			t.Fatalf("match %d: selected %d-%d %q, want %q at %d", i, s.State().Selection.From(), s.State().Selection.To(), selected(s), line, at)
+		}
+		app.Post(func() { s.RunNamed("replaceNext", nil) })
+		app.Settle()
+		if !app.Exists("text:pin " + want) {
+			t.Fatalf("match %d: %s", i, s.State().Doc)
+		}
+	}
+	if app.Exists("text:body") {
+		t.Fatal("a fold without a match opened")
+	}
+
+	// Replacing them all selects none, so opens nothing.
+	s, app = foldApp(t, src)
+	query(app, s, "replaceAll")
+	if got := s.State().Doc.TextContent(); strings.Contains(got, "needle") || strings.Count(got, "pin") != 5 || app.Exists("text:pin a") {
+		t.Fatalf("replaced as %s", s.State().Doc)
+	}
+}
+
+// TestDetailsViewKeepsAPressedNodeThroughAWobble presses nodes in and beside
+// folds, and a marker, letting the pointer move a little.
+func TestDetailsViewKeepsAPressedNodeThroughAWobble(t *testing.T) {
+	for _, at := range []string{"title", "body", "above", "below"} {
+		s := foldSessionOf(t, "<p>above</p>"+foldHTML(true, "title", "<p>body</p>")+foldHTML(false, "shut", "<p>hidden</p>")+"<p>below</p>")
+		s2, err := richeditor.NewSession(richeditor.SessionConfig{JSON: s.JSON(),
+			Extensions: append(richeditor.StarterKit(richeditor.StarterOptions{NoTrailingNode: true}), richeditor.Details(), richeditor.Mention(richeditor.MentionOptions{}))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pos := posOf(t, s2, at)
+		s2.Dispatch(s2.State().Tr().SetSelection(richeditor.TextSelectionAt(s2.State().Doc, pos, pos)))
+		s2.RunNamed("insertMention", richeditor.Attrs{"id": "1", "label": "Alice"})
+		app := nsgotest.Start(t, view(s2, func(v *richeditor.View) {
+			v.NodeViews = map[string]richeditor.NodeView{"mention": func(*core.Scope, richeditor.NodeProps) core.Node {
+				return core.View{TestID: "node", Style: core.Style{Width: core.Pt(60), Height: core.Pt(16)}}
+			}}
+		}), desktop())
+		app.Settle()
+		for _, by := range []core.Point{{X: -2}, {Y: 2}, {X: 12}} {
+			app.Drag("id:node", by)
+			if sel, ok := s2.State().Selection.(*richeditor.NodeSelection); !ok || sel.Node.Type.Name != "mention" {
+				t.Fatalf("in %s, by %v: %T %d-%d", at, by, s2.State().Selection, s2.State().Selection.From(), s2.State().Selection.To())
+			}
+		}
+	}
+
+	s, app := foldApp(t, "<p>above</p>"+foldHTML(true, "title", "<p>body</p>"))
+	at := posOf(t, s, "above") + 2
+	caretAt(app, s, at, at)
+	app.Drag(foldMarker, core.Point{X: 2})
+	wantHead(t, s, at, "a press of the marker")
+	if app.Exists("text:body") {
+		t.Fatal("a wobble kept the marker from closing the fold")
+	}
+}
+
+// TestDetailsViewDragPastAClosedFold drags a selection over a closed fold: it
+// ends outside it, whichever way it goes.
+func TestDetailsViewDragPastAClosedFold(t *testing.T) {
+	s, app := foldApp(t, "<p>above</p>"+foldHTML(false, "title", "<p>one</p><p>two</p>")+"<p>below</p>")
+	from, to := posOf(t, s, "above")+2, posOf(t, s, "below")+2
+	for _, back := range []bool{false, true} {
+		a, b := from, to
+		if back {
+			a, b = to, from
+		}
+		start, _ := s.CoordsAtPos(a, 1)
+		end, _ := s.CoordsAtPos(b, 1)
+		app.DragAt("id:rich-editor-content", core.Point{X: core.Points(start.X), Y: core.Points(start.Y + start.Height/2)}, core.Point{X: core.Points(end.X - start.X), Y: core.Points(end.Y - start.Y)})
+		app.Settle()
+		if sel := s.State().Selection; sel.Anchor() != a || sel.Head() != b {
+			t.Fatalf("back %v: selected %d-%d, want %d-%d", back, sel.Anchor(), sel.Head(), a, b)
+		}
+		if app.Exists("text:one") {
+			t.Fatal("the drag opened the fold")
+		}
+	}
+}
+
+// TestDetailsViewCoordsSides asks for both sides of a soft line break in a
+// scrolled editor's fold, and for what it hides once closed.
+func TestDetailsViewCoordsSides(t *testing.T) {
+	var ref richeditor.Ref
+	s, app := foldApp(t, foldLines("above", 12)+foldHTML(true, "title", "<p>aaaaabbbbb</p><hr><hr>")+foldLines("below", 12), func(v *richeditor.View) {
+		v.Ref = &ref
+		v.Style = core.Style{Width: core.Pt(120), Height: core.Pt(120), Padding: core.All(9)}
+		v.Styles.Nodes = map[string]core.Style{"paragraph": {Width: core.Pt(62), FontSize: 20}}
+	})
+	at := posOf(t, s, "aaaaabbbbb") + 5
+	app.Press("id:rich-editor-content")
+	caretTo(app, s, at-1)
+	if app.Find("id:rich-editor-scroll").Offset.Y == 0 {
+		t.Fatal("the editor did not scroll")
+	}
+	for _, key := range []string{"right", "end"} {
+		if key == "end" {
+			caretTo(app, s, at-1)
+		}
+		app.Key(key)
+		app.Settle()
+		wantHead(t, s, at, key)
+		first, _ := s.CoordsAtPos(at-1, 1)
+		before, ok1 := s.CoordsAtPos(at, -1)
+		after, ok2 := s.CoordsAtPos(at, 1)
+		if !ok1 || !ok2 || before.Y != first.Y || before.X <= first.X || after.Y <= first.Y || after.X >= first.X {
+			t.Fatalf("%s: before %+v, after %+v, inside the line %+v", key, before, after, first)
+		}
+		content := app.Find("id:rich-editor-content").Bounds().Origin
+		for side, box := range map[int]richeditor.Rect2{-1: before, 1: after} {
+			page, _ := s.PageCoordsAtPos(at, side)
+			if math.Abs(page.X-box.X-float64(content.X)) > 0.01 || math.Abs(page.Y-box.Y-float64(content.Y)) > 0.01 {
+				t.Fatalf("%s: side %d is at %+v on the page, %+v in the content at %+v", key, side, page, box, content)
+			}
+		}
+		// The caret, and what an app places by it, keeps the side it is on.
+		want := after
+		if key == "end" {
+			want = before
+		}
+		if got := ref.PageBounds(at); math.Abs(float64(got.Origin.Y-content.Y)-want.Y) > 0.01 {
+			t.Fatalf("%s: PageBounds is %+v, the caret %+v in the content at %+v", key, got, want, content)
+		}
+	}
+
+	app.Press(foldMarker)
+	app.Settle()
+	fold := posOf(t, s, "title") - 2
+	body := fold + 1 + s.State().Doc.NodeAt(fold).Child(0).NodeSize()
+	for pos := body + 1; pos < fold+s.State().Doc.NodeAt(fold).NodeSize()-1; pos++ {
+		for _, side := range []int{-1, 0, 1} {
+			if box, ok := s.CoordsAtPos(pos, side); ok {
+				t.Errorf("hidden %d, side %d has the box %+v", pos, side, box)
+			}
+			if box, ok := s.PageCoordsAtPos(pos, side); ok {
+				t.Errorf("hidden %d, side %d has the page box %+v", pos, side, box)
+			}
+		}
+		if box := ref.PageBounds(pos); box != (core.Bounds{}) {
+			t.Errorf("hidden %d has the bounds %+v", pos, box)
+		}
+	}
+}
+
+// TestCoordsFollowTheCompositionsCaret asks for the position an input method
+// composes at: its caret in the text, on either side, revealed as it goes.
+func TestCoordsFollowTheCompositionsCaret(t *testing.T) {
+	var ref richeditor.Ref
+	s, app := foldApp(t, foldLines("above", 12)+"<p>ab</p>"+foldLines("below", 12), lineHeight, func(v *richeditor.View) { v.Ref = &ref })
+	at := posOf(t, s, "ab") + 1
+	app.Press("id:rich-editor-content")
+	caretTo(app, s, at)
+	plain, _ := s.CoordsAtPos(at, 1)
+	app.Compose("role:textbox", "nihao")
+	app.Settle()
+	for _, side := range []int{-1, 1} {
+		box, ok := s.CoordsAtPos(at, side)
+		if !ok || box.X <= plain.X || box.Y != plain.Y {
+			t.Fatalf("side %d: %+v while composing, %+v before", side, box, plain)
+		}
+		page, _ := s.PageCoordsAtPos(at, side)
+		if got := ref.PageBounds(at); math.Abs(float64(got.Origin.X)-page.X) > 0.01 || math.Abs(float64(got.Origin.Y)-page.Y) > 0.01 {
+			t.Fatalf("side %d: %+v on the page, PageBounds %+v", side, page, got)
+		}
+	}
+}
