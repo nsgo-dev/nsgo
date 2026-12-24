@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -204,6 +205,53 @@ func TestDialogClosesOnOneEscapeInItsField(t *testing.T) {
 	if r, _ := reason.Load().(base.Reason); r != base.ReasonCancel {
 		t.Fatalf("the dialog closed with %v, want %v", r, base.ReasonCancel)
 	}
+}
+
+// TestDialogOnCancel hears each try to close a dialog in both its forms, before OnOpenChange, and also while it stays open (#5969).
+func TestDialogOnCancel(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		for _, keep := range []bool{false, true} {
+			tries := []struct {
+				name   string
+				try    func(app *nsgotest.App)
+				reason base.Reason
+			}{
+				{"back", func(app *nsgotest.App) { app.Back() }, base.ReasonCancel},
+				{"backdrop", func(app *nsgotest.App) { app.PressAt("id:dialog", core.Point{X: 20, Y: -20}) }, base.ReasonBackdropPress},
+			}
+			if e.Idiom == core.IdiomDesktop {
+				tries[0].name, tries[0].try = "escape", func(app *nsgotest.App) { app.Key("escape") }
+			} else if !keep { // a sheet its backdrop does not close has no swipe either
+				tries = append(tries, struct {
+					name   string
+					try    func(app *nsgotest.App)
+					reason base.Reason
+				}{"swipe", func(app *nsgotest.App) { app.Pan("id:dialog", core.Point{Y: 60}, core.Point{Y: 200}) }, base.ReasonSwipe})
+			}
+			for _, try := range tries {
+				t.Run(fmt.Sprintf("%s keep=%v", try.name, keep), func(t *testing.T) {
+					var log []string
+					app, _ := start(t, e, func(cx *core.Scope) core.Node {
+						open := core.NewSignal(cx, true)
+						return Dialog{TestID: "dialog", Title: "Rename file", Open: open.Get, NoCloseOnEscape: keep, NoCloseOnBackdropPress: keep,
+							OnCancel:     func() { log = append(log, "cancel") },
+							OnOpenChange: func(v bool, r base.Reason) { log = append(log, r.String()); open.Set(v) },
+							Children:     []core.Node{core.Text{Content: "A name everyone sees.", Style: core.Style{Height: core.Pt(200)}}}}
+					})
+					app.Advance(time.Second)
+					try.try(app)
+					app.Advance(time.Second)
+					want := []string{"cancel", try.reason.String()}
+					if keep {
+						want = want[:1]
+					}
+					if !slices.Equal(log, want) || app.Exists("id:dialog") != keep {
+						t.Fatalf("log = %q with the dialog there %v, want %q and %v", log, app.Exists("id:dialog"), want, keep)
+					}
+				})
+			}
+		}
+	})
 }
 
 // An alert reports its role and message, focuses its default action, and runs one action however it is answered: Return on the focused default, Return on another action Tab reached, Escape, back or a press. Keys pressed as it goes run nothing more, and it focuses the default again as it opens again.

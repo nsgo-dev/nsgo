@@ -27,9 +27,28 @@ ui.Dialog{
 The app holds whether it is open. `OnOpenChange` hears each request to close, with a reason, such as Escape or a press outside.
 
 - `NoCloseOnEscape` and `NoCloseOnBackdropPress` keep it open.
+- `OnCancel` hears each try to close it by Escape, back, the backdrop or a sheet's swipe, also while those keep it open.
 - `Title`, `Description` and `Footer` fill it; `Bare` leaves the whole surface to `Children`.
 - `Leading` and `Trailing` put buttons, such as Cancel and Done, beside the title.
 - `Style` and `StyleFunc` restyle the surface; `BackdropStyle` and `BackdropStyleFunc` restyle the backdrop.
+
+To ask before unsaved changes are lost, keep the dialog open while there are any and ask from `OnCancel`. Asking from `OnOpenChange` is too late: the dialog has closed by then, even while `Open` stays true.
+
+```go
+ui.Dialog{
+	Open:                   open.Get,
+	OnOpenChange:           func(v bool, _ base.Reason) { open.Set(v) },
+	NoCloseOnEscape:        true,
+	NoCloseOnBackdropPress: true,
+	OnCancel: func() {
+		if unsaved() {
+			ask.Set(true) // opens a ui.AlertDialog whose Discard sets open to false
+			return
+		}
+		open.Set(false)
+	},
+}
+```
 
 ## Sheets
 

@@ -21,6 +21,8 @@ type Dialog struct {
 	OnOpenChange func(open bool, reason base.Reason)
 	// OnClose follows it being gone, once its motion ended.
 	OnClose func()
+	// OnCancel hears each try to close it by Escape, back, the backdrop or a sheet's swipe, before OnOpenChange, and also while NoCloseOnEscape or NoCloseOnBackdropPress keeps it open: with those it can ask before closing, such as over unsaved changes.
+	OnCancel func()
 	// OnConfirm is the default action Return runs before it closes with ReasonSelect, as base.Dialog's.
 	OnConfirm       func()
 	Title           string
@@ -123,7 +125,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		if !d.Bare {
 			children = sheetContent(body, grabber, d.ContentStyle, d.ContentStyleFunc)
 		}
-		sheet := base.Sheet{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnConfirm: d.OnConfirm, NoCloseOnEscape: d.NoCloseOnEscape,
+		sheet := base.Sheet{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnCancel: d.OnCancel, OnConfirm: d.OnConfirm, NoCloseOnEscape: d.NoCloseOnEscape,
 			Role:                   d.Role,
 			NoCloseOnBackdropPress: d.NoCloseOnBackdropPress, CloseOnSwipe: !d.NoCloseOnBackdropPress, StartingStyle: d.StartingStyle, EndingStyle: d.EndingStyle,
 			Detents: d.Detents, Detent: d.Detent, DefaultDetent: d.DefaultDetent, OnDetentChange: d.OnDetentChange,
@@ -160,7 +162,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 				return core.Style{FlexGrow: share(part), MinHeight: core.Pt(0)}
 			}}
 	}
-	return base.Dialog{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnConfirm: d.OnConfirm, Animation: core.ModalNone, NoCloseOnEscape: d.NoCloseOnEscape,
+	return base.Dialog{Open: d.Open, OnOpenChange: d.OnOpenChange, OnClose: d.OnClose, OnCancel: d.OnCancel, OnConfirm: d.OnConfirm, Animation: core.ModalNone, NoCloseOnEscape: d.NoCloseOnEscape,
 		Role: d.Role, Label: label, LabelFunc: labelFunc, AccessibilityDescription: d.Description, AccessibilityDescriptionFunc: d.DescriptionFunc,
 		NoCloseOnBackdropPress: d.NoCloseOnBackdropPress, BackdropStyle: core.Style{Transition: dialogFade},
 		BackdropStyleFunc:     func() core.Style { return d.backdropStyle(FinOf(cx).Scrim().Style()) },
