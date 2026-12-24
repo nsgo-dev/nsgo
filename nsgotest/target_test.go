@@ -1192,6 +1192,68 @@ func TestTargetTakeFramesDoesNotFreezeWallClockItemAnimations(t *testing.T) {
 	}
 }
 
+func TestTargetTakeFramesStepsZeroOpacityStartingTransition(t *testing.T) {
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	clk := core.NewManualClock(t0)
+	app := &App{
+		t:     t,
+		Clock: clk,
+		start: clk.Now(),
+		size:  driver.Size{Width: 400, Height: 200},
+		views: map[driver.NodeID]*View{},
+		edits: map[driver.NodeID]uint32{},
+		anim:  driver.NewAnimator(func(driver.Event) {}),
+	}
+	tg := &target{
+		a:       app,
+		surface: settlingSurface{sync: func() {}},
+	}
+	tg.source = tg.surface
+	app.target = tg
+
+	// Mount a toast in its frame-0 StartingStyle (Opacity: 0 with a style
+	// Transition) and no OnTransitionEnd (transitionsEnding returns false).
+	entering := &driver.ViewStyle{Opacity: 0, Transition: driver.Transition{Duration: 300 * time.Millisecond}}
+	shown := &driver.ViewStyle{Opacity: 1, Transition: driver.Transition{Duration: 300 * time.Millisecond}}
+	tg.observe(0, &driver.MountBatch{
+		Root: 1,
+		Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+			{Kind: driver.ItemFrame, ID: 1, Frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 200}}},
+			{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+			{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: entering},
+		},
+	})
+	tg.drain()
+
+	steps := 0
+	tg.transitionsEnding = func() bool { return false }
+	tg.stepFrames = func() bool {
+		steps++
+		tg.observe(0, &driver.MountBatch{
+			Items: []driver.MountItem{
+				{Kind: driver.ItemViewStyle, ID: 2, ViewStyle: shown},
+			},
+		})
+		return true
+	}
+
+	tg.takeFrames()
+	if steps != 1 {
+		t.Fatalf("stepFrames calls = %d, want 1", steps)
+	}
+	if got := app.views[2].Style.Opacity; got != 1 {
+		t.Fatalf("toast opacity after takeFrames = %v, want 1", got)
+	}
+
+	// Once entered (Opacity == 1), a subsequent takeFrames does not step again.
+	tg.takeFrames()
+	if steps != 1 {
+		t.Fatalf("stepFrames calls after entered = %d, want 1", steps)
+	}
+}
+
 func TestTargetDispatchSkipNamesCurrentStep(t *testing.T) {
 	runSkip := func(t *testing.T, root func(*core.Scope) core.Node, act func(*App)) string {
 		t.Helper()

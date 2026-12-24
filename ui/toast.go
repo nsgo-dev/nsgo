@@ -478,6 +478,10 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 			t.Dismiss(id)
 		}
 	}
+	var starting core.Style
+	if motion.Duration > 0 {
+		starting = core.Style{Opacity: core.Alpha(0), Transform: enter}
+	}
 	return toast.Toast{TestID: id, SwipeDirection: swipe,
 		PoliteFunc:       func() bool { return ts.Polite && content.Get().Type != ToastError },
 		RoleFunc:         func() core.Role { return content.Get().Role },
@@ -485,7 +489,7 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 		Status:           func() toast.Status { return e().Status },
 		OnDismissRequest: func() { t.Dismiss(id) },
 		OnPress:          onPress,
-		StartingStyle:    core.Style{Opacity: core.Alpha(0), Transform: enter},
+		StartingStyle:    starting,
 		EndingStyle:      core.Style{Opacity: core.Alpha(0), Transform: core.Transform{Scale: 0.96}},
 		SwipingStyle:     core.Style{Transition: core.Transition{}},
 		StyleFunc: func() core.Style {

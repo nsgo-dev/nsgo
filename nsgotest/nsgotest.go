@@ -1394,6 +1394,15 @@ func (a *App) takeFrames() {
 	a.t.Helper()
 	a.Settle()
 	frame := a.frameInterval()
+	// A view mounted in a zero-opacity StartingStyle with a style Transition
+	// (such as base.Toast or a popup) waits for its first display frame to
+	// enter. Step one pending frame when present so following steps see the
+	// entered view rather than a frozen opacity-0 frame-0 state.
+	if !a.manualFrames && a.wantsFrame() && a.hasEnteringTransition() {
+		a.Clock.Advance(frame)
+		a.runFrame()
+		a.Settle()
+	}
 	limit := a.Clock.Now().Add(settleLimit)
 	for !a.manualFrames && a.surfaceWork() && a.Clock.Now().Before(limit) {
 		if !a.wantsFrame() && !a.hasPendingPosts() && !a.surfaceHasTreeWork() {

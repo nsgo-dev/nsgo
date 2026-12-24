@@ -221,3 +221,31 @@ func (a *App) surfaceWork() bool {
 	}
 	return false
 }
+
+// hasEnteringTransition reports whether any visible non-modal view in a or its
+// open surfaces currently sits at Opacity <= 0 with a style Transition
+// configured (the first-frame StartingStyle pattern used by base.Toast and
+// base popups).
+func (a *App) hasEnteringTransition() bool {
+	check := func(m *App) bool {
+		for _, v := range m.views {
+			if v.Kind == KindModal {
+				continue
+			}
+			s := v.Animated.Apply(v.Style)
+			if !s.Hidden && s.Opacity <= 0 && s.Transition.Duration > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if check(a) {
+		return true
+	}
+	for _, s := range a.surfaceModels {
+		if s.model != a && check(s.model) {
+			return true
+		}
+	}
+	return false
+}

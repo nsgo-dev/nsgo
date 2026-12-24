@@ -399,7 +399,7 @@ func (a *App) startTarget(view func(cx *core.Scope) core.Node, fn func(app *core
 			break
 		}
 	}
-	t.settle()
+	t.takeFrames()
 }
 
 func (a *App) targetOptions(t *target) testhost.Options {
@@ -1041,6 +1041,17 @@ func (t *target) takeFrames() {
 	if t.a.measure {
 		// The app runs on the system's clock.
 		return
+	}
+	// A view mounted in a zero-opacity StartingStyle with a style Transition
+	// (such as base.Toast or a popup) enters on the next display frame, which
+	// is suppressed under the manual clock until stepped. Step one pending
+	// frame so the view leaves Opacity <= 0 and accepts pointer input on real
+	// targets before the next step.
+	if !t.a.manualFrames && t.a.hasEnteringTransition() && t.stepFrame() {
+		t.syncSurface()
+		t.drain()
+		t.a.stepAllLayoutMotions()
+		t.settle()
 	}
 	t.mu.Lock()
 	ending := t.transitionsEnding

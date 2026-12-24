@@ -2222,6 +2222,71 @@ func TestPressAtPassesThroughZeroOpacityView(t *testing.T) {
 	}
 }
 
+func TestTakeFramesStepsZeroOpacityStartingTransition(t *testing.T) {
+	makeApp := func(opts ...Option) (*App, *int) {
+		actionPresses := 0
+		app := Start(t, func(cx *core.Scope) core.Node {
+			shown := core.NewSignal(cx, false)
+			return core.View{
+				TestID: "stage",
+				Style:  core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+				Children: []core.Node{
+					core.View{
+						TestID:  "show",
+						Style:   core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+						OnPress: func(core.PressEvent) { shown.Set(true) },
+					},
+					core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node {
+						entered := core.NewSignal(cx, false)
+						cx.RequestAnimationFrame(func(time.Time) { entered.Set(true) })
+						return core.View{
+							TestID: "toast",
+							StyleFunc: func() core.Style {
+								s := core.Style{
+									Width:      core.Pt(120),
+									Height:     core.Pt(40),
+									Transition: core.Transition{Duration: 200 * time.Millisecond},
+								}
+								if !entered.Get() {
+									s.Opacity = core.Alpha(0)
+								}
+								return s
+							},
+							Children: []core.Node{
+								core.View{
+									TestID:  "action",
+									Style:   core.Style{Width: core.Pt(60), Height: core.Pt(30)},
+									OnPress: func(core.PressEvent) { actionPresses++ },
+								},
+							},
+						}
+					}},
+				},
+			}
+		}, append([]Option{Size(200, 100)}, opts...)...)
+		return app, &actionPresses
+	}
+
+	// Default mode: Press("id:show") steps the first-frame enter RequestAnimationFrame
+	// so the toast leaves Opacity 0 and PressAt reaches its child button.
+	app, presses := makeApp()
+	app.Press("id:show")
+	if got := app.Find("id:toast").Style.Opacity; got != 1 {
+		t.Fatalf("toast opacity after Press = %v, want 1", got)
+	}
+	app.PressAt("id:action", core.Point{X: 30, Y: 15})
+	if *presses != 1 {
+		t.Fatalf("action presses = %d, want 1", *presses)
+	}
+
+	// ManualFrames mode keeps frame-0 StartingStyle at Opacity 0 until Advance.
+	manual, _ := makeApp(ManualFrames())
+	manual.Press("id:show")
+	if got := manual.Find("id:toast").Style.Opacity; got != 0 {
+		t.Fatalf("ManualFrames toast opacity after Press = %v, want 0", got)
+	}
+}
+
 func TestResponderBlockNativeSuppressesEnclosingPan(t *testing.T) {
 	t.Run("blocking TouchStart responder prevents enclosing OnPan while LetNative allows it", func(t *testing.T) {
 		var panPhases []core.GesturePhase
