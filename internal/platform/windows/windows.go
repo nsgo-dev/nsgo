@@ -760,10 +760,10 @@ type window struct {
 	// blockNative is the touch responder keeping scroll views and enclosing
 	// pans from the touches (ItemBlockNative).
 	blockNative driver.NodeID
-	// releasingPanCapture suppresses WM_CAPTURECHANGED cleanup while pan
-	// teardown releases the capture panDown acquired, so an active touch
-	// responder or press is not cancelled when an enclosing pan yields.
-	releasingPanCapture bool
+	// droppingCapture suppresses WM_CAPTURECHANGED cleanup while the window
+	// itself lets the mouse go (dropCapture), so an active touch responder
+	// or press is not cancelled.
+	droppingCapture bool
 	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
 	treeOrders map[*view][]driver.NodeID
 	// uia are the UI Automation elements made for the views (uia.go).
@@ -3511,6 +3511,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return maNoActivate
 	}
 	switch message {
+	case wmLButtonUp, wmRButtonUp, wmMButtonUp, wmXButtonUp:
+		defer w.releaseButtons(wParam)
+	}
+	switch message {
 	case wmMouseMove, wmLButtonDown, wmLButtonDblClk, wmLButtonUp, wmRButtonDown, wmRButtonUp,
 		wmMButtonDown, wmMButtonUp, wmXButtonDown, wmXButtonUp:
 		if w.captionMouse(message, lParam) {
@@ -3874,6 +3878,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmLButtonDown, wmRButtonDown:
 		w.held = wParam & 0xffff
+		defer w.captureButtons()
 		if w.embedded {
 			// A child window takes the keyboard when pressed.
 			if f, _, _ := getFocus.Call(); f != hwnd {
@@ -3925,11 +3930,13 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		at := w.point(int32(x), int32(y))
 		w.mouseButtonUp(driver.MouseButtonRight, at)
 		w.releaseAux(driver.MouseButtonRight, at)
+		w.releaseButtons(wParam) // before the context menu DefWindowProc asks for
 	case wmMButtonDown, wmMButtonUp:
 		w.held = wParam & 0xffff
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
 		if message == wmMButtonDown {
+			defer w.captureButtons()
 			w.pressAux(driver.MouseButtonMiddle, at)
 			w.mouseButtonDown(driver.MouseButtonMiddle, at, w.countButtonClicks(driver.MouseButtonMiddle, lParam))
 		} else {
@@ -3948,6 +3955,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			btn = driver.MouseButtonForward
 		}
 		if message == wmXButtonDown {
+			defer w.captureButtons()
 			w.pressAux(btn, at)
 			if w.mouseButtonDown(btn, at, w.countButtonClicks(btn, lParam)) {
 				return 1
@@ -4019,7 +4027,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmCaptureChanged:
-		if w.releasingPanCapture {
+		if w.droppingCapture {
 			return 0
 		}
 		if lParam != hwnd && clientCaptionButton(w.chrome.pressed) {
@@ -4047,14 +4055,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if lParam != hwnd {
 			w.aux.Cancel()
 		}
-		if !hasActiveWinValueDrag() {
+		if lParam != hwnd && !hasActiveWinValueDrag() {
 			w.panLost()
-			if lParam != hwnd {
-				w.pressCancel()
-			}
-			if lParam != hwnd {
-				w.touch(w.fingers.Cancel(w.pointer))
-			}
+			w.pressCancel()
+			w.touch(w.fingers.Cancel(w.pointer))
 		}
 		return 0
 	case wmGesture:

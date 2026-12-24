@@ -115,7 +115,7 @@ func (w *window) mouseDevice(down bool) driver.PointerState {
 // message being handled with the device behind it, handing a pen's merged
 // samples to the move.
 func (w *window) mouseMessage(message uint32, wParam uintptr) {
-	down := wParam&(mkLButton|mkRButton|mkMButton|mkXButton1|mkXButton2) != 0
+	down := wParam&anyMouseButton != 0
 	w.device = w.mouseDevice(down)
 	w.fingers.Mouse = w.device
 	w.fingers.Samples = nil

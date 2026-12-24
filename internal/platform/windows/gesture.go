@@ -152,17 +152,39 @@ func (w *window) panDown(p driver.Point, pointer driver.PointerKind) {
 	setCapture.Call(w.hwnd)
 }
 
-// releasePanCapture drops the mouse capture panDown acquired without
-// letting the synchronous WM_CAPTURECHANGED cancel an active touch responder
-// or press.
-func (w *window) releasePanCapture() {
+// anyMouseButton are the bits of a mouse message's wParam for the buttons held.
+const anyMouseButton = mkLButton | mkRButton | mkMButton | mkXButton1 | mkXButton2
+
+// captureButtons keeps the mouse the window's while a button that went down in it is held, so what follows the button hears it come up outside the window too. A popup of the window holds the mouse for the presses in it.
+func (w *window) captureButtons() {
+	if w.hwnd == 0 {
+		return
+	}
+	if holder, _, _ := getCapture.Call(); holder == 0 {
+		setCapture.Call(w.hwnd)
+	}
+}
+
+// releaseButtons lets the mouse go once the last button came up; held is the wParam of its message.
+func (w *window) releaseButtons(held uintptr) {
+	if held&anyMouseButton == 0 {
+		w.dropCapture()
+	}
+}
+
+// releasePanCapture lets the mouse go as a pan ends, unless a button still held keeps it.
+func (w *window) releasePanCapture() { w.releaseButtons(w.held) }
+
+// dropCapture lets the mouse go without letting the synchronous
+// WM_CAPTURECHANGED cancel an active touch responder or press.
+func (w *window) dropCapture() {
 	if w.hwnd == 0 {
 		return
 	}
 	if cap, _, _ := getCapture.Call(); cap == w.hwnd {
-		w.releasingPanCapture = true
+		w.droppingCapture = true
 		releaseCapture.Call()
-		w.releasingPanCapture = false
+		w.droppingCapture = false
 	}
 }
 
@@ -209,6 +231,7 @@ func (w *window) panMove(p driver.Point) {
 			if g.v.dragsFiles() {
 				// The view drags its files out of the app instead, which takes the mouse until the drag ends.
 				w.endPan()
+				w.dropCapture()
 				w.pressCancel()
 				w.dragFilesOut(g.v)
 				// The button went up within the drag, which kept its release from the window.

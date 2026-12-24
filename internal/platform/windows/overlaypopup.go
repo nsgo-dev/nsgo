@@ -686,14 +686,14 @@ func popupProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return r
 	case wmLButtonDown, wmRButtonDown, wmMButtonDown, wmXButtonDown, wmLButtonDblClk:
 		p.pressed = true
-		r := wndProc(w.hwnd, message, wParam, mapped())
+		// Before the window hears the press, which would capture the mouse itself (captureButtons).
 		if c, _, _ := getCapture.Call(); c == 0 {
 			setCapture.Call(hwnd)
 		}
-		return r
+		return wndProc(w.hwnd, message, wParam, mapped())
 	case wmLButtonUp, wmRButtonUp, wmMButtonUp, wmXButtonUp:
 		r := wndProc(w.hwnd, message, wParam, mapped())
-		if wParam&(mkLButton|mkRButton|mkMButton|mkXButton1|mkXButton2) == 0 {
+		if wParam&anyMouseButton == 0 {
 			p.pressed = false
 			if c, _, _ := getCapture.Call(); c == hwnd {
 				releaseCapture.Call()

@@ -244,7 +244,7 @@ func (w *window) selectUp() bool {
 	}
 	took := w.textSelection.Release()
 	w.selectionAutoScroll = nil
-	releaseCapture.Call()
+	w.releaseButtons(w.held) // not ReleaseCapture, whose WM_CAPTURECHANGED would cancel the link's press
 	return took
 }
 

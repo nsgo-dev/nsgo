@@ -87,7 +87,7 @@ func (w *window) canPassUnpainted() bool {
 		return false
 	}
 	if w.kind == driver.SurfacePanel && w.opts.test != nil {
-		return w.held&(mkLButton|mkRButton|mkMButton|mkXButton1|mkXButton2) == 0
+		return w.held&anyMouseButton == 0
 	}
 	return !mouseButtonDown()
 }
