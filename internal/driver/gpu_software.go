@@ -4936,6 +4936,9 @@ func (vm *irVM) evalBinding(idx int) irVal {
 	case shaderir.BindingAccelerationStructure:
 		// The value names its binding, through which rayQueryInitialize finds the TLAS bound when it runs.
 		val = irVal{typ: b.Type, u: [4]uint32{uint32(idx) + 1}}
+	case shaderir.BindingTexture, shaderir.BindingSampler, shaderir.BindingStorageTexture:
+		// The value names its binding, so a texture or sampler passed to a helper function still finds what is bound there (handleBinding).
+		val = irVal{typ: b.Type, u: [4]uint32{uint32(idx) + 1}}
 	default:
 		val = zeroIRVal(b.Type)
 	}
@@ -5553,10 +5556,11 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 			off := vm.evalExpr(e.Exprs[5])
 			offX, offY = int(off.i[0]), int(off.i[1])
 		}
-		return vm.evalTextureSampleCompare(e.Exprs[1].Index, e.Exprs[2].Index, vm.evalExpr(e.Exprs[3]), vm.evalExpr(e.Exprs[4]).f[0], offX, offY)
+		return vm.evalTextureSampleCompare(vm.handleBinding(e.Exprs[1]), vm.handleBinding(e.Exprs[2]), vm.evalExpr(e.Exprs[3]), vm.evalExpr(e.Exprs[4]).f[0], offX, offY)
 	case shaderir.TextureLoad:
 		var layer, extra irVal
-		if base := vm.lookupTexture(e.Exprs[1].Index); base != nil && base.desc.Dimension == GPUDim2DArray {
+		texIdx := vm.handleBinding(e.Exprs[1])
+		if base := vm.lookupTexture(texIdx); base != nil && base.desc.Dimension == GPUDim2DArray {
 			if len(e.Exprs) > 3 {
 				layer = vm.evalExpr(e.Exprs[3])
 			}
@@ -5566,15 +5570,15 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 		} else if len(e.Exprs) > 3 {
 			extra = vm.evalExpr(e.Exprs[3])
 		}
-		return vm.evalTextureLoad(e.Exprs[1].Index, vm.evalExpr(e.Exprs[2]), layer, extra)
+		return vm.evalTextureLoad(texIdx, vm.evalExpr(e.Exprs[2]), layer, extra)
 	case shaderir.TextureDimensions:
 		var lvl irVal
 		if len(e.Exprs) > 2 {
 			lvl = vm.evalExpr(e.Exprs[2])
 		}
-		return vm.evalTextureDimensions(e.Exprs[1].Index, lvl)
+		return vm.evalTextureDimensions(vm.handleBinding(e.Exprs[1]), lvl)
 	case shaderir.TextureStore:
-		vm.evalTextureStore(e.Exprs[1].Index, vm.evalExpr(e.Exprs[2]), vm.evalExpr(e.Exprs[3]))
+		vm.evalTextureStore(vm.handleBinding(e.Exprs[1]), vm.evalExpr(e.Exprs[2]), vm.evalExpr(e.Exprs[3]))
 		return irVal{}
 	case shaderir.ArrayLength:
 		if len(e.Exprs) > 1 {
@@ -5902,6 +5906,14 @@ func (vm *irVM) evalCall(e shaderir.Expr) irVal {
 	return irVal{}
 }
 
+// handleBinding returns the binding index a texture or sampler operand names: a module-scope variable's own, or, for a helper function's parameter, the one the value its caller passed carries (evalBinding), however many calls it went through.
+func (vm *irVM) handleBinding(e shaderir.Expr) int {
+	if e.Type == shaderir.BindingVariable {
+		return e.Index
+	}
+	return int(vm.evalExpr(e).u[0]) - 1
+}
+
 func (vm *irVM) lookupTexture(bindIdx int) *softTexture {
 	if bindIdx < 0 || bindIdx >= len(vm.ctx.prog.Bindings) {
 		return nil
@@ -6072,12 +6084,12 @@ func (vm *irVM) evalTextureSampleCall(e shaderir.Expr, fn shaderir.BuiltinFunc) 
 	if len(e.Exprs) < 4 {
 		return opaque
 	}
-	base := vm.lookupTexture(e.Exprs[1].Index)
+	base := vm.lookupTexture(vm.handleBinding(e.Exprs[1]))
 	if base == nil {
 		return opaque
 	}
 	var desc GPUSamplerDesc
-	if s := vm.lookupSampler(e.Exprs[2].Index); s != nil {
+	if s := vm.lookupSampler(vm.handleBinding(e.Exprs[2])); s != nil {
 		desc = s.desc
 	}
 	coord := vm.evalExpr(e.Exprs[3])
