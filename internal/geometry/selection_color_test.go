@@ -1,4 +1,4 @@
-package driver
+package geometry
 
 import "testing"
 

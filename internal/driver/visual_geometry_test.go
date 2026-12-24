@@ -7,11 +7,11 @@ import (
 
 func TestGeometryBoundsComposeViewportsAndScroll(t *testing.T) {
 	views := map[NodeID]ViewGeometry{
-		1: {Frame: Bounds{Origin: Point{20, 30}, Size: Size{200, 100}}, Offset: Point{5, 7},
-			Matrix: Transform{ScaleX: 2}.Matrix(Point{100, 50})},
-		2: {Parent: 1, Frame: Bounds{Origin: Point{10, 20}, Size: Size{40, 20}}, Matrix: Transform{Rotate: 90}.Matrix(Point{20, 10})},
+		1: {Frame: Bounds{Origin: Point{X: 20, Y: 30}, Size: Size{Width: 200, Height: 100}}, Offset: Point{X: 5, Y: 7},
+			Matrix: Transform{ScaleX: 2}.Matrix(Point{X: 100, Y: 50})},
+		2: {Parent: 1, Frame: Bounds{Origin: Point{X: 10, Y: 20}, Size: Size{Width: 40, Height: 20}}, Matrix: Transform{Rotate: 90}.Matrix(Point{X: 20, Y: 10})},
 	}
-	want := Bounds{Origin: Point{-50, 33}, Size: Size{40, 40}}
+	want := Bounds{Origin: Point{X: -50, Y: 33}, Size: Size{Width: 40, Height: 40}}
 	if got := GeometryBounds(views)[2]; got != want {
 		t.Fatalf("rotated child in scaled, scrolled parent = %v, want %v", got, want)
 	}
@@ -21,8 +21,8 @@ func TestGeometryBoundsLeaveOutUndisplayedPlanes(t *testing.T) {
 	behind := Identity3D
 	behind[15] = -1
 	views := map[NodeID]ViewGeometry{
-		1: {Frame: Bounds{Size: Size{40, 20}}, Matrix: behind},
-		2: {Parent: 3, Frame: Bounds{Size: Size{40, 20}}},
+		1: {Frame: Bounds{Size: Size{Width: 40, Height: 20}}, Matrix: behind},
+		2: {Parent: 3, Frame: Bounds{Size: Size{Width: 40, Height: 20}}},
 	}
 	if got := GeometryBounds(views); len(got) != 0 {
 		t.Fatalf("undisplayed geometry = %v", got)
@@ -33,10 +33,10 @@ func TestGeometryObserverPublishesOnlyCompleteChangedFrames(t *testing.T) {
 	var got []GeometrySnapshot
 	var observer GeometryObserver
 	observer.Observe(func(snapshot GeometrySnapshot) { got = append(got, snapshot) })
-	bounds := map[NodeID]Bounds{1: {Size: Size{40, 20}}}
+	bounds := map[NodeID]Bounds{1: {Size: Size{Width: 40, Height: 20}}}
 	observer.Notify(GeometrySnapshot{Bounds: bounds})
 	observer.Begin(2)
-	observer.Notify(GeometrySnapshot{Bounds: map[NodeID]Bounds{1: {Size: Size{10, 10}}}})
+	observer.Notify(GeometrySnapshot{Bounds: map[NodeID]Bounds{1: {Size: Size{Width: 10, Height: 10}}}})
 	if len(got) != 1 {
 		t.Fatal("published a partly applied batch")
 	}
@@ -54,7 +54,7 @@ func TestGeometryObserverPublishesOnlyCompleteChangedFrames(t *testing.T) {
 }
 
 func TestGeometryBoundsRejectFloat32Overflow(t *testing.T) {
-	views := map[NodeID]ViewGeometry{1: {Frame: Bounds{Size: Size{40, 20}}, Matrix: Translate3D(1e100, 0, 0)}}
+	views := map[NodeID]ViewGeometry{1: {Frame: Bounds{Size: Size{Width: 40, Height: 20}}, Matrix: Translate3D(1e100, 0, 0)}}
 	if got := GeometryBounds(views); len(got) != 0 {
 		t.Fatalf("overflowing projection has bounds: %v", got)
 	}

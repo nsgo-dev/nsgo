@@ -531,7 +531,7 @@ func RubberBand(x, lo, hi, dimension float64) float64 {
 func LerpBounds(a, b Bounds, p float64) Bounds {
 	l := func(x, y Points) Points { return x + Points(float64(y-x)*p) }
 	return Bounds{
-		Origin: Point{l(a.Origin.X, b.Origin.X), l(a.Origin.Y, b.Origin.Y)},
-		Size:   Size{max(l(a.Size.Width, b.Size.Width), 0), max(l(a.Size.Height, b.Size.Height), 0)},
+		Origin: Point{X: l(a.Origin.X, b.Origin.X), Y: l(a.Origin.Y, b.Origin.Y)},
+		Size:   Size{Width: max(l(a.Size.Width, b.Size.Width), 0), Height: max(l(a.Size.Height, b.Size.Height), 0)},
 	}
 }

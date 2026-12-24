@@ -125,6 +125,7 @@ nsgo
 │   ├── internal/keystroke               Shortcut stroke splitting shared by the tool, base/terminal and runtime
 │   ├── internal/tailwind                Static Tailwind class validation shared by the tool without linking core
 │   ├── internal/driver                  Mount items, events, TextEngine, shared values
+│   ├── geometry, internal/geometry      Points, sizes and colors with their color math, for headless code
 │   ├── internal/devtools                What DevTools and the automation's agent read from core's trees
 │   └── internal/shaderir                Shader IR, written as MSL, GLSL or HLSL
 │
@@ -175,6 +176,7 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 ```
 
 - Apps may import any public package directly, `core` included. `core`, or the public package itself, aliases each internal type a public package's API reaches; `TestPublicAPINamesNoInternalType` lists the public packages with `go list`, every package outside `internal/`, `cmd/`, `tools/` and `examples/`, so a new one is checked without a list to edit. The test also forbids protocol types that have been removed from the public API, including the window and share messages.
+- `internal/geometry` holds the value types, points, sizes, rectangles and colors, with their color math, and imports only `internal/colorspace`; `internal/driver` and `core` alias them, and the public `geometry` names them, so dedicated servers, simulations and tools use `core`'s types without linking the runtime ([#5190](https://github.com/nsgo-dev/nsgo/issues/5190)).
 - `internal/driver` imports `internal/shaderir` for shader programs, `internal/brotli` for decoding WOFF2 font streams without upstream `brotli`'s `net/http` dependency, `internal/mimeinfo` for file types, `internal/keystroke` for splitting a shortcut stroke into modifiers and key and `internal/colorspace` for color math. The latter three hold only fixed tables and standard-library helpers, so the build tool, `core` and `base` share them without linking the runtime: `core`'s color schemes, `base`'s color picker, plots and terminal, and the tool's launch screens compute colors through `internal/colorspace`.
 - `core` imports its private subsystems under `core/internal/` (`parse`, `scheduler`, `scroll`, `text`), `internal/appdirs`, `internal/driver`, `internal/devtools`, `internal/crashreport`, `internal/layout`, `internal/colorspace`, `internal/logging`, `internal/platform/svgdecode`, `internal/processstart` and the shader compilers (`internal/shader`, `internal/shader/wgsl`, `internal/shaderir`). The public `automation` package imports only `core`, which imports `internal/automation` for the tool registry under `nsgoautomation`, `nsgotest` or `nsgocheck`. `internal/devtools` imports only `internal/driver`, for the batches and events it hands `nsgo dev -automation`'s agent, so DevTools' overlay, the layout audit's included, lives in `core` (`UpdateHighlights`).
 - Backends import `internal/driver`, `internal/engine`, `desktop/locales`, `mobile/locales`, their shared packages and the shader writers, never the compilers, which only `core` links.

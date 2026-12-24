@@ -42,6 +42,7 @@ packages:
   gamepad: stable
   gameservices: stable
   gameservices/verify: stable
+  geometry: stable
   gpu: experimental
   gpu/headless: experimental
   i18n: stable

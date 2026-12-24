@@ -1046,7 +1046,7 @@ func (a *Animator) Gesture(ev *Event) bool {
 		set(ids[0], s[0]+float64(ev.Point.X))
 		set(ids[1], s[1]+float64(ev.Point.Y))
 		if began || ev.Phase == GestureEnded || ev.Phase == GestureCancelled {
-			ev.Values = Point{Points(current(ids[0], 0)), Points(current(ids[1], 0))}
+			ev.Values = Point{X: Points(current(ids[0], 0)), Y: Points(current(ids[1], 0))}
 		}
 		a.starts[view] = s
 		a.touchNode(ids[0])

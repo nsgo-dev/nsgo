@@ -87,7 +87,7 @@ const Smoothing = 0.6
 // shape module draws them; where the box is too small they shrink to
 // circular corners, so pills stay pills.
 func RoundedRect(out []Segment, x, y, w, h float64, corners Corners, continuous, reverse bool) []Segment {
-	c := corners.Fit(Size{Points(w), Points(h)}).Array()
+	c := corners.Fit(Size{Width: Points(w), Height: Points(h)}).Array()
 	var radii [4][2]float64
 	for i, r := range c {
 		radii[i] = [2]float64{float64(r), float64(r)}

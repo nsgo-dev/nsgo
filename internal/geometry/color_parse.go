@@ -1,4 +1,4 @@
-package driver
+package geometry
 
 import (
 	"fmt"
@@ -10,11 +10,11 @@ import (
 	"sync/atomic"
 )
 
-// parseSVGColor reads a hex color, rgb(), rgba(), hsl(), hsla(), oklab(),
+// ParseSVGColor reads a hex color, rgb(), rgba(), hsl(), hsla(), oklab(),
 // oklch(), a concrete color-mix(), a CSS color name or transparent. A
 // malformed hex color is an error; anything else it does not read reports
 // ok false.
-func parseSVGColor(v string) (c Color, ok bool, err error) {
+func ParseSVGColor(v string) (c Color, ok bool, err error) {
 	c, ok, err = parseColor(v, false)
 	if err != nil || !ok || c.IsDeferred() {
 		return 0, false, err
@@ -139,7 +139,7 @@ func cssRGB(args []string) (Color, bool, error) {
 		return 0, false, nil
 	}
 	ch[3] = a
-	return packColor(ch), true, nil
+	return PackColor(ch), true, nil
 }
 
 func cssHSL(args []string) (Color, bool, error) {
@@ -173,10 +173,11 @@ func cssHSL(args []string) (Color, bool, error) {
 		k := math.Mod(n+h*12, 12)
 		return l - s*min(l, 1-l)*max(-1, min(k-3, 9-k, 1))
 	}
-	return packColor([4]float64{f(0), f(8), f(4), a}), true, nil
+	return PackColor([4]float64{f(0), f(8), f(4), a}), true, nil
 }
 
-func packColor(ch [4]float64) Color {
+// PackColor packs red, green, blue and alpha channels from 0 to 1, clamped, into a Color.
+func PackColor(ch [4]float64) Color {
 	var c uint32
 	for _, v := range ch {
 		c = c<<8 | uint32(float64(min(max(v, 0), 1)*255)+0.5)
@@ -309,7 +310,7 @@ func cssOklab(args []string, space ColorSpace) (Color, bool, error) {
 	}
 	r, g, b := fromSpace(v, space)
 	clamp := func(x float64) float64 { return math.Min(math.Max(x, 0), 1) }
-	return packColor([4]float64{clamp(r), clamp(g), clamp(b), clamp(alpha)}), true, nil
+	return PackColor([4]float64{clamp(r), clamp(g), clamp(b), clamp(alpha)}), true, nil
 }
 
 // cssColorMix reads color-mix()'s arguments: "in <space>, <color> [p%],
@@ -682,6 +683,24 @@ func ColorUsesPalette(c Color) bool {
 	return id > deferredCurrentID && deferredValue(id).usesPalette
 }
 
+// ColorUsesCurrent reports whether c carries a deferred expression that depends on the text color, currentColor.
+func ColorUsesCurrent(c Color) bool {
+	id := uint32(c >> 32)
+	if id == 0 || (id >= deferredRoleBase && id < deferredRoleBase+deferredRoleCount) {
+		return false
+	}
+	v := deferredValue(id)
+	switch v.kind {
+	case deferredCurrent:
+		return true
+	case deferredSetAlpha:
+		return ColorUsesCurrent(v.a)
+	case deferredMix, deferredOver:
+		return ColorUsesCurrent(v.a) || ColorUsesCurrent(v.b)
+	}
+	return false
+}
+
 func fadeDeferredColor(c Color, alpha float32) Color {
 	id := uint32(c >> 32)
 	if id == 0 || alpha >= 1 {
@@ -738,7 +757,7 @@ func mixScaled(a, b Color, t, scale float32, space ColorSpace) Color {
 		return c
 	}
 	r, g, bl, al := c.Components()
-	return packColor([4]float64{r, g, bl, al * float64(scale)})
+	return PackColor([4]float64{r, g, bl, al * float64(scale)})
 }
 
 func fadeColor(c Color, a float32) Color {

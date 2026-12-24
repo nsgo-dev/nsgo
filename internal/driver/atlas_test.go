@@ -7,7 +7,7 @@ import (
 )
 
 func TestDrawAtlasCopiesTheSpriteList(t *testing.T) {
-	crop := Bounds{Origin: Point{4, 8}, Size: Size{12, 16}}
+	crop := Bounds{Origin: Point{X: 4, Y: 8}, Size: Size{Width: 12, Height: 16}}
 	placement := AtlasTransform{A: 2, D: 2, TX: 11, TY: 23}
 	mirrored := AtlasTransform{A: -1, D: 1, TX: 24, TY: 8}
 	tint := RGBA(0xff4040, 0.5)
@@ -38,13 +38,13 @@ func TestDrawAtlasCopiesTheSpriteList(t *testing.T) {
 }
 
 func TestCanvasDamageIncludesAnAtlasUnderChangingTransform(t *testing.T) {
-	at := Bounds{Origin: Point{5, 4}, Size: Size{2, 3}}
+	at := Bounds{Origin: Point{X: 5, Y: 4}, Size: Size{Width: 2, Height: 3}}
 	d := NewDrawing(nil).Translate(3, 4).DrawAtlas(ImageSource{URI: "asset:atlas.png"}, []AtlasSprite{
 		{Rect: at, Transform: AtlasTransform{B: 2, C: -2, TX: 11, TY: 7}},
 	})
 	after := append([]DrawOp(nil), d.Ops...)
 	after[0].X = 6
-	want := Bounds{Origin: Point{8, 11}, Size: Size{9, 4}}
+	want := Bounds{Origin: Point{X: 8, Y: 11}, Size: Size{Width: 9, Height: 4}}
 	if got, ok := CanvasDamage(d, d.Ops, after); !ok || got != want {
 		t.Fatalf("got %v, %v, want %v", got, ok, want)
 	}
@@ -59,7 +59,7 @@ func TestCanvasDamageIncludesMirroredAtlasSprite(t *testing.T) {
 	after[0].X = 7
 	// Before: local [0..10]x[0..6] -> [10..20]x[5..11] -> + (2,3) = [12..22]x[8..14]
 	// After:  + (7,3) = [17..27]x[8..14]; union = [12..27]x[8..14] -> origin (12, 8), size (15, 6)
-	want := Bounds{Origin: Point{12, 8}, Size: Size{15, 6}}
+	want := Bounds{Origin: Point{X: 12, Y: 8}, Size: Size{Width: 15, Height: 6}}
 	if got, ok := CanvasDamage(d, d.Ops, after); !ok || got != want {
 		t.Fatalf("got %v, %v, want %v", got, ok, want)
 	}

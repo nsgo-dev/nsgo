@@ -63,6 +63,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `internal/appstartup` | — | Packaged startup identities shared by the tool and native backends without linking the runtime |
 | `internal/processstart` | — | The OS or browser launch timestamp used by `core.ProcessStart`, without a backend |
 | `internal/mimeinfo` | — | Fixed extension/MIME tables shared by packaging and the driver, independent of the host's database |
+| `geometry`, `internal/geometry` | — | `core`'s value types, points, sizes, rectangles and colors, with their color math, for headless code that must not link the runtime |
 | `internal/driver` | `nsh-core`'s mount protocol | The mount protocol, events and `TextEngine`; what every backend runs, such as the `Animator` |
 | `internal/devtools` | — | What DevTools read from a running app's trees and send them; `core` draws their overlay, the layout audit's included ([tool](docs/architecture/tool.md#dev-loop)) |
 | `internal/layout` | Taffy | Block, flexbox and grid layout, checked against Taffy's fixtures |

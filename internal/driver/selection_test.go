@@ -23,7 +23,7 @@ func newFake(texts ...any) *fakeTexts {
 	for i := 0; i < len(texts); i += 2 {
 		r := texts[i+1].(frame)
 		f.contents = append(f.contents, texts[i].(string))
-		f.frames = append(f.frames, Bounds{Point{r.x, r.y}, Size{r.w, r.h}})
+		f.frames = append(f.frames, Bounds{Origin: Point{X: r.x, Y: r.y}, Size: Size{Width: r.w, Height: r.h}})
 	}
 	return f
 }
@@ -70,7 +70,7 @@ func column() *fakeTexts {
 	)
 }
 
-func at(x, y Points) Point { return Point{x, y} }
+func at(x, y Points) Point { return Point{X: x, Y: y} }
 
 func pos(text, offset int) TextPosition { return TextPosition{text, offset} }
 
@@ -349,7 +349,7 @@ func TestSelectionWords(t *testing.T) {
 type charTexts struct{ *fakeTexts }
 
 func (charTexts) RangeRects(_, start, end int, out []Bounds) []Bounds {
-	return append(out, Bounds{Point{Points(start * 8), 0}, Size{Points((end - start) * 8), 20}})
+	return append(out, Bounds{Origin: Point{X: Points(start * 8), Y: 0}, Size: Size{Width: Points((end - start) * 8), Height: 20}})
 }
 
 func TestSelectionWordsTakeTheCharacterUnderThePoint(t *testing.T) {

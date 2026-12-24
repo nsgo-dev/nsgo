@@ -750,13 +750,13 @@ func Reach(frame Bounds, props *ViewProps, area Bounds, p Point) (self, children
 	in := frame.Contains(p)
 	if pe != PointerEventsBoxNone {
 		self = in || slop != (Edges{}) && Bounds{
-			Origin: Point{frame.Origin.X - slop.Left, frame.Origin.Y - slop.Top},
-			Size:   Size{frame.Size.Width + slop.Horizontal(), frame.Size.Height + slop.Vertical()},
+			Origin: Point{X: frame.Origin.X - slop.Left, Y: frame.Origin.Y - slop.Top},
+			Size:   Size{Width: frame.Size.Width + slop.Horizontal(), Height: frame.Size.Height + slop.Vertical()},
 		}.Contains(p)
 	}
 	if pe != PointerEventsBoxOnly {
 		children = in || area.Size.Width > 0 && area.Size.Height > 0 && Bounds{
-			Origin: Point{frame.Origin.X + area.Origin.X, frame.Origin.Y + area.Origin.Y}, Size: area.Size,
+			Origin: Point{X: frame.Origin.X + area.Origin.X, Y: frame.Origin.Y + area.Origin.Y}, Size: area.Size,
 		}.Contains(p)
 	}
 	return self, children

@@ -203,10 +203,8 @@ var (
 // "muted-foreground").
 func ThemeColor(name string) Color { return driver.ThemeColor(name) }
 
-// Transparent is a color that draws nothing but, unlike 0, is set: a
-// border Transparent colors draws none, where one left 0 draws in the
-// text color.
-const Transparent Color = 0x00000100
+// Transparent is a color that draws nothing but, unlike 0, is set: a border Transparent colors draws none, where one left 0 draws in the text color.
+const Transparent Color = driver.Transparent
 
 // SetColor returns c as a style field takes a color the app set:
 // Transparent when c is fully transparent black, 0, which would leave the

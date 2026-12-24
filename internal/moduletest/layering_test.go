@@ -70,6 +70,9 @@ var layers = []struct {
 	{"internal/fullmatrix", nil},
 	// Color space conversions are arithmetic on the standard library alone.
 	{"internal/colorspace", nil},
+	// The value types, points, sizes and colors, need only color math, so headless code names them through the public geometry package without linking the runtime (#5190).
+	{"internal/geometry", []string{"internal/colorspace"}},
+	{"geometry", []string{"internal/geometry"}},
 	// Static Tailwind class validation shared by core and the nsgo tool without linking core.
 	{"internal/tailwind", nil},
 	{"internal/appdirs", nil},
@@ -83,7 +86,7 @@ var layers = []struct {
 	{"internal/cldr", nil},
 	// The ICU MessageFormat parser and placeholder validator shared by the nsgo tool and i18n is the standard library's alone.
 	{"internal/icumsg", nil},
-	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/keystroke", "internal/mimeinfo", "internal/shaderir"}},
+	{"internal/driver", []string{"internal/brotli", "internal/colorspace", "internal/geometry", "internal/keystroke", "internal/mimeinfo", "internal/shaderir"}},
 	{"internal/dev/locales", []string{"core", "i18n"}},
 	// DevTools hand the automation's agent each surface's batches and events.
 	{"internal/devtools", []string{"internal/driver"}},
@@ -245,7 +248,7 @@ var owned = map[string][]string{
 
 // portable lists the packages that build unchanged for every target: no
 // purego, syscall or unsafe.
-var portable = []string{"core", "core/internal/", "attest/appattest", "internal/automation", "internal/appcast", "internal/appdirs", "internal/appstartup", "internal/brotli", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/tailwind", "internal/engine",
+var portable = []string{"core", "core/internal/", "attest/appattest", "geometry", "internal/geometry", "internal/automation", "internal/appcast", "internal/appdirs", "internal/appstartup", "internal/brotli", "internal/colorspace", "internal/dev/locales", "internal/driver", "internal/keystroke", "internal/mimeinfo", "internal/layout", "internal/shader", "internal/shader/wgsl", "internal/shaderir/", "internal/tailwind", "internal/engine",
 	"internal/testhost", "internal/cldr", "internal/icumsg", "project", "targets", "base/", "ui/", "i18n", "keyboard", "mobile", "web", "audio", "devtools", "devtools/locales", "gameservices/verify", "gpu", "desktop", "desktop/locales", "icons/", "image/svg", "nsgotest", "updater", "updater/locales", "updater/updatekey", "internal/updatemanifest", "internal/updatepatch"}
 
 // unportable are the packages among portable's that reach the system: the

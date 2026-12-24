@@ -378,6 +378,7 @@ features:
       - core
       - desktop
       - desktop/locales
+      - geometry
       - i18n
       - icons/lucide
       - image/svg

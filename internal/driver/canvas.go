@@ -247,29 +247,12 @@ func (d *Drawing) noteColor(c Color) {
 	}
 	if ColorUsesPalette(c) {
 		d.usesPalette = true
-		if colorUsesCurrent(c) {
+		if ColorUsesCurrent(c) {
 			d.usesCurrent = true
 		}
 	} else {
 		d.usesCurrent = true
 	}
-}
-
-func colorUsesCurrent(c Color) bool {
-	id := uint32(c >> 32)
-	if id == 0 || (id >= deferredRoleBase && id < deferredRoleBase+deferredRoleCount) {
-		return false
-	}
-	v := deferredValue(id)
-	switch v.kind {
-	case deferredCurrent:
-		return true
-	case deferredSetAlpha:
-		return colorUsesCurrent(v.a)
-	case deferredMix, deferredOver:
-		return colorUsesCurrent(v.a) || colorUsesCurrent(v.b)
-	}
-	return false
 }
 
 // DrawingFontFamilies returns the distinct raw Font.Family strings drawn or
