@@ -711,16 +711,20 @@ func (e *uiaElement) parent() *uiaElement {
 	return e.w.element(0, 0)
 }
 
+// viewBounds returns element e's box in the viewport of its view v.
+func (e *uiaElement) viewBounds(v *view) driver.Bounds {
+	if e.part > 0 {
+		return v.canvasNodes()[e.part-1].Bounds
+	}
+	return driver.Bounds{Size: frameOf(v).Size}
+}
+
 // screenBounds returns e's bounds on the screen, in pixels.
 func (e *uiaElement) screenBounds() uiaRect {
 	w := e.w
 	var b driver.Bounds
 	if v, ok := e.alive(); ok && v != nil {
-		b, _ = w.surfaceBounds(v)
-		if e.part > 0 {
-			n := v.canvasNodes()[e.part-1].Bounds
-			b = driver.Bounds{Origin: driver.Point{X: b.Origin.X + n.Origin.X, Y: b.Origin.Y + n.Origin.Y}, Size: n.Size}
-		}
+		b, _ = v.placed(e.viewBounds(v))
 	} else {
 		var r rect
 		getClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
@@ -862,8 +866,8 @@ func uiaGetPropertyValue(i *uiaIface, id uintptr, out *variant) uintptr {
 			out.setString("busy")
 		}
 	case propIsOffscreen:
-		b := e.screenBounds()
-		out.setBool(b.width <= 0 || b.height <= 0)
+		_, visible := v.placed(e.viewBounds(v))
+		out.setBool(visible.Size.Width <= 0 || visible.Size.Height <= 0)
 	}
 	return sOK
 }
@@ -1011,12 +1015,9 @@ func (w *window) fromPoint(x, y float64) *uiaElement {
 		if isElement(v) && !hidesSubtree(v) {
 			el := w.element(v.id, 0)
 			// Its own parts, then itself.
-			b, _ := w.surfaceBounds(v)
+			at := v.surfacePoint(p)
 			for k, n := range v.canvasNodes() {
-				nb := n.Bounds
-				nb.Origin.X += b.Origin.X
-				nb.Origin.Y += b.Origin.Y
-				if nb.Contains(p) {
+				if n.Bounds.Contains(at) {
 					return w.element(v.id, k+1)
 				}
 			}
@@ -1086,9 +1087,8 @@ func (e *uiaElement) activate() uintptr {
 			})
 			return sOK
 		}
-		b, _ := w.surfaceBounds(v)
-		n := cn.Bounds
-		w.engine.PressAt(driver.Event{Page: driver.Point{X: b.Origin.X + n.Origin.X + n.Size.Width/2, Y: b.Origin.Y + n.Origin.Y + n.Size.Height/2}})
+		b, _ := v.placed(cn.Bounds)
+		w.engine.PressAt(driver.Event{Page: driver.Point{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y + b.Size.Height/2}})
 		return sOK
 	}
 	switch {
@@ -1198,6 +1198,9 @@ func (e *uiaElement) expandAction(name string) uintptr {
 	v, ok := e.alive()
 	if !ok || v == nil {
 		return uiaElementGone
+	}
+	if e.spec(v).expanded == (name == driver.ActionExpand) {
+		return sOK // it is as asked: a press would undo it
 	}
 	if e.part == 0 && v.viewProps().HasAction(name) && v.events.Has(driver.EventAccessibilityAction) {
 		e.w.engine.Dispatch(driver.Event{Kind: driver.EventAccessibilityAction, ID: v.id, Text: name})

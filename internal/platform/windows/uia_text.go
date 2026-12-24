@@ -192,13 +192,13 @@ func uiaTextBounds(r *uiaTextRange, out *uintptr) uintptr {
 		}
 	} else if rects := in.re.rangeRects(r.span.Start, r.span.End); len(rects) > 0 {
 		// The field's own text, where RichEdit lays it out.
-		at, _ := r.el.w.surfaceBounds(in.v)
 		c := in.config.Content.Origin
 		boxes = boxes[:0]
 		for _, b := range rects {
-			b.Origin.X += at.Origin.X + c.X
-			b.Origin.Y += at.Origin.Y + c.Y
-			boxes = append(boxes, r.el.w.screenRect(b))
+			b.Origin.X += c.X
+			b.Origin.Y += c.Y
+			box, _ := in.v.placed(b)
+			boxes = append(boxes, r.el.w.screenRect(box))
 		}
 	}
 	arr, _, _ := safeArrayCreateVector.Call(vtR8, 0, uintptr(4*len(boxes)))
@@ -224,17 +224,15 @@ func (w *window) documentRects(doc *driver.AccessibilityDocument, r driver.TextR
 		if t == nil || t.deleted {
 			continue
 		}
-		at, _ := w.surfaceBounds(t)
 		var boxes []driver.Bounds
 		if t.kind == driver.KindText && t.text != nil {
 			boxes = driver.PieceRects(t.text, t.content, p)
 		} else {
-			boxes = []driver.Bounds{{Size: at.Size}}
+			boxes = []driver.Bounds{{Size: t.frame.Size}}
 		}
 		for _, b := range boxes {
-			b.Origin.X += at.Origin.X
-			b.Origin.Y += at.Origin.Y
-			out = append(out, w.screenRect(b))
+			box, _ := t.placed(b)
+			out = append(out, w.screenRect(box))
 		}
 	}
 	return out
