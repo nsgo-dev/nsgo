@@ -33,10 +33,7 @@ type ViewProps struct {
 	// OnReady runs on the engine goroutine when the GPU device and surface are
 	// ready, and again after recovery from device loss.
 	OnReady func(dev *Device)
-	// OnFrame, when set, runs on every display frame via RequestAnimationFrame
-	// once the device is ready and not suspended, submitting commands off-commit with zero UI view-tree commits per frame.
-	// When OnDemand is true, OnFrame runs only once on ready, resize, resume,
-	// and each coalesced Device.Waker().Wake() call instead of every display refresh.
+	// OnFrame, when set, runs on every display frame via RequestAnimationFrame once the device is ready and not suspended, submitting commands off-commit with zero UI view-tree commits per frame. While the device presents with PresentMailbox or PresentImmediate (Device.SetPresentMode), it runs as soon as the GPU frees a frame slot instead, uncapped by the display. When OnDemand is true, OnFrame runs only once on ready, resize, resume, and each coalesced Device.Waker().Wake() call instead of every display refresh.
 	OnFrame func(frame *Frame)
 	// OnDemand, when true, pauses the continuous display-refresh loop for
 	// OnFrame and renders frames only when ready, resized, resumed, or woken
@@ -118,6 +115,8 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 		everReady bool
 		wasLost   bool
 		wstate    = &wakerState{}
+		// presentAsk is the mode Device.SetPresentMode last asked for, which each device of the view adopts.
+		presentAsk PresentMode
 	)
 
 	stopLoop := func() {
@@ -202,11 +201,11 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 			props.OnFrame(f)
 			dev.EndFrame(f)
 			if activeDev == dev && dev.alive() && !suspended && !dev.IsSuspended() && !cx.Disposed() {
-				stopFrame = cx.RequestAnimationFrame(tick)
+				stopFrame = nextFrame(cx, dev, tick)
 			}
 		}
 		cx.Run(func() {
-			stopFrame = cx.RequestAnimationFrame(tick)
+			stopFrame = nextFrame(cx, dev, tick)
 		})
 	}
 
@@ -315,6 +314,7 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 				wgen := wstate.gen.Add(1)
 				wstate.dirty.Store(false)
 				dev.waker = &Waker{state: wstate, gen: wgen}
+				dev.adoptPresentMode(&presentAsk)
 				if suspended {
 					dev.setSuspended(true)
 				}
@@ -399,4 +399,21 @@ func View(cx *core.Scope, props ViewProps) core.Node {
 			}
 		},
 	}
+}
+
+// nextFrame schedules tick for the next frame of a continuous OnFrame loop on dev: at the next display frame when dev presents with PresentVSync, otherwise as soon as the GPU frees the ring-buffer slot the next frame takes, so BeginFrame does not block the engine and frames come as fast as the GPU finishes them, stamped with the graph clock's time. stop cancels the wait.
+func nextFrame(cx *core.Scope, dev *Device, tick func(at time.Time)) (stop func()) {
+	if dev.PresentMode() == PresentVSync {
+		return cx.RequestAnimationFrame(tick)
+	}
+	stopped := false
+	slot := int(dev.FrameIndex() % uint64(dev.FramesInFlight()))
+	dev.SlotFence(slot).OnDone(func() {
+		cx.Post(func() {
+			if !stopped {
+				tick(cx.Now())
+			}
+		})
+	})
+	return func() { stopped = true }
 }

@@ -1000,6 +1000,63 @@ type Features struct {
 	RayQuery bool
 	// RayQueryHardware reports that dedicated hardware traces ray queries, rather than shader cores; implies RayQuery (Device.SupportsHardwareRayQuery).
 	RayQueryHardware bool
+	// PresentMailbox and PresentImmediate report that the view's surface presents with PresentMailbox and PresentImmediate (Device.SetPresentMode); every surface presents with PresentVSync.
+	PresentMailbox   bool
+	PresentImmediate bool
+}
+
+// PresentMode is how a gpu.View's frames reach the display, which Device.SetPresentMode chooses: a VSync setting trades tearing for latency, and a benchmark wants frames the display does not cap.
+type PresentMode uint8
+
+const (
+	// PresentVSync, the default, shows each frame at a display refresh, so OnFrame runs at the display's rate. Every device supports it.
+	PresentVSync PresentMode = PresentMode(driver.GPUPresentVSync)
+	// PresentMailbox shows the newest frame at the next refresh, replacing one still waiting, without tearing; OnFrame runs as fast as the GPU finishes frames (Features.PresentMailbox).
+	PresentMailbox PresentMode = PresentMode(driver.GPUPresentMailbox)
+	// PresentImmediate shows a frame as soon as it is ready, which may tear; OnFrame runs as fast as the GPU finishes frames (Features.PresentImmediate).
+	PresentImmediate PresentMode = PresentMode(driver.GPUPresentImmediate)
+)
+
+// String returns the mode's name, such as "vsync".
+func (m PresentMode) String() string {
+	switch m {
+	case PresentVSync:
+		return "vsync"
+	case PresentMailbox:
+		return "mailbox"
+	case PresentImmediate:
+		return "immediate"
+	default:
+		return fmt.Sprintf("PresentMode(%d)", uint8(m))
+	}
+}
+
+// supportsPresent reports whether a surface with features f presents with m.
+func (f Features) supportsPresent(m PresentMode) bool {
+	switch m {
+	case PresentVSync:
+		return true
+	case PresentMailbox:
+		return f.PresentMailbox
+	case PresentImmediate:
+		return f.PresentImmediate
+	default:
+		return false
+	}
+}
+
+// resolvePresent returns the mode a surface with features f presents with when m is asked for: m where f supports it, else the other unsynchronized mode, so a game's "VSync off" still uncaps its frames, else PresentVSync.
+func (f Features) resolvePresent(m PresentMode) PresentMode {
+	switch {
+	case f.supportsPresent(m):
+		return m
+	case m == PresentMailbox && f.PresentImmediate:
+		return PresentImmediate
+	case m == PresentImmediate && f.PresentMailbox:
+		return PresentMailbox
+	default:
+		return PresentVSync
+	}
 }
 
 // AdapterInfo identifies the active GPU adapter where the platform exposes it.
@@ -1074,6 +1131,8 @@ func featuresFromDriver(f driver.GPUFeatures) Features {
 		Texture3D:              f.Texture3D,
 		RayQuery:               f.RayQuery,
 		RayQueryHardware:       f.RayQuery && f.RayQueryHardware,
+		PresentMailbox:         f.PresentMailbox,
+		PresentImmediate:       f.PresentImmediate,
 	}
 }
 

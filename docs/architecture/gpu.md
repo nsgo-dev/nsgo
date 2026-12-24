@@ -359,6 +359,23 @@ return gpu.View{
 - **Windows (`internal/platform/windows`)**: HDR views create a DirectComposition flip-model swap chain (`IDXGIFactory2::CreateSwapChainForComposition`) configured via `IDXGISwapChain3::SetColorSpace1` (`DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709` for `RGBA16Float` scRGB, `DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020` for `RGB10A2Unorm`/`RGBA16Float` HDR10 PQ) and compose it as a DirectComposition portal so HUD children render above it.
 - **Linux (`internal/platform/linux`)**: on Wayland compositors advertising `wp_color_management_v1`, `gpu.View` attaches a `wp_color_management_surface_v1` image description to its `wl_surface` and renders into an internal `RGBA16F` or `RGB10A2` framebuffer when HDR is negotiated.
 
+### Present modes
+
+`Device.SetPresentMode` chooses how a view's frames reach the display ([#5918](https://github.com/nsgo-dev/nsgo/issues/5918)): `PresentVSync`, the default every surface supports, `PresentMailbox` (the newest frame at the next refresh, no tearing) or `PresentImmediate` (at once, tearing allowed). `Features.PresentMailbox` and `Features.PresentImmediate` say which the surface has; an unsupported request takes the other unsynchronized mode, so a game's "VSync off" still uncaps frames, then `PresentVSync`, and the method returns the mode taken. The view keeps the request, so a restored device presents as asked. Each presenting `GPUFrame` carries the mode, so backends need no extra operation and those that ignore it present with VSync.
+
+The mode also paces `ViewProps.OnFrame`: under `PresentVSync` the loop follows `RequestAnimationFrame`; otherwise each frame is posted to the engine goroutine once the GPU frees the ring-buffer slot the next frame takes, so `BeginFrame` never blocks the engine and the GPU's completion is the only cap. An unsynchronized mode is offered only where frame fences complete when the GPU finishes, as that completion is what bounds the loop.
+
+| Target | Modes | Why |
+| --- | --- | --- |
+| macOS | VSync, Immediate | `CAMetalLayer.displaySyncEnabled`, switched on the render goroutine as a frame asks |
+| iOS | VSync | `CAMetalLayer` has no `displaySyncEnabled` there; presentation follows `CADisplayLink` |
+| Windows | VSync | Views are composited by Direct2D into the window's swap chain (HDR views into a DirectComposition one), so no swap chain of their own can present with `DXGI_PRESENT_ALLOW_TEARING` |
+| Linux | VSync | `GtkGLArea` draws into GTK's frame, which the compositor presents |
+| Android | VSync | Fences complete when a frame is written to the pipe, before the GL thread runs it, so nothing would bound an unsynchronized loop; the `TextureView`'s `eglSwapInterval(0)` would be its mailbox |
+| Web | VSync | The canvas presents at `requestAnimationFrame`, as WebGPU and WebGL 2 offer no present mode |
+
+Vulkan runs headless compute only and Direct3D 12 is not a backend, so neither has a swapchain to configure. `nsgotest`'s software views report VSync alone: an unsynchronized loop there would post frames without end while `Settle` drains.
+
 ## Web backend: WebGPU with WebGL 2 fallback (Decision 2)
 
 On the web (`internal/platform/web`, [#1108](https://github.com/nsgo-dev/nsgo/issues/1108)), a `gpu.View` mounts a `<canvas>` sized to physical pixels (`width * pixelRatio`, `height * pixelRatio`), reusing the canvas sizing and animation-frame lifecycle already established in `internal/platform/web/shader.go`:

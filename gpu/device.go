@@ -100,6 +100,10 @@ type Device struct {
 	// waker schedules a demand-driven frame on the owning gpu.View from any
 	// goroutine (Device.Waker). Nil on standalone renderers.
 	waker *Waker
+
+	// presentMode is the mode presenting frames use, which the features support; presentAsk is the mode SetPresentMode asked for, held by the owning gpu.View so a restored device presents as its predecessor was asked to, or by the device itself without a view.
+	presentMode PresentMode
+	presentAsk  *PresentMode
 }
 
 // pipelineMismatch is a pipeline SetPipeline refused and why, the key that reports each refusal once.
@@ -866,6 +870,33 @@ func (d *Device) Features() Features { return d.features }
 
 // Adapter returns the active GPU adapter's identity where the platform exposes it.
 func (d *Device) Adapter() AdapterInfo { return d.adapter }
+
+// SetPresentMode asks the view's surface to present with m and returns the mode it presents with: m where Features supports it, else the other of PresentMailbox and PresentImmediate, so "VSync off" still uncaps frames where only one is supported, else PresentVSync. It takes effect from the next frame submitted, OnFrame's pacing included, and outlasts device loss, as the view's restored device presents as asked. Call it from OnReady to start that way. A renderer without a view presents nothing, so it keeps PresentVSync.
+func (d *Device) SetPresentMode(m PresentMode) PresentMode {
+	if d == nil {
+		return PresentVSync
+	}
+	if d.presentAsk == nil {
+		d.presentAsk = new(PresentMode)
+	}
+	*d.presentAsk = m
+	d.presentMode = d.features.resolvePresent(m)
+	return d.presentMode
+}
+
+// PresentMode returns the mode the view's surface presents with, PresentVSync unless SetPresentMode chose another that Features supports.
+func (d *Device) PresentMode() PresentMode {
+	if d == nil {
+		return PresentVSync
+	}
+	return d.presentMode
+}
+
+// adoptPresentMode has d present as ask, the view's request shared with the devices before it, asks for.
+func (d *Device) adoptPresentMode(ask *PresentMode) {
+	d.presentAsk = ask
+	d.presentMode = d.features.resolvePresent(*ask)
+}
 
 // runsShaderIR reports whether d executes shader IR itself, as the software GPU does, rather than the native sources a PipelineCache holds.
 func (d *Device) runsShaderIR() bool { return d.adapter.API == APISoftware }
@@ -5243,12 +5274,13 @@ func (d *Device) Submit(cmds ...*CommandBuffer) {
 	d.opMu.Unlock()
 
 	frame := driver.GPUFrame{
-		Generation: d.generation,
-		FrameIndex: frameIdx,
-		FrameSlot:  frameSlot,
-		FenceID:    fence.id,
-		Ops:        ops,
-		Present:    len(cmds) > 0,
+		Generation:  d.generation,
+		FrameIndex:  frameIdx,
+		FrameSlot:   frameSlot,
+		FenceID:     fence.id,
+		Ops:         ops,
+		Present:     len(cmds) > 0,
+		PresentMode: driver.GPUPresentMode(d.presentMode),
 	}
 	for _, cb := range cmds {
 		if cb == nil || cb.dev != d || cb.epoch != d.generation {

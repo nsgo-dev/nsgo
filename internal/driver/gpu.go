@@ -73,6 +73,18 @@ const (
 	GPUColorSpaceDisplayP3
 )
 
+// GPUPresentMode is how a presenting GPUFrame reaches the display (gpu.PresentMode).
+type GPUPresentMode uint8
+
+const (
+	// GPUPresentVSync waits for the display's refresh; every device supports it.
+	GPUPresentVSync GPUPresentMode = iota
+	// GPUPresentMailbox shows the newest frame at the next refresh, replacing one still waiting, without tearing (GPUFeatures.PresentMailbox).
+	GPUPresentMailbox
+	// GPUPresentImmediate shows a frame as soon as it is ready, which may tear (GPUFeatures.PresentImmediate).
+	GPUPresentImmediate
+)
+
 // IsHDR reports whether c is an HDR / extended dynamic range color space.
 func (c GPUColorSpace) IsHDR() bool {
 	return c == GPUColorSpaceExtendedLinearSRGB || c == GPUColorSpaceHDR10PQ || c == GPUColorSpaceHDR10HLG
@@ -794,6 +806,9 @@ type GPUFeatures struct {
 	RayQuery bool
 	// RayQueryHardware reports that dedicated hardware traces ray queries, rather than shader cores; implies RayQuery.
 	RayQueryHardware bool
+	// PresentMailbox and PresentImmediate report that the view's surface presents with GPUPresentMailbox and GPUPresentImmediate; every surface presents with GPUPresentVSync.
+	PresentMailbox   bool
+	PresentImmediate bool
 }
 
 // GPUFormatUsage is a set of the ways a device uses textures of a format.
@@ -1611,6 +1626,8 @@ type GPUFrame struct {
 	Passes     []GPUPass
 	DebugOps   []GPUDebugOp
 	Present    bool
+	// PresentMode is how a presenting frame reaches the display, always one the device's GPUFeatures support.
+	PresentMode GPUPresentMode
 }
 
 // GPUEventKind identifies an asynchronous report from a GPU backend to core.
