@@ -947,6 +947,40 @@ func TestSheetStartingAndEndingStyles(t *testing.T) {
 	}
 }
 
+// A popup comes in from its StartingStyle even when what Open reads changes before its first frame: the wait for that frame outlives the change.
+func TestPopupEntersWhenOpenIsReadAgainBeforeItsFirstFrame(t *testing.T) {
+	for name, change := range map[string]func(app *nsgotest.App, open *core.Signal[bool], other *core.Signal[int]){
+		"what Open reads changes": func(_ *nsgotest.App, _ *core.Signal[bool], other *core.Signal[int]) { other.Set(1) },
+		"it closes and opens again": func(app *nsgotest.App, open *core.Signal[bool], _ *core.Signal[int]) {
+			open.Set(false)
+			app.Settle()
+			open.Set(true)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var open *core.Signal[bool]
+			var other *core.Signal[int]
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				open, other = core.NewSignal(cx, false), core.NewSignal(cx, 0)
+				return base.Dialog{TestID: "dialog", Open: func() bool { return open.Get() && other.Get() >= 0 }, Children: []core.Node{core.Text{Content: "inside"}},
+					PopupStyle:    core.Style{Transition: core.Transition{Duration: 100 * time.Millisecond}},
+					StartingStyle: core.Style{Opacity: core.Alpha(0.25)}, EndingStyle: core.Style{Opacity: core.Alpha(0.5)}}
+			}, nsgotest.ManualFrames())
+			open.Set(true)
+			app.Settle()
+			if got := app.Find("id:dialog").Style.Opacity; got != 0.25 {
+				t.Fatalf("before its first frame, the popup's opacity is %v, want the starting style's", got)
+			}
+			change(app, open, other)
+			app.Settle()
+			app.Advance(300 * time.Millisecond)
+			if got := app.Find("id:dialog").Style.Opacity; got != 1 {
+				t.Errorf("past its first frame, the popup's opacity is %v, want its own", got)
+			}
+		})
+	}
+}
+
 // TestDialogOnOpenAndOnCloseFollowPlatformReports checks that base.Dialog's OnOpen and OnClose follow EventModalShown and EventModalDismissed from the platform rather than a component-side animation timer.
 func TestDialogOnOpenAndOnCloseFollowPlatformReports(t *testing.T) {
 	var open *core.Signal[bool]
