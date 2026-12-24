@@ -80,8 +80,17 @@ func TestScrollbarTouchDragVerticalAndHorizontalOnPhone(t *testing.T) {
 	}
 }
 
-func TestScrollbarThemeReplacesPhoneHandle(t *testing.T) {
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+// A theme's bar replaces the platform's indicator on phones, which shows
+// where nothing replaces it.
+func TestScrollbarThemeReplacesPhoneIndicator(t *testing.T) {
+	list := func(cx *core.Scope) core.Node {
+		return core.Scroll{
+			TestID:   "list",
+			Style:    core.Style{Width: core.Pt(390), Height: core.Pt(200)},
+			Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(1200)}}},
+		}
+	}
+	themed := func(cx *core.Scope) core.Node {
 		base.SetScrollbarTheme(cx, &base.ScrollbarTheme{
 			Mode: base.ScrollbarAlways,
 			Vertical: &base.ScrollbarLook{
@@ -89,15 +98,16 @@ func TestScrollbarThemeReplacesPhoneHandle(t *testing.T) {
 				ThumbStyle: core.Style{Background: core.RGB(0x444444)},
 			},
 		})
-		return core.Scroll{
-			TestID:   "themed",
-			Style:    core.Style{Width: core.Pt(390), Height: core.Pt(200)},
-			Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(1200)}}},
+		return list(cx)
+	}
+	for _, os := range []core.OS{core.OSIOS, core.OSAndroid} {
+		env := nsgotest.Environment(core.Environment{OS: os, Idiom: core.IdiomPhone})
+		if nsgotest.Start(t, list, env, nsgotest.Size(390, 200)).Find("list").Scroll.HideIndicator {
+			t.Errorf("%v: a plain scroll view hides the platform's indicator", os)
 		}
-	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}), nsgotest.Size(390, 200))
-
-	if _, ok := app.ScrollHandle("themed"); ok {
-		t.Fatal("custom ScrollbarTheme should hide native phone scroll handle")
+		if !nsgotest.Start(t, themed, env, nsgotest.Size(390, 200)).Find("list").Scroll.HideIndicator {
+			t.Errorf("%v: a themed bar leaves the platform's indicator showing under it", os)
+		}
 	}
 
 	// Short scroll view with ScrollbarAlways stays hidden (opacity 0, PointerEventsNone).

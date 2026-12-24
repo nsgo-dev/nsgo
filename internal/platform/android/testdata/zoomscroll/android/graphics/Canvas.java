@@ -1,9 +1,9 @@
 package android.graphics;
 
 public class Canvas {
-    public void drawRect(float left, float top, float right, float bottom, Paint paint) {}
+    private float scaleX = 1, scaleY = 1, dx, dy;
 
-    public void drawRoundRect(RectF rect, float rx, float ry, Paint paint) {}
+    public void drawRect(float left, float top, float right, float bottom, Paint paint) {}
 
     public int save() {
         return 1;
@@ -19,7 +19,22 @@ public class Canvas {
         return true;
     }
 
-    public void translate(float dx, float dy) {}
+    public void translate(float x, float y) {
+        dx += scaleX * x;
+        dy += scaleY * y;
+    }
 
-    public void scale(float sx, float sy) {}
+    public void scale(float sx, float sy) {
+        scaleX *= sx;
+        scaleY *= sy;
+    }
+
+    /** Where the transform so far draws x, or y. */
+    public float mapX(float x) {
+        return scaleX * x + dx;
+    }
+
+    public float mapY(float y) {
+        return scaleY * y + dy;
+    }
 }

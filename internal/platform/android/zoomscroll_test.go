@@ -25,7 +25,7 @@ func TestNestedScrollBeforePan(t *testing.T) {
 	runScrollCheck(t, "NestedScrollCheck")
 }
 
-func TestFlingPacingAndHandleInvalidation(t *testing.T) {
+func TestFlingPacingAndScrollBars(t *testing.T) {
 	runScrollCheck(t, "FlingPacingCheck")
 }
 
@@ -121,7 +121,7 @@ func runScrollCheck(t *testing.T, name string) {
 	t.Helper()
 	javac, java := androidJDK(t)
 	classes := t.TempDir()
-	// Stubs sit in nested packages too, such as android.content.res.
+	// Each android package holds its own stubs.
 	var stubs []string
 	err := filepath.WalkDir(filepath.Join("testdata", "zoomscroll", "android"), func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && filepath.Ext(path) == ".java" {

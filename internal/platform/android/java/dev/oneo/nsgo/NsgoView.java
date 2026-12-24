@@ -9852,14 +9852,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (pan != null && pan.panScrollHandoff) {
                 Scrolling.VScroll s = findHandoffScroll(pan.view);
                 if (s != null) {
-                    if (s.d.handleDragging()) {
-                        panState = -1;
-                    } else {
-                        handoffScroll = s;
-                        s.d.suppressPull = true;
-                        handoffOriginY = downY;
-                        handoffLastY = downY;
-                    }
+                    handoffScroll = s;
+                    s.d.suppressPull = true;
+                    handoffOriginY = downY;
+                    handoffLastY = downY;
                 }
             }
             velocity = VelocityTracker.obtain();

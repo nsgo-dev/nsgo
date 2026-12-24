@@ -1,13 +1,11 @@
 package dev.oneo.nsgo;
 
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.Gravity;
@@ -47,14 +45,6 @@ final class Scrolling {
     private static final float NORMAL = 0.998f;
     /** Duration of animated scrolls, in milliseconds. */
     private static final long ANIMATION = 300;
-    /** Phone scroll handle geometry in points (mirrors internal/driver/scrollhandle.go). */
-    private static final float HANDLE_INSET = 3f;
-    private static final float HANDLE_MARGIN = 4f;
-    private static final float HANDLE_THICKNESS = 6f;
-    private static final float HANDLE_ACTIVE_THICKNESS = 10f;
-    private static final float HANDLE_MIN_LENGTH = 44f;
-    private static final float HANDLE_GRAB_THICKNESS = 32f;
-    private static final float HANDLE_GRAB_SLOP = 8f;
 
     /**
      * Whether a touch that hit hitView inside root belongs to a scroll view
@@ -398,10 +388,6 @@ final class Scrolling {
         boolean suppressPull;
         private boolean suppressOverScroll;
         private ProgressBar spinner;
-        // Touch-draggable scroll handle overlay on frame, and layout listener keeping it synced.
-        private HandleView handle;
-        private int lastHandlePos = Integer.MIN_VALUE, lastHandleRange = -1, lastHandleW = -1, lastHandleH = -1;
-        private boolean lastHandleDragging;
         private final View.OnLayoutChangeListener layoutListener;
 
         Driver(FrameLayout view, boolean horizontal, Host host, float density, View content, ViewGroup frame) {
@@ -413,10 +399,7 @@ final class Scrolling {
             this.frame = frame;
             slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
             flinger = new OverScroller(view.getContext());
-            layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> {
-                followResize();
-                updateHandle();
-            };
+            layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> followResize();
             view.addOnLayoutChangeListener(layoutListener);
             content.addOnLayoutChangeListener(layoutListener);
         }
@@ -446,65 +429,19 @@ final class Scrolling {
         /** What the keyboard covers of the view, added to its bottom inset, in pixels. */
         private int keyboardPad;
 
-        boolean phoneHandleEnabled() {
-            int uiType = view.getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK;
-            return !config.hideIndicator && !config.noScroll && uiType != Configuration.UI_MODE_TYPE_TELEVISION;
-        }
-
         void configure(Config c) {
             config = c;
             pad();
             view.setClipToPadding(false);
             updateOverScrollMode();
-            boolean phoneHandle = phoneHandleEnabled();
-            view.setVerticalScrollBarEnabled(!c.hideIndicator && !horizontal && !phoneHandle);
-            view.setHorizontalScrollBarEnabled(!c.hideIndicator && horizontal && !phoneHandle);
+            view.setVerticalScrollBarEnabled(!c.hideIndicator && !horizontal);
+            view.setHorizontalScrollBarEnabled(!c.hideIndicator && horizontal);
             setRefreshing(c.refreshing && !horizontal);
-            updateHandle();
-        }
-
-        void updateHandle() {
-            int r = range();
-            boolean show = phoneHandleEnabled() && r > 0;
-            if (!show) {
-                if (handle != null) {
-                    handle.dragging = false;
-                    if (handle.getVisibility() != View.GONE) handle.setVisibility(View.GONE);
-                    lastHandleRange = -1;
-                }
-                return;
-            }
-            boolean created = false;
-            if (handle == null) {
-                handle = new HandleView(view.getContext(), this);
-                frame.addView(handle, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                handle.bringToFront();
-                created = true;
-            }
-            boolean shown = handle.getVisibility() == View.VISIBLE;
-            if (!shown) handle.setVisibility(View.VISIBLE);
-            int p = pos();
-            int w = view.getWidth();
-            int h = view.getHeight();
-            if (created || !shown || p != lastHandlePos || r != lastHandleRange
-                    || w != lastHandleW || h != lastHandleH || handle.dragging != lastHandleDragging) {
-                lastHandlePos = p;
-                lastHandleRange = r;
-                lastHandleW = w;
-                lastHandleH = h;
-                lastHandleDragging = handle.dragging;
-                handle.invalidate();
-            }
         }
 
         void detach() {
             view.removeOnLayoutChangeListener(layoutListener);
             content.removeOnLayoutChangeListener(layoutListener);
-            if (handle != null) {
-                frame.removeView(handle);
-                handle = null;
-            }
             showSpinner(false);
         }
 
@@ -656,7 +593,6 @@ final class Scrolling {
             host.scrollApplied(1);
             if (d == 0) return;
             if (motion != null) carry += d;
-            if (handle != null && handle.dragging) handle.shift(d);
             move(pos() + d);
         }
 
@@ -696,10 +632,6 @@ final class Scrolling {
             }
             return e.getActionMasked() == MotionEvent.ACTION_MOVE && pullable() && e.getY() - downY > slop
                     && Math.abs(e.getY() - downY) > Math.abs(e.getX() - downX);
-        }
-
-        boolean handleDragging() {
-            return handle != null && handle.dragging;
         }
 
         void setSuppressOverScroll(boolean on) {
@@ -929,124 +861,6 @@ final class Scrolling {
         }
     }
 
-    /**
-     * Touch-draggable scroll handle drawn over a vertical or horizontal
-     * scroll view's viewport on Android phones and tablets, mirroring
-     * internal/driver/scrollhandle.go.
-     */
-    static final class HandleView extends View {
-        private final Driver d;
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF visual = new RectF();
-        private final RectF grab = new RectF();
-        boolean dragging;
-        private float dragFrom, dragStart, dragTravel, dragSpan;
-
-        HandleView(Context context, Driver d) {
-            super(context);
-            this.d = d;
-            setWillNotDraw(false);
-        }
-
-        void shift(int deltaPx) {
-            dragStart = Math.min(Math.max(dragStart + deltaPx, 0f), dragSpan);
-        }
-
-        /** Computes the visual and touch-grab rectangles in pixels; returns travel (> 0) or 0 when hidden. */
-        private float layoutRects(boolean active) {
-            int w = d.view.getWidth();
-            int h = d.view.getHeight();
-            int span = d.range();
-            float viewport = d.horizontal ? w : h;
-            float margin = HANDLE_MARGIN * d.density;
-            Config c = d.config;
-            float barTop = c.barTop * d.density, barRight = c.barRight * d.density;
-            float barBottom = c.barBottom * d.density, barLeft = c.barLeft * d.density;
-            float before = d.horizontal ? barLeft : barTop, after = d.horizontal ? barRight : barBottom;
-            float room = viewport - before - after;
-            if (span <= 0 || room <= 2f * margin + d.density) return 0f;
-            float total = viewport + span;
-            float track = room - 2f * margin;
-            float minLen = Math.min(HANDLE_MIN_LENGTH * d.density, track / 2f);
-            float length = Math.min(Math.max(track * viewport / total, minLen), track);
-            float travel = Math.max(track - length, 0f);
-            if (travel <= 0f) return 0f;
-            float t = Math.min(Math.max(d.pos() / (float) span, 0f), 1f);
-            float start = before + margin + travel * t;
-            float thickness = (active ? HANDLE_ACTIVE_THICKNESS : HANDLE_THICKNESS) * d.density;
-            float inset = HANDLE_INSET * d.density;
-            float grabThickness = HANDLE_GRAB_THICKNESS * d.density;
-            float grabSlop = HANDLE_GRAB_SLOP * d.density;
-            // The edge the handle runs along, moved in by the bar's inset.
-            if (d.horizontal) {
-                float bottom = Math.max(h - barBottom, 0f);
-                float top = Math.max(bottom - inset - thickness, 0f);
-                visual.set(start, top, start + length, Math.min(top + thickness, bottom));
-                float gx0 = Math.max(start - grabSlop, barLeft);
-                float gx1 = Math.min(start + length + grabSlop, w - barRight);
-                grab.set(gx0, Math.max(bottom - grabThickness, 0f), gx1, bottom);
-            } else {
-                float right = Math.max(w - barRight, 0f);
-                float left = Math.max(right - inset - thickness, 0f);
-                visual.set(left, start, Math.min(left + thickness, right), start + length);
-                float gy0 = Math.max(start - grabSlop, barTop);
-                float gy1 = Math.min(start + length + grabSlop, h - barBottom);
-                grab.set(Math.max(right - grabThickness, 0f), gy0, right, gy1);
-            }
-            return travel;
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            int action = e.getActionMasked();
-            if (!dragging) {
-                if (action != MotionEvent.ACTION_DOWN || !d.phoneHandleEnabled()) return false;
-                float travel = layoutRects(false);
-                if (travel <= 0f || !grab.contains(e.getX(), e.getY())) return false;
-                int span = d.range();
-                if (span <= 0) return false;
-                d.stop();
-                dragging = true;
-                dragFrom = d.horizontal ? e.getX() : e.getY();
-                dragStart = d.pos();
-                dragTravel = travel;
-                dragSpan = span;
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
-                d.event(Protocol.EVENT_SCROLL_DRAG_START);
-                invalidate();
-                return true;
-            }
-            switch (action) {
-                case MotionEvent.ACTION_MOVE: {
-                    float at = d.horizontal ? e.getX() : e.getY();
-                    float to = Math.min(Math.max(dragStart + (at - dragFrom) * dragSpan / dragTravel, 0f), dragSpan);
-                    d.move(Math.round(to));
-                    invalidate();
-                    return true;
-                }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    dragging = false;
-                    invalidate();
-                    d.event(Protocol.EVENT_SCROLL_DRAG_END);
-                    d.settle(0);
-                    if (!d.momentum) d.event(Protocol.EVENT_SCROLL_END);
-                    return true;
-            }
-            return true;
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            if (!d.phoneHandleEnabled() || layoutRects(dragging) <= 0f) return;
-            boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            int alpha = dragging ? 0xCC : 0x73;
-            paint.setColor((alpha << 24) | (dark ? 0x00FFFFFF : 0x00000000));
-            float r = Math.min(visual.width(), visual.height()) / 2f;
-            canvas.drawRoundRect(visual, r, r, paint);
-        }
-    }
-
     /** A vertical scroll view. */
     static final class VScroll extends ScrollView implements Scroller {
         final Driver d;
@@ -1184,12 +998,6 @@ final class Scrolling {
         }
 
         @Override
-        protected void onScrollChanged(int l, int t, int oldl, int oldt) {
-            super.onScrollChanged(l, t, oldl, oldt);
-            d.updateHandle();
-        }
-
-        @Override
         public void detach() {
             d.detach();
         }
@@ -1304,12 +1112,6 @@ final class Scrolling {
         @Override
         public float offsetY() {
             return d.offsetY();
-        }
-
-        @Override
-        protected void onScrollChanged(int l, int t, int oldl, int oldt) {
-            super.onScrollChanged(l, t, oldl, oldt);
-            d.updateHandle();
         }
 
         @Override

@@ -52,7 +52,6 @@ public final class PanScrollHandoffCheck {
         // Scrollable state checks used by Gestures.canHandoffScroll.
         check(vScroll.d.range() == 800, "unexpected range " + vScroll.d.range());
         check(!vScroll.d.config.noScroll, "noScroll should start false");
-        check(!vScroll.d.handleDragging(), "handleDragging should start false");
 
         // suppressPull prevents pull-to-refresh while PanScrollHandoff owns downward drags at top.
         vScroll.d.suppressPull = true;
@@ -64,21 +63,6 @@ public final class PanScrollHandoffCheck {
         vScroll.d.suppressPull = false;
         pullDown(vScroll);
         check(host.refreshes == 1, "clearing suppressPull must restore EVENT_REFRESH, got " + host.refreshes);
-
-        // HandleView.onTouchEvent drives d.handleDragging() so handoff yields while scrubbing the handle.
-        View handle = null;
-        for (int i = 0; i < frame.getChildCount(); i++) {
-            View child = frame.getChildAt(i);
-            if (child instanceof Scrolling.HandleView) {
-                handle = child;
-                break;
-            }
-        }
-        check(handle != null, "expected HandleView overlay on frame");
-        check(handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 290, 50, 200)), "HandleView should grab thumb down");
-        check(vScroll.d.handleDragging(), "handleDragging must be true while HandleView drags");
-        handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_UP, 290, 120, 220));
-        check(!vScroll.d.handleDragging(), "handleDragging must clear after HandleView release");
 
         // setSuppressOverScroll survives mid-drag configure() and restores normal mode afterwards.
         check(vScroll.getOverScrollMode() == View.OVER_SCROLL_IF_CONTENT_SCROLLS,

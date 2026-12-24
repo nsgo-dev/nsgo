@@ -1,6 +1,7 @@
 package dev.oneo.nsgo;
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -9,15 +10,14 @@ import java.util.List;
 
 /**
  * Checks Android list fling pacing, variable-height scrollBy carry during an
- * active glide, mid-fling braking and immediate direction reversal,
- * HandleView invalidation coalescing on unchanged layout passes, and the
- * handle keeping within the scroll bar's inset.
+ * active glide, mid-fling braking and immediate direction reversal, which of
+ * the platform's scroll bars show, and the bar keeping within its inset.
  */
 public final class FlingPacingCheck {
     public static void main(String[] args) {
         testFlingCarryAndReversal();
-        testHandleInvalidationCoalescing();
-        testHandleKeepsWithinTheBarInset();
+        testPlatformBars();
+        testBarKeepsWithinItsInset();
     }
 
     private static void testFlingCarryAndReversal() {
@@ -94,95 +94,90 @@ public final class FlingPacingCheck {
         check(events.contains(Protocol.EVENT_SCROLL_END), "completed reverse fling must emit EVENT_SCROLL_END");
     }
 
-    private static void testHandleInvalidationCoalescing() {
+    /** The platform's own bar shows along the scroll axis only, and nothing is laid over the view. */
+    private static void testPlatformBars() {
         Context ctx = new Context();
         FrameLayout frame = new FrameLayout(ctx);
-        frame.setSize(400, 800);
         View content = new View(ctx);
+        Scrolling.VScroll v = new Scrolling.VScroll(ctx, silentHost(), 2f, content, frame);
+        v.addView(content);
+        frame.addView(v);
+        Scrolling.HScroll h = new Scrolling.HScroll(ctx, silentHost(), 2f, new View(ctx), new FrameLayout(ctx));
+        v.setSize(400, 800);
         content.setSize(400, 4000);
 
-        Scrolling.Host host = new Scrolling.Host() {
-            @Override public void scrollEvent(int kind, float x, float y, float zoom) {}
-            @Override public void scrolled(float x, float y, float zoom) {}
-            @Override public boolean dismissKeyboard() { return false; }
-            @Override public boolean onInput(float rawX, float rawY) { return false; }
-            @Override public boolean handlesTap(float rawX, float rawY) { return false; }
-        };
+        Scrolling.Config c = new Scrolling.Config();
+        v.configure(c);
+        h.configure(c);
+        checkBars("default vertical", v, true, false);
+        checkBars("default horizontal", h, false, true);
+        check(frame.getChildCount() == 1, "nothing but the scroll view belongs in its frame, got " + frame.getChildCount());
 
-        Scrolling.VScroll scroll = new Scrolling.VScroll(ctx, host, 2f, content, frame);
-        scroll.setSize(400, 800);
-        scroll.addView(content);
-        frame.addView(scroll);
-        scroll.configure(new Scrolling.Config());
-
-        Scrolling.HandleView handle = null;
-        for (int i = 0; i < frame.getChildCount(); i++) {
-            if (frame.getChildAt(i) instanceof Scrolling.HandleView) {
-                handle = (Scrolling.HandleView) frame.getChildAt(i);
-                break;
-            }
-        }
-        check(handle != null, "expected HandleView overlay to be attached");
-
-        handle.resetInvalidateCount();
-        // Repeated layout callbacks with unchanged pos/range/viewport must not re-invalidate the handle.
-        scroll.fireLayoutChange();
-        content.fireLayoutChange();
-        scroll.d.updateHandle();
-        check(handle.getInvalidateCount() == 0,
-                "unchanged layout passes must not invalidate HandleView, got " + handle.getInvalidateCount());
-
-        // Scrolling must invalidate the handle once.
-        scroll.scrollTo(0, 120);
-        check(handle.getInvalidateCount() == 1,
-                "scroll move must invalidate HandleView once, got " + handle.getInvalidateCount());
-
-        // Growing content range (variable-height row expansion) must invalidate the handle once.
-        handle.resetInvalidateCount();
-        content.setSize(400, 4200);
-        content.fireLayoutChange();
-        check(handle.getInvalidateCount() == 1,
-                "range change must invalidate HandleView once, got " + handle.getInvalidateCount());
+        c = new Scrolling.Config();
+        c.hideIndicator = true;
+        v.configure(c);
+        h.configure(c);
+        checkBars("hidden vertical", v, false, false);
+        checkBars("hidden horizontal", h, false, false);
+        v.configure(new Scrolling.Config());
+        checkBars("vertical shown again", v, true, false);
     }
 
-    private static void testHandleKeepsWithinTheBarInset() {
+    private static void checkBars(String what, View view, boolean vertical, boolean horizontal) {
+        check(view.isVerticalScrollBarEnabled() == vertical, what + ": vertical bar must be " + vertical);
+        check(view.isHorizontalScrollBarEnabled() == horizontal, what + ": horizontal bar must be " + horizontal);
+    }
+
+    /** ScrollbarInset maps the platform's track, which the paddings bound, onto the one the inset leaves. */
+    private static void testBarKeepsWithinItsInset() {
         Context ctx = new Context();
-        FrameLayout frame = new FrameLayout(ctx);
-        frame.setSize(400, 800);
         View content = new View(ctx);
         content.setSize(400, 4000);
-        Scrolling.Host host = new Scrolling.Host() {
-            @Override public void scrollEvent(int kind, float x, float y, float zoom) {}
-            @Override public void scrolled(float x, float y, float zoom) {}
-            @Override public boolean dismissKeyboard() { return false; }
-            @Override public boolean onInput(float rawX, float rawY) { return false; }
-            @Override public boolean handlesTap(float rawX, float rawY) { return false; }
-        };
-        Scrolling.VScroll scroll = new Scrolling.VScroll(ctx, host, 2f, content, frame);
+        Scrolling.VScroll scroll = new Scrolling.VScroll(ctx, silentHost(), 2f, content, new FrameLayout(ctx));
         scroll.setSize(400, 800);
         scroll.addView(content);
-        frame.addView(scroll);
-        // 60, 10 and 80 points: 120, 20 and 160 pixels at 2x.
         Scrolling.Config c = new Scrolling.Config();
+        scroll.configure(c);
+        check(scroll.d.insetBars(new Canvas()) < 0, "a bar with no inset must be drawn as the platform draws it");
+
+        // 60, 10 and 80 points: 120, 20 and 160 pixels at 2x.
+        c = new Scrolling.Config();
         c.barTop = 60;
         c.barRight = 10;
         c.barBottom = 80;
         scroll.configure(c);
-        Scrolling.HandleView handle = null;
-        for (int i = 0; i < frame.getChildCount(); i++) {
-            if (frame.getChildAt(i) instanceof Scrolling.HandleView) handle = (Scrolling.HandleView) frame.getChildAt(i);
-        }
-        check(handle != null, "expected HandleView overlay to be attached");
-        // Under the right bar, and above the top inset, the handle takes nothing.
-        check(!handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 390f, 140f, 1L)),
-                "a press under the right bar must not grab the handle");
-        check(!handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 370f, 60f, 2L)),
-                "a press under the top bar must not grab the handle");
-        // The handle starts a margin below the top inset, left of the right one.
-        check(handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 370f, 140f, 3L)),
-                "a press on the handle within the inset must grab it");
-        check(handle.dragging, "the grabbed handle must drag");
-        handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_CANCEL, 370f, 140f, 4L));
+        scroll.scrollTo(0, 300);
+        checkTrack("inset", scroll, 0, 800);
+
+        // The content's own inset already bounds the platform's track.
+        c.insetTop = 20;
+        c.insetBottom = 30;
+        scroll.configure(c);
+        checkTrack("inset over padded content", scroll, 40, 740);
+    }
+
+    /** Checks where insetBars maps the platform's track from..to, in viewport pixels. */
+    private static void checkTrack(String what, Scrolling.VScroll scroll, float from, float to) {
+        Canvas canvas = new Canvas();
+        check(scroll.d.insetBars(canvas) >= 0, what + ": the bar must be mapped");
+        int y = scroll.getScrollY();
+        near(what + ": top of the track", canvas.mapY(y + from) - y, 120);
+        near(what + ": bottom of the track", canvas.mapY(y + to) - y, 640);
+        near(what + ": right edge of the bar", canvas.mapX(400), 380);
+    }
+
+    private static void near(String what, float got, float want) {
+        check(Math.abs(got - want) < 0.01f, what + " = " + got + ", want " + want);
+    }
+
+    private static Scrolling.Host silentHost() {
+        return new Scrolling.Host() {
+            @Override public void scrollEvent(int kind, float x, float y, float zoom) {}
+            @Override public void scrolled(float x, float y, float zoom) {}
+            @Override public boolean dismissKeyboard() { return false; }
+            @Override public boolean onInput(float rawX, float rawY) { return false; }
+            @Override public boolean handlesTap(float rawX, float rawY) { return false; }
+        };
     }
 
     private static void check(boolean cond, String msg) {

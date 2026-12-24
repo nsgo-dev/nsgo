@@ -2847,7 +2847,6 @@ func (s *surface) delete(v *view, kept bool) {
 	delete(s.ownTexts, v.id)
 	if v.sc != nil {
 		s.clearDragHandoff(v)
-		v.releaseHandle()
 		releaseTVScroll(v)
 		for i := range v.sc.edges {
 			if ev := &v.sc.edges[i]; ev.holder != 0 {
@@ -3632,9 +3631,6 @@ func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {
 	}
 	if v.sc != nil && v.hasEdges() {
 		v.followEdges()
-	}
-	if v.sc != nil {
-		v.updateHandle()
 	}
 	v.surface.revisit()
 	v.surface.followLargeTitle(v, offset.Y)
