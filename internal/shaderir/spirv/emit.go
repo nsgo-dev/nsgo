@@ -2673,11 +2673,12 @@ func (fe *funcEmitter) emitTextureBuiltin(bf shaderir.BuiltinFunc, args []shader
 
 	switch bf {
 	case shaderir.TextureStore:
-		coordID, coordT, err := fe.emitExpr(&args[1], shaderir.Type{Main: shaderir.IVec2})
+		coordWant := storageCoordType(bind)
+		coordID, coordT, err := fe.emitExpr(&args[1], coordWant)
 		if err != nil {
 			return 0, shaderir.Type{}, err
 		}
-		coordID, err = fe.coerceLogical(coordID, coordT, shaderir.Type{Main: shaderir.IVec2})
+		coordID, err = fe.coerceLogical(coordID, coordT, coordWant)
 		if err != nil {
 			return 0, shaderir.Type{}, err
 		}
@@ -2701,11 +2702,12 @@ func (fe *funcEmitter) emitTextureBuiltin(bf shaderir.BuiltinFunc, args []shader
 
 	case shaderir.TextureLoad:
 		if bind.Kind == shaderir.BindingStorageTexture {
-			coordID, coordT, err := fe.emitExpr(&args[1], shaderir.Type{Main: shaderir.IVec2})
+			coordWant := storageCoordType(bind)
+			coordID, coordT, err := fe.emitExpr(&args[1], coordWant)
 			if err != nil {
 				return 0, shaderir.Type{}, err
 			}
-			coordID, err = fe.coerceLogical(coordID, coordT, shaderir.Type{Main: shaderir.IVec2})
+			coordID, err = fe.coerceLogical(coordID, coordT, coordWant)
 			if err != nil {
 				return 0, shaderir.Type{}, err
 			}
@@ -2779,6 +2781,10 @@ func (fe *funcEmitter) emitTextureBuiltin(bf shaderir.BuiltinFunc, args []shader
 		if bind.Kind == shaderir.BindingStorageTexture || bind.Type.Main == shaderir.TextureMultisampled2D {
 			resT := shaderir.Type{Main: shaderir.UVec2}
 			resSpv := fe.b.vecType(fe.b.uintType(), 2)
+			if bind.Type.Main == shaderir.TextureStorage3D {
+				resT = shaderir.Type{Main: shaderir.UVec3}
+				resSpv = fe.b.vecType(fe.b.uintType(), 3)
+			}
 			res := fe.b.allocID()
 			fe.emit(opImageQuerySize, resSpv, res, imgID)
 			return res, resT, nil
@@ -2881,4 +2887,12 @@ func (fe *funcEmitter) emitTextureBuiltin(bf shaderir.BuiltinFunc, args []shader
 	}
 
 	return 0, shaderir.Type{}, fmt.Errorf("unsupported compute texture builtin %q", strings.TrimSpace(string(bf)))
+}
+
+// storageCoordType is the integer coordinate type textureLoad and textureStore take on the storage texture binding bind.
+func storageCoordType(bind shaderir.Binding) shaderir.Type {
+	if bind.Type.Main == shaderir.TextureStorage3D {
+		return shaderir.Type{Main: shaderir.IVec3}
+	}
+	return shaderir.Type{Main: shaderir.IVec2}
 }

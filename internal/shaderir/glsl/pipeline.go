@@ -187,20 +187,10 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				hasMS = true
 			}
 		}
-		hasImage2D := false
-		hasUImage2D := false
-		hasIImage2D := false
+		images := map[string]bool{}
 		for _, b := range p.Bindings {
-			if b.Kind != shaderir.BindingStorageTexture {
-				continue
-			}
-			switch glslImageType(b.StorageFormat) {
-			case "uimage2D":
-				hasUImage2D = true
-			case "iimage2D":
-				hasIImage2D = true
-			default:
-				hasImage2D = true
+			if b.Kind == shaderir.BindingStorageTexture {
+				images[glslImageType(b)] = true
 			}
 		}
 		switch version {
@@ -223,14 +213,10 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 			if hasMS {
 				lines = append(lines, "precision highp sampler2DMS;")
 			}
-			if hasImage2D {
-				lines = append(lines, "precision highp image2D;")
-			}
-			if hasUImage2D {
-				lines = append(lines, "precision highp uimage2D;")
-			}
-			if hasIImage2D {
-				lines = append(lines, "precision highp iimage2D;")
+			for _, img := range []string{"image2D", "uimage2D", "iimage2D", "image3D", "uimage3D", "iimage3D"} {
+				if images[img] {
+					lines = append(lines, fmt.Sprintf("precision highp %s;", img))
+				}
 			}
 			lines = append(lines, "")
 		case GLSLVersion430:
@@ -266,7 +252,7 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 				lines = append(lines, "};")
 			case shaderir.BindingStorageTexture:
 				qual := glslImageAccess(b.StorageAccess)
-				imgTyp := glslImageType(b.StorageFormat)
+				imgTyp := glslImageType(b)
 				lines = append(lines, fmt.Sprintf("layout(%s, binding = %d) %suniform %s B%d;", b.StorageFormat.GLSLName(), slot, qual, imgTyp, i))
 			}
 		}
@@ -437,15 +423,28 @@ func glslImageAccess(a shaderir.StorageAccess) string {
 	}
 }
 
-func glslImageType(f shaderir.StorageTextureFormat) string {
-	switch f {
-	case shaderir.StorageFormatR32Uint:
-		return "uimage2D"
-	case shaderir.StorageFormatR32Sint:
-		return "iimage2D"
-	default:
-		return "image2D"
+// glslImageType is the GLSL image type of the storage texture binding b.
+func glslImageType(b shaderir.Binding) string {
+	dim := "2D"
+	if b.Type.Main == shaderir.TextureStorage3D {
+		dim = "3D"
 	}
+	switch b.StorageFormat {
+	case shaderir.StorageFormatR32Uint:
+		return "uimage" + dim
+	case shaderir.StorageFormatR32Sint:
+		return "iimage" + dim
+	default:
+		return "image" + dim
+	}
+}
+
+// storageCoordType is the integer vector type of the coordinates of the storage texture binding texIdx.
+func (w *pipeWriter) storageCoordType(texIdx int) string {
+	if texIdx >= 0 && texIdx < len(w.p.Bindings) && w.p.Bindings[texIdx].Type.Main == shaderir.TextureStorage3D {
+		return "ivec3"
+	}
+	return "ivec2"
 }
 
 type pipeWriter struct {
@@ -1245,7 +1244,7 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		case shaderir.TextureLoad:
 			texIdx := e.Exprs[1].Index
 			if texIdx >= 0 && texIdx < len(w.p.Bindings) && w.p.Bindings[texIdx].Kind == shaderir.BindingStorageTexture {
-				return fmt.Sprintf("imageLoad(B%d, ivec2(%s))", texIdx, w.emitExpr(e.Exprs[2], stage))
+				return fmt.Sprintf("imageLoad(B%d, %s(%s))", texIdx, w.storageCoordType(texIdx), w.emitExpr(e.Exprs[2], stage))
 			}
 			comb := w.registerSamplerPair(texIdx, -1, false)
 			if w.texType(texIdx) == shaderir.Texture2DArray && len(e.Exprs) >= 5 {
@@ -1261,6 +1260,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 		case shaderir.TextureDimensions:
 			texIdx := e.Exprs[1].Index
 			if texIdx >= 0 && texIdx < len(w.p.Bindings) && w.p.Bindings[texIdx].Kind == shaderir.BindingStorageTexture {
+				if w.p.Bindings[texIdx].Type.Main == shaderir.TextureStorage3D {
+					return fmt.Sprintf("uvec3(imageSize(B%d))", texIdx)
+				}
 				return fmt.Sprintf("uvec2(imageSize(B%d))", texIdx)
 			}
 			comb := w.registerSamplerPair(texIdx, -1, false)
@@ -1279,7 +1281,7 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, stage string) string {
 				return fmt.Sprintf("uvec2(textureSize(%s, %s))", comb, lod)
 			}
 		case shaderir.TextureStore:
-			return fmt.Sprintf("imageStore(%s, ivec2(%s), %s)", w.emitExpr(e.Exprs[1], stage), w.emitExpr(e.Exprs[2], stage), w.emitExpr(e.Exprs[3], stage))
+			return fmt.Sprintf("imageStore(%s, %s(%s), %s)", w.emitExpr(e.Exprs[1], stage), w.storageCoordType(e.Exprs[1].Index), w.emitExpr(e.Exprs[2], stage), w.emitExpr(e.Exprs[3], stage))
 		case shaderir.ArrayLength:
 			return fmt.Sprintf("uint((%s).length())", w.emitExpr(e.Exprs[1], stage))
 		case shaderir.WorkgroupBarrier:

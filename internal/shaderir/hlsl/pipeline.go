@@ -57,6 +57,7 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		needStructCtor:       map[string]bool{},
 		bindingReg:           make([]uint32, len(p.Bindings)),
 		usesDimStorage:       map[string]bool{},
+		usesDimStorage3D:     map[string]bool{},
 		lenHelpers:           map[int]bool{},
 		storageHelpers:       map[storageHelperKey]string{},
 		rawBindings:          rawBindings,
@@ -173,7 +174,11 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 		case shaderir.BindingTexture:
 			header = append(header, fmt.Sprintf("%s B%d : register(t%d);", w.typeStr(b.Type), i, reg))
 		case shaderir.BindingStorageTexture:
-			header = append(header, fmt.Sprintf("RWTexture2D<%s> B%d : register(u%d);", hlslStorageTexelType(b.StorageFormat), i, reg))
+			rw := "RWTexture2D"
+			if b.Type.Main == shaderir.TextureStorage3D {
+				rw = "RWTexture3D"
+			}
+			header = append(header, fmt.Sprintf("%s<%s> B%d : register(u%d);", rw, hlslStorageTexelType(b.StorageFormat), i, reg))
 		case shaderir.BindingSampler:
 			samp := "SamplerState"
 			if b.Type.Main == shaderir.SamplerComparison {
@@ -208,6 +213,9 @@ func CompilePipeline(p *shaderir.Program) (PipelineSource, error) {
 	for _, elem := range []string{"float4", "float", "uint", "int"} {
 		if w.usesDimStorage[elem] {
 			header = append(header, fmt.Sprintf("uint2 __dimStorage2D_%s(RWTexture2D<%s> t) { uint __w = 0u, __h = 0u; t.GetDimensions(__w, __h); return uint2(__w, __h); }", elem, elem))
+		}
+		if w.usesDimStorage3D[elem] {
+			header = append(header, fmt.Sprintf("uint3 __dimStorage3D_%s(RWTexture3D<%s> t) { uint __w = 0u, __h = 0u, __d = 0u; t.GetDimensions(__w, __h, __d); return uint3(__w, __h, __d); }", elem, elem))
 		}
 	}
 	for i := range p.Bindings {
@@ -326,6 +334,7 @@ type pipeWriter struct {
 	usesDim3Helper       bool
 	usesDim2MSHelper     bool
 	usesDimStorage       map[string]bool
+	usesDimStorage3D     map[string]bool
 	lenHelpers           map[int]bool
 	rawBindings          []bool
 	storageHelpers       map[storageHelperKey]string
@@ -1393,6 +1402,10 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 		case shaderir.TextureDimensions:
 			if e.Exprs[1].Type == shaderir.BindingVariable && e.Exprs[1].Index >= 0 && e.Exprs[1].Index < len(w.p.Bindings) && w.p.Bindings[e.Exprs[1].Index].Kind == shaderir.BindingStorageTexture {
 				elem := hlslStorageTexelType(w.p.Bindings[e.Exprs[1].Index].StorageFormat)
+				if texKind == shaderir.TextureStorage3D {
+					w.usesDimStorage3D[elem] = true
+					return fmt.Sprintf("__dimStorage3D_%s(%s)", elem, args[0])
+				}
 				w.usesDimStorage[elem] = true
 				return fmt.Sprintf("__dimStorage2D_%s(%s)", elem, args[0])
 			}

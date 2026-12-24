@@ -63,7 +63,11 @@ func CompilePipeline(p *shaderir.Program) (string, error) {
 		case shaderir.BindingStorageBufferReadWrite:
 			out = append(out, fmt.Sprintf("@group(%d) @binding(%d) var<storage, read_write> B%d: %s;", b.Group, b.Binding, i, w.typeStr(b.Type)))
 		case shaderir.BindingStorageTexture:
-			out = append(out, fmt.Sprintf("@group(%d) @binding(%d) var B%d: texture_storage_2d<%s, %s>;", b.Group, b.Binding, i, b.StorageFormat.WGSLName(), b.StorageAccess.WGSLName()))
+			dim := "2d"
+			if b.Type.Main == shaderir.TextureStorage3D {
+				dim = "3d"
+			}
+			out = append(out, fmt.Sprintf("@group(%d) @binding(%d) var B%d: texture_storage_%s<%s, %s>;", b.Group, b.Binding, i, dim, b.StorageFormat.WGSLName(), b.StorageAccess.WGSLName()))
 		case shaderir.BindingTexture, shaderir.BindingSampler:
 			out = append(out, fmt.Sprintf("@group(%d) @binding(%d) var B%d: %s;", b.Group, b.Binding, i, w.typeStr(b.Type)))
 		}

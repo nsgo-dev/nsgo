@@ -2308,9 +2308,6 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 		if desc.Format.IsCompressed() {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: "3D textures do not support compressed formats"}
 		}
-		if desc.Usage&TextureStorageBinding != 0 {
-			return nil, Error{Code: ErrInvalidDescriptor, Message: "3D storage textures are not supported"}
-		}
 		if desc.Width > d.limits.MaxTextureDimension3D || desc.Height > d.limits.MaxTextureDimension3D || desc.Depth > d.limits.MaxTextureDimension3D {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("3D texture %dx%dx%d exceeds limit %d", desc.Width, desc.Height, desc.Depth, d.limits.MaxTextureDimension3D)}
 		}

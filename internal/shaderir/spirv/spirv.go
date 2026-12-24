@@ -397,7 +397,7 @@ func (b *builder) declareBindings() error {
 			}
 
 		case shaderir.BindingStorageTexture:
-			imgType := b.storageImageType(bind.StorageFormat)
+			imgType := b.storageImageType(bind)
 			ptrID := b.ptrType(storageClassUniformConstant, imgType)
 			varID := b.allocID()
 			emitOp(&b.typesGlobals, opVariable, ptrID, varID, storageClassUniformConstant)

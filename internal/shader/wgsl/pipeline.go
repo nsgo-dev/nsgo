@@ -311,7 +311,7 @@ func compilePipelineModule(m *module, src string) *PipelineProgram {
 			switch t.k {
 			case kTexture2D, kTexture3D, kTextureCube, kTexture2DArray, kTextureDepth2D, kTextureMultisampled2D:
 				kind = shaderir.BindingTexture
-			case kTextureStorage2D:
+			case kTextureStorage2D, kTextureStorage3D:
 				kind = shaderir.BindingStorageTexture
 				storageFmt = t.storageFmt
 				storageAcc = t.storageAccess
@@ -1239,16 +1239,17 @@ func (c *checker) pipelineTextureBuiltin(name string, x *callExpr, out *[]shader
 			fail(x.args[0].at(), "textureLoad does not take texture_cube<f32>")
 		}
 		args := []shaderir.Expr{c.ir(tex)}
-		if tex.t.k == kTextureStorage2D {
+		if isStorageTexture(tex.t) {
 			if len(x.args) != 2 {
 				fail(x.at(), "textureLoad on %s takes 2 arguments (texture, coords)", tex.t)
 			}
 			if tex.t.storageAccess == shaderir.StorageAccessWrite {
 				fail(x.args[0].at(), "textureLoad requires a read or read_write storage texture")
 			}
+			n := storageTextureCoords(tex.t)
 			coord := c.concrete(c.expr(x.args[1], out), x.args[1].at())
-			if coord.t.k != kVec || coord.t.n != 2 || !isInt(coord.t.elem) {
-				fail(x.args[1].at(), "textureLoad coordinates must be vec2<i32> or vec2<u32>, not %s", coord.t)
+			if coord.t.k != kVec || coord.t.n != n || !isInt(coord.t.elem) {
+				fail(x.args[1].at(), "textureLoad coordinates on %s must be vec%d<i32> or vec%d<u32>, not %s", tex.t, n, n, coord.t)
 			}
 			retT := storageTexelVecType(tex.t.storageFmt)
 			args = append(args, c.ir(coord))
@@ -1290,7 +1291,7 @@ func (c *checker) pipelineTextureBuiltin(name string, x *callExpr, out *[]shader
 			fail(x.at(), "textureDimensions takes 1 or 2 arguments")
 		}
 		tex := c.expr(x.args[0], out)
-		if len(x.args) == 2 && (tex.t.k == kTextureStorage2D || tex.t.k == kTextureMultisampled2D) {
+		if len(x.args) == 2 && (isStorageTexture(tex.t) || tex.t.k == kTextureMultisampled2D) {
 			fail(x.at(), "textureDimensions on %s takes 1 argument", tex.t)
 		}
 		args := []shaderir.Expr{c.ir(tex)}
@@ -1298,7 +1299,7 @@ func (c *checker) pipelineTextureBuiltin(name string, x *callExpr, out *[]shader
 			args = append(args, checkLayer(x.args[1]))
 		}
 		retT := vec(kU32, 2)
-		if tex.t.k == kTexture3D {
+		if tex.t.k == kTexture3D || tex.t.k == kTextureStorage3D {
 			retT = vec(kU32, 3)
 		}
 		return value{t: retT, e: builtinCall(shaderir.TextureDimensions, retT, args...)}, true
@@ -1307,15 +1308,16 @@ func (c *checker) pipelineTextureBuiltin(name string, x *callExpr, out *[]shader
 			fail(x.at(), "textureStore takes 3 arguments (texture, coords, value)")
 		}
 		tex := c.expr(x.args[0], out)
-		if tex.t.k != kTextureStorage2D {
+		if !isStorageTexture(tex.t) {
 			fail(x.args[0].at(), "textureStore requires a storage texture, not %s", tex.t)
 		}
 		if tex.t.storageAccess == shaderir.StorageAccessRead {
 			fail(x.args[0].at(), "textureStore requires a write or read_write storage texture")
 		}
+		n := storageTextureCoords(tex.t)
 		coord := c.concrete(c.expr(x.args[1], out), x.args[1].at())
-		if coord.t.k != kVec || coord.t.n != 2 || !isInt(coord.t.elem) {
-			fail(x.args[1].at(), "textureStore coords must be vec2<i32> or vec2<u32>, not %s", coord.t)
+		if coord.t.k != kVec || coord.t.n != n || !isInt(coord.t.elem) {
+			fail(x.args[1].at(), "textureStore coords on %s must be vec%d<i32> or vec%d<u32>, not %s", tex.t, n, n, coord.t)
 		}
 		val := c.convert(c.expr(x.args[2], out), storageTexelVecType(tex.t.storageFmt), x.args[2].at())
 		return value{t: tNone, e: builtinCall(shaderir.TextureStore, tNone, c.ir(tex), c.ir(coord), c.ir(val))}, true

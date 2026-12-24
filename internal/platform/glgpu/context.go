@@ -1179,8 +1179,10 @@ func (c *glGPUContext) createTexture(id driver.GPUID, desc *driver.GPUTextureDes
 	}
 	compressed := desc.Format.IsCompressed()
 	if desc.Usage&driver.GPUTextureStorage != 0 && !compressed && desc.Dimension == driver.GPUDim2D && c.compute != nil {
-		// OpenGL ES 3.1 requires immutable-format textures (glTexStorage2D) for glBindImageTexture.
+		// OpenGL ES 3.1 requires immutable-format textures (glTexStorage2D / glTexStorage3D) for glBindImageTexture.
 		c.compute.TexStorage2D(gpuGLTexture2D, int32(mipLevels), uint32(internalFmt), int32(desc.Width), int32(desc.Height))
+	} else if desc.Usage&driver.GPUTextureStorage != 0 && !compressed && desc.Dimension == driver.GPUDim3D && c.compute != nil {
+		c.compute.TexStorage3D(gpuGLTexture3D, int32(mipLevels), uint32(internalFmt), int32(desc.Width), int32(desc.Height), int32(depth))
 	} else {
 		for level := range mipLevels {
 			w := max(desc.Width>>level, 1)

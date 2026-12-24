@@ -674,6 +674,12 @@ func (n *d3d11NativeOps) CreateTexture(desc driver.GPUTextureDesc, td d3d11Textu
 				return nil, uint32(hr), hresultError("d3d11: CreateRenderTargetView 3D", hr)
 			}
 		}
+		if uav3 := d3dTexture3DUAVDescriptor(desc); uav3.format != dxgiFmtUnknown && td3.bindFlags&d3d11BindUnorderedAccess != 0 {
+			if hr := g.d3d.call(d3dCreateUnorderedAccessView, h.tex.ptr(), uintptr(unsafe.Pointer(&uav3)), uintptr(unsafe.Pointer(&h.uav))); failed(hr) {
+				h.Release()
+				return nil, uint32(hr), hresultError("d3d11: CreateUnorderedAccessView 3D", hr)
+			}
+		}
 		return h, 0, nil
 	}
 	if hr := g.d3d.call(d3dCreateTexture2D, uintptr(unsafe.Pointer(&td)), 0, uintptr(unsafe.Pointer(&h.tex))); failed(hr) {

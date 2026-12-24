@@ -131,6 +131,7 @@ var (
 	glMemoryBarrier                   func(barriers uint32)
 	glBindImageTexture                func(unit, texture uint32, level int32, layered uint8, layer int32, access, format uint32)
 	glTexStorage2D                    func(target uint32, levels int32, internalFormat uint32, width, height int32)
+	glTexStorage3D                    func(target uint32, levels int32, internalFormat uint32, width, height, depth int32)
 	glMapBufferRange                  func(target uint32, offset, length int, access uint32) uintptr
 	glUnmapBuffer                     func(target uint32) uint8
 	glGetIntegeri_v                   func(target, index uint32, data *int32)
@@ -282,6 +283,7 @@ func loadGPUFuncs() bool {
 			opt(&glMemoryBarrier, "glMemoryBarrier")
 			opt(&glBindImageTexture, "glBindImageTexture")
 			opt(&glTexStorage2D, "glTexStorage2D")
+			opt(&glTexStorage3D, "glTexStorage3D")
 			opt(&glMapBufferRange, "glMapBufferRange")
 			opt(&glUnmapBuffer, "glUnmapBuffer")
 			opt(&glGetIntegeri_v, "glGetIntegeri_v")
@@ -765,7 +767,7 @@ func (e epoxyGL) GetProgramBinary(prog uint32) (uint32, []byte, bool) {
 
 func (e epoxyGL) SupportsCompute() bool {
 	if glDispatchCompute == nil || glDispatchComputeIndirect == nil || glMemoryBarrier == nil ||
-		glBindImageTexture == nil || glTexStorage2D == nil || glMapBufferRange == nil ||
+		glBindImageTexture == nil || glTexStorage2D == nil || glTexStorage3D == nil || glMapBufferRange == nil ||
 		glUnmapBuffer == nil || glGetIntegeri_v == nil || glGetInteger64v == nil {
 		return false
 	}
@@ -793,6 +795,9 @@ func (e epoxyGL) BindImageTexture(unit, texture uint32, level int32, layered boo
 }
 func (e epoxyGL) TexStorage2D(target uint32, levels int32, internalFormat uint32, width, height int32) {
 	glTexStorage2D(target, levels, internalFormat, width, height)
+}
+func (e epoxyGL) TexStorage3D(target uint32, levels int32, internalFormat uint32, width, height, depth int32) {
+	glTexStorage3D(target, levels, internalFormat, width, height, depth)
 }
 func (e epoxyGL) MapBufferRangeRead(target uint32, offset, length int) ([]byte, bool) {
 	if glMapBufferRange == nil || glUnmapBuffer == nil || length <= 0 {

@@ -793,6 +793,24 @@ func d3dTexture2DUAVDescriptor(desc driver.GPUTextureDesc, td d3d11Texture2DDesc
 	}
 }
 
+// d3dTexture3DUAVDescriptor builds a D3D11_UNORDERED_ACCESS_VIEW_DESC covering every depth slice of mip 0 of a Dim3D storage texture.
+func d3dTexture3DUAVDescriptor(desc driver.GPUTextureDesc) d3d11UAVDesc {
+	if desc.Usage&driver.GPUTextureStorage == 0 {
+		return d3d11UAVDesc{}
+	}
+	texFmt, _, _, _ := d3dTextureFormats(desc.Format, false)
+	if texFmt == dxgiFmtUnknown {
+		return d3d11UAVDesc{}
+	}
+	return d3d11UAVDesc{
+		format:        texFmt,
+		viewDimension: d3d11UAVDimTexture3D,
+		u0:            0,                  // MipSlice
+		u1:            0,                  // FirstWSlice
+		u2:            max(desc.Depth, 1), // WSize
+	}
+}
+
 // d3dTexture3DDescriptor builds D3D11_TEXTURE3D_DESC plus optional SRV and RTV view descriptors for a Dim3D texture.
 func d3dTexture3DDescriptor(desc driver.GPUTextureDesc) (d3d11Texture3DDesc, d3d11SRVDesc, d3d11RTVDesc) {
 	mipLevels := max(desc.MipLevels, 1)
@@ -805,6 +823,9 @@ func d3dTexture3DDescriptor(desc driver.GPUTextureDesc) (d3d11Texture3DDesc, d3d
 	}
 	if desc.Usage&driver.GPUTextureRenderAttachment != 0 {
 		bindFlags |= d3d11BindRenderTarget
+	}
+	if desc.Usage&driver.GPUTextureStorage != 0 {
+		bindFlags |= d3d11BindUnorderedAccess
 	}
 	td := d3d11Texture3DDesc{
 		width:     max(desc.Width, 1),
@@ -2311,6 +2332,9 @@ func (c *d3dGPUController) execCreateOrWrite(op driver.GPUResourceOp) bool {
 		}
 		td, srv, rtv, dsv := d3dTexture2DDescriptor(*op.Texture)
 		uav := d3dTexture2DUAVDescriptor(*op.Texture, td)
+		if op.Texture.Dimension == driver.GPUDim3D {
+			uav = d3dTexture3DUAVDescriptor(*op.Texture)
+		}
 		handle, hr, err := c.ops.CreateTexture(*op.Texture, td, srv, rtv, dsv)
 		if err != nil {
 			if c.checkDeviceLost(hr, err.Error()) {

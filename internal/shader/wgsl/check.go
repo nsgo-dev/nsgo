@@ -762,17 +762,17 @@ func (c *checker) resolveType(t *typeExpr) ty {
 			fail(t.pos, "a shader takes no %s", t.name)
 		}
 		return ty{k: kTextureMultisampled2D}
-	case "texture_storage_2d":
+	case "texture_storage_2d", "texture_storage_3d":
 		if !c.pipeline {
 			fail(t.pos, "a shader takes no %s", t.name)
 		}
 		if len(t.args) != 2 {
-			fail(t.pos, "texture_storage_2d takes format and access mode template arguments")
+			fail(t.pos, "%s takes format and access mode template arguments", t.name)
 		}
 		fmtArg, ok1 := t.args[0].(*typeExpr)
 		accArg, ok2 := t.args[1].(*typeExpr)
 		if !ok1 || !ok2 {
-			fail(t.pos, "texture_storage_2d takes texel format and access mode names")
+			fail(t.pos, "%s takes texel format and access mode names", t.name)
 		}
 		sf, ok := parseStorageTextureFormat(fmtArg.name)
 		if !ok {
@@ -782,7 +782,11 @@ func (c *checker) resolveType(t *typeExpr) ty {
 		if !ok {
 			fail(accArg.pos, "unsupported storage texture access mode %s", accArg.name)
 		}
-		return ty{k: kTextureStorage2D, storageFmt: sf, storageAccess: sa}
+		k := kTextureStorage2D
+		if t.name == "texture_storage_3d" {
+			k = kTextureStorage3D
+		}
+		return ty{k: k, storageFmt: sf, storageAccess: sa}
 	}
 	if shape, ok := matShapes[t.name]; ok {
 		if !strings.HasSuffix(t.name, "f") {

@@ -1646,6 +1646,23 @@ func TestD3D11ComputeFeatureLevelLimitsAndDescriptors(t *testing.T) {
 	if uav != (d3d11UAVDesc{format: dxgiFmtR8G8B8A8Unorm, viewDimension: d3d11UAVDimTexture2D, u0: 0}) {
 		t.Fatalf("storage tex uav = %+v", uav)
 	}
+
+	// A Dim3D storage texture sets D3D11_BIND_UNORDERED_ACCESS and builds a Texture3D UAV over every depth slice (#5317).
+	vol := driver.GPUTextureDesc{
+		Dimension: driver.GPUDim3D,
+		Width:     16,
+		Height:    16,
+		Depth:     8,
+		Format:    driver.GPUFormatRGBA16Float,
+		Usage:     driver.GPUTextureStorage | driver.GPUTextureSampled,
+	}
+	td3, srv3, _ := d3dTexture3DDescriptor(vol)
+	if td3.bindFlags != (d3d11BindShaderResource|d3d11BindUnorderedAccess) || srv3.viewDimension != d3d11SRVDimTexture3D {
+		t.Fatalf("3D storage tex td=%+v srv=%+v", td3, srv3)
+	}
+	if uav3 := d3dTexture3DUAVDescriptor(vol); uav3 != (d3d11UAVDesc{format: dxgiFmtR16G16B16A16Float, viewDimension: d3d11UAVDimTexture3D, u2: 8}) {
+		t.Fatalf("3D storage tex uav = %+v", uav3)
+	}
 }
 
 func TestD3D11ComputeWorkgroupLimitValidation(t *testing.T) {

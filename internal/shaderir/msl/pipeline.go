@@ -479,6 +479,8 @@ func (w *pipeWriter) typeStr(t shaderir.Type) string {
 		return "texture2d_ms<float>"
 	case shaderir.TextureStorage2D:
 		return "texture2d<float, access::write>"
+	case shaderir.TextureStorage3D:
+		return "texture3d<float, access::write>"
 	case shaderir.Sampler, shaderir.SamplerComparison:
 		return "sampler"
 	case shaderir.AccelerationStructure:
@@ -506,6 +508,14 @@ func mslStorageAccess(a shaderir.StorageAccess) string {
 	default:
 		return "access::write"
 	}
+}
+
+// mslStorageTextureType is the Metal texture type of the storage texture binding b.
+func mslStorageTextureType(b shaderir.Binding) string {
+	if b.Type.Main == shaderir.TextureStorage3D {
+		return "texture3d"
+	}
+	return "texture2d"
 }
 
 func mslStorageTexelType(f shaderir.StorageTextureFormat) string {
@@ -537,7 +547,7 @@ func (w *pipeWriter) bindingParam(i int, b shaderir.Binding) string {
 	case shaderir.BindingTexture:
 		return fmt.Sprintf("%s B%d [[texture(%d)]]", w.typeStr(b.Type), i, slot)
 	case shaderir.BindingStorageTexture:
-		return fmt.Sprintf("texture2d<%s, %s> B%d [[texture(%d)]]", mslStorageTexelType(b.StorageFormat), mslStorageAccess(b.StorageAccess), i, slot)
+		return fmt.Sprintf("%s<%s, %s> B%d [[texture(%d)]]", mslStorageTextureType(b), mslStorageTexelType(b.StorageFormat), mslStorageAccess(b.StorageAccess), i, slot)
 	case shaderir.BindingSampler:
 		return fmt.Sprintf("sampler B%d [[sampler(%d)]]", i, slot)
 	case shaderir.BindingAccelerationStructure:
@@ -568,7 +578,7 @@ func (w *pipeWriter) helperBindingParams() ([]string, []string) {
 		case shaderir.BindingTexture:
 			params = append(params, fmt.Sprintf("%s B%d", w.typeStr(b.Type), i))
 		case shaderir.BindingStorageTexture:
-			params = append(params, fmt.Sprintf("texture2d<%s, %s> B%d", mslStorageTexelType(b.StorageFormat), mslStorageAccess(b.StorageAccess), i))
+			params = append(params, fmt.Sprintf("%s<%s, %s> B%d", mslStorageTextureType(b), mslStorageTexelType(b.StorageFormat), mslStorageAccess(b.StorageAccess), i))
 		case shaderir.BindingSampler:
 			params = append(params, fmt.Sprintf("sampler B%d", i))
 		case shaderir.BindingAccelerationStructure:
@@ -1362,6 +1372,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			return fmt.Sprintf("%s.sample_compare(%s, %s, %s, level(0))", args[0], args[1], args[2], args[3])
 		case shaderir.TextureLoad:
 			if e.Exprs[1].Type == shaderir.BindingVariable && e.Exprs[1].Index >= 0 && e.Exprs[1].Index < len(w.p.Bindings) && w.p.Bindings[e.Exprs[1].Index].Kind == shaderir.BindingStorageTexture {
+				if texKind == shaderir.TextureStorage3D {
+					return fmt.Sprintf("%s.read(uint3(%s))", args[0], args[1])
+				}
 				return fmt.Sprintf("%s.read(uint2(%s))", args[0], args[1])
 			}
 			if texKind == shaderir.Texture2DArray && len(args) >= 4 {
@@ -1372,6 +1385,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			}
 			return fmt.Sprintf("%s.read(uint2(%s), uint(%s))", args[0], args[1], args[2])
 		case shaderir.TextureDimensions:
+			if texKind == shaderir.TextureStorage3D {
+				return fmt.Sprintf("uint3(%s.get_width(), %s.get_height(), %s.get_depth())", args[0], args[0], args[0])
+			}
 			if texKind == shaderir.Texture3D {
 				if len(args) >= 2 {
 					return fmt.Sprintf("uint3(%s.get_width(uint(%s)), %s.get_height(uint(%s)), %s.get_depth(uint(%s)))", args[0], args[1], args[0], args[1], args[0], args[1])
@@ -1383,6 +1399,9 @@ func (w *pipeWriter) emitExpr(e shaderir.Expr, env *blockEnv) string {
 			}
 			return fmt.Sprintf("uint2(%s.get_width(), %s.get_height())", args[0], args[0])
 		case shaderir.TextureStore:
+			if texKind == shaderir.TextureStorage3D {
+				return fmt.Sprintf("%s.write(%s, uint3(%s))", args[0], args[2], args[1])
+			}
 			return fmt.Sprintf("%s.write(%s, uint2(%s))", args[0], args[2], args[1])
 		case shaderir.ArrayLength:
 			if len(e.Exprs) > 1 {

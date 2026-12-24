@@ -110,6 +110,8 @@ func (t Type) String() string {
 		return "texturemultisampled2d"
 	case TextureStorage2D:
 		return "texturestorage2d"
+	case TextureStorage3D:
+		return "texturestorage3d"
 	case Sampler:
 		return "sampler"
 	case SamplerComparison:
@@ -389,7 +391,7 @@ func (t Type) MatrixSize() int {
 
 func (t Type) IsTexture() bool {
 	switch t.Main {
-	case Texture, Texture2D, Texture3D, TextureCube, Texture2DArray, TextureDepth2D, TextureMultisampled2D, TextureStorage2D:
+	case Texture, Texture2D, Texture3D, TextureCube, Texture2DArray, TextureDepth2D, TextureMultisampled2D, TextureStorage2D, TextureStorage3D:
 		return true
 	}
 	return false
@@ -531,6 +533,8 @@ const (
 	// (WGSL ray_query), which only a function's var holds.
 	AccelerationStructure
 	RayQuery
+	// TextureStorage3D is a texture_storage_3d binding, appended so encoded IR keeps the values above.
+	TextureStorage3D
 )
 
 func descendantLocalVars(block, target *Block) ([]Type, bool) {

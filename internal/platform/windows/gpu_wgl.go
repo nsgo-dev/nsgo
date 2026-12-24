@@ -270,6 +270,7 @@ type wglGL struct {
 	memoryBarrier           uintptr
 	bindImageTexture        uintptr
 	texStorage2D            uintptr
+	texStorage3D            uintptr
 	mapBufferRange          uintptr
 	unmapBuffer             uintptr
 	getIntegeri_v           uintptr
@@ -421,6 +422,7 @@ func loadWGLProcs() (*wglGL, error) {
 	req(&g.memoryBarrier, "glMemoryBarrier")
 	req(&g.bindImageTexture, "glBindImageTexture")
 	req(&g.texStorage2D, "glTexStorage2D")
+	req(&g.texStorage3D, "glTexStorage3D")
 	req(&g.mapBufferRange, "glMapBufferRange")
 	req(&g.unmapBuffer, "glUnmapBuffer")
 	req(&g.getIntegeri_v, "glGetIntegeri_v")
@@ -884,7 +886,7 @@ func (g *wglGL) GetProgramBinary(prog uint32) (uint32, []byte, bool) {
 
 func (g *wglGL) SupportsCompute() bool {
 	if g.dispatchCompute == 0 || g.dispatchComputeIndirect == 0 || g.memoryBarrier == 0 ||
-		g.bindImageTexture == 0 || g.texStorage2D == 0 || g.mapBufferRange == 0 ||
+		g.bindImageTexture == 0 || g.texStorage2D == 0 || g.texStorage3D == 0 || g.mapBufferRange == 0 ||
 		g.unmapBuffer == 0 || g.getIntegeri_v == 0 || g.getInteger64v == 0 {
 		return false
 	}
@@ -907,6 +909,9 @@ func (g *wglGL) BindImageTexture(unit, texture uint32, level int32, layered bool
 }
 func (g *wglGL) TexStorage2D(target uint32, levels int32, internalFormat uint32, width, height int32) {
 	syscall.SyscallN(g.texStorage2D, uintptr(target), uintptr(levels), uintptr(internalFormat), uintptr(width), uintptr(height))
+}
+func (g *wglGL) TexStorage3D(target uint32, levels int32, internalFormat uint32, width, height, depth int32) {
+	syscall.SyscallN(g.texStorage3D, uintptr(target), uintptr(levels), uintptr(internalFormat), uintptr(width), uintptr(height), uintptr(depth))
 }
 func (g *wglGL) MapBufferRangeRead(target uint32, offset, length int) ([]byte, bool) {
 	if g.mapBufferRange == 0 || g.unmapBuffer == 0 || length <= 0 {

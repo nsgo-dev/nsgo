@@ -171,9 +171,10 @@ func (b *builder) sampledImageType(imgTypeID uint32) uint32 {
 	return id
 }
 
-func (b *builder) storageImageType(format shaderir.StorageTextureFormat) uint32 {
+// storageImageType is the image type of the storage texture binding bind: 2D, or 3D for texture_storage_3d.
+func (b *builder) storageImageType(bind shaderir.Binding) uint32 {
 	var st, spvFmt uint32
-	switch format {
+	switch bind.StorageFormat {
 	case shaderir.StorageFormatRGBA8Unorm:
 		st, spvFmt = b.floatType(), imgFmtRgba8
 	case shaderir.StorageFormatRGBA16Float:
@@ -189,9 +190,13 @@ func (b *builder) storageImageType(format shaderir.StorageTextureFormat) uint32 
 	default:
 		st, spvFmt = b.floatType(), imgFmtRgba8
 	}
+	dim := dim2D
+	if bind.Type.Main == shaderir.TextureStorage3D {
+		dim = dim3D
+	}
 	return b.imageType(imageTypeKey{
 		sampledType: st,
-		dim:         dim2D,
+		dim:         dim,
 		depth:       0,
 		arrayed:     0,
 		ms:          0,

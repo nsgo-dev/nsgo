@@ -29,6 +29,7 @@ const (
 	kTextureDepth2D
 	kTextureMultisampled2D
 	kTextureStorage2D
+	kTextureStorage3D
 	kSampler
 	kSamplerComparison
 	kAtomic
@@ -135,9 +136,20 @@ func (t ty) equal(u ty) bool {
 	return true
 }
 
+// isStorageTexture reports whether t is a texture_storage_2d or texture_storage_3d.
+func isStorageTexture(t ty) bool { return t.k == kTextureStorage2D || t.k == kTextureStorage3D }
+
+// storageTextureCoords is the number of integer coordinates textureLoad and textureStore take on the storage texture t.
+func storageTextureCoords(t ty) int {
+	if t.k == kTextureStorage3D {
+		return 3
+	}
+	return 2
+}
+
 func isHandleType(t ty) bool {
 	switch t.k {
-	case kTexture2D, kTexture3D, kTextureCube, kTexture2DArray, kTextureDepth2D, kTextureMultisampled2D, kTextureStorage2D, kSampler, kSamplerComparison, kAccelerationStructure:
+	case kTexture2D, kTexture3D, kTextureCube, kTexture2DArray, kTextureDepth2D, kTextureMultisampled2D, kTextureStorage2D, kTextureStorage3D, kSampler, kSamplerComparison, kAccelerationStructure:
 		return true
 	}
 	return false
@@ -273,6 +285,8 @@ func (t ty) String() string {
 		return "texture_multisampled_2d<f32>"
 	case kTextureStorage2D:
 		return fmt.Sprintf("texture_storage_2d<%s, %s>", t.storageFmt.WGSLName(), t.storageAccess.WGSLName())
+	case kTextureStorage3D:
+		return fmt.Sprintf("texture_storage_3d<%s, %s>", t.storageFmt.WGSLName(), t.storageAccess.WGSLName())
 	case kSampler:
 		return "sampler"
 	case kSamplerComparison:
@@ -339,6 +353,8 @@ func (t ty) ir() shaderir.Type {
 		return shaderir.Type{Main: shaderir.TextureMultisampled2D}
 	case kTextureStorage2D:
 		return shaderir.Type{Main: shaderir.TextureStorage2D}
+	case kTextureStorage3D:
+		return shaderir.Type{Main: shaderir.TextureStorage3D}
 	case kSampler:
 		return shaderir.Type{Main: shaderir.Sampler}
 	case kSamplerComparison:

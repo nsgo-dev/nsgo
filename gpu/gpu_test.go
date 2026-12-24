@@ -4116,7 +4116,6 @@ func TestTexture3DValidationAndCapability(t *testing.T) {
 		{"exceeds_limit", gpu.TextureDesc{Dimension: gpu.Dim3D, Width: 4, Height: 4, Depth: dev.Limits().MaxTextureDimension3D + 1, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureSampled}},
 		{"depth_format", gpu.TextureDesc{Dimension: gpu.Dim3D, Width: 4, Height: 4, Depth: 4, Format: gpu.FormatDepth24Plus, Usage: gpu.TextureSampled}},
 		{"compressed_format", gpu.TextureDesc{Dimension: gpu.Dim3D, Width: 4, Height: 4, Depth: 4, Format: gpu.FormatBC1RGBAUnorm, Usage: gpu.TextureSampled}},
-		{"storage_usage", gpu.TextureDesc{Dimension: gpu.Dim3D, Width: 4, Height: 4, Depth: 4, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureStorageBinding}},
 		{"depth_on_2d", gpu.TextureDesc{Dimension: gpu.Dim2D, Width: 4, Height: 4, Depth: 4, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureSampled}},
 		{"excess_mips", gpu.TextureDesc{Dimension: gpu.Dim3D, Width: 2, Height: 2, Depth: 4, MipLevels: 4, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureSampled}},
 	}

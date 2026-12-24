@@ -6472,17 +6472,22 @@ func (vm *irVM) evalTextureStore(texIdx int, coord, val irVal) {
 	if tex == nil || tex.color == nil || vm.helper() {
 		return
 	}
-	w, h := int(tex.desc.Width), int(tex.desc.Height)
-	var ix, iy int
+	w, h, d := int(tex.desc.Width), int(tex.desc.Height), 1
+	var ix, iy, iz int
 	if coord.typ.Scalar() == shaderir.Uint {
-		ix, iy = int(coord.u[0]), int(coord.u[1])
+		ix, iy, iz = int(coord.u[0]), int(coord.u[1]), int(coord.u[2])
 	} else {
-		ix, iy = int(coord.i[0]), int(coord.i[1])
+		ix, iy, iz = int(coord.i[0]), int(coord.i[1]), int(coord.i[2])
 	}
-	if ix < 0 || ix >= w || iy < 0 || iy >= h {
+	if tex.desc.Dimension == GPUDim3D {
+		d = int(max(tex.desc.Depth, 1))
+	} else {
+		iz = 0
+	}
+	if ix < 0 || ix >= w || iy < 0 || iy >= h || iz < 0 || iz >= d {
 		return
 	}
-	tex.storeTexel(iy*w+ix, quantizeColorForFormat(tex.desc.Format, [4]float32{val.f[0], val.f[1], val.f[2], val.f[3]}))
+	tex.storeTexel((iz*h+iy)*w+ix, quantizeColorForFormat(tex.desc.Format, [4]float32{val.f[0], val.f[1], val.f[2], val.f[3]}))
 }
 
 func packFloatVec(bt shaderir.BasicType, n int, args []irVal) irVal {

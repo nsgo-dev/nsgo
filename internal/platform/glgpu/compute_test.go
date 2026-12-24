@@ -22,10 +22,11 @@ type mockComputeDispatch struct {
 }
 
 type mockImageBind struct {
-	unit   uint32
-	tex    uint32
-	access uint32
-	format uint32
+	unit    uint32
+	tex     uint32
+	layered bool
+	access  uint32
+	format  uint32
 }
 
 type mockSSBOBind struct {
@@ -54,6 +55,7 @@ type mockComputeGL struct {
 	imageBinds     []mockImageBind
 	ssboBinds      []mockSSBOBind
 	texStorage2Ds  [][4]int32 // {levels, internalFmt, w, h}
+	texStorage3Ds  [][5]int32 // {levels, internalFmt, w, h, d}
 	mapReadOffsets [][2]int
 }
 
@@ -136,13 +138,18 @@ func (m *mockComputeGL) MemoryBarrier(barriers uint32) {
 }
 
 func (m *mockComputeGL) BindImageTexture(unit, texture uint32, level int32, layered bool, layer int32, access, format uint32) {
-	m.imageBinds = append(m.imageBinds, mockImageBind{unit: unit, tex: texture, access: access, format: format})
+	m.imageBinds = append(m.imageBinds, mockImageBind{unit: unit, tex: texture, layered: layered, access: access, format: format})
 	m.execLog = append(m.execLog, "bind_image")
 }
 
 func (m *mockComputeGL) TexStorage2D(target uint32, levels int32, internalFormat uint32, width, height int32) {
 	m.texStorage2Ds = append(m.texStorage2Ds, [4]int32{levels, int32(internalFormat), width, height})
 	m.execLog = append(m.execLog, "tex_storage_2d")
+}
+
+func (m *mockComputeGL) TexStorage3D(target uint32, levels int32, internalFormat uint32, width, height, depth int32) {
+	m.texStorage3Ds = append(m.texStorage3Ds, [5]int32{levels, int32(internalFormat), width, height, depth})
+	m.execLog = append(m.execLog, "tex_storage_3d")
 }
 
 func (m *mockComputeGL) MapBufferRangeRead(target uint32, offset, length int) ([]byte, bool) {
@@ -630,6 +637,78 @@ fn fs_main() -> @location(0) vec4<f32> {
 			}
 			if len(m.imageBinds) != 1 || m.imageBinds[0].unit != 0 || m.imageBinds[0].tex != ctx.textures[2].glID {
 				t.Errorf("imageBinds = %+v, want unit 0 bound to texture 2", m.imageBinds)
+			}
+		})
+	}
+}
+
+// A texture_storage_3d binding compiles to an image3D written at ivec3 coordinates, and its Dim3D texture is immutable storage bound layered so every depth slice is addressable (#5317).
+func TestGLComputeStorageTexture3D(t *testing.T) {
+	prog, err := wgsl.CompilePipeline(`
+@group(0) @binding(0) var vol: texture_storage_3d<rgba16float, write>;
+@compute @workgroup_size(4, 4, 4)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let size = textureDimensions(vol);
+	if (gid.x < size.x && gid.y < size.y && gid.z < size.z) {
+		textureStore(vol, vec3<i32>(gid), vec4<f32>(vec3<f32>(gid), 1.0));
+	}
+}
+`)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	for _, tc := range []struct {
+		name         string
+		es           bool
+		major, minor int32
+	}{
+		{"DesktopGL43", false, 4, 3},
+		{"GLES31", true, 3, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMockComputeGL(tc.es, tc.major, tc.minor)
+			ctx := newGLGPUContext(m, tc.es, 1, driver.DefaultGPULimits(), driver.GPUFeatures{})
+			_, errs := ctx.executeFrame(driver.GPUFrame{
+				Ops: []driver.GPUResourceOp{
+					{Kind: driver.GPUOpCreateTexture, ID: 1, Texture: &driver.GPUTextureDesc{Dimension: driver.GPUDim3D, Width: 8, Height: 4, Depth: 2, MipLevels: 1, Format: driver.GPUFormatRGBA16Float, Usage: driver.GPUTextureStorage | driver.GPUTextureSampled}},
+					{Kind: driver.GPUOpCreateBindGroupLayout, ID: 2, BindGroupLayout: &driver.GPUBindGroupLayoutDesc{
+						Entries: []driver.GPUBindGroupLayoutEntry{{Binding: 0, Visibility: driver.GPUStageCompute, Type: driver.GPUBindingStorageTexture}},
+					}},
+					{Kind: driver.GPUOpCreateBindGroup, ID: 3, BindGroup: &driver.GPUBindGroupDesc{Layout: 2, Entries: []driver.GPUBindGroupEntry{{Binding: 0, Texture: 1}}}},
+					{Kind: driver.GPUOpCreateComputePipeline, ID: 4, ComputePipeline: &driver.GPUComputePipelineDesc{
+						Compute: driver.GPUShaderStage{IR: prog.IR, EntryPoint: "main"},
+						Layouts: []driver.GPUID{2},
+					}},
+				},
+				Passes: []driver.GPUPass{{
+					IsCompute: true,
+					Commands: []driver.GPUCommand{
+						{Kind: driver.GPUCmdSetComputePipeline, ID: 4},
+						{Kind: driver.GPUCmdSetBindGroup, Slot: 0, ID: 3},
+						{Kind: driver.GPUCmdDispatch, U0: 2, U1: 1, U2: 1},
+					},
+				}},
+			}, 0, 16, 16)
+			if len(errs) > 0 {
+				t.Fatalf("executeFrame errors: %+v", errs)
+			}
+			if len(m.shaderSources) != 1 {
+				t.Fatalf("shader sources = %d, want 1", len(m.shaderSources))
+			}
+			src := m.shaderSources[0]
+			for _, want := range []string{"uniform image3D B0;", "imageStore(B0, ivec3(", "uvec3(imageSize(B0))"} {
+				if !strings.Contains(src, want) {
+					t.Errorf("compute shader missing %q:\n%s", want, src)
+				}
+			}
+			if tc.es && !strings.Contains(src, "precision highp image3D;") {
+				t.Errorf("GLES compute shader missing image3D precision:\n%s", src)
+			}
+			if len(m.texStorage3Ds) != 1 || m.texStorage3Ds[0] != [5]int32{1, gpuGLRGBA16F, 8, 4, 2} {
+				t.Errorf("texStorage3Ds = %v, want [[1 RGBA16F 8 4 2]]", m.texStorage3Ds)
+			}
+			if len(m.imageBinds) != 1 || !m.imageBinds[0].layered || m.imageBinds[0].access != gpuGLWriteOnly || m.imageBinds[0].format != gpuGLRGBA16F {
+				t.Errorf("imageBinds = %+v, want layered write-only RGBA16F", m.imageBinds)
 			}
 		})
 	}

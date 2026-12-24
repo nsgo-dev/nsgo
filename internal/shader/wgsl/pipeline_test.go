@@ -2426,6 +2426,24 @@ func TestStorageTextureValidationErrors(t *testing.T) {
 }`,
 			want: "takes 1 argument",
 		},
+		{
+			name: "textureStore rejects vec2 coords on 3D storage texture",
+			src: `
+@group(0) @binding(0) var vol: texture_storage_3d<rgba16float, write>;
+@compute @workgroup_size(1) fn main() {
+	textureStore(vol, vec2<i32>(0, 0), vec4<f32>(1.0));
+}`,
+			want: "must be vec3<i32> or vec3<u32>, not vec2<i32>",
+		},
+		{
+			name: "textureLoad rejects vec3 coords on 2D storage texture",
+			src: `
+@group(0) @binding(0) var img: texture_storage_2d<r32uint, read>;
+@compute @workgroup_size(1) fn main() {
+	let v = textureLoad(img, vec3<i32>(0, 0, 0));
+}`,
+			want: "must be vec2<i32> or vec2<u32>, not vec3<i32>",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2434,6 +2452,98 @@ func TestStorageTextureValidationErrors(t *testing.T) {
 				t.Fatalf("CompilePipeline error = %v, want substring %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestStorageTexture3DAcrossBackends(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var vol: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(1) var counts: texture_storage_3d<r32uint, read_write>;
+
+fn fill(c: vec3<u32>) {
+	let d = textureDimensions(vol);
+	let prev = textureLoad(counts, c);
+	textureStore(counts, c, vec4<u32>(prev.x + 1u, 0u, 0u, 1u));
+	textureStore(vol, vec3<i32>(c), vec4<f32>(vec3<f32>(c) / vec3<f32>(d), 1.0));
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+	fill(gid);
+}
+`
+	prog, err := wgsl.CompilePipeline(src)
+	if err != nil {
+		t.Fatalf("wgsl.CompilePipeline: %v", err)
+	}
+	for _, b := range prog.IR.Bindings {
+		if b.Kind != shaderir.BindingStorageTexture || b.Type.Main != shaderir.TextureStorage3D {
+			t.Errorf("binding %d = kind %v type %v, want 3D storage texture", b.Binding, b.Kind, b.Type.Main)
+		}
+	}
+
+	h, err := hlsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("hlsl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"RWTexture3D<float4> B0 : register(u0);",
+		"RWTexture3D<uint> B1 : register(u1);",
+		"uint3 __dimStorage3D_float4(RWTexture3D<float4> t)",
+		"__dimStorage3D_float4(B0)",
+	} {
+		if !strings.Contains(h.ComputeSource, want) {
+			t.Errorf("HLSL missing %q:\n%s", want, h.ComputeSource)
+		}
+	}
+
+	for _, ver := range []glsl.GLSLVersion{glsl.GLSLVersion430, glsl.GLSLVersionES310} {
+		g, err := glsl.CompilePipeline(prog.IR, ver)
+		if err != nil {
+			t.Fatalf("glsl.CompilePipeline(%v): %v", ver, err)
+		}
+		wants := []string{
+			"layout(rgba16f, binding = 0) writeonly uniform image3D B0;",
+			"layout(r32ui, binding = 1) uniform uimage3D B1;",
+			"uvec3(imageSize(B0))",
+			"imageLoad(B1, ivec3(",
+			"imageStore(B0, ivec3(",
+		}
+		if ver == glsl.GLSLVersionES310 {
+			wants = append(wants, "precision highp image3D;", "precision highp uimage3D;")
+		}
+		for _, want := range wants {
+			if !strings.Contains(g.ComputeSource, want) {
+				t.Errorf("GLSL(%v) missing %q:\n%s", ver, want, g.ComputeSource)
+			}
+		}
+	}
+
+	m, err := msl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("msl.CompilePipeline: %v", err)
+	}
+	for _, want := range []string{
+		"texture3d<float, access::write> B0 [[texture(0)]]",
+		"texture3d<uint, access::read_write> B1 [[texture(1)]]",
+		"texture3d<float, access::write> B0, texture3d<uint, access::read_write> B1",
+		"B1.read(uint3(",
+		"uint3(B0.get_width(), B0.get_height(), B0.get_depth())",
+	} {
+		if !strings.Contains(m.Source, want) {
+			t.Errorf("MSL missing %q:\n%s", want, m.Source)
+		}
+	}
+
+	w, err := irwgsl.CompilePipeline(prog.IR)
+	if err != nil {
+		t.Fatalf("irwgsl.CompilePipeline: %v", err)
+	}
+	if !strings.Contains(w, "texture_storage_3d<rgba16float, write>") {
+		t.Errorf("emitted WGSL missing texture_storage_3d:\n%s", w)
+	}
+	if _, err := wgsl.CompilePipeline(w); err != nil {
+		t.Errorf("emitted WGSL failed round-trip: %v\n%s", err, w)
 	}
 }
 

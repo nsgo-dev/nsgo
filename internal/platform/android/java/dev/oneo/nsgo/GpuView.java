@@ -2530,7 +2530,9 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                 int access = GLES31.GL_READ_WRITE;
                 if (si.access == STORAGE_ACCESS_READ) access = GLES31.GL_READ_ONLY;
                 else if (si.access == STORAGE_ACCESS_WRITE) access = GLES31.GL_WRITE_ONLY;
-                GLES31.glBindImageTexture(si.slot, tex.glId, 0, false, 0, access, tex.internalFormat);
+                // A 3D texture binds layered so the shader addresses every depth slice.
+                boolean layered = tex.target == GLES30.GL_TEXTURE_3D;
+                GLES31.glBindImageTexture(si.slot, tex.glId, 0, layered, 0, access, tex.internalFormat);
                 if (access != GLES31.GL_READ_ONLY) tex.rendered = false;
             }
         }

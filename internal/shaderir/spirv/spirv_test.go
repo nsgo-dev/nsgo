@@ -775,6 +775,37 @@ fn fill(@builtin(global_invocation_id) gid: vec3<u32>) {
 	}
 }
 
+func TestComputeStorageTexture3D(t *testing.T) {
+	const src = `
+@group(0) @binding(0) var vol: texture_storage_3d<rgba16float, write>;
+
+@compute @workgroup_size(4, 4, 4)
+fn fill(@builtin(global_invocation_id) gid: vec3<u32>) {
+	let dims = textureDimensions(vol);
+	if (all(gid < dims)) {
+		textureStore(vol, vec3<i32>(gid), vec4<f32>(vec3<f32>(gid), 1.0));
+	}
+}
+`
+	_, parsed := compileWGSLCompute(t, src)
+	if parsed.opCounts[opImageWrite] == 0 {
+		t.Error("missing OpImageWrite")
+	}
+	if parsed.opCounts[opImageQuerySize] == 0 {
+		t.Error("missing OpImageQuerySize")
+	}
+	var storage3D bool
+	for _, in := range parsed.insts {
+		// OpTypeImage: result, sampled type, dim, depth, arrayed, ms, sampled, format.
+		if in.op == opTypeImage && len(in.operands) >= 7 && in.operands[2] == dim3D && in.operands[6] == 2 {
+			storage3D = true
+		}
+	}
+	if !storage3D {
+		t.Error("missing a 3D storage OpTypeImage (Dim3D, Sampled=2)")
+	}
+}
+
 func TestComputeMultiStageIgnoresFragmentOnlyHelpers(t *testing.T) {
 	const src = `
 @group(0) @binding(0) var<storage, read_write> out: array<f32>;
