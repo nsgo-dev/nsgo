@@ -554,11 +554,15 @@ func (s *surface) scrollTouchEnd(v *view, e js.Value) {
 			}
 			s.scrollEvent(v, driver.EventScroll)
 		}
+		// The page moved the content, so no scrollend of the browser's comes.
+		sc.released = 0
+		s.scrollEvent(v, driver.EventScrollEnd)
 	}
 }
 
 // setRefreshing shows the spinner, or the app's indicator, and its room
-// above the content, or takes them away.
+// above the content, or takes them away. Content scrolled past its top
+// stays where it is, as on macOS and iOS, the room above it.
 func (s *surface) setRefreshing(v *view, on bool) {
 	sc := v.sc
 	room := float64(sc.config.Behavior.RefreshInset())
@@ -577,16 +581,20 @@ func (s *surface) setRefreshing(v *view, on bool) {
 			sc.spinner.Set("className", "nsgo-spinner")
 			v.el.Call("insertBefore", sc.spinner, v.el.Get("firstChild"))
 		}
-		atTop := v.el.Get("scrollTop").Float() <= 0.5
+		by := room - sc.pull
 		sc.pull = room
 		v.placeContent()
-		if atTop {
-			v.el.Set("scrollTop", 0)
+		if v.el.Get("scrollTop").Float() > 0.5 {
+			v.scrollBy(driver.Point{Y: driver.Points(by)})
 		}
 	} else {
 		if sc.spinner.Truthy() {
 			sc.spinner.Call("remove")
 			sc.spinner = js.Value{}
+		}
+		if v.el.Get("scrollTop").Float() > 0.5 {
+			// Before the room goes, while the browser can still scroll as far.
+			v.scrollBy(driver.Point{Y: driver.Points(-sc.pull)})
 		}
 		sc.pull = 0
 		v.placeContent()
