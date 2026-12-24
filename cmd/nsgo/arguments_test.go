@@ -514,6 +514,58 @@ func TestTestCommandRegistersFailFast(t *testing.T) {
 	}
 }
 
+// -race, -count and -cover parse before the packages and reach go test ahead of the flags after them, and stay go test's after the packages; the help, also printed for a go test flag before the packages, shows how to pass the others (#5915).
+func TestTestCommandForwardsGoTestFlags(t *testing.T) {
+	var o testOptions
+	fs := testFlagSet(&o)
+	if err := parseCommand(fs, []string{"-race", "-count", "3", "-cover=false", "./pkg", "--", "-shuffle=on"}, -1); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"-race=true", "-count=3", "-cover=false"}; !slices.Equal(o.goFlags, want) {
+		t.Fatalf("goFlags = %q, want %q", o.goFlags, want)
+	}
+	if patterns, rest := splitTestArgs(fs.Args()); !slices.Equal(patterns, []string{"./pkg"}) || !slices.Equal(rest, []string{"-shuffle=on"}) {
+		t.Fatalf("patterns=%q flags=%q, want ./pkg and -shuffle=on", patterns, rest)
+	}
+	for _, tc := range []struct{ args, rest []string }{
+		{[]string{"./pkg", "-race", "-count=2"}, []string{"-race", "-count=2"}},
+		{[]string{"./pkg", "-cover", "-count", "2"}, []string{"-cover", "-count", "2"}},
+		{[]string{"--", "-race"}, []string{"-race"}},
+	} {
+		var o testOptions
+		fs := testFlagSet(&o)
+		if err := parseCommand(fs, tc.args, -1); err != nil {
+			t.Fatalf("%q: %v", tc.args, err)
+		}
+		if _, rest := splitTestArgs(fs.Args()); len(o.goFlags) != 0 || !slices.Equal(rest, tc.rest) {
+			t.Fatalf("%q: goFlags=%q forwarded=%q, want %q forwarded", tc.args, o.goFlags, rest, tc.rest)
+		}
+	}
+	// A count is the only one of them a target run takes.
+	if f, err := parseTargetTestFlags(o.goFlags[1:2]); err != nil || !slices.Equal(f.args, []string{"-test.count=3"}) {
+		t.Fatalf("target -count: %+v, %v", f, err)
+	}
+	if _, err := parseTargetTestFlags(o.goFlags[:1]); err == nil {
+		t.Fatal("a target run took -race")
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"test", "-h"}, {"test", "-shuffle=on", "./pkg"}} {
+		cmd := exec.Command(exe, append([]string{"-test.run=^TestCLIProcess$", "--"}, args...)...)
+		cmd.Dir = t.TempDir()
+		cmd.Env = append(os.Environ(), "NSGO_CLI_PROCESS=1", "NSGO_DELEGATED=1")
+		out, _ := cmd.CombinedOutput()
+		for _, want := range []string{"usage: nsgo test [flags] [packages... | dir | entry] [-- go test flags]", "nsgo test ./pkg -- -coverprofile=cover.out -shuffle=on", "-race"} {
+			if !strings.Contains(string(out), want) {
+				t.Errorf("%q: output lacks %q:\n%s", args, want, out)
+			}
+		}
+	}
+}
+
 func TestWithTargetFailFast(t *testing.T) {
 	base, err := parseTargetTestFlags([]string{"-count=3"})
 	if err != nil {

@@ -43,6 +43,8 @@ type testOptions struct {
 	// phone's tests see no others of this machine's.
 	env  []string
 	args []string
+	// goFlags are the go test flags written before the packages, such as -race, which run ahead of args.
+	goFlags []string
 	// patterns are the Go package patterns the run tests, relative to p.Dir;
 	// nil tests every package under p.Dir.
 	patterns   []string
@@ -186,6 +188,21 @@ func testFlagSet(o *testOptions) *flag.FlagSet {
 	})
 	fs.BoolVar(&o.verbose, "v", false, "print each test's log output under its line")
 	fs.BoolVar(&o.jsonOutput, "json", false, "write go test's -json event stream to stdout, for tools such as benchstat")
+	// The go test flags people reach for most also go before the packages, handed on as if written after them (#5915).
+	forward := func(name string) func(string) error {
+		return func(v string) error {
+			o.goFlags = append(o.goFlags, "-"+name+"="+v)
+			return nil
+		}
+	}
+	fs.BoolFunc("race", "build and run the tests with the race detector, as go test's -race (headless)", forward("race"))
+	fs.Func("count", "run each test and benchmark `n` times, as go test's -count; 1 also skips the test cache", forward("count"))
+	fs.BoolFunc("cover", "report the tests' coverage, as go test's -cover (headless)", forward("cover"))
+	fs.Usage = func() {
+		cmd := nsgoCommand()
+		fmt.Fprintf(fs.Output(), "usage: %s test [flags] [packages... | dir | entry] [-- go test flags]\n\nOther go test flags go after the packages, or after -- when no package is named: %s test ./pkg -- -coverprofile=cover.out -shuffle=on\nA -target run accepts only -short, -count, -cpu, -parallel, -failfast and -fullpath there.\n\n", cmd, cmd)
+		fs.PrintDefaults()
+	}
 	return fs
 }
 

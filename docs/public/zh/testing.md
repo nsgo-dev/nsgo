@@ -96,7 +96,7 @@ nsgo test
 - `-junit report.xml` 写出报告；`-trace` 打印每一步的更新。
 - `-bench` 运行基准测试；`-json` 透传 `go test` 的输出。
 - `nsgo test . ./cmd/...` 接受包路径模式；不给时测试当前目录下的全部包。
-- `--` 之后的参数交给 `go test`：`nsgo test ./pkg -- -count=3`。
+- `-race`、`-count` 和 `-cover` 也可以写在路径前；其他参数写在 `--` 之后交给 `go test`：`nsgo test -race ./pkg -- -shuffle=on`。
 - 路径前的 `-tags a,b` 把构建标签加到 `GOFLAGS` 和 `nsgo.yaml` 的标签上，headless 和目标平台都生效。之后的 `-- -tags=x` 在 headless 下会像 `go test` 一样替换它们，但保留 `-tags` 加的标签。
 - 在路径前加上 `-timeout 20m` 可设置 Go 每个包的时限；`-timeout 0` 会关闭时限。省略时使用 Go 的默认值，路径后的 `-- -timeout=30m` 则优先。
 - 模糊测试：`nsgo test ./pkg -fuzz FuzzX -fuzztime 3s`。

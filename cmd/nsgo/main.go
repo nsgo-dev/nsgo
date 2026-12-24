@@ -10,7 +10,7 @@
 //	nsgo fetch -target T,...                            list pinned packaging downloads for the targets
 //	nsgo serve [-addr host:port] [-header 'Name: value'] [-open] dir
 //	                                                      serve a web build on -addr alone, with these headers
-//	nsgo test  [-v] [-run R] [-bench R] [-failfast] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
+//	nsgo test  [-v] [-run R] [-bench R] [-failfast] [-race] [-count N] [-cover] [-junit F] [-trace] [-target T [-fps]] [packages... | dir | entry] [-- go test flags]
 //	                                                      run the packages' or app's tests or benchmarks, or a
 //	                                                      plugin's entry with the steps of standard input,
 //	                                                      headless or on a platform
@@ -120,7 +120,7 @@
 //
 // The tools nsgo.yaml's plugins enables, which go.mod declares, join build, dev, check and test (package toolplugin), as nsgo-tsx's does.
 //
-// Put flags before the path or package patterns. Headless, test forwards go test flags after them, -v, -run, -timeout, -bench, -failfast and -trace there included; a target run accepts only -short, -count, -cpu, -parallel, -failfast and -fullpath there.
+// Put flags before the path or package patterns; test hands -race, -count and -cover written there to go test. Headless, test forwards go test flags after them, -v, -run, -timeout, -bench, -failfast and -trace there included; a target run accepts only -short, -count, -cpu, -parallel, -failfast and -fullpath there.
 package main
 
 import (
@@ -331,7 +331,7 @@ func runTestCommand(ctx context.Context, args []string) error {
 		return err
 	}
 	paths, forwarded := splitTestArgs(fs.Args())
-	o.args = forwarded
+	o.args = append(o.goFlags, forwarded...)
 	// A headless run takes Go package patterns relative to cwd, so a shard
 	// of the suite names exactly the packages it tests; a -target run, an
 	// app directory, another Go module's directory, or a plugin's entry,
@@ -610,7 +610,7 @@ func usage() {
   nsgo build [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [-output DIR] [-open] [-fps] [-run [-device D]] [dir]
   nsgo fetch -target all|T,...
   nsgo serve [-addr host:port] [-header 'Name: value' ...] [-open] dir
-  nsgo test  [-v] [-run REGEXP] [-bench REGEXP] [-failfast] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | entry < steps] [-- go test flags]
+  nsgo test  [-v] [-run REGEXP] [-bench REGEXP] [-failfast] [-race] [-count N] [-cover] [-junit FILE] [-trace] [-target macos|windows|linux|web|ios_simulator|tvos_simulator|android [-fps]] [packages... | dir | entry < steps] [-- go test flags]
   nsgo check [-target all|macos_arm64,windows_x64,linux_x64,ios,web,...] [dir]
   nsgo i18n  [-source L] [dir]
   nsgo licenses [-target T] [-o FILE] [-overlay DIR] [dir]
