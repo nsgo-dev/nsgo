@@ -117,7 +117,7 @@ func TestImportTextureEnqueuesAndReleases(t *testing.T) {
 	var destroyed bool
 	for _, f := range frames {
 		for _, op := range f.Ops {
-			destroyed = destroyed || (op.Kind == driver.GPUOpDestroyTexture && op.ID == tex.id)
+			destroyed = destroyed || (op.Kind == driver.GPUOpDestroyTexture && op.ID == tex.id.Load())
 		}
 	}
 	if !destroyed {

@@ -30,14 +30,11 @@ type pendingTextureSource struct {
 	restoreTex *Texture
 }
 
-// Device owns persistent GPU resources and submits recorded command buffers
-// for one mounted gpu.View, or a standalone SoftwareRenderer or HardwareRenderer.
-// All methods are called on the engine goroutine, or the renderer's goroutine.
+// Device owns persistent GPU resources and submits recorded command buffers for one mounted gpu.View, or a standalone SoftwareRenderer or HardwareRenderer.
 //
-// Readbacks and decoded texture sources reach a view on the engine goroutine.
-// On a standalone renderer, call the renderer's WaitIdle to receive results on
-// the calling goroutine. The default, non-pipelined SoftwareRenderer delivers
-// them inline, as do validation errors on every device.
+// Its methods are called on the engine goroutine, or the renderer's goroutine, except Generation, Epoch, IsLost and IsSuspended, which any goroutine may call, as may the Wake of the Waker that Waker returns. The same holds for the resources it creates: creating, writing, recording and closing them belong to that goroutine, while each handle type's doc lists the methods any goroutine may call concurrently with Close and with a device loss or restore, such as ID, Valid, Epoch, Closed and OnClose.
+//
+// Readbacks and decoded texture sources reach a view on the engine goroutine. On a standalone renderer, call the renderer's WaitIdle to receive results on the calling goroutine. The default, non-pipelined SoftwareRenderer delivers them inline, as do validation errors on every device.
 type Device struct {
 	surf       *core.GPUSurface
 	submitFn   func(driver.GPUFrame)
@@ -309,7 +306,7 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 	neededLayouts := map[*BindGroupLayout]bool{}
 	for _, p := range d.retainedPipelines {
 		for _, l := range p.desc.Layouts {
-			if l != nil && !l.closed {
+			if l != nil && !l.closed.Load() {
 				neededLayouts[l] = true
 			}
 		}
@@ -319,17 +316,17 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 			continue
 		}
 		for _, l := range cp.desc.Layouts {
-			if l != nil && !l.closed {
+			if l != nil && !l.closed.Load() {
 				neededLayouts[l] = true
 			}
 		}
 	}
 
 	canKeepBG := func(bg *BindGroup) bool {
-		if bg == nil || bg.closed {
+		if bg == nil || bg.closed.Load() {
 			return false
 		}
-		if bg.layout != nil && bg.layout.closed {
+		if bg.layout != nil && bg.layout.closed.Load() {
 			return false
 		}
 		if len(bg.entries) == 0 {
@@ -351,7 +348,7 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 			}
 			if e.Sampler != nil {
 				hasBound = true
-				if e.Sampler.closed || !e.Sampler.retained {
+				if e.Sampler.closed.Load() || !e.Sampler.retained {
 					return false
 				}
 			}
@@ -368,13 +365,13 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 		if !canKeepBG(bg) {
 			if bg != nil {
 				bg.retainedIdx = -1
-				if !bg.closed {
+				if !bg.closed.Load() {
 					deadBindGroups = append(deadBindGroups, bg)
 				}
 			}
 			continue
 		}
-		if bg.layout != nil && !bg.layout.closed {
+		if bg.layout != nil && !bg.layout.closed.Load() {
 			neededLayouts[bg.layout] = true
 		}
 		bg.retainedIdx = len(keptBGs)
@@ -386,10 +383,10 @@ func (d *Device) invalidate(reason DeviceLostReason, msg string) {
 	var deadLayouts []*BindGroupLayout
 	keptLayouts := d.retainedLayouts[:0]
 	for _, l := range d.retainedLayouts {
-		if l == nil || l.closed || (!l.retained && !neededLayouts[l]) {
+		if l == nil || l.closed.Load() || (!l.retained && !neededLayouts[l]) {
 			if l != nil {
 				l.retainedIdx = -1
-				if !l.closed {
+				if !l.closed.Load() {
 					deadLayouts = append(deadLayouts, l)
 				}
 			}
@@ -596,7 +593,7 @@ func (d *Device) completeTextureSource(ev *driver.GPUEvent) {
 		if !d.alive() {
 			return
 		}
-		if tex.closed.Load() || tex.dev.Load() != d || tex.epoch.Load() != d.generation || tex.id != req.id {
+		if tex.closed.Load() || tex.dev.Load() != d || tex.epoch.Load() != d.generation || tex.id.Load() != req.id {
 			if tex.closed.Load() {
 				d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: req.id})
 				d.flushOpsOnly()
@@ -610,7 +607,7 @@ func (d *Device) completeTextureSource(ev *driver.GPUEvent) {
 		tex.desc.Layers = 1
 		tex.desc.SampleCount = 1
 		tex.desc.MipLevels = max(ev.MipLevels, 1)
-		if d.enqueueTextureShadowOps(tex, tex.id) {
+		if d.enqueueTextureShadowOps(tex, tex.id.Load()) {
 			d.flushOpsOnly()
 		}
 		return
@@ -663,12 +660,12 @@ func (d *Device) completeTextureSource(ev *driver.GPUEvent) {
 		retainedSrc = &cp
 	}
 	tex := &Texture{
-		id:          req.id,
 		desc:        finalDesc,
 		retained:    retained,
 		retainedIdx: -1,
 		source:      retainedSrc,
 	}
+	tex.id.Store(req.id)
 	tex.dev.Store(d)
 	tex.epoch.Store(d.generation)
 	tex.cleanup = d.bindCleanup(req.cx, tex)
@@ -757,6 +754,12 @@ func unbind(remove *func()) {
 		f()
 	}
 }
+
+// handleID is a handle's GPU resource ID, atomic because a retained restore rewrites it on the engine goroutine while ID may read it from any other.
+type handleID struct{ v atomic.Uint64 }
+
+func (h *handleID) Load() driver.GPUID    { return driver.GPUID(h.v.Load()) }
+func (h *handleID) Store(id driver.GPUID) { h.v.Store(uint64(id)) }
 
 // closeHooks holds the functions a handle's OnClose registered, which run once, when the handle's closed flag first turns true.
 type closeHooks struct {
@@ -1052,13 +1055,13 @@ func (d *Device) CacheStats() PipelineCacheStats {
 
 // Buffer is a retained GPU vertex, index, uniform, or storage buffer.
 //
-// Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
+// ID, Size, Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
 type Buffer struct {
 	dev         atomic.Pointer[Device]
-	id          driver.GPUID
+	id          handleID
 	epoch       atomic.Uint32
 	label       string
-	size        uint64
+	size        atomic.Uint64
 	usage       BufferUsage
 	retained    bool
 	retainedIdx int
@@ -1071,7 +1074,7 @@ type Buffer struct {
 func (b *Buffer) retainedSlot() *int { return &b.retainedIdx }
 
 // ID returns the buffer's process-unique numeric handle.
-func (b *Buffer) ID() uint64 { return uint64(b.id) }
+func (b *Buffer) ID() uint64 { return uint64(b.id.Load()) }
 
 // Epoch returns the device epoch this buffer currently belongs to.
 func (b *Buffer) Epoch() uint32 {
@@ -1104,8 +1107,8 @@ func (b *Buffer) OnClose(fn func()) {
 	b.onClose.add(&b.closed, fn)
 }
 
-// Size returns the buffer's byte length.
-func (b *Buffer) Size() uint64 { return b.size }
+// Size returns the buffer's byte length, which a restore changes for a ring buffer's backing buffer when the new device keeps a different number of frames in flight.
+func (b *Buffer) Size() uint64 { return b.size.Load() }
 
 // Usage returns the buffer's usage flags.
 func (b *Buffer) Usage() BufferUsage { return b.usage }
@@ -1134,7 +1137,7 @@ func (b *Buffer) Close() error {
 			dev.untrackEphemeral(b)
 		}
 		if dev.alive() && b.epoch.Load() == dev.generation {
-			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBuffer, ID: b.id})
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBuffer, ID: b.id.Load()})
 		}
 	}
 	b.onClose.run()
@@ -1172,10 +1175,10 @@ const maxSourceShadowOverlays = 64
 
 // Texture is a retained GPU 2D, cube, array, or depth texture.
 //
-// Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
+// ID, Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
 type Texture struct {
 	dev            atomic.Pointer[Device]
-	id             driver.GPUID
+	id             handleID
 	epoch          atomic.Uint32
 	desc           TextureDesc
 	retained       bool
@@ -1620,7 +1623,7 @@ func (d *Device) enqueueTextureShadowOps(t *Texture, id driver.GPUID) bool {
 }
 
 // ID returns the texture's numeric handle.
-func (t *Texture) ID() uint64 { return uint64(t.id) }
+func (t *Texture) ID() uint64 { return uint64(t.id.Load()) }
 
 // Epoch returns the device epoch this texture currently belongs to.
 func (t *Texture) Epoch() uint32 {
@@ -1684,7 +1687,7 @@ func (t *Texture) Close() error {
 			dev.untrackEphemeral(t)
 		}
 		if dev.alive() && t.epoch.Load() == dev.generation {
-			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: t.id})
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyTexture, ID: t.id.Load()})
 		}
 	}
 	t.onClose.run()
@@ -1758,21 +1761,24 @@ func (rt *RenderTarget) Close() error {
 }
 
 // Sampler is a retained GPU texture sampler.
+//
+// ID, Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
 type Sampler struct {
-	dev         *Device
-	id          driver.GPUID
-	epoch       uint32
+	dev         atomic.Pointer[Device]
+	id          handleID
+	epoch       atomic.Uint32
 	desc        SamplerDesc
 	retained    bool
 	retainedIdx int
 	cleanup     func()
-	closed      bool
+	closed      atomic.Bool
+	onClose     closeHooks
 }
 
 func (s *Sampler) retainedSlot() *int { return &s.retainedIdx }
 
 // ID returns the sampler's numeric handle.
-func (s *Sampler) ID() uint64 { return uint64(s.id) }
+func (s *Sampler) ID() uint64 { return uint64(s.id.Load()) }
 
 // Desc returns the sampler's descriptor.
 func (s *Sampler) Desc() SamplerDesc { return s.desc }
@@ -1782,55 +1788,74 @@ func (s *Sampler) Epoch() uint32 {
 	if s == nil {
 		return 0
 	}
-	return s.epoch
+	return s.epoch.Load()
 }
 
 // Valid reports whether s is open and bound to a live device at its current epoch.
 func (s *Sampler) Valid() bool {
-	return s != nil && !s.closed && s.dev != nil && s.dev.alive() && s.epoch == s.dev.generation
+	if s == nil || s.closed.Load() {
+		return false
+	}
+	dev := s.dev.Load()
+	return dev != nil && dev.alive() && s.epoch.Load() == dev.generation
+}
+
+// Closed reports whether s is released for good: closed, or detached by a device loss that does not retain it. A retained sampler stays open from a device loss to its restore, while Valid reports false.
+func (s *Sampler) Closed() bool { return s == nil || s.closed.Load() }
+
+// OnClose registers fn to run once when s is released for good, on the goroutine that releases it, or at once when s is already released. A retained sampler's device loss and restore do not run it.
+func (s *Sampler) OnClose(fn func()) {
+	if s == nil {
+		if fn != nil {
+			fn()
+		}
+		return
+	}
+	s.onClose.add(&s.closed, fn)
 }
 
 func (s *Sampler) detachOnLost() {
-	if s == nil || s.closed {
+	if s == nil || s.closed.Swap(true) {
 		return
 	}
-	s.closed = true
-	s.dev = nil
+	s.dev.Store(nil)
 	unbind(&s.cleanup)
+	s.onClose.run()
 }
 
-// Close releases the sampler immediately.
+// Close releases the sampler immediately. Safe to call more than once.
 func (s *Sampler) Close() error {
-	if s == nil || s.closed {
+	if s == nil || s.closed.Swap(true) {
 		return nil
 	}
-	s.closed = true
 	unbind(&s.cleanup)
-	dev := s.dev
-	s.dev = nil
-	if dev != nil {
+	if dev := s.dev.Swap(nil); dev != nil {
 		if s.retained {
 			forgetRetained(&dev.retainedMu, &dev.retainedSamplers, s)
 		} else {
 			dev.untrackEphemeral(s)
 		}
-		if dev.alive() && s.epoch == dev.generation {
-			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroySampler, ID: s.id})
+		if dev.alive() && s.epoch.Load() == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroySampler, ID: s.id.Load()})
 		}
 	}
+	s.onClose.run()
 	return nil
 }
 
 // BindGroupLayout describes the resource schema of a BindGroup slot.
+//
+// ID, Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
 type BindGroupLayout struct {
-	dev     *Device
-	id      driver.GPUID
-	epoch   uint32
+	dev     atomic.Pointer[Device]
+	id      handleID
+	epoch   atomic.Uint32
 	entries []BindGroupLayoutEntry
 	// label is the debug label the layout was created with, kept for a restore.
 	label       string
 	retained    bool
-	closed      bool
+	closed      atomic.Bool
+	onClose     closeHooks
 	retainedIdx int
 	cleanup     func()
 }
@@ -1838,59 +1863,78 @@ type BindGroupLayout struct {
 func (l *BindGroupLayout) retainedSlot() *int { return &l.retainedIdx }
 
 // ID returns the layout's numeric handle.
-func (l *BindGroupLayout) ID() uint64 { return uint64(l.id) }
+func (l *BindGroupLayout) ID() uint64 { return uint64(l.id.Load()) }
 
 // Epoch returns the device epoch this layout currently belongs to.
 func (l *BindGroupLayout) Epoch() uint32 {
 	if l == nil {
 		return 0
 	}
-	return l.epoch
+	return l.epoch.Load()
 }
 
 // Valid reports whether l is open and bound to a live device at its current epoch.
 func (l *BindGroupLayout) Valid() bool {
-	return l != nil && !l.closed && l.dev != nil && l.dev.alive() && l.epoch == l.dev.generation
+	if l == nil || l.closed.Load() {
+		return false
+	}
+	dev := l.dev.Load()
+	return dev != nil && dev.alive() && l.epoch.Load() == dev.generation
+}
+
+// Closed reports whether l is released for good: closed, or detached by a device loss that does not restore it. A restored layout stays open from a device loss to its restore, while Valid reports false.
+func (l *BindGroupLayout) Closed() bool { return l == nil || l.closed.Load() }
+
+// OnClose registers fn to run once when l is released for good, on the goroutine that releases it, or at once when l is already released. A restored layout's device loss and restore do not run it.
+func (l *BindGroupLayout) OnClose(fn func()) {
+	if l == nil {
+		if fn != nil {
+			fn()
+		}
+		return
+	}
+	l.onClose.add(&l.closed, fn)
 }
 
 func (l *BindGroupLayout) detachOnLost() {
-	if l == nil || l.closed {
+	if l == nil || l.closed.Swap(true) {
 		return
 	}
-	l.closed = true
 	l.entries = nil
-	l.dev = nil
+	l.dev.Store(nil)
 	unbind(&l.cleanup)
+	l.onClose.run()
 }
 
-// Close releases the bind group layout immediately.
+// Close releases the bind group layout immediately. Safe to call more than once.
 func (l *BindGroupLayout) Close() error {
-	if l == nil || l.closed {
+	if l == nil || l.closed.Swap(true) {
 		return nil
 	}
-	l.closed = true
 	l.entries = nil
 	unbind(&l.cleanup)
-	dev := l.dev
-	l.dev = nil
-	if dev != nil {
+	if dev := l.dev.Swap(nil); dev != nil {
 		forgetRetained(&dev.retainedMu, &dev.retainedLayouts, l)
-		if dev.alive() && l.epoch == dev.generation {
-			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroupLayout, ID: l.id})
+		if dev.alive() && l.epoch.Load() == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroupLayout, ID: l.id.Load()})
 		}
 	}
+	l.onClose.run()
 	return nil
 }
 
 // BindGroup binds buffers, textures, and samplers for one shader @group(G).
+//
+// ID, Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
 type BindGroup struct {
-	dev         *Device
-	id          driver.GPUID
-	epoch       uint32
+	dev         atomic.Pointer[Device]
+	id          handleID
+	epoch       atomic.Uint32
 	layout      *BindGroupLayout
 	entries     []BindGroupEntry
 	retained    bool
-	closed      bool
+	closed      atomic.Bool
+	onClose     closeHooks
 	retainedIdx int
 	cleanup     func()
 }
@@ -1898,58 +1942,74 @@ type BindGroup struct {
 func (g *BindGroup) retainedSlot() *int { return &g.retainedIdx }
 
 // ID returns the bind group's numeric handle.
-func (g *BindGroup) ID() uint64 { return uint64(g.id) }
+func (g *BindGroup) ID() uint64 { return uint64(g.id.Load()) }
 
 // Epoch returns the device epoch this bind group currently belongs to.
 func (g *BindGroup) Epoch() uint32 {
 	if g == nil {
 		return 0
 	}
-	return g.epoch
+	return g.epoch.Load()
 }
 
 // Valid reports whether g is open and bound to a live device at its current epoch.
 func (g *BindGroup) Valid() bool {
-	return g != nil && !g.closed && g.dev != nil && g.dev.alive() && g.epoch == g.dev.generation
+	if g == nil || g.closed.Load() {
+		return false
+	}
+	dev := g.dev.Load()
+	return dev != nil && dev.alive() && g.epoch.Load() == dev.generation
+}
+
+// Closed reports whether g is released for good: closed, or detached by a device loss that does not restore it. A restored bind group stays open from a device loss to its restore, while Valid reports false.
+func (g *BindGroup) Closed() bool { return g == nil || g.closed.Load() }
+
+// OnClose registers fn to run once when g is released for good, on the goroutine that releases it, or at once when g is already released. A restored bind group's device loss and restore do not run it.
+func (g *BindGroup) OnClose(fn func()) {
+	if g == nil {
+		if fn != nil {
+			fn()
+		}
+		return
+	}
+	g.onClose.add(&g.closed, fn)
 }
 
 func (g *BindGroup) detachOnLost() {
-	if g == nil || g.closed {
+	if g == nil || g.closed.Swap(true) {
 		return
 	}
-	g.closed = true
 	g.layout = nil
 	g.entries = nil
-	g.dev = nil
+	g.dev.Store(nil)
 	unbind(&g.cleanup)
+	g.onClose.run()
 }
 
-// Close releases the bind group immediately.
+// Close releases the bind group immediately. Safe to call more than once.
 func (g *BindGroup) Close() error {
-	if g == nil || g.closed {
+	if g == nil || g.closed.Swap(true) {
 		return nil
 	}
-	g.closed = true
 	g.layout = nil
 	g.entries = nil
 	unbind(&g.cleanup)
-	dev := g.dev
-	g.dev = nil
-	if dev != nil {
+	if dev := g.dev.Swap(nil); dev != nil {
 		forgetRetained(&dev.retainedMu, &dev.retainedBindGroups, g)
-		if dev.alive() && g.epoch == dev.generation {
-			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroup, ID: g.id})
+		if dev.alive() && g.epoch.Load() == dev.generation {
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyBindGroup, ID: g.id.Load()})
 		}
 	}
+	g.onClose.run()
 	return nil
 }
 
 // Pipeline is an immutable vertex+fragment GPU render pipeline.
 //
-// Valid, Ready, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
+// ID, Valid, Ready, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
 type Pipeline struct {
 	dev          atomic.Pointer[Device]
-	id           driver.GPUID
+	id           handleID
 	epoch        atomic.Uint32
 	desc         PipelineDesc
 	cacheKey     string
@@ -1990,7 +2050,7 @@ func (p *Pipeline) finishAsync(readyPipe *Pipeline, err error) bool {
 }
 
 // ID returns the pipeline's numeric handle.
-func (p *Pipeline) ID() uint64 { return uint64(p.id) }
+func (p *Pipeline) ID() uint64 { return uint64(p.id.Load()) }
 
 // Epoch returns the device epoch this pipeline currently belongs to.
 func (p *Pipeline) Epoch() uint32 {
@@ -2087,7 +2147,7 @@ func (p *Pipeline) Close() error {
 			dev.untrackEphemeral(p)
 		}
 		if wasReady && dev.alive() && p.epoch.Load() == dev.generation {
-			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id})
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id.Load()})
 		}
 		dev.untrackAsyncPipeline(p)
 	}
@@ -2236,10 +2296,10 @@ func (d *Device) CreateTimestampQuery(cx *core.Scope, label string) (*TimestampQ
 
 // ComputePipeline is an immutable GPU compute shader pipeline.
 //
-// Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
+// ID, Valid, Epoch, Closed and OnClose may be called from any goroutine, concurrently with Close and with a device loss or restore on the engine goroutine.
 type ComputePipeline struct {
 	dev         atomic.Pointer[Device]
-	id          driver.GPUID
+	id          handleID
 	epoch       atomic.Uint32
 	desc        ComputePipelineDesc
 	cacheKey    string
@@ -2253,7 +2313,7 @@ type ComputePipeline struct {
 func (p *ComputePipeline) retainedSlot() *int { return &p.retainedIdx }
 
 // ID returns the compute pipeline's numeric handle.
-func (p *ComputePipeline) ID() uint64 { return uint64(p.id) }
+func (p *ComputePipeline) ID() uint64 { return uint64(p.id.Load()) }
 
 // CacheKey returns the deterministic pipeline cache key computed from the compute pipeline's shader, bind group layouts, and math precision mode.
 func (p *ComputePipeline) CacheKey() string {
@@ -2318,7 +2378,7 @@ func (p *ComputePipeline) Close() error {
 			dev.untrackEphemeral(p)
 		}
 		if dev.alive() && p.epoch.Load() == dev.generation {
-			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyComputePipeline, ID: p.id})
+			dev.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyComputePipeline, ID: p.id.Load()})
 		}
 	}
 	p.onClose.run()
@@ -2364,14 +2424,14 @@ func (d *Device) CreateBuffer(cx *core.Scope, desc BufferDesc) (*Buffer, error) 
 		copy(shadow, desc.Data)
 	}
 	buf := &Buffer{
-		id:          id,
 		label:       desc.Label,
-		size:        size,
 		usage:       desc.Usage,
 		retained:    retained,
 		retainedIdx: -1,
 		shadow:      shadow,
 	}
+	buf.id.Store(id)
+	buf.size.Store(size)
 	buf.dev.Store(d)
 	buf.epoch.Store(d.generation)
 	buf.cleanup = d.bindCleanup(cx, buf)
@@ -2519,7 +2579,8 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 	}
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateTexture, ID: id, Texture: &dd})
 	retained := desc.Retained || d.retainResources
-	tex := &Texture{id: id, desc: desc, retained: retained, retainedIdx: -1}
+	tex := &Texture{desc: desc, retained: retained, retainedIdx: -1}
+	tex.id.Store(id)
 	tex.dev.Store(d)
 	tex.epoch.Store(d.generation)
 	tex.cleanup = d.bindCleanup(cx, tex)
@@ -2917,7 +2978,10 @@ func (d *Device) CreateSampler(cx *core.Scope, desc SamplerDesc) (*Sampler, erro
 	}
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateSampler, ID: id, Sampler: &dd})
 	retained := desc.Retained || d.retainResources
-	s := &Sampler{dev: d, id: id, epoch: d.generation, desc: desc, retained: retained, retainedIdx: -1}
+	s := &Sampler{desc: desc, retained: retained, retainedIdx: -1}
+	s.dev.Store(d)
+	s.id.Store(id)
+	s.epoch.Store(d.generation)
 	s.cleanup = d.bindCleanup(cx, s)
 	if retained {
 		keepRetained(&d.retainedMu, &d.retainedSamplers, s)
@@ -2978,14 +3042,14 @@ func (d *Device) CreateBindGroupLayoutDesc(cx *core.Scope, desc BindGroupLayoutD
 	dd := driver.GPUBindGroupLayoutDesc{Label: debugLabel(desc.Label), Entries: dEntries}
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBindGroupLayout, ID: id, BindGroupLayout: &dd})
 	l := &BindGroupLayout{
-		dev:         d,
-		id:          id,
-		epoch:       d.generation,
 		entries:     slices.Clone(entries),
 		label:       desc.Label,
 		retained:    desc.Retained || d.retainResources,
 		retainedIdx: -1,
 	}
+	l.dev.Store(d)
+	l.id.Store(id)
+	l.epoch.Store(d.generation)
 	l.cleanup = d.bindCleanup(cx, l)
 	keepRetained(&d.retainedMu, &d.retainedLayouts, l)
 	return l, nil
@@ -3003,7 +3067,7 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 	}
 	layout := desc.Layout
 	entries := desc.Entries
-	if layout != nil && (layout.closed || layout.dev != d) {
+	if layout != nil && (layout.closed.Load() || layout.dev.Load() != d) {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: "BindGroupLayout belongs to another or closed device"}
 	}
 	layoutMap := map[uint32]BindGroupLayoutEntry{}
@@ -3030,7 +3094,7 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 				if (le.Type == BindingStorageRead || le.Type == BindingStorage) && e.Buffer.usage&UsageStorage == 0 {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d buffer lacks UsageStorage", e.Binding)}
 				}
-				if e.Offset > e.Buffer.size {
+				if e.Offset > e.Buffer.size.Load() {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d buffer offset out of range", e.Binding)}
 				}
 				if le.Type == BindingUniform {
@@ -3039,7 +3103,7 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 					}
 					bindSize := e.Size
 					if bindSize == 0 {
-						bindSize = e.Buffer.size - e.Offset
+						bindSize = e.Buffer.size.Load() - e.Offset
 					}
 					if d.limits.MaxUniformBufferSize > 0 {
 						if e.Size > 0 && bindSize > d.limits.MaxUniformBufferSize {
@@ -3050,13 +3114,13 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 						}
 					}
 				}
-				if e.Size > 0 && e.Offset+e.Size > e.Buffer.size {
+				if e.Size > 0 && e.Offset+e.Size > e.Buffer.size.Load() {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d buffer range out of bounds", e.Binding)}
 				}
 				if (le.Type == BindingStorageRead || le.Type == BindingStorage) && d.limits.MaxStorageBufferBindingSize > 0 {
 					bindSize := e.Size
 					if bindSize == 0 {
-						bindSize = e.Buffer.size - e.Offset
+						bindSize = e.Buffer.size.Load() - e.Offset
 					}
 					if bindSize > d.limits.MaxStorageBufferBindingSize {
 						return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d storage range %d exceeds limit %d", e.Binding, bindSize, d.limits.MaxStorageBufferBindingSize)}
@@ -3077,14 +3141,14 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d texture lacks TextureStorageBinding", e.Binding)}
 				}
 			case BindingSampler:
-				if e.Sampler == nil || e.Sampler.closed || e.Sampler.dev != d {
+				if e.Sampler == nil || e.Sampler.closed.Load() || e.Sampler.dev.Load() != d {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a live Sampler", e.Binding)}
 				}
 				if e.Sampler.desc.Compare != CompareUndefined {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a non-comparison Sampler (Compare must be CompareUndefined)", e.Binding)}
 				}
 			case BindingComparisonSampler:
-				if e.Sampler == nil || e.Sampler.closed || e.Sampler.dev != d {
+				if e.Sampler == nil || e.Sampler.closed.Load() || e.Sampler.dev.Load() != d {
 					return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d expects a live comparison Sampler", e.Binding)}
 				}
 				if e.Sampler.desc.Compare == CompareUndefined {
@@ -3101,9 +3165,9 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 		}
 		de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size}
 		if e.Buffer != nil {
-			de.Buffer = e.Buffer.id
+			de.Buffer = e.Buffer.id.Load()
 			if de.Size == 0 {
-				de.Size = e.Buffer.size - e.Offset
+				de.Size = e.Buffer.size.Load() - e.Offset
 				if layout != nil {
 					if le, ok := layoutMap[e.Binding]; ok && le.Type == BindingUniform && le.HasDynamicOffset && d.limits.MaxUniformBufferSize > 0 && de.Size > d.limits.MaxUniformBufferSize {
 						de.Size = d.limits.MaxUniformBufferSize
@@ -3112,10 +3176,10 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 			}
 		}
 		if e.Texture != nil {
-			de.Texture = e.Texture.id
+			de.Texture = e.Texture.id.Load()
 		}
 		if e.Sampler != nil {
-			de.Sampler = e.Sampler.id
+			de.Sampler = e.Sampler.id.Load()
 		}
 		if e.TLAS != nil {
 			if !d.features.RayQuery {
@@ -3131,19 +3195,19 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 	id := d.nextID()
 	var layoutID driver.GPUID
 	if layout != nil {
-		layoutID = layout.id
+		layoutID = layout.id.Load()
 	}
 	dd := driver.GPUBindGroupDesc{Label: debugLabel(desc.Label), Layout: layoutID, Entries: dEntries}
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBindGroup, ID: id, BindGroup: &dd})
 	bg := &BindGroup{
-		dev:         d,
-		id:          id,
-		epoch:       d.generation,
 		layout:      layout,
 		entries:     slices.Clone(entries),
 		retained:    d.retainResources,
 		retainedIdx: -1,
 	}
+	bg.dev.Store(d)
+	bg.id.Store(id)
+	bg.epoch.Store(d.generation)
 	bg.cleanup = d.bindCleanup(cx, bg)
 	keepRetained(&d.retainedMu, &d.retainedBindGroups, bg)
 	return bg, nil
@@ -3259,10 +3323,10 @@ func (d *Device) preparePipelineDesc(desc PipelineDesc) (driver.GPUPipelineDesc,
 
 	layoutIDs := make([]driver.GPUID, len(desc.Layouts))
 	for i, l := range desc.Layouts {
-		if l == nil || !l.Valid() || l.dev != d {
+		if l == nil || !l.Valid() || l.dev.Load() != d {
 			return driver.GPUPipelineDesc{}, "", Error{Code: ErrInvalidDescriptor, Message: "pipeline BindGroupLayout is nil or invalid"}
 		}
-		layoutIDs[i] = l.id
+		layoutIDs[i] = l.id.Load()
 	}
 
 	samples := max(desc.SampleCount, 1)
@@ -3431,13 +3495,13 @@ func (d *Device) CreatePipeline(cx *core.Scope, desc PipelineDesc) (*Pipeline, e
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: id, Pipeline: &dd})
 	retained := desc.Retained || d.retainResources
 	p := &Pipeline{
-		id:          id,
 		desc:        desc,
 		cacheKey:    key,
 		retained:    retained,
 		retainedIdx: -1,
 		done:        make(chan struct{}),
 	}
+	p.id.Store(id)
 	p.epoch.Store(d.generation)
 	p.dev.Store(d)
 	p.asyncClaimed.Store(true)
@@ -3491,7 +3555,6 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 	id := d.nextID()
 	retained := desc.Retained || d.retainResources
 	p := &Pipeline{
-		id:          id,
 		desc:        desc,
 		cacheKey:    key,
 		retained:    retained,
@@ -3499,6 +3562,7 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 		done:        make(chan struct{}),
 		onReady:     onReady,
 	}
+	p.id.Store(id)
 	p.epoch.Store(d.generation)
 	p.dev.Store(d)
 	if postScope != nil && postScope.Disposed() {
@@ -3540,10 +3604,10 @@ func (d *Device) CreatePipelineAsync(cx *core.Scope, desc PipelineDesc, onReady 
 				return
 			}
 			dd.CachedArtifacts = art
-			d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: p.id, Pipeline: &dd})
+			d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreatePipeline, ID: p.id.Load(), Pipeline: &dd})
 			d.flushOpsOnly()
 			if !p.finishAsync(p, nil) && p.closed.Load() && d.alive() && gen == d.generation {
-				d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id})
+				d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpDestroyPipeline, ID: p.id.Load()})
 			}
 		}
 		if postScope != nil {
@@ -3640,7 +3704,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		id := d.nextID()
 		dd := driver.GPUBufferDesc{
 			Label: b.label,
-			Size:  b.size,
+			Size:  b.size.Load(),
 			Usage: driver.GPUBufferUsage(b.usage),
 			Data:  slices.Clone(b.shadow),
 		}
@@ -3649,7 +3713,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			forgetRetained(&prev.retainedMu, &prev.retainedBuffers, b)
 		}
 		b.dev.Store(d)
-		b.id = id
+		b.id.Store(id)
 		b.epoch.Store(d.generation)
 		keepRetained(&d.retainedMu, &d.retainedBuffers, b)
 		restoredBufs[b] = true
@@ -3670,7 +3734,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			rb.backing = make([]byte, totalSize)
 			rb.slotUsed = make([]uint64, slots)
 			rb.slotDirty = make([]bool, slots)
-			rb.buf.size = totalSize
+			rb.buf.size.Store(totalSize)
 		} else {
 			clear(rb.slotUsed)
 			clear(rb.slotDirty)
@@ -3692,7 +3756,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		}
 		rb.dev = d
 		rb.buf.dev.Store(d)
-		rb.buf.id = id
+		rb.buf.id.Store(id)
 		rb.buf.epoch.Store(d.generation)
 		d.retainedMu.Lock()
 		if d.ringBuffers == nil {
@@ -3761,7 +3825,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			forgetRetained(&prev.retainedMu, &prev.retainedTextures, t)
 		}
 		t.dev.Store(d)
-		t.id = id
+		t.id.Store(id)
 		t.epoch.Store(d.generation)
 		keepRetained(&d.retainedMu, &d.retainedTextures, t)
 		restoredTexs[t] = true
@@ -3769,8 +3833,8 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 
 	restoredSamps := map[*Sampler]bool{}
 	for _, s := range prevSamplers {
-		if s == nil || s.closed || !s.retained {
-			if prevLost && s != nil && !s.closed {
+		if s == nil || s.closed.Load() || !s.retained {
+			if prevLost && s != nil && !s.closed.Load() {
 				s.detachOnLost()
 			}
 			continue
@@ -3792,9 +3856,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		if !prevLost {
 			forgetRetained(&prev.retainedMu, &prev.retainedSamplers, s)
 		}
-		s.dev = d
-		s.id = id
-		s.epoch = d.generation
+		s.dev.Store(d)
+		s.id.Store(id)
+		s.epoch.Store(d.generation)
 		keepRetained(&d.retainedMu, &d.retainedSamplers, s)
 		restoredSamps[s] = true
 	}
@@ -3806,7 +3870,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			continue
 		}
 		for _, l := range p.desc.Layouts {
-			if l != nil && !l.closed {
+			if l != nil && !l.closed.Load() {
 				neededLayouts[l] = true
 			}
 		}
@@ -3816,13 +3880,13 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			continue
 		}
 		for _, l := range cp.desc.Layouts {
-			if l != nil && !l.closed {
+			if l != nil && !l.closed.Load() {
 				neededLayouts[l] = true
 			}
 		}
 	}
 	canRestoreBG := func(bg *BindGroup) bool {
-		if bg == nil || bg.closed {
+		if bg == nil || bg.closed.Load() {
 			return false
 		}
 		if len(bg.entries) == 0 {
@@ -3855,15 +3919,15 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		return hasBound || bg.retained || d.retainResources
 	}
 	for _, bg := range prevBindGroups {
-		if canRestoreBG(bg) && bg.layout != nil && !bg.layout.closed {
+		if canRestoreBG(bg) && bg.layout != nil && !bg.layout.closed.Load() {
 			neededLayouts[bg.layout] = true
 		}
 	}
 
 	restoredLayouts := map[*BindGroupLayout]bool{}
 	for _, l := range prevLayouts {
-		if l == nil || l.closed || (!l.retained && !d.retainResources && !neededLayouts[l]) {
-			if prevLost && l != nil && !l.closed {
+		if l == nil || l.closed.Load() || (!l.retained && !d.retainResources && !neededLayouts[l]) {
+			if prevLost && l != nil && !l.closed.Load() {
 				l.detachOnLost()
 			}
 			continue
@@ -3887,16 +3951,16 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		if !prevLost {
 			forgetRetained(&prev.retainedMu, &prev.retainedLayouts, l)
 		}
-		l.dev = d
-		l.id = id
-		l.epoch = d.generation
+		l.dev.Store(d)
+		l.id.Store(id)
+		l.epoch.Store(d.generation)
 		keepRetained(&d.retainedMu, &d.retainedLayouts, l)
 		restoredLayouts[l] = true
 	}
 
 	for _, bg := range prevBindGroups {
 		if !canRestoreBG(bg) || (bg.layout != nil && !restoredLayouts[bg.layout]) {
-			if prevLost && bg != nil && !bg.closed {
+			if prevLost && bg != nil && !bg.closed.Load() {
 				bg.detachOnLost()
 			}
 			continue
@@ -3912,25 +3976,25 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		for i, e := range bg.entries {
 			de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size}
 			if e.Buffer != nil {
-				de.Buffer = e.Buffer.id
+				de.Buffer = e.Buffer.id.Load()
 				if de.Size == 0 {
-					de.Size = e.Buffer.size - e.Offset
+					de.Size = e.Buffer.size.Load() - e.Offset
 					if le, ok := layoutMap[e.Binding]; ok && le.Type == BindingUniform && le.HasDynamicOffset && d.limits.MaxUniformBufferSize > 0 && de.Size > d.limits.MaxUniformBufferSize {
 						de.Size = d.limits.MaxUniformBufferSize
 					}
 				}
 			}
 			if e.Texture != nil {
-				de.Texture = e.Texture.id
+				de.Texture = e.Texture.id.Load()
 			}
 			if e.Sampler != nil {
-				de.Sampler = e.Sampler.id
+				de.Sampler = e.Sampler.id.Load()
 			}
 			dEntries[i] = de
 		}
 		var layoutID driver.GPUID
 		if bg.layout != nil {
-			layoutID = bg.layout.id
+			layoutID = bg.layout.id.Load()
 		}
 		id := d.nextID()
 		dd := driver.GPUBindGroupDesc{Layout: layoutID, Entries: dEntries}
@@ -3938,9 +4002,9 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 		if !prevLost {
 			forgetRetained(&prev.retainedMu, &prev.retainedBindGroups, bg)
 		}
-		bg.dev = d
-		bg.id = id
-		bg.epoch = d.generation
+		bg.dev.Store(d)
+		bg.id.Store(id)
+		bg.epoch.Store(d.generation)
 		keepRetained(&d.retainedMu, &d.retainedBindGroups, bg)
 	}
 
@@ -3969,7 +4033,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			forgetRetained(&prev.retainedMu, &prev.retainedPipelines, p)
 		}
 		p.dev.Store(d)
-		p.id = id
+		p.id.Store(id)
 		p.epoch.Store(d.generation)
 		p.cacheKey = key
 		p.ready.Store(true)
@@ -3996,7 +4060,7 @@ func (d *Device) restoreRetainedFrom(prev *Device) {
 			forgetRetained(&prev.retainedMu, &prev.retainedComputePipelines, cp)
 		}
 		cp.dev.Store(d)
-		cp.id = id
+		cp.id.Store(id)
 		cp.epoch.Store(d.generation)
 		cp.cacheKey = dd.CacheKey
 		keepRetained(&d.retainedMu, &d.retainedComputePipelines, cp)
@@ -4043,10 +4107,10 @@ func (d *Device) prepareComputePipelineDesc(desc ComputePipelineDesc) (driver.GP
 	}
 	layoutIDs := make([]driver.GPUID, len(desc.Layouts))
 	for i, l := range desc.Layouts {
-		if l == nil || !l.Valid() || l.dev != d {
+		if l == nil || !l.Valid() || l.dev.Load() != d {
 			return driver.GPUComputePipelineDesc{}, Error{Code: ErrInvalidDescriptor, Message: "compute pipeline BindGroupLayout is nil or invalid"}
 		}
-		layoutIDs[i] = l.id
+		layoutIDs[i] = l.id.Load()
 	}
 	dd := driver.GPUComputePipelineDesc{
 		Label: debugLabel(desc.Label),
@@ -4075,12 +4139,12 @@ func (d *Device) CreateComputePipeline(cx *core.Scope, desc ComputePipelineDesc)
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateComputePipeline, ID: id, ComputePipeline: &dd})
 	retained := desc.Retained || d.retainResources
 	cp := &ComputePipeline{
-		id:          id,
 		desc:        desc,
 		cacheKey:    dd.CacheKey,
 		retained:    retained,
 		retainedIdx: -1,
 	}
+	cp.id.Store(id)
 	cp.dev.Store(d)
 	cp.epoch.Store(d.generation)
 	cp.cleanup = d.bindCleanup(cx, cp)
@@ -4099,7 +4163,7 @@ func (d *Device) WriteBuffer(buf *Buffer, offset uint64, data []byte) {
 	if !d.alive() || buf == nil || !buf.Valid() || buf.dev.Load() != d || len(data) == 0 {
 		return
 	}
-	if offset+uint64(len(data)) > buf.size {
+	if offset+uint64(len(data)) > buf.size.Load() {
 		return
 	}
 	if buf.retained && uint64(len(buf.shadow)) >= offset+uint64(len(data)) {
@@ -4107,7 +4171,7 @@ func (d *Device) WriteBuffer(buf *Buffer, offset uint64, data []byte) {
 	}
 	d.enqueueOp(driver.GPUResourceOp{
 		Kind:   driver.GPUOpWriteBuffer,
-		ID:     buf.id,
+		ID:     buf.id.Load(),
 		Offset: offset,
 		Data:   slices.Clone(data),
 	})
@@ -4130,10 +4194,10 @@ func (d *Device) WriteTexture(tex *Texture, dst TextureCopy, data []byte, layout
 	}
 	d.enqueueOp(driver.GPUResourceOp{
 		Kind: driver.GPUOpWriteTexture,
-		ID:   tex.id,
+		ID:   tex.id.Load(),
 		Data: data,
 		TextureDst: driver.GPUTextureCopy{
-			Texture:    tex.id,
+			Texture:    tex.id.Load(),
 			MipLevel:   dst.MipLevel,
 			ArrayLayer: dst.ArrayLayer,
 			OriginX:    dst.OriginX,
@@ -4308,7 +4372,7 @@ func (d *Device) GenerateMipmaps(tex *Texture) error {
 	}
 	d.enqueueOp(driver.GPUResourceOp{
 		Kind: driver.GPUOpGenerateMipmaps,
-		ID:   tex.id,
+		ID:   tex.id.Load(),
 	})
 	return nil
 }
@@ -4377,14 +4441,14 @@ func (e *Encoder) BeginRenderPass(desc RenderPassDesc) *RenderPass {
 				if !ca.Texture.Valid() || ca.Texture.external || ca.Texture.dev.Load() != e.dev || ca.Texture.epoch.Load() != e.epoch {
 					invalid = true
 				} else {
-					tid = ca.Texture.id
+					tid = ca.Texture.id.Load()
 				}
 			}
 			if ca.ResolveTarget != nil {
 				if e == nil || !ca.ResolveTarget.Valid() || ca.ResolveTarget.dev.Load() != e.dev || ca.ResolveTarget.epoch.Load() != e.epoch {
 					invalid = true
 				} else {
-					rid = ca.ResolveTarget.id
+					rid = ca.ResolveTarget.id.Load()
 				}
 			}
 			cas[i] = driver.GPUColorAttachment{
@@ -4405,7 +4469,7 @@ func (e *Encoder) BeginRenderPass(desc RenderPassDesc) *RenderPass {
 			if e == nil || !desc.DepthStencil.Texture.Valid() || desc.DepthStencil.Texture.dev.Load() != e.dev || desc.DepthStencil.Texture.epoch.Load() != e.epoch {
 				invalid = true
 			} else {
-				tid = desc.DepthStencil.Texture.id
+				tid = desc.DepthStencil.Texture.id.Load()
 			}
 		}
 		ds = &driver.GPUDepthStencilAttachment{
@@ -4498,19 +4562,19 @@ func (p *ComputePass) SetPipeline(pipe *ComputePipeline) {
 	}
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind: driver.GPUCmdSetComputePipeline,
-		ID:   pipe.id,
+		ID:   pipe.id.Load(),
 	})
 }
 
 // SetBindGroup binds group to @group(slot) with optional dynamic offsets.
 func (p *ComputePass) SetBindGroup(slot uint32, group *BindGroup, dynamicOffsets ...uint32) {
-	if p == nil || p.ended || p.invalid || group == nil || !group.Valid() || group.dev != p.enc.dev || group.epoch != p.enc.epoch {
+	if p == nil || p.ended || p.invalid || group == nil || !group.Valid() || group.dev.Load() != p.enc.dev || group.epoch.Load() != p.enc.epoch {
 		return
 	}
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind:           driver.GPUCmdSetBindGroup,
 		Slot:           slot,
-		ID:             group.id,
+		ID:             group.id.Load(),
 		DynamicOffsets: slices.Clone(dynamicOffsets),
 	})
 }
@@ -4563,12 +4627,12 @@ func (p *ComputePass) DispatchIndirect(buf *Buffer, offset uint64) error {
 	if buf.usage&UsageIndirect == 0 {
 		return Error{Code: ErrInvalidDescriptor, Message: "DispatchIndirect buffer lacks UsageIndirect"}
 	}
-	if offset%4 != 0 || offset+12 > buf.size {
+	if offset%4 != 0 || offset+12 > buf.size.Load() {
 		return Error{Code: ErrInvalidDescriptor, Message: "DispatchIndirect offset must be 4-byte aligned with at least 12 bytes remaining"}
 	}
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind:   driver.GPUCmdDispatchIndirect,
-		ID:     buf.id,
+		ID:     buf.id.Load(),
 		Offset: offset,
 	})
 	return nil
@@ -4596,8 +4660,8 @@ func (e *Encoder) CopyBufferToBuffer(src *Buffer, srcOffset uint64, dst *Buffer,
 	e.copies = append(e.copies, driver.GPUCopyOp{
 		Kind:      driver.GPUCopyBufferToBuffer,
 		PassIndex: len(e.passes),
-		SrcID:     src.id,
-		DstID:     dst.id,
+		SrcID:     src.id.Load(),
+		DstID:     dst.id.Load(),
 		SrcOffset: srcOffset,
 		DstOffset: dstOffset,
 		Size:      size,
@@ -4615,8 +4679,8 @@ func (e *Encoder) CopyBufferToTexture(src BufferCopy, dst TextureCopy, width, he
 	e.copies = append(e.copies, driver.GPUCopyOp{
 		Kind:      driver.GPUCopyBufferToTexture,
 		PassIndex: len(e.passes),
-		SrcID:     src.Buffer.id,
-		DstID:     dst.Texture.id,
+		SrcID:     src.Buffer.id.Load(),
+		DstID:     dst.Texture.id.Load(),
 		Width:     width,
 		Height:    height,
 		Layers:    max(layers, 1),
@@ -4626,7 +4690,7 @@ func (e *Encoder) CopyBufferToTexture(src BufferCopy, dst TextureCopy, width, he
 			RowsPerImage: src.Layout.RowsPerImage,
 		},
 		DstTex: driver.GPUTextureCopy{
-			Texture:    dst.Texture.id,
+			Texture:    dst.Texture.id.Load(),
 			MipLevel:   dst.MipLevel,
 			ArrayLayer: dst.ArrayLayer,
 			OriginX:    dst.OriginX,
@@ -4647,13 +4711,13 @@ func (e *Encoder) CopyTextureToTexture(src, dst TextureCopy, width, height, laye
 	e.copies = append(e.copies, driver.GPUCopyOp{
 		Kind:      driver.GPUCopyTextureToTexture,
 		PassIndex: len(e.passes),
-		SrcID:     src.Texture.id,
-		DstID:     dst.Texture.id,
+		SrcID:     src.Texture.id.Load(),
+		DstID:     dst.Texture.id.Load(),
 		Width:     width,
 		Height:    height,
 		Layers:    max(layers, 1),
 		SrcTex: driver.GPUTextureCopy{
-			Texture:    src.Texture.id,
+			Texture:    src.Texture.id.Load(),
 			MipLevel:   src.MipLevel,
 			ArrayLayer: src.ArrayLayer,
 			OriginX:    src.OriginX,
@@ -4661,7 +4725,7 @@ func (e *Encoder) CopyTextureToTexture(src, dst TextureCopy, width, height, laye
 			OriginZ:    src.OriginZ,
 		},
 		DstTex: driver.GPUTextureCopy{
-			Texture:    dst.Texture.id,
+			Texture:    dst.Texture.id.Load(),
 			MipLevel:   dst.MipLevel,
 			ArrayLayer: dst.ArrayLayer,
 			OriginX:    dst.OriginX,
@@ -4686,8 +4750,8 @@ func (e *Encoder) ResolveTexture(src, dst TextureCopy) {
 	e.passes = append(e.passes, driver.GPUPass{
 		Label: debugLabel("ResolveTexture"),
 		ColorAttachments: []driver.GPUColorAttachment{{
-			Texture:       s.id,
-			ResolveTarget: t.id,
+			Texture:       s.id.Load(),
+			ResolveTarget: t.id.Load(),
 			LoadOp:        driver.GPULoadLoad,
 			StoreOp:       driver.GPUStoreStore,
 		}},
@@ -4803,7 +4867,7 @@ func (p *RenderPass) SetPipeline(pipe *Pipeline) {
 	if detail := p.pipelineMismatch(pipe); detail != "" {
 		// The strictest backends refuse a draw whose pipeline does not fit the pass's attachments; skip it here too, report it when the command buffer is submitted, and leave a marker naming the mismatch.
 		p.pipeValid = false
-		p.enc.refusals = append(p.enc.refusals, pipelineRefusal{pipeline: pipe.id, detail: detail, label: pipe.desc.Label, passIndex: len(p.enc.passes)})
+		p.enc.refusals = append(p.enc.refusals, pipelineRefusal{pipeline: pipe.id.Load(), detail: detail, label: pipe.desc.Label, passIndex: len(p.enc.passes)})
 		p.enc.debugOps = append(p.enc.debugOps, driver.GPUDebugOp{Kind: driver.GPUDebugInsertMarker, Label: "pipeline does not fit the render pass attachments: " + detail, PassIndex: len(p.enc.passes)})
 		return
 	}
@@ -4812,7 +4876,7 @@ func (p *RenderPass) SetPipeline(pipe *Pipeline) {
 	p.requiredGroups = pipelineBindGroups(pipe)
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind: driver.GPUCmdSetPipeline,
-		ID:   pipe.id,
+		ID:   pipe.id.Load(),
 	})
 }
 
@@ -4849,7 +4913,7 @@ func (p *RenderPass) SetBindGroup(slot uint32, group *BindGroup, dynamicOffsets 
 	if p.ended || p.invalid {
 		return
 	}
-	if group == nil || !group.Valid() || p.enc == nil || group.dev != p.enc.dev || group.epoch != p.enc.epoch {
+	if group == nil || !group.Valid() || p.enc == nil || group.dev.Load() != p.enc.dev || group.epoch.Load() != p.enc.epoch {
 		if p.bindGroupsMissing == nil {
 			p.bindGroupsMissing = map[uint32]bool{}
 		}
@@ -4860,7 +4924,7 @@ func (p *RenderPass) SetBindGroup(slot uint32, group *BindGroup, dynamicOffsets 
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind:           driver.GPUCmdSetBindGroup,
 		Slot:           slot,
-		ID:             group.id,
+		ID:             group.id.Load(),
 		DynamicOffsets: slices.Clone(dynamicOffsets),
 	})
 }
@@ -4881,7 +4945,7 @@ func (p *RenderPass) SetVertexBuffer(slot uint32, buf *Buffer, offset uint64) {
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind:   driver.GPUCmdSetVertexBuffer,
 		Slot:   slot,
-		ID:     buf.id,
+		ID:     buf.id.Load(),
 		Offset: offset,
 	})
 }
@@ -4898,7 +4962,7 @@ func (p *RenderPass) SetIndexBuffer(buf *Buffer, format IndexFormat, offset uint
 	p.indexMissing = false
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind:        driver.GPUCmdSetIndexBuffer,
-		ID:          buf.id,
+		ID:          buf.id.Load(),
 		IndexFormat: driver.GPUIndexFormat(format),
 		Offset:      offset,
 	})
@@ -5025,7 +5089,7 @@ func (p *RenderPass) drawIndirect(indexed bool, buf *Buffer, offset uint64) erro
 	if buf.usage&UsageIndirect == 0 {
 		return Error{Code: ErrInvalidDescriptor, Message: name + " buffer lacks UsageIndirect"}
 	}
-	if offset%4 != 0 || offset > buf.size || buf.size-offset < argSize {
+	if offset%4 != 0 || offset > buf.size.Load() || buf.size.Load()-offset < argSize {
 		return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("%s offset must be 4-byte aligned with at least %d bytes remaining", name, argSize)}
 	}
 	if !p.drawnBound(indexed) {
@@ -5033,7 +5097,7 @@ func (p *RenderPass) drawIndirect(indexed bool, buf *Buffer, offset uint64) erro
 	}
 	p.pass.Commands = append(p.pass.Commands, driver.GPUCommand{
 		Kind:   kind,
-		ID:     buf.id,
+		ID:     buf.id.Load(),
 		Offset: offset,
 	})
 	return nil
@@ -5171,7 +5235,7 @@ func (d *Device) ReadTexture(tex *Texture, region TextureRegion, fn func(rgba []
 	d.readbacks[rid] = fn
 	d.pendingOps = append(d.pendingOps, driver.GPUResourceOp{
 		Kind:       driver.GPUOpReadTexture,
-		ID:         tex.id,
+		ID:         tex.id.Load(),
 		ReadbackID: rid,
 		ReadbackRegion: driver.GPUTextureRegion{
 			MipLevel:   region.MipLevel,
@@ -5213,16 +5277,16 @@ func (d *Device) ReadBuffer(buf *Buffer, offset, size uint64, fn func(data []byt
 		}
 		return
 	}
-	if offset > buf.size {
+	if offset > buf.size.Load() {
 		if fn != nil {
 			fn(nil, Error{Code: ErrInvalidDescriptor, Message: "ReadBuffer offset out of bounds"})
 		}
 		return
 	}
 	if size == 0 {
-		size = buf.size - offset
+		size = buf.size.Load() - offset
 	}
-	if offset+size > buf.size {
+	if offset+size > buf.size.Load() {
 		if fn != nil {
 			fn(nil, Error{Code: ErrInvalidDescriptor, Message: "ReadBuffer range out of bounds"})
 		}
@@ -5233,7 +5297,7 @@ func (d *Device) ReadBuffer(buf *Buffer, offset, size uint64, fn func(data []byt
 	d.readbacks[rid] = fn
 	d.pendingOps = append(d.pendingOps, driver.GPUResourceOp{
 		Kind:         driver.GPUOpReadBuffer,
-		ID:           buf.id,
+		ID:           buf.id.Load(),
 		Offset:       offset,
 		ReadbackID:   rid,
 		ReadbackSize: size,

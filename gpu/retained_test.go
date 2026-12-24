@@ -1500,14 +1500,14 @@ fn fs_main() -> @location(0) vec4<f32> {
 			if !firstTex.closed.Load() || firstTex.dev.Load() != nil || firstTex.Valid() {
 				t.Fatalf("lost texture not detached: closed=%v dev=%v valid=%v", firstTex.closed.Load(), firstTex.dev.Load(), firstTex.Valid())
 			}
-			if !firstSamp.closed || firstSamp.dev != nil || firstSamp.Valid() {
-				t.Fatalf("lost sampler not detached: closed=%v dev=%v valid=%v", firstSamp.closed, firstSamp.dev, firstSamp.Valid())
+			if !firstSamp.closed.Load() || firstSamp.dev.Load() != nil || firstSamp.Valid() {
+				t.Fatalf("lost sampler not detached: closed=%v dev=%v valid=%v", firstSamp.closed.Load(), firstSamp.dev.Load(), firstSamp.Valid())
 			}
-			if !firstLayout.closed || firstLayout.dev != nil || firstLayout.Valid() {
-				t.Fatalf("lost layout not detached: closed=%v dev=%v valid=%v", firstLayout.closed, firstLayout.dev, firstLayout.Valid())
+			if !firstLayout.closed.Load() || firstLayout.dev.Load() != nil || firstLayout.Valid() {
+				t.Fatalf("lost layout not detached: closed=%v dev=%v valid=%v", firstLayout.closed.Load(), firstLayout.dev.Load(), firstLayout.Valid())
 			}
-			if !firstBG.closed || firstBG.dev != nil || firstBG.Valid() {
-				t.Fatalf("lost bind group not detached: closed=%v dev=%v valid=%v", firstBG.closed, firstBG.dev, firstBG.Valid())
+			if !firstBG.closed.Load() || firstBG.dev.Load() != nil || firstBG.Valid() {
+				t.Fatalf("lost bind group not detached: closed=%v dev=%v valid=%v", firstBG.closed.Load(), firstBG.dev.Load(), firstBG.Valid())
 			}
 			if !firstPipe.closed.Load() || firstPipe.dev.Load() != nil || firstPipe.Valid() {
 				t.Fatalf("lost pipeline not detached: closed=%v dev=%v valid=%v", firstPipe.closed.Load(), firstPipe.dev.Load(), firstPipe.Valid())

@@ -223,13 +223,13 @@ func (d *Device) CreateRingBuffer(cx *core.Scope, desc RingBufferDesc) (*RingBuf
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBuffer, ID: id, Buffer: &dd})
 	retained := desc.Retained || d.retainResources
 	buf := &Buffer{
-		id:          id,
 		label:       desc.Label,
-		size:        totalSize,
 		usage:       usage,
 		retained:    retained,
 		retainedIdx: -1,
 	}
+	buf.id.Store(id)
+	buf.size.Store(totalSize)
 	buf.dev.Store(d)
 	buf.epoch.Store(d.generation)
 
@@ -393,14 +393,14 @@ func (r *RingBuffer) flushSlot(slot int) {
 		// zero-copy sync marker without cloning or aliasing op.Data.
 		r.dev.enqueueOp(driver.GPUResourceOp{
 			Kind:   driver.GPUOpWriteBuffer,
-			ID:     r.buf.id,
+			ID:     r.buf.id.Load(),
 			Offset: base,
 		})
 		return
 	}
 	r.dev.enqueueOp(driver.GPUResourceOp{
 		Kind:   driver.GPUOpWriteBuffer,
-		ID:     r.buf.id,
+		ID:     r.buf.id.Load(),
 		Offset: base,
 		Data:   slices.Clone(r.backing[base : base+used]),
 	})

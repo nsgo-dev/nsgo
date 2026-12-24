@@ -8,8 +8,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// lifecycleHandle is the lifecycle surface Buffer, Texture, Pipeline and ComputePipeline share (#5334).
+// lifecycleHandle is the lifecycle surface every retained handle kind shares (#5334, #5908).
 type lifecycleHandle interface {
+	ID() uint64
 	Valid() bool
 	Epoch() uint32
 	Closed() bool
@@ -18,7 +19,12 @@ type lifecycleHandle interface {
 }
 
 func lifecycleTestDevice(gen uint32, cx *core.Scope) *Device {
-	return newDevice(nil, cx, gen, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{MaxBindGroups: 4}, Features{Compute: true}, nil, AdapterInfo{})
+	return lifecycleTestDeviceFrames(gen, cx, 2)
+}
+
+// lifecycleTestDeviceFrames builds a device keeping frames frames in flight, so a restore onto it resizes a ring buffer built for another count.
+func lifecycleTestDeviceFrames(gen uint32, cx *core.Scope, frames int) *Device {
+	return newDevice(nil, cx, gen, 16, 16, FormatRGBA8Unorm, ColorSpaceDefault, frames, Limits{MaxBindGroups: 4}, Features{Compute: true}, nil, AdapterInfo{})
 }
 
 // lifecycleHandles creates one of each kind on d, retained or not, named for failure messages.
@@ -52,16 +58,47 @@ func lifecycleHandles(t *testing.T, d *Device, cx *core.Scope, retained bool) ma
 	if err != nil {
 		t.Fatalf("CreateComputePipeline: %v", err)
 	}
-	return map[string]lifecycleHandle{"Buffer": buf, "Texture": tex, "Pipeline": pipe, "ComputePipeline": cp}
+	samp, err := d.CreateSampler(cx, SamplerDesc{Retained: retained})
+	if err != nil {
+		t.Fatalf("CreateSampler: %v", err)
+	}
+	uniform := []BindGroupLayoutEntry{{Binding: 0, Type: BindingUniform}}
+	layout, err := d.CreateBindGroupLayoutDesc(cx, BindGroupLayoutDesc{Entries: uniform, Retained: retained})
+	if err != nil {
+		t.Fatalf("CreateBindGroupLayoutDesc: %v", err)
+	}
+	// The bind group gets a layout and buffer of its own, which no subtest closes, so it stays restorable while the others close one by one.
+	groupLayout, err := d.CreateBindGroupLayoutDesc(cx, BindGroupLayoutDesc{Entries: uniform, Retained: retained})
+	if err != nil {
+		t.Fatalf("CreateBindGroupLayoutDesc for the bind group: %v", err)
+	}
+	groupBuf, err := d.CreateBuffer(cx, BufferDesc{Size: 16, Usage: UsageUniform, Retained: retained})
+	if err != nil {
+		t.Fatalf("CreateBuffer for the bind group: %v", err)
+	}
+	group, err := d.CreateBindGroup(cx, groupLayout, []BindGroupEntry{{Binding: 0, Buffer: groupBuf}})
+	if err != nil {
+		t.Fatalf("CreateBindGroup: %v", err)
+	}
+	return map[string]lifecycleHandle{"Buffer": buf, "Texture": tex, "Pipeline": pipe, "ComputePipeline": cp, "Sampler": samp, "BindGroupLayout": layout, "BindGroup": group}
 }
 
-// Valid, Epoch and Closed read from other goroutines while the engine goroutine loses, restores and closes retained handles; run with -race, they must not race, and Closed stays false until Close.
+// ID, Valid, Epoch, Closed and Buffer's Size read from other goroutines while the engine goroutine loses, restores and closes retained handles of every kind; run with -race, they must not race, Closed stays false until Close, and each restore gives a handle a new ID and resizes a ring buffer's buffer to the new device's frame count.
 func TestHandleLifecycleReadsAreRaceFree(t *testing.T) {
-	d := lifecycleTestDevice(1, nil)
+	d := lifecycleTestDeviceFrames(1, nil, 2)
 	handles := lifecycleHandles(t, d, nil, true)
+	ring, err := d.CreateRingBuffer(nil, RingBufferDesc{SlotSize: 256, Usage: UsageUniform, Retained: true})
+	if err != nil {
+		t.Fatalf("CreateRingBuffer: %v", err)
+	}
+	ringBuf, slot := ring.Buffer(), ring.SlotSize()
 
 	stop := make(chan struct{})
 	var readers sync.WaitGroup
+	defer func() {
+		close(stop)
+		readers.Wait()
+	}()
 	for _, h := range handles {
 		readers.Go(func() {
 			for {
@@ -70,27 +107,56 @@ func TestHandleLifecycleReadsAreRaceFree(t *testing.T) {
 					return
 				default:
 				}
+				_ = h.ID()
 				_ = h.Valid()
 				_ = h.Epoch()
 				_ = h.Closed()
+				if b, ok := h.(*Buffer); ok {
+					_ = b.Size()
+				}
 			}
 		})
 	}
+	readers.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			_ = ringBuf.ID()
+			_ = ringBuf.Size()
+			_ = ringBuf.Valid()
+		}
+	})
 
 	for gen := uint32(2); gen <= 6; gen++ {
 		d.invalidate(LostReset, "reset")
+		ids := map[string]uint64{}
+		ringID := ringBuf.ID()
 		for name, h := range handles {
 			if h.Valid() || h.Closed() {
 				t.Fatalf("%s after loss: Valid=%v Closed=%v, want false, false", name, h.Valid(), h.Closed())
 			}
+			ids[name] = h.ID()
 		}
-		next := lifecycleTestDevice(gen, nil)
+		frames := 2 + int(gen%2)
+		next := lifecycleTestDeviceFrames(gen, nil, frames)
 		next.restoreRetainedFrom(d)
 		d = next
 		for name, h := range handles {
 			if !h.Valid() || h.Closed() || h.Epoch() != gen {
 				t.Fatalf("%s after restore %d: Valid=%v Closed=%v Epoch=%d", name, gen, h.Valid(), h.Closed(), h.Epoch())
 			}
+			if h.ID() == ids[name] {
+				t.Fatalf("%s after restore %d kept ID %d", name, gen, h.ID())
+			}
+		}
+		if got, want := ringBuf.Size(), slot*uint64(frames); got != want {
+			t.Fatalf("ring buffer Size after restore onto %d frames = %d, want %d", frames, got, want)
+		}
+		if !ringBuf.Valid() || ringBuf.ID() == ringID {
+			t.Fatalf("ring buffer after restore %d: Valid=%v, ID %d kept=%v", gen, ringBuf.Valid(), ringBuf.ID(), ringBuf.ID() == ringID)
 		}
 	}
 	for name, h := range handles {
@@ -101,8 +167,9 @@ func TestHandleLifecycleReadsAreRaceFree(t *testing.T) {
 			t.Fatalf("%s after Close: Valid=%v Closed=%v, want false, true", name, h.Valid(), h.Closed())
 		}
 	}
-	close(stop)
-	readers.Wait()
+	if err := ring.Close(); err != nil {
+		t.Fatalf("RingBuffer.Close: %v", err)
+	}
 }
 
 // OnClose runs once when a handle is released for good, by Close, by its scope's disposal or by a loss that does not retain it, and never for a retained handle's loss and restore.

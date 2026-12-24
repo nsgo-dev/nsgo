@@ -68,7 +68,7 @@ func TestRetainedBindGroupLayoutIsRestored(t *testing.T) {
 	if !kept.Valid() {
 		t.Fatal("the retained layout is not valid on the new device")
 	}
-	if plain.dev != d {
+	if plain.dev.Load() != d {
 		t.Fatal("a layout that asked for nothing was restored")
 	}
 }

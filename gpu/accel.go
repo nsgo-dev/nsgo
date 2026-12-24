@@ -302,12 +302,12 @@ func (d *Device) validateBLASGeometries(geoms []BLASTriangleGeometry) ([]driver.
 		if g.VertexCount == 0 {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d VertexCount must be positive", i)}
 		}
-		if g.VertexOffset%4 != 0 || g.VertexOffset > g.VertexBuffer.size {
+		if g.VertexOffset%4 != 0 || g.VertexOffset > g.VertexBuffer.size.Load() {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d vertex buffer offset out of range or misaligned", i)}
 		}
-		avail := g.VertexBuffer.size - g.VertexOffset
+		avail := g.VertexBuffer.size.Load() - g.VertexOffset
 		if elemSize > avail || (g.VertexCount > 1 && uint64(g.VertexCount-1) > (avail-elemSize)/stride) {
-			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d vertex buffer range exceeds buffer size %d", i, g.VertexBuffer.size)}
+			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d vertex buffer range exceeds buffer size %d", i, g.VertexBuffer.size.Load())}
 		}
 
 		var idxBufID driver.GPUID
@@ -331,14 +331,14 @@ func (d *Device) validateBLASGeometries(geoms []BLASTriangleGeometry) ([]driver.
 			if g.IndexCount == 0 || g.IndexCount%3 != 0 {
 				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d IndexCount %d must be a positive multiple of 3", i, g.IndexCount)}
 			}
-			if g.IndexOffset%idxSize != 0 || g.IndexOffset > g.IndexBuffer.size {
+			if g.IndexOffset%idxSize != 0 || g.IndexOffset > g.IndexBuffer.size.Load() {
 				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d index buffer offset out of range or misaligned", i)}
 			}
-			iAvail := g.IndexBuffer.size - g.IndexOffset
+			iAvail := g.IndexBuffer.size.Load() - g.IndexOffset
 			if uint64(g.IndexCount) > iAvail/idxSize {
-				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d index buffer range exceeds buffer size %d", i, g.IndexBuffer.size)}
+				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d index buffer range exceeds buffer size %d", i, g.IndexBuffer.size.Load())}
 			}
-			idxBufID = g.IndexBuffer.id
+			idxBufID = g.IndexBuffer.id.Load()
 			triCount = uint64(g.IndexCount / 3)
 		} else {
 			if g.IndexCount != 0 {
@@ -356,7 +356,7 @@ func (d *Device) validateBLASGeometries(geoms []BLASTriangleGeometry) ([]driver.
 		}
 
 		out[i] = driver.GPUBLASTriangleGeometry{
-			VertexBuffer: g.VertexBuffer.id,
+			VertexBuffer: g.VertexBuffer.id.Load(),
 			VertexOffset: g.VertexOffset,
 			VertexStride: stride,
 			VertexCount:  g.VertexCount,
