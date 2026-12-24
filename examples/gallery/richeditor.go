@@ -35,7 +35,7 @@ func richSample() string {
 	tr := s.State().Tr()
 	s.State().Doc.Descendants(func(n *richeditor.Node, pos int, parent *richeditor.Node, index int) bool {
 		if parent != nil && parent.Type.Name == "tableRow" {
-			tr.SetNodeAttribute(pos, "colwidth", []any{[]float64{110, 260}[index]})
+			tr.SetNodeAttribute(pos, "colwidth", []any{[]float64{90, 160}[index]})
 		}
 		return true
 	})
@@ -119,7 +119,7 @@ func (k *richKnobs) look() richLook {
 		menuButton: menuButton,
 		editor: richeditor.Styles{
 			BubbleMenu:   core.Style{Background: ui.ColorLight, BorderColor: ui.ColorLight, CornerRadius: 19},
-			TaskCheckbox: core.Style{CornerRadius: 8, Selected: &core.Style{Background: core.ColorSuccess, BorderColor: core.ColorSuccess}},
+			TaskCheckbox: core.Style{CornerRadius: 8, Selected: &core.Style{Background: core.ColorSuccess, BorderColor: core.ColorSuccess, Color: core.ColorBackground}},
 		},
 	}
 }
@@ -164,7 +164,7 @@ func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth boo
 		look := k.look()
 		style := look.button
 		group := func(children ...core.Node) core.Node { return ui.ToolbarGroup{Children: children} }
-		return uirich.Toolbar{Editor: session, TestID: "rich-toolbar", Label: tr.RichToolbar(), Style: core.Style{Wrap: core.Wrap, FlexShrink: core.NoShrink, MaxWidth: core.Pct(100)}.Merge(look.bar),
+		bar := uirich.Toolbar{Editor: session, TestID: "rich-toolbar", Label: tr.RichToolbar(), Style: look.bar,
 			Children: []core.Node{
 				group(button(lucide.Undo2, tr.RichUndo(), "undo", "", nil, style), button(lucide.Redo2, tr.RichRedo(), "redo", "", nil, style)),
 				ui.ToolbarSeparator{},
@@ -181,6 +181,8 @@ func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth boo
 				group(button(lucide.Table, tr.RichTable(), "insertTable", "", richeditor.Attrs{"rows": 3, "cols": 3, "withHeaderRow": true}, style),
 					button(lucide.TableCellsMerge, tr.RichMergeCells(), "mergeCells", "", nil, style)),
 			}}
+		// Where it does not fit it scrolls in one row.
+		return core.Scroll{Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{bar}}
 	})
 
 	suggestion := func() *richeditor.SuggestionState {
@@ -340,7 +342,7 @@ func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth boo
 		core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
 		bar,
 		core.View{Ref: box,
-			Style: core.Style{MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
+			Style: core.Style{MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder},
 			StyleFunc: func() core.Style {
 				if k.auto.Get() {
 					return core.Style{FlexShrink: core.Shrink(1)}
