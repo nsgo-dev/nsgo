@@ -44,7 +44,14 @@ func TestDOMKeyName(t *testing.T) {
 		{"W", "KeyW", "w", "w", false},
 		{"z", "KeyW", "z", "z", false},
 		{"∑", "KeyW", "w", "w", false},
-		{"ц", "KeyW", "w", "w", false},
+		{"ц", "KeyW", "ц", "ц", false},
+		{"Ц", "KeyW", "ц", "ц", false},
+		{"б", "Comma", "б", "б", false},
+		{"/", "KeyQ", "/", "/", false},    // Hebrew
+		{"لا", "KeyB", "لا", "لا", false}, // Arabic lam-alef
+		{"ั", "KeyY", "ั", "ั", false},    // a Thai vowel sign
+		{"ๅ", "Digit1", "ๅ", "ๅ", false},  // Thai
+		{"é", "Digit2", "2", "2", false},  // French
 		{"1", "Digit1", "1", "1", false},
 		{"!", "Digit1", "1", "1", false},
 		{" ", "Space", "space", "space", false},
@@ -64,6 +71,9 @@ func TestDOMKeyName(t *testing.T) {
 		{"F1", "F1", "f1", "f1", false},
 		{"F24", "F24", "f24", "f24", false},
 		{"+", "Equal", "+", "+", false},
+		{",", "KeyM", ",", ",", false}, // French
+		{",", "KeyW", ",", ",", false}, // Dvorak
+		{"&", "Digit1", "1", "1", false},
 		{"Shift", "ShiftLeft", "", "shift", true},
 		{"Control", "ControlLeft", "", "ctrl", true},
 		{"Alt", "AltLeft", "", "alt", true},
@@ -77,12 +87,21 @@ func TestDOMKeyName(t *testing.T) {
 		{"", "ArrowLeft", "left", "left", false},
 		{"", "ShiftRight", "", "shift", true},
 	} {
-		if got := DOMKeyName(c.key, c.code); got != c.want {
+		if got := DOMKeyName(c.key, c.code, false); got != c.want {
 			t.Errorf("DOMKeyName(%q, %q) = %q, want %q", c.key, c.code, got, c.want)
 		}
-		gotName, gotMod := DOMKeyEventName(c.key, c.code)
+		gotName, gotMod := DOMKeyEventName(c.key, c.code, false)
 		if gotName != c.eventName || gotMod != c.modifier {
 			t.Errorf("DOMKeyEventName(%q, %q) = (%q, %v), want (%q, %v)", c.key, c.code, gotName, gotMod, c.eventName, c.modifier)
+		}
+	}
+}
+
+func TestDOMKeyNameByPosition(t *testing.T) {
+	// Option+L types "@" on a German Mac keyboard, and AltGr may type anything on others.
+	for _, c := range [][3]string{{"@", "KeyL", "l"}, {"ß", "KeyS", "s"}, {"ѓ", "KeyU", "u"}, {"≤", "Comma", ","}, {"a", "KeyQ", "a"}, {",", "Comma", ","}} {
+		if got := DOMKeyName(c[0], c[1], true); got != c[2] {
+			t.Errorf("DOMKeyName(%q, %q, true) = %q, want %q", c[0], c[1], got, c[2])
 		}
 	}
 }

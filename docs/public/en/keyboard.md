@@ -15,6 +15,7 @@ stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 ```
 
 - `mod` is Command on Apple platforms and Control elsewhere.
+- A letter, digit or punctuation key is the one the keyboard layout types without modifiers. On a layout without Latin letters, such as Russian or Hebrew, a key also matches as on a US keyboard, so `mod+c` works at C's position. So do the digit keys where a layout types digits only with Shift, as French does.
 - Ordinary shortcuts use the most recently bound eligible match. With `core.KeyOptions{FocusWithin: ref}`, a shortcut only takes part while the referenced view or a descendant has focus in its own surface. It wins over ordinary shortcuts even if they were bound later. `When`, menu, visibility and modal rules still apply, and `AllSurfaces` does not extend a focus-local binding to other windows.
 - Write `+` for the plus key alone and `mod++` or `shift++` with modifiers. `Mod + +` is the same shortcut as `mod++`.
   A literal plus is not shorthand for the US layout's `shift+=`.
@@ -56,7 +57,7 @@ return core.View{KeyContext: "Editor", Children: []core.Node{editor}}
 
 ## Recording a shortcut
 
-A `Focusable` view's `OnKeyDown` hears each key first; returning `true` keeps it from the app's bindings. `KeyEvent.IsComposing` reports whether an input method is actively composing, and `KeyEvent.Shortcut()` writes the press as `OnKey` takes it:
+A `Focusable` view's `OnKeyDown` hears each key first; returning `true` keeps it from the app's bindings. `KeyEvent.Key` is what the layout types without modifiers, so C's position is `с` on a Russian keyboard; compare `KeyEvent.Code` (`KeyC`) for a position, as a game does. In a browser or a mini program, a key held with Option or AltGr has its US name. `KeyEvent.IsComposing` reports whether an input method is actively composing, and `KeyEvent.Shortcut()` writes the press as `OnKey` takes it:
 
 ```go
 core.View{

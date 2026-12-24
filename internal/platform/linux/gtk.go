@@ -259,6 +259,7 @@ var (
 	// GDK, in libgtk-4.
 	gdkFrameClockGetFrameTime     func(clock uintptr) int64
 	gdkDisplayGetDefault          func() uintptr
+	gdkKeyvalToUnicode            func(uint32) uint32
 	gdkDisplayGetMonitors         func(uintptr) uintptr
 	gdkDisplayGetClipboard        func(uintptr) uintptr
 	gdkDisplayGetPrimaryClipboard func(uintptr) uintptr
@@ -689,6 +690,7 @@ func bind() {
 	// GDK.
 	bindSyscall(&gdkFrameClockGetFrameTime, gtkLib, "gdk_frame_clock_get_frame_time")
 	purego.RegisterLibFunc(&gdkDisplayGetDefault, gtkLib, "gdk_display_get_default")
+	purego.RegisterLibFunc(&gdkKeyvalToUnicode, gtkLib, "gdk_keyval_to_unicode")
 	purego.RegisterLibFunc(&gdkDisplayGetMonitors, gtkLib, "gdk_display_get_monitors")
 	purego.RegisterLibFunc(&gdkDisplayGetMonitorAtSurface, gtkLib, "gdk_display_get_monitor_at_surface")
 	purego.RegisterLibFunc(&gdkMonitorGetRefreshRate, gtkLib, "gdk_monitor_get_refresh_rate")

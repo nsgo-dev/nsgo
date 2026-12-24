@@ -82,10 +82,14 @@ func (s *surface) focusKeyUse() driver.KeyUse {
 	return driver.FocusKeyUse(v.kind, v.viewProps().Role, v.pressable())
 }
 
-// keyName returns the normalized name of e's key without modifiers, or
-// "" for a modifier.
-func keyName(e js.Value) string {
-	return driver.DOMKeyName(e.Get("key").String(), e.Get("code").String())
+// keyName returns the normalized name of e's key without modifiers, or a modifier alone's, which modifier says. With Option or AltGr held the browser says what they type rather than what the layout does, so the key has its position's name.
+func (s *surface) keyName(e js.Value) (name string, modifier bool) {
+	key, code := e.Get("key").String(), e.Get("code").String()
+	positional := apple && e.Get("altKey").Bool() || altGraph(e)
+	if !positional {
+		s.keyLayout.Saw(key)
+	}
+	return driver.DOMKeyEventName(key, code, positional)
 }
 
 // heldKey is a key down that focusKeyDown reported: the view it went down on, or 0 for none, and the name its up reports again.
@@ -151,7 +155,7 @@ func (s *surface) focusKeyDown(e js.Value) bool {
 	if !hears && !s.heldKeys {
 		return false
 	}
-	name, modifier := driver.DOMKeyEventName(e.Get("key").String(), e.Get("code").String())
+	name, modifier := s.keyName(e)
 	if name == "" {
 		return false
 	}
@@ -213,7 +217,7 @@ func (s *surface) passingField(e, el js.Value) *view {
 	if v == nil || v.input == nil || v.input.config == nil {
 		return nil
 	}
-	name, _ := driver.DOMKeyEventName(e.Get("key").String(), e.Get("code").String())
+	name, _ := s.keyName(e)
 	if !driver.InputPassesKey(name, keyModifiers(e), v.input.config.Multiline, composingKey(e)) {
 		return nil
 	}
@@ -275,11 +279,11 @@ func (s *surface) shortcut(e js.Value) {
 	if len(s.keys) == 0 || len(s.alerts) > 0 {
 		return
 	}
-	name := keyName(e)
-	if name == "" {
+	name, modifier := s.keyName(e)
+	if name == "" || modifier {
 		return
 	}
-	names := driver.ShortcutNames(name, keyModifiers(e), apple)
+	names := s.keyLayout.ShortcutNames(name, e.Get("code").String(), keyModifiers(e), apple)
 	id, consumed := s.keyMatcher.Match(names, s.focusKeyUse(), e.Get("repeat").Bool(), time.Now())
 	if !consumed {
 		return

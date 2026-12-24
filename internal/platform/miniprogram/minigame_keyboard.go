@@ -43,7 +43,7 @@ func (gm *game) keyboard(name, text string) {
 // cannot deadlock.
 func (gm *game) keyDown(key, code string, timeStamp float64) {
 	gm.mu.Lock()
-	if _, modifier := driver.DOMKeyEventName(key, code); !modifier && !gm.m.keys.modifiers().HoldsShortcut(false) {
+	if _, modifier := gm.m.keyName(key, code); !modifier && !gm.m.keys.modifiers().HoldsShortcut(false) {
 		gm.engine.InputModality(driver.ModalityKeyboard)
 	}
 	pending := gm.m.beginKeyDown(key, code, timeStamp)

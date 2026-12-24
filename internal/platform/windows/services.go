@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 	"unicode"
@@ -502,29 +501,13 @@ func (w *window) shortcut(vk, lParam uintptr) bool {
 	if w.isComposingKey(vk) {
 		return false
 	}
-	name := keyName(vk)
+	layout, _, _ := activeKeyboardLayout.Call(0)
+	name := layoutKeyName(vk, layout)
 	if name == "" {
 		return false
 	}
-	ctrl, alt, shift := keyDown(vkControl), keyMessageAlt(lParam), keyDown(vkShift)
-	meta := keyDown(vkLWin) || keyDown(vkRWin)
-	var names []string
-	for _, control := range []string{"mod", "ctrl"} {
-		var parts []string
-		if ctrl {
-			parts = append(parts, control)
-		}
-		if alt {
-			parts = append(parts, "alt")
-		}
-		if shift {
-			parts = append(parts, "shift")
-		}
-		if meta {
-			parts = append(parts, "meta")
-		}
-		names = append(names, strings.Join(append(parts, name), "+"))
-	}
+	w.keyNaming.Saw(layoutChar('A', 0, layout)) // a letter on every layout, so punctuation on a letter's key has its Latin name at once
+	names := w.keyNaming.ShortcutNames(name, positionOfKey(vk, lParam), keyMessageModifiers(lParam), false)
 	if id, consumed := w.keyMatcher.Match(names, w.focusKeyUse(), repeated(lParam), time.Now()); consumed {
 		if id != 0 {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
@@ -562,25 +545,33 @@ func modifiers() driver.Modifiers {
 var keyNames = map[uintptr]string{
 	0x08: "backspace", 0x09: "tab", 0x0D: "enter", 0x1B: "escape", 0x20: "space",
 	0x21: "pageup", 0x22: "pagedown", 0x23: "end", 0x24: "home",
-	0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down", 0x2C: "printscreen", 0x2E: "delete",
+	0x25: "left", 0x26: "up", 0x27: "right", 0x28: "down", 0x2C: "printscreen", 0x2D: "insert", 0x2E: "delete",
 	vkAdd: "+",
 }
 
 // keyName names a virtual key as core.NormalizeKey does, or "" for the
-// modifiers and keys it has no name for.
+// modifiers and keys it has no name for, on the active keyboard layout.
 func keyName(vk uintptr) string {
+	layout, _, _ := activeKeyboardLayout.Call(0)
+	return layoutKeyName(vk, layout)
+}
+
+// layoutKeyName is keyName on a keyboard layout. A layout without Latin letters keeps their virtual keys for its own letters, so there the key has what it types, as driver.DOMKeyName decides.
+func layoutKeyName(vk, layout uintptr) string {
 	switch {
 	case keyNames[vk] != "":
 		return keyNames[vk]
-	case vk >= 'A' && vk <= 'Z', vk >= '0' && vk <= '9':
-		return strings.ToLower(string(rune(vk)))
+	case vk >= 'A' && vk <= 'Z':
+		return driver.DOMKeyName(layoutChar(vk, 0, layout), "Key"+string(rune(vk)), false)
+	case vk >= '0' && vk <= '9':
+		return driver.DOMKeyName(layoutChar(vk, 0, layout), "Digit"+string(rune(vk)), false)
 	case vk >= 0x60 && vk <= 0x69: // the keypad's digits
 		return string(rune('0' + vk - 0x60))
 	case vk >= 0x70 && vk <= 0x87:
 		return "f" + strconv.Itoa(int(vk-0x6F))
 	}
 	// Punctuation, as the keyboard layout types it unshifted.
-	c, _, _ := mapVirtualKeyW.Call(vk, mapvkVKToChar)
+	c, _, _ := keyCodeVirtualKey.Call(vk, mapvkVKToChar, layout)
 	if r := rune(c & 0xffff); c&0x80000000 == 0 && unicode.IsPrint(r) && r != ' ' {
 		return string(unicode.ToLower(r))
 	}

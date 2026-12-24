@@ -316,6 +316,7 @@ type window struct {
 	appID                string
 	keys                 []driver.KeyBinding
 	keyMatcher           driver.KeyMatcher
+	keyNaming            driver.KeyLayout
 	dockMenu             *launcherMenu
 	hotKeys              *globalHotKeys
 	colorPick            *portalColorPick

@@ -13,7 +13,7 @@ import (
 
 // KeyEvent is a key going down on a hardware keyboard while a view has the keyboard focus (View.OnKeyDown), or coming up after it went down there (View.OnKeyUp).
 type KeyEvent struct {
-	// Key names the key as OnKey does, without modifiers: "k", "1", "space", "enter", "f5", "left", "escape"; a modifier pressed alone is "shift", "ctrl", "alt" or "meta", which is Command on macOS and the Windows or Super key elsewhere. A letter or a digit is the one the keyboard layout types unshifted.
+	// Key names the key as OnKey does, without modifiers: "k", "1", "space", "enter", "f5", "left", "escape"; a modifier pressed alone is "shift", "ctrl", "alt" or "meta", which is Command on macOS and the Windows or Super key elsewhere. A letter or a digit is the one the keyboard layout types unshifted: the key at KeyC is "с" on a Russian layout, where Code tells the position. Where the platform does not say what the layout types while Option or AltGr is held, as browsers do not, it is the US keyboard's at that position.
 	Key string
 	// Code identifies the physical position as KeyboardEvent.code does, such as KeyW, ArrowLeft or ShiftRight. It is empty when unavailable.
 	Code string

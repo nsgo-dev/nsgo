@@ -99,7 +99,7 @@ func TestKeyNamesMatchOnKeys(t *testing.T) {
 	}{
 		{'A', "a"}, {'Z', "z"}, {'0', "0"}, {'9', "9"},
 		{0x60, "0"}, {0x69, "9"}, {0x70, "f1"}, {0x87, "f24"},
-		{0x1B, "escape"}, {0x0D, "enter"}, {0x20, "space"}, {0x2C, "printscreen"},
+		{0x1B, "escape"}, {0x0D, "enter"}, {0x20, "space"}, {0x2C, "printscreen"}, {0x2D, "insert"},
 		{0x10, ""}, {0x11, ""}, {0x12, ""},
 	} {
 		if got := keyName(c.vk); got != c.want {

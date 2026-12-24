@@ -3,9 +3,7 @@
 package linux
 
 import (
-	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -19,7 +17,6 @@ var (
 		active      func(uintptr) int32
 		layout      func(uintptr) uint32
 		translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
-		unicode     func(uint32) uint32
 	}
 )
 
@@ -29,7 +26,6 @@ func keyLayoutAPI() struct {
 	active      func(uintptr) int32
 	layout      func(uintptr) uint32
 	translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
-	unicode     func(uint32) uint32
 } {
 	keyLayoutAPIOnce.Do(func() {
 		keyLayoutAPIVal = func() (api struct {
@@ -38,7 +34,6 @@ func keyLayoutAPI() struct {
 			active      func(uintptr) int32
 			layout      func(uintptr) uint32
 			translate   func(uintptr, uint32, uint32, int32, *uint32, *int32, *int32, *uint32) int32
-			unicode     func(uint32) uint32
 		}) {
 			purego.RegisterLibFunc(&api.defaultSeat, gtkLib, "gdk_display_get_default_seat")
 			purego.RegisterLibFunc(&api.keyboard, gtkLib, "gdk_seat_get_keyboard")
@@ -47,7 +42,6 @@ func keyLayoutAPI() struct {
 			}
 			purego.RegisterLibFunc(&api.layout, gtkLib, "gdk_key_event_get_layout")
 			purego.RegisterLibFunc(&api.translate, gtkLib, "gdk_display_translate_key")
-			purego.RegisterLibFunc(&api.unicode, gtkLib, "gdk_keyval_to_unicode")
 			return api
 		}()
 	})
@@ -55,13 +49,15 @@ func keyLayoutAPI() struct {
 }
 
 func (w *window) keyLayoutChanged(controller uintptr) {
-	if !w.heldKeys || controller == 0 {
+	if controller == 0 {
 		return
 	}
 	if event := gtkEventControllerGetCurrentEvent(controller); event != 0 {
 		if group := int32(keyLayoutAPI().layout(event)); group != w.keyLayoutGroup {
 			w.keyLayoutGroup = group
-			w.updateEnvironment()
+			if w.heldKeys {
+				w.updateEnvironment()
+			}
 		}
 	}
 }
@@ -88,8 +84,6 @@ func (w *window) keyboardCodeNames() map[string]string {
 		}
 		if modifier, ok := modifierKeyvals[value]; ok {
 			names[position] = modifier.name
-		} else if ch := rune(api.unicode(value)); unicode.IsPrint(ch) && ch != ' ' {
-			names[position] = strings.ToLower(string(ch))
 		} else if name := keyName(value, false); name != "" {
 			names[position] = name
 		}
@@ -121,6 +115,24 @@ func (w *window) layoutKeyval(keycode uint32) uint32 {
 		return 0
 	}
 	return keyval
+}
+
+// unshiftedKeyval returns the keyval the key at keycode gives without Shift, and whether the active layout knows: not when it gives another keyval than the press did with state, as for a key no keyboard sent or typed with AltGr. Tests replace it.
+var unshiftedKeyval = func(w *window, keycode, keyval, state uint32) (uint32, bool) {
+	if keyCode(keycode) == "" || gdkDisplayGetDefault == nil {
+		return 0, false
+	}
+	display := gdkDisplayGetDefault()
+	if display == 0 {
+		return 0, false
+	}
+	const lock = 1 << 1
+	var got uint32
+	if keyLayoutAPI().translate(display, keycode, state&(gdkShift|lock), w.layoutGroup(display), &got, nil, nil, nil) == 0 || got != keyval {
+		return 0, false
+	}
+	plain := w.layoutKeyval(keycode)
+	return plain, plain != 0
 }
 
 // keyCode returns the position for a hardware keycode. The test host uses synthetic identities outside this range for its layout-dependent presses.

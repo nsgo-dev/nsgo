@@ -199,6 +199,7 @@ type surface struct {
 	scanner        *codeScanner
 	keys           []driver.KeyBinding // the keymap
 	keyMatcher     driver.KeyMatcher
+	keyLayout      driver.KeyLayout
 	live           js.Value // the region announcements are read from
 	liveTimer      js.Value // clears the live region after announceClearDelay
 	liveClear      js.Func

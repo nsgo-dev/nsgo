@@ -244,6 +244,26 @@ func TestPhysicalKeysShortcutsAndTextFieldSuppression(t *testing.T) {
 	}
 }
 
+func TestPhysicalKeysShortcutsOnOtherLayouts(t *testing.T) {
+	m, h := mounted()
+	m.setKeymap([]driver.KeyBinding{{Key: "mod+,", ID: 1}, {Key: "mod+w", ID: 2}, {Key: "mod+m", ID: 3}}, false)
+	for _, c := range []struct{ what, key, code, want string }{
+		{"Russian be", "б", "Comma", "shortcut:1"},
+		{"Hebrew apostrophe", "'", "KeyW", "shortcut:2"},
+		{"French a", "a", "KeyQ", ""},
+		{"French comma", ",", "KeyM", "shortcut:1"},
+	} {
+		h.events = nil
+		m.beginKeyDown("Control", "ControlLeft", 0)
+		m.beginKeyDown(c.key, c.code, 0)
+		m.keyUp(c.key, c.code)
+		m.keyUp("Control", "ControlLeft")
+		if got := keyLog(h.events); got != c.want {
+			t.Errorf("%s = %q, want %q", c.what, got, c.want)
+		}
+	}
+}
+
 // End-to-end test through the real core engine: a stand-in mini game host that
 // delivers onKeyDown / onKeyUp drives a focused view's OnKeyDown / OnKeyUp,
 // core.KeyHeld / core.KeyCodeHeld, and cx.OnKey shortcuts.
@@ -388,3 +408,18 @@ type engineDispatchHost struct {
 
 func (h *engineDispatchHost) dispatch(ev driver.Event) { h.dispatchFn(ev) }
 func (h *engineDispatchHost) tick()                    {}
+
+// TestPhysicalKeysNameTheLayoutsLetters checks that a view hears a Cyrillic key by its letter, coming up as it went down.
+func TestPhysicalKeysNameTheLayoutsLetters(t *testing.T) {
+	m, h := mounted()
+	m.mount(&driver.MountBatch{Items: []driver.MountItem{{Kind: driver.ItemKeymap, HeldKeys: true}}})
+	h.events = nil
+	m.beginKeyDown("с", "KeyC", 0)
+	m.beginKeyDown("Shift", "ShiftLeft", 0)
+	m.keyUp("С", "KeyC")
+	m.keyUp("Shift", "ShiftLeft")
+	want := "down:0:с[KeyC] down:0:shift[ShiftLeft]+S up:0:с[KeyC]+S up:0:shift[ShiftLeft]"
+	if got := keyLog(h.events); got != want {
+		t.Errorf("events = %s\nwant     %s", got, want)
+	}
+}

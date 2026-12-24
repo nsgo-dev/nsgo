@@ -91,7 +91,7 @@ func (w *window) menuPopupKey(keyval, state uint32, pressed, repeat bool) bool {
 		if state&gdkAlt == 0 || state&(gdkControl|gdkSuper|gdkMeta) != 0 {
 			return false
 		}
-		key := unicode.ToLower(rune(keyLayoutAPI().unicode(keyval)))
+		key := unicode.ToLower(rune(gdkKeyvalToUnicode(keyval)))
 		for i := range c.menu {
 			e := &c.menu[i]
 			if e.Separator || e.Disabled || !shown(e) || menutext.Mnemonic(menutext.Label(w.language, e, "")) != key || key == 0 {

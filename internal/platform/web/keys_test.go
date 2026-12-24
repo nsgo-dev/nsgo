@@ -202,3 +202,31 @@ func TestHardwareKeyboardKeyDownUpdatesEnv(t *testing.T) {
 	}
 	t.Fatal("Env.HardwareKeyboard() did not update after physical keydown")
 }
+
+// TestShortcutNamesOnOtherLayouts names keydowns as browsers report them on other layouts, each layout's letters first.
+func TestShortcutNamesOnOtherLayouts(t *testing.T) {
+	mac := apple
+	defer func() { apple = mac }()
+	var s surface
+	for _, c := range []struct {
+		what, key, code string
+		option          bool
+		name, latin     string
+	}{
+		{"Russian es", "с", "KeyC", false, "с", "c"},
+		{"Russian Option+es", "≠", "KeyC", true, "c", ""},
+		{"Russian be", "б", "Comma", false, "б", ","},
+		{"Hebrew apostrophe", "'", "KeyW", false, "'", "w"},
+		{"French a", "a", "KeyQ", false, "a", ""},
+		{"French comma", ",", "KeyM", false, ",", ""},
+		{"German Option+L", "@", "KeyL", true, "l", ""},
+	} {
+		apple = c.option
+		modifier := js.FuncOf(func(js.Value, []js.Value) any { return false })
+		name, _ := s.keyName(js.ValueOf(map[string]any{"key": c.key, "code": c.code, "altKey": c.option, "getModifierState": modifier}))
+		modifier.Release()
+		if latin := s.keyLayout.LatinName(name, c.code); name != c.name || latin != c.latin {
+			t.Errorf("%s is named %q and %q, want %q and %q", c.what, name, latin, c.name, c.latin)
+		}
+	}
+}

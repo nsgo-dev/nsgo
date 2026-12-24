@@ -42,6 +42,8 @@ const (
 	gdkHyperR = 0xffee
 	gdkKP0    = 0xffb0
 	gdkKP9    = 0xffb9
+	// gdkUnicode marks a keyval that is a Unicode code point.
+	gdkUnicode = 0x01000000
 )
 
 // GDK modifier bits.
@@ -1041,7 +1043,7 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		w.keyMatcher.Reset()
 		return 1
 	}
-	if !composing && w.shortcut(keyval, state, repeat) || w.selectKey(keyval, state) || w.canvasPartKey(keyval, state, repeat) || w.controlKey(keyval, state, repeat) {
+	if !composing && w.shortcut(keycode, keyval, state, repeat) || w.selectKey(keyval, state) || w.canvasPartKey(keyval, state, repeat) || w.controlKey(keyval, state, repeat) {
 		w.chrome.altAlone = false
 		return 1
 	}
@@ -1610,7 +1612,7 @@ type heldKey struct {
 
 // keyEvent names a key going down or up as KeyEvent does, with the modifiers held in state, and says whether it is a modifier alone. GDK's state at a press holds the modifiers held before it, so a modifier going down adds its own bit, and at a release still holds the modifier going up, which takes its own bit out unless another key of the same modifier stays down (the two Shifts).
 func (w *window) keyEvent(keycode, keyval, state uint32, down bool) (name string, mods driver.Modifiers, modifier bool) {
-	name = keyName(keyval, state&gdkShift != 0)
+	name = w.pressName(keycode, keyval, state)
 	if m, ok := modifierKeyvals[keyval]; ok {
 		name, modifier = m.name, true
 		if down {
@@ -1967,31 +1969,15 @@ func (w *window) releaseMouseButtons() {
 
 // shortcut reports a key press matching the app's keymap or the
 // application menu's shortcuts, and whether it took it.
-func (w *window) shortcut(keyval, state uint32, repeat bool) bool {
-	name := keyName(keyval, state&gdkShift != 0)
+func (w *window) shortcut(keycode, keyval, state uint32, repeat bool) bool {
+	name := w.pressName(keycode, keyval, state)
 	if name == "" {
 		return false
 	}
 	editing := w.focus != nil || w.focusedWeb() != nil
-	var names []string
-	ctrl, alt := state&gdkControl != 0, state&gdkAlt != 0
-	shift, meta := state&gdkShift != 0, state&(gdkSuper|gdkMeta) != 0
-	for _, control := range []string{"mod", "ctrl"} {
-		var parts []string
-		if ctrl {
-			parts = append(parts, control)
-		}
-		if alt {
-			parts = append(parts, "alt")
-		}
-		if shift {
-			parts = append(parts, "shift")
-		}
-		if meta {
-			parts = append(parts, "meta")
-		}
-		names = append(names, strings.Join(append(parts, name), "+"))
-	}
+	code := keyCode(keycode)
+	w.keyNaming.Saw(name)
+	names := w.keyNaming.ShortcutNames(name, code, modifiers(state), false)
 	var focus driver.KeyUse
 	if editing {
 		focus = driver.KeyUseText
@@ -2054,6 +2040,38 @@ func modifierState(mods driver.Modifiers) uint32 {
 	return state
 }
 
+// keypadNames are the keypad's keys but its digits and Enter: those that type a character, and those Num Lock off makes of the digits and the point.
+var keypadNames = map[uint32]string{
+	0xffaa: "*", gdkKPAdd: "+", 0xffac: ",", 0xffad: "-", 0xffae: ".", 0xffaf: "/", 0xffbd: "=",
+	0xff95: "home", 0xff96: "left", 0xff97: "up", 0xff98: "right", 0xff99: "down",
+	0xff9a: "pageup", 0xff9b: "pagedown", 0xff9c: "end", 0xff9e: "insert", 0xff9f: "delete",
+}
+
+// keyvalRune returns the character of a keyval, or 0 for none: Latin-1's and Unicode's keyvals hold theirs, and GDK knows the ones of the older sets, such as Cyrillic's.
+func keyvalRune(keyval uint32) rune {
+	switch {
+	case keyval < 0x100:
+		return rune(keyval)
+	case keyval&0xff000000 == gdkUnicode:
+		return rune(keyval &^ gdkUnicode)
+	case gdkKeyvalToUnicode == nil:
+		return 0
+	}
+	return rune(gdkKeyvalToUnicode(keyval))
+}
+
+// pressName names the key at keycode, whose press gave keyval with state: by the character the keyboard layout types there without modifiers, or by the keyval, as if on a US keyboard, where the layout does not say, as for a test host's key.
+func (w *window) pressName(keycode, keyval, state uint32) string {
+	if state&gdkShift != 0 && keyvalRune(keyval) > ' ' {
+		if plain, ok := unshiftedKeyval(w, keycode, keyval, state); ok {
+			if name := keyName(plain, false); name != "" {
+				return name
+			}
+		}
+	}
+	return keyName(keyval, state&gdkShift != 0)
+}
+
 // keyName names a keyval as core.NormalizeKey does, or "" for a key it
 // has no name for.
 func keyName(keyval uint32, shifted bool) string {
@@ -2094,13 +2112,13 @@ func keyName(keyval uint32, shifted bool) string {
 		return "f" + itoa(int(keyval-gdkF1)+1)
 	case keyval >= gdkKP0 && keyval <= gdkKP9:
 		return itoa(int(keyval - gdkKP0))
-	case keyval == gdkKPAdd:
-		return "+"
+	case keypadNames[keyval] != "":
+		return keypadNames[keyval]
 	case keyval >= 0xfe00 && keyval <= 0xffff:
 		// Function and modifier keys, whose keyvals are no characters.
 		return ""
 	}
-	r := rune(keyval)
+	r := keyvalRune(keyval)
 	if unicode.IsPrint(r) && r != ' ' {
 		if shifted {
 			r = unshifted(r)

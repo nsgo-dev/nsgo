@@ -26,6 +26,7 @@ type heldKey struct {
 type keyState struct {
 	keymap   []driver.KeyBinding
 	matcher  driver.KeyMatcher
+	layout   driver.KeyLayout
 	heldKeys bool
 	// pressed maps each physical key slot currently down to its modifier name
 	// ("shift", "ctrl", "alt", "meta") or "" for a non-modifier key.
@@ -68,6 +69,15 @@ func (k *keyState) modifiers() driver.Modifiers {
 	return mods
 }
 
+// keyName returns the key's normalized name and whether it is a modifier alone. With Option held on a Mac the host says what Option types rather than what the layout does, so the key has its position's name.
+func (m *mounter) keyName(key, code string) (name string, modifier bool) {
+	positional := m.apple && m.keys.modifiers().Alt
+	if !positional {
+		m.keys.layout.Saw(key)
+	}
+	return driver.DOMKeyEventName(key, code, positional)
+}
+
 func keySlot(physical, key, name string) string {
 	if physical != "" {
 		return physical
@@ -93,7 +103,7 @@ func keyEventTime(timeStamp float64, wallNow func() time.Time) time.Time {
 // pendingKeyDown so the caller can dispatch EventKeyDown asynchronously,
 // await consumption without holding surface.mu, and call finishKeyDown.
 func (m *mounter) beginKeyDown(key, code string, timeStamp float64) *pendingKeyDown {
-	name, modifier := driver.DOMKeyEventName(key, code)
+	name, modifier := m.keyName(key, code)
 	if name == "" {
 		return nil
 	}
@@ -126,7 +136,7 @@ func (m *mounter) beginKeyDown(key, code string, timeStamp float64) *pendingKeyD
 	at := keyEventTime(timeStamp, m.wallNow)
 	var names []string
 	if !modifier {
-		names = driver.ShortcutNames(name, mods, m.apple)
+		names = m.keys.layout.ShortcutNames(name, physical, mods, m.apple)
 	}
 
 	if !editing && (hears || m.keys.heldKeys) {
@@ -193,7 +203,7 @@ func (m *mounter) matchShortcut(names []string, focus driver.KeyUse, repeat bool
 // code (or normalized key name when no code was given). On macOS, Meta coming
 // up also releases every non-modifier key still held, matching the web backend.
 func (m *mounter) keyUp(key, code string) {
-	name, _ := driver.DOMKeyEventName(key, code)
+	name, _ := m.keyName(key, code)
 	physical := code
 	if physical == "Unidentified" {
 		physical = ""

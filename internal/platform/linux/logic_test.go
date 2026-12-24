@@ -39,9 +39,35 @@ func TestKeyNamesMatchOnKeys(t *testing.T) {
 		{0, false, ""},
 		// Modifiers, Caps Lock and Menu: keyvals that are no characters.
 		{0xffe1, false, ""}, {0xffe5, false, ""}, {0xff67, false, ""},
+		// Unicode's keyvals, such as Georgian's, and the keypad's.
+		{gdkUnicode | 0x10d0, false, "ა"},
+		{0xff96, false, "left"}, {0xff95, false, "home"}, {0xff9e, false, "insert"}, {0xff9f, false, "delete"},
+		{gdkKPAdd, false, "+"}, {0xffad, false, "-"}, {0xffaa, false, "*"}, {0xffaf, false, "/"}, {0xffae, false, "."},
 	} {
 		if got := keyName(c.keyval, c.shift); got != c.want {
 			t.Errorf("keyName(0x%X, %v) = %q, want %q", c.keyval, c.shift, got, c.want)
+		}
+	}
+}
+
+// TestShiftedKeyNamesFollowTheLayout checks that a key pressed with Shift is named by what the active layout types there without it, and as on a US keyboard only when the layout does not say.
+func TestShiftedKeyNamesFollowTheLayout(t *testing.T) {
+	old := unshiftedKeyval
+	t.Cleanup(func() { unshiftedKeyval = old })
+	german := map[uint32]uint32{16: '7', 61: '-', 35: '+'} // by hardware keycode
+	unshiftedKeyval = func(_ *window, keycode, _, _ uint32) (uint32, bool) {
+		plain, ok := german[keycode]
+		return plain, ok
+	}
+	for _, c := range []struct {
+		keycode, keyval, state uint32
+		want                   string
+	}{
+		{16, '/', gdkShift, "7"}, {61, '_', gdkShift, "-"}, {35, '*', gdkShift, "+"},
+		{35, '+', 0, "+"}, {61, '?', gdkShift, "-"}, {99, '?', gdkShift, "/"}, {23, 0xff09, gdkShift, "tab"},
+	} {
+		if got := new(window).pressName(c.keycode, c.keyval, c.state); got != c.want {
+			t.Errorf("keycode %d typing %#x with state %d is named %q, want %q", c.keycode, c.keyval, c.state, got, c.want)
 		}
 	}
 }

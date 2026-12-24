@@ -619,6 +619,7 @@ type window struct {
 	appearance, host driver.Appearance
 	keys             []driver.KeyBinding // the keyboard shortcuts
 	keyMatcher       driver.KeyMatcher
+	keyNaming        driver.KeyLayout
 	hotKeys          map[uint32]struct{} // the registered global shortcuts
 	animating        []*view
 	hiddenKeyframes  map[*view]bool

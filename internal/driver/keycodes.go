@@ -3,6 +3,7 @@ package driver
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // A physical position's names and platform codes. The public code is the W3C UI Events KeyboardEvent.code value. Numeric mappings follow Chromium's DOM code data, ui/events/keycodes/dom/dom_code_data.inc.
@@ -275,19 +276,32 @@ var domKeyNames = map[string]string{
 	"PrintScreen": "printscreen",
 }
 
+// asciiPunctuation reports whether key is one ASCII character that is no letter, digit or space.
+func asciiPunctuation(key string) bool {
+	return len(key) == 1 && key[0] > ' ' && key[0] < 0x7f && !(key[0] >= 'a' && key[0] <= 'z' || key[0] >= 'A' && key[0] <= 'Z' || key[0] >= '0' && key[0] <= '9')
+}
+
 // DOMKeyName returns the normalized name of a DOM KeyboardEvent's key and code
 // without modifiers, or "" for a modifier or unidentified key. Letters and
-// digits follow the layout, unless it types none, such as Option on a Mac or a
-// Cyrillic layout; then the physical key names them.
-func DOMKeyName(key, code string) string {
+// digits follow the layout, a Cyrillic one's among them, and so does
+// punctuation on a letter's key, as "," at KeyM on a French keyboard. A digit
+// key that types punctuation or an accented Latin letter has its digit.
+// positional says that key is not what the layout types there without
+// modifiers, as with Option held on a Mac or AltGr; then the physical key names
+// all that is no ASCII letter or digit.
+func DOMKeyName(key, code string, positional bool) string {
 	if len(key) == 1 && (key[0] >= 'a' && key[0] <= 'z' || key[0] >= 'A' && key[0] <= 'Z' || key[0] >= '0' && key[0] <= '9') {
 		return strings.ToLower(key)
 	}
 	switch {
-	case len(code) == 4 && strings.HasPrefix(code, "Key"):
+	case otherScript(key) && !positional:
+		return strings.ToLower(key)
+	case len(code) == 4 && strings.HasPrefix(code, "Key") && (positional || !asciiPunctuation(key)):
 		return strings.ToLower(code[3:])
 	case len(code) == 6 && strings.HasPrefix(code, "Digit"):
 		return code[5:]
+	case positional && key != "" && key[0] >= utf8.RuneSelf && usKeyPunctuation[code] != "":
+		return usKeyPunctuation[code]
 	}
 	if n, ok := domKeyNames[key]; ok {
 		return n
@@ -312,8 +326,8 @@ func DOMKeyName(key, code string) string {
 
 // DOMKeyEventName returns the normalized name for an EventKeyDown or EventKeyUp
 // from a DOM KeyboardEvent's key and code, and whether the key itself is a
-// modifier ("shift", "ctrl", "alt", "meta").
-func DOMKeyEventName(key, code string) (name string, modifier bool) {
+// modifier ("shift", "ctrl", "alt", "meta"). positional is DOMKeyName's.
+func DOMKeyEventName(key, code string, positional bool) (name string, modifier bool) {
 	switch key {
 	case "Shift":
 		return "shift", true
@@ -336,5 +350,5 @@ func DOMKeyEventName(key, code string) (name string, modifier bool) {
 			return "meta", true
 		}
 	}
-	return DOMKeyName(key, code), false
+	return DOMKeyName(key, code, positional), false
 }

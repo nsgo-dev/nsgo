@@ -66,18 +66,26 @@ func layoutCodeNames(layout uintptr) map[string]string {
 			if unsided, ok := unsidedKeys[vk]; ok {
 				vk = unsided
 			}
-			var state [256]byte
-			var chars [8]uint16
-			const keepKeyboardState = 4
-			n, _, _ := keyCodeUnicode.Call(vk, uintptr(scan), uintptr(unsafe.Pointer(&state[0])), uintptr(unsafe.Pointer(&chars[0])), uintptr(len(chars)), keepKeyboardState, layout)
-			if signed := int32(n); signed > 0 && signed <= int32(len(chars)) && unicode.IsPrint(rune(chars[0])) && chars[0] != ' ' {
-				names[position] = strings.ToLower(syscall.UTF16ToString(chars[:signed]))
+			if char := layoutChar(vk, uintptr(scan), layout); char != "" {
+				names[position] = char
 			} else if name, _ := heldName(vk); name != "" {
 				names[position] = name
 			}
 		}
 	}
 	return names
+}
+
+// layoutChar returns what virtual key vk, at scan code scan or 0 when unknown, types on a keyboard layout without modifiers, in lower case, or "" for nothing, a space or a dead key.
+func layoutChar(vk, scan, layout uintptr) string {
+	var state [256]byte
+	var chars [8]uint16
+	const keepKeyboardState = 4
+	n, _, _ := keyCodeUnicode.Call(vk, scan, uintptr(unsafe.Pointer(&state[0])), uintptr(unsafe.Pointer(&chars[0])), uintptr(len(chars)), keepKeyboardState, layout)
+	if signed := int32(n); signed > 0 && signed <= int32(len(chars)) && unicode.IsPrint(rune(chars[0])) && chars[0] != ' ' {
+		return strings.ToLower(syscall.UTF16ToString(chars[:signed]))
+	}
+	return ""
 }
 
 // unsidedKeys are the virtual keys a key message carries for each side's virtual key of a modifier, which MapVirtualKeyEx gives a modifier's scan code.

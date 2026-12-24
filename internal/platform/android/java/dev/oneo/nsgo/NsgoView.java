@@ -8285,13 +8285,48 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return false;
     }
 
-    /** The press's names: with "mod" for Control, and with the modifiers as they are. */
+    /** The press's names: with "mod" for Control, and with the modifiers as they are; then the same by the key's latinName. */
     private static String[] names(KeyEvent e) {
         String key = keyName(e);
         if (key == null) return null;
-        String rest = (e.isAltPressed() ? "alt+" : "") + (e.isShiftPressed() ? "shift+" : "")
-                + (e.isMetaPressed() ? "meta+" : "") + key;
-        return e.isCtrlPressed() ? new String[] {"mod+" + rest, "ctrl+" + rest} : new String[] {rest, rest};
+        String mods = (e.isAltPressed() ? "alt+" : "") + (e.isShiftPressed() ? "shift+" : "") + (e.isMetaPressed() ? "meta+" : "");
+        String latin = latinName(e.getKeyCode(), key);
+        String rest = mods + key, other = mods + (latin == null ? key : latin);
+        return e.isCtrlPressed() ? new String[] {"mod+" + rest, "ctrl+" + rest, "mod+" + other, "ctrl+" + other} : new String[] {rest, other};
+    }
+
+    /** The US keyboard's name of a key that types something else on a layout without Latin letters, as Russian's at C and at ",", by which shortcuts match it too, or null. As driver.KeyLayout's LatinName. */
+    private static String latinName(int code, String name) {
+        String latin = latinKey(code);
+        if (latin != null) return latin.equals(name) ? null : latin;
+        if (!otherScript(name.codePointAt(0))) return null;
+        switch (code) {
+            case KeyEvent.KEYCODE_COMMA: return ",";
+            case KeyEvent.KEYCODE_PERIOD: return ".";
+            case KeyEvent.KEYCODE_SLASH: return "/";
+            case KeyEvent.KEYCODE_SEMICOLON: return ";";
+            case KeyEvent.KEYCODE_APOSTROPHE: return "'";
+            case KeyEvent.KEYCODE_LEFT_BRACKET: return "[";
+            case KeyEvent.KEYCODE_RIGHT_BRACKET: return "]";
+            case KeyEvent.KEYCODE_BACKSLASH: return "\\";
+            case KeyEvent.KEYCODE_GRAVE: return "`";
+            case KeyEvent.KEYCODE_MINUS: return "-";
+            case KeyEvent.KEYCODE_EQUALS: return "=";
+            default: return null;
+        }
+    }
+
+    /** The Latin letter or the digit of a letter or digit key, or null for another key. */
+    private static String latinKey(int code) {
+        if (code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z) return String.valueOf((char) ('a' + code - KeyEvent.KEYCODE_A));
+        if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) return String.valueOf((char) ('0' + code - KeyEvent.KEYCODE_0));
+        return null;
+    }
+
+    /** Whether a key's character is of a script other than Latin, as driver's otherScript. */
+    private static boolean otherScript(int c) {
+        Character.UnicodeScript script = Character.UnicodeScript.of(c);
+        return script != Character.UnicodeScript.LATIN && script != Character.UnicodeScript.COMMON && script != Character.UnicodeScript.INHERITED;
     }
 
     /** The keys the view with the keyboard focus uses itself, as driver.FocusKeyUse says: a text field's or a web view's editing keys, a pressable view's Return and Space, a slider's or a tab bar's arrows. */
@@ -8322,11 +8357,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** The key's name as core.NormalizeKey writes it, or null for keys it has none for. */
     private static String keyName(KeyEvent e) {
         int code = e.getKeyCode();
-        if (code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z) {
-            return String.valueOf((char) ('a' + code - KeyEvent.KEYCODE_A));
-        }
-        if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9) {
-            return String.valueOf((char) ('0' + code - KeyEvent.KEYCODE_0));
+        int c = e.getKeyCharacterMap().get(code, 0);
+        boolean types = c > ' ' && (c & KeyCharacterMap.COMBINING_ACCENT) == 0;
+        String latin = latinKey(code);
+        if (latin != null) {
+            // A layout without Latin letters types its own there, or punctuation, as Hebrew's at Q.
+            boolean own = types && (otherScript(c) || c < 0x80 && !Character.isLetterOrDigit(c) && code >= KeyEvent.KEYCODE_A && code <= KeyEvent.KEYCODE_Z);
+            return own ? new String(Character.toChars(c)).toLowerCase(Locale.ROOT) : latin;
         }
         // The keypad's digits are digits, as on the other platforms, whether or not Num Lock makes them type one.
         if (code >= KeyEvent.KEYCODE_NUMPAD_0 && code <= KeyEvent.KEYCODE_NUMPAD_9) {
@@ -8340,6 +8377,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             case KeyEvent.KEYCODE_SPACE: return "space";
             case KeyEvent.KEYCODE_DEL: return "backspace";
             case KeyEvent.KEYCODE_FORWARD_DEL: return "delete";
+            case KeyEvent.KEYCODE_INSERT: return "insert";
             case KeyEvent.KEYCODE_DPAD_UP: return "up";
             case KeyEvent.KEYCODE_DPAD_DOWN: return "down";
             case KeyEvent.KEYCODE_DPAD_LEFT: return "left";
@@ -8351,8 +8389,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             default: break;
         }
         // Other keys by the character they type unmodified, such as "/".
-        int c = e.getKeyCharacterMap().get(code, 0);
-        if (c <= ' ' || (c & KeyCharacterMap.COMBINING_ACCENT) != 0) return null;
+        if (!types) return null;
         return new String(Character.toChars(c)).toLowerCase(Locale.ROOT);
     }
 

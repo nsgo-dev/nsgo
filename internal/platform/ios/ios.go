@@ -317,6 +317,7 @@ type surface struct {
 
 	keys       []driver.KeyBinding // the keymap's bindings
 	keyMatcher driver.KeyMatcher
+	keyLayout  driver.KeyLayout
 	// keysHeld are the hardware keys whose down was reported, by UIKeyboardHIDUsage: the view the down went to, 0 for none, and the name it reported, which the key's up reports wherever the focus has gone since.
 	keysHeld map[int]heldKey
 	heldKeys bool // ItemKeymap's HeldKeys: report every hardware key going down and up, not only a focused view's
@@ -3218,20 +3219,23 @@ func pressesBegan(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 			if consumed {
 				return
 			}
-			var name string
+			var name, code string
 			var flags uint
 			if key := press.Send(sel("key")); key != 0 {
 				var ok bool
-				name, ok = keyNames[objc.Send[int](key, sel("keyCode"))]
+				usage := objc.Send[int](key, sel("keyCode"))
+				name, ok = keyNames[usage]
 				if !ok {
 					name = strings.ToLower(apple.GoString(key.Send(sel("charactersIgnoringModifiers"))))
 				}
+				code = driver.USBKeyCode(uint16(usage))
 				flags = objc.Send[uint](key, sel("modifierFlags"))
 			} else if onTV() {
 				name = remoteArrowName(objc.Send[int](press, sel("type")))
 			}
 			if name != "" {
-				id, consumed = app.keyMatcher.Match(apple.KeyNames(name, flags),
+				app.keyLayout.Saw(name)
+				id, consumed = app.keyMatcher.Match(app.keyLayout.ShortcutNames(name, code, apple.Modifiers(flags), true),
 					focus, false, time.Now())
 			}
 		})

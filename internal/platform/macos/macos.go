@@ -390,6 +390,7 @@ type surface struct {
 	transparent, skipTaskbar bool
 	keys                     []driver.KeyBinding // the keymap's bindings
 	keyMatcher               driver.KeyMatcher
+	keyLayout                driver.KeyLayout
 	heldKeys                 bool // ItemKeymap's HeldKeys: report every key going down and up, not only a focused view's
 	heldMouse                bool // ItemKeymap's HeldMouseButtons: report every mouse button going down and up
 	keyLayoutID              string
@@ -2944,7 +2945,7 @@ func keyName(event objc.ID) string {
 	return strings.ToLower(apple.GoString(event.Send(sel("charactersByApplyingModifiers:"), uint(0))))
 }
 
-// binding returns the ID of the keymap's binding a key event presses, as driver.KeyMatcher decides for the focused view, and whether the event is consumed. It names the press both with "mod", Command here, and with "meta". Keys go to an input method composing text, as arrows choose its candidates.
+// binding returns the ID of the keymap's binding a key event presses, as driver.KeyMatcher decides for the focused view, and whether the event is consumed. It names the press both with "mod", Command here, and with "meta", and by the key's Latin position too on a layout without Latin letters (driver.KeyLayout). Keys go to an input method composing text, as arrows choose its candidates.
 func (s *surface) binding(event objc.ID) (uint32, bool) {
 	if s.composing() {
 		s.keyMatcher.Reset()
@@ -2957,7 +2958,10 @@ func (s *surface) binding(event objc.ID) (uint32, bool) {
 	if name == "" {
 		return 0, false
 	}
-	return s.keyMatcher.Match(apple.KeyNames(name, objc.Send[uint](event, sel("modifierFlags"))), s.focusKeyUse(),
+	code := driver.AppKitKeyCode(objc.Send[uint16](event, sel("keyCode")))
+	s.keyLayout.Saw(name)
+	names := s.keyLayout.ShortcutNames(name, code, apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))), true)
+	return s.keyMatcher.Match(names, s.focusKeyUse(),
 		objc.Send[bool](event, sel("isARepeat")), time.Now())
 }
 

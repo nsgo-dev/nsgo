@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ebitengine/purego"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -120,5 +122,52 @@ func TestShortcutsComeBeforeTheSelectionsKeys(t *testing.T) {
 		textStep{"Ctrl+C", presses('c', xkControl), "binding"},
 		textStep{"Ctrl+A", presses('a', xkControl), `area("hello world")`},
 		textStep{"Escape", presses(xkEsc), `area("")`},
+	)
+}
+
+// IBus composes on a Latin layout, and on a Russian one leaves the keys alone: each text is entered once, a composition presses no shortcut, and the shortcuts match the letter the layout types and its position. Needs a display of the test's own with setxkbmap us,ru.
+func TestIBusBesideALayoutWithoutLatinLetters(t *testing.T) {
+	needsIBus(t)
+	x11, err := purego.Dlopen("libX11.so.6", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+	if err != nil {
+		t.Skip("needs libX11")
+	}
+	var lock func(dpy uintptr, device, group uint32) int32
+	purego.RegisterLibFunc(&lock, x11, "XkbLockGroup")
+	var lookup func(dpy uintptr, keycode uint8, group, level int32) uint
+	purego.RegisterLibFunc(&lookup, x11, "XkbKeycodeToKeysym")
+	layout := func(group uint32) func(*window, *xtest) {
+		return func(_ *window, x *xtest) {
+			if sym := lookup(x.dpy, x.keycode(x.dpy, 'a'), 1, 0); sym != 0x6c6 {
+				t.Skipf("the second layout types keysym %#x at A, want Cyrillic ef: setxkbmap us,ru", sym)
+			}
+			x.t.Cleanup(func() { lock(x.dpy, 0x100, 0); x.sync(x.dpy, 0) })
+			lock(x.dpy, 0x100, group)
+			x.settle()
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	slowly := func(do func(*window, *xtest)) func(*window, *xtest) {
+		return func(w *window, x *xtest) { do(w, x); time.Sleep(300 * time.Millisecond) }
+	}
+	runTextSteps(t, "nsgo-ibus-layout", func(l *eventLog, cx *core.Scope) []core.Node {
+		for _, key := range []string{"mod+c", "mod+ф"} {
+			cx.OnKeyWith(key, core.KeyOptions{When: core.KeyAlways}, func() { l.add("%s", key) })
+		}
+		in := loggedInput(l, "a", core.Input{})
+		in.OnSelectionChange, in.OnFocus, in.OnKeyPress = nil, nil, nil
+		return []core.Node{in}
+	},
+		textStep{"compose", composesCangjie(true), `a:comp(true,"日")`},
+		textStep{"Ctrl+C while composing", slowly(presses('c', xkControl)), ""},
+		textStep{"commit", slowly(presses(' ')), `a:change("日") a:comp(false,"")`},
+		textStep{"the Russian layout", layout(1), ""},
+		textStep{"type ф", slowly(presses('a')), `a:change("日ф")`},
+		textStep{"Ctrl+С at C", slowly(presses('c', xkControl)), "mod+c"},
+		textStep{"Ctrl+Ф", slowly(presses('a', xkControl)), "mod+ф"},
+		textStep{"the US layout", layout(0), ""},
+		textStep{"compose again", composesCangjie(false), `a:comp(true,"日")`},
+		textStep{"commit again", slowly(presses(' ')), `a:change("日ф日") a:comp(false,"")`},
+		textStep{"Ctrl+C", slowly(presses('c', xkControl)), "mod+c"},
 	)
 }
