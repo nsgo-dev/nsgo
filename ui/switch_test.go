@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -31,6 +32,40 @@ func TestSwitchSlidesAcrossUnrelatedChanges(t *testing.T) {
 	if x := app.Find("role:switch Keep awake").Children[0].Children[0].Animated.TranslateX; math.Abs(float64(x)-across) > 0.01 {
 		t.Fatalf("knob at %v after its slide, want %v", x, across)
 	}
+}
+
+// TestDisabledSwitchFades fades a disabled switch in ui's look as a disabled checkbox, on and off, in every size, for as long as Disabled says so.
+func TestDisabledSwitchFades(t *testing.T) {
+	headless(t)
+	each(t, func(t *testing.T, e core.Environment) {
+		for _, size := range []Size{SizeDefault, SizeSmall, SizeLarge} {
+			for _, on := range []bool{false, true} {
+				var disabled *core.Signal[bool]
+				app, _ := start(t, e, func(cx *core.Scope) core.Node {
+					disabled = core.NewSignal(cx, false)
+					checked := func() bool { return on }
+					return core.HStack(core.Style{Gap: 12},
+						Switch{TestID: "switch", Label: "Sync", Size: size, Checked: checked, Disabled: disabled.Get},
+						Checkbox{TestID: "check", Text: "Sync", Checked: checked, Disabled: disabled.Get})
+				})
+				track := func() *nsgotest.View { return app.Find("switch").Children[0] }
+				enabled := track().Style
+				if enabled.Opacity != 1 {
+					t.Fatalf("size %v, on %v: an enabled track's opacity is %v, want 1", size, on, enabled.Opacity)
+				}
+				app.Post(func() { disabled.Set(true) })
+				app.Settle()
+				if got, want := track().Style.Opacity, app.Find("check").Children[0].Style.Opacity; got != want || got >= 1 {
+					t.Fatalf("size %v, on %v: a disabled track's opacity is %v, want the checkbox's %v", size, on, got, want)
+				}
+				app.Post(func() { disabled.Set(false) })
+				app.Settle()
+				if got := track().Style; !reflect.DeepEqual(got, enabled) {
+					t.Fatalf("size %v, on %v: enabled again, the track is %+v, want %+v", size, on, got, enabled)
+				}
+			}
+		}
+	})
 }
 
 func TestSystemSwitchIsThePlatformsOnApple(t *testing.T) {

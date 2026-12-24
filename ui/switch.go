@@ -49,7 +49,8 @@ func (s Switch) own(cx *core.Scope) core.Node {
 
 // SwitchLook is ui's switch as the styles of base.Switch's parts: a
 // track that turns to the accent and a capsule knob that slides across,
-// both on the platform.
+// both on the platform. The track fades, its knob with it, while the
+// switch is disabled.
 type SwitchLook struct {
 	Track, Thumb func() core.Style
 }
@@ -91,7 +92,7 @@ func NewSwitchLook(cx *core.Scope, on func() bool, size Size) SwitchLook {
 		}
 	})
 	track := func() core.Style {
-		return core.Style{Width: core.Pt(width), Height: core.Pt(height), CornerRadius: height / 2, Padding: core.All(pad), Background: colors.Track(),
+		return core.Style{Width: core.Pt(width), Height: core.Pt(height), CornerRadius: height / 2, Padding: core.All(pad), Background: colors.Track(), Disabled: Dimmed(),
 			Animated: &core.AnimatedStyle{Background: core.Interpolate(t, core.Interpolation{Input: []float64{0, 1}, Colors: []core.Color{colors.Track(), colors.AccentFill()}})}}
 	}
 	return SwitchLook{Track: track, Thumb: func() core.Style {
