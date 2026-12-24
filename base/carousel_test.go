@@ -1,6 +1,7 @@
 package base_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -208,5 +209,47 @@ func TestCarouselLetsGoOfTheKeysAsAFocusedPartUnmounts(t *testing.T) {
 				t.Fatalf("unmounted: %d changes, %d keys outside; want 1 and 2", changes, outside)
 			}
 		})
+	}
+}
+
+// A looping carousel resized keeps its slide: the resize scrolls it at once, more than once as its parts are laid out, and none of those scrolls' ends is the user's.
+func TestLoopingCarouselKeepsItsSlideAsItResizes(t *testing.T) {
+	var width *core.Signal[core.Points]
+	var root *core.Scope
+
+	var changes []int
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		root = cx
+		width = core.NewSignal(cx, core.Points(300))
+		size := func() core.Style { return core.Style{Width: core.Pt(width.Get()), Height: core.Pt(100)} }
+		var items []core.Node
+		for i := range 5 {
+			items = append(items, base.CarouselItem{TestID: fmt.Sprint("slide", i), StyleFunc: func() core.Style {
+				return size().Merge(core.Style{FlexShrink: core.NoShrink})
+			}})
+		}
+		return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
+			base.Carousel{Looping: true, DefaultIndex: 2, Label: "Photos", OnChange: func(i int) { changes = append(changes, i) }, Children: []core.Node{
+				base.CarouselContent{TestID: "content", StyleFunc: size, Children: items},
+			}}}}
+	}, nsgotest.Size(400, 300))
+	shows := func() int {
+		content := app.FindMounted("id:content")
+		for i := range 5 {
+			s := app.FindMounted(fmt.Sprint("id:slide", i))
+			if x := s.Frame.Origin.X + core.Points(s.Animated.TranslateX) - content.Offset.X; x > -1 && x < 1 {
+				return i
+			}
+		}
+		return -1
+	}
+	for _, w := range []core.Points{300, 220, 340} {
+		root.Post(func() { width.Set(w) })
+		app.Settle()
+		app.Advance(time.Second)
+		app.Settle()
+		if index := shows(); index != 2 || len(changes) != 0 {
+			t.Errorf("%v wide, slide %d shows and the app heard of %v, want slide 2 and nothing", w, index, changes)
+		}
 	}
 }

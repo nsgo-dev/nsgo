@@ -537,10 +537,7 @@ func (c *carouselCtl) scrollTo(offset float64, animated bool) {
 	c.at = offset
 	c.generation++
 	replaced := c.inFlight
-	c.inFlight = nil
-	if animated {
-		c.inFlight = &offset
-	}
+	c.inFlight = &offset // one that moves at once ends too, and its end may come after the next is sent
 	if replaced != nil && math.Abs(*replaced-offset) > carouselEpsilon {
 		c.superseded = append(c.superseded, *replaced)
 		if len(c.superseded) > carouselSuperseded {
