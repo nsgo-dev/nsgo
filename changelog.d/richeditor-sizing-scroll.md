@@ -12,3 +12,4 @@
 ### Fixed
 
 - Keep a rich editor's caret in view as its box gets shorter, such as above the software keyboard. (#5640 by @oneo-me)
+- Keep a rich editor's caret in view as an input method composes past its box or moves the caret in the text. (#5640 by @oneo-me)

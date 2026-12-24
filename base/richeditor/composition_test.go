@@ -1,6 +1,8 @@
 package richeditor
 
 import (
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -204,5 +206,124 @@ func TestCompositionInnerCaretAndClauses(t *testing.T) {
 	spans = ref.v.spans(b)
 	if len(spans) != 1 || spans[0].Content != "ab" {
 		t.Fatalf("spans after composition end = %+v", spans)
+	}
+}
+
+// composedEditor is an editor of n one-line paragraphs, 20 points a line, and
+// what composes at its caret.
+func composedEditor(t *testing.T, n int, style func() core.Style) (*Session, *Ref, View) {
+	t.Helper()
+	s, err := NewSession(SessionConfig{Extensions: StarterKit(StarterOptions{}), Markdown: strings.Repeat("Row\n\n", n)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := new(Ref)
+	return s, ref, View{Editor: s, Ref: ref, TestID: "rich", AutoFocus: true, StyleFunc: style,
+		Styles: Styles{Nodes: map[string]core.Style{"paragraph": {FontSize: 14, LineHeight: 20}}}}
+}
+
+// TestComposingKeepsTheInnerCaretInView composes several lines of text and
+// moves the input method's own caret in it, as its arrow keys do.
+func TestComposingKeepsTheInnerCaretInView(t *testing.T) {
+	long := strings.TrimSpace(strings.Repeat("zhongwen ", 60))
+	for _, c := range []struct {
+		name, box string
+		style     core.Style
+		node      func(core.Node) core.Node
+	}{
+		{"capped", "id:rich", core.Style{Width: core.Pt(300), MaxHeight: core.Pt(60)}, func(n core.Node) core.Node { return n }},
+		{"in a page", "id:page", core.Style{}, func(n core.Node) core.Node {
+			pad := core.View{Style: core.Style{Height: core.Pt(60)}}
+			return core.Scroll{TestID: "page", Style: core.Style{Width: core.Pt(300), Height: core.Pt(120)}, Children: []core.Node{pad, n, pad}}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, ref, view := composedEditor(t, 2, func() core.Style { return c.style })
+			app := nsgotest.Start(t, func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{c.node(view)}}
+			}, nsgotest.Size(400, 400))
+			app.Settle()
+			app.Post(func() {
+				end := s.State().Doc.Content.Size - 1
+				s.Dispatch(s.State().Tr().SetSelection(TextSelectionAt(s.State().Doc, end, end)).ScrollIntoView())
+			})
+			app.Settle()
+			compose := func(text string, at int, clauses ...core.CompositionClause) {
+				app.Post(func() { ref.v.setComposition(text, core.TextRange{Start: at, End: at}, true, clauses) })
+				app.Settle()
+			}
+			inView := func(when string) core.Bounds {
+				t.Helper()
+				box, caret := app.FindMounted(c.box).Bounds(), app.FindMounted("id:rich-editor-caret").Bounds()
+				if caret.Origin.Y < box.Origin.Y || caret.Origin.Y+caret.Size.Height > box.Origin.Y+box.Size.Height {
+					t.Fatalf("%s: the caret %v is outside %v", when, caret, box)
+				}
+				if sink := app.FindMounted("role:textbox").Bounds(); math.Abs(float64(sink.Origin.Y-caret.Origin.Y)) > 1 || math.Abs(float64(sink.Origin.X-caret.Origin.X)) > 1 {
+					t.Fatalf("%s: the sink is at %v, the caret at %v", when, sink.Origin, caret.Origin)
+				}
+				return caret
+			}
+			before := app.FindMounted("id:rich-editor-content").Bounds().Size.Height
+			compose(long, len(long))
+			inView("at the composition's end")
+			tall := app.FindMounted("id:rich-editor-content").Bounds().Size.Height
+			if tall < before+120 {
+				t.Fatalf("the composition's lines took the content from %v to %v", before, tall)
+			}
+			if h := app.FindMounted("id:rich").Bounds().Size.Height; c.style.MaxHeight == (core.Length{}) && h != tall {
+				t.Fatalf("the editor is %v tall, its content %v", h, tall)
+			}
+			compose(long, 0)
+			inView("at the composition's start")
+			compose(long, len(long)/2)
+			inView("in the composition's middle")
+
+			// The user looks elsewhere: only a caret that moves comes back.
+			scroll := "id:rich-editor-scroll"
+			if c.box == "id:page" {
+				scroll = "id:page"
+			}
+			app.ScrollTo(scroll, core.Point{})
+			app.Settle()
+			compose(long, len(long)/2, core.CompositionClause{Range: core.TextRange{End: len(long)}, Thick: true})
+			if at := app.FindMounted(scroll).Offset.Y; at != 0 {
+				t.Fatalf("restyled clauses scrolled to %v", at)
+			}
+			compose(long, len(long)/2+1)
+			inView("moved after a scroll")
+
+			compose("", 0)
+			inView("cancelled")
+			if h := app.FindMounted("id:rich-editor-content").Bounds().Size.Height; h != before {
+				t.Fatalf("cancelled, the content is %v tall, want %v", h, before)
+			}
+		})
+	}
+}
+
+func TestShorterBoxKeepsTheInnerCaretInView(t *testing.T) {
+	var height *core.Signal[core.Points]
+	s, ref, view := composedEditor(t, 1, func() core.Style { return core.Style{Width: core.Pt(300), Height: core.Pt(height.Get())} })
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		height = core.NewSignal(cx, core.Points(400))
+		return view
+	}, nsgotest.Size(400, 400))
+	app.Settle()
+	long := strings.TrimSpace(strings.Repeat("zhongwen ", 60))
+	at := len(long) / 2
+	app.Post(func() {
+		s.Dispatch(s.State().Tr().SetSelection(TextSelectionAt(s.State().Doc, 1, 1)))
+		ref.v.setComposition(long, core.TextRange{Start: at, End: at}, true, nil)
+	})
+	app.Settle()
+	caret := app.FindMounted("id:rich-editor-caret").Bounds()
+	if caret.Origin.Y < 80 {
+		t.Fatalf("the inner caret %v is not low enough to be covered", caret)
+	}
+	app.Post(func() { height.Set(60) })
+	app.Settle()
+	caret = app.FindMounted("id:rich-editor-caret").Bounds()
+	if caret.Origin.Y < 0 || caret.Origin.Y+caret.Size.Height > 60 {
+		t.Fatalf("the inner caret %v is outside the shorter box", caret)
 	}
 }

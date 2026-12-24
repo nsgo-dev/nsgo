@@ -132,6 +132,8 @@ func (v *rv) setComposing(text string) {
 
 func (v *rv) setComposition(text string, sel core.TextRange, hasSel bool, clauses []core.CompositionClause) {
 	starts := v.composing.GetUntracked() == "" && text != ""
+	// Not for clauses alone, which move no caret the user scrolled away from.
+	moves := text != v.composing.GetUntracked() || hasSel != v.compHasSel || sel != v.compSel
 	// Composing first: the sink keeps what the input method composes in
 	// through the selection deletion or the block a gap cursor opens.
 	v.composing.Set(text)
@@ -149,6 +151,10 @@ func (v *rv) setComposition(text string, sel core.TextRange, hasSel bool, clause
 	}
 	if b := v.textblockAt(v.s.State().Selection.From()); b != nil {
 		v.buildText(b)
+	}
+	if moves {
+		// What is composed is in no transaction to ask for it.
+		v.scheduleReveal(revealReq{kind: revealHead, align: core.ScrollAlignNearest})
 	}
 }
 
