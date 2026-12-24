@@ -811,16 +811,24 @@ func finishWebSchemeError(request uintptr, code int32, message string) {
 // webDownloadStartedCallback takes a download a network session started for the view whose page asked for it, when the view saves downloads, and cancels it otherwise.
 func webDownloadStartedCallback(_, download, _ uintptr) {
 	w, v := webPageOf(webkitDownloadGetWebView(download))
-	if v == nil || v.web.terminated || (v.web.config.DownloadDir == "" && !v.web.config.DownloadStart) {
+	if v == nil || v.web.terminated {
 		webkitDownloadCancel(download)
 		return
 	}
-	webDownloadSerial++
-	id := strconv.FormatInt(time.Now().UnixMilli(), 36) + "-" + strconv.FormatUint(webDownloadSerial, 36)
 	urlText := ""
 	if request := webkitDownloadGetRequest(download); request != 0 {
 		urlText = goString(webkitURIRequestGetURI(request))
 	}
+	// A navigation that became a download has no main-frame response to refuse, and WebKitGTK says no download's frame, so a frame's from a refused host is refused too.
+	if refused := !pageScheme(urlText) && !v.web.config.Navigable(urlText); refused || (v.web.config.DownloadDir == "" && !v.web.config.DownloadStart) {
+		webkitDownloadCancel(download)
+		if refused {
+			w.refuse(v, urlText)
+		}
+		return
+	}
+	webDownloadSerial++
+	id := strconv.FormatInt(time.Now().UnixMilli(), 36) + "-" + strconv.FormatUint(webDownloadSerial, 36)
 	dl := &webDownload{window: w, view: v, item: driver.WebDownload{State: driver.WebDownloadStarted, ID: id, URL: urlText}}
 	webDownloads[gObjectRef(download)] = dl
 	// Downloads own these temporary signal connections; attaching them to the view's hosted-signal list would leave stale object pointers after WebKit releases a completed download. The handlers find the download in webDownloads, which a closing view leaves.
@@ -1363,7 +1371,12 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 			w.navigated(v, true, driver.EventLoadStart)
 		}
 	case webkitLoadRedirected:
-		if v.web.terminated {
+		if v.web.terminated || v.web.failed {
+			return
+		}
+		// Every request of a redirected load is the top level's, so a host it passes through is refused as the one it ends at.
+		if uri := goString(webkitWebViewGetURI(page)); !v.web.navigable(uri) {
+			w.refuseLoad(v, uri)
 			return
 		}
 		if v.web.bridge.loadRedirected() {
@@ -1378,11 +1391,14 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 		start := v.web.startPending || v.web.uriPending
 		v.web.aboutPending, v.web.startPending, v.web.uriPending = false, false, false
 		v.web.ownNavigation, v.web.ownStep, v.web.refused, v.web.restoring = false, "", false, false
-		// An about: page has no response for webPolicyCallback to hold, and WebKit has made its document by the time the top level's load starts, so the top level's is held as it commits, load-changed being only the top level's: it posts nothing and reports no load, and the view goes back to the page before it.
-		if v.web.config.Restricted && !own && aboutScheme(uri) && !v.web.config.Navigable(uri) {
+		// An about: page has no response for webPolicyCallback to hold, and WebKit has made its document by the time the top level's load starts, so the top level's is held as it commits, load-changed being only the top level's: it posts nothing and reports no load, and the view goes back to the page before it. Any other page the config refuses that got here without a response goes the same way.
+		if !own && !v.web.config.Navigable(uri) {
+			reported := v.web.failed // by refuseLoad
 			v.web.failed, v.web.refused = true, true
 			v.web.bridge.refuseCommit()
-			w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: driver.RefusedNavigation(uri), Navigation: &driver.WebNavigation{URL: uri}})
+			if !reported {
+				w.refuse(v, uri)
+			}
 			w.restore(v)
 			return
 		}
@@ -1431,14 +1447,18 @@ func webLoadChangedCallback(page uintptr, event uint32, data uintptr) {
 	}
 }
 
-// webResourceStartedCallback reports a page-made load's start as its main resource request starts, before the response or commit. WebKitGTK sets the main resource before this signal, so frame and subresource requests never take the pending start. Loads without a resource (about: pages or cached history) fall back to their committed URI in webLoadChangedCallback. A restricted view's page of a page's own making that its config refuses, such as a blob: page, is refused at its main-frame response (webPolicyCallback), so its start stays held and is never reported, as on the other platforms, which refuse it before it starts.
+// webResourceStartedCallback reports a page-made load's start as its main resource request starts, before the response or commit. WebKitGTK sets the main resource before this signal, so frame and subresource requests never take the pending start. Loads without a resource (about: pages or cached history) fall back to their committed URI in webLoadChangedCallback. A page the config refuses is refused here, its start never reported, as on the other platforms, which refuse it before it starts (webnavigation.go).
 func webResourceStartedCallback(page, resource, request, data uintptr) {
 	w, v := webOf(data, page)
-	if v == nil || v.web.terminated || !v.web.uriPending || v.web.startPending || resource != webkitWebViewGetMainResource(page) {
+	if v == nil || v.web.terminated || v.web.failed || resource != webkitWebViewGetMainResource(page) {
 		return
 	}
 	uri := goString(webkitURIRequestGetURI(request))
-	if !v.web.config.Navigable(uri) {
+	if !v.web.navigable(uri) {
+		w.refuseLoad(v, uri)
+		return
+	}
+	if !v.web.uriPending || v.web.startPending {
 		return
 	}
 	v.web.uriPending = false
@@ -1498,11 +1518,12 @@ func webLoadFailedCallback(page uintptr, event uint32, uri, gerr uintptr, data u
 	if (v.web.startPending || v.web.uriPending) && v.web.config.Navigable(goString(uri)) {
 		w.navigatedTo(v, goString(uri), true, driver.EventLoadStart)
 	}
+	refused := v.web.failed // refuseLoad reported it
 	v.web.failed = true
 	v.web.ownNavigation, v.web.ownStep = false, ""
 	v.web.aboutPending, v.web.startPending, v.web.uriPending = false, false, false
 	v.web.bridge.loadFailed()
-	if gerr != 0 {
+	if gerr != 0 && !refused {
 		e := (*gError)(cPointer(gerr))
 		// Stopped or replaced by another navigation: not errors.
 		cancelled := e.domain == webkitNetworkErrorQuark() && e.code == webkitNetworkCancelled ||
@@ -1545,7 +1566,7 @@ func (w *window) restore(v *view) {
 	}
 }
 
-// webPolicyCallback refuses the navigations a restricted view's config does not allow: the top level's and new windows'. WebKitGTK asks about every frame's navigation actions without saying which frame's an action is, so a page of the page's own making (driver.PageSchemes), which a frame within the page may load too, is held where the top level's can be told: a data: or blob: page at its main-frame response, and an about: page, which has none, as the top level commits it (webLoadChangedCallback).
+// webPolicyCallback refuses the navigations a restricted view's config does not allow: new windows and the top level's, which it tells from a frame's only at a history step and at the main frame's response, unless a frame may not load the URL either (webnavigation.go). An about: page has no response, so the top level's is refused as it commits (webLoadChangedCallback).
 func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 {
 	w, v := webOf(data, page)
 	if v == nil || kind > webkitResponse {
@@ -1562,6 +1583,11 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 		if !webkitResponseDecisionIsMainFrame(decision) {
 			return 0
 		}
+		if v.web.failed {
+			// refuseLoad refused and reported it.
+			webkitPolicyDecisionIgnore(decision)
+			return 1
+		}
 		if v.web.bridge.mainFrameResponse() {
 			installWebScripts(v.web)
 		}
@@ -1569,12 +1595,7 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 			return 0
 		}
 		url = goString(webkitURIRequestGetURI(webkitResponseDecisionGetRequest(decision)))
-		if !pageScheme(url) {
-			return 0
-		}
-		if v.web.ownNavigation && (v.web.ownStep == "" || url == v.web.ownStep) {
-			allowed = v.web.config.SourceNavigable
-		}
+		allowed = v.web.navigable
 	case webkitNewWindowAction:
 		if v.web.terminated {
 			webkitPolicyDecisionIgnore(decision)
@@ -1593,7 +1614,7 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 		}
 		// Only the last action can be the one the next top-level load starts for, so a frame's about: action followed by the top level's own navigation, which WebKitGTK checks as an action of its own, does not hold that navigation's start. A frame acting between the top level's refused about: action and its load start clears the hint, so that start is reported if its URI still names the page before.
 		v.web.aboutPending = aboutScheme(url) && !allowed(url)
-		if pageScheme(url) {
+		if pageScheme(url) || !v.web.refusedStep(action, url) && !v.web.refusedAnywhere(url) {
 			return 0
 		}
 	}
@@ -1606,8 +1627,7 @@ func webPolicyCallback(page, decision uintptr, kind uint32, data uintptr) int32 
 		v.web.bridge.cancelNavigation()
 	}
 	webkitPolicyDecisionIgnore(decision)
-	w.report(v, driver.Event{Kind: driver.EventError, ID: v.id, Text: driver.RefusedNavigation(url),
-		Navigation: &driver.WebNavigation{URL: url}})
+	w.refuse(v, url)
 	return 1
 }
 
