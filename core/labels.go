@@ -241,7 +241,8 @@ func (t *Tree) updateLabels() bool {
 			continue
 		}
 		for _, panel := range panels {
-			if panel.props.Role == RoleTabPanel && panel.props.Label == "" && (panel.labels == nil || len(panel.labels.by) == 0) {
+			// A LabelFor that targets the panel is a name of its own too, already in by.
+			if panel.props.Role == RoleTabPanel && panel.props.Label == "" && (panel.labels == nil || len(panel.labels.by) == 0) && len(by[panel]) == 0 {
 				tabs[panel] = append(tabs[panel], n)
 			}
 		}
