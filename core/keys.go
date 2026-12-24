@@ -814,7 +814,7 @@ const (
 	viewCovered
 )
 
-// keyPlaces finds where the owners of the views show. A view shows when the root view holds it, through the places of Holders, and neither it nor a view around it is DisplayNone (a stack's screen below the top, a Suspense's waiting content) or a modal dismissed. A modal covers what shows outside it; nothing covers the topmost modal, nor a Topmost overlay of a host from the root view to it, which shows above that host's modals.
+// keyPlaces finds where the owners of the views show. A view shows when the root view holds it, through the places of Holders, and neither it nor a view around it is DisplayNone (a stack's screen below the top, a Suspense's waiting content) or a modal dismissed. A region, such as an Each's row, shows unless all it holds is hidden. A modal covers what shows outside it; nothing covers the topmost modal, nor a Topmost overlay of a host from the root view to it, which shows above that host's modals.
 func (t *Tree) keyPlaces() *keyPlaces {
 	return t.keyPlacesOf(0)
 }
@@ -854,13 +854,26 @@ func (t *Tree) keyPlacesOf(round uint64) *keyPlaces {
 	}
 	top := hosts[len(hosts)-1]
 	p.modal = len(hosts) > 1
-	var walk func(n *node, above bool)
-	walk = func(n *node, above bool) {
+	// walk reports whether n shows.
+	var walk func(n *node, above bool) bool
+	walk = func(n *node, above bool) bool {
 		if n.deleted || n.style.Display == DisplayNone || n.hoist != nil && n.hoist.dismissed || n.screen != nil && n.screen.under {
-			return
+			return false
 		}
 		if n == top || n.hoist != nil && n.hoist.topmost() && slices.Contains(hosts, n.hoist.host) {
 			above = true
+		}
+		hidden, shown := false, false
+		for _, c := range n.children {
+			if walk(c, above) {
+				shown = true
+			} else if !c.deleted {
+				hidden = true
+			}
+		}
+		// A region is no view: it is hidden with its content, as an Each's row is whose screen another covers.
+		if n.kind == 0 && hidden && !shown {
+			return false
 		}
 		if wants(n.owner) {
 			f := p.of[n.owner] | ownsView | viewShown
@@ -869,9 +882,7 @@ func (t *Tree) keyPlacesOf(round uint64) *keyPlaces {
 			}
 			p.of[n.owner] = f
 		}
-		for _, c := range n.children {
-			walk(c, above)
-		}
+		return true
 	}
 	walk(t.view, len(hosts) == 1)
 	return p
