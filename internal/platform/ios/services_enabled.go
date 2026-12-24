@@ -73,6 +73,9 @@ var (
 	awakeKeep           driver.Service[func(*surface, uint32, driver.KeepAwake)]
 	awakeRelease        driver.Service[func(*surface, uint32)]
 	awakeReleaseAll     driver.Service[func(*surface)]
+	bgTimeHold          driver.Service[func(*surface, uint32, string)]
+	bgTimeRelease       driver.Service[func(*surface, uint32)]
+	bgTimeReleaseAll    driver.Service[func(*surface)]
 	nowPlayings         driver.Service[func(*surface, uint32, *driver.NowPlayingUpdate)]
 	nowPlayingClears    driver.Service[func(*surface)]
 	iosCacheDir         string
@@ -274,6 +277,13 @@ func (*surface) EnableAwake() {
 	awakeKeep.Enable((*surface).keepAwake)
 	awakeRelease.Enable((*surface).releaseAwake)
 	awakeReleaseAll.Enable((*surface).releaseAllAwake)
+}
+
+// EnableBackgroundTime implements driver.BackgroundTimeEnabler.
+func (*surface) EnableBackgroundTime() {
+	bgTimeHold.Enable((*surface).holdBackgroundTime)
+	bgTimeRelease.Enable((*surface).releaseBackgroundTime)
+	bgTimeReleaseAll.Enable((*surface).releaseAllBackgroundTime)
 }
 
 // EnableNowPlaying implements driver.NowPlayingEnabler.

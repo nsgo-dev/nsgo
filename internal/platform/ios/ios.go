@@ -7,6 +7,7 @@
 package ios
 
 import (
+	"context"
 	"errors"
 	"math"
 	"os"
@@ -236,6 +237,8 @@ type surface struct {
 	applyFn      func()
 	gestureEdges driver.SystemGestureEdge
 	appClipOffer appClipOffer
+	// backgroundTime is the background time the surface holds, by the IDs its tree gave the holds (backgroundtime.go).
+	backgroundTime map[uint32]*apple.BackgroundTask
 	// A standalone app's scene (sceneWillConnect): window is the UIWindow it shows in, 0 while its scene is disconnected, and controller its root view controller. session is the persistent identifier of the scene session it shows, "" once the system discarded it. scene numbers a scene beyond the first for the tree the engine opens it (EventOpenScene), and tree is that tree's ID once attached; ending says the engine destroyed the tree.
 	window, controller objc.ID
 	session            string
@@ -988,51 +991,6 @@ func allOtherScenesBackgrounded(enteringScene objc.ID) bool {
 	return !anyForeground
 }
 
-// withBackgroundTask wraps fn in a UIKit background task so OnQuit handlers'
-// QuitTimeout and storage sync finish before UIKit suspends the process.
-func withBackgroundTask(name string, fn func()) {
-	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-	if app == 0 || !objc.Send[bool](app, sel("respondsToSelector:"), sel("beginBackgroundTaskWithName:expirationHandler:")) {
-		fn()
-		return
-	}
-	invalid := uintptr(apple.Global(uikitPath, "UIBackgroundTaskInvalid"))
-	var (
-		mu    sync.Mutex
-		id    = invalid
-		ended bool
-	)
-	end := func() {
-		mu.Lock()
-		if ended {
-			mu.Unlock()
-			return
-		}
-		ended = true
-		tid := id
-		id = invalid
-		mu.Unlock()
-		if tid != invalid {
-			app.Send(sel("endBackgroundTask:"), tid)
-		}
-	}
-	expired := objcblock.New(func(objc.Block) { end() })
-	tid := objc.Send[uintptr](app, sel("beginBackgroundTaskWithName:expirationHandler:"), apple.NSString(name), expired)
-	expired.Release()
-	if tid != invalid {
-		mu.Lock()
-		if ended {
-			mu.Unlock()
-			app.Send(sel("endBackgroundTask:"), tid)
-		} else {
-			id = tid
-			mu.Unlock()
-			defer end()
-		}
-	}
-	fn()
-}
-
 // hideForBackground runs OnQuit handlers and flushes storage once for the
 // current stay in the background on surfaces that own an engine (the primary
 // standalone surface and each embedded NSGoView).
@@ -1041,12 +999,28 @@ func (s *surface) hideForBackground() {
 		return
 	}
 	s.quitLife.enterBackground(func() {
-		withBackgroundTask("NSGo quit", func() {
-			s.engine.Hide()
-			engine.SyncStorage()
+		// QuitTimeout and the storage sync finish before UIKit suspends the process.
+		task := apple.BeginBackgroundTask("NSGo quit", nil)
+		e := s.engine
+		e.Hide()
+		engine.SyncStorage()
+		if task == nil {
+			return
+		}
+		// Hide returns before the engine commits what the app did as it saw the background, such as HoldBackgroundTime, so the task goes on until that commit is mounted. The wait starts from the next turn of the main thread, once the app's other surfaces heard of the background too.
+		apple.OnMain(func() {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), hideCommitTimeout)
+				defer cancel()
+				_ = e.SyncContext(ctx)
+				apple.OnMain(task.End)
+			}()
 		})
 	})
 }
+
+// hideCommitTimeout bounds how long hideForBackground keeps the process running for the app's commit.
+const hideCommitTimeout = 2 * time.Second
 
 // terminateEngine closes s.engine, skipping a second OnQuit run when OnQuit
 // already ran during the current background stay without returning to the
@@ -2119,6 +2093,16 @@ func (s *surface) apply(b *driver.MountBatch) {
 			continue
 		case driver.ItemReleaseAwake:
 			if rel, ok := awakeRelease.Get(); ok {
+				rel(s, it.Count)
+			}
+			continue
+		case driver.ItemHoldBackgroundTime:
+			if hold, ok := bgTimeHold.Get(); ok {
+				hold(s, it.Count, it.Value)
+			}
+			continue
+		case driver.ItemReleaseBackgroundTime:
+			if rel, ok := bgTimeRelease.Get(); ok {
 				rel(s, it.Count)
 			}
 			continue

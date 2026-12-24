@@ -554,6 +554,8 @@ type App struct {
 	Awake         []AwakeHold
 	AwakeHolds    []AwakeHold
 	AwakeReleases []uint32
+	// BackgroundTimeHolds is the background time the app holds (core.Scope.HoldBackgroundTime), oldest first, each gone once released or expired. ExpireBackgroundTime takes it back.
+	BackgroundTimeHolds []BackgroundTimeHold
 	// SystemGestures is the main surface's current system gesture request.
 	SystemGestures core.SystemGestureOptions
 	// HapticPatterns lists the timed haptics the app played. A nil entry is a cancellation.

@@ -365,58 +365,59 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 	// completion callback dispatches back to the main queue, causing deadlocks
 	// on slower runners (#4397).
 	// Handing the document over brings the receiver to the front and sends this app to the background, where iOS suspends it within seconds unless it holds a background task. On a slow simulator the handoff outlasts that, the suspended test never returns and the run ends with no exit code (#4397), so the wait runs in one, as an app finishing work after it leaves the screen would.
-	withBackgroundTask("nsgo document handoff test", func() {
-		openDone := make(chan struct{})
-		go func() {
-			defer close(openDone)
-			apple.WithPool(func() {
-				controller.Send(action)
-			})
-		}()
-		var (
-			application string
-			gotSent     bool
-			returned    bool
-		)
-		defer func() {
-			if !returned {
-				return
-			}
-			onMainSync(func() {
-				controller.Send(sel("setDelegate:"), objc.ID(0))
-				docSendMu.Lock()
-				delete(docSendChannels, delegate)
-				docSendMu.Unlock()
-				delegate.Send(selRelease)
-				controller.Send(selRelease)
-			})
-		}()
-		// The receiver's cold launch is the slow part, and its time follows the host's load, not this code: on a freshly booted 3-core hosted runner, whose load stays in the hundreds for its first half hour, RunningBoard took 52s, 70s and more than 100s to launch the receiver after lsd issued the open, and under a second once the load fell (#4765). Three minutes covers that; a handoff that never completes still fails here.
-		timer := time.NewTimer(3 * time.Minute)
-		defer timer.Stop()
-		for !gotSent || !returned {
-			select {
-			case appID := <-sent:
-				application = appID
-				gotSent = true
-				sent = nil
-			case <-openDone:
-				returned = true
-				openDone = nil
-			case <-timer.C:
-				switch {
-				case !returned && !gotSent:
-					t.Fatal("UIKit's openDocumentWithDefaultApplication did not finish")
-				case !gotSent:
-					t.Fatal("UIKit did not finish sending the file")
-				default:
-					t.Fatalf("UIKit sent the file to %q, but openDocumentWithDefaultApplication did not return", application)
-				}
+	var task *apple.BackgroundTask
+	onMainSync(func() { task = apple.BeginBackgroundTask("nsgo document handoff test", nil) })
+	defer task.End()
+	openDone := make(chan struct{})
+	go func() {
+		defer close(openDone)
+		apple.WithPool(func() {
+			controller.Send(action)
+		})
+	}()
+	var (
+		application string
+		gotSent     bool
+		returned    bool
+	)
+	defer func() {
+		if !returned {
+			return
+		}
+		onMainSync(func() {
+			controller.Send(sel("setDelegate:"), objc.ID(0))
+			docSendMu.Lock()
+			delete(docSendChannels, delegate)
+			docSendMu.Unlock()
+			delegate.Send(selRelease)
+			controller.Send(selRelease)
+		})
+	}()
+	// The receiver's cold launch is the slow part, and its time follows the host's load, not this code: on a freshly booted 3-core hosted runner, whose load stays in the hundreds for its first half hour, RunningBoard took 52s, 70s and more than 100s to launch the receiver after lsd issued the open, and under a second once the load fell (#4765). Three minutes covers that; a handoff that never completes still fails here.
+	timer := time.NewTimer(3 * time.Minute)
+	defer timer.Stop()
+	for !gotSent || !returned {
+		select {
+		case appID := <-sent:
+			application = appID
+			gotSent = true
+			sent = nil
+		case <-openDone:
+			returned = true
+			openDone = nil
+		case <-timer.C:
+			switch {
+			case !returned && !gotSent:
+				t.Fatal("UIKit's openDocumentWithDefaultApplication did not finish")
+			case !gotSent:
+				t.Fatal("UIKit did not finish sending the file")
+			default:
+				t.Fatalf("UIKit sent the file to %q, but openDocumentWithDefaultApplication did not return", application)
 			}
 		}
-		if application != "dev.nsgo.documents1385" {
-			t.Fatalf("UIKit sent the file to %q", application)
-		}
-		t.Logf("UIKit completed sending %s to %s", name, application)
-	})
+	}
+	if application != "dev.nsgo.documents1385" {
+		t.Fatalf("UIKit sent the file to %q", application)
+	}
+	t.Logf("UIKit completed sending %s to %s", name, application)
 }

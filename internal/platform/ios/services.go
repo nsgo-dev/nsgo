@@ -148,7 +148,7 @@ func (s *surface) notifyNotification(it *driver.MountItem) {
 	case driver.ItemNotificationPermission, driver.ItemShowNotification, driver.ItemCloseNotification, driver.ItemBadge:
 		dispatchIOSNotification(onTV(), it, iosNotificationBackend{
 			permission: apple.NotificationPermission,
-			show:       apple.ShowNotification,
+			show:       showNotification,
 			close:      apple.CloseNotification,
 			badge: func(count uint32) {
 				if !apple.SetCenterBadge(count) {
@@ -159,6 +159,15 @@ func (s *surface) notifyNotification(it *driver.MountItem) {
 	case driver.ItemTaskProgress:
 		// iOS has no app-icon progress surface.
 	}
+}
+
+// showNotification is apple.ShowNotification, keeping the app running until the center took n: the app may show it in the background and end its background time (HoldBackgroundTime) in the same commit.
+func showNotification(n driver.Notification, answer func(bool)) {
+	task := apple.BeginBackgroundTask("NSGo notification", nil)
+	apple.ShowNotification(n, func(shown bool) {
+		answer(shown)
+		task.End()
+	})
 }
 
 // openURL opens u in the app that handles it and reports whether one did.

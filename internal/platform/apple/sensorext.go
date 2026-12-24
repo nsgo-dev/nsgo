@@ -361,17 +361,8 @@ func (r *appleSensorRun) regionState(region objc.ID, state driver.GeofenceState)
 	}
 }
 
-var motionLeaseApplication = func() objc.ID {
-	c := Class("UIApplication")
-	if c == 0 {
-		return 0
-	}
-	return objc.ID(c).Send(sel("sharedApplication"))
-}
-
 func (r *appleSensorRun) beginMotionLease() bool {
-	app := motionLeaseApplication()
-	if !responds(app, "beginBackgroundTaskWithName:expirationHandler:") {
+	if !responds(backgroundTaskApplication(), "beginBackgroundTaskWithName:expirationHandler:") {
 		r.unavailable()
 		return false
 	}
@@ -379,27 +370,20 @@ func (r *appleSensorRun) beginMotionLease() bool {
 		r.fail(grantError(g))
 		return false
 	}
-	expired := objcblock.New(func(objc.Block) {
+	timeout := func() {
 		OnMain(func() {
 			if !r.closed {
 				r.fail("timeout")
 			}
 		})
-	})
-	task := objc.Send[uintptr](app, sel("beginBackgroundTaskWithName:expirationHandler:"), NSString("NSGo bounded motion"), expired)
-	expired.Release()
-	if task == ^uintptr(0) {
+	}
+	task := BeginBackgroundTask("NSGo bounded motion", timeout)
+	if task == nil {
 		r.unavailable()
 		return false
 	}
-	deadline := time.AfterFunc(r.r.BackgroundMotion.Duration, func() {
-		OnMain(func() {
-			if !r.closed {
-				r.fail("timeout")
-			}
-		})
-	})
-	r.extraStop = func() { deadline.Stop(); app.Send(sel("endBackgroundTask:"), task) }
+	deadline := time.AfterFunc(r.r.BackgroundMotion.Duration, timeout)
+	r.extraStop = func() { deadline.Stop(); task.End() }
 	return true
 }
 

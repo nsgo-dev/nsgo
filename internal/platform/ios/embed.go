@@ -364,6 +364,9 @@ func (s *surface) close() {
 	if relAll, ok := awakeReleaseAll.Get(); ok {
 		relAll(s)
 	}
+	if relAll, ok := bgTimeReleaseAll.Get(); ok {
+		relAll(s)
+	}
 	if clearImgs, ok := canvasImageClear.Get(); ok {
 		clearImgs(s)
 	}

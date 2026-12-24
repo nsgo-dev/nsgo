@@ -49,7 +49,7 @@ var unsupportedItems = map[string]string{
 		ItemRequestReview ItemDiscovery ItemAgeRange`,
 	// Commands and settings that expect no answer, which no HarmonyOS kit carries out here yet.
 	"no answer expected": `ItemPictureInPicture ItemPictureInPictureCommand
-		ItemReleaseOffscreen ItemSavePreflightAnswer ItemSystemGestures
+		ItemReleaseOffscreen ItemHoldBackgroundTime ItemReleaseBackgroundTime ItemSavePreflightAnswer ItemSystemGestures
 		ItemHapticPattern ItemEditMenu ItemInsertText ItemEditCommand ItemCommitComposition`,
 	// The core answers these before the platform sees them: it resolves a
 	// path with os.Stat, which js/wasm does not implement, answers the
@@ -84,7 +84,7 @@ var unsupportedEvents = map[string]string{
 	"mini programs only": `EventMiniProgramSignIn`,
 	// Services main added after this target, which no HarmonyOS kit answers here yet.
 	"services added since": `EventOpenLinks EventShared EventPurchase
-		EventPurchaseUpdate EventSpeak EventGPU EventSavePreflight EventDiscovery EventEditAction EventAgeRange EventWebDownloadStart`,
+		EventPurchaseUpdate EventSpeak EventGPU EventSavePreflight EventDiscovery EventEditAction EventAgeRange EventWebDownloadStart EventBackgroundTimeExpired`,
 	// The app hears neither: the core sends no audio where the environment
 	// says none, and asks about a quit only where the platform ends apps
 	// itself.

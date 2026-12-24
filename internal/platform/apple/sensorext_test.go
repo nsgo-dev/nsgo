@@ -382,11 +382,11 @@ func TestExtendedAppleMotionLeaseExpiryAndDisposal(t *testing.T) {
 			done := make(chan string, 1)
 			var run *appleSensorRun
 			onMain(func() {
-				old := motionLeaseApplication
-				defer func() { motionLeaseApplication = old }()
+				old := backgroundTaskApplication
+				defer func() { backgroundTaskApplication = old }()
 				app := objc.ID(leaseFixtureClass()).Send(sel("new"))
 				defer app.Send(selRelease)
-				motionLeaseApplication = func() objc.ID { return app }
+				backgroundTaskApplication = func() objc.ID { return app }
 				leaseFixture.ended = 0
 				service := &Sensors{runs: map[uint32]*appleSensorRun{}}
 				duration := time.Hour

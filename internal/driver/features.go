@@ -263,6 +263,11 @@ type AwakeEnabler interface {
 	EnableAwake()
 }
 
+// BackgroundTimeEnabler is implemented by backends whose background time holds (ItemHoldBackgroundTime/ItemReleaseBackgroundTime) link on demand.
+type BackgroundTimeEnabler interface {
+	EnableBackgroundTime()
+}
+
 // CustomCursorEnabler is implemented by backends whose custom image cursors (Style.CursorImage) link on demand.
 type CustomCursorEnabler interface {
 	EnableCustomCursors()

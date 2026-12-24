@@ -433,6 +433,8 @@ const (
 	// (Data, a *WebDownloadRequest), answered by ItemWebCommand(WebDecideDownload).
 	// It has no EventMask bit.
 	EventWebDownloadStart
+	// EventBackgroundTimeExpired reports that the system refused ItemHoldBackgroundTime Count or took its time back. It names no view and has no EventMask bit.
+	EventBackgroundTimeExpired
 )
 
 // KeyMoveKind describes how a scroll key moves along a scroll view's axis

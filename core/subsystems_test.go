@@ -274,6 +274,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"automationtool_on.go":  subServices,
 	"awake.go":              subServices,
 	"background.go":         subServices,
+	"backgroundtime.go":     subServices,
 	"battery.go":            subServices,
 	"biometric.go":          subServices,
 	"camerapreview.go":      subServices,

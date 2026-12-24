@@ -160,7 +160,7 @@ var exempt = map[string][]string{
 		"SetWindowWorkspaces", "SetWindowConstraints", "OrderFront", "SetMenuBar", "SetWindowControls", "SetWindowMaterial", "SetWindowTransparent",
 		"SetWindowShadow", "SetSkipTaskbar", "SetWindowExcludedFromCapture", "RequestOrientation", "OnOrientationError",
 		"SetApplicationMenu", "ExitApp", "RequestQuit", "RequestRestart", "OnQuitRequest", "OnQuit", "Quit", "Restart", "SetShutdownMode", "SetMainWindow", "SetMainWindowFrame", "SetMainWindowMaximized", "OnReopen", "SetDockVisible", "SetAppIcon", "RequestRestartWith", "RestartWith", "OnOpenFiles", "OnOpenLinks", "OnLaunchData", "OnShared", "CheckForUpdates", "UpdateActive", "CanInstallPackages",
-		"OpenInstallSettings", "DataDir", "CacheDir", "LogsDir", "ConfigDir", "UserDir", "CrashReports", "KeepAwake",
+		"OpenInstallSettings", "DataDir", "CacheDir", "LogsDir", "ConfigDir", "UserDir", "CrashReports", "KeepAwake", "HoldBackgroundTime",
 		"SetTaskProgress", "SetDockMenu", "AddRecentFile", "ClearRecentFiles", "LookUp", "QuickLook", "RequestReview", "ShowAppClipOverlay"},
 	"app-volume capacity, exposed to Go and gated by the project's declaration on Apple":       {"DiskSpace"},
 	"engine configuration reserved for unrestricted Go scopes":                                 {"SetSoundLimits"},

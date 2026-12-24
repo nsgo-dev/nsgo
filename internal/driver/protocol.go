@@ -342,6 +342,8 @@ var itemSpecs = [256]itemSpec{
 	ItemMiniProgramSignIn:      {DomainService, payloadNone},
 	ItemCapture:                {DomainService, payloadNone},
 	ItemAgeRange:               {DomainService, payloadAgeRangeRequest},
+	ItemHoldBackgroundTime:     {DomainService, payloadNone},
+	ItemReleaseBackgroundTime:  {DomainService, payloadNone},
 }
 
 // validViewKind reports whether k is a known ViewKind.

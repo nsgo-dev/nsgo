@@ -143,7 +143,7 @@ var itemNames = map[ItemKind]string{
 	ItemAudio:        "audio", ItemAuthSession: "auth-session", ItemSpeak: "speak",
 	ItemSignInWithApple: "sign-in-with-apple", ItemAppleCredentialState: "apple-credential-state",
 	ItemNowPlaying: "now-playing", ItemPurchase: "purchase", ItemWebCookies: "web-cookies", ItemLookUp: "look-up", ItemQuickLook: "quick-look", ItemPointerLock: "pointer-lock",
-	ItemKeepImage: "keep-image", ItemReleaseImage: "release-image",
+	ItemKeepImage: "keep-image", ItemReleaseImage: "release-image", ItemHoldBackgroundTime: "hold-background-time", ItemReleaseBackgroundTime: "release-background-time",
 	ItemReleaseOffscreen:    "release-offscreen",
 	ItemRequestReview:       "request-review",
 	ItemGPU:                 "gpu",

@@ -42,12 +42,12 @@ var unsupportedItems = map[string]string{
 		ItemAppClipOverlay ItemAppearance ItemBackPreview ItemBackUnhandled
 		ItemBadge ItemBlockNative ItemClearTextSelection ItemCloseNotification ItemDirection
 		ItemDock ItemDockMenu ItemEditMenu ItemGPU ItemHaptic ItemHapticPattern
-		ItemHistory ItemHotKeys ItemImageCacheLimit ItemInputSource
+		ItemHistory ItemHoldBackgroundTime ItemHotKeys ItemImageCacheLimit ItemInputSource
 		ItemCommitComposition ItemEditCommand ItemInsertText ItemKeepAwake ItemKeepImage ItemLookUp ItemMatch ItemMenu ItemModal
 		ItemNowPlaying ItemOpenSurface
 		ItemOrientation ItemPageHead ItemPictureInPicture
 		ItemPictureInPictureCommand ItemPointerLock ItemQuickLook
-		ItemQuitResponse ItemRecentFile ItemReleaseAwake ItemReleaseImage
+		ItemQuitResponse ItemRecentFile ItemReleaseAwake ItemReleaseBackgroundTime ItemReleaseImage
 		ItemReleaseOffscreen ItemRequestReview ItemSaveFilePreflight
 		ItemSavePhoto ItemSavePreflightAnswer ItemScreen ItemSetLaunchAtLogin
 		ItemShader ItemShaderInput ItemShaderTransition ItemStatusBar

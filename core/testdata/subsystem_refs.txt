@@ -924,6 +924,7 @@ Tree.shownLanguage Tree
 Tree.shownLanguage Tree.root
 Tree.surfaceEvent OverlayEnd
 Tree.surfaceEvent Tree
+Tree.surfaceEvent Tree.backgroundTime
 Tree.surfaceEvent Tree.fullScreenErrors
 Tree.surfaceEvent Tree.orientationErrors
 Tree.surfaceEvent Tree.root

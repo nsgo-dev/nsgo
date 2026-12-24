@@ -818,7 +818,7 @@ domains:
         fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops, and ItemPopupMenu answers closed at once.
 
   system_services:
-    summary: Native alerts, URL opening, runtime permissions, notifications and badges, biometrics, location/motion sensors, power assertions, disk space, LAN discovery, updates, auth sessions, sign-in providers, in-app purchases, age signals, store reviews, and package installation.
+    summary: Native alerts, URL opening, runtime permissions, notifications and badges, biometrics, location/motion sensors, power assertions, background time, disk space, LAN discovery, updates, auth sessions, sign-in providers, in-app purchases, age signals, store reviews, and package installation.
     contract: >
       Every asynchronous service item answers its request Count with a typed
       completion event or is short-circuited by core using Env capability flags
@@ -837,6 +837,7 @@ domains:
       - ItemBiometricAuthenticate
       - ItemSensor
       - ItemKeepAwake
+      - ItemHoldBackgroundTime
       - ItemDiskSpace
       - ItemDiscovery
       - ItemCheckForUpdates
@@ -856,10 +857,10 @@ domains:
         notes: Full alerts, URLs, permissions, notifications/badges, Touch ID biometrics, location, IOPM power assertions, disk space, Bonjour discovery, release-manifest/App Store updates, ASWebAuthenticationSession, Sign in with Apple, StoreKit 2, and store review; Android-only overlay/package install and mini-program sign-in are gated off.
       ios:
         status: supported
-        notes: Full alerts, URLs, permissions, notifications/badges, Face ID/Touch ID, location/motion/pedometer/altimeter sensors, idle-timer keep-awake, disk space, Bonjour discovery, ASWebAuthenticationSession, Sign in with Apple, StoreKit 2, Declared Age Range (iOS 26+), and review prompts.
+        notes: Full alerts, URLs, permissions, notifications/badges, Face ID/Touch ID, location/motion/pedometer/altimeter sensors, idle-timer keep-awake, background time holds, disk space, Bonjour discovery, ASWebAuthenticationSession, Sign in with Apple, StoreKit 2, Declared Age Range (iOS 26+), and review prompts.
       tvos:
         status: partial
-        notes: Supports alerts, one-shot location, Bonjour discovery, Sign in with Apple, and StoreKit 2; local notifications, biometrics, motion sensors, URL opening to arbitrary apps, and review prompts are restricted on Apple TV.
+        notes: Supports alerts, one-shot location, background time holds, Bonjour discovery, Sign in with Apple, and StoreKit 2; local notifications, biometrics, motion sensors, URL opening to arbitrary apps, and review prompts are restricted on Apple TV.
         fallback: Unsupported services return deterministic unavailable responses (NoNotification, NoBiometric, Env capability checks).
       watchos:
         status: partial
@@ -914,6 +915,7 @@ domains:
       - ItemImageCacheLimit
       - ItemTrimMemory
       - ItemReleaseAwake
+      - ItemReleaseBackgroundTime
       - ItemReleaseDirectory
     targets:
       macos:

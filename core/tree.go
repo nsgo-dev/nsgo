@@ -151,11 +151,13 @@ type Tree struct {
 	layoutEndSeq      uint64
 	fontScale         float32
 	// ratio is the device pixels per point layout rounds to.
-	ratio      float32
-	alerts     map[uint32]alertWait
-	waits      map[uint32]wait
-	auths      map[uint32]*authSession // the auth sessions waiting for the platform
-	imageInfos map[uint32]imageInfoWait
+	ratio  float32
+	alerts map[uint32]alertWait
+	waits  map[uint32]wait
+	auths  map[uint32]*authSession // the auth sessions waiting for the platform
+	// backgroundTime ends each background time hold the app keeps as the system takes it back (backgroundtime.go).
+	backgroundTime map[uint32]func()
+	imageInfos     map[uint32]imageInfoWait
 	// dismissing holds deleted modals awaiting EventModalDismissed or its fallback (awaitDismissal); their IDs stay out of free until then, so a report never reaches a node that reused one.
 	dismissing map[NodeID]dismissingModal
 	// lateDismissals are the deleted modals dismissFallback released before the platform reported them gone, whose report Dispatch drops if it still comes.

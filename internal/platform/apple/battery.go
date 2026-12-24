@@ -17,7 +17,7 @@ import (
 
 const (
 	batteryIOKitPath     = "/System/Library/Frameworks/IOKit.framework/IOKit"
-	batteryUIKitPath     = "/System/Library/Frameworks/UIKit.framework/UIKit"
+	uikitPath            = "/System/Library/Frameworks/UIKit.framework/UIKit"
 	batteryCoreFoundPath = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
 )
 
@@ -261,8 +261,8 @@ func ObserveBattery(changed func()) func() {
 		device.Send(sel("setBatteryMonitoringEnabled:"), true)
 		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
 		refresh := func(objc.ID) { changed() }
-		stopLevel := Observe(center, Global(batteryUIKitPath, "UIDeviceBatteryLevelDidChangeNotification"), refresh)
-		stopState := Observe(center, Global(batteryUIKitPath, "UIDeviceBatteryStateDidChangeNotification"), refresh)
+		stopLevel := Observe(center, Global(uikitPath, "UIDeviceBatteryLevelDidChangeNotification"), refresh)
+		stopState := Observe(center, Global(uikitPath, "UIDeviceBatteryStateDidChangeNotification"), refresh)
 		return func() {
 			stopLevel()
 			stopState()

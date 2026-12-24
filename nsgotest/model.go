@@ -1209,6 +1209,10 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemReleaseAwake:
 			a.AwakeReleases = append(a.AwakeReleases, it.Count)
 			a.Awake = slices.DeleteFunc(a.Awake, func(h AwakeHold) bool { return h.ID == it.Count })
+		case driver.ItemHoldBackgroundTime:
+			a.BackgroundTimeHolds = append(a.BackgroundTimeHolds, BackgroundTimeHold{ID: it.Count, Reason: it.Value})
+		case driver.ItemReleaseBackgroundTime:
+			a.BackgroundTimeHolds = slices.DeleteFunc(a.BackgroundTimeHolds, func(h BackgroundTimeHold) bool { return h.ID == it.Count })
 		case driver.ItemReleaseOffscreen:
 			if a.offscreenSurfaces == nil {
 				a.offscreenSurfaces = map[uint64]*OffscreenSurface{}

@@ -18,7 +18,7 @@ The source of truth is [`platform-capabilities.yaml`](../../platform-capabilitie
 - `video_and_audio` — video playback, Picture in Picture, sound/player audio, Now Playing, speech recognition, and speech synthesis
 - `files_clipboard_and_drag` — clipboard transfer, file/directory/photo pickers, save dialogs and preflight, persisted directory grants, file actions, camera/code scan, color sampling, and share sheets
 - `desktop_windows_and_menus` — multi-window/panel surfaces, window commands, application/popup/dock/tray menus, tray icons, Dock, launch at login, task progress, and quit negotiation
-- `system_services` — alerts, URLs, permissions, notifications/badges, biometrics, sensors, keep-awake, disk space, LAN discovery, updates, auth sessions, sign-in providers, purchases, age signals, store reviews, and package installation
+- `system_services` — alerts, URLs, permissions, notifications/badges, biometrics, sensors, keep-awake, background time, disk space, LAN discovery, updates, auth sessions, sign-in providers, purchases, age signals, store reviews, and package installation
 - `resource_disposal` — detachment, deletion with `NodeID` reuse, image/offscreen/memory cache release, and hold/grant cleanup
 
 ## Status values and fallback rules
