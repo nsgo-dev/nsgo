@@ -206,6 +206,8 @@ type surface struct {
 	watch          watch
 	env            driver.Environment // as last sent
 	gestures       gestures
+	slops          map[*view]bool // the views with a hit slop
+	slopsMoved     bool           // where the slops go may have changed
 	// canvasImages are the images canvases draw, bounded by count and byte budget, by ImageSource.Key.
 	canvasImages boundedImageCache[*canvasImage]
 	// svgImages caches browser-rendered SVG documents drawn through core.SVG
@@ -318,6 +320,7 @@ type view struct {
 	spans spanClasses
 	// unbordered is the border of its parent its element is placed in.
 	unbordered driver.Edges
+	slop       *slop // its hit slop, once it has had one
 	// para is the paragraph style textCSS last set; filled the text its
 	// inner element holds, while plain (no spans or attachments).
 	para   *paragraphStyle
@@ -2079,6 +2082,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 				continue
 			}
 			v.parent = parent
+			s.slopsMoved = s.slopsMoved || len(s.slops) > 0
 			ref := js.Null()
 			if before := s.view(it.Before); before != nil && before.outer().Get("parentNode").Equal(parent.content) {
 				ref = before.outer()
@@ -2087,7 +2091,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 				s.placeChild(parent.content, el, ref)
 			}
 			b := driver.Edges{}
-			if parent.content.Equal(parent.el) {
+			if parent.kind != driver.KindScroll {
 				b = parent.border
 			}
 			v.unborder(b)
@@ -2136,6 +2140,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			v.stopTransformRaster()
 			delete(s.slicedCanvases, v)
 			delete(s.stickyBound, v)
+			delete(s.slops, v)
 			s.dom.forget(it.ID)
 			if v.kind == driver.KindModal {
 				if v.cancelAnim != nil {
@@ -2203,6 +2208,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.match(v, s.view(it.Before), lb)
 		case driver.ItemFrame:
 			v.frame = it.Frame
+			s.slopsMoved = s.slopsMoved || len(s.slops) > 0
 			switch {
 			case v.track.Truthy():
 				s.dom.flush()
@@ -2408,10 +2414,12 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemScrollConfig:
 			if v.kind == driver.KindScroll {
 				s.configureScroll(v, it.Scroll())
+				s.slopsMoved = s.slopsMoved || len(s.slops) > 0
 			}
 		case driver.ItemScrollContent:
 			v.scroll = it.Size
 			v.placeContent()
+			s.slopsMoved = s.slopsMoved || len(s.slops) > 0
 			for _, c := range v.sc.tracks {
 				s.placeTrack(c)
 			}
@@ -2431,6 +2439,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 		}
 	}
 	s.dom.flush()
+	s.placeSlops()
 	if s.selectedArea != nil {
 		s.selectionChanged()
 	}
@@ -2595,7 +2604,7 @@ func (s *surface) setViewStyle(v *view, vs *driver.ViewStyle) {
 			}
 		}
 		if v.kind != driver.KindScroll {
-			kids := v.el.Get("children")
+			kids := v.content.Get("children")
 			for i := range kids.Length() {
 				el := kids.Index(i)
 				if kid := s.viewOf(el); kid != nil {
@@ -2609,6 +2618,8 @@ func (s *surface) setViewStyle(v *view, vs *driver.ViewStyle) {
 	s.syncGlassView(v)
 	s.setLook(v)
 	s.setFeel(v)
+	v.clipSlop()
+	s.slopsMoved = s.slopsMoved || v.slop != nil
 	s.setKeyframes(v, vs.Animation)
 	s.followTransform(v, false)
 	if len(s.slicedCanvases) > 0 {
@@ -3056,15 +3067,13 @@ func setViewProps(v *view, p *driver.ViewProps) {
 }
 
 // pointerCSS gives pointer events and hit slop their CSS: none takes the
-// subtree out, box-none the view alone, box-only its children; a slop is
-// a pseudo-element around the view, whose events are the view's.
+// subtree out, box-none the view alone, its own text with it, box-only its children.
 const pointerCSS = `.nsgo-pe-none, .nsgo-pe-none * { pointer-events: none !important; }
 .nsgo-op-zero, .nsgo-op-zero * { pointer-events: none !important; }
 .nsgo-pe-box-none { pointer-events: none; }
 :where(.nsgo-pe-box-none > *) { pointer-events: auto; }
-.nsgo-pe-box-only * { pointer-events: none !important; }
-.nsgo-slop::before { content: ""; position: absolute; top: var(--nsgo-slop-top); right: var(--nsgo-slop-right);
-  bottom: var(--nsgo-slop-bottom); left: var(--nsgo-slop-left); }`
+.nsgo-pe-box-none > .nsgo-text { pointer-events: none; }
+.nsgo-pe-box-only * { pointer-events: none !important; }`
 
 // setZeroOpacityPointer disables pointer hit-testing for views at Opacity <= 0
 // so the web matches native backends' transparent pass-through rule.
@@ -3091,9 +3100,9 @@ var pointerClasses = map[driver.PointerEvents]string{
 // setPointer applies v's pointer events and hit slop. The browser finds
 // children outside their parent itself, so no area is needed.
 func (s *surface) setPointer(v *view, p *driver.ViewProps) {
-	slop := p.HitSlop != (driver.Edges{})
+	s.setSlop(v, p.HitSlop)
 	if !s.pointerCSS {
-		if p.PointerEvents == driver.PointerEventsAuto && !slop {
+		if p.PointerEvents == driver.PointerEventsAuto {
 			return
 		}
 		s.pointerCSS = true
@@ -3102,12 +3111,6 @@ func (s *surface) setPointer(v *view, p *driver.ViewProps) {
 	classes := v.el.Get("classList")
 	for pe, name := range pointerClasses {
 		classes.Call("toggle", name, pe == p.PointerEvents)
-	}
-	classes.Call("toggle", "nsgo-slop", slop)
-	if slop {
-		px := func(p driver.Points) string { return strconv.FormatFloat(float64(-p), 'f', -1, 32) + "px" }
-		v.css().set(map[string]string{"--nsgo-slop-top": px(p.HitSlop.Top), "--nsgo-slop-right": px(p.HitSlop.Right),
-			"--nsgo-slop-bottom": px(p.HitSlop.Bottom), "--nsgo-slop-left": px(p.HitSlop.Left)})
 	}
 }
 
