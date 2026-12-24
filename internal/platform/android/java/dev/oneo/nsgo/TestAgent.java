@@ -78,7 +78,7 @@ final class TestAgent {
     }
 
     /** The steps that reach the views under a point. */
-    private static final List<String> POINTER_STEPS = Arrays.asList("press", "drag", "swipe", "hold-scroll", "scroll", "wheel", "pinch");
+    private static final List<String> POINTER_STEPS = Arrays.asList("press", "drag", "swipe", "hold-scroll", "scroll", "wheel", "pinch", "motion");
 
     private final NsgoView view;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -359,6 +359,10 @@ final class TestAgent {
                 float stepPts = (float) Math.max(op.optDouble("step", 10), 1);
                 finger(id, points, op.getString("op").equals("drag"), stepPts, Math.max(op.optLong("hold", 100), 100));
                 return;
+            }
+            case "motion": {
+                motion(op);
+                break;
             }
             case "scroll-ready": {
                 View scroll = scrollAt(view, window(op.getDouble("x"), op.getDouble("y")));
@@ -865,6 +869,46 @@ final class TestAgent {
         view.inputGate.enterScripted();
         try {
             activity().dispatchGenericMotionEvent(e);
+        } finally {
+            view.inputGate.leaveScripted();
+            e.recycle();
+        }
+    }
+
+    /** When the touch the "motion" steps send went down, and when their last event was. */
+    private long motionDown, motionLast;
+
+    /** Dispatches one event of a finger's or a mouse's touch, or of a mouse's hover, with every pointer down at its place. It happens now, or "after" milliseconds after the last one, however long the steps take. */
+    private void motion(JSONObject op) throws JSONException {
+        int action = op.getInt("action");
+        boolean mouse = op.optBoolean("mouse");
+        JSONArray at = op.getJSONArray("pointers");
+        MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[at.length()];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[at.length()];
+        for (int i = 0; i < at.length(); i++) {
+            JSONObject pointer = at.getJSONObject(i);
+            props[i] = new MotionEvent.PointerProperties();
+            props[i].id = pointer.getInt("ID");
+            props[i].toolType = mouse ? MotionEvent.TOOL_TYPE_MOUSE : MotionEvent.TOOL_TYPE_FINGER;
+            float[] p = window(pointer.getDouble("X"), pointer.getDouble("Y"));
+            coords[i] = new MotionEvent.PointerCoords();
+            coords[i].x = p[0];
+            coords[i].y = p[1];
+            coords[i].pressure = coords[i].size = 1;
+        }
+        long now = op.has("after") ? motionLast + op.getLong("after") : SystemClock.uptimeMillis();
+        motionLast = now;
+        if (action == MotionEvent.ACTION_DOWN) motionDown = now;
+        MotionEvent e = MotionEvent.obtain(motionDown, now, action | op.optInt("index") << MotionEvent.ACTION_POINTER_INDEX_SHIFT,
+                at.length(), props, coords, 0, op.optInt("buttons"), 1, 1, 0, 0,
+                mouse ? InputDevice.SOURCE_MOUSE : InputDevice.SOURCE_TOUCHSCREEN, 0);
+        view.inputGate.enterScripted();
+        try {
+            if (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_EXIT) {
+                activity().dispatchGenericMotionEvent(e);
+            } else {
+                activity().dispatchTouchEvent(e);
+            }
         } finally {
             view.inputGate.leaveScripted();
             e.recycle();
