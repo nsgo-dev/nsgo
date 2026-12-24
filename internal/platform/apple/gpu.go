@@ -473,6 +473,8 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	ev.Limits = driver.DefaultGPULimits()
 	ev.Limits.MaxTextureDimension2D = 8192
 	ev.Limits.MaxTextureDimension3D = 2048
+	// Every Mac GPU and Apple GPU family 2 and later draw to eight color attachments.
+	ev.Limits.MaxColorAttachments = 8
 	if dev != 0 {
 		// Metal binds a buffer of any length it can allocate, so one storage binding may span a whole buffer.
 		if n := uint64(dev.Send(sel("maxBufferLength"))); n > ev.Limits.MaxBufferSize {

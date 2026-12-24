@@ -2631,7 +2631,7 @@ struct FragOut {
 	@location(0) t0: vec4<f32>,
 	@location(1) t1: vec4<f32>,
 	@location(2) t2: vec4<f32>,
-	@location(3) t3: f32,
+	@location(3) t3: vec4<f32>,
 }
 
 @vertex
@@ -2645,15 +2645,21 @@ fn fs_main() -> FragOut {
 	out.t0 = vec4<f32>(1.0, 0.0, 0.0, 1.0);
 	out.t1 = vec4<f32>(0.0, 1.0, 0.5, 1.0);
 	out.t2 = vec4<f32>(3.0, 1.5, 0.25, 1.0);
-	out.t3 = 6.25;
+	out.t3 = vec4<f32>(6.25, 0.0, 0.0, 1.0);
 	return out;
 }
 `
 
 func TestMRTFourColorTargets(t *testing.T) {
-	mod := gpu.MustCompileWGSL(mrt4WGSL)
 	sr := gpu.NewSoftwareRenderer(8, 8, gpu.FormatUndefined)
-	dev := sr.Device()
+	defer sr.Close()
+	testMRTFourColorTargets(t, sr.Device(), func() error { return sr.LastError() })
+}
+
+// testMRTFourColorTargets draws to four color targets of different formats in one pass and reads each back. finish waits for the submitted work and returns the renderer's error.
+func testMRTFourColorTargets(t *testing.T, dev *gpu.Device, finish func() error) {
+	t.Helper()
+	mod := gpu.MustCompileWGSL(mrt4WGSL)
 
 	if dev.Limits().MaxColorAttachments < 4 {
 		t.Fatalf("MaxColorAttachments = %d, want >= 4", dev.Limits().MaxColorAttachments)
@@ -2663,9 +2669,9 @@ func TestMRTFourColorTargets(t *testing.T) {
 	if _, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
 		Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs_main"},
 		Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs_main"},
-		Targets:  make([]gpu.ColorTargetState, 5),
+		Targets:  make([]gpu.ColorTargetState, dev.Limits().MaxColorAttachments+1),
 	}); !errors.Is(err, gpu.ErrInvalidDescriptor) {
-		t.Fatalf("CreatePipeline 5 targets got %v, want ErrInvalidDescriptor", err)
+		t.Fatalf("CreatePipeline above MaxColorAttachments got %v, want ErrInvalidDescriptor", err)
 	}
 
 	mkTex := func(label string, format gpu.TextureFormat) *gpu.Texture {
@@ -2681,7 +2687,12 @@ func TestMRTFourColorTargets(t *testing.T) {
 	t0 := mkTex("mrt0", gpu.FormatRGBA8Unorm)
 	t1 := mkTex("mrt1", gpu.FormatRGBA8Unorm)
 	t2 := mkTex("mrt2", gpu.FormatRGBA16F)
-	t3 := mkTex("mrt3", gpu.FormatR32F)
+	// Metal has no R32F targets yet (#5339).
+	format3 := gpu.FormatRGBA16F
+	if dev.Features().ExtendedFormats {
+		format3 = gpu.FormatR32F
+	}
+	t3 := mkTex("mrt3", format3)
 
 	quad := packFloat32s(
 		-1, -1, 0.5,
@@ -2703,7 +2714,7 @@ func TestMRTFourColorTargets(t *testing.T) {
 			{Format: gpu.FormatRGBA8Unorm},
 			{Format: gpu.FormatRGBA8Unorm, WriteMask: gpu.ColorWriteGreen | gpu.ColorWriteAlpha}, // mask out blue on target 1
 			{Format: gpu.FormatRGBA16F},
-			{Format: gpu.FormatR32F},
+			{Format: format3},
 		},
 	})
 	if err != nil {
@@ -2724,22 +2735,36 @@ func TestMRTFourColorTargets(t *testing.T) {
 	p.Draw(6, 0)
 	p.End()
 	dev.Submit(enc.Finish())
-	if sr.LastError() != nil {
-		t.Fatalf("SoftwareRenderer MRT error: %v", sr.LastError())
+	read := func(tex *gpu.Texture) []byte {
+		t.Helper()
+		var out []byte
+		dev.ReadTexture(tex, gpu.TextureRegion{Width: 8, Height: 8}, func(data []byte, err error) {
+			if err != nil {
+				t.Errorf("ReadTexture: %v", err)
+			}
+			out = data
+		})
+		if err := finish(); err != nil {
+			t.Fatalf("MRT error: %v", err)
+		}
+		if len(out) == 0 {
+			t.Fatal("ReadTexture returned no data")
+		}
+		return out
 	}
 
 	// Target 0: red (255, 0, 0, 255).
-	b0 := readTexSync(t, dev, t0, 8, 8)
+	b0 := read(t0)
 	if b0[0] != 255 || b0[1] != 0 || b0[2] != 0 || b0[3] != 255 {
 		t.Errorf("MRT target 0 = %v, want [255 0 0 255]", b0[:4])
 	}
 	// Target 1: green updated to 255, while red=10 and blue=30 preserved by per-target WriteMask!
-	b1 := readTexSync(t, dev, t1, 8, 8)
+	b1 := read(t1)
 	if b1[0] != 10 || b1[1] != 255 || b1[2] != 30 || b1[3] != 255 {
 		t.Errorf("MRT target 1 = %v, want [10 255 30 255]", b1[:4])
 	}
 	// Target 2 (RGBA16F): 8 bytes/px; R=3.0 (0x4200), G=1.5 (0x3E00), B=0.25 (0x3400), A=1.0 (0x3C00).
-	b2 := readTexSync(t, dev, t2, 8, 8)
+	b2 := read(t2)
 	if len(b2) != 8*8*8 {
 		t.Fatalf("MRT target 2 byte len = %d, want %d", len(b2), 8*8*8)
 	}
@@ -2750,11 +2775,14 @@ func TestMRTFourColorTargets(t *testing.T) {
 	if r16 != 0x4200 || g16 != 0x3E00 || b16 != 0x3400 || a16 != 0x3C00 {
 		t.Errorf("MRT target 2 RGBA16F bits = (%#x, %#x, %#x, %#x), want (0x4200, 0x3e00, 0x3400, 0x3c00)", r16, g16, b16, a16)
 	}
-	// Target 3 (R32F): 4 bytes/px; R=6.25.
-	b3 := readTexSync(t, dev, t3, 8, 8)
-	r32 := math.Float32frombits(binary.LittleEndian.Uint32(b3[0:4]))
-	if math.Abs(float64(r32-6.25)) > 1e-5 {
-		t.Errorf("MRT target 3 R32F = %v, want 6.25", r32)
+	// Target 3: R=6.25, as a 32-bit float or a half (0x4640).
+	b3 := read(t3)
+	if format3 == gpu.FormatR32F {
+		if r32 := math.Float32frombits(binary.LittleEndian.Uint32(b3)); r32 != 6.25 {
+			t.Errorf("MRT target 3 R32F = %v, want 6.25", r32)
+		}
+	} else if r16 := binary.LittleEndian.Uint16(b3); r16 != 0x4640 {
+		t.Errorf("MRT target 3 RGBA16F red = %#x, want 0x4640", r16)
 	}
 }
 

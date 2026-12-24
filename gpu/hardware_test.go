@@ -229,6 +229,17 @@ func TestHardwareRendererCompositesOffscreenLikeSoftware(t *testing.T) {
 	}
 }
 
+func TestHardwareRendererMRTFourColorTargets(t *testing.T) {
+	r := newHardwareRenderer(t, 8, 8)
+	if n := r.Device().Limits().MaxColorAttachments; n < 4 && runtime.GOOS != "darwin" {
+		t.Skipf("this backend reports MaxColorAttachments %d", n)
+	}
+	testMRTFourColorTargets(t, r.Device(), func() error {
+		r.WaitIdle()
+		return r.LastError()
+	})
+}
+
 func TestHardwareRendererSurfaceImage(t *testing.T) {
 	r := newHardwareRenderer(t, 8, 4)
 	dev := r.Device()
