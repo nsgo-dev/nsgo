@@ -598,11 +598,15 @@ type dataTable struct {
 	// layoutRev counts changes of the columns, their widths and order;
 	// dataRev of what is drawn over the data (selection, marks).
 	layoutRev, dataRev *core.Signal[int]
-	scrollX, scrollY   *core.Signal[core.Points]
-	originX, originY   *core.Signal[float64]
-	viewport           *core.Signal[core.Size]
-	hover              *core.Signal[int]
-	focused            *core.Signal[bool]
+	// scrollX is how far the columns scrolled from their start, which right
+	// to left is the scroll view's right end (nativeX).
+	scrollX, scrollY *core.Signal[core.Points]
+	// rtl is whether the table lays out right to left.
+	rtl              *core.Signal[bool]
+	originX, originY *core.Signal[float64]
+	viewport         *core.Signal[core.Size]
+	hover            *core.Signal[int]
+	focused          *core.Signal[bool]
 	// tabEdges reports whether Tab ([0]) and Shift+Tab ([1]) have no cell to
 	// move to (tableNav.tab), so they are left unbound and focus leaves the
 	// table.
@@ -653,14 +657,15 @@ func newDataTable(cx *core.Scope, p DataTable) *dataTable {
 		originX: core.NewSignal(cx, 0.0), originY: core.NewSignal(cx, 0.0),
 		viewport: core.NewSignal(cx, core.Size{}), hover: core.NewSignal(cx, -1), tip: core.NewSignal(cx, noHit), tipAt: noHit, focused: core.NewSignal(cx, false), tabEdges: core.NewSignal(cx, [2]bool{true, true}), focusRef: &core.Ref{},
 		drag: core.NewSignal(cx, tableDrag{from: -1}), vscroll: &core.Ref{}, hscroll: &core.Ref{},
-		stripRef: &core.Ref{},
-		colsWin:  window.New(1, 3), resizing: -1, handleTap: -1}
+		stripRef: &core.Ref{}, rtl: core.NewSignal(cx, core.Untracked(cx, cx.Env().RTL)),
+		colsWin: window.New(1, 3), resizing: -1, handleTap: -1}
 	if p.Ref != nil {
 		p.Ref.t = t
 	}
 	t.syncColumns()
 	t.sizes = core.NewMemo(cx, t.measureSizes)
 	t.syncOrigins()
+	t.syncDirection()
 	t.follow = newTableFollow(cx, t)
 	t.syncSelection()
 	t.report()
@@ -963,6 +968,74 @@ func (t *dataTable) syncOrigins() {
 	})
 }
 
+// syncDirection keeps the horizontal scroll views at the columns' place
+// while the table lays out right to left, whose start is their right end:
+// that end moves as the columns or the viewport change size.
+func (t *dataTable) syncDirection() {
+	t.cx.WatchDirection(func() *core.Ref { return t.focusRef }, t.rtl.Set)
+	mirrored := false
+	t.cx.Effect(func() {
+		t.nativeX(0) // follows the direction and the sizes
+		if !t.rtl.Get() && !mirrored {
+			return
+		}
+		mirrored = t.rtl.Get()
+		t.cx.Untrack(func() { t.showScrollX(float64(t.scrollX.Get()), false) })
+	})
+}
+
+// nativeX is the offset of the horizontal scroll view that shows the
+// columns scrolled by x from their start (tracked), and the reverse: an
+// offset counts from the content's left, where right to left the columns
+// end.
+func (t *dataTable) nativeX(x core.Points) core.Points {
+	if !t.rtl.Get() {
+		return x
+	}
+	g := t.sizes.Get()
+	return core.Points(math.Max(g.x.windowExtent()-g.x.viewport, 0)) - x
+}
+
+// nativeBy is a move of the columns by d from their start as the scroll
+// view's offset has it (untracked).
+func (t *dataTable) nativeBy(d core.Points) core.Points {
+	if t.rtl.GetUntracked() {
+		return -d
+	}
+	return d
+}
+
+// stripX is nativeX for the strip, whose content is scaled.
+func (t *dataTable) stripX(x core.Points) core.Points {
+	if !t.rtl.Get() {
+		return x
+	}
+	g := t.sizes.Get()
+	return core.Points(math.Max(g.x.extent()-g.x.viewport, 0)) - x
+}
+
+// showScrollX scrolls the horizontal scroll view, and the strip unless it
+// leads, to show the columns scrolled by scroll from their start in the
+// window at originX.
+func (t *dataTable) showScrollX(scroll float64, animated bool) {
+	t.cx.Untrack(func() {
+		g := t.sizes.Get()
+		t.hscroll.ScrollTo(core.Point{X: t.nativeX(core.Points(scroll))}, animated)
+		if t.hlead.take(false) {
+			t.stripRef.ScrollTo(core.Point{X: t.stripX(core.Points(g.x.scrollPoints(g.x.contentAt(t.originX.Get(), scroll))))}, false)
+		}
+	})
+}
+
+// inward is x along a width that counts from its left, counted from its
+// start (untracked).
+func (t *dataTable) inward(x, width core.Points) core.Points {
+	if t.rtl.GetUntracked() {
+		return width - x
+	}
+	return x
+}
+
 // geo is the sizes and offsets now (tracked).
 func (t *dataTable) geo() tableGeo {
 	g := t.sizes.Get()
@@ -1186,8 +1259,24 @@ func (t *dataTable) nav() tableNav {
 		page: max(int(g.y.viewport/float64(g.rowHeight)), 1), wrap: !t.p.NoLoopSelection}
 }
 
+// sideways is an arrow key's move among the columns, which right to left
+// run the other way.
+func (t *dataTable) sideways(m tableMove) tableMove {
+	if !t.rtl.GetUntracked() {
+		return m
+	}
+	switch m {
+	case moveLeft:
+		return moveRight
+	case moveRight:
+		return moveLeft
+	}
+	return m
+}
+
 // keyMove moves the selection by a key.
 func (t *dataTable) keyMove(m tableMove) {
+	m = t.sideways(m)
 	if t.multiRows() {
 		t.keyMoveRows(m, false)
 		return
@@ -1202,6 +1291,7 @@ func (t *dataTable) keyMove(m tableMove) {
 // its start, or moves as the key alone does without a cell or a range
 // selected.
 func (t *dataTable) keyExtend(m tableMove) {
+	m = t.sideways(m)
 	next, ok := t.nav().extend(t.st.sel, m)
 	if !ok {
 		t.keyMove(m)
@@ -1438,10 +1528,7 @@ func (t *dataTable) scrollToContentX(target float64, animated bool) {
 			t.scrollX.Set(core.Points(scroll))
 		})
 	}
-	t.hscroll.ScrollTo(core.Point{X: core.Points(scroll)}, animated)
-	if t.hlead.take(false) {
-		t.stripRef.ScrollTo(core.Point{X: core.Points(g.x.scrollPoints(g.x.contentAt(nextOrigin, scroll)))}, false)
-	}
+	t.showScrollX(scroll, animated)
 }
 
 func (t *dataTable) revealRow(row int) {
@@ -1522,17 +1609,18 @@ func (t *dataTable) clicksOn(hit tableHit, clicks int) int {
 // hitAt is what is at p in the hit layer's scrolled content.
 func (t *dataTable) hitAt(p core.Point) tableHit {
 	g := t.untrackedGeo()
-	vx := float64(p.X - t.scrollX.GetUntracked())
+	vx := p.X
+	t.cx.Untrack(func() { vx = t.inward(p.X-t.nativeX(t.scrollX.Get()), t.viewport.Get().Width) })
 	vy := float64(p.Y - t.scrollY.GetUntracked())
 	h := tableHit{row: -1, col: -1}
 	if at := math.Floor((g.cy + vy) / float64(g.rowHeight)); at >= 0 && int(at) < core.Untracked(t.cx, t.rowCount) {
 		h.row = int(at)
 	}
-	if vx < float64(g.lead) {
+	if vx < core.Points(g.lead) {
 		h.lead = true
 		return h
 	}
-	if d := t.st.columns.displayAt(vx-float64(g.lead), g.cx, g.x.viewport); d >= 0 {
+	if d := t.st.columns.displayAt(float64(vx)-float64(g.lead), g.cx, g.x.viewport); d >= 0 {
 		h.col = t.st.columns.def(d)
 	}
 	return h
@@ -1800,8 +1888,8 @@ func (t *dataTable) moveStart(display int) {
 	t.drag.Set(tableDrag{from: display, to: display})
 }
 
-// moveTo has a title's drag at x in the table's viewport, travelled
-// points from where it went down.
+// moveTo has a title's drag at x from the start of the table's viewport,
+// travelled points from where it went down.
 func (t *dataTable) moveTo(x, travelled float32) {
 	d := t.drag.GetUntracked()
 	if d.from < 0 {

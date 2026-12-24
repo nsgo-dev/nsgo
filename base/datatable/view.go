@@ -192,7 +192,7 @@ func (t *dataTable) hitLayer() core.Node {
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch},
 			StyleFunc: func() core.Style { return core.Style{Height: px(t.sizes.Get().y.windowExtent())} },
 			Children: []core.Node{core.Scroll{
-				Horizontal: true, Ref: t.hscroll, HideIndicator: true, Behavior: behavior,
+				Horizontal: true, Ref: t.hscroll, TestID: "data-table-columns", HideIndicator: true, Behavior: behavior,
 				OffsetValues: core.AnimatedXY{X: t.follow.offX},
 				Style:        core.Style{FlexGrow: 1},
 				OnScroll: func(e core.ScrollEvent) {
@@ -201,7 +201,7 @@ func (t *dataTable) hitLayer() core.Node {
 					}
 					g := t.untrackedGeo()
 					origin := t.originX.GetUntracked()
-					scroll := e.Offset.X
+					scroll := core.Untracked(t.cx, func() core.Points { return t.nativeX(e.Offset.X) })
 					if next, shift, ok := g.x.rebase(origin, float64(scroll)); ok {
 						origin = next
 						scroll = core.Points(float64(scroll) - shift)
@@ -209,13 +209,15 @@ func (t *dataTable) hitLayer() core.Node {
 							t.originX.Set(next)
 							t.scrollX.Set(scroll)
 						})
-						t.hscroll.ScrollBy(core.Point{X: core.Points(-shift)})
+						t.hscroll.ScrollBy(core.Point{X: t.nativeBy(core.Points(-shift))})
 					} else {
 						t.scrollX.Set(scroll)
 					}
 					// The desktops' bar follows, unless it leads.
 					if t.hlead.take(false) {
-						t.stripRef.ScrollTo(core.Point{X: core.Points(g.x.scrollPoints(g.x.contentAt(origin, float64(scroll))))}, false)
+						t.cx.Untrack(func() {
+							t.stripRef.ScrollTo(core.Point{X: t.stripX(core.Points(g.x.scrollPoints(g.x.contentAt(origin, float64(scroll)))))}, false)
+						})
 					}
 				},
 				Children: []core.Node{box},
@@ -258,9 +260,15 @@ func (t *dataTable) strip() core.Node {
 			return core.Scroll{
 				Horizontal: true, Ref: t.stripRef, TestID: "data-table-scrollbar", Bar: p.Bar,
 				Style: core.Style{Position: core.Absolute, Left: z, Right: z, Bottom: z, Height: px(stripHeight)},
+				ContentOffset: core.Point{X: core.Untracked(cx, func() core.Points {
+					return t.stripX(core.Points(t.sizes.Get().x.scrollPoints(t.geo().cx)))
+				})},
 				OnScroll: func(e core.ScrollEvent) {
+					if e.Stale {
+						return
+					}
 					g := t.untrackedGeo()
-					cx := g.x.contentOffset(float64(e.Offset.X))
+					cx := g.x.contentOffset(float64(core.Untracked(t.cx, func() core.Points { return t.stripX(e.Offset.X) })))
 					if t.hlead.take(true) && math.Abs(cx-g.cx) > 0.5 {
 						t.scrollToContentX(cx, false)
 					}
@@ -619,7 +627,21 @@ func newTableFollow(cx *core.Scope, t *dataTable) tableFollow {
 		return core.Sub(f.baseY, content(f.offY, t.sizes.Get().y, f.madeY.Get()))
 	}, nil)
 	f.shiftX = core.NewMemoFunc(cx, func() core.AnimatedNode {
-		return core.Sub(f.baseX, content(f.offX, t.sizes.Get().x, f.madeX.Get()))
+		x := t.sizes.Get().x
+		if t.rtl.Get() {
+			// The offset counts down from the columns' start at the right,
+			// and they move left as it grows.
+			span := math.Max(x.windowExtent()-x.viewport, 0)
+			made := f.madeX.Get()
+			lo := clampF(made[0], 0, span)
+			hi := math.Max(math.Min(made[1], span), lo)
+			in, out := []float64{span - hi, span - lo}, []float64{hi, lo}
+			if hi == lo {
+				in[1]++
+			}
+			return core.Sub(core.Interpolate(f.offX, core.Interpolation{Input: in, Output: out, Extrapolate: core.ExtrapolateClamp}), f.baseX)
+		}
+		return core.Sub(f.baseX, content(f.offX, x, f.madeX.Get()))
 	}, nil)
 	return f
 }
@@ -723,7 +745,21 @@ func (t *dataTable) rowParts(cx *core.Scope, row *core.Memo[int]) (func() core.S
 	return style, class
 }
 
-// pressRegion is the hit a press at x in a row of which region names.
+// regionWidth is how wide the rows of a region are (untracked).
+func (t *dataTable) regionWidth(which tableRegion, w tableWindows) core.Points {
+	g := t.untrackedGeo()
+	switch which {
+	case regionLead:
+		return core.Points(g.lead)
+	case regionFixed:
+		return core.Points(g.fixed)
+	case regionRight:
+		return core.Points(g.right)
+	}
+	return core.Points(w.span.GetUntracked())
+}
+
+// rowHit is the hit a press at x from the start of a row of which region names.
 func (t *dataTable) rowHit(row int, which tableRegion, x core.Points, w tableWindows) tableHit {
 	h := tableHit{row: row, col: -1, lead: which == regionLead}
 	c := t.st.columns
@@ -808,7 +844,7 @@ func (t *dataTable) bodyRow(cx *core.Scope, row *core.Memo[int], which tableRegi
 		// and tests; a pointer reaches the hit layer.
 		OnPress: func(e core.PressEvent) {
 			if r := row.GetUntracked(); r >= 0 {
-				t.press(t.rowHit(r, which, e.Position.X, w), e.Clicks, e.Modifiers)
+				t.press(t.rowHit(r, which, t.inward(e.Position.X, t.regionWidth(which, w)), w), e.Clicks, e.Modifiers)
 			}
 		},
 		// A row's cells ask for their own menus.
@@ -1206,7 +1242,7 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 		Claims: []core.TouchClaim{{OnMove: true, Ask: func(e core.ResponderEvent) bool {
 			dx, dy := math.Abs(float64(e.Gesture.Delta.X)), math.Abs(float64(e.Gesture.Delta.Y))
 			// A drag from the resize handle's band resizes.
-			start := float32(e.Position.X - e.Gesture.Delta.X)
+			start := float32(t.inward(e.Position.X-e.Gesture.Delta.X, core.Points(t.st.columns.width(def))))
 			if t.resizing == def || t.resizable(def) && start > t.st.columns.width(def)-float32(parts.HandleBand) {
 				return false
 			}
@@ -1224,7 +1260,7 @@ func (t *dataTable) titleCell(cx *core.Scope, def int, which tableRegion, w tabl
 			}
 			g := t.untrackedGeo()
 			at := t.viewX(t.st.columns.displayOf(def), g)
-			t.moveTo(at+float32(e.Position.X), float32(e.Gesture.Delta.X))
+			t.moveTo(at+float32(t.inward(e.Position.X, core.Points(t.st.columns.width(def)))), float32(e.Gesture.Delta.X))
 		},
 		OnRelease:   func(core.ResponderEvent) { t.moveEnd(true) },
 		OnTerminate: func(core.ResponderEvent) { t.moveEnd(false) },

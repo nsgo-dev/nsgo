@@ -264,6 +264,8 @@ type ResizeHandle struct {
 // Render implements core.Node.
 func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 	horizontal := r.Axis != Vertical
+	ref := new(core.Ref)
+	rtl := directionOf(cx, ref)
 	state := core.NewSignal(cx, HandleIdle)
 	if f := r.OnStateChange; f != nil {
 		reported := HandleIdle
@@ -278,7 +280,7 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 		if !horizontal {
 			return e.Translation.Y
 		}
-		if cx.Env().RTL() {
+		if core.Untracked(cx, rtl) {
 			return -e.Translation.X
 		}
 		return e.Translation.X
@@ -350,7 +352,7 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 	return handleBandNode(cx, handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
 		thumb: parts.Of(r.ThumbClass, r.ThumbStyle, r.ThumbStyleFunc), label: r.Label, testID: r.TestID, disabled: r.Disabled, onPan: pan, onStep: step,
 		onDisableDrag: func() { endDrag(lastOffset) },
-		onDoublePress: r.OnDoublePress, pressAsDrag: true, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()})
+		onDoublePress: r.OnDoublePress, pressAsDrag: true, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content(), ref: ref})
 }
 
 func (r ResizeHandle) content() core.Node {
