@@ -133,6 +133,7 @@
   onTouchEnd="onTouch"
   onTouchCancel="onTouch"
 >
+  <view a:if="{{node.hs}}" class="slop" style="{{node.hs}}" />
   <view a:if="{{node.px}}" class="fill pixel-clip">
     <canvas id="nsgo-px-{{node.id}}" class="pixel-canvas" type="2d" style="{{node.px}}" onReady="onPixelReady" />
   </view>
@@ -181,6 +182,7 @@
   onTouchEnd="onTouch"
   onTouchCancel="onTouch"
 >
+  <view a:if="{{node.hs}}" class="slop" style="{{node.hs}}" />
   <view a:if="{{node.px}}" class="fill pixel-clip">
     <canvas id="nsgo-px-{{node.id}}" class="pixel-canvas" type="2d" style="{{node.px}}" onReady="onPixelReady" />
   </view>

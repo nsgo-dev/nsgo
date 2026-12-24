@@ -152,6 +152,7 @@
   bindtouchend="{{node.tf ? 'onTouch' : ''}}"
   bindtouchcancel="{{node.tf ? 'onTouch' : ''}}"
 >
+  <view wx:if="{{node.hs}}" class="slop" style="{{node.hs}}" />
   <view wx:if="{{node.px}}" class="fill pixel-clip">
     <canvas id="pixels" class="pixel-canvas" type="2d" style="{{node.px}}" />
   </view>

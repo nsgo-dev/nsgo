@@ -12,10 +12,8 @@ import (
 const (
 	// pressSlop is how far a finger moves before it is a drag, no longer a press.
 	pressSlop = 10
-	// longPressDelay is how long a finger stays down for a long press.
+	// longPressDelay is how long a finger stays down for a long press, unless the view's DelayLongPress says otherwise.
 	longPressDelay = 500 * time.Millisecond
-	// scrollDecay is how much of a fling's speed is kept per millisecond, as iOS's normal deceleration.
-	scrollDecay = 0.998
 	// scrollRest is the speed, in points per second, a fling stops below.
 	scrollRest = 20
 	// scrollReturn is how long a scroll view takes to come back from past its edge, or to scroll where the app asked with animation.
@@ -232,10 +230,15 @@ func (in *screenInput) dragTo(d *scrollDrag, page driver.Point) {
 		}
 		horizontal := math.Abs(dx) > math.Abs(dy)
 		for _, v := range d.candidates {
-			if m.view(v.id) == v && v.horizontal == horizontal {
-				d.view = v
-				break
+			if m.view(v.id) != v || v.horizontal != horizontal {
+				continue
 			}
+			if m.blocking.within(v) {
+				// A responder inside keeps its touches from it.
+				return
+			}
+			d.view = v
+			break
 		}
 		if d.view == nil {
 			in.drag = nil
@@ -245,6 +248,7 @@ func (in *screenInput) dragTo(d *scrollDrag, page driver.Point) {
 		d.from = d.view.offset
 		delete(in.moving, d.view)
 		in.cancelPress()
+		m.cancelTouches(d.finger)
 		m.scrollPhase(d.view.id, driver.EventScrollDragStart)
 	}
 	v := d.view
@@ -263,7 +267,7 @@ func (in *screenInput) dragTo(d *scrollDrag, page driver.Point) {
 	}
 }
 
-// endDrag lets the drag's scroll view go at now: it glides on at the finger's speed, pages or springs back.
+// endDrag lets the drag's scroll view go at now: it glides on at the finger's speed, pages, snaps or springs back.
 func (in *screenInput) endDrag(now time.Duration) {
 	d := in.drag
 	in.drag = nil
@@ -287,8 +291,8 @@ func (in *screenInput) endDrag(now time.Duration) {
 		m.send(v, driver.Event{Kind: driver.EventRefresh})
 		vel = driver.Point{}
 	}
-	if v.scrollConfig().Behavior.Paging {
-		in.moveTo(v, in.page(v, vel), now)
+	if to, ok := in.snap(v, vel); ok {
+		in.moveTo(v, to, now)
 		return
 	}
 	if math.Hypot(float64(vel.X), float64(vel.Y)) < scrollRest {
@@ -389,7 +393,11 @@ func (in *screenInput) step(now time.Duration) bool {
 	more := false
 	in.settle(now)
 	if p := in.press; p != nil && p.long != nil && !p.longed {
-		if now-p.began >= longPressDelay {
+		delay := longPressDelay
+		if d := p.long.viewProps().DelayLongPress; d > 0 {
+			delay = d
+		}
+		if now-p.began >= delay {
 			p.longed = true
 			if p.pressedIn {
 				p.pressedIn = false
@@ -447,7 +455,7 @@ func (in *screenInput) stepMotion(v *view, mv *scrollMotion, now time.Duration) 
 		return true
 	}
 	ms := float64(dt) / float64(time.Millisecond)
-	keep := math.Pow(scrollDecay, ms)
+	keep := math.Pow(float64(v.scrollConfig().Behavior.Deceleration()), ms)
 	to := v.offset
 	to.X += driver.Points(float64(mv.velocity.X) * dt.Seconds())
 	to.Y += driver.Points(float64(mv.velocity.Y) * dt.Seconds())
@@ -522,27 +530,26 @@ func (in *screenInput) rubber(v *view, offset float64, horizontal bool) float64 
 	return offset
 }
 
-// page is the page a paging scroll view settles on, let go at its offset with vel: the nearest, or the next one along a fling.
-func (in *screenInput) page(v *view, vel driver.Point) driver.Point {
+// snap is where a scroll view that pages or snaps settles, let go at its offset with vel, in points per second, and false for one that does neither.
+func (in *screenInput) snap(v *view, vel driver.Point) (driver.Point, bool) {
+	behavior := &v.scrollConfig().Behavior
+	if !behavior.Snaps() {
+		return driver.Point{}, false
+	}
 	b := v.border()
-	size := driver.Size{Width: v.frame.Size.Width - b.Left - b.Right, Height: v.frame.Size.Height - b.Top - b.Bottom}
-	snap := func(offset, speed, page driver.Points) driver.Points {
-		if page <= 0 {
+	along := func(offset, speed, viewport, content driver.Points) driver.Points {
+		perMS := float32(speed) / 1000
+		to, ok := behavior.SnapTarget(offset, driver.Projected(offset, perMS, behavior.Deceleration()), perMS, viewport, content)
+		if !ok {
 			return offset
 		}
-		n := math.Round(float64(offset / page))
-		if speed > 300 {
-			n = math.Floor(float64(offset/page)) + 1
-		} else if speed < -300 {
-			n = math.Ceil(float64(offset/page)) - 1
-		}
-		return driver.Points(n) * page
+		return to
 	}
 	to := v.offset
 	if v.horizontal {
-		to.X = snap(v.offset.X, vel.X, size.Width)
+		to.X = along(v.offset.X, vel.X, v.frame.Size.Width-b.Left-b.Right, v.contentSize.Width)
 	} else {
-		to.Y = snap(v.offset.Y, vel.Y, size.Height)
+		to.Y = along(v.offset.Y, vel.Y, v.frame.Size.Height-b.Top-b.Bottom, v.contentSize.Height)
 	}
-	return in.clamp(v, to)
+	return in.clamp(v, to), true
 }

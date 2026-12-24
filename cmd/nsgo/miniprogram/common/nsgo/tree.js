@@ -108,6 +108,9 @@ class Tree {
           set(id, 'tc', (bits & CAPTURE) !== 0)
           break
         }
+        case 'hs':
+          set(id, 'hs', op[2] || '')
+          break
         case 'ss':
           set(id, 'cs', [op[2], op[3]])
           break

@@ -158,6 +158,27 @@ func TestMiniProgramTreeSendsWhatChanged(t *testing.T) {
 	}
 }
 
+// TestMiniProgramHitSlop draws the element that takes the presses in a view's hit slop, in each branch of a plain view.
+func TestMiniProgramHitSlop(t *testing.T) {
+	apply := runTree(t)
+	apply(`[["c",1,"view"],["root",1]]`)
+	if got, want := apply(`[["hs",1,"top:-8px;"]]`), `{"root.hs":"top:-8px;"}`; got != want {
+		t.Errorf("a hit slop sends %s, want %s", got, want)
+	}
+	if got, want := apply(`[["hs",1,null]]`), `{"root.hs":""}`; got != want {
+		t.Errorf("a cleared hit slop sends %s, want %s", got, want)
+	}
+	for file, want := range map[string]int{"wechat/components/nsgo-node/index.wxml": 1, "alipay/components/nsgo-node/index.axml": 2} {
+		src, err := miniprogramRuntime.ReadFile("miniprogram/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(string(src), `if="{{node.hs}}" class="slop" style="{{node.hs}}"`); got != want {
+			t.Errorf("%s draws the slop %d times, want %d", file, got, want)
+		}
+	}
+}
+
 func TestMiniProgramTreeAccessibilityUpdates(t *testing.T) {
 	apply := runTree(t)
 	_ = apply(`[["c",1,"view"],["root",1],["c",2,"input"],["i",1,2,null]]`)

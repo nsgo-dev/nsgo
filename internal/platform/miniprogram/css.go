@@ -120,14 +120,16 @@ func viewCSS(v *view, parent *view) string {
 	}
 	// Touches: a view that takes none passes them to what is under it;
 	// box-none passes its own but not its children's, which CSS
-	// inherits, so its children take theirs back.
-	switch v.viewProps().PointerEvents {
-	case driver.PointerEventsNone, driver.PointerEventsBoxNone:
+	// inherits, so its children take theirs back unless a view further
+	// out takes or passes them; box-only takes its children's.
+	switch pe := v.viewProps().PointerEvents; {
+	case pe == driver.PointerEventsNone || pe == driver.PointerEventsBoxNone:
 		c.add("pointer-events", "none")
-	default:
-		if parent != nil && parent.viewProps().PointerEvents == driver.PointerEventsBoxNone {
-			c.add("pointer-events", "auto")
-		}
+	case parent == nil || v.kind == driver.KindModal:
+	case parent.viewProps().PointerEvents == driver.PointerEventsBoxOnly:
+		c.add("pointer-events", "none")
+	case parent.viewProps().PointerEvents == driver.PointerEventsBoxNone && !parent.covered():
+		c.add("pointer-events", "auto")
 	}
 	return c.String()
 }

@@ -1,6 +1,7 @@
 package miniprogram
 
 import (
+	"cmp"
 	"errors"
 	"image"
 	"slices"
@@ -38,6 +39,7 @@ const (
 //	hl id highlight          a text's selection highlight rectangles (null: none)
 //	sh id handles            a selection area's start and end handles (null: none)
 //	e  id bits               the touches it reports (touch* constants)
+//	hs id css                where its hit slop takes presses, around its padding box (null: none)
 //	sc id config             a scroll view's: {h, hide, rf, rt}
 //	ss id w h                a scroll view's content size
 //	so id x y animated       scroll to an offset
@@ -148,6 +150,10 @@ type view struct {
 	children []*view
 	frame    driver.Bounds
 	framed   bool
+	// wasCovered is covered as its subtree's styles were last sent, slop its hit slop as sent, and sentFocus whether the render layer was last told to focus it.
+	wasCovered bool
+	slop       string
+	sentFocus  bool
 	// transition is set while a layout transition moves the frame.
 	transition bool
 	// style, props and scroll are the batch's, shared rather than copied;
@@ -220,6 +226,8 @@ type mounter struct {
 	root     driver.NodeID
 	modals   []*view
 	blocking *view
+	// outside are the views listening for presses outside them, for which the root and the modals follow touches.
+	outside map[*view]struct{}
 	// focused is the text field with the focus, alerts the alerts showing by ID and viewport the page's size, which nsgo dev -automation reads (testsurface.go).
 	focused  *view
 	alerts   map[uint32]*driver.AlertConfig
@@ -485,6 +493,13 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 				m.sendFrame(v)
 			}
 			m.sendStyle(v)
+			if c := v.covered(); c != v.wasCovered {
+				v.wasCovered = c
+				m.sendPointerEvents(v)
+			}
+			if v.kind == driver.KindModal && len(m.outside) > 0 {
+				m.sendEvents(v)
+			}
 		} else {
 			m.dirty = true
 		}
@@ -523,6 +538,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		if m.blocking == v {
 			m.blocking = nil
 		}
+		m.hearOutside(v, false)
 		if m.focused == v {
 			m.focused = nil
 		}
@@ -617,13 +633,14 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			m.animator.Touch(v.id)
 		}
 	case driver.ItemViewProps:
-		boxNone := v.viewProps().PointerEvents == driver.PointerEventsBoxNone
+		was := v.viewProps().PointerEvents
 		v.props = it.ViewProps
 		m.sendStyle(v)
-		if boxNone != (v.viewProps().PointerEvents == driver.PointerEventsBoxNone) {
+		if was != v.viewProps().PointerEvents {
 			for _, c := range v.children {
 				m.sendStyle(c)
 			}
+			m.sendPointerEvents(v)
 		}
 		m.sendAccess(v)
 		m.sendEvents(v)
@@ -633,6 +650,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 	case driver.ItemEvents:
 		v.events = it.Events
 		m.sendEvents(v)
+		m.hearOutside(v, v.events.Has(driver.EventPressOutside))
 	case driver.ItemOverflow:
 		v.overflow, v.transformedKids = it.Frame, it.Transformed
 	case driver.ItemText:
@@ -679,6 +697,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		}
 		if m.emitOps {
 			m.o.op("fo", v.id).boolean(true)
+			v.sentFocus = true
 		} else {
 			m.dirty = true
 		}
@@ -699,6 +718,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		}
 		if m.emitOps {
 			m.o.op("fo", v.id).boolean(false)
+			v.sentFocus = false
 		} else {
 			m.dirty = true
 		}
@@ -1060,6 +1080,118 @@ func (m *mounter) sendStyle(v *view) {
 		v.css = c
 		m.o.op("s", v.id).str(c)
 	}
+	m.sendHitSlop(v)
+}
+
+// sendPointerEvents sends the styles in v's subtree that follow from the pointer events around them.
+func (m *mounter) sendPointerEvents(v *view) {
+	for _, c := range v.children {
+		if v.viewProps().PointerEvents != driver.PointerEventsAuto {
+			m.sendStyle(c)
+		}
+		m.sendPointerEvents(c)
+	}
+}
+
+// sendHitSlop sends where v's hit slop takes the presses it reports, in its padding box, when it changed.
+func (m *mounter) sendHitSlop(v *view) {
+	if !m.emitOps {
+		return
+	}
+	c := ""
+	p := v.viewProps()
+	if p.HitSlop != (driver.Edges{}) && v.events.Pressable() && v.kind != driver.KindScroll && v.kind != driver.KindInput &&
+		p.PointerEvents != driver.PointerEventsNone && p.PointerEvents != driver.PointerEventsBoxNone {
+		b, s := v.border(), p.HitSlop
+		c = "top:" + webstyle.Px(-s.Top-b.Top) + ";right:" + webstyle.Px(-s.Right-b.Right) +
+			";bottom:" + webstyle.Px(-s.Bottom-b.Bottom) + ";left:" + webstyle.Px(-s.Left-b.Left) + ";"
+	}
+	if c == v.slop {
+		return
+	}
+	v.slop = c
+	if c == "" {
+		m.o.op("hs", v.id).null()
+	} else {
+		m.o.op("hs", v.id).str(c)
+	}
+}
+
+// hearOutside notes whether v listens for presses outside it: while any view does, the root and the modals follow the touches no other view reports.
+func (m *mounter) hearOutside(v *view, on bool) {
+	if _, was := m.outside[v]; was == on {
+		return
+	}
+	if on {
+		if m.outside == nil {
+			m.outside = map[*view]struct{}{}
+		}
+		m.outside[v] = struct{}{}
+	} else {
+		delete(m.outside, v)
+	}
+	if on && len(m.outside) == 1 || !on && len(m.outside) == 0 {
+		if root := m.view(m.root); root != nil {
+			m.sendEvents(root)
+		}
+		for _, modal := range m.modals {
+			m.sendEvents(modal)
+		}
+	}
+}
+
+// pressOutside reports a finger going down on hit, at the page point at, to each shown view listening for presses outside it that holds neither.
+func (m *mounter) pressOutside(hit *view, at driver.Point) {
+	var out []*view
+	for v := range m.outside {
+		if hit.within(v) || !m.shown(v) {
+			continue
+		}
+		if p, ok := m.surfacePoint(v, at); ok && (driver.Bounds{Size: v.frame.Size}).Contains(p) {
+			continue
+		}
+		out = append(out, v)
+	}
+	slices.SortFunc(out, func(a, b *view) int { return cmp.Compare(a.id, b.id) })
+	for _, v := range out {
+		m.send(v, driver.Event{Kind: driver.EventPressOutside, Point: at})
+	}
+}
+
+// shown reports whether v is in the tree with nothing around it hidden.
+func (m *mounter) shown(v *view) bool {
+	for ; v != nil; v = v.parent {
+		if m.shownStyle(v).Hidden {
+			return false
+		}
+		if v.id == m.root {
+			return true
+		}
+	}
+	return false
+}
+
+// within reports whether v is w or in it.
+func (v *view) within(w *view) bool {
+	for ; v != nil; v = v.parent {
+		if v == w {
+			return true
+		}
+	}
+	return false
+}
+
+// covered reports whether a view around v takes the touches in it from what it holds, or lets them all through.
+func (v *view) covered() bool {
+	for p := v.parent; p != nil; p = p.parent {
+		if pe := p.viewProps().PointerEvents; pe == driver.PointerEventsNone || pe == driver.PointerEventsBoxOnly {
+			return true
+		}
+		if p.kind == driver.KindModal {
+			break
+		}
+	}
+	return false
 }
 
 func (m *mounter) sendAccess(v *view) {
@@ -1130,7 +1262,11 @@ func (m *mounter) sendEvents(v *view) {
 	if m.selecting != nil && v.id == m.root {
 		bits |= touchFollow
 	}
+	if len(m.outside) > 0 && (v.id == m.root || v.kind == driver.KindModal) {
+		bits |= touchFollow
+	}
 	m.o.op("e", v.id).num(float64(bits))
+	m.sendHitSlop(v)
 }
 
 // sendText sends a text's runs, in its view's padding box.
@@ -1689,6 +1825,12 @@ func (m *mounter) field(id driver.NodeID, kind driver.EventKind, text string) {
 		case driver.EventBlur:
 			if m.focused == v {
 				m.focused = nil
+			}
+			if v.sentFocus && m.emitOps {
+				// The render layer focuses a field when its focus turns true, so it must turn false for the app to focus the field again.
+				v.sentFocus = false
+				m.o.op("fo", v.id).boolean(false)
+				m.flush()
 			}
 		}
 		m.send(v, driver.Event{Kind: kind, Text: text})

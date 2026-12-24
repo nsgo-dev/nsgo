@@ -49,6 +49,8 @@ type pointer struct {
 	pinch            *view // what two fingers with it would pinch
 	touch            *view // the view that follows its EventTouch path
 	reported, ending bool
+	// taken says a scroll view took the finger, after which no view hears its touches.
+	taken bool
 }
 
 type twoFinger struct {
@@ -147,6 +149,7 @@ func (m *mounter) touch(id driver.NodeID, seq int, phase driver.GesturePhase, ch
 				continue
 			}
 			target := m.hitTarget(v, f.page, len(changed) > 1)
+			m.pressOutside(target, f.page)
 			if target == nil {
 				continue
 			}
@@ -225,6 +228,9 @@ func (m *mounter) reportTouches(phase driver.GesturePhase, changed, all []finger
 	// list, and add a changed finger that an end no longer lists.
 	down := make([]finger, 0, len(all)+len(changed))
 	listed := map[int]bool{}
+	for _, p := range t.pointers {
+		listed[p.id] = p.taken
+	}
 	for _, f := range all {
 		if !listed[f.id] {
 			listed[f.id] = true
@@ -252,6 +258,24 @@ func (m *mounter) reportTouches(phase driver.GesturePhase, changed, all []finger
 	ev := driver.Event{Kind: driver.EventTouch, Phase: phase, Time: now, Touches: touches}
 	m.captureTouches(&ev, changedID)
 	m.h.dispatch(ev)
+}
+
+// cancelTouches ends finger id for the views hearing its touches: a scroll view took it.
+func (m *mounter) cancelTouches(id int) {
+	t := &m.touches
+	p := t.pointer(id)
+	if p == nil || p.taken {
+		return
+	}
+	if len(p.samples) > 0 {
+		var all []finger
+		for _, q := range t.pointers {
+			all = append(all, finger{id: q.id, page: q.at})
+		}
+		m.reportTouches(driver.GestureCancelled, []finger{{id: id, page: p.at}}, all, p.samples[len(p.samples)-1].t)
+	}
+	p.touch, p.taken = nil, true
+	t.touching = slices.ContainsFunc(t.pointers, func(q *pointer) bool { return q.touch != nil })
 }
 
 func (m *mounter) captureTouches(e *driver.Event, changedID map[int]bool) {

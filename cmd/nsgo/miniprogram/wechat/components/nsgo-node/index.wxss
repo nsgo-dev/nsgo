@@ -26,6 +26,10 @@
   margin: 0;
   background: transparent;
 }
+/* Takes the presses in a view's hit slop, under its content. */
+.slop {
+  position: absolute;
+}
 /* A canvas's picture and an image fill their view, under its children. */
 .fill {
   position: absolute;
