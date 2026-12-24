@@ -49,6 +49,7 @@ type SecretStore interface {
 type MemorySecrets struct {
 	mu    sync.Mutex
 	items map[SecretItem]memorySecret
+	err   error
 }
 
 type memorySecret struct {
@@ -62,9 +63,19 @@ func (item SecretItem) key() SecretItem {
 	return item
 }
 
+// Fail makes every read, write and removal fail with err, as a locked keychain does, or a system without a store for core.ErrSecretsUnavailable, until Fail(nil). What the store holds stays.
+func (m *MemorySecrets) Fail(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = err
+}
+
 func (m *MemorySecrets) ReadSecret(item SecretItem) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.err != nil {
+		return "", false, m.err
+	}
 	s, ok := m.items[item.key()]
 	return s.value, ok, nil
 }
@@ -72,6 +83,9 @@ func (m *MemorySecrets) ReadSecret(item SecretItem) (string, bool, error) {
 func (m *MemorySecrets) WriteSecret(item SecretItem, value string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
 	if m.items == nil {
 		m.items = map[SecretItem]memorySecret{}
 	}
@@ -82,6 +96,9 @@ func (m *MemorySecrets) WriteSecret(item SecretItem, value string) error {
 func (m *MemorySecrets) DeleteSecret(item SecretItem) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
 	delete(m.items, item.key())
 	return nil
 }

@@ -664,7 +664,7 @@ type App struct {
 	Clock *core.ManualClock
 	// wallTime is what the WallTime option sets.
 	wallTime *time.Time
-	// Secrets is the app's secure store, in memory: what Scope.Secrets keeps, by item, for a test to read or change, so no test touches the machine's keychain, also on a target. seedSecrets are what the Secrets option starts it with.
+	// Secrets is the app's secure store, in memory: what Scope.Secrets keeps, by item, for a test to read or change, so no test touches the machine's keychain, also on a target. Its Fail makes the store fail, also from the first build when an Option calls it. seedSecrets are what the Secrets option starts it with.
 	Secrets     *core.MemorySecrets
 	seedSecrets map[string]string
 	readAsset   func(context.Context, string, func(loaded, total int64)) ([]byte, error)

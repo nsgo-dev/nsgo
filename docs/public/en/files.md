@@ -173,4 +173,4 @@ err := s.Set("refresh-token", token)
 
 On iOS, tvOS and watchOS, both development builds (`nsgo dev` / `nsgo build -run`) and signed store IPAs claim the same explicit `keychain-access-groups` (`<TEAM>.<bundle id>` by default, plus any groups declared in `apple.keychain_access_groups`), so installing a development build over a TestFlight or App Store build keeps stored secrets readable. Apps already shipped with an earlier NSGo IPA that copied the profile's `<TEAM>.*` wildcard can include `"*"` in `apple.keychain_access_groups` for a transition release; `cx.Secrets()` moves existing items from `<TEAM>.*` into `<TEAM>.<bundle id>` on first access and removes the wildcard copies so `"*"` can be dropped in a later release.
 
-Tests keep secrets in memory, in `app.Secrets`.
+Tests keep secrets in memory, in `app.Secrets`. To test how your app copes without a secure store, call `app.Secrets.Fail(core.ErrSecretsUnavailable)`; `Fail(nil)` brings the store back.

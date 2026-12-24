@@ -107,6 +107,42 @@ func TestSecretsUnavailable(t *testing.T) {
 	}
 }
 
+// An app's own test makes the store fail, from the first build and later, and has it back with what it held.
+func TestSecretsMadeToFail(t *testing.T) {
+	var scope *core.Scope
+	var first error
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		if scope == nil {
+			scope = cx
+			_, _, first = cx.Secrets().Get("a")
+		}
+		return core.View{}
+	}, func(a *nsgotest.App) { a.Secrets.Fail(core.ErrSecretsUnavailable) })
+	if !errors.Is(first, core.ErrSecretsUnavailable) {
+		t.Fatalf("the first build read: %v", first)
+	}
+	s := scope.Secrets()
+	app.Secrets.Fail(nil)
+	if err := s.Set("a", "v"); err != nil {
+		t.Fatal(err)
+	}
+	locked := errors.New("the keychain is locked")
+	app.Secrets.Fail(locked)
+	if v, ok, err := s.Get("a"); v != "" || ok || !errors.Is(err, locked) {
+		t.Errorf("Get: %q %v %v", v, ok, err)
+	}
+	if err := s.Set("a", "other"); !errors.Is(err, locked) {
+		t.Errorf("Set: %v", err)
+	}
+	if err := s.Delete("a"); !errors.Is(err, locked) {
+		t.Errorf("Delete: %v", err)
+	}
+	app.Secrets.Fail(nil)
+	if v, ok, err := s.Get("a"); v != "v" || !ok || err != nil {
+		t.Errorf("afterwards: %q %v %v", v, ok, err)
+	}
+}
+
 func TestSecretsHeldToAccessAndPartitioned(t *testing.T) {
 	store := &driver.MemorySecrets{}
 	root := core.NewRoot(core.RootOptions{Secrets: store})
