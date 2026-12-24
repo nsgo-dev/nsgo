@@ -762,6 +762,22 @@ func bind() {
 	bindWindowPointer()
 }
 
+// bindPango150 binds the symbols Pango 1.50 added, leaving each nil where lib lacks it: RHEL 9 and its rebuilds ship Pango 1.48, on which windowless canvases still render, with line heights ignored and every run on its line's baseline.
+func bindPango150(lib uintptr) {
+	pangoAttrLineHeightNew, pangoAttrLineHeightAbsoluteNew, pangoLayoutIterGetRunBaseline = nil, nil, nil
+	tryBindSyscall(&pangoAttrLineHeightNew, lib, "pango_attr_line_height_new")
+	tryBindSyscall(&pangoAttrLineHeightAbsoluteNew, lib, "pango_attr_line_height_new_absolute")
+	tryBindSyscall(&pangoLayoutIterGetRunBaseline, lib, "pango_layout_iter_get_run_baseline")
+}
+
+// runBaseline returns the baseline of iter's run, which Pango 1.50 moves off the line's for baseline shifts and rises, or the line's own before 1.50.
+func runBaseline(iter uintptr) int32 {
+	if pangoLayoutIterGetRunBaseline == nil {
+		return pangoLayoutIterGetBaseline(iter)
+	}
+	return pangoLayoutIterGetRunBaseline(iter)
+}
+
 // bindCanvasLibs binds the GLib, GObject, Pango and Cairo symbols needed by
 // text layout and canvas playback without GTK or a display.
 func bindCanvasLibs() {
@@ -833,8 +849,6 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoAttrForegroundNew, pangoLib, "pango_attr_foreground_new")
 	purego.RegisterLibFunc(&pangoAttrForegroundAlphaNew, pangoLib, "pango_attr_foreground_alpha_new")
 	bindSyscall(&pangoAttrLetterSpacingNew, pangoLib, "pango_attr_letter_spacing_new")
-	bindSyscall(&pangoAttrLineHeightNew, pangoLib, "pango_attr_line_height_new")
-	bindSyscall(&pangoAttrLineHeightAbsoluteNew, pangoLib, "pango_attr_line_height_new_absolute")
 	bindSyscall(&pangoAttrUnderlineNew, pangoLib, "pango_attr_underline_new")
 	bindSyscall(&pangoAttrStrikethroughNew, pangoLib, "pango_attr_strikethrough_new")
 	bindSyscall(&pangoAttrRiseNew, pangoLib, "pango_attr_rise_new")
@@ -859,10 +873,10 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoLayoutIterGetLine, pangoLib, "pango_layout_iter_get_line_readonly")
 	bindSyscall(&pangoLayoutIterGetRun, pangoLib, "pango_layout_iter_get_run_readonly")
 	bindSyscall(&pangoLayoutIterGetBaseline, pangoLib, "pango_layout_iter_get_baseline")
-	bindSyscall(&pangoLayoutIterGetRunBaseline, pangoLib, "pango_layout_iter_get_run_baseline")
 	bindSyscall(&pangoLayoutIterGetRunExtents, pangoLib, "pango_layout_iter_get_run_extents")
 	bindSyscall(&pangoLayoutIterGetLineExtents, pangoLib, "pango_layout_iter_get_line_extents")
 	purego.RegisterLibFunc(&pangoLayoutLineGetXRanges, pangoLib, "pango_layout_line_get_x_ranges")
+	bindPango150(pangoLib)
 	bindSyscall(&pangoCairoCreateLayout, pangocairoLib, "pango_cairo_create_layout")
 	bindSyscall(&pangoCairoShowLayout, pangocairoLib, "pango_cairo_show_layout")
 	bindSyscall(&pangoCairoShowGlyphItem, pangocairoLib, "pango_cairo_show_glyph_item")

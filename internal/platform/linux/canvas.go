@@ -748,7 +748,7 @@ func layoutTextRuns(l uintptr, x, y float64, out []textRun) ([]textRun, bool) {
 			if gi.item != nil && gi.glyphs != nil && gi.item.analysis.font != 0 {
 				var logical pangoRectangle
 				pangoLayoutIterGetRunExtents(iter, nil, &logical)
-				rb := pangoLayoutIterGetRunBaseline(iter)
+				rb := runBaseline(iter)
 				c := runHasColorGlyphs(gi)
 				hasColor = hasColor || c
 				out = append(out, textRun{

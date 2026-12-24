@@ -18,7 +18,12 @@ const pangoAnalysisIsEllipsis = 1 << 1
 // With HarfBuzz 4 or later, Pango aligns a line's runs on the baseline of its first run's script instead: ideographic for Han, kana and Hangul, hanging for Devanagari. Fonts put that at different heights from the Roman one, so the same letters would stand higher or lower by the line's first character.
 //
 // A layout Pango lays out again, for a new text, width or context, needs its runs aligned again.
+//
+// Before 1.50 Pango keeps every run on its line's baseline, and its glyph items end before yOffset.
 func alignRuns(l uintptr, s *textSource) {
+	if pangoLayoutIterGetRunBaseline == nil {
+		return
+	}
 	want := func(gi *pangoGlyphItem) int32 {
 		if s == nil {
 			return 0
@@ -66,7 +71,7 @@ type runRise struct {
 // runRises returns the rises alignRuns would undo in text wrapped at width in an input's style, for the editors and placeholders whose layouts are GTK's own.
 func (w *window) runRises(in *driver.InputConfig, text string, width driver.Points) []runRise {
 	// Every script before Devanagari has the Roman baseline.
-	if !strings.ContainsFunc(text, func(r rune) bool { return r >= 0x900 }) {
+	if pangoLayoutIterGetRunBaseline == nil || !strings.ContainsFunc(text, func(r rune) bool { return r >= 0x900 }) {
 		return nil
 	}
 	s := textSource{text: text, style: in.Style, ui: uiFontFamily()}

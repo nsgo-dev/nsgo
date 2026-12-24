@@ -621,7 +621,7 @@ func addStyle(list uintptr, text string, start, end int, s driver.TextStyle, ui 
 	if s.BaselineShift != 0 {
 		add(pangoAttrRiseNew(toPango(s.BaselineShift)))
 	}
-	if s.LineHeight > 0 {
+	if s.LineHeight > 0 && pangoAttrLineHeightAbsoluteNew != nil {
 		from := start
 		for _, h := range append(holes, [2]int{end, end}) {
 			to := min(max(h[0], from), end)
@@ -1043,7 +1043,7 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		}
 		var logical pangoRectangle
 		pangoLayoutIterGetRunExtents(iter, nil, &logical)
-		baseline := pangoLayoutIterGetRunBaseline(iter)
+		baseline := runBaseline(iter)
 		color := style.Color
 		if color&0xff == 0 {
 			continue
@@ -2013,7 +2013,7 @@ func (l *textLayout) drawRuns(cr uintptr, x, y driver.Points) {
 			if ellipsis || (!l.isHidden(offset) && !l.isAttachment(offset, length)) {
 				var logical pangoRectangle
 				pangoLayoutIterGetRunExtents(iter, nil, &logical)
-				baseline := pangoLayoutIterGetRunBaseline(iter)
+				baseline := runBaseline(iter)
 				color := l.style.Color
 				if !ellipsis {
 					color = l.styleAt(offset).Color
