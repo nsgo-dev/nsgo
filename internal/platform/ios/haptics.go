@@ -65,7 +65,8 @@ func (s *surface) playHapticPattern(pattern *driver.HapticPattern) {
 		s.stopHapticPattern()
 		return
 	}
-	if !s.env.HapticPatterns || appLifecycle() == driver.LifecycleBackground {
+	// s.env.HapticPatterns stays false after an app's first HapticPatterns, which probes the hardware without publishing a new environment.
+	if onTV() || !hapticPatternsAvailable() || appLifecycle() == driver.LifecycleBackground {
 		return
 	}
 	if hapticPlayback.owner != nil {

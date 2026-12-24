@@ -946,6 +946,7 @@ jobs:
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/websource
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/webhistory
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/deviceidentity
+          go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/gpupixels
           go tool nsgo test -target ios_simulator -timeout 1m -run '^(TestKeyCodesFollowPositionsOnIOS|TestInputCommitComposition)$' ./internal/testhost/testdata/keys
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/richeditor
           go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(CanvasBackend|IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint|CanvasGeometricTextMovesSmoothly|NativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture

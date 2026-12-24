@@ -2480,7 +2480,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 				it.Drawing.Release()
 			}
 		case driver.ItemGPU:
-			if v.kind == driver.KindGPU && it.GPU() != nil && s.env.GPU {
+			// s.env.GPU stays false after an app's first SupportsGPU, which probes Metal without publishing a new environment; newGPU reports a device without it.
+			if v.kind == driver.KindGPU && it.GPU() != nil && !onTV() {
 				if g := gpus.Load(); g != nil {
 					g.newView(v, *it.GPU())
 				}

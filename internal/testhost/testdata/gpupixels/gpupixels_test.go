@@ -37,10 +37,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 }
 `
 
-// TestViewShowsFramesInWindow checks what a GPU view shows in a real window, absolutely placed in a parent that clips it, as a video player places its picture: its clear color, a pipeline's draw over its left half, and nothing past its parent (#2760).
+// TestViewShowsFramesInWindow checks what a GPU view shows in a real window, on macOS and on iOS, absolutely placed in a parent that clips it, as a video player places its picture: its clear color, a pipeline's draw over its left half, and nothing past its parent (#2760).
 func TestViewShowsFramesInWindow(t *testing.T) {
-	if nsgotest.Target() != "macos" {
-		t.Skip("checks Metal's output in a macOS window")
+	if target := nsgotest.Target(); target != "macos" && target != "ios_simulator" && target != "ios" {
+		t.Skip("checks Metal's output in a macOS or iOS window")
 	}
 	mod := gpu.MustCompileWGSL(colorWGSL)
 	// The left half of the view in clip space, green, as two triangles.
@@ -98,7 +98,7 @@ func TestViewShowsFramesInWindow(t *testing.T) {
 		}}
 	}, nsgotest.Size(300, 200), nsgotest.Measure())
 	if !supported {
-		t.Skip("this Mac has no Metal device")
+		t.Skip("no Metal device here")
 	}
 
 	// Across the view's middle row, in points from its left edge: the draw, the clear color, then the window's background past the parent's edge at 120.
