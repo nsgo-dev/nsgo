@@ -170,8 +170,9 @@ final class Look {
     /**
      * The look t of the way from a to b for the properties in mask (all
      * when 0), and b's for the rest. Corner radius moves with the border.
+     * A look without a depth is seen from platformDepth.
      */
-    static Look mix(Look a, Look b, float t, int mask) {
+    static Look mix(Look a, Look b, float t, int mask, float platformDepth) {
         Look l = b.copy();
         if (has(mask, Protocol.TRANSITION_OPACITY)) l.opacity = Math.max(0, Math.min(1, mix(a.opacity, b.opacity, t)));
         if (has(mask, Protocol.TRANSITION_BACKGROUND)) l.background = mix(a.background, b.background, t);
@@ -210,8 +211,7 @@ final class Look {
             l.rotation = mix(a.rotation, b.rotation, t);
             l.rotationX = mix(a.rotationX, b.rotationX, t);
             l.rotationY = mix(a.rotationY, b.rotationY, t);
-            // To or from none, 0, the depth changes at once: a depth near 0 would throw the view out of shape.
-            if (a.cameraDistance > 0 && b.cameraDistance > 0) l.cameraDistance = mix(a.cameraDistance, b.cameraDistance, t);
+            l.cameraDistance = mixDepth(a.cameraDistance, b.cameraDistance, t, platformDepth);
             l.originX = mix(a.originX, b.originX, t);
             l.originY = mix(a.originY, b.originY, t);
         }
@@ -229,6 +229,17 @@ final class Look {
             l.clipPath = c;
         }
         return l;
+    }
+
+    /**
+     * The depth t of the way from a to b, 0 for none: by their reciprocals, how strongly they bend a view, as
+     * driver.MixStyles does, since depths near 0 on the way to or from none would throw the view out of shape.
+     */
+    private static float mixDepth(float a, float b, float t, float none) {
+        if (a == b || t == 0) return a;
+        if (t == 1) return b;
+        float bend = mix(1 / (a > 0 ? a : none), 1 / (b > 0 ? b : none), t);
+        return bend > 0 ? 1 / bend : 0;
     }
 
     /** The outline t of the way from a to b, either null for none, which grows from or shrinks to nothing in the other's style. */
@@ -301,8 +312,8 @@ final class Look {
         if (prev == null || rotationY != prev.rotationY) view.setRotationY(rotationY);
         if (prev == null ? cameraDistance > 0 : cameraDistance != prev.cameraDistance) {
             // Without a depth of its own again, the view goes back to the platform's.
-            if (bg.platformCamera == 0) bg.platformCamera = view.getCameraDistance();
-            view.setCameraDistance(cameraDistance > 0 ? cameraDistance : bg.platformCamera);
+            float platform = bg.platformDepth(view);
+            view.setCameraDistance(cameraDistance > 0 ? cameraDistance : platform);
         }
         if (originX != 0 || originY != 0) {
             view.setPivotX(view.getWidth() / 2f + originX);

@@ -82,7 +82,7 @@ func TestKeyframesMatchJava(t *testing.T) {
 		_, frames := tc.anim.Cycle()
 		wantBytes += 32 + 40*len(frames) + 24*(len(progress)+2)
 	}
-	out := runJavaAlgorithm(t, "keyframes", "KeyframesCheck", input.buf, "Keyframes", "Animator", "Protocol")
+	out := runJavaAlgorithm(t, "keyframes", "KeyframesCheck", input.buf, "Keyframes", "KeyframeGate", "Animator", "Protocol")
 	if len(out) != wantBytes {
 		t.Fatalf("Java wrote %d bytes, want %d", len(out), wantBytes)
 	}
@@ -177,4 +177,9 @@ func TestKeyframeFillWireCompatibility(t *testing.T) {
 	if want := append(without.buf[:len(without.buf):len(without.buf)], byte(driver.FillBoth)); !bytes.Equal(with.buf, want) {
 		t.Fatalf("with the fill % x, want % x", with.buf, want)
 	}
+}
+
+// Endless keyframes that reduced motion stopped run again as it turns off, and finite ones are over, at the last step when they fill forwards.
+func TestKeyframeGateJava(t *testing.T) {
+	runJavaAlgorithm(t, "keyframes", "KeyframeGateCheck", nil, "Keyframes", "KeyframeGate", "Animator", "Protocol")
 }

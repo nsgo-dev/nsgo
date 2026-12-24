@@ -363,6 +363,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         @Override
         public void onChange(boolean self) {
             environment();
+            reviseKeyframes(10);
         }
     };
     private int rawSafeTop, rawSafeRight, rawSafeBottom, rawSafeLeft, rawKeyboard;
@@ -9161,7 +9162,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         Look from = n.shown;
         n.fading = Look.has(properties, Protocol.TRANSITION_OPACITY) && from.opacity != look.opacity;
-        n.shown = Look.mix(from, look, 0, properties);
+        float depth = n.background.platformDepth(view);
+        n.shown = Look.mix(from, look, 0, properties, depth);
         paint(n);
         ValueAnimator animator = ValueAnimator.ofFloat(0, 1);
         animator.setDuration(duration);
@@ -9169,7 +9171,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         boolean linear = x1 == 0 && y1 == 0 && x2 == 0 && y2 == 0;
         animator.setInterpolator(linear ? new LinearInterpolator() : new PathInterpolator(x1, y1, x2, y2));
         animator.addUpdateListener(a -> {
-            n.shown = Look.mix(from, look, (float) a.getAnimatedValue(), properties);
+            n.shown = Look.mix(from, look, (float) a.getAnimatedValue(), properties, depth);
             paint(n);
         });
         if (n.fading) animator.addListener(settled(n, animator, () -> n.fading = false));
@@ -9290,9 +9292,26 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         n.keyframer = null;
     }
 
+    /** Stops or resumes the keyframes on screen as reduced motion turns on or off. */
+    private void reviseKeyframes(int tries) {
+        // The process's animators may learn of the setting after its observers, and one started before would end at once: look again a little later.
+        if (!reduceMotion() && !ValueAnimator.areAnimatorsEnabled()) {
+            if (tries > 0) ui.postDelayed(() -> reviseKeyframes(tries - 1), 50);
+            return;
+        }
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.valueAt(i);
+            if (n.styleKeyframes == null || n.styleKeyframes.steps.length == 0) continue;
+            boolean ran = n.keyframer != null;
+            runKeyframes(n, n.styleKeyframes);
+            if (ran && n.keyframer == null) paint(n);
+        }
+    }
+
     /** Runs keyframes over n's look, or stops what ran when they change. */
     private void runKeyframes(Node n, Keyframes keyframes) {
-        if (reduceMotion()) keyframes = new Keyframes();
+        n.styleKeyframes = keyframes;
+        keyframes = n.keyframeGate.pass(keyframes, reduceMotion());
         if (keyframes.equals(n.keyframes)) return;
         stopKeyframes(n);
         n.keyframes = keyframes.steps.length > 0 ? keyframes : null;
@@ -9314,7 +9333,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // Its end leaves the look its fill says, and a fade's lets the view fade through a layer again.
         if (keyframes.iterations > 0 || keyframes.fades()) a.addListener(settled(n, a, () -> {}));
         n.keyframer = a;
-        a.start();
+        if (n.keyframeGate.over(keyframes)) a.end();
+        else a.start();
         if (keyframes.iterations <= 0) {
             n.keyframeVisibility = new FrameVisibility(n.view, keyframes.movesBounds(), visible -> {
                 if (visible) a.resume();
@@ -11586,6 +11606,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         ValueAnimator animator;
         /** Whether the transition moving the look moves its opacity. */
         boolean fading;
+        /** The style's keyframes, which the gate holds back under reduced motion. */
+        Keyframes styleKeyframes;
+        final KeyframeGate keyframeGate = new KeyframeGate();
         /** The keyframe animation running over the look, and what it runs. */
         Keyframes keyframes;
         ValueAnimator keyframer;

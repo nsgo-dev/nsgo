@@ -206,7 +206,7 @@ public final class BoxCheck {
         Look from = baseRimmed();
         Look to = baseRimmed();
         to.background = 0xff000000;
-        Look mid = Look.mix(from, to, 0.5f, Protocol.TRANSITION_BACKGROUND);
+        Look mid = Look.mix(from, to, 0.5f, Protocol.TRANSITION_BACKGROUND, 1280);
         draws = draw(mid, 100, 40);
         checkBounds("transition mid fill", draws.get(0), 3, 3, 97, 37);
         int expectedMidRim = Look.over(0x80000000, mid.background);
@@ -216,7 +216,7 @@ public final class BoxCheck {
         // Transition into translucent background under translucent border drops the rim mid-flight.
         Look clearTo = baseRimmed();
         clearTo.background = 0x00ffffff;
-        Look fadeMid = Look.mix(from, clearTo, 0.5f, Protocol.TRANSITION_BACKGROUND);
+        Look fadeMid = Look.mix(from, clearTo, 0.5f, Protocol.TRANSITION_BACKGROUND, 1280);
         draws = draw(fadeMid, 100, 40);
         checkBounds("fading fill drops rim", draws.get(0), 0, 0, 100, 40);
         check(draws.get(1).color == 0x80000000, "fading stroke keeps raw border color");
