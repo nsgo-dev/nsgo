@@ -1929,9 +1929,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.inBatch = false
 		clear(s.batchAnnounced)
 	}()
-	if len(s.splits) > 0 {
-		defer s.settleSplits()
-	}
+	defer func() {
+		// The splits this batch makes too.
+		if len(s.splits) > 0 {
+			s.settleSplits()
+		}
+	}()
 	type activeChange struct {
 		v    *view
 		prev driver.NodeID
