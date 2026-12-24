@@ -21,7 +21,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` setzt `Volume`, `Rate` und `Pan` jeder Wiedergabe. `FadeIn` blendet sie aus der Stille ein, damit ein Klang, der auf einem lauten Sample beginnt, etwa eine an ihrer Naht geschnittene Schleife, nicht knackt; üblich sind 5 bis 20 Millisekunden, und Android startet sie gleich mit ihrer Lautstärke. `Play` gibt ein Handle zurück, um diese Wiedergabe zu ändern oder zu stoppen.
+- `audio.Voice` setzt `Volume`, `Rate` und `Pan` jeder Wiedergabe, und `Offset` startet sie mitten im Sound, etwa nach der Stille am Anfang eines Cues (Android spielt von vorn). `FadeIn` blendet sie aus der Stille ein, damit ein Klang, der auf einem lauten Sample beginnt, etwa eine an ihrer Naht geschnittene Schleife, nicht knackt; üblich sind 5 bis 20 Millisekunden, und Android startet sie gleich mit ihrer Lautstärke. `Play` gibt ein Handle zurück, um diese Wiedergabe zu ändern oder zu stoppen.
 - `audio.NewPlayer` streamt langes Audio, mit `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` und `SetMuted`.
 - WAV, AAC und MP3 spielen auf Apple-Plattformen, Windows, Android und im Web; Linux nutzt GStreamer. `cx.Env().CanPlayAudio()` sagt, ob Audio funktioniert.
 - Browser spielen erst ab, nachdem der Nutzer etwas gedrückt hat: Lade vorab und spiele dann aus einem Druck.

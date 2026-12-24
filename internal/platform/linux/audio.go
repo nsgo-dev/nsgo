@@ -288,11 +288,26 @@ func (a *linuxAudio) play(id uint32, req *driver.AudioRequest) {
 		a.playbackEnded(id, req.Playback)
 		return
 	}
+	total := len(sound.pcm) / soundFrameBytes
+	from, to := driver.AudioLoopFrames(req.LoopStart, req.LoopEnd, total, soundRate)
+	if !req.Loop {
+		from, to = 0, total
+	}
+	start, ok := driver.AudioStartFrame(req.Position, req.Loop, from, to, total, soundRate)
+	if !ok {
+		a.playbackEnded(id, req.Playback)
+		return
+	}
 	a.checkOutput()
 	if mixer := a.openMixer(); mixer != nil {
 		play := soundPlayback{id: id, playback: req.Playback, pcm: sound.pcm, volume: req.Volume, rate: req.Rate, pan: req.Pan, startAt: req.StartAt, loop: req.Loop,
-			limit: req.MaxPlaybacks, restricted: req.Restricted, fade: driver.SoundFadeFrames(req.FadeIn, soundRate, req.Rate)}
-		play.loopFrom, play.loopTo = driver.AudioLoopFrames(req.LoopStart, req.LoopEnd, len(sound.pcm)/soundFrameBytes, soundRate)
+			loopFrom: from, loopTo: to, limit: req.MaxPlaybacks, restricted: req.Restricted, fade: driver.SoundFadeFrames(req.FadeIn, soundRate, req.Rate)}
+		// A looping playback's first copy starts at its offset; one that plays once drops the frames before it.
+		if req.Loop {
+			play.skip = start
+		} else {
+			play.pcm = sound.pcm[start*soundFrameBytes:]
+		}
 		mixer.play(play)
 		a.ensureTick()
 	} else {

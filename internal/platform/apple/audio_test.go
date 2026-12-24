@@ -602,6 +602,93 @@ func TestALoopingSoundRepeatsItsRegion(t *testing.T) {
 	})
 }
 
+// TestASoundStartsAtItsOffset renders offline playbacks of a sound with a 100 ms intro at one level, a 200 ms body at another and 100 ms of silence after it: one 150 ms in plays the 150 ms left of the body and stops, and one looping from 100 to 300 ms that starts 350 ms in, past its loop's end, starts inside the body and never plays the intro.
+func TestASoundStartsAtItsOffset(t *testing.T) {
+	const rate = 44100
+	data := wavOf(400*time.Millisecond, rate, 1)
+	for i := range (len(data) - 44) / 2 {
+		level := int16(0)
+		switch {
+		case i < rate/10:
+			level = 16384
+		case i < 3*rate/10:
+			level = 8192
+		}
+		binary.LittleEndian.PutUint16(data[44+i*2:], uint16(level))
+	}
+	// render plays r and returns what the engine rendered from the playback's first sound on, up to frames of it.
+	render := func(r driver.AudioRequest, frames int) []float32 {
+		ta := newTestAudio(t)
+		ta.send(1, driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: data},
+			MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
+		ta.wait(1, driver.AudioLoaded, 5*time.Second, nil)
+		var out []float32
+		onMain(func() {
+			const block = 2048
+			engine := objc.ID(Class("AVAudioEngine")).Send(sel("alloc")).Send(sel("init"))
+			ta.audio.engine = engine
+			format := ta.audio.sounds[1].format
+			var nsErr objc.ID
+			if !objc.Send[bool](engine, sel("enableManualRenderingMode:format:maximumFrameCount:error:"), 0, format, uint32(block), unsafe.Pointer(&nsErr)) {
+				t.Error(describeError(nsErr, "could not start offline audio rendering"))
+				return
+			}
+			engine.Send(sel("mainMixerNode"))
+			r.Command, r.Volume, r.Rate = driver.AudioPlay, 1, 1
+			ta.audio.Handle(1, &r)
+			ta.audio.flush()
+			pcm := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), format, uint32(block))
+			defer pcm.Send(sel("release"))
+			for rendered := 0; len(out) < frames && rendered < 4*rate; {
+				if status := objc.Send[int](engine, sel("renderOffline:toBuffer:error:"), uint32(block), pcm, unsafe.Pointer(&nsErr)); status != 0 {
+					t.Errorf("offline render returned %d: %s", status, describeError(nsErr, "render failed"))
+					return
+				}
+				count := int(objc.Send[uint32](pcm, sel("frameLength")))
+				channels := objc.Send[**float32](pcm, sel("floatChannelData"))
+				if count == 0 || channels == nil || *channels == nil {
+					t.Error("the engine rendered no PCM frames")
+					return
+				}
+				rendered += count
+				for _, value := range unsafe.Slice(*channels, count) {
+					if len(out) > 0 || math.Abs(float64(value)) >= 0.05 {
+						out = append(out, value)
+					}
+				}
+			}
+			ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioStop})
+		})
+		return out[:min(len(out), frames)]
+	}
+	// The mixer plays a centered mono voice about 3 dB down, the intro near 0.35 and the body near 0.18.
+	intro := func(v float32) bool { return math.Abs(float64(v)) > 0.27 }
+
+	once := render(driver.AudioRequest{Position: 150 * time.Millisecond}, rate/2)
+	sounding := 0
+	for i, v := range once {
+		if intro(v) {
+			t.Fatalf("the playback 150 ms in played the intro %v after it started", time.Duration(i)*time.Second/rate)
+		}
+		if math.Abs(float64(v)) >= 0.05 {
+			sounding = i + 1
+		}
+	}
+	if played := time.Duration(sounding) * time.Second / rate; played < 140*time.Millisecond || played > 160*time.Millisecond {
+		t.Errorf("the playback 150 ms in sounded for %v, want the body's 150 ms left", played)
+	}
+
+	looped := render(driver.AudioRequest{Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond, Position: 350 * time.Millisecond}, rate)
+	if len(looped) < rate {
+		t.Fatalf("the looping playback rendered %d frames, want %d", len(looped), rate)
+	}
+	for i, v := range looped {
+		if intro(v) {
+			t.Fatalf("the looping playback 350 ms in played the intro %v after it started", time.Duration(i)*time.Second/rate)
+		}
+	}
+}
+
 func TestRaisedSoundPlaybackLimitKeepsTheRestrictedCap(t *testing.T) {
 	ta := newTestAudio(t)
 	const limit = 48

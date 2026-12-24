@@ -837,3 +837,34 @@ ctx.createGain = () => {
 		t.Fatalf("the fade after a pause halfway scheduled %q, want %q", got, want)
 	}
 }
+
+// TestMiniGameSoundStartsAtItsOffset starts playbacks of a 3 s sound inside it: the buffer source starts 1.2 s in and resumes from there plus what it played, a looping one 2.6 s in over 0.5 s to 2 s starts 1.1 s in, inside its loop, and one at the end that does not loop ends without a source.
+func TestMiniGameSoundStartsAtItsOffset(t *testing.T) {
+	h := newAudioHarness(t)
+	h.do(1, loadData(make([]byte, 30))) // 3.0s
+	h.wait(1, driver.AudioLoaded)
+	ctx := h.api.Get("contexts").Index(0)
+	ctx.Set("currentTime", 10.0)
+	sources := ctx.Get("sources")
+	startedAt := func(what string, source js.Value, want float64) {
+		t.Helper()
+		if started := source.Get("started"); started.Length() < 2 || math.Abs(started.Index(1).Float()-want) > 1e-9 {
+			t.Fatalf("%s started at %v, want %v s in", what, started, want)
+		}
+	}
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 1, Rate: 1, Position: 1200 * time.Millisecond})
+	startedAt("the playback", sources.Index(0), 1.2)
+	ctx.Set("currentTime", 10.5)
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackPause, Playback: 1})
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlaybackResume, Playback: 1})
+	startedAt("the resumed playback", sources.Index(sources.Length()-1), 1.7)
+
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 2, Volume: 1, Rate: 1, Loop: true, LoopStart: 500 * time.Millisecond, LoopEnd: 2 * time.Second, Position: 2600 * time.Millisecond})
+	startedAt("the looping playback", sources.Index(sources.Length()-1), 1.1)
+
+	n := sources.Length()
+	h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 3, Volume: 1, Rate: 1, Position: 3 * time.Second})
+	if e := h.wait(1, driver.AudioPlaybackEnded); e.Playback != 3 || sources.Length() != n {
+		t.Fatalf("a playback at the end of its sound reported %+v and started %d sources, want it ended with none", e, sources.Length()-n)
+	}
+}

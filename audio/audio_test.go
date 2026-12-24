@@ -434,6 +434,48 @@ func TestSoundPlayRecordsItsFadeIn(t *testing.T) {
 	}
 }
 
+// TestASoundStartsAtItsOffset starts playbacks of a 1 s sound inside it: one 400 ms in ends 600 ms later, one at or past the end that does not loop is already ended and never reaches the platform, a negative offset starts at the start, and a looping one 3 s in plays on.
+func TestASoundStartsAtItsOffset(t *testing.T) {
+	const uri = "asset:cue.wav"
+	var sound *audio.Sound
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		audio.LoadSound(cx, audio.Source{URI: uri}, func(s *audio.Sound, err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			sound = s
+		})
+		return core.View{}
+	}, playsAudio, func(a *nsgotest.App) { a.AudioDurations = map[string]time.Duration{uri: time.Second} })
+	cue := sound.Play(audio.Voice{Offset: 400 * time.Millisecond})
+	past := sound.Play(audio.Voice{Offset: time.Second})
+	early := sound.Play(audio.Voice{Offset: -time.Second})
+	loop := sound.Play(audio.Voice{Offset: 3 * time.Second, Loop: true})
+	app.Settle()
+	if !past.Ended() || cue.Ended() || early.Ended() || loop.Ended() {
+		t.Fatalf("ended: 400 ms in %v, at the end %v, before the start %v, looping 3 s in %v", cue.Ended(), past.Ended(), early.Ended(), loop.Ended())
+	}
+	want := []audio.Voice{{Volume: 1, Rate: 1, Offset: 400 * time.Millisecond}, {Volume: 1, Rate: 1}, {Volume: 1, Rate: 1, Offset: 3 * time.Second, Loop: true}}
+	if plays := app.Sounds[0].Plays; !slices.Equal(plays, want) {
+		t.Fatalf("plays %+v, want %+v", plays, want)
+	}
+	if p := app.Sounds[0].Playbacks; len(p) != 3 || p[0].Offset != 400*time.Millisecond || p[2].Offset != 3*time.Second {
+		t.Fatalf("playbacks %+v", p)
+	}
+	app.Advance(599 * time.Millisecond)
+	if cue.Ended() {
+		t.Fatal("the playback 400 ms into a 1 s sound ended before 600 ms")
+	}
+	app.Advance(time.Millisecond)
+	if !cue.Ended() || early.Ended() {
+		t.Fatalf("after 600 ms, the playback 400 ms in ended %v and the one from the start %v, want true and false", cue.Ended(), early.Ended())
+	}
+	app.Advance(5 * time.Second)
+	if loop.Ended() {
+		t.Fatal("the looping playback ended")
+	}
+}
+
 func TestSoundPlaybackControlsAndEnds(t *testing.T) {
 	const uri = "asset:effect.wav"
 	var sound *audio.Sound

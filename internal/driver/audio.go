@@ -37,7 +37,7 @@ type AudioCommand uint8
 const (
 	// AudioLoad has the platform read sound Count's Source, failing with AudioQuotaExceeded past MaxBytes, and decode at most MaxDuration of it into memory, reporting AudioLoaded or AudioFailure.
 	AudioLoad AudioCommand = iota
-	// AudioPlay starts a playback of sound Count at Volume, Rate and Pan over those playing, repeating from LoopStart at LoopEnd when Loop is set. A nonzero Playback gets AudioPlaybackEnded when it stops.
+	// AudioPlay starts a playback of sound Count at Volume, Rate and Pan over those playing, Position into it (AudioStartFrame), repeating from LoopStart at LoopEnd when Loop is set. A nonzero Playback gets AudioPlaybackEnded when it stops.
 	AudioPlay
 	// AudioStop stops every playback of sound Count.
 	AudioStop
@@ -113,7 +113,7 @@ type AudioRequest struct {
 	Session AudioSession
 	// ProgressInterval is the time between a playing player's AudioProgress reports, at least 16 milliseconds.
 	ProgressInterval time.Duration
-	// Position is AudioOpen's and AudioSeek's.
+	// Position is AudioOpen's and AudioSeek's, and AudioPlay's offset into the sound, which is never negative.
 	Position time.Duration
 	// Mono is AudioSetMono's: true sums stereo output to mono and ignores voice pan.
 	Mono bool
@@ -141,16 +141,38 @@ func AudioLoopEnd(start, end, duration time.Duration) time.Duration {
 
 // AudioLoopFrames is a looping sound playback's region in a decoded buffer of total frames at rate frames a second: from, LoopStart's frame, and to, LoopEnd's, kept inside the buffer as AudioLoopStart and AudioLoopEnd keep them, so zero values, or a region that rounds to no frame, give the whole buffer, 0 to total.
 func AudioLoopFrames(start, end time.Duration, total, rate int) (from, to int) {
-	frame := func(d time.Duration) int64 {
-		return int64(d/time.Second)*int64(rate) + int64(d%time.Second)*int64(rate)/int64(time.Second)
-	}
-	if f := frame(start); start > 0 && f < int64(total) {
+	if f := audioFrame(start, rate); start > 0 && f < int64(total) {
 		from = int(f)
 	}
-	if t := frame(end); end > 0 && t > int64(from) && t < int64(total) {
+	if t := audioFrame(end, rate); end > 0 && t > int64(from) && t < int64(total) {
 		return from, int(t)
 	}
 	return from, total
+}
+
+// AudioStartFrame is the frame of a decoded buffer of total frames at rate frames a second that a sound playback starts at, offset into the sound (AudioPlay's Position): offset's frame, or for a looping playback over from to to (AudioLoopFrames, 0 to total for the whole buffer), where the loop is once it has played that far from the start (AudioLoopAt), so the first pass starts before to and each after it from from. ok is false for a playback that does not loop and starts at or past the end of the buffer, which ends at once without playing; an offset of zero or less starts at frame 0.
+func AudioStartFrame(offset time.Duration, loop bool, from, to, total, rate int) (frame int, ok bool) {
+	if offset <= 0 {
+		return 0, true
+	}
+	f := audioFrame(offset, rate)
+	switch {
+	case !loop:
+		if f >= int64(total) {
+			return 0, false
+		}
+		return int(f), true
+	case f < int64(to):
+		return int(f), true
+	case to <= from:
+		return from, true
+	}
+	return from + int((f-int64(to))%int64(to-from)), true
+}
+
+// audioFrame is the frame d into audio of rate frames a second, rounded down, without overflowing for any duration.
+func audioFrame(d time.Duration, rate int) int64 {
+	return int64(d/time.Second)*int64(rate) + int64(d%time.Second)*int64(rate)/int64(time.Second)
 }
 
 // AudioLoopAt is where a loop over start to end is once it has played to pos from its beginning, in seconds or frames: pos itself until it reaches end, the first pass playing from 0, then as far past start as pos went past end, modulo the loop's length. It is exact for whole frames.
@@ -380,25 +402,25 @@ func FadeSoundIn(pcm []float32, channels, from, n int) {
 	}
 }
 
-// SoundFadeHead is the start of a playback of pcm, interleaved with channels samples a frame, that fades in over n frames: a copy of the frames it plays first, faded, and the frame of pcm the playback goes on from after them. A playback that does not loop fades over at most the whole sound, rest being its length when nothing is left; one that loops plays on through its region, from loopFrom to loopTo as AudioLoopFrames gives them (the whole sound when they are no region of it), within the head and goes on from where the head ends in it, as AudioLoopAt says.
-func SoundFadeHead(pcm []float32, channels, n int, loop bool, loopFrom, loopTo int) (head []float32, rest int) {
+// SoundFadeHead is the start of a playback of pcm, interleaved with channels samples a frame, that starts at frame start (AudioStartFrame) and fades in over n frames: a copy of the frames it plays first, faded, and the frame of pcm the playback goes on from after them. A playback that does not loop fades over at most the rest of the sound, rest being its length when nothing is left; one that loops plays on through its region, from loopFrom to loopTo as AudioLoopFrames gives them (the whole sound when they are no region of it), within the head and goes on from where the head ends in it, as AudioLoopAt says.
+func SoundFadeHead(pcm []float32, channels, start, n int, loop bool, loopFrom, loopTo int) (head []float32, rest int) {
 	if channels <= 0 {
 		return nil, 0
 	}
 	total := len(pcm) / channels
-	if n <= 0 || total == 0 {
+	if n <= 0 || start < 0 || start >= total {
 		return nil, 0
 	}
 	if !loop {
-		frames := min(n, total)
-		head = append([]float32(nil), pcm[:frames*channels]...)
+		rest = min(start+n, total)
+		head = append([]float32(nil), pcm[start*channels:rest*channels]...)
 		FadeSoundIn(head, channels, 0, n)
-		return head, frames
+		return head, rest
 	}
 	if loopFrom < 0 || loopTo <= loopFrom || loopTo > total {
 		loopFrom, loopTo = 0, total
 	}
-	head = make([]float32, 0, n*channels)
+	head, rest = make([]float32, 0, n*channels), start
 	for len(head) < n*channels {
 		end := min(loopTo, rest+n-len(head)/channels)
 		head = append(head, pcm[rest*channels:end*channels]...)

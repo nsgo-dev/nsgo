@@ -274,12 +274,80 @@ func TestWindowsAudioOverlapsAndStopsVoices(t *testing.T) {
 	}
 }
 
+// TestWindowsSoundStartsAtItsOffset submits a sound's buffer with XAudio2's PlayBegin at the playback's Offset and PlayLength the rest of the buffer, as XAudio2 plays the whole buffer only from 0, and for a looping playback whose Offset passes its loop's end, where the loop would be by then, inside the loop as XAudio2 requires; a playback that does not loop and starts past the buffer's end submits nothing and ends. Real voices take each buffer, which XAudio2 refuses with a region it cannot play, and a voice started near the end of its buffer goes idle once it played the rest.
+func TestWindowsSoundStartsAtItsOffset(t *testing.T) {
+	const frames = testAudioRate * 4 / 10
+	stereo := &winSound{format: soundFormat{channels: 2, rate: testAudioRate}, size: frames * 8}
+	for _, c := range []struct {
+		r    driver.AudioRequest
+		ok   bool
+		want [5]uint32 // PlayBegin, PlayLength, LoopBegin, LoopLength, LoopCount
+	}{
+		{driver.AudioRequest{}, true, [5]uint32{}},
+		{driver.AudioRequest{Position: 150 * time.Millisecond}, true, [5]uint32{frames * 15 / 40, frames * 25 / 40, 0, 0, 0}},
+		{driver.AudioRequest{Position: 400 * time.Millisecond}, false, [5]uint32{}},
+		{driver.AudioRequest{Loop: true}, true, [5]uint32{0, 0, 0, 0, 255}},
+		{driver.AudioRequest{Position: 150 * time.Millisecond, Loop: true}, true, [5]uint32{frames * 15 / 40, frames * 25 / 40, 0, frames, 255}},
+		{driver.AudioRequest{Position: 500 * time.Millisecond, Loop: true}, true, [5]uint32{frames / 4, frames * 3 / 4, 0, frames, 255}},
+		{driver.AudioRequest{Position: 50 * time.Millisecond, Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond}, true, [5]uint32{frames / 8, frames * 7 / 8, frames / 4, frames / 2, 255}},
+		{driver.AudioRequest{Position: 350 * time.Millisecond, Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond}, true, [5]uint32{frames * 15 / 40, frames * 25 / 40, frames / 4, frames / 2, 255}},
+	} {
+		var b xaBuffer
+		ok := b.region(stereo, &c.r)
+		var got [5]uint32
+		for i := range got {
+			got[i] = binary.LittleEndian.Uint32(b.tail[4*i:])
+		}
+		if ok != c.ok || got != c.want {
+			t.Errorf("a playback %v in, looping %v from %v to %v, submits %v (ok %v), want %v (ok %v)", c.r.Position, c.r.Loop, c.r.LoopStart, c.r.LoopEnd, got, ok, c.want, c.ok)
+		}
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var ended []uint32
+	a := &windowAudio{sounds: map[uint32]*winSound{}}
+	const n = frames * 4
+	buf := coAlloc(n)
+	if buf == nil {
+		t.Fatal("cannot allocate audio fixture")
+	}
+	defer coTaskMemFree.Call(uintptr(buf))
+	defer a.closeOutput()
+	pcm := unsafe.Slice((*float32)(buf), frames)
+	for i := range pcm {
+		pcm[i] = float32(0.03 * math.Sin(float64(i)*2*math.Pi*440/testAudioRate))
+	}
+	a.sounds[1] = &winSound{format: soundFormat{channels: 1, rate: testAudioRate}, data: buf, size: n}
+	var err error
+	a.output, err = openSoundOutput()
+	if err != nil {
+		t.Skip(err)
+	}
+	a.output.ended = func(_, playback uint32) { ended = append(ended, playback) }
+	a.play(1, &driver.AudioRequest{Playback: 1, Volume: 0.05, Rate: 1, Position: 350 * time.Millisecond})
+	a.play(1, &driver.AudioRequest{Playback: 2, Volume: 0.05, Rate: 1, Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond, Position: 350 * time.Millisecond})
+	if a.output == nil || len(a.output.voices) != 2 {
+		t.Fatal("XAudio2 did not take the buffers that start at their offsets")
+	}
+	for started := time.Now(); !slices.Contains(ended, 1); time.Sleep(10 * time.Millisecond) {
+		a.output.reap()
+		if time.Since(started) > 2*time.Second {
+			t.Fatal("the voice started 50 ms before its buffer's end did not finish")
+		}
+	}
+	if slices.Contains(ended, 2) {
+		t.Fatal("the looping voice ended")
+	}
+	a.stop(1)
+}
+
 // TestWindowsSoundLoopsARegion submits a looping sound's buffer with XAudio2's loop region at its LoopStart and LoopEnd, a LoopLength of 0 looping on to the buffer's end, and has a real voice take it: XAudio2 refuses a region outside the buffer, and the voice plays on past the buffer's length without going idle.
 func TestWindowsSoundLoopsARegion(t *testing.T) {
 	const frames = testAudioRate * 4 / 10
 	region := func(sound *winSound, start, end time.Duration) [3]uint32 {
 		var b xaBuffer
-		b.loop(sound, start, end)
+		b.region(sound, &driver.AudioRequest{Loop: true, LoopStart: start, LoopEnd: end})
 		return [3]uint32{binary.LittleEndian.Uint32(b.tail[8:]), binary.LittleEndian.Uint32(b.tail[12:]), binary.LittleEndian.Uint32(b.tail[16:])}
 	}
 	stereo := &winSound{format: soundFormat{channels: 2, rate: testAudioRate}, size: frames * 8}

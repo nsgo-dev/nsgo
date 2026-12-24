@@ -21,7 +21,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` đặt `Volume`, `Rate` và `Pan` cho mỗi lần phát. `FadeIn` nâng dần lần phát từ im lặng, để âm bắt đầu bằng một mẫu lớn, như vòng lặp bị cắt ở chỗ nối, không bị lách cách; thường là 5 đến 20 mili giây, và Android phát ngay ở âm lượng đã đặt. `Play` trả về handle để đổi hoặc dừng lần phát đó.
+- `audio.Voice` đặt `Volume`, `Rate` và `Pan` cho mỗi lần phát, còn `Offset` bắt đầu phát từ giữa âm thanh, chẳng hạn sau khoảng lặng đầu một hiệu ứng (Android phát từ đầu). `FadeIn` nâng dần lần phát từ im lặng, để âm bắt đầu bằng một mẫu lớn, như vòng lặp bị cắt ở chỗ nối, không bị lách cách; thường là 5 đến 20 mili giây, và Android phát ngay ở âm lượng đã đặt. `Play` trả về handle để đổi hoặc dừng lần phát đó.
 - `audio.NewPlayer` phát luồng âm thanh dài, với `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` và `SetMuted`.
 - WAV, AAC và MP3 phát trên nền tảng Apple, Windows, Android và web; Linux dùng GStreamer. `cx.Env().CanPlayAudio()` cho biết âm thanh có hoạt động không.
 - Trình duyệt chỉ phát sau khi người dùng nhấn gì đó: hãy nạp trước, rồi phát từ một lần nhấn.

@@ -1737,3 +1737,43 @@ func TestWrapPulseMainloopLockPinsOSThread(t *testing.T) {
 		panicLock(0x42)
 	}()
 }
+
+// TestLinuxAudioSoundStartsAtItsOffset queues playbacks of a 400 ms sound at their offsets in the mixer: one 150 ms in queues the 250 ms after it, a looping one over 100 to 300 ms that starts 350 ms in starts its first copy 150 ms in, inside its loop, and one at the end that does not loop queues nothing.
+func TestLinuxAudioSoundStartsAtItsOffset(t *testing.T) {
+	w, _ := audioTestWindow(t)
+	const total = 4 * soundRate / 10
+	pcm := make([]byte, total*soundFrameBytes)
+	queued := map[uint32]soundPlayback{}
+	opened := false
+	w.onLoop(t, func() {
+		mixer := soundMixerTo("fakesink sync=true")
+		if mixer == nil {
+			return
+		}
+		opened = true
+		defer mixer.close()
+		w.audio = &linuxAudio{root: w, sounds: map[uint32]*linuxSound{1: {owner: w, pcm: pcm}}, players: map[uint32]*linuxPlayer{}, mixer: mixer}
+		w.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 0, Rate: 1, Position: 150 * time.Millisecond})
+		w.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 2, Volume: 0, Rate: 1, Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond, Position: 350 * time.Millisecond})
+		w.audio.play(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 3, Volume: 0, Rate: 1, Position: 400 * time.Millisecond})
+		for _, p := range mixer.pending {
+			queued[p.playback] = p
+		}
+		for _, v := range mixer.voices {
+			queued[v.play.playback] = v.play
+		}
+		w.audio.mixer = nil
+	})
+	if !opened {
+		t.Fatal("the native mixer did not open its test output")
+	}
+	if p, ok := queued[1]; !ok || len(p.pcm) != (total-15*soundRate/100)*soundFrameBytes {
+		t.Errorf("the playback 150 ms in queued %d frames (%v), want the %d after its offset", len(p.pcm)/soundFrameBytes, ok, total-15*soundRate/100)
+	}
+	if p, ok := queued[2]; !ok || p.skip != 15*soundRate/100 || p.loopFrom != soundRate/10 || p.loopTo != 3*soundRate/10 {
+		t.Errorf("the looping playback 350 ms in starts at frame %d and loops %d to %d (%v), want %d, inside %d to %d", p.skip, p.loopFrom, p.loopTo, ok, 15*soundRate/100, soundRate/10, 3*soundRate/10)
+	}
+	if _, ok := queued[3]; ok {
+		t.Error("the playback at the end of its sound was queued")
+	}
+}

@@ -28,6 +28,8 @@ type SoundVoice struct {
 	Loop bool
 	// LoopStart and LoopEnd are the part of the sound a looping playback repeats, such as a looping effect up to the padding an AAC or MP3 encoder added after it: the first pass plays from the start to LoopEnd, and each after it from LoopStart. Zero repeats the whole sound; a LoopStart at or past its end loops from its start, and a LoopEnd at or before LoopStart or at or past its end loops at its end. Android's SoundPool cannot loop a part and repeats the whole sound.
 	LoopStart, LoopEnd time.Duration
+	// Offset is how far into the sound the playback starts, in the sound's own time whatever its Rate, such as a cue that skips the silence before its attack: a looping playback starts where its loop would be had it played that far from the start, so an Offset past LoopEnd starts inside the loop. Zero or less starts at the start, and a playback that does not loop and would start at or past the sound's end is already ended and plays nothing. Android's SoundPool cannot start inside a sound and plays it from its start.
+	Offset time.Duration
 	// Muted starts the playback at zero volume, which its Playback's SetVolume can raise.
 	Muted bool
 	// FadeIn ramps the playback linearly from silence to its volume over this long from its first sample, so a sound that starts on a loud sample does not click. Zero starts it at its volume; a negative time is zero and one longer than driver.MaxSoundFadeIn (5 seconds) is that. Its Playback's SetVolume changes the volume the ramp leads to.
@@ -1005,13 +1007,16 @@ func (b *soundBuffer) eventReload(e *driver.AudioEvent) {
 	}
 }
 
-// Play starts a playback of the sound, over those playing, within a frame: it is a command in the batch of the turn that calls it. It returns the playback, to change, stop or watch alone; one of a closed sound, or on a backend that cannot address playbacks, is already ended. A playback that cannot be heard, the device muted or one the backend drops at its limit, is no error.
+// Play starts a playback of the sound, over those playing, within a frame: it is a command in the batch of the turn that calls it. It returns the playback, to change, stop or watch alone; one of a closed sound, one that does not loop and starts at or past the sound's end (SoundVoice.Offset), or one on a backend that cannot address playbacks, is already ended. A playback that cannot be heard, the device muted or one the backend drops at its limit, is no error.
 func (s *Sound) Play(v SoundVoice) *Playback {
 	p := &Playback{}
 	if s == nil || s.closed {
 		return p
 	}
 	b := s.buffer
+	if !v.Loop && v.Offset > 0 && v.Offset >= b.duration {
+		return p
+	}
 	volume, rate, pan := soundVolume(v.Volume), soundRate(v.Rate), audioPan(v.Pan)
 	if v.Muted {
 		volume = 0
@@ -1024,7 +1029,7 @@ func (s *Sound) Play(v SoundVoice) *Playback {
 		}
 		b.playbacks[p.id] = p
 	}
-	req := driver.AudioRequest{Command: driver.AudioPlay, Playback: p.id, Volume: volume, Rate: rate, Pan: pan, StartAt: v.StartAt, Loop: v.Loop, LoopStart: v.LoopStart, LoopEnd: v.LoopEnd,
+	req := driver.AudioRequest{Command: driver.AudioPlay, Playback: p.id, Volume: volume, Rate: rate, Pan: pan, StartAt: v.StartAt, Loop: v.Loop, LoopStart: v.LoopStart, LoopEnd: v.LoopEnd, Position: max(0, v.Offset),
 		FadeIn: min(max(v.FadeIn, 0), driver.MaxSoundFadeIn), MaxPlaybacks: b.rt.audioState().limits.MaxPlaybacks, Restricted: b.key.restricted}
 	if b.evicted || b.reloading {
 		if b.evicted {

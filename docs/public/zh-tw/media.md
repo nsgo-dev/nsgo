@@ -21,7 +21,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` 設定每次播放的 `Volume`、`Rate` 和 `Pan`。`FadeIn` 讓這次播放從靜音漸入，開頭落在響亮取樣上的聲音（例如在接縫處剪開的循環）就不會爆音；通常取 5 到 20 毫秒，Android 會直接以設定的音量開始。`Play` 返回一個控制代碼，用來修改或停止這次播放。
+- `audio.Voice` 設定每次播放的 `Volume`、`Rate` 和 `Pan`，`Offset` 讓它從音效中途開始，例如跳過提示音開頭的靜音（Android 從頭播放）。`FadeIn` 讓這次播放從靜音漸入，開頭落在響亮取樣上的聲音（例如在接縫處剪開的循環）就不會爆音；通常取 5 到 20 毫秒，Android 會直接以設定的音量開始。`Play` 返回一個控制代碼，用來修改或停止這次播放。
 - `audio.NewPlayer` 流式播放長音訊，支援 `Play`、`Pause`、`Seek`、`SetVolume`、`SetRate` 和 `SetMuted`。
 - Apple 平台、Windows、Android 和 Web 能播放 WAV、AAC 和 MP3；Linux 使用 GStreamer。`cx.Env().CanPlayAudio()` 說明能否播放。
 - 瀏覽器要等使用者按下某處後才能出聲：先載入，再在按下時播放。

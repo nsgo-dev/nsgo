@@ -522,6 +522,11 @@ func (a *gameAudio) play(id uint32, r *driver.AudioRequest) {
 		a.playbackEnded(id, r.Playback)
 		return
 	}
+	loopStart, loopEnd, offset, ok := gamePlayRegion(sound.buffer, r)
+	if !ok {
+		a.playbackEnded(id, r.Playback)
+		return
+	}
 	if r.Restricted {
 		oldestPlaying, oldestPaused, n := -1, -1, 0
 		for i, v := range a.voices {
@@ -552,8 +557,8 @@ func (a *gameAudio) play(id uint32, r *driver.AudioRequest) {
 	voice := &gameVoice{
 		sound: id, playback: r.Playback, buffer: sound.buffer, source: source, gain: gain,
 		volume: r.Volume, rate: r.Rate, pan: r.Pan, loop: r.Loop, restricted: r.Restricted,
+		loopStart: loopStart, loopEnd: loopEnd, offset: offset,
 	}
-	voice.loopStart, voice.loopEnd = gameLoopRegion(sound.buffer, r.LoopStart, r.LoopEnd)
 	voice.setSource(source)
 	gain.Get("gain").Set("value", r.Volume)
 	// The ramp has a gain node of its own, so a volume change during it moves where it leads, as on the web.
@@ -591,14 +596,14 @@ func (a *gameAudio) play(id uint32, r *driver.AudioRequest) {
 		when := a.contextTime(r.StartAt)
 		voice.startedAt, voice.startAt, voice.clockPending = when, r.StartAt, a.clock.Pending()
 		voice.rampFade(when)
-		source.Call("start", when)
+		source.Call("start", when, offset)
 		if voice.clockPending {
 			a.watchClock()
 		}
 	} else {
 		voice.startedAt = now
 		voice.rampFade(now)
-		source.Call("start")
+		source.Call("start", 0, offset)
 	}
 }
 
@@ -691,14 +696,19 @@ func (a *gameAudio) outputLatency() time.Duration {
 	return audioTime(js.ValueOf(seconds))
 }
 
-// gameLoopRegion is the region of buffer a looping voice repeats, in seconds: from start to end as driver.AudioLoopFrames keeps them inside it.
-func gameLoopRegion(buffer js.Value, start, end time.Duration) (float64, float64) {
+// gamePlayRegion is where in buffer a playback of r plays, in seconds, as the web's playRegion says: the region a looping voice repeats and the offset it starts at, driver.AudioStartFrame's. ok is false for a playback that starts past the end of a buffer it does not loop.
+func gamePlayRegion(buffer js.Value, r *driver.AudioRequest) (loopStart, loopEnd, offset float64, ok bool) {
 	rate := buffer.Get("sampleRate").Float()
 	if !(rate > 0) {
-		return 0, buffer.Get("duration").Float()
+		return 0, buffer.Get("duration").Float(), 0, true
 	}
-	from, to := driver.AudioLoopFrames(start, end, buffer.Get("length").Int(), int(rate))
-	return float64(from) / rate, float64(to) / rate
+	total := buffer.Get("length").Int()
+	from, to := 0, total
+	if r.Loop {
+		from, to = driver.AudioLoopFrames(r.LoopStart, r.LoopEnd, total, int(rate))
+	}
+	start, ok := driver.AudioStartFrame(r.Position, r.Loop, from, to, total, int(rate))
+	return float64(from) / rate, float64(to) / rate, float64(start) / rate, ok
 }
 
 // setSource plays the voice's buffer on source, a new buffer source node, repeating its region when it loops; the region is set whole, as a loopStart with a loopEnd of 0 loops the whole buffer from 0.

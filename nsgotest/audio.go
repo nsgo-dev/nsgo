@@ -25,8 +25,9 @@ type Sound struct {
 
 // AudioPlayback is one play of a Sound in the headless audio model.
 type AudioPlayback struct {
-	// Volume, Rate and Pan are its current settings, Loop whether it repeats until stopped, from LoopStart once it reaches LoopEnd as the app asked them, and Paused whether it is suspended. Ended reports all ways it stopped. Restricted says a restricted scope's sound played it, which the platform holds to the restricted playbacks' share of the output's voices.
+	// Volume, Rate and Pan are its current settings, Offset how far into the sound it started and Loop whether it repeats until stopped, from LoopStart once it reaches LoopEnd, as the app asked them, and Paused whether it is suspended. Ended reports all ways it stopped. Restricted says a restricted scope's sound played it, which the platform holds to the restricted playbacks' share of the output's voices.
 	Volume, Rate, Pan  float32
+	Offset             time.Duration
 	Loop               bool
 	LoopStart, LoopEnd time.Duration
 	Paused             bool
@@ -111,7 +112,7 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 		s := a.Sounds[i]
 		switch r.Command {
 		case driver.AudioPlay:
-			s.Plays = append(s.Plays, core.SoundVoice{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, StartAt: r.StartAt, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd, FadeIn: r.FadeIn})
+			s.Plays = append(s.Plays, core.SoundVoice{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, StartAt: r.StartAt, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd, FadeIn: r.FadeIn, Offset: r.Position})
 			if r.Playback != 0 {
 				a.startPlayback(s, r)
 			}
@@ -217,6 +218,16 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 }
 
 func (a *App) startPlayback(s *Sound, r driver.AudioRequest) {
+	p := &AudioPlayback{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, Offset: r.Position, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd, Restricted: r.Restricted, id: r.Playback, sound: s, remaining: s.Duration, startAt: r.StartAt}
+	if !r.Loop && r.Position > 0 {
+		p.remaining -= r.Position
+	}
+	if !r.Loop && r.Position > 0 && p.remaining <= 0 {
+		// A playback that starts at or past the end of a sound it does not loop has nothing to play, and takes no other's voice.
+		s.Playbacks = append(s.Playbacks, p)
+		a.endPlayback(p)
+		return
+	}
 	limit := max(1, cmp.Or(r.MaxPlaybacks, driver.MaxSoundVoices))
 	for {
 		oldestPlaying, oldestPaused, active := -1, -1, 0
@@ -263,7 +274,6 @@ func (a *App) startPlayback(s *Sound, r driver.AudioRequest) {
 		a.endPlayback(a.audioPlaybacks[evict])
 		a.audioPlaybacks = slices.Delete(a.audioPlaybacks, evict, evict+1)
 	}
-	p := &AudioPlayback{Volume: r.Volume, Rate: r.Rate, Pan: r.Pan, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd, Restricted: r.Restricted, id: r.Playback, sound: s, remaining: s.Duration, startAt: r.StartAt}
 	s.Playbacks = append(s.Playbacks, p)
 	a.audioPlaybacks = append(a.audioPlaybacks, p)
 }

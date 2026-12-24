@@ -21,7 +21,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice`는 재생마다 `Volume`, `Rate`, `Pan`을 정합니다. `FadeIn`은 무음에서부터 올려서, 이음매에서 자른 루프처럼 큰 샘플로 시작하는 소리도 딸깍거리지 않습니다. 보통 5~20밀리초이며, Android는 처음부터 그 볼륨으로 재생합니다. `Play`는 그 재생을 바꾸거나 멈추는 핸들을 반환합니다.
+- `audio.Voice`는 재생마다 `Volume`, `Rate`, `Pan`을 정하고, `Offset`은 효과음 앞의 무음을 건너뛸 때처럼 소리 중간부터 재생을 시작합니다(Android는 처음부터 재생합니다). `FadeIn`은 무음에서부터 올려서, 이음매에서 자른 루프처럼 큰 샘플로 시작하는 소리도 딸깍거리지 않습니다. 보통 5~20밀리초이며, Android는 처음부터 그 볼륨으로 재생합니다. `Play`는 그 재생을 바꾸거나 멈추는 핸들을 반환합니다.
 - `audio.NewPlayer`는 긴 오디오를 스트리밍하며 `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate`, `SetMuted`가 있습니다.
 - Apple 플랫폼, Windows, Android, 웹은 WAV, AAC, MP3를 재생하고, Linux는 GStreamer를 씁니다. `cx.Env().CanPlayAudio()`로 재생 가능 여부를 압니다.
 - 브라우저는 사용자가 무언가를 누른 뒤에만 소리를 냅니다. 미리 불러 두고 누를 때 재생하세요.

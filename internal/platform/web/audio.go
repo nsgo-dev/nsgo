@@ -418,6 +418,11 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 		a.playbackEnded(id, r.Playback)
 		return
 	}
+	loopStart, loopEnd, offset, ok := playRegion(sound.buffer, r)
+	if !ok {
+		a.playbackEnded(id, r.Playback)
+		return
+	}
 	a.resumeOutput()
 	if !a.output.Truthy() {
 		a.playbackEnded(id, r.Playback)
@@ -454,8 +459,8 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 	voice := &webSoundVoice{
 		sound: id, playback: r.Playback, buffer: sound.buffer, source: source, gain: gain,
 		volume: r.Volume, rate: r.Rate, pan: r.Pan, loop: r.Loop, restricted: r.Restricted,
+		loopStart: loopStart, loopEnd: loopEnd, offset: offset,
 	}
-	voice.loopStart, voice.loopEnd = loopRegion(sound.buffer, r.LoopStart, r.LoopEnd)
 	voice.setSource(source)
 	gain.Get("gain").Set("value", r.Volume)
 	// The ramp has a gain node of its own, so a volume change during it moves where it leads, as the native backends' faded samples do.
@@ -491,14 +496,14 @@ func (a *webAudio) play(id uint32, r *driver.AudioRequest) {
 		when := a.contextTime(r.StartAt)
 		voice.startedAt, voice.startAt, voice.clockPending = when, r.StartAt, a.clock.Pending()
 		voice.rampFade(when)
-		source.Call("start", when)
+		source.Call("start", when, offset)
 		if voice.clockPending {
 			a.watchClock()
 		}
 	} else {
 		voice.startedAt = now
 		voice.rampFade(now)
-		source.Call("start")
+		source.Call("start", 0, offset)
 	}
 }
 
@@ -597,14 +602,19 @@ func (a *webAudio) outputLatency() time.Duration {
 	return time.Duration(seconds * float64(time.Second))
 }
 
-// loopRegion is the region of buffer a looping voice repeats, in seconds: from start to end as driver.AudioLoopFrames keeps them inside it.
-func loopRegion(buffer js.Value, start, end time.Duration) (float64, float64) {
+// playRegion is where in buffer a playback of r plays, in seconds: the region it repeats when it loops, from loopStart to loopEnd as driver.AudioLoopFrames keeps them inside it, and the offset it starts at, driver.AudioStartFrame's, which a looping source must start before loopEnd for its first pass to reach the loop. ok is false for a playback that starts past the end of a buffer it does not loop.
+func playRegion(buffer js.Value, r *driver.AudioRequest) (loopStart, loopEnd, offset float64, ok bool) {
 	rate := buffer.Get("sampleRate").Float()
 	if !(rate > 0) {
-		return 0, buffer.Get("duration").Float()
+		return 0, buffer.Get("duration").Float(), 0, true
 	}
-	from, to := driver.AudioLoopFrames(start, end, buffer.Get("length").Int(), int(rate))
-	return float64(from) / rate, float64(to) / rate
+	total := buffer.Get("length").Int()
+	from, to := 0, total
+	if r.Loop {
+		from, to = driver.AudioLoopFrames(r.LoopStart, r.LoopEnd, total, int(rate))
+	}
+	start, ok := driver.AudioStartFrame(r.Position, r.Loop, from, to, total, int(rate))
+	return float64(from) / rate, float64(to) / rate, float64(start) / rate, ok
 }
 
 // setSource plays the voice's buffer on source, a new AudioBufferSourceNode, repeating its region when it loops. The region is set whole, as a loopStart with a loopEnd of 0 would loop the whole buffer from 0.

@@ -1132,7 +1132,7 @@ func TestWebAudioSoundLoopsARegion(t *testing.T) {
 	}
 	buffer.Call("copyToChannel", samples, 0)
 	voice := &webSoundVoice{buffer: buffer, loop: true, rate: 1}
-	voice.loopStart, voice.loopEnd = loopRegion(buffer, loopStart, loopEnd)
+	voice.loopStart, voice.loopEnd, _, _ = playRegion(buffer, &driver.AudioRequest{Loop: true, LoopStart: loopStart, LoopEnd: loopEnd})
 	source := offline.Call("createBufferSource")
 	voice.setSource(source)
 	source.Call("connect", offline.Get("destination"))
@@ -1255,4 +1255,74 @@ func TestWebAudioSoundFadesIn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWebAudioSoundStartsAtItsOffset renders offline a buffer source started where playRegion puts a playback 150 ms into a sound of a 100 ms intro at one level and a 300 ms body at another: the output plays the body alone, for the 250 ms left of it. A looping playback past its loop's end starts inside the loop, and through the backend a playback at its offset keeps it while one past the end of its sound ends without a voice.
+func TestWebAudioSoundStartsAtItsOffset(t *testing.T) {
+	const rate = 8000
+	offline := js.Global().Get("OfflineAudioContext").New(1, rate*4/10, rate)
+	buffer := offline.Call("createBuffer", 1, rate*4/10, rate)
+	samples := js.Global().Get("Float32Array").New(rate * 4 / 10)
+	for i := range rate * 4 / 10 {
+		samples.SetIndex(i, 0.25)
+		if i < rate/10 {
+			samples.SetIndex(i, 0.5)
+		}
+	}
+	buffer.Call("copyToChannel", samples, 0)
+	_, _, offset, ok := playRegion(buffer, &driver.AudioRequest{Position: 150 * time.Millisecond})
+	if !ok || math.Abs(offset-0.15) > 1e-9 {
+		t.Fatalf("a playback 150 ms in starts at %v s (ok %v), want 0.15", offset, ok)
+	}
+	voice := &webSoundVoice{buffer: buffer, rate: 1}
+	source := offline.Call("createBufferSource")
+	voice.setSource(source)
+	source.Call("connect", offline.Get("destination"))
+	source.Call("start", 0, offset)
+	rendered, err := await(offline.Call("startRendering"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := rendered.Call("getChannelData", 0)
+	for i := range out.Length() {
+		level := math.Abs(out.Index(i).Float())
+		switch {
+		case i < rate/4-rate/100 && (level < 0.2 || level > 0.3):
+			t.Fatalf("the playback played level %v %v in, want the body's 0.25", level, time.Duration(i)*time.Second/rate)
+		case i > rate/4+rate/100 && level > 0.05:
+			t.Fatalf("the playback played level %v %v in, past the end of its sound", level, time.Duration(i)*time.Second/rate)
+		}
+	}
+	loopStart, loopEnd, offset, ok := playRegion(buffer, &driver.AudioRequest{Loop: true, LoopStart: 100 * time.Millisecond, LoopEnd: 300 * time.Millisecond, Position: 350 * time.Millisecond})
+	if !ok || math.Abs(loopStart-0.1) > 1e-9 || math.Abs(loopEnd-0.3) > 1e-9 || math.Abs(offset-0.15) > 1e-9 {
+		t.Fatalf("a looping playback 350 ms in over 0.1 to 0.3 s loops from %v to %v and starts at %v (ok %v), want 0.15 s in", loopStart, loopEnd, offset, ok)
+	}
+	if _, _, _, ok := playRegion(buffer, &driver.AudioRequest{Position: 400 * time.Millisecond}); ok {
+		t.Fatal("a playback at the end of its sound would play")
+	}
+
+	doc := js.Global().Get("document")
+	loaded := false
+	var ended []uint32
+	a := newWebAudio(doc, func(e driver.Event) {
+		switch ev := e.Data.(*driver.AudioEvent); ev.Phase {
+		case driver.AudioLoaded:
+			loaded = true
+		case driver.AudioPlaybackEnded:
+			ended = append(ended, ev.Playback)
+		}
+	}, false)
+	defer a.close()
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioLoad, Source: driver.ImageSource{Data: audioWAV(600 * time.Millisecond)},
+		MaxBytes: driver.MaxSoundBytes, MaxDuration: driver.MaxSoundDuration})
+	audioWait(t, "sound load", func() bool { return loaded })
+	pressAudio(t, doc, a, func() {
+		a.handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 0.1, Rate: 1, Position: 250 * time.Millisecond})
+		a.handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Playback: 2, Volume: 0.1, Rate: 1, Position: 700 * time.Millisecond})
+	})
+	audioWait(t, "the playback past the end to end", func() bool { return slices.Contains(ended, 2) })
+	if len(a.voices) != 1 || a.voices[0].playback != 1 || math.Abs(a.voices[0].offset-0.25) > 1e-3 {
+		t.Fatalf("voices %+v, want playback 1 alone, 0.25 s in", a.voices)
+	}
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioStop})
 }
