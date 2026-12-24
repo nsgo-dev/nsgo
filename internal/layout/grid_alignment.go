@@ -113,7 +113,7 @@ func gridAlignAndPositionItem(node Node, order uint32, gridArea Rect[float32], c
 
 	cbOpts := sizeSome(containingBlockSize)
 	sizeStyle := style.Size
-	styleSize := optsAddF(optsAspectRatio(sizeMaybeResolve(sizeStyle, cbOpts), aspectRatio), boxSizingAdjustment)
+	styleSize := optsAddF(resolveSize(sizeStyle, style.MinSize, style.MaxSize, cbOpts, aspectRatio), boxSizingAdjustment)
 	minSize := optsAspectRatio(optsMaxF(optsOr(optsAddF(sizeMaybeResolve(style.MinSize, cbOpts), boxSizingAdjustment),
 		sizeSome(paddingBorderSize)), paddingBorderSize), aspectRatio)
 	maxSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.MaxSize, cbOpts), aspectRatio), boxSizingAdjustment)

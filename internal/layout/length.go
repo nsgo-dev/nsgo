@@ -179,6 +179,16 @@ func sizeMaybeResolve(s Size[Length], basis Size[Opt]) Size[Opt] {
 	return Size[Opt]{s.Width.maybeResolve(basis.Width), s.Height.maybeResolve(basis.Height)}
 }
 
+// resolveSize resolves a preferred size against basis, an axis without one following the other through the aspect ratio. The ratio applies to the given axis as its own min and max clamp it, since CSS transfers the used size (https://www.w3.org/TR/css-sizing-4/#aspect-ratio-automatic). The given axis itself is returned unclamped, as a flex base size is.
+func resolveSize(size, minSize, maxSize Size[Length], basis Size[Opt], ratio Opt) Size[Opt] {
+	s := sizeMaybeResolve(size, basis)
+	if !ratio.Valid || s.Width.Valid == s.Height.Valid {
+		return s
+	}
+	used := optsAspectRatio(optsClamp(s, sizeMaybeResolve(minSize, basis), sizeMaybeResolve(maxSize, basis)), ratio)
+	return optsOr(s, used)
+}
+
 func sizeResolveOrZero(s Size[Length], basis Size[Opt]) Size[float32] {
 	return Size[float32]{s.Width.resolveOrZero(basis.Width), s.Height.resolveOrZero(basis.Height)}
 }

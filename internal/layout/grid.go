@@ -44,7 +44,7 @@ func computeGridLayout(n Node, in layoutInput) layoutOutput {
 	maxSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.MaxSize, parentSize), aspectRatio), boxSizingAdjustment)
 	var preferredSize Size[Opt]
 	if in.sizingMode == inherentSize {
-		preferredSize = optsAddF(optsAspectRatio(sizeMaybeResolve(style.Size, parentSize), aspectRatio),
+		preferredSize = optsAddF(resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio),
 			boxSizingAdjustment)
 	}
 

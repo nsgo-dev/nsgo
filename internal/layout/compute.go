@@ -128,7 +128,7 @@ func computeInFlowRootLayout(root Node, available Size[AvailableSpace], rootIsCa
 		minSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.MinSize, parentSize), aspectRatio), boxSizingAdjustment)
 		maxSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.MaxSize, parentSize), aspectRatio), boxSizingAdjustment)
 		clampedStyleSize := optsClamp(
-			optsAddF(optsAspectRatio(sizeMaybeResolve(style.Size, parentSize), aspectRatio), boxSizingAdjustment),
+			optsAddF(resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio), boxSizingAdjustment),
 			minSize, maxSize)
 
 		// If both min and max on an axis are set and max <= min then they

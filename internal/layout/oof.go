@@ -376,7 +376,7 @@ func layoutOofBox(candidate oofCandidate, areaSize Size[float32], areaOffset Poi
 
 	// Known dimensions from the size styles.
 	sizeStyle := cs.Size
-	styleSize := optsAddF(optsAspectRatio(sizeMaybeResolve(sizeStyle, areaOpts), aspectRatio), boxSizingAdjustment)
+	styleSize := optsAddF(resolveSize(sizeStyle, cs.MinSize, cs.MaxSize, areaOpts, aspectRatio), boxSizingAdjustment)
 	minSize := optsMaxF(optsOr(
 		optsAddF(optsAspectRatio(sizeMaybeResolve(cs.MinSize, areaOpts), aspectRatio), boxSizingAdjustment),
 		sizeSome(paddingBorderSum)), paddingBorderSum)

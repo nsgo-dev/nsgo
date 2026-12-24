@@ -112,7 +112,7 @@ func computeBlockLayout(n Node, in layoutInput, bctx *blockContext) layoutOutput
 	var clampedStyleSize Size[Opt]
 	if in.sizingMode == inherentSize {
 		clampedStyleSize = optsClamp(
-			optsAddF(optsAspectRatio(sizeMaybeResolve(style.Size, parentSize), aspectRatio), boxSizingAdjustment),
+			optsAddF(resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio), boxSizingAdjustment),
 			minSize, maxSize)
 	}
 
@@ -182,7 +182,7 @@ func computeBlockInner(n Node, in layoutInput, isRoot bool) layoutOutput {
 	if style.BoxSizing == ContentBox {
 		boxSizingAdjustment = paddingBorderSize
 	}
-	size := optsAddF(optsAspectRatio(sizeMaybeResolve(style.Size, parentSize), aspectRatio), boxSizingAdjustment)
+	size := optsAddF(resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio), boxSizingAdjustment)
 	minSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.MinSize, parentSize), aspectRatio), boxSizingAdjustment)
 	maxSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.MaxSize, parentSize), aspectRatio), boxSizingAdjustment)
 
@@ -502,7 +502,7 @@ func blockGenerateItems(n Node, innerSize Size[Opt]) []blockItem {
 			isCompressibleReplaced: cs.isCompressibleReplaced(),
 			isInSameBFC:            isInSameBFC,
 			sizeStyle:              cs.Size,
-			size: optsAddF(optsAspectRatio(sizeMaybeResolve(cs.Size, innerSize), aspectRatio),
+			size: optsAddF(resolveSize(cs.Size, cs.MinSize, cs.MaxSize, innerSize, aspectRatio),
 				boxSizingAdjustment),
 			minSize: optsAddF(optsAspectRatio(sizeMaybeResolve(cs.MinSize, innerSize), aspectRatio),
 				boxSizingAdjustment),

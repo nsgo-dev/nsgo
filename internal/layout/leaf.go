@@ -24,7 +24,7 @@ func computeLeafLayout(in layoutInput, style *Style, n Node) layoutOutput {
 		nodeSize = known
 	} else {
 		aspectRatio = style.AspectRatio
-		styleSize := optsAddF(optsAspectRatio(sizeMaybeResolve(style.Size, parentSize), aspectRatio), boxSizingAdjustment)
+		styleSize := optsAddF(resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio), boxSizingAdjustment)
 		nodeMinSize = optsAddF(optsAspectRatio(sizeMaybeResolve(style.MinSize, parentSize), aspectRatio), boxSizingAdjustment)
 		nodeMaxSize = optsAddF(sizeMaybeResolve(style.MaxSize, parentSize), boxSizingAdjustment)
 		nodeSize = optsOr(known, styleSize)

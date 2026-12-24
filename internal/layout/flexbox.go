@@ -140,7 +140,7 @@ func computeFlexboxLayout(n Node, in layoutInput) layoutOutput {
 	var clampedStyleSize Size[Opt]
 	if in.sizingMode == inherentSize {
 		clampedStyleSize = optsClamp(
-			optsAddF(optsAspectRatio(sizeMaybeResolve(style.Size, parentSize), aspectRatio), boxSizingAdjustment),
+			optsAddF(resolveSize(style.Size, style.MinSize, style.MaxSize, parentSize, aspectRatio), boxSizingAdjustment),
 			minSize, maxSize)
 	}
 
@@ -547,7 +547,7 @@ func flexGenerateItems(n Node, c *flexConstants, items []flexItem) []flexItem {
 			node:  child,
 			style: cs,
 			order: uint32(index),
-			size: optsAddF(optsAspectRatio(sizeMaybeResolve(cs.Size, percentBasis), aspectRatio),
+			size: optsAddF(resolveSize(cs.Size, cs.MinSize, cs.MaxSize, percentBasis, aspectRatio),
 				boxSizingAdjustment),
 			sizeStyle:     cs.Size,
 			minSize:       optsAddF(sizeMaybeResolve(cs.MinSize, percentBasis), boxSizingAdjustment),

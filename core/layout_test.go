@@ -594,6 +594,48 @@ func TestColumnFitsHeightAtItsItemsUsedWidth(t *testing.T) {
 	}
 }
 
+// TestAspectRatioFollowsTheClampedSize checks that a container measures a child of a definite size, a minimum or maximum on it and a ratio as large as it lays the child out, in every kind of container (#5957).
+func TestAspectRatioFollowsTheClampedSize(t *testing.T) {
+	containers := []struct {
+		name  string
+		style Style
+	}{
+		{"column", Style{AlignItems: AlignStart}},
+		{"row", Style{Direction: Row, AlignItems: AlignStart}},
+		{"block", Style{Display: DisplayBlock}},
+		{"grid", Style{Display: DisplayGrid, AlignItems: AlignStart, JustifyItems: AlignStart}},
+	}
+	for _, c := range []struct {
+		name  string
+		outer Direction
+		child Style
+		want  Size
+	}{
+		{"MaxWidth", Column, Style{Width: Pct(100), MaxWidth: Pt(420)}, Size{Width: 420, Height: 280}},
+		{"MinWidth", Column, Style{Width: Pt(100), MinWidth: Pt(300)}, Size{Width: 300, Height: 200}},
+		{"MaxHeight", Row, Style{Height: Pt(300), MaxHeight: Pt(90)}, Size{Width: 135, Height: 90}},
+		{"MinHeight", Row, Style{Height: Pt(60), MinHeight: Pt(120)}, Size{Width: 180, Height: 120}},
+	} {
+		for _, container := range containers {
+			t.Run(c.name+"/"+container.name, func(t *testing.T) {
+				c.child.AspectRatio = 1.5
+				h := newHost(t, Size{Width: 670, Height: 500}, func(*Scope) Node {
+					return View{Style: Style{Direction: c.outer, AlignItems: AlignStretch}, Children: []Node{
+						View{Style: container.style, Children: []Node{View{TestID: "child", Style: c.child}}},
+						View{TestID: "next", Style: Style{Width: Pt(10), Height: Pt(10)}},
+					}}
+				})
+				h.commit()
+				next := Bounds{Origin: Point{Y: c.want.Height}, Size: Size{Width: 10, Height: 10}}
+				if c.outer == Row {
+					next.Origin = Point{X: c.want.Width}
+				}
+				wantFrames(t, h, map[string]Bounds{"child": {Size: c.want}, "next": next})
+			})
+		}
+	}
+}
+
 // TestATextShrinksInARowWithFlexShrink is the Sizes section of layout.md (#308): a growing text in a row shrinks below its one-line width and wraps by default, an unset minimum being 0 already. With FlexShrink: NoShrink it keeps its one-line width and overflows; AutoMinimum stops it at its widest word, as CSS's automatic minimum does.
 func TestATextShrinksInARowWithFlexShrink(t *testing.T) {
 	for _, c := range []struct {
