@@ -26,6 +26,9 @@ var (
 	gtkWidgetUnrealize, gtkWidgetMap         func(uintptr)
 	gtkWidgetActionSetEnabled                func(uintptr, *byte, int32)
 	gdkSurfaceGetWidth, gdkSurfaceGetHeight  func(uintptr) int32
+	gtkWidgetGetAllocatedWidth               func(uintptr) int32
+	gtkWidgetGetAllocatedHeight              func(uintptr) int32
+	gtkWidgetGetSizeRequest                  func(uintptr, *int32, *int32)
 	gtkWindowGetModal, gtkWindowGetResizable func(uintptr) int32
 	gdkToplevelGetCapabilities               func(uintptr) uint32 // GTK 4.20+, optional
 	bindWindowLimits                         = sync.OnceFunc(func() {
@@ -41,6 +44,9 @@ var (
 		if symbol, err := purego.Dlsym(gtkLib, "gdk_toplevel_get_capabilities"); err == nil {
 			purego.RegisterFunc(&gdkToplevelGetCapabilities, symbol)
 		}
+		purego.RegisterLibFunc(&gtkWidgetGetAllocatedWidth, gtkLib, "gtk_widget_get_allocated_width")
+		purego.RegisterLibFunc(&gtkWidgetGetAllocatedHeight, gtkLib, "gtk_widget_get_allocated_height")
+		purego.RegisterLibFunc(&gtkWidgetGetSizeRequest, gtkLib, "gtk_widget_get_size_request")
 		purego.RegisterLibFunc(&gdkSurfaceGetWidth, gtkLib, "gdk_surface_get_width")
 		purego.RegisterLibFunc(&gdkSurfaceGetHeight, gtkLib, "gdk_surface_get_height")
 	})
@@ -78,6 +84,43 @@ func decorationLayout(layout string, c driver.WindowConstraints) string {
 		sides[i] = strings.Join(keep, ",")
 	}
 	return strings.Join(sides, ":")
+}
+
+// minimumSize measures the least size widget takes.
+func minimumSize(widget uintptr) driver.Size {
+	var width, height int32
+	gtkWidgetMeasure(widget, gtkOrientationH, -1, &width, nil, nil, nil)
+	gtkWidgetMeasure(widget, gtkOrientationV, width, &height, nil, nil, nil)
+	return driver.Size{Width: driver.Points(width), Height: driver.Points(height)}
+}
+
+// frameChrome returns what GTK's title bar, border and the menu bar add to the content's size in the window's (gtk_window_set_default_size). Before the first layout it is what their smallest sizes differ by.
+func (w *window) frameChrome() (width, height int32) {
+	bindWindowLimits()
+	contentWidth, contentHeight := gtkWidgetGetWidth(w.surface), gtkWidgetGetHeight(w.surface)
+	if contentWidth <= 0 || contentHeight <= 0 {
+		window, content := minimumSize(w.win), minimumSize(w.surface)
+		return int32(max(window.Width-content.Width, 0)), int32(max(window.Height-content.Height, 0))
+	}
+	return max(gtkWidgetGetAllocatedWidth(w.win)-contentWidth, 0), max(gtkWidgetGetAllocatedHeight(w.win)-contentHeight, 0)
+}
+
+// restoredContent returns the content's size while the window is neither maximized, full screen nor tiled: what a fixed window's content asks for, and what GTK keeps in the default size of one that resizes.
+func (w *window) restoredContent() driver.Size {
+	bindWindowLimits()
+	size := driver.Size{Width: w.lastWidth, Height: w.lastHeight}
+	var width, height int32
+	if gtkWindowGetResizable(w.win) == 0 {
+		gtkWidgetGetSizeRequest(w.surface, &width, &height)
+	} else if gtkWidgetGetWidth(w.surface) > 0 {
+		chromeWidth, chromeHeight := w.frameChrome()
+		gtkWindowGetDefaultSize(w.win, &width, &height)
+		width, height = width-chromeWidth, height-chromeHeight
+	}
+	if width > 0 && height > 0 {
+		size = driver.Size{Width: driver.Points(width), Height: driver.Points(height)}
+	}
+	return size
 }
 
 func (w *window) updateWindowLimits() {

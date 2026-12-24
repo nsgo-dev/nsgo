@@ -939,6 +939,12 @@ func (w *window) setFrame(f driver.WindowFrame) {
 	if f.Height > 0 {
 		height = int32(f.Height)
 	}
+	if c := w.chrome.constraints; windowFixedSize(c) {
+		// A fixed window is as large as its content asks for.
+		chromeWidth, chromeHeight := w.frameChrome()
+		size := c.Clamp(driver.Size{Width: driver.Points(max(width-chromeWidth, 1)), Height: driver.Points(max(height-chromeHeight, 1))})
+		gtkWidgetSetSizeRequest(w.surface, int32(size.Width), int32(size.Height))
+	}
 	position, placed := w.framePosition()
 	if f.Move {
 		position, placed = driver.Point{X: f.X, Y: f.Y}, w.canPlace()
@@ -1003,8 +1009,12 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 		return
 	}
 	w.chrome.constraints = c
-	size := c.Clamp(driver.Size{Width: w.lastWidth, Height: w.lastHeight})
-	gtkWindowSetDefaultSize(w.win, int32(size.Width), int32(size.Height))
+	size := c.Clamp(w.restoredContent())
+	w.updateWindowLimits()
+	// The content asks for its whole size first, to measure the window around it: the limits may have given it a header.
+	gtkWidgetSetSizeRequest(w.surface, int32(size.Width), int32(size.Height))
+	around := minimumSize(w.win)
+	gtkWindowSetDefaultSize(w.win, int32(around.Width), int32(around.Height))
 	fixed := windowFixedSize(c)
 	request := func(p driver.Points) int32 {
 		if p > 0 {
@@ -1012,13 +1022,12 @@ func (w *window) setConstraints(c driver.WindowConstraints) {
 		}
 		return -1 // no minimum
 	}
-	if fixed {
-		gtkWidgetSetSizeRequest(w.surface, int32(size.Width), int32(size.Height))
-	} else {
+	if !fixed {
 		gtkWidgetSetSizeRequest(w.surface, request(c.MinWidth), request(c.MinHeight))
 	}
 	gtkWindowSetResizable(w.win, boolInt(!fixed))
-	w.updateWindowLimits()
+	w.updateDecorationLayout()
+	w.applyMaximumHints()
 	w.updatePointerCursor()
 	if w.captionButtons() {
 		w.snapCaptionFade(time.Now(), w.currentCaptionLook())
