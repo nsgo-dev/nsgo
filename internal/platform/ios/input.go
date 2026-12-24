@@ -1060,6 +1060,10 @@ func (v *view) configure(c *driver.InputConfig) {
 		correction = 1
 	}
 	f.Send(sel("setAutocorrectionType:"), correction)
+	// Smart quotes and dashes, and the spaces around a word cut or pasted, change text whatever the autocorrection. Their types number default and no as its do.
+	f.Send(sel("setSmartQuotesType:"), correction)
+	f.Send(sel("setSmartDashesType:"), correction)
+	f.Send(sel("setSmartInsertDeleteType:"), correction)
 	f.Send(sel("setSpellCheckingType:"), inputSpellCheckingType(*c))
 	f.Send(sel("setKeyboardAppearance:"), int(c.KeyboardAppearance))
 	var contentType objc.ID

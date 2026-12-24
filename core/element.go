@@ -582,7 +582,7 @@ type Input struct {
 	ReturnKeyType  ReturnKeyType
 	SubmitBehavior SubmitBehavior
 	AutoCapitalize AutoCapitalize
-	// NoAutoCorrect turns the system's autocorrection off.
+	// NoAutoCorrect turns the system's autocorrection off, with the smart quotes, smart dashes and text replacement of macOS and iOS: set it on a field for code, names or addresses, which must stay as typed.
 	NoAutoCorrect bool
 	// AutoComplete says what the field holds, for the system's autofill.
 	AutoComplete AutoComplete

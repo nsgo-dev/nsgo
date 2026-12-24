@@ -366,6 +366,47 @@ func TestReadonlyInputSelects(t *testing.T) {
 	})
 }
 
+// TestNoAutoCorrectKeepsWhatIsTyped has a field with NoAutoCorrect replace neither quotes, dashes nor shortcuts, and one without it follow the user's settings, also in the editor the two share.
+func TestNoAutoCorrectKeepsWhatIsTyped(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		checker := objc.ID(apple.Class("NSSpellChecker"))
+		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 400, 100), uint(0), uint(2), false)
+		window.Send(sel("setReleasedWhenClosed:"), false)
+		defer window.Send(selRelease)
+		for _, multiline := range []bool{false, true} {
+			s := &surface{views: make([]*view, 3), animator: driver.NewAnimator(func(driver.Event) {})}
+			plain, code := s.create(driver.KindInput, 1), s.create(driver.KindInput, 2)
+			for _, v := range []*view{plain, code} {
+				s.views[v.id] = v
+				window.Send(sel("contentView")).Send(selAddSubview, v.native)
+				v.native.Send(selSetFrame, apple.Rect(0, 0, 300, 60))
+				v.configure(&driver.InputConfig{Multiline: multiline, NoAutoCorrect: v == code, Content: driver.Bounds{Size: driver.Size{Width: 300, Height: 60}}})
+			}
+			check := func(v *view, when string) {
+				v.input.focus()
+				e := v.input.editor()
+				if e == 0 {
+					t.Fatalf("multiline %v, %s: no editor while focused", multiline, when)
+				}
+				for _, name := range substitutions {
+					want := v == plain && (multiline || name == textReplacement) && objc.Send[bool](checker, sel("isAutomatic"+name+"Enabled"))
+					if got := objc.Send[bool](e, sel("isAutomatic"+name+"Enabled")); got != want {
+						t.Errorf("multiline %v, %s: %s = %v, want %v", multiline, when, name, got, want)
+					}
+				}
+			}
+			check(plain, "without NoAutoCorrect")
+			check(code, "with NoAutoCorrect")
+			check(plain, "without it again")
+			window.Send(sel("makeFirstResponder:"), objc.ID(0))
+			s.delete(plain, false)
+			s.delete(code, false)
+		}
+	})
+}
+
 // TestReadonlySingleLineInputFocus checks that a single-line input that is
 // already read-only still takes keyboard focus, including the empty 1pt-wide
 // sink an editor places at its caret. Its field editor stays non-editable and
