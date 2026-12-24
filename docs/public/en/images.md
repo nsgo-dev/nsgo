@@ -68,7 +68,7 @@ core.Image{ResizeMode: core.Contain, SourceFunc: func() core.ImageSource {
 
 ## Compressed textures
 
-`core.ImageSource.Compressed` carries a block-compressed texture (`BC1`, `BC3`, `BC7`, `ETC2` RGB8/RGBA8 linear and sRGB, or `ASTC` 4×4 linear and sRGB) with optional mip levels, and `ImageSource.Data` or `URI` also recognizes Khronos KTX 2.0 (`.ktx2`) containers with uncompressed or zlib-compressed payloads:
+`core.ImageSource.Compressed` carries a block-compressed texture (`BC1`, `BC3`, `BC6H` unsigned and signed HDR, `BC7`, `ETC2` RGB8/RGBA8 linear and sRGB, or `ASTC` 4×4 linear and sRGB) with optional mip levels, and `ImageSource.Data` or `URI` also recognizes Khronos KTX 2.0 (`.ktx2`) containers with uncompressed or zlib-compressed payloads:
 
 ```go
 atlas := core.ImageSource{
@@ -82,7 +82,7 @@ atlas := core.ImageSource{
 ```
 
 - `core.Image`, `core.Canvas` (`DrawImage*`, `DrawTintedImage*`, `DrawAtlas`, `DrawVertices`), `core.Shader` and `gpu.Device.CreateTextureFromImage` accept compressed sources like any other image.
-- Backends whose GPU supports the format upload the blocks natively (Metal on Apple targets, OpenGL ES 3.0 on Android, WebGL 2 for shaders and shaded canvas ops on the web), avoiding a full RGBA expansion in memory; unsupported formats and CPU-drawn backends decode level 0 to RGBA once and cache it.
+- Backends whose GPU supports the format upload the blocks natively (Metal on Apple targets, OpenGL ES 3.0 on Android, WebGL 2 for shaders and shaded canvas ops on the web), avoiding a full RGBA expansion in memory; unsupported formats and CPU-drawn backends decode level 0 to RGBA once and cache it, clamping `BC6H` to [0, 1], which `gpu.Device.CreateTextureFromImage` refuses with `ErrUnsupported` unless its descriptor asks for `FormatRGBA8Unorm`.
 - `cx.ImageSize` answers a `Compressed` source immediately from its dimensions, and `cx.KeepImage` pins it in the backend's image caches.
 
 ## Capture a view

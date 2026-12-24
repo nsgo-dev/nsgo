@@ -19,6 +19,8 @@ func TestCompressedFormatMetadata(t *testing.T) {
 		{CompressedBC1RGBAUnormSRGB, GPUFormatBC1RGBAUnormSRGB, true, 8, 16},
 		{CompressedBC3RGBAUnorm, GPUFormatBC3RGBAUnorm, false, 16, 32},
 		{CompressedBC3RGBAUnormSRGB, GPUFormatBC3RGBAUnormSRGB, true, 16, 32},
+		{CompressedBC6HRGBUfloat, GPUFormatBC6HRGBUfloat, false, 16, 32},
+		{CompressedBC6HRGBFloat, GPUFormatBC6HRGBFloat, false, 16, 32},
 		{CompressedBC7RGBAUnorm, GPUFormatBC7RGBAUnorm, false, 16, 32},
 		{CompressedBC7RGBAUnormSRGB, GPUFormatBC7RGBAUnormSRGB, true, 16, 32},
 		{CompressedETC2RGB8Unorm, GPUFormatETC2RGB8Unorm, false, 8, 16},
@@ -174,6 +176,7 @@ func TestKTX2RoundTripMipmapsAndZlib(t *testing.T) {
 	for _, fm := range []CompressedFormat{
 		CompressedBC1RGBAUnorm, CompressedBC1RGBAUnormSRGB,
 		CompressedBC3RGBAUnorm, CompressedBC3RGBAUnormSRGB,
+		CompressedBC6HRGBUfloat, CompressedBC6HRGBFloat,
 		CompressedBC7RGBAUnorm, CompressedBC7RGBAUnormSRGB,
 		CompressedETC2RGB8Unorm, CompressedETC2RGB8UnormSRGB,
 		CompressedETC2RGBA8Unorm, CompressedETC2RGBA8UnormSRGB,
@@ -233,5 +236,71 @@ func TestKTX2RoundTripMipmapsAndZlib(t *testing.T) {
 	binary.LittleEndian.PutUint32(badFmt[12:16], 0) // VK_FORMAT_UNDEFINED
 	if _, err := ParseKTX2(badFmt); err == nil {
 		t.Error("expected error for VK_FORMAT_UNDEFINED")
+	}
+}
+
+// A KTX2 file of VK_FORMAT_BC6H_UFLOAT_BLOCK (143) or VK_FORMAT_BC6H_SFLOAT_BLOCK (144), laid out as toktx writes it with its mip levels smallest first, parses to the BC6H format with each level's size and blocks (#5911).
+func TestParseKTX2BC6H(t *testing.T) {
+	for _, tc := range []struct {
+		vk   uint32
+		want CompressedFormat
+	}{
+		{143, CompressedBC6HRGBUfloat},
+		{144, CompressedBC6HRGBFloat},
+	} {
+		t.Run(tc.want.String(), func(t *testing.T) {
+			// 6x6 with two levels: 2x2 blocks of 16 bytes at level 0 and one block for the 3x3 level 1.
+			level0 := make([]byte, 4*16)
+			for i := range level0 {
+				level0[i] = byte(i + 1)
+			}
+			level1 := bytes.Repeat([]byte{0xC6}, 16)
+			const levels = 2
+			level1Off := (ktx2HeaderSize + levels*ktx2LevelEntry + 15) &^ 15
+			level0Off := level1Off + len(level1)
+			data := make([]byte, level0Off+len(level0))
+			copy(data, ktx2Identifier[:])
+			binary.LittleEndian.PutUint32(data[12:], tc.vk)
+			binary.LittleEndian.PutUint32(data[16:], 1) // typeSize
+			binary.LittleEndian.PutUint32(data[20:], 6)
+			binary.LittleEndian.PutUint32(data[24:], 6)
+			binary.LittleEndian.PutUint32(data[36:], 1) // faceCount
+			binary.LittleEndian.PutUint32(data[40:], levels)
+			for i, lv := range []struct {
+				off  int
+				data []byte
+			}{{level0Off, level0}, {level1Off, level1}} {
+				ent := ktx2HeaderSize + i*ktx2LevelEntry
+				binary.LittleEndian.PutUint64(data[ent:], uint64(lv.off))
+				binary.LittleEndian.PutUint64(data[ent+8:], uint64(len(lv.data)))
+				binary.LittleEndian.PutUint64(data[ent+16:], uint64(len(lv.data)))
+				copy(data[lv.off:], lv.data)
+			}
+
+			got, err := ParseKTX2(data)
+			if err != nil {
+				t.Fatalf("ParseKTX2: %v", err)
+			}
+			if got.Format != tc.want || got.Width != 6 || got.Height != 6 || got.LevelCount() != levels {
+				t.Fatalf("ParseKTX2 = %s %dx%d with %d levels, want %s 6x6 with %d", got.Format, got.Width, got.Height, got.LevelCount(), tc.want, levels)
+			}
+			for i, want := range []struct {
+				w, h uint32
+				data []byte
+			}{{6, 6, level0}, {3, 3, level1}} {
+				lv, ok := got.Level(i)
+				if !ok || lv.Width != want.w || lv.Height != want.h || !bytes.Equal(lv.Data, want.data) {
+					t.Fatalf("level %d = %dx%d ok %v, want %dx%d and its blocks", i, lv.Width, lv.Height, ok, want.w, want.h)
+				}
+			}
+
+			out, err := EncodeKTX2(got)
+			if err != nil {
+				t.Fatalf("EncodeKTX2: %v", err)
+			}
+			if vk := binary.LittleEndian.Uint32(out[12:]); vk != tc.vk {
+				t.Fatalf("EncodeKTX2 wrote VkFormat %d, want %d", vk, tc.vk)
+			}
+		})
 	}
 }

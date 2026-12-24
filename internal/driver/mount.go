@@ -1889,7 +1889,7 @@ type ImageSource struct {
 	// cross-origin redirects.
 	Headers map[string]string
 	Data    []byte
-	// Compressed, when set, holds a GPU block-compressed 2D texture (BC1/BC3/BC7, ETC2, or ASTC 4x4). Backends that draw images on the GPU upload it natively when the device supports Format; other backends and devices without Format decode level 0 to premultiplied RGBA once and cache it.
+	// Compressed, when set, holds a GPU block-compressed 2D texture (BC1/BC3/BC6H/BC7, ETC2, or ASTC 4x4). Backends that draw images on the GPU upload it natively when the device supports Format; other backends and devices without Format decode level 0 to premultiplied RGBA once and cache it.
 	Compressed *CompressedImage
 	// Pixels, when set, is the image itself, premultiplied as image.RGBA is: nothing loads or decodes, and the view fires no load events and fades nothing in. The core copies it when the commit that carries a new Pixels or Version runs, so the app may write the next frame into the same buffer from then on, from its next RequestAnimationFrame callback for one. Without Size it measures its pixels in points. An Image's Source, a canvas's images and a Shader's Images take pixels; a Placeholder, which shows while a source loads, ignores them.
 	Pixels *image.RGBA

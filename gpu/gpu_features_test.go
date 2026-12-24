@@ -851,7 +851,29 @@ var bc6hBlocks = []struct {
 	{gpu.FormatBC6HRGBFloat, "2220e432f2fb95247bc93e1997a9b37f", "dd0a373a21bb dd0a373a21bb dd01373e21d9 dd25372d215c dcf037472216 dd2e3728213d dd01373e21d9 dd25372d215c dd4d36ea213d dd1d3731217a dd25372d215c dcf9374321f8 dddc372c21da dea2378522b1 dd2e3728213d dd0a373a21bb"},
 }
 
-// A BC6H texture written with WriteTexture samples the HDR halves its blocks encode, above 1 and below 0, on the software GPU and the host's hardware one (#5636).
+// bc6hKTX2 wraps one 4x4 BC6H block in a KTX2 file of VK_FORMAT_BC6H_UFLOAT_BLOCK (143) or VK_FORMAT_BC6H_SFLOAT_BLOCK (144).
+func bc6hKTX2(format gpu.TextureFormat, block []byte) []byte {
+	vk := uint32(143)
+	if format == gpu.FormatBC6HRGBFloat {
+		vk = 144
+	}
+	const dataOff = 112 // 80-byte header and one 24-byte level entry, aligned to 16
+	data := make([]byte, dataOff+len(block))
+	copy(data, []byte{0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'})
+	binary.LittleEndian.PutUint32(data[12:], vk)
+	binary.LittleEndian.PutUint32(data[16:], 1) // typeSize
+	binary.LittleEndian.PutUint32(data[20:], 4)
+	binary.LittleEndian.PutUint32(data[24:], 4)
+	binary.LittleEndian.PutUint32(data[36:], 1) // faceCount
+	binary.LittleEndian.PutUint32(data[40:], 1) // levelCount
+	binary.LittleEndian.PutUint64(data[80:], dataOff)
+	binary.LittleEndian.PutUint64(data[88:], uint64(len(block)))
+	binary.LittleEndian.PutUint64(data[96:], uint64(len(block)))
+	copy(data[dataOff:], block)
+	return data
+}
+
+// A BC6H texture written with WriteTexture, or loaded from a KTX2 file through CreateTextureFromImage (#5911), samples the HDR halves its blocks encode, above 1 and below 0, on the software GPU and the host's hardware one (#5636).
 func TestBC6HTextureSamplesHDR(t *testing.T) {
 	mod := gpu.MustCompileWGSL(`
 @group(0) @binding(0) var tex: texture_2d<f32>;
@@ -865,77 +887,120 @@ func TestBC6HTextureSamplesHDR(t *testing.T) {
 }
 `)
 	for _, bc := range bc6hBlocks {
-		t.Run(bc.format.String(), func(t *testing.T) {
-			block, err := hex.DecodeString(bc.block)
-			if err != nil {
-				t.Fatal(err)
+		for _, viaKTX2 := range []bool{false, true} {
+			name := bc.format.String()
+			if viaKTX2 {
+				name += "/KTX2"
 			}
-			want := strings.Fields(bc.texels)
-			forEachComputeTarget(t, 4, 4, func(t *testing.T, ct computeTarget) {
-				dev := ct.dev
-				if !dev.SupportsCompressedFormat(bc.format) {
-					t.Skipf("%s does not support %s", ct.name, bc.format)
-				}
-				tex, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 4, Height: 4, Format: bc.format, Usage: gpu.TextureSampled | gpu.TextureCopyDst})
+			t.Run(name, func(t *testing.T) {
+				block, err := hex.DecodeString(bc.block)
 				if err != nil {
-					t.Fatalf("CreateTexture: %v", err)
+					t.Fatal(err)
 				}
-				defer tex.Close()
-				dev.WriteTexture(tex, gpu.TextureCopy{Texture: tex}, block, gpu.DataLayout{})
-				target, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 4, Height: 4, Format: gpu.FormatRGBA16Float, Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc})
-				if err != nil {
-					t.Fatalf("CreateTexture target: %v", err)
-				}
-				defer target.Close()
-				samp, err := dev.CreateSampler(nil, gpu.SamplerDesc{MinFilter: gpu.FilterNearest, MagFilter: gpu.FilterNearest, AddressU: gpu.AddressClampToEdge, AddressV: gpu.AddressClampToEdge})
-				if err != nil {
-					t.Fatalf("CreateSampler: %v", err)
-				}
-				layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
-					{Binding: 0, Visibility: gpu.StageFragment, Type: gpu.BindingTexture},
-					{Binding: 1, Visibility: gpu.StageFragment, Type: gpu.BindingSampler},
-				})
-				if err != nil {
-					t.Fatalf("CreateBindGroupLayout: %v", err)
-				}
-				group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{{Binding: 0, Texture: tex}, {Binding: 1, Sampler: samp}})
-				if err != nil {
-					t.Fatalf("CreateBindGroup: %v", err)
-				}
-				pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
-					Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs"},
-					Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs"},
-					Layouts:  []*gpu.BindGroupLayout{layout},
-					Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA16Float}},
-				})
-				if err != nil {
-					t.Fatalf("CreatePipeline: %v", err)
-				}
-				defer pipe.Close()
-				enc := dev.BeginEncoder()
-				pass := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{Texture: target, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}}})
-				pass.SetPipeline(pipe)
-				pass.SetBindGroup(0, group)
-				pass.Draw(3, 0)
-				pass.End()
-				ct.submit(t, enc)
-				var (
-					px      []byte
-					readErr error
-				)
-				dev.ReadTexture(target, gpu.TextureRegion{}, func(b []byte, err error) { px, readErr = b, err })
-				ct.wait()
-				if readErr != nil || len(px) != 4*4*8 {
-					t.Fatalf("%s ReadTexture: %d bytes, %v", ct.name, len(px), readErr)
-				}
-				for i := range 16 {
-					p := px[i*8:]
-					got := fmt.Sprintf("%04x%04x%04x", binary.LittleEndian.Uint16(p), binary.LittleEndian.Uint16(p[2:]), binary.LittleEndian.Uint16(p[4:]))
-					if got != want[i] || binary.LittleEndian.Uint16(p[6:]) != 0x3c00 {
-						t.Fatalf("%s texel %d = %s alpha %04x, want %s alpha 3c00", ct.name, i, got, binary.LittleEndian.Uint16(p[6:]), want[i])
+				want := strings.Fields(bc.texels)
+				forEachComputeTarget(t, 4, 4, func(t *testing.T, ct computeTarget) {
+					dev := ct.dev
+					if !dev.SupportsCompressedFormat(bc.format) {
+						t.Skipf("%s does not support %s", ct.name, bc.format)
 					}
-				}
+					var tex *gpu.Texture
+					if viaKTX2 {
+						tex, err = dev.CreateTextureFromImage(nil, core.ImageSource{Data: bc6hKTX2(bc.format, block)}, gpu.TextureDesc{})
+						if err != nil {
+							t.Fatalf("CreateTextureFromImage(KTX2): %v", err)
+						}
+						if d := tex.Desc(); d.Format != bc.format || d.Width != 4 || d.Height != 4 || d.MipLevels != 1 {
+							t.Fatalf("KTX2 texture = %s %dx%d mips=%d, want %s 4x4 mips=1", d.Format, d.Width, d.Height, d.MipLevels, bc.format)
+						}
+					} else {
+						tex, err = dev.CreateTexture(nil, gpu.TextureDesc{Width: 4, Height: 4, Format: bc.format, Usage: gpu.TextureSampled | gpu.TextureCopyDst})
+						if err != nil {
+							t.Fatalf("CreateTexture: %v", err)
+						}
+						dev.WriteTexture(tex, gpu.TextureCopy{Texture: tex}, block, gpu.DataLayout{})
+					}
+					defer tex.Close()
+					target, err := dev.CreateTexture(nil, gpu.TextureDesc{Width: 4, Height: 4, Format: gpu.FormatRGBA16Float, Usage: gpu.TextureRenderAttachment | gpu.TextureCopySrc})
+					if err != nil {
+						t.Fatalf("CreateTexture target: %v", err)
+					}
+					defer target.Close()
+					samp, err := dev.CreateSampler(nil, gpu.SamplerDesc{MinFilter: gpu.FilterNearest, MagFilter: gpu.FilterNearest, AddressU: gpu.AddressClampToEdge, AddressV: gpu.AddressClampToEdge})
+					if err != nil {
+						t.Fatalf("CreateSampler: %v", err)
+					}
+					layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
+						{Binding: 0, Visibility: gpu.StageFragment, Type: gpu.BindingTexture},
+						{Binding: 1, Visibility: gpu.StageFragment, Type: gpu.BindingSampler},
+					})
+					if err != nil {
+						t.Fatalf("CreateBindGroupLayout: %v", err)
+					}
+					group, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{{Binding: 0, Texture: tex}, {Binding: 1, Sampler: samp}})
+					if err != nil {
+						t.Fatalf("CreateBindGroup: %v", err)
+					}
+					pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
+						Vertex:   gpu.ShaderStage{Module: mod, EntryPoint: "vs"},
+						Fragment: gpu.ShaderStage{Module: mod, EntryPoint: "fs"},
+						Layouts:  []*gpu.BindGroupLayout{layout},
+						Targets:  []gpu.ColorTargetState{{Format: gpu.FormatRGBA16Float}},
+					})
+					if err != nil {
+						t.Fatalf("CreatePipeline: %v", err)
+					}
+					defer pipe.Close()
+					enc := dev.BeginEncoder()
+					pass := enc.BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.ColorAttachment{{Texture: target, LoadOp: gpu.LoadClear, StoreOp: gpu.StoreStore}}})
+					pass.SetPipeline(pipe)
+					pass.SetBindGroup(0, group)
+					pass.Draw(3, 0)
+					pass.End()
+					ct.submit(t, enc)
+					var (
+						px      []byte
+						readErr error
+					)
+					dev.ReadTexture(target, gpu.TextureRegion{}, func(b []byte, err error) { px, readErr = b, err })
+					ct.wait()
+					if readErr != nil || len(px) != 4*4*8 {
+						t.Fatalf("%s ReadTexture: %d bytes, %v", ct.name, len(px), readErr)
+					}
+					for i := range 16 {
+						p := px[i*8:]
+						got := fmt.Sprintf("%04x%04x%04x", binary.LittleEndian.Uint16(p), binary.LittleEndian.Uint16(p[2:]), binary.LittleEndian.Uint16(p[4:]))
+						if got != want[i] || binary.LittleEndian.Uint16(p[6:]) != 0x3c00 {
+							t.Fatalf("%s texel %d = %s alpha %04x, want %s alpha 3c00", ct.name, i, got, binary.LittleEndian.Uint16(p[6:]), want[i])
+						}
+					}
+				})
 			})
-		})
+		}
+	}
+}
+
+// A BC6H KTX2 file on a device without Features.TextureCompressionBC is refused rather than decoded to RGBA8, which would clip its HDR range, unless the descriptor asks for that decode (#5911).
+func TestCreateTextureFromImageRefusesBC6HWithoutBC(t *testing.T) {
+	block, err := hex.DecodeString(bc6hBlocks[0].block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := core.ImageSource{Data: bc6hKTX2(gpu.FormatBC6HRGBUfloat, block)}
+	dev := gpu.NewSoftwareRendererWithFeatures(4, 4, gpu.FormatUndefined, gpu.Features{TextureCompressionASTC: true}).Device()
+	if dev.SupportsCompressedFormat(gpu.FormatBC6HRGBUfloat) {
+		t.Fatal("device without TextureCompressionBC supports BC6H")
+	}
+	_, err = dev.CreateTextureFromImage(nil, src, gpu.TextureDesc{})
+	var gerr gpu.Error
+	if !errors.As(err, &gerr) || gerr.Code != gpu.ErrUnsupported || !strings.Contains(gerr.Message, "TextureCompressionBC") {
+		t.Fatalf("CreateTextureFromImage(BC6H KTX2) error = %v, want ErrUnsupported naming Features.TextureCompressionBC", err)
+	}
+	tex, err := dev.CreateTextureFromImage(nil, src, gpu.TextureDesc{Format: gpu.FormatRGBA8Unorm})
+	if err != nil {
+		t.Fatalf("CreateTextureFromImage(BC6H KTX2, RGBA8Unorm): %v", err)
+	}
+	defer tex.Close()
+	if d := tex.Desc(); d.Format != gpu.FormatRGBA8Unorm || d.Width != 4 || d.Height != 4 {
+		t.Fatalf("decoded texture = %s %dx%d, want RGBA8Unorm 4x4", d.Format, d.Width, d.Height)
 	}
 }

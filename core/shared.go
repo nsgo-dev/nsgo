@@ -251,7 +251,7 @@ type (
 	CompressedFormat = driver.CompressedFormat
 	// CompressedLevel holds one mipmap level of a CompressedImage.
 	CompressedLevel = driver.CompressedLevel
-	// CompressedImage holds a GPU block-compressed 2D texture (BC1/BC3/BC7, ETC2, or ASTC 4x4) for ImageSource.Compressed.
+	// CompressedImage holds a GPU block-compressed 2D texture (BC1/BC3/BC6H/BC7, ETC2, or ASTC 4x4) for ImageSource.Compressed.
 	CompressedImage = driver.CompressedImage
 	// ImageSource is where an image comes from: a URI (https, file path, file:, data:), optional HTTP request Headers for remote URIs, bytes, such as a file embedded with go:embed (including KTX2), a GPU block-compressed texture (Compressed), pixels the app draws (Pixels and Version), or a retained offscreen canvas drawing (Offscreen).
 	ImageSource = driver.ImageSource

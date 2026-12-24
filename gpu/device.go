@@ -2472,7 +2472,7 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 }
 
 // CreateTextureFromImage allocates a 2D texture from an ImageSource with Pixels, Compressed, or KTX2 Data and uploads its contents.
-// For Compressed (or KTX2 Data), if desc.Format is FormatUndefined and the device supports the compressed format, all mip levels are uploaded directly; if desc.Format is uncompressed or the device lacks the compressed format, level 0 is decoded to RGBA once.
+// For Compressed (or KTX2 Data), if desc.Format is FormatUndefined and the device supports the compressed format, all mip levels are uploaded directly; if desc.Format is uncompressed or the device lacks the compressed format, level 0 is decoded to RGBA once. A BC6H HDR image on a device without it returns ErrUnsupported unless desc.Format asks for the decode, which clamps it to [0, 1].
 func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, desc TextureDesc) (*Texture, error) {
 	comp := src.Compressed
 	if comp == nil && driver.IsKTX2(src.Data) {
@@ -2501,6 +2501,9 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 			if d.SupportsCompressedFormat(compFmt) {
 				desc.Format = compFmt
 				useCompressed = true
+			} else if compFmt == FormatBC6HRGBUfloat || compFmt == FormatBC6HRGBFloat {
+				// The RGBA8 fallback would clip an HDR texture to [0, 1] without a word, so BC6H needs the format itself.
+				return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("CreateTextureFromImage: %s needs Features.TextureCompressionBC; pass desc.Format FormatRGBA8Unorm to decode it clamped to [0, 1]", compFmt)}
 			} else if compFmt.IsSRGB() {
 				desc.Format = FormatRGBA8UnormSRGB
 			} else {
