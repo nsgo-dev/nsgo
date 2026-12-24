@@ -139,7 +139,7 @@ func MixStyles(from, to ViewStyle, t float64, props TransitionProperty) ViewStyl
 			Rotate: mixFloat(a.Rotate, b.Rotate, t), RotateX: mixFloat(a.RotateX, b.RotateX, t), RotateY: mixFloat(a.RotateY, b.RotateY, t),
 			RotateZ: mixFloat(a.RotateZ, b.RotateZ, t),
 			SkewX:   mixFloat(a.SkewX, b.SkewX, t), SkewY: mixFloat(a.SkewY, b.SkewY, t),
-			Perspective: mixPoints(a.Perspective, b.Perspective, t), Then: mixMatrix(a.Then, b.Then, t),
+			Perspective: mixDepth(a.Perspective, b.Perspective, t), Then: mixMatrix(a.Then, b.Then, t),
 		}
 		out.Origin = Point{X: mixPoints(from.Origin.X, to.Origin.X, t), Y: mixPoints(from.Origin.Y, to.Origin.Y, t)}
 	}
@@ -218,6 +218,31 @@ func MixStyles(from, to ViewStyle, t float64, props TransitionProperty) ViewStyl
 }
 
 func mixPoints(a, b Points, t float64) Points { return a + (b-a)*Points(t) }
+
+// mixDepth mixes two perspective depths, 0 for none, by their reciprocals,
+// which are how strongly they bend a view, as CSS and Core Animation do.
+// Mixing the depths themselves would pass near 0 on the way to or from
+// none, throwing the view out of shape.
+func mixDepth(a, b Points, t float64) Points {
+	if a == b || t == 0 {
+		return a
+	}
+	if t == 1 {
+		return b
+	}
+	var from, to float64
+	if a > 0 {
+		from = 1 / float64(a)
+	}
+	if b > 0 {
+		to = 1 / float64(b)
+	}
+	bend := from + (to-from)*t
+	if bend <= 0 {
+		return 0 // a curve overshooting past none
+	}
+	return Points(1 / bend)
+}
 
 func mixFloat(a, b float32, t float64) float32 { return a + (b-a)*float32(t) }
 
