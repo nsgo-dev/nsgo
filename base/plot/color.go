@@ -207,7 +207,7 @@ func (s ColorScale) shade(value float64, domain [2]float64) core.Color {
 		if value < s.pivot {
 			t = (1 - side(s.pivot, lo)) * 0.5
 		} else {
-			t = 0.5 + side(s.pivot, hi)*0.5
+			t = 0.5 + float64(side(s.pivot, hi)*0.5)
 		}
 	} else if span := hi - lo; span != 0 && isFinite(span) {
 		t = (value - lo) / span
@@ -227,7 +227,8 @@ func ramp(colors []core.Color, t float32) core.Color {
 	case 1:
 		return colors[0]
 	}
-	at := t * float32(len(colors)-1)
+	// The float32 conversion rounds at, so arm64 cannot fuse it into the subtraction below and f matches amd64's (#5914).
+	at := float32(t * float32(len(colors)-1))
 	i := min(int(at), len(colors)-2)
 	// On a stop, its color as the app wrote it.
 	switch f := at - float32(i); {
@@ -253,15 +254,16 @@ func toOKLab(c core.Color) oklab {
 
 func (c oklab) color() core.Color {
 	rgb := c.RGB()
-	channel := func(c float64) uint32 { return uint32(min(max(c, 0), 1)*255 + 0.5) }
+	// The float64 conversions round each product before the add, so arm64 fuses none into a multiply-add and a plot's colors match amd64's (#5914).
+	channel := func(c float64) uint32 { return uint32(float64(min(max(c, 0), 1)*255) + 0.5) }
 	return core.Color(channel(rgb[0])<<24 | channel(rgb[1])<<16 | channel(rgb[2])<<8 | channel(c.alpha))
 }
 
 // mixOKLab is the color t of the way from a to b.
 func mixOKLab(a, b core.Color, t float32) core.Color {
 	p, q, f := toOKLab(a), toOKLab(b), float64(t)
-	mix := colorspace.Lab{L: p.L + (q.L-p.L)*f, A: p.A + (q.A-p.A)*f, B: p.B + (q.B-p.B)*f}
-	return oklab{mix, p.alpha + (q.alpha-p.alpha)*f}.color()
+	mix := colorspace.Lab{L: p.L + float64((q.L-p.L)*f), A: p.A + float64((q.A-p.A)*f), B: p.B + float64((q.B-p.B)*f)}
+	return oklab{mix, p.alpha + float64((q.alpha-p.alpha)*f)}.color()
 }
 
 // isDark reports whether light text reads better on c.

@@ -43,7 +43,7 @@ var scaledDiscount, linrgbFromScaledDiscount = func() ([3][3]float64, [3][3]floa
 		for j := range 3 {
 			var sum float64
 			for k := range 3 {
-				sum += xyzToCAM16[i][k] * srgbToXYZ[k][j]
+				sum += float64(xyzToCAM16[i][k] * srgbToXYZ[k][j])
 			}
 			m[i][j] = vc.rgbD[i] * vc.fl / 100 * sum
 		}
@@ -63,15 +63,15 @@ func newViewingConditions() viewingConditions {
 	} else {
 		c = lerp(0.525, 0.59, (f-0.8)*10)
 	}
-	d := min(max(f*(1-1/3.6*math.Exp((-adapting-42)/92)), 0), 1)
+	d := min(max(f*(1-float64(1/3.6*math.Exp((-adapting-42)/92))), 0), 1)
 	var rgbD [3]float64
 	for i := range 3 {
-		rgbD[i] = d*(100/w[i]) + 1 - d
+		rgbD[i] = float64(d*(100/w[i])) + 1 - d
 	}
-	k := 1 / (5*adapting + 1)
+	k := 1 / (float64(5*adapting) + 1)
 	k4 := k * k * k * k
 	k4F := 1 - k4
-	fl := k4*adapting + 0.1*k4F*k4F*math.Cbrt(5*adapting)
+	fl := float64(k4*adapting) + float64(0.1*k4F*k4F*math.Cbrt(5*adapting))
 	n := YFromLstar(backgroundLstar) / white[1]
 	nbb := 0.725 / math.Pow(n, 0.2)
 	var rgbA [3]float64
@@ -80,7 +80,7 @@ func newViewingConditions() viewingConditions {
 		rgbA[i] = 400 * af / (af + 27.13)
 	}
 	return viewingConditions{
-		n: n, aw: (2*rgbA[0] + rgbA[1] + 0.05*rgbA[2]) * nbb,
+		n: n, aw: (float64(2*rgbA[0]) + rgbA[1] + float64(0.05*rgbA[2])) * nbb,
 		nbb: nbb, ncb: nbb, c: c, nc: f, fl: fl, flRoot: math.Pow(fl, 0.25),
 		z: 1.48 + math.Sqrt(n), rgbD: rgbD,
 	}
@@ -92,10 +92,10 @@ func cam16(linrgb [3]float64) (j, chroma, hue float64) {
 	vc := defaultViewing
 	sd := mul3(scaledDiscount, linrgb)
 	rA, gA, bA := chromaticAdaptation(sd[0]), chromaticAdaptation(sd[1]), chromaticAdaptation(sd[2])
-	a := (11*rA - 12*gA + bA) / 11
-	b := (rA + gA - 2*bA) / 9
-	u := (20*rA + 20*gA + 21*bA) / 20
-	p2 := (40*rA + 20*gA + bA) / 20
+	a := (float64(11*rA) - float64(12*gA) + bA) / 11
+	b := (rA + gA - float64(2*bA)) / 9
+	u := (float64(20*rA) + float64(20*gA) + float64(21*bA)) / 20
+	p2 := (float64(40*rA) + float64(20*gA) + bA) / 20
 	hue = degrees(math.Atan2(b, a))
 	j = 100 * math.Pow(p2*vc.nbb/vc.aw, vc.c*vc.z)
 	huePrime := hue
@@ -127,7 +127,7 @@ func LstarFromY(y float64) float64 {
 	const e, kappa = 216.0 / 24389, 24389.0 / 27
 	t := y / 100
 	if t > e {
-		return 116*math.Cbrt(t) - 16
+		return float64(116*math.Cbrt(t)) - 16
 	}
 	return kappa * t
 }
@@ -144,25 +144,28 @@ func YFromLstar(lstar float64) float64 {
 
 func mul3(m [3][3]float64, v [3]float64) [3]float64 {
 	return [3]float64{
-		m[0][0]*v[0] + m[0][1]*v[1] + m[0][2]*v[2],
-		m[1][0]*v[0] + m[1][1]*v[1] + m[1][2]*v[2],
-		m[2][0]*v[0] + m[2][1]*v[1] + m[2][2]*v[2],
+		float64(m[0][0]*v[0]) + float64(m[0][1]*v[1]) + float64(m[0][2]*v[2]),
+		float64(m[1][0]*v[0]) + float64(m[1][1]*v[1]) + float64(m[1][2]*v[2]),
+		float64(m[2][0]*v[0]) + float64(m[2][1]*v[1]) + float64(m[2][2]*v[2]),
 	}
 }
 
 func invert3(m [3][3]float64) [3][3]float64 {
-	c00 := m[1][1]*m[2][2] - m[1][2]*m[2][1]
-	c01 := m[1][2]*m[2][0] - m[1][0]*m[2][2]
-	c02 := m[1][0]*m[2][1] - m[1][1]*m[2][0]
-	det := m[0][0]*c00 + m[0][1]*c01 + m[0][2]*c02
+	c00 := cross(m[1][1], m[2][2], m[1][2], m[2][1])
+	c01 := cross(m[1][2], m[2][0], m[1][0], m[2][2])
+	c02 := cross(m[1][0], m[2][1], m[1][1], m[2][0])
+	det := float64(m[0][0]*c00) + float64(m[0][1]*c01) + float64(m[0][2]*c02)
 	return [3][3]float64{
-		{c00 / det, (m[0][2]*m[2][1] - m[0][1]*m[2][2]) / det, (m[0][1]*m[1][2] - m[0][2]*m[1][1]) / det},
-		{c01 / det, (m[0][0]*m[2][2] - m[0][2]*m[2][0]) / det, (m[0][2]*m[1][0] - m[0][0]*m[1][2]) / det},
-		{c02 / det, (m[0][1]*m[2][0] - m[0][0]*m[2][1]) / det, (m[0][0]*m[1][1] - m[0][1]*m[1][0]) / det},
+		{c00 / det, cross(m[0][2], m[2][1], m[0][1], m[2][2]) / det, cross(m[0][1], m[1][2], m[0][2], m[1][1]) / det},
+		{c01 / det, cross(m[0][0], m[2][2], m[0][2], m[2][0]) / det, cross(m[0][2], m[1][0], m[0][0], m[1][2]) / det},
+		{c02 / det, cross(m[0][1], m[2][0], m[0][0], m[2][1]) / det, cross(m[0][0], m[1][1], m[0][1], m[1][0]) / det},
 	}
 }
 
-func lerp(a, b, t float64) float64 { return a + (b-a)*t }
+// cross returns a*b - c*d, each product rounded on its own.
+func cross(a, b, c, d float64) float64 { return float64(a*b) - float64(c*d) }
+
+func lerp(a, b, t float64) float64 { return a + float64((b-a)*t) }
 
 func sign(v float64) float64 {
 	switch {

@@ -16,27 +16,27 @@ const achromatic = 1e-6
 // OKLab returns c in OKLab.
 func (c RGB) OKLab() Lab {
 	r, g, b := Linearize(c[0]), Linearize(c[1]), Linearize(c[2])
-	l := math.Cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b)
-	m := math.Cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b)
-	s := math.Cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b)
+	l := math.Cbrt(float64(0.4122214708*r) + float64(0.5363325363*g) + float64(0.0514459929*b))
+	m := math.Cbrt(float64(0.2119034982*r) + float64(0.6806995451*g) + float64(0.1073969566*b))
+	s := math.Cbrt(float64(0.0883024619*r) + float64(0.2817188376*g) + float64(0.6299787005*b))
 	return Lab{
-		L: 0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
-		A: 1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
-		B: 0.0259040371*l + 0.7827717662*m - 0.8086757660*s,
+		L: float64(0.2104542553*l) + float64(0.7936177850*m) - float64(0.0040720468*s),
+		A: float64(1.9779984951*l) - float64(2.4285922050*m) + float64(0.4505937099*s),
+		B: float64(0.0259040371*l) + float64(0.7827717662*m) - float64(0.8086757660*s),
 	}
 }
 
 // RGB returns c in sRGB, unclamped: a color past the gamut has channels
 // outside 0 to 1.
 func (c Lab) RGB() RGB {
-	l := c.L + 0.3963377774*c.A + 0.2158037573*c.B
-	m := c.L - 0.1055613458*c.A - 0.0638541728*c.B
-	s := c.L - 0.0894841775*c.A - 1.2914855480*c.B
+	l := c.L + float64(0.3963377774*c.A) + float64(0.2158037573*c.B)
+	m := c.L - float64(0.1055613458*c.A) - float64(0.0638541728*c.B)
+	s := c.L - float64(0.0894841775*c.A) - float64(1.2914855480*c.B)
 	l, m, s = l*l*l, m*m*m, s*s*s
 	return RGB{
-		Delinearize(4.0767416621*l - 3.3077115913*m + 0.2309699292*s),
-		Delinearize(-1.2684380046*l + 2.6097574011*m - 0.3413193965*s),
-		Delinearize(-0.0041960863*l - 0.7034186147*m + 1.7076147010*s),
+		Delinearize(float64(4.0767416621*l) - float64(3.3077115913*m) + float64(0.2309699292*s)),
+		Delinearize(float64(-1.2684380046*l) + float64(2.6097574011*m) - float64(0.3413193965*s)),
+		Delinearize(float64(-0.0041960863*l) - float64(0.7034186147*m) + float64(1.7076147010*s)),
 	}
 }
 
