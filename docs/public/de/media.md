@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` setzt `Volume`, `Rate` und `Pan` jeder Wiedergabe, und `Offset` startet sie mitten im Sound, etwa nach der Stille am Anfang eines Cues (Android spielt von vorn). `FadeIn` blendet sie aus der Stille ein, damit ein Klang, der auf einem lauten Sample beginnt, etwa eine an ihrer Naht geschnittene Schleife, nicht knackt; üblich sind 5 bis 20 Millisekunden, und Android startet sie gleich mit ihrer Lautstärke. `Play` gibt ein Handle zurück, um diese Wiedergabe zu ändern oder zu stoppen.
+- `audio.Voice` setzt `Volume`, `Rate` und `Pan` jeder Wiedergabe, und `Offset` startet sie mitten im Sound, etwa nach der Stille am Anfang eines Cues. `FadeIn` blendet sie aus der Stille ein, damit ein Klang, der auf einem lauten Sample beginnt, etwa eine an ihrer Naht geschnittene Schleife, nicht knackt; üblich sind 5 bis 20 Millisekunden, und Android startet sie gleich mit ihrer Lautstärke. `Play` gibt ein Handle zurück, um diese Wiedergabe zu ändern oder zu stoppen.
 - `audio.NewPlayer` streamt langes Audio, mit `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` und `SetMuted`.
 - WAV, AAC und MP3 spielen auf Apple-Plattformen, Windows, Android und im Web; Linux nutzt GStreamer. `cx.Env().CanPlayAudio()` sagt, ob Audio funktioniert.
 - Browser spielen erst ab, nachdem der Nutzer etwas gedrückt hat: Lade vorab und spiele dann aus einem Druck.
 
 ## Audio in Schleife
 
-`audio.Voice.Loop` wiederholt einen Ton, und `LoopStart` und `LoopEnd` der Voice wiederholen nur diesen Teil davon, etwa einen Loop-Effekt vor der Stille, die sein AAC- oder MP3-Encoder angehängt hat (Android wiederholt den ganzen Ton). Für Musik mit Intro setze `audio.PlayerOptions.LoopStart` und rufe `SetLoop(true)` auf: Spätere Durchläufe beginnen dort. `LoopEnd` beendet jeden Durchlauf früher, etwa am musikalischen Ende von AAC- oder MP3-Musik, die der Encoder auffüllt. Die meisten Plattformen schleifen ohne Lücke.
+`audio.Voice.Loop` wiederholt einen Ton, und `LoopStart` und `LoopEnd` der Voice wiederholen nur diesen Teil davon, etwa einen Loop-Effekt vor der Stille, die sein AAC- oder MP3-Encoder angehängt hat. Für Musik mit Intro setze `audio.PlayerOptions.LoopStart` und rufe `SetLoop(true)` auf: Spätere Durchläufe beginnen dort. `LoopEnd` beendet jeden Durchlauf früher, etwa am musikalischen Ende von AAC- oder MP3-Musik, die der Encoder auffüllt. Die meisten Plattformen schleifen ohne Lücke.
 
 ## Audio-Timing
 

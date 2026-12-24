@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` は再生ごとの `Volume`、`Rate`、`Pan` を設定し、`Offset` は効果音の冒頭の無音を飛ばすときなどに、音の途中から再生を始めます（Android は先頭から再生します）。`FadeIn` は無音から立ち上げるので、継ぎ目で切ったループのように大きなサンプルから始まる音でもクリック音が出ません。5〜20 ミリ秒が一般的で、Android は最初からその音量で鳴らします。`Play` は、その再生を変えたり止めたりするハンドルを返します。
+- `audio.Voice` は再生ごとの `Volume`、`Rate`、`Pan` を設定し、`Offset` は効果音の冒頭の無音を飛ばすときなどに、音の途中から再生を始めます。`FadeIn` は無音から立ち上げるので、継ぎ目で切ったループのように大きなサンプルから始まる音でもクリック音が出ません。5〜20 ミリ秒が一般的で、Android は最初からその音量で鳴らします。`Play` は、その再生を変えたり止めたりするハンドルを返します。
 - `audio.NewPlayer` は長い音声をストリーミングし、`Play`、`Pause`、`Seek`、`SetVolume`、`SetRate`、`SetMuted` を持ちます。
 - Apple プラットフォーム、Windows、Android、Web は WAV、AAC、MP3 を再生し、Linux は GStreamer を使います。`cx.Env().CanPlayAudio()` で再生できるかがわかります。
 - ブラウザはユーザーが何かを押すまで音を出しません。先に読み込み、押下時に再生してください。
 
 ## ループ再生
 
-`audio.Voice.Loop` は音を繰り返し、Voice の `LoopStart` と `LoopEnd` はその区間だけを繰り返します。AAC や MP3 のエンコーダーが末尾に足した無音の手前でループする効果音などに使います（Android は音全体を繰り返します）。イントロのある曲では `audio.PlayerOptions.LoopStart` を設定して `SetLoop(true)` を呼ぶと、2 周目以降はそこから始まります。`LoopEnd` は各周を早めに終えます。エンコーダーが末尾に無音を足す AAC や MP3 の曲本来の終わりなどに使います。ほとんどのプラットフォームは途切れずにループします。
+`audio.Voice.Loop` は音を繰り返し、Voice の `LoopStart` と `LoopEnd` はその区間だけを繰り返します。AAC や MP3 のエンコーダーが末尾に足した無音の手前でループする効果音などに使います。イントロのある曲では `audio.PlayerOptions.LoopStart` を設定して `SetLoop(true)` を呼ぶと、2 周目以降はそこから始まります。`LoopEnd` は各周を早めに終えます。エンコーダーが末尾に無音を足す AAC や MP3 の曲本来の終わりなどに使います。ほとんどのプラットフォームは途切れずにループします。
 
 ## オーディオのタイミング
 

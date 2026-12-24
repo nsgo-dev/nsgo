@@ -5868,7 +5868,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (first.audio == null) first.audio = new Audio(first.getContext(), first::write);
                 // A view kept off screen plays only audio published through the mediaPlayback service.
                 boolean background = attached ? audioInBackground() : keptOffScreen && MediaPlaybackService.publishes(engine);
-                first.audio.command(surface, isVisibleInWindow() || background, in);
+                first.audio.command(surface, isVisibleInWindow() || background, engine != null && engine.hasFeature(Protocol.FEAT_SOUND_REGION), in);
                 break;
             }
             case Protocol.ITEM_AUTH_SESSION: {

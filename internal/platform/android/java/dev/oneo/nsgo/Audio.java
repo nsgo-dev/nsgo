@@ -7,8 +7,11 @@ import android.content.IntentFilter;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
+import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
+import android.media.AudioTrack;
+import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.SoundPool;
@@ -24,7 +27,10 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -33,7 +39,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
-/** One engine's SoundPool and players. Sound commands use the UI thread and players own a media looper. */
+/** One engine's SoundPool, the static AudioTracks of the voices it cannot play, and players. Sound commands use the UI thread and players own a media looper. */
 final class Audio {
     // The driver's AudioCommand.
     private static final int LOAD = 0, PLAY = 1, STOP = 2, UNLOAD = 3, OPEN = 4,
@@ -60,10 +66,16 @@ final class Audio {
     private static final class Sound {
         final int owner, id;
         final long limit, maxDuration;
-        Future<?> inspecting;
+        Future<?> inspecting, decoding;
         int sample;
         long duration, bytes;
         boolean loaded;
+        /** The staged source, kept until the sound decodes it for a voice SoundPool cannot play. */
+        File file;
+        /** The sound decoded for those voices, once one needs it. */
+        Pcm pcm;
+        /** Decoding failed, so such voices end without playing. */
+        boolean undecodable;
 
         Sound(int owner, int id, long limit, long maxDuration) {
             this.owner = owner;
@@ -73,19 +85,38 @@ final class Audio {
         }
     }
 
+    /** 16-bit PCM of at most two interleaved channels, decoded by the runtime for static AudioTracks. */
+    private static final class Pcm {
+        final short[] samples;
+        final int rate, channels, frames;
+
+        Pcm(short[] samples, int rate, int channels) {
+            this.samples = samples;
+            this.rate = rate;
+            this.channels = channels;
+            this.frames = samples.length / channels;
+        }
+    }
+
     private static final class Voice {
         final Sound sound;
         final int stream, playback;
         float volume, left, right;
         /** A looping voice repeats until stopped: it has no remaining time and no completion. */
         final boolean loop;
+        /** Where it starts and the region it loops, in nanoseconds: AudioPlay's Position, LoopStart and LoopEnd. */
+        final long offset, loopStart, loopEnd;
+        /** A voice SoundPool cannot play has stream 0 and a static AudioTrack, and is pending until its sound decodes. */
+        AudioTrack track;
+        boolean pending;
         boolean paused;
         long changed;
         double remaining;
         float rate;
         Runnable completion;
 
-        Voice(Sound sound, int playback, int stream, float volume, float left, float right, float rate, boolean loop, long now) {
+        Voice(Sound sound, int playback, int stream, float volume, float left, float right, float rate, boolean loop,
+                long offset, long loopStart, long loopEnd, long now) {
             this.sound = sound;
             this.loop = loop;
             this.playback = playback;
@@ -94,12 +125,15 @@ final class Audio {
             this.left = left;
             this.right = right;
             this.rate = rate;
+            this.offset = offset;
+            this.loopStart = loopStart;
+            this.loopEnd = loopEnd;
             this.changed = now;
             this.remaining = sound.duration * 1000.0;
         }
 
         void advance(long now) {
-            if (!loop && !paused) remaining = Math.max(0, remaining - Math.max(0, now - changed) * (double) rate);
+            if (!loop && !paused && !pending) remaining = Math.max(0, remaining - Math.max(0, now - changed) * (double) rate);
             changed = now;
         }
     }
@@ -416,7 +450,7 @@ final class Audio {
         reportExtra(target, 0, INTERRUPTED, kind | (shouldResume ? 0x80 : 0));
     }
 
-    void command(int owner, boolean playbackAllowed, DataInputStream in) throws IOException {
+    void command(int owner, boolean playbackAllowed, boolean regions, DataInputStream in) throws IOException {
         int id = in.readInt(), command = in.readUnsignedByte();
         int playback = in.readInt();
         switch (command) {
@@ -430,7 +464,8 @@ final class Audio {
             case PLAY: {
                 float volume = in.readFloat(), left = in.readFloat(), right = in.readFloat(), rate = in.readFloat();
                 boolean loop = in.readBoolean();
-                play(sounds.get(id), playback, volume, left, right, rate, loop);
+                long offset = regions ? in.readLong() : 0, loopStart = regions ? in.readLong() : 0, loopEnd = regions ? in.readLong() : 0;
+                play(sounds.get(id), playback, volume, left, right, rate, loop, offset, loopStart, loopEnd);
                 break;
             }
             case PLAYBACK_SET:
@@ -596,14 +631,18 @@ final class Audio {
         }
     }
 
+    private static AudioAttributes soundAttributes() {
+        return new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+    }
+
     private void loadSample(Sound sound, File file, long duration, long bytes) {
+        boolean kept = false;
         try {
             if (sounds.get(sound.id) != sound) return;
             sound.inspecting = null;
             if (pool == null) {
-                AudioAttributes attrs = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
-                pool = new SoundPool.Builder().setMaxStreams(MAX_VOICES).setAudioAttributes(attrs).build();
+                pool = new SoundPool.Builder().setMaxStreams(MAX_VOICES).setAudioAttributes(soundAttributes()).build();
                 pool.setOnLoadCompleteListener((current, sample, status) -> {
                     Sound ready = loading.get(sample);
                     loading.remove(sample);
@@ -623,11 +662,13 @@ final class Audio {
             }
             sound.duration = duration;
             sound.bytes = bytes;
+            sound.file = file;
+            kept = true;
             loading.put(sound.sample, sound);
         } catch (RuntimeException e) {
             soundFailed(sound, "failed", e.toString());
         } finally {
-            file.delete();
+            if (!kept) file.delete();
         }
     }
 
@@ -641,7 +682,8 @@ final class Audio {
         failure(sound.owner, sound.id, code, message);
     }
 
-    private void play(Sound sound, int playback, float volume, float left, float right, float rate, boolean loop) {
+    private void play(Sound sound, int playback, float volume, float left, float right, float rate, boolean loop,
+            long offset, long loopStart, long loopEnd) {
         if (sound == null || !sound.loaded) return;
         long now = SystemClock.elapsedRealtimeNanos();
         for (int i = voices.size() - 1; i >= 0; i--) {
@@ -659,12 +701,21 @@ final class Audio {
             }
             finishVoice(victim, true);
         }
+        if (needsTrack(offset, loop, loopStart, loopEnd, sound.duration * 1000)) {
+            Voice voice = new Voice(sound, playback, 0, volume, left, right, rate, loop, offset, loopStart, loopEnd, now);
+            voice.completion = () -> finishVoice(voice, false);
+            voice.pending = true;
+            voices.add(voice);
+            if (sound.pcm != null || sound.undecodable) startTrack(voice);
+            else decode(sound);
+            return;
+        }
         // SoundPool's loop of -1 repeats the sample until the stream stops.
         float lv = mono ? volume : volume * left;
         float rv = mono ? volume : volume * right;
         int stream = pool.play(sound.sample, lv, rv, 1, loop ? -1 : 0, rate);
         if (stream != 0) {
-            Voice voice = new Voice(sound, playback, stream, volume, left, right, rate, loop, now);
+            Voice voice = new Voice(sound, playback, stream, volume, left, right, rate, loop, offset, loopStart, loopEnd, now);
             voice.completion = () -> finishVoice(voice, false);
             voices.add(voice);
             scheduleVoice(voice);
@@ -673,11 +724,236 @@ final class Audio {
         }
     }
 
-    // SoundPool has no stream completion callback. Schedule one from the
-    // decoded duration, adjusting the remaining source time after rate changes.
+    /** Whether a playback needs a static AudioTrack, as SoundPool can neither start inside a sound nor loop part of it: one with an offset, or a loop whose region (driver.AudioLoopFrames) may not be the whole sound. Times are in nanoseconds. */
+    static boolean needsTrack(long offset, boolean loop, long loopStart, long loopEnd, long duration) {
+        return offset > 0 || loop && (loopStart > 0 || loopEnd > 0 && loopEnd < duration);
+    }
+
+    /** The frame d nanoseconds into audio of rate frames a second, rounded down, as driver's audioFrame. */
+    static long frame(long d, int rate) {
+        return d / 1_000_000_000L * rate + d % 1_000_000_000L * rate / 1_000_000_000L;
+    }
+
+    /** A looping playback's region in a buffer of total frames, {from, to}, as driver.AudioLoopFrames. */
+    static int[] loopFrames(long start, long end, int total, int rate) {
+        int from = 0;
+        long f = frame(start, rate);
+        if (start > 0 && f < total) from = (int) f;
+        long t = frame(end, rate);
+        if (end > 0 && t > from && t < total) return new int[] {from, (int) t};
+        return new int[] {from, total};
+    }
+
+    /** The frame a playback offset nanoseconds into a buffer of total frames starts at, looping over from to to, as driver.AudioStartFrame; -1 for one that does not loop and starts at or past the end, which ends at once. */
+    static int startFrame(long offset, boolean loop, int from, int to, int total, int rate) {
+        if (offset <= 0) return 0;
+        long f = frame(offset, rate);
+        if (!loop) return f >= total ? -1 : (int) f;
+        if (f < to) return (int) f;
+        if (to <= from) return from;
+        return from + (int) ((f - to) % (to - from));
+    }
+
+    /** Sets a static track's loop and head before it plays, reporting whether the track took both. */
+    static boolean position(AudioTrack track, int from, int to, int frame, boolean loop) {
+        if (loop && track.setLoopPoints(from, to, -1) != AudioTrack.SUCCESS) return false;
+        return frame == 0 || track.setPlaybackHeadPosition(frame) == AudioTrack.SUCCESS;
+    }
+
+    /** Decodes the sound for its pending voices on a worker; they start, or end if it fails, on the UI thread. */
+    private void decode(Sound sound) {
+        if (sound.decoding != null) return;
+        File file = sound.file;
+        sound.decoding = inspectors.submit(() -> {
+            Pcm pcm = null;
+            try {
+                if (file != null) pcm = decodePcm(file);
+            } catch (IOException | RuntimeException ignored) {
+            }
+            Pcm decoded = pcm;
+            ui.post(() -> decoded(sound, decoded));
+        });
+    }
+
+    private void decoded(Sound sound, Pcm pcm) {
+        if (sounds.get(sound.id) != sound) return;
+        sound.decoding = null;
+        sound.pcm = pcm;
+        sound.undecodable = pcm == null;
+        if (sound.file != null) {
+            sound.file.delete();
+            sound.file = null;
+        }
+        for (Voice voice : new ArrayList<>(voices)) {
+            if (voice.sound == sound && voice.pending) startTrack(voice);
+        }
+    }
+
+    /** Starts a pending voice on a static track over its sound's PCM, or ends it when it cannot play. */
+    private void startTrack(Voice voice) {
+        Pcm pcm = voice.sound.pcm;
+        int frame = -1;
+        int[] region = null;
+        if (pcm != null) {
+            region = voice.loop ? loopFrames(voice.loopStart, voice.loopEnd, pcm.frames, pcm.rate) : new int[] {0, pcm.frames};
+            frame = startFrame(voice.offset, voice.loop, region[0], region[1], pcm.frames, pcm.rate);
+        }
+        AudioTrack track = frame < 0 ? null : newTrack(pcm);
+        boolean placed = false;
+        try {
+            placed = track != null && position(track, region[0], region[1], frame, voice.loop);
+        } catch (RuntimeException ignored) {
+        }
+        if (!placed) {
+            if (track != null) track.release();
+            finishVoice(voice, false);
+            return;
+        }
+        voice.track = track;
+        voice.pending = false;
+        if (!voice.loop) voice.remaining = (pcm.frames - frame) * 1e9 / pcm.rate;
+        applyVolume(voice);
+        applyRate(voice);
+        voice.changed = SystemClock.elapsedRealtimeNanos();
+        if (!voice.paused) track.play();
+        scheduleVoice(voice);
+    }
+
+    /** A static 16-bit track holding pcm, or null when the system refuses one, such as past its track limit. */
+    private static AudioTrack newTrack(Pcm pcm) {
+        AudioFormat format = new AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(pcm.rate)
+                .setChannelMask(pcm.channels == 1 ? AudioFormat.CHANNEL_OUT_MONO : AudioFormat.CHANNEL_OUT_STEREO)
+                .build();
+        AudioTrack track;
+        try {
+            track = new AudioTrack.Builder()
+                    .setAudioAttributes(soundAttributes())
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(pcm.samples.length * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        try {
+            // A static track initializes once its data is written.
+            if (track.write(pcm.samples, 0, pcm.samples.length) == pcm.samples.length
+                    && track.getState() == AudioTrack.STATE_INITIALIZED) return track;
+        } catch (RuntimeException ignored) {
+        }
+        track.release();
+        return null;
+    }
+
+    /** Decodes a sound's file into 16-bit PCM of at most two channels, as SoundPool decodes it, refusing more than twice SoundPool's limit, which the duration already passed. */
+    private static Pcm decodePcm(File file) throws IOException {
+        MediaExtractor extractor = new MediaExtractor();
+        MediaCodec codec = null;
+        try {
+            extractor.setDataSource(file.getPath());
+            MediaFormat format = null;
+            for (int i = 0; i < extractor.getTrackCount() && format == null; i++) {
+                MediaFormat candidate = extractor.getTrackFormat(i);
+                String mime = candidate.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    extractor.selectTrack(i);
+                    format = candidate;
+                }
+            }
+            if (format == null) throw new IOException("the source has no audio track");
+            codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));
+            codec.configure(format, null, null, 0);
+            codec.start();
+            int channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+            int rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+            int encoding = AudioFormat.ENCODING_PCM_16BIT;
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            float[] decoded = new float[0];
+            short[] out = new short[8192];
+            int n = 0;
+            boolean inputDone = false;
+            while (true) {
+                if (Thread.interrupted()) throw new InterruptedIOException();
+                if (!inputDone) {
+                    int in = codec.dequeueInputBuffer(5000);
+                    if (in >= 0) {
+                        int size = extractor.readSampleData(codec.getInputBuffer(in), 0);
+                        if (size < 0) {
+                            codec.queueInputBuffer(in, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            inputDone = true;
+                        } else {
+                            codec.queueInputBuffer(in, 0, size, extractor.getSampleTime(), 0);
+                            extractor.advance();
+                        }
+                    }
+                }
+                int index = codec.dequeueOutputBuffer(info, 5000);
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat output = codec.getOutputFormat();
+                    int newChannels = output.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                    int newRate = output.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                    if (n > 0 && (newChannels != channels || newRate != rate)) {
+                        throw new IOException("the decoded format changed");
+                    }
+                    channels = newChannels;
+                    rate = newRate;
+                    encoding = output.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                            ? output.getInteger(MediaFormat.KEY_PCM_ENCODING) : AudioFormat.ENCODING_PCM_16BIT;
+                    continue;
+                }
+                if (index < 0) continue;
+                if (channels <= 0 || rate <= 0) throw new IOException("the decoder gave no format");
+                int outChannels = Math.min(channels, 2);
+                ByteBuffer buffer = codec.getOutputBuffer(index);
+                buffer.position(info.offset);
+                buffer.limit(info.offset + info.size);
+                if (decoded.length < info.size / 2) decoded = new float[info.size / 2];
+                int frames = DecodedPlayer.samples(buffer, encoding, decoded) / channels;
+                if (2L * (n + (long) frames * outChannels) > 2 * MAX_SAMPLE_BYTES) {
+                    throw new IOException("decoded audio exceeds Android's sound limit");
+                }
+                if (out.length < n + frames * outChannels) {
+                    out = Arrays.copyOf(out, Math.max(out.length * 2, n + frames * outChannels));
+                }
+                for (int f = 0; f < frames; f++) {
+                    for (int c = 0; c < outChannels; c++) {
+                        float s = decoded[f * channels + c] * 32768f;
+                        out[n++] = (short) Math.max(-32768, Math.min(32767, Math.round(s)));
+                    }
+                }
+                boolean end = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                codec.releaseOutputBuffer(index, false);
+                if (end) {
+                    if (n == 0) throw new IOException("the source decoded to no audio");
+                    return new Pcm(Arrays.copyOf(out, n), rate, outChannels);
+                }
+            }
+        } finally {
+            if (codec != null) codec.release();
+            extractor.release();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyVolume(Voice voice) {
+        float lv = mono ? voice.volume : voice.volume * voice.left;
+        float rv = mono ? voice.volume : voice.volume * voice.right;
+        if (voice.track != null) voice.track.setStereoVolume(lv, rv);
+        else if (voice.stream != 0) pool.setVolume(voice.stream, lv, rv);
+    }
+
+    private void applyRate(Voice voice) {
+        Pcm pcm = voice.sound.pcm;
+        if (voice.track != null) voice.track.setPlaybackRate((int) Math.max(1, Math.round(pcm.rate * (double) voice.rate)));
+        else if (voice.stream != 0) pool.setRate(voice.stream, voice.rate);
+    }
+
+    // SoundPool has no stream completion callback. Schedule one from the decoded duration, adjusting the remaining source time after rate changes. A static track's voice schedules its end the same way, from the frames after its start.
     private void scheduleVoice(Voice voice) {
         ui.removeCallbacks(voice.completion);
-        if (voice.loop || voice.paused) return;
+        if (voice.loop || voice.paused || voice.pending) return;
         long delay = (long) Math.ceil(voice.remaining / voice.rate / 1000000);
         ui.postDelayed(voice.completion, delay);
     }
@@ -685,7 +961,12 @@ final class Audio {
     private void finishVoice(Voice voice, boolean stop) {
         if (!voices.remove(voice)) return;
         ui.removeCallbacks(voice.completion);
-        if (stop) pool.stop(voice.stream);
+        if (voice.track != null) {
+            voice.track.release();
+            voice.track = null;
+        } else if (stop && voice.stream != 0) {
+            pool.stop(voice.stream);
+        }
         if (voice.playback != 0) {
             report(voice.sound.owner, voice.sound.id, PLAYBACK_ENDED,
                     voice.sound.duration, 0, 0, 0, 0, false, "", "", voice.playback);
@@ -702,9 +983,9 @@ final class Audio {
             voice.volume = volume;
             voice.left = left;
             voice.right = right;
-            pool.setVolume(voice.stream, mono ? volume : volume * left, mono ? volume : volume * right);
-            pool.setRate(voice.stream, rate);
             voice.rate = rate;
+            applyVolume(voice);
+            applyRate(voice);
             scheduleVoice(voice);
             return;
         }
@@ -720,7 +1001,8 @@ final class Audio {
             }
             voice.paused = true;
             ui.removeCallbacks(voice.completion);
-            pool.pause(voice.stream);
+            if (voice.track != null) voice.track.pause();
+            else if (voice.stream != 0) pool.pause(voice.stream);
             return;
         }
     }
@@ -730,7 +1012,8 @@ final class Audio {
             if (!voice.paused) return;
             voice.paused = false;
             voice.changed = SystemClock.elapsedRealtimeNanos();
-            pool.resume(voice.stream);
+            if (voice.track != null) voice.track.play();
+            else if (voice.stream != 0) pool.resume(voice.stream);
             scheduleVoice(voice);
             return;
         }
@@ -743,10 +1026,7 @@ final class Audio {
             for (int i = 0; i < players.size(); i++) players.valueAt(i).setMono(on);
         });
         if (pool == null) return;
-        for (Voice voice : voices) {
-            pool.setVolume(voice.stream, mono ? voice.volume : voice.volume * voice.left,
-                    mono ? voice.volume : voice.volume * voice.right);
-        }
+        for (Voice voice : voices) applyVolume(voice);
     }
 
     private void stopPlayback(int id, int playback) {
@@ -770,6 +1050,11 @@ final class Audio {
         if (sound == null) return;
         sounds.remove(id);
         if (sound.inspecting != null) sound.inspecting.cancel(true);
+        if (sound.decoding != null) sound.decoding.cancel(true);
+        if (sound.file != null) {
+            sound.file.delete();
+            sound.file = null;
+        }
         stop(sound);
         if (sound.sample != 0) {
             loading.remove(sound.sample);

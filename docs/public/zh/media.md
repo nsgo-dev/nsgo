@@ -21,7 +21,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` 设置每次播放的 `Volume`、`Rate` 和 `Pan`，`Offset` 让它从音效中途开始，比如跳过提示音开头的静音（Android 从头播放）。`Volume` 大于 1 时（最大 4）音效比文件本身更响，Android 最大按 1 播放。`FadeIn` 让这次播放从静音渐入，开头落在响亮采样上的声音（比如在接缝处剪开的循环）就不会爆音；通常取 5 到 20 毫秒，Android 会直接以设定的音量开始。`Play` 返回 `audio.Playback` 句柄，用来调整设置、`Pause`、`Resume` 或 `Stop` 这次播放，并观察 `Paused` 与 `Ended`。
+- `audio.Voice` 设置每次播放的 `Volume`、`Rate` 和 `Pan`，`Offset` 让它从音效中途开始，比如跳过提示音开头的静音。`Volume` 大于 1 时（最大 4）音效比文件本身更响，Android 最大按 1 播放。`FadeIn` 让这次播放从静音渐入，开头落在响亮采样上的声音（比如在接缝处剪开的循环）就不会爆音；通常取 5 到 20 毫秒，Android 会直接以设定的音量开始。`Play` 返回 `audio.Playback` 句柄，用来调整设置、`Pause`、`Resume` 或 `Stop` 这次播放，并观察 `Paused` 与 `Ended`。
 - `audio.SetMonoOutput(cx, true)` 将音效、播放器和 `audio.Output` 混缩为单声道，把左右声道等量合入双声道并忽略声像偏移。Android 上开启单声道时，播放器自行解码音源，因此流媒体不报告缓冲，解码器打不开的音源仍以立体声播放。
 - `audio.NewPlayer` 流式播放长音频，支持 `Play`、`Pause`、`Seek`、`SetVolume`、`SetRate` 和 `SetMuted`。
 - Apple 平台、Windows、Android 和 Web 能播放 WAV、AAC 和 MP3；Linux 使用 GStreamer。`cx.Env().CanPlayAudio()` 说明能否播放。
@@ -33,7 +33,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## 循环播放
 
-`audio.Voice.Loop` 让音效循环，Voice 的 `LoopStart` 和 `LoopEnd` 则只循环其中这一段，比如在 AAC 或 MP3 编码器补的静音之前循环的音效（Android 循环整段音效）。带前奏的音乐，设置 `audio.PlayerOptions.LoopStart` 并调用 `SetLoop(true)`：之后每一遍从那里开始。`LoopEnd` 让每一遍提前结束，比如在编码器补了静音的 AAC 或 MP3 音乐真正的结尾处。大多数平台无缝循环。
+`audio.Voice.Loop` 让音效循环，Voice 的 `LoopStart` 和 `LoopEnd` 则只循环其中这一段，比如在 AAC 或 MP3 编码器补的静音之前循环的音效。带前奏的音乐，设置 `audio.PlayerOptions.LoopStart` 并调用 `SetLoop(true)`：之后每一遍从那里开始。`LoopEnd` 让每一遍提前结束，比如在编码器补了静音的 AAC 或 MP3 音乐真正的结尾处。大多数平台无缝循环。
 
 ## 音频定时
 

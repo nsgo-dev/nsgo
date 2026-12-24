@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` mengatur `Volume`, `Rate`, dan `Pan` setiap pemutaran, dan `Offset` memulainya di tengah suara, misalnya setelah hening di awal efek (Android memutar dari awal). `FadeIn` menaikkannya dari senyap, agar suara yang dimulai pada sampel keras, seperti loop yang dipotong di sambungannya, tidak berbunyi klik; biasanya 5 sampai 20 milidetik, dan Android langsung memulainya pada volumenya. `Play` mengembalikan handle untuk mengubah atau menghentikan pemutaran itu.
+- `audio.Voice` mengatur `Volume`, `Rate`, dan `Pan` setiap pemutaran, dan `Offset` memulainya di tengah suara, misalnya setelah hening di awal efek. `FadeIn` menaikkannya dari senyap, agar suara yang dimulai pada sampel keras, seperti loop yang dipotong di sambungannya, tidak berbunyi klik; biasanya 5 sampai 20 milidetik, dan Android langsung memulainya pada volumenya. `Play` mengembalikan handle untuk mengubah atau menghentikan pemutaran itu.
 - `audio.NewPlayer` men-stream audio panjang, dengan `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate`, dan `SetMuted`.
 - WAV, AAC, dan MP3 diputar di platform Apple, Windows, Android, dan web; Linux memakai GStreamer. `cx.Env().CanPlayAudio()` memberi tahu apakah audio berfungsi.
 - Browser hanya memutar setelah pengguna menekan sesuatu: muat lebih dulu, lalu putar dari sebuah tekanan.
 
 ## Audio berulang
 
-`audio.Voice.Loop` mengulang suara, dan `LoopStart` serta `LoopEnd` pada voice hanya mengulang bagian itu, misalnya efek berulang sebelum keheningan yang ditambahkan encoder AAC atau MP3-nya (Android mengulang seluruh suara). Untuk musik dengan intro, atur `audio.PlayerOptions.LoopStart` dan panggil `SetLoop(true)`: putaran berikutnya dimulai dari sana. `LoopEnd` mengakhiri setiap putaran lebih awal, misalnya di akhir musik AAC atau MP3 yang diberi bantalan oleh encoder. Sebagian besar platform mengulang tanpa jeda.
+`audio.Voice.Loop` mengulang suara, dan `LoopStart` serta `LoopEnd` pada voice hanya mengulang bagian itu, misalnya efek berulang sebelum keheningan yang ditambahkan encoder AAC atau MP3-nya. Untuk musik dengan intro, atur `audio.PlayerOptions.LoopStart` dan panggil `SetLoop(true)`: putaran berikutnya dimulai dari sana. `LoopEnd` mengakhiri setiap putaran lebih awal, misalnya di akhir musik AAC atau MP3 yang diberi bantalan oleh encoder. Sebagian besar platform mengulang tanpa jeda.
 
 ## Timing audio
 

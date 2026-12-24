@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` define `Volume`, `Rate` e `Pan` de cada reprodução, e `Offset` a inicia no meio do som, como após o silêncio inicial de um efeito (o Android toca desde o início). `FadeIn` a faz entrar a partir do silêncio, para que um som que começa numa amostra alta, como um loop cortado na emenda, não estale; o usual é de 5 a 20 milissegundos, e o Android a inicia já no seu volume. `Play` retorna um handle para mudar ou parar essa reprodução.
+- `audio.Voice` define `Volume`, `Rate` e `Pan` de cada reprodução, e `Offset` a inicia no meio do som, como após o silêncio inicial de um efeito. `FadeIn` a faz entrar a partir do silêncio, para que um som que começa numa amostra alta, como um loop cortado na emenda, não estale; o usual é de 5 a 20 milissegundos, e o Android a inicia já no seu volume. `Play` retorna um handle para mudar ou parar essa reprodução.
 - `audio.NewPlayer` transmite áudio longo, com `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` e `SetMuted`.
 - WAV, AAC e MP3 tocam nas plataformas Apple, Windows, Android e na web; o Linux usa GStreamer. `cx.Env().CanPlayAudio()` diz se o áudio funciona.
 - Navegadores só tocam depois que o usuário toca em algo: carregue antes e toque a partir de um toque.
 
 ## Áudio em loop
 
-`audio.Voice.Loop` repete um som, e `LoopStart` e `LoopEnd` da voz repetem só essa parte, como um efeito em loop antes do silêncio que o codificador AAC ou MP3 acrescentou (o Android repete o som inteiro). Para música com introdução, defina `audio.PlayerOptions.LoopStart` e chame `SetLoop(true)`: as passagens seguintes começam ali. `LoopEnd` encerra cada passagem antes, como no fim musical de um AAC ou MP3, que o codificador completa com silêncio. A maioria das plataformas faz o loop sem pausa.
+`audio.Voice.Loop` repete um som, e `LoopStart` e `LoopEnd` da voz repetem só essa parte, como um efeito em loop antes do silêncio que o codificador AAC ou MP3 acrescentou. Para música com introdução, defina `audio.PlayerOptions.LoopStart` e chame `SetLoop(true)`: as passagens seguintes começam ali. `LoopEnd` encerra cada passagem antes, como no fim musical de um AAC ou MP3, que o codificador completa com silêncio. A maioria das plataformas faz o loop sem pausa.
 
 ## Sincronia de áudio
 

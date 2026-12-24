@@ -2287,7 +2287,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
 			feats := s.protocolFeatures.Load()
-			encodeBatchWithAllFeatures(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, feats&featWheelActivation != 0, feats&featMaskImage != 0, feats&featModalBackPreview != 0, feats&featKeyframeFill != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchWithAllFeatures(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.documentCap.Load(), s.scrollFadingAndPinCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), feats&featSelectionHighlight != 0, feats&featKeyframeFrameRate != 0, feats&featWheelActivation != 0, feats&featMaskImage != 0, feats&featModalBackPreview != 0, feats&featKeyframeFill != 0, feats&featSoundRegion != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2900,10 +2900,10 @@ func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 }
 
 func encodeBatchWithFeatures(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeBatchWithAllFeatures(w, b, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate, false, false, false, false, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
+	encodeBatchWithAllFeatures(w, b, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate, false, false, false, false, false, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeBatchWithAllFeatures(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendModalBackPreview, sendKeyframeFill bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeBatchWithAllFeatures(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendScrollFadingAndPin, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight, sendKeyframeFrameRate, sendWheelActivation, sendMaskImage, sendModalBackPreview, sendKeyframeFill, sendSoundRegion bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -3127,7 +3127,7 @@ func encodeBatchWithAllFeatures(w *writer, b *driver.MountBatch, first, sendScro
 			w.float(r.Rate)
 			w.float(r.Pitch)
 		case driver.ItemAudio:
-			writeAudio(w, it.Count, it.Audio())
+			writeAudioWith(w, it.Count, it.Audio(), sendSoundRegion)
 		case driver.ItemAuthSession:
 			writeAuthRequest(w, it.Count, it.Auth())
 		case driver.ItemBiometricAvailability:

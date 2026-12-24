@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` fixe le `Volume`, le `Rate` et le `Pan` de chaque lecture, et `Offset` la démarre en cours de son, par exemple après le silence initial d'un effet (Android joue depuis le début). `FadeIn` la fait monter depuis le silence, pour qu'un son qui commence sur un échantillon fort, comme une boucle coupée à sa jointure, ne claque pas ; 5 à 20 millisecondes est l'usage, et Android la démarre d'emblée à son volume. `Play` renvoie un handle pour modifier ou arrêter cette lecture.
+- `audio.Voice` fixe le `Volume`, le `Rate` et le `Pan` de chaque lecture, et `Offset` la démarre en cours de son, par exemple après le silence initial d'un effet. `FadeIn` la fait monter depuis le silence, pour qu'un son qui commence sur un échantillon fort, comme une boucle coupée à sa jointure, ne claque pas ; 5 à 20 millisecondes est l'usage, et Android la démarre d'emblée à son volume. `Play` renvoie un handle pour modifier ou arrêter cette lecture.
 - `audio.NewPlayer` diffuse un audio long, avec `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` et `SetMuted`.
 - WAV, AAC et MP3 se jouent sur les plateformes Apple, Windows, Android et le web ; Linux utilise GStreamer. `cx.Env().CanPlayAudio()` dit si l'audio fonctionne.
 - Les navigateurs ne jouent qu'après un appui de l'utilisateur : chargez à l'avance, puis jouez depuis un appui.
 
 ## Audio en boucle
 
-`audio.Voice.Loop` répète un son, et `LoopStart` et `LoopEnd` de la voix n'en répètent que cette partie, par exemple un effet en boucle avant le silence ajouté par son encodeur AAC ou MP3 (Android répète le son entier). Pour une musique avec introduction, fixez `audio.PlayerOptions.LoopStart` et appelez `SetLoop(true)` : les passages suivants commencent là. `LoopEnd` termine chaque passage plus tôt, par exemple à la fin musicale d'un AAC ou d'un MP3, que l'encodeur complète de silence. La plupart des plateformes bouclent sans blanc.
+`audio.Voice.Loop` répète un son, et `LoopStart` et `LoopEnd` de la voix n'en répètent que cette partie, par exemple un effet en boucle avant le silence ajouté par son encodeur AAC ou MP3. Pour une musique avec introduction, fixez `audio.PlayerOptions.LoopStart` et appelez `SetLoop(true)` : les passages suivants commencent là. `LoopEnd` termine chaque passage plus tôt, par exemple à la fin musicale d'un AAC ou d'un MP3, que l'encodeur complète de silence. La plupart des plateformes bouclent sans blanc.
 
 ## Synchronisation audio
 

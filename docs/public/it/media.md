@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` imposta `Volume`, `Rate` e `Pan` di ogni riproduzione, e `Offset` la avvia a metà del suono, ad esempio dopo il silenzio iniziale di un effetto (Android riproduce dall'inizio). `FadeIn` la fa entrare dal silenzio, così un suono che inizia su un campione forte, come un loop tagliato nel punto di giunzione, non fa clic; di solito si usano da 5 a 20 millisecondi, e Android la avvia subito al suo volume. `Play` restituisce un handle per cambiare o fermare quella riproduzione.
+- `audio.Voice` imposta `Volume`, `Rate` e `Pan` di ogni riproduzione, e `Offset` la avvia a metà del suono, ad esempio dopo il silenzio iniziale di un effetto. `FadeIn` la fa entrare dal silenzio, così un suono che inizia su un campione forte, come un loop tagliato nel punto di giunzione, non fa clic; di solito si usano da 5 a 20 millisecondi, e Android la avvia subito al suo volume. `Play` restituisce un handle per cambiare o fermare quella riproduzione.
 - `audio.NewPlayer` riproduce in streaming audio lungo, con `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` e `SetMuted`.
 - WAV, AAC e MP3 si riproducono sulle piattaforme Apple, Windows, Android e web; Linux usa GStreamer. `cx.Env().CanPlayAudio()` dice se l'audio funziona.
 - I browser riproducono solo dopo che l'utente ha premuto qualcosa: carica in anticipo, poi riproduci da una pressione.
 
 ## Audio in loop
 
-`audio.Voice.Loop` ripete un suono, e `LoopStart` e `LoopEnd` della voce ne ripetono solo quella parte, per esempio un effetto in loop prima del silenzio aggiunto dal suo encoder AAC o MP3 (Android ripete il suono intero). Per una musica con introduzione, imposta `audio.PlayerOptions.LoopStart` e chiama `SetLoop(true)`: i passaggi successivi partono da lì. `LoopEnd` chiude ogni passaggio prima, per esempio alla fine musicale di un AAC o di un MP3, che l'encoder riempie di silenzio. La maggior parte delle piattaforme va in loop senza pause.
+`audio.Voice.Loop` ripete un suono, e `LoopStart` e `LoopEnd` della voce ne ripetono solo quella parte, per esempio un effetto in loop prima del silenzio aggiunto dal suo encoder AAC o MP3. Per una musica con introduzione, imposta `audio.PlayerOptions.LoopStart` e chiama `SetLoop(true)`: i passaggi successivi partono da lì. `LoopEnd` chiude ogni passaggio prima, per esempio alla fine musicale di un AAC o di un MP3, che l'encoder riempie di silenzio. La maggior parte delle piattaforme va in loop senza pause.
 
 ## Tempistica audio
 

@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` fija el `Volume`, el `Rate` y el `Pan` de cada reproducción, y `Offset` la empieza a mitad del sonido, como tras el silencio inicial de un efecto (Android reproduce desde el principio). `FadeIn` la hace entrar desde el silencio, para que un sonido que empieza en una muestra fuerte, como un bucle cortado en su unión, no haga clic; lo habitual son de 5 a 20 milisegundos, y Android la empieza ya a su volumen. `Play` devuelve un manejador para cambiar o detener esa reproducción.
+- `audio.Voice` fija el `Volume`, el `Rate` y el `Pan` de cada reproducción, y `Offset` la empieza a mitad del sonido, como tras el silencio inicial de un efecto. `FadeIn` la hace entrar desde el silencio, para que un sonido que empieza en una muestra fuerte, como un bucle cortado en su unión, no haga clic; lo habitual son de 5 a 20 milisegundos, y Android la empieza ya a su volumen. `Play` devuelve un manejador para cambiar o detener esa reproducción.
 - `audio.NewPlayer` reproduce audio largo en streaming, con `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` y `SetMuted`.
 - WAV, AAC y MP3 se reproducen en plataformas Apple, Windows, Android y la web; Linux usa GStreamer. `cx.Env().CanPlayAudio()` dice si funciona el audio.
 - Los navegadores solo reproducen después de que el usuario pulse algo: carga antes y reproduce desde una pulsación.
 
 ## Audio en bucle
 
-`audio.Voice.Loop` repite un sonido, y `LoopStart` y `LoopEnd` de la voz repiten solo esa parte, como un efecto en bucle antes del silencio que añadió su codificador AAC o MP3 (Android repite el sonido entero). Para música con introducción, fija `audio.PlayerOptions.LoopStart` y llama a `SetLoop(true)`: las pasadas siguientes empiezan ahí. `LoopEnd` termina cada pasada antes, como en el final musical de un AAC o MP3, que el codificador rellena con silencio. La mayoría de plataformas repiten sin cortes.
+`audio.Voice.Loop` repite un sonido, y `LoopStart` y `LoopEnd` de la voz repiten solo esa parte, como un efecto en bucle antes del silencio que añadió su codificador AAC o MP3. Para música con introducción, fija `audio.PlayerOptions.LoopStart` y llama a `SetLoop(true)`: las pasadas siguientes empiezan ahí. `LoopEnd` termina cada pasada antes, como en el final musical de un AAC o MP3, que el codificador rellena con silencio. La mayoría de plataformas repiten sin cortes.
 
 ## Sincronía del audio
 

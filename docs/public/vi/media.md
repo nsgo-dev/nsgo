@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` đặt `Volume`, `Rate` và `Pan` cho mỗi lần phát, còn `Offset` bắt đầu phát từ giữa âm thanh, chẳng hạn sau khoảng lặng đầu một hiệu ứng (Android phát từ đầu). `FadeIn` nâng dần lần phát từ im lặng, để âm bắt đầu bằng một mẫu lớn, như vòng lặp bị cắt ở chỗ nối, không bị lách cách; thường là 5 đến 20 mili giây, và Android phát ngay ở âm lượng đã đặt. `Play` trả về handle để đổi hoặc dừng lần phát đó.
+- `audio.Voice` đặt `Volume`, `Rate` và `Pan` cho mỗi lần phát, còn `Offset` bắt đầu phát từ giữa âm thanh, chẳng hạn sau khoảng lặng đầu một hiệu ứng. `FadeIn` nâng dần lần phát từ im lặng, để âm bắt đầu bằng một mẫu lớn, như vòng lặp bị cắt ở chỗ nối, không bị lách cách; thường là 5 đến 20 mili giây, và Android phát ngay ở âm lượng đã đặt. `Play` trả về handle để đổi hoặc dừng lần phát đó.
 - `audio.NewPlayer` phát luồng âm thanh dài, với `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` và `SetMuted`.
 - WAV, AAC và MP3 phát trên nền tảng Apple, Windows, Android và web; Linux dùng GStreamer. `cx.Env().CanPlayAudio()` cho biết âm thanh có hoạt động không.
 - Trình duyệt chỉ phát sau khi người dùng nhấn gì đó: hãy nạp trước, rồi phát từ một lần nhấn.
 
 ## Âm thanh lặp
 
-`audio.Voice.Loop` lặp lại âm thanh, còn `LoopStart` và `LoopEnd` của voice chỉ lặp lại đoạn đó, chẳng hạn hiệu ứng lặp trước khoảng lặng mà bộ mã hóa AAC hoặc MP3 đã chèn thêm (Android lặp lại toàn bộ âm thanh). Với nhạc có đoạn dạo đầu, đặt `audio.PlayerOptions.LoopStart` và gọi `SetLoop(true)`: các lượt sau bắt đầu từ đó. `LoopEnd` kết thúc mỗi lượt sớm hơn, chẳng hạn ở điểm kết thúc thật của nhạc AAC hoặc MP3 mà bộ mã hóa đã chèn thêm khoảng lặng. Hầu hết nền tảng lặp không có khoảng ngắt.
+`audio.Voice.Loop` lặp lại âm thanh, còn `LoopStart` và `LoopEnd` của voice chỉ lặp lại đoạn đó, chẳng hạn hiệu ứng lặp trước khoảng lặng mà bộ mã hóa AAC hoặc MP3 đã chèn thêm. Với nhạc có đoạn dạo đầu, đặt `audio.PlayerOptions.LoopStart` và gọi `SetLoop(true)`: các lượt sau bắt đầu từ đó. `LoopEnd` kết thúc mỗi lượt sớm hơn, chẳng hạn ở điểm kết thúc thật của nhạc AAC hoặc MP3 mà bộ mã hóa đã chèn thêm khoảng lặng. Hầu hết nền tảng lặp không có khoảng ngắt.
 
 ## Định thời âm thanh
 

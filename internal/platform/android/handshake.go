@@ -65,6 +65,8 @@ const (
 	featModalBackPreview uint64 = 1 << 23
 	// featKeyframeFill marks a runtime that reads KeyframeAnimation.Fill after the keyframe steps and any frame rate (Keyframes.read).
 	featKeyframeFill uint64 = 1 << 25
+	// featSoundRegion marks a runtime that reads AudioPlay's offset and loop region after its loop flag (Audio.command); without it a sound plays and loops whole.
+	featSoundRegion uint64 = 1 << 26
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -90,7 +92,8 @@ const (
 		featWheelActivation |
 		featMaskImage |
 		featModalBackPreview |
-		featKeyframeFill
+		featKeyframeFill |
+		featSoundRegion
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -218,7 +221,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featKeyframeFill
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featKeyframeFill | featSoundRegion
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

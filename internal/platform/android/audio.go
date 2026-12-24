@@ -19,6 +19,11 @@ import (
 // applies them. Byte sources follow as paths so a large player source never
 // fills the pipe or holds up the batch's mount.
 func writeAudio(w *writer, id uint32, r *driver.AudioRequest) {
+	writeAudioWith(w, id, r, true)
+}
+
+// writeAudioWith writes AudioPlay's offset and loop region only for a runtime that negotiated featSoundRegion: an older one would read them as the batch's next item.
+func writeAudioWith(w *writer, id uint32, r *driver.AudioRequest, sendSoundRegion bool) {
 	w.u32(id)
 	w.byte(byte(r.Command))
 	w.u32(r.Playback)
@@ -36,6 +41,12 @@ func writeAudio(w *writer, id uint32, r *driver.AudioRequest) {
 		w.float(right)
 		w.float(r.Rate)
 		w.flags(r.Loop)
+		// In nanoseconds, so the runtime finds the frame driver.AudioStartFrame and driver.AudioLoopFrames would: SoundPool cannot start inside a sound or loop part of it, so a voice with an offset or a loop region plays through a static AudioTrack.
+		if sendSoundRegion {
+			w.u64(uint64(r.Position))
+			w.u64(uint64(r.LoopStart))
+			w.u64(uint64(r.LoopEnd))
+		}
 	case driver.AudioPlaybackSet:
 		w.float(soundPoolVolume(r.Volume))
 		left, right := driver.AudioPanGains(r.Pan)

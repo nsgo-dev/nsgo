@@ -21,14 +21,14 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 })
 ```
 
-- `audio.Voice` her çalmanın `Volume`, `Rate` ve `Pan` değerlerini ayarlar, `Offset` ise çalmayı sesin ortasından başlatır, örneğin bir efektin baştaki sessizliğinden sonra (Android baştan çalar). `FadeIn` onu sessizlikten yükselterek başlatır; böylece ek yerinden kesilmiş bir döngü gibi yüksek bir örnekle başlayan ses tıklamaz. Genellikle 5 ila 20 milisaniye kullanılır ve Android onu doğrudan kendi ses düzeyinde başlatır. `Play`, o çalmayı değiştirmek veya durdurmak için bir tanıtıcı döndürür.
+- `audio.Voice` her çalmanın `Volume`, `Rate` ve `Pan` değerlerini ayarlar, `Offset` ise çalmayı sesin ortasından başlatır, örneğin bir efektin baştaki sessizliğinden sonra. `FadeIn` onu sessizlikten yükselterek başlatır; böylece ek yerinden kesilmiş bir döngü gibi yüksek bir örnekle başlayan ses tıklamaz. Genellikle 5 ila 20 milisaniye kullanılır ve Android onu doğrudan kendi ses düzeyinde başlatır. `Play`, o çalmayı değiştirmek veya durdurmak için bir tanıtıcı döndürür.
 - `audio.NewPlayer` uzun sesi `Play`, `Pause`, `Seek`, `SetVolume`, `SetRate` ve `SetMuted` ile akış olarak çalar.
 - WAV, AAC ve MP3 Apple platformlarında, Windows'ta, Android'de ve web'de çalar; Linux GStreamer kullanır. `cx.Env().CanPlayAudio()` sesin çalışıp çalışmadığını söyler.
 - Tarayıcılar yalnızca kullanıcı bir şeye bastıktan sonra çalar: önceden yükleyin, sonra bir basıştan çalın.
 
 ## Döngüdeki ses
 
-`audio.Voice.Loop` bir sesi tekrarlar, Voice'un `LoopStart` ve `LoopEnd` alanları ise yalnızca o bölümü tekrarlar, örneğin AAC veya MP3 kodlayıcısının eklediği sessizlikten önce dönen bir efekt (Android sesin tamamını tekrarlar). Girişi olan müzik için `audio.PlayerOptions.LoopStart`'ı ayarlayın ve `SetLoop(true)` çağırın: sonraki turlar oradan başlar. `LoopEnd` her turu daha erken bitirir, örneğin kodlayıcının sonuna dolgu eklediği AAC veya MP3 müziğin asıl sonunda. Çoğu platform boşluksuz döngü yapar.
+`audio.Voice.Loop` bir sesi tekrarlar, Voice'un `LoopStart` ve `LoopEnd` alanları ise yalnızca o bölümü tekrarlar, örneğin AAC veya MP3 kodlayıcısının eklediği sessizlikten önce dönen bir efekt. Girişi olan müzik için `audio.PlayerOptions.LoopStart`'ı ayarlayın ve `SetLoop(true)` çağırın: sonraki turlar oradan başlar. `LoopEnd` her turu daha erken bitirir, örneğin kodlayıcının sonuna dolgu eklediği AAC veya MP3 müziğin asıl sonunda. Çoğu platform boşluksuz döngü yapar.
 
 ## Ses zamanlaması
 

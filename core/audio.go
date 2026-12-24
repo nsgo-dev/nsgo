@@ -26,9 +26,9 @@ type SoundVoice struct {
 	StartAt time.Time
 	// Loop repeats this playback until its Playback or the sound stops, or the sound closes.
 	Loop bool
-	// LoopStart and LoopEnd are the part of the sound a looping playback repeats, such as a looping effect up to the padding an AAC or MP3 encoder added after it: the first pass plays from the start to LoopEnd, and each after it from LoopStart. Zero repeats the whole sound; a LoopStart at or past its end loops from its start, and a LoopEnd at or before LoopStart or at or past its end loops at its end. Android's SoundPool cannot loop a part and repeats the whole sound.
+	// LoopStart and LoopEnd are the part of the sound a looping playback repeats, such as a looping effect up to the padding an AAC or MP3 encoder added after it: the first pass plays from the start to LoopEnd, and each after it from LoopStart. Zero repeats the whole sound; a LoopStart at or past its end loops from its start, and a LoopEnd at or before LoopStart or at or past its end loops at its end.
 	LoopStart, LoopEnd time.Duration
-	// Offset is how far into the sound the playback starts, in the sound's own time whatever its Rate, such as a cue that skips the silence before its attack: a looping playback starts where its loop would be had it played that far from the start, so an Offset past LoopEnd starts inside the loop. Zero or less starts at the start, and a playback that does not loop and would start at or past the sound's end is already ended and plays nothing. Android's SoundPool cannot start inside a sound and plays it from its start.
+	// Offset is how far into the sound the playback starts, in the sound's own time whatever its Rate, such as a cue that skips the silence before its attack: a looping playback starts where its loop would be had it played that far from the start, so an Offset past LoopEnd starts inside the loop. Zero or less starts at the start, and a playback that does not loop and would start at or past the sound's end is already ended and plays nothing.
 	Offset time.Duration
 	// Muted starts the playback at zero volume, which its Playback's SetVolume can raise.
 	Muted bool

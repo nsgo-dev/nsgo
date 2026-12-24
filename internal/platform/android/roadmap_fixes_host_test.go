@@ -33,8 +33,8 @@ func TestMaskImageBatchGating(t *testing.T) {
 		Items: []driver.MountItem{{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &vs}},
 	}
 	var oldB, newB writer
-	encodeBatchWithAllFeatures(&oldB, batch, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, nil, "", nil, nil, nil, nil)
-	encodeBatchWithAllFeatures(&newB, batch, true, false, false, false, false, false, false, false, false, false, false, false, false, true, false, false, nil, "", nil, nil, nil, nil)
+	encodeBatchWithAllFeatures(&oldB, batch, true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, nil, "", nil, nil, nil, nil)
+	encodeBatchWithAllFeatures(&newB, batch, true, false, false, false, false, false, false, false, false, false, false, false, false, true, false, false, false, nil, "", nil, nil, nil, nil)
 	// First batch adds 1 byte (absent mask in defaultStyle) + 1 byte (present) + 1 (kind) + 9*4 (geometry) + 4 (count) + 2*(4+4) (stops) = 59 bytes.
 	if want := len(oldB.buf) + 59; len(newB.buf) != want {
 		t.Fatalf("batch with featMaskImage len = %d, want %d (legacy %d + 59)", len(newB.buf), want, len(oldB.buf))
@@ -47,8 +47,8 @@ func TestModalBackPreviewBatchGating(t *testing.T) {
 		Items: []driver.MountItem{{Kind: driver.ItemBackPreview, ID: 0, Uncovered: 0, Scrim: 0, Count: 77}},
 	}
 	var oldB, newB writer
-	encodeBatchWithAllFeatures(&oldB, batch, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, nil, "", nil, nil, nil, nil)
-	encodeBatchWithAllFeatures(&newB, batch, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, nil, "", nil, nil, nil, nil)
+	encodeBatchWithAllFeatures(&oldB, batch, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, nil, "", nil, nil, nil, nil)
+	encodeBatchWithAllFeatures(&newB, batch, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, false, nil, "", nil, nil, nil, nil)
 	if len(newB.buf) != len(oldB.buf)+4 {
 		t.Fatalf("batch with featModalBackPreview len = %d, want legacy (%d) + 4", len(newB.buf), len(oldB.buf))
 	}

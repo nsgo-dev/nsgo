@@ -227,6 +227,72 @@ func TestNativeAndroidPlaybackControls(t *testing.T) {
 	step(sound.Close)
 }
 
+// TestNativeAndroidSoundOffsetAndLoopRegion plays voices SoundPool cannot, with an offset or a loop region, on the runtime's static AudioTracks over each format decoded: an offset shortens a playback by as much, a paused one keeps its place, and a loop region started past its end keeps looping until it stops.
+func TestNativeAndroidSoundOffsetAndLoopRegion(t *testing.T) {
+	app, cx := startAudioTest(t)
+	step := func(fn func()) { app.Post(fn); app.Settle() }
+	ended := func(playback *core.Playback) bool {
+		var value bool
+		step(func() { value = playback.Ended() })
+		return value
+	}
+	for _, format := range nativeAudioSources(t) {
+		loaded := make(chan *core.Sound, 1)
+		failed := make(chan error, 1)
+		step(func() {
+			cx.LoadSound(format.source, func(sound *core.Sound, err error) {
+				if err != nil {
+					failed <- err
+					return
+				}
+				loaded <- sound
+			})
+		})
+		var sound *core.Sound
+		select {
+		case sound = <-loaded:
+		case err := <-failed:
+			t.Fatalf("%s: %v", format.name, err)
+		case <-time.After(6 * time.Second):
+			t.Fatalf("%s: the sound did not load", format.name)
+		}
+		// The sound is 1.2 seconds long: the plain voice ends after 1.2 seconds, the offset one after 0.5.
+		var plain, offset, looping *core.Playback
+		step(func() {
+			plain = sound.Play(core.SoundVoice{Muted: true})
+			offset = sound.Play(core.SoundVoice{Muted: true, Offset: 700 * time.Millisecond})
+			looping = sound.Play(core.SoundVoice{Muted: true, Loop: true, LoopStart: 300 * time.Millisecond, LoopEnd: 600 * time.Millisecond, Offset: time.Second})
+		})
+		time.Sleep(200 * time.Millisecond)
+		if ended(offset) || ended(looping) {
+			t.Fatalf("%s: a voice with an offset or a loop region ended without playing", format.name)
+		}
+		app.WaitUntil(1500*time.Millisecond, func() bool { return ended(offset) })
+		if ended(plain) {
+			t.Fatalf("%s: the offset voice did not end before the one from the start", format.name)
+		}
+		app.WaitUntil(2*time.Second, func() bool { return ended(plain) })
+		if ended(looping) {
+			t.Fatalf("%s: the voice looping a region ended", format.name)
+		}
+		step(looping.Stop)
+		if !ended(looping) {
+			t.Fatalf("%s: stopping the looping voice did not end it", format.name)
+		}
+		var paused *core.Playback
+		step(func() { paused = sound.Play(core.SoundVoice{Muted: true, Offset: 600 * time.Millisecond}) })
+		time.Sleep(150 * time.Millisecond)
+		step(paused.Pause)
+		time.Sleep(900 * time.Millisecond)
+		if ended(paused) {
+			t.Fatalf("%s: the paused offset voice ended", format.name)
+		}
+		step(paused.Resume)
+		app.WaitUntil(1500*time.Millisecond, func() bool { return ended(paused) })
+		step(sound.Close)
+	}
+}
+
 // TestNativeAndroidPlayer plays through MediaPlayer.
 func TestNativeAndroidPlayer(t *testing.T) { testNativeAndroidPlayer(t, false) }
 
