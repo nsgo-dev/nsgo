@@ -2,6 +2,7 @@ package ui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -46,5 +47,62 @@ func TestTagInput(t *testing.T) {
 			t.Fatalf("backspace in the empty field left %v", got)
 		}
 		app.Find("tags >> design")
+	})
+}
+
+// TestTagInputDraft tells a form which text in the field is not a tag, not entered yet or refused, so a save can stop on it, and that nothing is left once it became tags or was cleared (#5970).
+func TestTagInputDraft(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var log []string
+		var saved []string
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			tags := core.NewSignalFunc(cx, nil, slices.Equal[[]string])
+			draft := core.NewSignal(cx, "")
+			return core.View{Children: []core.Node{
+				TagInput{Label: "Domains", Tags: tags.Get, Accept: func(s string) bool { return s != "b_d" },
+					OnChange: func(next []string) { log = append(log, "tags "+strings.Join(next, " ")); tags.Set(next) },
+					OnDraftChange: func(s string) {
+						// A text typed letter by letter counts once.
+						if n := len(log); n > 0 && s != "" && strings.HasPrefix(log[n-1], "draft ") {
+							log = log[:n-1]
+						}
+						log = append(log, "draft "+s)
+						draft.Set(s)
+					}},
+				Input{Label: "Name"},
+				Button{Text: "Save", OnPress: func() {
+					if draft.GetUntracked() == "" {
+						saved = tags.GetUntracked()
+					}
+				}},
+			}}
+		})
+		heard := func(what string, want ...string) {
+			t.Helper()
+			if !slices.Equal(log, want) {
+				t.Fatalf("%s: heard %q, want %q", what, log, want)
+			}
+			log = nil
+		}
+		app.Type("label:Domains", "a")
+		heard("typed", "draft a")
+		app.Submit("label:Domains")
+		heard("Return", "tags a", "draft ")
+		app.Type("label:Domains", "b_d")
+		app.Submit("label:Domains")
+		heard("refused", "draft b_d")
+		app.Press("Save")
+		if saved != nil {
+			t.Fatalf("saved %v with a refused text in the field", saved)
+		}
+		app.Clear("label:Domains")
+		app.Type("label:Domains", "c, d")
+		heard("a comma", "draft c", "tags a c", "draft d")
+		app.Focus("label:Name")
+		heard("left the field", "tags a c d", "draft ")
+		app.Press("Save")
+		if want := []string{"a", "c", "d"}; !slices.Equal(saved, want) {
+			t.Fatalf("saved %v, want %v", saved, want)
+		}
 	})
 }

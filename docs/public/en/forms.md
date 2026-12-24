@@ -99,6 +99,20 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.NumberInput`: a number with `Min`, `Max`, `Step` and `Precision`.
 - `ui.DatePicker` (`DefaultMonth` is the month an empty one opens on), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` and `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` takes letters as well as digits).
 
+What is typed in a `ui.TagInput` becomes a tag on Return, at a comma or when the field loses focus, and what `Accept` refuses stays as text. `OnDraftChange` hears that text, so Save can stop on it rather than leave it out:
+
+```go
+draft := core.NewSignal(cx, "")
+ui.TagInput{Label: "Domains", Tags: domains.Get, OnChange: domains.Set, Accept: validDomain, OnDraftChange: draft.Set}
+ui.Button{Text: "Save", OnPress: func() {
+	if draft.Get() != "" {
+		problem.Set("Finish or remove " + draft.Get())
+		return
+	}
+	save(domains.Get())
+}}
+```
+
 ```go
 notifications := core.NewSignal(cx, true)
 ui.Switch{Checked: notifications.Get, OnChange: notifications.Set, Label: "Notifications"}

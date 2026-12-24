@@ -18,9 +18,11 @@ type TagInput struct {
 	Tags     func() []string
 	OnChange func(tags []string)
 	// Accept, when set, keeps out the tags it rejects, which stay typed.
-	Accept      func(tag string) bool
-	Placeholder string
-	Disabled    func() bool
+	Accept func(tag string) bool
+	// OnDraftChange hears the text in the field that is not a tag yet, typed or kept out by Accept and trimmed as tags are, each time it changes, after OnChange when some of it became tags. A form that saves while it is not empty leaves that text out.
+	OnDraftChange func(text string)
+	Placeholder   string
+	Disabled      func() bool
 	// RemoveLabel names a tag's remove button for assistive technology,
 	// such as "Remove design".
 	RemoveLabel func(tag string) string
@@ -43,6 +45,13 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 	set := func(next []string) {
 		if in.OnChange != nil {
 			in.OnChange(next)
+		}
+	}
+	setDraft := func(text string) {
+		before := strings.TrimSpace(draft.GetUntracked())
+		draft.Set(text)
+		if text = strings.TrimSpace(text); text != before && in.OnDraftChange != nil {
+			in.OnDraftChange(text)
 		}
 	}
 	// add adds the tags in text and returns what it kept out.
@@ -95,10 +104,10 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 					s = kept + ", " + s
 				}
 			}
-			draft.Set(s)
+			setDraft(s)
 		},
 		SubmitBehavior: core.SubmitBehaviorSubmit,
-		OnSubmit:       func(s string) { draft.Set(add(s)) },
+		OnSubmit:       func(s string) { setDraft(add(s)) },
 		OnKeyPress: func(key string) {
 			if key == "Backspace" && draft.GetUntracked() == "" {
 				if all := core.Untracked(cx, tags); len(all) > 0 {
@@ -109,7 +118,7 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 		OnFocus: func() { focused.Set(true) },
 		OnBlur: func() {
 			focused.Set(false)
-			draft.Set(add(draft.GetUntracked()))
+			setDraft(add(draft.GetUntracked()))
 		}}
 	least := ButtonHeight
 	if in.Style.Height == (core.Length{}) && in.Style.MaxHeight == (core.Length{}) {
