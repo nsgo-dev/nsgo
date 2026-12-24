@@ -3,16 +3,21 @@ package dev.oneo.nsgo;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.ContextThemeWrapper;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebBackForwardList;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -22,6 +27,7 @@ import android.webkit.WebViewClient;
 import android.webkit.CookieManager;
 import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
+import android.widget.FrameLayout;
 import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.DataInputStream;
@@ -91,6 +97,12 @@ final class WebNode {
 
         /** Asks the user for the system's permissions, answering whether all were granted; false at once where no activity can ask. */
         void askPermissions(String[] permissions, java.util.function.Consumer<Boolean> answer);
+
+        /** Reports that this web view's page entered or left HTML fullscreen (`element.requestFullscreen()`). */
+        default void fullScreen(boolean active) {}
+
+        /** Whether another web view in the host already holds HTML fullscreen. */
+        default boolean hasFullScreenWeb() { return false; }
     }
 
     /** A page and its history, as core.WebNavigation. */
@@ -141,6 +153,10 @@ final class WebNode {
     private boolean incognito;
     private boolean preserveState;
     private final WebMedia media;
+    /** The page's HTML fullscreen cover, exit callback, and saved system bar state; null outside fullscreen. */
+    private FrameLayout fullScreen;
+    private WebChromeClient.CustomViewCallback fullScreenExit;
+    private int[] barsBefore;
     private String downloadDir = "";
     /** The blob: downloads waiting for their page's bytes, by the token the page answers with. UI thread. */
     private final Map<String, BlobAnswer> blobs = new HashMap<>();
@@ -165,7 +181,17 @@ final class WebNode {
         this.reporter = reporter;
         themed = new ContextThemeWrapper(context, android.R.style.Theme_DeviceDefault_NoActionBar);
         media = new WebMedia(p -> view.getContext().checkSelfPermission(p)
-                == android.content.pm.PackageManager.PERMISSION_GRANTED, reporter::askPermissions);
+                == android.content.pm.PackageManager.PERMISSION_GRANTED, reporter::askPermissions) {
+            @Override
+            public void onShowCustomView(View customView, CustomViewCallback callback) {
+                enterFullScreen(customView, callback);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                endFullScreen();
+            }
+        };
         view = makeView();
         view.getSettings().setDomStorageEnabled(true);
     }
@@ -216,6 +242,7 @@ final class WebNode {
         fresh.setHorizontalScrollBarEnabled(!noScroll);
         terminated = true;
         generation++;
+        endFullScreen();
         page = null;
         for (BlobAnswer waiting : new java.util.ArrayList<>(blobs.values())) {
             waiting.answer(null, "", "", "The page's renderer process is gone.");
@@ -852,8 +879,99 @@ final class WebNode {
         SurfaceCapture.drawScrolled(view, done);
     }
 
+    /**
+     * Puts the page's fullscreen {@code customView} over the root view of the
+     * window this web view is in, above the app, and hides the system bars.
+     * Refused (calling {@code callback.onCustomViewHidden()}) if another web
+     * view already holds fullscreen or this web view is not attached.
+     */
+    private void enterFullScreen(View customView, WebChromeClient.CustomViewCallback callback) {
+        if (callback == null) return;
+        View root = view != null ? view.getRootView() : null;
+        if (destroyed || terminated || customView == null || fullScreen != null || reporter.hasFullScreenWeb()
+                || view == null || !view.isAttachedToWindow() || !(root instanceof ViewGroup)) {
+            callback.onCustomViewHidden();
+            return;
+        }
+        FrameLayout cover = new FrameLayout(view.getContext());
+        cover.setBackgroundColor(Color.BLACK);
+        // Touches the page's view leaves stop here, never reaching the app underneath.
+        cover.setClickable(true);
+        cover.addView(customView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ((ViewGroup) root).addView(cover, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        fullScreen = cover;
+        fullScreenExit = callback;
+        barsBefore = hideSystemBars(root);
+        customView.requestFocus();
+        reporter.fullScreen(true);
+    }
+
+    /** Ends HTML fullscreen from the app's side (Back, detach, or destroy); notifies the page via its callback. */
+    void leaveFullScreen() {
+        WebChromeClient.CustomViewCallback exit = fullScreenExit;
+        endFullScreen();
+        if (exit != null) exit.onCustomViewHidden();
+    }
+
+    /** Removes the fullscreen cover and restores the window's system bars. */
+    private void endFullScreen() {
+        FrameLayout cover = fullScreen;
+        if (cover == null) return;
+        fullScreen = null;
+        fullScreenExit = null;
+        int[] bars = barsBefore;
+        barsBefore = null;
+        if (cover.getParent() instanceof ViewGroup) {
+            ViewGroup root = (ViewGroup) cover.getParent();
+            root.removeView(cover);
+            restoreSystemBars(root, bars);
+        }
+        reporter.fullScreen(false);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int[] hideSystemBars(View root) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = root.getWindowInsetsController();
+            if (c == null) return null;
+            int bars = WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars();
+            WindowInsets insets = root.getRootWindowInsets();
+            int shown = 0;
+            if (insets == null || insets.isVisible(WindowInsets.Type.statusBars())) {
+                shown |= WindowInsets.Type.statusBars();
+            }
+            if (insets == null || insets.isVisible(WindowInsets.Type.navigationBars())) {
+                shown |= WindowInsets.Type.navigationBars();
+            }
+            int[] before = {c.getSystemBarsBehavior(), shown};
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            c.hide(bars);
+            return before;
+        }
+        int flags = root.getSystemUiVisibility();
+        root.setSystemUiVisibility(flags | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        return new int[] {flags};
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void restoreSystemBars(View root, int[] before) {
+        if (before == null) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = root.getWindowInsetsController();
+            if (c == null) return;
+            c.setSystemBarsBehavior(before[0]);
+            if (before[1] != 0) c.show(before[1]);
+            return;
+        }
+        root.setSystemUiVisibility(before[0]);
+    }
+
     /** Stops the page and frees the WebView. */
     void destroy() {
+        leaveFullScreen();
         destroyed = true;
         terminated = false;
         generation++;

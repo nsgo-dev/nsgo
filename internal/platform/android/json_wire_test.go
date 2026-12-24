@@ -35,9 +35,12 @@ func TestAndroidWireJSONHelpers(t *testing.T) {
 		t.Fatalf("parseNotificationPressJSON = (%q, %q, %v)", act, txt, ok)
 	}
 
-	// Shared items
-	items, ok := parseSharedItemsJSON(`[{"Text":"hello","Path":"/tmp/a","Name":"a.txt","MIME":"text/plain"}]`)
-	wantItems := []driver.SharedItem{{Text: "hello", Path: "/tmp/a", Name: "a.txt", MIME: "text/plain"}}
+	// Shared items (with and without Subject)
+	items, ok := parseSharedItemsJSON(`[{"Text":"hello","Subject":"Greeting","Path":"/tmp/a","Name":"a.txt","MIME":"text/plain"},{"Text":"plain","MIME":"text/plain"}]`)
+	wantItems := []driver.SharedItem{
+		{Text: "hello", Subject: "Greeting", Path: "/tmp/a", Name: "a.txt", MIME: "text/plain"},
+		{Text: "plain", MIME: "text/plain"},
+	}
 	if !ok || !reflect.DeepEqual(items, wantItems) {
 		t.Fatalf("parseSharedItemsJSON = (%+v, %v), want %+v", items, ok, wantItems)
 	}

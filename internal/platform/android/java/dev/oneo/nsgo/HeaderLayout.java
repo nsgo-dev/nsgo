@@ -76,6 +76,11 @@ final class HeaderLayout {
         return clamp01((clamp01(fraction) - CROSSFADE) / (1f - CROSSFADE));
     }
 
+    /** Whether content at vertical scroll offset scrolled (points) has scrolled under the header. */
+    static boolean isScrolled(float scrolled) {
+        return !Float.isNaN(scrolled) && scrolled > 0f;
+    }
+
     /**
      * Resolves the header container's ARGB background color: an explicit
      * app-supplied color wins, else transparent (0) when HeaderTransparent is
@@ -84,6 +89,20 @@ final class HeaderLayout {
     static int backgroundColor(int customArgb, boolean transparent, int themeArgb) {
         if (customArgb != 0) return customArgb;
         return transparent ? 0 : themeArgb;
+    }
+
+    /**
+     * Resolves the header container's ARGB background color with
+     * HeaderBackgroundOnScroll: when both transparent and backgroundOnScroll
+     * are set, the header stays clear (0) while content rests at the top and
+     * shows customArgb (else themeArgb) once content scrolls under it.
+     */
+    static int backgroundColor(int customArgb, boolean transparent, boolean backgroundOnScroll,
+            boolean scrolled, int themeArgb) {
+        if (transparent && backgroundOnScroll) {
+            return scrolled ? (customArgb != 0 ? customArgb : themeArgb) : 0;
+        }
+        return backgroundColor(customArgb, transparent, themeArgb);
     }
 
     /** Places an action on the headline's center, stopping at the compact toolbar's center. */

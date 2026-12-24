@@ -27,6 +27,8 @@ public final class Typeface {
         public Builder(android.content.res.AssetManager assets, String path) {}
         public Builder(java.io.File file) {}
         public Builder setFontVariationSettings(String variationSettings) { return this; }
+        public Builder setWeight(int weight) { return this; }
+        public Builder setItalic(boolean italic) { return this; }
         public Typeface build() { return DEFAULT; }
     }
 

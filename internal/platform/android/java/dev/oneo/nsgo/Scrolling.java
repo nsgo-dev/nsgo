@@ -285,6 +285,12 @@ final class Scrolling {
 
         /** Credits completed scroll commands before reporting their new offset. */
         default void scrollApplied(int count) {}
+
+        /** Whether PointerEventsBoxNone disables the scroll view itself while keeping children interactive. */
+        default boolean boxNone() { return false; }
+
+        /** Reports a touch the scroll view itself took (not a child inside) for press forwarding (#6129). */
+        default void scrollTouch(MotionEvent e, boolean scrolled) {}
     }
 
     /** A tap while the keyboard shows dismisses it, as KeyboardShouldPersistTaps says. */
@@ -376,6 +382,8 @@ final class Scrolling {
         // The touch: where it went down, and whether it dragged.
         private float downX, downY, lastY;
         private boolean touching, dragging, flung;
+        /** Whether this scroll view itself (not a child inside) took ACTION_DOWN for press forwarding. */
+        boolean ownDown;
         // The glide or eased move running, with its momentum events.
         private Runnable motion;
         private boolean momentum;
@@ -930,15 +938,28 @@ final class Scrolling {
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            boolean gliding = false;
             // A consuming child can keep DOWN out of onTouchEvent, so stop our own glide and remember the drag's origin before dispatching it. A touch that brakes a glide or an eased move is the view's, as on platform lists: the child under the finger never sees it, so lifting presses nothing and moving drags the view. ScrollView's own onTouchEvent takes that DOWN, as before() has followed it already; with no touch target, ViewGroup hands the view the rest of the touch. A view that does not scroll leaves the touch alone, as its onTouchEvent does.
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && !d.config.noScroll) {
-                boolean braking = d.moving();
-                d.before(e);
-                if (braking) return superTouch(e);
+            if (action == MotionEvent.ACTION_DOWN) {
+                d.ownDown = false;
+                if (!d.config.noScroll) {
+                    gliding = d.moving();
+                    d.before(e);
+                    if (gliding) return superTouch(e);
+                }
             }
             boolean handled = super.dispatchTouchEvent(e);
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (d.ownDown && !gliding && handled) d.host.scrollTouch(e, false);
+                else d.ownDown = false;
+            } else if (d.ownDown) {
+                boolean scrolled = d.dragging || d.pulling || action == MotionEvent.ACTION_POINTER_DOWN;
+                d.host.scrollTouch(e, scrolled);
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) d.ownDown = false;
+            }
             // A child may consume UP, bypassing onTouchEvent. after() clears touching, so the view-owned path can safely have called it already.
-            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) d.after(e);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) d.after(e);
             return handled;
         }
 
@@ -949,7 +970,7 @@ final class Scrolling {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
-            if (d.config.noScroll) return false;
+            if (d.config.noScroll || d.host.boxNone()) return false;
             boolean pull = d.intercept(e);
             boolean prev = claimingDisallow;
             claimingDisallow = true;
@@ -962,9 +983,10 @@ final class Scrolling {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            if (d.config.noScroll) return false;
+            if (d.config.noScroll || d.host.boxNone()) return false;
             if (d.before(e)) return true;
             boolean r = superTouch(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && r) d.ownDown = true;
             d.after(e);
             return r;
         }
@@ -1054,14 +1076,27 @@ final class Scrolling {
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent e) {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && !d.config.noScroll) {
-                boolean braking = d.moving();
-                d.before(e);
-                if (braking) return super.onTouchEvent(e);
+            int action = e.getActionMasked();
+            boolean gliding = false;
+            if (action == MotionEvent.ACTION_DOWN) {
+                d.ownDown = false;
+                if (!d.config.noScroll) {
+                    gliding = d.moving();
+                    d.before(e);
+                    if (gliding) return super.onTouchEvent(e);
+                }
             }
             boolean handled = super.dispatchTouchEvent(e);
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (d.ownDown && !gliding && handled) d.host.scrollTouch(e, false);
+                else d.ownDown = false;
+            } else if (d.ownDown) {
+                boolean scrolled = d.dragging || d.pulling || action == MotionEvent.ACTION_POINTER_DOWN;
+                d.host.scrollTouch(e, scrolled);
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) d.ownDown = false;
+            }
             // A child may consume UP, bypassing onTouchEvent. after() clears touching, so the view-owned path can safely have called it already.
-            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) d.after(e);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) d.after(e);
             return handled;
         }
 
@@ -1072,16 +1107,17 @@ final class Scrolling {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
-            if (d.config.noScroll) return false;
+            if (d.config.noScroll || d.host.boxNone()) return false;
             d.intercept(e);
             return super.onInterceptTouchEvent(e);
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            if (d.config.noScroll) return false;
+            if (d.config.noScroll || d.host.boxNone()) return false;
             d.before(e);
             boolean r = super.onTouchEvent(e);
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN && r) d.ownDown = true;
             d.after(e);
             return r;
         }
@@ -1151,7 +1187,7 @@ final class Scrolling {
         private float lastX, lastY, downX, downY;
         // The fingers' spread at the last event, and where a pinch starts from.
         private float lastSpan, pinchFrom;
-        private boolean dragging, pinching, momentum, tapping;
+        private boolean dragging, pinching, momentum, tapping, ownDown;
         private final InheritedBackdrop backdrop = new InheritedBackdrop();
         private final FadingDrawer fader = new FadingDrawer();
 
@@ -1292,8 +1328,11 @@ final class Scrolling {
         @Override
         public boolean dispatchTouchEvent(MotionEvent e) {
             int action = e.getActionMasked();
+            boolean gliding = false;
             if (action == MotionEvent.ACTION_DOWN) {
-                tapping = !config.noScroll && flinger.isFinished() && !momentum;
+                ownDown = false;
+                gliding = !flinger.isFinished() || momentum;
+                tapping = !config.noScroll && !gliding;
                 downX = e.getX();
                 downY = e.getY();
             } else if (action == MotionEvent.ACTION_MOVE) {
@@ -1302,6 +1341,14 @@ final class Scrolling {
                 tapping = false;
             }
             boolean handled = super.dispatchTouchEvent(e);
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (ownDown && !gliding && handled) host.scrollTouch(e, false);
+                else ownDown = false;
+            } else if (ownDown) {
+                boolean scrolled = dragging || pinching || !tapping || action == MotionEvent.ACTION_POINTER_DOWN;
+                host.scrollTouch(e, scrolled);
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) ownDown = false;
+            }
             // The child can own the entire tap; panning and pinching are not taps.
             if (action == MotionEvent.ACTION_UP) {
                 boolean tap = tapping;
@@ -1313,7 +1360,7 @@ final class Scrolling {
 
         @Override
         public boolean onInterceptTouchEvent(MotionEvent e) {
-            if (config.noScroll) return false;
+            if (config.noScroll || host.boxNone()) return false;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = lastX = e.getX();
@@ -1379,7 +1426,7 @@ final class Scrolling {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
-            if (config.noScroll) return false;
+            if (config.noScroll || host.boxNone()) return false;
             if (tracker[0] == null) tracker[0] = android.view.VelocityTracker.obtain();
             tracker[0].addMovement(e);
             // The fingers' middle pans while they pinch. A finger going up is
@@ -1392,6 +1439,7 @@ final class Scrolling {
                 case MotionEvent.ACTION_DOWN:
                     downX = lastX = x;
                     downY = lastY = y;
+                    ownDown = true;
                     nest(); // View's dispatch stopped the one onInterceptTouchEvent started
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:

@@ -20,17 +20,36 @@ import org.json.JSONObject;
 /** Copies the content granted by another app while the receiving activity holds its URI permission. */
 final class IncomingShare {
     private static final String TAG = "NsgoShare";
+    /** Maximum length of an incoming share subject in UTF-16 code units. */
+    static final int MAX_SUBJECT = 512;
     // Keep intents in arrival order and leave provider I/O off the UI thread.
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
 
+    /**
+     * Normalizes an incoming share subject: trims surrounding whitespace and
+     * caps at {@link #MAX_SUBJECT} UTF-16 units without splitting a surrogate pair.
+     */
+    static String cleanSubject(CharSequence raw) {
+        if (raw == null) return "";
+        String s = raw.toString().trim();
+        if (s.length() <= MAX_SUBJECT) return s;
+        int end = MAX_SUBJECT;
+        if (end > 0 && Character.isHighSurrogate(s.charAt(end - 1))) end--;
+        return s.substring(0, end);
+    }
+
     static void receive(Context context, NsgoView view, Intent intent, String mime) {
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         List<String> texts = new ArrayList<>();
         List<Uri> streams = new ArrayList<>();
+        String subject = "";
         try {
             Bundle extras = intent.getExtras();
             if (extras != null) {
                 Object text = extras.get(Intent.EXTRA_TEXT);
                 Object stream = extras.get(Intent.EXTRA_STREAM);
+                Object rawSubject = extras.get(Intent.EXTRA_SUBJECT);
+                if (rawSubject instanceof CharSequence) subject = cleanSubject((CharSequence) rawSubject);
                 if (text instanceof List<?>) {
                     for (Object item : (List<?>) text) addText(texts, item);
                 } else {
@@ -56,7 +75,8 @@ final class IncomingShare {
             return;
         }
         if (!texts.isEmpty() || !streams.isEmpty()) {
-            worker.execute(() -> copyAndDeliver(context, view, mime, texts, streams));
+            String shareSubject = subject;
+            worker.execute(() -> copyAndDeliver(context, view, mime, shareSubject, texts, streams));
         }
     }
 
@@ -70,11 +90,15 @@ final class IncomingShare {
         if (item instanceof Uri && "content".equals(((Uri) item).getScheme())) streams.add((Uri) item);
     }
 
-    private static void copyAndDeliver(Context context, NsgoView view, String mime,
+    private static void copyAndDeliver(Context context, NsgoView view, String mime, String subject,
             List<String> texts, List<Uri> streams) {
         JSONArray items = new JSONArray();
         try {
-            for (String text : texts) items.put(new JSONObject().put("Text", text).put("MIME", mime));
+            for (String text : texts) {
+                JSONObject obj = new JSONObject().put("Text", text).put("MIME", mime);
+                if (!subject.isEmpty()) obj.put("Subject", subject);
+                items.put(obj);
+            }
             streams.removeIf(uri -> !granted(context, uri));
             if (!streams.isEmpty()) {
                 try {

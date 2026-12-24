@@ -103,7 +103,7 @@ cx.Share(core.ShareOptions{
 }, func(shown bool, err error) {})
 ```
 
-- `mobile.OnShared` receives what other apps share to yours ([incoming shares](building/integration.md#incoming-shares-on-ios)).
+- `mobile.OnShared` receives what other apps share to yours, including `SharedItem.Subject` alongside shared text when provided ([incoming shares](building/integration.md#incoming-shares-on-ios)).
 - On desktops, `desktop.RevealFile` shows a file in Finder or Explorer, and `desktop.TrashFile` moves it to the Trash.
 - `desktop.QuickLook` previews files on macOS, Windows and GNOME:
 

@@ -914,7 +914,8 @@ func writeScreenConfig(w *writer, c *driver.ScreenConfig, sendHeaderSearch bool)
 	w.flags(c.HeaderHidden, c.HeaderTransparent, c.LargeTitle, c.CanGoBack, c.BackHidden, c.NoPopOnSwipe, c.NoPopOnBack, c.RightWithLargeTitle)
 	hasSearch := sendHeaderSearch && c.Search != nil
 	// The first byte is full: a second carries the flags added since.
-	w.flags(c.TitleFills, hasSearch)
+	// Bit 2 carries HeaderBackgroundOnScroll; older runtimes read the byte and ignore spare bits.
+	w.flags(c.TitleFills, hasSearch, c.HeaderBackgroundOnScroll)
 	w.str(c.BackTitle)
 	w.u32(uint32(c.Background))
 	w.u32(uint32(c.TitleColor))

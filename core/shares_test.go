@@ -48,3 +48,22 @@ func TestSharedDeliveryWaitsForAHandlerBeforeAcknowledging(t *testing.T) {
 		t.Fatalf("two handlers: handling = %d, acknowledgments = %d", handled, acknowledged)
 	}
 }
+
+func TestSharedDeliveryPreservesSubject(t *testing.T) {
+	root := testRoot(RootOptions{Clock: NewManualClock(time.Unix(0, 0))})
+	tree := NewTree(root, ApproxTextEngine{})
+	var got []SharedItem
+	tree.Mount(func(cx *Scope) Node {
+		cx.OnShared(func(items []SharedItem) {
+			got = append(got, items...)
+		})
+		return nil
+	})
+	tree.Commit()
+	tree.Dispatch(driver.Event{Kind: driver.EventShared, Data: driver.SharedDelivery{
+		Items: []driver.SharedItem{{Text: "https://example.com", Subject: "Release notes", MIME: "text/plain"}},
+	}})
+	if len(got) != 1 || got[0].Text != "https://example.com" || got[0].Subject != "Release notes" || got[0].MIME != "text/plain" {
+		t.Fatalf("OnShared got %+v, want Subject preserved", got)
+	}
+}

@@ -39,6 +39,8 @@ final class Look {
     Outline outline;
     Shadow[] shadows = {};
     Box.Gradient[] gradients = {};
+    /** `maskImage`: draws the view (outer shadows, body, children and outline) masked by this gradient's alpha; null for none. */
+    Box.Gradient mask;
     /** `backgroundClip: "text"`: the background and gradients paint in a text's glyphs, not its box. */
     boolean clipText;
     /** Turns out of the plane, the depth they are seen from and where they act, from the center. */
@@ -105,6 +107,7 @@ final class Look {
         outline = src.outline;
         shadows = src.shadows;
         gradients = src.gradients;
+        mask = src.mask;
         clipText = src.clipText;
         rotationX = src.rotationX;
         rotationY = src.rotationY;
@@ -143,6 +146,7 @@ final class Look {
         }
         if (shadows != o.shadows && (shadows.length != 0 || o.shadows.length != 0)) return false;
         if (gradients != o.gradients && (gradients.length != 0 || o.gradients.length != 0)) return false;
+        if (mask != o.mask && !sameGradient(mask, o.mask)) return false;
         if (clipText != o.clipText) return false;
         return clipPath == o.clipPath || java.util.Arrays.equals(clipPath, o.clipPath);
     }
@@ -173,12 +177,12 @@ final class Look {
         if (has(mask, Protocol.TRANSITION_BACKGROUND)) l.background = mix(a.background, b.background, t);
         if (has(mask, Protocol.TRANSITION_BORDER)) {
             l.borderColor = mix(a.borderColor, b.borderColor, t);
-            l.border = Math.max(0, mix(a.border, b.border, t));
+            l.border = snapWidth(mix(a.border, b.border, t));
             l.radius = Math.max(0, mix(a.radius, b.radius, t));
             // A look with one border moves as one with it on every side.
             l.sides = a.sides || b.sides;
             for (int i = 0; i < 4; i++) {
-                l.borders[i] = Math.max(0, mix(a.side(i), b.side(i), t));
+                l.borders[i] = snapWidth(mix(a.side(i), b.side(i), t));
                 l.borderColors[i] = mix(a.sideColor(i), b.sideColor(i), t);
             }
         }
@@ -425,6 +429,26 @@ final class Look {
         int g = (((top >>> 8) & 0xff) * a + ((under >>> 8) & 0xff) * (255 - a) + 127) / 255;
         int b = ((top & 0xff) * a + (under & 0xff) * (255 - a) + 127) / 255;
         return 0xff000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /**
+     * A border or outline width snapped to whole device pixels, as browsers
+     * paint them (CSS Values 4, "snap as a border width"): 0 stays 0, under
+     * one pixel becomes one pixel, otherwise rounded down. The epsilon keeps
+     * n / density dp at n px despite float rounding.
+     */
+    static float snapWidth(float px) {
+        if (!(px > 0)) return 0;
+        return Math.max(1f, (float) Math.floor(px + 1e-3f));
+    }
+
+    private static boolean sameGradient(Box.Gradient a, Box.Gradient b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return a.kind == b.kind && a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1
+                && a.cx == b.cx && a.cy == b.cy && a.rx == b.rx && a.ry == b.ry && a.angle == b.angle
+                && java.util.Arrays.equals(a.offsets, b.offsets)
+                && java.util.Arrays.equals(a.colors, b.colors);
     }
 
     static boolean has(int mask, int property) {

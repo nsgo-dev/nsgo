@@ -1,5 +1,5 @@
 package android.graphics;
 
 public class PorterDuff {
-    public enum Mode { SRC_IN }
+    public enum Mode { SRC_IN, DST_IN }
 }

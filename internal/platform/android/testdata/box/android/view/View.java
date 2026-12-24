@@ -15,10 +15,17 @@ public class View {
     public boolean clipToOutline;
     public Boolean forcedOverlapping;
 
+    public int width, height, scrollX, scrollY;
     public Drawable getBackground() { return background; }
     public boolean getClipToOutline() { return clipToOutline; }
-    public int getWidth() { return 0; }
-    public int getHeight() { return 0; }
+    public int getWidth() { return width; }
+    public int getHeight() { return height; }
+    public void getDrawingRect(android.graphics.Rect outRect) {
+        outRect.left = scrollX;
+        outRect.top = scrollY;
+        outRect.right = scrollX + width;
+        outRect.bottom = scrollY + height;
+    }
     public float getAlpha() { return alpha; }
     public void setAlpha(float alpha) { this.alpha = alpha; alphaCalls++; }
     public void setElevation(float elevation) {}

@@ -59,6 +59,10 @@ const (
 	featClearTextSelection uint64 = 1 << 20
 	// featWheelActivation marks a runtime that reads WheelActivation.Source and WheelActivation.MinHorizontalRatio at the end of ViewProps (NsgoView.props, WheelScroll.scroll).
 	featWheelActivation uint64 = 1 << 21
+	// featMaskImage marks a runtime that reads Effects.Mask after ClipPath in writeDecorWith (NsgoView.readDecor) and masks every decorated view in Box.begin/end.
+	featMaskImage uint64 = 1 << 22
+	// featModalBackPreview marks a runtime that reads the trailing modal/sheet node ID on ITEM_BACK_PREVIEW and animates modal/sheet predictive back previews (ModalBackPreview).
+	featModalBackPreview uint64 = 1 << 23
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -81,7 +85,9 @@ const (
 		featImageDecode |
 		featDecoders |
 		featClearTextSelection |
-		featWheelActivation
+		featWheelActivation |
+		featMaskImage |
+		featModalBackPreview
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -208,8 +214,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu, commit-composition, selection-highlight, keyframe-frame-rate, word-break, image decode, decoder list, clear-text-selection or wheel-activation extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation
+		// Legacy v1 protocol does not negotiate v2 extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

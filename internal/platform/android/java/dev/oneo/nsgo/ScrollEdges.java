@@ -29,10 +29,13 @@ import java.util.function.Predicate;
  */
 final class ScrollEdges extends FrameLayout {
     Predicate<android.view.MotionEvent> touchAllowed;
+    /** core.PointerEvents on this scroll view node. */
+    int pointerEvents;
 
-    /** A touch going down where the clip path cuts the view away or occluded by a front sibling reaches neither it nor its children. */
+    /** A touch going down where pointerEvents refuses it, the clip path cuts the view away, or a front sibling occludes it reaches neither it nor its children. */
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (pointerEvents == Protocol.POINTER_EVENTS_NONE) return false;
         if (touchAllowed != null && !touchAllowed.test(e)) return false;
         int action = e.getActionMasked();
         if (action == android.view.MotionEvent.ACTION_DOWN || action == android.view.MotionEvent.ACTION_POINTER_DOWN) {
@@ -40,6 +43,20 @@ final class ScrollEdges extends FrameLayout {
             if (Box.cutsOut(this, e.getX(idx), e.getY(idx))) return false;
         }
         return super.dispatchTouchEvent(e);
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
+        if (pointerEvents == Protocol.POINTER_EVENTS_BOX_ONLY) return true;
+        return super.onInterceptTouchEvent(e);
+    }
+
+    @Override
+    public boolean onTouchEvent(android.view.MotionEvent e) {
+        if (pointerEvents == Protocol.POINTER_EVENTS_NONE || pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE) {
+            return false;
+        }
+        return super.onTouchEvent(e);
     }
 
     private final float density;

@@ -43,12 +43,16 @@ type navBar struct {
 	leftSet         bool
 	styled          bool
 	styledCollapsed bool
+	styledScrolled  bool
 	// refit: the bar's items or title view may have changed its height, so
 	// layoutBar measures it again even at the same width.
 	refit bool
 	// collapsed: the large title went into the bar as the content
 	// scrolled under it.
 	collapsed bool
+	// scrolledUnder: content has scrolled under a transparent header with
+	// HeaderBackgroundOnScroll enabled.
+	scrolledUnder bool
 	// fit is the bar's height as UIKit sizes it, reported the one last told to the engine; titleWidth is the room between the bar's ends last reported for TitleView, barWidth the width the bar last laid out at, and titleWrap the NsgoTitleView currently attached to item.
 	fit, reported, titleWidth driver.Points
 	barWidth                  float64
@@ -367,6 +371,9 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	if !c.LargeTitle {
 		b.collapsed = false
 	}
+	if !c.HeaderTransparent || !c.HeaderBackgroundOnScroll {
+		b.scrolledUnder = false
+	}
 	s.showLargeTitle(b)
 	s.setLeftItem(v)
 	if len(c.RightSymbols) > 0 {
@@ -396,7 +403,7 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 			st.dress(v, false)
 		}
 	}
-	if !b.styled || b.styledCollapsed != b.collapsed || barStyleChanged(old, *c) {
+	if !b.styled || b.styledCollapsed != b.collapsed || b.styledScrolled != b.scrolledUnder || barStyleChanged(old, *c) {
 		s.styleBar(b, c)
 	}
 	s.configureSearch(v, c)
@@ -605,6 +612,7 @@ func fontIsZero(f driver.Font) bool {
 func barStyleChanged(a, b driver.ScreenConfig) bool {
 	return a.TintColor != b.TintColor ||
 		a.HeaderTransparent != b.HeaderTransparent ||
+		a.HeaderBackgroundOnScroll != b.HeaderBackgroundOnScroll ||
 		a.LargeTitle != b.LargeTitle ||
 		a.Background != b.Background ||
 		a.TitleColor != b.TitleColor ||
@@ -618,6 +626,7 @@ func barStyleChanged(a, b driver.ScreenConfig) bool {
 func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 	b.styled = true
 	b.styledCollapsed = b.collapsed
+	b.styledScrolled = b.scrolledUnder
 	tint := objc.ID(0)
 	if c.TintColor != 0 {
 		tint = uiColor(c.TintColor)
@@ -626,7 +635,8 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 		// The bar's title attributes stand in for an appearance (dress).
 		return
 	}
-	if !c.HeaderTransparent && !(c.LargeTitle && !b.collapsed) && c.Background == 0 && c.TitleColor == 0 && fontIsZero(c.TitleFont) && fontIsZero(c.LargeTitleFont) && c.TintColor == 0 {
+	transparent := c.HeaderTransparent && !(c.HeaderBackgroundOnScroll && b.scrolledUnder)
+	if !transparent && !(c.LargeTitle && !b.collapsed) && c.Background == 0 && c.TitleColor == 0 && fontIsZero(c.TitleFont) && fontIsZero(c.LargeTitleFont) && c.TintColor == 0 {
 		if defaultBarAppearance == 0 {
 			const systemChromeMaterial = 10
 			defaultBarAppearance = objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
@@ -640,7 +650,7 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 	}
 	a := objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
 	switch {
-	case c.HeaderTransparent, c.LargeTitle && !b.collapsed:
+	case transparent, c.LargeTitle && !b.collapsed:
 		a.Send(sel("configureWithTransparentBackground"))
 	case c.Background != 0:
 		a.Send(sel("configureWithOpaqueBackground"))
@@ -878,8 +888,9 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 	}
 	b := screen.bar
 	hasLarge := b.config.LargeTitle
+	hasBgOnScroll := b.config.HeaderTransparent && b.config.HeaderBackgroundOnScroll
 	hasHideSearch := b.searchBar != 0 && b.config.Search != nil && b.config.Search.HideWhenScrolling
-	if !hasLarge && !hasHideSearch {
+	if !hasLarge && !hasBgOnScroll && !hasHideSearch {
 		return
 	}
 	scrolled := offset + sv.sc.config.Behavior.ContentInset.Top
@@ -887,19 +898,26 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 	if hasLarge {
 		collapsed = scrolled > (s.headers[1]-s.headers[0])/2
 	}
+	scrolledUnder := b.scrolledUnder
+	if hasBgOnScroll {
+		scrolledUnder = scrolled > 0
+	}
 	searchCollapsed := b.searchCollapsed
 	if hasHideSearch {
 		text := apple.GoString(b.searchBar.Send(sel("text")))
 		searchCollapsed = searchBarCollapsed(true, b.searchEditing, text, scrolled, b.searchHeight)
 	}
-	if collapsed == b.collapsed && searchCollapsed == b.searchCollapsed {
+	if collapsed == b.collapsed && scrolledUnder == b.scrolledUnder && searchCollapsed == b.searchCollapsed {
 		return
 	}
 	b.collapsed = collapsed
+	b.scrolledUnder = scrolledUnder
 	b.searchCollapsed = searchCollapsed
 	animations := objcblock.New(func(objc.Block) {
 		if hasLarge {
 			s.showLargeTitle(b)
+		}
+		if hasLarge || hasBgOnScroll {
 			s.styleBar(b, &b.config)
 		}
 		b.showSearch()

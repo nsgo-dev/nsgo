@@ -1581,6 +1581,11 @@ type Screen struct {
 	// HeaderTransparent lays the content out under a header without a
 	// background.
 	HeaderTransparent bool
+	// HeaderBackgroundOnScroll, with HeaderTransparent, keeps the system
+	// header clear while the content rests at its top and shows its
+	// background (HeaderStyle's Background or the platform's default) once
+	// the content scrolls under it (iOS and Android; ignored elsewhere).
+	HeaderBackgroundOnScroll bool
 	// HeaderLargeTitle shows a collapsing large title on iOS and Android.
 	HeaderLargeTitle bool
 	// HeaderBackHidden hides the back button.

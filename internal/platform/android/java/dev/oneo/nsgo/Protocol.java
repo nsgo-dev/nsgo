@@ -379,11 +379,16 @@ final class Protocol {
     static final long FEAT_CLEAR_TEXT_SELECTION = 1L << 20;
     /** Reads WheelActivation.Source and WheelActivation.MinHorizontalRatio at the end of ViewProps (NsgoView.props, WheelScroll.scroll; featWheelActivation in handshake.go). */
     static final long FEAT_WHEEL_ACTIVATION = 1L << 21;
+    /** Reads Effects.Mask after ClipPath in ITEM_VIEW_STYLE (NsgoView.readDecor; featMaskImage in handshake.go). */
+    static final long FEAT_MASK_IMAGE = 1L << 22;
+    /** Reads the trailing modal/sheet preview node ID on ITEM_BACK_PREVIEW (ModalBackPreview; featModalBackPreview in handshake.go). */
+    static final long FEAT_MODAL_BACK_PREVIEW = 1L << 23;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
             | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT | FEAT_KEYFRAME_FRAME_RATE
-            | FEAT_WORD_BREAK | FEAT_IMAGE_DECODE | FEAT_DECODERS | FEAT_CLEAR_TEXT_SELECTION | FEAT_WHEEL_ACTIVATION;
+            | FEAT_WORD_BREAK | FEAT_IMAGE_DECODE | FEAT_DECODERS | FEAT_CLEAR_TEXT_SELECTION | FEAT_WHEEL_ACTIVATION
+            | FEAT_MASK_IMAGE | FEAT_MODAL_BACK_PREVIEW;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {

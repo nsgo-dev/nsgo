@@ -47,6 +47,8 @@ final class Text {
     /** A face of the app's fonts. */
     private static final class Face {
         final int weight;
+        /** The variable `wght` axis range, or (weight, weight) for a static face. */
+        final int minWeight, maxWeight;
         final boolean italic;
         final Typeface typeface;
         /** An android.graphics.fonts.Font on API 29+, or null on API 28. */
@@ -56,15 +58,26 @@ final class Text {
         final String assetPath;
         final File file;
 
-        Face(int weight, boolean italic, Typeface typeface, Object font,
+        Face(int weight, int minWeight, int maxWeight, boolean italic, Typeface typeface, Object font,
                 AssetManager assets, String assetPath, File file) {
             this.weight = weight;
+            this.minWeight = minWeight > 0 && maxWeight > minWeight ? minWeight : weight;
+            this.maxWeight = minWeight > 0 && maxWeight > minWeight ? maxWeight : weight;
             this.italic = italic;
             this.typeface = typeface;
             this.font = font;
             this.assets = assets;
             this.assetPath = assetPath;
             this.file = file;
+        }
+
+        boolean variable() {
+            return minWeight < maxWeight;
+        }
+
+        /** The covered weight nearest to {@code target}. */
+        int nearest(int target) {
+            return Math.max(minWeight, Math.min(maxWeight, target));
         }
     }
 
@@ -89,10 +102,16 @@ final class Text {
     /** Adds a face of the app's fonts under its family, keeping its asset or file source for variable font axes. */
     static void register(String family, int weight, boolean italic, Typeface typeface, Object font,
             AssetManager assets, String assetPath, File file) {
+        register(family, weight, weight, weight, italic, typeface, font, assets, assetPath, file);
+    }
+
+    /** Adds a face of the app's fonts under its family, including its variable {@code wght} axis range when present. */
+    static void register(String family, int weight, int minWeight, int maxWeight, boolean italic,
+            Typeface typeface, Object font, AssetManager assets, String assetPath, File file) {
         if (family == null || family.isEmpty()) return;
         String key = family.toLowerCase(Locale.ROOT);
         fonts.computeIfAbsent(key, k -> new CopyOnWriteArrayList<>())
-                .add(new Face(weight, italic, typeface, font, assets, assetPath, file));
+                .add(new Face(weight, minWeight, maxWeight, italic, typeface, font, assets, assetPath, file));
         appFamilies.remove(key);
         typefaceCache.clear();
     }
@@ -160,16 +179,19 @@ final class Text {
             boolean slant = f.italic == italic, bestSlant = best.italic == italic;
             if (slant != bestSlant) {
                 if (slant) best = f;
-            } else if (Math.abs(f.weight - weight) < Math.abs(best.weight - weight)) {
+            } else if (Math.abs(f.nearest(weight) - weight) < Math.abs(best.nearest(weight) - weight)) {
                 best = f;
             }
         }
-        if (variations != null && Build.VERSION.SDK_INT >= 26) {
-            Typeface varied = Api26.withVariations(best, variations);
-            if (varied != null) return varied;
+        int nearest = best.nearest(weight);
+        String effectiveVars = best.variable() ? FontFallback.mergeWeightVariation(variations, nearest) : variations;
+        Typeface base = best.typeface;
+        if (effectiveVars != null && Build.VERSION.SDK_INT >= 26) {
+            Typeface varied = Api26.withVariations(best, effectiveVars, nearest);
+            if (varied != null) base = varied;
         }
-        if (best.weight == weight && best.italic == italic) return best.typeface;
-        return Typeface.create(best.typeface, weight, italic);
+        if (nearest == weight && best.italic == italic) return base;
+        return Typeface.create(base, weight, italic);
     }
 
     private static boolean isSystemAlias(String name) {
@@ -195,7 +217,7 @@ final class Text {
 
     /** Isolated API 26+ Typeface.Builder helper for variable font variation settings. */
     private static final class Api26 {
-        static Typeface withVariations(Face face, String variations) {
+        static Typeface withVariations(Face face, String variations, int weight) {
             try {
                 Typeface.Builder builder;
                 if (face.assets != null && face.assetPath != null) {
@@ -206,6 +228,10 @@ final class Text {
                     return null;
                 }
                 builder.setFontVariationSettings(variations);
+                if (Build.VERSION.SDK_INT >= 28) {
+                    builder.setWeight(Math.max(1, Math.min(1000, weight)));
+                    builder.setItalic(face.italic);
+                }
                 return builder.build();
             } catch (RuntimeException e) {
                 return null;
@@ -249,7 +275,7 @@ final class Text {
             FontFallback.Lookup<FontFamily> lookup = new FontFallback.Lookup<FontFamily>() {
                 @Override
                 public FontFamily appFamily(String name) {
-                    return Api29.appFamily(name, variations);
+                    return Api29.appFamily(name, weight, variations);
                 }
 
                 @Override
@@ -293,23 +319,33 @@ final class Text {
             return builder.build();
         }
 
-        private static FontFamily appFamily(String name, String variations) {
+        private static FontFamily appFamily(String name, int weight, String variations) {
             String key = name.toLowerCase(Locale.ROOT);
-            if (variations == null) {
+            List<Face> faces = fonts.get(key);
+            if (faces == null || faces.isEmpty()) return null;
+            boolean anyVariable = false;
+            for (Face f : faces) {
+                if (f.variable()) {
+                    anyVariable = true;
+                    break;
+                }
+            }
+            if (variations == null && !anyVariable) {
                 Object cached = appFamilies.get(key);
                 if (cached instanceof FontFamily) return (FontFamily) cached;
             }
-            List<Face> faces = fonts.get(key);
-            if (faces == null || faces.isEmpty()) return null;
             Map<Long, Font> unique = new LinkedHashMap<>();
             for (Face f : faces) {
                 Object raw = f.font;
-                if (variations != null) {
+                int faceWeight = f.variable() ? f.nearest(weight) : f.weight;
+                String effectiveVars = f.variable()
+                        ? FontFallback.mergeWeightVariation(variations, faceWeight) : variations;
+                if (effectiveVars != null) {
                     Object varied = null;
                     if (f.assets != null && f.assetPath != null) {
-                        varied = fontFromAsset(f.assets, f.assetPath, f.weight, f.italic, variations);
+                        varied = fontFromAsset(f.assets, f.assetPath, faceWeight, f.italic, effectiveVars);
                     } else if (f.file != null) {
-                        varied = fontFromFile(f.file, f.weight, f.italic, variations);
+                        varied = fontFromFile(f.file, faceWeight, f.italic, effectiveVars);
                     }
                     if (varied != null) raw = varied;
                 }
@@ -321,7 +357,7 @@ final class Text {
             }
             if (unique.isEmpty()) return null;
             FontFamily built = buildFamily(new ArrayList<>(unique.values()));
-            if (variations == null && built != null) appFamilies.put(key, built);
+            if (variations == null && !anyVariable && built != null) appFamilies.put(key, built);
             return built;
         }
 
@@ -549,7 +585,9 @@ final class Text {
             paint.setLetterSpacing(letterSpacingEm());
             paint.baselineShift = -baselineShift;
             paint.setFontFeatureSettings(features);
-            if (Build.VERSION.SDK_INT >= 26) paint.setFontVariationSettings(variations);
+            if (Build.VERSION.SDK_INT >= 26 && (variations != null || paint.getFontVariationSettings() != null)) {
+                paint.setFontVariationSettings(variations);
+            }
             if (locale != null) paint.setTextLocale(locale);
         }
 

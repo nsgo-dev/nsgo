@@ -731,3 +731,76 @@ func TestBackPlacesCacheFollowsCoveredScreensAndRegionChildren(t *testing.T) {
 		t.Fatalf("when child branch returned to DisplayNone view: ok=%v item=%+v, want BackTaken=false", ok, it)
 	}
 }
+
+func TestBackPreviewCarriesModalAndCancelableOverlayID(t *testing.T) {
+	previewItem := func(b *driver.MountBatch) driver.MountItem {
+		t.Helper()
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemBackPreview {
+				return it
+			}
+		}
+		t.Fatal("no ItemBackPreview in commit")
+		return driver.MountItem{}
+	}
+
+	// 1. Cancelable Overlay (sheet) sets Count to the overlay node ID while keeping ID/Uncovered/Scrim zero.
+	var showCancelableSheet, showLockedSheet, showModal *Signal[bool]
+	h := newPhone(t, phone, func(cx *Scope) Node {
+		showCancelableSheet = NewSignal(cx, true)
+		showLockedSheet = NewSignal(cx, false)
+		showModal = NewSignal(cx, false)
+		return View{Style: Style{FlexGrow: 1}, Children: []Node{
+			Show{When: showCancelableSheet.Get, Then: func(*Scope) Node {
+				return Overlay{
+					TestID:   "sheet",
+					OnCancel: func() { showCancelableSheet.Set(false) },
+					Children: []Node{View{Style: Style{Height: Pt(200)}}},
+				}
+			}},
+			Show{When: showLockedSheet.Get, Then: func(*Scope) Node {
+				return Overlay{
+					TestID:   "locked-sheet",
+					Children: []Node{View{Style: Style{Height: Pt(200)}}},
+				}
+			}},
+			Show{When: showModal.Get, Then: func(*Scope) Node {
+				return Modal{
+					TestID:         "modal",
+					OnRequestClose: func(string) { showModal.Set(false) },
+					Children:       []Node{View{Style: Style{FlexGrow: 1}}},
+				}
+			}},
+		}}
+	})
+	h.commit()
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBackStarted, Index: driver.BackEdgeLeft, Phase: GestureBegan, Value: 0})
+	it := previewItem(h.commit())
+	if it.ID != 0 || it.Uncovered != 0 || it.Scrim != 0 || it.Count != uint32(h.find("sheet").id) {
+		t.Fatalf("sheet back preview = %+v, want Count=%d with zero stack IDs", it, h.find("sheet").id)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBackCancelled, Index: driver.BackEdgeLeft, Phase: GestureCancelled})
+	h.commit()
+
+	// 2. Non-cancelable Overlay leaves Count zero.
+	showCancelableSheet.Set(false)
+	showLockedSheet.Set(true)
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBackStarted, Index: driver.BackEdgeLeft, Phase: GestureBegan, Value: 0})
+	if it := previewItem(h.commit()); it.Count != 0 {
+		t.Fatalf("non-cancelable sheet back preview = %+v, want Count=0", it)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBackCancelled, Index: driver.BackEdgeLeft, Phase: GestureCancelled})
+	h.commit()
+
+	// 3. Cancelable Modal sets Count to the modal node ID.
+	showLockedSheet.Set(false)
+	showModal.Set(true)
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBackStarted, Index: driver.BackEdgeRight, Phase: GestureBegan, Value: 0})
+	it = previewItem(h.commit())
+	if it.ID != 0 || it.Uncovered != 0 || it.Scrim != 0 || it.Count != uint32(h.find("modal").id) {
+		t.Fatalf("modal back preview = %+v, want Count=%d with zero stack IDs", it, h.find("modal").id)
+	}
+}

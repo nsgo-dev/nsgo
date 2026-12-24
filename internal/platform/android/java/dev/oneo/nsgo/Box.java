@@ -36,6 +36,8 @@ final class Box extends GradientDrawable implements BackgroundClipText {
     private final Path clipPath = new Path();
     private final Path childClip = new Path();
     private final Path cutPath = new Path();
+    private Paint maskPaint;
+    private final Rect maskBounds = new Rect();
     private boolean decorated;
     private boolean hasOuter, hasInset, hasBorder, hasBody, hasOutline;
     private Look appliedLook;
@@ -100,6 +102,7 @@ final class Box extends GradientDrawable implements BackgroundClipText {
     static boolean covers(View view) {
         Box box = background(view);
         return box != null && view.getAlpha() >= 1f && !box.filtered() && box.look.clipPath == null
+                && box.look.mask == null
                 && view.getLayerType() == View.LAYER_TYPE_NONE && !box.look.clipText
                 && (box.look.background >>> 24) == 0xff && !box.look.rounded();
     }
@@ -130,18 +133,37 @@ final class Box extends GradientDrawable implements BackgroundClipText {
         return box != null && box.clip || view.getClipToOutline();
     }
 
-    /** Draws the outer shadows and clips the following View.draw to the body's corners. */
+    /**
+     * Draws the outer shadows and clips the following View.draw to the body's
+     * corners, wrapping the whole view (outer shadows, body, children and
+     * outline) under clipPath and maskImage when set.
+     */
     static int begin(Canvas canvas, View view) {
         Box box = background(view);
         if (box == null) return -1;
+        boolean hasCut = box.look.clipPath != null;
+        boolean hasMask = box.look.mask != null;
+        boolean hasClip = box.clip;
+        if (!hasCut && !hasMask && !hasClip) return -1;
         int w = view.getWidth(), h = view.getHeight();
-        if (box.look.clipPath != null) {
+        if (hasCut) {
             // The clip path cuts all the view draws, its outer shadows and outline too: end restores it after them.
             canvas.save();
             canvas.clipPath(box.cut(w, h));
-            if (!box.clip) return canvas.save();
         }
-        if (!box.clip) return -1;
+        if (hasMask) {
+            // Android translates the canvas by the view's scroll offset before draw(); getDrawingRect follows it.
+            Rect b = box.maskBounds;
+            view.getDrawingRect(b);
+            if (b.isEmpty()) {
+                canvas.save();
+                canvas.clipRect(0, 0, 0, 0);
+            } else {
+                canvas.saveLayer(b.left, b.top, b.right, b.bottom, null);
+                canvas.clipRect(b);
+            }
+        }
+        if (!hasClip) return canvas.save();
         // View.draw normally updates these bounds, after begin has run.
         box.setBounds(0, 0, w, h);
         if (box.hasOuter) box.draw(canvas, OUTER);
@@ -177,15 +199,44 @@ final class Box extends GradientDrawable implements BackgroundClipText {
         return save;
     }
 
-    /** Restores the ancestor's clip and draws the outline over the clipped body. */
+    /** Restores the ancestor's clip, draws the outline over the clipped body, and applies maskImage and clipPath. */
     static void end(Canvas canvas, View view, int save) {
         if (save < 0) return;
         canvas.restoreToCount(save);
         Box box = background(view);
         if (box == null) return;
         if (box.clip && box.hasOutline) box.draw(canvas, OUTLINE);
-        // begin saved the clip path just before.
-        if (box.look.clipPath != null) canvas.restoreToCount(save - 1);
+        int next = save;
+        if (box.look.mask != null) {
+            next--;
+            Rect b = box.maskBounds;
+            view.getDrawingRect(b);
+            if (!b.isEmpty()) box.drawMask(canvas, b);
+            canvas.restoreToCount(next);
+        }
+        // begin saved the clip path just before the mask (or clip) layer.
+        if (box.look.clipPath != null) canvas.restoreToCount(next - 1);
+    }
+
+    /** Composites the gradient alpha mask over the clipped offscreen layer with DST_IN. */
+    private void drawMask(Canvas canvas, Rect b) {
+        if (maskPaint == null) {
+            maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        }
+        Shader shader = look.mask.shader(b.width(), b.height());
+        maskPaint.setShader(shader);
+        // Fill the whole clipped layer (not only rect b) so rotated views
+        // cannot leak anti-aliased outlines or outer shadows outside b.
+        if (b.left != 0 || b.top != 0) {
+            int s = canvas.save();
+            canvas.translate(b.left, b.top);
+            canvas.drawPaint(maskPaint);
+            canvas.restoreToCount(s);
+        } else {
+            canvas.drawPaint(maskPaint);
+        }
+        maskPaint.setShader(null);
     }
 
     /** Writes the clip path for a w by h box to cutPath and returns it. */

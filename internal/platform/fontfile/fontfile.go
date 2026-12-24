@@ -21,7 +21,11 @@ type Face struct {
 	Family string
 	// Weight is its OS/2 weight class, 100 to 900; 400 without one.
 	Weight int
-	Italic bool
+	// MinWeight and MaxWeight are the face's wght variable axis range (1 to
+	// 1000) when present with MinWeight < MaxWeight; otherwise both equal
+	// Weight.
+	MinWeight, MaxWeight int
+	Italic               bool
 }
 
 // Describe returns the faces of a font file (TTF, OTF, TTC/OTC, WOFF 1.0 or WOFF2).
@@ -81,6 +85,10 @@ func face(data []byte, offset int) (Face, error) {
 			f.Weight = w
 		}
 		f.Italic = binary.BigEndian.Uint16(os2[62:])&1 != 0
+	}
+	f.MinWeight, f.MaxWeight = f.Weight, f.Weight
+	if lo, hi, ok := fvarWeightRange(tables["fvar"]); ok {
+		f.MinWeight, f.MaxWeight = lo, hi
 	}
 	names := tables["name"]
 	family, typographic := name(names, 1), name(names, 16)
@@ -156,4 +164,39 @@ func name(t []byte, id uint16) string {
 		return unicodeAny
 	}
 	return mac
+}
+
+// fvarWeightRange reads the wght axis [min, max] from an OpenType fvar table,
+// rounded and clamped to [1, 1000], returning ok when min < max.
+func fvarWeightRange(t []byte) (lo, hi int, ok bool) {
+	if len(t) < 16 {
+		return 0, 0, false
+	}
+	axesOff := int(binary.BigEndian.Uint16(t[4:]))
+	axisCount := int(binary.BigEndian.Uint16(t[8:]))
+	axisSize := int(binary.BigEndian.Uint16(t[10:]))
+	if axisSize < 20 || axesOff < 16 || axesOff+axisCount*axisSize > len(t) {
+		return 0, 0, false
+	}
+	for i := range axisCount {
+		rec := axesOff + i*axisSize
+		if string(t[rec:rec+4]) != "wght" {
+			continue
+		}
+		minFixed := int32(binary.BigEndian.Uint32(t[rec+4:]))
+		maxFixed := int32(binary.BigEndian.Uint32(t[rec+12:]))
+		minVal := fixedToWeight(minFixed)
+		maxVal := fixedToWeight(maxFixed)
+		if minVal < maxVal {
+			return minVal, maxVal, true
+		}
+		return 0, 0, false
+	}
+	return 0, 0, false
+}
+
+func fixedToWeight(v int32) int {
+	// 16.16 fixed-point rounded to nearest integer and clamped to [1, 1000].
+	n := int((int64(v) + 0x8000) >> 16)
+	return min(max(n, 1), 1000)
 }

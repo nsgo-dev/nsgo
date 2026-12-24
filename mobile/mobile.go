@@ -129,9 +129,9 @@ func InstallChannel(cx *core.Scope) string { return cx.Env().InstallChannel() }
 // OnOpenLinks runs fn with declared URL-scheme and associated HTTPS links the system asks the app to open. nsgo.yaml's url_schemes registers schemes, and app_links registers Android HTTPS hosts. They reach the running app, and the link the app launched to open waits for the first handler. A link carries whatever the page that made it chose, so treat its contents as untrusted input and confirm with the user before acting on it. It is desktop.OnOpenLinks for phones, and either hears the same links.
 func OnOpenLinks(cx *core.Scope, fn func(links []string)) { cx.OnOpenLinks(fn) }
 
-// SharedItem is text (Text) or a file (Path and Name) received from another
-// app. MIME is the item's media type. Copy the file out of the app's cache
-// if it needs to outlive the cache.
+// SharedItem is text (Text, with optional Subject from Android's EXTRA_SUBJECT)
+// or a file (Path and Name) received from another app. MIME is the item's media
+// type. Copy the file out of the app's cache if it needs to outlive the cache.
 type SharedItem = core.SharedItem
 
 // OnShared calls fn for each share the system delivers while cx lives. Shares that launch the app wait for its first handler. On Android, nsgo.yaml's android.share_types declares which media types the app receives. On iOS, apple.share_types declares the UTIs the share extension accepts; it queues each share in the App Group until the containing app is next active. Files arrive as cache copies on both: move or copy one to persistent storage if it needs to outlive the cache.

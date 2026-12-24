@@ -3921,8 +3921,8 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		t.backProgressed(ev)
 		return
 	case driver.EventBackStarted:
-		moving, uncovered, scrim := t.backPreview(ev)
-		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackPreview, ID: moving, Uncovered: uncovered, Scrim: scrim})
+		moving, uncovered, scrim, modal := t.backPreview(ev)
+		t.commands = append(t.commands, driver.MountItem{Kind: driver.ItemBackPreview, ID: moving, Uncovered: uncovered, Scrim: scrim, Count: uint32(modal)})
 		t.changed = true
 		return
 	case driver.EventScreenHeader:

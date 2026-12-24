@@ -202,6 +202,100 @@ final class FontFallback {
     }
 
     /**
+     * Merges {@code 'wght' <weight>} into an OpenType font-variation-settings
+     * string unless an explicit {@code wght} axis is already present.
+     */
+    static String mergeWeightVariation(String variations, int weight) {
+        int clamped = Math.max(1, Math.min(1000, weight));
+        if (variations == null || variations.isEmpty()) return "'wght' " + clamped;
+        if (hasAxis(variations, "wght")) return variations;
+        return variations + ", 'wght' " + clamped;
+    }
+
+    /** Reports whether {@code variations} names the 4-character OpenType axis {@code tag}. */
+    static boolean hasAxis(String variations, String tag) {
+        if (variations == null || tag == null || tag.length() != 4) return false;
+        int len = variations.length();
+        for (int i = 0; i + 5 < len; i++) {
+            char q = variations.charAt(i);
+            if ((q == '\'' || q == '"') && variations.charAt(i + 5) == q
+                    && variations.regionMatches(i + 1, tag, 0, 4)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Reads the OpenType {@code fvar} {@code wght} axis range {@code [min, max]}
+     * (clamped to 1..1000 with {@code min < max}) from an SFNT or TTC buffer, or
+     * returns {@code null} for static fonts and malformed tables.
+     */
+    static int[] readWeightRange(byte[] data, int ttcIndex) {
+        if (data == null || data.length < 12) return null;
+        return readWeightRange(ByteBuffer.wrap(data), ttcIndex);
+    }
+
+    /**
+     * Reads the OpenType {@code fvar} {@code wght} axis range {@code [min, max]}
+     * from a ByteBuffer, or returns {@code null} when absent or static.
+     */
+    static int[] readWeightRange(ByteBuffer data, int ttcIndex) {
+        if (data == null || data.limit() < 12) return null;
+        int sfntOffset = 0;
+        int tag = getInt(data, 0);
+        if (tag == 0x74746366) { // "ttcf"
+            if (ttcIndex < 0) return null;
+            int numFonts = getInt(data, 8);
+            if (ttcIndex >= numFonts || 12L + (long) ttcIndex * 4L + 4L > data.limit()) return null;
+            sfntOffset = getInt(data, 12 + ttcIndex * 4);
+        }
+        if (sfntOffset < 0 || sfntOffset + 12L > data.limit()) return null;
+        int numTables = getU16(data, sfntOffset + 4);
+        long dirEnd = (long) sfntOffset + 12L + (long) numTables * 16L;
+        if (dirEnd > data.limit()) return null;
+        int fvarOffset = -1, fvarLength = 0;
+        for (int i = 0; i < numTables; i++) {
+            int rec = sfntOffset + 12 + i * 16;
+            if (getInt(data, rec) == 0x66766172) { // "fvar"
+                fvarOffset = getInt(data, rec + 8);
+                fvarLength = getInt(data, rec + 12);
+                break;
+            }
+        }
+        if (fvarOffset < 0 || fvarLength < 16 || (long) fvarOffset + fvarLength > data.limit()) return null;
+        byte[] table = new byte[fvarLength];
+        ByteBuffer slice = data.duplicate();
+        slice.position(fvarOffset);
+        slice.get(table);
+        return parseFvarWeightRange(table);
+    }
+
+    private static int[] parseFvarWeightRange(byte[] table) {
+        if (table.length < 16) return null;
+        int axesOffset = readU16(table, 4);
+        int axisCount = readU16(table, 8);
+        int axisSize = readU16(table, 10);
+        if (axisSize < 20 || axesOffset < 16 || (long) axesOffset + (long) axisCount * axisSize > table.length) {
+            return null;
+        }
+        for (int i = 0; i < axisCount; i++) {
+            int rec = axesOffset + i * axisSize;
+            if (readInt(table, rec) != 0x77676874) continue; // "wght"
+            int minFixed = readInt(table, rec + 4);
+            int maxFixed = readInt(table, rec + 12);
+            int lo = clampWeight((int) (((long) minFixed + 0x8000L) >> 16));
+            int hi = clampWeight((int) (((long) maxFixed + 0x8000L) >> 16));
+            return lo < hi ? new int[] {lo, hi} : null;
+        }
+        return null;
+    }
+
+    private static int clampWeight(int w) {
+        return Math.max(1, Math.min(1000, w));
+    }
+
+    /**
      * Reads the OpenType/TrueType family names (nameID 16 typographic family and nameID 1 font family) from a memory-mapped or in-memory font buffer. Handles both single SFNT files and TTC font collections via ttcIndex.
      */
     static List<String> readFamilyNames(ByteBuffer data, int ttcIndex) {

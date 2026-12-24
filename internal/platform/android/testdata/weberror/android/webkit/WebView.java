@@ -9,6 +9,7 @@ import java.util.Map;
 public class WebView extends ViewGroup {
     private final WebSettings settings = new WebSettings();
     public WebViewClient client;
+    public WebChromeClient chrome;
     public final Map<String, Object> jsInterfaces = new HashMap<>();
     public String currentUrl = "";
     public String currentTitle = "";
@@ -52,7 +53,9 @@ public class WebView extends ViewGroup {
         this.client = client;
     }
 
-    public void setWebChromeClient(WebChromeClient client) {}
+    public void setWebChromeClient(WebChromeClient client) {
+        this.chrome = client;
+    }
 
     public void setDownloadListener(DownloadListener listener) {}
 

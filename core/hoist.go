@@ -1439,13 +1439,22 @@ func clampBackProgress(v float32) float32 {
 // (Phase == GestureBegan), that handler owns the gesture and receives
 // BackGestureStart while no built-in preview animates. A handler whose
 // BackOptions.Takes says no is passed over, as its fn would be.
-func (t *Tree) backPreview(ev driver.Event) (moving, uncovered, scrim driver.NodeID) {
+func (t *Tree) backPreview(ev driver.Event) (moving, uncovered, scrim, modal driver.NodeID) {
 	if t.backProgress != nil {
 		t.cancelBackProgress()
 	}
-	host, blocked := t.backHost()
-	if blocked {
-		return 0, 0, 0
+	if ov := t.topmostCancel(t.view); ov != nil {
+		return 0, 0, 0, ov.id
+	}
+	host := t.view
+	for top := topModal(host); top != nil; top = topModal(host) {
+		host = top
+	}
+	if ov := t.topOverlay(host); ov != nil {
+		return 0, 0, 0, ov.id
+	}
+	if ov := t.framedCancel(host); ov != nil {
+		return 0, 0, 0, ov.id
 	}
 	if b := t.activeBackHandler(); b != nil {
 		if b.onProgress != nil && ev.Phase == driver.GestureBegan {
@@ -1456,25 +1465,29 @@ func (t *Tree) backPreview(ev driver.Event) (moving, uncovered, scrim driver.Nod
 			t.within(b.owner, func() {
 				b.onProgress(BackProgress{Edge: edge, Progress: progress, Phase: BackGestureStart})
 			})
-			return 0, 0, 0
+			return 0, 0, 0, 0
 		}
-		return t.handlerPreview(b)
+		m, u, sc := t.handlerPreview(b)
+		return m, u, sc, 0
 	}
 	var stack *node
 	if t.nav != nil {
 		stack = t.nav.innerStack(t, host)
 	}
 	if stack == nil {
-		return 0, 0, 0
+		if host.kind == driver.KindModal {
+			return 0, 0, 0, host.id
+		}
+		return 0, 0, 0, 0
 	}
 	screens := stack.screens()
 	top := screens[len(screens)-1]
 	if s := top.screen.screen; s.NoPopOnBack || s.NoPopOnSwipe {
-		return 0, 0, 0
+		return 0, 0, 0, 0
 	}
 	t.beginPageGesture(top)
 	t.peek(stack, screens[len(screens)-2])
-	return top.id, 0, 0
+	return top.id, 0, 0, 0
 }
 
 // backProgressed delivers one predictive back progress move to the owning

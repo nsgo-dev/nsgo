@@ -1,5 +1,8 @@
 package dev.oneo.nsgo;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
@@ -73,7 +76,10 @@ final class Header {
 
     /** The colors the core set, 0 for the theme's, and whether the bar is transparent. */
     private int background, titleColor, tint;
-    private boolean transparent;
+    private boolean transparent, backgroundOnScroll, scrolledUnder;
+    /** The container's current drawn background color and running cross-fade animator, if any. */
+    private int appliedBackground;
+    private ValueAnimator backgroundAnim;
     /** Whether the theme's colors are the dark theme's. */
     private boolean dark;
     /** Resolved ARGB title color before collapse alpha, and the last color applied to the toolbar title. */
@@ -159,6 +165,16 @@ final class Header {
     /** Whether the header is hidden or transparent. */
     boolean hidden() { return toolbar.getVisibility() != View.VISIBLE; }
     boolean transparent() { return transparent; }
+    boolean followsScroll() { return large || (transparent && backgroundOnScroll); }
+
+    /** Cancels any running background cross-fade when the screen unmounts or detaches. */
+    void detach() {
+        if (backgroundAnim != null) {
+            backgroundAnim.cancel();
+            backgroundAnim = null;
+        }
+    }
+
     /** Colors the bar: the core's colors, else the light or dark theme's, as the app shows. */
     void colors(boolean dark) {
         this.dark = dark;
@@ -169,13 +185,57 @@ final class Header {
         largeTitle.setTextColor(resolvedTitleColor);
         int themeFill = themeColor(context, android.R.attr.colorBackground, dark ? 0xff000000 : 0xffffffff);
         int customFill = background != 0 ? Text.argb(background) : 0;
-        view.setBackgroundColor(HeaderLayout.backgroundColor(customFill, transparent, themeFill));
+        applyBackground(HeaderLayout.backgroundColor(customFill, transparent, backgroundOnScroll, scrolledUnder, themeFill), false);
         int actionColor = tint != 0 ? Text.argb(tint) : text;
         arrow.setColor(actionColor);
         if (searchIcon != null) searchIcon.setColor(actionColor);
         styleScopeChips(resolvedTitleColor, actionColor);
         titleColorApplied = false;
         applyTitleState();
+    }
+
+    /** Updates the header container's background, optionally cross-fading over 150 ms. */
+    private void applyBackground(int target, boolean animated) {
+        if (backgroundAnim != null) {
+            backgroundAnim.cancel();
+            backgroundAnim = null;
+        }
+        if (!animated || appliedBackground == target || !ValueAnimator.areAnimatorsEnabled()) {
+            appliedBackground = target;
+            view.setBackgroundColor(target);
+            return;
+        }
+        // Keep matching RGB when going to/from transparent (0) so the color never flashes through black.
+        int from = appliedBackground == 0 ? (target & 0x00ffffff) : appliedBackground;
+        int to = target == 0 ? (appliedBackground & 0x00ffffff) : target;
+        ValueAnimator a = ValueAnimator.ofArgb(from, to);
+        a.setDuration(150);
+        a.addUpdateListener(anim -> {
+            appliedBackground = (int) anim.getAnimatedValue();
+            view.setBackgroundColor(appliedBackground);
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (backgroundAnim == a) {
+                    backgroundAnim = null;
+                    appliedBackground = target;
+                    view.setBackgroundColor(target);
+                }
+            }
+        });
+        backgroundAnim = a;
+        a.start();
+    }
+
+    private void updateScrolledBackground(boolean nowScrolled, boolean animated) {
+        if (scrolledUnder == nowScrolled) return;
+        scrolledUnder = nowScrolled;
+        if (!transparent || !backgroundOnScroll) return;
+        Context context = new ContextThemeWrapper(view.getContext(), dark
+                ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        int themeFill = themeColor(context, android.R.attr.colorBackground, dark ? 0xff000000 : 0xffffffff);
+        int customFill = background != 0 ? Text.argb(background) : 0;
+        applyBackground(HeaderLayout.backgroundColor(customFill, true, true, scrolledUnder, themeFill), animated);
     }
 
     /**
@@ -193,6 +253,7 @@ final class Header {
         int flags2 = in.readUnsignedByte();
         titleFills = Protocol.flag(flags2, 0);
         boolean searchPresent = Protocol.flag(flags2, 1);
+        boolean backgroundOnScroll = Protocol.flag(flags2, 2);
         String backTitle = Protocol.readString(in);
         int background = in.readInt(), titleColor = in.readInt(), tint = in.readInt();
         int left = in.readInt(), right = in.readInt(), titleView = in.readInt();
@@ -220,6 +281,11 @@ final class Header {
         this.titleColor = titleColor;
         this.tint = tint;
         this.transparent = transparent;
+        this.backgroundOnScroll = backgroundOnScroll;
+        if (!transparent || !backgroundOnScroll) {
+            detach();
+            scrolledUnder = false;
+        }
         boolean hasTitleView = titleView != 0;
         if (!large) collapsed = 0;
         heightPoints = height;
@@ -392,10 +458,18 @@ final class Header {
         scopeBar.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
-    /** Collapses a large title as the scroll view at the top of the screen moves its content scrolled points under the header, as Material's large top app bar does: the bar shrinks with the content, so the core keeps the expanded height and the content's inset. */
+    /** Collapses a large title and toggles a HeaderBackgroundOnScroll header as the scroll view at the top of the screen moves scrolled points under the header. */
     void follow(float scrolled) {
-        if (!large) return;
+        follow(scrolled, true);
+    }
+
+    /** Updates large-title collapse and HeaderBackgroundOnScroll state, animating the background cross-fade when animated is true. */
+    void follow(float scrolled, boolean animated) {
         this.scrolled = scrolled;
+        if (transparent && backgroundOnScroll) {
+            updateScrolledBackground(HeaderLayout.isScrolled(scrolled), animated);
+        }
+        if (!large) return;
         float c = HeaderLayout.collapse(true, scrolled, largeHeight);
         if (c == collapsed) return;
         collapsed = c;

@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** A web view's capture requests and the system permission prompts they await. UI thread. */
-final class WebMedia extends WebChromeClient {
+class WebMedia extends WebChromeClient {
     static final int MICROPHONE = 1, CAMERA = 2;
     private final Predicate<String> granted;
     private final BiConsumer<String[], Consumer<Boolean>> ask;

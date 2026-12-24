@@ -486,9 +486,10 @@ const (
 	OverlaySideRight
 )
 
-// SharedItem is text or a file copied from an incoming share.
+// SharedItem is text or a file copied from an incoming share. Subject carries
+// the sender's subject (Android Intent.EXTRA_SUBJECT) for shared text, or "".
 type SharedItem struct {
-	Text, Path, Name, MIME string
+	Text, Subject, Path, Name, MIME string
 }
 
 // SharedDelivery keeps a durable incoming share until an app handler has received it. Acknowledge runs on the engine goroutine after the callback; a backend must schedule any disk I/O elsewhere.

@@ -1109,3 +1109,48 @@ func TestNavPageOutsideStackWarnsAndInsideStackDoesNot(t *testing.T) {
 		t.Errorf("Screen inside Stack -> View produced %d warnings (%q), want 1", len(warns), warns)
 	}
 }
+
+func TestScreenHeaderBackgroundOnScrollReachesDriver(t *testing.T) {
+	var onScroll *Signal[bool]
+	h := newPhone(t, phone, func(cx *Scope) Node {
+		onScroll = NewSignal(cx, true)
+		return Stack{Style: Style{FlexGrow: 1}, Children: []Node{
+			Show{
+				When: onScroll.Get,
+				Then: func(*Scope) Node {
+					return Screen{
+						TestID:                   "hero",
+						Title:                    "Hero",
+						HeaderTransparent:        true,
+						HeaderBackgroundOnScroll: true,
+					}
+				},
+				Else: func(*Scope) Node {
+					return Screen{
+						TestID:                   "hero",
+						Title:                    "Hero",
+						HeaderTransparent:        true,
+						HeaderBackgroundOnScroll: false,
+					}
+				},
+			},
+		}}
+	})
+	b1 := h.commit()
+	hero := h.find("hero")
+	cfg1, ok := screenItems(b1)[hero.id]
+	if !ok || !cfg1.HeaderTransparent || !cfg1.HeaderBackgroundOnScroll {
+		t.Fatalf("initial ScreenConfig = %+v (ok=%v), want HeaderTransparent and HeaderBackgroundOnScroll", cfg1, ok)
+	}
+
+	onScroll.Set(false)
+	b2 := h.commit()
+	hero2 := h.find("hero")
+	cfg2, ok := screenItems(b2)[hero2.id]
+	if !ok || cfg2.HeaderBackgroundOnScroll {
+		t.Fatalf("updated ScreenConfig = %+v (ok=%v), want HeaderBackgroundOnScroll=false", cfg2, ok)
+	}
+	if cfg1.Equal(cfg2) {
+		t.Fatalf("ScreenConfig.Equal failed to detect HeaderBackgroundOnScroll change: %+v vs %+v", cfg1, cfg2)
+	}
+}

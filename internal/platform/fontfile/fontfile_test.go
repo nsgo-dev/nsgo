@@ -109,3 +109,89 @@ func TestDescribeReadsFamilyWeightAndSlant(t *testing.T) {
 		}
 	}
 }
+
+func injectTable(t *testing.T, sfntData []byte, newTag string, payload []byte) []byte {
+	t.Helper()
+	flavor := binary.BigEndian.Uint32(sfntData[0:4])
+	numTables := int(binary.BigEndian.Uint16(sfntData[4:6]))
+	type tbl struct {
+		tag uint32
+		raw []byte
+	}
+	tables := make([]tbl, 0, numTables+1)
+	for i := range numTables {
+		rec := 12 + 16*i
+		tag := binary.BigEndian.Uint32(sfntData[rec : rec+4])
+		off := binary.BigEndian.Uint32(sfntData[rec+8 : rec+12])
+		length := binary.BigEndian.Uint32(sfntData[rec+12 : rec+16])
+		tables = append(tables, tbl{tag: tag, raw: sfntData[off : off+length]})
+	}
+	tables = append(tables, tbl{
+		tag: binary.BigEndian.Uint32([]byte(newTag)),
+		raw: payload,
+	})
+	sort.Slice(tables, func(i, j int) bool { return tables[i].tag < tables[j].tag })
+
+	var body bytes.Buffer
+	headerLen := 12 + 16*len(tables)
+	out := make([]byte, headerLen)
+	binary.BigEndian.PutUint32(out[0:4], flavor)
+	binary.BigEndian.PutUint16(out[4:6], uint16(len(tables)))
+	for i, tb := range tables {
+		for body.Len()%4 != 0 {
+			body.WriteByte(0)
+		}
+		off := uint32(headerLen + body.Len())
+		body.Write(tb.raw)
+		rec := 12 + 16*i
+		binary.BigEndian.PutUint32(out[rec:rec+4], tb.tag)
+		binary.BigEndian.PutUint32(out[rec+8:rec+12], off)
+		binary.BigEndian.PutUint32(out[rec+12:rec+16], uint32(len(tb.raw)))
+	}
+	return append(out, body.Bytes()...)
+}
+
+func buildFvarTable(minWeight, defWeight, maxWeight float64) []byte {
+	// fvar header (16 bytes) + 1 axis record (20 bytes) = 36 bytes.
+	buf := make([]byte, 36)
+	binary.BigEndian.PutUint16(buf[0:2], 1)  // majorVersion
+	binary.BigEndian.PutUint16(buf[4:6], 16) // axesArrayOffset
+	binary.BigEndian.PutUint16(buf[8:10], 1) // axisCount
+	binary.BigEndian.PutUint16(buf[10:12], 20)
+	copy(buf[16:20], "wght")
+	binary.BigEndian.PutUint32(buf[20:24], uint32(int32(minWeight*65536)))
+	binary.BigEndian.PutUint32(buf[24:28], uint32(int32(defWeight*65536)))
+	binary.BigEndian.PutUint32(buf[28:32], uint32(int32(maxWeight*65536)))
+	return buf
+}
+
+func TestDescribeReadsFvarWeightRange(t *testing.T) {
+	// Static font: MinWeight == MaxWeight == Weight.
+	staticFaces, err := Describe(gobolditalic.TTF)
+	if err != nil || len(staticFaces) != 1 {
+		t.Fatalf("static Describe: %v, %v", staticFaces, err)
+	}
+	if staticFaces[0].MinWeight != 600 || staticFaces[0].MaxWeight != 600 {
+		t.Fatalf("static weights = [%d, %d], want [600, 600]", staticFaces[0].MinWeight, staticFaces[0].MaxWeight)
+	}
+
+	// Variable font with wght 200..800.
+	vf := injectTable(t, gosmallcaps.TTF, "fvar", buildFvarTable(200, 400, 800))
+	faces, err := Describe(vf)
+	if err != nil || len(faces) != 1 {
+		t.Fatalf("variable Describe: %v, %v", faces, err)
+	}
+	if faces[0].MinWeight != 200 || faces[0].MaxWeight != 800 {
+		t.Fatalf("variable weights = [%d, %d], want [200, 800]", faces[0].MinWeight, faces[0].MaxWeight)
+	}
+
+	// Clamps out-of-range fvar bounds to [1, 1000].
+	clamped := injectTable(t, gosmallcaps.TTF, "fvar", buildFvarTable(-50, 400, 1500))
+	faces, err = Describe(clamped)
+	if err != nil || len(faces) != 1 {
+		t.Fatalf("clamped Describe: %v, %v", faces, err)
+	}
+	if faces[0].MinWeight != 1 || faces[0].MaxWeight != 1000 {
+		t.Fatalf("clamped weights = [%d, %d], want [1, 1000]", faces[0].MinWeight, faces[0].MaxWeight)
+	}
+}

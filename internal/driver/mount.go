@@ -1226,9 +1226,10 @@ type ModalConfig struct {
 type ScreenConfig struct {
 	Title string
 	// HeaderHidden hides the header; HeaderHeight is then 0.
-	HeaderHidden      bool
-	HeaderTransparent bool
-	LargeTitle        bool
+	HeaderHidden             bool
+	HeaderTransparent        bool
+	HeaderBackgroundOnScroll bool
+	LargeTitle               bool
 	// TitleFont and LargeTitleFont override the native title fonts; zero fields keep their platform defaults.
 	TitleFont, LargeTitleFont Font
 	// RightWithLargeTitle moves Android's trailing view beside its large title, returning to the toolbar as the header collapses.
@@ -1314,7 +1315,8 @@ type HeaderSymbol struct {
 // Equal reports whether a and b describe the same screen header configuration.
 func (a ScreenConfig) Equal(b ScreenConfig) bool {
 	return a.Title == b.Title && a.HeaderHidden == b.HeaderHidden &&
-		a.HeaderTransparent == b.HeaderTransparent && a.LargeTitle == b.LargeTitle &&
+		a.HeaderTransparent == b.HeaderTransparent && a.HeaderBackgroundOnScroll == b.HeaderBackgroundOnScroll &&
+		a.LargeTitle == b.LargeTitle &&
 		a.TitleFont.Equal(b.TitleFont) && a.LargeTitleFont.Equal(b.LargeTitleFont) &&
 		a.RightWithLargeTitle == b.RightWithLargeTitle && a.CanGoBack == b.CanGoBack &&
 		a.BackHidden == b.BackHidden && a.BackTitle == b.BackTitle &&

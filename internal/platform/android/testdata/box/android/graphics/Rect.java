@@ -3,6 +3,8 @@ package android.graphics;
 public final class Rect {
     public int left, top, right, bottom;
 
+    public Rect() {}
+
     public Rect(int left, int top, int right, int bottom) {
         this.left = left;
         this.top = top;
@@ -12,4 +14,5 @@ public final class Rect {
 
     public int width() { return right - left; }
     public int height() { return bottom - top; }
+    public boolean isEmpty() { return left >= right || top >= bottom; }
 }

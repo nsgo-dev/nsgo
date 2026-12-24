@@ -329,6 +329,8 @@ func parseSharedItemsJSON(data string) ([]driver.SharedItem, bool) {
 			switch strings.ToLower(key) {
 			case "text":
 				dst = &item.Text
+			case "subject":
+				dst = &item.Subject
 			case "path":
 				dst = &item.Path
 			case "name":

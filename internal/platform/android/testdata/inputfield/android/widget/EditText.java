@@ -122,7 +122,11 @@ public class EditText extends View {
         this.filters = filters != null ? filters : new InputFilter[0];
     }
     public InputFilter[] getFilters() { return filters; }
-    public void setKeyListener(KeyListener listener) {}
+    public KeyListener keyListener;
+    public java.util.Locale textLocale = java.util.Locale.US;
+    public void setKeyListener(KeyListener listener) { this.keyListener = listener; }
+    public KeyListener getKeyListener() { return keyListener; }
+    public java.util.Locale getTextLocale() { return textLocale; }
     public void setHintTextColor(int color) {}
     public void setCursorVisible(boolean visible) {}
     public void setTextCursorDrawable(Drawable drawable) {}

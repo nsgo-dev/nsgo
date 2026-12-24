@@ -21,6 +21,7 @@ import android.content.res.Configuration;
 import android.database.ContentObserver;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Insets;
 import android.graphics.Matrix;
@@ -407,6 +408,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private Node backScreen, backBelow;
     private int backBelowVisibility;
     private ValueAnimator backMove;
+    /** Predictive back on a modal sheet or dialog (Android 14+): the root node, panels and settle animator. */
+    private Node backModal;
+    private boolean backModalFade;
+    private final ModalBackPreview backModalPreview = new ModalBackPreview();
+    private List<View> backModalPanels = Collections.emptyList();
+    private float[] backModalBaseY, backModalBaseScaleX, backModalBaseScaleY, backModalBaseAlpha, backModalWritten;
+    private ValueAnimator backModalSettle;
+    /** Tap-on-scroll press forwarding state (#6129). */
+    private Node scrollPressTarget;
+    private float scrollPressRawX, scrollPressRawY;
+    private boolean scrollPressInFired, scrollPressLongFired;
+    private Runnable scrollPressInTimer, scrollPressLongTimer;
     /**
      * Whether the app takes back now (ITEM_HISTORY): while it does not, the
      * view leaves back to the system, which previews leaving the app.
@@ -467,6 +480,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private final Set<Integer> consumedKeys = new HashSet<>();
     private int statusBarStyle;
     private boolean statusBarHidden, immersive, wasImmersive;
+    /** The WebNode whose page currently holds HTML fullscreen (`element.requestFullscreen()`), or null. */
+    private WebNode fullScreenWeb;
     /** The pan, pinch and rotation of the touch in progress, on the UI thread. */
     private final Gestures gestures;
     /** Mouse hover and button-down move tracker, on the UI thread. */
@@ -1102,6 +1117,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     @Override
     protected void onDetachedFromWindow() {
+        leaveWebFullScreen();
+        cancelModalBack();
+        cancelScrollPress(false);
         releaseGlass(false);
         hardwareKeys.cancel();
         cancelViewDragLift();
@@ -1974,6 +1992,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             getViewTreeObserver().removeOnPreDrawListener(paintShown);
         }
         stickyBoundNodes.clear();
+        leaveWebFullScreen();
+        cancelModalBack();
+        cancelScrollPress(false);
+        for (int i = 0, count = headerNodes.size(); i < count; i++) headerNodes.get(i).header.detach();
         headerNodes.clear();
     }
 
@@ -3188,10 +3210,30 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             try {
                 android.graphics.Typeface typeface = android.graphics.Typeface.createFromAsset(appContext.getAssets(), path);
                 Object font = Text.assetFont(appContext.getAssets(), path, weight, italic);
-                Text.register(family, weight, italic, typeface, font, appContext.getAssets(), path, null);
+                int[] range = readAssetWeightRange(appContext.getAssets(), path);
+                int minW = range != null ? range[0] : weight;
+                int maxW = range != null ? range[1] : weight;
+                Text.register(family, weight, minW, maxW, italic, typeface, font, appContext.getAssets(), path, null);
             } catch (RuntimeException e) {
                 Log.w(TAG, "font " + path + ": " + e);
             }
+        }
+    }
+
+    /** Reads the OpenType fvar wght range [min, max] from a bundled asset font, or null for static fonts. */
+    private static int[] readAssetWeightRange(android.content.res.AssetManager assets, String path) {
+        try (java.io.InputStream is = assets.open(path)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int total = 0;
+            for (int r; (r = is.read(buf)) > 0; ) {
+                total += r;
+                if (total > 32 * 1024 * 1024) return null;
+                out.write(buf, 0, r);
+            }
+            return FontFallback.readWeightRange(out.toByteArray(), 0);
+        } catch (IOException | RuntimeException e) {
+            return null;
         }
     }
 
@@ -3221,7 +3263,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
             android.graphics.Typeface typeface = android.graphics.Typeface.createFromFile(file);
             Object font = Text.fileFont(file, weight, italic);
-            Text.register(family, weight, italic, typeface, font, null, null, file);
+            int[] range = FontFallback.readWeightRange(data, 0);
+            int minW = range != null ? range[0] : weight;
+            int maxW = range != null ? range[1] : weight;
+            Text.register(family, weight, minW, maxW, italic, typeface, font, null, null, file);
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "font " + family + ": " + e);
         }
@@ -3918,22 +3963,48 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return Math.round(points * density);
     }
 
+    /** A WebNode entered or left HTML fullscreen: while active, Back exits fullscreen first and system bar updates wait. */
+    private void webFullScreen(WebNode web, boolean full) {
+        if (full) {
+            fullScreenWeb = web;
+        } else if (fullScreenWeb == web) {
+            fullScreenWeb = null;
+            systemBars();
+        } else {
+            return;
+        }
+        syncBackCallback();
+    }
+
+    /** Exits HTML fullscreen if a WebView holds it; returns whether one did. */
+    private boolean leaveWebFullScreen() {
+        if (fullScreenWeb == null) return false;
+        fullScreenWeb.leaveFullScreen();
+        return true;
+    }
+
     /**
      * Reports back to the engine, which routes it to the topmost overlay, modal or stack. While the app runs it takes back even when nothing there does, for the engine cannot answer; false once the app ended or while the view is detached from its engine.
      */
     public boolean back() {
         if (!inputGate.allowInput()) return true;
+        if (leaveWebFullScreen()) return true;
         if (!attached || engine == null || !engine.isAlive()) return false;
         event(Protocol.EVENT_BACK, 0, 0, 0, 0, "");
         return true;
     }
 
-    /** Follows whether the app takes back, holding back's callback only while it does. */
+    /** Follows whether the app takes back, holding back's callback only while it does (or a web view holds fullscreen). */
     private void backTaken(boolean taken) {
         if (taken == backTaken) return;
         backTaken = taken;
+        syncBackCallback();
+    }
+
+    private void syncBackCallback() {
         if (Build.VERSION.SDK_INT < 33 || primary != null) return;
-        if (!taken) {
+        boolean want = backTaken || fullScreenWeb != null;
+        if (!want) {
             unregisterBack();
         } else if (backCallback == null && isAttachedToWindow() && attached) {
             registerBack();
@@ -3942,7 +4013,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
     /** Takes back on API 33 and later, where predictive back skips Activity.onBackPressed. */
     private void registerBack() {
-        if (!backTaken) return;
+        if (!backTaken && fullScreenWeb == null) return;
         OnBackInvokedDispatcher dispatcher = findOnBackInvokedDispatcher();
         if (dispatcher == null) return;
         OnBackInvokedCallback callback = Build.VERSION.SDK_INT >= 34 ? new BackGesture(this) : this::back;
@@ -3963,33 +4034,43 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     void backStarted(float progress, boolean fromRight) {
         if (!inputGate.allowInput()) return;
+        if (fullScreenWeb != null) return;
         // The settling animator still owns the preview until its end listener
         // restores the views and reports any completed pop to the engine.
         if (backMove != null) backMove.end();
+        cancelModalBack();
         backState.start(progress, fromRight, this::emitBackEvent);
     }
 
     void backProgressed(float progress) {
         if (!inputGate.allowInput()) return;
-        if (!backState.move(progress, backScreen != null, this::emitBackEvent)) return;
+        if (!backState.move(progress, backScreen != null || backModal != null, this::emitBackEvent)) return;
         if (backScreen != null) placeBack(backDrag(backState.progress));
+        else if (backModal != null) applyModalBackPreview(backState.progress);
     }
 
     void backCancelled() {
         if (!inputGate.allowInput()) return;
         if (!backState.cancel(this::emitBackEvent)) return;
         if (backScreen != null) settleBack(false);
+        else if (backModal != null) settleModalBack();
     }
 
     /** The gesture went through: the screen leaves, or the engine receives the finished gesture / back press. */
     void backInvoked() {
         if (!inputGate.allowInput()) return;
+        if (leaveWebFullScreen()) return;
         // A button press can invoke back without starting a gesture.
         if (backMove != null) backMove.end();
-        boolean hasPreview = backScreen != null;
+        boolean hasPreview = backScreen != null || backModal != null;
         boolean fromGesture = backState.invoke(hasPreview, this::emitBackEvent);
-        if (hasPreview) {
+        if (backScreen != null) {
             settleBack(true);
+        } else if (backModal != null) {
+            // Deliver back to core (closing or running OnRequestClose/OnCancel);
+            // settle back smoothly if declined, yielding immediately if core's exit takes over.
+            back();
+            settleModalBack();
         } else if (!fromGesture) {
             back();
         }
@@ -4080,6 +4161,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             backBelow.view.setTranslationX(backBelowBase - (1 - t) * w * 0.25f);
             if (backBelow.background != null) backBelow.background.resetApplied();
         }
+        if (backScreen.view.getParent() instanceof View) ((View) backScreen.view.getParent()).invalidate();
     }
 
     /**
@@ -4202,6 +4284,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 backScreen = backBelow = null;
                 screen.view.setTranslationX(base);
                 if (screen.background != null) screen.background.resetApplied();
+                if (screen.view.getParent() instanceof View) ((View) screen.view.getParent()).invalidate();
                 if (below != null) {
                     below.view.setTranslationX(belowBase);
                     if (below.background != null) below.background.resetApplied();
@@ -4230,9 +4313,167 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         contrast = null;
     }
 
+    /** Answers backStarted with modal or sheet root m (Android 14+ predictive back, #6266). */
+    private void previewModal(Node m) {
+        if (!backState.active || m == null || m.children == null || backScreen != null || backModal != null || backMove != null) return;
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        List<View> panels = modalBackPanels(m);
+        if (panels.isEmpty()) return;
+        backModal = m;
+        backModalFade = m.modal == Protocol.MODAL_FADE;
+        backModalPanels = panels;
+        int count = panels.size();
+        backModalBaseY = new float[count];
+        backModalBaseScaleX = new float[count];
+        backModalBaseScaleY = new float[count];
+        backModalBaseAlpha = new float[count];
+        backModalWritten = new float[count];
+        for (int i = 0; i < count; i++) {
+            View panel = panels.get(i);
+            backModalBaseY[i] = panel.getTranslationY();
+            backModalBaseScaleX[i] = panel.getScaleX();
+            backModalBaseScaleY[i] = panel.getScaleY();
+            backModalBaseAlpha[i] = panel.getAlpha();
+            backModalWritten[i] = backModalBaseY[i];
+        }
+        backModalPreview.reset();
+        applyModalBackPreview(backState.progress);
+    }
+
+    private List<View> modalBackPanels(Node m) {
+        ViewGroup root = m.children;
+        int w = root.getWidth(), h = root.getHeight();
+        if (w <= 0 || h <= 0) return Collections.emptyList();
+        int count = root.getChildCount();
+        boolean[] fullBounds = new boolean[count];
+        for (int i = 0; i < count; i++) {
+            View child = root.getChildAt(i);
+            fullBounds[i] = child.getLeft() <= 0 && child.getTop() <= 0
+                    && child.getRight() >= w && child.getBottom() >= h;
+        }
+        boolean[] flags = ModalBackPreview.panels(fullBounds);
+        ArrayList<View> panels = new ArrayList<>();
+        for (int i = 0; i < flags.length; i++) {
+            if (flags[i]) panels.add(root.getChildAt(i));
+        }
+        return panels;
+    }
+
+    private void applyModalBackPreview(float progress) {
+        if (backModal == null || !ValueAnimator.areAnimatorsEnabled()) return;
+        backModalPreview.follow(progress);
+        applyModalBackTransform();
+    }
+
+    private void applyModalBackTransform() {
+        float ty = backModalPreview.translationY(density, backModalFade);
+        float scale = backModalPreview.scale(backModalFade);
+        float alpha = backModalPreview.alpha();
+        for (int i = 0, count = backModalPanels.size(); i < count; i++) {
+            View panel = backModalPanels.get(i);
+            if (panel.getWidth() > 0) {
+                panel.setPivotX(panel.getWidth() / 2f);
+                panel.setPivotY(panel.getHeight());
+            }
+            float nextY = backModalBaseY[i] + ty;
+            panel.setTranslationY(nextY);
+            backModalWritten[i] = nextY;
+            panel.setScaleX(backModalBaseScaleX[i] * scale);
+            panel.setScaleY(backModalBaseScaleY[i] * scale);
+            panel.setAlpha(backModalBaseAlpha[i] * alpha);
+            Node pn = byView.get(panel);
+            if (pn != null && pn.background != null) pn.background.resetApplied();
+        }
+    }
+
+    private boolean modalBackTakenOver() {
+        if (backModalWritten == null) return false;
+        for (int i = 0, count = backModalPanels.size(); i < count; i++) {
+            View panel = backModalPanels.get(i);
+            if (panel.getParent() == null || Math.abs(panel.getTranslationY() - backModalWritten[i]) > 0.5f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void settleModalBack() {
+        if (backModal == null) return;
+        if (backModalPreview.atRest() || !ValueAnimator.areAnimatorsEnabled()) {
+            resetModalBack();
+            return;
+        }
+        if (backModalSettle != null) {
+            backModalSettle.cancel();
+            backModalSettle = null;
+        }
+        ValueAnimator a = ValueAnimator.ofFloat(backModalPreview.eased(), 0f);
+        a.setDuration(200);
+        a.addUpdateListener(anim -> {
+            if (backModal == null) {
+                anim.cancel();
+                return;
+            }
+            if (modalBackTakenOver()) {
+                backModal = null;
+                backModalPanels = Collections.emptyList();
+                backModalWritten = null;
+                backModalPreview.reset();
+                anim.cancel();
+                return;
+            }
+            backModalPreview.setEased((float) anim.getAnimatedValue());
+            applyModalBackTransform();
+        });
+        a.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator anim) {
+                if (backModalSettle == a) {
+                    backModalSettle = null;
+                    resetModalBack();
+                }
+            }
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator anim) {
+                if (backModalSettle == a) backModalSettle = null;
+            }
+        });
+        backModalSettle = a;
+        a.start();
+    }
+
+    private void resetModalBack() {
+        if (backModalSettle != null) {
+            ValueAnimator a = backModalSettle;
+            backModalSettle = null;
+            a.cancel();
+        }
+        backModalPreview.reset();
+        if (backModal != null) {
+            for (int i = 0, count = backModalPanels.size(); i < count; i++) {
+                View panel = backModalPanels.get(i);
+                panel.setTranslationY(backModalBaseY[i]);
+                panel.setScaleX(backModalBaseScaleX[i]);
+                panel.setScaleY(backModalBaseScaleY[i]);
+                panel.setAlpha(backModalBaseAlpha[i]);
+                Node pn = byView.get(panel);
+                if (pn != null) restoreLook(pn);
+            }
+        }
+        backModal = null;
+        backModalPanels = Collections.emptyList();
+        backModalWritten = null;
+    }
+
+    private void cancelModalBack() {
+        resetModalBack();
+    }
+
     private void unregisterBack() {
-        if (backState.cancel(this::emitBackEvent) && backScreen != null) {
-            settleBack(false);
+        if (backState.cancel(this::emitBackEvent)) {
+            if (backScreen != null) settleBack(false);
+            else if (backModal != null) settleModalBack();
         }
         if (backCallback == null || Build.VERSION.SDK_INT < 33) return;
         OnBackInvokedDispatcher dispatcher = (OnBackInvokedDispatcher) backDispatcher;
@@ -5173,7 +5414,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     getViewTreeObserver().removeOnPreDrawListener(paintShown);
                 }
                 if (n.stickyBound) stickyBoundNodes.remove(n);
-                if (n.header != null) headerNodes.remove(n);
+                if (n == backModal || backModalPanels.contains(n.view)) cancelModalBack();
+                if (n == scrollPressTarget) cancelScrollPress(false);
+                if (n.header != null) {
+                    n.header.detach();
+                    headerNodes.remove(n);
+                }
                 mouse.forget(n.id);
                 animator.forget(n.id);
                 if (n == focusedInput) focusedInput = null;
@@ -5951,10 +6197,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 break;
             case Protocol.ITEM_BACK_PREVIEW: {
                 int uncovered = in.readInt(), scrim = in.readInt();
+                int modalId = engine != null && engine.hasFeature(Protocol.FEAT_MODAL_BACK_PREVIEW)
+                        ? in.readInt() : 0;
                 if (uncovered != 0) {
                     previewLayers(n, nodes.get(uncovered), scrim != 0 ? nodes.get(scrim) : null);
-                } else {
+                } else if (n != null) {
                     previewBack(n);
+                } else if (modalId != 0) {
+                    previewModal(nodes.get(modalId));
                 }
                 break;
             }
@@ -6018,7 +6268,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 || (n.keyframer != null && n.keyframer.isRunning() && n.keyframes.fades())
                 || (n.values != null && n.values.has(Animator.PROP_OPACITY))
                 || (n.appear != null && n.appear.property != LayoutTransition.SCALE);
+        float prevTx = n.header != null ? n.view.getTranslationX() : 0f;
         l.apply(n.view, n.background, fading);
+        if (n.header != null && n.view.getTranslationX() != prevTx && n.view.getParent() instanceof View) {
+            ((View) n.view.getParent()).invalidate();
+        }
         followScale(n, Math.max(Math.abs(l.scaleX), Math.abs(l.scaleY)));
         if (!backdropAncestors.isEmpty()) {
             // A container records what is behind its backdrop children as it draws, so a sibling that moves or changes redraws it.
@@ -6494,6 +6748,29 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return item.holder;
         });
         measureHeader(n);
+        syncHeaderScroll(n);
+    }
+
+    /** Syncs a screen's header with the current scroll offset of its top vertical scroll view, if any. */
+    private void syncHeaderScroll(Node screen) {
+        if (screen == null || screen.header == null || !screen.header.followsScroll()) return;
+        Node best = null;
+        float bestArea = 0f;
+        for (int i = 0; i < nodes.size(); i++) {
+            Node c = nodes.valueAt(i);
+            if (c.headerInset <= 0 || !(c.scroller instanceof Scrolling.Scroller)
+                    || c.scroller instanceof Scrolling.HScroll) continue;
+            Node p = c.up;
+            while (p != null && p.header == null) p = p.up;
+            if (p != screen) continue;
+            float area = c.frame != null ? c.frame[2] * c.frame[3] : 1f;
+            if (best == null || area > bestArea) {
+                best = c;
+                bestArea = area;
+            }
+        }
+        float scrolled = best != null ? ((Scrolling.Scroller) best.scroller).offsetY() + best.insetTop : 0f;
+        screen.header.follow(scrolled, false);
     }
 
     /**
@@ -6934,7 +7211,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      */
     private void systemBars() {
         // The system bars are the activity's window's: an overlay's sets none.
-        if (primary != null) return;
+        if (primary != null || fullScreenWeb != null) return;
         boolean dark = dark();
         boolean darkIcons = statusBarStyle == Protocol.STATUS_BAR_DARK
                 || statusBarStyle != Protocol.STATUS_BAR_LIGHT && !dark;
@@ -8397,34 +8674,64 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // A scroll view leaves clipping its content to its parent, so a
         // scroll node clips it.
         View view = kind == Protocol.KIND_TEXT ? new TextNode(context) {
-                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
-                        return allowLeafDispatch(this, e) && super.dispatchTouchEvent(e);
-                    }
-
                     @Override public void draw(Canvas canvas) {
                         int save = Box.begin(canvas, this);
                         super.draw(canvas);
                         Box.end(canvas, this, save);
+                    }
+                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                        if (!allowLeafDispatch(this, e)) return false;
+                        int action = e.getActionMasked();
+                        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                            int idx = e.getActionIndex();
+                            if (Box.cutsOut(this, e.getX(idx), e.getY(idx))) return false;
+                        }
+                        return super.dispatchTouchEvent(e);
+                    }
+                    @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+                        Node node = byView.get(this);
+                        if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_BOX_ONLY) return true;
+                        return super.onInterceptTouchEvent(e);
+                    }
+                    @Override public boolean onTouchEvent(MotionEvent e) {
+                        Node node = byView.get(this);
+                        if (node != null && (node.pointerEvents == Protocol.POINTER_EVENTS_NONE
+                                || node.pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE)) return false;
+                        return super.onTouchEvent(e);
                     }
                 } : kind == Protocol.KIND_IMAGE ? new ImageNode(context) {
-                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
-                        return allowLeafDispatch(this, e) && super.dispatchTouchEvent(e);
-                    }
-
                     @Override public void draw(Canvas canvas) {
                         int save = Box.begin(canvas, this);
                         super.draw(canvas);
                         Box.end(canvas, this, save);
+                    }
+                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                        if (!allowLeafDispatch(this, e)) return false;
+                        Node node = byView.get(this);
+                        if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE) return false;
+                        int action = e.getActionMasked();
+                        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                            int idx = e.getActionIndex();
+                            if (Box.cutsOut(this, e.getX(idx), e.getY(idx))) return false;
+                        }
+                        return super.dispatchTouchEvent(e);
                     }
                 } : kind == Protocol.KIND_CANVAS ? new CanvasNode(context, () -> spoken) {
-                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
-                        return allowLeafDispatch(this, e) && super.dispatchTouchEvent(e);
-                    }
-
                     @Override public void draw(Canvas canvas) {
                         int save = Box.begin(canvas, this);
                         super.draw(canvas);
                         Box.end(canvas, this, save);
+                    }
+                    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                        if (!allowLeafDispatch(this, e)) return false;
+                        Node node = byView.get(this);
+                        if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE) return false;
+                        int action = e.getActionMasked();
+                        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                            int idx = e.getActionIndex();
+                            if (Box.cutsOut(this, e.getX(idx), e.getY(idx))) return false;
+                        }
+                        return super.dispatchTouchEvent(e);
                     }
                 } : kind == Protocol.KIND_SCROLL ? new ScrollEdges(context, density)
                 : kind == Protocol.KIND_MODAL ? new Layer(context) : new Group(context);
@@ -8503,6 +8810,14 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
 
                     @Override public void askPermissions(String[] permissions, java.util.function.Consumer<Boolean> answer) {
                         askMediaPermissions(permissions, answer);
+                    }
+
+                    @Override public void fullScreen(boolean active) {
+                        webFullScreen(n.web, active);
+                    }
+
+                    @Override public boolean hasFullScreenWeb() {
+                        return fullScreenWeb != null;
                     }
                 });
                 n.web.appearance(dark(), appearance != 0 || hostAppearance != 0);
@@ -8723,9 +9038,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         Look look = new Look();
         look.background = Text.argb(in.readInt());
         look.radius = in.readFloat() * density;
-        look.border = in.readFloat() * density;
+        look.border = Look.snapWidth(in.readFloat() * density);
         look.borderColor = Text.argb(in.readInt());
-        for (int i = 0; i < 4; i++) look.borders[i] = in.readFloat() * density;
+        for (int i = 0; i < 4; i++) look.borders[i] = Look.snapWidth(in.readFloat() * density);
         for (int i = 0; i < 4; i++) look.borderColors[i] = Text.argb(in.readInt());
         look.sides = look.borders[0] > 0 || look.borders[1] > 0 || look.borders[2] > 0 || look.borders[3] > 0;
         look.opacity = in.readFloat();
@@ -8804,7 +9119,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         look.corners = any ? corners : null;
         look.borderStyle = in.readUnsignedByte();
         Look.Outline o = new Look.Outline();
-        o.width = in.readFloat() * density;
+        o.width = Look.snapWidth(in.readFloat() * density);
         o.offset = in.readFloat() * density;
         o.color = Text.argb(in.readInt());
         o.style = in.readUnsignedByte();
@@ -8830,25 +9145,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         look.shadows = shadows;
         Box.Gradient[] gradients = new Box.Gradient[in.readUnsignedByte()];
         for (int i = 0; i < gradients.length; i++) {
-            Box.Gradient g = new Box.Gradient();
-            g.kind = in.readUnsignedByte();
-            g.x0 = in.readFloat();
-            g.y0 = in.readFloat();
-            g.x1 = in.readFloat();
-            g.y1 = in.readFloat();
-            g.cx = in.readFloat();
-            g.cy = in.readFloat();
-            g.rx = in.readFloat();
-            g.ry = in.readFloat();
-            g.angle = in.readFloat();
-            int n = in.readInt();
-            g.offsets = new float[n];
-            g.colors = new int[n];
-            for (int k = 0; k < n; k++) {
-                g.offsets[k] = in.readFloat();
-                g.colors[k] = Text.argb(in.readInt());
-            }
-            gradients[i] = g;
+            gradients[i] = readGradient(in);
         }
         look.gradients = gradients;
         int filterFlags = in.readUnsignedByte();
@@ -8871,6 +9168,31 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             for (int i = 0; i < 12; i++) c[i] = in.readFloat() * (i >= 4 && i < 8 ? 1 : density);
             look.clipPath = c;
         }
+        if (engine != null && engine.hasFeature(Protocol.FEAT_MASK_IMAGE) && in.readUnsignedByte() != 0) {
+            look.mask = readGradient(in);
+        }
+    }
+
+    private static Box.Gradient readGradient(DataInputStream in) throws IOException {
+        Box.Gradient g = new Box.Gradient();
+        g.kind = in.readUnsignedByte();
+        g.x0 = in.readFloat();
+        g.y0 = in.readFloat();
+        g.x1 = in.readFloat();
+        g.y1 = in.readFloat();
+        g.cx = in.readFloat();
+        g.cy = in.readFloat();
+        g.rx = in.readFloat();
+        g.ry = in.readFloat();
+        g.angle = in.readFloat();
+        int count = in.readInt();
+        g.offsets = new float[count];
+        g.colors = new int[count];
+        for (int k = 0; k < count; k++) {
+            g.offsets[k] = in.readFloat();
+            g.colors[k] = Text.argb(in.readInt());
+        }
+        return g;
     }
 
     /** Repaints n once anim ends without being cancelled, after done, so a view whose opacity stopped moving fades through a layer again. */
@@ -9112,7 +9434,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return true;
         } : null);
         view.setOnTouchListener(press || longPress || downUp ? (v, e) -> {
-            if (v instanceof Group && !((Group) v).ownTouch()) return false;
+            if (v instanceof Group ? !((Group) v).ownTouch()
+                    : (n.pointerEvents == Protocol.POINTER_EVENTS_NONE || n.pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE)) {
+                return false;
+            }
             int action = e.getActionMasked();
             if (v instanceof TextNode && action == MotionEvent.ACTION_DOWN && !((TextNode) v).takesTouchAt(e.getX(), e.getY())) {
                 return false;
@@ -9151,6 +9476,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 // The system's long press took the click, but the node's own
                 // had not come yet: the release is a press.
                 if (action == MotionEvent.ACTION_UP && n.swallowed && timing && !n.longFired) {
+                    if (n.has(Protocol.EVENT_PRESS)) v.playSoundEffect(android.view.SoundEffectConstants.CLICK);
                     pressed(n, Protocol.EVENT_PRESS, pressedIndex(v));
                     pressDone(n);
                 } else if (action == MotionEvent.ACTION_CANCEL || n.longFired) {
@@ -9218,6 +9544,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         n.setActions(actionNames, actionLabels);
         n.pointerEvents = in.readUnsignedByte();
+        if (n.view instanceof ScrollEdges) ((ScrollEdges) n.view).pointerEvents = n.pointerEvents;
         n.slop = new float[] {in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat()};
         n.delayLongPress = in.readInt();
         int ripple = in.readUnsignedByte();
@@ -9547,10 +9874,84 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
         }
 
+        private Paint navScrimPaint;
+        private Paint navEdgePaint;
+        private float navEdgeWidth = -1f;
+        private float navEdgeDensity;
+        private boolean navEdgeRtl;
+
         @Override
         protected boolean drawChild(Canvas canvas, View child, long time) {
             if (effect != null && child == effect.shader && (picturing || effect.shader.isAvailable())) return false;
+            if (effect == null && !picturing) drawNavDepth(canvas, child);
             return super.drawChild(canvas, child, time);
+        }
+
+        /**
+         * Marks where a sliding NavStack page ends over the page below it
+         * (push, pop or predictive back): a subtle black scrim over the
+         * revealed page and a 12 dp leading-edge shadow gradient beside the
+         * sliding page, fading to zero as the page settles (#5985).
+         */
+        private void drawNavDepth(Canvas canvas, View child) {
+            if (child.getVisibility() != VISIBLE || child.getAlpha() < 0.999f) return;
+            Node cn = byView.get(child);
+            if (cn == null || cn.header == null) return;
+            float tx = child.getTranslationX();
+            float amount = NavDepth.amount(tx, child.getWidth());
+            if (amount <= 0f) return;
+            int idx = indexOfChild(child);
+            boolean hasBelow = false;
+            for (int i = idx - 1; i >= 0; i--) {
+                View sib = getChildAt(i);
+                if (sib.getVisibility() == VISIBLE) {
+                    Node sn = byView.get(sib);
+                    if (sn != null && sn.header != null) {
+                        hasBelow = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasBelow) return;
+            boolean rtlSlide = tx < 0f;
+            float top = child.getTop() + child.getTranslationY();
+            float bottom = child.getBottom() + child.getTranslationY();
+            if (navScrimPaint == null) navScrimPaint = new Paint();
+            navScrimPaint.setColor(Color.argb(NavDepth.scrimAlphaByte(amount), 0, 0, 0));
+            if (navEdgePaint == null) navEdgePaint = new Paint();
+            if (navEdgeWidth < 0f || density != navEdgeDensity || rtlSlide != navEdgeRtl) {
+                navEdgeDensity = density;
+                navEdgeRtl = rtlSlide;
+                navEdgeWidth = NavDepth.EDGE_SHADOW_DP * density;
+                int dark = Color.argb(Math.round(255f * NavDepth.EDGE_SHADOW_ALPHA), 0, 0, 0);
+                int mid = Color.argb(Math.round(255f * NavDepth.EDGE_SHADOW_ALPHA * 0.3f), 0, 0, 0);
+                navEdgePaint.setShader(rtlSlide
+                        ? new android.graphics.LinearGradient(0, 0, navEdgeWidth, 0,
+                                new int[] {dark, mid, 0}, new float[] {0f, 0.4f, 1f},
+                                android.graphics.Shader.TileMode.CLAMP)
+                        : new android.graphics.LinearGradient(-navEdgeWidth, 0, 0, 0,
+                                new int[] {0, mid, dark}, new float[] {0f, 0.6f, 1f},
+                                android.graphics.Shader.TileMode.CLAMP));
+            }
+            navEdgePaint.setAlpha(NavDepth.edgeAlphaByte(amount));
+            if (!rtlSlide) {
+                float edge = child.getLeft() + tx;
+                if (edge <= 0f) return;
+                canvas.drawRect(0, top, edge, bottom, navScrimPaint);
+                int saved = canvas.save();
+                canvas.translate(edge, 0);
+                canvas.drawRect(-Math.min(navEdgeWidth, edge), top, 0, bottom, navEdgePaint);
+                canvas.restoreToCount(saved);
+            } else {
+                float edge = child.getRight() + tx;
+                float right = getWidth();
+                if (edge >= right) return;
+                canvas.drawRect(edge, top, right, bottom, navScrimPaint);
+                int saved = canvas.save();
+                canvas.translate(edge, 0);
+                canvas.drawRect(0, top, Math.min(navEdgeWidth, right - edge), bottom, navEdgePaint);
+                canvas.restoreToCount(saved);
+            }
         }
 
         void picture(Canvas canvas, boolean previous) {
@@ -9654,7 +10055,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 float[] point = intoChild(this, child, e.getX(), e.getY());
                 if (point == null) continue;
                 float x = point[0], y = point[1];
-                if (x >= 0 && y >= 0 && x < child.getWidth() && y < child.getHeight()) return null;
+                if (x >= 0 && y >= 0 && x < child.getWidth() && y < child.getHeight()) {
+                    // A view that takes no touches here (e.g. pointerEvents: none) lets a sibling's hit slop take it (#5906).
+                    if (childTakesTouch(child, x, y)) return null;
+                    continue;
+                }
                 Node c = byView.get(child);
                 if (c == null) continue;
                 boolean slop = c.slop != null && x >= -c.slop[3] * density && y >= -c.slop[0] * density
@@ -9674,6 +10079,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 gestures.forgetCandidates(candidates);
             }
             return null;
+        }
+
+        /** Whether child, or a view inside it, takes a touch at (x, y) in its local coordinates. A view that is no NSGo node (a native component's own view) is assumed to take it. */
+        private boolean childTakesTouch(View child, float x, float y) {
+            if (byView.get(child) == null) return true;
+            return touchHit(child, x, y) != null;
         }
 
         /** Whether native dispatch from a non-Group container reaches a hit: a child whose bounds hold x, y, in the container's coordinates, and that touchHit hits there. */
@@ -10680,6 +11091,16 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
 
             @Override
+            public boolean boxNone() {
+                return n.pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE;
+            }
+
+            @Override
+            public void scrollTouch(MotionEvent e, boolean scrolled) {
+                handleScrollTouch(n, e, scrolled);
+            }
+
+            @Override
             public void scrollEvent(int kind, float x, float y, float zoom) {
                 if (kind == Protocol.EVENT_SCROLL_END) {
                     // At rest: the values that snap as a scroll ends settle.
@@ -10759,6 +11180,142 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 return false;
             }
         };
+    }
+
+    /** Whether node n can receive a tap forwarded from a scroll view (#6129). */
+    private static boolean handlesScrollPress(Node n) {
+        if (n == null || n.pointerEvents == Protocol.POINTER_EVENTS_NONE
+                || n.pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE) return false;
+        return n.has(Protocol.EVENT_PRESS) || n.has(Protocol.EVENT_LONG_PRESS)
+                || n.has(Protocol.EVENT_PRESS_DOWN) || n.has(Protocol.EVENT_PRESS_UP);
+    }
+
+    /** The scroll node itself if pressable, else the nearest pressable ancestor. */
+    private static Node scrollPressTarget(Node scroll) {
+        if (handlesScrollPress(scroll)) return scroll;
+        for (Node p = scroll.up; p != null; p = p.up) {
+            if (handlesScrollPress(p)) return p;
+        }
+        return null;
+    }
+
+    /**
+     * Forwards a touch taken by a scroll view itself (not a pressable child inside)
+     * to the scroll node or its nearest pressable ancestor until it scrolls, pinches,
+     * moves past slop, or lifts as a still tap (#6129).
+     */
+    private void handleScrollTouch(Node scroll, MotionEvent e, boolean scrolled) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelScrollPress(false);
+            Node target = scrollPressTarget(scroll);
+            if (target == null) return;
+            scrollPressTarget = target;
+            scrollPressRawX = e.getRawX();
+            scrollPressRawY = e.getRawY();
+            scrollPressInFired = false;
+            scrollPressLongFired = false;
+            float[] local = fromScreen(target.view, scrollPressRawX, scrollPressRawY);
+            float[] pg = page(target.view, e);
+            target.pressX = local != null ? local[0] / density : 0f;
+            target.pressY = local != null ? local[1] / density : 0f;
+            target.pressPageX = pg[0];
+            target.pressPageY = pg[1];
+            target.pressMods = modifiers(e.getMetaState());
+            long now = e.getEventTime();
+            int doubleSlop = ViewConfiguration.get(getContext()).getScaledDoubleTapSlop();
+            if (target.id == lastPressID && now - lastPressTime <= ViewConfiguration.getDoubleTapTimeout()
+                    && Math.hypot(scrollPressRawX - lastPressX, scrollPressRawY - lastPressY) <= doubleSlop) {
+                target.pressClicks = lastPressCount + 1;
+            } else {
+                target.pressClicks = 1;
+            }
+            lastPressID = target.id;
+            lastPressCount = target.pressClicks;
+            lastPressTime = now;
+            lastPressX = scrollPressRawX;
+            lastPressY = scrollPressRawY;
+            scrollPressInTimer = () -> {
+                scrollPressInTimer = null;
+                if (scrollPressTarget != target) return;
+                scrollPressInFired = true;
+                pressed(target, Protocol.EVENT_PRESS_DOWN, 0);
+            };
+            postDelayed(scrollPressInTimer, ViewConfiguration.getTapTimeout());
+            if (target.has(Protocol.EVENT_LONG_PRESS)) {
+                int delay = target.delayLongPress > 0 ? target.delayLongPress : ViewConfiguration.getLongPressTimeout();
+                scrollPressLongTimer = () -> {
+                    scrollPressLongTimer = null;
+                    if (scrollPressTarget != target) return;
+                    scrollPressLongFired = true;
+                    lastPressID = 0;
+                    pressed(target, Protocol.EVENT_LONG_PRESS, 0);
+                };
+                postDelayed(scrollPressLongTimer, delay);
+            }
+            return;
+        }
+        Node target = scrollPressTarget;
+        if (target == null) return;
+        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        boolean moved = Math.hypot(e.getRawX() - scrollPressRawX, e.getRawY() - scrollPressRawY) > slop;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (scrolled || moved) {
+                lastPressID = 0;
+                cancelScrollPress(true);
+            }
+            return;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN || action == MotionEvent.ACTION_CANCEL) {
+            lastPressID = 0;
+            cancelScrollPress(true);
+            return;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            if (scrollPressInTimer != null) {
+                removeCallbacks(scrollPressInTimer);
+                scrollPressInTimer = null;
+            }
+            if (scrollPressLongTimer != null) {
+                removeCallbacks(scrollPressLongTimer);
+                scrollPressLongTimer = null;
+            }
+            scrollPressTarget = null;
+            boolean tap = !scrolled && !moved && !scrollPressLongFired;
+            if (tap) {
+                if (!scrollPressInFired) pressed(target, Protocol.EVENT_PRESS_DOWN, 0);
+                pressed(target, Protocol.EVENT_PRESS_UP, 0);
+                if (target.has(Protocol.EVENT_PRESS)) {
+                    target.view.playSoundEffect(android.view.SoundEffectConstants.CLICK);
+                    pressed(target, Protocol.EVENT_PRESS, 0);
+                }
+            } else if (scrollPressInFired) {
+                pressed(target, Protocol.EVENT_PRESS_UP, 0);
+            }
+            scrollPressInFired = false;
+            scrollPressLongFired = false;
+            pressDone(target);
+        }
+    }
+
+    private void cancelScrollPress(boolean sendUp) {
+        if (scrollPressInTimer != null) {
+            removeCallbacks(scrollPressInTimer);
+            scrollPressInTimer = null;
+        }
+        if (scrollPressLongTimer != null) {
+            removeCallbacks(scrollPressLongTimer);
+            scrollPressLongTimer = null;
+        }
+        Node target = scrollPressTarget;
+        scrollPressTarget = null;
+        boolean fired = scrollPressInFired;
+        scrollPressInFired = false;
+        scrollPressLongFired = false;
+        if (target != null) {
+            if (sendUp && fired) pressed(target, Protocol.EVENT_PRESS_UP, 0);
+            pressDone(target);
+        }
     }
 
     /** Whether a shown view covers the raw screen point. */
@@ -10883,7 +11440,29 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
 
         @Override
+        public boolean dispatchTouchEvent(MotionEvent e) {
+            Node node = byView.get(this);
+            if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_NONE) return false;
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+                int idx = e.getActionIndex();
+                if (Box.cutsOut(this, e.getX(idx), e.getY(idx))) return false;
+            }
+            return super.dispatchTouchEvent(e);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent e) {
+            Node node = byView.get(this);
+            if (node != null && node.pointerEvents == Protocol.POINTER_EVENTS_BOX_ONLY) return true;
+            return super.onInterceptTouchEvent(e);
+        }
+
+        @Override
         public boolean onTouchEvent(MotionEvent e) {
+            Node node = byView.get(this);
+            if (node != null && (node.pointerEvents == Protocol.POINTER_EVENTS_NONE
+                    || node.pointerEvents == Protocol.POINTER_EVENTS_BOX_NONE)) return false;
             super.onTouchEvent(e);
             return true;
         }

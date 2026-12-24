@@ -526,6 +526,18 @@ final class InputField extends EditText {
     }
 
     /**
+     * Applies {@code type} to the field; number-class types install
+     * {@link NumberKeys} so decimal separators in comma locales (e.g. pt-BR)
+     * are not dropped by TextView's locale-less DigitsKeyListener.
+     */
+    private void applyInputType(int type) {
+        setInputType(type);
+        if ((type & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER) {
+            setKeyListener(new NumberKeys(type, getTextLocale()));
+        }
+    }
+
+    /**
      * Reads what ItemInput appends after the fields NsgoView reads, and
      * applies it with the keyboard type, mask and editability.
      */
@@ -579,7 +591,8 @@ final class InputField extends EditText {
         if ((readonly || disabled) && inComposition) {
             endComposition();
         }
-        boolean typeChanged = getInputType() != type;
+        boolean wasReadonly = this.readonly;
+        boolean typeChanged = getInputType() != type || (wasReadonly && !readonly);
         if (lineModeChanged || typeChanged) {
             int selection = getSelectionEnd();
             // Before the input type: setSingleLine replaces a password's
@@ -594,7 +607,7 @@ final class InputField extends EditText {
                 }
             }
             // Setting the input type restarts the keyboard, so only on change.
-            if (typeChanged) setInputType(type);
+            if (typeChanged) applyInputType(type);
             if (selection >= 0 && selection <= length()) setSelection(selection);
             applying = false;
         }
