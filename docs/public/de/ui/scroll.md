@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` scrollt quer.
 - `MinZoomScale` und `MaxZoomScale` erlauben Zoomen mit zwei Fingern.
 - `HideIndicator` blendet die Scrollleiste aus; `Bar` zeichnet deine eigene.
+- `FlexContent` lässt die Kinder wie in einer einfachen Box wachsen und schrumpfen, bevor sie scrollt: Eine Liste darin nimmt den übrigen Platz ein und scrollt selbst.
 - `Behavior.ScrollbarInset` hält die Scrollleiste von Leisten fern, die über dem Inhalt schweben; der Inhalt scrollt weiter darunter. Unter iOS bleibt die Leiste schon von selbst außerhalb von Safe Area, Navigationsleiste und Tastatur, und der Abstand kommt hinzu; sonst zählt er ab den Rändern der Ansicht.
 
 ## Ziehen zum Aktualisieren

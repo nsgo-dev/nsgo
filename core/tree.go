@@ -1406,9 +1406,12 @@ type scrollNode struct {
 	// barHost holds the bar (scrollbars.go).
 	ownBar        ScrollbarMaker
 	hideIndicator bool
-	barHost       *node
-	bar           *Signal[ScrollbarMaker]
-	barBox        *Signal[Bounds]
+	// flexContent is Scroll.FlexContent, and contentGrow the growth it takes from its children (syncContentGrow).
+	flexContent bool
+	contentGrow float32
+	barHost     *node
+	bar         *Signal[ScrollbarMaker]
+	barBox      *Signal[Bounds]
 	// sent and sentContent are the config and content size last sent.
 	sent        driver.ScrollConfig
 	sentContent Size
@@ -3653,7 +3656,7 @@ func (t *Tree) mountScroll(cx *Scope, parent *node, v Scroll) {
 	t.setRef(n, v.Ref)
 	t.scrolls = append(t.scrolls, n)
 	sc := &scrollNode{config: driver.ScrollConfig{Horizontal: v.Horizontal, HideIndicator: v.HideIndicator}, effects: v.EdgeEffects,
-		ownBar: v.Bar, hideIndicator: v.HideIndicator}
+		ownBar: v.Bar, hideIndicator: v.HideIndicator, flexContent: v.FlexContent}
 	sc.Epoch = &t.pageEpoch
 	n.ownExtra().scroll = sc
 	t.bindScrollSpec(cx, n, scrollSpec{behavior: v.Behavior, behaviorFunc: v.BehaviorFunc, offset: v.ContentOffset,

@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` scorre in orizzontale.
 - `MinZoomScale` e `MaxZoomScale` permettono lo zoom con due dita.
 - `HideIndicator` nasconde la barra di scorrimento; `Bar` disegna la tua.
+- `FlexContent` lascia crescere e restringere i figli come in un riquadro normale prima di scorrere, così una lista all'interno prende lo spazio rimasto e scorre da sola.
 - `Behavior.ScrollbarInset` tiene la barra di scorrimento lontana dalle barre che fluttuano sul contenuto, che continua a scorrere sotto. Su iOS la barra evita già l'area sicura, l'intestazione di navigazione e la tastiera, e questo margine si aggiunge; altrove si conta dai bordi della vista.
 
 ## Trascina per aggiornare

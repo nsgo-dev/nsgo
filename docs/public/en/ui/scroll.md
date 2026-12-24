@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` scrolls across.
 - `MinZoomScale` and `MaxZoomScale` allow pinch zoom.
 - `HideIndicator` hides the scroll bar; `Bar` draws your own.
+- `FlexContent` lets the children grow and shrink as in a plain box before it scrolls, so a list inside takes the room left and scrolls itself.
 - `Behavior.ScrollbarInset` keeps the scroll bar clear of bars floating over the content, which still scrolls under them. On iOS the bar already keeps clear of the safe area, the navigation header and the keyboard, and the inset adds to those; elsewhere it counts from the view's edges.
 - `Behavior.FadingEdge` fades the scrolled content (never the indicator or built-in scroll bars) at the start and end of the scroll axis when more content lies beyond each edge (`core.FadingEdgeBoth` sets both ends).
 

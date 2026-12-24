@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` cuộn ngang.
 - `MinZoomScale` và `MaxZoomScale` cho phép phóng to bằng hai ngón.
 - `HideIndicator` ẩn thanh cuộn; `Bar` vẽ thanh cuộn riêng.
+- `FlexContent` cho các phần tử con giãn và co như trong một hộp thường trước khi cuộn, nên danh sách bên trong chiếm phần còn lại và tự cuộn.
 - `Behavior.ScrollbarInset` giữ thanh cuộn tránh các thanh nổi trên nội dung, còn nội dung vẫn cuộn bên dưới. Trên iOS, thanh cuộn đã tự tránh vùng an toàn, tiêu đề điều hướng và bàn phím, và khoảng này được cộng thêm; ở nơi khác nó tính từ mép của view.
 
 ## Kéo để làm mới

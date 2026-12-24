@@ -713,7 +713,9 @@ type Scroll struct {
 	Class      string
 	Horizontal bool
 	// NoShrink keeps the scroll view from shrinking below its requested size.
-	NoShrink      bool
+	NoShrink bool
+	// FlexContent makes it stand in for a plain box around its children until they do not fit: it grows while one of them grows or takes a percentage of its room, a Scroll or List in it shrinks, as the boxes around one do, to take the room left and scroll itself, and the user cannot drag or bounce it while there is nothing more to see.
+	FlexContent   bool
 	HideIndicator bool
 	// Bar draws its scroll bar in place of the platform's indicator, over
 	// the app's (Scope.SetScrollbars).

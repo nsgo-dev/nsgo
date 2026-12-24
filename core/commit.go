@@ -1853,6 +1853,9 @@ func (t *Tree) emitParts(n *node) bool {
 				c.Behavior.ContentInset.Top += inset
 			}
 		}
+		if sc.flexContent && n.showsAllContent(&c) {
+			c.Behavior.NoScroll = true
+		}
 		if first || sc.resend || !c.Equal(&sc.sent) {
 			sc.resend = false
 			c.Behavior.SnapToOffsets = slices.Clone(c.Behavior.SnapToOffsets)

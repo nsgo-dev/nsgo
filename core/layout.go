@@ -358,6 +358,8 @@ func (n *node) layoutStyle() layout.Style {
 	}
 	if s.FlexGrow > 0 && isFinite32(s.FlexGrow) {
 		l.FlexGrow = s.FlexGrow
+	} else if n.scroll != nil {
+		l.FlexGrow = n.scroll.contentGrow
 	}
 	l.FlexShrink = layout.Some(n.defaultFlexShrink())
 	l.FlexBasis = sizeLayout(s.FlexBasis)
@@ -1044,6 +1046,7 @@ func syncScrollAxes(n *node) uint8 {
 		}
 		childAxes |= syncScrollAxes(c)
 	}
+	n.syncContentGrow()
 
 	var own uint8
 	s := n.style
@@ -1079,23 +1082,55 @@ func syncScrollAxes(n *node) uint8 {
 	return own
 }
 
+// syncContentGrow refreshes the growth scroll view n takes from its children while it has FlexContent and its style gives it no size along its scroll axis: the sum of theirs, at least 1 while one is a percentage of the room.
+func (n *node) syncContentGrow() {
+	if n.scroll == nil {
+		return
+	}
+	horizontal := n.scroll.config.Horizontal
+	along := func(s *Style) Length {
+		if horizontal {
+			return s.Width
+		}
+		return s.Height
+	}
+	var grow float32
+	if n.scroll.flexContent && horizontal == n.flexMainIsRow() && along(n.style).IsAuto() {
+		for _, c := range n.flatChildren() {
+			s := c.style
+			if s.Display == DisplayNone && !c.covered || s.Position == Absolute || s.Position == Fixed {
+				continue
+			}
+			if s.FlexGrow > 0 && isFinite32(s.FlexGrow) {
+				grow += s.FlexGrow
+			} else if _, percent := along(s).Percent(); percent {
+				grow = max(grow, 1)
+			}
+		}
+	}
+	if n.scroll.contentGrow != grow {
+		n.scroll.contentGrow = grow
+		n.lstyle = nil
+		n.invalidateLayout()
+	}
+}
+
 // defaultFlexShrink resolves n's flex-shrink factor: explicit values always
 // win; direct children of a Scroll along its scroll axis default to 0 so
 // scrollable content keeps its size; growing items, Scroll views along their
-// scroll axis, and auto-sized wrappers around them default to 1; everything
-// else defaults to 0.
+// scroll axis, and auto-sized wrappers around them default to 1, those two in
+// a Scroll with FlexContent too; everything else defaults to 0.
 func (n *node) defaultFlexShrink() float32 {
 	s := n.style
 	if s.FlexShrink.set && isFinite32(s.FlexShrink.value) && s.FlexShrink.value >= 0 {
 		return s.FlexShrink.value
 	}
 	p := n.nativeParent()
-	if p != nil && p.scroll != nil {
-		if p.scroll.config.Horizontal == p.flexMainIsRow() {
-			return 0
-		}
+	scrolled := p != nil && p.scroll != nil && p.scroll.config.Horizontal == p.flexMainIsRow()
+	if scrolled && !p.scroll.flexContent {
+		return 0
 	}
-	if s.FlexGrow > 0 && isFinite32(s.FlexGrow) {
+	if !scrolled && s.FlexGrow > 0 && isFinite32(s.FlexGrow) {
 		return 1
 	}
 	if p == nil {

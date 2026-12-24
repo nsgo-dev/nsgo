@@ -320,6 +320,7 @@ func TestElementPerPropTextScrollInputImage(t *testing.T) {
 			PropTestID("scr"),
 			PropHorizontal(true),
 			PropNoShrink(true),
+			PropFlexContent(true),
 			PropHideIndicator(true),
 			PropScrollBehavior(ScrollBehavior{Paging: true}),
 			PropAnchorContent(true),

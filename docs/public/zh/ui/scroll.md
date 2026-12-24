@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` 横向滚动。
 - `MinZoomScale` 和 `MaxZoomScale` 允许双指缩放。
 - `HideIndicator` 隐藏滚动条；`Bar` 绘制自己的滚动条。
+- `FlexContent` 让子元素先像在普通容器里一样伸缩，放不下再滚动，所以里面的列表会占用剩下的空间，自己滚动。
 - `Behavior.ScrollbarInset` 让滚动条避开浮在内容上方的栏，内容仍从栏下滚过。在 iOS 上，滚动条已自动避开安全区、导航栏和键盘，这个边距在此之外再加；其他平台从视图边缘算起。
 
 ## 下拉刷新

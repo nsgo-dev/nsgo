@@ -2219,6 +2219,7 @@ node.defaultFlexShrink node.scrollAxes
 node.defaultFlexShrink node.style
 node.defaultFlexShrink nodeExtra.scroll
 node.defaultFlexShrink scrollNode.config
+node.defaultFlexShrink scrollNode.flexContent
 node.flexMainIsRow node
 node.flexMainIsRow node.style
 node.flexMainIsRow nodeExtra.scroll
@@ -2264,6 +2265,7 @@ node.layoutStyle screenNode.titleFills
 node.layoutStyle screenNode.titleLaidWidth
 node.layoutStyle screenNode.view
 node.layoutStyle scrollNode.config
+node.layoutStyle scrollNode.contentGrow
 node.position node
 node.position node.flatChildren
 node.position node.nativeParent
@@ -2279,6 +2281,15 @@ node.resolveWithoutHoverActive node.states
 node.resolveWithoutHoverActive nodeExtra.part
 node.roundedLayout node
 node.roundedLayout node.lstate
+node.syncContentGrow node
+node.syncContentGrow node.covered
+node.syncContentGrow node.flatChildren
+node.syncContentGrow node.lstyle
+node.syncContentGrow node.style
+node.syncContentGrow nodeExtra.scroll
+node.syncContentGrow scrollNode.config
+node.syncContentGrow scrollNode.contentGrow
+node.syncContentGrow scrollNode.flexContent
 node.textLimits node
 node.textLimits node.style
 node.textLimits node.text

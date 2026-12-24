@@ -750,7 +750,8 @@ const (
 // ordinary items do not shrink (0), while growing items (FlexGrow > 0),
 // scroll views along their scroll axis, and auto-sized wrappers around
 // them shrink to fit (1). Direct children of a Scroll along its scroll
-// axis default to 0. Make an explicit factor with Shrink, or use NoShrink
+// axis default to 0, but for scroll views and their wrappers in one with
+// FlexContent. Make an explicit factor with Shrink, or use NoShrink
 // for 0.
 type FlexShrink struct {
 	value float32

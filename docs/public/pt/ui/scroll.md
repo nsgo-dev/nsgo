@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` rola na horizontal.
 - `MinZoomScale` e `MaxZoomScale` permitem zoom com pinça.
 - `HideIndicator` esconde a barra de rolagem; `Bar` desenha a sua.
+- `FlexContent` deixa os filhos crescerem e encolherem como em uma caixa comum antes de rolar, então uma lista dentro ocupa o espaço restante e rola sozinha.
 - `Behavior.ScrollbarInset` afasta a barra de rolagem das barras que flutuam sobre o conteúdo, que continua rolando por baixo. No iOS a barra já evita a área segura, o cabeçalho de navegação e o teclado, e esta margem se soma a eles; nas demais plataformas ela conta a partir das bordas da view.
 
 ## Puxar para atualizar

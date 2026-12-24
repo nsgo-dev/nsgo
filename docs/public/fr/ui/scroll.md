@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` défile en travers.
 - `MinZoomScale` et `MaxZoomScale` permettent le zoom par pincement.
 - `HideIndicator` cache la barre de défilement ; `Bar` dessine la vôtre.
+- `FlexContent` laisse les enfants grandir et rétrécir comme dans une boîte ordinaire avant de défiler ; une liste à l'intérieur prend la place restante et défile elle-même.
 - `Behavior.ScrollbarInset` écarte la barre de défilement des barres qui flottent sur le contenu, qui défile toujours dessous. Sur iOS, la barre évite déjà la zone sûre, l'en-tête de navigation et le clavier, et cette marge s'y ajoute ; ailleurs, elle se compte depuis les bords de la vue.
 
 ## Tirer pour actualiser

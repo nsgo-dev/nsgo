@@ -542,6 +542,7 @@ func (t *Tree) setScroll(n *node, v Scroll) {
 	sc := n.scroll
 	sc.config.Horizontal = v.Horizontal
 	sc.hideIndicator, sc.ownBar = v.HideIndicator, v.Bar
+	n.setFlexContent(v.FlexContent)
 	sc.config.HideIndicator = v.HideIndicator || sc.config.HideIndicator && sc.barHost != nil
 	t.refreshBar(n)
 	sc.effects = v.EdgeEffects
@@ -568,6 +569,18 @@ func (t *Tree) setScroll(n *node, v Scroll) {
 		centerContent: v.CenterContent})
 	sc.config.Refreshing = read(v.Refreshing)
 	t.restyled(n)
+}
+
+// setFlexContent sets scroll view n's FlexContent, which its children's default shrink follows, and reports whether it changed.
+func (n *node) setFlexContent(v bool) bool {
+	if n.scroll.flexContent == v {
+		return false
+	}
+	n.scroll.flexContent = v
+	for _, c := range n.children {
+		dropLayoutStyles(c)
+	}
+	return true
 }
 
 // setInput sets text field n's parts from v, reading its functions once:

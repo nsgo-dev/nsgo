@@ -852,6 +852,91 @@ func TestNestedScrollAndListShrinkInsidePlainAndGrowingViews(t *testing.T) {
 		}
 	})
 
+	t.Run("FlexContent shares the container's room as its children would", func(t *testing.T) {
+		var grow, tall, empty *Signal[bool]
+		h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+			grow, tall, empty = NewSignal(cx, false), NewSignal(cx, false), NewSignal(cx, false)
+			return View{Style: Style{Height: Pt(200)}, Children: []Node{
+				View{TestID: "head", Style: Style{Height: Pt(20)}},
+				Scroll{TestID: "scroll", FlexContent: true, Children: []Node{
+					View{TestID: "row", StyleFunc: func() Style {
+						if tall.Get() {
+							return Style{Height: Pt(300)}
+						}
+						return Style{Height: Pt(40)}
+					}},
+					Show{When: func() bool { return !empty.Get() }, Then: func(*Scope) Node {
+						return View{TestID: "last", StyleFunc: func() Style {
+							if grow.Get() {
+								return Style{Height: Pt(10), FlexGrow: 1}
+							}
+							return Style{Height: Pt(10)}
+						}}
+					}},
+				}},
+				View{TestID: "foot", Style: Style{Height: Pt(30)}},
+			}}
+		})
+		check := func(step string, scroll, content, foot Points) {
+			t.Helper()
+			h.commit()
+			if got := h.find("scroll"); got.frame.Size.Height != scroll || got.scroll.content.Height != content {
+				t.Fatalf("%s: scroll is %v tall with %v of content, want %v and %v", step, got.frame.Size.Height, got.scroll.content.Height, scroll, content)
+			}
+			if got := h.find("foot").frame; got.Origin.Y != foot || got.Size.Height != 30 {
+				t.Fatalf("%s: foot = %v, want it 30 tall at %v", step, got, foot)
+			}
+		}
+		check("content that fits", 50, 50, 70)
+		grow.Set(true)
+		check("a child grows", 150, 150, 170)
+		if got := h.find("last").frame.Size.Height; got != 110 {
+			t.Fatalf("the growing child is %v tall, want 110", got)
+		}
+		empty.Set(true)
+		check("the growing child is gone", 40, 40, 60)
+		empty.Set(false)
+		grow.Set(false)
+		check("nothing grows again", 50, 50, 70)
+		if got := h.find("scroll").scroll.sent.Behavior.NoScroll; !got {
+			t.Fatal("the user can scroll content that fits")
+		}
+		tall.Set(true)
+		check("content that does not fit", 150, 310, 170)
+		if got := h.find("scroll").scroll.sent.Behavior.NoScroll; got {
+			t.Fatal("the user cannot scroll content that does not fit")
+		}
+		grow.Set(true)
+		check("a growing child keeps its size there", 150, 310, 170)
+	})
+
+	t.Run("a Scroll in a FlexContent Scroll scrolls itself", func(t *testing.T) {
+		var scroll *Element
+		h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+			scroll = NewElement(cx, Scroll{TestID: "outer", FlexContent: true})
+			scroll.Insert(NewElement(cx, View{Style: Style{Height: Pt(40)}}), nil)
+			inner := NewElement(cx, Scroll{TestID: "inner"})
+			inner.Insert(NewElement(cx, View{Style: Style{Height: Pt(500)}}), nil)
+			scroll.Insert(inner, nil)
+			return View{Style: Style{Height: Pt(200)}, Children: []Node{scroll}}
+		})
+		check := func(outer, wantInner Points) {
+			t.Helper()
+			h.commit()
+			if got := h.find("outer").scroll.content.Height; got != outer {
+				t.Fatalf("outer content = %v, want %v", got, outer)
+			}
+			if got := h.find("inner"); got.frame.Size.Height != wantInner || got.scroll.content.Height != 500 {
+				t.Fatalf("inner is %v tall with %v of content, want %v and 500", got.frame.Size.Height, got.scroll.content.Height, wantInner)
+			}
+		}
+		check(200, 160)
+		scroll.SetProps(PropFlexContent(false))
+		check(540, 500)
+		scroll.SetProps(PropFlexContent(true))
+		check(200, 160)
+	})
+
 	t.Run("FlexShrink merge and style NoShrink on Scroll", func(t *testing.T) {
 		if (FlexShrink{}).IsSet() || (FlexShrink{}).Value() != 0 || !NoShrink.IsSet() || NoShrink.Value() != 0 || Shrink(-2) != NoShrink || Shrink(2).Value() != 2 {
 			t.Fatalf("unexpected FlexShrink values")

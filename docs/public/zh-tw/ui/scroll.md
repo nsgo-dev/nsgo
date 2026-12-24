@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` 橫向捲動。
 - `MinZoomScale` 和 `MaxZoomScale` 允許雙指縮放。
 - `HideIndicator` 隱藏捲軸；`Bar` 繪製自己的捲軸。
+- `FlexContent` 讓子元素先像在普通容器裡一樣伸縮，放不下再捲動，所以裡面的列表會佔用剩下的空間，自己捲動。
 - `Behavior.ScrollbarInset` 讓捲軸避開浮在內容上方的列，內容仍從列下捲過。在 iOS 上，捲軸已自動避開安全區域、導覽列和鍵盤，這個邊距再加在其外；其他平台從視圖邊緣算起。
 
 ## 下拉重新整理

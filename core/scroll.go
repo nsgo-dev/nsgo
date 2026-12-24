@@ -82,6 +82,18 @@ func (n *node) fittedContent(c *driver.ScrollConfig) Size {
 	return size
 }
 
+// showsAllContent reports whether scroll view n under config c has nothing past its edges along its axis, but for what rounding to pixels adds.
+func (n *node) showsAllContent(c *driver.ScrollConfig) bool {
+	size, in := n.fittedContent(c), c.Behavior.ContentInset
+	switch {
+	case c.Zooms():
+		return false
+	case c.Horizontal:
+		return size.Width+in.Left+in.Right < n.frame.Size.Width+1
+	}
+	return size.Height+in.Top+in.Bottom < n.frame.Size.Height+1
+}
+
 // visibleScrollOffset replays only the moves the pending commands make at
 // once. An animated target is not a position until the platform reports it.
 // Zoom and refresh can give the platform different bounds from the layout.

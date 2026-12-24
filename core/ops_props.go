@@ -156,6 +156,7 @@ const (
 	// Scroll props.
 	epHorizontal
 	epNoShrink
+	epFlexContent
 	epHideIndicator
 	epScrollbar
 	epScrollBehavior
@@ -510,6 +511,9 @@ func PropOnTextLayout(fn func([]TextLine)) ElementProp {
 
 func PropHorizontal(v bool) ElementProp { return ElementProp{kind: epHorizontal, num: boolNum(v)} }
 func PropNoShrink(v bool) ElementProp   { return ElementProp{kind: epNoShrink, num: boolNum(v)} }
+func PropFlexContent(v bool) ElementProp {
+	return ElementProp{kind: epFlexContent, num: boolNum(v)}
+}
 func PropHideIndicator(v bool) ElementProp {
 	return ElementProp{kind: epHideIndicator, num: boolNum(v)}
 }
@@ -1912,6 +1916,11 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 		es.noShrink = v
 		t.syncElementBase(n)
 		return edRestyle | edRestyleGroup
+	case epFlexContent:
+		if n.kind != driver.KindScroll || !n.setFlexContent(prop.num != 0) {
+			return 0
+		}
+		return edRestyle | edLayout
 	case epHideIndicator:
 		v := prop.num != 0
 		switch n.kind {
