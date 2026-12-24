@@ -127,7 +127,7 @@ func handleBox(edge handleEdge, caret Rect2) Rect2 {
 	}
 }
 
-// menuBoundsAroundHandles grows r vertically by knobRoom above and below so the system edit menu leaves both handles' knobs free to touch.
+// menuBoundsAroundHandles grows r vertically by knobRoom above and below so the system edit menu and the bubble menu leave both handles' knobs free to touch.
 func menuBoundsAroundHandles(r Rect2) Rect2 {
 	return Rect2{
 		X:      r.X,

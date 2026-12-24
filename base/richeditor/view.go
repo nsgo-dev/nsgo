@@ -514,6 +514,13 @@ func (p View) Render(cx *core.Scope) core.Node {
 			}
 		})
 	})
+	// A view built again in another's place takes its field with the focus it has, which no OnFocus says.
+	cx.Post(func() {
+		if v.sinkRef.HoldsFocus() {
+			v.focused.Set(true)
+			v.syncSink()
+		}
+	})
 	v.followShrinks()
 	v.reportContentSize()
 	role, label := core.RoleGroup, p.Label
@@ -2046,6 +2053,10 @@ func (v *rv) bubbleMenu() core.Node {
 				origin, have := v.content.Bounds()
 				if !ok || !have {
 					return core.Bounds{}
+				}
+				v.touch.rev.Get()
+				if v.hasTextHandles() {
+					r = menuBoundsAroundHandles(r)
 				}
 				anchor = core.Bounds{Origin: core.Point{X: origin.Origin.X + core.Points(r.X), Y: origin.Origin.Y + core.Points(r.Y)},
 					Size: core.Size{Width: core.Points(r.Width), Height: core.Points(r.Height)}}

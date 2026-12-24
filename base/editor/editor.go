@@ -263,6 +263,12 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		sinkRef: &core.Ref{}, vs: &core.Ref{}, hs: &core.Ref{}, box: &core.Ref{}, win: window.New(4, 16), uniform: true,
 		searchComplete: true}
 	cx.Cleanup(e.cancelSearch)
+	// An editor built again in another's place takes its field with the focus it has, which no OnFocus says.
+	cx.Post(func() {
+		if e.sinkRef.HoldsFocus() {
+			e.focused.Set(true)
+		}
+	})
 	initialLang := p.Language
 	if p.LanguageFunc != nil {
 		cx.Untrack(func() { initialLang = p.LanguageFunc() })

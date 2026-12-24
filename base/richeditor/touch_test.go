@@ -629,3 +629,28 @@ func TestTouchConfinedEditorFocusesOnTapAndLongPress(t *testing.T) {
 		})
 	}
 }
+
+func TestTouchBubbleMenuLeavesTheHandlesFree(t *testing.T) {
+	s := session(t, "above\n\nquick brown fox\n\nbelow\n")
+	for _, place := range []core.Placement{core.PlaceTop, core.PlaceBottom} {
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Padding: core.All(80)}, Children: []core.Node{richeditor.View{Editor: s, BubbleMenuPlacement: place, BubbleMenu: func() core.Node {
+				return core.View{Style: core.Style{Width: core.Pt(60), Height: core.Pt(20)}}
+			}}}}
+		}, phone(core.OSIOS))
+		app.Settle()
+		at := contentPoint(t, app, s, 15)
+		app.PressAt("id:rich-editor-content", at)
+		app.PressAt("id:rich-editor-content", at)
+		app.Settle()
+		line, ok := s.PageCoordsAtPos(15, 1)
+		if !ok || !app.Exists("id:rich-editor-selection-handle-start") {
+			t.Fatal("no touch selection")
+		}
+		menu := app.Find("id:rich-editor-bubble-menu")
+		top := float64(pageOrigin(menu).Y)
+		if bottom := top + float64(menu.Frame.Size.Height); bottom > line.Y-10 && top < line.Y+line.Height+10 {
+			t.Errorf("the menu at %v to %v covers a handle of the line at %v", top, bottom, line)
+		}
+	}
+}
