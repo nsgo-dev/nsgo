@@ -607,7 +607,7 @@ func TestAspectRatioFollowsTheClampedSize(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name  string
-		outer Direction
+		outer FlexDirection
 		child Style
 		want  Size
 	}{
