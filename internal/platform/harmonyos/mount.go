@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	batch "github.com/nsgo-dev/nsgo/internal/platform/ops"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -121,9 +123,9 @@ type view struct {
 	applied   uint32
 	multiline bool
 
-	// runs says the host was sent runs for the text, and sentScroll the last offset it was asked to scroll to.
+	// runs says the host was sent runs for the text, and sentScroll the last offset it was asked to scroll to, as written (scrollKey).
 	runs       bool
-	sentScroll *driver.Point
+	sentScroll string
 }
 
 // imagePixels sends an image view the pixel copy it shows, as its width, height and premultiplied RGBA in base64, when the copy changed; a view that stops showing pixels gets an empty one, so the host lets its PixelMap go.
@@ -1188,14 +1190,22 @@ func (m *mounter) scrollTo(id driver.NodeID, offset driver.Point, animated bool)
 	if m.scene != nil {
 		m.scene.setScrollOffset(id, offset)
 	}
+	x, y := float64(offset.X), float64(offset.Y)
 	if v := m.views[id]; v != nil {
-		// The host scrolls only when the offset it is sent changes, though the user may have scrolled since: an equal one goes a hair apart.
-		if v.sentScroll != nil && *v.sentScroll == offset {
-			offset.Y += 0.01
+		// The host scrolls only when the offset it is sent changes, though the user may have scrolled since: one that would be written the same goes a hair apart. An op holds hundredths, and Points, a float32, cannot hold one in long content, so the hair is added as it is written.
+		sent := scrollKey(x, y)
+		if sent == v.sentScroll {
+			y += max(0.01, math.Abs(y)*1e-15)
+			sent = scrollKey(x, y)
 		}
-		v.sentScroll = &offset
+		v.sentScroll = sent
 	}
-	m.o.op("so", id).num(float64(offset.X)).num(float64(offset.Y)).boolean(animated)
+	m.o.op("so", id).num(x).num(y).boolean(animated)
+}
+
+// scrollKey is an offset as op so writes it.
+func scrollKey(x, y float64) string {
+	return string(batch.AppendNum(append(batch.AppendNum(nil, x), ','), y))
 }
 
 // scrolled reports where the user left scroll view id.

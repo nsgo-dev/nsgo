@@ -4,7 +4,9 @@ package harmonyos
 
 import (
 	"encoding/json"
+	"math"
 	"reflect"
+	"syscall/js"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -76,23 +78,29 @@ func TestTextLosingItsSpansSendsARun(t *testing.T) {
 	}
 }
 
-// TestScrollToRepeats scrolls twice to one offset, as a button back to the top does after the user scrolled away: the host scrolls only to an offset that changed.
+// TestScrollToRepeats scrolls again to one offset, as a button back to the top or to the end of a long chat does after the user scrolled away: the page scrolls only when its key of the offset changed.
 func TestScrollToRepeats(t *testing.T) {
-	m := &mounter{views: map[driver.NodeID]*view{3: {id: 3, kind: driver.KindScroll}}}
-	last := []any(nil)
-	for range 3 {
-		m.scrollTo(3, driver.Point{Y: 100}, false)
-		got := opsNamed(t, m, "so")
-		if len(got) != 1 || reflect.DeepEqual(got[0], last) {
-			t.Fatalf("scrolling to 100 wrote %v after %v", got, last)
+	// The page's own parse and key (Index.ets, op so).
+	pageKey := js.Global().Get("Function").New("ops", "const o = JSON.parse(ops)[0]; return o[2] + ',' + o[3]")
+	for _, want := range []driver.Point{{}, {Y: 100}, {X: 250.5}, {Y: 262999.97}, {Y: 300000}, {Y: 16777216}, {Y: 1e9}, {Y: math.MaxFloat32}} {
+		m := &mounter{views: map[driver.NodeID]*view{3: {id: 3, kind: driver.KindScroll}}}
+		last := ""
+		for range 4 {
+			m.o.reset()
+			m.scrollTo(3, want, false)
+			key := pageKey.Invoke(string(m.o.bytes())).String()
+			got := opsNamed(t, m, "so")[0]
+			if key == last {
+				t.Errorf("scrolling to %v again keeps the page's key %s", want, key)
+			}
+			last = key
+			if off := math.Abs(got[3].(float64) - float64(want.Y)); want.Y <= 1e9 && off > 0.02 {
+				t.Errorf("scrolling to %v wrote %v", want, got)
+			}
 		}
-		if y := got[0][3].(float64); y < 100 || y > 100.02 {
-			t.Errorf("scrolling to 100 wrote %v", y)
+		if got := m.views[3].offset; got != want {
+			t.Errorf("the view is at %v, want %v", got, want)
 		}
-		last = got[0]
-	}
-	if got := m.views[3].offset; got != (driver.Point{Y: 100}) {
-		t.Errorf("the view is at %v, want 100", got)
 	}
 }
 
