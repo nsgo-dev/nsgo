@@ -50,3 +50,16 @@ func TestViewPropsAndAccessibilityLabelOps(t *testing.T) {
 		t.Fatalf("al op = %v", al)
 	}
 }
+
+func TestScrollConfigSendsBehavior(t *testing.T) {
+	m := &mounter{views: map[driver.NodeID]*view{}, scene: newTouchScene(nil)}
+	b := &driver.MountBatch{}
+	m.item(b, &driver.MountItem{Kind: driver.ItemScrollConfig, ID: 1, Payload: &driver.ScrollConfig{Behavior: driver.ScrollBehavior{NoScroll: true, Paging: true}}})
+	var ops [][]any
+	if err := json.Unmarshal(m.o.bytes(), &ops); err != nil {
+		t.Fatal(err)
+	}
+	if len(ops) != 1 || len(ops[0]) != 13 || ops[0][11] != true || ops[0][12] != true {
+		t.Errorf("a scroll view that pages and does not scroll wrote %v", ops)
+	}
+}

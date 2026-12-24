@@ -581,12 +581,14 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		horizontal, hide, refreshable, refreshing := false, false, false, false
 		var threshold float64
 		zmin, zmax, zoom, pinch := float64(1), float64(1), float64(1), true
+		noScroll, paging := false, false
 		if it.Scroll() != nil {
 			horizontal, hide = it.Scroll().Horizontal, it.Scroll().HideIndicator
 			refreshable, refreshing = it.Scroll().Refreshable, it.Scroll().Refreshing
 			threshold = float64(it.Scroll().Behavior.RefreshThreshold())
 			zmin, zmax, zoom = float64(it.Scroll().MinZoomScale), float64(it.Scroll().MaxZoomScale), float64(it.Scroll().ZoomScale)
 			pinch = !it.Scroll().NoPinchZoom
+			noScroll, paging = it.Scroll().Behavior.NoScroll, it.Scroll().Behavior.Paging
 			if zmin <= 0 {
 				zmin = 1
 			}
@@ -597,7 +599,7 @@ func (m *mounter) itemWithDetach(b *driver.MountBatch, it *driver.MountItem, det
 		}
 		m.o.op("sc", it.ID).boolean(horizontal).boolean(hide).
 			boolean(refreshable).boolean(refreshing).num(threshold).
-			num(zmin).num(zmax).num(zoom).boolean(pinch)
+			num(zmin).num(zmax).num(zoom).boolean(pinch).boolean(noScroll).boolean(paging)
 	case driver.ItemZoomTo:
 		if it.Zoom() != nil {
 			cx, cy := float64(0), float64(0)

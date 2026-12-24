@@ -199,8 +199,8 @@ domains:
         notes: Canvas-backed clipping and smooth momentum/anchored scrolling run directly in the Go engine loop.
       harmonyos:
         status: partial
-        notes: ArkUI Scroller handles scrolling and sticky offsets; ScrollBehavior (paging, snapping, NoScroll, NoBounces, insets, deceleration, keyboard dismissal) is not yet applied, and padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in GitHub issues.
-        fallback: Clipping falls back to the node's outer bounds and ItemScrollBy applies a non-animated offset without error; a scroll view with a ScrollBehavior scrolls freely.
+        notes: ArkUI Scroller handles scrolling and sticky offsets; ScrollBehavior's paging and NoScroll are applied, the rest (snapping, NoBounces, insets, deceleration, keyboard dismissal) not yet, and padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in GitHub issues.
+        fallback: Clipping falls back to the node's outer bounds and ItemScrollBy applies a non-animated offset without error; a scroll view ignores the behaviors not yet applied.
 
   focus:
     summary: Keyboard focus traversal, programmatic focus and blur, focus clearing on unmount, and software keyboard dismissal.

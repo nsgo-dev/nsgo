@@ -532,6 +532,10 @@ class VNode {
   ch: number = 0;
   sx: number = 0;
   sy: number = 0;
+  // smooth says whether the scroll the app asked for is animated; noScroll keeps the user from scrolling, and paging stops at whole viewports.
+  smooth: boolean = false;
+  noScroll: boolean = false;
+  paging: boolean = false;
   skey: string = '';
   // zmin, zmax and zoom are a zoomable scroll view's range and scale;
   // pinch says whether fingers zoom it, and zcx, zcy where an engine
@@ -637,9 +641,13 @@ class Tree {
     if (v === undefined || v.hidden || x < v.ax || y < v.ay || x >= v.ax + v.w || y >= v.ay + v.h) {
       return found;
     }
-    let at = v.kind === KIND_SCROLL ? v.id : found;
+    const at = v.kind === KIND_SCROLL ? v.id : found;
     for (let i = v.children.length - 1; i >= 0; i--) {
-      at = this.scrollNodeAt(v.children[i], x, y, at);
+      const inner = this.scrollNodeAt(v.children[i], x, y, at);
+      const c = this.nodes.get(v.children[i]);
+      if (inner !== at || c !== undefined && c.kind === KIND_MODAL && !c.hidden) {
+        return inner;
+      }
     }
     return at;
   }
@@ -938,6 +946,8 @@ class Tree {
             v.zoom = o[9] as number;
           }
           v.pinch = o[10] as boolean;
+          v.noScroll = o[11] as boolean;
+          v.paging = o[12] as boolean;
         } else if (code === 'zoom') {
           v.zoom = o[2] as number;
           v.zcx = o[3] as number;
@@ -1002,6 +1012,7 @@ class Tree {
         } else if (code === 'so') {
           v.sx = o[2] as number;
           v.sy = o[3] as number;
+          v.smooth = o[4] as boolean;
           v.skey = v.sx + ',' + v.sy;
         }
       }
@@ -4303,7 +4314,7 @@ struct SpanTextView {
     let value = '';
     this.runs.forEach((r: TextRun) => { value += r.t; });
     let start = 0;
-    const count = Math.min(layout.getLineCount(), this.maxLines > 0 ? this.maxLines : 100);
+    const count = Math.min(layout.getLineCount(), this.maxLines > 0 ? this.maxLines : Infinity);
     for (let i = 0; i < this.runs.length; i++) {
       const run = this.runs[i];
       const end = start + run.t.length;
@@ -4379,7 +4390,7 @@ struct SpanTextView {
       .textAlign(this.textAlignment === 1 ? TextAlign.Center :
         (this.textAlignment === 2 ? TextAlign.End : TextAlign.Start))
       .textIndent(this.indent)
-      .maxLines(this.maxLines > 0 ? this.maxLines : 100)
+      .maxLines(this.maxLines > 0 ? this.maxLines : Infinity)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .width('100%')
       .onAreaChange(() => { this.schedulePaint(); })
@@ -4971,6 +4982,8 @@ class Renderer {
   headerBuilders: Map<number, BuilderNode<[VNode]>> = new Map();
   // controllers are the text fields' TextInputControllers, which select.
   controllers: Map<number, TextInputController> = new Map();
+  // hints are the placeholders the text fields were given.
+  hints: Map<number, string> = new Map();
   // shown is the text or value a node was last given, so a batch that did
   // not change it does not reset a field's caret.
   shown: Map<number, string> = new Map();
@@ -5101,6 +5114,7 @@ class Renderer {
     this.headers.delete(id);
     this.headerBuilders.delete(id);
     this.controllers.delete(id);
+    this.hints.delete(id);
     this.shown.delete(id);
     this.scrollStates.delete(id);
     this.cellShifts.delete(id);
@@ -5264,7 +5278,40 @@ class Renderer {
     }
   }
 
-  update(v: VNode, node: FrameNode, full: boolean = false): void {
+  // drawnByLeaf says whether a text or an image is drawn by a BuilderNode rather than by ArkUI's own node.
+  drawnByLeaf(v: VNode): boolean {
+    return v.kind === KIND_TEXT ? v.runs.length > 0 : v.data !== '' || v.src.startsWith('asset:');
+  }
+
+  // remake replaces the node of a text that gained spans, or an image whose source turned to or from bytes, as another kind of node draws it.
+  remake(v: VNode, node: FrameNode): FrameNode {
+    const parent = node.getParent();
+    if (parent === null) {
+      return node;
+    }
+    const before = node.getPreviousSibling();
+    parent.removeChild(node);
+    this.leaves.get(v.id)?.dispose();
+    this.leaves.delete(v.id);
+    this.shown.delete(v.id);
+    this.styled.delete(v.id);
+    const made = this.create(v);
+    if (made === null) {
+      return node;
+    }
+    this.nodes.set(v.id, made);
+    if (v.kind !== KIND_IMAGE) {
+      this.styled.set(v.id, Styled.fresh(v, made));
+    }
+    parent.insertChildAfter(made, before);
+    return made;
+  }
+
+  update(v: VNode, drawn: FrameNode, full: boolean = false): void {
+    let node = drawn;
+    if ((v.kind === KIND_TEXT || v.kind === KIND_IMAGE) && this.drawnByLeaf(v) !== this.leaves.has(v.id)) {
+      node = this.remake(v, node);
+    }
     this.style(v, node);
     this.applyShift(v.id);
     if (v.kind === KIND_TEXT) {
@@ -5372,7 +5419,8 @@ class Renderer {
       this.scroll(v, node);
       const content = this.contents.get(v.id);
       if (content !== undefined) {
-        content.commonAttribute.width(v.cw > 0 ? v.cw : v.w).height(v.ch > 0 ? v.ch : v.h);
+        const z = this.zoomShown.get(v.id) ?? 1;
+        content.commonAttribute.width((v.cw > 0 ? v.cw : v.w) * z).height((v.ch > 0 ? v.ch : v.h) * z);
         this.syncChildren(v, content, full);
       }
     } else {
@@ -5515,12 +5563,15 @@ class Renderer {
       a.key = key;
     }
     if (a.pointer !== v.pointer) {
+      // ArkUI's None keeps only the node itself out of the hit test and Block takes its descendants' touches, so none is BLOCK_DESCENDANTS, box-none None and box-only Block.
       if (v.pointer === 1) {
-        c.hitTestBehavior(HitTestMode.None);
-      } else if (v.pointer === 2) {
-        c.hitTestBehavior(HitTestMode.Transparent);
-      } else if (v.pointer === 3) {
         c.hitTestBehavior(HitTestMode.BLOCK_DESCENDANTS);
+      } else if (v.pointer === 2) {
+        c.hitTestBehavior(HitTestMode.None);
+      } else if (v.pointer === 3) {
+        c.hitTestBehavior(HitTestMode.Block);
+      } else {
+        c.hitTestBehavior(HitTestMode.Default);
       }
       a.pointer = v.pointer;
     }
@@ -5542,7 +5593,7 @@ class Renderer {
       t.initialize(v.text);
       this.shown.set(v.id, v.text);
     }
-    const font = v.fs + '|' + v.fw + '|' + v.color + '|' + v.align + '|' + v.maxLines + '|' + v.indent;
+    const font = v.fs + '|' + v.fw + '|' + v.color + '|' + v.align + '|' + v.maxLines + '|' + v.indent + '|' + v.family + '|' + v.italic + '|' + v.lh;
     const st = this.styled.get(v.id);
     if (st !== undefined && st.node === node && st.font === font) {
       return;
@@ -5555,10 +5606,13 @@ class Renderer {
       st.font = font;
     }
     a.fontSize(v.fs).fontWeight(v.fw).fontColor(v.color)
+      .fontFamily(v.family)
+      .fontStyle(v.italic ? FontStyle.Italic : FontStyle.Normal)
+      .lineHeight(v.lh)
       .textAlign(v.align === 1 ? TextAlign.Center :
         (v.align === 2 ? TextAlign.End : TextAlign.Start))
       .textIndent(v.indent)
-      .maxLines(v.maxLines > 0 ? v.maxLines : 100)
+      .maxLines(v.maxLines > 0 ? v.maxLines : Infinity)
       .textOverflow({ overflow: TextOverflow.Ellipsis });
   }
 
@@ -5567,7 +5621,8 @@ class Renderer {
     node.commonAttribute.id('nsgo-' + v.id);
     const i = node as typeNode.TextInput;
     const control = this.controllers.get(v.id);
-    if (this.shown.get(v.id) !== v.value) {
+    if (this.shown.get(v.id) !== v.value || this.hints.get(v.id) !== v.ph) {
+      this.hints.set(v.id, v.ph);
       if (control !== undefined) {
         i.initialize({ text: v.value, placeholder: v.ph, controller: control });
       } else {
@@ -5741,6 +5796,8 @@ class Renderer {
     if (a !== undefined) {
       a.scrollable(v.horizontal ? ScrollDirection.Horizontal : ScrollDirection.Vertical)
         .scrollBar(v.hideBar ? BarState.Off : BarState.Auto)
+        .enableScrollInteraction(!v.noScroll)
+        .enablePaging(v.paging)
         .onDidScroll((dx: number, dy: number, state: ScrollState) => {
           const sc = this.scrollers.get(v.id);
           const host = this.host;
@@ -5755,7 +5812,7 @@ class Renderer {
     const sc = this.scrollers.get(v.id);
     if (sc !== undefined && v.skey !== '' && this.applied.get(v.id) !== v.skey) {
       this.applied.set(v.id, v.skey);
-      sc.scrollTo({ xOffset: v.sx, yOffset: v.sy });
+      sc.scrollTo({ xOffset: v.sx, yOffset: v.sy, animation: v.smooth });
     }
     this.applyZoom(v);
     this.pinSticky(v.id);
@@ -5887,10 +5944,11 @@ class Renderer {
     }
     // Move it in the content's coordinates: ArkUI's Scroll clips a
     // translated child at its laid-out frame, but a moved position takes
-    // part in the clip. The tree is drawn below the status bar, so a
-    // pinned cell starts that far down; before it pins, d is 0 and it
-    // stays at its frame. Later siblings paint above it, so lift it too.
-    const off = sh.d > 0 && !sh.across ? this.safeTop : 0;
+    // part in the clip. A scroll view under the status bar pins its
+    // cells below the bar; before one pins, d is 0 and it stays at its
+    // frame. Later siblings paint above it, so lift it too.
+    const top = this.host?.tree.at(v.parent)?.ay ?? 0;
+    const off = sh.d > 0 && !sh.across ? Math.max(0, this.safeTop - top) : 0;
     n.commonAttribute.zIndex(1).position({ x: v.x + (sh.across ? sh.d : 0),
       y: v.y + (sh.across ? 0 : sh.d) + off });
   }

@@ -1,0 +1,163 @@
+package harmony
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/evanw/esbuild/pkg/api"
+	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
+)
+
+// arkStub stands in for the ArkUI the Renderer writes to: FrameNodes that keep the attributes they were given, and touch, a port of arkui_ace_engine's FrameNode::TouchTest (hit test modes, enabled, sibling and descendant blocking) that returns the views whose onClick a tap reaches, innermost first; ArkUI's exclusive recognizer group gives the tap to the first.
+const arkStub = `
+const names = (o) => new Proxy(o, { get: (t, k) => k in t ? t[k] : String(k) });
+const HitTestMode = names({}), Color = names({}), Visibility = names({}), Alignment = names({}), TextAlign = names({}),
+  TextOverflow = names({}), InputType = names({}), FontStyle = names({}), ScrollDirection = names({}), BarState = names({}), Curve = names({});
+const KIND_TEXT = 2, KIND_INPUT = 3, KIND_SCROLL = 4, KIND_IMAGE = 5, KIND_MODAL = 6, KIND_CANVAS = 7, KIND_WEB = 8, KIND_VIDEO = 9, KIND_NATIVE = 10;
+const vp2px = (n) => n, clipPathCommands = (c) => c.join(','), setViewPixels = () => {}, viewPixels = new Map();
+const canInsertInput = () => true, fitOf = (f) => f, interpolationOf = (n) => n;
+class PathShape { constructor(o) { this.o = o; } }
+class FakeNode {
+  constructor(type) {
+    this.type = type; this.kids = []; this.attrs = {}; this.handlers = {};
+    const self = this;
+    this.commonAttribute = new Proxy({}, { get: (t, k) => (...a) => {
+      if (typeof a[0] === 'function') self.handlers[k] = a[0]; else self.attrs[k] = a[0];
+      return self.commonAttribute;
+    } });
+  }
+  initialize(...a) { this.inits = (this.inits || []).concat([a]); if (this.type === 'Scroll') { this.scroller = a[0]; } }
+  appendChild(c) { this.kids.push(c); c.parent = this; }
+  getParent() { return this.parent || null; }
+  getPreviousSibling() { const k = this.parent.kids, i = k.indexOf(this); return i > 0 ? k[i - 1] : null; }
+  removeChild(c) { this.kids = this.kids.filter((k) => k !== c); }
+  getChild(i) { return i < this.kids.length ? this.kids[i] : null; }
+  getChildrenCount() { return this.kids.length; }
+  insertChildAfter(c, after) { c.parent = this; this.kids.splice(after === null ? 0 : this.kids.indexOf(after) + 1, 0, c); }
+}
+const typeNode = { createNode: (ui, type) => new FakeNode(type), getAttribute: (n) => n.commonAttribute };
+class Scroller {
+  constructor() { this.x = 0; this.y = 0; this.calls = []; }
+  currentOffset() { return { xOffset: this.x, yOffset: this.y }; }
+  scrollTo(o) { this.calls.push(o); this.x = o.xOffset; this.y = o.yOffset; }
+}
+class TextInputController { setTextSelection() {} caretPosition() {} }
+const sent = [];
+const host = { send: (...a) => sent.push(a), scrolled() {}, zoomed() {} };
+function touch(n, x, y, out) {
+  const a = n.attrs, mode = a.hitTestBehavior || 'Default';
+  if (a.enabled === false || a.visibility === 'Hidden') return 'out';
+  const p = a.position || { x: 0, y: 0 }, lx = x - p.x, ly = y - p.y;
+  const inside = lx >= 0 && ly >= 0 && lx < a.width && ly < a.height;
+  if (a.clip === true && !inside) return 'out';
+  let consumed = false, stop = false;
+  if (mode !== 'Block' && mode !== 'BLOCK_DESCENDANTS') {
+    const o = n.scroller ? n.scroller.currentOffset() : { xOffset: 0, yOffset: 0 };
+    for (let i = n.kids.length - 1; i >= 0; i--) {
+      const c = n.kids[i], r = touch(c, lx + o.xOffset, ly + o.yOffset, out), cm = c.attrs.hitTestBehavior || 'Default';
+      if (r === 'out') continue;
+      consumed = true;
+      if (r === 'stop') { stop = true; if (cm === 'Block' || cm === 'Default') break; }
+      if (r === 'bubble' && cm === 'Default') break;
+    }
+  }
+  let result = consumed ? (stop ? 'stop' : 'bubble') : mode === 'Block' ? 'stop' : mode === 'BLOCK_DESCENDANTS' ? 'bubble' : 'out';
+  if (!stop && mode !== 'None' && mode !== 'BLOCK_DESCENDANTS' && inside) {
+    if (n.handlers.onClick) out.push(() => n.handlers.onClick({ x: lx, y: ly }));
+    if (result === 'out') result = 'bubble';
+  }
+  return result;
+}
+`
+
+const arkDriver = `
+host.tree = new Tree();
+const renderer = new Renderer();
+renderer.host = host;
+host.renderer = renderer;
+const rootNode = new FakeNode('Stack');
+rootNode.commonAttribute.width(400).height(800);
+renderer.attach({ getFocusController: () => ({ requestFocus() {}, clearFocus() {} }) }, rootNode);
+const batch = (...ops) => { renderer.apply(JSON.stringify(ops)); };
+const errors = [];
+// view is the ops of a view at a frame under parent, pressable when press.
+const view = (id, parent, x, y, w, h, press, kind) => {
+  const ops = [['c', id, kind || 1], ['f', id, x, y, w, h]];
+  if (press) ops.push(['e', id, true, false]);
+  ops.push(parent ? ['i', id, parent, 0] : ['root', id]);
+  return ops;
+};
+const pointer = (id, mode, disabled) => ['vp', id, '', mode, '', '', !!disabled, 'auto', false];
+// tap returns the id the engine hears a press on, 0 for none.
+const tap = (x, y) => {
+  sent.length = 0;
+  const out = [];
+  touch(rootNode, x, y, out);
+  if (out.length > 0) out[0]();
+  const t = sent.find((s) => s[0] === 'tap');
+  return t ? t[1] : 0;
+};
+`
+
+// arkRenderer runs Index.ets's own VNode, Tree, Renderer and Styled classes over arkStub.
+func arkRenderer(t *testing.T) *jsvm.Runtime {
+	t.Helper()
+	data, err := templates.ReadFile("templates/entry/src/main/ets/pages/Index.ets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	cut := func(from, to string) string {
+		i := strings.Index(src, from)
+		if i < 0 {
+			t.Fatalf("Index.ets has no %q", from)
+		}
+		j := strings.Index(src[i:], to)
+		if j < 0 {
+			t.Fatalf("Index.ets has no %q after %q", to, from)
+		}
+		return src[i : i+j]
+	}
+	code := arkStub + cut("\nclass VNode {", "\n// Bridge is what") + cut("\nfunction layoutCurve(", "\n// RenderController gives") + arkDriver
+	js := api.Transform(code, api.TransformOptions{Loader: api.LoaderTS})
+	if len(js.Errors) > 0 {
+		t.Fatal(js.Errors)
+	}
+	vm := jsvm.New()
+	if _, err := vm.RunString("var console = { error: (m) => { throw new Error(m) }, info() {}, warn() {} };\n" + string(js.Code)); err != nil {
+		t.Fatal(err)
+	}
+	return vm
+}
+
+func TestRendererAppliesOps(t *testing.T) {
+	for _, tc := range []struct{ name, script, want string }{
+		{"control: a press reaches the front view", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,100,true), ...view(3,1,0,0,100,100,true)); tap(50,50) + ',' + tap(200,50)`, "3,2"},
+		{"control: a plain view covers what is behind", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,100,true), ...view(3,1,0,0,100,100)); '' + tap(50,50)`, "0"},
+		{"pointer events none keeps children from presses", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,100,true), ...view(3,1,0,0,400,100), ...view(4,3,0,0,100,100,true), pointer(3,1)); '' + tap(50,50)`, "2"},
+		{"box-none takes no press itself", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,100,true), ...view(3,1,0,0,400,100,true), pointer(3,2)); '' + tap(50,50)`, "2"},
+		{"box-only takes its children's presses", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,100,true), ...view(3,2,0,0,100,100,true), pointer(2,3)); '' + tap(50,50)`, "2"},
+		{"pointer events go back to auto", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,100,true), pointer(2,1)); batch(pointer(2,0)); '' + tap(50,50)`, "2"},
+		{"a sticky cell pins at its scroll view's top", `renderer.safeTop = 38; batch(...view(1,0,0,0,400,800), ...view(2,1,0,100,400,600,false,4), ['ss',2,400,2000], ...view(3,2,0,0,400,40)); batch(['sticky',2,'[{"c":3,"s":0,"e":1000}]']); renderer.scrollers.get(2).y = 100; renderer.pinSticky(2); '' + renderer.nodes.get(3).attrs.position.y`, "100"},
+		{"a sticky cell pins below the status bar", `renderer.safeTop = 38; batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,600,false,4), ['ss',2,400,2000], ...view(3,2,0,0,400,40)); batch(['sticky',2,'[{"c":3,"s":0,"e":1000}]']); renderer.scrollers.get(2).y = 100; renderer.pinSticky(2); '' + renderer.nodes.get(3).attrs.position.y`, "138"},
+		{"zoomed content keeps its size", `batch(...view(1,0,0,0,400,800,false,4), ['ss',1,400,2000], ['sc',1,false,false,false,false,64,1,3,1,true]); batch(['zoom',1,2,0,0]); batch(['sc',1,false,true,false,false,64,1,3,1,true]); '' + renderer.contents.get(1).attrs.height`, "4000"},
+		{"a changed placeholder is shown", `const ph = (s) => ['in',2,s,16,400,'','',false,false,0,0,400,40,false,false,0,0,0,0,0,'',false,0,0]; batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,3), ph('one'), ['iv',2,'']); batch(ph('two')); const n = renderer.nodes.get(2); '' + n.inits[n.inits.length-1][0].placeholder`, "two"},
+		{"a plain text that gains spans shows them", `renderer.leaf = (v) => { renderer.leaves.set(v.id, { update() {}, dispose() {} }); return new FakeNode('Leaf'); };
+			batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ...view(3,1,0,0,400,40), ['t',2,'ab',16,400,false,'','#000',0,0,0,0]); batch(['t',2,'new',16,400,false,'','#000',0,0,0,0], ['tr',2,'[{"t":"new"}]']); renderer.nodes.get(1).kids.map((n) => n.type).join(',')`, "Leaf,Stack"},
+		{"an image that turns from a URL to bytes shows them", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,40,40,false,5), ['im',2,'https://a/b.png','cover','',false]); let made = 0; renderer.leaf = () => { made++; return new FakeNode('Stack'); }; batch(['im',2,'','cover','AAAA',false]); '' + (made > 0 || renderer.leaves.has(2))`, "true"},
+		{"a pinch takes the front scroll view", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,800,false,4), ...view(3,1,0,0,400,800,false,6), ...view(4,3,0,0,400,400,false,4)); '' + host.tree.scrollNodeAt(1,100,100,0) + ',' + host.tree.scrollNodeAt(1,100,500,0)`, "4,0"},
+		{"a plain text takes its family, slant and line height", `batch(...view(1,0,0,0,400,800), ...view(2,1,0,0,400,40,false,2), ['t',2,'ab',16,400,true,'Serif','#000',24,0,0,0]); const a = renderer.nodes.get(2).attrs; [a.fontFamily, a.fontStyle, a.lineHeight, a.maxLines].join(',')`, "Serif,Italic,24,Infinity"},
+		{"a scroll view takes its behavior", `batch(...view(1,0,0,0,400,800,false,4), ['sc',1,false,false,false,false,64,1,1,1,true,true,true], ['so',1,0,50,true]); const n = renderer.nodes.get(1); [n.attrs.enableScrollInteraction, n.attrs.enablePaging, renderer.scrollers.get(1).calls[0].animation].join(',')`, "false,true,true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vm := arkRenderer(t)
+			got, err := vm.RunString(tc.script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.String() != tc.want {
+				t.Errorf("got %s, want %s", got.String(), tc.want)
+			}
+		})
+	}
+}
