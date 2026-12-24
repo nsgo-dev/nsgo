@@ -355,7 +355,7 @@ func (ts Toasts) Render(cx *core.Scope) core.Node {
 	if motion.ExpandedGap == 0 {
 		motion.ExpandedGap = 8
 	}
-	return core.Overlay{PointerEvents: core.PointerEventsBoxNone, Style: place,
+	return core.Overlay{Topmost: true, PointerEvents: core.PointerEventsBoxNone, Style: place,
 		Children: []core.Node{toast.Stack[toastEntry, string]{TestID: ts.TestID, Placement: anchor, Reverse: ts.Reverse,
 			NoCloseOnEscape: ts.NoCloseOnEscape,
 			Motion:          motion,
