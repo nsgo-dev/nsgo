@@ -768,8 +768,7 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 		if w == 0 || h == 0 {
 			return
 		}
-		arr := js.Global().Get("Uint8Array").New(len(src))
-		js.CopyBytesToJS(arr, src)
+		arr := pixelArray(src, tex.info.Type)
 
 		gl.Call("bindTexture", int(tex.target), tex.glTex)
 		gl.Call("pixelStorei", int(glUnpackFlipYWebGL), 0)
@@ -893,6 +892,18 @@ func (b *Backend) execOp(op driver.GPUResourceOp) {
 			delete(b.pipelines, op.ID)
 		}
 	}
+}
+
+// pixelArray copies src into the typed array texSubImage2D and texSubImage3D accept for GL type glType, dropping a trailing partial element.
+func pixelArray(src []byte, glType uint32) js.Value {
+	name, size := glPixelArrayType(glType)
+	n := len(src) - len(src)%size
+	bytes := js.Global().Get("Uint8Array").New(n)
+	js.CopyBytesToJS(bytes, src[:n])
+	if name == "Uint8Array" {
+		return bytes
+	}
+	return js.Global().Get(name).New(bytes.Get("buffer"), 0, n/size)
 }
 
 func (b *Backend) createGLSampler(desc driver.GPUSamplerDesc, hasMips bool) js.Value {

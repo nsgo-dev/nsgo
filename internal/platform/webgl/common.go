@@ -124,13 +124,21 @@ const (
 	glFuncReverseSubtract   uint32 = 0x800B
 	glMin                   uint32 = 0x8007
 	glMax                   uint32 = 0x8008
+	glByte                  uint32 = 0x1400
 	glUnsignedByte          uint32 = 0x1401
+	glShort                 uint32 = 0x1402
 	glUnsignedShort         uint32 = 0x1403
 	glInt                   uint32 = 0x1404
 	glUnsignedInt           uint32 = 0x1405
 	glFloat                 uint32 = 0x1406
 	glHalfFloat             uint32 = 0x140B
 	glUnsignedInt248        uint32 = 0x84FA
+	glUnsignedShort4444     uint32 = 0x8033
+	glUnsignedShort5551     uint32 = 0x8034
+	glUnsignedShort565      uint32 = 0x8363
+	glUnsignedInt2101010Rev uint32 = 0x8368
+	glUnsignedInt10F11F11F  uint32 = 0x8C3B
+	glUnsignedInt5999Rev    uint32 = 0x8C3E
 	glRed                   uint32 = 0x1903
 	glRG                    uint32 = 0x8227
 	glRGBA                  uint32 = 0x1908
@@ -223,6 +231,26 @@ func glFormatInfo(f driver.GPUTextureFormat) glTextureFormatInfo {
 	default:
 		// RGBA8Unorm and BGRA8Unorm both map to RGBA8 in WebGL 2.
 		return glTextureFormatInfo{glRGBA8, glRGBA, glUnsignedByte, 4, false, false, false}
+	}
+}
+
+// glPixelArrayType returns the JavaScript typed array WebGL 2 requires for pixel data of GL type t, and the bytes in one of its elements: texImage and texSubImage refuse an ArrayBufferView of another type with INVALID_OPERATION, so HALF_FLOAT data must come as a Uint16Array and FLOAT data as a Float32Array (#5354).
+func glPixelArrayType(t uint32) (name string, elemBytes int) {
+	switch t {
+	case glByte:
+		return "Int8Array", 1
+	case glShort:
+		return "Int16Array", 2
+	case glUnsignedShort, glHalfFloat, glUnsignedShort4444, glUnsignedShort5551, glUnsignedShort565:
+		return "Uint16Array", 2
+	case glInt:
+		return "Int32Array", 4
+	case glUnsignedInt, glUnsignedInt248, glUnsignedInt2101010Rev, glUnsignedInt10F11F11F, glUnsignedInt5999Rev:
+		return "Uint32Array", 4
+	case glFloat:
+		return "Float32Array", 4
+	default:
+		return "Uint8Array", 1
 	}
 }
 

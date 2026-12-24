@@ -14,6 +14,53 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
 )
 
+// TestPixelArrayTypeMatchesGLType holds each texture format's upload to the typed array WebGL 2 accepts for its GL type (#5354).
+func TestPixelArrayTypeMatchesGLType(t *testing.T) {
+	for _, tc := range []struct {
+		fm       driver.GPUTextureFormat
+		wantName string
+		wantSize int
+	}{
+		{driver.GPUFormatRGBA8Unorm, "Uint8Array", 1},
+		{driver.GPUFormatRGBA8UnormSRGB, "Uint8Array", 1},
+		{driver.GPUFormatRG8Unorm, "Uint8Array", 1},
+		{driver.GPUFormatR8Unorm, "Uint8Array", 1},
+		{driver.GPUFormatRGBA16Float, "Uint16Array", 2},
+		{driver.GPUFormatDepth24Plus, "Uint32Array", 4},
+		{driver.GPUFormatDepth24PlusStencil8, "Uint32Array", 4},
+		{driver.GPUFormatDepth32Float, "Float32Array", 4},
+	} {
+		fi := glFormatInfo(tc.fm)
+		name, size := glPixelArrayType(fi.Type)
+		if name != tc.wantName || size != tc.wantSize {
+			t.Errorf("glPixelArrayType(%s's type 0x%x) = %s, %d, want %s, %d", tc.fm, fi.Type, name, size, tc.wantName, tc.wantSize)
+		}
+	}
+	for _, tc := range []struct {
+		glType   uint32
+		wantName string
+		wantSize int
+	}{
+		{glByte, "Int8Array", 1},
+		{glShort, "Int16Array", 2},
+		{glUnsignedShort, "Uint16Array", 2},
+		{glUnsignedShort4444, "Uint16Array", 2},
+		{glUnsignedShort5551, "Uint16Array", 2},
+		{glUnsignedShort565, "Uint16Array", 2},
+		{glInt, "Int32Array", 4},
+		{glUnsignedInt, "Uint32Array", 4},
+		{glUnsignedInt2101010Rev, "Uint32Array", 4},
+		{glUnsignedInt10F11F11F, "Uint32Array", 4},
+		{glUnsignedInt5999Rev, "Uint32Array", 4},
+		{glFloat, "Float32Array", 4},
+		{glHalfFloat, "Uint16Array", 2},
+	} {
+		if name, size := glPixelArrayType(tc.glType); name != tc.wantName || size != tc.wantSize {
+			t.Errorf("glPixelArrayType(0x%x) = %s, %d, want %s, %d", tc.glType, name, size, tc.wantName, tc.wantSize)
+		}
+	}
+}
+
 func TestDescriptorMappingsAndPixelHelpers(t *testing.T) {
 	if fi := glFormatInfo(driver.GPUFormatDepth32Float); !fi.IsDepth || fi.HasStencil || fi.InternalFormat != glDepthComponent32F {
 		t.Errorf("glFormatInfo(Depth32Float) = %+v", fi)
