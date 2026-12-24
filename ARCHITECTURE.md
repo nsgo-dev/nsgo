@@ -90,7 +90,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `project` | — | `nsgo.yaml`'s typed configuration (`Config`), strict loader (`Load`) with validation and defaults without network or Git calls, and effective channel resolution (`Channel`), shared by `cmd/nsgo` and external tools |
 | `cmd/nsgo` | `nsh-cli` | The `nsgo` tool, run on an app's `nsgo.yaml` ([tool](docs/architecture/tool.md)), with `nsgo mcp` serving agents MCP; `apk` signs Android packages in Go, `authenticode` signs Windows images and MSIX packages in Go, and `install` holds the scripts installing a release from GitHub |
 
-[nsgo-dev/game](https://github.com/nsgo-dev/game) is the companion repository for Go games built on NSGo's public API. The [games roadmap](docs/roadmap.md#games) tracks its 2D and 3D goals and the NSGo primitives they need. [nsgo-dev/nsgo-tsx](https://github.com/nsgo-dev/nsgo-tsx) is the one for apps written in TSX, with their signed packages and sandbox, joining the tool as a [plugin](docs/architecture/tool.md#plugins).
+[nsgo-dev/game](https://github.com/nsgo-dev/game) is the companion repository for Go games built on NSGo's public API; remaining 2D and 3D primitives and hardware verification are tracked in GitHub issues ([#5788](https://github.com/nsgo-dev/nsgo/issues/5788)–[#5793](https://github.com/nsgo-dev/nsgo/issues/5793), [#5801](https://github.com/nsgo-dev/nsgo/issues/5801)–[#5803](https://github.com/nsgo-dev/nsgo/issues/5803)). [nsgo-dev/nsgo-tsx](https://github.com/nsgo-dev/nsgo-tsx) is the one for apps written in TSX, with their signed packages and sandbox, joining the tool as a [plugin](docs/architecture/tool.md#plugins).
 
 ## Platforms
 

@@ -1,6 +1,6 @@
 # GPU view
 
-This is the architecture design for issues [#1104](https://github.com/nsgo-dev/nsgo/issues/1104) and [#1059](https://github.com/nsgo-dev/nsgo/issues/1059). It is not an implemented API yet; it settles the four design choices that gate NSGo's Stage 1 3D GPU view so the public API, shader IR extensions, and target backends can be built in parallel. Read this alongside [shaders](shaders.md), [package layers](layers.md), [frames](animation.md#frames), and the [games roadmap](../roadmap.md#games) before implementing any part of the GPU view.
+This is the architecture design for issues [#1104](https://github.com/nsgo-dev/nsgo/issues/1104) and [#1059](https://github.com/nsgo-dev/nsgo/issues/1059). It settles the four design choices that gate NSGo's Stage 1 3D GPU view so the public API, shader IR extensions, and target backends can be built in parallel. Read this alongside [shaders](shaders.md), [package layers](layers.md), [frames](animation.md#frames), and the remaining GPU parity tracker ([#5791](https://github.com/nsgo-dev/nsgo/issues/5791)) before changing any part of the GPU view.
 
 `core.Shader` draws fragment-only shaders, view effects, and transitions using uniform lanes and up to four sampled images. A 3D game or data visualization needs persistent GPU resources (vertex, index, and uniform buffers, 2D/cube/depth/array textures, samplers, offscreen render targets, and immutable render pipelines with vertex and fragment stages) and per-frame command recording that does not trigger a UI view-tree commit on every frame.
 
@@ -488,7 +488,7 @@ Testing follows NSGo's two-tier model ([testing](testing.md)):
 
 ## Implementation plan
 
-Work is staged in reviewable issues matching the roadmap:
+Work is staged in reviewable issues (remaining cross-target parity, resolution scale, headless graphics, and GL uniform layout work is tracked in [#5791](https://github.com/nsgo-dev/nsgo/issues/5791)):
 
 ### Stage 1 — Foundation and six target backends ([#1059](https://github.com/nsgo-dev/nsgo/issues/1059))
 
