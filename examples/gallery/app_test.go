@@ -2220,23 +2220,87 @@ func TestRichEditorDemoOnPhones(t *testing.T) {
 func TestRichEditorDemoGrowsWithItsText(t *testing.T) {
 	app := startDesktop(t)
 	open(app, "RichEditor")
-	height := func() core.Points { return app.Find("id:rich-reply").Frame.Size.Height }
+	app.Press("role:tab Empty")
+	app.Find("id:rich >> text:Write something…")
+	app.Press("role:tab Auto")
+	height := func() core.Points { return app.Find("id:rich").Frame.Size.Height }
 	empty := height()
-	app.Press("id:rich-reply >> id:rich-editor-content")
-	app.Type("id:rich-reply >> role:textbox", "one")
+	app.Press("id:rich >> id:rich-editor-content")
+	app.Type("id:rich >> role:textbox", "one")
 	if got := height(); got != empty || got > 60 {
 		t.Fatalf("one line is %v tall, empty %v", got, empty)
 	}
 	app.Key("enter")
-	app.Type("id:rich-reply >> role:textbox", "two")
+	app.Type("id:rich >> role:textbox", "two")
 	if got := height(); got <= empty {
 		t.Fatalf("two lines are %v tall, one %v", got, empty)
 	}
-	for range 6 {
+	for range 12 {
 		app.Key("enter")
 	}
-	if got := height(); got != 120 {
-		t.Fatalf("eight lines are %v tall, want the 120 it stops at", got)
+	if got := height(); got != 240 {
+		t.Fatalf("many lines are %v tall, want the 240 of MaxHeight", got)
+	}
+}
+
+func TestRichEditorDemoOptions(t *testing.T) {
+	app := startDesktop(t)
+	open(app, "RichEditor")
+	const menu = "id:rich-editor-bubble-menu"
+	title := "id:rich-editor-content >> text:Release notes"
+
+	// Text selected shows the menu, whose buttons follow the selection as
+	// the toolbar's do.
+	app.Press(title)
+	app.Key("home")
+	app.Type("id:rich >> role:textbox", "Next ")
+	if app.Exists(menu) {
+		t.Fatal("the bubble menu shows without a selection")
+	}
+	app.Key("shift+end")
+	app.Press(menu + " >> role:button Italic")
+	for _, bar := range []string{menu, "id:rich-toolbar"} {
+		if !app.Find(bar + " >> role:button Italic").Props.Selected {
+			t.Fatalf("Italic does not show in %s", bar)
+		}
+	}
+	above := app.Find(menu).Frame.Origin.Y
+	app.Press("role:tab Below")
+	app.Settle()
+	if below := app.Find(menu).Frame.Origin.Y; below <= above {
+		t.Fatalf("the menu is at %v below the selection, %v above it", below, above)
+	}
+
+	// What makes another session keeps what was written.
+	app.Press("role:switch FullWidth")
+	app.Find("id:rich-editor-content >> text:Next Release notes")
+	app.Press("role:switch FullWidth")
+	app.Press("role:switch Markdown")
+	if !strings.Contains(strings.Join(app.Texts(), "\n"), "# ") {
+		t.Fatal("the document's Markdown does not show")
+	}
+	app.Press("role:switch Markdown")
+
+	app.Press("role:switch Editable")
+	app.Press("id:rich-editor-content >> text:Next Release notes")
+	app.Key("shift+end")
+	if app.Exists(menu) || !app.Find("id:rich-toolbar >> role:button Bold").Props.Disabled {
+		t.Fatal("a read-only editor offers its commands")
+	}
+	if app.Exists("id:rich-drag-handle") {
+		t.Fatal("a read-only editor offers to drag its blocks")
+	}
+	app.Press("role:switch Editable")
+
+	radius := func() any { return app.Query("id:rich-editor-task-checkbox")[0].Style.CornerRadius }
+	was := radius()
+	app.Press("role:switch Styles")
+	if radius() == was {
+		t.Fatal("Styles leaves the checkboxes as they are")
+	}
+	app.Press("role:switch Toolbar")
+	if app.Exists("id:rich-toolbar") {
+		t.Fatal("the toolbar stays when it is off")
 	}
 }
 

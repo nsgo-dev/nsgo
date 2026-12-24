@@ -2417,23 +2417,33 @@ richRedo:
 richPlaceholder:
   message: "Write something…"
   description: "The RichEditor demo: Write something…."
-richMarkdown:
-  message: "Markdown"
-  description: "The RichEditor demo: Markdown."
 richHeading:
   message: "Heading {level}"
   description: "The RichEditor demo: a heading level's button."
   placeholders:
     level:
       type: int
-richCount:
-  message: "{words} words, {characters} characters"
-  description: "The RichEditor demo: the document's counts."
-  placeholders:
-    words:
-      type: int
-    characters:
-      type: int
+richDocument:
+  message: "Document"
+  description: "The RichEditor demo's Content option: a sample document."
+richEmpty:
+  message: "Empty"
+  description: "The RichEditor demo's Content option: nothing yet, so the placeholder shows."
+richFill:
+  message: "Fill"
+  description: "The RichEditor demo's Height option: as tall as the page leaves."
+richAuto:
+  message: "Auto"
+  description: "The RichEditor demo's Height option: as tall as its text."
+richBubbleMenu:
+  message: "Bubble menu"
+  description: "The RichEditor demo: the options of the menu over a selection."
+richAbove:
+  message: "Above"
+  description: "The RichEditor demo's bubble menu Placement: above the selection."
+richBelow:
+  message: "Below"
+  description: "The RichEditor demo's bubble menu Placement: below the selection."
 systemSpeechAndLifecycle: "Dictation and lifecycle"
 systemStartspeechLifecycle: "StartSpeech · Lifecycle"
 systemDictate: "Dictate"

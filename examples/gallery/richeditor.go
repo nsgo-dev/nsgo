@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/richeditor"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -13,7 +14,7 @@ import (
 )
 
 const richDoc = "# Release notes\n\n" +
-	"Type **Markdown** as you go: `#` and a space makes a heading, `-` a list, `1.` a numbered one, `>` a quote, and `@` mentions someone.\n\n" +
+	"Type [**Markdown**](https://commonmark.org/help/) as you go: `#` and a space makes a heading, `-` a list, `1.` a numbered one, `>` a quote, and `@` mentions someone.\n\n" +
 	"- Lists split on Enter\n- Tab indents an item, Shift-Tab outdents it\n  - Nested items keep their place\n\n" +
 	"- [x] Undo groups what you type by time\n- [ ] Input methods compose in the line\n\n" +
 	"> Select text for the bubble menu, or use Mod-B and Mod-I.\n\n" +
@@ -25,68 +26,162 @@ const richDoc = "# Release notes\n\n" +
 
 var richPeople = []string{"Ada Lovelace", "Alan Turing", "Grace Hopper", "Katherine Johnson", "Linus Torvalds", "Margaret Hamilton"}
 
+// richSample is richDoc as JSON, its table's columns sized so FullWidth shows.
+func richSample() string {
+	s, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: richExtensions(nil, nil, false), Markdown: richDoc})
+	if err != nil {
+		panic(err)
+	}
+	tr := s.State().Tr()
+	s.State().Doc.Descendants(func(n *richeditor.Node, pos int, parent *richeditor.Node, index int) bool {
+		if parent != nil && parent.Type.Name == "tableRow" {
+			tr.SetNodeAttribute(pos, "colwidth", []any{[]float64{110, 260}[index]})
+		}
+		return true
+	})
+	s.Dispatch(tr)
+	return s.JSON()
+}
+
+func richExtensions(open func(href string), key func(key string) bool, fullWidth bool) []richeditor.Extension {
+	return append(richeditor.StarterKit(richeditor.StarterOptions{Link: richeditor.LinkOptions{Open: open}}),
+		richeditor.TableKit(richeditor.TableOptions{FullWidth: fullWidth}),
+		richeditor.Details(),
+		richeditor.Mention(richeditor.MentionOptions{Suggestion: richeditor.SuggestionOptions{OnKey: key}}))
+}
+
+// richKnobs are the page's options, and docs each content as last edited.
+type richKnobs struct {
+	content, placeholder                                        *core.Signal[string]
+	editable, auto, linkHint, fullWidth, toolbar, custom, menus *core.Signal[bool]
+	markdown                                                    *core.Signal[bool]
+	maxHeight, offset                                           *core.Signal[float64]
+	placement                                                   *core.Signal[core.Placement]
+	docs                                                        map[string]string
+}
+
+// richEditorDemo is ui/richeditor's View under its Toolbar, with the same
+// buttons in its bubble menu, beside its options.
 func richEditorDemo(cx *core.Scope) core.Node {
+	tr := locales.For(cx)
+	on := func(v bool) *core.Signal[bool] { return core.NewSignal(cx, v) }
+	k := &richKnobs{content: core.NewSignal(cx, "document"), placeholder: core.NewSignal(cx, tr.RichPlaceholder()),
+		editable: on(true), auto: on(false), linkHint: on(true), fullWidth: on(true), toolbar: on(true), custom: on(false), menus: on(true), markdown: on(false),
+		maxHeight: core.NewSignal(cx, 240.0), offset: core.NewSignal(cx, 4.0), placement: core.NewSignal(cx, core.PlaceTop),
+		docs: map[string]string{"document": richSample()}}
+	stage := core.Dynamic(func(*core.Scope) core.Node {
+		// A session's extensions and content are its own: these make another.
+		content, fullWidth := k.content.Get(), k.fullWidth.Get()
+		return core.Func(func(cx *core.Scope) core.Node { return richEditorStage(cx, k, content, fullWidth) })
+	})
+	return stagePage(cx, stage,
+		Section{Title: tr.TerminalOptions(), Note: "richeditor.View", Children: []core.Node{
+			choiceKnob("Content", k.content, options([]string{"document", "empty"}, tr.RichDocument(), tr.RichEmpty())...),
+			Knob{Name: "Placeholder", Control: ui.Input{Label: "Placeholder", Value: k.placeholder.Get, OnChange: k.placeholder.Set}},
+			boolKnob("Editable", k.editable),
+			choiceKnob("Height", k.auto, options([]bool{false, true}, tr.RichFill(), tr.RichAuto())...),
+			core.Show{When: k.auto.Get, Then: func(*core.Scope) core.Node { return numberKnob("MaxHeight", k.maxHeight, 60, 600, 20) }},
+			boolKnob("LinkHint", k.linkHint),
+			boolKnob("FullWidth", k.fullWidth),
+			boolKnob("Toolbar", k.toolbar),
+			boolKnob("Styles", k.custom),
+			boolKnob("Markdown", k.markdown),
+		}},
+		Section{Title: tr.RichBubbleMenu(), Note: "View.BubbleMenu", Children: []core.Node{
+			boolKnob("BubbleMenu", k.menus),
+			choiceKnob("Placement", k.placement, options([]core.Placement{core.PlaceTop, core.PlaceBottom}, tr.RichAbove(), tr.RichBelow())...),
+			numberKnob("Offset", k.offset, 1, 24, 1),
+		}},
+	)
+}
+
+// richLook is the look the Styles knob gives the editor's parts and the
+// controls around it, over ui's.
+type richLook struct {
+	bar, button, menuButton core.Style
+	editor                  richeditor.Styles
+}
+
+func (k *richKnobs) look() richLook {
+	if !k.custom.Get() {
+		return richLook{}
+	}
+	round := func(ink core.Color) core.Style {
+		return core.Style{CornerRadius: ui.RadiusFull, Hover: &core.Style{Background: ui.Alpha(ink, 0.12)}, Active: &core.Style{Background: ui.Alpha(ink, 0.2)}}
+	}
+	button := round(core.ColorAccent)
+	button.Selected = &core.Style{Background: ui.Alpha(core.ColorAccent, 0.18), Color: core.ColorAccent}
+	menuButton := round(ui.ColorOnLight)
+	menuButton.Color, menuButton.Selected = ui.ColorOnLight, &core.Style{Background: ui.Alpha(ui.ColorOnLight, 0.24)}
+	return richLook{
+		bar:        core.Style{Background: core.ColorSurface, CornerRadius: ui.RadiusCard, BorderWidth: 1, BorderColor: core.ColorBorder, Padding: core.All(4)},
+		button:     button,
+		menuButton: menuButton,
+		editor: richeditor.Styles{
+			BubbleMenu:   core.Style{Background: ui.ColorLight, BorderColor: ui.ColorLight, CornerRadius: 19},
+			TaskCheckbox: core.Style{CornerRadius: 8, Selected: &core.Style{Background: core.ColorSuccess, BorderColor: core.ColorSuccess}},
+		},
+	}
+}
+
+// richEditorStage is the editor on content, with a list of who to mention and
+// a handle that drags blocks, both the app's.
+func richEditorStage(cx *core.Scope, k *richKnobs, content string, fullWidth bool) core.Node {
 	tr := locales.For(cx)
 	// mentionKey is the mention list's keys, set once the list is made.
 	var mentionKey func(key string) bool
-	exts := append(richeditor.StarterKit(richeditor.StarterOptions{Link: richeditor.LinkOptions{Open: func(href string) { cx.OpenURL(href, nil) }}}),
-		richeditor.TableKit(richeditor.TableOptions{}),
-		richeditor.Details(),
-		richeditor.Mention(richeditor.MentionOptions{Suggestion: richeditor.SuggestionOptions{OnKey: func(key string) bool { return mentionKey(key) }}}),
-		richeditor.CharacterCount(richeditor.CharacterCountOptions{}))
-	session, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: exts, Markdown: richDoc})
-	if err != nil {
-		return core.Text{Content: err.Error()}
-	}
-	reply, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: richeditor.StarterKit(richeditor.StarterOptions{})})
+	session, err := richeditor.NewSession(richeditor.SessionConfig{JSON: k.docs[content],
+		Extensions: richExtensions(func(href string) { cx.OpenURL(href, nil) }, func(key string) bool { return mentionKey(key) }, fullWidth)})
 	if err != nil {
 		return core.Text{Content: err.Error()}
 	}
 	rev := core.NewSignal(cx, 0)
 	stop := session.Subscribe(func(*richeditor.State, []*richeditor.Transaction) { rev.Update(func(n int) int { return n + 1 }) })
-	cx.Cleanup(stop)
+	cx.Cleanup(func() {
+		stop()
+		k.docs[content] = session.JSON()
+	})
+	cx.Effect(func() { session.SetEditable(k.editable.Get()) })
 	ref := &richeditor.Ref{}
 	picked := core.NewSignal(cx, 0)
-	mode := core.NewSignal(cx, "rich")
 
-	active := func(name string, attrs richeditor.Attrs) func() bool {
-		return func() bool {
-			rev.Get()
-			return session.IsActive(name, attrs)
-		}
+	button := func(icon func() *core.SVG, label, command, active string, args richeditor.Attrs, style core.Style) core.Node {
+		return uirich.ToolbarButton{Icon: icon, Label: label, Command: command, Active: active, Args: args, Style: style}
 	}
-	button := func(icon func() *core.SVG, label, command string, args richeditor.Attrs, on func() bool) core.Node {
-		return ui.IconButton{Icon: icon, Label: label, Selected: on, Size: 28,
-			Disabled: func() bool { rev.Get(); return !session.CanNamed(command, args) },
-			OnPress: func() {
-				session.RunNamed(command, args)
-				session.Focus()
+	marks := func(style core.Style) core.Node {
+		return ui.ToolbarGroup{Children: []core.Node{
+			button(lucide.Bold, tr.RichBold(), "toggleBold", "bold", nil, style),
+			button(lucide.Italic, tr.RichItalic(), "toggleItalic", "italic", nil, style),
+			button(lucide.Strikethrough, tr.RichStrike(), "toggleStrike", "strike", nil, style),
+			button(lucide.Code, tr.RichCode(), "toggleCode", "code", nil, style),
+			button(lucide.Highlighter, tr.RichHighlight(), "toggleHighlight", "highlight", nil, style),
+		}}
+	}
+	bar := core.Dynamic(func(*core.Scope) core.Node {
+		if !k.toolbar.Get() {
+			return nil
+		}
+		look := k.look()
+		style := look.button
+		group := func(children ...core.Node) core.Node { return ui.ToolbarGroup{Children: children} }
+		return uirich.Toolbar{Editor: session, TestID: "rich-toolbar", Label: tr.RichToolbar(), Style: core.Style{Wrap: core.Wrap, FlexShrink: core.NoShrink, MaxWidth: core.Pct(100)}.Merge(look.bar),
+			Children: []core.Node{
+				group(button(lucide.Undo2, tr.RichUndo(), "undo", "", nil, style), button(lucide.Redo2, tr.RichRedo(), "redo", "", nil, style)),
+				ui.ToolbarSeparator{},
+				marks(style),
+				ui.ToolbarSeparator{},
+				group(button(lucide.Heading1, tr.RichHeading(1), "toggleHeading", "heading", richeditor.Attrs{"level": 1}, style),
+					button(lucide.Heading2, tr.RichHeading(2), "toggleHeading", "heading", richeditor.Attrs{"level": 2}, style)),
+				ui.ToolbarSeparator{},
+				group(button(lucide.List, tr.RichBulletList(), "toggleBulletList", "bulletList", nil, style),
+					button(lucide.ListOrdered, tr.RichOrderedList(), "toggleOrderedList", "orderedList", nil, style),
+					button(lucide.ListChecks, tr.RichTaskList(), "toggleTaskList", "taskList", nil, style),
+					button(lucide.TextQuote, tr.RichQuote(), "toggleBlockquote", "blockquote", nil, style)),
+				ui.ToolbarSeparator{},
+				group(button(lucide.Table, tr.RichTable(), "insertTable", "", richeditor.Attrs{"rows": 3, "cols": 3, "withHeaderRow": true}, style),
+					button(lucide.TableCellsMerge, tr.RichMergeCells(), "mergeCells", "", nil, style)),
 			}}
-	}
-	mark := func(icon func() *core.SVG, label, name, command string) core.Node {
-		return button(icon, label, command, nil, active(name, nil))
-	}
-	marks := func() []core.Node {
-		return []core.Node{
-			mark(lucide.Bold, tr.RichBold(), "bold", "toggleBold"),
-			mark(lucide.Italic, tr.RichItalic(), "italic", "toggleItalic"),
-			mark(lucide.Strikethrough, tr.RichStrike(), "strike", "toggleStrike"),
-			mark(lucide.Code, tr.RichCode(), "code", "toggleCode"),
-			mark(lucide.Highlighter, tr.RichHighlight(), "highlight", "toggleHighlight"),
-		}
-	}
-	bar := ui.Toolbar{Label: tr.RichToolbar(), Children: append(marks(),
-		button(lucide.Heading1, tr.RichHeading(1), "toggleHeading", richeditor.Attrs{"level": 1}, active("heading", richeditor.Attrs{"level": 1})),
-		button(lucide.Heading2, tr.RichHeading(2), "toggleHeading", richeditor.Attrs{"level": 2}, active("heading", richeditor.Attrs{"level": 2})),
-		button(lucide.List, tr.RichBulletList(), "toggleBulletList", nil, active("bulletList", nil)),
-		button(lucide.ListOrdered, tr.RichOrderedList(), "toggleOrderedList", nil, active("orderedList", nil)),
-		button(lucide.ListChecks, tr.RichTaskList(), "toggleTaskList", nil, active("taskList", nil)),
-		button(lucide.TextQuote, tr.RichQuote(), "toggleBlockquote", nil, active("blockquote", nil)),
-		button(lucide.Table, tr.RichTable(), "insertTable", richeditor.Attrs{"rows": 3, "cols": 3, "withHeaderRow": true}, nil),
-		button(lucide.TableCellsMerge, tr.RichMergeCells(), "mergeCells", nil, nil),
-		button(lucide.Undo2, tr.RichUndo(), "undo", nil, nil),
-		button(lucide.Redo2, tr.RichRedo(), "redo", nil, nil),
-	)}
+	})
 
 	suggestion := func() *richeditor.SuggestionState {
 		rev.Get()
@@ -136,7 +231,9 @@ func richEditorDemo(cx *core.Scope) core.Node {
 				}
 				return core.Bounds{}
 			},
-			Style: core.Style{CornerRadius: ui.RadiusControl, Padding: core.All(4), Width: core.Pt(220), Background: core.ColorSurface, BorderWidth: 1, BorderColor: core.ColorBorder},
+			StyleFunc: func() core.Style {
+				return ui.FinOf(cx).Menu().Over(core.Style{CornerRadius: ui.RadiusControl + 2, Padding: core.All(4), Width: core.Pt(220), BorderWidth: 1})
+			},
 			Children: []core.Node{
 				core.Each(matches, func(s string) string { return s }, func(cx *core.Scope, name func() string, i func() int) core.Node {
 					item := core.View{
@@ -156,16 +253,35 @@ func richEditorDemo(cx *core.Scope) core.Node {
 				}),
 			}}
 	}}
-	editor := uirich.View{Editor: session, Ref: ref, TestID: "rich", Label: tr.DemoRichEditor(), Placeholder: tr.RichPlaceholder(), Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-		BubbleMenuPlacement: core.PlaceTop, BubbleMenuOffset: 6,
-		BubbleMenu: func() core.Node {
-			rev.Get()
-			sel := session.State().Selection
-			if _, text := sel.(*richeditor.TextSelection); !text || sel.Empty() {
-				return nil
+	textSelected := core.NewMemo(cx, func() bool {
+		rev.Get()
+		sel := session.State().Selection
+		_, text := sel.(*richeditor.TextSelection)
+		return text && !sel.Empty() && session.Editable()
+	})
+	editor := core.Dynamic(func(*core.Scope) core.Node {
+		look := k.look()
+		v := uirich.View{Editor: session, Ref: ref, TestID: "rich", Label: tr.DemoRichEditor(), Placeholder: k.placeholder.Get(), Styles: look.editor,
+			StyleFunc: func() core.Style {
+				if k.auto.Get() {
+					return core.Style{MaxHeight: core.Pt(core.Points(k.maxHeight.Get()))}
+				}
+				return core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}
+			}}
+		if k.menus.Get() {
+			v.BubbleMenuPlacement, v.BubbleMenuOffset = k.placement.Get(), core.Points(k.offset.Get())
+			v.BubbleMenu = func() core.Node {
+				if !textSelected.Get() {
+					return nil
+				}
+				return uirich.Toolbar{Label: tr.RichToolbar(), Children: []core.Node{marks(look.menuButton)}}
 			}
-			return ui.Toolbar{Label: tr.RichToolbar(), Children: marks()}
-		}}
+		}
+		if !k.linkHint.Get() {
+			v.LinkHint = func(base.LinkHint) core.Node { return nil }
+		}
+		return v
+	})
 	// On desktops a handle beside the block holding the selection drags it
 	// to another place, which the editor's drop cursor shows. It stands in
 	// the editor's margin, clear of a task's checkbox and a fold's marker.
@@ -212,7 +328,7 @@ func richEditorDemo(cx *core.Scope) core.Node {
 			},
 			Children: []core.Node{grip}}
 	}}
-	source := core.Show{When: func() bool { return mode.Get() == "markdown" }, Then: func(*core.Scope) core.Node {
+	source := core.Show{When: k.markdown.Get, Then: func(*core.Scope) core.Node {
 		md := core.Text{ContentFunc: func() string { rev.Get(); return session.Markdown() }, Style: ui.TypeCode.Merge(core.Style{Padding: core.All(12), Color: core.ColorText})}
 		md.Selectable = core.SelectableOn
 		return core.Scroll{
@@ -220,34 +336,20 @@ func richEditorDemo(cx *core.Scope) core.Node {
 			Children: []core.Node{md},
 		}
 	}}
-	status := core.Text{ContentFunc: func() string {
-		rev.Get()
-		return tr.RichCount(richeditor.Words(session.State()), richeditor.Characters(session.State(), false))
-	}, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
-	return stagePage(cx, core.VStack(
+	return core.VStack(
 		core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
 		bar,
 		core.View{Ref: box,
-			Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
-			Children: []core.Node{editor}},
-		// Without a height it grows with its text, up to its MaxHeight.
-		core.VStack(
-			core.Style{FlexShrink: core.NoShrink, CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
-			uirich.View{Editor: reply, TestID: "rich-reply", Label: tr.RichPlaceholder(), Placeholder: tr.RichPlaceholder(), Style: core.Style{MaxHeight: core.Pt(120)}},
-		),
-		mentions,
-		handle,
-		source,
-		core.HStack(
-			core.Style{JustifyContent: core.JustifySpaceBetween},
-			status,
-			ui.Button{Text: tr.RichMarkdown(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() {
-				if mode.GetUntracked() == "rich" {
-					mode.Set("markdown")
-				} else {
-					mode.Set("rich")
+			Style: core.Style{MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
+			StyleFunc: func() core.Style {
+				if k.auto.Get() {
+					return core.Style{FlexShrink: core.Shrink(1)}
 				}
-			}},
-		),
-	))
+				return core.Style{FlexGrow: 1}
+			},
+			Children: []core.Node{editor}},
+		mentions,
+		core.Show{When: k.editable.Get, Then: func(*core.Scope) core.Node { return handle }},
+		source,
+	)
 }
