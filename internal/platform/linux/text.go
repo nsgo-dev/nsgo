@@ -23,7 +23,6 @@ const (
 	pangoDirectionRTL     = 1
 	pangoDirectionNeutral = 6
 
-	pangoWrapWord     = 0
 	pangoWrapChar     = 1
 	pangoWrapWordChar = 2
 
@@ -490,10 +489,9 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 	// Pango starts each paragraph's first line in by it, except when
 	// centered, as Pango documents.
 	pangoLayoutSetIndent(l, int32(math.Round(float64(s.style.Indent)*pangoScale)))
-	if s.maxLines != 1 && hasKeepAll(s) {
+	if s.maxLines != 1 {
+		// A word wider than the box breaks between its characters.
 		pangoLayoutSetWrap(l, pangoWrapWordChar)
-	} else if s.maxLines > 1 {
-		pangoLayoutSetWrap(l, pangoWrapWord)
 	}
 	if s.maxLines > 0 && !(drawn && s.ellipsize == driver.EllipsizeClip) {
 		mode := int32(pangoEllipsizeEnd)
@@ -539,6 +537,7 @@ func (s *textSource) pangoWidth(width driver.Points, drawn bool) int32 {
 // placeholderLen is the length in bytes of an attachment's placeholder.
 var placeholderLen = len(string(driver.AttachmentRune))
 
+// hasKeepAll reports whether some of s is in a language whose words keep whole, which textReflow leaves to Pango.
 func hasKeepAll(s *textSource) bool {
 	if driver.KeepAllWords(s.style.Font.Language) {
 		return true
@@ -1129,6 +1128,11 @@ func (p *preparedText) placeRuns(l *textLayout) {
 			widthUnits += src[i].geometry.width
 		}
 		basePt := float32(fromPango(baseline))
+		if drawsNothing(src) {
+			// A tab, whose advance GSK drops with its empty glyph: what
+			// follows is a run of its own, placed past it.
+			continue
+		}
 		// Pango splits CJK text into one run per character: coalesce
 		// contiguous runs sharing font, color and baseline into one
 		// GskTextNode.
@@ -1167,6 +1171,11 @@ func (p *preparedText) placeRuns(l *textLayout) {
 		})
 	}
 	l.runsBuilt = true
+}
+
+// drawsNothing reports whether glyphs are all Pango's empty glyph, as a tab's is.
+func drawsNothing(glyphs []pangoGlyphInfo) bool {
+	return !slices.ContainsFunc(glyphs, func(g pangoGlyphInfo) bool { return g.glyph != pangoGlyphEmpty })
 }
 
 // HitTest implements driver.TextHitTester.
