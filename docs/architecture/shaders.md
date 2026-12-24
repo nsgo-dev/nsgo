@@ -26,6 +26,8 @@ The WGSL front end is NSGo's own, not naga: a lexer, a parser and a checker that
 
 The IR gained what WGSL needs and Kage does not name: `Privates` / `PrivateVariable`, `PtrFunction` / `PtrPrivate`, non-square matrix types (`Mat2x3` through `Mat4x3`) and constructors, the `AccelerationStructure` and `RayQuery` handles, `determinant`, `trunc`, `roundEven`, `sinh`, `cosh`, `tanh` and the float bitcasts, which the writers map to their languages (MSL's `as_type` through overloads in its prelude).
 
+The MSL writer runs the body of a loop that continues and holds another loop that continues in a loop of one pass, which its `continue` leaves and its `break` leaves with a flag set, so only the innermost of such loops keep `continue` (`internal/shaderir/msl/loop.go`): Metal's compiler for AMD GPUs otherwise ends the outer loop the first time the inner one ends, which Apple GPUs and the other languages' compilers do not ([#5650](https://github.com/nsgo-dev/nsgo/issues/5650)).
+
 ## Uniforms
 
 The core flattens `Uniforms` and `UniformsFunc` into lanes in declaration order (a vector's components, a matrix's columns, an array's elements), as `driver.Shader.Lanes`; each backend maps lane `i` to its buffer layout with `UniformLanes` and writes it with `shaderir.PutLanes`. Before them come the bridge's lanes, which platforms set: the surface's size in points, its scale and each texture's size. A WGSL program's first own lanes are its built-ins (`driver.ShaderBuiltinLanes`): the time, the progress and the overflow.

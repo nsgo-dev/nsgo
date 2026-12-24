@@ -154,6 +154,8 @@ type pipeWriter struct {
 	wgHelpers          map[int]bool
 	// rayQuery is whether the program binds an acceleration structure or casts rays.
 	rayQuery bool
+	// loops are the loops being written.
+	loops loops
 }
 
 func (w *pipeWriter) resolveArrayLength(e shaderir.Expr) (bindingIdx, baseOffset, elemStride int, ok bool) {
@@ -1145,28 +1147,30 @@ func (w *pipeWriter) emitBlock(top, b *shaderir.Block, level int, stage string, 
 		case shaderir.For:
 			if s.IsForeverLoop() {
 				lines = append(lines, indent+"for (;;) {")
-				lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage, fn)...)
-				lines = append(lines, indent+"}")
-				break
-			}
-			v := w.localName(stage, s.ForVarIndex)
-			var initStr, endStr string
-			if len(s.Exprs) >= 2 {
-				initStr = w.emitExpr(s.Exprs[0], env)
-				endStr = w.emitExpr(s.Exprs[1], env)
 			} else {
-				initStr = constLit(s.ForInit, s.ForVarType.Main == shaderir.Uint)
-				endStr = constLit(s.ForEnd, s.ForVarType.Main == shaderir.Uint)
+				v := w.localName(stage, s.ForVarIndex)
+				var initStr, endStr string
+				if len(s.Exprs) >= 2 {
+					initStr = w.emitExpr(s.Exprs[0], env)
+					endStr = w.emitExpr(s.Exprs[1], env)
+				} else {
+					initStr = constLit(s.ForInit, s.ForVarType.Main == shaderir.Uint)
+					endStr = constLit(s.ForEnd, s.ForVarType.Main == shaderir.Uint)
+				}
+				deltaStr := constLit(s.ForDelta, s.ForVarType.Main == shaderir.Uint)
+				lines = append(lines, fmt.Sprintf("%sfor (%s = %s; %s %s %s; %s += %s) {",
+					indent, w.declVar(s.ForVarType, v), initStr, v, opString(s.ForOp), endStr, v, deltaStr))
 			}
-			deltaStr := constLit(s.ForDelta, s.ForVarType.Main == shaderir.Uint)
-			lines = append(lines, fmt.Sprintf("%sfor (%s = %s; %s %s %s; %s += %s) {",
-				indent, w.declVar(s.ForVarType, v), initStr, v, opString(s.ForOp), endStr, v, deltaStr))
-			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1, stage, fn)...)
+			head, tail, deeper := w.loops.enter(s.Blocks[0], indent+"\t")
+			lines = append(lines, head...)
+			lines = append(lines, w.emitBlock(top, s.Blocks[0], level+1+deeper, stage, fn)...)
+			lines = append(lines, tail...)
+			w.loops.leave()
 			lines = append(lines, indent+"}")
 		case shaderir.Continue:
-			lines = append(lines, indent+"continue;")
+			lines = append(lines, w.loops.continueLines(indent)...)
 		case shaderir.Break:
-			lines = append(lines, indent+"break;")
+			lines = append(lines, w.loops.breakLines(indent)...)
 		case shaderir.Return:
 			if stage == "vertex" {
 				lines = append(lines, indent+"return __out;")

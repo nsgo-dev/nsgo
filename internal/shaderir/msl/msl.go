@@ -44,6 +44,9 @@ type compileContext struct {
 	// library is set for a fragment library (Fragment), whose functions take no front_facing:
 	// MyGo's renderers draw only front faces.
 	library bool
+
+	// loops are the loops being written.
+	loops loops
 }
 
 func (c *compileContext) isVertexFunc(index int) bool {
@@ -473,6 +476,14 @@ func (c *compileContext) initVariable(p *shaderir.Program, topBlock, block *shad
 	return lines
 }
 
+// loopBody writes body, the body of a loop whose header is at level and indented by idt.
+func (c *compileContext) loopBody(p *shaderir.Program, topBlock, body *shaderir.Block, level int, idt string) []string {
+	head, tail, deeper := c.loops.enter(body, idt+"\t")
+	lines := append(head, c.block(p, topBlock, body, level+1+deeper)...)
+	c.loops.leave()
+	return append(lines, tail...)
+}
+
 func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Block, level int) []string {
 	if block == nil {
 		return nil
@@ -616,7 +627,7 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 		case shaderir.For:
 			if s.IsForeverLoop() {
 				lines = append(lines, fmt.Sprintf("%sfor (;;) {", idt))
-				lines = append(lines, c.block(p, topBlock, s.Blocks[0], level+1)...)
+				lines = append(lines, c.loopBody(p, topBlock, s.Blocks[0], level, idt)...)
 				lines = append(lines, fmt.Sprintf("%s}", idt))
 				break
 			}
@@ -655,12 +666,12 @@ func (c *compileContext) block(p *shaderir.Program, topBlock, block *shaderir.Bl
 			}
 			ts := typeString(&t, false)
 			lines = append(lines, fmt.Sprintf("%sfor (%s %s = %s; %s %s %s; %s) {", idt, ts, v, init, v, op, end, delta))
-			lines = append(lines, c.block(p, topBlock, s.Blocks[0], level+1)...)
+			lines = append(lines, c.loopBody(p, topBlock, s.Blocks[0], level, idt)...)
 			lines = append(lines, fmt.Sprintf("%s}", idt))
 		case shaderir.Continue:
-			lines = append(lines, idt+"continue;")
+			lines = append(lines, c.loops.continueLines(idt)...)
 		case shaderir.Break:
-			lines = append(lines, idt+"break;")
+			lines = append(lines, c.loops.breakLines(idt)...)
 		case shaderir.Return:
 			switch {
 			case topBlock == p.VertexFunc.Block:
