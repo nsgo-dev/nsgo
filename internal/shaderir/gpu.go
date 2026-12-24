@@ -179,6 +179,16 @@ func (p *Program) IsPipeline() bool {
 	return len(p.Bindings) > 0 || len(p.Workgroups) > 0 || len(p.AttributeMeta) > 0 || len(p.VaryingMeta) > 0 || len(p.FragmentOutputs) > 0 || p.FragmentVoid || p.VertexEntry != "" || p.FragmentEntry != "" || p.ComputeEntry != "" || p.ComputeFunc.Block != nil
 }
 
+// FragDepthOutput returns the index in FragmentOutputs of the fragment's @builtin(frag_depth) output, which replaces the rasterized depth, or -1 when the fragment writes no depth.
+func (p *Program) FragDepthOutput() int {
+	for i, m := range p.FragmentOutputMeta {
+		if m.Builtin == BuiltinFragDepth {
+			return i
+		}
+	}
+	return -1
+}
+
 // UsesRayQuery reports whether p binds an acceleration structure, holds a ray_query/acceleration_structure value, or calls a ray query built-in.
 func (p *Program) UsesRayQuery() bool {
 	for _, b := range p.Bindings {

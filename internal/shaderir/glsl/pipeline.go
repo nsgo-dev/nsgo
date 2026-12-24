@@ -324,6 +324,10 @@ func CompilePipelineWithOptions(p *shaderir.Program, version GLSLVersion, opts P
 			if !p.FragmentVoid {
 				if len(p.FragmentOutputs) > 0 {
 					for i, ot := range p.FragmentOutputs {
+						if i == p.FragDepthOutput() {
+							// The depth is GLSL's own gl_FragDepth, declared by the language.
+							continue
+						}
 						loc := uint32(i)
 						if i < len(p.FragmentOutputMeta) {
 							loc = p.FragmentOutputMeta[i].Location
@@ -879,6 +883,8 @@ func (w *pipeWriter) localName(stage string, idx int) string {
 			return "gl_FragCoord"
 		case idx < nv+1:
 			return fmt.Sprintf("v%d", idx-1)
+		case idx-nv-1 == w.p.FragDepthOutput():
+			return "gl_FragDepth"
 		case idx < nv+1+no:
 			return fmt.Sprintf("fragColor%d", idx-nv-1)
 		}

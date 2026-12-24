@@ -553,7 +553,7 @@ func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 		plan := paramPlan{name: prm.name, pos: prm.pos, t: t}
 		if t.k == kStruct && t.st != nil {
 			for i, fld := range t.st.fields {
-				fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i)
+				fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i, false)
 				if fb.builtin == shaderir.BuiltinNone {
 					fb.irIdx = len(p.Attributes)
 					p.Attributes = append(p.Attributes, fld.t.ir())
@@ -566,7 +566,7 @@ func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 				plan.fields = append(plan.fields, fb)
 			}
 		} else {
-			fb := parseStageField(prm.name, t, prm.attrs, prm.pos, -1)
+			fb := parseStageField(prm.name, t, prm.attrs, prm.pos, -1, false)
 			if fb.builtin == shaderir.BuiltinNone {
 				fb.irIdx = len(p.Attributes)
 				p.Attributes = append(p.Attributes, t.ir())
@@ -594,7 +594,7 @@ func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 	na := len(p.Attributes)
 	if retT.k == kStruct && retT.st != nil {
 		for i, fld := range retT.st.fields {
-			fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i)
+			fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i, false)
 			if fb.builtin == shaderir.BuiltinPosition {
 				fb.isPos = true
 				fb.irIdx = na
@@ -611,7 +611,7 @@ func (c *checker) compileVertexEntry(f *fnDecl) *fnInfo {
 			outFields = append(outFields, fb)
 		}
 	} else {
-		fb := parseStageField("position", retT, f.retAttrs, f.ret.pos, -1)
+		fb := parseStageField("position", retT, f.retAttrs, f.ret.pos, -1, false)
 		if fb.builtin != shaderir.BuiltinPosition {
 			fail(f.ret.pos, "@vertex %s return value must be @builtin(position)", f.name)
 		}
@@ -749,7 +749,7 @@ func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 		plan := paramPlan{name: prm.name, pos: prm.pos, t: t}
 		if t.k == kStruct && t.st != nil {
 			for i, fld := range t.st.fields {
-				fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i)
+				fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i, false)
 				if fb.builtin == shaderir.BuiltinPosition {
 					fb.irIdx = 0
 				} else if fb.builtin == shaderir.BuiltinNone {
@@ -758,7 +758,7 @@ func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 				plan.fields = append(plan.fields, fb)
 			}
 		} else {
-			fb := parseStageField(prm.name, t, prm.attrs, prm.pos, -1)
+			fb := parseStageField(prm.name, t, prm.attrs, prm.pos, -1, false)
 			if fb.builtin == shaderir.BuiltinPosition {
 				fb.irIdx = 0
 			} else if fb.builtin == shaderir.BuiltinNone {
@@ -788,8 +788,20 @@ func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 		}
 		if retT.k == kStruct && retT.st != nil {
 			seenLoc := map[uint32]bool{}
+			seenDepth := false
 			for i, fld := range retT.st.fields {
-				fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i)
+				fb := parseStageField(fld.name, fld.t, fld.attrs, fld.pos, i, true)
+				if fb.builtin == shaderir.BuiltinFragDepth {
+					if seenDepth {
+						fail(fld.pos, "@fragment %s output declares @builtin(frag_depth) twice", f.name)
+					}
+					seenDepth = true
+					fb.irIdx = nv + 1 + len(p.FragmentOutputs)
+					p.FragmentOutputs = append(p.FragmentOutputs, fld.t.ir())
+					p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{Name: fld.name, Builtin: shaderir.BuiltinFragDepth})
+					outFields = append(outFields, fb)
+					continue
+				}
 				if fb.builtin != shaderir.BuiltinNone {
 					fail(fld.pos, "@fragment %s output builtin @builtin(%s) is not supported yet", f.name, fb.builtin)
 				}
@@ -808,9 +820,15 @@ func (c *checker) compileFragmentEntry(f *fnDecl) *fnInfo {
 				})
 				outFields = append(outFields, fb)
 			}
-			if len(outFields) == 0 {
-				fail(f.ret.pos, "@fragment %s output struct must have at least one @location(N) color member", f.name)
+		} else if _, ok := attrString(f.retAttrs, "builtin"); ok {
+			fb := parseStageField("depth", retT, f.retAttrs, f.ret.pos, -1, true)
+			if fb.builtin != shaderir.BuiltinFragDepth {
+				fail(f.ret.pos, "@fragment %s output builtin @builtin(%s) is not supported yet", f.name, fb.builtin)
 			}
+			fb.irIdx = nv + 1
+			p.FragmentOutputs = append(p.FragmentOutputs, retT.ir())
+			p.FragmentOutputMeta = append(p.FragmentOutputMeta, shaderir.StageIO{Name: "depth", Builtin: shaderir.BuiltinFragDepth})
+			outFields = append(outFields, fb)
 		} else {
 			if !isFragColorType(retT) {
 				fail(f.ret.pos, "@fragment %s must return a color scalar or vector, not %s", f.name, retT)
@@ -1627,7 +1645,8 @@ func attrString(attrs []attr, name string) (string, bool) {
 	return "", false
 }
 
-func parseStageField(name string, t ty, attrs []attr, pos int, fieldIdx int) stageFieldBinding {
+// parseStageField reads a stage input or output's built-in or location, fragOut telling whether it is a fragment output, the only place frag_depth may appear.
+func parseStageField(name string, t ty, attrs []attr, pos int, fieldIdx int, fragOut bool) stageFieldBinding {
 	if containsAtomic(t) {
 		fail(pos, "stage input/output %s cannot contain atomic types", name)
 	}
@@ -1655,6 +1674,9 @@ func parseStageField(name string, t ty, attrs []attr, pos int, fieldIdx int) sta
 			}
 			fb.builtin = shaderir.BuiltinFrontFacing
 		case "frag_depth":
+			if !fragOut {
+				fail(pos, "%s: @builtin(frag_depth) is only a @fragment output", name)
+			}
 			if t.k != kF32 {
 				fail(pos, "@builtin(frag_depth) must have type f32, not %s", t)
 			}

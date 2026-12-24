@@ -139,13 +139,16 @@ type softProgram struct {
 	derivatives bool
 	// implicitLOD reports whether the program calls textureSample or textureSampleBias, which shade 2x2 quads when a bound texture has mipmaps or a sampler has distinct min/mag filters.
 	implicitLOD bool
+	// fragDepth is the index in FragmentOutputs of the fragment's @builtin(frag_depth) output, whose value the depth test and the depth buffer take instead of the rasterized depth, or -1.
+	fragDepth int
 }
 
 func newSoftProgram(p *shaderir.Program) *softProgram {
-	sp := &softProgram{floats: map[constant.Value]float32{}}
+	sp := &softProgram{floats: map[constant.Value]float32{}, fragDepth: -1}
 	if p == nil {
 		return sp
 	}
+	sp.fragDepth = p.FragDepthOutput()
 	sp.hasWorkgroups = len(p.Workgroups) > 0
 	maxIdx := -1
 	for i := range p.Funcs {
@@ -2753,12 +2756,14 @@ func (c *softDrawCtx) runVertexInto(out *shadedVertex, attrs []irVal, vertID, in
 
 const maxSoftColorAttachments = 4
 
-func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontFacing bool) ([maxSoftColorAttachments][4]float32, bool) {
+// runFragment shades one fragment, returning its colors by location, its depth (fragCoord's rasterized depth unless the shader writes @builtin(frag_depth)) and whether it was discarded.
+func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontFacing bool) ([maxSoftColorAttachments][4]float32, float32, bool) {
 	var outs [maxSoftColorAttachments][4]float32
+	depth := fragCoord[2]
 	p := c.prog
 	if p.FragmentFunc.Block == nil {
 		outs[0] = [4]float32{1, 1, 1, 1}
-		return outs, false
+		return outs, depth, false
 	}
 	nv := len(p.Varyings)
 	no := len(p.FragmentOutputs)
@@ -2780,16 +2785,25 @@ func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontF
 	vm.initLocals(p.FragmentFunc.Block, nv+1+no, -1)
 	vm.execBlock(p.FragmentFunc.Block)
 	if vm.discarded {
-		return outs, true
+		return outs, depth, true
 	}
 	if p.FragmentVoid {
-		return outs, false
+		return outs, depth, false
 	}
 	if no == 0 {
 		outs[0] = [4]float32{vm.retVal.f[0], vm.retVal.f[1], vm.retVal.f[2], vm.retVal.f[3]}
-		return outs, false
+		return outs, depth, false
+	}
+	fragDepth := -1
+	if c.sp != nil {
+		fragDepth = c.sp.fragDepth
 	}
 	for i := range no {
+		if i == fragDepth {
+			// The written depth is clamped to the viewport's depth range, as WebGPU clamps frag_depth.
+			depth = clampRange(locals[nv+1+i].f[0], min(c.vpMinD, c.vpMaxD), max(c.vpMinD, c.vpMaxD))
+			continue
+		}
 		loc := uint32(i)
 		if i < len(p.FragmentOutputMeta) {
 			loc = p.FragmentOutputMeta[i].Location
@@ -2802,7 +2816,7 @@ func (c *softDrawCtx) runFragment(fragCoord [4]float32, varyings []irVal, frontF
 			}
 		}
 	}
-	return outs, false
+	return outs, depth, false
 }
 
 const (
@@ -3205,6 +3219,15 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 
 	// A depth-only pass (no color targets) with no fragment shader skips shading entirely, as shadow-map passes do.
 	skipFragment := len(c.colorTargets) == 0 && c.prog.FragmentFunc.Block == nil
+	// A fragment that writes @builtin(frag_depth) replaces the rasterized depth of every sample it covers, so its depth test waits until it is shaded, as a GPU turns off early depth tests for it.
+	writesDepth := c.sp != nil && c.sp.fragDepth >= 0
+	setDepth := func(sampleCovered *[4]bool, sampleDepth *[4]float32, depth float32) {
+		for s := range sampleCount {
+			if sampleCovered[s] {
+				sampleDepth[s] = depth
+			}
+		}
+	}
 
 	// cover tests pixel (px, py)'s samples against the viewport and the triangle, recording which it covers and their depths, and returns how many it covers and the sum of their positions.
 	cover := func(px, py int, sampleCovered *[4]bool, sampleDepth *[4]float32) (coveredCount int, centX, centY float32) {
@@ -3236,7 +3259,7 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 
 	// depthRejects reports whether every covered sample of the pixel fails the depth test. Without stencil side effects, such a pixel needs no shading.
 	depthRejects := func(pixIdx int, sampleCovered *[4]bool, sampleDepth *[4]float32) bool {
-		if !hasDepthTest || hasStencilTest {
+		if !hasDepthTest || hasStencilTest || writesDepth {
 			return false
 		}
 		for s := range sampleCount {
@@ -3450,6 +3473,9 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 				q.shade()
 				for i := range live {
 					if l := &q.lanes[i]; live[i] && !l.discarded {
+						if writesDepth {
+							setDepth(&sampleCovered[i], &sampleDepth[i], l.depth)
+						}
 						write((qy+(i>>1))*c.targetW+qx+(i&1), &sampleCovered[i], &sampleDepth[i], &l.outs)
 					}
 				}
@@ -3477,11 +3503,14 @@ func (c *softDrawCtx) rasterClippedTriangle(v0, v1, v2 shadedVertex) {
 			if !skipFragment {
 				fx, fy, w0, w1, w2, depth := shadeAt(px, py, coveredCount, centX, centY)
 				invSum := interpolate(interpVaryings, w0, w1, w2, false)
-				outs, discarded := c.runFragment([4]float32{fx, fy, depth, invSum}, interpVaryings, frontFacing)
+				outs, fragDepth, discarded := c.runFragment([4]float32{fx, fy, depth, invSum}, interpVaryings, frontFacing)
 				if discarded {
 					continue
 				}
 				fragOuts = outs
+				if writesDepth {
+					setDepth(&sampleCovered, &sampleDepth, fragDepth)
+				}
 			}
 			write(pixIdx, &sampleCovered, &sampleDepth, &fragOuts)
 		}

@@ -697,7 +697,12 @@ func (w *pipeWriter) emitFragment(entry string) []string {
 	}
 	if len(w.p.FragmentOutputs) > 0 {
 		lines = append(lines, "struct FragOut {")
+		depth := w.p.FragDepthOutput()
 		for i, ot := range w.p.FragmentOutputs {
+			if i == depth {
+				lines = append(lines, fmt.Sprintf("\t%s [[depth(any)]];", w.declVar(ot, fmt.Sprintf("c%d", i))))
+				continue
+			}
 			loc := uint32(i)
 			if i < len(w.p.FragmentOutputMeta) {
 				loc = w.p.FragmentOutputMeta[i].Location

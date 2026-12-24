@@ -316,7 +316,12 @@ func (w *writer) emitFragment() []string {
 	}
 	if len(w.p.FragmentOutputs) > 0 {
 		lines = append(lines, "struct FragOut {")
+		depth := w.p.FragDepthOutput()
 		for i, ot := range w.p.FragmentOutputs {
+			if i == depth {
+				lines = append(lines, fmt.Sprintf("\t@builtin(frag_depth) c%d: %s,", i, w.typeStr(ot)))
+				continue
+			}
 			loc := uint32(i)
 			if i < len(w.p.FragmentOutputMeta) {
 				loc = w.p.FragmentOutputMeta[i].Location
