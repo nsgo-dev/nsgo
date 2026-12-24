@@ -43,14 +43,16 @@ func viewPassContainsCallback(widget uintptr, x, y float64) int32 {
 }
 
 // setViewPass makes v's widget an NsgoPassView when pass, or NsgoView
-// otherwise (syncPickTarget). The old
-// widget's children move to the new one in order, and GTK allocates it
-// and places its children again on the next frame. The caller syncs
-// whether it can be a target.
+// otherwise (syncPickTarget). The caller syncs whether it can be a target.
 func (w *window) setViewPass(v *view, pass bool) {
 	if v == nil || v.widget == 0 || v.passWidget == pass {
 		return
 	}
+	w.remakeWidget(v, pass)
+}
+
+// remakeWidget gives v a new widget, for what GTK fixes as it makes one: its type and its accessible role. The old widget's children move to the new one in order, and GTK allocates it and places its children again on the next frame.
+func (w *window) remakeWidget(v *view, pass bool) {
 	var savedFocus uintptr
 	if w.win != 0 || w.surface != 0 {
 		savedFocus = w.focusedWidgetIn(v)
@@ -68,10 +70,11 @@ func (w *window) setViewPass(v *view, pass bool) {
 		gObjectUnref(c)
 	}
 	gtkWidgetSetChildVisible(nw, boolInt(!v.viewStyle().Hidden))
+	// Forgotten first, so that v keeps the keyboard focus as the old widget loses it.
+	forgetWidget(old)
 	if parent != 0 {
 		w.unparentWidget(old)
 	}
-	forgetWidget(old)
 	gObjectUnref(old)
 	v.widget = nw
 	v.allocated = false
@@ -88,7 +91,12 @@ func (w *window) setViewPass(v *view, pass bool) {
 	w.syncFocusable(nil)
 	if w.focus == v && v.entry != 0 {
 		w.focusEntry(v)
-	} else if savedFocus != 0 && savedFocus != old {
+	} else if savedFocus == old {
+		// Unknown to GTK's focus reports meanwhile, as v had the focus all along.
+		forgetWidget(nw)
+		w.restoreFocusWidget(nw)
+		setWidget(nw, widgetRef{w: w, v: v})
+	} else if savedFocus != 0 {
 		w.restoreFocusWidget(savedFocus)
 	}
 	gtkWidgetQueueDraw(nw)

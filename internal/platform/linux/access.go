@@ -21,7 +21,8 @@ import (
 //
 // GTK keeps a widget's role from its construction, so the views of a
 // batch get theirs as they are made, from the props and events the batch
-// carries (prepareRoles). A canvas's named parts are accessible children:
+// carries (prepareRoles), and a view whose role changes later gets a new
+// widget (syncRoles). A canvas's named parts are accessible children:
 // empty labels of their role at their bounds, which take no pointer.
 // Live regions and ItemAnnounce are announcements
 // (gtk_accessible_announce). GTK has no custom actions, nor grouping.
@@ -315,6 +316,51 @@ func (w *window) prepareRoles(b *driver.MountBatch) {
 			w.roles[id] = enumValue("role", nick)
 		}
 	}
+}
+
+// syncRoles gives the views b changed new widgets where their role changed, and returns them by ID. Editors and hosted content keep theirs, which cannot change parents undisturbed.
+func (w *window) syncRoles(b *driver.MountBatch) map[driver.NodeID]bool {
+	var replaced map[driver.NodeID]bool
+	for i := range b.Items {
+		it := &b.Items[i]
+		if it.Kind != driver.ItemViewProps && it.Kind != driver.ItemEvents {
+			continue
+		}
+		v := w.view(it.ID)
+		if v == nil || v.deleted || v.widget == 0 {
+			continue
+		}
+		switch v.kind {
+		case driver.KindView, driver.KindText, driver.KindScroll, driver.KindImage, driver.KindCanvas, driver.KindModal:
+		default:
+			continue
+		}
+		role := int32(-1)
+		if nick := roleNick(v.kind, v.viewProps(), pressable(v.events)); nick != "generic" {
+			role = enumValue("role", nick)
+		}
+		if role == v.role {
+			continue
+		}
+		v.role, v.roleSet = role, true
+		w.remakeWidget(v, v.passWidget)
+		w.syncPickTarget(v)
+		w.updateAccess(v)
+		if replaced == nil {
+			replaced = map[driver.NodeID]bool{}
+		}
+		replaced[v.id] = true
+	}
+	return replaced
+}
+
+// refersTo reports whether v's accessible relations name a view of ids.
+func (v *view) refersTo(ids map[driver.NodeID]bool) bool {
+	p := v.viewProps()
+	in := func(l *[]driver.NodeID) bool {
+		return l != nil && slices.ContainsFunc(*l, func(id driver.NodeID) bool { return ids[id] })
+	}
+	return ids[p.ActiveDescendant] || in(p.LabelledBy) || in(p.Controls)
 }
 
 // newAccessibleWidget makes an instance of t with role, unless it is -1.

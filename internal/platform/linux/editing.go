@@ -302,6 +302,8 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		text := w.editorText(v)
 		focused := w.focus == v
 		w.dropEditor(v)
+		// Loaded first: a GtkText keeps the letter spacing it was made with.
+		w.styleEntry(v)
 		w.makeEditor(v, in.Multiline)
 		w.setText(v, text)
 		if focused {

@@ -2400,7 +2400,8 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 			v.scroll = it.Scroll()
 			if v.scrollConfig().VirtualTotal != oldCfg.VirtualTotal || v.scrollConfig().VirtualOrigin != oldCfg.VirtualOrigin ||
-				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge {
+				v.scrollConfig().Behavior.FadingEdge != oldCfg.Behavior.FadingEdge ||
+				!slices.EqualFunc(v.scrollConfig().Edges[:], oldCfg.Edges[:], func(a, b driver.ScrollEdge) bool { return a.Equal(&b) }) {
 				w.changed(v)
 			}
 			w.configureScrollZoom(v, oldCfg)
@@ -2554,6 +2555,13 @@ func (w *window) apply(b *driver.MountBatch) {
 				}
 			}
 			if stale {
+				labels = append(labels, v)
+			}
+		}
+	}
+	if replaced := w.syncRoles(b); len(replaced) > 0 {
+		for _, v := range w.views {
+			if v != nil && !v.deleted && v.refersTo(replaced) {
 				labels = append(labels, v)
 			}
 		}
