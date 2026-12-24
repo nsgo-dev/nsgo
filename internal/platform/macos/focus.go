@@ -98,7 +98,7 @@ func activates(event objc.ID) bool {
 
 // focusable reports whether v may take the keyboard focus.
 func (v *view) focusable() bool {
-	return v.kind != driver.KindInput && v.viewProps().FocusStop(v.events) && v.inFocusScope()
+	return v.kind != driver.KindInput && v.viewProps().FocusStop(v.events) && !v.isDisabledInTree() && v.inFocusScope()
 }
 
 func (v *view) inFocusScope() bool {
@@ -155,7 +155,7 @@ func (v *view) isDisabledInTree() bool {
 
 func (v *view) isTabStop() bool {
 	if v.input != nil {
-		return !v.viewProps().Disabled && !v.input.fs.Config.Disabled && !v.input.fs.Config.Readonly && v.inFocusScope()
+		return !v.input.fs.Config.Disabled && !v.isDisabledInTree() && v.inFocusScope()
 	}
 	return v.focusable()
 }
@@ -243,7 +243,7 @@ func (s *surface) tabInFocusScope(current *view, backward bool) bool {
 			next = (i + 1) % len(stops)
 		}
 	}
-	stops[next].focus()
+	stops[next].tabTo()
 	return true
 }
 
@@ -394,13 +394,13 @@ func (s *surface) tab(from objc.ID, backward bool) bool {
 		}
 		if v := views[next]; v != nil && v.surface == s {
 			if v.input != nil {
-				if next != v.input.field || v.isDisabledInTree() || !v.isTabStop() {
+				if next != v.input.field || !v.isTabStop() {
 					continue
 				}
-				v.focus()
+				v.tabTo()
 				return true
 			}
-			if next != v.native || v.isDisabledInTree() || !v.focusable() {
+			if next != v.native || !v.focusable() {
 				continue
 			}
 			v.focus()
@@ -444,7 +444,7 @@ func (v *view) focus() {
 		return
 	}
 	if v.input != nil {
-		if !v.viewProps().Disabled && !v.input.fs.Config.Disabled {
+		if !v.input.fs.Config.Disabled && !v.isDisabledInTree() {
 			v.input.focus()
 		}
 		return
@@ -470,6 +470,16 @@ func (v *view) focus() {
 	w.Send(selMakeFirstResponer, v.native)
 }
 
+// tabTo focuses v as Tab reaches it, which selects a single-line field's whole text, as in any AppKit window, unless a selection set before waits for the focus.
+func (v *view) tabTo() {
+	in := v.input
+	all := in != nil && !in.multiline && in.pendingSelection == nil
+	v.focus()
+	if all && in.editor() != 0 {
+		in.selectRange(driver.TextRange{End: int(objc.Send[uint](in.editor().Send(selString), selLength))})
+	}
+}
+
 // blur takes focus only from this view, leaving another responder alone.
 func (v *view) blur() {
 	if v.input != nil {
@@ -480,6 +490,14 @@ func (v *view) blur() {
 			// The keyboard focus goes back to the window.
 			p.focused = false
 		}
+	}
+}
+
+// blurWithin takes the focus from v and from the views and inputs in it, as it is disabled.
+func (v *view) blurWithin() {
+	v.unfocusLeavingInputs()
+	if f := views[v.surface.firstResponder()]; f != nil && f.surface == v.surface && f.input == nil && f.isLogicalDescendantOf(v) {
+		f.blur()
 	}
 }
 
@@ -617,6 +635,9 @@ func (s *surface) modalGone(v *view) {
 	}
 	if back.Send(selWindow) != s.window || !objc.Send[bool](back, sel("acceptsFirstResponder")) {
 		return
+	}
+	if b := views[back]; b != nil && b.isDisabledInTree() {
+		return // disabled while the modal covered it
 	}
 	s.makeFirstResponder(back)
 	// A field comes back with the caret at the end, its text unselected.

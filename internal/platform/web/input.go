@@ -109,6 +109,9 @@ func (s *surface) setFieldElement(v *view, tag string) {
 	in.scrollReported = false
 	el.Set("value", value)
 	v.inner = el
+	if v.tabOff {
+		setAttr(el, "tabindex", "-1")
+	}
 	setAttr(el, "id", v.accessPrefix+strconv.FormatUint(uint64(v.id), 10))
 	// Keep the field beneath any overlay children such as a Scrollbar host.
 	v.el.Call("insertBefore", el, v.el.Get("firstChild"))

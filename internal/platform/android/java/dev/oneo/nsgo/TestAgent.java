@@ -1116,7 +1116,7 @@ final class TestAgent {
                 return;
             }
             if ((meta & KeyEvent.META_CTRL_ON) != 0 && a.dispatchKeyShortcutEvent(down)) return;
-            a.dispatchKeyEvent(down);
+            if (!a.dispatchKeyEvent(down)) view.searchFocus(down);
             a.dispatchKeyEvent(up);
         } finally {
             view.inputGate.leaveScripted();

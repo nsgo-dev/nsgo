@@ -286,6 +286,7 @@ type perfFocusNode struct {
 
 func (n *perfFocusNode) focusKind() driver.ViewKind      { return n.kind }
 func (n *perfFocusNode) focusHidden() bool               { return n.hidden }
+func (n *perfFocusNode) focusDisabled() bool             { return false }
 func (n *perfFocusNode) focusDeleted() bool              { return n.deleted }
 func (n *perfFocusNode) focusChildren() []*perfFocusNode { return n.children }
 func (n *perfFocusNode) focusStopSelf() bool             { return n.stopSelf }

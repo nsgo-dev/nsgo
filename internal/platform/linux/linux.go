@@ -2353,7 +2353,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			inputRegionDirty = true
 		case driver.ItemViewProps:
 			if it.ViewProps != nil {
-				oldStop := v.focusStopSelf()
+				oldStop, oldDisabled := v.focusStopSelf(), v.viewProps().Disabled
 				oldPE := v.viewProps().PointerEvents
 				oldDrag := v.viewProps().WindowDrag
 				oldSel := v.viewProps().Selectable
@@ -2382,7 +2382,9 @@ func (w *window) apply(b *driver.MountBatch) {
 					pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 				}
 				w.accessChanged(v)
-				if v.focusStopSelf() != oldStop {
+				if v.viewProps().Disabled != oldDisabled {
+					focusSubtrees = append(focusSubtrees, v)
+				} else if v.focusStopSelf() != oldStop {
 					focusSingles = append(focusSingles, v)
 				}
 				if v.viewProps().Selectable != oldSel || v.viewProps().SelectionArea != oldArea {

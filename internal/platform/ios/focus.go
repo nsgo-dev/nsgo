@@ -201,7 +201,7 @@ func (v *view) beginPress() {
 // focusable reports whether v may take the focus.
 func (v *view) focusable() bool {
 	if v.native == 0 || !v.viewProps().FocusStop(v.events) ||
-		v.kind == driver.KindInput || v.native.Send(sel("window")) == 0 || hiddenWithin(v.native) {
+		v.kind == driver.KindInput || v.native.Send(sel("window")) == 0 || hiddenWithin(v.native) || v.inDisabledView() {
 		return false
 	}
 	capture := v.surface.topmostCapture()
@@ -209,6 +209,19 @@ func (v *view) focusable() bool {
 	top := v.surface.topModal()
 	inModal := top != nil && objc.Send[bool](v.native, sel("isDescendantOfView:"), top.native)
 	return tvFocusAllowed(inCapture, capture != nil, inModal, top != nil, top != nil && v.above(top))
+}
+
+// inDisabledView reports whether a view around v is disabled.
+func (v *view) inDisabledView() bool {
+	if v.native == 0 {
+		return false
+	}
+	for n := v.native.Send(selSuperview); n != 0 && n != v.surface.native; n = n.Send(selSuperview) {
+		if o := views[n]; o != nil && o.viewProps().Disabled {
+			return true
+		}
+	}
+	return false
 }
 
 // above reports whether v shows above modal m though it is not in it, as a sheet the page opens over a dialog does: where their native views' paths to the root part, v's branch comes after m's.

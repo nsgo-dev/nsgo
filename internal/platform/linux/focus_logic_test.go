@@ -27,6 +27,7 @@ func (n *fakeFocusNode) focusKind() driver.ViewKind      { return n.kind }
 func (n *fakeFocusNode) focusHidden() bool               { return n.hidden }
 func (n *fakeFocusNode) focusDeleted() bool              { return n.deleted }
 func (n *fakeFocusNode) focusChildren() []*fakeFocusNode { return n.children }
+func (n *fakeFocusNode) focusDisabled() bool             { return n.props.Disabled }
 func (n *fakeFocusNode) focusParent() *fakeFocusNode     { return n.parent }
 func (n *fakeFocusNode) focusIsScope() bool              { return n.props.FocusScope }
 func (n *fakeFocusNode) focusStopSelf() bool {

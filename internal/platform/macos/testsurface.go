@@ -787,6 +787,9 @@ func (t *testSurface) modifier(code uint16, flags uint) {
 
 // key sends a key event of kind, evKeyDown or evKeyUp, with chars, ignoring is what it types without modifiers, and repeat set for a down that is the auto-repeat of a key held. A background window receives its keys directly: the filter reports its down or up, and the responder then hears it.
 func (t *testSurface) key(kind uint, code uint16, flags uint, chars, ignoring string, repeat bool) {
+	if code == 48 && flags&flagShift != 0 {
+		chars, ignoring = "\x19", "\x19" // Shift+Tab types a back-tab, by which AppKit's key bindings tell it from Tab
+	}
 	onMainSync(func() {
 		if t.s.closed {
 			// What it did closed the window, as a key or a press on Close does: its next event has nowhere to go.

@@ -12,6 +12,7 @@ type focusTreeNode[N any] interface {
 	comparable
 	focusKind() driver.ViewKind
 	focusHidden() bool
+	focusDisabled() bool
 	focusDeleted() bool
 	focusChildren() []N
 	focusStopSelf() bool
@@ -111,22 +112,23 @@ func syncFocusTree[N focusTreeNode[N]](root N, set func(v N, viewWidget, editorW
 }
 
 // syncFocusSubtree walks the subtree rooted at v, given whether an ancestor
-// entered scope or is above it and whether an ancestor is hidden, calling set
-// on each live node. It reports whether the subtree holds scope: what comes
-// after that among its siblings is above the modal and keeps its stops.
-func syncFocusSubtree[N focusTreeNode[N]](v, scope N, insideScope, parentHidden bool, set func(v N, viewWidget, editorWidget bool)) (holds bool) {
+// entered scope or is above it and whether an ancestor is hidden or disabled,
+// calling set on each live node. It reports whether the subtree holds scope:
+// what comes after that among its siblings is above the modal and keeps its
+// stops.
+func syncFocusSubtree[N focusTreeNode[N]](v, scope N, insideScope, parentOff bool, set func(v N, viewWidget, editorWidget bool)) (holds bool) {
 	var zero N
 	if v == zero || v.focusDeleted() {
 		return false
 	}
-	hidden := parentHidden || v.focusHidden()
+	off := parentOff || v.focusHidden() || v.focusDisabled()
 	inside := insideScope || v == scope
-	stop := !hidden && inside && v.focusStopSelf()
+	stop := !off && inside && v.focusStopSelf()
 	viewFocus, editorFocus := widgetFocusableTargets(v.focusKind(), stop)
 	set(v, viewFocus, editorFocus)
 	holds = v == scope
 	for _, c := range v.focusChildren() {
-		if syncFocusSubtree(c, scope, inside, hidden, set) {
+		if syncFocusSubtree(c, scope, inside, off, set) {
 			holds, inside = true, true
 		}
 	}

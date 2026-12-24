@@ -15,6 +15,7 @@ import (
 // window does not focus a button or field on the app's behalf.
 func (v *view) focusKind() driver.ViewKind { return v.kind }
 func (v *view) focusHidden() bool          { return v.viewStyle().Hidden }
+func (v *view) focusDisabled() bool        { return v.viewProps().Disabled }
 func (v *view) focusDeleted() bool         { return v.deleted }
 func (v *view) focusChildren() []*view     { return v.children }
 func (v *view) focusParent() *view         { return v.parent }
@@ -37,7 +38,7 @@ func (w *window) invalidateFocusScope() {
 	w.focusScopeCache = nil
 }
 
-// focusableView reports whether v is a keyboard stop: an enabled field or a stop view that shows within the newest modal or above it.
+// focusableView reports whether v is a keyboard stop: an enabled field or a stop view, in no disabled view, that shows within the newest modal or above it.
 func (w *window) focusableView(v *view) bool { return w.focusableIn(v, w.focusScope()) }
 
 // focusableIn is focusableView for a focus scope the caller found once, as Tab does for every view.
@@ -47,7 +48,7 @@ func (w *window) focusableIn(v, scope *view) bool {
 	}
 	inside := false
 	for p := v; p != nil; p = p.parent {
-		if p.viewStyle().Hidden {
+		if p.viewStyle().Hidden || p.viewProps().Disabled {
 			return false
 		}
 		inside = inside || p == scope
@@ -150,13 +151,13 @@ func (w *window) syncFocusableIncremental(detached, singles, subtrees []*view) {
 		return
 	}
 	scope := w.focusScope()
-	ancestorState := func(v *view) (inRoot, insideScope, parentHidden bool) {
+	ancestorState := func(v *view) (inRoot, insideScope, parentOff bool) {
 		for p := v.parent; p != nil; p = p.parent {
 			if p.deleted {
 				return false, false, false
 			}
-			if p.viewStyle().Hidden {
-				parentHidden = true
+			if p.viewStyle().Hidden || p.viewProps().Disabled {
+				parentOff = true
 			}
 			if p == scope {
 				insideScope = true
@@ -169,7 +170,7 @@ func (w *window) syncFocusableIncremental(detached, singles, subtrees []*view) {
 		if v == root {
 			inRoot = true
 		}
-		return inRoot, insideScope || inRoot && above(v, scope), parentHidden
+		return inRoot, insideScope || inRoot && above(v, scope), parentOff
 	}
 	set := func(v *view, viewFocus, editorFocus bool) {
 		w.setViewFocusable(v, viewFocus)
@@ -179,12 +180,12 @@ func (w *window) syncFocusableIncremental(detached, singles, subtrees []*view) {
 		if v == nil || v.deleted {
 			continue
 		}
-		inRoot, inside, hidden := ancestorState(v)
+		inRoot, inside, off := ancestorState(v)
 		if !inRoot {
 			set(v, false, false)
 			continue
 		}
-		stop := !hidden && !v.viewStyle().Hidden && (inside || v == scope) && v.focusStopSelf()
+		stop := !off && !v.viewStyle().Hidden && (inside || v == scope) && v.focusStopSelf()
 		viewFocus, editorFocus := widgetFocusableTargets(v.kind, stop)
 		set(v, viewFocus, editorFocus)
 	}
@@ -192,12 +193,12 @@ func (w *window) syncFocusableIncremental(detached, singles, subtrees []*view) {
 		if v == nil || v.deleted {
 			continue
 		}
-		inRoot, inside, hidden := ancestorState(v)
+		inRoot, inside, off := ancestorState(v)
 		if !inRoot {
 			w.clearFocusableSubtree(v)
 			continue
 		}
-		syncFocusSubtree(v, scope, inside, hidden, set)
+		syncFocusSubtree(v, scope, inside, off, set)
 	}
 }
 
@@ -347,18 +348,16 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 	var stops []tabStop
 	var walk func(*view)
 	walk = func(v *view) {
-		if v.deleted || v.viewStyle().Hidden || (v != scope && v.kind == driver.KindModal) {
+		if v.deleted || v.viewStyle().Hidden || v.viewProps().Disabled || (v != scope && v.kind == driver.KindModal) {
 			return
 		}
 		if w.focusableIn(v, modalScope) {
 			stops = append(stops, tabStop{view: v})
 		}
 		// Canvas parts have GTK widgets but are not children in the view tree.
-		if !v.viewProps().Disabled {
-			for i := range v.parts {
-				if v.parts[i].node.EffectiveActions() != 0 {
-					stops = append(stops, tabStop{v, &v.parts[i]})
-				}
+		for i := range v.parts {
+			if v.parts[i].node.EffectiveActions() != 0 {
+				stops = append(stops, tabStop{v, &v.parts[i]})
 			}
 		}
 		for _, c := range v.treeChildren() {

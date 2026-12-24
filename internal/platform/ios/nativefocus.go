@@ -118,7 +118,7 @@ func (s *surface) focusBeside(v *view, back bool) {
 			return
 		}
 		if o := views[n]; o != nil && o.native == n && o.surface == s {
-			if o == v || o.focusable() || o.input != nil && !o.input.fs.Config.Disabled && !o.input.fs.Config.Readonly && !o.viewProps().Disabled {
+			if o == v || o.focusable() || o.input != nil && !o.input.fs.Config.Disabled && !o.viewProps().Disabled && !o.inDisabledView() {
 				stops = append(stops, o)
 			}
 			if o == v {

@@ -3932,6 +3932,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 			v.windowDrag, v.activation, v.area, v.selectable, v.continues = p.WindowDrag, p.PanActivation, p.SelectionArea, p.Selectable, p.ContinuesText
 			v.scrollTarget = p.ScrollTarget
 			v.selActions = p.SelectionActionList()
+			if p.Disabled && !v.disabled {
+				v.blurWithin()
+			}
 			v.disabled = p.Disabled
 			if v.disabled && s.dragTarget == v {
 				s.enter(nil)

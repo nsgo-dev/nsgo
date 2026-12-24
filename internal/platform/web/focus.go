@@ -127,7 +127,7 @@ func (s *surface) tabFocusScope(e js.Value) {
 			dis = dis || p.Disabled
 			if !dis {
 				if v.kind == driver.KindInput {
-					if v.inner.Truthy() && (v.input == nil || v.input.config == nil || (!v.input.config.Disabled && !v.input.config.Readonly)) {
+					if v.inner.Truthy() && (v.input == nil || v.input.config == nil || !v.input.config.Disabled) {
 						stops = append(stops, v.inner)
 					}
 				} else if !p.ElementsHidden && (p.FocusStop(v.events) || (v.events.Has(driver.EventAccessibilityAction) && v.hasKeyAction())) {
@@ -232,7 +232,7 @@ func (s *surface) isCovered(el js.Value) bool {
 	return el.Truthy() && slices.ContainsFunc(s.covers.inert, func(under js.Value) bool { return under.Call("contains", el).Bool() })
 }
 
-// uncoverFocus runs once a batch is in: covered elements that went or hid are forgotten, and those a closed modal uncovered get the focus back if it fell to the page, the newest first, so modals closing one after another each give back what they covered.
+// uncoverFocus runs once a batch is in: covered elements that went, hid or were disabled are forgotten, and those a closed modal uncovered get the focus back if it fell to the page, the newest first, so modals closing one after another each give back what they covered.
 func (s *surface) uncoverFocus() {
 	c := &s.covers
 	if !c.stale {
@@ -244,7 +244,7 @@ func (s *surface) uncoverFocus() {
 		return !active.Truthy() || active.Equal(s.doc.Get("body")) || s.parked.Call("contains", active).Bool()
 	}
 	c.focus = slices.DeleteFunc(c.focus, func(f covered) bool {
-		return !f.el.Get("isConnected").Bool() || s.parked.Call("contains", f.el).Bool() || f.view != nil && !s.inPage(f.view)
+		return !f.el.Get("isConnected").Bool() || s.parked.Call("contains", f.el).Bool() || f.view != nil && (!s.inPage(f.view) || f.view.disabled || f.view.inDisabledView())
 	})
 	for n := len(c.focus); n > 0 && !s.isCovered(c.focus[n-1].el); n-- {
 		el := c.focus[n-1].el

@@ -180,6 +180,7 @@ type surface struct {
 	press            press
 	touch            fingers
 	covers           covers // the modals and what they cover (focus.go)
+	retab            bool   // a batch disabled or enabled a view, or moved one into or out of a disabled one
 	history          history
 	pageHead         pageHeadState
 	screen           browserScreen
@@ -393,6 +394,7 @@ type view struct {
 	area           bool
 	touchResponder bool
 	disabled       bool
+	tabOff         bool // a disabled view around it keeps it from being a Tab stop
 	// props are the view's last props; grouped hides its children from
 	// screen readers, and a11yFocus keeps it focusable for them.
 	props     *driver.ViewProps
@@ -1811,6 +1813,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 	defer func() { s.devGeometry.End(); s.reportGeometry() }()
 	defer collectLater()
 	defer s.uncoverFocus()
+	defer s.syncTabIndexes()
 	s.batch++
 	var lb *layoutBatch
 	if b.LayoutAnimation != nil && !s.motionReduced() {
@@ -2078,6 +2081,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 			}
 			v.parent = parent
 			s.slopsMoved = s.slopsMoved || len(s.slops) > 0
+			if v.tabOff || v.inDisabledView() {
+				s.retab = true
+			}
 			ref := js.Null()
 			if before := s.view(it.Before); before != nil && before.outer().Get("parentNode").Equal(parent.content) {
 				ref = before.outer()
@@ -2395,6 +2401,9 @@ func (s *surface) mount(b *driver.MountBatch) {
 		case driver.ItemAccessibilityFocus:
 			v.focusAccessibilityNode(it.Value)
 		case driver.ItemViewProps:
+			if v.viewProps().Disabled != it.ViewProps.Disabled {
+				s.retab = true
+			}
 			v.disabled = it.ViewProps.Disabled
 			passive := v.viewProps().TouchPassive
 			v.props = it.ViewProps
@@ -3154,14 +3163,49 @@ func (s *surface) setPointer(v *view, p *driver.ViewProps) {
 	}
 }
 
+// inDisabledView reports whether a view around v is disabled.
+func (v *view) inDisabledView() bool {
+	for p := v.parent; p != nil; p = p.parent {
+		if p.disabled {
+			return true
+		}
+	}
+	return false
+}
+
+// syncTabIndexes takes the controls in the views a batch disabled out of the Tab order, and puts those in the ones it enabled back.
+func (s *surface) syncTabIndexes() {
+	if !s.retab {
+		return
+	}
+	s.retab = false
+	for _, v := range s.views {
+		if v == nil || v.tabOff == v.inDisabledView() {
+			continue
+		}
+		v.setTabIndex()
+	}
+}
+
 // setTabIndex makes pressable views and views with keyboard actions
 // Tab stops, and a view the screen reader was moved to focusable.
 func (v *view) setTabIndex() {
 	if v.kind == driver.KindInput {
+		off := v.inDisabledView()
+		if off == v.tabOff {
+			return
+		}
+		v.tabOff = off
+		setAttr(v.inner, "tabindex", map[bool]string{true: "-1"}[off])
+		if off && v.inner.Equal(v.el.Get("ownerDocument").Get("activeElement")) {
+			v.inner.Call("blur")
+		}
 		return
 	}
+	v.tabOff = v.inDisabledView()
 	tabIndex := ""
 	switch {
+	case v.tabOff:
 	case v.viewProps().ElementsHidden || v.viewProps().Disabled:
 	case (v.pressable() || v.viewProps().Focusable) && !v.viewProps().NoFocus || v.events.Has(driver.EventAccessibilityAction) && v.hasKeyAction():
 		tabIndex = "0"

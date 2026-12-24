@@ -16,7 +16,7 @@ func (w *window) focusedView() *view {
 	return w.controlFocus
 }
 
-// focusableView reports whether v is a keyboard stop: a field or a stop view that shows within the newest modal or above it.
+// focusableView reports whether v is a keyboard stop: an enabled field or a stop view, in no disabled view, that shows within the newest modal or above it.
 func (w *window) focusableView(v *view) bool { return w.focusableIn(v, w.focusScope()) }
 
 // focusableIn is focusableView for a focus scope the caller found once, as Tab does for every view.
@@ -24,8 +24,13 @@ func (w *window) focusableIn(v, scope *view) bool {
 	if v == nil || v.deleted || !w.shown(v) || !reaches(scope, v) {
 		return false
 	}
+	for p := v; p != nil; p = p.parent {
+		if p.viewProps().Disabled {
+			return false
+		}
+	}
 	if v.field != nil {
-		return !v.viewProps().Disabled && v.field.focusable()
+		return v.field.focusable()
 	}
 	return v.viewProps().FocusStop(v.events)
 }

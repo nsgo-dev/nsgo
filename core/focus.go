@@ -455,7 +455,7 @@ func isNodeFocusStop(n *node) bool {
 		return false
 	}
 	if n.kind == driver.KindInput {
-		return n.input == nil || (!n.input.config.Readonly && !n.input.config.Disabled)
+		return n.input == nil || !n.input.config.Disabled
 	}
 	return props.FocusStop(n.events())
 }

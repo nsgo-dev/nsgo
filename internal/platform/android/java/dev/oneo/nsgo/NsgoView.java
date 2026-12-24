@@ -7964,7 +7964,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private boolean continueHardwareKey(KeyEvent event) {
         if (keyBinding(event) || activateKey(event) || super.dispatchKeyEvent(event)) return true;
         // ViewRoot searches for the next focus after an unhandled key; a key that waited for Go's answer comes back through the Activity after that dispatch has ended, so it searches here, with Android's own focus search.
-        if (deliveringHardwareContinuation && event.getAction() == KeyEvent.ACTION_DOWN &&
+        return deliveringHardwareContinuation && searchFocus(event);
+    }
+
+    /** Moves the focus as ViewRoot does for a key nothing handled, for keys that reach the Activity without it: a continued one and the test keyboard's. */
+    boolean searchFocus(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN &&
                 !event.isCtrlPressed() && !event.isAltPressed() && !event.isMetaPressed()) {
             int direction = 0;
             switch (event.getKeyCode()) {
@@ -9720,6 +9725,18 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         View view = n.accessible();
         // A text field's ItemInput enables it.
         if (n.field == null) view.setEnabled(!n.disabled);
+        // Nothing in a disabled view takes the keyboard focus, as core drops its presses.
+        if (n.view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) n.view;
+            if (n.disabled && group.getDescendantFocusability() != ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+                if (group.hasFocus()) requestFocus();
+                n.focusability = group.getDescendantFocusability();
+                group.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            } else if (!n.disabled && n.focusability >= 0) {
+                group.setDescendantFocusability(n.focusability);
+                n.focusability = -1;
+            }
+        }
         focusable(n);
         view.setSelected(n.selected);
         view.setTag(n.testID.isEmpty() ? null : n.testID);
@@ -11605,6 +11622,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         /** Where children go: the view, or a scroll view's content. */
         ViewGroup children;
         FrameLayout scroller;
+        /** The view's descendant focusability from before it was disabled, or -1 while it is not. */
+        int focusability = -1;
         /** The node's backdrop filters, null for none. */
         BackdropMath.Spec backdrop;
         /** A scroll view's top content inset, and the part of it a transparent or large system header covers, in points. */

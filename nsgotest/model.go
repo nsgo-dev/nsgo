@@ -1710,9 +1710,10 @@ func (a *App) apply(b *driver.MountBatch) {
 			}
 		}
 	}
-	if a.target == nil && a.env != nil && (a.env.OS == driver.OSIOS || a.env.OS == driver.OSAndroid) {
+	if a.target == nil {
+		mobile := a.env != nil && (a.env.OS == driver.OSIOS || a.env.OS == driver.OSAndroid)
 		for _, v := range a.views {
-			if v.Focused && v.Kind != KindInput && !a.canFocus(v) {
+			if v.Focused && (v.disabled(nil) || mobile && v.Kind != KindInput && !a.canFocus(v)) {
 				a.setFocus(v, false)
 			}
 		}

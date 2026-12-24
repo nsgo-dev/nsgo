@@ -27,13 +27,12 @@ func pointerPressable(v *View) bool {
 	return pressable(v) || v.Events.Has(driver.EventPressUp) || v.Events.Has(driver.EventLongPress) || v.Events.Has(driver.EventTouch)
 }
 
-// focusable reports whether v is a keyboard focus stop. It follows the stops moveFocus uses on desktops and the web: editable fields, pressable views and views explicitly marked Focusable, except for read-only, disabled or NoFocus views.
+// focusable reports whether v is a keyboard focus stop. It follows the stops moveFocus uses on desktops and the web: fields, read-only ones included, pressable views and views explicitly marked Focusable, except for disabled or NoFocus views and those in a disabled view.
 func focusable(v *View) bool {
 	if v.disabled(nil) || v.Props.NoFocus {
 		return false
 	}
-	return v.Kind == KindInput && !v.Input.Readonly ||
-		v.Kind != KindInput && v.Props.FocusStop(v.Events)
+	return v.Kind == KindInput || v.Props.FocusStop(v.Events)
 }
 
 // systemSwitch returns the system switch (core.SystemSwitch) selector matches headless, where it shows with no size as the platform sizes it, or nil.
