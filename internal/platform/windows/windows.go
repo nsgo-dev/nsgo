@@ -18,9 +18,8 @@
 // layers, and shapes and text are antialiased by Direct2D. Style
 // transitions, animated values, layout animations and animated images
 // tick on one frame clock, a timer that runs only while something
-// animates (animate.go). Image blur and modal animations are not drawn,
-// and there is no accessibility yet, which needs UI Automation
-// providers.
+// animates (animate.go). UI Automation providers expose the views to
+// assistive technology (uia.go).
 package windows
 
 import (
@@ -270,6 +269,9 @@ type view struct {
 	overflow  driver.Bounds // where its children reach outside it (ItemOverflow)
 	deleted   bool
 	presented bool
+	// modal is how a modal comes in, and entering when its entrance began, zero once it is in.
+	modal    driver.ModalAnimation
+	entering time.Time
 	// transformedKids is ItemOverflow's Transformed: a child may be drawn transformed, outside overflow.
 	transformedKids bool
 
@@ -1842,7 +1844,7 @@ func (w *window) apply(b *driver.MountBatch) {
 		}
 	}()
 	w.batch++
-	var rescroll, loads, gpuConfigured, gpuResized, activeChanged []*view
+	var rescroll, loads, gpuConfigured, gpuResized, activeChanged, modals []*view
 	var batchAnnounced map[string]bool
 	structure := false  // views came or went, for UI Automation
 	recursor := false   // a text's span cursors changed
@@ -2270,9 +2272,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				v.parent = p
 				if v.kind == driver.KindModal && !v.presented {
 					v.presented = true
-					if w.engine != nil {
-						w.engine.Dispatch(driver.Event{Kind: driver.EventModalShown, ID: v.id})
-					}
+					modals = append(modals, v)
 				}
 				if lb != nil && lb.created[v] {
 					lb.inserted = append(lb.inserted, v)
@@ -2436,7 +2436,7 @@ func (w *window) apply(b *driver.MountBatch) {
 				loads = append(loads, v)
 			}
 		case driver.ItemModal:
-			// A modal is a view; it appears without animation.
+			v.modal = it.Modal().Animation
 		case driver.ItemCanvas:
 			held := w.uiaHeld(v)
 			prevNodes := v.canvasNodes()
@@ -2532,6 +2532,11 @@ func (w *window) apply(b *driver.MountBatch) {
 	w.root = b.Root
 	w.uiaMounting = false
 	w.appear(lb)
+	for _, v := range modals {
+		if !v.deleted {
+			w.present(v)
+		}
+	}
 	w.animator.InvalidateVisibility()
 	if wasSuppressed && w.animatorWantsFrames() {
 		if !preStepped {
@@ -2707,6 +2712,7 @@ func (w *window) destroy(v *view) {
 	v.boxShadows, v.shadowsUsed = nil, nil
 	v.drawing.Release()
 	v.retired, v.moving, v.fading, v.drawing = false, nil, nil, nil
+	v.entering = time.Time{}
 	v.source.reset(driver.ImageSource{})
 	v.placeholder.reset(driver.ImageSource{})
 	v.deleted = true
