@@ -202,7 +202,7 @@ jobs:
           GSK_RENDERER: cairo
         run: |
           xvfb-run -a bash -euo pipefail <<'SCRIPT'
-          "$NSGO" test -target linux -run '^(TestCanvasBackend|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestNativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target linux -run '^(TestCanvasBackend|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestNativeUnderlineClearsDescenders|TestStyle.*)$' ./internal/testhost/testdata/capture
           LIBGL_ALWAYS_SOFTWARE=1 "$NSGO" test -target linux ./internal/testhost/testdata/shaderpixels
           "$NSGO" test -target linux -timeout 1m ./internal/testhost/testdata/frameclock
           "$NSGO" test -target linux -timeout 1m ./testdata/devtools-geometry
@@ -395,7 +395,7 @@ jobs:
           "$NSGO" test -target web ./internal/testhost/testdata/press
           "$NSGO" test -target web ./internal/testhost/testdata/keys
           "$NSGO" test -target web -run '^TestRootViewScopeCleanup$' ./internal/testhost/testdata/windowstate
-          "$NSGO" test -target web -run '^(TestCanvasBackend|TestCanvasShadersReportWhetherImagesShade|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly)$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target web -run '^(TestCanvasBackend|TestCanvasShadersReportWhetherImagesShade|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestStyle.*)$' ./internal/testhost/testdata/capture
           "$NSGO" test -target web ./internal/testhost/testdata/soundlimits
           "$NSGO" test -target web -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
           "$NSGO" test -target web -timeout 1m ./internal/testhost/testdata/frameclock
@@ -950,7 +950,7 @@ jobs:
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/gpupixels
           go tool nsgo test -target ios_simulator -timeout 1m -run '^(TestKeyCodesFollowPositionsOnIOS|TestInputCommitComposition)$' ./internal/testhost/testdata/keys
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/richeditor
-          go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(CanvasBackend|IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint|CanvasGeometricTextMovesSmoothly|NativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
+          go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(CanvasBackend|IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint|CanvasGeometricTextMovesSmoothly|NativeUnderlineClearsDescenders|Style.*)$' ./internal/testhost/testdata/capture
           go tool nsgo test -target ios_simulator -timeout 1m -run '^Test((Scroll|List)PastItsEndComesBackToIt|NestedScrollDragOwnership)$' ./nsgotest
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/frameclock
           go tool nsgo test -target ios_simulator -timeout 2m -run '^(TestPressAtFindsZoomedScrollContent|TestPanEndsAtTheLastOffset|TestPinchReportsScaleAndPhase|TestPressesCountConsecutiveClicks|TestPressReachesTheScreenHeader)$' ./internal/testhost/testdata/press
@@ -1106,7 +1106,7 @@ jobs:
       - name: Test native Windows rendering, discovery, DevTools and window state
         shell: bash
         run: |
-          "$NSGO" test -target windows -run '^(TestCanvasBackend|TestNativeUnderlineClearsDescenders|TestImageSampling|TestCanvasAtlasSampling|TestCanvasGeometricText(MovesSmoothly|KeepsPaints))$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target windows -run '^(TestCanvasBackend|TestNativeUnderlineClearsDescenders|TestImageSampling|TestCanvasAtlasSampling|TestCanvasGeometricText(MovesSmoothly|KeepsPaints)|TestStyle.*)$' ./internal/testhost/testdata/capture
           "$NSGO" test -target windows -timeout 1m ./internal/testhost/testdata/discovery
           "$NSGO" test -target windows -timeout 1m ./testdata/devtools-geometry
           "$NSGO" test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate

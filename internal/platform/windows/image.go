@@ -580,11 +580,11 @@ func pictureBitmap(dc *comObject, p *picture, pix []byte, cs driver.ImageColorSp
 }
 
 // tintInto copies premultiplied pixels from src to dst with their colors
-// replaced by tint's, keeping their alpha.
+// replaced by tint's, their alpha multiplied by its.
 func tintInto(dst, src []byte, tint driver.Color) {
 	r, g, b := uint32(tint>>24&0xff), uint32(tint>>16&0xff), uint32(tint>>8&0xff)
 	for i := 0; i+3 < len(src); i += 4 {
-		a := uint32(src[i+3])
+		a := uint32(src[i+3]) * uint32(tint&0xff) / 255
 		dst[i], dst[i+1], dst[i+2], dst[i+3] = byte(b*a/255), byte(g*a/255), byte(r*a/255), byte(a)
 	}
 }
@@ -721,11 +721,11 @@ func (p *painter) drawPicture(v *view, s *imageSlot, tint driver.Color, r rectF)
 		return
 	}
 	// The effect draws in the picture's own pixels, one DIP each, which
-	// the world transform maps onto d; a blur radius is twice the
-	// standard deviation, in points, as NSH reads it.
+	// the world transform maps onto d; a blur radius is the standard
+	// deviation, in points, as CSS's blur() reads it.
 	sx := float64(d.right-d.left) / float64(s.pic.width)
 	sy := float64(d.bottom-d.top) / float64(s.pic.height)
-	sigma := blur / 2 / float32(max(min(sx, sy), 1e-6))
+	sigma := blur / float32(max(min(sx, sy), 1e-6))
 	const standardDeviation, borderMode, borderHard = 0, 2, 1
 	const d2dPropertyEnum = 11
 	effect.call(effectSetValue, standardDeviation, d2dPropertyFloat, uintptr(unsafe.Pointer(&sigma)), 4)

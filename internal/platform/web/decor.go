@@ -60,8 +60,8 @@ func decorCSS(c *cssText, vs *driver.ViewStyle, size driver.Size, kind driver.Vi
 			}
 			c.add("background-image", strings.Join(images, ", "))
 		}
-		c.add("filter", webstyle.Filter(e.Filters))
 	}
+	c.add("filter", webstyle.Filters(vs))
 	if vs.Glass != driver.GlassNone {
 		if !glassActive {
 			if f := webstyle.GlassFallbackBackdrop(vs); f != "" {

@@ -1315,7 +1315,7 @@ type Image struct {
 	Placeholder  ImageSource
 	ResizeMode   ResizeMode
 	Sampling     ImageSampling
-	BlurRadius   Points
+	BlurRadius   Points        // the blur's standard deviation, as CSS's blur()
 	FadeDuration time.Duration // 0 is the platform's
 	// MaxPixels caps the longer side an image decodes at, in pixels; 0
 	// leaves it to the view's size. Only Apple targets apply it so far,

@@ -139,7 +139,9 @@ type Style struct {
 	Overflow             Overflow
 	OverflowX, OverflowY Overflow
 	// ShadowColor, ShadowOffset and ShadowRadius are React Native's
-	// shadow: ShadowRadius is the blur's standard deviation.
+	// shadow: ShadowRadius is the blur's standard deviation. It is the
+	// shadow of the box when the node has a background, else of what the
+	// node draws.
 	ShadowColor  Color
 	ShadowOffset Point
 	ShadowRadius Points

@@ -79,13 +79,14 @@ func (w *window) snapshotView(v *view, snap uintptr) {
 	if e == nil {
 		e = &emptyEffects
 	}
-	pops += pushFilters(snap, e.Filters)
+	// So does the mask.
 	if e.Mask != nil {
 		gtkSnapshotPushMask(snap, maskAlpha)
 		appendGradient(snap, e.Mask, width, height)
 		gtkSnapshotPop(snap)
 		pops++
 	}
+	pops += pushFilters(snap, e.Filters)
 	sh := newShape(s, width, height)
 	sh.scale = w.displayScale()
 	filled := s.Background&0xff != 0 || len(e.Gradients) > 0
