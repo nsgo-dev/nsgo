@@ -3,7 +3,9 @@
 package android
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 type imeInput struct {
@@ -260,5 +263,110 @@ func TestCompositionEndsBeforeBlur(t *testing.T) {
 	blurIdx := slices.Index(gotEvents, "blur")
 	if gotText != "ni" || endIdx < 0 || blurIdx < 0 || endIdx > blurIdx {
 		t.Fatalf("text=%q events=%v, want text \"ni\" and \"end\" before \"blur\"", gotText, gotEvents)
+	}
+}
+
+// A held touch selects a word in a read-only field as in an editable one, no key changes it, and it takes text once editable again.
+func TestIMEReadonlyInputSelectsByTouch(t *testing.T) {
+	var readonly *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		readonly = core.NewSignal(cx, true)
+		selected, text, keys := core.NewSignal(cx, ""), core.NewSignal(cx, "hello world"), core.NewSignal(cx, "")
+		return core.View{Style: core.Style{Padding: core.All(40), Gap: 10}, Children: []core.Node{
+			core.Dynamic(func(*core.Scope) core.Node {
+				return core.Input{TestID: "field", DefaultValue: "hello world", Readonly: readonly.Get(),
+					Style:             core.Style{Width: core.Pt(280), Height: core.Pt(40), FontSize: 24},
+					OnSelectionChange: func(r core.TextRange) { selected.Set(fmt.Sprintf("%d-%d", r.Start, r.End)) },
+					OnKeyPress:        func(k string) { keys.Set(keys.GetUntracked() + k) },
+					OnChange:          text.Set}
+			}),
+			core.Text{ContentFunc: func() string { return "Selected " + selected.Get() }},
+			core.Text{ContentFunc: func() string { return "Holds " + text.Get() + ", heard " + keys.Get() }},
+		}}
+	})
+	app.LongPressAt("id:field", core.Point{X: 20, Y: 20})
+	app.WaitFor("text:Selected 0-5", 2*time.Second)
+	app.Key("a")
+	app.Key("backspace")
+	app.WaitFor("text:Holds hello world, heard ", time.Second)
+	app.Post(func() { readonly.Set(false) })
+	app.Settle()
+	app.Focus("id:field")
+	app.Commit("id:field", "!")
+	app.WaitFor("text:Holds !, heard !", 2*time.Second)
+}
+
+// Undo after the app formatted an edit leaves a text the field held.
+func TestIMEUndoAfterTheAppFormats(t *testing.T) {
+	var field core.Ref
+	var mu sync.Mutex
+	var heard []string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		value := core.NewSignal(cx, "")
+		return core.Input{TestID: "field", Ref: &field, AutoFocus: true, Value: value.Get,
+			Style: core.Style{Width: core.Pt(240), Height: core.Pt(40)},
+			OnChange: func(s string) {
+				mu.Lock()
+				heard = append(heard, s)
+				mu.Unlock()
+				if s = strings.ReplaceAll(s, ",", ""); len(s) > 3 {
+					s = s[:len(s)-3] + "," + s[len(s)-3:]
+				}
+				value.Set(s)
+			}}
+	})
+	app.Focus("id:field")
+	for _, d := range "1234" {
+		app.Commit("id:field", string(d))
+	}
+	app.Post(func() { field.Undo() })
+	app.Settle()
+	mu.Lock()
+	defer mu.Unlock()
+	for _, s := range heard {
+		if !slices.Contains([]string{"", "1", "12", "123", "1234", "1,234"}, s) {
+			t.Errorf("the field held %q, which nobody typed: %q", s, heard)
+		}
+	}
+}
+
+// MaxLength bounds what the user enters, not a value the app sets.
+func TestIMEMaxLengthKeepsTheAppsValue(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		text := core.NewSignal(cx, "")
+		return core.View{Children: []core.Node{
+			core.Input{TestID: "field", DefaultValue: "abcdef", MaxLength: 3, AutoFocus: true, OnChange: text.Set, Style: core.Style{Width: core.Pt(240), Height: core.Pt(40)}},
+			core.Text{ContentFunc: func() string { return "Holds " + text.Get() }},
+		}}
+	})
+	app.Focus("id:field")
+	app.Key("backspace")
+	app.WaitFor("text:Holds abcde", 2*time.Second)
+}
+
+// A multi-line field without a height is as tall as its text, which then has nowhere to scroll.
+func TestIMEMultilineInputFitsItsText(t *testing.T) {
+	for _, lineHeight := range []core.Points{0, 24} {
+		t.Run(fmt.Sprint(lineHeight), func(t *testing.T) {
+			var field core.Ref
+			var mu sync.Mutex
+			var furthest core.Points
+			app := nsgotest.Start(t, func(*core.Scope) core.Node {
+				return core.Input{Ref: &field, DefaultValue: "one\ntwo\nthree\nfour", Multiline: true,
+					Style: core.Style{Width: core.Pt(240), FontSize: 16, LineHeight: lineHeight},
+					OnScroll: func(e core.ScrollEvent) {
+						mu.Lock()
+						furthest = max(furthest, e.Offset.Y, e.ContentSize.Height-e.Size.Height)
+						mu.Unlock()
+					}}
+			})
+			app.Post(func() { field.ScrollTo(core.Point{Y: 1000}, false) })
+			app.Settle()
+			mu.Lock()
+			defer mu.Unlock()
+			if furthest > 0.5 {
+				t.Errorf("the text scrolls by %v", furthest)
+			}
+		})
 	}
 }

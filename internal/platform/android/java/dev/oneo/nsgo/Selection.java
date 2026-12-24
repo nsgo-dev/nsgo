@@ -65,6 +65,10 @@ final class Selection {
     /** The texts the ends are in, to find them again after a batch. */
     private TextNode startText, endText;
     private final ImageView[] handles = new ImageView[2];
+    /** Which of the theme's handles each shows, 0 the left one and 1 the right, and the color it is tinted. */
+    private final int[] shape = new int[2], tint = new int[2];
+    /** Whether a drag moves the start. */
+    private boolean movesStart;
     private ActionMode toolbar;
     private final int[] at = new int[2], hostAt = new int[2], areaAt = new int[2];
     /** The extent (in area pixels) and text last reported. */
@@ -248,17 +252,23 @@ final class Selection {
         set(new Position(0, 0), new Position(last, content(last).length()));
     }
 
-    /** Moves end h (0 the start, 1 the end) to x, y; the ends swap when one passes the other. */
-    void moveHandle(int h, float x, float y) {
+    /** Begins moving end h, 0 the start and 1 the end, keeping the other. */
+    void beginDrag(int h) {
+        movesStart = h == 0;
+    }
+
+    /** Moves the end beginDrag took to x, y; past the other end it becomes that end, which stays where it is. */
+    void drag(float x, float y) {
         if (start == null) return;
         list();
         Position p = hit(x, y);
         if (p == null) return;
-        Position other = h == 0 ? end : start;
-        if (p.before(other)) {
-            set(p, other);
+        Position fixed = movesStart ? end : start;
+        movesStart = p.before(fixed);
+        if (movesStart) {
+            set(p, fixed);
         } else {
-            set(other, p);
+            set(fixed, p);
         }
     }
 
@@ -383,12 +393,27 @@ final class Selection {
         return out.toString();
     }
 
-    /** The caret of position p: x at it, and its line's top and bottom, in the host. */
-    private float[] caret(Position p) {
+    /** The place of end h, 0 the start and 1 the end. */
+    private Position end(int h) {
+        return h == 0 ? start : end;
+    }
+
+    /** Whether the character end h selects up to is right-to-left, so the selection lies on the caret's other side. */
+    private boolean rtlAt(int h) {
+        Position p = end(h);
+        Layout l = texts.get(p.text).layout();
+        return l.getText().length() > 0 && l.isRtlCharAt(h == 0 ? Math.min(p.offset, l.getText().length() - 1) : Math.max(p.offset - 1, 0));
+    }
+
+    /** The caret of end h: x at the edge of what it selects, and its line's top and bottom, in the host. */
+    private float[] caret(int h) {
+        Position p = end(h);
         Rect b = boxes.get(p.text);
         Layout l = texts.get(p.text).layout();
         int line = l.getLineForOffset(p.offset);
-        return new float[] {b.left + l.getPrimaryHorizontal(p.offset), b.top + l.getLineTop(line), b.top + l.getLineBottom(line)};
+        boolean rtlLine = l.getParagraphDirection(line) == Layout.DIR_RIGHT_TO_LEFT;
+        float x = rtlAt(h) == rtlLine ? l.getPrimaryHorizontal(p.offset) : l.getSecondaryHorizontal(p.offset);
+        return new float[] {b.left + x, b.top + l.getLineTop(line), b.top + l.getLineBottom(line)};
     }
 
     /**
@@ -399,21 +424,25 @@ final class Selection {
     private void placeHandles() {
         if (start == null) return;
         int color = startText != null ? startText.selectionColor() : 0;
+        if (color != 0) color = SelectionColors.handle(color);
         for (int h = 0; h < 2; h++) {
-            if (handles[h] == null) {
-                handles[h] = handle(h);
-                host.addView(handles[h]);
+            // Each handle stands outside the selection, so a right-to-left end takes the other one.
+            int side = rtlAt(h) ? 1 - h : h;
+            boolean added = handles[h] == null;
+            if (added) handles[h] = handle(h);
+            if (added || shape[h] != side || tint[h] != color) {
+                shape[h] = side;
+                tint[h] = color;
+                Drawable d = drawable(side);
+                if (color != 0) d.setTint(color);
+                handles[h].setImageDrawable(d);
             }
+            if (added) host.addView(handles[h]);
             Drawable d = handles[h].getDrawable();
-            if (color != 0) {
-                d.setTint(SelectionColors.handle(color));
-            } else {
-                d.setTintList(null);
-            }
-            float[] c = caret(h == 0 ? start : end);
-            // As TextView places them: the start's point three quarters
-            // across, the end's a quarter.
-            int w = d.getIntrinsicWidth(), x = Math.round(c[0] - (h == 0 ? w * 3 / 4f : w / 4f));
+            float[] c = caret(h);
+            // As TextView places them: the left one's point three quarters
+            // across, the right one's a quarter.
+            int w = d.getIntrinsicWidth(), x = Math.round(c[0] - (side == 0 ? w * 3 / 4f : w / 4f));
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, d.getIntrinsicHeight());
             lp.leftMargin = x;
             lp.topMargin = Math.round(c[2]);
@@ -422,14 +451,17 @@ final class Selection {
         }
     }
 
-    private ImageView handle(int h) {
-        Context context = host.getContext();
-        TypedArray a = context.obtainStyledAttributes(new int[] {
-            h == 0 ? android.R.attr.textSelectHandleLeft : android.R.attr.textSelectHandleRight});
+    /** The theme's handle that stands left of a selection (0) or right of it (1). */
+    private Drawable drawable(int side) {
+        TypedArray a = host.getContext().obtainStyledAttributes(new int[] {
+            side == 0 ? android.R.attr.textSelectHandleLeft : android.R.attr.textSelectHandleRight});
         Drawable d = a.getDrawable(0).mutate();
         a.recycle();
-        ImageView v = new ImageView(context);
-        v.setImageDrawable(d);
+        return d;
+    }
+
+    private ImageView handle(int h) {
+        ImageView v = new ImageView(host.getContext());
         float[] grab = new float[2];
         v.setOnTouchListener((view, e) -> {
             float x = e.getRawX(), y = e.getRawY();
@@ -439,14 +471,15 @@ final class Selection {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
                     // Where the finger is from the caret's middle, kept as it moves.
-                    float[] c = caret(h == 0 ? start : end);
+                    float[] c = caret(h);
+                    beginDrag(h);
                     grab[0] = x - c[0];
                     grab[1] = y - (c[1] + c[2]) / 2;
                     hideToolbar();
                     break;
                 }
                 case MotionEvent.ACTION_MOVE:
-                    moveHandle(h, x - grab[0], y - grab[1]);
+                    drag(x - grab[0], y - grab[1]);
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
@@ -606,7 +639,7 @@ final class Selection {
             @Override
             public void onGetContentRect(ActionMode mode, View view, Rect out) {
                 if (start == null) return;
-                float[] a = caret(start), b = caret(end);
+                float[] a = caret(0), b = caret(1);
                 out.set((int) Math.min(a[0], b[0]), (int) a[1], (int) Math.max(a[0], b[0]) + 1, (int) b[2]);
                 if (start.text != end.text || a[1] != b[1]) {
                     Rect area = boxes.get(start.text);

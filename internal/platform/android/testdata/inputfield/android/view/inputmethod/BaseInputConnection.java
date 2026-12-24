@@ -75,6 +75,11 @@ public class BaseInputConnection implements InputConnection {
     }
 
     @Override
+    public boolean deleteSurroundingTextInCodePoints(int beforeLength, int afterLength) {
+        return true;
+    }
+
+    @Override
     public boolean endBatchEdit() {
         return false;
     }

@@ -48,7 +48,9 @@ public class View {
     public void setFocusableInTouchMode(boolean focusable) {}
     public void setImportantForAccessibility(int mode) {}
     public void setImportantForAutofill(int mode) {}
-    public void setAutofillHints(String... hints) {}
+    /** The hints last set, for checks. */
+    public String[] autofillHints;
+    public void setAutofillHints(String... hints) { autofillHints = hints; }
     public int getLeft() { return 0; }
     public int getTop() { return 0; }
     public int getScrollX() { return 0; }

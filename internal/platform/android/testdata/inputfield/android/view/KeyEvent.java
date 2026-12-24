@@ -7,5 +7,6 @@ public class KeyEvent {
     public int getAction() { return ACTION_DOWN; }
     public boolean isShiftPressed() { return false; }
     public boolean isAltPressed() { return false; }
+    public boolean hasNoModifiers() { return !isShiftPressed() && !isAltPressed(); }
     public int getUnicodeChar() { return 0; }
 }

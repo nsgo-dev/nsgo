@@ -25,6 +25,12 @@ func TestInputFieldCompositionEndsBeforeBlur(t *testing.T) {
 	runJavaAlgorithm(t, "inputfield", "InputFieldCheck", nil, "Protocol", "InputField", "SelectionColors", "NumberKeys", "NumericChars")
 }
 
+// TestInputFieldEdits runs InputEditsCheck: the edits InputField takes, the
+// keys and pastes it reports, and props that go back to the theme's.
+func TestInputFieldEdits(t *testing.T) {
+	runJavaAlgorithm(t, "inputfield", "InputEditsCheck", nil, "Protocol", "InputField", "SelectionColors", "NumberKeys", "NumericChars")
+}
+
 // TestCaretAfterMatchesDriver runs InputField.caretAfter over every caret in
 // texts an app may replace by each other, and wants driver.CaretAfter's answers.
 func TestCaretAfterMatchesDriver(t *testing.T) {

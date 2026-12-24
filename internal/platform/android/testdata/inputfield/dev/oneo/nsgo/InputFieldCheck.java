@@ -2,6 +2,8 @@ package dev.oneo.nsgo;
 
 import android.content.Context;
 import android.text.InputFilter;
+import android.text.Spanned;
+import android.text.method.KeyListener;
 import android.view.KeyEvent;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -255,37 +257,41 @@ public final class InputFieldCheck {
         {
             Fixture f = new Fixture(false);
             f.configure(false, 20, false, false);
-            if (f.field.getFilters().length != 2) {
-                throw new AssertionError("maxLength=20 filters = " + f.field.getFilters().length + ", want 2");
+            if (f.field.getFilters().length != 3) {
+                throw new AssertionError("maxLength=20 filters = " + f.field.getFilters().length + ", want 3");
             }
             f.configure(false, 50, false, false);
-            if (f.field.getFilters().length != 2
-                    || ((InputFilter.LengthFilter) f.field.getFilters()[1]).max != 50) {
+            if (f.field.getFilters().length != 3
+                    || ((InputFilter.LengthFilter) f.field.getFilters()[2]).max != 50) {
                 throw new AssertionError("maxLength=50 did not replace app LengthFilter");
             }
             f.configure(false, 0, false, false);
-            if (f.field.getFilters().length != 1
-                    || ((InputFilter.LengthFilter) f.field.getFilters()[0]).max != 5000) {
+            if (f.field.getFilters().length != 2
+                    || ((InputFilter.LengthFilter) f.field.getFilters()[1]).max != 5000) {
                 throw new AssertionError("maxLength=0 did not preserve system LengthFilter");
             }
         }
 
         // 9. Focused setValue edits Editable in place inside balanced beginBatchEdit/endBatchEdit
-        // without calling setText, applies getFilters() during replace and restores original
-        // editable filters afterward, updates known, clamps selection to post-filter length(),
+        // without calling setText, without the key listener's filter and MaxLength, which are
+        // for the user's edits, restores the editable's filters afterward, updates known,
         // and emits no EVENT_CHANGE_TEXT.
         {
             Fixture f = new Fixture(false);
             f.field.notifyWatcherOnReplace = true;
             f.field.setValue("12345", f.field.count);
-            f.field.setSelection(4); // not at end (4 < 5), exceeds post-filter length 3
+            f.field.setSelection(4); // not at end (4 < 5)
             f.configure(false, 3, false, false);
 
             final int[] editableFilterCalls = new int[1];
-            InputFilter editableOnly = (source, start, end, dest, dstart, dend) -> {
-                editableFilterCalls[0]++;
-                return "blocked";
-            };
+            class Listener implements KeyListener, InputFilter {
+                @Override public CharSequence filter(CharSequence source, int start, int end, Spanned dest, int dstart, int dend) {
+                    editableFilterCalls[0]++;
+                    return "blocked";
+                }
+            }
+            Listener editableOnly = new Listener();
+            f.field.setKeyListener(editableOnly);
             InputFilter[] originalEditableFilters = new InputFilter[] {editableOnly};
             f.field.getText().setFilters(originalEditableFilters);
 
@@ -316,21 +322,21 @@ public final class InputFieldCheck {
                         + " replaceDepth=" + f.field.lastReplaceBatchDepth);
             }
             if (editableFilterCalls[0] != 0) {
-                throw new AssertionError("focused setValue ran original editable filter during replace");
+                throw new AssertionError("focused setValue ran the key listener's filter during replace");
             }
             if (f.field.getText().getFilters() != originalEditableFilters) {
                 throw new AssertionError("focused setValue did not restore original editable filters");
             }
-            expectText("focused-setValue-filtered", f.field, "abc");
-            if (f.field.getSelectionStart() != 3 || f.field.getSelectionEnd() != 3) {
+            expectText("focused-setValue-whole", f.field, "abcdef");
+            if (f.field.getSelectionStart() != 4 || f.field.getSelectionEnd() != 4) {
                 throw new AssertionError("focused setValue selection = ("
                         + f.field.getSelectionStart() + ", " + f.field.getSelectionEnd()
-                        + "), want (3, 3)");
+                        + "), want (4, 4)");
             }
             if (!f.events.equals(eventsBefore)) {
                 throw new AssertionError("focused setValue emitted unexpected events: " + f.events);
             }
-            // known must match post-filter "abc" (not stale "12345" or unfiltered "abcdef"):
+            // known must be "abcdef" (not stale "12345"):
             // a subsequent watcher notification or blur must not emit EVENT_CHANGE_TEXT.
             f.field.notifyAfterTextChanged();
             if (!f.events.equals(eventsBefore)) {
@@ -344,7 +350,7 @@ public final class InputFieldCheck {
             }
         }
 
-        // 10. Focused setValue with selection at end moves selection to post-filter length(),
+        // 10. Focused setValue with selection at end moves selection to the new end,
         // and restores editable filters and batch-edit balance even if a field filter throws.
         {
             Fixture f = new Fixture(false);
@@ -352,23 +358,22 @@ public final class InputFieldCheck {
             f.configure(false, 4, false, false);
             f.field.setValue("hi", f.field.count); // selection at end (2 == 2)
             f.field.setValue("123456", f.field.count);
-            expectText("focused-setValue-at-end", f.field, "1234");
-            if (f.field.getSelectionStart() != 4 || f.field.getSelectionEnd() != 4) {
+            expectText("focused-setValue-at-end", f.field, "123456");
+            if (f.field.getSelectionStart() != 6 || f.field.getSelectionEnd() != 6) {
                 throw new AssertionError("focused setValue atEnd selection = ("
                         + f.field.getSelectionStart() + ", " + f.field.getSelectionEnd()
-                        + "), want (4, 4)");
+                        + "), want (6, 6)");
             }
             expect("focused-setValue-at-end-events", f.events, "focus");
 
+            boolean[] fails = {true};
             InputFilter[] originalEditableFilters = new InputFilter[] {
-                (source, start, end, dest, dstart, dend) -> null
+                (source, start, end, dest, dstart, dend) -> {
+                    if (fails[0]) throw new IllegalStateException("filter failure");
+                    return null;
+                }
             };
             f.field.getText().setFilters(originalEditableFilters);
-            f.field.setFilters(new InputFilter[] {
-                (source, start, end, dest, dstart, dend) -> {
-                    throw new IllegalStateException("filter failure");
-                }
-            });
             boolean threw = false;
             try {
                 f.field.setValue("boom", f.field.count);
@@ -386,12 +391,13 @@ public final class InputFieldCheck {
                 throw new AssertionError("focused setValue left batch edit unbalanced after exception");
             }
             // applying must be cleared so subsequent user edits still report EVENT_CHANGE_TEXT.
+            fails[0] = false;
             f.ic.commitText("!", 1);
-            expect("after-filter-exception-user-edit", f.events, "focus", "change:1234!");
+            expect("after-filter-exception-user-edit", f.events, "focus", "change:123456!");
         }
 
         // 11. Unfocused setValue still calls setText inside balanced beginBatchEdit/endBatchEdit,
-        // applies field filters, clamps selection to post-filter length(), updates known,
+        // takes the app's text whole whatever maxLength, updates known,
         // and emits no EVENT_CHANGE_TEXT.
         {
             Fixture f = new Fixture(false);
@@ -425,11 +431,11 @@ public final class InputFieldCheck {
                         + " end=" + (f.field.endBatchEditCalls - endBefore)
                         + " depth=" + f.field.batchEditDepth);
             }
-            expectText("unfocused-setValue-filtered", f.field, "abc");
-            if (f.field.getSelectionStart() != 3 || f.field.getSelectionEnd() != 3) {
+            expectText("unfocused-setValue-whole", f.field, "abcdef");
+            if (f.field.getSelectionStart() != 4 || f.field.getSelectionEnd() != 4) {
                 throw new AssertionError("unfocused setValue selection = ("
                         + f.field.getSelectionStart() + ", " + f.field.getSelectionEnd()
-                        + "), want (3, 3)");
+                        + "), want (4, 4)");
             }
             if (!f.events.equals(eventsBefore)) {
                 throw new AssertionError("unfocused setValue emitted unexpected events: " + f.events);

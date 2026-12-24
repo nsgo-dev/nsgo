@@ -56,8 +56,8 @@ public final class SelectionCheck {
                 float x = in.readFloat(), y = in.readFloat();
                 switch (op) {
                     case 0: selection.selectWordAt(areaX + x, areaY + y); break;
-                    case 1: selection.moveHandle(0, areaX + x, areaY + y); break;
-                    case 2: selection.moveHandle(1, areaX + x, areaY + y); break;
+                    case 1: selection.beginDrag(0); selection.drag(areaX + x, areaY + y); break;
+                    case 2: selection.beginDrag(1); selection.drag(areaX + x, areaY + y); break;
                     case 3: selection.selectAll(); break;
                     case 4: selection.clear(); break;
                     case 5: {

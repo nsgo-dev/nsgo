@@ -212,6 +212,10 @@ func TestSelectionRefreshReportsChanges(t *testing.T) {
 	}
 }
 
+func TestSelectionHandles(t *testing.T) {
+	runJavaAlgorithm(t, "selection", "HandleCheck", nil, "Selection", "WordBreak", "Protocol", "TextCopy", "SelectionColors")
+}
+
 func TestSelectionProcessTextToolbar(t *testing.T) {
 	out := runJavaAlgorithm(t, "selection", "ProcessTextCheck", nil, "Selection", "WordBreak", "Protocol", "TextCopy", "SelectionColors")
 	r := reader{out}

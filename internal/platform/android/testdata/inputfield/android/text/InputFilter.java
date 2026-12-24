@@ -3,7 +3,7 @@ package android.text;
 public interface InputFilter {
     CharSequence filter(CharSequence source, int start, int end, Spanned dest, int dstart, int dend);
 
-    final class LengthFilter implements InputFilter {
+    class LengthFilter implements InputFilter {
         public final int max;
         public LengthFilter(int max) { this.max = max; }
 

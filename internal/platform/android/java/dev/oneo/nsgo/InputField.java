@@ -2,6 +2,7 @@ package dev.oneo.nsgo;
 
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -9,10 +10,13 @@ import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
+import android.text.method.SingleLineTransformationMethod;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextWatcher;
 import android.view.ActionMode;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -22,6 +26,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
 import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.TextAttribute;
 import android.widget.EditText;
 import android.widget.ScrollView;
 import java.io.DataInputStream;
@@ -83,6 +88,16 @@ final class InputField extends EditText {
     private InputFilter.LengthFilter lengthFilter;
     private int submit = BLUR_AND_SUBMIT;
     private boolean applying, configured;
+    /** The app's text goes in whole: lines and MaxLength bind only the user's edits. */
+    private boolean unlimited;
+    /** The input type last set, which TextView forgets as it turns read-only. */
+    private int inputType = InputType.TYPE_CLASS_TEXT;
+    /** The theme's colors and cursor, for a color the app takes back. */
+    private final ColorStateList themeHint;
+    private final int themeHighlight;
+    private Drawable themeCursor;
+    private Drawable[] themeHandles;
+    private int caretTint;
     private boolean inComposition;
     private String composed = "";
     private String pendingText;
@@ -151,6 +166,17 @@ final class InputField extends EditText {
         setSingleLine(true);
         setInputType(InputType.TYPE_CLASS_TEXT);
         setImeOptions(EditorInfo.IME_ACTION_DONE);
+        themeHint = getHintTextColors();
+        themeHighlight = getHighlightColor();
+        InputFilter[] installed = getFilters(), filters = new InputFilter[installed.length + 1];
+        System.arraycopy(installed, 0, filters, 1, installed.length);
+        // Pastes, keyboards and dictation may all bring line breaks.
+        filters[0] = (source, start, end, dest, from, to) -> {
+            if (multiline || unlimited) return null;
+            String text = source.subSequence(start, end).toString(), line = singleLine(text);
+            return line.equals(text) ? null : line;
+        };
+        setFilters(filters);
         addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
@@ -194,9 +220,15 @@ final class InputField extends EditText {
     public boolean onKeyDown(int code, KeyEvent event) {
         if (code == KeyEvent.KEYCODE_ENTER && listener.keyBinding(event)) return true;
         // Hardware keys, and keys the keyboard sends as key events.
+        int c = event.getUnicodeChar();
         if (code == KeyEvent.KEYCODE_DEL) key("Backspace");
         else if (code == KeyEvent.KEYCODE_ENTER) key("Enter");
-        else if (event.getUnicodeChar() != 0) key(String.valueOf((char) event.getUnicodeChar()));
+        else if (c != 0 && (c & KeyCharacterMap.COMBINING_ACCENT) == 0) key(new String(Character.toChars(c)));
+        // TextView submits a bare Enter alone and types a line break with a modifier, which a single line has none of.
+        if (code == KeyEvent.KEYCODE_ENTER && !multiline && !event.hasNoModifiers()) {
+            submitted();
+            return true;
+        }
         return super.onKeyDown(code, event);
     }
 
@@ -435,9 +467,10 @@ final class InputField extends EditText {
 
     @Override
     public boolean onTextContextMenuItem(int id) {
-        if ((id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && listener != null
-                && listener.has(Protocol.EVENT_PASTE)) {
-            boolean insert = reportPaste();
+        if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+            if (readonly || disabled) return true;
+            boolean insert = !pasteReport;
+            if (listener != null && listener.has(Protocol.EVENT_PASTE)) insert &= reportPaste();
             if (!insert) return true;
         }
         return super.onTextContextMenuItem(id);
@@ -479,7 +512,7 @@ final class InputField extends EditText {
         }
         Protocol.appendPasteHTML(data, html.toString());
         listener.paste(text.toString(), data.toString());
-        return text.length() > 0 && !pasteReport;
+        return text.length() > 0;
     }
 
     @Override
@@ -591,15 +624,17 @@ final class InputField extends EditText {
         if ((readonly || disabled) && inComposition) {
             endComposition();
         }
-        boolean wasReadonly = this.readonly;
-        boolean typeChanged = getInputType() != type || (wasReadonly && !readonly);
+        // A read-only field has no key listener, which setting the type gives back.
+        boolean typeChanged = inputType != type || this.readonly && !readonly;
         if (lineModeChanged || typeChanged) {
             int selection = getSelectionEnd();
             // Before the input type: setSingleLine replaces a password's
             // transformation, and repeating it while single-line on API 37
             // can re-add TextView's LengthFilter via setText and end IME composition.
-            applying = true;
+            applying = unlimited = true;
             if (lineModeChanged) {
+                // The padding fonts ask for above the first and below the last line is not in the height Text measures.
+                setIncludeFontPadding(!multiline);
                 setSingleLine(!multiline);
                 if (multiline) {
                     setMaxLines(Integer.MAX_VALUE);
@@ -607,9 +642,17 @@ final class InputField extends EditText {
                 }
             }
             // Setting the input type restarts the keyboard, so only on change.
-            if (typeChanged) applyInputType(type);
+            if (typeChanged) {
+                boolean bullets = getTransformationMethod() instanceof PasswordTransformationMethod;
+                applyInputType(type);
+                // TextView shows the text again only when it knows it was a password.
+                if (bullets && !(masked && !multiline)) {
+                    setTransformationMethod(multiline ? null : SingleLineTransformationMethod.getInstance());
+                }
+                inputType = type;
+            }
             if (selection >= 0 && selection <= length()) setSelection(selection);
-            applying = false;
+            applying = unlimited = false;
         }
         int ime;
         switch (returnKey) {
@@ -625,13 +668,25 @@ final class InputField extends EditText {
         this.readonly = readonly;
         this.disabled = disabled;
         this.masked = masked && !multiline;
-        // Without a key listener the field takes no input but still selects.
-        if (readonly) setKeyListener(null);
+        // Without a key listener the field takes no input, and selects by touch only when told to.
+        if (readonly) {
+            if (!isTextSelectable()) {
+                int start = getSelectionStart(), end = getSelectionEnd();
+                applying = unlimited = true;
+                setTextIsSelectable(true);
+                if (start >= 0 && end >= 0) setSelection(start, end);
+                applying = unlimited = false;
+            }
+            if (getKeyListener() != null) setKeyListener(null);
+        }
         setEnabled(!disabled);
         if (placeholderColor != 0) setHintTextColor(Text.argb(placeholderColor));
+        else setHintTextColor(themeHint);
         setCursorVisible(!hideCaret);
-        if (caretColor != 0 && Build.VERSION.SDK_INT >= 29) {
-            setTextCursorDrawable(new ColorDrawable(Text.argb(caretColor)) {
+        if (caretColor != caretTint && Build.VERSION.SDK_INT >= 29) {
+            if (caretTint == 0) themeCursor = getTextCursorDrawable();
+            caretTint = caretColor;
+            setTextCursorDrawable(caretColor == 0 ? themeCursor : new ColorDrawable(Text.argb(caretColor)) {
                 @Override
                 public int getIntrinsicWidth() {
                     return Math.round(2 * density);
@@ -642,12 +697,17 @@ final class InputField extends EditText {
             int c = Text.argb(highlight);
             setHighlightColor(c);
             tintHandles(SelectionColors.handle(c));
+        } else {
+            setHighlightColor(themeHighlight);
+            tintHandles(0);
         }
         if (Build.VERSION.SDK_INT >= 26) {
             if (autofill == null || autofill.equals("-")) {
                 setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_AUTO);
+                setAutofillHints((String[]) null);
             } else if (autofill.isEmpty()) {
                 setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+                setAutofillHints((String[]) null);
             } else {
                 setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
                 setAutofillHints(autofill);
@@ -661,26 +721,27 @@ final class InputField extends EditText {
         }
     }
 
-    /** Tints the selection handles argb (SelectionColors.handle), where Android lets an app set them. */
+    /** Tints the selection handles argb (SelectionColors.handle), 0 for the theme's own, where Android lets an app set them. */
     private void tintHandles(int argb) {
         if (argb == handleTint || Build.VERSION.SDK_INT < 29) return;
         handleTint = argb;
-        Drawable middle = getTextSelectHandle(), left = getTextSelectHandleLeft(), right = getTextSelectHandleRight();
-        if (middle != null) {
-            middle = middle.mutate();
-            middle.setTint(argb);
-            setTextSelectHandle(middle);
+        if (themeHandles == null) {
+            themeHandles = new Drawable[] {getTextSelectHandle(), getTextSelectHandleLeft(), getTextSelectHandleRight()};
         }
-        if (left != null) {
-            left = left.mutate();
-            left.setTint(argb);
-            setTextSelectHandleLeft(left);
+        Drawable[] handles = new Drawable[3];
+        for (int i = 0; i < 3; i++) {
+            Drawable own = themeHandles[i];
+            Drawable.ConstantState state = own == null ? null : own.getConstantState();
+            if (argb == 0 || state == null) {
+                handles[i] = own;
+                continue;
+            }
+            handles[i] = state.newDrawable(getResources()).mutate();
+            handles[i].setTint(argb);
         }
-        if (right != null) {
-            right = right.mutate();
-            right.setTint(argb);
-            setTextSelectHandleRight(right);
-        }
+        if (handles[0] != null) setTextSelectHandle(handles[0]);
+        if (handles[1] != null) setTextSelectHandleLeft(handles[1]);
+        if (handles[2] != null) setTextSelectHandleRight(handles[2]);
     }
 
     /**
@@ -699,7 +760,12 @@ final class InputField extends EditText {
                 if (f != null && f != lengthFilter) next.add(f);
             }
         }
-        InputFilter.LengthFilter replacement = want > 0 ? new InputFilter.LengthFilter(want) : null;
+        InputFilter.LengthFilter replacement = want > 0 ? new InputFilter.LengthFilter(want) {
+            @Override
+            public CharSequence filter(CharSequence source, int start, int end, Spanned dest, int from, int to) {
+                return unlimited ? null : super.filter(source, start, end, dest, from, to);
+            }
+        } : null;
         if (replacement != null) next.add(replacement);
         lengthFilter = replacement;
         this.maxLength = want;
@@ -727,8 +793,9 @@ final class InputField extends EditText {
         if (submit == BLUR_AND_SUBMIT) listener.blur();
     }
 
+    /** Reports a key the user typed, which a read-only field takes none of. */
     private void key(String key) {
-        if (listener.has(Protocol.EVENT_KEY_PRESS)) listener.send(Protocol.EVENT_KEY_PRESS, 0, 0, key, false);
+        if (!readonly && listener.has(Protocol.EVENT_KEY_PRESS)) listener.send(Protocol.EVENT_KEY_PRESS, 0, 0, key, false);
     }
 
     /**
@@ -786,7 +853,7 @@ final class InputField extends EditText {
         this.count = count;
         if (text.contentEquals(getText())) return;
         int caret = caretAfter(getText().toString(), getSelectionEnd(), text);
-        applying = true;
+        applying = unlimited = true;
         beginBatchEdit();
         try {
             if (hasFocus()) {
@@ -794,9 +861,13 @@ final class InputField extends EditText {
                 // held backspace when a rich editor updates its input sink.
                 Editable editable = getText();
                 InputFilter[] filters = editable.getFilters();
-                // Apply the field's filters as setText does, without the
-                // editable's key listener and undo filter for user edits.
-                editable.setFilters(getFilters());
+                // The key listener's filter is for user edits; the undo's stays, or
+                // the offsets it keeps would be into a text that is gone.
+                ArrayList<InputFilter> kept = new ArrayList<>();
+                for (InputFilter f : filters) {
+                    if (f != getKeyListener()) kept.add(f);
+                }
+                editable.setFilters(kept.toArray(new InputFilter[0]));
                 try {
                     editable.replace(0, editable.length(), text);
                 } finally {
@@ -809,7 +880,7 @@ final class InputField extends EditText {
             setSelection(Math.min(caret, length()));
         } finally {
             endBatchEdit();
-            applying = false;
+            applying = unlimited = false;
         }
     }
 
@@ -1079,57 +1150,98 @@ final class InputField extends EditText {
             super(target, true);
         }
 
-        @Override
-        public boolean setComposingText(CharSequence text, int position) {
+        /** The end of text, from its last character on: a keyboard may compose a pair or a cluster at once. */
+        private String typed(CharSequence text) {
+            String now = text.toString();
+            if (composing != null && now.startsWith(composing.toString())) return now.substring(composing.length());
+            return now.substring(now.offsetByCodePoints(now.length(), -1));
+        }
+
+        private void composing(CharSequence text) {
             int before = composing == null ? 0 : composing.length();
-            if (text.length() > before) key(text.subSequence(text.length() - 1, text.length()).toString());
+            if (text.length() > before) key(typed(text));
             else if (text.length() < before) key("Backspace");
-            composing = text;
-            boolean done = super.setComposingText(text, position);
-            syncComposition();
-            return done;
+            composing = text.toString();
         }
 
-        @Override
-        public boolean setComposingRegion(int start, int end) {
-            boolean done = super.setComposingRegion(start, end);
-            syncComposition();
-            return done;
-        }
-
-        @Override
-        public boolean finishComposingText() {
-            composing = null;
-            boolean done = super.finishComposingText();
-            syncComposition();
-            return done;
-        }
-
-        @Override
-        public boolean commitText(CharSequence text, int position) {
-            if (text.toString().equals("\n") && listener.keyBinding(null)) return true;
+        /** Reports the text committed, and whether that was all: a binding took it, or the field submits. */
+        private boolean committed(CharSequence text) {
             String added = text.toString();
+            boolean line = added.equals("\n");
+            if (line && listener.keyBinding(null)) return true;
             if (composing != null && added.startsWith(composing.toString())) added = added.substring(composing.length());
             composing = null;
             if (added.equals("\n")) key("Enter");
             else if (!added.isEmpty()) key(added);
             // Keyboards that type Return as a line break: an input that
             // submits takes none.
-            if (multiline && submit != NEWLINE && text.toString().equals("\n")) {
-                submitted();
-                return true;
-            }
-            boolean done = super.commitText(text, position);
+            if (!line || multiline && submit == NEWLINE) return false;
+            submitted();
+            return true;
+        }
+
+        private boolean synced(boolean done) {
             syncComposition();
             return done;
+        }
+
+        /** The word the keyboard takes back to compose, so its next edit is told from it. */
+        private void adopted(int start, int end) {
+            Editable text = getText();
+            int from = Math.max(Math.min(start, end), 0), to = Math.min(Math.max(start, end), text.length());
+            composing = from < to ? text.subSequence(from, to).toString() : null;
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence text, int position) {
+            composing(text);
+            return synced(super.setComposingText(text, position));
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence text, int position, TextAttribute attribute) {
+            composing(text);
+            return synced(super.setComposingText(text, position, attribute));
+        }
+
+        @Override
+        public boolean setComposingRegion(int start, int end) {
+            adopted(start, end);
+            return synced(super.setComposingRegion(start, end));
+        }
+
+        @Override
+        public boolean setComposingRegion(int start, int end, TextAttribute attribute) {
+            adopted(start, end);
+            return synced(super.setComposingRegion(start, end, attribute));
+        }
+
+        @Override
+        public boolean finishComposingText() {
+            composing = null;
+            return synced(super.finishComposingText());
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int position) {
+            return committed(text) || synced(super.commitText(text, position));
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int position, TextAttribute attribute) {
+            return committed(text) || synced(super.commitText(text, position, attribute));
         }
 
         @Override
         public boolean deleteSurroundingText(int before, int after) {
             if (before > 0 || after > 0) key("Backspace");
-            boolean done = super.deleteSurroundingText(before, after);
-            syncComposition();
-            return done;
+            return synced(super.deleteSurroundingText(before, after));
+        }
+
+        @Override
+        public boolean deleteSurroundingTextInCodePoints(int before, int after) {
+            if (before > 0 || after > 0) key("Backspace");
+            return synced(super.deleteSurroundingTextInCodePoints(before, after));
         }
 
         @Override

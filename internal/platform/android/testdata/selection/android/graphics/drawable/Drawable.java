@@ -7,6 +7,9 @@ public final class Drawable {
 
     public int tint;
 
+    /** The theme's attribute it is, for checks. */
+    public int attribute;
+
     public Drawable mutate() { return this; }
 
     public void setTint(int tint) { this.tint = tint; }

@@ -15,7 +15,7 @@ public class Context {
     public RuntimeException startFailure;
 
     public TypedArray obtainStyledAttributes(int[] attrs) {
-        return new TypedArray();
+        return new TypedArray(attrs[0]);
     }
 
     public <T> T getSystemService(Class<T> service) {

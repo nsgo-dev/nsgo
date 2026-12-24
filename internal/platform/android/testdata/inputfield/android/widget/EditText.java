@@ -1,12 +1,16 @@
 package android.widget;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.text.Editable;
 import android.text.InputFilter;
+import android.text.InputType;
 import android.text.Layout;
 import android.text.TextWatcher;
 import android.text.method.KeyListener;
+import android.text.method.PasswordTransformationMethod;
+import android.text.method.TransformationMethod;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
@@ -113,7 +117,14 @@ public class EditText extends View {
         }
     }
     public void setMaxLines(int maxLines) {}
-    public void setInputType(int type) { this.inputType = type; }
+    public void setInputType(int type) {
+        // Mirrors TextView: only a type it still knows was a password brings the text back.
+        boolean was = (inputType & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0, is = (type & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0;
+        inputType = type;
+        if (is) transformation = new PasswordTransformationMethod();
+        else if (was) transformation = null;
+        keyListener = new KeyListener() {};
+    }
     public int getInputType() { return inputType; }
     public void setImeOptions(int imeOptions) { this.imeOptions = imeOptions; }
     public int getImeOptions() { return imeOptions; }
@@ -122,15 +133,36 @@ public class EditText extends View {
         this.filters = filters != null ? filters : new InputFilter[0];
     }
     public InputFilter[] getFilters() { return filters; }
-    public KeyListener keyListener;
-    public java.util.Locale textLocale = java.util.Locale.US;
-    public void setKeyListener(KeyListener listener) { this.keyListener = listener; }
+    private KeyListener keyListener = new KeyListener() {};
+    public void setKeyListener(KeyListener listener) {
+        keyListener = listener;
+        // Mirrors TextView, whose editor forgets its type with the listener.
+        if (listener == null) inputType = 0;
+    }
     public KeyListener getKeyListener() { return keyListener; }
-    public java.util.Locale getTextLocale() { return textLocale; }
-    public void setHintTextColor(int color) {}
+    private boolean textSelectable;
+    public void setTextIsSelectable(boolean selectable) {
+        textSelectable = selectable;
+        setText(getText().toString());
+    }
+    public boolean isTextSelectable() { return textSelectable; }
+    public boolean fontPadding = true;
+    public void setIncludeFontPadding(boolean include) { fontPadding = include; }
+    private TransformationMethod transformation;
+    public void setTransformationMethod(TransformationMethod method) { transformation = method; }
+    public TransformationMethod getTransformationMethod() { return transformation; }
+    public static final int THEME_HINT = 7;
+    public int hintColor = THEME_HINT;
+    public void setHintTextColor(int color) { hintColor = color; }
+    public void setHintTextColor(ColorStateList colors) { hintColor = colors.color; }
+    public ColorStateList getHintTextColors() { return new ColorStateList(hintColor); }
+    public java.util.Locale getTextLocale() { return java.util.Locale.US; }
     public void setCursorVisible(boolean visible) {}
-    public void setTextCursorDrawable(Drawable drawable) {}
-    public int highlightColor;
+    private Drawable cursor = new Drawable();
+    public void setTextCursorDrawable(Drawable drawable) { cursor = drawable; }
+    public Drawable getTextCursorDrawable() { return cursor; }
+    public int highlightColor = 9;
+    public int getHighlightColor() { return highlightColor; }
     public void setHighlightColor(int color) { highlightColor = color; }
     private Drawable handle = new Drawable(), handleLeft = new Drawable(), handleRight = new Drawable();
     public Drawable getTextSelectHandle() { return handle; }
@@ -140,7 +172,10 @@ public class EditText extends View {
     public void setTextSelectHandleLeft(Drawable d) { handleLeft = d; }
     public void setTextSelectHandleRight(Drawable d) { handleRight = d; }
     public void setHint(CharSequence hint) {}
-    public void setOnEditorActionListener(OnEditorActionListener l) {}
+    public OnEditorActionListener editorActionListener;
+    public void setOnEditorActionListener(OnEditorActionListener l) { editorActionListener = l; }
+    /** How many pastes reached TextView, which inserts the clipboard's text. */
+    public int systemPastes;
     public void addTextChangedListener(TextWatcher watcher) { watchers.add(watcher); }
 
     public Editable getText() { return text; }
@@ -206,6 +241,7 @@ public class EditText extends View {
             setSelection(0, getText().length());
             return true;
         }
+        if (id == android.R.id.paste) systemPastes++;
         return false;
     }
 

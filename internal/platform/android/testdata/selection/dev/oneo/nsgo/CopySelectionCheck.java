@@ -22,8 +22,10 @@ public final class CopySelectionCheck {
             for (int cases = in.readInt(); cases > 0; cases--) {
                 int from = in.readInt(), to = in.readInt();
                 selection.selectAll();
-                selection.moveHandle(0, from * 10, 5);
-                selection.moveHandle(1, to * 10, 5);
+                selection.beginDrag(0);
+                selection.drag(from * 10, 5);
+                selection.beginDrag(1);
+                selection.drag(to * 10, 5);
                 Protocol.writeString(out, selection.text());
                 Protocol.writeString(out, report[0]);
             }

@@ -4664,8 +4664,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     // The word stays until the finger moves on from it.
                     if (selectMoved || Math.hypot(x - selectDownX, y - selectDownY)
                             > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                        if (!selectMoved) selection.beginDrag(1);
                         selectMoved = true;
-                        selection.moveHandle(1, x, y);
+                        selection.drag(x, y);
                     }
                     return true;
                 }

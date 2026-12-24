@@ -47,11 +47,17 @@ public class View {
 
     public void getLocationOnScreen(int[] at) { getLocationInWindow(at); }
 
-    public void setLayoutParams(Object params) {}
+    /** The layout set last, for checks. */
+    public Object layout;
+
+    public void setLayoutParams(Object params) { layout = params; }
 
     public void bringToFront() {}
 
-    public void setOnTouchListener(OnTouchListener listener) {}
+    /** The touch listener set, for checks. */
+    public OnTouchListener touchListener;
+
+    public void setOnTouchListener(OnTouchListener listener) { touchListener = listener; }
 
     public interface OnTouchListener {
         boolean onTouch(View view, MotionEvent event);
