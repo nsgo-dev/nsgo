@@ -1102,7 +1102,8 @@ func (e *Env) LocaleSettings() LocaleSettings { return e.settings.Get() }
 
 // Displays returns the reported displays in screen coordinates. Frame is the
 // whole display, VisibleFrame is the area available to windows, Scale is
-// device pixels per point, and Main marks the primary display. Each display's
+// device pixels per point, and Main marks the primary display, which on Wayland
+// is the first the compositor lists, as it names none. Each display's
 // ID matches the platform identifier (decimal CGDirectDisplayID on macOS, GDI
 // monitor device name on Windows, GDK connector name on Linux), which package
 // screencapture and desktop.SetFullScreen also use. It is empty where the

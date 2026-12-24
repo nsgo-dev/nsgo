@@ -808,6 +808,12 @@ const (
 // contrastMore is GTK_INTERFACE_CONTRAST_MORE, the value of gtk-interface-contrast, 4.20 and later, when the session asks for more contrast.
 const contrastMore = 2
 
+// reducedMotion reports whether GTK has gtk-interface-reduced-motion, 4.22 and later, which follows the session's reduced motion apart from gtk-enable-animations.
+func reducedMotion() bool { return gtkGetMinorVersion() >= 22 }
+
+// motionReduce is GTK_REDUCED_MOTION_REDUCE, the value of gtk-interface-reduced-motion when the session asks for less motion.
+const motionReduce = 1
+
 // GTK-thread-only state guarding GTK 4.22 theme-loss recovery on color-scheme changes.
 var (
 	preferDarkSynced  bool

@@ -1182,7 +1182,7 @@ func (w *window) setupSettings() {
 	gSignalConnect(w.surface, "map", cbMapped, w.handle)
 	gSignalConnect(w.surface, "unmap", cbMapped, w.handle)
 	if settings := gtkSettingsGetDefault(); settings != 0 {
-		names := settingsToWatch(colorScheme())
+		names := settingsToWatch(colorScheme(), reducedMotion())
 		for _, name := range names {
 			w.settingsHandlers = append(w.settingsHandlers, gSignalConnect(settings, "notify::"+name, cbSettingsChanged, w.handle))
 		}
@@ -1204,10 +1204,13 @@ func (w *window) setupSettings() {
 	}
 }
 
-func settingsToWatch(colorScheme bool) []string {
+func settingsToWatch(colorScheme, reducedMotion bool) []string {
 	names := []string{"gtk-theme-name", "gtk-font-name", "gtk-application-prefer-dark-theme", "gtk-xft-dpi", "gtk-enable-animations", "gtk-decoration-layout", "gtk-enable-primary-paste"}
 	if colorScheme {
 		names = append(names, "gtk-interface-color-scheme", "gtk-interface-contrast")
+	}
+	if reducedMotion {
+		names = append(names, "gtk-interface-reduced-motion")
 	}
 	return names
 }

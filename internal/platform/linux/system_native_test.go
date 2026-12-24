@@ -22,16 +22,63 @@ import (
 )
 
 func TestSettingsToWatchIncludesColorScheme(t *testing.T) {
-	names := settingsToWatch(true)
+	names := settingsToWatch(true, true)
 	if !slices.Contains(names, "gtk-interface-color-scheme") {
 		t.Fatal("GTK 4.20 color scheme is not watched")
 	}
-	if slices.Contains(settingsToWatch(false), "gtk-interface-color-scheme") {
-		t.Fatal("pre-4.20 settings watch a color scheme that does not exist")
+	if old := settingsToWatch(false, false); slices.Contains(old, "gtk-interface-color-scheme") || slices.Contains(old, "gtk-interface-reduced-motion") {
+		t.Fatal("pre-4.20 settings watch settings that do not exist")
 	}
 	if !slices.Contains(names, "gtk-enable-primary-paste") {
 		t.Fatal("gtk-enable-primary-paste is not watched")
 	}
+}
+
+// TestReducedMotionFollowsEitherSetting turns off GTK's animations and, on GTK 4.22 and later, asks for reduced motion alone: the app hears of each as it changes.
+func TestReducedMotionFollowsEitherSetting(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: "nsgo-reduced-motion", Width: 200, Height: 100})
+	var settings uintptr
+	set := func(name string, value int32) {
+		w.onLoop(t, func() { gObjectSetBool(settings, cstr(name), value, 0) })
+	}
+	reduced := func(want bool, when string) {
+		t.Helper()
+		waitFrameCondition(t, fmt.Sprintf("ReduceMotion is not %v %s", want, when), func() (ok bool) {
+			w.onLoop(t, func() { ok = w.env.ReduceMotion == want })
+			return
+		})
+	}
+	w.onLoop(t, func() { settings = gtkSettingsGetDefault() })
+	names := []string{"gtk-enable-animations"}
+	if reducedMotion() {
+		names = append(names, "gtk-interface-reduced-motion")
+	}
+	t.Cleanup(func() {
+		w.onLoop(t, func() {
+			for _, name := range names {
+				gtkSettingsResetProperty(settings, cstr(name))
+			}
+		})
+	})
+	set("gtk-enable-animations", 1)
+	if reducedMotion() {
+		set("gtk-interface-reduced-motion", 0)
+	}
+	reduced(false, "with animations on")
+	set("gtk-enable-animations", 0)
+	reduced(true, "with animations off")
+	set("gtk-enable-animations", 1)
+	reduced(false, "with animations on again")
+	if !reducedMotion() {
+		return
+	}
+	set("gtk-interface-reduced-motion", motionReduce)
+	reduced(true, "with reduced motion asked for")
+	set("gtk-interface-reduced-motion", 0)
+	reduced(false, "with it no longer asked for")
 }
 
 var (

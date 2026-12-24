@@ -107,7 +107,8 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		} else {
 			dark = settingBool(settings, "gtk-application-prefer-dark-theme")
 		}
-		reduce = !settingBool(settings, "gtk-enable-animations")
+		reduce = !settingBool(settings, "gtk-enable-animations") ||
+			reducedMotion() && settingInt(settings, "gtk-interface-reduced-motion") == motionReduce
 		dpi = settingInt(settings, "gtk-xft-dpi")
 		theme = settingString(settings, "gtk-theme-name")
 		if colorScheme() {
@@ -464,7 +465,8 @@ func firmwareModel(s string) string {
 
 // displays reads GDK's monitors in the same logical coordinate space as
 // WindowFrame. GTK exposes no primary-monitor flag, so the first monitor is
-// the primary one, matching GTK's ordering.
+// the primary one, matching GTK's ordering; Wayland names none, and lists
+// them as the compositor does.
 func displays() []driver.DisplayInfo {
 	display := gdkDisplayGetDefault()
 	if display == 0 {

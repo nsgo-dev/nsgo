@@ -74,7 +74,8 @@ func PlaceWindow(anchor Bounds, size Size, area Bounds, side WindowPlacement, al
 
 // DisplayInfo describes a display in the platform's screen coordinate space.
 // Frame is its whole area; VisibleFrame is the area available to windows.
-// Scale is device pixels per point, and Main marks the primary display.
+// Scale is device pixels per point, and Main marks the primary display, on
+// Wayland the first the compositor lists.
 //
 // ID identifies the display for desktop.SetFullScreen and package
 // screencapture: on macOS it is the decimal CGDirectDisplayID (falling back to
