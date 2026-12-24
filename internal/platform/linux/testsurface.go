@@ -711,6 +711,11 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 			gSignalEmitByName(edit, cstr("backspace"))
 		case state == 0 && (name == "enter" || name == "return") && v.textView == 0:
 			gSignalEmitByName(v.entry, cstr("activate"))
+		case state&^(gdkShift|gdkAlt) == 0 && (name == "enter" || name == "return") && v.textView != 0 && !v.fs.Composing():
+			// The text view's own key controller answers Return (areaKeyCallback), which no key GTK did not deliver reaches.
+			if t.w.areaReturn(v, state) {
+				enter(v, "\n")
+			}
 		default:
 			return
 		}

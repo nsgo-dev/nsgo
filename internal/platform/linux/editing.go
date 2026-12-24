@@ -1152,14 +1152,16 @@ func areaKeyCallback(controller uintptr, keyval, keycode, state uint32, data uin
 	if v == nil || keyval != gdkReturn && keyval != gdkKPEnter || v.fs.Composing() {
 		return 0
 	}
+	return boolInt(!w.areaReturn(v, state))
+}
+
+// areaReturn answers Return in text view v with the modifiers in state, and reports whether the view still has to break the line.
+func (w *window) areaReturn(v *view, state uint32) (insert bool) {
 	insert, blur := v.fs.Return(w.editorText(v), state&(gdkShift|gdkAlt) != 0)
-	if insert {
-		return 0
-	}
-	if blur {
+	if !insert && blur {
 		w.focusEntry(nil)
 	}
-	return 1
+	return insert
 }
 
 // entryFocusEnterCallback reports an editor taking keyboard focus.
