@@ -338,8 +338,11 @@ func TestASoundPlaysWithStereoPan(t *testing.T) {
 	}
 }
 
-// TestSoundRatesRunFromAQuarterToFour plays and changes sound playbacks at rates past the players' 0.5 to 2: 2.52, a cue 16 semitones up, plays as asked, and the rest clamp to 0.25 and 4.
+// TestSoundRatesRunFromAQuarterToFour plays and changes sound playbacks at rates past the players' 0.5 to 2: 2.52, a cue 16 semitones up, plays as asked, and the rest clamp to MinSoundRate and MaxSoundRate, 0.25 and 4.
 func TestSoundRatesRunFromAQuarterToFour(t *testing.T) {
+	if audio.MinSoundRate != 0.25 || audio.MaxSoundRate != 4 {
+		t.Fatalf("sound rates run from %v to %v, want 0.25 to 4", audio.MinSoundRate, audio.MaxSoundRate)
+	}
 	const uri = "asset:cue.wav"
 	var sound *audio.Sound
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -360,10 +363,10 @@ func TestSoundRatesRunFromAQuarterToFour(t *testing.T) {
 	for _, play := range p {
 		rates = append(rates, play.Rate)
 	}
-	if !slices.Equal(rates, []float32{2.52, 0.25, 4}) {
-		t.Fatalf("plays at rates %v, want [2.52 0.25 4]", rates)
+	if !slices.Equal(rates, []float32{2.52, audio.MinSoundRate, audio.MaxSoundRate}) {
+		t.Fatalf("plays at rates %v, want [2.52 %v %v]", rates, audio.MinSoundRate, audio.MaxSoundRate)
 	}
-	for _, c := range []struct{ set, want float32 }{{3.5, 3.5}, {0.3, 0.3}, {0.2, 0.25}, {100, 4}, {0, 1}} {
+	for _, c := range []struct{ set, want float32 }{{3.5, 3.5}, {0.3, 0.3}, {0.2, audio.MinSoundRate}, {100, audio.MaxSoundRate}, {0, 1}} {
 		up.SetRate(c.set)
 		app.Settle()
 		if p[0].Rate != c.want {

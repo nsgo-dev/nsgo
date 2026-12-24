@@ -19,7 +19,7 @@ type AudioSource struct {
 	Data []byte
 }
 
-// SoundVoice is how a playback of a sound plays: the core's part of audio.Voice, which apps use. Volume runs from 0 to 1 and Rate from 0.25 to 4 (driver.MinSoundRate to driver.MaxSoundRate), with 0 as 1 for both; Pan runs from -1 (full left) to 1 (full right), with 0 centered. Other values are clamped, and NaN takes the default.
+// SoundVoice is how a playback of a sound plays: the core's part of audio.Voice, which apps use. Volume runs from 0 to 1 and Rate from MinSoundRate to MaxSoundRate, with 0 as 1 for both; Pan runs from -1 (full left) to 1 (full right), with 0 centered. Other values are clamped, and NaN takes the default.
 type SoundVoice struct {
 	Volume, Rate, Pan float32
 	// StartAt schedules this playback on the clock returned by audio.Now. A zero or past time plays as soon as possible.
@@ -31,6 +31,12 @@ type SoundVoice struct {
 	// Muted starts the playback at zero volume, which its Playback's SetVolume can raise.
 	Muted bool
 }
+
+// MinSoundRate and MaxSoundRate are the rates a sound's playback plays at, 0.25 to 4, which SoundVoice.Rate and Playback.SetRate are clamped to: the core's part of audio.MinSoundRate and audio.MaxSoundRate, which apps use.
+const (
+	MinSoundRate = driver.MinSoundRate
+	MaxSoundRate = driver.MaxSoundRate
+)
 
 // AudioError is why a sound or a player failed, named as NSH's codes, which follow the web's MediaError: the core's part of audio.Error, which apps use. A failure that says more is one wrapped with the platform's words, which errors.Is and errors.As find.
 type AudioError string
@@ -1081,12 +1087,12 @@ func audioVolume(v float32) float32 {
 	return min(max(v, 0), 1)
 }
 
-// soundRate is a sound playback's r from driver.MinSoundRate to driver.MaxSoundRate, 1 for 0 or NaN.
+// soundRate is a sound playback's r from MinSoundRate to MaxSoundRate, 1 for 0 or NaN.
 func soundRate(r float32) float32 {
 	if r == 0 || r != r {
 		return 1
 	}
-	return min(max(r, driver.MinSoundRate), driver.MaxSoundRate)
+	return min(max(r, MinSoundRate), MaxSoundRate)
 }
 
 // audioRate is a player's r from 0.5 to 2, 1 for 0 or NaN.
