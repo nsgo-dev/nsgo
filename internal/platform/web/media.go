@@ -660,6 +660,9 @@ func (s *surface) listenViewDrags(ls *listeners) {
 			report(e, driver.GestureBegan)
 			return
 		}
+		if s.followsDrag(e.Get("target")) {
+			e.Call("preventDefault")
+		}
 	})
 	ls.on(s.host, "dragover", func(e js.Value) {
 		if source == nil {

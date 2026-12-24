@@ -193,8 +193,7 @@ type surface struct {
 	// (setAppearance).
 	forced, hosted driver.Appearance
 	clicks         clicks
-	timer          js.Value // the pending long press
-	longPress      js.Func
+	pressing       pressing
 	outside        []*view // views that report presses outside them
 	alerts         []*alert
 	scanner        *codeScanner
@@ -487,16 +486,6 @@ func (ls *listeners) release() {
 		l.fn.Release()
 	}
 	*ls = nil
-}
-
-// press is what the pointer last pressed in the page.
-type press struct {
-	active  bool
-	pointer int
-	view    *view        // the pressable view it landed in, if any
-	done    bool         // the pointer went up or the press was canceled
-	cancel  bool         // the press was canceled or held as a long press
-	at      driver.Event // where it went down, and how
 }
 
 // live is the surface Run opened, for nsgo dev -automation's live surface (automation.go).
@@ -3211,20 +3200,29 @@ func (s *surface) setEvents(v *view, m driver.EventMask) {
 	v.setTabIndex()
 	if !v.hover && (m.Has(driver.EventMouseEnter) || m.Has(driver.EventMouseLeave)) {
 		v.hover = true
-		v.listeners.on(v.el, "pointerenter", func(e js.Value) { s.send(v, s.mouseEvent(v, driver.EventMouseEnter, e)) })
-		v.listeners.on(v.el, "pointerleave", func(e js.Value) { s.send(v, s.mouseEvent(v, driver.EventMouseLeave, e)) })
+		// Touches never hover; a pen over a tablet does, as the mouse.
+		for name, kind := range map[string]driver.EventKind{"pointerenter": driver.EventMouseEnter, "pointerleave": driver.EventMouseLeave} {
+			v.listeners.on(v.el, name, func(e js.Value) {
+				if hovers(e) {
+					s.send(v, s.mouseEvent(v, kind, e))
+				}
+			})
+		}
 	}
 	// Moves bubble, so each view under the pointer hears them, innermost
-	// first. Touches never hover; a pen over a tablet does, as the mouse.
+	// first.
 	if !v.moves && m.Has(driver.EventMouseMove) {
 		v.moves = true
 		v.listeners.on(v.el, "pointermove", func(e js.Value) {
-			if k := e.Get("pointerType").String(); (k == "mouse" || k == "pen") && v.events.Has(driver.EventMouseMove) {
+			if hovers(e) && v.events.Has(driver.EventMouseMove) {
 				s.send(v, s.mouseEvent(v, driver.EventMouseMove, e))
 			}
 		})
 	}
 }
+
+// hovers reports whether pointer event e's device hovers.
+func hovers(e js.Value) bool { return e.Get("pointerType").String() != "touch" }
 
 // listenModifiers follows the mouse over the host and reports a modifier
 // key pressed or released while it rests as a mouse move to where it is
@@ -3389,7 +3387,7 @@ func (s *surface) mouseButtonDown(e js.Value) {
 	defer s.perfWork(false)()
 	s.keyMatcher.Reset()
 	btn := domMouseButton(e.Get("button").Int())
-	if btn == driver.MouseButtonNone || s.engine == nil {
+	if btn == driver.MouseButtonNone || s.engine == nil || s.pressing.finger {
 		return
 	}
 	s.engine.InputModality(driver.ModalityPointer)
@@ -3465,7 +3463,7 @@ func (s *surface) mouseButtonUp(e js.Value) {
 		})
 		return
 	}
-	if v := s.mouseViewFor(e.Get("target")); v != nil {
+	if v := s.mouseViewFor(e.Get("target")); v != nil && !s.pressing.finger {
 		ev := s.pointerAt(v, driver.EventMouseUp, x, y, e)
 		ev.ID, ev.Button, ev.Count = v.id, btn, clicks
 		s.engine.Dispatch(ev)
@@ -3538,13 +3536,6 @@ func (s *surface) pagePoint(v *view, x, y float64) driver.Point {
 	}
 	px, py := clientPoint(root, x, y)
 	return driver.Point{X: driver.Points(px - root.Get("clientLeft").Float()), Y: driver.Points(py - root.Get("clientTop").Float())}
-}
-
-// pressed sends kind about the press in progress, with where it began.
-func (s *surface) pressed(v *view, kind driver.EventKind) {
-	ev := s.press.at
-	ev.Kind = kind
-	s.send(v, ev)
 }
 
 // windowCommand carries out what a page can of a window's commands: full
@@ -3677,11 +3668,7 @@ func (s *surface) closeResources() {
 		s.deadlineFn = js.Func{}
 	}
 	s.sharedBackdrop = js.Undefined()
-	s.stopLongPress()
-	if !s.longPress.IsUndefined() {
-		s.longPress.Release()
-		s.longPress = js.Func{}
-	}
+	s.closePresses()
 	if s.scrollTimer.Truthy() && js.Global().Get("clearTimeout").Type() == js.TypeFunction {
 		js.Global().Call("clearTimeout", s.scrollTimer)
 		s.scrollTimer = js.Undefined()
@@ -4039,11 +4026,7 @@ func (s *surface) listen() {
 			s.handleAudioGesture(e)
 		})
 	}
-	ls.on(s.host, "pointerdown", s.pointerDown)
-	ls.on(s.host, "pointerup", s.pointerUp)
-	ls.on(s.host, "pointercancel", s.pointerUp)
-	ls.on(s.doc, "pointermove", s.pointerMove)
-	ls.on(s.host, "click", s.click)
+	s.listenPresses(ls)
 	ls.on(s.host, "keydown", s.keyDown)
 	ls.on(s.host, "contextmenu", s.contextMenu)
 	ls.on(s.doc, "copy", s.copySelection)
@@ -4096,14 +4079,6 @@ func (s *surface) listen() {
 		}
 		s.pressOutside(e)
 	})
-	s.longPress = js.FuncOf(func(js.Value, []js.Value) any {
-		s.timer = js.Undefined()
-		if p := &s.press; p.view != nil && !p.done {
-			p.cancel = true
-			s.pressed(p.view, driver.EventLongPress)
-		}
-		return nil
-	})
 }
 
 // target returns the view that takes a press on el: the nearest text
@@ -4132,14 +4107,18 @@ func (s *surface) viewOf(el js.Value) *view {
 // textIndex returns the byte offset of the character of text view v at
 // e's pointer, or -1 when e is not on a span.
 func (s *surface) textIndex(v *view, e js.Value) int {
-	sp := e.Get("target").Call("closest", "[data-start]")
+	return s.textIndexAt(v, e.Get("target"), e.Get("clientX").Float(), e.Get("clientY").Float())
+}
+
+// textIndexAt is textIndex for client point x, y, on element el.
+func (s *surface) textIndexAt(v *view, el js.Value, x, y float64) int {
+	sp := el.Call("closest", "[data-start]")
 	if v.kind != driver.KindText || !sp.Truthy() || !v.inner.Call("contains", sp).Bool() {
 		return -1
 	}
 	start, _ := strconv.Atoi(sp.Call("getAttribute", "data-start").String())
 	node := sp.Get("firstChild")
 	text := sp.Get("textContent").String()
-	x, y := e.Get("clientX").Float(), e.Get("clientY").Float()
 	// The caret nearest the pointer is before or after the character.
 	var off js.Value
 	switch {
@@ -4175,158 +4154,6 @@ func (s *surface) textIndex(v *view, e js.Value) int {
 		units += utf16.RuneLen(r)
 	}
 	return start
-}
-
-func (s *surface) stopLongPress() {
-	if s.timer.Truthy() {
-		js.Global().Call("clearTimeout", s.timer)
-		s.timer = js.Undefined()
-	}
-}
-
-func (s *surface) pointerDown(e js.Value) {
-	defer s.perfWork(false)()
-	s.stopLongPress()
-	if s.documentLink(e.Get("target")) != nil && browserLinkClick(e) {
-		s.press = press{}
-		return
-	}
-	if e.Get("button").Int() != 0 {
-		s.press = press{}
-		return
-	}
-	s.press = press{active: true, pointer: e.Get("pointerId").Int()}
-	el := e.Get("target")
-	v := s.target(el)
-	if v == nil {
-		return
-	}
-	if v.kind == driver.KindInput {
-		// The field's padding focuses it, as an input's own would.
-		if !el.Equal(v.inner) {
-			e.Call("preventDefault")
-			v.inner.Call("focus")
-		}
-		return
-	}
-	s.press.view = v
-	s.press.at = s.pointer(v, driver.EventPressDown, e)
-	s.press.at.Pointer = pointerKindOf(e.Get("pointerType").String())
-	s.press.at.Count = uint32(s.clicks.down(s.press.at.Page, v))
-	// A long press on a text's span is the span's.
-	s.press.at.Index = s.textIndex(v, e)
-	s.pressed(v, driver.EventPressDown)
-	if v.events.Has(driver.EventLongPress) {
-		delay := longPressDelay
-		if d := v.viewProps().DelayLongPress; d > 0 {
-			delay = int(d.Milliseconds())
-		}
-		s.timer = js.Global().Call("setTimeout", s.longPress, delay)
-	}
-}
-
-func (s *surface) pointerUp(e js.Value) {
-	defer s.perfWork(false)()
-	p := &s.press
-	if p.view == nil || p.done || e.Get("pointerId").Int() != p.pointer {
-		return
-	}
-	s.stopLongPress()
-	p.done = true
-	if e.Get("type").String() == "pointercancel" {
-		p.cancel = true
-	}
-	s.pressed(p.view, driver.EventPressUp)
-}
-
-// pointerMove cancels a press, and its pending long press, once the pointer has moved beyond the same eight-point slop the headless and native gesture models use. Listening on the document keeps a drag that leaves the original element from pressing it when it comes back for pointerup/click.
-func (s *surface) pointerMove(e js.Value) {
-	defer s.perfWork(false)()
-	if s.pointerLock.active != nil {
-		return
-	}
-	p := &s.press
-	if !p.active || p.done || p.cancel || p.view == nil || e.Get("pointerId").Int() != p.pointer {
-		return
-	}
-	at := s.pointer(p.view, driver.EventPressDown, e).Page
-	dx, dy := float64(at.X-p.at.Page.X), float64(at.Y-p.at.Page.Y)
-	if math.Hypot(dx, dy) <= 8 {
-		return
-	}
-	s.stopLongPress()
-	p.cancel = true
-	s.pressed(p.view, driver.EventPressUp)
-	p.done = true
-}
-
-// click completes a press. Clicks also come from assistive technology,
-// without a pointer.
-func (s *surface) click(e js.Value) {
-	defer s.perfWork(false)()
-	p := s.press
-	s.press = press{}
-	if link := s.documentLink(e.Get("target")); link != nil {
-		if link.disabled {
-			e.Call("preventDefault")
-			return
-		}
-		if browserLinkClick(e) {
-			return
-		}
-		e.Call("preventDefault")
-	}
-	if s.canvasNodePress(e.Get("target")) {
-		return
-	}
-	v := s.target(e.Get("target"))
-	if v == nil || v.kind == driver.KindInput {
-		return
-	}
-	// A pointer's click counts only on the view it went down in.
-	if p.active && (p.view != v || p.cancel) {
-		return
-	}
-	ev := driver.Event{Kind: driver.EventPress}
-	if p.active {
-		ev = p.at
-		ev.Kind = driver.EventPress
-	}
-	ev.Index = s.textIndex(v, e)
-	s.send(v, ev)
-}
-
-// setOutside adds v to the views that report presses outside them, or
-// takes it out.
-func (s *surface) setOutside(v *view, on bool) {
-	i := slices.Index(s.outside, v)
-	switch {
-	case on && i < 0:
-		s.outside = append(s.outside, v)
-	case !on && i >= 0:
-		s.outside = slices.Delete(s.outside, i, i+1)
-	}
-}
-
-// pressOutside reports a press in the root view to each view it lands
-// outside of, before anything handles the press.
-func (s *surface) pressOutside(e js.Value) {
-	target := e.Get("target")
-	if len(s.outside) == 0 || s.root == nil || !s.root.el.Call("contains", target).Bool() {
-		return
-	}
-	r := s.host.Call("getBoundingClientRect")
-	at := driver.Point{
-		X: driver.Points(e.Get("clientX").Float() - r.Get("left").Float() - s.host.Get("clientLeft").Float()),
-		Y: driver.Points(e.Get("clientY").Float() - r.Get("top").Float() - s.host.Get("clientTop").Float()),
-	}
-	// The engine handles the events after this returns, so the views
-	// reporting cannot change meanwhile.
-	for _, v := range s.outside {
-		if v.el.Get("isConnected").Bool() && !v.el.Call("contains", target).Bool() {
-			s.send(v, driver.Event{Kind: driver.EventPressOutside, Point: at})
-		}
-	}
 }
 
 // escape cancels the topmost alert, or clears a text selection, or reports back unless an element that edits, other than an input's field, takes Escape: Escape goes back from a field, as on the other platforms. It also gives Select All to text selections.

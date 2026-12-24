@@ -92,14 +92,15 @@ type gestures struct {
 	answer   *wheelLatch // the answer a touchpad's scroll follows
 }
 
-// listenGestures follows the host's pointers for gestures. Wheel and
+// listenGestures follows the pointers that go down on the host for gestures. Wheel and
 // touchmove listeners are not passive, so they can keep the page from
 // zooming or scrolling under a gesture.
 func (s *surface) listenGestures(ls *listeners) {
 	ls.on(s.host, "pointerdown", s.gestureDown)
-	ls.on(s.host, "pointermove", s.gestureMove)
-	ls.on(s.host, "pointerup", func(e js.Value) { s.gestureUp(e, false) })
-	ls.on(s.host, "pointercancel", func(e js.Value) { s.gestureUp(e, true) })
+	// A pointer that went down on the host is followed wherever it goes.
+	ls.on(js.Global(), "pointermove", s.gestureMove)
+	ls.on(js.Global(), "pointerup", func(e js.Value) { s.gestureUp(e, false) })
+	ls.on(js.Global(), "pointercancel", func(e js.Value) { s.gestureUp(e, true) })
 	active := map[string]any{"passive": false}
 	listen := func(target js.Value, name string, fn func(js.Value)) {
 		ls.addOptions(target, name, active, fn)
@@ -190,6 +191,15 @@ func (s *surface) scrollTakes(scrolls []*view, dx, dy float64) bool {
 		})
 	}
 	return scrollTakes(bounds, dx, dy)
+}
+
+// followsDrag reports whether a drag of the mouse from el is a view's to
+// follow, not the browser's to start with what is selected there, as Firefox
+// does with a selection over the page that holds no text, and takes the
+// pointer away.
+func (s *surface) followsDrag(el js.Value) bool {
+	v := s.gestureView(el, driver.EventPan, driver.EventTouch)
+	return v != nil && !v.area && !editing(el) && s.documentLink(el) == nil
 }
 
 func (s *surface) pointerOf(id int) *pointer {
@@ -344,21 +354,6 @@ func removePointer(ps []*pointer, p *pointer) []*pointer {
 	}
 	clear(ps[len(out):])
 	return out
-}
-
-// takePress cancels the press of pointer id: its view is told the
-// pointer went up, and no press follows.
-func (s *surface) takePress(id int) {
-	pr := &s.press
-	if !pr.active || pr.pointer != id {
-		return
-	}
-	s.stopLongPress()
-	pr.cancel = true
-	if pr.view != nil && !pr.done {
-		pr.done = true
-		s.pressed(pr.view, driver.EventPressUp)
-	}
 }
 
 func (p *pointer) readScreen(e js.Value) {

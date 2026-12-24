@@ -52,7 +52,8 @@ func (s *surface) listenFocus(ls *listeners) {
 		if s.documentLink(e.Get("target")) != nil && browserLinkClick(e) {
 			return
 		}
-		if v := s.target(e.Get("target")); v != nil && v.kind != driver.KindInput && v.pressable() {
+		v := s.target(e.Get("target"))
+		if v != nil && v.kind != driver.KindInput && v.pressable() || s.pressedThrough(v) {
 			e.Call("preventDefault")
 		}
 	})
@@ -247,6 +248,7 @@ func (s *surface) uncoverFocus() {
 		el := c.focus[n-1].el
 		c.focus = c.focus[:n-1]
 		if fell() {
+			s.pressing.moving = true
 			el.Call("focus", map[string]any{"preventScroll": true})
 		}
 	}

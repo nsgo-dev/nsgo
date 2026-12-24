@@ -23,8 +23,10 @@ type fingers struct {
 }
 
 func (s *surface) listenTouches(ls *listeners) {
-	for _, name := range []string{"pointerdown", "pointermove", "pointerup", "pointercancel"} {
-		ls.add(s.host, name, true, s.finger)
+	ls.add(s.host, "pointerdown", true, s.finger)
+	// A finger that went down on the host is followed wherever it goes.
+	for _, name := range []string{"pointermove", "pointerup", "pointercancel"} {
+		ls.add(js.Global(), name, true, s.finger)
 	}
 	passive := map[string]any{"passive": true}
 	start := js.FuncOf(func(_ js.Value, args []js.Value) any {

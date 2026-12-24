@@ -145,13 +145,15 @@ func TestSurfaceCloseReleasesResourcesAndUnblocksRun(t *testing.T) {
 		frame:          js.FuncOf(func(js.Value, []js.Value) any { return nil }),
 		frameID:        js.ValueOf(11),
 		ticking:        true,
-		timer:          js.ValueOf(12),
-		longPress:      js.FuncOf(func(js.Value, []js.Value) any { return nil }),
-		scrollTimer:    js.ValueOf(13),
-		reportScrolls:  js.FuncOf(func(js.Value, []js.Value) any { return nil }),
-		closeHost:      func() { hostClosed++ },
-		wasmObj:        g.Get("Object").New(),
-		unmountFn:      js.FuncOf(func(js.Value, []js.Value) any { return nil }),
+		pressing: pressing{
+			downs:     []*press{{timer: js.ValueOf(12)}},
+			longPress: js.FuncOf(func(js.Value, []js.Value) any { return nil }),
+		},
+		scrollTimer:   js.ValueOf(13),
+		reportScrolls: js.FuncOf(func(js.Value, []js.Value) any { return nil }),
+		closeHost:     func() { hostClosed++ },
+		wasmObj:       g.Get("Object").New(),
+		unmountFn:     js.FuncOf(func(js.Value, []js.Value) any { return nil }),
 	}
 	s.wasmObj.Set("unmount", s.unmountFn)
 
