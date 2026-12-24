@@ -156,3 +156,59 @@ func TestPressOutsideAModalsPopoverHeedsTheRootsLayers(t *testing.T) {
 		t.Fatalf("log = %q, want a press the root's ruler layer takes kept from the modal's popover", log)
 	}
 }
+
+// An overlay the page opens while a modal shows, as a sheet after a wait, is above it: it hears back first, and its keys and labels work, while one mounted before the modal is covered.
+func TestOverlayOpenedOverAModal(t *testing.T) {
+	var log []string
+	var modal, over *Signal[bool]
+	pointer := PointerEventsBoxNone
+	key := func(name string) Node {
+		return Func(func(cx *Scope) Node {
+			cx.OnKey("ctrl+"+name, func() { log = append(log, name) })
+			return Text{Content: name}
+		})
+	}
+	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+		modal, over = NewSignal(cx, false), NewSignal(cx, false)
+		return View{Children: []Node{
+			Overlay{OnCancel: func() { log = append(log, "under") }, Children: []Node{key("u")}},
+			Show{When: modal.Get, Then: func(*Scope) Node {
+				return Modal{OnRequestClose: func(string) { log = append(log, "modal") }, Children: []Node{key("m")}}
+			}},
+			Show{When: over.Get, Then: func(*Scope) Node {
+				return Overlay{PointerEvents: pointer, OnCancel: func() { log = append(log, "over") }, Children: []Node{key("o")}}
+			}},
+		}}
+	})
+	h.commit()
+	expect := func(when string, wantKeys string, want string) {
+		t.Helper()
+		h.commit()
+		places := h.tree.keyPlaces()
+		keys := ""
+		for _, b := range h.tree.keys {
+			if places.shows(b.owner, false) {
+				keys += b.Key[len(b.Key)-1:]
+			}
+		}
+		if keys != wantKeys {
+			t.Errorf("%s: the keys of %q work, want %q", when, keys, wantKeys)
+		}
+		log = nil
+		h.tree.back()
+		if !slices.Equal(log, []string{want}) {
+			t.Errorf("%s: back went to %q, want %s", when, log, want)
+		}
+	}
+	modal.Set(true)
+	expect("modal over an overlay", "m", "modal")
+	over.Set(true)
+	expect("overlay over the modal", "mo", "over")
+	over.Set(false)
+	h.commit()
+	pointer = PointerEventsNone
+	over.Set(true)
+	expect("overlay that takes no pointer", "mo", "modal")
+	over.Set(false)
+	expect("modal alone again", "m", "modal")
+}

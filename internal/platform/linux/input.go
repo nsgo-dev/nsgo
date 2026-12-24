@@ -401,7 +401,7 @@ func (w *window) canReleasePress(v *view) bool {
 			break
 		}
 	}
-	return reachedRoot && inScope
+	return reachedRoot && (inScope || above(v, scope))
 }
 
 func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {

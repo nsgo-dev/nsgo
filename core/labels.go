@@ -453,13 +453,15 @@ func (t *Tree) labelActive(n *node) bool {
 		if top == nil {
 			continue
 		}
+		modals := []*node{top}
 		for next := topModal(top); next != nil; next = topModal(top) {
 			top = next
+			modals = append(modals, top)
 		}
 		insideHost, above := host == t.view, false
 		for p := n; p != nil; p = p.parent {
 			insideHost = insideHost || p == host
-			above = above || p == top || p.hoist != nil && p.hoist.topmost() && p.hoist.host == top
+			above = above || p == top || slices.ContainsFunc(modals, func(m *node) bool { return aboveModal(p, m) })
 		}
 		if insideHost && !above {
 			return false

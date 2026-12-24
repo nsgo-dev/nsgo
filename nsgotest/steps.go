@@ -1880,7 +1880,7 @@ func (a *App) tabs() bool {
 // moveFocus moves the keyboard focus to the next Tab stop, or the
 // previous one, around: editable fields and the pressable views not
 // NoFocus, disabled or out of sight and the Focusable ones, in tree
-// order within the topmost modal (when one shows) and within the
+// order within the topmost modal and what is above it (when one shows) and within the
 // innermost enclosing FocusScope when focus is inside one.
 func (a *App) moveFocus(back bool) {
 	shown := a.shown()
@@ -1893,7 +1893,7 @@ func (a *App) moveFocus(back bool) {
 	if modal != nil {
 		filtered := make([]*View, 0, len(shown))
 		for _, v := range shown {
-			if v.within(modal) || v.upTo(func(u *View) bool { return u.Props.Topmost }) != nil {
+			if v.within(modal) || v.above(modal) {
 				filtered = append(filtered, v)
 			}
 		}
@@ -1908,12 +1908,10 @@ func (a *App) moveFocus(back bool) {
 	}
 	if cur != nil {
 		var scope *View
-		for p := cur; p != nil; p = p.Parent {
+		// One around the modal confines nothing.
+		for p := cur; p != nil && (modal == nil || p == modal || !modal.within(p)); p = p.Parent {
 			if p.Props.FocusScope {
 				scope = p
-				break
-			}
-			if p == modal || p.Props.Topmost {
 				break
 			}
 		}

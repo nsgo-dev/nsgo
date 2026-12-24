@@ -1903,7 +1903,7 @@ func (a *App) canFocus(v *View) bool {
 			shown := a.shown()
 			for _, s := range slices.Backward(shown) {
 				if s.Kind == KindModal {
-					return v.within(s) || v.upTo(func(u *View) bool { return u.Props.Topmost }) != nil
+					return v.within(s) || v.above(s)
 				}
 			}
 			return true
@@ -2905,6 +2905,16 @@ func (v *View) within(o *View) bool {
 	for p := v; p != nil; p = p.Parent {
 		if p == o {
 			return true
+		}
+	}
+	return false
+}
+
+// above reports whether v shows above modal m though it is not in it, as the backends' viewtree.Above does: where their paths to the root part, v's branch comes after m's.
+func (v *View) above(m *View) bool {
+	for p := v; p.Parent != nil && !m.within(p); p = p.Parent {
+		if n := m.upTo(func(u *View) bool { return u.Parent == p.Parent }); n != nil {
+			return slices.Index(p.Parent.Children, p) > slices.Index(p.Parent.Children, n)
 		}
 	}
 	return false

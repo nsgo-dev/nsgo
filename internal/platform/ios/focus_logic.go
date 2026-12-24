@@ -41,12 +41,12 @@ func tvMenuGoesBack(history int, hasTopModal, hasTopmostCapture bool) bool {
 }
 
 // tvFocusAllowed reports whether a focusable view may take focus on Apple TV under the active capture overlay or modal.
-func tvFocusAllowed(inCapture, hasCapture, inModal, hasModal, inTopmost bool) bool {
+func tvFocusAllowed(inCapture, hasCapture, inModal, hasModal, aboveModal bool) bool {
 	if hasCapture {
 		return inCapture
 	}
 	if hasModal {
-		return inModal || inTopmost
+		return inModal || aboveModal
 	}
 	return true
 }

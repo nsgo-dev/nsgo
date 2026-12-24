@@ -423,6 +423,11 @@ func hit(v *view, p driver.Point, match func(*view) bool) *view {
 	return viewtree.Hit(v, p, match)
 }
 
+// above reports whether v shows above modal m though it is not in it.
+func above(v, m *view) bool {
+	return viewtree.Above(v, m, func(v *view) *view { return v.parent }, func(v *view) []*view { return v.children })
+}
+
 func (v *view) PointerVisibility() (hidden, transparent bool) {
 	return v.viewStyle().Hidden, v.kind != driver.KindModal && v.shownStyle().Opacity <= 0
 }

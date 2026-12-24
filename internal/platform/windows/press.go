@@ -143,5 +143,5 @@ func (w *window) canReleasePress(v *view) bool {
 			break
 		}
 	}
-	return reachedRoot && inScope
+	return reachedRoot && (inScope || above(v, scope))
 }

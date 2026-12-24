@@ -587,3 +587,49 @@ func TestFocusScopeEdgeCasesDisabledHiddenRemovedAndProgrammaticExit(t *testing.
 		t.Fatalf("programmatic hud.Focus() from FocusScope: FocusedRef = %v, want hud", f)
 	}
 }
+
+// MoveFocus reaches what Tab does while a modal shows: the modal's stops, then those of an overlay the page opened over it, and never the page's.
+func TestMoveFocusReachesOverlaysAboveAModal(t *testing.T) {
+	var root *Scope
+	var modal, over *Signal[bool]
+	var page, scope Ref
+	btn := func(id string) Node {
+		return View{TestID: id, Style: Style{Width: Pt(40), Height: Pt(20)}, OnPress: func(PressEvent) {}}
+	}
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		root = cx
+		modal, over = NewSignal(cx, false), NewSignal(cx, false)
+		return View{Children: []Node{
+			View{Ref: &page, Children: []Node{btn("page")}},
+			Show{When: modal.Get, Then: func(*Scope) Node { return Modal{Children: []Node{btn("inside")}} }},
+			Show{When: over.Get, Then: func(*Scope) Node {
+				return Overlay{Children: []Node{btn("above"), View{Ref: &scope, FocusScope: true, Children: []Node{btn("a"), btn("b")}}}}
+			}},
+		}}
+	})
+	h.root.Env().set(Environment{OS: OSMacOS})
+	h.commit()
+	modal.Set(true)
+	h.commit()
+	over.Set(true)
+	h.commit()
+	move := func(want string, moved bool) {
+		t.Helper()
+		c := command(h.commit(), driver.ItemFocus)
+		if !moved || c == nil || c.ID != h.find(want).id {
+			t.Fatalf("the focus moved %t with %+v, want to %s", moved, c, want)
+		}
+		h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: c.ID})
+		h.commit()
+	}
+	for _, want := range []string{"inside", "above", "a", "b", "a"} {
+		move(want, MoveFocus(root, FocusDirNext, true))
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventFocus, ID: h.find("above").id})
+	h.commit()
+	move("inside", MoveFocus(root, FocusDirPrev, true))
+	move("a", MoveFocusWithin(root, &scope, FocusDirNext, true))
+	if MoveFocusWithin(root, &page, FocusDirNext, true) {
+		t.Error("the focus moved to the page under the modal")
+	}
+}

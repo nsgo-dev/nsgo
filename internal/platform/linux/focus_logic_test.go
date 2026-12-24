@@ -280,3 +280,26 @@ func TestTabFocusScope(t *testing.T) {
 		t.Fatalf("hidden scope = %v, want root", got)
 	}
 }
+
+// A modal takes the stops from what came before it, not from what the page shows above it.
+func TestSyncFocusTreeKeepsStopsAboveAModal(t *testing.T) {
+	press := driver.EventMask(1 << driver.EventPress)
+	stop := func(name string) *fakeFocusNode {
+		return &fakeFocusNode{name: name, kind: driver.KindView, events: press}
+	}
+	page, inside, nested, overNested, above := stop("page"), stop("inside"), stop("nested"), stop("over nested"), stop("above")
+	field := &fakeFocusNode{name: "field", kind: driver.KindInput}
+	inner := &fakeFocusNode{name: "inner", kind: driver.KindModal, children: []*fakeFocusNode{nested}}
+	outer := &fakeFocusNode{name: "outer", kind: driver.KindModal, children: []*fakeFocusNode{inside, inner, overNested}}
+	sheet := &fakeFocusNode{name: "sheet", kind: driver.KindView, children: []*fakeFocusNode{above, field}}
+	root := &fakeFocusNode{name: "root", kind: driver.KindView, children: []*fakeFocusNode{page, outer, sheet}}
+	syncFocusTree(root, func(v *fakeFocusNode, vf, ef bool) { v.apply(vf, ef) })
+	for n, want := range map[*fakeFocusNode]bool{page: false, inside: false, nested: true, overNested: true, above: true} {
+		if n.viewFocusable != want {
+			t.Errorf("%s is a stop: %t, want %t", n.name, n.viewFocusable, want)
+		}
+	}
+	if !field.editorFocusable {
+		t.Error("the field above the modals is no stop")
+	}
+}

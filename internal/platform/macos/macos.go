@@ -4574,7 +4574,29 @@ func (v *view) canReleasePress() bool {
 			break
 		}
 	}
-	return reachedRoot && inModal
+	return reachedRoot && (inModal || v.above(modal))
+}
+
+// above reports whether v shows above modal m though it is not in it, as a sheet the page opens over a dialog does: where their paths to the root part, v's branch comes after m's or has gone to a panel over the window.
+func (v *view) above(m *view) bool {
+	for n := m; n != nil && n.up != nil; n = n.up {
+		for p := v; p != nil; p = p.up {
+			if p == n {
+				return false
+			}
+			if p.up != n.up {
+				continue
+			}
+			if adopted(p) {
+				return true
+			}
+			subs := objc.ID(apple.Msg(n.native, selSuperview)).Send(selSubviews)
+			index := sel("indexOfObjectIdenticalTo:")
+			at, modal := objc.Send[uint](subs, index, p.native), objc.Send[uint](subs, index, n.native)
+			return at != macNSNotFound && modal != macNSNotFound && at > modal
+		}
+	}
+	return false
 }
 
 // longPressDelay is how long a press on v is held to be a long press.

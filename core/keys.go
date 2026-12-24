@@ -864,7 +864,7 @@ func (t *Tree) keyPlacesOf(round uint64) *keyPlaces {
 		if n.deleted || n.style.Display == DisplayNone || n.hoist != nil && n.hoist.dismissed || n.screen != nil && n.screen.under {
 			return false
 		}
-		if n == top || n.hoist != nil && n.hoist.topmost() && slices.Contains(hosts, n.hoist.host) {
+		if n == top || n.hoist != nil && slices.ContainsFunc(hosts[1:], func(m *node) bool { return aboveModal(n, m) }) {
 			above = true
 		}
 		hidden, shown := false, false

@@ -1303,23 +1303,8 @@ func place(anchor Bounds, size Size, area Bounds, side Placement, align Align, o
 
 // back routes Escape or back: the root view's Topmost overlay listening for cancel, else the topmost overlay listening for cancel, in the topmost modal or the root view and then in the frames there, else the topmost modal, else the innermost stack that can pop. A confined owner's overlay listens only while the focus is within that owner (Scope.Confine).
 func (t *Tree) back() {
-	if o := t.topmostCancel(t.view); o != nil {
-		t.within(o.owner, o.h.cancel)
-		return
-	}
-	host := t.view
-	for {
-		top := topModal(host)
-		if top == nil {
-			break
-		}
-		host = top
-	}
-	if o := t.topOverlay(host); o != nil {
-		t.within(o.owner, o.h.cancel)
-		return
-	}
-	if o := t.framedCancel(host); o != nil {
+	host, o := t.takesBack()
+	if o != nil {
 		t.within(o.owner, o.h.cancel)
 		return
 	}
@@ -1378,17 +1363,52 @@ func (t *Tree) back() {
 // is open; blocked is true when an overlay listening for cancel takes back
 // ahead of modals, back handlers and stacks.
 func (t *Tree) backHost() (host *node, blocked bool) {
-	if t.topmostCancel(t.view) != nil {
-		return nil, true
-	}
-	host = t.view
-	for top := topModal(host); top != nil; top = topModal(host) {
-		host = top
-	}
-	if t.topOverlay(host) != nil || t.framedCancel(host) != nil {
+	host, overlay := t.takesBack()
+	if overlay != nil {
 		return nil, true
 	}
 	return host, false
+}
+
+// takesBack returns the overlay that hears back first, if any, else the
+// deepest modal shown, or t.view when none is.
+func (t *Tree) takesBack() (host, overlay *node) {
+	if o := t.topmostCancel(t.view); o != nil {
+		return nil, o
+	}
+	host = t.view
+	for top := topModal(host); top != nil; top = topModal(host) {
+		if o := t.cancelAbove(top); o != nil {
+			return nil, o
+		}
+		host = top
+	}
+	if o := t.topOverlay(host); o != nil {
+		return nil, o
+	}
+	return host, t.framedCancel(host)
+}
+
+// cancelAbove returns the last overlay above modal m in its host that listens for cancel, as a sheet the page opens over a dialog does. One that takes no pointer, as the layer toasts hear Escape by, leaves back to the modal.
+func (t *Tree) cancelAbove(m *node) *node {
+	for _, n := range slices.Backward(m.hoist.host.hosted) {
+		if n == m {
+			break
+		}
+		if n.props.PointerEvents != PointerEventsNone && aboveModal(n, m) && t.listensForCancel(n) {
+			return n
+		}
+	}
+	return nil
+}
+
+// aboveModal reports whether hoisted view n shows above modal m of the same host: it came after it, as Topmost overlays always do, and the platform does not present m itself, over all its host holds.
+func aboveModal(n, m *node) bool {
+	if n.hoist == nil || n.hoist.host != m.hoist.host || n.kind == driver.KindModal {
+		return false
+	}
+	return n.hoist.topmost() || m.hoist.reported.GetUntracked() == nil &&
+		slices.Index(n.hoist.host.hosted, n) > slices.Index(m.hoist.host.hosted, m)
 }
 
 // activeBackHandler returns the single Scope.OnBackPress handler that currently

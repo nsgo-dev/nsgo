@@ -1172,8 +1172,8 @@ func (w *window) tabTo(in *textInput) {
 }
 
 // tab moves the focus to the next field, or the previous one with Shift,
-// in tree order within the newest modal (and the innermost enclosing
-// FocusScope when focus is inside one), and reports whether there was
+// in tree order within the newest modal and what is above it (or the innermost
+// enclosing FocusScope when focus is inside one), and reports whether there was
 // one.
 func (w *window) tab(back bool) bool {
 	dir := driver.NativeFocusForward
@@ -1191,22 +1191,23 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 		return false
 	}
 	scope := modalScope
-	if cur != nil && !cur.deleted && isAncestor(modalScope, cur) {
+	if cur != nil && !cur.deleted && reaches(modalScope, cur) {
 		var found *view
 		for p := cur; p != nil; p = p.parent {
 			if p.deleted || p.viewStyle().Hidden {
 				found = nil
 				break
 			}
-			if found == nil && p.viewProps().FocusScope {
+			// One around the modal confines nothing.
+			if found == nil && p.viewProps().FocusScope && (p == modalScope || !isAncestor(p, modalScope)) {
 				found = p
 			}
 			if p == modalScope {
-				if found != nil {
-					scope = found
-				}
 				break
 			}
+		}
+		if found != nil {
+			scope = found
 		}
 	}
 	var stops []*view
@@ -1223,6 +1224,14 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 		}
 	}
 	collect(scope)
+	// Tab goes on from the modal's stops to those of what is above it.
+	for p, root := scope, w.view(w.root); scope == modalScope && p != nil && p != root && p.parent != nil; p = p.parent {
+		for _, c := range p.parent.treeChildren() {
+			if above(c, modalScope) {
+				collect(c)
+			}
+		}
+	}
 	if len(stops) == 0 {
 		return scope != modalScope
 	}

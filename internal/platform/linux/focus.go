@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// Focus stays in the newest modal. Every active Tab stop keeps GTK focusable
+// Focus stays in the newest modal and what is above it. Every active Tab stop keeps GTK focusable
 // enabled so AT-SPI reports it as focusable to screen readers such as Orca;
 // NsgoView's focus vfunc declines GTK's directional traversal so mapping a
 // window does not focus a button or field on the app's behalf.
@@ -37,7 +37,7 @@ func (w *window) invalidateFocusScope() {
 	w.focusScopeCache = nil
 }
 
-// focusableView reports whether v is a keyboard stop: an enabled field or a stop view that shows within the newest modal.
+// focusableView reports whether v is a keyboard stop: an enabled field or a stop view that shows within the newest modal or above it.
 func (w *window) focusableView(v *view) bool { return w.focusableIn(v, w.focusScope()) }
 
 // focusableIn is focusableView for a focus scope the caller found once, as Tab does for every view.
@@ -52,7 +52,7 @@ func (w *window) focusableIn(v, scope *view) bool {
 		}
 		inside = inside || p == scope
 		if p == w.view(w.root) {
-			return inside && v.focusStopSelf()
+			return (inside || above(v, scope)) && v.focusStopSelf()
 		}
 	}
 	return false
@@ -169,7 +169,7 @@ func (w *window) syncFocusableIncremental(detached, singles, subtrees []*view) {
 		if v == root {
 			inRoot = true
 		}
-		return inRoot, insideScope, parentHidden
+		return inRoot, insideScope || inRoot && above(v, scope), parentHidden
 	}
 	set := func(v *view, viewFocus, editorFocus bool) {
 		w.setViewFocusable(v, viewFocus)
@@ -334,7 +334,16 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 	if canvas, part := w.focusedCanvasPart(); part != nil && cur == w.focusedView() {
 		current = tabStop{canvas, part}
 	}
-	scope := tabFocusScope(modalScope, current.view)
+	root, bound := w.view(w.root), modalScope
+	if current.view != nil && above(current.view, modalScope) {
+		bound = root
+	}
+	scope := tabFocusScope(bound, current.view)
+	for p := modalScope; p != nil; p = p.parent {
+		if p == scope {
+			scope = modalScope // around the modal, or none
+		}
+	}
 	var stops []tabStop
 	var walk func(*view)
 	walk = func(v *view) {
@@ -358,6 +367,14 @@ func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) 
 	}
 	if scope != nil {
 		walk(scope)
+	}
+	// Tab goes on from the modal's stops to those of what is above it.
+	for p := scope; scope == modalScope && p != nil && p != root && p.parent != nil; p = p.parent {
+		for _, c := range p.parent.treeChildren() {
+			if above(c, modalScope) {
+				walk(c)
+			}
+		}
 	}
 	if len(stops) == 0 {
 		return scope != nil && scope != modalScope

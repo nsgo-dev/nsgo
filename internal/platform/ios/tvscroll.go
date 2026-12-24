@@ -103,7 +103,7 @@ func (v *view) tvScrollEligible() bool {
 	inCapture := capture != nil && objc.Send[bool](v.native, sel("isDescendantOfView:"), capture.native)
 	top := v.surface.topModal()
 	inModal := top != nil && objc.Send[bool](v.native, sel("isDescendantOfView:"), top.native)
-	return tvFocusAllowed(inCapture, capture != nil, inModal, top != nil, v.inTopmostOverlay())
+	return tvFocusAllowed(inCapture, capture != nil, inModal, top != nil, top != nil && v.above(top))
 }
 
 // tvScrollFocusable reports whether scroll view v currently accepts tvOS focus

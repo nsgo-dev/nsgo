@@ -61,7 +61,7 @@ func (s *surface) listenFocus(ls *listeners) {
 }
 
 // tabFocusScope confines Tab and Shift+Tab to the innermost enclosing
-// FocusScope view when focus is inside one (within the topmost modal, if any),
+// FocusScope view when focus is inside one (in the topmost modal or above it, if one shows),
 // leaving Tab outside every FocusScope to the browser.
 func (s *surface) tabFocusScope(e js.Value) {
 	if e.Get("key").String() != "Tab" || e.Get("defaultPrevented").Bool() || composingKey(e) ||
@@ -80,10 +80,16 @@ func (s *surface) tabFocusScope(e js.Value) {
 		return
 	}
 	modal := s.newestModal()
+	// 4 is Node.DOCUMENT_POSITION_FOLLOWING, which what is inside the modal is too.
+	if modal != nil && cur != modal && modal.el.Call("compareDocumentPosition", cur.el).Int()&4 == 0 {
+		return
+	}
 	var scope *view
 	ancestorDisabled := false
-	inModal := modal == nil
 	for el := cur.el; el.Truthy(); el = el.Get("parentElement") {
+		if modal != nil && !el.Equal(modal.el) && el.Call("contains", modal.el).Bool() {
+			break // around the modal, confining nothing
+		}
 		if el.Get("inert").Bool() {
 			return
 		}
@@ -98,16 +104,12 @@ func (s *surface) tabFocusScope(e js.Value) {
 			if scope == nil && p.FocusScope {
 				scope = v
 			}
-			if modal != nil && (v == modal || p.Topmost) {
-				inModal = true
-				break
-			}
 		}
 		if el.Equal(s.host) {
 			break
 		}
 	}
-	if !inModal || scope == nil {
+	if scope == nil {
 		return
 	}
 	var stops []js.Value
