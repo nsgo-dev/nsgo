@@ -44,13 +44,7 @@ func textRunsJSON(t *driver.TextContent) string {
 	if len(runs) == 0 {
 		return ""
 	}
-	base := t.Style.Font
-	if base.Size == 0 {
-		base.Size = 16
-	}
-	if base.Weight == 0 {
-		base.Weight = 400
-	}
+	base := baseFont(t)
 	out := make([]textRun, 0, len(runs))
 	for _, r := range runs {
 		f := r.Style.Font
@@ -95,3 +89,26 @@ func textRunsJSON(t *driver.TextContent) string {
 
 // drawnText is a text as ArkUI draws and measures it: without the attachment runes, which ArkUI would draw as boxes. The attachments' views are not drawn yet (#811).
 func drawnText(s string) string { return strings.ReplaceAll(s, string(driver.AttachmentRune), "") }
+
+// baseFont is t's font, with the size and weight a text has by default.
+func baseFont(t *driver.TextContent) driver.Font {
+	f := t.Style.Font
+	if f.Size == 0 {
+		f.Size = 16
+	}
+	if f.Weight == 0 {
+		f.Weight = 400
+	}
+	return f
+}
+
+// plainRunJSON draws a text with no spans as one run.
+func plainRunJSON(t *driver.TextContent) string {
+	f := baseFont(t)
+	b, err := json.Marshal([]textRun{{T: drawnText(t.Text), C: webstyle.Color(t.Style.Color), S: float32(f.Size),
+		W: int(f.Weight), I: f.Italic, F: f.Family}})
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}

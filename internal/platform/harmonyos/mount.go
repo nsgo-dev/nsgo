@@ -120,6 +120,10 @@ type view struct {
 	// answers carry.
 	applied   uint32
 	multiline bool
+
+	// runs says the host was sent runs for the text, and sentScroll the last offset it was asked to scroll to.
+	runs       bool
+	sentScroll *driver.Point
 }
 
 // imagePixels sends an image view the pixel copy it shows, as its width, height and premultiplied RGBA in base64, when the copy changed; a view that stops showing pixels gets an empty one, so the host lets its PixelMap go.
@@ -1036,6 +1040,10 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 	if m.anim != nil {
 		anim, animated = m.anim.Values(id)
 	}
+	if s == &driver.ZeroViewStyle && !animated {
+		// The engine sent the view no style yet; its opacity is not 0.
+		return
+	}
 	vs := *s
 	var size driver.Size
 	if v := m.views[id]; v != nil {
@@ -1061,9 +1069,6 @@ func (m *mounter) style(id driver.NodeID, s *driver.ViewStyle) {
 		borderColor = s.BorderColors.Top
 	}
 	opacity := float64(s.Opacity)
-	if !animated && opacity == 0 && s.Background == 0 && radius == 0 && border == 0 && !s.Hidden && !s.Clip && s.Effects == nil {
-		return
-	}
 	t := s.Transform
 	sx, sy := t.ScaleX, t.ScaleY
 	if sx == 0 {
@@ -1126,8 +1131,17 @@ func (m *mounter) text(id driver.NodeID, t *driver.TextContent) {
 		boolean(f.Italic).str(f.Family).str(webstyle.Color(st.Color)).
 		num(float64(st.LineHeight)).num(float64(align)).num(float64(t.MaxLines)).
 		num(float64(max(st.Indent, 0)))
-	if runs := textRunsJSON(t); runs != "" {
+	runs := textRunsJSON(t)
+	v := m.views[id]
+	if runs == "" && v != nil && v.runs {
+		// The host keeps drawing the runs a text had, so one that lost its spans is a single run.
+		runs = plainRunJSON(t)
+	}
+	if runs != "" {
 		m.o.op("tr", id).str(runs)
+		if v != nil {
+			v.runs = true
+		}
 	}
 }
 
@@ -1173,6 +1187,13 @@ func (m *mounter) scrollTo(id driver.NodeID, offset driver.Point, animated bool)
 	}
 	if m.scene != nil {
 		m.scene.setScrollOffset(id, offset)
+	}
+	if v := m.views[id]; v != nil {
+		// The host scrolls only when the offset it is sent changes, though the user may have scrolled since: an equal one goes a hair apart.
+		if v.sentScroll != nil && *v.sentScroll == offset {
+			offset.Y += 0.01
+		}
+		v.sentScroll = &offset
 	}
 	m.o.op("so", id).num(float64(offset.X)).num(float64(offset.Y)).boolean(animated)
 }
@@ -1282,6 +1303,15 @@ func (m *mounter) edited(id driver.NodeID, text string) {
 	if m.s != nil && m.s.canDispatch() {
 		m.s.dispatch(driver.Event{Kind: driver.EventChangeText, ID: id, Text: clamped, Count: v.edits})
 	}
+}
+
+// submitted reports the return key in text field id with the text it holds, which the host does not send.
+func (m *mounter) submitted(id driver.NodeID) {
+	v := m.views[id]
+	if v == nil {
+		return
+	}
+	m.s.dispatch(driver.Event{Kind: driver.EventSubmitEditing, ID: id, Text: v.value})
 }
 
 // pasted reports a native paste event on text field id.

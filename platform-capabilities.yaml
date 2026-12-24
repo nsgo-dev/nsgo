@@ -199,8 +199,8 @@ domains:
         notes: Canvas-backed clipping and smooth momentum/anchored scrolling run directly in the Go engine loop.
       harmonyos:
         status: partial
-        notes: ArkUI Scroller handles scrolling and sticky offsets; padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in docs/roadmap.md.
-        fallback: Clipping falls back to the node's outer bounds and ItemScrollBy applies a non-animated offset without error.
+        notes: ArkUI Scroller handles scrolling and sticky offsets; ScrollBehavior (paging, snapping, NoScroll, NoBounces, insets, deceleration, keyboard dismissal) is not yet applied, and padding-box clipping that preserves outer shadows and smooth mid-fling ItemScrollBy anchoring are tracked in docs/roadmap.md.
+        fallback: Clipping falls back to the node's outer bounds and ItemScrollBy applies a non-animated offset without error; a scroll view with a ScrollBehavior scrolls freely.
 
   focus:
     summary: Keyboard focus traversal, programmatic focus and blur, focus clearing on unmount, and software keyboard dismissal.
@@ -384,7 +384,7 @@ domains:
         fallback: Unsupported selection/edit-menu/lookup items act as safe no-ops.
       harmonyos:
         status: partial
-        notes: Supports text rendering, ArkUI TextInput/TextArea, selection, and clipboard editing; native IME composition events, touch edit menu, input source switching, and dictionary lookup are not yet wired.
+        notes: Supports text rendering, ArkUI TextInput, selection, and clipboard editing; keyboard types, return key labels, native IME composition events, touch edit menu, input source switching, and dictionary lookup are not yet wired.
         fallback: Unsupported text-service items are dropped cleanly without breaking text entry.
 
   canvas:
@@ -487,8 +487,8 @@ domains:
         fallback: Accessibility props remain valid in the engine and nsgotest while ItemAnnounce/ItemAccessibilityFocus act as safe no-ops.
       harmonyos:
         status: partial
-        notes: Maps core roles, labels, states, and announcements to ArkUI accessibility attributes; ItemAccessibilityFocus, custom accessibility action dispatch, and CanvasNode semantics are not yet wired.
-        fallback: ItemAccessibilityFocus is dropped cleanly without error; core labels and roles remain exposed.
+        notes: Maps labels, help, invalid, disabled, hiding, and announcements to ArkUI accessibility attributes; roles, other states and values, ItemAccessibilityFocus, custom accessibility action dispatch, and CanvasNode semantics are not yet wired.
+        fallback: ItemAccessibilityFocus is dropped cleanly without error; labels and help remain exposed.
 
   webview:
     summary: Embedded native or browser web views, HTML/URL loading, JS messaging/evaluation, trusted input injection, and cookie/website data storage.

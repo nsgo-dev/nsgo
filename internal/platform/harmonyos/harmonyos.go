@@ -443,7 +443,7 @@ func (s *surface) event(args []js.Value) {
 	case "paste":
 		s.m.pasted(id, str(4))
 	case "confirm":
-		s.dispatch(driver.Event{Kind: driver.EventSubmitEditing, ID: id, Text: str(4)})
+		s.m.submitted(id)
 	case "focus":
 		s.m.reportFocus(id)
 	case "blur":
