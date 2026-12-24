@@ -276,7 +276,7 @@ func (d *Device) validateBLASGeometries(geoms []BLASTriangleGeometry) ([]driver.
 		if g.Flags&^accelGeometryFlagsMask != 0 {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d has unknown flags 0x%x", i, uint32(g.Flags))}
 		}
-		if g.VertexBuffer == nil || !g.VertexBuffer.Valid() || g.VertexBuffer.dev != d || g.VertexBuffer.epoch != d.generation {
+		if g.VertexBuffer == nil || !g.VertexBuffer.Valid() || g.VertexBuffer.dev.Load() != d || g.VertexBuffer.epoch.Load() != d.generation {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d requires a live VertexBuffer", i)}
 		}
 		if g.VertexBuffer.usage&(UsageVertex|UsageStorage) == 0 {
@@ -313,7 +313,7 @@ func (d *Device) validateBLASGeometries(geoms []BLASTriangleGeometry) ([]driver.
 		var idxBufID driver.GPUID
 		var triCount uint64
 		if g.IndexBuffer != nil {
-			if !g.IndexBuffer.Valid() || g.IndexBuffer.dev != d || g.IndexBuffer.epoch != d.generation {
+			if !g.IndexBuffer.Valid() || g.IndexBuffer.dev.Load() != d || g.IndexBuffer.epoch.Load() != d.generation {
 				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("geometry %d requires a live IndexBuffer", i)}
 			}
 			if g.IndexBuffer.usage&(UsageIndex|UsageStorage) == 0 {
@@ -465,10 +465,10 @@ func (e *Encoder) recordBLASOp(kind driver.GPUAccelOpKind, blas *BLAS) error {
 		return Error{Code: ErrInvalidDescriptor, Message: "BLAS was not created with AccelBuildAllowUpdate"}
 	}
 	for i, g := range blas.geometries {
-		if !g.VertexBuffer.Valid() || g.VertexBuffer.dev != e.dev || g.VertexBuffer.epoch != e.epoch {
+		if !g.VertexBuffer.Valid() || g.VertexBuffer.dev.Load() != e.dev || g.VertexBuffer.epoch.Load() != e.epoch {
 			return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("BLAS geometry %d vertex buffer is closed or invalid", i)}
 		}
-		if g.IndexBuffer != nil && (!g.IndexBuffer.Valid() || g.IndexBuffer.dev != e.dev || g.IndexBuffer.epoch != e.epoch) {
+		if g.IndexBuffer != nil && (!g.IndexBuffer.Valid() || g.IndexBuffer.dev.Load() != e.dev || g.IndexBuffer.epoch.Load() != e.epoch) {
 			return Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("BLAS geometry %d index buffer is closed or invalid", i)}
 		}
 	}

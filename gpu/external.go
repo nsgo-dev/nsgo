@@ -139,9 +139,7 @@ func (d *Device) ImportTexture(cx *core.Scope, desc ExternalTextureDesc) (*Textu
 	id := d.nextID()
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpImportTexture, ID: id, External: &dd})
 	tex := &Texture{
-		dev:   d,
-		id:    id,
-		epoch: d.generation,
+		id: id,
 		desc: TextureDesc{
 			Label:       lbl,
 			Dimension:   Dim2D,
@@ -156,6 +154,8 @@ func (d *Device) ImportTexture(cx *core.Scope, desc ExternalTextureDesc) (*Textu
 		retainedIdx: -1,
 		external:    true,
 	}
+	tex.dev.Store(d)
+	tex.epoch.Store(d.generation)
 	tex.cleanup = d.bindCleanup(cx, tex)
 	d.trackEphemeral(tex)
 	return tex, nil

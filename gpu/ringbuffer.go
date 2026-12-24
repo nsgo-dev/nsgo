@@ -223,15 +223,15 @@ func (d *Device) CreateRingBuffer(cx *core.Scope, desc RingBufferDesc) (*RingBuf
 	d.enqueueOp(driver.GPUResourceOp{Kind: driver.GPUOpCreateBuffer, ID: id, Buffer: &dd})
 	retained := desc.Retained || d.retainResources
 	buf := &Buffer{
-		dev:         d,
 		id:          id,
-		epoch:       d.generation,
 		label:       desc.Label,
 		size:        totalSize,
 		usage:       usage,
 		retained:    retained,
 		retainedIdx: -1,
 	}
+	buf.dev.Store(d)
+	buf.epoch.Store(d.generation)
 
 	rb := &RingBuffer{
 		dev:            d,
@@ -382,7 +382,7 @@ func (r *RingBuffer) isDirty(slot int) bool {
 }
 
 func (r *RingBuffer) flushSlot(slot int) {
-	if !r.isDirty(slot) || r.buf == nil || r.buf.closed {
+	if !r.isDirty(slot) || r.buf == nil || r.buf.closed.Load() {
 		return
 	}
 	used := r.slotUsed[slot]

@@ -258,10 +258,10 @@ func TestScopeDisposalClosesRemainingResources(t *testing.T) {
 	if got := d.pendingOps[ops:]; len(got) != 2 || got[0].Kind != driver.GPUOpDestroyTexture || got[1].Kind != driver.GPUOpDestroyBuffer {
 		t.Fatalf("Dispose destroyed %v, want the texture, then the buffer", got)
 	}
-	if openBuf.Valid() || !openBuf.closed {
+	if openBuf.Valid() || !openBuf.closed.Load() {
 		t.Fatal("openBuf should be closed after scope disposal")
 	}
-	if openTex.Valid() || !openTex.closed {
+	if openTex.Valid() || !openTex.closed.Load() {
 		t.Fatal("openTex should be closed after scope disposal")
 	}
 	if got := live.Load(); got != 0 {
@@ -1491,14 +1491,14 @@ fn fs_main() -> @location(0) vec4<f32> {
 			}
 			// Non-retained handles report closed/invalid, drop Device and backing references,
 			// and their Close is a no-op.
-			if !firstBuf.closed || firstBuf.dev != nil || firstBuf.Valid() {
-				t.Fatalf("lost buffer not detached: closed=%v dev=%v valid=%v", firstBuf.closed, firstBuf.dev, firstBuf.Valid())
+			if !firstBuf.closed.Load() || firstBuf.dev.Load() != nil || firstBuf.Valid() {
+				t.Fatalf("lost buffer not detached: closed=%v dev=%v valid=%v", firstBuf.closed.Load(), firstBuf.dev.Load(), firstBuf.Valid())
 			}
 			if !firstRing.closed || firstRing.dev != nil || firstRing.backing != nil || firstRing.Buffer().Valid() {
 				t.Fatalf("lost ring buffer not detached: closed=%v dev=%v backing=%v", firstRing.closed, firstRing.dev, len(firstRing.backing))
 			}
-			if !firstTex.closed || firstTex.dev != nil || firstTex.Valid() {
-				t.Fatalf("lost texture not detached: closed=%v dev=%v valid=%v", firstTex.closed, firstTex.dev, firstTex.Valid())
+			if !firstTex.closed.Load() || firstTex.dev.Load() != nil || firstTex.Valid() {
+				t.Fatalf("lost texture not detached: closed=%v dev=%v valid=%v", firstTex.closed.Load(), firstTex.dev.Load(), firstTex.Valid())
 			}
 			if !firstSamp.closed || firstSamp.dev != nil || firstSamp.Valid() {
 				t.Fatalf("lost sampler not detached: closed=%v dev=%v valid=%v", firstSamp.closed, firstSamp.dev, firstSamp.Valid())
