@@ -67,8 +67,9 @@ type scrollState struct {
 	pinchMid             [2]float64
 	// applied counts the core's ItemScrollTo and ItemScrollBy items,
 	// reported with each offset; smooth is where a smooth scroll of the
-	// core's in flight goes, in scrollLeft and scrollTop; tracks the
-	// sticky cells by ID.
+	// core's that the browser runs goes, in scrollLeft and scrollTop, and
+	// ease one that runs here (scrollease.go); tracks the sticky cells by
+	// ID.
 	applied uint32
 	// due is set while a move waits to be reported (scrollSoon).
 	due bool
@@ -77,6 +78,7 @@ type scrollState struct {
 	extent driver.Size
 	quiet  *[2]float64
 	smooth *[2]float64
+	ease   *easing
 	tracks map[driver.NodeID]*view
 	// glide is the wheel's (wheel.go); driven counts what scrolls the view
 	// here, meanwhile the browser's scrollend is not the end, and ownEnd is
@@ -115,6 +117,9 @@ func (s *surface) newScroll(v *view) {
 	// The user takes over a smooth scroll of the core's.
 	for _, kind := range []string{"wheel", "pointerdown", "touchstart", "keydown"} {
 		v.listeners.on(v.el, kind, func(js.Value) { v.sc.smooth = nil })
+	}
+	for _, kind := range []string{"wheel", "touchstart"} {
+		v.listeners.on(v.el, kind, func(js.Value) { s.dropEase(v) })
 	}
 }
 
@@ -252,17 +257,24 @@ func (v *view) offset() driver.Point {
 // scrollTo scrolls the view so its offset is p; the browser clamps it.
 // It stops the wheel's glide.
 func (s *surface) scrollTo(v *view, p driver.Point, animated bool) {
-	behavior := "auto"
-	if animated {
-		behavior = "smooth"
-	}
 	in := v.sc.config.Behavior.ContentInset
 	to := [2]float64{float64(p.X + in.Left), float64(p.Y+in.Top) + v.sc.pull}
 	v.sc.smooth = nil
-	if animated {
-		v.sc.smooth = &to
-	}
+	s.dropEase(v)
 	s.stopGlide(v, to)
+	behavior := "auto"
+	if animated && !s.motionReduced() {
+		if to = v.within(to); to == v.scrolledTo() {
+			s.scrollEvent(v, driver.EventScrollEnd) // there already: the browser would say nothing
+			return
+		}
+		if !v.snaps() {
+			s.easeTo(v, to)
+			return
+		}
+		// Snapping views stop at their snap points on each step of a scroll run here.
+		behavior, v.sc.smooth = "smooth", &to
+	}
 	v.el.Call("scrollTo", map[string]any{"left": to[0], "top": to[1], "behavior": behavior})
 	v.quietScroll()
 }
@@ -284,7 +296,12 @@ func (v *view) scrollBy(d driver.Point) {
 		v.el.Call("scrollTo", map[string]any{"left": sm[0], "top": sm[1], "behavior": "smooth"})
 		return
 	}
-	// So does the wheel's glide: its next frame would put the offset back.
+	// So do an eased scroll and the wheel's glide: their next frame would put the offset back.
+	if e := v.sc.ease; e != nil {
+		for i, by := range [2]float64{float64(d.X), float64(d.Y)} {
+			e.from[i], e.to[i], e.at[i] = e.from[i]+by, e.to[i]+by, e.at[i]+by
+		}
+	}
 	if a := v.sc.glide; a != nil {
 		a.to[0], a.to[1] = a.to[0]+float64(d.X), a.to[1]+float64(d.Y)
 		a.at[0], a.at[1] = a.at[0]+float64(d.X), a.at[1]+float64(d.Y)
@@ -344,7 +361,7 @@ func (s *surface) scrolled(v *view) {
 	v.updateFadingEdge()
 	// The user's moves show the bar; the core's and its smooth scrolls only
 	// move it.
-	quiet := sc.smooth != nil || sc.quiet != nil && sc.quiet[0] == v.el.Get("scrollLeft").Float() && sc.quiet[1] == v.el.Get("scrollTop").Float()
+	quiet := sc.smooth != nil || sc.ease != nil || sc.quiet != nil && sc.quiet[0] == v.el.Get("scrollLeft").Float() && sc.quiet[1] == v.el.Get("scrollTop").Float()
 	sc.quiet = nil
 	if !quiet {
 		s.showBar(v)
