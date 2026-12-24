@@ -337,7 +337,6 @@ func (s *surface) close() {
 		return
 	}
 	s.closed = true
-	s.releaseSpareBar()
 	s.dismissAppClipOverlay()
 	s.stopHapticPattern()
 	if clear, ok := nowPlayingClears.Get(); ok {

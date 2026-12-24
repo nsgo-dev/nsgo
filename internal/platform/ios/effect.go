@@ -54,7 +54,7 @@ func (s *surface) container(host *view) objc.ID {
 		w := views[sub]
 		return w != nil && w != host && !w.pinnedBar || sub == host.componentView ||
 			host.input != nil && (sub == host.input.field || sub == host.input.label) ||
-			host.sc != nil && sub == host.sc.zoom
+			host.sc != nil && sub == host.sc.zoom || navStacks[sub] != nil
 	})
 	host.container = c
 	host.holderFit = false

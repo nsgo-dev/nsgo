@@ -4,10 +4,7 @@ package ios
 
 import (
 	"maps"
-	"math"
 	"slices"
-	"structs"
-	"time"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -18,26 +15,27 @@ import (
 )
 
 // Screens, sheets and the status bar, after NSH's navigation.rs. The
-// stack stays the core's: a screen with a system header gets a
-// UINavigationBar of its own over its top, attached to the status bar
-// above it, holding a back item for the screen below, so UIKit draws the
-// back button and its title. The bar's back button and a swipe from the
-// leading edge report EventBack with the screen's ID, and the screens
-// slide as UIKit's push and pop do, the bar with its screen. Sheets are
-// presented view controllers holding the modal's view; they report their
-// size, and their swipes as close requests.
+// stack stays the core's: a UINavigationController shows its screens
+// (navstack.go), so the bar over them, its transitions and the swipe back
+// are UIKit's, and a back button or a swipe reports EventBack with the
+// screen's ID. A screen gives the bar a UINavigationItem with its title,
+// buttons and appearance. Sheets are presented view controllers holding the
+// modal's view; they report their size, and their swipes as close requests.
 
 // navBar is a screen's system header.
 type navBar struct {
-	bar, item, back objc.ID // UINavigationBar and its items
-	config          driver.ScreenConfig
-	edge            objc.ID // the swipe back's UIScreenEdgePanGestureRecognizer
-	slide           *slide  // the swipe back's, while it lasts
-	itemsSet        bool
+	// controller is the screen's view controller, item its navigation item,
+	// and hosted that its view holds the screen's native (navstack.go).
+	controller, item objc.ID
+	stack            *navStack
+	hosted, titled   bool
+	config           driver.ScreenConfig
 	// backShown and backTitle are the back item the bar has, its screen's
-	// own or a split's way back to a column (setSplitItems).
-	backShown bool
-	backTitle string
+	// own or a split's way back to a column (setSplitItems), and backLabel
+	// the title the screen above gives its back button, empty for this
+	// one's own.
+	backShown            bool
+	backTitle, backLabel string
 	// left is the item of the header's Left view, button the split's
 	// sidebar button the bar has beside it, and leftSet that the bar has
 	// them.
@@ -87,14 +85,6 @@ type sheet struct {
 	insets     driver.Edges
 }
 
-// affineTransform is CGAffineTransform.
-type affineTransform struct {
-	_                structs.HostLayout
-	A, B, C, D, X, Y float64
-}
-
-var identity = affineTransform{A: 1, D: 1}
-
 // titleWrapState connects an NsgoTitleView wrapper to its header view and screen.
 type titleWrapState struct {
 	view   *view
@@ -104,16 +94,14 @@ type titleWrapState struct {
 }
 
 var (
-	classNavDelegate, classSearchDelegate, classSheet, classTitleView objc.Class
-	navDelegate, searchDelegate                                       objc.ID // one delegate for every bar / search bar
-	defaultBarAppearance                                              objc.ID // shared default UINavigationBarAppearance
-	bars                                                              = map[objc.ID]*view{}
-	searchBars                                                        = map[objc.ID]*view{}
-	sheets                                                            = map[objc.ID]*view{}
-	titleWraps                                                        = map[objc.ID]*titleWrapState{}
-	selEdgeSwipe                                                      = sel("nsgoEdgeSwipe:")
-	selKeepRate                                                       = sel("nsgoKeepRate:")
-	selHeaderItem                                                     = sel("nsgoHeaderItem:")
+	classSearchDelegate, classSheet, classTitleView objc.Class
+	searchDelegate                                  objc.ID // one delegate for every search bar
+	defaultBarAppearance                            objc.ID // shared default UINavigationBarAppearance
+	searchBars                                      = map[objc.ID]*view{}
+	sheets                                          = map[objc.ID]*view{}
+	titleWraps                                      = map[objc.ID]*titleWrapState{}
+	stillScroll                                     objc.ID // stands in for every screen's scroll view
+	selHeaderItem                                   = sel("nsgoHeaderItem:")
 )
 
 // UIInterfaceOrientationMask of each core orientation.
@@ -123,30 +111,7 @@ var orientationMasks = map[driver.Orientation]uint{
 }
 
 func registerNav() {
-	classNavDelegate = register("NsgoNavDelegate", apple.Class("NSObject"),
-		[]*objc.Protocol{objc.GetProtocol("UINavigationBarDelegate")}, []objc.MethodDef{
-			// The bar's background reaches up under the status bar where
-			// the screen does.
-			{Cmd: sel("positionForBar:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) int {
-				const top, topAttached = 2, 3
-				if v := bars[bar]; v != nil && v.surface.barTop(v) > 0 {
-					return topAttached
-				}
-				return top
-			}},
-			{Cmd: sel("navigationBar:shouldPopItem:"), Fn: func(_ objc.ID, _ objc.SEL, bar, _ objc.ID) bool {
-				if v := bars[bar]; v != nil && v.surface.splitGoBack(v) {
-					// A split's column goes back to the column before.
-					return false
-				}
-				if v := bars[bar]; v != nil {
-					v.surface.engine.Dispatch(driver.Event{Kind: driver.EventBack, ID: v.id})
-				}
-				// The core pops the screen, and the bar goes with it.
-				return false
-			}},
-		})
-	navDelegate = objc.ID(classNavDelegate).Send(selNew)
+	registerNavStack()
 	classSearchDelegate = register("NsgoSearchDelegate", apple.Class("NSObject"),
 		[]*objc.Protocol{objc.GetProtocol("UISearchBarDelegate")}, []objc.MethodDef{
 			{Cmd: sel("searchBar:textDidChange:"), Fn: func(_ objc.ID, _ objc.SEL, bar, text objc.ID) {
@@ -185,7 +150,6 @@ func registerNav() {
 				bar.Send(sel("setText:"), apple.NSString(""))
 				b.searchSyncing = false
 				b.searchEditing = false
-				bar.Send(sel("setShowsCancelButton:animated:"), false, true)
 				bar.Send(sel("resignFirstResponder"))
 				v.surface.engine.Dispatch(driver.Event{
 					Kind:  driver.EventScreenSearch,
@@ -210,13 +174,7 @@ func registerNav() {
 				if v == nil || v.bar == nil {
 					return
 				}
-				b := v.bar
-				b.searchEditing = true
-				bar.Send(sel("setShowsCancelButton:animated:"), true, true)
-				if b.searchCollapsed {
-					b.searchCollapsed = false
-					v.surface.layoutBar(v)
-				}
+				v.bar.searchEditing = true
 			}},
 			{Cmd: sel("searchBarTextDidEndEditing:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) {
 				v := searchBars[bar]
@@ -224,9 +182,6 @@ func registerNav() {
 					return
 				}
 				v.bar.searchEditing = false
-				if apple.GoString(bar.Send(sel("text"))) == "" {
-					bar.Send(sel("setShowsCancelButton:animated:"), false, true)
-				}
 			}},
 		})
 	searchDelegate = objc.ID(classSearchDelegate).Send(selNew)
@@ -327,12 +282,9 @@ func registerNav() {
 		}...))
 }
 
-// navMethods are the views' methods for a screen's swipe back and safe area.
+// navMethods are the views' methods for a screen's header buttons and safe area.
 func navMethods() []objc.MethodDef {
 	return []objc.MethodDef{
-		{Cmd: selEdgeSwipe, Fn: edgeSwiped},
-		// A slide's display link only keeps the screen's rate up.
-		{Cmd: selKeepRate, Fn: func(objc.ID, objc.SEL, objc.ID) {}},
 		{Cmd: selHeaderItem, Fn: headerItemPressed},
 		{Cmd: sel("safeAreaInsetsDidChange"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
@@ -366,115 +318,34 @@ func headerHeights() [2]driver.Points {
 	return [2]driver.Points{driver.Points(h), driver.Points(h + 52)}
 }
 
-// newNavBar allocates and configures a fresh UINavigationBar and its items.
-func (s *surface) newNavBar() *navBar {
+// newNavBar makes screen v's controller and its navigation item.
+func (s *surface) newNavBar(v *view) *navBar {
 	b := &navBar{}
-	b.bar = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationBar")), selNew))
-	apple.Msg(b.bar, selSetDeleg, uintptr(navDelegate))
-	s.directTree(b.bar)
-	const flexibleWidth = 2
-	apple.Msg(b.bar, sel("setAutoresizingMask:"), flexibleWidth)
-	if apple.MsgBool(b.bar, sel("respondsToSelector:"), uintptr(sel("setPreferredBehavioralStyle:"))) {
-		const pad = 2
-		apple.Msg(b.bar, sel("setPreferredBehavioralStyle:"), pad)
+	b.controller = objc.ID(classScreenController).Send(selNew)
+	screenControllers[b.controller] = v
+	// The screen fills the stack, as the core lays it out clear of the bar.
+	b.controller.Send(sel("setExtendedLayoutIncludesOpaqueBars:"), true)
+	b.item = b.controller.Send(sel("navigationItem"))
+	if !onTV() {
+		b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
+		// UIKit would find the page's scroll view and size a large title after
+		// it, which followLargeTitle does by the core's insets: it gets one
+		// that never scrolls.
+		if stillScroll == 0 {
+			stillScroll = objc.ID(apple.Class("UIScrollView")).Send(selNew)
+		}
+		const top = 1
+		b.controller.Send(sel("setContentScrollView:forEdge:"), stillScroll, uint(top))
 	}
-	// Outside a navigation controller the bar has no margins of its own.
-	b.bar.Send(sel("setLayoutMargins:"), edgeInsets{Left: 16, Right: 16})
-	b.item = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationItem")), selNew))
-	b.back = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationItem")), selNew))
 	return b
-}
-
-// warmNavBar creates one clean spare UINavigationBar and runs an initial hidden
-// layout pass inside the surface's window so UIKit instantiates the bar's
-// internal content subviews and backdrop off the push frame.
-func (s *surface) warmNavBar() {
-	if s.closed || s.spareBar != nil || s.native == 0 || s.uiWindow() == 0 || onTV() {
-		return
-	}
-	b := s.newNavBar()
-	b.item.Send(sel("setTitle:"), apple.NSString(" "))
-	b.back.Send(sel("setTitle:"), apple.NSString(" "))
-	b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
-	s.showLargeTitle(b)
-	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
-	array.Send(sel("addObject:"), b.back)
-	array.Send(sel("addObject:"), b.item)
-	b.bar.Send(sel("setItems:animated:"), array, false)
-	array.Send(selRelease)
-	s.styleBar(b, &driver.ScreenConfig{})
-	w := objc.Send[apple.CGRect](s.native, selBounds).Size.Width
-	if w <= 0 {
-		w = 390
-	}
-	h := float64(s.headers[0])
-	if h <= 0 {
-		h = 44
-	}
-	b.bar.Send(selSetFrame, apple.Rect(0, 0, w, h))
-	b.bar.Send(selSetHidden, true)
-	apple.Msg(s.native, selAddSubview, uintptr(b.bar))
-	b.bar.Send(sel("layoutIfNeeded"))
-	b.bar.Send(selRemoveFromSuperview)
-	b.bar.Send(selSetHidden, false)
-	s.spareBar = b
-}
-
-const warmNavBarDelay = 50 * time.Millisecond
-
-// scheduleWarmNavBar prepares one spare UINavigationBar after a short delay so
-// warming runs after the current frame commits (off both the launch frame and
-// the push frame). If a slide transition is active when the timer fires,
-// warming is skipped and endSlide reschedules it once idle.
-func (s *surface) scheduleWarmNavBar() {
-	if s.spareBar != nil || s.warmBarTimer != nil || s.closed || onTV() {
-		return
-	}
-	gen := s.warmBarGen
-	s.warmBarTimer = time.AfterFunc(warmNavBarDelay, func() {
-		apple.OnMain(func() {
-			if s.closed || gen != s.warmBarGen {
-				return
-			}
-			s.warmBarTimer = nil
-			if len(s.slides) > 0 {
-				return
-			}
-			s.warmNavBar()
-		})
-	})
-}
-
-// releaseSpareBar cancels any pending pre-warm and releases any pre-warmed
-// spare navigation bar held by s.
-func (s *surface) releaseSpareBar() {
-	s.warmBarGen++
-	if s.warmBarTimer != nil {
-		s.warmBarTimer.Stop()
-		s.warmBarTimer = nil
-	}
-	if b := s.spareBar; b != nil {
-		s.spareBar = nil
-		b.bar.Send(selRelease)
-		b.item.Send(selRelease)
-		b.back.Send(selRelease)
-	}
 }
 
 // configureScreen applies screen v's header.
 func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	b := v.bar
 	if b == nil {
-		if s.spareBar != nil {
-			b = s.spareBar
-			s.spareBar = nil
-		} else {
-			b = s.newNavBar()
-		}
-		apple.Msg(v.native, selAddSubview, uintptr(b.bar))
-		bars[b.bar] = v
+		b = s.newNavBar(v)
 		v.bar = b
-		s.scheduleWarmNavBar()
 		// Core already lays out a new screen using s.headers[0]/[1]; only
 		// dispatch EventScreenHeader if UIKit's measured bar height differs.
 		if c.LargeTitle {
@@ -482,19 +353,22 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		} else {
 			b.reported = s.headers[0]
 		}
+		if parent := views[v.native.Send(selSuperview)]; parent != nil {
+			s.joinStack(v, parent, nil, 0)
+		}
 	}
 	old := b.config
 	b.config = *c
-	b.bar.Send(selSetHidden, c.HeaderHidden)
-	b.item.Send(sel("setTitle:"), apple.NSString(c.Title))
+	if !b.titled || old.Title != c.Title {
+		b.titled = true
+		b.item.Send(sel("setTitle:"), apple.NSString(c.Title))
+	}
 	b.item.Send(sel("setHidesBackButton:"), c.BackHidden)
-	b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
 	if !c.LargeTitle {
 		b.collapsed = false
 	}
 	s.showLargeTitle(b)
-	b.left = s.barItem(c.Left)
-	b.leftSet = false
+	b.left, b.leftSet = s.barItem(c.Left), false
 	if len(c.RightSymbols) > 0 {
 		b.item.Send(sel("setRightBarButtonItems:"), s.symbolItems(v, c))
 	} else {
@@ -510,24 +384,24 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		b.titleWidth = 0
 		b.item.Send(sel("setTitleView:"), wrap)
 	}
-	if !b.itemsSet || old.CanGoBack != c.CanGoBack || (c.CanGoBack && old.BackTitle != c.BackTitle) {
-		b.itemsSet = false
-	}
 	s.setSplitItems(v)
-	// The items and title view set above may have made views UIKit gives
-	// no direction to, as an embedded surface sets no appearance proxy.
-	s.directTree(b.bar)
+	if st := b.stack; st != nil {
+		st.titleBacks()
+		if s.embedded {
+			// The items and title view set above may have made views UIKit gives
+			// no direction to, as an embedded surface sets no appearance proxy.
+			s.directTree(st.bar)
+		}
+		if st.shown == v && !st.moving {
+			st.dress(v, false)
+		}
+	}
 	if !b.styled || b.styledCollapsed != b.collapsed || barStyleChanged(old, *c) {
 		s.styleBar(b, c)
 	}
 	s.configureSearch(v, c)
 	b.refit = true
 	s.layoutBar(v)
-	v.native.Send(sel("bringSubviewToFront:"), b.bar)
-	if b.searchBar != 0 {
-		v.native.Send(sel("bringSubviewToFront:"), b.searchBar)
-	}
-	s.setSwipeBack(v)
 }
 
 // setSplitItems sets screen v's back item and leading items: its own, or
@@ -542,20 +416,17 @@ func (s *surface) setSplitItems(v *view) {
 			back, title = true, t
 		}
 	}
-	// UIKit draws a shown bar's back button from the item under the top one as it was set, and does not follow a later change of that item's title: the items are set again when the label changes, as when the screen below is renamed in another language.
-	if !b.itemsSet || b.backShown != back || (back && b.backTitle != title) {
-		b.itemsSet, b.backShown, b.backTitle = true, back, title
-		b.back.Send(sel("setTitle:"), apple.NSString(title))
-		items := []objc.ID{b.item}
-		if back {
-			items = []objc.ID{b.back, b.item}
+	if b.backShown != back || (back && b.backTitle != title) {
+		b.backShown, b.backTitle = back, title
+		if st := b.stack; st != nil && !c.CanGoBack && st.shown != nil {
+			// The way back to a column is a controller under the first screen.
+			st.titleBacks()
+			if !s.inBatch {
+				st.sync()
+			} else {
+				s.touchStack(st)
+			}
 		}
-		array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
-		for _, it := range items {
-			array.Send(sel("addObject:"), it)
-		}
-		b.bar.Send(sel("setItems:animated:"), array, false)
-		array.Send(selRelease)
 	}
 	button := s.splitButton(v)
 	if b.leftSet && b.button == button {
@@ -572,8 +443,8 @@ func (s *surface) setSplitItems(v *view) {
 	array.Send(selRelease)
 }
 
-// configureSearch attaches, updates, or tears down screen v's UISearchController
-// and its UISearchBar beneath the screen's navigation bar.
+// configureSearch attaches, updates, or tears down screen v's
+// UISearchController, whose field the navigation bar shows under its title.
 func (s *surface) configureSearch(v *view, c *driver.ScreenConfig) {
 	b := v.bar
 	if onTV() || c.Search == nil {
@@ -589,19 +460,19 @@ func (s *surface) configureSearch(v *view, c *driver.ScreenConfig) {
 		bar.Send(sel("setDelegate:"), searchDelegate)
 		const minimalStyle = 2
 		bar.Send(sel("setSearchBarStyle:"), minimalStyle)
-		if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
-			b.item.Send(sel("setSearchController:"), ctrl)
+		// Under the title, where the core leaves it room: UIKit would place it
+		// by device, such as at the bottom of an iPhone, or hide it as a
+		// scroll view it follows scrolls.
+		b.item.Send(sel("setHidesSearchBarWhenScrolling:"), false)
+		if place := sel("setPreferredSearchBarPlacement:"); objc.Send[bool](b.item, sel("respondsToSelector:"), place) {
+			const stacked = 2
+			b.item.Send(place, stacked)
 		}
-		if bar.Send(selSuperview) == 0 {
-			apple.Msg(v.native, selAddSubview, uintptr(bar))
-		}
+		b.controller.Send(sel("setDefinesPresentationContext:"), true)
 		s.directTree(bar)
 		searchBars[bar] = v
 		b.searchController = ctrl
 		b.searchBar = bar
-	}
-	if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setHidesSearchBarWhenScrolling:"))) {
-		b.item.Send(sel("setHidesSearchBarWhenScrolling:"), sc.HideWhenScrolling)
 	}
 	if !sc.HideWhenScrolling {
 		b.searchCollapsed = false
@@ -641,7 +512,18 @@ func (s *surface) configureSearch(v *view, c *driver.ScreenConfig) {
 			b.searchSyncing = false
 		}
 	}
-	bar.Send(selSetHidden, c.HeaderHidden || b.searchCollapsed)
+	b.showSearch()
+}
+
+// showSearch has the item show the search field unless it collapsed.
+func (b *navBar) showSearch() {
+	want := b.searchController
+	if b.searchCollapsed {
+		want = 0
+	}
+	if !onTV() && b.item.Send(sel("searchController")) != want {
+		b.item.Send(sel("setSearchController:"), want)
+	}
 }
 
 // clearSearch detaches and releases screen v's UISearchController, if any.
@@ -650,13 +532,12 @@ func (s *surface) clearSearch(v *view) {
 	if b == nil || b.searchController == 0 {
 		return
 	}
-	if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
-		b.item.Send(sel("setSearchController:"), objc.ID(0))
-	}
 	if b.searchBar != 0 {
 		delete(searchBars, b.searchBar)
 		b.searchBar.Send(sel("setDelegate:"), objc.ID(0))
-		b.searchBar.Send(selRemoveFromSuperview)
+		if !s.leaves(v.native) {
+			b.item.Send(sel("setSearchController:"), objc.ID(0))
+		}
 		b.searchBar = 0
 	}
 	b.searchController.Send(selRelease)
@@ -699,7 +580,7 @@ func barStyleChanged(a, b driver.ScreenConfig) bool {
 		!fontEqual(a.LargeTitleFont, b.LargeTitleFont)
 }
 
-// styleBar sets the bar's appearance from the header's colors, UIKit's
+// styleBar sets the item's appearance from the header's colors, UIKit's
 // own where they are unset, as NSH's header_appearance. A large title has
 // no background until it collapses, as under a navigation controller.
 func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
@@ -709,11 +590,8 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 	if c.TintColor != 0 {
 		tint = uiColor(c.TintColor)
 	}
-	b.bar.Send(sel("setTintColor:"), tint)
 	if onTV() {
-		// tvOS refuses UINavigationBarAppearance but takes the title's attributes on the bar. Without them the title is in the system appearance's color, which need not show on the app's own background; without a TitleColor it goes back to that default.
-		attrs := headerTitleAttributes(c.TitleColor, c.TitleFont, false)
-		b.bar.Send(sel("setTitleTextAttributes:"), attrs)
+		// The bar's title attributes stand in for an appearance (dress).
 		return
 	}
 	if !c.HeaderTransparent && !(c.LargeTitle && !b.collapsed) && c.Background == 0 && c.TitleColor == 0 && fontIsZero(c.TitleFont) && fontIsZero(c.LargeTitleFont) && c.TintColor == 0 {
@@ -723,9 +601,9 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 			defaultBarAppearance.Send(sel("configureWithDefaultBackground"))
 			defaultBarAppearance.Send(sel("setBackgroundEffect:"), objc.ID(apple.Class("UIBlurEffect")).Send(sel("effectWithStyle:"), systemChromeMaterial))
 		}
-		b.bar.Send(sel("setStandardAppearance:"), defaultBarAppearance)
-		b.bar.Send(sel("setScrollEdgeAppearance:"), defaultBarAppearance)
-		b.bar.Send(sel("setCompactAppearance:"), defaultBarAppearance)
+		b.item.Send(sel("setStandardAppearance:"), defaultBarAppearance)
+		b.item.Send(sel("setScrollEdgeAppearance:"), defaultBarAppearance)
+		b.item.Send(sel("setCompactAppearance:"), defaultBarAppearance)
 		return
 	}
 	a := objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
@@ -756,9 +634,9 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 			a.Send(sel(part)).Send(sel("normal")).Send(sel("setTitleTextAttributes:"), attrs)
 		}
 	}
-	b.bar.Send(sel("setStandardAppearance:"), a)
-	b.bar.Send(sel("setScrollEdgeAppearance:"), a)
-	b.bar.Send(sel("setCompactAppearance:"), a)
+	b.item.Send(sel("setStandardAppearance:"), a)
+	b.item.Send(sel("setScrollEdgeAppearance:"), a)
+	b.item.Send(sel("setCompactAppearance:"), a)
 	a.Send(selRelease)
 }
 
@@ -770,14 +648,15 @@ func (s *surface) showLargeTitle(b *navBar) {
 	if large {
 		mode = always
 	}
-	b.item.Send(sel("setLargeTitleDisplayMode:"), mode)
-	b.bar.Send(sel("setPrefersLargeTitles:"), large)
+	if !onTV() {
+		b.item.Send(sel("setLargeTitleDisplayMode:"), mode)
+	}
 }
 
-// layoutBar places screen v's bar at the bottom of its header area: the
-// part above it is the status bar, which the bar's background reaches
-// under. It tells the engine the bar's height as UIKit sizes it, with
-// its items and title view.
+// layoutBar has the bar at the bottom of screen v's header area while v
+// shows: the part above it is the status bar, which the bar's background
+// reaches under. It tells the engine the bar's height as UIKit sizes it,
+// with its items and title view.
 func (s *surface) layoutBar(v *view) {
 	b := v.bar
 	w := objc.Send[apple.CGRect](v.native, selBounds).Size.Width
@@ -792,28 +671,32 @@ func (s *surface) layoutBar(v *view) {
 			}
 		}
 	}
-	if !b.config.LargeTitle && (b.fit == 0 || widthChanged || b.refit) {
+	st := b.stack
+	// The bar measures the items of the screen it shows.
+	onBar := st != nil && w > 0 && st.bar.Send(sel("topItem")) == b.item
+	searches := b.searchBar != 0 && !b.searchCollapsed
+	if onBar && (searches || !b.config.LargeTitle) && !b.config.HeaderHidden && (b.fit == 0 || widthChanged || b.refit) {
 		b.refit = false
-		if fit := objc.Send[apple.CGSize](b.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
-			b.fit = driver.Points(fit.Height)
+		if fit := objc.Send[apple.CGSize](st.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
+			height := driver.Points(fit.Height)
+			if searches {
+				// The field's own row is the rest of the bar's height.
+				st.bar.Send(sel("layoutIfNeeded"))
+				if objc.Send[bool](b.searchBar, selIsDescendant, st.bar) {
+					b.searchHeight = driver.Points(objc.Send[apple.CGRect](b.searchBar, selBounds).Size.Height)
+				}
+				height -= searchExpandedHeight(true, false, b.searchHeight)
+			}
+			b.fit = height
 		}
 	}
 	top := s.barTop(v)
-	navH := s.barHeight(v)
-	b.bar.Send(selSetFrame, apple.Rect(0, float64(top), w, float64(navH)))
-	if b.searchBar != 0 {
-		if fit := objc.Send[apple.CGSize](b.searchBar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
-			b.searchHeight = driver.Points(fit.Height)
-		} else if b.searchHeight == 0 {
-			b.searchHeight = defaultSearchBarHeight
+	if onBar {
+		shown := s.barHeight(v) + st.drop
+		if searches {
+			shown += searchExpandedHeight(true, b.config.HeaderHidden, b.searchHeight)
 		}
-		hidden := b.config.HeaderHidden || b.searchCollapsed
-		b.searchBar.Send(selSetHidden, hidden)
-		h := float64(b.searchHeight)
-		if b.searchCollapsed {
-			h = 0
-		}
-		b.searchBar.Send(selSetFrame, apple.Rect(0, float64(top+navH), w, h))
+		st.placeBar(v, float64(top), float64(shown))
 	}
 	if bar := s.expandedBar(v); !b.config.HeaderHidden && bar != b.reported {
 		b.reported = bar
@@ -832,7 +715,12 @@ func (s *surface) reportScreenInsets(v *view) {
 	if bounds.Size.Width <= 0 || bounds.Size.Height <= 0 {
 		return
 	}
-	in := objc.Send[edgeInsets](v.native, sel("safeAreaInsets"))
+	// The controller's own, as the bar is no part of the system's.
+	in, extra := objc.Send[edgeInsets](v.native, sel("safeAreaInsets")), 0.0
+	if st := b.stack; st != nil {
+		in, extra = objc.Send[edgeInsets](st.nav.Send(sel("view")), sel("safeAreaInsets")), st.extraTop
+	}
+	in.Top -= extra
 	got := driver.Edges{
 		Top:    driver.Points(in.Top),
 		Right:  driver.Points(in.Right),
@@ -869,7 +757,7 @@ func (s *surface) reportTitleWidth(v *view, width driver.Points) {
 	})
 }
 
-// expandedBar is screen v's bar's height with its large title and search bar shown.
+// expandedBar is screen v's bar's height with its large title and search bar shown, and what UIKit leaves above it.
 func (s *surface) expandedBar(v *view) driver.Points {
 	var h driver.Points
 	switch {
@@ -882,6 +770,9 @@ func (s *surface) expandedBar(v *view) driver.Points {
 	}
 	if v.bar.searchBar != 0 {
 		h += searchExpandedHeight(true, v.bar.config.HeaderHidden, v.bar.searchHeight)
+	}
+	if st := v.bar.stack; st != nil {
+		h += st.drop
 	}
 	return h
 }
@@ -950,8 +841,12 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 			s.showLargeTitle(b)
 			s.styleBar(b, &b.config)
 		}
+		b.showSearch()
 		s.layoutBar(screen)
-		b.bar.Send(sel("layoutIfNeeded"))
+		if st := b.stack; st != nil && st.shown == screen {
+			st.bar.Send(sel("sizeToFit"))
+			st.nav.Send(sel("view")).Send(sel("layoutIfNeeded"))
+		}
 	})
 	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.25, animations)
 	animations.Release()
@@ -1251,500 +1146,6 @@ func (s *surface) sizeHeaderWrap(v *view) {
 	w.Send(sel("invalidateIntrinsicContentSize"))
 	if up := w.Send(selSuperview); up != 0 {
 		up.Send(selSetNeedsLayout)
-	}
-}
-
-// setSwipeBack adds or removes screen v's swipe back.
-func (s *surface) setSwipeBack(v *view) {
-	c := &v.bar.config
-	want := c.CanGoBack && !c.NoPopOnSwipe && !c.NoPopOnBack
-	b := v.bar
-	switch {
-	case want && b.edge == 0:
-		b.edge = objc.ID(apple.Class("UIScreenEdgePanGestureRecognizer")).Send(selAlloc).
-			Send(sel("initWithTarget:action:"), v.native, selEdgeSwipe)
-		v.native.Send(sel("addGestureRecognizer:"), b.edge)
-		b.edge.Send(selRelease)
-	case !want && b.edge != 0:
-		v.native.Send(sel("removeGestureRecognizer:"), b.edge)
-		b.edge = 0
-	}
-	if b.edge != 0 {
-		const left, right = 2, 8
-		edge := left
-		if s.rtl {
-			edge = right
-		}
-		b.edge.Send(sel("setEdges:"), edge)
-	}
-}
-
-// screenBelow returns the screen under v in its stack.
-func (s *surface) screenBelow(v *view) *view {
-	up := v.native.Send(selSuperview)
-	if up == 0 {
-		return nil
-	}
-	var below *view
-	for _, sub := range apple.Subviews(up) {
-		if sub == v.native {
-			return below
-		}
-		if o := views[sub]; o != nil && o.bar != nil {
-			below = o
-		}
-	}
-	return nil
-}
-
-// A stack's screens slide as UINavigationController's do: a pushed
-// screen comes in from the trailing edge over the one it covers, which
-// moves 30% of the way the other way and dims; a pop is the reverse. The
-// core only shows and hides screens, laying out none it hides, so the
-// first item of a batch that changes a stack's screens notes the screen
-// it shows, and once the batch is applied a new top screen slides in over
-// that screen or that screen slides off it: one the batch hid shows until
-// its slide ends, and one it deleted keeps its native views, as it last
-// drew, until then. A snapshot of it cost a push 5–13 ms of the main
-// thread in the simulator, waiting on the render server. A swipe back is
-// a slide of the screens themselves, which the core lays out for it.
-
-const (
-	// slideSeconds is how long a push or a pop takes, on the keyboard's
-	// curve, as UIKit's.
-	slideSeconds = 0.35
-	// parallax is how far, of the width, the screen below moves; dimmed
-	// how dark it gets.
-	parallax = 0.3
-	dimmed   = 0.1
-	// slideKey names a slide's animations.
-	slideKey = "nsgoSlide"
-)
-
-// slide is a stack's top screen moving over the one below it. A nil
-// screen is gone, the native of the screen the stack showed, which the
-// batch deleted.
-type slide struct {
-	stack, top, below *view
-	gone, dim         objc.ID // dim is a black view between them
-	// swipe follows the finger; popped says it let the top screen go.
-	swipe, popped bool
-	ended         bool
-	request       uint32
-	// fade crossfades the top screen in or out instead of moving it
-	// (ScreenFade).
-	fade bool
-	// link holds the screen at its full rate while the slide lasts.
-	link objc.ID
-}
-
-// stackChange is a stack whose screens a batch changes: the screen it
-// showed, whether that screen may slide (it is in place and no swipe
-// moves it), its native kept once the batch deletes it (gone), and the
-// screens under it.
-type stackChange struct {
-	stack, was *view
-	slides     bool
-	gone       objc.ID
-	under      []*view
-}
-
-// stackOf returns the stack screen v is in, or nil.
-func (s *surface) stackOf(v *view) *view { return views[v.native.Send(selSuperview)] }
-
-// touchStack notes that the batch changes the screens of stack, and the
-// screen it shows before the batch hides or deletes it.
-func (s *surface) touchStack(stack *view) {
-	if stack == nil || slices.ContainsFunc(s.changes, func(c stackChange) bool { return c.stack == stack }) {
-		return
-	}
-	c := stackChange{stack: stack, was: s.tops[stack]}
-	sl := s.slides[stack]
-	if was := c.was; was != nil && (sl == nil || !sl.swipe) && s.views[was.id] == was && was.native.Send(selSuperview) == stack.children() {
-		c.slides = true
-		for _, sub := range apple.Subviews(stack.children()) {
-			if sub == was.native {
-				break
-			}
-			if o := views[sub]; o != nil && o.bar != nil {
-				c.under = append(c.under, o)
-			}
-		}
-	}
-	s.changes = append(s.changes, c)
-}
-
-// topScreen returns the last screen of stack the core shows.
-func (s *surface) topScreen(stack *view) *view {
-	subs := apple.Subviews(stack.children())
-	for _, sub := range slices.Backward(subs) {
-		if v := views[sub]; v != nil && v.bar != nil && !v.viewStyle().Hidden {
-			return v
-		}
-	}
-	return nil
-}
-
-// slideStacks slides the screens of each stack whose top screen the batch
-// changed.
-func (s *surface) slideStacks() {
-	for _, c := range s.changes {
-		if s.views[c.stack.id] != c.stack {
-			dropGone(c.gone)
-			continue
-		}
-		now := s.topScreen(c.stack)
-		if now == c.was {
-			dropGone(c.gone)
-			continue
-		}
-		if sl := s.slides[c.stack]; sl != nil {
-			s.endSlide(sl)
-		}
-		s.tops[c.stack] = now
-		if now == nil {
-			delete(s.tops, c.stack)
-			dropGone(c.gone)
-			continue
-		}
-		if !s.slideScreens(c, now) {
-			dropGone(c.gone)
-		}
-	}
-	clear(s.changes)
-	s.changes = s.changes[:0]
-}
-
-// coverScreens notes the stacks whose top screen items hide, before any
-// is applied: the core lays a hidden screen out at no size, and the
-// screen slides under the one pushed over it as it last drew.
-func (s *surface) coverScreens(items []driver.MountItem) {
-	for i := range items {
-		it := &items[i]
-		if it.Kind != driver.ItemViewStyle || !it.ViewStyle.Hidden || int(it.ID) >= len(s.views) {
-			continue
-		}
-		if v := s.views[it.ID]; v != nil && v.bar != nil && !v.viewStyle().Hidden {
-			s.touchStack(s.stackOf(v))
-		}
-	}
-}
-
-// covered reports whether v is a screen a stack showed before the batch
-// hid it, or inside one, whose layout at no size it keeps until the core
-// shows the screen again and lays it out.
-func (s *surface) covered(v *view) bool {
-	for _, c := range s.changes {
-		if c.slides && c.gone == 0 && (v == c.was || objc.Send[bool](v.native, sel("isDescendantOfView:"), c.was.native)) {
-			return true
-		}
-	}
-	return false
-}
-
-// keepScreen keeps v's native in place when v is a screen a stack showed
-// before the batch deleted it, for its slide off; it reports whether it
-// kept it.
-func (s *surface) keepScreen(v *view) bool {
-	for i := range s.changes {
-		if c := &s.changes[i]; c.was == v && c.slides && c.gone == 0 {
-			c.gone = v.native.Send(sel("retain"))
-			c.gone.Send(sel("setUserInteractionEnabled:"), false)
-			return true
-		}
-	}
-	return false
-}
-
-// inGone reports whether native is inside a screen keepScreen kept,
-// which keeps its subviews until it goes.
-func (s *surface) inGone(native objc.ID) bool {
-	for _, c := range s.changes {
-		if c.gone != 0 && objc.Send[bool](native, sel("isDescendantOfView:"), c.gone) {
-			return true
-		}
-	}
-	return false
-}
-
-// dropGone takes a kept screen away.
-func dropGone(gone objc.ID) {
-	if gone != 0 {
-		gone.Send(selRemoveFromSuperview)
-		gone.Send(selRelease)
-	}
-}
-
-// slideScreens slides stack c from the screen it showed to now: a pop
-// when now was under it, else a push. It reports whether a slide shows
-// the screen c kept.
-func (s *surface) slideScreens(c stackChange, now *view) bool {
-	if !c.slides {
-		return false
-	}
-	if s.navigating(c.stack) {
-		// The page's shader draws the change.
-		return false
-	}
-	// The screen it showed is still there, hidden, or gone.
-	var was *view
-	if c.gone == 0 {
-		if s.views[c.was.id] != c.was || c.was.native.Send(selSuperview) != c.stack.children() {
-			return false
-		}
-		was = c.was
-	}
-	sl := &slide{stack: c.stack, top: now, below: was, gone: c.gone}
-	from, to := 1.0, 0.0
-	pop := slices.Contains(c.under, now)
-	// A push takes the pushed screen's animation, a pop the popped one's.
-	anim := screenAnimation(now)
-	if pop {
-		sl.top, sl.below = was, now
-		from, to = 0, 1
-		anim = screenAnimation(c.was)
-	}
-	if anim == driver.ScreenNone || s.motionReduced() {
-		return false
-	}
-	sl.fade = anim == driver.ScreenFade || anim == driver.ScreenShared
-	if s.slideWidth(sl) == 0 {
-		return false
-	}
-	if was != nil {
-		was.native.Send(selSetHidden, false)
-	}
-	if top, below := s.slideViews(sl); pop {
-		c.stack.children().Send(selAddSubview, top)
-	} else {
-		c.stack.children().Send(selInsertBelow, below, now.native)
-	}
-	s.startSlide(sl)
-	s.animateSlide(sl, from, to, slideSeconds)
-	return true
-}
-
-// screenAnimation is how screen v enters and leaves.
-func screenAnimation(v *view) driver.ScreenAnimation {
-	if v == nil || v.bar == nil {
-		return driver.ScreenDefault
-	}
-	return v.bar.config.Animation
-}
-
-// slideViews returns the views of the screens of sl still there, the top
-// one first.
-func (s *surface) slideViews(sl *slide) (top, below objc.ID) {
-	native := func(v *view) objc.ID {
-		switch {
-		case v == nil:
-			return sl.gone
-		case s.views[v.id] == v:
-			return v.native
-		}
-		return 0
-	}
-	return native(sl.top), native(sl.below)
-}
-
-// slideWidth is how far the top screen of sl moves going off, negative
-// right to left.
-func (s *surface) slideWidth(sl *slide) float64 {
-	w := objc.Send[apple.CGRect](sl.stack.native, selBounds).Size.Width
-	if s.rtl {
-		return -w
-	}
-	return w
-}
-
-// inSlide reports whether v is currently participating in an active navigation
-// slide transition (so UIKit has unhidden it even if style.Hidden is true).
-func (s *surface) inSlide(v *view) bool {
-	for _, sl := range s.slides {
-		if sl.top == v || sl.below == v {
-			return true
-		}
-	}
-	return false
-}
-
-// startSlide puts the dimming view under the top screen of sl.
-func (s *surface) startSlide(sl *slide) {
-	s.slides[sl.stack] = sl
-	s.revisit()
-	sl.link = s.fullRateLink(sl.stack.native, selKeepRate)
-	sl.dim = objc.ID(apple.Class("UIView")).Send(selNew)
-	sl.dim.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("blackColor")))
-	sl.dim.Send(sel("setUserInteractionEnabled:"), false)
-	sl.dim.Send(sel("setAlpha:"), 0.0)
-	sl.dim.Send(selSetFrame, objc.Send[apple.CGRect](sl.stack.native, selBounds))
-	top, _ := s.slideViews(sl)
-	sl.stack.children().Send(selInsertBelow, sl.dim, top)
-}
-
-// placeSlide puts the top screen of sl a fraction p of the way off, as a
-// finger moves it.
-func (s *surface) placeSlide(sl *slide, p float64) {
-	w := s.slideWidth(sl)
-	top, below := s.slideViews(sl)
-	if top == 0 || below == 0 {
-		return
-	}
-	top.Send(sel("setTransform:"), affineTransform{A: 1, D: 1, X: p * w})
-	below.Send(sel("setTransform:"), affineTransform{A: 1, D: 1, X: -(1 - p) * w * parallax})
-	sl.dim.Send(sel("setAlpha:"), (1-p)*dimmed)
-}
-
-// animateSlide moves the top screen of sl from a fraction from of the
-// way off to to, then ends the slide. Core Animation moves the screens
-// over where the batches put them, so they keep changing as they slide.
-func (s *surface) animateSlide(sl *slide, from, to, seconds float64) {
-	sl.stack.native.Send(sel("setUserInteractionEnabled:"), false)
-	w := s.slideWidth(sl)
-	top, below := s.slideViews(sl)
-	tx := objc.ID(apple.Class("CATransaction"))
-	tx.Send(sel("begin"))
-	done := objcblock.New(func(objc.Block) { s.endSlide(sl) })
-	tx.Send(sel("setCompletionBlock:"), done)
-	rate := s.screenRate()
-	if sl.fade {
-		// Off is transparent: the top screen fades in over the one below,
-		// or out of it.
-		slideLayer(top, "opacity", 1-from, 1-to, seconds, false, rate)
-	} else {
-		sl.dim.Send(sel("setAlpha:"), (1-to)*dimmed)
-		slideLayer(top, "transform.translation.x", from*w, to*w, seconds, true, rate)
-		slideLayer(below, "transform.translation.x", -(1-from)*w*parallax, -(1-to)*w*parallax, seconds, true, rate)
-		slideLayer(sl.dim, "opacity", (1-from)*dimmed, (1-to)*dimmed, seconds, false, rate)
-	}
-	tx.Send(sel("commit"))
-	done.Release()
-}
-
-// slideLayer animates key of view's layer from from to to, over its
-// value when additive, at up to rate, the screen's highest refresh rate,
-// and holds the end until the slide ends.
-func slideLayer(view objc.ID, key string, from, to, seconds float64, additive bool, rate int) {
-	if view == 0 {
-		return
-	}
-	number := objc.ID(apple.Class("NSNumber"))
-	c := driver.KeyboardCurve
-	anim := objc.ID(apple.Class("CABasicAnimation")).Send(sel("animationWithKeyPath:"), apple.NSString(key))
-	anim.Send(sel("setFromValue:"), number.Send(sel("numberWithDouble:"), from))
-	anim.Send(sel("setToValue:"), number.Send(sel("numberWithDouble:"), to))
-	anim.Send(sel("setAdditive:"), additive)
-	anim.Send(sel("setDuration:"), seconds)
-	anim.Send(sel("setTimingFunction:"), objc.ID(apple.Class("CAMediaTimingFunction")).Send(
-		sel("functionWithControlPoints::::"), c.X1, c.Y1, c.X2, c.Y2))
-	anim.Send(sel("setFillMode:"), apple.NSString("forwards"))
-	anim.Send(sel("setRemovedOnCompletion:"), false)
-	apple.SetAnimationFrameRate(anim, rate)
-	view.Send(selLayer).Send(sel("addAnimation:forKey:"), anim, apple.NSString(slideKey))
-}
-
-// endSlide puts the screens of sl back in place; a swipe tells the core
-// where it let go.
-func (s *surface) endSlide(sl *slide) {
-	if sl.ended {
-		return
-	}
-	sl.ended = true
-	stopLink(sl.link)
-	if s.slides[sl.stack] == sl {
-		delete(s.slides, sl.stack)
-	}
-	sl.dim.Send(selRemoveFromSuperview)
-	sl.dim.Send(selRelease)
-	sl.stack.native.Send(sel("setUserInteractionEnabled:"), true)
-	top, below := s.slideViews(sl)
-	for _, n := range []objc.ID{top, below} {
-		if n != 0 {
-			n.Send(selLayer).Send(sel("removeAnimationForKey:"), apple.NSString(slideKey))
-		}
-	}
-	dropGone(sl.gone)
-	if sl.request != 0 {
-		s.engine.Dispatch(driver.Event{Kind: driver.EventAnimation, Count: sl.request, Finished: true})
-	}
-	if !sl.swipe {
-		// The screen it covered hides as the core has it.
-		for _, v := range []*view{sl.top, sl.below} {
-			if v != nil && s.views[v.id] == v {
-				v.native.Send(selSetHidden, v.viewStyle().Hidden)
-			}
-		}
-		s.revisit()
-		s.scheduleWarmNavBar()
-		return
-	}
-	for _, v := range []*view{sl.top, sl.below} {
-		if s.views[v.id] == v {
-			v.native.Send(sel("setTransform:"), identity)
-			// Until the core hides it too.
-			v.native.Send(selSetHidden, (v == sl.top) == sl.popped)
-		}
-	}
-	if sl.popped {
-		s.tops[sl.stack] = sl.below
-		s.engine.Dispatch(driver.Event{Kind: driver.EventBack, ID: sl.top.id})
-	} else {
-		s.revisit()
-		s.engine.Dispatch(driver.Event{Kind: driver.EventBackCancelled})
-	}
-	s.scheduleWarmNavBar()
-}
-
-// edgeSwiped follows a swipe back: the screen follows the finger over the
-// one below, then either goes, reporting EventBack, or comes back.
-func edgeSwiped(self objc.ID, _ objc.SEL, r objc.ID) {
-	v := views[self]
-	if v == nil || v.bar == nil {
-		return
-	}
-	s, b := v.surface, v.bar
-	state := objc.Send[int](r, selState)
-	if state == stateBegan {
-		b.slide = nil
-		stack, below := s.stackOf(v), s.screenBelow(v)
-		if stack == nil || below == nil || s.slides[stack] != nil {
-			return
-		}
-		// The core lays the screen below out for the swipe to uncover.
-		s.engine.Dispatch(driver.Event{Kind: driver.EventBackStarted})
-		below.native.Send(selSetHidden, false)
-		b.slide = &slide{stack: stack, top: v, below: below, swipe: true}
-		s.startSlide(b.slide)
-	}
-	sl := b.slide
-	if sl == nil || sl.ended {
-		return
-	}
-	up := self.Send(selSuperview)
-	w := objc.Send[apple.CGRect](self, selBounds).Size.Width
-	sign := 1.0
-	if s.rtl {
-		sign = -1
-	}
-	p := min(max(objc.Send[apple.CGPoint](r, sel("translationInView:"), up).X*sign/max(w, 1), 0), 1)
-	switch state {
-	case stateBegan, stateChanged:
-		s.placeSlide(sl, p)
-	case stateEnded, stateCancelled, stateFailed:
-		velocity := objc.Send[apple.CGPoint](r, sel("velocityInView:"), up).X * sign
-		sl.popped = state == stateEnded && (p > 1.0/3 || velocity > 500)
-		to := 0.0
-		if sl.popped {
-			to = 1
-		}
-		// From where the finger left it, on what is left of a slide's time.
-		top, below := s.slideViews(sl)
-		for _, n := range []objc.ID{top, below} {
-			if n != 0 {
-				n.Send(sel("setTransform:"), identity)
-			}
-		}
-		s.animateSlide(sl, p, to, slideSeconds*max(math.Abs(to-p), 0.2))
 	}
 }
 

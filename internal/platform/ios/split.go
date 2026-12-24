@@ -444,6 +444,9 @@ func (sp *splitView) place(at int) {
 	container := sp.containers[sp.host(at)]
 	if v.native.Send(selSuperview) != container {
 		container.Send(selAddSubview, v.native)
+		for _, st := range sp.s.navs {
+			st.joinParent()
+		}
 	}
 	sp.follow(v)
 }
@@ -834,11 +837,8 @@ func (sp *splitView) topScreen(at int) *view {
 	var find func(native objc.ID) *view
 	find = func(native objc.ID) *view {
 		for _, sub := range apple.Subviews(native) {
-			if v := views[sub]; v != nil && v.bar != nil {
-				if stack := sp.s.stackOf(v); stack != nil {
-					return sp.s.topScreen(stack)
-				}
-				return v
+			if st := navStacks[sub]; st != nil {
+				return st.top()
 			}
 			if found := find(sub); found != nil {
 				return found
@@ -862,15 +862,8 @@ func (sp *splitView) backTitle(v *view) (string, bool) {
 	if i <= 0 || i >= sp.compactCount {
 		return "", false
 	}
-	if stack := sp.s.stackOf(v); stack != nil {
-		for _, sub := range apple.Subviews(stack.children()) {
-			if o := views[sub]; o != nil && o.bar != nil {
-				if o != v {
-					return "", false
-				}
-				break
-			}
-		}
+	if st := sp.s.stackOf(v); st != nil && st.first() != v {
+		return "", false
 	}
 	if before := sp.topScreen(cols[i-1]); before != nil {
 		return before.bar.config.Title, true
@@ -1042,6 +1035,7 @@ func (s *surface) settleSplits() {
 		}
 		sp.updateButton()
 	}
+	s.syncStacks(nil)
 }
 
 // splitOf is the split showing screen v as a column's page, nil for none.

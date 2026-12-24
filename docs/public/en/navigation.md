@@ -25,7 +25,7 @@ return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, dep
 })
 ```
 
-On iOS and Android, the system draws the header and its back button. Elsewhere `ui` draws it. UIKit slides pages on iOS. Elsewhere a pushed page slides in from the trailing edge over 300 ms, while the page underneath moves a quarter of the width the other way. A pop shows the page below at once. `ui.NavPage` fills each page with the theme's background, so the page below does not show through. A `base.NavPage` has no background of its own.
+On iOS and Android, the system draws the header and its back button. Elsewhere `ui` draws it. UIKit slides pages on iOS, under a bar that stays in place while its buttons change into the next page's. Elsewhere a pushed page slides in from the trailing edge over 300 ms, while the page underneath moves a quarter of the width the other way. A pop shows the page below at once. `ui.NavPage` fills each page with the theme's background, so the page below does not show through. A `base.NavPage` has no background of its own.
 
 Set `Animation: core.ScreenShared` on the page you push to fade it in and move matching views between pages. Give a thumbnail and its detail view the same `core.View.MatchID`, unique within each page. The same pair moves back on pop, and a view scrolled out of its scroll view pairs with nothing. Each stack matches its own content, excluding overlays and nested stacks. A page's `TransitionShader` takes precedence. `Animation: core.ScreenFade` fades the page without moving matched views. On a push, both fade in over the page underneath, which stays until they end, and the views flying from it hide. `core.ScreenNone` moves nothing, and reduced motion turns every page transition off.
 

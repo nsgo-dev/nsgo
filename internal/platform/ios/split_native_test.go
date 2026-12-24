@@ -196,3 +196,30 @@ func TestSplitViewCollapsesIntoOneStack(t *testing.T) {
 	sa.set(func() { sa.compact.Set(0) })
 	sa.wait(t, "the split expands", func(st ios.SplitState) bool { return !st.Collapsed && st.Adopted })
 }
+
+// A column's page that carries the sidebar button pops with the button
+// moving to the page under it.
+func TestSplitMovesItsButtonOffAPoppedPage(t *testing.T) {
+	nav := new(*base.Nav[string])
+	sa := &splitApp{}
+	sa.app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sa.env = cx.Env()
+		*nav = base.NewNav(cx, "folders")
+		return base.SplitView{TestID: "split", Sidebar: splitStack(*nav), Detail: splitStack(base.NewNav(cx, "message")),
+			Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
+	})
+	if sa.width() < 700 {
+		t.Skip("needs a window as wide as an iPad's")
+	}
+	carries := func(title string) {
+		t.Helper()
+		sa.wait(t, title+" carries the sidebar button", func(st ios.SplitState) bool { return st.Found && st.Button == title })
+	}
+	carries("folders")
+	for range 3 {
+		sa.set(func() { (*nav).Push("folder") })
+		carries("folder")
+		sa.set(func() { (*nav).Pop(1) })
+		carries("folders")
+	}
+}

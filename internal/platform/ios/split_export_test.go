@@ -81,7 +81,7 @@ func Split() SplitState {
 		var count func(objc.ID)
 		count = func(v objc.ID) {
 			if objc.Send[bool](v, sel("isKindOfClass:"), apple.Class("UINavigationBar")) && !objc.Send[bool](v, sel("isHidden")) {
-				if bars[v] == nil {
+				if navStacks[v] == nil {
 					st.Bars++
 				}
 			}

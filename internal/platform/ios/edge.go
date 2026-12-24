@@ -18,11 +18,10 @@ import (
 // only as far as the content has scrolled under it (driver.EdgeStrength),
 // as UIKit's own do, and over a background that is not opaque the content
 // fades into it, through a mask on the view's container (apple.FadeHolder),
-// in place of the tint. UIScrollEdgeEffect is not
-// used, even where UIKit has it: its reach does not follow the bars, or a
-// header that is not a navigation controller's, so it stops short of a tall
-// bar's end. CABackdropLayer and CAFilter are private; UIKit's blurs cannot
-// vary across a view.
+// in place of the tint. UIScrollEdgeEffect is not used, even where UIKit has
+// it: its reach does not follow the bars NSGo draws, so it stops short of a
+// tall bar's end. CABackdropLayer and CAFilter are private; UIKit's blurs
+// cannot vary across a view.
 
 // nativeEdges reports whether UIKit has scroll edge effects to hide.
 var (

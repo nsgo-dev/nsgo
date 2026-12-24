@@ -322,18 +322,13 @@ type surface struct {
 	// The active scope's orientation set and UIKit's orientation before it.
 	requestedOrientation driver.Orientation
 	previousOrientation  uint
-	// tops is the screen each stack shows, as the core last said, slides
-	// the stacks whose screens move, and changes the stacks a batch
-	// changes the screens of (nav.go).
-	tops    map[*view]*view
-	slides  map[*view]*slide
-	changes []stackChange
-	// spareBar is a navigation bar laid out ahead of the next screen that
-	// needs one, warmBarTimer delays warming past the current frame commit,
-	// and warmBarGen invalidates queued callbacks on release (nav.go).
-	spareBar     *navBar
-	warmBarTimer *time.Timer
-	warmBarGen   uint64
+	// navs are the stacks' navigation controllers, changed those a batch
+	// changes the screens of, covering the screens showing that it hides or
+	// deletes, and leaving those it deletes (navstack.go).
+	navs     map[*view]*navStack
+	changed  []*navStack
+	covering []*view
+	leaving  []*goneScreen
 	// history is how many entries back goes through (ItemHistory).
 	history int
 	// modals are those shown, oldest first; topmostCaptures are input-capturing Topmost overlays shown, oldest first; focusScope is the active capture overlay or modal (on an Apple TV); focused is the explicitly focused view, or tvOS focus engine's, and focusBack the one to give it back to as a scope goes.
@@ -699,7 +694,7 @@ func useMainBundleResources() {
 // newSurface is the surface the scene shows root in; a test host's has no
 // root until the test opens one.
 func newSurface(root engine.App, opts Options) *surface {
-	s := &surface{app: root, id: opts.ID, epoch: time.Now(), motions: map[*view]*apple.LayoutMotion{}, tops: map[*view]*view{}, slides: map[*view]*slide{}, appearance: opts.Appearance,
+	s := &surface{app: root, id: opts.ID, epoch: time.Now(), motions: map[*view]*apple.LayoutMotion{}, appearance: opts.Appearance,
 		components: opts.Components, unknown: map[string]bool{}, accessories: map[driver.NodeID]*view{}, ownTexts: map[driver.NodeID]*view{},
 		perfOn: opts.Perf}
 	if automationBuild {
@@ -2295,21 +2290,20 @@ func (s *surface) apply(b *driver.MountBatch) {
 		switch it.Kind {
 		case driver.ItemDelete:
 			v.up = nil
-			if v.bar != nil {
-				s.touchStack(s.stackOf(v))
-			}
-			s.delete(v, s.keepScreen(v) || s.vanish(v, lb))
+			s.delete(v, s.leaves(v.native) || s.vanish(v, lb))
 		case driver.ItemRemove:
 			v.up = nil
-			if v.bar != nil {
-				s.touchStack(s.stackOf(v))
+			if st := s.stackOf(v); st != nil {
+				st.leave(v)
 			}
 			if v.sheet != nil {
 				s.dismissSheet(v)
 				v.presented = false
 				s.updateOrientations()
 			}
-			apple.Msg(v.native, selRemoveFromSuperview)
+			if !s.leaves(v.native) {
+				apple.Msg(v.native, selRemoveFromSuperview)
+			}
 		case driver.ItemInsert:
 			v.up = s.views[it.Parent]
 			if v.kind == driver.KindModal && v.isSheet() {
@@ -2321,11 +2315,6 @@ func (s *surface) apply(b *driver.MountBatch) {
 				}
 				break
 			}
-			if v.bar != nil {
-				s.touchStack(s.stackOf(v))
-				s.touchStack(s.views[it.Parent])
-				s.reportScreenInsets(v)
-			}
 			if v.split != nil {
 				// A split's column box shows in the split, wherever the core puts it.
 				v.split.placeBox(v)
@@ -2333,10 +2322,26 @@ func (s *surface) apply(b *driver.MountBatch) {
 				break
 			}
 			parent := s.views[it.Parent].children()
-			if it.Before == 0 || s.views[it.Before].native.Send(selSuperview) != parent {
+			var before *view
+			var next objc.ID
+			if it.Before != 0 {
+				before = s.views[it.Before]
+				next = before.native
+				if st := s.stackOf(before); st != nil {
+					next = st.holder
+				}
+				if next.Send(selSuperview) != parent {
+					next = 0
+				}
+			}
+			switch {
+			case v.bar != nil:
+				s.joinStack(v, s.views[it.Parent], before, next)
+				s.reportScreenInsets(v)
+			case next == 0:
 				apple.Msg(parent, selAddSubview, uintptr(v.native))
-			} else {
-				apple.Msg(parent, selInsertBelow, uintptr(v.native), uintptr(s.views[it.Before].native))
+			default:
+				apple.Msg(parent, selInsertBelow, uintptr(v.native), uintptr(next))
 			}
 			if v.kind == driver.KindModal && !v.presented {
 				v.presented = true
@@ -2346,13 +2351,6 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if p := s.views[it.Parent]; p.menuButton != 0 {
 				// The menu button stays over the content it opens the menu from.
 				parent.Send(sel("bringSubviewToFront:"), p.menuButton)
-			}
-			if p := s.views[it.Parent]; p.bar != nil {
-				// The header stays over the screen's content.
-				parent.Send(sel("bringSubviewToFront:"), p.bar.bar)
-				if p.bar.searchBar != 0 {
-					parent.Send(sel("bringSubviewToFront:"), p.bar.searchBar)
-				}
 			}
 			s.appear(v, lb, it.Parent)
 		case driver.ItemOverflow:
@@ -2393,9 +2391,8 @@ func (s *surface) apply(b *driver.MountBatch) {
 				// A rounded text's layer takes its exact frame (sizeContent).
 				v.sizeContent()
 			}
-			// Navigation screens have their hidden state toggled directly by nav.go;
-			// skip unchanged setHidden: only for ordinary views.
-			if v.bar != nil || it.ViewStyle.Hidden != prev.Hidden {
+			// A stack hides and shows its screens itself (navstack.go).
+			if it.ViewStyle.Hidden != prev.Hidden && s.stackOf(v) == nil {
 				var hidden uintptr
 				if it.ViewStyle.Hidden {
 					hidden = 1
@@ -2662,14 +2659,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.native.Send(selAddSubview, root.native)
 		s.directTree(root.native)
 	}
-	s.slideStacks()
-	for page, request := range transitions {
-		if sl := s.slides[s.stackOf(page)]; sl != nil && !sl.swipe {
-			sl.request = request
-		} else {
-			s.engine.Dispatch(driver.Event{Kind: driver.EventAnimation, Count: request, Finished: true})
-		}
-	}
+	s.syncStacks(transitions)
 	s.finish()
 	for _, ac := range activeChanged {
 		if int(ac.v.id) < len(s.views) && s.views[ac.v.id] == ac.v {
@@ -2851,19 +2841,15 @@ func (s *surface) delete(v *view, kept bool) {
 		v.modalDismissed = true
 		s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: v.id})
 	}
-	if sl := s.slides[v]; sl != nil {
-		s.endSlide(sl)
+	if st := s.navs[v]; st != nil {
+		st.close()
 	}
-	delete(s.tops, v)
 	if b := v.bar; b != nil {
 		s.clearSearch(v)
 		if tw := titleWraps[b.titleWrap]; tw != nil && tw.screen == v {
 			tw.screen = nil
 		}
-		delete(bars, b.bar)
-		b.bar.Send(selRelease)
-		b.item.Send(selRelease)
-		b.back.Send(selRelease)
+		s.dropScreen(v)
 		if b.system != 0 {
 			b.system.Send(selRelease)
 		}
@@ -2872,11 +2858,13 @@ func (s *surface) delete(v *view, kept bool) {
 		}
 	}
 	if v.headerWrap != 0 {
-		delete(titleWraps, v.headerWrap)
-		v.headerWrap.Send(selRemoveFromSuperview)
+		if !s.leaves(v.headerWrap) {
+			delete(titleWraps, v.headerWrap)
+			v.headerWrap.Send(selRemoveFromSuperview)
+		}
 		v.headerWrap.Send(selRelease)
 	}
-	if !kept && !s.inGhost(v.native) && !s.inGone(v.native) {
+	if !kept && !s.inGhost(v.native) && !s.leaves(v.native) {
 		v.native.Send(selRemoveFromSuperview)
 	}
 	s.animator.Forget(v.id)

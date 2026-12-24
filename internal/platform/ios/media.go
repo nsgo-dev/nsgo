@@ -578,8 +578,11 @@ func (v *view) place(f driver.Bounds) {
 		b := objc.Send[apple.CGRect](v.native, selBounds)
 		b.Size = apple.CGSize{Width: float64(f.Size.Width), Height: float64(f.Size.Height)}
 		v.native.Send(sel("setBounds:"), b)
-		v.native.Send(sel("setCenter:"), apple.CGPoint{X: float64(f.Origin.X + v.shift.X + f.Size.Width/2),
-			Y: float64(f.Origin.Y + v.shift.Y + f.Size.Height/2)})
+		at := v.screenOrigin(driver.Point{X: f.Origin.X + v.shift.X, Y: f.Origin.Y + v.shift.Y})
+		v.native.Send(sel("setCenter:"), apple.CGPoint{X: float64(at.X + f.Size.Width/2), Y: float64(at.Y + f.Size.Height/2)})
+		if st := v.surface.stackOf(v); st != nil && st.shown == v {
+			st.fit(v)
+		}
 	}
 	if v.layer == 0 {
 		v.layer = objc.ID(apple.Msg(v.native, selLayer))

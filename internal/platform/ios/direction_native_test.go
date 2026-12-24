@@ -45,10 +45,8 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 			views:    make([]*view, 10),
 			engine:   eng,
 			animator: driver.NewAnimator(func(driver.Event) {}),
-			slides:   map[*view]*slide{},
 		}
 		defer s.native.Send(selRelease)
-		defer s.releaseSpareBar()
 		rootVC.Send(sel("view")).Send(selAddSubview, s.native)
 
 		// Build a tree: root (1) -> single-line input (2), multiline input (3),
@@ -202,15 +200,12 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 					t.Errorf("UITextView baseWritingDirection = %d, want %d (rtl=%v)", got, wantWriting, rtl)
 				}
 			}
-			if screen.bar == nil || screen.bar.edge == 0 {
-				t.Fatalf("screen missing swipe-back gesture")
-			}
-			if got := objc.Send[uint](screen.bar.edge, sel("edges")); got != wantEdge {
-				t.Errorf("swipe-back edges = %d, want %d (rtl=%v)", got, wantEdge, rtl)
-			}
-			sl := &slide{stack: stack}
-			if sw := s.slideWidth(sl); rtl && sw >= 0 || !rtl && sw <= 0 {
-				t.Errorf("slideWidth = %v, want sign matching rtl=%v", sw, rtl)
+			if st := s.stackOf(screen); st == nil {
+				t.Fatalf("screen missing its navigation controller")
+			} else if r := st.nav.Send(selPopGesture); objc.Send[bool](r, selIsKindOf, apple.Class("UIScreenEdgePanGestureRecognizer")) {
+				if got := objc.Send[uint](r, sel("edges")); got != wantEdge {
+					t.Errorf("swipe-back edges = %d, want %d (rtl=%v)", got, wantEdge, rtl)
+				}
 			}
 			if xs := tabButtonXs(tabView.componentView); len(xs) >= 2 {
 				if rtl && !(xs[0] > xs[1]) {
@@ -268,7 +263,6 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 			views:    make([]*view, 4),
 			engine:   eng,
 			animator: driver.NewAnimator(func(driver.Event) {}),
-			slides:   map[*view]*slide{},
 		}
 		defer embedded.native.Send(selRelease)
 		rootVC.Send(sel("view")).Send(selAddSubview, embedded.native)

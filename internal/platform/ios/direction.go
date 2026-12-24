@@ -35,12 +35,10 @@ func (s *surface) applyDirection() {
 		objc.ID(apple.Class("UIView")).Send(sel("appearance")).Send(selSetSemantic, s.semantic())
 	}
 	s.directTree(s.native)
-	if s.spareBar != nil {
-		s.directTree(s.spareBar.bar)
-	}
 	for _, v := range s.views {
 		if v != nil && v.bar != nil {
-			s.setSwipeBack(v)
+			// A covered screen's controller has its view outside the tree.
+			s.direct(v.bar.controller.Send(sel("viewIfLoaded")))
 			s.refreshSymbolBadgeLanguage(v)
 		}
 	}

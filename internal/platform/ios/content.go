@@ -163,7 +163,8 @@ func (v *view) contentNodeInfo() apple.ContentNodeInfo {
 	if s != nil {
 		alive = int(v.id) < len(s.views) && s.views[v.id] == v
 		root = v.id == s.root || v.sheet != nil || v.headerWrap != 0 || v.pip != nil || s.accessories[v.id] != nil
-		if hidden && s.inSlide(v) {
+		if hidden && v.bar != nil && v.bar.hosted {
+			// It slides off, as it last drew.
 			hidden = false
 		}
 	}

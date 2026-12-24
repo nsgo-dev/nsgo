@@ -1,0 +1,225 @@
+//go:build ios && !tvos && nsgotest
+
+package ios_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/ios"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// navApp mounts a stack of pages titled by their routes, which page may
+// change.
+type navApp struct {
+	*nsgotest.App
+	nav *base.Nav[string]
+}
+
+func startNav(t *testing.T, page func(cx *core.Scope, route string, p *base.NavPage)) *navApp {
+	na := &navApp{}
+	na.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		na.nav = base.NewNav(cx, "Home")
+		return na.nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, _ func() int) base.NavPage {
+			p := base.NavPage{Title: route, HeaderTransparent: true}
+			if page != nil {
+				page(cx, route, &p)
+			}
+			return p
+		})
+	})
+	na.rest(t, "Home")
+	return na
+}
+
+// do runs change on the app's goroutine and waits for what follows.
+func (na *navApp) do(change func()) {
+	na.Post(change)
+	na.Settle()
+}
+
+// during returns the states the stack goes through as step runs.
+func during(step func()) []ios.NavState {
+	stop, states := make(chan struct{}), make(chan []ios.NavState)
+	go func() {
+		var seen []ios.NavState
+		for {
+			select {
+			case <-stop:
+				states <- seen
+				return
+			default:
+				seen = append(seen, ios.Nav())
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+	}()
+	step()
+	close(stop)
+	return <-states
+}
+
+// wait waits for the stack to be as ok says.
+func (na *navApp) wait(t *testing.T, what string, ok func(ios.NavState) bool) ios.NavState {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		n := ios.Nav()
+		if ok(n) {
+			return n
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: %+v", what, n)
+		}
+		na.Settle()
+	}
+}
+
+// rest waits for the stack to rest with controllers titled titles, the last
+// one showing alone.
+func (na *navApp) rest(t *testing.T, titles ...string) ios.NavState {
+	t.Helper()
+	top := titles[len(titles)-1]
+	return na.wait(t, "the stack rests on "+top, func(n ios.NavState) bool {
+		return !n.Moving && n.Gone == 0 && slices.Equal(n.Titles, titles) && slices.Equal(n.Drawn, []string{top})
+	})
+}
+
+// The one bar stays where it is while screens slide under it, and a popped
+// screen shows until it slid off though the core deleted it.
+func TestStackKeepsItsNavigationBarInPlace(t *testing.T) {
+	var ended int
+	na := startNav(t, func(_ *core.Scope, route string, p *base.NavPage) {
+		p.OnTransitionEnd = func(core.ScreenTransitionEvent) { ended++ }
+	})
+	before := ios.Nav()
+	if before.Hidden || before.Frame.Size.Height < 40 {
+		t.Fatalf("no navigation bar: %+v", before)
+	}
+	stays := func(what string, step func()) {
+		t.Helper()
+		slid := false
+		for _, n := range during(step) {
+			slid = slid || n.Moving && len(n.Drawn) == 2
+			if n.Bar != before.Bar || n.Frame != before.Frame {
+				t.Fatalf("%s: the bar moved from %+v to %+v", what, before, n)
+			}
+		}
+		if !slid {
+			t.Errorf("%s: both screens never showed", what)
+		}
+	}
+	stays("a push", func() {
+		na.do(func() { na.nav.Push("Details") })
+		na.rest(t, "Home", "Details")
+	})
+	stays("the back button", func() {
+		ios.NavBack()
+		na.rest(t, "Home")
+	})
+	var got int
+	na.do(func() { got = ended })
+	if got != 2 {
+		t.Errorf("%d transitions ended, want 2", got)
+	}
+}
+
+// The core pops what the back button and its menu ask it to, and what it
+// refuses stays.
+func TestStackAsksTheCoreToPop(t *testing.T) {
+	var dismissed []string
+	na := startNav(t, func(_ *core.Scope, route string, p *base.NavPage) {
+		p.NoPopOnBack = route == "Kept"
+		p.OnDismiss = func() { dismissed = append(dismissed, route) }
+	})
+	na.do(func() { na.nav.SetRoutes("Home", "One", "Two", "Three") })
+	na.rest(t, "Home", "One", "Two", "Three")
+	ios.NavBackTo(1)
+	na.rest(t, "Home", "One")
+	var got []string
+	na.do(func() { got = slices.Clone(dismissed) })
+	if want := []string{"Three", "Two"}; !slices.Equal(got, want) {
+		t.Errorf("dismissed %v, want %v", got, want)
+	}
+	na.do(func() { na.nav.Push("Kept") })
+	na.rest(t, "Home", "One", "Kept")
+	ios.NavBack()
+	na.Settle()
+	time.Sleep(100 * time.Millisecond)
+	na.rest(t, "Home", "One", "Kept")
+}
+
+// Changes that interrupt a transition end at the core's stack.
+func TestStackFollowsChangesDuringATransition(t *testing.T) {
+	na := startNav(t, nil)
+	quickly := func(first, second func()) {
+		na.Post(first)
+		time.AfterFunc(120*time.Millisecond, func() { na.Post(second) })
+		na.Settle()
+	}
+	push := func(route string) func() { return func() { na.nav.Push(route) } }
+	pop := func() { na.nav.Pop(1) }
+	quickly(push("One"), push("Two"))
+	na.rest(t, "Home", "One", "Two")
+	quickly(pop, pop)
+	na.rest(t, "Home")
+	quickly(push("One"), pop)
+	na.rest(t, "Home")
+	quickly(func() { na.nav.SetRoutes("Home", "One", "Two") }, func() { na.nav.SetRoutes("Other") })
+	na.rest(t, "Other")
+}
+
+// A screen without a header hides the bar, which leaves and comes with the
+// screens that have one.
+func TestStackHidesTheBarWithItsScreen(t *testing.T) {
+	na := startNav(t, func(_ *core.Scope, route string, p *base.NavPage) { p.HeaderHidden = route == "Home" })
+	if n := ios.Nav(); !n.Hidden {
+		t.Fatalf("a hidden header shows its bar: %+v", n)
+	}
+	na.do(func() { na.nav.Push("Details") })
+	if n := na.rest(t, "Home", "Details"); n.Hidden {
+		t.Fatalf("the pushed header hides: %+v", n)
+	}
+	ios.NavBack()
+	if n := na.rest(t, "Home"); !n.Hidden {
+		t.Fatalf("the hidden header came back: %+v", n)
+	}
+}
+
+// Animations other than the slide show at once or crossfade, and end too.
+func TestStackShowsScreensWithoutSliding(t *testing.T) {
+	na := startNav(t, func(_ *core.Scope, route string, p *base.NavPage) {
+		p.Animation = map[string]core.ScreenAnimation{"Fade": core.ScreenFade, "None": core.ScreenNone}[route]
+	})
+	na.do(func() { na.nav.Push("None") })
+	na.rest(t, "Home", "None")
+	na.do(func() { na.nav.Pop(1) })
+	na.rest(t, "Home")
+	na.do(func() { na.nav.Push("Fade") })
+	na.rest(t, "Home", "Fade")
+	na.do(func() { na.nav.Pop(1) })
+	na.rest(t, "Home")
+}
+
+// The search field is the bar's own, under its title, and a scroll that
+// hides it or collapses a large title gives the bar its height back.
+func TestHeaderSearchAndLargeTitleFollowScrolling(t *testing.T) {
+	scroll := new(core.Ref)
+	var at core.Point
+	na := startNav(t, func(_ *core.Scope, route string, p *base.NavPage) {
+		p.HeaderLargeTitle = true
+		p.Search = &core.HeaderSearch{Placeholder: "Find", HideWhenScrolling: true}
+		p.Children = []core.Node{core.Scroll{Ref: scroll, OnScroll: func(e core.ScrollEvent) { at = e.Offset }, Style: core.Style{FlexGrow: 1},
+			Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(3000)}}}}}
+	})
+	open := na.wait(t, "the field shows in the bar", func(n ios.NavState) bool { return n.Search && n.Frame.Size.Height > 120 })
+	var top core.Point
+	na.do(func() { top = at; scroll.ScrollTo(core.Point{Y: 400}, false) })
+	na.wait(t, "the header collapses", func(n ios.NavState) bool { return !n.Search && n.Frame.Size.Height < 60 })
+	na.do(func() { scroll.ScrollTo(top, false) })
+	na.wait(t, "the header opens again", func(n ios.NavState) bool { return n.Search && n.Frame == open.Frame })
+}
