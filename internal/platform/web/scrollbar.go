@@ -26,10 +26,13 @@ import (
 // thinner than a pointer is precise.
 const barSlop driver.Points = 4
 
-const barCSS = `.nsgo-scroll, .nsgo-no-bar { scrollbar-width: none; }
+// barCSS keeps the bars' z-index within their own view, so what covers the
+// view covers its bar and takes the presses there.
+const barCSS = `.nsgo-scroll { isolation: isolate; }
+.nsgo-scroll, .nsgo-no-bar { scrollbar-width: none; }
 .nsgo-scroll::-webkit-scrollbar, .nsgo-no-bar::-webkit-scrollbar { display: none; }
 .nsgo-bar-pin { position: sticky; top: 0; left: 0; width: 0; height: 0; visibility: visible; z-index: 2147483000; }
-.nsgo-bar-field { position: absolute; z-index: 1; pointer-events: none; }
+.nsgo-bar-field { position: absolute; pointer-events: none; }
 .nsgo-bar-thumb { position: absolute; opacity: 0; pointer-events: none; }
 .nsgo-bar-grab { position: absolute; pointer-events: none; touch-action: none; cursor: default; }`
 
@@ -69,6 +72,12 @@ func (s *surface) barStyle() {
 		s.barCSS = true
 		pageStyle(s.doc, "nsgo-bar", barCSS)
 	}
+}
+
+// onThumb reports whether el is a shown bar's thumb, whose presses are the
+// bar's alone.
+func onThumb(el js.Value) bool {
+	return el.Get("classList").Call("contains", "nsgo-bar-grab").Bool()
 }
 
 // barGeometry returns v's bar in its viewport, or false when it has none:
@@ -148,6 +157,8 @@ func (s *surface) makeBar(v *view) *webBar {
 	v.listeners.on(b.grab, "pointermove", func(e js.Value) { s.barMove(v, e) })
 	v.listeners.on(b.grab, "pointerup", func(js.Value) { s.barUp(v) })
 	v.listeners.on(b.grab, "pointercancel", func(js.Value) { s.barUp(v) })
+	// Nor is the click that ends its press the views' around it.
+	v.listeners.on(b.grab, "click", func(e js.Value) { e.Call("stopPropagation") })
 	b.fade = js.FuncOf(func(js.Value, []js.Value) any {
 		b.timer = js.Undefined()
 		if s.view(v.id) == v {

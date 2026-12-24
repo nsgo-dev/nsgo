@@ -142,7 +142,7 @@ func (s *surface) finger(e js.Value) {
 	switch e.Get("type").String() {
 	case "pointerdown":
 		// A pen touches with its tip (button 0) or its eraser end (5).
-		if b := e.Get("button").Int(); i >= 0 || (b != 0 && b != domEraserButton) || !s.listensTouches() {
+		if b := e.Get("button").Int(); i >= 0 || (b != 0 && b != domEraserButton) || !s.listensTouches() || onThumb(e.Get("target")) {
 			return
 		}
 		phase = driver.GestureBegan
