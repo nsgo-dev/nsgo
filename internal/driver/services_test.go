@@ -81,6 +81,32 @@ func TestTaskProgressBarFraction(t *testing.T) {
 	}
 }
 
+func TestTakesPress(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind   ViewKind
+		events EventMask
+		want   bool
+	}{
+		"a container":         {KindView, 1 << EventMouseEnter, false},
+		"a text":              {KindText, 0, false},
+		"a scroll view":       {KindScroll, 0, true},
+		"an input":            {KindInput, 0, true},
+		"a web view":          {KindWeb, 0, true},
+		"a view pressed down": {KindView, 1 << EventPressDown, true},
+		"a view let go":       {KindView, 1 << EventPressUp, true},
+		"a view held":         {KindView, 1 << EventLongPress, true},
+		"a view with a menu":  {KindView, 1 << EventContextMenu, true},
+		"a panned view":       {KindView, 1 << EventPan, true},
+	} {
+		if got := TakesPress(tc.kind, tc.events, &ViewProps{}); got != tc.want {
+			t.Errorf("%s: TakesPress = %v; want %v", name, got, tc.want)
+		}
+	}
+	if !TakesPress(KindView, 0, &ViewProps{TouchResponder: true}) {
+		t.Error("a touch responder: TakesPress = false; want true")
+	}
+}
+
 func TestPaintedViews(t *testing.T) {
 	plain := DefaultViewStyle
 	for _, tc := range []struct {

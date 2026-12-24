@@ -4,7 +4,6 @@ package windows
 
 import (
 	"runtime"
-	"slices"
 	"unicode"
 	"unsafe"
 
@@ -951,6 +950,7 @@ func (w *window) captionMouse(message uint32, lParam uintptr) bool {
 			return false
 		}
 		w.hideMenuBar()
+		w.pressOutside(int32(x), int32(y))
 		c.pressed = code
 		w.setHover(code)
 		setCapture.Call(w.hwnd)
@@ -1142,23 +1142,11 @@ func (w *window) windowDragAt(p driver.Point) bool {
 		case driver.WindowDragOff:
 			return false
 		}
-		if takesPointer(v) {
+		if driver.TakesPress(v.kind, v.events, v.viewProps()) {
 			return false
 		}
 	}
 	return false
-}
-
-// takesPointer reports whether presses on v are the app's.
-func takesPointer(v *view) bool {
-	if v.kind == driver.KindInput || v.kind == driver.KindScroll || v.viewProps().TouchResponder {
-		return true
-	}
-	if slices.ContainsFunc([]driver.EventKind{driver.EventPress, driver.EventPressDown, driver.EventLongPress,
-		driver.EventPan, driver.EventPinch, driver.EventRotation, driver.EventContextMenu}, v.events.Has) {
-		return true
-	}
-	return v.dragsFiles()
 }
 
 // setMenu replaces the application menu; nil is Windows' default, none.

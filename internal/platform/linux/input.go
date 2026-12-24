@@ -1104,7 +1104,29 @@ func (w *window) setupInputs() {
 		gtkWidgetAddController(w.surface, focus)
 	} else {
 		gtkWidgetAddController(w.win, keys)
+		// GTK's own title bar is in the window beside the surface.
+		frame := gtkGestureClickNew()
+		gtkGestureSingleSetButton(frame, 0)
+		gtkEventControllerSetPropagationPhase(frame, propagationPhaseCapture)
+		gSignalConnect(frame, "pressed", cbFramePressed, w.handle)
+		gtkWidgetAddController(w.win, frame)
 	}
+}
+
+// cbFramePressed hears the presses in the GtkWindow (setupInputs).
+var cbFramePressed = newCallback(framePressedCallback)
+
+// framePressedCallback reports a press on the window's title bar as outside its overlays; the surface's controllers follow those in it.
+func framePressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
+	w := windowOf(data)
+	if w == nil || w.closing.Load() || w.ignoreTestInput() {
+		return
+	}
+	var at graphenePoint
+	if gtkWidgetComputePoint(w.win, w.surface, &graphenePoint{float32(x), float32(y)}, &at) == 0 || at.y >= 0 {
+		return
+	}
+	w.pressOutside(driver.Point{X: driver.Points(at.x), Y: driver.Points(at.y)})
 }
 
 // setupPointerInputs adds the controllers of the pointer, touches and
@@ -1478,7 +1500,7 @@ func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point)
 		return false
 	}
 	if control := viewAt(root, at, func(v *view) bool {
-		return v.events.Has(driver.EventPress) || v.events.Has(driver.EventPan) || v.dragsFiles() || v.kind == driver.KindInput || v.kind == driver.KindWeb || v.viewProps().TouchResponder
+		return driver.TakesPress(v.kind, v.events, v.viewProps())
 	}); control != nil && control != drag && descendant(control, drag) {
 		return false
 	}

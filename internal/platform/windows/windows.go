@@ -3400,12 +3400,17 @@ func (w *window) edgeColor() driver.Color {
 	return c
 }
 
-// pressOutside reports a press at x, y in the client area to each shown view that asks for presses outside it and does not contain the point. It does not take the press: on desktops a press outside goes on to what is under the pointer.
+// pressOutside reports a press at x, y in the client area to each shown view that asks for presses outside it and holds neither the point nor the view there, which may reach past its frame. It does not take the press: on desktops a press outside goes on to what is under the pointer.
 func (w *window) pressOutside(x, y int32) {
 	at := w.point(x, y)
+	var under *view
+	picked := false
 	for _, v := range w.views {
 		if v == nil || v.deleted || !v.events.Has(driver.EventPressOutside) {
 			continue
+		}
+		if root := w.view(w.root); root != nil && !picked {
+			picked, under = true, hit(root, at, func(*view) bool { return true })
 		}
 		hidden := false
 		for p := v; p != nil; p = p.parent {
@@ -3417,10 +3422,20 @@ func (w *window) pressOutside(x, y int32) {
 		if hidden {
 			continue
 		}
-		if _, shown := w.surfaceBounds(v); shown && !(driver.Bounds{Size: v.frame.Size}).Contains(v.surfacePoint(at)) {
+		if _, shown := w.surfaceBounds(v); shown && !(driver.Bounds{Size: v.frame.Size}).Contains(v.surfacePoint(at)) && !descendant(under, v) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: v.id, Point: at})
 		}
 	}
+}
+
+// descendant reports whether v is the ancestor itself or lies below it.
+func descendant(v, ancestor *view) bool {
+	for ; v != nil; v = v.parent {
+		if v == ancestor {
+			return true
+		}
+	}
+	return false
 }
 
 // surfaceBounds returns v's frame in the surface, through its ancestors'
@@ -3506,7 +3521,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	}
 	w.reportModality(message, wParam, lParam)
-	w.popupMessage(message)
+	w.popupMessage(message, lParam)
 	if message == wmMouseActivate && w.kind == driver.SurfacePanel && w.noActivate {
 		return maNoActivate
 	}
@@ -3895,6 +3910,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if message == wmLButtonDown {
 			w.pressFrom = nil
 			if w.pressBar(at) {
+				w.pressOutside(int32(x), int32(y))
 				return 0
 			}
 		}

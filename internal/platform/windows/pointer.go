@@ -188,6 +188,7 @@ func (w *window) hostedMouse(message uint32, wParam, lParam uintptr) bool {
 		wh.blurFocused(w)
 	}
 	if button == 0 && vh != nil && vh.pressAt(w, x, y) {
+		w.pressOutside(x, y)
 		return true
 	}
 	return false

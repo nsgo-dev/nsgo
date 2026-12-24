@@ -131,8 +131,8 @@ func TestTouchResponderBlocksSelection(t *testing.T) {
 		if area, press := h.surface.areaAt(event); area != nil || press != nil {
 			t.Fatalf("areaAt over touch responder = (%v, %v), want (nil, nil)", area, press)
 		}
-		if !responder.takesPointer() {
-			t.Fatal("takesPointer over touch responder = false, want true")
+		if !driver.TakesPress(responder.kind, responder.events, responder.viewProps()) {
+			t.Fatal("TakesPress over touch responder = false, want true")
 		}
 
 		panel := &view{kind: driver.KindView, props: &driver.ViewProps{TouchResponder: true}}

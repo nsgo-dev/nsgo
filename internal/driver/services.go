@@ -625,6 +625,13 @@ const pointerEvents = 1<<EventPress | 1<<EventPressDown | 1<<EventPressUp | 1<<E
 	1<<EventMouseLeave | 1<<EventMouseMove | 1<<EventContextMenu | 1<<EventPan | 1<<EventPinch | 1<<EventRotation |
 	1<<EventWheel | 1<<EventTouch | 1<<EventFileDragEnter | 1<<EventFileDragLeave | 1<<EventFileDrop | 1<<EventDragFilesEnd
 
+// TakesPress reports whether presses on a view of kind, with events and props, are the app's rather than the window's in a view that drags it (WindowDrag).
+func TakesPress(kind ViewKind, events EventMask, props *ViewProps) bool {
+	const takes = 1<<EventPress | 1<<EventPressDown | 1<<EventPressUp | 1<<EventLongPress | 1<<EventContextMenu |
+		1<<EventPan | 1<<EventPinch | 1<<EventRotation
+	return kind == KindInput || kind == KindScroll || kind == KindWeb || props.TouchResponder || events&takes != 0 || DragsFiles(events, props)
+}
+
 // Painted reports whether a view takes the pointer in a window that takes it only where it draws something (WindowPointerPainted): a view that hears the pointer or drags the window, of a kind that draws its whole frame, such as a text, an image or an input, or a container whose style fills or edges it. Shadows and outlines, drawn around the frame, do not count. macOS and Windows ask it of the innermost view the pointer reaches, by its pointer events, and of the views that view is in; Linux, which gives its surface an input region rather than following the pointer, of every view, by its bounds within what clips it.
 func Painted(kind ViewKind, style *ViewStyle, events EventMask, drag WindowDrag) bool {
 	if events&pointerEvents != 0 || drag == WindowDragOn {

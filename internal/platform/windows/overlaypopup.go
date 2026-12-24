@@ -595,7 +595,7 @@ func setPopupCrossing(hwnd uintptr, crossing bool) {
 }
 
 // pressBeyond reports a press beyond the window's client area and its
-// popups, on its frame or in another app, as outside each overlay that
+// popups, in another window or app, as outside each overlay that
 // watches presses.
 func (w *window) pressBeyond() {
 	if len(w.overlayPopups) == 0 || w.engine == nil {
@@ -625,13 +625,15 @@ func (w *window) overPopup() bool {
 }
 
 // popupMessage follows what the window's message changes of its popups:
-// a press on its frame is beyond its overlays, and as it moves, shows,
+// a press on its frame is outside its overlays, and as it moves, shows,
 // hides or changes display they follow it, once the message is handled
 // and a drag by hand settles.
-func (w *window) popupMessage(message uint32) {
+func (w *window) popupMessage(message uint32, lParam uintptr) {
 	switch message {
 	case wmNCLButtonDown, wmNCRButtonDown, wmNCLButtonDblClk:
-		w.pressBeyond()
+		at := point{int32(int16(lParam & 0xffff)), int32(int16(lParam >> 16 & 0xffff))}
+		screenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&at)))
+		w.pressOutside(at.X, at.Y)
 	case wmExitSizeMove:
 		w.sizeMoving = false
 		w.post(w.syncPopups)

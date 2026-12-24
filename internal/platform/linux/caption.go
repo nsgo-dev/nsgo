@@ -284,6 +284,7 @@ func (w *window) captionPress(at driver.Point, button uint32) bool {
 	if b == caption.None {
 		return false
 	}
+	w.pressOutside(at)
 	w.caption.held = true
 	if button == 1 {
 		w.caption.pressed = b

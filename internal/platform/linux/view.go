@@ -885,11 +885,16 @@ func (w *window) pressOn(v *view, at driver.Point) {
 	w.engine.Dispatch(ev)
 }
 
-// pressOutside reports a press at at to each shown view that asks for presses outside it and does not contain the point. It does not take the press: on desktops a press outside goes on to what is under the pointer.
+// pressOutside reports a press at at to each shown view that asks for presses outside it and holds neither the point nor the view there, which may reach past its frame. It does not take the press: on desktops a press outside goes on to what is under the pointer.
 func (w *window) pressOutside(at driver.Point) {
+	var under *view
+	picked := false
 	for _, v := range w.views {
 		if v == nil || v.deleted || !v.events.Has(driver.EventPressOutside) {
 			continue
+		}
+		if root := w.view(w.root); root != nil && !picked {
+			picked, under = true, hit(root, at, func(*view) bool { return true })
 		}
 		hidden := false
 		for p := v; p != nil; p = p.parent {
@@ -901,7 +906,7 @@ func (w *window) pressOutside(at driver.Point) {
 		if hidden {
 			continue
 		}
-		if _, shown := w.surfaceBounds(v); shown && !(driver.Bounds{Size: v.frame.Size}).Contains(v.surfacePoint(at)) {
+		if _, shown := w.surfaceBounds(v); shown && !(driver.Bounds{Size: v.frame.Size}).Contains(v.surfacePoint(at)) && !descendant(under, v) {
 			w.engine.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: v.id, Point: at})
 		}
 	}
