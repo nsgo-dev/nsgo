@@ -798,9 +798,14 @@ func (d *decor) shape(l objc.ID, w, h float64, radii driver.Corners) {
 
 // paintGradient makes gradient layer g draw p on a w by h box.
 func paintGradient(g objc.ID, p *driver.GradientPaint, w, h float64) {
+	stops := p.Stops
+	var dx, dy float64
+	if p.Kind == driver.GradientConic {
+		dx, dy, stops = unitConic(p, w, h)
+	}
 	colors := objc.ID(Class("NSMutableArray")).Send(sel("array"))
 	var at []float64
-	for _, s := range p.Stops {
+	for _, s := range stops {
 		c := CGColor(s.Color)
 		colors.Send(selAddObject, c)
 		Release(c)
@@ -816,14 +821,12 @@ func paintGradient(g objc.ID, p *driver.GradientPaint, w, h float64) {
 	case driver.GradientConic:
 		g.Send(selSetType, NSString("conic"))
 		g.Send(selSetStartPoint, CGPoint{X: float64(p.CX), Y: float64(p.CY)})
-		// The direction it starts in, the same in points on both axes.
-		s, c := math.Sincos(float64(p.Angle) * math.Pi / 180)
-		k := min(w, h) / 2
-		g.Send(selSetEndPoint, CGPoint{X: float64(p.CX) + s*k/max(w, 1), Y: float64(p.CY) - c*k/max(h, 1)})
+		g.Send(selSetEndPoint, CGPoint{X: float64(p.CX) + dx, Y: float64(p.CY) + dy})
 	default:
 		g.Send(selSetType, NSString("axial"))
-		g.Send(selSetStartPoint, CGPoint{X: float64(p.X0), Y: float64(p.Y0)})
-		g.Send(selSetEndPoint, CGPoint{X: float64(p.X1), Y: float64(p.Y1)})
+		x0, y0, x1, y1 := unitLine(p, w, h)
+		g.Send(selSetStartPoint, CGPoint{X: x0, Y: y0})
+		g.Send(selSetEndPoint, CGPoint{X: x1, Y: y1})
 	}
 }
 
@@ -974,8 +977,9 @@ func UsesFilters(vs *driver.ViewStyle) bool {
 	return color || blur > 0
 }
 
-// blendFilter is the compositing filter of a blend mode: a Core Image
-// filter on macOS, its name on iOS; nil for normal.
+// blendFilter is the compositing filter of a blend mode, by Core
+// Animation's own name for it, which mixes encoded colors as CSS does;
+// Core Image's filters mix in linear light. It is nil for normal.
 func blendFilter(b driver.BlendMode) objc.ID {
 	names := [...]string{"", "multiply", "screen", "overlay", "darken", "lighten", "colorDodge", "colorBurn",
 		"hardLight", "softLight", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "plusL", "plusD"}
@@ -983,18 +987,10 @@ func blendFilter(b driver.BlendMode) objc.ID {
 		return 0
 	}
 	name := names[b]
-	if runtime.GOOS == "ios" {
-		if b == driver.BlendPlusLighter || b == driver.BlendPlusDarker {
-			return NSString(name)
-		}
-		return NSString(name + "BlendMode")
+	if b == driver.BlendPlusLighter || b == driver.BlendPlusDarker {
+		return NSString(name)
 	}
-	ci := map[driver.BlendMode]string{driver.BlendPlusLighter: "CIAdditionCompositing",
-		driver.BlendPlusDarker: "CILinearBurnBlendMode"}[b]
-	if ci == "" {
-		ci = "CI" + string(name[0]-'a'+'A') + name[1:] + "BlendMode"
-	}
-	return objc.ID(Class("CIFilter")).Send(selFilterWithName, NSString(ci))
+	return NSString(name + "BlendMode")
 }
 
 // layoutPerspective gives the children the view's perspective, seen from
