@@ -47,9 +47,65 @@ func vkTextureFormat(f driver.GPUTextureFormat) (uint32, bool) {
 		return vkFormatB10G11R11UfloatPack32, true
 	case driver.GPUFormatRGB10A2Unorm:
 		return vkFormatA2B10G10R10UnormPack32, true
+	case driver.GPUFormatBC1RGBAUnorm:
+		return vkFormatBC1RGBAUnormBlock, true
+	case driver.GPUFormatBC1RGBAUnormSRGB:
+		return vkFormatBC1RGBASrgbBlock, true
+	case driver.GPUFormatBC3RGBAUnorm:
+		return vkFormatBC3UnormBlock, true
+	case driver.GPUFormatBC3RGBAUnormSRGB:
+		return vkFormatBC3SrgbBlock, true
+	case driver.GPUFormatBC6HRGBUfloat:
+		return vkFormatBC6HUfloatBlock, true
+	case driver.GPUFormatBC6HRGBFloat:
+		return vkFormatBC6HSfloatBlock, true
+	case driver.GPUFormatBC7RGBAUnorm:
+		return vkFormatBC7UnormBlock, true
+	case driver.GPUFormatBC7RGBAUnormSRGB:
+		return vkFormatBC7SrgbBlock, true
+	case driver.GPUFormatETC2RGB8Unorm:
+		return vkFormatETC2R8G8B8UnormBlock, true
+	case driver.GPUFormatETC2RGB8UnormSRGB:
+		return vkFormatETC2R8G8B8SrgbBlock, true
+	case driver.GPUFormatETC2RGBA8Unorm:
+		return vkFormatETC2R8G8B8A8UnormBlock, true
+	case driver.GPUFormatETC2RGBA8UnormSRGB:
+		return vkFormatETC2R8G8B8A8SrgbBlock, true
+	case driver.GPUFormatASTC4x4Unorm:
+		return vkFormatASTC4x4UnormBlock, true
+	case driver.GPUFormatASTC4x4UnormSRGB:
+		return vkFormatASTC4x4SrgbBlock, true
 	default:
 		return 0, false
 	}
+}
+
+// compressedFormatSupport returns the texture compression flags and formats of a device with the features feats enabled, whose optimal-tiling format features formatFeatures reports. A format counts when its family's feature is enabled and the device samples it and copies it both ways, as every texture here is a transfer source and destination; a family's flag is set when any of its formats counts.
+func compressedFormatSupport(feats vkPhysicalDeviceFeatures, formatFeatures func(vkFormat uint32) uint32) driver.GPUFeatures {
+	family := driver.GPUFeatures{
+		TextureCompressionBC:   feats.flags[vkFeatureTextureCompressionBC] != 0,
+		TextureCompressionETC2: feats.flags[vkFeatureTextureCompressionETC2] != 0,
+		TextureCompressionASTC: feats.flags[vkFeatureTextureCompressionASTCLDR] != 0,
+	}
+	all := driver.GPUFeatures{TextureCompressionBC: true, TextureCompressionETC2: true, TextureCompressionASTC: true}
+	const need = vkFormatFeatureSampledImageBit | vkFormatFeatureTransferSrcBit | vkFormatFeatureTransferDstBit
+	var out driver.GPUFeatures
+	for _, f := range all.SupportedCompressedFormats() {
+		vkFmt, ok := vkTextureFormat(f)
+		if !ok || !family.SupportsCompressedFormat(f) || formatFeatures(vkFmt)&need != need {
+			continue
+		}
+		out.CompressedFormats = append(out.CompressedFormats, f)
+		switch {
+		case (driver.GPUFeatures{TextureCompressionBC: true}).SupportsCompressedFormat(f):
+			out.TextureCompressionBC = true
+		case (driver.GPUFeatures{TextureCompressionETC2: true}).SupportsCompressedFormat(f):
+			out.TextureCompressionETC2 = true
+		default:
+			out.TextureCompressionASTC = true
+		}
+	}
+	return out
 }
 
 func (h *Headless) destroyTextureImmediate(t *vkTexture) {
@@ -259,29 +315,31 @@ func (h *Headless) writeTexture(fc *frameCtx, op *driver.GPUResourceOp) {
 	if len(op.Data) == 0 {
 		return
 	}
-	bpp := tex.format.BytesPerPixel()
-	if bpp == 0 {
+	// Rows, row pitches and RowsPerImage count blocks: one texel for uncompressed formats, 4x4 texels for compressed ones.
+	bw, bh := tex.format.BlockSize()
+	bpb := tex.format.BytesPerBlock()
+	if bw == 0 || bh == 0 || bpb == 0 {
 		h.fail(driver.GPUErrorUnsupported, "WriteTexture: unsupported format %s", tex.format)
 		return
 	}
 	mipW, mipH, mipD := driver.GPUMipSize3D(tex.width, tex.height, tex.depth, op.TextureDst.MipLevel)
 	w := mipW - min(op.TextureDst.OriginX, mipW)
 	if op.DataLayout.BytesPerRow > 0 {
-		if rowTexels := op.DataLayout.BytesPerRow / bpp; rowTexels > 0 && rowTexels < w {
+		if rowTexels := op.DataLayout.BytesPerRow / bpb * bw; rowTexels > 0 && rowTexels < w {
 			w = rowTexels
 		}
 	}
 	rowPitch := op.DataLayout.BytesPerRow
 	if rowPitch == 0 {
-		rowPitch = w * bpp
+		rowPitch = (w + bw - 1) / bw * bpb
 	}
-	rowsAvail := uint32(len(op.Data)) / max(rowPitch, 1)
-	rows := min(rowsAvail, mipH-min(op.TextureDst.OriginY, mipH))
+	blockRowsAvail := uint32(len(op.Data)) / max(rowPitch, 1)
+	rows := min(blockRowsAvail*bh, mipH-min(op.TextureDst.OriginY, mipH))
 	slices := uint32(1)
 	if tex.dimension == driver.GPUDim3D {
 		rowsPerImg := op.DataLayout.RowsPerImage
 		if rowsPerImg == 0 {
-			rowsPerImg = mipH
+			rowsPerImg = (mipH + bh - 1) / bh
 		}
 		if rowsPerImg > 0 && rowPitch > 0 {
 			slices = max(uint32(len(op.Data))/max(rowsPerImg*rowPitch, 1), 1)
@@ -305,8 +363,8 @@ func (h *Headless) writeTexture(fc *frameCtx, op *driver.GPUResourceOp) {
 	h.transitionImage(cmd, tex, vkImageLayoutTransferDstOptimal)
 	region := vkBufferImageCopy{
 		bufferOffset:      off,
-		bufferRowLength:   rowPitch / bpp,
-		bufferImageHeight: op.DataLayout.RowsPerImage,
+		bufferRowLength:   rowPitch / bpb * bw,
+		bufferImageHeight: op.DataLayout.RowsPerImage * bh,
 		imageSubresource: vkImageSubresourceLayers{
 			aspectMask:     vkImageAspectColorBit,
 			mipLevel:       op.TextureDst.MipLevel,
@@ -329,8 +387,9 @@ func (h *Headless) copyBufferToTexture(fc *frameCtx, cp *driver.GPUCopyOp) {
 		h.fail(driver.GPUErrorInvalidDescriptor, "CopyBufferToTexture: missing resource src=%d dst=%d", cp.SrcID, cp.DstID)
 		return
 	}
-	bpp := dst.format.BytesPerPixel()
-	if bpp == 0 {
+	bw, bh := dst.format.BlockSize()
+	bpb := dst.format.BytesPerBlock()
+	if bw == 0 || bh == 0 || bpb == 0 {
 		return
 	}
 	cmd, err := fc.ensureCmd()
@@ -339,11 +398,11 @@ func (h *Headless) copyBufferToTexture(fc *frameCtx, cp *driver.GPUCopyOp) {
 		return
 	}
 	h.transitionImage(cmd, dst, vkImageLayoutTransferDstOptimal)
-	rowLen := cp.SrcLayout.BytesPerRow / bpp
+	// The buffer's row pitch and RowsPerImage count blocks; Vulkan takes both in texels.
 	region := vkBufferImageCopy{
 		bufferOffset:      cp.SrcLayout.Offset,
-		bufferRowLength:   rowLen,
-		bufferImageHeight: cp.SrcLayout.RowsPerImage,
+		bufferRowLength:   cp.SrcLayout.BytesPerRow / bpb * bw,
+		bufferImageHeight: cp.SrcLayout.RowsPerImage * bh,
 		imageSubresource: vkImageSubresourceLayers{
 			aspectMask:     vkImageAspectColorBit,
 			mipLevel:       cp.DstTex.MipLevel,

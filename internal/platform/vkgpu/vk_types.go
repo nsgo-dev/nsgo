@@ -183,6 +183,26 @@ const (
 	vkFormatR16G16B16A16Sfloat     = 97
 	vkFormatB10G11R11UfloatPack32  = 122
 
+	// Block-compressed formats.
+	vkFormatBC1RGBAUnormBlock      = 133
+	vkFormatBC1RGBASrgbBlock       = 134
+	vkFormatBC3UnormBlock          = 137
+	vkFormatBC3SrgbBlock           = 138
+	vkFormatBC6HUfloatBlock        = 143
+	vkFormatBC6HSfloatBlock        = 144
+	vkFormatBC7UnormBlock          = 145
+	vkFormatBC7SrgbBlock           = 146
+	vkFormatETC2R8G8B8UnormBlock   = 147
+	vkFormatETC2R8G8B8SrgbBlock    = 148
+	vkFormatETC2R8G8B8A8UnormBlock = 151
+	vkFormatETC2R8G8B8A8SrgbBlock  = 152
+	vkFormatASTC4x4UnormBlock      = 157
+	vkFormatASTC4x4SrgbBlock       = 158
+
+	vkFormatFeatureSampledImageBit = 0x00000001
+	vkFormatFeatureTransferSrcBit  = 0x00004000
+	vkFormatFeatureTransferDstBit  = 0x00008000
+
 	vkFormatFeatureAccelVertexBufferBitKHR = 0x20000000
 
 	// Image / sampler constants.
@@ -391,6 +411,13 @@ type vkPhysicalDeviceProperties2 struct {
 type vkPhysicalDeviceFeatures struct {
 	flags [55]uint32
 }
+
+// Indices of VkPhysicalDeviceFeatures members in vkPhysicalDeviceFeatures.flags.
+const (
+	vkFeatureTextureCompressionETC2    = 20
+	vkFeatureTextureCompressionASTCLDR = 21
+	vkFeatureTextureCompressionBC      = 22
+)
 
 type vkPhysicalDeviceFeatures2 struct {
 	sType    uint32

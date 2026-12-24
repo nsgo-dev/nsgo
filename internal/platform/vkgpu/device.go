@@ -104,6 +104,8 @@ type Headless struct {
 	accelProps        vkPhysicalDeviceAccelPropsKHR
 	hasRayQuery       bool
 	accelFloat2Format bool
+	// compression holds the TextureCompressionBC, ETC2 and ASTC flags and the compressed formats the device samples and copies (compressedFormatSupport).
+	compression driver.GPUFeatures
 
 	cmdPool  uint64
 	cmdFree  []*cmdSlot
@@ -226,6 +228,7 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.
 	enumDevs := instProc("vkEnumeratePhysicalDevices")
 	getProps := instProc("vkGetPhysicalDeviceProperties")
 	getProps2 := instProc("vkGetPhysicalDeviceProperties2")
+	getFeats := instProc("vkGetPhysicalDeviceFeatures")
 	getFeats2 := instProc("vkGetPhysicalDeviceFeatures2")
 	getQueueProps := instProc("vkGetPhysicalDeviceQueueFamilyProperties")
 	enumDevExts := instProc("vkEnumerateDeviceExtensionProperties")
@@ -390,6 +393,23 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.
 		accelFloat2 = fp.bufferFeatures&vkFormatFeatureAccelVertexBufferBitKHR != 0
 	}
 
+	// Enable the texture compression features the device has, which its compressed formats need.
+	var supportedFeats, enabledFeats vkPhysicalDeviceFeatures
+	if getFeats != 0 {
+		vkCall(getFeats, best.pd, uintptr(unsafe.Pointer(&supportedFeats)))
+	}
+	for _, i := range []int{vkFeatureTextureCompressionBC, vkFeatureTextureCompressionETC2, vkFeatureTextureCompressionASTCLDR} {
+		enabledFeats.flags[i] = supportedFeats.flags[i]
+	}
+	compression := compressedFormatSupport(enabledFeats, func(format uint32) uint32 {
+		if getFormatProps == 0 {
+			return 0
+		}
+		var fp vkFormatProperties
+		vkCall(getFormatProps, best.pd, uintptr(format), uintptr(unsafe.Pointer(&fp)))
+		return fp.optimalTilingFeatures
+	})
+
 	// Create logical device.
 	prio := float32(1.0)
 	qci := vkDeviceQueueCreateInfo{
@@ -435,6 +455,7 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.
 		pNext:                pNext,
 		queueCreateInfoCount: 1,
 		pQueueCreateInfos:    uintptr(unsafe.Pointer(&qci)),
+		pEnabledFeatures:     uintptr(unsafe.Pointer(&enabledFeats)),
 	}
 	if len(extNames) > 0 {
 		dci.enabledExtensionCount = uint32(len(extNames))
@@ -447,6 +468,7 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.
 	runtime.KeepAlive(&bdaFeats)
 	runtime.KeepAlive(&asFeats)
 	runtime.KeepAlive(&rqFeats)
+	runtime.KeepAlive(&enabledFeats)
 	runtime.KeepAlive(extNames)
 	runtime.KeepAlive(&dci)
 	if r != vkSuccess || dev == 0 {
@@ -471,6 +493,7 @@ func NewHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driver.
 		accelProps:        best.accelProps,
 		hasRayQuery:       best.hasRayQuery,
 		accelFloat2Format: accelFloat2,
+		compression:       compression,
 		width:             width,
 		height:            height,
 		surfaceRGBA:       make([]byte, width*height*4),
@@ -682,14 +705,18 @@ func (h *Headless) buildReadyEvent(cfg driver.GPUViewConfig) *driver.GPUEvent {
 	}
 
 	feat := driver.GPUFeatures{
-		ComputeOnly:      true,
-		StorageBuffers:   true,
-		StorageTextures:  true,
-		Compute:          true,
-		ExtendedFormats:  true,
-		Texture3D:        true,
-		RayQuery:         h.hasRayQuery,
-		RayQueryHardware: h.hasRayQuery,
+		ComputeOnly:            true,
+		StorageBuffers:         true,
+		StorageTextures:        true,
+		Compute:                true,
+		ExtendedFormats:        true,
+		Texture3D:              true,
+		RayQuery:               h.hasRayQuery,
+		RayQueryHardware:       h.hasRayQuery,
+		TextureCompressionBC:   h.compression.TextureCompressionBC,
+		TextureCompressionETC2: h.compression.TextureCompressionETC2,
+		TextureCompressionASTC: h.compression.TextureCompressionASTC,
+		CompressedFormats:      h.compression.CompressedFormats,
 	}
 
 	return &driver.GPUEvent{
