@@ -199,6 +199,14 @@ func (l *grownTextLayout) drawBackgrounds(p *painter, x, y float32, tint *driver
 	}
 }
 
+func (l *grownTextLayout) drawClippedBackground(p *painter, x, y float32, brush *comObject) {
+	for _, pc := range l.pieces {
+		if pc.layout != nil {
+			pc.layout.drawClippedBackground(p, x, y+pc.yOffset, brush)
+		}
+	}
+}
+
 func (l *grownTextLayout) draw(p *painter, x, y float32) {
 	for _, pc := range l.pieces {
 		if pc.layout != nil {
