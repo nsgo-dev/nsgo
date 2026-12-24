@@ -13,7 +13,7 @@ The prototype and repository audit establish four decisive reasons:
 3. **Every alternative is equal or worse on static hot-path cost.** Steady-state reactive updates allocate `0 B/op, 0 allocs/op` under all approaches (governed by `core.Scope.renderEffect`), while `Prop[T]` incurs **4.0× allocations** on static `[]Node` construction (`401` vs `101 allocs/op`) and **7.4× slower / 300× more allocs** on static bind/mount because Go heap-boxes `string` and `1,408 B` `Style` values into interfaces. `Value[T]` saves **0 bytes** (`1,536 B` vs `1,536 B`) because Go still stores both `T` and `func() T` inline. Functional options double static construction allocations (`201` vs `101 allocs/op`) and bytes (`360 KB` vs `181 KB`), and value-receiver builders copy the `1,720 B` `Text` struct per chained method call.
 4. **No alternative improves fine-grained reactivity.** All four designs bind one `renderEffect` per reactive prop; updating `Content` never re-runs `Style` or the parent component's `Render`.
 
-Instead of a breaking API migration across 170 structs, NSGo keeps `X` / `XFunc`, splits permanently non-reactive fields out of `textFuncExceptions`, and burns down the remaining component text exceptions tracked in `internal/moduletest/api_test.go` and [the roadmap](../roadmap.md#keyboard-popups-and-screen-readers) (following [#1861](https://github.com/nsgo-dev/nsgo/issues/1861), [#4163](https://github.com/nsgo-dev/nsgo/issues/4163), and [#4188](https://github.com/nsgo-dev/nsgo/issues/4188)).
+Instead of a breaking API migration across 170 structs, NSGo keeps `X` / `XFunc`, splits permanently non-reactive fields out of `textFuncExceptions`, and burns down the remaining component text exceptions tracked in `internal/moduletest/api_test.go` and [#5749](https://github.com/nsgo-dev/nsgo/issues/5749) (following [#1861](https://github.com/nsgo-dev/nsgo/issues/1861), [#4163](https://github.com/nsgo-dev/nsgo/issues/4163), and [#4188](https://github.com/nsgo-dev/nsgo/issues/4188)).
 
 ## Repository audit
 
@@ -149,7 +149,7 @@ Generating `XFunc` setters, builders, or wrapper structs for 170 exported types 
 
 ## Audit and burn-down plan for `textFuncExceptions`
 
-Auditing the entries previously listed in `textFuncExceptions` (`internal/moduletest/api_test.go`) isolated permanently non-reactive fields in `textPropNonReactive` (`48` entries) so `textFuncExceptions` tracks only genuine burn-down debt (`122` entries remaining after [#1861](https://github.com/nsgo-dev/nsgo/issues/1861), [#4163](https://github.com/nsgo-dev/nsgo/issues/4163), and [#4188](https://github.com/nsgo-dev/nsgo/issues/4188), tracked in [the roadmap](../roadmap.md#keyboard-popups-and-screen-readers)):
+Auditing the entries previously listed in `textFuncExceptions` (`internal/moduletest/api_test.go`) isolated permanently non-reactive fields in `textPropNonReactive` (`48` entries) so `textFuncExceptions` tracks only genuine burn-down debt (`122` entries remaining after [#1861](https://github.com/nsgo-dev/nsgo/issues/1861), [#4163](https://github.com/nsgo-dev/nsgo/issues/4163), and [#4188](https://github.com/nsgo-dev/nsgo/issues/4188), tracked in [#5749](https://github.com/nsgo-dev/nsgo/issues/5749)):
 
 ### Permanent exclusions (`textPropNonReactive`, 48 entries)
 
