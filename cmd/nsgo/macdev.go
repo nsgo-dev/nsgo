@@ -161,7 +161,7 @@ func (b *macDevBundle) build(ctx context.Context, p *project, dir, arch string) 
 	}
 	_, skippedProfile, skippedAdHoc := p.macEntitlements("-")
 	warnSkippedMacEntitlements(ctx, skippedProfile, skippedAdHoc)
-	if len(p.Widgets) > 0 {
+	if len(p.WidgetsOn("macos")) > 0 {
 		// The app starts from its binary, which registers no extension
 		// with the system: register its widgets.
 		if err := run(ctx, "pluginkit", "-a", macWidgetsAppex(builtApp)); err != nil {

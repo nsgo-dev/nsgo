@@ -17,6 +17,7 @@ widgets:
     name: Counter                 # システムのウィジェットギャラリーに表示される名前
     description: Shows the count.
     families: [small, medium, circular]  # large、extra_large、rectangular、inline も指定可能
+    # platforms: [ios, android]   # この種類を含めるプラットフォーム（ios、macos、android）。省略時はすべて
 # apple: { app_group: group.dev.example.hello }  # 共有 App Group（デフォルトは group.<id>）
 ```
 

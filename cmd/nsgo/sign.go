@@ -135,7 +135,7 @@ func signMacApp(ctx context.Context, p *project, app string) error {
 			return err
 		}
 	}
-	if appex := macWidgetsAppex(app); len(p.Widgets) > 0 {
+	if appex := macWidgetsAppex(app); len(p.WidgetsOn("macos")) > 0 {
 		if err := signMacWidgets(ctx, p, appex, p.Sign.Identity); err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func writeUnsignedMacEntitlements(p *project, app string, ents map[string]any) e
 	} else if err := os.Remove(appEntsPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if len(p.Widgets) > 0 {
+	if len(p.WidgetsOn("macos")) > 0 {
 		widgetEnts := p.macWidgetsEntitlements()
 		if err := os.WriteFile(filepath.Join(dir, p.ID+".widgets.entitlements"), encodePlist(widgetEnts), 0o644); err != nil {
 			return err

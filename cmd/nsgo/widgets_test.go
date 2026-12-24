@@ -463,3 +463,40 @@ func TestAndroidAARWidgets(t *testing.T) {
 		t.Errorf("an AAR with an older runtime carries widgets:\n%s", m)
 	}
 }
+
+// TestWidgetPlatforms holds each platform's packages to the kinds that name it.
+func TestWidgetPlatforms(t *testing.T) {
+	p := &project{ID: "dev.example.app", Widgets: []widgetKind{{Kind: "phone", Platforms: []string{"ios", "android"}}, {Kind: "desk", Platforms: []string{"macos"}}, {Kind: "all"}}}
+	for _, tc := range []struct {
+		ios       bool
+		has, lack string
+	}{{true, `"phone"`, `"desk"`}, {false, `"desk"`, `"phone"`}} {
+		src, err := kindsSwift(p, tc.ios)
+		if err != nil || !strings.Contains(src, tc.has) || strings.Contains(src, tc.lack) || !strings.Contains(src, `"all"`) {
+			t.Errorf("ios=%v: Kinds.swift lacks %s or has %s: %v\n%s", tc.ios, tc.has, tc.lack, err, src)
+		}
+	}
+	android, err := p.androidWidgets()
+	if err != nil || len(android) != 2 || android[0].Kind != "phone" || android[1].Kind != "all" {
+		t.Errorf("Android widgets = %+v, %v", android, err)
+	}
+
+	p.Widgets = p.Widgets[:1]
+	app := t.TempDir()
+	if err := addMacWidgets(t.Context(), p, app, "arm64"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := os.ReadDir(app); err != nil || len(entries) != 0 {
+		t.Errorf("a phone's widget added %v to the macOS app: %v", entries, err)
+	}
+	if got := p.widgetPlist(false); got != "" {
+		t.Errorf("macOS Info.plist has %s", got)
+	}
+	if !p.iosExtension() || !strings.Contains(p.widgetPlist(true), widgetGroupKey) {
+		t.Error("the iOS app has no widget extension")
+	}
+	p.Widgets[0].Platforms = []string{"android"}
+	if p.iosExtension() {
+		t.Error("the iOS app has an extension for Android's widget")
+	}
+}

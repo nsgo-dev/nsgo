@@ -477,7 +477,7 @@ func (p *project) appleSigningSpecs(targets []string, cacheDir string) []applePr
 				profileKey:  "macos_profile",
 				cachePath:   cachedAppleProfilePath(cacheDir, "macos", p.ID),
 			}
-			if len(p.Widgets) > 0 || p.Apple.AppGroup != "" {
+			if len(p.WidgetsOn("macos")) > 0 || p.Apple.AppGroup != "" {
 				addCap(&main.capabilities, "APP_GROUPS")
 				main.requireAppGroup = p.appGroup()
 			}
@@ -514,7 +514,7 @@ func (p *project) appleSigningSpecs(targets []string, cacheDir string) []applePr
 			}
 			specs = append(specs, main)
 
-			if len(p.Widgets) > 0 {
+			if len(p.WidgetsOn("macos")) > 0 {
 				id := p.ID + ".widgets"
 				s := appleProfileSpec{
 					target:          "macos",

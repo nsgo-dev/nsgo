@@ -31,7 +31,7 @@ func (p *project) sandboxEntitlements() map[string]any {
 		ents["com.apple.security.device.bluetooth"] = true
 	}
 	maps.Copy(ents, p.MacOS.Entitlements)
-	if len(p.Widgets) > 0 {
+	if len(p.WidgetsOn("macos")) > 0 {
 		groups, _ := ents["com.apple.security.application-groups"].([]any)
 		groups = slices.Clone(groups)
 		if !slices.Contains(groups, any(p.appGroup())) {
@@ -76,7 +76,7 @@ func buildMacStorePackage(ctx context.Context, p *project, app, dir, arch string
 // signMacStoreApp applies sandbox and profile signatures even when an app build omits its installer. It returns the team for installer signing.
 func signMacStoreApp(ctx context.Context, p *project, app string) (string, error) {
 	p = p.withCachedAppleProfiles("macos")
-	if len(p.Widgets) > 0 && (p.Sign.MacOSProfile == "" || p.Sign.WidgetsProfile == "") {
+	if len(p.WidgetsOn("macos")) > 0 && (p.Sign.MacOSProfile == "" || p.Sign.WidgetsProfile == "") {
 		return "", fmt.Errorf("sandboxed widgets need sign.macos_profile and sign.widgets_profile granting app group %s", p.appGroup())
 	}
 	for _, ext := range p.quickLookExtensions() {
@@ -121,7 +121,7 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 			return "", fmt.Errorf("the provisioning profile is for %s, not %s", appID, p.ID)
 		}
 		groups, _ := granted["com.apple.security.application-groups"].([]any)
-		if len(p.Widgets) > 0 && !slices.Contains(groups, any(p.appGroup())) {
+		if len(p.WidgetsOn("macos")) > 0 && !slices.Contains(groups, any(p.appGroup())) {
 			return "", fmt.Errorf("the provisioning profile does not grant widget app group %s", p.appGroup())
 		}
 		team, _ = granted["com.apple.developer.team-identifier"].(string)
@@ -149,7 +149,7 @@ func signMacStoreApp(ctx context.Context, p *project, app string) (string, error
 		if identity, err = profileIdentity(ctx, profile); err != nil {
 			return "", err
 		}
-		if len(p.Widgets) > 0 {
+		if len(p.WidgetsOn("macos")) > 0 {
 			if err := signMacStoreWidgets(ctx, p, app, team); err != nil {
 				return "", err
 			}

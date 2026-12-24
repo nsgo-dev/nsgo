@@ -1149,15 +1149,17 @@ func (c *Config) validateIOSShareTypes() error {
 
 func (c *Config) validateWidgets() error {
 	// A WidgetBundle holds ten widgets: Live Activities take one, and the kinds with parameters one more together, as their configurable forms of iOS 17 and macOS 14 share a block of their own.
-	limit := maxWidgets
-	if c.LiveActivities.Enabled {
-		limit--
-	}
-	if slices.ContainsFunc(c.Widgets, func(w WidgetKind) bool { return len(w.Parameters) > 0 }) {
-		limit--
-	}
-	if len(c.Widgets) > limit {
-		return fmt.Errorf("widgets lists %d kinds, more than the %d a widget extension holds", len(c.Widgets), limit)
+	for _, platform := range []string{"ios", "macos"} {
+		kinds, limit := c.WidgetsOn(platform), maxWidgets
+		if platform == "ios" && c.LiveActivities.Enabled {
+			limit--
+		}
+		if slices.ContainsFunc(kinds, func(w WidgetKind) bool { return len(w.Parameters) > 0 }) {
+			limit--
+		}
+		if len(kinds) > limit {
+			return fmt.Errorf("widgets lists %d kinds for %s, more than the %d a widget extension holds", len(kinds), platform, limit)
+		}
 	}
 	seen := map[string]bool{}
 	for i, w := range c.Widgets {
@@ -1171,6 +1173,17 @@ func (c *Config) validateWidgets() error {
 		for _, f := range w.Families {
 			if !slices.Contains(widgetFamilies, f) {
 				return fmt.Errorf("widgets[%d].families: %q is none of %s", i, f, strings.Join(widgetFamilies, ", "))
+			}
+		}
+		if w.Platforms != nil && len(w.Platforms) == 0 {
+			return fmt.Errorf("widgets[%d].platforms: list at least one of %s, or omit it for all", i, strings.Join(WidgetPlatforms, ", "))
+		}
+		for j, platform := range w.Platforms {
+			if !slices.Contains(WidgetPlatforms, platform) {
+				return fmt.Errorf("widgets[%d].platforms: %q is not one of %s", i, platform, strings.Join(WidgetPlatforms, ", "))
+			}
+			if slices.Contains(w.Platforms[:j], platform) {
+				return fmt.Errorf("widgets[%d].platforms: %q is listed twice", i, platform)
 			}
 		}
 		params := map[string]bool{}

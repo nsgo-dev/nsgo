@@ -1816,7 +1816,7 @@ func planApplePortalDesired(p *project) (applePortalDesired, error) {
 		}
 	}
 
-	if len(p.Widgets) > 0 || p.LiveActivities.Enabled {
+	if p.iosExtension() || len(p.WidgetsOn("macos")) > 0 {
 		addGroupBundle(p.ID)
 		addGroupBundle(p.ID + ".widgets")
 	}

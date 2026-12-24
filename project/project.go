@@ -120,8 +120,7 @@ type Config struct {
 	// Commands are command-line programs the app's desktop packages ship beside
 	// its executable.
 	Commands []Command `yaml:"commands"`
-	// Widgets are the kinds of the app's widgets, which nsgo build puts into its
-	// macOS and iOS packages as a widget extension.
+	// Widgets are the kinds of the app's widgets, which nsgo build puts into its macOS and iOS packages as a widget extension and into its Android ones as App Widgets.
 	Widgets []WidgetKind `yaml:"widgets"`
 	// LiveActivities turns on the app's Live Activities, which the iOS widget
 	// extension draws and Android shows as notifications.
@@ -630,8 +629,32 @@ type WidgetKind struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description"`
 	Families    []string `yaml:"families"`
+	// Platforms are the platforms whose packages have the kind, of WidgetPlatforms: all of them by default.
+	Platforms []string `yaml:"platforms"`
 	// Parameters are what the user picks for each widget of the kind as they add or edit it, from the options the app sets with widget.SetOptions.
 	Parameters []WidgetParameter `yaml:"parameters"`
+}
+
+// WidgetPlatforms are the platforms whose packages have widgets.
+var WidgetPlatforms = []string{"ios", "macos", "android"}
+
+// On reports whether platform's packages have w: platform is one of WidgetPlatforms.
+func (w WidgetKind) On(platform string) bool {
+	if len(w.Platforms) == 0 {
+		return slices.Contains(WidgetPlatforms, platform)
+	}
+	return slices.Contains(w.Platforms, platform)
+}
+
+// WidgetsOn returns the kinds of widgets platform's packages have, platform being one of WidgetPlatforms.
+func (c *Config) WidgetsOn(platform string) []WidgetKind {
+	var on []WidgetKind
+	for _, w := range c.Widgets {
+		if w.On(platform) {
+			on = append(on, w)
+		}
+	}
+	return on
 }
 
 // WidgetParameter is a choice the user makes for each widget of a kind, such as the account it shows.

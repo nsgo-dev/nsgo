@@ -17,6 +17,7 @@ widgets:
     name: Counter                 # shown in the system's gallery of widgets
     description: Shows the count.
     families: [small, medium, circular]  # also large, extra_large, rectangular and inline
+    # platforms: [ios, android]   # the platforms that have the kind, of ios, macos and android; all by default
 # apple: { app_group: group.dev.example.hello }  # the shared App Group, group.<id> by default
 ```
 

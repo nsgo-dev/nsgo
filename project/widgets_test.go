@@ -43,6 +43,13 @@ func TestLoadWidgetParameters(t *testing.T) {
 		{"ten kinds with parameters", widgetsYAML(10, true, false), "more than the 9"},
 		{"eight kinds with parameters and Live Activities", widgetsYAML(8, true, true), ""},
 		{"nine kinds with parameters and Live Activities", widgetsYAML(9, true, true), "more than the 8"},
+		{"platforms", "name: App\nid: dev.example.app\nwidgets:\n  - kind: a\n    platforms: [ios, android]\n", ""},
+		{"no platform", "name: App\nid: dev.example.app\nwidgets:\n  - kind: a\n    platforms: []\n", "list at least one of ios, macos, android"},
+		{"unknown platform", "name: App\nid: dev.example.app\nwidgets:\n  - kind: a\n    platforms: [web]\n", `"web" is not one of`},
+		{"repeated platform", "name: App\nid: dev.example.app\nwidgets:\n  - kind: a\n    platforms: [ios, ios]\n", `"ios" is listed twice`},
+		// Each platform's extension holds ten, and Android has no such bound.
+		{"eleven kinds on Android", strings.ReplaceAll(widgetsYAML(11, false, true), "\n  - kind: ", "\n  - platforms: [android]\n    kind: "), ""},
+		{"ten kinds on macOS with Live Activities", strings.ReplaceAll(widgetsYAML(10, false, true), "\n  - kind: ", "\n  - platforms: [macos]\n    kind: "), ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

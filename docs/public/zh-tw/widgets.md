@@ -17,6 +17,7 @@ widgets:
     name: Counter                 # 顯示在系統的小元件庫中
     description: Shows the count.
     families: [small, medium, circular]  # 另有 large、extra_large、rectangular 和 inline
+    # platforms: [ios, android]   # 包含此種類的平台，可選 ios、macos 和 android；預設全部
 # apple: { app_group: group.dev.example.hello }  # 共享 App Group，預設為 group.<id>
 ```
 
