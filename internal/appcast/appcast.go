@@ -53,9 +53,19 @@ func PubDate(date string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// stripBuildMetadata removes SemVer 2.0.0 §10 build metadata ("+...") so it
+// does not affect version precedence while keeping pre-release identifiers.
+func stripBuildMetadata(v string) string {
+	if i := strings.IndexByte(v, '+'); i > 0 {
+		return v[:i]
+	}
+	return v
+}
+
 // Compare orders versions a and b: -1, 0 or 1.
+// SemVer build metadata ("+...") is ignored per SemVer 2.0.0 §10.
 func Compare(a, b string) int {
-	ra, rb := runs(a), runs(b)
+	ra, rb := runs(stripBuildMetadata(a)), runs(stripBuildMetadata(b))
 	for i := 0; i < len(ra) && i < len(rb); i++ {
 		x, y := ra[i], rb[i]
 		if x.kind == y.kind {

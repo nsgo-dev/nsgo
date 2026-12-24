@@ -42,7 +42,7 @@ func parseFeedInput(arg string) (feedInput, error) {
 	}
 	in := feedInput{path: arg[:i], url: arg[i+1:]}
 	u, err := url.Parse(in.url)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
 		return in, fmt.Errorf("%s: give the https URL the manifest is served at, such as https://github.com/OWNER/REPO/releases/download/v1.3.0-beta.1/%s", arg, updatemanifest.FileName)
 	}
 	return in, nil
@@ -202,8 +202,18 @@ func feedReleases(f *updatemanifest.File, path, base, from, dir string, trusted 
 	// place checks the file a manifest lists by ref, if it is there, against size and sum, and gives the ref the feed lists it by.
 	place := func(what, ref string, size int64, sum string) (string, error) {
 		file, err := localPackage(from, ref)
-		if err != nil || file == "" {
-			return ref, err
+		if err != nil {
+			return "", err
+		}
+		if file == "" {
+			if strings.HasPrefix(ref, "/") && baseURL != nil {
+				u, err := updatemanifest.Package{URL: ref}.Resolve(baseURL)
+				if err != nil {
+					return "", err
+				}
+				return u.String(), nil
+			}
+			return ref, nil
 		}
 		if _, err := os.Stat(file); err == nil {
 			got, err := manifestPackage(file, ref, "")

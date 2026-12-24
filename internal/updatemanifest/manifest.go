@@ -97,7 +97,7 @@ type Release struct {
 
 // Package is an update package of a target.
 type Package struct {
-	// URL is where it downloads from: a path relative to the manifest, so that a mirror serving the release's directory serves it all, or an absolute https URL.
+	// URL is where it downloads from: a path relative to the manifest, an origin-absolute path ("/releases/..."), or an absolute https URL, any of which may carry a query string.
 	URL string
 	// Size is its length in bytes and SHA256 its digest in lowercase hex.
 	Size   int64
@@ -451,16 +451,40 @@ func httpsURL(s string) bool {
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
 }
 
-// validURL reports whether s is an https URL, or a relative path within the manifest's directory: no scheme, host, query, fragment, leading slash, backslash, or "." or ".." segment.
-func validURL(s string) bool {
-	if strings.HasPrefix(s, "https:") {
-		return httpsURL(s)
-	}
-	u, err := url.Parse(s)
-	if err != nil || s == "" || u.Scheme != "" || u.Host != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(s, "\\?#") || strings.HasPrefix(u.Path, "/") {
+// hasScheme reports whether s starts with an RFC 3986 scheme before "://", so a relative URL carrying "://" in its query (such as "app.tar?from=https://mirror.example/a") is not treated as absolute.
+func hasScheme(s string) bool {
+	scheme, _, ok := strings.Cut(s, "://")
+	if !ok || scheme == "" || !alpha(scheme[0]) {
 		return false
 	}
-	for seg := range strings.SplitSeq(u.Path, "/") {
+	return runs(scheme, func(c byte) bool { return alnum(c) || c == '+' || c == '-' || c == '.' })
+}
+
+// validURL reports whether s is an https URL, an origin-absolute path ("/path"), or a relative path, any of which may carry a query string. It rejects non-https schemes, protocol-relative URLs ("//host/..."), fragments, backslashes, whitespace, and "." or ".." path segments.
+func validURL(s string) bool {
+	if s == "" || strings.ContainsAny(s, " \t\r\n#") {
+		return false
+	}
+	if hasScheme(s) {
+		u, err := url.Parse(s)
+		return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Fragment == "" && !strings.Contains(u.Path, "\\")
+	}
+	if strings.HasPrefix(s, "//") {
+		return false
+	}
+	pathPart, _, _ := strings.Cut(s, "?")
+	if strings.Contains(pathPart, "\\") {
+		return false
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	p := strings.TrimPrefix(u.Path, "/")
+	if p == "" || strings.Contains(u.Path, "\\") {
+		return false
+	}
+	for seg := range strings.SplitSeq(p, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return false
 		}
@@ -470,6 +494,12 @@ func validURL(s string) bool {
 
 // Resolve is pkg's URL against base, the manifest's own.
 func (pkg Package) Resolve(base *url.URL) (*url.URL, error) {
+	if base == nil {
+		return nil, errors.New("updatemanifest: missing base URL")
+	}
+	if !validURL(pkg.URL) {
+		return nil, fmt.Errorf("updatemanifest: invalid URL %q", pkg.URL)
+	}
 	ref, err := url.Parse(pkg.URL)
 	if err != nil {
 		return nil, err

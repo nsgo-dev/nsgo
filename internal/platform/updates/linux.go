@@ -39,7 +39,7 @@ var renameFile = os.Rename
 // LinuxPackageFormat classifies a package file path or download URL by suffix.
 func LinuxPackageFormat(nameOrURL string) LinuxPackageKind {
 	var name string
-	if u, err := url.Parse(nameOrURL); err == nil && u.Scheme != "" {
+	if u, err := url.Parse(nameOrURL); err == nil && (u.Scheme != "" || u.RawQuery != "" || u.Fragment != "") {
 		name = path.Base(u.Path)
 	} else {
 		name = filepath.Base(nameOrURL)

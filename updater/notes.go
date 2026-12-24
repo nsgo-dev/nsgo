@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -51,24 +52,35 @@ func releasesOf(cx *core.Scope, rs []core.UpdateRelease) []Release {
 	return out
 }
 
-// notesIn picks of a release's notes, the default first, those that suit lang best, as zh-Hant suits zh-TW, else the default ones, else the first, for a feed that has no default.
+// notesIn picks of a release's notes those matching lang by falling back one
+// BCP 47 subtag at a time (e.g. zh-Hant-TW → zh-Hant → zh, normalizing _ as -
+// and comparing without ASCII case), else the default notes (Language == ""),
+// else the first entry for a feed that has no default.
 func notesIn(all []core.UpdateNotes, lang string) Notes {
 	if len(all) == 0 {
 		return Notes{}
 	}
-	tags := make([]string, 0, len(all)+1)
-	tags = append(tags, "")
-	for _, n := range all {
-		if n.Language != "" {
-			tags = append(tags, n.Language)
-		}
-	}
-	pick := 0
-	if len(tags) > 1 {
-		// A catalog whose source language is "", which no locale suits, answers "" when none of the tags does.
-		match := i18n.NewCatalog("", tags[1:]...).Match(lang)
+	pick := -1
+	for tag := normalizeLangTag(lang); tag != ""; {
 		for i, n := range all {
-			if n.Language == match {
+			if n.Language != "" && strings.EqualFold(normalizeLangTag(n.Language), tag) {
+				pick = i
+				break
+			}
+		}
+		if pick >= 0 {
+			break
+		}
+		i := strings.LastIndexByte(tag, '-')
+		if i < 0 {
+			break
+		}
+		tag = tag[:i]
+	}
+	if pick < 0 {
+		pick = 0
+		for i, n := range all {
+			if n.Language == "" {
 				pick = i
 				break
 			}
@@ -80,4 +92,8 @@ func notesIn(all []core.UpdateNotes, lang string) Notes {
 		notes.file = &n
 	}
 	return notes
+}
+
+func normalizeLangTag(tag string) string {
+	return strings.ReplaceAll(strings.TrimSpace(tag), "_", "-")
 }

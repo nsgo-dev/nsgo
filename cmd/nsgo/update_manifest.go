@@ -203,9 +203,9 @@ func relativeRef(dir, path string) (string, error) {
 	return strings.Join(segments, "/"), nil
 }
 
-// localPackage is the file a manifest in dir names by ref, "" for an https URL.
+// localPackage is the file a manifest in dir names by ref, "" for an https URL or an origin-absolute path.
 func localPackage(dir, ref string) (string, error) {
-	if strings.HasPrefix(ref, "https:") {
+	if strings.HasPrefix(ref, "https:") || strings.HasPrefix(ref, "/") {
 		return "", nil
 	}
 	u, err := url.Parse(ref)

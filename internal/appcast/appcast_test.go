@@ -16,3 +16,26 @@ func TestPubDate(t *testing.T) {
 		t.Error("pubDate read yesterday")
 	}
 }
+
+func TestCompareIgnoresBuildMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"1.2.0", "1.2.0+20241231", 0},
+		{"1.2.0+20241231", "1.2.0", 0},
+		{"1.2.0+abc", "1.2.0+def", 0},
+		{"1.2.0+b2", "1.2.0+b10", 0},
+		{"1.2.0+build.1", "1.2.0", 0},
+		{"1.2.0-rc.1+1", "1.2.0-rc.1+2", 0},
+		{"1.2.0-rc.1+a", "1.2.0+a", -1},
+		{"1.2.0+a", "1.2.0-rc.1+a", 1},
+		{"1.2.0-rc.1+z", "1.2.0-rc.2+a", -1},
+		{"1.2.0+a", "1.2.1+a", -1},
+		{"1.2.1+1", "1.2.0+999", 1},
+	} {
+		if got := Compare(tc.a, tc.b); got != tc.want {
+			t.Errorf("Compare(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

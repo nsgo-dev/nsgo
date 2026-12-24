@@ -31,6 +31,14 @@ func TestNewer(t *testing.T) {
 		{"12", "9", true},
 		{"100000000000000000000001", "100000000000000000000000", true},
 		{"007", "7", false},
+		// SemVer 2.0.0 §10: build metadata does not affect precedence.
+		{"1.2.0+20241231", "1.2.0", false},
+		{"1.2.0", "1.2.0+build.1", false},
+		{"1.2.0+b10", "1.2.0+b2", false},
+		{"1.2.0+def", "1.2.0+abc", false},
+		{"1.2.0-rc.1+2", "1.2.0-rc.1+1", false},
+		{"1.2.0+a", "1.2.0-rc.1+a", true},
+		{"1.2.1+a", "1.2.0+z", true},
 	} {
 		if got := Newer(c.a, c.b); got != c.newer {
 			t.Errorf("Newer(%q, %q) = %v, want %v", c.a, c.b, got, c.newer)

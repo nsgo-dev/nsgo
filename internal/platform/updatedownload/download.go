@@ -200,6 +200,11 @@ func download(ctx context.Context, update driver.Update, dir string, progress fu
 	}()
 
 	partBase, partName, metaName := partPaths(dir, update)
+	unlock, err := lockPart(partName)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	keep := []string{partBase}
 	patch, basePath := choosePatch(update)
 	var patchUpdate driver.Update
@@ -545,15 +550,34 @@ func pruneOtherParts(dir string, keepBases ...string) {
 	if err != nil {
 		return
 	}
+	active := map[string]bool{}
 	for _, e := range entries {
 		name := e.Name()
 		if !strings.HasPrefix(name, ".nsgo-update-") {
 			continue
 		}
-		if base, ok := strings.CutSuffix(name, ".part"); ok && slices.Contains(keepBases, base) {
+		if base, ok := strings.CutSuffix(name, ".part.lock"); ok {
+			if slices.Contains(keepBases, base) {
+				continue
+			}
+			if !tryRemoveStaleLock(filepath.Join(dir, name)) {
+				active[base] = true
+			}
+		}
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, ".nsgo-update-") {
 			continue
 		}
-		if base, ok := strings.CutSuffix(name, ".meta"); ok && slices.Contains(keepBases, base) {
+		if base, ok := strings.CutSuffix(name, ".part.lock"); ok {
+			_ = base
+			continue
+		}
+		if base, ok := strings.CutSuffix(name, ".part"); ok && (slices.Contains(keepBases, base) || active[base]) {
+			continue
+		}
+		if base, ok := strings.CutSuffix(name, ".meta"); ok && (slices.Contains(keepBases, base) || active[base]) {
 			continue
 		}
 		if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".meta") || strings.HasSuffix(name, ".tmp") {

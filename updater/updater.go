@@ -478,7 +478,7 @@ func discardCommittedStaged(cx *core.Scope) {
 		if entries, err := os.ReadDir(dir); err == nil {
 			for _, e := range entries {
 				name := e.Name()
-				if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".meta") {
+				if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".meta") || strings.HasSuffix(name, ".part.lock") {
 					continue
 				}
 				if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {

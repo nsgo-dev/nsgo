@@ -141,7 +141,7 @@ var layers = []struct {
 	{"internal/platform/textselect", []string{"internal/driver", "internal/platform/icu"}},
 	{"internal/platform/unixinstance", []string{"internal/driver", "internal/engine"}},
 	{"internal/platform/updates", []string{"internal/appcast", "internal/driver", "internal/platform/imageload"}},
-	{"internal/platform/updatedownload", []string{"internal/driver", "internal/platform/imageload", "internal/updatepatch"}},
+	{"internal/platform/updatedownload", []string{"internal/driver", "internal/filelock", "internal/platform/imageload", "internal/updatepatch"}},
 	// Linux's and Android's reader of the release manifest, a package of its own so other targets link neither the manifest's parser nor its keys.
 	{"internal/platform/updatefeed", []string{"internal/driver", "internal/platform/imageload", "internal/platform/updatedownload", "internal/platform/updates", "internal/updatemanifest", "updater/updatekey"}},
 	{"internal/platform/appimage", nil},

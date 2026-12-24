@@ -29,15 +29,18 @@ func sha256Hex(data []byte) string {
 
 func TestLinuxPackageFormat(t *testing.T) {
 	for in, want := range map[string]LinuxPackageKind{
-		"https://example.com/v1.2/hello-1.2-linux-x64.deb":          LinuxPackageDeb,
-		"https://example.com/v1.2/hello-1.2-linux-x64.deb?sig=1":    LinuxPackageDeb,
-		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.gz":   LinuxPackageArch,
-		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.zst":  LinuxPackageArch,
-		"https://example.com/v1.2/hello-1.2-linux-x64.AppImage":     LinuxPackageAppImage,
-		"/cache/nsgo.updater/hello-1.2-linux-x64.pkg.tar.zst":       LinuxPackageArch,
-		"/cache/nsgo.updater/hello-1.2-linux-x64.AppImage":          LinuxPackageAppImage,
-		"https://example.com/v1.2/hello-1.2-linux-x64.tar.gz":       LinuxPackageNone,
-		"https://example.com/v1.2/hello-1.2-linux-x64.appimage.zip": LinuxPackageNone,
+		"https://example.com/v1.2/hello-1.2-linux-x64.deb":               LinuxPackageDeb,
+		"https://example.com/v1.2/hello-1.2-linux-x64.deb?sig=1":         LinuxPackageDeb,
+		"/dl/hello-1.2-linux-x64.deb?token=abc":                          LinuxPackageDeb,
+		"hello-1.2-linux-x64.AppImage?from=https://mirror.example.com/a": LinuxPackageAppImage,
+		"/dl/hello-1.2-linux-x64.pkg.tar.zst?channel=beta":               LinuxPackageArch,
+		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.gz":        LinuxPackageArch,
+		"https://example.com/v1.2/hello-1.2-linux-x64.pkg.tar.zst":       LinuxPackageArch,
+		"https://example.com/v1.2/hello-1.2-linux-x64.AppImage":          LinuxPackageAppImage,
+		"/cache/nsgo.updater/hello-1.2-linux-x64.pkg.tar.zst":            LinuxPackageArch,
+		"/cache/nsgo.updater/hello-1.2-linux-x64.AppImage":               LinuxPackageAppImage,
+		"https://example.com/v1.2/hello-1.2-linux-x64.tar.gz":            LinuxPackageNone,
+		"https://example.com/v1.2/hello-1.2-linux-x64.appimage.zip":      LinuxPackageNone,
 	} {
 		if got := LinuxPackageFormat(in); got != want {
 			t.Errorf("LinuxPackageFormat(%q) = %v, want %v", in, got, want)

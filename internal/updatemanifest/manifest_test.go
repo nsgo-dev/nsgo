@@ -280,9 +280,13 @@ func TestParseRejects(t *testing.T) {
 		{"size: 3", "size: \"3\""},
 		{"kind: deb", "kind: \"Deb\""},
 		{"url: hello_1.2.0_amd64.deb", "url: ../hello_1.2.0_amd64.deb"},
-		{"url: hello_1.2.0_amd64.deb", "url: \"/hello_1.2.0_amd64.deb\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"//evil.example/hello_1.2.0_amd64.deb\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"/../hello_1.2.0_amd64.deb\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"/\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"?x=1\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"a.deb#frag\""},
+		{"url: hello_1.2.0_amd64.deb", "url: \"/a\\\\b.deb\""},
 		{"url: hello_1.2.0_amd64.deb", "url: \"http://example.com/a.deb\""},
-		{"url: hello_1.2.0_amd64.deb", "url: \"a.deb?x=1\""},
 		{"url: hello_1.2.0_amd64.deb", "url: \"file:///a.deb\""},
 		{"  linux_x64:", "  linux:"},
 		{"0101010101", "0X01010101"},
@@ -319,17 +323,73 @@ func TestKinds(t *testing.T) {
 }
 
 func TestResolve(t *testing.T) {
-	base, _ := url.Parse("https://github.com/example/hello/releases/latest/download/nsgo-update.yaml")
+	base, _ := url.Parse("https://example.com/app/nsgo-update.yaml?x=1")
 	for rel, want := range map[string]string{
-		"hello.dmg":                    "https://github.com/example/hello/releases/latest/download/hello.dmg",
-		"sub/hello%20world.dmg":        "https://github.com/example/hello/releases/latest/download/sub/hello%20world.dmg",
-		"https://mirror.example.com/x": "https://mirror.example.com/x",
+		"hello.dmg":                                 "https://example.com/app/hello.dmg",
+		"sub/hello%20world.dmg":                     "https://example.com/app/sub/hello%20world.dmg",
+		"https://mirror.example.com/x":              "https://mirror.example.com/x",
+		"https://mirror.example.com/x?token=abc":    "https://mirror.example.com/x?token=abc",
+		"/dl/app.tar":                               "https://example.com/dl/app.tar",
+		"/dl/app.tar?token=1&channel=beta":          "https://example.com/dl/app.tar?token=1&channel=beta",
+		"app.tar?from=https://mirror.example.com/a": "https://example.com/app/app.tar?from=https://mirror.example.com/a",
+		"/dl/app.tar?from=https://mirror.example/a": "https://example.com/dl/app.tar?from=https://mirror.example/a",
 	} {
 		got, err := Package{URL: rel}.Resolve(base)
 		if err != nil || got.String() != want {
-			t.Errorf("Resolve(%q) = %v, %v; want %s", rel, got, err, want)
+			t.Errorf("Package.Resolve(%q) = %v, %v; want %s", rel, got, err, want)
+		}
+		gotPatch, err := Patch{URL: rel}.Resolve(base)
+		if err != nil || gotPatch.String() != want {
+			t.Errorf("Patch.Resolve(%q) = %v, %v; want %s", rel, gotPatch, err, want)
+		}
+		gotNotes, err := NotesFile{URL: rel}.Resolve(base)
+		if err != nil || gotNotes.String() != want {
+			t.Errorf("NotesFile.Resolve(%q) = %v, %v; want %s", rel, gotNotes, err, want)
 		}
 	}
+	originOnly, _ := url.Parse("https://example.com")
+	for rel, want := range map[string]string{
+		"/dl/app.tar": "https://example.com/dl/app.tar",
+		"app.tar":     "https://example.com/app.tar",
+	} {
+		got, err := Package{URL: rel}.Resolve(originOnly)
+		if err != nil || got.String() != want {
+			t.Errorf("Resolve(%q against %s) = %v, %v; want %s", rel, originOnly, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "//evil.example/a.tar", "http://evil.example/a.tar", "file:///a.tar", "../a.tar", "/../a.tar", "a.tar#frag"} {
+		if got, err := (Package{URL: bad}).Resolve(base); err == nil {
+			t.Errorf("Resolve(%q) succeeded with %v, want error", bad, got)
+		}
+	}
+}
+
+func TestParseAcceptsAbsolutePathAndQueryURLs(t *testing.T) {
+	m := sampleManifest()
+	r := &m.Releases[0]
+	r.Targets["linux_x64"] = []Package{
+		{
+			URL: "/releases/hello_1.2.0_amd64.deb?token=abc", Size: 3, SHA256: strings.Repeat("01", 32), Kind: Deb,
+			Patches: []Patch{
+				{URL: "hello.patch?from=https://mirror.example.com/a", Size: 2, SHA256: strings.Repeat("03", 32), BaseSize: 5, BaseSHA256: strings.Repeat("04", 32)},
+			},
+		},
+		{URL: "hello.AppImage?channel=beta&v=1", Size: 4, SHA256: strings.Repeat("02", 32), Kind: AppImage},
+	}
+	r.Notes["ja"] = Notes{File: NotesFile{URL: "/notes/1.2.0.ja.md?v=1", Size: 120, SHA256: strings.Repeat("ef", 32)}}
+
+	data, err := m.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	f, err := Parse(data)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if !reflect.DeepEqual(f.Manifest, m) {
+		t.Fatalf("round-trip mismatch:\ngot  %+v\nwant %+v", f.Manifest, m)
+	}
+	sameAsYAML(t, data)
 }
 
 // sampleFeed lists a release of the default stream and a beta, which a feed of both channels does.

@@ -405,3 +405,72 @@ func TestFindFollowsTheRuntimeConfiguration(t *testing.T) {
 		t.Errorf("a bad key found %+v", got)
 	}
 }
+
+func TestFindResolvesAbsolutePathAndQueryManifestURLs(t *testing.T) {
+	key, _ := updatekey.Generate(updatekey.Ed25519)
+	const queryManifestURL = "https://example.com/app/nsgo-update.yaml?channel=beta"
+	rel := updatemanifest.Release{
+		Version: "2.0.0", Build: "2.0.0", Published: published,
+		Page: "https://example.com/releases/2.0.0",
+		Notes: map[string]updatemanifest.Notes{
+			"":        {Text: "- Notes"},
+			"zh-Hans": {File: updatemanifest.NotesFile{URL: "/notes/2.0.0.zh-Hans.md?v=1", Size: 7, SHA256: strings.Repeat("05", 32)}},
+		},
+		Targets: map[string][]updatemanifest.Package{
+			"linux_x64": {{
+				URL: "/dl/hello_2.0.0_amd64.deb?token=abc", Size: 3, SHA256: strings.Repeat("01", 32), Kind: updatemanifest.Deb,
+				Patches: []updatemanifest.Patch{{
+					URL: "hello.patch?from=https://mirror.example.com/a", Size: 2, SHA256: strings.Repeat("06", 32), BaseSize: 6, BaseSHA256: strings.Repeat("07", 32),
+				}},
+			}},
+			"macos_universal": {{
+				URL: "/dl/Hello-2.0.0.dmg?token=mac", Size: 7, SHA256: strings.Repeat("02", 32), Kind: updatemanifest.DMG,
+			}},
+			"windows_x64": {{
+				URL: "Hello-2.0.0-setup.exe?from=https://mirror.example/win", Size: 8, SHA256: strings.Repeat("03", 32), Kind: updatemanifest.Setup,
+			}},
+			"android_arm64": {{
+				URL: "/dl/hello-2.0.0.apk?sig=ok", Size: 9, SHA256: strings.Repeat("04", 32), Kind: updatemanifest.APK,
+			}},
+		},
+	}
+	serve(t, map[string][]byte{queryManifestURL: signed(t, key, rel)})
+
+	c := config(key, "linux_x64")
+	c.Manifest = queryManifestURL
+	c.Build = "1.0.0"
+	c.Origin = driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello"}
+	c.Action = driver.UpdateActionPackage
+	got := Find(context.Background(), c, driver.UpdateRequest{}, Linux(c))
+	if got.Err != "" || got.Download != "https://example.com/dl/hello_2.0.0_amd64.deb?token=abc" {
+		t.Fatalf("Linux Find = %+v", got)
+	}
+	if len(got.Patches) != 1 || got.Patches[0].URL != "https://example.com/app/hello.patch?from=https://mirror.example.com/a" {
+		t.Fatalf("Linux patches = %+v", got.Patches)
+	}
+	if len(got.Releases) != 1 || len(got.Releases[0].Notes) != 2 || got.Releases[0].Notes[1].URL != "https://example.com/notes/2.0.0.zh-Hans.md?v=1" {
+		t.Fatalf("Linux notes = %+v", got.Releases)
+	}
+
+	cMac := c
+	cMac.Target = "macos_universal"
+	cMac.Origin = driver.UpdateOrigin{Kind: driver.UpdateOriginBundle, Path: "/Applications/Hello.app", Writable: true}
+	cMac.Action = driver.UpdateActionReplace
+	if gotMac := Find(context.Background(), cMac, driver.UpdateRequest{}, Mac(cMac)); gotMac.Download != "https://example.com/dl/Hello-2.0.0.dmg?token=mac" {
+		t.Errorf("Mac Find = %+v", gotMac)
+	}
+
+	cWin := c
+	cWin.Target = "windows_x64"
+	cWin.Origin = driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: driver.SetupManager, Writable: true}
+	cWin.Action = driver.UpdateActionPackage
+	if gotWin := Find(context.Background(), cWin, driver.UpdateRequest{}, Windows(cWin)); gotWin.Download != "https://example.com/app/Hello-2.0.0-setup.exe?from=https://mirror.example/win" {
+		t.Errorf("Windows Find = %+v", gotWin)
+	}
+
+	cAnd := c
+	cAnd.Target = "android_arm64"
+	if gotAnd := Find(context.Background(), cAnd, driver.UpdateRequest{}, Android); gotAnd.Download != "https://example.com/dl/hello-2.0.0.apk?sig=ok" {
+		t.Errorf("Android Find = %+v", gotAnd)
+	}
+}

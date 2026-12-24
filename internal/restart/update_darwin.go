@@ -40,7 +40,7 @@ type stagedUpdate struct{ bundle, staged string }
 
 var pending atomic.Pointer[stagedUpdate]
 
-// SetUpdate has the app bundle at bundle replaced with staged, a newer bundle staged beside it on its volume, once this process has exited: Start, as the app restarts, and FinishUpdate, as it quits, start the running executable again as a helper that waits for this process to exit, swaps the two bundles atomically (renamex_np with RENAME_SWAP), removes the old one and, restarting, opens the app through Launch Services. A later call replaces the update.
+// SetUpdate has the app bundle at bundle updated from staged, a newer bundle staged beside it on its volume, once this process has exited: Start, as the app restarts, and FinishUpdate, as it quits, start the running executable again as a helper that waits for this process to exit, swaps the bundle's Contents in place while keeping the .app directory (preserving its inode for the Dock and Launch Services), removes the old Contents with the stage directory and, restarting, opens the app through Launch Services. A later call replaces the update.
 func SetUpdate(bundle, staged string) { pending.Store(&stagedUpdate{bundle, staged}) }
 
 // UpdatePending reports whether SetUpdate staged an update this process has not handed to its helper yet.
@@ -250,10 +250,10 @@ func waitForExit(pid int, wait time.Duration) bool {
 	}
 }
 
-// swapBundles exchanges the folders at a and b atomically, as renamex_np's RENAME_SWAP does on APFS and HFS+, so the app's path never lacks a whole bundle.
+// swapBundles swaps a's top-level entries (typically Contents) into b in place
+// while keeping the outer .app directory (and its inode for pinned Dock tiles
+// and Launch Services), using renamex_np(RENAME_SWAP) on APFS/HFS+ with safe
+// rollback on failure.
 func swapBundles(a, b string) error {
-	if err := unix.RenamexNp(a, b, unix.RENAME_SWAP); err != nil {
-		return fmt.Errorf("swapping %s into %s: %w", a, b, err)
-	}
-	return nil
+	return swapBundleContents(a, b)
 }

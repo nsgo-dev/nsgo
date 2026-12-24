@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -98,9 +99,21 @@ func has(path string) bool {
 func TestSwapBundlesExchangesThemAtomically(t *testing.T) {
 	dir := t.TempDir()
 	old := bundleWith(t, dir, "Hello.app", "old")
+	before, err := os.Stat(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeIno := before.Sys().(*syscall.Stat_t).Ino
 	next := bundleWith(t, filepath.Join(dir, ".stage"), "Hello.app", "new")
 	if err := swapBundles(next, old); err != nil {
 		t.Fatal(err)
+	}
+	after, err := os.Stat(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterIno := after.Sys().(*syscall.Stat_t).Ino; afterIno != beforeIno {
+		t.Fatalf(".app directory inode changed from %d to %d", beforeIno, afterIno)
 	}
 	if !has(filepath.Join(old, "new")) || !has(filepath.Join(next, "old")) {
 		t.Fatal("the bundles were not swapped")
@@ -110,10 +123,15 @@ func TestSwapBundlesExchangesThemAtomically(t *testing.T) {
 	}
 }
 
-// The helper, this test binary started in its apply mode, waits for the app to exit, swaps the staged bundle in and removes the old one.
+// The helper, this test binary started in its apply mode, waits for the app to exit, swaps the staged bundle's Contents in place while keeping the .app directory, and removes the old one.
 func TestUpdateHelperSwapsOnceTheAppExited(t *testing.T) {
 	dir := t.TempDir()
 	bundle := signedApp(t, dir, "dev.nsgo.hello", "old")
+	before, err := os.Stat(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeIno := before.Sys().(*syscall.Stat_t).Ino
 	stage := filepath.Join(dir, ".Hello.app.nsgo-update-1")
 	staged := signedApp(t, stage, "dev.nsgo.hello", "new")
 	app := exec.Command("/bin/sleep", "0.5")
@@ -130,11 +148,25 @@ func TestUpdateHelperSwapsOnceTheAppExited(t *testing.T) {
 	if at := <-exited; done.Before(at) {
 		t.Fatal("the helper finished before the app exited")
 	}
+	after, err := os.Stat(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterIno := after.Sys().(*syscall.Stat_t).Ino; afterIno != beforeIno {
+		t.Fatalf(".app directory inode changed from %d to %d", beforeIno, afterIno)
+	}
+	entries, err := os.ReadDir(bundle)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "Contents" {
+		t.Fatalf("bundle entries = %v, %v; want only [Contents]", entries, err)
+	}
 	if !marked(bundle, "new") || marked(bundle, "old") {
 		t.Fatal("the app's bundle is not the update")
 	}
 	if has(stage) {
 		t.Fatal("the old bundle stayed staged")
+	}
+	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--deep", "--strict", bundle).CombinedOutput(); err != nil {
+		t.Fatalf("codesign verify after Contents swap: %v\n%s", err, out)
 	}
 }
 

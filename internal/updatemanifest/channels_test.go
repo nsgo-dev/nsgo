@@ -608,3 +608,23 @@ func TestSinceListsTheReleasesBetween(t *testing.T) {
 		t.Errorf("Since(-1) = %v", got)
 	}
 }
+
+func TestSelectIgnoresSemVerBuildMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		running, offered string
+		wantOffered      bool
+	}{
+		{"1.2.0", "1.2.0+20241231", false},
+		{"1.2.0+b2", "1.2.0+b10", false},
+		{"1.2.0+build.1", "1.2.0", false},
+		{"1.2.0-rc.1+1", "1.2.0-rc.1+2", false},
+		{"1.2.0-rc.1+a", "1.2.0+a", true},
+		{"1.2.0+a", "1.2.1+a", true},
+	} {
+		m := Manifest{Releases: []Release{release("", tc.offered, 0, "linux_x64")}}
+		got := m.Select(Query{Target: "linux_x64", Build: tc.running, Now: published.AddDate(0, 0, 1)}) >= 0
+		if got != tc.wantOffered {
+			t.Errorf("Select(running=%q, offered=%q) = %v, want %v", tc.running, tc.offered, got, tc.wantOffered)
+		}
+	}
+}
