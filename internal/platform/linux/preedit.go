@@ -7,6 +7,7 @@ const (
 	preeditNone   preeditAction = iota
 	preeditUpdate               // report active preedit text
 	preeditEnd                  // end composition immediately
+	preeditAwait                // the preedit cleared in a focused editor; end once what the IME still sends is handled
 	preeditDefer                // focus is leaving; hold end until leave runs
 )
 
@@ -18,14 +19,15 @@ type preeditState struct {
 	active    bool
 	leaving   bool
 	forcing   bool
+	ending    bool
 	committed bool
 }
 
-// Active reports whether a preedit is currently active or waiting to finish on leave.
-func (p *preeditState) Active() bool { return p.active || p.leaving }
+// Active reports whether a preedit is currently active or waiting to end.
+func (p *preeditState) Active() bool { return p.active || p.leaving || p.ending }
 
-// BeginForceFinish marks an in-progress reset (such as turning an editor
-// disabled or read-only) so a preedit-changed("") emitted during the reset
+// BeginForceFinish marks an in-progress reset (the focus leaving, or an editor
+// turning disabled or read-only) so a preedit-changed("") emitted during the reset
 // defers to Finish instead of discarding the uncommitted preedit.
 func (p *preeditState) BeginForceFinish() {
 	if p.active {
@@ -39,16 +41,20 @@ func (p *preeditState) Changed(text string, focused bool) preeditAction {
 	if text != "" {
 		p.active = true
 		p.text = text
-		p.leaving = false
-		p.committed = false
+		p.leaving, p.ending, p.committed = false, false, false
 		return preeditUpdate
 	}
 	if !p.active {
 		return preeditNone
 	}
-	if p.committed || (focused && !p.forcing) {
+	if p.committed {
 		*p = preeditState{}
 		return preeditEnd
+	}
+	if focused && !p.forcing {
+		// The user cancelled, or the IME cleared the preedit before it commits its text, as IBus does: nothing tells which until the commit comes.
+		*p = preeditState{ending: true}
+		return preeditAwait
 	}
 	// Focus is leaving (or a forced finish is underway) and the IME cleared
 	// the preedit without a prior commit. Defer ending the composition until
@@ -66,11 +72,20 @@ func (p *preeditState) Edited() {
 	}
 }
 
+// EndAwaited ends the composition whose preedit cleared (preeditAwait), and reports false when a new preedit or Finish came first.
+func (p *preeditState) EndAwaited() bool {
+	if !p.ending {
+		return false
+	}
+	*p = preeditState{}
+	return true
+}
+
 // Finish concludes any active or deferred composition on blur or when the
 // editor stops taking text. It returns the preedit text to commit when the
 // IME did not already commit text, and whether a composition was in progress.
 func (p *preeditState) Finish() (commit string, wasActive bool) {
-	if !p.active && !p.leaving {
+	if !p.Active() {
 		p.forcing = false
 		return "", false
 	}

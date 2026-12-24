@@ -17,6 +17,7 @@ type mockGTKField struct {
 	fs      field.State
 	preedit preeditState
 	events  []driver.Event
+	reset   func() // what the input method does as GTK resets it, nil for nothing
 }
 
 func newMockGTKField(initial string) *mockGTKField {
@@ -62,7 +63,22 @@ func (m *mockGTKField) onPreedit(text string, editorHasFocus bool) {
 	}
 }
 
+// settle runs what the backend posts for a cleared preedit, after the input method's own messages.
+func (m *mockGTKField) settle() {
+	if m.preedit.EndAwaited() {
+		if v, apply := m.fs.Compose(false, "", nil, nil, m.text); apply {
+			m.text = v
+		}
+	}
+}
+
 func (m *mockGTKField) finishPreedit() {
+	if m.preedit.Active() {
+		m.preedit.BeginForceFinish()
+		if m.reset != nil {
+			m.reset()
+		}
+	}
 	if commit, _ := m.preedit.Finish(); commit != "" {
 		m.insert(commit)
 	}
@@ -186,6 +202,7 @@ func TestPreeditCancelWhileFocusedDoesNotCommit(t *testing.T) {
 	m := newMockGTKField("hi ")
 	m.onPreedit("ni", true)
 	m.onPreedit("", true) // cancelled via Escape/Backspace while still focused
+	m.settle()
 	m.leave()
 
 	want := []string{"comp:ni", "comp:end", "blur"}
@@ -194,6 +211,54 @@ func TestPreeditCancelWhileFocusedDoesNotCommit(t *testing.T) {
 	}
 	if m.text != "hi " {
 		t.Fatalf("text = %q, want %q", m.text, "hi ")
+	}
+}
+
+// IBus commits the preedit itself as GTK resets it, whether the focus leaves or the backend inserts text.
+func TestPreeditBlurCommitsOnceWhenIMECommitsOnReset(t *testing.T) {
+	m := newMockGTKField("")
+	m.reset = func() {
+		m.reset = nil
+		m.onPreedit("", false)
+		m.insert("日")
+	}
+	m.onPreedit("日", true)
+	m.leave()
+
+	if want := []string{"comp:日", "change:日", "comp:end", "blur"}; !slices.Equal(m.kinds(), want) {
+		t.Fatalf("events = %v, want %v", m.kinds(), want)
+	}
+}
+
+// IBus clears the preedit before it commits in a focused editor: the commit is reported before the end, and a value the app set meanwhile gives way to it.
+func TestPreeditClearedThenCommittedEndsAfterTheCommit(t *testing.T) {
+	m := newMockGTKField("")
+	m.onPreedit("日", true)
+	m.fs.Value("set", 0)
+	m.onPreedit("", true)
+	m.insert("日")
+	m.settle()
+
+	if want := []string{"comp:日", "change:日", "comp:end"}; !slices.Equal(m.kinds(), want) {
+		t.Fatalf("events = %v, want %v", m.kinds(), want)
+	}
+	if m.text != "日" {
+		t.Fatalf("text = %q, want 日", m.text)
+	}
+}
+
+// A preedit that follows a cleared one at once goes on with the composition, and one cancelled as the focus leaves commits nothing.
+func TestPreeditClearedThenComposedOrLeft(t *testing.T) {
+	m := newMockGTKField("")
+	m.onPreedit("ni", true)
+	m.onPreedit("", true)
+	m.onPreedit("hao", true)
+	m.settle()
+	m.onPreedit("", true)
+	m.leave()
+
+	if want := []string{"comp:ni", "comp:hao", "comp:end", "blur"}; !slices.Equal(m.kinds(), want) {
+		t.Fatalf("events = %v, want %v", m.kinds(), want)
 	}
 }
 
@@ -292,6 +357,9 @@ func TestMultilinePlaceholderHiddenDuringPreedit(t *testing.T) {
 		t.Fatal("placeholder must be hidden while IME preedit is active")
 	}
 	p.Changed("", true)
+	if !p.EndAwaited() {
+		t.Fatal("the cleared preedit does not end the composition")
+	}
 	if !shouldShowHint("Write a message...", "", p.Active()) {
 		t.Fatal("placeholder should reappear after IME preedit is cancelled with empty buffer")
 	}

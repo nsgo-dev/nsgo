@@ -1023,6 +1023,15 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		}
 		w.blinkCaret(w.focus)
 	}
+	// Keys go to an input method composing text, as arrows choose its candidates, and the ones it leaves press no binding.
+	composing := w.isComposing()
+	if composing {
+		w.keyMatcher.Reset()
+		if w.forwardKey(controller) {
+			w.chrome.altAlone = false
+			return 1
+		}
+	}
 	if w.inputMenuKey(keyval, state) {
 		return 1
 	}
@@ -1032,11 +1041,7 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		w.keyMatcher.Reset()
 		return 1
 	}
-	if w.keyMatcher.Pending(time.Now()) && w.shortcut(keyval, state, repeat) {
-		w.chrome.altAlone = false
-		return 1
-	}
-	if w.selectKey(keyval, state) || w.shortcut(keyval, state, repeat) || w.canvasPartKey(keyval, state, repeat) || w.controlKey(keyval, state, repeat) {
+	if !composing && w.shortcut(keyval, state, repeat) || w.selectKey(keyval, state) || w.canvasPartKey(keyval, state, repeat) || w.controlKey(keyval, state, repeat) {
 		w.chrome.altAlone = false
 		return 1
 	}
@@ -1048,6 +1053,9 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 	}
 	if state&(gdkControl|gdkAlt|gdkSuper|gdkMeta) == 0 && (w.focusedWeb() != nil || w.focus != nil && keyval != gdkEscape) {
 		return 0 // the page's keys, Escape among them, and the field's
+	}
+	if keyval == gdkEscape && composing {
+		return 0 // the composition's, never a way back
 	}
 	if keyval == gdkEscape {
 		// Escape goes back from a field too, which still has the focus as the engine routes the back, then leaves it.
@@ -1062,6 +1070,15 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		return 1
 	}
 	return 0
+}
+
+// forwardKey hands the key controller is reporting to the focused editor, whose input method hears it first, and reports whether either took it.
+func (w *window) forwardKey(controller uintptr) bool {
+	if controller == 0 || w.focus == nil {
+		return false // a test host's key, which no input method hears
+	}
+	widget := editorWidget(w.focus)
+	return widget != 0 && gtkEventControllerKeyForward(controller, widget) != 0
 }
 
 // setupInputs adds GTK's event controllers to the surface and the

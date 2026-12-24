@@ -238,6 +238,7 @@ var (
 	gtkEventControllerSetPropagationPhase  func(uintptr, int32)
 	gtkEventControllerGetCurrentEventState func(uintptr) uint32
 	gtkEventControllerGetCurrentEvent      func(uintptr) uintptr
+	gtkEventControllerKeyForward           func(uintptr, uintptr) int32
 	gtkCssProviderNew                      func() uintptr
 	gtkCssProviderLoadFromString           func(uintptr, *byte)
 	gtkStyleContextAddProvider             func(uintptr, uintptr, uint32)
@@ -664,6 +665,7 @@ func bind() {
 	purego.RegisterLibFunc(&gtkEventControllerSetPropagationPhase, gtkLib, "gtk_event_controller_set_propagation_phase")
 	purego.RegisterLibFunc(&gtkEventControllerGetCurrentEventState, gtkLib, "gtk_event_controller_get_current_event_state")
 	purego.RegisterLibFunc(&gtkEventControllerGetCurrentEvent, gtkLib, "gtk_event_controller_get_current_event")
+	purego.RegisterLibFunc(&gtkEventControllerKeyForward, gtkLib, "gtk_event_controller_key_forward")
 	purego.RegisterLibFunc(&gtkCssProviderNew, gtkLib, "gtk_css_provider_new")
 	purego.RegisterLibFunc(&gtkCssProviderLoadFromString, gtkLib, "gtk_css_provider_load_from_string")
 	purego.RegisterLibFunc(&gtkStyleContextAddProvider, gtkLib, "gtk_style_context_add_provider")

@@ -46,7 +46,6 @@ var (
 	gtkTextViewSetBottomMargin      func(uintptr, int32)
 	gtkTextViewSetLeftMargin        func(uintptr, int32)
 	gtkTextViewSetRightMargin       func(uintptr, int32)
-	gtkTextViewResetImContext       func(uintptr)
 	gtkWidgetObserveControllers     func(uintptr) uintptr
 	gtkEventControllerKeyGetType    func() uintptr
 	gtkEventControllerKeyGetIM      func(uintptr) uintptr
@@ -121,7 +120,6 @@ func bindEditing() {
 		{&gtkTextViewSetBottomMargin, "gtk_text_view_set_bottom_margin"},
 		{&gtkTextViewSetLeftMargin, "gtk_text_view_set_left_margin"},
 		{&gtkTextViewSetRightMargin, "gtk_text_view_set_right_margin"},
-		{&gtkTextViewResetImContext, "gtk_text_view_reset_im_context"},
 		{&gtkWidgetObserveControllers, "gtk_widget_observe_controllers"},
 		{&gtkEventControllerKeyGetType, "gtk_event_controller_key_get_type"},
 		{&gtkEventControllerKeyGetIM, "gtk_event_controller_key_get_im_context"},
@@ -287,10 +285,6 @@ func (w *window) configure(v *view, in *driver.InputConfig) {
 		(in.Disabled || in.Readonly || in.Multiline != (v.textView != 0)) {
 		// Commit any active preedit while the old config still allows edits,
 		// before turning disabled/read-only or rebuilding the editor.
-		if v.textView != 0 && v.preedit.Active() {
-			v.preedit.BeginForceFinish()
-			gtkTextViewResetImContext(v.textView)
-		}
 		w.finishPreedit(v)
 	}
 	v.input = in
@@ -841,8 +835,6 @@ func (w *window) commitComposition(v *view) {
 		v.preedit.Reset()
 	})
 	if !ok {
-		v.preedit.BeginForceFinish()
-		resetInputMethod(v)
 		w.finishPreedit(v)
 		return
 	}
@@ -850,7 +842,7 @@ func (w *window) commitComposition(v *view) {
 	w.updateHint(v)
 }
 
-// resetInputMethod resets the input method context of v's editor (its entry's text, or its text view), which GTK keeps private and hands to the editor's key controller. gtk_text_view_reset_im_context resets only after a key the input method took, not a composition that came without one.
+// resetInputMethod resets the input method context of v's editor (its entry's text, or its text view), which GTK keeps private and hands to the editor's key controller. It is reset whether a key or anything else began the composition, which gtk_text_view_reset_im_context leaves alone.
 func resetInputMethod(v *view) {
 	widget := v.textView
 	if widget == 0 {
@@ -891,10 +883,6 @@ func (w *window) insertText(v *view, text string) {
 		return
 	}
 	if v.preedit.Active() {
-		if v.textView != 0 {
-			v.preedit.BeginForceFinish()
-			gtkTextViewResetImContext(v.textView)
-		}
 		w.finishPreedit(v)
 	}
 	current := w.editorText(v)
@@ -1125,11 +1113,23 @@ func (w *window) commitEditorText(v *view, text string) {
 }
 
 // finishPreedit commits any uncommitted preedit text and ends the active
-// composition before the editor blurs or stops taking text.
+// composition before the editor blurs or stops taking text. The input method
+// is reset first: IBus answers a reset, which GTK's editors also do on any
+// insertion, by committing the preedit itself, so inserting it before would
+// enter it twice.
 func (w *window) finishPreedit(v *view) {
+	if v.preedit.Active() {
+		v.preedit.BeginForceFinish()
+		resetInputMethod(v)
+	}
 	if commit, _ := v.preedit.Finish(); commit != "" {
 		w.commitEditorText(v, commit)
 	}
+	w.endComposition(v)
+}
+
+// endComposition reports the composition's end and applies a value the app set while it lasted.
+func (w *window) endComposition(v *view) {
 	if value, apply := v.fs.Compose(false, "", nil, nil, w.editorText(v)); apply {
 		w.setText(v, value)
 	}
@@ -1154,10 +1154,14 @@ func preeditCallback(widget uintptr, preedit uintptr, data uintptr) {
 		}
 		w.updateHint(v)
 	case preeditEnd:
-		if value, apply := v.fs.Compose(false, "", nil, nil, w.editorText(v)); apply {
-			w.setText(v, value)
-		}
-		w.updateHint(v)
+		w.endComposition(v)
+	case preeditAwait:
+		// Posted tasks run below the priority of the input method's messages, so the commit that follows the cleared preedit is reported first.
+		w.post(func() {
+			if !v.deleted && v.preedit.EndAwaited() {
+				w.endComposition(v)
+			}
+		})
 	}
 }
 
