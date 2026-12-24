@@ -217,6 +217,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 			OnContextMenu: func(e core.ContextMenuEvent) { open(core.Bounds{Origin: e.PagePosition}, ReasonContextMenu) },
 			// Observed, never claimed: shorter taps and scroll views go on,
 			// while a hold that opens the menu cancels the trigger's press.
+			TouchPassive: true,
 			OnTouch: func(e core.TouchEvent) {
 				if m.NoLongPress || core.Untracked(cx, env.Desktop) {
 					return

@@ -1533,6 +1533,9 @@ type ViewProps struct {
 	// PanScrollHandoff: the view's pan shares a drag with the scroll view
 	// inside it where the drag starts, on iOS and Android (View.PanScrollHandoff).
 	PanScrollHandoff bool
+	// TouchPassive: the view only watches the touches it hears, so the web
+	// leaves scroll views their drags (View.TouchPassive).
+	TouchPassive bool
 	// ScrollTarget, when non-zero, names the scroll view that scrolls starting
 	// on this view go to (View.ScrollTarget).
 	ScrollTarget NodeID

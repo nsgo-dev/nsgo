@@ -128,7 +128,7 @@ func (s *surface) touchBlocksScroll(target js.Value) bool {
 			}
 			continue
 		}
-		if v.events.Has(driver.EventTouch) {
+		if v.takesTouches() {
 			return v.touchAction() == "none"
 		}
 	}

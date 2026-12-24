@@ -555,6 +555,7 @@ func (s Stack[T, K]) Render(cx *core.Scope) core.Node {
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
 		// Observed, never claimed: the toasts' presses and swipes go on.
+		TouchPassive: true,
 		OnTouch: func(e core.TouchEvent) {
 			switch e.Phase {
 			case core.TouchStart:

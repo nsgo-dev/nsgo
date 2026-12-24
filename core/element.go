@@ -94,7 +94,13 @@ type View struct {
 	// makes the view take part in the touch responder.
 	OnTouch        func(TouchEvent)
 	OnTouchCapture func(TouchEvent)
-	Responder      *Responder
+	// TouchPassive says OnTouch and OnTouchCapture only watch the fingers,
+	// as the DOM's passive listeners do: on the web a finger's drag on the
+	// view then scrolls what is around it and ends in TouchCancel, as it
+	// does everywhere else, instead of being the view's. A view with a
+	// Responder takes its drags either way.
+	TouchPassive bool
+	Responder    *Responder
 	// NoFocus keeps a view that takes presses out of the keyboard focus's Tab stops on desktops and the web: a backdrop that closes a popover, rows a list moves through with the arrow keys.
 	NoFocus bool
 	// NoScrollAnchor opts a view (and its subtree) out of being chosen as

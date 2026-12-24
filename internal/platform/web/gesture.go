@@ -567,10 +567,16 @@ func (v *view) touchAction() string {
 		}
 		return "none"
 	}
-	if m.Has(driver.EventTouch) {
+	if v.takesTouches() {
 		return "none"
 	}
 	return ""
+}
+
+// takesTouches reports whether v handles touches rather than only watching
+// them.
+func (v *view) takesTouches() bool {
+	return v.events.Has(driver.EventTouch) && !v.viewProps().TouchPassive
 }
 
 // hasGestures reports whether v follows a pan, pinch or rotation.

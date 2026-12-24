@@ -221,6 +221,8 @@ func (n *node) sentPropsWith(hasTooltips bool) driver.ViewProps {
 		if n.input != nil && n.input.config.Disabled {
 			p.Disabled = true
 		}
+		// A responder takes the fingers it claims; a tooltip alone only watches for one that rests.
+		p.TouchPassive = n.responder == nil && (p.TouchPassive || n.tip != nil && n.h.touch == nil && n.h.touchCapture == nil)
 		if l := n.labels; l != nil {
 			if l.name != "" {
 				p.Label = l.name

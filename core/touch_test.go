@@ -1136,3 +1136,25 @@ func TestTouchStopPropagationBoundsResponderNegotiation(t *testing.T) {
 		}
 	})
 }
+
+// The platform hears whether a view's touches are only watched: a tooltip's always, a handler's as TouchPassive says, a responder's never.
+func TestTouchPassiveProps(t *testing.T) {
+	hear := func(TouchEvent) {}
+	want := map[string]bool{"tip": true, "tip-handler": false, "passive": true, "handler": false, "responder": false, "plain": false}
+	h := newHost(t, Size{Width: 100, Height: 100}, func(*Scope) Node {
+		return View{Children: []Node{
+			View{TestID: "tip", Tooltip: Text{Content: "tip"}},
+			View{TestID: "tip-handler", Tooltip: Text{Content: "tip"}, OnTouch: hear},
+			View{TestID: "passive", TouchPassive: true, OnTouch: hear},
+			View{TestID: "handler", OnTouch: hear},
+			View{TestID: "responder", TouchPassive: true, Responder: &Responder{}},
+			View{TestID: "plain"},
+		}}
+	})
+	props := propsOf(h.commit())
+	for id, passive := range want {
+		if got := props[h.find(id).id].TouchPassive; got != passive {
+			t.Errorf("%s: TouchPassive = %v, want %v", id, got, passive)
+		}
+	}
+}

@@ -1026,6 +1026,7 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 		OnAccessibilityAction:    onA11yAction,
 		OnContextMenu:            onContextMenu,
 		OnTouch:                  onTouch,
+		TouchPassive:             true,
 		Class:                    s.Class,
 		Style:                    core.Style{Position: core.Relative, Overflow: core.Hidden}.Merge(s.Style),
 		StyleFunc:                s.StyleFunc,

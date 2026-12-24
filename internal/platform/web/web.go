@@ -2395,7 +2395,11 @@ func (s *surface) mount(b *driver.MountBatch) {
 			v.focusAccessibilityNode(it.Value)
 		case driver.ItemViewProps:
 			v.disabled = it.ViewProps.Disabled
+			passive := v.viewProps().TouchPassive
 			v.props = it.ViewProps
+			if passive != it.ViewProps.TouchPassive {
+				s.setFeel(v)
+			}
 			s.setDocumentProps(v, it.ViewProps)
 			setViewProps(v, it.ViewProps)
 			s.setPointer(v, it.ViewProps)
