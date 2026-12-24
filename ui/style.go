@@ -137,14 +137,18 @@ func sheetPanel(cx *core.Scope, side core.Placement) core.Style {
 // sheetContent is a bottom sheet's padded content, clear of the safe
 // area, under the grabber the sheet draws when grabber is set.
 func sheetContent(children []core.Node, grabber bool, style core.Style, styleFunc func() core.Style) []core.Node {
+	return []core.Node{core.View{Style: sheetContentStyle(grabber).Merge(style), StyleFunc: styleFunc, Children: children}}
+}
+
+// sheetContentStyle is the style of a bottom sheet's content before the app's.
+func sheetContentStyle(grabber bool) core.Style {
 	pad := core.All(16)
 	if grabber {
 		// The grabber stands 8 points from the top; the content keeps
 		// the 8 points and gap it had below it.
 		pad.Top = 8 + 12
 	}
-	contentStyle := core.Style{Padding: pad, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Gap: 12, FlexShrink: core.Shrink(1)}.Merge(style)
-	return []core.Node{core.View{Style: contentStyle, StyleFunc: styleFunc, Children: children}}
+	return core.Style{Padding: pad, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Gap: 12, FlexShrink: core.Shrink(1)}
 }
 
 // tooltipBubble is a tooltip's look: content in the page's color on a

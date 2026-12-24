@@ -28,6 +28,7 @@ Aplikasi menyimpan apakah ia terbuka. `OnOpenChange` mendengar setiap permintaan
 
 - `NoCloseOnEscape` dan `NoCloseOnBackdropPress` menjaganya tetap terbuka.
 - `Title`, `Description`, dan `Footer` mengisinya; `Bare` menyerahkan seluruh permukaan ke `Children`.
+- `Description` dan `Children` bergulir di antara judul dan footer bila lebih tinggi daripada jendela. `core.Scroll` atau `core.List` di dalamnya mengambil ruang tersisa dan bergulir sendiri.
 - `Leading` dan `Trailing` menaruh tombol, seperti Batal dan Selesai, di samping judul.
 - `Style` dan `StyleFunc` mengubah gaya permukaan.
 

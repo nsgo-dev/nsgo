@@ -28,6 +28,7 @@ ui.Dialog{
 
 - `NoCloseOnEscape` e `NoCloseOnBackdropPress` lo tengono aperto.
 - `Title`, `Description` e `Footer` lo riempiono; `Bare` lascia l'intera superficie a `Children`.
+- `Description` e `Children` scorrono tra il titolo e il piè di pagina quando sono più alti della finestra. Un `core.Scroll` o `core.List` al loro interno prende lo spazio rimasto e scorre da solo.
 - `Leading` e `Trailing` mettono pulsanti, come Annulla e Fine, accanto al titolo.
 - `Style` e `StyleFunc` ristilano la superficie.
 

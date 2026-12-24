@@ -28,6 +28,7 @@ Açık olup olmadığını uygulama tutar. `OnOpenChange`, Escape veya dışarı
 
 - `NoCloseOnEscape` ve `NoCloseOnBackdropPress` onu açık tutar.
 - `Title`, `Description` ve `Footer` onu doldurur; `Bare` tüm yüzeyi `Children`'a bırakır.
+- `Description` ve `Children` pencereden uzunsa başlık ile alt bilgi arasında kayar. İçlerindeki bir `core.Scroll` veya `core.List` kalan yeri kaplar ve kendisi kayar.
 - `Leading` ve `Trailing`, İptal ve Bitti gibi düğmeleri başlığın yanına koyar.
 - `Style` ve `StyleFunc` yüzeyin stilini değiştirir.
 

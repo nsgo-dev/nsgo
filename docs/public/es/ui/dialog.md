@@ -28,6 +28,7 @@ La app guarda si está abierto. `OnOpenChange` recibe cada petición de cierre, 
 
 - `NoCloseOnEscape` y `NoCloseOnBackdropPress` lo mantienen abierto.
 - `Title`, `Description` y `Footer` lo rellenan; `Bare` deja toda la superficie a `Children`.
+- `Description` y `Children` se desplazan entre el título y el pie cuando son más altos que la ventana. Un `core.Scroll` o `core.List` entre ellos ocupa el espacio restante y se desplaza por sí mismo.
 - `Leading` y `Trailing` ponen botones, como Cancelar y Hecho, junto al título.
 - `Style` y `StyleFunc` cambian el estilo de la superficie.
 

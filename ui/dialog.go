@@ -16,6 +16,11 @@ import (
 // height it takes. As a bottom sheet it lifts above Env.KeyboardHeight
 // without duplicating the bottom safe area, constrains its height to the
 // remaining space, and dismisses the keyboard when closing.
+//
+// Content taller than the room between the title and the footer scrolls
+// there, with both of them in place, unless Bare or a Style that lays the
+// surface out other than as a column leaves the layout to the app. A Scroll
+// or List in it takes the room left and scrolls itself.
 type Dialog struct {
 	Open         func() bool
 	OnOpenChange func(open bool, reason base.Reason)
@@ -89,6 +94,13 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			labelFunc = d.TitleFunc
 		}
 	}
+	// own is the app's style of what holds the content: the surface, or in a sheet the padded content inside it.
+	own := d.Style
+	if compact {
+		own = d.ContentStyle
+	}
+	scrolls := !d.Bare && own.Display == 0 && own.Direction == 0 && !own.RowByDefault
+	content, described := d.Children, false
 	var body []core.Node
 	if d.Title != "" || d.TitleFunc != nil || d.Description != "" || d.DescriptionFunc != nil {
 		var head []core.Node
@@ -108,17 +120,41 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			}
 		}
 		if d.Description != "" || d.DescriptionFunc != nil {
-			head = append(head, core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})})
+			description := core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
+			// A long message scrolls with the content, except on a surface that aligns its parts, where the title stays aligned with it.
+			if scrolls && (own.AlignItems == 0 || own.AlignItems == core.AlignStretch) {
+				content = append([]core.Node{description}, content...)
+				described = true
+			} else {
+				head = append(head, description)
+			}
 		}
-		body = append(body, core.View{Style: core.Style{Gap: 4}, Children: head})
+		if len(head) > 0 {
+			body = append(body, core.View{Style: core.Style{Gap: dialogHeadGap}, Children: head})
+		}
 	}
-	body = append(body, d.Children...)
+	titled := len(body) > 0
+	// hold adds the content to body, scrolling in style, that of what holds it, when it may.
+	hold := func(style func() core.Style) {
+		if !scrolls {
+			body = append(body, content...)
+		} else if len(content) > 0 {
+			body = append(body, dialogContent{Titled: titled, Described: described, Footed: len(d.Footer) > 0, Style: style, Children: content})
+		}
+	}
 	if compact {
+		grabber := !d.Bare && !d.NoGrabber
+		hold(func() core.Style {
+			style := sheetContentStyle(grabber).Merge(d.ContentStyle)
+			if d.ContentStyleFunc != nil {
+				style = style.Merge(d.ContentStyleFunc())
+			}
+			return style
+		})
 		if len(d.Footer) > 0 {
 			body = append(body, core.View{Style: core.Style{Direction: core.ColumnReverse, Gap: 8, Margin: core.Edges{Top: 8}},
 				Children: d.Footer})
 		}
-		grabber := !d.Bare && !d.NoGrabber
 		children := body
 		if !d.Bare {
 			children = sheetContent(body, grabber, d.ContentStyle, d.ContentStyleFunc)
@@ -142,14 +178,15 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		}
 		return sheet
 	}
-	if len(d.Footer) > 0 {
-		body = append(body, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyEnd,
-			Gap: 8, Margin: core.Edges{Top: 8}}, Children: d.Footer})
-	}
 	popup := core.Style{Width: core.Pt(440), Padding: core.All(20), Gap: 12, Transition: dialogPop}
 	if d.Bare {
 		// The surface clips its body inside its rim, as Overflow clips to the padding box, keeping its shadow outside.
 		popup = core.Style{Transition: dialogPop, Overflow: core.Hidden}
+	}
+	hold(func() core.Style { return d.surfaceStyle(popup) })
+	if len(d.Footer) > 0 {
+		body = append(body, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyEnd,
+			Gap: 8, Margin: core.Edges{Top: 8}}, Children: d.Footer})
 	}
 	// The spacers measure the spare height, from which the next layout parts it so that the fuller the window, the closer to the middle (dialogAbove).
 	above, below := core.NewSignal(cx, core.Points(0)), core.NewSignal(cx, core.Points(0))
@@ -193,6 +230,57 @@ func (d Dialog) surfaceStyle(style core.Style) core.Style {
 		style = style.Merge(d.StyleFunc())
 	}
 	return style
+}
+
+// dialogHeadGap is the room between a dialog's title and its description.
+const dialogHeadGap core.Points = 4
+
+// dialogContent is what a dialog holds between its title and its footer, scrolling once it is taller than the room left there. Laid out in Style, the style of the box around them, its children stand where they would in that box, and the scroll view reaches over the padding and gaps around them, so its bar is at the surface's edge and nothing a child draws around itself, such as a focus ring, is cut off.
+type dialogContent struct {
+	// Titled and Footed say what stands over and under it, and Described that its first child is the description, closer to the title.
+	Titled, Described, Footed bool
+	Style                     func() core.Style
+	Children                  []core.Node
+}
+
+// Render implements core.Node.
+func (c dialogContent) Render(*core.Scope) core.Node {
+	// around is the room the scroll view reaches over, up to the title and the footer or the surface's rim, and the gap between the children.
+	around := func() (room core.Edges, gap core.Points) {
+		s := c.Style()
+		room, gap = s.Padding, s.Gap
+		if s.RowGap != 0 {
+			gap = s.RowGap
+		}
+		if c.Titled {
+			room.Top = gap
+		}
+		if c.Footed {
+			room.Bottom = gap
+		}
+		return room, gap
+	}
+	// Children that show nothing leave no gap of their own under the title: an empty view stands at each end, the gap between them the one under the title, and the last holds the room under the children in place of padding, taking back the gap over it.
+	ends := c.Titled && !c.Described
+	children := c.Children
+	if ends {
+		children = append(append([]core.Node{core.View{}}, children...), core.View{StyleFunc: func() core.Style {
+			room, gap := around()
+			return core.Style{Height: core.Pt(room.Bottom), Margin: core.Edges{Top: -gap}}
+		}})
+	}
+	return core.Scroll{FlexContent: true, Children: children, StyleFunc: func() core.Style {
+		room, gap := around()
+		pad := room
+		switch {
+		case ends:
+			pad.Top, pad.Bottom = 0, 0
+		case c.Titled:
+			pad.Top = dialogHeadGap
+		}
+		return core.Style{AlignSelf: core.AlignStretch, AlignItems: c.Style().AlignItems, Gap: gap, Padding: pad,
+			Margin: core.Edges{Top: -room.Top, Right: -room.Right, Bottom: -room.Bottom, Left: -room.Left}}
+	}}
 }
 
 // RadiusDialog rounds a dialog on desktops.

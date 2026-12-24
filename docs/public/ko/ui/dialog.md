@@ -28,6 +28,7 @@ ui.Dialog{
 
 - `NoCloseOnEscape`와 `NoCloseOnBackdropPress`로 열린 채 둡니다.
 - `Title`, `Description`, `Footer`로 채우고, `Bare`는 면 전체를 `Children`에 맡깁니다.
+- `Description`과 `Children`이 창보다 높으면 제목과 푸터 사이에서 스크롤됩니다. 그 안의 `core.Scroll`이나 `core.List`는 남은 공간을 차지하고 스스로 스크롤합니다.
 - `Leading`과 `Trailing`은 제목 옆에 취소, 완료 같은 버튼을 둡니다.
 - `Style`과 `StyleFunc`로 면의 스타일을 바꿉니다.
 

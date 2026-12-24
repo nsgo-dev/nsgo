@@ -28,6 +28,7 @@ L'application garde l'état ouvert. `OnOpenChange` entend chaque demande de ferm
 
 - `NoCloseOnEscape` et `NoCloseOnBackdropPress` le gardent ouvert.
 - `Title`, `Description` et `Footer` le remplissent ; `Bare` laisse toute la surface à `Children`.
+- `Description` et `Children` défilent entre le titre et le pied quand ils sont plus hauts que la fenêtre. Un `core.Scroll` ou un `core.List` parmi eux prend la place restante et défile lui-même.
 - `Leading` et `Trailing` placent des boutons, comme Annuler et OK, à côté du titre.
 - `Style` et `StyleFunc` restylent la surface.
 

@@ -28,6 +28,7 @@ ui.Dialog{
 
 - `NoCloseOnEscape` 和 `NoCloseOnBackdropPress` 让它保持打开。
 - `Title`、`Description` 和 `Footer` 填充内容；`Bare` 把整个界面交给 `Children`。
+- `Description` 和 `Children` 高过窗口时，在标题和底部按钮之间滚动。其中的 `core.Scroll` 或 `core.List` 占用剩下的空间，自己滚动。
 - `Leading` 和 `Trailing` 在标题两侧放按钮，比如"取消"和"完成"。
 - `Style` 和 `StyleFunc` 修改界面样式。
 

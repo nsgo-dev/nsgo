@@ -28,6 +28,7 @@ The app holds whether it is open. `OnOpenChange` hears each request to close, wi
 
 - `NoCloseOnEscape` and `NoCloseOnBackdropPress` keep it open.
 - `Title`, `Description` and `Footer` fill it; `Bare` leaves the whole surface to `Children`.
+- `Description` and `Children` scroll between the title and the footer when they are taller than the window. A `core.Scroll` or `core.List` among them takes the room left and scrolls itself.
 - `Leading` and `Trailing` put buttons, such as Cancel and Done, beside the title.
 - `Style` and `StyleFunc` restyle the surface; `BackdropStyle` and `BackdropStyleFunc` restyle the backdrop.
 

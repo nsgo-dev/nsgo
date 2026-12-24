@@ -304,8 +304,8 @@ func TestSheetGrabber(t *testing.T) {
 				// The body keeps its place under the grabber.
 				body := app.Find("id:body")
 				y := body.Frame.Origin.Y
-				if body.Parent.ID != panel.ID {
-					y += body.Parent.Frame.Origin.Y
+				for p := body.Parent; p.ID != panel.ID; p = p.Parent {
+					y += p.Frame.Origin.Y
 				}
 				if y != c.body {
 					t.Fatalf("body stands %v below the panel's top, want %v", y, c.body)

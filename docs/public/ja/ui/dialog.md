@@ -28,6 +28,7 @@ ui.Dialog{
 
 - `NoCloseOnEscape` と `NoCloseOnBackdropPress` で開いたままにします。
 - `Title`、`Description`、`Footer` で中身を埋め、`Bare` は面全体を `Children` に任せます。
+- `Description` と `Children` がウィンドウより高いときは、タイトルとフッターの間でスクロールします。中の `core.Scroll` や `core.List` は残りの領域に収まり、自分でスクロールします。
 - `Leading` と `Trailing` はタイトルの横にキャンセルや完了などのボタンを置きます。
 - `Style` と `StyleFunc` で面のスタイルを変えます。
 

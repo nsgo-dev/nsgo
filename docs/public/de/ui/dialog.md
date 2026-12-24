@@ -28,6 +28,7 @@ Die App hält, ob er offen ist. `OnOpenChange` hört jede Anfrage zum Schließen
 
 - `NoCloseOnEscape` und `NoCloseOnBackdropPress` halten ihn offen.
 - `Title`, `Description` und `Footer` füllen ihn; `Bare` überlässt die ganze Fläche `Children`.
+- `Description` und `Children` scrollen zwischen Titel und Fußzeile, wenn sie höher als das Fenster sind. Ein `core.Scroll` oder `core.List` darin nimmt den übrigen Platz ein und scrollt selbst.
 - `Leading` und `Trailing` setzen Buttons wie Abbrechen und Fertig neben den Titel.
 - `Style` und `StyleFunc` gestalten die Fläche neu.
 

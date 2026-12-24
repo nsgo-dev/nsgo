@@ -28,6 +28,7 @@ ui.Dialog{
 
 - `NoCloseOnEscape` và `NoCloseOnBackdropPress` giữ nó mở.
 - `Title`, `Description` và `Footer` lấp đầy nó; `Bare` để toàn bộ bề mặt cho `Children`.
+- `Description` và `Children` cuộn giữa tiêu đề và chân hộp thoại khi chúng cao hơn cửa sổ. Một `core.Scroll` hoặc `core.List` bên trong chiếm phần còn lại và tự cuộn.
 - `Leading` và `Trailing` đặt nút, như Hủy và Xong, cạnh tiêu đề.
 - `Style` và `StyleFunc` đổi kiểu dáng của bề mặt.
 

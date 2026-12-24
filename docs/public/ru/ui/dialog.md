@@ -28,6 +28,7 @@ ui.Dialog{
 
 - `NoCloseOnEscape` и `NoCloseOnBackdropPress` не дают ему закрыться.
 - `Title`, `Description` и `Footer` наполняют его; `Bare` отдаёт всю поверхность `Children`.
+- `Description` и `Children` прокручиваются между заголовком и нижней строкой, если они выше окна. `core.Scroll` или `core.List` среди них занимает оставшееся место и прокручивается сам.
 - `Leading` и `Trailing` ставят кнопки, например «Отмена» и «Готово», рядом с заголовком.
 - `Style` и `StyleFunc` меняют стиль поверхности.
 
