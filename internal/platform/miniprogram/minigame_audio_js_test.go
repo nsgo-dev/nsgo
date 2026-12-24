@@ -740,3 +740,52 @@ func TestMiniGameSoundLoopsARegion(t *testing.T) {
 	h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 2, Volume: 1, Rate: 1, Loop: true})
 	region("a playback without a region", sources.Index(sources.Length()-1), 0, 3)
 }
+
+// TestMiniGameSchedulesStartsOnTheRunningClock schedules two sounds 500 ms apart, the second 70 ms after the first, on a context whose clock stands still until after both: one that reports running before it renders, and one suspended in the background after it ran. Once the clock runs, both start where it reaches their times, still 500 ms apart.
+func TestMiniGameSchedulesStartsOnTheRunningClock(t *testing.T) {
+	for _, suspended := range []bool{false, true} {
+		h := newAudioHarness(t)
+		h.do(1, loadData(make([]byte, 10)))
+		h.wait(1, driver.AudioLoaded)
+		ctx := h.api.Get("contexts").Index(0)
+		stopped := 0.0
+		if suspended {
+			// The clock ran to 5 s and has an anchor from a running clock when the game goes to the background.
+			stopped = 5
+			ctx.Set("currentTime", stopped)
+			h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 1, Rate: 1, StartAt: time.Now().Add(10 * time.Millisecond)})
+			h.mu.Lock()
+			h.a.lifecycle(false)
+			h.mu.Unlock()
+		}
+		first := time.Now().Add(600 * time.Millisecond)
+		h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 2, Volume: 1, Rate: 1, StartAt: first})
+		time.Sleep(70 * time.Millisecond)
+		h.do(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 3, Volume: 1, Rate: 1, StartAt: first.Add(500 * time.Millisecond)})
+		if suspended {
+			// The context reports running again before its clock moves.
+			h.mu.Lock()
+			h.a.lifecycle(true)
+			h.mu.Unlock()
+		}
+		time.Sleep(20 * time.Millisecond)
+		h.mu.Lock()
+		ran := time.Now()
+		ctx.Set("currentTime", stopped+0.01)
+		h.mu.Unlock()
+		time.Sleep(50 * time.Millisecond)
+		h.mu.Lock()
+		starts := map[uint32]float64{}
+		for _, v := range h.a.voices {
+			starts[v.playback] = v.source.Get("started").Index(0).Float()
+		}
+		h.mu.Unlock()
+		if gap := starts[3] - starts[2]; math.Abs(gap-0.5) > 1e-9 {
+			t.Errorf("suspended %v: starts %.4fs apart, want 0.5s", suspended, gap)
+		}
+		// The clock reads 10 ms past where it stood from ran on, give or take the few milliseconds before the backend sees it.
+		if want := stopped + 0.01 + first.Sub(ran).Seconds(); starts[2] > want+0.001 || starts[2] < want-0.05 {
+			t.Errorf("suspended %v: first start at context time %.4f, want %.4f, where the running clock reaches its time", suspended, starts[2], want)
+		}
+	}
+}

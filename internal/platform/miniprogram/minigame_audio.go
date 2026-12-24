@@ -44,9 +44,9 @@ type gameAudio struct {
 	sounds  map[uint32]*gameSound
 	voices  []*gameVoice
 	players map[uint32]*gamePlayer
-	// clockGo and clockAt anchor the output's currentTime to the Go clock, as the web's do.
-	clockGo time.Time
-	clockAt float64
+	// clock anchors the output's currentTime to the Go clock for scheduled starts, as the web's does; clockWatch updates it while starts wait on a pending anchor.
+	clock      driver.AudioClock
+	clockWatch *time.Timer
 	// hidden says the game is in the background.
 	hidden bool
 	// files numbers the files players' bytes are written to.
@@ -118,6 +118,9 @@ type gameVoice struct {
 	pendingDelay       float64
 	paused             bool
 	restricted         bool
+	// startAt is the scheduled start on the Go clock, and clockPending marks a start scheduled on a pending anchor, which moves once the clock runs.
+	startAt      time.Time
+	clockPending bool
 }
 
 // gameAssetFinder is what players need of gameAssets: a resource's package path, and its subpackage loaded before the player's src names it.
@@ -576,21 +579,64 @@ func (a *gameAudio) play(id uint32, r *driver.AudioRequest) {
 	now := a.output.Get("currentTime").Float()
 	if !r.StartAt.IsZero() && time.Until(r.StartAt) > 0 {
 		when := a.contextTime(r.StartAt)
-		voice.startedAt = when
+		voice.startedAt, voice.startAt, voice.clockPending = when, r.StartAt, a.clock.Pending()
 		source.Call("start", when)
+		if voice.clockPending {
+			a.watchClock()
+		}
 	} else {
 		voice.startedAt = now
 		source.Call("start")
 	}
 }
 
-// contextTime is the output's time for t on the Go clock, re-anchored when currentTime strays from the anchor by more than a render callback.
+// contextTime is the output's time for t on the Go clock (driver.AudioClock).
 func (a *gameAudio) contextTime(t time.Time) float64 {
+	a.updateClock()
+	return a.clock.Time(t)
+}
+
+// updateClock updates the clock from the output's, and once a pending anchor gives way to the running clock, moves each start scheduled on it that has not come yet to its time on the running clock. A host whose context has no state counts as running.
+func (a *gameAudio) updateClock() {
 	now, current := time.Now(), a.output.Get("currentTime").Float()
-	if a.clockGo.IsZero() || math.Abs(a.clockAt+now.Sub(a.clockGo).Seconds()-current) > 0.05 {
-		a.clockGo, a.clockAt = now, current
+	state := a.output.Get("state")
+	if !a.clock.Update(now, current, state.Type() != js.TypeString || state.String() == "running") {
+		return
 	}
-	return a.clockAt + t.Sub(a.clockGo).Seconds()
+	for _, v := range a.voices {
+		if !v.clockPending {
+			continue
+		}
+		v.clockPending = false
+		if v.paused || current >= v.startedAt {
+			continue
+		}
+		// A source starts only once, so the voice moves as a pause and a resume with the new delay.
+		a.pauseVoice(v)
+		if v.paused {
+			v.pendingDelay = max(a.clock.Time(v.startAt)-current, 0)
+			a.resumeVoice(v)
+		}
+	}
+}
+
+// watchClock updates the clock every few milliseconds while starts wait on a pending anchor and the game shows, so they move as soon as the clock runs rather than at the next schedule; showing the game starts it again.
+func (a *gameAudio) watchClock() {
+	if a.clockWatch == nil && !a.hidden {
+		a.clockWatch = time.AfterFunc(5*time.Millisecond, a.checkClock)
+	}
+}
+
+func (a *gameAudio) checkClock() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.clockWatch = nil
+	if !a.output.Truthy() || !a.clock.Pending() || !slices.ContainsFunc(a.voices, func(v *gameVoice) bool { return v.clockPending }) {
+		return
+	}
+	if a.updateClock(); a.clock.Pending() {
+		a.watchClock()
+	}
 }
 
 // outputLatency is the running output's base and output latency, zero where the host reports none.
@@ -811,6 +857,9 @@ func (a *gameAudio) lifecycle(shown bool) {
 		} else {
 			p.hide()
 		}
+	}
+	if shown && a.clock.Pending() && slices.ContainsFunc(a.voices, func(v *gameVoice) bool { return v.clockPending }) {
+		a.watchClock()
 	}
 	a.outputsMu.Lock()
 	a.outputsHidden = !shown
