@@ -137,12 +137,12 @@ fn fs_main() -> FOut {
 @fragment
 fn fs_main(@builtin(frag_depth) d: f32) -> @location(0) vec4<f32> {
 	return vec4<f32>(d);
-}`, "@builtin(frag_depth) is only a @fragment output"},
+}`, "d: @builtin(frag_depth) is a @fragment output, not a @fragment input"},
 		{"other output builtin", `
 @fragment
 fn fs_main() -> @builtin(position) vec4<f32> {
 	return vec4<f32>(1.0);
-}`, "output builtin @builtin(position) is not supported yet"},
+}`, "@builtin(position) is a @vertex output or @fragment input, not a @fragment output"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := wgsl.CompilePipeline(fragDepthVertex + tc.src)
