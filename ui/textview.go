@@ -5,7 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// TextView is textview.TextView in ui's type and colors: its headings, quotes and alerts, lists, code, tables and links, whose hint is LinkHint unless the app's LinkHint draws it. The app's StyleOf merges over ui's styles, and its Styles over both, as they do in base. Code is colored by the app's Highlighter, such as highlight.New's. What plugins draw in blocks, typeset display formulas and diagrams, sits on the code's background with its padding inside the scroll, so the scroll bar runs along the block's edge as a code block's does.
+// TextView is textview.TextView in ui's type and colors: its headings, quotes and alerts, lists, code, tables, tasks with Checkbox's box and mark unless the app's TaskCheckbox draws the mark, and links, whose hint is LinkHint unless the app's LinkHint draws it. The app's StyleOf merges over ui's styles, and its Styles over both, as they do in base. Code is colored by the app's Highlighter, such as highlight.New's. What plugins draw in blocks, typeset display formulas and diagrams, sits on the code's background with its padding inside the scroll, so the scroll bar runs along the block's edge as a code block's does.
 type TextView textview.TextView
 
 // Render implements core.Node.
@@ -14,6 +14,9 @@ func (v TextView) Render(cx *core.Scope) core.Node {
 	out := textview.TextView(v)
 	if out.LinkHint == nil {
 		out.LinkHint = linkHint
+	}
+	if out.TaskCheckbox == nil {
+		out.TaskCheckbox = taskCheckMark
 	}
 	app := v.StyleOf
 	out.StyleOf = func(p textview.Part) core.Style {
@@ -67,11 +70,10 @@ func TextViewStyles(cx *core.Scope) textview.Styles {
 		textview.PartList:       {Gap: 4},
 		textview.PartListItem:   {Direction: core.Row, AlignItems: core.AlignStart, Gap: 8},
 		textview.PartListMarker: {Color: c.Muted, MinWidth: core.Pt(TypeBody.FontSize)},
-		textview.PartTaskMarker: {Width: core.Pt(TypeBody.FontSize), Height: core.Pt(TypeBody.FontSize),
-			Margin: core.Edges{Top: (TypeBody.LineHeight - TypeBody.FontSize) / 2}, CornerRadius: RadiusSmall, BorderWidth: 1,
-			BorderColor: c.FieldBorder, Background: c.Field, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-			Color: c.OnAccent, FontSize: TypeCaption.FontSize, LineHeight: TypeCaption.FontSize},
-		textview.PartTaskMarkerChecked: {Background: c.AccentFill, BorderColor: c.AccentFill},
+		// Its type is the check's where the app draws a textview.TextView in these styles.
+		textview.PartTaskMarker: checkboxFace(cx).Merge(core.Style{Margin: core.Edges{Top: (TypeBody.LineHeight - iconSize) / 2},
+			FontSize: TypeCaption.FontSize, LineHeight: TypeCaption.FontSize}),
+		textview.PartTaskMarkerChecked: *checkboxOn,
 		textview.PartListItemContent:   {Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		textview.PartTaskDone:          {Color: c.Muted, TextDecoration: core.TextDecorationLineThrough},
 

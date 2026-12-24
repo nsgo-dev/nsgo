@@ -103,6 +103,9 @@ type TextView struct {
 	// while the pointer rests on the link or an image in it, none for a
 	// link it returns nil for.
 	LinkHint func(base.LinkHint) core.Node
+	// TaskCheckbox, when set, draws what a task item's box (PartTaskMarker)
+	// shows in place of a check mark, following checked.
+	TaskCheckbox func(cx *core.Scope, checked func() bool) core.Node
 	// LinkMenu makes the menu a secondary click on a link, or on an image
 	// in one, opens: given the link's URL and the built-in items, Open Link
 	// (when a press on the link does something) and Copy Link, in the
@@ -926,7 +929,7 @@ func (r *renderer) listItem(cx *core.Scope, l List, item ListItem, live func() L
 		}).Get
 		children = func() []Block { return live().Children }
 	}
-	makeMarker := func(*core.Scope) core.Node {
+	makeMarker := func(cx *core.Scope) core.Node {
 		task := state()
 		if task.task {
 			parts := []Part{PartTaskMarker}
@@ -935,9 +938,15 @@ func (r *renderer) listItem(cx *core.Scope, l List, item ListItem, live func() L
 				parts = append(parts, PartTaskMarkerChecked)
 				check = "✓"
 			}
+			checked := func() bool { return task.done }
+			var mark core.Node
+			if r.tv.TaskCheckbox != nil {
+				mark = r.tv.TaskCheckbox(cx, checked)
+			} else {
+				mark = r.selectable(core.Text{Content: check, SelectionBlock: selectionIgnore})
+			}
 			return core.View{Class: r.class(parts...), StyleFunc: func() core.Style { return r.style(parts...) },
-				Role: core.RoleCheckbox, Checked: func() bool { return task.done }, SelectionBlock: selectionIgnore,
-				Children: []core.Node{r.selectable(core.Text{Content: check, SelectionBlock: selectionIgnore})}}
+				Role: core.RoleCheckbox, Checked: checked, SelectionBlock: selectionIgnore, Children: []core.Node{mark}}
 		}
 		marker := bullets[depth%len(bullets)]
 		if l.Ordered {

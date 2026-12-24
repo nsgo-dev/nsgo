@@ -20,7 +20,13 @@ type Toolbar struct {
 // Render implements core.Node.
 func (t Toolbar) Render(_ *core.Scope) core.Node {
 	return base.Toolbar{Axis: t.Axis, Disabled: t.Disabled, Label: t.Label, TestID: t.TestID, Children: t.Children,
-		Style: core.Style{AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2, Padding: core.All(2), CornerRadius: RadiusControl + 2, Background: ColorInset}.Merge(t.Style)}
+		Style: ToolbarStyle().Merge(t.Style)}
+}
+
+// ToolbarStyle is a Toolbar's look, for a toolbar another component owns,
+// such as ui/richeditor's.
+func ToolbarStyle() core.Style {
+	return core.Style{AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2, Padding: core.All(2), CornerRadius: RadiusControl + 2, Background: ColorInset}
 }
 
 // ToolbarGroup is a run of related items in a Toolbar, read as one unit.
