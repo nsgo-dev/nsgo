@@ -169,7 +169,11 @@ func TestMiddleClickPastesPrimarySelection(t *testing.T) {
 	app.MouseDown("id:term-screen", core.MouseButtonMiddle)
 	app.MouseUp("id:term-screen", core.MouseButtonMiddle)
 	app.Settle()
-	got := conn.take()
+	// The terminal writes its input on a goroutine of its own, so what follows the report bounds the wait.
+	const marker = "\x00middle-click-barrier\x00"
+	term.Send([]byte(marker))
+	var got string
+	app.WaitUntil(5*time.Second, func() bool { got += conn.take(); return strings.Contains(got, marker) })
 	if !strings.Contains(got, "\x1b[<1;") || strings.Contains(got, "from-primary") {
 		t.Fatalf("middle click during mouse tracking = %q, want SGR middle-button report without paste", got)
 	}
