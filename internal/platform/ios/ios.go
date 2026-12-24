@@ -116,6 +116,10 @@ type view struct {
 	bar         *navBar // a screen's system header
 	// headerWrap holds a header view in its screen's bar.
 	headerWrap objc.ID
+	// headerItem is its bar button, kept so the bar keeps the item in place,
+	// and header the screen whose Left or Right it is (nav.go).
+	headerItem objc.ID
+	header     *view
 	drawMu     sync.Mutex      // guards drawing between main thread and async CALayer draws
 	drawing    *driver.Drawing // a canvas's
 	played     []driver.DrawOp // the ops it last drew, its bound arguments' values in place
@@ -2362,12 +2366,16 @@ func (s *surface) apply(b *driver.MountBatch) {
 			if it.Frame.Size == (driver.Size{}) && s.covered(v) {
 				break
 			}
+			empty := v.empty()
 			s.setFrame(v, it, lb)
 			if v.bar != nil {
 				s.layoutBar(v)
 			}
 			if v.headerWrap != 0 {
 				s.sizeHeaderWrap(v)
+			}
+			if v.header != nil && v.empty() != empty {
+				s.headerSized(v)
 			}
 		case driver.ItemScreen:
 			s.configureScreen(v, it.Screen())
@@ -2863,6 +2871,9 @@ func (s *surface) delete(v *view, kept bool) {
 			v.headerWrap.Send(selRemoveFromSuperview)
 		}
 		v.headerWrap.Send(selRelease)
+		if v.headerItem != 0 {
+			v.headerItem.Send(selRelease)
+		}
 	}
 	if !kept && !s.inGhost(v.native) && !s.leaves(v.native) {
 		v.native.Send(selRemoveFromSuperview)

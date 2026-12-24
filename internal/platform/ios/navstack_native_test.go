@@ -205,6 +205,45 @@ func TestStackShowsScreensWithoutSliding(t *testing.T) {
 	na.rest(t, "Home")
 }
 
+// A header view with nothing in it takes no item in the bar, whose glass
+// would show empty: the item comes and goes with its content, on the shown
+// screen and on a covered one.
+func TestEmptyHeaderViewsTakeNoBarItem(t *testing.T) {
+	var left, right *core.Signal[bool]
+	na := startNav(t, func(cx *core.Scope, route string, p *base.NavPage) {
+		if route != "Home" {
+			return
+		}
+		left, right = core.NewSignal(cx, false), core.NewSignal(cx, false)
+		show := func(when *core.Signal[bool]) core.Node {
+			return core.Show{When: when.Get, Then: func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{Width: core.Pt(30), Height: core.Pt(30)}}
+			}}
+		}
+		p.HeaderLeft, p.HeaderRight = show(left), show(right)
+	})
+	items := func(what string, l, r int) ios.NavState {
+		t.Helper()
+		return na.wait(t, what, func(n ios.NavState) bool { return !n.Moving && len(n.Left) == l && len(n.Right) == r })
+	}
+	set := func(l, r bool) { na.do(func() { left.Set(l); right.Set(r) }) }
+	items("empty header views", 0, 0)
+	set(true, true)
+	shown := items("header views with content", 1, 1)
+	set(true, false)
+	items("the right view emptied", 1, 0)
+	set(false, true)
+	if n := items("the right view filled", 0, 1); n.Right[0] != shown.Right[0] {
+		t.Error("the bar got another item for the same view")
+	}
+	na.do(func() { na.nav.Push("Details") })
+	na.rest(t, "Home", "Details")
+	set(true, false)
+	ios.NavBack()
+	na.rest(t, "Home")
+	items("the views changed while covered", 1, 0)
+}
+
 // The search field is the bar's own, under its title, and a scroll that
 // hides it or collapses a large title gives the bar its height back.
 func TestHeaderSearchAndLargeTitleFollowScrolling(t *testing.T) {

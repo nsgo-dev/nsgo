@@ -368,7 +368,7 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		b.collapsed = false
 	}
 	s.showLargeTitle(b)
-	b.left, b.leftSet = s.barItem(c.Left), false
+	s.setLeftItem(v)
 	if len(c.RightSymbols) > 0 {
 		b.item.Send(sel("setRightBarButtonItems:"), s.symbolItems(v, c))
 	} else {
@@ -384,7 +384,7 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		b.titleWidth = 0
 		b.item.Send(sel("setTitleView:"), wrap)
 	}
-	s.setSplitItems(v)
+	s.setSplitItems(v, false)
 	if st := b.stack; st != nil {
 		st.titleBacks()
 		if s.embedded {
@@ -406,8 +406,8 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 
 // setSplitItems sets screen v's back item and leading items: its own, or
 // in a split's column the way back to the column before and the sidebar
-// button (split.go).
-func (s *surface) setSplitItems(v *view) {
+// button (split.go), fading and morphing them in place if animated.
+func (s *surface) setSplitItems(v *view, animated bool) {
 	b := v.bar
 	c := &b.config
 	back, title := c.CanGoBack, c.BackTitle
@@ -439,8 +439,40 @@ func (s *surface) setSplitItems(v *view) {
 			array.Send(sel("addObject:"), it)
 		}
 	}
-	b.item.Send(sel("setLeftBarButtonItems:"), array)
+	b.item.Send(sel("setLeftBarButtonItems:animated:"), array, animated)
 	array.Send(selRelease)
+}
+
+// setLeftItem takes screen v's Left view for setSplitItems to show.
+func (s *surface) setLeftItem(v *view) {
+	b := v.bar
+	b.left, b.leftSet = s.barItem(v, b.config.Left), false
+}
+
+// headerSized follows header view h, one of a screen's Left and Right, as it
+// gets content or loses its last, with which its item comes and goes.
+func (s *surface) headerSized(h *view) {
+	v := h.header
+	if v == nil || v.bar == nil || int(v.id) >= len(s.views) || s.views[v.id] != v {
+		return
+	}
+	b := v.bar
+	st := b.stack
+	animated := st != nil && st.shown == v && !st.moving && st.holder.Send(sel("window")) != 0
+	switch h.id {
+	case b.config.Left:
+		s.setLeftItem(v)
+		s.setSplitItems(v, animated)
+	case b.config.Right:
+		if len(b.config.RightSymbols) > 0 {
+			return
+		}
+		b.item.Send(sel("setRightBarButtonItem:animated:"), s.rightItem(v, &b.config), animated)
+	default:
+		return
+	}
+	b.refit = true
+	s.layoutBar(v)
 }
 
 // configureSearch attaches, updates, or tears down screen v's
@@ -853,7 +885,8 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 }
 
 // rightItem returns the bar button at the end of screen v's header:
-// UIKit's own for c's RightSystemItem, else c's Right view.
+// UIKit's own for c's RightSystemItem, else c's Right view, and none while
+// that is empty.
 func (s *surface) rightItem(v *view, c *driver.ScreenConfig) objc.ID {
 	b := v.bar
 	code, ok := systemItems[c.RightSystemItem]
@@ -862,7 +895,13 @@ func (s *surface) rightItem(v *view, c *driver.ScreenConfig) objc.ID {
 			b.system.Send(selRelease)
 			b.system, b.systemKind = 0, 0
 		}
-		return s.barItem(c.Right)
+		return s.barItem(v, c.Right)
+	}
+	if h := s.viewOf(c.Right); h != nil {
+		h.header = v
+		if first := 0; h.empty() && pressableAt(h.native, &first) == nil {
+			return 0
+		}
 	}
 	if b.systemKind != c.RightSystemItem {
 		if b.system != 0 {
@@ -1051,16 +1090,26 @@ func pressableAt(native objc.ID, skip *int) *view {
 	return nil
 }
 
-// barItem returns a bar button item showing header view id, or nil.
-func (s *surface) barItem(id driver.NodeID) objc.ID {
+// barItem returns the bar button item showing header view id of screen v,
+// nil while the view is empty: the system draws its glass around any item.
+func (s *surface) barItem(v *view, id driver.NodeID) objc.ID {
 	wrap := s.headerWrap(id)
 	if wrap == 0 {
 		return 0
 	}
-	item := objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithCustomView:"), wrap)
-	item.Send(sel("autorelease"))
-	return item
+	h := s.views[id]
+	h.header = v
+	if h.empty() {
+		return 0
+	}
+	if h.headerItem == 0 {
+		h.headerItem = objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithCustomView:"), wrap)
+	}
+	return h.headerItem
 }
+
+// empty reports whether v has no size to show anything at.
+func (v *view) empty() bool { return v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0 }
 
 // headerWrap returns the view the bar holds for header view id: a plain
 // view at its size, which UIKit may move while the core keeps the header

@@ -1539,7 +1539,7 @@ type Screen struct {
 	// toolbar on macOS, an expandable search field in Android's top app bar,
 	// and an inline search input in ui.NavHeader elsewhere.
 	Search *HeaderSearch
-	// HeaderLeft, HeaderRight and HeaderTitle are views the system header shows at its start, at its end and in place of the title. HeaderLeft and HeaderRight take their content's size; HeaderTitle fills the room the bar leaves between its ends when its views grow or take a percentage width, and otherwise takes its content's size bounded by that room.
+	// HeaderLeft, HeaderRight and HeaderTitle are views the system header shows at its start, at its end and in place of the title. HeaderLeft and HeaderRight take their content's size, and no button on iOS while they have none; HeaderTitle fills the room the bar leaves between its ends when its views grow or take a percentage width, and otherwise takes its content's size bounded by that room.
 	HeaderLeft, HeaderRight, HeaderTitle Node
 	// IOS and Android hold what only their platform's header has.
 	IOS     IOSScreenProps

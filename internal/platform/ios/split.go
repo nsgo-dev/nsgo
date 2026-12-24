@@ -920,10 +920,10 @@ func (sp *splitView) setButton(v *view) {
 	old := sp.button
 	sp.button = v
 	if old != nil && old.bar != nil {
-		sp.s.setSplitItems(old)
+		sp.s.setSplitItems(old, false)
 	}
 	if v != nil {
-		sp.s.setSplitItems(v)
+		sp.s.setSplitItems(v, false)
 	}
 }
 
@@ -1054,7 +1054,7 @@ func (s *surface) refreshSplitBack(v *view) {
 	if v.bar == nil {
 		return
 	}
-	s.setSplitItems(v)
+	s.setSplitItems(v, false)
 }
 
 // splitBack is the way back screen v's header shows to the column before
