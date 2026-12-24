@@ -257,6 +257,24 @@ func TestHandleCarriesBlocks(t *testing.T) {
 	}
 }
 
+// The preview is as wide as its text, and a fold, whose parts share the room
+// they are given, as wide as it was.
+func TestHandlePreviewFitsWhatItShows(t *testing.T) {
+	for _, tc := range []struct {
+		html string
+		want core.Points
+	}{
+		{"<h1>o‸ne</h1><p>end</p>", 0}, {fold(false, "su‸m", "<p>in</p>") + "<p>end</p>", 420},
+	} {
+		s := foldSession(t, tc.html)
+		app := startHandle(t, s, handleDesktop)
+		grab(app).to(spot(t, app, s, "end", 0.9))
+		if got := app.Find(dragPreview).Frame.Size.Width; tc.want > 0 && got != tc.want || tc.want == 0 && (got < 8 || got > 100) {
+			t.Errorf("%s: the preview is %v wide", tc.html, got)
+		}
+	}
+}
+
 func TestHandleScrollsNearAnEdge(t *testing.T) {
 	s := foldSession(t, "<p>fi‸rst</p>"+strings.Repeat("<p>line</p>", 200)+"<p>last</p>")
 	app := startHandle(t, s, handleDesktop)

@@ -501,10 +501,14 @@ func (v *rv) previewBlocks(cx *core.Scope, d *blockDrag) []core.Node {
 	}
 	first, _ := v.boxOf(d.blocks[0])
 	room := core.Style{MaxWidth: core.Pt(core.Points(d.width))}
+	// Tables, folds and lines take the room they are given.
+	fills := func(t *NodeType) bool {
+		return tableRole(t) != "" || detailsRole(t) != "" || t.IsBlock() && t.IsLeaf() || v.p.NodeViews[t.Name] != nil && t.IsBlock()
+	}
 	for _, b := range d.blocks {
-		wide := b.typ.IsLeaf() || tableRole(b.typ) != ""
+		wide := fills(b.typ)
 		b.nowNode.Descendants(func(n *Node, _ int, _ *Node, _ int) bool {
-			wide = wide || tableRole(n.Type) != "" || n.IsBlock() && n.IsLeaf()
+			wide = wide || fills(n.Type)
 			return !wide
 		})
 		if wide {

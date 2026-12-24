@@ -144,4 +144,6 @@ return core.VStack(core.Style{Gap: 8},
 
 `Session.CoordsAtPos(pos, side)` 给出光标在某个位置时的坐标，`PageCoordsAtPos` 给出窗口中的坐标：位置正好在自动换行处时，`side` 小于 0 表示上一行末尾，否则表示下一行开头。指针停在链接上会显示它指向哪里；应用有自己的链接卡片时，让 `View.LinkHint` 返回 nil 就不再显示。
 
+在 `ui/richeditor.View` 上设置 `BlockHandle: richeditor.BlockHandle`，选区所在的块旁边就会在页边显示一个手柄。拖动它可以把这个块，或选区覆盖的所有块，移到指示线所在的位置，只占一步撤销；按 Escape，或在没有指示线的地方松开，文档保持不变。触摸屏的页边很窄，不便抓取，因此在 `cx.Env().Desktop()` 为 true 时设置。`Styles.BlockHandle`、`DragPreview`、`DragSource` 和 `DropCursor` 设置各部分的样式。应用使用自己的手柄时，在它的 `Responder` 里调用 session 的 `DragBlock`、`DragTo`、`EndDrag` 和 `CancelDrag`。
+
 自定义文本控件可以用 `Ref.OpenEditMenu` 在聚焦的 `core.Input` 上打开系统编辑菜单。
