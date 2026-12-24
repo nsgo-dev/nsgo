@@ -704,7 +704,7 @@ func TestCheckLockOutlivesItsHolder(t *testing.T) {
 
 // nsgo check -target android_arm64 warns about a linked module whose nsgo-module.yaml targets lacks that target, and says nothing about a module without the file or when the target is listed (#2462).
 func TestCheckTargetWarnsOnUnsupportedLinkedModule(t *testing.T) {
-	fullmatrix.Needs(t, "android/arm64")
+	fullmatrix.Needs(t, "android/arm64", "darwin/arm64")
 	if testing.Short() {
 		t.Skip("cross-vets a real package")
 	}
