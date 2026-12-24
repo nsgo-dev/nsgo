@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView` e `StrokeFromView` prendono i colori dal tema.
 - `Em` dimensiona un canvas in em del font, così scala con il testo.
 
+### Ombre e gradienti morbidi
+
+Un'ombra o un gradiente ampio e tenue può mostrare dei gradini, perché i colori di uno schermo hanno 256 livelli per canale. `SetDither(true)` li nasconde con un motivo fisso inferiore a un livello:
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+È disattivato per impostazione predefinita. Ciò che viene retinato dipende dalla piattaforma; il resto è disegnato come senza:
+
+| Piattaforma | Ombre | Gradienti | Riempimenti con shader |
+| --- | --- | --- | --- |
+| Linux | Sì | Sì | Sì |
+| Piattaforme Apple | Sì | Lo fa già il sistema | Sì |
+| Windows | No | No | Sì |
+| Web | No | Dipende dal browser | Sì |
+| Android, HarmonyOS, miniprogrammi | No | No | No |
+
+- I colori pieni restano esatti. Un colore traslucido che un gradiente o uno shader mantiene costante può alternarsi tra i suoi due livelli più vicini.
+- Sulle piattaforme Apple, un'ombra viene retinata solo con l'operazione di composizione predefinita, source-over.
+
 ## Testo e immagini
 
 - `FillTextBox` manda a capo il testo a una larghezza; `MeasureText` lo misura con i font dell'app.

@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView` et `StrokeFromView` prennent les couleurs du thème.
 - `Em` dimensionne un canevas en em de la police, pour qu'il suive le texte.
 
+### Ombres et dégradés doux
+
+Une ombre ou un dégradé large et pâle peut laisser voir des paliers, car les couleurs d'un écran ont 256 niveaux par canal. `SetDither(true)` les masque avec un motif fixe de moins d'un niveau :
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+Il est désactivé par défaut. Ce qu'il trame dépend de la plateforme ; le reste est dessiné comme sans lui :
+
+| Plateforme | Ombres | Dégradés | Remplissages par shader |
+| --- | --- | --- | --- |
+| Linux | Oui | Oui | Oui |
+| Plateformes Apple | Oui | Le système le fait déjà | Oui |
+| Windows | Non | Non | Oui |
+| Web | Non | Selon le navigateur | Oui |
+| Android, HarmonyOS, mini-programmes | Non | Non | Non |
+
+- Les couleurs unies restent exactes. Une couleur translucide qu'un dégradé ou un shader garde constante peut alterner entre ses deux niveaux les plus proches.
+- Sur les plateformes Apple, une ombre n'est tramée qu'avec l'opération de composition par défaut, source-over.
+
 ## Texte et images
 
 - `FillTextBox` passe le texte à la ligne à une largeur ; `MeasureText` le mesure avec les polices de l'application.

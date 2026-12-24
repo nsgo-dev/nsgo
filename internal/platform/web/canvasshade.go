@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvas2d"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvasdither"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/glsl"
@@ -40,7 +41,7 @@ type canvasGL struct {
 	gl     js.Value // null where the browser has no WebGL 2
 	// programs are the programs linked so far, by the program; one that
 	// failed is kept, its prog null.
-	programs map[*driver.ShaderProgram]*canvasProgram
+	programs map[canvasshade.Program]*canvasProgram
 	vbo, ubo js.Value
 	vbytes   js.Value // a Uint8Array the vertices go through
 	// textures are the loaded images' textures, by ImageSource.Key, and
@@ -91,7 +92,7 @@ in vec4 vColor;
 out vec4 nsgoColor;
 
 void main() {
-	nsgoColor = nsgoShader(vec4(vDst, 0.0, 1.0), vUV) * vColor;
+	nsgoColor = nsgoOut(nsgoShader(vec4(vDst, 0.0, 1.0), vUV) * vColor, gl_FragCoord);
 }
 `
 
@@ -100,7 +101,7 @@ func (s *surface) canvasContext() *canvasGL {
 		c := js.Global().Get("document").Call("createElement", "canvas")
 		opts := map[string]any{"alpha": true, "premultipliedAlpha": true, "antialias": false, "depth": false, "stencil": false, "preserveDrawingBuffer": true}
 		s.canvasGL = &canvasGL{canvas: c, gl: c.Call("getContext", "webgl2", opts),
-			programs: map[*driver.ShaderProgram]*canvasProgram{}, pixels: map[*goimage.RGBA]*shadePixels{}}
+			programs: map[canvasshade.Program]*canvasProgram{}, pixels: map[*goimage.RGBA]*shadePixels{}}
 		if g := s.canvasGL; !g.gl.IsNull() {
 			gl := g.gl
 			g.vbo, g.ubo = gl.Call("createBuffer"), gl.Call("createBuffer")
@@ -120,11 +121,11 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 	if gl.IsNull() {
 		return false
 	}
-	sh := driver.PaintShader(op.Shader)
-	prog := g.programs[sh.Program]
+	key := canvasshade.ProgramOf(op)
+	prog := g.programs[key]
 	if prog == nil {
-		prog = g.link(sh.Program)
-		g.programs[sh.Program] = prog
+		prog = g.link(key)
+		g.programs[key] = prog
 	}
 	if prog.prog.IsNull() {
 		return false
@@ -175,6 +176,10 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 	clear(prog.buf)
 	shaderir.PutLanes(prog.buf, prog.offsets, prog.types, lanes, 4)
 	js.CopyBytesToJS(prog.bytes, prog.buf)
+	alpha := 1.0
+	if op.Dither {
+		alpha = pass.Fade(op, p.Ctx.Get("globalAlpha").Float())
+	}
 	verts := pass.Pack(nil, false)
 	raw := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(verts))), len(verts)*4)
 	if g.vbytes.IsUndefined() || g.vbytes.Length() < len(raw) {
@@ -211,6 +216,9 @@ func (s *surface) shadeCanvas(v *view, p *canvas2d.Player, op *driver.DrawOp) bo
 
 	ctx := p.Ctx
 	ctx.Call("save")
+	if op.Dither {
+		ctx.Set("globalAlpha", alpha)
+	}
 	ctx.Call("setTransform", 1, 0, 0, 1, 0, 0)
 	ctx.Set("imageSmoothingEnabled", false)
 	// The viewport is the canvas's bottom left corner.
@@ -336,12 +344,13 @@ func (g *canvasGL) release() {
 
 // link translates p for canvas passes and links it; a program that fails
 // has a null prog.
-func (g *canvasGL) link(p *driver.ShaderProgram) *canvasProgram {
+func (g *canvasGL) link(p canvasshade.Program) *canvasProgram {
 	gl := g.gl
 	cp := &canvasProgram{prog: js.Null()}
 	ir := p.IR
 	src := "#version 300 es\nprecision highp float;\nprecision highp int;\n\n" +
-		glsl.Fragment(ir, "nsgoShader", glsl.Options{FlipY: "true", Block: "NsgoUniforms"}) + canvasGLMain
+		glsl.Fragment(ir, "nsgoShader", glsl.Options{FlipY: "true", Block: "NsgoUniforms"}) +
+		canvasdither.GLSL(p.Dither) + canvasGLMain
 	compile := func(kind, src string) js.Value {
 		sh := gl.Call("createShader", gl.Get(kind))
 		gl.Call("shaderSource", sh, src)

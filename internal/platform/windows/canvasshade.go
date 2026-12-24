@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvasdither"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/hlsl"
@@ -84,7 +85,7 @@ NsgoCanvasOut nsgoCanvasVertex(NsgoCanvasIn i) {
 }
 
 float4 nsgoCanvasPixel(NsgoCanvasOut i) : SV_Target {
-	return nsgoShader(float4(i.dst, 0.0, 1.0), i.pos) * i.color;
+	return nsgoOut(nsgoShader(float4(i.dst, 0.0, 1.0), i.pos) * i.color, i.position);
 }
 `
 
@@ -103,7 +104,7 @@ type d3dCanvasProgram struct {
 // render target. Keeping them on gfx lets windowless RenderDrawing calls run
 // independently and concurrently without mixing COM objects across devices.
 type d3dCanvasState struct {
-	programs      map[*driver.ShaderProgram]*d3dCanvasProgram
+	programs      map[canvasshade.Program]*d3dCanvasProgram
 	blend, raster *comObject
 	target        passTarget
 }
@@ -112,7 +113,7 @@ func (g *gfx) canvasShadeState() *d3dCanvasState {
 	if s, ok := g.canvasShade.(*d3dCanvasState); ok && s != nil {
 		return s
 	}
-	s := &d3dCanvasState{programs: map[*driver.ShaderProgram]*d3dCanvasProgram{}}
+	s := &d3dCanvasState{programs: map[canvasshade.Program]*d3dCanvasProgram{}}
 	g.canvasShade = s
 	g.releaseCanvasShade = s.release
 	return s
@@ -130,7 +131,7 @@ func (s *d3dCanvasState) release() {
 }
 
 // canvasProgram returns prog compiled for canvas passes on g, or nil.
-func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
+func (g *gfx) canvasProgram(prog canvasshade.Program) *d3dCanvasProgram {
 	cs := g.canvasShadeState()
 	if p := cs.programs[prog]; p != nil {
 		if p.failed {
@@ -141,7 +142,7 @@ func (g *gfx) canvasProgram(prog *driver.ShaderProgram) *d3dCanvasProgram {
 	p := &d3dCanvasProgram{failed: true}
 	cs.programs[prog] = p
 	ir := prog.IR
-	src := hlsl.Fragment(ir, "nsgoShader", 0, 0) + canvasStage
+	src := hlsl.Fragment(ir, "nsgoShader", 0, 0) + canvasdither.HLSL(prog.Dither) + canvasStage
 	vs, ok := compileHLSL(src, "nsgoCanvasVertex", "vs_5_0")
 	if !ok {
 		return nil
@@ -207,8 +208,7 @@ func (c *canvasPlayer) shade(op *driver.DrawOp) bool {
 	if g == nil || g.d3d == nil {
 		return false
 	}
-	sh := driver.PaintShader(op.Shader)
-	prog := g.canvasProgram(sh.Program)
+	prog := g.canvasProgram(canvasshade.ProgramOf(op))
 	if prog == nil || !g.canvasStates() {
 		return false
 	}
@@ -260,6 +260,7 @@ func (c *canvasPlayer) shade(op *driver.DrawOp) bool {
 	lanes := pass.Lanes(prog.textures, func(i int) (float64, float64) { return sizes[i][0], sizes[i][1] })
 	buf := make([]byte, prog.size)
 	shaderir.PutLanes(buf, prog.offsets, prog.types, lanes, 4)
+	alpha := float32(pass.Fade(op, float64(c.st.alpha)))
 	w, h := uint32(pass.Bounds.Dx()), uint32(pass.Bounds.Dy())
 	bmp := c.renderPass(prog, w, h, pass.Pack(nil, false), len(pass.Vertices), buf, srvs, float32(px))
 	if bmp == nil {
@@ -269,7 +270,6 @@ func (c *canvasPlayer) shade(op *driver.DrawOp) bool {
 	s := float32(px)
 	b := pass.Bounds
 	dst := rectF{float32(b.Min.X) / s, float32(b.Min.Y) / s, float32(b.Max.X) / s, float32(b.Max.Y) / s}
-	alpha := c.st.alpha
 	toView := c.world.invert()
 	c.paint(func(dc *comObject, base matrix) {
 		c.setTransform(dc, toView.then(base))

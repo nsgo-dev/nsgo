@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView`와 `StrokeFromView`는 테마에서 색을 가져옵니다.
 - `Em`은 글꼴의 em으로 캔버스 크기를 정해 글자와 함께 커지게 합니다.
 
+### 부드러운 그림자와 그라데이션
+
+화면의 색은 채널당 256단계라서 넓고 옅은 그림자나 그라데이션에는 계단이 보일 수 있습니다. `SetDither(true)`는 한 단계보다 작은 고정 패턴으로 계단을 숨깁니다.
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+기본값은 꺼짐입니다. 디더링하는 대상은 플랫폼마다 다르며, 나머지는 이 설정이 없을 때처럼 그려집니다.
+
+| 플랫폼 | 그림자 | 그라데이션 | 셰이더 채우기 |
+| --- | --- | --- | --- |
+| Linux | 예 | 예 | 예 |
+| Apple 플랫폼 | 예 | 시스템이 이미 합니다 | 예 |
+| Windows | 아니요 | 아니요 | 예 |
+| 웹 | 아니요 | 브라우저에 따라 다름 | 예 |
+| Android, HarmonyOS, 미니 프로그램 | 아니요 | 아니요 | 아니요 |
+
+- 단색은 정확하게 유지됩니다. 그라데이션이나 셰이더가 일정하게 유지하는 반투명 색은 가장 가까운 두 단계를 번갈아 가질 수 있습니다.
+- Apple 플랫폼에서는 기본 합성 연산인 source-over일 때만 그림자를 디더링합니다.
+
 ## 텍스트와 이미지
 
 - `FillTextBox`는 너비에 맞춰 텍스트를 줄바꿈하고, `MeasureText`는 앱 글꼴로 잽니다.

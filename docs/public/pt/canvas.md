@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView` e `StrokeFromView` pegam cores do tema.
 - `Em` dimensiona um canvas em ems da fonte, para ele acompanhar o texto.
 
+### Sombras e gradientes suaves
+
+Uma sombra ou um gradiente largo e tênue pode mostrar degraus, pois as cores de uma tela têm 256 níveis por canal. `SetDither(true)` os esconde com um padrão fixo de menos de um nível:
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+Vem desativado por padrão. O que ele pontilha depende da plataforma; o resto é desenhado como sem ele:
+
+| Plataforma | Sombras | Gradientes | Preenchimentos com shader |
+| --- | --- | --- | --- |
+| Linux | Sim | Sim | Sim |
+| Plataformas da Apple | Sim | O sistema já faz | Sim |
+| Windows | Não | Não | Sim |
+| Web | Não | Depende do navegador | Sim |
+| Android, HarmonyOS, miniprogramas | Não | Não | Não |
+
+- Cores sólidas continuam exatas. Uma cor translúcida que um gradiente ou shader mantém constante pode alternar entre seus dois níveis mais próximos.
+- Nas plataformas da Apple, uma sombra só é pontilhada na operação de composição padrão, source-over.
+
 ## Texto e imagens
 
 - `FillTextBox` quebra o texto em uma largura; `MeasureText` o mede com as fontes do app.

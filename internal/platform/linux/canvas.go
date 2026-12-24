@@ -231,6 +231,7 @@ type canvasPlayer struct {
 	fail             func(error) // fails a windowless render
 	st               canvasState
 	stack            []canvasState
+	dither           bool // the op playing is dithered (canvasdither.go)
 	waited           bool
 	pathNonEmpty     bool
 	uiFamily         string
@@ -317,6 +318,7 @@ func (w *window) playCanvasOps(v *view, d *driver.Drawing, cr uintptr, r rect, o
 
 func (p *canvasPlayer) play(op *driver.DrawOp) {
 	cr := p.cr
+	p.dither = op.Dither
 	f := func(v float32) float64 { return float64(v) }
 	switch op.Kind {
 	case driver.DrawSave:
@@ -405,14 +407,14 @@ func (p *canvasPlayer) play(op *driver.DrawOp) {
 	case driver.DrawFill:
 		p.shadowed(func(cr uintptr) {
 			cairoSetFillRule(cr, fillRule(op.EvenOdd))
-			p.source(cr, p.st.fill, p.st.fillGrad)
+			p.source(cr, p.st.fill, p.st.fillGrad, &cairoFillExtents)
 			cairoFillPreserve(cr)
 			cairoSetFillRule(cr, 0)
 		})
 	case driver.DrawStroke:
 		p.shadowed(func(cr uintptr) {
 			p.lineStyle(cr)
-			p.source(cr, p.st.stroke, p.st.strokeGrad)
+			p.source(cr, p.st.stroke, p.st.strokeGrad, &cairoStrokeExtents)
 			cairoStrokePreserve(cr)
 		})
 	case driver.DrawClip:
@@ -514,9 +516,14 @@ func (p *canvasPlayer) lineStyle(cr uintptr) {
 	}
 }
 
-// source sets c, or g when not nil, as cr's source under the global
-// alpha.
-func (p *canvasPlayer) source(cr uintptr, c driver.Color, g *driver.CanvasGradient) {
+// source sets c, or g when not nil, as cr's source under the global alpha,
+// for painting what extents bounds (ditheredGradient). A shadow's mask takes
+// a gradient as it is.
+func (p *canvasPlayer) source(cr uintptr, c driver.Color, g *driver.CanvasGradient,
+	extents *cairoExtents) {
+	if g != nil && p.dither && cr == p.cr && p.ditheredGradient(g, p.st.alpha, extents) {
+		return
+	}
 	p.sourceWithAlpha(cr, c, g, p.st.alpha)
 }
 
@@ -624,6 +631,10 @@ func (p *canvasPlayer) shadowed(draw func(cr uintptr)) {
 		draw(p.cr)
 		return
 	}
+	if p.dither && p.ditheredShadow(&sh, draw) {
+		draw(p.cr)
+		return
+	}
 	scale := p.scale
 	if scale <= 0 {
 		scale = 1
@@ -718,11 +729,11 @@ func (p *canvasPlayer) text(op *driver.DrawOp) {
 	p.shadowed(func(cr uintptr) {
 		if stroke {
 			p.lineStyle(cr)
-			p.source(cr, p.st.stroke, p.st.strokeGrad)
+			p.source(cr, p.st.stroke, p.st.strokeGrad, &cairoStrokeExtents)
 			cairoStrokePreserve(cr)
 			return
 		}
-		p.source(cr, p.st.fill, p.st.fillGrad)
+		p.source(cr, p.st.fill, p.st.fillGrad, &cairoFillExtents)
 		cairoFillPreserve(cr)
 	})
 }
@@ -846,7 +857,7 @@ func (p *canvasPlayer) fillMixedTextRuns(l uintptr, runs []textRun) {
 	cText := pangoLayoutGetText(l)
 	p.shadowed(func(cr uintptr) {
 		if hasPath {
-			p.source(cr, p.st.fill, p.st.fillGrad)
+			p.source(cr, p.st.fill, p.st.fillGrad, &cairoFillExtents)
 			cairoFill(cr)
 		}
 		for _, r := range runs {
@@ -864,7 +875,7 @@ func (p *canvasPlayer) fillMixedTextRuns(l uintptr, runs []textRun) {
 				cairoPatternDestroy(pat)
 			} else {
 				cairoMoveTo(cr, r.x, r.y)
-				p.source(cr, p.st.fill, p.st.fillGrad)
+				p.source(cr, p.st.fill, p.st.fillGrad, nil)
 				pangoCairoShowGlyphItem(cr, cText, r.run)
 			}
 		}

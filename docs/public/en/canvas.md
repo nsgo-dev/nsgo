@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView` and `StrokeFromView` take colors from the theme.
 - `Em` sizes a canvas in the font's ems, so it scales with text.
 
+### Soft shadows and gradients
+
+A wide, faint shadow or gradient can show steps, as a screen's colors have 256 levels a channel. `SetDither(true)` hides them with a fixed pattern of less than one level:
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+It is off by default. What it dithers depends on the platform; the rest is drawn as without it:
+
+| Platform | Shadows | Gradients | Shader paints |
+| --- | --- | --- | --- |
+| Linux | Yes | Yes | Yes |
+| Apple platforms | Yes | The system does already | Yes |
+| Windows | No | No | Yes |
+| Web | No | Up to the browser | Yes |
+| Android, HarmonyOS, mini programs | No | No | No |
+
+- Solid colors stay exact. A translucent color that a gradient or shader keeps constant may alternate between its two nearest levels.
+- On Apple platforms, a shadow is dithered only under the default composite operation, source-over.
+
 ## Text and images
 
 - `FillTextBox` wraps text at a width; `MeasureText` measures it with the app's fonts.

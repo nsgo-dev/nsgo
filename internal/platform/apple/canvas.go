@@ -245,9 +245,13 @@ type canvasState struct {
 	fill, stroke         driver.Color
 	fillGrad, strokeGrad *driver.CanvasGradient
 	shadow               bool
+	cast                 driver.DrawOp // DrawShadow, for ditheredShadow
 	clipped              bool
 	alpha                float64
 	composite            driver.CompositeOp
+	// The line style, which a dithered shadow's mask takes.
+	width, miter float64
+	cap, join    int32
 	// dash and phase are the dash pattern, which an offset sets again.
 	dash  []float64
 	phase float64
@@ -293,7 +297,7 @@ func PlayOver(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.
 func newPlayer(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.CanvasSplit, host CanvasHost) *player {
 	ensureCanvas()
 	return &player{ctx: ctx, drawing: d, ops: ops, split: split, base: cgContextGetCTM(ctx), host: host,
-		stack: []canvasState{{fill: 0x000000ff, stroke: 0x000000ff, alpha: 1}}}
+		stack: []canvasState{{fill: 0x000000ff, stroke: 0x000000ff, alpha: 1, width: 1, miter: 10}}}
 }
 
 func (p *player) run() {
@@ -445,6 +449,10 @@ func (p *player) moveTo(x, y float64) {
 func (p *player) play(at int) {
 	op := &p.ops[at]
 	ctx := p.ctx
+	if op.Dither && p.st().shadow && p.st().composite == driver.CompositeSourceOver &&
+		op.Kind != driver.DrawClear && p.ditheredShadow(at) {
+		return
+	}
 	f := func(v float32) float64 { return float64(v) }
 	switch op.Kind {
 	case driver.DrawSave:
@@ -544,12 +552,16 @@ func (p *player) play(at int) {
 			p.st().strokeGrad = op.Gradient
 		}
 	case driver.DrawLineWidth:
+		p.st().width = f(op.W)
 		cgContextSetLineWidth(ctx, f(op.W))
 	case driver.DrawLineCap:
+		p.st().cap = int32(op.Cap)
 		cgContextSetLineCap(ctx, int32(op.Cap))
 	case driver.DrawLineJoin:
+		p.st().join = int32(op.Join)
 		cgContextSetLineJoin(ctx, int32(op.Join))
 	case driver.DrawMiterLimit:
+		p.st().miter = f(op.W)
 		cgContextSetMiterLimit(ctx, f(op.W))
 	case driver.DrawLineDash:
 		var dash []float64
@@ -572,7 +584,7 @@ func (p *player) play(at int) {
 	case driver.DrawShadow:
 		k := cmp.Or(p.host.shadowScale, 1)
 		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X)*k, f(op.Y)*k, p.host.BaseUp), f(op.R)*k, p.cgColor(op.Color))
-		p.st().shadow = op.Color&0xff != 0
+		p.st().shadow, p.st().cast = op.Color&0xff != 0, *op
 	case driver.DrawClear:
 		cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
 	case driver.DrawFillText, driver.DrawStrokeText:

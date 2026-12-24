@@ -385,6 +385,48 @@ func TestTextRenderingIsSavedAndStampedOnTexts(t *testing.T) {
 	}
 }
 
+func TestDitherIsSavedAndStampedOnPaintingOps(t *testing.T) {
+	marks := func(d *Drawing) string {
+		var got string
+		for i := range d.Ops {
+			op := &d.Ops[i]
+			if op.Kind.Paints() {
+				got += string("-+"[btoi(op.Dither)])
+			} else if op.Dither {
+				t.Errorf("op %d of kind %d does not paint and is dithered", i, op.Kind)
+			}
+		}
+		return got
+	}
+	svg, err := ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/><circle cx="4" cy="4" r="2" fill="red"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := ImageSource{URI: "a"}
+	d := NewDrawing(nil)
+	d.FillRect(0, 0, 1, 1)
+	d.Save().SetDither(true)
+	d.Rect(0, 0, 1, 1).Fill().StrokeRect(0, 0, 1, 1).FillText("a", 0, 0, Font{}).DrawImage(img, 0, 0)
+	d.Save().SetDither(false).FillRect(0, 0, 1, 1).Restore()
+	d.DrawSVG(svg, 0, 0)
+	d.Restore().FillRect(0, 0, 1, 1).DrawSVG(svg, 0, 0)
+	if got, want := marks(d), "-++++-++---"; got != want {
+		t.Errorf("dithered ops = %q, want %q", got, want)
+	}
+	d.Save().SetDither(true)
+	d.Reset()
+	if got := marks(d.FillRect(0, 0, 1, 1)); got != "-" {
+		t.Errorf("after Reset, dithered ops = %q, want -", got)
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func TestTextMetricsZeroAlloc(t *testing.T) {
 	e := &countingEngine{}
 	d := NewDrawing(e)

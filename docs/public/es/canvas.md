@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView` y `StrokeFromView` toman los colores del tema.
 - `Em` dimensiona un lienzo en ems de la fuente, para que escale con el texto.
 
+### Sombras y degradados suaves
+
+Una sombra o un degradado ancho y tenue puede mostrar escalones, ya que los colores de una pantalla tienen 256 niveles por canal. `SetDither(true)` los oculta con un patrón fijo de menos de un nivel:
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+Está desactivado por defecto. Lo que trama depende de la plataforma; el resto se dibuja como sin él:
+
+| Plataforma | Sombras | Degradados | Rellenos con shader |
+| --- | --- | --- | --- |
+| Linux | Sí | Sí | Sí |
+| Plataformas de Apple | Sí | Ya lo hace el sistema | Sí |
+| Windows | No | No | Sí |
+| Web | No | Depende del navegador | Sí |
+| Android, HarmonyOS, miniprogramas | No | No | No |
+
+- Los colores sólidos quedan exactos. Un color translúcido que un degradado o shader mantiene constante puede alternar entre sus dos niveles más cercanos.
+- En las plataformas de Apple, una sombra solo se trama con la operación de composición predeterminada, source-over.
+
 ## Texto e imágenes
 
 - `FillTextBox` ajusta el texto a un ancho; `MeasureText` lo mide con las fuentes de la app.

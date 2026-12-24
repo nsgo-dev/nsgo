@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView` 和 `StrokeFromView` 从主题取色。
 - `Em` 以字体的 em 为单位设置画布尺寸，让它随文字缩放。
 
+### 柔和的阴影和渐变
+
+屏幕颜色每个通道只有 256 级，因此又宽又淡的阴影或渐变可能露出色阶。`SetDither(true)` 用不到一级的固定图案把它们藏起来：
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+默认关闭。抖动哪些内容取决于平台，其余部分照常绘制：
+
+| 平台 | 阴影 | 渐变 | 着色器填充 |
+| --- | --- | --- | --- |
+| Linux | 是 | 是 | 是 |
+| Apple 平台 | 是 | 系统已自行抖动 | 是 |
+| Windows | 否 | 否 | 是 |
+| Web | 否 | 由浏览器决定 | 是 |
+| Android、鸿蒙、小程序 | 否 | 否 | 否 |
+
+- 纯色保持精确。渐变或着色器中保持不变的半透明颜色，可能在最接近的两级之间交替。
+- 在 Apple 平台上，只有使用默认的合成操作 source-over 时才会抖动阴影。
+
 ## 文字与图片
 
 - `FillTextBox` 在指定宽度内换行；`MeasureText` 用应用的字体测量文字。

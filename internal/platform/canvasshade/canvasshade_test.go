@@ -55,6 +55,35 @@ func TestPlanClipsAndSkips(t *testing.T) {
 	}
 }
 
+// TestPlanAnchorsDitheredPasses has the pass start on the pattern's period
+// whatever the clip, with its shapes where they were.
+func TestPlanAnchorsDitheredPasses(t *testing.T) {
+	plan := func(dither bool, clip image.Rectangle) Pass {
+		d := driver.NewDrawing(nil).SetDither(dither).DrawShader(shader(), 3, 5, 40, 30)
+		p, ok := Plan(d, &d.Ops[0], Affine{A: 1, D: 1}, clip, Image{})
+		if !ok {
+			t.Fatal("no pass")
+		}
+		return p
+	}
+	clip := image.Rect(-5, 11, 29, 100)
+	off, on := plan(false, clip), plan(true, clip)
+	if want := image.Rect(3, 11, 29, 35); off.Bounds != want {
+		t.Errorf("bounds %v, want %v", off.Bounds, want)
+	}
+	if want := image.Rect(0, 8, 32, 40); on.Bounds != want {
+		t.Errorf("dithered, bounds %v, want %v", on.Bounds, want)
+	}
+	for i := range on.Vertices {
+		if on.Vertices[i].X != off.Vertices[i].X+3 || on.Vertices[i].Y != off.Vertices[i].Y+3 {
+			t.Errorf("vertex %d moved from %v to %v", i, off.Vertices[i], on.Vertices[i])
+		}
+	}
+	if b := plan(true, image.Rect(-9000, -9000, 9000, 9000)).Bounds; b.Dx() > maxSide || b.Dy() > maxSide {
+		t.Errorf("bounds %v are past the longest side", b)
+	}
+}
+
 func TestPlanAtlasSprites(t *testing.T) {
 	img := driver.ImageSource{URI: "atlas.png"}
 	d := driver.NewDrawing(nil).SetShader(shader()).DrawAtlas(

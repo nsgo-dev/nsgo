@@ -52,7 +52,7 @@ func (a DrawOp) Equal(b DrawOp) bool {
 		a.EvenOdd == b.EvenOdd && a.Gradient == b.Gradient && a.Composite == b.Composite &&
 		a.Dash == b.Dash && a.ImageIndex == b.ImageIndex && a.Sampling == b.Sampling && a.ColorSpace == b.ColorSpace &&
 		a.VertexStart == b.VertexStart && a.VertexLen == b.VertexLen && a.SpriteStart == b.SpriteStart && a.SpriteLen == b.SpriteLen &&
-		a.Tinted == b.Tinted && a.Shader == b.Shader &&
+		a.Tinted == b.Tinted && a.Shader == b.Shader && a.Dither == b.Dither &&
 		a.TextAlign == b.TextAlign && a.TextBaseline == b.TextBaseline
 }
 

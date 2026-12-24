@@ -4,8 +4,6 @@ package apple
 
 import (
 	"fmt"
-	"image"
-	"math"
 	"strings"
 	"structs"
 	"sync"
@@ -15,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvasdither"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
@@ -61,12 +60,12 @@ type canvasPipeline struct {
 
 // canvasPipelines holds each program's pipeline. canvasPipelinesMu guards it and its pipelines' state, ready and waiting: a windowless render (RenderDrawing) shades on its caller's goroutine while views shade on the main thread.
 var (
-	canvasPipelines   = map[*driver.ShaderProgram]*canvasPipeline{}
+	canvasPipelines   = map[canvasshade.Program]*canvasPipeline{}
 	canvasPipelinesMu sync.Mutex
 )
 
 // canvasPipeline returns prog's pipeline once it has compiled, or nil while it compiles, after which a view's canvas draws again. A windowless render has no redraw to come back with, so it waits for the compile.
-func (p *player) canvasPipeline(prog *driver.ShaderProgram) *canvasPipeline {
+func (p *player) canvasPipeline(prog canvasshade.Program) *canvasPipeline {
 	canvasPipelinesMu.Lock()
 	pipe := canvasPipelines[prog]
 	if pipe == nil {
@@ -93,8 +92,7 @@ func (p *player) shade(op *driver.DrawOp) bool {
 	if !loadMetal() {
 		return false
 	}
-	sh := driver.PaintShader(op.Shader)
-	pipe := p.canvasPipeline(sh.Program)
+	pipe := p.canvasPipeline(canvasshade.ProgramOf(op))
 	if pipe == nil {
 		p.waited = true
 		return true
@@ -117,17 +115,14 @@ func (p *player) shade(op *driver.DrawOp) bool {
 		size = canvasshade.Image{W: float64(first.points.Width), H: float64(first.points.Height),
 			PixelsW: float64(first.w), PixelsH: float64(first.h)}
 	}
-	ctm := cgContextGetCTM(p.ctx)
-	m := canvasshade.Affine{A: ctm.A, B: ctm.B, C: ctm.C, D: ctm.D, E: ctm.X, F: ctm.Y}
-	clip := cgContextGetClipBoundingBox(p.ctx)
-	x0, y0 := math.Inf(1), math.Inf(1)
-	x1, y1 := math.Inf(-1), math.Inf(-1)
-	for _, c := range [4][2]float64{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
-		x, y := m.Apply(clip.Origin.X+c[0]*clip.Size.Width, clip.Origin.Y+c[1]*clip.Size.Height)
-		x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+	px := canvasPixels{device: affine{A: 1, D: 1}, user: cgContextGetCTM(p.ctx)}
+	if op.Dither {
+		px = p.pixels()
+	} else {
+		px.clip = px.user.pixelBounds(cgContextGetClipBoundingBox(p.ctx))
 	}
-	bounds := image.Rect(int(math.Floor(x0)), int(math.Floor(y0)), int(math.Ceil(x1)), int(math.Ceil(y1)))
-	pass, ok := canvasshade.Plan(p.drawing, op, m, bounds, size)
+	m := canvasshade.Affine{A: px.user.A, B: px.user.B, C: px.user.C, D: px.user.D, E: px.user.X, F: px.user.Y}
+	pass, ok := canvasshade.Plan(p.drawing, op, m, px.clip, size)
 	if !ok {
 		return true
 	}
@@ -149,6 +144,7 @@ func (p *player) shade(op *driver.DrawOp) bool {
 	lanes := pass.Lanes(pipe.textures, func(i int) (float64, float64) { return sizes[i][0], sizes[i][1] })
 	buf := make([]byte, pipe.size)
 	shaderir.PutLanes(buf, pipe.offsets, pipe.types, lanes, 1)
+	alpha := pass.Fade(op, p.st().alpha)
 	w, h := pass.Bounds.Dx(), pass.Bounds.Dy()
 	img := renderCanvasPass(pipe.state, w, h, pass.Pack(nil, false), len(pass.Vertices), buf, textures)
 	if img == 0 {
@@ -156,8 +152,10 @@ func (p *player) shade(op *driver.DrawOp) bool {
 	}
 	defer Release(img)
 	cgContextSaveGState(p.ctx)
-	cgContextConcatCTM(p.ctx, ctm.invert())
-	p.drawImage(img, float64(pass.Bounds.Min.X), float64(pass.Bounds.Min.Y), float64(w), float64(h), driver.ImageSamplingNearest)
+	if op.Dither {
+		cgContextSetAlpha(p.ctx, alpha)
+	}
+	p.drawPixels(&px, img, pass.Bounds.Min, w, h)
 	cgContextRestoreGState(p.ctx)
 	return true
 }
@@ -334,14 +332,14 @@ vertex NsgoCanvasOut nsgoCanvasVertex(uint vid [[vertex_id]], constant float *v 
 }
 
 fragment float4 nsgoCanvasFragment(NsgoCanvasOut in [[stage_in]], constant Uniforms& uniforms [[buffer(0)]]{{params}}) {
-	return nsgoShader(uniforms{{args}}, float4(in.dst, 0.0, 1.0), in.pos) * in.color;
+	return nsgoOut(nsgoShader(uniforms{{args}}, float4(in.dst, 0.0, 1.0), in.pos) * in.color, in.position);
 }
 `
 
 // compileCanvasMetal translates prog for canvas passes and compiles it on
 // a goroutine, drawing again the canvases waiting for it once it is
 // ready.
-func compileCanvasMetal(prog *driver.ShaderProgram) *canvasPipeline {
+func compileCanvasMetal(prog canvasshade.Program) *canvasPipeline {
 	p := &canvasPipeline{waiting: map[any]func(){}, compiled: make(chan struct{})}
 	ir := prog.IR
 	p.offsets, p.size = msl.UniformLanes(ir)
@@ -353,7 +351,7 @@ func compileCanvasMetal(prog *driver.ShaderProgram) *canvasPipeline {
 		fmt.Fprintf(&params, ", texture2d<float> T%[1]d [[texture(%[1]d)]]", i)
 		fmt.Fprintf(&args, ", T%d", i)
 	}
-	src := msl.Fragment(ir, "nsgoShader") +
+	src := msl.Fragment(ir, "nsgoShader") + canvasdither.MSL(prog.Dither) +
 		strings.NewReplacer("{{params}}", params.String(), "{{args}}", args.String()).Replace(metalCanvasMain)
 	go withPool(func() {
 		state, err := canvasPipelineState(src)

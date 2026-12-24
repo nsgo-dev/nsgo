@@ -33,6 +33,28 @@ d.SetFillGradient(core.CanvasLinear(0, 0, float32(size.Width), 0,
 - `FillFromView` ve `StrokeFromView` renkleri temadan alır.
 - `Em`, tuvali yazı tipinin em biriminde boyutlandırır; böylece metinle birlikte ölçeklenir.
 
+### Yumuşak gölgeler ve gradyanlar
+
+Bir ekranın renklerinde kanal başına 256 düzey olduğundan geniş ve soluk bir gölgede veya gradyanda basamaklar görülebilir. `SetDither(true)` bunları bir düzeyden küçük sabit bir desenle gizler:
+
+```go
+d.Save().SetDither(true).SetShadow(core.RGBA(0x1e1b4b, 0.1), 0, 20, 60).
+	SetFillColor(core.RGB(0xffffff)).FillRect(40, 40, 240, 140).Restore()
+```
+
+Varsayılan olarak kapalıdır. Nelere uygulandığı platforma bağlıdır; gerisi bu ayar yokmuş gibi çizilir:
+
+| Platform | Gölgeler | Gradyanlar | Gölgelendirici dolguları |
+| --- | --- | --- | --- |
+| Linux | Evet | Evet | Evet |
+| Apple platformları | Evet | Sistem zaten yapar | Evet |
+| Windows | Hayır | Hayır | Evet |
+| Web | Hayır | Tarayıcıya bağlı | Evet |
+| Android, HarmonyOS, mini programlar | Hayır | Hayır | Hayır |
+
+- Düz renkler tam kalır. Bir gradyanın veya gölgelendiricinin sabit tuttuğu yarı saydam bir renk, en yakın iki düzeyi arasında değişebilir.
+- Apple platformlarında gölgeye bu desen yalnızca varsayılan birleştirme işlemi olan source-over ile uygulanır.
+
 ## Metin ve görseller
 
 - `FillTextBox` metni bir genişlikte sarar; `MeasureText` onu uygulamanın yazı tipleriyle ölçer.

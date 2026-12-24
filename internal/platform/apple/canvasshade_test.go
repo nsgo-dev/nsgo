@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 	"github.com/nsgo-dev/nsgo/internal/shader"
 )
@@ -16,34 +17,48 @@ import (
 // their canvas pipelines.
 func shadingPrograms(t testing.TB) (sdf, solid, uv *driver.ShaderProgram) {
 	t.Helper()
+	progs := compilePrograms(t, false, canvastest.SDFShader, canvastest.SolidShader, canvastest.UVShader)
+	return progs[0], progs[1], progs[2]
+}
+
+// compilePrograms compiles sources and waits for their canvas pipelines, the
+// dithered ones too when dither is set.
+func compilePrograms(t testing.TB, dither bool, sources ...string) []*driver.ShaderProgram {
+	t.Helper()
 	if !loadMetal() {
 		t.Skip("no Metal device")
 	}
 	EnableCanvasShaders()
 	var progs []*driver.ShaderProgram
-	for _, src := range []string{canvastest.SDFShader, canvastest.SolidShader, canvastest.UVShader} {
+	var keys []canvasshade.Program
+	for _, src := range sources {
 		ir, err := shader.CompileFragment([]byte(src))
 		if err != nil {
 			t.Fatal(err)
 		}
 		p := &driver.ShaderProgram{IR: ir}
-		canvasPipelines[p] = compileCanvasMetal(p)
-		progs = append(progs, p)
+		progs, keys = append(progs, p), append(keys, canvasshade.Program{ShaderProgram: p})
+		if dither {
+			keys = append(keys, canvasshade.Program{ShaderProgram: p, Dither: true})
+		}
+	}
+	for _, k := range keys {
+		canvasPipelines[k] = compileCanvasMetal(k)
 	}
 	timeout := time.After(10 * time.Second)
-	for _, p := range progs {
+	for _, k := range keys {
 		select {
-		case <-canvasPipelines[p].compiled:
+		case <-canvasPipelines[k].compiled:
 		case <-timeout:
 		}
 		canvasPipelinesMu.Lock()
-		state := canvasPipelines[p].state
+		state := canvasPipelines[k].state
 		canvasPipelinesMu.Unlock()
 		if state == 0 {
 			t.Fatal("a canvas pipeline did not compile")
 		}
 	}
-	return progs[0], progs[1], progs[2]
+	return progs
 }
 
 // TestCanvasShading plays the shading sample through Metal (#2260).

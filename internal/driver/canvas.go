@@ -66,7 +66,9 @@ type Drawing struct {
 	shader        *Shader
 	shaded        bool
 	textRendering TextRendering
-	// saved keeps sampling, shader and textRendering for Restore.
+	// dither marks later painting ops as dithered (SetDither).
+	dither bool
+	// saved keeps the settings above for Restore.
 	saved []savedDrawing
 	// lease counts active platform retains on a pooled drawing (nil for
 	// unpooled drawings). Stored behind a pointer so shallow Drawing copies
@@ -215,6 +217,7 @@ func (d *Drawing) Reset() {
 	d.shader = nil
 	d.shaded = false
 	d.textRendering = TextRenderingAuto
+	d.dither = false
 	clear(d.saved)
 	d.saved = d.saved[:0]
 	clear(d.fontFamilies)
@@ -278,6 +281,7 @@ type savedDrawing struct {
 	colorSpace    ImageColorSpace
 	shader        *Shader
 	textRendering TextRendering
+	dither        bool
 }
 
 // Image returns the image source op draws, or nil when op has none or its
@@ -522,6 +526,9 @@ type DrawOp struct {
 	// TextRendering is how a text op places its glyphs
 	// (Drawing.SetTextRendering).
 	TextRendering TextRendering
+	// Dither has a painting op's soft ramps, its shadow, gradient or shader
+	// paint, dithered (Drawing.SetDither). A player that cannot ignores it.
+	Dither bool
 }
 
 // LineDash is the lengths of a stroke's dashes and gaps in turn, an even
@@ -1162,6 +1169,7 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 			o.Shader = ShaderPaint{d.shader}
 		}
 	}
+	o.Dither = d.dither && o.Kind.Paints()
 	d.noBind = false
 	d.Ops = append(d.Ops, o)
 	if o.Shader.s != nil {
@@ -1171,7 +1179,7 @@ func (d *Drawing) op(o DrawOp) *Drawing {
 }
 
 func (d *Drawing) Save() *Drawing {
-	d.saved = append(d.saved, savedDrawing{d.sampling, d.colorSpace, d.shader, d.textRendering})
+	d.saved = append(d.saved, savedDrawing{d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither})
 	return d.op(DrawOp{Kind: DrawSave})
 }
 
@@ -1180,7 +1188,7 @@ func (d *Drawing) Restore() *Drawing {
 		s := d.saved[n-1]
 		d.saved[n-1] = savedDrawing{}
 		d.saved = d.saved[:n-1]
-		d.sampling, d.colorSpace, d.shader, d.textRendering = s.sampling, s.colorSpace, s.shader, s.textRendering
+		d.sampling, d.colorSpace, d.shader, d.textRendering, d.dither = s.sampling, s.colorSpace, s.shader, s.textRendering, s.dither
 	}
 	return d.op(DrawOp{Kind: DrawRestore})
 }
@@ -1363,6 +1371,7 @@ func (d *Drawing) withPath(p *Path, use DrawOp) *Drawing {
 	if p != nil {
 		d.Ops = append(d.Ops, p.ops...)
 	}
+	use.Dither = d.dither && use.Kind.Paints()
 	d.Ops = append(d.Ops, use, DrawOp{Kind: DrawBeginPath})
 	// The track skips them: a path's ops change neither the transform
 	// nor the current path.
@@ -1537,6 +1546,16 @@ func (d *Drawing) SetTextAlign(a TextAlign) *Drawing {
 // stroke. Save and Restore keep this setting.
 func (d *Drawing) SetTextRendering(r TextRendering) *Drawing {
 	d.textRendering = r
+	return d
+}
+
+// SetDither sets whether later shadows, gradients and shader paints are
+// dithered: a fixed pattern of less than one color level hides the steps of
+// wide, faint ramps. Solid colors stay exact. It is off by default, which
+// leaves gradients as the platform draws them. Save and Restore keep this
+// setting.
+func (d *Drawing) SetDither(on bool) *Drawing {
+	d.dither = on
 	return d
 }
 
@@ -1858,6 +1877,12 @@ func (d *Drawing) DrawSVGIn(svg *SVG, x, y, w, h float32) *Drawing {
 	color := t.st.fill
 	before := len(d.Ops)
 	svg.drawAtHooked(d, x, y, w, h, color)
+	if d.dither {
+		for i := range d.Ops[before:] {
+			op := &d.Ops[before+i]
+			op.Dither = op.Kind.Paints()
+		}
+	}
 	if svg.modifiesPath() {
 		d.Ops = append(d.Ops, DrawOp{Kind: DrawBeginPath})
 	}
