@@ -26,7 +26,7 @@ a, button { display: block; box-sizing: border-box; width: 220px; height: 32px; 
 <script>
 function request(kind) {
     const popup = window.open('https://allowed.invalid/' + kind);
-    window.nsgo.postMessage(kind + ':' + Boolean(popup && !popup.closed));
+    window.nsgo.postMessage(kind + ':' + (popup === null ? 'null' : popup.closed ? 'closed' : 'open'));
 }
 setTimeout(() => request('timer'), 50);
 </script>`
@@ -132,10 +132,10 @@ func testWebView2Popup(t *testing.T, listen bool) {
 			t.Fatalf("no page message %q", want)
 		}
 	}
-	expectMessage("timer:false")
+	expectMessage("timer:null")
 	if !listen {
 		clickPopupPage(t, hwnd, 48)
-		expectMessage("click:false")
+		expectMessage("click:null")
 		return
 	}
 	for i, action := range []string{"link", "click", "form"} {
@@ -162,7 +162,7 @@ func testWebView2Popup(t *testing.T, listen bool) {
 			break
 		}
 		if action == "click" {
-			expectMessage("click:false")
+			expectMessage("click:null")
 		}
 	}
 	clickPopupPage(t, hwnd, 112)

@@ -2,6 +2,7 @@ package websource_test
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ a, button { display: block; box-sizing: border-box; width: 220px; height: 32px; 
 <script>
 function request(source) {
     const popup = window.open('https://allowed.invalid/' + source);
-    window.nsgo.postMessage(source + ':' + Boolean(popup && !popup.closed));
+    window.nsgo.postMessage(source + ':' + (popup === null ? 'null' : popup.closed ? 'closed' : 'open'));
 }
 setTimeout(() => request('timer'), 50);
 </script>`
@@ -139,12 +140,12 @@ func TestWebWindowRequestsAndAccess(t *testing.T) {
 		a.WaitUntil(10*time.Second, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
-			return slices.Contains(messages, source+":false") || slices.Contains(messages, source+":true")
+			return slices.ContainsFunc(messages, func(m string) bool { return strings.HasPrefix(m, source+":") })
 		})
 		mu.Lock()
 		defer mu.Unlock()
-		if slices.Contains(messages, source+":true") {
-			t.Errorf("%s opened a browser window", source)
+		if !slices.Contains(messages, source+":null") {
+			t.Errorf("%s got a window: %q, want null", source, messages)
 		}
 	}
 	requireSuppressed("timer")
@@ -225,7 +226,7 @@ func TestWebWindowRequestsAreSuppressedWithoutCallback(t *testing.T) {
 	})
 	mu.Lock()
 	defer mu.Unlock()
-	for _, expected := range []string{"timer:false", "click:false"} {
+	for _, expected := range []string{"timer:null", "click:null"} {
 		if !slices.Contains(messages, expected) {
 			t.Errorf("wanted %s, page reported %v", expected, messages)
 		}

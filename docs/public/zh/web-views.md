@@ -30,7 +30,12 @@ tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false�
 - **页面能加载什么**：`Subresources` 限制脚本、图片和请求，比如对不是你写的 HTML 用 `&core.WebSubresources{Schemes: []string{"data"}}`。
 - **页面能去哪里**：`AllowNavigation` 把一个视图限制在 `[]string{"example.com", "*.example.com"}` 这样的主机上：它的来源、`Ref.Load` 以及顶层导航到的页面。在有 `Access` 的作用域中，它收窄作用域授予的主机，从不放宽；空列表拒绝所有网页。列表未包含的基础 URL 会从 HTML 中去掉；在 `WebViewCapabilities().FilterNavigation` 为 false 的目标（Web）上，除非列表是 `"*"`，URL 来源会以 `core.ErrWebRestrictionUnsupported` 失败关闭。页面里的框架可以显示其他主机，由 `Subresources` 限制。在 Linux 上，被拒绝的导航的请求（包括表单数据）仍可能到达对方主机，但其页面不会显示；要让页面无法向该主机发送任何内容，请同时设置不含该主机的 `Subresources`。
 - **存储配置**：`cx.Env().HasIsolatedWebDataStore()` 为 true 时，`DataStore` 把 cookie、`localStorage` 和 IndexedDB 保存在一个有名字的持久存储中，与其他名字和默认存储分开（`Incognito` 只在内存中保存数据，且优先）。在 macOS 和 Linux 上，与页面不同源的框架是例外，默认存储也一样：WebKit 只把它的 `localStorage` 和 IndexedDB 保留到应用退出，因此请让框架用 `window.parent.postMessage` 把必须保留的数据（比如内嵌游戏的存档）交给页面。iOS 也使用 WebKit，应按同样情况处理；Windows 会像页面的存储一样保留框架的存储；Android、HarmonyOS 和 Web 未经测试。在不支持的目标上，未设 `Incognito` 的非空 `DataStore` 会以 `core.ErrWebDataStoreUnsupported` 失败关闭。
-- **弹窗**：`OnOpenWindow` 接收新窗口请求，由你打开 URL 或忽略。
+- **弹窗**：`OnOpenWindow` 接收新窗口请求，由你打开 URL 或忽略。无论哪种，发出请求的页面从 `window.open` 得到的都是 `null`，和被弹窗拦截器拦下一样，页面无法区分。自己的页面应该用 `window.nsgo.postMessage` 把 URL 发给应用，由应用打开并答复。不是你写的页面如果因此提示弹窗被拦截，或者自己跳转到那个 URL，可以设置 `InjectedJavaScriptBeforeContent`，让它得到一个已关闭的窗口：
+
+  ```js
+  const open = window.open;
+  window.open = (...args) => open.apply(window, args) ?? { closed: true, close() {}, focus() {} };
+  ```
 - **全屏**：页面和带 `allow="fullscreen"` 的框架可以像在浏览器里一样让元素全屏，`OnFullScreenChange` 告诉应用何时进入和退出。macOS 和 iOS 用单独的窗口显示该元素。Windows 和 Linux 上应用的窗口进入全屏，但元素只填满视图，所以在它退出之前要让视图填满窗口。Android 会拒绝全屏（[#5707](https://github.com/nsgo-dev/nsgo/issues/5707)）。
 - **对话框和文件输入框**：`alert`、`confirm`、`prompt` 显示系统的对话框，以页面的源为标题；`<input type="file">` 打开系统的选择器（Android 暂不支持），都不需要设置。在 macOS 上，用户看不见的窗口里的页面不显示对话框，按用户取消继续执行；选择器也不按 `accept` 过滤文件。
 - **下载**：`OnDownloadStart` 在下载正文写入前运行，接收 `core.WebDownloadRequest` 和一次性 `decide(path string)` 回调：传入绝对文件路径会通过同目录临时文件原子重命名保存，传入 `""` 则在写入前取消（丢弃 `decide` 或卸载视图也会安全取消）。在 macOS、iOS（`WKWebView`）和 Windows（`WebView2`）上可异步搭配 `Scope.ChooseSaveDestination`；在 Linux（`WebKitGTK`）上，`decide-destination` 是有超时上限的同步信号，应以程序化方式决定路径，或先 `decide("")` 取消后交由 `Scope.ChooseSaveDestination` 与 `Scope.Download` 处理。未设置 `OnDownloadStart` 时，`OnDownload` 将文件保存到应用数据目录的 `downloads/<id>/`；两者都未设置时下载会被取消。无头测试可用 `nsgotest` 的 `App.StartWebDownload`。
