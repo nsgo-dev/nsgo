@@ -1,6 +1,6 @@
 # Long-running Android recording
 
-This is the design for issue [#38](https://github.com/nsgo-dev/nsgo/issues/38). `microphone.RecordWAV` implements it; its runtime tests and remaining device checks are listed under [Verification](#verification) ([roadmap](../roadmap.md)). Where it follows one of its [decisions](#decisions), confirmed by the user on 2026-11-15, the decision's number marks it. Android long recording is a runtime service, not a view feature: `AudioRecord`, a foreground service, app-owned storage and level callbacks must share one owner and one lifecycle.
+This is the design for issue [#38](https://github.com/nsgo-dev/nsgo/issues/38). `microphone.RecordWAV` implements it; its runtime tests and remaining device checks are listed under [Verification](#verification) ([#5743](https://github.com/nsgo-dev/nsgo/issues/5743)). Where it follows one of its [decisions](#decisions), confirmed by the user on 2026-11-15, the decision's number marks it. Android long recording is a runtime service, not a view feature: `AudioRecord`, a foreground service, app-owned storage and level callbacks must share one owner and one lifecycle.
 
 The process/view split in [#12](https://github.com/nsgo-dev/nsgo/issues/12) is a prerequisite. An `NsgoView` detaching must not stop a recording, and an activity recreation must not create a second reader for the same microphone.
 
