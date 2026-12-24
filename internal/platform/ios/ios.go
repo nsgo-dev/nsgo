@@ -1615,6 +1615,12 @@ func (s *surface) topController() objc.ID {
 // alert presents a over whatever the window shows; the action chosen goes
 // to the engine as EventAlert.
 func (s *surface) alert(a *driver.AlertConfig) {
+	id := a.ID
+	s.showAlert(a, func(ctrl objc.ID, index int) { s.engine.Dispatch(alertAnswer(ctrl, id, index)) })
+}
+
+// showAlert is alert with reply given the answer: the alert's controller, whose field holds the text, or 0, and the index of the action, or -1. It returns the controller.
+func (s *surface) showAlert(a *driver.AlertConfig, reply func(ctrl objc.ID, index int)) objc.ID {
 	const styleSheet, styleAlert = 0, 1
 	style := styleAlert
 	if a.Sheet {
@@ -1643,7 +1649,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 				delete(s.alerts, id)
 			}
 			stopField()
-			s.engine.Dispatch(alertAnswer(ctrl, id, index))
+			reply(ctrl, index)
 		})
 		action := objc.ID(apple.Class("UIAlertAction")).Send(sel("actionWithTitle:style:handler:"),
 			apple.NSString(label), style, handler)
@@ -1712,7 +1718,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 					if s.alerts != nil {
 						delete(s.alerts, id)
 					}
-					s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: -1})
+					reply(0, -1)
 				})
 				action := objc.ID(apple.Class("UIAlertAction")).Send(sel("actionWithTitle:style:handler:"),
 					objc.ID(0), actionCancel, handler)
@@ -1731,7 +1737,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	}
 	if !field || !a.Input.SelectAll {
 		top.Send(sel("presentViewController:animated:completion:"), ctrl, true, objc.ID(0))
-		return
+		return ctrl
 	}
 	// The field takes the focus as the alert shows; then its text is
 	// selected, so typing replaces it.
@@ -1742,6 +1748,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	})
 	top.Send(sel("presentViewController:animated:completion:"), ctrl, true, shown)
 	shown.Release()
+	return ctrl
 }
 
 // alertAnswer is the EventAlert answering alert id of controller ctrl with the action at index, carrying the text in its field, if it has one.

@@ -30,6 +30,11 @@ import (
 type Web struct {
 	// Dispatch reports the web view's events.
 	Dispatch func(driver.Event)
+	// ShowDialog shows the user d over the page and calls answer once with whether they accepted it, and prompt's text. It returns what closes the dialog, or nil, without calling answer, when the user cannot see the page.
+	ShowDialog func(d WebDialog, answer func(ok bool, text string)) (dismiss func())
+	// OpenFiles is ShowDialog for a file input: it answers with an NSArray of file URLs, or 0. Only macOS asks it.
+	OpenFiles func(multiple, directories bool, answer func(urls objc.ID)) (dismiss func())
+	asks      map[*webAsk]struct{} // what the page waits for the user to answer
 
 	holder        objc.ID
 	web           objc.ID
@@ -139,7 +144,7 @@ func loadWebKit() {
 		}
 	}
 	classWebHandler = RegisterClass("NsgoWebHandler", Class("NSObject"), protocols,
-		append(webPointerLock(), []objc.MethodDef{
+		append(append(webPointerLock(), webDialogMethods(runtime.GOOS == "ios")...), []objc.MethodDef{
 			{Cmd: sel("webView:didStartProvisionalNavigation:"), Fn: func(self objc.ID, _ objc.SEL, _, navigation objc.ID) {
 				if w := webHandlers[self]; w != nil {
 					w.terminated = false
@@ -1059,6 +1064,7 @@ func (w *Web) processGone() {
 	w.loading = 0
 	w.ownNavigation, w.ownStep, w.ownHTMLNav, w.committingOwn = false, "", 0, false
 	w.terminated = true
+	w.endAsks()
 	w.processGen++
 	w.stateQueued = false
 	shown := w.web.Send(sel("URL"))
@@ -1100,6 +1106,7 @@ func (w *Web) close() {
 	w.staleNav = 0
 	w.ownHTMLNav = 0
 	w.loading = 0
+	w.endAsks()
 	// Detach delegate and handler registry before stopLoading so teardown
 	// never dispatches late cancellation, failure, or process-termination events.
 	// make observes the view's state with its handler; a view made elsewhere, as a test's, has neither, and removing an observer never added raises.

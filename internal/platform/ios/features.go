@@ -196,6 +196,7 @@ func (*surface) EnableWebView() {
 		create: func(v *view) {
 			v.web = apple.NewWeb(v.native)
 			v.web.Dispatch = v.report
+			v.web.ShowDialog = func(d apple.WebDialog, answer func(bool, string)) func() { return v.surface.showWebDialog(d, answer) }
 		},
 		configure: func(v *view, c *driver.WebConfig) {
 			if v.web != nil {

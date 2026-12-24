@@ -137,6 +137,21 @@ func TestWebEvaluateScriptsHoldSource(t *testing.T) {
 	}
 }
 
+// A page picks its message's length, which must leave a dialog's buttons on the screen.
+func TestWebDialogTextIsCutShort(t *testing.T) {
+	for _, c := range []struct{ text, want string }{
+		{"", ""},
+		{"Delete the file?\nIt is gone for good.", "Delete the file?\nIt is gone for good."},
+		{strings.Repeat("é", 1000), strings.Repeat("é", 1000)},
+		{strings.Repeat("é", 1001), strings.Repeat("é", 1000) + "…"},
+		{strings.Repeat("a\n", 30), strings.TrimSuffix(strings.Repeat("a\n", 20), "\n") + "…"},
+	} {
+		if got := WebDialogText(c.text); got != c.want {
+			t.Errorf("WebDialogText(%q) = %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
 func TestNavigableHoldsPageSchemes(t *testing.T) {
 	base := WebConfig{Restricted: true, Hosts: "ok.com", SchemeHandlers: map[string]WebSchemeHandler{"app": nil}}
 	for _, c := range []struct {

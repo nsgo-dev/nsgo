@@ -2945,6 +2945,16 @@ func (s *surface) pressOutside(event objc.ID) {
 
 // alert shows a as a sheet of a visible window, else on its own. The Cancel action answers Escape; its answer goes to the engine as EventAlert.
 func (s *surface) alert(a *driver.AlertConfig) {
+	id := a.ID
+	s.showAlert(a, func(index int, text string, field bool) {
+		if !s.closed {
+			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: text, Finished: field})
+		}
+	})
+}
+
+// showAlert is alert with reply given the answer, once: the index of the action, or -1, and the text of its field, if it has one.
+func (s *surface) showAlert(a *driver.AlertConfig, reply func(index int, text string, field bool)) {
 	alert := objc.ID(apple.Class("NSAlert")).Send(selNew)
 	alert.Send(sel("setMessageText:"), apple.NSString(a.Title))
 	alert.Send(sel("setInformativeText:"), apple.NSString(a.Message))
@@ -3000,12 +3010,10 @@ func (s *surface) alert(a *driver.AlertConfig) {
 		} else {
 			index = order[index]
 		}
-		if !s.closed {
-			s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: index, Text: text, Finished: field != 0})
-		}
 		if s.alerts != nil {
 			delete(s.alerts, id)
 		}
+		reply(index, text, field != 0)
 		alert.Send(selRelease)
 	}
 	if s.alerts == nil {

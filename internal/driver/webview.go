@@ -1012,6 +1012,23 @@ func WebEvaluateAnswer(answer string) (string, error) {
 	return *a.JSON, nil
 }
 
+// webDialogRunes is how much of a page's message a dialog shows, about what fills one without pushing its buttons off a screen.
+const webDialogRunes, webDialogLines = 1000, 20
+
+// WebDialogText is a page's message as a dialog of the app's shows it, cut short with an ellipsis as browsers do: a page picks its length, and must not hide the buttons.
+func WebDialogText(s string) string {
+	lines, runes := 1, 0
+	for i, r := range s {
+		if r == '\n' {
+			lines++
+		}
+		if runes++; runes > webDialogRunes || lines > webDialogLines {
+			return strings.TrimRight(s[:i], " \t\r\n") + "…"
+		}
+	}
+	return s
+}
+
 // WebMessageScript is the script WebPostMessage runs in the page.
 func WebMessageScript(data string) string {
 	return "window.dispatchEvent(new MessageEvent('message', { data: " + JSString(data) + " }));"
