@@ -25,6 +25,7 @@ tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false�
 ### 权限与限制
 
 - **摄像头和麦克风**：把 `Media` 设为 `core.WebCamera`、`core.WebMicrophone` 或两者，并在 `nsgo.yaml` 中声明权限（[系统权限](permissions.md)）。在 Web 上只有其他网站的页面能采集，HTML 没有来源，不能采集。
+- **指针锁定**：在 macOS、Windows、Linux 和 Web 上，页面可以像在浏览器里一样在点击后锁定指针，供游戏或 3D 查看器使用，按 Escape 释放。Mac App Store 构建（`nsgo build -channel store`）和 iOS 会拒绝：WebKit 只能通过私有 API 允许，App 审核可能不通过。Android 的网页视图也会拒绝。
 - **页面能加载什么**：`Subresources` 限制脚本、图片和请求，比如对不是你写的 HTML 用 `&core.WebSubresources{Schemes: []string{"data"}}`。
 - **页面能去哪里**：`AllowNavigation` 把一个视图限制在 `[]string{"example.com", "*.example.com"}` 这样的主机上：它的来源、`Ref.Load` 以及顶层导航到的页面。在有 `Access` 的作用域中，它收窄作用域授予的主机，从不放宽；空列表拒绝所有网页。列表未包含的基础 URL 会从 HTML 中去掉；在 `WebViewCapabilities().FilterNavigation` 为 false 的目标（Web）上，除非列表是 `"*"`，URL 来源会以 `core.ErrWebRestrictionUnsupported` 失败关闭。
 - **存储配置**：`cx.Env().HasIsolatedWebDataStore()` 为 true 时，`DataStore` 把 cookie、`localStorage` 和 IndexedDB 保存在一个有名字的持久存储中，与其他名字和默认存储分开（`Incognito` 只在内存中保存数据，且优先）。在 macOS 和 Linux 上，与页面不同源的框架是例外，默认存储也一样：WebKit 只把它的 `localStorage` 和 IndexedDB 保留到应用退出，因此请让框架用 `window.parent.postMessage` 把必须保留的数据（比如内嵌游戏的存档）交给页面。iOS 也使用 WebKit，应按同样情况处理；Windows 会像页面的存储一样保留框架的存储；Android、HarmonyOS 和 Web 未经测试。在不支持的目标上，未设 `Incognito` 的非空 `DataStore` 会以 `core.ErrWebDataStoreUnsupported` 失败关闭。

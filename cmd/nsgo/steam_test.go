@@ -110,3 +110,25 @@ func TestNoUpdatesBuildTag(t *testing.T) {
 		}
 	}
 }
+
+// A Mac App Store build leaves out the private API App Review may reject, and no other build does.
+func TestAppStoreBuildTag(t *testing.T) {
+	for _, tc := range []struct {
+		channel, goos string
+		wants         bool
+	}{
+		{"store", "darwin", true},
+		{"store", "windows", false},
+		{"direct", "darwin", false},
+		{"steam", "darwin", false},
+	} {
+		p, _ := updatingProject(t, ", channel: "+tc.channel)
+		tags, err := goTags(t.Context(), p, []string{"GOOS=" + tc.goos, "GOARCH=arm64", "GOFLAGS=" + goFlagsWith()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(tags, appStoreBuildTag); got != tc.wants {
+			t.Errorf("channel %s for %s: tags = %v, want %s: %v", tc.channel, tc.goos, tags, appStoreBuildTag, tc.wants)
+		}
+	}
+}

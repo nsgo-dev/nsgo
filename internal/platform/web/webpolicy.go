@@ -43,9 +43,9 @@ func sameWebFrame(a, b *driver.WebConfig) bool {
 func webFrameSandbox(c *driver.WebConfig, src driver.WebSource, pageOrigin string, isSrcdoc bool) string {
 	var sandbox []string
 	if c.Restricted {
-		sandbox = []string{"allow-forms", "allow-modals"}
+		sandbox = []string{"allow-forms", "allow-modals", "allow-pointer-lock"}
 	} else {
-		sandbox = []string{"allow-forms", "allow-popups", "allow-popups-to-escape-sandbox", "allow-modals", "allow-downloads"}
+		sandbox = []string{"allow-forms", "allow-popups", "allow-popups-to-escape-sandbox", "allow-modals", "allow-pointer-lock", "allow-downloads"}
 	}
 	if !c.NoJavaScript {
 		sandbox = append(sandbox, "allow-scripts")

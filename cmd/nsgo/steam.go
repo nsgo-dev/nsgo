@@ -13,6 +13,8 @@ const (
 	steamBuildTag  = "nsgo_steam"
 	// noUpdatesBuildTag tags a build of the none channel, which never checks for updates (updates.Config.Checks), so it links no updater.
 	noUpdatesBuildTag = "nsgo_noupdates"
+	// appStoreBuildTag tags a Mac App Store build, which leaves out the private API its review may refuse.
+	appStoreBuildTag = "nsgo_appstore"
 )
 
 func (p *project) checkSteamTargets(targets []string) error {

@@ -26,6 +26,9 @@ func goTags(ctx context.Context, p *project, env []string, extra ...string) ([]s
 	if p.steamBuild(envTarget(env)) {
 		tags = append(tags, steamBuildTag)
 	}
+	if p.channel() == channelStore && strings.HasPrefix(envTarget(env), "macos_") {
+		tags = append(tags, appStoreBuildTag)
+	}
 	tags = append(tags, extra...)
 	return uniqueTags(tags), nil
 }
