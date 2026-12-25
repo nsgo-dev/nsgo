@@ -3,10 +3,13 @@
 package web
 
 import (
+	"context"
+	"runtime"
 	"syscall/js"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
@@ -70,12 +73,64 @@ func TestWebGPUFramesCompleteWithoutTheEventLoop(t *testing.T) {
 	}
 }
 
+// TestWebHidingPageDoesNotWaitOnTheGPU checks that a page hiding into the back-forward cache, whose pagehide handler blocks the event loop on the engine's OnQuit handlers, completes the frame the engine is waiting on: the handlers would otherwise not run before the handler gives up on them.
+func TestWebHidingPageDoesNotWaitOnTheGPU(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("no document here: run with nsgo test -target web")
+	}
+	mount := doc.Call("createElement", "div")
+	mount.Set("id", "nsgo-gpu-hide")
+	doc.Get("body").Call("appendChild", mount)
+	defer mount.Call("remove")
+
+	var scope *core.Scope
+	quits := 0
+	s := open(func(cx *core.Scope) core.Node {
+		scope = cx
+		cx.OnQuit(func(context.Context) { quits++ })
+		return core.View{}
+	}, Options{Mount: "#nsgo-gpu-hide"}, nil)
+	defer s.engine.Close()
+	s.EnableGPU()
+	s.engine.Sync()
+	v := readyGPUViewOn(t, s, 1000, true)
+
+	waiting, waited := false, false
+	scope.Post(func() {
+		done := make(chan struct{})
+		s.SubmitGPU(clearFrame(v, func() { close(done) }))
+		waiting = true
+		<-done // as gpu.Device.BeginFrame waits on a slot's fence
+		waited = true
+	})
+	// Yielding runs the engine without a turn of the event loop, which would signal the fence.
+	for !waiting {
+		runtime.Gosched()
+	}
+	if waited {
+		t.Fatal("the frame completed as it was submitted")
+	}
+	js.Global().Call("dispatchEvent", js.Global().Get("PageTransitionEvent").New("pagehide", map[string]any{"persisted": true}))
+	if !waited || quits != 1 {
+		t.Fatalf("after pagehide the engine's wait ended: %v, and OnQuit ran %d times, want true and 1", waited, quits)
+	}
+}
+
 func readyGPUView(t *testing.T, forceWebGL2 bool) (*surface, *view) {
 	t.Helper()
 	doc := js.Global().Get("document")
 	if !doc.Truthy() {
 		t.Skip("no document here: run with nsgo test -target web")
 	}
+	s := &surface{doc: doc}
+	s.env.PixelRatio = 1
+	return s, readyGPUViewOn(t, s, 3, forceWebGL2)
+}
+
+// readyGPUViewOn makes GPU view id on s, its device ready.
+func readyGPUViewOn(t *testing.T, s *surface, id driver.NodeID, forceWebGL2 bool) *view {
+	t.Helper()
 	if forceWebGL2 && !probeWebGL2(js.Global()) || !forceWebGL2 && !webGPUAvailable() {
 		t.Skip("no GPU API in this browser environment")
 	}
@@ -83,11 +138,9 @@ func readyGPUView(t *testing.T, forceWebGL2 bool) (*surface, *view) {
 	gpuForceWebGL2 = forceWebGL2
 	t.Cleanup(func() { gpuForceWebGL2 = prevForce })
 
-	s := &surface{doc: doc}
-	s.env.PixelRatio = 1
-	v := s.create(3, driver.KindGPU)
+	v := s.create(id, driver.KindGPU)
 	v.size = driver.Size{Width: 16, Height: 16}
-	doc.Get("body").Call("appendChild", v.el)
+	s.doc.Get("body").Call("appendChild", v.el)
 	t.Cleanup(func() {
 		if v.gpu != nil {
 			v.gpu.release()
@@ -103,7 +156,7 @@ func readyGPUView(t *testing.T, forceWebGL2 bool) (*surface, *view) {
 	s.configureGPU(v, driver.GPUViewConfig{ColorFormat: driver.GPUFormatRGBA8Unorm, SampleCount: 1})
 	s.initPendingGPUs()
 	waitFor(t, "the GPU device", func() bool { return ready })
-	return s, v
+	return v
 }
 
 func clearFrame(v *view, complete func()) driver.GPUFrame {

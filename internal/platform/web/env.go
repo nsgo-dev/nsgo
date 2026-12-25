@@ -225,9 +225,13 @@ func (s *surface) watchClose() {
 func (s *surface) quit(fn func()) {
 	if s.indexedStorage != nil {
 		go fn()
-	} else {
-		fn()
+		return
 	}
+	// The engine may be waiting on a GPU frame's fence, which only the event loop this callback holds completes.
+	if gpus.Load() != nil {
+		defer s.holdGPUWaits()()
+	}
+	fn()
 }
 
 // watchRatio follows the pixel ratio from ratio on, as a resolution

@@ -225,7 +225,7 @@ func (g *gpuView) submit(frame driver.GPUFrame) {
 		return
 	}
 	if g.s != nil && g.s.gpuWaitsHeld > 0 {
-		// A key or wheel handler holds the event loop that would report the GPU's progress: complete now rather than leave the engine waiting on it.
+		// A key, wheel or pagehide handler holds the event loop that would report the GPU's progress: complete now rather than leave the engine waiting on it.
 		complete()
 		return
 	}
