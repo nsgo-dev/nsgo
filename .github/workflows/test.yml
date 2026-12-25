@@ -1204,7 +1204,7 @@ jobs:
         shell: bash
         run: |
           NSGO_FILE_ASSOCIATIONS=1 "$NSGO" test -run 'FileAssociations|FileTypes|URLSchemes|WindowsInstaller' ./cmd/nsgo
-          "$NSGO" test -run 'UninstallerCleanup|InstallationFolder' ./cmd/nsgo/windowsinstaller
+          "$NSGO" test ./cmd/nsgo/windowsinstaller
       - name: Install CJK IME input profiles
         if: ${{ inputs.all-jobs || vars.NSGO_WINDOWS_RUNNER != '' || (github.event_name != 'pull_request' && needs.changes.outputs.windows_ime != 'false') }}
         shell: powershell

@@ -410,6 +410,8 @@ func RemoveInstalled(destination string, m Manifest, recorded InstalledRecord, k
 	if first != nil {
 		return first
 	}
+	// Windows removes no folder that is still open.
+	root.Close()
 	_ = os.Remove(destination) // succeeds only when the installation root is empty
 	return nil
 }
