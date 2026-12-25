@@ -6,9 +6,11 @@ package syntax
 import (
 	"cmp"
 	"context"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
@@ -190,17 +192,71 @@ type Tok struct {
 	Kind       Kind
 }
 
+const maxLexerCacheEntries = 2048
+
+var (
+	lexerCacheMu   sync.RWMutex
+	lexerCache     = map[string]chroma.Lexer{}
+	lexerBaseCache = map[string]chroma.Lexer{}
+	coalescedCache = map[chroma.Lexer]chroma.Lexer{}
+)
+
 // Lexer is chroma's lexer for a language's name or a file's path,
 // coalesced; nil for none.
 func Lexer(name string) chroma.Lexer {
-	l := lexers.Get(name)
-	if l == nil {
-		l = lexers.Match(name)
-	}
-	if l == nil {
+	if name == "" {
 		return nil
 	}
-	return chroma.Coalesce(l)
+	lexerCacheMu.RLock()
+	l, ok := lexerCache[name]
+	lexerCacheMu.RUnlock()
+	if ok {
+		return l
+	}
+
+	base := filepath.Base(name)
+	useBaseCache := base != name && strings.ContainsRune(base, '.')
+	if useBaseCache {
+		lexerCacheMu.RLock()
+		bl, bok := lexerBaseCache[base]
+		lexerCacheMu.RUnlock()
+		if bok {
+			lexerCacheMu.Lock()
+			if len(lexerCache) >= maxLexerCacheEntries {
+				clear(lexerCache)
+			}
+			lexerCache[name] = bl
+			lexerCacheMu.Unlock()
+			return bl
+		}
+	}
+
+	raw := lexers.Get(name)
+	if raw == nil {
+		raw = lexers.Match(name)
+	}
+
+	lexerCacheMu.Lock()
+	if raw != nil {
+		if c, exists := coalescedCache[raw]; exists {
+			l = c
+		} else {
+			l = chroma.Coalesce(raw)
+			coalescedCache[raw] = l
+		}
+	}
+	if useBaseCache {
+		if len(lexerBaseCache) >= maxLexerCacheEntries {
+			clear(lexerBaseCache)
+		}
+		lexerBaseCache[base] = l
+	}
+	if len(lexerCache) >= maxLexerCacheEntries {
+		clear(lexerCache)
+	}
+	lexerCache[name] = l
+	lexerCacheMu.Unlock()
+	return l
 }
 
 // LexLines lexes lines with lexer from its root state: the runs of each

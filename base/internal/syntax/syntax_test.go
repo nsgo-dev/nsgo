@@ -1,6 +1,7 @@
 package syntax_test
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -196,4 +197,59 @@ func (fixedHighlighter) Highlight(lines []string, from, to int) [][]syntax.Token
 		}
 	}
 	return out
+}
+
+var benchLexerSink chroma.Lexer
+
+func TestSyntaxLexerCache(t *testing.T) {
+	if l := syntax.Lexer(""); l != nil {
+		t.Fatalf("Lexer(\"\") = %v, want nil", l)
+	}
+	if l := syntax.Lexer("definitely-not-a-real-language-xyz"); l != nil {
+		t.Fatalf("Lexer(unknown) = %v, want nil", l)
+	}
+	goByName := syntax.Lexer("go")
+	if goByName == nil {
+		t.Fatal("Lexer(\"go\") = nil")
+	}
+	if syntax.Lexer("go") != goByName {
+		t.Fatal("Lexer(\"go\") did not return cached lexer")
+	}
+	goPathA := syntax.Lexer("pkg/a/main.go")
+	goPathB := syntax.Lexer("pkg/b/main.go")
+	if goPathA == nil || goPathA != goPathB {
+		t.Fatalf("Lexer paths for same basename did not share cached lexer: %p vs %p", goPathA, goPathB)
+	}
+	if syntax.Lexer("Dockerfile") == nil {
+		t.Fatal("Lexer(\"Dockerfile\") = nil")
+	}
+	// Concurrent lookups and tokenization are race-free.
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 20 {
+				l := syntax.Lexer("pkg/a/main.go")
+				if l == nil {
+					t.Error("concurrent Lexer returned nil")
+					return
+				}
+				toks := syntax.LexLines(l, []string{"package main", "func main() {}"})
+				if len(toks) != 2 {
+					t.Errorf("LexLines len = %d, want 2", len(toks))
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func BenchmarkSyntaxLexer(b *testing.B) {
+	names := []string{"go", "pkg/app/main.go", "Dockerfile", "src/components/App.tsx", ""}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		for _, n := range names {
+			benchLexerSink = syntax.Lexer(n)
+		}
+	}
 }
