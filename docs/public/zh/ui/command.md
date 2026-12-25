@@ -32,7 +32,7 @@ ui.CommandDialog{
 - 每个 `base.CommandItem` 有 `ID` 和 `Label`，还可以设置 `Description`、`Keywords`、`Group`、`Shortcut`、`Icon`、`Leading`、`Trailing`、`Disabled` 和 `Checked`。
 - `Query`、`DefaultQuery` 和 `OnQueryChange` 控制或监听搜索词；`Filter` 替换 `base.FilterCommands`，`NoFilter` 将筛选完全交给 `Items`。
 - `ExpandOnSearch` 在输入非空白字符前只显示搜索框。
-- `Header`、`Footer`、`SearchSuffix`、`RenderItem`（可配合 `ui.CommandRow`）和 `RenderGroup` 用于自定义面板各区域。
+- `Header`、`Footer`、`SearchSuffix`、`Row`、`RenderItem`（可配合 `ui.CommandRow`）和 `RenderGroup` 用于自定义面板各区域。自定义条目行优先使用 `Row` 而非 `RenderItem`，以在筛选复用列表单元时原地更新视图。
 
 ## 文案与状态
 

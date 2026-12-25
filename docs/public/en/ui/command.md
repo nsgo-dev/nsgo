@@ -32,7 +32,7 @@ ui.CommandDialog{
 - Each `base.CommandItem` has an `ID` and `Label`, and optionally `Description`, `Keywords`, `Group`, `Shortcut`, `Icon`, `Leading`, `Trailing`, `Disabled` and `Checked`.
 - `Query`, `DefaultQuery` and `OnQueryChange` let the app own or observe the search text; `Filter` replaces `base.FilterCommands` and `NoFilter` leaves filtering to `Items`.
 - `ExpandOnSearch` keeps only the search field visible until the query holds more than spaces.
-- `Header`, `Footer`, `SearchSuffix`, `RenderItem` (with `ui.CommandRow`) and `RenderGroup` customize the palette's slots.
+- `Header`, `Footer`, `SearchSuffix`, `Row`, `RenderItem` (with `ui.CommandRow`) and `RenderGroup` customize the palette's slots. Prefer `Row` over `RenderItem` for custom item rows so list cells recycle their views in place across filtering.
 
 ## Text and state
 

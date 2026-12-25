@@ -24,8 +24,9 @@ type Command struct {
 	Empty core.Node
 	// Header and Footer go above the search bar and below the rows, and SearchSuffix after the field, as they are.
 	Header, Footer, SearchSuffix core.Node
-	// RenderItem draws a row's content in CommandRow's place, inside the row that keeps its highlight, padding and choosing; RenderGroup draws a group's heading inside ui's heading row.
+	// RenderItem draws a row's content in CommandRow's place, inside the row that keeps its highlight, padding and choosing; Row does the same with reactive signals from base.CommandRow so cells recycle their views in place (taking precedence over RenderItem); RenderGroup draws a group's heading inside ui's heading row.
 	RenderItem  func(base.CommandEntry) core.Node
+	Row         func(cx *core.Scope, row base.CommandRow) core.Node
 	RenderGroup func(base.CommandGroup) core.Node
 	// Query makes the query the app's, nil for the field's own, from
 	// DefaultQuery.
@@ -78,8 +79,8 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		emptyText, emptyTextFunc := textBinding(c.EmptyText, c.EmptyTextFunc, "", func() string { return locales.CommandNoMatches(cx) })
 		empty = commandMessage(cx, emptyText, emptyTextFunc)
 	}
-	var row func(*core.Scope, base.CommandRow) core.Node
-	if c.RenderItem == nil {
+	row := c.Row
+	if row == nil && c.RenderItem == nil {
 		row = commandRow
 	}
 	group := listGroupStyle()
