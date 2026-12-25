@@ -499,7 +499,7 @@ func TestWebViewDownloadConfigAndDispatch(t *testing.T) {
 	newDownloadHost := func(restricted bool, onDownload func(WebDownload)) *host {
 		h := &host{t: t, clock: NewManualClock(time.Unix(0, 0))}
 		h.root = testRoot(RootOptions{
-			Post:         func(fn func()) { h.posts = append(h.posts, fn) },
+			Post:         h.post,
 			Clock:        h.clock,
 			Report:       func(err error) { h.errs = append(h.errs, err) },
 			RequestFrame: func() { h.frameWanted = true },
@@ -575,7 +575,7 @@ func TestWebViewDownloadStart(t *testing.T) {
 	newHost := func(restricted bool, onStart func(WebDownloadRequest, func(string)), onDownload func(WebDownload)) (*host, *Signal[bool]) {
 		h := &host{t: t, clock: NewManualClock(time.Unix(0, 0))}
 		h.root = testRoot(RootOptions{
-			Post:         func(fn func()) { h.posts = append(h.posts, fn) },
+			Post:         h.post,
 			Clock:        h.clock,
 			Report:       func(err error) { h.errs = append(h.errs, err) },
 			RequestFrame: func() { h.frameWanted = true },

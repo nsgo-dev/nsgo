@@ -38,11 +38,7 @@ type host struct {
 func newHost(t *testing.T, size Size, app func(cx *Scope) Node) *host {
 	h := &host{t: t, clock: NewManualClock(time.Unix(0, 0))}
 	h.root = testRoot(RootOptions{
-		Post: func(fn func()) {
-			h.mu.Lock()
-			h.posts = append(h.posts, fn)
-			h.mu.Unlock()
-		},
+		Post:         h.post,
 		Clock:        h.clock,
 		Report:       func(err error) { h.errs = append(h.errs, err) },
 		RequestFrame: func() { h.frameWanted = true },
@@ -53,6 +49,13 @@ func newHost(t *testing.T, size Size, app func(cx *Scope) Node) *host {
 		h.tree.Mount(app)
 	}
 	return h
+}
+
+// post queues fn until drain, from any goroutine.
+func (h *host) post(fn func()) {
+	h.mu.Lock()
+	h.posts = append(h.posts, fn)
+	h.mu.Unlock()
 }
 
 func (h *host) drain() {
