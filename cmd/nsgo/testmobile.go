@@ -69,10 +69,15 @@ type markedRunResult struct {
 	err  error
 }
 
+// androidRunCheckInterval is how often a run on Android looks in the device's log for its result, and for the end of an app that will give none.
+var androidRunCheckInterval = 2 * time.Second
+
 // readAndroidMarkedRun watches the streaming log and periodically checks a
 // fresh logcat dump. The stream can miss a completed run's exit mark while the
-// device still retains it in logcat.
-func readAndroidMarkedRun(ctx context.Context, lines io.Reader, token string, out io.Writer, d device, ended func() error, onStart func(), stop func()) (int, error) {
+// device still retains it in logcat. An app id that crashed or whose process
+// is gone writes no mark, so each check ends its run too, with the crash's log
+// in out.
+func readAndroidMarkedRun(ctx context.Context, lines io.Reader, token string, out io.Writer, d device, id string, ended func() error, onStart func(), stop func()) (int, error) {
 	// The stream can end before it delivers the result line of a run that
 	// skipped: the device's log keeps that line, and what the stream wrote
 	// says where the log resumes.
@@ -83,8 +88,9 @@ func readAndroidMarkedRun(ctx context.Context, lines io.Reader, token string, ou
 		code, err := readMarkedRun(lines, token, out, ended, onStart)
 		result <- markedRunResult{code: code, err: err}
 	}()
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(androidRunCheckInterval)
 	defer ticker.Stop()
+	app := androidAppWatch{d: d, id: id}
 	for {
 		select {
 		case r := <-result:
@@ -104,8 +110,67 @@ func readAndroidMarkedRun(ctx context.Context, lines io.Reader, token string, ou
 				supplementAndroidLog(token, streamed.String(), dump, out)
 				return code, err
 			}
+			if crash, err := app.check(ctx); err != nil {
+				stop()
+				<-result
+				if crash != "" {
+					io.WriteString(out, crash+"\n")
+				}
+				return -1, err
+			}
 		}
 	}
+}
+
+// androidAppWatch tells when a test app can no longer report its result.
+type androidAppWatch struct {
+	d  device
+	id string
+	// alive is set once the app's process was seen, so one still starting is not taken for one that ended, and gone once it was then missing.
+	alive, gone bool
+}
+
+// check returns an error once the app threw an exception nothing caught, or once its process was missing twice in a row, which leaves the exit mark a process logs as it ends a check in between to be read; crash is what the device logged of it.
+func (w *androidAppWatch) check(ctx context.Context) (crash string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	// The log, not the process, tells of an exception: Android keeps the process while it shows that the app has stopped.
+	dump, _ := w.d.output(ctx, "logcat", "-d", "-b", "crash", "-v", "raw")
+	if trace, exception := androidCrash(dump, w.id); trace != "" {
+		return trace, fmt.Errorf("the Android test app crashed: %s", exception)
+	}
+	// adb fails both when no process has the name and when it cannot ask the device, so the shell says which.
+	pid, err := w.d.output(ctx, "shell", "pidof "+w.id+" || echo gone")
+	switch {
+	case err != nil || pid == "":
+		return "", nil
+	case pid != "gone":
+		w.alive, w.gone = true, false
+		return "", nil
+	case !w.alive:
+		return "", nil
+	case !w.gone:
+		w.gone = true
+		return "", nil
+	}
+	return dump, errors.New("the Android test app's process ended without a result")
+}
+
+// androidCrash returns the stack trace app id's uncaught exception left in dump, the device's raw crash log, and the line that names the exception, or "" without one. Other apps' crashes share that log.
+func androidCrash(dump, id string) (trace, exception string) {
+	const fatal = "FATAL EXCEPTION"
+	lines := strings.Split(strings.ReplaceAll(dump, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, fatal) || i+2 >= len(lines) || !strings.HasPrefix(lines[i+1], "Process: "+id+",") {
+			continue
+		}
+		end := i + 1
+		for end < len(lines) && !strings.HasPrefix(lines[end], fatal) {
+			end++
+		}
+		return strings.TrimSpace(strings.Join(lines[i:end], "\n")), lines[i+2]
+	}
+	return "", ""
 }
 
 // androidLogDump reads the device's log, which keeps a run's lines after the
@@ -688,7 +753,7 @@ func newAndroidTestRunner(ctx context.Context, d device, id string, timeout time
 				return -1, deviceLaunchError(runCtx, "Android test app", err)
 			}
 			var testTimer *time.Timer
-			code, readErr := readAndroidMarkedRun(runCtx, io.TeeReader(logs, &captured), token, out, d, func() error {
+			code, readErr := readAndroidMarkedRun(runCtx, io.TeeReader(logs, &captured), token, out, d, id, func() error {
 				if runCtx.Err() != nil {
 					return runCtx.Err()
 				}

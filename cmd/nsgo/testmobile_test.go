@@ -431,7 +431,7 @@ func TestReadAndroidMarkedRunRestoresTheResultTheStreamMissed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var out strings.Builder
 			code, err := readAndroidMarkedRun(context.Background(), strings.NewReader(tc.stream), "t1", &out,
-				device{adb: adb, serial: "emu"}, func() error { return errors.New("ended") }, nil, func() {
+				device{adb: adb, serial: "emu"}, "dev.example.app.nsgotest", func() error { return errors.New("ended") }, nil, func() {
 					t.Error("stopped the stream")
 				})
 			if err != nil || code != 0 {
@@ -439,6 +439,96 @@ func TestReadAndroidMarkedRunRestoresTheResultTheStreamMissed(t *testing.T) {
 			}
 			if got := parseTestOutput("TestFast", 0, out.String(), code, nil); got.Status != "skip" {
 				t.Fatalf("status %q, out %q", got.Status, out.String())
+			}
+		})
+	}
+}
+
+// An app that crashes as it starts, or whose process dies, writes no mark and leaves logcat's stream open: the run ends with the crash rather than with the launch's or the test's timeout, while a slow start is waited for (#6047).
+func TestAndroidTestRunnerReportsAnAppThatEnds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell stub for adb")
+	}
+	oldInterval := androidRunCheckInterval
+	androidRunCheckInterval = 20 * time.Millisecond
+	t.Cleanup(func() { androidRunCheckInterval = oldInterval })
+
+	const id = "dev.example.app.nsgotest"
+	crash := func(process string) string {
+		return "FATAL EXCEPTION: main\nProcess: " + process + ", PID: 4242\njava.lang.RuntimeException: Unable to start activity\n\tat android.app.ActivityThread.performLaunchActivity(ActivityThread.java:3782)\nCaused by: java.lang.IllegalStateException: boom\n\t... 12 more"
+	}
+	for _, tc := range []struct {
+		name string
+		// crashLog is the device's crash log, pids what pidof answers at each check, the last from then on, and markAfter the check from which the log has the run's marks, none when 0.
+		crashLog  string
+		pids      []string
+		markAfter int
+		wantErr   string
+		wantOut   string
+	}{
+		{name: "uncaught exception with the process kept", crashLog: crash("com.example.other") + "\n" + crash(id), pids: []string{"4242"},
+			wantErr: "the Android test app crashed: java.lang.RuntimeException: Unable to start activity", wantOut: crash(id) + "\n"},
+		{name: "process gone", crashLog: ">>> " + id + " <<<\nsignal 11 (SIGSEGV)", pids: []string{"gone", "4242", "gone"},
+			wantErr: "the Android test app's process ended without a result", wantOut: "signal 11 (SIGSEGV)"},
+		{name: "slow start beside another app's crash", crashLog: crash("com.example.other"), pids: []string{"gone", "gone", "gone", "4242"}, markAfter: 8},
+		{name: "exit mark logged as the process ends", pids: []string{"4242", "gone"}, markAfter: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{"crash": tc.crashLog, "pids": strings.Join(tc.pids, "\n") + "\n"}
+			for name, data := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			adb := filepath.Join(dir, "adb")
+			script := fmt.Sprintf(`#!/bin/sh
+cd %q
+shift 2
+case "$*" in
+	"shell dumpsys power"*) echo "mWakefulness=Awake" ;;
+	"shell dumpsys window"*) echo "showing=false" ;;
+	"shell dumpsys trust"*) printf 'Trust manager state:\n User "Owner" (id=0, flags=0x13) (current): trusted=0, trustManaged=0, deviceLocked=0, strongAuthRequired=0x0\n' ;;
+	"shell am start "*)
+		for arg; do payload=$arg; done
+		echo "$payload" | (base64 -d 2>/dev/null || base64 -D) | sed -n 's/.*"NSGO_TEST_RUN":"\([^"]*\)".*/\1/p' > token
+		;;
+	"shell pidof "*)
+		echo >> checks
+		n=$(($(wc -l < checks)))
+		pid=$(sed -n "${n}p" pids)
+		echo "${pid:-$(tail -1 pids)}"
+		;;
+	"logcat -d -b crash "*) cat crash ;;
+	"logcat -d "*)
+		n=$(($(cat checks 2>/dev/null | wc -l)))
+		if [ %d -gt 0 ] && [ "$n" -ge %d ]; then
+			echo "nsgo-test-start $(cat token)"
+			echo "--- PASS: TestSlow (0.01s)"
+			echo "nsgo-test-exit $(cat token) 0"
+		fi
+		;;
+	"logcat -v "*) exec sleep 60 ;;
+esac
+`, dir, tc.markAfter, tc.markAfter)
+			if err := os.WriteFile(adb, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			var out strings.Builder
+			code, err := newAndroidTestRunner(ctx, device{adb: adb, serial: "emu-1"}, id, 10*time.Second).run(ctx, nil, nil, &out)
+			if tc.wantErr == "" {
+				if err != nil || code != 0 {
+					t.Fatalf("code %d, err %v, out %q", code, err, out.String())
+				}
+				return
+			}
+			if code != -1 || err == nil || err.Error() != tc.wantErr {
+				t.Fatalf("code %d, err %v, want %q", code, err, tc.wantErr)
+			}
+			if !strings.HasSuffix(strings.TrimSpace(out.String()), strings.TrimSpace(tc.wantOut)) || strings.Contains(out.String(), "com.example.other") {
+				t.Fatalf("out %q, want %q", out.String(), tc.wantOut)
 			}
 		})
 	}
