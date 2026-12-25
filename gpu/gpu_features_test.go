@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -837,6 +838,94 @@ func TestCreateTextureFromCompressedImage(t *testing.T) {
 	if etcTex.Desc().Format != gpu.FormatETC2RGBA8UnormSRGB {
 		t.Fatalf("etcTex format = %s, want ETC2RGBA8UnormSRGB", etcTex.Desc().Format)
 	}
+}
+
+// CreateTextureFromImage converts a decoded compressed image, or Pixels, to an explicit RGBA16Float, RGBA32Float or BGRA8Unorm format instead of writing 8-bit RGBA bytes into it, and refuses formats an 8-bit RGBA image has no conversion to, on the software GPU and the host's hardware one (#6020).
+func TestCreateTextureFromImageConvertsFormat(t *testing.T) {
+	// Two 4x4 ASTC blocks: an opaque color and a half-transparent one, which decoding premultiplies.
+	blocks := append(makeASTC4x4SolidBlock(200, 100, 40, 255), makeASTC4x4SolidBlock(10, 220, 128, 128)...)
+	pixels := image.NewRGBA(image.Rect(0, 0, 8, 4))
+	for i := range pixels.Pix {
+		pixels.Pix[i] = byte(i * 7)
+	}
+	sources := []struct {
+		name string
+		src  core.ImageSource
+		srgb bool
+	}{
+		{"ASTC", core.ImageSource{Compressed: &core.CompressedImage{Format: core.CompressedASTC4x4Unorm, Width: 8, Height: 4, Data: blocks}}, false},
+		{"ASTCsRGB", core.ImageSource{Compressed: &core.CompressedImage{Format: core.CompressedASTC4x4UnormSRGB, Width: 8, Height: 4, Data: blocks}}, true},
+		{"Pixels", core.ImageSource{Pixels: pixels}, false},
+	}
+	forEachComputeTarget(t, 8, 4, func(t *testing.T, ct computeTarget) {
+		dev := ct.dev
+		upload := func(t *testing.T, src core.ImageSource, format gpu.TextureFormat) []byte {
+			t.Helper()
+			tex, err := dev.CreateTextureFromImage(nil, src, gpu.TextureDesc{Format: format, Usage: gpu.TextureSampled | gpu.TextureCopyDst | gpu.TextureCopySrc})
+			if err != nil {
+				t.Fatalf("CreateTextureFromImage(%s): %v", format, err)
+			}
+			defer tex.Close()
+			var (
+				px      []byte
+				readErr error
+			)
+			dev.ReadTexture(tex, gpu.TextureRegion{}, func(b []byte, err error) { px, readErr = b, err })
+			ct.wait()
+			if readErr != nil {
+				t.Fatalf("%s ReadTexture(%s): %v", ct.name, format, readErr)
+			}
+			if err := ct.lastError(); err != nil {
+				t.Fatalf("%s device error: %v", ct.name, err)
+			}
+			return px
+		}
+		for _, s := range sources {
+			t.Run(s.name, func(t *testing.T) {
+				// The RGBA8Unorm texture holds the decoded bytes the other formats convert.
+				ref := upload(t, s.src, gpu.FormatRGBA8Unorm)
+				if len(ref) != 8*4*4 {
+					t.Fatalf("%s RGBA8Unorm readback = %d bytes, want %d", ct.name, len(ref), 8*4*4)
+				}
+				for _, format := range []gpu.TextureFormat{gpu.FormatRGBA16Float, gpu.FormatRGBA32Float} {
+					px := upload(t, s.src, format)
+					if want := 8 * 4 * map[gpu.TextureFormat]int{gpu.FormatRGBA16Float: 8, gpu.FormatRGBA32Float: 16}[format]; len(px) != want {
+						t.Fatalf("%s %s readback = %d bytes, want %d", ct.name, format, len(px), want)
+					}
+					for i := range 8 * 4 {
+						got := decodePixel(format, px, i)
+						for c := range 4 {
+							want := float64(ref[i*4+c]) / 255
+							if s.srgb && c < 3 {
+								if want <= 0.04045 {
+									want /= 12.92
+								} else {
+									want = math.Pow((want+0.055)/1.055, 2.4)
+								}
+							}
+							if math.Abs(float64(got[c])-want) > 1e-3 {
+								t.Fatalf("%s %s texel %d = %v, want channel %d %.4f from RGBA8 %v", ct.name, format, i, got, c, want, ref[i*4:i*4+4])
+							}
+						}
+					}
+				}
+				if dev.SupportsFormat(gpu.FormatBGRA8Unorm) {
+					// ReadTexture returns BGRA8 texels as R, G, B, A.
+					if px := upload(t, s.src, gpu.FormatBGRA8Unorm); !slices.Equal(px, ref) {
+						t.Fatalf("%s BGRA8Unorm readback = %v, want %v", ct.name, px, ref)
+					}
+				}
+				for _, format := range []gpu.TextureFormat{gpu.FormatR8Unorm, gpu.FormatRG11B10Float, gpu.FormatRGB10A2Unorm, gpu.FormatDepth32Float} {
+					if tex, err := dev.CreateTextureFromImage(nil, s.src, gpu.TextureDesc{Format: format}); !errors.Is(err, gpu.ErrInvalidDescriptor) {
+						if tex != nil {
+							tex.Close()
+						}
+						t.Errorf("%s CreateTextureFromImage(%s) err = %v, want ErrInvalidDescriptor", ct.name, format, err)
+					}
+				}
+			})
+		}
+	})
 }
 
 // bc6hBlocks are BC6H blocks with the half-float RGB bit patterns of their texels in raster order, as an Apple GPU decodes them through Metal (internal/driver/testdata/bc6h/reference.txt).

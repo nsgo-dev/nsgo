@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/colorspace"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
@@ -2680,6 +2681,7 @@ func (d *Device) CreateTexture(cx *core.Scope, desc TextureDesc) (*Texture, erro
 
 // CreateTextureFromImage allocates a 2D texture from an ImageSource with Pixels, Compressed, or KTX2 Data and uploads its contents.
 // For Compressed (or KTX2 Data), if desc.Format is FormatUndefined and the device supports the compressed format, all mip levels are uploaded directly; if desc.Format is uncompressed or the device lacks the compressed format, level 0 is decoded to RGBA once. A BC6H HDR image on a device without it returns ErrUnsupported unless desc.Format asks for the decode, which clamps it to [0, 1].
+// An uncompressed desc.Format must be one an 8-bit RGBA image converts to: the 8-bit RGBA and BGRA formats store its bytes, and FormatRGBA16Float and FormatRGBA32Float the values it samples to (linear for an sRGB compressed format). Other formats return ErrInvalidDescriptor.
 func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, desc TextureDesc) (*Texture, error) {
 	comp := src.Compressed
 	if comp == nil && driver.IsKTX2(src.Data) {
@@ -2740,6 +2742,9 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 			}
 			return tex, nil
 		}
+		if !imageTextureFormat(desc.Format) {
+			return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("CreateTextureFromImage: %s image decodes to 8-bit RGBA, which has no conversion to %s", compFmt, desc.Format)}
+		}
 		rgba, err := driver.DecodeCompressedImageToRGBA(comp)
 		if err != nil {
 			return nil, Error{Code: ErrInvalidDescriptor, Message: err.Error()}
@@ -2748,7 +2753,7 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 		if err != nil {
 			return nil, err
 		}
-		d.WriteTextureRGBA(tex, 0, 0, rgba)
+		d.writeImageTexels(tex, rgba, compFmt.IsSRGB())
 		return tex, nil
 	}
 	if src.Pixels == nil {
@@ -2756,6 +2761,9 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 	}
 	if desc.Format.IsCompressed() {
 		return nil, Error{Code: ErrInvalidDescriptor, Message: "CreateTextureFromImage requires an uncompressed format"}
+	}
+	if desc.Format != FormatUndefined && !imageTextureFormat(desc.Format) {
+		return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("CreateTextureFromImage: an 8-bit RGBA image has no conversion to %s", desc.Format)}
 	}
 	b := src.Pixels.Bounds()
 	if desc.Width == 0 {
@@ -2774,8 +2782,49 @@ func (d *Device) CreateTextureFromImage(cx *core.Scope, src core.ImageSource, de
 	if err != nil {
 		return nil, err
 	}
-	d.WriteTextureRGBA(tex, 0, 0, src.Pixels)
+	d.writeImageTexels(tex, src.Pixels, false)
 	return tex, nil
+}
+
+// imageTextureFormat reports whether CreateTextureFromImage can convert an 8-bit RGBA image to format.
+func imageTextureFormat(format TextureFormat) bool {
+	switch format {
+	case FormatRGBA8Unorm, FormatRGBA8UnormSRGB, FormatBGRA8Unorm, FormatBGRA8UnormSRGB, FormatRGBA16Float, FormatRGBA32Float:
+		return true
+	}
+	return false
+}
+
+// writeImageTexels uploads img to mip 0 of tex in tex's format, which imageTextureFormat accepts: BGRA formats get its bytes swizzled, and float formats its values, linearized when srgb reports that its bytes are sRGB-encoded, so they sample as an sRGB texture of those bytes does.
+func (d *Device) writeImageTexels(tex *Texture, img *image.RGBA, srgb bool) {
+	format := tex.desc.Format
+	if format == FormatRGBA8Unorm || format == FormatRGBA8UnormSRGB {
+		d.WriteTextureRGBA(tex, 0, 0, img)
+		return
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	bpp := int(driver.GPUTextureFormat(format).BytesPerPixel())
+	out := make([]byte, w*h*bpp)
+	for y := range h {
+		row := img.Pix[y*img.Stride : y*img.Stride+w*4]
+		for x := range w {
+			px, dst := row[x*4:x*4+4], out[(y*w+x)*bpp:]
+			switch format {
+			case FormatBGRA8Unorm, FormatBGRA8UnormSRGB:
+				dst[0], dst[1], dst[2], dst[3] = px[2], px[1], px[0], px[3]
+			default:
+				c := [4]float32{float32(px[0]) / 255, float32(px[1]) / 255, float32(px[2]) / 255, float32(px[3]) / 255}
+				if srgb {
+					for i := range 3 {
+						c[i] = float32(colorspace.Linearize(float64(c[i])))
+					}
+				}
+				driver.EncodeGPUReadbackPixel(dst, driver.GPUTextureFormat(format), c)
+			}
+		}
+	}
+	d.WriteTextureRegion(TextureWrite{Texture: tex, Width: uint32(w), Height: uint32(h)}, out, DataLayout{BytesPerRow: uint32(w * bpp), RowsPerImage: uint32(h)})
 }
 
 // CreateTextureFromSource asynchronously loads and decodes src with the
