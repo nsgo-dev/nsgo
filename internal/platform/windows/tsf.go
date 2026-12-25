@@ -38,6 +38,7 @@ const wmTSFComposition = 0x8000 + 12
 var (
 	clsidTFThreadMgr                     = parseGUID("529a9e6b-6587-4f23-ab9e-9c7d683e3c50")
 	iidTfThreadMgr                       = parseGUID("aa80e801-2021-11d2-93e0-0060b067b86e")
+	iidTfKeystrokeMgr                    = parseGUID("aa80e7f0-2021-11d2-93e0-0060b067b86e")
 	clsidTFCategoryMgr                   = parseGUID("a4b544a1-438d-4b41-9325-869523e2d6c7")
 	iidTfCategoryMgr                     = parseGUID("c3acefb5-f69d-4905-938f-fcadcf4be830")
 	clsidTFDisplayAttributeMgr           = parseGUID("3ce74de4-53d3-4d74-8b83-431b3828ba53")
@@ -66,7 +67,9 @@ var (
 
 // Methods of the TSF interfaces (msctf.h), after IUnknown's three.
 const (
-	threadMgrGetFocus              = 7  // ITfThreadMgr
+	threadMgrGetFocus              = 7 // ITfThreadMgr
+	keystrokeMgrTestKeyDown        = 6 // ITfKeystrokeMgr
+	keystrokeMgrKeyDown            = 8
 	documentMgrGetTop              = 6  // ITfDocumentMgr
 	contextGetSelection            = 5  // ITfContext
 	contextGetProperty             = 12 // ITfContext
@@ -290,13 +293,42 @@ func (h *richEditHost) takeTSFComposition() (*tsfComposition, bool) {
 	return h.tsfCurrent, changed
 }
 
+// tsfThreadMgr returns the thread's TSF manager, nil without TSF.
+func tsfThreadMgr() *comObject {
+	var threadMgr *comObject
+	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTFThreadMgr)), 0, clsctxInprocServer,
+		uintptr(unsafe.Pointer(&iidTfThreadMgr)), uintptr(unsafe.Pointer(&threadMgr))); failed(hr) {
+		return nil
+	}
+	return threadMgr
+}
+
+// tsfKeyDown offers a key going down to the input method of the field that has just taken the focus, and reports whether it took the key. TSF looks at a key as GetMessageW gets it, which for this one was before the field had the focus.
+func tsfKeyDown(vk, lParam uintptr) bool {
+	threadMgr := tsfThreadMgr()
+	if threadMgr == nil {
+		return false
+	}
+	defer threadMgr.release()
+	keys := threadMgr.query(&iidTfKeystrokeMgr)
+	if keys == nil {
+		return false
+	}
+	defer keys.release()
+	var eaten int32
+	if failed(keys.call(keystrokeMgrTestKeyDown, vk, lParam, uintptr(unsafe.Pointer(&eaten)))) || eaten == 0 {
+		return false
+	}
+	eaten = 0
+	return !failed(keys.call(keystrokeMgrKeyDown, vk, lParam, uintptr(unsafe.Pointer(&eaten)))) && eaten != 0
+}
+
 // focusedTSFContext returns the thread's focused TSF context: the top of
 // its focused document manager, which RichEdit pushes and focuses as it
 // takes the focus.
 func focusedTSFContext() *comObject {
-	var threadMgr *comObject
-	if hr, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTFThreadMgr)), 0, clsctxInprocServer,
-		uintptr(unsafe.Pointer(&iidTfThreadMgr)), uintptr(unsafe.Pointer(&threadMgr))); failed(hr) || threadMgr == nil {
+	threadMgr := tsfThreadMgr()
+	if threadMgr == nil {
 		return nil
 	}
 	defer threadMgr.release()

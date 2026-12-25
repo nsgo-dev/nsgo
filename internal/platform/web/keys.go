@@ -25,10 +25,10 @@ var apple = func() bool {
 		strings.Contains(p, "iPad") || strings.Contains(p, "macOS")
 }()
 
-// setKeymap takes the keymap's bindings and whether the app asked for every key or mouse button held (MountItem.HeldKeys, HeldMouseButtons).
-func (s *surface) setKeymap(keys []driver.KeyBinding, held, heldMouse bool) {
+// setKeymap takes the keymap's bindings, whether the app asked for every key or mouse button held and the field that takes typed text (MountItem.HeldKeys, HeldMouseButtons, Field).
+func (s *surface) setKeymap(keys []driver.KeyBinding, held, heldMouse bool, typing driver.NodeID) {
 	started := held && !s.heldKeys
-	s.keys, s.heldKeys, s.heldMouse = keys, held, heldMouse
+	s.keys, s.heldKeys, s.heldMouse, s.typing = keys, held, heldMouse, typing
 	s.keyMatcher.SetKeymap(keys)
 	if started {
 		s.readKeyboardLayout()
@@ -128,6 +128,20 @@ func altGraph(e js.Value) bool {
 func composingKey(e js.Value) bool {
 	code := e.Get("keyCode")
 	return e.Get("isComposing").Truthy() || code.Type() == js.TypeNumber && code.Int() == 229
+}
+
+// focusOnTyping gives the focus to the field that takes typed text (driver.MountItem.Field) as key press e starts some while nothing has it. The browser then types the key there.
+func (s *surface) focusOnTyping(e js.Value) {
+	v := s.view(s.typing)
+	if v == nil || v.kind != driver.KindInput || len(s.alerts) > 0 || e.Get("defaultPrevented").Bool() || e.Get("repeat").Bool() || composingKey(e) {
+		return
+	}
+	if el := s.doc.Get("activeElement"); el.Truthy() && !el.Equal(s.doc.Get("body")) && !el.Equal(s.doc.Get("documentElement")) && !el.Equal(s.host) {
+		return
+	}
+	if name, _ := s.keyName(e); driver.KeyTypes(name, e.Get("code").String(), keyModifiers(e), apple) {
+		v.inner.Call("focus")
+	}
 }
 
 // fieldOf returns the input view whose field el is, or nil.

@@ -142,7 +142,7 @@ const (
 	// with none goes back to the one it replaced, where the platform lets
 	// an app.
 	ItemInputSource
-	// ItemKeymap replaces the surface's keyboard shortcuts (Keys), and whether it reports every key going down and up (HeldKeys); the platform consumes matching key presses and reports EventKey.
+	// ItemKeymap replaces the surface's keyboard shortcuts (Keys), whether it reports every key going down and up (HeldKeys), and the text input that takes typed text while nothing in the surface has the focus (Field, 0 for none); the platform consumes matching key presses and reports EventKey. A key that types text (KeyTypes), is no auto-repeat and matches none focuses Field before it reaches an input method, and goes on to it.
 	ItemKeymap
 	// ItemStatusBar sets the status bar (StatusBar): the layers of
 	// settings merged.
@@ -706,6 +706,7 @@ type MountItem struct {
 	Before      NodeID // ItemInsert
 	Uncovered   NodeID // ItemBackPreview
 	Scrim       NodeID // ItemBackPreview
+	Field       NodeID // ItemKeymap
 	Count       uint32 // ItemInputValue, ItemHistory, etc.
 
 	Kind             ItemKind

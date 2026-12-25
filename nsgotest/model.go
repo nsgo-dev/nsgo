@@ -691,7 +691,7 @@ func (a *App) closed(surface *core.Tree) {
 	if surface == a.tree {
 		a.SystemGestures = core.SystemGestureOptions{}
 		a.pointerLock = driver.PointerLock{}
-		a.views, a.rootID, a.tree, a.main, a.Keymap, a.keyBindings, a.heldKeys, a.heldMouse = map[driver.NodeID]*View{}, 0, a.appTree, nil, nil, nil, false, false
+		a.views, a.rootID, a.tree, a.main, a.Keymap, a.keyBindings, a.heldKeys, a.heldMouse, a.typing = map[driver.NodeID]*View{}, 0, a.appTree, nil, nil, nil, false, false, 0
 		a.keyMatcher.SetKeymap(nil)
 	}
 	// A key or mouse button held stays held, but its up has no window to go to.
@@ -1598,6 +1598,7 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.keyBindings = slices.Clone(it.Keys())
 			a.keyMatcher.SetKeymap(a.keyBindings)
 			a.heldKeys = it.HeldKeys
+			a.typing = it.Field
 			a.heldMouse = it.HeldMouseButtons
 			a.Keymap = a.Keymap[:0]
 			for _, b := range it.Keys() {

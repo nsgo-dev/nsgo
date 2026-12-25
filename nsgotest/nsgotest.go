@@ -740,6 +740,8 @@ type App struct {
 	keyMatcher  driver.KeyMatcher
 	// heldKeys is whether the keymap asked for every key going down and up (driver.MountItem.HeldKeys).
 	heldKeys bool
+	// typing is the field that takes typed text while nothing has the focus (driver.MountItem.Field).
+	typing driver.NodeID
 	// held are the keys KeyDown holds, by the name the platforms report (KeyEvent.Key).
 	held map[string]heldKey
 	// heldMouse is whether the keymap asked for every mouse button going down and up (driver.MountItem.HeldMouseButtons).

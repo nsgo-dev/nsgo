@@ -174,6 +174,9 @@ type Tree struct {
 	// keyMarks counts the rounds of keyPlacesOf that read only marked
 	// scopes (Scope.keyMark).
 	keyMarks uint64
+	// typings are the fields FocusOnTyping names, oldest first, and typingSent the one the last keymap named.
+	typings    []*typingField
+	typingSent NodeID
 	// held counts the keys down on the surface by name, from EventKeyDown and EventKeyUp, so both Shifts read as one "shift" until both are up; heldRead is what KeysDown reads, made by the first read, which asks the platform for every key (heldKeys).
 	held, heldCodes    map[string]int
 	heldRead, codeRead *Signal[[]string]
@@ -2606,8 +2609,8 @@ func (t *Tree) finishRestyle(n *node, z int, sticky bool, lines int, overflow El
 	}
 	if n.style.Display != display {
 		t.backPlaces = nil
-		if len(t.keys) > 0 {
-			// The bindings of what it hides leave the keymap, and come back as it shows (keyActive).
+		if len(t.keys) > 0 || len(t.typings) > 0 {
+			// The bindings and typing fields of what it hides leave the keymap, and come back as it shows (keyActive, typingField).
 			t.keysChanged = true
 		}
 	}

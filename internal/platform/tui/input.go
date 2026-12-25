@@ -142,6 +142,13 @@ func (t *tree) key(name, text string, mods driver.Modifiers, repeat bool) bool {
 		t.tab(mods.Shift)
 		return true
 	}
+	// Text of an input method comes as several characters at once.
+	if t.focus == nil && !repeat && text != "" && name != "space" && !mods.HoldsShortcut(false) {
+		if f := t.views[t.typing]; f != nil && focusable(f) {
+			t.setFocus(f)
+			v = f
+		}
+	}
 	if v != nil && v.kind == driver.KindInput {
 		if t.editKey(v, name, text, mods) {
 			return true

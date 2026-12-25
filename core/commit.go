@@ -708,10 +708,13 @@ func (t *Tree) commitRound() {
 	t.transits = t.transits[:0]
 	t.emitAnimation()
 	t.lap(phaseMount)
+	if t.typingMoved() {
+		t.keysChanged = true
+	}
 	if t.keysChanged {
 		// What shows the keymap's owners shows the back handlers' too.
 		t.keysChanged, t.backPlaces = false, nil
-		t.items = append(t.items, driver.MountItem{Kind: driver.ItemKeymap, Payload: t.keymap(), HeldKeys: t.heldKeys, HeldMouseButtons: t.heldMouse})
+		t.items = append(t.items, driver.MountItem{Kind: driver.ItemKeymap, Payload: t.keymap(), HeldKeys: t.heldKeys, HeldMouseButtons: t.heldMouse, Field: t.typingField()})
 		t.followHome()
 	}
 	t.emitStatusBar()

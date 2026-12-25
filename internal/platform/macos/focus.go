@@ -525,6 +525,21 @@ func (s *surface) focusKeyUse() driver.KeyUse {
 	return driver.FocusKeyUse(v.kind, v.viewProps().Role, v.pressable())
 }
 
+// focusOnTyping gives the focus to the field that takes typed text (driver.MountItem.Field) as key event event starts some while nothing has it. AppKit then sends the event to the field's editor, so an input method composes there from the first key.
+func (s *surface) focusOnTyping(event objc.ID) {
+	v := s.viewOf(s.typing)
+	if v == nil || v.input == nil || objc.Send[bool](event, sel("isARepeat")) {
+		return
+	}
+	if first := s.firstResponder(); first != 0 && first != s.native && first != s.focusWindow() {
+		return
+	}
+	code := driver.AppKitKeyCode(objc.Send[uint16](event, sel("keyCode")))
+	if driver.KeyTypes(keyName(event), code, apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))), true) {
+		v.focus()
+	}
+}
+
 // observeResponder follows NSWindow's KVO-compliant firstResponder, including WebKit's descendants, native components' own views and windows belonging to an embedding host.
 func (s *surface) observeResponder() {
 	if s.stopResponder != nil {

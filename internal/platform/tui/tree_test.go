@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -486,5 +487,34 @@ func TestBulkDeleteMixedModalsAndViewsCompactsCoversOnce(t *testing.T) {
 	}
 	if len(tr.views[1].children) != 1 || tr.views[1].children[0].id != 3 {
 		t.Fatalf("remaining root children = %v, want only modal 3", tr.views[1].children)
+	}
+}
+
+func TestTypingFocusesTheFieldTheKeymapNames(t *testing.T) {
+	tr, events := fixture()
+	field := tr.views[2]
+	tr.key("a", "a", driver.Modifiers{}, false)
+	if tr.focus != nil {
+		t.Fatal("typing focused a field that the keymap does not name")
+	}
+	name := driver.MountItem{Kind: driver.ItemKeymap, Field: 2, Payload: []driver.KeyBinding{{Key: "j", ID: 7}}}
+	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{name}})
+	tr.key("j", "j", driver.Modifiers{}, false)
+	tr.key("space", " ", driver.Modifiers{}, false)
+	tr.key("down", "", driver.Modifiers{}, false)
+	tr.key("k", "", driver.Modifiers{Control: true}, false)
+	if tr.focus != nil || !slices.ContainsFunc(*events, func(e driver.Event) bool { return e.Kind == driver.EventKey && e.Count == 7 }) {
+		t.Fatalf("a binding, Space, an arrow or a shortcut focused the field: %+v", *events)
+	}
+	tr.setFocus(tr.views[3])
+	tr.key("a", "a", driver.Modifiers{}, false)
+	if tr.focus != tr.views[3] || field.value != "" {
+		t.Fatal("typing took the focus from a view that has it")
+	}
+	tr.setFocus(nil)
+	tr.key("你好", "你好", driver.Modifiers{}, false)
+	tr.key("j", "j", driver.Modifiers{}, false)
+	if tr.focus != field || field.value != "你好j" {
+		t.Fatalf("typed %q with the focus on %+v, want the whole text in the field", field.value, tr.focus)
 	}
 }

@@ -209,6 +209,20 @@ func (w *window) focusedView() *view {
 	return w.focusedEntry()
 }
 
+// focusOnTyping gives the focus to the field that takes typed text (driver.MountItem.Field) as a key starts some while nothing has it, and reports whether it did.
+func (w *window) focusOnTyping(keycode, keyval, state uint32) bool {
+	v := w.view(w.typing)
+	if v == nil || v.entry == 0 && v.textView == 0 || w.focus != nil || w.controlFocus != nil || w.focusedWeb() != nil {
+		return false
+	}
+	name, mods, _ := w.keyEvent(keycode, keyval, state, true)
+	if !driver.KeyTypes(name, keyCode(keycode), mods, false) {
+		return false
+	}
+	w.focusCommand(v, false)
+	return w.focus == v
+}
+
 // focusCommand applies ItemFocus. A single-line field is focused without GTK's select-on-focus: it keeps a selection set in the same batch, or else gets the caret at the end of its text.
 func (w *window) focusCommand(v *view, selectionSet bool) {
 	if v.entry == 0 || v.textView != 0 {

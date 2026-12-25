@@ -26,6 +26,22 @@ stop := cx.OnKeySequence([]string{"ctrl+k", "ctrl+c"}, commentLine)
 - `core.NormalizeShortcut(key, apple)` compares spellings by resolving `mod` and normalizing aliases; pass `cx.Env().AppleKeys()` for the current keyboard.
 - The application menu's edit items act on the focused field.
 
+## Typing without a focused field
+
+A chat's or a search's field can take what the user types while nothing has the focus, as after a click on an empty area:
+
+```go
+var composer core.Ref
+cx.FocusOnTyping(&composer)
+
+return core.Input{Ref: &composer, Value: draft.Get, OnChange: draft.Set}
+```
+
+- The first key takes the focus to the field and lands in it. On macOS, Windows and Linux an input method composes in the field from that key on. A browser runs an input method only in a field, so there the first key arrives as the letter on the key.
+- Keys that type text count: not Space, which scrolls the page, nor a key held with a command modifier. A binding of `OnKey` comes first, and a focused button keeps its keys.
+- It rests while its owner is hidden or under a modal, and while the field is hidden, disabled or read-only. Of several, the newest that does not rest takes the key.
+- It works on macOS, Windows, Linux, the web and the terminal, and `nsgotest`'s `Key` follows it.
+
 ## Actions and keymaps
 
 A shortcut can name the command it runs instead: an action, `namespace::Name` (`editor::Rename`). The app's keymap binds keys to actions, and code handles the action, not the key, so a user's keymap file rebinds it:

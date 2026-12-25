@@ -1,5 +1,7 @@
 package driver
 
+import "unicode/utf8"
+
 // InputPassesKey reports whether a focused text input lets key go on to
 // the views around it that hear keys (View.OnKeyDown and OnKeyUp), key
 // named as EventKeyDown names it ("tab", "f5"): the keys the field does
@@ -32,4 +34,15 @@ func functionKey(key string) (int, bool) {
 		n = n*10 + int(c-'0')
 	}
 	return n, key[1] != '0'
+}
+
+// KeyTypes reports whether a key going down types text, so that it goes to the field ItemKeymap names (MountItem.Field) while nothing has the focus: name is the key's as NormalizeKey writes it without modifiers, "" for a dead key, which the layout gives no name and code, its KeyboardEvent.code, tells. Space does not, as it scrolls the page while nothing has the focus, nor does a key held with a command modifier; on an Apple keyboard Option is none, as it types other characters.
+func KeyTypes(name, code string, mods Modifiers, apple bool) bool {
+	if mods.HoldsShortcut(apple && !mods.Control && !mods.Platform) {
+		return false
+	}
+	if name == "" {
+		name = USKeyName(code)
+	}
+	return utf8.RuneCountInString(name) == 1
 }

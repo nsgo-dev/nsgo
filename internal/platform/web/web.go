@@ -295,7 +295,9 @@ type surface struct {
 	mouse   driver.Point
 	mouseIn bool
 	// heldKeys is whether the app asked for every key held (MountItem.HeldKeys), and keysHeld the keys whose down focusKeyDown reported, by physical key, until they come up.
-	heldKeys     bool
+	heldKeys bool
+	// typing is the text field that takes typed text while nothing has the focus (MountItem.Field).
+	typing       driver.NodeID
 	keysHeld     map[string]heldKey
 	keyCodeNames map[string]string
 	heldMouse    bool
@@ -2037,7 +2039,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.playHapticPattern(it.HapticPattern())
 			continue
 		case driver.ItemKeymap:
-			s.setKeymap(it.Keys(), it.HeldKeys, it.HeldMouseButtons)
+			s.setKeymap(it.Keys(), it.HeldKeys, it.HeldMouseButtons, it.Field)
 			continue
 		case driver.ItemTitle:
 			s.setPageTitle(it.Value)
@@ -4154,6 +4156,7 @@ func (s *surface) listen() {
 				s.keyMatcher.Reset()
 			} else {
 				s.shortcut(e)
+				s.focusOnTyping(e)
 				s.notifyKeyScroll(e)
 			}
 		}
