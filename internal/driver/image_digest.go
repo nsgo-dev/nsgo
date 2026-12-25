@@ -2,9 +2,9 @@ package driver
 
 import (
 	"fmt"
+	"reflect"
 	"runtime"
 	"sync"
-	"unsafe"
 	"weak"
 )
 
@@ -31,7 +31,7 @@ var dataKeys struct {
 // An address alone does not name a buffer, since a collected one's comes back in new ones (#738): an entry counts only while its weak pointer still has data's first byte, which it no longer does once the buffer hashed is gone. The table is keyed by address rather than by the weak pointer, as making one for memory Go does not manage ends the process.
 func inlineDataKey(data []byte) string {
 	first := &data[0]
-	span := dataSpan{uintptr(unsafe.Pointer(first)), len(data)}
+	span := dataSpan{reflect.ValueOf(first).Pointer(), len(data)}
 	dataKeys.Lock()
 	known := dataKeys.m[span]
 	dataKeys.Unlock()
