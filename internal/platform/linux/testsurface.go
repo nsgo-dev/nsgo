@@ -179,6 +179,7 @@ func (t *testSurface) MouseDown(at driver.Point, button driver.MouseButton, mods
 		t.w.engine.InputModality(driver.ModalityPointer)
 		t.w.pressAux(button, 0, at)
 		t.w.mouseButtonDown(button, at, mods)
+		t.w.pressOutside(at)
 	})
 	return nil
 }

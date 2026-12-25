@@ -3537,6 +3537,9 @@ func (s *surface) mouseButtonUp(e js.Value) {
 	x, y := e.Get("clientX").Float(), e.Get("clientY").Float()
 	if h, ok := s.mouseHeld[btn]; ok {
 		delete(s.mouseHeld, btn)
+		if h.v != nil && (btn == driver.MouseButtonBack || btn == driver.MouseButtonForward) {
+			e.Call("preventDefault") // Chrome navigates as the button comes up.
+		}
 		if h.v != nil && s.views[h.id] == h.v {
 			// Dispatched as it is: EventMouseUp is in no view's mask, which send checks.
 			ev := s.pointerAt(h.v, driver.EventMouseUp, x, y, e)
@@ -4168,6 +4171,9 @@ func (s *surface) listen() {
 		if s.pressedIn {
 			s.handleAudioGesture(e)
 			s.engine.InputModality(driver.ModalityPointer)
+		}
+		if s.pressedIn && e.Get("button").Int() == 3 && s.mouseViewFor(e.Get("target")) == nil {
+			return // It goes back as it comes up, and one press closes one layer.
 		}
 		s.pressOutside(e)
 	})

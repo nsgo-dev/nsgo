@@ -3992,11 +3992,27 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
      * Reports back to the engine, which routes it to the topmost overlay, modal or stack. While the app runs it takes back even when nothing there does, for the engine cannot answer; false once the app ended or while the view is detached from its engine.
      */
     public boolean back() {
+        return back("");
+    }
+
+    /** Goes back for key, "" for back itself: driver.EventBack's Text. */
+    private boolean back(String key) {
         if (!inputGate.allowInput()) return true;
         if (leaveWebFullScreen()) return true;
         if (!attached || engine == null || !engine.isAlive()) return false;
-        event(Protocol.EVENT_BACK, 0, 0, 0, 0, "");
+        event(Protocol.EVENT_BACK, 0, 0, 0, 0, key);
         return true;
+    }
+
+    private final EscapeKey escapeKey = new EscapeKey();
+
+    /** Goes back by an Escape nothing took (EscapeKey), without Control, Alt or Meta, which make it another key. */
+    private boolean escape(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_ESCAPE || e.isCtrlPressed() || e.isAltPressed() || e.isMetaPressed()) return false;
+        boolean takes = fullScreenWeb != null || backTaken && attached && engine != null && engine.isAlive();
+        View focused = findFocus();
+        boolean composing = focused instanceof InputField && ((InputField) focused).composing();
+        return escapeKey.key(e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), takes, composing, () -> back("escape"));
     }
 
     /** Follows whether the app takes back, holding back's callback only while it does (or a web view holds fullscreen). */
@@ -7962,7 +7978,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     }
 
     private boolean continueHardwareKey(KeyEvent event) {
-        if (keyBinding(event) || activateKey(event) || super.dispatchKeyEvent(event)) return true;
+        if (keyBinding(event) || activateKey(event)) return true;
+        // From API 35 a field itself takes Escape, to clear its focus: it goes back before that.
+        View holder = findFocus();
+        boolean first = holder instanceof InputField && !((InputField) holder).showsToolbar();
+        if (first && escape(event) || super.dispatchKeyEvent(event) || !first && escape(event)) return true;
         // ViewRoot searches for the next focus after an unhandled key; a key that waited for Go's answer comes back through the Activity after that dispatch has ended, so it searches here, with Android's own focus search.
         return deliveringHardwareContinuation && searchFocus(event);
     }

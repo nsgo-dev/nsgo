@@ -2450,14 +2450,11 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
-		number := objc.Send[int](event, sel("buttonNumber"))
-		btn := macMouseButton(number)
-		s.pressAux(auxButton(btn, number), uint32(number), event)
-		heard := s.mouseButtonDown(btn, event)
-		if btn == driver.MouseButtonBack && !heard && s.under(event) {
-			// Back navigation takes the button.
-			s.aux.CancelButton(btn, 0)
-			s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+		s.device = eventDevice(event)
+		back := s.otherDownAt(objc.Send[int](event, sel("buttonNumber")), eventLocation(event),
+			apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))), uint32(max(objc.Send[int](event, sel("clickCount")), 1)))
+		s.device = driver.PointerState{}
+		if back {
 			return 0
 		}
 	case typeOtherUp:
@@ -2624,6 +2621,21 @@ func (s *surface) mouseButtonDown(btn driver.MouseButton, event objc.ID) bool {
 	s.device = eventDevice(event)
 	defer func() { s.device = driver.PointerState{} }()
 	return s.mouseButtonDownAt(btn, loc, mods, clicks)
+}
+
+// otherDownAt handles the middle, side or a further button, by its AppKit number, going down at window point loc, reporting whether it went back.
+func (s *surface) otherDownAt(number int, loc apple.CGPoint, mods driver.Modifiers, clicks uint32) bool {
+	btn := macMouseButton(number)
+	s.pressAuxAt(auxButton(btn, number), uint32(number), loc)
+	heard := s.mouseButtonDownAt(btn, loc, mods, clicks)
+	if btn == driver.MouseButtonBack && !heard && (!s.embedded || s.inSurfaceAt(loc)) {
+		// Back navigation takes the button: one press closes one layer, so it is no press outside too.
+		s.aux.CancelButton(btn, 0)
+		s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
+		return true
+	}
+	s.pressOutsideAt(loc)
+	return false
 }
 
 func (s *surface) mouseButtonDownAt(btn driver.MouseButton, loc apple.CGPoint, mods driver.Modifiers, clicks uint32) bool {
@@ -2918,17 +2930,6 @@ func (s *surface) hasKeys() bool {
 	return s.holds(first)
 }
 
-// under reports whether a mouse event is over the surface's view.
-func (s *surface) under(event objc.ID) bool {
-	if !s.embedded {
-		return true
-	}
-	loc := eventLocation(event)
-	p := objc.Send[apple.CGPoint](s.native, selConvertPoint, loc, objc.ID(0))
-	b := objc.Send[apple.CGRect](s.native, selBounds)
-	return p.X >= 0 && p.Y >= 0 && p.X < b.Size.Width && p.Y < b.Size.Height
-}
-
 // AppKit key codes of the keys core.NormalizeKey names.
 var keyNames = map[uint16]string{
 	36: "enter", 76: "enter", 53: "escape", 48: "tab", 49: "space", 51: "backspace", 117: "delete",
@@ -3008,7 +3009,11 @@ func windowEditing(w objc.ID) bool {
 // pressOutside reports a mouse down to each view listening for presses
 // outside it that neither holds the view hit nor the point.
 func (s *surface) pressOutside(event objc.ID) {
-	loc := eventLocation(event)
+	s.pressOutsideAt(eventLocation(event))
+}
+
+// pressOutsideAt is pressOutside at window point loc.
+func (s *surface) pressOutsideAt(loc apple.CGPoint) {
 	var hit objc.ID
 	at := driver.Point{}
 	for _, v := range s.views {

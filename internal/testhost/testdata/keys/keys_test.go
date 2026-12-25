@@ -314,7 +314,7 @@ func startHeldKeys(t *testing.T, record func(down bool, e core.KeyEvent)) (app *
 	switch nsgotest.Target() {
 	case "ios", "ios_simulator":
 		// No view hears keys go down there; core.KeysDown follows them.
-	case "tvos_simulator":
+	case "tvos_simulator", "android":
 		app.Post(recorder.Focus)
 		app.WaitUntil(5*time.Second, focused.Load)
 	default:

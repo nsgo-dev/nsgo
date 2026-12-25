@@ -3558,7 +3558,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	}
 	w.reportModality(message, wParam, lParam)
-	w.popupMessage(message, lParam)
+	w.popupMessage(message, wParam, lParam)
 	if message == wmMouseActivate && w.kind == driver.SurfacePanel && w.noActivate {
 		return maNoActivate
 	}
@@ -4000,6 +4000,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			defer w.captureButtons()
 			w.pressAux(driver.MouseButtonMiddle, at)
 			w.mouseButtonDown(driver.MouseButtonMiddle, at, w.countButtonClicks(driver.MouseButtonMiddle, lParam))
+			w.pressOutside(int32(x), int32(y))
 		} else {
 			w.mouseButtonUp(driver.MouseButtonMiddle, at)
 			w.releaseAux(driver.MouseButtonMiddle, at)
@@ -4018,12 +4019,15 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		if message == wmXButtonDown {
 			defer w.captureButtons()
 			w.pressAux(btn, at)
-			if w.mouseButtonDown(btn, at, w.countButtonClicks(btn, lParam)) {
-				return 1
-			}
-			if btn == driver.MouseButtonBack {
-				// DefWindowProc makes it WM_APPCOMMAND's back, which goes back.
+			heard := w.mouseButtonDown(btn, at, w.countButtonClicks(btn, lParam))
+			if btn == driver.MouseButtonBack && !heard {
+				// DefWindowProc makes it WM_APPCOMMAND's back, which goes back: one press closes one layer, so it is no press outside too.
 				w.aux.CancelButton(btn, 0)
+			} else {
+				w.pressOutside(int32(x), int32(y))
+			}
+			if heard {
+				return 1
 			}
 		} else {
 			w.mouseButtonUp(btn, at)

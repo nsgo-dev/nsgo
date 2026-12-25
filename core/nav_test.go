@@ -544,6 +544,38 @@ func TestExitAppLeavesAsBackDoes(t *testing.T) {
 	}
 }
 
+// A back in an app with nothing to go back to leaves it at once, though the back changes nothing else.
+func TestBackThatNothingTakesLeavesAtOnce(t *testing.T) {
+	h := newPhone(t, phone, func(cx *Scope) Node { return View{} })
+	h.commit()
+	h.tree.changed = false // at rest: only what asks for a commit gets one
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBack})
+	if k := kinds(h.commit()); k[driver.ItemBackUnhandled] != 1 {
+		t.Errorf("back sent %v, want one ItemBackUnhandled", k)
+	}
+}
+
+// Android's Escape key goes where back goes, but one that nothing takes leaves the app where it is.
+func TestEscapeKeyNeverLeavesTheApp(t *testing.T) {
+	takes, asked := false, 0
+	h := newPhone(t, phone, func(cx *Scope) Node {
+		cx.OnBackPress(func() bool { asked++; return takes })
+		return View{}
+	})
+	h.commit()
+	for i, tc := range []struct {
+		key    string
+		takes  bool
+		leaves int
+	}{{"escape", true, 0}, {"escape", false, 0}, {"", true, 0}, {"", false, 1}} {
+		takes = tc.takes
+		h.tree.Dispatch(driver.Event{Kind: driver.EventBack, Text: tc.key})
+		if k := kinds(h.commit()); k[driver.ItemBackUnhandled] != tc.leaves || asked != i+1 {
+			t.Errorf("back by %q, taken %v: left the app %d times and asked %d times, want %d and %d", tc.key, tc.takes, k[driver.ItemBackUnhandled], asked, tc.leaves, i+1)
+		}
+	}
+}
+
 func TestScreenHeaderClassAndAnimation(t *testing.T) {
 	h := newPhone(t, phone, func(cx *Scope) Node {
 		return Stack{Style: Style{FlexGrow: 1}, Children: []Node{
