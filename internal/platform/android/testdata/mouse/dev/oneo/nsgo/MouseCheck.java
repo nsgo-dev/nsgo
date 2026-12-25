@@ -161,6 +161,7 @@ public final class MouseCheck {
         testReachRules();
         testHoverAncestorTransitionsAndExit();
         testButtonDownDragMovesAndHoverTransitions();
+        testTouchpadScrollKeepsHover();
         testModifierKeyChangesUnderStillMouse();
         testPointerEventsDisabledModalAndDeletedViews();
     }
@@ -385,6 +386,22 @@ public final class MouseCheck {
                 0, 0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE)), "up ends drag");
         check(!mouse.dragging(), "dragging cleared on up");
         checkLog(host);
+    }
+
+    /** A touchpad's scroll comes as a touch after a hover exit, though the pointer stays over the views (#6124). */
+    private static void testTouchpadScrollKeepsHover() {
+        Box root = new Box(1, 0, 0, 200, 100, ALL_MOUSE);
+        FakeHost host = new FakeHost(200, 100, 1f, root);
+        Mouse mouse = new Mouse(host);
+        mouse.hover(new MotionEvent(MotionEvent.ACTION_HOVER_ENTER, 20, 30,
+                0, 0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_FINGER));
+        mouse.hover(new MotionEvent(MotionEvent.ACTION_HOVER_EXIT, 20, 30,
+                0, 0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_FINGER));
+        host.log.clear();
+        mouse.stay(new MotionEvent(MotionEvent.ACTION_DOWN, 20, 30,
+                KeyEvent.META_SHIFT_ON, 0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_FINGER));
+        checkLog(host, "IN:1@20,30|page=20,30|m=4|b=0");
+        check(mouse.inside() && !mouse.dragging(), "the pointer rests over the view, dragging nothing");
     }
 
     private static void testModifierKeyChangesUnderStillMouse() {

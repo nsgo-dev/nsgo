@@ -418,6 +418,10 @@ final class TestAgent {
                 wheel(id, op);
                 return;
             }
+            case "touchpad-swipe": {
+                touchpadSwipe(id, op);
+                return;
+            }
             case "pinch": {
                 JSONArray path = op.getJSONArray("scales");
                 float[] scales = new float[path.length()];
@@ -838,7 +842,7 @@ final class TestAgent {
     }
 
     /**
-     * Dispatches ACTION_SCROLL generic motion event(s) with a mouse's or a touchpad's source. Android sends a mouse's to the view under the pointer, but a touchpad's to the focused view, as SOURCE_TOUCHPAD is a position, not a place on the screen. Android 14's own touchpad driver sends neither for two fingers: they come as a mouse's touch, classified as a two-finger swipe.
+     * Dispatches ACTION_SCROLL generic motion event(s) with a mouse's or a touchpad's source. Android sends a mouse's to the view under the pointer, but a touchpad's to the focused view, as SOURCE_TOUCHPAD is a position, not a place on the screen. Android 14's own touchpad driver sends neither for two fingers: they come as touchpadSwipe sends them.
      */
     private void wheel(int id, JSONObject op) throws Exception {
         float[] p = window(op.getDouble("x"), op.getDouble("y"));
@@ -985,6 +989,67 @@ final class TestAgent {
             if (!found) return i;
         }
         return -1;
+    }
+
+    /**
+     * Scrolls with two fingers on a touchpad as Android's own touchpad driver reports them from API 34: with the pointer at (x, y), a mouse's touch by one finger, classified as a two-finger swipe, that starts at the pointer and goes on by each step's (x, y) points, lifting rest ms after the last. One of no steps is cancelled, as Android 15 stops a fling.
+     */
+    private void touchpadSwipe(int id, JSONObject op) throws Exception {
+        if (Build.VERSION.SDK_INT < 34) {
+            view.testReply(id, "a touchpad's two-finger swipe needs API 34", "");
+            return;
+        }
+        float[] at = window(op.getDouble("x"), op.getDouble("y"));
+        int meta = metaOf(op.optJSONObject("modifiers"));
+        JSONArray steps = op.getJSONArray("steps");
+        long down = SystemClock.uptimeMillis();
+        // The pointer comes to rest where the swipe starts, and Android says it left as the touch begins.
+        swipeEvent(down, down, MotionEvent.ACTION_HOVER_ENTER, at, 0, 0, meta);
+        swipeEvent(down, down, MotionEvent.ACTION_HOVER_EXIT, at, 0, 0, meta);
+        swipeEvent(down, down, MotionEvent.ACTION_DOWN, at, 0, 0, meta);
+        long delay = 0;
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject s = steps.getJSONObject(i);
+            float dx = (float) s.optDouble("x", 0) * view.density(), dy = (float) s.optDouble("y", 0) * view.density();
+            at = new float[] {at[0] + dx, at[1] + dy};
+            float[] p = at;
+            delay += 16;
+            long time = down + delay;
+            ui.postDelayed(() -> swipeEvent(down, time, MotionEvent.ACTION_MOVE, p, dx, dy, meta), delay);
+        }
+        float[] last = at;
+        delay += Math.max(op.optLong("rest", 0), 1);
+        long up = down + delay;
+        ui.postDelayed(() -> {
+            swipeEvent(down, up, steps.length() == 0 ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP, last, 0, 0, meta);
+            view.testReply(id, "", "");
+        }, delay);
+    }
+
+    private void swipeEvent(long down, long time, int action, float[] p, float dx, float dy, int meta) {
+        boolean hover = action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_EXIT;
+        MotionEvent.PointerProperties finger = new MotionEvent.PointerProperties();
+        finger.id = 0;
+        finger.toolType = MotionEvent.TOOL_TYPE_FINGER;
+        MotionEvent.PointerCoords coords = new MotionEvent.PointerCoords();
+        coords.x = p[0];
+        coords.y = p[1];
+        coords.pressure = hover ? 0 : 1;
+        // The distances point the other way from the finger.
+        coords.setAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE, -dx);
+        coords.setAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE, -dy);
+        MotionEvent e = MotionEvent.obtain(down, time, action, 1, new MotionEvent.PointerProperties[] {finger},
+                new MotionEvent.PointerCoords[] {coords}, meta, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE,
+                view.getDisplay().getDisplayId(), 0,
+                hover ? MotionEvent.CLASSIFICATION_NONE : MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE);
+        view.inputGate.enterScripted();
+        try {
+            if (hover) activity().dispatchGenericMotionEvent(e);
+            else activity().dispatchTouchEvent(e);
+        } finally {
+            view.inputGate.leaveScripted();
+            e.recycle();
+        }
     }
 
     private static int metaOf(JSONObject mods) {

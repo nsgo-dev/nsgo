@@ -514,6 +514,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** Tracks mouse wheels and touchpad scroll momentum for View.OnWheel, on the UI thread. */
     private final WheelScroll wheelScroll = new WheelScroll(this::emitWheel);
     private final Runnable wheelEnd = wheelScroll::end;
+    /** The view with OnWheel a touchpad's two-finger swipe scrolls until its fingers lift, or null. */
+    private Node swipe;
+    /** The start of a swipe over a view with OnWheel, held back until its first move says whether that view takes it, or null. */
+    private MotionEvent swipeDown;
+    /** The pointer's place, where the swipe began, and the swipe's finger, in pixels. */
+    private float swipeX, swipeY, swipeFingerX, swipeFingerY;
+    private VelocityTracker swipeSpeed;
     /** The view the root node shows in, among the accessory bar. */
     private View rootView;
     private final Set<ShaderEffect> effects = new LinkedHashSet<>();
@@ -1137,6 +1144,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         ui.removeCallbacks(wheelEnd);
         wheelScroll.cancel(0);
+        endSwipe();
         releaseEnvironment();
         // An app waiting for the folds starts as the view leaves its window, as it would have without them.
         releaseStart();
@@ -1957,6 +1965,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         mouse.reset();
         ui.removeCallbacks(wheelEnd);
         wheelScroll.cancel(0);
+        endSwipe();
         gestureRects = Collections.emptyList();
         updateGestureRects();
         clearDisplayHolds();
@@ -4590,6 +4599,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (!inputGate.allowInput()) return true;
+        if (wheelSwipe(e)) return true;
         boolean down = e.getActionMasked() == MotionEvent.ACTION_DOWN;
         boolean pointerDown = e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN;
         if (down) {
@@ -11403,6 +11413,121 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             ui.postDelayed(wheelEnd, WheelScroll.IDLE_MS);
         }
         return true;
+    }
+
+    /**
+     * Takes a touchpad's two-finger scroll for the view with OnWheel under the pointer, and reports whether it did. Android's touchpad driver sends no ACTION_SCROLL for one but a touch, classified as a two-finger swipe, whose finger starts at the pointer and moves as the content does, so that views scroll and fling as for a finger. The views see nothing of one taken here; any other stays a touch, which scrolls the scroll views.
+     *
+     * The first move decides, as View.WheelActivation may ask for a sideways one. Until then the touch's start waits, so that a view which goes without the swipe sees all of it and one which takes it is never pressed.
+     *
+     * The finger's moves say how far the content goes, not AXIS_GESTURE_SCROLL_X_DISTANCE and its Y: a move the system resamples for the frame repeats the last sample's distance.
+     */
+    private boolean wheelSwipe(MotionEvent e) {
+        // The held start on its way to the views.
+        if (e == swipeDown) return false;
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            // Another touch cut the last one short.
+            if (swipe != null) wheelScroll.lift(0, 0);
+            endSwipe();
+            if (Build.VERSION.SDK_INT < 34 || e.getClassification() != MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) return false;
+            // A sideways move suits any activation: no view takes any swipe here when none takes that.
+            if (swipeTarget(e.getX(), e.getY(), 1, 0) == null) return false;
+            swipeDown = MotionEvent.obtain(e);
+            swipeX = swipeFingerX = e.getX();
+            swipeY = swipeFingerY = e.getY();
+            swipeSpeed = VelocityTracker.obtain();
+            swipeSpeed.addMovement(e);
+            mouse.stay(e);
+            return true;
+        }
+        if (swipe == null && swipeDown == null) return false;
+        swipeSpeed.addMovement(e);
+        float dx = (e.getX() - swipeFingerX) / density, dy = (e.getY() - swipeFingerY) / density;
+        if (swipeDown != null) {
+            // Lifted without a move: nothing scrolled, and it is no tap.
+            if (action == MotionEvent.ACTION_UP) endSwipe();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_MOVE && dx == 0 && dy == 0) return true;
+            // Android 15 cancels a swipe that never moved to stop a fling, which is the scroll views' own.
+            Node n = action == MotionEvent.ACTION_MOVE ? swipeTarget(swipeX, swipeY, dx, dy) : null;
+            if (n == null) {
+                dispatchTouchEvent(swipeDown);
+                endSwipe();
+                return false;
+            }
+            ui.removeCallbacks(wheelEnd);
+            wheelScroll.end();
+            swipeDown.recycle();
+            swipeDown = null;
+            swipe = n;
+        }
+        // The rest of a swipe goes nowhere once its view is gone.
+        boolean mounted = nodes.get(swipe.id) == swipe;
+        if (action == MotionEvent.ACTION_MOVE && mounted) {
+            swipeFingerX = e.getX();
+            swipeFingerY = e.getY();
+            float[] at = fromView(this, swipe.view, swipeX, swipeY);
+            if (at != null) {
+                wheelScroll.swipe(swipe.id, dx, dy, at[0] / density, at[1] / density,
+                        swipeX / density, swipeY / density, modifiers(e.getMetaState()));
+            }
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            float vx = 0, vy = 0;
+            if (action == MotionEvent.ACTION_UP) {
+                swipeSpeed.computeCurrentVelocity(1000);
+                vx = swipeSpeed.getXVelocity() / density;
+                vy = swipeSpeed.getYVelocity() / density;
+            }
+            if (mounted) wheelScroll.lift(vx, vy);
+            endSwipe();
+        }
+        return true;
+    }
+
+    private void endSwipe() {
+        swipe = null;
+        if (swipeDown != null) swipeDown.recycle();
+        swipeDown = null;
+        if (swipeSpeed != null) swipeSpeed.recycle();
+        swipeSpeed = null;
+    }
+
+    /** The innermost view whose OnWheel takes a touchpad's scroll at surface pixels (x, y) that begins by moving the content (dx, dy), or null when there is none or a scroll view inside it is there, which takes its own first. */
+    private Node swipeTarget(float x, float y, float dx, float dy) {
+        Node hit = touchHit(this, x, y);
+        if (hit == null) return null;
+        float[] at = fromView(this, hit.view, x, y);
+        if (at != null && hit.pointerEvents != Protocol.POINTER_EVENTS_BOX_ONLY && scrollsAt(hit.view, at[0], at[1])) return null;
+        for (View v = hit.view; v != null && v != this; v = v.getParent() instanceof View ? (View) v.getParent() : null) {
+            if (scrolls(v)) return null;
+            Node n = byView.get(v);
+            if (n != null && n.has(Protocol.EVENT_WHEEL)
+                    && WheelScroll.takesSwipe(n.wheelSource, n.wheelMinHorizontalRatio, dx, dy)) return n;
+        }
+        return null;
+    }
+
+    /** Whether view, or one of its own native views at (x, y), such as a scroll node's scroll view or a native component's, scrolls. */
+    private boolean scrollsAt(View view, float x, float y) {
+        if (scrolls(view)) return true;
+        if (!(view instanceof ViewGroup)) return false;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = group.getChildCount() - 1; i >= 0; i--) {
+            View child = group.getChildAt(i);
+            // touchHit has already passed over the views of other nodes.
+            if (child.getVisibility() != VISIBLE || byView.get(child) != null) continue;
+            float[] p = intoChild(group, child, x, y);
+            if (p != null && p[0] >= 0 && p[1] >= 0 && p[0] < child.getWidth() && p[1] < child.getHeight()
+                    && scrollsAt(child, p[0], p[1])) return true;
+        }
+        return false;
+    }
+
+    /** Whether view scrolls any way from where it is. A page always does, as any part of it may. */
+    private static boolean scrolls(View view) {
+        return view instanceof android.webkit.WebView
+                || view.canScrollVertically(1) || view.canScrollVertically(-1)
+                || view.canScrollHorizontally(1) || view.canScrollHorizontally(-1);
     }
 
     private void emitWheel(int nodeId, int phase, float x, float y, float pageX, float pageY,

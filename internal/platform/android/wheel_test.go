@@ -2,6 +2,7 @@ package android
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -10,6 +11,7 @@ import (
 // Keep the Android device/emulator test entry points visible to host-side test
 // discovery; their bodies require the Android test host and skip elsewhere.
 func TestWheelAndTouchpadMomentumNative(t *testing.T) { wheelAndTouchpadMomentumNative(t) }
+func TestTouchpadSwipeNative(t *testing.T)            { touchpadSwipeNative(t) }
 func TestPinchPositionNative(t *testing.T)            { pinchPositionNative(t) }
 func TestPinchStaysActiveBelowMinimumSpanNative(t *testing.T) {
 	pinchStaysActiveBelowMinimumSpanNative(t)
@@ -157,6 +159,43 @@ func TestWheelScrollJavaMouseAndTouchpadMomentum(t *testing.T) {
 	// 4. Cancelled node emitted only Began + Changed, no Ended.
 	if events[9].nodeID != 11 || events[9].phase != driver.GestureBegan || events[10].phase != driver.GestureChanged {
 		t.Errorf("cancelled touchpad events = %+v, %+v", events[9], events[10])
+	}
+}
+
+// TestWheelScrollJavaSwipe checks that a two-finger swipe begins with its first move, not with fingers that only rest, moves the content as its finger goes however long it pauses, and ends as the fingers lift with the velocity they had.
+func TestWheelScrollJavaSwipe(t *testing.T) {
+	swipe := func(w *writer, nodeID uint32, dx, dy float32) {
+		w.byte(4) // OP_SWIPE
+		w.u32(nodeID)
+		w.floats(dx, dy, 30, 40, 130, 140)
+		w.byte(4)
+	}
+	lift := func(w *writer, vx, vy float32) {
+		w.byte(5) // OP_LIFT
+		w.floats(vx, vy)
+	}
+	events := runWheelScrollJava(t, func(w *writer) int {
+		swipe(w, 7, 0, 0) // The fingers rest and lift: nothing.
+		lift(w, 0, 0)
+		swipe(w, 7, -8, 12)
+		swipe(w, 7, 3, -5)
+		lift(w, -500, 750)
+		swipe(w, 7, 0, 6)
+		lift(w, 4, 4) // Too slow to glide.
+		return 7
+	})
+	at := func(phase driver.GesturePhase, dx, dy, vx, vy float32) javaWheelEvent {
+		return javaWheelEvent{nodeID: 7, phase: phase, x: 30, y: 40, pageX: 130, pageY: 140, dx: dx, dy: dy, vx: vx, vy: vy, touchpad: true, mods: 4}
+	}
+	want := []javaWheelEvent{
+		at(driver.GestureBegan, -8, 12, 0, 0),
+		at(driver.GestureChanged, 3, -5, 0, 0),
+		at(driver.GestureEnded, 0, 0, -500, 750),
+		at(driver.GestureBegan, 0, 6, 0, 0),
+		at(driver.GestureEnded, 0, 0, 0, 0),
+	}
+	if !slices.Equal(events, want) {
+		t.Errorf("swipe events = %+v, want %+v", events, want)
 	}
 }
 

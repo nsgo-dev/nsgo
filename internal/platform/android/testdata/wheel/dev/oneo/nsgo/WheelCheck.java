@@ -15,6 +15,8 @@ public final class WheelCheck {
     private static final int OP_SCROLL = 1;
     private static final int OP_END = 2;
     private static final int OP_CANCEL = 3;
+    private static final int OP_SWIPE = 4;
+    private static final int OP_LIFT = 5;
 
     public static void main(String[] args) throws IOException {
         DataInputStream in = new DataInputStream(System.in);
@@ -66,6 +68,13 @@ public final class WheelCheck {
                     break;
                 case OP_CANCEL:
                     tracker.cancel(in.readInt());
+                    break;
+                case OP_SWIPE:
+                    tracker.swipe(in.readInt(), in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat(),
+                            in.readFloat(), in.readFloat(), in.readUnsignedByte());
+                    break;
+                case OP_LIFT:
+                    tracker.lift(in.readFloat(), in.readFloat());
                     break;
                 default:
                     throw new IOException("unknown op " + op);

@@ -156,6 +156,16 @@ final class Mouse {
         }
     }
 
+    /** Keeps the pointer over the views at e, the start of a touchpad's scroll: Android sends that as a touch, after saying the pointer left, but the pointer stays where it is. */
+    void stay(MotionEvent e) {
+        lastX = e.getX();
+        lastY = e.getY();
+        lastMods = modifiers(e.getMetaState());
+        lastButton = Protocol.MOUSE_BUTTON_NONE;
+        inside = host.contains(lastX, lastY);
+        updateOver(lastX, lastY, lastMods, lastButton, false);
+    }
+
     /**
      * Handles a mouse button press, drag or release coming through dispatchTouchEvent.
      * Returns true while a mouse drag is active on a surface with mouse listeners so
