@@ -54,10 +54,17 @@ func checkRamp(t *testing.T, r canvastest.Ramp) {
 	for _, f := range r.Check(off, on, canvastest.Scale) {
 		t.Errorf("%s: %s", r.Name, f)
 	}
+	checkReplays(t, r.Name, d, on)
+}
+
+// checkReplays draws d, which a content layer shows as on, in the other kinds
+// of context and in part.
+func checkReplays(t *testing.T, name string, d *driver.Drawing, on *image.RGBA) {
+	t.Helper()
 	for _, c := range rampContexts {
 		if got := c.draw(t, d); !bytes.Equal(got.Pix, on.Pix) {
 			n, at := canvastest.DifferBy(on, got, 0)
-			t.Errorf("%s: in a %s, %d pixels differ, the first at %v", r.Name, c.name, n, at)
+			t.Errorf("%s: in a %s, %d pixels differ, the first at %v", name, c.name, n, at)
 		}
 	}
 
@@ -100,7 +107,7 @@ func checkRamp(t *testing.T, r canvastest.Ramp) {
 		for x := range whole.Rect.Dx() {
 			got, want := again.RGBAAt(x, y), whole.RGBAAt(x, y)
 			if got != want && (shape == nil || !onEdge(shape, x, y) || differ(got, want) > 2) {
-				t.Errorf("%s: a part drawn again differs at %d, %d: %v, not %v", r.Name, x, y, got, want)
+				t.Errorf("%s: a part drawn again differs at %d, %d: %v, not %v", name, x, y, got, want)
 				return
 			}
 		}
@@ -130,6 +137,53 @@ func TestCanvasDithersShadows(t *testing.T) {
 	ensureCanvas()
 	for _, r := range canvastest.ShadowRamps() {
 		checkRamp(t, r)
+	}
+}
+
+// TestCanvasDithersTextShadows casts the shadows of texts, whose masks a second
+// player draws: they lie, lean and turn as the ones Core Graphics casts.
+func TestCanvasDithersTextShadows(t *testing.T) {
+	ensureCanvas()
+	const w, h = canvastest.RampWidth, canvastest.RampHeight
+	// PingFang has no italic face, so its glyphs lean by a matrix.
+	slanted := driver.Font{Family: "PingFang SC", Size: 60, Italic: true}
+	red, blue := driver.GradientStop{Color: driver.RGB(0xff0000)}, driver.GradientStop{Offset: 1, Color: driver.RGB(0x0000ff)}
+	for _, c := range []struct {
+		name string
+		draw func(d *driver.Drawing)
+	}{
+		{"upright", func(d *driver.Drawing) { d.FillText("Hill", 30, 100, driver.Font{Size: 60, Weight: 700}) }},
+		{"slanted", func(d *driver.Drawing) { d.FillText("山川日", 30, 100, slanted) }},
+		{"stroked", func(d *driver.Drawing) { d.SetLineWidth(2).StrokeText("山川日", 30, 100, slanted) }},
+		{"outlines", func(d *driver.Drawing) {
+			d.SetTextRendering(driver.TextRenderingGeometricPrecision).FillText("山川日", 30, 100, slanted)
+		}},
+		{"gradient", func(d *driver.Drawing) {
+			d.SetFillGradient(driver.CanvasLinear(0, 0, w, 0, red, blue)).FillText("山川日", 30, 100, slanted)
+		}},
+		{"emoji", func(d *driver.Drawing) { d.FillText("😀a", 30, 100, driver.Font{Size: 60}) }},
+		{"turned", func(d *driver.Drawing) {
+			d.Translate(60, 40).Rotate(0.3).Scale(1.4, 0.9).FillText("山Hi", 0, 60, slanted)
+		}},
+	} {
+		record := func(dither bool) *driver.Drawing {
+			d := driver.NewDrawing(TextEngine{}).SetDither(dither).SetFillColor(driver.RGB(0xffffff)).FillRect(0, 0, w, h)
+			c.draw(d.SetShadow(driver.RGBA(0x000000, 0.5), 12, 40, 14).SetFillColor(driver.RGB(0x3366cc)).SetStrokeColor(driver.RGB(0x3366cc)))
+			return d
+		}
+		d := record(true)
+		off, on := play(t, "text-"+c.name+"-off", record(false), w, h, false), play(t, "text-"+c.name+"-on", d, w, h, false)
+		if bytes.Equal(off.Pix, on.Pix) {
+			t.Errorf("%s: dithering changed nothing", c.name)
+		}
+		// The two blurs, one a little narrower than a Gaussian and one a
+		// little wider, are up to 9 levels apart here. A shadow that leans
+		// otherwise is 24 or more off.
+		if n, at := canvastest.DifferBy(off, on, 12); n > 0 {
+			t.Errorf("%s: dithering moved %d pixels by more than 12 levels, the first at %v from %v to %v", c.name, n, at,
+				off.RGBAAt(at.X, at.Y), on.RGBAAt(at.X, at.Y))
+		}
+		checkReplays(t, c.name, d, on)
 	}
 }
 

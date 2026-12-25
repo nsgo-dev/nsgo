@@ -109,6 +109,7 @@ func TestCanvasSamples(t *testing.T) {
 	if logo == nil {
 		t.Fatal("no logo")
 	}
+	isolatedCanvasImages(t) // or the image is there already when the test runs again
 	loaded := make(chan bool, 1)
 	canvasImage(driver.ImageSource{Data: logo}, CanvasHost{Ratio: 2, Redraw: func() { loaded <- true }, Owner: t})
 	deadline := time.Now().Add(5 * time.Second)
