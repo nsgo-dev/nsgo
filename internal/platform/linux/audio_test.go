@@ -63,6 +63,18 @@ func audioTestSources(t *testing.T) map[string]core.AudioSource {
 	}
 }
 
+// requireAudio skips t where GStreamer is unavailable, or fails it with NSGO_REQUIRE_AUDIO=1, which CI sets where it installs GStreamer.
+func requireAudio(t *testing.T, available bool) {
+	t.Helper()
+	if available {
+		return
+	}
+	if os.Getenv("NSGO_REQUIRE_AUDIO") == "1" {
+		t.Fatal("GStreamer audio is required but unavailable")
+	}
+	t.Skip("GStreamer audio is unavailable")
+}
+
 func audioTestWindow(t *testing.T) (*window, *core.Scope) {
 	t.Helper()
 	scope := make(chan *core.Scope, 1)
@@ -71,16 +83,15 @@ func audioTestWindow(t *testing.T) (*window, *core.Scope) {
 		return core.View{}
 	}, Options{Title: t.Name(), Width: 200, Height: 100})
 	cx := awaitAudio(t, scope)
-	var available bool
+	// The window's environment reports no audio until the app first asks for it (driver.EnvLazyAudio), so ask as an app does.
+	playable := make(chan bool, 1)
+	cx.Post(func() { playable <- cx.Env().CanPlayAudio() })
+	requireAudio(t, awaitAudio(t, playable))
 	w.onLoop(t, func() {
-		available = w.env.Audio
 		if w.audio != nil {
 			t.Error("the idle window opened audio")
 		}
 	})
-	if !available {
-		t.Skip("GStreamer audio is unavailable")
-	}
 	return w, cx
 }
 
@@ -1366,9 +1377,7 @@ func TestLinuxAudioPlayerStreamsTrackThatDecodesSlowly(t *testing.T) {
 
 // TestLinuxAudioTrackDecoderDrainsItsBus seeks a streaming decoder back and forth, as a loop does at each repeat, and leaves no messages on its bus.
 func TestLinuxAudioTrackDecoderDrainsItsBus(t *testing.T) {
-	if !loadSound() {
-		t.Skip("GStreamer is unavailable")
-	}
+	requireAudio(t, loadSound())
 	path := filepath.Join(t.TempDir(), "track.wav")
 	if err := os.WriteFile(path, audioTestWAV(time.Second), 0o600); err != nil {
 		t.Fatal(err)
@@ -1608,9 +1617,7 @@ func TestLinuxAudioPlayerRetainsAudioFilterAndTogglesMono(t *testing.T) {
 	if err := openLibs(); err != nil {
 		t.Skip(err)
 	}
-	if !loadSound() {
-		t.Skip("GStreamer is unavailable")
-	}
+	requireAudio(t, loadSound())
 	path := filepath.Join(t.TempDir(), "track.wav")
 	if err := os.WriteFile(path, audioTestWAV(600*time.Millisecond), 0o600); err != nil {
 		t.Fatal(err)

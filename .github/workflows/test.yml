@@ -185,7 +185,7 @@ jobs:
           "$NSGO" test -target linux ./internal/testhost/testdata/pick
           "$NSGO" test -target linux ./internal/testhost/testdata/permissions
           PULSE_SINK=nsgo_test "$NSGO" test -target linux -timeout 1m ./internal/testhost/testdata/audio
-          PULSE_SINK=nsgo_test "$NSGO" test ./internal/platform/linux -run '^TestLinuxAudio' -- -count=1
+          NSGO_REQUIRE_AUDIO=1 PULSE_SINK=nsgo_test "$NSGO" test -run '^TestLinuxAudio' ./internal/platform/linux -- -count=1
           SCRIPT
       - name: Run the many-sprite and mesh canvas scenarios
         # A performance scenario: the merge queue, a manual run and a release run it, a pull request does not.
@@ -314,6 +314,7 @@ jobs:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
           PULSE_SINK: nsgo_test
+          NSGO_REQUIRE_AUDIO: '1'
           NSGO_FILE_ASSOCIATIONS: '1'
           NSGO_REQUIRE_JDK: '1'
           # TestFileDialogsReachGTK runs its dialogs under gdb, which prints GTK's C frames if they fault (#2818).
@@ -452,6 +453,7 @@ jobs:
           GDK_BACKEND: x11
           GSK_RENDERER: cairo
           PULSE_SINK: nsgo_test
+          NSGO_REQUIRE_AUDIO: '1'
         run: |
           mkdir -p /tmp/nsgo-xdg/pulse
           chmod 700 /tmp/nsgo-xdg
@@ -475,7 +477,7 @@ jobs:
             cat /tmp/pa.log
             exit 1
           fi
-          xvfb-run -a go tool nsgo test ./internal/platform/linux -run '^TestLinuxAudio' -- -count=1
+          xvfb-run -a go tool nsgo test -run '^TestLinuxAudio' ./internal/platform/linux -- -count=1
       - name: Test Linux image decoding with glycin
         # NSGO_TEST_GLYCIN fails the glycin tests rather than skip them, so a missing glycin cannot pass, and TestGlycinDecodingLeavesTheGoHeapAlone keeps decoded pixels off Go's heap.
         env:
