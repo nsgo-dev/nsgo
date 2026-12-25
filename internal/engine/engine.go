@@ -247,9 +247,9 @@ func mountPlatform(p Platform, seq uint64, b *driver.MountBatch) error {
 	return nil
 }
 
-// answerable reports whether a test host may answer an item of kind in the platform's place (Options.Answer): a permission request or a notification to show.
+// answerable reports whether a test host may answer an item of kind in the platform's place (Options.Answer): a permission request, a notification to show or a URL to open.
 func answerable(kind driver.ItemKind) bool {
-	return kind == driver.ItemPermission || kind == driver.ItemNotificationPermission || kind == driver.ItemShowNotification
+	return kind == driver.ItemPermission || kind == driver.ItemNotificationPermission || kind == driver.ItemShowNotification || kind == driver.ItemOpenURL
 }
 
 // answerScan answers it, a code to scan, from o's scanCode instead of the platform's camera.
@@ -364,7 +364,7 @@ type Options struct {
 	TakePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
 	// ScanCode, with Observe, answers code scans in a test instead of handing them to the platform.
 	ScanCode func(driver.ScanRequest, func(*driver.ScannedCode, error))
-	// Answer, with Observe, takes the permission requests and notifications a test answers instead of the platform (testhost.Options.Answer).
+	// Answer, with Observe, takes the permission requests, notifications and URLs to open a test answers instead of the platform (testhost.Options.Answer).
 	Answer func(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool
 	// LogPerf logs Perf's readings once a second while the engine runs.
 	LogPerf bool

@@ -471,6 +471,42 @@ func TestATestsClipboardIsItsOwn(t *testing.T) {
 	}
 }
 
+// TestATestAnswersTheURLsItsAppOpens has the test say that a URL did not open: the app hears it, and the platform never sees the URL.
+func TestATestAnswersTheURLsItsAppOpens(t *testing.T) {
+	p := &recorder{mounted: make(chan struct{}, 1)}
+	answered := make(chan bool, 1)
+	var opts Options
+	opts.UseTest(testhostOptions(func(uint32, *driver.MountBatch) {}), &TestPin{})
+	opts.Answer = func(_ uint32, it *driver.MountItem, dispatch func(driver.Event)) bool {
+		id := it.Count
+		go dispatch(driver.Event{Kind: driver.EventOpenURL, Count: id})
+		return it.Kind == driver.ItemOpenURL
+	}
+	opts.Size = driver.Size{Width: 100, Height: 100}
+	e := Start(p, func(cx *core.Scope) core.Node {
+		cx.Post(func() { cx.OpenURL("https://example.com/", func(opened bool) { answered <- opened }) })
+		return core.View{}
+	}, opts)
+	defer e.Close()
+	select {
+	case opened := <-answered:
+		if opened {
+			t.Error("the URL opened, though the test said it did not")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the app got no answer")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, b := range p.batches {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemOpenURL {
+				t.Error("the platform got the URL")
+			}
+		}
+	}
+}
+
 // fontRecorder is a recorder that registers fonts, handing each font's data to fonts and answering with err.
 type fontRecorder struct {
 	recorder

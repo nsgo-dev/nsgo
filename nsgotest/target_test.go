@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -630,6 +631,34 @@ func TestTargetAnswersOnlyThePermissionsTheTestAnswers(t *testing.T) {
 	}
 	if len(tg.taken) != 0 {
 		t.Fatalf("taken = %v, want none left once applied", tg.taken)
+	}
+}
+
+// A target answers every URL the app opens as the test says, rather than show it in the browser of whoever runs the test (#5995).
+func TestTargetAnswersTheURLsTheAppOpens(t *testing.T) {
+	a := Start(t, func(*core.Scope) core.Node { return core.View{} })
+	tg := &target{a: a}
+	a.target = tg
+	defer func() { a.target = nil }()
+	var got []driver.Event
+	open := func(id uint32, url string) {
+		t.Helper()
+		it := driver.MountItem{Kind: driver.ItemOpenURL, Count: id, Value: url}
+		if !tg.take(0, &it, func(ev driver.Event) { got = append(got, ev) }) {
+			t.Fatalf("the platform was left to open %s", url)
+		}
+		tg.observe(0, &driver.MountBatch{Items: []driver.MountItem{it}})
+		tg.drain()
+	}
+	open(3, "https://example.com/a")
+	a.OpenURL = func(string) bool { return false }
+	open(4, "https://example.com/b")
+	want := []driver.Event{{Kind: driver.EventOpenURL, Count: 3, Finished: true}, {Kind: driver.EventOpenURL, Count: 4}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("answers = %+v, want %+v", got, want)
+	}
+	if !slices.Equal(a.OpenedURLs, []string{"https://example.com/a", "https://example.com/b"}) {
+		t.Errorf("opened = %q", a.OpenedURLs)
 	}
 }
 

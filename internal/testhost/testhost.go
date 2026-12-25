@@ -97,7 +97,7 @@ type Options struct {
 	TakePhoto func(driver.PickRequest, func(*driver.PickedFile, error))
 	// ScanCode, when set, answers the codes the app asks to scan in place of the platform's camera, on every target: done takes the code read, nil when the user closes the scanner, or why it failed, and may be called on any goroutine.
 	ScanCode func(driver.ScanRequest, func(*driver.ScannedCode, error))
-	// Answer, when set, sees each permission request (driver.ItemPermission and ItemNotificationPermission) and notification to show (ItemShowNotification) of the app's surfaces before the platform does, on every target, with the number of its surface as Observe has it, and reports whether the test answers it instead: the platform then never sees it, and the test answers through dispatch, on any goroutine, as the platform would. It runs on the engine's goroutine, may not block, and may not keep it.
+	// Answer, when set, sees each permission request (driver.ItemPermission and ItemNotificationPermission), notification to show (ItemShowNotification) and URL to open (ItemOpenURL) of the app's surfaces before the platform does, on every target, with the number of its surface as Observe has it, and reports whether the test answers it instead: the platform then never sees it, and the test answers through dispatch, on any goroutine, as the platform would. It runs on the engine's goroutine, may not block, and may not keep it.
 	Answer func(surface uint32, it *driver.MountItem, dispatch func(driver.Event)) bool
 }
 

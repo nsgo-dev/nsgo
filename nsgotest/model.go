@@ -1151,8 +1151,9 @@ func (a *App) apply(b *driver.MountBatch) {
 			a.applyClipboard(&it)
 		case driver.ItemOpenURL:
 			a.OpenedURLs = append(a.OpenedURLs, it.Value)
+			answer, _ := a.answerer(it.Count)
 			opened := a.OpenURL == nil || a.OpenURL(it.Value)
-			a.post(driver.Event{Kind: driver.EventOpenURL, Count: it.Count, Finished: opened})
+			answer(driver.Event{Kind: driver.EventOpenURL, Count: it.Count, Finished: opened})
 		case driver.ItemCheckForUpdates:
 			a.checkForUpdates(&it)
 		case driver.ItemNotificationPermission:

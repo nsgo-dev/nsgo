@@ -391,7 +391,8 @@ type App struct {
 	mediaTree     *core.Tree
 	mediaRevision uint32
 	// OpenedURLs are the URLs the app opened, oldest first. OpenURL
-	// answers whether each opens; every one does when it is nil.
+	// answers whether each opens; every one does when it is nil. A
+	// target opens none of them, so a test never reaches the browser.
 	OpenedURLs []string
 	OpenURL    func(url string) bool
 	// AuthSessions are the auth sessions the app opened, oldest first. The model catches the app's scheme as macOS's and iOS's session does, and serves a redirect without one on AuthLoopback, as desktops do. AuthAnswer answers each as it opens with the URL the provider redirects to, or an error: core.AuthCancelled for a user who closes it, another for a failure. Without AuthAnswer, or with neither, the session stays open until the app cancels it or its timeout passes.
