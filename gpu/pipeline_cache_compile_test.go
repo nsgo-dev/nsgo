@@ -5,6 +5,7 @@ package gpu
 import (
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -649,6 +650,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 	}
 	sr := NewSoftwareRenderer(16, 16, FormatUndefined)
 	dev := sr.Device()
+	TranslateLikeHardware(dev)
 	dev.SetPipelineCache(cache)
 
 	redPipe, err := dev.CreatePipeline(nil, PipelineDesc{
@@ -745,6 +747,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 	}
 	sr1 := NewSoftwareRenderer(8, 8, FormatUndefined)
 	dev1 := sr1.Device()
+	TranslateLikeHardware(dev1)
 	dev1.SetPipelineCache(cache1)
 	desc := PipelineDesc{
 		Label:    "versioned",
@@ -767,6 +770,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 	}
 	sr1b := NewSoftwareRenderer(8, 8, FormatUndefined)
 	dev1b := sr1b.Device()
+	TranslateLikeHardware(dev1b)
 	dev1b.SetPipelineCache(cache1b)
 	p1b, err := dev1b.CreatePipeline(nil, desc)
 	if err != nil {
@@ -790,6 +794,7 @@ fn fs_main() -> @location(0) vec4<f32> {
 	}
 	sr2 := NewSoftwareRenderer(8, 8, FormatUndefined)
 	dev2 := sr2.Device()
+	TranslateLikeHardware(dev2)
 	dev2.SetPipelineCache(cache2)
 	p2, err := dev2.CreatePipeline(nil, desc)
 	if err != nil {
@@ -800,5 +805,149 @@ fn fs_main() -> @location(0) vec4<f32> {
 	}
 	if st := cache2.CacheStats(); st.Hits != 0 || st.Misses != 1 || st.Compilations != 1 {
 		t.Fatalf("v2 stats = %+v, want Hits=0 Misses=1 Compilations=1", st)
+	}
+}
+
+const loweringTestWGSL = `
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(pos, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+}
+`
+
+func loweringTestDesc(mod *ShaderModule) PipelineDesc {
+	return PipelineDesc{
+		Vertex:        ShaderStage{Module: mod, EntryPoint: "vs_main"},
+		Fragment:      ShaderStage{Module: mod, EntryPoint: "fs_main"},
+		VertexBuffers: []VertexBufferLayout{{Stride: 8, Attributes: []VertexAttribute{{Format: VertexFloat32x2}}}},
+		Targets:       []ColorTargetState{{Format: FormatRGBA8Unorm}},
+		Retained:      true,
+	}
+}
+
+// countTranslations counts compilePipelineArtifacts calls until t ends.
+func countTranslations(t *testing.T) *atomic.Int32 {
+	t.Helper()
+	var n atomic.Int32
+	prev := compilePipelineArtifactsHook
+	compilePipelineArtifactsHook = func(dd driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error) {
+		n.Add(1)
+		return compilePipelineArtifacts(dd)
+	}
+	t.Cleanup(func() { compilePipelineArtifactsHook = prev })
+	return &n
+}
+
+func newLoweringTestDevice(api GraphicsAPI, generation uint32, cache *PipelineCache) *Device {
+	d := newDevice(nil, nil, generation, 8, 8, FormatRGBA8Unorm, ColorSpaceDefault, 2, Limits{}, Features{}, nil, AdapterInfo{API: api})
+	d.submitFn = func(f driver.GPUFrame) {
+		if f.OnComplete != nil {
+			f.OnComplete()
+		}
+	}
+	d.SetPipelineCache(cache)
+	return d
+}
+
+// createRestoreLoweringPipelines creates desc's pipeline on dev synchronously and asynchronously, then restores it onto next.
+func createRestoreLoweringPipelines(t *testing.T, dev, next *Device, desc PipelineDesc) {
+	t.Helper()
+	if _, err := dev.CreatePipeline(nil, desc); err != nil {
+		t.Fatalf("CreatePipeline: %v", err)
+	}
+	p := dev.CreatePipelineAsync(nil, desc, nil)
+	<-p.Done()
+	if err := p.Err(); err != nil {
+		t.Fatalf("CreatePipelineAsync: %v", err)
+	}
+	next.restoreRetainedFrom(dev)
+	if !p.Ready() || p.Epoch() != next.generation {
+		t.Fatalf("pipeline not restored onto the next device: ready = %t, epoch = %d", p.Ready(), p.Epoch())
+	}
+}
+
+// A device that runs the IR itself never reads translated sources, so with a cache attached it creates and restores pipelines without running a translator (#6027).
+func TestSoftwareDeviceWithCacheRunsNoTranslator(t *testing.T) {
+	translations := countTranslations(t)
+	cache := NewMemoryPipelineCache()
+	dev := newLoweringTestDevice(APISoftware, 1, cache)
+	next := newLoweringTestDevice(APISoftware, 2, cache)
+
+	createRestoreLoweringPipelines(t, dev, next, loweringTestDesc(MustCompileWGSL(loweringTestWGSL)))
+
+	if n := translations.Load(); n != 0 {
+		t.Fatalf("software device ran the translators %d times, want 0", n)
+	}
+	if st := cache.CacheStats(); st != (PipelineCacheStats{}) {
+		t.Fatalf("software device used the cache: %+v", st)
+	}
+}
+
+// A device that runs native sources translates a pipeline once and reuses the cached artifacts for the async pipeline and for both pipelines restored onto the next device.
+func TestHardwareDeviceCachesPipelineArtifacts(t *testing.T) {
+	translations := countTranslations(t)
+	cache := NewMemoryPipelineCache()
+	dev := newLoweringTestDevice(APIMetal, 1, cache)
+	next := newLoweringTestDevice(APIMetal, 2, cache)
+
+	createRestoreLoweringPipelines(t, dev, next, loweringTestDesc(MustCompileWGSL(loweringTestWGSL)))
+
+	if n := translations.Load(); n != 1 {
+		t.Fatalf("hardware device ran the translators %d times, want 1", n)
+	}
+	if st := cache.CacheStats(); st.Misses != 1 || st.Compilations != 1 || st.Stores != 1 || st.Entries != 1 || st.Hits != 3 {
+		t.Fatalf("cache stats = %+v, want Misses=1 Compilations=1 Stores=1 Entries=1 Hits=3", st)
+	}
+}
+
+func TestCheckPipelineLowering(t *testing.T) {
+	if err := CheckPipelineLowering(loweringTestDesc(MustCompileWGSL(loweringTestWGSL))); err != nil {
+		t.Fatalf("CheckPipelineLowering(valid) = %v", err)
+	}
+	if err := CheckPipelineLowering(PipelineDesc{}); !errors.Is(err, ErrInvalidDescriptor) {
+		t.Fatalf("CheckPipelineLowering(no vertex stage) = %v, want ErrInvalidDescriptor", err)
+	}
+	if err := CheckPipelineLowering(PipelineDesc{Vertex: ShaderStage{Module: untranslatableModule()}}); !errors.Is(err, ErrShaderCompile) {
+		t.Fatalf("CheckPipelineLowering(untranslatable) = %v, want ErrShaderCompile", err)
+	}
+
+	// MSL lowers ray queries and the other backends refuse them. Creating the pipeline on a device with a cache fails only when no linked backend accepts it, while the check reports each backend that refuses it.
+	rayQuery := MustCompileWGSL(`
+enable wgpu_ray_query;
+
+@group(0) @binding(0) var scene: acceleration_structure;
+
+@vertex
+fn vs_main(@location(0) pos: vec2<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(pos, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main() -> @location(0) vec4<f32> {
+	var rq: ray_query;
+	rayQueryInitialize(&rq, scene, RayDesc(0u, 0xffu, 0.01, 100.0, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, -1.0)));
+	rayQueryProceed(&rq);
+	return vec4<f32>(1.0);
+}
+`)
+	err := CheckPipelineLowering(loweringTestDesc(rayQuery))
+	for _, b := range []struct {
+		name   string
+		linked bool
+	}{{"HLSL", pipelineHLSLEnabled}, {"GLSL", pipelineGLSLEnabled}, {"GLES", pipelineGLESEnabled}, {"WGSL", pipelineWGSLEnabled}} {
+		if b.linked && (err == nil || !strings.Contains(err.Error(), b.name)) {
+			t.Errorf("CheckPipelineLowering(ray query) = %v, want an error naming %s", err, b.name)
+		}
+	}
+	if err != nil && !errors.Is(err, ErrShaderCompile) {
+		t.Errorf("CheckPipelineLowering(ray query) = %v, want ErrShaderCompile", err)
+	}
+	if !pipelineHLSLEnabled && !pipelineGLSLEnabled && !pipelineGLESEnabled && !pipelineWGSLEnabled && pipelineMSLEnabled && err != nil {
+		t.Errorf("CheckPipelineLowering(ray query) with only MSL linked = %v, want nil", err)
 	}
 }

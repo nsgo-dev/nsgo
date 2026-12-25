@@ -54,6 +54,7 @@ func TestPipelineAsyncPrecompilationAndDiskCacheReuse(t *testing.T) {
 			Style:         core.Style{Width: core.Pt(48), Height: core.Pt(48)},
 			PipelineCache: cache1,
 			OnReady: func(d *gpu.Device) {
+				gpu.TranslateLikeHardware(d)
 				dev1 = d
 				var err error
 				vbuf1, err = d.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: triVerts})
@@ -254,6 +255,7 @@ func TestPipelineAsyncPrecompilationAndDiskCacheReuse(t *testing.T) {
 			Style:         core.Style{Width: core.Pt(48), Height: core.Pt(48)},
 			PipelineCache: cache2,
 			OnReady: func(d *gpu.Device) {
+				gpu.TranslateLikeHardware(d)
 				dev2 = d
 				var err error
 				vbuf2, err = d.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: triVerts})
@@ -424,6 +426,7 @@ func TestPrecompiledPipelineFirstDrawZeroHitch(t *testing.T) {
 			Style:         core.Style{Width: core.Pt(64), Height: core.Pt(64)},
 			PipelineCache: cache1,
 			OnReady: func(d *gpu.Device) {
+				gpu.TranslateLikeHardware(d)
 				vbuf1, _ = d.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageVertex, Data: triVerts})
 				ubuf, _ := d.CreateBuffer(cx, gpu.BufferDesc{Usage: gpu.UsageUniform, Data: packFloat32s(ident[:]...)})
 				bgl, _ := d.CreateBindGroupLayout(cx, []gpu.BindGroupLayoutEntry{
@@ -535,6 +538,7 @@ func TestPrecompiledPipelineFirstDrawZeroHitch(t *testing.T) {
 	}
 	sr2 := gpu.NewSoftwareRenderer(64, 64, gpu.FormatUndefined)
 	dev2 := sr2.Device()
+	gpu.TranslateLikeHardware(dev2)
 	dev2.SetPipelineCache(cache2)
 	bgl2, err := dev2.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{
 		{Binding: 0, Visibility: gpu.StageVertex, Type: gpu.BindingUniform},

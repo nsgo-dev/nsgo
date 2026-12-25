@@ -558,8 +558,11 @@ func computeComputePipelineCacheKey(desc ComputePipelineDesc, dd driver.GPUCompu
 // compilePipelineArtifactsHook optionally intercepts compilePipelineArtifacts in package-internal tests.
 var compilePipelineArtifactsHook func(driver.GPUPipelineDesc) (*driver.GPUPipelineArtifacts, error)
 
-// compileOrLoadPipelineArtifacts returns dd's native shader artifacts from cache, or compiles and stores them. A device that runs the IR itself (runsIR) never uses them, so when no translator linked into the build accepts dd, such as a ray-query shader in a Linux build that links only GLSL and GLSL ES, it gets none instead of an error (#3686).
+// compileOrLoadPipelineArtifacts returns dd's native shader artifacts from cache, or compiles and stores them. A device that runs the IR itself (runsIR) never reads them, so it gets none and no translator runs: that saves translating every pipeline to each linked backend, and spares it the error of a backend that does not accept dd, such as a ray-query shader in a Linux build that links only GLSL and GLSL ES (#3686, #6027). CheckPipelineLowering reports those errors on request.
 func compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.GPUPipelineDesc, runsIR bool) (*driver.GPUPipelineArtifacts, error) {
+	if runsIR {
+		return nil, nil
+	}
 	if cache != nil {
 		if art, ok := cache.lookup(key); ok {
 			return art, nil
@@ -571,9 +574,6 @@ func compileOrLoadPipelineArtifacts(cache *PipelineCache, key string, dd driver.
 	}
 	art, err := compileFn(dd)
 	if err != nil {
-		if runsIR {
-			return nil, nil
-		}
 		return nil, err
 	}
 	if cache != nil {

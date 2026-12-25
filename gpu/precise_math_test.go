@@ -304,6 +304,7 @@ func TestPipelineCacheKeyDistinguishesPreciseMath(t *testing.T) {
 	sr := gpu.NewSoftwareRenderer(8, 8, gpu.FormatUndefined)
 	t.Cleanup(sr.Close)
 	dev := sr.Device()
+	gpu.TranslateLikeHardware(dev)
 	dev.SetPipelineCache(cache)
 
 	// Render pipeline keys and cache entries must distinguish PreciseMath.

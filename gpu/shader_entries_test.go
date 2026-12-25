@@ -260,6 +260,7 @@ func TestWGSLRenderEntryPointReadback(t *testing.T) {
 	defer sr.Close()
 	dev := sr.Device()
 	cache := gpu.NewMemoryPipelineCache()
+	gpu.TranslateLikeHardware(dev)
 	dev.SetPipelineCache(cache)
 	var secondKey string
 	for _, tc := range []struct {
@@ -410,6 +411,7 @@ func TestWGSLRenderReservedEntryPointReadback(t *testing.T) {
 			forEachComputeTarget(t, 8, 8, func(t *testing.T, ct computeTarget) {
 				dev := ct.dev
 				cache := gpu.NewMemoryPipelineCache()
+				gpu.TranslateLikeHardware(dev)
 				dev.SetPipelineCache(cache)
 				for passIdx := range 2 {
 					pipe, err := dev.CreatePipeline(nil, gpu.PipelineDesc{
