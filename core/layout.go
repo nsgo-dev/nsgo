@@ -332,8 +332,7 @@ func (n *node) layoutStyle() layout.Style {
 	case Static:
 		l.Position = layout.PositionStatic
 	case Fixed:
-		// A fixed node is the layout root of its layer, placed in it
-		// absolutely (fixedRoot).
+		// A fixed node is a layout root, placed absolutely in its host.
 		l.Position = layout.PositionAbsolute
 	}
 	direction := s.Direction
@@ -517,11 +516,12 @@ func (n *node) layoutStyle() layout.Style {
 		}
 	}
 
-	// Roots are placed by core: the root view and modals fill their host,
-	// overlays size to their content.
+	// Roots are placed by core: the root view and modals fill their host, overlays size to their content. A fixed view keeps its position and insets, which layout.Compute resolves against its host as for an absolute child.
 	if n.isRoot {
-		l.Position = layout.PositionRelative
-		l.Inset = layout.Rect[layout.Length]{}
+		if n.hoist == nil || !n.hoist.fixed {
+			l.Position = layout.PositionRelative
+			l.Inset = layout.Rect[layout.Length]{}
+		}
 		if n.fill != nil {
 			l.Size = layout.Size[layout.Length]{Width: layout.Px(float32(n.fill.Width)), Height: layout.Px(float32(n.fill.Height))}
 			l.MinSize, l.MaxSize = layout.Size[layout.Length]{}, layout.Size[layout.Length]{}

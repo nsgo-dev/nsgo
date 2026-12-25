@@ -2242,6 +2242,7 @@ node.invalidateLayout node.lstate
 node.layoutRounds node
 node.layoutRounds node.lstate
 node.layoutStyle accessoryNode.width
+node.layoutStyle hoistNode.fixed
 node.layoutStyle hoistNode.held
 node.layoutStyle node
 node.layoutStyle node.covered

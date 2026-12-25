@@ -590,9 +590,9 @@ func (t *Tree) placeHoisted(host *node) {
 			t.setFrame(n, Bounds{Origin: Point{Y: top}, Size: size})
 		} else if n.hoist.fixed {
 			t.layoutRoot(n, size, false)
+			// Layout sized and placed it in the host, as an absolute child of it (layoutStyle).
 			l := n.roundedLayout()
-			box := Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}
-			t.setFrame(n, Bounds{Origin: t.onPixel(insetOrigin(n.style, box, size, n.rtl)), Size: box})
+			t.setFrame(n, Bounds{Origin: Point{X: Points(l.Location.X), Y: Points(l.Location.Y)}, Size: Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}})
 		} else if t.overlayOps != nil {
 			t.overlayOps.placeOverlay(t, n, host, size)
 		}
