@@ -1377,6 +1377,10 @@ func TestLinuxAudioPlayerStreamsTrackThatDecodesSlowly(t *testing.T) {
 
 // TestLinuxAudioTrackDecoderDrainsItsBus seeks a streaming decoder back and forth, as a loop does at each repeat, and leaves no messages on its bus.
 func TestLinuxAudioTrackDecoderDrainsItsBus(t *testing.T) {
+	// The decoder sets its source through GObject functions that only openLibs binds.
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
 	requireAudio(t, loadSound())
 	path := filepath.Join(t.TempDir(), "track.wav")
 	if err := os.WriteFile(path, audioTestWAV(time.Second), 0o600); err != nil {
