@@ -122,6 +122,58 @@ func TestStagePickedMediaFile(t *testing.T) {
 	}
 }
 
+func TestStagePickedMediaFileCaseInsensitiveCollision(t *testing.T) {
+	srcDir := t.TempDir()
+	stageDir := filepath.Join(t.TempDir(), "batch-case")
+
+	inputs := []struct {
+		srcName   string
+		suggested string
+		body      string
+		wantBase  string
+	}{
+		{"a.mov", "Clip.MOV", "first", "Clip.MOV"},
+		{"b.mov", "clip.mov", "second", "clip-2.mov"},
+		{"c.mov", "CLIP-2.mov", "third", "CLIP-2-2.mov"},
+		{"d.mov", "CLIP.MOV", "fourth", "CLIP-3.MOV"},
+	}
+
+	used := map[string]bool{}
+	var mu sync.Mutex
+	var paths []string
+	for i, in := range inputs {
+		src := filepath.Join(srcDir, in.srcName)
+		if err := os.WriteFile(src, []byte(in.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		staged, _, err := stagePickedMediaFile(stageDir, src, in.suggested, i, used, &mu)
+		if err != nil {
+			t.Fatalf("stage %d (%q): %v", i, in.suggested, err)
+		}
+		if got := filepath.Base(staged); got != in.wantBase {
+			t.Fatalf("staged %d base = %q, want %q", i, got, in.wantBase)
+		}
+		paths = append(paths, staged)
+	}
+
+	for i, in := range inputs {
+		got, err := os.ReadFile(paths[i])
+		if err != nil {
+			t.Fatalf("read staged %d (%s): %v", i, paths[i], err)
+		}
+		if string(got) != in.body {
+			t.Fatalf("staged %d (%s) bytes = %q, want %q", i, paths[i], got, in.body)
+		}
+	}
+	entries, err := os.ReadDir(stageDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(inputs) {
+		t.Fatalf("batch dir has %d files, want %d", len(entries), len(inputs))
+	}
+}
+
 func TestCompactPickedMediaPreservesOrder(t *testing.T) {
 	in := []driver.File{
 		{Name: "a.jpg", Path: "/tmp/a.jpg", Temporary: true},

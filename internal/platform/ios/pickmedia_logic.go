@@ -69,18 +69,24 @@ func mediaStageName(srcPath, suggestedName string, index int) string {
 	return fmt.Sprintf("media-%d%s", index+1, srcExt)
 }
 
-// uniqueMediaFilename returns a collision-free filename within used.
+// uniqueMediaFilename returns a collision-free filename within used,
+// comparing names case-insensitively to match APFS.
 func uniqueMediaFilename(name string, used map[string]bool) string {
-	if !used[name] {
-		used[name] = true
+	if used == nil {
+		return name
+	}
+	key := strings.ToLower(name)
+	if !used[key] {
+		used[key] = true
 		return name
 	}
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	for n := 2; ; n++ {
 		candidate := fmt.Sprintf("%s-%d%s", stem, n, ext)
-		if !used[candidate] {
-			used[candidate] = true
+		ckey := strings.ToLower(candidate)
+		if !used[ckey] {
+			used[ckey] = true
 			return candidate
 		}
 	}
