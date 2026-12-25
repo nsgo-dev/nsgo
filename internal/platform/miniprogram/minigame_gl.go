@@ -52,6 +52,8 @@ type screenWebGL struct {
 	canvas *canvasShading
 	// ranking is the texture the friend ranking's shared canvas is uploaded to, undefined until one is drawn.
 	ranking js.Value
+	// fencesHeld counts the handlers blocking the event loop on the engine, during which GPU frames complete as they are submitted (holdFences).
+	fencesHeld int
 }
 
 type glTexture struct {
@@ -96,11 +98,12 @@ type glView struct {
 	gpu           *glGPU
 }
 
-// glGPU is a GPU view's device: its controller, its backend once it initialized, and whether it waits to.
+// glGPU is a GPU view's device: its controller, its backend once it initialized, whether it waits to, and its frames the GPU has yet to finish.
 type glGPU struct {
 	ctrl    *webgl.Controller
 	backend *webgl.Backend
 	due     bool
+	fences  webgl.FrameFences
 }
 
 // glProgram is a shader's program linked for a shader view or an effect, with its uniform block.
@@ -258,22 +261,48 @@ func (gm *game) EnableCanvasShaders() {
 	}
 }
 
-// SubmitGPU runs a GPU view's frame on its backend and paints the screen again.
+// SubmitGPU runs a GPU view's frame on its backend and paints the screen again. The frame completes (gpu.FrameFence) once the GPU has finished it, or at once if no view took it.
 func (gm *game) SubmitGPU(frame driver.GPUFrame) {
-	// The backend copies the frame's data into WebGL as it runs it, so its sender may reuse that memory now (gpu.FrameFence), whether or not a view took it.
-	if frame.OnComplete != nil {
-		defer frame.OnComplete()
+	complete := frame.OnComplete
+	frame.OnComplete = nil
+	taken := gm.runGPU(frame)
+	switch {
+	case complete == nil:
+	case taken != nil && gm.gl.fencesHeld == 0:
+		taken.fences.Add(gm.gl.gl, complete)
+	default:
+		complete()
 	}
+}
+
+// runGPU runs frame on its view's backend and returns the view's device, nil if no view took the frame.
+func (gm *game) runGPU(frame driver.GPUFrame) *glGPU {
 	if gm.gl == nil {
-		return
+		return nil
 	}
 	v := gm.m.view(frame.ViewID)
 	g := gm.gl.views[v]
 	if v == nil || g == nil || g.gpu == nil || g.gpu.backend == nil || !g.gpu.ctrl.AcceptFrame(frame) {
-		return
+		return nil
 	}
 	g.gpu.backend.Submit(frame)
 	gm.invalidateGL()
+	return g.gpu
+}
+
+// holdFences completes every GPU frame still waiting and, until the returned release runs, every frame as it is submitted. A handler that blocks the event loop on the engine holds them: the engine may be waiting in gpu.Device.BeginFrame on a frame's fence, which only the event loop could complete.
+func (gm *game) holdFences() (release func()) {
+	sg := gm.gl
+	if sg == nil {
+		return func() {}
+	}
+	sg.fencesHeld++
+	for _, g := range sg.views {
+		if g.gpu != nil {
+			g.gpu.fences.Finish()
+		}
+	}
+	return func() { sg.fencesHeld-- }
 }
 
 // ratio is the screen's pixels per point.
@@ -605,6 +634,8 @@ func (sg *screenWebGL) release(v *view) {
 			g.gpu.backend.Destroy()
 		}
 		g.gpu.ctrl.Destroy()
+		// Completing a frame runs the app's callbacks, which may take mu.
+		sg.gm.afterUnlock(g.gpu.fences.Finish)
 	}
 	sg.deleteTarget(&g.target)
 	if g.prog != nil {

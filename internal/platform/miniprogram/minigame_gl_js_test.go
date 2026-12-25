@@ -6,13 +6,16 @@ import (
 	"strings"
 	"syscall/js"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/engine"
 )
 
-// standInGLHost is a mini game's host for WebGL: createCanvas makes canvases whose webgl2 context records every call it takes as "name" in host.calls[canvas], reports host.version as its VERSION and compiles and links as host.links says; 2D contexts count what they draw in host.drawn and set host.sharedDrawn when they draw a canvas marked shared. The screen is host.canvases[0].
+// standInGLHost is a mini game's host for WebGL: createCanvas makes canvases whose webgl2 context records every call it takes as "name" in host.calls[canvas], reports host.version as its VERSION, compiles and links as host.links says, signals its fence syncs as host.signaled says and is lost as host.lost says; 2D contexts count what they draw in host.drawn and set host.sharedDrawn when they draw a canvas marked shared. The screen is host.canvases[0].
 const standInGLHost = `
-const host = { version: 'WebGL 2.0 (OpenGL ES 3.0 Chromium)', links: true, canvases: [], calls: [], drawn: 0, contexts: [] }
+const host = { version: 'WebGL 2.0 (OpenGL ES 3.0 Chromium)', links: true, signaled: false, lost: false, canvases: [], calls: [], drawn: 0, contexts: [] }
 function makeGL(i) {
   const consts = {}
   let next = 0x1000
@@ -22,6 +25,9 @@ function makeGL(i) {
     getProgramParameter: () => host.links,
     getShaderInfoLog: () => 'stand-in',
     getProgramInfoLog: () => 'stand-in',
+    isContextLost: () => host.lost,
+    fenceSync: () => host.lost ? null : {},
+    clientWaitSync: () => host.lost ? 0x911D : host.signaled ? 0x911A : 0x911B,
     getExtension: (name) => name === 'WEBGL_lose_context' ? { loseContext: () => host.calls[i].push('loseContext') } : null,
   }
   return new Proxy({}, {
@@ -307,5 +313,107 @@ func TestMiniGameDrawsTheRankingAsATexture(t *testing.T) {
 	gm.paintScreen()
 	if got := uploads(); got < 3 {
 		t.Fatalf("the next frame uploaded the ranking %d times in all, want it again", got-1)
+	}
+}
+
+// gpuView mounts a GPU view as node 2, ready to take frames.
+func (h *glHarness) gpuView() {
+	h.t.Helper()
+	gm := h.gm
+	gm.engine = engine.Start(idleGamePlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
+	h.t.Cleanup(gm.engine.Close)
+	if !gm.openGL() {
+		h.t.Fatal("a working WebGL 2 was refused")
+	}
+	gm.m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindGPU},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		frame(1, 0, 0, 300, 150), frame(2, 0, 0, 100, 50),
+		{Kind: driver.ItemGPU, ID: 2, Payload: &driver.GPUViewConfig{ColorFormat: driver.GPUFormatRGBA8Unorm, SampleCount: 1}},
+	}})
+	gm.stepGL()
+	if g := gm.gl.views[gm.m.view(2)]; g == nil || g.gpu == nil || g.gpu.backend == nil {
+		h.t.Fatal("the GPU view has no device")
+	}
+}
+
+// submit submits a frame to view id and returns how many times it completed.
+func (h *glHarness) submit(id driver.NodeID) *int {
+	done := new(int)
+	h.gm.SubmitGPU(driver.GPUFrame{ViewID: id, Present: true, OnComplete: func() { *done++ }})
+	return done
+}
+
+// waitDone waits until a submitted frame has completed.
+func waitDone(t *testing.T, done *int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); *done == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the frame never completed")
+		}
+	}
+}
+
+// TestMiniGameFrameCompletesAfterTheGPU checks that a GPU view's frame completes (gpu.FrameFence) once its fence sync signals, rather than as SubmitGPU returns (#6045).
+func TestMiniGameFrameCompletesAfterTheGPU(t *testing.T) {
+	h := newGLHarness(t)
+	h.gpuView()
+	first, second := h.submit(2), h.submit(2)
+	time.Sleep(20 * time.Millisecond)
+	if *first != 0 || *second != 0 {
+		t.Fatalf("the frames completed %d and %d times before the GPU ran them", *first, *second)
+	}
+	h.host.Set("signaled", true)
+	waitDone(t, second)
+	time.Sleep(20 * time.Millisecond)
+	if *first != 1 || *second != 1 {
+		t.Fatalf("the frames completed %d and %d times once the GPU ran them, want 1 each", *first, *second)
+	}
+}
+
+// TestMiniGameFramesCompleteWithoutASignal checks the frames no fence will complete: those of a lost context, of a view that goes or does not take them, and those a handler blocking the event loop must not leave waiting.
+func TestMiniGameFramesCompleteWithoutASignal(t *testing.T) {
+	h := newGLHarness(t)
+	h.gpuView()
+	gm := h.gm
+
+	if gone := h.submit(9); *gone != 1 {
+		t.Fatalf("a frame no view takes completed %d times", *gone)
+	}
+
+	held := h.submit(2)
+	release := gm.holdFences()
+	during := h.submit(2)
+	if *held != 1 || *during != 1 {
+		t.Fatalf("while a handler held the event loop, a waiting frame completed %d times and a new one %d", *held, *during)
+	}
+	release()
+
+	lost := h.submit(2)
+	if *lost != 0 {
+		t.Fatal("a frame submitted after the handler returned completed at once")
+	}
+	h.host.Set("lost", true)
+	waitDone(t, lost)
+	if after := h.submit(2); *after != 1 {
+		t.Fatalf("a frame submitted to a lost context completed %d times", *after)
+	}
+	h.host.Set("lost", false)
+
+	removed := h.submit(2)
+	gm.mu.Lock()
+	gm.m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemDelete, ID: 2}}})
+	if *removed != 0 {
+		t.Fatal("a removed view's frame completed with mu held, which the app's callback may take")
+	}
+	gm.unlock()
+	if *removed != 1 {
+		t.Fatalf("a removed view's frame completed %d times", *removed)
+	}
+	h.host.Set("signaled", true)
+	time.Sleep(20 * time.Millisecond)
+	if *held != 1 || *during != 1 || *lost != 1 || *removed != 1 {
+		t.Fatalf("completions after settling: %d, %d, %d, %d, want 1 each", *held, *during, *lost, *removed)
 	}
 }

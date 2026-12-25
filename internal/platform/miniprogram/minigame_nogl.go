@@ -17,3 +17,6 @@ func (gm *game) stepGL() {}
 
 // paintGL reports that the screen is painted in 2D.
 func (gm *game) paintGL(driver.Color, bool) bool { return false }
+
+// holdFences has no GPU frame to complete.
+func (gm *game) holdFences() (release func()) { return func() {} }

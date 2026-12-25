@@ -56,7 +56,10 @@ func (gm *game) keyDown(key, code string, timeStamp float64) {
 	if done == nil {
 		return
 	}
+	// The event loop does not turn until the engine answers, and the engine may be waiting on a GPU frame.
+	release := gm.holdFences()
 	consumed := <-done
+	release()
 	gm.mu.Lock()
 	gm.m.finishKeyDown(pending, consumed)
 	gm.invalidate()
