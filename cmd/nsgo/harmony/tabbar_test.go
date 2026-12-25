@@ -24,6 +24,8 @@ func TestHostWiresNativeTabBarAndClipping(t *testing.T) {
 		"struct TabBarView",
 		"Tabs({ barPosition: this.barPos(), index: this.tabsIndex(), controller: this.controller })",
 		"TabContent()",
+		"const own = idx >= 0 && idx < this.items.length ? this.items[idx].c : undefined;",
+		"color: this.iconColor(idx)",
 		"Badge({",
 		"host.send('tabselect', this.vid, index, 0, '')",
 		"wrapBuilder(tabBarBuilder)",

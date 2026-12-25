@@ -28,6 +28,8 @@ type tabBarItemSpec struct {
 	icon    string
 	drawing *driver.Drawing
 	testID  string
+	// iconColor is the icon's own color, 0 for the bar's.
+	iconColor driver.Color
 }
 
 func parseTabBarItems(list []any) []tabBarItemSpec {
@@ -38,14 +40,15 @@ func parseTabBarItems(list []any) []tabBarItemSpec {
 		icon, _ := tab["icon"].(string)
 		drawing, _ := tab["drawing"].(*driver.Drawing)
 		testID, _ := tab["testID"].(string)
-		items[i] = tabBarItemSpec{title: title, icon: icon, drawing: drawing, testID: testID}
+		color, _ := tab["iconColor"].(float64)
+		items[i] = tabBarItemSpec{title: title, icon: icon, drawing: drawing, testID: testID, iconColor: driver.Color(color)}
 	}
 	return items
 }
 
 // tabBarIconsEqual reports whether two item lists carry the same icon sources
-// (SF Symbol names and SVG drawing operations), so title-only updates can
-// retitle existing UITabBarItems in place without rebuilding them.
+// (SF Symbol names and SVG drawing operations), so title and icon color updates
+// can change existing UITabBarItems in place without rebuilding them.
 func tabBarIconsEqual(a, b []tabBarItemSpec) bool {
 	if len(a) != len(b) {
 		return false

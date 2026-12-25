@@ -115,8 +115,9 @@ public final class TabBar extends LinearLayout {
         } catch (JSONException e) {
             return;
         }
-        if (updateTitles(items)) {
+        if (updateItems(items)) {
             renderedItems = items;
+            restyle();
             // A retitled tab's description carries its badge announcement again.
             showBadges();
             return;
@@ -133,8 +134,8 @@ public final class TabBar extends LinearLayout {
         showBadges();
     }
 
-    /** Updates titles and test IDs without replacing the tabs that have the same icons. */
-    private boolean updateTitles(JSONArray items) {
+    /** Updates titles and test IDs without replacing the tabs that have the same icons, whose colors restyle sets. */
+    private boolean updateItems(JSONArray items) {
         if (items.length() != getChildCount() || items.length() != renderedItems.length()) return false;
         for (int i = 0; i < items.length(); i++) {
             JSONObject before = renderedItems.optJSONObject(i), after = items.optJSONObject(i);
@@ -323,7 +324,7 @@ public final class TabBar extends LinearLayout {
         return new BitmapDrawable(getResources(), bitmap);
     }
 
-    /** Colors each tab as selected or not. */
+    /** Colors each tab as selected or not, its icon in the color of its own where it has one. */
     private void restyle() {
         boolean night = night();
         int idle = night ? 0xffcac4d0 : 0xff49454f;
@@ -348,7 +349,9 @@ public final class TabBar extends LinearLayout {
             item.setSelected(on);
             FrameLayout pill = (FrameLayout) item.getChildAt(0);
             ((GradientDrawable) pill.getBackground()).setColor(on ? indicator : 0);
-            ((ImageView) pill.getChildAt(0)).setImageTintList(ColorStateList.valueOf(on ? activeIcon : idle));
+            JSONObject tab = renderedItems.optJSONObject(i);
+            int own = tab == null ? 0 : (int) tab.optLong("iconColor");
+            ((ImageView) pill.getChildAt(0)).setImageTintList(ColorStateList.valueOf(own != 0 ? own : on ? activeIcon : idle));
             TextView label = (TextView) item.getChildAt(1);
             label.setTextColor(on ? activeLabel : idle);
         }

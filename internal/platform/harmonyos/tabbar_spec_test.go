@@ -20,7 +20,7 @@ func TestHarmonyTabBarApplyPropsAndMarshal(t *testing.T) {
 	}
 	tb.applyProps(map[string]any{
 		"items": []any{
-			map[string]any{"title": "Components", "icon": "android:ic_menu_agenda", "testID": "tab-components", "drawing": iconDrawing},
+			map[string]any{"title": "Components", "icon": "android:ic_menu_agenda", "testID": "tab-components", "drawing": iconDrawing, "iconColor": float64(driver.RGB(0xff9500))},
 			map[string]any{"title": "Settings", "icon": "android:ic_menu_preferences"},
 		},
 		"selectedIndex": float64(1),
@@ -55,6 +55,9 @@ func TestHarmonyTabBarApplyPropsAndMarshal(t *testing.T) {
 	}
 	if got.Items[1].Title != "Settings" || got.Items[1].ID != "" || got.Items[1].Drawing != "" {
 		t.Fatalf("item[1] = %+v, want Settings without id or drawing", got.Items[1])
+	}
+	if want := tabBarColor(driver.RGB(0xff9500)); got.Items[0].Color != want || got.Items[1].Color != "" {
+		t.Fatalf("icon colors = %q, %q, want %q and none", got.Items[0].Color, got.Items[1].Color, want)
 	}
 	if got.Selected != 1 || got.Edge != "bottom" || got.Label != "Sections" {
 		t.Fatalf("meta = selected:%d edge:%q label:%q", got.Selected, got.Edge, got.Label)

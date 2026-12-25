@@ -695,6 +695,7 @@ TabBar.native Palette.Surface
 TabBar.native Palette.TextMuted
 TabBar.native Scope.Dark
 TabBar.native Scope.Palette
+TabBar.native Scope.ResolveColor
 TabBar.native Theme.Dark
 TabBar.native Theme.Light
 Tree.SetTokens hostColors.any

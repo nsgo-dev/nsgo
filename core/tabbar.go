@@ -108,8 +108,10 @@ type TabBarItem struct {
 	// "android:", of the system ("android:ic_menu_search").
 	Icon string
 	// SVG is the tab's icon on iOS and Android where Icon names no SF Symbol or drawable, fitted into 24 points and tinted by the bar as a system icon is.
-	SVG   *SVG
-	Badge TabBadge
+	SVG *SVG
+	// IconColor draws the tab's icon in one color whether the tab is selected or not, such as to call attention to it, while its title keeps the bar's colors. Zero leaves the icon the bar's idle and selected colors.
+	IconColor Color
+	Badge     TabBadge
 	// TestID identifies the tab item for UI testing and assistive tooling.
 	TestID string
 }
@@ -144,6 +146,9 @@ func (b TabBar) native(cx *Scope) Node {
 					d := &driver.Drawing{}
 					it.SVG.Draw(d, Size{Width: 24, Height: 24}, RGB(0xffffff))
 					tab["drawing"] = d
+				}
+				if c := cx.ResolveColor(it.IconColor); c != 0 {
+					tab["iconColor"] = float64(c)
 				}
 				if it.TestID != "" {
 					tab["testID"] = it.TestID

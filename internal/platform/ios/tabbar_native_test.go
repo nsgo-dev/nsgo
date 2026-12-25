@@ -351,3 +351,73 @@ func TestTabBarSVGTemplateImages(t *testing.T) {
 		}
 	})
 }
+
+// An icon color that comes, changes and goes updates the UIKit items in place, keeping the selection and badges, and the rail's buttons show the same images.
+func TestTabBarIconColorUpdatesInPlace(t *testing.T) {
+	svg, err := driver.ParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	onMainSync(func() {
+		bar := newTabBar(driver.NewNativeContext(func(string, any) {}, func(driver.Size) {})).(*tabBar)
+		defer bar.Close()
+		items := func(c driver.Color) []any {
+			d := &driver.Drawing{}
+			svg.Draw(d, driver.Size{Width: tabBarIconPoints, Height: tabBarIconPoints}, driver.RGB(0xffffff))
+			list := []any{
+				map[string]any{"title": "Symbol", "icon": "house"},
+				map[string]any{"title": "SVG", "drawing": d},
+				map[string]any{"title": "Plain", "icon": "gear"},
+			}
+			if c != 0 {
+				for _, it := range list[:2] {
+					it.(map[string]any)["iconColor"] = float64(c)
+				}
+			}
+			return list
+		}
+		bar.SetProp("items", items(0))
+		bar.SetProp("selectedIndex", 1.0)
+		bar.SetProp("badges", driver.TabBadges{Items: []driver.TabBadge{{Text: "3"}, {Dot: true}, {}}, Language: "en"})
+		bar.SetProp("edge", "leading")
+		before, buttons := slices.Clone(bar.items), slices.Clone(bar.buttons)
+		images := func() (all [3]objc.ID) {
+			for i, it := range bar.items {
+				all[i] = it.Send(sel("image"))
+			}
+			return all
+		}
+		last := images()
+		mode := func(img objc.ID) int { return objc.Send[int](img, sel("renderingMode")) }
+		for _, c := range []driver.Color{driver.RGB(0xff9500), driver.RGB(0x34c759), 0} {
+			bar.SetProp("items", items(c))
+			if !slices.Equal(before, bar.items) || !slices.Equal(buttons, bar.buttons) {
+				t.Fatalf("color %#x rebuilt the bar", c)
+			}
+			if bar.bar.Send(sel("selectedItem")) != before[1] {
+				t.Errorf("color %#x changed the selection", c)
+			}
+			for i, want := range []string{"3", " ", ""} {
+				if got := apple.GoString(before[i].Send(sel("badgeValue"))); got != want {
+					t.Errorf("color %#x: tab %d badge = %q, want %q", c, i, got, want)
+				}
+			}
+			now := images()
+			for i, img := range now {
+				if original := mode(img) == uiImageRenderingModeAlwaysOriginal; original != (c != 0 && i < 2) {
+					t.Errorf("color %#x: tab %d keeps its own color: %v", c, i, original)
+				}
+				if changed := img != last[i]; changed != (i < 2) {
+					t.Errorf("color %#x: tab %d has a new image: %v", c, i, changed)
+				}
+				if before[i].Send(sel("selectedImage")) != img {
+					t.Errorf("color %#x: tab %d shows another image while selected", c, i)
+				}
+				if shown := buttons[i].Send(sel("configuration")).Send(sel("image")); shown != img {
+					t.Errorf("color %#x: the rail's tab %d shows another image", c, i)
+				}
+			}
+			last = now
+		}
+	})
+}

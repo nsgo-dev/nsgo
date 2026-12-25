@@ -103,6 +103,18 @@ func TestTabBarIconsEqual(t *testing.T) {
 		t.Fatal("tabBarHasDrawings reported false for SVG items")
 	}
 
+	// So must one whose icon color alone changed.
+	colored := parseTabBarItems([]any{
+		map[string]any{"title": "Home", "drawing": svgDrawing(t, dashedDoc), "iconColor": float64(driver.RGB(0xff9500))},
+		map[string]any{"title": "Search", "icon": "magnifyingglass"},
+	})
+	if colored[0].iconColor != driver.RGB(0xff9500) || colored[1].iconColor != 0 {
+		t.Fatalf("parsed icon colors = %#x, %#x, want 0xff9500ff and none", colored[0].iconColor, colored[1].iconColor)
+	}
+	if !tabBarIconsEqual(a, colored) {
+		t.Fatal("an icon color change was not considered an in-place update")
+	}
+
 	// Different SVG operations must trigger a rebuild.
 	c := parseTabBarItems([]any{
 		map[string]any{"title": "Home", "drawing": svgDrawing(t, circleDoc)},

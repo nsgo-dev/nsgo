@@ -14,12 +14,15 @@ import (
 func TestTabBarBadgesNative(t *testing.T) {
 	var scope *core.Scope
 	var change func(core.TabBadge)
+	var paint func(core.Color)
 	surface, err := testhost.Current().Open(func(cx *core.Scope) core.Node {
 		scope = cx
 		badge := core.NewSignal(cx, core.TabBadge{Text: "5"})
 		change = badge.Set
+		color := core.NewSignal(cx, core.Color(0))
+		paint = color.Set
 		return core.TabBar{ItemsFunc: func() []core.TabBarItem {
-			return []core.TabBarItem{{Title: "Inbox", Badge: badge.Get()}}
+			return []core.TabBarItem{{Title: "Inbox", Badge: badge.Get(), IconColor: color.Get()}}
 		}}
 	}, testhost.Options{})
 	if err != nil {
@@ -30,9 +33,10 @@ func TestTabBarBadgesNative(t *testing.T) {
 	var item int
 	for _, step := range []struct {
 		badge       core.TabBadge
+		color       core.Color
 		description string
-	}{{core.TabBadge{Text: "5"}, "Inbox, 5"}, {core.TabBadge{Dot: true}, "Inbox, New"}, {core.TabBadge{}, "Inbox"}} {
-		scope.Post(func() { change(step.badge) })
+	}{{core.TabBadge{Text: "5"}, 0, "Inbox, 5"}, {core.TabBadge{Dot: true}, core.RGB(0xff9500), "Inbox, New"}, {core.TabBadge{}, 0, "Inbox"}} {
+		scope.Post(func() { change(step.badge); paint(step.color) })
 		s.Sync()
 		deadline := time.Now().Add(4 * time.Second)
 		for {
@@ -50,7 +54,7 @@ func TestTabBarBadgesNative(t *testing.T) {
 			}
 			if got.Item != 0 && got.Shown == (step.badge != (core.TabBadge{})) && got.Text == step.badge.Text && got.Description == step.description {
 				if item != 0 && item != got.Item {
-					t.Fatalf("badge update recreated the tab view: %x to %x", item, got.Item)
+					t.Fatalf("badge or icon color update recreated the tab view: %x to %x", item, got.Item)
 				}
 				item = got.Item
 				break

@@ -40,6 +40,7 @@ Use `ReadClipboardItems` and `WriteClipboardItems` to save and restore native cl
 - `ui.TabShell` keeps built sections' state when `Selected` changes, but blurs a text field in the section being hidden so its software keyboard closes.
 - Set `tabBarBackground`, `tabBarIdle`, `tabBarSelected` and `tabBarIndicator` as Android `mobile.TabBar` palette roles. A custom palette uses `Accent` for selected content by default.
 - Set `mobile.TabBarItem.Badge` to a `mobile.TabBadge` with `Text` or `Dot`. Update it through `ItemsFunc`, or give `ui.ShellTab.Badge` a getter. Assert a native item with `nsgotest.View.TabBadge(index)`.
+- Set `mobile.TabBarItem.IconColor` (through `ItemsFunc` when it changes), or give `ui.ShellTab.IconColor` a getter, to draw one tab's icon in its own color whether selected or not; zero keeps the bar's colors.
 
 - For a custom editor using a hidden input, supply `core.Input.AccessibilityDocument`, with `Value` the part of its text the input's value stands for and `Runs` placing its text on the `core.Text` refs that show it, where `Env.ReadsAccessibilityDocuments` is true (macOS, iOS, Windows, Linux, Android and the web). The rich and code editors supply it automatically.
 - To customize the text a rich editor copies or cuts, set `ClipboardTextSerializer` on its plugin. To keep a document as text, use `richeditor.WriteMarkdown` and `ParseMarkdown`, or JSON when it holds what Markdown cannot, such as underline or empty paragraphs. [Rich text editing](https://nsgo.dev/docs/text.md#rich-text-editing).

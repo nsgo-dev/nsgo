@@ -201,3 +201,78 @@ func TestTabBarNativePaletteRoles(t *testing.T) {
 		}
 	}
 }
+
+// An item's icon color draws its icon, an SVG or a drawable, selected or not, and changes while the bar shows; the bar's own colors return once it goes.
+func TestTabBarIconColorNative(t *testing.T) {
+	if nsgotest.Target() != "android" {
+		t.Skip("requires Android pixels")
+	}
+	svg, err := core.ParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type state struct {
+		selected int
+		color    core.Color
+	}
+	var set func(state)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		now := core.NewSignal(cx, state{})
+		set = func(s state) { cx.Post(func() { now.Set(s) }) }
+		return core.View{TestID: "root", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Padding: core.All(30)}, Children: []core.Node{
+			core.TabBar{TestID: "bar", Selected: func() int { return now.Get().selected }, Style: core.Style{Width: core.Pct(100), Height: core.Pt(80)},
+				ItemsFunc: func() []core.TabBarItem {
+					c := now.Get().color
+					return []core.TabBarItem{{Title: "Server", SVG: svg, IconColor: c}, {Title: "Search", Icon: "android:ic_menu_search", IconColor: c}}
+				}},
+		}}
+	})
+	// The system's drawable is translucent, so the bar shows through its color: tell the colors by hue, which nothing in the bar's own colors has.
+	isOrange := func(c color.NRGBA) bool { return c.R > c.G && int(c.G)-int(c.B) > 0x30 }
+	isGreen := func(c color.NRGBA) bool { return int(c.G)-int(c.R) > 0x30 && int(c.G)-int(c.B) > 0x30 }
+	// Pixels of a hue in each tab's icon and in its label.
+	count := func(is func(color.NRGBA) bool) (icons, labels [2]int) {
+		img := app.Capture()
+		scale := float64(img.Bounds().Dx()) / float64(app.Find("id:root").Frame.Size.Width)
+		bar := app.Find("id:bar").Bounds()
+		half := float64(bar.Size.Width) / 2
+		for tab := range 2 {
+			for y := 0.0; y < 80; y += 1 / scale {
+				for x := 0.0; x < half; x += 1 / scale {
+					px, py := (float64(bar.Origin.X)+float64(tab)*half+x)*scale, (float64(bar.Origin.Y)+y)*scale
+					if !is(color.NRGBAModel.Convert(img.At(int(px), int(py))).(color.NRGBA)) {
+						continue
+					}
+					if y < 46 {
+						icons[tab]++
+					} else {
+						labels[tab]++
+					}
+				}
+			}
+		}
+		return icons, labels
+	}
+	orange, green := core.RGB(0xff9500), core.RGB(0x34c759)
+	for selected := range 2 {
+		for _, c := range []core.Color{orange, green, 0} {
+			set(state{selected, c})
+			app.Settle()
+			for _, look := range []struct {
+				name  string
+				color core.Color
+				is    func(color.NRGBA) bool
+			}{{"orange", orange, isOrange}, {"green", green, isGreen}} {
+				icons, labels := count(look.is)
+				if labels != ([2]int{}) {
+					t.Errorf("tab %d selected, color %#x: the labels have %v %s pixels", selected, c, labels, look.name)
+				}
+				for tab, n := range icons {
+					if (n > 20) != (look.color == c) {
+						t.Errorf("tab %d selected, color %#x: tab %d's icon has %d %s pixels", selected, c, tab, n, look.name)
+					}
+				}
+			}
+		}
+	}
+}

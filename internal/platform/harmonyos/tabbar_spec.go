@@ -20,6 +20,7 @@ type tabBarItemSpec struct {
 	Title   string `json:"t"`
 	Icon    string `json:"i,omitempty"`
 	Drawing string `json:"d,omitempty"`
+	Color   string `json:"c,omitempty"`
 	ID      string `json:"id,omitempty"`
 }
 
@@ -155,6 +156,7 @@ func encodeHarmonyTabItems(value any, encodeDrawing func(*driver.Drawing) string
 		if d, ok := m["drawing"].(*driver.Drawing); ok && d != nil && len(d.Ops) > 0 && encodeDrawing != nil {
 			item.Drawing = encodeDrawing(d)
 		}
+		item.Color = tabBarColor(m["iconColor"])
 		if id, ok := m["testID"].(string); ok {
 			item.ID = id
 		}

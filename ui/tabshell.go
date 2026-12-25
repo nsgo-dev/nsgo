@@ -28,6 +28,8 @@ type ShellTab struct {
 	Icon func() *core.SVG
 	// SystemIcon is the platform's name for the tab's icon on iOS and Android, as mobile.TabBarItem's Icon.
 	SystemIcon string
+	// IconColor is the icon's own color, selected or not, on the system and drawn bars and in the sidebar, as mobile.TabBarItem's IconColor. Zero leaves the icon the bar's colors.
+	IconColor func() core.Color
 	// Badge is the mark at the tab's icon corner, or beside a text-only tab's label, on the system and drawn bars. The zero value clears it.
 	Badge func() mobile.TabBadge
 	// Content is the section, such as a base.Nav's stack of pages. It is
@@ -301,7 +303,7 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 			hasText := tab.Text != "" || tab.TextFunc != nil
 			var content []core.Node
 			if tab.Icon != nil {
-				content = append(content, shellTabBadge(core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}}, tab.Badge, core.ColorDanger))
+				content = append(content, shellTabBadge(core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}, StyleFunc: tab.iconStyle()}, tab.Badge, core.ColorDanger))
 			}
 			if hasText || tab.Icon == nil {
 				caption := core.Text{Content: text, ContentFunc: tab.TextFunc,
@@ -410,6 +412,14 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 		Else: func(*core.Scope) core.Node { return core.Show{When: useNative, Then: nativeBar, Else: drawnBar} }}
 }
 
+// iconStyle binds the drawn icon's color to IconColor, nil without one.
+func (tab ShellTab) iconStyle() func() core.Style {
+	if tab.IconColor == nil {
+		return nil
+	}
+	return func() core.Style { return core.Style{Color: tab.IconColor()} }
+}
+
 // badgeValue is what assistive technology reads for the tab's badge.
 func (tab ShellTab) badgeValue(cx *core.Scope) func() core.AccessibilityValue {
 	return func() core.AccessibilityValue {
@@ -435,7 +445,7 @@ func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int),
 		}
 		var content []core.Node
 		if tab.Icon != nil {
-			content = append(content, core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: iconInk}})
+			content = append(content, core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: iconInk}, StyleFunc: tab.iconStyle()})
 		}
 		text := tab.Text
 		if tab.TextFunc != nil {
@@ -568,6 +578,9 @@ func (s TabShell) systemItems() []mobile.TabBarItem {
 		items[i] = mobile.TabBarItem{Title: title, Icon: tab.SystemIcon, TestID: tab.TestID}
 		if tab.Badge != nil {
 			items[i].Badge = tab.Badge()
+		}
+		if tab.IconColor != nil {
+			items[i].IconColor = tab.IconColor()
 		}
 		if tab.Icon != nil {
 			items[i].SVG = tab.Icon()

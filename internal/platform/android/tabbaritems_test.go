@@ -17,16 +17,20 @@ func TestTabBarItemsEncodeCanvasIcons(t *testing.T) {
 	}
 	d := &driver.Drawing{}
 	svg.Draw(d, driver.Size{Width: 24, Height: 24}, driver.Color(0xffffffff))
-	source := map[string]any{"title": "Home", "icon": "fallback", "testID": "tab-home", "drawing": d}
+	source := map[string]any{"title": "Home", "icon": "fallback", "testID": "tab-home", "drawing": d, "iconColor": float64(driver.RGB(0xff9500))}
 	data, err := tabBarItems([]any{source, map[string]any{"title": "Search", "icon": "android:ic_menu_search"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var tabs []map[string]string
+	var tabs []struct {
+		Icon, Drawing, TestID string
+		// As ARGB, the opaque orange, 0 without one.
+		IconColor int64
+	}
 	if err := json.Unmarshal(data, &tabs); err != nil {
 		t.Fatal(err)
 	}
-	ops, err := base64.StdEncoding.DecodeString(tabs[0]["drawing"])
+	ops, err := base64.StdEncoding.DecodeString(tabs[0].Drawing)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +40,10 @@ func TestTabBarItemsEncodeCanvasIcons(t *testing.T) {
 	if len(ops) == 0 || !bytes.Equal(ops, w.buf[4:4+n]) {
 		t.Fatal("the native icon did not receive the canvas player's operations")
 	}
-	if source["drawing"] != d || tabs[0]["icon"] != "fallback" || tabs[0]["testID"] != "tab-home" || tabs[1]["icon"] != "android:ic_menu_search" || tabs[1]["drawing"] != "" || tabs[1]["testID"] != "" {
+	if tabs[0].IconColor != 0xffff9500 || tabs[1].IconColor != 0 {
+		t.Fatalf("icon colors = %#x, %#x, want 0xffff9500 and none", tabs[0].IconColor, tabs[1].IconColor)
+	}
+	if source["drawing"] != d || tabs[0].Icon != "fallback" || tabs[0].TestID != "tab-home" || tabs[1].Icon != "android:ic_menu_search" || tabs[1].Drawing != "" || tabs[1].TestID != "" {
 		t.Fatal("encoding changed the source, test IDs, or resource icons")
 	}
 }

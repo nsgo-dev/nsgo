@@ -265,3 +265,45 @@ func TestTabBarLabelVisibility(t *testing.T) {
 		})
 	}
 }
+
+// An item's icon color reaches the bar as a concrete color, a theme's following the theme, and changes nothing without one.
+func TestTabBarItemIconColor(t *testing.T) {
+	theme := core.DefaultTheme()
+	theme.Light.Warning = core.RGB(0xff9500)
+	for _, os := range []core.OS{core.OSIOS, core.OSAndroid} {
+		t.Run(string(os), func(t *testing.T) {
+			var set func(core.Color)
+			var setTheme func(*core.Theme)
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.SetTheme(core.DefaultTheme())
+				setTheme = cx.SetTheme
+				color := core.NewSignal(cx, core.Color(0))
+				set = color.Set
+				return core.TabBar{TestID: "bar", ItemsFunc: func() []core.TabBarItem {
+					return []core.TabBarItem{{Title: "Server", Icon: "house", IconColor: color.Get()}, {Title: "Settings", Icon: "gear"}}
+				}}
+			}, nsgotest.Environment(driver.Environment{OS: os, Idiom: driver.IdiomPhone}))
+			for _, step := range []struct {
+				name  string
+				apply func()
+				want  any
+			}{
+				{"none", func() {}, nil},
+				{"literal", func() { set(core.RGB(0x34c759)) }, float64(core.RGB(0x34c759))},
+				{"theme color", func() { set(core.ColorWarning) }, float64(core.DefaultTheme().Light.Warning)},
+				{"another theme", func() { setTheme(theme) }, float64(core.RGB(0xff9500))},
+				{"cleared", func() { set(0) }, nil},
+			} {
+				app.Post(step.apply)
+				app.Settle()
+				items := app.FindMounted("id:bar").NativeProps["items"].([]any)
+				if got := items[0].(map[string]any)["iconColor"]; got != step.want {
+					t.Errorf("%s: icon color = %v, want %v", step.name, got, step.want)
+				}
+				if got, ok := items[1].(map[string]any)["iconColor"]; ok {
+					t.Errorf("%s: the other tab took the color %v", step.name, got)
+				}
+			}
+		})
+	}
+}

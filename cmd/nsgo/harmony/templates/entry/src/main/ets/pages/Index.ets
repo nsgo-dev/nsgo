@@ -331,6 +331,7 @@ interface TabBarItemSpec {
   t: string;
   i?: string;
   d?: string;
+  c?: string;
 }
 
 interface TabBarBadgeSpec {
@@ -4734,6 +4735,12 @@ struct TabBarView {
     return idx === this.selected ? this.activeColor() : this.idleColor();
   }
 
+  // iconColor reads the tab's own icon color from the state, as ForEach keeps a tab whose color alone changed.
+  private iconColor(idx: number): string {
+    const own = idx >= 0 && idx < this.items.length ? this.items[idx].c : undefined;
+    return own !== undefined && own !== '' ? own : this.itemColor(idx);
+  }
+
   private itemPillColor(idx: number): ResourceColor {
     if (idx === this.selected && this.indicator !== '') {
       return this.indicator;
@@ -4795,7 +4802,7 @@ struct TabBarView {
           badgeSize: 16
         }
       }) {
-        TabIconView({ drawing: item.d ?? '', color: this.itemColor(idx) })
+        TabIconView({ drawing: item.d ?? '', color: this.iconColor(idx) })
       }
     } else if (this.hasDotBadge(idx)) {
       Badge({
@@ -4806,10 +4813,10 @@ struct TabBarView {
           badgeSize: 6
         }
       }) {
-        TabIconView({ drawing: item.d ?? '', color: this.itemColor(idx) })
+        TabIconView({ drawing: item.d ?? '', color: this.iconColor(idx) })
       }
     } else {
-      TabIconView({ drawing: item.d ?? '', color: this.itemColor(idx) })
+      TabIconView({ drawing: item.d ?? '', color: this.iconColor(idx) })
     }
   }
 

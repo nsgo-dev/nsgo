@@ -3,6 +3,7 @@
 package ios_test
 
 import (
+	"image/color"
 	"slices"
 	"testing"
 	"time"
@@ -206,6 +207,98 @@ func TestTabBarShowsUnselectedTitlesNative(t *testing.T) {
 			// The layers round a title's width a point apart.
 			if narrow := slices.Min(widths); narrow < need-2 {
 				t.Errorf("%s: %q is laid out at widths %v, want about %v in each", tc.name, title, widths, need)
+			}
+		}
+	}
+}
+
+// UIKit draws a tab's icon in the item's own color, an SVG or an SF Symbol, selected or not, on the bar and the rail, and in the bar's colors again once it goes.
+func TestTabBarIconColorNative(t *testing.T) {
+	if nsgotest.Target() == "tvos_simulator" {
+		t.Skip("requires the iOS tab bar")
+	}
+	svg, err := core.ParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="currentColor"/></svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type state struct {
+		edge     mobile.TabBarEdge
+		dark     bool
+		selected int
+		color    core.Color
+	}
+	var set func(state)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		now := core.NewSignal(cx, state{})
+		set = func(s state) {
+			now.Set(s)
+			if s.dark {
+				cx.SetAppearance(core.AppearanceDark)
+			} else {
+				cx.SetAppearance(core.AppearanceLight)
+			}
+		}
+		return core.View{TestID: "root", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: core.ColorBackground}, Children: []core.Node{
+			core.View{StyleFunc: func() core.Style {
+				st := core.Style{Position: core.Absolute, Left: core.Pt(0), Bottom: core.Pt(0)}
+				if now.Get().edge == mobile.TabBarBottom {
+					st.Right = core.Pt(0)
+				} else {
+					st.Top = core.Pt(0)
+				}
+				return st
+			}, Children: []core.Node{mobile.TabBar{
+				TestID:   "bar",
+				Style:    core.Style{FlexGrow: 1},
+				EdgeFunc: func() mobile.TabBarEdge { return now.Get().edge },
+				Selected: func() int { return now.Get().selected },
+				ItemsFunc: func() []mobile.TabBarItem {
+					c := now.Get().color
+					return []mobile.TabBarItem{{Title: "SVG", SVG: svg, IconColor: c}, {Title: "Symbol", Icon: "square.fill", IconColor: c}}
+				},
+			}}},
+		}}
+	})
+	app.WaitFor("id:bar", 5*time.Second)
+	// colored counts the orange pixels in each tab's half of the bar.
+	colored := func(edge mobile.TabBarEdge) (n [2]int) {
+		img := app.Capture()
+		scale := float64(img.Bounds().Dx()) / float64(app.Find("id:root").Frame.Size.Width)
+		bar := app.Find("id:bar").Bounds()
+		x0, y0 := int(float64(bar.Origin.X)*scale), int(float64(bar.Origin.Y)*scale)
+		w, h := int(float64(bar.Size.Width)*scale), int(float64(bar.Size.Height)*scale)
+		for y := range h {
+			for x := range w {
+				c := color.NRGBAModel.Convert(img.At(x0+x, y0+y)).(color.NRGBA)
+				if c.R < 0xe0 || c.G < 0x70 || c.G > 0xb8 || c.B > 0x40 {
+					continue
+				}
+				if edge == mobile.TabBarBottom && x*2 >= w || edge != mobile.TabBarBottom && y*2 >= h {
+					n[1]++
+				} else {
+					n[0]++
+				}
+			}
+		}
+		return n
+	}
+	for _, edge := range []mobile.TabBarEdge{mobile.TabBarBottom, mobile.TabBarLeading} {
+		for _, dark := range []bool{false, true} {
+			for selected := range 2 {
+				for _, c := range []core.Color{core.RGB(0xff9500), 0} {
+					now := state{edge, dark, selected, c}
+					app.Post(func() { set(now) })
+					var n [2]int
+					app.WaitUntil(10*time.Second, func() bool {
+						n = colored(edge)
+						// Each icon covers hundreds of points.
+						if c == 0 {
+							return n == [2]int{}
+						}
+						return n[0] > 400 && n[1] > 200
+					})
+					t.Logf("%+v: %v orange pixels", now, n)
+				}
 			}
 		}
 	}

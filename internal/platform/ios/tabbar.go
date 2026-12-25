@@ -21,13 +21,15 @@ type directionalEdgeInsets struct {
 
 const (
 	uiImageOrientationUp               = 0
+	uiImageRenderingModeAlwaysOriginal = 1
 	uiImageRenderingModeAlwaysTemplate = 2
 )
 
 // tabBar is core.TabBar's component, which the backend registers itself
 // as NSH's system_tab_bar.rs: a UITabBar on the bottom edge, or a vertical
 // UIKit bar on the leading or trailing edge, their icons SF Symbols or SVG
-// template images, reporting the user's choice as "change".
+// template images, or either in a tab's own color, reporting the user's choice
+// as "change".
 type tabBar struct {
 	cx        *driver.NativeContext
 	container objc.ID
@@ -377,7 +379,7 @@ func (t *tabBar) styleRailButtons() {
 		if t.labelsHidden {
 			shownTitle = ""
 		}
-		// The rail shows the image its UITabBarItem resolved, an SF Symbol or the SVG's template image.
+		// The rail shows the image its UITabBarItem resolved, an SF Symbol or the SVG's image, which draws in fg unless the tab has an icon color of its own.
 		var image objc.ID
 		if i < len(t.items) {
 			image = t.items[i].Send(sel("image"))
@@ -548,6 +550,20 @@ func svgTabBarImage(d *driver.Drawing, scale float64) objc.ID {
 	return img.Send(sel("imageWithRenderingMode:"), uiImageRenderingModeAlwaysTemplate)
 }
 
+// tabItemImage returns spec's icon: a template image the bar tints, or one drawn
+// in spec.iconColor, which UIKit leaves alone, selected or not.
+func tabItemImage(spec tabBarItemSpec, scale float64) objc.ID {
+	img := objc.ID(resolveTabBarImage(spec, func(name string) uintptr {
+		return uintptr(objc.ID(apple.Class("UIImage")).Send(sel("systemImageNamed:"), apple.NSString(name)))
+	}, func(d *driver.Drawing) uintptr {
+		return uintptr(svgTabBarImage(d, scale))
+	}))
+	if img == 0 || spec.iconColor == 0 {
+		return img
+	}
+	return img.Send(sel("imageWithTintColor:renderingMode:"), uiColor(spec.iconColor), uiImageRenderingModeAlwaysOriginal)
+}
+
 // classicTabBar reports whether UIKit draws its classic tab bar: before iOS 26
 // or with UIDesignRequiresCompatibility in Info.plist.
 var classicTabBar = sync.OnceValue(func() bool {
@@ -611,14 +627,17 @@ func (t *tabBar) applyLabelVisibility() {
 	}
 }
 
-// setItems updates title changes on the current UIKit items, preserving
-// selection and VoiceOver's item identity.
+// setItems updates title and icon color changes on the current UIKit items,
+// preserving selection, badges and VoiceOver's item identity.
 func (t *tabBar) setItems(list []any) {
 	specs := parseTabBarItems(list)
 	scale := t.displayScale()
 	if tabBarIconsEqual(t.specs, specs) && (!tabBarHasDrawings(specs) || t.scale == scale) {
 		for i, item := range t.items {
 			applyTabItemTitle(item, specs[i].title, t.labelsHidden)
+			if specs[i].iconColor != t.specs[i].iconColor {
+				item.Send(sel("setImage:"), tabItemImage(specs[i], scale))
+			}
 			if apple.GoString(item.Send(sel("accessibilityIdentifier"))) != specs[i].testID {
 				item.Send(selSetAccessibilityIdentifier, nsOrNil(specs[i].testID))
 			}
@@ -634,17 +653,9 @@ func (t *tabBar) setItems(list []any) {
 	t.scale = scale
 	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
 	t.items = t.items[:0]
-	uiImageClass := objc.ID(apple.Class("UIImage"))
-	systemImage := func(name string) uintptr {
-		return uintptr(uiImageClass.Send(sel("systemImageNamed:"), apple.NSString(name)))
-	}
-	svgImage := func(d *driver.Drawing) uintptr {
-		return uintptr(svgTabBarImage(d, scale))
-	}
 	for i, spec := range specs {
-		image := objc.ID(resolveTabBarImage(spec, systemImage, svgImage))
 		item := objc.ID(apple.Class("UITabBarItem")).Send(selAlloc).
-			Send(sel("initWithTitle:image:tag:"), objc.ID(0), image, i)
+			Send(sel("initWithTitle:image:tag:"), objc.ID(0), tabItemImage(spec, scale), i)
 		applyTabItemTitle(item, spec.title, t.labelsHidden)
 		if spec.testID != "" {
 			item.Send(selSetAccessibilityIdentifier, nsOrNil(spec.testID))
