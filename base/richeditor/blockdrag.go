@@ -277,8 +277,13 @@ func (v *rv) aimDrag(d *blockDrag) {
 		return
 	}
 	origin, _ := v.content.Bounds()
-	x, y := float64(at.X-origin.Origin.X), float64(at.Y-view.Origin.Y+v.scrollY.GetUntracked())-v.contentTop()
-	d.drop.Set(v.dropAt(d, x, y))
+	top := float64(v.scrollY.GetUntracked()) - v.contentTop()
+	spot := v.dropAt(d, float64(at.X-origin.Origin.X), float64(at.Y-view.Origin.Y)+top)
+	if spot.line.Y < top || spot.line.Y > top+float64(view.Size.Height) {
+		// The line would be out of view, at the far end of a tall block.
+		spot = nowhere
+	}
+	d.drop.Set(spot)
 }
 
 // dropAt is where the blocks d carries land when dropped at a point of the
@@ -473,6 +478,11 @@ func (v *rv) dragPreview() core.Node {
 			return nil
 		}
 		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, v.cancelDrag)
+		// The document may be laid out again under a resting pointer.
+		cx.Effect(func() {
+			v.geo.Get()
+			cx.Untrack(func() { v.aimDrag(d) })
+		})
 		kids := core.Untracked(cx, func() []core.Node { return v.previewBlocks(cx, d) })
 		rtl := cx.Env().RTL
 		return core.Overlay{Topmost: true, PointerEvents: core.PointerEventsNone, TestID: "rich-editor-drag-preview", Class: v.p.Classes.DragPreview,

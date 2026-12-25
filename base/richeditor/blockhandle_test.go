@@ -275,6 +275,22 @@ func TestHandlePreviewFitsWhatItShows(t *testing.T) {
 	}
 }
 
+func TestHandlePreviewKeepsATasksCheckbox(t *testing.T) {
+	s := foldSession(t, `<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>do‸ne</p></li></ul><p>end</p>`)
+	app := startHandle(t, s, handleDesktop)
+	const box, text = "id:rich-editor-task-checkbox", "text:done"
+	from := func(root string) driver.Point {
+		b, w := pageAt(app.Find(root+" >> "+box)), pageAt(app.Find(root+" >> "+text))
+		return driver.Point{X: b.X - w.X, Y: b.Y - w.Y}
+	}
+	want := from("id:rich-editor-content")
+	grab(app).to(spot(t, app, s, "end", 0.9))
+	app.Settle()
+	if got := from(dragPreview); got != want {
+		t.Fatalf("the preview's box is at %v from its text, the document's at %v", got, want)
+	}
+}
+
 func TestHandleScrollsNearAnEdge(t *testing.T) {
 	s := foldSession(t, "<p>fi‸rst</p>"+strings.Repeat("<p>line</p>", 200)+"<p>last</p>")
 	app := startHandle(t, s, handleDesktop)
@@ -282,15 +298,14 @@ func TestHandleScrollsNearAnEdge(t *testing.T) {
 	g := grab(app)
 	edge := driver.Point{X: view.X + 60, Y: view.Y + 295}
 	g.to(edge)
-	line := pageAt(app.Find(dropLine)).Y
 	app.Advance(500 * time.Millisecond)
 	app.Settle()
 	first := app.Find("id:rich-editor-scroll").Offset.Y
 	if first <= 0 {
 		t.Fatal("the document does not scroll at its edge")
 	}
-	if now := pageAt(app.Find(dropLine)).Y; now < line-40 || now > view.Y+300 {
-		t.Fatalf("the drop line at %v left the pointer's %v", now, line)
+	if now := pageAt(app.Find(dropLine)).Y; now < edge.Y-40 || now > view.Y+300 {
+		t.Fatalf("the drop line at %v left the pointer at %v", now, edge.Y)
 	}
 	for range 60 {
 		app.Advance(time.Second)
@@ -313,7 +328,9 @@ func TestHandleFollowsChanges(t *testing.T) {
 	// Someone else writes before it.
 	app.Post(func() { s.Dispatch(s.State().Tr().InsertText("more ", 1, 1)) })
 	app.Settle()
-	g.to(spot(t, app, s, "three", 0.95))
+	if _, ok := shownLine(app); !ok {
+		t.Fatal("the line went with the edit, under a resting pointer")
+	}
 	g.Lift()
 	if got := s.Text(); got != "more one\n\nthree\n\ntwo" {
 		t.Fatalf("dropped to %q", got)
@@ -330,4 +347,113 @@ func TestHandleFollowsChanges(t *testing.T) {
 	if got := s.Text(); got != "more one\n\nthree\n\ntwo" {
 		t.Fatalf("a read-only editor changed to %q", got)
 	}
+}
+
+// texts are the document's textblocks in order.
+func texts(s *Session) (out []string) {
+	s.State().Doc.Descendants(func(n *Node, _ int, _ *Node, _ int) bool {
+		if n.IsTextblock() {
+			out = append(out, n.TextContent())
+		}
+		return true
+	})
+	return out
+}
+
+// shownLine is where in the surface the drop line shows, ok false where none
+// does, or the editor has scrolled it out of view.
+func shownLine(app *nsgotest.App) (y core.Points, ok bool) {
+	if !app.Exists(dropLine) {
+		return 0, false
+	}
+	view := app.Find("id:rich")
+	y = pageAt(app.Find(dropLine)).Y + 1
+	top := pageAt(view).Y
+	return y, y >= top && y <= top+view.Frame.Size.Height
+}
+
+// TestHandleLandsWhereTheLineShows lets go at every height from above the
+// editor to below it, over the text and beside the editor: the blocks land
+// between the texts the line shows between, and nothing lands without a line.
+func TestHandleLandsWhereTheLineShows(t *testing.T) {
+	tall := "<p>tall" + strings.Repeat("<br>line", 24) + "</p>"
+	for _, tc := range []struct {
+		name, html string
+		scroll     core.Points
+	}{
+		{"paragraphs", "<p>CAR‸RIED</p><p>one</p><p>two</p>", 0},
+		{"a list item", "<ul><li><p>CAR‸RIED</p></li><li><p>one</p></li></ul><p>two</p><blockquote><p>three</p><p>four</p></blockquote><ul><li><p>five</p><ul><li><p>six</p></li></ul></li></ul>", 0},
+		{"folds", "<p>one</p>" + fold(true, "open", "<p>two</p><p>three</p>") + "<p>CAR‸RIED</p>" + fold(false, "shut", "<p>hidden</p>") + "<p>four</p>", 0},
+		{"a table", "<p>CAR‸RIED</p><p>one</p><table><tbody><tr><td><p>a</p></td><td><p>b</p></td></tr><tr><td><p>c</p></td><td><p>d</p></td></tr></tbody></table><p>end</p>", 0},
+		{"a tall block", "<p>CAR‸RIED</p>" + tall + "<p>end</p>", 0},
+		{"a tall block's middle", "<p>CAR‸RIED</p>" + tall + "<p>end</p>", 60},
+		{"a tall block's end", "<p>CAR‸RIED</p>" + tall + "<p>end</p>", 150},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := foldSession(t, tc.html)
+			app := startHandle(t, s, handleDesktop)
+			box, before := app.Find("id:rich"), texts(s)
+			top := pageAt(box)
+			drops := 0
+			for y := top.Y - 20; y <= top.Y+box.Frame.Size.Height+20; y += 9 {
+				for _, x := range []core.Points{top.X + 80, top.X - 30, top.X + 530} {
+					app.ScrollTo("id:rich-editor-scroll", driver.Point{})
+					was := s.State().Doc
+					g := grab(app)
+					g.to(driver.Point{X: x, Y: y})
+					// The document scrolls under the resting pointer, and near
+					// an edge by itself as far as it goes.
+					app.ScrollTo("id:rich-editor-scroll", driver.Point{Y: tc.scroll})
+					app.Advance(time.Second)
+					app.Settle()
+					line, shown := shownLine(app)
+					if shown && (y < top.Y || y > top.Y+box.Frame.Size.Height) {
+						t.Fatalf("a line for the pointer at %v, off the editor", y-top.Y)
+					}
+					var above, below []string
+					for _, text := range before {
+						if text == "CARRIED" {
+							continue
+						}
+						// A closed fold's text goes with its summary.
+						at, ok := s.PageCoordsAtPos(startOf(s, text), 1)
+						if ok && core.Points(at.Y+at.Height/2) < line || !ok && len(below) == 0 {
+							above = append(above, text)
+						} else {
+							below = append(below, text)
+						}
+					}
+					g.Lift()
+					if dropped := s.State().Doc != was; dropped != shown {
+						t.Fatalf("at %v,%v: a line %v, a drop %v: %s", x-top.X, y-top.Y, shown, dropped, shape(t, s))
+					}
+					if !shown {
+						continue
+					}
+					drops++
+					// Beside each other, a table's cells have no order down.
+					if got, want := texts(s), slices.Concat(above, []string{"CARRIED"}, below); !slices.Equal(got, want) && tc.name != "a table" {
+						t.Fatalf("at %v,%v: landed as %q, the line shows %q", x-top.X, y-top.Y, got, want)
+					}
+					s.Run(Undo)
+					app.Settle()
+				}
+			}
+			if drops == 0 {
+				t.Fatal("nothing landed")
+			}
+		})
+	}
+}
+
+// startOf is the position the textblock text starts at.
+func startOf(s *Session, text string) int {
+	at := -1
+	s.State().Doc.Descendants(func(n *Node, pos int, _ *Node, _ int) bool {
+		if at < 0 && n.IsTextblock() && n.TextContent() == text {
+			at = pos + 1
+		}
+		return at < 0
+	})
+	return at
 }
