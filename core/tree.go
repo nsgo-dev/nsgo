@@ -112,6 +112,7 @@ type Tree struct {
 	pictured     []*node
 	shaderStarts []NodeID
 	navTops      map[*node]*node
+	pagesTurned  []*node // the pages that came to the top in this commit and may take the focus (turnPageFocus)
 	pageMotions  map[*node]*pageMotion
 	backPage     *node
 	lists        []*node
@@ -337,10 +338,11 @@ type Tree struct {
 	// directionWatches hear views turn right to left and back (direction.go).
 	directionWatches []*directionWatch
 	// focus is the node with the keyboard focus, whatever tracks it,
-	// blurredHidden is the hidden focused editor whose blur was already sent
-	// while waiting for the platform's EventBlur, and focusChain is the focus
-	// and the nodes around it, which hold stateFocusWithin
-	// (updateFocusWithin). focusMoved asks the next commit to walk them.
+	// blurredHidden is the hidden focused editor, or the focused view on a
+	// covered page, whose blur was already sent while waiting for the
+	// platform's EventBlur, and focusChain is the focus and the nodes around
+	// it, which hold stateFocusWithin (updateFocusWithin). focusMoved asks
+	// the next commit to walk them.
 	focus         *node
 	blurredHidden *node
 	focusChain    []*node

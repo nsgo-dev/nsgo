@@ -223,6 +223,9 @@ func (t *Tree) takeFocus(o, n *node) {
 	if t.blurredHidden == o {
 		t.blurredHidden = n
 	}
+	if page := t.coveredPage(n); page != nil && page.screen.focus == o {
+		page.screen.focus = n
+	}
 	if t.focusVisibleOn == o {
 		t.focusVisibleOn = n
 		t.setState(n, stateFocusVisible, true)

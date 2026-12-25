@@ -512,6 +512,7 @@ func (t *Tree) navigate(n *node, top *node) {
 		}
 	}
 	pushed = pushed && !last.screen.popped && !last.deleted
+	t.turnPageFocus(last, top, pushed)
 	page := top
 	if !pushed {
 		page = last

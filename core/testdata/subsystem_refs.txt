@@ -219,6 +219,7 @@ Tree.keepView nodeExtra.web
 Tree.keepView textNode.attachments
 Tree.makeCommanded Tree
 Tree.makeCommanded Tree.commands
+Tree.makeCommanded Tree.coveredPage
 Tree.makeCommanded Tree.focus
 Tree.makeCommanded Tree.nodes
 Tree.makeCommanded Tree.remounting
@@ -228,7 +229,9 @@ Tree.makeCommanded node.created
 Tree.makeCommanded node.deleted
 Tree.makeCommanded node.hidden
 Tree.makeCommanded nodeExtra.input
+Tree.makeCommanded nodeExtra.screen
 Tree.makeCommanded nodeExtra.scroll
+Tree.makeCommanded screenNode.focus
 Tree.makeCommanded scrollNode.deferredOffset
 Tree.makeCommanded scrollNode.deferredScroll
 Tree.makeCommanded scrollNode.deferredScrollAnim

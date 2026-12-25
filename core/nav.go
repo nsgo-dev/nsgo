@@ -33,6 +33,9 @@ type screenNode struct {
 	gesturePopped     bool
 	transitionRequest uint32
 
+	// focus is what had the keyboard focus as another page covered this one (turnPageFocus), or what the app asked to focus here since.
+	focus *node
+
 	// native is set where the platform draws the header.
 	native                      bool
 	title                       string

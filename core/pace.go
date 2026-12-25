@@ -792,6 +792,13 @@ func (t *Tree) makeCommanded() {
 			if n == nil || n.deleted || t.detached(n) && (!n.created || commandNeedsPlacement(it.Kind)) {
 				continue
 			}
+			if it.Kind == driver.ItemFocus {
+				if page := t.coveredPage(n); page != nil {
+					// As in a press that pushes a page and closes the menu it came from: the trigger has the focus once the page is back.
+					page.screen.focus = n
+					continue
+				}
+			}
 			switch it.Kind {
 			case driver.ItemFocus, driver.ItemBlur, driver.ItemAccessibilityFocus:
 				if deferOverlayFocus(n, it) {

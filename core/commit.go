@@ -139,16 +139,24 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 	t.emitKeyEdgeScrolls()
 	// The user's input let its owner move the focus until what it caused was committed.
 	t.activated = nil
-	if t.blurredHidden != nil && (t.focus != t.blurredHidden || !t.blurredHidden.hidden || t.blurredHidden.deleted) {
+	if n := t.blurredHidden; n != nil && (t.focus != n || n.deleted || !n.hidden && t.coveredPage(n) == nil) {
 		t.blurredHidden = nil
 	}
-	// Resign the old editor before the platform hides it or focuses its replacement.
-	// Keep focus state native-reported, and target only the editor that stopped showing.
+	// Resign the old editor before the platform hides it or focuses its replacement, and any view on a page another covers.
+	// Keep focus state native-reported, and target only the view that stopped showing.
 	if !t.remounting {
-		if n := t.focus; n != nil && n.input != nil && n.created && !n.deleted && !t.detached(n) && n.hidden && t.blurredHidden != n {
-			t.blurredHidden = n
-			t.items = slices.Insert(t.items, 0, driver.MountItem{Kind: driver.ItemBlur, ID: n.id})
+		if n := t.focus; n != nil && t.blurredHidden != n && n.created && !n.deleted && !t.detached(n) {
+			page := t.coveredPage(n)
+			if page != nil && (page.screen.focus == nil || page.screen.focus.deleted) {
+				// The platform gave it the focus late, as from a modal that closed after the push.
+				page.screen.focus = n
+			}
+			if page != nil || n.input != nil && n.hidden {
+				t.blurredHidden = n
+				t.items = slices.Insert(t.items, 0, driver.MountItem{Kind: driver.ItemBlur, ID: n.id})
+			}
 		}
+		t.settlePageFocus()
 	}
 	t.emitOrientation()
 	t.lap(phaseCommands)

@@ -27,6 +27,8 @@ return nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, dep
 
 在 iOS 和 Android 上，标题栏、返回按钮和转场由系统绘制；其他平台由 `ui` 绘制。
 
+键盘焦点跟随页面移动。当下层页面持有焦点时，推入的新页面会接过焦点：优先聚焦带 `AutoFocus` 的输入框，在桌面端则聚焦第一个可用控件。弹出返回时，焦点会回到原先持有它的视图（例如打开该页面的按钮）。在未接硬件键盘的触屏设备上，返回时不会重新聚焦文本框，以免弹出软键盘。
+
 - 页面自己的 `Header` 替换标题，比如放一个搜索框。
 - `HeaderLargeTitle` 显示大标题，页面滚动时收起。
 - `HeaderTitleStyle` 设置标题字体。

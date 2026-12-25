@@ -29,6 +29,8 @@ On iOS and Android, the system draws the header and its back button. Elsewhere `
 
 Set `Animation: core.ScreenShared` on the page you push to fade it in and move matching views between pages. Give a thumbnail and its detail view the same `core.View.MatchID`, unique within each page. The same pair moves back on pop, and a view scrolled out of its scroll view pairs with nothing. Each stack matches its own content, excluding overlays and nested stacks. A page's `TransitionShader` takes precedence. `Animation: core.ScreenFade` fades the page without moving matched views. On a push, both fade in over the page underneath, which stays until they end, and the views flying from it hide. `core.ScreenNone` moves nothing, and reduced motion turns every page transition off.
 
+The keyboard focus follows the pages. A page pushed while the page below has the focus takes it: a field with `AutoFocus`, or on desktops the first enabled control. A pop gives the focus back to what had it, such as the button that opened the page. On a touch screen without a keyboard, no text field gets it back, so the software keyboard stays closed.
+
 `OnTransitionStart`, `OnTransitionEnd` and `OnGestureCancel` take a `core.ScreenTransitionEvent`. Its `Closing` field is true when the page leaves. A cancelled back gesture sends `OnGestureCancel` in place of `OnTransitionEnd`. A change without animation reports start and end together.
 
 - A page's own `Header` replaces the title, such as with a custom bar.
