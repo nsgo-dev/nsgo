@@ -19,7 +19,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 
 - `cx.TakePhoto` 打开相机；`cx.Env().CanTakePhoto` 说明是否有相机。
 - `cx.ScanCode` 扫描二维码或条形码；请把扫到的文字当作不可信输入。需要 `NSCameraUsageDescription` 和 Android 的 `CAMERA` 权限。
-- `cx.PickFiles` 选择文件，`cx.PickDirectories` 选择文件夹，`cx.SaveFile` 显示保存对话框。`SaveOptions.Accept` 可以在写入前拒绝某个位置。
+- `cx.PickFiles` 选择文件，`cx.PickDirectories` 选择文件夹，`cx.SaveFile` 显示保存对话框。`SaveOptions.Accept` 可以在写入前拒绝某个位置；`SaveOptions.Types` 和 `TypesName` 在 Windows 和 Linux 上设置保存对话框的文件类型筛选菜单（`Types` 为空时默认取 `Name` 的扩展名），在 macOS 上将 `Types` 中的具体 `UTType` 与 `Name` 的扩展名一同加入 `NSSavePanel` 允许的内容类型（仍允许其他文件类型，忽略 `TypesName`），在 iOS、Android 和 Web 上忽略这两个字段。
 - `cx.ChooseSaveDestination` 像 `cx.SaveFile` 一样显示保存对话框，但不写入文件，只回答用户选择的路径，适用于自行写入文件的应用（例如显示进度的下载）；macOS、Windows 和 Linux 会给出路径，其它平台返回不可用错误。
 - `PickDirectoriesOptions.Persist` 在多次启动之间保留文件夹的访问权限：保存它的 `Token`，之后用 `cx.OpenDirectory` 重新打开。
 - `PickDirectoriesOptions.Write` 让应用用 `Directory` 的 `Create`、`Mkdir`、`Rename` 和 `Remove` 写入文件夹，在文件夹没有 `Path` 的 Android 上也可以用；在 Android 上要在应用的 goroutine 之外调用，并且只能在同一文件夹内重命名。没有 `Write` 时它们返回 `fs.ErrPermission`，Web 不能写入文件夹。
@@ -137,10 +137,12 @@ go func() {
 | macOS | 登录钥匙串中的通用密码：`kSecAttrService` 为服务，`kSecAttrAccount` 为账户 |
 | iOS、tvOS、watchOS | 钥匙串中的通用密码，方式相同 |
 | Windows | 凭据管理器中目标为 `service/account` 的普通凭据，最多 2560 字节 |
-| Linux | Secret Service（GNOME Keyring、KWallet）中带 `service` 和 `account` 属性的条目；会话中没有运行 Secret Service 或没有默认密钥环时不可用 |
+| Linux | 在 Flatpak 或 Snap 沙盒内（或会话没有可用 Secret Service 密钥环时），通过 `org.freedesktop.portal.Secret` 派生应用密钥并以 AES-256-GCM 加密保存在应用配置目录中；在有密钥环的非沙盒会话中，为 Secret Service（GNOME Keyring、KDE KWallet、KeePassXC、oo7）中带 `service` 和 `account` 属性的条目 |
 | Android | 用 Android Keystore 中的 AES 密钥加密，保存在应用的私有文件中，不进入备份；读取时也会回退读取 `expo-secure-store` 加密保存在 `SecureStore` `SharedPreferences` 中的值 |
 | 微信小程序 | 平台加密存储（`wx.setStorage` / `wx.getStorage` 的 `encrypt: true`，需基础库 2.21.3+）；旧版基础库不可用 |
 | Web、其他小程序 | 不可用（`core.ErrSecretsUnavailable`）：浏览器没有受操作系统保护的客户端机密存储（Web 会话应保存在服务端下发的 `HttpOnly` Cookie 中），QQ、支付宝和抖音小程序也没有加密存储 |
+
+`secrets.Backend()` 返回 `core.SecretBackend`（`Kind`、`Name`、`Detail`、`Available`），在不读取机密或弹窗提示用户的前提下说明当前使用的平台安全存储后端。
 
 从其他框架迁移？设置 `Service`，在 Apple 平台上还有 `AccessGroup`，就能读取它写入的条目：
 
@@ -151,4 +153,4 @@ s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
 err := s.Set("refresh-token", token)
 ```
 
-测试把机密保存在内存中，即 `app.Secrets`。
+测试把机密保存在内存中，即 `app.Secrets`。要测试应用在缺少安全存储时的表现，可调用 `app.Secrets.Fail(core.ErrSecretsUnavailable)`；调用 `Fail(nil)` 恢复存储。

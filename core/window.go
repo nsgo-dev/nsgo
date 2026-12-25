@@ -115,10 +115,14 @@ type PanelOptions struct {
 	NoActivate bool
 	// NoAnimation turns off the platform's show and hide transition for the panel (NSWindowAnimationBehaviorNone on macOS, DWM transitions disabled on Windows), so an overlay appears and disappears on the first frame without fading.
 	NoAnimation bool
-	// Floating opens a free-positioned, always-on-top panel movable with SetFrame
-	// and WindowDrag. On Wayland it uses zwlr_layer_shell_v1 with top-left
-	// anchors and dynamic margins. If unavailable, the panel stays hidden and
-	// reports OnPlacementError. Dock.Edge takes precedence over Floating.
+	// Floating opens a free-positioned, always-on-top panel movable with
+	// SetFrame and WindowDrag across macOS, Windows and Linux, keeping any
+	// user-dragged position across Hide and Show until ShowAt, MoveTo or a
+	// tray click anchors it elsewhere. On X11 an unmanaged NoActivate floating
+	// panel moves directly without a window manager; on Wayland it uses
+	// zwlr_layer_shell_v1 with top-left anchors and dynamic margins (reporting
+	// OnPlacementError and staying hidden when unavailable). Dock.Edge takes
+	// precedence over Floating.
 	Floating bool
 	// Dock keeps the panel at a screen edge through Show, Focus, Toggle and content resizing. A docked panel cannot use ShowAt or MoveTo. Wayland needs gtk4-layer-shell and a supporting compositor; an unavailable dock is reported to Window.OnPlacementError and stays hidden.
 	Dock PanelDock

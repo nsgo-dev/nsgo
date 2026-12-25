@@ -1666,19 +1666,21 @@ func TestFileSaveRecordsRequestBytes(t *testing.T) {
 	data := []byte("original")
 	app := Start(t, func(cx *core.Scope) core.Node {
 		return core.View{TestID: "save", Style: core.Style{Height: core.Pt(20)}, OnPress: func(core.PressEvent) {
-			cx.SaveFile(core.SaveOptions{Name: "report.txt", Data: data}, nil)
+			cx.SaveFile(core.SaveOptions{Name: "report.txt", Data: data, Types: []string{"txt", ".md"}, TypesName: "Notes"}, nil)
 		}}
 	})
 	path := filepath.Join(t.TempDir(), "report.txt")
 	app.SaveFile = func(r FileSave) string {
-		if r.Name != "report.txt" || r.MIME != "text/plain" || string(r.Data) != "original" {
+		if r.Name != "report.txt" || r.MIME != "text/plain" || string(r.Data) != "original" ||
+			r.TypesName != "Notes" || !slices.Equal(r.Types, []string{".txt", ".md"}) {
 			t.Fatalf("save request = %+v", r)
 		}
 		return path
 	}
 	app.Press("id:save")
 	copy(data, "modified")
-	if len(app.Saves) != 1 || string(app.Saves[0].Data) != "original" {
+	if len(app.Saves) != 1 || string(app.Saves[0].Data) != "original" ||
+		app.Saves[0].TypesName != "Notes" || !slices.Equal(app.Saves[0].Types, []string{".txt", ".md"}) {
 		t.Fatalf("recorded saves = %+v", app.Saves)
 	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "original" {

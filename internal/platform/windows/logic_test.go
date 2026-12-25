@@ -2798,6 +2798,16 @@ func TestWindowDragAtBacktracksPastNonHittingSiblings(t *testing.T) {
 	if w.windowDragAt(driver.Point{X: 400, Y: 20}) {
 		t.Fatal("windowDragAt(transformed pressable child over title bar) = true, want false")
 	}
+
+	// Only floating panels allow WindowDrag; non-floating and docked panels stay anchored.
+	panel := &window{kind: driver.SurfacePanel, root: 1, views: []*view{nil, root, titleBar, controls, button, title}}
+	if panel.windowDragAt(driver.Point{X: 180, Y: 20}) {
+		t.Fatal("windowDragAt(non-floating panel) = true, want false")
+	}
+	panel.floating = true
+	if !panel.windowDragAt(driver.Point{X: 180, Y: 20}) {
+		t.Fatal("windowDragAt(floating panel) = false, want true")
+	}
 }
 
 // TestScrollByCarriesAGlide inserts rows above a view a finger let go,

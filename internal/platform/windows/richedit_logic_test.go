@@ -130,7 +130,7 @@ func TestRichEditPropertyBitsAndStyles(t *testing.T) {
 	if bits&txtBitD2DDWrite == 0 {
 		t.Error("expected TXTBIT_D2DDWRITE")
 	}
-	if bits&(txtBitMultiline|txtBitWordWrap|txtBitReadOnly|txtBitUsePassword|txtBitRichText) != 0 {
+	if bits&(txtBitMultiline|txtBitWordWrap|txtBitReadOnly|txtBitUsePassword|txtBitRichText|txtBitAllowBeep) != 0 {
 		t.Errorf("unexpected bits on default single-line input: %#x", bits)
 	}
 	es, _ := richEditEditStyle(base)
@@ -554,6 +554,24 @@ func TestSplitRichEditTypedRuns(t *testing.T) {
 			if got[i] != tc.want[i] {
 				t.Fatalf("splitRichEditTypedRuns(%q)[%d] = %+v, want %+v", tc.in, i, got[i], tc.want[i])
 			}
+		}
+	}
+}
+
+func TestRichEditDisablesSystemBeep(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cfg  driver.InputConfig
+	}{
+		{"single-line", driver.InputConfig{}},
+		{"multiline", driver.InputConfig{Multiline: true}},
+		{"masked", driver.InputConfig{Masked: true}},
+		{"readonly", driver.InputConfig{Readonly: true}},
+		{"disabled", driver.InputConfig{Disabled: true}},
+		{"hide-caret", driver.InputConfig{HideCaret: true}},
+	} {
+		if bits := richEditPropertyBits(tc.cfg); bits&txtBitAllowBeep != 0 {
+			t.Errorf("%s: richEditPropertyBits(%+v) = %#x, want TXTBIT_ALLOWBEEP (%#x) clear", tc.name, tc.cfg, bits, txtBitAllowBeep)
 		}
 	}
 }

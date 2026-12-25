@@ -511,6 +511,9 @@ func (s *surface) takePress(event objc.ID) bool {
 // WindowDrag decides; an input, a scroll view or a view with press or
 // gesture handlers nearer than it keeps the press.
 func (s *surface) dragWindow(event objc.ID) bool {
+	if s.kind == driver.SurfacePanel && !s.floating {
+		return false
+	}
 	loc := eventLocation(event)
 	up := s.native.Send(selSuperview)
 	if up == 0 {
@@ -520,8 +523,8 @@ func (s *surface) dragWindow(event objc.ID) bool {
 	if !dragsWindow(hit, up) {
 		return false
 	}
-	// A transparent window has no title bar whose double-click zooms or minimizes it, as a desktop pet's must not: it drags as for one click.
-	if objc.Send[int](event, sel("clickCount")) == 2 && !s.transparent {
+	// A transparent window or a panel has no title bar whose double-click zooms or minimizes it, as a desktop pet's must not: it drags as for one click.
+	if objc.Send[int](event, sel("clickCount")) == 2 && s.kind == driver.SurfaceWindow && !s.transparent {
 		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
 		switch apple.GoString(defaults.Send(sel("stringForKey:"), apple.NSString("AppleActionOnDoubleClick"))) {
 		case "Minimize":
@@ -531,6 +534,10 @@ func (s *surface) dragWindow(event objc.ID) bool {
 			s.window.Send(sel("zoom:"), objc.ID(0))
 		}
 		return true
+	}
+	if s.kind == driver.SurfacePanel {
+		s.panelFramed = true
+		s.anchor, s.placement = 0, driver.WindowPlaceDefault
 	}
 	s.window.Send(sel("performWindowDragWithEvent:"), event)
 	return true

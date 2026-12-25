@@ -88,6 +88,9 @@ func (w *window) setFloatingMargins(x, y int32) {
 	api := loadLayerShell().api
 	api.setMargin(w.win, 0, x)
 	api.setMargin(w.win, 2, y)
+	if w.visible && w.engine != nil {
+		w.updateEnvironment()
+	}
 }
 
 func (w *window) dragFloating(dx, dy float64) {

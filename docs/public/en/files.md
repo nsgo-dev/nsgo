@@ -19,7 +19,7 @@ cx.PickImages(core.PickOptions{Limit: 1, MaxDimension: 2048}, func(files []core.
 
 - `cx.TakePhoto` opens the camera; `cx.Env().CanTakePhoto` says whether there is one.
 - `cx.ScanCode` scans a QR code or barcode; treat its text as untrusted. It needs `NSCameraUsageDescription` and Android's `CAMERA` permission.
-- `cx.PickFiles` picks files, `cx.PickDirectories` picks folders, and `cx.SaveFile` shows a save dialog. `SaveOptions.Accept` can refuse a destination before writing.
+- `cx.PickFiles` picks files, `cx.PickDirectories` picks folders, and `cx.SaveFile` shows a save dialog. `SaveOptions.Accept` can refuse a destination before writing, and `SaveOptions.Types` and `TypesName` set the save dialog's file-type filter menu on Windows and Linux (defaulting to `Name`'s extension when `Types` is empty); macOS adds concrete `UTType`s from `Types` to `NSSavePanel`'s allowed content types alongside `Name`'s extension (with other file types allowed, ignoring `TypesName`), while iOS, Android and the web ignore both.
 - `cx.ChooseSaveDestination` shows the save dialog as `cx.SaveFile` does but answers the chosen path without writing, for an app that writes the file itself, such as a download; macOS, Windows and Linux answer one, and elsewhere it answers an unavailable error.
 - `PickDirectoriesOptions.Persist` keeps access to a folder across launches: save its `Token`, then reopen it with `cx.OpenDirectory`.
 - `PickDirectoriesOptions.Write` lets the app write into the folder with the `Directory`'s `Create`, `Mkdir`, `Rename` and `Remove`, which work on Android too, where the folder has no `Path`; there, call them off the app's goroutine and rename only within one folder. Without `Write` they fail with `fs.ErrPermission`, and the web cannot write into a folder.
@@ -157,10 +157,12 @@ go func() {
 | macOS | A generic password of the login keychain: `kSecAttrService` is the service, `kSecAttrAccount` the account; setting `AccessGroup` moves the item to the data protection keychain |
 | iOS, tvOS, watchOS | A generic password of the data protection keychain under an explicit `kSecAttrAccessGroup` (`<TEAM>.<bundle id>` on devices, `<bundle id>` on simulators, unless `AccessGroup` is set) |
 | Windows | A generic credential of the Credential Manager whose target is `service/account`, at most 2560 bytes |
-| Linux | An item of the Secret Service (GNOME Keyring, KWallet) with `service` and `account` attributes; unavailable where the session runs none or it has no default keyring |
+| Linux | Inside Flatpak or Snap sandboxes (or when no Secret Service keyring is available), an AES-256-GCM encrypted file in the app's config directory keyed via `org.freedesktop.portal.Secret`; in unsandboxed sessions with a keyring, an item of the Secret Service (GNOME Keyring, KDE KWallet, KeePassXC, oo7) with `service` and `account` attributes |
 | Android | Encrypted with an AES key of the Android Keystore, in the app's private files, outside backups; reads also fall back to values `expo-secure-store` encrypted into its `SecureStore` `SharedPreferences` |
 | WeChat mini programs | Platform-encrypted storage (`wx.setStorage` / `wx.getStorage` with `encrypt: true`, base library 2.21.3+); unavailable on older base libraries |
 | Web, other mini programs | Unavailable (`core.ErrSecretsUnavailable`): browsers have no OS-protected client secret store (keep web sessions in server-set `HttpOnly` cookies), and QQ, Alipay and Douyin mini programs lack encrypted storage |
+
+`secrets.Backend()` returns a `core.SecretBackend` (`Kind`, `Name`, `Detail`, `Available`) identifying which platform store backs `secrets` without reading any secret or prompting the user.
 
 Moving from another framework? Set `Service`, and on Apple `AccessGroup`, to read the items it wrote:
 

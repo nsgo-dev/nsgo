@@ -316,7 +316,8 @@ type surface struct {
 	align             driver.WindowAlign
 	hideOnBlur        bool
 	noActivate        bool
-	panelFramed       bool    // panel placed by PanelOptions.Frame or SetWindowFrame(Move: true)
+	floating          bool
+	panelFramed       bool    // panel placed by PanelOptions.Frame, SetWindowFrame(Move: true) or user drag
 	outsideClicks     objc.ID // global monitor of a HideOnBlur panel (watchOutsideClicks)
 	dock              driver.PanelDock
 	panelMotion       driver.PanelFrameMotion

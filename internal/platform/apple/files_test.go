@@ -42,4 +42,16 @@ func TestContentTypesNameTheSystemsTypes(t *testing.T) {
 	if SaveType("Makefile") != 0 {
 		t.Error("a name without an extension has a type")
 	}
+	if got := identifiers(SaveTypes(driver.SaveRequest{Name: "photo.jpg", Types: []string{".jpg", "image/png", "image/*"}})); !slices.Equal(got, []string{"public.jpeg", "public.png"}) {
+		t.Errorf("SaveTypes(photo.jpg, jpg/png) = %v", got)
+	}
+	if got := identifiers(SaveTypes(driver.SaveRequest{Name: "Untitled", Types: []string{"application/pdf"}})); !slices.Equal(got, []string{"com.adobe.pdf"}) {
+		t.Errorf("SaveTypes(Untitled, pdf) = %v", got)
+	}
+	if got := identifiers(SaveTypes(driver.SaveRequest{Name: "theme.crychic_theme.yaml", Types: []string{".crychic_theme.yaml", ".yaml"}})); len(got) != 1 {
+		t.Errorf("SaveTypes(compound yaml) = %v", got)
+	}
+	if SaveTypes(driver.SaveRequest{Name: "Makefile", Types: []string{"image/*"}}) != 0 {
+		t.Error("SaveTypes returned types for extensionless name and wildcard family")
+	}
 }

@@ -1396,6 +1396,9 @@ func (w *window) beginWindowResize(button uint32, device uintptr, at driver.Poin
 
 // beginWindowDrag takes a press of button that is in a window drag region and not on a nearer control: the second press of a double click does what the desktop's title bars do, and another press of the first button moves the window once it is dragged.
 func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point) bool {
+	if w.kind == driver.SurfacePanel && !w.floating {
+		return false
+	}
 	root := w.view(w.root)
 	if root == nil || button != 1 {
 		return false
@@ -1425,6 +1428,10 @@ func (w *window) beginWindowDrag(button uint32, device uintptr, at driver.Point)
 func (w *window) moveWindow() {
 	m := w.windowMove
 	w.windowMove = nil
+	if w.kind == driver.SurfacePanel && w.floating {
+		w.panelFramed = false
+		w.panelSide = driver.WindowPlaceDefault
+	}
 	if surface := gtkNativeGetSurface(gtkWidgetGetNative(w.surface)); surface != 0 {
 		gdkToplevelBeginMove(surface, m.device, 1, float64(m.at.X), float64(m.at.Y), 0)
 	}

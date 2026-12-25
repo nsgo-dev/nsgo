@@ -491,6 +491,7 @@ type window struct {
 	blurTray     uint32
 	anchorBounds driver.Bounds
 	placement    driver.WindowPlacement
+	floating     bool
 	panelFramed  bool
 	align        driver.WindowAlign
 	// level is where the window stacks among the others (setLevel). A panel
@@ -1372,6 +1373,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	child.opts, child.hostWindow, child.kind, child.hideOnBlur, child.noActivate = opts, w, cfg.Kind, cfg.HideOnBlur, cfg.NoActivate
 	child.dock = cfg.Dock
+	child.floating = cfg.Floating && cfg.Dock.Edge == driver.WindowPlaceDefault
 	child.visible = !opts.Hidden
 	child.trayID = cfg.Tray
 	child.chrome.constraints = opts.Constraints
@@ -4202,6 +4204,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.onDestroy(hwnd)
 		return 0
 	case wmMove:
+		if w.kind == driver.SurfacePanel && w.floating && w.sizeMoving {
+			w.panelFramed = true
+			w.anchor, w.placement = 0, driver.WindowPlaceDefault
+		}
 		if wh := webViews.Load(); wh != nil {
 			wh.moved(w)
 		}

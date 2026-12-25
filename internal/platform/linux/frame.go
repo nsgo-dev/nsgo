@@ -73,6 +73,9 @@ func (w *window) canPlace() bool {
 
 // framePosition reads the window's visual top left in the same logical screen points as Env.Displays. XTranslateCoordinates accounts for reparenting by a window manager. Server decorations extend beyond the client, while GTK's invisible CSD shadows are inside it and do not belong to the visible frame.
 func (w *window) framePosition() (driver.Point, bool) {
+	if w.floatingLayer && (w.visible || w.panelFramed) {
+		return driver.Point{X: driver.Points(w.floatGeometry.X + w.floatX), Y: driver.Points(w.floatGeometry.Y + w.floatY)}, true
+	}
 	if !w.canPlace() {
 		return driver.Point{}, false
 	}

@@ -1154,8 +1154,12 @@ type SaveOptions struct {
 	Name string
 	// MIME is its media type; Name's extension says when empty.
 	MIME string
-	// Types and TypesName set the save dialog's file-type filter on desktops;
-	// empty derives a filter from Name's extension when it has one.
+	// Types and TypesName set the save dialog's file-type filter on Windows
+	// and Linux (defaulting to Name's extension when Types is empty). macOS
+	// adds concrete UTTypes from Types to NSSavePanel's allowed content types
+	// alongside Name's extension (with other file types allowed) and shows no
+	// filter menu, so TypesName is ignored there; iOS, Android and the web
+	// ignore both.
 	Types     []string
 	TypesName string
 	// Start is the absolute path of an existing folder to open in the save

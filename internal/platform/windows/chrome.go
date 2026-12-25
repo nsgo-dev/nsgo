@@ -1128,6 +1128,9 @@ func (p *painter) drawCaptionButtons(width int32) {
 // window, as core.Tree.WindowDragAt decides: the nearest view around it
 // that sets WindowDrag, unless a view nearer than it takes presses.
 func (w *window) windowDragAt(p driver.Point) bool {
+	if w.kind == driver.SurfacePanel && !w.floating {
+		return false
+	}
 	root := w.view(w.root)
 	if root == nil {
 		return false

@@ -69,12 +69,14 @@ func directoryPick(r driver.DirectoriesRequest) DirectoryPick {
 // FileSave records the app's suggested file name and what it wants to
 // save, from the file at Path when given or from Data.
 type FileSave struct {
-	Photo bool
-	Name  string
-	MIME  string
-	Start string
-	Path  string
-	Data  []byte
+	Photo     bool
+	Name      string
+	MIME      string
+	Types     []string
+	TypesName string
+	Start     string
+	Path      string
+	Data      []byte
 	// Preflight asks the platform to confirm the destination before writing.
 	Preflight bool
 	// ChooseOnly asks for the destination without writing to it.
@@ -82,5 +84,8 @@ type FileSave struct {
 }
 
 func fileSave(r driver.SaveRequest) FileSave {
-	return FileSave{Photo: r.Photo, Name: r.Name, MIME: r.MIME, Start: r.Start, Path: r.Path, Data: slices.Clone(r.Data), Preflight: r.Preflight, ChooseOnly: r.ChooseOnly}
+	return FileSave{
+		Photo: r.Photo, Name: r.Name, MIME: r.MIME, Types: slices.Clone(r.Types), TypesName: r.TypesName,
+		Start: r.Start, Path: r.Path, Data: slices.Clone(r.Data), Preflight: r.Preflight, ChooseOnly: r.ChooseOnly,
+	}
 }
