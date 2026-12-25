@@ -413,7 +413,8 @@ func TestScrollContentLayerInteractionAndMutationsNative(t *testing.T) {
 	mutated = slices.Delete(mutated, 2, 3) // remove id=1
 	mutated[1], mutated[2] = mutated[2], mutated[1]
 	setRows(mutated)
-	waitForTitle(t, w, title+"|20|20|40")
+	// The rows above are 24pt taller, so row 19 moves under the still pointer: its hover also says the mutation has arrived, which the title before it, |20|20|40, cannot.
+	waitForTitle(t, w, title+"|20|19|40")
 	w.onLoop(t, func() {
 		w.scrollTo(sv, driver.Point{Y: 0})
 	})
