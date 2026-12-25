@@ -98,9 +98,9 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 			}
 			c.OnChange(out)
 		},
-		Offset: 4, Margin: 8, Label: c.Label, TestID: c.TestID, Style: core.Style{Position: core.Relative, AlignItems: core.AlignCenter}.Merge(c.Style),
+		Offset: 4, Margin: 8, Label: c.Label, TestID: c.TestID, Style: core.Style{Position: core.Relative, AlignItems: core.AlignCenter, Disabled: disabledFade()}.Merge(c.Style),
 		Field: func(in core.Input) core.Node {
-			in.Style = in.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: 10, Right: 28}})
+			in.Style = in.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: 10, Right: 28}, Disabled: disabledFill()})
 			return Input(in)
 		},
 		TriggerButton: core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2), Color: core.ColorTextMuted}},

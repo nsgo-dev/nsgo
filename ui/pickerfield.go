@@ -8,20 +8,41 @@ import (
 
 // pickerStyle splits a picker's Style as an Input takes its own: the
 // height, padding and type are the field's, merged over its look, and the
-// rest lays out the view around it, 200 pt wide unless it says otherwise.
+// rest lays out the view around it, 200 pt wide unless it says otherwise, which fades with all it holds while disabled unless s has a Disabled style.
 func pickerStyle(s core.Style) (root, field core.Style) {
 	field = core.Style{Height: s.Height, MinHeight: s.MinHeight, MaxHeight: s.MaxHeight, Padding: s.Padding, FontSize: s.FontSize, LineHeight: s.LineHeight}
 	s.Padding, s.FontSize, s.LineHeight = core.Edges{}, 0, 0
-	return core.Style{Width: core.Pt(200), AlignSelf: core.AlignStart}.Merge(s), field
+	return core.Style{Width: core.Pt(200), AlignSelf: core.AlignStart, Disabled: disabledFade()}.Merge(s), field
 }
 
 // invalidRim is a field's rim while its Invalid holds, over the pointer's and the focus's.
 func invalidRim() *core.Style { return &core.Style{BorderColor: core.ColorDanger} }
 
+// disabledOpacity fades a field that takes no input, and what lies over it.
+const disabledOpacity = 0.5
+
+// disabledFade is the fade alone, for a view around a field and what lies over it: the field in it takes disabledFill, so that nothing fades twice.
+func disabledFade() *core.Style { return &core.Style{Opacity: core.Alpha(disabledOpacity)} }
+
+// disabledFill is a disabled field's plain fill and rim.
+func disabledFill() *core.Style {
+	return &core.Style{Background: ColorInset, BorderColor: core.ColorBorder}
+}
+
+// disabledField is a field's look while its Disabled holds: faded, in a plain fill and rim. A fill own, the app's style, sets stays, so a Transparent one keeps the field without its box.
+func disabledField(own core.Style) *core.Style {
+	s := disabledFill()
+	s.Opacity = core.Alpha(disabledOpacity)
+	if own.Background != 0 {
+		s.Background = 0
+	}
+	return s
+}
+
 // pickerField is the look of what opens a list or a calendar: a field as
 // tall as an Input with text, an optional leading part, and a mark at its end, with
 // own, the field's part of the picker's Style (pickerStyle), over it. Its
-// rim takes the accent while open says so, and the danger color while the control it is in is invalid.
+// rim takes the accent while open says so, and the danger color while the control it is in is invalid, and it takes a plain fill while that is disabled, faded by the view around it.
 func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark func() *core.SVG, open func() bool) core.Node {
 	children := []core.Node{}
 	if leading != nil {
@@ -33,7 +54,7 @@ func pickerField(cx *core.Scope, own core.Style, leading, text core.Node, mark f
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(fieldHeight(cx)),
 		Padding: core.Edges{Left: 10, Right: 8}, CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1,
 		Background: core.ColorSurface,
-		GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}, AriaInvalid: invalidRim()},
+		GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}, AriaInvalid: invalidRim(), Disabled: disabledFill()},
 		Transition: quick}.Merge(own),
 		StyleFunc: func() core.Style {
 			if open() {

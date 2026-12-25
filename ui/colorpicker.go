@@ -75,7 +75,8 @@ func (p ColorPicker) Render(cx *core.Scope) core.Node {
 			CheckerboardColor: colorCheckers, CheckerboardSize: colorChecks})
 	}
 	number := func(in base.NumberInput) core.Node {
-		return NumberInput{HideSteppers: true, Style: colorShare(1)}.look(cx, in)
+		// The picker fades as a whole while disabled, and a fade of the field's own would show it at half of that.
+		return NumberInput{HideSteppers: true, Style: colorShare(1).Merge(core.Style{Disabled: &core.Style{}})}.look(cx, in)
 	}
 	last := []core.Node{colorHexField(cx)}
 	if !p.NoAlpha {

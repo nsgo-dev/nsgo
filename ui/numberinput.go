@@ -148,7 +148,7 @@ func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput 
 		BorderColor: ColorFieldBorder, Background: ColorField,
 		Hover: &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
 		Focus: &core.Style{BorderColor: core.ColorAccent}, AriaInvalid: invalidRim(),
-		Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: ColorInset, BorderColor: core.ColorBorder}}.Merge(n.Style)
+		Disabled: disabledField(n.Style)}.Merge(n.Style)
 	if n.Leading != nil || n.LeadingText != "" {
 		in.Scrub = n.handle(cx)
 		if n.TestID != "" {

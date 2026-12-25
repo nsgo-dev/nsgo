@@ -131,7 +131,7 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 			BorderColor: ColorFieldBorder, Background: ColorField, Color: core.ColorText,
 			Hover:    &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
 			Focus:    &core.Style{BorderColor: core.ColorAccent},
-			Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: ColorInset, BorderColor: core.ColorBorder}}.Merge(in.Style),
+			Disabled: disabledField(in.Style)}.Merge(in.Style),
 		PartStates: func() core.PartStates { return core.PartStates{Focused: focused.Get()} },
 		Children:   []core.Node{core.Each(tags, func(s string) string { return s }, chip), field}}
 }
