@@ -234,6 +234,7 @@ func TestEmbeddedClickKeepsControlFocus(t *testing.T) {
 type modalFocus struct {
 	root                                           *core.Scope
 	open, nested, autoField, removed, hidden, stop *core.Signal[bool]
+	noAutoFocus                                    bool // the dialog opens with nothing focused
 }
 
 func (m *modalFocus) app(title string) func(*core.Scope) core.Node {
@@ -276,7 +277,7 @@ func (m *modalFocus) app(title string) func(*core.Scope) core.Node {
 			}},
 			core.Input{TestID: "field", Ref: &field, DefaultValue: "hello", Style: core.Style{Height: core.Pt(30)}, OnFocus: fieldFocus, OnBlur: fieldBlur},
 			core.Show{When: m.open.Get, Then: func(*core.Scope) core.Node {
-				return core.Modal{Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(200), Height: core.Pt(140)}, Children: []core.Node{
+				return core.Modal{NoAutoFocus: m.noAutoFocus, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(200), Height: core.Pt(140)}, Children: []core.Node{
 					stop("close", func() { m.open.Set(false) }),
 					stop("inner", func() { m.nested.Set(true) }),
 					core.Show{When: m.autoField.Get, Then: func(*core.Scope) core.Node {
@@ -294,10 +295,10 @@ func (m *modalFocus) app(title string) func(*core.Scope) core.Node {
 func (m *modalFocus) set(s *core.Signal[bool], on bool) { m.root.Post(func() { s.Set(on) }) }
 
 // startModalFocus opens the app and waits for it to show.
-func startModalFocus(t *testing.T, name string) (*window, *modalFocus, func(string)) {
+func startModalFocus(t *testing.T, name string, noAutoFocus bool) (*window, *modalFocus, func(string)) {
 	t.Helper()
 	title := "nsgo-modal-focus-" + name
-	m := &modalFocus{}
+	m := &modalFocus{noAutoFocus: noAutoFocus}
 	w := startTestWindow(t, m.app(title), Options{Title: title, Width: 240, Height: 240})
 	waitForTitle(t, w, title+"|none|0")
 	return w, m, func(want string) { t.Helper(); waitForTitle(t, w, title+"|"+want) }
@@ -390,18 +391,16 @@ func (w *window) waitForModals(t *testing.T, n int) {
 }
 
 func TestControlFocusReturnsAfterModal(t *testing.T) {
-	w, m, want := startModalFocus(t, "control")
+	w, m, want := startModalFocus(t, "control", false)
 	w.bound(t, "mod+b")
 	want("opener|0")
-	// Return presses the focused opener, whose dialog covers it.
+	// Return presses the focused opener, whose dialog covers it and focuses its own first stop.
 	w.pressReturn(t)
-	want("-opener|1")
-	if id, covered := w.focusedID(t), w.coveredIDs(t); id != "" || !slices.Equal(covered, []string{"opener"}) {
-		t.Fatalf("under the dialog the focus is on %q and %q are kept, want none and the opener", id, covered)
-	}
-	// Tab reaches the dialog's own stop, and Return on it closes the dialog.
-	w.onLoop(t, func() { w.tab(false) })
 	want("close|1")
+	if id, covered := w.focusedID(t), w.coveredIDs(t); id != "close" || !slices.Equal(covered, []string{"opener"}) {
+		t.Fatalf("under the dialog the focus is on %q and %q are kept, want the dialog's first stop and the opener", id, covered)
+	}
+	// Return on it closes the dialog.
 	w.pressReturn(t)
 	want("opener|1")
 	if id, covered := w.focusedID(t), w.coveredIDs(t); id != "opener" || len(covered) != 0 {
@@ -409,26 +408,24 @@ func TestControlFocusReturnsAfterModal(t *testing.T) {
 	}
 	// Return presses the opener again.
 	w.pressReturn(t)
-	want("-opener|2")
+	want("close|2")
 	m.set(m.open, false)
 	want("opener|2")
 }
 
 func TestFocusReturnsThroughNestedModals(t *testing.T) {
-	w, m, want := startModalFocus(t, "nested")
+	w, m, want := startModalFocus(t, "nested", false)
 	w.bound(t, "mod+b")
 	want("opener|0")
 	w.pressReturn(t)
-	want("-opener|1")
-	w.onLoop(t, func() { w.tab(false); w.tab(false) })
+	want("close|1")
+	w.onLoop(t, func() { w.tab(false) })
 	want("inner|1")
 	w.pressReturn(t)
-	want("-inner|1")
+	want("close2|1")
 	if covered := w.coveredIDs(t); !slices.Equal(covered, []string{"opener", "inner"}) {
 		t.Fatalf("under two dialogs %q are kept, want the opener and the inner stop", covered)
 	}
-	w.onLoop(t, func() { w.tab(false) })
-	want("close2|1")
 	w.pressReturn(t)
 	want("inner|1")
 	m.set(m.open, false)
@@ -439,7 +436,7 @@ func TestFocusReturnsThroughNestedModals(t *testing.T) {
 }
 
 func TestFocusReturnsPastAModalThatFocusesItsField(t *testing.T) {
-	w, m, want := startModalFocus(t, "autofocus")
+	w, m, want := startModalFocus(t, "autofocus", false)
 	w.bound(t, "mod+b")
 	want("opener|0")
 	m.root.Post(func() { m.autoField.Set(true); m.open.Set(true) })
@@ -452,43 +449,53 @@ func TestFocusReturnsPastAModalThatFocusesItsField(t *testing.T) {
 }
 
 func TestFieldFocusReturnsAfterModal(t *testing.T) {
-	w, m, want := startModalFocus(t, "field")
-	w.bound(t, "mod+f")
-	want("field|0")
-	m.set(m.open, true)
-	want("-field|0")
-	if id := w.focusedID(t); id != "" {
-		t.Fatalf("under the dialog the focus is on %q, want none: keys would reach the covered field", id)
-	}
-	m.set(m.open, false)
-	want("field|0")
-	if id := w.focusedID(t); id != "field" {
-		t.Fatalf("after the dialog the focus is on %q", id)
-	}
-	var focused bool
-	var s, e int
-	w.onLoop(t, func() {
-		if v := w.focusedEntry(); v != nil {
-			focused = true
-			s, e = w.selection(v)
-		}
-	})
-	if !focused {
-		t.Fatal("after the dialog focusedEntry is nil")
-	}
-	if s != 5 || e != 5 {
-		t.Fatalf("after the dialog selection = %d-%d, want 5-5", s, e)
+	for _, tc := range []struct {
+		name, title, focused string
+		noAutoFocus          bool
+	}{
+		{"field", "close|0", "close", false},
+		{"field-no-auto-focus", "-field|0", "", true}, // none: keys would reach the covered field
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, m, want := startModalFocus(t, tc.name, tc.noAutoFocus)
+			w.bound(t, "mod+f")
+			want("field|0")
+			m.set(m.open, true)
+			want(tc.title)
+			if id := w.focusedID(t); id != tc.focused {
+				t.Fatalf("under the dialog the focus is on %q, want %q", id, tc.focused)
+			}
+			m.set(m.open, false)
+			want("field|0")
+			if id := w.focusedID(t); id != "field" {
+				t.Fatalf("after the dialog the focus is on %q", id)
+			}
+			var focused bool
+			var s, e int
+			w.onLoop(t, func() {
+				if v := w.focusedEntry(); v != nil {
+					focused = true
+					s, e = w.selection(v)
+				}
+			})
+			if !focused {
+				t.Fatal("after the dialog focusedEntry is nil")
+			}
+			if s != 5 || e != 5 {
+				t.Fatalf("after the dialog selection = %d-%d, want 5-5", s, e)
+			}
+		})
 	}
 }
 
 func TestCoveredFocusIsForgottenWhenItGoes(t *testing.T) {
 	for _, gone := range []string{"removed", "hidden", "no stop"} {
 		t.Run(gone, func(t *testing.T) {
-			w, m, want := startModalFocus(t, strings.ReplaceAll(gone, " ", "-"))
+			w, m, want := startModalFocus(t, strings.ReplaceAll(gone, " ", "-"), false)
 			w.bound(t, "mod+b")
 			want("opener|0")
 			m.set(m.open, true)
-			want("-opener|0")
+			want("close|0")
 			m.root.Post(func() {
 				switch gone {
 				case "removed":
@@ -508,7 +515,7 @@ func TestCoveredFocusIsForgottenWhenItGoes(t *testing.T) {
 			}
 			m.root.Post(func() { m.open.Set(false); m.hidden.Set(false); m.stop.Set(true) })
 			w.waitForModals(t, 0)
-			want("-opener|0")
+			want("-close|0")
 			if id := w.focusedID(t); id != "" {
 				t.Fatalf("the %s opener's dialog gave the focus to %q", gone, id)
 			}
