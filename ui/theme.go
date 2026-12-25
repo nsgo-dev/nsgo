@@ -336,15 +336,39 @@ func Lerp(v core.AnimatedNode, from, to float64) core.AnimatedNode {
 	return core.Interpolate(v, core.Interpolation{Input: []float64{0, 1}, Output: []float64{from, to}})
 }
 
+const (
+	focusRingMinOffset = -4
+	focusRingMaxOffset = 4
+)
+
+var (
+	hoveredStyle = core.Style{Background: core.ColorText.Faded(0.05)}
+	focusRings   = func() [focusRingMaxOffset - focusRingMinOffset + 1]core.Style {
+		var rings [focusRingMaxOffset - focusRingMinOffset + 1]core.Style
+		for i := range rings {
+			rings[i] = core.Style{
+				OutlineWidth:  2,
+				OutlineColor:  core.ColorFocus,
+				OutlineOffset: core.Points(focusRingMinOffset + i),
+			}
+		}
+		return rings
+	}()
+)
+
 // Hovered is a pressable under the pointer: a whisper of the text color
-// over its surface, quieter than pressed and than selected.
+// over its surface, quieter than pressed and than selected. Treat the
+// returned style as read-only.
 func Hovered() *core.Style {
-	return &core.Style{Background: core.ColorText.Faded(0.05)}
+	return &hoveredStyle
 }
 
 // FocusRing is the keyboard focus, for a FocusVisible style: a 2-point ring of the
 // accent-derived focus color inside the view's edge (offset 2 puts it outside,
-// around a filled button).
+// around a filled button). Treat the returned style as read-only.
 func FocusRing(offset core.Points) *core.Style {
+	if i := int(offset); core.Points(i) == offset && i >= focusRingMinOffset && i <= focusRingMaxOffset {
+		return &focusRings[i-focusRingMinOffset]
+	}
 	return &core.Style{OutlineWidth: 2, OutlineColor: core.ColorFocus, OutlineOffset: offset}
 }

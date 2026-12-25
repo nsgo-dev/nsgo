@@ -107,9 +107,12 @@ func line(content string, s core.Style, lines int) core.Node {
 	return core.Text{Content: content, MaxLines: lines, Style: s}
 }
 
+var dimmedStyle = core.Style{Opacity: core.Alpha(0.45), Cursor: core.CursorDefault}
+
 // Dimmed is a disabled control: faded, with nothing under the pointer.
+// Treat the returned style as read-only.
 func Dimmed() *core.Style {
-	return &core.Style{Opacity: core.Alpha(0.45), Cursor: core.CursorDefault}
+	return &dimmedStyle
 }
 
 // scrim is the backdrop behind a dialog or a sheet.

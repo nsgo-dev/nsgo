@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -349,5 +350,59 @@ func TestFocusRingFollowsSystemAccent(t *testing.T) {
 	app.SetAccentColor(0)
 	if got, want := outline(), core.DefaultTheme().Dark.Focus; got != want {
 		t.Fatalf("after clearing the accent: outline = %#x, want default dark Focus %#x", got, want)
+	}
+}
+
+func TestFocusRingHoveredDimmed(t *testing.T) {
+	for offset := focusRingMinOffset; offset <= focusRingMaxOffset; offset++ {
+		off := core.Points(offset)
+		a := FocusRing(off)
+		b := FocusRing(off)
+		if a != b {
+			t.Errorf("FocusRing(%v) did not reuse cached pointer", off)
+		}
+		if a.OutlineWidth != 2 || a.OutlineColor != core.ColorFocus || a.OutlineOffset != off {
+			t.Errorf("FocusRing(%v) = %+v, want width=2 color=%v offset=%v", off, a, core.ColorFocus, off)
+		}
+	}
+	for _, off := range []core.Points{-5, 5, 1.5, -2.5, core.Points(math.NaN()), core.Points(math.Inf(1))} {
+		s := FocusRing(off)
+		if s.OutlineWidth != 2 || s.OutlineColor != core.ColorFocus {
+			t.Errorf("FocusRing(%v) = width=%v color=%v", off, s.OutlineWidth, s.OutlineColor)
+		}
+		if !math.IsNaN(float64(off)) && s.OutlineOffset != off {
+			t.Errorf("FocusRing(%v) offset = %v", off, s.OutlineOffset)
+		}
+	}
+	if Hovered() != Hovered() || Hovered().Background != core.ColorText.Faded(0.05) {
+		t.Errorf("Hovered() = %+v", Hovered())
+	}
+	if Dimmed() != Dimmed() || Dimmed().Opacity != core.Alpha(0.45) || Dimmed().Cursor != core.CursorDefault {
+		t.Errorf("Dimmed() = %+v", Dimmed())
+	}
+}
+
+var benchStyleSink *core.Style
+
+func BenchmarkFocusRing(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		benchStyleSink = FocusRing(2)
+		benchStyleSink = FocusRing(-2)
+		benchStyleSink = FocusRing(0)
+	}
+}
+
+func BenchmarkHovered(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		benchStyleSink = Hovered()
+	}
+}
+
+func BenchmarkDimmed(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		benchStyleSink = Dimmed()
 	}
 }
