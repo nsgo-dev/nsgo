@@ -11439,6 +11439,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             swipeSpeed = VelocityTracker.obtain();
             swipeSpeed.addMovement(e);
             mouse.stay(e);
+            holdSwipe(true);
             return true;
         }
         if (swipe == null && swipeDown == null) return false;
@@ -11451,6 +11452,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             // Android 15 cancels a swipe that never moved to stop a fling, which is the scroll views' own.
             Node n = action == MotionEvent.ACTION_MOVE ? swipeTarget(swipeX, swipeY, dx, dy) : null;
             if (n == null) {
+                holdSwipe(false);
                 dispatchTouchEvent(swipeDown);
                 endSwipe();
                 return false;
@@ -11490,6 +11492,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         swipeDown = null;
         if (swipeSpeed != null) swipeSpeed.recycle();
         swipeSpeed = null;
+    }
+
+    /** Keeps the scroll views of an app this surface is embedded in from taking the swipe, as an active pan does, or lets them take it again. */
+    private void holdSwipe(boolean hold) {
+        ViewParent parent = getParent();
+        if (parent != null) parent.requestDisallowInterceptTouchEvent(hold);
     }
 
     /** The innermost view whose OnWheel takes a touchpad's scroll at surface pixels (x, y) that begins by moving the content (dx, dy), or null when there is none or a scroll view inside it is there, which takes its own first. */
