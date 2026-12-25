@@ -1,6 +1,8 @@
 package press_test
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -67,4 +69,48 @@ func TestSelectTabChangesNativeTabPage(t *testing.T) {
 		app.SelectTab("id:tabs", 0)
 	}
 	app.WaitFor("text:First page", time.Second)
+}
+
+// The system's bar places a screen's header views, so a press must go where the bar has them rather than to the corner their own frames start at (#6063).
+func TestPressReachesTheScreenHeader(t *testing.T) {
+	switch nsgotest.Target() {
+	case "", "ios", "ios_simulator", "android":
+	default:
+		t.Skip("the target has no system header")
+	}
+	var got []string
+	var at []core.Point
+	button := func(id string) core.Node {
+		return core.View{TestID: id, Label: id, Role: core.RoleButton, Style: core.Style{Width: core.Pt(44), Height: core.Pt(44)},
+			OnPress: func(e core.PressEvent) { got, at = append(got, id), append(at, e.Position) }}
+	}
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.Stack{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.Screen{Title: "Inbox", HeaderLeft: button("close"), HeaderRight: button("add"), Children: []core.Node{
+				core.View{TestID: "page", Style: core.Style{FlexGrow: 1}, OnPress: func(core.PressEvent) { got = append(got, "page") }},
+			}},
+		}}
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, HeaderHeight: 44, LargeHeaderHeight: 96}))
+	app.Press("id:close")
+	app.Press("id:add")
+	if want := []string{"close", "add"}; !slices.Equal(got, want) {
+		t.Fatalf("pressing the header's views reached %q, want %q", got, want)
+	}
+	app.PressAt("id:add", core.Point{X: 10, Y: 10})
+	app.Press("id:page")
+	if want := []string{"close", "add", "add", "page"}; !slices.Equal(got, want) {
+		t.Fatalf("the presses reached %q, want %q", got, want)
+	}
+	for i, want := range []core.Point{{X: 22, Y: 22}, {X: 22, Y: 22}, {X: 10, Y: 10}} {
+		if math.Abs(float64(at[i].X-want.X)) > 1 || math.Abs(float64(at[i].Y-want.Y)) > 1 {
+			t.Errorf("press %d landed at %v in its view, want %v", i, at[i], want)
+		}
+	}
+	if nsgotest.Target() == "" {
+		return
+	}
+	page, left, right := app.Find("id:page").Bounds(), app.Find("id:close").Bounds(), app.Find("id:add").Bounds()
+	if left.Origin.Y+left.Size.Height > page.Origin.Y+1 || right.Origin.X < page.Size.Width/2 || left.Origin.X > page.Size.Width/2 {
+		t.Errorf("the header's views are at %v and %v over the page at %v", left, right, page)
+	}
 }

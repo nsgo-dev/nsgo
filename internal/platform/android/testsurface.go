@@ -222,6 +222,19 @@ func (t *testSurface) SelectTab(id driver.NodeID, index int) error {
 	return t.do(map[string]any{"op": "select-tab", "id": id, "index": index})
 }
 
+// PlacedViews implements testhost.PlacedViewsSurface: the header views, where the screen's toolbar put them.
+func (t *testSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error) {
+	data, err := t.ask(map[string]any{"op": "placed-views", "ids": ids})
+	if err != nil {
+		return nil, err
+	}
+	var places map[driver.NodeID]driver.Point
+	if err := json.Unmarshal([]byte(data), &places); err != nil {
+		return nil, fmt.Errorf("placed views: %w", err)
+	}
+	return places, nil
+}
+
 // EndWebProcess ends the renderer process of the web view id through WebViewRenderProcess.terminate (API 29+), as the system does to reclaim memory.
 func (t *testSurface) EndWebProcess(id driver.NodeID) error {
 	return t.do(map[string]any{"op": "end-web-process", "id": id})

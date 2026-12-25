@@ -395,6 +395,14 @@ func (a *App) viewAt(p driver.Point, ok func(*View) bool) *View {
 		}
 		self, children := driver.ReachView(v.Frame.Size, &props, driver.Bounds{}, !s.Clip && v.Kind != KindScroll, clip, local)
 		if children {
+			// The system header lies over the screen's content.
+			for _, id := range v.headerViews() {
+				if r := a.views[id]; r != nil && r.barPlace != nil && r.barPlace.shown {
+					if hit := visit(r, p); hit != nil {
+						return hit
+					}
+				}
+			}
 			inner := v.intoContent(local)
 			for _, v0 := range slices.Backward(v.Children) {
 				if hit := visit(v0, inner); hit != nil {

@@ -201,12 +201,7 @@ final class TestAgent {
         if (match) {
             int[] at = new int[2];
             target.getLocationInWindow(at);
-            float d = view.density(), alpha = target.getAlpha();
-            android.view.ViewParent parent = target.getParent();
-            while (parent instanceof View) {
-                alpha *= ((View) parent).getAlpha();
-                parent = parent.getParent();
-            }
+            float d = view.density(), alpha = shownAlpha(target);
             android.graphics.Rect visible = new android.graphics.Rect();
             target.getGlobalVisibleRect(visible);
             JSONObject m = new JSONObject().put("direction", target.getLayoutDirection())
@@ -234,6 +229,28 @@ final class TestAgent {
             ViewGroup group = (ViewGroup) target;
             for (int i = 0; i < group.getChildCount(); i++) viewMetrics(group.getChildAt(i), query, origin, out);
         }
+    }
+
+    /** How opaque v shows, its parents' alpha included. */
+    private static float shownAlpha(View v) {
+        float alpha = v.getAlpha();
+        for (android.view.ViewParent p = v.getParent(); p instanceof View; p = p.getParent()) alpha *= ((View) p).getAlpha();
+        return alpha;
+    }
+
+    /** The surface point, by ID, of the top left of each of the views ids that shows, for the views the bars place. */
+    private JSONObject placedViews(JSONArray ids) throws JSONException {
+        JSONObject places = new JSONObject();
+        int[] origin = new int[2], at = new int[2];
+        view.getLocationInWindow(origin);
+        float d = view.density();
+        for (int i = 0; i < ids.length(); i++) {
+            View v = view.testView(ids.getInt(i));
+            if (v == null || !v.isShown() || shownAlpha(v) <= 0 || !v.getGlobalVisibleRect(new android.graphics.Rect())) continue;
+            v.getLocationInWindow(at);
+            places.put(Integer.toString(ids.getInt(i)), new JSONObject().put("x", (at[0] - origin[0]) / d).put("y", (at[1] - origin[1]) / d));
+        }
+        return places;
     }
 
     /** Counts the virtual views assistive technology reaches inside v, such as a canvas's nodes. */
@@ -544,6 +561,9 @@ final class TestAgent {
                 view.testReply(id, "", metrics.toString());
                 return;
             }
+            case "placed-views":
+                view.testReply(id, "", placedViews(op.getJSONArray("ids")).toString());
+                return;
             case "tab-badge":
                 view.testReply(id, "", tabBadge(op.getInt("index")));
                 return;

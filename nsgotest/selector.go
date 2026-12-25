@@ -276,7 +276,8 @@ func (a *App) shownWith(unsized bool) []*View {
 	for _, v := range append([]*View(nil), out...) {
 		var extra []driver.NodeID
 		if !v.Screen.Equal(ScreenConfig{}) && !v.Screen.HeaderHidden {
-			extra = append(extra, v.Screen.Left, v.Screen.Right, v.Screen.TitleView)
+			header := v.headerViews()
+			extra = append(extra, header[:]...)
 			if v.searchField != nil {
 				out = append(out, v.searchField)
 				if v.searchCancel != nil && (v.searchField.Focused || v.searchField.Text != "") {
@@ -642,6 +643,7 @@ func (a *App) pick(selector, what string, target func(*View) (*View, bool)) *Vie
 	}
 	switch {
 	case len(out) == 1:
+		a.inBar(out[0])
 		return out[0]
 	case len(out) > 1:
 		a.failWithDumpf("nsgotest: %q matches %d %ss: say which (%q), or look inside a view around it (\"id:list >> %s\")",

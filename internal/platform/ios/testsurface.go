@@ -1549,6 +1549,31 @@ func (t *testSurface) SelectTab(id driver.NodeID, index int) error {
 	return err
 }
 
+// PlacedViews implements testhost.PlacedViewsSurface: the header views, where the screen's UINavigationBar put them. A view shows while a window holds it and no view around it is hidden or transparent.
+func (t *testSurface) PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error) {
+	places := map[driver.NodeID]driver.Point{}
+	onMainSync(func() {
+		if t.s.closed || t.s.ending {
+			return
+		}
+		for _, id := range ids {
+			if int(id) >= len(t.s.views) || t.s.views[id] == nil {
+				continue
+			}
+			native := t.s.views[id].native
+			shown := native.Send(sel("window")) != 0
+			for n := native; n != 0 && shown; n = n.Send(selSuperview) {
+				shown = !objc.Send[bool](n, sel("isHidden")) && objc.Send[float64](n, sel("alpha")) > 0.01
+			}
+			if shown {
+				p := objc.Send[apple.CGPoint](native, sel("convertPoint:toView:"), apple.CGPoint{}, t.s.native)
+				places[id] = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
+			}
+		}
+	})
+	return places, nil
+}
+
 // AnswerInput implements testhost.AlertInputSurface: it puts text in the alert's field, as typing would, then answers it.
 func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
 	var err error

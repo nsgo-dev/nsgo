@@ -3490,6 +3490,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    /** The view with the ID id, or null, for TestAgent. */
+    View testView(int id) {
+        Node n = nodes.get(id);
+        return n == null ? null : n.view;
+    }
+
     /** Ends the renderer process of the web view id, as the system does to reclaim memory: WebNode then reports it and recovers (API 29+, where WebView can name its renderer). */
     void endTestWebProcess(int id) {
         Node n = nodes.get(id);

@@ -582,6 +582,7 @@ func (g *agent) prepare(f *followed) {
 		s = noSurface{}
 	}
 	f.app.target.surface = s
+	f.app.target.placeHeaderViews()
 }
 
 // match checks selector before a step: it reads, and a view shown matches it.

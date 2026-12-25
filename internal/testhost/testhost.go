@@ -239,6 +239,12 @@ type TabBarSurface interface {
 	SelectTab(id driver.NodeID, index int) error
 }
 
+// PlacedViewsSurface is a surface whose platform gives some of the app's views their place itself, which the engine does not know: a screen's header views in the system's bar.
+type PlacedViewsSurface interface {
+	// PlacedViews returns the surface point of the top left of each of the views ids that the platform shows, leaving out the others.
+	PlacedViews(ids []driver.NodeID) (map[driver.NodeID]driver.Point, error)
+}
+
 // TextSelectionSurface moves the focused native field's selection in UTF-16
 // units and returns the range the field reports. Its normal selection callback
 // runs when subscribed; the returned range also updates models without one.

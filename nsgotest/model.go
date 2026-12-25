@@ -99,8 +99,10 @@ type View struct {
 	held      *driver.MountItem
 	// Screen is a screen's system header, sent where the environment
 	// has HeaderHeight; Modal a modal's config.
-	Screen       ScreenConfig
-	hasScreen    bool
+	Screen    ScreenConfig
+	hasScreen bool
+	// barPlace is where the platform's bar has a header view, nil headless.
+	barPlace     *barPlace
 	screenInsets *driver.Edges
 	// Synthetic views exposing a native header search field (Screen.Search) to headless selectors and steps.
 	searchField    *View
@@ -156,11 +158,26 @@ func (v *View) clamp(p driver.Point) driver.Point {
 	return p
 }
 
+// barPlace is where a target's system bar has a header view: the surface point of its top left while shown. err is why the platform could not say.
+type barPlace struct {
+	at    driver.Point
+	shown bool
+	err   error
+}
+
+// headerViews are the views of screen v that a system header holds, each a layout root the platform places.
+func (v *View) headerViews() [3]driver.NodeID {
+	return [3]driver.NodeID{v.Screen.Left, v.Screen.Right, v.Screen.TitleView}
+}
+
 // placed is v's frame where it shows: its layout frame, moved by its sticky
 // shift (2D when Pinned) while it is a sticky cell pinned there, as the
-// platforms move it.
+// platforms move it, or where the platform's bar has it.
 func (v *View) placed() driver.Bounds {
 	b := v.Frame
+	if v.barPlace != nil && v.barPlace.shown {
+		b.Origin = v.barPlace.at
+	}
 	if p := v.Parent; p != nil && p.Kind == KindScroll && len(p.Sticky) > 0 {
 		shift := p.StickyShiftPoint(v.ID)
 		b.Origin.X += shift.X

@@ -732,6 +732,7 @@ func (t *target) settle() {
 }
 
 func (t *target) settleUntil(deadline time.Time) {
+	defer t.placeHeaderViews()
 	if t.owner != nil {
 		t.owner.settleUntil(deadline)
 		t.quiet = t.owner.quiet
@@ -797,6 +798,45 @@ func (t *target) settleUntil(deadline time.Time) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// placeHeaderViews reads where the platform's bars have the screens' header views, whose own frames start at 0, 0.
+func (t *target) placeHeaderViews() {
+	s, ok := t.surface.(testhost.PlacedViewsSurface)
+	if !ok {
+		return
+	}
+	var ids []driver.NodeID
+	for _, v := range t.a.views {
+		for _, id := range v.headerViews() {
+			if id != 0 && t.a.views[id] != nil {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	places, err := s.PlacedViews(ids)
+	for _, id := range ids {
+		at, shown := places[id]
+		t.a.views[id].barPlace = &barPlace{at: at, shown: shown, err: err}
+	}
+}
+
+// inBar fails the step when v is in a header view that the platform's bar does not show, where input meant for it would reach something else.
+func (a *App) inBar(v *View) {
+	a.t.Helper()
+	for v.Parent != nil {
+		v = v.Parent
+	}
+	switch p := v.barPlace; {
+	case p == nil || p.shown:
+	case p.err != nil:
+		a.failWithDumpf("nsgotest: %s: finding the view in the screen's header: %v", a.stepName, p.err)
+	default:
+		a.failWithDumpf("nsgotest: %s: the screen's header does not show the view", a.stepName)
 	}
 }
 
@@ -971,6 +1011,7 @@ func (t *target) prepareKeyboard() {
 // gesture at a time. It returns where v's middle is then.
 func (t *target) reveal(v *View) driver.Point {
 	t.a.t.Helper()
+	t.a.inBar(v)
 	for range 30 {
 		_, at := v.center()
 		var hider *View
