@@ -156,7 +156,9 @@ public class EditText extends View {
     public void setHintTextColor(int color) { hintColor = color; }
     public void setHintTextColor(ColorStateList colors) { hintColor = colors.color; }
     public ColorStateList getHintTextColors() { return new ColorStateList(hintColor); }
-    public java.util.Locale getTextLocale() { return java.util.Locale.US; }
+    private java.util.Locale textLocale = java.util.Locale.US;
+    public void setTextLocale(java.util.Locale locale) { textLocale = locale; }
+    public java.util.Locale getTextLocale() { return textLocale; }
     public void setCursorVisible(boolean visible) {}
     private Drawable cursor = new Drawable();
     public void setTextCursorDrawable(Drawable drawable) { cursor = drawable; }

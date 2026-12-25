@@ -20,7 +20,7 @@ public final class InputEditsCheck {
     /** One field's props, each at its default. */
     private static final class Props {
         boolean multiline, readonly, masked, pasteReport;
-        int maxLength, placeholder, caret, highlight;
+        int keyboard, maxLength, placeholder, caret, highlight;
         String autofill = "-";
     }
 
@@ -80,7 +80,7 @@ public final class InputEditsCheck {
             out.writeByte(p.pasteReport ? 1 : 0);
             for (int i = 0; i < 4; i++) out.writeFloat(0);
             out.writeInt(p.highlight);
-            field.configure(new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), 0, p.masked, p.readonly, false, 1f);
+            field.configure(new DataInputStream(new ByteArrayInputStream(buf.toByteArray())), p.keyboard, p.masked, p.readonly, false, 1f);
         }
 
         void expect(String name, String want) {
@@ -121,6 +121,7 @@ public final class InputEditsCheck {
         readonly();
         pastes();
         reset();
+        numberLanguage();
     }
 
     /** A single line takes no line break, whatever brings it; MaxLength bounds edits, not a value already longer. */
@@ -188,6 +189,19 @@ public final class InputEditsCheck {
         p.readonly = false;
         f.configure(p);
         check("editable again", f.field.getKeyListener() != null, true);
+    }
+
+    /** A mounted decimal field takes the decimal separator of the language it changes to. */
+    private static void numberLanguage() throws Exception {
+        Props p = new Props();
+        p.keyboard = Protocol.KEYBOARD_DECIMAL;
+        Fixture f = new Fixture(p);
+        for (String language : new String[] {"en-US", "pt-BR", "en-US"}) {
+            f.field.setTextLocale(java.util.Locale.forLanguageTag(language));
+            f.configure(p);
+            String accepted = new String(((NumberKeys) f.field.getKeyListener()).getAcceptedChars());
+            check("decimal points in " + language, accepted, "0123456789." + (language.equals("pt-BR") ? "," : ""));
+        }
     }
 
     private static void pastes() throws Exception {

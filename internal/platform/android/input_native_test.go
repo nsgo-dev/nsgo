@@ -370,3 +370,43 @@ func TestIMEMultilineInputFitsItsText(t *testing.T) {
 		})
 	}
 }
+
+// decimalInput shows a focused decimal field in the language first, and a text saying what it holds.
+func decimalInput(t *testing.T, first string) (app *nsgotest.App, language *core.Signal[string]) {
+	t.Helper()
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		language = core.NewSignal(cx, first)
+		text := core.NewSignal(cx, "")
+		return core.View{Children: []core.Node{
+			core.Dynamic(func(*core.Scope) core.Node {
+				return core.Input{TestID: "field", KeyboardType: core.KeyboardDecimal, AutoFocus: true, OnChange: text.Set,
+					Style: core.Style{Width: core.Pt(240), Height: core.Pt(40), Language: language.Get()}}
+			}),
+			core.Text{ContentFunc: func() string { return "Holds " + text.Get() }},
+		}}
+	})
+	app.Focus("id:field")
+	return app, language
+}
+
+// A decimal field takes the decimal separator of its own language, whatever the device's.
+func TestIMEDecimalInItsLanguage(t *testing.T) {
+	app, _ := decimalInput(t, "pt-BR")
+	for _, s := range []string{"1", ",", "5"} {
+		app.Commit("id:field", s)
+	}
+	app.WaitFor("text:Holds 1,5", 2*time.Second)
+}
+
+// A mounted decimal field takes the decimal separator of the language it changes to.
+func TestIMEDecimalFollowsTheLanguage(t *testing.T) {
+	app, language := decimalInput(t, "en-US")
+	app.Commit("id:field", "1")
+	app.Commit("id:field", ",")
+	app.WaitFor("text:Holds 1", 2*time.Second)
+	app.Post(func() { language.Set("pt-BR") })
+	app.Settle()
+	app.Commit("id:field", ",")
+	app.Commit("id:field", "5")
+	app.WaitFor("text:Holds 1,5", 2*time.Second)
+}

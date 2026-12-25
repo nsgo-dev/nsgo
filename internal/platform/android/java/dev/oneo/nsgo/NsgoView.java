@@ -9334,6 +9334,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         boolean disabled = Protocol.flag(flags, 2);
         float cx = in.readFloat(), cy = in.readFloat(), cw = in.readFloat(), ch = in.readFloat();
         n.accessory = in.readInt();
+        // Only on change: it lays the text out again, which ends a selection made by touch.
+        Locale locale = style.locale != null ? style.locale : Locale.getDefault();
+        if (!locale.equals(field.getTextLocale())) field.setTextLocale(locale);
         field.configure(in, keyboard, masked, readonly, disabled, density);
         field.setTypeface(style.typeface());
         field.setTextSize(TypedValue.COMPLEX_UNIT_PX, style.size);
@@ -9342,9 +9345,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         field.setFontFeatureSettings(style.features);
         if (Build.VERSION.SDK_INT >= 26) field.setFontVariationSettings(style.variations);
         field.setPaintFlags(style.paintFlags(field.getPaintFlags()));
-        // Only on change: it lays the text out again, which ends a selection made by touch.
-        Locale locale = style.locale != null ? style.locale : Locale.getDefault();
-        if (!locale.equals(field.getTextLocale())) field.setTextLocale(locale);
         if (Build.VERSION.SDK_INT >= 33) {
             field.setLineBreakWordStyle(style.keepAll
                     ? LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE

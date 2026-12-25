@@ -32,6 +32,7 @@ import android.widget.ScrollView;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Locale;
 
 /**
  * An input's EditText, as NSH's InputBox: it counts the user's edits,
@@ -90,6 +91,8 @@ final class InputField extends EditText {
     private boolean applying, configured;
     /** The app's text goes in whole: lines and MaxLength bind only the user's edits. */
     private boolean unlimited;
+    /** The language whose decimal separator the number rules take, null without number rules. */
+    private Locale numberLocale;
     /** The input type last set, which TextView forgets as it turns read-only. */
     private int inputType = InputType.TYPE_CLASS_TEXT;
     /** The theme's colors and cursor, for a color the app takes back. */
@@ -565,14 +568,14 @@ final class InputField extends EditText {
      */
     private void applyInputType(int type) {
         setInputType(type);
-        if ((type & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER) {
-            setKeyListener(new NumberKeys(type, getTextLocale()));
-        }
+        numberLocale = (type & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER ? getTextLocale() : null;
+        if (numberLocale != null) setKeyListener(new NumberKeys(type, numberLocale));
     }
 
     /**
      * Reads what ItemInput appends after the fields NsgoView reads, and
-     * applies it with the keyboard type, mask and editability.
+     * applies it with the keyboard type, mask and editability. The number
+     * rules follow the text locale, which is set before.
      */
     void configure(DataInputStream in, int keyboard, boolean masked, boolean readonly, boolean disabled,
             float density) throws IOException {
@@ -625,7 +628,8 @@ final class InputField extends EditText {
             endComposition();
         }
         // A read-only field has no key listener, which setting the type gives back.
-        boolean typeChanged = inputType != type || this.readonly && !readonly;
+        boolean typeChanged = inputType != type || this.readonly && !readonly
+                || numberLocale != null && !numberLocale.equals(getTextLocale());
         if (lineModeChanged || typeChanged) {
             int start = getSelectionStart(), end = getSelectionEnd();
             // Before the input type: setSingleLine replaces a password's
