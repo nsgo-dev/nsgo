@@ -2273,9 +2273,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 int viewId = message.readInt();
                 // GpuView reads the frame from its start, past the extended kind byte.
                 byte[] frame = Arrays.copyOfRange(payload, 1, payload.length);
-                if (!GpuView.dispatch(to, viewId, frame)) {
+                boolean subresources = engine != null && engine.hasFeature(Protocol.FEAT_GPU_BIND_GROUP_SUBRESOURCE);
+                if (!GpuView.dispatch(to, viewId, frame, subresources)) {
                     ui.post(() -> {
-                        if (!GpuView.dispatch(to, viewId, frame)) {
+                        if (!GpuView.dispatch(to, viewId, frame, subresources)) {
                             GpuView.dropped(frame, done -> write(Protocol.GPU_FRAME_DONE, done));
                         }
                     });

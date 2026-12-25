@@ -3417,6 +3417,9 @@ func (d *Device) CreateBindGroupDesc(cx *core.Scope, desc BindGroupDesc) (*BindG
 			if layers := max(e.Texture.desc.Layers, 1); e.ArrayLayer >= layers {
 				return nil, Error{Code: ErrInvalidDescriptor, Message: fmt.Sprintf("binding %d ArrayLayer %d is out of range for a texture of %d layers", e.Binding, e.ArrayLayer, layers)}
 			}
+			if !d.features.StorageSubresources {
+				return nil, Error{Code: ErrUnsupported, Message: fmt.Sprintf("binding %d sets MipLevel or ArrayLayer, which this device does not support", e.Binding)}
+			}
 		}
 		de := driver.GPUBindGroupEntry{Binding: e.Binding, Offset: e.Offset, Size: e.Size, MipLevel: e.MipLevel, ArrayLayer: e.ArrayLayer}
 		if e.Buffer != nil {

@@ -321,11 +321,11 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         return info != null && info.reqGlEsVersion >= 0x30000;
     }
 
-    /** Routes a binary Protocol.EXT_GPU_FRAME directly to its target view's GL thread queue. */
-    static boolean dispatch(int surfaceId, int viewId, byte[] payload) {
+    /** Routes a binary Protocol.EXT_GPU_FRAME directly to its target view's GL thread queue. subresources is whether its bind group entries carry a mip level and an array layer (Protocol.FEAT_GPU_BIND_GROUP_SUBRESOURCE). */
+    static boolean dispatch(int surfaceId, int viewId, byte[] payload, boolean subresources) {
         GpuView view = activeViews.get(viewKey(surfaceId, viewId));
         if (view == null) return false;
-        view.enqueueFrame(payload);
+        view.enqueueFrame(payload, subresources);
         return true;
     }
 
@@ -688,12 +688,12 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         });
     }
 
-    private void enqueueFrame(byte[] payload) {
+    private void enqueueFrame(byte[] payload, boolean subresources) {
         if (destroyed) {
             dropped(payload, frameDone);
             return;
         }
-        ShaderNode.glHandler().post(() -> executeFrame(payload));
+        ShaderNode.glHandler().post(() -> executeFrame(payload, subresources));
     }
 
     /** Answers the done token of a frame that no view will run. */
@@ -1222,11 +1222,11 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     }
 
     /** Executes one encoded Protocol.EXT_GPU_FRAME on the shared GL thread, then answers its done token once the GPU has finished it, or at once if it did not run. */
-    private void executeFrame(byte[] payload) {
+    private void executeFrame(byte[] payload, boolean subresources) {
         long token = Protocol.gpuDoneToken(payload);
         boolean ran = false;
         try {
-            ran = runFrame(payload);
+            ran = runFrame(payload, subresources);
         } finally {
             if (token != 0) {
                 if (ran) {
@@ -1239,7 +1239,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
     }
 
     /** Runs one encoded frame, reporting whether its commands went to the GL context with this view's surface current. */
-    private boolean runFrame(byte[] payload) {
+    private boolean runFrame(byte[] payload, boolean subresources) {
         if (destroyed || !ready || eglSurface == null || ShaderNode.glFailed()) return false;
         EGLDisplay display = ShaderNode.eglDisplay();
         EGLContext context = ShaderNode.eglContext();
@@ -1275,7 +1275,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
             int opCount = in.readInt();
             java.util.ArrayList<PendingReadback> pendingReads = null;
             for (int i = 0; i < opCount; i++) {
-                PendingReadback rb = execResourceOp(in);
+                PendingReadback rb = execResourceOp(in, subresources);
                 if (rb != null) {
                     if (pendingReads == null) pendingReads = new java.util.ArrayList<>();
                     pendingReads.add(rb);
@@ -1474,7 +1474,7 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
         computeDirty = false;
     }
 
-    private PendingReadback execResourceOp(DataInputStream in) throws IOException {
+    private PendingReadback execResourceOp(DataInputStream in, boolean subresources) throws IOException {
         int kind = in.readUnsignedByte();
         long id = in.readLong();
         switch (kind) {
@@ -1792,8 +1792,8 @@ final class GpuView extends TextureView implements TextureView.SurfaceTextureLis
                     long offset = in.readLong();
                     long size = in.readLong();
                     long texId = in.readLong();
-                    int mipLevel = in.readInt();
-                    int arrayLayer = in.readInt();
+                    int mipLevel = subresources ? in.readInt() : 0;
+                    int arrayLayer = subresources ? in.readInt() : 0;
                     long sampId = in.readLong();
                     bg.entries.put(binding, new BindGroupEntryObj(binding, bufId, offset, size, texId, mipLevel, arrayLayer, sampId));
                 }

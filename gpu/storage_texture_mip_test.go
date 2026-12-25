@@ -386,3 +386,22 @@ func TestStorageTextureLayersInOneDispatch(t *testing.T) {
 		}
 	})
 }
+
+// TestStorageSubresourcesUnsupported checks that a device without StorageSubresources, an Android view on a runtime built before them, binds level 0 of layer 0 and refuses any other.
+func TestStorageSubresourcesUnsupported(t *testing.T) {
+	dev := gpu.NewSoftwareRendererWithFeatures(4, 4, gpu.FormatUndefined, gpu.Features{Compute: true, StorageTextures: true}).Device()
+	layout, err := dev.CreateBindGroupLayout(nil, []gpu.BindGroupLayoutEntry{{Binding: 0, Visibility: gpu.StageCompute, Type: gpu.BindingStorageTexture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tex, err := dev.CreateTexture(nil, gpu.TextureDesc{Dimension: gpu.Dim2DArray, Width: 4, Height: 4, Layers: 2, MipLevels: 2, Format: gpu.FormatRGBA8Unorm, Usage: gpu.TextureStorageBinding})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []gpu.BindGroupEntry{{Texture: tex}, {Texture: tex, MipLevel: 1}, {Texture: tex, ArrayLayer: 1}} {
+		_, err := dev.CreateBindGroup(nil, layout, []gpu.BindGroupEntry{e})
+		if base := e.MipLevel == 0 && e.ArrayLayer == 0; base && err != nil || !base && !errors.Is(err, gpu.ErrUnsupported) {
+			t.Errorf("CreateBindGroup of level %d, layer %d = %v", e.MipLevel, e.ArrayLayer, err)
+		}
+	}
+}

@@ -130,7 +130,7 @@ func TestSubmitGPUCompletesAtOnceWithoutTheRuntimesAnswer(t *testing.T) {
 // TestEncodeGPUFrameDoneToken checks the token's place after the flags, which GpuView.doneToken reads at a fixed offset.
 func TestEncodeGPUFrameDoneToken(t *testing.T) {
 	var w writer
-	if err := encodeGPUFrame(&w, driver.GPUFrame{SurfaceID: 3, ViewID: 9, Generation: 2, Present: true}, 0x0102030405060708); err != nil {
+	if err := encodeGPUFrame(&w, driver.GPUFrame{SurfaceID: 3, ViewID: 9, Generation: 2, Present: true}, 0x0102030405060708, supportedProtocolFeatures); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.buf[12]; got != 3 {
@@ -140,7 +140,7 @@ func TestEncodeGPUFrameDoneToken(t *testing.T) {
 		t.Fatalf("done token = %#x", got)
 	}
 	var plain writer
-	if err := encodeGPUFrame(&plain, driver.GPUFrame{SurfaceID: 3, ViewID: 9, Generation: 2, Present: true}, 0); err != nil {
+	if err := encodeGPUFrame(&plain, driver.GPUFrame{SurfaceID: 3, ViewID: 9, Generation: 2, Present: true}, 0, supportedProtocolFeatures); err != nil {
 		t.Fatal(err)
 	}
 	if len(w.buf) != len(plain.buf)+8 || plain.buf[12] != 1 {

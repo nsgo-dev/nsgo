@@ -53,6 +53,36 @@ public final class GpuContextLossCheck {
         return bytes.toByteArray();
     }
 
+    /** A presenting frame that makes one bind group of two storage textures, whose entries carry a level and a layer when subresources is set. */
+    private static byte[] encodeBindGroupFrame(int surfaceId, int viewId, int gen, boolean subresources) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(160);
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(surfaceId);
+        out.writeInt(viewId);
+        out.writeInt(gen);
+        out.writeByte(1); // present
+        out.writeInt(1); // opCount
+        out.writeByte(GpuView.OP_CREATE_BIND_GROUP);
+        out.writeLong(50);
+        out.writeLong(40); // layout
+        out.writeInt(2); // entryCount
+        for (int i = 0; i < 2; i++) {
+            out.writeInt(i);
+            out.writeLong(0); // buffer
+            out.writeLong(0); // offset
+            out.writeLong(0); // size
+            out.writeLong(20 + i); // texture
+            if (subresources) {
+                out.writeInt(2); // mip level
+                out.writeInt(1); // array layer
+            }
+            out.writeLong(0); // sampler
+        }
+        out.writeInt(0); // copyCount
+        out.writeInt(0); // passCount
+        return bytes.toByteArray();
+    }
+
     private static byte[] encodeShaderSet(int progId, String source) throws IOException {
         return encodeShaderSet(progId, source, 1.0);
     }
@@ -125,7 +155,7 @@ public final class GpuContextLossCheck {
 
         // --- Scenario 1: EGL_CONTEXT_LOST on view1 during eglMakeCurrent ---
         EGL14.injectNextMakeCurrentLost = true;
-        check(GpuView.dispatch(1, 101, encodeEmptyFrame(1, 101, 1, true)), "dispatch view1 failed");
+        check(GpuView.dispatch(1, 101, encodeEmptyFrame(1, 101, 1, true), true), "dispatch view1 failed");
         Handler.drain();
 
         check(EGL14.undestroyedSurfacesAtTerminate == 0,
@@ -154,8 +184,8 @@ public final class GpuContextLossCheck {
 
         // Verify both views resume rendering on generation 2 with zero EGL_BAD_SURFACE errors.
         int swapsBefore = EGL14.swapSuccessCount;
-        check(GpuView.dispatch(1, 101, encodeEmptyFrame(1, 101, 2, true)), "dispatch view1 gen2 failed");
-        check(GpuView.dispatch(1, 102, encodeEmptyFrame(1, 102, 2, true)), "dispatch view2 gen2 failed");
+        check(GpuView.dispatch(1, 101, encodeEmptyFrame(1, 101, 2, true), true), "dispatch view1 gen2 failed");
+        check(GpuView.dispatch(1, 102, encodeEmptyFrame(1, 102, 2, true), true), "dispatch view2 gen2 failed");
         Handler.drain();
         check(EGL14.swapSuccessCount == swapsBefore + 2,
                 "expected 2 successful swaps after recovery, got " + (EGL14.swapSuccessCount - swapsBefore));
@@ -185,7 +215,7 @@ public final class GpuContextLossCheck {
 
         // --- Scenario 2: EGL_CONTEXT_LOST on view2 during eglSwapBuffers ---
         EGL14.injectNextSwapBuffersLost = true;
-        check(GpuView.dispatch(1, 102, encodeEmptyFrame(1, 102, 2, true)), "dispatch view2 swap loss failed");
+        check(GpuView.dispatch(1, 102, encodeEmptyFrame(1, 102, 2, true), true), "dispatch view2 swap loss failed");
         Handler.drain();
 
         check(EGL14.undestroyedSurfacesAtTerminate == 0,
@@ -201,11 +231,20 @@ public final class GpuContextLossCheck {
 
         // Both views render cleanly on generation 3.
         int swapsBefore3 = EGL14.swapSuccessCount;
-        check(GpuView.dispatch(1, 101, encodeEmptyFrame(1, 101, 3, true)), "dispatch view1 gen3 failed");
-        check(GpuView.dispatch(1, 102, encodeEmptyFrame(1, 102, 3, true)), "dispatch view2 gen3 failed");
+        check(GpuView.dispatch(1, 101, encodeEmptyFrame(1, 101, 3, true), true), "dispatch view1 gen3 failed");
+        check(GpuView.dispatch(1, 102, encodeEmptyFrame(1, 102, 3, true), true), "dispatch view2 gen3 failed");
         Handler.drain();
         check(EGL14.swapSuccessCount == swapsBefore3 + 2, "expected 2 swaps on gen3");
         check(EGL14.badSurfaceErrors == 0, "final badSurfaceErrors=" + EGL14.badSurfaceErrors);
+
+        // A bind group's entries are read with a level and a layer only from a peer that negotiated them.
+        for (boolean subresources : new boolean[] {false, true}) {
+            int swaps = EGL14.swapSuccessCount;
+            GpuView.dispatch(1, 101, encodeBindGroupFrame(1, 101, 3, subresources), subresources);
+            Handler.drain();
+            check(events1.size() == 5 && EGL14.swapSuccessCount == swaps + 1,
+                    "bind group frame, subresources=" + subresources + ": events " + events1);
+        }
 
         // Clean unmount.
         view1.destroy();

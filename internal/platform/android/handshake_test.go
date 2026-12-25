@@ -92,6 +92,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_SOUND_REGION", featSoundRegion)
 	checkBit("FEAT_GPU_FRAME_DONE", featGPUFrameDone)
 	checkBit("FEAT_CLIP_PATH", featClipPath)
+	checkBit("FEAT_GPU_BIND_GROUP_SUBRESOURCE", featGPUBindGroupSubresource)
 	checkInt("ASSET_PACKS_WATCH", assetPacksWatch)
 	checkInt("ASSET_PACKS_FETCH", assetPacksFetch)
 }

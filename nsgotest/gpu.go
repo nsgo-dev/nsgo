@@ -31,6 +31,7 @@ func (a *App) gpuFeatures() driver.GPUFeatures {
 	if a.noGPUCompute {
 		f.StorageBuffers = false
 		f.StorageTextures = false
+		f.StorageSubresources = false
 		f.Compute = false
 	}
 	return f

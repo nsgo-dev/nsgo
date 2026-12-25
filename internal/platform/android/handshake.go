@@ -73,6 +73,8 @@ const (
 	featGPUFrameDone uint64 = 1 << 27
 	// featClipPath marks a runtime that reads the clip path's flag byte and 12 points after the filter fields (NsgoView.readDecor).
 	featClipPath uint64 = 1 << 28
+	// featGPUBindGroupSubresource marks a runtime that reads a mip level and an array layer after the texture of each bind group entry in extGPUFrame (GpuView.java); without it a view's device reports no StorageSubresources.
+	featGPUBindGroupSubresource uint64 = 1 << 29
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -102,7 +104,8 @@ const (
 		featKeyframeFill |
 		featSoundRegion |
 		featGPUFrameDone |
-		featClipPath
+		featClipPath |
+		featGPUBindGroupSubresource
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -230,7 +233,7 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	features := localFeatures & req.Features
 	if negotiated < 2 {
 		// Legacy v1 protocol does not negotiate v2 extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation | featMaskImage | featModalBackPreview | featStyleShadow | featKeyframeFill | featSoundRegion | featGPUFrameDone | featClipPath | featGPUBindGroupSubresource
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

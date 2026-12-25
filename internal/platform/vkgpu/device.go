@@ -708,6 +708,7 @@ func (h *Headless) buildReadyEvent(cfg driver.GPUViewConfig) *driver.GPUEvent {
 		ComputeOnly:            true,
 		StorageBuffers:         true,
 		StorageTextures:        true,
+		StorageSubresources:    true,
 		Compute:                true,
 		ExtendedFormats:        true,
 		Texture3D:              true,

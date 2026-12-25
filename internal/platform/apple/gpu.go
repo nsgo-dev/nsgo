@@ -556,6 +556,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	ev.Features = driver.GPUFeatures{
 		StorageBuffers:         true,
 		StorageTextures:        true,
+		StorageSubresources:    true,
 		Compute:                true,
 		MSAA4x:                 true,
 		Depth32Float:           true,

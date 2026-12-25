@@ -3,6 +3,7 @@ package android
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -376,8 +377,19 @@ func opPayloadSize(op driver.GPUResourceOp) int {
 	return n
 }
 
-// encodeGPUFrame writes one driver.GPUFrame in the binary format GpuView.java executes on the shared GL thread. Pipelines are compiled to GLSL ES 3.00 here. A nonzero done follows the flags, whose second bit marks it, for a runtime that negotiated featGPUFrameDone: the runtime answers it in msgGPUFrameDone once the GPU has finished the frame or the frame was dropped.
-func encodeGPUFrame(w *writer, f driver.GPUFrame, done uint64) error {
+// errGPUSubresource refuses a bind group whose mip level or array layer the runtime would not read.
+var errGPUSubresource = errors.New("android gpu: this Android runtime binds only mip level 0 and array layer 0 of a storage texture")
+
+// gpuEncodeErrorCode classifies an error of encodeGPUFrame.
+func gpuEncodeErrorCode(err error) driver.GPUErrorCode {
+	if errors.Is(err, errGPUSubresource) {
+		return driver.GPUErrorUnsupported
+	}
+	return driver.GPUErrorShaderCompile
+}
+
+// encodeGPUFrame writes one driver.GPUFrame in the binary format GpuView.java executes on the shared GL thread, with the bind group entries a runtime that negotiated features reads. Pipelines are compiled to GLSL ES 3.00 here. A nonzero done follows the flags, whose second bit marks it, for a runtime that negotiated featGPUFrameDone: the runtime answers it in msgGPUFrameDone once the GPU has finished the frame or the frame was dropped.
+func encodeGPUFrame(w *writer, f driver.GPUFrame, done, features uint64) error {
 	w.u32(f.SurfaceID)
 	w.u32(uint32(f.ViewID))
 	w.u32(f.Generation)
@@ -389,7 +401,7 @@ func encodeGPUFrame(w *writer, f driver.GPUFrame, done uint64) error {
 	// 1. Resource ops.
 	w.u32(uint32(len(f.Ops)))
 	for i := range f.Ops {
-		if err := writeGPUResourceOp(w, &f.Ops[i]); err != nil {
+		if err := writeGPUResourceOp(w, &f.Ops[i], features); err != nil {
 			return err
 		}
 	}
@@ -408,7 +420,7 @@ func encodeGPUFrame(w *writer, f driver.GPUFrame, done uint64) error {
 	return nil
 }
 
-func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp) error {
+func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp, features uint64) error {
 	w.byte(byte(op.Kind))
 	w.u64(uint64(op.ID))
 	switch op.Kind {
@@ -498,8 +510,12 @@ func writeGPUResourceOp(w *writer, op *driver.GPUResourceOp) error {
 			w.u64(e.Offset)
 			w.u64(e.Size)
 			w.u64(uint64(e.Texture))
-			w.u32(e.MipLevel)
-			w.u32(e.ArrayLayer)
+			if features&featGPUBindGroupSubresource != 0 {
+				w.u32(e.MipLevel)
+				w.u32(e.ArrayLayer)
+			} else if e.MipLevel != 0 || e.ArrayLayer != 0 {
+				return fmt.Errorf("%w: binding %d asks for level %d, layer %d", errGPUSubresource, e.Binding, e.MipLevel, e.ArrayLayer)
+			}
 			w.u64(uint64(e.Sampler))
 		}
 	case driver.GPUOpDestroyBindGroup:
@@ -844,8 +860,8 @@ func packFloatReadback(format driver.GPUTextureFormat, raw []byte) []byte {
 	return out
 }
 
-// readGPUEvent decodes a msgGPUEvent sent by GpuView.java into a surface ID and a driver.Event carrying *driver.GPUEvent.
-func readGPUEvent(r *reader) (uint32, driver.Event) {
+// readGPUEvent decodes a msgGPUEvent sent by GpuView.java, in a runtime that negotiated features, into a surface ID and a driver.Event carrying *driver.GPUEvent.
+func readGPUEvent(r *reader, features uint64) (uint32, driver.Event) {
 	surfID := r.u32()
 	viewID := driver.NodeID(r.u32())
 	ge := driver.GPUEvent{
@@ -892,6 +908,7 @@ func readGPUEvent(r *reader) (uint32, driver.Event) {
 			feats2 := r.byte()
 			ge.Features.TextureCompressionBC = feats2&1 != 0
 			ge.Features.StorageTextures = feats2&2 != 0
+			ge.Features.StorageSubresources = ge.Features.StorageTextures && features&featGPUBindGroupSubresource != 0
 		}
 		if len(r.buf) >= 28 {
 			ge.Limits.MaxStorageBufferBindingSize = r.u64()

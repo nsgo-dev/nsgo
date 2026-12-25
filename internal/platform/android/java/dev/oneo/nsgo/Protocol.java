@@ -393,13 +393,15 @@ final class Protocol {
     static final long FEAT_GPU_FRAME_DONE = 1L << 27;
     /** Reads the clip path's flag byte and 12 points after the filter fields (NsgoView.readDecor; featClipPath in handshake.go). */
     static final long FEAT_CLIP_PATH = 1L << 28;
+    /** Reads a mip level and an array layer after the texture of each bind group entry in EXT_GPU_FRAME (GpuView; featGPUBindGroupSubresource in handshake.go). */
+    static final long FEAT_GPU_BIND_GROUP_SUBRESOURCE = 1L << 29;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
             | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION | FEAT_SELECTION_HIGHLIGHT | FEAT_KEYFRAME_FRAME_RATE
             | FEAT_WORD_BREAK | FEAT_IMAGE_DECODE | FEAT_DECODERS | FEAT_CLEAR_TEXT_SELECTION | FEAT_WHEEL_ACTIVATION
             | FEAT_MASK_IMAGE | FEAT_MODAL_BACK_PREVIEW | FEAT_STYLE_SHADOW | FEAT_KEYFRAME_FILL | FEAT_SOUND_REGION
-            | FEAT_GPU_FRAME_DONE | FEAT_CLIP_PATH;
+            | FEAT_GPU_FRAME_DONE | FEAT_CLIP_PATH | FEAT_GPU_BIND_GROUP_SUBRESOURCE;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {

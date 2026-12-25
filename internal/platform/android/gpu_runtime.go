@@ -77,17 +77,18 @@ func (s *surface) SubmitGPU(frame driver.GPUFrame) {
 
 // sendGPUFrame sends frame in chunks. Given complete and a runtime that negotiated featGPUFrameDone, the last chunk carries a done token and sendGPUFrame reports whether the runtime took complete, to run once it answers the token.
 func (s *surface) sendGPUFrame(frame driver.GPUFrame, complete func()) bool {
+	features := s.protocolFeatures.Load()
 	chunks := splitGPUFrames(frame)
 	for i, chunk := range chunks {
 		var done uint64
-		if i == len(chunks)-1 && complete != nil && s.protocolFeatures.Load()&featGPUFrameDone != 0 {
+		if i == len(chunks)-1 && complete != nil && features&featGPUFrameDone != 0 {
 			done = s.gpuFrames.add(complete)
 		}
 		var payload writer
-		if err := encodeGPUFrame(&payload, chunk, done); err != nil {
+		if err := encodeGPUFrame(&payload, chunk, done, features); err != nil {
 			s.gpuFrames.take(done)
 			logging.Errorf("nsgo: gpu: %v", err)
-			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, driver.GPUErrorShaderCompile, err.Error())
+			s.reportGPUError(frame.SurfaceID, frame.ViewID, frame.Generation, gpuEncodeErrorCode(err), err.Error())
 			return false
 		}
 		if err := s.sendExtended(extGPUFrame, func(w *writer) {
@@ -217,7 +218,7 @@ func (s *surface) reportGPUError(surfaceID uint32, viewID driver.NodeID, gen uin
 
 // gpuEvent delivers a msgGPUEvent from GpuView.java to its owning surface.
 func (s *surface) gpuEvent(r *reader) {
-	surfID, ev := readGPUEvent(r)
+	surfID, ev := readGPUEvent(r, s.protocolFeatures.Load())
 	if target := s.target(surfID); target != nil {
 		target.Dispatch(ev)
 	}

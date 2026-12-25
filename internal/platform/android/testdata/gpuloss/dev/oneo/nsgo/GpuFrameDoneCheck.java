@@ -52,8 +52,8 @@ public final class GpuFrameDoneCheck {
         check(Protocol.gpuDoneToken(encodeFrame(1, 201, 1, true, 0)) == 0, "gpuDoneToken of a frame without one");
 
         // A frame the GL thread ran is not done until the GPU passes its fence.
-        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 1)), "dispatch frame 1");
-        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, false, 2)), "dispatch frame 2");
+        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 1), true), "dispatch frame 1");
+        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, false, 2), true), "dispatch frame 2");
         Handler.drain();
         check(done.isEmpty(), "frames reported done before their fences signaled: " + done);
         check(GLES30.liveSyncs() == 2, "live fence syncs = " + GLES30.liveSyncs() + ", want 2");
@@ -74,15 +74,15 @@ public final class GpuFrameDoneCheck {
 
         // A frame of another generation never runs, so it is done at once; one without a token reports nothing.
         done.clear();
-        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 9, true, 3)), "dispatch stale frame");
-        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 0)), "dispatch untracked frame");
+        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 9, true, 3), true), "dispatch stale frame");
+        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 0), true), "dispatch untracked frame");
         Handler.drain();
         check(done.equals(List.of(3L)), "done for a stale and an untracked frame = " + done + ", want [3]");
         check(GLES30.liveSyncs() == 0, "a stale or untracked frame was fenced: " + GLES30.liveSyncs());
 
         // Frames in flight when the surface goes are done with it.
         done.clear();
-        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 4)), "dispatch frame 4");
+        check(GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 4), true), "dispatch frame 4");
         Handler.drain();
         check(done.isEmpty(), "frame 4 done before its fence");
         view.onSurfaceTextureDestroyed(st);
@@ -95,7 +95,7 @@ public final class GpuFrameDoneCheck {
         done.clear();
         view.destroy();
         Handler.drain();
-        check(!GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 5)), "dispatch reached a destroyed view");
+        check(!GpuView.dispatch(1, 201, encodeFrame(1, 201, 1, true, 5), true), "dispatch reached a destroyed view");
         GpuView.dropped(encodeFrame(1, 201, 1, true, 5), frameDone);
         check(done.equals(List.of(5L)), "done for a dropped frame = " + done + ", want [5]");
         System.out.println("GpuFrameDoneCheck OK");

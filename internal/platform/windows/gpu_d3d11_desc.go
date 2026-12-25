@@ -405,12 +405,13 @@ func d3d11Features() driver.GPUFeatures {
 func d3d11FeaturesForFeatureLevel(featureLevel uint32) driver.GPUFeatures {
 	hasCS5 := featureLevel >= d3dFeatureLevel11_0
 	return driver.GPUFeatures{
-		StorageBuffers:  hasCS5,
-		StorageTextures: hasCS5,
-		Compute:         hasCS5,
-		MSAA4x:          true,
-		Depth32Float:    true,
-		Anisotropy:      true,
+		StorageBuffers:      hasCS5,
+		StorageTextures:     hasCS5,
+		StorageSubresources: hasCS5,
+		Compute:             hasCS5,
+		MSAA4x:              true,
+		Depth32Float:        true,
+		Anisotropy:          true,
 		// ID3D11Device1::OpenSharedResource1, which every Windows 10 device has.
 		ImportD3D11Shared:    true,
 		Texture3D:            true,

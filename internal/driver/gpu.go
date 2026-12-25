@@ -794,6 +794,8 @@ type GPUFeatures struct {
 	FormatUsages map[GPUTextureFormat]GPUFormatUsage
 	// StencilTest reports support for pipeline stencil testing (GPUDepthStencilState stencil faces and masks).
 	StencilTest bool
+	// StorageSubresources reports support for GPUBindGroupEntry.MipLevel and ArrayLayer.
+	StorageSubresources bool
 	// MipmapGeneration reports support for GPUOpGenerateMipmaps (box-filtered mip chains generated on the device).
 	MipmapGeneration bool
 	// ImportD3D11Shared, ImportDMABuf, ImportIOSurface and ImportCUDA report support for GPUOpImportTexture of each GPUExternalTextureKind.
@@ -863,6 +865,7 @@ func DefaultSoftwareGPUFeatures() GPUFeatures {
 	return GPUFeatures{
 		StorageBuffers:         true,
 		StorageTextures:        true,
+		StorageSubresources:    true,
 		Compute:                true,
 		MSAA4x:                 true,
 		Depth32Float:           true,

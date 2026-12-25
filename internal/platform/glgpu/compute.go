@@ -124,6 +124,7 @@ func probeGLComputeFeatures(gl glAPI, compute glComputeAPI, lim driver.GPULimits
 	feat.Compute = true
 	feat.StorageBuffers = true
 	feat.StorageTextures = gl.GetIntegerv(gpuGLMaxComputeImageUniforms) > 0 && gl.GetIntegerv(gpuGLMaxImageUnits) > 0
+	feat.StorageSubresources = feat.StorageTextures
 
 	const maxGLBufferSize = uint64(1<<31 - 4)
 	if maxSSBO := compute.GetInteger64v(gpuGLMaxShaderStorageBlockSize); maxSSBO > 0 {
