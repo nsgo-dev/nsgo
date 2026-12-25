@@ -65,7 +65,7 @@ view := terminal.View{
 }
 ```
 
-`Ref.SetFontSize` and `Ref.Perform` run actions from the app's own controls. `Ref.ScrollToTop`, `Ref.ScrollToBottom`, `Ref.ScrollLines` and `Ref.ScrollPages` (plus the `ScrollToTop`, `ScrollToBottom`, `ScrollPageUp` and `ScrollPageDown` actions) scroll the viewport on the primary screen.
+`Ref.SetFontSize` and `Ref.Perform` run actions from the app's own controls. `Ref.SelectedText` gives the text that Copy would take, for an app's own action on a selection; `Ref.Selected` is a signal that says whether there is one. `Ref.ScrollToTop`, `Ref.ScrollToBottom`, `Ref.ScrollLines` and `Ref.ScrollPages` (plus the `ScrollToTop`, `ScrollToBottom`, `ScrollPageUp` and `ScrollPageDown` actions) scroll the viewport on the primary screen.
 
 To encode or send named keystrokes programmatically (such as `"ctrl+shift+left"`, `"alt+b"` or `"enter"`), call `terminal.EncodeKey(name, modes)` with explicit `KeyModes` (or `term.Modes().KeyModes()`), or `term.EncodeKey(name)` and `term.SendKey(name)` to use a running terminal's live modes.
 
