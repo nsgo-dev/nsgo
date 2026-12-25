@@ -3,6 +3,11 @@
 package apple
 
 import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
@@ -10,11 +15,44 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// spotlightSignedTest is set in the environment of the signed copy runSignedCopy starts.
+const spotlightSignedTest = "NSGO_SPOTLIGHT_SIGNED_TEST"
+
+// runSignedCopy runs t's test again in a copy of the test binary signed ad hoc, as nsgo dev signs an app.
+func runSignedCopy(t *testing.T) {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := filepath.Join(t.TempDir(), filepath.Base(self))
+	if err := os.WriteFile(signed, data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), "codesign", "--force", "--sign", "-", signed).CombinedOutput(); err != nil {
+		t.Fatalf("codesign: %v\n%s", err, out)
+	}
+	cmd := exec.CommandContext(t.Context(), signed, "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), spotlightSignedTest+"=1")
+	if out, err := cmd.CombinedOutput(); err != nil || !bytes.Contains(out, []byte("--- PASS: "+t.Name())) {
+		t.Fatalf("the signed copy: %v\n%s", err, out)
+	}
+}
+
 func TestSpotlightIndexAndActivityResolution(t *testing.T) {
 	StartSearchIndex()
 	host := driver.CurrentSearchIndexHost()
 	if host == nil {
 		t.Skip("CoreSpotlight indexing is unavailable in this environment")
+	}
+	// corespotlightd refuses a process without a code signature (CSIndexErrorDomain -1003), and Go's linker signs only arm64 executables.
+	if runtime.GOARCH == "amd64" && os.Getenv(spotlightSignedTest) == "" {
+		runSignedCopy(t)
+		return
 	}
 
 	item := driver.SearchItem{
