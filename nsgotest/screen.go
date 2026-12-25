@@ -57,7 +57,7 @@ type ScreenConfig struct {
 	// Zero uses the platform defaults.
 	Background, TitleColor, TintColor core.Color
 	// Left, Right and TitleView are the header views, each a layout root
-	// at its content's size that no view holds, or 0.
+	// at its content's size that no view holds, or 0. On iOS, Right is the first of ui.NavHeader's Trailing views, each such a root.
 	Left, Right, TitleView core.NodeID
 	// Header identifies the screen's custom header view.
 	Header core.NodeID
@@ -82,6 +82,9 @@ type ScreenConfig struct {
 	TitleFills bool
 	// Search records the screen's native header search field configuration, if set.
 	Search *ScreenSearchConfig
+
+	// rightItems are the views of the header's end, Right first, where iOS has a bar button for each.
+	rightItems []driver.HeaderItem
 }
 
 // Equal reports whether a and b describe the same mounted screen configuration.
@@ -98,7 +101,7 @@ func (a ScreenConfig) Equal(b ScreenConfig) bool {
 		a.HeaderHeight == b.HeaderHeight && a.Animation == b.Animation &&
 		a.TitleFont.Equal(b.TitleFont) && a.LargeTitleFont.Equal(b.LargeTitleFont) &&
 		a.RightWithLargeTitle == b.RightWithLargeTitle && a.TitleFills == b.TitleFills &&
-		a.Search.Equal(b.Search)
+		slices.Equal(a.rightItems, b.rightItems) && a.Search.Equal(b.Search)
 }
 
 func headerSymbolsEqual(a, b []core.HeaderSymbol) bool {
@@ -164,5 +167,6 @@ func screenConfig(c driver.ScreenConfig) ScreenConfig {
 		RightWithLargeTitle: c.RightWithLargeTitle,
 		TitleFills:          c.TitleFills,
 		Search:              search,
+		rightItems:          slices.Clone(c.RightItems),
 	}
 }

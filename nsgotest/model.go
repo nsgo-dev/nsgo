@@ -171,8 +171,14 @@ type barPlace struct {
 }
 
 // headerViews are the views of screen v that a system header holds, each a layout root the platform places.
-func (v *View) headerViews() [3]driver.NodeID {
-	return [3]driver.NodeID{v.Screen.Left, v.Screen.Right, v.Screen.TitleView}
+func (v *View) headerViews() []driver.NodeID {
+	ids := []driver.NodeID{v.Screen.Left, v.Screen.Right, v.Screen.TitleView}
+	for i, it := range v.Screen.rightItems {
+		if i > 0 {
+			ids = append(ids, it.View)
+		}
+	}
+	return ids
 }
 
 // placed is v's frame where it shows: its layout frame, moved by its sticky

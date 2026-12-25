@@ -2937,6 +2937,9 @@ func (s *surface) delete(v *view, kept bool) {
 		if b.symbols != 0 {
 			b.symbols.Send(selRelease)
 		}
+		for _, r := range b.runs {
+			r.release()
+		}
 	}
 	if v.headerWrap != 0 {
 		if !s.leaves(v.headerWrap) {

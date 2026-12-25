@@ -75,7 +75,7 @@ func TestScreenSystemHeader(t *testing.T) {
 	c, ok := screenItems(b)[detail.id]
 	want := driver.ScreenConfig{Title: "Detail", CanGoBack: true, BackTitle: "Back to Home",
 		Background: RGB(0x0a141e), TitleColor: RGB(0xffffff), TintColor: RGB(0x0000ff),
-		Right: action.parent.id, HeaderHeight: 84, Header: h.find("drawn-Detail").parent.id}
+		Right: action.parent.id, RightItems: []driver.HeaderItem{{View: action.parent.id}}, HeaderHeight: 84, Header: h.find("drawn-Detail").parent.id}
 	if !ok || !c.Equal(want) {
 		t.Errorf("detail's header = %+v, want %+v", c, want)
 	}
@@ -633,6 +633,88 @@ func TestScreenHeaderClassAndAnimation(t *testing.T) {
 	h.tree.SetEnvironment(env)
 	if c := screenItems(h.commit())[h.find("Home").id]; c.Background != RGB(0) {
 		t.Errorf("dark header %#x", c.Background)
+	}
+}
+
+// headerRow gives its views one by one, as ui.NavPage's Trailing does.
+type headerRow []Node
+
+func (r headerRow) Render(*Scope) Node  { return View{Style: Style{Direction: Row}, Children: r} }
+func (r headerRow) HeaderItems() []Node { return r }
+
+// The bar of an iPhone or iPad gets the views of a header's end one by one, with which of them fill their own background at rest: not one that a press or a selection fills, nor a row with a filled view in it (#6155).
+func TestScreenHeaderItems(t *testing.T) {
+	var filled, shown *Signal[bool]
+	button := func(id string, style Style, face Node) Node {
+		style.Width, style.Height = Pt(44), Pt(44)
+		return View{TestID: id, Style: style, OnPress: func(PressEvent) {}, Children: []Node{face}}
+	}
+	icon := View{TestID: "glyph", Style: Style{Width: Pt(20), Height: Pt(20)}}
+	app := func(ios IOSScreenProps) func(cx *Scope) Node {
+		return func(cx *Scope) Node {
+			filled, shown = NewSignal(cx, true), NewSignal(cx, false)
+			return Stack{Style: Style{FlexGrow: 1}, Children: []Node{Screen{Title: "Items", TestID: "screen", IOS: ios, HeaderRight: headerRow{
+				button("held", Style{Active: &Style{Background: ColorAccent}, Selected: &Style{Background: ColorAccent}}, icon),
+				View{TestID: "face", Style: Style{Padding: All(2)}, Children: []Node{View{StyleFunc: func() Style {
+					if filled.Get() {
+						return Style{Width: Pt(80), Height: Pt(40), Background: ColorAccent}
+					}
+					return Style{Width: Pt(80), Height: Pt(40), Background: RGBA(0xffffff, 0)}
+				}}}},
+				View{TestID: "row", Style: Style{Direction: Row}, Children: []Node{button("plain", Style{}, icon), button("full", Style{Background: ColorAccent}, icon)}},
+				Show{When: shown.Get, Then: func(*Scope) Node { return button("late", Style{Background: ColorAccent}, icon) }},
+			}}}}
+		}
+	}
+	h := newPhone(t, phone, app(IOSScreenProps{}))
+	screen := func(b *driver.MountBatch) (driver.ScreenConfig, []bool) {
+		t.Helper()
+		c, ok := screenItems(b)[h.find("screen").id]
+		if !ok {
+			t.Fatal("the header was not sent")
+		}
+		var fills []bool
+		for _, it := range c.RightItems {
+			fills = append(fills, it.Fill)
+		}
+		return c, fills
+	}
+	c, fills := screen(h.commit())
+	if want := []bool{false, true, false, false}; !slices.Equal(fills, want) || c.Right != c.RightItems[0].View {
+		t.Errorf("fills = %v with Right %v, want %v and Right the first of %+v", fills, c.Right, want, c.RightItems)
+	}
+	if held := h.find("held"); c.RightItems[0].View != held.parent.id || held.parent.frame.Size != (Size{Width: 44, Height: 44}) {
+		t.Errorf("the first item is %v, want the view around held at its size", c.RightItems[0].View)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: h.find("held").id})
+	if c, ok := screenItems(h.commit())[h.find("screen").id]; ok {
+		t.Errorf("a press sent the header again: %+v", c)
+	}
+	filled.Set(false)
+	if _, fills = screen(h.commit()); fills[1] {
+		t.Error("a view that lost its background still fills it")
+	}
+	filled.Set(true)
+	shown.Set(true)
+	if _, fills = screen(h.commit()); !slices.Equal(fills, []bool{false, true, false, true}) {
+		t.Errorf("fills = %v once filled again with a filled view shown", fills)
+	}
+
+	tv, android := phone, phone
+	tv.Idiom, android.OS = IdiomTV, OSAndroid
+	for name, tc := range map[string]struct {
+		env Environment
+		ios IOSScreenProps
+	}{
+		"tvOS":        {env: tv},
+		"Android":     {env: android},
+		"system item": {env: phone, ios: IOSScreenProps{HeaderRightSystemItem: HeaderItemAdd}},
+		"symbols":     {env: phone, ios: IOSScreenProps{HeaderRightSymbols: func() []HeaderSymbol { return []HeaderSymbol{{Name: "plus", Label: "Add"}} }}},
+	} {
+		h = newPhone(t, tc.env, app(tc.ios))
+		if c, _ := screen(h.commit()); c.RightItems != nil || c.Right == 0 || h.tree.nodes[c.Right].frame.Size.Width != 44+84+88 {
+			t.Errorf("%s: Right %v with items %+v, want one row", name, c.Right, c.RightItems)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ package ios
 
 import (
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/ebitengine/purego/objc"
@@ -65,6 +66,8 @@ type navBar struct {
 	// flash.
 	system     objc.ID
 	systemKind driver.HeaderSystemItem
+	// runs are the bar buttons of RightItems, shown or not, kept so the bar keeps each in place as its views come and go.
+	runs []*headerRun
 	// symbols are the UIKit bar buttons of RightSymbols, shownSymbols, kept
 	// in place across badge, label and symbol updates when the count matches.
 	symbols          objc.ID
@@ -79,6 +82,14 @@ type navBar struct {
 	searchEditing    bool
 	searchSyncing    bool
 	searchScopes     []string
+}
+
+// headerRun is a bar button of RightItems: views side by side in one glass, or one that fills its own background and stands beside the glass.
+type headerRun struct {
+	surface    *surface
+	item, wrap objc.ID
+	views      []driver.NodeID // from the header's start
+	fill       bool
 }
 
 // sheet is a modal presented as a UIKit sheet.
@@ -100,9 +111,10 @@ type titleWrapState struct {
 
 var (
 	classSearchDelegate, classSheet, classTitleView objc.Class
-	classHeaderView                                 objc.Class
-	searchDelegate                                  objc.ID // one delegate for every search bar
-	defaultBarAppearance                            objc.ID // shared default UINavigationBarAppearance
+	classHeaderView, classHeaderRun                 objc.Class
+	headerRuns                                      = map[objc.ID]*headerRun{} // by wrap
+	searchDelegate                                  objc.ID                    // one delegate for every search bar
+	defaultBarAppearance                            objc.ID                    // shared default UINavigationBarAppearance
 	searchBars                                      = map[objc.ID]*view{}
 	sheets                                          = map[objc.ID]*view{}
 	titleWraps                                      = map[objc.ID]*titleWrapState{}
@@ -241,6 +253,14 @@ func registerNav() {
 			if y != b.Origin.Y {
 				b.Origin.Y = y
 				self.Send(sel("setBounds:"), b)
+			}
+		}},
+	})
+	classHeaderRun = register("NsgoHeaderRun", apple.Class("UIView"), nil, []objc.MethodDef{
+		{Cmd: sel("layoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
+			apple.Super(self, cmd)
+			if r := headerRuns[self]; r != nil {
+				r.layout()
 			}
 		}},
 	})
@@ -394,9 +414,12 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	}
 	s.showLargeTitle(b)
 	s.setLeftItem(v)
-	if len(c.RightSymbols) > 0 {
+	switch {
+	case len(c.RightSymbols) > 0:
 		b.item.Send(sel("setRightBarButtonItems:"), s.symbolItems(v, c))
-	} else {
+	case len(c.RightItems) > 0:
+		s.setRunItems(v, false)
+	default:
 		b.item.Send(sel("setRightBarButtonItem:"), s.rightItem(v, c))
 	}
 	b.barWidth = objc.Send[apple.CGRect](v.native, selBounds).Size.Width
@@ -484,11 +507,13 @@ func (s *surface) headerSized(h *view) {
 	b := v.bar
 	st := b.stack
 	animated := st != nil && st.shown == v && !st.moving && st.holder.Send(sel("window")) != 0
-	switch h.id {
-	case b.config.Left:
+	switch {
+	case h.id == b.config.Left:
 		s.setLeftItem(v)
 		s.setSplitItems(v, animated)
-	case b.config.Right:
+	case slices.ContainsFunc(b.config.RightItems, func(it driver.HeaderItem) bool { return it.View == h.id }):
+		s.setRunItems(v, animated)
+	case h.id == b.config.Right:
 		if len(b.config.RightSymbols) > 0 {
 			return
 		}
@@ -1174,6 +1199,107 @@ func (s *surface) barItem(v *view, id driver.NodeID) objc.ID {
 	return h.headerItem
 }
 
+// setRunItems shows screen v's RightItems in the bar: neighbours in one bar button, whose glass holds them as a row, and each that fills its own background, where the bar has glass, in one without it.
+func (s *surface) setRunItems(v *view, animated bool) {
+	b := v.bar
+	var want []*headerRun
+	for _, it := range b.config.RightItems {
+		if s.headerWrap(it.View) == 0 {
+			continue
+		}
+		h := s.views[it.View]
+		h.header = v
+		if h.empty() {
+			continue
+		}
+		fill := it.Fill && !classicTabBar()
+		if n := len(want); n > 0 && !fill && !want[n-1].fill {
+			want[n-1].views = append(want[n-1].views, it.View)
+			continue
+		}
+		want = append(want, &headerRun{surface: s, views: []driver.NodeID{it.View}, fill: fill})
+	}
+	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	kept := slices.Clone(b.runs)
+	shown := make([]*headerRun, len(want))
+	for i, w := range want {
+		// The button that last had one of the views stays theirs.
+		at := slices.IndexFunc(kept, func(r *headerRun) bool {
+			return r.fill == w.fill && slices.ContainsFunc(r.views, func(id driver.NodeID) bool { return slices.Contains(w.views, id) })
+		})
+		if at < 0 {
+			w.wrap = objc.ID(classHeaderRun).Send(selNew)
+			w.item = objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithCustomView:"), w.wrap)
+			if w.fill {
+				w.item.Send(sel("setHidesSharedBackground:"), true)
+			}
+			headerRuns[w.wrap] = w
+			b.runs = append(b.runs, w)
+			shown[i] = w
+			continue
+		}
+		shown[i] = kept[at]
+		shown[i].views = w.views
+		kept = slices.Delete(kept, at, at+1)
+	}
+	for _, r := range slices.Backward(shown) {
+		for _, id := range r.views {
+			if wrap := s.views[id].headerWrap; wrap.Send(selSuperview) != r.wrap {
+				r.wrap.Send(selAddSubview, wrap)
+			}
+		}
+		r.size()
+		array.Send(sel("addObject:"), r.item)
+	}
+	b.item.Send(sel("setRightBarButtonItems:animated:"), array, animated)
+	array.Send(selRelease)
+}
+
+// size gives r's wrap the room of its views in a row.
+func (r *headerRun) size() {
+	var size driver.Size
+	for _, id := range r.views {
+		if v := r.surface.viewOf(id); v != nil {
+			size.Width += v.frame.Size.Width
+			size.Height = max(size.Height, v.frame.Size.Height)
+		}
+	}
+	f := objc.Send[apple.CGRect](r.wrap, sel("frame"))
+	r.wrap.Send(selSetFrame, apple.Rect(f.Origin.X, f.Origin.Y, float64(size.Width), float64(size.Height)))
+	r.wrap.Send(selSetNeedsLayout)
+	r.wrap.Send(sel("invalidateIntrinsicContentSize"))
+	if up := r.wrap.Send(selSuperview); up != 0 {
+		up.Send(selSetNeedsLayout)
+	}
+}
+
+// layout puts r's views in a row in the app's direction, each in the middle of the height UIKit gave the wrap, which the bar's glass cuts below theirs.
+func (r *headerRun) layout() {
+	height := objc.Send[apple.CGRect](r.wrap, selBounds).Size.Height
+	ratio := max(float64(r.surface.env.PixelRatio), 1)
+	views := slices.Clone(r.views)
+	if r.surface.rtl {
+		slices.Reverse(views)
+	}
+	x := 0.0
+	for _, id := range views {
+		v := r.surface.viewOf(id)
+		if v == nil || v.headerWrap == 0 || v.headerWrap.Send(selSuperview) != r.wrap {
+			continue // gone, or in another bar button since
+		}
+		w, h := float64(v.frame.Size.Width), float64(v.frame.Size.Height)
+		v.headerWrap.Send(selSetFrame, apple.Rect(x, math.Round((height-h)/2*ratio)/ratio, w, h))
+		x += w
+	}
+}
+
+// release lets go of r's bar button, which a screen sliding off still shows.
+func (r *headerRun) release() {
+	delete(headerRuns, r.wrap)
+	r.item.Send(selRelease)
+	r.wrap.Send(selRelease)
+}
+
 // empty reports whether v has no size to show anything at.
 func (v *view) empty() bool { return v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0 }
 
@@ -1264,7 +1390,10 @@ func (s *surface) sizeHeaderWrap(v *view) {
 	w.Send(selSetFrame, apple.Rect(f.Origin.X, f.Origin.Y, float64(size.Width), float64(size.Height)))
 	w.Send(selSetNeedsLayout)
 	w.Send(sel("invalidateIntrinsicContentSize"))
-	if up := w.Send(selSuperview); up != 0 {
+	up := w.Send(selSuperview)
+	if r := headerRuns[up]; r != nil {
+		r.size()
+	} else if up != 0 {
 		up.Send(selSetNeedsLayout)
 	}
 }

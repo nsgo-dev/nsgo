@@ -1260,6 +1260,8 @@ type ScreenConfig struct {
 	// Left, Right and TitleView are the header views, each a layout root that no view holds, or 0. Left and Right take their content's size; TitleView expands to fill the room between the bar's ends when TitleFills is set and otherwise takes its content's size bounded by that room.
 	Left, Right, TitleView NodeID
 	TitleFills             bool
+	// RightItems are the views of the header's end from its start, each a layout root as Right is, which is the first of them: iOS has a bar button for each. It is nil on other platforms, on tvOS and with RightSystemItem or RightSymbols, where Right holds them all.
+	RightItems []HeaderItem
 	// Header is the screen's own header, which a platform without a
 	// native one would show; the native header leaves it unused.
 	Header NodeID
@@ -1309,6 +1311,12 @@ func (a *ScreenSearchConfig) Equal(b *ScreenSearchConfig) bool {
 		slices.Equal(a.Scopes, b.Scopes)
 }
 
+// HeaderItem is one of the views at a header's end (ScreenConfig.RightItems). Fill says it paints a background of its own, which the bar's glass would show around.
+type HeaderItem struct {
+	View NodeID
+	Fill bool
+}
+
 // HeaderSymbol is one UIKit bar button in a screen's header
 // (ScreenConfig.RightSymbols). HasBadge distinguishes an empty-text dot badge
 // (HasBadge true, Badge "") from no badge (HasBadge false).
@@ -1331,7 +1339,7 @@ func (a ScreenConfig) Equal(b ScreenConfig) bool {
 		a.NoPopOnBack == b.NoPopOnBack && a.Background == b.Background &&
 		a.TitleColor == b.TitleColor && a.TintColor == b.TintColor &&
 		a.Left == b.Left && a.Right == b.Right && a.TitleView == b.TitleView &&
-		a.TitleFills == b.TitleFills && a.Header == b.Header &&
+		a.TitleFills == b.TitleFills && slices.Equal(a.RightItems, b.RightItems) && a.Header == b.Header &&
 		a.RightSystemItem == b.RightSystemItem && slices.Equal(a.RightSymbols, b.RightSymbols) &&
 		a.HeaderHeight == b.HeaderHeight && a.Animation == b.Animation &&
 		a.Search.Equal(b.Search)

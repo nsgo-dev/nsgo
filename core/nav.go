@@ -39,7 +39,8 @@ type screenNode struct {
 	headerStyle                 Style
 	headerClass                 Style                 // HeaderClass's, under headerStyle
 	symbols                     []driver.HeaderSymbol // HeaderRightSymbols's, as ScreenConfig has them
-	left, right, view           *node                 // the header views
+	left, right, view           *node                 // the header views, right the first of items
+	items                       []headerItem          // HeaderRight's views where the platform puts them in the bar one by one
 	bar                         *node                 // Header, unused under a native header
 	titleStyle, largeTitleStyle Style
 	// HeaderSearch state, tracked reactively from Screen.Search.
@@ -65,6 +66,12 @@ type screenNode struct {
 	titleFills     bool
 	sent           driver.ScreenConfig
 	sentOK         bool
+}
+
+// headerItem is one of HeaderRight's views, and whether it paints a background of its own.
+type headerItem struct {
+	view *node
+	fill bool
 }
 
 type navHooks struct {
@@ -228,7 +235,7 @@ func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
 	header := false
 	if sn.native {
 		sn.left = t.mountHeaderView(cx, n, s.HeaderLeft)
-		sn.right = t.mountHeaderView(cx, n, s.HeaderRight)
+		t.mountHeaderRight(cx, n)
 		sn.view = t.mountHeaderView(cx, n, s.HeaderTitle)
 		// The header a platform without a native one shows, made as NSH
 		// makes it, which the system header leaves unused.
@@ -263,6 +270,95 @@ func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
 			t.mount(inner, n, c)
 		}
 	})
+}
+
+// mountHeaderRight mounts screen n's HeaderRight: as one header view, and on an iPhone or iPad, whose bar has a button for each of its own, as one for each view of a row that gives them (ui.NavPage's Trailing). HeaderRightSystemItem and HeaderRightSymbols stand for the views of one.
+func (t *Tree) mountHeaderRight(cx *Scope, n *node) {
+	sn := n.screen
+	s := sn.screen
+	env := t.root.Env()
+	if s.HeaderRight == nil || env.hostUntracked() != OSIOS || Untracked(cx, env.Idiom) == IdiomTV || s.IOS.HeaderRightSystemItem != 0 || s.IOS.HeaderRightSymbols != nil {
+		sn.right = t.mountHeaderView(cx, n, s.HeaderRight)
+		return
+	}
+	views := []Node{s.HeaderRight}
+	if row, ok := s.HeaderRight.(interface{ HeaderItems() []Node }); ok {
+		views = row.HeaderItems()
+	}
+	for _, el := range views {
+		if v := t.mountHeaderView(cx, n, el); v != nil {
+			sn.items = append(sn.items, headerItem{view: v})
+		}
+	}
+	if len(sn.items) > 0 {
+		sn.right = sn.items[0].view
+	}
+}
+
+// fillHeaderItems follows which header items paint a background of their own, for the platform to leave its glass out from under them.
+func (t *Tree) fillHeaderItems() {
+	for _, n := range t.headerViews {
+		if n.deleted || n.parent == nil || n.parent.screen == nil {
+			continue
+		}
+		items := n.parent.screen.items
+		for i := range items {
+			if items[i].view != n {
+				continue
+			}
+			if fill := t.paintsFill(n); fill != items[i].fill {
+				items[i].fill = fill
+				t.mark(n.parent)
+			}
+		}
+	}
+}
+
+// paintsFill reports whether what n shows is one view with a background, or glass, of its own, such as a filled button. A row of several is not, whatever is in it, nor is one that only a state such as a press fills.
+func (t *Tree) paintsFill(n *node) bool {
+	for n != nil {
+		if n.restingFill() {
+			return true
+		}
+		var only *node
+		for _, c := range n.flatChildren() {
+			if c.hidden || c.style.Display == DisplayNone || c.frame.Size.Width <= 0 || c.frame.Size.Height <= 0 {
+				continue
+			}
+			if only != nil {
+				return false
+			}
+			only = c
+		}
+		n = only
+	}
+	return false
+}
+
+// restingFill reports whether n's style without its states' paints a background or glass.
+func (n *node) restingFill() bool {
+	var background Color
+	var gradients, clipped, glass bool
+	add := func(s *Style) {
+		if s.Background != 0 || s.Gradients != nil {
+			// A style's Background without Gradients replaces those under it.
+			gradients = len(s.Gradients) > 0
+		}
+		background = cmpOr(s.Background, background)
+		clipped = clipped || s.BackgroundClip == BackgroundClipText
+		glass = glass || s.GlassEffect != GlassNone
+	}
+	if n.cls != nil {
+		add(n.cls.normal)
+	}
+	add(n.base)
+	if n.dyn != nil {
+		add(n.dyn)
+	}
+	if n.cls != nil {
+		add(n.cls.important)
+	}
+	return glass || !clipped && (gradients || driver.ResolveColor(background, n.color, n.palette())&0xff != 0)
 }
 
 // mountHeaderView builds a header view where it is written, under screen
@@ -340,6 +436,9 @@ func (t *Tree) titleRoom(screen *node, fills bool) Points {
 	}
 	if sn.right != nil && !sn.right.deleted {
 		w -= sn.right.frame.Size.Width
+	}
+	for i := 1; i < len(sn.items); i++ {
+		w -= sn.items[i].view.frame.Size.Width
 	}
 	return max(w, 0)
 }
@@ -426,6 +525,7 @@ func gridFillsWidth(n *node) bool {
 // emitHeaderViews sends the header views before the tree's, so the
 // screens naming them find them.
 func (t *Tree) emitHeaderViews() {
+	t.fillHeaderItems()
 	for _, n := range t.headerViews {
 		if !n.deleted {
 			t.emit(n)
@@ -584,6 +684,9 @@ func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 		TitleFont:           headerFont(sn.titleStyle),
 		LargeTitleFont:      headerFont(sn.largeTitleStyle),
 		RightWithLargeTitle: s.Android.HeaderRightWithLargeTitle,
+	}
+	for _, it := range sn.items {
+		c.RightItems = append(c.RightItems, driver.HeaderItem{View: headerID(it.view), Fill: it.fill})
 	}
 	if sn.searchActive && s.Search != nil {
 		c.Search = &driver.ScreenSearchConfig{

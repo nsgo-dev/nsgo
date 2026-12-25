@@ -67,7 +67,7 @@ func systemNavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPag
 		p.HeaderLeft = navItems(header.Leading)
 	}
 	if len(header.Trailing) > 0 {
-		p.HeaderRight = navItems(header.Trailing)
+		p.HeaderRight = navTrailing(header.Trailing)
 		p.IOS.HeaderRightSymbols = header.Symbols
 	}
 	if !transparent {
@@ -85,6 +85,21 @@ func systemNavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPag
 	})
 	p.Children = append(slices.Clip(p.Children), bar)
 	return p
+}
+
+// navTrailing are the views at the end of the system header: in a row, or one by one where the system's bar has a button for each, so that one with its own background, such as a filled Button, stands beside the others' glass rather than in it.
+type navTrailing []core.Node
+
+// Render implements core.Node.
+func (n navTrailing) Render(*core.Scope) core.Node { return navItems(n) }
+
+// HeaderItems implements the row of core's Screen.HeaderRight.
+func (n navTrailing) HeaderItems() []core.Node {
+	items := make([]core.Node, len(n))
+	for i, v := range n {
+		items[i] = navItems([]core.Node{v})
+	}
+	return items
 }
 
 // navItems lays out views of the system header in a row.

@@ -276,8 +276,7 @@ func (a *App) shownWith(unsized bool) []*View {
 	for _, v := range append([]*View(nil), out...) {
 		var extra []driver.NodeID
 		if !v.Screen.Equal(ScreenConfig{}) && !v.Screen.HeaderHidden {
-			header := v.headerViews()
-			extra = append(extra, header[:]...)
+			extra = append(extra, v.headerViews()...)
 			if v.searchField != nil {
 				out = append(out, v.searchField)
 				if v.searchCancel != nil && (v.searchField.Focused || v.searchField.Text != "") {
@@ -370,7 +369,7 @@ func (a *App) mounted() []*View {
 	// bar; an element taken out of the tree is no root.
 	var loose []*View
 	for _, v := range a.views {
-		ids := []driver.NodeID{v.Screen.Left, v.Screen.Right, v.Screen.TitleView, v.Screen.Header, v.Input.Accessory}
+		ids := append(v.headerViews(), v.Screen.Header, v.Input.Accessory)
 		if v.PictureInPicture.Size != (driver.Size{}) {
 			ids = append(ids, v.ID)
 		}

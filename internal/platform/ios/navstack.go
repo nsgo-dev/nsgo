@@ -996,7 +996,11 @@ func (s *surface) coverScreens(items []driver.MountItem) {
 			continue
 		}
 		g := &goneScreen{screen: v, controller: v.bar.controller, native: v.native}
-		for _, id := range []driver.NodeID{v.bar.config.Left, v.bar.config.Right, v.bar.config.TitleView} {
+		ids := []driver.NodeID{v.bar.config.Left, v.bar.config.Right, v.bar.config.TitleView}
+		for _, it := range v.bar.config.RightItems {
+			ids = append(ids, it.View)
+		}
+		for _, id := range ids {
 			if h := s.viewOf(id); h != nil && h.headerWrap != 0 {
 				g.wraps = append(g.wraps, h.headerWrap)
 			}
