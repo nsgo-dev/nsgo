@@ -688,13 +688,22 @@ func (t *Tree) historyDepth() int {
 	return depth
 }
 
-// invalidateBackPlacesFor drops the back handlers' places when n, coming, going or moving, may be what shows one of them.
+// invalidateBackPlacesFor drops the back handlers' places when n, coming,
+// going or moving, may be what shows one of them, including through a
+// region whose visibility follows its children (keyPlacesOf).
 func (t *Tree) invalidateBackPlacesFor(n *node) {
 	if t.backPlaces == nil {
 		return
 	}
 	if n == nil || n.hoist != nil || (n.owner != nil && n.owner.keyMark == t.backPlacesRound) {
 		t.backPlaces = nil
+		return
+	}
+	for p := n.parent; p != nil && p.kind == 0; p = p.parent {
+		if p.owner != nil && p.owner.keyMark == t.backPlacesRound {
+			t.backPlaces = nil
+			return
+		}
 	}
 }
 
@@ -706,6 +715,9 @@ func (t *Tree) invalidateBackPlacesFor(n *node) {
 func (t *Tree) backTaken() bool {
 	if t.topmostCancel(t.view) != nil || t.topOverlay(t.view) != nil || t.framedCancel(t.view) != nil {
 		return true
+	}
+	if t.keysChanged {
+		t.backPlaces = nil
 	}
 	for _, b := range t.backs {
 		if b.owner.Disposed() || !t.focusWithin(b.within) || !t.backTakes(b) {

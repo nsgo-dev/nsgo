@@ -203,7 +203,7 @@ func sameListCommand(a, b listCommand) bool {
 	if a.pin == nil {
 		return true
 	}
-	return a.pin.end == b.pin.end && a.pin.index == b.pin.index &&
+	return a.pin.end == b.pin.end && a.pin.nearest == b.pin.nearest && a.pin.index == b.pin.index &&
 		a.pin.viewPosition == b.pin.viewPosition && a.pin.viewOffset == b.pin.viewOffset
 }
 

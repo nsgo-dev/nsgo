@@ -126,10 +126,10 @@ type Tree struct {
 	dirtyTooltips       []*node
 	tooltipsDirty       bool
 	// tipHovered holds the views with a tooltip the mouse is over, outermost first; only the innermost one's tooltip shows (hoverTip).
-	tipHovered []*node
-	headerViews         []*node
-	inputBars           []*node
-	status              statusBars
+	tipHovered  []*node
+	headerViews []*node
+	inputBars   []*node
+	status      statusBars
 	// topBackground is the color WindowSetBackground last gave the window's default title bar (emitWindowBackground).
 	topBackground  Color
 	topBgDirty     bool
@@ -1926,9 +1926,7 @@ func (t *Tree) newNode(kind driver.ViewKind, parent *node, owner *Scope) *node {
 			}
 		})
 	}
-	if t.backPlaces != nil && owner != nil && owner.keyMark == t.backPlacesRound {
-		t.backPlaces = nil
-	}
+	t.invalidateBackPlacesFor(n)
 	return n
 }
 
@@ -2139,6 +2137,7 @@ func (t *Tree) discard(n *node) {
 		return
 	}
 	t.invalidatePageOrigins()
+	t.invalidateBackPlacesFor(n)
 	if n.hasFlag(flagElement) {
 		// An element only leaves; its owner releases it.
 		n.parent = nil
@@ -2153,7 +2152,6 @@ func (t *Tree) discard(n *node) {
 			d.target = nil
 		}
 	}
-	t.invalidateBackPlacesFor(n)
 	if n.tip != nil {
 		t.queueDirtyTooltip(n)
 	} else if n.tooltipDescription != "" || n.hasFlag(flagHasTooltip) {
@@ -3836,7 +3834,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if h := t.previewing; h != nil && ev.ID != 0 && ev.ID == t.previewed {
 			// The gesture moved the handler's views: it takes the moving one away.
 			t.previewing, t.previewed = nil, 0
-			if !h.owner.Disposed() {
+			if !h.owner.Disposed() && t.activeBackHandler() == h {
 				t.within(h.owner, h.previewed)
 				t.changed = true
 				return

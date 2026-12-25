@@ -389,6 +389,9 @@ func (t *Tree) placeFrames() {
 func (t *Tree) hoist(n *node, h *hoistNode) {
 	h.host = t.hostOf(n)
 	n.ownExtra().hoist = h
+	if h.modal != nil || h.topmost() {
+		t.backPlaces = nil
+	}
 	t.invalidatePageOrigins()
 	addHosted(h.host, n)
 	t.addFrame(h.host)
@@ -682,6 +685,10 @@ func (t *Tree) modalEvent(n *node, ev driver.Event) {
 	}
 	if ev.Finished && !h.dismissed {
 		h.dismissed = true
+		t.backPlaces = nil
+		if n.kind == driver.KindModal {
+			t.keysChanged = true
+		}
 		t.relayout(n)
 	}
 	if f := h.modal.OnRequestClose; f != nil {

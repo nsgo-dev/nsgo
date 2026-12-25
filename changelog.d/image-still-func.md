@@ -1,3 +1,3 @@
 ### Added
 
-- Add `core.Image.StillFunc`, which switches an image between still and animated in place.
+- Switch an image between still and animated in place with `core.Image.StillFunc`.

@@ -270,7 +270,7 @@ func (t *Tree) endPageMotion(stack *node, m *pageMotion, notify bool) {
 // setUnder keeps page n shown under a push, without input, or lets it go.
 func (t *Tree) setUnder(n *node, under bool) {
 	n.screen.under = under
-	t.keysChanged = true
+	t.keysChanged, t.backPlaces = true, nil
 	if !n.deleted {
 		t.restyle(n)
 	}

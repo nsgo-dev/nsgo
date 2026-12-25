@@ -37,7 +37,7 @@ Set `Animation: core.ScreenShared` on the page you push to fade it in and move m
 - `HeaderLargeTitle` shows a large title that collapses as the page scrolls.
 - `HeaderTitleStyle` sets the title's font.
 - Use `TitleFunc` for a title that changes. The next page's system back button uses that title unless you give this page a `HeaderBackTitle` or `HeaderBackTitleFunc`.
-- `cx.OnBackPress` runs before going back, for unsaved changes. Use `cx.OnBackPressWith` with `core.BackOptions.OnProgress` on Android 14+ to drive custom dismiss gestures (such as a vertical bottom sheet or edge-aware drawer) from `core.BackProgress` (`Edge`, clamped `Progress` in `[0, 1]`, and `BackGestureStart`/`Move`/`Cancel`/`Finish` phase); cancellation restores state without dispatching back, completion delivers finish followed by one back action, and modals taking back suppress updates to handlers behind them. `NoPopOnSwipe` turns off iOS's swipe back.
+- `cx.OnBackPress` runs before going back, for unsaved changes. Use `cx.OnBackPressWith` with `core.BackOptions.OnProgress` on Android 14+ to drive custom dismiss gestures (such as a vertical bottom sheet or edge-aware drawer) from `core.BackProgress` (`Edge`, clamped `Progress` in `[0, 1]`, and `BackGestureStart`/`Move`/`Cancel`/`Finish` phase); cancellation restores state without dispatching back, completion delivers finish followed by one back action, and handlers inside the topmost modal run before closing it while modals suppress handlers behind them. `NoPopOnSwipe` turns off iOS's swipe back.
 
 ## Full screen
 

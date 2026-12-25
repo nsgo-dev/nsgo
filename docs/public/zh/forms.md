@@ -21,9 +21,9 @@ ui.Input{
 }
 ```
 
-- `Masked` 隐藏字符；`Multiline` 换行并随内容增高。
-- `Readonly` 允许选择但不能编辑；`Disabled` 禁用。
-- `KeyboardType` 选择手机键盘，比如 `core.KeyboardEmail`。
+- `Masked`（`MaskedFunc`）隐藏字符；`Multiline` 换行并随内容增高。
+- `Readonly`（`ReadonlyFunc`）允许选择但不能编辑；`Disabled` 禁用。
+- `KeyboardType`（`KeyboardTypeFunc`）选择手机键盘，比如 `core.KeyboardEmail`；`ReturnKeyType`（`ReturnKeyTypeFunc`）和 `SubmitBehavior`（`SubmitBehaviorFunc`）原地更新回车键外观与提交行为，保留焦点与选区。
 - `AutoComplete` 告诉系统要自动填充什么。
 - `MaxLength` 限制长度。
 - `OnKeyPress` 和 `OnPaste` 接收按键和粘贴。

@@ -58,7 +58,7 @@ core.List{
 - `StickyHeaderIndices` 固定某些行，比如分组标题。
 - `OnLoadMore` 在接近末尾时运行，用于加载下一页。
 - `Alignment: core.ListAlignEnd` 从末尾开始并跟随新行，就像聊天那样。
-- `Ref.ScrollToIndex` 滚动到某一行。
+- `Ref.ScrollToIndex` 滚动到某一行；`Ref.RevealIndex` 按最小距离滚动以完整显示该行，行高于列表时对齐到行首。
 - `RetainNearbyRows` 在两侧各额外保留三屏已绑定的行，回滚时可以直接复用。保留的行仍然活跃，会占用更多内存，不计入 `MaxCells`。
 - `MaxCells` 限制保留供复用的闲置单元数量，超出时优先销毁最早的单元以释放解码图片等资源（`0` 表示不限制）。
 
