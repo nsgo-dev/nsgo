@@ -59,7 +59,7 @@ return core.VStack(core.Style{},
 )
 ```
 
-`chat.Composer` waits for the commit for you, including in drafts with inline tokens. `base.TokenInput.OnCompositionChange` reports the end after updating the token draft.
+`chat.Composer` waits for the commit for you, including in drafts with inline tokens. Return sends its draft on desktops and breaks the line on phones and tablets, unless `SubmitBehavior` says otherwise; `SubmitBehaviorFunc` follows a "Press Return to send" setting while the user writes. `base.TokenInput.OnCompositionChange` reports the end after updating the token draft.
 
 ## Focus and the keyboard
 

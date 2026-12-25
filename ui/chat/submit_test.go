@@ -1,0 +1,125 @@
+package chat
+
+import (
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+)
+
+// startSubmit runs a composer with a plain draft, or one of runs and tokens, that keeps its draft when it sends.
+func startSubmit(t *testing.T, e core.Environment, tokens bool, edit func(cx *core.Scope, c *Composer)) (app *nsgotest.App, text func() string, sends *int) {
+	t.Helper()
+	sends = new(int)
+	app = start(t, e, func(cx *core.Scope) core.Node {
+		c := Composer{Label: "Message", SendLabel: "Send", StopLabel: "Stop", OnSend: func() { *sends++ }}
+		if tokens {
+			draft := core.NewSignalFunc(cx, Draft{}, Draft.Equal)
+			c.Tokens, c.OnTokensChange = draft.Get, draft.Set
+			text = func() string { return draft.GetUntracked().Text() }
+		} else {
+			draft := core.NewSignal(cx, "")
+			c.Draft, c.OnDraftChange = draft.Get, draft.Set
+			text = draft.GetUntracked
+		}
+		edit(cx, &c)
+		return c
+	})
+	return app, text, sends
+}
+
+// TestComposerSubmitBehavior checks what Return does by default on each device and as SubmitBehavior and SubmitBehaviorFunc say.
+func TestComposerSubmitBehavior(t *testing.T) {
+	const sent, broken = "ab", "ab\n"
+	for name, tc := range map[string]struct {
+		env      core.Environment
+		behavior core.SubmitBehavior
+		want     string
+		blurs    bool
+	}{
+		"desktop default":         {desktopEnv, core.SubmitBehaviorDefault, sent, false},
+		"desktop newline":         {desktopEnv, core.SubmitBehaviorNewline, broken, false},
+		"desktop submit":          {desktopEnv, core.SubmitBehaviorSubmit, sent, false},
+		"desktop blur and submit": {desktopEnv, core.SubmitBehaviorBlurAndSubmit, sent, true},
+		"phone default":           {phoneEnv, core.SubmitBehaviorDefault, broken, false},
+		"phone newline":           {phoneEnv, core.SubmitBehaviorNewline, broken, false},
+		"phone submit":            {phoneEnv, core.SubmitBehaviorSubmit, sent, false},
+	} {
+		for _, tokens := range []bool{false, true} {
+			for _, follows := range []bool{false, true} {
+				mode := "/text"
+				if tokens {
+					mode = "/tokens"
+				}
+				if follows {
+					mode += "/func"
+				}
+				t.Run(name+mode, func(t *testing.T) {
+					app, text, sends := startSubmit(t, tc.env, tokens, func(_ *core.Scope, c *Composer) {
+						if follows {
+							c.SubmitBehaviorFunc = func() core.SubmitBehavior { return tc.behavior }
+						} else {
+							c.SubmitBehavior = tc.behavior
+						}
+					})
+					app.Type("id:composer", "ab")
+					app.Submit("id:composer")
+					want := 0
+					if tc.want == sent {
+						want = 1
+					}
+					if text() != tc.want || *sends != want {
+						t.Fatalf("Return left %q and sent %d times, want %q and %d", text(), *sends, tc.want, want)
+					}
+					if got := !app.Find("id:composer").Focused; got != tc.blurs {
+						t.Fatalf("Return took the focus away: %v, want %v", got, tc.blurs)
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestComposerSubmitBehaviorFollowsSetting turns an app's "Press Return to send" setting off and on while the editor holds a draft, which keeps its text and focus.
+func TestComposerSubmitBehaviorFollowsSetting(t *testing.T) {
+	for name, tokens := range map[string]bool{"text": false, "tokens": true} {
+		t.Run(name, func(t *testing.T) {
+			var returnSends *core.Signal[bool]
+			app, text, sends := startSubmit(t, desktopEnv, tokens, func(cx *core.Scope, c *Composer) {
+				returnSends = core.NewSignal(cx, false)
+				c.SubmitBehaviorFunc = func() core.SubmitBehavior {
+					if returnSends.Get() {
+						return core.SubmitBehaviorSubmit
+					}
+					return core.SubmitBehaviorNewline
+				}
+			})
+			app.Type("id:composer", "ab")
+			app.Key("enter")
+			if text() != "ab\n" || *sends != 0 {
+				t.Fatalf("with the setting off, Return left %q and sent %d times", text(), *sends)
+			}
+			returnSends.Set(true)
+			app.Settle()
+			if !app.Find("id:composer").Focused || text() != "ab\n" {
+				t.Fatalf("changing the setting left focus %v and draft %q", app.Find("id:composer").Focused, text())
+			}
+			app.Key("enter")
+			if text() != "ab\n" || *sends != 1 {
+				t.Fatalf("with the setting on, Return left %q and sent %d times", text(), *sends)
+			}
+		})
+	}
+}
+
+// TestComposerNewlineAcceptsSuggestion checks Return still takes the highlighted row of an open list where it otherwise breaks the line.
+func TestComposerNewlineAcceptsSuggestion(t *testing.T) {
+	app, s := startTokenComposer(t, desktopEnv, func(c *Composer) { c.SubmitBehavior = core.SubmitBehaviorNewline })
+	app.Type("id:composer", "@ma")
+	app.Key("enter")
+	app.Key("enter")
+	want := Draft{Runs: []Run{TokenRun(Token{ID: "f-main", Label: "main.go", Kind: "file"}), TextRun("\n")}}
+	if got := s.draft.GetUntracked(); !got.Equal(want) || s.sends != 0 {
+		t.Fatalf("draft %+v after %d sends, want %+v and none", got, s.sends, want)
+	}
+}

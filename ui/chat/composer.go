@@ -66,6 +66,10 @@ type Composer struct {
 	OnPaste func(core.PasteEvent)
 	// PasteBehavior is the editor's, as core.Input's: core.PasteReport keeps pasted text out of the draft, for OnPaste to handle, such as by attaching a large paste as a file.
 	PasteBehavior core.PasteBehavior
+	// SubmitBehavior decides what Return does in the editor, as core.Input's: core.SubmitBehaviorSubmit sends the draft and core.SubmitBehaviorNewline breaks the line. Its default sends on desktops, where Shift+Return breaks the line, and breaks the line on phones and tablets.
+	SubmitBehavior core.SubmitBehavior
+	// SubmitBehaviorFunc replaces SubmitBehavior and may change, as an app's own "Press Return to send" setting does, keeping the draft and the focus.
+	SubmitBehaviorFunc func() core.SubmitBehavior
 	// AutoFocus focuses the editor as the composer mounts, as core.Input's.
 	AutoFocus bool
 	// Ref is the editor's, so Ref.Focus focuses it and core.FocusedRef returns it while it has the focus.
@@ -228,9 +232,18 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		}
 		return Trigger{}
 	}
-	submit := core.SubmitBehaviorNewline
-	if cx.Env().Desktop() {
-		submit = core.SubmitBehaviorSubmit
+	desktop := cx.Env().Desktop()
+	resolve := func(b core.SubmitBehavior) core.SubmitBehavior {
+		if b == core.SubmitBehaviorDefault && desktop {
+			return core.SubmitBehaviorSubmit
+		}
+		return b
+	}
+	submit, submitFunc := m.SubmitBehavior, m.SubmitBehaviorFunc
+	if submitFunc == nil {
+		submit = resolve(submit)
+	} else {
+		submitFunc = func() core.SubmitBehavior { return resolve(m.SubmitBehaviorFunc()) }
 	}
 	// Parts are named after the composer's TestID, so two composers' editors differ.
 	editorID, suggestionsID := "composer", "composer-suggestions"
@@ -259,20 +272,21 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			return defaultTokenChip(cx, ct, selected)
 		}
 		in := base.TokenInput{
-			State:           tokenState,
-			Value:           valueFn,
-			OnChange:        onChange,
-			OnSubmit:        func(base.TokenDraft) { send() },
-			SubmitBehavior:  submit,
-			RenderToken:     renderToken,
-			Label:           m.Label,
-			Placeholder:     m.Placeholder,
-			PlaceholderFunc: m.PlaceholderFunc,
-			TestID:          editorID,
-			Suggest:         suggest,
-			Expanded:        listedFn,
-			AutoFocus:       m.AutoFocus,
-			Ref:             ref,
+			State:              tokenState,
+			Value:              valueFn,
+			OnChange:           onChange,
+			OnSubmit:           func(base.TokenDraft) { send() },
+			SubmitBehavior:     submit,
+			SubmitBehaviorFunc: submitFunc,
+			RenderToken:        renderToken,
+			Label:              m.Label,
+			Placeholder:        m.Placeholder,
+			PlaceholderFunc:    m.PlaceholderFunc,
+			TestID:             editorID,
+			Suggest:            suggest,
+			Expanded:           listedFn,
+			AutoFocus:          m.AutoFocus,
+			Ref:                ref,
 			OnFocus: func() {
 				focused.Set(true)
 				if m.OnFocus != nil {
@@ -302,7 +316,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 		}
 		editor = in
 	} else {
-		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: ref,
+		in := base.Input{Value: draft, OnChange: m.OnDraftChange, Multiline: true, SubmitBehavior: submit, SubmitBehaviorFunc: submitFunc, Label: m.Label, Placeholder: m.Placeholder, PlaceholderFunc: m.PlaceholderFunc, TestID: editorID, Suggest: suggest, AutoFocus: m.AutoFocus, Ref: ref,
 			OnSubmit:      func(string) { send() },
 			OnPaste:       m.OnPaste,
 			PasteBehavior: m.PasteBehavior,

@@ -214,9 +214,9 @@ type TokenInput struct {
 	OnChange func(TokenDraft)
 	// OnSubmit runs when Return submits according to SubmitBehavior.
 	OnSubmit func(TokenDraft)
-	// SubmitBehavior decides what Return does: SubmitBehaviorSubmit calls
-	// OnSubmit; any other value inserts a newline.
-	SubmitBehavior core.SubmitBehavior
+	// SubmitBehavior decides what Return does: SubmitBehaviorSubmit calls OnSubmit, SubmitBehaviorBlurAndSubmit takes the focus away too, and any other value inserts a newline. SubmitBehaviorFunc replaces it and may change, keeping the draft and the focus.
+	SubmitBehavior     core.SubmitBehavior
+	SubmitBehaviorFunc func() core.SubmitBehavior
 	// RenderToken draws an inline token chip; selected is true while the
 	// editor's selection covers it. When nil, a plain unstyled text span of
 	// token.Label is drawn.
@@ -1563,9 +1563,16 @@ func (e *tokenInput) editAction(action core.EditAction) {
 }
 
 func (e *tokenInput) submitReturn() {
-	if e.p.SubmitBehavior == core.SubmitBehaviorSubmit {
+	behavior := e.p.SubmitBehavior
+	if e.p.SubmitBehaviorFunc != nil {
+		behavior = core.Untracked(e.cx, e.p.SubmitBehaviorFunc)
+	}
+	if behavior == core.SubmitBehaviorSubmit || behavior == core.SubmitBehaviorBlurAndSubmit {
 		if e.p.OnSubmit != nil {
 			e.p.OnSubmit(e.doc.draft())
+		}
+		if behavior == core.SubmitBehaviorBlurAndSubmit {
+			e.sinkRef.Blur()
 		}
 		return
 	}

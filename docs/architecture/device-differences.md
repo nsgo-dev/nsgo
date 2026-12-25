@@ -73,7 +73,7 @@ Shortcut hints in `ui` follow `Env.HardwareKeyboard()` (tracked reactively, so a
 | `base.NumberInput` | Pressing a stepper focuses the input | Pressing a stepper leaves focus alone | `Env.HardwareKeyboard()` |
 | `ui.Slider`, `ui.Rating` | A press focuses and rings the control | No focus | `base.Slider` / `base.Rating` |
 | `ui/chat` effort picker | Takes focus as it opens | Leaves the focus alone | `!ui.Touch(cx)` (`Env.Pointer() != core.PointerCoarse`) |
-| `ui/chat` composer | Return submits | Return adds a line | `Env.Desktop()` |
+| `ui/chat` composer | Return submits | Return adds a line | `Env.Desktop()`, unless the app sets `SubmitBehavior` or `SubmitBehaviorFunc` |
 
 ## System look
 
