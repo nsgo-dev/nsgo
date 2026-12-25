@@ -3,6 +3,8 @@
 // The first frame of such a file is a Xing or Info header whose LAME extension counts the samples the encoder added before and after the audio. Core Audio and GStreamer trim them, and keep positions, durations and seeks on the trimmed timeline, only when the encoder's name there starts with "LAME"; ffmpeg writes "Lavc" or "Lavf" over the same fields, and its own demuxer, which Chrome uses, takes all three. Giving the decoder a copy that says "LAME" trims each file once, in the decoder, where cutting the decoded samples would have to know what each decoder and version already cut, and could not reach a player's timeline.
 //
 // Core Audio also counts one MPEG frame too many in some files below 44.1 kHz whose header is an Info one, which marks a constant bitrate, whoever wrote them, and leaves that much padding at their end. It takes the header's own count from a Xing one, so the copy says that too; other decoders read both alike.
+//
+// Media Foundation goes by none of these fields, whoever wrote them, so an Extent tells the Windows backend what to leave out.
 package mp3tag
 
 import (
@@ -33,7 +35,8 @@ type tag struct {
 	// delay and padding are the samples the encoder added before and after the audio, and samples all of the file's, both included.
 	delay, padding int
 	samples        int64
-	rate           int
+	// rate is the file's samples a second, and frame how many one MPEG frame has.
+	rate, frame int64
 }
 
 // read finds the LAME extension in the first MPEG audio frame of r, after its ID3v2 tags. It reports false for a file without one, or cut short inside it.
@@ -112,23 +115,44 @@ func read(r io.ReaderAt) (tag, bool) {
 		delay:     int(b[at+21])<<4 | int(b[at+22])>>4,
 		padding:   int(b[at+22]&15)<<8 | int(b[at+23]),
 		samples:   frames * frame,
-		rate:      [3]int{44100, 48000, 32000}[b[2]>>2&3] >> [4]int{2, 0, 1, 0}[version],
+		rate:      [3]int64{44100, 48000, 32000}[b[2]>>2&3] >> [4]int{2, 0, 1, 0}[version],
+		frame:     frame,
 	}, true
+}
+
+// Extent is how much of what an MP3 decodes to is the audio that was encoded, in samples.
+type Extent struct {
+	// Rate is in samples a second, and Frame how many one MPEG frame has.
+	Rate, Frame int64
+	// Delay and Padding are what the encoder added before and after the audio, and Samples all of the file's, both included and the frame of the header not.
+	Delay, Padding, Samples int64
+}
+
+// ExtentOf is the extent of the MP3 r. It reports false for a file without a header by ffmpeg or LAME, and for one whose delay and padding the file cannot have.
+func ExtentOf(r io.ReaderAt) (Extent, bool) {
+	t, ok := read(r)
+	if !ok || !t.sound() {
+		return Extent{}, false
+	}
+	return Extent{Rate: t.rate, Frame: t.frame, Delay: int64(t.delay), Padding: int64(t.padding), Samples: t.samples}, true
+}
+
+// sound reports whether ffmpeg or LAME wrote t, with a delay and padding the file can have.
+func (t tag) sound() bool {
+	switch t.encoder[:4] {
+	case "Lavc", "Lavf", "LAME":
+		return int64(t.delay+t.padding) < t.samples
+	}
+	return false
 }
 
 // misread is the tag of r when a decoder does not go by it as it is: ffmpeg's, or LAME's in an Info header below 44.1 kHz. It leaves out one whose delay and padding the file cannot have.
 func misread(r io.ReaderAt) (tag, bool) {
 	t, ok := read(r)
-	if !ok || int64(t.delay+t.padding) >= t.samples {
+	if !ok || !t.sound() {
 		return tag{}, false
 	}
-	switch t.encoder[:4] {
-	case "Lavc", "Lavf":
-		return t, true
-	case "LAME":
-		return t, t.header != header && t.rate < 44100
-	}
-	return tag{}, false
+	return t, t.encoder[:4] != "LAME" || t.header != header && t.rate < 44100
 }
 
 // Patch is what changes in an MP3 for the decoder to trim it; the zero Patch changes nothing.

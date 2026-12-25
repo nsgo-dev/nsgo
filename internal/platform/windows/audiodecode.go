@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
+	"github.com/nsgo-dev/nsgo/internal/platform/mp3tag"
 )
 
 var (
@@ -173,10 +175,28 @@ type decodedSound struct {
 	data   []byte
 }
 
-// decodeWindowsSound decodes at most limit of data to float PCM. A sound whose PCM within limit would exceed maxDecoded bytes reports QuotaExceeded and keeps none.
+// mfDecoderDelay is how many samples Media Foundation's MP3 decoder leaves out before its first.
+const mfDecoderDelay = 528
+
+// mp3Audio finds the audio that was encoded in the frames Media Foundation decoded of an MP3: it is length frames from start. Media Foundation decodes the encoder's delay and padding whichever encoder the header names, and takes the MPEG frame of an Info header, unlike a Xing one, for audio before them. The decoder is one sample later than what it leaves out. It reports false for any other number of frames, as what they hold is then not known.
+func mp3Audio(x mp3tag.Extent, frames int64) (start, length int64, ok bool) {
+	start = x.Delay + 1
+	switch frames + mfDecoderDelay {
+	case x.Samples + x.Frame:
+		start += x.Frame
+	case x.Samples:
+	default:
+		return 0, 0, false
+	}
+	return start, min(x.Samples-x.Delay-x.Padding, frames-start), start < frames
+}
+
+// decodeWindowsSound decodes at most limit of data to float PCM, without the delay and padding of an MP3's encoder. A sound whose PCM within limit would exceed maxDecoded bytes reports QuotaExceeded and keeps none.
 func decodeWindowsSound(data []byte, name string, limit time.Duration, maxDecoded int64) (decodedSound, driver.AudioEvent, error) {
 	var pcm decodedSound
 	var event driver.AudioEvent
+	tooLarge := audioFailure(driver.AudioQuotaExceeded, "the sound exceeds its decoded size limit")
+	tooLong := driver.AudioEvent{Phase: driver.AudioLoaded, Duration: limit, Cut: true}
 	reader, err := soundReader(data, name)
 	if err != nil {
 		return pcm, event, err
@@ -189,6 +209,9 @@ func decodeWindowsSound(data []byte, name string, limit time.Duration, maxDecode
 	if err := setSoundFormat(reader); err != nil {
 		return pcm, event, err
 	}
+	// The encoder's samples count toward neither limit, so that many more are decoded before they are cut.
+	extent, isMP3 := mp3tag.ExtentOf(bytes.NewReader(data))
+	added := int(extent.Delay + extent.Padding + extent.Frame)
 	var format soundFormat
 	var frameBytes, maxBytes int
 	readFormat := true
@@ -225,16 +248,16 @@ func decodeWindowsSound(data []byte, name string, limit time.Duration, maxDecode
 				maxBytes = int(min(int64(limit/time.Microsecond)*int64(actual.rate)/1e6, maxDecoded/int64(frameBytes)+1)) * frameBytes
 				readFormat = false
 			}
-			cut, large, err := pcm.appendSample(sample, int(format.channels)*4, maxBytes, maxDecoded)
+			cut, large, err := pcm.appendSample(sample, int(format.channels)*4, maxBytes+added*frameBytes, maxDecoded+int64(added*frameBytes))
 			sample.release()
 			if err != nil {
 				return decodedSound{}, event, err
 			}
 			if large {
-				return decodedSound{}, audioFailure(driver.AudioQuotaExceeded, "the sound exceeds its decoded size limit"), nil
+				return decodedSound{}, tooLarge, nil
 			}
 			if cut {
-				return decodedSound{}, driver.AudioEvent{Phase: driver.AudioLoaded, Duration: limit, Cut: true}, nil
+				return decodedSound{}, tooLong, nil
 			}
 		}
 		if flags&mfReaderEnd != 0 {
@@ -243,6 +266,17 @@ func decodeWindowsSound(data []byte, name string, limit time.Duration, maxDecode
 	}
 	if len(pcm.data) == 0 {
 		return pcm, event, errors.New("the sound has no samples")
+	}
+	if isMP3 {
+		if start, length, ok := mp3Audio(extent, int64(len(pcm.data)/frameBytes)); ok {
+			pcm.data = pcm.data[int(start)*frameBytes : int(start+length)*frameBytes]
+		}
+	}
+	if int64(min(len(pcm.data), maxBytes)) > maxDecoded {
+		return decodedSound{}, tooLarge, nil
+	}
+	if len(pcm.data) > maxBytes {
+		return decodedSound{}, tooLong, nil
 	}
 	duration := time.Duration(len(pcm.data)/frameBytes) * time.Second / time.Duration(format.rate)
 	return pcm, driver.AudioEvent{Phase: driver.AudioLoaded, Duration: duration, Bytes: int64(len(pcm.data))}, nil
