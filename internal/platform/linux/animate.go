@@ -46,6 +46,24 @@ func (v *view) shownStyle() *driver.ViewStyle {
 	return s
 }
 
+// shownOpacity is shownStyle's opacity.
+func (v *view) shownOpacity() float32 {
+	switch {
+	case v.animated != nil && v.animated.Has(driver.PropOpacity):
+		return v.animated.Opacity
+	case v.transition != nil:
+		return v.transition.shown.Opacity
+	}
+	return v.viewStyle().Opacity
+}
+
+// opacityChanged has syncPickCovers look again once v, whose shown opacity was was, starts or stops being fully transparent: GTK's picking passes through it only then, so the frames of a fade in between leave the covers alone.
+func (w *window) opacityChanged(v *view, was float32) {
+	if len(w.nativeTargets) > 0 && (was <= 0) != (v.shownOpacity() <= 0) {
+		w.pickCoversStale = true
+	}
+}
+
 // setStyle applies v's new style, animating to it when it has a
 // transition.
 func (w *window) setStyle(v *view, s *driver.ViewStyle) {
@@ -260,14 +278,19 @@ func (w *window) showAnimated() {
 		if v.animated != nil {
 			prev = *v.animated
 		}
+		was := v.shownOpacity()
 		if vals.Set == 0 {
 			v.animated = nil
 		} else {
 			copy := vals
 			v.animated = &copy
 		}
+		w.opacityChanged(v, was)
 		w.invalidate(v, classifyAnimatedInvalidation(prev, vals, v.viewStyle().BackfaceHidden))
 	})
+	if w.pickCoversStale {
+		w.syncPickCovers()
+	}
 	if ch := canvases.Load(); ch != nil {
 		ch.changedCanvases(w)
 	}
@@ -531,9 +554,14 @@ func (w *window) tick(at time.Time, fromFrameClock bool) {
 	now := time.Now()
 	live := w.animating[:0]
 	for _, v := range w.animating {
-		if !v.deleted && w.step(v, now, fromFrameClock) {
+		if v.deleted {
+			continue
+		}
+		was := v.shownOpacity()
+		if w.step(v, now, fromFrameClock) {
 			live = append(live, v)
 		}
+		w.opacityChanged(v, was)
 	}
 	clear(w.animating[len(live):])
 	w.animating = live

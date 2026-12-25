@@ -429,7 +429,7 @@ func above(v, m *view) bool {
 }
 
 func (v *view) PointerVisibility() (hidden, transparent bool) {
-	return v.viewStyle().Hidden, v.kind != driver.KindModal && v.shownStyle().Opacity <= 0
+	return v.viewStyle().Hidden, v.kind != driver.KindModal && v.shownOpacity() <= 0
 }
 
 func (v *view) PointerChildren(local driver.Point) (driver.Point, []*view) {

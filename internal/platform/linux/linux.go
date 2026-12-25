@@ -312,7 +312,7 @@ type window struct {
 	natives              map[uintptr]*view  // by the objects of hosted widgets
 	nativeTargets        map[*view]struct{} // views holding a native widget that takes its own pointer events
 	pickCovers           map[*view]struct{} // views drawn over a native target (syncPickCovers)
-	pickCoversStale      bool               // a native target came or went since syncPickCovers
+	pickCoversStale      bool               // a native target came or went, or a view turned fully transparent or back, since syncPickCovers
 	appID                string
 	keys                 []driver.KeyBinding
 	keyMatcher           driver.KeyMatcher

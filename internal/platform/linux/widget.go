@@ -776,7 +776,7 @@ func (w *window) syncPickCovers() {
 // pointer themselves and overlap b, in surface coordinates, to covers. A
 // view that clips its children and misses b holds none.
 func (w *window) collectPickCovers(v *view, b driver.Bounds, covers map[*view]struct{}) map[*view]struct{} {
-	if v.deleted || v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 || v.viewProps().PointerEvents == driver.PointerEventsNone {
+	if hidden, transparent := v.PointerVisibility(); v.deleted || hidden || transparent || v.viewProps().PointerEvents == driver.PointerEventsNone {
 		return covers
 	}
 	vb, _ := w.surfaceBounds(v)
