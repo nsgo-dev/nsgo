@@ -1407,7 +1407,7 @@ func (s *surface) presentSheet(v *view) {
 	ctrl := objc.ID(classSheet).Send(selNew)
 	container := ctrl.Send(sel("view"))
 	container.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("systemBackgroundColor")))
-	container.Send(selAddSubview, v.native)
+	s.rehome(v.native, func() { container.Send(selAddSubview, v.native) })
 	const pageSheet, formSheet = 1, 2
 	style := pageSheet
 	if c.Presentation == driver.ModalFormSheet {

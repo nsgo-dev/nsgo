@@ -100,6 +100,8 @@ type embedState struct {
 	hostStyle int
 	handlers  map[string]objc.ID
 	factories map[string]objc.ID
+	// moving are the stacks the host is taking to another superview.
+	moving []*navStack
 }
 
 // embedded returns the surface of an NSGoView.
@@ -148,6 +150,21 @@ func embedMethods() []objc.MethodDef {
 	}
 	return append(keyCommandMethods(), []objc.MethodDef{
 		{Cmd: sel("initWithFrame:"), Fn: embedInit},
+		// The host may take the view to another controller.
+		{Cmd: sel("willMoveToSuperview:"), Fn: func(self objc.ID, cmd objc.SEL, superview objc.ID) {
+			apple.Super(self, cmd, superview)
+			if s := embedded(self); s != nil {
+				s.embed.moving = append(s.embed.moving, s.leaveParents(self)...)
+			}
+		}},
+		{Cmd: sel("didMoveToSuperview"), Fn: func(self objc.ID, cmd objc.SEL) {
+			apple.Super(self, cmd)
+			if s := embedded(self); s != nil {
+				moved := s.embed.moving
+				s.embed.moving = nil
+				joinParents(moved)
+			}
+		}},
 		// Hardware keys reach the view while a field in it has the focus.
 		{Cmd: sel("pressesBegan:withEvent:"), Fn: pressesBegan},
 		{Cmd: sel("pressesEnded:withEvent:"), Fn: pressesEnded},

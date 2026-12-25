@@ -154,6 +154,29 @@ func TestSplitViewIsAUISplitViewController(t *testing.T) {
 	}
 }
 
+// An expanded split shows the columns its visibility says at any width, a phone's too, and so does the next one the app mounts.
+func TestSplitShowsItsColumnsAtAnyWidth(t *testing.T) {
+	sa := startSplit(t, false)
+	for i := range 3 {
+		// Another CompactWidth mounts the split anew.
+		sa.set(func() { sa.compact.Set(core.Points(i)) })
+		for v, ok := range map[base.ColumnVisibility]func(int) bool{
+			base.AllColumns:   func(mode int) bool { return mode >= 4 },
+			base.DoubleColumn: func(mode int) bool { return mode == 2 || mode == 3 },
+			base.DetailOnly:   func(mode int) bool { return mode == 1 },
+		} {
+			sa.set(func() { sa.visibility.Set(v) })
+			sa.wait(t, "the split shows "+v.String(), func(st ios.SplitState) bool {
+				return st.Found && !st.Collapsed && st.Adopted && ok(st.DisplayMode)
+			})
+		}
+		sa.set(func() { sa.visibility.Set(base.AllColumns) })
+	}
+	if r := sa.reports(); len(r) != 0 {
+		t.Errorf("the app's own visibility was reported: %v", r)
+	}
+}
+
 // Below CompactWidth the split collapses into one stack of the columns'
 // pages, up to the first the visibility shows; going back from a column's
 // first page shows the column before and reports it.
@@ -195,6 +218,54 @@ func TestSplitViewCollapsesIntoOneStack(t *testing.T) {
 	sa.set(func() { sa.keep = false })
 	sa.set(func() { sa.compact.Set(0) })
 	sa.wait(t, "the split expands", func(st ios.SplitState) bool { return !st.Collapsed && st.Adopted })
+}
+
+// A phone's split collapses in portrait and expands in landscape, and the stacks move with their columns, those of a hidden column too, whose controllers are in no window, and those in a page of another stack.
+func TestSplitTurnsWithItsHiddenColumns(t *testing.T) {
+	var scope *core.Scope
+	var folders *base.Nav[string]
+	sa := &splitApp{}
+	sa.app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope, sa.env = cx, cx.Env()
+		sa.visibility = core.NewSignal(cx, base.AllColumns)
+		folders = base.NewNav(cx, "folders")
+		cx.RequestOrientation(core.OrientationLandscape)
+		return base.SplitView{TestID: "split", Visibility: sa.visibility.Get, OnVisibilityChange: sa.visibility.Set, CompactWidth: 600,
+			Sidebar: folders.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, _ func() int) base.NavPage {
+				return base.NavPage{TestID: route, Title: route, Children: []core.Node{splitStack(base.NewNav(cx, "in "+route))}}
+			}),
+			Content: splitStack(base.NewNav(cx, "messages")),
+			Detail:  splitStack(base.NewNav(cx, "message")),
+			Style:   core.Style{Width: core.Pct(100), Height: core.Pct(100)}}
+	})
+	phone := false
+	sa.set(func() { phone = sa.env.Idiom() == core.IdiomPhone })
+	if !phone {
+		t.Skip("needs an iPhone, whose orientation the app sets")
+	}
+	expanded := func(what string, mode func(int) bool) {
+		t.Helper()
+		sa.wait(t, what, func(st ios.SplitState) bool {
+			return st.Found && !st.Collapsed && st.Adopted && mode(st.DisplayMode)
+		})
+	}
+	all := func(mode int) bool { return mode >= 4 }
+	detail := func(mode int) bool { return mode == 1 }
+	expanded("landscape shows the columns", all)
+	for i := range 2 {
+		sa.set(func() { sa.visibility.Set(base.DetailOnly) })
+		expanded("detail only hides the others", detail)
+		sa.set(func() { folders.Push("folder") })
+		sa.set(func() { scope.RequestOrientation(core.OrientationPortrait) })
+		sa.wait(t, "portrait collapses the split", func(st ios.SplitState) bool { return st.Collapsed && st.Adopted && st.Pages == 3 })
+		sa.set(func() { scope.RequestOrientation(core.OrientationLandscape) })
+		expanded("landscape expands it again", detail)
+		sa.set(func() { sa.visibility.Set(base.AllColumns) })
+		expanded("all columns show again", all)
+		if !sa.app.Exists("id:in folder") {
+			t.Errorf("turn %d: the folder's own stack does not show", i)
+		}
+	}
 }
 
 // A column's page that carries the sidebar button pops with the button

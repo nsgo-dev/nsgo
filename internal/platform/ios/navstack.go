@@ -63,6 +63,8 @@ type navStack struct {
 	// Apple TV's bar reaches up into the safe area instead.
 	drop   driver.Points
 	closed bool
+	// rehoming: the stack is on its way to another controller (rehome).
+	rehoming bool
 	// arriving is the screen a slide leaves on top, nil at rest, and behind
 	// the color the holder shows around the sliding screens.
 	arriving *view
@@ -151,15 +153,6 @@ func registerNavStack() {
 		}},
 	})
 	classNavHolder = register("NsgoNavHolder", apple.Class("UIView"), nil, []objc.MethodDef{
-		// UIKit refuses a view whose controller has another parent than the
-		// one it enters a window under, so the controller has one only in a
-		// window.
-		{Cmd: sel("willMoveToWindow:"), Fn: func(self objc.ID, cmd objc.SEL, window objc.ID) {
-			apple.Super(self, cmd, window)
-			if st := navStacks[self]; st != nil && window == 0 {
-				st.leaveParent()
-			}
-		}},
 		{Cmd: sel("didMoveToWindow"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
 			if st := navStacks[self]; st != nil {
@@ -327,10 +320,9 @@ func (s *surface) newNavStack(v *view, next objc.ID) *navStack {
 	return st
 }
 
-// joinParent makes the controller a child of the one around the stack, for
-// its appearance, traits and turns, once it is in a window.
+// joinParent makes the controller a child of the one around the stack, for its appearance, traits and turns, and leaves it alone while that one stays the same. UIKit takes a split column's view out of the window and back as it lays the split out, and a child added to the column makes it lay out again: a stack that left its parent with the window, to join it again, would keep that going for ever.
 func (st *navStack) joinParent() {
-	if st.closed || st.holder.Send(sel("window")) == 0 {
+	if st.closed || st.rehoming {
 		return
 	}
 	var parent objc.ID
@@ -354,6 +346,38 @@ func (st *navStack) leaveParent() {
 	if st.nav.Send(sel("parentViewController")) != 0 {
 		st.nav.Send(sel("willMoveToParentViewController:"), objc.ID(0))
 		st.nav.Send(sel("removeFromParentViewController"))
+	}
+}
+
+// rehome runs move, which takes view to where another controller may show it, with the stacks in view out of their parents: UIKit refuses a view whose controller has another parent than the one it enters a window under.
+func (s *surface) rehome(view objc.ID, move func()) {
+	left := s.leaveParents(view)
+	move()
+	joinParents(left)
+}
+
+// leaveParents takes the stacks in view out of their parents outside it, and returns them for joinParents. They have none until then: a stack hears of the window it leaves, as a column laying out for the child it lost leaves it too, while its view is still under the old parent. Those of a move this one is part of are that move's.
+func (s *surface) leaveParents(view objc.ID) (left []*navStack) {
+	within := sel("isDescendantOfView:")
+	for _, st := range s.navs {
+		if st.rehoming || !objc.Send[bool](st.holder, within, view) {
+			continue
+		}
+		if parent := st.nav.Send(sel("parentViewController")); parent != 0 && objc.Send[bool](parent.Send(sel("view")), within, view) {
+			continue
+		}
+		st.rehoming = true
+		st.leaveParent()
+		left = append(left, st)
+	}
+	return left
+}
+
+// joinParents gives stacks that leaveParents returned the parents they have now.
+func joinParents(stacks []*navStack) {
+	for _, st := range stacks {
+		st.rehoming = false
+		st.joinParent()
 	}
 }
 
@@ -386,7 +410,7 @@ func (st *navStack) put(v *view) {
 	host := b.host()
 	if !b.hosted || v.native.Send(selSuperview) != host {
 		b.hosted = true
-		host.Send(selAddSubview, v.native)
+		st.s.rehome(v.native, func() { host.Send(selAddSubview, v.native) })
 		v.centerScreen()
 	}
 	v.native.Send(selSetHidden, false)
@@ -398,7 +422,7 @@ func (st *navStack) park(v *view) {
 	v.native.Send(selSetHidden, true)
 	if under := st.view.children(); b.hosted || v.native.Send(selSuperview) != under {
 		b.hosted = false
-		under.Send(sel("insertSubview:atIndex:"), v.native, 0)
+		st.s.rehome(v.native, func() { under.Send(sel("insertSubview:atIndex:"), v.native, 0) })
 		v.centerScreen()
 	}
 }

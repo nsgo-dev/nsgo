@@ -48,6 +48,8 @@ const (
 
 	splitBehaviorTile, splitBehaviorOverlay, splitBehaviorDisplace = 1, 2, 3
 
+	splitButtonNever = 1
+
 	sizeClassCompact, sizeClassRegular = 1, 2
 )
 
@@ -414,10 +416,12 @@ func (sp *splitView) adopt(at int, id driver.NodeID) {
 	}
 	if old := sp.s.viewOf(sp.boxes[at]); old != nil && old.split == sp {
 		old.split = nil
-		old.native.Send(selRemoveFromSuperview)
-		if up := old.up; up != nil && sp.s.views[up.id] == up {
-			apple.Msg(up.children(), selAddSubview, uintptr(old.native))
-		}
+		sp.s.rehome(old.native, func() {
+			old.native.Send(selRemoveFromSuperview)
+			if up := old.up; up != nil && sp.s.views[up.id] == up {
+				apple.Msg(up.children(), selAddSubview, uintptr(old.native))
+			}
+		})
 	}
 	sp.boxes[at] = id
 	if v := sp.s.viewOf(id); v != nil {
@@ -443,10 +447,7 @@ func (sp *splitView) place(at int) {
 	}
 	container := sp.containers[sp.host(at)]
 	if v.native.Send(selSuperview) != container {
-		container.Send(selAddSubview, v.native)
-		for _, st := range sp.s.navs {
-			st.joinParent()
-		}
+		sp.s.rehome(v.native, func() { container.Send(selAddSubview, v.native) })
 	}
 	sp.follow(v)
 }
@@ -537,6 +538,8 @@ func (sp *splitView) controllerForColumns() {
 	sp.controller = c
 	c.Send(sel("setDelegate:"), c)
 	c.Send(sel("setPresentsWithGesture:"), true)
+	// The pages' headers carry the sidebar button (buttonItem), and UIKit would add its own to them.
+	c.Send(sel("setDisplayModeButtonVisibility:"), splitButtonNever)
 	for at, host := range sp.hosts {
 		if at == 1 && !sp.triple {
 			continue
@@ -715,16 +718,12 @@ func (sp *splitView) setPages(animated bool) {
 	pages.Send(selRelease)
 }
 
-// applyVisibility shows the app's visibility while expanded, when it
-// changed since it was last applied or the component asks to show it
-// again: as the preferred display mode, animated in a window, and over
-// what the user showed by showing and hiding the columns.
+// applyVisibility shows the app's visibility while expanded, when it changed since it was last applied or the component asks to show it again: as the preferred display mode, animated in a window, and by showing and hiding the columns where that leaves others showing, over what the user showed or in a window too narrow for all of them beside each other.
 func (sp *splitView) applyVisibility() {
 	request := [2]int{sp.requested, sp.revision}
 	if sp.appliedOK && sp.applied == request {
 		return
 	}
-	again := sp.appliedOK && sp.applied[0] == sp.requested
 	sp.applied, sp.appliedOK = request, true
 	c := sp.controller
 	visibility, triple := sp.requested, sp.triple
@@ -732,7 +731,7 @@ func (sp *splitView) applyVisibility() {
 	sp.shown = visibility
 	apply := func() {
 		c.Send(sel("setPreferredDisplayMode:"), mode)
-		if again && splitVisibilityOf(objc.Send[int](c, sel("displayMode")), triple) != visibility {
+		if !objc.Send[bool](c, sel("isCollapsed")) && splitVisibilityOf(objc.Send[int](c, sel("displayMode")), triple) != visibility {
 			showSplitColumns(c, visibility, triple)
 		}
 	}
