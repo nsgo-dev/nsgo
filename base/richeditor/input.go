@@ -680,7 +680,14 @@ func (v *rv) keys(cx *core.Scope) {
 	}
 	bind("tab", "Tab", nil)
 	bind("shift+tab", "Shift-Tab", nil)
-	bind("escape", "Escape", nil)
+	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, Repeat: true}, func() {
+		// The keyboard may have come during a drag, over the preview's binding.
+		if v.blockDrag.GetUntracked() != nil {
+			v.cancelDrag()
+		} else {
+			v.s.HandleKey("Escape")
+		}
+	})
 }
 
 func (v *rv) copy() {

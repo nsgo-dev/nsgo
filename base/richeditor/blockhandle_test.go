@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -176,6 +177,89 @@ func TestHandleDragsLive(t *testing.T) {
 	s.Run(Undo)
 	if s.Text() != "one\n\ntwo\n\nthree" {
 		t.Fatalf("undone to %q", s.Text())
+	}
+}
+
+// TestHandleDragsInADialog holds a drag above the dialog the editor is in:
+// Escape ends the drag, not the dialog, and the preview takes no press and no
+// focus.
+func TestHandleDragsInADialog(t *testing.T) {
+	s := foldSession(t, `<p>one</p><img src="a.png"><p>two</p>`)
+	s.Dispatch(s.State().Tr().SetSelection(NodeSelectionAt(s.State().Doc, 5)))
+	was := s.State().Doc
+	pressed, first := 0, new(core.Ref)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		open := core.NewSignal(cx, true)
+		v := handleView(s)(cx).(View)
+		v.NodeViews = map[string]NodeView{"image": func(*core.Scope, NodeProps) core.Node {
+			return core.View{TestID: "chip", Role: core.RoleButton, Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+				OnPress: func(core.PressEvent) { pressed++ }}
+		}}
+		return base.Dialog{Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, Children: []core.Node{
+			core.View{TestID: "first", Ref: first, Role: core.RoleButton, Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)}, OnPress: func(core.PressEvent) {}}, v}}
+	}, nsgotest.Environment(handleDesktop), nsgotest.Size(800, 600))
+	app.Settle()
+	focused := func() string {
+		for _, v := range app.Query("role:button") {
+			if v.Focused {
+				return v.Props.TestID
+			}
+		}
+		return ""
+	}
+	if focused() != "first" {
+		t.Fatalf("the dialog's focus is on %q", focused())
+	}
+	g := grab(app)
+	carry := func() {
+		t.Helper()
+		g.to(spot(t, app, s, "two", 0.9))
+		app.Settle()
+		if !app.Exists(dragPreview+" >> id:chip") || !app.Exists(dropLine) {
+			t.Fatalf("the drag does not show\n%s", app.Dump())
+		}
+	}
+	cancelled := func(when string) {
+		t.Helper()
+		app.Key("escape")
+		app.Settle()
+		if app.Exists(dragPreview) || app.Exists(dropLine) {
+			t.Fatalf("Escape leaves the drag, %s", when)
+		}
+		g.Lift()
+		app.Settle()
+		if !app.Exists("id:first") || s.State().Doc != was || pressed != 0 {
+			t.Fatalf("%s: dialog %v, document kept %v, presses %d", when, app.Exists("id:first"), s.State().Doc == was, pressed)
+		}
+	}
+	carry()
+	if focused() != "first" {
+		t.Fatalf("the preview moved the focus to %q", focused())
+	}
+	cancelled("the keyboard in the dialog")
+
+	g = grab(app)
+	carry()
+	// Backwards from the first control are the last ones, then the editor.
+	for range 4 {
+		app.Key("shift+tab")
+		for _, v := range app.Query(dragPreview + " >> id:chip") {
+			if v.Focused {
+				t.Fatal("Tab reaches into the preview")
+			}
+		}
+	}
+	if !app.Find("id:rich >> role:textbox").Focused {
+		t.Fatalf("the keyboard is not in the editor\n%s", app.Dump())
+	}
+	cancelled("the keyboard come to the editor")
+
+	app.Post(first.Focus)
+	app.Settle()
+	app.Key("escape")
+	app.Settle()
+	if app.Exists("id:first") {
+		t.Fatal("Escape without a drag does not close the dialog")
 	}
 }
 

@@ -498,7 +498,8 @@ func (v *rv) dragPreview() core.Node {
 				return core.Style{Position: core.Absolute, Overflow: core.Hidden, Left: core.Pt(left + previewOffset), Top: core.Pt(at.Y + previewOffset),
 					MaxHeight: core.Pt(previewHeight)}.Merge(v.looks.Get().DragPreview)
 			},
-			Children: []core.Node{core.View{Class: v.p.Classes.Content, StyleFunc: look, Children: kids}}}
+			// Disabled, the controls of what it shows are no Tab stops.
+			Children: []core.Node{core.View{Class: v.p.Classes.Content, Disabled: func() bool { return true }, StyleFunc: look, Children: kids}}}
 	})
 }
 
