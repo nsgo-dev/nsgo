@@ -1785,7 +1785,13 @@ func (v *rv) contentBox() core.Node {
 		if app := core.InputContextMenu(v.cx); app != nil || native {
 			box.OnContextMenu = v.contextMenu(app)
 		}
-		box.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}},
+		// Only a press of the content drags: claiming one of a control in it,
+		// a fold's marker, a checkbox or a node view's button, would cancel it
+		// for a pointer that moves a little. The touch starts before its press
+		// is reported, so its start forgets the press before.
+		box.Responder = &core.Responder{Claims: []core.TouchClaim{
+			{Capture: true, Ask: func(core.ResponderEvent) bool { v.press.unit = 0; return false }},
+			{OnMove: true, Ask: func(core.ResponderEvent) bool { return v.press.unit != 0 }}},
 			OnMove:      func(e core.ResponderEvent) { v.dragMove(e.Position) },
 			OnRelease:   func(core.ResponderEvent) { v.dragEnd() },
 			OnTerminate: func(core.ResponderEvent) { v.dragEnd() }}

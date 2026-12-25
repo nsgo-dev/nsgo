@@ -17,5 +17,6 @@
 
 - Delete one code point per Backspace in rich text in Arabic, Hebrew, Indic and Southeast Asian scripts. (#5639, #5641 by @oneo-me)
 - Keep a pressed mention or image selected when the pointer wobbles before release. (#5639, #5641 by @oneo-me)
+- Take presses of fold markers, checkboxes, node views and table grips when the pointer moves a little. (#5639, #5641 by @oneo-me)
 - Keep a rich editor's caret after typing that the app answers with a change of its own. (#5639, #5641 by @oneo-me)
 - Keep `javascript:`, `vbscript:` and `data:` links out of HTML and Markdown rich text reads and writes. (#5639, #5641 by @oneo-me)

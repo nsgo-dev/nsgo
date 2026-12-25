@@ -13,6 +13,8 @@ const (
 	rowMinimum  = 16
 	gripLength  = 18
 	gripBreadth = 6
+	// gripSlop is how far a press of a grip moves, in points, before it drags the line; a finger's moves sweepSlop.
+	gripSlop = 4.0
 )
 
 // tableDragState is a drag of a table's handle: the size a column or row is
@@ -382,9 +384,16 @@ func (v *rv) grip(b *block, geometry *core.Memo[tableGeometry], col bool, i func
 			return st.Merge(v.looks.Get().TableGrip)
 		}}
 	if desktop {
-		grip.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}}, Keep: true,
+		grip.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true, Ask: func(e core.ResponderEvent) bool {
+			// Claiming cancels the grip's press, which a little movement leaves.
+			slop := gripSlop
+			if e.Pointer == core.PointerTouch {
+				slop = sweepSlop
+			}
+			return !nearPoint(e.Gesture.Origin, e.PagePosition, slop)
+		}}}, Keep: true,
 			OnGrant: func(e core.ResponderEvent) {
-				origin = e.PagePosition
+				origin = e.Gesture.Origin
 				g := geometry.GetUntracked()
 				if col {
 					pressAt = (g.colStart[i()] + g.cols[i()]) / 2
