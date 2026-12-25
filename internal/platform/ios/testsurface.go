@@ -939,7 +939,9 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 		return err
 	}
 	if t.useSimulatorHID() {
-		fingerAlong(w, []driver.Point{at, {X: at.X - delta.X, Y: at.Y - delta.Y}}, 0)
+		if path := testhost.TouchScroll(at, delta); path != nil {
+			fingerAlong(w, path, 0)
+		}
 		return nil
 	}
 	return t.scrollDevice(w, at, delta)

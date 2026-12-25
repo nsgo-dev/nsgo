@@ -139,7 +139,11 @@ func (t *testSurface) Pinch(at driver.Point, scales []float32) error {
 }
 
 func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
-	return t.do(map[string]any{"op": "scroll", "x": at.X, "y": at.Y, "dx": delta.X, "dy": delta.Y})
+	path := testhost.TouchScroll(at, delta)
+	if path == nil {
+		return nil
+	}
+	return t.do(map[string]any{"op": "scroll", "x": at.X, "y": at.Y, "dx": at.X - path[1].X, "dy": at.Y - path[1].Y})
 }
 
 // Wheel implements testhost.Surface: Android test hosts have no mouse wheel.

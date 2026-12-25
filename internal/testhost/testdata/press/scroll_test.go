@@ -1,6 +1,7 @@
 package press_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -28,6 +29,30 @@ func TestTouchpadScrollUsesPointDistances(t *testing.T) {
 	app.Scroll("scroll", 80)
 	if got := app.Find("scroll").Offset.Y; math.Abs(float64(got-80)) > 1 {
 		t.Fatalf("native scroll offset = %v, want 80", got)
+	}
+}
+
+// The finger that scrolls goes down on the row in the middle of the list, which a scroll by less than the touch slop would press.
+func TestShortScrollPressesNothing(t *testing.T) {
+	pressed := -1
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		rows := make([]core.Node, 30)
+		for i := range rows {
+			rows[i] = core.View{TestID: fmt.Sprintf("row-%d", i), Style: core.Style{Height: core.Pt(40)}, OnPress: func(core.PressEvent) { pressed = i }}
+		}
+		return core.Scroll{TestID: "list", Style: core.Style{Width: core.Pt(200), Height: core.Pt(237)}, Children: rows}
+	}, nsgotest.Size(300, 300))
+	app.ScrollIntoView("id:row-5")
+	if row, list := app.Find("id:row-5").Bounds(), app.Find("id:list").Bounds(); row.Origin.Y+row.Size.Height > list.Origin.Y+list.Size.Height+1 {
+		t.Errorf("row %+v is still cut by the list %+v", row, list)
+	}
+	app.Scroll("id:list", 2)
+	if pressed != -1 {
+		t.Errorf("scrolling pressed row %d", pressed)
+	}
+	app.Press("id:row-4")
+	if pressed != 4 {
+		t.Errorf("a press on row 4 reached row %d", pressed)
 	}
 }
 
