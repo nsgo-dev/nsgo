@@ -312,3 +312,95 @@ func TestBoxNoneSwitchRemakesWidget(t *testing.T) {
 		return through && pickBadge()
 	})
 }
+
+// TestPlainViewOverNativeInputStopsPick checks that a plain view holding no
+// native widgets of its own still stops GTK's picking when drawn over a native
+// editor, and yields picking back to the editor once moved out of the way.
+func TestPlainViewOverNativeInputStopsPick(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	title := "nsgo-pick-cover-" + t.Name()
+	var covered *core.Signal[bool]
+	var scope *core.Scope
+	app := func(cx *core.Scope) core.Node {
+		covered = core.NewSignal(cx, true)
+		scope = cx
+		cx.Effect(func() { cx.SetTitle(fmt.Sprintf("%s|%v", title, covered.Get())) })
+		return core.View{
+			Style: core.Style{Width: driver.Pt(360), Height: driver.Pt(200), Background: driver.RGB(0xffffff)},
+			Children: []core.Node{
+				core.Input{TestID: "field", Style: core.Style{Position: core.Absolute, Left: driver.Pt(40), Top: driver.Pt(40),
+					Width: driver.Pt(160), Height: driver.Pt(36)}},
+				core.View{TestID: "cover", StyleFunc: func() core.Style {
+					left := driver.Pt(40)
+					if !covered.Get() {
+						left = driver.Pt(240)
+					}
+					return core.Style{Position: core.Absolute, Left: left, Top: driver.Pt(40),
+						Width: driver.Pt(100), Height: driver.Pt(36), Background: driver.RGB(0x2244aa)}
+				}},
+			},
+		}
+	}
+	w := startTestWindow(t, app, Options{Title: title + "|true", Width: 360, Height: 200})
+	waitForTitle(t, w, title+"|true")
+
+	var field, cover *view
+	waitFor := func(what string, cond func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for !cond() {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: widget never settled", what)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitFor("initial layout", func() bool {
+		w.onLoop(t, func() {
+			field, cover = nil, nil
+			for _, v := range w.views {
+				if v == nil {
+					continue
+				}
+				switch v.viewProps().TestID {
+				case "field":
+					field = v
+				case "cover":
+					cover = v
+				}
+			}
+		})
+		return field != nil && cover != nil && field.entry != 0 && field.allocated && cover.allocated && gtkWidgetGetMapped(w.surface) != 0
+	})
+
+	pickAt := func(x, y float64) (picked uintptr, hitField bool) {
+		w.onLoop(t, func() {
+			picked = gtkWidgetPick(w.surface, x, y, gtkPickDefault)
+			for p := picked; p != 0 && p != w.surface; p = gtkWidgetGetParent(p) {
+				if w.entries[p] == field {
+					hitField = true
+					break
+				}
+			}
+		})
+		return picked, hitField
+	}
+
+	waitFor("plain cover stops GTK pick over field", func() bool {
+		picked, hitField := pickAt(80, 58)
+		return picked == cover.widget && !hitField
+	})
+	// Uncovered right half of the field still reaches its native editor.
+	if _, hitField := pickAt(175, 58); !hitField {
+		t.Fatal("uncovered portion of field did not pick its native editor")
+	}
+
+	scope.Post(func() { covered.Set(false) })
+	waitForTitle(t, w, title+"|false")
+	waitFor("moving cover aside restores field pick", func() bool {
+		_, hitField := pickAt(80, 58)
+		return hitField && !cover.pickCover
+	})
+}

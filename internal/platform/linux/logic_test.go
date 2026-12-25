@@ -187,11 +187,14 @@ func TestPanActivation(t *testing.T) {
 func TestPanConsumesPressOnChildAfterDragEnd(t *testing.T) {
 	origGetSource := gdkDeviceGetSource
 	origQueueDraw := gtkWidgetQueueDraw
+	origGetSurface := gtkNativeGetSurface
 	gdkDeviceGetSource = func(uintptr) int32 { return gdkSourceTouchscreen }
 	gtkWidgetQueueDraw = func(uintptr) {}
+	gtkNativeGetSurface = func(uintptr) uintptr { return 0 }
 	t.Cleanup(func() {
 		gdkDeviceGetSource = origGetSource
 		gtkWidgetQueueDraw = origQueueDraw
+		gtkNativeGetSurface = origGetSurface
 	})
 
 	var events []driver.Event
