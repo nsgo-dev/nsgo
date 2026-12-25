@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -45,6 +46,32 @@ func TestNumberInput(t *testing.T) {
 		app.Pan("number-scrub", core.Point{X: 4}, core.Point{X: 9})
 		if value.Get() != 1.5 {
 			t.Fatalf("a scrub of two steps gave %v, want 1.5", value.Get())
+		}
+	})
+}
+
+// TestNumberInputSubmit tells the app of Return once, with the value the field holds by then, and not of text that is no number.
+func TestNumberInputSubmit(t *testing.T) {
+	each(t, func(t *testing.T, e core.Environment) {
+		var value *core.Signal[float64]
+		var sent []float64
+		app, _ := start(t, e, func(cx *core.Scope) core.Node {
+			value = core.NewSignal(cx, 10.0)
+			return NumberInput{Label: "Batch size", Value: value.Get, OnChange: value.Set, Min: 1, Max: 100, OnSubmit: func(v float64) {
+				if v != value.Get() {
+					t.Errorf("OnSubmit got %v before OnChange gave %v", v, value.Get())
+				}
+				sent = append(sent, v)
+			}}
+		})
+		app.Submit("label:Batch size")
+		for _, typed := range []string{"25", "4000", "many"} {
+			app.Clear("label:Batch size")
+			app.Type("label:Batch size", typed)
+			app.Submit("label:Batch size")
+		}
+		if want := []float64{10, 25, 100}; !slices.Equal(sent, want) {
+			t.Fatalf("Return sent %v, want %v", sent, want)
 		}
 	})
 }

@@ -100,7 +100,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.Checkbox`: checked, unchecked or mixed.
 - `ui.RadioGroup` and `ui.Radio`: one of a few.
 - `ui.Select`: one of many, in a dropdown or sheet.
-- `ui.NumberInput`: a number with `Min`, `Max`, `Step` and `Precision`; `Live` reports a number in range as it is typed, before the field is left.
+- `ui.NumberInput`: a number with `Min`, `Max`, `Step` and `Precision`; `Live` reports a number in range as it is typed, before the field is left, and `OnSubmit` reports Return.
 - `ui.DatePicker` (`DefaultMonth` is the month an empty one opens on), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` and `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` takes letters as well as digits).
 
 What is typed in a `ui.TagInput` becomes a tag on Return, at a comma or when the field loses focus, and what `Accept` refuses stays as text. `OnDraftChange` hears that text, so Save can stop on it rather than leave it out:

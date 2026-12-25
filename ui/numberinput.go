@@ -24,6 +24,8 @@ type NumberInput struct {
 	Invalid    func() bool
 	Value      func() float64
 	OnChange   func(value float64)
+	// OnSubmit receives the value on Return, after OnChange, as to send a form. Text that is no number gives the value back instead.
+	OnSubmit func(value float64)
 	// Min and Max are the range, when Max is above Min.
 	Min, Max float64
 	// Step is what the buttons, the keys and the scrub change the value
@@ -123,6 +125,11 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 		OnChange: func(v *float64) {
 			if v != nil && n.OnChange != nil {
 				n.OnChange(*v)
+			}
+		},
+		OnSubmit: func(v *float64) {
+			if v != nil && n.OnSubmit != nil {
+				n.OnSubmit(*v)
 			}
 		}}
 	if n.Max > n.Min {

@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.Checkbox`：选中、未选中或部分选中。
 - `ui.RadioGroup` 和 `ui.Radio`：几项中选一项。
 - `ui.Select`：多项中选一项，用下拉菜单或底部面板。
-- `ui.NumberInput`：数字，带 `Min`、`Max`、`Step` 和 `Precision`；`Live` 会在输入范围内的数字时立即上报，不必等离开输入框。
+- `ui.NumberInput`：数字，带 `Min`、`Max`、`Step` 和 `Precision`；`Live` 会在输入范围内的数字时立即上报，不必等离开输入框，`OnSubmit` 在按下回车时上报当前值。
 - `ui.DatePicker`（`DefaultMonth` 是为空时打开的月份）、`ui.TimeField`、`ui.ColorPicker`、`ui.TagInput` 和 `ui.OtpInput`（`Validation: base.OtpInputAlphanumeric` 除数字外也接受字母）。
 
 ```go
