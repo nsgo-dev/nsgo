@@ -139,6 +139,9 @@ func offscreenRefusal(it *driver.MountItem) string {
 	case driver.ItemTrimMemory:
 		// The runtime sends this when the system is short of memory, not the app, and it only drops caches that are rebuilt on demand.
 		return ""
+	case driver.ItemIdleTime:
+		// Reads how long ago the user's last input was and answers with an event.
+		return ""
 	case driver.ItemInsert, driver.ItemRemove, driver.ItemDelete, driver.ItemFrame, driver.ItemViewStyle,
 		driver.ItemText, driver.ItemEvents, driver.ItemScrollConfig, driver.ItemScrollContent, driver.ItemImage,
 		driver.ItemScrollTo, driver.ItemCanvas, driver.ItemKeymap, driver.ItemTitle, driver.ItemAnimation,
