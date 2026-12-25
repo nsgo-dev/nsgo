@@ -70,7 +70,7 @@ func mouseInput(t *testing.T, app *nsgotest.App, term *Terminal, conn *recording
 // wheelCaptured reports whether the hit layer takes every wheel and touchpad
 // scroll for a program, rather than only notches for the scrollback.
 func wheelCaptured(v *nsgotest.View) bool {
-	return v.Events.Has(driver.EventWheel) && !v.Props.WheelNotchesOnly
+	return v.Events.Has(driver.EventWheel) && v.Props.WheelActivation.IsZero()
 }
 
 func mouseMode(app *nsgotest.App, term *Terminal, sequence string, capture bool) {
@@ -329,8 +329,8 @@ func TestScrollbackWheelStepsLinesByMultiplier(t *testing.T) {
 				return int(term.term.Scrollbar().Offset)
 			}
 			screen := app.Find("id:terminal-screen")
-			if !screen.Events.Has(driver.EventWheel) || !screen.Props.WheelNotchesOnly {
-				t.Fatalf("the scrollback's hit layer takes events %v, notches only %v; want notches only", screen.Events, screen.Props.WheelNotchesOnly)
+			if !screen.Events.Has(driver.EventWheel) || screen.Props.WheelActivation.Source != core.WheelNotches {
+				t.Fatalf("the scrollback's hit layer takes events %v, wheel activation %+v; want notches only", screen.Events, screen.Props.WheelActivation)
 			}
 			bottom := offset()
 			app.Wheel("id:terminal-screen", core.Point{Y: tc.notch}, core.Modifiers{})

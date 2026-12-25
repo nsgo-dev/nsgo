@@ -2842,13 +2842,15 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 		return true
 	}
 	var taker *view
-	asked, passed := false, false
+	undecided := false
 	for _, v := range under {
 		if !v.viewProps().WheelActivation.Matches(precise, float64(evDelta.X), float64(evDelta.Y)) {
-			passed = true
+			if precise && evDelta == (driver.Point{}) {
+				undecided = true
+				break
+			}
 			continue
 		}
-		asked = true
 		ev := driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
 			Page: p, Delta: evDelta, Modifiers: mods, Precise: precise}
 		if w.wheelAnswer(v, ev) {
@@ -2856,7 +2858,7 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 			break
 		}
 	}
-	if precise && (asked || !passed) {
+	if precise && !undecided {
 		*l = wheelLatch{under: first, v: taker, at: time.Now(), asked: true}
 	}
 	return taker != nil

@@ -57,6 +57,8 @@ const (
 	featDecoders uint64 = 1 << 19
 	// featClearTextSelection marks a runtime that reads ITEM_CLEAR_TEXT_SELECTION in mount batches (NsgoView.clearSelection).
 	featClearTextSelection uint64 = 1 << 20
+	// featWheelActivation marks a runtime that reads WheelActivation.Source and WheelActivation.MinHorizontalRatio at the end of ViewProps (NsgoView.props, WheelScroll.scroll).
+	featWheelActivation uint64 = 1 << 21
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -78,7 +80,8 @@ const (
 		featWordBreak |
 		featImageDecode |
 		featDecoders |
-		featClearTextSelection
+		featClearTextSelection |
+		featWheelActivation
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -205,8 +208,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu, commit-composition, selection-highlight, keyframe-frame-rate, word-break, image decode, decoder list or clear-text-selection extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection
+		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu, commit-composition, selection-highlight, keyframe-frame-rate, word-break, image decode, decoder list, clear-text-selection or wheel-activation extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight | featKeyframeFrameRate | featWordBreak | featImageDecode | featDecoders | featClearTextSelection | featWheelActivation
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

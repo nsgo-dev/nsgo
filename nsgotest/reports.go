@@ -160,15 +160,15 @@ func (a *App) Wheel(selector string, delta driver.Point, mods driver.Modifiers) 
 		return
 	}
 	_, page := m.center()
-	if a.wheelTaker(v, page, driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Delta: delta, Modifiers: mods}) == nil {
+	if a.wheelTaker(v, page, delta, driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Delta: delta, Modifiers: mods}) == nil {
 		a.wheelScroll(v, delta)
 	}
 }
 
-// wheelTaker asks the views with OnWheel from v out to the first scroll view around it for wheel event ev at page point page, as a platform does, and returns the one that used it, nil when none did: one that declines passes it on. A touchpad's passes over views that take only notches.
-func (a *App) wheelTaker(v *View, page driver.Point, ev driver.Event) *View {
+// wheelTaker asks the views with OnWheel from v out to the first scroll view around it for wheel event ev (with initial movement move) at page point page, as a platform does, and returns the one that used it, nil when none did: one whose WheelActivation does not match or whose handler declines passes it on.
+func (a *App) wheelTaker(v *View, page, move driver.Point, ev driver.Event) *View {
 	for p := v; p != nil && p.Kind != KindScroll; p = p.Parent {
-		if !p.Events.Has(driver.EventWheel) || ev.Precise && p.Props.WheelNotchesOnly {
+		if !p.Events.Has(driver.EventWheel) || !p.Props.WheelActivation.Matches(ev.Precise, float64(move.X), float64(move.Y)) {
 			continue
 		}
 		ev.ID, ev.Point = p.ID, p.localPoint(page)
@@ -225,8 +225,17 @@ func (a *App) TouchpadScroll(selector string, velocity driver.Point, deltas ...d
 		a.done()
 		return
 	}
+	var firstMove driver.Point
+	firstMoveIdx := 0
+	for i, d := range deltas {
+		if d.X != 0 || d.Y != 0 {
+			firstMove = d
+			firstMoveIdx = i
+			break
+		}
+	}
 	// The gesture's first event decides who takes it, the rest following it.
-	taker := a.wheelTaker(v, page, driver.Event{Kind: driver.EventWheel, Precise: true, Phase: driver.GestureBegan})
+	taker := a.wheelTaker(v, page, firstMove, driver.Event{Kind: driver.EventWheel, Precise: true, Phase: driver.GestureBegan})
 	if taker == nil {
 		var sum driver.Point
 		for _, d := range deltas {
@@ -235,8 +244,12 @@ func (a *App) TouchpadScroll(selector string, velocity driver.Point, deltas ...d
 		a.wheelScroll(v, sum)
 		return
 	}
+	start := 0
+	if taker.Props.WheelActivation.MinHorizontalRatio > 0 {
+		start = firstMoveIdx
+	}
 	ev := driver.Event{Kind: driver.EventWheel, ID: taker.ID, Point: taker.localPoint(page), Precise: true}
-	for _, d := range deltas {
+	for _, d := range deltas[start:] {
 		ev.Phase, ev.Delta = driver.GestureChanged, d
 		a.dispatch(ev)
 	}

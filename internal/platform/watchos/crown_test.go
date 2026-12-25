@@ -121,9 +121,25 @@ func TestCrownTargetResolutionAndPriority(t *testing.T) {
 
 	// 5. EventWheel takes priority over EventPan on the same screen without explicit focus.
 	wheelRoot := makeCrownNode(10, driver.KindView, nil, full, 1<<driver.EventWheel, driver.ViewProps{})
-	_ = makeCrownNode(11, driver.KindView, wheelRoot, box, 1<<driver.EventPan, driver.ViewProps{})
+	panChild := makeCrownNode(11, driver.KindView, wheelRoot, box, 1<<driver.EventPan, driver.ViewProps{})
 	if got, kind := resolveCrownTarget(wheelRoot, nil, 0, nil); got != wheelRoot || kind != crownWheel {
 		t.Fatalf("wheel over pan = (%v, %v), want (%v, crownWheel)", got, kind, wheelRoot)
+	}
+
+	// 6. WheelActivation with WheelNotches or MinHorizontalRatio > 0 yields the vertical Digital Crown
+	// (falling through to panChild instead of capturing crownWheel on wheelRoot), while WheelTouchpad
+	// without a horizontal ratio captures crownWheel.
+	wheelRoot.props.WheelActivation = driver.WheelActivation{Source: driver.WheelNotches}
+	if got, kind := resolveCrownTarget(wheelRoot, nil, wheelRoot.id, nil); got != panChild || kind != crownPan {
+		t.Fatalf("WheelNotches target = (%v, %v), want (%v, crownPan)", got, kind, panChild)
+	}
+	wheelRoot.props.WheelActivation = driver.WheelActivation{Source: driver.WheelTouchpad, MinHorizontalRatio: 2}
+	if got, kind := resolveCrownTarget(wheelRoot, nil, wheelRoot.id, nil); got != panChild || kind != crownPan {
+		t.Fatalf("MinHorizontalRatio > 0 target = (%v, %v), want (%v, crownPan)", got, kind, panChild)
+	}
+	wheelRoot.props.WheelActivation = driver.WheelActivation{Source: driver.WheelTouchpad}
+	if got, kind := resolveCrownTarget(wheelRoot, nil, wheelRoot.id, nil); got != wheelRoot || kind != crownWheel {
+		t.Fatalf("WheelTouchpad Digital Crown target = (%v, %v), want (%v, crownWheel)", got, kind, wheelRoot)
 	}
 }
 

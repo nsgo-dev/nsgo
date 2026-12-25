@@ -2353,7 +2353,7 @@ func TestPreciseScrollAsksWheelActivationOnItsFirstMove(t *testing.T) {
 		frame: driver.Bounds{Size: size}, size: driver.Size{Width: 300, Height: 1000}}
 	row := &view{id: wheelID, kind: driver.KindView, parent: list, style: new(visible),
 		frame: driver.Bounds{Size: size}, events: 1 << driver.EventWheel,
-		props: &driver.ViewProps{WheelActivation: driver.WheelActivation{TouchpadOnly: true, MinHorizontalRatio: 2.5}}}
+		props: &driver.ViewProps{WheelActivation: driver.WheelActivation{Source: driver.WheelTouchpad, MinHorizontalRatio: 2.5}}}
 	list.children, root.children = []*view{row}, []*view{list}
 	w := &window{engine: eng, root: root.id, views: placeViews(root, list, row), scale: 1,
 		animator: driver.NewAnimator(func(driver.Event) {}), ticking: true}
@@ -2382,6 +2382,70 @@ func TestPreciseScrollAsksWheelActivationOnItsFirstMove(t *testing.T) {
 	}
 	if list.offset.Y != 30 {
 		t.Fatalf("across: the list moved to %v", list.offset.Y)
+	}
+}
+
+// TestWheelTakenLatchesDeclinedTouchpadAndHonorsWheelActivation checks the
+// WM_MOUSEWHEEL / WM_MOUSEHWHEEL sub-notch precision-touchpad path: vertical
+// turns over a horizontal-swipe row latch as declined so mid-scroll horizontal
+// finger wobble does not hijack, while a fresh horizontal swipe claims and latches.
+func TestWheelTakenLatchesDeclinedTouchpadAndHonorsWheelActivation(t *testing.T) {
+	var events []driver.Event
+	eng, wheelID := startWheelEngine(t, engine.Options{
+		Event: func(_ uint32, ev driver.Event) {
+			if ev.Kind == driver.EventWheel {
+				events = append(events, ev)
+			}
+		},
+	})
+	visible := driver.ViewStyle{Opacity: 1}
+	size := driver.Size{Width: 300, Height: 300}
+	root := &view{id: wheelID + 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: size}}
+	row := &view{id: wheelID, kind: driver.KindView, parent: root, style: new(visible),
+		frame: driver.Bounds{Size: size}, events: 1 << driver.EventWheel,
+		props: &driver.ViewProps{WheelActivation: driver.WheelActivation{Source: driver.WheelTouchpad, MinHorizontalRatio: 2.5}}}
+	root.children = []*view{row}
+	w := &window{engine: eng, root: root.id, views: placeViews(root, row), scale: 1,
+		animator: driver.NewAnimator(func(driver.Event) {}), ticking: true}
+	at := driver.Point{X: 50, Y: 60}
+
+	// 1. Discrete mouse wheel tilt (delta=120 -> precise=false) is ignored when Source is WheelTouchpad.
+	if w.wheelTaken(at, 120, true, 0) {
+		t.Fatal("discrete mouse wheel tilt should not be taken when Source is WheelTouchpad")
+	}
+
+	// 2. Vertical sub-notch precision touchpad turn (delta=30, tilt=false) does not match and latches declined,
+	// so a horizontal sub-notch wobble (delta=30, tilt=true) right afterward does NOT hijack.
+	if w.wheelTaken(at, 30, false, 0) {
+		t.Fatal("vertical touchpad turn should pass through")
+	}
+	if !w.wheelLatch.asked || w.wheelLatch.v != nil {
+		t.Fatalf("vertical touchpad turn did not latch declined: %+v", w.wheelLatch)
+	}
+	if w.wheelTaken(at, 30, true, 0) {
+		t.Fatal("horizontal wobble within wheelLatchGap hijacked declined touchpad scroll")
+	}
+
+	// 3. After wheelLatchGap expires, a fresh horizontal touchpad turn claims and latches through vertical drift.
+	w.wheelLatch.at = time.Now().Add(-wheelLatchGap - 10*time.Millisecond)
+	if !w.wheelTaken(at, 30, true, 0) {
+		t.Fatal("fresh horizontal touchpad swipe should be taken")
+	}
+	if !w.wheelTaken(at, 30, false, 0) {
+		t.Fatal("latched touchpad gesture should keep delivering vertical drift to taker")
+	}
+	if len(events) == 0 {
+		t.Fatal("expected wheel events delivered to taker")
+	}
+
+	// 4. Source: WheelNotches takes discrete mouse wheel notches and ignores precision touchpad turns.
+	w.wheelLatch = wheelLatch{}
+	row.props.WheelActivation = driver.WheelActivation{Source: driver.WheelNotches}
+	if w.wheelTaken(at, 30, false, 0) {
+		t.Fatal("precision touchpad turn should not be taken when Source is WheelNotches")
+	}
+	if !w.wheelTaken(at, 120, false, 0) {
+		t.Fatal("discrete mouse wheel notch should be taken when Source is WheelNotches")
 	}
 }
 

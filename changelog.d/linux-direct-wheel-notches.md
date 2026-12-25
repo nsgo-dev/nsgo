@@ -1,7 +1,3 @@
-### Added
-
-- Add `core.View.WheelNotchesOnly` so `OnWheel` takes mouse wheel notches and leaves touchpad scrolls native. (#4945)
-
 ### Fixed
 
 - Move Linux mouse wheel notches at once, as GTK does, instead of easing each over 300 ms. (#4945)

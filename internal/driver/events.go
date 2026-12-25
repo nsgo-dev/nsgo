@@ -846,13 +846,28 @@ func abs(v Points) Points {
 	return v
 }
 
+// WheelSource selects which scroll input devices a view's OnWheel considers.
+type WheelSource uint8
+
+const (
+	// WheelAny considers both discrete mouse-wheel notches and continuous
+	// touchpad scrolls.
+	WheelAny WheelSource = iota
+	// WheelNotches considers only discrete mouse-wheel notches; continuous
+	// touchpad gestures pass on to enclosing scroll views.
+	WheelNotches
+	// WheelTouchpad considers only continuous touchpad gestures; discrete
+	// mouse-wheel notches pass on to enclosing scroll views.
+	WheelTouchpad
+)
+
 // WheelActivation restricts which wheel or touchpad scroll gestures a view's
 // OnWheel claims before enclosing scroll views. Zero value claims every wheel
 // and touchpad scroll.
 type WheelActivation struct {
-	// TouchpadOnly ignores discrete mouse-wheel notches so enclosing scroll
-	// views handle them, considering only continuous touchpad gestures.
-	TouchpadOnly bool
+	// Source selects whether OnWheel considers every scroll, discrete
+	// mouse-wheel notches only, or continuous touchpad gestures only.
+	Source WheelSource
 	// MinHorizontalRatio, when > 0, claims a gesture only when horizontal
 	// movement is at least MinHorizontalRatio times vertical movement
 	// (|dx| >= MinHorizontalRatio * |dy|). Steeper gestures pass through to
@@ -862,20 +877,31 @@ type WheelActivation struct {
 
 // IsZero reports whether no wheel filter is configured.
 func (a WheelActivation) IsZero() bool {
-	return !a.TouchpadOnly && a.MinHorizontalRatio <= 0
+	return a.Source == WheelAny && a.MinHorizontalRatio <= 0
+}
+
+// TakesSource reports whether a considers a touchpad gesture (when touchpad is
+// true) or a discrete mouse-wheel turn (when touchpad is false).
+func (a WheelActivation) TakesSource(touchpad bool) bool {
+	switch a.Source {
+	case WheelNotches:
+		return !touchpad
+	case WheelTouchpad:
+		return touchpad
+	default:
+		return true
+	}
 }
 
 // Matches reports whether a wheel or touchpad scroll with delta (dx, dy)
 // satisfies a.
 func (a WheelActivation) Matches(touchpad bool, dx, dy float64) bool {
-	if a.TouchpadOnly && !touchpad {
+	if !a.TakesSource(touchpad) {
 		return false
 	}
 	if a.MinHorizontalRatio > 0 {
 		adx, ady := math.Abs(dx), math.Abs(dy)
-		if adx == 0 || adx < float64(a.MinHorizontalRatio)*ady {
-			return false
-		}
+		return adx > 0 && adx >= float64(a.MinHorizontalRatio)*ady
 	}
 	return true
 }

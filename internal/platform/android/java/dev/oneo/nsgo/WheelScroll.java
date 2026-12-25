@@ -20,6 +20,11 @@ final class WheelScroll {
     /** Minimum speed (points per second) to glide after lifting; slower lifts settle at rest. */
     static final float MIN_VELOCITY = 10f;
 
+    /** WheelSource values matching driver.WheelSource. */
+    static final int SOURCE_ANY = 0;
+    static final int SOURCE_NOTCHES = 1;
+    static final int SOURCE_TOUCHPAD = 2;
+
     private static final int SAMPLES = 16;
 
     interface Sink {
@@ -29,6 +34,8 @@ final class WheelScroll {
 
     private final Sink sink;
     private int activeNode;
+    private int declinedNode;
+    private long declinedTimeMs;
     private float lastX, lastY, lastPageX, lastPageY;
     private int lastMods;
     private float totalX, totalY;
@@ -47,24 +54,49 @@ final class WheelScroll {
     }
 
     /**
-     * Processes one ACTION_SCROLL event over nodeId at timeMs and reports whether the node took it. A node whose OnWheel takes only a wheel's notches (View.WheelNotchesOnly) leaves a touchpad's scrolls to the scroll views around it, as driver.TakesWheel does on the other targets.
+     * Processes one ACTION_SCROLL event over nodeId at timeMs and reports whether
+     * the node took it. A node whose WheelActivation does not match the scroll's
+     * source or horizontal ratio leaves it to the views and scroll views around it.
      */
-    boolean scroll(int nodeId, boolean touchpad, boolean notchesOnly, float hscroll, float vscroll,
-            float x, float y, float pageX, float pageY, int mods, long timeMs) {
-        if (touchpad && notchesOnly) return false;
+    boolean scroll(int nodeId, boolean touchpad, int wheelSource, float minHorizontalRatio,
+            float hscroll, float vscroll, float x, float y, float pageX, float pageY, int mods, long timeMs) {
+        if (touchpad ? wheelSource == SOURCE_NOTCHES : wheelSource == SOURCE_TOUCHPAD) {
+            return false;
+        }
         if (!touchpad) {
-            if (activeNode != 0) end(false);
-            // Positive axes show what is above or right, as a wheel turned away or tilted right does.
             float dx = -hscroll * NOTCH, dy = vscroll * NOTCH;
+            if (!matchesRatio(minHorizontalRatio, dx, dy)) {
+                return false;
+            }
+            if (activeNode != 0) end(false);
+            declinedNode = 0;
+            // Positive axes show what is above or right, as a wheel turned away or tilted right does.
             sink.emit(nodeId, Protocol.GESTURE_CHANGED, x, y, pageX, pageY, dx, dy, 0, 0, false, mods);
             return true;
         }
         float dx = -hscroll, dy = vscroll;
+        if (activeNode != nodeId && declinedNode == nodeId) {
+            if (timeMs >= declinedTimeMs && timeMs - declinedTimeMs <= IDLE_MS) {
+                declinedTimeMs = timeMs;
+                return false;
+            }
+            declinedNode = 0;
+        }
         if (activeNode != 0 && activeNode != nodeId) {
             end(true);
         }
         boolean began = activeNode == 0;
         if (began) {
+            if (minHorizontalRatio > 0f) {
+                if (dx == 0f && dy == 0f) {
+                    return false;
+                }
+                if (!matchesRatio(minHorizontalRatio, dx, dy)) {
+                    declinedNode = nodeId;
+                    declinedTimeMs = timeMs;
+                    return false;
+                }
+            }
             activeNode = nodeId;
             totalX = 0;
             totalY = 0;
@@ -84,8 +116,15 @@ final class WheelScroll {
         return true;
     }
 
+    private static boolean matchesRatio(float minHorizontalRatio, float dx, float dy) {
+        if (!(minHorizontalRatio > 0f)) return true;
+        float adx = Math.abs(dx), ady = Math.abs(dy);
+        return adx > 0f && adx >= minHorizontalRatio * ady;
+    }
+
     /** Ends an active touchpad gesture after the idle timeout, reporting its release velocity. */
     boolean end() {
+        declinedNode = 0;
         return end(true);
     }
 
@@ -108,6 +147,9 @@ final class WheelScroll {
 
     /** Drops any active touchpad gesture for nodeId (or all if nodeId == 0) without emitting. */
     void cancel(int nodeId) {
+        if (declinedNode != 0 && (nodeId == 0 || declinedNode == nodeId)) {
+            declinedNode = 0;
+        }
         if (activeNode != 0 && (nodeId == 0 || activeNode == nodeId)) {
             activeNode = 0;
             count = 0;

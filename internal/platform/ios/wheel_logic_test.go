@@ -80,3 +80,26 @@ func TestPinchLocationPreservesLastWhenTouchesLift(t *testing.T) {
 		t.Fatalf("zero touches location = %+v, want last %+v", got, last)
 	}
 }
+
+func TestWheelRecognizerSourceAndHorizontalRatio(t *testing.T) {
+	events := driver.EventMask(1 << driver.EventWheel)
+	swipe := &driver.ViewProps{WheelActivation: driver.WheelActivation{Source: driver.WheelTouchpad, MinHorizontalRatio: 2.5}}
+	notches := &driver.ViewProps{WheelActivation: driver.WheelActivation{Source: driver.WheelNotches}}
+
+	// Discrete recognizer (continuous=false) vs continuous recognizer (continuous=true).
+	if driver.TakesWheel(events, swipe, false) || !driver.TakesWheel(events, swipe, true) {
+		t.Fatal("WheelTouchpad recognizer source filtering mismatch")
+	}
+	if !driver.TakesWheel(events, notches, false) || driver.TakesWheel(events, notches, true) {
+		t.Fatal("WheelNotches recognizer source filtering mismatch")
+	}
+
+	evSteep, ok := wheelGestureEvent(stateBegan, true, driver.Point{}, driver.Point{}, driver.Point{X: 4, Y: -12}, driver.Point{}, driver.Modifiers{})
+	if !ok || swipe.WheelActivation.Matches(evSteep.Precise, float64(evSteep.Delta.X), float64(evSteep.Delta.Y)) {
+		t.Fatalf("steep trackpad translation should fail MinHorizontalRatio: %+v", evSteep)
+	}
+	evHorizontal, ok := wheelGestureEvent(stateBegan, true, driver.Point{}, driver.Point{}, driver.Point{X: -20, Y: 4}, driver.Point{}, driver.Modifiers{})
+	if !ok || !swipe.WheelActivation.Matches(evHorizontal.Precise, float64(evHorizontal.Delta.X), float64(evHorizontal.Delta.Y)) {
+		t.Fatalf("shallow horizontal trackpad translation should pass MinHorizontalRatio: %+v", evHorizontal)
+	}
+}

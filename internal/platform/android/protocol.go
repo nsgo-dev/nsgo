@@ -426,6 +426,10 @@ func writeViewPropsCaps(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 }
 
 func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument bool) {
+	writeViewPropsWithFeatures(w, p, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, false)
+}
+
+func writeViewPropsWithFeatures(w *writer, p *driver.ViewProps, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendDocument, sendWheelActivation bool) {
 	role := p.Role
 	if role == driver.RoleAlertDialog {
 		// The runtime knows a dialog, which names its pane alike.
@@ -476,9 +480,10 @@ func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 	w.flags(p.SelectionArea)
 	w.byte(byte(p.Selectable))
 	w.u32(uint32(p.SelectionColor.SelectionHighlight(highlightTint)))
-	// WheelNotchesOnly takes bit 2, ContinuesText bit 3 and TouchResponder bit 4
-	// of this byte; runtimes predating any ignore the bit.
-	w.flags(p.Invalid, p.LabelPress, p.WheelNotchesOnly, p.ContinuesText, p.TouchResponder)
+	// WheelNotches (Source == driver.WheelNotches) takes bit 2, ContinuesText bit 3
+	// and TouchResponder bit 4 of this byte; runtimes predating featWheelActivation
+	// still enforce WheelNotches from bit 2.
+	w.flags(p.Invalid, p.LabelPress, p.WheelActivation.Source == driver.WheelNotches, p.ContinuesText, p.TouchResponder)
 	w.u32(uint32(p.LabelFor))
 	var labels []driver.NodeID
 	if p.LabelledBy != nil {
@@ -505,6 +510,14 @@ func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 	}
 	if sendDocument {
 		writeDocument(w, p.Document)
+	}
+	if sendWheelActivation {
+		w.byte(byte(p.WheelActivation.Source))
+		ratio := p.WheelActivation.MinHorizontalRatio
+		if !(ratio > 0) || math.IsInf(float64(ratio), 0) {
+			ratio = 0
+		}
+		w.float(ratio)
 	}
 }
 

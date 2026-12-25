@@ -63,6 +63,31 @@ func TestPanActivationDecides(t *testing.T) {
 	}
 }
 
+func TestWheelActivationMountsOnViewProps(t *testing.T) {
+	want := WheelActivation{Source: WheelTouchpad, MinHorizontalRatio: 2.5}
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		return View{
+			TestID:          "row",
+			Style:           Style{Width: Pt(80), Height: Pt(30)},
+			WheelActivation: want,
+			OnWheel:         func(WheelEvent) bool { return true },
+		}
+	})
+	b := h.commit()
+	n := h.find("row")
+	var got WheelActivation
+	found := false
+	for _, it := range b.Items {
+		if it.ID == n.id && it.Kind == driver.ItemViewProps {
+			got = it.ViewProps.WheelActivation
+			found = true
+		}
+	}
+	if !found || got != want {
+		t.Fatalf("mounted WheelActivation = (%+v, found=%v), want %+v", got, found, want)
+	}
+}
+
 func TestWindowCommands(t *testing.T) {
 	lights := WindowControls{TrafficLights: Point{X: 20, Y: 18}}
 	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {

@@ -161,3 +161,55 @@ func TestCellWheelScrollInsideListenerAndAfterMove(t *testing.T) {
 		t.Fatalf("wheel passed behind active modal: %+v", seen)
 	}
 }
+
+func TestCellWheelHonorsWheelActivation(t *testing.T) {
+	var seen []driver.Event
+	tr := newTree(nil)
+	tr.dispatchWheel = func(ev driver.Event) bool {
+		seen = append(seen, ev)
+		return true
+	}
+	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemFrame, ID: 1, Frame: driver.Bounds{Size: driver.Size{Width: 160, Height: 160}}},
+		{Kind: driver.ItemCreate, ID: 2, View: driver.KindScroll},
+		{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+		{Kind: driver.ItemFrame, ID: 2, Frame: driver.Bounds{Size: driver.Size{Width: 160, Height: 64}}},
+		{Kind: driver.ItemScrollContent, ID: 2, Size: driver.Size{Width: 320, Height: 320}},
+		{Kind: driver.ItemCreate, ID: 3, View: driver.KindView},
+		{Kind: driver.ItemInsert, ID: 3, Parent: 2},
+		{Kind: driver.ItemFrame, ID: 3, Frame: driver.Bounds{Size: driver.Size{Width: 160, Height: 320}}},
+		{Kind: driver.ItemEvents, ID: 3, Events: 1 << driver.EventWheel},
+		{Kind: driver.ItemViewProps, ID: 3, ViewProps: &driver.ViewProps{
+			WheelActivation: driver.WheelActivation{Source: driver.WheelTouchpad},
+		}},
+	}})
+
+	at := driver.Point{X: 20, Y: 20}
+	// WheelTouchpad passes discrete terminal wheel turns through to the enclosing Scroll.
+	if !tr.wheel(at, driver.Point{Y: 48}, driver.Modifiers{}) {
+		t.Fatal("WheelTouchpad did not fall through to enclosing Scroll")
+	}
+	if len(seen) != 0 || tr.views[2].offset.Y != 48 {
+		t.Fatalf("after WheelTouchpad: seen=%+v offset=%+v, want none and Y=48", seen, tr.views[2].offset)
+	}
+
+	// WheelNotches with MinHorizontalRatio passes vertical notches through and takes horizontal turns.
+	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemViewProps, ID: 3, ViewProps: &driver.ViewProps{
+			WheelActivation: driver.WheelActivation{Source: driver.WheelNotches, MinHorizontalRatio: 2},
+		}},
+	}})
+	if !tr.wheel(at, driver.Point{Y: 48}, driver.Modifiers{}) {
+		t.Fatal("vertical notch over horizontal-ratio listener did not fall through to Scroll")
+	}
+	if len(seen) != 0 || tr.views[2].offset.Y != 96 {
+		t.Fatalf("after vertical notch: seen=%+v offset=%+v, want none and Y=96", seen, tr.views[2].offset)
+	}
+	if !tr.wheel(at, driver.Point{X: 48}, driver.Modifiers{}) {
+		t.Fatal("horizontal notch did not reach matching WheelNotches listener")
+	}
+	if len(seen) != 1 || seen[0].ID != 3 || seen[0].Delta != (driver.Point{X: -48}) {
+		t.Fatalf("horizontal notch seen = %+v", seen)
+	}
+}

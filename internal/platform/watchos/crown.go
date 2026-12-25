@@ -60,17 +60,18 @@ func crownKindOf(n *watchNode, inputDisabled bool) crownKind {
 	if n == nil || n.deleted || n.retired || n.culled {
 		return crownNone
 	}
-	if n.viewProps().Disabled || inputDisabled {
+	props := n.viewProps()
+	if props.Disabled || inputDisabled {
 		return crownNone
 	}
-	if n.viewProps().PointerEvents == driver.PointerEventsNone {
+	if props.PointerEvents == driver.PointerEventsNone {
 		return crownNone
 	}
-	if n.events.Has(driver.EventWheel) {
+	if driver.TakesWheel(n.events, props, true) && props.WheelActivation.MinHorizontalRatio <= 0 {
 		return crownWheel
 	}
 	if n.events.Has(driver.EventAccessibilityAction) &&
-		(n.viewProps().HasAction(driver.ActionIncrement) || n.viewProps().HasAction(driver.ActionDecrement)) {
+		(props.HasAction(driver.ActionIncrement) || props.HasAction(driver.ActionDecrement)) {
 		return crownValue
 	}
 	if n.events.Has(driver.EventPan) {

@@ -9237,6 +9237,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         Accessibility.Document document = Accessibility.Document.read(in);
         Accessibility.Document previous = n.document;
         n.document = document;
+        if (engine != null && engine.hasFeature(Protocol.FEAT_WHEEL_ACTIVATION)) {
+            n.wheelSource = in.readUnsignedByte();
+            n.wheelMinHorizontalRatio = in.readFloat();
+        } else {
+            n.wheelSource = n.wheelNotchesOnly ? WheelScroll.SOURCE_NOTCHES : WheelScroll.SOURCE_ANY;
+            n.wheelMinHorizontalRatio = 0f;
+        }
         if (n.activeDescendant != prevActiveDescendant && n.activeDescendant != 0) {
             batchActiveChanged.add(n);
         }
@@ -10619,7 +10626,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int[] root = new int[2];
         getLocationOnScreen(root);
         float pageX = (e.getRawX() - root[0]) / density, pageY = (e.getRawY() - root[1]) / density;
-        if (!wheelScroll.scroll(n.id, touchpad, n.wheelNotchesOnly,
+        if (!wheelScroll.scroll(n.id, touchpad, n.wheelSource, n.wheelMinHorizontalRatio,
                 e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL),
                 e.getX() / density, e.getY() / density, pageX, pageY,
                 modifiers(e.getMetaState()), e.getEventTime())) {
@@ -10932,8 +10939,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int role, level;
         boolean disabled, selected, checked, mixed, focusable, noFocus, pressed, busy;
         boolean invalid, labelPress;
-        /** OnWheel takes only a wheel's notches (View.WheelNotchesOnly). */
+        /** Legacy bit 2 fallback for WheelNotches before FEAT_WHEEL_ACTIVATION. */
         boolean wheelNotchesOnly;
+        /** View.WheelActivation: WheelSource (0 any, 1 notches, 2 touchpad) and MinHorizontalRatio. */
+        int wheelSource;
+        float wheelMinHorizontalRatio;
         int labelFor;
         int activeDescendant;
         int scrollTarget;

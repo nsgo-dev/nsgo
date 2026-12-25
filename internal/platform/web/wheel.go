@@ -305,8 +305,16 @@ func (s *surface) wheelTaken(e js.Value, dx, dy float64) bool {
 		return true
 	}
 	var taker *view
+	undecided := false
 	if e.Get("cancelable").Bool() {
 		for _, v := range under {
+			if !v.viewProps().WheelActivation.Matches(precise, dx, dy) {
+				if precise && dx == 0 && dy == 0 {
+					undecided = true
+					break
+				}
+				continue
+			}
 			if s.wheelAnswer(s.wheelEvent(v, e, dx, dy, precise)) {
 				e.Call("preventDefault")
 				taker = v
@@ -314,7 +322,7 @@ func (s *surface) wheelTaken(e js.Value, dx, dy float64) bool {
 			}
 		}
 	}
-	if precise {
+	if precise && !undecided {
 		g.answer = &wheelLatch{under: first, v: taker, t: now()}
 	}
 	return taker != nil

@@ -511,3 +511,89 @@ func TestTouchpadScrollFollowsItsFirstAnswer(t *testing.T) {
 		t.Errorf("OnWheel was asked %d times, want 2: the notch and the scroll's first event", heard)
 	}
 }
+
+func TestWheelActivationSourceRatioAndLatching(t *testing.T) {
+	var mu sync.Mutex
+	var notchesCount, swipeCount int
+	s, mount := mountTestApp(t, "nsgo-wheel-activation-test", 400, 400, func(*core.Scope) core.Node {
+		return core.Scroll{
+			TestID: "page",
+			Style:  core.Style{Width: core.Pt(400), Height: core.Pt(400)},
+			Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pt(400), Height: core.Pt(1200)}, Children: []core.Node{
+					core.View{
+						TestID:          "notches-only",
+						Style:           core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+						WheelActivation: core.WheelActivation{Source: core.WheelNotches},
+						OnWheel: func(core.WheelEvent) bool {
+							mu.Lock()
+							notchesCount++
+							mu.Unlock()
+							return true
+						},
+					},
+					core.View{
+						TestID:          "swipe-row",
+						Style:           core.Style{Width: core.Pt(200), Height: core.Pt(100)},
+						WheelActivation: core.WheelActivation{Source: core.WheelTouchpad, MinHorizontalRatio: 2.5},
+						OnWheel: func(core.WheelEvent) bool {
+							mu.Lock()
+							swipeCount++
+							mu.Unlock()
+							return true
+						},
+					},
+				}},
+			},
+		}
+	})
+	notches := waitViewByTestID(t, s, mount, "notches-only")
+	swipe := waitViewByTestID(t, s, mount, "swipe-row")
+	nr := notches.el.Call("getBoundingClientRect")
+	sr := swipe.el.Call("getBoundingClientRect")
+
+	send := func(el js.Value, rect js.Value, dx, dy float64) bool {
+		return dispatchWheel(el, map[string]any{
+			"clientX": rect.Get("left").Float() + 40, "clientY": rect.Get("top").Float() + 40,
+			"deltaX": dx, "deltaY": dy, "deltaMode": 0,
+		}).Get("defaultPrevented").Bool()
+	}
+
+	// 1. WheelNotches claims discrete mouse-wheel notches (>= 40px) and leaves touchpad scrolls (< 40px) unprevented for native browser scrolling.
+	if !send(notches.el, nr, 0, 100) {
+		t.Fatal("WheelNotches did not claim discrete mouse-wheel notch")
+	}
+	if send(notches.el, nr, 0, 12) {
+		t.Fatal("WheelNotches should leave touchpad scroll to enclosing scroll view")
+	}
+
+	// 2. WheelTouchpad + MinHorizontalRatio ignores discrete wheel notches.
+	if send(swipe.el, sr, 100, 0) {
+		t.Fatal("WheelTouchpad should not claim discrete mouse-wheel notch")
+	}
+
+	// 3. Undecided zero-delta touchpad event does not latch, while a vertical start latches declined so horizontal wobble mid-scroll does not hijack.
+	if send(swipe.el, sr, 0, 0) {
+		t.Fatal("zero-delta touchpad event should not be claimed before direction is known")
+	}
+	if send(swipe.el, sr, 0, 12) {
+		t.Fatal("vertical touchpad scroll should pass through")
+	}
+	if send(swipe.el, sr, 18, 2) {
+		t.Fatal("horizontal wobble mid-scroll hijacked an already-declined touchpad scroll")
+	}
+
+	// 4. After wheelLockGap expires, a fresh horizontal touchpad swipe claims and latches through vertical drift.
+	time.Sleep((wheelLockGap + 30) * time.Millisecond)
+	if !send(swipe.el, sr, 18, 2) {
+		t.Fatal("fresh horizontal touchpad swipe should be claimed")
+	}
+	if !send(swipe.el, sr, 2, 10) {
+		t.Fatal("latched touchpad swipe should keep claiming subsequent vertical drift")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if notchesCount != 1 || swipeCount == 0 {
+		t.Fatalf("notchesCount=%d swipeCount=%d, want 1 and >=1", notchesCount, swipeCount)
+	}
+}

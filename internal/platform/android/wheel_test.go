@@ -58,14 +58,16 @@ func runWheelScrollJava(t *testing.T, writeOps func(w *writer) int) []javaWheelE
 }
 
 func writeWheelScrollOp(w *writer, nodeID uint32, touchpad bool, h, v, x, y, pageX, pageY float32, mods byte, timeMs uint64) {
-	writeWheelScrollOpOver(w, nodeID, touchpad, false, h, v, x, y, pageX, pageY, mods, timeMs)
+	writeWheelScrollOpActivation(w, nodeID, touchpad, driver.WheelActivation{}, h, v, x, y, pageX, pageY, mods, timeMs)
 }
 
-// writeWheelScrollOpOver writes a scroll over a node whose OnWheel may take only a wheel's notches (View.WheelNotchesOnly).
-func writeWheelScrollOpOver(w *writer, nodeID uint32, touchpad, notchesOnly bool, h, v, x, y, pageX, pageY float32, mods byte, timeMs uint64) {
+// writeWheelScrollOpActivation writes a scroll over a node with the given WheelActivation.
+func writeWheelScrollOpActivation(w *writer, nodeID uint32, touchpad bool, act driver.WheelActivation, h, v, x, y, pageX, pageY float32, mods byte, timeMs uint64) {
 	w.byte(1) // OP_SCROLL
 	w.u32(nodeID)
-	w.flags(touchpad, notchesOnly)
+	w.flags(touchpad)
+	w.byte(byte(act.Source))
+	w.float(act.MinHorizontalRatio)
 	w.floats(h, v, x, y, pageX, pageY)
 	w.byte(mods)
 	w.u64(timeMs)
@@ -158,13 +160,14 @@ func TestWheelScrollJavaMouseAndTouchpadMomentum(t *testing.T) {
 	}
 }
 
-// TestWheelScrollJavaNotchesOnlyLeavesTouchpads checks that a node whose OnWheel takes only a wheel's notches gets a mouse wheel's notches but none of a touchpad's scrolls, which go on to the scroll views around it, as driver.TakesWheel decides on the other targets.
+// TestWheelScrollJavaNotchesOnlyLeavesTouchpads checks that a node with WheelNotches gets a mouse wheel's notches but none of a touchpad's scrolls, which go on to the scroll views around it, as driver.TakesWheel decides on the other targets.
 func TestWheelScrollJavaNotchesOnlyLeavesTouchpads(t *testing.T) {
+	notches := driver.WheelActivation{Source: driver.WheelNotches}
 	events := runWheelScrollJava(t, func(w *writer) int {
-		writeWheelScrollOpOver(w, 5, true, true, 0, 12, 10, 10, 10, 10, 0, 1000)
-		writeWheelScrollOpOver(w, 5, true, true, 0, 12, 10, 10, 10, 10, 0, 1016)
+		writeWheelScrollOpActivation(w, 5, true, notches, 0, 12, 10, 10, 10, 10, 0, 1000)
+		writeWheelScrollOpActivation(w, 5, true, notches, 0, 12, 10, 10, 10, 10, 0, 1016)
 		writeWheelEndOp(w)
-		writeWheelScrollOpOver(w, 5, false, true, 0, -1, 10, 10, 10, 10, 0, 2000)
+		writeWheelScrollOpActivation(w, 5, false, notches, 0, -1, 10, 10, 10, 10, 0, 2000)
 		return 4
 	})
 	if len(events) != 1 {
@@ -175,35 +178,90 @@ func TestWheelScrollJavaNotchesOnlyLeavesTouchpads(t *testing.T) {
 	}
 }
 
-// TestViewPropsCarryWheelNotchesOnly checks that WheelNotchesOnly sets bit 2 of the byte NsgoView.props reads Invalid and LabelPress from, and nothing else.
-func TestViewPropsCarryWheelNotchesOnly(t *testing.T) {
-	var off, on writer
+func TestWheelScrollJavaTouchpadRatioAndDeclinedLatch(t *testing.T) {
+	swipe := driver.WheelActivation{Source: driver.WheelTouchpad, MinHorizontalRatio: 2.5}
+	events := runWheelScrollJava(t, func(w *writer) int {
+		n := 0
+		// 1. Discrete mouse wheel horizontal notch is ignored when Source is WheelTouchpad.
+		writeWheelScrollOpActivation(w, 5, false, swipe, 1, 0, 10, 10, 10, 10, 0, 1000)
+		n++
+		// 2. Undecided zero delta followed by vertical touchpad start declines and latches,
+		// so a mid-gesture horizontal wobble within IDLE_MS does not hijack.
+		writeWheelScrollOpActivation(w, 5, true, swipe, 0, 0, 10, 10, 10, 10, 0, 2000)
+		n++
+		writeWheelScrollOpActivation(w, 5, true, swipe, 0, 12, 10, 10, 10, 10, 0, 2008)
+		n++
+		writeWheelScrollOpActivation(w, 5, true, swipe, -18, 2, 10, 10, 10, 10, 0, 2024)
+		n++
+		// 3. After IDLE_MS expires, a fresh horizontal touchpad swipe claims node 5 and keeps vertical drift,
+		// then moving onto node 9 vertically ends node 5 before declining node 9.
+		writeWheelScrollOpActivation(w, 5, true, swipe, -15, 2, 10, 10, 10, 10, 0, 2200)
+		n++
+		writeWheelScrollOpActivation(w, 5, true, swipe, -1, 10, 10, 10, 10, 10, 0, 2216)
+		n++
+		writeWheelScrollOpActivation(w, 9, true, swipe, 0, 10, 10, 10, 10, 10, 0, 2232)
+		n++
+		return n
+	})
+	if len(events) != 3 {
+		t.Fatalf("got %d events, want 3 (began, changed, ended on node 5): %+v", len(events), events)
+	}
+	if events[0].nodeID != 5 || events[0].phase != driver.GestureBegan || events[0].dx != 15 || events[0].dy != 2 {
+		t.Errorf("began = %+v", events[0])
+	}
+	if events[1].nodeID != 5 || events[1].phase != driver.GestureChanged || events[1].dx != 1 || events[1].dy != 10 {
+		t.Errorf("changed = %+v", events[1])
+	}
+	if events[2].nodeID != 5 || events[2].phase != driver.GestureEnded {
+		t.Errorf("ended = %+v", events[2])
+	}
+}
+
+// TestViewPropsCarryWheelActivation checks legacy prebuilt classes.dex bit-2 compatibility
+// for WheelNotches and the 5-byte tail appended only when featWheelActivation is negotiated.
+func TestViewPropsCarryWheelActivation(t *testing.T) {
+	var off, on, touchpadLegacy writer
 	writeViewProps(&off, &driver.ViewProps{TestID: "screen"})
-	writeViewProps(&on, &driver.ViewProps{TestID: "screen", WheelNotchesOnly: true})
-	if len(off.buf) != len(on.buf) {
-		t.Fatalf("WheelNotchesOnly changed the props' length from %d to %d", len(off.buf), len(on.buf))
+	writeViewProps(&on, &driver.ViewProps{TestID: "screen", WheelActivation: driver.WheelActivation{Source: driver.WheelNotches}})
+	writeViewProps(&touchpadLegacy, &driver.ViewProps{TestID: "screen", WheelActivation: driver.WheelActivation{Source: driver.WheelTouchpad, MinHorizontalRatio: 2.5}})
+	if len(off.buf) != len(on.buf) || len(off.buf) != len(touchpadLegacy.buf) {
+		t.Fatalf("legacy writeViewProps changed length: off=%d notches=%d touchpad=%d", len(off.buf), len(on.buf), len(touchpadLegacy.buf))
 	}
 	diff := -1
 	for i := range off.buf {
 		if off.buf[i] != on.buf[i] {
 			if diff >= 0 {
-				t.Fatalf("WheelNotchesOnly changed bytes %d and %d", diff, i)
+				t.Fatalf("WheelNotches changed bytes %d and %d", diff, i)
 			}
 			diff = i
 		}
 	}
 	if diff < 0 || on.buf[diff]^off.buf[diff] != 1<<2 {
-		t.Fatalf("WheelNotchesOnly changed byte %d by %#x, want bit 2", diff, on.buf[max(diff, 0)]^off.buf[max(diff, 0)])
+		t.Fatalf("WheelNotches changed byte %d by %#x, want bit 2", diff, on.buf[max(diff, 0)]^off.buf[max(diff, 0)])
 	}
 	var invalid writer
 	writeViewProps(&invalid, &driver.ViewProps{TestID: "screen", Invalid: true})
 	if invalid.buf[diff]^off.buf[diff] != 1 {
-		t.Fatalf("WheelNotchesOnly's byte %d is not Invalid's", diff)
+		t.Fatalf("WheelNotches's byte %d is not Invalid's", diff)
 	}
 	var cont writer
 	writeViewProps(&cont, &driver.ViewProps{TestID: "screen", ContinuesText: true})
 	if len(cont.buf) != len(off.buf) || cont.buf[diff]^off.buf[diff] != 1<<3 {
 		t.Fatalf("ContinuesText changed byte %d by %#x (len %d vs %d), want bit 3", diff, cont.buf[diff]^off.buf[diff], len(cont.buf), len(off.buf))
+	}
+
+	var modern writer
+	props := driver.ViewProps{
+		TestID:          "screen",
+		WheelActivation: driver.WheelActivation{Source: driver.WheelTouchpad, MinHorizontalRatio: 2.5},
+	}
+	writeViewPropsWithFeatures(&modern, &props, false, false, false, false, true)
+	if len(modern.buf) != len(off.buf)+5 {
+		t.Fatalf("modern writeViewPropsWithFeatures len = %d, want legacy (%d) + 5", len(modern.buf), len(off.buf))
+	}
+	tail := reader{buf: modern.buf[len(off.buf):]}
+	if src, ratio := driver.WheelSource(tail.byte()), tail.float(); src != driver.WheelTouchpad || ratio != 2.5 || len(tail.buf) != 0 {
+		t.Fatalf("decoded WheelActivation tail = (source=%d, ratio=%v, rem=%d), want (WheelTouchpad, 2.5, 0)", src, ratio, len(tail.buf))
 	}
 }
 

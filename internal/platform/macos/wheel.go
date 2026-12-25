@@ -655,7 +655,10 @@ func (s *surface) wheelTaken(event objc.ID) bool {
 			ev := s.wheelEventOf(v, event, phase, momentum)
 			ev.ID = v.id
 			if !activation.Matches(precise, float64(ev.Delta.X), float64(ev.Delta.Y)) {
-				w.undecided = w.undecided || precise && ev.Delta == driver.Point{}
+				if precise && ev.Delta == (driver.Point{}) {
+					w.undecided = true
+					break
+				}
 				continue
 			}
 			if phase != 0 {

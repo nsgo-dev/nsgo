@@ -352,6 +352,8 @@ type (
 	// WheelActivation restricts which wheel or touchpad scroll gestures a
 	// view's OnWheel claims before enclosing scroll views (View.WheelActivation).
 	WheelActivation = driver.WheelActivation
+	// WheelSource selects which scroll input devices a view's OnWheel considers.
+	WheelSource = driver.WheelSource
 	// PasteBehavior says whether an input inserts the text the user pastes.
 	PasteBehavior = driver.PasteBehavior
 	// WebDownload is a download of a web view, which OnDownload follows.
@@ -666,6 +668,12 @@ const (
 	WindowPointerAuto    = driver.WindowPointerAuto
 	WindowPointerNone    = driver.WindowPointerNone
 	WindowPointerPainted = driver.WindowPointerPainted
+)
+
+const (
+	WheelAny      = driver.WheelAny
+	WheelNotches  = driver.WheelNotches
+	WheelTouchpad = driver.WheelTouchpad
 )
 
 const (

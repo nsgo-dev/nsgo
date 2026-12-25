@@ -483,7 +483,8 @@ func (t *tree) wheel(p, delta driver.Point, mods driver.Modifiers) bool {
 		if !self || (top != nil && !within(v, top)) {
 			return false
 		}
-		if enabled(v) && driver.TakesWheel(v.events, v.viewProps(), false) {
+		if enabled(v) && driver.TakesWheel(v.events, v.viewProps(), false) &&
+			v.viewProps().WheelActivation.Matches(false, float64(-delta.X), float64(-delta.Y)) {
 			ev := driver.Event{
 				Kind:      driver.EventWheel,
 				ID:        v.id,

@@ -2257,7 +2257,8 @@ func TestShieldedTouchpadScrollOnWheelAndCleanup(t *testing.T) {
 }
 
 // TestWheelActivationFilter checks that a view's OnWheel is asked only for
-// scrolls its WheelActivation matches, and keeps the gesture it took.
+// scrolls its WheelActivation matches, latches declined vertical touchpad
+// gestures against mid-scroll horizontal wobble, and keeps a gesture it took.
 func TestWheelActivationFilter(t *testing.T) {
 	var events []driver.Event
 	eng, wheelID := startWheelEngine(t, engine.Options{
@@ -2275,7 +2276,7 @@ func TestWheelActivationFilter(t *testing.T) {
 		events: 1 << driver.EventWheel,
 		props: &driver.ViewProps{
 			WheelActivation: driver.WheelActivation{
-				TouchpadOnly:       true,
+				Source:             driver.WheelTouchpad,
 				MinHorizontalRatio: 2.5,
 			},
 		},
@@ -2290,27 +2291,61 @@ func TestWheelActivationFilter(t *testing.T) {
 	}
 
 	at := driver.Point{X: 50, Y: 60}
-	// Discrete mouse wheel passes through when TouchpadOnly is set.
+	// Discrete mouse wheel passes through when Source is WheelTouchpad.
 	if w.wheelTaken(0, at, 30, 0, false) {
-		t.Fatal("discrete mouse wheel should not be taken when TouchpadOnly is true")
+		t.Fatal("discrete mouse wheel should not be taken when Source is WheelTouchpad")
 	}
-	// Vertical or steep diagonal touchpad scroll passes through.
+
+	// A touchpad gesture starting vertically or steeply passes through AND latches
+	// wheelDeclined so a mid-gesture horizontal wobble cannot hijack it.
+	w.wheelBegin()
+	if w.wheelTaken(0, at, 0, 0, true) || w.wheelDeclined {
+		t.Fatal("zero-delta start should stay undecided without latching declined")
+	}
 	if w.wheelTaken(0, at, 4, 10, true) {
 		t.Fatal("steep touchpad scroll should pass through to enclosing scroll view")
 	}
-	// Shallow horizontal touchpad swipe is claimed and latched.
+	if !w.wheelDeclined {
+		t.Fatal("non-zero non-matching touchpad delta did not latch wheelDeclined")
+	}
+	if w.wheelTaken(0, at, 15, 2, true) {
+		t.Fatal("horizontal finger wobble mid-scroll hijacked an already-declined touchpad gesture")
+	}
+	w.wheelEnd()
+
+	// A fresh touchpad gesture starting with zero delta then a shallow horizontal swipe is claimed and latched.
+	w.wheelBegin()
+	if w.wheelTaken(0, at, 0, 0, true) {
+		t.Fatal("zero-delta start should not be taken before direction is known")
+	}
 	if !w.wheelTaken(0, at, 15, 2, true) {
 		t.Fatal("horizontal touchpad swipe should be taken")
 	}
 	if len(events) != 1 || events[0].Phase != driver.GestureBegan || !events[0].Precise {
 		t.Fatalf("expected GestureBegan precise event, got %+v", events)
 	}
-	// Once latched, subsequent deltas stay with the taker even if slightly vertical.
+	// Once latched, subsequent deltas stay with the taker even if vertical.
 	if !w.wheelTaken(0, at, 3, 5, true) {
 		t.Fatal("latched touchpad gesture should keep going to taker")
 	}
 	if len(events) != 2 || events[1].Phase != driver.GestureChanged {
 		t.Fatalf("expected GestureChanged event, got %+v", events)
+	}
+	w.wheelEnd()
+
+	// Source: WheelNotches takes discrete wheel notches and ignores touchpad scrolls.
+	events = nil
+	taker.props.WheelActivation = driver.WheelActivation{Source: driver.WheelNotches}
+	w.wheelBegin()
+	if w.wheelTaken(0, at, 15, 0, true) {
+		t.Fatal("touchpad scroll should not be taken when Source is WheelNotches")
+	}
+	w.wheelEnd()
+	if !w.wheelTaken(0, at, 0, 99, false) {
+		t.Fatal("discrete mouse wheel should be taken when Source is WheelNotches")
+	}
+	if len(events) != 1 || events[0].Phase != driver.GestureChanged || events[0].Precise {
+		t.Fatalf("expected discrete GestureChanged event, got %+v", events)
 	}
 }
 

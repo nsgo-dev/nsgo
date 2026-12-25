@@ -187,9 +187,14 @@ type View struct {
 	//
 	// It returns whether it used the event. One it declines goes on to the views with OnWheel and the scroll views around the view, and past the window's content to its host, as though the view had no OnWheel, as native scroll views chain at their edges: a scrollback at its top passes a notch up to the page around it. A touchpad's gesture follows the answer to its first event, GestureBegan where the platform reports phases, and its momentum the gesture; the answers to the rest are not asked for.
 	OnWheel func(WheelEvent) bool
-	// WheelNotchesOnly gives OnWheel only a mouse wheel's notches: a touchpad's scrolls pass on to the scroll views around the view, keeping their native feel and glide, as a terminal's scrollback steps lines for a wheel but follows the fingers.
-	WheelNotchesOnly bool
-	// WheelActivation has OnWheel take only the scrolls that match it, such as a row's sideways swipe; the others pass on around the view as though it had no OnWheel. It applies until the view takes a gesture, whose rest follows it whichever way it turns.
+	// WheelActivation restricts which wheel or touchpad scrolls OnWheel
+	// takes: Source selects discrete mouse-wheel notches only (WheelNotches,
+	// leaving touchpad scrolls native as a terminal's scrollback does) or
+	// continuous touchpad gestures only (WheelTouchpad), and
+	// MinHorizontalRatio requires shallow sideways movement, such as a row's
+	// swipe. Unmatched scrolls pass on around the view as though it had no
+	// OnWheel; once the view takes a touchpad gesture, the rest of the
+	// gesture follows it whichever way it turns.
 	WheelActivation WheelActivation
 	// PanValues are animated values a drag on the view moves on the
 	// platform's main thread, by its translation from where they were as

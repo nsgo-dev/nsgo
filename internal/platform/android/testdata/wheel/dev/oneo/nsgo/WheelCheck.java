@@ -47,8 +47,9 @@ public final class WheelCheck {
             switch (op) {
                 case OP_SCROLL: {
                     int nodeId = in.readInt();
-                    int flags = in.readUnsignedByte();
-                    boolean touchpad = Protocol.flag(flags, 0), notchesOnly = Protocol.flag(flags, 1);
+                    boolean touchpad = in.readUnsignedByte() != 0;
+                    int wheelSource = in.readUnsignedByte();
+                    float minHorizontalRatio = in.readFloat();
                     float h = in.readFloat();
                     float v = in.readFloat();
                     float x = in.readFloat();
@@ -57,7 +58,7 @@ public final class WheelCheck {
                     float pageY = in.readFloat();
                     int mods = in.readUnsignedByte();
                     long timeMs = in.readLong();
-                    tracker.scroll(nodeId, touchpad, notchesOnly, h, v, x, y, pageX, pageY, mods, timeMs);
+                    tracker.scroll(nodeId, touchpad, wheelSource, minHorizontalRatio, h, v, x, y, pageX, pageY, mods, timeMs);
                     break;
                 }
                 case OP_END:

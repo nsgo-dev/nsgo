@@ -383,14 +383,17 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 			err = errors.New("nothing shows")
 			return
 		}
+		takesWheel := func(v *view) bool {
+			return driver.TakesWheel(v.events, v.viewProps(), true) && v.viewProps().WheelActivation.MinHorizontalRatio <= 0
+		}
 		v := hit(root, at, func(v *view) bool {
-			return v.events.Has(driver.EventWheel) || v.kind == driver.KindScroll
+			return takesWheel(v) || v.kind == driver.KindScroll
 		})
 		if v == nil {
 			err = fmt.Errorf("no scroll view at %v", at)
 			return
 		}
-		if v.kind != driver.KindScroll && v.events.Has(driver.EventWheel) {
+		if v.kind != driver.KindScroll && takesWheel(v) {
 			local := s.local(v, at)
 			v.report(driver.Event{Kind: driver.EventWheel, Phase: driver.GestureBegan, Point: local, Page: at, Precise: true})
 			v.report(driver.Event{

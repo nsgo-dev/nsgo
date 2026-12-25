@@ -144,7 +144,9 @@ func (v *view) hitView() core.Node {
 				OnMouseMove: v.mouseMove, OnMouseLeave: v.mouseLeave,
 				OnLongPress: v.longPress, DelayLongPress: 200 * time.Millisecond}
 			props.OnWheel = v.wheel
-			props.WheelNotchesOnly = st.wheel == wheelScrollback
+			if st.wheel == wheelScrollback {
+				props.WheelActivation = core.WheelActivation{Source: core.WheelNotches}
+			}
 			if st.wheel == wheelMouse {
 				// A program's right click must not also open a menu unless bypassed.
 				props.OnContextMenu = v.contextMenu
