@@ -49,6 +49,9 @@ final class Box extends GradientDrawable implements BackgroundClipText {
     /** Whether the view clips its content, independently of its outer decoration. */
     boolean clip;
 
+    /** The camera distance the view had before a look gave it one, 0 until then. */
+    float platformCamera;
+
     boolean sameLook(Look next) {
         return decorated && look.sameBox(next);
     }

@@ -38,7 +38,9 @@ public class View {
     public void setRotation(float r) {}
     public void setRotationX(float r) {}
     public void setRotationY(float r) {}
-    public void setCameraDistance(float d) {}
+    public float cameraDistance = 1280f;
+    public float getCameraDistance() { return cameraDistance; }
+    public void setCameraDistance(float d) { cameraDistance = d; }
     public void setPivotX(float x) {}
     public void setPivotY(float y) {}
     public boolean isPivotSet() { return false; }

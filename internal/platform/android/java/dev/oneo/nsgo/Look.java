@@ -185,8 +185,20 @@ final class Look {
                 l.borders[i] = snapWidth(mix(a.side(i), b.side(i), t));
                 l.borderColors[i] = mix(a.sideColor(i), b.sideColor(i), t);
             }
+            // A look with one radius moves as one with it at every corner.
+            if (a.corners != null || b.corners != null) {
+                l.radius = 0;
+                l.corners = new float[4];
+                for (int i = 0; i < 4; i++) l.corners[i] = Math.max(0, mix(a.corner(i), b.corner(i), t));
+            }
+            if (a.outline != null || b.outline != null) l.outline = mix(a.outline, b.outline, t);
         }
         if (has(mask, Protocol.TRANSITION_SHADOW)) {
+            // Box shadows move layer by layer when the layers match.
+            if (a.shadows.length == b.shadows.length && b.shadows.length > 0) {
+                l.shadows = new Shadow[b.shadows.length];
+                for (int i = 0; i < l.shadows.length; i++) l.shadows[i] = mix(a.shadows[i], b.shadows[i], t);
+            }
             l.shadowColor = mix(a.shadowColor, b.shadowColor, t);
             l.shadowRadius = Math.max(0, mix(a.shadowRadius, b.shadowRadius, t));
         }
@@ -196,6 +208,12 @@ final class Look {
             l.scaleX = mix(a.scaleX, b.scaleX, t);
             l.scaleY = mix(a.scaleY, b.scaleY, t);
             l.rotation = mix(a.rotation, b.rotation, t);
+            l.rotationX = mix(a.rotationX, b.rotationX, t);
+            l.rotationY = mix(a.rotationY, b.rotationY, t);
+            // To or from none, 0, the depth changes at once: a depth near 0 would throw the view out of shape.
+            if (a.cameraDistance > 0 && b.cameraDistance > 0) l.cameraDistance = mix(a.cameraDistance, b.cameraDistance, t);
+            l.originX = mix(a.originX, b.originX, t);
+            l.originY = mix(a.originY, b.originY, t);
         }
         // Only a blur, or none, moves its radius; other filters change at once.
         if (has(mask, Protocol.TRANSITION_FILTER) && a.colorMatrix == null && b.colorMatrix == null
@@ -211,6 +229,31 @@ final class Look {
             l.clipPath = c;
         }
         return l;
+    }
+
+    /** The outline t of the way from a to b, either null for none, which grows from or shrinks to nothing in the other's style. */
+    private static Outline mix(Outline a, Outline b, float t) {
+        Outline none = new Outline(), o = new Outline();
+        o.style = (b != null ? b : a).style;
+        if (a == null) a = none;
+        if (b == null) b = none;
+        o.width = snapWidth(mix(a.width, b.width, t));
+        o.offset = mix(a.offset, b.offset, t);
+        o.color = mix(a.color, b.color, t);
+        return o.width > 0 ? o : null;
+    }
+
+    /** The box shadow t of the way from a to b, or b when only one of them is inset. */
+    private static Shadow mix(Shadow a, Shadow b, float t) {
+        if (a.inset != b.inset) return b;
+        Shadow s = new Shadow();
+        s.dx = mix(a.dx, b.dx, t);
+        s.dy = mix(a.dy, b.dy, t);
+        s.blur = Math.max(0, mix(a.blur, b.blur, t));
+        s.spread = mix(a.spread, b.spread, t);
+        s.color = mix(a.color, b.color, t);
+        s.inset = b.inset;
+        return s;
     }
 
     /**
@@ -256,8 +299,10 @@ final class Look {
         if (prev == null || rotation != prev.rotation) view.setRotation(rotation);
         if (prev == null || rotationX != prev.rotationX) view.setRotationX(rotationX);
         if (prev == null || rotationY != prev.rotationY) view.setRotationY(rotationY);
-        if (cameraDistance > 0 && (prev == null || cameraDistance != prev.cameraDistance)) {
-            view.setCameraDistance(cameraDistance);
+        if (prev == null ? cameraDistance > 0 : cameraDistance != prev.cameraDistance) {
+            // Without a depth of its own again, the view goes back to the platform's.
+            if (bg.platformCamera == 0) bg.platformCamera = view.getCameraDistance();
+            view.setCameraDistance(cameraDistance > 0 ? cameraDistance : bg.platformCamera);
         }
         if (originX != 0 || originY != 0) {
             view.setPivotX(view.getWidth() / 2f + originX);
@@ -389,6 +434,11 @@ final class Look {
     /** Side i's border width and color, whether or not the sides differ. */
     float side(int i) {
         return sides ? borders[i] : border;
+    }
+
+    /** Corner i's radius, whether or not the corners differ. */
+    float corner(int i) {
+        return corners != null ? corners[i] : radius;
     }
 
     int sideColor(int i) {

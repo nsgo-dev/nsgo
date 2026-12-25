@@ -31,6 +31,10 @@ func TestFlingPacingAndScrollBars(t *testing.T) {
 	runScrollCheck(t, "FlingPacingCheck")
 }
 
+func TestRefreshSpinnerFollowsTopInset(t *testing.T) {
+	runScrollCheck(t, "RefreshSpinnerCheck")
+}
+
 // TestNsgoViewScrollPerfAndContentLayoutFastPaths verifies that NsgoView.java
 // avoids redundant setLayoutParams allocations on unchanged ITEM_SCROLL_CONTENT
 // dimensions and records scroll-driven frame work in perfWork/perfDirty.

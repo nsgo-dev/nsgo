@@ -33,6 +33,7 @@ public class View {
     private int padL, padT, padR, padB;
     private float translationX, translationY, scaleX = 1, scaleY = 1, rotation, pivotX, pivotY;
     ViewParent parent;
+    ViewGroup.LayoutParams params;
 
     public View(Context context) {
         this.context = context;
@@ -280,6 +281,14 @@ public class View {
 
     public int getVisibility() {
         return visibility;
+    }
+
+    public ViewGroup.LayoutParams getLayoutParams() {
+        return params;
+    }
+
+    public void setLayoutParams(ViewGroup.LayoutParams params) {
+        this.params = params;
     }
 
     public void onDrawForeground(Canvas canvas) {}

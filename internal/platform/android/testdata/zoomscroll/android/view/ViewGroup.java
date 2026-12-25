@@ -8,7 +8,12 @@ public class ViewGroup extends View implements ViewParent {
     public static class LayoutParams {
         public static final int MATCH_PARENT = -1;
 
-        public LayoutParams(int width, int height) {}
+        public int width, height;
+
+        public LayoutParams(int width, int height) {
+            this.width = width;
+            this.height = height;
+        }
     }
 
     private final List<View> children = new ArrayList<>();
@@ -26,6 +31,7 @@ public class ViewGroup extends View implements ViewParent {
     }
 
     public void addView(View child, Object params) {
+        child.params = (LayoutParams) params;
         addView(child);
     }
 

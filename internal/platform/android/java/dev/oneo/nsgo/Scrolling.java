@@ -445,6 +445,7 @@ final class Scrolling {
             view.setVerticalScrollBarEnabled(!c.hideIndicator && !horizontal);
             view.setHorizontalScrollBarEnabled(!c.hideIndicator && horizontal);
             setRefreshing(c.refreshing && !horizontal);
+            placeSpinner();
         }
 
         void detach() {
@@ -855,6 +856,20 @@ final class Scrolling {
             }).start();
         }
 
+        private int spinnerTop(int side) {
+            return Math.round((config.refreshSpace() * density - side) / 2 + config.insetTop * density);
+        }
+
+        /** Keeps a spinner on screen in the middle of its room as the top inset changes. */
+        private void placeSpinner() {
+            if (spinner == null) return;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) spinner.getLayoutParams();
+            int top = spinnerTop(lp.height);
+            if (top == lp.topMargin) return;
+            lp.topMargin = top;
+            spinner.setLayoutParams(lp);
+        }
+
         private void showSpinner(boolean on) {
             on = on && config.refreshIndicator <= 0;
             if (on && spinner == null) {
@@ -862,7 +877,7 @@ final class Scrolling {
                 spinner.setIndeterminate(true);
                 int side = Math.round(28 * density);
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(side, side, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                lp.topMargin = Math.round((config.refreshSpace() * density - side) / 2 + config.insetTop * density);
+                lp.topMargin = spinnerTop(side);
                 frame.addView(spinner, lp);
             } else if (!on && spinner != null) {
                 frame.removeView(spinner);
