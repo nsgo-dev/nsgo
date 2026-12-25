@@ -1464,6 +1464,8 @@ type scrollNode struct {
 	// ask for.
 	by Point
 	to *driver.MountItem
+	// asked is the part of by the app asked for (Ref.ScrollBy), which goes out as it is; limitAnchor keeps the rest within the content.
+	asked Point
 	// dependents are the lists in this view's viewport; sticky the cells
 	// sent in its last ItemStickyCells.
 	dependents []*listNode

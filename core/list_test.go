@@ -126,6 +126,78 @@ func TestKeyedListPrependKeepsRowBelowHeaderInPlace(t *testing.T) {
 	}
 }
 
+// Rows that come before the viewport as others go after it leave the content's size alone, so a list at its end stays there rather than scroll past it.
+func TestKeyedListAtItsEndStaysWithinItsContent(t *testing.T) {
+	var ids *core.Signal[[]int]
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ids = core.NewSignalFunc(cx, makeIDs(30, 0), nil)
+		return core.List{TestID: "list", Style: core.Style{Height: core.Pt(400)},
+			Count: func() int { return len(ids.Get()) }, Key: func(i int) any { return ids.Get()[i] },
+			EstimatedSize: 40, Row: func(cx *core.Scope, r core.ListRow) core.Node {
+				return core.Text{ContentFunc: func() string { return rowText(ids.Get()[r.Index()]) }, Style: core.Style{Height: core.Pt(40)}}
+			}}
+	})
+	a.Scroll("id:list", 800)
+	ids.Set(append(makeIDs(3, 100), makeIDs(27, 0)...))
+	a.Settle()
+	list := a.Find("id:list")
+	if list.Offset.Y != 800 {
+		t.Errorf("offset %v, want the end, 800", list.Offset.Y)
+	}
+	if got := onScreen(t, a, list, 26); got != 360 {
+		t.Errorf("the last row is %v from the viewport's start, want 360", got)
+	}
+}
+
+// Rows that go before the ones in view, at the start, leave no gap there as others come at the end and the content's size stays.
+func TestKeyedListNearItsStartStaysWithinItsContent(t *testing.T) {
+	var ids *core.Signal[[]int]
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ids = core.NewSignalFunc(cx, makeIDs(30, 0), nil)
+		return core.List{TestID: "list", Style: core.Style{Height: core.Pt(400)},
+			Count: func() int { return len(ids.Get()) }, Key: func(i int) any { return ids.Get()[i] },
+			EstimatedSize: 40, Row: func(cx *core.Scope, r core.ListRow) core.Node {
+				return core.Text{ContentFunc: func() string { return rowText(ids.Get()[r.Index()]) }, Style: core.Style{Height: core.Pt(40)}}
+			}}
+	})
+	a.Scroll("id:list", 20)
+	ids.Set(makeIDs(30, 2))
+	a.Settle()
+	list := a.Find("id:list")
+	if list.Offset.Y != 0 {
+		t.Errorf("offset %v, want the start, 0", list.Offset.Y)
+	}
+	if got := onScreen(t, a, list, 2); got != 0 {
+		t.Errorf("the first row is %v from the viewport's start, want 0", got)
+	}
+}
+
+// A list pulled past its end, as in a rubber band, keeps what it shows in place as rows come before it.
+func TestKeyedListPastItsEndKeepsItsRowsInPlace(t *testing.T) {
+	var ids *core.Signal[[]int]
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ids = core.NewSignalFunc(cx, makeIDs(30, 0), nil)
+		return core.List{TestID: "list", Style: core.Style{Height: core.Pt(400)},
+			Count: func() int { return len(ids.Get()) }, Key: func(i int) any { return ids.Get()[i] },
+			EstimatedSize: 40, Row: func(cx *core.Scope, r core.ListRow) core.Node {
+				return core.Text{ContentFunc: func() string { return rowText(ids.Get()[r.Index()]) }, Style: core.Style{Height: core.Pt(40)}}
+			}}
+	})
+	a.ScrollTo("id:list", core.Point{Y: 830})
+	before := len(a.Find("id:list").Scrolls)
+	ids.Set(append(makeIDs(1, 100), makeIDs(30, 0)...))
+	a.Settle()
+	var by core.Points
+	for _, s := range a.Find("id:list").Scrolls[before:] {
+		if s.By {
+			by += s.Point.Y
+		}
+	}
+	if by != 40 {
+		t.Errorf("scrolled by %v, want the 40 points prepended", by)
+	}
+}
+
 // A jump to a row the same batch inserts above the viewport lands on that row, animated or not: the jump replaces the offset the inserted row would have kept.
 func TestKeyedListJumpsToARowInsertedAboveTheViewport(t *testing.T) {
 	for _, animated := range []bool{false, true} {

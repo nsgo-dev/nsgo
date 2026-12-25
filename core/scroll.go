@@ -207,22 +207,27 @@ func (t *Tree) scrollInsets(n *node) Edges {
 // scrollBounds returns n's main-axis scroll range [lo, hi], accounting for
 // zoom and content insets. Unmeasured content counts as the viewport at scale 1.
 func (t *Tree) scrollBounds(n *node) (Points, Points, bool) {
-	sc := n.scroll
-	if sc == nil {
+	if n.scroll == nil {
 		return 0, 0, false
 	}
+	return t.scrollBoundsOf(n, n.scroll.content)
+}
+
+// scrollBoundsOf is scrollBounds as if n's content had size.
+func (t *Tree) scrollBoundsOf(n *node, size Size) (Points, Points, bool) {
+	sc := n.scroll
 	in := t.scrollInsets(n)
 	var lead, trail, viewport, content Points
 	if sc.config.Horizontal {
-		lead, trail, viewport, content = in.Left, in.Right, n.frame.Size.Width, sc.content.Width
+		lead, trail, viewport, content = in.Left, in.Right, n.frame.Size.Width, size.Width
 	} else {
-		lead, trail, viewport, content = in.Top, in.Bottom, n.frame.Size.Height, sc.content.Height
+		lead, trail, viewport, content = in.Top, in.Bottom, n.frame.Size.Height, size.Height
 	}
 	if isNaN(viewport) || viewport <= 0 {
 		return 0, 0, false
 	}
 	zoom := sc.zoom
-	if sc.content == (Size{}) {
+	if size == (Size{}) {
 		content, zoom = viewport, 1
 	}
 	lo, hi := scrollAxisRange(content, viewport, lead, trail, zoom)

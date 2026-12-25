@@ -1143,6 +1143,8 @@ func (r *Ref) ScrollBy(delta Point) {
 	}
 	n.scroll.by.X += delta.X
 	n.scroll.by.Y += delta.Y
+	n.scroll.asked.X += delta.X
+	n.scroll.asked.Y += delta.Y
 	r.t.mark(n)
 	if ln := n.list; ln != nil {
 		// Its window follows now, as it does the anchoring scroll.
@@ -1168,7 +1170,7 @@ func (r *Ref) scroller() *node {
 // an offset replaces.
 func (r *Ref) dropScrollBy() {
 	if n := r.scroller(); n != nil {
-		n.scroll.by = Point{}
+		n.scroll.by, n.scroll.asked = Point{}, Point{}
 	}
 }
 

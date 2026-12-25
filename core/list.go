@@ -966,6 +966,10 @@ func (t *Tree) updateList(v *node) bool {
 	// is about to clamp it.
 	if !st.parent {
 		st.offset = min(st.offset, st.ownEnd())
+		if anchor < 0 {
+			// Nor does anchoring pass the content's start (limitAnchor).
+			st.offset = max(st.offset, min(st.offset-anchor, -st.inset[0]))
+		}
 	}
 
 	// The window, then cells freed outside it and bound inside it.
@@ -1789,6 +1793,36 @@ func (t *Tree) scrolled(n *node, ev driver.Event) {
 	}
 	if len(sc.dependents) > 0 {
 		t.changed = true
+	}
+}
+
+// limitAnchor cuts the scroll that keeps rows or an anchor in place in scroll view n, sent with config c, where it would leave the content, as when a view comes before the first in content shorter than the viewport, or rows before those a list shows at its end as others after them go. Platforms apply an ItemScrollBy unclamped and clamp the offset only as the content's size changes, which it need not there: the content would stay scrolled past its end. An offset past the end, as in a rubber band, stays as far past the new one.
+func (t *Tree) limitAnchor(n *node, c *driver.ScrollConfig) {
+	sc := n.scroll
+	asked := sc.main(sc.asked)
+	sc.asked = Point{}
+	by := sc.main(sc.by) - asked
+	// A scroll to an offset not sent yet takes the anchoring along, and is clamped itself.
+	if by == 0 || t.scrollsTo(n) {
+		return
+	}
+	lo, hi, ok := t.scrollBoundsOf(n, n.fittedContent(c))
+	if !ok {
+		return
+	}
+	at := sc.main(sc.Offset) + asked
+	limited := by
+	if by > 0 {
+		_, end, _ := t.scrollBoundsOf(n, sc.sentFitted)
+		limited = min(by, max(hi+max(at-end, 0)-at, 0))
+	} else {
+		limited = max(by, min(lo-at, 0))
+	}
+	if limited != by {
+		d := sc.along(limited - by)
+		sc.by.X += d.X
+		sc.by.Y += d.Y
+		sc.syncCullTarget()
 	}
 }
 

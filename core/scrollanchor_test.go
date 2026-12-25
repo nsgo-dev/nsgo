@@ -178,6 +178,27 @@ func TestScrollAnchorContentRestsAtAFractionalPixelRatio(t *testing.T) {
 	}
 }
 
+// A row that comes before the first in content shorter than the viewport shows: the anchoring does not scroll past the content.
+func TestScrollAnchorContentShorterThanTheViewport(t *testing.T) {
+	var rows *core.Signal[[]int]
+	a := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		rows = core.NewSignalFunc(cx, []int{2, 3}, nil)
+		return core.Scroll{TestID: "page", AnchorContent: true, Style: core.Style{Height: core.Pt(250)}, Children: []core.Node{
+			core.Each(rows.Get, func(n int) int { return n }, func(_ *core.Scope, n func() int, _ func() int) core.Node {
+				return core.View{TestID: "row-" + strconv.Itoa(n()), Style: core.Style{Height: core.Pt(40)}}
+			}),
+		}}
+	}, nsgotest.Size(300, 400))
+	rows.Set([]int{1, 2, 3})
+	a.Settle()
+	if got := a.Find("id:page").Offset.Y; got != 0 {
+		t.Errorf("offset %v, want 0", got)
+	}
+	if got := a.Find("id:row-1").WindowFrame().Origin.Y; got != 0 {
+		t.Errorf("the new row is at %v, want 0", got)
+	}
+}
+
 // An app's ScrollBy in the turn rows are prepended adds to the anchoring scroll.
 func TestScrollByAddsToAnchoring(t *testing.T) {
 	s := startAnchorStage(t, true)

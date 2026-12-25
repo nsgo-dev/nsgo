@@ -1899,6 +1899,7 @@ func (t *Tree) emitParts(n *node) bool {
 			sc.sent = c
 			add(driver.MountItem{Kind: driver.ItemScrollConfig, ID: n.id, Payload: &c})
 		}
+		t.limitAnchor(n, &c)
 		t.emitScrollBy(n, true)
 		if fitted := n.fittedContent(&c); first || sc.content != sc.sentContent || fitted != sc.sentFitted {
 			sc.sentContent, sc.sentFitted = sc.content, fitted
