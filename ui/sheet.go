@@ -50,8 +50,8 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		},
 		BackdropStyle: core.Style{Background: Black(0.4)},
 		PopupStyleFunc: func() core.Style {
-			bottomSafe := max(env.SafeArea().Bottom-max(env.KeyboardHeight(), 0), 0)
-			style := core.Style{Gap: 12, Padding: core.Edges{Top: 8, Right: 16, Bottom: bottomSafe + 16, Left: 16},
+			safe := sheetInsets(env)
+			style := core.Style{Gap: 12, Padding: core.Edges{Top: 8, Right: safe.Right + 16, Bottom: safe.Bottom + 16, Left: safe.Left + 16},
 				CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Background: core.ColorSurface}
 			style = mergeSheetSurface(style, s.Style)
 			if s.StyleFunc != nil {
@@ -61,6 +61,15 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		},
 		Children: s.Children,
 	}
+}
+
+// sheetInsets is what a bottom sheet's content keeps clear of at the window's edges, for its padding: the side insets, on the edges Left and Right swap to right to left, and the bottom one the software keyboard leaves.
+func sheetInsets(env *core.Env) core.Edges {
+	safe := env.SafeArea()
+	if env.RTL() {
+		safe.Left, safe.Right = safe.Right, safe.Left
+	}
+	return core.Edges{Left: safe.Left, Right: safe.Right, Bottom: max(safe.Bottom-max(env.KeyboardHeight(), 0), 0)}
 }
 
 // sheetGrabber is a bottom sheet's grabber: a bar of the border's color

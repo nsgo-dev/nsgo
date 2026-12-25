@@ -327,3 +327,40 @@ func TestSheetHidesTheDialogGrabber(t *testing.T) {
 		}
 	}
 }
+
+// TestSheetsKeepClearOfSideSafeArea lays a phone held sideways out, with a notch wider than what the other side keeps clear of: a sheet reaches the window's edges and what it, a dialog and a menu shown as sheets hold stays off both insets, whichever way the layout runs.
+func TestSheetsKeepClearOfSideSafeArea(t *testing.T) {
+	content := []core.Node{core.View{TestID: "content", Style: core.Style{Height: core.Pt(40)}}}
+	open := func() bool { return true }
+	for name, tc := range map[string]struct {
+		node core.Node
+		pad  core.Points
+	}{
+		"sheet":  {Sheet{Open: open, TestID: "panel", Children: content}, 16},
+		"dialog": {Dialog{Open: open, TestID: "panel", Children: content}, 16},
+		"menu":   {Menu{Open: open, TestID: "panel", Trigger: Button{Text: "More"}, Children: content}, 0},
+	} {
+		for _, rtl := range []bool{false, true} {
+			t.Run(name+map[bool]string{true: " right to left"}[rtl], func(t *testing.T) {
+				e := phoneEnv
+				e.RTL = rtl
+				e.SafeArea = core.Edges{Left: 59, Right: 24, Bottom: 21}
+				app, _ := start(t, e, func(cx *core.Scope) core.Node {
+					SetAdapt(cx, Adapt{Compact: CompactOn})
+					return tc.node
+				}, nsgotest.Size(844, 390))
+				app.Advance(time.Second)
+				got := app.Find("id:content").Bounds()
+				if left, right := got.Origin.X, 844-got.Origin.X-got.Size.Width; left != 59+tc.pad || right != 24+tc.pad {
+					t.Errorf("the content is %v from the left and %v from the right, want %v and %v", left, right, 59+tc.pad, 24+tc.pad)
+				}
+				for panel := app.Find("id:content"); panel != nil; panel = panel.Parent {
+					if b := panel.Bounds(); b.Origin.X == 0 && b.Size.Width == 844 && b.Size.Height < 390 {
+						return
+					}
+				}
+				t.Error("no panel reaches the window's edges")
+			})
+		}
+	}
+}

@@ -160,7 +160,7 @@ func sheetContentStyle(grabber bool) core.Style {
 		// the 8 points and gap it had below it.
 		pad.Top = 8 + 12
 	}
-	return core.Style{Padding: pad, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Gap: 12, FlexShrink: core.Shrink(1)}
+	return core.Style{Padding: pad, PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea, Bottom: core.EnvSafeArea}, Gap: 12, FlexShrink: core.Shrink(1)}
 }
 
 // tooltipBubble is a tooltip's look: content in the page's color on a
