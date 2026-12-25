@@ -34,7 +34,7 @@ func TestColorMathEmitsNoFusedMultiplyAdd(t *testing.T) {
 	if out, err := exec.Command(goTool, "test", "-c", "-o", exe, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go test -c: %v\n%s", err, out)
 	}
-	out, err := exec.Command(goTool, "tool", "objdump", "-s", `/base/plot\.(mixOKLab|toOKLab|oklab\.color|ramp|isDark|ColorScale\.shade|((cell|tree|pie|sankey|dot|value|radial)Pose|radiusOf|sectorShape|arcPose|radialGridShape)\.lerp(\.func\d+)?|lerpDomain)$`, exe).CombinedOutput()
+	out, err := exec.Command(goTool, "tool", "objdump", "-s", `/base/plot\.(mixOKLab|toOKLab|oklab\.color|ramp|isDark|ColorScale\.shade|((cell|tree|pie|sankey|dot|value|radial)Pose|radiusOf|sectorShape|arcPose|radialGridShape)\.lerp(\.func\d+)?|(cell|tree)Spot\.scaled(\.func\d+)?|sankeyPose\.nodeFrom|lerpDomain)$`, exe).CombinedOutput()
 	if err != nil {
 		t.Fatalf("go tool objdump: %v\n%s", err, out)
 	}
@@ -51,7 +51,7 @@ func TestColorMathEmitsNoFusedMultiplyAdd(t *testing.T) {
 			t.Errorf("%s: fused multiply-add %s", current, strings.TrimSpace(line))
 		}
 	}
-	for _, s := range []string{"plot.mixOKLab", "plot.cellPose.lerp", "plot.treePose.lerp", "plot.piePose.lerp", "plot.dotPose.lerp"} {
+	for _, s := range []string{"plot.mixOKLab", "plot.cellPose.lerp", "plot.treePose.lerp", "plot.treeSpot.scaled", "plot.piePose.lerp", "plot.dotPose.lerp"} {
 		if !seen[s] {
 			t.Errorf("go tool objdump found no %s in the package's test binary; found %v", s, seen)
 		}
