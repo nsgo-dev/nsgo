@@ -4650,19 +4650,20 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                if (selection != null && !selection.onHandle(x, y)) {
-                    clearSelection();
-                    return true;
-                }
+                // A tap that clears a selection does nothing else, but holding it on a text selects there.
+                boolean clears = selection != null && !selection.onHandle(x, y);
+                if (clears) clearSelection();
                 View area = selection == null ? areaAt(x, y) : null;
-                if (area == null) return false;
+                if (area == null) return clears;
                 selectDownX = x;
                 selectDownY = y;
                 long downTime = e.getDownTime();
                 selectLater = () -> {
                     selectLater = null;
-                    Selection s = new Selection(this, area, (text, bx, by, bw, bh) -> reportSelection(area, text, bx, by, bw, bh));
+                    Selection s = new Selection(this, area, (text, bx, by, bw, bh) -> reportSelection(area, text, bx, by, bw, bh), places);
                     if (!s.selectWordAt(selectDownX, selectDownY)) return;
+                    // The app's touch responder and a view drag about to lift lose it too.
+                    touchesTaken();
                     selection = s;
                     selectingTouch = true;
                     selectMoved = false;
@@ -4675,7 +4676,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     cancel.recycle();
                 };
                 postDelayed(selectLater, ViewConfiguration.getLongPressTimeout());
-                return false;
+                return clears;
             }
             case MotionEvent.ACTION_MOVE:
                 if (selectingTouch) {
@@ -4746,6 +4747,24 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
         return area;
     }
+
+    /** Places a selection in this view, through its views' transforms. */
+    private final Selection.Places places = new Selection.Places() {
+        @Override public float[] toHost(View view, float x, float y) {
+            float[] p = {x, y};
+            for (View v = view; v != NsgoView.this && v.getParent() instanceof ViewGroup; v = (View) v.getParent()) {
+                ViewGroup parent = (ViewGroup) v.getParent();
+                v.getMatrix().mapPoints(p);
+                p[0] += v.getLeft() - parent.getScrollX();
+                p[1] += v.getTop() - parent.getScrollY();
+            }
+            return p;
+        }
+
+        @Override public float[] fromHost(View view, float x, float y) {
+            return touchPoint(view, x, y);
+        }
+    };
 
     /** Reports an area's selection change in points in the area when the area listens for it. */
     private void reportSelection(View area, String text, int x, int y, int width, int height) {

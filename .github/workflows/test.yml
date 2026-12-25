@@ -567,6 +567,7 @@ jobs:
             go tool nsgo test -target android -device emulator-5554 -timeout 3m -fps -env NSGO_GALLERY_PERF=1 -env NSGO_GALLERY_PERF_SECONDS=3 -run '^TestPerfCanvas(Sprites|Mesh)' ./examples/gallery -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/network -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/shaderpixels -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
+            go tool nsgo test -target android -device emulator-5554 -timeout 3m -run '^TestLongPressSelect' ./internal/platform/android -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
   android-emulator-b:
     name: Android emulator (B)
     # The emulator needs KVM or Hypervisor.framework, which GitHub's runners have. It runs once android-runtime built the runtime.
