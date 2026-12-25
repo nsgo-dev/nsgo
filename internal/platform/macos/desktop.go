@@ -368,7 +368,10 @@ func (s *surface) applyTitleBarLook() {
 			look = driver.AppearanceDark
 		}
 	}
-	bar.Send(sel("setAppearance:"), nsAppearance(look))
+	// macOS 27 writes the bar's own appearance in the next display cycle after it turns opaque or transparent, clearing the one set here, but leaves alone its container's, which the bar inherits then.
+	for _, v := range []objc.ID{bar, bar.Send(selSuperview)} {
+		v.Send(selSetAppearance, nsAppearance(look))
+	}
 }
 
 // layoutTrafficLights puts the traffic lights in the app's bar: the

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
@@ -321,6 +322,55 @@ func TestDefaultTitleBarBlends(t *testing.T) {
 		}
 		s.embedded = false
 		s.titleBar = driver.TitleBarDefault
+	})
+}
+
+// A blending title bar keeps the look of the color under it through AppKit's display cycle, in which macOS 27 writes the bar's own appearance: the first color can come after a new window's first cycle, and a later one after a cycle with an opaque bar. The app is in the other appearance, so a bar that follows the window reads wrong.
+func TestTitleBarLookOutlastsDisplayCycle(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		defer setAppearance(driver.AppearanceSystem)
+		for _, c := range []struct {
+			name  string
+			app   driver.Appearance
+			color driver.Color
+			dark  bool
+		}{
+			{"dark content in a light app", driver.AppearanceLight, driver.RGB(0x050a16), true},
+			{"light content in a dark app", driver.AppearanceDark, driver.RGB(0xf6f6f6), false},
+		} {
+			setAppearance(c.app)
+			window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+				apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
+			window.Send(sel("setReleasedWhenClosed:"), false)
+			s := newSurface(Options{Width: 160, Height: 100}, false)
+			s.window, s.id = window, 1
+			window.Send(sel("setContentView:"), s.native)
+			defer apple.OnMain(func() {
+				delete(surfaces, s)
+				delete(views, s.native)
+				s.native.Send(selRelease)
+				window.Send(sel("close"))
+				window.Send(selRelease)
+			})
+			check := func(when string, dark bool) {
+				t.Helper()
+				objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
+				got := apple.GoString(window.Send(selStandardButton, 0).Send(sel("effectiveAppearance")).Send(sel("name")))
+				if strings.Contains(got, "Dark") != dark {
+					t.Errorf("%s, %s: the title bar reads in %s, want dark = %t", c.name, when, got, dark)
+				}
+			}
+			check("before a color", !c.dark)
+			s.command(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: c.color})
+			check("first color", c.dark)
+			s.command(&driver.WindowCommand{Action: driver.WindowSetBackground})
+			check("no color", !c.dark)
+			s.command(&driver.WindowCommand{Action: driver.WindowSetBackground, Color: c.color})
+			check("color again", c.dark)
+		}
 	})
 }
 
