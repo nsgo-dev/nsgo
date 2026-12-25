@@ -6,8 +6,8 @@ import "slices"
 // ScrollbarMaker draws a scroll view's bar in place of the platform's
 // indicator. The bar is a child of the scroll view, last so it draws over
 // the content and what comes later goes before it, as large as the
-// viewport less the behavior's ScrollbarInset and pinned over it by a
-// sticky range across the whole content,
+// viewport inside the view's borders less the behavior's ScrollbarInset and
+// pinned over it by a sticky range across the whole content,
 // which the platforms apply on the main thread, so it keeps up with a
 // scroll that waits for no commit.
 
@@ -153,15 +153,16 @@ func (t *Tree) mountBarHost(n *node) {
 	sc := n.scroll
 	cx := n.owner
 	sc.bar = NewSignal[ScrollbarMaker](cx, nil)
-	sc.barBox = NewSignal(cx, barBox(n))
+	sc.barInset = NewSignal(cx, sc.config.Behavior.BarInset())
 	if n.ref == nil {
 		t.setRef(n, new(Ref))
 	}
 	barRef := &Ref{t: t, n: n, virtualBar: true}
 	host := View{PointerEvents: PointerEventsBoxNone,
 		StyleFunc: func() Style {
-			box := sc.barBox.Get()
-			return Style{Position: Absolute, Left: Pt(box.Origin.X), Top: Pt(box.Origin.Y), Width: Pt(box.Size.Width), Height: Pt(box.Size.Height)}
+			// Layout holds the edges to the padding box. A size of the view's own would stand past it by the borders, and count as content to scroll to.
+			in := sc.barInset.Get()
+			return Style{Position: Absolute, Left: Pt(in.Left), Top: Pt(in.Top), Right: Pt(in.Right), Bottom: Pt(in.Bottom)}
 		},
 		Children: []Node{Dynamic(func(cx *Scope) Node {
 			m := sc.bar.Get()
@@ -183,26 +184,16 @@ func (t *Tree) mountBarHost(n *node) {
 	t.sticky[sc.barHost] = true
 }
 
-// sizeBars keeps each bar as large as its viewport, within its
-// ScrollbarInset.
-func (t *Tree) sizeBars() {
+// insetBars keeps each bar within its scroll view's ScrollbarInset, clear of bars floating over the content.
+func (t *Tree) insetBars() {
 	for n := range t.sticky {
 		if n.deleted {
 			continue
 		}
 		if p := n.parent; p != nil && p.scroll != nil && p.scroll.barHost == n {
-			p.scroll.barBox.Set(barBox(p))
+			p.scroll.barInset.Set(p.scroll.config.Behavior.BarInset())
 		}
 	}
-}
-
-// barBox is where scroll view n's bar lies in its viewport: all of it less
-// the behavior's ScrollbarInset, clear of bars floating over the content.
-func barBox(n *node) Bounds {
-	in := n.scroll.config.Behavior.BarInset()
-	size := n.frame.Size
-	return Bounds{Origin: Point{X: in.Left, Y: in.Top},
-		Size: Size{Width: max(size.Width-in.Left-in.Right, 0), Height: max(size.Height-in.Top-in.Bottom, 0)}}
 }
 
 // addChild puts n last among parent's children, before a scroll view's

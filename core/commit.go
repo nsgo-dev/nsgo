@@ -756,7 +756,7 @@ func (t *Tree) commitRound() {
 	if devtools.Available && t.bumpAudit != nil {
 		t.bumpAudit()
 	}
-	t.sizeBars()
+	t.insetBars()
 	t.reportFit()
 	t.reportWatches()
 	t.reportBoundsWatches()

@@ -1427,7 +1427,7 @@ type scrollNode struct {
 	contentGrow float32
 	barHost     *node
 	bar         *Signal[ScrollbarMaker]
-	barBox      *Signal[Bounds]
+	barInset    *Signal[Edges]
 	// sent and sentContent are the config and content size last sent.
 	sent        driver.ScrollConfig
 	sentContent Size
