@@ -59,6 +59,9 @@ func NewSearch(cx *core.Scope) *Search {
 		return newFinder(s.query.Get(), s.options.Get())
 	}, nil)
 	s.all = core.NewMemoFunc(cx, func() searchMatches {
+		if s.finder.Get() == nil {
+			return searchMatches{}
+		}
 		views := slices.Clone(s.views.Get())
 		slices.SortStableFunc(views, func(a, b *searchView) int {
 			switch {
@@ -235,11 +238,11 @@ func (s *Search) join(cx *core.Scope, ref *core.Ref) *searchView {
 	}
 	v := &searchView{s: s, root: ref, version: core.NewSignal(cx, 0)}
 	v.matches = core.NewMemoFunc(cx, func() viewMatches {
+		if s.finder.Get() == nil {
+			return viewMatches{}
+		}
 		v.version.Get()
 		var m viewMatches
-		if s.finder.Get() == nil {
-			return m
-		}
 		m.byText = map[*searchText][]textRange{}
 		for _, t := range v.texts {
 			found := t.found.Get()
@@ -289,7 +292,13 @@ type shownRanges struct {
 // text has the text at place, whose characters text gives, join the view while cx lasts.
 func (v *searchView) text(cx *core.Scope, place TextRef, text func() string) *searchText {
 	t := &searchText{view: v, place: place, key: place.key(), ref: new(core.Ref)}
-	t.found = core.NewMemoFunc(cx, func() []textRange { return v.s.finder.Get().find(text()) }, slices.Equal[[]textRange])
+	t.found = core.NewMemoFunc(cx, func() []textRange {
+		f := v.s.finder.Get()
+		if f == nil {
+			return nil
+		}
+		return f.find(text())
+	}, slices.Equal[[]textRange])
 	i, _ := slices.BinarySearchFunc(v.texts, t.key, func(e *searchText, k string) int { return cmp.Compare(e.key, k) })
 	for i < len(v.texts) && v.texts[i].key == t.key {
 		i++

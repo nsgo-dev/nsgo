@@ -424,3 +424,75 @@ func TestTextViewSearchKeepsAttachments(t *testing.T) {
 		t.Errorf("the attachments' views %s, want %s", got, before)
 	}
 }
+
+func TestSearchClosedThenOpenedFindsStreamedViews(t *testing.T) {
+	var s *textview.Search
+	var tick *core.Signal[int]
+	var showSecond *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = textview.NewSearch(cx)
+		textview.ProvideSearch(cx, s)
+		tick = core.NewSignal(cx, 0)
+		showSecond = core.NewSignal(cx, false)
+		return core.View{Children: []core.Node{
+			textview.TextView{MarkdownFunc: func() string { return fmt.Sprintf("First needle %d", tick.Get()) }, Styles: searchStyles},
+			core.Show{When: showSecond.Get, Then: func(*core.Scope) core.Node {
+				return textview.TextView{Markdown: "Second needle here", Styles: searchStyles}
+			}},
+		}}
+	}, nsgotest.Size(400, 600))
+	app.Post(func() {
+		tick.Set(1)
+		showSecond.Set(true)
+	})
+	app.Settle()
+	if s.Count() != 0 || s.Selected() != 0 {
+		t.Fatalf("closed search count=%d selected=%d, want 0/0", s.Count(), s.Selected())
+	}
+	app.Post(func() {
+		s.SetQuery("needle")
+		s.Open()
+	})
+	app.Settle()
+	if s.Count() != 2 || s.Selected() != 1 {
+		t.Fatalf("opened search count=%d selected=%d, want 2/1", s.Count(), s.Selected())
+	}
+	app.Post(func() { s.Close() })
+	app.Settle()
+	if s.Count() != 0 || s.Selected() != 0 {
+		t.Fatalf("re-closed search count=%d selected=%d, want 0/0", s.Count(), s.Selected())
+	}
+}
+
+func BenchmarkSearchClosedStreaming(b *testing.B) {
+	var tick *core.Signal[int]
+	var showExtra *core.Signal[bool]
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s := textview.NewSearch(cx)
+		textview.ProvideSearch(cx, s)
+		tick = core.NewSignal(cx, 0)
+		showExtra = core.NewSignal(cx, false)
+		children := make([]core.Node, 0, 42)
+		for i := range 40 {
+			children = append(children, textview.TextView{
+				Markdown: fmt.Sprintf("Message %d with **some** markdown text.", i),
+			})
+		}
+		children = append(children,
+			textview.TextView{MarkdownFunc: func() string { return fmt.Sprintf("Streaming token %d", tick.Get()) }},
+			core.Show{When: showExtra.Get, Then: func(*core.Scope) core.Node {
+				return textview.TextView{Markdown: "Extra mounted view"}
+			}},
+		)
+		return core.View{Children: children}
+	}, nsgotest.Size(600, 1200))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		app.Post(func() {
+			tick.Set(i + 1)
+			showExtra.Set(i%2 == 0)
+		})
+		app.Settle()
+	}
+}
