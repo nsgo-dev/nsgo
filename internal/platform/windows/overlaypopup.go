@@ -451,7 +451,7 @@ func (p *overlayPopup) draw(g *gfx) bool {
 		p.handleDrawFailure(uint32(hr), isDeviceLostHR(hr))
 		return false
 	}
-	if hr := p.swap.present(nil, true); failed(hr) {
+	if hr := p.swap.present(nil, true, driver.GPUPresentVSync); failed(hr) {
 		p.handleDrawFailure(uint32(hr), isDeviceLostHR(hr))
 		return false
 	}

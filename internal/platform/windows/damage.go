@@ -70,6 +70,10 @@ type damage struct {
 	// lastWhole.
 	last      []rect
 	lastWhole bool
+	// prev and prevWhole are last and lastWhole of the frame before it, which a third buffer (swapChain.buffers) has not drawn either.
+	prev         []rect
+	prevWhole    bool
+	threeBuffers bool
 }
 
 // noArea is an empty area, which union and meets ignore.
@@ -517,19 +521,22 @@ func extent(s *driver.ViewStyle, bounds rectF) rectF {
 // model presented last.
 func (d *damage) idle() bool { return !d.whole && len(d.queued) == 0 && len(d.old) == 0 }
 
-// invalidate marks both buffers of the FLIP_SEQUENTIAL swap chain out of sync
-// after a failed EndDraw/Present or DXGI_STATUS_OCCLUDED, so the next two
-// frames redraw whole before partial frames resume.
+// invalidate marks every buffer of the FLIP_SEQUENTIAL swap chain out of sync
+// after a failed EndDraw/Present or DXGI_STATUS_OCCLUDED, so the next frames,
+// one per buffer, redraw whole before partial frames resume.
 func (d *damage) invalidate() {
 	d.whole = true
 	d.lastWhole = true
 	d.last = d.last[:0]
+	d.prevWhole = true
+	d.prev = d.prev[:0]
 }
 
 // frameDamage returns what the frame changes, in pixels inside the
 // client area, all of the window when changedAll, and what it draws:
-// that and what the last frame changed, all of it when drawAll. whole
-// says the frame draws all of the window anyway.
+// that and what the last frame changed, and the one before it with three
+// buffers, all of it when drawAll. whole says the frame draws all of the
+// window anyway.
 func (w *window) frameDamage(client rect, whole bool) (changed, drawn []rect, changedAll, drawAll bool) {
 	d := &w.damage
 	changedAll = whole || d.whole || d.idle()
@@ -566,7 +573,7 @@ func (w *window) frameDamage(client rect, whole bool) (changed, drawn []rect, ch
 	}
 	clear(d.queued)
 	d.queued, d.old, d.whole = d.queued[:0], d.old[:0], false
-	drawAll = changedAll || d.lastWhole
+	drawAll = changedAll || d.lastWhole || d.threeBuffers && d.prevWhole
 	var stackRegions [32]backdropRegion
 	var regions []backdropRegion
 	if !changedAll && len(d.backdrops) > 0 && w.scale > 0 {
@@ -591,9 +598,14 @@ func (w *window) frameDamage(client rect, whole bool) (changed, drawn []rect, ch
 		changed = expandBackdropRects(changed, regions, false)
 	}
 	if !drawAll {
-		drawn = expandBackdropRects(append(slices.Clone(changed), d.last...), regions, true)
+		drawn = append(slices.Clone(changed), d.last...)
+		if d.threeBuffers {
+			drawn = append(drawn, d.prev...)
+		}
+		drawn = expandBackdropRects(drawn, regions, true)
 	}
-	d.lastWhole, d.last = changedAll, append(d.last[:0], changed...)
+	d.prevWhole, d.lastWhole = d.lastWhole, changedAll
+	d.prev, d.last = d.last, append(d.prev[:0], changed...)
 	return changed, drawn, changedAll, drawAll
 }
 

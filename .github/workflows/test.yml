@@ -1154,6 +1154,9 @@ jobs:
           "$NSGO" test -run '^TestWindows(LastWindowAsksBeforeQuitting|SessionEndForcesQuit)$' ./internal/platform/windows
           "$NSGO" test -run '^TestDirectionMirrorsNativeControls$' ./internal/platform/windows
           "$NSGO" test -run '^(TestEmojiAtlasPixelParity)$' ./internal/platform/windows
+          "$NSGO" test -run '^TestWindowSwapChainAllowsTearing$' ./internal/platform/windows
+          "$NSGO" test -run '^TestWindowPresentsUnsyncedPastRefresh$' ./internal/platform/windows
+          "$NSGO" test -run '^TestGPUViewImmediateUncapsOnFrame$' ./internal/platform/windows
           "$NSGO" test -run '^(TestHiddenTitleBarNoSystemCaptionButtonsOnMaximize|TestHiddenTitleBarCaptionHitTestAndClientButtons)$' ./internal/platform/windows -- -count=1
       - name: Test Windows native WebView2 and menu yield
         shell: bash

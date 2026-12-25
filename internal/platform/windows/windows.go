@@ -570,7 +570,9 @@ type window struct {
 	// The main thread's.
 	views    []*view // index is NodeID
 	gpuViews map[driver.NodeID]*view
-	root     driver.NodeID
+	// gpuPresent is the present mode the window's swap chain presents with, the least synchronized one its GPU views' latest presenting frames ask for (updateGPUPresent).
+	gpuPresent driver.GPUPresentMode
+	root       driver.NodeID
 	// effects are the views with an effect, a transition or a navigation
 	// shader (effect.go).
 	effects         map[*view]bool

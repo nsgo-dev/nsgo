@@ -1944,6 +1944,9 @@ type gpuView struct {
 	glBitmapW       uint32
 	glBitmapH       uint32
 	glBitmapSeq     uint64
+
+	// presentMode is the mode the view's latest presenting frame asked for, which window.gpuPresent gathers.
+	presentMode driver.GPUPresentMode
 }
 
 func (w *window) newGPUView(v *view) *gpuView {
@@ -1984,6 +1987,7 @@ func (gv *gpuView) release() {
 		if gv.w.gpuViews != nil {
 			delete(gv.w.gpuViews, gv.v.id)
 		}
+		gv.w.updateGPUPresent()
 	}
 }
 
@@ -2013,7 +2017,9 @@ func (gv *gpuView) mountOrResize(pw, ph uint32) bool {
 			}
 			if r, err := newWGLRunner(gv.wglCfg, int(pw), int(ph), emit, onPresent); err == nil {
 				gv.wgl = r
-				emit(r.Ready())
+				ready := *r.Ready()
+				ready.Features = wglPresentFeatures(ready.Features, !w.baseComposed && allowsTearing())
+				emit(&ready)
 				return true
 			}
 		}
@@ -2023,6 +2029,24 @@ func (gv *gpuView) mountOrResize(pw, ph uint32) bool {
 		return false
 	}
 	return gv.ctrl.MountOrResize(pw, ph)
+}
+
+// wglPresentFeatures returns f with the present modes of a WGL view, which renders on its own thread and completes each frame's fence once its pixels are read back, so the GPU paces an unsynchronized OnFrame loop. Mailbox needs nothing more of the window's swap chain; immediate needs one that presents with DXGI_PRESENT_ALLOW_TEARING, which tearing reports. Direct3D 11 views keep VSync alone, as their fences complete when the immediate context takes a frame, before the GPU runs it.
+func wglPresentFeatures(f driver.GPUFeatures, tearing bool) driver.GPUFeatures {
+	f.PresentMailbox = true
+	f.PresentImmediate = tearing
+	return f
+}
+
+// updateGPUPresent sets w.gpuPresent to the least synchronized mode its GPU views' latest presenting frames asked for.
+func (w *window) updateGPUPresent() {
+	mode := driver.GPUPresentVSync
+	for _, v := range w.gpuViews {
+		if v != nil && !v.deleted && v.gpuView != nil {
+			mode = max(mode, v.gpuView.presentMode)
+		}
+	}
+	w.gpuPresent = mode
 }
 
 func (gv *gpuView) ensureGLBitmap(dc *comObject, scale float32) *comObject {
@@ -2259,6 +2283,10 @@ func (w *window) processGPUFrames() {
 				}
 			}
 			continue
+		}
+		if frame.Present && v.gpuView.presentMode != frame.PresentMode {
+			v.gpuView.presentMode = frame.PresentMode
+			w.updateGPUPresent()
 		}
 		if v.gpuView.wgl != nil {
 			v.gpuView.wgl.Submit(frame)

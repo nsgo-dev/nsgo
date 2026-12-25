@@ -364,7 +364,7 @@ return gpu.View{
 
 ### Present modes
 
-`Device.SetPresentMode` chooses how a view's frames reach the display ([#5918](https://github.com/nsgo-dev/nsgo/issues/5918)): `PresentVSync`, the default every surface supports, `PresentMailbox` (the newest frame at the next refresh, no tearing) or `PresentImmediate` (at once, tearing allowed). `Features.PresentMailbox` and `Features.PresentImmediate` say which the surface has; an unsupported request takes the other unsynchronized mode, so a game's "VSync off" still uncaps frames, then `PresentVSync`, and the method returns the mode taken. The view keeps the request, so a restored device presents as asked. Each presenting `GPUFrame` carries the mode, so backends need no extra operation and those that ignore it present with VSync.
+`Device.SetPresentMode` chooses how a view's frames reach the display ([#5918](https://github.com/nsgo-dev/nsgo/issues/5918)): `PresentVSync`, the default every surface supports, `PresentMailbox` (the newest frame at the next refresh, no tearing) or `PresentImmediate` (at once, tearing allowed). `Features.PresentMailbox` and `Features.PresentImmediate` say which the surface has; an unsupported request takes the other unsynchronized mode, so a game's "VSync off" still uncaps frames, then `PresentVSync`, and the method returns the mode taken; a request that leaves the surface on `PresentVSync` also returns `ErrUnsupported` ([#6018](https://github.com/nsgo-dev/nsgo/issues/6018)). The view keeps the request, so a restored device presents as asked. Each presenting `GPUFrame` carries the mode, so backends need no extra operation and those that ignore it present with VSync.
 
 The mode also paces `ViewProps.OnFrame`: under `PresentVSync` the loop follows `RequestAnimationFrame`; otherwise each frame is posted to the engine goroutine once the GPU frees the ring-buffer slot the next frame takes, so `BeginFrame` never blocks the engine and the GPU's completion is the only cap. An unsynchronized mode is offered only where frame fences complete when the GPU finishes, as that completion is what bounds the loop.
 
@@ -372,8 +372,8 @@ The mode also paces `ViewProps.OnFrame`: under `PresentVSync` the loop follows `
 | --- | --- | --- |
 | macOS | VSync, Immediate | `CAMetalLayer.displaySyncEnabled`, switched on the render goroutine as a frame asks |
 | iOS | VSync | `CAMetalLayer` has no `displaySyncEnabled` there; presentation follows `CADisplayLink` |
-| Windows | VSync | Views are composited by Direct2D into the window's swap chain (HDR views into a DirectComposition one), so no swap chain of their own can present with `DXGI_PRESENT_ALLOW_TEARING` |
-| Linux | VSync | `GtkGLArea` draws into GTK's frame, which the compositor presents |
+| Windows | VSync, Mailbox, Immediate (WGL views) | A WGL view renders on its own thread and Direct2D composites its newest frame into the window's swap chain, which an unsynchronized view gives a third buffer and sync interval 0: the flip model shows the newest frame at the next refresh, or at once with `DXGI_PRESENT_ALLOW_TEARING`. Immediate is offered where `IDXGIFactory5` reports tearing and the window is not a transparent one drawn through DirectComposition. Direct3D 11 views (HDR, or no OpenGL 4.3) keep VSync: their fences complete when the immediate context takes a frame |
+| Linux | VSync | `GtkGLArea` draws into GTK's frame, which GTK's frame clock and the compositor present; no swap interval reaches it |
 | Android | VSync | Fences complete when a frame is written to the pipe, before the GL thread runs it, so nothing would bound an unsynchronized loop; the `TextureView`'s `eglSwapInterval(0)` would be its mailbox |
 | Web | VSync | The canvas presents at `requestAnimationFrame`, as WebGPU and WebGL 2 offer no present mode |
 

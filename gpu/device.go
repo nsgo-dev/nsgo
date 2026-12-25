@@ -874,17 +874,21 @@ func (d *Device) Features() Features { return d.features }
 // Adapter returns the active GPU adapter's identity where the platform exposes it.
 func (d *Device) Adapter() AdapterInfo { return d.adapter }
 
-// SetPresentMode asks the view's surface to present with m and returns the mode it presents with: m where Features supports it, else the other of PresentMailbox and PresentImmediate, so "VSync off" still uncaps frames where only one is supported, else PresentVSync. It takes effect from the next frame submitted, OnFrame's pacing included, and outlasts device loss, as the view's restored device presents as asked. Call it from OnReady to start that way. A renderer without a view presents nothing, so it keeps PresentVSync.
-func (d *Device) SetPresentMode(m PresentMode) PresentMode {
-	if d == nil {
-		return PresentVSync
+// SetPresentMode asks the view's surface to present with m and returns the mode it presents with: m where Features supports it, else the other of PresentMailbox and PresentImmediate, so "VSync off" still uncaps frames where only one is supported, else PresentVSync. When an unsynchronized m leaves the surface presenting with PresentVSync, it also returns an Error with Code ErrUnsupported, so a game can grey out its VSync toggle rather than believe its frames are uncapped. It takes effect from the next frame submitted, OnFrame's pacing included, and outlasts device loss, as the view's restored device presents as asked. Call it from OnReady to start that way. A renderer without a view presents nothing, so it keeps PresentVSync.
+func (d *Device) SetPresentMode(m PresentMode) (PresentMode, error) {
+	taken := PresentVSync
+	if d != nil {
+		if d.presentAsk == nil {
+			d.presentAsk = new(PresentMode)
+		}
+		*d.presentAsk = m
+		d.presentMode = d.features.resolvePresent(m)
+		taken = d.presentMode
 	}
-	if d.presentAsk == nil {
-		d.presentAsk = new(PresentMode)
+	if m != PresentVSync && taken == PresentVSync {
+		return taken, Error{Code: ErrUnsupported, Message: fmt.Sprintf("present mode %v: the surface presents with vsync only", m)}
 	}
-	*d.presentAsk = m
-	d.presentMode = d.features.resolvePresent(m)
-	return d.presentMode
+	return taken, nil
 }
 
 // PresentMode returns the mode the view's surface presents with, PresentVSync unless SetPresentMode chose another that Features supports.

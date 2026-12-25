@@ -244,6 +244,62 @@ type swapChain struct {
 	// edge is the background color last set, where a resize uncovers
 	// the window past the last frame.
 	edge driver.Color
+	// tearing reports that the chain was made with DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING, so a frame of a GPU view asking for driver.GPUPresentImmediate may show at once rather than at a vertical blank.
+	tearing bool
+	// buffers is how many buffers the chain has, two when it is made; unsynced asks resize for a third, without which a present that does not wait for the vertical blank would still wait for one of the two buffers the display holds.
+	buffers  uint32
+	unsynced bool
+}
+
+// DXGI values for presenting without waiting for a vertical blank.
+const (
+	dxgiSwapChainFlagAllowTearing  = 0x800 // DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING
+	dxgiPresentAllowTearing        = 0x200 // DXGI_PRESENT_ALLOW_TEARING
+	dxgiFeaturePresentAllowTearing = 0     // DXGI_FEATURE_PRESENT_ALLOW_TEARING
+	// dxgiFactoryCheckFeatureSupport is IDXGIFactory5::CheckFeatureSupport.
+	dxgiFactoryCheckFeatureSupport = 28
+)
+
+var iidDXGIFactory5 = parseGUID("7632e1f5-ee65-4dca-87fd-84cd75f8838d")
+
+// factoryAllowsTearing reports whether factory presents flip-model swap chains with DXGI_PRESENT_ALLOW_TEARING: Windows 10 1703 and later, on a driver that supports it.
+func factoryAllowsTearing(factory *comObject) bool {
+	f5 := factory.query(&iidDXGIFactory5)
+	if f5 == nil {
+		return false
+	}
+	defer f5.release()
+	var allow int32
+	hr := f5.call(dxgiFactoryCheckFeatureSupport, dxgiFeaturePresentAllowTearing, uintptr(unsafe.Pointer(&allow)), unsafe.Sizeof(allow))
+	return !failed(hr) && allow != 0
+}
+
+// tearingProbe caches allowsTearing's answer for a device generation.
+var tearingProbe struct {
+	sync.Mutex
+	generation uint64
+	known      bool
+	allows     bool
+}
+
+// allowsTearing reports whether window swap chains made on the current devices present with DXGI_PRESENT_ALLOW_TEARING, which Features.PresentImmediate reports for a GPU view. It probes once per device generation.
+func allowsTearing() bool {
+	g, err := devices()
+	if err != nil {
+		return false
+	}
+	tearingProbe.Lock()
+	defer tearingProbe.Unlock()
+	if tearingProbe.known && tearingProbe.generation == gfxGeneration {
+		return tearingProbe.allows
+	}
+	factory, err := adapterFactory(g)
+	if err != nil {
+		return false
+	}
+	defer factory.release()
+	tearingProbe.generation, tearingProbe.known, tearingProbe.allows = gfxGeneration, true, factoryAllowsTearing(factory)
+	return tearingProbe.allows
 }
 
 // newSwapChain makes the window's swap chain of width by height pixels:
@@ -261,7 +317,7 @@ func newSwapChain(g *gfx, hwnd uintptr, width, height uint32, composed bool) (*s
 			d1.call(dxgiDeviceSetMaxFrameLatency, 1)
 			d1.release()
 		}
-		return &swapChain{swap: swap, width: width, height: height, generation: gfxGeneration, composed: true}, nil
+		return &swapChain{swap: swap, width: width, height: height, generation: gfxGeneration, composed: true, buffers: 2}, nil
 	}
 	factory, err := adapterFactory(g)
 	if err != nil {
@@ -277,6 +333,11 @@ func newSwapChain(g *gfx, hwnd uintptr, width, height uint32, composed bool) (*s
 	desc := swapChainDesc1{width: width, height: height, format: dxgiFormatBGRA, sampleCount: 1,
 		bufferUsage: dxgiUsageTarget, bufferCount: 2, scaling: dxgiScalingNone, swapEffect: dxgiFlipSequential,
 		alphaMode: dxgiAlphaIgnore}
+	// Allowing tearing changes nothing while presents wait for the vertical blank, and only the creation flags can grant it.
+	tearing := factoryAllowsTearing(factory)
+	if tearing {
+		desc.flags = dxgiSwapChainFlagAllowTearing
+	}
 	var swap *comObject
 	hr := factory.call(dxgiFactoryCreateSwapChainForHwnd, g.d3d.ptr(), hwnd, uintptr(unsafe.Pointer(&desc)), 0, 0,
 		uintptr(unsafe.Pointer(&swap)))
@@ -289,7 +350,7 @@ func newSwapChain(g *gfx, hwnd uintptr, width, height uint32, composed bool) (*s
 		d1.call(dxgiDeviceSetMaxFrameLatency, 1)
 		d1.release()
 	}
-	return &swapChain{swap: swap, width: width, height: height, generation: gfxGeneration}, nil
+	return &swapChain{swap: swap, width: width, height: height, generation: gfxGeneration, tearing: tearing, buffers: 2}, nil
 }
 
 // adapterFactory returns the DXGI factory that made the device's adapter,
@@ -319,19 +380,34 @@ func (s *swapChain) release() {
 	releaseAll(&s.target, &s.swap)
 }
 
-// resize resizes the buffers to width by height pixels; the context must
-// hold no target.
+// wantBuffers returns how many buffers s presents with: two, and a third while it is unsynced.
+func (s *swapChain) wantBuffers() uint32 {
+	if s.unsynced {
+		return 3
+	}
+	return 2
+}
+
+// resizes reports whether resize to width by height pixels makes new buffers, which hold nothing drawn.
+func (s *swapChain) resizes(width, height uint32) bool {
+	return s.width != max(width, 1) || s.height != max(height, 1) || max(s.buffers, 2) != s.wantBuffers()
+}
+
+// resize resizes the buffers to width by height pixels, as many as
+// wantBuffers; the context must hold no target.
 func (s *swapChain) resize(width, height uint32) error {
-	width, height = max(width, 1), max(height, 1)
-	if width == s.width && height == s.height {
+	if !s.resizes(width, height) {
 		return nil
 	}
+	width, height = max(width, 1), max(height, 1)
+	buffers := s.wantBuffers()
 	releaseAll(&s.target)
 	const formatUnknown = 0
-	if hr := s.swap.call(swapResizeBuffers, 0, uintptr(width), uintptr(height), formatUnknown, 0); failed(hr) {
+	// ResizeBuffers fails if its flags add or drop ALLOW_TEARING.
+	if hr := s.swap.call(swapResizeBuffers, uintptr(buffers), uintptr(width), uintptr(height), formatUnknown, s.flags()); failed(hr) {
 		return hresultError("the swap chain could not resize", hr)
 	}
-	s.width, s.height = width, height
+	s.width, s.height, s.buffers = width, height, buffers
 	s.drawn = false
 	return nil
 }
@@ -378,25 +454,44 @@ type presentParameters struct {
 	scrollOffset uintptr
 }
 
-// present shows the frame drawn, at the next vertical blank, or at the
-// compositor's next frame for a composition swap chain; changed are the
-// areas that differ from the last frame unless all did.
-func (s *swapChain) present(changed []rect, all bool) uintptr {
-	sync := uintptr(1)
-	if s.composed {
-		sync = 0
+// flags returns the DXGI_SWAP_CHAIN_FLAG values s was made with.
+func (s *swapChain) flags() uintptr {
+	if s.tearing {
+		return dxgiSwapChainFlagAllowTearing
 	}
+	return 0
+}
+
+// presentArgs returns the sync interval and DXGI_PRESENT flags a frame presents with when the window's GPU views ask for mode. A composition swap chain presents at the compositor's next frame whatever the mode. A window swap chain waits for the vertical blank under VSync. Under mailbox and immediate it does not wait, so the window thread keeps taking the views' frames: the flip model shows the newest frame at the next refresh, or at once, tearing, where the chain allows it and mode is immediate.
+func (s *swapChain) presentArgs(mode driver.GPUPresentMode) (sync, flags uintptr) {
+	switch {
+	case s.composed:
+		return 0, 0
+	case mode == driver.GPUPresentImmediate && s.tearing:
+		return 0, dxgiPresentAllowTearing
+	case mode == driver.GPUPresentVSync:
+		return 1, 0
+	default:
+		return 0, 0
+	}
+}
+
+// present shows the frame drawn as presentArgs has it for mode, the
+// present mode the window's GPU views ask for; changed are the areas that
+// differ from the last frame unless all did.
+func (s *swapChain) present(changed []rect, all bool, mode driver.GPUPresentMode) uintptr {
+	sync, flags := s.presentArgs(mode)
 	if all || len(changed) == 0 || !s.drawn {
 		s.usedPresent1 = false
-		hr := s.swap.call(swapPresent, sync, 0)
+		hr := s.swap.call(swapPresent, sync, flags)
 		s.drawn = s.drawn || presentedOK(hr)
 		return hr
 	}
 	params := presentParameters{dirtyRects: uint32(len(changed)), rects: &changed[0]}
-	hr := s.swap.call(swapPresent1, sync, 0, uintptr(unsafe.Pointer(&params)))
+	hr := s.swap.call(swapPresent1, sync, flags, uintptr(unsafe.Pointer(&params)))
 	if failed(hr) && !isDeviceLostHR(hr) {
 		s.usedPresent1 = false
-		hr = s.swap.call(swapPresent, sync, 0)
+		hr = s.swap.call(swapPresent, sync, flags)
 		s.drawn = s.drawn || presentedOK(hr)
 		return hr
 	}

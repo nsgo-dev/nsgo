@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -19,21 +20,27 @@ func TestResolvePresentMode(t *testing.T) {
 		f    Features
 		ask  PresentMode
 		want PresentMode
+		// unsupported is set where the request leaves the surface on VSync, which SetPresentMode reports as ErrUnsupported (#6018).
+		unsupported bool
 	}{
-		{"vsync_everywhere", none, PresentVSync, PresentVSync},
-		{"immediate_unsupported", none, PresentImmediate, PresentVSync},
-		{"mailbox_unsupported", none, PresentMailbox, PresentVSync},
-		{"immediate", immediate, PresentImmediate, PresentImmediate},
-		{"mailbox_falls_to_immediate", immediate, PresentMailbox, PresentImmediate},
-		{"immediate_falls_to_mailbox", mailbox, PresentImmediate, PresentMailbox},
-		{"mailbox", mailbox, PresentMailbox, PresentMailbox},
-		{"both_keeps_mailbox", both, PresentMailbox, PresentMailbox},
-		{"unknown", both, PresentMode(9), PresentVSync},
+		{"vsync_everywhere", none, PresentVSync, PresentVSync, false},
+		{"immediate_unsupported", none, PresentImmediate, PresentVSync, true},
+		{"mailbox_unsupported", none, PresentMailbox, PresentVSync, true},
+		{"immediate", immediate, PresentImmediate, PresentImmediate, false},
+		{"mailbox_falls_to_immediate", immediate, PresentMailbox, PresentImmediate, false},
+		{"immediate_falls_to_mailbox", mailbox, PresentImmediate, PresentMailbox, false},
+		{"mailbox", mailbox, PresentMailbox, PresentMailbox, false},
+		{"both_keeps_mailbox", both, PresentMailbox, PresentMailbox, false},
+		{"unknown", both, PresentMode(9), PresentVSync, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &Device{features: tc.f}
-			if got := d.SetPresentMode(tc.ask); got != tc.want {
+			got, err := d.SetPresentMode(tc.ask)
+			if got != tc.want {
 				t.Fatalf("SetPresentMode(%v) = %v, want %v", tc.ask, got, tc.want)
+			}
+			if unsupported := errors.Is(err, ErrUnsupported); unsupported != tc.unsupported || (err != nil) != tc.unsupported {
+				t.Fatalf("SetPresentMode(%v) error = %v, want ErrUnsupported: %v", tc.ask, err, tc.unsupported)
 			}
 			if got := d.PresentMode(); got != tc.want {
 				t.Fatalf("PresentMode() = %v, want %v", got, tc.want)
@@ -42,6 +49,10 @@ func TestResolvePresentMode(t *testing.T) {
 	}
 	if got := featuresFromDriver(driver.GPUFeatures{PresentMailbox: true, PresentImmediate: true}); !got.PresentMailbox || !got.PresentImmediate {
 		t.Fatalf("featuresFromDriver dropped the present modes: %+v", got)
+	}
+	var nilDev *Device
+	if got, err := nilDev.SetPresentMode(PresentImmediate); got != PresentVSync || !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("SetPresentMode on a renderer without a view = %v, %v; want vsync and ErrUnsupported", got, err)
 	}
 }
 
@@ -128,8 +139,8 @@ func TestViewPresentModePacesOnFrame(t *testing.T) {
 		t.Fatalf("after a display frame: %d frames, %d frame requests; want 1 and 2 with nothing posted", frames, frameRequests)
 	}
 
-	if got := dev.SetPresentMode(PresentImmediate); got != PresentImmediate {
-		t.Fatalf("SetPresentMode(immediate) = %v", got)
+	if got, err := dev.SetPresentMode(PresentImmediate); got != PresentImmediate || err != nil {
+		t.Fatalf("SetPresentMode(immediate) = %v, %v", got, err)
 	}
 	// The display frame already asked for runs the next frame, which then paces itself by the GPU.
 	cx.RunFrameAt(time.Unix(2, 0))

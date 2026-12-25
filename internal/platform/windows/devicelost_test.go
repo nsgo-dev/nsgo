@@ -21,6 +21,11 @@ type fakeLostCOM struct {
 	present1HR    uintptr
 	presentCalls  int
 	present1Calls int
+	// lastSync and lastFlags are the last Present or Present1 call's sync interval and flags; resizeFlags and resizeBuffers are the last ResizeBuffers call's swap chain flags and buffer count.
+	lastSync, lastFlags uintptr
+	resizeFlags         uintptr
+	resizeBuffers       uintptr
+	resizeCalls         int
 }
 
 var fakeLostCOMVtbl = [128]uintptr{
@@ -38,7 +43,13 @@ var fakeLostCOMVtbl = [128]uintptr{
 	}),
 	swapPresent: syscall.NewCallback(func(f *fakeLostCOM, sync, flags uintptr) uintptr {
 		f.presentCalls++
+		f.lastSync, f.lastFlags = sync, flags
 		return f.presentHR
+	}),
+	swapResizeBuffers: syscall.NewCallback(func(f *fakeLostCOM, count, width, height, format, flags uintptr) uintptr {
+		f.resizeCalls++
+		f.resizeFlags, f.resizeBuffers = flags, count
+		return 0
 	}),
 	visualSetContent: syscall.NewCallback(func(f *fakeLostCOM, content uintptr) uintptr {
 		if f.log != nil {
@@ -52,6 +63,7 @@ var fakeLostCOMVtbl = [128]uintptr{
 	}),
 	swapPresent1: syscall.NewCallback(func(f *fakeLostCOM, sync, flags, params uintptr) uintptr {
 		f.present1Calls++
+		f.lastSync, f.lastFlags = sync, flags
 		return f.present1HR
 	}),
 }
@@ -317,7 +329,7 @@ func TestSwapChainPresentDoesNotFallbackOnDeviceLostHR(t *testing.T) {
 		fake.present1HR = tc.hr
 		fake.presentHR = 0
 		s := &swapChain{swap: obj, drawn: true}
-		got := s.present(dirty, false)
+		got := s.present(dirty, false, driver.GPUPresentVSync)
 		if !isDeviceLostHR(got) {
 			t.Errorf("%s: present returned 0x%x, want device-lost HR", tc.name, got)
 		}
@@ -331,7 +343,7 @@ func TestSwapChainPresentDoesNotFallbackOnDeviceLostHR(t *testing.T) {
 	fake.present1HR = 0x80070057 // E_INVALIDARG
 	fake.presentHR = 0
 	s := &swapChain{swap: obj, drawn: true}
-	if got := s.present(dirty, false); got != 0 {
+	if got := s.present(dirty, false, driver.GPUPresentVSync); got != 0 {
 		t.Fatalf("ordinary Present1 fallback returned 0x%x, want 0", got)
 	}
 	if fake.present1Calls != 1 || fake.presentCalls != 1 {

@@ -593,9 +593,10 @@ func (w *window) frame() {
 	if w.baseComposed {
 		w.composition.setBase(w.swap.swap)
 	}
+	w.swap.unsynced = w.gpuPresent != driver.GPUPresentVSync
+	w.damage.threeBuffers = w.swap.unsynced
 	// A new or resized chain's buffers hold nothing drawn.
-	fresh := w.swap.width != uint32(max(client.Right, 1)) || w.swap.height != uint32(max(client.Bottom, 1)) ||
-		!w.swap.drawn
+	fresh := w.swap.resizes(uint32(client.Right), uint32(client.Bottom)) || !w.swap.drawn
 	if err := resizeSwapChainFn(w.swap, uint32(client.Right), uint32(client.Bottom)); err != nil {
 		w.handleFrameFailure(errHR(err), true)
 		return
@@ -681,7 +682,7 @@ func (w *window) frame() {
 		}
 	}
 	w.swap.setEdge(w.edgeColor())
-	presentHR := w.swap.present(changed, changedAll)
+	presentHR := w.swap.present(changed, changedAll, w.gpuPresent)
 	if failed(presentHR) {
 		w.handleFrameFailure(uint32(presentHR), isDeviceLostHR(presentHR))
 		return
