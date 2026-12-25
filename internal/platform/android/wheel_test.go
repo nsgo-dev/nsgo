@@ -12,6 +12,7 @@ import (
 // discovery; their bodies require the Android test host and skip elsewhere.
 func TestWheelAndTouchpadMomentumNative(t *testing.T) { wheelAndTouchpadMomentumNative(t) }
 func TestTouchpadSwipeNative(t *testing.T)            { touchpadSwipeNative(t) }
+func TestTouchpadPinchNative(t *testing.T)            { touchpadPinchNative(t) }
 func TestPinchPositionNative(t *testing.T)            { pinchPositionNative(t) }
 func TestPinchStaysActiveBelowMinimumSpanNative(t *testing.T) {
 	pinchStaysActiveBelowMinimumSpanNative(t)

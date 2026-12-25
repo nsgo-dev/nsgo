@@ -398,8 +398,7 @@ public final class MouseCheck {
         mouse.hover(new MotionEvent(MotionEvent.ACTION_HOVER_EXIT, 20, 30,
                 0, 0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_FINGER));
         host.log.clear();
-        mouse.stay(new MotionEvent(MotionEvent.ACTION_DOWN, 20, 30,
-                KeyEvent.META_SHIFT_ON, 0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_FINGER));
+        mouse.stay(20, 30, KeyEvent.META_SHIFT_ON);
         checkLog(host, "IN:1@20,30|page=20,30|m=4|b=0");
         check(mouse.inside() && !mouse.dragging(), "the pointer rests over the view, dragging nothing");
     }

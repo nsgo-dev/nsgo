@@ -306,6 +306,151 @@ func touchpadSwipeNative(t *testing.T) {
 	}
 }
 
+// touchpadPinchNative pinches on a touchpad as Android's own touchpad driver reports it, a touch classified as a pinch whose fingers land 100 pixels to either side of the pointer (#6198).
+func touchpadPinchNative(t *testing.T) {
+	var mu sync.Mutex
+	var pinches []core.GestureEvent
+	var other []string // presses, pans, touches and scrolls
+	zoomed := float32(1)
+	note := func(what string) {
+		mu.Lock()
+		other = append(other, what)
+		mu.Unlock()
+	}
+	onPinch := func(e core.GestureEvent) {
+		mu.Lock()
+		pinches = append(pinches, e)
+		mu.Unlock()
+	}
+	follower := func(onPinch func(core.GestureEvent)) core.View {
+		return core.View{
+			Style:       core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+			OnPinch:     onPinch,
+			OnPan:       func(core.PanEvent) { note("pan") },
+			OnPress:     func(core.PressEvent) { note("press") },
+			OnPressDown: func(core.PressEvent) { note("press down") },
+			OnLongPress: func(core.PressEvent) { note("long press") },
+			OnTouch:     func(core.TouchEvent) { note("touch") },
+		}
+	}
+	cell := func(left, top, width, height int, child core.Node) core.Node {
+		return core.View{
+			Style:    core.Style{Position: core.Absolute, Left: core.Pt(core.Points(left)), Top: core.Pt(core.Points(top)), Width: core.Pt(core.Points(width)), Height: core.Pt(core.Points(height))},
+			Children: []core.Node{child},
+		}
+	}
+	surface, err := testhost.Current().Open(func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{
+			// The first is narrower than the fingers are apart, so neither lands on it, and the second holds both.
+			cell(20, 40, 40, 100, follower(onPinch)),
+			cell(120, 40, 230, 100, follower(onPinch)),
+			cell(10, 160, 340, 100, follower(nil)),
+			cell(10, 280, 340, 100, core.Scroll{
+				Horizontal: true,
+				Style:      core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				OnScroll:   func(core.ScrollEvent) { note("scroll") },
+				Children:   []core.Node{core.View{Style: core.Style{Width: core.Pt(2000), Height: core.Pct(100)}}},
+			}),
+			cell(10, 400, 340, 200, core.View{
+				Style:   core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				OnPinch: onPinch,
+				Children: []core.Node{core.Scroll{
+					TestID:       "zoom",
+					MaxZoomScale: 4,
+					Style:        core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+					OnScroll: func(e core.ScrollEvent) {
+						mu.Lock()
+						zoomed = e.ZoomScale
+						mu.Unlock()
+					},
+					Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(340), Height: core.Pt(400)}}},
+				}},
+			}),
+		}}
+	}, testhost.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := surface.(*testSurface)
+	s.Sync()
+	// The last view has been laid out once it scrolls, and so have the others.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if ready, err := s.ask(map[string]any{"op": "scroll-ready", "x": 180, "y": 500}); err != nil {
+			t.Fatal(err)
+		} else if ready == "true" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the scroll views were never laid out")
+		}
+	}
+	pinch := func(x, y int, scales ...float32) ([]core.GestureEvent, []string) {
+		t.Helper()
+		mu.Lock()
+		pinches, other = nil, nil
+		mu.Unlock()
+		if err := s.do(map[string]any{"op": "touchpad-pinch", "x": x, "y": y, "scales": scales}); err != nil {
+			if strings.Contains(err.Error(), "needs API 34") {
+				t.Skip(err)
+			}
+			t.Fatal(err)
+		}
+		s.Sync()
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(pinches), slices.Clone(other)
+	}
+
+	for i, scales := range [][]float32{{0.95, 0.8, 0.5, 0.2}, {1.05, 1.3, 1.8, 2.5}, {0.95, 0.8, 0.5, 0.2}, {1.05, 1.3, 1.8, 2.5}} {
+		x, middle := 40, 20.0
+		if i >= 2 {
+			x, middle = 235, 115
+		}
+		got, others := pinch(x, 90, scales...)
+		if len(got) < 3 || got[0].Phase != core.GestureBegan || got[len(got)-1].Phase != core.GestureEnded {
+			t.Fatalf("pinching to %v gave %+v, want it begun, changed and ended; other events: %v", scales, got, others)
+		}
+		for i, e := range got {
+			if i > 0 && i < len(got)-1 && e.Phase != core.GestureChanged {
+				t.Errorf("event %d of a pinch = %+v, want a change", i, e)
+			}
+			if math.Abs(float64(e.Position.X)-middle) > 1 || math.Abs(float64(e.Position.Y-50)) > 1 {
+				t.Errorf("pinch event at %+v, want the pointer's place, (%v, 50)", e.Position, middle)
+			}
+		}
+		if got[0].Value != 1 {
+			t.Errorf("the pinch began at scale %v, want 1", got[0].Value)
+		}
+		if last, want := got[len(got)-1].Value, scales[len(scales)-1]; math.Abs(float64(last-want)) > 0.01 {
+			t.Errorf("the pinch ended at scale %v, want %v", last, want)
+		}
+		if len(others) != 0 {
+			t.Errorf("the pinch was also taken for %v", others)
+		}
+	}
+	if got, others := pinch(180, 210, 1.3, 1.8, 2.5); len(got)+len(others) != 0 {
+		t.Errorf("a pinch over a view that follows only pans and presses gave %+v and %v, want nothing", got, others)
+	}
+	if got, others := pinch(180, 330, 1.3, 1.8, 2.5); len(got)+len(others) != 0 {
+		t.Errorf("a pinch over a horizontal scroll view gave %+v and %v, want nothing", got, others)
+	}
+	got, _ := pinch(180, 500, 1.3, 1.8, 2.5)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		zoom := zoomed
+		mu.Unlock()
+		if zoom > 1.2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the zooming scroll view stayed at scale %v", zoom)
+		}
+	}
+	if len(got) != 0 {
+		t.Errorf("over a zooming scroll view, the view around it heard %+v, want only the scroll view to zoom", got)
+	}
+}
+
 func pinchPositionNative(t *testing.T) {
 	var mu sync.Mutex
 	var pinches []core.GestureEvent

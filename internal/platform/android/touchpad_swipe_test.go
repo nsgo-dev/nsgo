@@ -96,7 +96,7 @@ final class SwipeCheck {
     }
 
     static final class Pointer {
-        void stay(MotionEvent e) {}
+        void stay(float x, float y, int metaState) {}
     }
 
     static final class Handler {

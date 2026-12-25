@@ -156,11 +156,11 @@ final class Mouse {
         }
     }
 
-    /** Keeps the pointer over the views at e, the start of a touchpad's scroll: Android sends that as a touch, after saying the pointer left, but the pointer stays where it is. */
-    void stay(MotionEvent e) {
-        lastX = e.getX();
-        lastY = e.getY();
-        lastMods = modifiers(e.getMetaState());
+    /** Keeps the pointer over the views at (x, y) as a touchpad's scroll or pinch starts there: Android sends that as a touch, after saying the pointer left, but the pointer stays where it is. */
+    void stay(float x, float y, int metaState) {
+        lastX = x;
+        lastY = y;
+        lastMods = modifiers(metaState);
         lastButton = Protocol.MOUSE_BUTTON_NONE;
         inside = host.contains(lastX, lastY);
         updateOver(lastX, lastY, lastMods, lastButton, false);

@@ -521,6 +521,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** The pointer's place, where the swipe began, and the swipe's finger, in pixels. */
     private float swipeX, swipeY, swipeFingerX, swipeFingerY;
     private VelocityTracker swipeSpeed;
+    /** Whether the touch under way is a touchpad's pinch, which the views below do not see. */
+    private boolean touchpadPinching;
+    /** The first finger of a touchpad's pinch, held back until the second shows where the pointer is, or null. */
+    private MotionEvent pinchDown;
     /** The view the root node shows in, among the accessory bar. */
     private View rootView;
     private final Set<ShaderEffect> effects = new LinkedHashSet<>();
@@ -1145,6 +1149,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         ui.removeCallbacks(wheelEnd);
         wheelScroll.cancel(0);
         endSwipe();
+        dropTouchpadPinch();
         releaseEnvironment();
         // An app waiting for the folds starts as the view leaves its window, as it would have without them.
         releaseStart();
@@ -1966,6 +1971,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         ui.removeCallbacks(wheelEnd);
         wheelScroll.cancel(0);
         endSwipe();
+        dropTouchpadPinch();
         gestureRects = Collections.emptyList();
         updateGestureRects();
         clearDisplayHolds();
@@ -4599,7 +4605,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (!inputGate.allowInput()) return true;
-        if (wheelSwipe(e)) return true;
+        // Both see each touch, as one that starts ends the other's gesture.
+        if (wheelSwipe(e) | touchpadPinch(e)) return true;
         boolean down = e.getActionMasked() == MotionEvent.ACTION_DOWN;
         boolean pointerDown = e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN;
         if (down) {
@@ -10703,6 +10710,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         private Node pinch;
         private boolean pinching, pinchTookPress;
         private float scale = 1, scaleVelocity, pinchX, pinchY;
+        /** The spread a touchpad's pinch began with, in pixels, and the time of its last move. */
+        private float touchpadSpread;
+        private long touchpadTime;
 
         // The rotation: its node, its two pointers (-1: none), its state as
         // a pan's, its angle so far, the last angle between the pointers,
@@ -11300,6 +11310,34 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             return new float[] {(d.getFocusX() - at[0] + root[0]) / density, (d.getFocusY() - at[1] + root[1]) / density};
         }
 
+        /** Begins n's pinch on a touchpad about (x, y) in n's points, with the fingers spread pixels apart (touchpadPinch). */
+        void beginTouchpad(Node n, float x, float y, float spread, long time) {
+            reset();
+            pinch = n;
+            pinching = true;
+            scale = 1;
+            scaleVelocity = 0;
+            pinchX = x;
+            pinchY = y;
+            touchpadSpread = spread;
+            touchpadTime = time;
+            gesture(n, Protocol.EVENT_PINCH, Protocol.GESTURE_BEGAN, x, y, 0, 0, scale);
+        }
+
+        void moveTouchpad(float spread, long time) {
+            if (!pinching || touchpadSpread <= 0) return;
+            float next = spread / touchpadSpread;
+            if (time > touchpadTime) scaleVelocity = (next - scale) * 1000f / (time - touchpadTime);
+            touchpadTime = time;
+            scale = next;
+            gesture(pinch, Protocol.EVENT_PINCH, Protocol.GESTURE_CHANGED, pinchX, pinchY, scaleVelocity, 0, scale);
+        }
+
+        void endTouchpad(boolean cancelled) {
+            finishPinch(cancelled);
+            pinch = null;
+        }
+
         /** Stops any pending or active pan not owned by the blocking touch responder. */
         void blockBy(int responderId) {
             if (responderId != 0 && pan != null && pan.id != responderId) {
@@ -11432,8 +11470,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             swipeY = swipeFingerY = e.getY();
             swipeSpeed = VelocityTracker.obtain();
             swipeSpeed.addMovement(e);
-            mouse.stay(e);
-            holdSwipe(true);
+            mouse.stay(e.getX(), e.getY(), e.getMetaState());
+            holdTouch(true);
             return true;
         }
         if (swipe == null && swipeDown == null) return false;
@@ -11446,7 +11484,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             // Android 15 cancels a swipe that never moved to stop a fling, which is the scroll views' own.
             Node n = action == MotionEvent.ACTION_MOVE ? swipeTarget(swipeX, swipeY, dx, dy) : null;
             if (n == null) {
-                holdSwipe(false);
+                holdTouch(false);
                 dispatchTouchEvent(swipeDown);
                 endSwipe();
                 return false;
@@ -11488,8 +11526,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         swipeSpeed = null;
     }
 
-    /** Keeps the scroll views of an app this surface is embedded in from taking the swipe, as an active pan does, or lets them take it again. */
-    private void holdSwipe(boolean hold) {
+    /** Keeps the scroll views of an app this surface is embedded in from taking the touch, as an active pan does, or lets them take it again. */
+    private void holdTouch(boolean hold) {
         ViewParent parent = getParent();
         if (parent != null) parent.requestDisallowInterceptTouchEvent(hold);
     }
@@ -11530,6 +11568,77 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return view instanceof android.webkit.WebView
                 || view.canScrollVertically(1) || view.canScrollVertically(-1)
                 || view.canScrollHorizontally(1) || view.canScrollHorizontally(-1);
+    }
+
+    /**
+     * Takes a touchpad's pinch, and reports whether it did. From Android 14 the touchpad driver sends one as a touch, classified as a pinch, of two fingers 200 pixels apart with the pointer in their middle: the first may land on another view than the pointer is over, moves as a drag does, and comes nearer the second than ScaleGestureDetector follows. The innermost view under the pointer that follows pinches gets it from the fingers' landing on. One over a page, a zooming scroll view or a native component stays a touch, and one nothing follows ends here, as it is no drag or press.
+     *
+     * The fingers' distance says how far they have pinched, not AXIS_GESTURE_PINCH_SCALE_FACTOR, each event's share of it: a move the system resamples for the frame repeats the last sample's.
+     */
+    private boolean touchpadPinch(MotionEvent e) {
+        // The held finger on its way to the views.
+        if (e == pinchDown) return false;
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            // Another touch cut the last one short.
+            if (touchpadPinching) gestures.endTouchpad(true);
+            dropTouchpadPinch();
+            if (Build.VERSION.SDK_INT < 34 || e.getClassification() != MotionEvent.CLASSIFICATION_PINCH) return false;
+            touchpadPinching = true;
+            pinchDown = MotionEvent.obtain(e);
+            holdTouch(true);
+            return true;
+        }
+        if (!touchpadPinching) return false;
+        switch (action) {
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                if (pinchDown == null) break;
+                float x = (e.getX(0) + e.getX(1)) / 2, y = (e.getY(0) + e.getY(1)) / 2;
+                Node n = touchHit(this, x, y);
+                while (n != null && !zooms(n) && !n.has(Protocol.EVENT_PINCH)) n = n.up;
+                if (n == null || zooms(n)) holdTouch(false);
+                if (n != null && zooms(n)) {
+                    dispatchTouchEvent(pinchDown);
+                    dropTouchpadPinch();
+                    return false;
+                }
+                pinchDown.recycle();
+                pinchDown = null;
+                mouse.stay(x, y, e.getMetaState());
+                float[] at = n == null ? null : fromView(this, n.view, x, y);
+                if (at != null) gestures.beginTouchpad(n, at[0] / density, at[1] / density, spread(e), e.getEventTime());
+                break;
+            }
+            case MotionEvent.ACTION_MOVE:
+                if (e.getPointerCount() > 1) gestures.moveTouchpad(spread(e), e.getEventTime());
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                gestures.endTouchpad(false);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                gestures.endTouchpad(action == MotionEvent.ACTION_CANCEL);
+                dropTouchpadPinch();
+                break;
+        }
+        return true;
+    }
+
+    private void dropTouchpadPinch() {
+        touchpadPinching = false;
+        if (pinchDown != null) pinchDown.recycle();
+        pinchDown = null;
+    }
+
+    /** Whether n's own native view may follow pinches: a page, a scroll view that zooms or a native component. */
+    private static boolean zooms(Node n) {
+        return n.pointerEvents != Protocol.POINTER_EVENTS_BOX_ONLY && (n.web != null || n.embedded != null
+                || n.scroller instanceof Scrolling.ZoomScroll && ((Scrolling.ZoomScroll) n.scroller).pinches());
+    }
+
+    /** The distance between e's first two fingers, in pixels. */
+    private static float spread(MotionEvent e) {
+        return (float) Math.hypot(e.getX(1) - e.getX(0), e.getY(1) - e.getY(0));
     }
 
     private void emitWheel(int nodeId, int phase, float x, float y, float pageX, float pageY,

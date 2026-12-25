@@ -1740,6 +1740,11 @@ final class Scrolling {
             return true;
         }
 
+        /** Whether pinches zoom the content. */
+        boolean pinches() {
+            return !config.noScroll && !config.noPinchZoom;
+        }
+
         /** Zooms by the fingers' spread, once it has changed by more than twice the slop. */
         private void pinch(float span, float x, float y) {
             if (span == 0 || lastSpan == 0 || config.noPinchZoom) return;

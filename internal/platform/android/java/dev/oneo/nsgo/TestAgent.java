@@ -422,6 +422,10 @@ final class TestAgent {
                 touchpadSwipe(id, op);
                 return;
             }
+            case "touchpad-pinch": {
+                touchpadPinch(id, op);
+                return;
+            }
             case "pinch": {
                 JSONArray path = op.getJSONArray("scales");
                 float[] scales = new float[path.length()];
@@ -1046,6 +1050,64 @@ final class TestAgent {
         try {
             if (hover) activity().dispatchGenericMotionEvent(e);
             else activity().dispatchTouchEvent(e);
+        } finally {
+            view.inputGate.leaveScripted();
+            e.recycle();
+        }
+    }
+
+    /**
+     * Pinches on a touchpad as Android's own touchpad driver reports it from API 34 (AOSP GestureConverter::handlePinch): a mouse's touch by two fingers, classified as a pinch, that land 200 pixels apart with the pointer at (x, y) in their middle, move to each of scales times that and lift.
+     */
+    private void touchpadPinch(int id, JSONObject op) throws Exception {
+        if (Build.VERSION.SDK_INT < 34) {
+            view.testReply(id, "a touchpad's pinch needs API 34", "");
+            return;
+        }
+        float[] at = window(op.getDouble("x"), op.getDouble("y"));
+        JSONArray scales = op.getJSONArray("scales");
+        int second = 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        long down = SystemClock.uptimeMillis();
+        swipeEvent(down, down, MotionEvent.ACTION_HOVER_ENTER, at, 0, 0, 0);
+        swipeEvent(down, down, MotionEvent.ACTION_HOVER_EXIT, at, 0, 0, 0);
+        pinchEvent(down, down, MotionEvent.ACTION_DOWN, 1, at, 1, 1);
+        pinchEvent(down, down, MotionEvent.ACTION_POINTER_DOWN | second, 2, at, 1, 1);
+        long delay = 0;
+        float last = 1;
+        for (int i = 0; i < scales.length(); i++) {
+            float scale = (float) scales.getDouble(i), factor = scale / last;
+            last = scale;
+            delay += 16;
+            long time = down + delay;
+            ui.postDelayed(() -> pinchEvent(down, time, MotionEvent.ACTION_MOVE, 2, at, scale, factor), delay);
+        }
+        float end = last;
+        long up = down + delay + 1;
+        ui.postDelayed(() -> {
+            pinchEvent(down, up, MotionEvent.ACTION_POINTER_UP | second, 2, at, end, 1);
+            pinchEvent(down, up, MotionEvent.ACTION_UP, 1, at, end, 1);
+            view.testReply(id, "", "");
+        }, delay + 1);
+    }
+
+    private void pinchEvent(long down, long time, int action, int count, float[] at, float scale, float factor) {
+        MotionEvent.PointerProperties[] fingers = new MotionEvent.PointerProperties[2];
+        MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[2];
+        for (int i = 0; i < 2; i++) {
+            fingers[i] = new MotionEvent.PointerProperties();
+            fingers[i].id = i;
+            fingers[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+            coords[i] = new MotionEvent.PointerCoords();
+            coords[i].x = at[0] + (i == 0 ? -100 : 100) * scale;
+            coords[i].y = at[1];
+            coords[i].pressure = 1;
+        }
+        coords[0].setAxisValue(MotionEvent.AXIS_GESTURE_PINCH_SCALE_FACTOR, factor);
+        MotionEvent e = MotionEvent.obtain(down, time, action, count, fingers, coords, 0, 0, 1f, 1f, 0, 0,
+                InputDevice.SOURCE_MOUSE, view.getDisplay().getDisplayId(), 0, MotionEvent.CLASSIFICATION_PINCH);
+        view.inputGate.enterScripted();
+        try {
+            activity().dispatchTouchEvent(e);
         } finally {
             view.inputGate.leaveScripted();
             e.recycle();
