@@ -110,22 +110,32 @@ func sanitizeDropName(srcPath, suggestedName string) string {
 	return name
 }
 
-// uniqueDropName returns a collision-free filename within a single drop batch.
-func uniqueDropName(name string, used map[string]int) string {
+// uniqueDropName returns a collision-free filename within a single drop batch,
+// comparing names case-insensitively to match APFS.
+func uniqueDropName(name string, used map[string]bool) string {
+	if used == nil {
+		return name
+	}
 	key := strings.ToLower(name)
-	n := used[key]
-	used[key] = n + 1
-	if n == 0 {
+	if !used[key] {
+		used[key] = true
 		return name
 	}
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
-	return fmt.Sprintf("%s-%d%s", stem, n+1, ext)
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s-%d%s", stem, n, ext)
+		ckey := strings.ToLower(candidate)
+		if !used[ckey] {
+			used[ckey] = true
+			return candidate
+		}
+	}
 }
 
 // stageDroppedFile copies srcPath into batchDir under a sanitized, unique name
 // and returns its file:// URL.
-func stageDroppedFile(batchDir, srcPath, suggestedName string, used map[string]int) (string, error) {
+func stageDroppedFile(batchDir, srcPath, suggestedName string, used map[string]bool) (string, error) {
 	if srcPath == "" {
 		return "", os.ErrNotExist
 	}

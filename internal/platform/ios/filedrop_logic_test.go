@@ -94,7 +94,7 @@ func TestStageDroppedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	used := map[string]int{}
+	used := map[string]bool{}
 	// Suggested name without extension inherits source extension.
 	uri1, err := stageDroppedFile(batchDir, src1, "vacation/photo", used)
 	if err != nil {
@@ -128,5 +128,55 @@ func TestStageDroppedFile(t *testing.T) {
 	got2, err := os.ReadFile(u2.Path)
 	if err != nil || string(got2) != "second-photo" {
 		t.Fatalf("staged file 2 content = %q, err = %v", got2, err)
+	}
+}
+
+func TestStageDroppedFileDeduplicatesGeneratedCandidates(t *testing.T) {
+	batchDir, err := newDropBatchDir(t.TempDir())
+	if err != nil {
+		t.Fatalf("newDropBatchDir: %v", err)
+	}
+	srcDir := t.TempDir()
+	inputs := []struct {
+		srcName   string
+		suggested string
+		body      string
+		wantName  string
+	}{
+		{"a.mp4", "clip.mp4", "first", "clip.mp4"},
+		{"b.mp4", "clip-2.mp4", "second", "clip-2.mp4"},
+		{"c.mp4", "clip.mp4", "third", "clip-3.mp4"},
+		{"d.mp4", "CLIP.MP4", "fourth", "CLIP-4.MP4"},
+	}
+
+	used := map[string]bool{}
+	var paths []string
+	for _, in := range inputs {
+		src := filepath.Join(srcDir, in.srcName)
+		if err := os.WriteFile(src, []byte(in.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		uri, err := stageDroppedFile(batchDir, src, in.suggested, used)
+		if err != nil {
+			t.Fatalf("stageDroppedFile(%q): %v", in.suggested, err)
+		}
+		u, err := url.Parse(uri)
+		if err != nil || u.Scheme != "file" {
+			t.Fatalf("uri = %q, err = %v", uri, err)
+		}
+		if got := filepath.Base(u.Path); got != in.wantName {
+			t.Fatalf("staged name for %q = %q, want %q", in.suggested, got, in.wantName)
+		}
+		paths = append(paths, u.Path)
+	}
+
+	for i, in := range inputs {
+		got, err := os.ReadFile(paths[i])
+		if err != nil {
+			t.Fatalf("read staged file %d (%s): %v", i, paths[i], err)
+		}
+		if string(got) != in.body {
+			t.Fatalf("staged file %d (%s) content = %q, want %q", i, paths[i], got, in.body)
+		}
 	}
 }

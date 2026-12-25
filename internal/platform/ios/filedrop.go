@@ -165,7 +165,7 @@ func (s *surface) performFileDrop(v *view, session objc.ID) {
 	uris := make([]string, len(items))
 	var (
 		mu   sync.Mutex
-		used = map[string]int{}
+		used = map[string]bool{}
 		wg   sync.WaitGroup
 	)
 	for i, item := range items {
