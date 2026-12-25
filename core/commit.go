@@ -158,6 +158,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		}
 		t.settlePageFocus()
 	}
+	t.giveModalFocusBack()
 	t.emitOrientation()
 	t.lap(phaseCommands)
 	t.markShaderInputs()

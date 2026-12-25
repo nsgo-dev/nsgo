@@ -799,6 +799,9 @@ func (t *Tree) makeCommanded() {
 					continue
 				}
 			}
+			if it.Kind == driver.ItemFocus && t.focusUnderModal(n) {
+				continue
+			}
 			switch it.Kind {
 			case driver.ItemFocus, driver.ItemBlur, driver.ItemAccessibilityFocus:
 				if deferOverlayFocus(n, it) {

@@ -369,6 +369,8 @@ type Tree struct {
 	focusNoReveal   *node
 	// focusAsked is the view the app last asked to focus, by a Ref's Focus or an input's AutoFocus, and modalFocus the one an opening modal gave the focus until the platform reports a focus or the user gives input (focusModal).
 	focusAsked, modalFocus *node
+	// modalBacks are the views the open modals give the focus to as they close (focusUnderModal).
+	modalBacks []modalFocusBack
 	// activated is the owner of the view the user's input last landed on, a press, a touch or a menu chosen, until the commit after it, which lets a confined owner move the focus (mayMoveFocus).
 	activated *Scope
 	// yielding are the views with YieldsToControls (updateYielding).

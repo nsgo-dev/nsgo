@@ -221,6 +221,7 @@ Tree.makeCommanded Tree
 Tree.makeCommanded Tree.commands
 Tree.makeCommanded Tree.coveredPage
 Tree.makeCommanded Tree.focus
+Tree.makeCommanded Tree.focusUnderModal
 Tree.makeCommanded Tree.nodes
 Tree.makeCommanded Tree.remounting
 Tree.makeCommanded deferOverlayFocus
