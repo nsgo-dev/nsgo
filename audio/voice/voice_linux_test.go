@@ -3,8 +3,12 @@
 package voice
 
 import (
+	"runtime"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestGstWebRTCRate(t *testing.T) {
@@ -68,4 +72,75 @@ func TestGstVoicePipelineDesc(t *testing.T) {
 		}
 		gstVoice.objectUnref(pipe)
 	}
+}
+
+func TestWrapPulseMainloopLockPinsOSThread(t *testing.T) {
+	var mu sync.Mutex
+	var ownerTID int
+	lock, unlock := wrapPulseMainloopLock(
+		func(ml uintptr) {
+			if ml != 0x42 {
+				t.Errorf("lock ml = %#x, want 0x42", ml)
+			}
+			mu.Lock()
+			ownerTID = syscall.Gettid()
+		},
+		func(ml uintptr) {
+			if ml != 0x42 {
+				t.Errorf("unlock ml = %#x, want 0x42", ml)
+			}
+			if got := syscall.Gettid(); got != ownerTID {
+				t.Errorf("rawUnlock ran on TID %d, want lock owner TID %d", got, ownerTID)
+			}
+			ownerTID = 0
+			mu.Unlock()
+		},
+	)
+
+	stopChurn := make(chan struct{})
+	var churnWG sync.WaitGroup
+	for range 4 {
+		churnWG.Go(func() {
+			for {
+				select {
+				case <-stopChurn:
+					return
+				default:
+					runtime.LockOSThread()
+					runtime.Gosched()
+					runtime.UnlockOSThread()
+				}
+			}
+		})
+	}
+	defer func() {
+		close(stopChurn)
+		churnWG.Wait()
+	}()
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 16 {
+				lock(0x42)
+				runtime.Gosched()
+				time.Sleep(100 * time.Microsecond)
+				unlock(0x42)
+			}
+		})
+	}
+	wg.Wait()
+
+	panicLock, _ := wrapPulseMainloopLock(
+		func(uintptr) { panic("boom") },
+		func(uintptr) {},
+	)
+	func() {
+		defer func() {
+			if r := recover(); r != "boom" {
+				t.Fatalf("recover = %v, want boom", r)
+			}
+		}()
+		panicLock(0x42)
+	}()
 }

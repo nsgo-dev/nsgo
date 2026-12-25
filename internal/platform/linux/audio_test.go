@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -1505,4 +1507,152 @@ func TestLinuxAudioSoundLoopsARegion(t *testing.T) {
 			t.Errorf("the voice paused at frame %d, want inside its loop of %d to %d", skip, soundRate/10, 3*soundRate/10)
 		}
 	})
+}
+
+func TestLinuxAudioPlayerRetainsAudioFilterAndTogglesMono(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	if !loadSound() {
+		t.Skip("GStreamer is unavailable")
+	}
+	path := filepath.Join(t.TempDir(), "track.wav")
+	if err := os.WriteFile(path, audioTestWAV(600*time.Millisecond), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := startTestWindow(t, func(*core.Scope) core.Node { return core.View{} }, Options{Title: t.Name(), Width: 200, Height: 100})
+	var p *linuxPlayer
+	w.onLoop(t, func() {
+		a := &linuxAudio{root: w, sounds: map[uint32]*linuxSound{}, players: map[uint32]*linuxPlayer{}}
+		p = &linuxPlayer{owner: w, audio: a, id: 1, volume: 1}
+		p.openFile(path)
+	})
+	defer w.onLoop(t, func() {
+		if p != nil {
+			p.close()
+		}
+	})
+
+	readFilterChannels := func() int32 {
+		var ch int32
+		w.onLoop(t, func() {
+			if p.stream == 0 || p.monoFilter == 0 {
+				t.Fatalf("stream=%#x monoFilter=%#x, want non-zero", p.stream, p.monoFilter)
+			}
+			var filter uintptr
+			key := cstr("audio-filter")
+			gObjectGet(p.stream, key, &filter, uintptr(0))
+			runtime.KeepAlive(key)
+			if filter == 0 {
+				t.Fatal("playbin audio-filter property is nil")
+			}
+			defer gstObjectUnref(filter)
+
+			mono := gstBinGetByName(filter, cstr("mono"))
+			if mono == 0 {
+				t.Fatal("playbin audio-filter lost its mono capsfilter child")
+			}
+			defer gstObjectUnref(mono)
+			if mono != p.monoFilter {
+				t.Fatalf("mono capsfilter = %#x, want %#x", mono, p.monoFilter)
+			}
+
+			var caps uintptr
+			capsKey := cstr("caps")
+			gObjectGet(p.monoFilter, capsKey, &caps, uintptr(0))
+			runtime.KeepAlive(capsKey)
+			if caps == 0 {
+				t.Fatal("mono capsfilter has nil caps")
+			}
+			defer gstMiniObjectUnref(caps)
+			st := gstCapsGetStructure(caps, 0)
+			if st == 0 || gstStructureGetInt(st, cstr("channels"), &ch) == 0 {
+				t.Fatal("mono capsfilter caps missing channels field")
+			}
+		})
+		return ch
+	}
+
+	if got := readFilterChannels(); got != 2 {
+		t.Fatalf("initial audio-filter channels = %d, want 2", got)
+	}
+	w.onLoop(t, func() { p.setMono(true) })
+	if got := readFilterChannels(); got != 1 {
+		t.Fatalf("mono audio-filter channels = %d, want 1", got)
+	}
+	w.onLoop(t, func() { p.setMono(false) })
+	if got := readFilterChannels(); got != 2 {
+		t.Fatalf("restored audio-filter channels = %d, want 2", got)
+	}
+}
+
+func TestWrapPulseMainloopLockPinsOSThread(t *testing.T) {
+	var mu sync.Mutex
+	var ownerTID int
+	lock, unlock := wrapPulseMainloopLock(
+		func(ml uintptr) {
+			if ml != 0x42 {
+				t.Errorf("lock ml = %#x, want 0x42", ml)
+			}
+			mu.Lock()
+			ownerTID = syscall.Gettid()
+		},
+		func(ml uintptr) {
+			if ml != 0x42 {
+				t.Errorf("unlock ml = %#x, want 0x42", ml)
+			}
+			if got := syscall.Gettid(); got != ownerTID {
+				t.Errorf("rawUnlock ran on TID %d, want lock owner TID %d", got, ownerTID)
+			}
+			ownerTID = 0
+			mu.Unlock()
+		},
+	)
+
+	stopChurn := make(chan struct{})
+	var churnWG sync.WaitGroup
+	for range 4 {
+		churnWG.Go(func() {
+			for {
+				select {
+				case <-stopChurn:
+					return
+				default:
+					runtime.LockOSThread()
+					runtime.Gosched()
+					runtime.UnlockOSThread()
+				}
+			}
+		})
+	}
+	defer func() {
+		close(stopChurn)
+		churnWG.Wait()
+	}()
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 16 {
+				lock(0x42)
+				runtime.Gosched()
+				time.Sleep(100 * time.Microsecond)
+				unlock(0x42)
+			}
+		})
+	}
+	wg.Wait()
+
+	panicLock, _ := wrapPulseMainloopLock(
+		func(uintptr) { panic("boom") },
+		func(uintptr) {},
+	)
+	func() {
+		defer func() {
+			if r := recover(); r != "boom" {
+				t.Fatalf("recover = %v, want boom", r)
+			}
+		}()
+		panicLock(0x42)
+	}()
 }

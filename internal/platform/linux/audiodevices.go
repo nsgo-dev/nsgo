@@ -130,6 +130,28 @@ var (
 	pulseSinkEnums sync.Map // uintptr -> *pulseSinkEnum
 )
 
+// wrapPulseMainloopLock pins the calling goroutine to its OS thread while it
+// holds PulseAudio's pthread_mutex_t, unlocking the OS thread only after
+// pa_threaded_mainloop_unlock returns.
+func wrapPulseMainloopLock(rawLock, rawUnlock func(uintptr)) (lock, unlock func(uintptr)) {
+	lock = func(ml uintptr) {
+		runtime.LockOSThread()
+		ok := false
+		defer func() {
+			if !ok {
+				runtime.UnlockOSThread()
+			}
+		}()
+		rawLock(ml)
+		ok = true
+	}
+	unlock = func(ml uintptr) {
+		defer runtime.UnlockOSThread()
+		rawUnlock(ml)
+	}
+	return lock, unlock
+}
+
 func loadPulseAudio() bool {
 	pulseAudio.once.Do(func() {
 		lib, err := purego.Dlopen("libpulse.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
@@ -182,14 +204,7 @@ func loadPulseAudio() bool {
 		}
 		// pa_threaded_mainloop_lock acquires a POSIX pthread_mutex_t owned by the
 		// calling OS thread; pin the goroutine until mainloopUnlock releases it.
-		pulseAudio.mainloopLock = func(ml uintptr) {
-			runtime.LockOSThread()
-			rawLock(ml)
-		}
-		pulseAudio.mainloopUnlock = func(ml uintptr) {
-			rawUnlock(ml)
-			runtime.UnlockOSThread()
-		}
+		pulseAudio.mainloopLock, pulseAudio.mainloopUnlock = wrapPulseMainloopLock(rawLock, rawUnlock)
 		pulseAudio.notifyCB = purego.NewCallback(func(_, ml uintptr) {
 			pulseAudio.mainloopSignal(ml, 0)
 		})

@@ -5,6 +5,8 @@ package microphone
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -45,10 +47,12 @@ type fakePulseChunk struct {
 }
 
 type fakePulse struct {
-	mu      sync.Mutex
-	cond    *sync.Cond
-	waiting chan struct{}
-	waitHit atomic.Bool
+	mu       sync.Mutex
+	cond     *sync.Cond
+	ownerTID int
+	tidErr   atomic.Value // string
+	waiting  chan struct{}
+	waitHit  atomic.Bool
 
 	ctxState    int32
 	streamState int32
@@ -69,6 +73,13 @@ func newFakePulse() *fakePulse {
 	return fp
 }
 
+func (fp *fakePulse) checkTIDErrors(t *testing.T) {
+	t.Helper()
+	if msg, _ := fp.tidErr.Load().(string); msg != "" {
+		t.Fatal(msg)
+	}
+}
+
 func (fp *fakePulse) push(c fakePulseChunk) {
 	fp.mu.Lock()
 	fp.chunks = append(fp.chunks, c)
@@ -77,28 +88,46 @@ func (fp *fakePulse) push(c fakePulseChunk) {
 }
 
 func (fp *fakePulse) ops() pulseOps {
-	return pulseOps{
-		mainloopNew:   func() uintptr { return 0x1001 },
-		mainloopFree:  func(uintptr) { fp.freed.Store(true) },
-		mainloopStart: func(uintptr) int32 { return 0 },
-		mainloopStop:  func(uintptr) { fp.stopped.Store(true) },
-		mainloopLock: func(uintptr) {
+	lock, unlock := wrapPulseMainloopLock(
+		func(uintptr) {
 			if fp.freed.Load() {
 				fp.postFree.Add(1)
 			}
 			fp.mu.Lock()
+			fp.ownerTID = syscall.Gettid()
 		},
-		mainloopUnlock: func(uintptr) {
+		func(uintptr) {
 			if fp.freed.Load() {
 				fp.postFree.Add(1)
 			}
+			if got := syscall.Gettid(); got != fp.ownerTID {
+				fp.tidErr.CompareAndSwap(nil, fmt.Sprintf("unlock TID %d != lock TID %d", got, fp.ownerTID))
+			}
+			fp.ownerTID = 0
 			fp.mu.Unlock()
 		},
+	)
+	return pulseOps{
+		mainloopNew:    func() uintptr { return 0x1001 },
+		mainloopFree:   func(uintptr) { fp.freed.Store(true) },
+		mainloopStart:  func(uintptr) int32 { return 0 },
+		mainloopStop:   func(uintptr) { fp.stopped.Store(true) },
+		mainloopLock:   lock,
+		mainloopUnlock: unlock,
 		mainloopWait: func(uintptr) {
+			if got := syscall.Gettid(); got != fp.ownerTID {
+				fp.tidErr.CompareAndSwap(nil, fmt.Sprintf("wait entry TID %d != lock TID %d", got, fp.ownerTID))
+			}
+			lockedTID := fp.ownerTID
+			fp.ownerTID = 0
 			if fp.waitHit.CompareAndSwap(false, true) {
 				close(fp.waiting)
 			}
 			fp.cond.Wait()
+			if got := syscall.Gettid(); got != lockedTID {
+				fp.tidErr.CompareAndSwap(nil, fmt.Sprintf("wait wakeup TID %d != lock TID %d", got, lockedTID))
+			}
+			fp.ownerTID = lockedTID
 		},
 		mainloopSignal: func(uintptr, int32) {
 			if fp.freed.Load() {
@@ -179,6 +208,7 @@ func TestPulseCaptureStopUnblocksStalledSource(t *testing.T) {
 	if got := fp.postFree.Load(); got != 0 {
 		t.Errorf("mainloop touched %d times after free", got)
 	}
+	fp.checkTIDErrors(t)
 
 	// Ensure localRec.active was released so a second RecordWAV does not stick on ErrBusy.
 	fp2 := newFakePulse()
@@ -239,6 +269,8 @@ func TestPulseCaptureHandlesUnalignedChunksAndHoles(t *testing.T) {
 	if fp.drops.Load() != 3 {
 		t.Errorf("streamDrop count = %d, want 3", fp.drops.Load())
 	}
+	sess.stop()
+	fp.checkTIDErrors(t)
 }
 
 func TestPulseCaptureForwardsDeviceName(t *testing.T) {
@@ -378,4 +410,75 @@ func TestALSACaptureStopUnblocksStalledSource(t *testing.T) {
 		t.Fatalf("subsequent RecordWAV failed: %v", err)
 	}
 	r2.Stop()
+}
+
+func TestWrapPulseMainloopLockPinsOSThread(t *testing.T) {
+	var mu sync.Mutex
+	var ownerTID int
+	lock, unlock := wrapPulseMainloopLock(
+		func(ml uintptr) {
+			if ml != 0x42 {
+				t.Errorf("lock ml = %#x, want 0x42", ml)
+			}
+			mu.Lock()
+			ownerTID = syscall.Gettid()
+		},
+		func(ml uintptr) {
+			if ml != 0x42 {
+				t.Errorf("unlock ml = %#x, want 0x42", ml)
+			}
+			if got := syscall.Gettid(); got != ownerTID {
+				t.Errorf("rawUnlock ran on TID %d, want lock owner TID %d", got, ownerTID)
+			}
+			ownerTID = 0
+			mu.Unlock()
+		},
+	)
+
+	stopChurn := make(chan struct{})
+	var churnWG sync.WaitGroup
+	for range 4 {
+		churnWG.Go(func() {
+			for {
+				select {
+				case <-stopChurn:
+					return
+				default:
+					runtime.LockOSThread()
+					runtime.Gosched()
+					runtime.UnlockOSThread()
+				}
+			}
+		})
+	}
+	defer func() {
+		close(stopChurn)
+		churnWG.Wait()
+	}()
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 16 {
+				lock(0x42)
+				runtime.Gosched()
+				time.Sleep(100 * time.Microsecond)
+				unlock(0x42)
+			}
+		})
+	}
+	wg.Wait()
+
+	panicLock, _ := wrapPulseMainloopLock(
+		func(uintptr) { panic("boom") },
+		func(uintptr) {},
+	)
+	func() {
+		defer func() {
+			if r := recover(); r != "boom" {
+				t.Fatalf("recover = %v, want boom", r)
+			}
+		}()
+		panicLock(0x42)
+	}()
 }
