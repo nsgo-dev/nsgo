@@ -254,24 +254,23 @@ func (n *node) sentPropsWith(hasTooltips bool) driver.ViewProps {
 		p.Accessible, p.ElementsHidden = driver.AccessibleNo, true
 		p.Role, p.LiveRegion = RoleNone, LiveRegionNone
 	} else if n.tooltipDescription != "" && (p.Description == "" || n.tooltipNames) {
-		name := p.Label
-		if name == "" {
-			var b strings.Builder
-			if n.text != nil {
-				b.WriteString(driver.ShownText(n.text.text.Text, n.text.text.Spans, n.text.attachmentLabels()))
-			} else {
-				n.appendText(&b)
-			}
-			name = b.String()
+		m := tooltipWordMatcher{target: n.tooltipDescription}
+		switch {
+		case p.Label != "":
+			m.feed(p.Label)
+		case n.text != nil:
+			m.feed(driver.ShownText(n.text.text.Text, n.text.text.Spans, n.text.attachmentLabels()))
+		default:
+			n.matchText(&m)
 		}
-		if tooltipWords(name) == "" && n.input != nil {
+		if !m.hasWords && n.input != nil {
 			// Backends name a field without a label by its placeholder.
-			name = n.input.config.Placeholder
+			m.feed(n.input.config.Placeholder)
 		}
-		if n.tooltipNames && tooltipWords(name) == "" {
+		if n.tooltipNames && !m.hasWords {
 			// As HTML's title, a tooltip names what nothing else does, such as a button of an icon alone.
 			p.Label = n.tooltipDescription
-		} else if p.Description == "" && tooltipWords(name) != tooltipWords(n.tooltipDescription) {
+		} else if p.Description == "" && !m.equal() {
 			p.Description = n.tooltipDescription
 		}
 	}
@@ -323,6 +322,30 @@ func (n *node) holdsControl() bool {
 		}
 	}
 	return false
+}
+
+// matchText feeds the assistive text inside n into m in the same order as
+// appendText, stopping early once m has already seen a mismatching word.
+func (n *node) matchText(m *tooltipWordMatcher) {
+	for _, c := range n.children {
+		if m.mismatch {
+			return
+		}
+		if c.deleted || c.style.Display == DisplayNone || c.props.ElementsHidden {
+			continue
+		}
+		var s string
+		switch {
+		case c.props.Label != "":
+			s = c.props.Label
+		case c.text != nil:
+			s = driver.ShownText(c.text.text.Text, c.text.text.Spans, c.text.attachmentLabels())
+		}
+		if s != "" && m.feed(s) {
+			continue
+		}
+		c.matchText(m)
+	}
 }
 
 // appendText appends the text of the texts inside n that assistive

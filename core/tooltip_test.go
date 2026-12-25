@@ -293,24 +293,24 @@ func TestTooltipDescriptionsUnrelatedDynamicAndDiscardStayClean(t *testing.T) {
 	}
 
 	// Replacing an unrelated Dynamic sibling triggers childrenChanged + discard on a shared ancestor,
-	// and must not mark tooltipsDirty.
+	// and must not mark tooltipsDirty or queue dirtyTooltips.
 	tick.Set(1)
-	if h.tree.tooltipsDirty {
-		t.Fatal("unrelated Dynamic sibling update marked tooltipsDirty")
+	if h.tree.tooltipsDirty || len(h.tree.dirtyTooltips) != 0 {
+		t.Fatal("unrelated Dynamic sibling update marked tooltips dirty")
 	}
 	h.commit()
-	if h.tree.tooltipsDirty {
-		t.Fatal("tooltipsDirty stayed true after commit")
+	if h.tree.tooltipsDirty || len(h.tree.dirtyTooltips) != 0 {
+		t.Fatal("tooltip dirty state stayed set after commit")
 	}
 
 	// Removing and re-adding a tooltip sibling must still update descriptions properly.
 	showTip.Set(false)
 	if !h.tree.tooltipsDirty && len(h.tree.dirtyTooltips) == 0 {
-		t.Fatal("discarding a tooltip branch queued no tooltip update")
+		t.Fatal("discarding a tooltip branch did not mark tooltips dirty")
 	}
 	h.commit()
 	if h.tree.tooltipsDirty || len(h.tree.dirtyTooltips) != 0 {
-		t.Fatal("a tooltip update stayed queued after commit")
+		t.Fatal("tooltip dirty state stayed set after discarding tooltip branch")
 	}
 	showTip.Set(true)
 	h.commit()
@@ -557,4 +557,195 @@ func TestTooltipNameFollowsItsTextAndTheLabel(t *testing.T) {
 	want("Sound", "Unmute")
 	label.Set("")
 	want("Unmute", "")
+}
+
+func TestTooltipWordsEqual(t *testing.T) {
+	samples := []string{
+		"",
+		" ",
+		"   \t\n\r\v\f\u00a0\u3000 ",
+		"Save",
+		"  Save  ",
+		"\tSave\n",
+		"Copy message",
+		"  Copy   message  ",
+		"Copy\n\tmessage",
+		"Copy\u00a0message",
+		"Copy\u3000message",
+		"Copy message now",
+		"Copy",
+		"复制 消息",
+		"  复制\t\n消息  ",
+		"复制消息",
+	}
+	for _, a := range samples {
+		wantHas := tooltipWords(a) != ""
+		if got := hasTooltipWords(a); got != wantHas {
+			t.Errorf("hasTooltipWords(%q) = %v, want %v", a, got, wantHas)
+		}
+		for _, b := range samples {
+			wantEq := tooltipWords(a) == tooltipWords(b)
+			if got := tooltipWordsEqual(a, b); got != wantEq {
+				t.Errorf("tooltipWordsEqual(%q, %q) = %v, want %v", a, b, got, wantEq)
+			}
+		}
+	}
+	for _, pair := range [][2]string{
+		{"  Copy\n\tmessage  ", "Copy message"},
+		{"  Copy\u00a0\u3000message  ", "Copy   message"},
+		{"  Save\nfile  ", "Writes the document"},
+		{"   \t\n ", ""},
+	} {
+		if allocs := testing.AllocsPerRun(50, func() {
+			_ = tooltipWordsEqual(pair[0], pair[1])
+			_ = hasTooltipWords(pair[0])
+		}); allocs != 0 {
+			t.Errorf("tooltipWordsEqual(%q, %q) allocated %.1f allocs/run, want 0", pair[0], pair[1], allocs)
+		}
+	}
+}
+
+func TestSentPropsWithTooltipZeroAlloc(t *testing.T) {
+	press := func(PressEvent) {}
+	cases := []struct {
+		name      string
+		node      Node
+		wantLabel string
+		wantDesc  string
+	}{
+		{
+			name:      "irregular whitespace label distinct",
+			node:      View{TestID: "target", Label: "  Save\n\tfile  ", Role: RoleButton, Tooltip: Text{Content: "Writes the document"}},
+			wantLabel: "  Save\n\tfile  ",
+			wantDesc:  "Writes the document",
+		},
+		{
+			name:      "irregular whitespace label duplicate",
+			node:      View{TestID: "target", Label: "  Writes\n  the\tdocument ", Role: RoleButton, Tooltip: Text{Content: "Writes the document"}},
+			wantLabel: "  Writes\n  the\tdocument ",
+			wantDesc:  "",
+		},
+		{
+			name:      "multi text children duplicate",
+			node:      View{TestID: "target", Role: RoleButton, Tooltip: Text{Content: "Open task details"}, Children: []Node{Text{Content: "  Open\t"}, Text{Content: "task\ndetails "}}},
+			wantLabel: "",
+			wantDesc:  "",
+		},
+		{
+			name:      "multi text children distinct",
+			node:      View{TestID: "target", Role: RoleButton, Tooltip: Text{Content: "Open task details"}, Children: []Node{Text{Content: "Task #42"}, Text{Content: "In\nProgress"}}},
+			wantLabel: "",
+			wantDesc:  "Open task details",
+		},
+		{
+			name:      "whitespace label falls back to child text",
+			node:      View{TestID: "target", Role: RoleButton, OnPress: press, Tooltip: Text{Content: "Save"}, Children: []Node{View{Label: "  \t\n "}, Text{Content: "Save"}}},
+			wantLabel: "",
+			wantDesc:  "",
+		},
+		{
+			name:      "icon only named by tooltip",
+			node:      View{TestID: "target", Role: RoleButton, OnPress: press, Tooltip: Text{Content: "Save"}, Children: []Node{View{}}},
+			wantLabel: "Save",
+			wantDesc:  "",
+		},
+		{
+			name:      "text node with newline",
+			node:      View{Tooltip: Text{Content: "Full timestamp"}, Children: []Node{Text{TestID: "target", Content: "Line 1\nLine 2"}}},
+			wantLabel: "",
+			wantDesc:  "Full timestamp",
+		},
+		{
+			name:      "input placeholder duplicate",
+			node:      View{Tooltip: Text{Content: "Search tasks"}, Children: []Node{Input{TestID: "target", Placeholder: "  Search\ttasks  "}}},
+			wantLabel: "",
+			wantDesc:  "",
+		},
+		{
+			name:      "input placeholder distinct",
+			node:      View{Tooltip: Text{Content: "Filter tasks"}, Children: []Node{Input{TestID: "target", Placeholder: "  Search\ttasks  "}}},
+			wantLabel: "",
+			wantDesc:  "Filter tasks",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHost(t, Size{Width: 400, Height: 200}, func(*Scope) Node { return tc.node })
+			h.commit()
+			target := h.find("target")
+			p := target.sentPropsWith(true)
+			if p.Label != tc.wantLabel || p.Description != tc.wantDesc {
+				t.Fatalf("sentPropsWith(true) = (Label=%q, Description=%q), want (%q, %q)", p.Label, p.Description, tc.wantLabel, tc.wantDesc)
+			}
+			if allocs := testing.AllocsPerRun(50, func() {
+				_ = target.sentPropsWith(true)
+			}); allocs != 0 {
+				t.Fatalf("sentPropsWith(true) allocated %.1f allocs/run, want 0", allocs)
+			}
+		})
+	}
+}
+
+func findNodeByTestID(root *node, id string) *node {
+	if root.props.TestID == id {
+		return root
+	}
+	for _, c := range root.children {
+		if found := findNodeByTestID(c, id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func BenchmarkSentPropsWithTooltip(b *testing.B) {
+	cases := []struct {
+		name string
+		node Node
+	}{
+		{
+			name: "CleanLabel",
+			node: View{TestID: "target", Label: "Save file", Role: RoleButton, Tooltip: Text{Content: "Writes the document"}},
+		},
+		{
+			name: "IrregularWhitespaceLabel",
+			node: View{TestID: "target", Label: "  Save\n\tfile  ", Role: RoleButton, Tooltip: Text{Content: "Writes the document"}},
+		},
+		{
+			name: "DuplicateIrregularWhitespace",
+			node: View{TestID: "target", Label: "  Writes\n  the\tdocument ", Role: RoleButton, Tooltip: Text{Content: "Writes the document"}},
+		},
+		{
+			name: "TextChild",
+			node: View{TestID: "target", Role: RoleButton, Tooltip: Text{Content: "Copy message"}, Children: []Node{Text{Content: "Copy"}}},
+		},
+		{
+			name: "MultiTextChildren",
+			node: View{TestID: "target", Role: RoleButton, Tooltip: Text{Content: "Open task details"}, Children: []Node{Text{Content: "Task #42"}, Text{Content: "In\nProgress"}}},
+		},
+		{
+			name: "TextNode",
+			node: View{Tooltip: Text{Content: "Full timestamp"}, Children: []Node{Text{TestID: "target", Content: "Line 1\nLine 2"}}},
+		},
+		{
+			name: "InputPlaceholder",
+			node: View{Tooltip: Text{Content: "Filter tasks"}, Children: []Node{Input{TestID: "target", Placeholder: "  Search\ttasks  "}}},
+		},
+	}
+	var sink driver.ViewProps
+	for _, tc := range cases {
+		b.Run(tc.name, func(b *testing.B) {
+			tree := benchTree(b, Size{Width: 400, Height: 200}, func(*Scope) Node { return tc.node })
+			target := findNodeByTestID(tree.view, "target")
+			if target == nil || target.tooltipDescription == "" {
+				b.Fatalf("target node missing or has no tooltipDescription")
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				sink = target.sentPropsWith(true)
+			}
+		})
+	}
+	_ = sink
 }

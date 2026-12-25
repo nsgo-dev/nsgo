@@ -262,6 +262,16 @@ func eachShown(text string, spans []TextSpan, from, to int, f func(s string, sta
 
 // ShownText is text as screen readers read it: its hidden spans left out, and its attachments, in order, read as labels say, separated from the text around them by a space; one past the labels is left out. A span's Copy is never read: a formula reads as its spoken label, not its TeX.
 func ShownText(text string, spans []TextSpan, labels []string) string {
+	hasSpecialSpan := false
+	for _, sp := range spans {
+		if sp.Hidden || sp.Padded {
+			hasSpecialSpan = true
+			break
+		}
+	}
+	if !hasSpecialSpan && !strings.Contains(text, string(AttachmentRune)) {
+		return text
+	}
 	var b strings.Builder
 	// write writes a label, apart from what comes before it.
 	write := func(label string) {

@@ -293,6 +293,100 @@ func tooltipWords(s string) string {
 	return s
 }
 
+// nextTooltipWord returns the next whitespace-delimited word in s and the
+// remaining suffix after it, matching strings.Fields word boundaries without
+// allocating.
+func nextTooltipWord(s string) (word, rest string) {
+	i := 0
+	for i < len(s) {
+		if b := s[i]; b < utf8.RuneSelf {
+			if b == ' ' || b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r' {
+				i++
+				continue
+			}
+			break
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			i += size
+			continue
+		}
+		break
+	}
+	if i == len(s) {
+		return "", ""
+	}
+	start := i
+	for i < len(s) {
+		if b := s[i]; b < utf8.RuneSelf {
+			if b == ' ' || b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r' {
+				return s[start:i], s[i:]
+			}
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			return s[start:i], s[i:]
+		}
+		i += size
+	}
+	return s[start:], ""
+}
+
+// hasTooltipWords reports whether s contains at least one non-space rune,
+// equivalent to tooltipWords(s) != "" without allocating.
+func hasTooltipWords(s string) bool {
+	w, _ := nextTooltipWord(s)
+	return w != ""
+}
+
+// tooltipWordsEqual reports whether tooltipWords(a) == tooltipWords(b) without
+// allocating, regardless of leading, trailing, repeated, or Unicode whitespace.
+func tooltipWordsEqual(a, b string) bool {
+	if a == b {
+		return true
+	}
+	m := tooltipWordMatcher{target: b}
+	m.feed(a)
+	return m.equal()
+}
+
+// tooltipWordMatcher incrementally compares whitespace-delimited words from one
+// or more text pieces against target without allocating.
+type tooltipWordMatcher struct {
+	target   string
+	hasWords bool
+	mismatch bool
+}
+
+// feed consumes words from s and reports whether s contained at least one word.
+func (m *tooltipWordMatcher) feed(s string) bool {
+	if m.mismatch {
+		return hasTooltipWords(s)
+	}
+	had := false
+	for {
+		w, rest := nextTooltipWord(s)
+		if w == "" {
+			return had
+		}
+		had = true
+		m.hasWords = true
+		tw, trest := nextTooltipWord(m.target)
+		if w != tw {
+			m.mismatch = true
+			return true
+		}
+		m.target = trest
+		s = rest
+	}
+}
+
+func (m *tooltipWordMatcher) equal() bool {
+	return !m.mismatch && !hasTooltipWords(m.target)
+}
+
 // tooltipText reads the content of each bubble even while the bubble itself is hidden. Visibility and accessibility choices inside it still apply.
 func tooltipText(root *node) string {
 	var first string
